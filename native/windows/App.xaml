@@ -1,0 +1,14 @@
+<Application x:Class="GemWindows.App"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Application.Resources>
+        <SolidColorBrush x:Key="GemBg" Color="#181A1F"/>
+        <SolidColorBrush x:Key="GemPanelBg" Color="#20232A"/>
+        <SolidColorBrush x:Key="GemInputBg" Color="#14161B"/>
+        <SolidColorBrush x:Key="GemFg" Color="#F3F4F6"/>
+        <SolidColorBrush x:Key="GemMuted" Color="#9CA3AF"/>
+        <SolidColorBrush x:Key="GemBorder" Color="#323742"/>
+        <SolidColorBrush x:Key="GemBlue" Color="#1D4ED8"/>
+        <SolidColorBrush x:Key="GemPink" Color="#EC4899"/>
+    </Application.Resources>
+</Application>

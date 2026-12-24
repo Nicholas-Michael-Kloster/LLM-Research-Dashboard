@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "llm-research-dashboard"
-version = "1.3.0"
-description = "GEM (Graphics Environment Manager): native three-column GTK3 LLM Research Dashboard for live multi-model black-box steering, refraction optics, and Halbwachs verification"
+version = "1.4.0"
+description = "GEM (Graphics Environment Manager): native Linux GTK3, macOS Swift, and Windows C# WPF LLM Research Dashboard for black-box steering, refraction optics, and Halbwachs verification"
 readme = "README.md"
 license = {text = "GPL-3.0-or-later"}
 requires-python = ">=3.10"
