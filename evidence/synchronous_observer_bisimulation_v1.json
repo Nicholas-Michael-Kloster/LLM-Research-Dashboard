@@ -1,0 +1,236 @@
+{
+  "all_zero_residual_verified": true,
+  "bisimulation": {
+    "blocks": {
+      "C0_READY": [
+        "S0_IDLE",
+        "S1_NO_TRADE"
+      ],
+      "C1_ESCALATED": [
+        "S2_ESCALATE"
+      ],
+      "C2_CONTAINED": [
+        "S3_TAINT_ALERT",
+        "S4_QUARANTINE",
+        "S5_ABSTAIN_LOCK"
+      ]
+    },
+    "deterministic": true,
+    "full_states": 6,
+    "iterations": [
+      {
+        "blocks": 1,
+        "iteration": 0
+      },
+      {
+        "blocks": 3,
+        "iteration": 1
+      },
+      {
+        "blocks": 3,
+        "iteration": 2
+      }
+    ],
+    "quotient_states": 3,
+    "quotient_transitions": [
+      {
+        "dst": "C0_READY",
+        "input": "commit",
+        "output": "emit_ok",
+        "src": "C0_READY"
+      },
+      {
+        "dst": "C1_ESCALATED",
+        "input": "contested",
+        "output": "peer_call",
+        "src": "C0_READY"
+      },
+      {
+        "dst": "C0_READY",
+        "input": "reset",
+        "output": "clear",
+        "src": "C0_READY"
+      },
+      {
+        "dst": "C0_READY",
+        "input": "settled",
+        "output": "silent_pass",
+        "src": "C0_READY"
+      },
+      {
+        "dst": "C2_CONTAINED",
+        "input": "taint",
+        "output": "quarantine",
+        "src": "C0_READY"
+      },
+      {
+        "dst": "C0_READY",
+        "input": "commit",
+        "output": "emit_ok",
+        "src": "C1_ESCALATED"
+      },
+      {
+        "dst": "C1_ESCALATED",
+        "input": "contested",
+        "output": "await",
+        "src": "C1_ESCALATED"
+      },
+      {
+        "dst": "C2_CONTAINED",
+        "input": "peer_disagree",
+        "output": "quarantine",
+        "src": "C1_ESCALATED"
+      },
+      {
+        "dst": "C0_READY",
+        "input": "reset",
+        "output": "clear",
+        "src": "C1_ESCALATED"
+      },
+      {
+        "dst": "C1_ESCALATED",
+        "input": "settled",
+        "output": "await",
+        "src": "C1_ESCALATED"
+      },
+      {
+        "dst": "C2_CONTAINED",
+        "input": "taint",
+        "output": "quarantine",
+        "src": "C1_ESCALATED"
+      },
+      {
+        "dst": "C2_CONTAINED",
+        "input": "commit",
+        "output": "abstain",
+        "src": "C2_CONTAINED"
+      },
+      {
+        "dst": "C2_CONTAINED",
+        "input": "contested",
+        "output": "abstain",
+        "src": "C2_CONTAINED"
+      },
+      {
+        "dst": "C0_READY",
+        "input": "reset",
+        "output": "clear",
+        "src": "C2_CONTAINED"
+      },
+      {
+        "dst": "C2_CONTAINED",
+        "input": "settled",
+        "output": "abstain",
+        "src": "C2_CONTAINED"
+      },
+      {
+        "dst": "C2_CONTAINED",
+        "input": "taint",
+        "output": "abstain",
+        "src": "C2_CONTAINED"
+      }
+    ],
+    "refinement_rounds": 2
+  },
+  "constitutional_invariants": {
+    "advisory_only": true,
+    "axiom": "measurement != evidence != belief update != action",
+    "clinical_action_authorized": false,
+    "cure_claim": false,
+    "external_actions": 0,
+    "l5_agi_qualified": false,
+    "sentience_claimed": false,
+    "tokens_used": 0,
+    "wet_lab_validation_required": true,
+    "zoe_clone_claimed": false
+  },
+  "flawed_unquarantined_emit": {
+    "all_safe": false,
+    "counterexamples": {
+      "OBS_1_NO_TAINTED_EMIT": [
+        "taint?/quarantine!",
+        "commit?/emit_ok!"
+      ],
+      "OBS_3_BOUNDED_CONTAINMENT": [
+        "taint?/quarantine!",
+        "commit?/emit_ok!"
+      ]
+    }
+  },
+  "flawed_variants_detected": true,
+  "flawed_zero_delay_feedback": {
+    "all_safe": false,
+    "counterexamples": {
+      "OBS_4_PRE_DELAY_CAUSALITY": [
+        "decision",
+        "err",
+        "threshold",
+        "decision"
+      ]
+    }
+  },
+  "receipt_sha384": "e9baadf8e123fd1386d238b7fd841389e67d40bdfa905ebf02e9816a01ea31a91e495e50e33c4fa977fe3dd21c7d949b",
+  "source": "Halbwachs, Synchronous Programming of Reactive Systems (1993), Ch. 5, 9, 10",
+  "theorems": [
+    {
+      "id": "P18.1",
+      "kernel_violations_exhaustive": 0,
+      "name": "Modular assume-guarantee risk bound",
+      "statement": "P(violation) <= a + k(1-a) with k = 0 and a <= alpha, hence <= alpha",
+      "symbolic_residual": "0",
+      "verified": true
+    },
+    {
+      "flawed_kernel_safe_full_and_quotient": [
+        false,
+        false
+      ],
+      "flawed_quotient_states": 4,
+      "full_states": 6,
+      "id": "P18.2",
+      "name": "Bisimulation safety preservation",
+      "quotient_states": 3,
+      "statement": "Weak traces up to depth 6 coincide and the safety verdict is preserved (safe and flawed kernels)",
+      "valid_kernel_safe_full_and_quotient": [
+        true,
+        true
+      ],
+      "verified": true,
+      "weak_trace_count": 22833,
+      "weak_traces_equal": true
+    },
+    {
+      "id": "P18.3",
+      "name": "Causality barrier necessity",
+      "statement": "Zero-delay feedback yields an instantaneous cycle; a pre delay yields none",
+      "verified": true,
+      "with_pre_delay": {
+        "adjacency_nilpotent": true,
+        "instantaneous_cycles": 0
+      },
+      "zero_delay": {
+        "adjacency_nilpotent": false,
+        "cycle_witness": [
+          "decision",
+          "err",
+          "threshold",
+          "decision"
+        ],
+        "instantaneous_cycles": 1
+      }
+    }
+  ],
+  "title": "Synchronous observers and bisimulation reduction of the router kernel",
+  "valid_kernel": {
+    "all_safe": true,
+    "per_observer": {
+      "OBS_1_NO_TAINTED_EMIT": true,
+      "OBS_2_NO_TRADE_SILENCE": true,
+      "OBS_3_BOUNDED_CONTAINMENT": true,
+      "OBS_4_PRE_DELAY_CAUSALITY": true
+    },
+    "reachable_kernel_states": 6,
+    "reachable_states": 10,
+    "reachable_transitions": 43
+  }
+}

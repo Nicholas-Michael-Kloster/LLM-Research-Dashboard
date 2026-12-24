@@ -1,0 +1,376 @@
+"""PyCairo optical bench canvases: refraction/caustic plot and Halbwachs automaton diagram.
+
+The render_* functions take a plain cairo context, so they run offscreen in tests.
+The Gtk.DrawingArea wrappers only forward draw events to them.
+"""
+from __future__ import annotations
+
+import math
+from typing import Any, Mapping, Sequence
+
+import cairo
+
+try:
+    import gi
+
+    gi.require_version("Gtk", "3.0")
+    from gi.repository import Gtk
+except Exception:  # pragma: no cover
+    Gtk = None  # type: ignore[assignment]
+
+DEFAULT_THEME: dict[str, tuple[float, float, float]] = {
+    "bg": (0.043, 0.055, 0.078),
+    "ink": (0.90, 0.92, 0.95),
+    "muted": (0.55, 0.60, 0.68),
+    "accent": (0.22, 0.74, 0.97),
+}
+# Active palette. render_* call _use_theme() first, so the charts follow the desktop theme.
+BG = DEFAULT_THEME["bg"]
+INK = DEFAULT_THEME["ink"]
+MUTED = DEFAULT_THEME["muted"]
+BLUE = DEFAULT_THEME["accent"]
+PINK = (0.96, 0.45, 0.71)
+AMBER = (0.96, 0.62, 0.04)
+
+QUOTIENT_STATES = ("C0_READY", "C1_ESCALATED", "C2_CONTAINED")
+OBSERVERS = ("O1 NoTaintedEmit", "O2 NoTradeSilence", "O3 BoundedContain", "O4 CausalPre")  # first 3 from the kernel step_observers, O4 from the causality check
+
+
+def new_canvas_state() -> dict[str, Any]:
+    return {
+        "simplex": {}, "tau_min": 0.02, "tau_max": 0.5, "a_tau": None, "phi4": None,
+        "vpin": None, "theme": None, "trajectory": [], "halbwachs": "C0_READY", "last_input": None,
+        "observers_passed": 4, "observers_total": 4, "trade_action": None,
+    }
+
+
+def derive_canvas_state(events: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    """Replay events in order into the state both canvases draw. Pure and deterministic."""
+    st = new_canvas_state()
+    for ev in events:
+        ph = ev.get("phase")
+        if ph == "SCOUT_DISTRIBUTION":
+            if ev.get("simplex"):
+                st["simplex"] = dict(ev["simplex"])
+            if ev.get("a_tau") is not None:
+                st["trajectory"].append(float(ev["a_tau"]))
+        elif ph == "ROUTER_DECISION":
+            if ev.get("slate_distribution"):
+                st["simplex"] = {str(k): float(v) for k, v in ev["slate_distribution"].items()}
+            st["vpin"] = ev.get("vpin_toxicity_score")
+            st["a_tau"] = ev.get("a_tau")
+            st["phi4"] = ev.get("phi4")
+            st["trade_action"] = ev.get("trade_action")
+            if ev.get("a_tau") is not None:
+                st["trajectory"].append(float(ev["a_tau"]))
+        elif ph == "HALBWACHS_STEP":
+            st["halbwachs"] = ev.get("quotient_state") or st["halbwachs"]
+            st["last_input"] = ev.get("input_symbol")
+            st["observers_passed"] = int(ev.get("observers_passed", 4))
+            st["observers_total"] = int(ev.get("observers_total", 4)) or 4
+    return st
+
+
+_FS = 1.0
+
+
+def _set_scale(w: float, font_scale: float) -> None:
+    """Text scales with canvas width (narrow panes stay legible) and the interface font scale."""
+    global _FS
+    _FS = max(0.6, min(1.6, w / 480.0)) * max(0.5, float(font_scale))
+
+
+def _use_theme(theme: Mapping[str, Any] | None) -> None:
+    """Set the active chart palette from a theme dict (bg, ink, muted, accent as 0..1 RGB tuples)."""
+    global BG, INK, MUTED, BLUE
+    t = dict(DEFAULT_THEME)
+    if theme:
+        t.update({k: tuple(float(c) for c in v) for k, v in theme.items() if k in t})
+    BG, INK, MUTED, BLUE = t["bg"], t["ink"], t["muted"], t["accent"]
+
+
+def _text(cr: cairo.Context, x: float, y: float, s: str, size: float = 11, color=None, mono: bool = True, center: bool = False) -> None:
+    color = INK if color is None else color
+    cr.select_font_face("monospace" if mono else "serif", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
+    cr.set_font_size(size * _FS)
+    cr.set_source_rgb(*color)
+    if center:
+        ext = cr.text_extents(s)
+        x = x - ext.width / 2 - ext.x_bearing
+    cr.move_to(x, y)
+    cr.show_text(s)
+
+
+def _norm(simplex: Mapping[str, float]) -> list[tuple[str, float]]:
+    items = [(str(k), max(0.0, float(v))) for k, v in simplex.items()]
+    total = sum(v for _, v in items)
+    if total <= 0:
+        return []
+    return sorted(((k, v / total) for k, v in items), key=lambda kv: -kv[1])
+
+
+def render_optics(cr: cairo.Context, w: float, h: float, state: Mapping[str, Any] | None) -> None:
+    st = dict(new_canvas_state())
+    st.update(state or {})
+    _use_theme(st.get("theme"))
+    cr.set_source_rgb(*BG)
+    cr.paint()
+    if w <= 8 or h <= 8:
+        return
+    _set_scale(w, st.get("font_scale", 1.0))
+    ranked = _norm(st["simplex"])
+    top1 = ranked[0][1] if ranked else 0.0
+    conc = top1 if ranked else 0.0
+
+    # Region 1: refraction rays converging onto a caustic focal envelope
+    ray_h = h * 0.46
+    cr.set_source_rgba(1, 1, 1, 0.05)
+    for i in range(1, 6):
+        cr.move_to(0, ray_h * i / 6)
+        cr.line_to(w, ray_h * i / 6)
+    cr.set_line_width(0.5)
+    cr.stroke()
+    src_x, src_y = w * 0.05, ray_h * 0.5
+    med_x = w * 0.30
+    focus_x = w * 0.72
+    n_rays = 17
+    spread = ray_h * (0.04 + 0.30 * (1.0 - conc))
+    # curved medium
+    cr.set_source_rgba(*BLUE, 0.55)
+    cr.set_line_width(1.6)
+    for k in range(0, 41):
+        yy = ray_h * 0.08 + (ray_h * 0.84) * k / 40.0
+        xx = med_x + math.sin(k / 40.0 * math.pi * 3) * 6
+        (cr.move_to if k == 0 else cr.line_to)(xx, yy)
+    cr.stroke()
+    for i in range(n_rays):
+        t = i / (n_rays - 1)
+        yy = ray_h * 0.12 + ray_h * 0.76 * t
+        mx = med_x + math.sin(t * math.pi * 3) * 6
+        fy = src_y + (t - 0.5) * 2.0 * spread
+        mix = i / (n_rays - 1)
+        cr.set_source_rgba(BLUE[0] * (1 - mix) + PINK[0] * mix, BLUE[1] * (1 - mix) + PINK[1] * mix, BLUE[2] * (1 - mix) + PINK[2] * mix, 0.35)
+        cr.set_line_width(0.9)
+        cr.move_to(src_x, src_y)
+        cr.line_to(mx, yy)
+        cr.line_to(focus_x, fy)
+        cr.stroke()
+    # focal envelope glow
+    if ranked:
+        glow = cairo.RadialGradient(focus_x, src_y, 1, focus_x, src_y, 8 + 34 * conc)
+        glow.add_color_stop_rgba(0.0, 1, 1, 1, 0.85)
+        glow.add_color_stop_rgba(0.4, *BLUE, 0.55)
+        glow.add_color_stop_rgba(1.0, *PINK, 0.0)
+        cr.set_source(glow)
+        cr.arc(focus_x, src_y, 8 + 34 * conc, 0, 2 * math.pi)
+        cr.fill()
+    _text(cr, 6, 13, "refraction / caustic focus", 10, MUTED)
+    ta = st.get("a_tau")
+    p4 = st.get("phi4")
+    head = f"A_tau={ta if ta is not None else 'n/a'}  Phi_4={('%.3f' % p4) if isinstance(p4, (int, float)) else 'n/a'}"
+    _text(cr, max(6.0, w - 6 - 7.0 * _FS * len(head)), 13, head, 10, BLUE)
+
+    # Region 2: ranked probability bars with the BandpassSlate corridor
+    top = ray_h + 10
+    bars_h = h * 0.30
+    _text(cr, 6, top + 4, "probability simplex  (tau_min / tau_max corridor)", 10, MUTED)
+    base_y = top + bars_h
+    lo, hi = float(st["tau_min"]), float(st["tau_max"])
+    cr.set_source_rgba(*AMBER, 0.12)
+    cr.rectangle(0, base_y - bars_h * 0.9 * min(1.0, hi), w, bars_h * 0.9 * (min(1.0, hi) - min(1.0, lo)))
+    cr.fill()
+    shown = ranked[:6]
+    if shown:
+        bw = (w - 20) / max(6, len(shown))
+        for i, (name, p) in enumerate(shown):
+            bh = bars_h * 0.9 * p
+            x = 10 + i * bw
+            col = PINK if i == 0 else BLUE
+            cr.set_source_rgba(*col, 0.85)
+            cr.rectangle(x + 2, base_y - bh, bw - 6, bh)
+            cr.fill()
+            _text(cr, x + 2, base_y + 11, name[:8], 9, INK)
+            _text(cr, x + 2, base_y - bh - 3, f"{p:.2f}", 9, MUTED)
+    else:
+        _text(cr, 10, base_y - bars_h * 0.4, "waiting for scout distributions", 10, MUTED)
+    cr.set_source_rgba(*AMBER, 0.8)
+    cr.set_dash([4, 3])
+    for tv in (lo, hi):
+        yy = base_y - bars_h * 0.9 * min(1.0, tv)
+        cr.move_to(0, yy)
+        cr.line_to(w, yy)
+    cr.set_line_width(0.8)
+    cr.stroke()
+    cr.set_dash([])
+
+    # Region 3: A_tau trajectory sparkline and VPIN gauge
+    ty = base_y + 24
+    th = max(12.0, h - ty - 22)
+    _text(cr, 6, ty, "A_tau trajectory", 10, MUTED)
+    traj = [float(v) for v in st["trajectory"]][-32:]
+    if len(traj) >= 2:
+        mx = max(max(traj), 1.0)
+        cr.set_source_rgb(*BLUE)
+        cr.set_line_width(1.4)
+        for i, v in enumerate(traj):
+            x = 8 + (w - 16) * i / (len(traj) - 1)
+            y = ty + 4 + th - (th * v / mx)
+            (cr.move_to if i == 0 else cr.line_to)(x, y)
+        cr.stroke()
+    elif len(traj) == 1:
+        cr.set_source_rgb(*BLUE)
+        cr.arc(w / 2, ty + th / 2, 3, 0, 2 * math.pi)
+        cr.fill()
+    gy = h - 12
+    _text(cr, 6, gy - 3, "VPIN", 9, MUTED)
+    cr.set_source_rgba(1, 1, 1, 0.10)
+    cr.rectangle(40, gy - 10, w - 50, 9)
+    cr.fill()
+    vp = st.get("vpin")
+    if isinstance(vp, (int, float)):
+        cr.set_source_rgb(*(PINK if vp > 0.5 else BLUE))
+        cr.rectangle(40, gy - 10, (w - 50) * max(0.0, min(1.0, float(vp))), 9)
+        cr.fill()
+
+
+def render_halbwachs(cr: cairo.Context, w: float, h: float, state: Mapping[str, Any] | None) -> None:
+    st = dict(new_canvas_state())
+    st.update(state or {})
+    _use_theme(st.get("theme"))
+    cr.set_source_rgb(*BG)
+    cr.paint()
+    if w <= 8 or h <= 8:
+        return
+    _set_scale(w, st.get("font_scale", 1.0))
+    _text(cr, w / 2, 16, "Halbwachs reduced automaton  6 -> 3", 12, INK, mono=False, center=True)
+    # dashed verification wrapper P'
+    cr.set_source_rgb(*INK)
+    cr.set_line_width(1.0)
+    cr.new_path()
+    cr.set_dash([6, 4])
+    cr.rectangle(10, 26, w - 20, h * 0.60)
+    cr.stroke()
+    cr.set_dash([])
+    _text(cr, 16, 40, "P'", 11, INK, mono=False)
+    r = min(34.0, (w - 40) / 8.0, h * 0.16)
+    cy = 26 + h * 0.34
+    xs = [w * 0.20, w * 0.50, w * 0.80]
+    for name, x in zip(QUOTIENT_STATES, xs):
+        active = name == st["halbwachs"]
+        cr.new_path()
+        if active:
+            cr.set_source_rgba(*PINK, 0.85)
+            cr.arc(x, cy, r, 0, 2 * math.pi)
+            cr.fill()
+        cr.new_path()
+        cr.set_source_rgb(*INK)
+        cr.set_line_width(1.1)
+        cr.arc(x, cy, r, 0, 2 * math.pi)
+        cr.stroke()
+        _text(cr, x, cy + 3, name.split("_")[0], 11, (0.05, 0.05, 0.07) if active else INK, center=True)
+        _text(cr, x, cy + r + 14, name.split("_", 1)[1].lower(), 9, MUTED, center=True)
+        # self-loop on top
+        cr.new_path()
+        cr.set_source_rgb(*INK)
+        cr.set_line_width(0.9)
+        cr.arc(x, cy - r - 8, 8, 0.15 * math.pi, 0.85 * math.pi + math.pi)
+        cr.stroke()
+    arrows = [(0, 1, "cont? / ESC!"), (1, 2, "taint? / CONT!"), (2, 0, "reset? / RDY!")]
+    for a, b, label in arrows:
+        x1, x2 = xs[a], xs[b]
+        yoff = -6 if a < b else 22
+        cr.new_path()
+        cr.set_source_rgb(*INK)
+        cr.set_line_width(0.9)
+        if a < b:
+            cr.move_to(x1 + r, cy + yoff)
+            cr.line_to(x2 - r, cy + yoff)
+            cr.stroke()
+            cr.move_to(x2 - r, cy + yoff)
+            cr.rel_line_to(-6, -3)
+            cr.rel_line_to(0, 6)
+            cr.close_path()
+            cr.fill()
+            _text(cr, (x1 + x2) / 2, cy + yoff - 8, label, 8, MUTED, center=True)
+        else:
+            cr.new_path()
+            cr.move_to(x1 - r, cy + r)
+            cr.curve_to(x1 - r, cy + r + 34, x2 + r, cy + r + 34, x2 + r, cy + r)
+            cr.stroke()
+            _text(cr, (x1 + x2) / 2, cy + r + 40, label, 8, MUTED, center=True)
+    # settled self-loop label under C0
+    _text(cr, xs[0], cy - r - 20, "settled? / NO_TRADE!", 8, MUTED, center=True)
+    # observers
+    oy = 26 + h * 0.60 + 14
+    _text(cr, 14, oy + 4, "past-time observers", 10, MUTED, mono=False)
+    passed, total = int(st["observers_passed"]), int(st["observers_total"])
+    n_pills = max(1, min(len(OBSERVERS), total))
+    pill_w = (w - 24) / float(n_pills)
+    for i, name in enumerate(OBSERVERS[:n_pills]):
+        x = 12 + i * pill_w
+        ok = i < passed or passed >= total
+        cr.new_path()
+        cr.set_source_rgba(*(BLUE if ok else AMBER), 0.22)
+        cr.rectangle(x, oy + 12, pill_w - 6, 20)
+        cr.fill()
+        cr.new_path()
+        cr.set_source_rgb(*(BLUE if ok else AMBER))
+        cr.set_line_width(0.8)
+        cr.rectangle(x, oy + 12, pill_w - 6, 20)
+        cr.stroke()
+        _text(cr, x + 4, oy + 26, name, 8, INK)
+    last = st.get("last_input")
+    _text(cr, 14, h - 8, f"state={st['halbwachs']}  last_input={last if last else 'n/a'}", 9, MUTED)
+
+
+if Gtk is not None:
+
+    class CausticOpticsCanvas(Gtk.DrawingArea):
+        def __init__(self) -> None:
+            super().__init__()
+            self.state: dict[str, Any] = new_canvas_state()
+            self.font_scale = 1.0
+            self.theme: dict[str, Any] | None = None
+            self.set_size_request(80, 80)
+            self.connect("draw", self._on_draw)
+
+        def set_state(self, state: Mapping[str, Any]) -> None:
+            self.state = dict(state)
+            self.queue_draw()
+
+        def set_font_scale(self, scale: float) -> None:
+            self.font_scale = float(scale)
+            self.queue_draw()
+
+        def set_theme(self, theme: Mapping[str, Any] | None) -> None:
+            self.theme = dict(theme) if theme else None
+            self.queue_draw()
+
+        def _on_draw(self, widget: Any, cr: cairo.Context) -> bool:
+            render_optics(cr, widget.get_allocated_width(), widget.get_allocated_height(), {**self.state, 'font_scale': self.font_scale, 'theme': self.theme})
+            return False
+
+    class HalbwachsAutomatonCanvas(Gtk.DrawingArea):
+        def __init__(self) -> None:
+            super().__init__()
+            self.state: dict[str, Any] = new_canvas_state()
+            self.font_scale = 1.0
+            self.theme: dict[str, Any] | None = None
+            self.set_size_request(80, 80)
+            self.connect("draw", self._on_draw)
+
+        def set_state(self, state: Mapping[str, Any]) -> None:
+            self.state = dict(state)
+            self.queue_draw()
+
+        def set_font_scale(self, scale: float) -> None:
+            self.font_scale = float(scale)
+            self.queue_draw()
+
+        def set_theme(self, theme: Mapping[str, Any] | None) -> None:
+            self.theme = dict(theme) if theme else None
+            self.queue_draw()
+
+        def _on_draw(self, widget: Any, cr: cairo.Context) -> bool:
+            render_halbwachs(cr, widget.get_allocated_width(), widget.get_allocated_height(), {**self.state, 'font_scale': self.font_scale, 'theme': self.theme})
+            return False

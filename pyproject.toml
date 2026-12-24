@@ -1,0 +1,43 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "llm-research-dashboard"
+version = "1.0.0"
+description = "GEM (Graphics Environment Manager): native three-column GTK3 LLM Research Dashboard for live multi-model black-box steering, refraction optics, and Halbwachs verification"
+readme = "README.md"
+license = {text = "GPL-3.0-or-later"}
+requires-python = ">=3.10"
+keywords = [
+  "llm-research-dashboard",
+  "gem",
+  "black-box-steering",
+  "conformal-risk-control",
+  "gtk3",
+  "ollama",
+  "huggingface",
+  "halbwachs",
+  "operational-metacognition",
+]
+authors = [
+  {name = "Nicholas Michael Kloster", email = "ablation@nuclide-research.com"}
+]
+dependencies = []
+
+[project.scripts]
+gem-dashboard = "caustic.cli:main"
+gem-omr = "caustic.cli:main"
+gem-omr-gui = "caustic.gtk_app:main"
+caustic = "caustic.cli:main"
+caustic-gui = "caustic.gtk_app:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+caustic = ["icons/*.svg", "icons/*.png"]
+
+[project.urls]
+Homepage = "https://www.nuclide-research.com/"
+Repository = "https://github.com/Nicholas-Michael-Kloster/LLM-Research-Dashboard"
