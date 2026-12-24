@@ -203,6 +203,18 @@ Watch GEM live on local Ollama small models ([`media/gem_entry019_small_models_l
 - **EmbeddingGemma 1 (`308M`) & EmbeddingGemma 2 (`744M`) vs. `Qwen3-Embedding 0.6B` (`F11` Polarity Blindness):** Crushed lexical Jaccard on topical RAG (`0.6824 -> 0.9987 AUROC`, `12/12` Recall@1 down to `256d` MRL, `0` NaNs), yet collapsed to `0.354-0.486` AUROC on high-overlap negated/fake-entity claims (`F11`), proving why embeddings serve topical RAG while GEM's 3-family generative stereo handles factual verification.
 - **Micro-Ladder Control (`N = 12` MCQ):** `gemma3:270m` (`1/12`, `8.3%`) and `gemma3:1b` (`2/12`, `16.7%`, overconfident `Phi_4 = 0.916`) trailed `gemma4:e4b` (`9/12`, `75.0%`, `Phi_4 = 0.910`).
 
+### Built-In 270M GEM Command Coprocessor (`gem-functiongemma:latest`, Entry 020)
+
+Every GEM installation now bundles the verified **1.4 MB rank-8 LoRA delta** ([`src/caustic/data/gem_functiongemma_lora_r8.npz`](./src/caustic/data/gem_functiongemma_lora_r8.npz), zero base Gemma weights redistributed; local Model Derivative created on your machine under Gemma Terms of Use) and pure-NumPy patcher ([`src/caustic/coprocessor.py`](./src/caustic/coprocessor.py)):
+
+```bash
+ollama pull functiongemma
+gem-dashboard coprocessor install            # patches 72 Q8_0 tensors in 0.74s (pure NumPy, no PyTorch)
+gem-dashboard coprocessor do "Consult the 9 sisters for a SHA-384 audit" --exec
+```
+
+- **Held-Out Paired A/B Proof ([`media/gem_entry020_functiongemma_lora_live.mp4`](./media/gem_entry020_functiongemma_lora_live.mp4)):** On `N = 24` completely unseen natural-language prompts across GEM's 8 core research functions (`gem_steer`, `gem_observe`, `gem_claims`, `gem_tool_taint`, `gem_checkpoint_diff`, `gem_redteam`, `gem_proofs`, `gem_sisters`), `gem-functiongemma:latest` jumped from **`9/24` (`37.5%`) to `23/24` (`95.8%`, paired McNemar `14:0`, `p = 0.000122`)** and reduced raw `F10` spillover from **`10/24` (`41.7%`) to `0/24` (`0.0%`, `10:0`, `p = 0.00195`)**, with the single miss (`p1 = 0.66 < 0.80`) caught by GEM's `A_tau` confidence gate. Every dispatch passes through the `A_tau` gate and ABLATION dominator-tree firewall before executing.
+
 ## How live traces shaped v1 -> v2
 
 Every mechanism in GEM was tested against real local and closed-cloud inference; four concrete traces exposed flaws in v1 and produced v2:

@@ -81,6 +81,12 @@ from .optimizer import (
     recommend_starter_kit,
     run_system_optimization,
 )
+from .coprocessor import (
+    DEFAULT_COPROCESSOR_MODEL,
+    coprocessor_status,
+    dispatch_gem_coprocessor,
+    install_gem_coprocessor,
+)
 
 DEMO_SCOUTS = ["demo/gemma4:e4b", "demo/qwen3-coder:30b", "demo/gpt-oss:20b"]
 
@@ -882,6 +888,50 @@ def cmd_frontier(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_coprocessor(args: argparse.Namespace) -> int:
+    act = args.coproc_cmd
+    if act == "status":
+        res = coprocessor_status(model_name=args.model)
+    elif act == "install":
+        res = install_gem_coprocessor(model_name=args.model, base_model=args.base_model)
+    elif act == "do":
+        if not args.prompt:
+            raise SystemExit("Pass a plain-English request: `gem-dashboard coprocessor do \"...\"`")
+        session = resolve_active_session(args.session)
+        res = dispatch_gem_coprocessor(
+            args.prompt,
+            model=args.model,
+            tau=args.tau,
+            commit_p1=args.commit_p1,
+            execute=args.exec_tool,
+            session=session,
+        )
+    else:
+        raise SystemExit(f"Unknown coprocessor action: {act}")
+
+    if args.json:
+        print(json.dumps(res, indent=2, ensure_ascii=True))
+    else:
+        if act == "status":
+            print(
+                f"[coprocessor] model={res['model_name']} installed={res['installed_in_ollama']} "
+                f"adapter={res['adapter_bytes']}B base_ok={res['base_functiongemma_available']} tools={res['tools_count']}"
+            )
+        elif act == "install":
+            print(
+                f"[coprocessor] INSTALLED {res['model_name']} ({res['patched_tensors']} Q8_0 tensors patched in {res['elapsed_s']}s) "
+                f"receipt={res['receipt_sha384'][:16]}"
+            )
+        else:
+            d = res["distribution"]
+            print(
+                f"[coprocessor] {res['tool_name'] or 'NONE'}({res['tool_args']}) "
+                f"p1={d['top1_prob']:.3f} A_tau={d['a_tau']} Phi_4={d['phi_4']:.3f} "
+                f"spill={res['spillover_count']} fw={res['firewall_verdict']} executed={res['executed']}"
+            )
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="gem-omr", description="GEM (Graphics Environment Manager): live optical bench for black-box LLM steering.")
     sub = ap.add_subparsers(dest="cmd")
@@ -1143,6 +1193,17 @@ def build_parser() -> argparse.ArgumentParser:
     fr.add_argument("--session")
     fr.add_argument("--json", action="store_true")
 
+    cp = sub.add_parser("coprocessor", help="GEM 270M local FunctionGemma LoRA coprocessor: status, 1-second install, or guarded plain-English dispatch.")
+    cp.add_argument("coproc_cmd", choices=["status", "install", "do"])
+    cp.add_argument("prompt", nargs="?", default="", help="Plain-English request (for `do`).")
+    cp.add_argument("--model", default=DEFAULT_COPROCESSOR_MODEL, help=f"Ollama coprocessor model tag (default: {DEFAULT_COPROCESSOR_MODEL}).")
+    cp.add_argument("--base-model", default="functiongemma:latest", help="Base Ollama FunctionGemma model tag (for `install`).")
+    cp.add_argument("--tau", type=float, default=0.12, help="A_tau threshold for dispatch confidence gate.")
+    cp.add_argument("--commit-p1", type=float, default=0.80, help="Minimum top-1 probability required to auto-execute.")
+    cp.add_argument("--exec", dest="exec_tool", action="store_true", help="Execute the selected safe GEM tool if A_tau and ABLATION firewall pass.")
+    cp.add_argument("--session")
+    cp.add_argument("--json", action="store_true")
+
     x = sub.add_parser("doctor", help="Check OS, GUI backend (GTK3/Qt6), models, credentials, and Halbwachs kernel.")
     x.add_argument("--json", action="store_true")
     return ap
@@ -1215,6 +1276,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "guides": cmd_guides,
         "optimize": cmd_optimize,
         "frontier": cmd_frontier,
+        "coprocessor": cmd_coprocessor,
         "doctor": cmd_doctor,
     }[args.cmd](args)
 
