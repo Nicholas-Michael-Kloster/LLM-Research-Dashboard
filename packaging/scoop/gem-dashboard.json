@@ -6,7 +6,7 @@
   "architecture": {
     "64bit": {
       "url": "https://github.com/Nicholas-Michael-Kloster/LLM-Research-Dashboard/releases/download/v2.1.0/GEM-LLM-Research-Dashboard-Windows-x64.zip",
-      "hash": "d5217b517023948a80af53a78555498f183eee6205eb6fc62779715ec63f1a93"
+      "hash": "a4c7b35b41edd6b0179600c126e50094fe6e8525b42c54faaed46f642c0a9dd6"
     }
   },
   "bin": "GEM.exe",

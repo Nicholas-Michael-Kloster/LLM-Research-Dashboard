@@ -6,6 +6,6 @@ Scope: user
 Installers:
   - Architecture: x64
     InstallerUrl: https://github.com/Nicholas-Michael-Kloster/LLM-Research-Dashboard/releases/download/v2.1.0/GEM-Setup-Windows-x64.exe
-    InstallerSha256: 41B0295E5E21993E2B528B6209EBA107DC25D94A723E218444CC680C36225609
+    InstallerSha256: 45BE8E03CA7D379C15D6C4FDFB1C6B0FAED5379E28A39AFB791E40C5451CBFEC
 ManifestType: installer
 ManifestVersion: 1.6.0
