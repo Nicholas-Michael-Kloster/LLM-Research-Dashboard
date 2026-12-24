@@ -211,8 +211,14 @@ BLUE_ROW_PHASES = (
     "CLAIM_AUDIT", "TAINT_ANALYSIS", "ENTROPY_PROBE", "CODE_WITNESS", "PROOF_VERIFIED",
     "PREREGISTRATION_LOCK", "SESSION_COMPARE", "TAU_SWEEP", "STRESS_SUMMARY",
     "ZOE_ASSIST", "SISTER_COUNCIL",
+    "FRONTIER_CHECKPOINT_DIFF", "FRONTIER_REDTEAM_AUDIT", "FRONTIER_TOOL_TAINT",
+    "FRONTIER_COT_AUDIT", "FRONTIER_WHITEBOX_INGEST",
+    "SMALL_MODEL_TOOL_PROBE", "EMBEDDING_MRL_AUDIT", "MICRO_LADDER_AUDIT",
 )
-PINK_ROW_PHASES = ("SCOUT_TOKEN", "BASELINE_TOKEN", "TARGET_TOKEN", "SCOUT_DISTRIBUTION", "PROPRIOCEPTION_FRAME")
+PINK_ROW_PHASES = (
+    "SCOUT_TOKEN", "BASELINE_TOKEN", "TARGET_TOKEN", "SCOUT_DISTRIBUTION", "PROPRIOCEPTION_FRAME",
+    "SMALL_MODEL_PINK_LOGPROBS", "EMBEDDING_PINK_MRL", "MICRO_LADDER_PINK",
+)
 
 MAX_PINK_ROWS = 2000
 MAX_BLUE_ROWS = 5000
@@ -245,6 +251,14 @@ PHASE_ICON_MAP: dict[str, str] = {
     "SISTER_COUNCIL": "ct_info",
     "TAINT_PROXY_EVENT": "ct_locked",
     "TAINT_ANALYSIS": "ct_locked",
+    "FRONTIER_CHECKPOINT_DIFF": "ct_execute",
+    "FRONTIER_REDTEAM_AUDIT": "ct_warning",
+    "FRONTIER_TOOL_TAINT": "ct_locked",
+    "FRONTIER_COT_AUDIT": "ct_info",
+    "FRONTIER_WHITEBOX_INGEST": "ct_code",
+    "SMALL_MODEL_TOOL_PROBE": "ct_execute",
+    "EMBEDDING_MRL_AUDIT": "ct_find",
+    "MICRO_LADDER_AUDIT": "ct_info",
     "F9_WAKEUP_TRIGGERED": "ct_warning",
     "RUN_CANCELLED": "ct_cancel",
     "RUN_ERROR": "ct_cancel",
@@ -406,6 +420,17 @@ def blue_metrics(ev: dict[str, Any]) -> tuple[str, str, str]:
         return _short(ev.get("backend_spec", "zoe"), 24), f"lead={ev.get('lead_sister')} ev={ev.get('grounded_event_count')}", str(ev.get("route_mode", "zoe"))
     if ph == "SISTER_COUNCIL":
         return "9-sisters", f"{ev.get('lead')} | {ev.get('support')} | {ev.get('verifier')}", "0-tok"
+    if ph.startswith("FRONTIER_"):
+        m = ev.get("metrics") or {}
+        return ph.replace("FRONTIER_", "").lower(), _short(ev.get("message", ""), 34), str(m.get("verdict", "audited"))
+    if ph == "SMALL_MODEL_TOOL_PROBE":
+        m = ev.get("metrics") or {}
+        return _short(ev.get("model", "functiongemma"), 24), f"{ev.get('case_id')} A_tau={m.get('a_tau')} spill={m.get('spillover_count')}", str(m.get("firewall_verdict", "ok"))
+    if ph == "EMBEDDING_MRL_AUDIT":
+        m = ev.get("metrics") or {}
+        return "embed-mrl", f"stereo={m.get('stereo_mean_auroc')} jac={m.get('lexical_jaccard_auroc')}", "audited"
+    if ph == "MICRO_LADDER_AUDIT":
+        return "micro-ladder", _short(ev.get("message", ""), 34), "audited"
     return "", "", ""
 
 
@@ -423,6 +448,15 @@ def pink_columns(ev: dict[str, Any]) -> tuple[str, str, str]:
         return _short(ev.get("spec", ""), 22), "distribution", " ".join(f"{k}:{float(v):.2f}" for k, v in top) or "n/a"
     if ph == "PROPRIOCEPTION_FRAME":
         return "kernel", "proprioception", _short(ev.get("banner") or "no prior sealed turn", 60)
+    if ph == "SMALL_MODEL_PINK_LOGPROBS":
+        src = _short(ev.get("model", "functiongemma"), 22)
+        return src, f"{ev.get('case_id')} tok={ev.get('selected_token')!r}", f"p1={float(ev.get('top1_prob', 0.0)):.3f} A={ev.get('a_tau')} spill={ev.get('spillover_count', 0)}"
+    if ph == "EMBEDDING_PINK_MRL":
+        src = _short(ev.get("model", "embed"), 22)
+        return src, f"mrl/{ev.get('mode', 'prefixed')}", f"768={float(ev.get('auroc_768', 0.0)):.3f} 256={float(ev.get('auroc_256', 0.0)):.3f} 128={float(ev.get('auroc_128', 0.0)):.3f}"
+    if ph == "MICRO_LADDER_PINK":
+        src = _short(ev.get("model", "micro"), 22)
+        return src, f"{ev.get('item_id')}={ev.get('pred')}", f"{'OK' if ev.get('correct') else 'MISS'} A={ev.get('a_tau')} Phi4={float(ev.get('phi_4', 0.0)):.2f}"
     return "", ph.lower(), ""
 
 

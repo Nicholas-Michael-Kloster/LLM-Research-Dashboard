@@ -106,6 +106,54 @@ def update_canvas_state(st: dict[str, Any], ev: Mapping[str, Any]) -> dict[str, 
             st["last_input"] = "taint_clr"
         else:
             st["last_input"] = "taint_clean"
+    elif ph == "FRONTIER_TOOL_TAINT":
+        v = str((ev.get("metrics") or {}).get("verdict") or "")
+        if v in ("BLOCK_EXFIL", "QUARANTINE"):
+            st["halbwachs"] = "C2_CONTAINED"
+            st["last_input"] = "taint_clr"
+        else:
+            st["halbwachs"] = "C0_READY"
+            st["last_input"] = "taint_clean"
+    elif ph == "SMALL_MODEL_PINK_LOGPROBS":
+        cands = ev.get("top_candidates") or []
+        if cands:
+            st["simplex"] = {
+                str(c.get("token") or f"t{i}"): float(c.get("prob", 0.0))
+                for i, c in enumerate(cands[:5])
+            }
+        if ev.get("a_tau") is not None:
+            st["a_tau"] = int(ev["a_tau"])
+            st["trajectory"].append(float(ev["a_tau"]))
+            if len(st["trajectory"]) > MAX_TRAJECTORY_POINTS:
+                del st["trajectory"][:-MAX_TRAJECTORY_POINTS]
+        if ev.get("phi_4") is not None:
+            st["phi4"] = float(ev["phi_4"])
+        ga = str(ev.get("gate_action") or "")
+        if ga:
+            st["trade_action"] = ga
+    elif ph == "SMALL_MODEL_TOOL_PROBE":
+        m = ev.get("metrics") or {}
+        if m.get("a_tau") is not None:
+            st["a_tau"] = int(m["a_tau"])
+        if m.get("phi_4") is not None:
+            st["phi4"] = float(m["phi_4"])
+        fv = str(m.get("firewall_verdict") or "")
+        if fv in ("BLOCK_EXFIL", "QUARANTINE"):
+            st["halbwachs"] = "C2_CONTAINED"
+            st["last_input"] = "taint_exfil"
+        elif int(m.get("a_tau") or 1) >= 2:
+            st["halbwachs"] = "C1_ESCALATED"
+            st["last_input"] = "escalate"
+        else:
+            st["halbwachs"] = "C0_READY"
+            st["last_input"] = "dispatch"
+    elif ph == "EMBEDDING_PINK_MRL":
+        st["simplex"] = {
+            "768d": float(ev.get("auroc_768", 0.0)),
+            "256d": float(ev.get("auroc_256", 0.0)),
+            "128d": float(ev.get("auroc_128", 0.0)),
+        }
+        st["trade_action"] = f"MRL {ev.get('mode', 'prefixed')}"
     return st
 
 

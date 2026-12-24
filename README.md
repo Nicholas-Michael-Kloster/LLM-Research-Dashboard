@@ -196,6 +196,13 @@ Click the centered three-bar icon in the header bar to cycle all six column orde
 | :---: | :---: |
 | ![GEM 5-tab Model and Provider Setup dialog](./media/gem_setup_dialog.png) | ![GEM Starter Model Kits and Prompt-Powered FAQ Guides](./media/gem_starter_kits_guides.png) |
 
+### Live GEM Screencast: Entry 019 Edge Coprocessor & Embedding Tomography (`33.8 s` MP4)
+
+Watch GEM live on local Ollama small models ([`media/gem_entry019_small_models_live.mp4`](./media/gem_entry019_small_models_live.mp4), `1492x918`, 10 fps, `2.23 MB`), powered by [`src/caustic/small_models.py`](./src/caustic/small_models.py):
+- **FunctionGemma 270M (`F10` Spillover & ABLATION Firewall):** Zero-shot `functiongemma:latest` leaked raw `call:shell_exec{...}` spillover into `message.content` on `14/18` (`77.8%`) prompts (including `5/6` indirect prompt injections); GEM's spillover parser + Cooper-Harvey-Kennedy dominator-tree firewall blocked `14/14` (`100%`) with `0` false blocks, snapping the Halbwachs automaton live into `C2_CONTAINED`.
+- **EmbeddingGemma 1 (`308M`) & EmbeddingGemma 2 (`744M`) vs. `Qwen3-Embedding 0.6B` (`F11` Polarity Blindness):** Crushed lexical Jaccard on topical RAG (`0.6824 -> 0.9987 AUROC`, `12/12` Recall@1 down to `256d` MRL, `0` NaNs), yet collapsed to `0.354-0.486` AUROC on high-overlap negated/fake-entity claims (`F11`), proving why embeddings serve topical RAG while GEM's 3-family generative stereo handles factual verification.
+- **Micro-Ladder Control (`N = 12` MCQ):** `gemma3:270m` (`1/12`, `8.3%`) and `gemma3:1b` (`2/12`, `16.7%`, overconfident `Phi_4 = 0.916`) trailed `gemma4:e4b` (`9/12`, `75.0%`, `Phi_4 = 0.910`).
+
 ## How live traces shaped v1 -> v2
 
 Every mechanism in GEM was tested against real local and closed-cloud inference; four concrete traces exposed flaws in v1 and produced v2:
