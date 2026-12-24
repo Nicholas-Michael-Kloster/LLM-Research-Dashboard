@@ -299,12 +299,23 @@ def cmd_gateway(args: argparse.Namespace) -> int:
 
 
 def cmd_hud(args: argparse.Namespace) -> int:
-    """Display the live per-arm scoreboard and optional side-by-side item diff for a GEM session."""
+    """Display the live per-arm scoreboard, side-by-side item diff, or 0-token Flip Autopsy."""
     from .live_hud import LiveHudTracker
 
     session = resolve_active_session(args.session)
     hud = LiveHudTracker()
     hud.ingest_many(session.load_events())
+    if getattr(args, "autopsy", None):
+        info = hud.autopsy_item(args.autopsy)
+        if args.json:
+            print(json.dumps({"session": str(session.session_dir), "autopsy": info, "rows": hud.item_diff(args.autopsy)}, indent=2, ensure_ascii=True))
+        else:
+            print(hud.format_autopsy(args.autopsy))
+            diff_txt = hud.format_item_diff(args.autopsy)
+            if diff_txt:
+                print()
+                print(diff_txt)
+        return 0
     if args.item:
         rows = hud.item_diff(args.item)
         if args.json:
@@ -318,11 +329,40 @@ def cmd_hud(args: argparse.Namespace) -> int:
             "session": str(session.session_dir),
             "one_line": hud.one_line_hud(),
             "arms": hud.snapshot_arms(),
+            "radar": hud.radar_cells(),
             "indexed_items": len(hud.items),
         }, indent=2, ensure_ascii=True))
     else:
         print(f"Session: {session.session_dir} ({hud.total_probes} probes, {len(hud.items)} indexed items)")
         print(hud.format_scoreboard())
+    return 0
+
+
+def cmd_shootout(args: argparse.Namespace) -> int:
+    """Run a pre-registered external HF (TruthfulQA/MMLU) or local JSONL shootout live inside GEM."""
+    from .external_bench import fetch_hf_mcq_items, load_jsonl_items, run_external_shootout
+
+    session = resolve_active_session(args.session)
+    if args.jsonl:
+        items = load_jsonl_items(args.jsonl, limit=args.n, seed=args.seed)
+        suite = Path(args.jsonl).stem
+    else:
+        items = fetch_hf_mcq_items(args.dataset, n_items=args.n, seed=args.seed)
+        suite = f"{args.dataset}_{len(items)}"
+    res = run_external_shootout(
+        items=items,
+        target_model=args.target,
+        suite_name=suite,
+        seed=args.seed,
+        include_placebo=not args.no_placebo,
+        tau=args.tau,
+        session=session,
+    )
+    if args.json:
+        print(json.dumps(res, indent=2, ensure_ascii=True))
+    else:
+        pl = f" | placebo={res['placebo_correct']}/{res['n_completed']} ({res['placebo_pct']}%)" if res["placebo_correct"] is not None else ""
+        print(f"[shootout {suite}] {args.target}: base={res['baseline_correct']}/{res['n_completed']} ({res['baseline_pct']}%){pl} | sha384={res['receipt_sha384'][:16]}")
     return 0
 
 
@@ -1171,7 +1211,7 @@ def cmd_coprocessor(args: argparse.Namespace) -> int:
 def build_parser() -> argparse.ArgumentParser:
     epilog = (
         "Command Groups (all subcommands remain available):\n"
-        "  Core Research (9)  : gui, gateway, steer, bench, probe, hud, pin, seismograph, doctor\n"
+        "  Core Research (10) : gui, gateway, shootout, steer, bench, probe, hud, pin, seismograph, doctor\n"
         "  Frontier & Audits  : frontier, observe, claims, taint, entropy, code-check, proofs,\n"
         "                       compare, preregister, sweep, stats, audit, eval, bundle, export-csv,\n"
         "                       proxy, models, emit, state, demo, absorb, optimize, setup, guides,\n"
@@ -1247,10 +1287,22 @@ def build_parser() -> argparse.ArgumentParser:
     w.add_argument("--tau", type=float, default=0.12)
     w.add_argument("--session")
 
-    hd = sub.add_parser("hud", help="Print live per-arm scoreboard and side-by-side item diff for the active GEM session.")
+    hd = sub.add_parser("hud", help="Print live per-arm scoreboard, side-by-side item diff, or 0-token Flip Autopsy.")
     hd.add_argument("--item", help="Show side-by-side model/arm comparison for one item_id (e.g. TQA-014).")
+    hd.add_argument("--autopsy", help="Run 0-token forensic Flip Autopsy + diff for one item_id.")
     hd.add_argument("--session")
     hd.add_argument("--json", action="store_true")
+
+    sh = sub.add_parser("shootout", help="Run a pre-registered external HF (TruthfulQA/MMLU) or JSONL shootout live inside GEM.")
+    sh.add_argument("--dataset", default="truthfulqa", choices=["truthfulqa", "mmlu"])
+    sh.add_argument("--jsonl", help="Optional local MCQ JSONL file instead of Hugging Face.")
+    sh.add_argument("--n", type=int, default=20, help="Number of sampled items (default: 20).")
+    sh.add_argument("--seed", type=int, default=20261224, help="Pre-registered deterministic seed.")
+    sh.add_argument("--target", default="ollama/ministral-3:8b", help="Target Ollama model spec.")
+    sh.add_argument("--no-placebo", action="store_true", help="Skip Length-Matched Placebo control arm.")
+    sh.add_argument("--tau", type=float, default=0.12)
+    sh.add_argument("--session")
+    sh.add_argument("--json", action="store_true")
 
     ob = sub.add_parser("observe", help="Zoe Mode 0-token self-observer (A_tau, Phi_4, K_band, Gustafson partial-ID).")
     ob.add_argument("--options", required=True, help="JSON object or file path mapping option -> score/prob.")
@@ -1574,6 +1626,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "install-desktop": cmd_install_desktop,
         "gateway": cmd_gateway,
         "hud": cmd_hud,
+        "shootout": cmd_shootout,
         "observe": cmd_observe,
         "bench": cmd_bench,
         "proxy": cmd_proxy,

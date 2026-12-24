@@ -489,6 +489,119 @@ def render_halbwachs(cr: cairo.Context, w: float, h: float, state: Mapping[str, 
     _text(cr, 14, h - 8, f"state={st['halbwachs']}  last_input={last if last else 'n/a'}", 9, MUTED)
 
 
+def _radar_grid_geometry(width: float, height: float, n: int) -> tuple[int, int, float, float, float, float]:
+    w = max(120.0, float(width))
+    h = max(90.0, float(height))
+    x0, y0 = 14.0, 30.0
+    avail_w = max(60.0, w - 28.0)
+    avail_h = max(32.0, h - 54.0)
+    cols = max(5, min(25, int(math.ceil(math.sqrt(max(1, n) * (avail_w / max(1.0, avail_h)))))))
+    rows = max(1, int(math.ceil(max(1, n) / float(cols))))
+    gap = 3.0
+    cell_w = max(8.0, (avail_w - gap * (cols - 1)) / float(cols))
+    cell_h = max(8.0, min(cell_w, (avail_h - gap * (rows - 1)) / float(rows)))
+    cell = min(cell_w, cell_h, 24.0)
+    return cols, rows, x0, y0, cell, gap
+
+
+def hit_test_flip_radar(
+    x: float,
+    y: float,
+    width: float,
+    height: float,
+    cells: Sequence[Mapping[str, Any]],
+) -> dict[str, Any] | None:
+    """Return the cell dict under pointer (x, y) on the Flip Radar grid, or None."""
+    n = len(cells)
+    if n == 0:
+        return None
+    cols, _rows, x0, y0, cell, gap = _radar_grid_geometry(width, height, n)
+    stride = cell + gap
+    if x < x0 or y < y0:
+        return None
+    c = int((x - x0) // stride)
+    r = int((y - y0) // stride)
+    if c < 0 or c >= cols or r < 0:
+        return None
+    if (x - (x0 + c * stride)) > cell or (y - (y0 + r * stride)) > cell:
+        return None
+    idx = r * cols + c
+    if 0 <= idx < n:
+        return dict(cells[idx])
+    return None
+
+
+def render_flip_radar(
+    cr: Any,
+    width: float,
+    height: float,
+    cells: Sequence[Mapping[str, Any]],
+    *,
+    selected_item_id: str | None = None,
+    font_scale: float = 1.0,
+    theme: Mapping[str, Any] | None = None,
+) -> None:
+    """Draw the clickable Flip Radar matrix (blue=agree OK, pink=flipped/disagree, amber=all miss)."""
+    w, h = max(120.0, float(width)), max(90.0, float(height))
+    _set_scale(w, font_scale)
+    _use_theme(theme)
+    cr.set_source_rgb(*BG)
+    cr.rectangle(0, 0, w, h)
+    cr.fill()
+
+    n = len(cells)
+    n_ok = sum(1 for c in cells if c.get("status") == "agree_ok")
+    n_flip = sum(1 for c in cells if c.get("status") == "flipped")
+    n_miss = sum(1 for c in cells if c.get("status") == "all_miss")
+    _text(cr, 14, 18, f"Flip Radar ({n} items: {n_ok} ok, {n_flip} flip, {n_miss} miss)", 11, INK, mono=False)
+
+    if n == 0:
+        _text(cr, 14, h * 0.55, "no indexed item_ids yet (click cells to open Item Diff + Autopsy)", 9, MUTED)
+        return
+
+    cols, _rows, x0, y0, cell, gap = _radar_grid_geometry(w, h, n)
+    stride = cell + gap
+    for idx, cinfo in enumerate(cells):
+        r = idx // cols
+        c = idx % cols
+        cx = x0 + c * stride
+        cy = y0 + r * stride
+        if cy + cell > h - 18:
+            break
+        st_kind = str(cinfo.get("status") or "ungraded")
+        if st_kind == "flipped":
+            col = PINK
+            alpha = 0.85
+            glyph = "!"
+        elif st_kind == "all_miss":
+            col = AMBER
+            alpha = 0.85
+            glyph = "x"
+        elif st_kind == "agree_ok":
+            col = BLUE
+            alpha = 0.42
+            glyph = ""
+        else:
+            col = MUTED
+            alpha = 0.30
+            glyph = ""
+        cr.new_path()
+        cr.set_source_rgba(*col, alpha)
+        cr.rectangle(cx, cy, cell, cell)
+        cr.fill()
+        is_sel = selected_item_id and str(cinfo.get("item_id")) == str(selected_item_id)
+        cr.new_path()
+        cr.set_source_rgb(*(INK if is_sel else col))
+        cr.set_line_width(2.0 if is_sel else 0.7)
+        cr.rectangle(cx, cy, cell, cell)
+        cr.stroke()
+        if glyph and cell >= 12.0:
+            _text(cr, cx + cell * 0.5, cy + cell * 0.78, glyph, max(7.0, min(10.0, cell * 0.65)), BG if st_kind != "agree_ok" else INK, center=True)
+
+    sel_txt = f"selected={selected_item_id}" if selected_item_id else "click any cell -> Side-by-Side Diff + 0-token Autopsy"
+    _text(cr, 14, h - 6, sel_txt, 8.5, MUTED)
+
+
 if Gtk is not None:
 
     class CausticOpticsCanvas(Gtk.DrawingArea):
@@ -539,4 +652,65 @@ if Gtk is not None:
 
         def _on_draw(self, widget: Any, cr: cairo.Context) -> bool:
             render_halbwachs(cr, widget.get_allocated_width(), widget.get_allocated_height(), {**self.state, 'font_scale': self.font_scale, 'theme': self.theme})
+            return False
+
+    class FlipRadarCanvas(Gtk.DrawingArea):
+        """Clickable Cairo Flip Radar widget: clicking any cell triggers on_select_item(item_id, latest_seq)."""
+
+        def __init__(self, on_select_item: Any = None) -> None:
+            super().__init__()
+            self.cells: list[dict[str, Any]] = []
+            self.selected_item_id: str | None = None
+            self.font_scale = 1.0
+            self.theme: dict[str, Any] | None = None
+            self.on_select_item = on_select_item
+            self.set_size_request(120, 96)
+            try:
+                from gi.repository import Gdk
+                self.add_events(Gdk.EventMask.BUTTON_PRESS_MASK)
+            except Exception:
+                pass
+            self.connect("draw", self._on_draw)
+            self.connect("button-press-event", self._on_click)
+
+        def set_cells(self, cells: Sequence[Mapping[str, Any]], *, selected_item_id: str | None = None) -> None:
+            self.cells = [dict(c) for c in cells]
+            if selected_item_id is not None:
+                self.selected_item_id = selected_item_id
+            self.queue_draw()
+
+        def set_font_scale(self, scale: float) -> None:
+            self.font_scale = float(scale)
+            self.queue_draw()
+
+        def set_theme(self, theme: Mapping[str, Any] | None) -> None:
+            self.theme = dict(theme) if theme else None
+            self.queue_draw()
+
+        def _on_draw(self, widget: Any, cr: cairo.Context) -> bool:
+            render_flip_radar(
+                cr,
+                widget.get_allocated_width(),
+                widget.get_allocated_height(),
+                self.cells,
+                selected_item_id=self.selected_item_id,
+                font_scale=self.font_scale,
+                theme=self.theme,
+            )
+            return False
+
+        def _on_click(self, widget: Any, event: Any) -> bool:
+            hit = hit_test_flip_radar(
+                float(event.x),
+                float(event.y),
+                widget.get_allocated_width(),
+                widget.get_allocated_height(),
+                self.cells,
+            )
+            if hit is not None:
+                self.selected_item_id = str(hit["item_id"])
+                self.queue_draw()
+                if self.on_select_item is not None:
+                    self.on_select_item(self.selected_item_id, int(hit.get("latest_seq", 0)))
+                return True
             return False

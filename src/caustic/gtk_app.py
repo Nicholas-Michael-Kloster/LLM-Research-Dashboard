@@ -55,6 +55,7 @@ from .models_hub import (  # noqa: E402
 )
 from .optics_canvas import (  # noqa: E402
     CausticOpticsCanvas,
+    FlipRadarCanvas,
     HalbwachsAutomatonCanvas,
     derive_canvas_state,
     new_canvas_state,
@@ -420,6 +421,9 @@ class CausticWindow(Gtk.ApplicationWindow):
         self._pending_events: deque[dict[str, Any]] = deque()
         self._canvas_state: dict[str, Any] = new_canvas_state()
         self.live_hud = LiveHudTracker()
+        self._selected_item_id: str | None = None
+        self._shootout_cancel = threading.Event()
+        self._shootout_thread: threading.Thread | None = None
         self._canvas_dirty = False
         self._canvas_redraw_id = 0
         self._state_sync_id = 0
@@ -595,11 +599,15 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.chart_toggle = Gtk.ToggleButton(label="Chart")
         self.chart_toggle.connect("toggled", self._on_chart_toggled)
         self.chart_mode = Gtk.ComboBoxText()
-        for p in ("Optics", "Halbwachs", "Both"):
+        for p in ("Optics", "Halbwachs", "Flip Radar", "All"):
             self.chart_mode.append_text(p)
-        self.chart_mode.set_active(2)
+        self.chart_mode.set_active(3)
         self.chart_mode.connect("changed", lambda *_: self._sync_chart_visibility())
         self.chart_mode.set_no_show_all(True)
+        self.shootout_btn = Gtk.Button(label="Shootout")
+        self.shootout_btn.set_tooltip_text("Run a pre-registered external HF benchmark (TruthfulQA / MMLU / JSONL) live inside GEM")
+        self.shootout_btn.connect("clicked", lambda *_: self.open_shootout_dialog())
+        nav.pack_end(self.shootout_btn, False, False, 0)
         nav.pack_end(self.chart_toggle, False, False, 0)
         nav.pack_end(self.chart_mode, False, False, 0)
         nav.pack_end(self.tree_mode_btn, False, False, 0)
@@ -616,8 +624,10 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.chart_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
         self.optics = CausticOpticsCanvas()
         self.automaton = HalbwachsAutomatonCanvas()
+        self.flip_radar = FlipRadarCanvas(on_select_item=self._on_radar_item_clicked)
         self.chart_box.pack_start(self.optics, True, True, 0)
         self.chart_box.pack_start(self.automaton, True, True, 0)
+        self.chart_box.pack_start(self.flip_radar, True, True, 0)
         self.chart_box.set_no_show_all(True)
         self.left_vpaned.pack1(self.chart_box, True, True)
 
@@ -690,6 +700,14 @@ class CausticWindow(Gtk.ApplicationWindow):
         b_json.set_tooltip_text("Copy selected event JSON + receipt to clipboard")
         b_json.connect("clicked", lambda *_: self._copy_selected_json())
         acts.pack_start(b_json, False, False, 0)
+        b_autopsy = Gtk.Button(label="Explain Flip")
+        b_autopsy.set_tooltip_text("Run 0-token forensic Flip Autopsy on the selected item_id")
+        b_autopsy.connect("clicked", lambda *_: self._explain_selected_flip())
+        acts.pack_start(b_autopsy, False, False, 0)
+        b_pin_aut = Gtk.Button(label="Pin Autopsy")
+        b_pin_aut.set_tooltip_text("Pin the 0-token Flip Autopsy to the shared Blue SHA-384 ledger")
+        b_pin_aut.connect("clicked", lambda *_: self._pin_selected_autopsy())
+        acts.pack_start(b_pin_aut, False, False, 0)
         self.follow_live = Gtk.ToggleButton(label="Follow Live")
         self.follow_live.set_active(True)
         acts.pack_start(self.follow_live, False, False, 0)
@@ -713,9 +731,148 @@ class CausticWindow(Gtk.ApplicationWindow):
             self.left_vpaned.set_position(430)
 
     def _sync_chart_visibility(self) -> None:
-        mode = self.chart_mode.get_active_text() or "Both"
-        self.optics.set_visible(mode in ("Optics", "Both"))
-        self.automaton.set_visible(mode in ("Halbwachs", "Both"))
+        mode = self.chart_mode.get_active_text() or "All"
+        self.optics.set_visible(mode in ("Optics", "All"))
+        self.automaton.set_visible(mode in ("Halbwachs", "All"))
+        if hasattr(self, "flip_radar"):
+            self.flip_radar.set_visible(mode in ("Flip Radar", "All"))
+
+    def _on_radar_item_clicked(self, item_id: str, latest_seq: int) -> None:
+        self._selected_item_id = item_id
+        aut = self.live_hud.format_autopsy(item_id)
+        diff_txt = self.live_hud.format_item_diff(item_id)
+        body = (aut + "\n\n" + diff_txt) if diff_txt else aut
+        self.blue_detail.get_buffer().set_text(body)
+        self.blue_details_exp.set_expanded(True)
+        if latest_seq > 0:
+            self._lock_to(latest_seq)
+
+    def _active_item_id_for_autopsy(self) -> str | None:
+        model, it = self.blue_tree.get_selection().get_selected()
+        if it is not None:
+            seq = int(model[it][0])
+            ev = self.session.get_event(seq)
+            if ev:
+                iid = str(ev.get("item_id") or ev.get("case_id") or "").strip()
+                if iid:
+                    self._selected_item_id = iid
+                    return iid
+        if self._selected_item_id:
+            return self._selected_item_id
+        return self.live_hud.last_item_id or None
+
+    def _explain_selected_flip(self) -> None:
+        iid = self._active_item_id_for_autopsy()
+        if not iid:
+            self.blue_detail.get_buffer().set_text("No item_id selected yet. Click any probe row or Flip Radar square first.")
+            return
+        aut = self.live_hud.format_autopsy(iid)
+        diff_txt = self.live_hud.format_item_diff(iid)
+        self.blue_detail.get_buffer().set_text((aut + "\n\n" + diff_txt) if diff_txt else aut)
+        self.blue_details_exp.set_expanded(True)
+        if hasattr(self, "flip_radar"):
+            self.flip_radar.set_cells(self.live_hud.radar_cells(), selected_item_id=iid)
+
+    def _pin_selected_autopsy(self) -> None:
+        iid = self._active_item_id_for_autopsy()
+        if not iid:
+            return
+        info = self.live_hud.autopsy_item(iid)
+        if not info.get("found"):
+            return
+        self.session.pin_finding(
+            f"Flip Autopsy {iid} [{info['pattern']}]",
+            info["summary"],
+            author="human",
+            severity="finding",
+            tags=("autopsy", info["pattern"].lower()),
+        )
+
+    def open_shootout_dialog(self) -> None:
+        """Open a compact Linux GTK3 dialog to launch a pre-registered HF Shootout into $GEM_SESSION."""
+        from .external_bench import fetch_hf_mcq_items, load_jsonl_items, run_external_shootout
+
+        dlg = Gtk.Dialog(title="Run External Benchmark Shootout", transient_for=self, flags=Gtk.DialogFlags.MODAL)
+        dlg.add_buttons("_Cancel", Gtk.ResponseType.CANCEL, "_Run Shootout", Gtk.ResponseType.OK)
+        dlg.set_default_size(460, 260)
+        area = dlg.get_content_area()
+        area.set_border_width(10)
+        grid = Gtk.Grid(row_spacing=8, column_spacing=10)
+
+        ds_combo = Gtk.ComboBoxText()
+        for opt in ("truthfulqa", "mmlu", "local jsonl"):
+            ds_combo.append_text(opt)
+        ds_combo.set_active(0)
+        jsonl_ent = Gtk.Entry()
+        jsonl_ent.set_placeholder_text("/path/to/items.jsonl (only if local jsonl)")
+        n_spin = Gtk.SpinButton.new_with_range(2, 100, 1)
+        n_spin.set_value(20)
+        seed_ent = Gtk.Entry()
+        seed_ent.set_text("20261224")
+        model_ent = Gtk.Entry()
+        model_ent.set_text(str(self.prefs.get("target_spec") or "ollama/ministral-3:8b"))
+        placebo_chk = Gtk.CheckButton(label="Include Length-Matched Placebo Control")
+        placebo_chk.set_active(True)
+
+        rows = [
+            ("Dataset", ds_combo),
+            ("Local JSONL", jsonl_ent),
+            ("N Items", n_spin),
+            ("Seed (locked)", seed_ent),
+            ("Target Model", model_ent),
+        ]
+        for r_i, (lbl, wdg) in enumerate(rows):
+            grid.attach(Gtk.Label(label=lbl, xalign=0), 0, r_i, 1, 1)
+            wdg.set_hexpand(True)
+            grid.attach(wdg, 1, r_i, 1, 1)
+        grid.attach(placebo_chk, 0, len(rows), 2, 1)
+        area.pack_start(grid, True, True, 0)
+        dlg.show_all()
+
+        resp = dlg.run()
+        ds_choice = ds_combo.get_active_text() or "truthfulqa"
+        jsonl_path = jsonl_ent.get_text().strip()
+        n_items = int(n_spin.get_value())
+        try:
+            seed = int(seed_ent.get_text().strip() or "20261224")
+        except ValueError:
+            seed = 20261224
+        target = model_ent.get_text().strip() or "ollama/ministral-3:8b"
+        inc_placebo = bool(placebo_chk.get_active())
+        dlg.destroy()
+
+        if resp != Gtk.ResponseType.OK:
+            return
+
+        if self._shootout_thread is not None and self._shootout_thread.is_alive():
+            self._shootout_cancel.set()
+            return
+
+        self._shootout_cancel.clear()
+
+        def _worker() -> None:
+            try:
+                if ds_choice == "local jsonl" and jsonl_path:
+                    items = load_jsonl_items(jsonl_path, limit=n_items, seed=seed)
+                    sname = Path(jsonl_path).stem
+                else:
+                    preset = "mmlu" if ds_choice == "mmlu" else "truthfulqa"
+                    items = fetch_hf_mcq_items(preset, n_items=n_items, seed=seed)
+                    sname = f"{preset}_{len(items)}"
+                run_external_shootout(
+                    items=items,
+                    target_model=target,
+                    suite_name=sname,
+                    seed=seed,
+                    include_placebo=inc_placebo,
+                    session=self.session,
+                    cancel_event=self._shootout_cancel,
+                )
+            except Exception as exc:
+                self.session.append({"phase": "RUN_ERROR", "stream": "blue", "model": target, "message": f"Shootout error: {exc}"})
+
+        self._shootout_thread = threading.Thread(target=_worker, daemon=True)
+        self._shootout_thread.start()
 
     def _blue_is_filtered(self) -> bool:
         want = (self.blue_phase.get_active_text() or "All Phases") if hasattr(self, "blue_phase") else "All Phases"
@@ -1524,6 +1681,8 @@ class CausticWindow(Gtk.ApplicationWindow):
         if not (self.pink_lock.get_active() if hasattr(self, "pink_lock") else False):
             self.optics.set_state(self._canvas_state)
             self.automaton.set_state(self._canvas_state)
+            if hasattr(self, "flip_radar"):
+                self.flip_radar.set_cells(self.live_hud.radar_cells(), selected_item_id=self._selected_item_id)
         return False
 
     def _update_footers(self) -> None:
@@ -1625,6 +1784,8 @@ class CausticWindow(Gtk.ApplicationWindow):
         st = derive_canvas_state(events)
         self.optics.set_state(st)
         self.automaton.set_state(st)
+        if hasattr(self, "flip_radar"):
+            self.flip_radar.set_cells(self.live_hud.radar_cells(), selected_item_id=self._selected_item_id)
 
     # --------------------------------------------------------------- selections
     def _format_lazy_event(self, seq: int) -> str:
@@ -1637,9 +1798,11 @@ class CausticWindow(Gtk.ApplicationWindow):
         raw = json.dumps(ev, indent=2, default=str)
         iid = str(ev.get("item_id") or ev.get("case_id") or "").strip()
         if iid:
+            self._selected_item_id = iid
+            aut = self.live_hud.format_autopsy(iid)
             diff_txt = self.live_hud.format_item_diff(iid)
             if diff_txt:
-                return diff_txt + "\n\n" + raw
+                return aut + "\n\n" + diff_txt + "\n\n" + raw
         return raw
 
     def _on_blue_selected(self, sel: Gtk.TreeSelection) -> None:

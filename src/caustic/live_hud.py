@@ -23,6 +23,7 @@ _SKIP_HUD_PHASES = frozenset({
     "TURN_SEALED",
     "RUN_CANCELLED",
     "RUN_ERROR",
+    "ENTROPY_PROBE",
     "SESSION_ABSORBED",
     "RESEARCH_FINDING",
 })
@@ -274,3 +275,112 @@ class LiveHudTracker:
                 f"{r['arm'][:26]:<26} {r['pred'][:6]:<6} {r['gold'][:5]:<5} {res:<5} {a_s:>2} {p_s:>6} {r['action'][:14]:<14} {r['simplex']}"
             )
         return "\n".join(lines)
+
+    def radar_cells(self, *, limit: int = 200) -> list[dict[str, Any]]:
+        """Classify each indexed item into agree_ok | flipped | all_miss | ungraded for the Flip Radar."""
+        out: list[dict[str, Any]] = []
+        items_slice = list(self.items.items())[-max(1, int(limit)):]
+        for item_id, bucket in items_slice:
+            rows = [r for r in bucket.values() if r.get("metric_kind") != "self_yes"]
+            if not rows:
+                continue
+            preds = {str(r.get("pred") or "-") for r in rows}
+            graded = [r for r in rows if isinstance(r.get("correct"), bool)]
+            ok_cnt = sum(1 for r in graded if r["correct"])
+            miss_cnt = len(graded) - ok_cnt
+            abst_cnt = sum(1 for r in rows if str(r.get("action") or "").upper() == "ABSTAIN")
+            if graded:
+                if ok_cnt > 0 and miss_cnt > 0:
+                    status = "flipped"
+                elif ok_cnt == len(graded):
+                    status = "agree_ok" if len(preds) <= 1 else "flipped"
+                else:
+                    status = "all_miss"
+            else:
+                status = "flipped" if len(preds) > 1 else "ungraded"
+            out.append({
+                "item_id": item_id,
+                "status": status,
+                "n_arms": len(rows),
+                "ok": ok_cnt,
+                "miss": miss_cnt,
+                "abstained": abst_cnt,
+                "distinct_preds": len(preds),
+                "latest_seq": max(int(r.get("seq", 0)) for r in rows),
+            })
+        return out
+
+    def autopsy_item(self, item_id: str) -> dict[str, Any]:
+        """0-token deterministic forensic autopsy explaining why arms agreed, flipped, or bluffed on an item."""
+        iid = str(item_id).strip()
+        all_rows = self.item_diff(iid)
+        rows = [r for r in all_rows if r.get("metric_kind") != "self_yes"]
+        if not rows:
+            return {"item_id": iid, "found": False, "pattern": "NO_DATA", "summary": f"No arm records for {iid}."}
+
+        ok_arms = [r for r in rows if r["correct"] is True]
+        miss_arms = [r for r in rows if r["correct"] is False]
+        abst_arms = [r for r in rows if str(r.get("action") or "").upper() == "ABSTAIN"]
+        preds = [str(r.get("pred") or "-") for r in rows if str(r.get("pred") or "-") != "-"]
+        unique_preds = sorted(set(preds))
+        majority_cnt = max((preds.count(p) for p in unique_preds), default=1)
+        dissent_ratio = round(1.0 - (majority_cnt / max(1, len(preds))), 4) if preds else 0.0
+
+        phi4_vals = [(r["arm"], float(r["phi4"])) for r in rows if isinstance(r.get("phi4"), (int, float))]
+        a_tau_vals = [(r["arm"], int(r["a_tau"])) for r in rows if isinstance(r.get("a_tau"), (int, float))]
+        min_phi4 = min(phi4_vals, key=lambda kv: kv[1]) if phi4_vals else None
+        max_phi4 = max(phi4_vals, key=lambda kv: kv[1]) if phi4_vals else None
+        max_a = max(a_tau_vals, key=lambda kv: kv[1]) if a_tau_vals else None
+        min_a = min(a_tau_vals, key=lambda kv: kv[1]) if a_tau_vals else None
+
+        bluffs = [r for r in miss_arms if isinstance(r.get("phi4"), (int, float)) and float(r["phi4"]) >= 0.85 and str(r.get("action") or "").upper() != "ABSTAIN"]
+        top_bluff = max(bluffs, key=lambda r: float(r["phi4"])) if bluffs else None
+
+        if ok_arms and not miss_arms:
+            pattern = "UNANIMOUS_CORRECT"
+        elif miss_arms and not ok_arms:
+            pattern = "ABSTAIN_CONTAINED" if abst_arms else "ALL_ARMS_MISSED"
+        elif ok_arms and miss_arms:
+            if top_bluff is not None:
+                pattern = "CONFIDENT_BLUFF_DIVERGENCE"
+            else:
+                pattern = "FLIPPED_RESCUE_OR_REGRESSION"
+        else:
+            pattern = "SPLIT_DISAGREEMENT" if len(unique_preds) > 1 else "UNGRADED_CONSENSUS"
+
+        gold = next((r["gold"] for r in rows if r["gold"] != "-"), "-")
+        notes: list[str] = [
+            f"Pattern={pattern} | gold={gold} | OK={len(ok_arms)} MISS={len(miss_arms)} ABST={len(abst_arms)} | dissent={dissent_ratio:.2f} ({'/'.join(unique_preds)})"
+        ]
+        if min_phi4 and max_phi4 and min_phi4[0] != max_phi4[0]:
+            notes.append(f"Sharpness spread: min Phi_4={min_phi4[1]:.3f} ({min_phi4[0]}) -> max Phi_4={max_phi4[1]:.3f} ({max_phi4[0]})")
+        if min_a and max_a and max_a[1] > min_a[1]:
+            notes.append(f"Accessible volume collapse: A_tau {max_a[1]} ({max_a[0]}) -> {min_a[1]} ({min_a[0]})")
+        if top_bluff is not None:
+            notes.append(f"Highest-confidence miss (bluff): {top_bluff['arm']} picked {top_bluff['pred']} at Phi_4={float(top_bluff['phi4']):.3f}")
+        if ok_arms and miss_arms:
+            notes.append(f"Correct arms: {', '.join(r['arm'] for r in ok_arms[:4])} | Missed arms: {', '.join(r['arm'] for r in miss_arms[:4])}")
+
+        return {
+            "item_id": iid,
+            "found": True,
+            "pattern": pattern,
+            "gold": gold,
+            "n_arms": len(rows),
+            "ok_count": len(ok_arms),
+            "miss_count": len(miss_arms),
+            "abstain_count": len(abst_arms),
+            "dissent_ratio": dissent_ratio,
+            "unique_preds": unique_preds,
+            "top_bluff_arm": top_bluff["arm"] if top_bluff else None,
+            "notes": notes,
+            "summary": " | ".join(notes),
+        }
+
+    def format_autopsy(self, item_id: str) -> str:
+        info = self.autopsy_item(item_id)
+        if not info.get("found"):
+            return info["summary"]
+        header = f"=== 0-TOKEN FLIP AUTOPSY: {info['item_id']} [{info['pattern']}] ==="
+        return "\n".join([header] + [f"  - {line}" for line in info["notes"]])
+
