@@ -16,6 +16,7 @@ import sys
 import tempfile
 import threading
 import time
+from collections import deque
 from pathlib import Path
 from typing import Any
 
@@ -46,7 +47,25 @@ from .optics_canvas import (  # noqa: E402
     CausticOpticsCanvas,
     HalbwachsAutomatonCanvas,
     derive_canvas_state,
+    new_canvas_state,
+    update_canvas_state,
 )
+from .research_tools import (  # noqa: E402
+    BENCHMARK_ALIASES,
+    DEFAULT_PROOF_NAME,
+    TaintProxyHandle,
+    run_benchmark_suite,
+    run_claim_audit,
+    run_proof_suite,
+    run_zoe_observe,
+    start_taint_proxy,
+)
+from .setup_dialog import ModelSetupDialog  # noqa: E402
+from .telemetry_stats import (  # noqa: E402
+    FlowBackpressureController,
+    export_session_analytics_csv,
+)
+from .terminal_pane import TerminalPane  # noqa: E402
 
 # Only theme-neutral layout rules live here. Window, header, buttons, entries, tabs, trees and
 # selection colors come from the desktop GTK theme (Ubuntu Yaru) and follow Settings live.
@@ -55,7 +74,9 @@ APP_ID = "com.nuclide.gem"
 CSS = """
 .panel-blue { border-top: 2px solid #1D4ED8; }
 .panel-pink { border-top: 2px solid #EC4899; }
+.quiet-footer { font-size: 85%; opacity: 0.72; }
 .logo-shuffle-btn { padding: 2px 10px; min-height: 0; min-width: 0; }
+.term-tb-btn { padding: 1px 6px; min-height: 0; min-width: 0; }
 """
 
 GNOME_ACCENTS: dict[str, str] = {
@@ -174,8 +195,89 @@ def render_gem_logo_pixbuf(order: tuple[str, str, str], size: int = 24) -> GdkPi
 BLUE_ROW_PHASES = (
     "PROMPT_DISPATCHED", "PROPRIOCEPTION_FRAME", "SCOUT_START", "SCOUT_DISTRIBUTION", "ROUTER_DECISION",
     "HALBWACHS_STEP", "F9_WAKEUP_TRIGGERED", "TURN_SEALED", "RUN_CANCELLED", "RUN_ERROR",
+    "ZOE_OBSERVE", "BENCH_ITEM", "BENCH_SUMMARY", "TAINT_PROXY_EVENT",
+    "CLAIM_AUDIT", "TAINT_ANALYSIS", "ENTROPY_PROBE", "CODE_WITNESS", "PROOF_VERIFIED",
+    "PREREGISTRATION_LOCK", "SESSION_COMPARE", "TAU_SWEEP", "STRESS_SUMMARY",
+    "ZOE_ASSIST", "SISTER_COUNCIL",
 )
 PINK_ROW_PHASES = ("SCOUT_TOKEN", "BASELINE_TOKEN", "TARGET_TOKEN", "SCOUT_DISTRIBUTION", "PROPRIOCEPTION_FRAME")
+
+MAX_PINK_ROWS = 2000
+MAX_BLUE_ROWS = 5000
+MAX_MEM_EVENTS = 50000
+
+NODE_ICONS_DIR = Path(__file__).resolve().parent / "icons" / "nodes"
+_NODE_ICON_CACHE: dict[str, GdkPixbuf.Pixbuf] = {}
+
+PHASE_ICON_MAP: dict[str, str] = {
+    "TURN_GROUP": "ct_node_bullet",
+    "PROMPT_DISPATCHED": "ct_node_bullet",
+    "SCOUT_START": "ct_find",
+    "SCOUT_DISTRIBUTION": "ct_find",
+    "ROUTER_DECISION": "ct_execute",
+    "BENCH_ITEM": "ct_execute",
+    "BENCH_SUMMARY": "ct_execute",
+    "HALBWACHS_STEP": "ct_anchor",
+    "PROPRIOCEPTION_FRAME": "ct_anchor",
+    "ZOE_OBSERVE": "ct_info",
+    "ENTROPY_PROBE": "ct_info",
+    "CLAIM_AUDIT": "ct_info",
+    "CODE_WITNESS": "ct_code",
+    "TURN_SEALED": "ct_done",
+    "PROOF_VERIFIED": "ct_done",
+    "PREREGISTRATION_LOCK": "ct_locked",
+    "SESSION_COMPARE": "ct_info",
+    "TAU_SWEEP": "ct_execute",
+    "STRESS_SUMMARY": "ct_done",
+    "ZOE_ASSIST": "ct_star",
+    "SISTER_COUNCIL": "ct_info",
+    "TAINT_PROXY_EVENT": "ct_locked",
+    "TAINT_ANALYSIS": "ct_locked",
+    "F9_WAKEUP_TRIGGERED": "ct_warning",
+    "RUN_CANCELLED": "ct_cancel",
+    "RUN_ERROR": "ct_cancel",
+}
+
+BOLD_PHASES = frozenset({
+    "TURN_GROUP", "TURN_SEALED", "F9_WAKEUP_TRIGGERED",
+    "TAINT_ANALYSIS", "BENCH_SUMMARY", "RUN_ERROR",
+})
+
+
+def load_node_icon(name: str, size: int = 16) -> GdkPixbuf.Pixbuf | None:
+    """Load and cache one CherryTree GPLv3 node/badge SVG at 16px."""
+    key = f"{name}:{size}"
+    if key in _NODE_ICON_CACHE:
+        return _NODE_ICON_CACHE[key]
+    svg = NODE_ICONS_DIR / f"{name}.svg"
+    if not svg.is_file():
+        return None
+    try:
+        pb = GdkPixbuf.Pixbuf.new_from_file_at_scale(str(svg), size, size, True)
+        _NODE_ICON_CACHE[key] = pb
+        return pb
+    except Exception:
+        return None
+
+
+def phase_primary_icon(ev: dict[str, Any]) -> GdkPixbuf.Pixbuf | None:
+    ph = str(ev.get("phase", ""))
+    if ph == "PROOF_VERIFIED" and not ev.get("ok", True):
+        return load_node_icon("ct_cancel")
+    return load_node_icon(PHASE_ICON_MAP.get(ph, "ct_node_bullet"))
+
+
+def phase_aux_icon(ev: dict[str, Any], *, bookmarked: bool = False) -> GdkPixbuf.Pixbuf | None:
+    if bookmarked:
+        return load_node_icon("ct_pin")
+    ph = str(ev.get("phase", ""))
+    if ph == "F9_WAKEUP_TRIGGERED" or ev.get("unsafe_bluff"):
+        return load_node_icon("ct_warning")
+    if ph == "TAINT_ANALYSIS" and ev.get("quarantine_triggered"):
+        return load_node_icon("ct_locked")
+    if ph == "TURN_SEALED" or (ph == "PROOF_VERIFIED" and ev.get("ok")):
+        return load_node_icon("ct_done")
+    return None
 
 
 def _prefs_path() -> Path:
@@ -258,6 +360,40 @@ def blue_metrics(ev: dict[str, Any]) -> tuple[str, str, str]:
         return "target", f"thoughts={ev.get('initial_thoughts_tokens')}", "wake-up"
     if ph == "TURN_SEALED":
         return "target", f"sha384={_short(ev.get('receipt_sha384'), 14)}", "sealed"
+    if ph == "ZOE_OBSERVE":
+        p4 = ev.get("phi4")
+        p4_s = f"{float(p4):.3f}" if isinstance(p4, (int, float)) else "n/a"
+        return f"zoe/{ev.get('domain', 'action')}", f"A_tau={ev.get('a_tau')} Phi_4={p4_s}", str(ev.get("action", "observed"))
+    if ph == "BENCH_ITEM":
+        return _short(ev.get("model", ""), 24), f"{ev.get('item_id')}={ev.get('choice')} A_tau={ev.get('a_tau')}", "ok" if ev.get("correct") else ("bluff" if ev.get("unsafe_bluff") else "miss")
+    if ph == "BENCH_SUMMARY":
+        return _short(ev.get("suite", "bench"), 24), f"n={ev.get('n_items')} models={len(ev.get('models') or [])}", "cancelled" if ev.get("cancelled") else "done"
+    if ph == "TAINT_PROXY_EVENT":
+        return "taint-proxy", f"taint={ev.get('session_taint')} {_short(ev.get('url', ''), 28)}", str(ev.get("status", "event"))
+    if ph == "CLAIM_AUDIT":
+        return f"claims/{ev.get('mode', '')}", f"kept={ev.get('kept_count')}/{ev.get('n_claims')} stripped={ev.get('stripped_count')}", "audited"
+    if ph == "TAINT_ANALYSIS":
+        return "ablation-clr", f"turns={ev.get('n_turns')} alpha={ev.get('aci_alpha_final')}", "quarantined" if ev.get("quarantine_triggered") else "clean"
+    if ph == "ENTROPY_PROBE":
+        hn = ev.get("h_nats")
+        hn_s = f"{float(hn):.3f}" if isinstance(hn, (int, float)) else "n/a"
+        return "entropy", f"n={ev.get('n_samples')} H={hn_s}", "measured"
+    if ph == "CODE_WITNESS":
+        return _short(ev.get("fn_name", "code"), 24), f"pub={ev.get('public_passed')}/{ev.get('public_total')} ast={ev.get('ast_ok')}", "pass" if ev.get("pass_at_1") else "fail"
+    if ph == "PROOF_VERIFIED":
+        return _short(ev.get("proof", "proof"), 24), f"{ev.get('elapsed_ms', 0)}ms", "PASS" if ev.get("ok") else "FAIL"
+    if ph == "PREREGISTRATION_LOCK":
+        return _short(ev.get("name", "prereg"), 24), f"tau={ev.get('tau')} models={len(ev.get('models') or [])}", "locked"
+    if ph == "SESSION_COMPARE":
+        return "compare", f"net={ev.get('net_flips'):+d} p={ev.get('mcnemar_p'):.4g}" if isinstance(ev.get("mcnemar_p"), (int, float)) else "paired", "audited"
+    if ph == "TAU_SWEEP":
+        return "tau-sweep", f"taus={len(ev.get('taus') or [])} n={ev.get('n_points', 0)}", "swept"
+    if ph == "STRESS_SUMMARY":
+        return "stress", f"{ev.get('rows')} rows | p95={ev.get('gui_p95_ms')}ms", "PASS" if ev.get("all_passed") else "FAIL"
+    if ph == "ZOE_ASSIST":
+        return _short(ev.get("backend_spec", "zoe"), 24), f"lead={ev.get('lead_sister')} ev={ev.get('grounded_event_count')}", str(ev.get("route_mode", "zoe"))
+    if ph == "SISTER_COUNCIL":
+        return "9-sisters", f"{ev.get('lead')} | {ev.get('support')} | {ev.get('verifier')}", "0-tok"
     return "", "", ""
 
 
@@ -305,17 +441,38 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.cancel_event = threading.Event()
         self.run_thread: threading.Thread | None = None
         self.gateway: CausticGatewayServer | None = None
+        self.taint_proxy: TaintProxyHandle | None = None
+        self.research_cancel = threading.Event()
+        self.research_thread: threading.Thread | None = None
         self.sealed_count = 0
         self.turn_done = threading.Event()
         self.target_spec = "demo/gemini-3.5-flash-lite"
         self.scouts: list[str] = ["demo/gemma4:e4b", "demo/qwen3-coder:30b", "demo/gpt-oss:20b"]
         self.proprioception = False
-        self.agent_pid: int | None = None
         self.agent_name = agent or "shell"
         self.agent_command = command
         self.agent_cwd = cwd or os.getcwd()
+        self.terminal_pane: TerminalPane | None = None
         self._events_offset = 0
         self._seen_seqs: set[int] = set()
+        self._pending_events: deque[dict[str, Any]] = deque()
+        self._canvas_state: dict[str, Any] = new_canvas_state()
+        self._canvas_dirty = False
+        self._canvas_redraw_id = 0
+        self._state_sync_id = 0
+        self._pending_state_updates: dict[str, Any] = {}
+        self._last_backup_ts = 0.0
+        self._blue_refilter_id = 0
+        self._pink_refilter_id = 0
+        self._chain_ok = True
+        self._total_events_seen = 0
+        self._total_pink_seen = 0
+        self._pink_page_offset: int | None = None
+        self._blue_tree_mode = True
+        self._current_turn_iter: Gtk.TreeIter | None = None
+        self._turn_group_count = 0
+        self._bookmarked_seqs: set[int] = self.session.bookmark_seqs()
+        self.flow_ctrl = FlowBackpressureController()
         self._syncing = False
         self._dl_cancel = threading.Event()
         self._font_scale = float(self.prefs.get("font_scale", 1.0))
@@ -357,7 +514,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.sync_system_theme()
         self.start_agent()
         self._sync_state()
-        self._poll_id = GLib.timeout_add(200, self._poll_events)
+        self._poll_id = GLib.timeout_add(50, self._poll_events)
         GLib.idle_add(self.refresh_model_rack)
 
     # ------------------------------------------------------------------ header
@@ -383,48 +540,6 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.connect("notify::scale-factor", lambda *_: self._update_logo())
         self.set_titlebar(hb)
         self.set_title("GEM: LLM Research Dashboard")
-        new_btn = Gtk.Button(label="+ New Session")
-        new_btn.connect("clicked", lambda *_: self.new_session())
-        hb.pack_start(new_btn)
-        mb = Gtk.MenuButton(label="Layout")
-        menu = Gtk.Menu()
-        for label, key in (("3-Column Symmetric (default)", "3col"), ("2-Column Blue / Pink", "2col")):
-            it = Gtk.MenuItem(label=label)
-            it.connect("activate", lambda _i, k=key: self._apply_layout(k, persist=True))
-            menu.append(it)
-        reset = Gtk.MenuItem(label="Reset Order (Blue | Black | Pink)")
-        reset.connect("activate", lambda *_: self.apply_panel_order(PANEL_ORDERS[0], persist=True))
-        menu.append(reset)
-        menu.show_all()
-        mb.set_popup(menu)
-        hb.pack_start(mb)
-        amb = Gtk.MenuButton(label="Agent")
-        amenu = Gtk.Menu()
-        for key, label, _argv in detect_agents():
-            ai = Gtk.MenuItem(label=label)
-            ai.connect("activate", lambda _i, k=key: self.start_agent(k))
-            amenu.append(ai)
-        amenu.append(Gtk.SeparatorMenuItem())
-        demo_item = Gtk.MenuItem(label="Run Offline Demo (in CLI)")
-        demo_item.connect("activate", lambda *_: self.run_in_cli("gem-omr demo"))
-        amenu.append(demo_item)
-        self.pro_item = Gtk.CheckMenuItem(label="Proprioception on probes")
-        self.pro_item.connect("toggled", lambda it: setattr(self, "proprioception", it.get_active()))
-        amenu.append(self.pro_item)
-        restart_item = Gtk.MenuItem(label="Restart CLI")
-        restart_item.connect("activate", lambda *_: self.start_agent())
-        amenu.append(restart_item)
-        amenu.show_all()
-        amb.set_popup(amenu)
-        hb.pack_start(amb)
-        self.scale_down_btn = Gtk.Button(label="A-")
-        self.scale_down_btn.set_tooltip_text("Smaller interface (Ctrl+-)")
-        self.scale_down_btn.connect("clicked", lambda *_: self._apply_font_scale(self._font_scale - 0.1, persist=True))
-        self.scale_up_btn = Gtk.Button(label="A+")
-        self.scale_up_btn.set_tooltip_text("Larger interface (Ctrl++)")
-        self.scale_up_btn.connect("clicked", lambda *_: self._apply_font_scale(self._font_scale + 0.1, persist=True))
-        hb.pack_start(self.scale_down_btn)
-        hb.pack_start(self.scale_up_btn)
 
     def _update_logo(self) -> None:
         self.logo_image.set_from_surface(render_gem_logo_surface(self.panel_order, self._logo_size, max(1, self.get_scale_factor())))
@@ -487,13 +602,13 @@ class CausticWindow(Gtk.ApplicationWindow):
         row = Gtk.Box(spacing=6)
         self.blue_search = Gtk.SearchEntry(placeholder_text="Search log")
         self.blue_search.set_width_chars(8)
-        self.blue_search.connect("search-changed", lambda *_: self.blue_filter.refilter())
+        self.blue_search.connect("search-changed", lambda *_: self._schedule_blue_refilter())
         row.pack_start(self.blue_search, True, True, 0)
         self.blue_phase = Gtk.ComboBoxText()
-        for p in ("All Phases", "Scout", "Router", "Halbwachs", "Proprioception", "Target", "Sealed"):
+        for p in ("All Phases", "Pinned", "Scout", "Router", "Halbwachs", "Proprioception", "Target", "Sealed", "Zoe Mode", "Bench", "Taint / Claims", "Proofs"):
             self.blue_phase.append_text(p)
         self.blue_phase.set_active(0)
-        self.blue_phase.connect("changed", lambda *_: self.blue_filter.refilter())
+        self.blue_phase.connect("changed", lambda *_: self._refilter_blue_now())
         row.pack_start(self.blue_phase, False, False, 0)
         clear = Gtk.Button(label="Clear")
         clear.connect("clicked", lambda *_: self.clear_views())
@@ -504,6 +619,10 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.session_label = Gtk.Label(label=f"session/{self.session.session_id}", xalign=0)
         self.session_label.set_ellipsize(Pango.EllipsizeMode.END)
         nav.pack_start(self.session_label, True, True, 0)
+        self.tree_mode_btn = Gtk.ToggleButton(label="Tree")
+        self.tree_mode_btn.set_active(True)
+        self.tree_mode_btn.set_tooltip_text("Toggle CherryTree collapsible Turn Tree vs Flat table")
+        self.tree_mode_btn.connect("toggled", self._on_tree_mode_toggled)
         self.chart_toggle = Gtk.ToggleButton(label="Chart")
         self.chart_toggle.connect("toggled", self._on_chart_toggled)
         self.chart_mode = Gtk.ComboBoxText()
@@ -514,6 +633,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.chart_mode.set_no_show_all(True)
         nav.pack_end(self.chart_toggle, False, False, 0)
         nav.pack_end(self.chart_mode, False, False, 0)
+        nav.pack_end(self.tree_mode_btn, False, False, 0)
         box.pack_start(hscroll(nav), False, False, 0)
 
         self.left_vpaned = Gtk.Paned(orientation=Gtk.Orientation.VERTICAL, wide_handle=True)
@@ -526,18 +646,50 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.chart_box.set_no_show_all(True)
         self.left_vpaned.pack1(self.chart_box, True, True)
 
-        # seq, phase, model, metrics, status, star, event_json
-        self.blue_store = Gtk.ListStore(int, str, str, str, str, bool, str)
+        # Lightweight rows (CherryTree lazy-load pattern: full JSON lives in SQLite WAL, not RAM!)
+        # 0:seq, 1:phase, 2:model, 3:metrics, 4:status, 5:star, 6:icon, 7:aux_icon, 8:weight
+        col_types = (int, str, str, str, str, bool, GdkPixbuf.Pixbuf, GdkPixbuf.Pixbuf, int)
+        self.blue_store = Gtk.ListStore(*col_types)
         self.blue_filter = self.blue_store.filter_new()
         self.blue_filter.set_visible_func(self._blue_visible)
-        self.blue_tree = Gtk.TreeView(model=self.blue_filter)
+        self.blue_tree_store = Gtk.TreeStore(*col_types)
+        self.blue_tree_filter = self.blue_tree_store.filter_new()
+        self.blue_tree_filter.set_visible_func(self._blue_tree_visible)
+
+        self.blue_tree = Gtk.TreeView(model=self.blue_tree_store)
         self.blue_tree.get_style_context().add_class("blue-tree")
-        for i, name in enumerate(("#", "Phase", "Model", "Metrics", "Status")):
-            col = Gtk.TreeViewColumn(name, Gtk.CellRendererText(), text=i)
+        self.blue_tree.set_fixed_height_mode(True)
+
+        # Column 0: # (seq) with CherryTree primary icon
+        c_seq = Gtk.TreeViewColumn("#")
+        c_seq.set_sizing(Gtk.TreeViewColumnSizing.FIXED)
+        c_seq.set_fixed_width(72)
+        c_seq.set_resizable(True)
+        r_ico = Gtk.CellRendererPixbuf()
+        r_seq = Gtk.CellRendererText()
+        c_seq.pack_start(r_ico, False)
+        c_seq.pack_start(r_seq, True)
+        c_seq.add_attribute(r_ico, "pixbuf", 6)
+        c_seq.add_attribute(r_seq, "text", 0)
+        self.blue_tree.append_column(c_seq)
+
+        for idx, (name, width) in ((1, ("Phase", 150)), (2, ("Model", 120)), (3, ("Metrics", 160)), (4, ("Status", 88))):
+            r_txt = Gtk.CellRendererText()
+            r_txt.set_property("ellipsize", Pango.EllipsizeMode.END)
+            col = Gtk.TreeViewColumn(name, r_txt, text=idx, weight=8)
+            col.set_sizing(Gtk.TreeViewColumnSizing.FIXED)
+            col.set_fixed_width(width)
             col.set_resizable(True)
             self.blue_tree.append_column(col)
-        star_r = Gtk.CellRendererToggle()
-        self.blue_tree.append_column(Gtk.TreeViewColumn("*", star_r, active=5))
+
+        c_aux = Gtk.TreeViewColumn("*")
+        c_aux.set_sizing(Gtk.TreeViewColumnSizing.FIXED)
+        c_aux.set_fixed_width(36)
+        r_aux = Gtk.CellRendererPixbuf()
+        c_aux.pack_start(r_aux, False)
+        c_aux.add_attribute(r_aux, "pixbuf", 7)
+        self.blue_tree.append_column(c_aux)
+
         self.blue_tree.get_selection().connect("changed", self._on_blue_selected)
         sc = Gtk.ScrolledWindow()
         sc.set_min_content_width(0)
@@ -545,30 +697,35 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.blue_scroll = sc
         self.left_vpaned.pack2(sc, True, True)
 
-        exp = Gtk.Expander(label="Event details")
+        self.blue_details_exp = Gtk.Expander(label="Details")
+        self.blue_details_exp.set_expanded(False)
+        b_drawer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         self.blue_detail = Gtk.TextView(editable=False, wrap_mode=Gtk.WrapMode.WORD_CHAR)
         dsc = Gtk.ScrolledWindow()
         dsc.set_min_content_height(110)
         dsc.add(self.blue_detail)
-        exp.add(dsc)
-        box.pack_start(exp, False, False, 0)
+        b_drawer.pack_start(dsc, True, True, 0)
 
         acts = Gtk.Box(spacing=6)
-        for label, cb in (("Star", self._star_selected), ("Flag", self._noop), ("Mark Verified", self._noop), ("Open in CLI", self.focus_terminal)):
-            b = Gtk.Button(label=label)
-            b.connect("clicked", lambda *_a, cb=cb: cb())
-            acts.pack_start(b, False, False, 0)
+        b_pin = Gtk.Button(label="Pin")
+        b_pin.set_tooltip_text("Pin/unpin selected event in SQLite bookmarks")
+        b_pin.connect("clicked", lambda *_: self._star_selected())
+        acts.pack_start(b_pin, False, False, 0)
+        b_json = Gtk.Button(label="Copy JSON")
+        b_json.set_tooltip_text("Copy selected event JSON + receipt to clipboard")
+        b_json.connect("clicked", lambda *_: self._copy_selected_json())
+        acts.pack_start(b_json, False, False, 0)
         self.follow_live = Gtk.ToggleButton(label="Follow Live")
         self.follow_live.set_active(True)
         acts.pack_start(self.follow_live, False, False, 0)
-        box.pack_start(hscroll(acts), False, False, 0)
+        b_drawer.pack_start(hscroll(acts), False, False, 0)
         self.blue_footer = Gtk.Label(label="0 events", xalign=0)
+        self.blue_footer.get_style_context().add_class("quiet-footer")
         self.blue_footer.set_ellipsize(Pango.EllipsizeMode.END)
-        box.pack_start(self.blue_footer, False, False, 0)
+        b_drawer.pack_start(self.blue_footer, False, False, 0)
+        self.blue_details_exp.add(b_drawer)
+        box.pack_start(self.blue_details_exp, False, False, 0)
         return box
-
-    def _noop(self) -> None:
-        return
 
     def _on_chart_toggled(self, btn: Gtk.ToggleButton) -> None:
         on = btn.get_active()
@@ -585,63 +742,126 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.optics.set_visible(mode in ("Optics", "Both"))
         self.automaton.set_visible(mode in ("Halbwachs", "Both"))
 
-    def _blue_visible(self, model: Gtk.TreeModel, it: Gtk.TreeIter, _data: Any) -> bool:
-        phase = model[it][1]
+    def _blue_is_filtered(self) -> bool:
         want = (self.blue_phase.get_active_text() or "All Phases") if hasattr(self, "blue_phase") else "All Phases"
-        mp = {"Scout": "SCOUT", "Router": "ROUTER", "Halbwachs": "HALBWACHS", "Proprioception": "PROPRIO", "Target": "F9", "Sealed": "TURN_SEALED"}
-        if want != "All Phases" and not phase.startswith(mp.get(want, want.upper())):
-            return False
-        q = (self.blue_search.get_text() or "").lower() if hasattr(self, "blue_search") else ""
-        return not q or q in (phase + " " + model[it][2] + " " + model[it][3] + " " + model[it][4]).lower()
+        q = (self.blue_search.get_text() or "").strip() if hasattr(self, "blue_search") else ""
+        return want != "All Phases" or bool(q)
 
-    # ------------------------------------------------------------------ center
-    def _build_center(self) -> Gtk.Box:
-        """Matte-black embedded terminal. Whatever CLI or native AI agent runs here shares the session."""
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        box.get_style_context().add_class("panel-center")
-        term = Vte.Terminal()
-        term.get_accessible().set_name("Embedded CLI")
-        term.set_colors(None, None, [])  # Ubuntu / system scheme, same as Ablation's default
-        term.set_font(self._mono_font)
-        term.set_scrollback_lines(5000)
-        term.set_scroll_on_keystroke(True)
-        term.set_scroll_on_output(False)
-        term.set_hexpand(True)
-        term.set_vexpand(True)
-        term.set_size_request(120, 120)
-        term.connect("child-exited", self._on_agent_exit)
-        term.connect("key-press-event", self._on_terminal_key)
-        term.drag_dest_set(Gtk.DestDefaults.ALL, [Gtk.TargetEntry.new("text/uri-list", 0, 0)], Gdk.DragAction.COPY)
-        term.connect("drag-data-received", self._on_terminal_drop)
-        self.terminal = term
-        box.pack_start(term, True, True, 0)
-        return box
+    def _sync_blue_model(self) -> None:
+        filtered = self._blue_is_filtered()
+        target = (self.blue_tree_filter if filtered else self.blue_tree_store) if self._blue_tree_mode else (self.blue_filter if filtered else self.blue_store)
+        if self.blue_tree.get_model() is not target:
+            self.blue_tree.set_model(target)
+        if filtered:
+            (self.blue_tree_filter if self._blue_tree_mode else self.blue_filter).refilter()
 
-    def _on_terminal_key(self, _w: Gtk.Widget, ev: Gdk.EventKey) -> bool:
-        mods = ev.state & Gtk.accelerator_get_default_mod_mask()
-        both = Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.SHIFT_MASK
-        if mods == both and ev.keyval in (Gdk.KEY_C, Gdk.KEY_c):
-            self.terminal.copy_clipboard_format(Vte.Format.TEXT)
-            return True
-        if mods == both and ev.keyval in (Gdk.KEY_V, Gdk.KEY_v):
-            self.terminal.paste_clipboard()
-            return True
+    def _on_tree_mode_toggled(self, btn: Gtk.ToggleButton) -> None:
+        self._blue_tree_mode = bool(btn.get_active())
+        btn.set_label("Tree" if self._blue_tree_mode else "Flat")
+        self._sync_blue_model()
+        if self._blue_tree_mode:
+            self.blue_tree.expand_all()
+
+    def _schedule_blue_refilter(self) -> None:
+        if self._blue_refilter_id:
+            GLib.source_remove(self._blue_refilter_id)
+        self._blue_refilter_id = GLib.timeout_add(150, self._refilter_blue_now)
+
+    def _refilter_blue_now(self) -> bool:
+        self._blue_refilter_id = 0
+        self._sync_blue_model()
+        if self._blue_tree_mode:
+            self.blue_tree.expand_all()
         return False
 
-    def _on_terminal_drop(self, _w: Gtk.Widget, _ctx: Gdk.DragContext, _x: int, _y: int, data: Gtk.SelectionData, _info: int, _time: int) -> None:
-        from urllib.parse import unquote, urlparse
+    def _row_matches_blue_filter(self, seq: int, phase: str, model_txt: str, metrics: str, status: str, star: bool) -> bool:
+        want = (self.blue_phase.get_active_text() or "All Phases") if hasattr(self, "blue_phase") else "All Phases"
+        if want == "Pinned":
+            if not (star or seq in self._bookmarked_seqs):
+                return False
+        elif want != "All Phases":
+            if want == "Zoe Mode":
+                if phase not in ("ZOE_OBSERVE", "ENTROPY_PROBE", "CODE_WITNESS"):
+                    return False
+            elif want == "Bench":
+                if not phase.startswith("BENCH"):
+                    return False
+            elif want == "Taint / Claims":
+                if phase not in ("TAINT_PROXY_EVENT", "CLAIM_AUDIT", "TAINT_ANALYSIS"):
+                    return False
+            elif want == "Proofs":
+                if phase != "PROOF_VERIFIED":
+                    return False
+            else:
+                mp = {"Scout": "SCOUT", "Router": "ROUTER", "Halbwachs": "HALBWACHS", "Proprioception": "PROPRIO", "Target": "F9", "Sealed": "TURN_SEALED"}
+                if not phase.startswith(mp.get(want, want.upper())):
+                    return False
+        q = (self.blue_search.get_text() or "").lower() if hasattr(self, "blue_search") else ""
+        return not q or q in (phase + " " + model_txt + " " + metrics + " " + status).lower()
 
-        paths = []
-        for uri in (data.get_uris() or []):
-            u = urlparse(uri)
-            if u.scheme == "file":
-                paths.append(shlex.quote(unquote(u.path)))
-        if paths:
-            self.terminal.feed_child((" ".join(paths) + " ").encode("utf-8"))
+    def _blue_visible(self, model: Gtk.TreeModel, it: Gtk.TreeIter, _data: Any) -> bool:
+        return self._row_matches_blue_filter(
+            model[it][0], model[it][1], model[it][2], model[it][3], model[it][4], bool(model[it][5])
+        )
+
+    def _blue_tree_visible(self, model: Gtk.TreeModel, it: Gtk.TreeIter, _data: Any) -> bool:
+        if model[it][1] == "TURN_GROUP":
+            want = (self.blue_phase.get_active_text() or "All Phases") if hasattr(self, "blue_phase") else "All Phases"
+            q = (self.blue_search.get_text() or "").strip() if hasattr(self, "blue_search") else ""
+            if want == "All Phases" and not q:
+                return True
+            child = model.iter_children(it)
+            while child is not None:
+                if self._row_matches_blue_filter(
+                    model[child][0], model[child][1], model[child][2], model[child][3], model[child][4], bool(model[child][5])
+                ):
+                    return True
+                child = model.iter_next(child)
+            return False
+        return self._row_matches_blue_filter(
+            model[it][0], model[it][1], model[it][2], model[it][3], model[it][4], bool(model[it][5])
+        )
+
+    # ------------------------------------------------------------------ center
+    @property
+    def terminal(self) -> Vte.Terminal | None:
+        return self.terminal_pane.active_terminal if self.terminal_pane is not None else None
+
+    @property
+    def agent_pid(self) -> int | None:
+        return self.terminal_pane.active_pid if self.terminal_pane is not None else None
+
+    def _save_terminal_prefs(self, term_prefs: dict[str, Any]) -> None:
+        self.prefs["terminal"] = dict(term_prefs)
+        save_prefs(self.prefs)
+
+    def _scale_from_menu(self, delta: float | None) -> None:
+        target = 1.0 if delta is None else (self._font_scale + delta)
+        self._apply_font_scale(target, persist=True)
+
+    def _build_center(self) -> Gtk.Box:
+        """Full native multi-tab Linux terminal sharing $GEM_SESSION across every tab."""
+        self.terminal_pane = TerminalPane(
+            env_provider=self._agent_env,
+            agents_provider=detect_agents,
+            bridge_prompt=BRIDGE_PROMPT,
+            cwd=self.agent_cwd,
+            mono_font=self._mono_font,
+            prefs=self.prefs.get("terminal") or {},
+            on_save_prefs=self._save_terminal_prefs,
+            on_new_session=self.new_session,
+            on_apply_layout=self._apply_layout,
+            on_reset_order=lambda: self.apply_panel_order(PANEL_ORDERS[0], persist=True),
+            on_scale_delta=self._scale_from_menu,
+            on_toggle_proprioception=lambda on: setattr(self, "proprioception", on),
+            on_open_setup=self.open_setup_dialog,
+            on_active_changed=lambda key: self._sync_state(agent=key),
+        )
+        return self.terminal_pane
 
     def _agent_env(self) -> list[str]:
         env = dict(os.environ)
-        cli = shutil.which("gem-omr") or str(Path.home() / "bin" / "gem-omr")
+        cli = shutil.which("gem-dashboard") or shutil.which("gem-omr") or str(Path.home() / "bin" / "gem-dashboard")
         env.update({
             "GEM_SESSION": str(self.session.session_dir),
             "CAUSTIC_SESSION": str(self.session.session_dir),
@@ -661,52 +881,27 @@ class CausticWindow(Gtk.ApplicationWindow):
         return [f"{k}={v}" for k, v in env.items()]
 
     def start_agent(self, name: str | None = None, command: str | None = None) -> int | None:
-        """Start (or restart) the embedded CLI. Returns the child pid, or None if it could not start."""
-        self.stop_agent()
+        """Start (or restart) the active terminal tab. Returns the child pid, or None if it could not start."""
         if name:
             self.agent_name = name
             self.agent_command = None
         if command:
             self.agent_command = command
-        if self.agent_command:
-            argv = shlex.split(self.agent_command)
-        else:
-            table = {k: a for k, _l, a in detect_agents()}
-            argv = list(table.get(self.agent_name) or table["shell"])
-            if self.agent_name == "claude":
-                argv += ["--append-system-prompt", BRIDGE_PROMPT]
-        try:
-            ok, pid = self.terminal.spawn_sync(
-                Vte.PtyFlags.DEFAULT, self.agent_cwd, argv, self._agent_env(),
-                GLib.SpawnFlags.SEARCH_PATH, None, None, None,
-            )
-        except (GLib.Error, OSError):
-            ok, pid = False, None
-        self.agent_pid = pid if ok else None
-        self._sync_state(agent=self.agent_name if not self.agent_command else argv[0])
-        return self.agent_pid
+        if self.terminal_pane is None:
+            return None
+        return self.terminal_pane.restart_active_tab(self.agent_name, command=self.agent_command)
 
     def stop_agent(self) -> None:
-        pid, self.agent_pid = self.agent_pid, None
-        if pid:
-            try:
-                os.kill(pid, signal.SIGHUP)
-            except OSError:
-                pass
-
-    def _on_agent_exit(self, _term: Vte.Terminal, _status: int) -> None:
-        self.agent_pid = None
-        try:
-            self.terminal.feed(b"\r\n[CLI exited. Use Agent > Restart CLI]\r\n")
-        except Exception:
-            pass
+        if self.terminal_pane is not None:
+            self.terminal_pane.stop_all()
 
     def run_in_cli(self, text: str) -> None:
-        self.terminal.feed_child((text + "\n").encode("utf-8"))
-        self.terminal.grab_focus()
+        if self.terminal_pane is not None:
+            self.terminal_pane.run_in_active(text)
 
     def focus_terminal(self) -> None:
-        self.terminal.grab_focus()
+        if self.terminal_pane is not None:
+            self.terminal_pane.focus_active()
 
     def _sync_state(self, **extra: Any) -> None:
         """Publish target, scouts, and selection to state.json so `gem-omr state` sees the window."""
@@ -718,18 +913,81 @@ class CausticWindow(Gtk.ApplicationWindow):
             pass
 
     def _poll_events(self) -> bool:
-        """Tail events.jsonl. The window, the embedded CLI, and the gateway all write there."""
-        try:
-            evs, self._events_offset = self.session.read_events_from_offset(self._events_offset)
-        except (OSError, ValueError):
+        """Tail events.jsonl into a bounded backpressure queue so bursts never freeze GTK."""
+        t0 = time.perf_counter()
+        evs: list[dict[str, Any]] = []
+        if len(self._pending_events) < 200:
+            try:
+                evs, self._events_offset = self.session.read_events_from_offset(self._events_offset, max_bytes=65536)
+            except (OSError, ValueError):
+                return True
+            for ev in evs:
+                seq = int(ev.get("seq", 0))
+                if seq in self._seen_seqs:
+                    continue
+                self._seen_seqs.add(seq)
+                self._pending_events.append(ev)
+
+        if not self._pending_events:
             return True
-        for ev in evs:
-            seq = int(ev.get("seq", 0))
-            if seq in self._seen_seqs:
-                continue
-            self._seen_seqs.add(seq)
-            self.ingest(ev, live=True)
+
+        # Pace ingestion smoothly using the adaptive FlowBackpressureController.
+        ctrl = self.flow_ctrl.observe_tick(
+            events_in_tick=len(evs),
+            frame_ms=self.flow_ctrl.last_frame_ms,
+            queue_depth=len(self._pending_events),
+            tick_seconds=0.05,
+        )
+        batch_limit = int(ctrl["batch_limit"])
+        pause_pink = bool(ctrl["pause_pink_dom"])
+        processed = 0
+        # Enforce a 12 ms per-tick GTK frame budget so large bursts stay silky smooth.
+        budget_s = 0.012
+        while self._pending_events and processed < batch_limit:
+            self.ingest(self._pending_events.popleft(), live=True, pause_pink_dom=pause_pink)
+            processed += 1
+            if (processed & 7) == 0 and (time.perf_counter() - t0) >= budget_s:
+                break
+
+        elapsed_ms = (time.perf_counter() - t0) * 1000.0
+        self.flow_ctrl.observe_tick(
+            events_in_tick=processed,
+            frame_ms=elapsed_ms,
+            queue_depth=len(self._pending_events),
+            tick_seconds=0.05,
+        )
+        if processed > 0:
+            self._trim_live_stores_if_needed()
+            self._update_footers()
+            if self.follow_live.get_active():
+                self._scroll_end(self.blue_scroll)
+            if self.pink_follow.get_active() and self._pink_page_offset is None:
+                self._scroll_end(self.pink_scroll)
         return True
+
+    def _trim_live_stores_if_needed(self) -> None:
+        """Keep live GTK stores strictly bounded without triggering O(N) TreeModelFilter cascades."""
+        if len(self.pink_store) > MAX_PINK_ROWS:
+            excess = len(self.pink_store) - MAX_PINK_ROWS
+            for _ in range(excess):
+                it = self.pink_store.get_iter_first()
+                if it is None:
+                    break
+                self.pink_store.remove(it)
+        if len(self.blue_store) > MAX_BLUE_ROWS:
+            excess = len(self.blue_store) - MAX_BLUE_ROWS
+            for _ in range(excess):
+                it = self.blue_store.get_iter_first()
+                if it is None:
+                    break
+                self.blue_store.remove(it)
+        if len(self.blue_tree_store) > 300:
+            excess = len(self.blue_tree_store) - 300
+            for _ in range(excess):
+                it = self.blue_tree_store.get_iter_first()
+                if it is None:
+                    break
+                self.blue_tree_store.remove(it)
 
     # ------------------------------------------------------------------- right
     def _build_right(self) -> Gtk.Box:
@@ -746,26 +1004,31 @@ class CausticWindow(Gtk.ApplicationWindow):
         row = Gtk.Box(spacing=6)
         self.pink_search = Gtk.SearchEntry(placeholder_text="Search stream")
         self.pink_search.set_width_chars(8)
-        self.pink_search.connect("search-changed", lambda *_: self.pink_filter.refilter())
+        self.pink_search.connect("search-changed", lambda *_: self._schedule_pink_refilter())
         row.pack_start(self.pink_search, True, True, 0)
         self.pink_signal = Gtk.ComboBoxText()
         for s in ("All Signals", "Scout Tokens", "Logprobs", "Proprioception", "Target Tokens"):
             self.pink_signal.append_text(s)
         self.pink_signal.set_active(0)
-        self.pink_signal.connect("changed", lambda *_: self.pink_filter.refilter())
+        self.pink_signal.connect("changed", lambda *_: self._refilter_pink_now())
         row.pack_start(self.pink_signal, False, False, 0)
         self.pink_follow = Gtk.ToggleButton(label="Auto-follow")
         self.pink_follow.set_active(True)
         row.pack_start(self.pink_follow, False, False, 0)
         p1.pack_start(hscroll(row), False, False, 0)
-        # seq, source, signal, mass, event_json
-        self.pink_store = Gtk.ListStore(int, str, str, str, str)
+        # Lightweight 4-column bounded window (full JSON fetched lazily from SQLite by seq)
+        self.pink_store = Gtk.ListStore(int, str, str, str)
         self.pink_filter = self.pink_store.filter_new()
         self.pink_filter.set_visible_func(self._pink_visible)
-        self.pink_tree = Gtk.TreeView(model=self.pink_filter)
+        self.pink_tree = Gtk.TreeView(model=self.pink_store)
         self.pink_tree.get_style_context().add_class("pink-tree")
-        for i, name in enumerate(("#", "Source", "Signal", "Distribution / Mass")):
-            col = Gtk.TreeViewColumn(name, Gtk.CellRendererText(), text=i)
+        self.pink_tree.set_fixed_height_mode(True)
+        for i, (name, width) in enumerate((("#", 62), ("Source", 120), ("Signal", 105), ("Distribution / Mass", 190))):
+            r_pt = Gtk.CellRendererText()
+            r_pt.set_property("ellipsize", Pango.EllipsizeMode.END)
+            col = Gtk.TreeViewColumn(name, r_pt, text=i)
+            col.set_sizing(Gtk.TreeViewColumnSizing.FIXED)
+            col.set_fixed_width(width)
             col.set_resizable(True)
             self.pink_tree.append_column(col)
         self.pink_tree.get_selection().connect("changed", self._on_pink_selected)
@@ -774,26 +1037,36 @@ class CausticWindow(Gtk.ApplicationWindow):
         psc.add(self.pink_tree)
         self.pink_scroll = psc
         p1.pack_start(psc, True, True, 0)
-        pexp = Gtk.Expander(label="Signal details")
+        self.pink_details_exp = Gtk.Expander(label="Details")
+        self.pink_details_exp.set_expanded(False)
+        p_drawer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         self.pink_detail = Gtk.TextView(editable=False, wrap_mode=Gtk.WrapMode.WORD_CHAR)
         pdsc = Gtk.ScrolledWindow()
         pdsc.set_min_content_height(110)
         pdsc.add(self.pink_detail)
-        pexp.add(pdsc)
-        p1.pack_start(pexp, False, False, 0)
+        p_drawer.pack_start(pdsc, True, True, 0)
         acts = Gtk.Box(spacing=6)
         b_copy = Gtk.Button(label="Copy Proprioception")
         b_copy.connect("clicked", lambda *_: self._copy_proprio())
         b_lock = Gtk.ToggleButton(label="Lock Frame")
         self.pink_lock = b_lock
-        b_clear = Gtk.Button(label="Clear")
-        b_clear.connect("clicked", lambda *_: self.clear_views())
-        for b in (b_copy, b_lock, b_clear):
+        self.pink_older_btn = Gtk.Button(label="< Older")
+        self.pink_older_btn.set_tooltip_text("Page older saved stream rows from SQLite")
+        self.pink_older_btn.set_sensitive(False)
+        self.pink_older_btn.connect("clicked", lambda *_: self.page_pink_window(-1))
+        self.pink_newer_btn = Gtk.Button(label="Live >")
+        self.pink_newer_btn.set_tooltip_text("Return toward live stream tail")
+        self.pink_newer_btn.set_sensitive(False)
+        self.pink_newer_btn.connect("clicked", lambda *_: self.page_pink_window(1))
+        for b in (b_copy, b_lock, self.pink_older_btn, self.pink_newer_btn):
             acts.pack_start(b, False, False, 0)
-        p1.pack_start(hscroll(acts), False, False, 0)
+        p_drawer.pack_start(hscroll(acts), False, False, 0)
         self.pink_footer = Gtk.Label(label="0 rows", xalign=0)
+        self.pink_footer.get_style_context().add_class("quiet-footer")
         self.pink_footer.set_ellipsize(Pango.EllipsizeMode.END)
-        p1.pack_start(self.pink_footer, False, False, 0)
+        p_drawer.pack_start(self.pink_footer, False, False, 0)
+        self.pink_details_exp.add(p_drawer)
+        p1.pack_start(self.pink_details_exp, False, False, 0)
         self.right_stack.add_titled(p1, "stream", "Live")
 
         # page 2: model rack
@@ -807,7 +1080,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         b_hf.connect("clicked", lambda *_: self.search_hf())
         row2.pack_start(b_hf, False, False, 0)
         self.rack_source = Gtk.ComboBoxText()
-        for s in ("All", "Local Ollama", "Cloud API", "Curated", "Hugging Face", "Offline Replay", "Local GGUF"):
+        for s in ("All", "Zoe Local", "Custom", "Local Ollama", "Cloud API", "Curated", "Hugging Face", "Offline Replay", "Local GGUF"):
             self.rack_source.append_text(s)
         self.rack_source.set_active(0)
         self.rack_source.connect("changed", lambda *_: self.rack_filter.refilter())
@@ -830,14 +1103,117 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.rack_progress = Gtk.ProgressBar(show_text=True)
         p2.pack_start(self.rack_progress, False, False, 0)
         rb = Gtk.Box(spacing=6)
-        for label, cb in (("Set Target", self.rack_set_target), ("Toggle Scout", self.rack_toggle_scout), ("Download / Pull", self.rack_download), ("Cancel", self.rack_cancel), ("Quick Probe", self.rack_probe)):
+        self.rack_cancel_btn: Gtk.Button | None = None
+        for label, cb in (("+ Setup / Add...", self.open_setup_dialog), ("Set Target", self.rack_set_target), ("Toggle Scout", self.rack_toggle_scout), ("Download / Pull", self.rack_download), ("Cancel", self.rack_cancel), ("Quick Probe", self.rack_probe)):
             b = Gtk.Button(label=label)
             b.connect("clicked", lambda *_a, cb=cb: cb())
+            if label == "Cancel":
+                b.set_sensitive(False)
+                self.rack_cancel_btn = b
             rb.pack_start(b, False, False, 0)
         p2.pack_start(hscroll(rb), False, False, 0)
         self.right_stack.add_titled(p2, "rack", "Model Rack")
 
-        # page 3: gateway and replay
+        # page 3: research lab (Zoe Mode, OMR benchmarks, ABLATION taint firewall, stereo claims, proofs)
+        p_lab_scroll = Gtk.ScrolledWindow()
+        p_lab_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        p_lab = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        p_lab.set_border_width(4)
+        p_lab_scroll.add(p_lab)
+
+        # 3a. Zoe Mode Observer
+        obs_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        obs_box.pack_start(Gtk.Label(label="Zoe Mode Self-Observer (A_tau, Phi_4, K_band)", xalign=0), False, False, 0)
+        obs_row = Gtk.Box(spacing=6)
+        self.obs_options = Gtk.Entry()
+        self.obs_options.set_text('{"A": 0.55, "B": 0.35, "C": 0.08, "D": 0.02}')
+        self.obs_options.set_width_chars(18)
+        self.obs_tau = Gtk.Entry()
+        self.obs_tau.set_text("0.12")
+        self.obs_tau.set_width_chars(5)
+        b_obs = Gtk.Button(label="Observe (Zoe Mode)")
+        b_obs.connect("clicked", lambda *_: self.run_zoe_observe_ui())
+        obs_row.pack_start(self.obs_options, True, True, 0)
+        obs_row.pack_start(self.obs_tau, False, False, 0)
+        obs_row.pack_start(b_obs, False, False, 0)
+        obs_box.pack_start(hscroll(obs_row), False, False, 0)
+        p_lab.pack_start(obs_box, False, False, 0)
+
+        # 3b. Benchmark Runner
+        bench_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        bench_box.pack_start(Gtk.Label(label="OMR Benchmark Runner (6 pre-registered suites)", xalign=0), False, False, 0)
+        bench_row = Gtk.Box(spacing=6)
+        self.bench_suite = Gtk.ComboBoxText()
+        for alias in sorted(BENCHMARK_ALIASES):
+            self.bench_suite.append_text(alias)
+        self.bench_suite.set_active(0)
+        self.bench_limit = Gtk.ComboBoxText()
+        for lim in ("5", "15", "All"):
+            self.bench_limit.append_text(lim)
+        self.bench_limit.set_active(0)
+        b_bench = Gtk.Button(label="Run Bench")
+        b_bench.connect("clicked", lambda *_: self.run_bench_ui())
+        self.bench_cancel_btn = Gtk.Button(label="Cancel")
+        self.bench_cancel_btn.set_sensitive(False)
+        self.bench_cancel_btn.connect("clicked", lambda *_: self.cancel_research())
+        bench_row.pack_start(self.bench_suite, False, False, 0)
+        bench_row.pack_start(self.bench_limit, False, False, 0)
+        bench_row.pack_start(b_bench, False, False, 0)
+        bench_row.pack_start(self.bench_cancel_btn, False, False, 0)
+        bench_box.pack_start(hscroll(bench_row), False, False, 0)
+        p_lab.pack_start(bench_box, False, False, 0)
+
+        # 3c. ABLATION Taint Firewall & Stereo Claim Audit
+        taint_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        taint_box.pack_start(Gtk.Label(label="ABLATION Taint Firewall & Stereo Claims", xalign=0), False, False, 0)
+        self.taint_proxy_btn = Gtk.Button(label="Start Taint Proxy (127.0.0.1:8787)")
+        self.taint_proxy_btn.connect("clicked", lambda *_: self.toggle_taint_proxy())
+        taint_box.pack_start(self.taint_proxy_btn, False, False, 0)
+        claim_row = Gtk.Box(spacing=6)
+        self.claim_entry = Gtk.Entry()
+        self.claim_entry.set_text("Water boils at 100 C at sea level. The Velox-914 theorem proves P equals NP.")
+        self.claim_entry.set_width_chars(20)
+        b_claim = Gtk.Button(label="Audit Claims")
+        b_claim.connect("clicked", lambda *_: self.run_claim_audit_ui())
+        claim_row.pack_start(self.claim_entry, True, True, 0)
+        claim_row.pack_start(b_claim, False, False, 0)
+        taint_box.pack_start(hscroll(claim_row), False, False, 0)
+        p_lab.pack_start(taint_box, False, False, 0)
+
+        # 3d. Zero-Residual Proof Verifier
+        proof_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        proof_box.pack_start(Gtk.Label(label="Zero-Residual Proof Verifier (14 scripts)", xalign=0), False, False, 0)
+        proof_row = Gtk.Box(spacing=6)
+        self.proof_combo = Gtk.ComboBoxText()
+        self.proof_combo.append_text("Halbwachs 6 -> 3")
+        self.proof_combo.append_text("All 14 Proofs")
+        self.proof_combo.set_active(0)
+        b_proof = Gtk.Button(label="Verify Proofs")
+        b_proof.connect("clicked", lambda *_: self.run_proofs_ui())
+        proof_row.pack_start(self.proof_combo, False, False, 0)
+        proof_row.pack_start(b_proof, False, False, 0)
+        proof_box.pack_start(hscroll(proof_row), False, False, 0)
+        p_lab.pack_start(proof_box, False, False, 0)
+
+        # 3e. Crash-Safe Backup & Excel/Calc CSV Trend Export
+        store_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        store_box.pack_start(Gtk.Label(label="SQLite WAL Backup & Excel/Calc OLS Export", xalign=0), False, False, 0)
+        store_row = Gtk.Box(spacing=6)
+        b_bak = Gtk.Button(label="Checkpoint Backup")
+        b_bak.connect("clicked", lambda *_: self.checkpoint_backup_ui())
+        b_csv = Gtk.Button(label="Export CSV (OLS)")
+        b_csv.connect("clicked", lambda *_: self.export_csv_ui())
+        store_row.pack_start(b_bak, False, False, 0)
+        store_row.pack_start(b_csv, False, False, 0)
+        store_box.pack_start(hscroll(store_row), False, False, 0)
+        p_lab.pack_start(store_box, False, False, 0)
+
+        self.research_status = Gtk.Label(label="Ready. Results stream into the Blue SHA-384 log.", xalign=0)
+        self.research_status.set_ellipsize(Pango.EllipsizeMode.END)
+        p_lab.pack_start(self.research_status, False, False, 0)
+        self.right_stack.add_titled(p_lab_scroll, "research", "Research Lab")
+
+        # page 4: gateway and replay
         p3 = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         self.gw_btn = Gtk.Button(label="Start gateway (127.0.0.1:8790)")
         self.gw_btn.connect("clicked", lambda *_: self.toggle_gateway())
@@ -889,37 +1265,211 @@ class CausticWindow(Gtk.ApplicationWindow):
         q = (self.rack_search.get_text() or "").lower() if hasattr(self, "rack_search") else ""
         return not q or q in (model[it][1] + " " + model[it][2]).lower()
 
+    def _pink_is_filtered(self) -> bool:
+        want = (self.pink_signal.get_active_text() or "All Signals") if hasattr(self, "pink_signal") else "All Signals"
+        q = (self.pink_search.get_text() or "").strip() if hasattr(self, "pink_search") else ""
+        return want != "All Signals" or bool(q)
+
+    def _schedule_pink_refilter(self) -> None:
+        if self._pink_refilter_id:
+            GLib.source_remove(self._pink_refilter_id)
+        self._pink_refilter_id = GLib.timeout_add(150, self._refilter_pink_now)
+
+    def _refilter_pink_now(self) -> bool:
+        self._pink_refilter_id = 0
+        filtered = self._pink_is_filtered()
+        target = self.pink_filter if filtered else self.pink_store
+        if self.pink_tree.get_model() is not target:
+            self.pink_tree.set_model(target)
+        if filtered:
+            self.pink_filter.refilter()
+        return False
+
+    def page_pink_window(self, direction: int) -> None:
+        """Page backwards/forwards across saved Pink events in SQLite without loading all into RAM."""
+        total = self.session.store.count_events(PINK_ROW_PHASES)
+        if total <= MAX_PINK_ROWS or direction > 0 and self._pink_page_offset is None:
+            self._pink_page_offset = None
+            self._reload_pink_window_from_db(max(0, total - MAX_PINK_ROWS))
+            self._update_footers()
+            return
+        cur = max(0, total - MAX_PINK_ROWS) if self._pink_page_offset is None else self._pink_page_offset
+        nxt = cur + (direction * MAX_PINK_ROWS)
+        if nxt >= max(0, total - MAX_PINK_ROWS):
+            self._pink_page_offset = None
+            nxt = max(0, total - MAX_PINK_ROWS)
+        else:
+            self._pink_page_offset = max(0, nxt)
+            nxt = self._pink_page_offset
+        self._reload_pink_window_from_db(nxt)
+        self._update_footers()
+
+    def _reload_pink_window_from_db(self, offset: int) -> None:
+        rows, _tot = self.session.query_window(phases=PINK_ROW_PHASES, limit=MAX_PINK_ROWS, offset=offset)
+        self.pink_store.clear()
+        for ev in rows:
+            src, sig, mass = pink_columns(ev)
+            self.pink_store.append([int(ev.get("seq", 0)), src, sig, mass])
+
     # ------------------------------------------------------------- event intake
-    def ingest(self, ev: dict[str, Any], *, live: bool = True) -> bool:
-        """Main-thread sink for one stored event. Returns False so GLib.idle_add does not repeat it."""
+    def _ensure_turn_parent(self, ev: dict[str, Any], seq: int) -> tuple[Gtk.TreeIter | None, bool]:
+        ph = str(ev.get("phase", ""))
+        starts_group = ph in ("PROMPT_DISPATCHED", "ZOE_OBSERVE", "TAINT_ANALYSIS", "CLAIM_AUDIT", "PROOF_VERIFIED", "BENCH_SUMMARY")
+        created = False
+        if self._current_turn_iter is None or starts_group:
+            self._turn_group_count += 1
+            if ph == "PROMPT_DISPATCHED":
+                label = f"Turn #{self._turn_group_count}"
+                model_lbl = _short(ev.get("target", ""), 22)
+                stat = "live"
+            else:
+                label = f"Run #{self._turn_group_count}"
+                model_lbl = ph.lower().replace("_", " ")[:22]
+                stat = "group"
+            self._current_turn_iter = self.blue_tree_store.append(None, [
+                seq,
+                "TURN_GROUP",
+                model_lbl,
+                label,
+                stat,
+                False,
+                load_node_icon("ct_node_bullet"),
+                None,
+                int(Pango.Weight.BOLD),
+            ])
+            created = True
+        return self._current_turn_iter, created
+
+    def _schedule_state_sync(self, **extra: Any) -> None:
+        self._pending_state_updates.update(extra)
+        if self._state_sync_id:
+            return
+        self._state_sync_id = GLib.timeout_add(200, self._flush_state_sync)
+
+    def _flush_state_sync(self) -> bool:
+        self._state_sync_id = 0
+        updates = dict(self._pending_state_updates)
+        self._pending_state_updates.clear()
+        self._sync_state(**updates)
+        return False
+
+    def _maybe_background_backup(self) -> None:
+        now = time.monotonic()
+        if now - self._last_backup_ts < 30.0:
+            return
+        self._last_backup_ts = now
+        sess = self.session
+
+        def _bg() -> None:
+            try:
+                sess.checkpoint_backup(max_backups=3)
+            except Exception:
+                pass
+
+        threading.Thread(target=_bg, daemon=True).start()
+
+    def _schedule_canvas_redraw(self) -> None:
+        if self._canvas_dirty:
+            return
+        self._canvas_dirty = True
+        delay = 60 if self.flow_ctrl.mode == "normal" else (120 if self.flow_ctrl.mode == "coalesced" else 200)
+        self._canvas_redraw_id = GLib.timeout_add(delay, self._flush_canvas_redraw)
+
+    def _flush_canvas_redraw(self) -> bool:
+        self._canvas_redraw_id = 0
+        self._canvas_dirty = False
+        if not (self.pink_lock.get_active() if hasattr(self, "pink_lock") else False):
+            self.optics.set_state(self._canvas_state)
+            self.automaton.set_state(self._canvas_state)
+        return False
+
+    def _update_footers(self) -> None:
+        warn = "" if self._chain_ok else " | chain broken"
+        self.blue_footer.set_text(
+            f"{self._total_events_seen} events | {len(self.blue_store)} logged{warn}"
+        )
+        if self._total_pink_seen > len(self.pink_store):
+            self.pink_footer.set_text(
+                f"{len(self.pink_store)} / {self._total_pink_seen} saved"
+            )
+        else:
+            self.pink_footer.set_text(f"{len(self.pink_store)} rows")
+        can_page_older = self._total_pink_seen > MAX_PINK_ROWS and (self._pink_page_offset is None or self._pink_page_offset > 0)
+        can_page_newer = self._pink_page_offset is not None
+        if hasattr(self, "pink_older_btn"):
+            self.pink_older_btn.set_sensitive(can_page_older)
+        if hasattr(self, "pink_newer_btn"):
+            self.pink_newer_btn.set_sensitive(can_page_newer)
+
+    def ingest(self, ev: dict[str, Any], *, live: bool = True, pause_pink_dom: bool = False) -> bool:
+        """Main-thread O(1) sink for one stored event. Returns False so GLib.idle_add does not repeat it."""
+        self._total_events_seen += 1
         self.events.append(ev)
+        if len(self.events) > MAX_MEM_EVENTS:
+            del self.events[:-MAX_MEM_EVENTS]
+
+        # O(1) incremental canvas update (eliminates O(N^2) replay on every token!)
+        update_canvas_state(self._canvas_state, ev)
+
         ph = ev.get("phase", "")
-        seq = int(ev.get("seq", len(self.events)))
+        seq = int(ev.get("seq", self._total_events_seen))
+        is_pinned = seq in self._bookmarked_seqs
+
         if ph in BLUE_ROW_PHASES:
             model, metrics, status = blue_metrics(ev)
-            self.blue_store.append([seq, ph, model, metrics, status, False, json.dumps(ev, indent=2, default=str)])
+            ico = phase_primary_icon(ev)
+            aux = phase_aux_icon(ev, bookmarked=is_pinned)
+            wt = int(Pango.Weight.BOLD if ph in BOLD_PHASES else Pango.Weight.NORMAL)
+            row_vals = [seq, ph, model, metrics, status, is_pinned, ico, aux, wt]
+            self.blue_store.append(row_vals)
+            parent, created = self._ensure_turn_parent(ev, seq)
+            self.blue_tree_store.append(parent, row_vals)
+            if created and self._blue_tree_mode and parent is not None:
+                p_path = self.blue_tree_store.get_path(parent)
+                if p_path is not None:
+                    active_m = self.blue_tree.get_model()
+                    if active_m is self.blue_tree_filter:
+                        fp = self.blue_tree_filter.convert_child_path_to_path(p_path)
+                        if fp is not None:
+                            self.blue_tree.expand_row(fp, False)
+                    elif active_m is self.blue_tree_store:
+                        self.blue_tree.expand_row(p_path, False)
+            if ph == "TURN_SEALED" and parent is not None:
+                self.blue_tree_store[parent][4] = "sealed"
+                self.blue_tree_store[parent][7] = load_node_icon("ct_done")
+
         if ph in PINK_ROW_PHASES:
-            src, sig, mass = pink_columns(ev)
-            self.pink_store.append([seq, src, sig, mass, json.dumps(ev, indent=2, default=str)])
-        ok, n = self.session.verify_chain() if ph == "TURN_SEALED" else (True, len(self.events))
-        self.blue_footer.set_text(f"{len(self.events)} events | {len(self.blue_store)} logged | {self.derived_state()['halbwachs']} | SHA-384 chain {'OK' if ok else 'BROKEN'}")
-        self.pink_footer.set_text(f"{len(self.pink_store)} rows")
-        if live and not (self.pink_lock.get_active() if hasattr(self, "pink_lock") else False):
-            self._refresh_canvases(self.events)
-        if live and self.follow_live.get_active():
-            self._scroll_end(self.blue_scroll)
-        if live and self.pink_follow.get_active():
-            self._scroll_end(self.pink_scroll)
+            self._total_pink_seen += 1
+            if not pause_pink_dom and self._pink_page_offset is None:
+                src, sig, mass = pink_columns(ev)
+                self.pink_store.append([seq, src, sig, mass])
+
         if ph == "TURN_SEALED":
+            if not self._pending_events or (self.sealed_count % 25 == 0):
+                ok, _n = self.session.verify_chain_incremental(max_bytes=65536)
+                self._chain_ok = ok
             self.sealed_count += 1
             self.turn_done.set()
-            self._sync_state(last_proprioception=ev.get("proprioception_sealed"))
+            if not self._pending_events:
+                self._sync_state(last_proprioception=ev.get("proprioception_sealed"))
+            else:
+                self._schedule_state_sync(last_proprioception=ev.get("proprioception_sealed"))
+            self._maybe_background_backup()
         if ph in ("RUN_CANCELLED", "RUN_ERROR"):
             self.turn_done.set()
+
+        if live:
+            self._schedule_canvas_redraw()
+            if not self._pending_events:
+                self._update_footers()
+                if self.follow_live.get_active():
+                    self._scroll_end(self.blue_scroll)
+                if self.pink_follow.get_active() and self._pink_page_offset is None:
+                    self._scroll_end(self.pink_scroll)
         return False
 
     def derived_state(self) -> dict[str, Any]:
-        return derive_canvas_state(self.events)
+        return dict(self._canvas_state)
 
     def _scroll_end(self, sc: Gtk.ScrolledWindow) -> None:
         adj = sc.get_vadjustment()
@@ -931,60 +1481,115 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.automaton.set_state(st)
 
     # --------------------------------------------------------------- selections
+    def _format_lazy_event(self, seq: int) -> str:
+        """CherryTree-style lazy O(1) fetch from SQLite WAL on row click."""
+        ev = self.session.get_event(seq)
+        if ev is None:
+            ev = next((e for e in reversed(self.events) if int(e.get("seq", 0)) == seq), None)
+        return json.dumps(ev, indent=2, default=str) if ev is not None else f"{{\"seq\": {seq}}}"
+
     def _on_blue_selected(self, sel: Gtk.TreeSelection) -> None:
         model, it = sel.get_selected()
         if it is None or self._syncing:
             return
-        seq = model[it][0]
-        self.blue_detail.get_buffer().set_text(model[it][6])
+        seq = int(model[it][0])
+        self.blue_detail.get_buffer().set_text(self._format_lazy_event(seq))
         self._lock_to(seq)
         self._publish_selection(seq)
-        self._select_in(self.pink_tree, self.pink_filter, seq)
+        self._select_in(self.pink_tree, self._active_pink_model(), seq)
 
     def _on_pink_selected(self, sel: Gtk.TreeSelection) -> None:
         model, it = sel.get_selected()
         if it is None or self._syncing:
             return
-        seq = model[it][0]
-        self.pink_detail.get_buffer().set_text(model[it][4])
-        self._select_in(self.blue_tree, self.blue_filter, seq)
+        seq = int(model[it][0])
+        self.pink_detail.get_buffer().set_text(self._format_lazy_event(seq))
+        self._select_in(self.blue_tree, self._active_blue_model(), seq)
         self._lock_to(seq)
         self._publish_selection(seq)
 
+    def _active_blue_model(self) -> Gtk.TreeModel:
+        m = self.blue_tree.get_model()
+        return m if m is not None else (self.blue_tree_store if self._blue_tree_mode else self.blue_store)
+
+    def _active_pink_model(self) -> Gtk.TreeModel:
+        m = self.pink_tree.get_model()
+        return m if m is not None else self.pink_store
+
     def _publish_selection(self, seq: int) -> None:
-        ev = next((e for e in self.events if int(e.get("seq", 0)) == seq), None)
+        ev = self.session.get_event(seq)
+        if ev is None:
+            ev = next((e for e in reversed(self.events) if int(e.get("seq", 0)) == seq), None)
         self._sync_state(selected_seq=seq, selected_event=ev)
 
     def _lock_to(self, seq: int) -> None:
         self._refresh_canvases([e for e in self.events if int(e.get("seq", 0)) <= seq])
 
+    def _walk_model_paths(self, model: Gtk.TreeModel, parent: Gtk.TreeIter | None = None):
+        it = model.iter_children(parent)
+        while it is not None:
+            yield it
+            if model.iter_has_child(it):
+                yield from self._walk_model_paths(model, it)
+            it = model.iter_next(it)
+
     def _select_in(self, tree: Gtk.TreeView, model: Gtk.TreeModelFilter, seq: int) -> None:
-        best = None
+        best_path = None
         best_d = None
-        for row in model:
-            d = abs(row[0] - seq) + (0 if row[0] <= seq else 0.5)
+        for it in self._walk_model_paths(model):
+            row_seq = int(model[it][0])
+            # Prefer non-group leaf rows on ties in Tree mode
+            is_group = model.get_n_columns() > 1 and str(model[it][1]) == "TURN_GROUP"
+            d = abs(row_seq - seq) + (0 if row_seq <= seq else 0.5) + (0.25 if is_group else 0.0)
             if best_d is None or d < best_d:
-                best, best_d = row.path, d
-        if best is None:
+                best_path, best_d = model.get_path(it), d
+        if best_path is None:
             return
         self._syncing = True
         try:
-            tree.get_selection().select_path(best)
-            tree.scroll_to_cell(best, None, False, 0, 0)
+            if best_path.get_depth() > 1:
+                tree.expand_to_path(best_path)
+            tree.get_selection().select_path(best_path)
+            tree.scroll_to_cell(best_path, None, False, 0, 0)
         finally:
             self._syncing = False
 
     def select_seq(self, seq: int) -> None:
-        self._select_in(self.blue_tree, self.blue_filter, seq)
-        self._select_in(self.pink_tree, self.pink_filter, seq)
+        self._select_in(self.blue_tree, self._active_blue_model(), seq)
+        self._select_in(self.pink_tree, self._active_pink_model(), seq)
         self._lock_to(seq)
         self._publish_selection(seq)
 
     def _star_selected(self) -> None:
         model, it = self.blue_tree.get_selection().get_selected()
-        if it is not None:
-            child = model.convert_iter_to_child_iter(it)
-            self.blue_store[child][5] = not self.blue_store[child][5]
+        if it is None:
+            return
+        seq = int(model[it][0])
+        pinned = self.session.toggle_bookmark(seq)
+        if pinned:
+            self._bookmarked_seqs.add(seq)
+        else:
+            self._bookmarked_seqs.discard(seq)
+        ev = self.session.get_event(seq) or {"phase": str(model[it][1])}
+        aux = phase_aux_icon(ev, bookmarked=pinned)
+        # Update matching rows in both flat and tree stores
+        for row in self.blue_store:
+            if int(row[0]) == seq:
+                row[5] = pinned
+                row[7] = aux
+        for t_it in self._walk_model_paths(self.blue_tree_store):
+            if int(self.blue_tree_store[t_it][0]) == seq and self.blue_tree_store[t_it][1] != "TURN_GROUP":
+                self.blue_tree_store[t_it][5] = pinned
+                self.blue_tree_store[t_it][7] = aux
+
+    def _copy_selected_json(self) -> str:
+        """Copy the selected Blue event's verified JSON payload from SQLite to clipboard."""
+        model, it = self.blue_tree.get_selection().get_selected()
+        if it is None:
+            return ""
+        text = self._format_lazy_event(int(model[it][0]))
+        Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD).set_text(text, -1)
+        return text
 
     def _copy_proprio(self) -> None:
         banner = ""
@@ -996,16 +1601,28 @@ class CausticWindow(Gtk.ApplicationWindow):
 
     def clear_views(self) -> None:
         self.blue_store.clear()
+        self.blue_tree_store.clear()
         self.pink_store.clear()
         self.events.clear()
+        self._pending_events.clear()
+        self._canvas_state = new_canvas_state()
+        self._current_turn_iter = None
+        self._turn_group_count = 0
+        self._total_events_seen = 0
+        self._total_pink_seen = 0
+        self._pink_page_offset = None
         self._refresh_canvases([])
+        self._update_footers()
 
     def new_session(self) -> None:
+        self.session.close()
         self.session = CausticSession()
         self.steerer.reset_session()
+        self._bookmarked_seqs = set()
         self.clear_views()
         self._events_offset = 0
         self._seen_seqs.clear()
+        self._chain_ok = True
         self.session_label.set_text(f"session/{self.session.session_id}")
         self._sync_state()
         self.start_agent()
@@ -1104,6 +1721,36 @@ class CausticWindow(Gtk.ApplicationWindow):
             self._refresh_roles()
             self.run_turn("Reply with the single word READY.")
 
+    def _set_target_spec(self, spec: str) -> None:
+        self.target_spec = spec
+        self._refresh_roles()
+
+    def _toggle_scout_spec(self, spec: str) -> None:
+        if spec in self.scouts:
+            self.scouts.remove(spec)
+        else:
+            self.scouts.append(spec)
+        self._refresh_roles()
+
+    def _apply_omr_preset(self, preset: dict[str, Any]) -> None:
+        known = {row[0] for row in self.rack_store if row[4] != "not installed"}
+        pref_t = str(preset.get("preferred_target") or "")
+        self.target_spec = pref_t if pref_t in known else str(preset.get("fallback_target") or self.target_spec)
+        pref_s = [s for s in (preset.get("preferred_scouts") or []) if s in known]
+        self.scouts = pref_s if len(pref_s) >= 2 else list(preset.get("fallback_scouts") or self.scouts)
+        self._refresh_roles()
+
+    def open_setup_dialog(self) -> None:
+        dlg = ModelSetupDialog(
+            self,
+            on_models_changed=self.refresh_model_rack,
+            on_set_target=self._set_target_spec,
+            on_toggle_scout=self._toggle_scout_spec,
+            on_apply_preset=self._apply_omr_preset,
+        )
+        dlg.run()
+        dlg.destroy()
+
     def search_hf(self) -> None:
         q = self.rack_search.get_text().strip()
         if not q:
@@ -1130,6 +1777,8 @@ class CausticWindow(Gtk.ApplicationWindow):
             return
         spec = r[0]
         self._dl_cancel = threading.Event()
+        if self.rack_cancel_btn is not None:
+            self.rack_cancel_btn.set_sensitive(True)
 
         def prog(d: dict[str, Any]) -> None:
             GLib.idle_add(self._set_progress, float(d.get("fraction", 0.0)), str(d.get("status", "")))
@@ -1147,6 +1796,9 @@ class CausticWindow(Gtk.ApplicationWindow):
                 GLib.idle_add(self.refresh_model_rack)
             except Exception as exc:
                 GLib.idle_add(self._set_progress, 0.0, _short(exc, 60))
+            finally:
+                if self.rack_cancel_btn is not None:
+                    GLib.idle_add(self.rack_cancel_btn.set_sensitive, False)
 
         threading.Thread(target=work, daemon=True).start()
 
@@ -1157,6 +1809,162 @@ class CausticWindow(Gtk.ApplicationWindow):
 
     def rack_cancel(self) -> None:
         self._dl_cancel.set()
+
+    # ------------------------------------------------------------- research lab
+    def _set_research_status(self, text: str) -> bool:
+        if hasattr(self, "research_status"):
+            self.research_status.set_text(text)
+        return False
+
+    def run_zoe_observe_ui(self) -> dict[str, Any] | None:
+        """Run Zoe Mode 0-token observer from the Research Lab controls and log to session."""
+        try:
+            opts = json.loads(self.obs_options.get_text().strip())
+            tau = float(self.obs_tau.get_text().strip() or "0.12")
+            res = run_zoe_observe(opts, tau=tau, session=self.session)
+            self._poll_events()
+            m = res["metrics"]
+            self._set_research_status(
+                f"Zoe Mode: {res['decision_gate']['action']} | A_tau={m['a_tau']} Phi_4={m['phi4']:.3f}"
+            )
+            return res
+        except Exception as exc:
+            self._set_research_status(f"Observe error: {_short(exc, 70)}")
+            return None
+
+    def run_bench_ui(self) -> None:
+        if self.research_thread is not None and self.research_thread.is_alive():
+            self._set_research_status("Another research job is running.")
+            return
+        suite = self.bench_suite.get_active_text() or "bluffing"
+        lim_text = self.bench_limit.get_active_text() or "5"
+        limit = 0 if lim_text == "All" else int(lim_text)
+        raw_models = [self.target_spec] + list(self.scouts)
+        models: list[str] = []
+        for spec in raw_models:
+            if spec.startswith("ollama/"):
+                name = spec.split("/", 1)[1]
+                if name not in models:
+                    models.append(name)
+        if not models:
+            self._set_research_status("Select at least one ollama/* model in Model Rack to run bench.")
+            return
+        self.research_cancel = threading.Event()
+        self.bench_cancel_btn.set_sensitive(True)
+        self._set_research_status(f"Running {suite} (limit={lim_text}) on {', '.join(models)}...")
+
+        def on_prog(ev: dict[str, Any]) -> None:
+            GLib.idle_add(self._poll_events)
+            GLib.idle_add(
+                self._set_research_status,
+                f"Bench {suite}: {ev['item_index']}/{ev['total_items']} {ev['model']} -> {ev['choice']}",
+            )
+
+        def work() -> None:
+            try:
+                rep = run_benchmark_suite(
+                    models,
+                    suite,
+                    limit=limit,
+                    session=self.session,
+                    cancel_event=self.research_cancel,
+                    on_progress=on_prog,
+                )
+                GLib.idle_add(self._poll_events)
+                GLib.idle_add(self._set_research_status, f"Bench done: {rep.get('suite')} ({rep.get('n_items')} items)")
+            except Exception as exc:
+                GLib.idle_add(self._set_research_status, f"Bench failed: {_short(exc, 70)}")
+            finally:
+                GLib.idle_add(self.bench_cancel_btn.set_sensitive, False)
+
+        self.research_thread = threading.Thread(target=work, daemon=True)
+        self.research_thread.start()
+
+    def cancel_research(self) -> None:
+        self.research_cancel.set()
+        self._set_research_status("Cancellation requested.")
+
+    def toggle_taint_proxy(self) -> bool:
+        """Start or stop the loopback Zoe Protective Proxy + ABLATION Taint Firewall."""
+        if self.taint_proxy is None:
+            refs = [s.split("/", 1)[1] for s in self.scouts if s.startswith("ollama/")]
+            try:
+                self.taint_proxy = start_taint_proxy(
+                    port=8787, referees=refs, session_taint=True, session=self.session
+                )
+            except OSError:
+                self.taint_proxy = start_taint_proxy(
+                    port=0, referees=refs, session_taint=True, session=self.session
+                )
+            self.taint_proxy_btn.set_label(f"Stop Taint Proxy (127.0.0.1:{self.taint_proxy.port})")
+            self._set_research_status(f"Taint Proxy active at {self.taint_proxy.base_url}/v1/chat/completions")
+            self._poll_events()
+            return True
+        self.taint_proxy.stop()
+        self.taint_proxy = None
+        self.taint_proxy_btn.set_label("Start Taint Proxy (127.0.0.1:8787)")
+        self._set_research_status("Taint Proxy stopped.")
+        self._poll_events()
+        return False
+
+    def run_claim_audit_ui(self) -> None:
+        text = self.claim_entry.get_text().strip()
+        if not text:
+            return
+        peers = [s for s in self.scouts if s.startswith("ollama/") or s.startswith("demo/")][:3]
+        self._set_research_status(f"Auditing claims ({len(peers)} peers)...")
+
+        def work() -> None:
+            try:
+                res = run_claim_audit(text, peers=peers or None, session=self.session)
+                GLib.idle_add(self._poll_events)
+                GLib.idle_add(
+                    self._set_research_status,
+                    f"Claims audited: kept {res['kept_count']}/{res['n_claims']}, stripped {res['stripped_count']}",
+                )
+            except Exception as exc:
+                GLib.idle_add(self._set_research_status, f"Claim audit error: {_short(exc, 70)}")
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def run_proofs_ui(self) -> None:
+        if self.research_thread is not None and self.research_thread.is_alive():
+            self._set_research_status("Another research job is running.")
+            return
+        mode = self.proof_combo.get_active_text() or "Halbwachs 6 -> 3"
+        run_all = "All" in mode
+        self._set_research_status(f"Verifying {mode}...")
+
+        def work() -> None:
+            try:
+                rep = run_proof_suite(
+                    name=None if run_all else DEFAULT_PROOF_NAME,
+                    run_all=run_all,
+                    session=self.session,
+                )
+                GLib.idle_add(self._poll_events)
+                GLib.idle_add(self._set_research_status, f"Proofs verified: {rep['passed']}/{rep['total']} PASS")
+            except Exception as exc:
+                GLib.idle_add(self._set_research_status, f"Proof error: {_short(exc, 70)}")
+
+        self.research_thread = threading.Thread(target=work, daemon=True)
+        self.research_thread.start()
+
+    def checkpoint_backup_ui(self) -> dict[str, Any]:
+        res = self.session.checkpoint_backup(max_backups=3)
+        if res.get("ok"):
+            self._set_research_status(f"Backup OK: {Path(res['backup_path']).name}")
+        else:
+            self._set_research_status(f"Backup failed: {res.get('error')}")
+        return res
+
+    def export_csv_ui(self) -> dict[str, Any]:
+        out = self.session.session_dir / "analytics_ols.csv"
+        res = export_session_analytics_csv(self.session.events_path, out)
+        slope = res["a_tau_trend"]["slope"]
+        r2 = res["a_tau_trend"]["r_squared"]
+        self._set_research_status(f"Exported {res['rows']} rows -> {out.name} (A_tau slope={slope:+.3f}, R2={r2:.2f})")
+        return res
 
     # ------------------------------------------------------- gateway and replay
     def toggle_gateway(self) -> None:
@@ -1217,8 +2025,8 @@ class CausticWindow(Gtk.ApplicationWindow):
             f"*:focus {{ outline-style: solid; outline-width: 2px; outline-offset: 2px; outline-color: {accent}; }}\n"
         )
         self._scale_provider.load_from_data(css.encode("utf-8"))
-        if getattr(self, "terminal", None) is not None:
-            self.terminal.set_font_scale(self._font_scale)
+        if self.terminal_pane is not None:
+            self.terminal_pane.set_font_scale(self._font_scale)
         for canvas in (getattr(self, "optics", None), getattr(self, "automaton", None)):
             if canvas is not None:
                 canvas.set_font_scale(self._font_scale)
@@ -1257,23 +2065,33 @@ class CausticWindow(Gtk.ApplicationWindow):
     def sync_system_theme(self) -> None:
         """Re-read Ubuntu's fonts and colors (called on every Settings change) and restyle GEM."""
         self._mono_font, self._base_pt = configure_native_fonts(self._gsettings)
-        if getattr(self, "terminal", None) is not None:
-            self.terminal.set_font(self._mono_font)
+        if self.terminal_pane is not None:
+            self.terminal_pane.set_system_mono_font(self._mono_font)
         self._apply_font_scale(self._font_scale)
         self._sync_canvas_theme()
 
     def _on_destroy(self, *_a: Any) -> None:
         self.cancel_event.set()
+        self.research_cancel.set()
         if self._gsettings is not None:
             for h in self._gs_handlers:
                 self._gsettings.disconnect(h)
             self._gs_handlers.clear()
-        if getattr(self, "_poll_id", 0):
-            GLib.source_remove(self._poll_id)
-            self._poll_id = 0
+        for tid_attr in ("_poll_id", "_canvas_redraw_id", "_state_sync_id", "_blue_refilter_id", "_pink_refilter_id"):
+            tid = getattr(self, tid_attr, 0)
+            if tid:
+                GLib.source_remove(tid)
+                setattr(self, tid_attr, 0)
         self.stop_agent()
         if self.gateway is not None:
             self.gateway.stop()
+        if self.taint_proxy is not None:
+            self.taint_proxy.stop()
+            self.taint_proxy = None
+        try:
+            self.session.close()
+        except Exception:
+            pass
 
 
 def pump(window_seconds: float = 0.0, until: Any = None, timeout: float = 30.0) -> bool:
@@ -1380,6 +2198,29 @@ def run_self_test() -> int:
     checks["native_theme_wired"] = all(k in th for k in ("bg", "ink", "muted", "accent")) and win.automaton.theme == win.optics.theme and "#1e1e1e" not in CSS.lower() and "#050508" not in CSS.lower()
     checks["app_icon_name_set"] = win.get_icon_name() == APP_ID
     checks["scales"] = win._apply_font_scale(1.3) == 1.3 and abs(win.terminal.get_font_scale() - 1.3) < 1e-6 and win._apply_font_scale(0.85) == 0.85 and win._apply_font_scale(1.0) == 1.0
+    checks["research_lab_tab"] = win.right_stack.get_child_by_name("research") is not None
+    obs_res = win.run_zoe_observe_ui()
+    checks["zoe_observe_ui"] = obs_res is not None and any(e.get("phase") == "ZOE_OBSERVE" for e in win.events)
+    started_px = win.toggle_taint_proxy()
+    stopped_px = not win.toggle_taint_proxy()
+    checks["taint_proxy_toggle"] = started_px and stopped_px and any(e.get("phase") == "TAINT_PROXY_EVENT" for e in win.events)
+    win.tree_mode_btn.set_active(False)
+    flat_ok = win.blue_tree.get_model() in (win.blue_store, win.blue_filter)
+    win.tree_mode_btn.set_active(True)
+    tree_ok = win.blue_tree.get_model() in (win.blue_tree_store, win.blue_tree_filter)
+    checks["cherrytree_tree_flat_toggle"] = flat_ok and tree_ok
+    bak = win.checkpoint_backup_ui()
+    csv_res = win.export_csv_ui()
+    checks["sqlite_backup_and_csv_export"] = bool(bak.get("ok")) and csv_res.get("rows", 0) >= 20
+    checks["header_clean_zero_left_buttons"] = [w for w in win.header.get_children() if w is not win.logo_shuffle_btn] == []
+    checks["zero_noop_dead_buttons"] = not hasattr(win, "_noop")
+    win.terminal_pane.new_tab("shell")
+    t_two = win.terminal_pane.tab_count() == 2
+    win.terminal_pane.set_search_visible(True)
+    s_on = win.terminal_pane.search_revealer.get_reveal_child()
+    win.terminal_pane.set_search_visible(False)
+    win.terminal_pane.close_active_tab()
+    checks["multitab_native_terminal"] = t_two and s_on and win.terminal_pane.tab_count() == 1
     win.destroy()
     print(json.dumps({"self_test": "caustic-gui", "checks": checks, "events": n}, indent=2))
     return 0 if all(checks.values()) else 1

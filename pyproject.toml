@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "llm-research-dashboard"
-version = "1.0.0"
+version = "1.2.0"
 description = "GEM (Graphics Environment Manager): native three-column GTK3 LLM Research Dashboard for live multi-model black-box steering, refraction optics, and Halbwachs verification"
 readme = "README.md"
 license = {text = "GPL-3.0-or-later"}
@@ -29,6 +29,7 @@ dependencies = []
 gem-dashboard = "caustic.cli:main"
 gem-omr = "caustic.cli:main"
 gem-omr-gui = "caustic.gtk_app:main"
+zoe-mode = "zoe_mode.cli:main"
 caustic = "caustic.cli:main"
 caustic-gui = "caustic.gtk_app:main"
 
@@ -36,7 +37,7 @@ caustic-gui = "caustic.gtk_app:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-caustic = ["icons/*.svg", "icons/*.png"]
+caustic = ["icons/*.svg", "icons/*.png", "icons/nodes/*.svg"]
 
 [project.urls]
 Homepage = "https://www.nuclide-research.com/"

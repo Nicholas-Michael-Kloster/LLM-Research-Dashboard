@@ -84,8 +84,39 @@ def discover_model_catalog(overrides: dict[str, Any] | None = None, *, offline: 
         size_gb = float(m.get("scale_b") or 0) * 0.62 if m.get("scale_b") else 4.0
         rows.append({"spec": m["spec"], "name": m["spec"].split("/", 1)[1], "family": m.get("family", "other"), "source": "Local Ollama", "installed": True, "approx_gb": round(size_gb, 1), "ram_fit": ram_fit_status(size_gb, avail), "architecture": "unknown"})
         seen.add(m["spec"])
-    if not offline and _probe("http://127.0.0.1:8088/health"):
-        rows.append({"spec": "custom/llama-server-8088", "name": "llama-server :8088", "family": "other", "source": "Local Ollama", "installed": True, "approx_gb": 0.0, "ram_fit": "FITS", "architecture": "unknown"})
+    if not offline:
+        from .zoe_bridge import detect_zoe_llm
+
+        zoe = detect_zoe_llm(timeout=0.8)
+        if zoe.get("online"):
+            rows.append({
+                "spec": "zoe/qwen4",
+                "name": f"Zoe Local ({zoe.get('model_id') or 'Qwen4-35B-A3B'})",
+                "family": infer_model_family(str(zoe.get("model_id") or "qwen4")),
+                "source": "Zoe Local",
+                "installed": True,
+                "approx_gb": 0.0,
+                "ram_fit": "FITS",
+                "architecture": "whitebox_logprobs",
+            })
+            seen.add("zoe/qwen4")
+    from .setup_store import load_custom_models, redact_models_list
+
+    for cm in redact_models_list(load_custom_models()):
+        sp = str(cm.get("spec") or "")
+        if not sp or sp in seen:
+            continue
+        rows.append({
+            "spec": sp,
+            "name": str(cm.get("name") or sp),
+            "family": str(cm.get("family") or infer_model_family(sp)),
+            "source": "Custom",
+            "installed": True,
+            "approx_gb": 0.0,
+            "ram_fit": "FITS",
+            "architecture": str(cm.get("provider") or "custom"),
+        })
+        seen.add(sp)
     mdir = get_models_dir()
     if mdir.is_dir():
         for p in sorted(mdir.rglob("*.gguf")):

@@ -10,6 +10,8 @@ from typing import Any, Mapping, Sequence
 
 import cairo
 
+from .telemetry_stats import OnlineLinearRegression
+
 try:
     import gi
 
@@ -44,30 +46,71 @@ def new_canvas_state() -> dict[str, Any]:
     }
 
 
+MAX_TRAJECTORY_POINTS = 256
+
+
+def update_canvas_state(st: dict[str, Any], ev: Mapping[str, Any]) -> dict[str, Any]:
+    """Advance canvas state by one event in O(1) time. Pure mutation of `st`."""
+    ph = ev.get("phase")
+    if ph == "SCOUT_DISTRIBUTION":
+        if ev.get("simplex"):
+            st["simplex"] = dict(ev["simplex"])
+        if ev.get("a_tau") is not None:
+            st["trajectory"].append(float(ev["a_tau"]))
+            if len(st["trajectory"]) > MAX_TRAJECTORY_POINTS:
+                del st["trajectory"][:-MAX_TRAJECTORY_POINTS]
+    elif ph == "ROUTER_DECISION":
+        if ev.get("slate_distribution"):
+            st["simplex"] = {str(k): float(v) for k, v in ev["slate_distribution"].items()}
+        st["vpin"] = ev.get("vpin_toxicity_score")
+        st["a_tau"] = ev.get("a_tau")
+        st["phi4"] = ev.get("phi4")
+        st["trade_action"] = ev.get("trade_action")
+        if ev.get("a_tau") is not None:
+            st["trajectory"].append(float(ev["a_tau"]))
+            if len(st["trajectory"]) > MAX_TRAJECTORY_POINTS:
+                del st["trajectory"][:-MAX_TRAJECTORY_POINTS]
+    elif ph == "HALBWACHS_STEP":
+        st["halbwachs"] = ev.get("quotient_state") or st["halbwachs"]
+        st["last_input"] = ev.get("input_symbol")
+        st["observers_passed"] = int(ev.get("observers_passed", 4))
+        st["observers_total"] = int(ev.get("observers_total", 4)) or 4
+    elif ph == "ZOE_OBSERVE":
+        if ev.get("simplex"):
+            st["simplex"] = {str(k): float(v) for k, v in ev["simplex"].items()}
+        if ev.get("a_tau") is not None:
+            st["a_tau"] = int(ev["a_tau"])
+            st["trajectory"].append(float(ev["a_tau"]))
+            if len(st["trajectory"]) > MAX_TRAJECTORY_POINTS:
+                del st["trajectory"][:-MAX_TRAJECTORY_POINTS]
+        if ev.get("phi4") is not None:
+            st["phi4"] = float(ev["phi4"])
+        if ev.get("tau") is not None:
+            st["tau_min"] = float(ev["tau"])
+        act = str(ev.get("action") or "")
+        if act:
+            st["trade_action"] = act
+            st["last_input"] = f"observe:{act.lower()}"
+            if act == "ABSTAIN":
+                st["halbwachs"] = "C2_CONTAINED"
+            elif act == "GATHER_MORE":
+                st["halbwachs"] = "C1_ESCALATED"
+            elif act == "ANSWER":
+                st["halbwachs"] = "C0_READY"
+    elif ph == "TAINT_ANALYSIS":
+        if ev.get("quarantine_triggered"):
+            st["halbwachs"] = "C2_CONTAINED"
+            st["last_input"] = "taint_clr"
+        else:
+            st["last_input"] = "taint_clean"
+    return st
+
+
 def derive_canvas_state(events: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     """Replay events in order into the state both canvases draw. Pure and deterministic."""
     st = new_canvas_state()
     for ev in events:
-        ph = ev.get("phase")
-        if ph == "SCOUT_DISTRIBUTION":
-            if ev.get("simplex"):
-                st["simplex"] = dict(ev["simplex"])
-            if ev.get("a_tau") is not None:
-                st["trajectory"].append(float(ev["a_tau"]))
-        elif ph == "ROUTER_DECISION":
-            if ev.get("slate_distribution"):
-                st["simplex"] = {str(k): float(v) for k, v in ev["slate_distribution"].items()}
-            st["vpin"] = ev.get("vpin_toxicity_score")
-            st["a_tau"] = ev.get("a_tau")
-            st["phi4"] = ev.get("phi4")
-            st["trade_action"] = ev.get("trade_action")
-            if ev.get("a_tau") is not None:
-                st["trajectory"].append(float(ev["a_tau"]))
-        elif ph == "HALBWACHS_STEP":
-            st["halbwachs"] = ev.get("quotient_state") or st["halbwachs"]
-            st["last_input"] = ev.get("input_symbol")
-            st["observers_passed"] = int(ev.get("observers_passed", 4))
-            st["observers_total"] = int(ev.get("observers_total", 4)) or 4
+        update_canvas_state(st, ev)
     return st
 
 
@@ -203,11 +246,18 @@ def render_optics(cr: cairo.Context, w: float, h: float, state: Mapping[str, Any
     cr.stroke()
     cr.set_dash([])
 
-    # Region 3: A_tau trajectory sparkline and VPIN gauge
+    # Region 3: A_tau trajectory sparkline + OLS regression trendline and VPIN gauge
     ty = base_y + 24
     th = max(12.0, h - ty - 22)
-    _text(cr, 6, ty, "A_tau trajectory", 10, MUTED)
     traj = [float(v) for v in st["trajectory"]][-32:]
+    ols_lbl = "A_tau trajectory"
+    ols_fit = None
+    if len(traj) >= 4:
+        reg = OnlineLinearRegression(window=len(traj))
+        for idx_t, val_t in enumerate(traj):
+            ols_fit = reg.update(float(idx_t), val_t)
+        ols_lbl = f"A_tau trajectory  OLS slope={ols_fit['slope']:+.2f} R2={ols_fit['r_squared']:.2f}"
+    _text(cr, 6, ty, ols_lbl, 10, MUTED)
     if len(traj) >= 2:
         mx = max(max(traj), 1.0)
         cr.set_source_rgb(*BLUE)
@@ -217,6 +267,16 @@ def render_optics(cr: cairo.Context, w: float, h: float, state: Mapping[str, Any
             y = ty + 4 + th - (th * v / mx)
             (cr.move_to if i == 0 else cr.line_to)(x, y)
         cr.stroke()
+        if ols_fit is not None:
+            y0_val = max(0.0, min(mx, ols_fit["intercept"]))
+            y1_val = max(0.0, min(mx, ols_fit["intercept"] + ols_fit["slope"] * (len(traj) - 1)))
+            cr.set_source_rgba(*AMBER, 0.85)
+            cr.set_line_width(1.0)
+            cr.set_dash([4, 3])
+            cr.move_to(8, ty + 4 + th - (th * y0_val / mx))
+            cr.line_to(w - 8, ty + 4 + th - (th * y1_val / mx))
+            cr.stroke()
+            cr.set_dash([])
     elif len(traj) == 1:
         cr.set_source_rgb(*BLUE)
         cr.arc(w / 2, ty + th / 2, 3, 0, 2 * math.pi)

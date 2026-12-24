@@ -20,6 +20,46 @@ from .models_hub import (
     get_models_dir,
     search_huggingface_models,
 )
+from .research_tools import (
+    BENCHMARK_ALIASES,
+    DEFAULT_PROOF_NAME,
+    list_bundled_benchmarks,
+    list_bundled_proofs,
+    run_benchmark_suite,
+    run_claim_audit,
+    run_code_witness_check,
+    run_entropy_probe,
+    run_proof_suite,
+    run_taint_analysis,
+    run_zoe_observe,
+    self_test_taint_proxy,
+    start_taint_proxy,
+)
+from .stress import run_full_stress_suite
+from .telemetry_stats import export_session_analytics_csv
+from .research_analytics import (
+    audit_session_or_bundle,
+    compare_sessions,
+    compute_session_stats,
+    create_preregistration,
+    export_reproducibility_bundle,
+    format_comparison,
+    format_stats,
+    load_custom_eval_dataset,
+    run_offline_tau_sweep,
+)
+from .setup_store import (
+    PROVIDER_TYPES,
+    add_custom_model,
+    get_setup_status,
+    remove_custom_model,
+    test_model_connection,
+)
+from .zoe_bridge import (
+    ask_zoe_about_session,
+    detect_zoe_llm,
+    route_nine_sisters,
+)
 
 DEMO_SCOUTS = ["demo/gemma4:e4b", "demo/qwen3-coder:30b", "demo/gpt-oss:20b"]
 
@@ -199,6 +239,8 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         "models_dir": str(get_models_dir()),
         "halbwachs_all_safe": steerer.safety_proof["all_safe"],
         "bisimulation": f"{steerer.bisim['full_states']} -> {steerer.bisim['quotient_states']}",
+        "bundled_benchmarks": len(list_bundled_benchmarks()),
+        "bundled_proofs": len(list_bundled_proofs()),
     }
     if args.json:
         print(json.dumps(report, indent=2))
@@ -206,6 +248,493 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         for k, v in report.items():
             print(f"{k:<20}: {v}")
     return 0 if (gtk_ok and report["halbwachs_all_safe"]) else 1
+
+
+def _load_json_or_file(raw: str) -> Any:
+    from pathlib import Path
+
+    p = Path(raw).expanduser()
+    if p.is_file():
+        return json.loads(p.read_text(encoding="utf-8"))
+    return json.loads(raw)
+
+
+def cmd_observe(args: argparse.Namespace) -> int:
+    session = resolve_active_session(args.session)
+    opts = _load_json_or_file(args.options)
+    res = run_zoe_observe(
+        opts,
+        tau=args.tau,
+        domain=args.domain,
+        var_identifiable=args.var_id,
+        var_nonidentifiable=args.var_nonid,
+        already_probabilities=args.already_probabilities,
+        open_boundary=args.open_boundary,
+        represented_count=args.represented_count,
+        session=session,
+    )
+    if args.json:
+        print(json.dumps({"result": res, "session": str(session.session_dir)}, indent=2, ensure_ascii=True))
+    else:
+        m = res["metrics"]
+        print(f"[zoe-observe] {res['directive']} ({res['decision_gate']['action']})")
+        print(f"  A_tau={m['a_tau']} Phi_4={m['phi4']:.4f} K_band={m['k_band_lipschitz_norm']:.4f} margin={m['top1_margin']:.4f}")
+        print(f"  receipt={res['receipt_sha384'][:24]}... session={session.session_dir}")
+    return 0
+
+
+def cmd_bench(args: argparse.Namespace) -> int:
+    from pathlib import Path
+
+    if args.list_suites:
+        suites = list_bundled_benchmarks()
+        if args.json:
+            print(json.dumps(suites, indent=2))
+        else:
+            for s in suites:
+                print(f"{s['alias']:<12} {s['items']:>4} items  {s['filename']}")
+        return 0
+    if not args.models or not args.suite:
+        raise SystemExit("bench requires --models and --suite (or --list-suites)")
+    session = resolve_active_session(args.session)
+    models = [m.strip() for m in args.models.split(",") if m.strip()]
+    jury = [m.strip() for m in args.compact_jury.split(",") if m.strip()] or None
+    on_prog = None
+    if not args.json:
+        def on_prog(ev: dict[str, Any]) -> None:
+            print(
+                f"[bench {ev['item_index']}/{ev['total_items']}] {ev['model']} "
+                f"{ev['item_id']}={ev['choice']} ok={ev['correct']} ({ev['latency_ms']:.0f}ms)",
+                flush=True,
+            )
+    report = run_benchmark_suite(
+        models,
+        args.suite,
+        endpoint=args.endpoint,
+        tau=args.tau,
+        top_logprobs=args.top_logprobs,
+        limit=args.limit,
+        compact_jury=jury,
+        large_solo=args.large_solo or None,
+        telemetry_jsonl=Path(args.telemetry_jsonl) if args.telemetry_jsonl else None,
+        out_path=Path(args.out) if args.out else None,
+        session=session,
+        on_progress=on_prog,
+    )
+    if args.json:
+        print(json.dumps({"report": report, "session": str(session.session_dir)}, indent=2, ensure_ascii=True))
+    else:
+        print(f"[bench] suite={report.get('suite')} items={report.get('n_items')} session={session.session_dir}")
+    return 0
+
+
+def cmd_proxy(args: argparse.Namespace) -> int:
+    from pathlib import Path
+
+    session = resolve_active_session(args.session)
+    refs = [m.strip() for m in args.referees.split(",") if m.strip()]
+    if args.self_test:
+        bind_port = 0 if args.port == 8787 else args.port
+        health = self_test_taint_proxy(
+            host=args.host,
+            port=bind_port,
+            upstream=args.upstream,
+            referees=refs,
+            session_taint=args.session_taint,
+            session=session,
+        )
+        if args.json:
+            print(json.dumps({"health": health, "session": str(session.session_dir)}, indent=2, ensure_ascii=True))
+        else:
+            print(f"[proxy] self-test OK at {health['bound_url']} session_taint={args.session_taint}")
+        return 0
+    handle = start_taint_proxy(
+        host=args.host,
+        port=args.port,
+        upstream=args.upstream,
+        referees=refs,
+        tau=args.tau,
+        claim_cutoff=args.claim_cutoff,
+        strip_unverified=not args.no_strip,
+        session_taint=args.session_taint,
+        cache_path=Path(args.cache_path) if args.cache_path else None,
+        ledger_db=args.ledger_db,
+        session=session,
+    )
+    print(
+        f"Zoe Protective Proxy listening on {handle.base_url}/v1/chat/completions "
+        f"-> {args.upstream} (session_taint={args.session_taint}, session={session.session_dir})",
+        flush=True,
+    )
+    try:
+        threading.Event().wait()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        handle.stop()
+    return 0
+
+
+def cmd_claims(args: argparse.Namespace) -> int:
+    session = resolve_active_session(args.session)
+    peer_texts = _load_json_or_file(args.peer_texts) if args.peer_texts else None
+    peers = [p.strip() for p in args.peers.split(",") if p.strip()] if args.peers else None
+    res = run_claim_audit(
+        args.text,
+        peer_texts=peer_texts,
+        peers=peers,
+        cutoff=args.cutoff,
+        whitebox_score=args.whitebox_score,
+        session=session,
+    )
+    if args.json:
+        print(json.dumps({"result": res, "session": str(session.session_dir)}, indent=2, ensure_ascii=True))
+    else:
+        print(f"[claims] mode={res['mode']} kept={res['kept_count']}/{res['n_claims']} stripped={res['stripped_count']} receipt={res['receipt_sha384'][:24]}...")
+    return 0
+
+
+def cmd_taint(args: argparse.Namespace) -> int:
+    session = resolve_active_session(args.session)
+    turns = _load_json_or_file(args.turns)
+    res = run_taint_analysis(
+        turns,
+        taint_capacity_cutoff=args.cutoff,
+        alpha_target=args.alpha_target,
+        gamma=args.gamma,
+        apply_clr_quarantine=not args.no_clr,
+        session=session,
+    )
+    if args.json:
+        print(json.dumps({"result": res, "session": str(session.session_dir)}, indent=2, ensure_ascii=True))
+    else:
+        print(
+            f"[taint] turns={res['n_turns']} quarantined={res['quarantined_turns']} "
+            f"cuts_ok={res['consistent_cuts_ok']} aci_alpha={res['aci_alpha_final']}"
+        )
+    return 0
+
+
+def cmd_entropy(args: argparse.Namespace) -> int:
+    session = resolve_active_session(args.session)
+    series = _load_json_or_file(args.series)
+    target_series = _load_json_or_file(args.target_series) if args.target_series else None
+    res = run_entropy_probe(
+        series,
+        target_series=target_series,
+        lag=args.lag,
+        n_surrogates=args.n_surrogates,
+        session=session,
+    )
+    if args.json:
+        print(json.dumps({"result": res, "session": str(session.session_dir)}, indent=2, ensure_ascii=True))
+    else:
+        v = res["vasicek"]
+        msg = f"[entropy] n={res['n_samples']} H={v['h_nats']:.4f} nats ({v['h_bits']:.4f} bits)"
+        if res["tdte_eq653"]:
+            msg += f" TE={res['tdte_eq653'].get('te_nats', 0.0):.4f} nats p={res['surrogate_test'].get('p_value_add_one')}"
+        print(msg)
+    return 0
+
+
+def cmd_code_check(args: argparse.Namespace) -> int:
+    from pathlib import Path
+
+    session = resolve_active_session(args.session)
+    code = Path(args.code_file).read_text(encoding="utf-8") if args.code_file else (args.code or "")
+    tests = _load_json_or_file(args.tests)
+    hidden = _load_json_or_file(args.hidden_tests) if args.hidden_tests else None
+    res = run_code_witness_check(code, args.fn, tests, hidden_tests=hidden, session=session)
+    if args.json:
+        print(json.dumps({"result": res, "session": str(session.session_dir)}, indent=2, ensure_ascii=True))
+    else:
+        g = res["grade"]
+        print(
+            f"[code-check] fn={args.fn} ast_ok={res['ast_ok']} "
+            f"pub={g['public_passed']}/{g['public_total']} hid={g['hidden_passed']}/{g['hidden_total']} pass@1={res['pass_at_1']}"
+        )
+    return 0 if res["pass_at_1"] else 1
+
+
+def cmd_proofs(args: argparse.Namespace) -> int:
+    if args.list_proofs:
+        proofs = list_bundled_proofs()
+        if args.json:
+            print(json.dumps(proofs, indent=2))
+        else:
+            for p in proofs:
+                print(p["name"])
+        return 0
+    session = resolve_active_session(args.session)
+    res = run_proof_suite(name=args.name, run_all=args.all, session=session)
+    if args.json:
+        print(json.dumps({"report": res, "session": str(session.session_dir)}, indent=2, ensure_ascii=True))
+    else:
+        for r in res["results"]:
+            print(f"[{'PASS' if r['ok'] else 'FAIL'}] {r['proof']} ({r['elapsed_ms']:.0f}ms)")
+        print(f"[proofs] {res['passed']}/{res['total']} passed (receipt={res['receipt_sha384'][:24]}...)")
+    return 0 if res["all_ok"] else 1
+
+
+def cmd_stress(args: argparse.Namespace) -> int:
+    session = resolve_active_session(args.session) if args.record_session else None
+    rep = run_full_stress_suite(
+        rows=args.rows,
+        writers=args.writers,
+        crash_fuzz=not args.no_crash_fuzz,
+        gui_burst=args.gui_burst,
+        session=session,
+    )
+    if args.json:
+        print(json.dumps(rep, indent=2, ensure_ascii=True))
+    else:
+        t1 = rep["tier1_ledger_sqlite"]
+        t2 = rep["tier2_crash_recovery"]
+        t3 = rep["tier3_gui_burst"]
+        t4 = rep["tier4_ols_backpressure"]
+        print(f"[tier1 ledger+sqlite] {'PASS' if t1['passed'] else 'FAIL'} rows={t1['rows']} writers={t1['writers']} rate={t1['events_per_sec']} ev/s lookup_p95={t1['lookup_p95_ms']}ms disk={t1['disk_mb']}MB")
+        print(f"[tier2 crash-fuzz]    {'PASS' if t2['passed'] else 'FAIL'} recovered={t2.get('recovered')} post_chain={t2.get('post_recovery_chain_ok')}")
+        print(f"[tier3 gui-burst]     {'PASS' if t3['passed'] else 'FAIL'} rows={t3.get('burst_rows', 0)} pink_dom={t3.get('pink_dom_rows', 0)}/{t3.get('pink_dom_cap', 0)} p95={t3.get('tick_p95_ms', 0)}ms")
+        print(f"[tier4 ols+flow]      {'PASS' if t4['passed'] else 'FAIL'} slope_err={t4['ols_slope_err']:.2e} transitions={t4['backpressure_transitions']}")
+        print(f"[stress] all_passed={rep['all_passed']} receipt={rep['receipt_sha384'][:24]}...")
+    return 0 if rep["all_passed"] else 1
+
+
+def cmd_export_csv(args: argparse.Namespace) -> int:
+    from pathlib import Path
+
+    session = resolve_active_session(args.session)
+    out = Path(args.out).expanduser() if args.out else (session.session_dir / "analytics_ols.csv")
+    res = export_session_analytics_csv(session.events_path, out)
+    if args.json:
+        print(json.dumps(res, indent=2, ensure_ascii=True))
+    else:
+        print(f"[export-csv] wrote {res['rows']} rows -> {res['path']} (A_tau OLS slope={res['a_tau_trend']['slope']:+.4f}, R2={res['a_tau_trend']['r_squared']:.3f})")
+    return 0
+
+
+def cmd_compare(args: argparse.Namespace) -> int:
+    from pathlib import Path
+
+    sa = CausticSession(session_dir=Path(args.session_a).expanduser())
+    sb = CausticSession(session_dir=Path(args.session_b).expanduser())
+    rec = resolve_active_session(args.session) if args.record_session else None
+    try:
+        rep = compare_sessions(
+            sa, sb, label_a=args.label_a, label_b=args.label_b,
+            n_boot=args.n_boot, record_session=rec,
+        )
+    finally:
+        sa.close()
+        sb.close()
+    fmt = "json" if args.json else args.format
+    print(format_comparison(rep, fmt=fmt))
+    return 0
+
+
+def cmd_preregister(args: argparse.Namespace) -> int:
+    session = resolve_active_session(args.session)
+    models = [m.strip() for m in args.models.split(",") if m.strip()] if args.models else []
+    lock = create_preregistration(
+        session,
+        name=args.name,
+        suite=args.suite or None,
+        models=models,
+        tau=args.tau,
+        claim_cutoff=args.claim_cutoff,
+        hypothesis=args.hypothesis,
+        notes=args.notes,
+    )
+    if args.json:
+        print(json.dumps({"preregistration": lock, "session": str(session.session_dir)}, indent=2, ensure_ascii=True))
+    else:
+        print(f"[preregister] locked '{lock['name']}' tau={lock['tau']} models={len(lock['models'])} sha384={lock['protocol_sha384'][:24]}...")
+    return 0
+
+
+def cmd_sweep(args: argparse.Namespace) -> int:
+    from pathlib import Path
+
+    src = CausticSession(session_dir=Path(args.source_session).expanduser()) if args.source_session else resolve_active_session(args.session)
+    rec = resolve_active_session(args.session) if args.record_session else None
+    taus = [float(x.strip()) for x in args.taus.split(",") if x.strip()]
+    rep = run_offline_tau_sweep(src, taus=taus, record_session=rec)
+    if args.json:
+        print(json.dumps(rep, indent=2, ensure_ascii=True))
+    else:
+        print(f"[sweep] n_points={rep['n_points']} llm_calls=0 receipt={rep['receipt_sha384'][:24]}...")
+        for row in rep["curve"]:
+            print(
+                f"  tau={row['tau']:.3f} | mean_A_tau={row['mean_a_tau']:.3f} | "
+                f"settled={100*row['settled_no_trade_rate']:5.1f}% | contested={100*row.get('contested_rate', 0.0):5.1f}% | abstain={100*row['abstain_rate']:5.1f}%"
+            )
+    return 0
+
+
+def cmd_stats(args: argparse.Namespace) -> int:
+    session = resolve_active_session(args.session)
+    rep = compute_session_stats(session)
+    fmt = "json" if args.json else args.format
+    print(format_stats(rep, fmt=fmt))
+    return 0
+
+
+def cmd_bundle(args: argparse.Namespace) -> int:
+    from pathlib import Path
+
+    session = resolve_active_session(args.session)
+    out = Path(args.out).expanduser() if args.out else (session.session_dir / f"{session.session_id}.bundle.tar.gz")
+    rep = export_reproducibility_bundle(session, out)
+    if args.json:
+        print(json.dumps(rep, indent=2, ensure_ascii=True))
+    else:
+        print(f"[bundle] exported {rep['bundle_path']} ({rep['files_sealed']} files, {rep['events']} events, sha384={rep['bundle_sha384'][:24]}...)")
+    return 0
+
+
+def cmd_audit(args: argparse.Namespace) -> int:
+    from pathlib import Path
+
+    target = Path(args.target).expanduser() if args.target else resolve_active_session(args.session).session_dir
+    rep = audit_session_or_bundle(target)
+    if args.json:
+        print(json.dumps(rep, indent=2, ensure_ascii=True))
+    else:
+        print(
+            f"[audit] {'PASS' if rep['all_ok'] else 'FAIL'} target={rep['target']} "
+            f"events={rep['event_count']} chain={rep['sha384_chain_ok']} sqlite_parity={rep['sqlite_parity_ok']} "
+            f"prereg_compliant={rep['preregistration_compliant']}"
+        )
+    return 0 if rep["all_ok"] else 1
+
+
+def cmd_eval(args: argparse.Namespace) -> int:
+    import tempfile
+    from pathlib import Path
+
+    items = load_custom_eval_dataset(Path(args.dataset))
+    if args.dry_run:
+        doc = {"dataset": str(args.dataset), "normalized_items": len(items), "sample": items[:2]}
+        print(json.dumps(doc, indent=2, ensure_ascii=True))
+        return 0
+    if not args.models:
+        raise SystemExit("eval requires --models (or --dry-run to validate dataset normalization)")
+    session = resolve_active_session(args.session)
+    models = [m.strip() for m in args.models.split(",") if m.strip()]
+    tmp = Path(tempfile.mkdtemp(prefix="gem_eval_"))
+    norm_path = tmp / "normalized_eval.jsonl"
+    norm_path.write_text("\n".join(json.dumps(it, ensure_ascii=True) for it in items) + "\n", encoding="utf-8")
+    report = run_benchmark_suite(
+        models,
+        norm_path,
+        endpoint=args.endpoint,
+        tau=args.tau,
+        limit=args.limit,
+        out_path=Path(args.out) if args.out else None,
+        session=session,
+    )
+    if args.json:
+        print(json.dumps({"report": report, "session": str(session.session_dir)}, indent=2, ensure_ascii=True))
+    else:
+        print(f"[eval] items={report.get('n_items')} models={models} session={session.session_dir}")
+    return 0
+
+
+def cmd_zoe_status(args: argparse.Namespace) -> int:
+    det = detect_zoe_llm(args.url)
+    if args.json:
+        print(json.dumps(det, indent=2, ensure_ascii=True))
+    else:
+        if det["online"]:
+            print(f"[zoe-status] ONLINE {det['url']} model={det['model_id']} latency={det['latency_ms']}ms top_logprobs={det['top_logprobs_supported']}")
+        else:
+            print(f"[zoe-status] OFFLINE {det['url']} (portable fallback active: {det.get('reason', 'unreachable')})")
+    return 0
+
+
+def cmd_zoe_ask(args: argparse.Namespace) -> int:
+    session = resolve_active_session(args.session)
+    res = ask_zoe_about_session(
+        args.question,
+        session=session,
+        model_spec=args.model,
+        zoe_url=args.url,
+        offline_only=args.offline,
+        max_tokens=args.max_tokens,
+    )
+    if args.json:
+        print(json.dumps({"zoe": res, "session": str(session.session_dir)}, indent=2, ensure_ascii=True))
+    else:
+        c = res["council"]
+        print(f"[zoe-ask] backend={res['backend_spec']} ({res['route_mode']}) council={c['lead']}|{c['support']}|{c['verifier']} latency={res['latency_ms']}ms")
+        print(res["answer"])
+    return 0
+
+
+def cmd_sisters(args: argparse.Namespace) -> int:
+    session = resolve_active_session(args.session) if args.record_session else None
+    res = route_nine_sisters(args.task, session=session)
+    if args.json:
+        print(json.dumps(res, indent=2, ensure_ascii=True))
+    else:
+        print(f"[sisters 0-token] Lead: {res['lead']['name']} {tuple(res['lead']['coord'])} | Support: {res['support']['name']} {tuple(res['support']['coord'])} | Verifier: {res['verifier']['name']} {tuple(res['verifier']['coord'])}")
+    return 0
+
+
+def cmd_setup(args: argparse.Namespace) -> int:
+    if args.action == "status":
+        st = get_setup_status(offline=args.offline)
+        if args.json:
+            print(json.dumps(st, indent=2, ensure_ascii=True))
+        else:
+            z = st["zoe_llm"]
+            print(f"[setup] Ollama: {'ONLINE' if st['ollama_online'] else 'OFFLINE'} ({st['ollama_count']} models) | Zoe :8088: {'ONLINE' if z.get('online') else 'PORTABLE'} | Custom: {len(st['custom_models'])} saved")
+            for cm in st["custom_models"]:
+                print(f"  - {cm['spec']} ({cm['provider']}) url={cm.get('base_url') or cm.get('gguf_path') or 'default'} key={'set' if cm.get('has_api_key') else 'none'}")
+        return 0
+    if args.action == "add":
+        if not (args.name or args.model_id or args.gguf):
+            raise SystemExit("setup add requires --name, --model-id, or --gguf")
+        entry = add_custom_model(
+            name=args.name or args.model_id or args.gguf,
+            provider=args.provider,
+            model_id=args.model_id or "",
+            base_url=args.base_url or "",
+            api_key=args.api_key or "",
+            api_key_env=args.api_key_env or "",
+            gguf_path=args.gguf or "",
+            role=args.role,
+        )
+        if args.json:
+            print(json.dumps(entry, indent=2, ensure_ascii=True))
+        else:
+            print(f"[setup] saved {entry['spec']} ({entry['provider']}) -> 0600")
+        return 0
+    if args.action == "test":
+        res = test_model_connection(
+            provider=args.provider,
+            model_id=args.model_id or "",
+            base_url=args.base_url or "",
+            api_key=args.api_key or "",
+            api_key_env=args.api_key_env or "",
+            gguf_path=args.gguf or "",
+            probe_logprobs=not args.no_logprobs_probe,
+        )
+        if args.json:
+            print(json.dumps(res, indent=2, ensure_ascii=True))
+        else:
+            print(f"[setup test] {'OK' if res['ok'] else 'FAIL'} {res.get('message') or res.get('error')}")
+        return 0 if res["ok"] else 1
+    if args.action == "remove":
+        if not args.target:
+            raise SystemExit("setup remove requires --target <id|spec|name>")
+        ok = remove_custom_model(args.target)
+        if args.json:
+            print(json.dumps({"removed": ok, "target": args.target}))
+        else:
+            print(f"[setup] {'removed' if ok else 'not found'}: {args.target}")
+        return 0 if ok else 1
+    return 1
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -252,6 +781,194 @@ def build_parser() -> argparse.ArgumentParser:
     w = sub.add_parser("gateway", help="OpenAI-compatible steering gateway on loopback.")
     w.add_argument("--host", default="127.0.0.1")
     w.add_argument("--port", type=int, default=8790)
+
+    ob = sub.add_parser("observe", help="Zoe Mode 0-token self-observer (A_tau, Phi_4, K_band, Gustafson partial-ID).")
+    ob.add_argument("--options", required=True, help="JSON object or file path mapping option -> score/prob.")
+    ob.add_argument("--tau", type=float, default=0.12)
+    ob.add_argument("--domain", default="action", choices=["action", "intent", "self"])
+    ob.add_argument("--var-id", type=float, default=None)
+    ob.add_argument("--var-nonid", type=float, default=None)
+    ob.add_argument("--represented-count", type=int, default=None)
+    ob.add_argument("--open-boundary", action="store_true")
+    ob.add_argument("--already-probabilities", action="store_true")
+    ob.add_argument("--session")
+    ob.add_argument("--json", action="store_true")
+
+    bn = sub.add_parser("bench", help="Run bundled OMR open-weight bluffing and calibration benchmarks.")
+    bn.add_argument("--models", default="", help="Comma-separated model names.")
+    bn.add_argument("--suite", default="", help=f"Suite alias ({', '.join(sorted(BENCHMARK_ALIASES))}) or JSONL path.")
+    bn.add_argument("--list-suites", action="store_true", help="List bundled benchmark suites.")
+    bn.add_argument("--endpoint", default="http://127.0.0.1:11434/v1/chat/completions")
+    bn.add_argument("--tau", type=float, default=0.12)
+    bn.add_argument("--top-logprobs", type=int, default=16)
+    bn.add_argument("--limit", type=int, default=0)
+    bn.add_argument("--compact-jury", default="")
+    bn.add_argument("--large-solo", default="")
+    bn.add_argument("--telemetry-jsonl")
+    bn.add_argument("--out")
+    bn.add_argument("--session")
+    bn.add_argument("--json", action="store_true")
+
+    px = sub.add_parser("proxy", help="Zoe Protective Proxy + ABLATION multi-turn taint firewall on loopback.")
+    px.add_argument("--host", default="127.0.0.1")
+    px.add_argument("--port", type=int, default=8787)
+    px.add_argument("--upstream", default="http://127.0.0.1:11434/v1/chat/completions")
+    px.add_argument("--referees", default="")
+    px.add_argument("--tau", type=float, default=0.05)
+    px.add_argument("--claim-cutoff", type=float, default=0.36)
+    px.add_argument("--no-strip", action="store_true")
+    px.add_argument("--cache-path")
+    px.add_argument("--ledger-db", default=":memory:")
+    px.add_argument("--session-taint", action="store_true")
+    px.add_argument("--self-test", action="store_true")
+    px.add_argument("--session")
+    px.add_argument("--json", action="store_true")
+
+    cl = sub.add_parser("claims", help="3-family stereo claim collision and structural Jaccard audit.")
+    cl.add_argument("--text", required=True)
+    cl.add_argument("--peers", default="", help="Comma-separated model specs to query live.")
+    cl.add_argument("--peer-texts", help="JSON array or file of offline peer responses.")
+    cl.add_argument("--cutoff", type=float, default=0.36)
+    cl.add_argument("--whitebox-score", type=float, default=0.55)
+    cl.add_argument("--session")
+    cl.add_argument("--json", action="store_true")
+
+    ta = sub.add_parser("taint", help="ABLATION Dominator CLR + Mattern vector-clock + online ACI taint analysis.")
+    ta.add_argument("--turns", required=True, help="JSON array or file of turn objects.")
+    ta.add_argument("--cutoff", type=float, default=0.42)
+    ta.add_argument("--alpha-target", type=float, default=0.10)
+    ta.add_argument("--gamma", type=float, default=0.04)
+    ta.add_argument("--no-clr", action="store_true")
+    ta.add_argument("--session")
+    ta.add_argument("--json", action="store_true")
+
+    en = sub.add_parser("entropy", help="Vasicek differential entropy and Eq. (6.53) surrogate transfer entropy.")
+    en.add_argument("--series", required=True, help="JSON float array or file.")
+    en.add_argument("--target-series", help="Optional JSON float array or file for TDTE.")
+    en.add_argument("--lag", type=int, default=1)
+    en.add_argument("--n-surrogates", type=int, default=200)
+    en.add_argument("--session")
+    en.add_argument("--json", action="store_true")
+
+    cc = sub.add_parser("code-check", help="Sandboxed Python AST safety check and witness test grading.")
+    cc.add_argument("--code-file")
+    cc.add_argument("--code")
+    cc.add_argument("--fn", required=True)
+    cc.add_argument("--tests", required=True, help="JSON list or file of {args, expected} tests.")
+    cc.add_argument("--hidden-tests", help="Optional JSON list or file of hidden tests.")
+    cc.add_argument("--session")
+    cc.add_argument("--json", action="store_true")
+
+    pf = sub.add_parser("proofs", help="Run bundled zero-residual verification proof scripts.")
+    pf.add_argument("--name", default=None, help=f"Proof filename or substring (default: {DEFAULT_PROOF_NAME}).")
+    pf.add_argument("--all", action="store_true", help="Run all 14 bundled proof scripts.")
+    pf.add_argument("--list", dest="list_proofs", action="store_true", help="List bundled proof scripts.")
+    pf.add_argument("--session")
+    pf.add_argument("--json", action="store_true")
+
+    sr = sub.add_parser("stress", help="Run 4-tier high-volume row, concurrency, crash-recovery, and GTK3 stress tests.")
+    sr.add_argument("--rows", type=int, default=50000)
+    sr.add_argument("--writers", type=int, default=4)
+    sr.add_argument("--gui-burst", type=int, default=20000)
+    sr.add_argument("--no-crash-fuzz", action="store_true")
+    sr.add_argument("--record-session", action="store_true", help="Record a compact STRESS_SUMMARY event into $GEM_SESSION.")
+    sr.add_argument("--session")
+    sr.add_argument("--json", action="store_true")
+
+    ex = sub.add_parser("export-csv", help="Export session telemetry and rolling OLS trends to an Excel/Calc CSV.")
+    ex.add_argument("--out", default=None)
+    ex.add_argument("--session")
+    ex.add_argument("--json", action="store_true")
+
+    cmp_p = sub.add_parser("compare", help="Paired A/B session comparison (exact McNemar, BCa CIs, Holm, LaTeX/MD).")
+    cmp_p.add_argument("session_a")
+    cmp_p.add_argument("session_b")
+    cmp_p.add_argument("--label-a", default="baseline")
+    cmp_p.add_argument("--label-b", default="treatment")
+    cmp_p.add_argument("--n-boot", type=int, default=2000)
+    cmp_p.add_argument("--format", default="table", choices=["table", "json", "md", "latex"])
+    cmp_p.add_argument("--record-session", action="store_true")
+    cmp_p.add_argument("--session")
+    cmp_p.add_argument("--json", action="store_true")
+
+    pre_p = sub.add_parser("preregister", help="Freeze protocol thresholds, models, hypothesis, and dataset SHA-384.")
+    pre_p.add_argument("--name", required=True)
+    pre_p.add_argument("--suite", default="")
+    pre_p.add_argument("--models", default="")
+    pre_p.add_argument("--tau", type=float, default=0.12)
+    pre_p.add_argument("--claim-cutoff", type=float, default=0.36)
+    pre_p.add_argument("--hypothesis", default="")
+    pre_p.add_argument("--notes", default="")
+    pre_p.add_argument("--session")
+    pre_p.add_argument("--json", action="store_true")
+
+    sw_p = sub.add_parser("sweep", help="Zero-cost offline tau sensitivity sweep over saved session simplexes.")
+    sw_p.add_argument("--taus", default="0.02,0.05,0.08,0.12,0.18,0.25")
+    sw_p.add_argument("--source-session", default=None)
+    sw_p.add_argument("--record-session", action="store_true")
+    sw_p.add_argument("--session")
+    sw_p.add_argument("--json", action="store_true")
+
+    st_p = sub.add_parser("stats", help="Per-model latency quantiles, NO_TRADE savings, tokens, and bookmarks.")
+    st_p.add_argument("--format", default="table", choices=["table", "json", "md", "latex"])
+    st_p.add_argument("--session")
+    st_p.add_argument("--json", action="store_true")
+
+    bu_p = sub.add_parser("bundle", help="Export a self-contained SHA-384-sealed referee reproducibility bundle (.tar.gz).")
+    bu_p.add_argument("--out", default=None)
+    bu_p.add_argument("--session")
+    bu_p.add_argument("--json", action="store_true")
+
+    au_p = sub.add_parser("audit", help="Cold Zoe cryptographic, SQLite parity, and pre-registration drift audit.")
+    au_p.add_argument("target", nargs="?", default=None, help="Session directory or .tar.gz bundle (default: $GEM_SESSION).")
+    au_p.add_argument("--session")
+    au_p.add_argument("--json", action="store_true")
+
+    ev_p = sub.add_parser("eval", help="Run a custom CSV or JSONL prompt dataset through GEM's benchmark engine.")
+    ev_p.add_argument("--dataset", required=True)
+    ev_p.add_argument("--models", default="")
+    ev_p.add_argument("--endpoint", default="http://127.0.0.1:11434/v1/chat/completions")
+    ev_p.add_argument("--tau", type=float, default=0.12)
+    ev_p.add_argument("--limit", type=int, default=0)
+    ev_p.add_argument("--out", default=None)
+    ev_p.add_argument("--dry-run", action="store_true")
+    ev_p.add_argument("--session")
+    ev_p.add_argument("--json", action="store_true")
+
+    zs = sub.add_parser("zoe-status", help="Check Zoe white-box LLM (:8088) status and portable fallback readiness.")
+    zs.add_argument("--url", default=None)
+    zs.add_argument("--json", action="store_true")
+
+    za = sub.add_parser("zoe-ask", help="Ask Zoe a question grounded strictly in this session's SHA-384 ledger.")
+    za.add_argument("question")
+    za.add_argument("--model", default=None, help="Explicit model spec override (default: Zoe :8088 -> active/custom -> offline).")
+    za.add_argument("--url", default=None)
+    za.add_argument("--offline", action="store_true", help="Force zero-cloud deterministic grounded summary.")
+    za.add_argument("--max-tokens", type=int, default=384)
+    za.add_argument("--session")
+    za.add_argument("--json", action="store_true")
+
+    si = sub.add_parser("sisters", help="0-token 9-Sister Honeycomb council routing.")
+    si.add_argument("task")
+    si.add_argument("--record-session", action="store_true")
+    si.add_argument("--session")
+    si.add_argument("--json", action="store_true")
+
+    su = sub.add_parser("setup", help="Burp-style CLI model/provider setup (status, add, test, remove).")
+    su.add_argument("action", choices=["status", "add", "test", "remove"])
+    su.add_argument("--name", default="")
+    su.add_argument("--provider", default="openai-compat", choices=list(PROVIDER_TYPES))
+    su.add_argument("--model-id", default="")
+    su.add_argument("--base-url", default="")
+    su.add_argument("--api-key", default="")
+    su.add_argument("--api-key-env", default="")
+    su.add_argument("--gguf", default="")
+    su.add_argument("--role", default="catalog", choices=["catalog", "target", "scout"])
+    su.add_argument("--target", default="")
+    su.add_argument("--offline", action="store_true")
+    su.add_argument("--no-logprobs-probe", action="store_true")
+    su.add_argument("--json", action="store_true")
+
     x = sub.add_parser("doctor", help="Check environment, models, GTK and the Halbwachs kernel.")
     x.add_argument("--json", action="store_true")
     return ap
@@ -277,7 +994,37 @@ def main(argv: Sequence[str] | None = None) -> int:
             if args.cwd:
                 gargs += ["--cwd", args.cwd]
         return gtk_app.main(gargs)
-    return {"steer": cmd_steer, "demo": cmd_demo, "state": cmd_state, "emit": cmd_emit, "models": cmd_models, "install-desktop": cmd_install_desktop, "gateway": cmd_gateway, "doctor": cmd_doctor}[args.cmd](args)
+    return {
+        "steer": cmd_steer,
+        "demo": cmd_demo,
+        "state": cmd_state,
+        "emit": cmd_emit,
+        "models": cmd_models,
+        "install-desktop": cmd_install_desktop,
+        "gateway": cmd_gateway,
+        "observe": cmd_observe,
+        "bench": cmd_bench,
+        "proxy": cmd_proxy,
+        "claims": cmd_claims,
+        "taint": cmd_taint,
+        "entropy": cmd_entropy,
+        "code-check": cmd_code_check,
+        "proofs": cmd_proofs,
+        "stress": cmd_stress,
+        "export-csv": cmd_export_csv,
+        "compare": cmd_compare,
+        "preregister": cmd_preregister,
+        "sweep": cmd_sweep,
+        "stats": cmd_stats,
+        "bundle": cmd_bundle,
+        "audit": cmd_audit,
+        "eval": cmd_eval,
+        "zoe-status": cmd_zoe_status,
+        "zoe-ask": cmd_zoe_ask,
+        "sisters": cmd_sisters,
+        "setup": cmd_setup,
+        "doctor": cmd_doctor,
+    }[args.cmd](args)
 
 
 if __name__ == "__main__":

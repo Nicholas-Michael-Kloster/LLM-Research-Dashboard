@@ -1,8 +1,9 @@
-"""Append-only SHA-384 hash-chained event ledger and shared state file for GEM sessions.
+"""Append-only SHA-384 hash-chained event ledger, SQLite WAL index, and shared state file for GEM sessions.
 
-Sessions live outside git under ~/.local/share/caustic/sessions/<id>/ with two files:
-  events.jsonl  append-only ledger (every line carries seq, ts, prev_sha384, event_sha384)
-  state.json    small shared state: selection, target, scouts, last proprioception
+Sessions live outside git under ~/.local/share/caustic/sessions/<id>/ with three files:
+  events.jsonl     append-only SHA-384 ledger (seq, ts, prev_sha384, event_sha384)
+  session.sqlite3  WAL-mode SQLite index for O(1) lazy event lookup, windowing, and bookmarks
+  state.json       small shared state: selection, target, scouts, last proprioception
 
 The GUI, the embedded terminal, and any native AI agent started in it (agy, claude, kimi, gemini)
 all use the same files, so a command typed in the terminal shows up live in the window.
@@ -17,9 +18,11 @@ import threading
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any, Mapping, Sequence
 
 from zoe_mode.engine import canonical_sha384
+
+from .storage import SessionSQLiteStore, recover_truncated_jsonl
 
 GENESIS_SHA384 = "0" * 96
 
@@ -66,7 +69,7 @@ def _tip_of(path: Path) -> tuple[int, str]:
 
 
 class CausticSession:
-    """One recorded run history. Process-safe append, chain verification, replay, shared state."""
+    """One recorded run history. Process-safe append, SQLite WAL index, crash recovery, chain verification."""
 
     def __init__(self, session_dir: Path | None = None, session_id: str | None = None) -> None:
         if session_dir is None:
@@ -76,9 +79,22 @@ class CausticSession:
         self.session_id = self.session_dir.name
         self.session_dir.mkdir(parents=True, exist_ok=True)
         self.events_path = self.session_dir / "events.jsonl"
+        self.db_path = self.session_dir / "session.sqlite3"
         self.state_path = self.session_dir / "state.json"
         self._lock = threading.Lock()
         self._listeners: list[Any] = []
+        self._verified_offset = 0
+        self._verified_seq = 0
+        self._verified_sha384 = GENESIS_SHA384
+        self.store_sync_errors: int = 0
+
+        self.recovery_info = recover_truncated_jsonl(self.events_path)
+        self.store = SessionSQLiteStore(self.db_path)
+        if self.events_path.exists() and self.events_path.stat().st_size > 0:
+            self.store.sync_from_jsonl(self.events_path)
+
+    def close(self) -> None:
+        self.store.close()
 
     def add_listener(self, fn: Any) -> None:
         self._listeners.append(fn)
@@ -88,27 +104,49 @@ class CausticSession:
             self._listeners.remove(fn)
 
     def append(self, event: dict[str, Any]) -> dict[str, Any]:
+        return self.append_many([event])[0]
+
+    def append_many(self, events: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+        """Append one or more events under a single flock and SQLite WAL transaction."""
+        if not events:
+            return []
+        stored: list[dict[str, Any]] = []
         with self._lock:
             with self.events_path.open("ab+") as fh:
                 fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
                 try:
                     seq, prev = _tip_of(self.events_path)
-                    body = dict(event)
-                    body["seq"] = seq + 1
-                    body.setdefault("ts", _now())
-                    body["prev_sha384"] = prev
-                    body["event_sha384"] = canonical_sha384({k: v for k, v in body.items() if k != "event_sha384"})
+                    lines_out: list[bytes] = []
+                    for ev in events:
+                        seq += 1
+                        body = dict(ev)
+                        body["seq"] = seq
+                        body.setdefault("ts", _now())
+                        body["prev_sha384"] = prev
+                        body["event_sha384"] = canonical_sha384(
+                            {k: v for k, v in body.items() if k != "event_sha384"}
+                        )
+                        prev = body["event_sha384"]
+                        stored.append(body)
+                        lines_out.append(
+                            (json.dumps(body, ensure_ascii=True, sort_keys=True, default=str) + "\n").encode("utf-8")
+                        )
                     fh.seek(0, os.SEEK_END)
-                    fh.write((json.dumps(body, ensure_ascii=True, sort_keys=True, default=str) + "\n").encode("utf-8"))
+                    fh.write(b"".join(lines_out))
                     fh.flush()
                 finally:
                     fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
-        for fn in list(self._listeners):
             try:
-                fn(body)
+                self.store.insert_events(stored)
             except Exception:
-                pass
-        return body
+                self.store_sync_errors += 1
+        for body in stored:
+            for fn in list(self._listeners):
+                try:
+                    fn(body)
+                except Exception:
+                    pass
+        return stored
 
     def load_events(self) -> list[dict[str, Any]]:
         if not self.events_path.exists():
@@ -120,23 +158,115 @@ class CausticSession:
                 out.append(json.loads(line))
         return out
 
-    def read_events_from_offset(self, offset: int) -> tuple[list[dict[str, Any]], int]:
-        """Return complete events written after byte `offset` and the new offset (tail the ledger)."""
+    def get_event(self, seq: int) -> dict[str, Any] | None:
+        """Lazy O(1) lookup by seq from SQLite WAL (auto-syncing tail if written externally)."""
+        ev = self.store.get_event(seq)
+        if ev is not None:
+            return ev
+        self.store.sync_from_jsonl(self.events_path)
+        return self.store.get_event(seq)
+
+    def query_window(self, **kwargs: Any) -> tuple[list[dict[str, Any]], int]:
+        self.store.sync_from_jsonl(self.events_path)
+        return self.store.query_window(**kwargs)
+
+    def toggle_bookmark(self, seq: int, note: str = "") -> bool:
+        return self.store.toggle_bookmark(seq, note=note)
+
+    def is_bookmarked(self, seq: int) -> bool:
+        return self.store.is_bookmarked(seq)
+
+    def bookmark_seqs(self) -> set[int]:
+        return self.store.bookmark_seqs()
+
+    def list_bookmarks(self) -> list[dict[str, Any]]:
+        return self.store.list_bookmarks()
+
+    def checkpoint_backup(self, max_backups: int = 3) -> dict[str, Any]:
+        self.store.sync_from_jsonl(self.events_path)
+        return self.store.checkpoint_and_rotate_backup(max_backups=max_backups)
+
+    def read_events_from_offset(self, offset: int, *, max_bytes: int = 65536) -> tuple[list[dict[str, Any]], int]:
+        """Return complete events written after byte `offset`, bounded to `max_bytes` per call."""
         if not self.events_path.exists():
             return [], offset
         with self.events_path.open("rb") as fh:
             fh.seek(offset)
-            data = fh.read()
-        cut = data.rfind(b"\n")
-        if cut < 0:
-            return [], offset
+            data = fh.read(max_bytes) if max_bytes > 0 else fh.read()
+            if not data:
+                return [], offset
+            cut = data.rfind(b"\n")
+            if cut < 0:
+                # Single event line larger than max_bytes: read until its terminating newline.
+                rest = fh.readline()
+                if not rest.endswith(b"\n"):
+                    return [], offset
+                data = data + rest
+                cut = len(data) - 1
         events = [json.loads(ln.decode("utf-8")) for ln in data[: cut + 1].split(b"\n") if ln.strip()]
+        if events:
+            try:
+                have = self.store.max_seq()
+                missing = [e for e in events if int(e.get("seq", 0)) > have]
+                if missing:
+                    self.store.insert_events(missing)
+            except Exception:
+                self.store_sync_errors += 1
         return events, offset + cut + 1
 
+    def verify_chain_incremental(self, *, max_bytes: int = 0) -> tuple[bool, int]:
+        """Verify events appended since the last verified offset (optionally bounded to `max_bytes`)."""
+        if not self.events_path.exists():
+            return True, 0
+        size = self.events_path.stat().st_size
+        if size < self._verified_offset:
+            # File truncated or replaced; reset incremental state and run full check.
+            self._verified_offset = 0
+            self._verified_seq = 0
+            self._verified_sha384 = GENESIS_SHA384
+        with self.events_path.open("rb") as fh:
+            fh.seek(self._verified_offset)
+            data = fh.read(max_bytes) if max_bytes > 0 else fh.read()
+            if not data:
+                return True, self._verified_seq
+            cut = data.rfind(b"\n")
+            if cut < 0:
+                if max_bytes > 0:
+                    rest = fh.readline()
+                    if not rest.endswith(b"\n"):
+                        return True, self._verified_seq
+                    data = data + rest
+                    cut = len(data) - 1
+                else:
+                    return True, self._verified_seq
+        prev = self._verified_sha384
+        n = self._verified_seq
+        for raw in data[: cut + 1].split(b"\n"):
+            line = raw.strip()
+            if not line:
+                continue
+            ev = json.loads(line.decode("utf-8"))
+            if int(ev.get("seq", -1)) != n + 1:
+                return False, n
+            if ev.get("prev_sha384") != prev:
+                return False, n
+            expect = canonical_sha384({k: v for k, v in ev.items() if k != "event_sha384"})
+            if ev.get("event_sha384") != expect:
+                return False, n
+            prev = ev["event_sha384"]
+            n += 1
+        self._verified_offset += cut + 1
+        self._verified_seq = n
+        self._verified_sha384 = prev
+        return True, n
+
     def verify_chain(self) -> tuple[bool, int]:
+        """Full cold verification from genesis across every event in `events.jsonl`."""
         prev = GENESIS_SHA384
         n = 0
         for ev in self.load_events():
+            if int(ev.get("seq", -1)) != n + 1:
+                return False, n
             if ev.get("prev_sha384") != prev:
                 return False, n
             expect = canonical_sha384({k: v for k, v in ev.items() if k != "event_sha384"})
@@ -152,6 +282,7 @@ class CausticSession:
             "session_id": self.session_id,
             "session_dir": str(self.session_dir),
             "events_path": str(self.events_path),
+            "db_path": str(self.db_path),
             "revision": 0,
         }
         try:

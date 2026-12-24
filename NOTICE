@@ -1,0 +1,19 @@
+NOTICE
+
+LLM Research Dashboard (GEM)
+Copyright (C) 2026 Nicholas Michael Kloster
+Licensed under the GNU General Public License v3.0 or later (GPL-3.0-or-later).
+
+Third-Party Open-Source Attributions:
+
+1. CherryTree Icons & Architectural Inspiration
+   Source: https://github.com/giuspen/cherrytree
+   Author: Giuseppe Penone <giuspen@gmail.com> and CherryTree contributors
+   License: GNU General Public License v3.0 or later (GPL-3.0-or-later)
+   Files included in src/caustic/icons/nodes/:
+     ct_anchor.svg, ct_cancel.svg, ct_code.svg, ct_done.svg, ct_execute.svg,
+     ct_find.svg, ct_info.svg, ct_locked.svg, ct_node_bullet.svg, ct_pin.svg,
+     ct_star.svg, ct_warning.svg
+   Design patterns adapted in Python/GTK3: SQLite delayed/lazy payload loading,
+   dual-icon hierarchical TreeStore labeling, persistent SQLite bookmarks, and
+   rotating crash-safe backup integrity checks.

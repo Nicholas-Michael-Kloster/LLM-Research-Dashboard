@@ -250,6 +250,13 @@ class TestWindow(unittest.TestCase):
             self.assertEqual(set(seen), set(PANEL_ORDERS))
             self.assertEqual(win.panel_order, PANEL_ORDERS[0])
             self.assertEqual((len(win.blue_store), len(win.pink_store)), (n_blue, n_pink))
+            self.assertIsNotNone(win.right_stack.get_child_by_name("research"))
+            obs = win.run_zoe_observe_ui()
+            self.assertIsNotNone(obs)
+            self.assertTrue(any(e.get("phase") == "ZOE_OBSERVE" for e in win.events))
+            self.assertTrue(win.toggle_taint_proxy())
+            self.assertFalse(win.toggle_taint_proxy())
+            self.assertTrue(any(e.get("phase") == "TAINT_PROXY_EVENT" for e in win.events))
             win._apply_layout("2col")
             self.assertFalse(win.center_console.get_visible())
         finally:

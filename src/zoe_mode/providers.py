@@ -87,7 +87,7 @@ def parse_model_spec(spec: str, default_provider: str = "ollama") -> tuple[str, 
     raw = (spec or "").strip()
     if not raw:
         return ("demo", "replay-target")
-    known = {"ollama", "gemini", "gemini-cli", "deepseek", "openai", "anthropic", "custom", "demo"}
+    known = {"ollama", "zoe", "gemini", "gemini-cli", "deepseek", "openai", "anthropic", "custom", "demo"}
     if "/" in raw:
         pfx, rest = raw.split("/", 1)
         if pfx.lower() in known:
@@ -177,8 +177,22 @@ def auto_detect_environment(overrides: Mapping[str, Any] | None = None) -> dict[
     has_openai_key = bool(ov.get("openai_api_key") or os.environ.get("OPENAI_API_KEY"))
     has_anthropic_key = bool(ov.get("anthropic_api_key") or os.environ.get("ANTHROPIC_API_KEY"))
     has_custom_url = bool(ov.get("custom_base_url") or os.environ.get("ZOE_CUSTOM_BASE_URL"))
+    zoe_url = str(ov.get("zoe_llm_url") or os.environ.get("ZOE_LLM_URL") or "http://127.0.0.1:8088").rstrip("/")
+    zoe_model_id = ""
+    try:
+        zreq = urllib.request.Request(f"{zoe_url}/v1/models", headers={"Accept": "application/json"})
+        with urllib.request.urlopen(zreq, timeout=0.6) as zresp:
+            zdoc = json.loads(zresp.read().decode("utf-8", errors="replace"))
+        zdata = zdoc.get("data") or []
+        if isinstance(zdata, list) and zdata and isinstance(zdata[0], dict):
+            zoe_model_id = str(zdata[0].get("id") or "Qwen/Qwen4-35B-A3B")
+    except Exception:
+        zoe_model_id = ""
+    has_zoe_llm = bool(zoe_model_id)
 
     targets: list[dict[str, str]] = []
+    if has_zoe_llm:
+        targets.append({"spec": "zoe/qwen4", "label": f"Zoe Local White-Box LLM ({zoe_model_id})"})
     if has_gemini_key:
         targets.append({"spec": "gemini/gemini-2.5-flash", "label": "Google Gemini 2.5 Flash (REST API)"})
         targets.append({"spec": "gemini/gemini-3.5-flash-lite", "label": "Google Gemini 3.5 Flash-Lite (REST API)"})
@@ -211,6 +225,7 @@ def auto_detect_environment(overrides: Mapping[str, Any] | None = None) -> dict[
         "ollama_models": ollama_models,
         "providers_ready": {
             "ollama": len(ollama_models) > 0,
+            "zoe_llm": has_zoe_llm,
             "gemini_api": has_gemini_key,
             "gemini_cli": has_gemini_cli,
             "deepseek": has_deepseek_key,
@@ -558,12 +573,15 @@ def query_model(
             payload["logprobs"] = True
             payload["top_logprobs"] = 16
             payload["think"] = bool(cfg.get("ollama_think", False))
+        elif "ollama_think" in cfg:
+            payload["think"] = bool(cfg["ollama_think"])
         if cfg.get("low_vram_unload"):
             payload["keep_alive"] = 0
         with _urlopen_ollama(host, payload, timeout_sec) as resp:
             raw = json.loads(resp.read().decode("utf-8"))
         dt_ms = (time.perf_counter() - t0) * 1000.0
-        content = str((raw.get("message") or {}).get("content") or "")
+        omsg = raw.get("message") or {}
+        content = str(omsg.get("content") or omsg.get("thinking") or "")
         mcq_probs = None
         if want_mcq_logprobs:
             lp_list = raw.get("logprobs") or []
@@ -673,29 +691,62 @@ def query_model(
             "latency_ms": round(dt_ms, 2),
         }
 
-    if provider in ("deepseek", "openai", "custom"):
+    if provider in ("deepseek", "openai", "custom", "zoe"):
+        resolved_model = model_name
         if provider == "deepseek":
             url = "https://api.deepseek.com/v1/chat/completions"
             api_key = str(cfg.get("deepseek_api_key") or os.environ.get("DEEPSEEK_API_KEY") or "").strip()
         elif provider == "openai":
             url = "https://api.openai.com/v1/chat/completions"
             api_key = str(cfg.get("openai_api_key") or os.environ.get("OPENAI_API_KEY") or "").strip()
+        elif provider == "zoe":
+            base = str(cfg.get("zoe_llm_url") or os.environ.get("ZOE_LLM_URL") or "http://127.0.0.1:8088").rstrip("/")
+            if not base.startswith("http"):
+                base = f"http://{base}"
+            url = base if base.endswith("/chat/completions") else (f"{base}/chat/completions" if base.endswith("/v1") else f"{base}/v1/chat/completions")
+            api_key = str(cfg.get("zoe_api_key") or "").strip()
+            if resolved_model in ("qwen4", "default", "zoe", ""):
+                try:
+                    with urllib.request.urlopen(f"{base}/v1/models", timeout=1.5) as mr:
+                        mdoc = json.loads(mr.read().decode("utf-8", errors="replace"))
+                    d0 = (mdoc.get("data") or [{}])[0]
+                    resolved_model = str(d0.get("id") or "Qwen/Qwen4-35B-A3B")
+                except Exception:
+                    resolved_model = "Qwen/Qwen4-35B-A3B"
         else:
-            base = str(cfg.get("custom_base_url") or os.environ.get("ZOE_CUSTOM_BASE_URL") or "").rstrip("/")
-            url = base if base.endswith("/chat/completions") else f"{base}/chat/completions"
-            api_key = str(cfg.get("custom_api_key") or os.environ.get("ZOE_CUSTOM_API_KEY") or "").strip()
-        if not api_key and provider != "custom":
+            custom_entry = None
+            try:
+                from caustic.setup_store import find_custom_model, resolve_entry_api_key
+                custom_entry = find_custom_model(model_spec) or find_custom_model(model_name)
+            except Exception:
+                custom_entry = None
+            if custom_entry is not None:
+                base = str(custom_entry.get("base_url") or cfg.get("custom_base_url") or os.environ.get("ZOE_CUSTOM_BASE_URL") or "").rstrip("/")
+                resolved_model = str(custom_entry.get("model_id") or model_name)
+                api_key = resolve_entry_api_key(custom_entry) or str(cfg.get("custom_api_key") or os.environ.get("ZOE_CUSTOM_API_KEY") or "").strip()
+            else:
+                base = str(cfg.get("custom_base_url") or os.environ.get("ZOE_CUSTOM_BASE_URL") or "").rstrip("/")
+                api_key = str(cfg.get("custom_api_key") or os.environ.get("ZOE_CUSTOM_API_KEY") or "").strip()
+            if not base:
+                raise RuntimeError(f"Missing base_url for custom model '{model_spec}'. Add it via GEM Setup or ZOE_CUSTOM_BASE_URL.")
+            url = base if base.endswith("/chat/completions") else (f"{base}/chat/completions" if base.endswith("/v1") else f"{base}/v1/chat/completions")
+        if not api_key and provider not in ("custom", "zoe"):
             raise RuntimeError(f"Missing API key for {provider.upper()}.")
         msgs = []
         if system_prompt:
             msgs.append({"role": "system", "content": system_prompt})
         msgs.append({"role": "user", "content": prompt_text})
-        body = {
-            "model": model_name,
+        body: dict[str, Any] = {
+            "model": resolved_model,
             "messages": msgs,
             "temperature": float(temperature),
             "max_tokens": int(max_tokens),
         }
+        if want_mcq_logprobs and provider in ("zoe", "custom"):
+            body["logprobs"] = True
+            body["top_logprobs"] = 16
+        if provider == "zoe" and not cfg.get("zoe_think", False):
+            body["chat_template_kwargs"] = {"enable_thinking": False}
         headers = {"Content-Type": "application/json"}
         if api_key:
             headers["Authorization"] = f"Bearer {api_key}"
@@ -705,16 +756,23 @@ def query_model(
         dt_ms = (time.perf_counter() - t0) * 1000.0
         choice0 = (raw.get("choices") or [{}])[0]
         msg = choice0.get("message") or {}
-        text = str(msg.get("content") or "")
+        text = str(msg.get("content") or msg.get("reasoning_content") or "")
+        mcq_probs = None
+        if want_mcq_logprobs and isinstance(choice0.get("logprobs"), dict):
+            lp_content = choice0["logprobs"].get("content") or []
+            if isinstance(lp_content, list) and lp_content:
+                dec_item, _, _ = extract_decision_token_logprob_item(lp_content)
+                q_doc = quotient_mcq_top_logprobs(dec_item.get("top_logprobs") or [], fallback_text=text)
+                mcq_probs = q_doc["cluster_probs"]
         usage = raw.get("usage") or {}
         comp_details = usage.get("completion_tokens_details") or {}
         reasoning_tok = comp_details.get("reasoning_tokens", usage.get("reasoning_tokens"))
         return {
             "provider": provider,
-            "model": model_name,
-            "family": infer_model_family(model_name),
+            "model": resolved_model,
+            "family": infer_model_family(resolved_model),
             "text": text,
-            "mcq_probs": None,
+            "mcq_probs": mcq_probs,
             "thoughts_tokens": int(reasoning_tok) if reasoning_tok is not None else None,
             "latency_ms": round(dt_ms, 2),
         }
@@ -883,31 +941,64 @@ def stream_query_model(
             "token_count": n_tok,
         }
 
-    if provider in ("deepseek", "openai", "custom"):
+    if provider in ("deepseek", "openai", "custom", "zoe"):
+        resolved_model = model_name
         if provider == "deepseek":
             url = "https://api.deepseek.com/v1/chat/completions"
             api_key = str(cfg.get("deepseek_api_key") or os.environ.get("DEEPSEEK_API_KEY") or "").strip()
         elif provider == "openai":
             url = "https://api.openai.com/v1/chat/completions"
             api_key = str(cfg.get("openai_api_key") or os.environ.get("OPENAI_API_KEY") or "").strip()
+        elif provider == "zoe":
+            base = str(cfg.get("zoe_llm_url") or os.environ.get("ZOE_LLM_URL") or "http://127.0.0.1:8088").rstrip("/")
+            if not base.startswith("http"):
+                base = f"http://{base}"
+            url = base if base.endswith("/chat/completions") else (f"{base}/chat/completions" if base.endswith("/v1") else f"{base}/v1/chat/completions")
+            api_key = str(cfg.get("zoe_api_key") or "").strip()
+            if resolved_model in ("qwen4", "default", "zoe", ""):
+                try:
+                    with urllib.request.urlopen(f"{base}/v1/models", timeout=1.5) as mr:
+                        mdoc = json.loads(mr.read().decode("utf-8", errors="replace"))
+                    d0 = (mdoc.get("data") or [{}])[0]
+                    resolved_model = str(d0.get("id") or "Qwen/Qwen4-35B-A3B")
+                except Exception:
+                    resolved_model = "Qwen/Qwen4-35B-A3B"
         else:
-            base = str(cfg.get("custom_base_url") or os.environ.get("ZOE_CUSTOM_BASE_URL") or "").rstrip("/")
-            url = base if base.endswith("/chat/completions") else f"{base}/chat/completions"
-            api_key = str(cfg.get("custom_api_key") or os.environ.get("ZOE_CUSTOM_API_KEY") or "").strip()
-        if not api_key and provider != "custom":
+            custom_entry = None
+            try:
+                from caustic.setup_store import find_custom_model, resolve_entry_api_key
+                custom_entry = find_custom_model(model_spec) or find_custom_model(model_name)
+            except Exception:
+                custom_entry = None
+            if custom_entry is not None:
+                base = str(custom_entry.get("base_url") or cfg.get("custom_base_url") or os.environ.get("ZOE_CUSTOM_BASE_URL") or "").rstrip("/")
+                resolved_model = str(custom_entry.get("model_id") or model_name)
+                api_key = resolve_entry_api_key(custom_entry) or str(cfg.get("custom_api_key") or os.environ.get("ZOE_CUSTOM_API_KEY") or "").strip()
+            else:
+                base = str(cfg.get("custom_base_url") or os.environ.get("ZOE_CUSTOM_BASE_URL") or "").rstrip("/")
+                api_key = str(cfg.get("custom_api_key") or os.environ.get("ZOE_CUSTOM_API_KEY") or "").strip()
+            if not base:
+                raise RuntimeError(f"Missing base_url for custom model '{model_spec}'. Add it via GEM Setup or ZOE_CUSTOM_BASE_URL.")
+            url = base if base.endswith("/chat/completions") else (f"{base}/chat/completions" if base.endswith("/v1") else f"{base}/v1/chat/completions")
+        if not api_key and provider not in ("custom", "zoe"):
             raise RuntimeError(f"Missing API key for {provider.upper()}.")
         omsgs: list[dict[str, str]] = []
         if system_prompt:
             omsgs.append({"role": "system", "content": system_prompt})
         omsgs.append({"role": "user", "content": prompt_text})
-        body = {
-            "model": model_name,
+        body: dict[str, Any] = {
+            "model": resolved_model,
             "messages": omsgs,
             "temperature": float(temperature),
             "max_tokens": int(max_tokens),
             "stream": True,
             "stream_options": {"include_usage": True},
         }
+        if want_mcq_logprobs and provider in ("zoe", "custom"):
+            body["logprobs"] = True
+            body["top_logprobs"] = 16
+        if provider == "zoe" and not cfg.get("zoe_think", False):
+            body["chat_template_kwargs"] = {"enable_thinking": False}
         headers = {"Content-Type": "application/json"}
         if api_key:
             headers["Authorization"] = f"Bearer {api_key}"
