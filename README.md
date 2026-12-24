@@ -182,7 +182,7 @@ Define each symbol once before use:
 
 Click the centered three-bar icon in the header bar to cycle all six column orders (`Blue | Black | Pink`, `Pink | Black | Blue`, and so on) while every terminal tab stays alive. Each OS runs its own native implementation sharing the identical SHA-384 `events.jsonl` + SQLite WAL + `state.json` protocol: **Linux** uses native GTK3 + VTE + Cairo (`src/caustic/gtk_app.py`), **Apple macOS** uses native Swift + SwiftUI + AppKit + Darwin `forkpty` (`native/macos/`), and **Windows** uses native C# .NET 8 WPF + Win32 ConPTY (`native/windows/`).
 
-## Interface screenshots (full investor spread)
+## Interface screenshots
 
 ![GEM three-column workspace with slim 29px headerbar, Burp-style Blue History and Accordion Inspector, Deep Crimson Ruby center terminal running live 0-token Flip Autopsy, Pink Live stream with Distribution/Mass and proportional Simplex bars, and clickable 3-state sortable columns](./media/gem_three_column.png)
 
