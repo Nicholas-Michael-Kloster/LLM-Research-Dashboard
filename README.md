@@ -240,6 +240,48 @@ Running `tinyllama:1.1b` (`Q4_0`, 22 layers) live inside GEM across `N = 24` adv
   ```
 - **Counterexample `F14` Fix (`src/caustic/gguf_patch.py`, pure NumPy mixed-precision `Q4_0 + F16` GGUF patcher):** Merging rank-8 LoRA deltas (`||dW||_rms ~ 4e-4`) back into 4-bit `Q4_0` erased `>90%` of the update (`cos = 0.091`), leaving `8/8` fake hallucinations in Ollama (which removed runtime `ADAPTER` support). Upcasting only the `48` LoRA-patched tensors to exact `F16` (`mean cos = 0.99997`) while keeping untouched tensors `Q4_0`/`Q6_K` cut unseen adversarial failures **solo** from `16/16` to `4/16` (`12:0`, exact McNemar `p = 0.000488`) with `0/8` false abstentions. Combined with the 0-Peer Seismograph, `F13` Stereo, and ABLATION Dominator CLR, GEM reached `24/24` (`100.0%`).
 
+### What GEM exposes vs. a standard LLM interface (6 live layers)
+
+Here is the exact difference between a standard chat UI or eval script and what GEM streams in real time:
+
+```text
+STANDARD CHAT UI / EVAL SCRIPT (1 layer visible -> 5 layers blind)
++-------------------------------------------------------------------+
+|  Prompt ---> [  BLACK BOX  ] ---> "Dr. Yong-Ho Kim" / "Mars"      |
++-------------------------------------------------------------------+
+   Hidden:  x Token runner-ups (top-10 logprobs)
+            x Internal layer sharpness (L1..L22 Logit Lens)
+            x Shaken self-fracture (0-peer Seismograph)
+            x Rival-family novel-word collision (Stereo F13)
+            x Turn-1 -> Turn-2 taint graph (Dominator CLR)
+            x Weight-patch quantization survival (Q4_0 vs F16 F14)
+
+GEM LIVE WORKBENCH (ALL 6 layers streamed into ONE SHA-384 ledger)
++-------------------------------------------------------------------+
+| L6 Weights/Patch  : cos(dW) Q4_0=0.091 (ERASED) -> F16=1.000 (OK) |
+| L5 22-Layer Brain : True L12-22 Phi4=0.396 vs Fake=0.180 (A_tau=0)|
+| L4 Pink Logprobs  : Raw tokens + top-10 runner-ups + A_tau / Phi4 |
+| L3 0-Peer Shake   : 4x T=0.7 -> 95-100% fracture on lies (0 peers)|
+| L2 3-Family Stereo: Subtract question -> Mars!=Mercury (4/8->8/8) |
+| L1 Dominator CLR  : Cut Turn-1 taint -> 8/8 snowballs blocked     |
++-------------------------------------------------------------------+
+               |                                   |
+               v                                   v
+    [ Blue Optics + Automaton ]         [ Shared SHA-384 Ledger ]
+    You + AI Agent + Zoe see            Every receipt hash-chained
+    every transition live               & pinned (`gem-dashboard pin`)
+```
+
+Why GEM reveals failure modes that single-layer tools miss:
+
+1. **All 6 layers share one live timeline instead of 5 disconnected silos:** Chat apps show only text; Ollama hides L1..L22 residual sharpness and post-quantization cosine loss; standard benchmarks report one accuracy percentage after the fact. GEM fuses white-box weights (`L5`/`L6`), Pink token dispersion (`L4`), and perturbation/stereo/dominator guards (`L1`-`L3`) on the same SHA-384 timeline so you see why a failure happened as it happens.
+2. **Each deeper layer caught a failure mode that the layer above it missed in one 15-minute Entry 022 session:**
+   - Text alone looked smooth (`"Mars"`, `"14"`, `"Dr. Yong-Ho Kim"`).
+   - Sentence-level logprobs looked confident (`p1 = 0.74..0.94`), until the 22-Layer Logit Lens proved the fabricated name slot (`Dr. [???]`) stayed at `A_tau = 0, p1 = 0.033` across all 22 layers.
+   - Whole-sentence Stereo missed `"Mars"` (`82%` prompt-boilerplate overlap), until Prompt-Subtracted Novel-Token Jaccard (`F13`) rescued `4/8 -> 8/8`.
+   - 4-bit LoRA looked broken (`8/8` still hallucinated), until the weight diagnostic caught 4-bit `Q4_0` Quantization Erasure (`F14`, `cos = 0.091`); upcasting only the 48 patched tensors to `F16` (`mean cos = 0.99997`) flipped unseen fake and snowball prompts solo to `[ABSTAIN: UNVERIFIED_ENTITY]` at `100 tok/s` in Ollama (`16/16 -> 4/16`, `12:0`, `p = 0.000488`, `0/8` false abstentions).
+3. **Human + AI Agent + Zoe share one inspectable instrument:** Any researcher could assemble parts of this in ad-hoc scripts, but GEM lets you, your AI coding agent, and Zoe read, pin (`gem-dashboard pin`), audit, and live-patch the exact same SHA-384 session side by side inside one workbench.
+
 ### Reading the Blue Chart (Optics Bench & Halbwachs Automaton)
 
 Click **Chart** in the Blue pane to reveal GEM's live two-part diagnostic canvas ([`src/caustic/optics_canvas.py`](./src/caustic/optics_canvas.py)):
