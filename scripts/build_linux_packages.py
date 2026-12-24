@@ -68,9 +68,10 @@ def build_deb(out_dir: Path) -> Path:
         (app_dir / "com.nuclide.gem.desktop").write_text(
             "[Desktop Entry]\n"
             "Type=Application\n"
-            "Name=GEM: LLM Research Dashboard\n"
+            "Name=GEM\n"
             "GenericName=LLM Research Dashboard\n"
             "Comment=Black-box multi-model steering, ABLATION taint firewall, and Zoe Operational Metacognition workbench\n"
+            "Keywords=GEM;LLM;Research;Dashboard;\n"
             "Exec=gem-dashboard gui\n"
             "Icon=com.nuclide.gem\n"
             "Terminal=false\n"

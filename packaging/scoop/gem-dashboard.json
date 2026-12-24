@@ -13,7 +13,7 @@
   "shortcuts": [
     [
       "GEM.exe",
-      "GEM LLM Research Dashboard"
+      "GEM"
     ]
   ],
   "checkver": "github",

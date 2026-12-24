@@ -102,7 +102,7 @@ class TestLogo(unittest.TestCase):
                 pb = GdkPixbuf.Pixbuf.new_from_file(str(Path(tmp) / f"icons/hicolor/{s}x{s}/apps/com.nuclide.gem.png"))
                 self.assertEqual((pb.get_width(), pb.get_height()), (s, s))
             text = (apps / "com.nuclide.gem.desktop").read_text()
-            self.assertIn("Name=GEM (LLM Research Dashboard)", text)
+            self.assertIn("Name=GEM\n", text)
             self.assertIn("Icon=com.nuclide.gem", text)
             self.assertIn("StartupWMClass=com.nuclide.gem", text)
             self.assertIn("Exec=/usr/bin/true gui", text)

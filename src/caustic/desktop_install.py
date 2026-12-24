@@ -22,9 +22,10 @@ def desktop_entry_text(exec_cmd: str | None = None) -> str:
     return (
         "[Desktop Entry]\n"
         "Type=Application\n"
-        "Name=GEM (LLM Research Dashboard)\n"
+        "Name=GEM\n"
         "GenericName=LLM Research Dashboard\n"
         "Comment=LLM Research Dashboard (GEM): live three-column steering, optics, and Halbwachs verification\n"
+        "Keywords=GEM;LLM;Research;Dashboard;\n"
         f"Exec={exec_cmd or default_exec()}\n"
         f"Icon={APP_ID}\n"
         "Terminal=false\n"

@@ -56,7 +56,7 @@ cat > "${APP_DIR}/Contents/Info.plist" <<'PLIST'
     <key>CFBundleName</key>
     <string>GEM</string>
     <key>CFBundleDisplayName</key>
-    <string>GEM: LLM Research Dashboard</string>
+    <string>GEM</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>

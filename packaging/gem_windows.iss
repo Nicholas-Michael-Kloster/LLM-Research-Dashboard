@@ -27,8 +27,8 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 Source: "..\dist\GEM\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{autoprograms}\GEM LLM Research Dashboard"; Filename: "{app}\GEM.exe"; IconFilename: "{app}\gem-icon.ico"
-Name: "{autodesktop}\GEM LLM Research Dashboard"; Filename: "{app}\GEM.exe"; IconFilename: "{app}\gem-icon.ico"; Tasks: desktopicon
+Name: "{autoprograms}\GEM"; Filename: "{app}\GEM.exe"; IconFilename: "{app}\gem-icon.ico"
+Name: "{autodesktop}\GEM"; Filename: "{app}\GEM.exe"; IconFilename: "{app}\gem-icon.ico"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\GEM.exe"; Description: "Launch GEM: LLM Research Dashboard"; Flags: nowait postinstall skipifsilent
