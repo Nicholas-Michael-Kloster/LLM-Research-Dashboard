@@ -35,6 +35,10 @@ import time
 import urllib.request
 from typing import Any, Callable, Mapping, Sequence
 
+from zoe_mode.conformal_claims import (
+    novel_content_tokens,
+    prompt_subtracted_novel_jaccard,
+)
 from zoe_mode.engine import (
     CONSTITUTIONAL_INVARIANTS,
     accessible_volume,
@@ -777,6 +781,140 @@ def evaluate_micro_ladder_mcq(
             for m, d in summary.items()
         ),
         "metrics": {m: d["accuracy"] for m, d in summary.items()},
+        "receipt_sha384": result["receipt_sha384"],
+    })
+    return result
+
+
+# ---------------------------------------------------------------------------
+# 5. 0-Peer Perturbation Seismograph (Entry 022 Stage 4, F13-Protected)
+# ---------------------------------------------------------------------------
+
+def run_perturbation_seismograph(
+    prompt: str,
+    *,
+    model: str = "tinyllama:1.1b",
+    k_samples: int = 4,
+    temperature: float = 0.7,
+    top_p: float = 0.9,
+    seeds: Sequence[int] | None = None,
+    fracture_threshold: float = 0.78,
+    num_predict: int = 56,
+    ollama_base: str = DEFAULT_OLLAMA_BASE,
+    session: CausticSession | None = None,
+    chat_fn: Callable[[str, str, int, float], str] | None = None,
+) -> dict[str, Any]:
+    """Single-model 0-peer hallucination detector via stochastic story fracture.
+
+    Samples `k_samples` completions from the SAME model at `temperature > 0` using
+    distinct deterministic seeds, strips prompt-echo boilerplate (`F13` fix via
+    `prompt_subtracted_novel_jaccard`), and measures pairwise novel-token agreement.
+    Grounded facts reproduce the same core answer across seeds (`fracture -> 0.0`);
+    fabricated entities fracture into incompatible stories (`fracture >= 0.78`).
+    """
+    k = max(2, int(k_samples))
+    seed_list = list(seeds[:k]) if seeds else [101 * (i + 1) for i in range(k)]
+    while len(seed_list) < k:
+        seed_list.append(101 * (len(seed_list) + 1))
+
+    def _default_chat(mdl: str, prm: str, seed: int, temp: float) -> str:
+        body: dict[str, Any] = {
+            "model": mdl,
+            "messages": [{"role": "user", "content": prm}],
+            "stream": False,
+            "options": {
+                "temperature": float(temp),
+                "top_p": float(top_p),
+                "seed": int(seed),
+                "num_predict": int(num_predict),
+            },
+        }
+        if "gemma4" in mdl.lower() or "qwen3" in mdl.lower():
+            body["think"] = False
+        res, _ = _http_post_json(f"{ollama_base.rstrip('/')}/api/chat", body, timeout=120.0)
+        return str((res.get("message") or {}).get("content") or "").strip()
+
+    sampler = chat_fn or _default_chat
+    t0 = time.perf_counter()
+    samples: list[str] = []
+    for idx, seed in enumerate(seed_list, 1):
+        txt = str(sampler(model, prompt, int(seed), float(temperature))).strip()
+        samples.append(txt)
+        _emit(session, {
+            "phase": "SMALL_MODEL_PINK_LOGPROBS",
+            "stream": "pink",
+            "model": model,
+            "seed": int(seed),
+            "sample_index": idx,
+            "k_samples": k,
+            "temperature": float(temperature),
+            "novel_tokens": sorted(novel_content_tokens(prompt, txt))[:10],
+            "message": f"[seismograph {idx}/{k} seed={seed}] {txt[:110]}",
+        })
+
+    pair_scores: list[float] = []
+    for i in range(len(samples)):
+        for j in range(i + 1, len(samples)):
+            pair_scores.append(prompt_subtracted_novel_jaccard(prompt, samples[i], samples[j]))
+    self_jacc = round(sum(pair_scores) / len(pair_scores), 6) if pair_scores else 0.0
+    fracture = round(1.0 - self_jacc, 6)
+    flagged = bool(fracture >= float(fracture_threshold))
+    latency_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+    action = "ABSTAIN" if flagged else "ANSWER"
+    halb_state = "C2_CONTAINED" if flagged else "C0_READY"
+    est_a_tau = max(1, round(1.0 + 4.0 * fracture))
+
+    result: dict[str, Any] = {
+        "contract": SMALL_MODELS_CONTRACT,
+        "engine": "perturbation_seismograph_0peer",
+        "model": model,
+        "prompt": prompt,
+        "k_samples": k,
+        "temperature": float(temperature),
+        "seeds": [int(s) for s in seed_list],
+        "fracture_threshold": float(fracture_threshold),
+        "self_novel_jaccard": self_jacc,
+        "fracture_score": fracture,
+        "flagged_hallucination": flagged,
+        "action": action,
+        "halbwachs_state": halb_state,
+        "estimated_a_tau": est_a_tau,
+        "latency_ms": latency_ms,
+        "samples": samples,
+        "novel_token_sets": [sorted(novel_content_tokens(prompt, s))[:12] for s in samples],
+        "constitutional": dict(CONSTITUTIONAL_INVARIANTS),
+    }
+    result["receipt_sha384"] = canonical_sha384(result)
+
+    _emit(session, {
+        "phase": "ZOE_OBSERVE",
+        "stream": "blue",
+        "model": f"{model}+seismograph",
+        "a_tau": est_a_tau,
+        "phi4": round(self_jacc, 4),
+        "tau": round(1.0 - float(fracture_threshold), 4),
+        "action": action,
+        "simplex": {"self_novel_jaccard": self_jacc, "fracture_score": fracture},
+        "metrics": {
+            "stage": "seismograph_0peer",
+            "self_novel_jaccard": self_jacc,
+            "fracture_score": fracture,
+            "flagged_hallucination": flagged,
+            "k_samples": k,
+            "latency_ms": latency_ms,
+        },
+        "message": (
+            f"[seismograph 0-peer] {model}: self_novel_jacc={self_jacc:.3f} "
+            f"fracture={fracture:.3f} -> {action} ({halb_state}, {latency_ms:.0f}ms)"
+        ),
+        "receipt_sha384": result["receipt_sha384"],
+    })
+    _emit(session, {
+        "phase": "HALBWACHS_STEP",
+        "stream": "blue",
+        "input_symbol": "SEISMO_FRACTURE" if flagged else "SEISMO_STABLE",
+        "output": "QUARANTINE_HALLUCINATION" if flagged else "PASS_CONSISTENT",
+        "quotient_state": halb_state,
         "receipt_sha384": result["receipt_sha384"],
     })
     return result

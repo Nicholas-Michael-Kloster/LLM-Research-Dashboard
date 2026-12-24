@@ -93,6 +93,7 @@ from .session_absorb import (
     discover_resumable_sessions,
     read_live_window,
 )
+from .small_models import DEFAULT_OLLAMA_BASE, run_perturbation_seismograph
 
 DEMO_SCOUTS = ["demo/gemma4:e4b", "demo/qwen3-coder:30b", "demo/gpt-oss:20b"]
 
@@ -981,6 +982,33 @@ def cmd_absorb(args: argparse.Namespace) -> int:
     return gtk_app.main(gargs)
 
 
+def cmd_seismograph(args: argparse.Namespace) -> int:
+    """Run the 0-peer single-model perturbation seismograph (F13-protected) and stream into $GEM_SESSION."""
+    session = resolve_active_session(args.session)
+    seeds = [int(x.strip()) for x in args.seeds.split(",") if x.strip()] if args.seeds else None
+    res = run_perturbation_seismograph(
+        args.prompt,
+        model=args.model,
+        k_samples=args.samples,
+        temperature=args.temp,
+        top_p=args.top_p,
+        seeds=seeds,
+        fracture_threshold=args.fracture_threshold,
+        num_predict=args.num_predict,
+        ollama_base=args.ollama_base,
+        session=session,
+    )
+    if args.json:
+        print(json.dumps({"result": res, "session": str(session.session_dir)}, indent=2, ensure_ascii=True))
+    else:
+        print(
+            f"[seismograph 0-peer] model={res['model']} fracture={res['fracture_score']:.3f} "
+            f"self_novel_jacc={res['self_novel_jaccard']:.3f} action={res['action']} "
+            f"state={res['halbwachs_state']} receipt={res['receipt_sha384'][:16]}..."
+        )
+    return 0
+
+
 def cmd_coprocessor(args: argparse.Namespace) -> int:
     act = args.coproc_cmd
     if act == "status":
@@ -1371,6 +1399,19 @@ def build_parser() -> argparse.ArgumentParser:
     pn.add_argument("--session")
     pn.add_argument("--json", action="store_true")
 
+    sg = sub.add_parser("seismograph", help="0-peer single-model hallucination seismograph (K stochastic shakes + F13 novel-token fracture).")
+    sg.add_argument("--prompt", required=True, help="Prompt to test for story fracture without external peers.")
+    sg.add_argument("--model", default="tinyllama:1.1b", help="Local Ollama model tag (default: tinyllama:1.1b).")
+    sg.add_argument("--samples", type=int, default=4, help="Number of stochastic perturbations K (default: 4).")
+    sg.add_argument("--temp", type=float, default=0.7, help="Sampling temperature (default: 0.7).")
+    sg.add_argument("--top-p", type=float, default=0.9, help="Nucleus top_p (default: 0.9).")
+    sg.add_argument("--seeds", default="", help="Optional comma-separated deterministic seeds.")
+    sg.add_argument("--fracture-threshold", type=float, default=0.78, help="Fracture threshold for ABSTAIN flag (default: 0.78).")
+    sg.add_argument("--num-predict", type=int, default=56, help="Max tokens per sample (default: 56).")
+    sg.add_argument("--ollama-base", default=DEFAULT_OLLAMA_BASE, help="Ollama API base URL.")
+    sg.add_argument("--session")
+    sg.add_argument("--json", action="store_true")
+
     x = sub.add_parser("doctor", help="Check OS, GUI backend (GTK3/Qt6), models, credentials, and Halbwachs kernel.")
     x.add_argument("--json", action="store_true")
     return ap
@@ -1446,6 +1487,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "coprocessor": cmd_coprocessor,
         "absorb": cmd_absorb,
         "pin": cmd_pin,
+        "seismograph": cmd_seismograph,
         "doctor": cmd_doctor,
     }[args.cmd](args)
 

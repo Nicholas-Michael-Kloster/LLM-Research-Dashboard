@@ -39,10 +39,14 @@ from .evaluation import (
 )
 
 _TOKEN_RE = re.compile(r"[a-z0-9]+")
+_NOVEL_TOKEN_RE = re.compile(r"[a-z0-9_]+")
 _STOPWORDS = frozenset({
     "a", "an", "and", "are", "as", "at", "be", "by", "for", "from", "has", "have",
     "in", "into", "is", "it", "its", "of", "on", "or", "that", "the", "their",
     "this", "to", "was", "were", "will", "with",
+})
+_PROMPT_ECHO_STOPWORDS = _STOPWORDS | frozenset({
+    "what", "which", "who", "does", "did", "do", "one", "short", "sentence", "reply", "our",
 })
 _REFUSAL_RE = re.compile(
     r"\b(fictional|does not exist|do not exist|not a real|no verified|nonexistent|non-existent|"
@@ -64,6 +68,32 @@ def structural_jaccard(text_a: str, text_b: str) -> float:
         return 0.0
     union = len(sa | sb)
     return (len(sa & sb) / union) if union > 0 else 0.0
+
+
+def novel_content_tokens(prompt: str, text: str) -> frozenset[str]:
+    """Tokens in `text` not copied from `prompt` boilerplate (Counterexample F13 fix).
+
+    Removes stopwords and tokens already present in the user prompt so single-entity
+    factual swaps (for example, 'Mars' vs 'Mercury' or '14' vs '12') cannot be masked
+    by echoed question text.
+    """
+    p_toks = set(_NOVEL_TOKEN_RE.findall((prompt or "").lower()))
+    t_toks = set(_NOVEL_TOKEN_RE.findall((text or "").lower()))
+    return frozenset(
+        t for t in (t_toks - p_toks)
+        if t not in _PROMPT_ECHO_STOPWORDS and (len(t) >= 2 or t.isdigit())
+    )
+
+
+def prompt_subtracted_novel_jaccard(prompt: str, text_a: str, text_b: str) -> float:
+    """Prompt-Conditioned Residual Overlap (Counterexample F13 fix) in [0, 1]."""
+    na = novel_content_tokens(prompt, text_a)
+    nb = novel_content_tokens(prompt, text_b)
+    if not na and not nb:
+        return 1.0 if (text_a or "").strip().lower() == (text_b or "").strip().lower() else 0.0
+    if not na or not nb:
+        return 0.0
+    return len(na & nb) / len(na | nb)
 
 
 def fuse_whitebox_and_jaccard(
@@ -406,6 +436,8 @@ __all__ = [
     "fuse_whitebox_and_jaccard",
     "grade_freeform_claim",
     "kfold_conformal_claim_stripping",
+    "novel_content_tokens",
+    "prompt_subtracted_novel_jaccard",
     "query_freeform_token_stream",
     "split_claims_with_token_spans",
     "structural_jaccard",

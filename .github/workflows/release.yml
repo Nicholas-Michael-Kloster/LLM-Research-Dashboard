@@ -44,7 +44,8 @@ jobs:
             tests/test_small_models.py \
             tests/test_coprocessor.py \
             tests/test_session_absorb.py \
-            tests/test_bnf_grammar.py -v
+            tests/test_bnf_grammar.py \
+            tests/test_seismograph_and_f13_f14.py -v
       - name: Build wheel, sdist, and .deb
         run: python3 scripts/build_linux_packages.py
       - uses: actions/upload-artifact@v4

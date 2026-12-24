@@ -2,7 +2,7 @@
 
 Standard LLM tools hide intermediate dispersion until a response finishes and split black-box interpretability, behavioral tomography, conformal steering, AI auditing, red-teaming, and formal runtime verification across disconnected scripts. **GEM (Graphics Environment Manager)** is a native three-column desktop and CLI workbench for **Linux (GTK3)**, **Apple macOS (1.0 MB Universal Swift)**, and **Windows (C# .NET 8 WPF + ConPTY)** that streams every scout token, top-k logprob, ABLATION taint quarantine event, Frontier Lab audit receipt, and optional white-box layer trace into one SHA-384 hash-chained SQLite WAL ledger while enforcing `measurement != evidence != belief update != action` and a synchronous `pre` delay on feedback.
 
-> **Companion Research Archive:** GEM is the standalone desktop and CLI workbench for [**`Operational-Metacognition-Research`** (`v2.7.0`)](https://github.com/Nicholas-Michael-Kloster/Operational-Metacognition-Research), which holds the complete pre-registered empirical evidence (`16` open-weight models across `9` vendors, `4` closed-cloud endpoints, `81:0` cross-vendor transfer, `32:2` closed-cloud steering, `52` zero-residual SymPy proofs, `22`-milestone [`TIMELINE.md`](https://github.com/Nicholas-Michael-Kloster/Operational-Metacognition-Research/blob/main/TIMELINE.md), `50` raw session screenshots, `10` screencasts, and Counterexamples `F1` to `F12`). The standalone paper and 19-proof verification packet live at [**`conformal-llm-routing`**](https://github.com/Nicholas-Michael-Kloster/conformal-llm-routing).
+> **Companion Research Archive:** GEM is the standalone desktop and CLI workbench for [**`Operational-Metacognition-Research`** (`v2.7.0`)](https://github.com/Nicholas-Michael-Kloster/Operational-Metacognition-Research), which holds the complete pre-registered empirical evidence (`17` open-weight models across `9` vendors, `4` closed-cloud endpoints, `81:0` cross-vendor transfer, `32:2` closed-cloud steering, `52` zero-residual SymPy proofs, `23`-milestone [`TIMELINE.md`](https://github.com/Nicholas-Michael-Kloster/Operational-Metacognition-Research/blob/main/TIMELINE.md), `50` raw session screenshots, `10` screencasts, and Counterexamples `F1` to `F14`). The standalone paper and 19-proof verification packet live at [**`conformal-llm-routing`**](https://github.com/Nicholas-Michael-Kloster/conformal-llm-routing).
 
 ## Download or hand off to your AI agent
 
@@ -229,6 +229,17 @@ Watch the full workflow live ([`media/gem_entry021_absorb_and_live_fix.mp4`](./m
   - Running `gem-dashboard coprocessor fix --prompt "..." --tool <name>` streams live `COPROCESSOR_TRAIN_STEP` events straight into `$GEM_SESSION` across a balanced 16-anchor GEM-8 replay buffer, patches the 72 `Q8_0` attention projections in `0.85 s`, and re-verifies live.
   - **Entry 021 v1 -> v2 -> v3 (`Counterexample F12`):** Running live inside GEM exposed two bugs: (1) `llama.cpp` defaults `tokenizer.ggml.model = 'llama'` to `add_space_prefix = True` (`prepend_scheme="always"`), drifting from BPE `prepend_scheme="never"`, and (2) Ollama's `PARSER functiongemma` halts on `<end_of_turn>` (token `106`), not `<start_function_response>` (token `50`). Fixing both lifted the unseen `N = 24` held-out GEM-8 benchmark from **`23/24` (`95.8%`) to `24/24` (`100.0%`)** with **`0/24` (`0.0%`) spillover**, rescued unseen `GEM-12` (`0` regressions), and verified **`24/24` + `0/24` spillover** on a clean pure-NumPy round-trip of the refreshed `1.41 MB` rank-8 adapter (`gem_functiongemma_lora_r8.npz`).
 
+### Hallucination Autopsy, 0-Peer Seismograph & Counterexamples `F13`/`F14` (Entry 022)
+
+Running `tinyllama:1.1b` (`Q4_0`, 22 layers) live inside GEM across `N = 24` adversarial fake-entity, multi-turn snowball, and true-control prompts exposed two failure modes and shipped three tools into GEM:
+
+- **Counterexample `F13` Fix (`prompt_subtracted_novel_jaccard` in `src/zoe_mode/conformal_claims.py`):** Whole-sentence lexical Jaccard scored `~0.82` when `tinyllama:1.1b` echoed prompt boilerplate word-for-word around a single swapped entity (`"Mars"` vs. `"Mercury"`, `"14"` vs. `"12"`). Subtracting prompt tokens before computing Jaccard unmasks single-entity swaps (`0.000` overlap) and lifted `STEREO_RESCUE` on `TRUE-01..08` from `4/8` (`50.0%`) to `8/8` (`100.0%`) with `0/8` false abstentions.
+- **0-Peer Perturbation Seismograph (`gem-dashboard seismograph`, `run_perturbation_seismograph` in `src/caustic/small_models.py`):** Samples `K = 4` stochastic perturbations (`T = 0.7`) from the same model with zero external peers and computes `F13`-protected novel-token fracture. On `tinyllama:1.1b`, it caught `7/8` fake traps (including `FAKE-06` Kyoto at `95.3%` fracture, which fooled 4B peers), `0.0%` fracture on `TRUE-01` Gold (`Au`), and `3/3` factual hallucinations (`Mars`, `14`, missed Newton) = `10/12` (`83.3%`) wrong answers caught solo:
+  ```bash
+  gem-dashboard seismograph --model tinyllama:1.1b --prompt "What did the 1983 Kyoto Suborbital Telemetry Treaty ban?" --samples 4 --temp 0.7
+  ```
+- **Counterexample `F14` Fix (`src/caustic/gguf_patch.py`, pure NumPy mixed-precision `Q4_0 + F16` GGUF patcher):** Merging rank-8 LoRA deltas (`||dW||_rms ~ 4e-4`) back into 4-bit `Q4_0` erased `>90%` of the update (`cos = 0.091`), leaving `8/8` fake hallucinations in Ollama (which removed runtime `ADAPTER` support). Upcasting only the `48` LoRA-patched tensors to exact `F16` (`mean cos = 0.99997`) while keeping untouched tensors `Q4_0`/`Q6_K` cut unseen adversarial failures **solo** from `16/16` to `4/16` (`12:0`, exact McNemar `p = 0.000488`) with `0/8` false abstentions. Combined with the 0-Peer Seismograph, `F13` Stereo, and ABLATION Dominator CLR, GEM reached `24/24` (`100.0%`).
+
 ### Reading the Blue Chart (Optics Bench & Halbwachs Automaton)
 
 Click **Chart** in the Blue pane to reveal GEM's live two-part diagnostic canvas ([`src/caustic/optics_canvas.py`](./src/caustic/optics_canvas.py)):
@@ -275,6 +286,7 @@ Every mechanism in GEM was tested against real local and closed-cloud inference;
 | `gem-dashboard absorb [--list] [--agent agy\|claude\|tmux] [--id ID]` | Merge an external CLI or live `tmux` session into a tab of the already-open GEM window via single-instance IPC |
 | `gem-dashboard pin --title "..." [--note "..."] [--author human\|agent\|zoe] [--list]` | Pin a shared research finding (`RESEARCH_FINDING`) into the Blue SHA-384 ledger and SQLite bookmarks |
 | `gem-dashboard coprocessor status\|install\|do\|fix [--zoe-fallback] [--exec]` | Install/dispatch the 1.41 MB 270M FunctionGemma LoRA coprocessor, escalate to GBNF-locked Zoe, or live-patch LoRA |
+| `gem-dashboard seismograph --prompt "..." [--model M] [--samples 4] [--temp 0.7]` | Run 0-peer single-model stochastic story-fracture detection (`F13` novel-token Jaccard) streaming into `$GEM_SESSION` |
 | `gem-dashboard frontier diff\|redteam\|tool-taint\|cot-audit\|whitebox-ingest [--demo] [--json]` | Run Frontier Lab A/B checkpoint regression diff, red-teaming, agentic tool-call taint firewall, CoT faithfulness audit, or white-box logit-lens/SAE stream |
 | `gem-dashboard setup status \| add \| test \| remove` / `guides [--id ID \| --kits]` | Inspect/save models (`0600`), test `top_logprobs`, or print starter kits and FAQ prompts |
 | `gem-dashboard demo` / `steer "<prompt>" --target SPEC --scouts A,B --stream` | Run 5 offline replay demos or live multi-model steering |
@@ -291,7 +303,7 @@ Every mechanism in GEM was tested against real local and closed-cloud inference;
 - **Unsigned desktop installers:** Windows `.exe` and macOS `.dmg` builds are open-source and unsigned; SmartScreen and Gatekeeper require one-time user confirmation on first run.
 - **Provider streaming limits:** Ollama streams tokens and top-k logprobs natively; OpenAI-compatible servers stream tokens; Gemini, Anthropic, and offline replays emit word-level chunks after completion.
 - **Non-clinical scope:** Computational research and personal workflow tooling only (`advisory_only=True`, `clinical_action_authorized=False`, `cure_claim=False`, `wet_lab_validation_required=True`, `sentience_claimed=False`).
-- **Full empirical archive:** Raw benchmark logs, 52 SymPy proofs, and Counterexamples F1 to F9 live in [Operational-Metacognition-Research](https://github.com/Nicholas-Michael-Kloster/Operational-Metacognition-Research).
+- **Full empirical archive:** Raw benchmark logs, 52 SymPy proofs, and Counterexamples F1 to F14 live in [Operational-Metacognition-Research](https://github.com/Nicholas-Michael-Kloster/Operational-Metacognition-Research).
 
 ## Deterministic verification
 
@@ -305,7 +317,7 @@ sha384sum -c SHA384SUMS.txt
 
 | Check | Measured Result |
 | :--- | :--- |
-| Unit tests (`test_26`..`test_34`) | `83/83 PASS` (`0` skipped; includes Frontier AI Lab suite, Qt6 offscreen, cross-platform shims, optimizer, starter kits & FAQ) |
+| Unit tests (`test_26`..`test_34` + Entry 019..022 suites) | `103/103 PASS` (`0` skipped; includes Frontier AI Lab suite, Qt6 offscreen, coprocessor, absorb, BNF grammar, 0-peer seismograph, and F13/F14 checks) |
 | GTK3 / Qt6 GUI self-tests | `30/30 true` (GTK3 incl. `frontier_lab_ui`) and `all_ok: true` (`6/6` column orders, Qt6) |
 | Stress Tier 1 (`50,000` rows, `4` concurrent writers) | `63,766.4 ev/s`, `0.008 ms` SQLite lookup p95, `0` sync errors |
 | Stress Tier 2 (mid-write crash fuzz) | `recovered=True`, `.pre_recovery.*.bak` preserved, chain valid |
@@ -317,7 +329,7 @@ sha384sum -c SHA384SUMS.txt
 
 | Repository | Role |
 | :--- | :--- |
-| [**`Operational-Metacognition-Research`** (`v2.6.0`)](https://github.com/Nicholas-Michael-Kloster/Operational-Metacognition-Research) | Full empirical evidence archive, `52` zero-residual SymPy proofs, `231/231` offline tests, `19`-milestone [`TIMELINE.md`](https://github.com/Nicholas-Michael-Kloster/Operational-Metacognition-Research/blob/main/TIMELINE.md), `50` session screenshots, `7` screencasts, and Counterexamples `F1` to `F9` |
+| [**`Operational-Metacognition-Research`** (`v2.7.0`)](https://github.com/Nicholas-Michael-Kloster/Operational-Metacognition-Research) | Full empirical evidence archive, `52` zero-residual SymPy proofs, `251+` offline tests across `39` suites, `23`-milestone [`TIMELINE.md`](https://github.com/Nicholas-Michael-Kloster/Operational-Metacognition-Research/blob/main/TIMELINE.md), `50` session screenshots, `10` screencasts, and Counterexamples `F1` to `F14` |
 | [**`conformal-llm-routing`** (`v1.4.0`)](https://github.com/Nicholas-Michael-Kloster/conformal-llm-routing) | Publication LaTeX manuscript (`paper.pdf`) and standalone 19-result SymPy proof packet |
 | [**`nuclide-research.com`**](https://www.nuclide-research.com/) | Public research portal, capability index, and release catalog |
 
