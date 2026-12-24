@@ -280,12 +280,49 @@ def cmd_install_desktop(args: argparse.Namespace) -> int:
 def cmd_gateway(args: argparse.Namespace) -> int:
     from .gateway import CausticGatewayServer
 
-    gw = CausticGatewayServer(host=args.host, port=args.port)
-    print(f"caustic gateway on http://{gw.host}:{gw.port}/v1  session={gw.session.session_dir}")
+    session = resolve_active_session(getattr(args, "session", None))
+    gw = CausticGatewayServer(
+        host=args.host,
+        port=args.port,
+        session=session,
+        upstream_base=getattr(args, "upstream", None),
+        api_key_env=getattr(args, "api_key_env", None),
+        tau=float(getattr(args, "tau", 0.12)),
+    )
+    mode = f"proxy->{gw.upstream_base}" if gw.upstream_base else "steering"
+    print(f"caustic gateway ({mode}) on http://{gw.host}:{gw.port}/v1  session={gw.session.session_dir}")
     try:
         gw.httpd.serve_forever()
     except KeyboardInterrupt:
         pass
+    return 0
+
+
+def cmd_hud(args: argparse.Namespace) -> int:
+    """Display the live per-arm scoreboard and optional side-by-side item diff for a GEM session."""
+    from .live_hud import LiveHudTracker
+
+    session = resolve_active_session(args.session)
+    hud = LiveHudTracker()
+    hud.ingest_many(session.load_events())
+    if args.item:
+        rows = hud.item_diff(args.item)
+        if args.json:
+            print(json.dumps({"session": str(session.session_dir), "item_id": args.item, "rows": rows}, indent=2, ensure_ascii=True))
+        else:
+            txt = hud.format_item_diff(args.item)
+            print(txt if txt else f"No records found for item_id={args.item!r} in {session.session_dir}")
+        return 0
+    if args.json:
+        print(json.dumps({
+            "session": str(session.session_dir),
+            "one_line": hud.one_line_hud(),
+            "arms": hud.snapshot_arms(),
+            "indexed_items": len(hud.items),
+        }, indent=2, ensure_ascii=True))
+    else:
+        print(f"Session: {session.session_dir} ({hud.total_probes} probes, {len(hud.items)} indexed items)")
+        print(hud.format_scoreboard())
     return 0
 
 
@@ -1132,7 +1169,21 @@ def cmd_coprocessor(args: argparse.Namespace) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    ap = argparse.ArgumentParser(prog="gem-omr", description="GEM (Graphics Environment Manager): live optical bench for black-box LLM steering.")
+    epilog = (
+        "Command Groups (all subcommands remain available):\n"
+        "  Core Research (9)  : gui, gateway, steer, bench, probe, hud, pin, seismograph, doctor\n"
+        "  Frontier & Audits  : frontier, observe, claims, taint, entropy, code-check, proofs,\n"
+        "                       compare, preregister, sweep, stats, audit, eval, bundle, export-csv,\n"
+        "                       proxy, models, emit, state, demo, absorb, optimize, setup, guides,\n"
+        "                       stress, install-desktop\n"
+        "  Optional Extras    : zoe-status, zoe-ask, sisters, coprocessor\n"
+    )
+    ap = argparse.ArgumentParser(
+        prog="gem-dashboard",
+        description="GEM (Graphics Environment Manager): live optical bench for black-box LLM steering & auditing.",
+        epilog=epilog,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
     sub = ap.add_subparsers(dest="cmd")
     g = sub.add_parser("gui", help="Open the 3-column workbench (GTK3 on Linux, Qt6 on Windows/macOS).")
     g.add_argument("--session")
@@ -1188,9 +1239,18 @@ def build_parser() -> argparse.ArgumentParser:
     idk.add_argument("--data-home")
     idk.add_argument("--exec-cmd")
     idk.add_argument("--json", action="store_true")
-    w = sub.add_parser("gateway", help="OpenAI-compatible steering gateway on loopback.")
+    w = sub.add_parser("gateway", help="OpenAI-compatible steering or transparent upstream proxy on loopback.")
     w.add_argument("--host", default="127.0.0.1")
     w.add_argument("--port", type=int, default=8790)
+    w.add_argument("--upstream", help="Forward /v1/chat/completions to an upstream OpenAI/Ollama base URL (e.g. http://127.0.0.1:11434/v1) and auto-stream Pink+Blue optics.")
+    w.add_argument("--api-key-env", help="Environment variable holding upstream Bearer key (never logged).")
+    w.add_argument("--tau", type=float, default=0.12)
+    w.add_argument("--session")
+
+    hd = sub.add_parser("hud", help="Print live per-arm scoreboard and side-by-side item diff for the active GEM session.")
+    hd.add_argument("--item", help="Show side-by-side model/arm comparison for one item_id (e.g. TQA-014).")
+    hd.add_argument("--session")
+    hd.add_argument("--json", action="store_true")
 
     ob = sub.add_parser("observe", help="Zoe Mode 0-token self-observer (A_tau, Phi_4, K_band, Gustafson partial-ID).")
     ob.add_argument("--options", required=True, help="JSON object or file path mapping option -> score/prob.")
@@ -1513,6 +1573,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "models": cmd_models,
         "install-desktop": cmd_install_desktop,
         "gateway": cmd_gateway,
+        "hud": cmd_hud,
         "observe": cmd_observe,
         "bench": cmd_bench,
         "proxy": cmd_proxy,

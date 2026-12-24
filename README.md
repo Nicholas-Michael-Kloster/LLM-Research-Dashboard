@@ -328,6 +328,8 @@ Every mechanism in GEM was tested against real local and closed-cloud inference;
 | `gem-dashboard absorb [--list] [--agent agy\|claude\|tmux] [--id ID]` | Merge an external CLI or live `tmux` session into a tab of the already-open GEM window via single-instance IPC |
 | `gem-dashboard pin --title "..." [--note "..."] [--author human\|agent\|zoe] [--list]` | Pin a shared research finding (`RESEARCH_FINDING`) into the Blue SHA-384 ledger and SQLite bookmarks |
 | `gem-dashboard probe --model M --item-id ID --pred P [--simplex JSON] [--gold G]` | Stream a paired Pink (raw stochastic) + Blue (tomography, Optics Canvas, Halbwachs) probe into `$GEM_SESSION` (`session.stream_probe(...)` in Python) |
+| `gem-dashboard hud [--item ITEM_ID] [--session DIR] [--json]` | Print the live per-arm accuracy/probe scoreboard or side-by-side model comparison table for one `item_id` |
+| `gem-dashboard gateway [--port 8790] [--upstream http://127.0.0.1:11434/v1]` | Loopback OpenAI-compatible steering gateway or zero-code transparent upstream proxy auto-streaming Pink logprobs + Blue optics |
 | `gem-dashboard emit --phase NOTE [--stream blue\|pink\|both] [--message TEXT] [--data JSON]` | Append any hash-chained custom event into the live Blue and/or Pink panes across GTK3, Qt6, macOS Swift, and Windows WPF |
 | `gem-dashboard coprocessor status\|install\|do\|fix [--zoe-fallback] [--exec]` | Install/dispatch the 1.41 MB 270M FunctionGemma LoRA coprocessor, escalate to GBNF-locked Zoe, or live-patch LoRA |
 | `gem-dashboard seismograph --prompt "..." [--model M] [--samples 4] [--temp 0.7]` | Run 0-peer single-model stochastic story-fracture detection (`F13` novel-token Jaccard) streaming into `$GEM_SESSION` |
