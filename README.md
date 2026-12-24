@@ -178,15 +178,23 @@ Define each symbol once before use:
 
 Click the centered three-bar icon in the header bar to cycle all six column orders (`Blue | Black | Pink`, `Pink | Black | Blue`, and so on) while every terminal tab stays alive. Each OS runs its own native implementation sharing the identical SHA-384 `events.jsonl` + SQLite WAL + `state.json` protocol: **Linux** uses native GTK3 + VTE + Cairo (`src/caustic/gtk_app.py`), **Apple macOS** uses native Swift + SwiftUI + AppKit + Darwin `forkpty` (`native/macos/`), and **Windows** uses native C# .NET 8 WPF + Win32 ConPTY (`native/windows/`).
 
-## Interface screenshots
+## Interface screenshots (full investor spread)
 
-![GEM three-column workspace with centered three-bar shuffle logo, Cairo Optics and Halbwachs 6->3 automaton, CherryTree Blue tree, multi-tab terminal, Pink stream, and collapsed Details drawers](./media/gem_three_column.png)
+![GEM v2.0.0 three-column workspace with actively logged-in Antigravity CLI (agy) in Deep Crimson Ruby center terminal, Cairo Refraction Optics and Halbwachs 6->3 automaton, CherryTree Blue tree, Live Pink stream, and centered three-bar shuffle icon](./media/gem_three_column.png)
 
-| Research Lab (Zoe Mode, 6 Suites, ABLATION Proxy, Claims, 14 Proofs) | Model Rack (Ollama, Zoe Local, Curated, Hugging Face) |
+| Frontier AI Lab 5-Engine Suite (`A/B Diff`, `Red-Team`, `Tool Taint`, `CoT`, `White-Box`) | Operational Metacognition Research Lab, Stereo Claims, Blue `Details` Drawer & Live CLI |
 | :---: | :---: |
-| ![GEM Research Lab tab](./media/gem_research_lab.png) | ![GEM Model Rack tab](./media/gem_model_rack.png) |
+| ![GEM Frontier AI Lab 5-engine suite](./media/gem_frontier_lab.png) | ![GEM Research Lab with Stereo Claims and live CLI](./media/gem_research_lab.png) |
 
-![Four-tab Burp-style GEM Model and Provider Setup dialog](./media/gem_setup_dialog.png)
+| Multi-Vendor Model Rack (`27` Local Ollama Models, Portable Zoe `:8088`, Cloud APIs) | Loopback OpenAI Gateway (`127.0.0.1:8790`) & SHA-384 Session Archive Replay |
+| :---: | :---: |
+| ![GEM Multi-Vendor Model Rack](./media/gem_model_rack.png) | ![GEM Gateway and Session Replay](./media/gem_gateway_replay.png) |
+
+![Clickable 3-bar HeaderBar layout shuffle to Pink | Black | Blue with live Antigravity CLI intact and expanded Pink SHA-384 Details drawer](./media/gem_column_shuffle.png)
+
+| Burp-Style 5-Tab Model & Provider Setup (`Quick Setup & Status`) | RAM-Checked Starter Model Kits & 10 Prompt-Powered FAQ Guides |
+| :---: | :---: |
+| ![GEM 5-tab Model and Provider Setup dialog](./media/gem_setup_dialog.png) | ![GEM Starter Model Kits and Prompt-Powered FAQ Guides](./media/gem_starter_kits_guides.png) |
 
 ## How live traces shaped v1 -> v2
 
