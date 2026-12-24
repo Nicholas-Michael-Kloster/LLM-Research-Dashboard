@@ -146,3 +146,145 @@ def pink_columns(ev: Mapping[str, Any]) -> tuple[str, str, str]:
     else:
         mass = f"A={ev.get('a_tau')}" if ev.get("a_tau") is not None else ""
     return src, sig, mass
+
+
+def extract_simplex_bars(ev: Mapping[str, Any], *, tau: float | None = None) -> list[dict[str, Any]]:
+    """Return sorted simplex option rows for visual probability bars in the Inspector."""
+    sp = ev.get("simplex")
+    if not isinstance(sp, Mapping) or not sp:
+        return []
+    thr = float(ev.get("tau", 0.12)) if tau is None else float(tau)
+    pred = str(ev.get("pred") or ev.get("choice") or "").strip().upper()
+    gold = str(ev.get("gold") or "").strip().upper()
+    pairs: list[tuple[str, float]] = []
+    for k, v in sp.items():
+        try:
+            pairs.append((str(k), float(v)))
+        except (TypeError, ValueError):
+            continue
+    pairs.sort(key=lambda kv: (-kv[1], kv[0]))
+    out: list[dict[str, Any]] = []
+    for k, p in pairs:
+        ku = k.strip().upper()
+        tags: list[str] = []
+        if gold and ku == gold:
+            tags.append("GOLD")
+        if pred and ku == pred:
+            tags.append("PRED")
+        out.append({
+            "option": k,
+            "prob": p,
+            "above_tau": p > thr,
+            "tags": tags,
+        })
+    return out
+
+
+def extract_inspector_sections(
+    ev: Mapping[str, Any],
+    *,
+    side: str = "pink",
+    autopsy_info: Mapping[str, Any] | None = None,
+) -> list[dict[str, Any]]:
+    """Build structured Burp-style collapsible Inspector sections for one event.
+
+    Each section dict has keys: title (str), expanded (bool), rows (list[tuple[str, str]]).
+    """
+    sections: list[dict[str, Any]] = []
+    ph = str(ev.get("phase") or "-")
+    model = str(ev.get("model") or ev.get("spec") or "-")
+    item_id = str(ev.get("item_id") or ev.get("case_id") or "-")
+    bench = str(ev.get("benchmark") or ev.get("domain") or "-")
+    pred = str(ev.get("pred") or ev.get("choice") or ev.get("selected_token") or "-")
+    gold = str(ev.get("gold") or "-")
+    correct = ev.get("correct")
+    outcome = "OK" if correct is True else ("MISS" if correct is False else str(ev.get("status") or "-"))
+    action = str(ev.get("action") or ev.get("gate_action") or ev.get("trade_action") or "-")
+    a_tau = ev.get("a_tau")
+    phi4 = ev.get("phi4") if ev.get("phi4") is not None else ev.get("phi_4")
+    p1 = ev.get("p1") if ev.get("p1") is not None else ev.get("top1_prob")
+    lat = ev.get("latency_ms")
+
+    if side == "blue":
+        req_rows: list[tuple[str, str]] = [
+            ("Phase", ph),
+            ("Model", model),
+        ]
+        if item_id != "-":
+            req_rows.append(("Item", item_id))
+        if bench != "-":
+            req_rows.append(("Benchmark", bench))
+        if pred != "-" or gold != "-":
+            req_rows.append(("Pred / Gold", f"{pred}  (gold: {gold})"))
+        req_rows.append(("Outcome", outcome))
+        if isinstance(lat, (int, float)):
+            req_rows.append(("Latency", f"{float(lat):.1f} ms"))
+        if ev.get("message"):
+            req_rows.append(("Message", _short(ev.get("message"), 160)))
+        if ev.get("title"):
+            req_rows.append(("Title", _short(ev.get("title"), 120)))
+        if ev.get("note"):
+            req_rows.append(("Note", _short(ev.get("note"), 200)))
+        sections.append({"title": "Request & Outcome", "expanded": True, "rows": req_rows})
+
+        base_rows: list[tuple[str, str]] = []
+        if isinstance(ev.get("h_nats"), (int, float)):
+            base_rows.append(("Shannon H (nats)", f"{float(ev['h_nats']):.4f}"))
+        if isinstance(ev.get("semantic_entropy_bits"), (int, float)):
+            base_rows.append(("Semantic Entropy", f"{float(ev['semantic_entropy_bits']):.4f} bits"))
+        if isinstance(ev.get("sc_disagreement"), (int, float)):
+            base_rows.append(("SC Disagreement", f"{float(ev['sc_disagreement']):.4f}"))
+        if isinstance(ev.get("seismo_fracture"), (int, float)):
+            base_rows.append(("Seismograph Fracture", f"{float(ev['seismo_fracture']):.4f}"))
+        if ev.get("n_samples") is not None:
+            base_rows.append(("Samples (K)", str(ev.get("n_samples"))))
+        if ev.get("vpin_toxicity_score") is not None:
+            base_rows.append(("Cross-Family VPIN", str(ev.get("vpin_toxicity_score"))))
+        if base_rows:
+            sections.append({"title": "Classical Baselines", "expanded": True, "rows": base_rows})
+    else:
+        dec_rows: list[tuple[str, str]] = [
+            ("Item", f"{item_id}  [{bench}]" if bench != "-" else item_id),
+            ("Model / Arm", model),
+            ("Prediction", f"{pred}  |  Gold: {gold}  |  {outcome}"),
+        ]
+        if action != "-":
+            dec_rows.append(("Gate Action", action))
+        math_bits: list[str] = []
+        if a_tau is not None:
+            math_bits.append(f"A_tau = {a_tau}")
+        if isinstance(phi4, (int, float)):
+            math_bits.append(f"Phi_4 = {float(phi4):.4f}")
+        if isinstance(p1, (int, float)):
+            math_bits.append(f"p1 = {float(p1):.4f}")
+        if math_bits:
+            dec_rows.append(("Optics", "   ".join(math_bits)))
+        if isinstance(lat, (int, float)):
+            dec_rows.append(("Latency", f"{float(lat):.1f} ms"))
+        sections.append({"title": "Decision & Outcome", "expanded": True, "rows": dec_rows})
+
+    if autopsy_info and autopsy_info.get("found"):
+        aut_rows: list[tuple[str, str]] = [
+            ("Pattern", str(autopsy_info.get("pattern", "-"))),
+            ("Arms", f"{autopsy_info.get('n_arms', 0)} (OK={autopsy_info.get('ok_count', 0)}, MISS={autopsy_info.get('miss_count', 0)}, ABST={autopsy_info.get('abstain_count', 0)})"),
+            ("Dissent", f"{float(autopsy_info.get('dissent_ratio', 0.0)):.2f} ({'/'.join(autopsy_info.get('unique_preds') or [])})"),
+        ]
+        for idx, note in enumerate(autopsy_info.get("notes") or [], 1):
+            if idx == 1:
+                continue
+            aut_rows.append((f"Signal {idx - 1}", str(note)))
+        sections.append({"title": f"Flip Autopsy ({autopsy_info.get('n_arms', 0)} arms)", "expanded": False, "rows": aut_rows})
+
+    rcpt_rows: list[tuple[str, str]] = [
+        ("Sequence", str(ev.get("seq", "-"))),
+        ("Timestamp", str(ev.get("ts", "-"))),
+        ("Stream", str(ev.get("stream", "-"))),
+    ]
+    if ev.get("cache_key"):
+        rcpt_rows.append(("Cache Key", str(ev.get("cache_key"))))
+    if ev.get("event_sha384"):
+        rcpt_rows.append(("Event SHA-384", str(ev.get("event_sha384"))))
+    if ev.get("prev_sha384"):
+        rcpt_rows.append(("Prev SHA-384", str(ev.get("prev_sha384"))))
+    sections.append({"title": "Cryptographic Receipt", "expanded": False, "rows": rcpt_rows})
+    return sections

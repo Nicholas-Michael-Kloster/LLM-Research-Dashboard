@@ -184,17 +184,19 @@ Click the centered three-bar icon in the header bar to cycle all six column orde
 
 ## Interface screenshots (full investor spread)
 
-![GEM v2.1.0 three-column workspace with actively logged-in Antigravity CLI (agy) in Deep Crimson Ruby center terminal, Cairo Refraction Optics and Halbwachs 6->3 automaton, CherryTree Blue tree, Live Pink stream, and centered three-bar shuffle icon](./media/gem_three_column.png)
+![GEM three-column workspace with slim 29px headerbar, Burp-style Blue History and Accordion Inspector, Deep Crimson Ruby center terminal running live 0-token Flip Autopsy, Pink Live stream with Distribution/Mass and proportional Simplex bars, and clickable 3-state sortable columns](./media/gem_three_column.png)
 
-| Frontier AI Lab 5-Engine Suite (`A/B Diff`, `Red-Team`, `Tool Taint`, `CoT`, `White-Box`) | Operational Metacognition Research Lab, Stereo Claims, Blue `Details` Drawer & Live CLI |
+| Burp-Style `Summary` Dashboard Cards (`Φ4` Sorted) & Pink `Flips` + `Comparer` Diff | Blue `Charts` (`Optics`, `Halbwachs 6->3`, `Flip Radar`) & Frontier AI Lab 5-Engine Suite |
 | :---: | :---: |
-| ![GEM Frontier AI Lab 5-engine suite](./media/gem_frontier_lab.png) | ![GEM Research Lab with Stereo Claims and live CLI](./media/gem_research_lab.png) |
+| ![GEM Summary Dashboard cards and Pink Flips plus Comparer diff](./media/gem_flips_comparer.png) | ![GEM Blue Charts and Frontier AI Lab 5-engine suite](./media/gem_frontier_lab.png) |
 
-| Multi-Vendor Model Rack (`27` Local Ollama Models, Portable Zoe `:8088`, Cloud APIs) | Loopback OpenAI Gateway (`127.0.0.1:8790`) & SHA-384 Session Archive Replay |
+| Blue Collapsible Filter Banner & Operational Metacognition `Research Lab` | Multi-Vendor `Model Rack` (Local Ollama Models, Zoe `:8088`, Cloud APIs) |
 | :---: | :---: |
-| ![GEM Multi-Vendor Model Rack](./media/gem_model_rack.png) | ![GEM Gateway and Session Replay](./media/gem_gateway_replay.png) |
+| ![GEM Research Lab with collapsible filter banner and live CLI](./media/gem_research_lab.png) | ![GEM Multi-Vendor Model Rack](./media/gem_model_rack.png) |
 
-![Clickable 3-bar HeaderBar layout shuffle to Pink | Black | Blue with live Antigravity CLI intact and expanded Pink SHA-384 Details drawer](./media/gem_column_shuffle.png)
+| Loopback OpenAI `Gateway` (`127.0.0.1:8790`) & SHA-384 Session Archive Replay | Clickable 3-Bar Layout Shuffle (`Pink \| Black \| Blue`) with `Comparer` & `Charts` |
+| :---: | :---: |
+| ![GEM Gateway and Session Replay](./media/gem_gateway_replay.png) | ![GEM shuffled Pink Black Blue layout with Comparer and Charts](./media/gem_column_shuffle.png) |
 
 | Burp-Style 5-Tab Model & Provider Setup (`Quick Setup & Status`) | RAM-Checked Starter Model Kits & 10 Prompt-Powered FAQ Guides |
 | :---: | :---: |

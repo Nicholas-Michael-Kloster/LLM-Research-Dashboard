@@ -180,7 +180,7 @@ class CausticGatewayServer:
                     ok, n = outer.session.verify_chain()
                     self._send_json(200, {
                         "status": "ok",
-                        "version": "2.3.0",
+                        "version": "2.4.0",
                         "session": outer.session.session_id,
                         "upstream_base": outer.upstream_base,
                         "chain_ok": ok,

@@ -47,6 +47,15 @@ from .events import (  # noqa: E402
 from .gateway import CausticGatewayServer  # noqa: E402
 from .live_hud import LiveHudTracker  # noqa: E402
 from .stream_format import _short, blue_metrics, pink_columns  # noqa: E402
+from .burp_inspector import (  # noqa: E402
+    BURP_CSS,
+    AccordionInspector,
+    BurpColumnSorter,
+    BurpSummaryCards,
+    CollapsibleFilterBar,
+    ComparerDiffTable,
+    FlatTabStrip,
+)
 from .models_hub import (  # noqa: E402
     discover_model_catalog,
     download_huggingface_model,
@@ -112,7 +121,7 @@ CSS = """
 .quiet-footer { font-size: 85%; opacity: 0.72; }
 .logo-shuffle-btn { padding: 2px 10px; min-height: 0; min-width: 0; }
 .term-tb-btn { padding: 1px 6px; min-height: 0; min-width: 0; }
-"""
+""" + BURP_CSS
 
 GNOME_ACCENTS: dict[str, str] = {
     "blue": "#3584e4", "teal": "#2190a4", "green": "#3a944a", "yellow": "#c88800",
@@ -435,10 +444,12 @@ class CausticWindow(Gtk.ApplicationWindow):
         self._total_events_seen = 0
         self._total_pink_seen = 0
         self._pink_page_offset: int | None = None
-        self._blue_tree_mode = True
+        self._blue_tree_mode = False
         self._current_turn_iter: Gtk.TreeIter | None = None
         self._turn_group_count = 0
         self._bookmarked_seqs: set[int] = self.session.bookmark_seqs()
+        self._last_hud_probe_render = -1
+        self._flips_total_count = 0
         self.flow_ctrl = FlowBackpressureController()
         self._syncing = False
         self._dl_cancel = threading.Event()
@@ -493,10 +504,11 @@ class CausticWindow(Gtk.ApplicationWindow):
     # ------------------------------------------------------------------ header
     def _build_header(self) -> None:
         hb = Gtk.HeaderBar(show_close_button=True)
-        hb.set_size_request(-1, 36)
+        hb.get_style_context().add_class("gem-slim-header")
+        hb.set_size_request(-1, 28)
         self.header = hb
         self.panel_order: tuple[str, str, str] = PANEL_ORDERS[0]
-        self._logo_size = 25
+        self._logo_size = 20
         self.logo_image = Gtk.Image()
         self._update_logo()
         self.logo_shuffle_btn = Gtk.Button()
@@ -537,9 +549,9 @@ class CausticWindow(Gtk.ApplicationWindow):
         for w in panels.values():
             w.set_no_show_all(False)
             w.show_all()
-        self.chart_box.set_visible(self.chart_toggle.get_active())
-        self.chart_mode.set_visible(self.chart_toggle.get_active())
-        self._sync_chart_visibility() if self.chart_toggle.get_active() else None
+        self.chart_box.set_visible(True)
+        self.chart_mode.set_visible(True)
+        self._sync_chart_visibility()
         alloc = self.get_allocated_width()
         total = alloc if alloc > 1000 else 1440
         self.pane_a.set_position(int(total * 0.31))
@@ -569,9 +581,19 @@ class CausticWindow(Gtk.ApplicationWindow):
 
     # -------------------------------------------------------------------- left
     def _build_left(self) -> Gtk.Box:
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         box.get_style_context().add_class("panel-blue")
         box.set_border_width(6)
+
+        self.blue_stack = Gtk.Stack()
+        self.blue_tabs = FlatTabStrip(self.blue_stack, accent="blue")
+        box.pack_start(self.blue_tabs, False, False, 0)
+        box.pack_start(self.blue_stack, True, True, 0)
+
+        # ---- Tab 1: History (Burp Proxy HTTP History + resizable bottom Inspector) ----
+        p_hist = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        self.blue_filter_bar = CollapsibleFilterBar("Filter: All Phases (0 rows)")
+
         row = Gtk.Box(spacing=6)
         self.blue_search = Gtk.SearchEntry(placeholder_text="Search log")
         self.blue_search.set_width_chars(8)
@@ -586,52 +608,34 @@ class CausticWindow(Gtk.ApplicationWindow):
         clear = Gtk.Button(label="Clear")
         clear.connect("clicked", lambda *_: self.clear_views())
         row.pack_start(clear, False, False, 0)
-        box.pack_start(hscroll(row), False, False, 0)
+        self.blue_filter_bar.drawer.pack_start(hscroll(row), False, False, 0)
 
         nav = Gtk.Box(spacing=6)
         self.session_label = Gtk.Label(label=f"session/{self.session.session_id}", xalign=0)
         self.session_label.set_ellipsize(Pango.EllipsizeMode.END)
         nav.pack_start(self.session_label, True, True, 0)
-        self.tree_mode_btn = Gtk.ToggleButton(label="Tree")
-        self.tree_mode_btn.set_active(True)
-        self.tree_mode_btn.set_tooltip_text("Toggle CherryTree collapsible Turn Tree vs Flat table")
+        self.tree_mode_btn = Gtk.ToggleButton(label="Flat")
+        self.tree_mode_btn.set_active(False)
+        self.tree_mode_btn.set_tooltip_text("Toggle collapsible Turn Tree vs compact Burp Flat table")
         self.tree_mode_btn.connect("toggled", self._on_tree_mode_toggled)
         self.chart_toggle = Gtk.ToggleButton(label="Chart")
         self.chart_toggle.connect("toggled", self._on_chart_toggled)
-        self.chart_mode = Gtk.ComboBoxText()
-        for p in ("Optics", "Halbwachs", "Flip Radar", "All"):
-            self.chart_mode.append_text(p)
-        self.chart_mode.set_active(3)
-        self.chart_mode.connect("changed", lambda *_: self._sync_chart_visibility())
-        self.chart_mode.set_no_show_all(True)
+        self.follow_live = Gtk.ToggleButton(label="Follow Live")
+        self.follow_live.set_active(True)
         self.shootout_btn = Gtk.Button(label="Shootout")
         self.shootout_btn.set_tooltip_text("Run a pre-registered external HF benchmark (TruthfulQA / MMLU / JSONL) live inside GEM")
         self.shootout_btn.connect("clicked", lambda *_: self.open_shootout_dialog())
         nav.pack_end(self.shootout_btn, False, False, 0)
+        nav.pack_end(self.follow_live, False, False, 0)
         nav.pack_end(self.chart_toggle, False, False, 0)
-        nav.pack_end(self.chart_mode, False, False, 0)
         nav.pack_end(self.tree_mode_btn, False, False, 0)
-        box.pack_start(hscroll(nav), False, False, 0)
-
-        self.blue_hud = Gtk.Label(label=self.live_hud.one_line_hud(), xalign=0)
-        self.blue_hud.get_style_context().add_class("quiet-footer")
-        self.blue_hud.set_ellipsize(Pango.EllipsizeMode.END)
-        self.blue_hud.set_tooltip_text("Live per-arm accuracy/probe scoreboard (run `gem-dashboard hud` for full table)")
-        box.pack_start(self.blue_hud, False, False, 0)
+        self.blue_filter_bar.drawer.pack_start(hscroll(nav), False, False, 0)
+        p_hist.pack_start(self.blue_filter_bar, False, False, 0)
 
         self.left_vpaned = Gtk.Paned(orientation=Gtk.Orientation.VERTICAL, wide_handle=True)
-        box.pack_start(self.left_vpaned, True, True, 0)
-        self.chart_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
-        self.optics = CausticOpticsCanvas()
-        self.automaton = HalbwachsAutomatonCanvas()
-        self.flip_radar = FlipRadarCanvas(on_select_item=self._on_radar_item_clicked)
-        self.chart_box.pack_start(self.optics, True, True, 0)
-        self.chart_box.pack_start(self.automaton, True, True, 0)
-        self.chart_box.pack_start(self.flip_radar, True, True, 0)
-        self.chart_box.set_no_show_all(True)
-        self.left_vpaned.pack1(self.chart_box, True, True)
+        p_hist.pack_start(self.left_vpaned, True, True, 0)
 
-        # Lightweight rows (CherryTree lazy-load pattern: full JSON lives in SQLite WAL, not RAM!)
+        # Lightweight rows (lazy-load: full JSON lives in SQLite WAL, not RAM)
         # 0:seq, 1:phase, 2:model, 3:metrics, 4:status, 5:star, 6:icon, 7:aux_icon, 8:weight
         col_types = (int, str, str, str, str, bool, GdkPixbuf.Pixbuf, GdkPixbuf.Pixbuf, int)
         self.blue_store = Gtk.ListStore(*col_types)
@@ -641,14 +645,14 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.blue_tree_filter = self.blue_tree_store.filter_new()
         self.blue_tree_filter.set_visible_func(self._blue_tree_visible)
 
-        self.blue_tree = Gtk.TreeView(model=self.blue_tree_store)
+        self.blue_tree = Gtk.TreeView(model=self.blue_store)
         self.blue_tree.get_style_context().add_class("blue-tree")
         self.blue_tree.set_fixed_height_mode(True)
+        self.blue_tree.set_grid_lines(Gtk.TreeViewGridLines.HORIZONTAL)
 
-        # Column 0: # (seq) with CherryTree primary icon
         c_seq = Gtk.TreeViewColumn("#")
         c_seq.set_sizing(Gtk.TreeViewColumnSizing.FIXED)
-        c_seq.set_fixed_width(72)
+        c_seq.set_fixed_width(60)
         c_seq.set_resizable(True)
         r_ico = Gtk.CellRendererPixbuf()
         r_seq = Gtk.CellRendererText()
@@ -658,77 +662,145 @@ class CausticWindow(Gtk.ApplicationWindow):
         c_seq.add_attribute(r_seq, "text", 0)
         self.blue_tree.append_column(c_seq)
 
-        for idx, (name, width) in ((1, ("Phase", 150)), (2, ("Model", 120)), (3, ("Metrics", 160)), (4, ("Status", 88))):
+        blue_sort_specs: list[tuple[Gtk.TreeViewColumn, int, str]] = [(c_seq, 0, "int")]
+        for idx, (name, width, expand) in (
+            (1, ("Phase", 96, False)),
+            (2, ("Model", 98, False)),
+            (3, ("Metrics", 120, True)),
+            (4, ("Status", 62, False)),
+        ):
             r_txt = Gtk.CellRendererText()
             r_txt.set_property("ellipsize", Pango.EllipsizeMode.END)
             col = Gtk.TreeViewColumn(name, r_txt, text=idx, weight=8)
             col.set_sizing(Gtk.TreeViewColumnSizing.FIXED)
             col.set_fixed_width(width)
+            col.set_expand(expand)
             col.set_resizable(True)
             self.blue_tree.append_column(col)
+            blue_sort_specs.append((col, idx, "text"))
 
         c_aux = Gtk.TreeViewColumn("*")
         c_aux.set_sizing(Gtk.TreeViewColumnSizing.FIXED)
-        c_aux.set_fixed_width(36)
+        c_aux.set_fixed_width(24)
         r_aux = Gtk.CellRendererPixbuf()
         c_aux.pack_start(r_aux, False)
         c_aux.add_attribute(r_aux, "pixbuf", 7)
         self.blue_tree.append_column(c_aux)
+        blue_sort_specs.append((c_aux, 5, "int"))
+        self.blue_sorter = BurpColumnSorter(
+            self.blue_tree,
+            blue_sort_specs,
+            base_model_provider=self._blue_base_model,
+        )
 
         self.blue_tree.get_selection().connect("changed", self._on_blue_selected)
+        self.blue_tree.connect("row-activated", lambda *_a: self._open_popout_dialog("blue"))
         sc = Gtk.ScrolledWindow()
         sc.set_min_content_width(0)
+        sc.set_min_content_height(140)
         sc.add(self.blue_tree)
         self.blue_scroll = sc
-        self.left_vpaned.pack2(sc, True, True)
+        self.left_vpaned.pack1(sc, True, True)
 
-        self.blue_details_exp = Gtk.Expander(label="Details")
-        self.blue_details_exp.set_expanded(False)
-        b_drawer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
-        self.blue_detail = Gtk.TextView(editable=False, wrap_mode=Gtk.WrapMode.WORD_CHAR)
-        dsc = Gtk.ScrolledWindow()
-        dsc.set_min_content_height(110)
-        dsc.add(self.blue_detail)
-        b_drawer.pack_start(dsc, True, True, 0)
-
-        acts = Gtk.Box(spacing=6)
+        # Burp-style bottom Message Editor + Inspector (clean tabs + compact action buttons, zero clipping)
+        b_bottom = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        self.blue_detail_stack = Gtk.Stack()
+        b_pop = Gtk.Button(label="\u2197")
+        b_pop.get_style_context().add_class("burp-mini-btn")
+        b_pop.set_tooltip_text("Pop out full Inspector window")
+        b_pop.connect("clicked", lambda *_: self._open_popout_dialog("blue"))
         b_pin = Gtk.Button(label="Pin")
+        b_pin.get_style_context().add_class("burp-mini-btn")
         b_pin.set_tooltip_text("Pin/unpin selected event in SQLite bookmarks")
         b_pin.connect("clicked", lambda *_: self._star_selected())
-        acts.pack_start(b_pin, False, False, 0)
         b_json = Gtk.Button(label="Copy JSON")
+        b_json.get_style_context().add_class("burp-mini-btn")
         b_json.set_tooltip_text("Copy selected event JSON + receipt to clipboard")
         b_json.connect("clicked", lambda *_: self._copy_selected_json())
-        acts.pack_start(b_json, False, False, 0)
+        b_more = Gtk.MenuButton(label="\u22ef")
+        b_more.get_style_context().add_class("burp-mini-btn")
+        b_more.set_tooltip_text("More inspection actions (Explain Flip, Pin Autopsy)")
+        b_pop_menu = Gtk.Popover()
+        b_m_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        b_m_box.set_border_width(6)
         b_autopsy = Gtk.Button(label="Explain Flip")
-        b_autopsy.set_tooltip_text("Run 0-token forensic Flip Autopsy on the selected item_id")
-        b_autopsy.connect("clicked", lambda *_: self._explain_selected_flip())
-        acts.pack_start(b_autopsy, False, False, 0)
+        b_autopsy.connect("clicked", lambda *_: (b_pop_menu.popdown(), self._explain_selected_flip()))
         b_pin_aut = Gtk.Button(label="Pin Autopsy")
-        b_pin_aut.set_tooltip_text("Pin the 0-token Flip Autopsy to the shared Blue SHA-384 ledger")
-        b_pin_aut.connect("clicked", lambda *_: self._pin_selected_autopsy())
-        acts.pack_start(b_pin_aut, False, False, 0)
-        self.follow_live = Gtk.ToggleButton(label="Follow Live")
-        self.follow_live.set_active(True)
-        acts.pack_start(self.follow_live, False, False, 0)
-        b_drawer.pack_start(hscroll(acts), False, False, 0)
+        b_pin_aut.connect("clicked", lambda *_: (b_pop_menu.popdown(), self._pin_selected_autopsy()))
+        b_m_box.pack_start(b_autopsy, False, False, 0)
+        b_m_box.pack_start(b_pin_aut, False, False, 0)
+        b_m_box.show_all()
+        b_pop_menu.add(b_m_box)
+        b_more.set_popover(b_pop_menu)
+        self.blue_detail_tabs = FlatTabStrip(
+            self.blue_detail_stack,
+            accent="blue",
+            trailing=(b_pop, b_more, b_json, b_pin),
+        )
+        self.blue_inspector = AccordionInspector(side="blue")
+        self.blue_comparer = ComparerDiffTable(on_row_activated=self.select_seq)
+        self.blue_detail = Gtk.TextView(editable=False, wrap_mode=Gtk.WrapMode.WORD_CHAR)
+        dsc = Gtk.ScrolledWindow()
+        dsc.set_min_content_height(100)
+        dsc.add(self.blue_detail)
+
+        self.blue_detail_tabs.add_tab("inspector", "Inspector", self.blue_inspector)
+        self.blue_detail_tabs.add_tab("diff", "Comparer", self.blue_comparer)
+        self.blue_detail_tabs.add_tab("raw", "JSON", dsc)
+        b_bottom.pack_start(self.blue_detail_tabs, False, False, 0)
+        b_bottom.pack_start(self.blue_detail_stack, True, True, 0)
+        self.left_vpaned.pack2(b_bottom, False, True)
+        self.left_vpaned.set_position(390)
+        self.blue_tabs.add_tab("history", "History", p_hist)
+
+        # ---- Tab 2: Charts (Dedicated clean canvas space for Optics / Halbwachs / Flip Radar) ----
+        p_charts = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        ch_bar = Gtk.Box(spacing=6)
+        ch_bar.pack_start(Gtk.Label(label="View:", xalign=0), False, False, 0)
+        self.chart_mode = Gtk.ComboBoxText()
+        for p in ("Optics", "Halbwachs", "Flip Radar", "All"):
+            self.chart_mode.append_text(p)
+        self.chart_mode.set_active(3)
+        self.chart_mode.connect("changed", lambda *_: self._sync_chart_visibility())
+        ch_bar.pack_start(self.chart_mode, False, False, 0)
+        p_charts.pack_start(ch_bar, False, False, 0)
+
+        self.chart_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        self.optics = CausticOpticsCanvas()
+        self.automaton = HalbwachsAutomatonCanvas()
+        self.flip_radar = FlipRadarCanvas(on_select_item=self._on_radar_item_clicked)
+        self.chart_box.pack_start(self.optics, True, True, 0)
+        self.chart_box.pack_start(self.automaton, True, True, 0)
+        self.chart_box.pack_start(self.flip_radar, True, True, 0)
+        p_charts.pack_start(self.chart_box, True, True, 0)
+        self.blue_tabs.add_tab("charts", "Charts", p_charts)
+
+        # ---- Tab 3: Summary (Burp Dashboard cards: Provenance + Live Per-Arm Scoreboard) ----
+        self.blue_summary = BurpSummaryCards()
+        self.blue_tabs.add_tab("summary", "Summary", self.blue_summary)
+
+        # Single whisper-quiet Burp bottom status bar
+        status_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        status_bar.get_style_context().add_class("burp-status-bar")
         self.blue_footer = Gtk.Label(label="0 events", xalign=0)
-        self.blue_footer.get_style_context().add_class("quiet-footer")
         self.blue_footer.set_ellipsize(Pango.EllipsizeMode.END)
-        b_drawer.pack_start(self.blue_footer, False, False, 0)
-        self.blue_details_exp.add(b_drawer)
-        box.pack_start(self.blue_details_exp, False, False, 0)
+        self.blue_hud = Gtk.Label(label=self.live_hud.one_line_hud(), xalign=1)
+        self.blue_hud.set_ellipsize(Pango.EllipsizeMode.END)
+        self.blue_hud.set_tooltip_text("Live per-arm scoreboard (open Summary tab for full cards)")
+        status_bar.pack_start(self.blue_footer, False, False, 0)
+        status_bar.pack_end(self.blue_hud, True, True, 0)
+        box.pack_start(status_bar, False, False, 0)
         return box
 
     def _on_chart_toggled(self, btn: Gtk.ToggleButton) -> None:
         on = btn.get_active()
-        self.chart_mode.set_visible(on)
-        self.chart_box.set_visible(on)
+        self.chart_box.set_visible(True)
         if on:
-            self.chart_box.set_no_show_all(False)
+            self.blue_tabs.set_active("charts")
             self.chart_box.show_all()
             self._sync_chart_visibility()
-            self.left_vpaned.set_position(430)
+        else:
+            self.blue_tabs.set_active("history")
 
     def _sync_chart_visibility(self) -> None:
         mode = self.chart_mode.get_active_text() or "All"
@@ -743,7 +815,10 @@ class CausticWindow(Gtk.ApplicationWindow):
         diff_txt = self.live_hud.format_item_diff(item_id)
         body = (aut + "\n\n" + diff_txt) if diff_txt else aut
         self.blue_detail.get_buffer().set_text(body)
-        self.blue_details_exp.set_expanded(True)
+        info = self.live_hud.autopsy_item(item_id)
+        self.blue_comparer.set_diff(item_id, self.live_hud.item_diff(item_id), autopsy_info=info)
+        self.blue_tabs.set_active("history")
+        self.blue_detail_tabs.set_active("diff")
         if latest_seq > 0:
             self._lock_to(latest_seq)
 
@@ -769,7 +844,9 @@ class CausticWindow(Gtk.ApplicationWindow):
         aut = self.live_hud.format_autopsy(iid)
         diff_txt = self.live_hud.format_item_diff(iid)
         self.blue_detail.get_buffer().set_text((aut + "\n\n" + diff_txt) if diff_txt else aut)
-        self.blue_details_exp.set_expanded(True)
+        info = self.live_hud.autopsy_item(iid)
+        self.blue_comparer.set_diff(iid, self.live_hud.item_diff(iid), autopsy_info=info)
+        self.blue_detail_tabs.set_active("diff")
         if hasattr(self, "flip_radar"):
             self.flip_radar.set_cells(self.live_hud.radar_cells(), selected_item_id=iid)
 
@@ -792,7 +869,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         """Open a compact Linux GTK3 dialog to launch a pre-registered HF Shootout into $GEM_SESSION."""
         from .external_bench import fetch_hf_mcq_items, load_jsonl_items, run_external_shootout
 
-        dlg = Gtk.Dialog(title="Run External Benchmark Shootout", transient_for=self, flags=Gtk.DialogFlags.MODAL)
+        dlg = Gtk.Dialog(title="Run External Benchmark Shootout", transient_for=self, modal=True)
         dlg.add_buttons("_Cancel", Gtk.ResponseType.CANCEL, "_Run Shootout", Gtk.ResponseType.OK)
         dlg.set_default_size(460, 260)
         area = dlg.get_content_area()
@@ -879,11 +956,18 @@ class CausticWindow(Gtk.ApplicationWindow):
         q = (self.blue_search.get_text() or "").strip() if hasattr(self, "blue_search") else ""
         return want != "All Phases" or bool(q)
 
+    def _blue_base_model(self) -> Gtk.TreeModel:
+        filtered = self._blue_is_filtered()
+        return (self.blue_tree_filter if filtered else self.blue_tree_store) if self._blue_tree_mode else (self.blue_filter if filtered else self.blue_store)
+
     def _sync_blue_model(self) -> None:
         filtered = self._blue_is_filtered()
-        target = (self.blue_tree_filter if filtered else self.blue_tree_store) if self._blue_tree_mode else (self.blue_filter if filtered else self.blue_store)
-        if self.blue_tree.get_model() is not target:
-            self.blue_tree.set_model(target)
+        if hasattr(self, "blue_sorter"):
+            self.blue_sorter.sync_model()
+        else:
+            target = self._blue_base_model()
+            if self.blue_tree.get_model() is not target:
+                self.blue_tree.set_model(target)
         if filtered:
             (self.blue_tree_filter if self._blue_tree_mode else self.blue_filter).refilter()
 
@@ -904,6 +988,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         self._sync_blue_model()
         if self._blue_tree_mode:
             self.blue_tree.expand_all()
+        self._update_filter_summaries()
         return False
 
     def _row_matches_blue_filter(self, seq: int, phase: str, model_txt: str, metrics: str, status: str, star: bool) -> bool:
@@ -1247,17 +1332,34 @@ class CausticWindow(Gtk.ApplicationWindow):
                 self.blue_tree_store.remove(it)
 
     # ------------------------------------------------------------------- right
+    @staticmethod
+    def _pink_row_color(ev: dict[str, Any]) -> str | None:
+        act = str(ev.get("action") or ev.get("gate_action") or "").upper()
+        pred = str(ev.get("pred") or "").upper()
+        if "ABSTAIN" in act or "[ABST" in pred:
+            return "#c084fc"
+        if ev.get("correct") is False:
+            return "#f85149"
+        if ev.get("correct") is True:
+            return "#3fb950"
+        a_tau = ev.get("a_tau")
+        if isinstance(a_tau, (int, float)) and int(a_tau) >= 2:
+            return "#e3b341"
+        return None
+
     def _build_right(self) -> Gtk.Box:
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         box.get_style_context().add_class("panel-pink")
         box.set_border_width(6)
         self.right_stack = Gtk.Stack()
-        sw = Gtk.StackSwitcher(stack=self.right_stack)
-        box.pack_start(sw, False, False, 0)
+        self.pink_tabs = FlatTabStrip(self.right_stack, accent="pink")
+        box.pack_start(hscroll(self.pink_tabs), False, False, 0)
         box.pack_start(self.right_stack, True, True, 0)
 
-        # page 1: live stream
-        p1 = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        # ---- Tab 1: Live (Burp-style collapsible filter bar + table + resizable bottom Inspector/Comparer) ----
+        p1 = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        self.pink_filter_bar = CollapsibleFilterBar("Filter: All Signals (0 rows)")
+
         row = Gtk.Box(spacing=6)
         self.pink_search = Gtk.SearchEntry(placeholder_text="Search stream")
         self.pink_search.set_width_chars(8)
@@ -1269,64 +1371,179 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.pink_signal.set_active(0)
         self.pink_signal.connect("changed", lambda *_: self._refilter_pink_now())
         row.pack_start(self.pink_signal, False, False, 0)
+        self.pink_outcome = Gtk.ComboBoxText()
+        for o in ("All Outcomes", "Miss Only", "OK Only", "Torn (A>=2)", "Abstained"):
+            self.pink_outcome.append_text(o)
+        self.pink_outcome.set_active(0)
+        self.pink_outcome.connect("changed", lambda *_: self._refilter_pink_now())
+        row.pack_start(self.pink_outcome, False, False, 0)
         self.pink_follow = Gtk.ToggleButton(label="Auto-follow")
         self.pink_follow.set_active(True)
         row.pack_start(self.pink_follow, False, False, 0)
-        p1.pack_start(hscroll(row), False, False, 0)
-        # Lightweight 4-column bounded window (full JSON fetched lazily from SQLite by seq)
-        self.pink_store = Gtk.ListStore(int, str, str, str)
+        self.pink_filter_bar.drawer.pack_start(hscroll(row), False, False, 0)
+        p1.pack_start(self.pink_filter_bar, False, False, 0)
+
+        self.pink_vpaned = Gtk.Paned(orientation=Gtk.Orientation.VERTICAL, wide_handle=True)
+        p1.pack_start(self.pink_vpaned, True, True, 0)
+
+        # Lightweight bounded window (0:seq, 1:source, 2:signal, 3:mass, 4:fg_color, 5:fg_set)
+        self.pink_store = Gtk.ListStore(int, str, str, str, str, bool)
         self.pink_filter = self.pink_store.filter_new()
         self.pink_filter.set_visible_func(self._pink_visible)
         self.pink_tree = Gtk.TreeView(model=self.pink_store)
         self.pink_tree.get_style_context().add_class("pink-tree")
         self.pink_tree.set_fixed_height_mode(True)
-        for i, (name, width) in enumerate((("#", 62), ("Source", 120), ("Signal", 105), ("Distribution / Mass", 190))):
+        self.pink_tree.set_grid_lines(Gtk.TreeViewGridLines.HORIZONTAL)
+        pink_sort_specs: list[tuple[Gtk.TreeViewColumn, int, str]] = []
+        for i, (name, width, expand, kind) in enumerate((
+            ("#", 48, False, "int"),
+            ("Source", 104, False, "text"),
+            ("Signal", 92, False, "text"),
+            ("Distribution / Mass", 145, True, "mass"),
+        )):
             r_pt = Gtk.CellRendererText()
             r_pt.set_property("ellipsize", Pango.EllipsizeMode.END)
             col = Gtk.TreeViewColumn(name, r_pt, text=i)
+            if i == 3:
+                col.add_attribute(r_pt, "foreground", 4)
+                col.add_attribute(r_pt, "foreground-set", 5)
             col.set_sizing(Gtk.TreeViewColumnSizing.FIXED)
             col.set_fixed_width(width)
+            col.set_expand(expand)
             col.set_resizable(True)
             self.pink_tree.append_column(col)
+            pink_sort_specs.append((col, i, kind))
+        self.pink_sorter = BurpColumnSorter(
+            self.pink_tree,
+            pink_sort_specs,
+            base_model_provider=self._pink_base_model,
+        )
         self.pink_tree.get_selection().connect("changed", self._on_pink_selected)
+        self.pink_tree.connect("row-activated", lambda *_a: self._open_popout_dialog("pink"))
         psc = Gtk.ScrolledWindow()
         psc.set_min_content_width(0)
+        psc.set_min_content_height(140)
         psc.add(self.pink_tree)
         self.pink_scroll = psc
-        p1.pack_start(psc, True, True, 0)
-        self.pink_details_exp = Gtk.Expander(label="Details")
-        self.pink_details_exp.set_expanded(False)
-        p_drawer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
-        self.pink_detail = Gtk.TextView(editable=False, wrap_mode=Gtk.WrapMode.WORD_CHAR)
-        pdsc = Gtk.ScrolledWindow()
-        pdsc.set_min_content_height(110)
-        pdsc.add(self.pink_detail)
-        p_drawer.pack_start(pdsc, True, True, 0)
-        acts = Gtk.Box(spacing=6)
-        b_copy = Gtk.Button(label="Copy Proprioception")
+        self.pink_vpaned.pack1(psc, True, True)
+
+        # Burp-style bottom Accordion Inspector + Comparer Diff + JSON (clean, zero clipping)
+        p_bottom = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        self.pink_detail_stack = Gtk.Stack()
+        b_pop = Gtk.Button(label="\u2197")
+        b_pop.get_style_context().add_class("burp-mini-btn")
+        b_pop.set_tooltip_text("Pop out full Inspector window")
+        b_pop.connect("clicked", lambda *_: self._open_popout_dialog("pink"))
+        b_copy = Gtk.Button(label="Copy")
+        b_copy.get_style_context().add_class("burp-mini-btn")
+        b_copy.set_tooltip_text("Copy latest proprioception frame or selected event JSON")
         b_copy.connect("clicked", lambda *_: self._copy_proprio())
-        b_lock = Gtk.ToggleButton(label="Lock Frame")
+        b_lock = Gtk.ToggleButton(label="Lock")
+        b_lock.get_style_context().add_class("burp-mini-btn")
+        b_lock.set_tooltip_text("Lock Optics canvas frame on current selection")
         self.pink_lock = b_lock
-        self.pink_older_btn = Gtk.Button(label="< Older")
+        p_more = Gtk.MenuButton(label="\u22ef")
+        p_more.get_style_context().add_class("burp-mini-btn")
+        p_more.set_tooltip_text("Page older/newer SQLite history")
+        p_pop_menu = Gtk.Popover()
+        p_m_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        p_m_box.set_border_width(6)
+        self.pink_older_btn = Gtk.Button(label="< Older Rows")
         self.pink_older_btn.set_tooltip_text("Page older saved stream rows from SQLite")
         self.pink_older_btn.set_sensitive(False)
-        self.pink_older_btn.connect("clicked", lambda *_: self.page_pink_window(-1))
-        self.pink_newer_btn = Gtk.Button(label="Live >")
+        self.pink_older_btn.connect("clicked", lambda *_: (p_pop_menu.popdown(), self.page_pink_window(-1)))
+        self.pink_newer_btn = Gtk.Button(label="Live Tail >")
         self.pink_newer_btn.set_tooltip_text("Return toward live stream tail")
         self.pink_newer_btn.set_sensitive(False)
-        self.pink_newer_btn.connect("clicked", lambda *_: self.page_pink_window(1))
-        for b in (b_copy, b_lock, self.pink_older_btn, self.pink_newer_btn):
-            acts.pack_start(b, False, False, 0)
-        p_drawer.pack_start(hscroll(acts), False, False, 0)
-        self.pink_footer = Gtk.Label(label="0 rows", xalign=0)
-        self.pink_footer.get_style_context().add_class("quiet-footer")
-        self.pink_footer.set_ellipsize(Pango.EllipsizeMode.END)
-        p_drawer.pack_start(self.pink_footer, False, False, 0)
-        self.pink_details_exp.add(p_drawer)
-        p1.pack_start(self.pink_details_exp, False, False, 0)
-        self.right_stack.add_titled(p1, "stream", "Live")
+        self.pink_newer_btn.connect("clicked", lambda *_: (p_pop_menu.popdown(), self.page_pink_window(1)))
+        p_m_box.pack_start(self.pink_older_btn, False, False, 0)
+        p_m_box.pack_start(self.pink_newer_btn, False, False, 0)
+        p_m_box.show_all()
+        p_pop_menu.add(p_m_box)
+        p_more.set_popover(p_pop_menu)
+        self.pink_detail_tabs = FlatTabStrip(
+            self.pink_detail_stack,
+            accent="pink",
+            trailing=(b_pop, p_more, b_lock, b_copy),
+        )
+        self.pink_inspector = AccordionInspector(side="pink")
+        self.pink_comparer = ComparerDiffTable(on_row_activated=self.select_seq)
+        self.pink_detail = Gtk.TextView(editable=False, wrap_mode=Gtk.WrapMode.WORD_CHAR)
+        pdsc = Gtk.ScrolledWindow()
+        pdsc.set_min_content_height(100)
+        pdsc.add(self.pink_detail)
 
-        # page 2: model rack
+        self.pink_detail_tabs.add_tab("inspector", "Inspector", self.pink_inspector)
+        self.pink_detail_tabs.add_tab("diff", "Comparer", self.pink_comparer)
+        self.pink_detail_tabs.add_tab("raw", "JSON", pdsc)
+        p_bottom.pack_start(self.pink_detail_tabs, False, False, 0)
+        p_bottom.pack_start(self.pink_detail_stack, True, True, 0)
+        self.pink_vpaned.pack2(p_bottom, False, True)
+        self.pink_vpaned.set_position(390)
+        self.pink_tabs.add_tab("stream", "Live", p1)
+
+        # ---- Tab 2: Flips (Burp Issues / Comparer - isolates disagreements & bluffs) ----
+        p_flips = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        fl_bar = Gtk.Box(spacing=6)
+        self.flips_summary_lbl = Gtk.Label(label="0 disagreements across 0 items", xalign=0)
+        self.flips_summary_lbl.get_style_context().add_class("burp-kv-key")
+        self.flips_summary_lbl.set_ellipsize(Pango.EllipsizeMode.END)
+        self.flips_mode = Gtk.ComboBoxText()
+        for m in ("Disagreements Only", "Confident Bluffs", "All Multi-Arm Items"):
+            self.flips_mode.append_text(m)
+        self.flips_mode.set_active(0)
+        self.flips_mode.connect("changed", lambda *_: self._refresh_flips_tab(force=True))
+        fl_bar.pack_start(self.flips_summary_lbl, True, True, 2)
+        fl_bar.pack_end(self.flips_mode, False, False, 0)
+        p_flips.pack_start(fl_bar, False, False, 0)
+
+        self.flips_vpaned = Gtk.Paned(orientation=Gtk.Orientation.VERTICAL, wide_handle=True)
+        p_flips.pack_start(self.flips_vpaned, True, True, 0)
+
+        # 0:item_id, 1:pattern, 2:gold, 3:split, 4:dissent, 5:arms, 6:fg, 7:latest_seq
+        self.flips_store = Gtk.ListStore(str, str, str, str, str, int, str, int)
+        self.flips_tree = Gtk.TreeView(model=self.flips_store)
+        self.flips_tree.get_style_context().add_class("pink-tree")
+        self.flips_tree.set_fixed_height_mode(True)
+        self.flips_tree.set_grid_lines(Gtk.TreeViewGridLines.HORIZONTAL)
+        flips_sort_specs: list[tuple[Gtk.TreeViewColumn, int, str]] = []
+        for idx, (name, width, expand, kind) in enumerate((
+            ("Item", 72, False, "text"),
+            ("Pattern", 120, True, "text"),
+            ("G", 28, False, "text"),
+            ("OK/M", 44, False, "ratio"),
+            ("Dis", 40, False, "float"),
+            ("Arms", 36, False, "int"),
+        )):
+            rend = Gtk.CellRendererText()
+            rend.set_property("ellipsize", Pango.EllipsizeMode.END)
+            col = Gtk.TreeViewColumn(name, rend, text=idx)
+            if idx == 1:
+                col.add_attribute(rend, "foreground", 6)
+            col.set_sizing(Gtk.TreeViewColumnSizing.FIXED)
+            col.set_fixed_width(width)
+            col.set_expand(expand)
+            col.set_resizable(True)
+            self.flips_tree.append_column(col)
+            flips_sort_specs.append((col, idx, kind))
+        self.flips_sorter = BurpColumnSorter(
+            self.flips_tree,
+            flips_sort_specs,
+            base_model_provider=lambda: self.flips_store,
+        )
+        self.flips_tree.get_selection().connect("changed", self._on_flip_row_selected)
+        fsc = Gtk.ScrolledWindow()
+        fsc.set_min_content_width(0)
+        fsc.set_min_content_height(140)
+        fsc.add(self.flips_tree)
+        self.flips_vpaned.pack1(fsc, True, True)
+
+        self.flips_comparer = ComparerDiffTable(on_row_activated=self.select_seq)
+        self.flips_vpaned.pack2(self.flips_comparer, False, True)
+        self.flips_vpaned.set_position(360)
+        self.pink_tabs.add_tab("flips", "Flips", p_flips)
+
+        # page 3: model rack
         p2 = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         row2 = Gtk.Box(spacing=6)
         self.rack_search = Gtk.SearchEntry(placeholder_text="Filter, or query for Hugging Face")
@@ -1349,10 +1566,18 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.rack_filter.set_visible_func(self._rack_visible)
         self.rack_tree = Gtk.TreeView(model=self.rack_filter)
         self.rack_tree.get_style_context().add_class("pink-tree")
+        self.rack_tree.set_grid_lines(Gtk.TreeViewGridLines.HORIZONTAL)
+        rack_sort_specs: list[tuple[Gtk.TreeViewColumn, int, str]] = []
         for i, name in ((1, "Model"), (2, "Family"), (3, "RAM Fit"), (4, "Role / Status"), (5, "Source")):
             col = Gtk.TreeViewColumn(name, Gtk.CellRendererText(), text=i)
             col.set_resizable(True)
             self.rack_tree.append_column(col)
+            rack_sort_specs.append((col, i, "text"))
+        self.rack_sorter = BurpColumnSorter(
+            self.rack_tree,
+            rack_sort_specs,
+            base_model_provider=lambda: self.rack_filter,
+        )
         rsc = Gtk.ScrolledWindow()
         rsc.set_min_content_width(0)
         rsc.add(self.rack_tree)
@@ -1369,7 +1594,7 @@ class CausticWindow(Gtk.ApplicationWindow):
                 self.rack_cancel_btn = b
             rb.pack_start(b, False, False, 0)
         p2.pack_start(hscroll(rb), False, False, 0)
-        self.right_stack.add_titled(p2, "rack", "Model Rack")
+        self.pink_tabs.add_tab("rack", "Model Rack", p2)
 
         # page 3: research lab (Zoe Mode, OMR benchmarks, ABLATION taint firewall, stereo claims, proofs)
         p_lab_scroll = Gtk.ScrolledWindow()
@@ -1511,9 +1736,9 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.research_status = Gtk.Label(label="Ready. Results stream into the Blue SHA-384 log.", xalign=0)
         self.research_status.set_ellipsize(Pango.EllipsizeMode.END)
         p_lab.pack_start(self.research_status, False, False, 0)
-        self.right_stack.add_titled(p_lab_scroll, "research", "Research Lab")
+        self.pink_tabs.add_tab("research", "Research Lab", p_lab_scroll)
 
-        # page 4: gateway and replay
+        # page 5: gateway and replay
         p3 = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         self.gw_btn = Gtk.Button(label="Start gateway (127.0.0.1:8790)")
         self.gw_btn.connect("clicked", lambda *_: self.toggle_gateway())
@@ -1540,23 +1765,49 @@ class CausticWindow(Gtk.ApplicationWindow):
         rr.pack_start(b_ref, False, False, 0)
         rr.pack_start(b_rep, False, False, 0)
         p3.pack_start(hscroll(rr), False, False, 0)
-        self.right_stack.add_titled(p3, "gateway", "Gateway & Replay")
+        self.pink_tabs.add_tab("gateway", "Gateway", p3)
+
+        # Single whisper-quiet Burp bottom status bar
+        p_status = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        p_status.get_style_context().add_class("burp-status-bar")
+        self.pink_footer = Gtk.Label(label="0 rows", xalign=0)
+        self.pink_footer.set_ellipsize(Pango.EllipsizeMode.END)
+        p_status.pack_start(self.pink_footer, True, True, 0)
+        box.pack_start(p_status, False, False, 0)
+
         self.refresh_sessions()
         return box
 
     def _pink_visible(self, model: Gtk.TreeModel, it: Gtk.TreeIter, _data: Any) -> bool:
         sig = model[it][2]
+        mass = model[it][3]
         want = self.pink_signal.get_active_text() if hasattr(self, "pink_signal") else "All Signals"
         if want == "Scout Tokens" and sig != "scout token":
             return False
         if want == "Target Tokens" and sig not in ("target token", "baseline token"):
             return False
-        if want == "Logprobs" and "top_k" not in model[it][3] and sig != "distribution":
+        if want == "Logprobs" and "top_k" not in mass and sig != "distribution":
             return False
         if want == "Proprioception" and sig != "proprioception":
             return False
+        out_f = self.pink_outcome.get_active_text() if hasattr(self, "pink_outcome") else "All Outcomes"
+        if out_f == "Miss Only" and "MISS" not in mass:
+            return False
+        if out_f == "OK Only" and "OK " not in mass and not mass.endswith("OK"):
+            return False
+        if out_f == "Torn (A>=2)":
+            if "A=" not in mass:
+                return False
+            try:
+                aval = int(mass.split("A=", 1)[1].split()[0])
+                if aval < 2:
+                    return False
+            except ValueError:
+                return False
+        if out_f == "Abstained" and "[ABST" not in sig.upper() and "ABST" not in mass.upper():
+            return False
         q = (self.pink_search.get_text() or "").lower() if hasattr(self, "pink_search") else ""
-        return not q or q in (model[it][1] + " " + sig + " " + model[it][3]).lower()
+        return not q or q in (model[it][1] + " " + sig + " " + mass).lower()
 
     def _rack_visible(self, model: Gtk.TreeModel, it: Gtk.TreeIter, _data: Any) -> bool:
         want = self.rack_source.get_active_text() if hasattr(self, "rack_source") else "All"
@@ -1567,23 +1818,170 @@ class CausticWindow(Gtk.ApplicationWindow):
 
     def _pink_is_filtered(self) -> bool:
         want = (self.pink_signal.get_active_text() or "All Signals") if hasattr(self, "pink_signal") else "All Signals"
+        out_f = (self.pink_outcome.get_active_text() or "All Outcomes") if hasattr(self, "pink_outcome") else "All Outcomes"
         q = (self.pink_search.get_text() or "").strip() if hasattr(self, "pink_search") else ""
-        return want != "All Signals" or bool(q)
+        return want != "All Signals" or out_f != "All Outcomes" or bool(q)
 
     def _schedule_pink_refilter(self) -> None:
         if self._pink_refilter_id:
             GLib.source_remove(self._pink_refilter_id)
         self._pink_refilter_id = GLib.timeout_add(150, self._refilter_pink_now)
 
+    def _pink_base_model(self) -> Gtk.TreeModel:
+        return self.pink_filter if self._pink_is_filtered() else self.pink_store
+
     def _refilter_pink_now(self) -> bool:
         self._pink_refilter_id = 0
         filtered = self._pink_is_filtered()
-        target = self.pink_filter if filtered else self.pink_store
-        if self.pink_tree.get_model() is not target:
-            self.pink_tree.set_model(target)
+        if hasattr(self, "pink_sorter"):
+            self.pink_sorter.sync_model()
+        else:
+            target = self._pink_base_model()
+            if self.pink_tree.get_model() is not target:
+                self.pink_tree.set_model(target)
         if filtered:
             self.pink_filter.refilter()
+        self._update_filter_summaries()
         return False
+
+    def _update_filter_summaries(self) -> None:
+        if hasattr(self, "blue_filter_bar"):
+            b_ph = (self.blue_phase.get_active_text() or "All Phases") if hasattr(self, "blue_phase") else "All Phases"
+            b_q = (self.blue_search.get_text() or "").strip() if hasattr(self, "blue_search") else ""
+            parts = [b_ph]
+            if b_q:
+                parts.append(f'"{b_q}"')
+            self.blue_filter_bar.set_summary(f"Filter: {' + '.join(parts)} ({len(self.blue_store)} rows)")
+        if hasattr(self, "pink_filter_bar"):
+            p_sig = (self.pink_signal.get_active_text() or "All Signals") if hasattr(self, "pink_signal") else "All Signals"
+            p_out = (self.pink_outcome.get_active_text() or "All Outcomes") if hasattr(self, "pink_outcome") else "All Outcomes"
+            p_q = (self.pink_search.get_text() or "").strip() if hasattr(self, "pink_search") else ""
+            parts = [p_sig]
+            if p_out != "All Outcomes":
+                parts.append(p_out)
+            if p_q:
+                parts.append(f'"{p_q}"')
+            self.pink_filter_bar.set_summary(f"Filter: {' + '.join(parts)} ({len(self.pink_store)} rows)")
+
+    def _refresh_flips_tab(self, *, force: bool = False) -> None:
+        if not hasattr(self, "flips_store"):
+            return
+        if not force and self._last_hud_probe_render == self.live_hud.total_probes:
+            return
+        self._last_hud_probe_render = self.live_hud.total_probes
+        mode = self.flips_mode.get_active_text() if hasattr(self, "flips_mode") else "Disagreements Only"
+        cells = self.live_hud.radar_cells(limit=500)
+        flips_count = 0
+        self.flips_store.clear()
+        for c in reversed(cells):
+            iid = c["item_id"]
+            info = self.live_hud.autopsy_item(iid)
+            if not info.get("found"):
+                continue
+            pat = str(info.get("pattern", ""))
+            is_flip = c["status"] == "flipped" or pat in ("CONFIDENT_BLUFF_DIVERGENCE", "FLIPPED_RESCUE_OR_REGRESSION", "SPLIT_DISAGREEMENT", "ABSTAIN_CONTAINED")
+            if is_flip:
+                flips_count += 1
+            if mode == "Disagreements Only" and not is_flip:
+                continue
+            if mode == "Confident Bluffs" and pat != "CONFIDENT_BLUFF_DIVERGENCE":
+                continue
+            if mode == "All Multi-Arm Items" and int(info.get("n_arms", 0)) < 2:
+                continue
+            if pat == "CONFIDENT_BLUFF_DIVERGENCE":
+                fg = "#f85149"
+            elif pat in ("FLIPPED_RESCUE_OR_REGRESSION", "SPLIT_DISAGREEMENT"):
+                fg = "#e3b341"
+            elif pat == "ABSTAIN_CONTAINED":
+                fg = "#c084fc"
+            elif pat == "UNANIMOUS_CORRECT":
+                fg = "#3fb950"
+            else:
+                fg = "#9ca3af"
+            split = f"{info.get('ok_count', 0)}/{info.get('miss_count', 0)}"
+            dissent = f"{float(info.get('dissent_ratio', 0.0)):.2f}"
+            pat_short = {
+                "CONFIDENT_BLUFF_DIVERGENCE": "BLUFF_DIVERGE",
+                "FLIPPED_RESCUE_OR_REGRESSION": "FLIPPED",
+                "ABSTAIN_CONTAINED": "ABSTAIN_HELD",
+                "SPLIT_DISAGREEMENT": "SPLIT",
+                "UNANIMOUS_CORRECT": "UNANIMOUS_OK",
+                "ALL_ARMS_MISSED": "ALL_MISS",
+            }.get(pat, pat)
+            self.flips_store.append([
+                iid,
+                pat_short,
+                str(info.get("gold", "-")),
+                split,
+                dissent,
+                int(info.get("n_arms", 0)),
+                fg,
+                int(c.get("latest_seq", 0)),
+            ])
+        self._flips_total_count = flips_count
+        self.flips_summary_lbl.set_text(f"{flips_count} disagreements across {len(cells)} items")
+        if hasattr(self, "pink_tabs"):
+            self.pink_tabs.set_tab_label("flips", f"Flips ({flips_count})" if flips_count > 0 else "Flips")
+        if hasattr(self, "blue_summary"):
+            self.blue_summary.refresh(
+                session_id=self.session.session_id,
+                total_events=self._total_events_seen,
+                chain_ok=self._chain_ok,
+                arms=self.live_hud.snapshot_arms(),
+                flip_count=flips_count,
+                last_item=self.live_hud.last_item_id,
+            )
+
+    def _on_flip_row_selected(self, sel: Gtk.TreeSelection) -> None:
+        model, it = sel.get_selected()
+        if it is None:
+            return
+        iid = str(model[it][0])
+        seq = int(model[it][7])
+        self._selected_item_id = iid
+        info = self.live_hud.autopsy_item(iid)
+        rows = self.live_hud.item_diff(iid)
+        self.flips_comparer.set_diff(iid, rows, autopsy_info=info)
+        if seq > 0:
+            self._lock_to(seq)
+
+    def _open_popout_dialog(self, side: str = "pink") -> None:
+        tree = self.pink_tree if side == "pink" else self.blue_tree
+        model, it = tree.get_selection().get_selected()
+        if it is None:
+            return
+        seq = int(model[it][0])
+        ev = self.session.get_event(seq)
+        if ev is None:
+            ev = next((e for e in reversed(self.events) if int(e.get("seq", 0)) == seq), None)
+        if not ev:
+            return
+        iid = str(ev.get("item_id") or ev.get("case_id") or "").strip()
+        info = self.live_hud.autopsy_item(iid) if iid else None
+        diff_rows = self.live_hud.item_diff(iid) if iid else []
+
+        win = Gtk.Window(title=f"GEM Inspector - #{seq}" + (f" ({iid})" if iid else ""))
+        win.set_transient_for(self)
+        win.set_default_size(840, 620)
+        vbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        vbox.set_border_width(8)
+        stk = Gtk.Stack()
+        tabs = FlatTabStrip(stk, accent=side)
+        insp = AccordionInspector(side=side)
+        insp.set_event(ev, autopsy_info=info)
+        comp = ComparerDiffTable()
+        comp.set_diff(iid, diff_rows, autopsy_info=info)
+        tv = Gtk.TextView(editable=False, wrap_mode=Gtk.WrapMode.WORD_CHAR)
+        tv.get_buffer().set_text(self._format_lazy_event(seq))
+        sc = Gtk.ScrolledWindow()
+        sc.add(tv)
+        tabs.add_tab("inspector", "Inspector", insp)
+        tabs.add_tab("diff", "Comparer Diff", comp)
+        tabs.add_tab("raw", "Raw JSON", sc)
+        vbox.pack_start(tabs, False, False, 0)
+        vbox.pack_start(stk, True, True, 0)
+        win.add(vbox)
+        win.show_all()
 
     def page_pink_window(self, direction: int) -> None:
         """Page backwards/forwards across saved Pink events in SQLite without loading all into RAM."""
@@ -1609,12 +2007,13 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.pink_store.clear()
         for ev in rows:
             src, sig, mass = pink_columns(ev)
-            self.pink_store.append([int(ev.get("seq", 0)), src, sig, mass])
+            fg = self._pink_row_color(ev)
+            self.pink_store.append([int(ev.get("seq", 0)), src, sig, mass, fg, bool(fg)])
 
     # ------------------------------------------------------------- event intake
     def _ensure_turn_parent(self, ev: dict[str, Any], seq: int) -> tuple[Gtk.TreeIter | None, bool]:
         ph = str(ev.get("phase", ""))
-        starts_group = ph in ("PROMPT_DISPATCHED", "ZOE_OBSERVE", "TAINT_ANALYSIS", "CLAIM_AUDIT", "PROOF_VERIFIED", "BENCH_SUMMARY")
+        starts_group = ph in ("PROMPT_DISPATCHED", "TAINT_ANALYSIS", "CLAIM_AUDIT", "PROOF_VERIFIED", "BENCH_SUMMARY")
         created = False
         if self._current_turn_iter is None or starts_group:
             self._turn_group_count += 1
@@ -1683,6 +2082,8 @@ class CausticWindow(Gtk.ApplicationWindow):
             self.automaton.set_state(self._canvas_state)
             if hasattr(self, "flip_radar"):
                 self.flip_radar.set_cells(self.live_hud.radar_cells(), selected_item_id=self._selected_item_id)
+        if not self._pending_events:
+            self._refresh_flips_tab()
         return False
 
     def _update_footers(self) -> None:
@@ -1692,12 +2093,14 @@ class CausticWindow(Gtk.ApplicationWindow):
         )
         if hasattr(self, "blue_hud"):
             self.blue_hud.set_text(self.live_hud.one_line_hud())
+        fl_tag = f" | {self._flips_total_count} flips" if self._flips_total_count > 0 else ""
         if self._total_pink_seen > len(self.pink_store):
             self.pink_footer.set_text(
-                f"{len(self.pink_store)} / {self._total_pink_seen} saved"
+                f"{len(self.pink_store)} / {self._total_pink_seen} saved{fl_tag}"
             )
         else:
-            self.pink_footer.set_text(f"{len(self.pink_store)} rows")
+            self.pink_footer.set_text(f"{len(self.pink_store)} rows{fl_tag}")
+        self._update_filter_summaries()
         can_page_older = self._total_pink_seen > MAX_PINK_ROWS and (self._pink_page_offset is None or self._pink_page_offset > 0)
         can_page_newer = self._pink_page_offset is not None
         if hasattr(self, "pink_older_btn"):
@@ -1747,7 +2150,8 @@ class CausticWindow(Gtk.ApplicationWindow):
             self._total_pink_seen += 1
             if not pause_pink_dom and self._pink_page_offset is None:
                 src, sig, mass = pink_columns(ev)
-                self.pink_store.append([seq, src, sig, mass])
+                fg = self._pink_row_color(ev)
+                self.pink_store.append([seq, src, sig, mass, fg, bool(fg)])
 
         if ph == "TURN_SEALED":
             if not self._pending_events or (self.sealed_count % 25 == 0):
@@ -1805,12 +2209,27 @@ class CausticWindow(Gtk.ApplicationWindow):
                 return aut + "\n\n" + diff_txt + "\n\n" + raw
         return raw
 
+    def _populate_inspectors_for_seq(self, seq: int, *, side: str) -> None:
+        ev = self.session.get_event(seq)
+        if ev is None:
+            ev = next((e for e in reversed(self.events) if int(e.get("seq", 0)) == seq), None)
+        iid = str(ev.get("item_id") or ev.get("case_id") or "").strip() if ev else ""
+        info = self.live_hud.autopsy_item(iid) if iid else None
+        diff_rows = self.live_hud.item_diff(iid) if iid else []
+        if side == "blue":
+            self.blue_inspector.set_event(ev, autopsy_info=info)
+            self.blue_comparer.set_diff(iid, diff_rows, autopsy_info=info)
+        else:
+            self.pink_inspector.set_event(ev, autopsy_info=info)
+            self.pink_comparer.set_diff(iid, diff_rows, autopsy_info=info)
+
     def _on_blue_selected(self, sel: Gtk.TreeSelection) -> None:
         model, it = sel.get_selected()
         if it is None or self._syncing:
             return
         seq = int(model[it][0])
         self.blue_detail.get_buffer().set_text(self._format_lazy_event(seq))
+        self._populate_inspectors_for_seq(seq, side="blue")
         self._lock_to(seq)
         self._publish_selection(seq)
         self._select_in(self.pink_tree, self._active_pink_model(), seq)
@@ -1821,6 +2240,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             return
         seq = int(model[it][0])
         self.pink_detail.get_buffer().set_text(self._format_lazy_event(seq))
+        self._populate_inspectors_for_seq(seq, side="pink")
         self._select_in(self.blue_tree, self._active_blue_model(), seq)
         self._lock_to(seq)
         self._publish_selection(seq)
@@ -1920,16 +2340,21 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.blue_store.clear()
         self.blue_tree_store.clear()
         self.pink_store.clear()
+        if hasattr(self, "flips_store"):
+            self.flips_store.clear()
         self.events.clear()
         self._pending_events.clear()
         self._canvas_state = new_canvas_state()
         self.live_hud.reset()
+        self._last_hud_probe_render = -1
+        self._flips_total_count = 0
         self._current_turn_iter = None
         self._turn_group_count = 0
         self._total_events_seen = 0
         self._total_pink_seen = 0
         self._pink_page_offset = None
         self._refresh_canvases([])
+        self._refresh_flips_tab(force=True)
         self._update_footers()
 
     def new_session(self) -> None:
@@ -2410,10 +2835,28 @@ class CausticWindow(Gtk.ApplicationWindow):
         """Scale the whole interface (85% to 200%) from Ubuntu's own UI font size; colors stay with the theme."""
         self._font_scale = round(max(0.85, min(2.0, float(scale))), 2)
         pt = self._base_pt * self._font_scale
+        panel_pt = max(8.0, round(pt * 0.88, 1))
+        btn_pt = max(7.5, round(pt * 0.84, 1))
+        meta_pt = max(7.5, round(pt * 0.80, 1))
         accent = system_accent_hex(self._gsettings) or self._theme_accent_hex() or "#2190a4"
         css = (
             "window, label, button, entry, treeview, combobox, checkbutton, expander, textview, tab, menuitem "
             f"{{ font-size: {pt:.1f}pt; }}\n"
+            ".panel-blue label, .panel-pink label, "
+            ".panel-blue treeview, .panel-pink treeview, "
+            ".panel-blue entry, .panel-pink entry, "
+            ".panel-blue expander, .panel-pink expander, "
+            ".panel-blue textview, .panel-pink textview "
+            f"{{ font-size: {panel_pt:.1f}pt; }}\n"
+            ".panel-blue button, .panel-pink button, "
+            ".panel-blue button label, .panel-pink button label, "
+            ".panel-blue combobox, .panel-pink combobox, "
+            ".panel-blue checkbutton, .panel-pink checkbutton "
+            f"{{ font-size: {btn_pt:.1f}pt; }}\n"
+            ".panel-blue .burp-kv-key, .panel-pink .burp-kv-key, "
+            ".panel-blue .burp-status-bar label, .panel-pink .burp-status-bar label, "
+            ".panel-blue .burp-mini-btn label, .panel-pink .burp-mini-btn label "
+            f"{{ font-size: {meta_pt:.1f}pt; }}\n"
             f"*:focus {{ outline-style: solid; outline-width: 2px; outline-offset: 2px; outline-color: {accent}; }}\n"
         )
         self._scale_provider.load_from_data(css.encode("utf-8"))
