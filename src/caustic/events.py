@@ -27,6 +27,66 @@ from .storage import SessionSQLiteStore, recover_truncated_jsonl
 GENESIS_SHA384 = "0" * 96
 
 
+BLUE_ROW_PHASES: tuple[str, ...] = (
+    "NOTE",
+    "PROMPT_DISPATCHED", "PROPRIOCEPTION_FRAME", "SCOUT_START", "SCOUT_DISTRIBUTION", "ROUTER_DECISION",
+    "HALBWACHS_STEP", "F9_WAKEUP_TRIGGERED", "TURN_SEALED", "RUN_CANCELLED", "RUN_ERROR",
+    "ZOE_OBSERVE", "BENCH_ITEM", "BENCH_SUMMARY", "TAINT_PROXY_EVENT",
+    "CLAIM_AUDIT", "TAINT_ANALYSIS", "ENTROPY_PROBE", "CODE_WITNESS", "PROOF_VERIFIED",
+    "PREREGISTRATION_LOCK", "SESSION_COMPARE", "TAU_SWEEP", "STRESS_SUMMARY",
+    "ZOE_ASSIST", "SISTER_COUNCIL",
+    "FRONTIER_CHECKPOINT_DIFF", "FRONTIER_REDTEAM_AUDIT", "FRONTIER_TOOL_TAINT",
+    "FRONTIER_COT_AUDIT", "FRONTIER_WHITEBOX_INGEST",
+    "SMALL_MODEL_TOOL_PROBE", "EMBEDDING_MRL_AUDIT", "MICRO_LADDER_AUDIT",
+    "SESSION_ABSORBED", "COPROCESSOR_ZOE_ESCALATED", "COPROCESSOR_LIVE_FIXED",
+    "RESEARCH_FINDING", "LIVE_PROBE_BLUE",
+)
+
+PINK_ROW_PHASES: tuple[str, ...] = (
+    "SCOUT_TOKEN", "BASELINE_TOKEN", "TARGET_TOKEN", "SCOUT_DISTRIBUTION", "PROPRIOCEPTION_FRAME",
+    "SMALL_MODEL_PINK_LOGPROBS", "EMBEDDING_PINK_MRL", "MICRO_LADDER_PINK",
+    "COPROCESSOR_TRAIN_STEP", "LIVE_PROBE_PINK",
+)
+
+_PINK_ONLY_PHASES: frozenset[str] = frozenset({
+    "SCOUT_TOKEN", "BASELINE_TOKEN", "TARGET_TOKEN",
+    "SMALL_MODEL_PINK_LOGPROBS", "EMBEDDING_PINK_MRL", "MICRO_LADDER_PINK",
+    "COPROCESSOR_TRAIN_STEP", "LIVE_PROBE_PINK",
+})
+
+
+def should_show_in_blue(ev: Mapping[str, Any]) -> bool:
+    """True when an event should render in the Blue tomography log (GTK3 and Qt6)."""
+    ph = str(ev.get("phase", ""))
+    st = str(ev.get("stream", "")).strip().lower()
+    if st in ("blue", "both"):
+        return True
+    if st == "pink" or ph in _PINK_ONLY_PHASES:
+        return False
+    if ph in BLUE_ROW_PHASES or ph.startswith("FRONTIER_"):
+        return True
+    return bool(
+        ev.get("message")
+        or ev.get("a_tau") is not None
+        or ev.get("phi4") is not None
+        or ev.get("phi_4") is not None
+        or ev.get("metrics")
+    )
+
+
+def should_show_in_pink(ev: Mapping[str, Any]) -> bool:
+    """True when an event should render in the Pink raw stochastic stream (GTK3 and Qt6)."""
+    ph = str(ev.get("phase", ""))
+    st = str(ev.get("stream", "")).strip().lower()
+    if st in ("pink", "both"):
+        return True
+    if ph in PINK_ROW_PHASES:
+        return True
+    if ev.get("top_logprobs"):
+        return True
+    return False
+
+
 def get_caustic_data_dir() -> Path:
     override = os.environ.get("CAUSTIC_DATA_DIR")
     if override:
@@ -211,6 +271,80 @@ class CausticSession:
     def list_findings(self) -> list[dict[str, Any]]:
         """Return all pinned RESEARCH_FINDING events in this session."""
         return [ev for ev in self.load_events() if ev.get("phase") == "RESEARCH_FINDING"]
+
+    def stream_probe(
+        self,
+        *,
+        model: str,
+        item_id: str,
+        pred: str,
+        simplex: Mapping[str, float] | None = None,
+        a_tau: int | None = None,
+        phi4: float | None = None,
+        tau: float = 0.12,
+        domain: str = "probe",
+        action: str | None = None,
+        gold: str | None = None,
+        correct: bool | None = None,
+        p1: float | None = None,
+        latency_ms: float | None = None,
+        message: str = "",
+        extra: Mapping[str, Any] | None = None,
+    ) -> tuple[dict[str, Any], dict[str, Any]]:
+        """Emit one paired Pink (raw stochastic) + Blue (tomography/optics) probe into GEM live."""
+        probs = {str(k): round(float(v), 6) for k, v in (simplex or {}).items()}
+        vec = sorted((max(0.0, v) for v in probs.values()), reverse=True)
+        if p1 is None and vec:
+            p1 = round(vec[0], 6)
+        if a_tau is None and vec:
+            a_tau = sum(1 for v in vec if v > float(tau))
+        if phi4 is None and vec:
+            m4 = sum(v ** 4 for v in vec)
+            phi4 = round((m4 ** 0.25) if m4 > 0 else 0.0, 6)
+        act = str(action or ("GATHER_MORE" if (a_tau is not None and int(a_tau) >= 2) else "ANSWER"))
+        pink_ev: dict[str, Any] = {
+            "phase": "LIVE_PROBE_PINK",
+            "stream": "pink",
+            "paired_blue": True,
+            "model": str(model),
+            "item_id": str(item_id),
+            "pred": str(pred),
+            "a_tau": int(a_tau) if a_tau is not None else None,
+            "phi_4": round(float(phi4), 4) if phi4 is not None else None,
+            "phi4": round(float(phi4), 4) if phi4 is not None else None,
+            "p1": round(float(p1), 4) if p1 is not None else None,
+            "simplex": probs,
+        }
+        blue_ev: dict[str, Any] = {
+            "phase": "ZOE_OBSERVE",
+            "stream": "blue",
+            "domain": str(domain),
+            "model": str(model),
+            "item_id": str(item_id),
+            "pred": str(pred),
+            "a_tau": int(a_tau) if a_tau is not None else None,
+            "phi4": round(float(phi4), 4) if phi4 is not None else None,
+            "phi_4": round(float(phi4), 4) if phi4 is not None else None,
+            "tau": float(tau),
+            "action": act,
+            "simplex": probs,
+        }
+        if gold is not None:
+            pink_ev["gold"] = str(gold)
+            blue_ev["gold"] = str(gold)
+        if correct is not None:
+            pink_ev["correct"] = bool(correct)
+            blue_ev["correct"] = bool(correct)
+        if latency_ms is not None:
+            pink_ev["latency_ms"] = round(float(latency_ms), 1)
+        if message:
+            blue_ev["message"] = str(message)
+        if extra:
+            for k, v in extra.items():
+                pink_ev.setdefault(str(k), v)
+                blue_ev.setdefault(str(k), v)
+        stored = self.append_many([pink_ev, blue_ev])
+        return stored[0], stored[1]
 
     def checkpoint_backup(self, max_backups: int = 3) -> dict[str, Any]:
         self.store.sync_from_jsonl(self.events_path)

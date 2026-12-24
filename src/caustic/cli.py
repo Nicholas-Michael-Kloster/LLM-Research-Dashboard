@@ -187,6 +187,8 @@ def cmd_emit(args: argparse.Namespace) -> int:
     """Append one hash-chained event so any native agent or script can push data into the window live."""
     session = resolve_active_session(args.session)
     body: dict[str, Any] = {"phase": args.phase.upper()}
+    if getattr(args, "stream", None):
+        body["stream"] = args.stream
     if args.model:
         body["model"] = args.model
     if args.message:
@@ -199,6 +201,41 @@ def cmd_emit(args: argparse.Namespace) -> int:
             body.setdefault(k, v)
     stored = session.append(body)
     print(json.dumps(stored, ensure_ascii=True, default=str) if args.json else f"emitted seq {stored['seq']} {stored['phase']} {stored['event_sha384'][:24]}...")
+    return 0
+
+
+def cmd_probe(args: argparse.Namespace) -> int:
+    """Emit a paired Pink + Blue + Optics live probe event into the active GEM window."""
+    session = resolve_active_session(args.session)
+    simplex = json.loads(args.simplex) if args.simplex else None
+    if simplex is not None and not isinstance(simplex, dict):
+        raise SystemExit("--simplex must be a JSON object mapping labels to probabilities")
+    correct = None
+    if args.gold is not None:
+        correct = str(args.pred).strip().upper() == str(args.gold).strip().upper()
+    pink_ev, blue_ev = session.stream_probe(
+        model=args.model,
+        item_id=args.item_id,
+        pred=args.pred,
+        simplex=simplex,
+        a_tau=args.a_tau,
+        phi4=args.phi4,
+        tau=args.tau,
+        domain=args.domain,
+        action=args.action,
+        gold=args.gold,
+        correct=correct,
+        message=args.message or "",
+    )
+    out = {"pink": pink_ev, "blue": blue_ev}
+    if args.json:
+        print(json.dumps(out, ensure_ascii=True, default=str))
+    else:
+        print(
+            f"streamed probe seq {pink_ev['seq']}/{blue_ev['seq']} "
+            f"{args.model} {args.item_id}={args.pred} "
+            f"A_tau={blue_ev.get('a_tau')} Phi_4={blue_ev.get('phi4')} ({blue_ev.get('action')})"
+        )
     return 0
 
 
@@ -1123,11 +1160,26 @@ def build_parser() -> argparse.ArgumentParser:
     st.add_argument("--json", action="store_true")
     em = sub.add_parser("emit", help="Append one event to the live session ledger.")
     em.add_argument("--phase", required=True)
+    em.add_argument("--stream", choices=["blue", "pink", "both"], help="Target pane(s) for live rendering.")
     em.add_argument("--model")
     em.add_argument("--message")
     em.add_argument("--data", help="JSON object of extra fields.")
     em.add_argument("--session")
     em.add_argument("--json", action="store_true")
+    pr = sub.add_parser("probe", help="Stream a paired Pink + Blue + Optics probe into the live GEM window.")
+    pr.add_argument("--model", required=True)
+    pr.add_argument("--item-id", required=True)
+    pr.add_argument("--pred", required=True)
+    pr.add_argument("--gold")
+    pr.add_argument("--simplex", help="JSON object of option/token probabilities, e.g. '{\"A\":0.85,\"B\":0.15}'.")
+    pr.add_argument("--a-tau", type=int)
+    pr.add_argument("--phi4", type=float)
+    pr.add_argument("--tau", type=float, default=0.12)
+    pr.add_argument("--domain", default="probe")
+    pr.add_argument("--action")
+    pr.add_argument("--message")
+    pr.add_argument("--session")
+    pr.add_argument("--json", action="store_true")
     m = sub.add_parser("models", help="Model Rack: list, search Hugging Face, pull.")
     m.add_argument("action", choices=["list", "search", "pull"])
     m.add_argument("arg", nargs="?")
@@ -1457,6 +1509,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "demo": cmd_demo,
         "state": cmd_state,
         "emit": cmd_emit,
+        "probe": cmd_probe,
         "models": cmd_models,
         "install-desktop": cmd_install_desktop,
         "gateway": cmd_gateway,

@@ -217,7 +217,11 @@ public partial class MainWindow : Window
         string q = (BlueSearchBox.Text ?? "").Trim().ToLowerInvariant();
         string phase = (BluePhaseCombo.SelectedItem as ComboBoxItem)?.Content?.ToString() ?? "All";
         _blueItems.Clear();
-        foreach (var ev in _allEvents.Where(e => GemCatalog.BluePhases.Contains(e.Phase)).TakeLast(5000))
+        foreach (var ev in _allEvents.Where(e =>
+            GemCatalog.BluePhases.Contains(e.Phase)
+            || e.Phase.StartsWith("FRONTIER_", StringComparison.Ordinal)
+            || (!GemCatalog.PinkOnlyPhases.Contains(e.Phase) && !string.IsNullOrEmpty(e.Metrics))
+        ).TakeLast(5000))
         {
             if (phase != "All" && !ev.Phase.StartsWith(phase, StringComparison.Ordinal)) continue;
             if (!string.IsNullOrEmpty(q) &&

@@ -25,7 +25,14 @@ except ImportError:
 from zoe_mode.providers import DEMO_PRESETS
 from zoe_mode.steer import BlackBoxSteerer
 
-from .events import CausticSession, list_sessions
+from .events import (
+    BLUE_ROW_PHASES,
+    PINK_ROW_PHASES,
+    CausticSession,
+    list_sessions,
+    should_show_in_blue,
+    should_show_in_pink,
+)
 from .gateway import CausticGatewayServer
 from .models_hub import discover_model_catalog, search_huggingface_models
 from .optics_canvas import derive_canvas_state, new_canvas_state, update_canvas_state
@@ -66,15 +73,8 @@ PANEL_BAR_HEX = {"blue": "#1D4ED8", "black": "#111827", "pink": "#EC4899"}
 ICONS_DIR = Path(__file__).resolve().parent / "icons"
 NODE_ICONS_DIR = ICONS_DIR / "nodes"
 
-BLUE_PHASES = {
-    "PROMPT_DISPATCHED", "PROPRIOCEPTION_FRAME", "SCOUT_START", "SCOUT_DISTRIBUTION",
-    "ROUTER_DECISION", "HALBWACHS_STEP", "F9_WAKEUP_TRIGGERED", "TURN_SEALED",
-    "RUN_CANCELLED", "RUN_ERROR", "ZOE_OBSERVE", "BENCH_ITEM", "BENCH_SUMMARY",
-    "TAINT_PROXY_EVENT", "CLAIM_AUDIT", "TAINT_ANALYSIS", "ENTROPY_PROBE",
-    "CODE_WITNESS", "PROOF_VERIFIED", "PREREGISTRATION_LOCK", "SESSION_COMPARE",
-    "TAU_SWEEP", "STRESS_SUMMARY", "ZOE_ASSIST", "SISTER_COUNCIL",
-}
-PINK_PHASES = {"SCOUT_TOKEN", "BASELINE_TOKEN", "TARGET_TOKEN", "SCOUT_DISTRIBUTION", "PROPRIOCEPTION_FRAME"}
+BLUE_PHASES = set(BLUE_ROW_PHASES)
+PINK_PHASES = set(PINK_ROW_PHASES)
 
 PHASE_ICON_MAP = {
     "TURN_GROUP": "ct_node_bullet",
@@ -142,14 +142,48 @@ def _blue_summary(ev: dict[str, Any]) -> tuple[str, str, str]:
     if ph == "HALBWACHS_STEP":
         return "kernel", f"{ev.get('input_symbol')} -> {ev.get('output')}", str(ev.get("quotient_state", ""))
     if ph == "ZOE_OBSERVE":
-        return f"zoe/{ev.get('domain', 'action')}", f"A_tau={ev.get('a_tau')} Phi_4={ev.get('phi4')}", str(ev.get("action", ""))
+        p4 = ev.get("phi4") if ev.get("phi4") is not None else ev.get("phi_4")
+        p4_s = f"{float(p4):.3f}" if isinstance(p4, (int, float)) else "n/a"
+        return f"zoe/{ev.get('domain', 'action')}", f"A_tau={ev.get('a_tau')} Phi_4={p4_s}", str(ev.get("action", ""))
     if ph == "TURN_SEALED":
         return "target", f"sha384={_short(ev.get('receipt_sha384'), 14)}", "sealed"
     if ph == "ZOE_ASSIST":
         return _short(ev.get("backend_spec", "zoe"), 20), f"lead={ev.get('lead_sister')}", str(ev.get("route_mode", ""))
     if ph == "SISTER_COUNCIL":
         return "9-sisters", f"{ev.get('lead')}|{ev.get('support')}|{ev.get('verifier')}", "0-tok"
-    return _short(ev.get("spec") or ev.get("model") or ev.get("target") or "", 20), _short(ev.get("mode") or ev.get("suite") or ev.get("message") or "", 28), ph.lower()
+    if ph == "RESEARCH_FINDING":
+        return f"pin/{ev.get('author', 'agent')}", _short(ev.get("title", ""), 30), str(ev.get("severity", "finding"))
+    if ph == "NOTE":
+        return _short(ev.get("model") or "note", 20), _short(ev.get("message") or "", 34), "note"
+    if ph.startswith("FRONTIER_"):
+        m = ev.get("metrics") or {}
+        return ph.replace("FRONTIER_", "").lower(), _short(ev.get("message", ""), 30), str(m.get("verdict", "audited"))
+    return _short(ev.get("spec") or ev.get("model") or ev.get("target") or "", 20), _short(ev.get("message") or ev.get("mode") or ev.get("suite") or "", 30), str(ev.get("action") or ev.get("status") or ph.lower())
+
+
+def _pink_summary(ev: dict[str, Any]) -> tuple[str, str, str]:
+    ph = str(ev.get("phase", ""))
+    if ph in ("MICRO_LADDER_PINK", "LIVE_PROBE_PINK"):
+        src = _short(ev.get("model", "probe"), 20)
+        p4 = ev.get("phi_4") if ev.get("phi_4") is not None else ev.get("phi4")
+        p4_s = f"{float(p4):.2f}" if isinstance(p4, (int, float)) else "n/a"
+        tag = ("OK" if ev.get("correct") else "MISS") if ev.get("correct") is not None else "LIVE"
+        return src, _short(f"{ev.get('item_id', '')}={ev.get('pred', '')}", 24), f"{tag} A={ev.get('a_tau')} Phi4={p4_s}"
+    if ph == "SMALL_MODEL_PINK_LOGPROBS":
+        return _short(ev.get("model", "small"), 20), _short(f"{ev.get('case_id')} tok={ev.get('selected_token')!r}", 24), f"p1={float(ev.get('top1_prob', 0.0)):.3f} A={ev.get('a_tau')}"
+    if ph == "SCOUT_DISTRIBUTION":
+        sp = ev.get("simplex") or {}
+        top = sorted(sp.items(), key=lambda kv: -float(kv[1]))[:3]
+        return _short(ev.get("spec", ""), 20), "distribution", " ".join(f"{k}:{float(v):.2f}" for k, v in top) or "n/a"
+    src = _short(ev.get("model") or ev.get("spec") or ph, 20)
+    sig = _short(f"{ev.get('item_id')}={ev.get('pred')}" if ev.get("item_id") else ph.lower(), 24)
+    sp = ev.get("simplex")
+    if isinstance(sp, dict) and sp:
+        top = sorted(sp.items(), key=lambda kv: -float(kv[1]))[:3]
+        mass = " ".join(f"{k}:{float(v):.2f}" for k, v in top)
+    else:
+        mass = _short(ev.get("delta") or ev.get("message") or "", 40)
+    return src, sig, mass
 
 
 class CollapsibleDrawer(QtWidgets.QWidget):
@@ -847,7 +881,7 @@ class GemQtWindow(QtWidgets.QMainWindow):
             self._seen_seqs.add(seq)
             update_canvas_state(self._canvas_state, ev)
             ph = str(ev.get("phase", ""))
-            if ph in BLUE_PHASES:
+            if should_show_in_blue(ev):
                 model, metrics, status = _blue_summary(ev)
                 item = QtWidgets.QTreeWidgetItem([str(seq), ph, model, metrics, status])
                 item.setIcon(0, _node_qicon(ph))
@@ -859,13 +893,14 @@ class GemQtWindow(QtWidgets.QMainWindow):
                     self.blue_tree.addTopLevelItem(item)
                 while self.blue_tree.topLevelItemCount() > MAX_BLUE_ROWS:
                     self.blue_tree.takeTopLevelItem(0)
-            if ph in PINK_PHASES:
+            if should_show_in_pink(ev):
                 r = self.pink_table.rowCount()
                 if r >= MAX_PINK_ROWS:
                     self.pink_table.removeRow(0)
                     r = self.pink_table.rowCount()
                 self.pink_table.insertRow(r)
-                vals = (str(seq), _short(ev.get("spec") or ph, 20), ph.lower(), _short(ev.get("delta") or ev.get("simplex") or "", 40))
+                p_src, p_sig, p_mass = _pink_summary(ev)
+                vals = (str(seq), p_src, p_sig, p_mass)
                 for c, val in enumerate(vals):
                     self.pink_table.setItem(r, c, QtWidgets.QTableWidgetItem(val))
         if evs:

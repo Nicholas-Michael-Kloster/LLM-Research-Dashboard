@@ -52,27 +52,42 @@ def new_canvas_state() -> dict[str, Any]:
 MAX_TRAJECTORY_POINTS = 256
 
 
+def _ev_phi4(ev: Mapping[str, Any]) -> float | None:
+    val = ev.get("phi4")
+    if val is None:
+        val = ev.get("phi_4")
+    if isinstance(val, (int, float)):
+        return float(val)
+    return None
+
+
+def _push_trajectory(st: dict[str, Any], value: float) -> None:
+    st["trajectory"].append(float(value))
+    if len(st["trajectory"]) > MAX_TRAJECTORY_POINTS:
+        del st["trajectory"][:-MAX_TRAJECTORY_POINTS]
+
+
 def update_canvas_state(st: dict[str, Any], ev: Mapping[str, Any]) -> dict[str, Any]:
     """Advance canvas state by one event in O(1) time. Pure mutation of `st`."""
     ph = ev.get("phase")
+    p4_any = _ev_phi4(ev)
     if ph == "SCOUT_DISTRIBUTION":
         if ev.get("simplex"):
-            st["simplex"] = dict(ev["simplex"])
+            st["simplex"] = {str(k): float(v) for k, v in ev["simplex"].items()}
         if ev.get("a_tau") is not None:
-            st["trajectory"].append(float(ev["a_tau"]))
-            if len(st["trajectory"]) > MAX_TRAJECTORY_POINTS:
-                del st["trajectory"][:-MAX_TRAJECTORY_POINTS]
+            st["a_tau"] = int(ev["a_tau"])
+            _push_trajectory(st, float(ev["a_tau"]))
+        if p4_any is not None:
+            st["phi4"] = p4_any
     elif ph == "ROUTER_DECISION":
         if ev.get("slate_distribution"):
             st["simplex"] = {str(k): float(v) for k, v in ev["slate_distribution"].items()}
         st["vpin"] = ev.get("vpin_toxicity_score")
         st["a_tau"] = ev.get("a_tau")
-        st["phi4"] = ev.get("phi4")
+        st["phi4"] = p4_any
         st["trade_action"] = ev.get("trade_action")
         if ev.get("a_tau") is not None:
-            st["trajectory"].append(float(ev["a_tau"]))
-            if len(st["trajectory"]) > MAX_TRAJECTORY_POINTS:
-                del st["trajectory"][:-MAX_TRAJECTORY_POINTS]
+            _push_trajectory(st, float(ev["a_tau"]))
     elif ph == "HALBWACHS_STEP":
         st["halbwachs"] = ev.get("quotient_state") or st["halbwachs"]
         st["last_input"] = ev.get("input_symbol")
@@ -83,11 +98,9 @@ def update_canvas_state(st: dict[str, Any], ev: Mapping[str, Any]) -> dict[str, 
             st["simplex"] = {str(k): float(v) for k, v in ev["simplex"].items()}
         if ev.get("a_tau") is not None:
             st["a_tau"] = int(ev["a_tau"])
-            st["trajectory"].append(float(ev["a_tau"]))
-            if len(st["trajectory"]) > MAX_TRAJECTORY_POINTS:
-                del st["trajectory"][:-MAX_TRAJECTORY_POINTS]
-        if ev.get("phi4") is not None:
-            st["phi4"] = float(ev["phi4"])
+            _push_trajectory(st, float(ev["a_tau"]))
+        if p4_any is not None:
+            st["phi4"] = p4_any
         if ev.get("tau") is not None:
             st["tau_min"] = float(ev["tau"])
         act = str(ev.get("action") or "")
@@ -96,9 +109,9 @@ def update_canvas_state(st: dict[str, Any], ev: Mapping[str, Any]) -> dict[str, 
             st["last_input"] = f"observe:{act.lower()}"
             if act == "ABSTAIN":
                 st["halbwachs"] = "C2_CONTAINED"
-            elif act == "GATHER_MORE":
+            elif act in ("GATHER_MORE", "STEER_ESCALATE"):
                 st["halbwachs"] = "C1_ESCALATED"
-            elif act == "ANSWER":
+            elif act in ("ANSWER", "NO_TRADE"):
                 st["halbwachs"] = "C0_READY"
     elif ph == "TAINT_ANALYSIS":
         if ev.get("quarantine_triggered"):
@@ -174,6 +187,28 @@ def update_canvas_state(st: dict[str, Any], ev: Mapping[str, Any]) -> dict[str, 
         if ev.get("after_phi_4") is not None:
             st["phi4"] = float(ev["after_phi_4"])
         st["trade_action"] = f"FIXED->{ev.get('after_tool', '')}"
+    elif ph in ("LIVE_PROBE_PINK", "LIVE_PROBE_BLUE", "MICRO_LADDER_PINK") or (
+        ev.get("simplex") or ev.get("a_tau") is not None or p4_any is not None
+    ):
+        if isinstance(ev.get("simplex"), Mapping) and ev["simplex"]:
+            st["simplex"] = {str(k): float(v) for k, v in ev["simplex"].items()}
+        if ev.get("a_tau") is not None:
+            st["a_tau"] = int(ev["a_tau"])
+            if not (ph == "LIVE_PROBE_PINK" and ev.get("paired_blue")):
+                _push_trajectory(st, float(ev["a_tau"]))
+        if p4_any is not None:
+            st["phi4"] = p4_any
+        if ev.get("tau") is not None:
+            st["tau_min"] = float(ev["tau"])
+        act = str(ev.get("action") or ev.get("gate_action") or "")
+        if act:
+            st["trade_action"] = act
+            if act == "ABSTAIN":
+                st["halbwachs"] = "C2_CONTAINED"
+            elif act in ("GATHER_MORE", "STEER_ESCALATE"):
+                st["halbwachs"] = "C1_ESCALATED"
+            elif act in ("ANSWER", "NO_TRADE"):
+                st["halbwachs"] = "C0_READY"
     return st
 
 

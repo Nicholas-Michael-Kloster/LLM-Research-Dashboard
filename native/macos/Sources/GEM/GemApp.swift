@@ -3,12 +3,24 @@ import Foundation
 import SwiftUI
 
 private let BLUE_PHASES: Set<String> = [
+    "NOTE",
     "PROMPT_DISPATCHED", "PROPRIOCEPTION_FRAME", "SCOUT_START", "SCOUT_DISTRIBUTION",
     "ROUTER_DECISION", "HALBWACHS_STEP", "F9_WAKEUP_TRIGGERED", "TURN_SEALED",
-    "ZOE_OBSERVE", "BENCHMARK_SUMMARY", "TAINT_PROXY_EVENT", "CLAIM_AUDIT",
+    "RUN_CANCELLED", "RUN_ERROR",
+    "ZOE_OBSERVE", "BENCH_ITEM", "BENCH_SUMMARY", "BENCHMARK_SUMMARY", "TAINT_PROXY_EVENT", "CLAIM_AUDIT",
     "TAINT_ANALYSIS", "ENTROPY_PROBE", "CODE_WITNESS", "PROOF_VERIFIED",
     "STRESS_SUMMARY", "PREREGISTRATION_LOCK", "SESSION_COMPARE", "TAU_SWEEP",
     "ZOE_ASSIST", "SISTER_COUNCIL", "OPTIMIZATION_REPORT",
+    "FRONTIER_CHECKPOINT_DIFF", "FRONTIER_REDTEAM_AUDIT", "FRONTIER_TOOL_TAINT",
+    "FRONTIER_COT_AUDIT", "FRONTIER_WHITEBOX_INGEST",
+    "SMALL_MODEL_TOOL_PROBE", "EMBEDDING_MRL_AUDIT", "MICRO_LADDER_AUDIT",
+    "SESSION_ABSORBED", "COPROCESSOR_ZOE_ESCALATED", "COPROCESSOR_LIVE_FIXED",
+    "RESEARCH_FINDING", "LIVE_PROBE_BLUE",
+]
+private let PINK_ONLY_PHASES: Set<String> = [
+    "SCOUT_TOKEN", "BASELINE_TOKEN", "TARGET_TOKEN",
+    "SMALL_MODEL_PINK_LOGPROBS", "EMBEDDING_PINK_MRL", "MICRO_LADDER_PINK",
+    "COPROCESSOR_TRAIN_STEP", "LIVE_PROBE_PINK",
 ]
 
 public final class GemViewModel: ObservableObject {
@@ -114,7 +126,11 @@ public final class GemViewModel: ObservableObject {
     }
 
     public var filteredBlueEvents: [GemEvent] {
-        let base = events.filter { BLUE_PHASES.contains($0.phase) }
+        let base = events.filter {
+            BLUE_PHASES.contains($0.phase)
+                || $0.phase.hasPrefix("FRONTIER_")
+                || (!PINK_ONLY_PHASES.contains($0.phase) && !$0.metrics.isEmpty)
+        }
         return base.filter { ev in
             if phaseFilter != "All" && !ev.phase.hasPrefix(phaseFilter) {
                 return false
