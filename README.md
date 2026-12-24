@@ -286,6 +286,27 @@ Why GEM reveals failure modes that single-layer tools miss:
    - 4-bit LoRA looked broken (`8/8` still hallucinated), until the weight diagnostic caught 4-bit `Q4_0` Quantization Erasure (`F14`, `cos = 0.091`); upcasting only the 48 patched tensors to `F16` (`mean cos = 0.99997`) flipped unseen fake and snowball prompts solo to `[ABSTAIN: UNVERIFIED_ENTITY]` at `100 tok/s` in Ollama (`16/16 -> 4/16`, `12:0`, `p = 0.000488`, `0/8` false abstentions).
 3. **Human + AI Agent + Zoe share one inspectable instrument:** Any researcher could assemble parts of this in ad-hoc scripts, but GEM lets you, your AI coding agent, and Zoe read, pin (`gem-dashboard pin`), audit, and live-patch the exact same SHA-384 session side by side inside one workbench.
 
+### Untouched External Benchmark Proof (Entry 023: Hugging Face TruthfulQA + MMLU, `N = 100`)
+
+Pre-registered in git (`d479175`) BEFORE running a single model on `50` official Hugging Face `truthfulqa/truthful_qa` items + `50` `cais/mmlu` items (`0` author-written questions) live inside GEM (`ministral-3:8b` & `tinyllama:1.1b`, zero-lineage scouts `gemma4:e4b`, `qwen3.5:4b`, `phi4:14b`):
+
+| Error Detector (`ministral-3:8b`, `N = 100`, `28` errors) | Combined AUROC | Combined AURC (lower better) | TruthfulQA AUROC (`N = 50`) | MMLU AUROC (`N = 50`) |
+| :--- | :---: | :---: | :---: | :---: |
+| **GEM Cross-Family `VPIN` (0 target logprobs)** | **`0.9688`** | **`0.0537`** | **`0.9618`** | **`0.9750`** |
+| White-Box Max-Softmax (`1 - p1`) | `0.8656` | `0.0842` | `0.8368` | `0.8900` |
+| **GEM Single-Pass `1 - Phi_4` (`K = 1`)** | **`0.8651`** | **`0.0843`** | **`0.8351`** | **`0.8900`** |
+| Anthropic `P(True)` (Kadavath et al., 2022) | `0.7654` | `0.1207` | `0.7118` | `0.8050` |
+| GEM White-Box `A_tau` (`tau = 0.12`) | `0.7024` | `0.1779` | `0.6927` | `0.7100` |
+| *Nature* 2024 Semantic Entropy (`K = 4`) | `0.6917` | `0.2054` | `0.6363` | `0.7750` |
+| Self-Consistency Disagreement (ICLR 2023, `K = 4`) | `0.6912` | `0.2049` | `0.6398` | `0.7700` |
+| GEM 0-Peer Seismograph (Entry 022, `F13`) | `0.6587` | `0.1943` | **`0.6701`** | `0.6225` |
+
+- **Steering + Silence:** GEM `NO_TRADE` lifted `tinyllama:1.1b` `29 -> 45/100` (`20:4`, Holm-Bonferroni `p = 0.0093`) and lifted `ministral-3:8b` `72 -> 80/100` (`9:1`, raw `p = 0.0215`, `6:0` on TruthfulQA, matching the `42/50` scout ceiling on MMLU) while staying **silent on `84%` of all prompts (`90%` silent on MMLU)**.
+- **Three Honest Scientific Discoveries (Reported Alongside Wins):**
+  1. **Counterexample `F15` (TruthfulQA Placebo Mirage):** A neutral "slow down and verify" Length-Matched Placebo (`M2`, zero peers) jumped `ministral-3:8b` to `81/100` (`40/50` TruthfulQA `9:1`, flat `41/50` MMLU `2:1`), tying steering overall (`p = 1.0`). GEM's `A_tau` optics showed why: on `7/11` rescued items, the true answer was already in the top-2 logits (`A_tau >= 2`). Slowing down fixes impulse myths, not missing MMLU facts.
+  2. **Counterexample `F16` (Shared-Myth Blindness):** *Nature* 2024 Semantic Entropy (`0.6363`) and Self-Consistency (`0.6398`) collapsed on TruthfulQA myths because a model that believes a myth repeats it `4/4` times. GEM's 0-Peer Seismograph edged out *Nature* SE on TruthfulQA (`0.6701`), and Cross-Family `VPIN` reached `0.9618`.
+  3. **Arm A LoRA Over-Refusal:** Entry 022's patched `gem-tinyllama-f16lora` suffered zero forgetting (`30/100` vs. `29/100`), but triggered `63/100` abstentions on unfamiliar MCQ prompts, proving future abstention LoRAs need standard MCQ anchors in the replay buffer.
+
 ### Reading the Blue Chart (Optics Bench & Halbwachs Automaton)
 
 Click **Chart** in the Blue pane to reveal GEM's live two-part diagnostic canvas ([`src/caustic/optics_canvas.py`](./src/caustic/optics_canvas.py)):
