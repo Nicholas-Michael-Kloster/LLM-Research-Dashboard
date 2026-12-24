@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "llm-research-dashboard"
-version = "2.0.0"
+version = "2.1.0"
 description = "GEM (Graphics Environment Manager): native Linux GTK3, macOS Swift, and Windows C# WPF LLM Research Dashboard for black-box steering, refraction optics, and Halbwachs verification"
 readme = "README.md"
 license = {text = "GPL-3.0-or-later"}
@@ -41,7 +41,7 @@ caustic-gui = "caustic.gtk_app:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-caustic = ["icons/*.svg", "icons/*.png", "icons/*.ico", "icons/*.icns", "icons/nodes/*.svg"]
+caustic = ["icons/*.svg", "icons/*.png", "icons/*.ico", "icons/*.icns", "icons/nodes/*.svg", "data/*.npz"]
 
 [project.urls]
 Homepage = "https://www.nuclide-research.com/"

@@ -2,7 +2,7 @@ import CryptoKit
 import Foundation
 import SQLite3
 
-let GEM_VERSION = "2.0.0"
+let GEM_VERSION = "2.1.0"
 let GENESIS_SHA384 = String(repeating: "0", count: 96)
 private let SQLITE_TRANSIENT = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
 

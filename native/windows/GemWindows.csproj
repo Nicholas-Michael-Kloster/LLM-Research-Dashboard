@@ -7,7 +7,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>GEM</AssemblyName>
     <RootNamespace>GemWindows</RootNamespace>
-    <Version>2.0.0</Version>
+    <Version>2.1.0</Version>
     <Product>GEM: LLM Research Dashboard</Product>
     <Company>Nuclide Research</Company>
     <ApplicationIcon>..\..\src\caustic\icons\gem-icon.ico</ApplicationIcon>

@@ -1,7 +1,7 @@
 [Setup]
 AppId={{8C92F8E3-4E29-4C4C-9C8B-5D490F0A4425}
 AppName=GEM: LLM Research Dashboard
-AppVersion=2.0.0
+AppVersion=2.1.0
 AppPublisher=Nuclide Research
 AppPublisherURL=https://www.nuclide-research.com/
 AppSupportURL=https://github.com/Nicholas-Michael-Kloster/LLM-Research-Dashboard

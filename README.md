@@ -2,18 +2,18 @@
 
 Standard LLM tools hide intermediate dispersion until a response finishes and split black-box interpretability, behavioral tomography, conformal steering, AI auditing, red-teaming, and formal runtime verification across disconnected scripts. **GEM (Graphics Environment Manager)** is a native three-column desktop and CLI workbench for **Linux (GTK3)**, **Apple macOS (1.0 MB Universal Swift)**, and **Windows (C# .NET 8 WPF + ConPTY)** that streams every scout token, top-k logprob, ABLATION taint quarantine event, Frontier Lab audit receipt, and optional white-box layer trace into one SHA-384 hash-chained SQLite WAL ledger while enforcing `measurement != evidence != belief update != action` and a synchronous `pre` delay on feedback.
 
-> **Companion Research Archive:** GEM is the standalone desktop and CLI workbench for [**`Operational-Metacognition-Research`** (`v2.6.0`)](https://github.com/Nicholas-Michael-Kloster/Operational-Metacognition-Research), which holds the complete pre-registered empirical evidence (`16` open-weight models across `9` vendors, `4` closed-cloud endpoints, `81:0` cross-vendor transfer, `32:2` closed-cloud steering, `52` zero-residual SymPy proofs, `19`-milestone [`TIMELINE.md`](https://github.com/Nicholas-Michael-Kloster/Operational-Metacognition-Research/blob/main/TIMELINE.md), `50` raw session screenshots, `7` screencasts, and Counterexamples `F1` to `F9`). The standalone paper and 19-proof verification packet live at [**`conformal-llm-routing`**](https://github.com/Nicholas-Michael-Kloster/conformal-llm-routing).
+> **Companion Research Archive:** GEM is the standalone desktop and CLI workbench for [**`Operational-Metacognition-Research`** (`v2.7.0`)](https://github.com/Nicholas-Michael-Kloster/Operational-Metacognition-Research), which holds the complete pre-registered empirical evidence (`16` open-weight models across `9` vendors, `4` closed-cloud endpoints, `81:0` cross-vendor transfer, `32:2` closed-cloud steering, `52` zero-residual SymPy proofs, `22`-milestone [`TIMELINE.md`](https://github.com/Nicholas-Michael-Kloster/Operational-Metacognition-Research/blob/main/TIMELINE.md), `50` raw session screenshots, `10` screencasts, and Counterexamples `F1` to `F12`). The standalone paper and 19-proof verification packet live at [**`conformal-llm-routing`**](https://github.com/Nicholas-Michael-Kloster/conformal-llm-routing).
 
 ## Download or hand off to your AI agent
 
 ### 1. Click to download (Native Linux, macOS Swift, and Windows C# WPF)
 
-| Platform | Direct Native Installer / Package (`v2.0.0`) | One-Line Verified Install |
+| Platform | Direct Native Installer / Package (`v2.1.0`) | One-Line Verified Install |
 | :--- | :--- | :--- |
-| **Linux (Ubuntu / Debian, GTK3)** | [**Download `.deb`**](https://github.com/Nicholas-Michael-Kloster/LLM-Research-Dashboard/releases/latest/download/llm-research-dashboard_2.0.0_all.deb) | `sudo apt install ./llm-research-dashboard_2.0.0_all.deb && gem-dashboard gui` |
+| **Linux (Ubuntu / Debian, GTK3)** | [**Download `.deb`**](https://github.com/Nicholas-Michael-Kloster/LLM-Research-Dashboard/releases/latest/download/llm-research-dashboard_2.1.0_all.deb) | `sudo apt install ./llm-research-dashboard_2.1.0_all.deb && gem-dashboard gui` |
 | **Apple macOS (Universal Swift)** | [**Download `.dmg`**](https://github.com/Nicholas-Michael-Kloster/LLM-Research-Dashboard/releases/latest/download/GEM-LLM-Research-Dashboard-macOS-Universal.dmg) | `curl -fsSL https://raw.githubusercontent.com/Nicholas-Michael-Kloster/LLM-Research-Dashboard/main/scripts/install_macos.sh \| bash` |
 | **Windows x64 (C# .NET 8 WPF)** | [**Download `.exe` Installer**](https://github.com/Nicholas-Michael-Kloster/LLM-Research-Dashboard/releases/latest/download/GEM-Setup-Windows-x64.exe) \| [Portable `.zip`](https://github.com/Nicholas-Michael-Kloster/LLM-Research-Dashboard/releases/latest/download/GEM-LLM-Research-Dashboard-Windows-x64.zip) | `irm https://raw.githubusercontent.com/Nicholas-Michael-Kloster/LLM-Research-Dashboard/main/scripts/install_windows.ps1 \| iex` |
-| **Python CLI & Proofs (All OS)** | [**Download `.whl`**](https://github.com/Nicholas-Michael-Kloster/LLM-Research-Dashboard/releases/latest/download/llm_research_dashboard-2.0.0-py3-none-any.whl) \| [Source `.tar.gz`](https://github.com/Nicholas-Michael-Kloster/LLM-Research-Dashboard/releases/latest/download/llm_research_dashboard-2.0.0.tar.gz) | `pip install llm_research_dashboard-2.0.0-py3-none-any.whl` |
+| **Python CLI & Proofs (All OS)** | [**Download `.whl`**](https://github.com/Nicholas-Michael-Kloster/LLM-Research-Dashboard/releases/latest/download/llm_research_dashboard-2.1.0-py3-none-any.whl) \| [Source `.tar.gz`](https://github.com/Nicholas-Michael-Kloster/LLM-Research-Dashboard/releases/latest/download/llm_research_dashboard-2.1.0.tar.gz) | `pip install llm_research_dashboard-2.1.0-py3-none-any.whl` |
 | **All Releases & Checksums** | [**Releases Page**](https://github.com/Nicholas-Michael-Kloster/LLM-Research-Dashboard/releases) \| [`SHA384SUMS.release.txt`](https://github.com/Nicholas-Michael-Kloster/LLM-Research-Dashboard/releases/latest/download/SHA384SUMS.release.txt) \| [`SHA256SUMS.release.txt`](https://github.com/Nicholas-Michael-Kloster/LLM-Research-Dashboard/releases/latest/download/SHA256SUMS.release.txt) | `sha384sum -c SHA384SUMS.release.txt` |
 
 ### 2. Copy and paste the Installation Prompt to your AI agent
@@ -180,7 +180,7 @@ Click the centered three-bar icon in the header bar to cycle all six column orde
 
 ## Interface screenshots (full investor spread)
 
-![GEM v2.0.0 three-column workspace with actively logged-in Antigravity CLI (agy) in Deep Crimson Ruby center terminal, Cairo Refraction Optics and Halbwachs 6->3 automaton, CherryTree Blue tree, Live Pink stream, and centered three-bar shuffle icon](./media/gem_three_column.png)
+![GEM v2.1.0 three-column workspace with actively logged-in Antigravity CLI (agy) in Deep Crimson Ruby center terminal, Cairo Refraction Optics and Halbwachs 6->3 automaton, CherryTree Blue tree, Live Pink stream, and centered three-bar shuffle icon](./media/gem_three_column.png)
 
 | Frontier AI Lab 5-Engine Suite (`A/B Diff`, `Red-Team`, `Tool Taint`, `CoT`, `White-Box`) | Operational Metacognition Research Lab, Stereo Claims, Blue `Details` Drawer & Live CLI |
 | :---: | :---: |
