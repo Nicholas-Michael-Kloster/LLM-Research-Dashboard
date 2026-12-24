@@ -34,6 +34,14 @@ _URL_PATTERN = r"(https?|ftp|file)://[^\s<>\"'\)\]]+"
 
 TERMINAL_SCHEMES: dict[str, tuple[str, str, tuple[str, ...]] | None] = {
     "System": None,
+    "Pure Black": (
+        "#eeeeec",
+        "#000000",
+        (
+            "#2e3436", "#cc0000", "#4e9a06", "#c4a000", "#3465a4", "#75507b", "#06989a", "#d3d7cf",
+            "#555753", "#ef2929", "#8ae234", "#fce94f", "#729fcf", "#ad7fa8", "#34e2e2", "#eeeeec",
+        ),
+    ),
     "Tango Dark": (
         "#d3d7cf",
         "#1e1e1e",

@@ -2,6 +2,8 @@
 
 Standard LLM tools hide intermediate dispersion until a response finishes and split black-box interpretability, behavioral tomography, conformal steering, AI auditing, red-teaming, and formal runtime verification across disconnected scripts. **GEM (Graphics Environment Manager)** is a native three-column desktop and CLI workbench for **Linux (GTK3)**, **Apple macOS (1.0 MB Universal Swift)**, and **Windows (C# .NET 8 WPF + ConPTY)** that streams every scout token, top-k logprob, ABLATION taint quarantine event, Frontier Lab audit receipt, and optional white-box layer trace into one SHA-384 hash-chained SQLite WAL ledger while enforcing `measurement != evidence != belief update != action` and a synchronous `pre` delay on feedback.
 
+> **Companion Research Archive:** GEM is the standalone desktop and CLI workbench for [**`Operational-Metacognition-Research`** (`v2.6.0`)](https://github.com/Nicholas-Michael-Kloster/Operational-Metacognition-Research), which holds the complete pre-registered empirical evidence (`16` open-weight models across `9` vendors, `4` closed-cloud endpoints, `81:0` cross-vendor transfer, `32:2` closed-cloud steering, `52` zero-residual SymPy proofs, `19`-milestone [`TIMELINE.md`](https://github.com/Nicholas-Michael-Kloster/Operational-Metacognition-Research/blob/main/TIMELINE.md), `50` raw session screenshots, `7` screencasts, and Counterexamples `F1` to `F9`). The standalone paper and 19-proof verification packet live at [**`conformal-llm-routing`**](https://github.com/Nicholas-Michael-Kloster/conformal-llm-routing).
+
 ## Download or hand off to your AI agent
 
 ### 1. Click to download (Native Linux, macOS Swift, and Windows C# WPF)
@@ -254,6 +256,14 @@ sha384sum -c SHA384SUMS.txt
 | Stress Tier 3 (`20,000`-row live GTK3 burst) | `27.185 ms` tick p95, `2000/2000` Pink cap, `5000/5000` Blue cap, `0.0 MB` RSS delta |
 | Stress Tier 4 (online OLS + EWMA + backpressure) | `0.0` residual error across slope, intercept, R^2, and forecast |
 | Bundled proofs & manifest | `14/14 PASS`, `sha384sum -c SHA384SUMS.txt` `100% OK` |
+
+## Companion repositories
+
+| Repository | Role |
+| :--- | :--- |
+| [**`Operational-Metacognition-Research`** (`v2.6.0`)](https://github.com/Nicholas-Michael-Kloster/Operational-Metacognition-Research) | Full empirical evidence archive, `52` zero-residual SymPy proofs, `231/231` offline tests, `19`-milestone [`TIMELINE.md`](https://github.com/Nicholas-Michael-Kloster/Operational-Metacognition-Research/blob/main/TIMELINE.md), `50` session screenshots, `7` screencasts, and Counterexamples `F1` to `F9` |
+| [**`conformal-llm-routing`** (`v1.4.0`)](https://github.com/Nicholas-Michael-Kloster/conformal-llm-routing) | Publication LaTeX manuscript (`paper.pdf`) and standalone 19-result SymPy proof packet |
+| [**`nuclide-research.com`**](https://www.nuclide-research.com/) | Public research portal, capability index, and release catalog |
 
 ## License
 

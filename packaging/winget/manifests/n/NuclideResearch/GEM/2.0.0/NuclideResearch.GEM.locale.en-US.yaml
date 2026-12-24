@@ -1,0 +1,19 @@
+PackageIdentifier: NuclideResearch.GEM
+PackageVersion: 2.0.0
+PackageLocale: en-US
+Publisher: Nuclide Research
+PublisherUrl: https://www.nuclide-research.com/
+PackageName: GEM: LLM Research Dashboard
+PackageUrl: https://github.com/Nicholas-Michael-Kloster/LLM-Research-Dashboard
+License: GPL-3.0-or-later
+LicenseUrl: https://github.com/Nicholas-Michael-Kloster/LLM-Research-Dashboard/blob/main/LICENSE
+ShortDescription: Native Windows C# WPF + ConPTY LLM research dashboard for black-box interpretability, behavioral tomography, Frontier AI Lab auditing, and Halbwachs verification.
+Tags:
+  - llm
+  - ai-safety
+  - ai-auditing
+  - research
+  - ollama
+  - sqlite
+ManifestType: defaultLocale
+ManifestVersion: 1.6.0
