@@ -62,7 +62,9 @@ class TestPlatformCompatAndIcons(unittest.TestCase):
                 self.assertFalse(win.blue_drawer.body.isVisible())
                 self.assertFalse(win.pink_drawer.body.isVisible())
                 dlg = QtModelSetupDialog(win)
-                self.assertEqual(dlg.tabs.count(), 4)
+                self.assertEqual(dlg.tabs.count(), 5)
+                self.assertEqual(dlg.kit_table.rowCount(), 3)
+                self.assertEqual(dlg.faq_table.rowCount(), 10)
                 dlg.close()
                 app.processEvents()
             finally:

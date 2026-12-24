@@ -60,6 +60,14 @@ from .zoe_bridge import (
     detect_zoe_llm,
     route_nine_sisters,
 )
+from .starter_kits import FAQ_PROMPTS, evaluate_starter_kits, get_faq_prompt
+from .optimizer import (
+    check_credentials_safety,
+    detect_gui_backends,
+    get_disk_free_gb,
+    recommend_starter_kit,
+    run_system_optimization,
+)
 
 DEMO_SCOUTS = ["demo/gemma4:e4b", "demo/qwen3-coder:30b", "demo/gpt-oss:20b"]
 
@@ -219,23 +227,34 @@ def cmd_gateway(args: argparse.Namespace) -> int:
 
 
 def cmd_doctor(args: argparse.Namespace) -> int:
+    import platform
+
     env = auto_detect_environment()
     steerer = BlackBoxSteerer()
-    gtk_ok = True
-    try:
-        import gi
-
-        gi.require_version("Gtk", "3.0")
-        from gi.repository import Gtk  # noqa: F401
-    except Exception:
-        gtk_ok = False
+    gui = detect_gui_backends()
+    ram_gb = get_available_ram_gb()
+    disk_gb = get_disk_free_gb()
+    creds = check_credentials_safety()
+    rec_kit = recommend_starter_kit(ram_gb, disk_gb)
+    zoe_st = detect_zoe_llm()
     report = {
         "caustic_version": CAUSTIC_VERSION,
-        "gtk3": gtk_ok,
+        "os": platform.system(),
+        "arch": platform.machine(),
+        "python_version": platform.python_version(),
+        "gui_backend": gui["gui_backend"],
+        "gui_ready": gui["gui_ready"],
+        "gtk3": gui["gtk3"],
+        "qt6": gui["qt6"],
+        "qt_binding": gui["qt_binding"],
         "ollama_online": env["ollama_online"],
         "ollama_models": len(env["ollama_models"]),
+        "zoe_llm_online": bool(zoe_st.get("online")),
         "providers_ready": env["providers_ready"],
-        "ram_available_gb": get_available_ram_gb(),
+        "ram_available_gb": ram_gb,
+        "disk_free_gb": disk_gb,
+        "recommended_kit": rec_kit["kit_id"],
+        "creds_file_perms_ok": creds["ok"],
         "models_dir": str(get_models_dir()),
         "halbwachs_all_safe": steerer.safety_proof["all_safe"],
         "bisimulation": f"{steerer.bisim['full_states']} -> {steerer.bisim['quotient_states']}",
@@ -246,8 +265,43 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         print(json.dumps(report, indent=2))
     else:
         for k, v in report.items():
-            print(f"{k:<20}: {v}")
-    return 0 if (gtk_ok and report["halbwachs_all_safe"]) else 1
+            print(f"{k:<22}: {v}")
+    ok = bool(gui["gui_ready"] and report["halbwachs_all_safe"] and creds["ok"])
+    return 0 if ok else 1
+
+
+def cmd_optimize(args: argparse.Namespace) -> int:
+    session = resolve_active_session(args.session)
+    report = run_system_optimization(
+        session,
+        stress_rows=args.stress_rows,
+        skip_stress=args.skip_stress,
+        apply_kit=args.apply_kit,
+        record_session=args.record_session,
+    )
+    if args.json:
+        print(json.dumps(report, indent=2, ensure_ascii=True, default=str))
+    else:
+        h = report["host"]
+        sq = report["sqlite_optimization"]
+        st = report["stress_verification"]
+        rk = report["recommended_kit"]
+        print(f"[optimize] all_ok={report['all_ok']} os={h['os']}/{h['arch']} gui={h['gui_backend']}")
+        print(f"  sqlite   : ok={sq['ok']} events={sq['ledger_events']} parity={sq['parity_ok']} backup={sq['backup_ok']}")
+        print(f"  creds    : ok={report['credentials_safety']['ok']} mode={report['credentials_safety']['mode']}")
+        print(f"  bytecode : ok={report['bytecode_warmup']['ok']}")
+        print(f"  kit_fit  : {rk['kit_id']} ({rk['ram_fit']}, ram={h['ram_available_gb']} GB, disk={h['disk_free_gb']} GB)")
+        if st.get("skipped"):
+            print("  stress   : skipped")
+        else:
+            print(
+                f"  stress   : passed={st['passed']} {st['events_per_sec']} ev/s "
+                f"lookup_p95={st['lookup_p95_ms']} ms crash_ok={st['crash_recovery_ok']} ols_err={st['ols_max_err']}"
+            )
+        if report["oversized_models"]:
+            print(f"  warnings : oversized local models for RAM: {', '.join(report['oversized_models'])}")
+        print(f"  receipt  : {report['receipt_sha384'][:32]}...")
+    return 0 if report["all_ok"] else 1
 
 
 def _load_json_or_file(raw: str) -> Any:
@@ -737,6 +791,36 @@ def cmd_setup(args: argparse.Namespace) -> int:
     return 1
 
 
+def cmd_guides(args: argparse.Namespace) -> int:
+    if args.kits:
+        kits = evaluate_starter_kits()
+        if args.json:
+            print(json.dumps(kits, indent=2, ensure_ascii=True))
+        else:
+            for k in kits:
+                print(f"[{k['ram_fit']:9s}] {k['id']}: {k['title']} -- {k['summary']}")
+        return 0
+    if args.id:
+        item = get_faq_prompt(args.id)
+        if item is None:
+            raise SystemExit(f"Unknown guide id '{args.id}'. Run `gem-dashboard guides` to list ids.")
+        if args.json:
+            print(json.dumps(item, indent=2, ensure_ascii=True))
+        else:
+            print(f"# {item['question']}\n\n{item['prompt']}")
+        return 0
+    if args.json:
+        print(json.dumps({"starter_kits": evaluate_starter_kits(), "faq_prompts": FAQ_PROMPTS}, indent=2, ensure_ascii=True))
+    else:
+        print("Starter Kits (run `gem-dashboard guides --kits` for details):")
+        for k in evaluate_starter_kits():
+            print(f"  - {k['id']} [{k['ram_fit']}]: {k['title']}")
+        print("\nPrompt-Powered FAQ (run `gem-dashboard guides --id <id>` to print a copyable prompt):")
+        for fp in FAQ_PROMPTS:
+            print(f"  - {fp['id']}: {fp['question']}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="gem-omr", description="GEM (Graphics Environment Manager): live optical bench for black-box LLM steering.")
     sub = ap.add_subparsers(dest="cmd")
@@ -970,7 +1054,20 @@ def build_parser() -> argparse.ArgumentParser:
     su.add_argument("--no-logprobs-probe", action="store_true")
     su.add_argument("--json", action="store_true")
 
-    x = sub.add_parser("doctor", help="Check environment, models, GTK and the Halbwachs kernel.")
+    gd = sub.add_parser("guides", help="List RAM-checked starter model kits and copy-paste AI agent FAQ prompts.")
+    gd.add_argument("--id", default="", help="Print one FAQ prompt by id.")
+    gd.add_argument("--kits", action="store_true", help="List RAM-checked starter model kits.")
+    gd.add_argument("--json", action="store_true")
+
+    op = sub.add_parser("optimize", help="Run SQLite WAL tuning, bytecode warmup, credential safety, kit fit, and bounded stress check.")
+    op.add_argument("--stress-rows", type=int, default=5000, help="Synthetic rows for bounded multi-writer verification (default: 5000).")
+    op.add_argument("--skip-stress", action="store_true", help="Skip bounded stress benchmark (WAL/bytecode/creds/fit only).")
+    op.add_argument("--apply-kit", action="store_true", help="Apply recommended target/scouts into the active session.")
+    op.add_argument("--record-session", action="store_true", help="Record an OPTIMIZATION_REPORT event into $GEM_SESSION.")
+    op.add_argument("--session")
+    op.add_argument("--json", action="store_true")
+
+    x = sub.add_parser("doctor", help="Check OS, GUI backend (GTK3/Qt6), models, credentials, and Halbwachs kernel.")
     x.add_argument("--json", action="store_true")
     return ap
 
@@ -1039,6 +1136,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         "zoe-ask": cmd_zoe_ask,
         "sisters": cmd_sisters,
         "setup": cmd_setup,
+        "guides": cmd_guides,
+        "optimize": cmd_optimize,
         "doctor": cmd_doctor,
     }[args.cmd](args)
 

@@ -15,8 +15,10 @@ from typing import Any, Callable
 import gi
 
 gi.require_version("Gtk", "3.0")
-from gi.repository import GLib, Gtk  # noqa: E402
+gi.require_version("Gdk", "3.0")
+from gi.repository import Gdk, GLib, Gtk  # noqa: E402
 
+from .models_hub import download_ollama_model
 from .setup_store import (
     OMR_METHOD_PRESETS,
     PROVIDER_LABELS,
@@ -28,6 +30,7 @@ from .setup_store import (
     remove_custom_model,
     test_model_connection,
 )
+from .starter_kits import FAQ_PROMPTS, evaluate_starter_kits
 
 
 class ModelSetupDialog(Gtk.Dialog):
@@ -41,14 +44,16 @@ class ModelSetupDialog(Gtk.Dialog):
         on_set_target: Callable[[str], None] | None = None,
         on_toggle_scout: Callable[[str], None] | None = None,
         on_apply_preset: Callable[[dict[str, Any]], None] | None = None,
+        on_send_to_terminal: Callable[[str], None] | None = None,
     ) -> None:
         super().__init__(title="GEM Model & Provider Setup", transient_for=parent, flags=0)
         self.add_button("Close", Gtk.ResponseType.CLOSE)
-        self.set_default_size(740, 520)
+        self.set_default_size(780, 560)
         self._on_models_changed = on_models_changed
         self._on_set_target = on_set_target
         self._on_toggle_scout = on_toggle_scout
         self._on_apply_preset = on_apply_preset
+        self._on_send_to_terminal = on_send_to_terminal
 
         area = self.get_content_area()
         area.set_border_width(8)
@@ -61,6 +66,7 @@ class ModelSetupDialog(Gtk.Dialog):
         self._build_add_tab()
         self._build_saved_tab()
         self._build_presets_tab()
+        self._build_starter_guides_tab()
 
         self.status_bar = Gtk.Label(label="Credentials are saved locally in ~/.config/caustic/custom_models.json (0600, never logged).", xalign=0)
         area.pack_start(self.status_bar, False, False, 0)
@@ -409,3 +415,114 @@ class ModelSetupDialog(Gtk.Dialog):
         if self._on_apply_preset is not None:
             self._on_apply_preset(preset)
         self.preset_status.set_text(f"Applied '{preset['title']}'. CLI equivalent: {preset['cli_command']}")
+
+    # -------------------------------------------------------- Tab 5: Starter Kits & Guides
+    def _build_starter_guides_tab(self) -> None:
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        box.set_border_width(8)
+
+        box.pack_start(Gtk.Label(label="Starter Model Kits (RAM-checked for this machine):", xalign=0), False, False, 0)
+        self._kits = evaluate_starter_kits()
+        # id, title, size, ram_fit, summary
+        self.kit_store = Gtk.ListStore(str, str, str, str, str)
+        for k in self._kits:
+            sz = "0 GB" if k["approx_gb"] <= 0 else f"~{k['approx_gb']} GB"
+            self.kit_store.append([k["id"], k["title"], sz, k["ram_fit"], k["summary"]])
+        self.kit_tree = Gtk.TreeView(model=self.kit_store)
+        for idx, title in ((1, "Starter Kit"), (2, "Disk"), (3, "RAM Fit"), (4, "What It Includes")):
+            col = Gtk.TreeViewColumn(title, Gtk.CellRendererText(), text=idx)
+            col.set_resizable(True)
+            self.kit_tree.append_column(col)
+        ksc = Gtk.ScrolledWindow()
+        ksc.set_min_content_height(110)
+        ksc.add(self.kit_tree)
+        box.pack_start(ksc, False, False, 0)
+
+        krow = Gtk.Box(spacing=6)
+        b_pull = Gtk.Button(label="Load / Pull Selected Kit")
+        b_pull.connect("clicked", lambda *_: self._load_or_pull_selected_kit())
+        krow.pack_start(b_pull, False, False, 0)
+        self.kit_status = Gtk.Label(label="Select a kit or copy any AI Agent walkthrough prompt below.", xalign=0)
+        self.kit_status.set_line_wrap(True)
+        krow.pack_start(self.kit_status, True, True, 0)
+        box.pack_start(krow, False, False, 0)
+
+        box.pack_start(Gtk.Label(label="Prompt-Powered FAQ (Copy into any AI agent or send to GEM terminal):", xalign=0), False, False, 0)
+        # id, question, prompt
+        self.faq_store = Gtk.ListStore(str, str, str)
+        for fp in FAQ_PROMPTS:
+            self.faq_store.append([fp["id"], fp["question"], fp["prompt"]])
+        self.faq_tree = Gtk.TreeView(model=self.faq_store)
+        col_q = Gtk.TreeViewColumn("Question / Walkthrough", Gtk.CellRendererText(), text=1)
+        col_q.set_resizable(True)
+        self.faq_tree.append_column(col_q)
+        fsc = Gtk.ScrolledWindow()
+        fsc.set_min_content_height(150)
+        fsc.add(self.faq_tree)
+        box.pack_start(fsc, True, True, 0)
+
+        frow = Gtk.Box(spacing=6)
+        b_copy = Gtk.Button(label="Copy Prompt")
+        b_copy.connect("clicked", lambda *_: self._copy_selected_faq())
+        b_send = Gtk.Button(label="Send Prompt to Terminal")
+        b_send.set_sensitive(self._on_send_to_terminal is not None)
+        b_send.connect("clicked", lambda *_: self._send_selected_faq())
+        frow.pack_start(b_copy, False, False, 0)
+        frow.pack_start(b_send, False, False, 0)
+        box.pack_start(frow, False, False, 0)
+
+        self.notebook.append_page(box, Gtk.Label(label="Starter Kits & Guides"))
+
+    def _load_or_pull_selected_kit(self) -> None:
+        model, it = self.kit_tree.get_selection().get_selected()
+        if it is None:
+            return
+        kid = str(model[it][0])
+        kit = next((k for k in self._kits if k["id"] == kid), None)
+        if not kit:
+            return
+        if not kit["ollama_tags"]:
+            if self._on_apply_preset is not None:
+                self._on_apply_preset({
+                    "preferred_target": kit["target"],
+                    "fallback_target": kit["target"],
+                    "preferred_scouts": kit["scouts"],
+                    "fallback_scouts": kit["scouts"],
+                })
+            self.kit_status.set_text(f"Loaded {kit['title']}. Run 'gem-dashboard demo' to start immediately.")
+            return
+        tags = list(kit["ollama_tags"])
+        self.kit_status.set_text(f"Pulling {len(tags)} Ollama models in background: {', '.join(tags)}...")
+
+        def work() -> None:
+            ok_tags: list[str] = []
+            for tag in tags:
+                GLib.idle_add(self.kit_status.set_text, f"Pulling ollama/{tag}...")
+                try:
+                    res = download_ollama_model(tag)
+                    if res.get("ok"):
+                        ok_tags.append(tag)
+                except Exception as exc:
+                    GLib.idle_add(self.kit_status.set_text, f"Ollama pull failed on {tag}: {str(exc)[:100]}")
+                    return
+            GLib.idle_add(self.kit_status.set_text, f"Ready: pulled {', '.join(ok_tags)}.")
+            if self._on_models_changed is not None:
+                GLib.idle_add(self._on_models_changed)
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _copy_selected_faq(self) -> None:
+        model, it = self.faq_tree.get_selection().get_selected()
+        if it is None:
+            return
+        prompt_text = str(model[it][2])
+        Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD).set_text(prompt_text, -1)
+        self.kit_status.set_text(f"Copied prompt '{model[it][1]}' to clipboard.")
+
+    def _send_selected_faq(self) -> None:
+        model, it = self.faq_tree.get_selection().get_selected()
+        if it is None or self._on_send_to_terminal is None:
+            return
+        fid = str(model[it][0])
+        self._on_send_to_terminal(f"gem-dashboard guides --id {fid}")
+        self.kit_status.set_text(f"Sent walkthrough '{fid}' to active terminal.")

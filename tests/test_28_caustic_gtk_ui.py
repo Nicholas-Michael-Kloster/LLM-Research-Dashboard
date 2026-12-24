@@ -240,9 +240,9 @@ class TestWindow(unittest.TestCase):
             seen = []
             for _ in range(6):
                 order = win.shuffle_panel_order()
-                pump(timeout=0.15, until=lambda: False)
-                seen.append(order)
                 panels = {"blue": win.left_blue, "black": win.center_console, "pink": win.right_pink}
+                pump(until=lambda p=panels: all(w.get_allocated_width() > 10 for w in p.values()), timeout=1.0)
+                seen.append(order)
                 self.assertEqual((win.pane_a.get_child1(), win.pane_b.get_child1(), win.pane_b.get_child2()), tuple(panels[k] for k in order))
                 for w in panels.values():
                     self.assertGreater(w.get_allocated_width(), 10)

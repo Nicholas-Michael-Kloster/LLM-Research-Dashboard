@@ -233,10 +233,77 @@ class TestZoeAndSetup(unittest.TestCase):
 
         dlg = ModelSetupDialog(None)
         try:
-            self.assertEqual(dlg.notebook.get_n_pages(), 4)
+            self.assertEqual(dlg.notebook.get_n_pages(), 5)
             self.assertGreaterEqual(len(dlg.preset_store), 4)
+            self.assertEqual(len(dlg.kit_store), 3)
+            self.assertEqual(len(dlg.faq_store), 10)
         finally:
             dlg.destroy()
+
+    def test_starter_kits_and_faq_prompts_clean(self) -> None:
+        from caustic.starter_kits import (
+            FAQ_PROMPTS,
+            INSTALL_SAFETY_OPTIMIZE_PROMPT,
+            evaluate_starter_kits,
+            get_faq_prompt,
+        )
+
+        kits = evaluate_starter_kits()
+        self.assertEqual(len(kits), 3)
+        self.assertEqual(len(FAQ_PROMPTS), 10)
+        self.assertEqual(FAQ_PROMPTS[0]["id"], "install_safety_optimize")
+        self.assertIn("gem-dashboard optimize", INSTALL_SAFETY_OPTIMIZE_PROMPT)
+        self.assertIn("SHA384SUMS.txt", INSTALL_SAFETY_OPTIMIZE_PROMPT)
+        for fp in FAQ_PROMPTS:
+            self.assertNotIn("\u2014", fp["prompt"])
+            self.assertNotIn("\u2014", fp["question"])
+            self.assertIsNotNone(get_faq_prompt(fp["id"]))
+
+        repo_root = Path(__file__).resolve().parent.parent
+        ip_text = (repo_root / "INSTALL_PROMPT.md").read_text(encoding="utf-8")
+        self.assertIn("SHA384SUMS.txt", ip_text)
+        self.assertIn("gem-dashboard optimize", ip_text)
+        self.assertIn("gem-dashboard code-check", ip_text)
+        self.assertNotIn("\u2014", ip_text)
+
+    def test_optimizer_and_cross_platform_doctor(self) -> None:
+        from caustic.optimizer import (
+            check_credentials_safety,
+            detect_gui_backends,
+            recommend_starter_kit,
+            run_system_optimization,
+        )
+
+        gui = detect_gui_backends()
+        self.assertIn(gui["gui_backend"], ("gtk3", "qt6", "none"))
+        creds = check_credentials_safety()
+        self.assertTrue(creds["ok"])
+        self.assertEqual(recommend_starter_kit(4.0, 5.0)["kit_id"], "kit_instant_offline")
+        self.assertEqual(recommend_starter_kit(12.0, 15.0)["kit_id"], "kit_compact_laptop")
+        self.assertEqual(recommend_starter_kit(32.0, 50.0)["kit_id"], "kit_full_omr")
+
+        sess = CausticSession(session_dir=Path(self._tmp.name) / "opt_sess")
+        try:
+            sess.append({"phase": "ROUTER_DECISION", "trade_action": "NO_TRADE", "a_tau": 1})
+            rep = run_system_optimization(
+                sess,
+                stress_rows=400,
+                skip_stress=False,
+                apply_kit=True,
+                record_session=True,
+            )
+            self.assertTrue(rep["all_ok"])
+            self.assertTrue(rep["sqlite_optimization"]["ok"])
+            self.assertTrue(rep["credentials_safety"]["ok"])
+            self.assertTrue(rep["bytecode_warmup"]["ok"])
+            self.assertTrue(rep["stress_verification"]["passed"])
+            self.assertLess(rep["stress_verification"]["ols_max_err"], 1e-9)
+            self.assertTrue(rep["applied_kit_to_session"])
+            ok, n = sess.verify_chain()
+            self.assertTrue(ok)
+            self.assertGreaterEqual(n, 2)
+        finally:
+            sess.close()
 
 
 if __name__ == "__main__":

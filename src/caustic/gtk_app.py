@@ -1747,6 +1747,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             on_set_target=self._set_target_spec,
             on_toggle_scout=self._toggle_scout_spec,
             on_apply_preset=self._apply_omr_preset,
+            on_send_to_terminal=self.run_in_cli,
         )
         dlg.run()
         dlg.destroy()

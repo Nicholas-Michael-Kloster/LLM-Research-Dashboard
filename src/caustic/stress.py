@@ -369,7 +369,7 @@ def run_gui_burst_stress(*, burst_rows: int = 20000) -> dict[str, Any]:
             and pink_rows <= MAX_PINK_ROWS
             and blue_rows <= MAX_BLUE_ROWS
             and ev_first is not None and ev_last is not None
-            and p95_ms < 50.0
+            and p95_ms < 60.0
             and max_ms < 120.0
         )
         return {

@@ -14,26 +14,27 @@ Standard LLM tools hide intermediate dispersion until a response finishes and sp
 | **Python (All OS)** | [**Download `.whl`**](https://github.com/Nicholas-Michael-Kloster/LLM-Research-Dashboard/releases/latest/download/llm_research_dashboard-1.3.0-py3-none-any.whl) \| [Source `.tar.gz`](https://github.com/Nicholas-Michael-Kloster/LLM-Research-Dashboard/releases/latest/download/llm_research_dashboard-1.3.0.tar.gz) | `pip install llm_research_dashboard-1.3.0-py3-none-any.whl` (add `[desktop]` for Qt6 on Windows/macOS) |
 | **All Releases & Checksums** | [**Releases Page**](https://github.com/Nicholas-Michael-Kloster/LLM-Research-Dashboard/releases) \| [`SHA384SUMS.release.txt`](https://github.com/Nicholas-Michael-Kloster/LLM-Research-Dashboard/releases/latest/download/SHA384SUMS.release.txt) | `sha384sum -c SHA384SUMS.release.txt` |
 
-### 2. Copy and paste one prompt to your AI agent
+### 2. Copy and paste the Installation Prompt to your AI agent
 
-Paste this single block into **Claude Code**, **Gemini CLI**, **Codex**, **Antigravity**, or **Kimi** (standalone sheet in [`AGENT_QUICKSTART.md`](AGENT_QUICKSTART.md)):
+Paste this single block into **Claude Code**, **Gemini CLI**, **Codex**, **Antigravity**, **Kimi**, or **Cursor** so your AI agent downloads everything, verifies `SHA384SUMS.txt`, pulls a RAM-matched 3-family starter kit, runs all safety/security/proof tests, and executes `gem-dashboard optimize` (standalone sheets in [`INSTALL_PROMPT.md`](INSTALL_PROMPT.md) and [`AGENT_QUICKSTART.md`](AGENT_QUICKSTART.md)):
 
 ```text
-Set up and verify GEM (LLM Research Dashboard) from https://github.com/Nicholas-Michael-Kloster/LLM-Research-Dashboard on this machine:
+Install, verify, safety-test, and optimize GEM (LLM Research Dashboard) from https://github.com/Nicholas-Michael-Kloster/LLM-Research-Dashboard on this machine. Follow every step in order, do not skip failed checks, do not invent metrics, and never commit API keys or secrets into git.
 
-1. Clone the repository and install it (Linux: `pip install -e .`; Windows/macOS GUI: `pip install -e ".[desktop]"`).
-2. Run `gem-dashboard doctor`, `gem-dashboard demo`, and `gem-dashboard proofs --all`, and confirm every check passes.
-3. Run `gem-dashboard setup status --json` to detect local Ollama models, local Zoe LLM (:8088), or configured API keys.
-4. Run a reproducible verification pass in a fresh session:
-   - `gem-dashboard preregister --name agent_verify --suite hard300 --tau 0.12`
-   - `gem-dashboard sisters "verify multi-model steering and taint firewall" --record-session`
-   - `gem-dashboard observe --options '{"A":0.55,"B":0.35,"C":0.08,"D":0.02}' --tau 0.12`
-   - `gem-dashboard proxy --self-test --session-taint`
-   - `gem-dashboard claims --text "Water boils at 100 C at sea level. The Velox-914 theorem proves P equals NP." --peer-texts '["Water boils at 100 C at sea level. No Velox-914 theorem exists."]'`
-   - If local Ollama models are installed, run one live `gem-dashboard steer --mode mcq` probe with 3 distinct scout families; otherwise use the offline replay demo.
-   - Run `gem-dashboard zoe-ask "Summarize the verified event count, chain status, and models measured without inventing any numbers."`
-   - Run `gem-dashboard sweep --record-session`, `gem-dashboard stats`, `gem-dashboard bundle --out gem_verify_bundle.tar.gz`, and `gem-dashboard audit gem_verify_bundle.tar.gz`.
-5. Report ONLY exact measured outputs, audit status, and how to launch the desktop window (`gem-dashboard gui`).
+1. Preflight: Detect OS (Linux/Windows/macOS), Python (>= 3.10), available RAM, free disk, GPU/CPU, and Ollama (http://127.0.0.1:11434). Confirm before using elevated system package managers.
+2. Download, Verify & Install: Clone the repository, verify every tracked file against `SHA384SUMS.txt` (`sha384sum -c SHA384SUMS.txt` on Linux/macOS or a Python `hashlib.sha384` check on Windows), then install (`pip install -e .` + `gem-dashboard install-desktop` on Linux; `pip install -e ".[desktop]"` on Windows/macOS).
+3. Hardware-Matched Starter Models: Run `gem-dashboard guides --kits --json` and `gem-dashboard doctor --json`. If Ollama is running and RAM/disk fit, pull the recommended 3-family starter kit (`Full OMR ~15 GB` for >=16 GB RAM/20 GB disk, `Compact Laptop ~6.5 GB` for >=8 GB RAM/10 GB disk, or `Zero-Download Replay 0 GB`), and confirm via `gem-dashboard setup status --json`.
+4. Full Safety, Security & Mathematical Verification:
+   - Confirm `gem-dashboard doctor --json` exits 0 (`halbwachs_all_safe=true`, `creds_file_perms_ok=true`, `gui_ready=true`).
+   - Run `PYTHONPATH=src QT_QPA_PLATFORM=offscreen python3 -m unittest discover -s tests -q`.
+   - Run headless GUI self-test (`gem-dashboard gui --self-test` on Linux; `QT_QPA_PLATFORM=offscreen gem-dashboard gui --backend qt --self-test` on Windows/macOS).
+   - Run `gem-dashboard proofs --all`, `gem-dashboard preregister --name install_safety_verify --suite hard300 --tau 0.12`, `gem-dashboard demo`, `gem-dashboard proxy --self-test --session-taint`, and `gem-dashboard claims --text "Water boils at 100 C at sea level. The Velox-914 theorem proves P equals NP." --peer-texts '["Water boils at 100 C at sea level. No Velox-914 theorem exists."]'`.
+   - Verify AST code safety: pass `gem-dashboard code-check --fn add --code "def add(a, b): return a + b" --tests '[{"args":[2,3],"expected":5}]'` and confirm unsafe import blocking (`ast_ok=False`) on `gem-dashboard code-check --fn bad --code "import os\ndef bad(): return os.getcwd()" --tests '[{"args":[],"expected":""}]'`.
+   - Export and cold-audit: `gem-dashboard bundle --out gem_install_verify_bundle.tar.gz && gem-dashboard audit gem_install_verify_bundle.tar.gz`.
+5. System & Session Optimizations:
+   - Run `gem-dashboard optimize --apply-kit --record-session --json` (SQLite WAL `PRAGMA optimize` + truncate checkpoint + rotating backup, bytecode warmup, RAM/kit fit, and bounded multi-writer + crash-recovery + OLS stress check).
+   - Run `gem-dashboard zoe-ask "Summarize the verified event count, SHA-384 chain status, and models measured without inventing any numbers."` (add `--offline` if no local model is running) and confirm clean `git status`.
+6. Report ONLY exact measured outputs, audit status, optimizer throughput/latency, and how to launch the desktop window (`gem-dashboard gui`).
 ```
 
 ### 3. Three-line source quickstart
@@ -43,6 +44,110 @@ git clone https://github.com/Nicholas-Michael-Kloster/LLM-Research-Dashboard.git
 pip install -e .                 # Windows/macOS desktop GUI: pip install -e ".[desktop]"
 gem-dashboard doctor && gem-dashboard demo && gem-dashboard gui
 ```
+
+## Prompt-powered FAQ (copy into any AI agent)
+
+New to GEM or multi-model steering? Click any question below, copy the prompt inside, and paste it into **Claude**, **Gemini**, **ChatGPT**, **Codex**, **Kimi**, or **Antigravity** (even before installing GEM). Your AI agent will inspect your machine, download and safety-test GEM, walk you through starter models, or explain the math step by step. All 10 prompts are also built directly into **GEM (`Model Rack -> + Setup / Add... -> Starter Kits & Guides`)** and `gem-dashboard guides`.
+
+<details>
+<summary><strong>0. Full Installation Prompt: download everything, run safety tests, and optimize GEM</strong></summary>
+
+Copy the full 6-phase agent installation prompt directly from [`INSTALL_PROMPT.md`](INSTALL_PROMPT.md) (or run `gem-dashboard guides --id install_safety_optimize`), or paste the compact version in Section 2 above.
+</details>
+
+<details>
+<summary><strong>1. What is GEM (LLM Research Dashboard) and why would I use it?</strong></summary>
+
+```text
+Read https://github.com/Nicholas-Michael-Kloster/LLM-Research-Dashboard and explain GEM (LLM Research Dashboard) to me in plain English before I install it. Cover: (1) what problem it solves compared to normal chat UIs, (2) what the Blue, Black, and Pink columns do, (3) how Zoe's Operational Metacognition equations, ABLATION's taint firewall, and open-weight scouts fit together, and (4) what GEM explicitly does NOT claim to do. Keep it concrete and jargon-free.
+```
+</details>
+
+<details>
+<summary><strong>2. Which starter models fit my computer (OS, RAM, GPU)?</strong></summary>
+
+```text
+Inspect my computer's OS, available RAM, disk space, and GPU/CPU. Then map my hardware to one of GEM's three starter kits from https://github.com/Nicholas-Michael-Kloster/LLM-Research-Dashboard: (a) Zero-Download Instant Replay (0 GB), (b) Compact 3-Family Laptop Kit (~6.5 GB: gemma4:e2b, qwen3.5:4b, granite4:3b), or (c) Full OMR Research Kit (~15 GB: gemma4:e2b, qwen3.5:4b, nemotron-3-nano:4b steering ministral-3:8b). Tell me the exact install command for my OS and whether Ollama is already running.
+```
+</details>
+
+<details>
+<summary><strong>3. How do I install Ollama and pull a free 3-family starter kit into GEM?</strong></summary>
+
+```text
+Walk me step by step through setting up local open-weight models for GEM (LLM Research Dashboard):
+1. Check if Ollama is installed and reachable at http://127.0.0.1:11434; if not, give me the official install step for my OS.
+2. Pull the Compact 3-Family Laptop Kit (`ollama pull gemma4:e2b`, `ollama pull qwen3.5:4b`, `ollama pull granite4:3b`).
+3. Run `gem-dashboard setup status --json` and `gem-dashboard doctor` to confirm GEM sees all three models.
+4. Explain why using 3 distinct vendor families matters instead of 3 sizes from the same model family.
+```
+</details>
+
+<details>
+<summary><strong>4. Walk me through my very first experiment with zero API keys</strong></summary>
+
+```text
+Guide me through my first GEM experiment using zero API keys and zero model downloads:
+1. Run `gem-dashboard demo` inside my active session.
+2. Explain what happened in each of the 5 offline demos (F9 wake-up, 81:0 cross-vendor rescue, 3-family stereo fake-entity trap, code boundary witness, and conformal NO_TRADE silence).
+3. Run `gem-dashboard stats` and `gem-dashboard audit` on the session and explain how to read the output.
+```
+</details>
+
+<details>
+<summary><strong>5. Explain the 3 columns, the Optics chart, and the Halbwachs 6->3 diagram</strong></summary>
+
+```text
+Explain how to read GEM's live three-column interface while we run one test turn:
+- Blue column (CherryTree log, A_tau, Phi_4, OLS trendline, and the Halbwachs C0_READY -> C1_ESCALATED -> C2_CONTAINED automaton),
+- Black column (multi-tab native terminal sharing $GEM_SESSION),
+- Pink column (live scout tokens, top-k logprobs, Model Rack, Research Lab, and collapsed Details drawer).
+Also explain why pre(state) delays proprioception by one turn instead of feeding live tokens back into the same turn.
+```
+</details>
+
+<details>
+<summary><strong>6. How do I connect my own API key (Gemini, OpenAI, DeepSeek, Anthropic) or a local .gguf / vLLM server?</strong></summary>
+
+```text
+Walk me through adding my own model endpoint into GEM without putting secrets into git or session logs:
+1. Show how to use the GUI (`Model Rack -> + Setup / Add...` or terminal menu `Model & Provider Setup...`) and the CLI equivalent (`gem-dashboard setup add` and `gem-dashboard setup test`).
+2. Explain how GEM stores credentials locally (`0600` in `~/.config/caustic/custom_models.json` on Linux/macOS or `%APPDATA%\GEM\custom_models.json` on Windows) and redacts keys in logs and bundles.
+3. Verify reachability and `top_logprobs` support with `gem-dashboard setup test`.
+```
+</details>
+
+<details>
+<summary><strong>7. How do I catch fake citations and multi-turn hallucination snowballs?</strong></summary>
+
+```text
+Demonstrate GEM's ABLATION reverse-engineering defenses on a live example:
+1. Run `gem-dashboard proxy --self-test --session-taint` and explain how Cooper-Harvey-Kennedy dominator CLR taint and online ACI stop a Turn 1 error from poisoning Turn 2 and Turn 3.
+2. Run `gem-dashboard claims --text "Water boils at 100 C at sea level. The Velox-914 theorem proves P equals NP." --peer-texts '["Water boils at 100 C at sea level. No Velox-914 theorem exists."]'` and explain why refutation-aware 3-family stereo beats asking a single model "Are you sure?".
+```
+</details>
+
+<details>
+<summary><strong>8. How do I run a pre-registered A/B experiment and export a verifiable bundle?</strong></summary>
+
+```text
+Walk me through a publication-grade reproducible experiment in GEM:
+1. Lock thresholds and dataset SHA-384 beforehand with `gem-dashboard preregister --name my_study --suite hard300 --tau 0.12`.
+2. Show how to run a benchmark or custom CSV/JSONL (`gem-dashboard bench` or `gem-dashboard eval --dry-run`), run a zero-cost `gem-dashboard sweep`, and compare two sessions with `gem-dashboard compare` (exact McNemar, BCa 95% CIs, Holm, LaTeX).
+3. Export a self-contained archive with `gem-dashboard bundle` and cold-verify it with `gem-dashboard audit`.
+```
+</details>
+
+<details>
+<summary><strong>9. How do I ask Zoe (or my own model) to audit a session without making up numbers?</strong></summary>
+
+```text
+Show me how to use GEM's Portable Zoe Research Partner and 0-token 9-Sister council on my current session:
+1. Run `gem-dashboard zoe-status` and `gem-dashboard sisters "audit chain integrity and latency" --record-session`.
+2. Run `gem-dashboard zoe-ask "Summarize the verified event count, SHA-384 chain status, and models measured without inventing any numbers."` (using `--offline` if no local model is running, or `--model ollama/<tag>` to use my own loaded model).
+3. Explain how GEM enforces anti-elaboration grounding from SQLite WAL facts.
+```
+</details>
 
 ## Architecture and symbols
 
@@ -111,14 +216,14 @@ Every mechanism in GEM was tested against real local and closed-cloud inference;
 | Command | Purpose |
 | :--- | :--- |
 | `gem-dashboard gui [--backend auto\|gtk\|qt] [--session DIR] [--demo] [--self-test]` | Launch desktop workbench (GTK3 on Linux, Qt6 on Windows/macOS) |
-| `gem-dashboard setup status \| add \| test \| remove [--provider ...]` | Inspect providers, save models (`0600`), test latency and `top_logprobs` |
+| `gem-dashboard setup status \| add \| test \| remove` / `guides [--id ID \| --kits]` | Inspect/save models (`0600`), test `top_logprobs`, or print starter kits and FAQ prompts |
 | `gem-dashboard demo` / `steer "<prompt>" --target SPEC --scouts A,B --stream` | Run 5 offline replay demos or live multi-model steering |
 | `gem-dashboard zoe-status` / `zoe-ask "<question>" [--model SPEC] [--offline]` | Check `:8088` or ask Zoe grounded strictly in session SQLite/SHA-384 facts |
 | `gem-dashboard sisters "<task>" [--record-session]` | Route a task across the 9-Sister Honeycomb council at 0 cloud tokens |
 | `gem-dashboard observe` / `bench` / `eval` / `proxy` / `claims` / `taint` / `entropy` / `code-check` / `proofs` | Run all bundled Operational Metacognition and ABLATION instruments |
 | `gem-dashboard preregister` / `compare` / `sweep` / `stats` / `export-csv` / `bundle` / `audit` | Pre-register protocols, compare A/B sessions, sweep `tau`, export CSV/bundles, cold-audit |
-| `gem-dashboard stress [--rows 50000] [--writers 4] [--gui-burst 20000]` | Run 4-tier concurrency, crash-recovery, GUI burst, and OLS verification |
-| `gem-dashboard models list\|search\|pull` / `gateway` / `state` / `emit` / `install-desktop` / `doctor` / `zoe-mode` | Model Rack, loopback OpenAI gateway (`:8790`), CLI bridge, desktop icon, diagnostics |
+| `gem-dashboard stress [--rows 50000] [--writers 4] [--gui-burst 20000]` / `optimize` | Run 4-tier stress verification or SQLite WAL, bytecode, credential safety, and RAM-fit optimization |
+| `gem-dashboard models list\|search\|pull` / `gateway` / `state` / `emit` / `install-desktop` / `doctor` / `zoe-mode` | Model Rack, loopback OpenAI gateway (`:8790`), CLI bridge, desktop icon, cross-platform diagnostics |
 
 ## Exact failure boundaries (what is not claimed)
 
@@ -140,7 +245,7 @@ sha384sum -c SHA384SUMS.txt
 
 | Check | Measured Result |
 | :--- | :--- |
-| Unit tests (`test_26`..`test_33`) | `75/75 PASS` (`0` skipped; includes Qt6 offscreen + cross-platform shims) |
+| Unit tests (`test_26`..`test_33`) | `77/77 PASS` (`0` skipped; includes Qt6 offscreen, cross-platform shims, optimizer, starter kits & FAQ) |
 | GTK3 / Qt6 GUI self-tests | `29/29 true` (GTK3) and `all_ok: true` (`6/6` column orders, Qt6) |
 | Stress Tier 1 (`50,000` rows, `4` concurrent writers) | `63,766.4 ev/s`, `0.008 ms` SQLite lookup p95, `0` sync errors |
 | Stress Tier 2 (mid-write crash fuzz) | `recovered=True`, `.pre_recovery.*.bak` preserved, chain valid |

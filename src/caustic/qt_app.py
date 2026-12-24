@@ -51,6 +51,7 @@ from .setup_store import (
     remove_custom_model,
     test_model_connection,
 )
+from .starter_kits import FAQ_PROMPTS, evaluate_starter_kits
 from .telemetry_stats import export_session_analytics_csv
 
 PANEL_ORDERS: tuple[tuple[str, str, str], ...] = (
@@ -309,14 +310,16 @@ class QtModelSetupDialog(QtWidgets.QDialog):
         on_set_target: Callable[[str], None] | None = None,
         on_toggle_scout: Callable[[str], None] | None = None,
         on_apply_preset: Callable[[dict[str, Any]], None] | None = None,
+        on_send_to_terminal: Callable[[str], None] | None = None,
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle("GEM Model & Provider Setup")
-        self.resize(740, 520)
+        self.resize(780, 560)
         self._on_models_changed = on_models_changed
         self._on_set_target = on_set_target
         self._on_toggle_scout = on_toggle_scout
         self._on_apply_preset = on_apply_preset
+        self._on_send_to_terminal = on_send_to_terminal
 
         root = QtWidgets.QVBoxLayout(self)
         self.tabs = QtWidgets.QTabWidget()
@@ -326,6 +329,7 @@ class QtModelSetupDialog(QtWidgets.QDialog):
         self._build_add_tab()
         self._build_saved_tab()
         self._build_presets_tab()
+        self._build_starter_guides_tab()
 
         foot = QtWidgets.QHBoxLayout()
         foot.addWidget(QtWidgets.QLabel("Credentials saved locally (0600 on POSIX, never logged)."), 1)
@@ -517,6 +521,55 @@ class QtModelSetupDialog(QtWidgets.QDialog):
             if self._on_apply_preset:
                 self._on_apply_preset(pr)
             self.preset_status.setText(f"Applied '{pr['title']}'. CLI: {pr['cli_command']}")
+
+    def _build_starter_guides_tab(self) -> None:
+        w = QtWidgets.QWidget()
+        lay = QtWidgets.QVBoxLayout(w)
+        lay.addWidget(QtWidgets.QLabel("Starter Model Kits (RAM-checked):"))
+        self._kits = evaluate_starter_kits()
+        self.kit_table = QtWidgets.QTableWidget(len(self._kits), 3)
+        self.kit_table.setHorizontalHeaderLabels(["Starter Kit", "RAM Fit", "Summary"])
+        self.kit_table.horizontalHeader().setStretchLastSection(True)
+        for r, k in enumerate(self._kits):
+            self.kit_table.setItem(r, 0, QtWidgets.QTableWidgetItem(k["title"]))
+            self.kit_table.setItem(r, 1, QtWidgets.QTableWidgetItem(k["ram_fit"]))
+            self.kit_table.setItem(r, 2, QtWidgets.QTableWidgetItem(k["summary"]))
+        lay.addWidget(self.kit_table, 1)
+
+        lay.addWidget(QtWidgets.QLabel("Prompt-Powered FAQ (Copy into any AI agent or send to GEM terminal):"))
+        self.faq_table = QtWidgets.QTableWidget(len(FAQ_PROMPTS), 1)
+        self.faq_table.setHorizontalHeaderLabels(["Question / Walkthrough"])
+        self.faq_table.horizontalHeader().setStretchLastSection(True)
+        for r, fp in enumerate(FAQ_PROMPTS):
+            self.faq_table.setItem(r, 0, QtWidgets.QTableWidgetItem(fp["question"]))
+        lay.addWidget(self.faq_table, 1)
+
+        row = QtWidgets.QHBoxLayout()
+        b_copy = QtWidgets.QPushButton("Copy Prompt")
+        b_copy.clicked.connect(self._copy_faq)
+        b_send = QtWidgets.QPushButton("Send to Terminal")
+        b_send.setEnabled(self._on_send_to_terminal is not None)
+        b_send.clicked.connect(self._send_faq)
+        row.addWidget(b_copy)
+        row.addWidget(b_send)
+        row.addStretch(1)
+        lay.addLayout(row)
+        self.kit_status = QtWidgets.QLabel("")
+        lay.addWidget(self.kit_status)
+        self.tabs.addTab(w, "Starter Kits & Guides")
+
+    def _copy_faq(self) -> None:
+        r = self.faq_table.currentRow()
+        if 0 <= r < len(FAQ_PROMPTS):
+            QtWidgets.QApplication.clipboard().setText(FAQ_PROMPTS[r]["prompt"])
+            self.kit_status.setText(f"Copied prompt '{FAQ_PROMPTS[r]['id']}' to clipboard.")
+
+    def _send_faq(self) -> None:
+        r = self.faq_table.currentRow()
+        if 0 <= r < len(FAQ_PROMPTS) and self._on_send_to_terminal is not None:
+            fid = FAQ_PROMPTS[r]["id"]
+            self._on_send_to_terminal(f"gem-dashboard guides --id {fid}")
+            self.kit_status.setText(f"Sent '{fid}' to active terminal.")
 
 
 class GemQtWindow(QtWidgets.QMainWindow):
@@ -877,6 +930,7 @@ class GemQtWindow(QtWidgets.QMainWindow):
             on_set_target=lambda sp: setattr(self, "target_spec", sp),
             on_toggle_scout=lambda sp: self.scouts.append(sp) if sp not in self.scouts else self.scouts.remove(sp),
             on_apply_preset=self._apply_preset,
+            on_send_to_terminal=self.run_in_active,
         )
         dlg.exec()
 
