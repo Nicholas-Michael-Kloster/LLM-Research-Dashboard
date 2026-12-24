@@ -6,12 +6,12 @@ Standard LLM tools hide intermediate dispersion until a response finishes and sp
 
 ### 1. Click to download (Native Linux, macOS Swift, and Windows C# WPF)
 
-| Platform | Direct Native Installer / Package (`v1.4.0`) | One-Line Verified Install |
+| Platform | Direct Native Installer / Package (`v2.0.0`) | One-Line Verified Install |
 | :--- | :--- | :--- |
-| **Linux (Ubuntu / Debian, GTK3)** | [**Download `.deb`**](https://github.com/Nicholas-Michael-Kloster/LLM-Research-Dashboard/releases/latest/download/llm-research-dashboard_1.4.0_all.deb) | `sudo apt install ./llm-research-dashboard_1.4.0_all.deb && gem-dashboard gui` |
+| **Linux (Ubuntu / Debian, GTK3)** | [**Download `.deb`**](https://github.com/Nicholas-Michael-Kloster/LLM-Research-Dashboard/releases/latest/download/llm-research-dashboard_2.0.0_all.deb) | `sudo apt install ./llm-research-dashboard_2.0.0_all.deb && gem-dashboard gui` |
 | **Apple macOS (Universal Swift)** | [**Download `.dmg`**](https://github.com/Nicholas-Michael-Kloster/LLM-Research-Dashboard/releases/latest/download/GEM-LLM-Research-Dashboard-macOS-Universal.dmg) | `curl -fsSL https://raw.githubusercontent.com/Nicholas-Michael-Kloster/LLM-Research-Dashboard/main/scripts/install_macos.sh \| bash` |
 | **Windows x64 (C# .NET 8 WPF)** | [**Download `.exe` Installer**](https://github.com/Nicholas-Michael-Kloster/LLM-Research-Dashboard/releases/latest/download/GEM-Setup-Windows-x64.exe) \| [Portable `.zip`](https://github.com/Nicholas-Michael-Kloster/LLM-Research-Dashboard/releases/latest/download/GEM-LLM-Research-Dashboard-Windows-x64.zip) | `irm https://raw.githubusercontent.com/Nicholas-Michael-Kloster/LLM-Research-Dashboard/main/scripts/install_windows.ps1 \| iex` |
-| **Python CLI & Proofs (All OS)** | [**Download `.whl`**](https://github.com/Nicholas-Michael-Kloster/LLM-Research-Dashboard/releases/latest/download/llm_research_dashboard-1.4.0-py3-none-any.whl) \| [Source `.tar.gz`](https://github.com/Nicholas-Michael-Kloster/LLM-Research-Dashboard/releases/latest/download/llm_research_dashboard-1.4.0.tar.gz) | `pip install llm_research_dashboard-1.4.0-py3-none-any.whl` |
+| **Python CLI & Proofs (All OS)** | [**Download `.whl`**](https://github.com/Nicholas-Michael-Kloster/LLM-Research-Dashboard/releases/latest/download/llm_research_dashboard-2.0.0-py3-none-any.whl) \| [Source `.tar.gz`](https://github.com/Nicholas-Michael-Kloster/LLM-Research-Dashboard/releases/latest/download/llm_research_dashboard-2.0.0.tar.gz) | `pip install llm_research_dashboard-2.0.0-py3-none-any.whl` |
 | **All Releases & Checksums** | [**Releases Page**](https://github.com/Nicholas-Michael-Kloster/LLM-Research-Dashboard/releases) \| [`SHA384SUMS.release.txt`](https://github.com/Nicholas-Michael-Kloster/LLM-Research-Dashboard/releases/latest/download/SHA384SUMS.release.txt) \| [`SHA256SUMS.release.txt`](https://github.com/Nicholas-Michael-Kloster/LLM-Research-Dashboard/releases/latest/download/SHA256SUMS.release.txt) | `sha384sum -c SHA384SUMS.release.txt` |
 
 ### 2. Copy and paste the Installation Prompt to your AI agent

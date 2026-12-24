@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag to publish (e.g. v1.4.0)"
+        description: "Release tag to publish (e.g. v2.0.0)"
         required: false
         default: ""
 
@@ -39,7 +39,8 @@ jobs:
             tests/test_29_research_tools_integration.py \
             tests/test_31_research_analytics.py \
             tests/test_32_zoe_and_setup.py \
-            tests/test_33_cross_platform_and_qt.py -v
+            tests/test_33_cross_platform_and_qt.py \
+            tests/test_34_frontier_lab_workbench.py -v
       - name: Build wheel, sdist, and .deb
         run: python3 scripts/build_linux_packages.py
       - uses: actions/upload-artifact@v4
