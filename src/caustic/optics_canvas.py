@@ -154,6 +154,26 @@ def update_canvas_state(st: dict[str, Any], ev: Mapping[str, Any]) -> dict[str, 
             "128d": float(ev.get("auroc_128", 0.0)),
         }
         st["trade_action"] = f"MRL {ev.get('mode', 'prefixed')}"
+    elif ph == "COPROCESSOR_ZOE_ESCALATED":
+        st["halbwachs"] = "C1_ESCALATED"
+        st["last_input"] = "zoe_escalate"
+        st["trade_action"] = f"ZOE->{ev.get('zoe_tool', '')}"
+    elif ph == "COPROCESSOR_TRAIN_STEP":
+        loss_v = float(ev.get("loss", 0.0))
+        st["trajectory"].append(loss_v)
+        if len(st["trajectory"]) > MAX_TRAJECTORY_POINTS:
+            del st["trajectory"][:-MAX_TRAJECTORY_POINTS]
+        st["trade_action"] = f"LORA {ev.get('step', 0)}/{ev.get('total_steps', 0)} L={loss_v:.3f}"
+        st["halbwachs"] = "C1_ESCALATED"
+        st["last_input"] = "lora_step"
+    elif ph == "COPROCESSOR_LIVE_FIXED":
+        st["halbwachs"] = "C0_READY" if ev.get("status") == "FIXED" else "C1_ESCALATED"
+        st["last_input"] = "lora_fixed"
+        if ev.get("after_a_tau") is not None:
+            st["a_tau"] = int(ev["after_a_tau"])
+        if ev.get("after_phi_4") is not None:
+            st["phi4"] = float(ev["after_phi_4"])
+        st["trade_action"] = f"FIXED->{ev.get('after_tool', '')}"
     return st
 
 

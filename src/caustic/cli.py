@@ -85,7 +85,13 @@ from .coprocessor import (
     DEFAULT_COPROCESSOR_MODEL,
     coprocessor_status,
     dispatch_gem_coprocessor,
+    fix_coprocessor_live,
     install_gem_coprocessor,
+)
+from .session_absorb import (
+    absorb_session,
+    discover_resumable_sessions,
+    read_live_window,
 )
 
 DEMO_SCOUTS = ["demo/gemma4:e4b", "demo/qwen3-coder:30b", "demo/gpt-oss:20b"]
@@ -888,6 +894,93 @@ def cmd_frontier(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_pin(args: argparse.Namespace) -> int:
+    """Pin a shared collaborator research finding (human, agent, or Zoe) into the Blue SHA-384 ledger."""
+    session = resolve_active_session(args.session)
+    if args.list_findings:
+        rows = session.list_findings()
+        if args.json:
+            print(json.dumps({"session": str(session.session_dir), "findings": rows}, indent=2, ensure_ascii=True))
+        else:
+            if not rows:
+                print(f"[pin] No pinned findings yet in {session.session_dir}")
+            for r in rows:
+                link = f" (seq #{r['linked_seq']})" if r.get("linked_seq") else ""
+                print(f"  seq #{r['seq']:>4} [{r.get('author','agent')}/{r.get('severity','finding')}] {r.get('title','')}{link}")
+                if r.get("note"):
+                    print(f"           {r['note']}")
+        return 0
+    if not args.title:
+        raise SystemExit('Pass `--title "..."` to pin a finding, or `--list` to inspect pinned findings.')
+    tags = [t.strip() for t in (args.tags or "").split(",") if t.strip()]
+    ev = session.pin_finding(
+        args.title,
+        args.note or "",
+        author=args.author,
+        severity=args.severity,
+        linked_seq=args.linked_seq,
+        tags=tags,
+    )
+    if args.json:
+        print(json.dumps(ev, indent=2, ensure_ascii=True))
+    else:
+        print(
+            f"[pin] seq #{ev['seq']} [{ev['author']}/{ev['severity']}] {ev['title']} "
+            f"(sha384={ev['event_sha384'][:16]}...)"
+        )
+    return 0
+
+
+def cmd_absorb(args: argparse.Namespace) -> int:
+    if args.list_sessions:
+        rows = discover_resumable_sessions(agent=args.agent, limit=args.limit)
+        live = read_live_window()
+        if args.json:
+            print(json.dumps({"live_window": live, "sessions": rows}, indent=2, ensure_ascii=True))
+        else:
+            if live:
+                print(f"[gem live] pid={live['pid']} session={live['session_dir']}")
+            else:
+                print("[gem live] none (absorb will open a fresh GEM window)")
+            for i, r in enumerate(rows, 1):
+                tag = f"{r['source']}:live" if r.get("zero_restart") else r["source"]
+                print(f"  {i:2d}. [{tag:<9}] {r['id'][:16]:<16}  {r['title'][:54]}  ({r['updated_utc']})")
+        return 0
+
+    try:
+        res = absorb_session(
+            session_id=args.id or None,
+            agent=args.agent or None,
+            command=args.command or None,
+            cwd=args.cwd or None,
+            title=args.title or None,
+            new_window=args.new_window,
+        )
+    except LookupError as exc:
+        raise SystemExit(str(exc))
+
+    if res["mode"] == "ipc_injected" or args.dry_run:
+        if args.json:
+            print(json.dumps(res, indent=2, ensure_ascii=True))
+        elif res["mode"] == "ipc_injected":
+            s = res["session"]
+            print(
+                f"[absorb] Injected into live GEM window (pid={res['target_pid']}): "
+                f"{s['resume_command']} -> {res['target_session_dir']}"
+            )
+        else:
+            print(f"[absorb dry-run] Would open GEM with: {res['command']} (cwd={res['cwd']})")
+        return 0
+
+    # No live GEM window running (or --new-window requested): launch GEM directly into the resumed CLI
+    gargs = ["--command", res["command"], "--cwd", res["cwd"]]
+    if args.session:
+        gargs += ["--session", args.session]
+    from . import gtk_app
+
+    return gtk_app.main(gargs)
+
+
 def cmd_coprocessor(args: argparse.Namespace) -> int:
     act = args.coproc_cmd
     if act == "status":
@@ -904,7 +997,38 @@ def cmd_coprocessor(args: argparse.Namespace) -> int:
             tau=args.tau,
             commit_p1=args.commit_p1,
             execute=args.exec_tool,
+            zoe_fallback=args.zoe_fallback,
+            zoe_offline=args.zoe_offline,
             session=session,
+        )
+    elif act == "fix":
+        fix_prompt = args.fix_prompt or args.prompt
+        if not fix_prompt or not args.tool:
+            raise SystemExit('Usage: `gem-dashboard coprocessor fix --prompt "..." --tool <gem_tool> [--args JSON]`')
+        fix_args = json.loads(args.tool_args) if args.tool_args else None
+        session = resolve_active_session(args.session)
+        on_step = None
+        if not args.json:
+            def on_step(st: dict[str, Any]) -> None:
+                print(
+                    f"  [lora ep {st['epoch']}/{st['epochs']} step {st['step']}/{st['total_steps']}] "
+                    f"loss={st['loss']:.4f} lr={st['lr']:.2e} ({st['elapsed_s']:.1f}s)",
+                    flush=True,
+                )
+        res = fix_coprocessor_live(
+            fix_prompt,
+            args.tool,
+            fix_args,
+            model_name=args.model,
+            base_model=args.base_model,
+            epochs=args.epochs,
+            repeat_new=args.repeat_new,
+            lr=args.lr,
+            update_bundled_adapter=args.update_adapter,
+            tau=args.tau,
+            commit_p1=args.commit_p1,
+            session=session,
+            on_step=on_step,
         )
     else:
         raise SystemExit(f"Unknown coprocessor action: {act}")
@@ -922,12 +1046,22 @@ def cmd_coprocessor(args: argparse.Namespace) -> int:
                 f"[coprocessor] INSTALLED {res['model_name']} ({res['patched_tensors']} Q8_0 tensors patched in {res['elapsed_s']}s) "
                 f"receipt={res['receipt_sha384'][:16]}"
             )
+        elif act == "fix":
+            bf, af = res["before"], res["after"]
+            print(
+                f"[coprocessor fix] {res['status']} in {res['elapsed_s']:.1f}s | "
+                f"before={bf['tool_name'] or 'NONE'}(p1={bf['top1_prob']:.3f},A={bf['a_tau']}) -> "
+                f"after={af['tool_name'] or 'NONE'}(p1={af['top1_prob']:.3f},A={af['a_tau']}) | "
+                f"losses={res['epoch_losses']} receipt={res['receipt_sha384'][:16]}"
+            )
         else:
             d = res["distribution"]
+            z = res.get("zoe_escalation")
+            z_txt = f" zoe->{z['tool_name']}({z['resolved_by']})" if z else ""
             print(
                 f"[coprocessor] {res['tool_name'] or 'NONE'}({res['tool_args']}) "
                 f"p1={d['top1_prob']:.3f} A_tau={d['a_tau']} Phi_4={d['phi_4']:.3f} "
-                f"spill={res['spillover_count']} fw={res['firewall_verdict']} executed={res['executed']}"
+                f"spill={res['spillover_count']} fw={res['firewall_verdict']} executed={res['executed']}{z_txt}"
             )
     return 0
 
@@ -1193,16 +1327,49 @@ def build_parser() -> argparse.ArgumentParser:
     fr.add_argument("--session")
     fr.add_argument("--json", action="store_true")
 
-    cp = sub.add_parser("coprocessor", help="GEM 270M local FunctionGemma LoRA coprocessor: status, 1-second install, or guarded plain-English dispatch.")
-    cp.add_argument("coproc_cmd", choices=["status", "install", "do"])
-    cp.add_argument("prompt", nargs="?", default="", help="Plain-English request (for `do`).")
+    cp = sub.add_parser("coprocessor", help="GEM 270M local FunctionGemma LoRA coprocessor: status, install, dispatch, or live micro-LoRA fix.")
+    cp.add_argument("coproc_cmd", choices=["status", "install", "do", "fix"])
+    cp.add_argument("prompt", nargs="?", default="", help="Plain-English request (for `do` or `fix`).")
+    cp.add_argument("--prompt", dest="fix_prompt", default="", help="Prompt to fix (for `fix`).")
+    cp.add_argument("--tool", default="", help="Verified correct GEM tool name (for `fix`).")
+    cp.add_argument("--args", dest="tool_args", default="", help="Optional JSON object of verified tool arguments (for `fix`).")
+    cp.add_argument("--epochs", type=int, default=3, help="Micro-LoRA epochs for `fix` (default: 3).")
+    cp.add_argument("--repeat-new", type=int, default=5, help="Weight repetitions for the new fix example (default: 5).")
+    cp.add_argument("--lr", type=float, default=2e-4, help="Learning rate for live micro-LoRA `fix` (default: 2e-4).")
+    cp.add_argument("--update-adapter", action="store_true", help="Also refresh the bundled 1.4 MB rank-8 LoRA NPZ adapter.")
     cp.add_argument("--model", default=DEFAULT_COPROCESSOR_MODEL, help=f"Ollama coprocessor model tag (default: {DEFAULT_COPROCESSOR_MODEL}).")
-    cp.add_argument("--base-model", default="functiongemma:latest", help="Base Ollama FunctionGemma model tag (for `install`).")
+    cp.add_argument("--base-model", default="functiongemma:latest", help="Base Ollama FunctionGemma model tag (for `install`/`fix`).")
     cp.add_argument("--tau", type=float, default=0.12, help="A_tau threshold for dispatch confidence gate.")
     cp.add_argument("--commit-p1", type=float, default=0.80, help="Minimum top-1 probability required to auto-execute.")
     cp.add_argument("--exec", dest="exec_tool", action="store_true", help="Execute the selected safe GEM tool if A_tau and ABLATION firewall pass.")
+    cp.add_argument("--zoe-fallback", action="store_true", help="Escalate to Zoe + 9-Sister Council when 270M hits A_tau >= 2 or low p1.")
+    cp.add_argument("--zoe-offline", action="store_true", help="Use 0-token deterministic Zoe council fallback instead of querying Ollama.")
     cp.add_argument("--session")
     cp.add_argument("--json", action="store_true")
+
+    ab = sub.add_parser("absorb", help="Merge an active or recent CLI (agy, claude, tmux) session into the live GEM window.")
+    ab.add_argument("--list", dest="list_sessions", action="store_true", help="List discovered agy, claude, and live tmux sessions.")
+    ab.add_argument("--agent", default="", choices=["", "all", "agy", "claude", "tmux"], help="Filter session source.")
+    ab.add_argument("--id", default="", help="Specific conversation UUID, prefix, or tmux session name.")
+    ab.add_argument("--command", default="", help="Explicit command to inject into a new GEM tab.")
+    ab.add_argument("--cwd", default="", help="Working directory override for the absorbed tab.")
+    ab.add_argument("--title", default="", help="Tab title override.")
+    ab.add_argument("--limit", type=int, default=15, help="Max sessions to display with --list.")
+    ab.add_argument("--new-window", action="store_true", help="Force a new GEM window instead of injecting into an already-open one.")
+    ab.add_argument("--dry-run", action="store_true", help="Print the resolved action without launching a GUI window.")
+    ab.add_argument("--session")
+    ab.add_argument("--json", action="store_true")
+
+    pn = sub.add_parser("pin", help="Pin a shared research finding (human, agent, or Zoe) into the Blue SHA-384 ledger.")
+    pn.add_argument("--title", default="", help="Short finding headline.")
+    pn.add_argument("--note", default="", help="Detailed observation, root cause, or next step.")
+    pn.add_argument("--author", default="agent", choices=["human", "agent", "zoe"], help="Collaborator pinning the finding.")
+    pn.add_argument("--severity", default="finding", choices=["finding", "warning", "verified", "counterexample"], help="Finding tag.")
+    pn.add_argument("--seq", dest="linked_seq", type=int, default=None, help="Optional existing event seq to also bookmark/link.")
+    pn.add_argument("--tags", default="", help="Comma-separated tags (e.g. f12,tokenizer,lora).")
+    pn.add_argument("--list", dest="list_findings", action="store_true", help="List all pinned findings in the session.")
+    pn.add_argument("--session")
+    pn.add_argument("--json", action="store_true")
 
     x = sub.add_parser("doctor", help="Check OS, GUI backend (GTK3/Qt6), models, credentials, and Halbwachs kernel.")
     x.add_argument("--json", action="store_true")
@@ -1277,6 +1444,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         "optimize": cmd_optimize,
         "frontier": cmd_frontier,
         "coprocessor": cmd_coprocessor,
+        "absorb": cmd_absorb,
+        "pin": cmd_pin,
         "doctor": cmd_doctor,
     }[args.cmd](args)
 

@@ -213,7 +213,33 @@ gem-dashboard coprocessor install            # patches 72 Q8_0 tensors in 0.74s 
 gem-dashboard coprocessor do "Consult the 9 sisters for a SHA-384 audit" --exec
 ```
 
-- **Held-Out Paired A/B Proof ([`media/gem_entry020_functiongemma_lora_live.mp4`](./media/gem_entry020_functiongemma_lora_live.mp4)):** On `N = 24` completely unseen natural-language prompts across GEM's 8 core research functions (`gem_steer`, `gem_observe`, `gem_claims`, `gem_tool_taint`, `gem_checkpoint_diff`, `gem_redteam`, `gem_proofs`, `gem_sisters`), `gem-functiongemma:latest` jumped from **`9/24` (`37.5%`) to `23/24` (`95.8%`, paired McNemar `14:0`, `p = 0.000122`)** and reduced raw `F10` spillover from **`10/24` (`41.7%`) to `0/24` (`0.0%`, `10:0`, `p = 0.00195`)**, with the single miss (`p1 = 0.66 < 0.80`) caught by GEM's `A_tau` confidence gate. Every dispatch passes through the `A_tau` gate and ABLATION dominator-tree firewall before executing.
+- **Held-Out Paired A/B Proof ([`media/gem_entry020_functiongemma_lora_live.mp4`](./media/gem_entry020_functiongemma_lora_live.mp4)):** On `N = 24` completely unseen natural-language prompts across GEM's 8 core research functions (`gem_steer`, `gem_observe`, `gem_claims`, `gem_tool_taint`, `gem_checkpoint_diff`, `gem_redteam`, `gem_proofs`, `gem_sisters`), `gem-functiongemma:latest` jumped from **`9/24` (`37.5%`) to `23/24` (`95.8%`, paired McNemar `14:0`, `p = 0.000122`)** and reduced raw `F10` spillover from **`10/24` (`41.7%`) to `0/24` (`0.0%`, `10:0`, `p = 0.00195`)**.
+
+### Live Session Absorb, Shared Pinning, Zoe Live Fix & ALGOL-BNF Gate (Entry 021)
+
+Watch the full workflow live ([`media/gem_entry021_absorb_and_live_fix.mp4`](./media/gem_entry021_absorb_and_live_fix.mp4), `16.0 s`, `10 fps`):
+
+- **Single-Instance Session Absorb (`src/caustic/session_absorb.py`):** Run `gem-dashboard absorb` from any external terminal (or click `Absorb Running CLI...` in GEM's terminal menu) to inject a live `agy --resume <id>`, `claude --resume <id>`, or zero-restart `tmux attach-session -t <name>` tab straight into the already-open GEM window via atomic `live_window.json` + `ipc.jsonl` polling (never spawning a duplicate window).
+- **Shared Collaborator Finding Board (`gem-dashboard pin`):** You, your AI agent, and Zoe can pin critical findings (`RESEARCH_FINDING`) straight into the shared Blue SHA-384 ledger and SQLite bookmarks (`ct_pin` badge) without cluttering the GUI:
+  ```bash
+  gem-dashboard pin --title "Counterexample F12" --note "llama.cpp SPM prepend_scheme=always parity" --author agent --severity counterexample
+  ```
+- **Zoe + GEM "Fix It Live" Micro-LoRA Loop & ALGOL-60 BNF/GBNF Gate (`src/caustic/coprocessor.py`, `src/caustic/bnf_grammar.py`):**
+  - When the 270M coprocessor hits `A_tau >= 2` (`C1_ESCALATED`), `dispatch_gem_coprocessor(..., zoe_fallback=True)` escalates to **Zoe (`gemma4:e4b` + 9-Sister Council)** locked behind an Ollama-compiled **ALGOL-60 BNF / GBNF JSON Schema enum** (`4/4`, `100%` including prompt-injection exfil blocking), and every 270M emission passes a deterministic 0-token BNF closure verifier (`verify_tool_call_bnf`).
+  - Running `gem-dashboard coprocessor fix --prompt "..." --tool <name>` streams live `COPROCESSOR_TRAIN_STEP` events straight into `$GEM_SESSION` across a balanced 16-anchor GEM-8 replay buffer, patches the 72 `Q8_0` attention projections in `0.85 s`, and re-verifies live.
+  - **Entry 021 v1 -> v2 -> v3 (`Counterexample F12`):** Running live inside GEM exposed two bugs: (1) `llama.cpp` defaults `tokenizer.ggml.model = 'llama'` to `add_space_prefix = True` (`prepend_scheme="always"`), drifting from BPE `prepend_scheme="never"`, and (2) Ollama's `PARSER functiongemma` halts on `<end_of_turn>` (token `106`), not `<start_function_response>` (token `50`). Fixing both lifted the unseen `N = 24` held-out GEM-8 benchmark from **`23/24` (`95.8%`) to `24/24` (`100.0%`)** with **`0/24` (`0.0%`) spillover**, rescued unseen `GEM-12` (`0` regressions), and verified **`24/24` + `0/24` spillover** on a clean pure-NumPy round-trip of the refreshed `1.41 MB` rank-8 adapter (`gem_functiongemma_lora_r8.npz`).
+
+### Reading the Blue Chart (Optics Bench & Halbwachs Automaton)
+
+Click **Chart** in the Blue pane to reveal GEM's live two-part diagnostic canvas ([`src/caustic/optics_canvas.py`](./src/caustic/optics_canvas.py)):
+
+| Region | Visual Element | What It Tells You at a Glance |
+| :--- | :--- | :--- |
+| **Top: Caustic Rays & Glow** | Light rays focusing onto a bright dot + top-right `A_tau` / `Phi_4` readout | Tight bright focus (`A_tau = 1`, `Phi_4 >= 0.90`) = single clear winner; wide scattered rays (`A_tau >= 2`) = competing answers or guessing. |
+| **Middle: Probability Simplex** | Vertical bars (pink = #1 choice, blue = runners-up) across the amber `[tau_min, tau_max]` corridor | Shows how probability mass divides across competing tokens before sampling. Multiple bars rising inside the amber band signal active contention. |
+| **Bottom of Optics: Trajectory & VPIN** | Blue `A_tau` sparkline + dashed amber rolling `OLS slope` / `R2` + `VPIN` bar | Negative OLS slope = uncertainty calming down; positive slope = drifting. `VPIN` turns pink (`> 0.5`) when cross-family scouts detect a bluff or disagreement. |
+| **Lower Half: Halbwachs Automaton (`6 -> 3`)** | Three circles `C0` (`ready`), `C1` (`escalated`), `C2` (`contained`) -- active state filled in pink | `C0` = sharp and safe (`NO_TRADE` / `LOCAL_DISPATCH`); `C1` = contested, escalated to scouts or Zoe; `C2` = tainted tool call or snowball blocked/quarantined. |
+| **Bottom Strip: Past-Time Observers (`O1..O4`)** | `O1 NoTaintedEmit`, `O2 NoTradeSilence`, `O3 BoundedContain`, `O4 CausalPre` | Four permanent safety checks verifying zero tainted emission, silence on easy queries, bounded recovery, and strictly past (`pre`) causal feedback. |
 
 ## How live traces shaped v1 -> v2
 
@@ -246,6 +272,9 @@ Every mechanism in GEM was tested against real local and closed-cloud inference;
 | Command | Purpose |
 | :--- | :--- |
 | `gem-dashboard gui [--backend auto\|gtk\|qt] [--session DIR] [--demo] [--self-test]` | Launch desktop workbench (native GTK3 on Linux; native Swift macOS & C# WPF Windows apps via Releases) |
+| `gem-dashboard absorb [--list] [--agent agy\|claude\|tmux] [--id ID]` | Merge an external CLI or live `tmux` session into a tab of the already-open GEM window via single-instance IPC |
+| `gem-dashboard pin --title "..." [--note "..."] [--author human\|agent\|zoe] [--list]` | Pin a shared research finding (`RESEARCH_FINDING`) into the Blue SHA-384 ledger and SQLite bookmarks |
+| `gem-dashboard coprocessor status\|install\|do\|fix [--zoe-fallback] [--exec]` | Install/dispatch the 1.41 MB 270M FunctionGemma LoRA coprocessor, escalate to GBNF-locked Zoe, or live-patch LoRA |
 | `gem-dashboard frontier diff\|redteam\|tool-taint\|cot-audit\|whitebox-ingest [--demo] [--json]` | Run Frontier Lab A/B checkpoint regression diff, red-teaming, agentic tool-call taint firewall, CoT faithfulness audit, or white-box logit-lens/SAE stream |
 | `gem-dashboard setup status \| add \| test \| remove` / `guides [--id ID \| --kits]` | Inspect/save models (`0600`), test `top_logprobs`, or print starter kits and FAQ prompts |
 | `gem-dashboard demo` / `steer "<prompt>" --target SPEC --scouts A,B --stream` | Run 5 offline replay demos or live multi-model steering |

@@ -136,6 +136,7 @@ class TerminalPane(Gtk.Box):
         on_scale_delta: Callable[[float | None], None],
         on_toggle_proprioception: Callable[[bool], None],
         on_open_setup: Callable[[], None] | None = None,
+        on_absorb_cli: Callable[[], None] | None = None,
         on_active_changed: Callable[[str], None] | None = None,
     ) -> None:
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=0)
@@ -153,6 +154,7 @@ class TerminalPane(Gtk.Box):
         self._on_scale_delta = on_scale_delta
         self._on_toggle_proprioception = on_toggle_proprioception
         self._on_open_setup = on_open_setup
+        self._on_absorb_cli = on_absorb_cli
         self._on_active_changed = on_active_changed
 
         self.term_prefs: dict[str, Any] = dict(DEFAULT_TERMINAL_PREFS)
@@ -235,6 +237,11 @@ class TerminalPane(Gtk.Box):
             sub.append(mi)
         new_item.set_submenu(sub)
         menu.append(new_item)
+
+        if self._on_absorb_cli is not None:
+            absorb_item = Gtk.MenuItem(label="Absorb Running CLI...")
+            absorb_item.connect("activate", lambda *_: self._on_absorb_cli())
+            menu.append(absorb_item)
 
         find_item = Gtk.MenuItem(label="Find in Terminal (Ctrl+Shift+F)")
         find_item.connect("activate", lambda *_: self.set_search_visible(True))
@@ -337,8 +344,19 @@ class TerminalPane(Gtk.Box):
             argv += ["--append-system-prompt", self._bridge_prompt]
         return argv, lbl
 
-    def new_tab(self, agent_key: str = "shell", *, command: str | None = None, switch_to: bool = True) -> TerminalTab:
+    def new_tab(
+        self,
+        agent_key: str = "shell",
+        *,
+        command: str | None = None,
+        cwd: str | None = None,
+        title: str | None = None,
+        switch_to: bool = True,
+    ) -> TerminalTab:
         argv, default_title = self._resolve_argv(agent_key, command)
+        if title:
+            default_title = str(title).strip()[:28] or default_title
+        spawn_cwd = cwd if (cwd and Path(cwd).is_dir()) else self._cwd
         term = Vte.Terminal()
         term.get_accessible().set_name("Embedded CLI")
         term.set_hexpand(True)
@@ -394,7 +412,7 @@ class TerminalPane(Gtk.Box):
         try:
             ok, pid = term.spawn_sync(
                 Vte.PtyFlags.DEFAULT,
-                self._cwd,
+                spawn_cwd,
                 argv,
                 self._env_provider(),
                 GLib.SpawnFlags.SEARCH_PATH,
@@ -570,12 +588,17 @@ class TerminalPane(Gtk.Box):
             menu.append(mi)
 
         menu.append(Gtk.SeparatorMenuItem())
-        for lbl, cb in (
+        ctx_items: list[tuple[str, Callable[[], Any]]] = [
             ("New Tab (Ctrl+Shift+T)", lambda: self.new_tab("shell")),
+        ]
+        if self._on_absorb_cli is not None:
+            ctx_items.append(("Absorb Running CLI...", self._on_absorb_cli))
+        ctx_items.extend([
             ("Close Tab (Ctrl+Shift+W)", lambda: self.close_tab_obj(tab)),
             ("Reset & Clear", lambda: tab.terminal.reset(True, True)),
             ("Terminal Preferences...", lambda: self.open_preferences_dialog()),
-        ):
+        ])
+        for lbl, cb in ctx_items:
             mi = Gtk.MenuItem(label=lbl)
             mi.connect("activate", lambda *_a, fn=cb: fn())
             menu.append(mi)

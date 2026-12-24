@@ -208,6 +208,16 @@ def extract_tool_selection_distribution(
         tok = str(entry.get("token") or "")
         if tok == ":" and i + 1 < len(logprobs):
             chosen_idx = i + 1
+            # When all tools share a namespace prefix (`gem_`, `mcp_`, `zoe_`),
+            # advance past `<prefix> + _` onto the actual disambiguating token
+            # so A_tau and Phi_4 measure true tool choice rather than the constant prefix.
+            if (
+                chosen_idx + 2 < len(logprobs)
+                and str(logprobs[chosen_idx + 1].get("token") or "") == "_"
+                and str(logprobs[chosen_idx + 2].get("token") or "") not in ("{", "}")
+                and str(logprobs[chosen_idx].get("token") or "").strip().lower() in ("gem", "mcp", "zoe", "tool")
+            ):
+                chosen_idx = chosen_idx + 2
             break
     if chosen_idx < 0:
         for i, entry in enumerate(logprobs):

@@ -175,6 +175,43 @@ class CausticSession:
     def list_bookmarks(self) -> list[dict[str, Any]]:
         return self.store.list_bookmarks()
 
+    def pin_finding(
+        self,
+        title: str,
+        note: str = "",
+        *,
+        author: str = "agent",
+        severity: str = "finding",
+        linked_seq: int | None = None,
+        tags: Sequence[str] = (),
+    ) -> dict[str, Any]:
+        """Append a SHA-384 shared collaborator finding (human, agent, or Zoe) and pin it in SQLite."""
+        who = str(author or "agent").strip().lower()
+        sev = str(severity or "finding").strip().lower()
+        clean_title = str(title).strip()
+        clean_note = str(note or "").strip()
+        ev = self.append({
+            "phase": "RESEARCH_FINDING",
+            "stream": "blue",
+            "author": who,
+            "severity": sev,
+            "title": clean_title,
+            "note": clean_note,
+            "linked_seq": int(linked_seq) if linked_seq is not None else None,
+            "tags": [str(t).strip() for t in tags if str(t).strip()],
+            "message": f"[{who}] {clean_title}" + (f" -- {clean_note}" if clean_note else ""),
+        })
+        seq = int(ev["seq"])
+        if not self.is_bookmarked(seq):
+            self.toggle_bookmark(seq, note=f"[{who}] {clean_title}")
+        if linked_seq is not None and not self.is_bookmarked(int(linked_seq)):
+            self.toggle_bookmark(int(linked_seq), note=f"Linked: {clean_title}")
+        return ev
+
+    def list_findings(self) -> list[dict[str, Any]]:
+        """Return all pinned RESEARCH_FINDING events in this session."""
+        return [ev for ev in self.load_events() if ev.get("phase") == "RESEARCH_FINDING"]
+
     def checkpoint_backup(self, max_backups: int = 3) -> dict[str, Any]:
         self.store.sync_from_jsonl(self.events_path)
         return self.store.checkpoint_and_rotate_backup(max_backups=max_backups)
