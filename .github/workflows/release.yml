@@ -1,0 +1,178 @@
+name: Build & Publish Cross-Platform Releases
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to publish (e.g. v1.3.0)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  linux:
+    name: Linux (.deb, .whl, .tar.gz)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install system packaging deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y dpkg-dev python3-gi gir1.2-gtk-3.0 gir1.2-vte-2.91 python3-cairo
+          python3 -m pip install --upgrade pip build wheel setuptools PySide6
+      - name: Run unit tests (core + Qt6 offscreen)
+        env:
+          PYTHONPATH: src
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          python3 -W ignore::DeprecationWarning -m unittest \
+            tests/test_26_synchronous_observer_bisimulation.py \
+            tests/test_27_caustic_streaming_and_models.py \
+            tests/test_29_research_tools_integration.py \
+            tests/test_31_research_analytics.py \
+            tests/test_32_zoe_and_setup.py \
+            tests/test_33_cross_platform_and_qt.py -v
+      - name: Build wheel, sdist, and .deb
+        run: python3 scripts/build_linux_packages.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-artifacts
+          path: |
+            dist/*.whl
+            dist/*.tar.gz
+            dist/*.deb
+
+  windows:
+    name: Windows x64 (.exe Installer & .zip)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Python build deps
+        run: |
+          python -m pip install --upgrade pip PySide6 pyinstaller
+      - name: Run unit tests natively on Windows
+        env:
+          PYTHONPATH: src
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          python -W ignore::DeprecationWarning -m unittest `
+            tests/test_26_synchronous_observer_bisimulation.py `
+            tests/test_27_caustic_streaming_and_models.py `
+            tests/test_29_research_tools_integration.py `
+            tests/test_31_research_analytics.py `
+            tests/test_32_zoe_and_setup.py `
+            tests/test_33_cross_platform_and_qt.py -v
+      - name: Build standalone Windows bundle with PyInstaller
+        run: |
+          pyinstaller --noconfirm --clean --windowed --name GEM `
+            --icon src/caustic/icons/gem-icon.ico `
+            --paths src `
+            --add-data "src/caustic/icons;caustic/icons" `
+            --add-data "benchmarks;benchmarks" `
+            --add-data "proofs;proofs" `
+            --add-data "LICENSE;." `
+            --add-data "NOTICE;." `
+            scripts/gem_desktop_entry.py
+          Copy-Item src/caustic/icons/gem-icon.ico dist/GEM/gem-icon.ico
+          Compress-Archive -Path dist/GEM/* -DestinationPath dist/GEM-LLM-Research-Dashboard-Windows-x64.zip -Force
+      - name: Build Windows Installer (.exe) via Inno Setup
+        run: |
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y --no-progress
+          }
+          & $iscc packaging\gem_windows.iss
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-artifacts
+          path: |
+            dist/GEM-Setup-Windows-x64.exe
+            dist/GEM-LLM-Research-Dashboard-Windows-x64.zip
+
+  macos:
+    name: Apple macOS arm64 (.dmg)
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Python build deps
+        run: |
+          python3 -m pip install --upgrade pip PySide6 pyinstaller
+      - name: Run unit tests natively on Apple Silicon macOS
+        env:
+          PYTHONPATH: src
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          python3 -W ignore::DeprecationWarning -m unittest \
+            tests/test_26_synchronous_observer_bisimulation.py \
+            tests/test_27_caustic_streaming_and_models.py \
+            tests/test_29_research_tools_integration.py \
+            tests/test_31_research_analytics.py \
+            tests/test_32_zoe_and_setup.py \
+            tests/test_33_cross_platform_and_qt.py -v
+      - name: Build GEM.app and macOS .dmg
+        run: |
+          pyinstaller --noconfirm --clean --windowed --name GEM \
+            --osx-bundle-identifier com.nuclide.gem \
+            --icon src/caustic/icons/gem-icon.icns \
+            --paths src \
+            --add-data "src/caustic/icons:caustic/icons" \
+            --add-data "benchmarks:benchmarks" \
+            --add-data "proofs:proofs" \
+            --add-data "LICENSE:." \
+            --add-data "NOTICE:." \
+            scripts/gem_desktop_entry.py
+          mkdir -p dist/dmg_stage
+          cp -R dist/GEM.app dist/dmg_stage/GEM.app
+          ln -s /Applications dist/dmg_stage/Applications
+          hdiutil create -volname "GEM LLM Research Dashboard" \
+            -srcfolder dist/dmg_stage \
+            -ov -format UDZO \
+            dist/GEM-LLM-Research-Dashboard-macOS-arm64.dmg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-artifacts
+          path: dist/GEM-LLM-Research-Dashboard-macOS-arm64.dmg
+
+  release:
+    name: Seal SHA-384 & Publish GitHub Release
+    needs: [linux, windows, macos]
+    runs-on: ubuntu-latest
+    if: startsWith(github.ref, 'refs/tags/v') || inputs.tag != ''
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: release_assets
+          merge-multiple: true
+      - name: Seal SHA384SUMS.release.txt
+        run: |
+          cd release_assets
+          sha384sum * > SHA384SUMS.release.txt
+          sha384sum -c SHA384SUMS.release.txt
+          ls -lh
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_NAME: ${{ inputs.tag != '' && inputs.tag || github.ref_name }}
+        run: |
+          if gh release view "$TAG_NAME" >/dev/null 2>&1; then
+            gh release upload "$TAG_NAME" release_assets/* --clobber
+          else
+            gh release create "$TAG_NAME" release_assets/* \
+              --title "GEM (LLM Research Dashboard) $TAG_NAME" \
+              --notes-file RELEASE_NOTES.md
+          fi

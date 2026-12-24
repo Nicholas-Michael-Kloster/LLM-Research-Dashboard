@@ -154,6 +154,12 @@ class SessionSQLiteStore:
             except Exception:
                 pass
 
+    def __del__(self) -> None:
+        try:
+            self._conn.close()
+        except Exception:
+            pass
+
     def insert_events(self, events: Sequence[Mapping[str, Any]], *, default_turn_id: int = 0) -> int:
         if not events:
             return 0

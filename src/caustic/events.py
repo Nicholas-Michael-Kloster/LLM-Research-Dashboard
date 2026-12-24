@@ -11,7 +11,6 @@ Several processes may append at once: appends take an exclusive file lock and re
 """
 from __future__ import annotations
 
-import fcntl
 import json
 import os
 import threading
@@ -22,6 +21,7 @@ from typing import Any, Mapping, Sequence
 
 from zoe_mode.engine import canonical_sha384
 
+from .platform_compat import exclusive_file_lock, get_os_config_dir, get_os_data_dir
 from .storage import SessionSQLiteStore, recover_truncated_jsonl
 
 GENESIS_SHA384 = "0" * 96
@@ -31,18 +31,14 @@ def get_caustic_data_dir() -> Path:
     override = os.environ.get("CAUSTIC_DATA_DIR")
     if override:
         return Path(override).expanduser()
-    xdg = os.environ.get("XDG_DATA_HOME")
-    base = Path(xdg).expanduser() if xdg else Path.home() / ".local" / "share"
-    return base / "caustic"
+    return get_os_data_dir("caustic")
 
 
 def get_config_dir() -> Path:
     override = os.environ.get("CAUSTIC_CONFIG_DIR")
     if override:
         return Path(override).expanduser()
-    xdg = os.environ.get("XDG_CONFIG_HOME")
-    base = Path(xdg).expanduser() if xdg else Path.home() / ".config"
-    return base / "caustic"
+    return get_os_config_dir("caustic")
 
 
 def _now() -> str:
@@ -107,14 +103,13 @@ class CausticSession:
         return self.append_many([event])[0]
 
     def append_many(self, events: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
-        """Append one or more events under a single flock and SQLite WAL transaction."""
+        """Append one or more events under a cross-platform exclusive lock and SQLite WAL transaction."""
         if not events:
             return []
         stored: list[dict[str, Any]] = []
         with self._lock:
-            with self.events_path.open("ab+") as fh:
-                fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
-                try:
+            with exclusive_file_lock(self.session_dir / ".events.lock"):
+                with self.events_path.open("ab+") as fh:
                     seq, prev = _tip_of(self.events_path)
                     lines_out: list[bytes] = []
                     for ev in events:
@@ -134,8 +129,6 @@ class CausticSession:
                     fh.seek(0, os.SEEK_END)
                     fh.write(b"".join(lines_out))
                     fh.flush()
-                finally:
-                    fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
             try:
                 self.store.insert_events(stored)
             except Exception:
@@ -297,18 +290,14 @@ class CausticSession:
     def write_state(self, updates: Mapping[str, Any]) -> dict[str, Any]:
         """Merge `updates` into state.json atomically (temp file plus os.replace) and bump the revision."""
         with self._lock:
-            with (self.session_dir / ".state.lock").open("a+") as lk:
-                fcntl.flock(lk.fileno(), fcntl.LOCK_EX)
-                try:
-                    cur = self.read_state()
-                    cur.pop("event_count", None)
-                    cur.update(dict(updates))
-                    cur["revision"] = int(cur.get("revision", 0)) + 1
-                    tmp = self.state_path.with_suffix(".json.tmp")
-                    tmp.write_text(json.dumps(cur, indent=2, sort_keys=True, default=str), encoding="utf-8")
-                    os.replace(tmp, self.state_path)
-                finally:
-                    fcntl.flock(lk.fileno(), fcntl.LOCK_UN)
+            with exclusive_file_lock(self.session_dir / ".state.lock"):
+                cur = self.read_state()
+                cur.pop("event_count", None)
+                cur.update(dict(updates))
+                cur["revision"] = int(cur.get("revision", 0)) + 1
+                tmp = self.state_path.with_suffix(".json.tmp")
+                tmp.write_text(json.dumps(cur, indent=2, sort_keys=True, default=str), encoding="utf-8")
+                os.replace(tmp, self.state_path)
         return self.read_state()
 
 

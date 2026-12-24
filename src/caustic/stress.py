@@ -8,7 +8,6 @@ from __future__ import annotations
 import multiprocessing
 import os
 import random
-import resource
 import shutil
 import tempfile
 import time
@@ -18,6 +17,7 @@ from typing import Any
 from zoe_mode.engine import CONSTITUTIONAL_INVARIANTS, canonical_sha384
 
 from .events import CausticSession
+from .platform_compat import get_mp_context, get_process_rss_mb
 from .telemetry_stats import (
     EwmaControlChart,
     FlowBackpressureController,
@@ -27,8 +27,7 @@ from .telemetry_stats import (
 
 
 def _rss_mb() -> float:
-    # Linux ru_maxrss is in kilobytes
-    return round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024.0, 2)
+    return get_process_rss_mb()
 
 
 def _percentile(values: list[float], p: float) -> float:
@@ -118,7 +117,7 @@ def run_ledger_stress(*, rows: int = 50000, writers: int = 4, batch_size: int = 
         if writers == 1:
             _writer_worker(str(sdir), 0, per_w[0], batch_size)
         else:
-            ctx = multiprocessing.get_context("fork")
+            ctx = get_mp_context()
             procs = [
                 ctx.Process(target=_writer_worker, args=(str(sdir), wid, cnt, batch_size))
                 for wid, cnt in enumerate(per_w)

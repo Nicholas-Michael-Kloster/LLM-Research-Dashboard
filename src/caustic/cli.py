@@ -740,10 +740,11 @@ def cmd_setup(args: argparse.Namespace) -> int:
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="gem-omr", description="GEM (Graphics Environment Manager): live optical bench for black-box LLM steering.")
     sub = ap.add_subparsers(dest="cmd")
-    g = sub.add_parser("gui", help="Open the 3-column GTK3 workbench.")
+    g = sub.add_parser("gui", help="Open the 3-column workbench (GTK3 on Linux, Qt6 on Windows/macOS).")
     g.add_argument("--session")
     g.add_argument("--demo", action="store_true")
     g.add_argument("--self-test", action="store_true")
+    g.add_argument("--backend", default="auto", choices=["auto", "gtk", "qt"], help="GUI backend (auto picks GTK3 on Linux, Qt6 on Windows/macOS).")
     g.add_argument("--agent", choices=["shell", "agy", "claude", "kimi", "gemini", "codex"], help="Native CLI to start in the embedded terminal (default: your shell).")
     g.add_argument("--command", help="Exact command to run in the embedded terminal instead of --agent.")
     g.add_argument("--cwd", help="Working directory for the embedded terminal.")
@@ -977,10 +978,10 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(list(argv) if argv is not None else None)
     if args.cmd in (None, "gui"):
-        from . import gtk_app
-
         gargs: list[str] = []
+        backend = "auto"
         if args.cmd == "gui":
+            backend = getattr(args, "backend", "auto") or "auto"
             if args.self_test:
                 gargs.append("--self-test")
             if args.demo:
@@ -993,6 +994,21 @@ def main(argv: Sequence[str] | None = None) -> int:
                 gargs += ["--command", args.command]
             if args.cwd:
                 gargs += ["--cwd", args.cwd]
+        use_qt = backend == "qt"
+        if backend == "auto":
+            if not sys.platform.startswith("linux"):
+                use_qt = True
+            else:
+                try:
+                    import gi  # noqa: F401
+                except ImportError:
+                    use_qt = True
+        if use_qt:
+            from . import qt_app
+
+            return qt_app.main(gargs)
+        from . import gtk_app
+
         return gtk_app.main(gargs)
     return {
         "steer": cmd_steer,

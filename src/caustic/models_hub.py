@@ -22,6 +22,7 @@ from zoe_mode.providers import (
 )
 
 from .events import get_caustic_data_dir
+from .platform_compat import get_available_ram_gb as _os_available_ram_gb
 
 CURATED_MODEL_FAMILIES: list[dict[str, Any]] = [
     {"id": "gemma4:e4b", "name": "Gemma 4 E4B", "family": "gemma", "architecture": "dense", "approx_gb": 5.0, "license": "Gemma terms", "ollama_tag": "gemma4:e4b", "hf_repo": "google/gemma-3n-E4B-it", "description": "Compact Google scout, steering target for peer experiments."},
@@ -46,15 +47,7 @@ def get_models_dir() -> Path:
 
 
 def get_available_ram_gb(meminfo_path: str = "/proc/meminfo") -> float:
-    try:
-        vals: dict[str, int] = {}
-        for line in Path(meminfo_path).read_text().splitlines():
-            k, _, rest = line.partition(":")
-            vals[k.strip()] = int(rest.strip().split()[0])
-        kb = vals.get("MemAvailable") or vals.get("MemTotal") or 0
-        return round(kb / 1048576.0, 2)
-    except Exception:
-        return 8.0
+    return _os_available_ram_gb(meminfo_path)
 
 
 def ram_fit_status(approx_gb: float, avail_ram_gb: float) -> str:

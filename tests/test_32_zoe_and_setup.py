@@ -119,8 +119,9 @@ class TestZoeAndSetup(unittest.TestCase):
 
         cfg_path = get_custom_models_path()
         self.assertTrue(cfg_path.is_file())
-        mode = stat.S_IMODE(cfg_path.stat().st_mode)
-        self.assertEqual(mode, 0o600)
+        if not os.name == "nt":
+            mode = stat.S_IMODE(cfg_path.stat().st_mode)
+            self.assertEqual(mode, 0o600)
 
         found = find_custom_model(added["spec"])
         self.assertIsNotNone(found)
