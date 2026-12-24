@@ -1,0 +1,11 @@
+PackageIdentifier: NuclideResearch.GEM
+PackageVersion: 2.1.0
+InstallerLocale: en-US
+InstallerType: inno
+Scope: user
+Installers:
+  - Architecture: x64
+    InstallerUrl: https://github.com/Nicholas-Michael-Kloster/LLM-Research-Dashboard/releases/download/v2.1.0/GEM-Setup-Windows-x64.exe
+    InstallerSha256: 41B0295E5E21993E2B528B6209EBA107DC25D94A723E218444CC680C36225609
+ManifestType: installer
+ManifestVersion: 1.6.0

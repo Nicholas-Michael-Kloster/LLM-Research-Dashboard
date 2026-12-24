@@ -1,12 +1,12 @@
 {
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "GEM (LLM Research Dashboard): native Windows C# WPF + ConPTY workbench for multi-model black-box steering and Halbwachs verification",
   "homepage": "https://github.com/Nicholas-Michael-Kloster/LLM-Research-Dashboard",
   "license": "GPL-3.0-or-later",
   "architecture": {
     "64bit": {
-      "url": "https://github.com/Nicholas-Michael-Kloster/LLM-Research-Dashboard/releases/download/v2.0.0/GEM-LLM-Research-Dashboard-Windows-x64.zip",
-      "hash": "a8235d8ff254b5b98ddb19c68ae18d8a9626fe597db5bcc7cb1ab39fca69eb97"
+      "url": "https://github.com/Nicholas-Michael-Kloster/LLM-Research-Dashboard/releases/download/v2.1.0/GEM-LLM-Research-Dashboard-Windows-x64.zip",
+      "hash": "d5217b517023948a80af53a78555498f183eee6205eb6fc62779715ec63f1a93"
     }
   },
   "bin": "GEM.exe",
