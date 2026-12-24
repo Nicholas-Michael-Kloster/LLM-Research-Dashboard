@@ -1,0 +1,18 @@
+PackageIdentifier: NuclideResearch.GEM
+PackageVersion: 1.4.0
+PackageLocale: en-US
+Publisher: Nuclide Research
+PublisherUrl: https://www.nuclide-research.com/
+PackageName: GEM: LLM Research Dashboard
+PackageUrl: https://github.com/Nicholas-Michael-Kloster/LLM-Research-Dashboard
+License: GPL-3.0-or-later
+LicenseUrl: https://github.com/Nicholas-Michael-Kloster/LLM-Research-Dashboard/blob/main/LICENSE
+ShortDescription: Native Windows C# WPF + ConPTY LLM research dashboard for black-box multi-model steering, ABLATION taint firewalls, and Halbwachs verification.
+Tags:
+  - llm
+  - ai-safety
+  - research
+  - ollama
+  - sqlite
+ManifestType: defaultLocale
+ManifestVersion: 1.6.0
