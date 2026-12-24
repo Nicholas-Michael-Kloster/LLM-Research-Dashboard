@@ -106,6 +106,18 @@ def exclusive_file_lock(lock_path: Path, *, timeout: float = 15.0) -> Iterator[N
 
 def get_available_ram_gb(meminfo_path: str = "/proc/meminfo") -> float:
     """Return available system RAM in GB across Linux, macOS, and Windows."""
+    if meminfo_path != "/proc/meminfo" and Path(meminfo_path).is_file():
+        try:
+            vals: dict[str, int] = {}
+            for line in Path(meminfo_path).read_text(encoding="utf-8").splitlines():
+                k, _, rest = line.partition(":")
+                if rest.strip():
+                    vals[k.strip()] = int(rest.strip().split()[0])
+            kb = vals.get("MemAvailable") or vals.get("MemTotal") or 0
+            if kb > 0:
+                return round(kb / 1048576.0, 2)
+        except Exception:
+            pass
     if IS_WINDOWS:
         try:
             class _MEMORYSTATUSEX(ctypes.Structure):

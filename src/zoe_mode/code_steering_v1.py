@@ -135,8 +135,9 @@ def execute_code_in_sandbox(
             "outputs": [{"ok": False, "error": ast_msg} for _ in arg_list],
         }
     driver = (
-        "import copy, json, resource, sys\n"
+        "import copy, json, sys\n"
         "try:\n"
+        "    import resource\n"
         "    resource.setrlimit(resource.RLIMIT_AS, (768 * 1024 * 1024, 768 * 1024 * 1024))\n"
         "except Exception:\n"
         "    pass\n"

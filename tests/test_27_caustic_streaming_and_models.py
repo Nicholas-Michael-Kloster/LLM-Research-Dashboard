@@ -97,6 +97,10 @@ class TestLiveEventsAndLedger(unittest.TestCase):
         self.steerer = BlackBoxSteerer({"demo_chunk_delay_s": 0.0})
 
     def tearDown(self) -> None:
+        import gc
+
+        self.session.close()
+        gc.collect()
         self.tmp.cleanup()
 
     def _steer(self, idx: int = 0, **kw):
@@ -127,9 +131,12 @@ class TestLiveEventsAndLedger(unittest.TestCase):
     def test_reload_continues_chain(self) -> None:
         self._steer(4)
         again = CausticSession(session_dir=self.session.session_dir)
-        again.append({"phase": "NOTE"})
-        self.assertEqual(again.verify_chain()[0], True)
-        self.assertEqual(len(filter_events(again.load_events(), phase="NOTE")), 1)
+        try:
+            again.append({"phase": "NOTE"})
+            self.assertEqual(again.verify_chain()[0], True)
+            self.assertEqual(len(filter_events(again.load_events(), phase="NOTE")), 1)
+        finally:
+            again.close()
 
     def test_proprioception_uses_sealed_prior_turn_only(self) -> None:
         ev1: list[dict] = []
@@ -162,6 +169,10 @@ class TestSessionBridge(unittest.TestCase):
         self.session = CausticSession(session_dir=self.dir)
 
     def tearDown(self) -> None:
+        import gc
+
+        self.session.close()
+        gc.collect()
         self.tmp.cleanup()
 
     def _cli(self, *args: str, session: bool = True) -> str:
@@ -194,19 +205,26 @@ class TestSessionBridge(unittest.TestCase):
 
     def test_two_writers_share_one_valid_chain(self) -> None:
         other = CausticSession(session_dir=self.dir)
-        for i in range(5):
-            self.session.append({"phase": "ONE", "i": i})
-            other.append({"phase": "TWO", "i": i})
-        ok, n = self.session.verify_chain()
-        self.assertTrue(ok)
-        self.assertEqual(n, 10)
+        try:
+            for i in range(5):
+                self.session.append({"phase": "ONE", "i": i})
+                other.append({"phase": "TWO", "i": i})
+            ok, n = self.session.verify_chain()
+            self.assertTrue(ok)
+            self.assertEqual(n, 10)
+        finally:
+            other.close()
 
     def test_resolve_active_session_honours_env(self) -> None:
         old = os.environ.get("GEM_SESSION")
         os.environ["GEM_SESSION"] = str(self.dir)
+        s = None
         try:
-            self.assertEqual(resolve_active_session().session_dir, self.dir)
+            s = resolve_active_session()
+            self.assertEqual(s.session_dir, self.dir)
         finally:
+            if s is not None:
+                s.close()
             if old is None:
                 os.environ.pop("GEM_SESSION", None)
             else:
@@ -307,7 +325,11 @@ class TestGateway(unittest.TestCase):
         self.base = f"http://127.0.0.1:{self.gw.port}"
 
     def tearDown(self) -> None:
+        import gc
+
         self.gw.stop()
+        self.gw.session.close()
+        gc.collect()
         self.tmp.cleanup()
 
     def _post(self, body: dict) -> bytes:

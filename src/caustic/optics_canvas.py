@@ -8,7 +8,10 @@ from __future__ import annotations
 import math
 from typing import Any, Mapping, Sequence
 
-import cairo
+try:
+    import cairo
+except ImportError:  # pragma: no cover (Windows / macOS Qt6 builds)
+    cairo = None  # type: ignore[assignment]
 
 from .telemetry_stats import OnlineLinearRegression
 
