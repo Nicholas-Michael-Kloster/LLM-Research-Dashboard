@@ -37,6 +37,7 @@ Phase 4: Run Full Safety, Security & Mathematical Verification Tests
    - `gem-dashboard preregister --name install_safety_verify --suite hard300 --tau 0.12`
    - `gem-dashboard demo` (all 5 offline Operational Metacognition replay demos + SHA-384 chain verify)
    - `gem-dashboard proxy --self-test --session-taint` (ABLATION dominator CLR taint firewall)
+   - Frontier AI Lab suite (offline fixtures): `gem-dashboard frontier diff --demo --json`, `gem-dashboard frontier redteam --demo --json`, `gem-dashboard frontier tool-taint --demo --json` (confirm `BLOCK_EXFIL`), `gem-dashboard frontier cot-audit --demo --json` (confirm `UNFAITHFUL_COT`), and `gem-dashboard frontier whitebox-ingest --demo --json`
    - `gem-dashboard claims --text "Water boils at 100 C at sea level. The Velox-914 theorem proves P equals NP." --peer-texts '["Water boils at 100 C at sea level. No Velox-914 theorem exists."]'` (verify fake claim stripped: `kept=1/2, stripped=1`)
    - `gem-dashboard code-check --fn add --code "def add(a, b): return a + b" --tests '[{"args":[2,3],"expected":5}]'` (verify `ast_ok=True, pass@1=True`)
    - Negative AST sandbox test: `gem-dashboard code-check --fn bad --code "import os\ndef bad(): return os.getcwd()" --tests '[{"args":[],"expected":""}]'` (confirm `ast_ok=False` blocks unsafe import)

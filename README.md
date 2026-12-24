@@ -1,6 +1,6 @@
 # LLM Research Dashboard (GEM)
 
-Standard LLM tools hide intermediate dispersion until a response finishes and split black-box routing, multi-turn taint control, and theorem checking across separate scripts. **GEM (Graphics Environment Manager)** is a native three-column desktop and CLI workbench for **Linux**, **Windows**, and **Apple macOS** that streams every scout token, top-k logprob, ABLATION taint quarantine event, and router gate into one SHA-384 hash-chained SQLite WAL ledger while enforcing `measurement != evidence != belief update != action` and a synchronous `pre` delay on feedback.
+Standard LLM tools hide intermediate dispersion until a response finishes and split black-box interpretability, behavioral tomography, conformal steering, AI auditing, red-teaming, and formal runtime verification across disconnected scripts. **GEM (Graphics Environment Manager)** is a native three-column desktop and CLI workbench for **Linux (GTK3)**, **Apple macOS (1.0 MB Universal Swift)**, and **Windows (C# .NET 8 WPF + ConPTY)** that streams every scout token, top-k logprob, ABLATION taint quarantine event, Frontier Lab audit receipt, and optional white-box layer trace into one SHA-384 hash-chained SQLite WAL ledger while enforcing `measurement != evidence != belief update != action` and a synchronous `pre` delay on feedback.
 
 ## Download or hand off to your AI agent
 
@@ -209,13 +209,15 @@ Every mechanism in GEM was tested against real local and closed-cloud inference;
 | :--- | :--- | :--- | :--- |
 | **Black-box tomography & routing** | `A_tau`, `Phi_4`, `K_band`, `BandpassSlate`, `NO_TRADE` hurdle, F8 competence, Vasicek/TDTE entropy | `ZOE_OBSERVE`, `ROUTER_DECISION`, `ENTROPY_PROBE` | 6 pre-registered suites (`benchmarks/`), 14 proofs (`proofs/`) |
 | **ABLATION taint & stereo firewall** | Cooper-Harvey-Kennedy dominator CLR, Mattern vector clocks, online ACI, refutation-aware 3-family Jaccard | `TAINT_PROXY_EVENT`, `TAINT_ANALYSIS`, `CLAIM_AUDIT` | Loopback `127.0.0.1:8787` proxy, AST code sandbox (`CODE_WITNESS`) |
+| **Frontier AI Lab Suite** | Checkpoint A/B regression tomography (`McNemar`, BCa CI, Brier/ECE, `F9` dropout, refusal shift), 4-category red-team & guardrail canaries, agentic MCP/shell tool-call dominator taint firewall, CoT faithfulness & token-bloat auditor, optional white-box logit-lens + SAE feature stream | `FRONTIER_CHECKPOINT_DIFF`, `FRONTIER_REDTEAM_AUDIT`, `FRONTIER_TOOL_TAINT`, `FRONTIER_COT_AUDIT`, `WHITEBOX_LAYER` | `gem-dashboard frontier` CLI (with offline `--demo` fixtures) + collapsed `Frontier Lab` expander in `Research Lab` |
 | **Statistics, Zoe partner & setup** | Exact McNemar, BCa 95% CIs, Holm-Bonferroni, pre-registration lock, offline `tau` sweep, Welford/Chan OLS, `.tar.gz` bundle `audit`, portable Zoe (`:8088` or user's model), 0-token 9-Sister router, `0600` setup store | `PREREGISTRATION_LOCK`, `SESSION_COMPARE`, `TAU_SWEEP`, `STRESS_SUMMARY`, `ZOE_ASSIST`, `SISTER_COUNCIL` | 4-tab Burp-style Setup Dialog + 4 OMR Method Presets |
 
 ## Command reference
 
 | Command | Purpose |
 | :--- | :--- |
-| `gem-dashboard gui [--backend auto\|gtk\|qt] [--session DIR] [--demo] [--self-test]` | Launch desktop workbench (GTK3 on Linux, Qt6 on Windows/macOS) |
+| `gem-dashboard gui [--backend auto\|gtk\|qt] [--session DIR] [--demo] [--self-test]` | Launch desktop workbench (native GTK3 on Linux; native Swift macOS & C# WPF Windows apps via Releases) |
+| `gem-dashboard frontier diff\|redteam\|tool-taint\|cot-audit\|whitebox-ingest [--demo] [--json]` | Run Frontier Lab A/B checkpoint regression diff, red-teaming, agentic tool-call taint firewall, CoT faithfulness audit, or white-box logit-lens/SAE stream |
 | `gem-dashboard setup status \| add \| test \| remove` / `guides [--id ID \| --kits]` | Inspect/save models (`0600`), test `top_logprobs`, or print starter kits and FAQ prompts |
 | `gem-dashboard demo` / `steer "<prompt>" --target SPEC --scouts A,B --stream` | Run 5 offline replay demos or live multi-model steering |
 | `gem-dashboard zoe-status` / `zoe-ask "<question>" [--model SPEC] [--offline]` | Check `:8088` or ask Zoe grounded strictly in session SQLite/SHA-384 facts |
@@ -227,7 +229,7 @@ Every mechanism in GEM was tested against real local and closed-cloud inference;
 
 ## Exact failure boundaries (what is not claimed)
 
-- **No hidden weight access:** GEM reads only streaming tokens, exposed top-k logprobs, and routing metadata. It cannot inspect internal activations or weights of closed APIs.
+- **No hidden weight access on closed APIs:** Black-box mode reads only streaming tokens, exposed top-k logprobs, and routing metadata; it cannot inspect internal weights of closed APIs. The optional `whitebox-ingest` bridge only consumes layer-wise logit-lens / SAE traces exported by internal lab researchers who own model weights.
 - **Unsigned desktop installers:** Windows `.exe` and macOS `.dmg` builds are open-source and unsigned; SmartScreen and Gatekeeper require one-time user confirmation on first run.
 - **Provider streaming limits:** Ollama streams tokens and top-k logprobs natively; OpenAI-compatible servers stream tokens; Gemini, Anthropic, and offline replays emit word-level chunks after completion.
 - **Non-clinical scope:** Computational research and personal workflow tooling only (`advisory_only=True`, `clinical_action_authorized=False`, `cure_claim=False`, `wet_lab_validation_required=True`, `sentience_claimed=False`).
@@ -245,8 +247,8 @@ sha384sum -c SHA384SUMS.txt
 
 | Check | Measured Result |
 | :--- | :--- |
-| Unit tests (`test_26`..`test_33`) | `77/77 PASS` (`0` skipped; includes Qt6 offscreen, cross-platform shims, optimizer, starter kits & FAQ) |
-| GTK3 / Qt6 GUI self-tests | `29/29 true` (GTK3) and `all_ok: true` (`6/6` column orders, Qt6) |
+| Unit tests (`test_26`..`test_34`) | `83/83 PASS` (`0` skipped; includes Frontier AI Lab suite, Qt6 offscreen, cross-platform shims, optimizer, starter kits & FAQ) |
+| GTK3 / Qt6 GUI self-tests | `30/30 true` (GTK3 incl. `frontier_lab_ui`) and `all_ok: true` (`6/6` column orders, Qt6) |
 | Stress Tier 1 (`50,000` rows, `4` concurrent writers) | `63,766.4 ev/s`, `0.008 ms` SQLite lookup p95, `0` sync errors |
 | Stress Tier 2 (mid-write crash fuzz) | `recovered=True`, `.pre_recovery.*.bak` preserved, chain valid |
 | Stress Tier 3 (`20,000`-row live GTK3 burst) | `27.185 ms` tick p95, `2000/2000` Pink cap, `5000/5000` Blue cap, `0.0 MB` RSS delta |

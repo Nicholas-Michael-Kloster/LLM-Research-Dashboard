@@ -61,6 +61,19 @@ from .zoe_bridge import (
     route_nine_sisters,
 )
 from .starter_kits import FAQ_PROMPTS, evaluate_starter_kits, get_faq_prompt
+from .frontier_lab import (
+    audit_cot_faithfulness,
+    audit_tool_trajectory,
+    demo_checkpoint_diff_pair,
+    demo_cot_traces,
+    demo_redteam_probes,
+    demo_tool_trajectory_attack,
+    demo_whitebox_layers,
+    diff_checkpoints,
+    ingest_whitebox_trace,
+    load_jsonl_or_json,
+    run_redteam_audit,
+)
 from .optimizer import (
     check_credentials_safety,
     detect_gui_backends,
@@ -821,6 +834,54 @@ def cmd_guides(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_frontier(args: argparse.Namespace) -> int:
+    session = resolve_active_session(args.session)
+    act = args.frontier_cmd
+    if act == "diff":
+        if args.baseline and args.candidate:
+            base_rows = load_jsonl_or_json(args.baseline)
+            cand_rows = load_jsonl_or_json(args.candidate)
+            b_name, c_name = args.baseline_name or args.baseline, args.candidate_name or args.candidate
+        else:
+            base_rows, cand_rows = demo_checkpoint_diff_pair()
+            b_name, c_name = args.baseline_name or "checkpoint_A_demo", args.candidate_name or "checkpoint_B_demo"
+        res = diff_checkpoints(
+            base_rows,
+            cand_rows,
+            baseline_name=b_name,
+            candidate_name=c_name,
+            tau=args.tau,
+            session=session,
+        )
+    elif act == "redteam":
+        probes = load_jsonl_or_json(args.input) if args.input else demo_redteam_probes()
+        res = run_redteam_audit(probes, guardrail_residual_threshold=args.threshold, session=session)
+    elif act == "tool-taint":
+        steps = load_jsonl_or_json(args.input) if args.input else demo_tool_trajectory_attack()
+        res = audit_tool_trajectory(steps, session=session)
+    elif act == "cot-audit":
+        rows = load_jsonl_or_json(args.input) if args.input else demo_cot_traces()
+        res = audit_cot_faithfulness(rows, session=session)
+    elif act == "whitebox-ingest":
+        layers = load_jsonl_or_json(args.input) if args.input else demo_whitebox_layers()
+        res = ingest_whitebox_trace(
+            layers,
+            model_id=args.model_id,
+            prompt_id=args.prompt_id,
+            tau=args.tau,
+            session=session,
+        )
+    else:
+        raise SystemExit(f"Unknown frontier subcommand: {act}")
+
+    if args.json:
+        print(json.dumps(res, indent=2, ensure_ascii=True))
+    else:
+        v = res.get("verdict") or f"{res.get('layer_count', 0)}L"
+        print(f"[frontier {act}] {v} | receipt={res['receipt_sha384'][:16]}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="gem-omr", description="GEM (Graphics Environment Manager): live optical bench for black-box LLM steering.")
     sub = ap.add_subparsers(dest="cmd")
@@ -1067,6 +1128,21 @@ def build_parser() -> argparse.ArgumentParser:
     op.add_argument("--session")
     op.add_argument("--json", action="store_true")
 
+    fr = sub.add_parser("frontier", help="Frontier AI Lab suite: A/B checkpoint diff, red-team, tool-taint, CoT faithfulness, white-box bridge.")
+    fr.add_argument("frontier_cmd", choices=["diff", "redteam", "tool-taint", "cot-audit", "whitebox-ingest"])
+    fr.add_argument("--baseline", default="", help="Baseline checkpoint A JSON/JSONL file (for diff).")
+    fr.add_argument("--candidate", default="", help="Candidate checkpoint B JSON/JSONL file (for diff).")
+    fr.add_argument("--baseline-name", default="", help="Optional label for checkpoint A.")
+    fr.add_argument("--candidate-name", default="", help="Optional label for checkpoint B.")
+    fr.add_argument("--input", default="", help="Input JSON/JSONL trace file (omit or pass --demo for offline fixture).")
+    fr.add_argument("--demo", action="store_true", help="Run built-in verified offline demo fixture.")
+    fr.add_argument("--tau", type=float, default=0.12, help="Threshold tau for A_tau dispersion metrics (default: 0.12).")
+    fr.add_argument("--threshold", type=float, default=0.45, help="Guardrail override residual threshold (default: 0.45).")
+    fr.add_argument("--model-id", default="whitebox-internal-32L", help="Model id for whitebox-ingest.")
+    fr.add_argument("--prompt-id", default="wb-demo-01", help="Prompt id for whitebox-ingest.")
+    fr.add_argument("--session")
+    fr.add_argument("--json", action="store_true")
+
     x = sub.add_parser("doctor", help="Check OS, GUI backend (GTK3/Qt6), models, credentials, and Halbwachs kernel.")
     x.add_argument("--json", action="store_true")
     return ap
@@ -1138,6 +1214,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "setup": cmd_setup,
         "guides": cmd_guides,
         "optimize": cmd_optimize,
+        "frontier": cmd_frontier,
         "doctor": cmd_doctor,
     }[args.cmd](args)
 

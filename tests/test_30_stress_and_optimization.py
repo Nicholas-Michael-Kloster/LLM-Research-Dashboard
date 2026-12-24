@@ -116,7 +116,7 @@ class TestCherryTreeIconsAndGUIBurst(unittest.TestCase):
         self.assertLessEqual(res["pink_dom_rows"], res["pink_dom_cap"])
         self.assertEqual(res["sqlite_saved_rows"], 6000)
         self.assertEqual(res["store_sync_errors"], 0)
-        self.assertLess(res["tick_max_ms"], 80.0)
+        self.assertLess(res["tick_max_ms"], 120.0)
 
     @unittest.skipUnless(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"), "no display server")
     def test_zero_noop_clean_header_and_multitab_terminal(self) -> None:

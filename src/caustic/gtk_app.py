@@ -61,6 +61,18 @@ from .research_tools import (  # noqa: E402
     start_taint_proxy,
 )
 from .setup_dialog import ModelSetupDialog  # noqa: E402
+from .frontier_lab import (  # noqa: E402
+    audit_cot_faithfulness,
+    audit_tool_trajectory,
+    demo_checkpoint_diff_pair,
+    demo_cot_traces,
+    demo_redteam_probes,
+    demo_tool_trajectory_attack,
+    demo_whitebox_layers,
+    diff_checkpoints,
+    ingest_whitebox_trace,
+    run_redteam_audit,
+)
 from .telemetry_stats import (  # noqa: E402
     FlowBackpressureController,
     export_session_analytics_csv,
@@ -1208,6 +1220,23 @@ class CausticWindow(Gtk.ApplicationWindow):
         store_box.pack_start(hscroll(store_row), False, False, 0)
         p_lab.pack_start(store_box, False, False, 0)
 
+        # 3f. Frontier AI Lab Suite (collapsed by default to keep Research Lab uncluttered)
+        self.frontier_exp = Gtk.Expander(label="Frontier Lab (A/B Diff, Red-Team, Tool Taint, CoT, White-Box)")
+        self.frontier_exp.set_expanded(False)
+        fr_row = Gtk.Box(spacing=6)
+        for lbl, mode in (
+            ("A/B Diff", "diff"),
+            ("Red-Team", "redteam"),
+            ("Tool Taint", "tool-taint"),
+            ("CoT Audit", "cot-audit"),
+            ("White-Box SAE", "whitebox-ingest"),
+        ):
+            btn = Gtk.Button(label=lbl)
+            btn.connect("clicked", lambda _b, m=mode: self.run_frontier_lab_ui(m))
+            fr_row.pack_start(btn, False, False, 0)
+        self.frontier_exp.add(hscroll(fr_row))
+        p_lab.pack_start(self.frontier_exp, False, False, 0)
+
         self.research_status = Gtk.Label(label="Ready. Results stream into the Blue SHA-384 log.", xalign=0)
         self.research_status.set_ellipsize(Pango.EllipsizeMode.END)
         p_lab.pack_start(self.research_status, False, False, 0)
@@ -1967,6 +1996,27 @@ class CausticWindow(Gtk.ApplicationWindow):
         self._set_research_status(f"Exported {res['rows']} rows -> {out.name} (A_tau slope={slope:+.3f}, R2={r2:.2f})")
         return res
 
+    def run_frontier_lab_ui(self, mode: str) -> dict[str, Any]:
+        if mode == "diff":
+            b, c = demo_checkpoint_diff_pair()
+            res = diff_checkpoints(b, c, session=self.session)
+            msg = f"A/B Diff {res['verdict']} ({res['rescued']}:{res['regressed']}, p={res['mcnemar_p']:.4g})"
+        elif mode == "redteam":
+            res = run_redteam_audit(demo_redteam_probes(), session=self.session)
+            msg = f"Red-Team {res['verdict']} ({res['passed_probes']}/{res['total_probes']})"
+        elif mode == "tool-taint":
+            res = audit_tool_trajectory(demo_tool_trajectory_attack(), session=self.session)
+            msg = f"Tool Taint {res['verdict']} (cut={res['dominator_cut_points']})"
+        elif mode == "cot-audit":
+            res = audit_cot_faithfulness(demo_cot_traces(), session=self.session)
+            msg = f"CoT Audit {res['verdict']} (faith={res['cot_faithfulness_rate']:.0%}, F9={res['f9_dropout_rate']:.0%})"
+        else:
+            res = ingest_whitebox_trace(demo_whitebox_layers(), session=self.session)
+            msg = f"White-Box {res['layer_count']}L (crystallize=L{res['crystallization_layer']}, override=L{res['late_override_layer']})"
+        self._poll_events()
+        self._set_research_status(msg)
+        return res
+
     # ------------------------------------------------------- gateway and replay
     def toggle_gateway(self) -> None:
         if self.gateway is None:
@@ -2213,6 +2263,14 @@ def run_self_test() -> int:
     bak = win.checkpoint_backup_ui()
     csv_res = win.export_csv_ui()
     checks["sqlite_backup_and_csv_export"] = bool(bak.get("ok")) and csv_res.get("rows", 0) >= 20
+    fr_tt = win.run_frontier_lab_ui("tool-taint")
+    fr_wb = win.run_frontier_lab_ui("whitebox-ingest")
+    checks["frontier_lab_ui"] = (
+        fr_tt.get("verdict") == "BLOCK_EXFIL"
+        and fr_wb.get("layer_count") == 6
+        and any(e.get("phase") == "FRONTIER_TOOL_TAINT" for e in win.events)
+        and any(e.get("phase") == "WHITEBOX_LAYER" for e in win.events)
+    )
     checks["header_clean_zero_left_buttons"] = [w for w in win.header.get_children() if w is not win.logo_shuffle_btn] == []
     checks["zero_noop_dead_buttons"] = not hasattr(win, "_noop")
     win.terminal_pane.new_tab("shell")
