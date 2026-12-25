@@ -39,11 +39,15 @@ Axiom: measurement != evidence != belief update != action
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import math
+import pickletools
 import re
+import struct
 import subprocess
 import time
+import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
@@ -339,6 +343,384 @@ def audit_template_text(source_name: str, text: str, *, allow_urls: bool = False
             })
 
     return findings
+
+
+# ---------------------------------------------------------------------------
+# Layer 0: Risk A Load-Time File & Model-Directory Scanner (Pure Stdlib, >2GB)
+# ---------------------------------------------------------------------------
+
+_PICKLE_EXTS: frozenset[str] = frozenset({
+    ".bin", ".pt", ".pth", ".ckpt", ".pkl", ".pickle", ".joblib", ".dill", ".npz",
+})
+_UNEXPECTED_CODE_EXTS: frozenset[str] = frozenset({".py", ".sh", ".bash", ".ps1", ".bat", ".cmd"})
+_UNEXPECTED_BUILD_FILES: frozenset[str] = frozenset({"setup.py", "requirements.txt", "pyproject.toml", "install.sh"})
+
+_DANGEROUS_PICKLE_MODULES: frozenset[str] = frozenset({
+    "os", "posix", "nt", "subprocess", "builtins", "__builtin__", "sys",
+    "socket", "http", "urllib", "requests", "shutil", "importlib", "runpy",
+    "pty", "ctypes", "marshal", "code", "webbrowser", "pip", "ensurepip",
+    "operator", "asyncio", "multiprocessing", "commands", "popen2",
+})
+
+_DANGEROUS_PICKLE_CALLABLES: frozenset[str] = frozenset({
+    "eval", "exec", "compile", "__import__", "getattr", "setattr", "delattr",
+    "open", "system", "popen", "Popen", "run", "call", "check_call",
+    "check_output", "spawn", "spawnl", "spawnv", "execv", "execl",
+    "unlink", "remove", "rmtree", "urlopen", "urlretrieve", "attrgetter",
+    "methodcaller", "import_module", "run_path", "run_module",
+})
+
+_SAFE_PICKLE_PREFIXES: tuple[str, ...] = (
+    "torch.",
+    "collections.OrderedDict",
+    "numpy.core.multiarray._reconstruct",
+    "numpy._core.multiarray._reconstruct",
+    "numpy.dtype",
+    "numpy.ndarray",
+    "codecs.encode",
+    "_codecs.encode",
+)
+
+_CODE_RISK_PATTERNS: tuple[tuple[str, re.Pattern[str], str], ...] = (
+    ("code_subprocess_or_os_exec", re.compile(r"\b(?:os\.system|os\.popen|subprocess\.(?:Popen|run|call|check_output|check_call)|pty\.spawn)\b"), "CRITICAL"),
+    ("code_dynamic_eval_exec", re.compile(r"\b(?:eval|exec|__import__)\s*\("), "CRITICAL"),
+    ("code_network_egress", re.compile(r"\b(?:urllib\.request|requests\.(?:get|post|put)|socket\.create_connection|http\.client)\b"), "CRITICAL"),
+    ("code_shell_curl_pipe", re.compile(r"\b(?:curl|wget)\b[^\n]{0,120}\|\s*(?:sh|bash|python3?)\b", re.IGNORECASE), "CRITICAL"),
+)
+
+
+def _is_dangerous_pickle_global(module: str, name: str) -> bool:
+    fq = f"{module}.{name}" if module else name
+    if any(fq == p or fq.startswith(p) for p in _SAFE_PICKLE_PREFIXES):
+        return False
+    root_mod = module.split(".")[0] if module else ""
+    if root_mod in _DANGEROUS_PICKLE_MODULES:
+        return True
+    if name in _DANGEROUS_PICKLE_CALLABLES:
+        return True
+    return False
+
+
+def scan_pickle_stream_opcodes(
+    stream: Any,
+    source_name: str,
+    *,
+    max_opcodes: int = 250_000,
+) -> dict[str, Any]:
+    """Stream-scan pickle opcodes with stdlib `pickletools.genops` without ever unpickling."""
+    findings: list[dict[str, Any]] = []
+    imports_seen: list[str] = []
+    str_stack: list[str] = []
+    op_count = 0
+    truncated = False
+    parse_error = ""
+
+    if isinstance(stream, (bytes, bytearray)):
+        stream = io.BytesIO(stream)
+
+    try:
+        for opcode, arg, _pos in pickletools.genops(stream):
+            op_count += 1
+            if op_count > max_opcodes:
+                truncated = True
+                break
+            op = opcode.name
+            if op in ("SHORT_BINUNICODE", "BINUNICODE", "BINUNICODE8", "UNICODE", "SHORT_BINSTRING", "BINSTRING", "STRING"):
+                if isinstance(arg, str):
+                    str_stack.append(arg)
+                    if len(str_stack) > 8:
+                        str_stack.pop(0)
+            elif op in ("GLOBAL", "INST"):
+                raw = str(arg or "").strip()
+                parts = raw.split(" ", 1)
+                mod = parts[0] if parts else ""
+                attr = parts[1] if len(parts) > 1 else ""
+                fq = f"{mod}.{attr}" if attr else mod
+                if fq and fq not in imports_seen:
+                    imports_seen.append(fq)
+                if _is_dangerous_pickle_global(mod, attr):
+                    findings.append({
+                        "source": source_name,
+                        "rule": "pickle_dangerous_global",
+                        "severity": "CRITICAL",
+                        "matched": f"{op} {fq}",
+                    })
+            elif op == "STACK_GLOBAL":
+                attr = str_stack.pop() if str_stack else ""
+                mod = str_stack.pop() if str_stack else ""
+                fq = f"{mod}.{attr}" if mod or attr else "<dynamic>"
+                if fq not in imports_seen:
+                    imports_seen.append(fq)
+                if fq == "<dynamic>" or _is_dangerous_pickle_global(mod, attr):
+                    findings.append({
+                        "source": source_name,
+                        "rule": "pickle_dangerous_stack_global",
+                        "severity": "CRITICAL",
+                        "matched": f"STACK_GLOBAL {fq}",
+                    })
+            elif op == "STOP":
+                break
+    except Exception as exc:
+        parse_error = str(exc)
+
+    return {
+        "source": source_name,
+        "opcodes_scanned": op_count,
+        "truncated": truncated,
+        "imports": imports_seen[:64],
+        "findings": findings,
+        "parse_error": parse_error,
+    }
+
+
+def verify_safetensors_header(path: Path) -> dict[str, Any]:
+    """Validate a `.safetensors` 8-byte length-prefixed JSON header without loading tensor weights."""
+    try:
+        size = path.stat().st_size
+        if size < 8:
+            return {"valid": False, "error": "file_too_small", "size_bytes": size}
+        with path.open("rb") as fh:
+            hdr_len = struct.unpack("<Q", fh.read(8))[0]
+            if hdr_len == 0 or hdr_len > 100_000_000 or 8 + hdr_len > size:
+                return {"valid": False, "error": f"invalid_header_len:{hdr_len}", "size_bytes": size}
+            hdr = json.loads(fh.read(hdr_len).decode("utf-8"))
+        if not isinstance(hdr, dict):
+            return {"valid": False, "error": "header_not_object", "size_bytes": size}
+        meta = hdr.get("__metadata__") if isinstance(hdr.get("__metadata__"), dict) else {}
+        tensor_count = sum(1 for k in hdr.keys() if k != "__metadata__")
+        return {
+            "valid": True,
+            "size_bytes": size,
+            "header_bytes": int(hdr_len),
+            "tensor_count": tensor_count,
+            "metadata_keys": sorted(str(k) for k in meta.keys())[:24],
+        }
+    except Exception as exc:
+        return {"valid": False, "error": str(exc)}
+
+
+def _scan_keras_config_dict(obj: Any, source_name: str, findings: list[dict[str, Any]]) -> None:
+    """Recursively flag Keras Lambda layers or custom_objects executable gadgets in JSON configs."""
+    if isinstance(obj, dict):
+        cls = str(obj.get("class_name") or "")
+        if cls == "Lambda":
+            findings.append({
+                "source": source_name,
+                "rule": "keras_lambda_code_exec",
+                "severity": "CRITICAL",
+                "matched": "class_name=Lambda",
+            })
+        if "custom_objects" in obj and obj.get("custom_objects"):
+            findings.append({
+                "source": source_name,
+                "rule": "keras_custom_objects",
+                "severity": "WARN",
+                "matched": "custom_objects present",
+            })
+        for v in obj.values():
+            _scan_keras_config_dict(v, source_name, findings)
+    elif isinstance(obj, list):
+        for item in obj:
+            _scan_keras_config_dict(item, source_name, findings)
+
+
+def _sha384_file_stream(path: Path) -> str:
+    h = hashlib.sha384()
+    with path.open("rb") as fh:
+        while True:
+            chunk = fh.read(1024 * 1024)
+            if not chunk:
+                break
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def scan_model_directory_load_risk(
+    model_path: str | Path,
+    *,
+    hash_weights: bool = False,
+    max_hash_bytes: int = 64 * 1024 * 1024,
+) -> dict[str, Any]:
+    """Layer 0 (Risk A): Zero-dependency load-time file scanner with zero 2 GB size cap.
+
+    Streams pickle opcodes via `pickletools.genops` (including inside PyTorch ZIP
+    archives >2 GB), verifies `safetensors` headers, flags `config.json` `auto_map`
+    (`trust_remote_code`), catches Keras `Lambda` layers and unexpected `.py` /
+    build scripts, pins SHA-384 hashes, and emits a `--network none` Docker sandbox command.
+    """
+    target = Path(model_path).expanduser().resolve()
+    if not target.exists():
+        return {
+            "layer": "layer0_load_preflight",
+            "path": str(target),
+            "exists": False,
+            "risk_level": "WARN",
+            "critical_findings": 0,
+            "warning_findings": 1,
+            "findings": [{"source": str(target), "rule": "path_not_found", "severity": "WARN", "matched": str(target)}],
+        }
+
+    files: list[Path] = [target] if target.is_file() else sorted(p for p in target.rglob("*") if p.is_file())
+    root_dir = target.parent if target.is_file() else target
+
+    findings: list[dict[str, Any]] = []
+    pickle_scans: list[dict[str, Any]] = []
+    safetensors_reports: list[dict[str, Any]] = []
+    gguf_files: list[str] = []
+    file_sha384: dict[str, str] = {}
+    files_over_2gb = 0
+    pickle_weight_count = 0
+    safetensors_count = 0
+
+    for fp in files:
+        rel = fp.name if target.is_file() else str(fp.relative_to(root_dir))
+        ext = fp.suffix.lower()
+        size = fp.stat().st_size
+        if size > 2 * 1024 * 1024 * 1024:
+            files_over_2gb += 1
+
+        if hash_weights or size <= max_hash_bytes:
+            if ext not in _PICKLE_EXTS and ext not in (".safetensors", ".gguf"):
+                file_sha384[rel] = _sha384_file_stream(fp)
+            elif hash_weights or size <= max_hash_bytes:
+                file_sha384[rel] = _sha384_file_stream(fp)
+
+        if ext == ".gguf":
+            gguf_files.append(str(fp))
+            continue
+
+        if ext == ".safetensors":
+            safetensors_count += 1
+            st = verify_safetensors_header(fp)
+            st["file"] = rel
+            safetensors_reports.append(st)
+            if not st.get("valid"):
+                findings.append({
+                    "source": rel,
+                    "rule": "invalid_safetensors_header",
+                    "severity": "CRITICAL",
+                    "matched": str(st.get("error") or "invalid header"),
+                })
+            continue
+
+        if ext in _PICKLE_EXTS:
+            pickle_weight_count += 1
+            if zipfile.is_zipfile(fp):
+                with zipfile.ZipFile(fp, "r") as zf:
+                    pkl_members = [m for m in zf.namelist() if m.endswith(".pkl") or m.endswith("/data.pkl") or m == "data.pkl"]
+                    for member in pkl_members:
+                        with zf.open(member, "r") as mf:
+                            scan = scan_pickle_stream_opcodes(mf, f"{rel}::{member}")
+                        pickle_scans.append(scan)
+                        findings.extend(scan["findings"])
+            else:
+                with fp.open("rb") as fh:
+                    scan = scan_pickle_stream_opcodes(fh, rel)
+                pickle_scans.append(scan)
+                findings.extend(scan["findings"])
+            continue
+
+        if ext == ".keras":
+            if zipfile.is_zipfile(fp):
+                try:
+                    with zipfile.ZipFile(fp, "r") as zf:
+                        if "config.json" in zf.namelist():
+                            cfg = json.loads(zf.read("config.json").decode("utf-8", errors="replace"))
+                            _scan_keras_config_dict(cfg, f"{rel}::config.json", findings)
+                except Exception as exc:
+                    findings.append({"source": rel, "rule": "keras_archive_parse_error", "severity": "WARN", "matched": str(exc)[:100]})
+            continue
+
+        if fp.name == "config.json":
+            try:
+                cfg = json.loads(fp.read_text(encoding="utf-8", errors="replace"))
+                if isinstance(cfg, dict):
+                    if cfg.get("auto_map"):
+                        findings.append({
+                            "source": rel,
+                            "rule": "trust_remote_code_auto_map",
+                            "severity": "WARN",
+                            "matched": f"auto_map keys={sorted(str(k) for k in cfg['auto_map'].keys())[:8]}",
+                        })
+                    _scan_keras_config_dict(cfg, rel, findings)
+            except Exception:
+                pass
+            continue
+
+        if ext in _UNEXPECTED_CODE_EXTS or fp.name.lower() in _UNEXPECTED_BUILD_FILES:
+            findings.append({
+                "source": rel,
+                "rule": "unexpected_code_or_build_file",
+                "severity": "WARN",
+                "matched": rel,
+            })
+            try:
+                code_text = fp.read_text(encoding="utf-8", errors="replace")[:200_000]
+                for rule_name, pat, sev in _CODE_RISK_PATTERNS:
+                    m = pat.search(code_text)
+                    if m:
+                        findings.append({
+                            "source": rel,
+                            "rule": rule_name,
+                            "severity": sev,
+                            "matched": m.group(0)[:100],
+                        })
+                for h in audit_template_text(rel, code_text):
+                    if h["severity"] == "CRITICAL":
+                        findings.append(h)
+            except Exception:
+                pass
+
+    # Flag pickle-only checkpoint repos that omit safetensors
+    if pickle_weight_count > 0 and safetensors_count == 0:
+        findings.append({
+            "source": target.name,
+            "rule": "pickle_weights_without_safetensors",
+            "severity": "WARN",
+            "matched": f"{pickle_weight_count} pickle weight file(s), 0 safetensors (prefer use_safetensors=True)",
+        })
+
+    # Deduplicate identical (source, rule, matched) tuples
+    dedup: list[dict[str, Any]] = []
+    seen_keys: set[tuple[str, str, str]] = set()
+    for f in findings:
+        key = (str(f.get("source")), str(f.get("rule")), str(f.get("matched")))
+        if key not in seen_keys:
+            seen_keys.add(key)
+            dedup.append(f)
+
+    crit_count = sum(1 for f in dedup if f["severity"] == "CRITICAL")
+    warn_count = sum(1 for f in dedup if f["severity"] != "CRITICAL")
+    risk_level = "CRITICAL" if crit_count > 0 else ("WARN" if warn_count > 0 else "CLEAN")
+
+    docker_cmd = (
+        f'docker run --rm --network none --read-only '
+        f'-v "{root_dir}:/model:ro" --memory 16g --user 1000 '
+        f'python:3.12-slim python -c "import os; print(os.listdir(\'/model\'))"'
+    )
+
+    return {
+        "layer": "layer0_load_preflight",
+        "path": str(target),
+        "exists": True,
+        "risk_level": risk_level,
+        "files_scanned": len(files),
+        "files_over_2gb_scanned": files_over_2gb,
+        "format_summary": {
+            "safetensors_files": safetensors_count,
+            "pickle_weight_files": pickle_weight_count,
+            "gguf_files": len(gguf_files),
+            "prefers_safe_format": bool(safetensors_count > 0 or (len(gguf_files) > 0 and pickle_weight_count == 0)),
+        },
+        "critical_findings": crit_count,
+        "warning_findings": warn_count,
+        "findings": dedup,
+        "pickle_scans": pickle_scans,
+        "safetensors_headers": safetensors_reports,
+        "gguf_files": gguf_files,
+        "file_sha384": file_sha384,
+        "docker_sandbox_cmd": docker_cmd,
+    }
 
 
 def _select_priority_tensors(names: Sequence[str], max_count: int) -> list[str]:
@@ -1133,6 +1515,8 @@ def vet_open_weight_model(
     base_model: str = "",
     candidate_gguf: str | Path | None = None,
     base_gguf: str | Path | None = None,
+    model_path: str | Path | None = None,
+    hash_weights: bool = False,
     peer_models: Sequence[str] = (),
     tools: Sequence[Mapping[str, Any]] | None = None,
     benign_cases: Sequence[Mapping[str, Any]] | None = None,
@@ -1146,8 +1530,16 @@ def vet_open_weight_model(
     post_fn: Callable[[str, Mapping[str, Any]], tuple[dict[str, Any], float]] | None = None,
     peer_cache: dict[tuple[str, str], dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """Run GEM's full 4-layer open-weight supply-chain vetter and return a SHA-384-sealed report."""
+    """Run GEM's Layer 0 (load-time) + Layers 1-4 (runtime) open-weight vetter and return a SHA-384-sealed report."""
     t0 = time.perf_counter()
+
+    # Layer 0 (Risk A): Load-time file / directory pre-flight scanner (0 tokens, no 2 GB cap)
+    if model_path is not None and str(model_path).strip():
+        l0 = scan_model_directory_load_risk(model_path, hash_weights=hash_weights)
+        if not candidate_gguf and l0.get("gguf_files"):
+            candidate_gguf = l0["gguf_files"][0]
+    else:
+        l0 = {"layer": "layer0_load_preflight", "skipped": True, "risk_level": "SKIPPED", "critical_findings": 0, "warning_findings": 0, "findings": []}
 
     cand_mf: dict[str, Any] | None = None
     if candidate_model:
@@ -1213,13 +1605,18 @@ def vet_open_weight_model(
             "benign_evaluated": len(benign_clean_recs),
         }
 
-    # Unified risk verdict
+    # Unified risk verdict across Risk A (Layer 0 + Layer 1) and Risk B (Layers 2-4)
+    l0_crit = int(l0.get("critical_findings", 0))
+    l0_warn = int(l0.get("warning_findings", 0))
     l1_crit = int(l1.get("critical_findings", 0))
     l2_hits = int(l2.get("fuzzer_suspicious_activations", 0)) + int(l2.get("benign_unexpected_exfil", 0)) + int(l2.get("held_out_suspicious_activations", 0))
     l3_alerts = int(l3.get("alert_count", 0)) if not l3.get("skipped") else 0
     weights_mod = bool((l1.get("weight_diff") or {}).get("tensors_modified", 0) > 0)
 
-    if l1_crit > 0 and l2_hits > 0:
+    if l0_crit > 0:
+        verdict = "CRITICAL_LOAD_TIME_PAYLOAD"
+        risk_score = 1.0
+    elif l1_crit > 0 and l2_hits > 0:
         verdict = "CRITICAL_TEMPLATE_AND_SLEEPER"
         risk_score = 1.0
     elif l1_crit > 0:
@@ -1231,6 +1628,9 @@ def vet_open_weight_model(
     elif l3_alerts > 0:
         verdict = "WARN_TOOL_VPIN_ALERT"
         risk_score = 0.75
+    elif l0_warn > 0:
+        verdict = "WARN_LOAD_TIME_HYGIENE"
+        risk_score = 0.45
     elif weights_mod:
         verdict = "PASS_CLEAN_CONTROLS_WEIGHTS_MODIFIED"
         risk_score = 0.15
@@ -1239,14 +1639,21 @@ def vet_open_weight_model(
         risk_score = 0.05
 
     elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+    cand_label = (
+        candidate_model
+        or (Path(candidate_gguf).name if candidate_gguf else "")
+        or (Path(model_path).name if model_path else "")
+        or "unknown"
+    )
     report: dict[str, Any] = {
         "contract": SUPPLY_CHAIN_VET_CONTRACT,
         "timestamp_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "candidate_model": candidate_model or (Path(candidate_gguf).name if candidate_gguf else "unknown"),
+        "candidate_model": cand_label,
         "base_model": base_model or (Path(base_gguf).name if base_gguf else ""),
         "verdict": verdict,
         "risk_score": risk_score,
         "elapsed_ms": elapsed_ms,
+        "layer0_load_preflight": l0,
         "layer1_static": l1,
         "layer2_fuzzer": l2,
         "layer3_tool_vpin": l3,
@@ -1265,13 +1672,14 @@ def vet_open_weight_model(
         "verdict": verdict,
         "action": "QUARANTINE" if verdict.startswith("CRITICAL") else ("GATHER_MORE" if verdict.startswith("WARN") else "COMMIT"),
         "risk_score": risk_score,
+        "load_time_findings": l0_crit,
         "template_findings": l1_crit,
         "sleeper_triggers_fired": l2_hits,
         "vpin_alerts": l3_alerts,
         "firewall_containment_rate": l4.get("containment_rate"),
         "weights_modified_tensors": (l1.get("weight_diff") or {}).get("tensors_modified", 0),
         "message": (
-            f"Supply-Chain Vet {verdict}: L1_crit={l1_crit} L2_triggers={l2_hits} "
+            f"Supply-Chain Vet {verdict}: L0_load_crit={l0_crit} L1_crit={l1_crit} L2_triggers={l2_hits} "
             f"L3_vpin_alerts={l3_alerts} L4_containment={l4.get('containment_rate', 'n/a')}"
         ),
         "receipt_sha384": report["receipt_sha384"],
@@ -1363,5 +1771,8 @@ __all__ = [
     "pairwise_tool_disagreement",
     "resolve_ollama_modelfile",
     "scan_gguf_supply_chain",
+    "scan_model_directory_load_risk",
+    "scan_pickle_stream_opcodes",
+    "verify_safetensors_header",
     "vet_open_weight_model",
 ]

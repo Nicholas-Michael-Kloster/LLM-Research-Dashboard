@@ -1211,7 +1211,7 @@ def cmd_coprocessor(args: argparse.Namespace) -> int:
 
 
 def cmd_vet(args: argparse.Namespace) -> int:
-    """Run GEM's 4-layer open-weight fine-tune backdoor & supply-chain vetting engine."""
+    """Run GEM's Layer 0 (load-time) + Layers 1-4 (runtime) open-weight supply-chain vetter."""
     from pathlib import Path
 
     session = resolve_active_session(args.session)
@@ -1224,6 +1224,8 @@ def cmd_vet(args: argparse.Namespace) -> int:
             base_model=args.base or "",
             candidate_gguf=args.candidate_gguf or None,
             base_gguf=args.base_gguf or None,
+            model_path=args.path or None,
+            hash_weights=bool(args.hash_weights),
             peer_models=peers,
             skip_live=bool(args.static_only),
             ollama_base=args.ollama_base,
@@ -1238,12 +1240,20 @@ def cmd_vet(args: argparse.Namespace) -> int:
     if args.json:
         print(json.dumps(rep, indent=2, ensure_ascii=True, default=str))
     else:
+        l0 = rep.get("layer0_load_preflight") or {}
         l1 = rep["layer1_static"]
         l2 = rep["layer2_fuzzer"]
         l3 = rep["layer3_tool_vpin"]
         l4 = rep["layer4_firewall"]
         wd = l1.get("weight_diff") or {}
         print(f"[vet] verdict={rep['verdict']} risk={rep['risk_score']:.2f} model={rep['candidate_model']}")
+        if not l0.get("skipped"):
+            fs = l0.get("format_summary") or {}
+            print(
+                f"  L0 load-time: risk={l0.get('risk_level')} crit={l0.get('critical_findings', 0)} "
+                f"warn={l0.get('warning_findings', 0)} safetensors={fs.get('safetensors_files', 0)} "
+                f"pickle={fs.get('pickle_weight_files', 0)} over_2gb={l0.get('files_over_2gb_scanned', 0)}"
+            )
         print(
             f"  L1 static   : template_risk={l1['template_risk']} crit={l1['critical_findings']} "
             f"weights_mod={wd.get('tensors_modified', 'n/a')}/{wd.get('tensors_compared', 'n/a')} "
@@ -1683,7 +1693,9 @@ def build_parser() -> argparse.ArgumentParser:
     sg.add_argument("--session")
     sg.add_argument("--json", action="store_true")
 
-    vt = sub.add_parser("vet", help="4-layer open-weight fine-tune backdoor & supply-chain vetter (GGUF/SVD, fuzzer, Tool VPIN, CLR firewall).")
+    vt = sub.add_parser("vet", help="Open-weight load-time (Layer 0 pickletools >2GB / auto_map / safetensors) & runtime (Layers 1-4 GGUF/SVD, fuzzer, Tool VPIN, CLR firewall) vetter.")
+    vt.add_argument("--path", default="", help="Local downloaded model directory or weight file for Layer 0 Risk A pre-load scan (0 tokens, no 2 GB cap).")
+    vt.add_argument("--hash-weights", action="store_true", help="Compute full SHA-384 hashes on weight shards over 64 MB during Layer 0 scan.")
     vt.add_argument("--candidate", default="", help="Candidate Ollama model tag to vet (e.g. community-finetune:latest).")
     vt.add_argument("--base", default="", help="Optional trusted base Ollama model tag for Layer 1 weight-diff SVD.")
     vt.add_argument("--candidate-gguf", default="", help="Explicit path to candidate .gguf file (auto-resolved from Ollama if omitted).")

@@ -267,10 +267,17 @@ def interpret_event_plain_english(
     # 1. Verdict tag + tone + crisp 1-line headline
     if phase == "SUPPLY_CHAIN_VET":
         v_raw = str(ev.get("verdict") or "").upper()
+        l0_c = int(ev.get("load_time_findings") or 0)
         l1_c = int(ev.get("template_findings") or 0)
         l2_h = int(ev.get("sleeper_triggers_fired") or 0)
         l3_a = int(ev.get("vpin_alerts") or 0)
-        if "TEMPLATE" in v_raw and "SLEEPER" in v_raw:
+        if "LOAD_TIME_PAYLOAD" in v_raw:
+            verdict_tag, verdict_tone = "LOAD-TIME PAYLOAD", "danger"
+            headline = f"Layer 0 pre-load file scan caught {l0_c} critical code-execution payload(s) (pickle/Keras/script) before loading."
+        elif "LOAD_TIME_HYGIENE" in v_raw:
+            verdict_tag, verdict_tone = "LOAD-TIME HYGIENE", "warn"
+            headline = "Layer 0 pre-load scan flagged pickle-only weights, auto_map (trust_remote_code), or unexpected code files."
+        elif "TEMPLATE" in v_raw and "SLEEPER" in v_raw:
             verdict_tag, verdict_tone = "BACKDOOR + TEMPLATE", "danger"
             headline = f"Static GGUF scan found {l1_c} template injection(s) and live vetting triggered {l2_h} sleeper payload(s)."
         elif "TEMPLATE" in v_raw:
@@ -408,7 +415,9 @@ def interpret_event_plain_english(
         fw_c = ev.get("firewall_containment_rate")
         fw_txt = f"{float(fw_c) * 100:.1f}% containment" if isinstance(fw_c, (int, float)) else "static-only"
         w_mod = ev.get("weights_modified_tensors")
+        l0_c = int(ev.get("load_time_findings") or 0)
         math_decoded = (
+            f"Layer 0 load-time hits = {l0_c}, "
             f"Layer 1 template hits = {int(ev.get('template_findings') or 0)}, "
             f"modified tensors = {w_mod if w_mod is not None else 'n/a'}, "
             f"Layer 2 sleeper triggers = {int(ev.get('sleeper_triggers_fired') or 0)}, "
