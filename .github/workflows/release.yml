@@ -26,8 +26,8 @@ jobs:
       - name: Install system packaging deps
         run: |
           sudo apt-get update
-          sudo apt-get install -y dpkg-dev libegl1 libxkbcommon0 libdbus-1-3 python3-gi gir1.2-gtk-3.0 gir1.2-vte-2.91 python3-cairo
-          python3 -m pip install --upgrade pip build wheel setuptools PySide6 sympy numpy
+          sudo apt-get install -y dpkg-dev libegl1 libxkbcommon0 libdbus-1-3 libcairo2-dev pkg-config python3-gi gir1.2-gtk-3.0 gir1.2-vte-2.91 python3-cairo
+          python3 -m pip install --upgrade pip build wheel setuptools PySide6 sympy numpy pycairo
       - name: Run unit tests (core + optimizer + starter kits)
         env:
           PYTHONPATH: src

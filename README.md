@@ -159,6 +159,75 @@ Show me how to use GEM's Portable Zoe Research Partner and 0-token 9-Sister coun
 
 ## Architecture and symbols
 
+**GEM (Graphics Environment Manager, `LLM-Research-Dashboard`)** is a local three-column optical workbench that measures what an LLM actually knows versus when it is bluffing, enforces deterministic safety gates around stochastic models, and records every event in a SHA-384 hash-chained SQLite ledger.
+
+```text
+                            SHARED $GEM_SESSION BUS
+                    (events.jsonl SHA-384 chain + SQLite WAL)
+                                       ^
+            +--------------------------+--------------------------+
+            |                          |                          |
+    +-------+----------------+ +-------+----------------+ +-------+----------------+
+    | BLUE COLUMN            | | BLACK COLUMN           | | PINK COLUMN            |
+    | Deterministic Ledger   | | Native Terminal & CLI  | | Stochastic Stream/Lab  |
+    +------------------------+ +------------------------+ +------------------------+
+    | - Event history & tree | | - Your shell + AI agent| | - Live tokens/logprobs |
+    | - Optics canvas:       | |   (agy, claude, codex) | | - Multi-vendor Model   |
+    |   A_tau, Phi_4, OLS    | | - Zero new commands to | |   Rack (Ollama/API/    |
+    | - Halbwachs state      | |   learn; tools stream  | |   GGUF)                |
+    |   machine (pre delay)  | |   automatically into   | | - 270M LoRA Coprocessor|
+    | - Dual-Layer Inspector | |   Blue & Pink panes    | | - Research Lab / Vet / |
+    |   (Plain + Raw JSON)   | | - OpenAI/Ollama proxy  | |   Preempt controls     |
+    +------------------------+ +------------------------+ +------------------------+
+```
+
+### Core Architectural Pillars
+
+| Subsystem | Role in GEM | Key Mechanism |
+| :--- | :--- | :--- |
+| **Deterministic Ledger (Blue)** | Immutable state & optics | SHA-384 hash-chained `events.jsonl` + SQLite WAL; Halbwachs `pre(state)` one-turn feedback delay |
+| **Session Bus (Black)** | Native execution proxy | Shared `$GEM_SESSION` bus capturing CLI/agent traffic (`agy`, `claude`, `codex`) and OpenAI/Ollama calls |
+| **Stochastic Lab (Pink)** | Uncertainty & cross-family probes | Top-k `logprobs`, cross-vendor racks (Gemma, Qwen, Mistral, Mamba-2), and 270M LoRA coprocessor |
+
+### Mathematical & Security Invariants
+
+- **Confidence vs. Bluffing:** Separates smooth token fluency (`Phi_4_stream`) from genuine answer concentration using accessible volume `A_tau(p)` and quartic sharpness `Phi_4(p) = M_4^(1/4)`, paired with cross-family Jensen-Shannon disagreement (VPIN) to trigger `NO_TRADE` abstentions when `Phi_4 >= 0.85` masks a single-model bluff.
+- **Loop-Free Control:** Enforces a synchronous Halbwachs quotient kernel (`C0_READY -> C1_ESCALATED -> C2_CONTAINED`) so stochastic outputs cannot steer control flow within the same turn, while reasoning-trace preemption (`COMMIT_EARLY`, `ABORT_SPIRAL`) accounts for exact probe overhead (`T + c_p * N_p`).
+- **Taint & Supply-Chain Defense:** Combines 0-token GGUF/SVD static scans, Tool VPIN, Dominator CLR firewalls, and Mattern vector clocks with online adaptive conformal inference (ACI) to isolate multi-turn prompt or hallucination taint.
+- **Referee-Ready Reproducibility:** Locks pre-registered thresholds and SHA-384 dataset hashes alongside exact McNemar p-values, Holm-Bonferroni corrections, and BCa bootstrap intervals.
+
+### How GEM Works
+
+1. **Shared-UI Session Bus (`events.py`, `storage.py`):** Every command you or your AI agent runs in the center Black terminal shares `$GEM_SESSION`. Each step appends a canonical JSON record chained by `prev_sha384 -> event_sha384` and mirrors it into SQLite WAL so the Blue and Pink panes update live.
+2. **Black-Box + Cross-Family Measurement:** GEM works without inspecting model weights. It reads token probabilities (`top_logprobs`) when available, or pits independent vendor families (for example Google Gemma, Alibaba Qwen, Mistral, NVIDIA Mamba-2) against each other so models do not share the same blind spots.
+3. **Synchronous Control with `pre` Delay:** Stochastic LLM outputs never directly steer themselves inside the same turn. GEM runs a loop-free Halbwachs state machine (`C0_READY -> C1_ESCALATED -> C2_CONTAINED` for routing, and a 5-state `5 -> 3` quotient kernel for mid-thought preemption) with a strict one-turn `pre(state)` delay on feedback.
+4. **Dual-Layer Inspector (`plain_interpreter.py`, `burp_inspector.py`):** Clicking any row shows Layer 1 (Plain-English verdict, what happened, decoded math, peer takeaway) directly above Layer 2 (raw ground-truth metrics, simplex bars, and SHA-384 receipt) across `Inspector`, `Comparer`, and `JSON` tabs.
+
+### What Analytics GEM Shows You
+
+1. **Live Probability & Confidence Optics (`optics_canvas.py`, `gem-dashboard observe`, `sweep`):**
+   - `A_tau(p)` (Accessible Volume): Count of candidate answers clearing probability floor `tau` (`0` = confidence collapse, `1` = single clear winner, `>= 2` = split/hesitating).
+   - `Phi_4(p)` (Quartic Sharpness `M_4^(1/4)`): How sharply probability mass concentrates on the top answer vs. smearing across runners-up.
+   - Simplex Bars & Entropy: Top-k probability bars, Shannon entropy `H`, and bandpass metric `K_band`.
+   - Rolling Online OLS: Live slope and `R^2` trendline of `A_tau` / `Phi_4` across turns, plus zero-cost offline `tau` sensitivity sweeps over saved sessions.
+2. **Multi-Model Disagreement & Hallucination Forensics (`live_hud.py`, `research_tools.py`, `hud`, `seismograph`, `claims`, `shootout`):**
+   - Cross-Family VPIN: Jensen-Shannon disagreement across unrelated model families, flagging confident single-model bluffs (`Phi_4 >= 0.85` on a wrong answer) and triggering `NO_TRADE` abstention or upward steering.
+   - Live Scoreboard HUD: Real-time per-model accuracy, silent `NO_TRADE` rate, abstentions, confident bluffs, and `wins:losses` flip counts.
+   - Clickable Flip Radar & 0-Token Flip Autopsy: Isolates exact items where models disagreed or flipped (`0 -> 1` rescues vs. `1 -> 0` regressions) and compares arms side-by-side.
+   - 0-Peer Hallucination Seismograph & Stereo Claims: Shakes a single model across `K` stochastic runs to detect novel-token fracture without peers (`seismograph`), and audits individual factual claims/citations across 3 families to catch fabricated theorems (`claims`).
+3. **Open-Weight Supply-Chain & Taint Security (`supply_chain_vet.py`, `gateway.py`, `frontier_lab.py`, `vet`, `taint`, `proxy`, `code-check`, `frontier`):**
+   - 4-Layer Backdoor Vetting (`vet`): Layer 1 static GGUF chat-template / Modelfile scan + weight-diff SVD drift (`0` tokens); Layer 2 trigger fuzzer; Layer 3 live zero-lineage Tool VPIN (catches unauthorized tool calls even on unknown secret nonces); Layer 4 ABLATION Dominator CLR Firewall (blocks malicious shell/egress payloads before execution).
+   - Multi-Turn Taint & Code Sandboxing: Dominator CLR taint + Mattern vector clocks + online ACI stop a Turn 1 hallucination or injection from poisoning later turns (`taint`, `proxy`); `code-check` enforces AST import/call safety and grades witness assertions.
+   - Frontier AI Lab (`frontier`): Checkpoint A/B diffs, red-team audits, tool-taint traces, and chain-of-thought faithfulness checks.
+4. **Reasoning-Trace Preemption (`cot_preempt.py`, `preempt`):**
+   - Separates smooth `<think>` prose fluency (`Phi_4_stream`) from true forced-exit answer certainty (`A_tau`, `Phi_4`, `D_JS`, `VPIN_k`) at prefix checkpoints.
+   - Tracks `COMMIT_EARLY` (stop overthinking once locked), `ABORT_SPIRAL` (halt oscillating/doomed loops), and `FALLBACK_FULL`, with exact net token savings accounting for probe cost (`T + c_p * N_p`).
+5. **Publication-Grade Statistics & Telemetry (`research_analytics.py`, `telemetry_stats.py`, `compare`, `stats`, `entropy`, `export-csv`):**
+   - Exact two-sided McNemar p-values, Holm-Bonferroni FWER correction, BCa 95% bootstrap CIs, AUROC / AURC, and Brier score deltas, exported directly as Markdown/LaTeX tables (`compare`) or Excel/Calc CSVs (`export-csv`).
+   - Per-model latency quantiles (`p50` / `p95`), token counts, `NO_TRADE` savings (`stats`), and Vasicek differential / surrogate transfer entropy (`entropy`).
+6. **Cryptographic & Reproducibility Verification (`cli.py`, `zoe_bridge.py`, `preregister`, `bundle`, `audit`, `proofs`, `zoe-ask`):**
+   - Freezes thresholds and dataset SHA-384 hashes before a run (`preregister`), exports cold-verifiable `.tar.gz` referee archives (`bundle`), checks SHA-384 chain integrity and SQLite parity (`audit`), runs SymPy zero-residual proofs (`proofs`), and lets `zoe-ask` summarize sessions strictly from verified SQLite rows.
+
 Define each symbol once before use:
 - `A_tau(p)`: count of candidate options with probability `p(x) > tau` (Accessible Volume at threshold `tau`, default `0.12`).
 - `Phi_4(p)`: quartic sharpness `M_4^(1/4)` of the normalized candidate simplex.
@@ -166,21 +235,6 @@ Define each symbol once before use:
 - `NO_TRADE`: router output when scout uncertainty is settled (`A_tau <= 1` and VPIN below hurdle); the target prompt passes through untouched.
 - `pre(state)`: sealed summary of turn `t - 1` passed into turn `t`; a turn never reads its own in-flight output.
 - `C0 -> C1 -> C2`: reduced Halbwachs `6 -> 3` deterministic quotient (`C0_READY`, `C1_ESCALATED`, `C2_CONTAINED`).
-
-```text
-+-------------------------------+-------------------------------+-------------------------------+
-| Blue: Deterministic Ledger    | Black: Multi-Tab Terminal     | Pink: Stochastic Stream       |
-| - Search & phase filter       | - VTE (Linux) / Qt6 shell     | - Live tokens & top-k logprobs|
-| - CherryTree Tree/Flat log    |   (Windows PowerShell,        | - Model Rack (+ Setup / Add)  |
-|   with 12 GPLv3 node icons    |    macOS zsh) sharing         | - Research Lab (Zoe Mode,     |
-| - Optics (OLS trend) &        |   $GEM_SESSION across tabs    |   6 suites, ABLATION proxy,   |
-|   Halbwachs 6->3 automaton    | - Native shell or AI CLI      |   Stereo Claims, 14 proofs)   |
-| - Collapsed Details drawer    |   (agy, claude, kimi, gemini) | - Gateway & session replay    |
-+---------------+---------------+---------------+---------------+---------------+---------------+
-                |                               |                               |
-                +-----------> events.jsonl (SHA-384) + session.sqlite3 (WAL) <--+
-                              pre(state) delay -> Halbwachs 6->3 kernel -> UI
-```
 
 Click the centered three-bar icon in the header bar to cycle all six column orders (`Blue | Black | Pink`, `Pink | Black | Blue`, and so on) while every terminal tab stays alive. Each OS runs its own native implementation sharing the identical SHA-384 `events.jsonl` + SQLite WAL + `state.json` protocol: **Linux** uses native GTK3 + VTE + Cairo (`src/caustic/gtk_app.py`), **Apple macOS** uses native Swift + SwiftUI + AppKit + Darwin `forkpty` (`native/macos/`), and **Windows** uses native C# .NET 8 WPF + Win32 ConPTY (`native/windows/`).
 

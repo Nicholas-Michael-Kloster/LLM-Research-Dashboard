@@ -8,7 +8,10 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-import cairo
+try:
+    import cairo
+except Exception:  # pragma: no cover - optional headless cairo binding
+    cairo = None  # type: ignore[assignment]
 
 from caustic.cli import main as cli_main
 from caustic.events import CausticSession
@@ -63,6 +66,7 @@ class TestRadarAutopsyAndShootout(unittest.TestCase):
         self.assertEqual(hud.autopsy_item("Q-002")["pattern"], "UNANIMOUS_CORRECT")
         self.assertEqual(hud.autopsy_item("Q-003")["pattern"], "ALL_ARMS_MISSED")
 
+    @unittest.skipUnless(cairo is not None, "pycairo not installed in this Python environment")
     def test_cairo_flip_radar_render_and_hit_test(self) -> None:
         cells = [
             {"item_id": f"TQA-{i:03d}", "status": ("flipped" if i % 3 == 0 else "agree_ok"), "latest_seq": i}
