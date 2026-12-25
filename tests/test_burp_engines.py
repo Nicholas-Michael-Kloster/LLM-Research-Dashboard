@@ -13,12 +13,12 @@ from pathlib import Path
 
 from caustic.browser_pilot_bridge import ZoeBrowserPilotBridge, record_brave_snapshot_event
 from caustic.burp_engines import (
+    choose_desire_path_view,
     compute_repeater_diff,
     detect_garak_binary,
     extract_repeater_seed,
     parse_garak_report_line,
 )
-from caustic.burp_inspector import choose_desire_path_view
 from caustic.events import CausticSession
 from caustic.gateway import CausticGatewayServer, InterceptQueue, preflight_inspect_chat_request
 from caustic.gem_browser import (

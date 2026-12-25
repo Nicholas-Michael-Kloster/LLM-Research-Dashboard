@@ -951,67 +951,7 @@ class CollapsibleFilterBar(Gtk.Box):
         self._lbl.set_text(f"{arrow}  {self._summary_text}")
 
 
-def choose_desire_path_view(
-    ev: Mapping[str, Any] | None,
-    autopsy_info: Mapping[str, Any] | None = None,
-    *,
-    halbwachs_state: str = "C0_READY",
-) -> tuple[str, str]:
-    """Deterministically pick the highest-signal companion view for `ev` (0 cloud tokens).
-
-    Returns `(tab_key, short_reason)` where `tab_key` is one of:
-    `"compare"`, `"optics"`, `"automaton"`.
-    """
-    if not ev:
-        return ("optics", "Optics")
-    phase = str(ev.get("phase") or "").upper()
-    action = str(ev.get("action") or ev.get("gate_action") or "").upper()
-    security_phases = {
-        "SUPPLY_CHAIN_VET",
-        "TAINT_PROXY_EVENT",
-        "TAINT_ANALYSIS",
-        "HALBWACHS_STATE",
-        "FRONTIER_TOOL_TAINT",
-        "FRONTIER_REDTEAM_AUDIT",
-        "CODE_WITNESS",
-        "GARAK_SCAN",
-        "PROXY_INTERCEPT_DROPPED",
-        "PROXY_INTERCEPT_FORWARDED",
-    }
-    if (
-        phase in security_phases
-        or str(halbwachs_state).upper() in ("C1_ESCALATED", "C2_CONTAINED")
-        or action in ("BLOCK", "CONTAIN", "QUARANTINE", "ESCALATE", "C2_CONTAINED")
-    ):
-        return ("automaton", "Safety Gate")
-
-    n_arms = int((autopsy_info or {}).get("n_arms") or 0)
-    pattern = str((autopsy_info or {}).get("pattern") or "")
-    dissent = float((autopsy_info or {}).get("dissent_ratio") or 0.0)
-    if n_arms >= 2 and (
-        dissent > 0.0
-        or pattern
-        in (
-            "CONFIDENT_BLUFF_DIVERGENCE",
-            "FLIPPED_RESCUE_OR_REGRESSION",
-            "SPLIT_DISAGREEMENT",
-            "ABSTAIN_CONTAINED",
-        )
-    ):
-        return ("compare", "Discordance")
-
-    has_optics = bool(
-        ev.get("simplex")
-        or ev.get("a_tau") is not None
-        or ev.get("phi_4") is not None
-        or ev.get("phi4") is not None
-        or phase in ("COT_PREEMPT", "ZOE_OBSERVE", "MICRO_LADDER_PINK", "PROPRIO_STATE", "ENTROPY_PROBE", "REPEATER_PROBE")
-    )
-    if has_optics:
-        return ("optics", "Optics")
-    if n_arms >= 2:
-        return ("compare", "Multi-Model")
-    return ("automaton", "Controller")
+from .burp_engines import choose_desire_path_view  # noqa: E402,F401
 
 
 class AccordionInspector(Gtk.ScrolledWindow):
