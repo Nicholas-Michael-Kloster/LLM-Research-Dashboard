@@ -61,6 +61,12 @@ from .burp_inspector import (  # noqa: E402
     format_relative_age,
     format_short_time,
 )
+from .burp_engines import (  # noqa: E402
+    build_fuzzer_tab,
+    build_intercept_drawer,
+    build_repeater_tab,
+)
+from .gem_browser import open_gem_browser, webkit2_available  # noqa: E402
 from .models_hub import (  # noqa: E402
     discover_model_catalog,
     download_huggingface_model,
@@ -668,11 +674,12 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.bp_chip_model = _make_chip("By Model", "by_model", "Group live inferences by model folder", pink=True)
         self.bp_chip_flips = _make_chip("Discordant", "discordant", "McNemar discordant pairs and overconfident errors across model families", pink=True, alert=True)
         self.bp_chip_preempt = _make_chip("Preemptions", "preemptions", "Halbwachs mid-thought preemption traces (COMMIT_EARLY / ABORT_SPIRAL)")
-        self.bp_chip_security = _make_chip("Security", "security", "Supply-chain vet, taint firewall, claim audit, and garak red-team events", alert=True)
+        self.bp_chip_browser = _make_chip("Browser", "browser", "Pages captured from GEM's isolated WebKit2GTK browser")
+        self.bp_chip_security = _make_chip("Security", "security", "Supply-chain vet, taint firewall, intercept, claim audit, and garak red-team events", alert=True)
         self.bp_chip_pinned = _make_chip("Pinned", "pinned", "Bookmarked findings pinned to the SHA-384 ledger")
 
         # Hide empty data slices until real data arrives (Desire Path)
-        for ch in (self.bp_chip_flips, self.bp_chip_preempt, self.bp_chip_security, self.bp_chip_pinned):
+        for ch in (self.bp_chip_flips, self.bp_chip_preempt, self.bp_chip_browser, self.bp_chip_security, self.bp_chip_pinned):
             ch.set_no_show_all(True)
             ch.set_visible(False)
 
@@ -692,7 +699,30 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.bp_filter_toggle.connect("toggled", self._on_bp_filter_toggled)
         chip_bar.pack_end(self.bp_filter_toggle, False, False, 0)
 
+        self.bp_intercept_toggle = Gtk.ToggleButton(label="Intercept: OFF")
+        self.bp_intercept_toggle.set_active(False)
+        self.bp_intercept_toggle.set_can_focus(False)
+        self.bp_intercept_toggle.get_style_context().add_class("burp-mini-btn")
+        self.bp_intercept_toggle.set_tooltip_text("Pause incoming LLM proxy calls on 127.0.0.1:8790 to inspect, edit, forward, or drop")
+        self.bp_intercept_toggle.connect("toggled", self._on_bp_intercept_toggled)
+        chip_bar.pack_end(self.bp_intercept_toggle, False, False, 0)
+
+        self.bp_browser_btn = Gtk.Button(label="Open Browser")
+        self.bp_browser_btn.set_can_focus(False)
+        self.bp_browser_btn.get_style_context().add_class("burp-auto-pill")
+        self.bp_browser_btn.set_tooltip_text("Launch isolated GEM WebKit2GTK browser wired directly to $GEM_SESSION")
+        self.bp_browser_btn.connect("clicked", lambda *_: self.open_browser_window())
+        chip_bar.pack_end(self.bp_browser_btn, False, False, 0)
+
         self._page_bp_live.pack_start(hscroll(chip_bar), False, False, 0)
+
+        self.bp_intercept_drawer = build_intercept_drawer(
+            self.session,
+            get_gateway=lambda: self.gateway,
+            ensure_gateway=self._ensure_bp_gateway,
+            on_status=self._set_research_status,
+        )
+        self._page_bp_live.pack_start(self.bp_intercept_drawer["widget"], False, True, 0)
 
         self.bp_main_vpaned = Gtk.Paned(orientation=Gtk.Orientation.VERTICAL, wide_handle=True)
         self._page_bp_live.pack_start(self.bp_main_vpaned, True, True, 0)
@@ -803,10 +833,28 @@ class CausticWindow(Gtk.ApplicationWindow):
         self._page_bp_dashboard.pack_start(self.bp_score_inner, True, True, 0)
         self._page_bp_dashboard.pack_start(self.bp_radar_slot, False, True, 0)
 
-        # Burp-style top tabs: Live | Dashboard | Evals | Models
+        # ---- Tab 3: Repeater (Burp Repeater: edit prompt/model/tau & replay live) ----
+        self.bp_repeater = build_repeater_tab(
+            self.session,
+            get_models=self._available_model_specs,
+        )
+        self._page_bp_repeater = self.bp_repeater["widget"]
+
+        # ---- Tab 4: Fuzzer (Burp Intruder / Active Scanner: NVIDIA garak + Seismograph + 4-Layer Vet) ----
+        self.bp_fuzzer = build_fuzzer_tab(
+            self.session,
+            get_models=self._available_model_specs,
+            on_send_to_repeater=self.send_event_to_repeater,
+        )
+        self._page_bp_fuzzer = self.bp_fuzzer["widget"]
+        self._gem_browser_windows: list[Any] = []
+
+        # Burp-style top tabs: Live | Dashboard | Repeater | Fuzzer | Evals | Models
         self._bp_page_specs: tuple[tuple[str, str, Gtk.Widget, str], ...] = (
             ("live", "Live", self._page_bp_live, "pink"),
             ("dashboard", "Dashboard", self._page_bp_dashboard, "blue"),
+            ("repeater", "Repeater", self._page_bp_repeater, "pink"),
+            ("fuzzer", "Fuzzer", self._page_bp_fuzzer, "blue"),
             ("research", "Evals", self._page_research, "pink"),
             ("rack", "Models", self._page_rack, "pink"),
         )
@@ -842,7 +890,94 @@ class CausticWindow(Gtk.ApplicationWindow):
         status_bar.pack_start(self.bp_gate_btn, False, False, 0)
         status_bar.pack_end(self.bp_hud, True, True, 0)
         box.pack_start(status_bar, False, False, 0)
+
+        # Wire Burp right-click context menus onto all 3 data tables
+        self._attach_burp_context_menu(self.pink_tree, "pink")
+        self._attach_burp_context_menu(self.blue_tree, "blue")
+        self._attach_burp_context_menu(self.flips_tree, "flips")
         return box
+
+    def _available_model_specs(self) -> list[str]:
+        specs: list[str] = []
+        if hasattr(self, "rack_store"):
+            for row in self.rack_store:
+                sp = str(row[0] or "").strip()
+                if sp and sp not in specs:
+                    specs.append(sp)
+        return specs or ["ollama/gemma4:e4b", "ollama/nemotron-3-nano:4b", "ollama/qwen3.5:4b", "ollama/ministral-3:8b"]
+
+    def _ensure_bp_gateway(self) -> CausticGatewayServer | None:
+        if self.gateway is None:
+            self.toggle_gateway()
+        return self.gateway
+
+    def _on_bp_intercept_toggled(self, btn: Gtk.ToggleButton) -> None:
+        on = bool(btn.get_active())
+        btn.set_label("Intercept: ON" if on else "Intercept: OFF")
+        sc = btn.get_style_context()
+        if on:
+            sc.add_class("burp-verdict-warn")
+        else:
+            sc.remove_class("burp-verdict-warn")
+        self.bp_intercept_drawer["set_enabled"](on)
+
+    def open_browser_window(self, initial_url: str | None = None) -> Any:
+        """Open GEM's isolated WebKit2GTK browser wired directly into $GEM_SESSION."""
+        if not webkit2_available():
+            self._set_research_status("WebKit2GTK (gir1.2-webkit2-4.1) is not available on this host.")
+            return None
+        url = initial_url or (f"http://127.0.0.1:{self.gateway.port}/health" if self.gateway else "http://127.0.0.1:8770/")
+        bw = open_gem_browser(self.session, initial_url=url, parent=self)
+        self._gem_browser_windows.append(bw)
+        return bw
+
+    def send_event_to_repeater(self, ev: Mapping[str, Any] | None) -> None:
+        self.bp_repeater["load_event"](ev)
+        if getattr(self, "_pages_in_bp", False):
+            self.bp_tabs.set_active("repeater")
+
+    def send_event_to_fuzzer(self, ev: Mapping[str, Any] | None) -> None:
+        self.bp_fuzzer["load_target"](ev)
+        if getattr(self, "_pages_in_bp", False):
+            self.bp_tabs.set_active("fuzzer")
+
+    def _selected_event_from_tree(self, tree: Gtk.TreeView, kind: str) -> dict[str, Any] | None:
+        model, it = tree.get_selection().get_selected()
+        if it is None:
+            return None
+        seq = int(model[it][7]) if kind == "flips" else int(model[it][0])
+        if seq <= 0:
+            return None
+        ev = self.session.get_event(seq)
+        if ev is None:
+            ev = next((e for e in reversed(self.events) if int(e.get("seq", 0)) == seq), None)
+        return dict(ev) if ev else None
+
+    def _attach_burp_context_menu(self, tree: Gtk.TreeView, kind: str) -> None:
+        def _on_press(widget: Gtk.TreeView, event: Gdk.EventButton) -> bool:
+            if event.button != 3:
+                return False
+            hit = widget.get_path_at_pos(int(event.x), int(event.y))
+            if hit is not None:
+                widget.get_selection().select_path(hit[0])
+            ev = self._selected_event_from_tree(widget, kind)
+            menu = Gtk.Menu()
+            items = (
+                ("Send to Repeater", lambda _m: self.send_event_to_repeater(ev)),
+                ("Send to Fuzzer (Garak / Vet / Seismograph)", lambda _m: self.send_event_to_fuzzer(ev)),
+                ("Compare Across Models", lambda _m: (self.bp_tabs.set_active("live"), self.bp_right_tabs.set_active("compare")) if getattr(self, "_pages_in_bp", False) else self.pink_detail_tabs.set_active("diff")),
+                ("Pin / Unpin to SHA-384 Ledger", lambda _m: self._star_selected()),
+                ("Copy JSON + SHA-384 Receipt", lambda _m: self._copy_pink_json()),
+            )
+            for label, cb in items:
+                mi = Gtk.MenuItem(label=label)
+                mi.connect("activate", cb)
+                menu.append(mi)
+            menu.show_all()
+            menu.popup_at_pointer(event)
+            return True
+
+        tree.connect("button-press-event", _on_press)
 
     def _on_bp_filter_toggled(self, btn: Gtk.ToggleButton) -> None:
         show = bool(btn.get_active())
@@ -934,17 +1069,22 @@ class CausticWindow(Gtk.ApplicationWindow):
             "FRONTIER_TOOL_TAINT",
             "FRONTIER_REDTEAM_AUDIT",
             "GARAK_SCAN",
+            "PROXY_INTERCEPT_DROPPED",
+            "PROXY_INTERCEPT_FORWARDED",
         }
         n_all = len(self.blue_store)
         n_models = len(self.pink_tree_store)
         n_flips = int(getattr(self, "_flips_total_count", 0))
         n_preempt = 0
+        n_browser = 0
         n_sec = 0
         for row in self.blue_store:
             ph = str(row[1] or "")
             if ph == "COT_PREEMPT":
                 n_preempt += 1
-            elif ph in sec_phases or ph.startswith(("TAINT_", "FRONTIER_", "GARAK_")):
+            elif ph == "BROWSER_CAPTURE":
+                n_browser += 1
+            elif ph in sec_phases or ph.startswith(("TAINT_", "FRONTIER_", "GARAK_", "PROXY_INTERCEPT_")):
                 n_sec += 1
         n_pin = len(self._bookmarked_seqs)
 
@@ -955,6 +1095,8 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.bp_chip_flips.set_visible(n_flips > 0)
         self.bp_chip_preempt.set_label(f"Preemptions ({n_preempt})")
         self.bp_chip_preempt.set_visible(n_preempt > 0)
+        self.bp_chip_browser.set_label(f"Browser ({n_browser})")
+        self.bp_chip_browser.set_visible(n_browser > 0)
         self.bp_chip_security.set_label(f"Security ({n_sec})")
         self.bp_chip_security.set_visible(n_sec > 0)
         self.bp_chip_pinned.set_label(f"Pinned ({n_pin})")
@@ -993,7 +1135,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         if self._pages_in_bp:
             return
         cur = self.bp_stack.get_visible_child_name() or "live"
-        if cur not in ("live", "dashboard", "research", "rack"):
+        if cur not in ("live", "dashboard", "repeater", "fuzzer", "research", "rack"):
             cur = "live"
         self._reparent_into_box(self.optics, self.bp_optics_slot, True, True)
         self._reparent_into_box(self.automaton, self.bp_automaton_slot, True, True)
@@ -1091,6 +1233,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             w.show_all()
         self.pane_b.show_all()
         self.pane_a.show_all()
+        self.check_resize()
         self.chart_box.set_visible(True)
         self.chart_mode.set_visible(True)
         self._sync_chart_visibility()
@@ -1593,7 +1736,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         self._shootout_thread.start()
 
     def _blue_is_filtered(self) -> bool:
-        if getattr(self, "_pages_in_bp", False) and getattr(self, "_bp_chip_filter", "all") in ("preemptions", "security", "pinned"):
+        if getattr(self, "_pages_in_bp", False) and getattr(self, "_bp_chip_filter", "all") in ("preemptions", "browser", "security", "pinned"):
             return True
         want = (self.blue_phase.get_active_text() or "All Phases") if hasattr(self, "blue_phase") else "All Phases"
         q = (self.blue_search.get_text() or "").strip() if hasattr(self, "blue_search") else ""
@@ -1639,9 +1782,11 @@ class CausticWindow(Gtk.ApplicationWindow):
             chip = getattr(self, "_bp_chip_filter", "all")
             if chip == "preemptions" and phase != "COT_PREEMPT":
                 return False
+            if chip == "browser" and phase != "BROWSER_CAPTURE":
+                return False
             if chip == "security" and not (
-                phase in ("SUPPLY_CHAIN_VET", "TAINT_PROXY_EVENT", "TAINT_ANALYSIS", "CLAIM_AUDIT", "CODE_WITNESS", "FRONTIER_TOOL_TAINT", "FRONTIER_REDTEAM_AUDIT", "GARAK_SCAN")
-                or phase.startswith(("TAINT_", "FRONTIER_", "GARAK_"))
+                phase in ("SUPPLY_CHAIN_VET", "TAINT_PROXY_EVENT", "TAINT_ANALYSIS", "CLAIM_AUDIT", "CODE_WITNESS", "FRONTIER_TOOL_TAINT", "FRONTIER_REDTEAM_AUDIT", "GARAK_SCAN", "PROXY_INTERCEPT_DROPPED", "PROXY_INTERCEPT_FORWARDED")
+                or phase.startswith(("TAINT_", "FRONTIER_", "GARAK_", "PROXY_INTERCEPT_"))
             ):
                 return False
             if chip == "pinned" and not (star or seq in self._bookmarked_seqs):

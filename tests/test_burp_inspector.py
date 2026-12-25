@@ -112,11 +112,11 @@ class TestBurpGtkWindow(unittest.TestCase):
             self.assertEqual([w for w in win.header.get_children() if w is not win.logo_shuffle_btn], [])
             self.assertIs(win.header.get_custom_title(), win.logo_shuffle_btn)
 
-            # Default layout is CLI Left | Burp-Style Desire-Path Right (Live | Dashboard | Evals | Models) + preserved 3-column tab stacks
+            # Default layout is CLI Left | Burp-Style Desire-Path Right (Live | Dashboard | Repeater | Fuzzer | Evals | Models) + preserved 3-column tab stacks
             self.assertEqual(win.layout_mode, "bp_right")
             self.assertIs(win.pane_a.get_child1(), win.center_console)
             self.assertIs(win.pane_a.get_child2(), win.bp_panel)
-            self.assertEqual(list(win.bp_tabs.buttons.keys()), ["live", "dashboard", "research", "rack"])
+            self.assertEqual(list(win.bp_tabs.buttons.keys()), ["live", "dashboard", "repeater", "fuzzer", "research", "rack"])
             self.assertTrue(win.bp_auto_toggle.get_active())
             self.assertEqual(list(win.bp_left_tabs.buttons.keys()), ["summary", "record", "raw"])
             self.assertEqual(list(win.bp_right_tabs.buttons.keys()), ["compare", "optics", "automaton"])

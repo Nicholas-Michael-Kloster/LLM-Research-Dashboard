@@ -975,6 +975,8 @@ def choose_desire_path_view(
         "FRONTIER_REDTEAM_AUDIT",
         "CODE_WITNESS",
         "GARAK_SCAN",
+        "PROXY_INTERCEPT_DROPPED",
+        "PROXY_INTERCEPT_FORWARDED",
     }
     if (
         phase in security_phases
@@ -1003,7 +1005,7 @@ def choose_desire_path_view(
         or ev.get("a_tau") is not None
         or ev.get("phi_4") is not None
         or ev.get("phi4") is not None
-        or phase in ("COT_PREEMPT", "ZOE_OBSERVE", "MICRO_LADDER_PINK", "PROPRIO_STATE", "ENTROPY_PROBE")
+        or phase in ("COT_PREEMPT", "ZOE_OBSERVE", "MICRO_LADDER_PINK", "PROPRIO_STATE", "ENTROPY_PROBE", "REPEATER_PROBE")
     )
     if has_optics:
         return ("optics", "Optics")

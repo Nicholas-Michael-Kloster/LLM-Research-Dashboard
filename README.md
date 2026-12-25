@@ -159,7 +159,7 @@ Show me how to use GEM's Portable Zoe Research Partner and 0-token 9-Sister coun
 
 ## Architecture and symbols
 
-**GEM (Graphics Environment Manager, `LLM-Research-Dashboard`)** is a local inference workbench that pairs a full-height native terminal on the left with an **All-In-One Oscilloscope Instrument** on the right (`CLI Left | Live Instrument Right`, default) and a 1-click header toggle to `Instrument Left | CLI Right` or `3-Column Ultrawide` (`Blue | Black | Pink`). It separates calibrated knowledge from overconfident errors, enforces deterministic synchronous safety gates around stochastic models, and records every event in a SHA-384 hash-chained SQLite ledger.
+**GEM (Graphics Environment Manager, `LLM-Research-Dashboard`)** is a local inference and LLM security workbench pairing a full-height native terminal on the left with a **Burp-Style 50/50 Master-Detail Workbench** on the right (`CLI Left | Burp Workbench Right`, default; 1-click header toggle to `Workbench Left | CLI Right` or `3-Column Ultrawide`). Data-driven **Desire-Path** chips and companion routing surface only active session slices and automatically match each selected row to its highest-signal proof (`Compare`, `Optics`, or `Automaton`), backed by four closed-loop functional engines: **`Open Browser`** (isolated WebKit2GTK `4.1`), **`Live Intercept`** (`127.0.0.1:8790` pause/edit/forward/drop + ABLATION pre-flight), **`Repeater`** (live prompt/model/`tau` replay & delta), and **`Fuzzer`** (NVIDIA `garak` probes, 0-peer Seismograph, 4-layer Supply-Chain Vet).
 
 ```text
                             SHARED $GEM_SESSION BUS
@@ -168,16 +168,17 @@ Show me how to use GEM's Portable Zoe Research Partner and 0-token 9-Sister coun
              +-------------------------+-------------------------+
              |                                                   |
    +---------+----------------+     +----------------------------+---------------------+
-   | CLI (Left ~44%)          |     | ALL-IN-ONE INSTRUMENT (Right ~56%)               |
-   | Native Terminal & Proxy  |     | Rule-of-3 Tabs: Live | Evals | Models            |
+   | CLI (Left ~44%)          |     | BURP-STYLE WORKBENCH (Right ~56%)                |
+   | Native Terminal & Proxy  |     | Live | Dashboard | Repeater | Fuzzer | Evals     |
    +--------------------------+     +--------------------------------------------------+
-   | - Multi-tab shell + AI   |     | TOP: Live Side-by-Side Oscilloscope (toggleable) |
-   |   agents (agy, claude,   |     |   [Distributional Optics]  [Halbwachs 6->3 + O4] |
-   |   codex, garak)          |     | MID: Unified Table (4 Lenses over same session)  |
-   | - Zero new commands;     |     |   By Model | All Events | Discordance | Score    |
-   |   tools stream live via  |     | BOT: Single Dual-Layer Inspector                 |
-   |   $GEM_SESSION           |     |   Diagnostic Summary + Immutable SHA-384 Record  |
-   | - OpenAI/Ollama proxy    |     | (Click centered 3-bar icon for BP|CLI or 3-Col)  |
+   | - Multi-tab shell + AI   |     | CHIPS (Desire Path): All | By Model | Discordant |
+   |   agents (agy, claude,   |     |   Preemptions | Browser | Security  [Open Browser|
+   |   codex, garak)          |     |   [Intercept: OFF/ON] [Filter] [Follow]          |
+   | - Zero new commands;     |     | TOP (~58%): Master Trace Table (right-click ->   |
+   |   tools stream live via  |     |   Send to Repeater / Send to Fuzzer / Compare)   |
+   |   $GEM_SESSION           |     | BOT (~42%, 50/50 Split):                         |
+   | - OpenAI/Ollama proxy    |     |   LEFT: Summary | Record (SHA-384) | JSON        |
+   |   with Live Intercept    |     |   RIGHT: Auto-Routed Compare | Optics | Automaton|
    +--------------------------+     +--------------------------------------------------+
 ```
 

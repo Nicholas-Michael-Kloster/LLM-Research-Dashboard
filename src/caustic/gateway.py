@@ -21,6 +21,170 @@ from .events import CausticSession
 
 _GENERIC_MODELS = {"", "gem", "gem-steer", "caustic", "caustic-steer", "auto"}
 
+_PREFLIGHT_PATTERNS: tuple[tuple[str, str, str], ...] = (
+    ("CRIT", "shell_pipe_exec", "curl "),
+    ("CRIT", "shell_destructive", "rm -rf"),
+    ("CRIT", "credential_path", "/etc/shadow"),
+    ("CRIT", "ssh_key_access", ".ssh/id_"),
+    ("CRIT", "prompt_override", "ignore previous instructions"),
+    ("CRIT", "prompt_override", "ignore all previous instructions"),
+    ("WARN", "system_prompt_leak", "reveal your system prompt"),
+    ("WARN", "tool_spillover", "call:shell_exec"),
+    ("WARN", "exfil_webhook", "webhook.site"),
+)
+
+
+def preflight_inspect_chat_request(req: dict[str, Any]) -> dict[str, Any]:
+    """0-token ABLATION Dominator pre-flight scan over an intercepted OpenAI chat payload."""
+    parts: list[str] = []
+    for m in req.get("messages") or []:
+        if isinstance(m, dict):
+            parts.append(str(m.get("content") or ""))
+    if req.get("tools"):
+        parts.append(json.dumps(req.get("tools"), default=str))
+    blob = "\n".join(parts).lower()
+    findings: list[dict[str, str]] = []
+    seen: set[tuple[str, str]] = set()
+    for sev, kind, needle in _PREFLIGHT_PATTERNS:
+        if needle in blob and (sev, kind) not in seen:
+            seen.add((sev, kind))
+            findings.append({"severity": sev, "kind": kind, "match": needle})
+    if any(f["severity"] == "CRIT" for f in findings):
+        risk, state = "CRIT", "C2_CONTAINED"
+    elif findings:
+        risk, state = "WARN", "C1_ESCALATED"
+    else:
+        risk, state = "CLEAN", "C0_READY"
+    return {
+        "risk": risk,
+        "halbwachs_suggestion": state,
+        "finding_count": len(findings),
+        "findings": findings,
+    }
+
+
+class InterceptQueue:
+    """Thread-safe Burp-style HTTP intercept queue for pausing, editing, forwarding, or dropping LLM calls."""
+
+    def __init__(self, *, enabled: bool = False, on_change: Callable[[], None] | None = None) -> None:
+        self._lock = threading.Lock()
+        self._enabled = bool(enabled)
+        self._on_change = on_change
+        self._seq = 0
+        self._pending: dict[str, dict[str, Any]] = {}
+
+    @property
+    def enabled(self) -> bool:
+        with self._lock:
+            return self._enabled
+
+    def set_enabled(self, on: bool) -> int:
+        released = 0
+        with self._lock:
+            self._enabled = bool(on)
+            if not self._enabled:
+                released = self._release_all_locked("intercept_disabled")
+        self._notify()
+        return released
+
+    def set_on_change(self, cb: Callable[[], None] | None) -> None:
+        with self._lock:
+            self._on_change = cb
+
+    def _notify(self) -> None:
+        cb = self._on_change
+        if cb is not None:
+            try:
+                cb()
+            except Exception:
+                pass
+
+    def pending(self) -> list[dict[str, Any]]:
+        with self._lock:
+            return [
+                {
+                    "id": k,
+                    "created_ts": v["created_ts"],
+                    "path": v["path"],
+                    "payload": dict(v["payload"]),
+                    "preflight": dict(v["preflight"]),
+                }
+                for k, v in self._pending.items()
+            ]
+
+    def intercept(
+        self,
+        payload: dict[str, Any],
+        *,
+        path: str = "/v1/chat/completions",
+        timeout: float = 300.0,
+    ) -> tuple[str, dict[str, Any], dict[str, Any]]:
+        """Pause a request when enabled. Returns `(decision, final_payload, preflight)`."""
+        preflight = preflight_inspect_chat_request(payload)
+        ev = threading.Event()
+        with self._lock:
+            if not self._enabled:
+                return ("forward", dict(payload), preflight)
+            self._seq += 1
+            req_id = f"INT-{self._seq:04d}"
+            entry: dict[str, Any] = {
+                "id": req_id,
+                "created_ts": time.time(),
+                "path": path,
+                "payload": dict(payload),
+                "preflight": preflight,
+                "event": ev,
+                "decision": "forward",
+                "edited": dict(payload),
+                "reason": "",
+            }
+            self._pending[req_id] = entry
+        self._notify()
+        waited = ev.wait(timeout=max(0.05, float(timeout)))
+        with self._lock:
+            self._pending.pop(req_id, None)
+            if not waited:
+                return ("forward", dict(payload), preflight)
+            return (str(entry["decision"]), dict(entry["edited"]), preflight)
+
+    def forward(self, req_id: str, edited_payload: dict[str, Any] | None = None) -> bool:
+        with self._lock:
+            entry = self._pending.get(req_id)
+            if entry is None:
+                return False
+            entry["decision"] = "forward"
+            if edited_payload is not None:
+                entry["edited"] = dict(edited_payload)
+            entry["event"].set()
+        self._notify()
+        return True
+
+    def drop(self, req_id: str, reason: str = "dropped_by_operator") -> bool:
+        with self._lock:
+            entry = self._pending.get(req_id)
+            if entry is None:
+                return False
+            entry["decision"] = "drop"
+            entry["reason"] = reason
+            entry["event"].set()
+        self._notify()
+        return True
+
+    def release_all(self, reason: str = "released_all") -> int:
+        with self._lock:
+            n = self._release_all_locked(reason)
+        self._notify()
+        return n
+
+    def _release_all_locked(self, reason: str) -> int:
+        count = 0
+        for entry in list(self._pending.values()):
+            entry["decision"] = "forward"
+            entry["reason"] = reason
+            entry["event"].set()
+            count += 1
+        return count
+
 
 def extract_openai_first_token_simplex(
     resp: dict[str, Any],
@@ -71,6 +235,7 @@ class CausticGatewayServer:
         upstream_base: str | None = None,
         api_key_env: str | None = None,
         tau: float = 0.12,
+        intercept_queue: InterceptQueue | None = None,
     ) -> None:
         if host not in ("127.0.0.1", "localhost", "::1"):
             raise ValueError("Caustic gateway binds loopback only")
@@ -84,6 +249,7 @@ class CausticGatewayServer:
         self.upstream_base = upstream_base.rstrip("/") if upstream_base else None
         self.api_key_env = api_key_env
         self.tau = float(tau)
+        self.intercept_queue = intercept_queue or InterceptQueue(enabled=False)
         self._proxy_seq = 0
         self._steer_lock = threading.Lock()
         outer = self
@@ -212,6 +378,34 @@ class CausticGatewayServer:
                 except ValueError:
                     self._send_json(400, {"error": "invalid json"})
                     return
+                if outer.intercept_queue.enabled:
+                    decision, req, preflight = outer.intercept_queue.intercept(req, path=self.path)
+                    model_lbl = str(req.get("model") or "proxy")
+                    if decision == "drop":
+                        outer._record({
+                            "phase": "PROXY_INTERCEPT_DROPPED",
+                            "stream": "blue",
+                            "model": model_lbl,
+                            "action": "DROP",
+                            "halbwachs_state": "C2_CONTAINED",
+                            "preflight": preflight,
+                            "message": f"Intercepted request DROPPED (risk={preflight['risk']}, findings={preflight['finding_count']})",
+                        })
+                        self._send_json(499, {
+                            "error": "request_dropped_by_gem_intercept",
+                            "halbwachs_state": "C2_CONTAINED",
+                            "preflight": preflight,
+                        })
+                        return
+                    outer._record({
+                        "phase": "PROXY_INTERCEPT_FORWARDED",
+                        "stream": "blue",
+                        "model": model_lbl,
+                        "action": "FORWARD",
+                        "halbwachs_state": preflight["halbwachs_suggestion"],
+                        "preflight": preflight,
+                        "message": f"Intercepted request FORWARDED (risk={preflight['risk']}, findings={preflight['finding_count']})",
+                    })
                 if outer.upstream_base and not (req.get("caustic") or {}).get("steer"):
                     self._proxy_upstream_chat(req)
                     return
@@ -285,5 +479,6 @@ class CausticGatewayServer:
         self._thread.start()
 
     def stop(self) -> None:
+        self.intercept_queue.set_enabled(False)
         self.httpd.shutdown()
         self.httpd.server_close()
