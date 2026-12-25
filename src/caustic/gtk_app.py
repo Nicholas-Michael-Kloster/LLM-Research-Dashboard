@@ -499,6 +499,9 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.agent_command = command
         self.agent_cwd = cwd or os.getcwd()
         self.terminal_pane: TerminalPane | None = None
+        self._terminal_detached: bool = False
+        self._terminal_window: Gtk.Window | None = None
+        self._closing_main: bool = False
         self._events_offset = 0
         self._seen_seqs: set[int] = set()
         self._pending_events: deque[dict[str, Any]] = deque()
@@ -714,6 +717,15 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.bp_browser_btn.set_tooltip_text("Connect to live Brave Browser (Zoe Pilot :8781) or launch isolated GEM sandbox")
         self.bp_browser_btn.connect("clicked", lambda *_: self.on_bp_browser_clicked())
         chip_bar.pack_end(self.bp_browser_btn, False, False, 0)
+
+        self.bp_dock_cli_btn = Gtk.Button(label="\u2199 Dock CLI")
+        self.bp_dock_cli_btn.set_can_focus(False)
+        self.bp_dock_cli_btn.get_style_context().add_class("burp-mini-btn")
+        self.bp_dock_cli_btn.set_tooltip_text("Dock popped-out GEM CLI window back into this window (Ctrl+Shift+D)")
+        self.bp_dock_cli_btn.connect("clicked", lambda *_: self.dock_terminal())
+        self.bp_dock_cli_btn.set_no_show_all(True)
+        self.bp_dock_cli_btn.set_visible(False)
+        chip_bar.pack_end(self.bp_dock_cli_btn, False, False, 0)
 
         self._page_bp_live.pack_start(hscroll(chip_bar), False, False, 0)
 
@@ -1245,14 +1257,192 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.blue_tabs.set_active(blue_cur)
         self.pink_tabs.set_active(pink_cur)
 
-    def _detach_top_panes(self) -> None:
-        for w in (self.left_blue, self.center_console, self.right_pink, self.bp_panel, self.pane_b):
+    def _detach_top_panes(self, *, include_console: bool = True) -> None:
+        targets = (self.left_blue, self.center_console, self.right_pink, self.bp_panel, self.pane_b) if include_console else (self.left_blue, self.right_pink, self.bp_panel, self.pane_b)
+        for w in targets:
             parent = w.get_parent()
             if parent is not None:
                 parent.remove(w)
 
+    def _apply_detached_main_layout(self) -> None:
+        """Give the main GEM window 100% full width while CLI runs in its detached window."""
+        alloc = self.get_allocated_width()
+        total = alloc if alloc > 400 else 1440
+        self._detach_top_panes(include_console=False)
+        if self.layout_mode in ("bp_right", "bp_left"):
+            self._mount_bp_pages()
+            self.bp_panel.set_no_show_all(False)
+            self.pane_a.pack1(self.bp_panel, True, True)
+            self.bp_panel.show_all()
+            self._refresh_bp_desire_chips()
+            show_f = bool(self.bp_filter_toggle.get_active())
+            self.blue_filter_bar.set_no_show_all(not show_f)
+            self.pink_filter_bar.set_no_show_all(not show_f)
+            self.blue_filter_bar.set_visible(show_f)
+            self.pink_filter_bar.set_visible(show_f)
+            h_alloc = self.get_allocated_height()
+            h_total = h_alloc if h_alloc > 500 else 860
+            self.bp_main_vpaned.set_position(int(h_total * 0.50))
+            self.bp_bottom_hpaned.set_position(int(total * 0.48))
+
+            def _rebalance_bp_split() -> bool:
+                bw = self.bp_panel.get_allocated_width()
+                if bw > 400:
+                    self.bp_bottom_hpaned.set_position(int(bw * 0.48))
+                return False
+
+            GLib.idle_add(_rebalance_bp_split)
+            self.chart_box.set_visible(True)
+            self.chart_mode.set_visible(True)
+            self.optics.set_visible(True)
+            self.automaton.set_visible(True)
+        else:
+            self._mount_split_pages()
+            self.left_blue.set_no_show_all(False)
+            self.right_pink.set_no_show_all(False)
+            self.pane_a.pack1(self.left_blue, True, True)
+            self.pane_a.pack2(self.right_pink, True, True)
+            self.left_blue.show_all()
+            self.right_pink.show_all()
+            self.pane_a.set_position(int(total * 0.50))
+        self.pane_a.show()
+        self.check_resize()
+
+    def detach_terminal(self) -> Gtk.Window:
+        """Pop the live VTE terminal out into an independent GEM-branded window without dropping shells."""
+        if self._terminal_detached and self._terminal_window is not None:
+            self._terminal_window.present()
+            return self._terminal_window
+
+        # Detach widget cleanly while keeping Python ref alive (zero PTY drop)
+        parent = self.center_console.get_parent()
+        if parent is not None:
+            parent.remove(self.center_console)
+
+        pop = Gtk.Window(title="GEM CLI")
+        saved_sz = self.prefs.get("terminal_window_size")
+        if isinstance(saved_sz, (list, tuple)) and len(saved_sz) == 2:
+            w_px = max(540, min(3840, int(saved_sz[0])))
+            h_px = max(360, min(2160, int(saved_sz[1])))
+        else:
+            w_px, h_px = 1120, 740
+        pop.set_default_size(w_px, h_px)
+        pop.set_size_request(520, 320)
+        pop.get_style_context().add_class("caustic-root")
+
+        # Mark detached CLI window unmistakably with GEM's Blue/Black/Pink 3-bar HeaderBar logo + icon
+        hb = Gtk.HeaderBar(show_close_button=True)
+        hb.get_style_context().add_class("gem-slim-header")
+        hb.set_size_request(-1, 28)
+
+        logo_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        cli_logo = Gtk.Image()
+
+        def _sync_cli_logo(*_a: Any) -> None:
+            cli_logo.set_from_surface(render_gem_logo_surface(PANEL_ORDERS[0], 20, max(1, pop.get_scale_factor())))
+
+        _sync_cli_logo()
+        cli_lbl = Gtk.Label(label="GEM CLI")
+        cli_lbl.get_style_context().add_class("burp-plain-headline")
+        logo_box.pack_start(cli_logo, False, False, 0)
+        logo_box.pack_start(cli_lbl, False, False, 0)
+
+        logo_btn = Gtk.Button()
+        logo_btn.set_relief(Gtk.ReliefStyle.NONE)
+        logo_btn.get_style_context().add_class("logo-shuffle-btn")
+        logo_btn.set_tooltip_text("GEM Detached CLI (click to dock back into GEM, Ctrl+Shift+D)")
+        logo_btn.add(logo_box)
+        logo_btn.connect("clicked", lambda *_: self.dock_terminal())
+        hb.set_custom_title(logo_btn)
+        pop.set_titlebar(hb)
+        pop.set_title("GEM CLI")
+
+        icons = [render_gem_logo_pixbuf(PANEL_ORDERS[0], s) for s in (24, 32, 48, 64, 128)]
+        pop.set_icon_list(icons)
+        pop.set_icon_name(APP_ID)
+        pop.connect("notify::scale-factor", _sync_cli_logo)
+        pop.connect("key-press-event", self._on_key)
+
+        def _on_pop_delete(*_a: Any) -> bool:
+            if self._closing_main:
+                return False
+            self.dock_terminal()
+            return True
+
+        pop.connect("delete-event", _on_pop_delete)
+
+        self.center_console.set_no_show_all(False)
+        pop.add(self.center_console)
+        pop.gem_logo_image = cli_logo  # type: ignore[attr-defined]
+        pop.gem_logo_btn = logo_btn  # type: ignore[attr-defined]
+
+        self._terminal_window = pop
+        self._terminal_detached = True
+        if self.terminal_pane is not None:
+            self.terminal_pane.set_detached_ui(True)
+        if hasattr(self, "bp_dock_cli_btn"):
+            self.bp_dock_cli_btn.set_no_show_all(False)
+            self.bp_dock_cli_btn.set_visible(True)
+            self.bp_dock_cli_btn.show()
+
+        self._apply_detached_main_layout()
+        pop.show_all()
+        pop.present()
+        GLib.idle_add(self.focus_terminal)
+        return pop
+
+    def dock_terminal(self) -> None:
+        """Dock the popped-out GEM CLI window cleanly back into the main GEM window."""
+        if not self._terminal_detached:
+            return
+        pop = self._terminal_window
+        self._terminal_detached = False
+        self._terminal_window = None
+        if pop is not None:
+            try:
+                w_px, h_px = pop.get_size()
+                if w_px >= 400 and h_px >= 260:
+                    self.prefs["terminal_window_size"] = [int(w_px), int(h_px)]
+                    save_prefs(self.prefs)
+            except Exception:
+                pass
+            if self.center_console.get_parent() is pop:
+                pop.remove(self.center_console)
+            try:
+                pop.destroy()
+            except Exception:
+                pass
+
+        if self.terminal_pane is not None:
+            self.terminal_pane.set_detached_ui(False)
+        if hasattr(self, "bp_dock_cli_btn"):
+            self.bp_dock_cli_btn.set_visible(False)
+            self.bp_dock_cli_btn.set_no_show_all(True)
+
+        if not self._closing_main:
+            self._apply_layout(self.layout_mode, persist=False)
+
+            def _rebalance_docked_split() -> bool:
+                bw = self.bp_panel.get_allocated_width()
+                if bw > 400:
+                    self.bp_bottom_hpaned.set_position(int(bw * 0.48))
+                return False
+
+            GLib.idle_add(_rebalance_docked_split)
+            GLib.idle_add(self.focus_terminal)
+
+    def toggle_detach_terminal(self) -> bool:
+        """Toggle between unified single-window GEM and dual-monitor Pop-Out GEM CLI."""
+        if self._terminal_detached:
+            self.dock_terminal()
+        else:
+            self.detach_terminal()
+        return self._terminal_detached
+
     def apply_panel_order(self, order: Any, persist: bool = False) -> tuple[str, str, str]:
         """Repack the three columns in `order` (left, middle, right). Switches to 3-column mode cleanly."""
+        if self._terminal_detached:
+            self.dock_terminal()
         want = tuple(order) if order else PANEL_ORDERS[0]
         if want not in PANEL_ORDERS:
             want = PANEL_ORDERS[0]
@@ -1305,6 +1495,11 @@ class CausticWindow(Gtk.ApplicationWindow):
     def _apply_layout(self, key: str, persist: bool = False) -> None:
         self.layout_mode = key
         self.prefs["layout"] = key
+        if self._terminal_detached:
+            self._apply_detached_main_layout()
+            if persist:
+                save_prefs(self.prefs)
+            return
         alloc = self.get_allocated_width()
         total = alloc if alloc > 900 else 1440
         if key in ("bp_right", "bp_left"):
@@ -1922,6 +2117,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             on_open_setup=self.open_setup_dialog,
             on_absorb_cli=self.open_absorb_cli_dialog,
             on_active_changed=lambda key: self._sync_state(agent=key),
+            on_toggle_detach=self.toggle_detach_terminal,
         )
         return self.terminal_pane
 
@@ -4266,7 +4462,12 @@ class CausticWindow(Gtk.ApplicationWindow):
 
     # ------------------------------------------------------------------- misc
     def _on_key(self, _w: Gtk.Widget, ev: Gdk.EventKey) -> bool:
-        if ev.state & Gdk.ModifierType.CONTROL_MASK:
+        ctrl = bool(ev.state & Gdk.ModifierType.CONTROL_MASK)
+        shift = bool(ev.state & Gdk.ModifierType.SHIFT_MASK)
+        if ctrl and shift and ev.keyval in (Gdk.KEY_d, Gdk.KEY_D):
+            self.toggle_detach_terminal()
+            return True
+        if ctrl:
             if ev.keyval in (Gdk.KEY_plus, Gdk.KEY_equal, Gdk.KEY_KP_Add):
                 self._apply_font_scale(self._font_scale + 0.1, persist=True)
             elif ev.keyval in (Gdk.KEY_minus, Gdk.KEY_KP_Subtract):
@@ -4360,6 +4561,17 @@ class CausticWindow(Gtk.ApplicationWindow):
         self._sync_canvas_theme()
 
     def _on_destroy(self, *_a: Any) -> None:
+        self._closing_main = True
+        if self._terminal_window is not None:
+            pop = self._terminal_window
+            self._terminal_window = None
+            self._terminal_detached = False
+            try:
+                if self.center_console.get_parent() is pop:
+                    pop.remove(self.center_console)
+                pop.destroy()
+            except Exception:
+                pass
         self.cancel_event.set()
         self.research_cancel.set()
         if hasattr(self, "bp_browser_drawer") and isinstance(self.bp_browser_drawer, dict):

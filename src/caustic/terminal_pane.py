@@ -354,6 +354,7 @@ class TerminalPane(Gtk.Box):
         on_open_setup: Callable[[], None] | None = None,
         on_absorb_cli: Callable[[], None] | None = None,
         on_active_changed: Callable[[str], None] | None = None,
+        on_toggle_detach: Callable[[], None] | None = None,
     ) -> None:
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         self.get_style_context().add_class("panel-center")
@@ -372,6 +373,8 @@ class TerminalPane(Gtk.Box):
         self._on_open_setup = on_open_setup
         self._on_absorb_cli = on_absorb_cli
         self._on_active_changed = on_active_changed
+        self._on_toggle_detach = on_toggle_detach
+        self._detached_ui = False
 
         self.term_prefs: dict[str, Any] = copy.deepcopy(DEFAULT_TERMINAL_PREFS)
         if isinstance(prefs, dict):
@@ -433,6 +436,17 @@ class TerminalPane(Gtk.Box):
         self.new_tab_btn.connect("clicked", lambda *_: self.new_tab("shell"))
         actions.pack_start(self.new_tab_btn, False, False, 0)
 
+        self.detach_btn = Gtk.Button(label="\u2197")
+        self.detach_btn.set_relief(Gtk.ReliefStyle.NONE)
+        self.detach_btn.get_style_context().add_class("term-tb-btn")
+        self.detach_btn.set_tooltip_text("Pop out terminal to separate monitor window (Ctrl+Shift+D)")
+        if self._on_toggle_detach is not None:
+            self.detach_btn.connect("clicked", lambda *_: self._on_toggle_detach())
+        else:
+            self.detach_btn.set_no_show_all(True)
+            self.detach_btn.set_visible(False)
+        actions.pack_start(self.detach_btn, False, False, 0)
+
         self.settings_btn = Gtk.Button(label="\u2699")
         self.settings_btn.set_relief(Gtk.ReliefStyle.NONE)
         self.settings_btn.get_style_context().add_class("term-tb-btn")
@@ -450,6 +464,20 @@ class TerminalPane(Gtk.Box):
         self.notebook.set_action_widget(actions, Gtk.PackType.END)
         self.pack_start(self.notebook, True, True, 0)
         self._apply_padding_css()
+
+    def set_detached_ui(self, detached: bool) -> None:
+        """Toggle Pop-Out / Dock icon & tooltip when moving between main window and monitor 2."""
+        self._detached_ui = bool(detached)
+        if detached:
+            self.detach_btn.set_label("\u2199")
+            self.detach_btn.set_tooltip_text("Dock terminal back into GEM (Ctrl+Shift+D)")
+        else:
+            self.detach_btn.set_label("\u2197")
+            self.detach_btn.set_tooltip_text("Pop out terminal to separate monitor window (Ctrl+Shift+D)")
+        if hasattr(self, "_detach_menu_item") and self._detach_menu_item is not None:
+            self._detach_menu_item.set_label(
+                "Dock Terminal into GEM (Ctrl+Shift+D)" if detached else "Pop Out Terminal (Dual-Monitor, Ctrl+Shift+D)"
+            )
 
     def _merge_prefs_dict(self, updates: dict[str, Any]) -> None:
         for k, v in updates.items():
@@ -540,6 +568,13 @@ class TerminalPane(Gtk.Box):
         ro = Gtk.MenuItem(label="Reset 3-Column Order (Blue | Black | Pink)")
         ro.connect("activate", lambda *_: self._on_reset_order())
         lsub.append(ro)
+        if self._on_toggle_detach is not None:
+            lsub.append(Gtk.SeparatorMenuItem())
+            self._detach_menu_item = Gtk.MenuItem(label="Pop Out Terminal (Dual-Monitor, Ctrl+Shift+D)")
+            self._detach_menu_item.connect("activate", lambda *_: self._on_toggle_detach())
+            lsub.append(self._detach_menu_item)
+        else:
+            self._detach_menu_item = None
         lay_item.set_submenu(lsub)
         menu.append(lay_item)
 

@@ -384,6 +384,30 @@ class TestBurpEnginesGtkIntegration(unittest.TestCase):
             self.assertTrue(win.bp_browser_drawer["is_open"]())
             win.bp_browser_drawer["set_open"](False)
             self.assertFalse(win.bp_browser_drawer["is_open"]())
+
+            # Pop-out / Dock terminal: always starts attached, preserves live VTE PTY, stamps GEM logo
+            self.assertFalse(win._terminal_detached)
+            self.assertFalse(win.bp_dock_cli_btn.get_visible())
+            assert win.terminal_pane is not None
+            orig_term = win.terminal_pane.active_terminal
+            orig_pid = win.terminal_pane.active_pid
+            pop = win.detach_terminal()
+            self.assertTrue(win._terminal_detached)
+            self.assertIs(win._terminal_window, pop)
+            self.assertIs(win.center_console.get_toplevel(), pop)
+            self.assertIs(win.terminal_pane.active_terminal, orig_term)
+            self.assertEqual(win.terminal_pane.active_pid, orig_pid)
+            self.assertTrue(win.bp_dock_cli_btn.get_visible())
+            self.assertIsNotNone(getattr(pop, "gem_logo_image", None))
+            self.assertEqual(pop.get_title(), "GEM CLI")
+            # Closing the popped-out window safely docks back instead of killing live shells
+            pop.emit("delete-event", None)
+            self.assertFalse(win._terminal_detached)
+            self.assertIsNone(win._terminal_window)
+            self.assertIs(win.center_console.get_toplevel(), win)
+            self.assertIs(win.terminal_pane.active_terminal, orig_term)
+            self.assertEqual(win.terminal_pane.active_pid, orig_pid)
+            self.assertFalse(win.bp_dock_cli_btn.get_visible())
         finally:
             win.destroy()
             if old_cfg is None:
