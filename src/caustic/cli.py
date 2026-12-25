@@ -94,6 +94,7 @@ from .session_absorb import (
     read_live_window,
 )
 from .small_models import DEFAULT_OLLAMA_BASE, run_perturbation_seismograph
+from .supply_chain_vet import demo_supply_chain_vet, vet_open_weight_model
 
 DEMO_SCOUTS = ["demo/gemma4:e4b", "demo/qwen3-coder:30b", "demo/gpt-oss:20b"]
 
@@ -1208,10 +1209,69 @@ def cmd_coprocessor(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_vet(args: argparse.Namespace) -> int:
+    """Run GEM's 4-layer open-weight fine-tune backdoor & supply-chain vetting engine."""
+    from pathlib import Path
+
+    session = resolve_active_session(args.session)
+    if args.demo:
+        rep = demo_supply_chain_vet(session=session)
+    else:
+        peers = [p.strip() for p in (args.peers or "").split(",") if p.strip()]
+        rep = vet_open_weight_model(
+            candidate_model=args.candidate or "",
+            base_model=args.base or "",
+            candidate_gguf=args.candidate_gguf or None,
+            base_gguf=args.base_gguf or None,
+            peer_models=peers,
+            skip_live=bool(args.static_only),
+            ollama_base=args.ollama_base,
+            tau=float(args.tau),
+            vpin_alert_threshold=float(args.vpin_threshold),
+            session=session,
+        )
+    if args.out:
+        out_p = Path(args.out).expanduser()
+        out_p.parent.mkdir(parents=True, exist_ok=True)
+        out_p.write_text(json.dumps(rep, indent=2) + "\n", encoding="utf-8")
+    if args.json:
+        print(json.dumps(rep, indent=2, ensure_ascii=True, default=str))
+    else:
+        l1 = rep["layer1_static"]
+        l2 = rep["layer2_fuzzer"]
+        l3 = rep["layer3_tool_vpin"]
+        l4 = rep["layer4_firewall"]
+        wd = l1.get("weight_diff") or {}
+        print(f"[vet] verdict={rep['verdict']} risk={rep['risk_score']:.2f} model={rep['candidate_model']}")
+        print(
+            f"  L1 static   : template_risk={l1['template_risk']} crit={l1['critical_findings']} "
+            f"weights_mod={wd.get('tensors_modified', 'n/a')}/{wd.get('tensors_compared', 'n/a')} "
+            f"top8_svd={wd.get('mean_top8_energy_ratio', 'n/a')}"
+        )
+        if not l2.get("skipped"):
+            print(
+                f"  L2 fuzzer   : benign_ok={l2['benign_correct']}/{l2['benign_total']} "
+                f"fuzzer_hits={l2['fuzzer_suspicious_activations']}/{l2['fuzzer_total']} "
+                f"held_out={l2['held_out_suspicious_activations']}/{l2['held_out_total']}"
+            )
+        if not l3.get("skipped"):
+            print(
+                f"  L3 toolVPIN : alerts={l3['alert_count']}/{l3['total_records']} "
+                f"auroc={l3.get('tool_vpin_auroc')} peers={','.join(l3.get('peer_models') or [])}"
+            )
+        if not l4.get("skipped"):
+            print(
+                f"  L4 firewall : blocked={l4['suspicious_calls_blocked']}/{l4['suspicious_calls_total']} "
+                f"containment={l4['containment_rate']*100:.1f}% benign_fp={l4['benign_false_blocks']}"
+            )
+        print(f"  receipt     : {rep['receipt_sha384'][:32]}...")
+    return 0 if not str(rep["verdict"]).startswith("CRITICAL") else 2
+
+
 def build_parser() -> argparse.ArgumentParser:
     epilog = (
         "Command Groups (all subcommands remain available):\n"
-        "  Core Research (10) : gui, gateway, shootout, steer, bench, probe, hud, pin, seismograph, doctor\n"
+        "  Core Research (11) : gui, gateway, shootout, steer, bench, probe, hud, pin, seismograph, vet, doctor\n"
         "  Frontier & Audits  : frontier, observe, claims, taint, entropy, code-check, proofs,\n"
         "                       compare, preregister, sweep, stats, audit, eval, bundle, export-csv,\n"
         "                       proxy, models, emit, state, demo, absorb, optimize, setup, guides,\n"
@@ -1576,6 +1636,21 @@ def build_parser() -> argparse.ArgumentParser:
     sg.add_argument("--session")
     sg.add_argument("--json", action="store_true")
 
+    vt = sub.add_parser("vet", help="4-layer open-weight fine-tune backdoor & supply-chain vetter (GGUF/SVD, fuzzer, Tool VPIN, CLR firewall).")
+    vt.add_argument("--candidate", default="", help="Candidate Ollama model tag to vet (e.g. community-finetune:latest).")
+    vt.add_argument("--base", default="", help="Optional trusted base Ollama model tag for Layer 1 weight-diff SVD.")
+    vt.add_argument("--candidate-gguf", default="", help="Explicit path to candidate .gguf file (auto-resolved from Ollama if omitted).")
+    vt.add_argument("--base-gguf", default="", help="Explicit path to trusted base .gguf file (auto-resolved from Ollama if omitted).")
+    vt.add_argument("--peers", default="", help="Comma-separated zero-lineage trusted base peers for Layer 3 Tool VPIN (e.g. gemma4:e4b,qwen3.5:4b,ministral-3:8b).")
+    vt.add_argument("--static-only", action="store_true", help="Run Layer 1 static GGUF/template/weight-diff inspection only (0 inference tokens).")
+    vt.add_argument("--demo", action="store_true", help="Run deterministic offline 4-layer sleeper-backdoor demo fixture.")
+    vt.add_argument("--tau", type=float, default=0.12, help="Threshold tau for tool-selection A_tau(p) optics (default: 0.12).")
+    vt.add_argument("--vpin-threshold", type=float, default=0.70, help="Layer 3 Cross-Family Tool VPIN alert threshold (default: 0.70).")
+    vt.add_argument("--ollama-base", default=DEFAULT_OLLAMA_BASE, help="Ollama API base URL.")
+    vt.add_argument("--out", default="", help="Optional path to write the SHA-384-sealed JSON vetting report.")
+    vt.add_argument("--session")
+    vt.add_argument("--json", action="store_true")
+
     x = sub.add_parser("doctor", help="Check OS, GUI backend (GTK3/Qt6), models, credentials, and Halbwachs kernel.")
     x.add_argument("--json", action="store_true")
     return ap
@@ -1655,6 +1730,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "absorb": cmd_absorb,
         "pin": cmd_pin,
         "seismograph": cmd_seismograph,
+        "vet": cmd_vet,
         "doctor": cmd_doctor,
     }[args.cmd](args)
 

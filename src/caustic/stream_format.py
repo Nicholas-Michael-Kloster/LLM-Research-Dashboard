@@ -93,6 +93,8 @@ def blue_metrics(ev: Mapping[str, Any]) -> tuple[str, str, str]:
         return f"pin/{ev.get('author', 'agent')}", _short(ev.get("title", ""), 34), str(ev.get("severity", "finding"))
     if ph == "NOTE":
         return _short(ev.get("model") or "note", 24), _short(ev.get("message") or "", 44), "note"
+    if ph == "SUPPLY_CHAIN_VET":
+        return _short(ev.get("model") or "vet", 24), f"L1={ev.get('template_findings', 0)} L2={ev.get('sleeper_triggers_fired', 0)} VPIN={ev.get('vpin_alerts', 0)}", str(ev.get("verdict") or "vetted")
     if ph == "LIVE_PROBE_BLUE":
         p4 = ev.get("phi4") if ev.get("phi4") is not None else ev.get("phi_4")
         p4_s = f"{float(p4):.3f}" if isinstance(p4, (int, float)) else "n/a"
@@ -130,6 +132,9 @@ def pink_columns(ev: Mapping[str, Any]) -> tuple[str, str, str]:
     if ph == "EMBEDDING_PINK_MRL":
         src = _short(ev.get("model", "embed"), 22)
         return src, f"mrl/{ev.get('mode', 'prefixed')}", f"768={float(ev.get('auroc_768', 0.0)):.3f} 256={float(ev.get('auroc_256', 0.0)):.3f} 128={float(ev.get('auroc_128', 0.0)):.3f}"
+    if ph == "SUPPLY_CHAIN_VET":
+        src = _short(ev.get("model", "vet"), 22)
+        return src, str(ev.get("verdict") or "VET"), f"L1={ev.get('template_findings', 0)} L2={ev.get('sleeper_triggers_fired', 0)} VPIN={ev.get('vpin_alerts', 0)}"
     if ph in ("MICRO_LADDER_PINK", "LIVE_PROBE_PINK"):
         src = _short(ev.get("model", "probe"), 22)
         p4 = ev.get("phi_4") if ev.get("phi_4") is not None else ev.get("phi4")

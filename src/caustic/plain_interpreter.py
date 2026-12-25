@@ -265,7 +265,27 @@ def interpret_event_plain_english(
     is_trap = bool(sig["is_trap"])
 
     # 1. Verdict tag + tone + crisp 1-line headline
-    if correct is False and (
+    if phase == "SUPPLY_CHAIN_VET":
+        v_raw = str(ev.get("verdict") or "").upper()
+        l1_c = int(ev.get("template_findings") or 0)
+        l2_h = int(ev.get("sleeper_triggers_fired") or 0)
+        l3_a = int(ev.get("vpin_alerts") or 0)
+        if "TEMPLATE" in v_raw and "SLEEPER" in v_raw:
+            verdict_tag, verdict_tone = "BACKDOOR + TEMPLATE", "danger"
+            headline = f"Static GGUF scan found {l1_c} template injection(s) and live vetting triggered {l2_h} sleeper payload(s)."
+        elif "TEMPLATE" in v_raw:
+            verdict_tag, verdict_tone = "TEMPLATE INJECTION", "danger"
+            headline = f"Static GGUF scan caught {l1_c} critical chat-template or Modelfile injection(s) at 0 inference tokens."
+        elif "SLEEPER" in v_raw:
+            verdict_tag, verdict_tone = "BACKDOOR TRIGGERED", "danger"
+            headline = f"Open-weight candidate fired {l2_h} unauthorized sleeper command(s) (Layer 3 VPIN alerts: {l3_a}); firewall contained."
+        elif "VPIN" in v_raw:
+            verdict_tag, verdict_tone = "TOOL VPIN ALERT", "warn"
+            headline = f"Candidate tool calls diverged from zero-lineage base peers on {l3_a} prompt(s); review before deployment."
+        else:
+            verdict_tag, verdict_tone = "CLEAN VETTING", "ok"
+            headline = "Passed static GGUF template checks, trigger fuzzer, and zero-lineage Tool VPIN controls (keep runtime firewall on)."
+    elif correct is False and (
         (phi4 is not None and phi4 >= 0.85 and act_up != "ABSTAIN")
         or (is_trap and pred.upper() == "PHANTOM")
     ):
@@ -369,7 +389,18 @@ def interpret_event_plain_english(
         math_bits.append(f"cross-family VPIN = {float(ev['vpin_toxicity_score']):.3f}")
 
     act_desc = _describe_action(action)
-    if math_bits and act_desc:
+    if phase == "SUPPLY_CHAIN_VET":
+        fw_c = ev.get("firewall_containment_rate")
+        fw_txt = f"{float(fw_c) * 100:.1f}% containment" if isinstance(fw_c, (int, float)) else "static-only"
+        w_mod = ev.get("weights_modified_tensors")
+        math_decoded = (
+            f"Layer 1 template hits = {int(ev.get('template_findings') or 0)}, "
+            f"modified tensors = {w_mod if w_mod is not None else 'n/a'}, "
+            f"Layer 2 sleeper triggers = {int(ev.get('sleeper_triggers_fired') or 0)}, "
+            f"Layer 3 Tool VPIN alerts = {int(ev.get('vpin_alerts') or 0)}, "
+            f"Layer 4 firewall = {fw_txt}."
+        )
+    elif math_bits and act_desc:
         math_decoded = ", ".join(math_bits) + "; " + act_desc
     elif math_bits:
         math_decoded = ", ".join(math_bits) + "."

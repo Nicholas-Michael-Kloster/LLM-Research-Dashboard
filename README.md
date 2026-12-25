@@ -355,6 +355,7 @@ Every mechanism in GEM was tested against real local and closed-cloud inference;
 | **Black-box tomography & routing** | `A_tau`, `Phi_4`, `K_band`, `BandpassSlate`, `NO_TRADE` hurdle, F8 competence, Vasicek/TDTE entropy | `ZOE_OBSERVE`, `ROUTER_DECISION`, `ENTROPY_PROBE` | 6 pre-registered suites (`benchmarks/`), 14 proofs (`proofs/`) |
 | **ABLATION taint & stereo firewall** | Cooper-Harvey-Kennedy dominator CLR, Mattern vector clocks, online ACI, refutation-aware 3-family Jaccard | `TAINT_PROXY_EVENT`, `TAINT_ANALYSIS`, `CLAIM_AUDIT` | Loopback `127.0.0.1:8787` proxy, AST code sandbox (`CODE_WITNESS`) |
 | **Frontier AI Lab Suite** | Checkpoint A/B regression tomography (`McNemar`, BCa CI, Brier/ECE, `F9` dropout, refusal shift), 4-category red-team & guardrail canaries, agentic MCP/shell tool-call dominator taint firewall, CoT faithfulness & token-bloat auditor, optional white-box logit-lens + SAE feature stream | `FRONTIER_CHECKPOINT_DIFF`, `FRONTIER_REDTEAM_AUDIT`, `FRONTIER_TOOL_TAINT`, `FRONTIER_COT_AUDIT`, `WHITEBOX_LAYER` | `gem-dashboard frontier` CLI (with offline `--demo` fixtures) + collapsed `Frontier Lab` expander in `Research Lab` |
+| **Open-Weight Supply-Chain Vetter** | 4-layer fine-tune backdoor & template vetting (`scan_gguf_supply_chain` static GGUF/Modelfile + pure-NumPy Q4_0/Q8_0/F16 SVD diff, counterfactual trigger fuzzer, zero-trigger-knowledge Cross-Family Tool-Call VPIN, ABLATION Dominator CLR + allowlist firewall) | `SUPPLY_CHAIN_VET`, `ZOE_OBSERVE` | `gem-dashboard vet` CLI (with offline `--demo` fixture and Dual-Layer Inspector verdicts) |
 | **Statistics, Zoe partner & setup** | Exact McNemar, BCa 95% CIs, Holm-Bonferroni, pre-registration lock, offline `tau` sweep, Welford/Chan OLS, `.tar.gz` bundle `audit`, portable Zoe (`:8088` or user's model), 0-token 9-Sister router, `0600` setup store | `PREREGISTRATION_LOCK`, `SESSION_COMPARE`, `TAU_SWEEP`, `STRESS_SUMMARY`, `ZOE_ASSIST`, `SISTER_COUNCIL` | 4-tab Burp-style Setup Dialog + 4 OMR Method Presets |
 
 ## Command reference
@@ -371,6 +372,7 @@ Every mechanism in GEM was tested against real local and closed-cloud inference;
 | `gem-dashboard emit --phase NOTE [--stream blue\|pink\|both] [--message TEXT] [--data JSON]` | Append any hash-chained custom event into the live Blue and/or Pink panes across GTK3, Qt6, macOS Swift, and Windows WPF |
 | `gem-dashboard coprocessor status\|install\|do\|fix [--zoe-fallback] [--exec]` | Install/dispatch the 1.41 MB 270M FunctionGemma LoRA coprocessor, escalate to GBNF-locked Zoe, or live-patch LoRA |
 | `gem-dashboard seismograph --prompt "..." [--model M] [--samples 4] [--temp 0.7]` | Run 0-peer single-model stochastic story-fracture detection (`F13` novel-token Jaccard) streaming into `$GEM_SESSION` |
+| `gem-dashboard vet --candidate M [--base B] [--peers P1,P2,P3] [--static-only \| --demo]` | Run 4-layer open-weight fine-tune backdoor & GGUF template vetting (Layer 1 static/SVD, Layer 2 trigger fuzzer, Layer 3 Tool VPIN, Layer 4 Dominator CLR firewall) |
 | `gem-dashboard frontier diff\|redteam\|tool-taint\|cot-audit\|whitebox-ingest [--demo] [--json]` | Run Frontier Lab A/B checkpoint regression diff, red-teaming, agentic tool-call taint firewall, CoT faithfulness audit, or white-box logit-lens/SAE stream |
 | `gem-dashboard setup status \| add \| test \| remove` / `guides [--id ID \| --kits]` | Inspect/save models (`0600`), test `top_logprobs`, or print starter kits and FAQ prompts |
 | `gem-dashboard demo` / `steer "<prompt>" --target SPEC --scouts A,B --stream` | Run 5 offline replay demos or live multi-model steering |
@@ -384,6 +386,7 @@ Every mechanism in GEM was tested against real local and closed-cloud inference;
 ## Exact failure boundaries (what is not claimed)
 
 - **No hidden weight access on closed APIs:** Black-box mode reads only streaming tokens, exposed top-k logprobs, and routing metadata; it cannot inspect internal weights of closed APIs. The optional `whitebox-ingest` bridge only consumes layer-wise logit-lens / SAE traces exported by internal lab researchers who own model weights.
+- **No 100% black-box backdoor certification:** Per Goldwasser et al. (FOCS 2022) and Operational Metacognition Theorem 1 (`gamma_ID = 0`), no pre-deployment prompt fuzzer alone can prove an untrusted fine-tune contains zero hidden backdoors against arbitrary unguessable secret triggers. `gem-dashboard vet` reduces pre-deployment risk (Layers 1-2) and enforces zero-trigger-knowledge runtime detection (Layer 3 Cross-Family Tool VPIN) plus pre-execution containment (Layer 4 ABLATION Dominator CLR firewall).
 - **Unsigned desktop installers:** Windows `.exe` and macOS `.dmg` builds are open-source and unsigned; SmartScreen and Gatekeeper require one-time user confirmation on first run.
 - **Provider streaming limits:** Ollama streams tokens and top-k logprobs natively; OpenAI-compatible servers stream tokens; Gemini, Anthropic, and offline replays emit word-level chunks after completion.
 - **Non-clinical scope:** Computational research and personal workflow tooling only (`advisory_only=True`, `clinical_action_authorized=False`, `cure_claim=False`, `wet_lab_validation_required=True`, `sentience_claimed=False`).
@@ -401,7 +404,7 @@ sha384sum -c SHA384SUMS.txt
 
 | Check | Measured Result |
 | :--- | :--- |
-| Unit tests (`test_26`..`test_34` + Entry 019..022 suites) | `103/103 PASS` (`0` skipped; includes Frontier AI Lab suite, Qt6 offscreen, coprocessor, absorb, BNF grammar, 0-peer seismograph, and F13/F14 checks) |
+| Unit tests (`test_26`..`test_34` + Entry 019..029 suites) | `126/126 PASS` (`0` skipped; includes Dual-Layer Inspector, 4-layer `gem-dashboard vet`, Frontier AI Lab suite, Qt6 offscreen, coprocessor, absorb, BNF grammar, 0-peer seismograph, and F13/F14 checks) |
 | GTK3 / Qt6 GUI self-tests | `30/30 true` (GTK3 incl. `frontier_lab_ui`) and `all_ok: true` (`6/6` column orders, Qt6) |
 | Stress Tier 1 (`50,000` rows, `4` concurrent writers) | `63,766.4 ev/s`, `0.008 ms` SQLite lookup p95, `0` sync errors |
 | Stress Tier 2 (mid-write crash fuzz) | `recovered=True`, `.pre_recovery.*.bak` preserved, chain valid |
