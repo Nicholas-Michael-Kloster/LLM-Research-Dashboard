@@ -52,7 +52,8 @@ jobs:
             tests/test_burp_inspector.py \
             tests/test_plain_interpreter.py \
             tests/test_supply_chain_vet.py \
-            tests/test_cot_preempt.py -v
+            tests/test_cot_preempt.py \
+            tests/test_burp_engines.py -v
       - name: Build wheel, sdist, and .deb
         run: python3 scripts/build_linux_packages.py
       - uses: actions/upload-artifact@v4

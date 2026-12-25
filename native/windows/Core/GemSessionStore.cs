@@ -89,7 +89,7 @@ public class CustomModelEntry
 
 public static class GemCatalog
 {
-    public const string Version = "2.5.0";
+    public const string Version = "2.6.0";
     public static readonly string GenesisSha384 = new('0', 96);
 
     public static readonly string[][] PanelOrders =
