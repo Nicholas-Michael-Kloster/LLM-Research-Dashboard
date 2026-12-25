@@ -159,7 +159,7 @@ Show me how to use GEM's Portable Zoe Research Partner and 0-token 9-Sister coun
 
 ## Architecture and symbols
 
-**GEM (Graphics Environment Manager, `LLM-Research-Dashboard`)** is a local inference and LLM security workbench pairing a full-height native terminal on the left with a **Burp-Style 50/50 Master-Detail Workbench** on the right (`CLI Left | Burp Workbench Right`, default; 1-click header toggle to `Workbench Left | CLI Right` or `3-Column Ultrawide`). Data-driven **Desire-Path** chips and companion routing surface only active session slices and automatically match each selected row to its highest-signal proof (`Compare`, `Optics`, or `Automaton`), backed by four closed-loop functional engines: **`Open Browser`** (isolated WebKit2GTK `4.1`), **`Live Intercept`** (`127.0.0.1:8790` pause/edit/forward/drop + ABLATION pre-flight), **`Repeater`** (live prompt/model/`tau` replay & delta), and **`Fuzzer`** (NVIDIA `garak` probes, 0-peer Seismograph, 4-layer Supply-Chain Vet).
+**GEM (Graphics Environment Manager, `LLM-Research-Dashboard`)** is a local inference and LLM security workbench pairing a full-height native terminal on the left with a **Burp-Style 50/50 Master-Detail Workbench** on the right (`CLI Left | Burp Workbench Right`, default; 1-click header toggle to `Workbench Left | CLI Right` or `3-Column Ultrawide`). Data-driven **Desire-Path** chips and companion routing surface only active session slices and automatically match each selected row to its highest-signal proof (`Compare`, `Optics`, or `Automaton`), backed by four closed-loop functional engines: **`Browser`** (Live Brave Pilot via Zoe MV3 extension `:8781` with hidden-DOM prompt-taint scanning, Wayland screenshots, and Brave popup push + 1-click Isolated WebKit2GTK `4.1` sandbox fallback), **`Live Intercept`** (`127.0.0.1:8790` pause/edit/forward/drop + ABLATION pre-flight), **`Repeater`** (live prompt/model/`tau` replay & delta), and **`Fuzzer`** (NVIDIA `garak` probes, 0-peer Seismograph, 4-layer Supply-Chain Vet).
 
 ```text
                             SHARED $GEM_SESSION BUS
@@ -172,13 +172,13 @@ Show me how to use GEM's Portable Zoe Research Partner and 0-token 9-Sister coun
    | Native Terminal & Proxy  |     | Live | Dashboard | Repeater | Fuzzer | Evals     |
    +--------------------------+     +--------------------------------------------------+
    | - Multi-tab shell + AI   |     | CHIPS (Desire Path): All | By Model | Discordant |
-   |   agents (agy, claude,   |     |   Preemptions | Browser | Security  [Open Browser|
+   |   agents (agy, claude,   |     |   Preemptions | Browser | Security  [Browser]      |
    |   codex, garak)          |     |   [Intercept: OFF/ON] [Filter] [Follow]          |
    | - Zero new commands;     |     | TOP (~58%): Master Trace Table (right-click ->   |
    |   tools stream live via  |     |   Send to Repeater / Send to Fuzzer / Compare)   |
    |   $GEM_SESSION           |     | BOT (~42%, 50/50 Split):                         |
-   | - OpenAI/Ollama proxy    |     |   LEFT: Summary | Record (SHA-384) | JSON        |
-   |   with Live Intercept    |     |   RIGHT: Auto-Routed Compare | Optics | Automaton|
+   | - `gem-dashboard browser`|     |   LEFT: Summary | Record (SHA-384) | JSON        |
+   |   & OpenAI/Ollama proxy  |     |   RIGHT: Auto-Routed Compare | Optics | Automaton|
    +--------------------------+     +--------------------------------------------------+
 ```
 

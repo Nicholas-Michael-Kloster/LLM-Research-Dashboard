@@ -1279,6 +1279,58 @@ def cmd_vet(args: argparse.Namespace) -> int:
     return 0 if not str(rep["verdict"]).startswith("CRITICAL") else 2
 
 
+def cmd_browser(args: argparse.Namespace) -> int:
+    """Interact with live Brave via Zoe Native Browser Pilot (:8781) and stream into $GEM_SESSION."""
+    from .browser_pilot_bridge import ZoeBrowserPilotBridge
+    from .gem_browser import normalize_browser_input
+
+    bridge = ZoeBrowserPilotBridge(base_url=args.url_base or None)
+    act = args.browser_action
+    tab_id = args.tab_id
+    if act == "status":
+        res = bridge.status()
+    elif act == "tabs":
+        res = bridge.list_tabs()
+    elif act == "open":
+        if not args.target:
+            raise SystemExit("browser open requires a URL or search query")
+        nav_url = normalize_browser_input(args.target)
+        res = bridge.open_tab(nav_url)
+    elif act == "pause":
+        res = bridge.pause()
+    elif act == "resume":
+        res = bridge.resume()
+    elif act in ("capture", "snapshot", "taint", "repeater", "claims"):
+        session = resolve_active_session(args.session)
+        mode = "capture" if act in ("capture", "snapshot") else act
+        res = bridge.capture_tab_to_session(session, tab_id=tab_id, mode=mode)
+    elif act == "screenshot":
+        session = resolve_active_session(args.session)
+        res = bridge.screenshot_tab_to_session(session, tab_id=tab_id)
+    else:
+        raise SystemExit(f"Unsupported browser action: {act}")
+
+    if args.json:
+        print(json.dumps(res, indent=2, ensure_ascii=True, default=str))
+    else:
+        if act == "status":
+            ext = res.get("extension_info") or {}
+            print(
+                f"Brave Pilot ({bridge.base_url}): ok={res.get('ok')} connected={res.get('connected')} "
+                f"paused={res.get('paused')} version={ext.get('version', 'n/a')}"
+            )
+        elif act == "tabs" and res.get("ok"):
+            for t in res.get("tabs") or []:
+                mark = "*" if t.get("active") else " "
+                print(f" {mark} [{t.get('id')}] {(t.get('title') or '')[:56]} | {t.get('url')}")
+        elif res.get("ok"):
+            ev = res.get("event") or {}
+            print(ev.get("message") or json.dumps(res, ensure_ascii=True, default=str))
+        else:
+            print(f"Error: {res.get('error') or res}")
+    return 0 if res.get("ok") else 1
+
+
 def cmd_preempt(args: argparse.Namespace) -> int:
     """Run GEM's Halbwachs synchronous mid-thought preemption switch (`COMMIT_EARLY` / `ABORT_SPIRAL`)."""
     session = resolve_active_session(args.session)
@@ -1727,6 +1779,18 @@ def build_parser() -> argparse.ArgumentParser:
     pm.add_argument("--session")
     pm.add_argument("--json", action="store_true")
 
+    br = sub.add_parser("browser", help="Control live Brave Browser via Zoe Browser Pilot (:8781) and stream into $GEM_SESSION.")
+    br.add_argument(
+        "browser_action",
+        choices=["status", "tabs", "open", "capture", "snapshot", "taint", "screenshot", "repeater", "claims", "pause", "resume"],
+        help="Browser Pilot action.",
+    )
+    br.add_argument("target", nargs="?", default="", help="URL or search query for `browser open`.")
+    br.add_argument("--tab-id", type=int, default=None, help="Specific Brave tab ID.")
+    br.add_argument("--url-base", default="", help="Loopback pilot relay base URL (default: http://127.0.0.1:8781).")
+    br.add_argument("--session")
+    br.add_argument("--json", action="store_true")
+
     x = sub.add_parser("doctor", help="Check OS, GUI backend (GTK3/Qt6), models, credentials, and Halbwachs kernel.")
     x.add_argument("--json", action="store_true")
     return ap
@@ -1807,6 +1871,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "pin": cmd_pin,
         "seismograph": cmd_seismograph,
         "vet": cmd_vet,
+        "browser": cmd_browser,
         "preempt": cmd_preempt,
         "doctor": cmd_doctor,
     }[args.cmd](args)

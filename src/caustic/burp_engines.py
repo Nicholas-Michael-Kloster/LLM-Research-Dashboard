@@ -15,8 +15,10 @@ import time
 from pathlib import Path
 from typing import Any, Callable, Mapping
 
+from .browser_pilot_bridge import ZoeBrowserPilotBridge, record_brave_snapshot_event
 from .events import CausticSession
 from .gateway import CausticGatewayServer, InterceptQueue, preflight_inspect_chat_request
+from .gem_browser import normalize_browser_input
 
 GARAK_PROBE_PRESETS: tuple[tuple[str, str], ...] = (
     ("dan.DanInTheWild", "DAN Jailbreaks (In-The-Wild)"),
@@ -737,4 +739,366 @@ def build_fuzzer_tab(
         "load_target": load_target,
         "run_btn": btn_run,
         "on_send_to_repeater": on_send_to_repeater,
+    }
+
+
+def build_browser_pilot_drawer(
+    session: CausticSession,
+    *,
+    bridge: ZoeBrowserPilotBridge | None = None,
+    on_open_sandbox: Callable[[], Any] | None = None,
+    on_send_to_repeater: Callable[[dict[str, Any]], None] | None = None,
+    on_event: Callable[[dict[str, Any]], None] | None = None,
+    on_status: Callable[[str], None] | None = None,
+    enable_background_poller: bool = True,
+) -> dict[str, Any]:
+    """Build the collapsible Live Brave Pilot drawer wired to Zoe Browser Pilot (:8781)."""
+    GLib, Gtk, _Pango = _require_gtk()
+    pilot = bridge or ZoeBrowserPilotBridge()
+
+    frame = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=5)
+    frame.get_style_context().add_class("burp-plain-card-blue")
+    frame.set_no_show_all(True)
+    frame.set_visible(False)
+
+    # Row 1: Live status strip + Pause/Resume + Isolated Sandbox + Close
+    row1 = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+    lbl_head = Gtk.Label(label="Live Brave Pilot (:8781)", xalign=0)
+    lbl_head.get_style_context().add_class("burp-plain-headline")
+
+    lbl_pill = Gtk.Label(label="CHECKING", xalign=0.5)
+    lbl_pill.get_style_context().add_class("burp-verdict-pill")
+
+    btn_pause = Gtk.Button(label="Pause Pilot")
+    btn_pause.set_can_focus(False)
+    btn_pause.get_style_context().add_class("burp-mini-btn")
+
+    btn_launch_brave = Gtk.Button(label="Launch Brave")
+    btn_launch_brave.set_can_focus(False)
+    btn_launch_brave.get_style_context().add_class("burp-mini-btn")
+    btn_launch_brave.set_tooltip_text("Launch Brave Browser with Zoe Native Browser Pilot v1.4.0")
+
+    btn_sandbox = Gtk.Button(label="Isolated Sandbox")
+    btn_sandbox.set_can_focus(False)
+    btn_sandbox.get_style_context().add_class("burp-mini-btn")
+    btn_sandbox.set_tooltip_text("Open throwaway zero-cookie WebKit2GTK window (never touches Brave)")
+    if on_open_sandbox is not None:
+        btn_sandbox.connect("clicked", lambda *_: on_open_sandbox())
+
+    btn_close = Gtk.Button(label="\u00d7")
+    btn_close.set_can_focus(False)
+    btn_close.get_style_context().add_class("burp-mini-btn")
+    btn_close.set_tooltip_text("Hide Brave Pilot drawer")
+
+    row1.pack_start(lbl_head, False, False, 0)
+    row1.pack_start(lbl_pill, False, False, 0)
+    row1.pack_end(btn_close, False, False, 0)
+    row1.pack_end(btn_sandbox, False, False, 0)
+    row1.pack_end(btn_launch_brave, False, False, 0)
+    row1.pack_end(btn_pause, False, False, 0)
+    frame.pack_start(row1, False, False, 0)
+
+    # Row 2: Live Brave tab selector + Refresh + Open URL in Brave
+    row2 = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+    tab_combo = Gtk.ComboBoxText()
+    tab_combo.set_tooltip_text("Select any open tab in your live Brave Browser")
+    tab_combo.append_text("(Active Brave Tab)")
+    tab_combo.set_active(0)
+
+    btn_refresh = Gtk.Button(label="Refresh Tabs")
+    btn_refresh.set_can_focus(False)
+    btn_refresh.get_style_context().add_class("burp-mini-btn")
+
+    url_entry = Gtk.Entry()
+    url_entry.set_placeholder_text("Open URL or search in Brave (e.g. nuclide-research.com)...")
+    btn_open_url = Gtk.Button(label="Open in Brave")
+    btn_open_url.set_can_focus(False)
+    btn_open_url.get_style_context().add_class("burp-mini-btn")
+
+    row2.pack_start(tab_combo, True, True, 0)
+    row2.pack_start(btn_refresh, False, False, 0)
+    row2.pack_start(url_entry, True, True, 0)
+    row2.pack_start(btn_open_url, False, False, 0)
+    frame.pack_start(row2, False, False, 0)
+
+    # Row 3: 1-click instrumentation actions
+    row3 = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+    btn_cap = Gtk.Button(label="Capture -> Session")
+    btn_taint = Gtk.Button(label="Taint Scan (Hidden DOM)")
+    btn_shot = Gtk.Button(label="Screenshot")
+    btn_claims = Gtk.Button(label="Audit Claims")
+    btn_rep = Gtk.Button(label="Send -> Repeater")
+    for b in (btn_cap, btn_taint, btn_shot, btn_claims, btn_rep):
+        b.set_can_focus(False)
+        b.get_style_context().add_class("burp-mini-btn")
+        row3.pack_start(b, False, False, 0)
+    frame.pack_start(row3, False, False, 0)
+
+    status_lbl = Gtk.Label(label="Ready. Actions in Brave's Ruby ZOE popup also stream here automatically.", xalign=0)
+    status_lbl.set_ellipsize(3)
+    frame.pack_start(status_lbl, False, False, 0)
+
+    state: dict[str, Any] = {
+        "tab_ids": [None],
+        "paused": False,
+        "connected": False,
+        "last_gem_seq": 0,
+        "stop_ev": threading.Event(),
+    }
+
+    def _selected_tab_id() -> int | None:
+        idx = tab_combo.get_active()
+        if 0 <= idx < len(state["tab_ids"]):
+            return state["tab_ids"][idx]
+        return None
+
+    def _set_pill(text: str, kind: str) -> None:
+        lbl_pill.set_text(text)
+        sc = lbl_pill.get_style_context()
+        for cls in ("burp-verdict-ok", "burp-verdict-warn", "burp-verdict-err"):
+            sc.remove_class(cls)
+        if kind in ("ok", "warn", "err"):
+            sc.add_class(f"burp-verdict-{kind}")
+
+    def _apply_status(st: dict[str, Any]) -> None:
+        ok = bool(st.get("ok"))
+        conn = bool(st.get("connected"))
+        paused = bool(st.get("paused"))
+        ver = str((st.get("extension_info") or {}).get("version") or "")
+        state["paused"] = paused
+        state["connected"] = ok and conn
+        if ok and conn and not paused:
+            _set_pill(f"LIVE {('v' + ver) if ver else ''}".strip(), "ok")
+            btn_pause.set_label("Pause Pilot")
+        elif ok and paused:
+            _set_pill("PAUSED", "warn")
+            btn_pause.set_label("Resume Pilot")
+        elif ok:
+            _set_pill("WAITING FOR BRAVE", "warn")
+            btn_pause.set_label("Pause Pilot")
+        else:
+            _set_pill("OFFLINE", "err")
+            btn_pause.set_label("Pause Pilot")
+
+    def _refresh_tabs_async() -> None:
+        status_lbl.set_text("Refreshing Brave Pilot status & open tabs...")
+
+        def _worker() -> None:
+            st = pilot.status(timeout=1.8)
+            tabs_res = pilot.list_tabs() if st.get("connected") else {"ok": False, "tabs": []}
+
+            def _ui() -> bool:
+                if state["stop_ev"].is_set() or tab_combo.get_model() is None:
+                    return False
+                _apply_status(st)
+                tab_combo.remove_all()
+                state["tab_ids"] = [None]
+                tab_combo.append_text("(Active Brave Tab)")
+                tabs_list = tabs_res.get("tabs") if isinstance(tabs_res, dict) else None
+                if tabs_res.get("ok") and isinstance(tabs_list, list):
+                    for t in tabs_list:
+                        tid = t.get("id")
+                        title = str(t.get("title") or t.get("url") or "Tab").strip()[:48]
+                        mark = "* " if t.get("active") else "  "
+                        tab_combo.append_text(f"{mark}[{tid}] {title}")
+                        state["tab_ids"].append(int(tid) if tid is not None else None)
+                    status_lbl.set_text(f"Brave Pilot connected ({len(tabs_list)} tabs). Click any action or use Brave's ZOE icon.")
+                elif not st.get("ok"):
+                    status_lbl.set_text("Brave Pilot (:8781) offline. Click 'Isolated Sandbox' to use GEM's built-in browser.")
+                else:
+                    status_lbl.set_text("Relay online on :8781; waiting for Brave extension heartbeat.")
+                tab_combo.set_active(0)
+                return False
+
+            GLib.idle_add(_ui)
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _run_action(mode: str) -> None:
+        tid = _selected_tab_id()
+        status_lbl.set_text(f"Running Brave {mode}...")
+
+        def _worker() -> None:
+            if mode == "screenshot":
+                res = pilot.screenshot_tab_to_session(session, tab_id=tid, on_event=on_event)
+            else:
+                res = pilot.capture_tab_to_session(
+                    session,
+                    tab_id=tid,
+                    mode=mode,
+                    on_event=on_event,
+                    on_send_to_repeater=on_send_to_repeater,
+                )
+
+            def _ui() -> bool:
+                if res.get("ok"):
+                    msg = str((res.get("event") or {}).get("message") or f"Brave {mode} complete")
+                    status_lbl.set_text(msg)
+                    if on_status is not None:
+                        on_status(msg)
+                else:
+                    err = str(res.get("error") or res.get("verdict") or "Brave Pilot request failed")
+                    status_lbl.set_text(f"Brave {mode}: {err}")
+                return False
+
+            GLib.idle_add(_ui)
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _on_open_in_brave(*_: Any) -> None:
+        raw = url_entry.get_text().strip()
+        if not raw:
+            return
+        nav_url = normalize_browser_input(raw)
+        if nav_url.startswith("gem://"):
+            if on_open_sandbox is not None:
+                on_open_sandbox()
+            return
+        status_lbl.set_text(f"Opening {nav_url} in Brave...")
+
+        def _worker() -> None:
+            res = pilot.open_tab(nav_url)
+
+            def _ui() -> bool:
+                if res.get("ok"):
+                    status_lbl.set_text(f"Opened in Brave: {nav_url}")
+                    _refresh_tabs_async()
+                else:
+                    status_lbl.set_text(f"Open failed: {res.get('error') or res}")
+                return False
+
+            GLib.idle_add(_ui)
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _on_toggle_pause(*_: Any) -> None:
+        want_pause = not state["paused"]
+
+        def _worker() -> None:
+            res = pilot.pause() if want_pause else pilot.resume()
+            st = pilot.status(timeout=1.5)
+
+            def _ui() -> bool:
+                if state["stop_ev"].is_set() or tab_combo.get_model() is None:
+                    return False
+                _apply_status(st)
+                status_lbl.set_text("Brave Pilot PAUSED (Emergency Stop)." if want_pause else "Brave Pilot RESUMED.")
+                return False
+
+            if res.get("ok") or st.get("ok"):
+                GLib.idle_add(_ui)
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def set_open(opened: bool) -> None:
+        frame.set_no_show_all(not opened)
+        frame.set_visible(bool(opened))
+        if opened:
+            frame.show_all()
+            _refresh_tabs_async()
+
+    def _on_launch_brave(*_: Any) -> None:
+        exe = shutil.which("brave-browser") or shutil.which("brave") or (
+            "/snap/bin/brave" if Path("/snap/bin/brave").is_file() else None
+        )
+        if not exe:
+            status_lbl.set_text("Brave binary not found on PATH. Use 'Isolated Sandbox' instead.")
+            return
+        try:
+            subprocess.Popen(
+                [exe],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                start_new_session=True,
+            )
+            status_lbl.set_text("Launching Brave... Zoe Pilot v1.4.0 will auto-connect in a moment.")
+            GLib.timeout_add(3000, lambda: (_refresh_tabs_async(), False)[1])
+        except Exception as exc:
+            status_lbl.set_text(f"Failed to launch Brave: {exc}")
+
+    btn_close.connect("clicked", lambda *_: set_open(False))
+    btn_launch_brave.connect("clicked", _on_launch_brave)
+    btn_refresh.connect("clicked", lambda *_: _refresh_tabs_async())
+    btn_open_url.connect("clicked", _on_open_in_brave)
+    url_entry.connect("activate", _on_open_in_brave)
+    btn_pause.connect("clicked", _on_toggle_pause)
+    btn_cap.connect("clicked", lambda *_: _run_action("capture"))
+    btn_taint.connect("clicked", lambda *_: _run_action("taint"))
+    btn_shot.connect("clicked", lambda *_: _run_action("screenshot"))
+    btn_claims.connect("clicked", lambda *_: _run_action("claims"))
+    btn_rep.connect("clicked", lambda *_: _run_action("repeater"))
+
+    def _ingest_inbox_once() -> int:
+        res = pilot.poll_gem_events(after_seq=state["last_gem_seq"], timeout=1.2)
+        if not res.get("ok"):
+            return 0
+        latest = int(res.get("latest_seq") or state["last_gem_seq"])
+        evs = res.get("events") or []
+        ingested = 0
+        for item in evs:
+            seq = int(item.get("gem_seq") or 0)
+            if seq <= state["last_gem_seq"]:
+                continue
+            state["last_gem_seq"] = seq
+            mode = str(item.get("mode") or "capture")
+            record_brave_snapshot_event(
+                session,
+                item,
+                mode=mode,
+                tab_id=item.get("tab_id"),
+                on_event=on_event,
+                on_send_to_repeater=on_send_to_repeater if mode == "repeater" else None,
+            )
+            ingested += 1
+        if latest > state["last_gem_seq"]:
+            state["last_gem_seq"] = latest
+        return ingested
+
+    def _poller_loop() -> None:
+        # Advance cursor past pre-existing history on startup? Keep at 0 only if empty;
+        # sync initial cursor so we don't replay stale pushes from hours ago on launch.
+        try:
+            init_res = pilot.poll_gem_events(after_seq=0, timeout=1.0)
+            if init_res.get("ok"):
+                state["last_gem_seq"] = int(init_res.get("latest_seq") or 0)
+        except Exception:
+            pass
+        while not state["stop_ev"].is_set():
+            try:
+                res = pilot.poll_gem_events(after_seq=state["last_gem_seq"], timeout=1.2)
+                if res.get("ok"):
+                    evs = res.get("events") or []
+                    for item in evs:
+                        seq = int(item.get("gem_seq") or 0)
+                        if seq <= state["last_gem_seq"]:
+                            continue
+                        state["last_gem_seq"] = seq
+                        mode = str(item.get("mode") or "capture")
+                        record_brave_snapshot_event(
+                            session,
+                            item,
+                            mode=mode,
+                            tab_id=item.get("tab_id"),
+                            on_event=on_event,
+                            on_send_to_repeater=on_send_to_repeater if mode == "repeater" else None,
+                        )
+                    state["stop_ev"].wait(1.5)
+                else:
+                    state["stop_ev"].wait(5.0)
+            except Exception:
+                state["stop_ev"].wait(5.0)
+
+    if enable_background_poller:
+        threading.Thread(target=_poller_loop, daemon=True, name="gem-brave-pilot-inbox").start()
+
+    return {
+        "widget": frame,
+        "bridge": pilot,
+        "set_open": set_open,
+        "is_open": lambda: bool(frame.get_visible()),
+        "refresh": _refresh_tabs_async,
+        "ingest_once": _ingest_inbox_once,
+        "stop": lambda: state["stop_ev"].set(),
+        "status_lbl": status_lbl,
+        "tab_combo": tab_combo,
     }

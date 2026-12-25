@@ -226,6 +226,7 @@ def probe_local_endpoints(gateway_port: int | None = None) -> list[dict[str, Any
     gw_port = int(gateway_port) if gateway_port else 8790
     specs = (
         ("GEM Gateway", "127.0.0.1", gw_port, "/health", "Local OpenAI/Ollama proxy & Live Intercept", True),
+        ("Zoe Browser Pilot", "127.0.0.1", 8781, "/api/pilot/health", "Live Brave MV3 extension loopback relay", False),
         ("Ollama Local API", "127.0.0.1", 11434, "/api/tags", "Installed local open-weight models", False),
         ("Zoe X-Ray", "127.0.0.1", 8080, "/xray", "Local PyTorch logit & equation monitor", False),
         ("Zoe Frontier OS", "127.0.0.1", 8780, "/", "Creative Intelligence local workbench", False),

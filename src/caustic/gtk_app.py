@@ -62,6 +62,7 @@ from .burp_inspector import (  # noqa: E402
     format_short_time,
 )
 from .burp_engines import (  # noqa: E402
+    build_browser_pilot_drawer,
     build_fuzzer_tab,
     build_intercept_drawer,
     build_repeater_tab,
@@ -707,11 +708,11 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.bp_intercept_toggle.connect("toggled", self._on_bp_intercept_toggled)
         chip_bar.pack_end(self.bp_intercept_toggle, False, False, 0)
 
-        self.bp_browser_btn = Gtk.Button(label="Open Browser")
+        self.bp_browser_btn = Gtk.Button(label="Browser")
         self.bp_browser_btn.set_can_focus(False)
         self.bp_browser_btn.get_style_context().add_class("burp-auto-pill")
-        self.bp_browser_btn.set_tooltip_text("Launch isolated GEM WebKit2GTK browser wired directly to $GEM_SESSION")
-        self.bp_browser_btn.connect("clicked", lambda *_: self.open_browser_window())
+        self.bp_browser_btn.set_tooltip_text("Connect to live Brave Browser (Zoe Pilot :8781) or launch isolated GEM sandbox")
+        self.bp_browser_btn.connect("clicked", lambda *_: self.on_bp_browser_clicked())
         chip_bar.pack_end(self.bp_browser_btn, False, False, 0)
 
         self._page_bp_live.pack_start(hscroll(chip_bar), False, False, 0)
@@ -723,6 +724,15 @@ class CausticWindow(Gtk.ApplicationWindow):
             on_status=self._set_research_status,
         )
         self._page_bp_live.pack_start(self.bp_intercept_drawer["widget"], False, True, 0)
+
+        self.bp_browser_drawer = build_browser_pilot_drawer(
+            self.session,
+            on_open_sandbox=self.open_browser_window,
+            on_send_to_repeater=lambda ev: GLib.idle_add(self.send_event_to_repeater, ev),
+            on_event=lambda _ev: GLib.idle_add(self._poll_events),
+            on_status=self._set_research_status,
+        )
+        self._page_bp_live.pack_start(self.bp_browser_drawer["widget"], False, True, 0)
 
         self.bp_main_vpaned = Gtk.Paned(orientation=Gtk.Orientation.VERTICAL, wide_handle=True)
         self._page_bp_live.pack_start(self.bp_main_vpaned, True, True, 0)
@@ -920,6 +930,19 @@ class CausticWindow(Gtk.ApplicationWindow):
         else:
             sc.remove_class("burp-verdict-warn")
         self.bp_intercept_drawer["set_enabled"](on)
+
+    def on_bp_browser_clicked(self) -> Any:
+        """Option A Dual-Mode Browser: open Live Brave Pilot drawer when :8781 relay is up, else isolated sandbox."""
+        drawer = getattr(self, "bp_browser_drawer", None)
+        if drawer is not None:
+            if drawer["is_open"]():
+                drawer["set_open"](False)
+                return None
+            st = drawer["bridge"].status(timeout=0.5)
+            if st.get("ok"):
+                drawer["set_open"](True)
+                return drawer
+        return self.open_browser_window()
 
     def open_browser_window(self, initial_url: str | None = None, *, force_new: bool = False) -> Any:
         """Open GEM's isolated WebKit2GTK browser wired directly into $GEM_SESSION."""
@@ -4339,6 +4362,11 @@ class CausticWindow(Gtk.ApplicationWindow):
     def _on_destroy(self, *_a: Any) -> None:
         self.cancel_event.set()
         self.research_cancel.set()
+        if hasattr(self, "bp_browser_drawer") and isinstance(self.bp_browser_drawer, dict):
+            try:
+                self.bp_browser_drawer["stop"]()
+            except Exception:
+                pass
         if self._gsettings is not None:
             for h in self._gs_handlers:
                 self._gsettings.disconnect(h)
