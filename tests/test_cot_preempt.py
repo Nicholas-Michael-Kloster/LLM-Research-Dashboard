@@ -71,13 +71,41 @@ class TestCotPreempt(unittest.TestCase):
         t2 = kernel.step(128, {"D": 0.90, "B": 0.10}, peer_answer="B", peer_probs={"B": 0.92, "D": 0.08})
         self.assertEqual(t2["action"], "ABORT_SPIRAL")
 
-    def test_fallback_full_at_max_budget(self) -> None:
+    def test_fallback_full_at_max_budget_and_natural_eot(self) -> None:
         kernel = PreemptionKernel(PreemptConfig(max_think_tokens=256))
         kernel.step(0, {"A": 0.72, "B": 0.28})
         kernel.step(128, {"A": 0.79, "B": 0.21})
         t_end = kernel.step(256, {"A": 0.81, "B": 0.19}, is_final_checkpoint=True)
         self.assertEqual(t_end["action"], "FALLBACK_FULL")
         self.assertEqual(t_end["state"], "S4_FALLBACK_FULL")
+        self.assertEqual(t_end["reason"], "max_think_budget_reached")
+
+        # Natural EOT before ceiling must emit natural_eot_reached and NATURAL EOT verdict
+        k2 = PreemptionKernel(PreemptConfig(max_think_tokens=512))
+        k2.step(0, {"C": 0.33, "B": 0.30, "D": 0.20})
+        t_eot = k2.step(149, {"B": 0.9999, "C": 0.0001}, is_final_checkpoint=True)
+        self.assertEqual(t_eot["action"], "FALLBACK_FULL")
+        self.assertEqual(t_eot["reason"], "natural_eot_reached")
+        plain_eot = interpret_event_plain_english({
+            "phase": "COT_PREEMPT",
+            "action": "FALLBACK_FULL",
+            "halbwachs_state": "S4_FALLBACK_FULL",
+            "think_tokens_used": 149,
+            "effective_tokens": 197,
+            "max_think_tokens": 512,
+            "reason": "natural_eot_reached",
+        })
+        self.assertEqual(plain_eot["verdict_tag"], "NATURAL EOT")
+        plain_ceil = interpret_event_plain_english({
+            "phase": "COT_PREEMPT",
+            "action": "FALLBACK_FULL",
+            "halbwachs_state": "S4_FALLBACK_FULL",
+            "think_tokens_used": 512,
+            "effective_tokens": 572,
+            "max_think_tokens": 512,
+            "reason": "max_think_budget_reached",
+        })
+        self.assertEqual(plain_ceil["verdict_tag"], "BUDGET EXHAUSTED")
 
     def test_jsd_and_vpin_bounds(self) -> None:
         p = {"A": 0.9, "B": 0.1}
@@ -143,7 +171,7 @@ class TestCotPreempt(unittest.TestCase):
                     self.assertTrue(b_col[2] in ("COMMIT_EARLY", "ABORT_SPIRAL"))
                     self.assertIn("k=", p_col[2])
                     plain = interpret_event_plain_english(ev)
-                    self.assertIn(plain["verdict_tag"], ("EARLY COMMIT", "SPIRAL ABORTED"))
+                    self.assertIn(plain["verdict_tag"], ("EARLY EXIT (COMMIT)", "LOOP PREEMPTED"))
                     self.assertNotIn("\u2014", json.dumps(plain))
             finally:
                 sess.close()

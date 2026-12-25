@@ -253,7 +253,7 @@ def extract_inspector_sections(
             req_rows.append(("Title", _short(ev.get("title"), 120)))
         if ev.get("note"):
             req_rows.append(("Note", _short(ev.get("note"), 200)))
-        sections.append({"title": "Request & Outcome", "expanded": True, "rows": req_rows})
+        sections.append({"title": "Request & Gate Outcome", "expanded": True, "rows": req_rows})
 
         base_rows: list[tuple[str, str]] = []
         if isinstance(ev.get("h_nats"), (int, float)):
@@ -263,13 +263,13 @@ def extract_inspector_sections(
         if isinstance(ev.get("sc_disagreement"), (int, float)):
             base_rows.append(("SC Disagreement", f"{float(ev['sc_disagreement']):.4f}"))
         if isinstance(ev.get("seismo_fracture"), (int, float)):
-            base_rows.append(("Seismograph Fracture", f"{float(ev['seismo_fracture']):.4f}"))
+            base_rows.append(("Stochastic Fracture", f"{float(ev['seismo_fracture']):.4f}"))
         if ev.get("n_samples") is not None:
             base_rows.append(("Samples (K)", str(ev.get("n_samples"))))
         if ev.get("vpin_toxicity_score") is not None:
             base_rows.append(("Cross-Family VPIN", str(ev.get("vpin_toxicity_score"))))
         if base_rows:
-            sections.append({"title": "Classical Baselines", "expanded": True, "rows": base_rows})
+            sections.append({"title": "Uncertainty Baselines", "expanded": True, "rows": base_rows})
     else:
         sig_info = parse_event_signals(ev)
         dec_rows: list[tuple[str, str]] = [
@@ -296,12 +296,20 @@ def extract_inspector_sections(
         if isinstance(p1, (int, float)):
             math_bits.append(f"p1 = {float(p1):.4f}")
         if math_bits:
-            dec_rows.append(("Optics", "   ".join(math_bits)))
+            dec_rows.append(("Geometry", "   ".join(math_bits)))
         if isinstance(lat, (int, float)):
             dec_rows.append(("Latency", f"{float(lat):.1f} ms"))
         if ev.get("message"):
-            dec_rows.append(("Message", _short(ev.get("message"), 200)))
-        sections.append({"title": "Decision & Outcome", "expanded": True, "rows": dec_rows})
+            msg_disp = str(ev.get("message"))
+            if (
+                ph == "COT_PREEMPT"
+                and str(ev.get("halbwachs_state") or "") == "S4_FALLBACK_FULL"
+                and 0 < int(ev.get("think_tokens_used") or 0) < int(ev.get("max_think_tokens") or 512)
+                and "max_think_budget_reached" in msg_disp
+            ):
+                msg_disp = msg_disp.replace("max_think_budget_reached", "natural_eot_reached")
+            dec_rows.append(("Message", _short(msg_disp, 200)))
+        sections.append({"title": "Inference & Gate Decision", "expanded": True, "rows": dec_rows})
 
     if autopsy_info and autopsy_info.get("found"):
         unique_preds = [str(u) for u in (autopsy_info.get("unique_preds") or []) if str(u) not in ("", "-")]
@@ -318,7 +326,7 @@ def extract_inspector_sections(
             if idx == 1:
                 continue
             aut_rows.append((f"Signal {idx - 1}", str(note)))
-        sections.append({"title": f"Flip Autopsy ({autopsy_info.get('n_arms', 0)} arms)", "expanded": False, "rows": aut_rows})
+        sections.append({"title": f"Cross-Family Discordance ({autopsy_info.get('n_arms', 0)} models)", "expanded": False, "rows": aut_rows})
 
     rcpt_rows: list[tuple[str, str]] = [
         ("Sequence", str(ev.get("seq", "-"))),
@@ -331,5 +339,5 @@ def extract_inspector_sections(
         rcpt_rows.append(("Event SHA-384", str(ev.get("event_sha384"))))
     if ev.get("prev_sha384"):
         rcpt_rows.append(("Prev SHA-384", str(ev.get("prev_sha384"))))
-    sections.append({"title": "Cryptographic Receipt", "expanded": False, "rows": rcpt_rows})
+    sections.append({"title": "SHA-384 Provenance Receipt", "expanded": False, "rows": rcpt_rows})
     return sections

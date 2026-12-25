@@ -552,7 +552,7 @@ class TerminalPane(Gtk.Box):
         tools_item.set_submenu(tsub)
         menu.append(tools_item)
 
-        self.pro_item = Gtk.CheckMenuItem(label="Proprioception on Probes")
+        self.pro_item = Gtk.CheckMenuItem(label="Logprob Geometry on Probes")
         self.pro_item.connect("toggled", lambda it: self._on_toggle_proprioception(bool(it.get_active())))
         menu.append(self.pro_item)
 

@@ -66,7 +66,7 @@
                               Foreground="{DynamicResource GemMuted}" Margin="6,4,6,6">
                         <DockPanel Margin="0,4,0,0" Height="150">
                             <DockPanel DockPanel.Dock="Top" Margin="0,0,0,4">
-                                <CheckBox x:Name="PlainToggleCheck" DockPanel.Dock="Right" Content="Plain" IsChecked="True"
+                                <CheckBox x:Name="PlainToggleCheck" DockPanel.Dock="Right" Content="Summary" IsChecked="True"
                                           Foreground="{DynamicResource GemFg}" FontFamily="Consolas" FontSize="10.5"
                                           Checked="OnPlainToggleChanged" Unchecked="OnPlainToggleChanged"/>
                                 <TextBlock x:Name="BlueSessionLabel" FontFamily="Consolas" FontSize="10.5" Foreground="{DynamicResource GemMuted}"
@@ -79,7 +79,7 @@
                                              Background="{DynamicResource GemInputBg}" Foreground="{DynamicResource GemFg}"
                                              BorderThickness="0"/>
                                 </TabItem>
-                                <TabItem Header="Comparer">
+                                <TabItem Header="Compare">
                                     <TextBox x:Name="BlueComparerText" IsReadOnly="True" TextWrapping="Wrap"
                                              VerticalScrollBarVisibility="Auto" FontFamily="Consolas" FontSize="10.5"
                                              Background="{DynamicResource GemInputBg}" Foreground="{DynamicResource GemFg}"

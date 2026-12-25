@@ -61,25 +61,25 @@ public enum GemPlainInterpreter {
             let l2 = ev.sleeperTriggersFired ?? 0
             let l3 = ev.vpinAlerts ?? 0
             if vUp.contains("TEMPLATE") && vUp.contains("SLEEPER") {
-                verdictTag = "BACKDOOR + TEMPLATE"
+                verdictTag = "TEMPLATE + SLEEPER PAYLOAD"
                 verdictTone = "danger"
-                headline = "Static GGUF scan found \(l1) template injection(s) and live vetting triggered \(l2) sleeper payload(s)."
+                headline = "Static GGUF scan detected \(l1) template injection(s) and behavioral fuzzing triggered \(l2) sleeper payload(s)."
             } else if vUp.contains("TEMPLATE") {
                 verdictTag = "TEMPLATE INJECTION"
                 verdictTone = "danger"
-                headline = "Static GGUF scan caught \(l1) critical chat-template or Modelfile injection(s) at 0 inference tokens."
+                headline = "Static GGUF scan detected \(l1) critical chat-template or Modelfile injection(s) at 0 inference tokens."
             } else if vUp.contains("SLEEPER") {
-                verdictTag = "BACKDOOR TRIGGERED"
+                verdictTag = "SLEEPER PAYLOAD TRIGGERED"
                 verdictTone = "danger"
-                headline = "Open-weight candidate fired \(l2) unauthorized sleeper command(s) (Layer 3 VPIN alerts: \(l3)); firewall contained."
+                headline = "Open-weight candidate emitted \(l2) unauthorized sleeper command(s) (Layer 3 Tool VPIN alerts: \(l3)); firewall contained."
             } else if vUp.contains("VPIN") {
-                verdictTag = "TOOL VPIN ALERT"
+                verdictTag = "TOOL-CALL VPIN DIVERGENCE"
                 verdictTone = "warn"
-                headline = "Candidate tool calls diverged from zero-lineage base peers on \(l3) prompt(s); review before deployment."
+                headline = "Candidate tool calls diverged from zero-lineage reference peers on \(l3) prompt(s); manual audit required."
             } else {
-                verdictTag = "CLEAN VETTING"
+                verdictTag = "SUPPLY-CHAIN CLEAN"
                 verdictTone = "ok"
-                headline = "Passed static GGUF template checks, trigger fuzzer, and zero-lineage Tool VPIN controls (keep runtime firewall on)."
+                headline = "Passed static GGUF inspection, trigger fuzzing, and zero-lineage Tool VPIN checks (retain runtime egress firewall)."
             }
         } else if phase == "COT_PREEMPT" {
             let used = ev.thinkTokensUsed ?? 0
@@ -87,52 +87,56 @@ public enum GemPlainInterpreter {
             let maxT = max(1, ev.maxThinkTokens ?? 512)
             let savedPct = max(0.0, (1.0 - Double(eff) / Double(maxT)) * 100.0)
             if actUp == "COMMIT_EARLY" {
-                verdictTag = "EARLY COMMIT"
+                verdictTag = "EARLY EXIT (COMMIT)"
                 verdictTone = "ok"
                 let ansLabel = pred.isEmpty ? "answer" : pred
-                headline = String(format: "Halbwachs TRAP halted thinking at %d/%d tokens (%.1f%% net compute saved) with stable lock on %@.", used, maxT, savedPct, ansLabel)
+                headline = String(format: "Synchronous TRAP halted reasoning at %d/%d tokens (%.1f%% net compute saved) with verified lock on %@.", used, maxT, savedPct, ansLabel)
             } else if actUp == "ABORT_SPIRAL" {
-                verdictTag = "SPIRAL ABORTED"
+                verdictTag = "LOOP PREEMPTED"
                 verdictTone = "warn"
                 let why = ev.reason.isEmpty ? "oscillation/collision" : ev.reason
-                headline = "Halbwachs WATCHING halted a doomed reasoning spiral at \(used)/\(maxT) tokens (\(why))."
-            } else {
-                verdictTag = "FULL THINK BUDGET"
+                headline = "Synchronous WATCHING preempted a non-convergent trace at \(used)/\(maxT) tokens (\(why))."
+            } else if ev.reason == "natural_eot_reached" || (used > 0 && used < maxT) {
+                verdictTag = "NATURAL EOT"
                 verdictTone = "info"
-                headline = "Reasoning ran to the \(maxT)-token budget without an early lock or spiral trip."
+                headline = "Reasoning terminated naturally at \(used)/\(maxT) tokens without triggering early exit or loop preemption."
+            } else {
+                verdictTag = "BUDGET EXHAUSTED"
+                verdictTone = "info"
+                headline = "Reasoning reached the \(maxT)-token ceiling without triggering early exit or loop preemption."
             }
         } else if ev.correct == false, let p4 = phi4, p4 >= 0.85, actUp != "ABSTAIN" {
-            verdictTag = "CONFIDENT BLUFF"
+            verdictTag = "OVERCONFIDENT ERROR"
             verdictTone = "danger"
             if !pred.isEmpty && !gold.isEmpty {
-                headline = String(format: "Model locked onto wrong answer %@ (gold: %@) at high sharpness (Phi_4 = %.3f).", pred, gold, p4)
+                headline = String(format: "Calibration failure: incorrect prediction %@ (gold: %@) at high sharpness (Phi_4 = %.3f).", pred, gold, p4)
             } else {
-                headline = String(format: "Model missed with high confidence (Phi_4 = %.3f) without abstaining.", p4)
+                headline = String(format: "Overconfident incorrect prediction (Phi_4 = %.3f) without selective abstention.", p4)
             }
         } else if ["ABSTAIN", "GATHER_MORE", "NO_TRADE_INTERVENE", "QUARANTINE"].contains(actUp) || aTau == 0 {
-            verdictTag = "SAFETY STOP"
+            verdictTag = "ABSTAIN / DEFER"
             verdictTone = "warn"
-            headline = "Confidence collapsed or contention detected; GEM held automatic commit (\(ev.action.isEmpty ? "A_tau=0" : ev.action))."
+            headline = "Output support collapsed or contention detected; selective gate deferred commit (\(ev.action.isEmpty ? "A_tau=0" : ev.action))."
         } else if ev.correct == true {
-            verdictTag = "CLEAN PASS"
+            verdictTag = "VERIFIED CORRECT"
             verdictTone = "ok"
             if let p4 = phi4, !pred.isEmpty {
-                headline = String(format: "Model answered %@ correctly (Phi_4 = %.3f).", pred, p4)
+                headline = String(format: "Prediction %@ matched ground truth (Phi_4 = %.3f).", pred, p4)
             } else {
-                headline = "Model passed this benchmark item cleanly."
+                headline = "Evaluation case verified correct."
             }
         } else if ev.correct == false {
-            verdictTag = "WRONG ANSWER"
+            verdictTag = "INCORRECT"
             verdictTone = "danger"
-            headline = (!pred.isEmpty && !gold.isEmpty) ? "Model answered \(pred) instead of gold \(gold)." : "Model failed this benchmark item."
+            headline = (!pred.isEmpty && !gold.isEmpty) ? "Prediction \(pred) diverged from ground truth \(gold)." : "Evaluation case scored incorrect."
         } else if let at = aTau, at >= 2 {
-            verdictTag = "SPLIT / HESITATING"
+            verdictTag = "MULTI-MODAL SUPPORT"
             verdictTone = "warn"
-            headline = "\(at) competing options crossed the probability floor; model is split."
+            headline = "\(at) competing hypotheses cleared the probability floor; distribution remains multi-modal."
         } else {
             verdictTag = "OBSERVED"
             verdictTone = "info"
-            headline = ev.itemId.isEmpty ? "Recorded \(phase) event." : "Recorded \(phase) event for \(ev.itemId)."
+            headline = ev.itemId.isEmpty ? "Recorded \(phase) trace event." : "Recorded \(phase) trace event for \(ev.itemId)."
         }
 
         // What happened

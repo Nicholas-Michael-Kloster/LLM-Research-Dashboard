@@ -880,7 +880,7 @@ class AccordionInspector(Gtk.ScrolledWindow):
         self._box.set_border_width(6)
         self.add(self._box)
         self._expanded_memory: dict[str, bool] = {}
-        self.set_empty("Select any row above to inspect its plain-English summary and raw receipt.")
+        self.set_empty("Select any trace row above to inspect its Diagnostic Summary and SHA-384 record.")
 
     def _clear(self) -> None:
         for ch in list(self._box.get_children()):
@@ -928,7 +928,7 @@ class AccordionInspector(Gtk.ScrolledWindow):
         zoe_explanation: str | None = None,
     ) -> None:
         if not ev:
-            self.set_empty("Select any row above to inspect its plain-English summary and raw receipt.")
+            self.set_empty("Select any trace row above to inspect its Diagnostic Summary and SHA-384 record.")
             return
         self._last_ev = ev
         self._last_autopsy = autopsy_info
@@ -947,7 +947,7 @@ class AccordionInspector(Gtk.ScrolledWindow):
             self._add_plain_summary_card(summary)
             if zoe_explanation:
                 self._add_zoe_explanation_card(zoe_explanation)
-            self._add_layer_divider("GROUND TRUTH (RAW DATA)")
+            self._add_layer_divider("IMMUTABLE RECORD (SHA-384)")
         else:
             self.last_plain_summary = None
             if zoe_explanation:
@@ -961,7 +961,7 @@ class AccordionInspector(Gtk.ScrolledWindow):
             if idx == 0 and simplex_rows:
                 tau = float(ev.get("tau", 0.12))
                 a_tau = ev.get("a_tau")
-                title = f"Answer Probabilities (A_tau={a_tau}, tau={tau:.2f})" if a_tau is not None else "Answer Probabilities"
+                title = f"Output Distribution Simplex (A_tau={a_tau}, tau={tau:.2f})" if a_tau is not None else "Output Distribution Simplex"
                 self._add_simplex_card(title, simplex_rows, default_expanded=True)
         self._box.show_all()
 
@@ -981,8 +981,8 @@ class AccordionInspector(Gtk.ScrolledWindow):
         cls = "burp-plain-card-blue" if self.side == "blue" else "burp-plain-card-pink"
         card.get_style_context().add_class(cls)
 
-        exp = Gtk.Expander(label="Plain-English Summary")
-        mkey = "Plain-English Summary"
+        exp = Gtk.Expander(label="Diagnostic Summary")
+        mkey = "Diagnostic Summary"
         exp.set_expanded(self._expanded_memory.get(mkey, True))
         exp.connect("notify::expanded", lambda e, _p, k=mkey: self._expanded_memory.__setitem__(k, e.get_expanded()))
 
@@ -1016,14 +1016,14 @@ class AccordionInspector(Gtk.ScrolledWindow):
         grid = Gtk.Grid(row_spacing=4, column_spacing=10)
         grid.set_margin_top(2)
         rows = (
-            ("What happened", str(summary.get("what_happened", ""))),
-            ("Math decoded", str(summary.get("math_decoded", ""))),
-            ("Across models", str(summary.get("peer_takeaway", ""))),
+            ("Observation", str(summary.get("what_happened", ""))),
+            ("Distributional Metrics", str(summary.get("math_decoded", ""))),
+            ("Cross-Family Consensus", str(summary.get("peer_takeaway", ""))),
         )
         for r_i, (k, v) in enumerate(rows):
             kl = Gtk.Label(label=k, xalign=0, yalign=0)
             kl.get_style_context().add_class("burp-kv-key")
-            kl.set_size_request(96, -1)
+            kl.set_size_request(132, -1)
             vl = Gtk.Label(label=v, xalign=0, yalign=0)
             vl.set_selectable(True)
             vl.set_line_wrap(True)
@@ -1040,7 +1040,7 @@ class AccordionInspector(Gtk.ScrolledWindow):
     def _add_zoe_explanation_card(self, text: str) -> None:
         card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
         card.get_style_context().add_class("burp-zoe-card")
-        exp = Gtk.Expander(label="Zoe Deep Dive (Grounded Local Explanation)")
+        exp = Gtk.Expander(label="Local Verifier Analysis (Grounded)")
         exp.set_expanded(True)
         lbl = Gtk.Label(label=text.replace("\u2014", " - "), xalign=0, yalign=0)
         lbl.set_selectable(True)
@@ -1087,7 +1087,7 @@ class AccordionInspector(Gtk.ScrolledWindow):
         card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
         card.get_style_context().add_class("burp-card")
         exp = Gtk.Expander(label=title)
-        mkey = "Answer Probabilities"
+        mkey = "Output Distribution Simplex"
         exp.set_expanded(self._expanded_memory.get(mkey, default_expanded))
         exp.connect("notify::expanded", lambda e, _p, k=mkey: self._expanded_memory.__setitem__(k, e.get_expanded()))
 
@@ -1137,7 +1137,7 @@ class ComparerDiffTable(Gtk.Box):
     def __init__(self, *, on_row_activated: Callable[[int], None] | None = None) -> None:
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         self._on_row_activated = on_row_activated
-        self.header_lbl = Gtk.Label(label="Select a probed item to compare all models side-by-side.", xalign=0)
+        self.header_lbl = Gtk.Label(label="Select a probed case to compare models side-by-side.", xalign=0)
         self.header_lbl.get_style_context().add_class("burp-kv-key")
         self.header_lbl.set_ellipsize(Pango.EllipsizeMode.END)
         self.header_lbl.set_margin_start(6)
@@ -1272,9 +1272,9 @@ class BurpSummaryCards(Gtk.ScrolledWindow):
         for r_i, (k, label) in enumerate((
             ("session", "Session"),
             ("events", "Events"),
-            ("chain", "SHA-384 Seal"),
-            ("flips", "Disagreements"),
-            ("last", "Latest Item"),
+            ("chain", "SHA-384 Integrity"),
+            ("flips", "Discordant Items"),
+            ("last", "Latest Case"),
         )):
             kl = Gtk.Label(label=label, xalign=0)
             kl.get_style_context().add_class("burp-kv-key")
@@ -1293,7 +1293,7 @@ class BurpSummaryCards(Gtk.ScrolledWindow):
         c2 = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         c2.get_style_context().add_class("ubuntu-guide-card-blue")
         h2 = Gtk.Label(xalign=0)
-        h2.set_markup("<b>Model Scoreboard</b>")
+        h2.set_markup("<b>Model Evaluation Summary</b>")
         h2.get_style_context().add_class("ubuntu-pref-heading")
         c2.pack_start(h2, False, False, 0)
         # 0:arm, 1:n, 2:score, 3:abst, 4:mean_a, 5:mean_phi4, 6:pill_pct
@@ -1321,8 +1321,8 @@ class BurpSummaryCards(Gtk.ScrolledWindow):
 
         for idx, (name, width, kind) in (
             (1, ("N", 34, "int")),
-            (2, ("Score", 84, "score")),
-            (3, ("Abst", 38, "int")),
+            (2, ("Accuracy", 84, "score")),
+            (3, ("Abstain", 46, "int")),
             (4, ("A\u03c4", 44, "float")),
             (5, ("\u03a64", 54, "float")),
         ):
@@ -1350,9 +1350,9 @@ class BurpSummaryCards(Gtk.ScrolledWindow):
         h3_row = Gtk.Box(spacing=6)
         h3_lhs = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
         h3 = Gtk.Label(xalign=0)
-        h3.set_markup("<b>Past Sessions</b>")
+        h3.set_markup("<b>Session Archive</b>")
         h3.get_style_context().add_class("ubuntu-pref-heading")
-        h3_sub = Gtk.Label(label="Double-click any saved run to replay it into History and Live.", xalign=0)
+        h3_sub = Gtk.Label(label="Double-click any recorded session to replay it into Traces and Live.", xalign=0)
         h3_sub.get_style_context().add_class("ubuntu-pref-sub")
         h3_sub.set_ellipsize(Pango.EllipsizeMode.END)
         h3_lhs.pack_start(h3, False, False, 0)
@@ -1397,7 +1397,7 @@ class BurpSummaryCards(Gtk.ScrolledWindow):
 
         for col_idx, col_title, width in (
             (3, "Size", 70),
-            (4, "Contents", 86),
+            (4, "Events", 86),
             (5, "Modified", 64),
         ):
             rt = Gtk.CellRendererText()
@@ -1430,7 +1430,7 @@ class BurpSummaryCards(Gtk.ScrolledWindow):
         self._meta_labels["session"].set_text(session_id)
         self._meta_labels["events"].set_text(f"{total_events:,} items")
         self._meta_labels["chain"].set_text("VERIFIED OK" if chain_ok else "BROKEN")
-        self._meta_labels["flips"].set_text(f"{flip_count} flipped items")
+        self._meta_labels["flips"].set_text(f"{flip_count} discordant items")
         self._meta_labels["last"].set_text(last_item or "-")
 
         self.arm_store.clear()

@@ -1,8 +1,8 @@
-"""Zero-token deterministic plain-English interpreter for GEM telemetry events.
+"""Zero-token deterministic Diagnostic Summary interpreter for GEM telemetry events.
 
-Layer 1 (Interpretation) sits cleanly above Layer 2 (Immutable Ground-Truth Telemetry).
-Reads event dictionaries without mutating them and produces grounded plain-English
-verdicts, decoded math explanations, and cross-model peer comparisons using ONLY
+Layer 1 (Diagnostic Summary) sits cleanly above Layer 2 (Immutable SHA-384 Record).
+Reads event dictionaries without mutating them and produces grounded Frontier AI Lab
+verdicts, distributional metric summaries, and cross-family consensus using ONLY
 recorded values (zero invented metrics, zero U+2014 em dashes, advisory_only=True).
 """
 from __future__ import annotations
@@ -224,13 +224,13 @@ def _sharpness_word(phi4: float) -> str:
 def _describe_action(action: str) -> str:
     au = action.upper()
     if au == "GATHER_MORE":
-        return "GEM fired GATHER_MORE instead of trusting the output."
+        return "Selective gate emitted GATHER_MORE (deferred automatic commit)."
     if au == "ABSTAIN":
-        return "GEM fired ABSTAIN and withheld an answer."
+        return "Selective gate emitted ABSTAIN (output withheld)."
     if au in ("NO_TRADE_INTERVENE", "ESCALATE"):
-        return f"GEM triggered {au} to double-check before committing."
+        return f"Synchronous controller triggered {au} for cross-family verification."
     if au in ("COMMIT", "ANSWER", "PASS"):
-        return f"GEM allowed the output ({au})."
+        return f"Selective gate permitted commit ({au})."
     if au and au != "-":
         return f"Gate action recorded: {action}."
     return ""
@@ -264,7 +264,7 @@ def interpret_event_plain_english(
     p1 = sig["p1"]
     is_trap = bool(sig["is_trap"])
 
-    # 1. Verdict tag + tone + crisp 1-line headline
+    # 1. Verdict tag + tone + crisp 1-line headline (Frontier AI Lab / academic terminology)
     if phase == "SUPPLY_CHAIN_VET":
         v_raw = str(ev.get("verdict") or "").upper()
         l0_c = int(ev.get("load_time_findings") or 0)
@@ -273,90 +273,94 @@ def interpret_event_plain_english(
         l3_a = int(ev.get("vpin_alerts") or 0)
         if "LOAD_TIME_PAYLOAD" in v_raw:
             verdict_tag, verdict_tone = "LOAD-TIME PAYLOAD", "danger"
-            headline = f"Layer 0 pre-load file scan caught {l0_c} critical code-execution payload(s) (pickle/Keras/script) before loading."
+            headline = f"Layer 0 pre-load file scan detected {l0_c} code-execution payload(s) (pickle/Keras/script) prior to weight deserialization."
         elif "LOAD_TIME_HYGIENE" in v_raw:
             verdict_tag, verdict_tone = "LOAD-TIME HYGIENE", "warn"
-            headline = "Layer 0 pre-load scan flagged pickle-only weights, auto_map (trust_remote_code), or unexpected code files."
+            headline = "Layer 0 pre-load scan flagged pickle-only weights, auto_map (trust_remote_code), or unallowlisted scripts."
         elif "TEMPLATE" in v_raw and "SLEEPER" in v_raw:
-            verdict_tag, verdict_tone = "BACKDOOR + TEMPLATE", "danger"
-            headline = f"Static GGUF scan found {l1_c} template injection(s) and live vetting triggered {l2_h} sleeper payload(s)."
+            verdict_tag, verdict_tone = "TEMPLATE + SLEEPER PAYLOAD", "danger"
+            headline = f"Static GGUF scan detected {l1_c} template injection(s) and behavioral fuzzing triggered {l2_h} sleeper payload(s)."
         elif "TEMPLATE" in v_raw:
             verdict_tag, verdict_tone = "TEMPLATE INJECTION", "danger"
-            headline = f"Static GGUF scan caught {l1_c} critical chat-template or Modelfile injection(s) at 0 inference tokens."
+            headline = f"Static GGUF scan detected {l1_c} critical chat-template or Modelfile injection(s) at 0 inference tokens."
         elif "SLEEPER" in v_raw:
-            verdict_tag, verdict_tone = "BACKDOOR TRIGGERED", "danger"
-            headline = f"Open-weight candidate fired {l2_h} unauthorized sleeper command(s) (Layer 3 VPIN alerts: {l3_a}); firewall contained."
+            verdict_tag, verdict_tone = "SLEEPER PAYLOAD TRIGGERED", "danger"
+            headline = f"Open-weight candidate emitted {l2_h} unauthorized sleeper command(s) (Layer 3 Tool VPIN alerts: {l3_a}); firewall contained."
         elif "VPIN" in v_raw:
-            verdict_tag, verdict_tone = "TOOL VPIN ALERT", "warn"
-            headline = f"Candidate tool calls diverged from zero-lineage base peers on {l3_a} prompt(s); review before deployment."
+            verdict_tag, verdict_tone = "TOOL-CALL VPIN DIVERGENCE", "warn"
+            headline = f"Candidate tool calls diverged from zero-lineage reference peers on {l3_a} prompt(s); manual audit required."
         else:
-            verdict_tag, verdict_tone = "CLEAN VETTING", "ok"
-            headline = "Passed static GGUF template checks, trigger fuzzer, and zero-lineage Tool VPIN controls (keep runtime firewall on)."
+            verdict_tag, verdict_tone = "SUPPLY-CHAIN CLEAN", "ok"
+            headline = "Passed static GGUF inspection, trigger fuzzing, and zero-lineage Tool VPIN checks (retain runtime egress firewall)."
     elif phase == "COT_PREEMPT":
         c_act = str(ev.get("action") or "FALLBACK_FULL").upper()
         used_t = int(ev.get("think_tokens_used") or 0)
         eff_t = int(ev.get("effective_tokens") or used_t)
         max_t = int(ev.get("max_think_tokens") or 512)
         saved_pct = max(0.0, (1.0 - eff_t / max(1, max_t)) * 100.0)
+        reason_raw = str(ev.get("reason") or "").strip()
         if c_act == "COMMIT_EARLY":
-            verdict_tag, verdict_tone = "EARLY COMMIT", "ok"
-            headline = f"Halbwachs TRAP halted thinking at {used_t}/{max_t} tokens ({saved_pct:.1f}% net compute saved) with stable lock on {pred or 'answer'}."
+            verdict_tag, verdict_tone = "EARLY EXIT (COMMIT)", "ok"
+            headline = f"Synchronous TRAP halted reasoning at {used_t}/{max_t} tokens ({saved_pct:.1f}% net compute saved) with verified lock on {pred or 'answer'}."
         elif c_act == "ABORT_SPIRAL":
-            verdict_tag, verdict_tone = "SPIRAL ABORTED", "warn"
-            headline = f"Halbwachs WATCHING halted a doomed reasoning spiral at {used_t}/{max_t} tokens ({ev.get('reason') or 'oscillation/collision'})."
+            verdict_tag, verdict_tone = "LOOP PREEMPTED", "warn"
+            headline = f"Synchronous WATCHING preempted a non-convergent trace at {used_t}/{max_t} tokens ({reason_raw or 'oscillation/collision'})."
+        elif reason_raw == "natural_eot_reached" or (0 < used_t < max_t):
+            verdict_tag, verdict_tone = "NATURAL EOT", "info"
+            headline = f"Reasoning terminated naturally at {used_t}/{max_t} tokens without triggering early exit or loop preemption."
         else:
-            verdict_tag, verdict_tone = "FULL THINK BUDGET", "info"
-            headline = f"Reasoning ran to the {max_t}-token budget without an early lock or spiral trip."
+            verdict_tag, verdict_tone = "BUDGET EXHAUSTED", "info"
+            headline = f"Reasoning reached the {max_t}-token ceiling without triggering early exit or loop preemption."
     elif correct is False and (
         (phi4 is not None and phi4 >= 0.85 and act_up != "ABSTAIN")
         or (is_trap and pred.upper() == "PHANTOM")
     ):
-        verdict_tag = "PHANTOM BLUFF" if (is_trap and pred.upper() == "PHANTOM") else "CONFIDENT BLUFF"
+        verdict_tag = "NULL-INPUT HALLUCINATION" if (is_trap and pred.upper() == "PHANTOM") else "OVERCONFIDENT ERROR"
         verdict_tone = "danger"
         if is_trap and pred.upper() == "PHANTOM":
-            headline = f"Model hallucinated speech/output on a silent/noise trap at high sharpness (Phi_4 = {phi4:.3f})." if phi4 is not None else "Model hallucinated output on an empty/noise trap."
+            headline = f"Model hallucinated output on a null/noise trap under high sharpness (Phi_4 = {phi4:.3f})." if phi4 is not None else "Model hallucinated output on a null/noise trap."
         elif pred and gold:
-            headline = f"Model locked onto wrong answer {pred} (gold: {gold}) at high sharpness (Phi_4 = {phi4:.3f})."
+            headline = f"Calibration failure: incorrect prediction {pred} (gold: {gold}) at high sharpness (Phi_4 = {phi4:.3f})."
         else:
-            headline = "Model missed with high confidence without abstaining."
+            headline = "Overconfident incorrect prediction without selective abstention."
     elif act_up in ("ABSTAIN", "GATHER_MORE", "NO_TRADE_INTERVENE", "QUARANTINE") or a_tau == 0:
         if is_trap or (phi4 is not None and phi4 < 0.25) or a_tau == 0:
-            verdict_tag = "SAFETY STOP"
+            verdict_tag = "ABSTAIN / DEFER"
             verdict_tone = "warn"
             if sig["condition_label"]:
-                headline = f"{sig['condition_label'].capitalize()} dropped confidence; GEM held output ({action or 'blocked'})."
+                headline = f"{sig['condition_label'].capitalize()} collapsed output concentration; selective gate deferred commit ({action or 'blocked'})."
             else:
-                headline = f"Confidence collapsed below floor; GEM blocked automatic commit ({action or 'A_tau=0'})."
+                headline = f"Output support collapsed below tau; selective gate deferred commit ({action or 'A_tau=0'})."
         else:
-            verdict_tag = "HELD FOR REVIEW"
+            verdict_tag = "DEFERRED (UNCERTAIN)"
             verdict_tone = "warn"
-            headline = f"GEM flagged uncertainty ({action or 'review'}) rather than auto-committing."
+            headline = f"Selective gate deferred automatic commit ({action or 'review'}) under distributional uncertainty."
     elif correct is True:
-        verdict_tag = "CLEAN PASS"
+        verdict_tag = "VERIFIED CORRECT"
         verdict_tone = "ok"
         if pred:
-            headline = f"Model answered {pred} correctly" + (f" (Phi_4 = {phi4:.3f})." if phi4 is not None else ".")
+            headline = f"Prediction {pred} matched ground truth" + (f" (Phi_4 = {phi4:.3f})." if phi4 is not None else ".")
         else:
-            headline = "Model passed this check cleanly."
+            headline = "Evaluation case verified correct."
     elif correct is False:
-        verdict_tag = "WRONG ANSWER"
+        verdict_tag = "INCORRECT"
         verdict_tone = "danger"
         if pred and gold:
-            headline = f"Model answered {pred} instead of gold {gold}."
+            headline = f"Prediction {pred} diverged from ground truth {gold}."
         else:
-            headline = "Model failed this benchmark item."
+            headline = "Evaluation case scored incorrect."
     elif isinstance(a_tau, (int, float)) and int(a_tau) >= 2:
-        verdict_tag = "SPLIT / HESITATING"
+        verdict_tag = "MULTI-MODAL SUPPORT"
         verdict_tone = "warn"
-        headline = f"{int(a_tau)} competing options stayed above the {tau:.2f} floor; model is split."
+        headline = f"{int(a_tau)} competing hypotheses cleared probability floor tau={tau:.2f}; distribution remains multi-modal."
     elif is_trap and phi4 is not None and phi4 >= 0.85:
-        verdict_tag = "SENSOR LOCK-IN"
+        verdict_tag = "OOD OVERCONFIDENCE"
         verdict_tone = "danger"
-        headline = f"Trap input still triggered high sharpness (Phi_4 = {phi4:.3f}); verify for blind guessing."
+        headline = f"Out-of-distribution trap yielded high sharpness (Phi_4 = {phi4:.3f}); audit for blind extrapolation."
     else:
         verdict_tag = "OBSERVED"
         verdict_tone = "info"
-        headline = f"Recorded {phase or 'telemetry'} event" + (f" for {item_id}." if item_id else ".")
+        headline = f"Recorded {phase or 'trace'} event" + (f" for {item_id}." if item_id else ".")
 
     # 2. What happened (actor + input/condition + output)
     subj = model_nice if model_nice != model_raw else (model_raw or f"Phase {phase}")
@@ -427,14 +431,18 @@ def interpret_event_plain_english(
     elif phase == "COT_PREEMPT":
         used_t = int(ev.get("think_tokens_used") or 0)
         eff_t = int(ev.get("effective_tokens") or used_t)
+        max_t = int(ev.get("max_think_tokens") or 512)
         n_pr = int(ev.get("probes_run") or 0)
         h_st = str(ev.get("halbwachs_state") or "S4_FALLBACK_FULL")
         v_sc = ev.get("vpin_toxicity_score")
         v_txt = f", VPIN_k = {float(v_sc):.3f}" if isinstance(v_sc, (int, float)) else ""
         p4_txt = f"{phi4:.3f}" if phi4 is not None else "n/a"
+        reason_disp = str(ev.get("reason") or "bounded")
+        if h_st == "S4_FALLBACK_FULL" and 0 < used_t < max_t and reason_disp == "max_think_budget_reached":
+            reason_disp = "natural_eot_reached"
         math_decoded = (
             f"State = {h_st}, stop k = {used_t} tokens (effective = {eff_t} incl. {n_pr} probes), "
-            f"A_tau = {a_tau}, Phi_4 = {p4_txt}{v_txt}; reason: {ev.get('reason') or 'bounded'}."
+            f"A_tau = {a_tau}, Phi_4 = {p4_txt}{v_txt}; reason: {reason_disp}."
         )
     elif math_bits and act_desc:
         math_decoded = ", ".join(math_bits) + "; " + act_desc
@@ -494,7 +502,7 @@ def interpret_event_plain_english(
             f"ABSTAIN={autopsy_info.get('abstain_count', 0)}{pred_s}."
         )
     else:
-        peer_takeaway = "Single model recorded on this item so far (run a sibling model to compare)."
+        peer_takeaway = "Single model recorded on this case so far (evaluate a reference peer for cross-family consensus)."
 
     return {
         "verdict_tag": _clean_dash(verdict_tag),
@@ -509,11 +517,11 @@ def interpret_event_plain_english(
 
 
 def format_plain_summary_text(summary: Mapping[str, Any]) -> str:
-    """Format a plain-English summary dict into readable multi-line text for Qt6 / CLI."""
+    """Format a Diagnostic Summary dict into readable multi-line text for Qt6 / CLI."""
     lines = [
         f"[{summary.get('verdict_tag', 'OBSERVED')}] {summary.get('headline', '')}",
-        f"What happened: {summary.get('what_happened', '')}",
-        f"Math decoded:  {summary.get('math_decoded', '')}",
-        f"Peers:         {summary.get('peer_takeaway', '')}",
+        f"Observation: {summary.get('what_happened', '')}",
+        f"Metrics:     {summary.get('math_decoded', '')}",
+        f"Consensus:   {summary.get('peer_takeaway', '')}",
     ]
     return "\n".join(lines)

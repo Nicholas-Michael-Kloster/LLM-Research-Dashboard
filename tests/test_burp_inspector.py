@@ -67,10 +67,10 @@ class TestBurpInspectorFormatters(unittest.TestCase):
         }
         secs_p = extract_inspector_sections(ev_pink, side="pink", autopsy_info=autopsy)
         titles_p = [s["title"] for s in secs_p]
-        self.assertEqual(titles_p[0], "Decision & Outcome")
+        self.assertEqual(titles_p[0], "Inference & Gate Decision")
         self.assertTrue(secs_p[0]["expanded"])
-        self.assertIn("Flip Autopsy (3 arms)", titles_p)
-        self.assertIn("Cryptographic Receipt", titles_p)
+        self.assertIn("Cross-Family Discordance (3 models)", titles_p)
+        self.assertIn("SHA-384 Provenance Receipt", titles_p)
         # Ensure zero U+2014 em dashes
         for s in secs_p:
             self.assertNotIn("\u2014", s["title"])
@@ -93,7 +93,7 @@ class TestBurpInspectorFormatters(unittest.TestCase):
         }
         secs_b = extract_inspector_sections(ev_blue, side="blue")
         titles_b = [s["title"] for s in secs_b]
-        self.assertEqual(titles_b[:2], ["Request & Outcome", "Classical Baselines"])
+        self.assertEqual(titles_b[:2], ["Request & Gate Outcome", "Uncertainty Baselines"])
 
 
 @unittest.skipUnless(_gtk_ready(), "GTK3 display not available")

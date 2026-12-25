@@ -285,11 +285,12 @@ class PreemptionKernel:
             next_streak = pre_streak + 1
             reason = f"stable_lock(streak={next_streak},Phi_4={phi4:.3f},D_JS={d_js:.4f})"
         elif is_final_checkpoint or checkpoint_tokens >= self.cfg.max_think_tokens:
-            input_symbol = "budget_end"
+            hit_budget = checkpoint_tokens >= self.cfg.max_think_tokens
+            input_symbol = "budget_end" if hit_budget else "natural_eot"
             action = "FALLBACK_FULL"
             next_state = "S4_FALLBACK_FULL"
             next_streak = 0
-            reason = "max_think_budget_reached"
+            reason = "max_think_budget_reached" if hit_budget else "natural_eot_reached"
         elif single_lock_ok:
             input_symbol = "lock_ok"
             action = "ARM_COMMIT"

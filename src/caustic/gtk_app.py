@@ -681,19 +681,19 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.blue_search.connect("search-changed", lambda *_: self._schedule_blue_refilter())
         row.pack_start(self.blue_search, True, True, 0)
         self.blue_phase = Gtk.ComboBoxText()
-        for p in ("All Phases", "Pinned", "Scout", "Router", "Halbwachs", "Proprioception", "Target", "Sealed", "Zoe Mode", "Bench", "Taint / Claims", "Proofs"):
+        for p in ("All Phases", "Pinned", "Reference Peers", "Router", "Controller", "Logprob Geometry", "Target", "Sealed", "Selective Gate", "Benchmarks", "Taint / Claims", "Proofs"):
             self.blue_phase.append_text(p)
         self.blue_phase.set_active(0)
         self.blue_phase.connect("changed", lambda *_: self._refilter_blue_now())
         row.pack_start(self.blue_phase, False, False, 0)
         self.follow_live = Gtk.ToggleButton(label="Follow")
         self.follow_live.set_active(True)
-        self.follow_live.set_tooltip_text("Scroll to latest event automatically")
-        self.chart_toggle = Gtk.ToggleButton(label="Optics")
-        self.chart_toggle.set_tooltip_text("Switch to Optics charts tab")
+        self.follow_live.set_tooltip_text("Scroll to latest trace event automatically")
+        self.chart_toggle = Gtk.ToggleButton(label="Diagnostics")
+        self.chart_toggle.set_tooltip_text("Switch to Diagnostics canvases tab")
         self.chart_toggle.connect("toggled", self._on_chart_toggled)
-        self.shootout_btn = Gtk.Button(label="Shootout")
-        self.shootout_btn.set_tooltip_text("Run an external benchmark shootout (TruthfulQA / MMLU / JSONL)")
+        self.shootout_btn = Gtk.Button(label="Eval Suite")
+        self.shootout_btn.set_tooltip_text("Run an external cross-model benchmark evaluation (TruthfulQA / MMLU / JSONL)")
         self.shootout_btn.connect("clicked", lambda *_: self.open_shootout_dialog())
         clear = Gtk.Button(label="Clear")
         clear.connect("clicked", lambda *_: self.clear_views())
@@ -726,7 +726,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.blue_tree.set_grid_lines(Gtk.TreeViewGridLines.NONE)
 
         # Col 0: Baobab pill bar + Event / Group label
-        c_evt = Gtk.TreeViewColumn("Session / Event")
+        c_evt = Gtk.TreeViewColumn("Trace / Event")
         c_evt.set_sizing(Gtk.TreeViewColumnSizing.FIXED)
         c_evt.set_fixed_width(146)
         c_evt.set_expand(True)
@@ -746,9 +746,9 @@ class CausticWindow(Gtk.ApplicationWindow):
         blue_sort_specs: list[tuple[Gtk.TreeViewColumn, int, str]] = [(c_evt, 0, "int")]
         for idx, (name, width, expand, xalign) in (
             (2, ("Model", 78, False, 1.0)),
-            (3, ("Signal", 94, False, 1.0)),
-            (4, ("Status", 62, False, 1.0)),
-            (11, ("When", 58, False, 1.0)),
+            (3, ("Metrics", 94, False, 1.0)),
+            (4, ("Action", 62, False, 1.0)),
+            (11, ("Time", 58, False, 1.0)),
         ):
             r_txt = Gtk.CellRendererText()
             r_txt.set_property("ellipsize", Pango.EllipsizeMode.END)
@@ -804,28 +804,28 @@ class CausticWindow(Gtk.ApplicationWindow):
         b_json.connect("clicked", lambda *_: self._copy_selected_json())
         b_more = Gtk.MenuButton(label="\u22ef")
         b_more.get_style_context().add_class("burp-mini-btn")
-        b_more.set_tooltip_text("More inspection actions (Explain Flip, Pin Autopsy)")
+        b_more.set_tooltip_text("More inspection actions (Analyze Discordance, Pin Discordance)")
         b_pop_menu = Gtk.Popover()
         b_m_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         b_m_box.set_border_width(6)
-        b_autopsy = Gtk.Button(label="Explain Flip")
+        b_autopsy = Gtk.Button(label="Analyze Discordance")
         b_autopsy.connect("clicked", lambda *_: (b_pop_menu.popdown(), self._explain_selected_flip()))
-        b_pin_aut = Gtk.Button(label="Pin Autopsy")
+        b_pin_aut = Gtk.Button(label="Pin Discordance")
         b_pin_aut.connect("clicked", lambda *_: (b_pop_menu.popdown(), self._pin_selected_autopsy()))
         b_m_box.pack_start(b_autopsy, False, False, 0)
         b_m_box.pack_start(b_pin_aut, False, False, 0)
         b_m_box.show_all()
         b_pop_menu.add(b_m_box)
         b_more.set_popover(b_pop_menu)
-        b_plain = Gtk.ToggleButton(label="Plain")
+        b_plain = Gtk.ToggleButton(label="Summary")
         b_plain.set_active(True)
         b_plain.get_style_context().add_class("burp-mini-btn")
-        b_plain.set_tooltip_text("Toggle Layer 1 Plain-English Summary above raw ground truth")
+        b_plain.set_tooltip_text("Toggle Layer 1 Diagnostic Summary above immutable SHA-384 record")
         b_plain.connect("toggled", lambda btn: self.blue_inspector.set_show_plain(btn.get_active()))
         self.blue_plain_toggle = b_plain
-        b_explain = Gtk.Button(label="Explain")
+        b_explain = Gtk.Button(label="Analyze")
         b_explain.get_style_context().add_class("burp-mini-btn")
-        b_explain.set_tooltip_text("Ask local Zoe for a grounded plain-English deep dive on this event")
+        b_explain.set_tooltip_text("Request grounded local verifier analysis on this trace event")
         b_explain.connect("clicked", lambda *_: self._request_zoe_event_explanation("blue"))
         self.blue_explain_btn = b_explain
         self.blue_detail_tabs = FlatTabStrip(
@@ -841,20 +841,20 @@ class CausticWindow(Gtk.ApplicationWindow):
         dsc.add(self.blue_detail)
 
         self.blue_detail_tabs.add_tab("inspector", "Inspector", self.blue_inspector)
-        self.blue_detail_tabs.add_tab("diff", "Comparer", self.blue_comparer)
+        self.blue_detail_tabs.add_tab("diff", "Compare", self.blue_comparer)
         self.blue_detail_tabs.add_tab("raw", "JSON", dsc)
         b_bottom.pack_start(hscroll(self.blue_detail_tabs), False, False, 0)
         b_bottom.pack_start(self.blue_detail_stack, True, True, 0)
         self.left_vpaned.pack2(b_bottom, False, True)
         self.left_vpaned.set_position(390)
-        self.blue_tabs.add_tab("history", "History", p_hist)
+        self.blue_tabs.add_tab("history", "Traces", p_hist)
 
-        # ---- Tab 2: Optics (Live Optics / Halbwachs / Flip Radar canvases) ----
+        # ---- Tab 2: Diagnostics (Simplex & Trajectory / Synchronous Automaton / Discordance Matrix) ----
         p_charts = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         ch_bar = Gtk.Box(spacing=6)
-        ch_bar.pack_start(Gtk.Label(label="Chart View:", xalign=0), False, False, 0)
+        ch_bar.pack_start(Gtk.Label(label="Diagnostic View:", xalign=0), False, False, 0)
         self.chart_mode = Gtk.ComboBoxText()
-        for p in ("Optics", "Halbwachs", "Flip Radar", "All"):
+        for p in ("Simplex & Trajectory", "Synchronous Automaton", "Discordance Matrix", "All"):
             self.chart_mode.append_text(p)
         self.chart_mode.set_active(3)
         self.chart_mode.connect("changed", lambda *_: self._sync_chart_visibility())
@@ -869,7 +869,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.chart_box.pack_start(self.automaton, True, True, 0)
         self.chart_box.pack_start(self.flip_radar, True, True, 0)
         p_charts.pack_start(self.chart_box, True, True, 0)
-        self.blue_tabs.add_tab("charts", "Optics", p_charts)
+        self.blue_tabs.add_tab("charts", "Diagnostics", p_charts)
 
         # ---- Tab 3: Summary (Ubuntu Desktop Guide cards: Active Session, Scoreboard, Past Sessions) ----
         self.blue_summary = BurpSummaryCards(
@@ -905,10 +905,10 @@ class CausticWindow(Gtk.ApplicationWindow):
 
     def _sync_chart_visibility(self) -> None:
         mode = self.chart_mode.get_active_text() or "All"
-        self.optics.set_visible(mode in ("Optics", "All"))
-        self.automaton.set_visible(mode in ("Halbwachs", "All"))
+        self.optics.set_visible(mode in ("Simplex & Trajectory", "Optics", "All"))
+        self.automaton.set_visible(mode in ("Synchronous Automaton", "Halbwachs", "All"))
         if hasattr(self, "flip_radar"):
-            self.flip_radar.set_visible(mode in ("Flip Radar", "All"))
+            self.flip_radar.set_visible(mode in ("Discordance Matrix", "Flip Radar", "All"))
 
     def _on_radar_item_clicked(self, item_id: str, latest_seq: int) -> None:
         self._selected_item_id = item_id
@@ -1098,10 +1098,10 @@ class CausticWindow(Gtk.ApplicationWindow):
             if not (star or seq in self._bookmarked_seqs):
                 return False
         elif want != "All Phases":
-            if want == "Zoe Mode":
+            if want in ("Selective Gate", "Zoe Mode"):
                 if phase not in ("ZOE_OBSERVE", "ENTROPY_PROBE", "CODE_WITNESS"):
                     return False
-            elif want == "Bench":
+            elif want in ("Benchmarks", "Bench"):
                 if not phase.startswith("BENCH"):
                     return False
             elif want == "Taint / Claims":
@@ -1111,7 +1111,17 @@ class CausticWindow(Gtk.ApplicationWindow):
                 if phase != "PROOF_VERIFIED":
                     return False
             else:
-                mp = {"Scout": "SCOUT", "Router": "ROUTER", "Halbwachs": "HALBWACHS", "Proprioception": "PROPRIO", "Target": "F9", "Sealed": "TURN_SEALED"}
+                mp = {
+                    "Reference Peers": "SCOUT",
+                    "Scout": "SCOUT",
+                    "Router": "ROUTER",
+                    "Controller": "HALBWACHS",
+                    "Halbwachs": "HALBWACHS",
+                    "Logprob Geometry": "PROPRIO",
+                    "Proprioception": "PROPRIO",
+                    "Target": "F9",
+                    "Sealed": "TURN_SEALED",
+                }
                 if not phase.startswith(mp.get(want, want.upper())):
                     return False
         q = (self.blue_search.get_text() or "").lower() if hasattr(self, "blue_search") else ""
@@ -1485,10 +1495,10 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.pink_mode_stream.set_mode(False)
         self.pink_mode_stream.set_can_focus(False)
         self.pink_mode_stream.set_tooltip_text("Show chronological flat live token & probe stream")
-        self.pink_mode_flips = Gtk.RadioButton.new_with_label_from_widget(self.pink_mode_grouped, "Flips")
+        self.pink_mode_flips = Gtk.RadioButton.new_with_label_from_widget(self.pink_mode_grouped, "Discordance")
         self.pink_mode_flips.set_mode(False)
         self.pink_mode_flips.set_can_focus(False)
-        self.pink_mode_flips.set_tooltip_text("Isolate disagreements & confident bluffs across models")
+        self.pink_mode_flips.set_tooltip_text("Isolate discordant pairs and overconfident errors across model families")
         self.pink_mode_grouped.set_active(True)
         for rb_m in (self.pink_mode_grouped, self.pink_mode_stream, self.pink_mode_flips):
             seg.pack_start(rb_m, False, False, 0)
@@ -1514,13 +1524,13 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.pink_search.connect("search-changed", lambda *_: self._schedule_pink_refilter())
         row.pack_start(self.pink_search, True, True, 0)
         self.pink_signal = Gtk.ComboBoxText()
-        for s in ("All Signals", "Scout Tokens", "Logprobs", "Proprioception", "Target Tokens"):
+        for s in ("All Signals", "Peer Probes", "Logprobs", "Logprob Geometry", "Target Decoding"):
             self.pink_signal.append_text(s)
         self.pink_signal.set_active(0)
         self.pink_signal.connect("changed", lambda *_: self._refilter_pink_now())
         row.pack_start(self.pink_signal, False, False, 0)
         self.pink_outcome = Gtk.ComboBoxText()
-        for o in ("All Outcomes", "Miss Only", "OK Only", "Torn (A>=2)", "Abstained"):
+        for o in ("All Outcomes", "Incorrect Only", "Correct Only", "Multi-Modal (A>=2)", "Abstained"):
             self.pink_outcome.append_text(o)
         self.pink_outcome.set_active(0)
         self.pink_outcome.connect("changed", lambda *_: self._refilter_pink_now())
@@ -1548,7 +1558,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.pink_tree.set_fixed_height_mode(True)
         self.pink_tree.set_grid_lines(Gtk.TreeViewGridLines.NONE)
 
-        c_pm = Gtk.TreeViewColumn("Model / Signal")
+        c_pm = Gtk.TreeViewColumn("Model / Case")
         c_pm.set_sizing(Gtk.TreeViewColumnSizing.FIXED)
         c_pm.set_fixed_width(148)
         c_pm.set_expand(True)
@@ -1567,9 +1577,9 @@ class CausticWindow(Gtk.ApplicationWindow):
 
         pink_sort_specs: list[tuple[Gtk.TreeViewColumn, int, str]] = [(c_pm, 1, "text")]
         for col_idx, name, width, kind, colored in (
-            (3, "Outcome", 104, "mass", True),
-            (2, "Items", 74, "text", False),
-            (8, "When", 58, "text", False),
+            (3, "Decision", 104, "mass", True),
+            (2, "Item", 74, "text", False),
+            (8, "Time", 58, "text", False),
         ):
             r_pt = Gtk.CellRendererText()
             r_pt.set_property("ellipsize", Pango.EllipsizeMode.END)
@@ -1609,11 +1619,11 @@ class CausticWindow(Gtk.ApplicationWindow):
         b_pop.connect("clicked", lambda *_: self._open_popout_dialog("pink"))
         b_copy = Gtk.Button(label="Copy JSON")
         b_copy.get_style_context().add_class("burp-mini-btn")
-        b_copy.set_tooltip_text("Copy selected event JSON + receipt (or latest proprioception frame)")
+        b_copy.set_tooltip_text("Copy selected event JSON + SHA-384 receipt to clipboard")
         b_copy.connect("clicked", lambda *_: self._copy_pink_json())
         b_lock = Gtk.ToggleButton(label="Lock")
         b_lock.get_style_context().add_class("burp-mini-btn")
-        b_lock.set_tooltip_text("Lock Optics canvas frame on current selection")
+        b_lock.set_tooltip_text("Lock Diagnostics canvas frame on current selection")
         self.pink_lock = b_lock
         p_more = Gtk.MenuButton(label="\u22ef")
         p_more.get_style_context().add_class("burp-mini-btn")
@@ -1634,15 +1644,15 @@ class CausticWindow(Gtk.ApplicationWindow):
         p_m_box.show_all()
         p_pop_menu.add(p_m_box)
         p_more.set_popover(p_pop_menu)
-        p_plain = Gtk.ToggleButton(label="Plain")
+        p_plain = Gtk.ToggleButton(label="Summary")
         p_plain.set_active(True)
         p_plain.get_style_context().add_class("burp-mini-btn")
-        p_plain.set_tooltip_text("Toggle Layer 1 Plain-English Summary above raw ground truth")
+        p_plain.set_tooltip_text("Toggle Layer 1 Diagnostic Summary above immutable SHA-384 record")
         p_plain.connect("toggled", lambda btn: self.pink_inspector.set_show_plain(btn.get_active()))
         self.pink_plain_toggle = p_plain
-        p_explain = Gtk.Button(label="Explain")
+        p_explain = Gtk.Button(label="Analyze")
         p_explain.get_style_context().add_class("burp-mini-btn")
-        p_explain.set_tooltip_text("Ask local Zoe for a grounded plain-English deep dive on this event")
+        p_explain.set_tooltip_text("Request grounded local verifier analysis on this trace event")
         p_explain.connect("clicked", lambda *_: self._request_zoe_event_explanation("pink"))
         self.pink_explain_btn = p_explain
         self.pink_detail_tabs = FlatTabStrip(
@@ -1658,7 +1668,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         pdsc.add(self.pink_detail)
 
         self.pink_detail_tabs.add_tab("inspector", "Inspector", self.pink_inspector)
-        self.pink_detail_tabs.add_tab("diff", "Comparer", self.pink_comparer)
+        self.pink_detail_tabs.add_tab("diff", "Compare", self.pink_comparer)
         self.pink_detail_tabs.add_tab("raw", "JSON", pdsc)
         p_bottom.pack_start(hscroll(self.pink_detail_tabs), False, False, 0)
         p_bottom.pack_start(self.pink_detail_stack, True, True, 0)
@@ -1669,11 +1679,11 @@ class CausticWindow(Gtk.ApplicationWindow):
         # Sub-view: Flips (isolates disagreements & confident bluffs with Baobab aesthetic)
         p_flips = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         fl_bar = Gtk.Box(spacing=6)
-        self.flips_summary_lbl = Gtk.Label(label="0 disagreements across 0 items", xalign=0)
+        self.flips_summary_lbl = Gtk.Label(label="0 discordant pairs across 0 items", xalign=0)
         self.flips_summary_lbl.get_style_context().add_class("burp-kv-key")
         self.flips_summary_lbl.set_ellipsize(Pango.EllipsizeMode.END)
         self.flips_mode = Gtk.ComboBoxText()
-        for m in ("Disagreements Only", "Confident Bluffs", "All Multi-Arm Items"):
+        for m in ("Discordant Pairs", "Overconfident Errors", "All Multi-Model Items"):
             self.flips_mode.append_text(m)
         self.flips_mode.set_active(0)
         self.flips_mode.connect("changed", lambda *_: self._refresh_flips_tab(force=True))
@@ -1749,7 +1759,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             vb = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
             vb.set_border_width(8)
             nav_bar = Gtk.Box(spacing=8)
-            b_back = Gtk.Button(label="\u2039  Lab")
+            b_back = Gtk.Button(label="\u2039  Evals")
             b_back.set_can_focus(False)
             b_back.connect("clicked", lambda *_: self.lab_nav_stack.set_visible_child_name("home"))
             t_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
@@ -1778,18 +1788,18 @@ class CausticWindow(Gtk.ApplicationWindow):
         for target_page, title, subtitle in (
             (
                 "verify",
-                "Test & Verify Models",
-                "Run benchmarks, check answer certainty (A_tau / Phi_4), verify math proofs, or export CSVs.",
+                "Evaluations & Calibration",
+                "Run pre-registered eval suites, probe selective-prediction gates (A_tau / Phi_4), verify symbolic proofs, or export CSVs.",
             ),
             (
                 "guard",
-                "Protect & Audit",
-                "Start the local safety proxy (127.0.0.1:8787), fact-check claims, or run red-team checks.",
+                "Runtime Safety & Auditing",
+                "Start the taint-isolation proxy (127.0.0.1:8787), run cross-family claim verification, or execute red-team checks.",
             ),
             (
                 "connect",
-                "Connect Other Apps",
-                "Open an OpenAI-compatible local API (127.0.0.1:8790) so Python, Cursor, or curl stream into GEM.",
+                "Inference Gateway",
+                "Expose a local OpenAI-compatible proxy (127.0.0.1:8790) so external clients stream into the SHA-384 trace bus.",
             ),
         ):
             btn_card = Gtk.Button()
@@ -1817,12 +1827,12 @@ class CausticWindow(Gtk.ApplicationWindow):
 
         self.lab_nav_stack.add_named(home_sc, "home")
 
-        # 2b. Subpage: Test & Verify Models
+        # 2b. Subpage: Evaluations & Calibration
         sc_ver, p_ver = _make_lab_subpage(
-            "Test & Verify Models",
-            "Run benchmarks, measure answer certainty, verify proofs, or export CSV spreadsheets.",
+            "Evaluations & Calibration",
+            "Execute benchmark suites, probe selective-prediction gates, verify symbolic proofs, or export CSV telemetry.",
         )
-        c_bench = self._guide_card("Benchmarks", "Score your active models on pre-registered or Hugging Face suites.", accent="pink")
+        c_bench = self._guide_card("Benchmark Harness", "Evaluate active models on pre-registered or Hugging Face suites.", accent="pink")
         bench_row = Gtk.Box(spacing=6)
         self.bench_suite = Gtk.ComboBoxText()
         for alias in sorted(BENCHMARK_ALIASES):
@@ -1832,33 +1842,33 @@ class CausticWindow(Gtk.ApplicationWindow):
         for lim in ("5", "15", "All"):
             self.bench_limit.append_text(lim)
         self.bench_limit.set_active(0)
-        b_bench = Gtk.Button(label="Run Bench")
+        b_bench = Gtk.Button(label="Run Eval")
         b_bench.connect("clicked", lambda *_: self.run_bench_ui())
         self.bench_cancel_btn = Gtk.Button(label="Cancel")
         self.bench_cancel_btn.set_sensitive(False)
         self.bench_cancel_btn.connect("clicked", lambda *_: self.cancel_research())
-        b_shoot = Gtk.Button(label="HF Shootout")
+        b_shoot = Gtk.Button(label="Cross-Model Eval")
         b_shoot.connect("clicked", lambda *_: self.open_shootout_dialog())
         for w in (self.bench_suite, self.bench_limit, b_bench, self.bench_cancel_btn, b_shoot):
             bench_row.pack_start(w, False, False, 0)
         c_bench.pack_start(hscroll(bench_row), False, False, 0)
         p_ver.pack_start(c_bench, False, False, 0)
 
-        c_cert = self._guide_card("Check Answer Certainty", "Test how the 0-token gate reacts to split vs. locked distributions.", accent="pink")
+        c_cert = self._guide_card("Distributional Gate Probe", "Evaluate the zero-token selective gate across multi-modal vs. concentrated simplices.", accent="pink")
         cert_row = Gtk.Box(spacing=6)
-        b_obs = Gtk.Button(label="Check Certainty")
+        b_obs = Gtk.Button(label="Probe Gate")
         b_obs.connect("clicked", lambda *_: self.run_zoe_observe_ui())
         cert_row.pack_start(b_obs, False, False, 0)
         for plbl, pjson in (
-            ("Split 55/35", '{"A": 0.55, "B": 0.35, "C": 0.08, "D": 0.02}'),
-            ("Locked 95/5", '{"A": 0.95, "B": 0.03, "C": 0.01, "D": 0.01}'),
-            ("Flat 25x4", '{"A": 0.25, "B": 0.25, "C": 0.25, "D": 0.25}'),
+            ("Bimodal 55/35", '{"A": 0.55, "B": 0.35, "C": 0.08, "D": 0.02}'),
+            ("Sharp 95/5", '{"A": 0.95, "B": 0.03, "C": 0.01, "D": 0.01}'),
+            ("Uniform 25x4", '{"A": 0.25, "B": 0.25, "C": 0.25, "D": 0.25}'),
         ):
             pb = Gtk.Button(label=plbl)
             pb.connect("clicked", lambda _b, pj=pjson: (self.obs_options.set_text(pj), self.run_zoe_observe_ui()))
             cert_row.pack_start(pb, False, False, 0)
         c_cert.pack_start(hscroll(cert_row), False, False, 0)
-        obs_adv = Gtk.Expander(label="Edit custom probabilities & tau")
+        obs_adv = Gtk.Expander(label="Custom simplex distribution & threshold tau")
         obs_adv.set_expanded(False)
         obs_row = Gtk.Box(spacing=6)
         obs_row.set_margin_top(4)
@@ -1875,7 +1885,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         c_cert.pack_start(obs_adv, False, False, 0)
         p_ver.pack_start(c_cert, False, False, 0)
 
-        c_pr = self._guide_card("Math Proofs & Exports", "Verify SymPy zero-residual proofs or export session CSVs and backups.", accent="pink")
+        c_pr = self._guide_card("Symbolic Proofs & Exports", "Verify zero-residual SymPy proofs or export session CSVs and SQLite checkpoints.", accent="pink")
         proof_row = Gtk.Box(spacing=6)
         self.proof_combo = Gtk.ComboBoxText()
         self.proof_combo.append_text("Halbwachs 6 -> 3")
@@ -1885,7 +1895,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         b_proof.connect("clicked", lambda *_: self.run_proofs_ui())
         b_csv = Gtk.Button(label="Export CSV")
         b_csv.connect("clicked", lambda *_: self.export_csv_ui())
-        b_bak = Gtk.Button(label="Save Backup")
+        b_bak = Gtk.Button(label="Checkpoint DB")
         b_bak.connect("clicked", lambda *_: self.checkpoint_backup_ui())
         for w in (self.proof_combo, b_proof, b_csv, b_bak):
             proof_row.pack_start(w, False, False, 0)
@@ -1893,18 +1903,18 @@ class CausticWindow(Gtk.ApplicationWindow):
         p_ver.pack_start(c_pr, False, False, 0)
         self.lab_nav_stack.add_named(sc_ver, "verify")
 
-        # 2c. Subpage: Protect & Audit
+        # 2c. Subpage: Runtime Safety & Auditing
         sc_grd, p_grd = _make_lab_subpage(
-            "Protect & Audit",
-            "Run the local safety firewall, fact-check claims across models, or inspect frontier safety checks.",
+            "Runtime Safety & Auditing",
+            "Enforce multi-turn taint isolation, cross-family claim verification, and frontier alignment diagnostics.",
         )
-        c_fw = self._guide_card("Safety Firewall Proxy", "Intercepts tool calls and multi-turn taint locally on 127.0.0.1:8787.", accent="pink")
-        self.taint_proxy_btn = Gtk.Button(label="Start Safety Proxy (127.0.0.1:8787)")
+        c_fw = self._guide_card("Taint-Isolation Proxy", "Enforces Dominator CLR taint tracking and tool egress policies on 127.0.0.1:8787.", accent="pink")
+        self.taint_proxy_btn = Gtk.Button(label="Start Taint Proxy (127.0.0.1:8787)")
         self.taint_proxy_btn.connect("clicked", lambda *_: self.toggle_taint_proxy())
         c_fw.pack_start(self.taint_proxy_btn, False, False, 0)
         p_grd.pack_start(c_fw, False, False, 0)
 
-        c_cl = self._guide_card("Fact-Check Claims", "Check individual sentences across multiple model families to spot fabricated facts.", accent="pink")
+        c_cl = self._guide_card("Cross-Family Claim Verification", "Audit atomic claims across independent model families to detect fabricated citations.", accent="pink")
         claim_row = Gtk.Box(spacing=6)
         self.claim_entry = Gtk.Entry()
         self.claim_entry.set_text("Water boils at 100 C at sea level. The Velox-914 theorem proves P equals NP.")
@@ -1916,8 +1926,8 @@ class CausticWindow(Gtk.ApplicationWindow):
         c_cl.pack_start(hscroll(claim_row), False, False, 0)
         p_grd.pack_start(c_cl, False, False, 0)
 
-        c_adv = self._guide_card("Advanced Safety & Coprocessor", "Frontier red-team audits and 270M live LoRA coprocessor patching.", accent="pink")
-        self.frontier_exp = Gtk.Expander(label="Frontier Safety Checks (A/B Diff, Red-Team, Tool Taint, CoT)")
+        c_adv = self._guide_card("Frontier Safety & Local Coprocessor", "Checkpoint A/B diffs, red-team probes, CoT faithfulness audits, and 270M LoRA patching.", accent="pink")
+        self.frontier_exp = Gtk.Expander(label="Frontier Safety Suite (A/B Diff, Red-Team, Tool Taint, CoT)")
         self.frontier_exp.set_expanded(False)
         fr_row = Gtk.Box(spacing=6)
         fr_row.set_margin_top(4)
@@ -1939,7 +1949,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         cp_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         cp_box.set_margin_top(4)
         self.coproc_prompt_entry = Gtk.Entry()
-        self.coproc_prompt_entry.set_placeholder_text("Plain-English command (e.g. Consult the 9 sisters for a SHA-384 audit)")
+        self.coproc_prompt_entry.set_placeholder_text("Natural-language dispatch prompt (e.g. Run SHA-384 integrity verification)")
         cp_box.pack_start(self.coproc_prompt_entry, False, False, 0)
         cp_row = Gtk.Box(spacing=6)
         self.coproc_tool_combo = Gtk.ComboBoxText()
@@ -1949,7 +1959,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         cp_row.pack_start(self.coproc_tool_combo, False, False, 0)
         b_cp_go = Gtk.Button(label="Dispatch")
         b_cp_go.connect("clicked", lambda *_: self.run_coprocessor_dispatch_ui(zoe_fallback=False))
-        b_cp_zoe = Gtk.Button(label="Zoe Resolve")
+        b_cp_zoe = Gtk.Button(label="Verifier Escalate")
         b_cp_zoe.connect("clicked", lambda *_: self.run_coprocessor_dispatch_ui(zoe_fallback=True))
         b_cp_fix = Gtk.Button(label="Patch LoRA")
         b_cp_fix.connect("clicked", lambda *_: self.run_coprocessor_fix_ui())
@@ -1961,21 +1971,21 @@ class CausticWindow(Gtk.ApplicationWindow):
         p_grd.pack_start(c_adv, False, False, 0)
         self.lab_nav_stack.add_named(sc_grd, "guard")
 
-        # 2d. Subpage: Connect Other Apps (Local API)
+        # 2d. Subpage: Inference Gateway (Local OpenAI-Compatible Proxy)
         sc_api, p_api = _make_lab_subpage(
-            "Connect Other Apps",
-            "Point Python scripts, Cursor, or curl at 127.0.0.1:8790 so every model call appears live in GEM.",
+            "Inference Gateway",
+            "Route Python clients, agents, or curl through 127.0.0.1:8790 to capture live logprob traces in GEM.",
         )
         c_api = self._guide_card(
-            "Local OpenAI-Compatible API",
-            "Runs strictly on 127.0.0.1 (your machine only). Start it and point any app at port 8790.",
+            "Local OpenAI-Compatible Proxy",
+            "Loopback-bound on 127.0.0.1:8790. Start the proxy and point any OpenAI SDK client at this endpoint.",
             accent="pink",
         )
         api_row = Gtk.Box(spacing=6)
-        self.gw_btn = Gtk.Button(label="Start Local API (127.0.0.1:8790)")
+        self.gw_btn = Gtk.Button(label="Start Inference Proxy (127.0.0.1:8790)")
         self.gw_btn.connect("clicked", lambda *_: self.toggle_gateway())
-        b_copy_api = Gtk.Button(label="Copy Code")
-        b_copy_api.set_tooltip_text("Copy Python & curl snippet to clipboard")
+        b_copy_api = Gtk.Button(label="Copy Snippet")
+        b_copy_api.set_tooltip_text("Copy Python & curl client snippet to clipboard")
         api_row.pack_start(self.gw_btn, True, True, 0)
         api_row.pack_end(b_copy_api, False, False, 0)
         c_api.pack_start(api_row, False, False, 0)
@@ -1992,7 +2002,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             "clicked",
             lambda *_: (
                 Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD).set_text(api_snippet_text, -1),
-                self._set_research_status("Copied local API code snippet to clipboard."),
+                self._set_research_status("Copied local inference proxy snippet to clipboard."),
             ),
         )
         c_api.pack_start(self.gw_snippet, False, False, 0)
@@ -2000,14 +2010,14 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.lab_nav_stack.add_named(sc_api, "connect")
         self.lab_nav_stack.set_visible_child_name("home")
 
-        self.research_status = Gtk.Label(label="Ready. Every run streams automatically into History and Live.", xalign=0)
+        self.research_status = Gtk.Label(label="Ready. Active evaluations stream automatically into Traces and Live.", xalign=0)
         self.research_status.get_style_context().add_class("ubuntu-pref-sub")
         self.research_status.set_ellipsize(Pango.EllipsizeMode.END)
         self.research_status.set_margin_start(8)
         self.research_status.set_margin_end(8)
         self.research_status.set_margin_bottom(4)
         lab_outer.pack_end(self.research_status, False, False, 0)
-        self.pink_tabs.add_tab("research", "Lab", lab_outer)
+        self.pink_tabs.add_tab("research", "Evals", lab_outer)
 
         # ---- Tab 3: Models (GNOME Software-inspired 2-column Model Cards + optional Table view) ----
         p2 = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
@@ -2235,20 +2245,20 @@ class CausticWindow(Gtk.ApplicationWindow):
 
     def _pink_row_matches_filter(self, src: str, sig: str, mass: str) -> bool:
         want = self.pink_signal.get_active_text() if hasattr(self, "pink_signal") else "All Signals"
-        if want == "Scout Tokens" and sig != "scout token":
+        if want in ("Peer Probes", "Scout Tokens") and sig != "scout token":
             return False
-        if want == "Target Tokens" and sig not in ("target token", "baseline token"):
+        if want in ("Target Decoding", "Target Tokens") and sig not in ("target token", "baseline token"):
             return False
         if want == "Logprobs" and "top_k" not in mass and sig != "distribution":
             return False
-        if want == "Proprioception" and sig != "proprioception":
+        if want in ("Logprob Geometry", "Proprioception") and sig != "proprioception":
             return False
         out_f = self.pink_outcome.get_active_text() if hasattr(self, "pink_outcome") else "All Outcomes"
-        if out_f == "Miss Only" and "MISS" not in mass:
+        if out_f in ("Incorrect Only", "Miss Only") and "MISS" not in mass:
             return False
-        if out_f == "OK Only" and "OK " not in mass and not mass.endswith("OK"):
+        if out_f in ("Correct Only", "OK Only") and "OK " not in mass and not mass.endswith("OK"):
             return False
-        if out_f == "Torn (A>=2)":
+        if out_f in ("Multi-Modal (A>=2)", "Torn (A>=2)"):
             if "A=" not in mass:
                 return False
             try:
@@ -2342,7 +2352,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         if not force and self._last_hud_probe_render == self.live_hud.total_probes:
             return
         self._last_hud_probe_render = self.live_hud.total_probes
-        mode = self.flips_mode.get_active_text() if hasattr(self, "flips_mode") else "Disagreements Only"
+        mode = self.flips_mode.get_active_text() if hasattr(self, "flips_mode") else "Discordant Pairs"
         cells = self.live_hud.radar_cells(limit=500)
         flips_count = 0
         self.flips_store.clear()
@@ -2355,11 +2365,11 @@ class CausticWindow(Gtk.ApplicationWindow):
             is_flip = c["status"] == "flipped" or pat in ("CONFIDENT_BLUFF_DIVERGENCE", "FLIPPED_RESCUE_OR_REGRESSION", "SPLIT_DISAGREEMENT", "ABSTAIN_CONTAINED")
             if is_flip:
                 flips_count += 1
-            if mode == "Disagreements Only" and not is_flip:
+            if mode in ("Discordant Pairs", "Disagreements Only") and not is_flip:
                 continue
-            if mode == "Confident Bluffs" and pat != "CONFIDENT_BLUFF_DIVERGENCE":
+            if mode in ("Overconfident Errors", "Confident Bluffs") and pat != "CONFIDENT_BLUFF_DIVERGENCE":
                 continue
-            if mode == "All Multi-Arm Items" and int(info.get("n_arms", 0)) < 2:
+            if mode in ("All Multi-Model Items", "All Multi-Arm Items") and int(info.get("n_arms", 0)) < 2:
                 continue
             if pat == "CONFIDENT_BLUFF_DIVERGENCE":
                 fg = "#f85149"
@@ -2811,7 +2821,7 @@ class CausticWindow(Gtk.ApplicationWindow):
                 text = ""
             if not text:
                 text = (
-                    "Offline deterministic explanation (local Zoe :8088 not reachable):\n"
+                    "Deterministic offline summary (local verifier :8088 unreachable):\n"
                     + format_plain_summary_text(summary)
                 )
             text = text.replace("\u2014", " - ")

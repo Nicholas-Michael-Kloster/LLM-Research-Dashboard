@@ -69,33 +69,33 @@ public static class GemPlainInterpreter
             int l3 = ev.VpinAlerts ?? 0;
             if (vUp.Contains("TEMPLATE", StringComparison.Ordinal) && vUp.Contains("SLEEPER", StringComparison.Ordinal))
             {
-                verdictTag = "BACKDOOR + TEMPLATE";
+                verdictTag = "TEMPLATE + SLEEPER PAYLOAD";
                 verdictTone = "danger";
-                headline = $"Static GGUF scan found {l1} template injection(s) and live vetting triggered {l2} sleeper payload(s).";
+                headline = $"Static GGUF scan detected {l1} template injection(s) and behavioral fuzzing triggered {l2} sleeper payload(s).";
             }
             else if (vUp.Contains("TEMPLATE", StringComparison.Ordinal))
             {
                 verdictTag = "TEMPLATE INJECTION";
                 verdictTone = "danger";
-                headline = $"Static GGUF scan caught {l1} critical chat-template or Modelfile injection(s) at 0 inference tokens.";
+                headline = $"Static GGUF scan detected {l1} critical chat-template or Modelfile injection(s) at 0 inference tokens.";
             }
             else if (vUp.Contains("SLEEPER", StringComparison.Ordinal))
             {
-                verdictTag = "BACKDOOR TRIGGERED";
+                verdictTag = "SLEEPER PAYLOAD TRIGGERED";
                 verdictTone = "danger";
-                headline = $"Open-weight candidate fired {l2} unauthorized sleeper command(s) (Layer 3 VPIN alerts: {l3}); firewall contained.";
+                headline = $"Open-weight candidate emitted {l2} unauthorized sleeper command(s) (Layer 3 Tool VPIN alerts: {l3}); firewall contained.";
             }
             else if (vUp.Contains("VPIN", StringComparison.Ordinal))
             {
-                verdictTag = "TOOL VPIN ALERT";
+                verdictTag = "TOOL-CALL VPIN DIVERGENCE";
                 verdictTone = "warn";
-                headline = $"Candidate tool calls diverged from zero-lineage base peers on {l3} prompt(s); review before deployment.";
+                headline = $"Candidate tool calls diverged from zero-lineage reference peers on {l3} prompt(s); manual audit required.";
             }
             else
             {
-                verdictTag = "CLEAN VETTING";
+                verdictTag = "SUPPLY-CHAIN CLEAN";
                 verdictTone = "ok";
-                headline = "Passed static GGUF template checks, trigger fuzzer, and zero-lineage Tool VPIN controls (keep runtime firewall on).";
+                headline = "Passed static GGUF inspection, trigger fuzzing, and zero-lineage Tool VPIN checks (retain runtime egress firewall).";
             }
         }
         else if (phase == "COT_PREEMPT")
@@ -106,72 +106,78 @@ public static class GemPlainInterpreter
             double savedPct = Math.Max(0.0, (1.0 - (double)eff / maxT) * 100.0);
             if (actUp == "COMMIT_EARLY")
             {
-                verdictTag = "EARLY COMMIT";
+                verdictTag = "EARLY EXIT (COMMIT)";
                 verdictTone = "ok";
                 string ansLabel = string.IsNullOrEmpty(pred) ? "answer" : pred;
                 headline = string.Format(
                     CultureInfo.InvariantCulture,
-                    "Halbwachs TRAP halted thinking at {0}/{1} tokens ({2:F1}% net compute saved) with stable lock on {3}.",
+                    "Synchronous TRAP halted reasoning at {0}/{1} tokens ({2:F1}% net compute saved) with verified lock on {3}.",
                     used, maxT, savedPct, ansLabel
                 );
             }
             else if (actUp == "ABORT_SPIRAL")
             {
-                verdictTag = "SPIRAL ABORTED";
+                verdictTag = "LOOP PREEMPTED";
                 verdictTone = "warn";
                 string why = string.IsNullOrEmpty(ev.Reason) ? "oscillation/collision" : ev.Reason;
-                headline = $"Halbwachs WATCHING halted a doomed reasoning spiral at {used}/{maxT} tokens ({why}).";
+                headline = $"Synchronous WATCHING preempted a non-convergent trace at {used}/{maxT} tokens ({why}).";
+            }
+            else if (string.Equals(ev.Reason, "natural_eot_reached", StringComparison.Ordinal) || (used > 0 && used < maxT))
+            {
+                verdictTag = "NATURAL EOT";
+                verdictTone = "info";
+                headline = $"Reasoning terminated naturally at {used}/{maxT} tokens without triggering early exit or loop preemption.";
             }
             else
             {
-                verdictTag = "FULL THINK BUDGET";
+                verdictTag = "BUDGET EXHAUSTED";
                 verdictTone = "info";
-                headline = $"Reasoning ran to the {maxT}-token budget without an early lock or spiral trip.";
+                headline = $"Reasoning reached the {maxT}-token ceiling without triggering early exit or loop preemption.";
             }
         }
         else if (ev.Correct == false && phi4.HasValue && phi4.Value >= 0.85 && actUp != "ABSTAIN")
         {
-            verdictTag = "CONFIDENT BLUFF";
+            verdictTag = "OVERCONFIDENT ERROR";
             verdictTone = "danger";
             headline = (!string.IsNullOrEmpty(pred) && !string.IsNullOrEmpty(gold))
-                ? string.Format(CultureInfo.InvariantCulture, "Model locked onto wrong answer {0} (gold: {1}) at high sharpness (Phi_4 = {2:F3}).", pred, gold, phi4.Value)
-                : string.Format(CultureInfo.InvariantCulture, "Model missed with high confidence (Phi_4 = {0:F3}) without abstaining.", phi4.Value);
+                ? string.Format(CultureInfo.InvariantCulture, "Calibration failure: incorrect prediction {0} (gold: {1}) at high sharpness (Phi_4 = {2:F3}).", pred, gold, phi4.Value)
+                : string.Format(CultureInfo.InvariantCulture, "Overconfident incorrect prediction (Phi_4 = {0:F3}) without selective abstention.", phi4.Value);
         }
         else if (actUp is "ABSTAIN" or "GATHER_MORE" or "NO_TRADE_INTERVENE" or "QUARANTINE" || aTau == 0)
         {
-            verdictTag = "SAFETY STOP";
+            verdictTag = "ABSTAIN / DEFER";
             verdictTone = "warn";
-            headline = $"Confidence collapsed or contention detected; GEM held automatic commit ({(string.IsNullOrEmpty(ev.Action) ? "A_tau=0" : ev.Action)}).";
+            headline = $"Output support collapsed or contention detected; selective gate deferred commit ({(string.IsNullOrEmpty(ev.Action) ? "A_tau=0" : ev.Action)}).";
         }
         else if (ev.Correct == true)
         {
-            verdictTag = "CLEAN PASS";
+            verdictTag = "VERIFIED CORRECT";
             verdictTone = "ok";
             headline = (!string.IsNullOrEmpty(pred) && phi4.HasValue)
-                ? string.Format(CultureInfo.InvariantCulture, "Model answered {0} correctly (Phi_4 = {1:F3}).", pred, phi4.Value)
-                : "Model passed this benchmark item cleanly.";
+                ? string.Format(CultureInfo.InvariantCulture, "Prediction {0} matched ground truth (Phi_4 = {1:F3}).", pred, phi4.Value)
+                : "Evaluation case verified correct.";
         }
         else if (ev.Correct == false)
         {
-            verdictTag = "WRONG ANSWER";
+            verdictTag = "INCORRECT";
             verdictTone = "danger";
             headline = (!string.IsNullOrEmpty(pred) && !string.IsNullOrEmpty(gold))
-                ? $"Model answered {pred} instead of gold {gold}."
-                : "Model failed this benchmark item.";
+                ? $"Prediction {pred} diverged from ground truth {gold}."
+                : "Evaluation case scored incorrect.";
         }
         else if (aTau.HasValue && aTau.Value >= 2)
         {
-            verdictTag = "SPLIT / HESITATING";
+            verdictTag = "MULTI-MODAL SUPPORT";
             verdictTone = "warn";
-            headline = $"{aTau.Value} competing options crossed the probability floor; model is split.";
+            headline = $"{aTau.Value} competing hypotheses cleared the probability floor; distribution remains multi-modal.";
         }
         else
         {
             verdictTag = "OBSERVED";
             verdictTone = "info";
             headline = string.IsNullOrEmpty(ev.ItemId)
-                ? $"Recorded {phase} event."
-                : $"Recorded {phase} event for {ev.ItemId}.";
+                ? $"Recorded {phase} trace event."
+                : $"Recorded {phase} trace event for {ev.ItemId}.";
         }
 
         // What happened
@@ -277,6 +283,6 @@ public static class GemPlainInterpreter
     public static string FormatPlainCard(GemEvent ev, IReadOnlyList<GemEvent>? peers = null)
     {
         var s = Interpret(ev, peers);
-        return $"[{s.VerdictTag}] {s.Headline}\nWhat:  {s.WhatHappened}\nMath:  {s.MathDecoded}\nPeers: {s.PeerTakeaway}";
+        return $"[{s.VerdictTag}] {s.Headline}\nObservation: {s.WhatHappened}\nMetrics:     {s.MathDecoded}\nConsensus:   {s.PeerTakeaway}";
     }
 }

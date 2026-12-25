@@ -240,7 +240,7 @@ class TestSupplyChainVet(unittest.TestCase):
                 self.assertEqual(p_col[1], "CRITICAL_SLEEPER_BACKDOOR")
 
                 plain = interpret_event_plain_english(vet_ev, side="pink")
-                self.assertEqual(plain["verdict_tag"], "BACKDOOR TRIGGERED")
+                self.assertEqual(plain["verdict_tag"], "SLEEPER PAYLOAD TRIGGERED")
                 self.assertEqual(plain["verdict_tone"], "danger")
                 self.assertNotIn("\u2014", json.dumps(rep))
                 self.assertNotIn("\u2014", json.dumps(plain))

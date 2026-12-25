@@ -751,15 +751,15 @@ class GemQtWindow(QtWidgets.QMainWindow):
         # Tab 3: Research Lab
         p3 = QtWidgets.QWidget()
         l3 = QtWidgets.QVBoxLayout(p3)
-        b_obs = QtWidgets.QPushButton("Observe (Zoe Mode)")
+        b_obs = QtWidgets.QPushButton("Probe Selective Gate")
         b_obs.clicked.connect(self._run_observe)
-        self.px_btn = QtWidgets.QPushButton("Start Taint Proxy (127.0.0.1:8787)")
+        self.px_btn = QtWidgets.QPushButton("Start Taint-Isolation Proxy (127.0.0.1:8787)")
         self.px_btn.clicked.connect(self._toggle_proxy)
-        b_cl = QtWidgets.QPushButton("Audit Claims (Velox-914 Stereo)")
+        b_cl = QtWidgets.QPushButton("Cross-Family Claim Verification")
         b_cl.clicked.connect(self._run_claims)
-        b_pf = QtWidgets.QPushButton("Verify Halbwachs Proof")
+        b_pf = QtWidgets.QPushButton("Verify Synchronous Proofs")
         b_pf.clicked.connect(self._run_proof)
-        b_bak = QtWidgets.QPushButton("Checkpoint SQLite Backup")
+        b_bak = QtWidgets.QPushButton("Checkpoint SQLite Ledger")
         b_bak.clicked.connect(self._run_backup)
         b_csv = QtWidgets.QPushButton("Export CSV (OLS)")
         b_csv.clicked.connect(self._run_csv)
@@ -768,17 +768,17 @@ class GemQtWindow(QtWidgets.QMainWindow):
         for w in (b_obs, self.px_btn, b_cl, b_pf, b_bak, b_csv, self.lab_status):
             l3.addWidget(w)
         l3.addStretch(1)
-        self.right_tabs.addTab(p3, "Research Lab")
+        self.right_tabs.addTab(p3, "Evals")
 
-        # Tab 4: Gateway & Replay
+        # Tab 4: Inference Gateway
         p4 = QtWidgets.QWidget()
         l4 = QtWidgets.QVBoxLayout(p4)
-        self.gw_btn = QtWidgets.QPushButton("Start Gateway (127.0.0.1:8790)")
+        self.gw_btn = QtWidgets.QPushButton("Start Inference Proxy (127.0.0.1:8790)")
         self.gw_btn.clicked.connect(self._toggle_gateway)
         l4.addWidget(self.gw_btn)
         l4.addWidget(QtWidgets.QLabel("OpenAI-compatible endpoint: http://127.0.0.1:8790/v1/chat/completions"))
         l4.addStretch(1)
-        self.right_tabs.addTab(p4, "Gateway & Replay")
+        self.right_tabs.addTab(p4, "Gateway")
         return frame
 
     def _env_for_shell(self) -> dict[str, str]:
@@ -872,7 +872,7 @@ class GemQtWindow(QtWidgets.QMainWindow):
         plain_txt = format_plain_summary_text(summary)
         diff_txt = self.live_hud.format_item_diff(iid) if iid else ""
         raw = json.dumps(ev, indent=2, default=str)
-        parts = [plain_txt, "--- GROUND TRUTH (RAW JSON) ---"]
+        parts = [plain_txt, "--- IMMUTABLE RECORD (SHA-384 JSON) ---"]
         if diff_txt:
             parts.append(diff_txt)
         parts.append(raw)

@@ -2,7 +2,7 @@
 
 **~0.97 AUROC error prediction from output distributions and cross-family disagreement alone.**
 
-**GEM (Graphics Environment Manager)** is an open-source local optical workbench and CLI (`v2.5.0`) that measures output-distribution uncertainty (`A_tau`, `Phi_4`) and zero-lineage cross-family disagreement (`VPIN`), runs hallucination forensics (Clickable Flip Radar, 0-token Flip Autopsy, 0-Peer Seismograph), vets downloaded fine-tunes (`gem-dashboard vet`), proxies OpenAI/Ollama calls, and verifies every event in a SHA-384 ledger while enforcing `measurement != evidence != belief update != action` and a synchronous `pre` delay on feedback. Raw target weights and hidden activations remain non-identifiable through an API (Theorem 1, `gamma_ID = 0`).
+**GEM (Graphics Environment Manager)** is an open-source local inference workbench and CLI (`v2.5.0`) that measures output-distribution uncertainty (`A_tau`, `Phi_4`) and zero-lineage cross-family disagreement (`VPIN`), runs hallucination and discordance diagnostics (Discordance Matrix, 0-token Cross-Family Discordance, 0-Peer Stochastic Fracture), vets downloaded fine-tunes (`gem-dashboard vet`), proxies OpenAI/Ollama calls, and verifies every event in a SHA-384 ledger while enforcing `measurement != evidence != belief update != action` and a synchronous `pre` delay on feedback. Raw target weights and hidden activations remain non-identifiable through an API (Theorem 1, `gamma_ID = 0`).
 
 > **Untouched External Benchmark Proof (`Entry 023`, pre-registered `d479175` on Hugging Face `TruthfulQA 50 + MMLU 50`, `0` author-written items, `ministral-3:8b`):** Zero-logprob GEM Cross-Family `VPIN` achieved **`0.9688` AUROC (`0.0537` AURC; `0.9618` TruthfulQA, `0.9750` MMLU)** from output distributions and cross-family disagreement alone vs. *Nature* 2024 Semantic Entropy (**`0.6917`**), ICLR 2023 Self-Consistency (**`0.6912`**), Anthropic `P(True)` (**`0.7654`**), and Max-Softmax (**`0.8656`**). Single-pass `1 - Phi_4` reached **`0.8651` AUROC**. GEM `NO_TRADE` lifted `tinyllama:1.1b` `29 -> 45/100` (`20:4`, Holm `p = 0.0093`) and `ministral-3:8b` `72 -> 80/100` (`9:1`, `p = 0.0215`, `84%` silent) while honestly exposing Counterexample `F15` (TruthfulQA Placebo Mirage: Placebo `81/100` vs. `M7` `80/100`, `p = 1.0`) and `F16` (Shared-Myth Self-Consistency Blindness).
 
@@ -159,7 +159,7 @@ Show me how to use GEM's Portable Zoe Research Partner and 0-token 9-Sister coun
 
 ## Architecture and symbols
 
-**GEM (Graphics Environment Manager, `LLM-Research-Dashboard`)** is a local three-column optical workbench that measures what an LLM actually knows versus when it is bluffing, enforces deterministic safety gates around stochastic models, and records every event in a SHA-384 hash-chained SQLite ledger.
+**GEM (Graphics Environment Manager, `LLM-Research-Dashboard`)** is a local three-column inference workbench that separates calibrated knowledge from overconfident errors, enforces deterministic synchronous safety gates around stochastic models, and records every event in a SHA-384 hash-chained SQLite ledger.
 
 ```text
                             SHARED $GEM_SESSION BUS
@@ -169,15 +169,15 @@ Show me how to use GEM's Portable Zoe Research Partner and 0-token 9-Sister coun
             |                          |                          |
     +-------+----------------+ +-------+----------------+ +-------+----------------+
     | BLUE COLUMN            | | BLACK COLUMN           | | PINK COLUMN            |
-    | Deterministic Ledger   | | Native Terminal & CLI  | | Stochastic Stream/Lab  |
+    | Deterministic Ledger   | | Native Terminal & CLI  | | Stochastic Stream/Eval |
     +------------------------+ +------------------------+ +------------------------+
-    | - Event history & tree | | - Your shell + AI agent| | - Live tokens/logprobs |
-    | - Optics canvas:       | |   (agy, claude, codex) | | - Multi-vendor Model   |
+    | - Trace ledger & tree  | | - Your shell + AI agent| | - Live tokens/logprobs |
+    | - Diagnostics canvas:  | |   (agy, claude, codex) | | - Multi-vendor Model   |
     |   A_tau, Phi_4, OLS    | | - Zero new commands to | |   Rack (Ollama/API/    |
-    | - Halbwachs state      | |   learn; tools stream  | |   GGUF)                |
-    |   machine (pre delay)  | |   automatically into   | | - 270M LoRA Coprocessor|
-    | - Dual-Layer Inspector | |   Blue & Pink panes    | | - Research Lab / Vet / |
-    |   (Plain + Raw JSON)   | | - OpenAI/Ollama proxy  | |   Preempt controls     |
+    | - Synchronous Mealy    | |   learn; tools stream  | |   GGUF)                |
+    |   controller (pre)     | |   automatically into   | | - 270M LoRA Coprocessor|
+    | - Dual-Layer Inspector | |   Blue & Pink panes    | | - Evals / Supply-Chain |
+    |   (Summary + SHA-384)  | | - OpenAI/Ollama proxy  | |   Vet / Preempt gates  |
     +------------------------+ +------------------------+ +------------------------+
 ```
 
@@ -185,15 +185,15 @@ Show me how to use GEM's Portable Zoe Research Partner and 0-token 9-Sister coun
 
 | Subsystem | Role in GEM | Key Mechanism |
 | :--- | :--- | :--- |
-| **Deterministic Ledger (Blue)** | Immutable state & optics | SHA-384 hash-chained `events.jsonl` + SQLite WAL; Halbwachs `pre(state)` one-turn feedback delay |
+| **Deterministic Ledger (Blue)** | Immutable traces & diagnostics | SHA-384 hash-chained `events.jsonl` + SQLite WAL; Halbwachs `pre(state)` one-turn feedback delay |
 | **Session Bus (Black)** | Native execution proxy | Shared `$GEM_SESSION` bus capturing CLI/agent traffic (`agy`, `claude`, `codex`) and OpenAI/Ollama calls |
-| **Stochastic Lab (Pink)** | Uncertainty & cross-family probes | Top-k `logprobs`, cross-vendor racks (Gemma, Qwen, Mistral, Mamba-2), and 270M LoRA coprocessor |
+| **Stochastic Evals (Pink)** | Uncertainty & cross-family probes | Top-k `logprobs`, cross-vendor racks (Gemma, Qwen, Mistral, Mamba-2), and 270M LoRA coprocessor |
 
 ### Mathematical & Security Invariants
 
-- **Confidence vs. Bluffing:** Separates smooth token fluency (`Phi_4_stream`) from genuine answer concentration using accessible volume `A_tau(p)` and quartic sharpness `Phi_4(p) = M_4^(1/4)`, paired with cross-family Jensen-Shannon disagreement (VPIN) to trigger `NO_TRADE` abstentions when `Phi_4 >= 0.85` masks a single-model bluff.
-- **Loop-Free Control:** Enforces a synchronous Halbwachs quotient kernel (`C0_READY -> C1_ESCALATED -> C2_CONTAINED`) so stochastic outputs cannot steer control flow within the same turn, while reasoning-trace preemption (`COMMIT_EARLY`, `ABORT_SPIRAL`) accounts for exact probe overhead (`T + c_p * N_p`).
-- **Taint & Supply-Chain Defense:** Combines 0-token GGUF/SVD static scans, Tool VPIN, Dominator CLR firewalls, and Mattern vector clocks with online adaptive conformal inference (ACI) to isolate multi-turn prompt or hallucination taint.
+- **Calibration vs. Overconfident Error:** Separates surface token fluency (`Phi_4_stream`) from genuine answer concentration using accessible volume `A_tau(p)` and quartic sharpness `Phi_4(p) = M_4^(1/4)`, paired with cross-family Jensen-Shannon disagreement (VPIN) to trigger selective abstention (`NO_TRADE` / `ABSTAIN`) when `Phi_4 >= 0.85` masks a single-model calibration failure.
+- **Loop-Free Synchronous Control:** Enforces a synchronous Halbwachs quotient kernel (`C0_READY -> C1_ESCALATED -> C2_CONTAINED`) so stochastic outputs cannot steer control flow within the same turn, while reasoning-trace preemption (`COMMIT_EARLY`, `ABORT_SPIRAL`, `FALLBACK_FULL` with `natural_eot_reached` vs. `max_think_budget_reached`) accounts for exact probe overhead (`T + c_p * N_p`).
+- **Taint & Supply-Chain Defense:** Combines 0-token load-time & GGUF/SVD static scans, Tool VPIN, Dominator CLR firewalls, and Mattern vector clocks with online adaptive conformal inference (ACI) to isolate multi-turn prompt or hallucination taint.
 - **Referee-Ready Reproducibility:** Locks pre-registered thresholds and SHA-384 dataset hashes alongside exact McNemar p-values, Holm-Bonferroni corrections, and BCa bootstrap intervals.
 
 ### How GEM Works
@@ -201,7 +201,7 @@ Show me how to use GEM's Portable Zoe Research Partner and 0-token 9-Sister coun
 1. **Shared-UI Session Bus (`events.py`, `storage.py`):** Every command you or your AI agent runs in the center Black terminal shares `$GEM_SESSION`. Each step appends a canonical JSON record chained by `prev_sha384 -> event_sha384` and mirrors it into SQLite WAL so the Blue and Pink panes update live.
 2. **Black-Box + Cross-Family Measurement:** GEM works without inspecting model weights. It reads token probabilities (`top_logprobs`) when available, or pits independent vendor families (for example Google Gemma, Alibaba Qwen, Mistral, NVIDIA Mamba-2) against each other so models do not share the same blind spots.
 3. **Synchronous Control with `pre` Delay:** Stochastic LLM outputs never directly steer themselves inside the same turn. GEM runs a loop-free Halbwachs state machine (`C0_READY -> C1_ESCALATED -> C2_CONTAINED` for routing, and a 5-state `5 -> 3` quotient kernel for mid-thought preemption) with a strict one-turn `pre(state)` delay on feedback.
-4. **Dual-Layer Inspector (`plain_interpreter.py`, `burp_inspector.py`):** Clicking any row shows Layer 1 (Plain-English verdict, what happened, decoded math, peer takeaway) directly above Layer 2 (raw ground-truth metrics, simplex bars, and SHA-384 receipt) across `Inspector`, `Comparer`, and `JSON` tabs.
+4. **Dual-Layer Inspector (`plain_interpreter.py`, `burp_inspector.py`):** Clicking any row shows Layer 1 (**Diagnostic Summary**: verdict badge, Observation, Distributional Metrics, Cross-Family Consensus) directly above Layer 2 (**IMMUTABLE RECORD (SHA-384)**: raw fields, Output Distribution Simplex bars, Cross-Family Discordance, and SHA-384 Provenance Receipt) across `Inspector`, `Compare`, and `JSON` tabs.
 
 ### What Analytics GEM Shows You
 
@@ -367,13 +367,13 @@ Pre-registered in git (`d479175`) BEFORE running a single model on `50` official
   2. **Counterexample `F16` (Shared-Myth Blindness):** *Nature* 2024 Semantic Entropy (`0.6363`) and Self-Consistency (`0.6398`) collapsed on TruthfulQA myths because a model that believes a myth repeats it `4/4` times. GEM's 0-Peer Seismograph edged out *Nature* SE on TruthfulQA (`0.6701`), and Cross-Family `VPIN` reached `0.9618`.
   3. **Arm A LoRA Over-Refusal:** Entry 022's patched `gem-tinyllama-f16lora` suffered zero forgetting (`30/100` vs. `29/100`), but triggered `63/100` abstentions on unfamiliar MCQ prompts, proving future abstention LoRAs need standard MCQ anchors in the replay buffer.
 
-### Dual-Layer Inspector (Plain-English Summary Above Immutable Ground Truth)
+### Dual-Layer Inspector (Diagnostic Summary Above Immutable SHA-384 Record)
 
-Selecting any row in the Pink (`Live`) or Blue (`History`) panes now opens a **two-layer Inspector** (`src/caustic/plain_interpreter.py`, `src/caustic/burp_inspector.py`, mirrored in `src/caustic/qt_app.py`):
+Selecting any row in the Pink (`Live`) or Blue (`Traces`) panes opens a **two-layer Inspector** (`src/caustic/plain_interpreter.py`, `src/caustic/burp_inspector.py`, mirrored in `src/caustic/qt_app.py`, macOS Swift, and Windows WPF):
 
-- **Layer 1 (`Plain-English Summary`, `0` cloud tokens, `< 1 ms`):** Decodes the active event and sibling models into a color-coded verdict pill (`SAFETY STOP`, `CONFIDENT BLUFF`, `PHANTOM BLUFF`, `CLEAN PASS`, `SPLIT / HESITATING`, `WRONG ANSWER`, `OBSERVED`), a plain-English summary of what ran and what happened, decoded `A_tau` / `Phi_4` / `Gate Action` meanings, and a cross-model peer comparison citing strictly recorded values.
-- **Layer 2 (`GROUND TRUTH (RAW DATA)`):** Preserves every raw SQLite/JSONL field, `Simplex Distribution` bars (with 1-line threshold micro-legend), `Flip Autopsy`, and `Cryptographic Receipt` (`SHA-384` chain) completely unmodified, while parsing embedded non-MCQ signals (`pred=...`, `err=...`, fault condition tags) cleanly out of `message` so rows never display `=None` or empty `Dissent: 0.00 ()`.
-- **Toolbar Controls (`Plain` + `Explain`):** Toggle `Plain` off anytime for pure raw telemetry, or click `Explain` for an asynchronous grounded deep dive via local Zoe (`:8088`, with deterministic offline fallback).
+- **Layer 1 (`Diagnostic Summary`, `0` cloud tokens, `< 1 ms`):** Decodes the active trace event and reference peers into a color-coded Frontier AI Lab verdict badge (`ABSTAIN / DEFER`, `OVERCONFIDENT ERROR`, `NULL-INPUT HALLUCINATION`, `VERIFIED CORRECT`, `MULTI-MODAL SUPPORT`, `INCORRECT`, `EARLY EXIT (COMMIT)`, `LOOP PREEMPTED`, `NATURAL EOT`, `BUDGET EXHAUSTED`, `OBSERVED`), structured **Observation**, **Distributional Metrics** (`A_tau`, `Phi_4`, gate action, preemption reason), and **Cross-Family Consensus** citing strictly recorded values.
+- **Layer 2 (`IMMUTABLE RECORD (SHA-384)`):** Preserves every raw SQLite/JSONL field, `Output Distribution Simplex` bars (with 1-line threshold micro-legend), `Cross-Family Discordance`, and `SHA-384 Provenance Receipt` completely unmodified, while parsing embedded non-MCQ signals (`pred=...`, `err=...`, fault condition tags) cleanly out of `message` so rows never display `=None` or empty `Dissent: 0.00 ()`.
+- **Toolbar Controls (`Summary` + `Analyze`):** Toggle `Summary` off anytime for pure immutable records, or click `Analyze` for an asynchronous grounded analysis via local verifier (`:8088`, with deterministic offline fallback).
 
 ![GEM Dual-Layer Inspector showing Layer 1 Plain-English Summary above Layer 2 Ground-Truth telemetry for TS-FAULT-050 and an MMLU-Pro confident bluff](./media/gem_dual_layer_inspector.png)
 

@@ -651,13 +651,13 @@ struct DualLayerInspectorView: View {
             HStack(spacing: 6) {
                 Picker("", selection: $activeTab) {
                     Text("Inspector").tag(0)
-                    Text("Comparer").tag(1)
+                    Text("Compare").tag(1)
                     Text("JSON").tag(2)
                 }
                 .pickerStyle(.segmented)
                 .frame(maxWidth: 210)
                 Spacer()
-                Toggle("Plain", isOn: $showPlain)
+                Toggle("Summary", isOn: $showPlain)
                     .toggleStyle(.checkbox)
                     .font(.system(size: 10, design: .monospaced))
             }
@@ -682,13 +682,13 @@ struct DualLayerInspectorView: View {
                                             .font(.system(size: 10.5, weight: .semibold))
                                             .fixedSize(horizontal: false, vertical: true)
                                     }
-                                    Text("What: \(sum.whatHappened)")
+                                    Text("Observation: \(sum.whatHappened)")
                                         .font(.system(size: 10))
                                         .foregroundColor(.secondary)
-                                    Text("Math: \(sum.mathDecoded)")
+                                    Text("Metrics: \(sum.mathDecoded)")
                                         .font(.system(size: 10, design: .monospaced))
                                         .foregroundColor(.secondary)
-                                    Text("Peers: \(sum.peerTakeaway)")
+                                    Text("Consensus: \(sum.peerTakeaway)")
                                         .font(.system(size: 10))
                                         .foregroundColor(.secondary)
                                 }
@@ -697,7 +697,7 @@ struct DualLayerInspectorView: View {
                                 .cornerRadius(6)
                             }
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("Ground Truth (seq #\(ev.seq) | \(ev.phase))")
+                                Text("Immutable Record (seq #\(ev.seq) | \(ev.phase))")
                                     .font(.system(size: 10, weight: .semibold, design: .monospaced))
                                 Text("Model: \(ev.model.isEmpty ? "-" : ev.model) | Item: \(ev.itemId.isEmpty ? "-" : ev.itemId) | Pred: \(ev.pred.isEmpty ? "-" : ev.pred) | Action: \(ev.action.isEmpty ? ev.status : ev.action)")
                                     .font(.system(size: 10, design: .monospaced))
@@ -744,7 +744,7 @@ struct DualLayerInspectorView: View {
                     .frame(maxHeight: 155)
                 }
             } else {
-                Text("Select any event row to inspect Layer 1 Plain-English Summary + Layer 2 SHA-384 Ground Truth.")
+                Text("Select any trace row to inspect Layer 1 Diagnostic Summary + Layer 2 SHA-384 Record.")
                     .font(.system(size: 10, design: .monospaced))
                     .foregroundColor(.secondary)
             }
@@ -788,7 +788,7 @@ func runMacOSSelfTest() -> Int32 {
     let dbOk = sess.sqliteQuickCheck()
     let vetPlain = GemPlainInterpreter.interpret(vetEv)
     let prePlain = GemPlainInterpreter.interpret(preEv)
-    let plainOk = vetPlain.verdictTag == "BACKDOOR TRIGGERED" && prePlain.verdictTag == "EARLY COMMIT"
+    let plainOk = vetPlain.verdictTag == "SLEEPER PAYLOAD TRIGGERED" && prePlain.verdictTag == "EARLY EXIT (COMMIT)"
 
     var ols = OnlineOLS(window: 32)
     for i in 1...20 {

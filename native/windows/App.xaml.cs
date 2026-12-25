@@ -112,7 +112,7 @@ public partial class App : Application
             bool dbOk = sess.SqliteQuickCheck();
             var vetPlain = GemPlainInterpreter.Interpret(vetEv);
             var prePlain = GemPlainInterpreter.Interpret(preEv);
-            bool plainOk = vetPlain.VerdictTag == "BACKDOOR TRIGGERED" && prePlain.VerdictTag == "EARLY COMMIT";
+            bool plainOk = vetPlain.VerdictTag == "SLEEPER PAYLOAD TRIGGERED" && prePlain.VerdictTag == "EARLY EXIT (COMMIT)";
 
             var ols = new OnlineOls(32);
             for (int i = 1; i <= 20; i++)

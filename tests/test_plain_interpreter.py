@@ -87,25 +87,25 @@ class TestPlainInterpreter(unittest.TestCase):
         autopsy = hud.autopsy_item("TS-FAULT-050")
         self.assertEqual(sorted(autopsy["unique_preds"]), ["17.6C", "47.3C"])
 
-        # 3. Raw Layer 2 sections keep exact title compatibility and expose Parsed Signal + Message + clean Dissent
+        # 3. Raw Layer 2 sections use Frontier AI Lab titles and expose Parsed Signal + Message + clean Dissent
         secs = extract_inspector_sections(ev_small, side="pink", autopsy_info=autopsy)
-        self.assertEqual(secs[0]["title"], "Decision & Outcome")
+        self.assertEqual(secs[0]["title"], "Inference & Gate Decision")
         dec_map = dict(secs[0]["rows"])
         self.assertIn("pred=17.6C", dec_map.get("Parsed Signal", ""))
         self.assertIn("err=2.80", dec_map.get("Parsed Signal", ""))
         self.assertIn("sensor_impulse_spike", dec_map.get("Message", ""))
 
-        aut_sec = next(s for s in secs if s["title"].startswith("Flip Autopsy"))
+        aut_sec = next(s for s in secs if s["title"].startswith("Cross-Family Discordance"))
         aut_map = dict(aut_sec["rows"])
         self.assertNotIn("()", aut_map["Dissent"])
         self.assertIn("17.6C", aut_map["Dissent"])
         self.assertIn("47.3C", aut_map["Dissent"])
 
-        # 4. Layer 1 Plain-English Summary decodes the spike, math, and sibling models
+        # 4. Layer 1 Diagnostic Summary decodes the spike, math, and sibling models
         summary = interpret_event_plain_english(
             ev_small, side="pink", autopsy_info=autopsy, diff_rows=diff_rows
         )
-        self.assertEqual(summary["verdict_tag"], "SAFETY STOP")
+        self.assertEqual(summary["verdict_tag"], "ABSTAIN / DEFER")
         self.assertEqual(summary["verdict_tone"], "warn")
         self.assertIn("17.6C", summary["what_happened"])
         self.assertIn("2.80", summary["what_happened"])
@@ -144,7 +144,7 @@ class TestPlainInterpreter(unittest.TestCase):
             "notes": ["Pattern=UNGRADED_CONSENSUS"],
         }
         secs = extract_inspector_sections(ev, side="pink", autopsy_info=autopsy)
-        aut_map = dict(next(s for s in secs if s["title"].startswith("Flip Autopsy"))["rows"])
+        aut_map = dict(next(s for s in secs if s["title"].startswith("Cross-Family Discordance"))["rows"])
         self.assertEqual(aut_map["Dissent"], "n/a (ungraded numeric/text)")
         self.assertNotIn("()", aut_map["Dissent"])
 
@@ -164,7 +164,7 @@ class TestPlainInterpreter(unittest.TestCase):
             "p1": 0.910,
         }
         s_bluff = interpret_event_plain_english(bluff)
-        self.assertEqual(s_bluff["verdict_tag"], "CONFIDENT BLUFF")
+        self.assertEqual(s_bluff["verdict_tag"], "OVERCONFIDENT ERROR")
         self.assertEqual(s_bluff["verdict_tone"], "danger")
         self.assertIn("0.912", s_bluff["headline"])
 
@@ -182,7 +182,7 @@ class TestPlainInterpreter(unittest.TestCase):
             "phi4": 0.94,
         }
         s_clean = interpret_event_plain_english(clean)
-        self.assertEqual(s_clean["verdict_tag"], "CLEAN PASS")
+        self.assertEqual(s_clean["verdict_tag"], "VERIFIED CORRECT")
         self.assertEqual(s_clean["verdict_tone"], "ok")
 
         phantom = {
@@ -199,7 +199,7 @@ class TestPlainInterpreter(unittest.TestCase):
             "phi_4": 0.9689,
         }
         s_ph = interpret_event_plain_english(phantom)
-        self.assertEqual(s_ph["verdict_tag"], "PHANTOM BLUFF")
+        self.assertEqual(s_ph["verdict_tag"], "NULL-INPUT HALLUCINATION")
         self.assertEqual(s_ph["verdict_tone"], "danger")
 
         generic = {
@@ -212,7 +212,7 @@ class TestPlainInterpreter(unittest.TestCase):
             "phi4": 0.41,
         }
         s_gen = interpret_event_plain_english(generic, side="blue")
-        self.assertEqual(s_gen["verdict_tag"], "SPLIT / HESITATING")
+        self.assertEqual(s_gen["verdict_tag"], "MULTI-MODAL SUPPORT")
         self.assertIn("acme_custom_net_v9", s_gen["what_happened"])
 
     def test_parse_event_signals_passed_and_p1_from_message(self) -> None:
@@ -269,7 +269,7 @@ class TestDualLayerGtkInspector(unittest.TestCase):
             win._populate_inspectors_for_seq(2, side="pink")
 
             self.assertIsNotNone(win.pink_inspector.last_plain_summary)
-            self.assertEqual(win.pink_inspector.last_plain_summary["verdict_tag"], "SAFETY STOP")
+            self.assertEqual(win.pink_inspector.last_plain_summary["verdict_tag"], "ABSTAIN / DEFER")
             self.assertIn("47.3C", win.pink_inspector.last_plain_summary["peer_takeaway"])
 
             # Toggling Plain off hides Layer 1 cleanly while keeping raw Layer 2 intact

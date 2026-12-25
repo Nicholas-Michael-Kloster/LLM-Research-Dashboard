@@ -313,7 +313,7 @@ def render_optics(cr: cairo.Context, w: float, h: float, state: Mapping[str, Any
         cr.set_source(glow)
         cr.arc(focus_x, src_y, 8 + 34 * conc, 0, 2 * math.pi)
         cr.fill()
-    _text(cr, 6, 13, "refraction / caustic focus", 10, MUTED)
+    _text(cr, 6, 13, "output distribution concentration", 10, MUTED)
     ta = st.get("a_tau")
     p4 = st.get("phi4")
     head = f"A_tau={ta if ta is not None else 'n/a'}  Phi_4={('%.3f' % p4) if isinstance(p4, (int, float)) else 'n/a'}"
@@ -322,7 +322,7 @@ def render_optics(cr: cairo.Context, w: float, h: float, state: Mapping[str, Any
     # Region 2: ranked probability bars with the BandpassSlate corridor
     top = ray_h + 10
     bars_h = h * 0.30
-    _text(cr, 6, top + 4, "probability simplex  (tau_min / tau_max corridor)", 10, MUTED)
+    _text(cr, 6, top + 4, "probability simplex  (tau_min / tau_max support)", 10, MUTED)
     base_y = top + bars_h
     lo, hi = float(st["tau_min"]), float(st["tau_max"])
     cr.set_source_rgba(*AMBER, 0.12)
@@ -341,7 +341,7 @@ def render_optics(cr: cairo.Context, w: float, h: float, state: Mapping[str, Any
             _text(cr, x + 2, base_y + 11, name[:8], 9, INK)
             _text(cr, x + 2, base_y - bh - 3, f"{p:.2f}", 9, MUTED)
     else:
-        _text(cr, 10, base_y - bars_h * 0.4, "waiting for scout distributions", 10, MUTED)
+        _text(cr, 10, base_y - bars_h * 0.4, "awaiting output distribution probes", 10, MUTED)
     cr.set_source_rgba(*AMBER, 0.8)
     cr.set_dash([4, 3])
     for tv in (lo, hi):
@@ -408,7 +408,7 @@ def render_halbwachs(cr: cairo.Context, w: float, h: float, state: Mapping[str, 
     if w <= 8 or h <= 8:
         return
     _set_scale(w, st.get("font_scale", 1.0))
-    _text(cr, w / 2, 16, "Halbwachs reduced automaton  6 -> 3", 12, INK, mono=False, center=True)
+    _text(cr, w / 2, 16, "Synchronous Mealy Controller  6 -> 3 quotient", 12, INK, mono=False, center=True)
     # dashed verification wrapper P'
     cr.set_source_rgb(*INK)
     cr.set_line_width(1.0)
@@ -553,10 +553,10 @@ def render_flip_radar(
     n_ok = sum(1 for c in cells if c.get("status") == "agree_ok")
     n_flip = sum(1 for c in cells if c.get("status") == "flipped")
     n_miss = sum(1 for c in cells if c.get("status") == "all_miss")
-    _text(cr, 14, 18, f"Flip Radar ({n} items: {n_ok} ok, {n_flip} flip, {n_miss} miss)", 11, INK, mono=False)
+    _text(cr, 14, 18, f"Cross-Model Discordance Matrix ({n} items: {n_ok} ok, {n_flip} discordant, {n_miss} miss)", 11, INK, mono=False)
 
     if n == 0:
-        _text(cr, 14, h * 0.55, "no indexed item_ids yet (click cells to open Item Diff + Autopsy)", 9, MUTED)
+        _text(cr, 14, h * 0.55, "no indexed item_ids yet (click cells for cross-model diff + discordance analysis)", 9, MUTED)
         return
 
     cols, _rows, x0, y0, cell, gap = _radar_grid_geometry(w, h, n)
@@ -598,7 +598,7 @@ def render_flip_radar(
         if glyph and cell >= 12.0:
             _text(cr, cx + cell * 0.5, cy + cell * 0.78, glyph, max(7.0, min(10.0, cell * 0.65)), BG if st_kind != "agree_ok" else INK, center=True)
 
-    sel_txt = f"selected={selected_item_id}" if selected_item_id else "click any cell -> Side-by-Side Diff + 0-token Autopsy"
+    sel_txt = f"selected={selected_item_id}" if selected_item_id else "click any cell -> cross-model diff + 0-token discordance analysis"
     _text(cr, 14, h - 6, sel_txt, 8.5, MUTED)
 
 
