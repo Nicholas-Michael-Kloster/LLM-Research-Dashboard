@@ -528,11 +528,16 @@ class TerminalPane(Gtk.Box):
 
         lay_item = Gtk.MenuItem(label="Layout")
         lsub = Gtk.Menu()
-        for lbl, key in (("3-Column Symmetric", "3col"), ("2-Column Blue / Pink", "2col")):
+        for lbl, key in (
+            ("CLI Left | BP Right (Default)", "bp_right"),
+            ("BP Left | CLI Right", "bp_left"),
+            ("3-Column Ultrawide (Blue | Black | Pink)", "3col"),
+            ("2-Column Blue / Pink (No CLI)", "2col"),
+        ):
             li = Gtk.MenuItem(label=lbl)
             li.connect("activate", lambda _w, k=key: self._on_apply_layout(k, True))
             lsub.append(li)
-        ro = Gtk.MenuItem(label="Reset Order (Blue | Black | Pink)")
+        ro = Gtk.MenuItem(label="Reset 3-Column Order (Blue | Black | Pink)")
         ro.connect("activate", lambda *_: self._on_reset_order())
         lsub.append(ro)
         lay_item.set_submenu(lsub)
@@ -542,9 +547,9 @@ class TerminalPane(Gtk.Box):
         tsub = Gtk.Menu()
         for lbl, cmd in (
             ("Run Offline Demo", "gem-dashboard demo"),
-            ("Check Certainty (Zoe Mode)", 'gem-dashboard observe --options \'{"A":0.55,"B":0.35,"C":0.08,"D":0.02}\' --tau 0.12'),
+            ("Distributional Gate Probe", 'gem-dashboard observe --options \'{"A":0.55,"B":0.35,"C":0.08,"D":0.02}\' --tau 0.12'),
             ("Taint Proxy Self-Test", "gem-dashboard proxy --self-test --session-taint"),
-            ("Verify Math Proofs", "gem-dashboard proofs"),
+            ("Verify Symbolic Proofs", "gem-dashboard proofs"),
         ):
             ti = Gtk.MenuItem(label=lbl)
             ti.connect("activate", lambda _w, c=cmd: self.run_in_active(c))

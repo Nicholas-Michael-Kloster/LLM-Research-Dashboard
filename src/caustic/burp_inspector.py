@@ -104,6 +104,21 @@ paned.vertical > separator:hover {
     opacity: 1.0;
     font-weight: 700;
 }
+.burp-tabbar-bp button.burp-tab-blue:checked {
+    border-bottom: 2px solid #3b82f6;
+    opacity: 1.0;
+    font-weight: 700;
+}
+.burp-tabbar-bp button.burp-tab-pink:checked {
+    border-bottom: 2px solid #ec4899;
+    opacity: 1.0;
+    font-weight: 700;
+}
+.burp-tab-sep {
+    min-width: 1px;
+    margin: 5px 6px;
+    background: alpha(@theme_fg_color, 0.16);
+}
 
 /* Clean segmented view switcher (Ubuntu libadwaita style) */
 .gem-segmented {
@@ -131,7 +146,8 @@ paned.vertical > separator:hover {
     opacity: 1.0;
     font-weight: 600;
 }
-.panel-pink .gem-segmented button:checked {
+.panel-pink .gem-segmented button:checked,
+.panel-bp .gem-segmented button:checked {
     background: alpha(#ec4899, 0.24);
     opacity: 1.0;
     font-weight: 600;
@@ -189,13 +205,19 @@ treeview.baobab-tree header button:hover {
     background: alpha(@theme_fg_color, 0.04);
 }
 .panel-blue treeview.baobab-tree:selected,
-.panel-blue treeview.baobab-tree:selected:focus {
+.panel-blue treeview.baobab-tree:selected:focus,
+.panel-bp treeview.blue-tree:selected,
+.panel-bp treeview.blue-tree:selected:focus {
     background: alpha(#3b82f6, 0.22);
     background-image: none;
     color: @theme_fg_color;
 }
 .panel-pink treeview.baobab-tree:selected,
-.panel-pink treeview.baobab-tree:selected:focus {
+.panel-pink treeview.baobab-tree:selected:focus,
+.panel-bp treeview.pink-tree:selected,
+.panel-bp treeview.pink-tree:selected:focus,
+.panel-bp treeview.baobab-tree:selected,
+.panel-bp treeview.baobab-tree:selected:focus {
     background: alpha(#ec4899, 0.22);
     background-image: none;
     color: @theme_fg_color;
@@ -355,37 +377,43 @@ treeview.baobab-tree:focus {
     opacity: 0.72;
 }
 
-/* Uniform control sizing across Blue and Pink */
+/* Uniform control sizing across Blue, Pink, and Unified BP */
 .panel-blue button,
 .panel-pink button,
+.panel-bp button,
 .panel-blue entry,
 .panel-pink entry,
+.panel-bp entry,
 .panel-blue combobox button,
-.panel-pink combobox button {
+.panel-pink combobox button,
+.panel-bp combobox button {
     min-height: 24px;
     min-width: 0;
     padding: 2px 8px;
 }
 .panel-blue .burp-tabbar button,
-.panel-pink .burp-tabbar button {
+.panel-pink .burp-tabbar button,
+.panel-bp .burp-tabbar button {
     padding: 4px 8px 3px 8px;
     min-height: 20px;
 }
 .panel-blue .burp-mini-btn,
-.panel-pink .burp-mini-btn {
+.panel-pink .burp-mini-btn,
+.panel-bp .burp-mini-btn {
     padding: 1px 5px;
     min-height: 19px;
     min-width: 0;
 }
 
-/* Strict per-column focus accents (zero Pink bleed inside Blue) */
+/* Strict per-column focus accents */
 .panel-blue *:focus {
     outline-style: solid;
     outline-width: 1px;
     outline-offset: 1px;
     outline-color: alpha(#3b82f6, 0.75);
 }
-.panel-pink *:focus {
+.panel-pink *:focus,
+.panel-bp *:focus {
     outline-style: solid;
     outline-width: 1px;
     outline-offset: 1px;
@@ -393,6 +421,7 @@ treeview.baobab-tree:focus {
 }
 .panel-blue .burp-filter-banner button:focus,
 .panel-pink .burp-filter-banner button:focus,
+.panel-bp .burp-filter-banner button:focus,
 .panel-center vte-terminal:focus {
     outline: none;
 }
@@ -761,7 +790,10 @@ class FlatTabStrip(Gtk.Box):
         self._syncing = False
         sc = self.get_style_context()
         sc.add_class("burp-tabbar")
-        sc.add_class("burp-tabbar-pink" if accent == "pink" else "burp-tabbar-blue")
+        if accent == "bp":
+            sc.add_class("burp-tabbar-bp")
+        else:
+            sc.add_class("burp-tabbar-pink" if accent == "pink" else "burp-tabbar-blue")
 
         self._tab_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
         self.pack_start(self._tab_box, True, True, 0)
@@ -771,10 +803,19 @@ class FlatTabStrip(Gtk.Box):
         self._group_leader: Gtk.RadioButton | None = None
         self.stack.connect("notify::visible-child-name", self._on_stack_changed)
 
-    def add_tab(self, name: str, title: str, widget: Gtk.Widget) -> Gtk.RadioButton:
+    def add_separator(self) -> None:
+        sep = Gtk.Box()
+        sep.get_style_context().add_class("burp-tab-sep")
+        self._tab_box.pack_start(sep, False, False, 0)
+
+    def add_tab(self, name: str, title: str, widget: Gtk.Widget, *, accent: str | None = None) -> Gtk.RadioButton:
         self.stack.add_titled(widget, name, title)
         btn = Gtk.RadioButton.new_with_label_from_widget(self._group_leader, title)
         btn.set_mode(False)
+        if accent == "blue":
+            btn.get_style_context().add_class("burp-tab-blue")
+        elif accent == "pink":
+            btn.get_style_context().add_class("burp-tab-pink")
         if self._group_leader is None:
             self._group_leader = btn
             btn.set_active(True)
@@ -782,6 +823,14 @@ class FlatTabStrip(Gtk.Box):
         self._tab_box.pack_start(btn, False, False, 0)
         self.buttons[name] = btn
         return btn
+
+    def attach_page(self, name: str, title: str, widget: Gtk.Widget) -> None:
+        """Re-attach a pre-registered page widget into this strip's Gtk.Stack without rebuilding tab buttons."""
+        parent = widget.get_parent()
+        if parent is not None and parent is not self.stack:
+            parent.remove(widget)
+        if widget.get_parent() is None:
+            self.stack.add_titled(widget, name, title)
 
     def set_active(self, name: str) -> None:
         if name in self.buttons:

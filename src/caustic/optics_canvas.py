@@ -267,12 +267,13 @@ def render_optics(cr: cairo.Context, w: float, h: float, state: Mapping[str, Any
     if w <= 8 or h <= 8:
         return
     _set_scale(w, st.get("font_scale", 1.0))
+    compact = h < 250 or w < 420
     ranked = _norm(st["simplex"])
     top1 = ranked[0][1] if ranked else 0.0
     conc = top1 if ranked else 0.0
 
     # Region 1: refraction rays converging onto a caustic focal envelope
-    ray_h = h * 0.46
+    ray_h = h * (0.35 if compact else 0.46)
     cr.set_source_rgba(1, 1, 1, 0.05)
     for i in range(1, 6):
         cr.move_to(0, ray_h * i / 6)
@@ -313,18 +314,18 @@ def render_optics(cr: cairo.Context, w: float, h: float, state: Mapping[str, Any
         cr.set_source(glow)
         cr.arc(focus_x, src_y, 8 + 34 * conc, 0, 2 * math.pi)
         cr.fill()
-    _text(cr, 6, 13, "output distribution concentration", 10, MUTED)
+    _text(cr, 6, 13, "optics focus" if w < 410 else "output distribution concentration", 10, MUTED)
     ta = st.get("a_tau")
     p4 = st.get("phi4")
     head = f"A_tau={ta if ta is not None else 'n/a'}  Phi_4={('%.3f' % p4) if isinstance(p4, (int, float)) else 'n/a'}"
     _text(cr, max(6.0, w - 6 - 7.0 * _FS * len(head)), 13, head, 10, BLUE)
 
     # Region 2: ranked probability bars with the BandpassSlate corridor
-    top = ray_h + 10
-    bars_h = h * 0.30
-    _text(cr, 6, top + 4, "probability simplex  (tau_min / tau_max support)", 10, MUTED)
+    top = ray_h + (6 if compact else 10)
+    bars_h = h * (0.28 if compact else 0.30)
+    _text(cr, 6, top + 4, "simplex (tau_min / tau_max)" if w < 410 else "probability simplex  (tau_min / tau_max support)", 9.5 if compact else 10, MUTED)
     base_y = top + bars_h
-    bar_span = bars_h * 0.68
+    bar_span = bars_h * (0.58 if compact else 0.68)
     lo, hi = float(st["tau_min"]), float(st["tau_max"])
     cr.set_source_rgba(*AMBER, 0.12)
     cr.rectangle(0, base_y - bar_span * min(1.0, hi), w, bar_span * (min(1.0, hi) - min(1.0, lo)))
@@ -354,8 +355,8 @@ def render_optics(cr: cairo.Context, w: float, h: float, state: Mapping[str, Any
     cr.set_dash([])
 
     # Region 3: A_tau trajectory sparkline + OLS regression trendline and VPIN gauge
-    ty = base_y + 24
-    th = max(12.0, h - ty - 22)
+    ty = base_y + (20 if compact else 24)
+    th = max(12.0, h - ty - (20 if compact else 22))
     traj = [float(v) for v in st["trajectory"]][-32:]
     ols_lbl = "A_tau trajectory"
     ols_fit = None
@@ -364,7 +365,7 @@ def render_optics(cr: cairo.Context, w: float, h: float, state: Mapping[str, Any
         for idx_t, val_t in enumerate(traj):
             ols_fit = reg.update(float(idx_t), val_t)
         ols_lbl = f"A_tau trajectory  OLS slope={ols_fit['slope']:+.2f} R2={ols_fit['r_squared']:.2f}"
-    _text(cr, 6, ty, ols_lbl, 10, MUTED)
+    _text(cr, 6, ty, ols_lbl, 9.5 if compact else 10, MUTED)
     if len(traj) >= 2:
         mx = max(max(traj), 1.0)
         cr.set_source_rgb(*BLUE)
@@ -388,15 +389,15 @@ def render_optics(cr: cairo.Context, w: float, h: float, state: Mapping[str, Any
         cr.set_source_rgb(*BLUE)
         cr.arc(w / 2, ty + th / 2, 3, 0, 2 * math.pi)
         cr.fill()
-    gy = h - 12
-    _text(cr, 6, gy - 3, "VPIN", 9, MUTED)
+    gy = h - (6 if compact else 12)
+    _text(cr, 6, gy - 2, "VPIN", 8.5 if compact else 9, MUTED)
     cr.set_source_rgba(1, 1, 1, 0.10)
-    cr.rectangle(40, gy - 10, w - 50, 9)
+    cr.rectangle(40, gy - 9, w - 50, 8)
     cr.fill()
     vp = st.get("vpin")
     if isinstance(vp, (int, float)):
         cr.set_source_rgb(*(PINK if vp > 0.5 else BLUE))
-        cr.rectangle(40, gy - 10, (w - 50) * max(0.0, min(1.0, float(vp))), 9)
+        cr.rectangle(40, gy - 9, (w - 50) * max(0.0, min(1.0, float(vp))), 8)
         cr.fill()
 
 
@@ -409,18 +410,30 @@ def render_halbwachs(cr: cairo.Context, w: float, h: float, state: Mapping[str, 
     if w <= 8 or h <= 8:
         return
     _set_scale(w, st.get("font_scale", 1.0))
-    _text(cr, w / 2, 16, "Synchronous Mealy Controller  6 -> 3 quotient", 12, INK, mono=False, center=True)
+    compact = h < 250 or w < 420
+    _text(
+        cr,
+        w / 2,
+        14 if compact else 16,
+        "Synchronous Mealy Controller  6 -> 3" if compact else "Synchronous Mealy Controller  6 -> 3 quotient",
+        11 if compact else 12,
+        INK,
+        mono=False,
+        center=True,
+    )
     # dashed verification wrapper P'
+    box_y = 20.0 if compact else 26.0
+    box_h = h * (0.55 if compact else 0.60)
     cr.set_source_rgb(*INK)
     cr.set_line_width(1.0)
     cr.new_path()
     cr.set_dash([6, 4])
-    cr.rectangle(10, 26, w - 20, h * 0.60)
+    cr.rectangle(10, box_y, w - 20, box_h)
     cr.stroke()
     cr.set_dash([])
-    _text(cr, 16, 40, "P'", 11, INK, mono=False)
-    r = min(34.0, (w - 40) / 8.0, h * 0.16)
-    cy = 26 + h * 0.34
+    _text(cr, 16, box_y + 13, "P'", 10 if compact else 11, INK, mono=False)
+    r = min(19.0 if compact else 34.0, (w - 40) / 8.5, box_h * 0.22)
+    cy = box_y + box_h * (0.43 if compact else 0.50)
     xs = [w * 0.20, w * 0.50, w * 0.80]
     for name, x in zip(QUOTIENT_STATES, xs):
         active = name == st["halbwachs"]
@@ -434,18 +447,20 @@ def render_halbwachs(cr: cairo.Context, w: float, h: float, state: Mapping[str, 
         cr.set_line_width(1.1)
         cr.arc(x, cy, r, 0, 2 * math.pi)
         cr.stroke()
-        _text(cr, x, cy + 3, name.split("_")[0], 11, (0.05, 0.05, 0.07) if active else INK, center=True)
-        _text(cr, x, cy + r + 14, name.split("_", 1)[1].lower(), 9, MUTED, center=True)
+        _text(cr, x, cy + 3, name.split("_")[0], 10 if compact else 11, (0.05, 0.05, 0.07) if active else INK, center=True)
+        _text(cr, x, cy + r + (11 if compact else 14), name.split("_", 1)[1].lower(), 8 if compact else 9, MUTED, center=True)
         # self-loop on top
         cr.new_path()
         cr.set_source_rgb(*INK)
         cr.set_line_width(0.9)
-        cr.arc(x, cy - r - 8, 8, 0.15 * math.pi, 0.85 * math.pi + math.pi)
+        loop_r = 6 if compact else 8
+        cr.arc(x, cy - r - loop_r, loop_r, 0.15 * math.pi, 0.85 * math.pi + math.pi)
         cr.stroke()
     arrows = [(0, 1, "cont? / ESC!"), (1, 2, "taint? / CONT!"), (2, 0, "reset? / RDY!")]
+    curve_drop = min(24.0 if compact else 34.0, max(14.0, (box_y + box_h) - (cy + r) - 10.0))
     for a, b, label in arrows:
         x1, x2 = xs[a], xs[b]
-        yoff = -6 if a < b else 22
+        yoff = -5 if a < b else 18
         cr.new_path()
         cr.set_source_rgb(*INK)
         cr.set_line_width(0.9)
@@ -458,36 +473,40 @@ def render_halbwachs(cr: cairo.Context, w: float, h: float, state: Mapping[str, 
             cr.rel_line_to(0, 6)
             cr.close_path()
             cr.fill()
-            _text(cr, (x1 + x2) / 2, cy + yoff - 8, label, 8, MUTED, center=True)
+            _text(cr, (x1 + x2) / 2, cy + yoff - 7, label, 7.5 if compact else 8, MUTED, center=True)
         else:
             cr.new_path()
             cr.move_to(x1 - r, cy + r)
-            cr.curve_to(x1 - r, cy + r + 34, x2 + r, cy + r + 34, x2 + r, cy + r)
+            cr.curve_to(x1 - r, cy + r + curve_drop, x2 + r, cy + r + curve_drop, x2 + r, cy + r)
             cr.stroke()
-            _text(cr, (x1 + x2) / 2, cy + r + 40, label, 8, MUTED, center=True)
-    # settled self-loop label under C0
-    _text(cr, xs[0], cy - r - 20, "settled? / NO_TRADE!", 8, MUTED, center=True)
+            _text(cr, (x1 + x2) / 2, min(box_y + box_h - 4, cy + r + curve_drop + 4), label, 7.5 if compact else 8, MUTED, center=True)
+    # settled self-loop label above C0
+    _text(cr, xs[0], max(box_y + 11, cy - r - (15 if compact else 20)), "settled? / NO_TRADE!", 7.5 if compact else 8, MUTED, center=True)
     # observers
-    oy = 26 + h * 0.60 + 14
-    _text(cr, 14, oy + 4, "past-time observers", 10, MUTED, mono=False)
+    oy = box_y + box_h + (10 if compact else 14)
+    _text(cr, 14, oy + 2, "past-time observers", 9 if compact else 10, MUTED, mono=False)
     passed, total = int(st["observers_passed"]), int(st["observers_total"])
     n_pills = max(1, min(len(OBSERVERS), total))
     pill_w = (w - 24) / float(n_pills)
+    pill_h = 16.0 if compact else 20.0
+    pill_y = oy + (7 if compact else 12)
+    short_obs = ("O1 NoTaint", "O2 NoTrade", "O3 Bound", "O4 Pre")
     for i, name in enumerate(OBSERVERS[:n_pills]):
         x = 12 + i * pill_w
         ok = i < passed or passed >= total
         cr.new_path()
         cr.set_source_rgba(*(BLUE if ok else AMBER), 0.22)
-        cr.rectangle(x, oy + 12, pill_w - 6, 20)
+        cr.rectangle(x, pill_y, pill_w - 6, pill_h)
         cr.fill()
         cr.new_path()
         cr.set_source_rgb(*(BLUE if ok else AMBER))
         cr.set_line_width(0.8)
-        cr.rectangle(x, oy + 12, pill_w - 6, 20)
+        cr.rectangle(x, pill_y, pill_w - 6, pill_h)
         cr.stroke()
-        _text(cr, x + 4, oy + 26, name, 8, INK)
+        lbl = short_obs[i] if (pill_w < 105 and i < len(short_obs)) else name
+        _text(cr, x + 4, pill_y + (11.5 if compact else 14), lbl, 7.5 if compact else 8, INK)
     last = st.get("last_input")
-    _text(cr, 14, h - 8, f"state={st['halbwachs']}  last_input={last if last else 'n/a'}", 9, MUTED)
+    _text(cr, 14, h - 5, f"state={st['halbwachs']}  last_input={last if last else 'n/a'}", 8.5 if compact else 9, MUTED)
 
 
 def _radar_grid_geometry(width: float, height: float, n: int) -> tuple[int, int, float, float, float, float]:

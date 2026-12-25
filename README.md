@@ -159,26 +159,26 @@ Show me how to use GEM's Portable Zoe Research Partner and 0-token 9-Sister coun
 
 ## Architecture and symbols
 
-**GEM (Graphics Environment Manager, `LLM-Research-Dashboard`)** is a local three-column inference workbench that separates calibrated knowledge from overconfident errors, enforces deterministic synchronous safety gates around stochastic models, and records every event in a SHA-384 hash-chained SQLite ledger.
+**GEM (Graphics Environment Manager, `LLM-Research-Dashboard`)** is a local inference workbench that pairs a full-height native terminal on the left with an **All-In-One Oscilloscope Instrument** on the right (`CLI Left | Live Instrument Right`, default) and a 1-click header toggle to `Instrument Left | CLI Right` or `3-Column Ultrawide` (`Blue | Black | Pink`). It separates calibrated knowledge from overconfident errors, enforces deterministic synchronous safety gates around stochastic models, and records every event in a SHA-384 hash-chained SQLite ledger.
 
 ```text
                             SHARED $GEM_SESSION BUS
                     (events.jsonl SHA-384 chain + SQLite WAL)
                                        ^
-            +--------------------------+--------------------------+
-            |                          |                          |
-    +-------+----------------+ +-------+----------------+ +-------+----------------+
-    | BLUE COLUMN            | | BLACK COLUMN           | | PINK COLUMN            |
-    | Deterministic Ledger   | | Native Terminal & CLI  | | Stochastic Stream/Eval |
-    +------------------------+ +------------------------+ +------------------------+
-    | - Trace ledger & tree  | | - Your shell + AI agent| | - Live tokens/logprobs |
-    | - Diagnostics canvas:  | |   (agy, claude, codex) | | - Multi-vendor Model   |
-    |   A_tau, Phi_4, OLS    | | - Zero new commands to | |   Rack (Ollama/API/    |
-    | - Synchronous Mealy    | |   learn; tools stream  | |   GGUF)                |
-    |   controller (pre)     | |   automatically into   | | - 270M LoRA Coprocessor|
-    | - Dual-Layer Inspector | |   Blue & Pink panes    | | - Evals / Supply-Chain |
-    |   (Summary + SHA-384)  | | - OpenAI/Ollama proxy  | |   Vet / Preempt gates  |
-    +------------------------+ +------------------------+ +------------------------+
+             +-------------------------+-------------------------+
+             |                                                   |
+   +---------+----------------+     +----------------------------+---------------------+
+   | CLI (Left ~44%)          |     | ALL-IN-ONE INSTRUMENT (Right ~56%)               |
+   | Native Terminal & Proxy  |     | Rule-of-3 Tabs: Live | Evals | Models            |
+   +--------------------------+     +--------------------------------------------------+
+   | - Multi-tab shell + AI   |     | TOP: Live Side-by-Side Oscilloscope (toggleable) |
+   |   agents (agy, claude,   |     |   [Distributional Optics]  [Halbwachs 6->3 + O4] |
+   |   codex, garak)          |     | MID: Unified Table (4 Lenses over same session)  |
+   | - Zero new commands;     |     |   By Model | All Events | Discordance | Score    |
+   |   tools stream live via  |     | BOT: Single Dual-Layer Inspector                 |
+   |   $GEM_SESSION           |     |   Diagnostic Summary + Immutable SHA-384 Record  |
+   | - OpenAI/Ollama proxy    |     | (Click centered 3-bar icon for BP|CLI or 3-Col)  |
+   +--------------------------+     +--------------------------------------------------+
 ```
 
 ### Core Architectural Pillars
@@ -205,16 +205,16 @@ Show me how to use GEM's Portable Zoe Research Partner and 0-token 9-Sister coun
 
 ### What Analytics GEM Shows You
 
-1. **Live Probability & Confidence Optics (`optics_canvas.py`, `gem-dashboard observe`, `sweep`):**
-   - `A_tau(p)` (Accessible Volume): Count of candidate answers clearing probability floor `tau` (`0` = confidence collapse, `1` = single clear winner, `>= 2` = split/hesitating).
+1. **Live Distributional Geometry (`optics_canvas.py`, `gem-dashboard observe`, `sweep`):**
+   - `A_tau(p)` (Accessible Volume): Count of candidate answers clearing probability floor `tau` (`0` = confidence collapse, `1` = single clear winner, `>= 2` = multi-modal support / high epistemic ambiguity).
    - `Phi_4(p)` (Quartic Sharpness `M_4^(1/4)`): How sharply probability mass concentrates on the top answer vs. smearing across runners-up.
-   - Simplex Bars & Entropy: Top-k probability bars, Shannon entropy `H`, and bandpass metric `K_band`.
+   - Output Distribution Simplex & Entropy: Top-k probability bars, Shannon entropy `H`, and bandpass metric `K_band`.
    - Rolling Online OLS: Live slope and `R^2` trendline of `A_tau` / `Phi_4` across turns, plus zero-cost offline `tau` sensitivity sweeps over saved sessions.
-2. **Multi-Model Disagreement & Hallucination Forensics (`live_hud.py`, `research_tools.py`, `hud`, `seismograph`, `claims`, `shootout`):**
-   - Cross-Family VPIN: Jensen-Shannon disagreement across unrelated model families, flagging confident single-model bluffs (`Phi_4 >= 0.85` on a wrong answer) and triggering `NO_TRADE` abstention or upward steering.
-   - Live Scoreboard HUD: Real-time per-model accuracy, silent `NO_TRADE` rate, abstentions, confident bluffs, and `wins:losses` flip counts.
-   - Clickable Flip Radar & 0-Token Flip Autopsy: Isolates exact items where models disagreed or flipped (`0 -> 1` rescues vs. `1 -> 0` regressions) and compares arms side-by-side.
-   - 0-Peer Hallucination Seismograph & Stereo Claims: Shakes a single model across `K` stochastic runs to detect novel-token fracture without peers (`seismograph`), and audits individual factual claims/citations across 3 families to catch fabricated theorems (`claims`).
+2. **Cross-Family Discordance & Hallucination Forensics (`live_hud.py`, `research_tools.py`, `hud`, `seismograph`, `claims`, `shootout`):**
+   - Cross-Family VPIN: Jensen-Shannon disagreement across unrelated model families, flagging single-model overconfident errors (`Phi_4 >= 0.85` on an incorrect answer) and triggering selective abstention (`NO_TRADE` / `ABSTAIN`) or upward steering.
+   - Live Scoreboard HUD: Real-time per-model accuracy, silent `NO_TRADE` rate, abstentions, overconfident errors, and `wins:losses` McNemar discordant pair counts.
+   - Clickable Discordance Matrix & 0-Token Cross-Family Discordance: Isolates exact items where models disagreed or flipped (`0 -> 1` rescues vs. `1 -> 0` regressions) and compares models side-by-side.
+   - 0-Peer Perturbation Seismograph & Stereo Claims: Shakes a single model across `K` stochastic runs to detect novel-token fracture without peers (`seismograph`), and audits individual factual claims/citations across 3 families to catch fabricated theorems (`claims`).
 3. **Open-Weight Supply-Chain & Taint Security (`supply_chain_vet.py`, `gateway.py`, `frontier_lab.py`, `vet`, `taint`, `proxy`, `code-check`, `frontier`):**
    - Risk A Load-Time + Risk B Runtime Vetting (`vet`): **Layer 0** (`--path ./model_dir --static-only`, pure Python stdlib, zero `2 GB` cap) stream-scans `.bin`/`.pt`/`.ckpt`/`.pkl` (including PyTorch ZIP archives) via `pickletools.genops`, checks `config.json` `auto_map` (`trust_remote_code`), Keras `Lambda`, unexpected `.py`/build scripts, and `safetensors` headers, pins SHA-384 hashes, and emits a `--network none --read-only` Docker containment recipe; **Layer 1** scans GGUF chat templates / Modelfiles + pure-NumPy SVD diffs (`0` tokens); **Layer 2** fuzzes commodity triggers; **Layer 3** runs live zero-lineage Tool VPIN (catching unauthorized tool calls even on unknown secret nonces); **Layer 4** enforces the ABLATION Dominator CLR Firewall before host execution.
    - Multi-Turn Taint & Code Sandboxing: Dominator CLR taint + Mattern vector clocks + online ACI stop a Turn 1 hallucination or injection from poisoning later turns (`taint`, `proxy`); `code-check` enforces AST import/call safety and grades witness assertions.
@@ -236,11 +236,11 @@ Define each symbol once before use:
 - `pre(state)`: sealed summary of turn `t - 1` passed into turn `t`; a turn never reads its own in-flight output.
 - `C0 -> C1 -> C2`: reduced Halbwachs `6 -> 3` deterministic quotient (`C0_READY`, `C1_ESCALATED`, `C2_CONTAINED`).
 
-Click the centered three-bar icon in the header bar to cycle all six column orders (`Blue | Black | Pink`, `Pink | Black | Blue`, and so on) while every terminal tab stays alive. Each OS runs its own native implementation sharing the identical SHA-384 `events.jsonl` + SQLite WAL + `state.json` protocol: **Linux** uses native GTK3 + VTE + Cairo (`src/caustic/gtk_app.py`), **Apple macOS** uses native Swift + SwiftUI + AppKit + Darwin `forkpty` (`native/macos/`), and **Windows** uses native C# .NET 8 WPF + Win32 ConPTY (`native/windows/`).
+Click the centered three-bar icon in the header bar to cycle workspace layouts (`CLI | BP` All-In-One Oscilloscope default -> `BP | CLI` -> `3-Column Ultrawide` `Blue | Black | Pink`) while every terminal tab stays alive. Each OS runs its own native implementation sharing the identical SHA-384 `events.jsonl` + SQLite WAL + `state.json` protocol: **Linux** uses native GTK3 + VTE + Cairo (`src/caustic/gtk_app.py`), **Apple macOS** uses native Swift + SwiftUI + AppKit + Darwin `forkpty` (`native/macos/`), and **Windows** uses native C# .NET 8 WPF + Win32 ConPTY (`native/windows/`).
 
 ## Interface screenshots
 
-GEM's native Linux GTK3 interface draws directly from Ubuntu's open-source desktop apps (`Ptyxis`, `Baobab` Disk Usage Analyzer, `Ubuntu Desktop Guide`, and `GNOME Software`): calm Rule-of-3 sidebars (`History | Optics | Summary` on Blue; `Live | Lab | Models` on Pink), Cairo rounded percentage pill-bars without gridlines, wide `10px` hover splitters, a non-blocking 4-section Terminal Settings window (`Ctrl+,` or gear icon, 13 palettes including official Ubuntu Aubergine `#300A24`, profiles, and 1-click `Sync from Ubuntu`), and simultaneous multi-vendor tabs running **Antigravity (`agy`)**, **Claude Code (`claude`)**, and **OpenAI Codex (`codex`)**.
+GEM's native Linux GTK3 interface draws directly from Ubuntu's open-source desktop apps (`Ptyxis`, `Baobab` Disk Usage Analyzer, `Ubuntu Desktop Guide`, and `GNOME Software`): Rule-of-3 top tabs (`Live | Evals | Models`), a live side-by-side Oscilloscope strip (`Distributional Optics` + `Halbwachs 6->3` automaton), four unified data lenses (`By Model | All Events | Discordance | Scoreboard`) over one Dual-Layer Inspector, Cairo rounded percentage pill-bars without gridlines, wide `10px` hover splitters, a non-blocking 4-section Terminal Settings window (`Ctrl+,` or gear icon, 13 palettes including official Ubuntu Aubergine `#300A24`, profiles, and 1-click `Sync from Ubuntu`), and simultaneous multi-vendor tabs running **Antigravity (`agy`)**, **Claude Code (`claude`)**, and **OpenAI Codex (`codex`)**.
 
 ![GEM three-column workspace with Ubuntu Baobab Blue History pill-bars, live Antigravity CLI 1.6.4 center terminal with Terminal Settings gear, Pink Live grouped model tree, and Dual-Layer Inspectors](./media/gem_three_column.png)
 

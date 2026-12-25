@@ -112,7 +112,13 @@ class TestBurpGtkWindow(unittest.TestCase):
             self.assertEqual([w for w in win.header.get_children() if w is not win.logo_shuffle_btn], [])
             self.assertIs(win.header.get_custom_title(), win.logo_shuffle_btn)
 
-            # Rule of 3: Blue has History | Optics | Summary; Pink has Live | Lab | Models
+            # Default layout is CLI Left | Unified BP Right (Rule of 3 tabs: Live | Evals | Models) + preserved 3-column tab stacks
+            self.assertEqual(win.layout_mode, "bp_right")
+            self.assertIs(win.pane_a.get_child1(), win.center_console)
+            self.assertIs(win.pane_a.get_child2(), win.bp_panel)
+            self.assertEqual(list(win.bp_tabs.buttons.keys()), ["live", "research", "rack"])
+            self.assertTrue(win.bp_optics_toggle.get_active())
+            self.assertTrue(win.bp_osc_strip.get_visible())
             self.assertEqual(list(win.blue_tabs.buttons.keys()), ["history", "charts", "summary"])
             self.assertEqual(list(win.pink_tabs.buttons.keys()), ["stream", "research", "rack"])
 

@@ -122,6 +122,7 @@ APP_ID = "com.nuclide.gem"
 CSS = """
 .panel-blue { border-top: 2px solid #1D4ED8; }
 .panel-pink { border-top: 2px solid #EC4899; }
+.panel-bp { border-top: 2px solid transparent; border-image: linear-gradient(to right, #1D4ED8 0%, #1D4ED8 50%, #EC4899 50%, #EC4899 100%) 1; }
 .quiet-footer { font-size: 85%; opacity: 0.72; }
 .logo-shuffle-btn { padding: 2px 10px; min-height: 0; min-width: 0; }
 .term-tb-btn { padding: 1px 6px; min-height: 0; min-width: 0; }
@@ -399,7 +400,7 @@ def load_prefs() -> dict[str, Any]:
     try:
         return json.loads(_prefs_path().read_text(encoding="utf-8"))
     except Exception:
-        return {"layout": "3col", "font_scale": 1.0}
+        return {"layout": "bp_right", "font_scale": 1.0}
 
 
 def save_prefs(prefs: dict[str, Any]) -> None:
@@ -546,14 +547,16 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.left_blue = self._build_left()
         self.center_console = self._build_center()
         self.right_pink = self._build_right()
-        self.pane_a.pack1(self.left_blue, True, True)
-        self.pane_a.pack2(self.pane_b, True, True)
-        self.pane_b.pack1(self.center_console, True, True)
-        self.pane_b.pack2(self.right_pink, True, True)
-        self.pane_a.set_position(480)
-        self.pane_b.set_position(480)
-        self._apply_layout(self.prefs.get("layout", "3col"))
-        self.apply_panel_order(self.prefs.get("panel_order") or PANEL_ORDERS[0])
+        self.bp_panel = self._build_bp_panel()
+        self._pages_in_bp = False
+        self.layout_mode: str = str(self.prefs.get("layout", "bp_right"))
+        if self.layout_mode not in ("bp_right", "bp_left", "3col", "2col"):
+            self.layout_mode = "bp_right"
+        if self.layout_mode in ("3col", "2col"):
+            self.apply_panel_order(self.prefs.get("panel_order") or PANEL_ORDERS[0])
+            self._apply_layout(self.layout_mode)
+        else:
+            self._apply_layout(self.layout_mode)
         self.connect("key-press-event", self._on_key)
         self.connect("destroy", self._on_destroy)
         if self._gsettings is not None:
@@ -580,6 +583,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         hb.set_size_request(-1, 28)
         self.header = hb
         self.panel_order: tuple[str, str, str] = PANEL_ORDERS[0]
+        self._logo_order: tuple[str, str, str] = ("black", "blue", "pink")
         self._logo_size = 20
         self.logo_image = Gtk.Image()
         self._update_logo()
@@ -587,8 +591,8 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.logo_shuffle_btn.set_relief(Gtk.ReliefStyle.NONE)
         self.logo_shuffle_btn.add(self.logo_image)
         self.logo_shuffle_btn.get_style_context().add_class("logo-shuffle-btn")
-        self.logo_shuffle_btn.set_tooltip_text("Shuffle column layout (current: Blue | Black | Pink)")
-        self.logo_shuffle_btn.connect("clicked", lambda *_: self.shuffle_panel_order(persist=True))
+        self.logo_shuffle_btn.set_tooltip_text("Cycle layout: CLI | BP  ->  BP | CLI  ->  3-Column")
+        self.logo_shuffle_btn.connect("clicked", lambda *_: self.cycle_workspace_layout(persist=True))
         hb.set_custom_title(self.logo_shuffle_btn)
         icons = [render_gem_logo_pixbuf(PANEL_ORDERS[0], s) for s in (24, 32, 48, 64, 128)]
         Gtk.Window.set_default_icon_list(icons)
@@ -599,28 +603,274 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.set_title("GEM: LLM Research Dashboard")
 
     def _update_logo(self) -> None:
-        self.logo_image.set_from_surface(render_gem_logo_surface(self.panel_order, self._logo_size, max(1, self.get_scale_factor())))
+        self.logo_image.set_from_surface(render_gem_logo_surface(self._logo_order, self._logo_size, max(1, self.get_scale_factor())))
 
-    def apply_panel_order(self, order: Any, persist: bool = False) -> tuple[str, str, str]:
-        """Repack the three columns in `order` (left, middle, right). Widgets are moved, never rebuilt."""
-        want = tuple(order) if order else PANEL_ORDERS[0]
-        if want not in PANEL_ORDERS:
-            want = PANEL_ORDERS[0]
-        panels = {"blue": self.left_blue, "black": self.center_console, "pink": self.right_pink}
-        for w in panels.values():
+    @staticmethod
+    def _reparent_into_box(widget: Gtk.Widget, box: Gtk.Box, expand: bool = True, fill: bool = True) -> None:
+        parent = widget.get_parent()
+        if parent is box:
+            return
+        if parent is not None:
+            parent.remove(widget)
+        box.pack_start(widget, expand, fill, 0)
+
+    def _build_bp_panel(self) -> Gtk.Box:
+        """All-In-One Unified Blue + Pink (BP) Instrument Panel (Rule of 3 tabs: Live | Evals | Models)."""
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        box.get_style_context().add_class("panel-bp")
+        box.set_border_width(6)
+
+        self.bp_stack = Gtk.Stack()
+        self.bp_stack.set_transition_type(Gtk.StackTransitionType.NONE)
+        self.bp_tabs = FlatTabStrip(self.bp_stack, accent="bp")
+
+        # Build the All-In-One Live Instrument page:
+        # Top: Live side-by-side Oscilloscope (Distributional Optics left | Halbwachs 6->3 right), collapsible
+        # Mid: Single Unified Table with 4 lenses (By Model | All Events | Discordance | Scoreboard)
+        # Bot: Single Unified Dual-Layer Inspector (Diagnostic Summary + Immutable SHA-384 Record)
+        self._page_bp_live = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        self.bp_outer_vpaned = Gtk.Paned(orientation=Gtk.Orientation.VERTICAL, wide_handle=True)
+        self._page_bp_live.pack_start(self.bp_outer_vpaned, True, True, 0)
+
+        self.bp_osc_strip = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL, wide_handle=True)
+        self.bp_osc_strip.set_size_request(-1, 175)
+        self.bp_osc_left_slot = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        self.bp_osc_right_slot = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        self.bp_osc_strip.pack1(self.bp_osc_left_slot, True, True)
+        self.bp_osc_strip.pack2(self.bp_osc_right_slot, True, True)
+        self.bp_outer_vpaned.pack1(self.bp_osc_strip, False, True)
+        self.bp_outer_vpaned.set_position(210)
+
+        bp_lower = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        lens_bar = Gtk.Box(spacing=6)
+        lens_seg = Gtk.Box(spacing=2)
+        lens_seg.get_style_context().add_class("gem-segmented")
+        self.bp_lens_model = Gtk.RadioButton.new_with_label(None, "By Model")
+        self.bp_lens_model.set_mode(False)
+        self.bp_lens_model.set_can_focus(False)
+        self.bp_lens_model.set_tooltip_text("Group live model inferences by vendor/model folder")
+        self.bp_lens_events = Gtk.RadioButton.new_with_label_from_widget(self.bp_lens_model, "All Events")
+        self.bp_lens_events.set_mode(False)
+        self.bp_lens_events.set_can_focus(False)
+        self.bp_lens_events.set_tooltip_text("View the complete SHA-384 session ledger (all Blue & Pink phases)")
+        self.bp_lens_flips = Gtk.RadioButton.new_with_label_from_widget(self.bp_lens_model, "Discordance")
+        self.bp_lens_flips.set_mode(False)
+        self.bp_lens_flips.set_can_focus(False)
+        self.bp_lens_flips.set_tooltip_text("Isolate McNemar discordant pairs and overconfident errors across families")
+        self.bp_lens_score = Gtk.RadioButton.new_with_label_from_widget(self.bp_lens_model, "Scoreboard")
+        self.bp_lens_score.set_mode(False)
+        self.bp_lens_score.set_can_focus(False)
+        self.bp_lens_score.set_tooltip_text("Per-model accuracy cards, Discordance Matrix, and past sessions")
+        self.bp_lens_model.set_active(True)
+        for rb in (self.bp_lens_model, self.bp_lens_events, self.bp_lens_flips, self.bp_lens_score):
+            lens_seg.pack_start(rb, False, False, 0)
+        lens_bar.pack_start(lens_seg, False, False, 0)
+
+        self.bp_follow_toggle = Gtk.ToggleButton(label="Follow")
+        self.bp_follow_toggle.set_active(True)
+        self.bp_follow_toggle.set_can_focus(False)
+        self.bp_follow_toggle.get_style_context().add_class("burp-mini-btn")
+        self.bp_follow_toggle.set_tooltip_text("Auto-follow latest incoming session events")
+        self.bp_follow_toggle.connect("toggled", self._on_bp_follow_toggled)
+        lens_bar.pack_end(self.bp_follow_toggle, False, False, 0)
+
+        self.bp_optics_toggle = Gtk.ToggleButton(label="Optics")
+        self.bp_optics_toggle.set_active(True)
+        self.bp_optics_toggle.set_can_focus(False)
+        self.bp_optics_toggle.get_style_context().add_class("burp-mini-btn")
+        self.bp_optics_toggle.set_tooltip_text("Show or fold the live Distributional Optics + Halbwachs oscilloscope strip")
+        self.bp_optics_toggle.connect("toggled", self._on_bp_optics_toggled)
+        lens_bar.pack_end(self.bp_optics_toggle, False, False, 0)
+
+        bp_lower.pack_start(hscroll(lens_bar), False, False, 0)
+
+        self.bp_main_vpaned = Gtk.Paned(orientation=Gtk.Orientation.VERTICAL, wide_handle=True)
+        bp_lower.pack_start(self.bp_main_vpaned, True, True, 0)
+
+        self.bp_lens_stack = Gtk.Stack()
+        self.bp_lens_stack.set_transition_type(Gtk.StackTransitionType.NONE)
+        self.bp_slot_model = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        self.bp_slot_events = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        self.bp_slot_flips = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        self.bp_slot_score = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        self.bp_radar_slot = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        self.bp_radar_slot.set_size_request(-1, 165)
+        self.bp_score_inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        self.bp_slot_score.pack_start(self.bp_score_inner, True, True, 0)
+        self.bp_slot_score.pack_start(self.bp_radar_slot, False, True, 0)
+
+        self.bp_lens_stack.add_named(self.bp_slot_model, "by_model")
+        self.bp_lens_stack.add_named(self.bp_slot_events, "all_events")
+        self.bp_lens_stack.add_named(self.bp_slot_flips, "discordance")
+        self.bp_lens_stack.add_named(self.bp_slot_score, "scoreboard")
+        self.bp_main_vpaned.pack1(self.bp_lens_stack, True, True)
+
+        self.bp_slot_inspector = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        self.bp_main_vpaned.pack2(self.bp_slot_inspector, False, True)
+        self.bp_main_vpaned.set_position(250)
+
+        self.bp_outer_vpaned.pack2(bp_lower, True, True)
+
+        self.bp_lens_model.connect("toggled", lambda b: b.get_active() and self._set_bp_lens("by_model"))
+        self.bp_lens_events.connect("toggled", lambda b: b.get_active() and self._set_bp_lens("all_events"))
+        self.bp_lens_flips.connect("toggled", lambda b: b.get_active() and self._set_bp_lens("discordance"))
+        self.bp_lens_score.connect("toggled", lambda b: b.get_active() and self._set_bp_lens("scoreboard"))
+
+        # Exact Rule of 3 top-level tabs: Live (All-In-One Instrument) | Evals | Models
+        self._bp_page_specs: tuple[tuple[str, str, Gtk.Widget, str], ...] = (
+            ("live", "Live", self._page_bp_live, "pink"),
+            ("research", "Evals", self._page_research, "pink"),
+            ("rack", "Models", self._page_rack, "pink"),
+        )
+        for name, title, _w, acc in self._bp_page_specs:
+            if name == "research":
+                self.bp_tabs.add_separator()
+            btn = Gtk.RadioButton.new_with_label_from_widget(self.bp_tabs._group_leader, title)
+            btn.set_mode(False)
+            btn.get_style_context().add_class("burp-tab-blue" if acc == "blue" else "burp-tab-pink")
+            if self.bp_tabs._group_leader is None:
+                self.bp_tabs._group_leader = btn
+                btn.set_active(True)
+            btn.connect("toggled", self.bp_tabs._on_btn_toggled, name)
+            self.bp_tabs._tab_box.pack_start(btn, False, False, 0)
+            self.bp_tabs.buttons[name] = btn
+
+        box.pack_start(hscroll(self.bp_tabs), False, False, 0)
+        box.pack_start(self.bp_stack, True, True, 0)
+
+        status_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        status_bar.get_style_context().add_class("burp-status-bar")
+        self.bp_footer = Gtk.Label(label="0 events", xalign=0)
+        self.bp_footer.set_ellipsize(Pango.EllipsizeMode.END)
+        self.bp_hud = Gtk.Label(label=self.live_hud.one_line_hud(), xalign=1)
+        self.bp_hud.set_ellipsize(Pango.EllipsizeMode.END)
+        self.bp_hud.set_tooltip_text("Live per-model evaluation summary (click Scoreboard lens for full cards)")
+        status_bar.pack_start(self.bp_footer, False, False, 0)
+        status_bar.pack_end(self.bp_hud, True, True, 0)
+        box.pack_start(status_bar, False, False, 0)
+        return box
+
+    def _on_bp_optics_toggled(self, btn: Gtk.ToggleButton) -> None:
+        show = bool(btn.get_active())
+        self.bp_osc_strip.set_visible(show)
+        if show:
+            self.bp_osc_strip.show_all()
+            self.optics.set_visible(True)
+            self.automaton.set_visible(True)
+
+    def _on_bp_follow_toggled(self, btn: Gtk.ToggleButton) -> None:
+        on = bool(btn.get_active())
+        if hasattr(self, "pink_follow") and self.pink_follow.get_active() != on:
+            self.pink_follow.set_active(on)
+        if hasattr(self, "follow_live") and self.follow_live.get_active() != on:
+            self.follow_live.set_active(on)
+
+    def _set_bp_lens(self, lens: str) -> None:
+        self._bp_active_lens = lens
+        if lens == "by_model":
+            self._pink_tree_mode = True
+            self._refilter_pink_now()
+            self.pink_tree.expand_all()
+            self.bp_slot_inspector.set_visible(True)
+        elif lens == "all_events":
+            self._sync_blue_model()
+            if self._blue_tree_mode:
+                self.blue_tree.expand_all()
+            self.bp_slot_inspector.set_visible(True)
+        elif lens == "discordance":
+            self._refresh_flips_tab(force=True)
+            self.bp_slot_inspector.set_visible(True)
+        elif lens == "scoreboard":
+            self._refresh_flips_tab(force=True)
+            self.flip_radar.set_visible(True)
+            self.bp_slot_inspector.set_visible(False)
+        self.bp_lens_stack.set_visible_child_name(lens)
+
+    def _mount_bp_pages(self) -> None:
+        if self._pages_in_bp:
+            return
+        cur = self.bp_stack.get_visible_child_name() or "live"
+        if cur not in ("live", "research", "rack"):
+            cur = "live"
+        self._reparent_into_box(self.optics, self.bp_osc_left_slot, True, True)
+        self._reparent_into_box(self.automaton, self.bp_osc_right_slot, True, True)
+        self._reparent_into_box(self.flip_radar, self.bp_radar_slot, True, True)
+        self._reparent_into_box(self._pink_table_box, self.bp_slot_model, True, True)
+        self._reparent_into_box(self._blue_table_box, self.bp_slot_events, True, True)
+        self._reparent_into_box(self._flips_table_box, self.bp_slot_flips, True, True)
+        self._reparent_into_box(self.blue_summary, self.bp_score_inner, True, True)
+        self._reparent_into_box(self._pink_inspector_box, self.bp_slot_inspector, True, True)
+        for name, title, widget, _acc in self._bp_page_specs:
+            self.bp_tabs.attach_page(name, title, widget)
+        self._pages_in_bp = True
+        self.bp_tabs.set_active(cur)
+        self._set_bp_lens(getattr(self, "_bp_active_lens", "by_model"))
+        self.bp_osc_strip.set_visible(self.bp_optics_toggle.get_active())
+
+    def _mount_split_pages(self) -> None:
+        if not self._pages_in_bp:
+            return
+        blue_cur = self.blue_stack.get_visible_child_name() or "history"
+        pink_cur = self.right_stack.get_visible_child_name() or "stream"
+        for w in (self.optics, self.automaton, self.flip_radar):
+            self._reparent_into_box(w, self.chart_box, True, True)
+        for w, paned, slot in (
+            (self._blue_table_box, self.left_vpaned, 1),
+            (self._pink_table_box, self.pink_vpaned, 1),
+            (self._pink_inspector_box, self.pink_vpaned, 2),
+            (self._flips_table_box, self.flips_vpaned, 1),
+        ):
+            parent = w.get_parent()
+            if parent is not paned:
+                if parent is not None:
+                    parent.remove(w)
+                if slot == 1:
+                    paned.pack1(w, True, True)
+                else:
+                    paned.pack2(w, False, True)
+        for name, title, widget in (
+            ("history", "Traces", self._page_history),
+            ("charts", "Diagnostics", self._page_charts),
+            ("summary", "Summary", self._page_summary),
+        ):
+            self.blue_tabs.attach_page(name, title, widget)
+        for name, title, widget in (
+            ("stream", "Live", self._page_stream),
+            ("research", "Evals", self._page_research),
+            ("rack", "Models", self._page_rack),
+        ):
+            self.pink_tabs.attach_page(name, title, widget)
+        self._pages_in_bp = False
+        self.blue_tabs.set_active(blue_cur)
+        self.pink_tabs.set_active(pink_cur)
+
+    def _detach_top_panes(self) -> None:
+        for w in (self.left_blue, self.center_console, self.right_pink, self.bp_panel, self.pane_b):
             parent = w.get_parent()
             if parent is not None:
                 parent.remove(w)
-        if self.pane_b.get_parent() is None:
-            self.pane_a.pack2(self.pane_b, True, True)
+
+    def apply_panel_order(self, order: Any, persist: bool = False) -> tuple[str, str, str]:
+        """Repack the three columns in `order` (left, middle, right). Switches to 3-column mode cleanly."""
+        want = tuple(order) if order else PANEL_ORDERS[0]
+        if want not in PANEL_ORDERS:
+            want = PANEL_ORDERS[0]
+        self._mount_split_pages()
+        self._detach_top_panes()
+        panels = {"blue": self.left_blue, "black": self.center_console, "pink": self.right_pink}
         self.pane_a.pack1(panels[want[0]], True, True)
+        self.pane_a.pack2(self.pane_b, True, True)
         self.pane_b.pack1(panels[want[1]], True, True)
         self.pane_b.pack2(panels[want[2]], True, True)
-        if self.prefs.get("layout") == "2col":
+        self.layout_mode = "3col"
+        if self.prefs.get("layout") in ("2col", "bp_right", "bp_left"):
             self.prefs["layout"] = "3col"
+        self.pane_b.set_no_show_all(False)
         for w in panels.values():
             w.set_no_show_all(False)
             w.show_all()
+        self.pane_b.show_all()
+        self.pane_a.show_all()
         self.chart_box.set_visible(True)
         self.chart_mode.set_visible(True)
         self._sync_chart_visibility()
@@ -629,10 +879,12 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.pane_a.set_position(int(total * 0.33))
         self.pane_b.set_position(int(total * 0.34))
         self.panel_order = want
+        self._logo_order = want
         self._update_logo()
-        self.logo_shuffle_btn.set_tooltip_text("Shuffle column layout (current: " + " | ".join(PANEL_LABEL[k] for k in want) + ")")
+        self.logo_shuffle_btn.set_tooltip_text("3-Column: " + " | ".join(PANEL_LABEL[k] for k in want) + " (click to switch to CLI | BP)")
         if persist:
             self.prefs["panel_order"] = list(want)
+            self.prefs["layout"] = "3col"
             save_prefs(self.prefs)
         return want
 
@@ -640,14 +892,57 @@ class CausticWindow(Gtk.ApplicationWindow):
         i = PANEL_ORDERS.index(self.panel_order) if self.panel_order in PANEL_ORDERS else 0
         return self.apply_panel_order(PANEL_ORDERS[(i + 1) % len(PANEL_ORDERS)], persist=persist)
 
+    def cycle_workspace_layout(self, persist: bool = False) -> str:
+        """Cycle between CLI | BP (default), BP | CLI, and 3-Column Ultrawide."""
+        cycle = ("bp_right", "bp_left", "3col")
+        cur = self.layout_mode if self.layout_mode in cycle else "bp_right"
+        nxt = cycle[(cycle.index(cur) + 1) % len(cycle)]
+        self._apply_layout(nxt, persist=persist)
+        return nxt
+
     def _apply_layout(self, key: str, persist: bool = False) -> None:
+        self.layout_mode = key
         self.prefs["layout"] = key
-        if key == "2col":
+        alloc = self.get_allocated_width()
+        total = alloc if alloc > 900 else 1440
+        if key in ("bp_right", "bp_left"):
+            self._mount_bp_pages()
+            self._detach_top_panes()
+            self.center_console.set_no_show_all(False)
+            self.bp_panel.set_no_show_all(False)
+            if key == "bp_right":
+                self.pane_a.pack1(self.center_console, True, True)
+                self.pane_a.pack2(self.bp_panel, True, True)
+                self.pane_a.set_position(int(total * 0.44))
+                self._logo_order = ("black", "blue", "pink")
+                self.logo_shuffle_btn.set_tooltip_text("Layout: CLI | BP (click to cycle BP | CLI -> 3-Column)")
+            else:
+                self.pane_a.pack1(self.bp_panel, True, True)
+                self.pane_a.pack2(self.center_console, True, True)
+                self.pane_a.set_position(int(total * 0.56))
+                self._logo_order = ("blue", "pink", "black")
+                self.logo_shuffle_btn.set_tooltip_text("Layout: BP | CLI (click to cycle 3-Column -> CLI | BP)")
+            self._update_logo()
+            self.center_console.show_all()
+            self.bp_panel.show_all()
+            self.bp_osc_strip.set_position(int(total * 0.28))
+            self.bp_osc_strip.set_visible(self.bp_optics_toggle.get_active())
+            self.bp_slot_inspector.set_visible(getattr(self, "_bp_active_lens", "by_model") != "scoreboard")
+            self.chart_box.set_visible(True)
+            self.chart_mode.set_visible(True)
+            self.optics.set_visible(True)
+            self.automaton.set_visible(True)
+            self.pane_a.show()
+        elif key == "2col":
+            self._mount_split_pages()
+            if self.pane_b.get_parent() is None:
+                self.apply_panel_order(self.prefs.get("panel_order") or PANEL_ORDERS[0])
+                self.layout_mode = "2col"
+                self.prefs["layout"] = "2col"
             self.center_console.hide()
             self.center_console.set_no_show_all(True)
         else:
-            self.center_console.set_no_show_all(False)
-            self.center_console.show_all()
+            self.apply_panel_order(self.prefs.get("panel_order") or PANEL_ORDERS[0], persist=False)
         if persist:
             save_prefs(self.prefs)
 
@@ -703,7 +998,8 @@ class CausticWindow(Gtk.ApplicationWindow):
         row.pack_start(clear, False, False, 0)
         self.blue_filter_bar.drawer.pack_start(hscroll(row), False, False, 0)
         self.session_label = Gtk.Label(label=f"session/{self.session.session_id}", xalign=0)
-        p_hist.pack_start(self.blue_filter_bar, False, False, 0)
+        self._blue_table_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        self._blue_table_box.pack_start(self.blue_filter_bar, False, False, 0)
 
         self.left_vpaned = Gtk.Paned(orientation=Gtk.Orientation.VERTICAL, wide_handle=True)
         p_hist.pack_start(self.left_vpaned, True, True, 0)
@@ -728,8 +1024,8 @@ class CausticWindow(Gtk.ApplicationWindow):
         # Col 0: Baobab pill bar + Event / Group label
         c_evt = Gtk.TreeViewColumn("Trace / Event")
         c_evt.set_sizing(Gtk.TreeViewColumnSizing.FIXED)
-        c_evt.set_fixed_width(146)
-        c_evt.set_expand(True)
+        c_evt.set_fixed_width(214)
+        c_evt.set_expand(False)
         c_evt.set_resizable(True)
         r_pill = BaobabPillRenderer(default_accent="blue", pill_width=52, pill_height=18)
         r_evt = Gtk.CellRendererText()
@@ -745,10 +1041,10 @@ class CausticWindow(Gtk.ApplicationWindow):
 
         blue_sort_specs: list[tuple[Gtk.TreeViewColumn, int, str]] = [(c_evt, 0, "int")]
         for idx, (name, width, expand, xalign) in (
-            (2, ("Model", 78, False, 1.0)),
-            (3, ("Metrics", 94, False, 1.0)),
-            (4, ("Action", 62, False, 1.0)),
-            (11, ("Time", 58, False, 1.0)),
+            (2, ("Model", 142, False, 0.0)),
+            (3, ("Metrics", 170, True, 0.0)),
+            (4, ("Action", 136, False, 1.0)),
+            (11, ("Time", 56, False, 1.0)),
         ):
             r_txt = Gtk.CellRendererText()
             r_txt.set_property("ellipsize", Pango.EllipsizeMode.END)
@@ -785,7 +1081,8 @@ class CausticWindow(Gtk.ApplicationWindow):
         sc.set_min_content_height(140)
         sc.add(self.blue_tree)
         self.blue_scroll = sc
-        self.left_vpaned.pack1(sc, True, True)
+        self._blue_table_box.pack_start(sc, True, True, 0)
+        self.left_vpaned.pack1(self._blue_table_box, True, True)
 
         # Symmetrical Dual-Layer Inspector (Plain | Explain | Pin | Copy JSON | ... | popout)
         b_bottom = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
@@ -847,6 +1144,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         b_bottom.pack_start(self.blue_detail_stack, True, True, 0)
         self.left_vpaned.pack2(b_bottom, False, True)
         self.left_vpaned.set_position(390)
+        self._page_history = p_hist
         self.blue_tabs.add_tab("history", "Traces", p_hist)
 
         # ---- Tab 2: Diagnostics (Simplex & Trajectory / Synchronous Automaton / Discordance Matrix) ----
@@ -869,6 +1167,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.chart_box.pack_start(self.automaton, True, True, 0)
         self.chart_box.pack_start(self.flip_radar, True, True, 0)
         p_charts.pack_start(self.chart_box, True, True, 0)
+        self._page_charts = p_charts
         self.blue_tabs.add_tab("charts", "Diagnostics", p_charts)
 
         # ---- Tab 3: Summary (Ubuntu Desktop Guide cards: Active Session, Scoreboard, Past Sessions) ----
@@ -876,6 +1175,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             on_refresh_sessions=self.refresh_sessions,
             on_replay_selected=self.replay_selected,
         )
+        self._page_summary = self.blue_summary
         self.sess_store = self.blue_summary.sess_store
         self.sess_tree = self.blue_summary.sess_tree
         self.blue_tabs.add_tab("summary", "Summary", self.blue_summary)
@@ -896,6 +1196,14 @@ class CausticWindow(Gtk.ApplicationWindow):
     def _on_chart_toggled(self, btn: Gtk.ToggleButton) -> None:
         on = btn.get_active()
         self.chart_box.set_visible(True)
+        if getattr(self, "_pages_in_bp", False):
+            self.bp_tabs.set_active("live")
+            if self.bp_optics_toggle.get_active() != on:
+                self.bp_optics_toggle.set_active(on)
+            self.bp_osc_strip.set_visible(on)
+            if on:
+                self.bp_osc_strip.show_all()
+            return
         if on:
             self.blue_tabs.set_active("charts")
             self.chart_box.show_all()
@@ -917,9 +1225,16 @@ class CausticWindow(Gtk.ApplicationWindow):
         body = (aut + "\n\n" + diff_txt) if diff_txt else aut
         self.blue_detail.get_buffer().set_text(body)
         info = self.live_hud.autopsy_item(item_id)
-        self.blue_comparer.set_diff(item_id, self.live_hud.item_diff(item_id), autopsy_info=info)
-        self.blue_tabs.set_active("history")
-        self.blue_detail_tabs.set_active("diff")
+        diff_rows = self.live_hud.item_diff(item_id)
+        self.blue_comparer.set_diff(item_id, diff_rows, autopsy_info=info)
+        self.pink_comparer.set_diff(item_id, diff_rows, autopsy_info=info)
+        if getattr(self, "_pages_in_bp", False):
+            self.bp_tabs.set_active("live")
+            self.bp_lens_flips.set_active(True)
+            self.pink_detail_tabs.set_active("diff")
+        else:
+            self.blue_tabs.set_active("history")
+            self.blue_detail_tabs.set_active("diff")
         if latest_seq > 0:
             self._lock_to(latest_seq)
 
@@ -1536,7 +1851,8 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.pink_outcome.connect("changed", lambda *_: self._refilter_pink_now())
         row.pack_start(self.pink_outcome, False, False, 0)
         self.pink_filter_bar.drawer.pack_start(hscroll(row), False, False, 0)
-        p_stream.pack_start(self.pink_filter_bar, False, False, 0)
+        self._pink_table_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        self._pink_table_box.pack_start(self.pink_filter_bar, False, False, 0)
 
         self.pink_vpaned = Gtk.Paned(orientation=Gtk.Orientation.VERTICAL, wide_handle=True)
         p_stream.pack_start(self.pink_vpaned, True, True, 0)
@@ -1560,8 +1876,8 @@ class CausticWindow(Gtk.ApplicationWindow):
 
         c_pm = Gtk.TreeViewColumn("Model / Case")
         c_pm.set_sizing(Gtk.TreeViewColumnSizing.FIXED)
-        c_pm.set_fixed_width(148)
-        c_pm.set_expand(True)
+        c_pm.set_fixed_width(248)
+        c_pm.set_expand(False)
         c_pm.set_resizable(True)
         rp_pill = BaobabPillRenderer(default_accent="pink", pill_width=52, pill_height=18)
         rp_lbl = Gtk.CellRendererText()
@@ -1576,22 +1892,23 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.pink_tree.append_column(c_pm)
 
         pink_sort_specs: list[tuple[Gtk.TreeViewColumn, int, str]] = [(c_pm, 1, "text")]
-        for col_idx, name, width, kind, colored in (
-            (3, "Decision", 104, "mass", True),
-            (2, "Item", 74, "text", False),
-            (8, "Time", 58, "text", False),
+        for col_idx, name, width, expand, xalign, kind, colored in (
+            (3, "Decision", 200, True, 0.0, "mass", True),
+            (2, "Item", 114, False, 1.0, "text", False),
+            (8, "Time", 56, False, 1.0, "text", False),
         ):
             r_pt = Gtk.CellRendererText()
             r_pt.set_property("ellipsize", Pango.EllipsizeMode.END)
             r_pt.set_property("ypad", 6)
-            r_pt.set_property("xalign", 1.0)
+            r_pt.set_property("xalign", xalign)
             col = Gtk.TreeViewColumn(name, r_pt, text=col_idx, weight=10)
-            col.set_alignment(1.0)
+            col.set_alignment(xalign)
             if colored:
                 col.add_attribute(r_pt, "foreground", 4)
                 col.add_attribute(r_pt, "foreground-set", 5)
             col.set_sizing(Gtk.TreeViewColumnSizing.FIXED)
             col.set_fixed_width(width)
+            col.set_expand(expand)
             col.set_resizable(True)
             self.pink_tree.append_column(col)
             pink_sort_specs.append((col, col_idx, kind))
@@ -1608,15 +1925,21 @@ class CausticWindow(Gtk.ApplicationWindow):
         psc.set_min_content_height(140)
         psc.add(self.pink_tree)
         self.pink_scroll = psc
-        self.pink_vpaned.pack1(psc, True, True)
+        self._pink_table_box.pack_start(psc, True, True, 0)
+        self.pink_vpaned.pack1(self._pink_table_box, True, True)
 
-        # Symmetrical Dual-Layer Inspector (Plain | Explain | Lock | Copy JSON | ... | popout)
+        # Symmetrical Dual-Layer Inspector (Summary | Analyze | Pin | Lock | Copy JSON | ... | popout)
         p_bottom = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        self._pink_inspector_box = p_bottom
         self.pink_detail_stack = Gtk.Stack()
         b_pop = Gtk.Button(label="\u2197")
         b_pop.get_style_context().add_class("burp-mini-btn")
         b_pop.set_tooltip_text("Pop out full Inspector window")
         b_pop.connect("clicked", lambda *_: self._open_popout_dialog("pink"))
+        b_pin_p = Gtk.Button(label="Pin")
+        b_pin_p.get_style_context().add_class("burp-mini-btn")
+        b_pin_p.set_tooltip_text("Pin/unpin selected event in SQLite bookmarks")
+        b_pin_p.connect("clicked", lambda *_: self._star_selected())
         b_copy = Gtk.Button(label="Copy JSON")
         b_copy.get_style_context().add_class("burp-mini-btn")
         b_copy.set_tooltip_text("Copy selected event JSON + SHA-384 receipt to clipboard")
@@ -1658,7 +1981,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.pink_detail_tabs = FlatTabStrip(
             self.pink_detail_stack,
             accent="pink",
-            trailing=(b_pop, p_more, b_copy, b_lock, p_explain, p_plain),
+            trailing=(b_pop, p_more, b_copy, b_pin_p, b_lock, p_explain, p_plain),
         )
         self.pink_inspector = AccordionInspector(side="pink")
         self.pink_comparer = ComparerDiffTable(on_row_activated=self.select_seq)
@@ -1689,7 +2012,8 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.flips_mode.connect("changed", lambda *_: self._refresh_flips_tab(force=True))
         fl_bar.pack_start(self.flips_summary_lbl, True, True, 2)
         fl_bar.pack_end(self.flips_mode, False, False, 0)
-        p_flips.pack_start(fl_bar, False, False, 0)
+        self._flips_table_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        self._flips_table_box.pack_start(fl_bar, False, False, 0)
 
         self.flips_vpaned = Gtk.Paned(orientation=Gtk.Orientation.VERTICAL, wide_handle=True)
         p_flips.pack_start(self.flips_vpaned, True, True, 0)
@@ -1703,12 +2027,12 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.flips_tree.set_grid_lines(Gtk.TreeViewGridLines.NONE)
         flips_sort_specs: list[tuple[Gtk.TreeViewColumn, int, str]] = []
         for idx, (name, width, expand, kind, xalign) in enumerate((
-            ("Item", 78, False, "text", 0.0),
-            ("Pattern", 124, True, "text", 0.0),
-            ("Gold", 36, False, "text", 1.0),
-            ("OK/M", 48, False, "ratio", 1.0),
-            ("Dis", 42, False, "float", 1.0),
-            ("Models", 46, False, "int", 1.0),
+            ("Item", 124, False, "text", 0.0),
+            ("Pattern", 150, True, "text", 0.0),
+            ("Gold", 48, False, "text", 1.0),
+            ("OK/M", 58, False, "ratio", 1.0),
+            ("Dis", 50, False, "float", 1.0),
+            ("Models", 64, False, "int", 1.0),
         )):
             rend = Gtk.CellRendererText()
             rend.set_property("ellipsize", Pango.EllipsizeMode.END)
@@ -1734,7 +2058,8 @@ class CausticWindow(Gtk.ApplicationWindow):
         fsc.set_min_content_width(0)
         fsc.set_min_content_height(140)
         fsc.add(self.flips_tree)
-        self.flips_vpaned.pack1(fsc, True, True)
+        self._flips_table_box.pack_start(fsc, True, True, 0)
+        self.flips_vpaned.pack1(self._flips_table_box, True, True)
 
         self.flips_comparer = ComparerDiffTable(on_row_activated=self.select_seq)
         self.flips_vpaned.pack2(self.flips_comparer, False, True)
@@ -1744,6 +2069,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.pink_mode_grouped.connect("toggled", lambda b: b.get_active() and self._set_pink_live_mode("grouped"))
         self.pink_mode_stream.connect("toggled", lambda b: b.get_active() and self._set_pink_live_mode("stream"))
         self.pink_mode_flips.connect("toggled", lambda b: b.get_active() and self._set_pink_live_mode("flips"))
+        self._page_stream = p1
         self.pink_tabs.add_tab("stream", "Live", p1)
 
         # ---- Tab 2: Lab (Ubuntu Desktop Guide smooth SLIDE_LEFT_RIGHT drill-down: 3 home cards -> detail views) ----
@@ -2017,6 +2343,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.research_status.set_margin_end(8)
         self.research_status.set_margin_bottom(4)
         lab_outer.pack_end(self.research_status, False, False, 0)
+        self._page_research = lab_outer
         self.pink_tabs.add_tab("research", "Evals", lab_outer)
 
         # ---- Tab 3: Models (GNOME Software-inspired 2-column Model Cards + optional Table view) ----
@@ -2120,6 +2447,7 @@ class CausticWindow(Gtk.ApplicationWindow):
                 self.rack_cancel_btn = b
             rb.pack_start(b, False, False, 0)
         p2.pack_start(hscroll(rb), False, False, 0)
+        self._page_rack = p2
         self.pink_tabs.add_tab("rack", "Models", p2)
 
         # Quiet bottom status bar
@@ -2405,6 +2733,8 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.flips_summary_lbl.set_text(f"{flips_count} discordant pairs across {len(cells)} items")
         if hasattr(self, "pink_mode_flips"):
             self.pink_mode_flips.set_label(f"Discordance ({flips_count})" if flips_count > 0 else "Discordance")
+        if hasattr(self, "bp_lens_flips"):
+            self.bp_lens_flips.set_label(f"Discordance ({flips_count})" if flips_count > 0 else "Discordance")
         if hasattr(self, "blue_summary"):
             self.blue_summary.refresh(
                 session_id=self.session.session_id,
@@ -2425,6 +2755,12 @@ class CausticWindow(Gtk.ApplicationWindow):
         info = self.live_hud.autopsy_item(iid)
         rows = self.live_hud.item_diff(iid)
         self.flips_comparer.set_diff(iid, rows, autopsy_info=info)
+        if getattr(self, "_pages_in_bp", False):
+            self.pink_comparer.set_diff(iid, rows, autopsy_info=info)
+            if seq > 0:
+                self.pink_detail.get_buffer().set_text(self._format_lazy_event(seq))
+                self._populate_inspectors_for_seq(seq, side="pink")
+            self.pink_detail_tabs.set_active("diff")
         if seq > 0:
             self._lock_to(seq)
 
@@ -2632,18 +2968,21 @@ class CausticWindow(Gtk.ApplicationWindow):
 
     def _update_footers(self) -> None:
         warn = "" if self._chain_ok else " | chain broken"
-        self.blue_footer.set_text(
-            f"{self._total_events_seen} events | {len(self.blue_store)} logged{warn}"
-        )
+        blue_txt = f"{self._total_events_seen} events | {len(self.blue_store)} logged{warn}"
+        self.blue_footer.set_text(blue_txt)
+        hud_txt = self.live_hud.one_line_hud()
         if hasattr(self, "blue_hud"):
-            self.blue_hud.set_text(self.live_hud.one_line_hud())
-        fl_tag = f" | {self._flips_total_count} flips" if self._flips_total_count > 0 else ""
+            self.blue_hud.set_text(hud_txt)
+        fl_tag = f" | {self._flips_total_count} discordant" if self._flips_total_count > 0 else ""
         if self._total_pink_seen > len(self.pink_store):
-            self.pink_footer.set_text(
-                f"{len(self.pink_store)} / {self._total_pink_seen} saved{fl_tag}"
-            )
+            pink_txt = f"{len(self.pink_store)} / {self._total_pink_seen} saved{fl_tag}"
         else:
-            self.pink_footer.set_text(f"{len(self.pink_store)} rows{fl_tag}")
+            pink_txt = f"{len(self.pink_store)} rows{fl_tag}"
+        self.pink_footer.set_text(pink_txt)
+        if hasattr(self, "bp_footer"):
+            self.bp_footer.set_text(f"{self._total_events_seen} events{fl_tag}{warn}")
+        if hasattr(self, "bp_hud"):
+            self.bp_hud.set_text(hud_txt)
         self._update_filter_summaries()
         can_page_older = self._total_pink_seen > MAX_PINK_ROWS and (self._pink_page_offset is None or self._pink_page_offset > 0)
         can_page_newer = self._pink_page_offset is not None
@@ -2841,8 +3180,12 @@ class CausticWindow(Gtk.ApplicationWindow):
         if it is None or self._syncing:
             return
         seq = int(model[it][0])
-        self.blue_detail.get_buffer().set_text(self._format_lazy_event(seq))
+        raw_txt = self._format_lazy_event(seq)
+        self.blue_detail.get_buffer().set_text(raw_txt)
         self._populate_inspectors_for_seq(seq, side="blue")
+        if getattr(self, "_pages_in_bp", False):
+            self.pink_detail.get_buffer().set_text(raw_txt)
+            self._populate_inspectors_for_seq(seq, side="pink")
         self._lock_to(seq)
         self._publish_selection(seq)
         self._select_in(self.pink_tree, self._active_pink_model(), seq)
@@ -2917,6 +3260,8 @@ class CausticWindow(Gtk.ApplicationWindow):
 
     def _star_selected(self) -> None:
         model, it = self.blue_tree.get_selection().get_selected()
+        if it is None:
+            model, it = self.pink_tree.get_selection().get_selected()
         if it is None:
             return
         seq = int(model[it][0])

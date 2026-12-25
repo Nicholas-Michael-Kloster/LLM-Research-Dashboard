@@ -170,7 +170,6 @@ class TestCanvases(unittest.TestCase):
 @unittest.skipUnless(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"), "no display server")
 class TestWindow(unittest.TestCase):
     def test_three_columns_live_run_and_sync(self) -> None:
-        os.environ["CAUSTIC_CONFIG_DIR"] = tempfile.mkdtemp(prefix="caustic_cfg_")
         import gi
 
         gi.require_version("Gtk", "3.0")
@@ -181,11 +180,25 @@ class TestWindow(unittest.TestCase):
         from caustic.events import CausticSession
         from caustic.gtk_app import CausticWindow, pump
 
+        tmp_cfg = Path(tempfile.mkdtemp(prefix="caustic_cfg_"))
+        old_cfg = os.environ.get("CAUSTIC_CONFIG_DIR")
+        os.environ["CAUSTIC_CONFIG_DIR"] = str(tmp_cfg)
         win = CausticWindow(CausticSession(session_dir=Path(tempfile.mkdtemp(prefix="caustic_s_")) / "t"), demo_delay_s=0.0)
         try:
             win.show_all()
+            pump(until=lambda: win.center_console.get_allocated_width() > 10 and win.bp_panel.get_allocated_width() > 10, timeout=1.5)
             win.chart_toggle.set_active(True)
             self.assertTrue(win.chart_box.get_visible())
+            self.assertEqual(win.layout_mode, "bp_right")
+            self.assertIs(win.pane_a.get_child1(), win.center_console)
+            self.assertIs(win.pane_a.get_child2(), win.bp_panel)
+            for pane in (win.center_console, win.bp_panel):
+                self.assertGreater(pane.get_allocated_width(), 10)
+            self.assertEqual(win.cycle_workspace_layout(), "bp_left")
+            self.assertIs(win.pane_a.get_child1(), win.bp_panel)
+            self.assertIs(win.pane_a.get_child2(), win.center_console)
+            self.assertEqual(win.cycle_workspace_layout(), "3col")
+            pump(until=lambda: all(w.get_allocated_width() > 10 for w in (win.left_blue, win.center_console, win.right_pink)), timeout=1.5)
             for pane in (win.left_blue, win.center_console, win.right_pink):
                 self.assertGreater(pane.get_allocated_width(), 10)
             from gi.repository import Vte
@@ -261,6 +274,10 @@ class TestWindow(unittest.TestCase):
             self.assertFalse(win.center_console.get_visible())
         finally:
             win.destroy()
+            if old_cfg is None:
+                os.environ.pop("CAUSTIC_CONFIG_DIR", None)
+            else:
+                os.environ["CAUSTIC_CONFIG_DIR"] = old_cfg
 
 
 if __name__ == "__main__":
