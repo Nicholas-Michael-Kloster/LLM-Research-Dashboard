@@ -376,6 +376,47 @@ treeview.baobab-tree:focus {
     padding: 4px 4px 1px 4px;
     opacity: 0.72;
 }
+.burp-desire-chip {
+    background: transparent;
+    border: 1px solid alpha(@theme_fg_color, 0.14);
+    border-radius: 12px;
+    padding: 1px 9px;
+    min-height: 22px;
+    opacity: 0.78;
+}
+.burp-desire-chip:hover {
+    opacity: 1.0;
+    background: alpha(@theme_fg_color, 0.06);
+}
+.burp-desire-chip:checked {
+    opacity: 1.0;
+    font-weight: 600;
+    background: alpha(#3b82f6, 0.18);
+    border-color: alpha(#3b82f6, 0.55);
+}
+.burp-desire-chip-pink:checked {
+    opacity: 1.0;
+    font-weight: 600;
+    background: alpha(#ec4899, 0.20);
+    border-color: alpha(#ec4899, 0.58);
+}
+.burp-desire-chip-alert {
+    border-color: alpha(#ec4899, 0.42);
+    color: #f472b6;
+}
+.burp-auto-pill {
+    border-radius: 10px;
+    padding: 1px 7px;
+    min-height: 19px;
+    font-weight: 600;
+    border: 1px solid alpha(#3b82f6, 0.42);
+    background: alpha(#3b82f6, 0.12);
+    opacity: 0.92;
+}
+.burp-auto-pill:checked {
+    background: alpha(#3b82f6, 0.24);
+    border-color: #3b82f6;
+}
 
 /* Uniform control sizing across Blue, Pink, and Unified BP */
 .panel-blue button,
@@ -910,13 +951,75 @@ class CollapsibleFilterBar(Gtk.Box):
         self._lbl.set_text(f"{arrow}  {self._summary_text}")
 
 
-class AccordionInspector(Gtk.ScrolledWindow):
-    """Dual-layer Inspector: Layer 1 Plain-English Summary above Layer 2 Ground-Truth cards."""
+def choose_desire_path_view(
+    ev: Mapping[str, Any] | None,
+    autopsy_info: Mapping[str, Any] | None = None,
+    *,
+    halbwachs_state: str = "C0_READY",
+) -> tuple[str, str]:
+    """Deterministically pick the highest-signal companion view for `ev` (0 cloud tokens).
 
-    def __init__(self, *, side: str = "pink") -> None:
+    Returns `(tab_key, short_reason)` where `tab_key` is one of:
+    `"compare"`, `"optics"`, `"automaton"`.
+    """
+    if not ev:
+        return ("optics", "Optics")
+    phase = str(ev.get("phase") or "").upper()
+    action = str(ev.get("action") or ev.get("gate_action") or "").upper()
+    security_phases = {
+        "SUPPLY_CHAIN_VET",
+        "TAINT_PROXY_EVENT",
+        "TAINT_ANALYSIS",
+        "HALBWACHS_STATE",
+        "FRONTIER_TOOL_TAINT",
+        "FRONTIER_REDTEAM_AUDIT",
+        "CODE_WITNESS",
+        "GARAK_SCAN",
+    }
+    if (
+        phase in security_phases
+        or str(halbwachs_state).upper() in ("C1_ESCALATED", "C2_CONTAINED")
+        or action in ("BLOCK", "CONTAIN", "QUARANTINE", "ESCALATE", "C2_CONTAINED")
+    ):
+        return ("automaton", "Safety Gate")
+
+    n_arms = int((autopsy_info or {}).get("n_arms") or 0)
+    pattern = str((autopsy_info or {}).get("pattern") or "")
+    dissent = float((autopsy_info or {}).get("dissent_ratio") or 0.0)
+    if n_arms >= 2 and (
+        dissent > 0.0
+        or pattern
+        in (
+            "CONFIDENT_BLUFF_DIVERGENCE",
+            "FLIPPED_RESCUE_OR_REGRESSION",
+            "SPLIT_DISAGREEMENT",
+            "ABSTAIN_CONTAINED",
+        )
+    ):
+        return ("compare", "Discordance")
+
+    has_optics = bool(
+        ev.get("simplex")
+        or ev.get("a_tau") is not None
+        or ev.get("phi_4") is not None
+        or ev.get("phi4") is not None
+        or phase in ("COT_PREEMPT", "ZOE_OBSERVE", "MICRO_LADDER_PINK", "PROPRIO_STATE", "ENTROPY_PROBE")
+    )
+    if has_optics:
+        return ("optics", "Optics")
+    if n_arms >= 2:
+        return ("compare", "Multi-Model")
+    return ("automaton", "Controller")
+
+
+class AccordionInspector(Gtk.ScrolledWindow):
+    """Dual-layer Inspector: Layer 1 Diagnostic Summary above Layer 2 Immutable SHA-384 Record."""
+
+    def __init__(self, *, side: str = "pink", view_mode: str = "both") -> None:
         super().__init__()
         self.side = side
         self.show_plain: bool = True
+        self.view_mode: str = view_mode if view_mode in ("both", "summary", "record") else "both"
         self._last_ev: Mapping[str, Any] | None = None
         self._last_autopsy: Mapping[str, Any] | None = None
         self._last_diff_rows: Sequence[Mapping[str, Any]] | None = None
@@ -958,6 +1061,19 @@ class AccordionInspector(Gtk.ScrolledWindow):
                 zoe_explanation=self._zoe_explanation,
             )
 
+    def set_view_mode(self, mode: str) -> None:
+        want = mode if mode in ("both", "summary", "record") else "both"
+        if want == self.view_mode:
+            return
+        self.view_mode = want
+        if self._last_ev is not None:
+            self.set_event(
+                self._last_ev,
+                autopsy_info=self._last_autopsy,
+                diff_rows=self._last_diff_rows,
+                zoe_explanation=self._zoe_explanation,
+            )
+
     def set_zoe_explanation(self, text: str | None) -> None:
         self._zoe_explanation = text
         if self._last_ev is not None:
@@ -985,7 +1101,11 @@ class AccordionInspector(Gtk.ScrolledWindow):
         self._zoe_explanation = zoe_explanation
         self._clear()
 
-        if self.show_plain:
+        simplex_rows = extract_simplex_bars(ev)
+        want_plain = self.show_plain and self.view_mode in ("both", "summary")
+        want_records = self.view_mode in ("record", "both") or (self.view_mode == "summary" and not self.show_plain)
+
+        if want_plain:
             summary = interpret_event_plain_english(
                 ev,
                 side=self.side,
@@ -996,22 +1116,27 @@ class AccordionInspector(Gtk.ScrolledWindow):
             self._add_plain_summary_card(summary)
             if zoe_explanation:
                 self._add_zoe_explanation_card(zoe_explanation)
-            self._add_layer_divider("IMMUTABLE RECORD (SHA-384)")
+            if self.view_mode == "summary" and simplex_rows:
+                tau = float(ev.get("tau", 0.12))
+                a_tau = ev.get("a_tau")
+                title = f"Output Distribution Simplex (A_tau={a_tau}, tau={tau:.2f})" if a_tau is not None else "Output Distribution Simplex"
+                self._add_simplex_card(title, simplex_rows, default_expanded=True)
+            if want_records:
+                self._add_layer_divider("IMMUTABLE RECORD (SHA-384)")
         else:
             self.last_plain_summary = None
             if zoe_explanation:
                 self._add_zoe_explanation_card(zoe_explanation)
 
-        sections = extract_inspector_sections(ev, side=self.side, autopsy_info=autopsy_info)
-        simplex_rows = extract_simplex_bars(ev)
-
-        for idx, sec in enumerate(sections):
-            self._add_kv_card(sec["title"], sec["rows"], default_expanded=bool(sec["expanded"]))
-            if idx == 0 and simplex_rows:
-                tau = float(ev.get("tau", 0.12))
-                a_tau = ev.get("a_tau")
-                title = f"Output Distribution Simplex (A_tau={a_tau}, tau={tau:.2f})" if a_tau is not None else "Output Distribution Simplex"
-                self._add_simplex_card(title, simplex_rows, default_expanded=True)
+        if want_records:
+            sections = extract_inspector_sections(ev, side=self.side, autopsy_info=autopsy_info)
+            for idx, sec in enumerate(sections):
+                self._add_kv_card(sec["title"], sec["rows"], default_expanded=bool(sec["expanded"]))
+                if idx == 0 and simplex_rows:
+                    tau = float(ev.get("tau", 0.12))
+                    a_tau = ev.get("a_tau")
+                    title = f"Output Distribution Simplex (A_tau={a_tau}, tau={tau:.2f})" if a_tau is not None else "Output Distribution Simplex"
+                    self._add_simplex_card(title, simplex_rows, default_expanded=True)
         self._box.show_all()
 
     def _add_layer_divider(self, text: str) -> None:
@@ -1042,6 +1167,7 @@ class AccordionInspector(Gtk.ScrolledWindow):
 
         top_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         pill = Gtk.Label(label=str(summary.get("verdict_tag", "OBSERVED")), xalign=0.5)
+        pill.set_valign(Gtk.Align.START)
         pill.get_style_context().add_class("burp-verdict-pill")
         tone = str(summary.get("verdict_tone", "info"))
         tone_cls = {

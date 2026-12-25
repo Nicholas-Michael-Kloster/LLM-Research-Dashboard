@@ -56,6 +56,7 @@ from .burp_inspector import (  # noqa: E402
     CollapsibleFilterBar,
     ComparerDiffTable,
     FlatTabStrip,
+    choose_desire_path_view,
     format_bytes_human,
     format_relative_age,
     format_short_time,
@@ -615,56 +616,65 @@ class CausticWindow(Gtk.ApplicationWindow):
         box.pack_start(widget, expand, fill, 0)
 
     def _build_bp_panel(self) -> Gtk.Box:
-        """All-In-One Unified Blue + Pink (BP) Instrument Panel (Rule of 3 tabs: Live | Evals | Models)."""
+        """Burp-Suite Master-Detail Workbench with Data-Driven Desire-Path Routing.
+
+        Top tabs: Live | Dashboard | Evals | Models
+        Inside Live:
+          1. Slim 1-line Desire-Path chip bar (surfaces only active data slices)
+          2. Tall ~58% Master Table (zero top chart wall)
+          3. Side-by-Side 50/50 Burp bottom split:
+             Left:  Selected Event (Summary | Record | JSON)
+             Right: Desire-Path Auto-Matched Proof (Compare | Optics | Automaton + Auto pill)
+        """
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         box.get_style_context().add_class("panel-bp")
         box.set_border_width(6)
+
+        self._bp_chip_filter = "by_model"
+        self._bp_user_picked_chip = False
+        self._bp_auto_routing = False
+        self._bp_last_ev_for_auto: Mapping[str, Any] | None = None
+        self._bp_last_info_for_auto: Mapping[str, Any] | None = None
 
         self.bp_stack = Gtk.Stack()
         self.bp_stack.set_transition_type(Gtk.StackTransitionType.NONE)
         self.bp_tabs = FlatTabStrip(self.bp_stack, accent="bp")
 
-        # Build the All-In-One Live Instrument page:
-        # Top: Live side-by-side Oscilloscope (Distributional Optics left | Halbwachs 6->3 right), collapsible
-        # Mid: Single Unified Table with 4 lenses (By Model | All Events | Discordance | Scoreboard)
-        # Bot: Single Unified Dual-Layer Inspector (Diagnostic Summary + Immutable SHA-384 Record)
+        # ---- Tab 1: Live (Burp HTTP-History geometry + Desire-Path chips & side-by-side bottom split) ----
         self._page_bp_live = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
-        self.bp_outer_vpaned = Gtk.Paned(orientation=Gtk.Orientation.VERTICAL, wide_handle=True)
-        self._page_bp_live.pack_start(self.bp_outer_vpaned, True, True, 0)
 
-        self.bp_osc_strip = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL, wide_handle=True)
-        self.bp_osc_strip.set_size_request(-1, 175)
-        self.bp_osc_left_slot = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
-        self.bp_osc_right_slot = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
-        self.bp_osc_strip.pack1(self.bp_osc_left_slot, True, True)
-        self.bp_osc_strip.pack2(self.bp_osc_right_slot, True, True)
-        self.bp_outer_vpaned.pack1(self.bp_osc_strip, False, True)
-        self.bp_outer_vpaned.set_position(210)
+        chip_bar = Gtk.Box(spacing=4)
+        self._bp_chip_group: Gtk.RadioButton | None = None
 
-        bp_lower = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
-        lens_bar = Gtk.Box(spacing=6)
-        lens_seg = Gtk.Box(spacing=2)
-        lens_seg.get_style_context().add_class("gem-segmented")
-        self.bp_lens_model = Gtk.RadioButton.new_with_label(None, "By Model")
-        self.bp_lens_model.set_mode(False)
-        self.bp_lens_model.set_can_focus(False)
-        self.bp_lens_model.set_tooltip_text("Group live model inferences by vendor/model folder")
-        self.bp_lens_events = Gtk.RadioButton.new_with_label_from_widget(self.bp_lens_model, "All Events")
-        self.bp_lens_events.set_mode(False)
-        self.bp_lens_events.set_can_focus(False)
-        self.bp_lens_events.set_tooltip_text("View the complete SHA-384 session ledger (all Blue & Pink phases)")
-        self.bp_lens_flips = Gtk.RadioButton.new_with_label_from_widget(self.bp_lens_model, "Discordance")
-        self.bp_lens_flips.set_mode(False)
-        self.bp_lens_flips.set_can_focus(False)
-        self.bp_lens_flips.set_tooltip_text("Isolate McNemar discordant pairs and overconfident errors across families")
-        self.bp_lens_score = Gtk.RadioButton.new_with_label_from_widget(self.bp_lens_model, "Scoreboard")
-        self.bp_lens_score.set_mode(False)
-        self.bp_lens_score.set_can_focus(False)
-        self.bp_lens_score.set_tooltip_text("Per-model accuracy cards, Discordance Matrix, and past sessions")
-        self.bp_lens_model.set_active(True)
-        for rb in (self.bp_lens_model, self.bp_lens_events, self.bp_lens_flips, self.bp_lens_score):
-            lens_seg.pack_start(rb, False, False, 0)
-        lens_bar.pack_start(lens_seg, False, False, 0)
+        def _make_chip(label: str, key: str, tip: str, *, pink: bool = False, alert: bool = False) -> Gtk.RadioButton:
+            btn = Gtk.RadioButton.new_with_label_from_widget(self._bp_chip_group, label)
+            btn.set_mode(False)
+            btn.set_can_focus(False)
+            btn.set_tooltip_text(tip)
+            sc = btn.get_style_context()
+            sc.add_class("burp-desire-chip")
+            if pink:
+                sc.add_class("burp-desire-chip-pink")
+            if alert:
+                sc.add_class("burp-desire-chip-alert")
+            if self._bp_chip_group is None:
+                self._bp_chip_group = btn
+                btn.set_active(True)
+            btn.connect("toggled", lambda b, k=key: b.get_active() and self._on_bp_chip_clicked(k))
+            chip_bar.pack_start(btn, False, False, 0)
+            return btn
+
+        self.bp_chip_all = _make_chip("All (0)", "all", "Chronological master ledger of every session event")
+        self.bp_chip_model = _make_chip("By Model", "by_model", "Group live inferences by model folder", pink=True)
+        self.bp_chip_flips = _make_chip("Discordant", "discordant", "McNemar discordant pairs and overconfident errors across model families", pink=True, alert=True)
+        self.bp_chip_preempt = _make_chip("Preemptions", "preemptions", "Halbwachs mid-thought preemption traces (COMMIT_EARLY / ABORT_SPIRAL)")
+        self.bp_chip_security = _make_chip("Security", "security", "Supply-chain vet, taint firewall, claim audit, and garak red-team events", alert=True)
+        self.bp_chip_pinned = _make_chip("Pinned", "pinned", "Bookmarked findings pinned to the SHA-384 ledger")
+
+        # Hide empty data slices until real data arrives (Desire Path)
+        for ch in (self.bp_chip_flips, self.bp_chip_preempt, self.bp_chip_security, self.bp_chip_pinned):
+            ch.set_no_show_all(True)
+            ch.set_visible(False)
 
         self.bp_follow_toggle = Gtk.ToggleButton(label="Follow")
         self.bp_follow_toggle.set_active(True)
@@ -672,53 +682,131 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.bp_follow_toggle.get_style_context().add_class("burp-mini-btn")
         self.bp_follow_toggle.set_tooltip_text("Auto-follow latest incoming session events")
         self.bp_follow_toggle.connect("toggled", self._on_bp_follow_toggled)
-        lens_bar.pack_end(self.bp_follow_toggle, False, False, 0)
+        chip_bar.pack_end(self.bp_follow_toggle, False, False, 0)
 
-        self.bp_optics_toggle = Gtk.ToggleButton(label="Optics")
-        self.bp_optics_toggle.set_active(True)
-        self.bp_optics_toggle.set_can_focus(False)
-        self.bp_optics_toggle.get_style_context().add_class("burp-mini-btn")
-        self.bp_optics_toggle.set_tooltip_text("Show or fold the live Distributional Optics + Halbwachs oscilloscope strip")
-        self.bp_optics_toggle.connect("toggled", self._on_bp_optics_toggled)
-        lens_bar.pack_end(self.bp_optics_toggle, False, False, 0)
+        self.bp_filter_toggle = Gtk.ToggleButton(label="Filter")
+        self.bp_filter_toggle.set_active(False)
+        self.bp_filter_toggle.set_can_focus(False)
+        self.bp_filter_toggle.get_style_context().add_class("burp-mini-btn")
+        self.bp_filter_toggle.set_tooltip_text("Show or hide the search and phase filter drawer")
+        self.bp_filter_toggle.connect("toggled", self._on_bp_filter_toggled)
+        chip_bar.pack_end(self.bp_filter_toggle, False, False, 0)
 
-        bp_lower.pack_start(hscroll(lens_bar), False, False, 0)
+        self._page_bp_live.pack_start(hscroll(chip_bar), False, False, 0)
 
         self.bp_main_vpaned = Gtk.Paned(orientation=Gtk.Orientation.VERTICAL, wide_handle=True)
-        bp_lower.pack_start(self.bp_main_vpaned, True, True, 0)
+        self._page_bp_live.pack_start(self.bp_main_vpaned, True, True, 0)
 
-        self.bp_lens_stack = Gtk.Stack()
-        self.bp_lens_stack.set_transition_type(Gtk.StackTransitionType.NONE)
+        # Top (~58%): Spacious Master Table stack
+        self.bp_table_stack = Gtk.Stack()
+        self.bp_table_stack.set_transition_type(Gtk.StackTransitionType.NONE)
         self.bp_slot_model = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         self.bp_slot_events = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         self.bp_slot_flips = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
-        self.bp_slot_score = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-        self.bp_radar_slot = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
-        self.bp_radar_slot.set_size_request(-1, 165)
+        self.bp_table_stack.add_named(self.bp_slot_model, "by_model")
+        self.bp_table_stack.add_named(self.bp_slot_events, "ledger")
+        self.bp_table_stack.add_named(self.bp_slot_flips, "discordance")
+        self.bp_main_vpaned.pack1(self.bp_table_stack, True, True)
+
+        # Bottom (~42%): Burp Side-by-Side 50/50 Split (Signal Left | Desire-Path Auto-Proof Right)
+        self.bp_bottom_hpaned = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL, wide_handle=True)
+
+        # Bottom-Left: Signal (Summary | Record | JSON + quiet Analyze / Pin / ... controls)
+        left_sig = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        self.bp_left_stack = Gtk.Stack()
+        self.bp_left_stack.set_transition_type(Gtk.StackTransitionType.NONE)
+
+        bp_analyze = Gtk.Button(label="Analyze")
+        bp_analyze.set_can_focus(False)
+        bp_analyze.get_style_context().add_class("burp-mini-btn")
+        bp_analyze.set_tooltip_text("Run grounded local verifier analysis on selected event")
+        bp_analyze.connect("clicked", lambda *_: self._request_zoe_event_explanation("pink"))
+        self.bp_analyze_btn = bp_analyze
+
+        bp_pin = Gtk.Button(label="Pin")
+        bp_pin.set_can_focus(False)
+        bp_pin.get_style_context().add_class("burp-mini-btn")
+        bp_pin.set_tooltip_text("Pin/unpin selected event in SQLite bookmarks")
+        bp_pin.connect("clicked", lambda *_: self._star_selected())
+
+        bp_more = Gtk.MenuButton(label="\u22ef")
+        bp_more.set_can_focus(False)
+        bp_more.get_style_context().add_class("burp-mini-btn")
+        bp_more.set_tooltip_text("More actions (Copy JSON, Lock Canvas, Popout Window)")
+        bp_more_pop = Gtk.Popover()
+        bp_m_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        bp_m_box.set_border_width(6)
+        m_copy = Gtk.Button(label="Copy JSON + Receipt")
+        m_copy.connect("clicked", lambda *_: (bp_more_pop.popdown(), self._copy_pink_json()))
+        m_pop = Gtk.Button(label="Pop Out Inspector")
+        m_pop.connect("clicked", lambda *_: (bp_more_pop.popdown(), self._open_popout_dialog("pink")))
+        m_lock = Gtk.CheckButton(label="Lock Optics Frame")
+        m_lock.connect("toggled", lambda chk: self.pink_lock.set_active(chk.get_active()))
+        bp_m_box.pack_start(m_copy, False, False, 0)
+        bp_m_box.pack_start(m_pop, False, False, 0)
+        bp_m_box.pack_start(m_lock, False, False, 0)
+        bp_m_box.show_all()
+        bp_more_pop.add(bp_m_box)
+        bp_more.set_popover(bp_more_pop)
+
+        self.bp_left_tabs = FlatTabStrip(
+            self.bp_left_stack,
+            accent="pink",
+            trailing=(bp_more, bp_pin, bp_analyze),
+        )
+        self.bp_summary_slot = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        self.bp_record_inspector = AccordionInspector(side="blue", view_mode="record")
+        self.bp_json_slot = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        self.bp_left_tabs.add_tab("summary", "Summary", self.bp_summary_slot)
+        self.bp_left_tabs.add_tab("record", "Record", self.bp_record_inspector)
+        self.bp_left_tabs.add_tab("raw", "JSON", self.bp_json_slot)
+        left_sig.pack_start(hscroll(self.bp_left_tabs), False, False, 0)
+        left_sig.pack_start(self.bp_left_stack, True, True, 0)
+
+        # Bottom-Right: Desire-Path Companion Proof (Compare | Optics | Automaton + Auto pill)
+        right_ctx = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        self.bp_right_stack = Gtk.Stack()
+        self.bp_right_stack.set_transition_type(Gtk.StackTransitionType.NONE)
+
+        self.bp_auto_toggle = Gtk.ToggleButton(label="Auto")
+        self.bp_auto_toggle.set_active(True)
+        self.bp_auto_toggle.set_can_focus(False)
+        self.bp_auto_toggle.get_style_context().add_class("burp-auto-pill")
+        self.bp_auto_toggle.set_tooltip_text("Desire Path: automatically show the most informative view (Compare, Optics, or Automaton) for the selected row")
+        self.bp_auto_toggle.connect("toggled", self._on_bp_auto_toggled)
+
+        self.bp_right_tabs = FlatTabStrip(
+            self.bp_right_stack,
+            accent="blue",
+            trailing=(self.bp_auto_toggle,),
+        )
+        self.bp_compare_slot = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        self.bp_optics_slot = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        self.bp_automaton_slot = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        self.bp_right_tabs.add_tab("compare", "Compare", self.bp_compare_slot)
+        self.bp_right_tabs.add_tab("optics", "Optics", self.bp_optics_slot)
+        self.bp_right_tabs.add_tab("automaton", "Automaton", self.bp_automaton_slot)
+        self.bp_right_stack.connect("notify::visible-child-name", self._on_bp_right_tab_changed)
+        right_ctx.pack_start(hscroll(self.bp_right_tabs), False, False, 0)
+        right_ctx.pack_start(self.bp_right_stack, True, True, 0)
+
+        self.bp_bottom_hpaned.pack1(left_sig, True, True)
+        self.bp_bottom_hpaned.pack2(right_ctx, True, True)
+        self.bp_main_vpaned.pack2(self.bp_bottom_hpaned, False, True)
+        self.bp_main_vpaned.set_position(450)
+
+        # ---- Tab 2: Dashboard (Burp Dashboard: Active Session, Model Scoreboard, Discordance Matrix, Sessions) ----
+        self._page_bp_dashboard = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         self.bp_score_inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
-        self.bp_slot_score.pack_start(self.bp_score_inner, True, True, 0)
-        self.bp_slot_score.pack_start(self.bp_radar_slot, False, True, 0)
+        self.bp_radar_slot = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        self.bp_radar_slot.set_size_request(-1, 180)
+        self._page_bp_dashboard.pack_start(self.bp_score_inner, True, True, 0)
+        self._page_bp_dashboard.pack_start(self.bp_radar_slot, False, True, 0)
 
-        self.bp_lens_stack.add_named(self.bp_slot_model, "by_model")
-        self.bp_lens_stack.add_named(self.bp_slot_events, "all_events")
-        self.bp_lens_stack.add_named(self.bp_slot_flips, "discordance")
-        self.bp_lens_stack.add_named(self.bp_slot_score, "scoreboard")
-        self.bp_main_vpaned.pack1(self.bp_lens_stack, True, True)
-
-        self.bp_slot_inspector = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
-        self.bp_main_vpaned.pack2(self.bp_slot_inspector, False, True)
-        self.bp_main_vpaned.set_position(250)
-
-        self.bp_outer_vpaned.pack2(bp_lower, True, True)
-
-        self.bp_lens_model.connect("toggled", lambda b: b.get_active() and self._set_bp_lens("by_model"))
-        self.bp_lens_events.connect("toggled", lambda b: b.get_active() and self._set_bp_lens("all_events"))
-        self.bp_lens_flips.connect("toggled", lambda b: b.get_active() and self._set_bp_lens("discordance"))
-        self.bp_lens_score.connect("toggled", lambda b: b.get_active() and self._set_bp_lens("scoreboard"))
-
-        # Exact Rule of 3 top-level tabs: Live (All-In-One Instrument) | Evals | Models
+        # Burp-style top tabs: Live | Dashboard | Evals | Models
         self._bp_page_specs: tuple[tuple[str, str, Gtk.Widget, str], ...] = (
             ("live", "Live", self._page_bp_live, "pink"),
+            ("dashboard", "Dashboard", self._page_bp_dashboard, "blue"),
             ("research", "Evals", self._page_research, "pink"),
             ("rack", "Models", self._page_rack, "pink"),
         )
@@ -742,21 +830,34 @@ class CausticWindow(Gtk.ApplicationWindow):
         status_bar.get_style_context().add_class("burp-status-bar")
         self.bp_footer = Gtk.Label(label="0 events", xalign=0)
         self.bp_footer.set_ellipsize(Pango.EllipsizeMode.END)
+        self.bp_gate_btn = Gtk.Button(label="C0_READY 4/4")
+        self.bp_gate_btn.set_can_focus(False)
+        self.bp_gate_btn.get_style_context().add_class("burp-mini-btn")
+        self.bp_gate_btn.set_tooltip_text("Live Halbwachs 6->3 synchronous controller & safety observers (click to inspect)")
+        self.bp_gate_btn.connect("clicked", lambda *_: (self.bp_tabs.set_active("live"), self.bp_right_tabs.set_active("automaton")))
         self.bp_hud = Gtk.Label(label=self.live_hud.one_line_hud(), xalign=1)
         self.bp_hud.set_ellipsize(Pango.EllipsizeMode.END)
-        self.bp_hud.set_tooltip_text("Live per-model evaluation summary (click Scoreboard lens for full cards)")
+        self.bp_hud.set_tooltip_text("Live per-model evaluation summary (open Dashboard tab for full cards)")
         status_bar.pack_start(self.bp_footer, False, False, 0)
+        status_bar.pack_start(self.bp_gate_btn, False, False, 0)
         status_bar.pack_end(self.bp_hud, True, True, 0)
         box.pack_start(status_bar, False, False, 0)
         return box
 
-    def _on_bp_optics_toggled(self, btn: Gtk.ToggleButton) -> None:
+    def _on_bp_filter_toggled(self, btn: Gtk.ToggleButton) -> None:
         show = bool(btn.get_active())
-        self.bp_osc_strip.set_visible(show)
-        if show:
-            self.bp_osc_strip.show_all()
-            self.optics.set_visible(True)
-            self.automaton.set_visible(True)
+        if hasattr(self, "blue_filter_bar"):
+            self.blue_filter_bar.set_no_show_all(not show)
+            self.blue_filter_bar.set_visible(show)
+            if show:
+                self.blue_filter_bar.show_all()
+            self.blue_filter_bar.set_expanded(show)
+        if hasattr(self, "pink_filter_bar"):
+            self.pink_filter_bar.set_no_show_all(not show)
+            self.pink_filter_bar.set_visible(show)
+            if show:
+                self.pink_filter_bar.show_all()
+            self.pink_filter_bar.set_expanded(show)
 
     def _on_bp_follow_toggled(self, btn: Gtk.ToggleButton) -> None:
         on = bool(btn.get_active())
@@ -765,55 +866,174 @@ class CausticWindow(Gtk.ApplicationWindow):
         if hasattr(self, "follow_live") and self.follow_live.get_active() != on:
             self.follow_live.set_active(on)
 
-    def _set_bp_lens(self, lens: str) -> None:
-        self._bp_active_lens = lens
-        if lens == "by_model":
+    def _on_bp_auto_toggled(self, btn: Gtk.ToggleButton) -> None:
+        if btn.get_active():
+            self._apply_bp_desire_path(self._bp_last_ev_for_auto, self._bp_last_info_for_auto)
+        else:
+            btn.set_label("Auto")
+
+    def _on_bp_right_tab_changed(self, *_args: Any) -> None:
+        if self._bp_auto_routing or not self.get_realized():
+            return
+        if hasattr(self, "bp_auto_toggle") and self.bp_auto_toggle.get_active():
+            self.bp_auto_toggle.set_active(False)
+            self.bp_auto_toggle.set_label("Auto")
+
+    def _apply_bp_desire_path(
+        self,
+        ev: Mapping[str, Any] | None,
+        autopsy_info: Mapping[str, Any] | None,
+    ) -> None:
+        self._bp_last_ev_for_auto = ev
+        self._bp_last_info_for_auto = autopsy_info
+        if not getattr(self, "_pages_in_bp", False):
+            return
+        if not (hasattr(self, "bp_auto_toggle") and self.bp_auto_toggle.get_active()):
+            return
+        tab_key, reason = choose_desire_path_view(
+            ev,
+            autopsy_info,
+            halbwachs_state=str(self._canvas_state.get("halbwachs") or "C0_READY"),
+        )
+        self._bp_auto_routing = True
+        try:
+            self.bp_right_tabs.set_active(tab_key)
+            self.bp_auto_toggle.set_label(f"Auto: {reason}")
+        finally:
+            self._bp_auto_routing = False
+
+    def _on_bp_chip_clicked(self, key: str) -> None:
+        self._bp_user_picked_chip = True
+        self._set_bp_chip(key)
+
+    def _set_bp_chip(self, key: str) -> None:
+        self._bp_chip_filter = key
+        if key == "by_model":
             self._pink_tree_mode = True
             self._refilter_pink_now()
             self.pink_tree.expand_all()
-            self.bp_slot_inspector.set_visible(True)
-        elif lens == "all_events":
+            self.bp_table_stack.set_visible_child_name("by_model")
+        elif key == "discordant":
+            self._refresh_flips_tab(force=True)
+            self.bp_table_stack.set_visible_child_name("discordance")
+        else:
+            self._blue_tree_mode = False
             self._sync_blue_model()
-            if self._blue_tree_mode:
-                self.blue_tree.expand_all()
-            self.bp_slot_inspector.set_visible(True)
-        elif lens == "discordance":
-            self._refresh_flips_tab(force=True)
-            self.bp_slot_inspector.set_visible(True)
-        elif lens == "scoreboard":
-            self._refresh_flips_tab(force=True)
-            self.flip_radar.set_visible(True)
-            self.bp_slot_inspector.set_visible(False)
-        self.bp_lens_stack.set_visible_child_name(lens)
+            self.bp_table_stack.set_visible_child_name("ledger")
+
+    def _refresh_bp_desire_chips(self) -> None:
+        """Let the active session's real data decide which filter chips appear."""
+        if not hasattr(self, "bp_chip_all"):
+            return
+        sec_phases = {
+            "SUPPLY_CHAIN_VET",
+            "TAINT_PROXY_EVENT",
+            "TAINT_ANALYSIS",
+            "CLAIM_AUDIT",
+            "CODE_WITNESS",
+            "FRONTIER_TOOL_TAINT",
+            "FRONTIER_REDTEAM_AUDIT",
+            "GARAK_SCAN",
+        }
+        n_all = len(self.blue_store)
+        n_models = len(self.pink_tree_store)
+        n_flips = int(getattr(self, "_flips_total_count", 0))
+        n_preempt = 0
+        n_sec = 0
+        for row in self.blue_store:
+            ph = str(row[1] or "")
+            if ph == "COT_PREEMPT":
+                n_preempt += 1
+            elif ph in sec_phases or ph.startswith(("TAINT_", "FRONTIER_", "GARAK_")):
+                n_sec += 1
+        n_pin = len(self._bookmarked_seqs)
+
+        self.bp_chip_all.set_label(f"All ({n_all})")
+        self.bp_chip_model.set_label(f"By Model ({n_models})" if n_models > 0 else "By Model")
+        self.bp_chip_model.set_visible(n_models > 0)
+        self.bp_chip_flips.set_label(f"Discordant ({n_flips})")
+        self.bp_chip_flips.set_visible(n_flips > 0)
+        self.bp_chip_preempt.set_label(f"Preemptions ({n_preempt})")
+        self.bp_chip_preempt.set_visible(n_preempt > 0)
+        self.bp_chip_security.set_label(f"Security ({n_sec})")
+        self.bp_chip_security.set_visible(n_sec > 0)
+        self.bp_chip_pinned.set_label(f"Pinned ({n_pin})")
+        self.bp_chip_pinned.set_visible(n_pin > 0)
+
+        # Auto-select the cleanest default view if the user hasn't clicked a chip manually yet
+        if not self._bp_user_picked_chip and getattr(self, "_pages_in_bp", False):
+            want_model = n_models >= 2
+            target_btn = self.bp_chip_model if want_model else self.bp_chip_all
+            target_key = "by_model" if want_model else "all"
+            if not target_btn.get_active():
+                self._bp_auto_routing = True
+                try:
+                    target_btn.set_active(True)
+                    self._bp_user_picked_chip = False
+                    self._set_bp_chip(target_key)
+                finally:
+                    self._bp_auto_routing = False
+
+    def _update_bp_gate_pill(self) -> None:
+        if not hasattr(self, "bp_gate_btn"):
+            return
+        st = str(self._canvas_state.get("halbwachs") or "C0_READY")
+        passed = int(self._canvas_state.get("observers_passed", 4))
+        total = int(self._canvas_state.get("observers_total", 4))
+        self.bp_gate_btn.set_label(f"{st} {passed}/{total}")
+        sc = self.bp_gate_btn.get_style_context()
+        for c in ("burp-verdict-warn", "burp-verdict-danger"):
+            sc.remove_class(c)
+        if st == "C2_CONTAINED":
+            sc.add_class("burp-verdict-danger")
+        elif st == "C1_ESCALATED":
+            sc.add_class("burp-verdict-warn")
 
     def _mount_bp_pages(self) -> None:
         if self._pages_in_bp:
             return
         cur = self.bp_stack.get_visible_child_name() or "live"
-        if cur not in ("live", "research", "rack"):
+        if cur not in ("live", "dashboard", "research", "rack"):
             cur = "live"
-        self._reparent_into_box(self.optics, self.bp_osc_left_slot, True, True)
-        self._reparent_into_box(self.automaton, self.bp_osc_right_slot, True, True)
+        self._reparent_into_box(self.optics, self.bp_optics_slot, True, True)
+        self._reparent_into_box(self.automaton, self.bp_automaton_slot, True, True)
         self._reparent_into_box(self.flip_radar, self.bp_radar_slot, True, True)
         self._reparent_into_box(self._pink_table_box, self.bp_slot_model, True, True)
         self._reparent_into_box(self._blue_table_box, self.bp_slot_events, True, True)
         self._reparent_into_box(self._flips_table_box, self.bp_slot_flips, True, True)
         self._reparent_into_box(self.blue_summary, self.bp_score_inner, True, True)
-        self._reparent_into_box(self._pink_inspector_box, self.bp_slot_inspector, True, True)
+        self._reparent_into_box(self.pink_inspector, self.bp_summary_slot, True, True)
+        self._reparent_into_box(self._pink_detail_scroll, self.bp_json_slot, True, True)
+        self._reparent_into_box(self.pink_comparer, self.bp_compare_slot, True, True)
+        self.pink_inspector.set_view_mode("summary")
         for name, title, widget, _acc in self._bp_page_specs:
             self.bp_tabs.attach_page(name, title, widget)
         self._pages_in_bp = True
         self.bp_tabs.set_active(cur)
-        self._set_bp_lens(getattr(self, "_bp_active_lens", "by_model"))
-        self.bp_osc_strip.set_visible(self.bp_optics_toggle.get_active())
+        self._refresh_bp_desire_chips()
+        self._set_bp_chip(getattr(self, "_bp_chip_filter", "by_model"))
+        show_f = bool(self.bp_filter_toggle.get_active())
+        self.blue_filter_bar.set_no_show_all(not show_f)
+        self.pink_filter_bar.set_no_show_all(not show_f)
+        self.blue_filter_bar.set_visible(show_f)
+        self.pink_filter_bar.set_visible(show_f)
+        self._update_bp_gate_pill()
 
     def _mount_split_pages(self) -> None:
         if not self._pages_in_bp:
             return
         blue_cur = self.blue_stack.get_visible_child_name() or "history"
         pink_cur = self.right_stack.get_visible_child_name() or "stream"
+        self.pink_inspector.set_view_mode("both")
+        self.blue_filter_bar.set_no_show_all(False)
+        self.pink_filter_bar.set_no_show_all(False)
+        self.blue_filter_bar.set_visible(True)
+        self.pink_filter_bar.set_visible(True)
         for w in (self.optics, self.automaton, self.flip_radar):
             self._reparent_into_box(w, self.chart_box, True, True)
+        self.pink_detail_tabs.attach_page("inspector", "Inspector", self.pink_inspector)
+        self.pink_detail_tabs.attach_page("diff", "Compare", self.pink_comparer)
+        self.pink_detail_tabs.attach_page("raw", "JSON", self._pink_detail_scroll)
         for w, paned, slot in (
             (self._blue_table_box, self.left_vpaned, 1),
             (self._pink_table_box, self.pink_vpaned, 1),
@@ -875,7 +1095,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.chart_mode.set_visible(True)
         self._sync_chart_visibility()
         alloc = self.get_allocated_width()
-        total = alloc if alloc > 1000 else 1440
+        total = alloc if alloc > 400 else 1440
         self.pane_a.set_position(int(total * 0.33))
         self.pane_b.set_position(int(total * 0.34))
         self.panel_order = want
@@ -925,9 +1145,16 @@ class CausticWindow(Gtk.ApplicationWindow):
             self._update_logo()
             self.center_console.show_all()
             self.bp_panel.show_all()
-            self.bp_osc_strip.set_position(int(total * 0.28))
-            self.bp_osc_strip.set_visible(self.bp_optics_toggle.get_active())
-            self.bp_slot_inspector.set_visible(getattr(self, "_bp_active_lens", "by_model") != "scoreboard")
+            self._refresh_bp_desire_chips()
+            show_f = bool(self.bp_filter_toggle.get_active())
+            self.blue_filter_bar.set_no_show_all(not show_f)
+            self.pink_filter_bar.set_no_show_all(not show_f)
+            self.blue_filter_bar.set_visible(show_f)
+            self.pink_filter_bar.set_visible(show_f)
+            h_alloc = self.get_allocated_height()
+            h_total = h_alloc if h_alloc > 500 else 860
+            self.bp_main_vpaned.set_position(int(h_total * 0.50))
+            self.bp_bottom_hpaned.set_position(int(total * 0.28))
             self.chart_box.set_visible(True)
             self.chart_mode.set_visible(True)
             self.optics.set_visible(True)
@@ -1198,11 +1425,8 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.chart_box.set_visible(True)
         if getattr(self, "_pages_in_bp", False):
             self.bp_tabs.set_active("live")
-            if self.bp_optics_toggle.get_active() != on:
-                self.bp_optics_toggle.set_active(on)
-            self.bp_osc_strip.set_visible(on)
             if on:
-                self.bp_osc_strip.show_all()
+                self.bp_right_tabs.set_active("optics")
             return
         if on:
             self.blue_tabs.set_active("charts")
@@ -1230,8 +1454,9 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.pink_comparer.set_diff(item_id, diff_rows, autopsy_info=info)
         if getattr(self, "_pages_in_bp", False):
             self.bp_tabs.set_active("live")
-            self.bp_lens_flips.set_active(True)
-            self.pink_detail_tabs.set_active("diff")
+            if self.bp_chip_flips.get_visible():
+                self.bp_chip_flips.set_active(True)
+            self.bp_right_tabs.set_active("compare")
         else:
             self.blue_tabs.set_active("history")
             self.blue_detail_tabs.set_active("diff")
@@ -1368,6 +1593,8 @@ class CausticWindow(Gtk.ApplicationWindow):
         self._shootout_thread.start()
 
     def _blue_is_filtered(self) -> bool:
+        if getattr(self, "_pages_in_bp", False) and getattr(self, "_bp_chip_filter", "all") in ("preemptions", "security", "pinned"):
+            return True
         want = (self.blue_phase.get_active_text() or "All Phases") if hasattr(self, "blue_phase") else "All Phases"
         q = (self.blue_search.get_text() or "").strip() if hasattr(self, "blue_search") else ""
         return want != "All Phases" or bool(q)
@@ -1408,6 +1635,17 @@ class CausticWindow(Gtk.ApplicationWindow):
         return False
 
     def _row_matches_blue_filter(self, seq: int, phase: str, model_txt: str, metrics: str, status: str, star: bool) -> bool:
+        if getattr(self, "_pages_in_bp", False):
+            chip = getattr(self, "_bp_chip_filter", "all")
+            if chip == "preemptions" and phase != "COT_PREEMPT":
+                return False
+            if chip == "security" and not (
+                phase in ("SUPPLY_CHAIN_VET", "TAINT_PROXY_EVENT", "TAINT_ANALYSIS", "CLAIM_AUDIT", "CODE_WITNESS", "FRONTIER_TOOL_TAINT", "FRONTIER_REDTEAM_AUDIT", "GARAK_SCAN")
+                or phase.startswith(("TAINT_", "FRONTIER_", "GARAK_"))
+            ):
+                return False
+            if chip == "pinned" and not (star or seq in self._bookmarked_seqs):
+                return False
         want = (self.blue_phase.get_active_text() or "All Phases") if hasattr(self, "blue_phase") else "All Phases"
         if want == "Pinned":
             if not (star or seq in self._bookmarked_seqs):
@@ -1989,6 +2227,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         pdsc = Gtk.ScrolledWindow()
         pdsc.set_min_content_height(100)
         pdsc.add(self.pink_detail)
+        self._pink_detail_scroll = pdsc
 
         self.pink_detail_tabs.add_tab("inspector", "Inspector", self.pink_inspector)
         self.pink_detail_tabs.add_tab("diff", "Compare", self.pink_comparer)
@@ -2733,8 +2972,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.flips_summary_lbl.set_text(f"{flips_count} discordant pairs across {len(cells)} items")
         if hasattr(self, "pink_mode_flips"):
             self.pink_mode_flips.set_label(f"Discordance ({flips_count})" if flips_count > 0 else "Discordance")
-        if hasattr(self, "bp_lens_flips"):
-            self.bp_lens_flips.set_label(f"Discordance ({flips_count})" if flips_count > 0 else "Discordance")
+        self._refresh_bp_desire_chips()
         if hasattr(self, "blue_summary"):
             self.blue_summary.refresh(
                 session_id=self.session.session_id,
@@ -2760,7 +2998,9 @@ class CausticWindow(Gtk.ApplicationWindow):
             if seq > 0:
                 self.pink_detail.get_buffer().set_text(self._format_lazy_event(seq))
                 self._populate_inspectors_for_seq(seq, side="pink")
-            self.pink_detail_tabs.set_active("diff")
+            self._apply_bp_desire_path(self.session.get_event(seq) if seq > 0 else None, info)
+            if not self.bp_auto_toggle.get_active():
+                self.bp_right_tabs.set_active("compare")
         if seq > 0:
             self._lock_to(seq)
 
@@ -2960,6 +3200,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         if not (self.pink_lock.get_active() if hasattr(self, "pink_lock") else False):
             self.optics.set_state(self._canvas_state)
             self.automaton.set_state(self._canvas_state)
+            self._update_bp_gate_pill()
             if hasattr(self, "flip_radar"):
                 self.flip_radar.set_cells(self.live_hud.radar_cells(), selected_item_id=self._selected_item_id)
         if not self._pending_events:
@@ -2983,6 +3224,8 @@ class CausticWindow(Gtk.ApplicationWindow):
             self.bp_footer.set_text(f"{self._total_events_seen} events{fl_tag}{warn}")
         if hasattr(self, "bp_hud"):
             self.bp_hud.set_text(hud_txt)
+        self._refresh_bp_desire_chips()
+        self._update_bp_gate_pill()
         self._update_filter_summaries()
         can_page_older = self._total_pink_seen > MAX_PINK_ROWS and (self._pink_page_offset is None or self._pink_page_offset > 0)
         can_page_newer = self._pink_page_offset is not None
@@ -3116,6 +3359,9 @@ class CausticWindow(Gtk.ApplicationWindow):
         else:
             self.pink_inspector.set_event(ev, autopsy_info=info, diff_rows=diff_rows)
             self.pink_comparer.set_diff(iid, diff_rows, autopsy_info=info)
+            if hasattr(self, "bp_record_inspector"):
+                self.bp_record_inspector.set_event(ev, autopsy_info=info, diff_rows=diff_rows)
+            self._apply_bp_desire_path(ev, info)
 
     def _request_zoe_event_explanation(self, side: str = "pink") -> None:
         inspector = self.blue_inspector if side == "blue" else self.pink_inspector
