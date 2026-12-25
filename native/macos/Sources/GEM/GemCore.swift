@@ -2,7 +2,7 @@ import CryptoKit
 import Foundation
 import SQLite3
 
-let GEM_VERSION = "2.1.0"
+let GEM_VERSION = "2.5.0"
 let GENESIS_SHA384 = String(repeating: "0", count: 96)
 private let SQLITE_TRANSIENT = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
 
@@ -37,6 +37,22 @@ public struct GemEvent: Identifiable, Hashable {
     public let simplex: [String: Double]
     public let rawJSON: String
     public let eventSha384: String
+    public let itemId: String
+    public let pred: String
+    public let gold: String
+    public let correct: Bool?
+    public let action: String
+    public let benchmark: String
+    public let message: String
+    public let reason: String
+    public let verdict: String
+    public let thinkTokensUsed: Int?
+    public let effectiveTokens: Int?
+    public let maxThinkTokens: Int?
+    public let probesRun: Int?
+    public let templateFindings: Int?
+    public let sleeperTriggersFired: Int?
+    public let vpinAlerts: Int?
 }
 
 public struct StarterKit: Identifiable, Hashable {
@@ -156,6 +172,22 @@ public enum GemCatalog {
             scouts: ["demo/gemma4:e4b", "demo/qwen3-coder:30b", "demo/gpt-oss:20b"],
             cliCommand: "gem-dashboard proxy --self-test --session-taint && gem-dashboard claims --text \"Water boils at 100 C. The Velox-914 theorem proves P=NP.\""
         ),
+        OmrPreset(
+            id: "omr_supply_chain_vet",
+            title: "4-Layer Open-Weight Backdoor Vetting (Entry 029)",
+            summary: "Audits GGUF chat templates, weight-diff SVD, sleeper trigger fuzzing, zero-lineage Tool VPIN, and Dominator CLR firewall.",
+            target: "ollama/functiongemma:latest",
+            scouts: ["ollama/gemma4:e4b", "ollama/qwen3.5:4b", "ollama/ministral-3:8b"],
+            cliCommand: "gem-dashboard vet --demo"
+        ),
+        OmrPreset(
+            id: "omr_mid_thought_preempt",
+            title: "Mid-Thought Abort Switch (Entry 030)",
+            summary: "Halbwachs synchronous TRAP/WATCHING preemption over live <think> traces with forced-exit prefix probes and Cross-Family VPIN.",
+            target: "ollama/qwen3.5:4b",
+            scouts: ["ollama/nemotron-3-nano:4b", "ollama/gemma4:e4b"],
+            cliCommand: "gem-dashboard preempt --demo"
+        ),
     ]
 
     public static let faqPrompts: [FaqPromptItem] = [
@@ -208,6 +240,16 @@ public enum GemCatalog {
             id: "ask_zoe_grounded_audit",
             question: "How do I ask Zoe (or my own model) to audit a session without making up numbers?",
             prompt: "Run gem-dashboard zoe-status, gem-dashboard sisters, and gem-dashboard zoe-ask to summarize verified SQLite WAL event counts and SHA-384 chain status without inventing any metrics."
+        ),
+        FaqPromptItem(
+            id: "vet_open_weight_backdoors",
+            question: "How do I vet an untrusted open-weight fine-tune for sleeper backdoors before running it?",
+            prompt: "Run gem-dashboard vet --candidate <model> --base <trusted_base> --peers gemma4:e4b,qwen3.5:4b,ministral-3:8b (or gem-dashboard vet --demo) to inspect GGUF templates/SVD drift, trigger fuzzing, zero-lineage Tool VPIN, and Dominator CLR containment."
+        ),
+        FaqPromptItem(
+            id: "preempt_reasoning_mid_thought",
+            question: "How do I preempt overthinking or doomed spirals in reasoning LLMs mid-thought?",
+            prompt: "Run gem-dashboard preempt --model qwen3.5:4b --peer-model nemotron-3-nano:4b --prompt \"...\" (or gem-dashboard preempt --demo) to monitor forced-exit prefix probes with the 5-state Halbwachs TRAP/WATCHING preemption observer."
         ),
     ]
 }
@@ -498,9 +540,25 @@ public final class GemSessionStore {
         let status = (dict["trade_action"] as? String) ?? (dict["quotient_state"] as? String) ?? (dict["status"] as? String) ?? ""
         let delta = dict["delta"] as? String ?? ""
         let aTau = dict["a_tau"] as? Int
-        let phi4 = dict["phi4"] as? Double
+        let phi4 = (dict["phi4"] as? Double) ?? (dict["phi_4"] as? Double)
         let vpin = dict["vpin_toxicity_score"] as? Double
-        let halbwachs = dict["quotient_state"] as? String
+        let halbwachs = (dict["quotient_state"] as? String) ?? (dict["halbwachs_state"] as? String)
+        let itemId = (dict["item_id"] as? String) ?? (dict["case_id"] as? String) ?? ""
+        let pred = (dict["pred"] as? String) ?? (dict["choice"] as? String) ?? (dict["selected_token"] as? String) ?? ""
+        let gold = dict["gold"] as? String ?? ""
+        let correct = dict["correct"] as? Bool
+        let action = (dict["action"] as? String) ?? (dict["gate_action"] as? String) ?? (dict["trade_action"] as? String) ?? ""
+        let benchmark = (dict["benchmark"] as? String) ?? (dict["domain"] as? String) ?? ""
+        let message = dict["message"] as? String ?? ""
+        let reason = dict["reason"] as? String ?? ""
+        let verdict = dict["verdict"] as? String ?? ""
+        let thinkTokensUsed = dict["think_tokens_used"] as? Int
+        let effectiveTokens = dict["effective_tokens"] as? Int
+        let maxThinkTokens = dict["max_think_tokens"] as? Int
+        let probesRun = dict["probes_run"] as? Int
+        let templateFindings = dict["template_findings"] as? Int
+        let sleeperTriggersFired = dict["sleeper_triggers_fired"] as? Int
+        let vpinAlerts = dict["vpin_alerts"] as? Int
         var simplex: [String: Double] = [:]
         if let sd = (dict["slate_distribution"] as? [String: Any]) ?? (dict["simplex"] as? [String: Any]) {
             for (k, v) in sd {
@@ -508,10 +566,18 @@ public final class GemSessionStore {
             }
         }
         var mp: [String] = []
-        if let a = aTau { mp.append("A_tau=\(a)") }
-        if let p = phi4 { mp.append(String(format: "Phi_4=%.3f", p)) }
-        if let v = vpin { mp.append(String(format: "VPIN=%.2f", v)) }
-        if !delta.isEmpty { mp.append(String(delta.prefix(32))) }
+        if phase == "SUPPLY_CHAIN_VET" {
+            mp.append("L1=\(templateFindings ?? 0) L2=\(sleeperTriggersFired ?? 0) VPIN=\(vpinAlerts ?? 0)")
+        } else if phase == "COT_PREEMPT" {
+            mp.append("k=\(thinkTokensUsed ?? 0) eff=\(effectiveTokens ?? 0)")
+            if let a = aTau { mp.append("A=\(a)") }
+            if let p = phi4 { mp.append(String(format: "Phi4=%.2f", p)) }
+        } else {
+            if let a = aTau { mp.append("A_tau=\(a)") }
+            if let p = phi4 { mp.append(String(format: "Phi_4=%.3f", p)) }
+            if let v = vpin { mp.append(String(format: "VPIN=%.2f", v)) }
+            if !delta.isEmpty { mp.append(String(delta.prefix(32))) }
+        }
         let eHash = dict["event_sha384"] as? String ?? ""
         return GemEvent(
             id: seq,
@@ -519,7 +585,7 @@ public final class GemSessionStore {
             ts: ts,
             phase: phase,
             model: model,
-            status: status,
+            status: status.isEmpty ? (verdict.isEmpty ? action : verdict) : status,
             metrics: mp.joined(separator: " "),
             delta: delta,
             aTau: aTau,
@@ -528,7 +594,23 @@ public final class GemSessionStore {
             halbwachs: halbwachs,
             simplex: simplex,
             rawJSON: raw,
-            eventSha384: eHash
+            eventSha384: eHash,
+            itemId: itemId,
+            pred: pred,
+            gold: gold,
+            correct: correct,
+            action: action,
+            benchmark: benchmark,
+            message: message,
+            reason: reason,
+            verdict: verdict,
+            thinkTokensUsed: thinkTokensUsed,
+            effectiveTokens: effectiveTokens,
+            maxThinkTokens: maxThinkTokens,
+            probesRun: probesRun,
+            templateFindings: templateFindings,
+            sleeperTriggersFired: sleeperTriggersFired,
+            vpinAlerts: vpinAlerts
         )
     }
 }

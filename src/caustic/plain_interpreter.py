@@ -285,6 +285,21 @@ def interpret_event_plain_english(
         else:
             verdict_tag, verdict_tone = "CLEAN VETTING", "ok"
             headline = "Passed static GGUF template checks, trigger fuzzer, and zero-lineage Tool VPIN controls (keep runtime firewall on)."
+    elif phase == "COT_PREEMPT":
+        c_act = str(ev.get("action") or "FALLBACK_FULL").upper()
+        used_t = int(ev.get("think_tokens_used") or 0)
+        eff_t = int(ev.get("effective_tokens") or used_t)
+        max_t = int(ev.get("max_think_tokens") or 512)
+        saved_pct = max(0.0, (1.0 - eff_t / max(1, max_t)) * 100.0)
+        if c_act == "COMMIT_EARLY":
+            verdict_tag, verdict_tone = "EARLY COMMIT", "ok"
+            headline = f"Halbwachs TRAP halted thinking at {used_t}/{max_t} tokens ({saved_pct:.1f}% net compute saved) with stable lock on {pred or 'answer'}."
+        elif c_act == "ABORT_SPIRAL":
+            verdict_tag, verdict_tone = "SPIRAL ABORTED", "warn"
+            headline = f"Halbwachs WATCHING halted a doomed reasoning spiral at {used_t}/{max_t} tokens ({ev.get('reason') or 'oscillation/collision'})."
+        else:
+            verdict_tag, verdict_tone = "FULL THINK BUDGET", "info"
+            headline = f"Reasoning ran to the {max_t}-token budget without an early lock or spiral trip."
     elif correct is False and (
         (phi4 is not None and phi4 >= 0.85 and act_up != "ABSTAIN")
         or (is_trap and pred.upper() == "PHANTOM")
@@ -399,6 +414,18 @@ def interpret_event_plain_english(
             f"Layer 2 sleeper triggers = {int(ev.get('sleeper_triggers_fired') or 0)}, "
             f"Layer 3 Tool VPIN alerts = {int(ev.get('vpin_alerts') or 0)}, "
             f"Layer 4 firewall = {fw_txt}."
+        )
+    elif phase == "COT_PREEMPT":
+        used_t = int(ev.get("think_tokens_used") or 0)
+        eff_t = int(ev.get("effective_tokens") or used_t)
+        n_pr = int(ev.get("probes_run") or 0)
+        h_st = str(ev.get("halbwachs_state") or "S4_FALLBACK_FULL")
+        v_sc = ev.get("vpin_toxicity_score")
+        v_txt = f", VPIN_k = {float(v_sc):.3f}" if isinstance(v_sc, (int, float)) else ""
+        p4_txt = f"{phi4:.3f}" if phi4 is not None else "n/a"
+        math_decoded = (
+            f"State = {h_st}, stop k = {used_t} tokens (effective = {eff_t} incl. {n_pr} probes), "
+            f"A_tau = {a_tau}, Phi_4 = {p4_txt}{v_txt}; reason: {ev.get('reason') or 'bounded'}."
         )
     elif math_bits and act_desc:
         math_decoded = ", ".join(math_bits) + "; " + act_desc

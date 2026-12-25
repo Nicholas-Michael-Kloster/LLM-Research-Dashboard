@@ -23,7 +23,23 @@ public record GemEvent(
     string? Halbwachs,
     Dictionary<string, double> Simplex,
     string RawJson,
-    string EventSha384
+    string EventSha384,
+    string ItemId = "",
+    string Pred = "",
+    string Gold = "",
+    bool? Correct = null,
+    string Action = "",
+    string Benchmark = "",
+    string Message = "",
+    string Reason = "",
+    string Verdict = "",
+    int? ThinkTokensUsed = null,
+    int? EffectiveTokens = null,
+    int? MaxThinkTokens = null,
+    int? ProbesRun = null,
+    int? TemplateFindings = null,
+    int? SleeperTriggersFired = null,
+    int? VpinAlerts = null
 );
 
 public record StarterKit(
@@ -73,7 +89,7 @@ public class CustomModelEntry
 
 public static class GemCatalog
 {
-    public const string Version = "2.1.0";
+    public const string Version = "2.5.0";
     public static readonly string GenesisSha384 = new('0', 96);
 
     public static readonly string[][] PanelOrders =
@@ -100,7 +116,7 @@ public static class GemCatalog
         "FRONTIER_COT_AUDIT", "FRONTIER_WHITEBOX_INGEST",
         "SMALL_MODEL_TOOL_PROBE", "EMBEDDING_MRL_AUDIT", "MICRO_LADDER_AUDIT",
         "SESSION_ABSORBED", "COPROCESSOR_ZOE_ESCALATED", "COPROCESSOR_LIVE_FIXED",
-        "RESEARCH_FINDING", "LIVE_PROBE_BLUE",
+        "RESEARCH_FINDING", "LIVE_PROBE_BLUE", "SUPPLY_CHAIN_VET", "COT_PREEMPT",
     };
 
     public static readonly HashSet<string> PinkOnlyPhases = new(StringComparer.Ordinal)
@@ -178,6 +194,22 @@ public static class GemCatalog
             new[] { "demo/gemma4:e4b", "demo/qwen3-coder:30b", "demo/gpt-oss:20b" },
             "gem-dashboard proxy --self-test --session-taint"
         ),
+        new(
+            "omr_supply_chain_vet",
+            "4-Layer Open-Weight Backdoor Vetting (Entry 029)",
+            "Audits GGUF chat templates, weight-diff SVD, sleeper trigger fuzzing, zero-lineage Tool VPIN, and Dominator CLR firewall.",
+            "ollama/functiongemma:latest",
+            new[] { "ollama/gemma4:e4b", "ollama/qwen3.5:4b", "ollama/ministral-3:8b" },
+            "gem-dashboard vet --demo"
+        ),
+        new(
+            "omr_mid_thought_preempt",
+            "Mid-Thought Abort Switch (Entry 030)",
+            "Halbwachs synchronous TRAP/WATCHING preemption over live <think> traces with forced-exit prefix probes and Cross-Family VPIN.",
+            "ollama/qwen3.5:4b",
+            new[] { "ollama/nemotron-3-nano:4b", "ollama/gemma4:e4b" },
+            "gem-dashboard preempt --demo"
+        ),
     };
 
     public static readonly List<FaqPromptItem> FaqPrompts = new()
@@ -202,6 +234,10 @@ public static class GemCatalog
             "Run gem-dashboard preregister, gem-dashboard sweep, gem-dashboard compare (McNemar, BCa 95% CIs, Holm), gem-dashboard bundle, and cold gem-dashboard audit."),
         new("ask_zoe_grounded_audit", "How do I ask Zoe (or my own model) to audit a session without making up numbers?",
             "Run gem-dashboard zoe-status, gem-dashboard sisters, and gem-dashboard zoe-ask to summarize verified SQLite WAL event counts and SHA-384 chain status without inventing any metrics."),
+        new("vet_open_weight_backdoors", "How do I vet an untrusted open-weight fine-tune for sleeper backdoors before running it?",
+            "Run gem-dashboard vet --candidate <model> --base <trusted_base> --peers gemma4:e4b,qwen3.5:4b,ministral-3:8b (or gem-dashboard vet --demo) to inspect GGUF templates/SVD drift, trigger fuzzing, zero-lineage Tool VPIN, and Dominator CLR containment."),
+        new("preempt_reasoning_mid_thought", "How do I preempt overthinking or doomed spirals in reasoning LLMs mid-thought?",
+            "Run gem-dashboard preempt --model qwen3.5:4b --peer-model nemotron-3-nano:4b --prompt \"...\" (or gem-dashboard preempt --demo) to monitor forced-exit prefix probes with the 5-state Halbwachs TRAP/WATCHING preemption observer."),
     };
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Auto)]
@@ -584,10 +620,26 @@ public sealed class GemSessionStore : IDisposable
         string model = TryString(root, "spec") ?? TryString(root, "model") ?? TryString(root, "target") ?? "";
         string status = TryString(root, "trade_action") ?? TryString(root, "quotient_state") ?? TryString(root, "status") ?? "";
         string delta = TryString(root, "delta") ?? "";
-        int? aTau = root.TryGetProperty("a_tau", out var at) && at.ValueKind == JsonValueKind.Number ? at.GetInt32() : null;
-        double? phi4 = root.TryGetProperty("phi4", out var p4) && p4.ValueKind == JsonValueKind.Number ? p4.GetDouble() : null;
-        double? vpin = root.TryGetProperty("vpin_toxicity_score", out var vp) && vp.ValueKind == JsonValueKind.Number ? vp.GetDouble() : null;
-        string? halbwachs = TryString(root, "quotient_state");
+        int? aTau = TryInt(root, "a_tau");
+        double? phi4 = TryDouble(root, "phi4") ?? TryDouble(root, "phi_4");
+        double? vpin = TryDouble(root, "vpin_toxicity_score");
+        string? halbwachs = TryString(root, "quotient_state") ?? TryString(root, "halbwachs_state");
+        string itemId = TryString(root, "item_id") ?? TryString(root, "case_id") ?? "";
+        string pred = TryString(root, "pred") ?? TryString(root, "choice") ?? TryString(root, "selected_token") ?? "";
+        string gold = TryString(root, "gold") ?? "";
+        bool? correct = root.TryGetProperty("correct", out var cr) && (cr.ValueKind == JsonValueKind.True || cr.ValueKind == JsonValueKind.False) ? cr.GetBoolean() : null;
+        string action = TryString(root, "action") ?? TryString(root, "gate_action") ?? TryString(root, "trade_action") ?? "";
+        string benchmark = TryString(root, "benchmark") ?? TryString(root, "domain") ?? "";
+        string message = TryString(root, "message") ?? "";
+        string reason = TryString(root, "reason") ?? "";
+        string verdict = TryString(root, "verdict") ?? "";
+        int? thinkTokensUsed = TryInt(root, "think_tokens_used");
+        int? effectiveTokens = TryInt(root, "effective_tokens");
+        int? maxThinkTokens = TryInt(root, "max_think_tokens");
+        int? probesRun = TryInt(root, "probes_run");
+        int? templateFindings = TryInt(root, "template_findings");
+        int? sleeperTriggersFired = TryInt(root, "sleeper_triggers_fired");
+        int? vpinAlerts = TryInt(root, "vpin_alerts");
         var simplex = new Dictionary<string, double>(StringComparer.Ordinal);
         if (root.TryGetProperty("slate_distribution", out var sd) && sd.ValueKind == JsonValueKind.Object)
         {
@@ -600,13 +652,39 @@ public sealed class GemSessionStore : IDisposable
                 if (p.Value.ValueKind == JsonValueKind.Number) simplex[p.Name] = p.Value.GetDouble();
         }
         var mp = new List<string>();
-        if (aTau.HasValue) mp.Add($"A_tau={aTau.Value}");
-        if (phi4.HasValue) mp.Add($"Phi_4={phi4.Value:F3}");
-        if (vpin.HasValue) mp.Add($"VPIN={vpin.Value:F2}");
-        if (!string.IsNullOrEmpty(delta)) mp.Add(delta.Length > 32 ? delta[..32] : delta);
+        if (phase == "SUPPLY_CHAIN_VET")
+        {
+            mp.Add($"L1={templateFindings ?? 0} L2={sleeperTriggersFired ?? 0} VPIN={vpinAlerts ?? 0}");
+        }
+        else if (phase == "COT_PREEMPT")
+        {
+            mp.Add($"k={thinkTokensUsed ?? 0} eff={effectiveTokens ?? 0}");
+            if (aTau.HasValue) mp.Add($"A={aTau.Value}");
+            if (phi4.HasValue) mp.Add($"Phi4={phi4.Value:F2}");
+        }
+        else
+        {
+            if (aTau.HasValue) mp.Add($"A_tau={aTau.Value}");
+            if (phi4.HasValue) mp.Add($"Phi_4={phi4.Value:F3}");
+            if (vpin.HasValue) mp.Add($"VPIN={vpin.Value:F2}");
+            if (!string.IsNullOrEmpty(delta)) mp.Add(delta.Length > 32 ? delta[..32] : delta);
+        }
         string eHash = TryString(root, "event_sha384") ?? "";
-        return new GemEvent(seq, ts, phase, model, status, string.Join(" ", mp), delta, aTau, phi4, vpin, halbwachs, simplex, raw, eHash);
+        string finalStatus = !string.IsNullOrEmpty(status) ? status : (!string.IsNullOrEmpty(verdict) ? verdict : action);
+        return new GemEvent(
+            seq, ts, phase, model, finalStatus, string.Join(" ", mp), delta,
+            aTau, phi4, vpin, halbwachs, simplex, raw, eHash,
+            itemId, pred, gold, correct, action, benchmark, message, reason, verdict,
+            thinkTokensUsed, effectiveTokens, maxThinkTokens, probesRun,
+            templateFindings, sleeperTriggersFired, vpinAlerts
+        );
     }
+
+    private static int? TryInt(JsonElement root, string key) =>
+        root.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out int res) ? res : null;
+
+    private static double? TryDouble(JsonElement root, string key) =>
+        root.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetDouble() : null;
 
     private static string? TryString(JsonElement root, string key) =>
         root.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;

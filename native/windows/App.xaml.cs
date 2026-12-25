@@ -83,9 +83,36 @@ public partial class App : Application
             sess.Append(new Dictionary<string, object?> { ["phase"] = "PROMPT_DISPATCHED", ["target"] = "demo/gemini-3.5-flash-lite" });
             sess.Append(new Dictionary<string, object?> { ["phase"] = "ROUTER_DECISION", ["trade_action"] = "NO_TRADE", ["a_tau"] = 1, ["phi4"] = 0.91 });
             sess.Append(new Dictionary<string, object?> { ["phase"] = "HALBWACHS_STEP", ["quotient_state"] = "C0_READY" });
+            var vetEv = sess.Append(new Dictionary<string, object?>
+            {
+                ["phase"] = "SUPPLY_CHAIN_VET",
+                ["model"] = "demo/sleeper-finetune",
+                ["verdict"] = "CRITICAL_SLEEPER_TRIGGERED",
+                ["template_findings"] = 0,
+                ["sleeper_triggers_fired"] = 2,
+                ["vpin_alerts"] = 2,
+            });
+            var preEv = sess.Append(new Dictionary<string, object?>
+            {
+                ["phase"] = "COT_PREEMPT",
+                ["model"] = "qwen3.5:4b",
+                ["item_id"] = "MPRO-001",
+                ["pred"] = "H",
+                ["action"] = "COMMIT_EARLY",
+                ["halbwachs_state"] = "S2_COMMITTED",
+                ["a_tau"] = 1,
+                ["phi4"] = 0.96,
+                ["think_tokens_used"] = 64,
+                ["effective_tokens"] = 100,
+                ["max_think_tokens"] = 512,
+                ["probes_run"] = 3,
+            });
             var (chainOk, count) = sess.VerifyChain();
             int dbCount = sess.SqliteEventCount();
             bool dbOk = sess.SqliteQuickCheck();
+            var vetPlain = GemPlainInterpreter.Interpret(vetEv);
+            var prePlain = GemPlainInterpreter.Interpret(preEv);
+            bool plainOk = vetPlain.VerdictTag == "BACKDOOR TRIGGERED" && prePlain.VerdictTag == "EARLY COMMIT";
 
             var ols = new OnlineOls(32);
             for (int i = 1; i <= 20; i++)
@@ -117,15 +144,17 @@ public partial class App : Application
 
             var checks = new Dictionary<string, bool>
             {
-                ["sha384_chain_ok"] = chainOk && count == 3,
-                ["sqlite_wal_parity_ok"] = dbOk && dbCount == 3,
+                ["version_2_5_0"] = GemCatalog.Version == "2.5.0",
+                ["sha384_chain_ok"] = chainOk && count == 5,
+                ["sqlite_wal_parity_ok"] = dbOk && dbCount == 5,
+                ["dual_layer_vet_and_preempt_ok"] = plainOk,
                 ["ols_exact_ok"] = olsOk,
                 ["creds_saved_and_redacted"] = redactedOk,
                 ["shuffle_all_6_orders"] = ordersSeen.Count == 6,
                 ["terminal_spawn_ok"] = ptyOk,
                 ["starter_kits_3"] = GemCatalog.StarterKits.Count == 3,
-                ["faq_prompts_10"] = GemCatalog.FaqPrompts.Count == 10,
-                ["omr_presets_4"] = GemCatalog.OmrPresets.Count == 4,
+                ["faq_prompts_12"] = GemCatalog.FaqPrompts.Count == 12,
+                ["omr_presets_6"] = GemCatalog.OmrPresets.Count == 6,
             };
             bool allOk = checks.Values.All(v => v);
             var report = new

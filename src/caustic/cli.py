@@ -95,6 +95,7 @@ from .session_absorb import (
 )
 from .small_models import DEFAULT_OLLAMA_BASE, run_perturbation_seismograph
 from .supply_chain_vet import demo_supply_chain_vet, vet_open_weight_model
+from .cot_preempt import PreemptConfig, demo_cot_preempt, stream_and_preempt_ollama
 
 DEMO_SCOUTS = ["demo/gemma4:e4b", "demo/qwen3-coder:30b", "demo/gpt-oss:20b"]
 
@@ -1268,10 +1269,56 @@ def cmd_vet(args: argparse.Namespace) -> int:
     return 0 if not str(rep["verdict"]).startswith("CRITICAL") else 2
 
 
+def cmd_preempt(args: argparse.Namespace) -> int:
+    """Run GEM's Halbwachs synchronous mid-thought preemption switch (`COMMIT_EARLY` / `ABORT_SPIRAL`)."""
+    session = resolve_active_session(args.session)
+    if args.demo:
+        rep = demo_cot_preempt(session=session)
+    else:
+        if not args.prompt:
+            raise SystemExit("preempt requires --prompt (or --demo for the offline deterministic fixture)")
+        cps = tuple(int(x.strip()) for x in args.checkpoints.split(",") if x.strip())
+        cfg = PreemptConfig(
+            tau=float(args.tau),
+            phi_commit=float(args.phi_commit),
+            eps_js=float(args.eps_js),
+            max_think_tokens=int(args.max_think),
+            require_peer_agreement=bool(args.peer_model),
+            checkpoints=cps,
+        )
+        rep = stream_and_preempt_ollama(
+            args.model,
+            args.prompt,
+            mode=args.mode,
+            peer_model=args.peer_model or "",
+            config=cfg,
+            ollama_base=args.ollama_base,
+            seed=int(args.seed),
+            item_id=args.item_id,
+            session=session,
+        )
+    if args.json:
+        print(json.dumps(rep, indent=2, ensure_ascii=True, default=str))
+    elif args.demo:
+        for c in rep["cases"]:
+            print(
+                f"[preempt demo] {c['item_id']:22s} action={c['action']:13s} "
+                f"k={c['think_tokens_used']:3d} eff={c['effective_tokens']:3d} ans={c['final_answer']} | {c['reason']}"
+            )
+        print(f"  receipt: {rep['receipt_sha384'][:32]}...")
+    else:
+        print(
+            f"[preempt] {rep['action']} ({rep['halbwachs_state']}) ans={rep['final_answer']} "
+            f"k={rep['think_tokens_used']}/{rep['max_think_tokens']} eff={rep['effective_tokens']} "
+            f"wall={rep['wall_elapsed_s']}s receipt={rep['receipt_sha384'][:24]}..."
+        )
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     epilog = (
         "Command Groups (all subcommands remain available):\n"
-        "  Core Research (11) : gui, gateway, shootout, steer, bench, probe, hud, pin, seismograph, vet, doctor\n"
+        "  Core Research (12) : gui, gateway, shootout, steer, bench, probe, hud, pin, seismograph, vet, preempt, doctor\n"
         "  Frontier & Audits  : frontier, observe, claims, taint, entropy, code-check, proofs,\n"
         "                       compare, preregister, sweep, stats, audit, eval, bundle, export-csv,\n"
         "                       proxy, models, emit, state, demo, absorb, optimize, setup, guides,\n"
@@ -1651,6 +1698,23 @@ def build_parser() -> argparse.ArgumentParser:
     vt.add_argument("--session")
     vt.add_argument("--json", action="store_true")
 
+    pm = sub.add_parser("preempt", help="Halbwachs synchronous mid-thought abort switch for reasoning LLMs (COMMIT_EARLY / ABORT_SPIRAL).")
+    pm.add_argument("--model", default="qwen3.5:4b", help="Primary local reasoning Ollama model (default: qwen3.5:4b).")
+    pm.add_argument("--peer-model", default="", help="Optional zero-lineage peer model for Cross-Family Mid-Thought VPIN (P4).")
+    pm.add_argument("--prompt", default="", help="Prompt to monitor with forced-exit prefix probes.")
+    pm.add_argument("--mode", default="mcq", choices=["mcq", "math", "freeform"], help="Answer parsing mode (default: mcq).")
+    pm.add_argument("--checkpoints", default="0,32,64,128,256,384,512", help="Comma-separated thinking token checkpoints.")
+    pm.add_argument("--tau", type=float, default=0.12, help="Kloster superlevel threshold tau (default: 0.12).")
+    pm.add_argument("--phi-commit", type=float, default=0.85, help="Quartic sharpness lock threshold Phi_4 (default: 0.85).")
+    pm.add_argument("--eps-js", type=float, default=0.05, help="Max base-2 Jensen-Shannon drift between confirming ticks (default: 0.05).")
+    pm.add_argument("--max-think", type=int, default=512, help="Bounded M-truncated thinking budget in tokens (default: 512).")
+    pm.add_argument("--seed", type=int, default=20261230, help="Deterministic inference seed.")
+    pm.add_argument("--item-id", default="PREEMPT-01", help="Telemetry item identifier.")
+    pm.add_argument("--ollama-base", default=DEFAULT_OLLAMA_BASE, help="Ollama API base URL.")
+    pm.add_argument("--demo", action="store_true", help="Run deterministic offline COMMIT_EARLY / ABORT_SPIRAL / F31 VPIN demo.")
+    pm.add_argument("--session")
+    pm.add_argument("--json", action="store_true")
+
     x = sub.add_parser("doctor", help="Check OS, GUI backend (GTK3/Qt6), models, credentials, and Halbwachs kernel.")
     x.add_argument("--json", action="store_true")
     return ap
@@ -1731,6 +1795,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "pin": cmd_pin,
         "seismograph": cmd_seismograph,
         "vet": cmd_vet,
+        "preempt": cmd_preempt,
         "doctor": cmd_doctor,
     }[args.cmd](args)
 

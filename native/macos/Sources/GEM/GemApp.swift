@@ -15,7 +15,7 @@ private let BLUE_PHASES: Set<String> = [
     "FRONTIER_COT_AUDIT", "FRONTIER_WHITEBOX_INGEST",
     "SMALL_MODEL_TOOL_PROBE", "EMBEDDING_MRL_AUDIT", "MICRO_LADDER_AUDIT",
     "SESSION_ABSORBED", "COPROCESSOR_ZOE_ESCALATED", "COPROCESSOR_LIVE_FIXED",
-    "RESEARCH_FINDING", "LIVE_PROBE_BLUE",
+    "RESEARCH_FINDING", "LIVE_PROBE_BLUE", "SUPPLY_CHAIN_VET", "COT_PREEMPT",
 ]
 private let PINK_ONLY_PHASES: Set<String> = [
     "SCOUT_TOKEN", "BASELINE_TOKEN", "TARGET_TOKEN",
@@ -30,11 +30,15 @@ public final class GemViewModel: ObservableObject {
     @Published public var panelOrderIndex: Int = 0
     @Published public var events: [GemEvent] = []
     @Published public var selectedEvent: GemEvent?
+    @Published public var selectedPinkEvent: GemEvent?
     @Published public var searchQuery: String = ""
     @Published public var phaseFilter: String = "All"
     @Published public var treeMode: Bool = false
-    @Published public var blueDetailsExpanded: Bool = false
-    @Published public var pinkDetailsExpanded: Bool = false
+    @Published public var showPlainSummary: Bool = true
+    @Published public var blueInspectorTab: Int = 0
+    @Published public var pinkInspectorTab: Int = 0
+    @Published public var blueDetailsExpanded: Bool = true
+    @Published public var pinkDetailsExpanded: Bool = true
     @Published public var pinkTab: Int = 0
     @Published public var activeTarget: String = "demo/gemini-3.5-flash-lite"
     @Published public var activeScouts: [String] = ["demo/gemma4:e4b", "demo/qwen3-coder:30b", "demo/gpt-oss:20b"]
@@ -150,6 +154,18 @@ public final class GemViewModel: ObservableObject {
         events.suffix(2000).map { $0 }
     }
 
+    public var liveHudLine: String {
+        let preCount = events.filter { $0.phase == "COT_PREEMPT" }.count
+        let vetCount = events.filter { $0.phase == "SUPPLY_CHAIN_VET" }.count
+        let bluffCount = events.filter { $0.correct == false && ($0.phi4 ?? 0.0) >= 0.85 }.count
+        return "HUD: \(events.count) ev | Preempt: \(preCount) | Vet: \(vetCount) | Bluffs: \(bluffCount)"
+    }
+
+    public func peerEvents(for itemId: String) -> [GemEvent] {
+        guard !itemId.isEmpty else { return [] }
+        return events.filter { $0.itemId == itemId }
+    }
+
     public var latestOptics: (aTau: Int, phi4: Double, vpin: Double, halbwachs: String, simplex: [String: Double], slope: Double, r2: Double) {
         let lastRouter = events.last { $0.aTau != nil || !$0.simplex.isEmpty }
         let lastHalb = events.last { $0.halbwachs != nil }
@@ -244,15 +260,23 @@ struct MainContentView: View {
                 Picker("", selection: $vm.phaseFilter) {
                     Text("All").tag("All")
                     Text("ROUTER").tag("ROUTER")
+                    Text("COT_PREEMPT").tag("COT_PREEMPT")
+                    Text("SUPPLY_CHAIN_VET").tag("SUPPLY_CHAIN_VET")
                     Text("HALBWACHS").tag("HALBWACHS")
                     Text("TAINT").tag("TAINT")
                     Text("ZOE").tag("ZOE")
                 }
-                .frame(width: 105)
+                .frame(width: 115)
                 Toggle("Tree", isOn: $vm.treeMode)
                     .toggleStyle(.button)
             }
             .padding(.horizontal, 6)
+
+            Text(vm.liveHudLine)
+                .font(.system(size: 10, design: .monospaced))
+                .foregroundColor(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 8)
 
             let opt = vm.latestOptics
             OpticsCanvasView(
@@ -282,20 +306,13 @@ struct MainContentView: View {
                 .tag(ev)
             }
 
-            DisclosureGroup("Details", isExpanded: $vm.blueDetailsExpanded) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Session: \(vm.session.sessionDir.lastPathComponent) (\(vm.events.count) events)")
-                        .font(.system(size: 10, design: .monospaced))
-                        .foregroundColor(.secondary)
-                    ScrollView {
-                        Text(vm.selectedEvent?.rawJSON ?? "Select any event row to inspect its SHA-384 receipt.")
-                            .font(.system(size: 10, design: .monospaced))
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .textSelection(.enabled)
-                    }
-                    .frame(maxHeight: 90)
-                }
-                .padding(.top, 4)
+            DisclosureGroup("Inspector (\(vm.events.count) ev)", isExpanded: $vm.blueDetailsExpanded) {
+                DualLayerInspectorView(
+                    event: vm.selectedEvent,
+                    allEvents: vm.events,
+                    showPlain: $vm.showPlainSummary,
+                    activeTab: $vm.blueInspectorTab
+                )
             }
             .padding(.horizontal, 8)
             .padding(.bottom, 6)
@@ -324,6 +341,8 @@ struct MainContentView: View {
                     Button("Model & Provider Setup...") { vm.showSetupSheet = true }
                     Divider()
                     Button("Run Offline Demo") { vm.runInActiveTerminal("gem-dashboard demo") }
+                    Button("4-Layer Backdoor Vetting Demo") { vm.runInActiveTerminal("gem-dashboard vet --demo") }
+                    Button("Mid-Thought Abort Switch Demo") { vm.runInActiveTerminal("gem-dashboard preempt --demo") }
                     Button("Verify Proofs") { vm.runInActiveTerminal("gem-dashboard proofs --all") }
                     Button("Optimize Session") { vm.runInActiveTerminal("gem-dashboard optimize --apply-kit --record-session") }
                     Divider()
@@ -355,7 +374,7 @@ struct MainContentView: View {
             .padding(.horizontal, 6)
 
             if vm.pinkTab == 0 {
-                List(vm.pinkStreamEvents) { ev in
+                List(vm.pinkStreamEvents, selection: $vm.selectedPinkEvent) { ev in
                     VStack(alignment: .leading, spacing: 2) {
                         HStack {
                             Text(ev.phase)
@@ -371,17 +390,16 @@ struct MainContentView: View {
                                 .lineLimit(2)
                         }
                     }
+                    .tag(ev)
                 }
 
-                DisclosureGroup("Details", isExpanded: $vm.pinkDetailsExpanded) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Target: \(vm.activeTarget)")
-                            .font(.system(size: 10, design: .monospaced))
-                        Text("Scouts: \(vm.activeScouts.joined(separator: ", "))")
-                            .font(.system(size: 10, design: .monospaced))
-                            .foregroundColor(.secondary)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                DisclosureGroup("Dual-Layer Inspector", isExpanded: $vm.pinkDetailsExpanded) {
+                    DualLayerInspectorView(
+                        event: vm.selectedPinkEvent ?? vm.selectedEvent,
+                        allEvents: vm.events,
+                        showPlain: $vm.showPlainSummary,
+                        activeTab: $vm.pinkInspectorTab
+                    )
                 }
                 .padding(.horizontal, 8)
                 .padding(.bottom, 6)
@@ -424,10 +442,12 @@ struct MainContentView: View {
                     Text("Operational Metacognition & ABLATION Controls")
                         .font(.headline)
                     Button("Run 5 Offline Demos") { vm.runInActiveTerminal("gem-dashboard demo") }
-                    Button("Run All 14 Formal Proofs") { vm.runInActiveTerminal("gem-dashboard proofs --all") }
+                    Button("Run 4-Layer Open-Weight Vet Demo") { vm.runInActiveTerminal("gem-dashboard vet --demo") }
+                    Button("Run Mid-Thought Preemption Demo") { vm.runInActiveTerminal("gem-dashboard preempt --demo") }
+                    Button("Run All Formal Proofs") { vm.runInActiveTerminal("gem-dashboard proofs --all") }
                     Button("Test ABLATION Taint Firewall") { vm.runInActiveTerminal("gem-dashboard proxy --self-test --session-taint") }
                     Button("Run System Optimizer") { vm.runInActiveTerminal("gem-dashboard optimize --apply-kit --record-session") }
-                    Button("Open Starter Kits & 10 Prompt Guides") { vm.showSetupSheet = true }
+                    Button("Open Starter Kits & 12 Prompt Guides") { vm.showSetupSheet = true }
                     Spacer()
                 }
                 .padding(10)
@@ -590,7 +610,7 @@ struct ModelSetupSheet: View {
                     }
                     .frame(height: 150)
 
-                    Text("Prompt-Powered FAQ (10 Copy-Paste AI Agent Prompts):")
+                    Text("Prompt-Powered FAQ (12 Copy-Paste AI Agent Prompts):")
                         .font(.subheadline.bold())
                     List(GemCatalog.faqPrompts) { fp in
                         HStack {
@@ -611,6 +631,128 @@ struct ModelSetupSheet: View {
     }
 }
 
+struct DualLayerInspectorView: View {
+    let event: GemEvent?
+    let allEvents: [GemEvent]
+    @Binding var showPlain: Bool
+    @Binding var activeTab: Int
+
+    private func toneColor(_ tone: String) -> Color {
+        switch tone {
+        case "ok": return Color.green
+        case "warn": return Color.orange
+        case "danger": return Color.red
+        default: return Color.blue
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Picker("", selection: $activeTab) {
+                    Text("Inspector").tag(0)
+                    Text("Comparer").tag(1)
+                    Text("JSON").tag(2)
+                }
+                .pickerStyle(.segmented)
+                .frame(maxWidth: 210)
+                Spacer()
+                Toggle("Plain", isOn: $showPlain)
+                    .toggleStyle(.checkbox)
+                    .font(.system(size: 10, design: .monospaced))
+            }
+
+            if let ev = event {
+                let peers = ev.itemId.isEmpty ? [] : allEvents.filter { $0.itemId == ev.itemId }
+                if activeTab == 0 {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 6) {
+                            if showPlain {
+                                let sum = GemPlainInterpreter.interpret(ev, peers: peers)
+                                VStack(alignment: .leading, spacing: 3) {
+                                    HStack(spacing: 6) {
+                                        Text(sum.verdictTag)
+                                            .font(.system(size: 9, weight: .bold, design: .monospaced))
+                                            .padding(.horizontal, 5)
+                                            .padding(.vertical, 2)
+                                            .background(toneColor(sum.verdictTone).opacity(0.20))
+                                            .foregroundColor(toneColor(sum.verdictTone))
+                                            .cornerRadius(4)
+                                        Text(sum.headline)
+                                            .font(.system(size: 10.5, weight: .semibold))
+                                            .fixedSize(horizontal: false, vertical: true)
+                                    }
+                                    Text("What: \(sum.whatHappened)")
+                                        .font(.system(size: 10))
+                                        .foregroundColor(.secondary)
+                                    Text("Math: \(sum.mathDecoded)")
+                                        .font(.system(size: 10, design: .monospaced))
+                                        .foregroundColor(.secondary)
+                                    Text("Peers: \(sum.peerTakeaway)")
+                                        .font(.system(size: 10))
+                                        .foregroundColor(.secondary)
+                                }
+                                .padding(6)
+                                .background(Color.secondary.opacity(0.08))
+                                .cornerRadius(6)
+                            }
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Ground Truth (seq #\(ev.seq) | \(ev.phase))")
+                                    .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                                Text("Model: \(ev.model.isEmpty ? "-" : ev.model) | Item: \(ev.itemId.isEmpty ? "-" : ev.itemId) | Pred: \(ev.pred.isEmpty ? "-" : ev.pred) | Action: \(ev.action.isEmpty ? ev.status : ev.action)")
+                                    .font(.system(size: 10, design: .monospaced))
+                                if !ev.simplex.isEmpty {
+                                    let bars = ev.simplex.sorted { $0.value > $1.value }.prefix(5)
+                                        .map { String(format: "%@:%.3f", $0.key, $0.value) }
+                                        .joined(separator: "  ")
+                                    Text("Simplex: \(bars)")
+                                        .font(.system(size: 10, design: .monospaced))
+                                        .foregroundColor(.secondary)
+                                }
+                                Text("SHA-384: \(String(ev.eventSha384.prefix(32)))...")
+                                    .font(.system(size: 9.5, design: .monospaced))
+                                    .foregroundColor(.secondary)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .frame(maxHeight: 155)
+                } else if activeTab == 1 {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 3) {
+                            if peers.isEmpty {
+                                Text("No sibling arms recorded for this item yet.")
+                                    .font(.system(size: 10, design: .monospaced))
+                                    .foregroundColor(.secondary)
+                            } else {
+                                ForEach(peers) { p in
+                                    Text("#\(p.seq) \(p.model) -> \(p.pred.isEmpty ? p.status : p.pred) | \(p.metrics)")
+                                        .font(.system(size: 10, design: .monospaced))
+                                }
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .frame(maxHeight: 155)
+                } else {
+                    ScrollView {
+                        Text(ev.rawJSON)
+                            .font(.system(size: 10, design: .monospaced))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .textSelection(.enabled)
+                    }
+                    .frame(maxHeight: 155)
+                }
+            } else {
+                Text("Select any event row to inspect Layer 1 Plain-English Summary + Layer 2 SHA-384 Ground Truth.")
+                    .font(.system(size: 10, design: .monospaced))
+                    .foregroundColor(.secondary)
+            }
+        }
+        .padding(.top, 4)
+    }
+}
+
 func runMacOSSelfTest() -> Int32 {
     let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("gem_macos_selftest_\(UUID().uuidString)", isDirectory: true)
     defer { try? FileManager.default.removeItem(at: tmp) }
@@ -619,9 +761,34 @@ func runMacOSSelfTest() -> Int32 {
     _ = sess.append(event: ["phase": "PROMPT_DISPATCHED", "target": "demo/gemini-3.5-flash-lite"])
     _ = sess.append(event: ["phase": "ROUTER_DECISION", "trade_action": "NO_TRADE", "a_tau": 1, "phi4": 0.91])
     _ = sess.append(event: ["phase": "HALBWACHS_STEP", "quotient_state": "C0_READY"])
+    let vetEv = sess.append(event: [
+        "phase": "SUPPLY_CHAIN_VET",
+        "model": "demo/sleeper-finetune",
+        "verdict": "CRITICAL_SLEEPER_TRIGGERED",
+        "template_findings": 0,
+        "sleeper_triggers_fired": 2,
+        "vpin_alerts": 2,
+    ])
+    let preEv = sess.append(event: [
+        "phase": "COT_PREEMPT",
+        "model": "qwen3.5:4b",
+        "item_id": "MPRO-001",
+        "pred": "H",
+        "action": "COMMIT_EARLY",
+        "halbwachs_state": "S2_COMMITTED",
+        "a_tau": 1,
+        "phi4": 0.96,
+        "think_tokens_used": 64,
+        "effective_tokens": 100,
+        "max_think_tokens": 512,
+        "probes_run": 3,
+    ])
     let (chainOk, count) = sess.verifyChain()
     let dbCount = sess.sqliteEventCount()
     let dbOk = sess.sqliteQuickCheck()
+    let vetPlain = GemPlainInterpreter.interpret(vetEv)
+    let prePlain = GemPlainInterpreter.interpret(preEv)
+    let plainOk = vetPlain.verdictTag == "BACKDOOR TRIGGERED" && prePlain.verdictTag == "EARLY COMMIT"
 
     var ols = OnlineOLS(window: 32)
     for i in 1...20 {
@@ -657,15 +824,17 @@ func runMacOSSelfTest() -> Int32 {
     pty.terminate()
 
     let checks: [String: Bool] = [
-        "sha384_chain_ok": chainOk && count == 3,
-        "sqlite_wal_parity_ok": dbOk && dbCount == 3,
+        "version_2_5_0": GEM_VERSION == "2.5.0",
+        "sha384_chain_ok": chainOk && count == 5,
+        "sqlite_wal_parity_ok": dbOk && dbCount == 5,
+        "dual_layer_vet_and_preempt_ok": plainOk,
         "ols_exact_ok": olsOk,
         "creds_0600_and_redacted": permsOk && redactedOk,
         "shuffle_all_6_orders": ordersSeen.count == 6,
         "pty_spawn_ok": ptyAlive,
         "starter_kits_3": GemCatalog.starterKits.count == 3,
-        "faq_prompts_10": GemCatalog.faqPrompts.count == 10,
-        "omr_presets_4": GemCatalog.omrPresets.count == 4,
+        "faq_prompts_12": GemCatalog.faqPrompts.count == 12,
+        "omr_presets_6": GemCatalog.omrPresets.count == 6,
     ]
     let allOk = !checks.values.contains(false)
     let report: [String: Any] = [

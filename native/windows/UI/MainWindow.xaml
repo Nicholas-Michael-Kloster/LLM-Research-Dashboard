@@ -45,9 +45,11 @@
                         </Grid.ColumnDefinitions>
                         <TextBox x:Name="BlueSearchBox" Background="{DynamicResource GemInputBg}" Foreground="{DynamicResource GemFg}"
                                  BorderBrush="{DynamicResource GemBorder}" Padding="4,2" TextChanged="OnBlueTextChanged"/>
-                        <ComboBox x:Name="BluePhaseCombo" Grid.Column="1" Width="96" Margin="4,0,0,0" SelectionChanged="OnBluePhaseChanged">
+                        <ComboBox x:Name="BluePhaseCombo" Grid.Column="1" Width="110" Margin="4,0,0,0" SelectionChanged="OnBluePhaseChanged">
                             <ComboBoxItem Content="All" IsSelected="True"/>
                             <ComboBoxItem Content="ROUTER"/>
+                            <ComboBoxItem Content="COT_PREEMPT"/>
+                            <ComboBoxItem Content="SUPPLY_CHAIN_VET"/>
                             <ComboBoxItem Content="HALBWACHS"/>
                             <ComboBoxItem Content="TAINT"/>
                             <ComboBoxItem Content="ZOE"/>
@@ -55,17 +57,42 @@
                         <ToggleButton x:Name="TreeToggle" Grid.Column="2" Content="Tree" Margin="4,0,0,0" Padding="8,2"/>
                     </Grid>
 
-                    <ui:OpticsCanvas x:Name="OpticsView" DockPanel.Dock="Top" Height="185" Margin="6,2,6,4"/>
+                    <TextBlock x:Name="LiveHudLabel" DockPanel.Dock="Top" Margin="8,0,8,2" FontFamily="Consolas" FontSize="10.5"
+                               Foreground="{DynamicResource GemMuted}" Text="HUD: 0 ev | Preempt: 0 | Vet: 0 | Bluffs: 0"/>
 
-                    <Expander x:Name="BlueDetailsExpander" DockPanel.Dock="Bottom" Header="Details" IsExpanded="False"
+                    <ui:OpticsCanvas x:Name="OpticsView" DockPanel.Dock="Top" Height="175" Margin="6,2,6,4"/>
+
+                    <Expander x:Name="BlueDetailsExpander" DockPanel.Dock="Bottom" Header="Dual-Layer Inspector" IsExpanded="True"
                               Foreground="{DynamicResource GemMuted}" Margin="6,4,6,6">
-                        <StackPanel Margin="0,4,0,0">
-                            <TextBlock x:Name="BlueSessionLabel" FontFamily="Consolas" FontSize="10.5" Foreground="{DynamicResource GemMuted}"/>
-                            <TextBox x:Name="BlueDetailText" IsReadOnly="True" TextWrapping="Wrap" Height="80"
-                                     VerticalScrollBarVisibility="Auto" FontFamily="Consolas" FontSize="10.5"
-                                     Background="{DynamicResource GemInputBg}" Foreground="{DynamicResource GemFg}"
-                                     BorderBrush="{DynamicResource GemBorder}"/>
-                        </StackPanel>
+                        <DockPanel Margin="0,4,0,0" Height="150">
+                            <DockPanel DockPanel.Dock="Top" Margin="0,0,0,4">
+                                <CheckBox x:Name="PlainToggleCheck" DockPanel.Dock="Right" Content="Plain" IsChecked="True"
+                                          Foreground="{DynamicResource GemFg}" FontFamily="Consolas" FontSize="10.5"
+                                          Checked="OnPlainToggleChanged" Unchecked="OnPlainToggleChanged"/>
+                                <TextBlock x:Name="BlueSessionLabel" FontFamily="Consolas" FontSize="10.5" Foreground="{DynamicResource GemMuted}"
+                                           VerticalAlignment="Center"/>
+                            </DockPanel>
+                            <TabControl x:Name="BlueInspectorTabs" Background="{DynamicResource GemPanelBg}" BorderBrush="{DynamicResource GemBorder}">
+                                <TabItem Header="Inspector">
+                                    <TextBox x:Name="BluePlainText" IsReadOnly="True" TextWrapping="Wrap"
+                                             VerticalScrollBarVisibility="Auto" FontFamily="Consolas" FontSize="10.5"
+                                             Background="{DynamicResource GemInputBg}" Foreground="{DynamicResource GemFg}"
+                                             BorderThickness="0"/>
+                                </TabItem>
+                                <TabItem Header="Comparer">
+                                    <TextBox x:Name="BlueComparerText" IsReadOnly="True" TextWrapping="Wrap"
+                                             VerticalScrollBarVisibility="Auto" FontFamily="Consolas" FontSize="10.5"
+                                             Background="{DynamicResource GemInputBg}" Foreground="{DynamicResource GemFg}"
+                                             BorderThickness="0"/>
+                                </TabItem>
+                                <TabItem Header="JSON">
+                                    <TextBox x:Name="BlueDetailText" IsReadOnly="True" TextWrapping="Wrap"
+                                             VerticalScrollBarVisibility="Auto" FontFamily="Consolas" FontSize="10.5"
+                                             Background="{DynamicResource GemInputBg}" Foreground="{DynamicResource GemFg}"
+                                             BorderThickness="0"/>
+                                </TabItem>
+                            </TabControl>
+                        </DockPanel>
                     </Expander>
 
                     <ListView x:Name="BlueList" Margin="6,2" Background="{DynamicResource GemInputBg}"
@@ -94,7 +121,9 @@
                                     <MenuItem Header="Model &amp; Provider Setup..." Click="OnOpenSetupClick"/>
                                     <Separator/>
                                     <MenuItem Header="Run Offline Demo" Click="OnRunDemoClick"/>
-                                    <MenuItem Header="Verify All 14 Proofs" Click="OnRunProofsClick"/>
+                                    <MenuItem Header="4-Layer Backdoor Vetting Demo" Click="OnRunVetDemoClick"/>
+                                    <MenuItem Header="Mid-Thought Abort Switch Demo" Click="OnRunPreemptDemoClick"/>
+                                    <MenuItem Header="Verify All Formal Proofs" Click="OnRunProofsClick"/>
                                     <MenuItem Header="Optimize Session" Click="OnRunOptimizeClick"/>
                                     <Separator/>
                                     <MenuItem Header="Emit Native Demo Trace" Click="OnEmitNativeTraceClick"/>
@@ -117,13 +146,20 @@
                     <TabControl x:Name="PinkTabs" Margin="4" Background="{DynamicResource GemPanelBg}" BorderBrush="{DynamicResource GemBorder}">
                         <TabItem Header="Stream">
                             <DockPanel>
-                                <Expander x:Name="PinkDetailsExpander" DockPanel.Dock="Bottom" Header="Details" IsExpanded="False"
+                                <Expander x:Name="PinkDetailsExpander" DockPanel.Dock="Bottom" Header="Dual-Layer Inspector" IsExpanded="True"
                                           Foreground="{DynamicResource GemMuted}" Margin="4">
-                                    <TextBlock x:Name="PinkDetailSummary" FontFamily="Consolas" FontSize="10.5"
-                                               Foreground="{DynamicResource GemMuted}" TextWrapping="Wrap"/>
+                                    <StackPanel Margin="0,4,0,0">
+                                        <TextBox x:Name="PinkInspectorBox" IsReadOnly="True" TextWrapping="Wrap" Height="115"
+                                                 VerticalScrollBarVisibility="Auto" FontFamily="Consolas" FontSize="10.5"
+                                                 Background="{DynamicResource GemInputBg}" Foreground="{DynamicResource GemFg}"
+                                                 BorderBrush="{DynamicResource GemBorder}"/>
+                                        <TextBlock x:Name="PinkDetailSummary" FontFamily="Consolas" FontSize="10"
+                                                   Foreground="{DynamicResource GemMuted}" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                                    </StackPanel>
                                 </Expander>
                                 <ListView x:Name="PinkList" Margin="4" Background="{DynamicResource GemInputBg}"
-                                          Foreground="{DynamicResource GemFg}" BorderBrush="{DynamicResource GemBorder}">
+                                          Foreground="{DynamicResource GemFg}" BorderBrush="{DynamicResource GemBorder}"
+                                          SelectionChanged="OnPinkEventSelected">
                                     <ListView.View>
                                         <GridView>
                                             <GridViewColumn Header="Phase" Width="120" DisplayMemberBinding="{Binding Phase}"/>
@@ -149,10 +185,12 @@
                             <StackPanel Margin="8">
                                 <TextBlock Text="Operational Metacognition &amp; ABLATION" FontWeight="SemiBold" Margin="0,0,0,8"/>
                                 <Button Content="Run 5 Offline Demos" Padding="8,5" Margin="0,0,0,6" Click="OnRunDemoClick"/>
-                                <Button Content="Run All 14 Formal Proofs" Padding="8,5" Margin="0,0,0,6" Click="OnRunProofsClick"/>
+                                <Button Content="Run 4-Layer Open-Weight Vet Demo" Padding="8,5" Margin="0,0,0,6" Click="OnRunVetDemoClick"/>
+                                <Button Content="Run Mid-Thought Preemption Demo" Padding="8,5" Margin="0,0,0,6" Click="OnRunPreemptDemoClick"/>
+                                <Button Content="Run All Formal Proofs" Padding="8,5" Margin="0,0,0,6" Click="OnRunProofsClick"/>
                                 <Button Content="Test ABLATION Taint Firewall" Padding="8,5" Margin="0,0,0,6" Click="OnRunTaintClick"/>
                                 <Button Content="Run System Optimizer" Padding="8,5" Margin="0,0,0,6" Click="OnRunOptimizeClick"/>
-                                <Button Content="Starter Kits &amp; 10 AI Agent Prompts..." Padding="8,5" Click="OnOpenSetupClick"/>
+                                <Button Content="Starter Kits &amp; 12 AI Agent Prompts..." Padding="8,5" Click="OnOpenSetupClick"/>
                             </StackPanel>
                         </TabItem>
                     </TabControl>

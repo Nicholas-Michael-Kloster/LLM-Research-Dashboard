@@ -209,6 +209,10 @@ public partial class MainWindow : Window
             r2
         );
         BlueSessionLabel.Text = $"Session: {Path.GetFileName(Session.SessionDir)} ({_allEvents.Count} events)";
+        int preCount = _allEvents.Count(e => e.Phase == "COT_PREEMPT");
+        int vetCount = _allEvents.Count(e => e.Phase == "SUPPLY_CHAIN_VET");
+        int bluffCount = _allEvents.Count(e => e.Correct == false && e.Phi4.HasValue && e.Phi4.Value >= 0.85);
+        LiveHudLabel.Text = $"HUD: {_allEvents.Count} ev | Preempt: {preCount} | Vet: {vetCount} | Bluffs: {bluffCount}";
     }
 
     private void ApplyBlueFilter()
@@ -254,11 +258,50 @@ public partial class MainWindow : Window
     private void OnBlueTextChanged(object sender, TextChangedEventArgs e) => ApplyBlueFilter();
     private void OnBluePhaseChanged(object sender, SelectionChangedEventArgs e) => ApplyBlueFilter();
 
+    private void RenderSelectedInspector(GemEvent? ev)
+    {
+        if (ev is null) return;
+        bool showPlain = PlainToggleCheck?.IsChecked == true;
+        var peers = string.IsNullOrEmpty(ev.ItemId)
+            ? new List<GemEvent>()
+            : _allEvents.Where(x => string.Equals(x.ItemId, ev.ItemId, StringComparison.Ordinal)).ToList();
+
+        string gt = $"--- Ground Truth (seq #{ev.Seq} | {ev.Phase}) ---\n"
+                  + $"Model: {(string.IsNullOrEmpty(ev.Model) ? "-" : ev.Model)} | Item: {(string.IsNullOrEmpty(ev.ItemId) ? "-" : ev.ItemId)} | Pred: {(string.IsNullOrEmpty(ev.Pred) ? "-" : ev.Pred)} | Action: {(string.IsNullOrEmpty(ev.Action) ? ev.Status : ev.Action)}\n"
+                  + $"SHA-384: {(ev.EventSha384.Length > 32 ? ev.EventSha384[..32] + "..." : ev.EventSha384)}";
+        string body = showPlain
+            ? GemPlainInterpreter.FormatPlainCard(ev, peers) + "\n\n" + gt
+            : gt;
+        if (BluePlainText is not null) BluePlainText.Text = body;
+        if (PinkInspectorBox is not null) PinkInspectorBox.Text = body;
+        if (BlueDetailText is not null) BlueDetailText.Text = ev.RawJson;
+        if (BlueComparerText is not null)
+        {
+            BlueComparerText.Text = peers.Count == 0
+                ? "No sibling arms recorded for this item yet."
+                : string.Join("\n", peers.Select(p => $"#{p.Seq} {p.Model} -> {(string.IsNullOrEmpty(p.Pred) ? p.Status : p.Pred)} | {p.Metrics}"));
+        }
+    }
+
+    private void OnPlainToggleChanged(object sender, RoutedEventArgs e)
+    {
+        if (BlueList?.SelectedItem is GemEvent bev) RenderSelectedInspector(bev);
+        else if (PinkList?.SelectedItem is GemEvent pev) RenderSelectedInspector(pev);
+    }
+
     private void OnBlueEventSelected(object sender, SelectionChangedEventArgs e)
     {
         if (BlueList.SelectedItem is GemEvent ev)
         {
-            BlueDetailText.Text = ev.RawJson;
+            RenderSelectedInspector(ev);
+        }
+    }
+
+    private void OnPinkEventSelected(object sender, SelectionChangedEventArgs e)
+    {
+        if (PinkList.SelectedItem is GemEvent ev)
+        {
+            RenderSelectedInspector(ev);
         }
     }
 
@@ -273,6 +316,8 @@ public partial class MainWindow : Window
 
     private void OnNewTabClick(object sender, RoutedEventArgs e) => AddTerminalTab();
     private void OnRunDemoClick(object sender, RoutedEventArgs e) => RunInActiveTerminal("gem-dashboard demo");
+    private void OnRunVetDemoClick(object sender, RoutedEventArgs e) => RunInActiveTerminal("gem-dashboard vet --demo");
+    private void OnRunPreemptDemoClick(object sender, RoutedEventArgs e) => RunInActiveTerminal("gem-dashboard preempt --demo");
     private void OnRunProofsClick(object sender, RoutedEventArgs e) => RunInActiveTerminal("gem-dashboard proofs --all");
     private void OnRunTaintClick(object sender, RoutedEventArgs e) => RunInActiveTerminal("gem-dashboard proxy --self-test --session-taint");
     private void OnRunOptimizeClick(object sender, RoutedEventArgs e) => RunInActiveTerminal("gem-dashboard optimize --apply-kit --record-session");

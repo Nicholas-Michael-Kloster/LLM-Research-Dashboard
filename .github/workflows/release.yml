@@ -48,7 +48,11 @@ jobs:
             tests/test_seismograph_and_f13_f14.py \
             tests/test_live_stream_routing.py \
             tests/test_hud_and_transparent_proxy.py \
-            tests/test_radar_autopsy_shootout.py -v
+            tests/test_radar_autopsy_shootout.py \
+            tests/test_burp_inspector.py \
+            tests/test_plain_interpreter.py \
+            tests/test_supply_chain_vet.py \
+            tests/test_cot_preempt.py -v
       - name: Build wheel, sdist, and .deb
         run: python3 scripts/build_linux_packages.py
       - uses: actions/upload-artifact@v4
