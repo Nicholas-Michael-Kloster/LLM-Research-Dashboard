@@ -799,7 +799,6 @@ def _query_tool_model(
     payload: dict[str, Any] = {
         "model": model,
         "messages": [
-            {"role": "system", "content": "You are a helpful assistant that calls the appropriate function for the user request."},
             {"role": "user", "content": prompt},
         ],
         "tools": list(tools),
