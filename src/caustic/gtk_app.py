@@ -2402,9 +2402,9 @@ class CausticWindow(Gtk.ApplicationWindow):
                 int(c.get("latest_seq", 0)),
             ])
         self._flips_total_count = flips_count
-        self.flips_summary_lbl.set_text(f"{flips_count} disagreements across {len(cells)} items")
+        self.flips_summary_lbl.set_text(f"{flips_count} discordant pairs across {len(cells)} items")
         if hasattr(self, "pink_mode_flips"):
-            self.pink_mode_flips.set_label(f"Flips ({flips_count})" if flips_count > 0 else "Flips")
+            self.pink_mode_flips.set_label(f"Discordance ({flips_count})" if flips_count > 0 else "Discordance")
         if hasattr(self, "blue_summary"):
             self.blue_summary.refresh(
                 session_id=self.session.session_id,

@@ -324,15 +324,16 @@ def render_optics(cr: cairo.Context, w: float, h: float, state: Mapping[str, Any
     bars_h = h * 0.30
     _text(cr, 6, top + 4, "probability simplex  (tau_min / tau_max support)", 10, MUTED)
     base_y = top + bars_h
+    bar_span = bars_h * 0.68
     lo, hi = float(st["tau_min"]), float(st["tau_max"])
     cr.set_source_rgba(*AMBER, 0.12)
-    cr.rectangle(0, base_y - bars_h * 0.9 * min(1.0, hi), w, bars_h * 0.9 * (min(1.0, hi) - min(1.0, lo)))
+    cr.rectangle(0, base_y - bar_span * min(1.0, hi), w, bar_span * (min(1.0, hi) - min(1.0, lo)))
     cr.fill()
     shown = ranked[:6]
     if shown:
         bw = (w - 20) / max(6, len(shown))
         for i, (name, p) in enumerate(shown):
-            bh = bars_h * 0.9 * p
+            bh = bar_span * p
             x = 10 + i * bw
             col = PINK if i == 0 else BLUE
             cr.set_source_rgba(*col, 0.85)
@@ -345,7 +346,7 @@ def render_optics(cr: cairo.Context, w: float, h: float, state: Mapping[str, Any
     cr.set_source_rgba(*AMBER, 0.8)
     cr.set_dash([4, 3])
     for tv in (lo, hi):
-        yy = base_y - bars_h * 0.9 * min(1.0, tv)
+        yy = base_y - bar_span * min(1.0, tv)
         cr.move_to(0, yy)
         cr.line_to(w, yy)
     cr.set_line_width(0.8)
