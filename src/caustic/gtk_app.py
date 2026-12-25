@@ -732,10 +732,21 @@ class CausticWindow(Gtk.ApplicationWindow):
         b_m_box.show_all()
         b_pop_menu.add(b_m_box)
         b_more.set_popover(b_pop_menu)
+        b_plain = Gtk.ToggleButton(label="Plain")
+        b_plain.set_active(True)
+        b_plain.get_style_context().add_class("burp-mini-btn")
+        b_plain.set_tooltip_text("Toggle Layer 1 Plain-English Summary above raw ground truth")
+        b_plain.connect("toggled", lambda btn: self.blue_inspector.set_show_plain(btn.get_active()))
+        self.blue_plain_toggle = b_plain
+        b_explain = Gtk.Button(label="Explain")
+        b_explain.get_style_context().add_class("burp-mini-btn")
+        b_explain.set_tooltip_text("Ask local Zoe for a grounded plain-English deep dive on this event")
+        b_explain.connect("clicked", lambda *_: self._request_zoe_event_explanation("blue"))
+        self.blue_explain_btn = b_explain
         self.blue_detail_tabs = FlatTabStrip(
             self.blue_detail_stack,
             accent="blue",
-            trailing=(b_pop, b_more, b_json, b_pin),
+            trailing=(b_pop, b_more, b_json, b_pin, b_explain, b_plain),
         )
         self.blue_inspector = AccordionInspector(side="blue")
         self.blue_comparer = ComparerDiffTable(on_row_activated=self.select_seq)
@@ -1461,10 +1472,21 @@ class CausticWindow(Gtk.ApplicationWindow):
         p_m_box.show_all()
         p_pop_menu.add(p_m_box)
         p_more.set_popover(p_pop_menu)
+        p_plain = Gtk.ToggleButton(label="Plain")
+        p_plain.set_active(True)
+        p_plain.get_style_context().add_class("burp-mini-btn")
+        p_plain.set_tooltip_text("Toggle Layer 1 Plain-English Summary above raw ground truth")
+        p_plain.connect("toggled", lambda btn: self.pink_inspector.set_show_plain(btn.get_active()))
+        self.pink_plain_toggle = p_plain
+        p_explain = Gtk.Button(label="Explain")
+        p_explain.get_style_context().add_class("burp-mini-btn")
+        p_explain.set_tooltip_text("Ask local Zoe for a grounded plain-English deep dive on this event")
+        p_explain.connect("clicked", lambda *_: self._request_zoe_event_explanation("pink"))
+        self.pink_explain_btn = p_explain
         self.pink_detail_tabs = FlatTabStrip(
             self.pink_detail_stack,
             accent="pink",
-            trailing=(b_pop, p_more, b_lock, b_copy),
+            trailing=(b_pop, p_more, b_lock, b_copy, p_explain, p_plain),
         )
         self.pink_inspector = AccordionInspector(side="pink")
         self.pink_comparer = ComparerDiffTable(on_row_activated=self.select_seq)
@@ -1968,7 +1990,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         stk = Gtk.Stack()
         tabs = FlatTabStrip(stk, accent=side)
         insp = AccordionInspector(side=side)
-        insp.set_event(ev, autopsy_info=info)
+        insp.set_event(ev, autopsy_info=info, diff_rows=diff_rows)
         comp = ComparerDiffTable()
         comp.set_diff(iid, diff_rows, autopsy_info=info)
         tv = Gtk.TextView(editable=False, wrap_mode=Gtk.WrapMode.WORD_CHAR)
@@ -2217,11 +2239,69 @@ class CausticWindow(Gtk.ApplicationWindow):
         info = self.live_hud.autopsy_item(iid) if iid else None
         diff_rows = self.live_hud.item_diff(iid) if iid else []
         if side == "blue":
-            self.blue_inspector.set_event(ev, autopsy_info=info)
+            self.blue_inspector.set_event(ev, autopsy_info=info, diff_rows=diff_rows)
             self.blue_comparer.set_diff(iid, diff_rows, autopsy_info=info)
         else:
-            self.pink_inspector.set_event(ev, autopsy_info=info)
+            self.pink_inspector.set_event(ev, autopsy_info=info, diff_rows=diff_rows)
             self.pink_comparer.set_diff(iid, diff_rows, autopsy_info=info)
+
+    def _request_zoe_event_explanation(self, side: str = "pink") -> None:
+        inspector = self.blue_inspector if side == "blue" else self.pink_inspector
+        btn = self.blue_explain_btn if side == "blue" else self.pink_explain_btn
+        ev = inspector._last_ev
+        if not ev:
+            return
+        info = inspector._last_autopsy
+        diff_rows = inspector._last_diff_rows or []
+        seq = ev.get("seq")
+        btn.set_sensitive(False)
+        inspector.set_zoe_explanation("Querying local Zoe for grounded explanation...")
+
+        def _worker() -> None:
+            from .plain_interpreter import format_plain_summary_text, interpret_event_plain_english
+            from .zoe_bridge import ZOE_RESEARCH_SYSTEM_PROMPT, detect_zoe_llm, query_zoe_llm
+
+            summary = interpret_event_plain_english(ev, side=side, autopsy_info=info, diff_rows=diff_rows)
+            payload = {
+                "event": dict(ev),
+                "autopsy": dict(info) if info else None,
+                "peer_rows": [dict(r) for r in diff_rows[:6]],
+            }
+            prompt = (
+                "Explain this single GEM telemetry row in 3-4 short plain-English sentences for a human researcher. "
+                "Cite ONLY exact fields present in the JSON below (zero invented numbers, zero U+2014 em dashes).\n\n"
+                + json.dumps(payload, indent=2, default=str)
+            )
+            text = ""
+            try:
+                det = detect_zoe_llm(timeout=1.0)
+                if det.get("online"):
+                    res = query_zoe_llm(
+                        prompt,
+                        system_prompt=ZOE_RESEARCH_SYSTEM_PROMPT,
+                        temperature=0.0,
+                        max_tokens=240,
+                        timeout_sec=35.0,
+                    )
+                    text = str(res.get("text") or "").strip()
+            except Exception:
+                text = ""
+            if not text:
+                text = (
+                    "Offline deterministic explanation (local Zoe :8088 not reachable):\n"
+                    + format_plain_summary_text(summary)
+                )
+            text = text.replace("\u2014", " - ")
+
+            def _apply() -> bool:
+                btn.set_sensitive(True)
+                if inspector._last_ev and inspector._last_ev.get("seq") == seq:
+                    inspector.set_zoe_explanation(text)
+                return False
+
+            GLib.idle_add(_apply)
+
+        threading.Thread(target=_worker, daemon=True).start()
 
     def _on_blue_selected(self, sel: Gtk.TreeSelection) -> None:
         model, it = sel.get_selected()

@@ -19,6 +19,7 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("Pango", "1.0")
 from gi.repository import Gtk, Pango  # noqa: E402
 
+from .plain_interpreter import interpret_event_plain_english  # noqa: E402
 from .stream_format import _short, extract_inspector_sections, extract_simplex_bars  # noqa: E402
 
 
@@ -80,6 +81,68 @@ BURP_CSS = """
     border: 1px solid alpha(@theme_fg_color, 0.14);
     border-radius: 4px;
     padding: 4px 6px;
+}
+.burp-plain-card-pink {
+    background: alpha(#f778ba, 0.07);
+    border: 1px solid alpha(#f778ba, 0.24);
+    border-left: 3px solid #f778ba;
+    border-radius: 4px;
+    padding: 5px 8px;
+}
+.burp-plain-card-blue {
+    background: alpha(#58a6ff, 0.07);
+    border: 1px solid alpha(#58a6ff, 0.24);
+    border-left: 3px solid #58a6ff;
+    border-radius: 4px;
+    padding: 5px 8px;
+}
+.burp-zoe-card {
+    background: alpha(#a855f7, 0.07);
+    border: 1px solid alpha(#a855f7, 0.24);
+    border-left: 3px solid #a855f7;
+    border-radius: 4px;
+    padding: 5px 8px;
+}
+.burp-verdict-pill {
+    border-radius: 3px;
+    padding: 1px 6px;
+    font-weight: 700;
+    font-size: 9pt;
+}
+.burp-verdict-ok {
+    background: alpha(#3fb950, 0.20);
+    color: #3fb950;
+    border: 1px solid alpha(#3fb950, 0.45);
+}
+.burp-verdict-warn {
+    background: alpha(#d29922, 0.22);
+    color: #e3b341;
+    border: 1px solid alpha(#d29922, 0.48);
+}
+.burp-verdict-danger {
+    background: alpha(#f85149, 0.22);
+    color: #ff7b72;
+    border: 1px solid alpha(#f85149, 0.48);
+}
+.burp-verdict-info {
+    background: alpha(#58a6ff, 0.18);
+    color: #79c0ff;
+    border: 1px solid alpha(#58a6ff, 0.42);
+}
+.burp-plain-headline {
+    font-weight: 600;
+}
+.burp-layer-divider {
+    opacity: 0.62;
+    font-size: 8.5pt;
+    font-weight: 700;
+    letter-spacing: 0.5px;
+    padding: 4px 2px 1px 2px;
+}
+.burp-micro-legend {
+    opacity: 0.64;
+    font-size: 8.5pt;
+    padding-top: 2px;
 }
 .burp-kv-key {
     opacity: 0.68;
@@ -408,11 +471,17 @@ class CollapsibleFilterBar(Gtk.Box):
 
 
 class AccordionInspector(Gtk.ScrolledWindow):
-    """Burp-style foldable elevation-card Inspector with selectable key-value grids and simplex bars."""
+    """Dual-layer Burp-style Inspector: Layer 1 Plain-English Summary above Layer 2 Ground-Truth cards."""
 
     def __init__(self, *, side: str = "pink") -> None:
         super().__init__()
         self.side = side
+        self.show_plain: bool = True
+        self._last_ev: Mapping[str, Any] | None = None
+        self._last_autopsy: Mapping[str, Any] | None = None
+        self._last_diff_rows: Sequence[Mapping[str, Any]] | None = None
+        self._zoe_explanation: str | None = None
+        self.last_plain_summary: dict[str, Any] | None = None
         self.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
         self.set_min_content_width(0)
         self.set_min_content_height(110)
@@ -427,6 +496,11 @@ class AccordionInspector(Gtk.ScrolledWindow):
             self._box.remove(ch)
 
     def set_empty(self, message: str) -> None:
+        self._last_ev = None
+        self._last_autopsy = None
+        self._last_diff_rows = None
+        self._zoe_explanation = None
+        self.last_plain_summary = None
         self._clear()
         lbl = Gtk.Label(label=message, xalign=0)
         lbl.get_style_context().add_class("burp-kv-key")
@@ -434,16 +508,60 @@ class AccordionInspector(Gtk.ScrolledWindow):
         self._box.pack_start(lbl, False, False, 4)
         self._box.show_all()
 
+    def set_show_plain(self, enabled: bool) -> None:
+        self.show_plain = bool(enabled)
+        if self._last_ev is not None:
+            self.set_event(
+                self._last_ev,
+                autopsy_info=self._last_autopsy,
+                diff_rows=self._last_diff_rows,
+                zoe_explanation=self._zoe_explanation,
+            )
+
+    def set_zoe_explanation(self, text: str | None) -> None:
+        self._zoe_explanation = text
+        if self._last_ev is not None:
+            self.set_event(
+                self._last_ev,
+                autopsy_info=self._last_autopsy,
+                diff_rows=self._last_diff_rows,
+                zoe_explanation=self._zoe_explanation,
+            )
+
     def set_event(
         self,
         ev: Mapping[str, Any] | None,
         *,
         autopsy_info: Mapping[str, Any] | None = None,
+        diff_rows: Sequence[Mapping[str, Any]] | None = None,
+        zoe_explanation: str | None = None,
     ) -> None:
         if not ev:
             self.set_empty("Select any row above to inspect its structured fields.")
             return
+        self._last_ev = ev
+        self._last_autopsy = autopsy_info
+        self._last_diff_rows = diff_rows
+        self._zoe_explanation = zoe_explanation
         self._clear()
+
+        if self.show_plain:
+            summary = interpret_event_plain_english(
+                ev,
+                side=self.side,
+                autopsy_info=autopsy_info,
+                diff_rows=diff_rows,
+            )
+            self.last_plain_summary = summary
+            self._add_plain_summary_card(summary)
+            if zoe_explanation:
+                self._add_zoe_explanation_card(zoe_explanation)
+            self._add_layer_divider("GROUND TRUTH (RAW DATA)")
+        else:
+            self.last_plain_summary = None
+            if zoe_explanation:
+                self._add_zoe_explanation_card(zoe_explanation)
+
         sections = extract_inspector_sections(ev, side=self.side, autopsy_info=autopsy_info)
         simplex_rows = extract_simplex_bars(ev)
 
@@ -456,6 +574,93 @@ class AccordionInspector(Gtk.ScrolledWindow):
                 title = f"Simplex Distribution (A_tau={a_tau}, tau={tau:.2f})" if a_tau is not None else "Simplex Distribution"
                 self._add_simplex_card(title, simplex_rows, default_expanded=True)
         self._box.show_all()
+
+    def _add_layer_divider(self, text: str) -> None:
+        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        sep_l = Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL)
+        lbl = Gtk.Label(label=text, xalign=0.5)
+        lbl.get_style_context().add_class("burp-layer-divider")
+        sep_r = Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL)
+        row.pack_start(sep_l, True, True, 0)
+        row.pack_start(lbl, False, False, 4)
+        row.pack_start(sep_r, True, True, 0)
+        self._box.pack_start(row, False, False, 2)
+
+    def _add_plain_summary_card(self, summary: Mapping[str, Any]) -> None:
+        card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        cls = "burp-plain-card-blue" if self.side == "blue" else "burp-plain-card-pink"
+        card.get_style_context().add_class(cls)
+
+        exp = Gtk.Expander(label="Plain-English Summary (0-Token Layer 1)")
+        mkey = "Plain-English Summary"
+        exp.set_expanded(self._expanded_memory.get(mkey, True))
+        exp.connect("notify::expanded", lambda e, _p, k=mkey: self._expanded_memory.__setitem__(k, e.get_expanded()))
+
+        body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        body.set_margin_top(4)
+        body.set_margin_start(4)
+        body.set_margin_end(6)
+
+        top_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        pill = Gtk.Label(label=str(summary.get("verdict_tag", "OBSERVED")), xalign=0.5)
+        pill.get_style_context().add_class("burp-verdict-pill")
+        tone = str(summary.get("verdict_tone", "info"))
+        tone_cls = {
+            "ok": "burp-verdict-ok",
+            "warn": "burp-verdict-warn",
+            "danger": "burp-verdict-danger",
+        }.get(tone, "burp-verdict-info")
+        pill.get_style_context().add_class(tone_cls)
+
+        hl = Gtk.Label(label=str(summary.get("headline", "")), xalign=0, yalign=0)
+        hl.get_style_context().add_class("burp-plain-headline")
+        hl.set_selectable(True)
+        hl.set_line_wrap(True)
+        hl.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
+        hl.set_hexpand(True)
+
+        top_row.pack_start(pill, False, False, 0)
+        top_row.pack_start(hl, True, True, 0)
+        body.pack_start(top_row, False, False, 0)
+
+        grid = Gtk.Grid(row_spacing=3, column_spacing=10)
+        grid.set_margin_top(2)
+        rows = (
+            ("What happened", str(summary.get("what_happened", ""))),
+            ("Math decoded", str(summary.get("math_decoded", ""))),
+            ("Across models", str(summary.get("peer_takeaway", ""))),
+        )
+        for r_i, (k, v) in enumerate(rows):
+            kl = Gtk.Label(label=k, xalign=0, yalign=0)
+            kl.get_style_context().add_class("burp-kv-key")
+            kl.set_size_request(96, -1)
+            vl = Gtk.Label(label=v, xalign=0, yalign=0)
+            vl.set_selectable(True)
+            vl.set_line_wrap(True)
+            vl.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
+            vl.set_hexpand(True)
+            grid.attach(kl, 0, r_i, 1, 1)
+            grid.attach(vl, 1, r_i, 1, 1)
+
+        body.pack_start(grid, False, False, 0)
+        exp.add(body)
+        card.pack_start(exp, False, False, 0)
+        self._box.pack_start(card, False, False, 0)
+
+    def _add_zoe_explanation_card(self, text: str) -> None:
+        card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
+        card.get_style_context().add_class("burp-zoe-card")
+        exp = Gtk.Expander(label="Zoe Deep Dive (Grounded Local Explanation)")
+        exp.set_expanded(True)
+        lbl = Gtk.Label(label=text.replace("\u2014", " - "), xalign=0, yalign=0)
+        lbl.set_selectable(True)
+        lbl.set_line_wrap(True)
+        lbl.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
+        lbl.set_margin_top(4)
+        lbl.set_margin_start(4)
+        exp.add(lbl)
+        card.pack_start(exp, False, False, 0)
+        self._box.pack_start(card, False, False, 0)
 
     def _remember_key(self, title: str) -> str:
         return title.split("(", 1)[0].strip()
@@ -471,6 +676,7 @@ class AccordionInspector(Gtk.ScrolledWindow):
         grid = Gtk.Grid(row_spacing=2, column_spacing=10)
         grid.set_margin_top(3)
         grid.set_margin_start(4)
+        grid.set_margin_end(6)
         for r_i, (k, v) in enumerate(rows):
             kl = Gtk.Label(label=str(k), xalign=0, yalign=0)
             kl.get_style_context().add_class("burp-kv-key")
@@ -520,7 +726,17 @@ class AccordionInspector(Gtk.ScrolledWindow):
             grid.attach(pct, 1, r_i, 1, 1)
             grid.attach(pb, 2, r_i, 1, 1)
             grid.attach(tl, 3, r_i, 1, 1)
-        exp.add(grid)
+        leg = Gtk.Label(
+            label="Highlighted bars cross tau (counted in A_tau); [GOLD] = expected, [PRED] = chosen.",
+            xalign=0,
+        )
+        leg.get_style_context().add_class("burp-micro-legend")
+        leg.set_line_wrap(True)
+        leg.set_margin_top(3)
+        vbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        vbox.pack_start(grid, False, False, 0)
+        vbox.pack_start(leg, False, False, 0)
+        exp.add(vbox)
         card.pack_start(exp, False, False, 0)
         self._box.pack_start(card, False, False, 0)
 

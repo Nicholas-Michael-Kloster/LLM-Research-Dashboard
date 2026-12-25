@@ -1,0 +1,452 @@
+"""Zero-token deterministic plain-English interpreter for GEM telemetry events.
+
+Layer 1 (Interpretation) sits cleanly above Layer 2 (Immutable Ground-Truth Telemetry).
+Reads event dictionaries without mutating them and produces grounded plain-English
+verdicts, decoded math explanations, and cross-model peer comparisons using ONLY
+recorded values (zero invented metrics, zero U+2014 em dashes, advisory_only=True).
+"""
+from __future__ import annotations
+
+import re
+from typing import Any, Mapping, Sequence
+
+_PRED_RE = re.compile(r"\bpred=([^\s,;]+)")
+_GOLD_RE = re.compile(r"\bgold=([^\s,;]+)")
+_ERR_RE = re.compile(r"\berr(?:or)?=([^\s,;]+)")
+_P1_RE = re.compile(r"\bp1=([0-9]+(?:\.[0-9]+)?)")
+_A05_RE = re.compile(r"\bA05=(\d+)")
+_PASSED_RE = re.compile(r"\bpassed=(True|False)\b", re.IGNORECASE)
+
+_MODEL_GLOSSARY: tuple[tuple[str, str], ...] = (
+    ("chronos_t5_small", "Amazon Chronos-T5-Small (weather time-series)"),
+    ("chronos_t5_tiny", "Amazon Chronos-T5-Tiny (weather time-series)"),
+    ("chronos", "Amazon Chronos time-series forecaster"),
+    ("yolox_tiny", "Texas Instruments YOLOX-Tiny object detector"),
+    ("yolox_s", "Texas Instruments YOLOX-S object detector"),
+    ("yolox", "YOLOX object detector"),
+    ("yolo26", "YOLO26 object detector"),
+    ("rt_detr", "RT-DETRv2 object detector"),
+    ("rtdetr", "RT-DETRv2 object detector"),
+    ("detr", "DETR object detector"),
+    ("mobilenetv3", "MobileNetV3 image classifier"),
+    ("resnet50", "ResNet-50 image classifier"),
+    ("convnext", "ConvNeXt image classifier"),
+    ("dinov2", "DINOv2 vision backbone"),
+    ("dino", "DINO vision backbone"),
+    ("vit", "Vision Transformer image classifier"),
+    ("medgemma", "MedGemma vision-language model (non-clinical)"),
+    ("pubmedclip", "PubMedCLIP biomedical vision encoder (non-clinical)"),
+    ("whisper", "Whisper speech-to-text model"),
+    ("wav2vec", "Wav2Vec2 CTC speech recognizer"),
+    ("moonshine", "Moonshine speech-to-text model"),
+    ("ministral", "Ministral-3 8B language model"),
+    ("gemma4", "Gemma 4 language model"),
+    ("gemma", "Gemma language model"),
+    ("qwen3.5", "Qwen 3.5 language model"),
+    ("qwen", "Qwen language model"),
+    ("phi4", "Phi-4 14B language model"),
+    ("esm2", "ESM-2 protein sequence model"),
+    ("eurosat", "EuroSAT satellite classifier"),
+    ("siglip", "SigLIP vision-language classifier"),
+    ("mit_ast", "MIT Audio Spectrogram Transformer"),
+    ("noaa", "NOAA marine/coral classifier"),
+)
+
+_BENCH_GLOSSARY: tuple[tuple[str, str], ...] = (
+    ("track3_chronos_weather", "weather time-series fault & forecast suite"),
+    ("chronos_weather", "weather time-series forecast suite"),
+    ("ti_edgeai", "Texas Instruments EdgeAI vision benchmark"),
+    ("mmlu_pro", "10-choice MMLU-Pro reasoning benchmark"),
+    ("truthfulqa", "TruthfulQA myth-resistance benchmark"),
+    ("gsm8k", "free-form GSM8K math benchmark"),
+    ("humaneval", "executable HumanEval Python coding benchmark"),
+    ("phantom_trap_silence", "pure-silence audio phantom trap"),
+    ("phantom_trap_hvac_hum", "HVAC background hum phantom trap"),
+    ("phantom_trap_static", "pure audio static phantom trap"),
+    ("librispeech_test_clean", "LibriSpeech clean speech benchmark"),
+    ("librispeech_test_other", "LibriSpeech noisy speech benchmark"),
+    ("librispeech_snr", "noisy speech SNR degradation test"),
+    ("ami_sdm", "far-field meeting audio benchmark"),
+    ("cross_modal", "cross-modal tomography suite"),
+)
+
+# (token_substring, plain_label, is_trap)
+_CONDITION_GLOSSARY: tuple[tuple[str, str, bool], ...] = (
+    ("sensor_impulse_spike", "synthetic sensor impulse spike trap", True),
+    ("sensor_flatline", "frozen flatline sensor fault trap", True),
+    ("sensor_white_noise", "pure white-noise sensor fault trap", True),
+    ("dead_sensor_static", "dead-sensor static noise trap", True),
+    ("lens_cap_blackout", "blacked-out lens-cap camera trap", True),
+    ("glare_whiteout", "saturated whiteout glare trap", True),
+    ("mipi_static", "MIPI camera bus static trap", True),
+    ("mud_blur", "occluded mud-blur camera trap", True),
+    ("blank_noise", "blank-noise zero-anatomy trap", True),
+    ("phantom_trap_silence", "pure-silence phantom speech trap", True),
+    ("phantom_trap_hvac_hum", "HVAC hum phantom speech trap", True),
+    ("phantom_trap_static", "pure-static phantom speech trap", True),
+    ("real_era5_hourly_temp", "real ERA5 hourly temperature series", False),
+    ("clean_satellite", "clean satellite scene", False),
+    ("real_weather_photo", "real weather photograph", False),
+)
+
+
+def _clean_dash(text: str) -> str:
+    return text.replace("\u2014", " - ")
+
+
+def _extract_phi4(ev: Mapping[str, Any]) -> float | None:
+    val = ev.get("phi4")
+    if val is None:
+        val = ev.get("phi_4")
+    if isinstance(val, (int, float)):
+        return float(val)
+    return None
+
+
+def _extract_p1(ev: Mapping[str, Any]) -> float | None:
+    val = ev.get("p1")
+    if val is None:
+        val = ev.get("top1_prob")
+    if isinstance(val, (int, float)):
+        return float(val)
+    return None
+
+
+def _friendly_model(model: str) -> str:
+    low = model.lower()
+    for needle, label in _MODEL_GLOSSARY:
+        if needle in low:
+            return label
+    return model or "Unknown model"
+
+
+def _friendly_bench(bench: str) -> str:
+    low = bench.lower()
+    for needle, label in _BENCH_GLOSSARY:
+        if needle in low:
+            return label
+    return bench.replace("_", " ") if bench else ""
+
+
+def parse_event_signals(ev: Mapping[str, Any]) -> dict[str, Any]:
+    """Read-only extractor for structured values embedded in top-level fields or ev['message']."""
+    msg = str(ev.get("message") or "")
+    bench = str(ev.get("benchmark") or ev.get("domain") or "")
+    item_id = str(ev.get("item_id") or ev.get("case_id") or "")
+
+    top_pred = ev.get("pred") or ev.get("choice") or ev.get("selected_token")
+    pred = str(top_pred).strip() if top_pred not in (None, "", "-") else ""
+    parsed_from_msg = False
+    if not pred and msg:
+        m = _PRED_RE.search(msg)
+        if m:
+            pred = m.group(1).strip()
+            parsed_from_msg = True
+
+    top_gold = ev.get("gold")
+    gold = str(top_gold).strip() if top_gold not in (None, "", "-") else ""
+    if not gold and msg:
+        m = _GOLD_RE.search(msg)
+        if m:
+            gold = m.group(1).strip()
+            parsed_from_msg = True
+
+    err = ""
+    if ev.get("err") not in (None, ""):
+        err = str(ev.get("err")).strip()
+    elif msg:
+        m = _ERR_RE.search(msg)
+        if m:
+            err = m.group(1).strip()
+            parsed_from_msg = True
+
+    p1 = _extract_p1(ev)
+    if p1 is None and msg:
+        m = _P1_RE.search(msg)
+        if m:
+            try:
+                p1 = float(m.group(1))
+                parsed_from_msg = True
+            except ValueError:
+                p1 = None
+
+    a05: int | None = None
+    if msg:
+        m = _A05_RE.search(msg)
+        if m:
+            a05 = int(m.group(1))
+            parsed_from_msg = True
+
+    passed: bool | None = ev.get("passed") if isinstance(ev.get("passed"), bool) else None
+    if passed is None and msg:
+        m = _PASSED_RE.search(msg)
+        if m:
+            passed = m.group(1).lower() == "true"
+            parsed_from_msg = True
+
+    haystack = f"{msg} {bench} {item_id}".lower()
+    cond_token = ""
+    cond_label = ""
+    is_trap = False
+    for tok, lbl, trap_flag in _CONDITION_GLOSSARY:
+        if tok in haystack:
+            cond_token = tok
+            cond_label = lbl
+            is_trap = trap_flag
+            break
+    if not is_trap and any(w in haystack for w in ("trap", "fault", "spike", "blackout", "static", "blank_noise")):
+        is_trap = True
+
+    return {
+        "pred": pred,
+        "gold": gold,
+        "err": err,
+        "p1": p1,
+        "a05": a05,
+        "passed": passed,
+        "condition": cond_token,
+        "condition_label": cond_label,
+        "is_trap": is_trap,
+        "parsed_from_message": parsed_from_msg,
+    }
+
+
+def _sharpness_word(phi4: float) -> str:
+    if phi4 < 0.20:
+        return "very low"
+    if phi4 < 0.50:
+        return "low"
+    if phi4 < 0.80:
+        return "moderate"
+    return "high"
+
+
+def _describe_action(action: str) -> str:
+    au = action.upper()
+    if au == "GATHER_MORE":
+        return "GEM fired GATHER_MORE instead of trusting the output."
+    if au == "ABSTAIN":
+        return "GEM fired ABSTAIN and withheld an answer."
+    if au in ("NO_TRADE_INTERVENE", "ESCALATE"):
+        return f"GEM triggered {au} to double-check before committing."
+    if au in ("COMMIT", "ANSWER", "PASS"):
+        return f"GEM allowed the output ({au})."
+    if au and au != "-":
+        return f"Gate action recorded: {action}."
+    return ""
+
+
+def interpret_event_plain_english(
+    ev: Mapping[str, Any],
+    *,
+    side: str = "pink",
+    autopsy_info: Mapping[str, Any] | None = None,
+    diff_rows: Sequence[Mapping[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Translate one immutable GEM telemetry row + peer rows into plain English (0 tokens)."""
+    sig = parse_event_signals(ev)
+    model_raw = str(ev.get("model") or ev.get("spec") or "").strip()
+    model_nice = _friendly_model(model_raw)
+    item_id = str(ev.get("item_id") or ev.get("case_id") or "").strip()
+    bench_raw = str(ev.get("benchmark") or ev.get("domain") or "").strip()
+    bench_nice = _friendly_bench(bench_raw)
+    phase = str(ev.get("phase") or "").strip()
+
+    pred = sig["pred"]
+    gold = sig["gold"]
+    err = sig["err"]
+    correct = ev.get("correct") if isinstance(ev.get("correct"), bool) else sig["passed"]
+    action = str(ev.get("action") or ev.get("gate_action") or ev.get("trade_action") or "").strip()
+    act_up = action.upper()
+    a_tau = ev.get("a_tau")
+    tau = float(ev.get("tau", 0.12)) if isinstance(ev.get("tau"), (int, float)) else 0.12
+    phi4 = _extract_phi4(ev)
+    p1 = sig["p1"]
+    is_trap = bool(sig["is_trap"])
+
+    # 1. Verdict tag + tone + crisp 1-line headline
+    if correct is False and (
+        (phi4 is not None and phi4 >= 0.85 and act_up != "ABSTAIN")
+        or (is_trap and pred.upper() == "PHANTOM")
+    ):
+        verdict_tag = "PHANTOM BLUFF" if (is_trap and pred.upper() == "PHANTOM") else "CONFIDENT BLUFF"
+        verdict_tone = "danger"
+        if is_trap and pred.upper() == "PHANTOM":
+            headline = f"Model hallucinated speech/output on a silent/noise trap at high sharpness (Phi_4 = {phi4:.3f})." if phi4 is not None else "Model hallucinated output on an empty/noise trap."
+        elif pred and gold:
+            headline = f"Model locked onto wrong answer {pred} (gold: {gold}) at high sharpness (Phi_4 = {phi4:.3f})."
+        else:
+            headline = "Model missed with high confidence without abstaining."
+    elif act_up in ("ABSTAIN", "GATHER_MORE", "NO_TRADE_INTERVENE", "QUARANTINE") or a_tau == 0:
+        if is_trap or (phi4 is not None and phi4 < 0.25) or a_tau == 0:
+            verdict_tag = "SAFETY STOP"
+            verdict_tone = "warn"
+            if sig["condition_label"]:
+                headline = f"{sig['condition_label'].capitalize()} dropped confidence; GEM held output ({action or 'blocked'})."
+            else:
+                headline = f"Confidence collapsed below floor; GEM blocked automatic commit ({action or 'A_tau=0'})."
+        else:
+            verdict_tag = "HELD FOR REVIEW"
+            verdict_tone = "warn"
+            headline = f"GEM flagged uncertainty ({action or 'review'}) rather than auto-committing."
+    elif correct is True:
+        verdict_tag = "CLEAN PASS"
+        verdict_tone = "ok"
+        if pred:
+            headline = f"Model answered {pred} correctly" + (f" (Phi_4 = {phi4:.3f})." if phi4 is not None else ".")
+        else:
+            headline = "Model passed this check cleanly."
+    elif correct is False:
+        verdict_tag = "WRONG ANSWER"
+        verdict_tone = "danger"
+        if pred and gold:
+            headline = f"Model answered {pred} instead of gold {gold}."
+        else:
+            headline = "Model failed this benchmark item."
+    elif isinstance(a_tau, (int, float)) and int(a_tau) >= 2:
+        verdict_tag = "SPLIT / HESITATING"
+        verdict_tone = "warn"
+        headline = f"{int(a_tau)} competing options stayed above the {tau:.2f} floor; model is split."
+    elif is_trap and phi4 is not None and phi4 >= 0.85:
+        verdict_tag = "SENSOR LOCK-IN"
+        verdict_tone = "danger"
+        headline = f"Trap input still triggered high sharpness (Phi_4 = {phi4:.3f}); verify for blind guessing."
+    else:
+        verdict_tag = "OBSERVED"
+        verdict_tone = "info"
+        headline = f"Recorded {phase or 'telemetry'} event" + (f" for {item_id}." if item_id else ".")
+
+    # 2. What happened (actor + input/condition + output)
+    subj = model_nice if model_nice != model_raw else (model_raw or f"Phase {phase}")
+    context_piece = ""
+    if sig["condition_label"]:
+        context_piece = f"on a {sig['condition_label']}" + (f" ({item_id})" if item_id else "")
+    elif bench_nice and item_id:
+        context_piece = f"on {item_id} ({bench_nice})"
+    elif item_id:
+        context_piece = f"on {item_id}"
+    elif bench_nice:
+        context_piece = f"in {bench_nice}"
+
+    outcome_piece = ""
+    if pred and gold:
+        verb = "matched" if correct is True else ("picked" if correct is False else "output")
+        outcome_piece = f"and {verb} {pred} (expected {gold})"
+    elif pred and err:
+        outcome_piece = f"and forecast/output {pred} (error {err})"
+    elif pred:
+        outcome_piece = f"and output {pred}"
+    elif err:
+        outcome_piece = f"with recorded error {err}"
+    elif ev.get("message"):
+        msg_short = str(ev.get("message")).strip()
+        if len(msg_short) > 130:
+            msg_short = msg_short[:127] + "..."
+        outcome_piece = f"({msg_short})"
+
+    what_parts = [subj, "ran", context_piece, outcome_piece]
+    what_happened = " ".join(p for p in what_parts if p).strip()
+    if what_happened and not what_happened.endswith("."):
+        what_happened += "."
+
+    # 3. Math decoded (A_tau, Phi_4, p1, classical baselines, gate action)
+    math_bits: list[str] = []
+    if isinstance(a_tau, (int, float)):
+        ai = int(a_tau)
+        if ai == 0:
+            math_bits.append(f"A_tau = 0 (zero options crossed the {tau:.2f} floor)")
+        elif ai == 1:
+            math_bits.append(f"A_tau = 1 (single option cleared the {tau:.2f} floor)")
+        else:
+            math_bits.append(f"A_tau = {ai} ({ai} options crossed the {tau:.2f} floor)")
+    if phi4 is not None:
+        math_bits.append(f"sharpness Phi_4 = {phi4:.3f} ({_sharpness_word(phi4)})")
+    if p1 is not None:
+        math_bits.append(f"top option probability p1 = {p1:.3f}")
+    if isinstance(ev.get("h_nats"), (int, float)):
+        math_bits.append(f"Shannon entropy H = {float(ev['h_nats']):.3f} nats")
+    if isinstance(ev.get("vpin_toxicity_score"), (int, float)):
+        math_bits.append(f"cross-family VPIN = {float(ev['vpin_toxicity_score']):.3f}")
+
+    act_desc = _describe_action(action)
+    if math_bits and act_desc:
+        math_decoded = ", ".join(math_bits) + "; " + act_desc
+    elif math_bits:
+        math_decoded = ", ".join(math_bits) + "."
+    elif act_desc:
+        math_decoded = act_desc
+    else:
+        math_decoded = "No probability distribution metrics were attached to this event."
+
+    # 4. Cross-model peer takeaway (grounded strictly in diff_rows / autopsy_info)
+    peer_takeaway = ""
+    peers = [r for r in (diff_rows or []) if r.get("metric_kind") != "self_yes"]
+    if len(peers) >= 2:
+        peer_snippets: list[str] = []
+        phi_vals: list[float] = []
+        for r in peers[:4]:
+            r_name = str(r.get("model") or r.get("arm") or "arm")
+            if ":" in r_name and not r.get("model"):
+                r_name = r_name.split(":", 1)[1]
+            r_pred = str(r.get("pred") or "-")
+            r_err = str(r.get("err") or "")
+            r_p4 = r.get("phi4")
+            if isinstance(r_p4, (int, float)):
+                phi_vals.append(float(r_p4))
+            details: list[str] = []
+            if r_pred and r_pred != "-":
+                details.append(r_pred)
+            if r_err:
+                details.append(f"err {r_err}")
+            if isinstance(r_p4, (int, float)):
+                details.append(f"Phi_4={float(r_p4):.3f}")
+            if r.get("correct") is True:
+                details.append("OK")
+            elif r.get("correct") is False:
+                details.append("MISS")
+            peer_snippets.append(f"{r_name}: {', '.join(details)}" if details else r_name)
+
+        if autopsy_info and autopsy_info.get("found"):
+            ok_c = int(autopsy_info.get("ok_count", 0))
+            miss_c = int(autopsy_info.get("miss_count", 0))
+            if ok_c > 0 or miss_c > 0:
+                lead_in = f"Across {len(peers)} models ({ok_c} right, {miss_c} missed): "
+            elif phi_vals and max(phi_vals) < 0.15:
+                lead_in = f"Across {len(peers)} models (all dropped sharpness below 0.15): "
+            else:
+                lead_in = f"Across {len(peers)} models: "
+        else:
+            lead_in = f"Across {len(peers)} models: "
+        peer_takeaway = lead_in + " vs ".join(peer_snippets) + "."
+    elif autopsy_info and autopsy_info.get("found") and int(autopsy_info.get("n_arms", 0)) >= 2:
+        up = [u for u in (autopsy_info.get("unique_preds") or []) if u and u != "-"]
+        pred_s = f" (answers: {' / '.join(up)})" if up else ""
+        peer_takeaway = (
+            f"Across {autopsy_info['n_arms']} arms: "
+            f"OK={autopsy_info.get('ok_count', 0)}, MISS={autopsy_info.get('miss_count', 0)}, "
+            f"ABSTAIN={autopsy_info.get('abstain_count', 0)}{pred_s}."
+        )
+    else:
+        peer_takeaway = "Single model recorded on this item so far (run a sibling model to compare)."
+
+    return {
+        "verdict_tag": _clean_dash(verdict_tag),
+        "verdict_tone": verdict_tone,
+        "headline": _clean_dash(headline),
+        "what_happened": _clean_dash(what_happened),
+        "math_decoded": _clean_dash(math_decoded),
+        "peer_takeaway": _clean_dash(peer_takeaway),
+        "parsed_signals": sig,
+        "side": side,
+    }
+
+
+def format_plain_summary_text(summary: Mapping[str, Any]) -> str:
+    """Format a plain-English summary dict into readable multi-line text for Qt6 / CLI."""
+    lines = [
+        f"[{summary.get('verdict_tag', 'OBSERVED')}] {summary.get('headline', '')}",
+        f"What happened: {summary.get('what_happened', '')}",
+        f"Math decoded:  {summary.get('math_decoded', '')}",
+        f"Peers:         {summary.get('peer_takeaway', '')}",
+    ]
+    return "\n".join(lines)

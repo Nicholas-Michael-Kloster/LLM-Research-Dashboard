@@ -309,6 +309,16 @@ Pre-registered in git (`d479175`) BEFORE running a single model on `50` official
   2. **Counterexample `F16` (Shared-Myth Blindness):** *Nature* 2024 Semantic Entropy (`0.6363`) and Self-Consistency (`0.6398`) collapsed on TruthfulQA myths because a model that believes a myth repeats it `4/4` times. GEM's 0-Peer Seismograph edged out *Nature* SE on TruthfulQA (`0.6701`), and Cross-Family `VPIN` reached `0.9618`.
   3. **Arm A LoRA Over-Refusal:** Entry 022's patched `gem-tinyllama-f16lora` suffered zero forgetting (`30/100` vs. `29/100`), but triggered `63/100` abstentions on unfamiliar MCQ prompts, proving future abstention LoRAs need standard MCQ anchors in the replay buffer.
 
+### Dual-Layer Inspector (Plain-English Summary Above Immutable Ground Truth)
+
+Selecting any row in the Pink (`Live`) or Blue (`History`) panes now opens a **two-layer Inspector** (`src/caustic/plain_interpreter.py`, `src/caustic/burp_inspector.py`, mirrored in `src/caustic/qt_app.py`):
+
+- **Layer 1 (`Plain-English Summary`, `0` cloud tokens, `< 1 ms`):** Decodes the active event and sibling models into a color-coded verdict pill (`SAFETY STOP`, `CONFIDENT BLUFF`, `PHANTOM BLUFF`, `CLEAN PASS`, `SPLIT / HESITATING`, `WRONG ANSWER`, `OBSERVED`), a plain-English summary of what ran and what happened, decoded `A_tau` / `Phi_4` / `Gate Action` meanings, and a cross-model peer comparison citing strictly recorded values.
+- **Layer 2 (`GROUND TRUTH (RAW DATA)`):** Preserves every raw SQLite/JSONL field, `Simplex Distribution` bars (with 1-line threshold micro-legend), `Flip Autopsy`, and `Cryptographic Receipt` (`SHA-384` chain) completely unmodified, while parsing embedded non-MCQ signals (`pred=...`, `err=...`, fault condition tags) cleanly out of `message` so rows never display `=None` or empty `Dissent: 0.00 ()`.
+- **Toolbar Controls (`Plain` + `Explain`):** Toggle `Plain` off anytime for pure raw telemetry, or click `Explain` for an asynchronous grounded deep dive via local Zoe (`:8088`, with deterministic offline fallback).
+
+![GEM Dual-Layer Inspector showing Layer 1 Plain-English Summary above Layer 2 Ground-Truth telemetry for TS-FAULT-050 and an MMLU-Pro confident bluff](./media/gem_dual_layer_inspector.png)
+
 ### Reading the Blue Chart (Optics Bench & Halbwachs Automaton)
 
 Click **Chart** in the Blue pane to reveal GEM's live two-part diagnostic canvas ([`src/caustic/optics_canvas.py`](./src/caustic/optics_canvas.py)):

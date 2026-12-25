@@ -6,6 +6,12 @@ from __future__ import annotations
 
 from typing import Any, Mapping
 
+from .plain_interpreter import (
+    format_plain_summary_text,
+    interpret_event_plain_english,
+    parse_event_signals,
+)
+
 
 def _short(v: Any, n: int = 80) -> str:
     s = "" if v is None else str(v)
@@ -134,7 +140,17 @@ def pink_columns(ev: Mapping[str, Any]) -> tuple[str, str, str]:
         src = _short(ev.get("model", "coproc-lora"), 22)
         return src, f"ep{ev.get('epoch', 0)} step {ev.get('step', 0)}/{ev.get('total_steps', 0)}", f"loss={float(ev.get('loss', 0.0)):.4f} ({ev.get('tag', '')})"
     src = _short(ev.get("model") or ev.get("spec") or ph.lower(), 22)
-    sig = _short(f"{ev.get('item_id')}={ev.get('pred')}" if ev.get("item_id") else (ev.get("pred") or ph.lower()), 28)
+    sig_info = parse_event_signals(ev)
+    pred_val = ev.get("pred")
+    if pred_val in (None, "", "-"):
+        pred_val = sig_info.get("pred") or ""
+    iid = ev.get("item_id")
+    if iid and pred_val:
+        sig = _short(f"{iid}={pred_val}", 28)
+    elif iid:
+        sig = _short(str(iid), 28)
+    else:
+        sig = _short(str(pred_val or ph.lower()), 28)
     sp = ev.get("simplex")
     if isinstance(sp, Mapping) and sp:
         top = sorted(sp.items(), key=lambda kv: -float(kv[1]))[:3]
@@ -243,11 +259,21 @@ def extract_inspector_sections(
         if base_rows:
             sections.append({"title": "Classical Baselines", "expanded": True, "rows": base_rows})
     else:
+        sig_info = parse_event_signals(ev)
         dec_rows: list[tuple[str, str]] = [
             ("Item", f"{item_id}  [{bench}]" if bench != "-" else item_id),
             ("Model / Arm", model),
             ("Prediction", f"{pred}  |  Gold: {gold}  |  {outcome}"),
         ]
+        parsed_bits: list[str] = []
+        if pred == "-" and sig_info.get("pred"):
+            parsed_bits.append(f"pred={sig_info['pred']}")
+        if sig_info.get("err"):
+            parsed_bits.append(f"err={sig_info['err']}")
+        if sig_info.get("condition"):
+            parsed_bits.append(f"condition={sig_info['condition']}")
+        if parsed_bits:
+            dec_rows.append(("Parsed Signal", "   ".join(parsed_bits)))
         if action != "-":
             dec_rows.append(("Gate Action", action))
         math_bits: list[str] = []
@@ -261,13 +287,20 @@ def extract_inspector_sections(
             dec_rows.append(("Optics", "   ".join(math_bits)))
         if isinstance(lat, (int, float)):
             dec_rows.append(("Latency", f"{float(lat):.1f} ms"))
+        if ev.get("message"):
+            dec_rows.append(("Message", _short(ev.get("message"), 200)))
         sections.append({"title": "Decision & Outcome", "expanded": True, "rows": dec_rows})
 
     if autopsy_info and autopsy_info.get("found"):
+        unique_preds = [str(u) for u in (autopsy_info.get("unique_preds") or []) if str(u) not in ("", "-")]
+        if unique_preds:
+            dissent_str = f"{float(autopsy_info.get('dissent_ratio', 0.0)):.2f} ({' / '.join(unique_preds)})"
+        else:
+            dissent_str = "n/a (ungraded numeric/text)"
         aut_rows: list[tuple[str, str]] = [
             ("Pattern", str(autopsy_info.get("pattern", "-"))),
             ("Arms", f"{autopsy_info.get('n_arms', 0)} (OK={autopsy_info.get('ok_count', 0)}, MISS={autopsy_info.get('miss_count', 0)}, ABST={autopsy_info.get('abstain_count', 0)})"),
-            ("Dissent", f"{float(autopsy_info.get('dissent_ratio', 0.0)):.2f} ({'/'.join(autopsy_info.get('unique_preds') or [])})"),
+            ("Dissent", dissent_str),
         ]
         for idx, note in enumerate(autopsy_info.get("notes") or [], 1):
             if idx == 1:

@@ -9,6 +9,8 @@ from __future__ import annotations
 from collections import OrderedDict
 from typing import Any, Mapping, Sequence
 
+from .plain_interpreter import parse_event_signals
+
 MAX_INDEXED_ITEMS = 2000
 
 _SKIP_HUD_PHASES = frozenset({
@@ -164,13 +166,19 @@ class LiveHudTracker:
                 self.items[item_id] = bucket
                 while len(self.items) > self.max_items:
                     self.items.popitem(last=False)
+            sig_info = parse_event_signals(ev)
+            raw_pred = ev.get("pred") or ev.get("choice") or ev.get("selected_token")
+            eff_pred = str(raw_pred) if raw_pred not in (None, "", "-") else (sig_info.get("pred") or "-")
+            raw_msg = str(ev.get("message") or "").strip()
             bucket[key] = {
                 "arm": key,
                 "metric_kind": arm["metric_kind"],
                 "model": str(ev.get("model") or ev.get("spec") or ""),
                 "phase": ph,
                 "seq": int(ev.get("seq", 0)),
-                "pred": str(ev.get("pred") or ev.get("choice") or ev.get("selected_token") or "-"),
+                "pred": eff_pred,
+                "err": sig_info.get("err") or "",
+                "message": raw_msg[:160],
                 "gold": "-" if arm["metric_kind"] == "self_yes" else str(ev.get("gold") or "-"),
                 "correct": ev.get("correct") if isinstance(ev.get("correct"), bool) else None,
                 "a_tau": ev.get("a_tau"),

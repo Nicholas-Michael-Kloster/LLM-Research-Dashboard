@@ -37,6 +37,7 @@ from .gateway import CausticGatewayServer
 from .live_hud import LiveHudTracker
 from .models_hub import discover_model_catalog, search_huggingface_models
 from .optics_canvas import derive_canvas_state, new_canvas_state, update_canvas_state
+from .plain_interpreter import format_plain_summary_text, interpret_event_plain_english
 from .stream_format import _short, blue_metrics as _blue_summary, pink_columns as _pink_summary
 from .platform_compat import IS_WINDOWS, default_shell_argv
 from .research_tools import (
@@ -714,6 +715,7 @@ class GemQtWindow(QtWidgets.QMainWindow):
         self.pink_table = QtWidgets.QTableWidget(0, 4)
         self.pink_table.setHorizontalHeaderLabels(["#", "Source", "Signal", "Distribution / Mass"])
         self.pink_table.horizontalHeader().setStretchLastSection(True)
+        self.pink_table.itemSelectionChanged.connect(self._on_pink_selected)
         l1.addWidget(self.pink_table, 1)
         self.pink_drawer = CollapsibleDrawer("Details")
         self.pink_detail = QtWidgets.QPlainTextEdit()
@@ -860,6 +862,22 @@ class GemQtWindow(QtWidgets.QMainWindow):
             self.blue_footer.setText(f"{len(self._seen_seqs)} events")
             self.pink_footer.setText(f"{self.pink_table.rowCount()} rows")
 
+    def _format_qt_dual_layer(self, ev: dict[str, Any] | None, *, side: str) -> str:
+        if not ev:
+            return ""
+        iid = str(ev.get("item_id") or ev.get("case_id") or "").strip()
+        info = self.live_hud.autopsy_item(iid) if iid else None
+        diff_rows = self.live_hud.item_diff(iid) if iid else []
+        summary = interpret_event_plain_english(ev, side=side, autopsy_info=info, diff_rows=diff_rows)
+        plain_txt = format_plain_summary_text(summary)
+        diff_txt = self.live_hud.format_item_diff(iid) if iid else ""
+        raw = json.dumps(ev, indent=2, default=str)
+        parts = [plain_txt, "--- GROUND TRUTH (RAW JSON) ---"]
+        if diff_txt:
+            parts.append(diff_txt)
+        parts.append(raw)
+        return "\n\n".join(parts)
+
     def _on_blue_selected(self) -> None:
         items = self.blue_tree.selectedItems()
         if not items:
@@ -867,10 +885,21 @@ class GemQtWindow(QtWidgets.QMainWindow):
         try:
             seq = int(items[0].text(0))
             ev = self.session.get_event(seq)
-            raw = json.dumps(ev, indent=2, default=str)
-            iid = str((ev or {}).get("item_id") or (ev or {}).get("case_id") or "").strip()
-            diff_txt = self.live_hud.format_item_diff(iid) if iid else ""
-            self.blue_detail.setPlainText((diff_txt + "\n\n" + raw) if diff_txt else raw)
+            self.blue_detail.setPlainText(self._format_qt_dual_layer(ev, side="blue"))
+        except Exception:
+            pass
+
+    def _on_pink_selected(self) -> None:
+        r = self.pink_table.currentRow()
+        if r < 0:
+            return
+        it = self.pink_table.item(r, 0)
+        if it is None:
+            return
+        try:
+            seq = int(it.text())
+            ev = self.session.get_event(seq)
+            self.pink_detail.setPlainText(self._format_qt_dual_layer(ev, side="pink"))
         except Exception:
             pass
 
