@@ -112,9 +112,21 @@ class TestBurpGtkWindow(unittest.TestCase):
             self.assertEqual([w for w in win.header.get_children() if w is not win.logo_shuffle_btn], [])
             self.assertIs(win.header.get_custom_title(), win.logo_shuffle_btn)
 
-            # Blue has History | Charts | Summary; Pink has Live | Flips | Model Rack | Research Lab | Gateway
+            # Rule of 3: Blue has History | Optics | Summary; Pink has Live | Lab | Models
             self.assertEqual(list(win.blue_tabs.buttons.keys()), ["history", "charts", "summary"])
-            self.assertEqual(list(win.pink_tabs.buttons.keys()), ["stream", "flips", "rack", "research", "gateway"])
+            self.assertEqual(list(win.pink_tabs.buttons.keys()), ["stream", "research", "rack"])
+
+            # Wide 10px mouse splitters + zero hardcoded surface colors
+            from caustic.gtk_app import CSS
+            self.assertIn("min-width: 10px;", CSS)
+            self.assertIn("min-height: 10px;", CSS)
+            self.assertNotIn("background-color", CSS)
+
+            # Ubuntu Desktop Guide Lab drill-down starts on Home (3 clean cards) and slides cleanly
+            self.assertEqual(win.lab_nav_stack.get_visible_child_name(), "home")
+            win.lab_nav_stack.set_visible_child_name("verify")
+            self.assertEqual(win.lab_nav_stack.get_visible_child_name(), "verify")
+            win.lab_nav_stack.set_visible_child_name("home")
 
             # Filter banners default to collapsed (1 crisp line) and expand cleanly
             self.assertFalse(win.blue_filter_bar.revealer.get_reveal_child())
@@ -187,6 +199,17 @@ class TestBurpGtkWindow(unittest.TestCase):
             win._populate_inspectors_for_seq(2, side="pink")
             self.assertEqual(len(win.pink_comparer.store), 2)
 
+            # Both Blue and Pink open in Ubuntu Baobab Grouped tree mode by default
+            self.assertIs(win.blue_tree.get_model(), win.blue_tree_store)
+            self.assertIs(win.pink_tree.get_model(), win.pink_tree_store)
+            self.assertGreaterEqual(len(win.pink_tree_store), 2)
+
+            # Switch both to Flat Stream mode to verify 3-state column sorting
+            win.tree_mode_btn.set_active(False)
+            win.pink_mode_stream.set_active(True)
+            self.assertIs(win.blue_tree.get_model(), win.blue_store)
+            self.assertIs(win.pink_tree.get_model(), win.pink_store)
+
             # Outcome filter "Miss Only" filters Pink cleanly
             win.pink_outcome.set_active(1)  # Miss Only
             win._refilter_pink_now()
@@ -200,8 +223,8 @@ class TestBurpGtkWindow(unittest.TestCase):
                 self.assertTrue(all(c.get_clickable() for c in cols))
                 self.assertTrue(all(c.get_reorderable() for c in cols))
 
-            # Sort Pink by Distribution / Mass (col 3): Asc -> MISS before OK; Desc -> OK before MISS; 3rd click -> reset
-            mass_col = win.pink_tree.get_column(3)
+            # Sort Pink by Outcome / Mass (col 1): Asc -> MISS before OK; Desc -> OK before MISS; 3rd click -> reset
+            mass_col = win.pink_tree.get_column(1)
             mass_col.clicked()
             m_asc = win.pink_tree.get_model()
             self.assertTrue(mass_col.get_sort_indicator())
@@ -217,8 +240,8 @@ class TestBurpGtkWindow(unittest.TestCase):
             self.assertFalse(mass_col.get_sort_indicator())
             self.assertIs(win.pink_tree.get_model(), win.pink_store)
 
-            # Sort Blue by Status (col 4): Asc -> COMMIT before GATHER_MORE; 3rd click -> chronological
-            status_col = win.blue_tree.get_column(4)
+            # Sort Blue by Status (col 3): Asc -> COMMIT before GATHER_MORE; 3rd click -> chronological
+            status_col = win.blue_tree.get_column(3)
             status_col.clicked()
             self.assertEqual(win.blue_tree.get_model()[0][4], "COMMIT")
             status_col.clicked()
@@ -234,6 +257,30 @@ class TestBurpGtkWindow(unittest.TestCase):
             self.assertEqual(win.blue_summary.arm_tree.get_model()[0][5], "0.880")
             phi_col.clicked()
             self.assertFalse(phi_col.get_sort_indicator())
+
+            # Full non-blocking Ubuntu-style Terminal Settings window + profiles + custom colors + spacing
+            from caustic.terminal_pane import TERMINAL_SCHEMES, parse_custom_env_text
+            self.assertIn("Ubuntu (Aubergine)", TERMINAL_SCHEMES)
+            self.assertIn("Catppuccin Mocha", TERMINAL_SCHEMES)
+            self.assertEqual(parse_custom_env_text("FOO=bar\n# comment\nBAZ=1=2"), {"FOO": "bar", "BAZ": "1=2"})
+            win.terminal_pane.apply_prefs({
+                "scheme": "Ubuntu (Aubergine)",
+                "cell_width_scale": 1.05,
+                "cell_height_scale": 1.15,
+                "padding_px": 10,
+                "show_scrollbar": False,
+                "tab_position": "bottom",
+            })
+            self.assertTrue(win.terminal_pane.save_profile("Aubergine Wide"))
+            self.assertIn("Aubergine Wide", win.terminal_pane.term_prefs["profiles"])
+            win.terminal_pane.reset_prefs_to_defaults(keep_profiles=True)
+            self.assertEqual(win.terminal_pane.term_prefs["scheme"], "System")
+            self.assertTrue(win.terminal_pane.load_profile("Aubergine Wide"))
+            self.assertEqual(win.terminal_pane.term_prefs["scheme"], "Ubuntu (Aubergine)")
+            self.assertTrue(win.terminal_pane.delete_profile("Aubergine Wide"))
+            pref_win = win.terminal_pane.open_preferences_dialog()
+            self.assertFalse(pref_win.get_modal())
+            pref_win.destroy()
         finally:
             win.destroy()
             if old_cfg is None:

@@ -1,15 +1,19 @@
 """Full-featured native multi-tab Linux terminal pane for GEM (Vte 2.91 + Gtk.Notebook).
 
-Provides standard Ubuntu/GNOME terminal ergonomics right inside the center Black column:
+Inspired directly by Ubuntu's native Ptyxis and GNOME Terminal preferences:
   - Drag-reorderable multi-tab Gtk.Notebook sharing $GEM_SESSION across every tab
-  - Live OSC title updates, per-tab close buttons, vertical scrollbar per tab
-  - Tab-bar '+' new tab button and native menu (New Agent Tab, Find, Zoom, Preferences, Session, Layout)
-  - Inline VTE regex search bar (Ctrl+Shift+F)
-  - Clickable URLs (Ctrl+Click or right-click Open Link) and full right-click context menu
-  - Persistent Terminal Preferences dialog (color scheme, font, cursor shape/blink, scrollback, bell, copy-on-select)
+  - Direct gear button (Ctrl+,) opening a non-blocking Ubuntu Settings-style 4-section window:
+      1. Appearance (12 palettes, custom fg/bg/cursor/selection/bold + 16 ANSI colors, profiles, Sync from Ubuntu)
+      2. Text & Layout (Ubuntu system font toggle, custom font, zoom, char width, line height, padding, scrollbar, tab bar position)
+      3. Behavior (cursor shape/blink, scrollback + unlimited, scroll on output/keystroke, rewrap, copy-on-select, URLs, bell, word chars)
+      4. Shell & Startup (default shell, login shell, starting folder, startup command, extra KEY=VALUE env vars)
+  - Live instant apply across every open tab without blocking the terminal
+  - Tab ergonomics: F2 / right-click Rename Tab, Duplicate Tab (in live cwd), middle-click close, inline regex search (Ctrl+Shift+F)
 """
 from __future__ import annotations
 
+import copy
+import json
 import os
 import shlex
 import shutil
@@ -23,32 +27,88 @@ import gi
 
 gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
+gi.require_version("Gio", "2.0")
 gi.require_version("Pango", "1.0")
 gi.require_version("Vte", "2.91")
-from gi.repository import GLib, Gdk, Gtk, Pango, Vte  # noqa: E402
+from gi.repository import GLib, Gdk, Gio, Gtk, Pango, Vte  # noqa: E402
 
 # PCRE2 flags matching VTE's standard regex compile mode
 _PCRE2_MULTILINE = 0x00000400
 _PCRE2_CASELESS = 0x00000008
 _URL_PATTERN = r"(https?|ftp|file)://[^\s<>\"'\)\]]+"
 
+_DEFAULT_ANSI_16: tuple[str, ...] = (
+    "#2e3436", "#cc0000", "#4e9a06", "#c4a000", "#3465a4", "#75507b", "#06989a", "#d3d7cf",
+    "#555753", "#ef2929", "#8ae234", "#fce94f", "#729fcf", "#ad7fa8", "#34e2e2", "#eeeeec",
+)
+
 TERMINAL_SCHEMES: dict[str, tuple[str, str, tuple[str, ...]] | None] = {
     "System": None,
-    "Pure Black": (
-        "#eeeeec",
-        "#000000",
+    "Ubuntu (Aubergine)": (
+        "#ffffff",
+        "#300a24",
+        (
+            "#1b1b1b", "#cc1a12", "#4e9a06", "#c4a000", "#3667a6", "#7f5985", "#06989a", "#d5d5d5",
+            "#838383", "#f93632", "#8ae234", "#fce94f", "#729fcf", "#ad7fa8", "#34e2e2", "#eeeeec",
+        ),
+    ),
+    "Ubuntu Yaru Dark": (
+        "#f7f7f7",
+        "#1d1d20",
         (
             "#2e3436", "#cc0000", "#4e9a06", "#c4a000", "#3465a4", "#75507b", "#06989a", "#d3d7cf",
             "#555753", "#ef2929", "#8ae234", "#fce94f", "#729fcf", "#ad7fa8", "#34e2e2", "#eeeeec",
         ),
     ),
+    "Pure Black": (
+        "#eeeeec",
+        "#000000",
+        _DEFAULT_ANSI_16,
+    ),
+    "Nuclide Obsidian": (
+        "#e6edf3",
+        "#0b0b0d",
+        (
+            "#1c2128", "#f85149", "#3fb950", "#d29922", "#3b82f6", "#ec4899", "#38bdf8", "#cbd5e1",
+            "#64748b", "#ff7b72", "#56d364", "#e3b341", "#60a5fa", "#f472b6", "#7dd3fc", "#f8fafc",
+        ),
+    ),
+    "Catppuccin Mocha": (
+        "#cdd6f4",
+        "#1e1e2e",
+        (
+            "#45475a", "#f38ba8", "#a6e3a1", "#f9e2af", "#89b4fa", "#f5c2e7", "#94e2d5", "#bac2de",
+            "#585b70", "#f38ba8", "#a6e3a1", "#f9e2af", "#89b4fa", "#f5c2e7", "#94e2d5", "#a6adc8",
+        ),
+    ),
+    "Dracula": (
+        "#f8f8f2",
+        "#282a36",
+        (
+            "#21222c", "#ff5555", "#50fa7b", "#f1fa8c", "#bd93f9", "#ff79c6", "#8be9fd", "#f8f8f2",
+            "#6272a4", "#ff6e6e", "#69ff94", "#ffffa5", "#d6acff", "#ff92df", "#a4ffff", "#ffffff",
+        ),
+    ),
+    "Tokyo Night": (
+        "#c0caf5",
+        "#1a1b26",
+        (
+            "#15161e", "#f7768e", "#9ece6a", "#e0af68", "#7aa2f7", "#bb9af7", "#7dcfff", "#a9b1d6",
+            "#414868", "#f7768e", "#9ece6a", "#e0af68", "#7aa2f7", "#bb9af7", "#7dcfff", "#c0caf5",
+        ),
+    ),
+    "Nord": (
+        "#d8dee9",
+        "#2e3440",
+        (
+            "#3b4252", "#bf616a", "#a3be8c", "#ebcb8b", "#81a1c1", "#b48ead", "#88c0d0", "#e5e9f0",
+            "#4c566a", "#bf616a", "#a3be8c", "#ebcb8b", "#81a1c1", "#b48ead", "#8fbcbb", "#eceff4",
+        ),
+    ),
     "Tango Dark": (
         "#d3d7cf",
         "#1e1e1e",
-        (
-            "#2e3436", "#cc0000", "#4e9a06", "#c4a000", "#3465a4", "#75507b", "#06989a", "#d3d7cf",
-            "#555753", "#ef2929", "#8ae234", "#fce94f", "#729fcf", "#ad7fa8", "#34e2e2", "#eeeeec",
-        ),
+        _DEFAULT_ANSI_16,
     ),
     "Solarized Dark": (
         "#839496",
@@ -69,10 +129,7 @@ TERMINAL_SCHEMES: dict[str, tuple[str, str, tuple[str, ...]] | None] = {
     "Light": (
         "#2e3436",
         "#fafafa",
-        (
-            "#2e3436", "#cc0000", "#4e9a06", "#c4a000", "#3465a4", "#75507b", "#06989a", "#d3d7cf",
-            "#555753", "#ef2929", "#8ae234", "#fce94f", "#729fcf", "#ad7fa8", "#34e2e2", "#eeeeec",
-        ),
+        _DEFAULT_ANSI_16,
     ),
 }
 
@@ -88,37 +145,196 @@ CURSOR_BLINKS: dict[str, Vte.CursorBlinkMode] = {
     "Off": Vte.CursorBlinkMode.OFF,
 }
 
+DEFAULT_WORD_CHARS = "-A-Za-z0-9,./?%&#:_=+@~"
+
 DEFAULT_TERMINAL_PREFS: dict[str, Any] = {
+    # Appearance
     "scheme": "System",
+    "custom_colors": False,
+    "fg_color": "#eeeeec",
+    "bg_color": "#131316",
+    "cursor_color": "",
+    "highlight_bg": "",
+    "highlight_fg": "",
+    "bold_color": "",
+    "palette_16": [],
+    "bg_opacity": 100,
+    "bold_is_bright": True,
+    "allow_bold": True,
+    # Text & Layout
+    "use_system_font": True,
     "font": "",
+    "cell_width_scale": 1.0,
+    "cell_height_scale": 1.05,
+    "padding_px": 6,
+    "show_scrollbar": True,
+    "tab_position": "top",
+    "middle_click_close": True,
+    # Behavior & Scrolling
     "cursor_shape": "Block",
     "cursor_blink": "System",
     "scrollback": 10000,
+    "scroll_on_output": False,
+    "scroll_on_keystroke": True,
+    "rewrap_on_resize": True,
     "audible_bell": False,
     "copy_on_select": False,
     "allow_hyperlinks": True,
+    "confirm_close_running": False,
+    "word_char_exceptions": DEFAULT_WORD_CHARS,
+    # Shell & Startup
+    "shell_path": "",
+    "login_shell": False,
+    "start_cwd": "",
+    "startup_command": "",
+    "custom_env": "",
+    # Profiles
+    "active_profile": "Default",
+    "profiles": {},
 }
 
+_PROFILE_SKIP_KEYS = frozenset({"active_profile", "profiles"})
 
-def _rgba(hex_str: str) -> Gdk.RGBA:
+
+def _rgba(hex_str: str, alpha: float | None = None) -> Gdk.RGBA:
     c = Gdk.RGBA()
-    c.parse(hex_str)
+    if not c.parse(hex_str or "#ffffff"):
+        c.parse("#ffffff")
+    if alpha is not None:
+        c.alpha = max(0.25, min(1.0, float(alpha)))
     return c
+
+
+def _rgba_to_hex(c: Gdk.RGBA) -> str:
+    return "#%02x%02x%02x" % (
+        max(0, min(255, round(c.red * 255))),
+        max(0, min(255, round(c.green * 255))),
+        max(0, min(255, round(c.blue * 255))),
+    )
+
+
+def parse_custom_env_text(text: str) -> dict[str, str]:
+    """Parse KEY=VALUE lines (ignoring blanks and # comments) into an env dict."""
+    out: dict[str, str] = {}
+    for raw in (text or "").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, val = line.split("=", 1)
+        key = key.strip()
+        if key:
+            out[key] = val.strip()
+    return out
+
+
+def detect_installed_shells() -> list[tuple[str, str]]:
+    """Return available Linux shells as (label, path) pairs starting with System Default."""
+    out: list[tuple[str, str]] = [("System Default ($SHELL)", "")]
+    seen: set[str] = set()
+    candidates = [
+        os.environ.get("SHELL") or "",
+        "/bin/bash",
+        "/usr/bin/bash",
+        "/bin/zsh",
+        "/usr/bin/zsh",
+        "/usr/bin/fish",
+        "/bin/sh",
+    ]
+    for path in candidates:
+        if not path or not os.path.isfile(path) or not os.access(path, os.X_OK):
+            continue
+        real = os.path.realpath(path)
+        if real in seen:
+            continue
+        seen.add(real)
+        out.append((f"{Path(path).name} ({path})", path))
+    return out
+
+
+def read_ubuntu_terminal_settings() -> dict[str, Any]:
+    """Read live Ubuntu Ptyxis / GNOME Terminal / desktop interface settings via Gio.Settings."""
+    updates: dict[str, Any] = {}
+    src = Gio.SettingsSchemaSource.get_default()
+    if src is None:
+        return updates
+
+    def _schema(name: str) -> Gio.Settings | None:
+        return Gio.Settings.new(name) if src.lookup(name, True) is not None else None
+
+    def _has(gs: Gio.Settings | None, key: str) -> bool:
+        if gs is None:
+            return False
+        sc = gs.props.settings_schema
+        return sc is not None and sc.has_key(key)
+
+    ptyxis = _schema("org.gnome.Ptyxis")
+    gterm = _schema("org.gnome.Terminal.Legacy.Settings")
+    iface = _schema("org.gnome.desktop.interface")
+
+    if ptyxis is not None:
+        if _has(ptyxis, "use-system-font"):
+            use_sys = bool(ptyxis.get_boolean("use-system-font"))
+            updates["use_system_font"] = use_sys
+            if not use_sys and _has(ptyxis, "font-name"):
+                fn = ptyxis.get_string("font-name").strip()
+                if fn:
+                    updates["font"] = fn
+        if _has(ptyxis, "cursor-shape"):
+            cs = ptyxis.get_string("cursor-shape").lower()
+            updates["cursor_shape"] = {"block": "Block", "ibeam": "I-Beam", "underline": "Underline"}.get(cs, "Block")
+        if _has(ptyxis, "cursor-blink-mode"):
+            cb = ptyxis.get_string("cursor-blink-mode").lower()
+            updates["cursor_blink"] = {"system": "System", "on": "On", "off": "Off"}.get(cb, "System")
+        if _has(ptyxis, "audible-bell"):
+            updates["audible_bell"] = bool(ptyxis.get_boolean("audible-bell"))
+        if _has(ptyxis, "disable-padding"):
+            updates["padding_px"] = 0 if ptyxis.get_boolean("disable-padding") else 6
+        if _has(ptyxis, "scrollbar-policy"):
+            pol = ptyxis.get_string("scrollbar-policy").lower()
+            updates["show_scrollbar"] = pol != "never"
+        if _has(ptyxis, "tab-middle-click"):
+            updates["middle_click_close"] = ptyxis.get_string("tab-middle-click").lower() == "close"
+        if _has(ptyxis, "prompt-on-close"):
+            updates["confirm_close_running"] = bool(ptyxis.get_boolean("prompt-on-close"))
+        if _has(ptyxis, "interface-style"):
+            st = ptyxis.get_string("interface-style").lower()
+            if st == "light":
+                updates["scheme"] = "Light"
+            elif st == "dark":
+                updates["scheme"] = "Ubuntu Yaru Dark"
+            else:
+                updates["scheme"] = "System"
+
+    if gterm is not None:
+        if "tab_position" not in updates and _has(gterm, "tab-position"):
+            tp = gterm.get_string("tab-position").lower()
+            updates["tab_position"] = "bottom" if tp == "bottom" else "top"
+        if "confirm_close_running" not in updates and _has(gterm, "confirm-close"):
+            updates["confirm_close_running"] = bool(gterm.get_boolean("confirm-close"))
+
+    if "scheme" not in updates and iface is not None and _has(iface, "color-scheme"):
+        cs = iface.get_string("color-scheme").lower()
+        updates["scheme"] = "Ubuntu Yaru Dark" if "dark" in cs else "System"
+
+    updates["custom_colors"] = False
+    return updates
 
 
 @dataclass
 class TerminalTab:
     container: Gtk.Box
     terminal: Vte.Terminal
+    scrollbar: Gtk.Scrollbar
     title_label: Gtk.Label
     agent_key: str
     command: str | None
     pid: int | None = None
     url_tag: int = -1
+    custom_title: str | None = None
 
 
 class TerminalPane(Gtk.Box):
-    """Native multi-tab VTE terminal with search bar, context menu, URLs, and preferences."""
+    """Native multi-tab VTE terminal with live 4-section Ubuntu-style settings, search bar, and URLs."""
 
     def __init__(
         self,
@@ -157,12 +373,20 @@ class TerminalPane(Gtk.Box):
         self._on_absorb_cli = on_absorb_cli
         self._on_active_changed = on_active_changed
 
-        self.term_prefs: dict[str, Any] = dict(DEFAULT_TERMINAL_PREFS)
+        self.term_prefs: dict[str, Any] = copy.deepcopy(DEFAULT_TERMINAL_PREFS)
         if isinstance(prefs, dict):
-            self.term_prefs.update({k: v for k, v in prefs.items() if k in DEFAULT_TERMINAL_PREFS})
+            self._merge_prefs_dict(prefs)
 
         self.tabs: list[TerminalTab] = []
         self._url_regex = self._compile_url_regex()
+        self._prefs_window: Gtk.Window | None = None
+        self._prefs_ui_syncing = False
+        self._pad_provider = Gtk.CssProvider()
+        Gtk.StyleContext.add_provider_for_screen(
+            Gdk.Screen.get_default(),
+            self._pad_provider,
+            Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 2,
+        )
 
         # Inline search bar (Ctrl+Shift+F)
         self.search_revealer = Gtk.Revealer()
@@ -194,11 +418,12 @@ class TerminalPane(Gtk.Box):
         self.search_revealer.add(sbar)
         self.pack_start(self.search_revealer, False, False, 0)
 
-        # Multi-tab Notebook with native '+' and menu on tab bar right edge
+        # Multi-tab Notebook with native '+', direct Settings gear, and menu on tab bar right edge
         self.notebook = Gtk.Notebook()
         self.notebook.set_scrollable(True)
         self.notebook.set_show_border(False)
         self.notebook.connect("switch-page", self._on_switch_page)
+        self._apply_notebook_tab_pos()
 
         actions = Gtk.Box(spacing=2)
         self.new_tab_btn = Gtk.Button(label="+")
@@ -207,6 +432,13 @@ class TerminalPane(Gtk.Box):
         self.new_tab_btn.set_tooltip_text("New terminal tab (Ctrl+Shift+T)")
         self.new_tab_btn.connect("clicked", lambda *_: self.new_tab("shell"))
         actions.pack_start(self.new_tab_btn, False, False, 0)
+
+        self.settings_btn = Gtk.Button(label="\u2699")
+        self.settings_btn.set_relief(Gtk.ReliefStyle.NONE)
+        self.settings_btn.get_style_context().add_class("term-tb-btn")
+        self.settings_btn.set_tooltip_text("Terminal Settings (Ctrl+,)")
+        self.settings_btn.connect("clicked", lambda *_: self.open_preferences_dialog())
+        actions.pack_start(self.settings_btn, False, False, 0)
 
         self.menu_btn = Gtk.MenuButton(label="\u2261")
         self.menu_btn.set_relief(Gtk.ReliefStyle.NONE)
@@ -217,6 +449,16 @@ class TerminalPane(Gtk.Box):
         actions.show_all()
         self.notebook.set_action_widget(actions, Gtk.PackType.END)
         self.pack_start(self.notebook, True, True, 0)
+        self._apply_padding_css()
+
+    def _merge_prefs_dict(self, updates: dict[str, Any]) -> None:
+        for k, v in updates.items():
+            if k not in DEFAULT_TERMINAL_PREFS:
+                continue
+            self.term_prefs[k] = copy.deepcopy(v)
+        # Keep backward compatibility: setting non-empty `font` without explicit `use_system_font` enables custom font.
+        if "font" in updates and "use_system_font" not in updates:
+            self.term_prefs["use_system_font"] = not bool(str(updates["font"] or "").strip())
 
     def _compile_url_regex(self) -> Any:
         try:
@@ -237,6 +479,14 @@ class TerminalPane(Gtk.Box):
             sub.append(mi)
         new_item.set_submenu(sub)
         menu.append(new_item)
+
+        dup_item = Gtk.MenuItem(label="Duplicate Tab")
+        dup_item.connect("activate", lambda *_: self.duplicate_active_tab())
+        menu.append(dup_item)
+
+        ren_item = Gtk.MenuItem(label="Rename Tab... (F2)")
+        ren_item.connect("activate", lambda *_: self.rename_active_tab_dialog())
+        menu.append(ren_item)
 
         if self._on_absorb_cli is not None:
             absorb_item = Gtk.MenuItem(label="Absorb Running CLI...")
@@ -261,7 +511,7 @@ class TerminalPane(Gtk.Box):
         zoom_item.set_submenu(zsub)
         menu.append(zoom_item)
 
-        pref_item = Gtk.MenuItem(label="Terminal Preferences...")
+        pref_item = Gtk.MenuItem(label="Terminal Settings... (Ctrl+,)")
         pref_item.connect("activate", lambda *_: self.open_preferences_dialog())
         menu.append(pref_item)
 
@@ -292,9 +542,9 @@ class TerminalPane(Gtk.Box):
         tsub = Gtk.Menu()
         for lbl, cmd in (
             ("Run Offline Demo", "gem-dashboard demo"),
-            ("Zoe Mode: Observe", 'gem-dashboard observe --options \'{"A":0.55,"B":0.35,"C":0.08,"D":0.02}\' --tau 0.12'),
+            ("Check Certainty (Zoe Mode)", 'gem-dashboard observe --options \'{"A":0.55,"B":0.35,"C":0.08,"D":0.02}\' --tau 0.12'),
             ("Taint Proxy Self-Test", "gem-dashboard proxy --self-test --session-taint"),
-            ("Verify Halbwachs Proof", "gem-dashboard proofs"),
+            ("Verify Math Proofs", "gem-dashboard proofs"),
         ):
             ti = Gtk.MenuItem(label=lbl)
             ti.connect("activate", lambda _w, c=cmd: self.run_in_active(c))
@@ -332,17 +582,56 @@ class TerminalPane(Gtk.Box):
     def tab_count(self) -> int:
         return len(self.tabs)
 
+    def _active_tab_live_cwd(self, tab: TerminalTab | None = None) -> str:
+        tb = tab or self.active_tab
+        if tb is not None and tb.pid:
+            proc_cwd = Path(f"/proc/{tb.pid}/cwd")
+            try:
+                resolved = str(proc_cwd.resolve())
+                if os.path.isdir(resolved):
+                    return resolved
+            except OSError:
+                pass
+        pref_cwd = str(self.term_prefs.get("start_cwd") or "").strip()
+        if pref_cwd and os.path.isdir(pref_cwd):
+            return pref_cwd
+        return self._cwd
+
     def _resolve_argv(self, agent_key: str, command: str | None) -> tuple[list[str], str]:
         if command:
             argv = shlex.split(command)
             return argv, Path(argv[0]).name if argv else "cmd"
         agents = self._agents_provider()
         table = {k: (lbl, a) for k, lbl, a in agents}
+        if agent_key == "shell":
+            custom_shell = str(self.term_prefs.get("shell_path") or "").strip()
+            if custom_shell and os.path.isfile(custom_shell) and os.access(custom_shell, os.X_OK):
+                argv = [custom_shell]
+                lbl = Path(custom_shell).name
+            else:
+                lbl, base_argv = table["shell"]
+                argv = list(base_argv)
+            if self.term_prefs.get("login_shell") and "-l" not in argv:
+                argv.append("-l")
+            return argv, lbl
         lbl, argv = table.get(agent_key) or table["shell"]
         argv = list(argv)
         if agent_key == "claude":
             argv += ["--append-system-prompt", self._bridge_prompt]
         return argv, lbl
+
+    def _merged_spawn_env(self) -> list[str]:
+        base = list(self._env_provider())
+        extra = parse_custom_env_text(str(self.term_prefs.get("custom_env") or ""))
+        if not extra:
+            return base
+        env_map: dict[str, str] = {}
+        for item in base:
+            if "=" in item:
+                k, v = item.split("=", 1)
+                env_map[k] = v
+        env_map.update(extra)
+        return [f"{k}={v}" for k, v in env_map.items()]
 
     def new_tab(
         self,
@@ -354,9 +643,19 @@ class TerminalPane(Gtk.Box):
         switch_to: bool = True,
     ) -> TerminalTab:
         argv, default_title = self._resolve_argv(agent_key, command)
+        custom_title: str | None = None
         if title:
-            default_title = str(title).strip()[:28] or default_title
-        spawn_cwd = cwd if (cwd and Path(cwd).is_dir()) else self._cwd
+            custom_title = str(title).strip()[:32] or None
+            if custom_title:
+                default_title = custom_title
+        pref_cwd = str(self.term_prefs.get("start_cwd") or "").strip()
+        if cwd and Path(cwd).is_dir():
+            spawn_cwd = cwd
+        elif pref_cwd and Path(pref_cwd).is_dir():
+            spawn_cwd = pref_cwd
+        else:
+            spawn_cwd = self._cwd
+
         term = Vte.Terminal()
         term.get_accessible().set_name("Embedded CLI")
         term.set_hexpand(True)
@@ -377,10 +676,12 @@ class TerminalPane(Gtk.Box):
         page_box.pack_end(vscroll, False, False, 0)
         page_box.show_all()
 
+        tab_eb = Gtk.EventBox()
+        tab_eb.set_visible_window(False)
         tab_hdr = Gtk.Box(spacing=4)
         lbl = Gtk.Label(label=default_title)
         lbl.set_ellipsize(Pango.EllipsizeMode.END)
-        lbl.set_width_chars(12)
+        lbl.set_width_chars(10)
         lbl.set_max_width_chars(20)
         close_btn = Gtk.Button(label="\u00d7")
         close_btn.set_relief(Gtk.ReliefStyle.NONE)
@@ -388,19 +689,23 @@ class TerminalPane(Gtk.Box):
         close_btn.set_tooltip_text("Close tab (Ctrl+Shift+W)")
         tab_hdr.pack_start(lbl, True, True, 0)
         tab_hdr.pack_end(close_btn, False, False, 0)
-        tab_hdr.show_all()
+        tab_eb.add(tab_hdr)
+        tab_eb.show_all()
 
         tab = TerminalTab(
             container=page_box,
             terminal=term,
+            scrollbar=vscroll,
             title_label=lbl,
             agent_key=agent_key,
             command=command,
             url_tag=url_tag,
+            custom_title=custom_title,
         )
-        self._apply_prefs_to_terminal(term)
+        self._apply_prefs_to_tab(tab)
 
-        close_btn.connect("clicked", lambda *_: self.close_tab_obj(tab))
+        close_btn.connect("clicked", lambda *_: self.request_close_tab(tab))
+        tab_eb.connect("button-press-event", lambda _w, ev, tb=tab: self._on_tab_header_click(tb, ev))
         term.connect("child-exited", lambda _t, _st, tb=tab: self._on_child_exit(tb))
         term.connect("window-title-changed", lambda t, tb=tab: self._on_title_changed(tb, t))
         term.connect("key-press-event", lambda w, ev, tb=tab: self._on_terminal_key(tb, ev))
@@ -414,7 +719,7 @@ class TerminalPane(Gtk.Box):
                 Vte.PtyFlags.DEFAULT,
                 spawn_cwd,
                 argv,
-                self._env_provider(),
+                self._merged_spawn_env(),
                 GLib.SpawnFlags.SEARCH_PATH,
                 None,
                 None,
@@ -424,8 +729,13 @@ class TerminalPane(Gtk.Box):
             ok, pid = False, None
         tab.pid = pid if ok else None
 
+        # Optional startup command for interactive shell tabs
+        startup_cmd = str(self.term_prefs.get("startup_command") or "").strip()
+        if ok and agent_key == "shell" and command is None and startup_cmd:
+            GLib.timeout_add(180, lambda tm=term, cmd=startup_cmd: (tm.feed_child((cmd + "\n").encode("utf-8")), False)[1])
+
         self.tabs.append(tab)
-        page_idx = self.notebook.append_page(page_box, tab_hdr)
+        page_idx = self.notebook.append_page(page_box, tab_eb)
         self.notebook.set_tab_reorderable(page_box, True)
         if switch_to:
             self.notebook.set_current_page(page_idx)
@@ -433,6 +743,85 @@ class TerminalPane(Gtk.Box):
         if self._on_active_changed is not None:
             self._on_active_changed(agent_key if not command else argv[0])
         return tab
+
+    def duplicate_active_tab(self) -> TerminalTab | None:
+        tab = self.active_tab
+        if tab is None:
+            return self.new_tab("shell")
+        return self.new_tab(tab.agent_key, command=tab.command, cwd=self._active_tab_live_cwd(tab), switch_to=True)
+
+    def rename_tab(self, tab: TerminalTab, new_title: str) -> None:
+        clean = (new_title or "").strip()[:32]
+        tab.custom_title = clean or None
+        if clean:
+            tab.title_label.set_text(clean)
+            tab.title_label.set_tooltip_text(clean)
+        else:
+            osc = (tab.terminal.get_window_title() or "").strip() or tab.agent_key
+            tab.title_label.set_text(osc)
+
+    def rename_active_tab_dialog(self, tab: TerminalTab | None = None) -> None:
+        tb = tab or self.active_tab
+        if tb is None:
+            return
+        top = self.get_toplevel()
+        dlg = Gtk.Dialog(
+            title="Rename Terminal Tab",
+            transient_for=top if isinstance(top, Gtk.Window) else None,
+            modal=True,
+        )
+        dlg.add_buttons("_Cancel", Gtk.ResponseType.CANCEL, "_Rename", Gtk.ResponseType.OK)
+        dlg.set_default_response(Gtk.ResponseType.OK)
+        box = dlg.get_content_area()
+        box.set_border_width(12)
+        box.set_spacing(6)
+        box.pack_start(Gtk.Label(label="Tab title (leave blank to follow shell automatically):", xalign=0), False, False, 0)
+        ent = Gtk.Entry()
+        ent.set_text(tb.custom_title or tb.title_label.get_text() or "")
+        ent.set_activates_default(True)
+        box.pack_start(ent, False, False, 0)
+        dlg.show_all()
+        resp = dlg.run()
+        txt = ent.get_text()
+        dlg.destroy()
+        if resp == Gtk.ResponseType.OK:
+            self.rename_tab(tb, txt)
+
+    def _on_tab_header_click(self, tab: TerminalTab, ev: Gdk.EventButton) -> bool:
+        if ev.button == 2 and self.term_prefs.get("middle_click_close", True):
+            self.request_close_tab(tab)
+            return True
+        if ev.button == 3:
+            menu = Gtk.Menu()
+            for lbl, cb in (
+                ("Rename Tab... (F2)", lambda: self.rename_active_tab_dialog(tab)),
+                ("Duplicate Tab", lambda: self.new_tab(tab.agent_key, command=tab.command, cwd=self._active_tab_live_cwd(tab))),
+                ("Close Tab", lambda: self.request_close_tab(tab)),
+            ):
+                mi = Gtk.MenuItem(label=lbl)
+                mi.connect("activate", lambda *_a, fn=cb: fn())
+                menu.append(mi)
+            menu.show_all()
+            menu.popup_at_pointer(ev)
+            return True
+        return False
+
+    def request_close_tab(self, tab: TerminalTab) -> None:
+        if self.term_prefs.get("confirm_close_running") and tab.pid is not None:
+            top = self.get_toplevel()
+            dlg = Gtk.MessageDialog(
+                transient_for=top if isinstance(top, Gtk.Window) else None,
+                modal=True,
+                message_type=Gtk.MessageType.QUESTION,
+                buttons=Gtk.ButtonsType.OK_CANCEL,
+                text="Close running terminal tab?",
+            )
+            dlg.format_secondary_text("Closing this tab will end the running shell or process inside it.")
+            resp = dlg.run()
+            dlg.destroy()
+            if resp != Gtk.ResponseType.OK:
+                return
+        self.close_tab_obj(tab)
 
     def restart_active_tab(self, agent_key: str | None = None, command: str | None = None) -> int | None:
         tab = self.active_tab
@@ -473,6 +862,12 @@ class TerminalPane(Gtk.Box):
                 pass
 
     def stop_all(self) -> None:
+        if self._prefs_window is not None:
+            try:
+                self._prefs_window.destroy()
+            except Exception:
+                pass
+            self._prefs_window = None
         for tab in list(self.tabs):
             self._kill_tab(tab)
 
@@ -484,6 +879,8 @@ class TerminalPane(Gtk.Box):
             pass
 
     def _on_title_changed(self, tab: TerminalTab, term: Vte.Terminal) -> None:
+        if tab.custom_title:
+            return
         title = (term.get_window_title() or "").strip()
         if title:
             tab.title_label.set_text(title)
@@ -513,18 +910,24 @@ class TerminalPane(Gtk.Box):
                 self.new_tab("shell")
                 return True
             if ev.keyval in (Gdk.KEY_W, Gdk.KEY_w):
-                self.close_tab_obj(tab)
+                self.request_close_tab(tab)
                 return True
             if ev.keyval in (Gdk.KEY_F, Gdk.KEY_f):
                 self.set_search_visible(True)
                 return True
         if mods == ctrl:
+            if ev.keyval == Gdk.KEY_comma:
+                self.open_preferences_dialog()
+                return True
             if ev.keyval == Gdk.KEY_Page_Down:
                 self.notebook.next_page()
                 return True
             if ev.keyval == Gdk.KEY_Page_Up:
                 self.notebook.prev_page()
                 return True
+        if mods == 0 and ev.keyval == Gdk.KEY_F2:
+            self.rename_active_tab_dialog(tab)
+            return True
         if mods == alt and Gdk.KEY_1 <= ev.keyval <= Gdk.KEY_9:
             target = ev.keyval - Gdk.KEY_1
             if target < self.notebook.get_n_pages():
@@ -590,13 +993,15 @@ class TerminalPane(Gtk.Box):
         menu.append(Gtk.SeparatorMenuItem())
         ctx_items: list[tuple[str, Callable[[], Any]]] = [
             ("New Tab (Ctrl+Shift+T)", lambda: self.new_tab("shell")),
+            ("Duplicate Tab", lambda: self.duplicate_active_tab()),
+            ("Rename Tab... (F2)", lambda: self.rename_active_tab_dialog(tab)),
         ]
         if self._on_absorb_cli is not None:
             ctx_items.append(("Absorb Running CLI...", self._on_absorb_cli))
         ctx_items.extend([
-            ("Close Tab (Ctrl+Shift+W)", lambda: self.close_tab_obj(tab)),
+            ("Close Tab (Ctrl+Shift+W)", lambda: self.request_close_tab(tab)),
             ("Reset & Clear", lambda: tab.terminal.reset(True, True)),
-            ("Terminal Preferences...", lambda: self.open_preferences_dialog()),
+            ("Terminal Settings... (Ctrl+,)", lambda: self.open_preferences_dialog()),
         ])
         for lbl, cb in ctx_items:
             mi = Gtk.MenuItem(label=lbl)
@@ -664,37 +1069,151 @@ class TerminalPane(Gtk.Box):
 
     # --------------------------------------------------------- preferences & IO
     def _effective_font(self) -> Pango.FontDescription:
-        custom = str(self.term_prefs.get("font") or "").strip()
-        if custom:
-            return Pango.FontDescription.from_string(custom)
+        if not self.term_prefs.get("use_system_font", True):
+            custom = str(self.term_prefs.get("font") or "").strip()
+            if custom:
+                return Pango.FontDescription.from_string(custom)
         return self._system_mono_font
 
-    def _apply_prefs_to_terminal(self, term: Vte.Terminal) -> None:
+    def _effective_palette_tuple(self) -> tuple[str, str, tuple[str, ...]] | None:
         scheme_name = str(self.term_prefs.get("scheme", "System"))
         scheme = TERMINAL_SCHEMES.get(scheme_name)
-        if scheme is None:
+        custom_on = bool(self.term_prefs.get("custom_colors", False))
+        custom_pal = self.term_prefs.get("palette_16") or []
+        if not custom_on and scheme is None:
+            return None
+        if scheme is not None:
+            fg, bg, pal = scheme
+        else:
+            fg, bg, pal = "#eeeeec", "#131316", _DEFAULT_ANSI_16
+        if custom_on:
+            fg = str(self.term_prefs.get("fg_color") or fg)
+            bg = str(self.term_prefs.get("bg_color") or bg)
+            if isinstance(custom_pal, (list, tuple)) and len(custom_pal) == 16:
+                pal = tuple(str(c) for c in custom_pal)
+        return fg, bg, pal
+
+    def _apply_padding_css(self) -> None:
+        px = max(0, min(24, int(self.term_prefs.get("padding_px", 6))))
+        css = f".panel-center vte-terminal {{ padding: {px}px; }}\n"
+        try:
+            self._pad_provider.load_from_data(css.encode("utf-8"))
+        except Exception:
+            pass
+
+    def _apply_notebook_tab_pos(self) -> None:
+        pos = Gtk.PositionType.BOTTOM if str(self.term_prefs.get("tab_position", "top")).lower() == "bottom" else Gtk.PositionType.TOP
+        self.notebook.set_tab_pos(pos)
+
+    def _apply_prefs_to_terminal(self, term: Vte.Terminal) -> None:
+        eff = self._effective_palette_tuple()
+        op = max(65, min(100, int(self.term_prefs.get("bg_opacity", 100)))) / 100.0
+        if eff is None:
             term.set_colors(None, None, [])
         else:
-            fg, bg, pal = scheme
-            term.set_colors(_rgba(fg), _rgba(bg), [_rgba(c) for c in pal])
+            fg, bg, pal = eff
+            term.set_colors(_rgba(fg), _rgba(bg, alpha=op), [_rgba(c) for c in pal])
+
+        if self.term_prefs.get("custom_colors"):
+            cur_hex = str(self.term_prefs.get("cursor_color") or "").strip()
+            term.set_color_cursor(_rgba(cur_hex) if cur_hex else None)
+            hl_bg = str(self.term_prefs.get("highlight_bg") or "").strip()
+            term.set_color_highlight(_rgba(hl_bg) if hl_bg else None)
+            hl_fg = str(self.term_prefs.get("highlight_fg") or "").strip()
+            term.set_color_highlight_foreground(_rgba(hl_fg) if hl_fg else None)
+            bold_hex = str(self.term_prefs.get("bold_color") or "").strip()
+            term.set_color_bold(_rgba(bold_hex) if bold_hex else None)
+        else:
+            term.set_color_cursor(None)
+            term.set_color_highlight(None)
+            term.set_color_highlight_foreground(None)
+            term.set_color_bold(None)
+
+        term.set_bold_is_bright(bool(self.term_prefs.get("bold_is_bright", True)))
+        term.set_allow_bold(bool(self.term_prefs.get("allow_bold", True)))
         term.set_font(self._effective_font())
         term.set_font_scale(self._font_scale)
+        cw = max(0.85, min(1.50, float(self.term_prefs.get("cell_width_scale", 1.0))))
+        ch = max(1.00, min(1.80, float(self.term_prefs.get("cell_height_scale", 1.05))))
+        term.set_cell_width_scale(cw)
+        term.set_cell_height_scale(ch)
         term.set_scrollback_lines(int(self.term_prefs.get("scrollback", 10000)))
-        term.set_scroll_on_keystroke(True)
-        term.set_scroll_on_output(False)
+        term.set_scroll_on_keystroke(bool(self.term_prefs.get("scroll_on_keystroke", True)))
+        term.set_scroll_on_output(bool(self.term_prefs.get("scroll_on_output", False)))
+        term.set_rewrap_on_resize(bool(self.term_prefs.get("rewrap_on_resize", True)))
         term.set_cursor_shape(CURSOR_SHAPES.get(str(self.term_prefs.get("cursor_shape", "Block")), Vte.CursorShape.BLOCK))
         term.set_cursor_blink_mode(CURSOR_BLINKS.get(str(self.term_prefs.get("cursor_blink", "System")), Vte.CursorBlinkMode.SYSTEM))
         term.set_audible_bell(bool(self.term_prefs.get("audible_bell", False)))
         term.set_allow_hyperlink(bool(self.term_prefs.get("allow_hyperlinks", True)))
+        wc = str(self.term_prefs.get("word_char_exceptions") or "").strip()
+        try:
+            term.set_word_char_exceptions(wc or DEFAULT_WORD_CHARS)
+        except Exception:
+            pass
+
+    def _apply_prefs_to_tab(self, tab: TerminalTab) -> None:
+        self._apply_prefs_to_terminal(tab.terminal)
+        show_sb = bool(self.term_prefs.get("show_scrollbar", True))
+        tab.scrollbar.set_visible(show_sb)
+        tab.scrollbar.set_no_show_all(not show_sb)
 
     def apply_prefs(self, updates: dict[str, Any] | None = None, *, persist: bool = True) -> dict[str, Any]:
         if updates:
-            self.term_prefs.update({k: v for k, v in updates.items() if k in DEFAULT_TERMINAL_PREFS})
+            self._merge_prefs_dict(updates)
+        self._apply_padding_css()
+        self._apply_notebook_tab_pos()
         for tab in self.tabs:
-            self._apply_prefs_to_terminal(tab.terminal)
+            self._apply_prefs_to_tab(tab)
         if persist:
-            self._on_save_prefs(dict(self.term_prefs))
-        return dict(self.term_prefs)
+            self._on_save_prefs(copy.deepcopy(self.term_prefs))
+        return copy.deepcopy(self.term_prefs)
+
+    def reset_prefs_to_defaults(self, *, keep_profiles: bool = True) -> dict[str, Any]:
+        saved_profiles = copy.deepcopy(self.term_prefs.get("profiles") or {}) if keep_profiles else {}
+        self.term_prefs = copy.deepcopy(DEFAULT_TERMINAL_PREFS)
+        self.term_prefs["profiles"] = saved_profiles
+        return self.apply_prefs(persist=True)
+
+    def save_profile(self, name: str) -> bool:
+        clean = (name or "").strip()[:40]
+        if not clean or clean == "Default":
+            return False
+        snap = {k: copy.deepcopy(v) for k, v in self.term_prefs.items() if k not in _PROFILE_SKIP_KEYS}
+        profs = dict(self.term_prefs.get("profiles") or {})
+        profs[clean] = snap
+        self.term_prefs["profiles"] = profs
+        self.term_prefs["active_profile"] = clean
+        self.apply_prefs(persist=True)
+        return True
+
+    def load_profile(self, name: str) -> bool:
+        if name == "Default":
+            self.term_prefs["active_profile"] = "Default"
+            self.apply_prefs(persist=True)
+            return True
+        profs = self.term_prefs.get("profiles") or {}
+        if name not in profs or not isinstance(profs[name], dict):
+            return False
+        self._merge_prefs_dict(profs[name])
+        self.term_prefs["active_profile"] = name
+        self.apply_prefs(persist=True)
+        return True
+
+    def delete_profile(self, name: str) -> bool:
+        profs = dict(self.term_prefs.get("profiles") or {})
+        if name == "Default" or name not in profs:
+            return False
+        del profs[name]
+        self.term_prefs["profiles"] = profs
+        if self.term_prefs.get("active_profile") == name:
+            self.term_prefs["active_profile"] = "Default"
+        self.apply_prefs(persist=True)
+        return True
+
+    def sync_from_ubuntu_terminal(self) -> dict[str, Any]:
+        """Pull live Ubuntu Ptyxis / GNOME Terminal settings and apply instantly."""
+        updates = read_ubuntu_terminal_settings()
+        return self.apply_prefs(updates, persist=True)
 
     def set_system_mono_font(self, font: Pango.FontDescription) -> None:
         self._system_mono_font = font
@@ -722,85 +1241,650 @@ class TerminalPane(Gtk.Box):
         if term is not None:
             term.grab_focus()
 
-    def open_preferences_dialog(self) -> None:
+    # ---------------------------------------- Ubuntu Settings-style Preferences
+    @staticmethod
+    def _pref_group(title: str, subtitle: str = "") -> tuple[Gtk.Box, Gtk.Box]:
+        wrap = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        hdr = Gtk.Label(xalign=0)
+        hdr.set_markup(f"<b>{GLib.markup_escape_text(title)}</b>")
+        hdr.get_style_context().add_class("ubuntu-pref-heading")
+        wrap.pack_start(hdr, False, False, 0)
+        if subtitle:
+            sub = Gtk.Label(label=subtitle, xalign=0)
+            sub.get_style_context().add_class("ubuntu-pref-sub")
+            sub.set_line_wrap(True)
+            wrap.pack_start(sub, False, False, 0)
+        card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        card.get_style_context().add_class("ubuntu-pref-group")
+        wrap.pack_start(card, False, False, 2)
+        return wrap, card
+
+    @staticmethod
+    def _pref_row(card: Gtk.Box, title: str, subtitle: str, control: Gtk.Widget, *, first: bool = False) -> Gtk.Box:
+        if not first:
+            card.pack_start(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL), False, False, 0)
+        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        row.get_style_context().add_class("ubuntu-pref-row")
+        lhs = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        t_lbl = Gtk.Label(label=title, xalign=0)
+        lhs.pack_start(t_lbl, False, False, 0)
+        if subtitle:
+            s_lbl = Gtk.Label(label=subtitle, xalign=0)
+            s_lbl.get_style_context().add_class("ubuntu-pref-sub")
+            s_lbl.set_line_wrap(True)
+            lhs.pack_start(s_lbl, False, False, 0)
+        control.set_valign(Gtk.Align.CENTER)
+        row.pack_start(lhs, True, True, 0)
+        row.pack_end(control, False, False, 0)
+        card.pack_start(row, False, False, 0)
+        return row
+
+    def open_preferences_dialog(self) -> Gtk.Window:
+        """Open (or focus) the non-blocking Ubuntu Settings-style Terminal Settings window."""
+        if self._prefs_window is not None:
+            self._prefs_window.present()
+            return self._prefs_window
+
         top = self.get_toplevel()
-        dlg = Gtk.Dialog(
-            title="Terminal Preferences",
-            transient_for=top if isinstance(top, Gtk.Window) else None,
-            modal=True,
-        )
-        dlg.add_button("Close", Gtk.ResponseType.CLOSE)
-        area = dlg.get_content_area()
-        grid = Gtk.Grid(column_spacing=12, row_spacing=8)
-        grid.set_border_width(12)
-        area.pack_start(grid, True, True, 0)
+        win = Gtk.Window(title="Terminal Settings")
+        if isinstance(top, Gtk.Window):
+            win.set_transient_for(top)
+        win.set_modal(False)
+        win.set_default_size(760, 560)
+        win.set_size_request(620, 440)
+        win.get_style_context().add_class("ubuntu-prefs-win")
+        self._prefs_window = win
 
-        # Scheme
-        grid.attach(Gtk.Label(label="Color Scheme", xalign=0), 0, 0, 1, 1)
+        def _on_close(*_a: Any) -> bool:
+            self._prefs_window = None
+            return False
+
+        win.connect("destroy", _on_close)
+
+        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        win.add(root)
+
+        body = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
+        root.pack_start(body, True, True, 0)
+
+        stack = Gtk.Stack()
+        stack.set_transition_type(Gtk.StackTransitionType.CROSSFADE)
+        stack.set_transition_duration(120)
+        sidebar = Gtk.StackSidebar()
+        sidebar.set_stack(stack)
+        sidebar.set_size_request(164, -1)
+        sidebar.get_style_context().add_class("ubuntu-pref-sidebar")
+        body.pack_start(sidebar, False, False, 0)
+        body.pack_start(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL), False, False, 0)
+        body.pack_start(stack, True, True, 0)
+
+        # Keep widget handles so Sync / Reset / Profile Load refreshes all controls cleanly
+        ctrls: dict[str, Any] = {}
+
+        def _make_page() -> tuple[Gtk.ScrolledWindow, Gtk.Box]:
+            sc = Gtk.ScrolledWindow()
+            sc.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+            vb = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+            vb.set_border_width(16)
+            sc.add(vb)
+            return sc, vb
+
+        # ================================================================ 1. Appearance
+        sc_app, p_app = _make_page()
+
+        # 1a. Profiles & Ubuntu Sync
+        g_prof, c_prof = self._pref_group("Profiles & Ubuntu Sync", "Save your favorite looks or copy Ubuntu Terminal settings in one click.")
+        prof_box = Gtk.Box(spacing=6)
+        cb_prof = Gtk.ComboBoxText()
+        ctrls["profile_combo"] = cb_prof
+
+        def _rebuild_profiles_combo() -> None:
+            self._prefs_ui_syncing = True
+            try:
+                cb_prof.remove_all()
+                names = ["Default"] + sorted((self.term_prefs.get("profiles") or {}).keys())
+                for n in names:
+                    cb_prof.append_text(n)
+                act = str(self.term_prefs.get("active_profile") or "Default")
+                cb_prof.set_active(names.index(act) if act in names else 0)
+            finally:
+                self._prefs_ui_syncing = False
+
+        def _on_prof_changed(w: Gtk.ComboBoxText) -> None:
+            if self._prefs_ui_syncing:
+                return
+            name = w.get_active_text()
+            if name:
+                self.load_profile(name)
+                _sync_widgets_from_prefs()
+
+        cb_prof.connect("changed", _on_prof_changed)
+        b_save_p = Gtk.Button(label="Save As...")
+        b_del_p = Gtk.Button(label="Delete")
+
+        def _on_save_profile(_b: Gtk.Button) -> None:
+            d = Gtk.Dialog(title="Save Terminal Profile", transient_for=win, modal=True)
+            d.add_buttons("_Cancel", Gtk.ResponseType.CANCEL, "_Save", Gtk.ResponseType.OK)
+            d.set_default_response(Gtk.ResponseType.OK)
+            ca = d.get_content_area()
+            ca.set_border_width(12)
+            ca.set_spacing(6)
+            ca.pack_start(Gtk.Label(label="Profile name:", xalign=0), False, False, 0)
+            ent = Gtk.Entry()
+            ent.set_placeholder_text("e.g. Night Coding, High Contrast")
+            ent.set_activates_default(True)
+            ca.pack_start(ent, False, False, 0)
+            d.show_all()
+            r = d.run()
+            pname = ent.get_text().strip()
+            d.destroy()
+            if r == Gtk.ResponseType.OK and pname and self.save_profile(pname):
+                _rebuild_profiles_combo()
+
+        def _on_del_profile(_b: Gtk.Button) -> None:
+            cur = cb_prof.get_active_text() or "Default"
+            if self.delete_profile(cur):
+                _rebuild_profiles_combo()
+
+        b_save_p.connect("clicked", _on_save_profile)
+        b_del_p.connect("clicked", _on_del_profile)
+        prof_box.pack_start(cb_prof, False, False, 0)
+        prof_box.pack_start(b_save_p, False, False, 0)
+        prof_box.pack_start(b_del_p, False, False, 0)
+        self._pref_row(c_prof, "Active Profile", "Switch between saved terminal presets", prof_box, first=True)
+
+        sync_box = Gtk.Box(spacing=6)
+        b_ubuntu = Gtk.Button(label="Sync from Ubuntu")
+        b_ubuntu.set_tooltip_text("Copy font, cursor, bell, scrollbar, and palette mode from Ubuntu Ptyxis / GNOME Terminal")
+        b_exp = Gtk.Button(label="Export JSON")
+        b_imp = Gtk.Button(label="Import JSON")
+
+        def _on_sync_ubuntu(_b: Gtk.Button) -> None:
+            self.sync_from_ubuntu_terminal()
+            _sync_widgets_from_prefs()
+            status_lbl.set_text("Synced live settings from Ubuntu desktop terminal.")
+
+        def _on_export_json(_b: Gtk.Button) -> None:
+            fc = Gtk.FileChooserDialog(title="Export Terminal Settings", transient_for=win, action=Gtk.FileChooserAction.SAVE)
+            fc.add_buttons("_Cancel", Gtk.ResponseType.CANCEL, "_Save", Gtk.ResponseType.OK)
+            fc.set_current_name("gem-terminal-settings.json")
+            if fc.run() == Gtk.ResponseType.OK and fc.get_filename():
+                Path(fc.get_filename()).write_text(json.dumps(self.term_prefs, indent=2), encoding="utf-8")
+                status_lbl.set_text(f"Exported settings to {Path(fc.get_filename()).name}")
+            fc.destroy()
+
+        def _on_import_json(_b: Gtk.Button) -> None:
+            fc = Gtk.FileChooserDialog(title="Import Terminal Settings", transient_for=win, action=Gtk.FileChooserAction.OPEN)
+            fc.add_buttons("_Cancel", Gtk.ResponseType.CANCEL, "_Import", Gtk.ResponseType.OK)
+            if fc.run() == Gtk.ResponseType.OK and fc.get_filename():
+                try:
+                    data = json.loads(Path(fc.get_filename()).read_text(encoding="utf-8"))
+                    if isinstance(data, dict):
+                        self.apply_prefs(data, persist=True)
+                        _sync_widgets_from_prefs()
+                        status_lbl.set_text(f"Imported settings from {Path(fc.get_filename()).name}")
+                except Exception as exc:
+                    status_lbl.set_text(f"Import failed: {exc}")
+            fc.destroy()
+
+        b_ubuntu.connect("clicked", _on_sync_ubuntu)
+        b_exp.connect("clicked", _on_export_json)
+        b_imp.connect("clicked", _on_import_json)
+        sync_box.pack_start(b_ubuntu, False, False, 0)
+        sync_box.pack_start(b_exp, False, False, 0)
+        sync_box.pack_start(b_imp, False, False, 0)
+        self._pref_row(c_prof, "Ubuntu & Backup", "Match Ubuntu's native terminal or move settings between computers", sync_box)
+        p_app.pack_start(g_prof, False, False, 0)
+
+        # 1b. Color Palette & Custom Colors
+        g_col, c_col = self._pref_group("Colors", "Pick a built-in palette or customize every color directly.")
         cb_scheme = Gtk.ComboBoxText()
-        names = list(TERMINAL_SCHEMES.keys())
-        for n in names:
+        scheme_names = list(TERMINAL_SCHEMES.keys())
+        for n in scheme_names:
             cb_scheme.append_text(n)
-        cur_s = str(self.term_prefs.get("scheme", "System"))
-        cb_scheme.set_active(names.index(cur_s) if cur_s in names else 0)
-        cb_scheme.connect("changed", lambda w: self.apply_prefs({"scheme": w.get_active_text()}))
-        grid.attach(cb_scheme, 1, 0, 1, 1)
+        ctrls["scheme"] = cb_scheme
+        self._pref_row(c_col, "Color Palette", "Follow Ubuntu's desktop theme or choose a curated scheme", cb_scheme, first=True)
 
-        # Font
-        grid.attach(Gtk.Label(label="Terminal Font", xalign=0), 0, 1, 1, 1)
+        # Live swatch preview strip
+        swatch_da = Gtk.DrawingArea()
+        swatch_da.set_size_request(-1, 28)
+
+        def _draw_swatch(_da: Gtk.DrawingArea, cr: Any) -> bool:
+            w = _da.get_allocated_width()
+            h = _da.get_allocated_height()
+            eff = self._effective_palette_tuple()
+            if eff is None:
+                fg, bg, pal = "#eeeeec", "#1d1d20", _DEFAULT_ANSI_16
+            else:
+                fg, bg, pal = eff
+            c_bg = _rgba(bg)
+            cr.set_source_rgb(c_bg.red, c_bg.green, c_bg.blue)
+            cr.rectangle(0, 0, w, h)
+            cr.fill()
+            # Draw fg + 16 ANSI color chips across the strip
+            chips = [fg] + list(pal)
+            cw = max(8.0, (w - 16.0) / len(chips))
+            for idx, hx in enumerate(chips):
+                c = _rgba(hx)
+                cr.set_source_rgb(c.red, c.green, c.blue)
+                cr.rectangle(8.0 + idx * cw + 1.5, 6.0, max(4.0, cw - 3.0), max(6.0, h - 12.0))
+                cr.fill()
+            return False
+
+        swatch_da.connect("draw", _draw_swatch)
+        ctrls["swatch"] = swatch_da
+        sw_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        sw_box.set_border_width(8)
+        sw_box.pack_start(swatch_da, False, False, 0)
+        c_col.pack_start(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL), False, False, 0)
+        c_col.pack_start(sw_box, False, False, 0)
+
+        sw_custom = Gtk.Switch()
+        ctrls["custom_colors"] = sw_custom
+        self._pref_row(c_col, "Use Custom Colors", "Override text, background, cursor, selection, and ANSI colors", sw_custom)
+
+        custom_grid_wrap = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        custom_grid_wrap.set_border_width(10)
+        pick_grid = Gtk.Grid(column_spacing=12, row_spacing=8)
+        color_specs = (
+            ("fg_color", "Text", "#eeeeec"),
+            ("bg_color", "Background", "#131316"),
+            ("cursor_color", "Cursor", "#3b82f6"),
+            ("highlight_bg", "Selection", "#3b82f6"),
+            ("bold_color", "Bold Text", "#ffffff"),
+        )
+        color_btns: dict[str, Gtk.ColorButton] = {}
+        for idx, (key, lbl, fb) in enumerate(color_specs):
+            r_i, c_i = divmod(idx, 3)
+            box_c = Gtk.Box(spacing=6)
+            cb = Gtk.ColorButton()
+            cb.set_rgba(_rgba(str(self.term_prefs.get(key) or fb)))
+            cb.connect("color-set", lambda w, k=key: (not self._prefs_ui_syncing) and (self.apply_prefs({k: _rgba_to_hex(w.get_rgba()), "custom_colors": True}), swatch_da.queue_draw()))
+            color_btns[key] = cb
+            box_c.pack_start(Gtk.Label(label=lbl, xalign=0), False, False, 0)
+            box_c.pack_end(cb, False, False, 0)
+            pick_grid.attach(box_c, c_i, r_i, 1, 1)
+        ctrls["color_btns"] = color_btns
+        custom_grid_wrap.pack_start(pick_grid, False, False, 0)
+
+        # Expandable 16-color ANSI palette grid
+        ansi_exp = Gtk.Expander(label="Customize 16 ANSI Colors")
+        ansi_grid = Gtk.Grid(column_spacing=6, row_spacing=6)
+        ansi_grid.set_margin_top(6)
+        ansi_btns: list[Gtk.ColorButton] = []
+        ansi_names = (
+            "Black", "Red", "Green", "Yellow", "Blue", "Magenta", "Cyan", "White",
+            "Br Black", "Br Red", "Br Green", "Br Yellow", "Br Blue", "Br Magenta", "Br Cyan", "Br White",
+        )
+        for idx in range(16):
+            ab = Gtk.ColorButton()
+            ab.set_tooltip_text(f"ANSI {idx}: {ansi_names[idx]}")
+
+            def _on_ansi_set(w: Gtk.ColorButton, i: int = idx) -> None:
+                if self._prefs_ui_syncing:
+                    return
+                eff = self._effective_palette_tuple()
+                cur_pal = list(eff[2]) if eff is not None else list(_DEFAULT_ANSI_16)
+                cur_pal[i] = _rgba_to_hex(w.get_rgba())
+                self.apply_prefs({"palette_16": cur_pal, "custom_colors": True})
+                swatch_da.queue_draw()
+
+            ab.connect("color-set", _on_ansi_set)
+            ansi_btns.append(ab)
+            ansi_grid.attach(ab, idx % 8, idx // 8, 1, 1)
+        ctrls["ansi_btns"] = ansi_btns
+        ansi_exp.add(ansi_grid)
+        custom_grid_wrap.pack_start(ansi_exp, False, False, 0)
+        ctrls["custom_wrap"] = custom_grid_wrap
+        c_col.pack_start(custom_grid_wrap, False, False, 0)
+
+        sc_op = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 65, 100, 1)
+        sc_op.set_size_request(150, -1)
+        sc_op.set_value_pos(Gtk.PositionType.RIGHT)
+        ctrls["bg_opacity"] = sc_op
+        self._pref_row(c_col, "Background Opacity (%)", "Keep 100% for crisp contrast or lower slightly for tint", sc_op)
+
+        sw_bb = Gtk.Switch()
+        ctrls["bold_is_bright"] = sw_bb
+        self._pref_row(c_col, "Show Bold Text in Bright Colors", "Matches standard Ubuntu and GNOME Terminal behavior", sw_bb)
+
+        sw_ab = Gtk.Switch()
+        ctrls["allow_bold"] = sw_ab
+        self._pref_row(c_col, "Allow Bold Text", "Render bold terminal output with thicker font weight", sw_ab)
+
+        cb_scheme.connect(
+            "changed",
+            lambda w: (not self._prefs_ui_syncing) and (
+                self.apply_prefs({"scheme": w.get_active_text(), "custom_colors": False}),
+                _sync_widgets_from_prefs(),
+            ),
+        )
+        sw_custom.connect(
+            "notify::active",
+            lambda w, _p: (not self._prefs_ui_syncing) and (
+                self.apply_prefs({"custom_colors": bool(w.get_active())}),
+                custom_grid_wrap.set_sensitive(bool(w.get_active())),
+                swatch_da.queue_draw(),
+            ),
+        )
+        sc_op.connect("value-changed", lambda w: (not self._prefs_ui_syncing) and self.apply_prefs({"bg_opacity": int(w.get_value())}))
+        sw_bb.connect("notify::active", lambda w, _p: (not self._prefs_ui_syncing) and self.apply_prefs({"bold_is_bright": bool(w.get_active())}))
+        sw_ab.connect("notify::active", lambda w, _p: (not self._prefs_ui_syncing) and self.apply_prefs({"allow_bold": bool(w.get_active())}))
+
+        p_app.pack_start(g_col, False, False, 0)
+        stack.add_titled(sc_app, "appearance", "Appearance")
+
+        # ============================================================== 2. Text & Layout
+        sc_txt, p_txt = _make_page()
+
+        g_font, c_font = self._pref_group("Font & Zoom", "Follow Ubuntu's monospace font or pick your own.")
+        sw_sys_f = Gtk.Switch()
+        ctrls["use_system_font"] = sw_sys_f
+        self._pref_row(c_font, "Use Ubuntu System Monospace Font", "Automatically follows Ubuntu Settings font changes", sw_sys_f, first=True)
+
         fb = Gtk.FontButton()
-        fb.set_font_desc(self._effective_font())
-        fb.connect("font-set", lambda w: self.apply_prefs({"font": w.get_font()}))
-        grid.attach(fb, 1, 1, 1, 1)
+        ctrls["font_btn"] = fb
+        self._pref_row(c_font, "Custom Terminal Font", "Used whenever System Monospace Font is turned off", fb)
 
-        # Cursor shape
-        grid.attach(Gtk.Label(label="Cursor Shape", xalign=0), 0, 2, 1, 1)
-        cb_cur = Gtk.ComboBoxText()
+        zoom_box = Gtk.Box(spacing=4)
+        z_out = Gtk.Button(label="-")
+        z_rst = Gtk.Button(label="100%")
+        z_in = Gtk.Button(label="+")
+        z_out.connect("clicked", lambda *_: self._on_scale_delta(-0.1))
+        z_rst.connect("clicked", lambda *_: self._on_scale_delta(None))
+        z_in.connect("clicked", lambda *_: self._on_scale_delta(0.1))
+        for b in (z_out, z_rst, z_in):
+            zoom_box.pack_start(b, False, False, 0)
+        self._pref_row(c_font, "Text Zoom", "Keyboard shortcuts: Ctrl++ / Ctrl+- / Ctrl+0", zoom_box)
+
+        sw_sys_f.connect(
+            "notify::active",
+            lambda w, _p: (not self._prefs_ui_syncing) and (
+                self.apply_prefs({"use_system_font": bool(w.get_active())}),
+                fb.set_sensitive(not bool(w.get_active())),
+            ),
+        )
+        fb.connect("font-set", lambda w: (not self._prefs_ui_syncing) and self.apply_prefs({"font": w.get_font(), "use_system_font": False}))
+        p_txt.pack_start(g_font, False, False, 0)
+
+        g_sp, c_sp = self._pref_group("Spacing & Layout", "Fine-tune breathing room, scrollbar, and tab bar.")
+        sp_cw = Gtk.SpinButton.new_with_range(0.85, 1.50, 0.05)
+        sp_cw.set_digits(2)
+        ctrls["cell_width_scale"] = sp_cw
+        self._pref_row(c_sp, "Character Width", "Horizontal spacing multiplier (1.00 = normal)", sp_cw, first=True)
+
+        sp_ch = Gtk.SpinButton.new_with_range(1.00, 1.80, 0.05)
+        sp_ch.set_digits(2)
+        ctrls["cell_height_scale"] = sp_ch
+        self._pref_row(c_sp, "Line Height", "Vertical breathing room between lines (1.05 = comfortable)", sp_ch)
+
+        sp_pad = Gtk.SpinButton.new_with_range(0, 24, 1)
+        ctrls["padding_px"] = sp_pad
+        self._pref_row(c_sp, "Inner Padding (px)", "Margin inside the terminal edges", sp_pad)
+
+        sw_sb = Gtk.Switch()
+        ctrls["show_scrollbar"] = sw_sb
+        self._pref_row(c_sp, "Show Scrollbar", "Display vertical scrollbar on the right edge of each tab", sw_sb)
+
+        cb_tpos = Gtk.ComboBoxText()
+        cb_tpos.append_text("Top")
+        cb_tpos.append_text("Bottom")
+        ctrls["tab_position"] = cb_tpos
+        self._pref_row(c_sp, "Tab Bar Position", "Place terminal tabs at the top or bottom of the center column", cb_tpos)
+
+        sw_mid = Gtk.Switch()
+        ctrls["middle_click_close"] = sw_mid
+        self._pref_row(c_sp, "Middle-Click Closes Tab", "Matches Ubuntu Ptyxis tab behavior", sw_mid)
+
+        sp_cw.connect("value-changed", lambda w: (not self._prefs_ui_syncing) and self.apply_prefs({"cell_width_scale": round(w.get_value(), 2)}))
+        sp_ch.connect("value-changed", lambda w: (not self._prefs_ui_syncing) and self.apply_prefs({"cell_height_scale": round(w.get_value(), 2)}))
+        sp_pad.connect("value-changed", lambda w: (not self._prefs_ui_syncing) and self.apply_prefs({"padding_px": int(w.get_value())}))
+        sw_sb.connect("notify::active", lambda w, _p: (not self._prefs_ui_syncing) and self.apply_prefs({"show_scrollbar": bool(w.get_active())}))
+        cb_tpos.connect("changed", lambda w: (not self._prefs_ui_syncing) and self.apply_prefs({"tab_position": (w.get_active_text() or "Top").lower()}))
+        sw_mid.connect("notify::active", lambda w, _p: (not self._prefs_ui_syncing) and self.apply_prefs({"middle_click_close": bool(w.get_active())}))
+
+        p_txt.pack_start(g_sp, False, False, 0)
+        stack.add_titled(sc_txt, "text", "Text & Layout")
+
+        # ================================================================ 3. Behavior
+        sc_beh, p_beh = _make_page()
+
+        g_cur, c_cur = self._pref_group("Cursor", "Choose how your typing cursor looks and blinks.")
+        cb_cshape = Gtk.ComboBoxText()
         c_names = list(CURSOR_SHAPES.keys())
         for n in c_names:
-            cb_cur.append_text(n)
-        cur_c = str(self.term_prefs.get("cursor_shape", "Block"))
-        cb_cur.set_active(c_names.index(cur_c) if cur_c in c_names else 0)
-        cb_cur.connect("changed", lambda w: self.apply_prefs({"cursor_shape": w.get_active_text()}))
-        grid.attach(cb_cur, 1, 2, 1, 1)
+            cb_cshape.append_text(n)
+        ctrls["cursor_shape"] = cb_cshape
+        self._pref_row(c_cur, "Cursor Shape", "Block, vertical I-Beam, or Underline", cb_cshape, first=True)
 
-        # Cursor blink
-        grid.attach(Gtk.Label(label="Cursor Blink", xalign=0), 0, 3, 1, 1)
-        cb_blk = Gtk.ComboBoxText()
+        cb_cblink = Gtk.ComboBoxText()
         b_names = list(CURSOR_BLINKS.keys())
         for n in b_names:
-            cb_blk.append_text(n)
-        cur_b = str(self.term_prefs.get("cursor_blink", "System"))
-        cb_blk.set_active(b_names.index(cur_b) if cur_b in b_names else 0)
-        cb_blk.connect("changed", lambda w: self.apply_prefs({"cursor_blink": w.get_active_text()}))
-        grid.attach(cb_blk, 1, 3, 1, 1)
+            cb_cblink.append_text(n)
+        ctrls["cursor_blink"] = cb_cblink
+        self._pref_row(c_cur, "Cursor Blink", "Follow Ubuntu Settings, always blink, or stay steady", cb_cblink)
 
-        # Scrollback
-        grid.attach(Gtk.Label(label="Scrollback Lines", xalign=0), 0, 4, 1, 1)
-        cb_sb = Gtk.ComboBoxText()
-        sb_opts = [("5,000", 5000), ("10,000", 10000), ("50,000", 50000), ("Unlimited", -1)]
-        for lbl, _v in sb_opts:
-            cb_sb.append_text(lbl)
-        cur_sb = int(self.term_prefs.get("scrollback", 10000))
-        sb_idx = next((i for i, (_l, v) in enumerate(sb_opts) if v == cur_sb), 1)
-        cb_sb.set_active(sb_idx)
-        cb_sb.connect("changed", lambda w: self.apply_prefs({"scrollback": sb_opts[max(0, w.get_active())][1]}))
-        grid.attach(cb_sb, 1, 4, 1, 1)
+        cb_cshape.connect("changed", lambda w: (not self._prefs_ui_syncing) and self.apply_prefs({"cursor_shape": w.get_active_text()}))
+        cb_cblink.connect("changed", lambda w: (not self._prefs_ui_syncing) and self.apply_prefs({"cursor_blink": w.get_active_text()}))
+        p_beh.pack_start(g_cur, False, False, 0)
 
-        # Checkboxes
-        for row_idx, (key, lbl) in enumerate(
-            (
-                ("audible_bell", "Audible Bell"),
-                ("copy_on_select", "Copy on Select"),
-                ("allow_hyperlinks", "Clickable URLs (Ctrl+Click)"),
-            ),
-            start=5,
-        ):
-            chk = Gtk.CheckButton(label=lbl)
-            chk.set_active(bool(self.term_prefs.get(key, False)))
-            chk.connect("toggled", lambda w, k=key: self.apply_prefs({k: bool(w.get_active())}))
-            grid.attach(chk, 0, row_idx, 2, 1)
+        g_scr, c_scr = self._pref_group("Scrolling", "Control history depth and automatic scrolling.")
+        sw_lim = Gtk.Switch()
+        ctrls["limit_scrollback"] = sw_lim
+        self._pref_row(c_scr, "Limit Scrollback History", "Turn off for unlimited scrollback memory", sw_lim, first=True)
 
-        dlg.show_all()
-        dlg.run()
-        dlg.destroy()
+        sp_sb = Gtk.SpinButton.new_with_range(500, 500000, 1000)
+        ctrls["scrollback_spin"] = sp_sb
+        self._pref_row(c_scr, "Scrollback Lines", "How many lines of past output stay scrollable", sp_sb)
+
+        sw_so = Gtk.Switch()
+        ctrls["scroll_on_output"] = sw_so
+        self._pref_row(c_scr, "Scroll on Output", "Jump to bottom whenever new text prints", sw_so)
+
+        sw_sk = Gtk.Switch()
+        ctrls["scroll_on_keystroke"] = sw_sk
+        self._pref_row(c_scr, "Scroll on Keystroke", "Jump to bottom as soon as you type", sw_sk)
+
+        sw_rw = Gtk.Switch()
+        ctrls["rewrap_on_resize"] = sw_rw
+        self._pref_row(c_scr, "Rewrap Lines on Resize", "Reflow long lines cleanly when dragging side panels", sw_rw)
+
+        def _on_limit_toggle(w: Gtk.Switch, _p: Any) -> None:
+            if self._prefs_ui_syncing:
+                return
+            limited = bool(w.get_active())
+            sp_sb.set_sensitive(limited)
+            self.apply_prefs({"scrollback": int(sp_sb.get_value()) if limited else -1})
+
+        sw_lim.connect("notify::active", _on_limit_toggle)
+        sp_sb.connect("value-changed", lambda w: (not self._prefs_ui_syncing) and sw_lim.get_active() and self.apply_prefs({"scrollback": int(w.get_value())}))
+        sw_so.connect("notify::active", lambda w, _p: (not self._prefs_ui_syncing) and self.apply_prefs({"scroll_on_output": bool(w.get_active())}))
+        sw_sk.connect("notify::active", lambda w, _p: (not self._prefs_ui_syncing) and self.apply_prefs({"scroll_on_keystroke": bool(w.get_active())}))
+        sw_rw.connect("notify::active", lambda w, _p: (not self._prefs_ui_syncing) and self.apply_prefs({"rewrap_on_resize": bool(w.get_active())}))
+        p_beh.pack_start(g_scr, False, False, 0)
+
+        g_int, c_int = self._pref_group("Selection, Links & Sound", "Everyday comfort toggles.")
+        sw_cos = Gtk.Switch()
+        ctrls["copy_on_select"] = sw_cos
+        self._pref_row(c_int, "Copy Automatically on Select", "Highlight text to copy it without pressing Ctrl+Shift+C", sw_cos, first=True)
+
+        sw_url = Gtk.Switch()
+        ctrls["allow_hyperlinks"] = sw_url
+        self._pref_row(c_int, "Clickable Web Links (Ctrl+Click)", "Open URLs straight from terminal output", sw_url)
+
+        sw_bell = Gtk.Switch()
+        ctrls["audible_bell"] = sw_bell
+        self._pref_row(c_int, "Audible Bell Sound", "Play a sound on terminal alert characters", sw_bell)
+
+        sw_conf = Gtk.Switch()
+        ctrls["confirm_close_running"] = sw_conf
+        self._pref_row(c_int, "Confirm Closing Running Tabs", "Ask before closing a tab with an active process", sw_conf)
+
+        ent_wc = Gtk.Entry()
+        ent_wc.set_width_chars(22)
+        ctrls["word_char_exceptions"] = ent_wc
+        self._pref_row(c_int, "Double-Click Word Characters", "Extra symbols treated as part of a word when double-clicking", ent_wc)
+
+        sw_cos.connect("notify::active", lambda w, _p: (not self._prefs_ui_syncing) and self.apply_prefs({"copy_on_select": bool(w.get_active())}))
+        sw_url.connect("notify::active", lambda w, _p: (not self._prefs_ui_syncing) and self.apply_prefs({"allow_hyperlinks": bool(w.get_active())}))
+        sw_bell.connect("notify::active", lambda w, _p: (not self._prefs_ui_syncing) and self.apply_prefs({"audible_bell": bool(w.get_active())}))
+        sw_conf.connect("notify::active", lambda w, _p: (not self._prefs_ui_syncing) and self.apply_prefs({"confirm_close_running": bool(w.get_active())}))
+        ent_wc.connect("changed", lambda w: (not self._prefs_ui_syncing) and self.apply_prefs({"word_char_exceptions": w.get_text()}))
+        p_beh.pack_start(g_int, False, False, 0)
+        stack.add_titled(sc_beh, "behavior", "Behavior")
+
+        # ============================================================ 4. Shell & Startup
+        sc_sh, p_sh = _make_page()
+
+        g_sh, c_sh = self._pref_group("Shell & Working Folder", "Applies automatically to every new tab you open.")
+        shells = detect_installed_shells()
+        cb_sh = Gtk.ComboBoxText()
+        for lbl, _path in shells:
+            cb_sh.append_text(lbl)
+        ctrls["shell_combo"] = cb_sh
+        ctrls["shells_list"] = shells
+        self._pref_row(c_sh, "Default Shell", "Choose bash, zsh, fish, or your system default shell", cb_sh, first=True)
+
+        sw_login = Gtk.Switch()
+        ctrls["login_shell"] = sw_login
+        self._pref_row(c_sh, "Run as Login Shell (-l)", "Load ~/.profile and login environment on startup", sw_login)
+
+        cwd_box = Gtk.Box(spacing=6)
+        fc_cwd = Gtk.FileChooserButton(title="Choose Starting Folder", action=Gtk.FileChooserAction.SELECT_FOLDER)
+        fc_cwd.set_size_request(180, -1)
+        b_cwd_rst = Gtk.Button(label="Default")
+        b_cwd_rst.set_tooltip_text("Reset to GEM launch folder")
+        ctrls["cwd_chooser"] = fc_cwd
+        cwd_box.pack_start(fc_cwd, False, False, 0)
+        cwd_box.pack_start(b_cwd_rst, False, False, 0)
+        self._pref_row(c_sh, "Starting Folder", "Folder opened inside new terminal tabs", cwd_box)
+
+        cb_sh.connect("changed", lambda w: (not self._prefs_ui_syncing) and self.apply_prefs({"shell_path": shells[max(0, w.get_active())][1]}))
+        sw_login.connect("notify::active", lambda w, _p: (not self._prefs_ui_syncing) and self.apply_prefs({"login_shell": bool(w.get_active())}))
+        fc_cwd.connect("file-set", lambda w: (not self._prefs_ui_syncing) and self.apply_prefs({"start_cwd": w.get_filename() or ""}))
+        b_cwd_rst.connect("clicked", lambda *_: (self.apply_prefs({"start_cwd": ""}), fc_cwd.set_current_folder(self._cwd)))
+        p_sh.pack_start(g_sh, False, False, 0)
+
+        g_st, c_st = self._pref_group("Startup Command & Environment", "Optional command and variables added to new shell tabs.")
+        ent_cmd = Gtk.Entry()
+        ent_cmd.set_placeholder_text("Optional command, e.g. clear or fastfetch")
+        ent_cmd.set_width_chars(24)
+        ctrls["startup_command"] = ent_cmd
+        self._pref_row(c_st, "Run on New Tab", "Executed right after a new shell starts", ent_cmd, first=True)
+
+        env_wrap = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        env_wrap.set_border_width(10)
+        env_wrap.pack_start(Gtk.Label(label="Extra Environment Variables (one KEY=VALUE per line):", xalign=0), False, False, 0)
+        tv_env = Gtk.TextView(wrap_mode=Gtk.WrapMode.NONE)
+        tv_env.set_size_request(-1, 88)
+        ctrls["env_buf"] = tv_env.get_buffer()
+        esc = Gtk.ScrolledWindow()
+        esc.set_min_content_height(88)
+        esc.set_shadow_type(Gtk.ShadowType.IN)
+        esc.add(tv_env)
+        env_wrap.pack_start(esc, False, False, 0)
+        c_st.pack_start(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL), False, False, 0)
+        c_st.pack_start(env_wrap, False, False, 0)
+
+        ent_cmd.connect("changed", lambda w: (not self._prefs_ui_syncing) and self.apply_prefs({"startup_command": w.get_text()}))
+
+        def _on_env_changed(buf: Gtk.TextBuffer) -> None:
+            if self._prefs_ui_syncing:
+                return
+            txt = buf.get_text(buf.get_start_iter(), buf.get_end_iter(), True)
+            self.apply_prefs({"custom_env": txt})
+
+        tv_env.get_buffer().connect("changed", _on_env_changed)
+        p_sh.pack_start(g_st, False, False, 0)
+        stack.add_titled(sc_sh, "shell", "Shell & Startup")
+
+        # ============================================================== Bottom Bar
+        root.pack_start(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL), False, False, 0)
+        footer = Gtk.Box(spacing=8)
+        footer.set_border_width(10)
+        b_reset = Gtk.Button(label="Reset Defaults")
+        status_lbl = Gtk.Label(label="Changes apply live to every open tab.", xalign=0)
+        status_lbl.get_style_context().add_class("ubuntu-pref-sub")
+        status_lbl.set_ellipsize(Pango.EllipsizeMode.END)
+        b_done = Gtk.Button(label="Done")
+        b_done.get_style_context().add_class("suggested-action")
+        b_done.connect("clicked", lambda *_: win.destroy())
+
+        def _on_reset(_b: Gtk.Button) -> None:
+            self.reset_prefs_to_defaults(keep_profiles=True)
+            _sync_widgets_from_prefs()
+            status_lbl.set_text("Restored default terminal settings.")
+
+        b_reset.connect("clicked", _on_reset)
+        footer.pack_start(b_reset, False, False, 0)
+        footer.pack_start(status_lbl, True, True, 4)
+        footer.pack_end(b_done, False, False, 0)
+        root.pack_start(footer, False, False, 0)
+
+        def _sync_widgets_from_prefs() -> None:
+            self._prefs_ui_syncing = True
+            try:
+                _rebuild_profiles_combo()
+                cur_s = str(self.term_prefs.get("scheme", "System"))
+                cb_scheme.set_active(scheme_names.index(cur_s) if cur_s in scheme_names else 0)
+                c_on = bool(self.term_prefs.get("custom_colors", False))
+                sw_custom.set_active(c_on)
+                custom_grid_wrap.set_sensitive(c_on)
+                eff = self._effective_palette_tuple()
+                eff_fg = eff[0] if eff else "#eeeeec"
+                eff_bg = eff[1] if eff else "#131316"
+                eff_pal = eff[2] if eff else _DEFAULT_ANSI_16
+                color_btns["fg_color"].set_rgba(_rgba(str(self.term_prefs.get("fg_color") or eff_fg)))
+                color_btns["bg_color"].set_rgba(_rgba(str(self.term_prefs.get("bg_color") or eff_bg)))
+                color_btns["cursor_color"].set_rgba(_rgba(str(self.term_prefs.get("cursor_color") or eff_fg)))
+                color_btns["highlight_bg"].set_rgba(_rgba(str(self.term_prefs.get("highlight_bg") or "#3b82f6")))
+                color_btns["bold_color"].set_rgba(_rgba(str(self.term_prefs.get("bold_color") or eff_fg)))
+                for i, ab in enumerate(ansi_btns):
+                    ab.set_rgba(_rgba(eff_pal[i] if i < len(eff_pal) else _DEFAULT_ANSI_16[i]))
+                sc_op.set_value(int(self.term_prefs.get("bg_opacity", 100)))
+                sw_bb.set_active(bool(self.term_prefs.get("bold_is_bright", True)))
+                sw_ab.set_active(bool(self.term_prefs.get("allow_bold", True)))
+
+                use_sys = bool(self.term_prefs.get("use_system_font", True))
+                sw_sys_f.set_active(use_sys)
+                fb.set_sensitive(not use_sys)
+                fb.set_font_desc(self._effective_font())
+                sp_cw.set_value(float(self.term_prefs.get("cell_width_scale", 1.0)))
+                sp_ch.set_value(float(self.term_prefs.get("cell_height_scale", 1.05)))
+                sp_pad.set_value(int(self.term_prefs.get("padding_px", 6)))
+                sw_sb.set_active(bool(self.term_prefs.get("show_scrollbar", True)))
+                cb_tpos.set_active(1 if str(self.term_prefs.get("tab_position", "top")).lower() == "bottom" else 0)
+                sw_mid.set_active(bool(self.term_prefs.get("middle_click_close", True)))
+
+                cur_c = str(self.term_prefs.get("cursor_shape", "Block"))
+                cb_cshape.set_active(c_names.index(cur_c) if cur_c in c_names else 0)
+                cur_b = str(self.term_prefs.get("cursor_blink", "System"))
+                cb_cblink.set_active(b_names.index(cur_b) if cur_b in b_names else 0)
+                sb_val = int(self.term_prefs.get("scrollback", 10000))
+                sw_lim.set_active(sb_val >= 0)
+                sp_sb.set_sensitive(sb_val >= 0)
+                sp_sb.set_value(sb_val if sb_val >= 0 else 10000)
+                sw_so.set_active(bool(self.term_prefs.get("scroll_on_output", False)))
+                sw_sk.set_active(bool(self.term_prefs.get("scroll_on_keystroke", True)))
+                sw_rw.set_active(bool(self.term_prefs.get("rewrap_on_resize", True)))
+                sw_cos.set_active(bool(self.term_prefs.get("copy_on_select", False)))
+                sw_url.set_active(bool(self.term_prefs.get("allow_hyperlinks", True)))
+                sw_bell.set_active(bool(self.term_prefs.get("audible_bell", False)))
+                sw_conf.set_active(bool(self.term_prefs.get("confirm_close_running", False)))
+                ent_wc.set_text(str(self.term_prefs.get("word_char_exceptions") or DEFAULT_WORD_CHARS))
+
+                cur_sh = str(self.term_prefs.get("shell_path") or "")
+                sh_idx = next((i for i, (_l, p) in enumerate(shells) if p == cur_sh), 0)
+                cb_sh.set_active(sh_idx)
+                sw_login.set_active(bool(self.term_prefs.get("login_shell", False)))
+                cur_cwd = str(self.term_prefs.get("start_cwd") or "")
+                fc_cwd.set_current_folder(cur_cwd if (cur_cwd and os.path.isdir(cur_cwd)) else self._cwd)
+                ent_cmd.set_text(str(self.term_prefs.get("startup_command") or ""))
+                ctrls["env_buf"].set_text(str(self.term_prefs.get("custom_env") or ""))
+                swatch_da.queue_draw()
+            finally:
+                self._prefs_ui_syncing = False
+
+        _sync_widgets_from_prefs()
+        win.show_all()
+        return win

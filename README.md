@@ -240,21 +240,23 @@ Click the centered three-bar icon in the header bar to cycle all six column orde
 
 ## Interface screenshots
 
-![GEM three-column workspace with slim 29px headerbar, Burp-style Blue History and Accordion Inspector, Deep Crimson Ruby center terminal running live 0-token Flip Autopsy, Pink Live stream with Distribution/Mass and proportional Simplex bars, and clickable 3-state sortable columns](./media/gem_three_column.png)
+GEM's native Linux GTK3 interface draws directly from Ubuntu's open-source desktop apps (`Ptyxis`, `Baobab` Disk Usage Analyzer, `Ubuntu Desktop Guide`, and `GNOME Software`): calm Rule-of-3 sidebars (`History | Optics | Summary` on Blue; `Live | Lab | Models` on Pink), Cairo rounded percentage pill-bars without gridlines, wide `10px` hover splitters, a non-blocking 4-section Terminal Settings window (`Ctrl+,` or gear icon, 13 palettes including official Ubuntu Aubergine `#300A24`, profiles, and 1-click `Sync from Ubuntu`), and simultaneous multi-vendor tabs running **Antigravity (`agy`)**, **Claude Code (`claude`)**, and **OpenAI Codex (`codex`)**.
 
-| Burp-Style `Summary` Dashboard Cards (`Φ4` Sorted) & Pink `Flips` + `Comparer` Diff | Blue `Charts` (`Optics`, `Halbwachs 6->3`, `Flip Radar`) & Frontier AI Lab 5-Engine Suite |
+![GEM three-column workspace with Ubuntu Baobab Blue History pill-bars, live Antigravity CLI 1.6.4 center terminal with Terminal Settings gear, Pink Live grouped model tree, and Dual-Layer Inspectors](./media/gem_three_column.png)
+
+| Blue `Summary` (Baobab Scoreboard & Past Sessions) + Pink `Flips` & `Comparer` (`Claude Code`) | Blue `Optics` (`Caustic Focus`, `Halbwachs 6->3`, `Flip Radar`) & Pink `Lab -> Protect & Audit` (`Antigravity`) |
 | :---: | :---: |
-| ![GEM Summary Dashboard cards and Pink Flips plus Comparer diff](./media/gem_flips_comparer.png) | ![GEM Blue Charts and Frontier AI Lab 5-engine suite](./media/gem_frontier_lab.png) |
+| ![GEM Summary Dashboard cards and Pink Flips plus Comparer diff running Claude Code](./media/gem_flips_comparer.png) | ![GEM Blue Optics canvas and Protect and Audit Lab drill-down running Antigravity CLI](./media/gem_frontier_lab.png) |
 
-| Blue Collapsible Filter Banner & Operational Metacognition `Research Lab` | Multi-Vendor `Model Rack` (Local Ollama Models, Zoe `:8088`, Cloud APIs) |
+| Blue `Summary` Past Sessions & Pink `Lab` Home 3 Guide Cards (`OpenAI Codex`) | GNOME Software Visual `Models` Cards (`Cards \| Table`) (`Antigravity`) |
 | :---: | :---: |
-| ![GEM Research Lab with collapsible filter banner and live CLI](./media/gem_research_lab.png) | ![GEM Multi-Vendor Model Rack](./media/gem_model_rack.png) |
+| ![GEM Lab Home three Ubuntu Desktop Guide cards running OpenAI Codex CLI](./media/gem_research_lab.png) | ![GEM GNOME Software visual Model Cards running Antigravity CLI](./media/gem_model_rack.png) |
 
-| Loopback OpenAI `Gateway` (`127.0.0.1:8790`) & SHA-384 Session Archive Replay | Clickable 3-Bar Layout Shuffle (`Pink \| Black \| Blue`) with `Comparer` & `Charts` |
+| Pink `Lab -> Connect Other Apps` OpenAI Gateway & Past Sessions (`OpenAI Codex`) | Clickable 3-Bar Layout Shuffle (`Pink \| Black \| Blue`) (`Claude Code`) |
 | :---: | :---: |
-| ![GEM Gateway and Session Replay](./media/gem_gateway_replay.png) | ![GEM shuffled Pink Black Blue layout with Comparer and Charts](./media/gem_column_shuffle.png) |
+| ![GEM Connect Other Apps local API gateway running OpenAI Codex CLI](./media/gem_gateway_replay.png) | ![GEM shuffled Pink Black Blue layout running Claude Code](./media/gem_column_shuffle.png) |
 
-| Burp-Style 5-Tab Model & Provider Setup (`Quick Setup & Status`) | RAM-Checked Starter Model Kits & 10 Prompt-Powered FAQ Guides |
+| 5-Tab Model & Provider Setup (`Quick Setup & Status`) | RAM-Checked Starter Model Kits & 10 Prompt-Powered FAQ Guides |
 | :---: | :---: |
 | ![GEM 5-tab Model and Provider Setup dialog](./media/gem_setup_dialog.png) | ![GEM Starter Model Kits and Prompt-Powered FAQ Guides](./media/gem_starter_kits_guides.png) |
 

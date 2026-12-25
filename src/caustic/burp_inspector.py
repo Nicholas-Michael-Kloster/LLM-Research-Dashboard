@@ -1,31 +1,80 @@
-"""Burp Suite-inspired dense-data UI primitives for GEM (GTK3).
+"""Ubuntu Baobab & GNOME Settings-inspired clean UI primitives for GEM (GTK3).
 
 Provides:
+- BaobabPillRenderer: custom Cairo CellRenderer drawing Ubuntu Disk Usage Analyzer-style
+  rounded progress pills with crisp centered percentage labels (0-gridline calm rows).
 - FlatTabStrip: flat 2px underline tab bar bound to a Gtk.Stack (zero chunky pills).
-- CollapsibleFilterBar: single-line summary banner that toggles a Gtk.Revealer drawer.
-- AccordionInspector: foldable dark-matte elevation cards with selectable key-value grids
-  and proportional A..J simplex probability bars.
-- ComparerDiffTable: Burp Comparer-style multi-arm diff TreeView for any item_id.
-- BurpSummaryCards: Burp Dashboard-style live scoreboard + provenance + pinned cards.
+- CollapsibleFilterBar: clean flat single-line filter strip with smooth Gtk.Revealer drawer.
+- AccordionInspector: dual-layer Inspector (Layer 1 Plain-English Summary above Layer 2 Ground Truth).
+- ComparerDiffTable: side-by-side multi-arm diff TreeView for any item_id.
+- BurpSummaryCards: Ubuntu Settings-style Session Overview, Model Scoreboard (with Baobab pills),
+  and Past Sessions Archive cards.
 """
 from __future__ import annotations
 
+import datetime
+import math
 import re
 from typing import Any, Callable, Mapping, Sequence
 
 import gi
 
 gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
 gi.require_version("Pango", "1.0")
-from gi.repository import Gtk, Pango  # noqa: E402
+gi.require_version("PangoCairo", "1.0")
+from gi.repository import GObject, Gtk, Pango, PangoCairo  # noqa: E402
 
 from .plain_interpreter import interpret_event_plain_english  # noqa: E402
 from .stream_format import _short, extract_inspector_sections, extract_simplex_bars  # noqa: E402
 
 
 BURP_CSS = """
+/* Wide 10px mouse splitters: subtle 2px center track that lights up smoothly on hover */
+paned.horizontal > separator {
+    min-width: 10px;
+    background: transparent;
+    background-image: linear-gradient(
+        to right,
+        transparent 4px,
+        alpha(@theme_fg_color, 0.14) 4px,
+        alpha(@theme_fg_color, 0.14) 6px,
+        transparent 6px
+    );
+}
+paned.horizontal > separator:hover {
+    background-image: linear-gradient(
+        to right,
+        alpha(@theme_fg_color, 0.05) 0px,
+        alpha(@theme_fg_color, 0.42) 4px,
+        alpha(@theme_fg_color, 0.42) 6px,
+        alpha(@theme_fg_color, 0.05) 10px
+    );
+}
+paned.vertical > separator {
+    min-height: 10px;
+    background: transparent;
+    background-image: linear-gradient(
+        to bottom,
+        transparent 4px,
+        alpha(@theme_fg_color, 0.14) 4px,
+        alpha(@theme_fg_color, 0.14) 6px,
+        transparent 6px
+    );
+}
+paned.vertical > separator:hover {
+    background-image: linear-gradient(
+        to bottom,
+        alpha(@theme_fg_color, 0.05) 0px,
+        alpha(@theme_fg_color, 0.42) 4px,
+        alpha(@theme_fg_color, 0.42) 6px,
+        alpha(@theme_fg_color, 0.05) 10px
+    );
+}
+
+/* Flat underline tab bar */
 .burp-tabbar {
-    border-bottom: 1px solid alpha(@theme_fg_color, 0.14);
+    border-bottom: 1px solid alpha(@theme_fg_color, 0.12);
     padding: 0 2px;
 }
 .burp-tabbar button {
@@ -35,79 +84,234 @@ BURP_CSS = """
     border-bottom: 2px solid transparent;
     border-radius: 0;
     box-shadow: none;
-    padding: 3px 7px 2px 7px;
+    padding: 5px 10px 4px 10px;
     min-height: 0;
     min-width: 0;
     font-weight: 500;
-    opacity: 0.76;
+    opacity: 0.72;
 }
 .burp-tabbar button:hover {
     opacity: 0.96;
     background: alpha(@theme_fg_color, 0.05);
 }
 .burp-tabbar-blue button:checked {
-    border-bottom: 2px solid #58a6ff;
+    border-bottom: 2px solid #3b82f6;
     opacity: 1.0;
     font-weight: 700;
 }
 .burp-tabbar-pink button:checked {
-    border-bottom: 2px solid #f778ba;
+    border-bottom: 2px solid #ec4899;
     opacity: 1.0;
     font-weight: 700;
 }
-.burp-filter-banner {
-    background: alpha(@theme_fg_color, 0.05);
-    border: 1px solid alpha(@theme_fg_color, 0.14);
+
+/* Clean segmented view switcher (Ubuntu libadwaita style) */
+.gem-segmented {
+    background: alpha(@theme_fg_color, 0.06);
+    border: 1px solid alpha(@theme_fg_color, 0.10);
+    border-radius: 6px;
+    padding: 2px;
+}
+.gem-segmented button {
+    background: transparent;
+    background-image: none;
+    border: none;
     border-radius: 4px;
-    padding: 1px 6px;
+    box-shadow: none;
+    padding: 2px 8px;
     min-height: 20px;
+    min-width: 0;
+    opacity: 0.74;
+}
+.gem-segmented button:hover {
+    opacity: 0.96;
+}
+.panel-blue .gem-segmented button:checked {
+    background: alpha(#3b82f6, 0.24);
+    opacity: 1.0;
+    font-weight: 600;
+}
+.panel-pink .gem-segmented button:checked {
+    background: alpha(#ec4899, 0.24);
+    opacity: 1.0;
+    font-weight: 600;
+}
+
+/* Flat calm filter bar (zero nested-box clutter) */
+.burp-filter-banner {
+    background: transparent;
+    border: none;
+    border-bottom: 1px solid alpha(@theme_fg_color, 0.09);
+    border-radius: 0;
+    padding: 2px 2px 4px 2px;
+    min-height: 24px;
 }
 .burp-filter-banner button.flat-banner-btn {
     background: transparent;
     background-image: none;
     border: none;
     box-shadow: none;
-    padding: 0 2px;
+    padding: 2px 4px;
     min-height: 0;
+    opacity: 0.78;
+}
+.burp-filter-banner button.flat-banner-btn:hover {
+    opacity: 1.0;
 }
 .burp-filter-drawer {
-    background: alpha(@theme_fg_color, 0.035);
-    border: 1px solid alpha(@theme_fg_color, 0.12);
-    border-radius: 4px;
-    padding: 4px 6px;
+    background: alpha(@theme_fg_color, 0.03);
+    border-bottom: 1px solid alpha(@theme_fg_color, 0.10);
+    border-radius: 0;
+    padding: 6px 4px;
 }
-.burp-card {
-    background: alpha(@theme_fg_color, 0.045);
-    border: 1px solid alpha(@theme_fg_color, 0.14);
-    border-radius: 4px;
-    padding: 4px 6px;
+
+/* Ubuntu Disk Usage Analyzer (Baobab) calm zero-gridline TreeView aesthetic */
+treeview.baobab-tree {
+    -GtkTreeView-grid-line-width: 0;
+    -GtkTreeView-vertical-separator: 2;
+    -GtkTreeView-horizontal-separator: 8;
+    -GtkTreeView-expander-size: 13;
 }
-.burp-plain-card-pink {
-    background: alpha(#f778ba, 0.07);
-    border: 1px solid alpha(#f778ba, 0.24);
-    border-left: 3px solid #f778ba;
-    border-radius: 4px;
+treeview.baobab-tree header button {
+    background: transparent;
+    background-image: none;
+    border: none;
+    border-bottom: 1px solid alpha(@theme_fg_color, 0.10);
+    border-radius: 0;
+    box-shadow: none;
     padding: 5px 8px;
+    min-height: 24px;
+    opacity: 0.65;
+    font-weight: 500;
+}
+treeview.baobab-tree header button:hover {
+    opacity: 0.95;
+    background: alpha(@theme_fg_color, 0.04);
+}
+.panel-blue treeview.baobab-tree:selected,
+.panel-blue treeview.baobab-tree:selected:focus {
+    background: alpha(#3b82f6, 0.22);
+    background-image: none;
+    color: @theme_fg_color;
+}
+.panel-pink treeview.baobab-tree:selected,
+.panel-pink treeview.baobab-tree:selected:focus {
+    background: alpha(#ec4899, 0.22);
+    background-image: none;
+    color: @theme_fg_color;
+}
+treeview.baobab-tree:focus {
+    outline: none;
+}
+
+/* Ubuntu Settings-style rounded grouped preference & Lab cards */
+.ubuntu-pref-heading {
+    margin-left: 2px;
+}
+.ubuntu-pref-sub {
+    opacity: 0.68;
+}
+.ubuntu-pref-group,
+.burp-card {
+    background: alpha(@theme_fg_color, 0.04);
+    border: 1px solid alpha(@theme_fg_color, 0.11);
+    border-radius: 8px;
+    padding: 4px 6px;
+}
+.ubuntu-pref-group {
+    padding: 0;
+}
+.ubuntu-pref-row {
+    padding: 9px 12px;
+}
+.ubuntu-card {
+    background: alpha(@theme_fg_color, 0.04);
+    border: 1px solid alpha(@theme_fg_color, 0.11);
+    border-radius: 8px;
+    padding: 10px 12px;
+}
+.ubuntu-guide-card-blue {
+    background: alpha(@theme_fg_color, 0.045);
+    border: 1px solid alpha(@theme_fg_color, 0.11);
+    border-top: 3px solid #3b82f6;
+    border-radius: 8px;
+    padding: 10px 12px;
+}
+.ubuntu-guide-card-pink {
+    background: alpha(@theme_fg_color, 0.045);
+    border: 1px solid alpha(@theme_fg_color, 0.11);
+    border-top: 3px solid #ec4899;
+    border-radius: 8px;
+    padding: 10px 12px;
+}
+.ubuntu-app-card {
+    background: alpha(@theme_fg_color, 0.045);
+    border: 1px solid alpha(@theme_fg_color, 0.11);
+    border-radius: 10px;
+    padding: 8px 10px;
+}
+.ubuntu-app-card:hover {
+    background: alpha(@theme_fg_color, 0.08);
+    border: 1px solid alpha(@theme_fg_color, 0.20);
+}
+.ubuntu-app-card-selected {
+    background: alpha(#ec4899, 0.14);
+    border: 1px solid alpha(#ec4899, 0.58);
+    border-radius: 10px;
+    padding: 8px 10px;
+}
+.ubuntu-app-badge {
+    border-radius: 8px;
+    padding: 4px 6px;
+    font-weight: 700;
+    min-width: 32px;
+    min-height: 32px;
+}
+.ubuntu-badge-blue { background: alpha(#3b82f6, 0.22); color: #60a5fa; border: 1px solid alpha(#3b82f6, 0.40); }
+.ubuntu-badge-pink { background: alpha(#ec4899, 0.22); color: #f472b6; border: 1px solid alpha(#ec4899, 0.40); }
+.ubuntu-badge-green { background: alpha(#3fb950, 0.20); color: #56d364; border: 1px solid alpha(#3fb950, 0.38); }
+.ubuntu-badge-purple { background: alpha(#a855f7, 0.22); color: #c084fc; border: 1px solid alpha(#a855f7, 0.40); }
+.ubuntu-badge-amber { background: alpha(#d29922, 0.22); color: #e3b341; border: 1px solid alpha(#d29922, 0.40); }
+.ubuntu-role-pill {
+    border-radius: 4px;
+    padding: 1px 6px;
+    font-weight: 700;
+}
+.ubuntu-pref-sidebar list {
+    background: transparent;
+}
+.ubuntu-pref-sidebar row {
+    padding: 8px 14px;
+    border-radius: 6px;
+    margin: 2px 6px;
+}
+
+/* Dual-Layer Inspector cards */
+.burp-plain-card-pink {
+    background: alpha(#ec4899, 0.07);
+    border: 1px solid alpha(#ec4899, 0.24);
+    border-left: 3px solid #ec4899;
+    border-radius: 6px;
+    padding: 6px 8px;
 }
 .burp-plain-card-blue {
-    background: alpha(#58a6ff, 0.07);
-    border: 1px solid alpha(#58a6ff, 0.24);
-    border-left: 3px solid #58a6ff;
-    border-radius: 4px;
-    padding: 5px 8px;
+    background: alpha(#3b82f6, 0.07);
+    border: 1px solid alpha(#3b82f6, 0.24);
+    border-left: 3px solid #3b82f6;
+    border-radius: 6px;
+    padding: 6px 8px;
 }
 .burp-zoe-card {
     background: alpha(#a855f7, 0.07);
     border: 1px solid alpha(#a855f7, 0.24);
     border-left: 3px solid #a855f7;
-    border-radius: 4px;
-    padding: 5px 8px;
+    border-radius: 6px;
+    padding: 6px 8px;
 }
 .burp-verdict-pill {
-    border-radius: 3px;
-    padding: 1px 6px;
+    border-radius: 4px;
+    padding: 1px 7px;
     font-weight: 700;
-    font-size: 9pt;
 }
 .burp-verdict-ok {
     background: alpha(#3fb950, 0.20);
@@ -125,87 +329,97 @@ BURP_CSS = """
     border: 1px solid alpha(#f85149, 0.48);
 }
 .burp-verdict-info {
-    background: alpha(#58a6ff, 0.18);
+    background: alpha(#3b82f6, 0.18);
     color: #79c0ff;
-    border: 1px solid alpha(#58a6ff, 0.42);
+    border: 1px solid alpha(#3b82f6, 0.42);
 }
 .burp-plain-headline {
     font-weight: 600;
 }
 .burp-layer-divider {
-    opacity: 0.62;
-    font-size: 8.5pt;
+    opacity: 0.58;
     font-weight: 700;
     letter-spacing: 0.5px;
     padding: 4px 2px 1px 2px;
 }
 .burp-micro-legend {
     opacity: 0.64;
-    font-size: 8.5pt;
     padding-top: 2px;
 }
 .burp-kv-key {
-    opacity: 0.68;
+    opacity: 0.66;
 }
 .burp-status-bar {
-    border-top: 1px solid alpha(@theme_fg_color, 0.14);
-    padding: 1px 4px 0 4px;
-    opacity: 0.78;
+    border-top: 1px solid alpha(@theme_fg_color, 0.10);
+    padding: 4px 4px 1px 4px;
+    opacity: 0.72;
 }
+
+/* Uniform control sizing across Blue and Pink */
 .panel-blue button,
 .panel-pink button,
 .panel-blue entry,
 .panel-pink entry,
 .panel-blue combobox button,
 .panel-pink combobox button {
-    min-height: 20px;
+    min-height: 24px;
     min-width: 0;
-    padding: 1px 6px;
+    padding: 2px 8px;
 }
 .panel-blue .burp-tabbar button,
 .panel-pink .burp-tabbar button {
-    padding: 3px 7px 2px 7px;
-    min-height: 18px;
+    padding: 4px 8px 3px 8px;
+    min-height: 20px;
 }
 .panel-blue .burp-mini-btn,
 .panel-pink .burp-mini-btn {
     padding: 1px 5px;
-    min-height: 18px;
+    min-height: 19px;
     min-width: 0;
 }
-.panel-blue treeview header button,
-.panel-pink treeview header button {
-    min-height: 18px;
-    padding: 1px 5px;
+
+/* Strict per-column focus accents (zero Pink bleed inside Blue) */
+.panel-blue *:focus {
+    outline-style: solid;
+    outline-width: 1px;
+    outline-offset: 1px;
+    outline-color: alpha(#3b82f6, 0.75);
 }
+.panel-pink *:focus {
+    outline-style: solid;
+    outline-width: 1px;
+    outline-offset: 1px;
+    outline-color: alpha(#ec4899, 0.75);
+}
+.panel-blue .burp-filter-banner button:focus,
+.panel-pink .burp-filter-banner button:focus,
+.panel-center vte-terminal:focus {
+    outline: none;
+}
+
 .burp-simplex-bar trough {
     min-height: 7px;
-    border-radius: 3px;
+    border-radius: 4px;
 }
 .burp-simplex-bar progress {
     min-height: 7px;
-    border-radius: 3px;
+    border-radius: 4px;
 }
 .burp-simplex-above-blue progress {
     background-image: none;
-    background: #58a6ff;
+    background: #3b82f6;
 }
 .burp-simplex-above-pink progress {
     background-image: none;
-    background: #f778ba;
+    background: #ec4899;
 }
 .burp-simplex-below progress {
     background-image: none;
-    background: alpha(@theme_fg_color, 0.30);
-}
-.panel-blue treeview.view,
-.panel-pink treeview.view {
-    -GtkTreeView-grid-line-width: 1;
-    -GtkTreeView-vertical-separator: 2;
+    background: alpha(@theme_fg_color, 0.28);
 }
 .burp-menu-btn {
-    padding: 1px 6px;
-    min-height: 18px;
+    padding: 2px 6px;
+    min-height: 20px;
     min-width: 0;
 }
 headerbar.gem-slim-header {
@@ -227,6 +441,182 @@ headerbar.gem-slim-header .logo-shuffle-btn {
     min-height: 20px;
 }
 """
+
+
+_PILL_ACCENT_RGB: dict[str, tuple[float, float, float]] = {
+    "blue": (0.231, 0.510, 0.965),     # #3b82f6
+    "pink": (0.878, 0.306, 0.624),     # #e04e9f (calm Baobab magenta-pink)
+    "green": (0.247, 0.725, 0.314),    # #3fb950
+    "amber": (0.855, 0.647, 0.149),    # #daa526
+    "red": (0.910, 0.318, 0.286),      # #e85149
+    "purple": (0.659, 0.333, 0.969),   # #a855f7
+    "slate": (0.451, 0.510, 0.588),    # #738296
+}
+
+
+def _rounded_rect(cr: Any, x: float, y: float, w: float, h: float, r: float) -> None:
+    r = max(0.0, min(r, w / 2.0, h / 2.0))
+    cr.new_sub_path()
+    cr.arc(x + w - r, y + r, r, -math.pi / 2.0, 0.0)
+    cr.arc(x + w - r, y + h - r, r, 0.0, math.pi / 2.0)
+    cr.arc(x + r, y + h - r, r, math.pi / 2.0, math.pi)
+    cr.arc(x + r, y + r, r, math.pi, 1.5 * math.pi)
+    cr.close_path()
+
+
+class BaobabPillRenderer(Gtk.CellRenderer):
+    """Ubuntu Disk Usage Analyzer (Baobab)-style rounded percentage pill bar rendered in Cairo."""
+
+    __gproperties__ = {
+        "percent": (float, "Percent", "Fill percent 0..100 (<0 hides pill)", -1.0, 100.0, -1.0, GObject.ParamFlags.READWRITE),
+        "accent": (str, "Accent", "Color key (blue, pink, green, amber, red, purple, slate)", "blue", GObject.ParamFlags.READWRITE),
+        "label": (str, "Label", "Optional override text inside pill", "", GObject.ParamFlags.READWRITE),
+    }
+
+    def __init__(self, *, default_accent: str = "blue", pill_width: int = 58, pill_height: int = 19) -> None:
+        super().__init__()
+        self._percent: float = -1.0
+        self._accent: str = default_accent
+        self._label: str = ""
+        self._pill_w = int(pill_width)
+        self._pill_h = int(pill_height)
+        self.set_property("ypad", 6)
+        self.set_property("xpad", 4)
+
+    def do_get_property(self, prop: Any) -> Any:
+        if prop.name == "percent":
+            return self._percent
+        if prop.name == "accent":
+            return self._accent
+        if prop.name == "label":
+            return self._label
+        raise AttributeError(f"Unknown property {prop.name}")
+
+    def do_set_property(self, prop: Any, value: Any) -> None:
+        if prop.name == "percent":
+            self._percent = float(value)
+        elif prop.name == "accent":
+            self._accent = str(value or "blue")
+        elif prop.name == "label":
+            self._label = str(value or "")
+        else:
+            raise AttributeError(f"Unknown property {prop.name}")
+
+    def do_get_size(self, _widget: Gtk.Widget, _cell_area: Any) -> tuple[int, int, int, int]:
+        xpad = int(self.get_property("xpad"))
+        ypad = int(self.get_property("ypad"))
+        return 0, 0, self._pill_w + xpad * 2, self._pill_h + ypad * 2
+
+    def do_render(self, cr: Any, widget: Gtk.Widget, _bg_area: Any, cell_area: Any, _flags: Any) -> None:
+        pct = self._percent
+        if pct < 0.0 and not self._label:
+            return
+        pct_clamped = max(0.0, min(100.0, pct))
+        pw = min(self._pill_w, max(36, cell_area.width - 4))
+        ph = min(self._pill_h, max(15, cell_area.height - 6))
+        x = float(cell_area.x + 2)
+        y = float(cell_area.y + (cell_area.height - ph) / 2.0)
+        radius = 5.0
+
+        sc = widget.get_style_context()
+        ok_fg, fg_c = sc.lookup_color("theme_fg_color")
+        fg_rgb = (fg_c.red, fg_c.green, fg_c.blue) if ok_fg else (0.90, 0.90, 0.92)
+        is_dark = (0.299 * fg_rgb[0] + 0.587 * fg_rgb[1] + 0.114 * fg_rgb[2]) > 0.5
+
+        cr.save()
+        # Capsule track
+        _rounded_rect(cr, x, y, pw, ph, radius)
+        if is_dark:
+            cr.set_source_rgba(1.0, 1.0, 1.0, 0.09)
+        else:
+            cr.set_source_rgba(0.0, 0.0, 0.0, 0.08)
+        cr.fill_preserve()
+        cr.set_source_rgba(fg_rgb[0], fg_rgb[1], fg_rgb[2], 0.16)
+        cr.set_line_width(1.0)
+        cr.stroke()
+
+        # Clipped progress fill inside rounded capsule
+        if pct_clamped > 0.0:
+            cr.save()
+            _rounded_rect(cr, x, y, pw, ph, radius)
+            cr.clip()
+            fill_w = max(3.0, pw * (pct_clamped / 100.0))
+            r, g, b = _PILL_ACCENT_RGB.get(self._accent, _PILL_ACCENT_RGB["blue"])
+            cr.set_source_rgba(r, g, b, 0.92)
+            _rounded_rect(cr, x, y, fill_w, ph, min(radius, fill_w / 2.0))
+            cr.fill()
+            cr.restore()
+
+        # Crisp centered/right-aligned text inside pill
+        txt = self._label if self._label else (f"{pct_clamped:.1f}%" if pct_clamped < 99.95 else "100%")
+        layout = PangoCairo.create_layout(cr)
+        fd = sc.get_font(Gtk.StateFlags.NORMAL).copy()
+        cur_sz = fd.get_size()
+        if cur_sz > 0:
+            fd.set_size(max(int(7.8 * Pango.SCALE), int(cur_sz * 0.84)))
+        fd.set_weight(Pango.Weight.SEMIBOLD)
+        layout.set_font_description(fd)
+        layout.set_text(txt, -1)
+        tw, th = layout.get_pixel_size()
+        tx = x + max(3.0, (pw - tw) / 2.0)
+        ty = y + max(0.0, (ph - th) / 2.0)
+        if pct_clamped >= 48.0:
+            cr.set_source_rgba(1.0, 1.0, 1.0, 0.96)
+        else:
+            cr.set_source_rgba(fg_rgb[0], fg_rgb[1], fg_rgb[2], 0.88)
+        cr.move_to(tx, ty)
+        PangoCairo.show_layout(cr, layout)
+        cr.restore()
+
+
+def format_relative_age(ts_str: str | None) -> str:
+    """Format an ISO timestamp or session ID prefix into calm Baobab-style labels (Today, 1 day, HH:MM)."""
+    s = str(ts_str or "").strip()
+    if not s:
+        return ""
+    now = datetime.datetime.now(datetime.timezone.utc)
+    dt: datetime.datetime | None = None
+    # Session ID style: 20261225T165352Z-...
+    m_sid = re.match(r"^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z", s)
+    if m_sid:
+        try:
+            y, mo, d, hh, mm, ss = (int(x) for x in m_sid.groups())
+            dt = datetime.datetime(y, mo, d, hh, mm, ss, tzinfo=datetime.timezone.utc)
+        except ValueError:
+            dt = None
+    if dt is None:
+        try:
+            iso = s[:-1] + "+00:00" if s.endswith("Z") else s
+            dt = datetime.datetime.fromisoformat(iso)
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=datetime.timezone.utc)
+        except ValueError:
+            return s[:10]
+    days = (now.date() - dt.date()).days
+    if days <= 0:
+        return "Today"
+    if days == 1:
+        return "1 day"
+    if days < 30:
+        return f"{days} days"
+    months = max(1, days // 30)
+    return "1 month" if months == 1 else f"{months} months"
+
+
+def format_short_time(ts_str: str | None) -> str:
+    """Return HH:MM for an event timestamp or empty string."""
+    s = str(ts_str or "").strip()
+    m = re.search(r"T(\d{2}:\d{2})", s)
+    return m.group(1) if m else ""
+
+
+def format_bytes_human(n_bytes: int) -> str:
+    v = float(max(0, int(n_bytes)))
+    for unit in ("B", "kB", "MB", "GB"):
+        if v < 1024.0 or unit == "GB":
+            return f"{v:.0f} {unit}" if unit == "B" else f"{v:.1f} {unit}"
+        v /= 1024.0
+    return f"{v:.1f} GB"
 
 
 _FLOAT_RE = re.compile(r"-?\d+(?:\.\d+)?")
@@ -290,7 +680,7 @@ def _make_sort_func(kind: str) -> Callable[[Gtk.TreeModel, Gtk.TreeIter, Gtk.Tre
 
 
 class BurpColumnSorter:
-    """Burp Suite-style 3-state column sorter (Asc -> Desc -> Unsorted) + drag-reorderable columns.
+    """3-state column sorter (Asc -> Desc -> Unsorted) + drag-reorderable columns.
 
     When unsorted, attaches the raw base model directly to the TreeView (O(1) live streaming).
     When sorted, wraps the active base model in Gtk.TreeModelSort with numeric-aware comparators.
@@ -362,7 +752,7 @@ class BurpColumnSorter:
 
 
 class FlatTabStrip(Gtk.Box):
-    """Burp Suite-style flat underline tab strip bound to a Gtk.Stack."""
+    """Clean flat 2px underline tab strip bound to a Gtk.Stack."""
 
     def __init__(self, stack: Gtk.Stack, *, accent: str = "blue", trailing: Sequence[Gtk.Widget] = ()) -> None:
         super().__init__(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
@@ -425,17 +815,18 @@ class FlatTabStrip(Gtk.Box):
 
 
 class CollapsibleFilterBar(Gtk.Box):
-    """Single-line Burp HTTP History filter banner that expands on click."""
+    """Flat single-line filter strip that smoothly expands a clean drawer on click."""
 
     def __init__(self, initial_summary: str = "Filter: Showing all items") -> None:
-        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         banner = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         banner.get_style_context().add_class("burp-filter-banner")
 
         self.toggle_btn = Gtk.ToggleButton()
+        self.toggle_btn.set_can_focus(False)
         self.toggle_btn.get_style_context().add_class("flat-banner-btn")
         self.toggle_btn.set_relief(Gtk.ReliefStyle.NONE)
-        self._lbl = Gtk.Label(label=f"> {initial_summary}", xalign=0)
+        self._lbl = Gtk.Label(label=f"\u203a  {initial_summary}", xalign=0)
         self._lbl.set_ellipsize(Pango.EllipsizeMode.END)
         self.toggle_btn.add(self._lbl)
         self.toggle_btn.connect("toggled", self._on_toggled)
@@ -457,8 +848,8 @@ class CollapsibleFilterBar(Gtk.Box):
 
     def set_summary(self, text: str) -> None:
         self._summary_text = text
-        arrow = "v" if self.toggle_btn.get_active() else ">"
-        self._lbl.set_text(f"{arrow} {text}")
+        arrow = "\u2304" if self.toggle_btn.get_active() else "\u203a"
+        self._lbl.set_text(f"{arrow}  {text}")
 
     def set_expanded(self, expanded: bool) -> None:
         self.toggle_btn.set_active(bool(expanded))
@@ -466,12 +857,12 @@ class CollapsibleFilterBar(Gtk.Box):
     def _on_toggled(self, btn: Gtk.ToggleButton) -> None:
         on = btn.get_active()
         self.revealer.set_reveal_child(on)
-        arrow = "v" if on else ">"
-        self._lbl.set_text(f"{arrow} {self._summary_text}")
+        arrow = "\u2304" if on else "\u203a"
+        self._lbl.set_text(f"{arrow}  {self._summary_text}")
 
 
 class AccordionInspector(Gtk.ScrolledWindow):
-    """Dual-layer Burp-style Inspector: Layer 1 Plain-English Summary above Layer 2 Ground-Truth cards."""
+    """Dual-layer Inspector: Layer 1 Plain-English Summary above Layer 2 Ground-Truth cards."""
 
     def __init__(self, *, side: str = "pink") -> None:
         super().__init__()
@@ -485,11 +876,11 @@ class AccordionInspector(Gtk.ScrolledWindow):
         self.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
         self.set_min_content_width(0)
         self.set_min_content_height(110)
-        self._box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
-        self._box.set_border_width(4)
+        self._box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        self._box.set_border_width(6)
         self.add(self._box)
         self._expanded_memory: dict[str, bool] = {}
-        self.set_empty("Select any row above to inspect its structured fields.")
+        self.set_empty("Select any row above to inspect its plain-English summary and raw receipt.")
 
     def _clear(self) -> None:
         for ch in list(self._box.get_children()):
@@ -537,7 +928,7 @@ class AccordionInspector(Gtk.ScrolledWindow):
         zoe_explanation: str | None = None,
     ) -> None:
         if not ev:
-            self.set_empty("Select any row above to inspect its structured fields.")
+            self.set_empty("Select any row above to inspect its plain-English summary and raw receipt.")
             return
         self._last_ev = ev
         self._last_autopsy = autopsy_info
@@ -565,13 +956,12 @@ class AccordionInspector(Gtk.ScrolledWindow):
         sections = extract_inspector_sections(ev, side=self.side, autopsy_info=autopsy_info)
         simplex_rows = extract_simplex_bars(ev)
 
-        # Render first section, then Simplex bars (if present on Pink or Blue), then remaining sections.
         for idx, sec in enumerate(sections):
             self._add_kv_card(sec["title"], sec["rows"], default_expanded=bool(sec["expanded"]))
             if idx == 0 and simplex_rows:
                 tau = float(ev.get("tau", 0.12))
                 a_tau = ev.get("a_tau")
-                title = f"Simplex Distribution (A_tau={a_tau}, tau={tau:.2f})" if a_tau is not None else "Simplex Distribution"
+                title = f"Answer Probabilities (A_tau={a_tau}, tau={tau:.2f})" if a_tau is not None else "Answer Probabilities"
                 self._add_simplex_card(title, simplex_rows, default_expanded=True)
         self._box.show_all()
 
@@ -591,12 +981,12 @@ class AccordionInspector(Gtk.ScrolledWindow):
         cls = "burp-plain-card-blue" if self.side == "blue" else "burp-plain-card-pink"
         card.get_style_context().add_class(cls)
 
-        exp = Gtk.Expander(label="Plain-English Summary (0-Token Layer 1)")
+        exp = Gtk.Expander(label="Plain-English Summary")
         mkey = "Plain-English Summary"
         exp.set_expanded(self._expanded_memory.get(mkey, True))
         exp.connect("notify::expanded", lambda e, _p, k=mkey: self._expanded_memory.__setitem__(k, e.get_expanded()))
 
-        body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=5)
         body.set_margin_top(4)
         body.set_margin_start(4)
         body.set_margin_end(6)
@@ -623,7 +1013,7 @@ class AccordionInspector(Gtk.ScrolledWindow):
         top_row.pack_start(hl, True, True, 0)
         body.pack_start(top_row, False, False, 0)
 
-        grid = Gtk.Grid(row_spacing=3, column_spacing=10)
+        grid = Gtk.Grid(row_spacing=4, column_spacing=10)
         grid.set_margin_top(2)
         rows = (
             ("What happened", str(summary.get("what_happened", ""))),
@@ -673,14 +1063,14 @@ class AccordionInspector(Gtk.ScrolledWindow):
         exp.set_expanded(self._expanded_memory.get(mkey, default_expanded))
         exp.connect("notify::expanded", lambda e, _p, k=mkey: self._expanded_memory.__setitem__(k, e.get_expanded()))
 
-        grid = Gtk.Grid(row_spacing=2, column_spacing=10)
-        grid.set_margin_top(3)
+        grid = Gtk.Grid(row_spacing=3, column_spacing=10)
+        grid.set_margin_top(4)
         grid.set_margin_start(4)
         grid.set_margin_end(6)
         for r_i, (k, v) in enumerate(rows):
             kl = Gtk.Label(label=str(k), xalign=0, yalign=0)
             kl.get_style_context().add_class("burp-kv-key")
-            kl.set_size_request(88, -1)
+            kl.set_size_request(92, -1)
             vl = Gtk.Label(label=str(v), xalign=0, yalign=0)
             vl.get_style_context().add_class("burp-kv-val")
             vl.set_selectable(True)
@@ -697,17 +1087,17 @@ class AccordionInspector(Gtk.ScrolledWindow):
         card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
         card.get_style_context().add_class("burp-card")
         exp = Gtk.Expander(label=title)
-        mkey = "Simplex Distribution"
+        mkey = "Answer Probabilities"
         exp.set_expanded(self._expanded_memory.get(mkey, default_expanded))
         exp.connect("notify::expanded", lambda e, _p, k=mkey: self._expanded_memory.__setitem__(k, e.get_expanded()))
 
-        grid = Gtk.Grid(row_spacing=3, column_spacing=8)
+        grid = Gtk.Grid(row_spacing=4, column_spacing=8)
         grid.set_margin_top(4)
         grid.set_margin_start(4)
         for r_i, item in enumerate(bars[:10]):
             opt = Gtk.Label(label=str(item["option"]), xalign=0)
             opt.set_width_chars(3)
-            pct = Gtk.Label(label=f"{float(item['prob']):.3f}", xalign=1)
+            pct = Gtk.Label(label=f"{float(item['prob']) * 100.0:.1f}%", xalign=1)
             pct.set_width_chars(6)
             pct.set_selectable(True)
             pb = Gtk.ProgressBar()
@@ -742,38 +1132,42 @@ class AccordionInspector(Gtk.ScrolledWindow):
 
 
 class ComparerDiffTable(Gtk.Box):
-    """Burp Comparer-style side-by-side arm/model diff view for one item_id."""
+    """Baobab-styled side-by-side arm/model diff view for one item_id."""
 
     def __init__(self, *, on_row_activated: Callable[[int], None] | None = None) -> None:
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         self._on_row_activated = on_row_activated
-        self.header_lbl = Gtk.Label(label="Select a probed item to compare all arms side-by-side.", xalign=0)
+        self.header_lbl = Gtk.Label(label="Select a probed item to compare all models side-by-side.", xalign=0)
         self.header_lbl.get_style_context().add_class("burp-kv-key")
         self.header_lbl.set_ellipsize(Pango.EllipsizeMode.END)
-        self.header_lbl.set_margin_start(4)
-        self.header_lbl.set_margin_top(2)
+        self.header_lbl.set_margin_start(6)
+        self.header_lbl.set_margin_top(4)
         self.pack_start(self.header_lbl, False, False, 0)
 
         # 0:arm, 1:pred, 2:gold, 3:res, 4:a_tau, 5:phi4, 6:action, 7:simplex, 8:fg_hex, 9:seq
         self.store = Gtk.ListStore(str, str, str, str, str, str, str, str, str, int)
         self.tree = Gtk.TreeView(model=self.store)
+        self.tree.get_style_context().add_class("baobab-tree")
         self.tree.set_fixed_height_mode(True)
-        self.tree.set_grid_lines(Gtk.TreeViewGridLines.HORIZONTAL)
+        self.tree.set_grid_lines(Gtk.TreeViewGridLines.NONE)
         cols = (
-            ("Arm", 118, True, "text"),
-            ("Pred", 42, False, "text"),
-            ("G", 26, False, "text"),
-            ("Res", 40, False, "text"),
-            ("A\u03c4", 30, False, "float"),
-            ("\u03a64", 44, False, "float"),
-            ("Action", 72, False, "text"),
-            ("Simplex", 104, False, "text"),
+            ("Model", 122, True, "text", 0.0),
+            ("Pred", 44, False, "text", 1.0),
+            ("Gold", 34, False, "text", 1.0),
+            ("Result", 48, False, "text", 1.0),
+            ("A\u03c4", 34, False, "float", 1.0),
+            ("\u03a64", 48, False, "float", 1.0),
+            ("Gate", 70, False, "text", 1.0),
+            ("Top Probs", 104, False, "text", 0.0),
         )
         sort_specs: list[tuple[Gtk.TreeViewColumn, int, str]] = []
-        for idx, (name, width, expand, kind) in enumerate(cols):
+        for idx, (name, width, expand, kind, xalign) in enumerate(cols):
             rend = Gtk.CellRendererText()
             rend.set_property("ellipsize", Pango.EllipsizeMode.END)
+            rend.set_property("ypad", 5)
+            rend.set_property("xalign", xalign)
             col = Gtk.TreeViewColumn(name, rend, text=idx)
+            col.set_alignment(xalign)
             if idx == 3:
                 col.add_attribute(rend, "foreground", 8)
             col.set_sizing(Gtk.TreeViewColumnSizing.FIXED)
@@ -813,11 +1207,11 @@ class ComparerDiffTable(Gtk.Box):
         self.store.clear()
         if not rows:
             self.header_lbl.set_text(
-                f"Item {item_id}: single event (no cross-arm comparison yet)." if item_id else "Select a probed item to compare arms."
+                f"Item {item_id}: single event (no multi-model comparison yet)." if item_id else "Select a probed item to compare models."
             )
             return
         pat = f" [{autopsy_info.get('pattern')}]" if autopsy_info and autopsy_info.get("found") else ""
-        self.header_lbl.set_text(f"{item_id}{pat}  ({len(rows)} arms/models)")
+        self.header_lbl.set_text(f"{item_id}{pat}  ({len(rows)} models)")
         for r in rows:
             if r.get("metric_kind") == "self_yes":
                 res = "YES" if r.get("correct") is True else ("NO" if r.get("correct") is False else "-")
@@ -851,34 +1245,40 @@ class ComparerDiffTable(Gtk.Box):
 
 
 class BurpSummaryCards(Gtk.ScrolledWindow):
-    """Burp Dashboard-style elevation cards showing live arm scoreboard + session provenance."""
+    """Ubuntu Settings & Baobab-style Summary tab: Session Overview, Scoreboard, and Past Sessions."""
 
-    def __init__(self) -> None:
+    def __init__(
+        self,
+        *,
+        on_refresh_sessions: Callable[[], None] | None = None,
+        on_replay_selected: Callable[[], None] | None = None,
+    ) -> None:
         super().__init__()
         self.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
         self.set_min_content_width(0)
-        outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
         outer.set_border_width(6)
         self.add(outer)
 
-        # Card 1: Session Configuration & Health (like Burp Dashboard right top card)
-        c1 = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
-        c1.get_style_context().add_class("burp-card")
-        h1 = Gtk.Label(label="Session Provenance & Integrity", xalign=0)
-        h1.set_markup("<b>Session Provenance &amp; Integrity</b>")
+        # Card 1: Session Overview & Integrity
+        c1 = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        c1.get_style_context().add_class("ubuntu-guide-card-blue")
+        h1 = Gtk.Label(xalign=0)
+        h1.set_markup("<b>Active Session</b>")
+        h1.get_style_context().add_class("ubuntu-pref-heading")
         c1.pack_start(h1, False, False, 0)
         self._meta_grid = Gtk.Grid(row_spacing=4, column_spacing=12)
         self._meta_labels: dict[str, Gtk.Label] = {}
         for r_i, (k, label) in enumerate((
-            ("session", "Session ID"),
-            ("events", "Total Events"),
-            ("chain", "SHA-384 Ledger"),
+            ("session", "Session"),
+            ("events", "Events"),
+            ("chain", "SHA-384 Seal"),
             ("flips", "Disagreements"),
-            ("last", "Last Item"),
+            ("last", "Latest Item"),
         )):
             kl = Gtk.Label(label=label, xalign=0)
             kl.get_style_context().add_class("burp-kv-key")
-            kl.set_size_request(116, -1)
+            kl.set_size_request(104, -1)
             vl = Gtk.Label(label="-", xalign=0)
             vl.set_selectable(True)
             vl.set_ellipsize(Pango.EllipsizeMode.END)
@@ -889,40 +1289,133 @@ class BurpSummaryCards(Gtk.ScrolledWindow):
         c1.pack_start(self._meta_grid, False, False, 2)
         outer.pack_start(c1, False, False, 0)
 
-        # Card 2: Live Per-Arm Scoreboard (like Burp Dashboard middle table card)
-        c2 = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
-        c2.get_style_context().add_class("burp-card")
+        # Card 2: Live Model Scoreboard (with Baobab Blue pills)
+        c2 = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        c2.get_style_context().add_class("ubuntu-guide-card-blue")
         h2 = Gtk.Label(xalign=0)
-        h2.set_markup("<b>Live Per-Arm Scoreboard</b>")
+        h2.set_markup("<b>Model Scoreboard</b>")
+        h2.get_style_context().add_class("ubuntu-pref-heading")
         c2.pack_start(h2, False, False, 0)
-        # arm, n, score, abst, mean_a, mean_phi4
-        self.arm_store = Gtk.ListStore(str, int, str, int, str, str)
+        # 0:arm, 1:n, 2:score, 3:abst, 4:mean_a, 5:mean_phi4, 6:pill_pct
+        self.arm_store = Gtk.ListStore(str, int, str, int, str, str, float)
         self.arm_tree = Gtk.TreeView(model=self.arm_store)
-        self.arm_tree.set_grid_lines(Gtk.TreeViewGridLines.HORIZONTAL)
+        self.arm_tree.get_style_context().add_class("baobab-tree")
+        self.arm_tree.set_grid_lines(Gtk.TreeViewGridLines.NONE)
         arm_specs: list[tuple[Gtk.TreeViewColumn, int, str]] = []
-        for idx, (name, width, expand, kind) in enumerate((
-            ("Arm / Model", 124, True, "text"),
-            ("N", 34, False, "int"),
-            ("Score", 84, False, "score"),
-            ("Abst", 34, False, "int"),
-            ("A\u03c4", 38, False, "float"),
-            ("\u03a64", 44, False, "float"),
-        )):
+
+        c_arm = Gtk.TreeViewColumn("Model")
+        c_arm.set_sizing(Gtk.TreeViewColumnSizing.FIXED)
+        c_arm.set_fixed_width(134)
+        c_arm.set_expand(True)
+        c_arm.set_resizable(True)
+        r_pill = BaobabPillRenderer(default_accent="blue", pill_width=52, pill_height=18)
+        r_name = Gtk.CellRendererText()
+        r_name.set_property("ellipsize", Pango.EllipsizeMode.END)
+        r_name.set_property("ypad", 6)
+        c_arm.pack_start(r_pill, False)
+        c_arm.pack_start(r_name, True)
+        c_arm.add_attribute(r_pill, "percent", 6)
+        c_arm.add_attribute(r_name, "text", 0)
+        self.arm_tree.append_column(c_arm)
+        arm_specs.append((c_arm, 0, "text"))
+
+        for idx, (name, width, kind) in (
+            (1, ("N", 34, "int")),
+            (2, ("Score", 84, "score")),
+            (3, ("Abst", 38, "int")),
+            (4, ("A\u03c4", 44, "float")),
+            (5, ("\u03a64", 54, "float")),
+        ):
             rend = Gtk.CellRendererText()
             rend.set_property("ellipsize", Pango.EllipsizeMode.END)
+            rend.set_property("ypad", 6)
+            rend.set_property("xalign", 1.0)
             col = Gtk.TreeViewColumn(name, rend, text=idx)
+            col.set_alignment(1.0)
             col.set_sizing(Gtk.TreeViewColumnSizing.FIXED)
             col.set_fixed_width(width)
-            col.set_expand(expand)
             col.set_resizable(True)
             self.arm_tree.append_column(col)
             arm_specs.append((col, idx, kind))
         self.arm_sorter = BurpColumnSorter(self.arm_tree, arm_specs, base_model_provider=lambda: self.arm_store)
         asc = Gtk.ScrolledWindow()
-        asc.set_min_content_height(180)
+        asc.set_min_content_height(145)
         asc.add(self.arm_tree)
         c2.pack_start(asc, True, True, 0)
-        outer.pack_start(c2, True, True, 0)
+        outer.pack_start(c2, False, False, 0)
+
+        # Card 3: Past Sessions Archive (Baobab folder list, zero clipped file paths)
+        c3 = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        c3.get_style_context().add_class("ubuntu-guide-card-blue")
+        h3_row = Gtk.Box(spacing=6)
+        h3_lhs = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
+        h3 = Gtk.Label(xalign=0)
+        h3.set_markup("<b>Past Sessions</b>")
+        h3.get_style_context().add_class("ubuntu-pref-heading")
+        h3_sub = Gtk.Label(label="Double-click any saved run to replay it into History and Live.", xalign=0)
+        h3_sub.get_style_context().add_class("ubuntu-pref-sub")
+        h3_sub.set_ellipsize(Pango.EllipsizeMode.END)
+        h3_lhs.pack_start(h3, False, False, 0)
+        h3_lhs.pack_start(h3_sub, False, False, 0)
+        h3_row.pack_start(h3_lhs, True, True, 0)
+
+        b_ref = Gtk.Button(label="Refresh")
+        b_rep = Gtk.Button(label="Replay")
+        if on_refresh_sessions is not None:
+            b_ref.connect("clicked", lambda *_: on_refresh_sessions())
+        if on_replay_selected is not None:
+            b_rep.connect("clicked", lambda *_: on_replay_selected())
+        b_ref.set_valign(Gtk.Align.CENTER)
+        b_rep.set_valign(Gtk.Align.CENTER)
+        h3_row.pack_end(b_rep, False, False, 0)
+        h3_row.pack_end(b_ref, False, False, 0)
+        c3.pack_start(h3_row, False, False, 0)
+
+        # 0:session_id, 1:full_path (kept at index 1 for replay_selected!), 2:events(int),
+        # 3:size_str, 4:items_str, 5:age_str, 6:share_pct
+        self.sess_store = Gtk.ListStore(str, str, int, str, str, str, float)
+        self.sess_tree = Gtk.TreeView(model=self.sess_store)
+        self.sess_tree.get_style_context().add_class("baobab-tree")
+        self.sess_tree.set_grid_lines(Gtk.TreeViewGridLines.NONE)
+        if on_replay_selected is not None:
+            self.sess_tree.connect("row-activated", lambda *_a: on_replay_selected())
+
+        sc_name = Gtk.TreeViewColumn("Session")
+        sc_name.set_sizing(Gtk.TreeViewColumnSizing.FIXED)
+        sc_name.set_fixed_width(140)
+        sc_name.set_expand(True)
+        sc_name.set_resizable(True)
+        r_sp = BaobabPillRenderer(default_accent="blue", pill_width=52, pill_height=18)
+        r_sn = Gtk.CellRendererText()
+        r_sn.set_property("ellipsize", Pango.EllipsizeMode.END)
+        r_sn.set_property("ypad", 6)
+        sc_name.pack_start(r_sp, False)
+        sc_name.pack_start(r_sn, True)
+        sc_name.add_attribute(r_sp, "percent", 6)
+        sc_name.add_attribute(r_sn, "text", 0)
+        self.sess_tree.append_column(sc_name)
+
+        for col_idx, col_title, width in (
+            (3, "Size", 70),
+            (4, "Contents", 86),
+            (5, "Modified", 64),
+        ):
+            rt = Gtk.CellRendererText()
+            rt.set_property("ypad", 6)
+            rt.set_property("xalign", 1.0)
+            rt.set_property("ellipsize", Pango.EllipsizeMode.END)
+            col = Gtk.TreeViewColumn(col_title, rt, text=col_idx)
+            col.set_alignment(1.0)
+            col.set_sizing(Gtk.TreeViewColumnSizing.FIXED)
+            col.set_fixed_width(width)
+            col.set_resizable(True)
+            self.sess_tree.append_column(col)
+
+        ssc = Gtk.ScrolledWindow()
+        ssc.set_min_content_height(190)
+        ssc.add(self.sess_tree)
+        c3.pack_start(ssc, True, True, 0)
+        outer.pack_start(c3, True, True, 0)
 
     def refresh(
         self,
@@ -935,7 +1428,7 @@ class BurpSummaryCards(Gtk.ScrolledWindow):
         last_item: str,
     ) -> None:
         self._meta_labels["session"].set_text(session_id)
-        self._meta_labels["events"].set_text(str(total_events))
+        self._meta_labels["events"].set_text(f"{total_events:,} items")
         self._meta_labels["chain"].set_text("VERIFIED OK" if chain_ok else "BROKEN")
         self._meta_labels["flips"].set_text(f"{flip_count} flipped items")
         self._meta_labels["last"].set_text(last_item or "-")
@@ -944,10 +1437,14 @@ class BurpSummaryCards(Gtk.ScrolledWindow):
         for s in arms:
             if s["graded"] > 0 and s["metric_kind"] == "self_yes":
                 score = f"YES {s['correct']}/{s['graded']} ({s['self_yes_pct']:.0f}%)"
+                pct = float(s["self_yes_pct"])
             elif s["graded"] > 0:
                 score = f"{s['correct']}/{s['graded']} ({s['accuracy_pct']:.0f}%)"
+                pct = float(s["accuracy_pct"])
             else:
                 score = "-"
+                p4 = s.get("mean_phi4")
+                pct = float(p4) * 100.0 if isinstance(p4, (int, float)) else -1.0
             a_s = f"{s['mean_a_tau']:.2f}" if s.get("mean_a_tau") is not None else "-"
             p_s = f"{s['mean_phi4']:.3f}" if s.get("mean_phi4") is not None else "-"
             self.arm_store.append([
@@ -957,4 +1454,5 @@ class BurpSummaryCards(Gtk.ScrolledWindow):
                 int(s["abstained"]),
                 a_s,
                 p_s,
+                pct,
             ])
