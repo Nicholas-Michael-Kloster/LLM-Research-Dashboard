@@ -921,13 +921,29 @@ class CausticWindow(Gtk.ApplicationWindow):
             sc.remove_class("burp-verdict-warn")
         self.bp_intercept_drawer["set_enabled"](on)
 
-    def open_browser_window(self, initial_url: str | None = None) -> Any:
+    def open_browser_window(self, initial_url: str | None = None, *, force_new: bool = False) -> Any:
         """Open GEM's isolated WebKit2GTK browser wired directly into $GEM_SESSION."""
         if not webkit2_available():
             self._set_research_status("WebKit2GTK (gir1.2-webkit2-4.1) is not available on this host.")
             return None
-        url = initial_url or (f"http://127.0.0.1:{self.gateway.port}/health" if self.gateway else "http://127.0.0.1:8770/")
-        bw = open_gem_browser(self.session, initial_url=url, parent=self)
+        # Reuse and focus an existing live GEM Browser window unless caller asks for a new window
+        self._gem_browser_windows = [w for w in self._gem_browser_windows if w is not None and w.get_visible()]
+        if self._gem_browser_windows and not force_new:
+            bw = self._gem_browser_windows[-1]
+            if initial_url and hasattr(bw, "open_tab"):
+                bw.open_tab(initial_url)
+            bw.present()
+            return bw
+        url = initial_url or "gem://home"
+        bw = open_gem_browser(
+            self.session,
+            initial_url=url,
+            parent=self,
+            on_event=lambda _ev: GLib.idle_add(self._poll_events),
+            ensure_gateway=self._ensure_bp_gateway,
+            on_send_to_repeater=lambda ev: GLib.idle_add(self.send_event_to_repeater, ev),
+        )
+        bw.connect("destroy", lambda w: self._gem_browser_windows.remove(w) if w in self._gem_browser_windows else None)
         self._gem_browser_windows.append(bw)
         return bw
 

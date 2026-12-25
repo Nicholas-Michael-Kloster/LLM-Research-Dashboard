@@ -20,7 +20,14 @@ from caustic.burp_engines import (
 from caustic.burp_inspector import choose_desire_path_view
 from caustic.events import CausticSession
 from caustic.gateway import CausticGatewayServer, InterceptQueue, preflight_inspect_chat_request
-from caustic.gem_browser import scan_dom_for_prompt_taint
+from caustic.gem_browser import (
+    GEM_HOME_URI,
+    build_gem_error_html,
+    build_gem_home_html,
+    normalize_browser_input,
+    probe_local_endpoints,
+    scan_dom_for_prompt_taint,
+)
 
 
 class TestBurpFunctionalEngines(unittest.TestCase):
@@ -137,6 +144,29 @@ class TestBurpFunctionalEngines(unittest.TestCase):
         # Verify garak binary check never throws
         _ = detect_garak_binary()
 
+    def test_gem_browser_url_normalization_and_home_html(self) -> None:
+        self.assertEqual(normalize_browser_input(""), GEM_HOME_URI)
+        self.assertEqual(normalize_browser_input("gem://home"), GEM_HOME_URI)
+        self.assertEqual(normalize_browser_input("localhost:11434/api/tags"), "http://localhost:11434/api/tags")
+        self.assertEqual(normalize_browser_input("127.0.0.1:8080/xray"), "http://127.0.0.1:8080/xray")
+        self.assertEqual(normalize_browser_input("nuclide-research.com"), "https://nuclide-research.com")
+        self.assertEqual(normalize_browser_input("https://huggingface.co/models"), "https://huggingface.co/models")
+        self.assertEqual(normalize_browser_input("nvidia garak docs"), "https://duckduckgo.com/?q=nvidia+garak+docs")
+        self.assertEqual(normalize_browser_input("mamba2"), "https://duckduckgo.com/?q=mamba2")
+
+        svcs = probe_local_endpoints(8790)
+        self.assertGreaterEqual(len(svcs), 5)
+        home_html = build_gem_home_html("sess-test<1>", svcs, gateway_running=False)
+        self.assertIn("GEM Isolated Browser", home_html)
+        self.assertIn("sess-test&lt;1&gt;", home_html)
+        self.assertIn("http://gem.local/start-gateway", home_html)
+        self.assertNotIn("\u2014", home_html)
+
+        err_html = build_gem_error_html("http://127.0.0.1:9999/", "Connection refused")
+        self.assertIn("Connection Failed", err_html)
+        self.assertIn("http://gem.local/home", err_html)
+        self.assertNotIn("\u2014", err_html)
+
 
 @unittest.skipUnless(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"), "no display server")
 class TestBurpEnginesGtkIntegration(unittest.TestCase):
@@ -197,6 +227,19 @@ class TestBurpEnginesGtkIntegration(unittest.TestCase):
             win.bp_intercept_toggle.set_active(False)
             self.assertFalse(win.gateway.intercept_queue.enabled)
             self.assertFalse(win.bp_intercept_drawer["widget"].get_visible())
+
+            # Open Browser opens to gem://home (never dead :8770), supports multi-tab & reuse
+            bw = win.open_browser_window()
+            if bw is not None:
+                try:
+                    self.assertEqual(bw.url_entry.get_text(), GEM_HOME_URI)
+                    self.assertEqual(bw.notebook.get_n_pages(), 1)
+                    bw.open_tab(GEM_HOME_URI)
+                    self.assertEqual(bw.notebook.get_n_pages(), 2)
+                    # Second call reuses existing open browser window instead of spawning duplicates
+                    self.assertIs(win.open_browser_window(), bw)
+                finally:
+                    bw.destroy()
         finally:
             win.destroy()
             if old_cfg is None:
