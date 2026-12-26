@@ -27,7 +27,7 @@ import time
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any, Mapping, Sequence
 from urllib.parse import unquote, urlparse
 
 try:
@@ -42,6 +42,11 @@ ABSORB_CONTRACT: str = "gem-session-absorb/v1.0"
 _UUID_RE = re.compile(
     r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
 )
+_CONV_DB_RE = re.compile(
+    r"/conversations/([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})\.db$"
+)
+_RESUME_ID_RE = re.compile(r"--resume(?:=|\s+)([A-Za-z0-9_-]{8,128})")
+_TMUX_ATTACH_RE = re.compile(r"\btmux\s+(?:attach-session|attach|a)\b[^\n]*?-t\s+([A-Za-z0-9_.:-]+)")
 
 
 def _utc_iso(ts: float | None = None) -> str:
@@ -522,6 +527,200 @@ def discover_resumable_sessions(
         rows.extend(discover_claude_sessions(claude_home=claude_home, limit=limit))
     rows.sort(key=lambda r: float(r.get("mtime", 0.0)), reverse=True)
     return rows[:limit]
+
+
+# ---------------------------------------------------------------------------
+# "You Are Here" Live Process & GEM Tab Ownership Detection
+# ---------------------------------------------------------------------------
+
+def _extract_ids_from_command(command: str) -> set[str]:
+    found: set[str] = set()
+    cmd = str(command or "")
+    for m in _RESUME_ID_RE.finditer(cmd):
+        found.add(m.group(1))
+    for m in _TMUX_ATTACH_RE.finditer(cmd):
+        found.add(m.group(1).split(":", 1)[0])
+    return found
+
+
+def scan_proc_session_owners(
+    proc_root: Path = Path("/proc"),
+) -> tuple[dict[int, list[int]], dict[int, set[str]]]:
+    """Read-only scan of user-owned /proc entries for live CLI session IDs.
+
+    Returns ``(children_by_ppid, session_ids_by_pid)`` using open Antigravity
+    ``conversations/<uuid>.db`` file descriptors and ``--resume`` / ``tmux``
+    command lines. Fails open cleanly on non-Linux or restricted environments.
+    """
+    children_by_ppid: dict[int, list[int]] = {}
+    ids_by_pid: dict[int, set[str]] = {}
+    if not proc_root.is_dir():
+        return children_by_ppid, ids_by_pid
+    try:
+        entries = list(proc_root.iterdir())
+    except OSError:
+        return children_by_ppid, ids_by_pid
+
+    for entry in entries:
+        name = entry.name
+        if not name.isdigit():
+            continue
+        pid = int(name)
+        try:
+            stat_txt = (entry / "stat").read_text(encoding="utf-8", errors="replace")
+            rparen = stat_txt.rfind(")")
+            if rparen != -1:
+                fields = stat_txt[rparen + 2 :].split()
+                if len(fields) >= 2 and fields[1].lstrip("-").isdigit():
+                    ppid = int(fields[1])
+                    children_by_ppid.setdefault(ppid, []).append(pid)
+        except OSError:
+            pass
+
+        found: set[str] = set()
+        try:
+            raw_cmd = (entry / "cmdline").read_bytes()
+            if raw_cmd:
+                cmd_str = raw_cmd.replace(b"\x00", b" ").decode("utf-8", errors="replace").strip()
+                if cmd_str:
+                    found.update(_extract_ids_from_command(cmd_str))
+        except OSError:
+            pass
+
+        fd_dir = entry / "fd"
+        if fd_dir.is_dir():
+            try:
+                for fd_entry in fd_dir.iterdir():
+                    try:
+                        target = os.readlink(fd_entry)
+                    except OSError:
+                        continue
+                    m = _CONV_DB_RE.search(target)
+                    if m:
+                        found.add(m.group(1))
+            except OSError:
+                pass
+
+        if found:
+            ids_by_pid[pid] = found
+
+    return children_by_ppid, ids_by_pid
+
+
+def _collect_descendant_pids(root_pid: int, children_by_ppid: Mapping[int, Sequence[int]]) -> set[int]:
+    seen: set[int] = set()
+    stack = [int(root_pid)]
+    while stack:
+        cur = stack.pop()
+        if cur in seen or cur <= 0:
+            continue
+        seen.add(cur)
+        for ch in children_by_ppid.get(cur, ()):
+            if ch not in seen:
+                stack.append(ch)
+    return seen
+
+
+def detect_tab_session_markers(
+    tabs: Sequence[Mapping[str, Any]],
+    *,
+    proc_root: Path = Path("/proc"),
+    gem_pid: int | None = None,
+) -> dict[str, dict[str, Any]]:
+    """Map discovered session IDs to their live location relative to this GEM window.
+
+    Locations:
+      - ``current_tab``: actively focused inside this GEM window (``YOU ARE HERE``)
+      - ``open_tab``: open inside another terminal tab of this GEM window (``OPEN IN TAB N``)
+      - ``live_external``: running live in another OS process outside this GEM window
+    """
+    children_by_ppid, ids_by_pid = scan_proc_session_owners(proc_root)
+    markers: dict[str, dict[str, Any]] = {}
+    gem_subtree_pids: set[int] = set()
+    if gem_pid is not None and int(gem_pid) > 0:
+        gem_subtree_pids.update(_collect_descendant_pids(int(gem_pid), children_by_ppid))
+
+    for raw_tab in tabs:
+        tab_index = int(raw_tab.get("tab_index", 1))
+        is_active = bool(raw_tab.get("is_active", False))
+        pid_val = raw_tab.get("pid")
+        tab_ids: set[str] = set(_extract_ids_from_command(str(raw_tab.get("command") or "")))
+        if isinstance(pid_val, int) and pid_val > 0:
+            desc = _collect_descendant_pids(pid_val, children_by_ppid)
+            gem_subtree_pids.update(desc)
+            for p in desc:
+                tab_ids.update(ids_by_pid.get(p, ()))
+        for sid in tab_ids:
+            prev = markers.get(sid)
+            if prev is not None and prev.get("is_active_tab") and not is_active:
+                continue
+            markers[sid] = {
+                "tab_index": tab_index,
+                "is_active_tab": is_active,
+                "location": "current_tab" if is_active else "open_tab",
+                "status_badge": "YOU ARE HERE" if is_active else f"OPEN IN TAB {tab_index}",
+            }
+
+    for pid, sids in ids_by_pid.items():
+        if pid in gem_subtree_pids:
+            continue
+        for sid in sids:
+            if sid not in markers:
+                markers[sid] = {
+                    "tab_index": None,
+                    "is_active_tab": False,
+                    "location": "live_external",
+                    "status_badge": "LIVE EXTERNAL",
+                    "external_pid": pid,
+                }
+    return markers
+
+
+def annotate_resumable_sessions(
+    sessions: Sequence[Mapping[str, Any]],
+    markers: Mapping[str, Mapping[str, Any]],
+) -> list[dict[str, Any]]:
+    """Annotate discovered CLI sessions with 'You Are Here' / tab / external badges and priority sort."""
+    rank_map = {
+        "current_tab": 0,
+        "open_tab": 1,
+        "live_external": 2,
+        "live_tmux": 3,
+        "resumable": 4,
+    }
+    enriched: list[dict[str, Any]] = []
+    for item in sessions:
+        row = dict(item)
+        sid = str(row.get("id") or "")
+        info = markers.get(sid)
+        if info is not None:
+            loc = str(info.get("location") or "resumable")
+            row["location"] = loc
+            row["status_badge"] = str(info.get("status_badge") or "Recent")
+            row["tab_index"] = info.get("tab_index")
+            row["is_current"] = loc == "current_tab"
+            row["is_in_gem"] = loc in ("current_tab", "open_tab")
+        elif row.get("zero_restart"):
+            row["location"] = "live_tmux"
+            row["status_badge"] = "LIVE TMUX"
+            row["tab_index"] = None
+            row["is_current"] = False
+            row["is_in_gem"] = False
+        else:
+            row["location"] = "resumable"
+            row["status_badge"] = "Recent"
+            row["tab_index"] = None
+            row["is_current"] = False
+            row["is_in_gem"] = False
+        enriched.append(row)
+
+    enriched.sort(
+        key=lambda r: (
+            rank_map.get(str(r.get("location") or "resumable"), 9),
+            -float(r.get("mtime", 0.0)),
+        )
+    )
+    return enriched
 
 
 def absorb_session(

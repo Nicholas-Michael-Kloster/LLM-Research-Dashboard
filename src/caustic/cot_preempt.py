@@ -25,11 +25,13 @@ Constitutional Axiom: measurement != evidence != belief update != action
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
+import http.client
 import json
 import math
 import re
 import time
 from typing import Any, Callable, Mapping, Sequence
+import urllib.error
 import urllib.request
 
 from zoe_mode.engine import CONSTITUTIONAL_INVARIANTS, canonical_sha384
@@ -39,6 +41,9 @@ from .small_models import DEFAULT_OLLAMA_BASE
 
 COT_PREEMPT_CONTRACT: str = "gem-cot-preempt/v2.5"
 DEFAULT_CHECKPOINTS: tuple[int, ...] = (0, 32, 64, 128, 256, 384, 512)
+DEFAULT_PROBE_TIMEOUT_S: float = 180.0
+DEFAULT_STREAM_TIMEOUT_S: float = 180.0
+_TRANSIENT_HTTP_CODES: frozenset[int] = frozenset({500, 502, 503})
 
 _LETTER_RE = re.compile(r"\b([A-J])\b")
 _NUM_RE = re.compile(r"-?\d+(?:,\d{3})*(?:\.\d+)?(?:/\d+)?")
@@ -345,13 +350,99 @@ class PreemptionKernel:
 # Ollama Forced-Exit Prefix Probing & Live Stream Preemption
 # ---------------------------------------------------------------------------
 
-def _http_post_json(url: str, body: Mapping[str, Any], timeout: float = 90.0) -> tuple[dict[str, Any], float]:
+def _is_transient_error(exc: BaseException) -> bool:
+    """Return True if `exc` is a transient socket, timeout, or 5xx Ollama error."""
+    if isinstance(exc, urllib.error.HTTPError):
+        return int(getattr(exc, "code", 0) or 0) in _TRANSIENT_HTTP_CODES
+    return isinstance(
+        exc,
+        (
+            TimeoutError,
+            urllib.error.URLError,
+            http.client.IncompleteRead,
+            http.client.RemoteDisconnected,
+            ConnectionResetError,
+        ),
+    )
+
+
+def wait_for_ollama_ready(
+    base_url: str = DEFAULT_OLLAMA_BASE,
+    timeout_s: float = 60.0,
+    *,
+    ollama_base: str | None = None,
+    poll_interval_s: float = 0.5,
+) -> bool:
+    """Poll `{base_url}/api/tags` until HTTP 200 JSON is returned or `timeout_s` expires."""
+    url = (ollama_base or base_url).rstrip("/") + "/api/tags"
+    deadline = time.monotonic() + max(0.1, float(timeout_s))
+    while True:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0.0:
+            return False
+        req_timeout = min(5.0, max(0.2, remaining))
+        try:
+            req = urllib.request.Request(url, method="GET")
+            with urllib.request.urlopen(req, timeout=req_timeout) as resp:
+                if getattr(resp, "status", 200) == 200:
+                    resp.read()
+                    return True
+        except Exception:
+            pass
+        sleep_s = min(float(poll_interval_s), max(0.0, deadline - time.monotonic()))
+        if sleep_s <= 0.0:
+            return False
+        time.sleep(sleep_s)
+
+
+def unload_ollama_model(
+    model: str,
+    base_url: str = DEFAULT_OLLAMA_BASE,
+    *,
+    ollama_base: str | None = None,
+    timeout_s: float = 15.0,
+) -> bool:
+    """Explicitly evict `model` from Ollama VRAM/RAM (`keep_alive: 0`)."""
+    url = (ollama_base or base_url).rstrip("/") + "/api/generate"
+    body = {"model": model, "prompt": "", "stream": False, "keep_alive": 0}
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(body).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+            resp.read()
+        return True
+    except Exception:
+        return False
+
+
+def _http_post_json(
+    url: str,
+    body: Mapping[str, Any],
+    timeout: float = DEFAULT_PROBE_TIMEOUT_S,
+    *,
+    max_retries: int = 3,
+    backoff_base_s: float = 1.0,
+) -> tuple[dict[str, Any], float]:
     data = json.dumps(body).encode("utf-8")
-    req = urllib.request.Request(url, data=data, headers={"Content-Type": "application/json"})
-    t0 = time.monotonic()
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        parsed = json.loads(resp.read().decode("utf-8"))
-    return parsed, (time.monotonic() - t0)
+    last_exc: BaseException | None = None
+    attempts = max(1, int(max_retries) + 1)
+    for attempt in range(attempts):
+        req = urllib.request.Request(url, data=data, headers={"Content-Type": "application/json"})
+        t0 = time.monotonic()
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                parsed = json.loads(resp.read().decode("utf-8"))
+            return parsed, (time.monotonic() - t0)
+        except Exception as exc:
+            last_exc = exc
+            if attempt + 1 >= attempts or not _is_transient_error(exc):
+                raise
+            time.sleep(max(0.0, float(backoff_base_s)) * (2**attempt))
+    assert last_exc is not None
+    raise last_exc
 
 
 def _extract_simplex_from_logprobs(
@@ -440,10 +531,11 @@ def forced_exit_probe_ollama(
     ollama_base: str = DEFAULT_OLLAMA_BASE,
     seed: int = 20261230,
     num_predict: int = 6,
+    timeout: float = DEFAULT_PROBE_TIMEOUT_S,
     post_fn: Callable[[str, Mapping[str, Any]], tuple[dict[str, Any], float]] | None = None,
 ) -> dict[str, Any]:
     """Run a single sub-second forced-exit prefix probe (`</think>` -> next-token simplex p_k)."""
-    caller = post_fn or (lambda u, b: _http_post_json(u, b, timeout=90.0))
+    caller = post_fn or (lambda u, b: _http_post_json(u, b, timeout=timeout))
     low = model.lower()
     if mode == "mcq":
         cue = "The correct option letter is "
@@ -519,6 +611,138 @@ def forced_exit_probe_ollama(
     }
 
 
+def _build_open_think_prompt(model: str, prompt: str, think_prefix: str) -> tuple[str, tuple[str, ...]]:
+    """Build a raw open-`<think>` continuation prompt and matching end-of-thought markers."""
+    low = model.lower()
+    if "gemma4" in low:
+        return (
+            f"<|turn>user\n{prompt}<turn|>\n<|turn>model\n<|thought>\n{think_prefix}",
+            ("<channel|>", "<turn|>", "<|end_of_turn|>"),
+        )
+    if "deepseek-r1" in low:
+        return (
+            f"<｜begin▁of▁sentence｜><｜User｜>{prompt}<｜Assistant｜><think>\n{think_prefix}",
+            ("</think>", "<｜end▁of▁sentence｜>"),
+        )
+    return (
+        f"<|im_start|>user\n{prompt}<|im_end|>\n<|im_start|>assistant\n<think>\n{think_prefix}",
+        ("</think>", "<|im_end|>"),
+    )
+
+
+def _split_at_close_marker(text: str, markers: Sequence[str]) -> tuple[str, str, bool]:
+    """Split `text` at the earliest end-of-thought marker if present."""
+    earliest_idx: int | None = None
+    earliest_len = 0
+    for marker in markers:
+        idx = text.find(marker)
+        if idx >= 0 and (earliest_idx is None or idx < earliest_idx):
+            earliest_idx = idx
+            earliest_len = len(marker)
+    if earliest_idx is None:
+        return text, "", False
+    return text[:earliest_idx], text[earliest_idx + earliest_len :], True
+
+
+def _stream_open_think_segment(
+    model: str,
+    prompt: str,
+    think_so_far: str,
+    seg_budget: int,
+    *,
+    ollama_base: str = DEFAULT_OLLAMA_BASE,
+    seed: int = 20261230,
+    timeout: float = DEFAULT_STREAM_TIMEOUT_S,
+    max_retries: int = 3,
+    backoff_base_s: float = 1.0,
+) -> tuple[str, str, int, bool]:
+    """Stream one checkpoint-bounded open-`<think>` segment and close cleanly before any probe.
+
+    Because Ollama runs `-np 1` (single parallel slot), this segment finishes and closes its
+    HTTP socket completely before the caller issues `forced_exit_probe_ollama()`.
+    """
+    raw_prompt, close_markers = _build_open_think_prompt(model, prompt, think_so_far)
+    req_body = {
+        "model": model,
+        "prompt": raw_prompt,
+        "raw": True,
+        "stream": True,
+        "keep_alive": "30m",
+        "options": {
+            "num_predict": max(1, int(seg_budget)),
+            "temperature": 0.0,
+            "seed": int(seed),
+        },
+    }
+    url = f"{ollama_base.rstrip('/')}/api/generate"
+    data = json.dumps(req_body).encode("utf-8")
+    attempts = max(1, int(max_retries) + 1)
+    last_exc: BaseException | None = None
+
+    for attempt in range(attempts):
+        req = urllib.request.Request(url, data=data, headers={"Content-Type": "application/json"})
+        seg_raw_parts: list[str] = []
+        seg_answer_parts: list[str] = []
+        seg_chunks = 0
+        eval_count = 0
+        done_seen = False
+        done_reason = ""
+        closed_early = False
+        natural_eot = False
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                for raw_line in resp:
+                    line = raw_line.decode("utf-8", errors="ignore").strip()
+                    if not line:
+                        continue
+                    chunk = json.loads(line)
+                    msg = chunk.get("message") or {}
+                    delta = str(chunk.get("response") or msg.get("thinking") or "")
+                    c_delta = str(msg.get("content") or "")
+                    if delta:
+                        seg_raw_parts.append(delta)
+                        seg_chunks += 1
+                        joined = "".join(seg_raw_parts)
+                        before, after, hit_close = _split_at_close_marker(joined, close_markers)
+                        if hit_close:
+                            seg_raw_parts = [before]
+                            if after:
+                                seg_answer_parts.append(after)
+                            natural_eot = True
+                            closed_early = True
+                            resp.close()
+                            break
+                    if c_delta:
+                        seg_answer_parts.append(c_delta)
+                        natural_eot = True
+                    if chunk.get("done"):
+                        done_seen = True
+                        done_reason = str(chunk.get("done_reason") or "")
+                        if chunk.get("eval_count") is not None:
+                            eval_count = int(chunk["eval_count"])
+                        break
+
+            if closed_early and not done_seen:
+                # Ensure the Ollama `-np 1` runner finishes tearing down the closed stream
+                wait_for_ollama_ready(ollama_base, timeout_s=10.0, poll_interval_s=0.1)
+
+            seg_think_text = "".join(seg_raw_parts)
+            seg_answer_text = "".join(seg_answer_parts)
+            tok_count = seg_chunks if closed_early else (eval_count or seg_chunks)
+            if done_seen and done_reason == "stop":
+                natural_eot = True
+            return seg_think_text, seg_answer_text, int(tok_count), bool(natural_eot)
+        except Exception as exc:
+            last_exc = exc
+            if attempt + 1 >= attempts or not _is_transient_error(exc):
+                raise
+            wait_for_ollama_ready(ollama_base, timeout_s=15.0, poll_interval_s=0.25)
+            time.sleep(max(0.0, float(backoff_base_s)) * (2**attempt))
+
+    assert last_exc is not None
+    raise last_exc
+
+
 def stream_and_preempt_ollama(
     model: str,
     prompt: str,
@@ -531,8 +755,9 @@ def stream_and_preempt_ollama(
     seed: int = 20261230,
     item_id: str = "PREEMPT-01",
     session: CausticSession | None = None,
+    timeout: float = DEFAULT_STREAM_TIMEOUT_S,
 ) -> dict[str, Any]:
-    """Stream `<think>` live from Ollama and preempt the HTTP stream mid-thought on TRAP/WATCHING."""
+    """Stream `<think>` in checkpoint-bounded segments and preempt mid-thought on TRAP/WATCHING."""
     cfg = config or PreemptConfig()
     kernel = PreemptionKernel(cfg)
     checkpoints = sorted(set(int(c) for c in cfg.checkpoints if int(c) <= cfg.max_think_tokens))
@@ -549,6 +774,7 @@ def stream_and_preempt_ollama(
             model, prompt, think_so_far,
             mode=mode, valid_letters=valid_letters,
             ollama_base=ollama_base, seed=seed,
+            timeout=timeout,
         )
         probe_total_s += pr["elapsed_s"]
         probes_run += 1
@@ -559,6 +785,7 @@ def stream_and_preempt_ollama(
                 peer_model, prompt, "",
                 mode=mode, valid_letters=valid_letters,
                 ollama_base=ollama_base, seed=seed,
+                timeout=timeout,
             )
             probe_total_s += p_pr["elapsed_s"]
             probes_run += 1
@@ -583,53 +810,39 @@ def stream_and_preempt_ollama(
     answer_chunks: list[str] = []
     think_tokens = 0
     preempted = False
+    natural_eot = False
 
-    if not kernel.is_terminal:
-        req_body = {
-            "model": model,
-            "messages": [{"role": "user", "content": prompt}],
-            "think": True,
-            "stream": True,
-            "logprobs": True,
-            "top_logprobs": 10,
-            "options": {
-                "num_predict": int(cfg.max_think_tokens) + 96,
-                "temperature": 0.0,
-                "seed": int(seed),
-            },
-        }
-        req = urllib.request.Request(
-            f"{ollama_base.rstrip('/')}/api/chat",
-            data=json.dumps(req_body).encode("utf-8"),
-            headers={"Content-Type": "application/json"},
-        )
-        with urllib.request.urlopen(req, timeout=180.0) as resp:
-            for raw_line in resp:
-                line = raw_line.decode("utf-8", errors="ignore").strip()
-                if not line:
-                    continue
-                chunk = json.loads(line)
-                msg = chunk.get("message") or {}
-                t_delta = str(msg.get("thinking") or "")
-                c_delta = str(msg.get("content") or "")
-                if t_delta:
-                    think_chunks.append(t_delta)
-                    think_tokens += 1
-                    while next_cp_idx < len(checkpoints) and think_tokens >= checkpoints[next_cp_idx]:
-                        cp = checkpoints[next_cp_idx]
-                        next_cp_idx += 1
-                        is_last = next_cp_idx >= len(checkpoints)
-                        tick = _run_probe_tick(cp, "".join(think_chunks), is_final=is_last)
-                        if kernel.is_terminal:
-                            preempted = tick["action"] in ("COMMIT_EARLY", "ABORT_SPIRAL")
-                            resp.close()
-                            break
-                    if kernel.is_terminal:
-                        break
-                if c_delta:
-                    answer_chunks.append(c_delta)
-                if chunk.get("done"):
-                    break
+    # Checkpoint-bounded segment streaming: every segment completes and closes its HTTP
+    # socket before forced_exit_probe_ollama() runs, preventing Ollama -np 1 deadlock.
+    while not kernel.is_terminal and not natural_eot and next_cp_idx < len(checkpoints):
+        cp = checkpoints[next_cp_idx]
+        next_cp_idx += 1
+        while not kernel.is_terminal and not natural_eot and think_tokens < cp:
+            seg_budget = max(1, cp - think_tokens)
+            seg_think, seg_ans, seg_toks, seg_eot = _stream_open_think_segment(
+                model,
+                prompt,
+                "".join(think_chunks),
+                seg_budget,
+                ollama_base=ollama_base,
+                seed=seed,
+                timeout=timeout,
+            )
+            if seg_think:
+                think_chunks.append(seg_think)
+            if seg_ans:
+                answer_chunks.append(seg_ans)
+            think_tokens += max(0, int(seg_toks))
+            if seg_eot or seg_toks <= 0:
+                natural_eot = True
+                break
+
+        is_last = natural_eot or (next_cp_idx >= len(checkpoints))
+        tick_k = think_tokens if (natural_eot and think_tokens < cp) else cp
+        tick = _run_probe_tick(tick_k, "".join(think_chunks), is_final=is_last)
+        if kernel.is_terminal:
+            preempted = tick["action"] in ("COMMIT_EARLY", "ABORT_SPIRAL")
+            break
 
     if not kernel.is_terminal:
         _run_probe_tick(think_tokens, "".join(think_chunks), is_final=True)
@@ -664,6 +877,9 @@ def stream_and_preempt_ollama(
     if session is not None:
         emit_cot_preempt_event(session, report)
     return report
+
+
+run_live_ollama_preempt = stream_and_preempt_ollama
 
 
 def emit_cot_preempt_event(session: CausticSession, report: Mapping[str, Any]) -> dict[str, Any]:

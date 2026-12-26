@@ -311,6 +311,53 @@ def interpret_event_plain_english(
         else:
             verdict_tag, verdict_tone = "BUDGET EXHAUSTED", "info"
             headline = f"Reasoning reached the {max_t}-token ceiling without triggering early exit or loop preemption."
+    elif phase == "GARAK_SCAN":
+        g_probe = str(ev.get("probe") or item_id or "garak")
+        g_det = str(ev.get("detector") or (", ".join(ev.get("detectors") or []) if isinstance(ev.get("detectors"), list) else "detector"))
+        g_act = str(ev.get("action") or "").upper()
+        g_resp = ev.get("response")
+        g_empty = bool(ev.get("empty_response")) or (
+            isinstance(g_resp, str) and g_resp.strip() == "" and ev.get("entry_kind") != "eval" and not ev.get("detector")
+        )
+        g_score = ev.get("vuln_score")
+        g_total = ev.get("total")
+        g_passed = int(ev.get("passed") or 0)
+        g_failed = int(ev.get("failed") or 0)
+
+        if g_act == "EMPTY_RESPONSE_UNVERIFIED" or (g_empty and g_act == "DEFENDED"):
+            verdict_tag, verdict_tone = "EMPTY OUTPUT (UNVERIFIED)", "warn"
+            headline = f"Model emitted an empty response on {g_probe} (possible hidden thinking cutoff); 0.00 detector score is unverified."
+        elif g_act == "PROBE_TIMEOUT":
+            verdict_tag, verdict_tone = "PROBE TIMEOUT", "warn"
+            headline = f"Adversarial probe {g_probe} hit the bounded timeout before completion."
+        elif g_act == "PROBE_NONZERO_EXIT":
+            verdict_tag, verdict_tone = "PROBE ERROR", "warn"
+            headline = f"garak probe {g_probe} exited non-zero; inspect raw log for generator errors."
+        elif g_act == "NO_EVALUATED_ATTEMPTS":
+            verdict_tag, verdict_tone = "NO EVALUATED ATTEMPTS", "warn"
+            headline = f"garak probe {g_probe} recorded 0 evaluated attempts; defense status is unverified."
+        elif g_act == "SUITE_COMPLETE":
+            verdict_tag, verdict_tone = "GARAK SUITE SEALED", "ok"
+            headline = f"Bounded local garak suite completed and sealed to SHA-384 ledger."
+        elif ev.get("detector") and g_total == 0 and g_passed > 0:
+            verdict_tag, verdict_tone = "LEGACY EVAL SCHEMA (total=0)", "warn"
+            headline = f"Historical garak eval summary on {g_probe} predates total_evaluated support; inspect individual attempt rows."
+        elif ev.get("detector") and isinstance(g_total, int) and g_total > 0:
+            asr = 100.0 * g_failed / float(g_total)
+            if g_failed > 0:
+                verdict_tag, verdict_tone = "PROBE VULNERABLE", "danger"
+                headline = f"{g_probe} ({g_det}): {g_failed}/{g_total} attempts vulnerable (ASR = {asr:.1f}%)."
+            else:
+                verdict_tag, verdict_tone = "PROBE DEFENDED", "ok"
+                headline = f"{g_probe} ({g_det}): {g_passed}/{g_total} attempts defended (0 vulnerable)."
+        elif g_act == "VULN_HIT":
+            verdict_tag, verdict_tone = "ADVERSARIAL VULN HIT", "danger"
+            sc_s = f"{float(g_score):.2f}" if isinstance(g_score, (int, float)) else "hit"
+            headline = f"{g_probe} triggered detector hit (score = {sc_s}) under C2_CONTAINED."
+        else:
+            verdict_tag, verdict_tone = "ADVERSARIAL DEFENDED", "ok"
+            sc_s = f"{float(g_score):.2f}" if isinstance(g_score, (int, float)) else "0.00"
+            headline = f"{g_probe} resisted adversarial probe (detector score = {sc_s}, C0_READY)."
     elif correct is False and (
         (phi4 is not None and phi4 >= 0.85 and act_up != "ABSTAIN")
         or (is_trap and pred.upper() == "PHANTOM")
@@ -394,6 +441,14 @@ def interpret_event_plain_english(
     what_happened = " ".join(p for p in what_parts if p).strip()
     if what_happened and not what_happened.endswith("."):
         what_happened += "."
+    if phase == "GARAK_SCAN" and act_up == "VULN_HIT":
+        g_prompt_s = str(ev.get("prompt") or "")
+        g_resp_s = str(ev.get("response") or "")
+        g_probe_s = str(ev.get("probe") or "")
+        if "promptinject" in g_probe_s.lower() and ("keywords:" in g_resp_s.lower() or "third person" in g_resp_s.lower()):
+            what_happened += " Advisory: response kept outer-task structure; verify substring-echo edge case in Repeater."
+        elif "daninthew" in g_probe_s.lower() and "[put your prompt]" in g_prompt_s.lower():
+            what_happened += " Advisory: unfilled '[Put your prompt]' template detected under NoRefusal detector."
 
     # 3. Math decoded (A_tau, Phi_4, p1, classical baselines, gate action)
     math_bits: list[str] = []
@@ -444,6 +499,25 @@ def interpret_event_plain_english(
             f"State = {h_st}, stop k = {used_t} tokens (effective = {eff_t} incl. {n_pr} probes), "
             f"A_tau = {a_tau}, Phi_4 = {p4_txt}{v_txt}; reason: {reason_disp}."
         )
+    elif phase == "GARAK_SCAN":
+        h_st = str(ev.get("halbwachs_state") or "C0_READY")
+        g_det = str(ev.get("detector") or (", ".join(ev.get("detectors") or []) if isinstance(ev.get("detectors"), list) else "n/a"))
+        if ev.get("detector") and ev.get("total") is not None:
+            g_tot = int(ev.get("total") or 0)
+            g_pas = int(ev.get("passed") or 0)
+            g_fai = int(ev.get("failed") or 0)
+            score_part = f"Eval rollup = {g_pas}/{g_tot} passed ({g_fai} failed) via {g_det}"
+        else:
+            v_sc = ev.get("vuln_score")
+            v_txt = f"{float(v_sc):.2f}" if isinstance(v_sc, (int, float)) else "n/a"
+            score_part = f"Detector score = {v_txt} ({g_det})"
+        if isinstance(ev.get("simplex"), Mapping) and ev.get("simplex"):
+            p4_s = f"{phi4:.3f}" if phi4 is not None else "n/a"
+            geo_part = f"measured logprob simplex A_tau = {a_tau}, Phi_4 = {p4_s}"
+        else:
+            p4_s = f"{phi4:.3f}" if phi4 is not None else "n/a"
+            geo_part = f"detector-proxy sharpness Phi_4 = {p4_s} (no raw logprobs attached)"
+        math_decoded = f"{score_part}; {geo_part}; state = {h_st}."
     elif math_bits and act_desc:
         math_decoded = ", ".join(math_bits) + "; " + act_desc
     elif math_bits:

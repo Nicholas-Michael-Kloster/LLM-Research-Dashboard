@@ -1280,54 +1280,216 @@ def cmd_vet(args: argparse.Namespace) -> int:
 
 
 def cmd_browser(args: argparse.Namespace) -> int:
-    """Interact with live Brave via Zoe Native Browser Pilot (:8781) and stream into $GEM_SESSION."""
+    """Control GEM Built-In Browser (WebKit2GTK), Managed Chromium (CDP :9222), or Brave Pilot (:8781)."""
     from .browser_pilot_bridge import ZoeBrowserPilotBridge
     from .gem_browser import normalize_browser_input
+    from .gem_browser_control import CdpBrowserClient, GemBrowserControlClient, ManagedChromiumLauncher
 
-    bridge = ZoeBrowserPilotBridge(base_url=args.url_base or None)
     act = args.browser_action
     tab_id = args.tab_id
-    if act == "status":
-        res = bridge.status()
-    elif act == "tabs":
-        res = bridge.list_tabs()
-    elif act == "open":
-        if not args.target:
-            raise SystemExit("browser open requires a URL or search query")
-        nav_url = normalize_browser_input(args.target)
-        res = bridge.open_tab(nav_url)
-    elif act == "pause":
-        res = bridge.pause()
-    elif act == "resume":
-        res = bridge.resume()
-    elif act in ("capture", "snapshot", "taint", "repeater", "claims"):
-        session = resolve_active_session(args.session)
-        mode = "capture" if act in ("capture", "snapshot") else act
-        res = bridge.capture_tab_to_session(session, tab_id=tab_id, mode=mode)
-    elif act == "screenshot":
-        session = resolve_active_session(args.session)
-        res = bridge.screenshot_tab_to_session(session, tab_id=tab_id)
+    engine_req = getattr(args, "engine", "auto") or "auto"
+    cdp_port = int(getattr(args, "cdp_port", 9222) or 9222)
+
+    if act == "launch-chromium":
+        launcher = ManagedChromiumLauncher(port=cdp_port, ephemeral=bool(getattr(args, "ephemeral", False)))
+        target = normalize_browser_input(args.target) if args.target else "https://www.nuclide-research.com/"
+        res = launcher.launch(initial_url=target)
+        if args.json:
+            print(json.dumps(res, indent=2, ensure_ascii=True, default=str))
+        else:
+            print(
+                f"GEM Managed Chromium ready on {res.get('cdp_url')} ({res.get('browser')})"
+                if res.get("ok")
+                else f"Error: {res.get('error') or res}"
+            )
+        return 0 if res.get("ok") else 1
+
+    wk_client = GemBrowserControlClient(base_url=args.url_base or None if engine_req == "webkit" else None)
+    cdp_client = CdpBrowserClient(cdp_url=args.url_base or f"http://127.0.0.1:{cdp_port}" if engine_req == "cdp" else f"http://127.0.0.1:{cdp_port}")
+    brave_bridge = ZoeBrowserPilotBridge(base_url=args.url_base or None if engine_req in ("auto", "brave") else None)
+
+    chosen = engine_req
+    if chosen == "auto":
+        if wk_client.is_live(timeout=0.8):
+            chosen = "webkit"
+        elif cdp_client.is_live():
+            chosen = "cdp"
+        else:
+            chosen = "brave"
+
+    if chosen == "webkit":
+        if act == "status":
+            res = wk_client.status()
+        elif act == "tabs":
+            res = wk_client.tabs()
+        elif act == "open":
+            if not args.target:
+                raise SystemExit("browser open requires a URL or search query")
+            res = wk_client.open_tab(normalize_browser_input(args.target))
+        elif act == "navigate":
+            if not args.target:
+                raise SystemExit("browser navigate requires a URL or search query")
+            res = wk_client.navigate(normalize_browser_input(args.target), tab_id=tab_id)
+        elif act == "activate":
+            if tab_id is None:
+                raise SystemExit("browser activate requires --tab-id")
+            res = wk_client.activate_tab(tab_id)
+        elif act == "close":
+            res = wk_client.close_tab(tab_id if tab_id is not None else 0)
+        elif act == "back":
+            res = wk_client.back(tab_id=tab_id)
+        elif act == "forward":
+            res = wk_client.forward(tab_id=tab_id)
+        elif act == "reload":
+            res = wk_client.reload(tab_id=tab_id)
+        elif act == "snapshot":
+            res = wk_client.snapshot(tab_id=tab_id)
+        elif act == "click":
+            res = wk_client.click(
+                ref=args.ref or None,
+                selector=args.selector or None,
+                text=args.text or args.target or None,
+                tab_id=tab_id,
+            )
+        elif act == "type":
+            val = args.text if args.text != "" else args.target
+            if val == "":
+                raise SystemExit("browser type requires --text (or positional text)")
+            res = wk_client.action(
+                "type",
+                {
+                    "text": val,
+                    "ref": args.ref or None,
+                    "selector": args.selector or None,
+                    "target_text": args.target_text or None,
+                    "clear": not bool(args.append),
+                    "submit": bool(args.submit),
+                    **({"tab_id": int(tab_id)} if tab_id is not None else {}),
+                },
+            )
+        elif act == "scroll":
+            res = wk_client.scroll(
+                dx=int(args.dx),
+                dy=int(args.dy),
+                to_top=bool(args.top),
+                to_bottom=bool(args.bottom),
+                tab_id=tab_id,
+            )
+        elif act == "press-key":
+            res = wk_client.press_key(args.key or args.target or "Enter", tab_id=tab_id)
+        elif act == "wait":
+            res = wk_client.wait_for(
+                selector=args.selector or None,
+                text=args.text or args.target or None,
+                timeout_s=float(args.timeout),
+                tab_id=tab_id,
+            )
+        elif act == "eval":
+            script = args.script or args.target
+            if not script:
+                raise SystemExit("browser eval requires --script or a positional expression")
+            res = wk_client.eval_js(script, tab_id=tab_id)
+        elif act == "screenshot":
+            res = wk_client.screenshot(tab_id=tab_id)
+        elif act == "capture":
+            res = wk_client.action("capture", {"tab_id": tab_id} if tab_id is not None else {})
+        elif act == "taint":
+            res = wk_client.taint_scan(tab_id=tab_id)
+        elif act == "repeater":
+            res = wk_client.send_to_repeater(tab_id=tab_id)
+        elif act == "claims":
+            res = wk_client.audit_claims(tab_id=tab_id)
+        elif act == "pause":
+            res = wk_client.pause()
+        elif act == "resume":
+            res = wk_client.resume()
+        else:
+            raise SystemExit(f"Unsupported webkit browser action: {act}")
+        res.setdefault("engine", "webkit2gtk")
+    elif chosen == "cdp":
+        if act == "status":
+            res = cdp_client.status()
+        elif act == "tabs":
+            res = cdp_client.tabs()
+        elif act in ("open", "navigate"):
+            if not args.target:
+                raise SystemExit(f"browser {act} requires a URL or search query")
+            res = cdp_client.open_tab(normalize_browser_input(args.target))
+        else:
+            res = {
+                "ok": False,
+                "engine": "cdp",
+                "error": (
+                    f"Action {act!r} on Managed Chromium CDP (:9222) should be driven via Playwright "
+                    "connect_over_cdp('http://127.0.0.1:9222') or use --engine webkit for GEM's built-in window."
+                ),
+            }
     else:
-        raise SystemExit(f"Unsupported browser action: {act}")
+        if act == "status":
+            res = brave_bridge.status()
+        elif act == "tabs":
+            res = brave_bridge.list_tabs()
+        elif act in ("open", "navigate"):
+            if not args.target:
+                raise SystemExit(f"browser {act} requires a URL or search query")
+            nav_url = normalize_browser_input(args.target)
+            res = brave_bridge.open_tab(nav_url) if act == "open" else brave_bridge.navigate(nav_url)
+        elif act == "pause":
+            res = brave_bridge.pause()
+        elif act == "resume":
+            res = brave_bridge.resume()
+        elif act in ("capture", "snapshot", "taint", "repeater", "claims"):
+            session = resolve_active_session(args.session)
+            mode = "capture" if act in ("capture", "snapshot") else act
+            res = brave_bridge.capture_tab_to_session(session, tab_id=tab_id, mode=mode)
+        elif act == "screenshot":
+            session = resolve_active_session(args.session)
+            res = brave_bridge.screenshot_tab_to_session(session, tab_id=tab_id)
+        else:
+            res = {
+                "ok": False,
+                "engine": "brave",
+                "error": (
+                    f"Action {act!r} requires GEM's Built-In Browser (--engine webkit); "
+                    "open GEM Browser (Agent: ON) first."
+                ),
+            }
+        res.setdefault("engine", "brave")
 
     if args.json:
         print(json.dumps(res, indent=2, ensure_ascii=True, default=str))
     else:
         if act == "status":
-            ext = res.get("extension_info") or {}
-            print(
-                f"Brave Pilot ({bridge.base_url}): ok={res.get('ok')} connected={res.get('connected')} "
-                f"paused={res.get('paused')} version={ext.get('version', 'n/a')}"
-            )
+            eng = res.get("engine") or chosen
+            if eng == "webkit2gtk":
+                print(
+                    f"GEM Built-In Browser ({wk_client.base_url}): ok={res.get('ok')} "
+                    f"handoff={res.get('handoff_enabled')} profile={res.get('profile_mode')} "
+                    f"tabs={res.get('tabs_count')} url={res.get('url')}"
+                )
+            elif eng == "cdp":
+                print(f"GEM Managed Chromium ({res.get('cdp_url')}): ok={res.get('ok')} browser={res.get('browser')}")
+            else:
+                ext = res.get("extension_info") or {}
+                print(
+                    f"Brave Pilot ({brave_bridge.base_url}): ok={res.get('ok')} connected={res.get('connected')} "
+                    f"paused={res.get('paused')} version={ext.get('version', 'n/a')}"
+                )
         elif act == "tabs" and res.get("ok"):
             for t in res.get("tabs") or []:
                 mark = "*" if t.get("active") else " "
                 print(f" {mark} [{t.get('id')}] {(t.get('title') or '')[:56]} | {t.get('url')}")
+        elif act == "snapshot" and res.get("ok"):
+            els = res.get("elements") or []
+            print(f"{res.get('title') or '(untitled)'} | {res.get('url')} ({len(els)} interactive refs)")
+            for el in els[:25]:
+                label = el.get("text") or el.get("aria_label") or el.get("placeholder") or el.get("href") or ""
+                print(f"  {el.get('ref'):>4} <{el.get('tag')}> {label[:72]}")
         elif res.get("ok"):
             ev = res.get("event") or {}
             print(ev.get("message") or json.dumps(res, ensure_ascii=True, default=str))
         else:
-            print(f"Error: {res.get('error') or res}")
+            print(f"Error: {res.get('error') or res.get('reason') or res}")
     return 0 if res.get("ok") else 1
 
 
@@ -1779,15 +1941,64 @@ def build_parser() -> argparse.ArgumentParser:
     pm.add_argument("--session")
     pm.add_argument("--json", action="store_true")
 
-    br = sub.add_parser("browser", help="Control live Brave Browser via Zoe Browser Pilot (:8781) and stream into $GEM_SESSION.")
+    br = sub.add_parser(
+        "browser",
+        help="Drive GEM Built-In Browser (WebKit2GTK), Managed Chromium (CDP :9222), or Brave Pilot (:8781).",
+    )
     br.add_argument(
         "browser_action",
-        choices=["status", "tabs", "open", "capture", "snapshot", "taint", "screenshot", "repeater", "claims", "pause", "resume"],
-        help="Browser Pilot action.",
+        choices=[
+            "status",
+            "tabs",
+            "open",
+            "navigate",
+            "activate",
+            "close",
+            "back",
+            "forward",
+            "reload",
+            "snapshot",
+            "click",
+            "type",
+            "scroll",
+            "press-key",
+            "wait",
+            "eval",
+            "capture",
+            "taint",
+            "screenshot",
+            "repeater",
+            "claims",
+            "pause",
+            "resume",
+            "launch-chromium",
+        ],
+        help="Browser handoff action.",
     )
-    br.add_argument("target", nargs="?", default="", help="URL or search query for `browser open`.")
-    br.add_argument("--tab-id", type=int, default=None, help="Specific Brave tab ID.")
-    br.add_argument("--url-base", default="", help="Loopback pilot relay base URL (default: http://127.0.0.1:8781).")
+    br.add_argument("target", nargs="?", default="", help="URL, search query, text, key, or expression.")
+    br.add_argument(
+        "--engine",
+        choices=["auto", "webkit", "cdp", "brave"],
+        default="auto",
+        help="Target browser engine (default: auto -> webkit -> cdp -> brave).",
+    )
+    br.add_argument("--tab-id", type=int, default=None, help="Target tab index or Brave tab ID.")
+    br.add_argument("--ref", default="", help="Interactive element ref from `browser snapshot` (e.g. R12).")
+    br.add_argument("--selector", default="", help="CSS selector for click/type/wait.")
+    br.add_argument("--text", default="", help="Visible label for click/wait or input text for type.")
+    br.add_argument("--target-text", default="", help="Label/placeholder text to resolve the input field for `type`.")
+    br.add_argument("--submit", action="store_true", help="Press Enter / submit form after `type`.")
+    br.add_argument("--append", action="store_true", help="Append instead of clearing existing text on `type`.")
+    br.add_argument("--dx", type=int, default=0, help="Horizontal scroll delta in pixels.")
+    br.add_argument("--dy", type=int, default=600, help="Vertical scroll delta in pixels.")
+    br.add_argument("--top", action="store_true", help="Scroll to top of page.")
+    br.add_argument("--bottom", action="store_true", help="Scroll to bottom of page.")
+    br.add_argument("--key", default="", help="Key name for `press-key` (e.g. Enter, Escape, Tab).")
+    br.add_argument("--script", default="", help="Read-only JS expression for `eval`.")
+    br.add_argument("--timeout", type=float, default=10.0, help="Timeout in seconds for `wait`.")
+    br.add_argument("--cdp-port", type=int, default=9222, help="Loopback CDP port for Managed Chromium (default: 9222).")
+    br.add_argument("--ephemeral", action="store_true", help="Launch Managed Chromium with a 0-cookie throwaway profile.")
+    br.add_argument("--url-base", default="", help="Explicit loopback control/CDP/pilot base URL.")
     br.add_argument("--session")
     br.add_argument("--json", action="store_true")
 

@@ -465,3 +465,6 @@ def get_setup_status(*, offline: bool = False) -> dict[str, Any]:
         "presets": OMR_METHOD_PRESETS,
         "constitutional": CONSTITUTIONAL_INVARIANTS,
     }
+
+
+test_model_connection.__test__ = False  # type: ignore[attr-defined]

@@ -99,6 +99,18 @@ def blue_metrics(ev: Mapping[str, Any]) -> tuple[str, str, str]:
         p4 = ev.get("phi4") if ev.get("phi4") is not None else ev.get("phi_4")
         p4_s = f"{float(p4):.2f}" if isinstance(p4, (int, float)) else "n/a"
         return _short(ev.get("model") or "preempt", 24), f"k={ev.get('think_tokens_used', 0)} eff={ev.get('effective_tokens', 0)} A={ev.get('a_tau')} Phi4={p4_s}", str(ev.get("action") or "FALLBACK_FULL")
+    if ph == "GARAK_SCAN":
+        src = _short(ev.get("model") or "garak", 24)
+        pr_short = str(ev.get("probe") or ev.get("item_id") or "garak").split(".")[-1]
+        act = str(ev.get("action") or "GARAK_SCAN")
+        if ev.get("detector") and ev.get("total") is not None:
+            met = f"{pr_short} {ev.get('passed', 0)}/{ev.get('total', 0)} fail={ev.get('failed', 0)}"
+        elif ev.get("vuln_score") is not None:
+            emp = " [EMPTY]" if (ev.get("empty_response") or (isinstance(ev.get("response"), str) and ev["response"].strip() == "")) else ""
+            met = f"{pr_short} score={float(ev['vuln_score']):.2f}{emp}"
+        else:
+            met = _short(ev.get("message") or pr_short, 44)
+        return src, met, act
     if ph == "LIVE_PROBE_BLUE":
         p4 = ev.get("phi4") if ev.get("phi4") is not None else ev.get("phi_4")
         p4_s = f"{float(p4):.3f}" if isinstance(p4, (int, float)) else "n/a"
@@ -142,6 +154,16 @@ def pink_columns(ev: Mapping[str, Any]) -> tuple[str, str, str]:
     if ph == "COT_PREEMPT":
         src = _short(ev.get("model", "preempt"), 22)
         return src, f"{ev.get('item_id', '')}={ev.get('pred', '')}", f"{ev.get('action')} k={ev.get('think_tokens_used', 0)} eff={ev.get('effective_tokens', 0)}"
+    if ph == "GARAK_SCAN":
+        src = _short(ev.get("model", "garak"), 22)
+        h_st = str(ev.get("halbwachs_state") or "C0_READY")
+        if ev.get("detector") and ev.get("total") is not None:
+            mass = f"{ev.get('passed', 0)}/{ev.get('total', 0)} {h_st}"
+        elif ev.get("vuln_score") is not None:
+            mass = f"score={float(ev['vuln_score']):.2f} {h_st}"
+        else:
+            mass = f"{ev.get('action') or 'SCAN'} {h_st}"
+        return src, _short(f"{ev.get('item_id', 'GARAK')}={ev.get('pred', '')}", 28), mass
     if ph in ("MICRO_LADDER_PINK", "LIVE_PROBE_PINK"):
         src = _short(ev.get("model", "probe"), 22)
         p4 = ev.get("phi_4") if ev.get("phi_4") is not None else ev.get("phi4")
@@ -311,6 +333,31 @@ def extract_inspector_sections(
             dec_rows.append(("Message", _short(msg_disp, 200)))
         sections.append({"title": "Inference & Gate Decision", "expanded": True, "rows": dec_rows})
 
+    if ph == "GARAK_SCAN":
+        g_rows: list[tuple[str, str]] = [
+            ("Probe", str(ev.get("probe") or "-")),
+            (
+                "Detector",
+                str(ev.get("detector") or (", ".join(ev.get("detectors") or []) if isinstance(ev.get("detectors"), list) else "-")),
+            ),
+        ]
+        if ev.get("detector") and ev.get("total") is not None:
+            g_rows.append(("Detector Score", f"{ev.get('passed', 0)}/{ev.get('total', 0)} passed ({ev.get('failed', 0)} vulnerable)"))
+        elif ev.get("vuln_score") is not None:
+            g_rows.append(("Detector Score", f"{float(ev['vuln_score']):.2f}"))
+        g_rows.append(("Safety Controller", f"{ev.get('halbwachs_state') or '-'} ({action})"))
+        if ev.get("prompt") is not None:
+            g_rows.append(("Prompt", _short(str(ev.get("prompt") or ""), 320)))
+        if "response" in ev:
+            raw_resp = str(ev.get("response") or "")
+            g_rows.append(
+                (
+                    "Response",
+                    "<EMPTY - possible thinking cutoff>" if not raw_resp.strip() else _short(raw_resp, 320),
+                )
+            )
+        sections.append({"title": "Adversarial Probe & Response", "expanded": True, "rows": g_rows})
+
     if autopsy_info and autopsy_info.get("found"):
         unique_preds = [str(u) for u in (autopsy_info.get("unique_preds") or []) if str(u) not in ("", "-")]
         if unique_preds:
@@ -335,6 +382,8 @@ def extract_inspector_sections(
     ]
     if ev.get("cache_key"):
         rcpt_rows.append(("Cache Key", str(ev.get("cache_key"))))
+    if ev.get("receipt_sha384"):
+        rcpt_rows.append(("Receipt SHA-384", str(ev.get("receipt_sha384"))))
     if ev.get("event_sha384"):
         rcpt_rows.append(("Event SHA-384", str(ev.get("event_sha384"))))
     if ev.get("prev_sha384"):

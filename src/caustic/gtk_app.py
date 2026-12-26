@@ -82,6 +82,7 @@ from .optics_canvas import (  # noqa: E402
     new_canvas_state,
     update_canvas_state,
 )
+from .sunburst_canvas import SunburstCanvas, build_sunburst_tree  # noqa: E402
 from .research_tools import (  # noqa: E402
     BENCHMARK_ALIASES,
     DEFAULT_PROOF_NAME,
@@ -109,8 +110,10 @@ from .telemetry_stats import (  # noqa: E402
     FlowBackpressureController,
     export_session_analytics_csv,
 )
-from .terminal_pane import TerminalPane  # noqa: E402
+from .terminal_pane import TerminalPane, fetch_btw_merge_payload, scan_pending_btw_inbox  # noqa: E402
 from .session_absorb import (  # noqa: E402
+    annotate_resumable_sessions,
+    detect_tab_session_markers,
     discover_resumable_sessions,
     get_ipc_eof_offset,
     poll_ipc_commands,
@@ -585,6 +588,8 @@ class CausticWindow(Gtk.ApplicationWindow):
         except OSError:
             pass
         self._poll_id = GLib.timeout_add(50, self._poll_events)
+        self._btw_badge_id = GLib.timeout_add_seconds(2, self._poll_btw_badge)
+        GLib.idle_add(lambda: (self._poll_btw_badge(), False)[1])
         GLib.idle_add(self.refresh_model_rack)
 
     # ------------------------------------------------------------------ header
@@ -838,6 +843,8 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.bp_right_tabs.add_tab("compare", "Compare", self.bp_compare_slot)
         self.bp_right_tabs.add_tab("optics", "Optics", self.bp_optics_slot)
         self.bp_right_tabs.add_tab("automaton", "Automaton", self.bp_automaton_slot)
+        self.bp_sunburst_live = SunburstCanvas(on_select_scope=self._on_sunburst_scope_selected)
+        self.bp_right_tabs.add_tab("sunburst", "Sunburst", self.bp_sunburst_live)
         self.bp_right_stack.connect("notify::visible-child-name", self._on_bp_right_tab_changed)
         right_ctx.pack_start(hscroll(self.bp_right_tabs), False, False, 0)
         right_ctx.pack_start(self.bp_right_stack, True, True, 0)
@@ -847,13 +854,37 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.bp_main_vpaned.pack2(self.bp_bottom_hpaned, False, True)
         self.bp_main_vpaned.set_position(450)
 
-        # ---- Tab 2: Dashboard (Burp Dashboard: Active Session, Model Scoreboard, Discordance Matrix, Sessions) ----
+        # ---- Tab 2: Dashboard (Burp Dashboard: Active Session, Model Scoreboard, Sunburst Map, Discordance Matrix) ----
         self._page_bp_dashboard = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         self.bp_score_inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        self.bp_dash_bottom = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        self.bp_sunburst_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        sb_hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        sb_title = Gtk.Label(label="Baobab Sunburst", xalign=0)
+        sb_title.get_style_context().add_class("burp-subtle")
+        self.bp_sunburst_popout_btn = Gtk.Button(label="Open in GEMZ / Rome OS (Isolated)")
+        self.bp_sunburst_popout_btn.set_can_focus(False)
+        self.bp_sunburst_popout_btn.get_style_context().add_class("burp-mini-btn")
+        self.bp_sunburst_popout_btn.set_tooltip_text("Launch SUNBURST.APP inside crash-isolated GEMZ / Rome OS (:8774) via WebKit2GTK sandbox")
+        self.bp_sunburst_popout_btn.connect("clicked", lambda *_: self.open_isolated_sunburst())
+        self.bp_gemz_os_btn = Gtk.Button(label="GEMZ OS")
+        self.bp_gemz_os_btn.set_can_focus(False)
+        self.bp_gemz_os_btn.get_style_context().add_class("burp-mini-btn")
+        self.bp_gemz_os_btn.set_tooltip_text("Open unified 4-OS GEMZ Control Plane (Rome :8774, Frontier :8780/:8781, Bare-Metal, Desktop :8770)")
+        self.bp_gemz_os_btn.connect("clicked", lambda *_: self.open_gemz_os_control())
+        sb_hdr.pack_start(sb_title, True, True, 0)
+        sb_hdr.pack_end(self.bp_gemz_os_btn, False, False, 0)
+        sb_hdr.pack_end(self.bp_sunburst_popout_btn, False, False, 0)
+        self.bp_sunburst_dashboard = SunburstCanvas(on_select_scope=self._on_sunburst_scope_selected)
+        self.bp_sunburst_dashboard.set_size_request(260, 220)
+        self.bp_sunburst_box.pack_start(sb_hdr, False, False, 0)
+        self.bp_sunburst_box.pack_start(self.bp_sunburst_dashboard, True, True, 0)
         self.bp_radar_slot = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
-        self.bp_radar_slot.set_size_request(-1, 180)
+        self.bp_radar_slot.set_size_request(-1, 220)
+        self.bp_dash_bottom.pack_start(self.bp_sunburst_box, True, True, 0)
+        self.bp_dash_bottom.pack_start(self.bp_radar_slot, True, True, 0)
         self._page_bp_dashboard.pack_start(self.bp_score_inner, True, True, 0)
-        self._page_bp_dashboard.pack_start(self.bp_radar_slot, False, True, 0)
+        self._page_bp_dashboard.pack_start(self.bp_dash_bottom, False, True, 0)
 
         # ---- Tab 3: Repeater (Burp Repeater: edit prompt/model/tau & replay live) ----
         self.bp_repeater = build_repeater_tab(
@@ -921,12 +952,21 @@ class CausticWindow(Gtk.ApplicationWindow):
 
     def _available_model_specs(self) -> list[str]:
         specs: list[str] = []
+        try:
+            from .burp_engines import is_zoe_core_reachable
+            if is_zoe_core_reachable():
+                specs.append("zoe-1/gemma4:e4b")
+        except Exception:
+            pass
         if hasattr(self, "rack_store"):
             for row in self.rack_store:
                 sp = str(row[0] or "").strip()
                 if sp and sp not in specs:
                     specs.append(sp)
-        return specs or ["ollama/gemma4:e4b", "ollama/nemotron-3-nano:4b", "ollama/qwen3.5:4b", "ollama/ministral-3:8b"]
+        for fallback in ("ollama/gemma4:e4b", "ollama/nemotron-3-nano:4b", "ollama/qwen3.5:4b", "ollama/ministral-3:8b"):
+            if fallback not in specs:
+                specs.append(fallback)
+        return specs
 
     def _ensure_bp_gateway(self) -> CausticGatewayServer | None:
         if self.gateway is None:
@@ -956,8 +996,15 @@ class CausticWindow(Gtk.ApplicationWindow):
                 return drawer
         return self.open_browser_window()
 
-    def open_browser_window(self, initial_url: str | None = None, *, force_new: bool = False) -> Any:
-        """Open GEM's isolated WebKit2GTK browser wired directly into $GEM_SESSION."""
+    def open_browser_window(
+        self,
+        initial_url: str | None = None,
+        *,
+        force_new: bool = False,
+        persistent_profile: bool = True,
+        agent_handoff: bool = True,
+    ) -> Any:
+        """Open GEM's built-in WebKit2GTK browser with dedicated isolated profile and Agent Handoff."""
         if not webkit2_available():
             self._set_research_status("WebKit2GTK (gir1.2-webkit2-4.1) is not available on this host.")
             return None
@@ -977,10 +1024,44 @@ class CausticWindow(Gtk.ApplicationWindow):
             on_event=lambda _ev: GLib.idle_add(self._poll_events),
             ensure_gateway=self._ensure_bp_gateway,
             on_send_to_repeater=lambda ev: GLib.idle_add(self.send_event_to_repeater, ev),
+            persistent_profile=persistent_profile,
+            agent_handoff=agent_handoff,
         )
         bw.connect("destroy", lambda w: self._gem_browser_windows.remove(w) if w in self._gem_browser_windows else None)
         self._gem_browser_windows.append(bw)
         return bw
+
+    def isolated_sunburst_url(self) -> str:
+        """Return loopback URL to open current session in isolated GEMZ / Rome OS SUNBURST.APP."""
+        from urllib.parse import quote
+
+        sid = quote(str(getattr(self.session, "session_id", "") or ""), safe="._-")
+        base = os.environ.get("ZOE_ROME_URL", "http://127.0.0.1:8774").rstrip("/")
+        return f"{base}/?app=sunburst&session={sid}" if sid else f"{base}/?app=sunburst"
+
+    def open_isolated_sunburst(self) -> Any:
+        """Open SUNBURST.APP inside crash-isolated GEMZ / Rome OS (:8774) via WebKit2GTK sandbox."""
+        url = self.isolated_sunburst_url()
+        self._set_research_status(f"Opening isolated SUNBURST.APP compartment: {url}")
+        return self.open_browser_window(initial_url=url, force_new=False, persistent_profile=False, agent_handoff=False)
+
+    def open_gemz_os_control(self) -> Any:
+        """Open the unified 4-OS GEMZ Control Plane (:8774/?app=gemz) inside WebKit2GTK sandbox."""
+        base = os.environ.get("ZOE_ROME_URL", "http://127.0.0.1:8774").rstrip("/")
+        url = f"{base}/?app=gemz"
+        self._set_research_status(f"Opening unified GEMZ OS control plane: {url}")
+        return self.open_browser_window(initial_url=url, force_new=False, persistent_profile=False, agent_handoff=False)
+
+    def open_managed_chromium_browser(self, initial_url: str = "https://www.nuclide-research.com/") -> dict[str, Any]:
+        """Launch GEM's Burp-style Managed Chromium on loopback CDP 127.0.0.1:9222."""
+        from .gem_browser_control import ManagedChromiumLauncher
+
+        res = ManagedChromiumLauncher().launch(initial_url=initial_url)
+        if res.get("ok"):
+            self._set_research_status(f"GEM Managed Chromium ready on {res.get('cdp_url')}")
+        else:
+            self._set_research_status(f"Managed Chromium launch failed: {res.get('error')}")
+        return res
 
     def send_event_to_repeater(self, ev: Mapping[str, Any] | None) -> None:
         self.bp_repeater["load_event"](ev)
@@ -2118,8 +2199,86 @@ class CausticWindow(Gtk.ApplicationWindow):
             on_absorb_cli=self.open_absorb_cli_dialog,
             on_active_changed=lambda key: self._sync_state(agent=key),
             on_toggle_detach=self.toggle_detach_terminal,
+            on_merge_btw=self.trigger_merge_btw,
         )
         return self.terminal_pane
+
+    def _poll_btw_badge(self) -> bool:
+        """Update the live Merge /btw (N) toolbar badge via zero-subprocess inbox scan."""
+        if self.terminal_pane is None:
+            return True
+        try:
+            snap = scan_pending_btw_inbox()
+            self.terminal_pane.set_btw_pending(int(snap.get("pending_count", 0)), snap.get("titles") or ())
+        except Exception:
+            pass
+        return True
+
+    def _apply_btw_merge_payload(self, payload: dict[str, Any], *, delay_ms: int = 180) -> bool:
+        """Apply a `gui-payload` result onto the active terminal tab and record a SHA-384 trace."""
+        if not payload or not payload.get("ok"):
+            err = str((payload or {}).get("error") or "No staged or active /btw side thread found.")
+            if hasattr(self, "bp_footer") and self.bp_footer is not None:
+                self.bp_footer.set_text(f"Merge /btw: {err}")
+            return False
+
+        prompt_text = str(payload.get("prompt_text") or "").strip()
+        esc_seq = str(payload.get("escape_sequence") or "\x1b")
+        sent = False
+        if self.terminal_pane is not None and prompt_text:
+            sent = self.terminal_pane.send_escape_then_prompt(
+                prompt_text,
+                escape_sequence=esc_seq,
+                delay_ms=delay_ms,
+            )
+
+        merge_ids = [str(x) for x in (payload.get("merge_ids") or []) if str(x).strip()]
+        titles = [str(x) for x in (payload.get("titles") or []) if str(x).strip()]
+        parent_id = str(payload.get("parent_conversation_id") or "")
+        summary_id = ", ".join(merge_ids) if merge_ids else (parent_id[:8] or "btw")
+        try:
+            self.session.append({
+                "phase": "BTW_MERGE_TRIGGERED",
+                "stream": "blue",
+                "source": "gem-workbench",
+                "parent_conversation_id": parent_id,
+                "merge_ids": merge_ids,
+                "titles": titles,
+                "already_staged": bool(payload.get("already_staged", False)),
+                "dispatched_to_terminal": sent,
+                "message": f"Triggered 1-click Merge /btw ({summary_id}) into active GEM CLI tab",
+            })
+        except OSError:
+            pass
+        if hasattr(self, "bp_footer") and self.bp_footer is not None:
+            self.bp_footer.set_text(f"Merged /btw ({summary_id}) -> main thread")
+        return sent
+
+    def trigger_merge_btw(
+        self,
+        *,
+        bin_path: str | Path | None = None,
+        delay_ms: int = 180,
+        sync: bool = False,
+    ) -> dict[str, Any] | None:
+        """Invoke `agy-btw-merge gui-payload --json` and send Esc + prompt into the active terminal."""
+        env = dict(os.environ)
+        env["GEM_SESSION"] = str(self.session.session_dir)
+        env["CAUSTIC_SESSION"] = str(self.session.session_dir)
+        if sync:
+            payload = fetch_btw_merge_payload(bin_path=bin_path, env=env)
+            self._apply_btw_merge_payload(payload, delay_ms=delay_ms)
+            return payload
+
+        if hasattr(self, "bp_footer") and self.bp_footer is not None:
+            self.bp_footer.set_text("Preparing /btw merge handoff...")
+
+        def _worker() -> None:
+            payload = fetch_btw_merge_payload(bin_path=bin_path, env=env)
+            GLib.idle_add(lambda p=payload: (self._apply_btw_merge_payload(p, delay_ms=delay_ms), False)[1])
+
+        threading.Thread(target=_worker, name="gem-merge-btw", daemon=True).start()
+        return None
 
     def _agent_env(self) -> list[str]:
         env = dict(os.environ)
@@ -2219,44 +2378,87 @@ class CausticWindow(Gtk.ApplicationWindow):
             transient_for=self,
             modal=True,
         )
-        dlg.set_default_size(640, 340)
+        dlg.set_default_size(760, 380)
         dlg.add_button("Cancel", Gtk.ResponseType.CANCEL)
-        dlg.add_button("Absorb into Tab", Gtk.ResponseType.OK)
+        ok_btn = dlg.add_button("Absorb into Tab", Gtk.ResponseType.OK)
         area = dlg.get_content_area()
         area.set_spacing(8)
         area.set_border_width(10)
 
+        tab_descs = self.terminal_pane.tab_descriptors() if self.terminal_pane is not None else []
+        markers = detect_tab_session_markers(tab_descs, gem_pid=os.getpid())
+        active_tab = next((t for t in tab_descs if t.get("is_active")), None)
+        active_sid = next((sid for sid, m in markers.items() if m.get("is_active_tab")), "")
+        active_tab_desc = (
+            f"Tab {active_tab['tab_index']} ({active_tab['title'] or active_tab['agent_key']})"
+            if active_tab is not None
+            else "No active tab"
+        )
+        if active_sid:
+            active_tab_desc += f" [{active_sid[:8]}]"
+
+        here_lbl = Gtk.Label(xalign=0)
+        here_lbl.set_markup(
+            "<b>You are here:</b> "
+            f"GEM session <b>{GLib.markup_escape_text(self.session.session_id)}</b>"
+            f"  |  {GLib.markup_escape_text(active_tab_desc)}"
+        )
+        here_lbl.set_line_wrap(True)
+        area.pack_start(here_lbl, False, False, 0)
+
         hint = Gtk.Label(
-            label="Pick a running tmux session (zero-restart) or recent agy / claude conversation to open directly inside GEM with $GEM_SESSION wired.",
+            label="Pick an external running tmux / agy / claude session to absorb into this GEM window, or select an already-open tab to focus it.",
             xalign=0,
         )
         hint.set_line_wrap(True)
         area.pack_start(hint, False, False, 0)
 
-        store = Gtk.ListStore(str, str, str, str, str, str)  # source, title, updated, cmd, cwd, id
+        # 0:status_badge, 1:source_badge, 2:title, 3:updated, 4:cmd, 5:cwd, 6:id, 7:tab_index(int, 0=none), 8:weight(int)
+        store = Gtk.ListStore(str, str, str, str, str, str, str, int, int)
         tree = Gtk.TreeView(model=store)
-        for i, col_title in enumerate(("Source", "Session / Title", "Updated")):
+        for i, col_title in enumerate(("Status", "Source", "Session / Title", "Updated")):
             rend = Gtk.CellRendererText()
-            if i == 1:
+            if i == 2:
                 rend.set_property("ellipsize", Pango.EllipsizeMode.END)
-            col = Gtk.TreeViewColumn(col_title, rend, text=i)
+            col = Gtk.TreeViewColumn(col_title, rend, text=i, weight=8)
             col.set_resizable(True)
-            if i == 1:
+            if i == 2:
                 col.set_expand(True)
             tree.append_column(col)
 
+        def _update_ok_label(*_a: Any) -> None:
+            model, it = tree.get_selection().get_selected()
+            if it is not None and int(model[it][7]) > 0:
+                ok_btn.set_label(f"Switch to Tab {int(model[it][7])}")
+            else:
+                ok_btn.set_label("Absorb into Tab")
+
+        tree.get_selection().connect("changed", _update_ok_label)
+
         def populate() -> None:
             store.clear()
-            for item in discover_resumable_sessions(limit=20):
+            live_tabs = self.terminal_pane.tab_descriptors() if self.terminal_pane is not None else []
+            live_markers = detect_tab_session_markers(live_tabs, gem_pid=os.getpid())
+            annotated = annotate_resumable_sessions(discover_resumable_sessions(limit=20), live_markers)
+            for item in annotated:
                 badge = f"{item['source']} (live)" if item.get("zero_restart") else str(item["source"])
+                status = str(item.get("status_badge") or "Recent")
+                if item.get("is_current"):
+                    status = "* YOU ARE HERE"
+                t_idx = int(item.get("tab_index") or 0)
+                weight = int(Pango.Weight.BOLD) if (item.get("is_in_gem") or item.get("location") == "live_external") else int(Pango.Weight.NORMAL)
                 store.append([
+                    status,
                     badge,
                     str(item.get("title") or item.get("id") or ""),
                     str(item.get("updated_utc") or ""),
                     str(item.get("resume_command") or ""),
                     str(item.get("cwd") or ""),
                     str(item.get("id") or ""),
+                    t_idx,
+                    weight,
                 ])
+            _update_ok_label()
 
         populate()
         sc = Gtk.ScrolledWindow()
@@ -2270,21 +2472,25 @@ class CausticWindow(Gtk.ApplicationWindow):
 
         dlg.show_all()
         resp = dlg.run()
-        chosen: tuple[str, str, str, str, str] | None = None
+        chosen: tuple[str, str, str, str, str, int] | None = None
         if resp == Gtk.ResponseType.OK:
             model, it = tree.get_selection().get_selected()
             if it is not None:
                 chosen = (
-                    str(model[it][0]).split()[0],
-                    str(model[it][1]),
-                    str(model[it][3]),
+                    str(model[it][1]).split()[0],
+                    str(model[it][2]),
                     str(model[it][4]),
                     str(model[it][5]),
+                    str(model[it][6]),
+                    int(model[it][7]),
                 )
         dlg.destroy()
 
         if chosen is not None:
-            src, title, cmd, cwd, sid = chosen
+            src, title, cmd, cwd, sid, existing_tab = chosen
+            if existing_tab > 0 and self.terminal_pane is not None:
+                self.terminal_pane.focus_tab_index(existing_tab)
+                return
             self._handle_ipc_command({
                 "action": "OPEN_TAB",
                 "payload": {
@@ -3585,6 +3791,8 @@ class CausticWindow(Gtk.ApplicationWindow):
                 self.flip_radar.set_cells(self.live_hud.radar_cells(), selected_item_id=self._selected_item_id)
         if not self._pending_events:
             self._refresh_flips_tab()
+            if len(self.events) <= 1500:
+                self._sync_sunburst_canvases(self.events)
         return False
 
     def _update_footers(self) -> None:
@@ -3701,12 +3909,41 @@ class CausticWindow(Gtk.ApplicationWindow):
         adj = sc.get_vadjustment()
         adj.set_value(adj.get_upper() - adj.get_page_size())
 
+    def _on_sunburst_scope_selected(
+        self,
+        model: str | None,
+        category: str | None,
+        outcome: str | None,
+        latest_seq: int,
+    ) -> None:
+        """Cross-filter or jump directly to the clicked Sunburst slice inside Live."""
+        parts = [p for p in (model, category, outcome) if p]
+        if latest_seq and latest_seq > 0:
+            try:
+                self.select_seq(int(latest_seq))
+            except Exception:
+                pass
+        if hasattr(self, "bp_footer") and self.bp_footer is not None and parts:
+            self.bp_footer.set_text("Sunburst focus: " + " > ".join(parts))
+
+    def _sync_sunburst_canvases(self, events: list[dict[str, Any]]) -> None:
+        sb_d = getattr(self, "bp_sunburst_dashboard", None)
+        sb_l = getattr(self, "bp_sunburst_live", None)
+        if sb_d is None and sb_l is None:
+            return
+        tree = build_sunburst_tree(events)
+        if sb_d is not None:
+            sb_d.set_tree(tree)
+        if sb_l is not None:
+            sb_l.set_tree(tree)
+
     def _refresh_canvases(self, events: list[dict[str, Any]]) -> None:
         st = derive_canvas_state(events)
         self.optics.set_state(st)
         self.automaton.set_state(st)
         if hasattr(self, "flip_radar"):
             self.flip_radar.set_cells(self.live_hud.radar_cells(), selected_item_id=self._selected_item_id)
+        self._sync_sunburst_canvases(events)
 
     # --------------------------------------------------------------- selections
     def _format_lazy_event(self, seq: int) -> str:
@@ -4399,15 +4636,32 @@ class CausticWindow(Gtk.ApplicationWindow):
         threading.Thread(target=worker, daemon=True).start()
 
     # ------------------------------------------------------- gateway and replay
-    def toggle_gateway(self) -> None:
+    def toggle_gateway(self, *, upstream_base: str | None = None) -> None:
         if self.gateway is None:
+            up = upstream_base
+            if up is None:
+                try:
+                    from .burp_engines import ZOE_CORE_V1_URL, is_zoe_core_reachable
+                    up = ZOE_CORE_V1_URL if is_zoe_core_reachable() else "http://127.0.0.1:11434/v1"
+                except Exception:
+                    up = "http://127.0.0.1:11434/v1"
             try:
-                self.gateway = CausticGatewayServer(port=8790, session=self.session, steerer=self.steerer)
+                self.gateway = CausticGatewayServer(
+                    port=8790,
+                    session=self.session,
+                    steerer=self.steerer,
+                    upstream_base=up,
+                )
             except OSError:
-                self.gateway = CausticGatewayServer(port=0, session=self.session, steerer=self.steerer)
+                self.gateway = CausticGatewayServer(
+                    port=0,
+                    session=self.session,
+                    steerer=self.steerer,
+                    upstream_base=up,
+                )
             self.gateway.start()
             self.gw_btn.set_label(f"Stop Local API (127.0.0.1:{self.gateway.port})")
-            self._set_research_status(f"Local API active on http://127.0.0.1:{self.gateway.port}/v1")
+            self._set_research_status(f"Local API active on http://127.0.0.1:{self.gateway.port}/v1 -> {up}")
         else:
             self.gateway.stop()
             self.gateway = None
@@ -4417,6 +4671,13 @@ class CausticWindow(Gtk.ApplicationWindow):
     def refresh_sessions(self) -> None:
         self.sess_store.clear()
         sessions = list_sessions()
+        cur_id = str(self.session.session_id)
+        if not any(str(s.get("session_id")) == cur_id for s in sessions):
+            sessions.insert(0, {
+                "session_id": cur_id,
+                "path": str(self.session.session_dir),
+                "events": len(self.events),
+            })
         enriched: list[tuple[dict[str, Any], int]] = []
         total_bytes = 0
         for s in sessions:
@@ -4432,16 +4693,22 @@ class CausticWindow(Gtk.ApplicationWindow):
             total_bytes += sz
             enriched.append((s, sz))
         denom = max(1, total_bytes)
+        cur_id = str(self.session.session_id)
+        enriched.sort(key=lambda pair: (0 if str(pair[0].get("session_id")) == cur_id else 1))
         for s, sz in enriched:
+            sid = str(s["session_id"])
+            is_cur = sid == cur_id
             ev_cnt = int(s.get("events", 0))
             share_pct = round(100.0 * sz / denom, 1) if total_bytes > 0 else 0.0
+            display_sid = f"* YOU ARE HERE · {sid}" if is_cur else sid
+            modified_lbl = "Current" if is_cur else format_relative_age(sid)
             self.sess_store.append([
-                s["session_id"],
+                display_sid,
                 s["path"],
                 ev_cnt,
                 format_bytes_human(sz),
                 f"{ev_cnt:,} item" if ev_cnt == 1 else f"{ev_cnt:,} items",
-                format_relative_age(s["session_id"]),
+                modified_lbl,
                 share_pct,
             ])
 
@@ -4466,6 +4733,9 @@ class CausticWindow(Gtk.ApplicationWindow):
         shift = bool(ev.state & Gdk.ModifierType.SHIFT_MASK)
         if ctrl and shift and ev.keyval in (Gdk.KEY_d, Gdk.KEY_D):
             self.toggle_detach_terminal()
+            return True
+        if ctrl and shift and ev.keyval in (Gdk.KEY_m, Gdk.KEY_M):
+            self.trigger_merge_btw()
             return True
         if ctrl:
             if ev.keyval in (Gdk.KEY_plus, Gdk.KEY_equal, Gdk.KEY_KP_Add):
@@ -4517,7 +4787,12 @@ class CausticWindow(Gtk.ApplicationWindow):
         self._scale_provider.load_from_data(css.encode("utf-8"))
         if self.terminal_pane is not None:
             self.terminal_pane.set_font_scale(self._font_scale)
-        for canvas in (getattr(self, "optics", None), getattr(self, "automaton", None)):
+        for canvas in (
+            getattr(self, "optics", None),
+            getattr(self, "automaton", None),
+            getattr(self, "bp_sunburst_dashboard", None),
+            getattr(self, "bp_sunburst_live", None),
+        ):
             if canvas is not None:
                 canvas.set_font_scale(self._font_scale)
         if persist:
@@ -4548,7 +4823,12 @@ class CausticWindow(Gtk.ApplicationWindow):
         if theme == self._theme:
             return
         self._theme = theme
-        for canvas in (getattr(self, "optics", None), getattr(self, "automaton", None)):
+        for canvas in (
+            getattr(self, "optics", None),
+            getattr(self, "automaton", None),
+            getattr(self, "bp_sunburst_dashboard", None),
+            getattr(self, "bp_sunburst_live", None),
+        ):
             if canvas is not None:
                 canvas.set_theme(theme)
 
@@ -4579,11 +4859,18 @@ class CausticWindow(Gtk.ApplicationWindow):
                 self.bp_browser_drawer["stop"]()
             except Exception:
                 pass
+        for bw in list(getattr(self, "_gem_browser_windows", []) or []):
+            ctl = getattr(bw, "control_server", None)
+            if ctl is not None:
+                try:
+                    ctl.stop()
+                except Exception:
+                    pass
         if self._gsettings is not None:
             for h in self._gs_handlers:
                 self._gsettings.disconnect(h)
             self._gs_handlers.clear()
-        for tid_attr in ("_poll_id", "_canvas_redraw_id", "_state_sync_id", "_blue_refilter_id", "_pink_refilter_id"):
+        for tid_attr in ("_poll_id", "_btw_badge_id", "_canvas_redraw_id", "_state_sync_id", "_blue_refilter_id", "_pink_refilter_id"):
             tid = getattr(self, tid_attr, 0)
             if tid:
                 GLib.source_remove(tid)

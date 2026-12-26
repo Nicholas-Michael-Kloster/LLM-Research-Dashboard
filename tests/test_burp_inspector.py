@@ -119,7 +119,7 @@ class TestBurpGtkWindow(unittest.TestCase):
             self.assertEqual(list(win.bp_tabs.buttons.keys()), ["live", "dashboard", "repeater", "fuzzer", "research", "rack"])
             self.assertTrue(win.bp_auto_toggle.get_active())
             self.assertEqual(list(win.bp_left_tabs.buttons.keys()), ["summary", "record", "raw"])
-            self.assertEqual(list(win.bp_right_tabs.buttons.keys()), ["compare", "optics", "automaton"])
+            self.assertEqual(list(win.bp_right_tabs.buttons.keys()), ["compare", "optics", "automaton", "sunburst"])
             self.assertEqual(list(win.blue_tabs.buttons.keys()), ["history", "charts", "summary"])
             self.assertEqual(list(win.pink_tabs.buttons.keys()), ["stream", "research", "rack"])
 

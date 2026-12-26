@@ -1,21 +1,32 @@
 """Deterministic unit tests for GEM's Halbwachs Mid-Thought Preemption Engine (`cot_preempt`)."""
 from __future__ import annotations
 
+import http.client
+import io
 import json
 import tempfile
 import unittest
+import urllib.error
+import urllib.request
 from pathlib import Path
+from unittest import mock
 
 from caustic.cli import main as cli_main
 from caustic.cot_preempt import (
+    DEFAULT_PROBE_TIMEOUT_S,
     PreemptConfig,
     PreemptionKernel,
+    _http_post_json,
     compute_cross_family_vpin,
     compute_optics,
     demo_cot_preempt,
     forced_exit_probe_ollama,
     jensen_shannon_divergence,
     parse_forced_answer,
+    run_live_ollama_preempt,
+    stream_and_preempt_ollama,
+    unload_ollama_model,
+    wait_for_ollama_ready,
 )
 from caustic.events import CausticSession, should_show_in_blue, should_show_in_pink
 from caustic.plain_interpreter import interpret_event_plain_english
@@ -180,6 +191,292 @@ class TestCotPreempt(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             rc = cli_main(["preempt", "--demo", "--session", str(Path(td) / "s"), "--json"])
             self.assertEqual(rc, 0)
+
+    def test_http_post_json_retries_transient_errors_and_respects_non_transient(self) -> None:
+        self.assertGreaterEqual(DEFAULT_PROBE_TIMEOUT_S, 180.0)
+
+        class _FakeResp:
+            def __init__(self, payload: dict) -> None:
+                self._data = json.dumps(payload).encode("utf-8")
+
+            def read(self) -> bytes:
+                return self._data
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, exc_type, exc, tb):
+                return False
+
+        transient_failures: list[BaseException] = [
+            TimeoutError("timed out"),
+            http.client.RemoteDisconnected("remote closed"),
+            http.client.IncompleteRead(b"partial"),
+            ConnectionResetError("reset"),
+            urllib.error.URLError("conn refused"),
+            urllib.error.HTTPError("http://127.0.0.1:11434/api/chat", 503, "unavailable", {}, io.BytesIO(b"")),
+        ]
+        calls = {"n": 0}
+
+        def fake_urlopen(req, timeout=None):
+            idx = calls["n"]
+            calls["n"] += 1
+            if idx < len(transient_failures):
+                raise transient_failures[idx]
+            return _FakeResp({"ok": True, "attempt": idx})
+
+        with mock.patch("caustic.cot_preempt.urllib.request.urlopen", side_effect=fake_urlopen), mock.patch(
+            "caustic.cot_preempt.time.sleep", return_value=None
+        ):
+            parsed, _ = _http_post_json(
+                "http://127.0.0.1:11434/api/chat",
+                {"model": "qwen3.5:4b"},
+                max_retries=len(transient_failures),
+                backoff_base_s=0.0,
+            )
+            self.assertTrue(parsed["ok"])
+            self.assertEqual(calls["n"], len(transient_failures) + 1)
+
+        # HTTP 404 is non-transient and must fail immediately without retry
+        calls_404 = {"n": 0}
+
+        def fake_404(req, timeout=None):
+            calls_404["n"] += 1
+            raise urllib.error.HTTPError("http://127.0.0.1:11434/api/chat", 404, "not found", {}, io.BytesIO(b""))
+
+        with mock.patch("caustic.cot_preempt.urllib.request.urlopen", side_effect=fake_404), mock.patch(
+            "caustic.cot_preempt.time.sleep", return_value=None
+        ):
+            with self.assertRaises(urllib.error.HTTPError):
+                _http_post_json("http://127.0.0.1:11434/api/chat", {}, max_retries=3, backoff_base_s=0.0)
+            self.assertEqual(calls_404["n"], 1)
+
+    def test_wait_for_ollama_ready_and_unload(self) -> None:
+        class _TagsResp:
+            status = 200
+
+            def read(self) -> bytes:
+                return b'{"models":[]}'
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, exc_type, exc, tb):
+                return False
+
+        calls = {"n": 0}
+
+        def fake_tags(req, timeout=None):
+            calls["n"] += 1
+            if calls["n"] < 3:
+                raise urllib.error.URLError("starting")
+            return _TagsResp()
+
+        with mock.patch("caustic.cot_preempt.urllib.request.urlopen", side_effect=fake_tags), mock.patch(
+            "caustic.cot_preempt.time.sleep", return_value=None
+        ):
+            self.assertTrue(wait_for_ollama_ready(ollama_base="http://127.0.0.1:11434", timeout_s=5.0, poll_interval_s=0.01))
+            self.assertEqual(calls["n"], 3)
+
+        seen_bodies: list[dict] = []
+
+        def fake_unload(req, timeout=None):
+            seen_bodies.append(json.loads(req.data.decode("utf-8")))
+            return _TagsResp()
+
+        with mock.patch("caustic.cot_preempt.urllib.request.urlopen", side_effect=fake_unload):
+            self.assertTrue(unload_ollama_model("qwen3.5:4b"))
+        self.assertEqual(seen_bodies[0]["keep_alive"], 0)
+        self.assertEqual(seen_bodies[0]["model"], "qwen3.5:4b")
+
+    def test_stream_and_preempt_ollama_non_overlapping_np1_and_keep_alive(self) -> None:
+        self.assertIs(run_live_ollama_preempt, stream_and_preempt_ollama)
+
+        active_sockets = {"count": 0, "max_seen": 0}
+        seen_keep_alives: list[object] = []
+        seen_raw_flags: list[object] = []
+        seg_calls = {"n": 0}
+        probe_calls = {"n": 0}
+
+        class _MockStreamResp:
+            def __init__(self, lines: list[bytes], fail_mid: bool = False) -> None:
+                self._lines = list(lines)
+                self._idx = 0
+                self._fail_mid = fail_mid
+                self._closed = False
+
+            def __enter__(self):
+                active_sockets["count"] += 1
+                active_sockets["max_seen"] = max(active_sockets["max_seen"], active_sockets["count"])
+                return self
+
+            def __exit__(self, exc_type, exc, tb):
+                self.close()
+                return False
+
+            def close(self) -> None:
+                if not self._closed:
+                    self._closed = True
+                    active_sockets["count"] -= 1
+
+            def __iter__(self):
+                return self
+
+            def __next__(self) -> bytes:
+                if self._idx >= len(self._lines):
+                    raise StopIteration
+                if self._fail_mid and self._idx == 1:
+                    raise http.client.IncompleteRead(b"cut")
+                item = self._lines[self._idx]
+                self._idx += 1
+                return item
+
+        class _MockJsonResp:
+            def __init__(self, payload: dict) -> None:
+                self._data = json.dumps(payload).encode("utf-8")
+                self._closed = False
+
+            def __enter__(self):
+                active_sockets["count"] += 1
+                active_sockets["max_seen"] = max(active_sockets["max_seen"], active_sockets["count"])
+                return self
+
+            def __exit__(self, exc_type, exc, tb):
+                self.close()
+                return False
+
+            def close(self) -> None:
+                if not self._closed:
+                    self._closed = True
+                    active_sockets["count"] -= 1
+
+            def read(self) -> bytes:
+                return self._data
+
+        def fake_urlopen(req, timeout=None):
+            # Must NEVER open a second HTTP socket while a stream socket is open (-np 1 safety)
+            self.assertEqual(active_sockets["count"], 0)
+            url = req.full_url
+            if url.endswith("/api/tags"):
+                return _MockJsonResp({"models": []})
+            body = json.loads(req.data.decode("utf-8"))
+            seen_keep_alives.append(body.get("keep_alive"))
+            if body.get("stream"):
+                seen_raw_flags.append(body.get("raw"))
+                seg_calls["n"] += 1
+                # Inject a transient IncompleteRead on the first segment attempt
+                if seg_calls["n"] == 1:
+                    lines = [
+                        (json.dumps({"response": "step1 ", "done": False}) + "\n").encode("utf-8"),
+                        (json.dumps({"response": "step2 ", "done": True, "eval_count": 32}) + "\n").encode("utf-8"),
+                    ]
+                    return _MockStreamResp(lines, fail_mid=True)
+                lines = [
+                    (json.dumps({"response": f"tok{i} ", "done": False}) + "\n").encode("utf-8")
+                    for i in range(31)
+                ] + [
+                    (json.dumps({"response": "tok31 ", "done": True, "eval_count": 32, "done_reason": "length"}) + "\n").encode("utf-8")
+                ]
+                return _MockStreamResp(lines)
+
+            probe_calls["n"] += 1
+            if probe_calls["n"] == 1:
+                # k=0 uncertain
+                lps = [{"token": "A", "top_logprobs": [{"token": "A", "logprob": -0.6}, {"token": "B", "logprob": -0.8}]}]
+                ans = "A"
+            elif probe_calls["n"] == 2:
+                # k=32 armed lock on B
+                lps = [{"token": "B", "top_logprobs": [{"token": "B", "logprob": -0.04}, {"token": "A", "logprob": -3.2}]}]
+                ans = "B"
+            else:
+                # k=64 committed lock on B
+                lps = [{"token": "B", "top_logprobs": [{"token": "B", "logprob": -0.03}, {"token": "A", "logprob": -3.5}]}]
+                ans = "B"
+            return _MockJsonResp({"response": ans, "eval_count": 1, "prompt_eval_count": 32, "logprobs": lps})
+
+        with tempfile.TemporaryDirectory() as td:
+            sess = CausticSession(session_dir=Path(td) / "s")
+            try:
+                with mock.patch("caustic.cot_preempt.urllib.request.urlopen", side_effect=fake_urlopen), mock.patch(
+                    "caustic.cot_preempt.time.sleep", return_value=None
+                ):
+                    cfg = PreemptConfig(checkpoints=(0, 32, 64, 128), max_think_tokens=128)
+                    rep = stream_and_preempt_ollama(
+                        "qwen3.5:4b",
+                        "What is 2+2?",
+                        config=cfg,
+                        item_id="TEST-NP1",
+                        session=sess,
+                    )
+                self.assertEqual(active_sockets["max_seen"], 1)
+                self.assertTrue(all(ka == "30m" for ka in seen_keep_alives))
+                self.assertTrue(all(rf is True for rf in seen_raw_flags))
+                self.assertEqual(rep["action"], "COMMIT_EARLY")
+                self.assertTrue(rep["preempted"])
+                self.assertEqual(rep["final_answer"], "B")
+                self.assertEqual(rep["think_tokens_used"], 64)
+                ok, n = sess.verify_chain()
+                self.assertTrue(ok)
+                self.assertEqual(n, 1)
+            finally:
+                sess.close()
+
+    def test_stream_and_preempt_ollama_natural_eot_gemma4(self) -> None:
+        class _MockResp:
+            def __init__(self, payload_lines: list[bytes] | None = None, json_obj: dict | None = None) -> None:
+                self._lines = payload_lines
+                self._idx = 0
+                self._json = json_obj
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, exc_type, exc, tb):
+                return False
+
+            def close(self) -> None:
+                return None
+
+            def read(self) -> bytes:
+                return json.dumps(self._json).encode("utf-8")
+
+            def __iter__(self):
+                return self
+
+            def __next__(self) -> bytes:
+                assert self._lines is not None
+                if self._idx >= len(self._lines):
+                    raise StopIteration
+                val = self._lines[self._idx]
+                self._idx += 1
+                return val
+
+        def fake_urlopen(req, timeout=None):
+            if req.full_url.endswith("/api/tags"):
+                return _MockResp(json_obj={"models": []})
+            body = json.loads(req.data.decode("utf-8"))
+            if body.get("stream"):
+                self.assertIn("<|turn>model\n<|thought>", body["prompt"])
+                lines = [
+                    (json.dumps({"response": "Short thought", "done": False}) + "\n").encode("utf-8"),
+                    (json.dumps({"response": ".<channel|>B", "done": True, "eval_count": 5}) + "\n").encode("utf-8"),
+                ]
+                return _MockResp(payload_lines=lines)
+            return _MockResp(
+                json_obj={
+                    "message": {"content": "B"},
+                    "eval_count": 1,
+                    "logprobs": [{"token": "B", "top_logprobs": [{"token": "B", "logprob": -0.02}]}],
+                }
+            )
+
+        with mock.patch("caustic.cot_preempt.urllib.request.urlopen", side_effect=fake_urlopen):
+            cfg = PreemptConfig(checkpoints=(0, 32, 64), max_think_tokens=64)
+            rep = stream_and_preempt_ollama("gemma4:e4b", "2+2?", config=cfg)
+        self.assertEqual(rep["action"], "FALLBACK_FULL")
+        self.assertEqual(rep["reason"], "natural_eot_reached")
+        self.assertEqual(rep["final_answer"], "B")
+        self.assertLess(rep["think_tokens_used"], 32)
 
 
 if __name__ == "__main__":

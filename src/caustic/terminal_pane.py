@@ -15,12 +15,14 @@ from __future__ import annotations
 import copy
 import json
 import os
+import re
 import shlex
 import shutil
 import signal
+import subprocess
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Mapping, Sequence
 from urllib.parse import unquote, urlparse
 
 import gi
@@ -320,6 +322,104 @@ def read_ubuntu_terminal_settings() -> dict[str, Any]:
     return updates
 
 
+def _sanitize_btw_prompt(prompt_text: str) -> str:
+    """Normalize a /btw handoff prompt to a single clean ASCII-safe line (zero U+2014)."""
+    cleaned = str(prompt_text or "").replace("\u2014", " -- ")
+    cleaned = cleaned.replace("\r\n", " ").replace("\r", " ").replace("\n", " ")
+    return re.sub(r"\s+", " ", cleaned).strip()
+
+
+def scan_pending_btw_inbox(inbox_dir: str | Path | None = None) -> dict[str, Any]:
+    """Zero-subprocess read-only scan of pending `/btw` merge packets for live GEM badge updates."""
+    if inbox_dir is not None:
+        root = Path(inbox_dir).expanduser()
+    else:
+        override = str(os.environ.get("AGY_BTW_MERGE_DIR") or "").strip()
+        root = Path(override).expanduser() if override else (Path.home() / ".gemini" / "config" / "btw_merge_inbox")
+    if not root.is_dir():
+        return {"pending_count": 0, "titles": [], "merge_ids": []}
+    titles: list[str] = []
+    merge_ids: list[str] = []
+    try:
+        files = sorted(root.glob("*.json"))
+    except OSError:
+        return {"pending_count": 0, "titles": [], "merge_ids": []}
+    for qpath in files:
+        if qpath.name.startswith("."):
+            continue
+        try:
+            raw = json.loads(qpath.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(raw, dict):
+            continue
+        for pkt in raw.get("packets") or []:
+            if isinstance(pkt, dict) and pkt.get("status") == "pending":
+                mid = str(pkt.get("merge_id") or "").strip()
+                ttl = str(pkt.get("title") or mid or "Pending /btw").strip()
+                if mid:
+                    merge_ids.append(mid)
+                titles.append(ttl)
+    return {
+        "pending_count": len(titles),
+        "titles": titles,
+        "merge_ids": merge_ids,
+    }
+
+
+def fetch_btw_merge_payload(
+    bin_path: str | Path | None = None,
+    *,
+    env: Mapping[str, str] | None = None,
+    timeout_s: float = 5.0,
+) -> dict[str, Any]:
+    """Invoke `agy-btw-merge gui-payload --json` safely (shell=False, fail-open)."""
+    run_env = dict(os.environ if env is None else env)
+    candidate: str | None = None
+    if bin_path is not None:
+        candidate = str(Path(bin_path).expanduser())
+    else:
+        env_override = str(run_env.get("AGY_BTW_MERGE_BIN") or "").strip()
+        default_bin = Path.home() / "bin" / "agy-btw-merge"
+        if env_override:
+            candidate = str(Path(env_override).expanduser())
+        elif default_bin.is_file():
+            candidate = str(default_bin)
+        else:
+            candidate = shutil.which("agy-btw-merge")
+
+    if not candidate or not Path(candidate).is_file():
+        return {"ok": False, "error": "agy-btw-merge CLI not found (expected /home/cowboy/bin/agy-btw-merge)."}
+
+    try:
+        proc = subprocess.run(
+            [candidate, "gui-payload", "--json"],
+            capture_output=True,
+            text=True,
+            timeout=max(0.5, float(timeout_s)),
+            env=run_env,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        return {"ok": False, "error": f"agy-btw-merge timed out after {timeout_s:.1f}s."}
+    except OSError as exc:
+        return {"ok": False, "error": f"Failed to run agy-btw-merge: {exc}"}
+
+    raw = (proc.stdout or "").strip()
+    if raw:
+        try:
+            data = json.loads(raw)
+            if isinstance(data, dict):
+                if proc.returncode != 0 and "ok" not in data:
+                    data["ok"] = False
+                return data
+        except ValueError:
+            pass
+
+    err = (proc.stderr or raw or f"exit status {proc.returncode}").strip()
+    return {"ok": False, "error": err[:240]}
+
+
 @dataclass
 class TerminalTab:
     container: Gtk.Box
@@ -355,6 +455,7 @@ class TerminalPane(Gtk.Box):
         on_absorb_cli: Callable[[], None] | None = None,
         on_active_changed: Callable[[str], None] | None = None,
         on_toggle_detach: Callable[[], None] | None = None,
+        on_merge_btw: Callable[[], Any] | None = None,
     ) -> None:
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         self.get_style_context().add_class("panel-center")
@@ -374,6 +475,7 @@ class TerminalPane(Gtk.Box):
         self._on_absorb_cli = on_absorb_cli
         self._on_active_changed = on_active_changed
         self._on_toggle_detach = on_toggle_detach
+        self._on_merge_btw = on_merge_btw
         self._detached_ui = False
 
         self.term_prefs: dict[str, Any] = copy.deepcopy(DEFAULT_TERMINAL_PREFS)
@@ -436,6 +538,17 @@ class TerminalPane(Gtk.Box):
         self.new_tab_btn.connect("clicked", lambda *_: self.new_tab("shell"))
         actions.pack_start(self.new_tab_btn, False, False, 0)
 
+        self.merge_btw_btn = Gtk.Button(label="Merge /btw")
+        self.merge_btw_btn.set_relief(Gtk.ReliefStyle.NONE)
+        self.merge_btw_btn.get_style_context().add_class("term-tb-btn")
+        self.merge_btw_btn.set_tooltip_text("Merge active /btw side thread into main thread (Ctrl+Shift+M)")
+        if self._on_merge_btw is not None:
+            self.merge_btw_btn.connect("clicked", lambda *_: self._on_merge_btw())
+        else:
+            self.merge_btw_btn.set_no_show_all(True)
+            self.merge_btw_btn.set_visible(False)
+        actions.pack_start(self.merge_btw_btn, False, False, 0)
+
         self.detach_btn = Gtk.Button(label="\u2197")
         self.detach_btn.set_relief(Gtk.ReliefStyle.NONE)
         self.detach_btn.get_style_context().add_class("term-tb-btn")
@@ -479,6 +592,23 @@ class TerminalPane(Gtk.Box):
                 "Dock Terminal into GEM (Ctrl+Shift+D)" if detached else "Pop Out Terminal (Dual-Monitor, Ctrl+Shift+D)"
             )
 
+    def set_btw_pending(self, count: int, titles: Sequence[str] = ()) -> None:
+        """Update the live Merge /btw toolbar button badge & highlight when packets are staged."""
+        n = max(0, int(count))
+        sc = self.merge_btw_btn.get_style_context()
+        if n > 0:
+            self.merge_btw_btn.set_label(f"Merge /btw ({n})")
+            sc.add_class("burp-verdict-warn")
+            preview = "; ".join(str(t)[:60] for t in list(titles)[:3] if str(t).strip())
+            tip = f"{n} pending /btw handoff ready (Ctrl+Shift+M)"
+            if preview:
+                tip = f"{tip}: {preview}"
+            self.merge_btw_btn.set_tooltip_text(tip)
+        else:
+            self.merge_btw_btn.set_label("Merge /btw")
+            sc.remove_class("burp-verdict-warn")
+            self.merge_btw_btn.set_tooltip_text("Merge active /btw side thread into main thread (Ctrl+Shift+M)")
+
     def _merge_prefs_dict(self, updates: dict[str, Any]) -> None:
         for k, v in updates.items():
             if k not in DEFAULT_TERMINAL_PREFS:
@@ -520,6 +650,13 @@ class TerminalPane(Gtk.Box):
             absorb_item = Gtk.MenuItem(label="Absorb Running CLI...")
             absorb_item.connect("activate", lambda *_: self._on_absorb_cli())
             menu.append(absorb_item)
+
+        if self._on_merge_btw is not None:
+            self._merge_btw_menu_item = Gtk.MenuItem(label="Merge /btw into Main Thread (Ctrl+Shift+M)")
+            self._merge_btw_menu_item.connect("activate", lambda *_: self._on_merge_btw())
+            menu.append(self._merge_btw_menu_item)
+        else:
+            self._merge_btw_menu_item = None
 
         find_item = Gtk.MenuItem(label="Find in Terminal (Ctrl+Shift+F)")
         find_item.connect("activate", lambda *_: self.set_search_visible(True))
@@ -621,6 +758,35 @@ class TerminalPane(Gtk.Box):
 
     def tab_count(self) -> int:
         return len(self.tabs)
+
+    def tab_descriptors(self) -> list[dict[str, Any]]:
+        """Describe every open terminal tab (1-based index, active flag, PID, command, title)."""
+        active = self.active_tab
+        out: list[dict[str, Any]] = []
+        for idx, tab in enumerate(self.tabs):
+            title = ""
+            try:
+                title = str(tab.title_label.get_text() or "").strip()
+            except Exception:
+                title = tab.custom_title or tab.agent_key
+            out.append({
+                "tab_index": idx + 1,
+                "is_active": tab is active,
+                "pid": tab.pid,
+                "agent_key": tab.agent_key,
+                "command": tab.command or "",
+                "title": title,
+            })
+        return out
+
+    def focus_tab_index(self, tab_index_1based: int) -> bool:
+        """Switch to a 1-based terminal tab index and focus its VTE widget."""
+        idx = int(tab_index_1based) - 1
+        if 0 <= idx < len(self.tabs):
+            self.notebook.set_current_page(idx)
+            self.focus_active()
+            return True
+        return False
 
     def _active_tab_live_cwd(self, tab: TerminalTab | None = None) -> str:
         tb = tab or self.active_tab
@@ -955,6 +1121,9 @@ class TerminalPane(Gtk.Box):
             if ev.keyval in (Gdk.KEY_F, Gdk.KEY_f):
                 self.set_search_visible(True)
                 return True
+            if ev.keyval in (Gdk.KEY_M, Gdk.KEY_m) and self._on_merge_btw is not None:
+                self._on_merge_btw()
+                return True
         if mods == ctrl:
             if ev.keyval == Gdk.KEY_comma:
                 self.open_preferences_dialog()
@@ -1038,6 +1207,8 @@ class TerminalPane(Gtk.Box):
         ]
         if self._on_absorb_cli is not None:
             ctx_items.append(("Absorb Running CLI...", self._on_absorb_cli))
+        if self._on_merge_btw is not None:
+            ctx_items.append(("Merge /btw into Main Thread (Ctrl+Shift+M)", self._on_merge_btw))
         ctx_items.extend([
             ("Close Tab (Ctrl+Shift+W)", lambda: self.request_close_tab(tab)),
             ("Reset & Clear", lambda: tab.terminal.reset(True, True)),
@@ -1270,6 +1441,57 @@ class TerminalPane(Gtk.Box):
         if term is not None:
             term.feed_child((text + "\n").encode("utf-8"))
             term.grab_focus()
+
+    def send_escape_then_prompt(
+        self,
+        prompt_text: str,
+        *,
+        escape_sequence: str = "\x1b",
+        delay_ms: int = 180,
+        submit_delay_ms: int = 40,
+        terminal: Any | None = None,
+    ) -> bool:
+        """Exit any /btw overlay with Esc, then submit a sanitized single-line prompt."""
+        term = terminal if terminal is not None else self.active_terminal
+        if term is None:
+            return False
+        clean_prompt = _sanitize_btw_prompt(prompt_text)
+        if not clean_prompt:
+            return False
+        if hasattr(term, "grab_focus"):
+            try:
+                term.grab_focus()
+            except Exception:
+                pass
+        if escape_sequence:
+            term.feed_child(str(escape_sequence).encode("utf-8"))
+
+        prompt_bytes = clean_prompt.encode("utf-8")
+        if int(delay_ms) <= 0:
+            term.feed_child(prompt_bytes)
+            term.feed_child(b"\r")
+            return True
+
+        def _send_submit() -> bool:
+            try:
+                term.feed_child(b"\r")
+            except Exception:
+                pass
+            return False
+
+        def _send_prompt() -> bool:
+            try:
+                term.feed_child(prompt_bytes)
+                if int(submit_delay_ms) <= 0:
+                    term.feed_child(b"\r")
+                else:
+                    GLib.timeout_add(int(submit_delay_ms), _send_submit)
+            except Exception:
+                pass
+            return False
+
+        GLib.timeout_add(int(delay_ms), _send_prompt)
+        return True
 
     def reset_active_terminal(self) -> None:
         term = self.active_terminal

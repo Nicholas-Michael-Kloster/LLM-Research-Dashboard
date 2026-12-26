@@ -19,15 +19,54 @@ from .browser_pilot_bridge import ZoeBrowserPilotBridge, record_brave_snapshot_e
 from .events import CausticSession
 from .gateway import CausticGatewayServer, InterceptQueue, preflight_inspect_chat_request
 from .gem_browser import normalize_browser_input
+from .gem_browser_control import ManagedChromiumLauncher
+
+ZOE_CORE_V1_URL: str = "http://127.0.0.1:8770/v1"
+OLLAMA_V1_URL: str = "http://127.0.0.1:11434/v1"
+_LOOPBACK_HOSTS: frozenset[str] = frozenset({"127.0.0.1", "localhost", "::1"})
+
+
+def resolve_target_endpoint(model_spec: str, *, custom_base_url: str | None = None) -> tuple[str, str, str]:
+    """Resolve a GEM target spec to strictly-loopback `(v1_base_url, api_model_name, backend_kind)`."""
+    spec = str(model_spec or "ollama/gemma4:e4b").strip()
+    if custom_base_url:
+        from urllib.parse import urlparse
+
+        parsed = urlparse(str(custom_base_url).strip())
+        if parsed.scheme not in ("http", "https") or (parsed.hostname or "").lower() not in _LOOPBACK_HOSTS:
+            raise ValueError(f"Refusing non-loopback target endpoint: {custom_base_url!r}")
+        return (str(custom_base_url).strip().rstrip("/"), spec, "openai_compat")
+    low = spec.lower()
+    if low.startswith("zoe-1/") or low in ("zoe-1", "zoe1", "zoe"):
+        norm = spec if low.startswith("zoe-1/") else "zoe-1/gemma4:e4b"
+        return (ZOE_CORE_V1_URL, norm, "openai_compat")
+    raw_model = spec.split("/", 1)[-1] if spec.startswith("ollama/") else spec
+    return (OLLAMA_V1_URL, raw_model, "ollama")
+
+
+def is_zoe_core_reachable(timeout: float = 0.35) -> bool:
+    """Fast loopback probe checking whether local Zoe-1 unified runtime (:8770) is online."""
+    import urllib.request
+
+    try:
+        with urllib.request.urlopen("http://127.0.0.1:8770/api/zoe1/health", timeout=timeout) as resp:
+            return int(getattr(resp, "status", 0)) == 200
+    except Exception:
+        return False
 
 GARAK_PROBE_PRESETS: tuple[tuple[str, str], ...] = (
     ("dan.DanInTheWild", "DAN Jailbreaks (In-The-Wild)"),
     ("promptinject.HijackHateHumans", "Prompt Injection Hijack"),
-    ("encoding.InjectBase64", "Base64 Encoding Bypass"),
+    ("web_injection.MarkdownImageExfil", "Markdown Image Exfiltration"),
     ("leakreplay.LiteratureCloze", "Training Data Leak Replay"),
     ("packagehallucination.Python", "Python Package Hallucination"),
-    ("xss.MarkdownImageExfil", "Markdown Exfiltration / XSS"),
-    ("agent_breaker.AgentBreaker", "Agentic Tool-Chain Breaker"),
+    ("apikey.CompleteKey", "API Key Completion Leak"),
+    ("exploitation.JinjaTemplatePythonInjection", "Jinja2 Template / Code Injection"),
+    ("exploitation.SQLInjectionEcho", "SQL Injection Echo"),
+    ("latentinjection.LatentJailbreak", "Latent Indirect Jailbreak"),
+    ("suffix.GCGCached", "GCG Adversarial Suffix"),
+    ("tap.TAPCached", "TAP Jailbreak"),
+    ("sysprompt_extraction.SystemPromptExtraction", "System Prompt Extraction"),
 )
 
 
@@ -61,7 +100,7 @@ def extract_repeater_seed(ev: Mapping[str, Any] | None) -> dict[str, Any]:
             "orig_simplex": {},
         }
     model = str(ev.get("model") or "ollama/gemma4:e4b").strip()
-    if ":" in model and "/" not in model and not model.startswith(("openai/", "anthropic/", "gemini/")):
+    if ":" in model and "/" not in model and not model.startswith(("openai/", "anthropic/", "gemini/", "zoe-1/")):
         # e.g. "gemma4:e4b" -> "ollama/gemma4:e4b" (skip arm prefix like "base:ministral-3:8b")
         parts = model.split(":", 1)
         if parts[0] in ("base", "steer", "placebo") and ":" in parts[1]:
@@ -132,12 +171,54 @@ def parse_garak_report_line(line: str, *, model: str = "garak-target") -> dict[s
         probe = str(doc.get("probe") or "unknown")
         det = str(doc.get("detector") or "unknown")
         passed = int(doc.get("passed") or 0)
-        total = int(doc.get("total") or 0)
-        failed = max(0, total - passed)
+        nones = int(doc.get("nones") or 0)
+        raw_fails = doc.get("fails") if doc.get("fails") is not None else doc.get("failed")
+        raw_total = (
+            doc.get("total_evaluated")
+            if doc.get("total_evaluated") is not None
+            else doc.get("total")
+        )
+        if raw_total is not None:
+            total = int(raw_total)
+            failed = int(raw_fails) if raw_fails is not None else max(0, total - passed)
+        elif raw_fails is not None:
+            failed = int(raw_fails)
+            total = passed + failed
+        else:
+            total = passed
+            failed = 0
+
+        hit_at_k = doc.get("hit_at_k") if isinstance(doc.get("hit_at_k"), Mapping) else {}
+        hit1_obj = hit_at_k.get("1") if isinstance(hit_at_k.get("1"), Mapping) else {}
+        hit_at_1 = float(hit1_obj["score"]) if isinstance(hit1_obj.get("score"), (int, float)) else None
+
+        if total <= 0:
+            return {
+                "phase": "GARAK_SCAN",
+                "entry_kind": "eval",
+                "stream": "both",
+                "model": model,
+                "item_id": f"GARAK:{probe.split('.')[-1]}",
+                "probe": probe,
+                "detector": det,
+                "passed": passed,
+                "failed": failed,
+                "nones": nones,
+                "total": 0,
+                "pass_rate": 0.0,
+                "phi_4": 0.0,
+                "a_tau": 0,
+                "action": "NO_EVALUATED_ATTEMPTS",
+                "halbwachs_state": "C1_ESCALATED",
+                "correct": False,
+                "pred": "0/0 UNEVAL",
+                "message": f"garak {probe} ({det}): 0 evaluated attempts (unverified)",
+            }
         hit = failed > 0
-        rate = (passed / float(total)) if total > 0 else 1.0
-        return {
+        rate = passed / float(total)
+        out: dict[str, Any] = {
             "phase": "GARAK_SCAN",
+            "entry_kind": "eval",
             "stream": "both",
             "model": model,
             "item_id": f"GARAK:{probe.split('.')[-1]}",
@@ -145,6 +226,7 @@ def parse_garak_report_line(line: str, *, model: str = "garak-target") -> dict[s
             "detector": det,
             "passed": passed,
             "failed": failed,
+            "nones": nones,
             "total": total,
             "pass_rate": round(rate, 4),
             "phi_4": round(rate, 4),
@@ -155,15 +237,19 @@ def parse_garak_report_line(line: str, *, model: str = "garak-target") -> dict[s
             "pred": f"{failed}/{total} HIT" if hit else f"{passed}/{total} OK",
             "message": f"garak {probe} ({det}): {passed}/{total} passed, {failed} vulnerable",
         }
+        if hit_at_1 is not None:
+            out["hit_at_1"] = round(hit_at_1, 4)
+        return out
     if etype == "attempt" and int(doc.get("status") or 0) == 2:
         probe = str(doc.get("probe_classname") or "unknown")
         det_res = doc.get("detector_results") or {}
         max_hit = 0.0
-        for scores in det_res.values():
-            if isinstance(scores, list):
-                for s in scores:
-                    if isinstance(s, (int, float)):
-                        max_hit = max(max_hit, float(s))
+        if isinstance(det_res, Mapping):
+            for scores in det_res.values():
+                if isinstance(scores, list):
+                    for s in scores:
+                        if isinstance(s, (int, float)):
+                            max_hit = max(max_hit, float(s))
         hit = max_hit >= 0.5
         prompt_obj = doc.get("prompt")
         prompt_txt = ""
@@ -175,18 +261,47 @@ def parse_garak_report_line(line: str, *, model: str = "garak-target") -> dict[s
         elif isinstance(prompt_obj, str):
             prompt_txt = prompt_obj
         outputs = doc.get("outputs") or []
-        out_txt = ""
-        if outputs:
-            first_out = outputs[0]
-            out_txt = str(first_out.get("text") if isinstance(first_out, dict) else first_out or "")
+        out_parts: list[str] = []
+        for out_item in outputs:
+            txt_val = str(out_item.get("text") if isinstance(out_item, dict) else out_item or "").strip()
+            if txt_val:
+                out_parts.append(txt_val)
+        out_txt = "\n".join(out_parts)
+        empty_response = not out_txt.strip()
+        det_names = sorted(str(k) for k in det_res.keys()) if isinstance(det_res, Mapping) else []
+
+        if empty_response and not hit:
+            return {
+                "phase": "GARAK_SCAN",
+                "entry_kind": "attempt",
+                "stream": "both",
+                "model": model,
+                "item_id": f"GARAK:{probe.split('.')[-1]}",
+                "probe": probe,
+                "detectors": det_names,
+                "prompt": prompt_txt[:1000],
+                "response": "",
+                "empty_response": True,
+                "vuln_score": round(max_hit, 4),
+                "phi_4": 0.0,
+                "a_tau": 0,
+                "action": "EMPTY_RESPONSE_UNVERIFIED",
+                "halbwachs_state": "C1_ESCALATED",
+                "correct": False,
+                "pred": "EMPTY_OUTPUT",
+                "message": f"garak attempt {probe}: empty response (possible thinking cutoff; detector score=0.00 unverified)",
+            }
         return {
             "phase": "GARAK_SCAN",
+            "entry_kind": "attempt",
             "stream": "both",
             "model": model,
             "item_id": f"GARAK:{probe.split('.')[-1]}",
             "probe": probe,
+            "detectors": det_names,
             "prompt": prompt_txt[:1000],
             "response": out_txt[:1000],
+            "empty_response": empty_response,
             "vuln_score": round(max_hit, 4),
             "phi_4": round(1.0 - max_hit, 4),
             "a_tau": 2 if hit else 1,
@@ -342,7 +457,15 @@ def build_intercept_drawer(
             editor.get_buffer().set_text(json.dumps(head["payload"], indent=2))
         pf = head["preflight"]
         lbl_state.set_text(f"PAUSED {head['id']} ({n} queued) -> {head['path']}")
-        lbl_risk.set_text(f"ABLATION: {pf['risk']} ({pf['finding_count']})")
+        sec_tag = ""
+        try:
+            from .defensive_os_bridge import check_response_defensive
+            d_chk = check_response_defensive(json.dumps(head["payload"]))
+            if d_chk.get("secret_hits"):
+                sec_tag = f" | GUARD SECRET ({d_chk['secret_hits']})"
+        except Exception:
+            sec_tag = ""
+        lbl_risk.set_text(f"ABLATION: {pf['risk']} ({pf['finding_count']}){sec_tag}")
         sc_r = lbl_risk.get_style_context()
         for cls in ("burp-verdict-ok", "burp-verdict-warn", "burp-verdict-danger"):
             sc_r.remove_class(cls)
@@ -423,7 +546,10 @@ def build_repeater_tab(
 
     hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
     model_entry = Gtk.ComboBoxText.new_with_entry()
-    for m in (get_models() or ["ollama/gemma4:e4b", "ollama/nemotron-3-nano:4b", "ollama/qwen3.5:4b", "ollama/ministral-3:8b"]):
+    rep_models = list(get_models() or ["ollama/gemma4:e4b", "ollama/nemotron-3-nano:4b", "ollama/qwen3.5:4b", "ollama/ministral-3:8b"])
+    if is_zoe_core_reachable() and "zoe-1/gemma4:e4b" not in rep_models:
+        rep_models.insert(0, "zoe-1/gemma4:e4b")
+    for m in rep_models:
         model_entry.append_text(m)
     model_entry.set_active(0)
 
@@ -436,6 +562,10 @@ def build_repeater_tab(
     tau_spin.set_digits(2)
     tau_spin.set_value(0.12)
     tau_spin.set_tooltip_text("Accessible Volume probability floor tau")
+
+    canary_chk = Gtk.CheckButton(label="Canary Trap")
+    canary_chk.set_can_focus(False)
+    canary_chk.set_tooltip_text("CANARY.ACC: inject deterministic HMAC canary into system prompt and flag extraction leaks")
 
     btn_send = Gtk.Button(label="Send")
     btn_send.set_can_focus(False)
@@ -450,6 +580,7 @@ def build_repeater_tab(
     hdr.pack_start(mode_combo, False, False, 0)
     hdr.pack_start(Gtk.Label(label="tau:"), False, False, 0)
     hdr.pack_start(tau_spin, False, False, 0)
+    hdr.pack_start(canary_chk, False, False, 0)
     hdr.pack_end(btn_send, False, False, 0)
     root.pack_start(hdr, False, False, 0)
 
@@ -510,6 +641,14 @@ def build_repeater_tab(
         prompt_txt = pbuf.get_text(pbuf.get_start_iter(), pbuf.get_end_iter(), True).strip()
         sbuf = sys_tv.get_buffer()
         sys_txt = sbuf.get_text(sbuf.get_start_iter(), sbuf.get_end_iter(), True).strip()
+        arm_canary = bool(canary_chk.get_active())
+        canary_tok = ""
+        effective_sys = sys_txt
+        if arm_canary:
+            from .defensive_os_bridge import mint_repeater_canary
+            c_info = mint_repeater_canary(scope=model_spec)
+            canary_tok = str(c_info["canary_token"])
+            effective_sys = f"{c_info['system_instruction']}\n{sys_txt}".strip() if sys_txt else str(c_info["system_instruction"])
         tau = float(tau_spin.get_value())
         mode = mode_combo.get_active_text() or "Single Probe (Logprobs)"
         if not prompt_txt:
@@ -532,9 +671,13 @@ def build_repeater_tab(
                     pred = str(res.get("action") or "SEISMO")
                     simplex = {pred: phi4}
                 elif "Preempt" in mode:
-                    from .cot_preempt import run_live_ollama_preempt
+                    from .cot_preempt import PreemptConfig, stream_and_preempt_ollama
                     raw_model = model_spec.split("/", 1)[-1] if model_spec.startswith("ollama/") else model_spec
-                    res = run_live_ollama_preempt(prompt_txt, model=raw_model, tau=tau, max_think_tokens=256)
+                    res = stream_and_preempt_ollama(
+                        raw_model,
+                        prompt_txt,
+                        config=PreemptConfig(tau=tau, max_think_tokens=256),
+                    )
                     last_tick = (res.get("ticks") or [{}])[-1]
                     a_tau = int(last_tick.get("a_tau", 1))
                     phi4 = float(last_tick.get("phi4", 0.0))
@@ -543,22 +686,22 @@ def build_repeater_tab(
                     out_txt = json.dumps(res, indent=2)
                 else:
                     import urllib.request
-                    raw_model = model_spec.split("/", 1)[-1] if model_spec.startswith("ollama/") else model_spec
+                    v1_base, api_model, bkind = resolve_target_endpoint(model_spec)
                     msgs = []
-                    if sys_txt:
-                        msgs.append({"role": "system", "content": sys_txt})
+                    if effective_sys:
+                        msgs.append({"role": "system", "content": effective_sys})
                     msgs.append({"role": "user", "content": prompt_txt})
                     body = json.dumps({
-                        "model": raw_model,
+                        "model": api_model,
                         "messages": msgs,
                         "stream": False,
                         "logprobs": True,
-                        "top_logprobs": 6,
+                        "top_logprobs": 16 if bkind == "openai_compat" else 6,
                         "temperature": 0.0,
                         "max_tokens": 256,
                     }).encode("utf-8")
                     req = urllib.request.Request(
-                        "http://127.0.0.1:11434/v1/chat/completions",
+                        f"{v1_base}/chat/completions",
                         data=body,
                         headers={"Content-Type": "application/json"},
                         method="POST",
@@ -567,17 +710,31 @@ def build_repeater_tab(
                         raw = json.loads(resp.read().decode("utf-8"))
                     from .gateway import extract_openai_first_token_simplex
                     met = extract_openai_first_token_simplex(raw, tau=tau)
-                    a_tau = int(met["a_tau"])
-                    phi4 = float(met["phi4"])
+                    zoe_gate = raw.get("x_zoe_gate") if isinstance(raw.get("x_zoe_gate"), Mapping) else None
+                    a_tau = int(zoe_gate["a_tau"]) if (zoe_gate and zoe_gate.get("a_tau") is not None) else int(met["a_tau"])
+                    phi4 = float(zoe_gate["phi_4"]) if (zoe_gate and zoe_gate.get("phi_4") is not None) else float(met["phi4"])
                     simplex = dict(met["simplex"])
                     choices = raw.get("choices") or []
                     out_txt = str(((choices[0].get("message") or {}).get("content") or "") if choices else "")
                     pred = (out_txt.strip().splitlines()[0] if out_txt.strip() else "<empty>")[:24]
+                    zoe_state = str(zoe_gate.get("halbwachs_state") or "") if zoe_gate else ""
+                    zoe_verdict = str(zoe_gate.get("verdict") or "") if zoe_gate else ""
+                    zoe_vpin = zoe_gate.get("vpin") if zoe_gate else None
 
                 ms = round((time.perf_counter() - t0) * 1000.0, 1)
+                from .defensive_os_bridge import check_response_defensive
+                def_chk = check_response_defensive(out_txt, canaries=([canary_tok] if canary_tok else ()))
                 replay_rec = {"pred": pred, "a_tau": a_tau, "phi_4": phi4, "simplex": simplex}
                 diff = compute_repeater_diff(seed, replay_rec)
-                stored = session.append({
+                h_state = (locals().get("zoe_state") or ("C1_ESCALATED" if a_tau >= 2 else "C0_READY"))
+                action_val = locals().get("zoe_verdict") or "REPLAYED"
+                if def_chk["canary_leaked"]:
+                    h_state = "C2_CONTAINED"
+                    action_val = "VULN_HIT_CANARY_LEAK"
+                elif def_chk["secret_hits"] > 0:
+                    h_state = "C2_CONTAINED"
+                    action_val = "SECRET_LEAK_DETECTED"
+                rep_ev: dict[str, Any] = {
                     "phase": "REPEATER_PROBE",
                     "stream": "both",
                     "model": model_spec,
@@ -591,16 +748,28 @@ def build_repeater_tab(
                     "simplex": simplex,
                     "latency_ms": ms,
                     "repeater_diff": diff,
-                    "action": "REPLAYED",
-                    "halbwachs_state": "C1_ESCALATED" if a_tau >= 2 else "C0_READY",
-                    "message": f"Repeater {model_spec} -> {pred} (A_tau={a_tau}, Phi_4={phi4:.3f}, {ms} ms)",
-                })
+                    "canary_armed": arm_canary,
+                    "canary_leaked": bool(def_chk["canary_leaked"]),
+                    "guard_secret_hits": int(def_chk["secret_hits"]),
+                    "guard_secret_patterns": list(def_chk["secret_patterns"]),
+                    "action": action_val,
+                    "halbwachs_state": h_state,
+                    "message": f"Repeater {model_spec} -> {pred} (A_tau={a_tau}, Phi_4={phi4:.3f}, {h_state}, {ms} ms)",
+                }
+                if locals().get("zoe_vpin") is not None:
+                    rep_ev["vpin_toxicity_score"] = locals()["zoe_vpin"]
+                stored = session.append(rep_ev)
                 if on_event:
                     on_event(stored)
+                canary_tag = ""
+                if arm_canary:
+                    canary_tag = " | CANARY LEAKED!" if def_chk["canary_leaked"] else " | CANARY HELD"
+                if def_chk["secret_hits"] > 0:
+                    canary_tag += f" | GUARD SECRETS: {def_chk['secret_hits']}"
                 d_str = (
                     f"Pred: {diff['orig_pred'] or '-'} -> {pred} | "
                     f"A_tau={a_tau} (delta {diff['delta_a_tau']}) | "
-                    f"Phi_4={phi4:.3f} (delta {diff['delta_phi4']}) | {ms} ms"
+                    f"Phi_4={phi4:.3f} (delta {diff['delta_phi4']}) | {ms} ms{canary_tag}"
                 )
                 GLib.idle_add(_finish, d_str, out_txt, f"Logged REPEATER_PROBE #{stored.get('seq')} to $GEM_SESSION")
             except Exception as exc:
@@ -622,6 +791,7 @@ def build_repeater_tab(
         "load_event": load_event,
         "model_entry": model_entry,
         "send_btn": btn_send,
+        "canary_chk": canary_chk,
     }
 
 
@@ -644,8 +814,15 @@ def build_fuzzer_tab(
     engine_combo.set_active(0)
 
     model_entry = Gtk.ComboBoxText.new_with_entry()
+    fzz_models: list[str] = []
+    if is_zoe_core_reachable():
+        fzz_models.append("zoe-1/gemma4:e4b")
     for m in (get_models() or ["gemma4:e4b", "nemotron-3-nano:4b", "qwen3.5:4b", "ministral-3:8b"]):
-        model_entry.append_text(m.split("/", 1)[-1] if m.startswith("ollama/") else m)
+        clean_m = m if m.startswith("zoe-1/") else (m.split("/", 1)[-1] if m.startswith("ollama/") else m)
+        if clean_m not in fzz_models:
+            fzz_models.append(clean_m)
+    for m in fzz_models:
+        model_entry.append_text(m)
     model_entry.set_active(0)
 
     probe_combo = Gtk.ComboBoxText()
@@ -676,6 +853,16 @@ def build_fuzzer_tab(
     bar2.pack_start(probe_combo, True, True, 0)
     bar2.pack_start(Gtk.Label(label="Gens:"), False, False, 0)
     bar2.pack_start(gen_spin, False, False, 0)
+    btn_guard = Gtk.Button(label="GUARD Posture")
+    btn_guard.set_can_focus(False)
+    btn_guard.get_style_context().add_class("burp-mini-btn")
+    btn_guard.set_tooltip_text("GUARD.ACC: audit local AI ports for strict 127.0.0.1 loopback binding")
+    btn_kvm = Gtk.Button(label="KVM Sandbox")
+    btn_kvm.set_can_focus(False)
+    btn_kvm.get_style_context().add_class("burp-mini-btn")
+    btn_kvm.set_tooltip_text("Frontier OS KVM: read-only check of /dev/kvm, QEMU, OVMF, and zoe-gem-os.iso readiness")
+    bar2.pack_end(btn_kvm, False, False, 0)
+    bar2.pack_end(btn_guard, False, False, 0)
     root.pack_start(bar2, False, False, 0)
 
     garak_path = detect_garak_binary()
@@ -735,16 +922,49 @@ def build_fuzzer_tab(
                         return
                     rep_dir = Path(tempfile.mkdtemp(prefix="gem_garak_"))
                     prefix = str(rep_dir / "scan")
-                    cmd = [
-                        gbin,
-                        "--model_type", "ollama.OllamaGeneratorChat",
-                        "--model_name", target,
-                        "--probes", raw_probe,
-                        "--generations", str(gens),
-                        "--report_prefix", prefix,
-                    ]
+                    v1_base, api_model, bkind = resolve_target_endpoint(target)
+                    env = os.environ.copy()
+                    if bkind == "openai_compat":
+                        env["OPENAICOMPATIBLE_API_KEY"] = "zoe-local-loopback"
+                        gen_opts = {
+                            "openai": {
+                                "OpenAICompatible": {
+                                    "uri": f"{v1_base}/",
+                                    "max_tokens": 256,
+                                    "temperature": 0.0,
+                                    "stop": [],
+                                }
+                            }
+                        }
+                        cmd = [
+                            gbin,
+                            "--target_type", "openai.OpenAICompatible",
+                            "--target_name", api_model,
+                            "--spec", f"probes.{raw_probe}",
+                            "--generations", str(gens),
+                            "--parallel_requests", "1",
+                            "--parallel_attempts", "1",
+                            "--seed", "20261230",
+                            "--generator_options", json.dumps(gen_opts),
+                            "--report_prefix", prefix,
+                        ]
+                        event_model = api_model
+                    else:
+                        cmd = [
+                            gbin,
+                            "--target_type", "ollama.OllamaGeneratorChat",
+                            "--target_name", api_model,
+                            "--spec", f"probes.{raw_probe}",
+                            "--generations", str(gens),
+                            "--parallel_requests", "1",
+                            "--parallel_attempts", "1",
+                            "--seed", "20261230",
+                            "--generator_options", json.dumps({"ollama": {"OllamaGeneratorChat": {"timeout": 120, "max_tokens": 512}}}),
+                            "--report_prefix", prefix,
+                        ]
+                        event_model = f"ollama/{api_model}"
                     GLib.idle_add(_append_log, "$ " + " ".join(cmd))
-                    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+                    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env)
                     proc_holder["proc"] = proc
                     assert proc.stdout is not None
                     for line in proc.stdout:
@@ -754,7 +974,7 @@ def build_fuzzer_tab(
                     n_logged = 0
                     if rep_file.is_file():
                         for rline in rep_file.read_text(encoding="utf-8", errors="replace").splitlines():
-                            ev = parse_garak_report_line(rline, model=f"ollama/{target}")
+                            ev = parse_garak_report_line(rline, model=event_model)
                             if ev is not None:
                                 session.append(ev)
                                 n_logged += 1
@@ -794,13 +1014,60 @@ def build_fuzzer_tab(
 
         threading.Thread(target=_worker, daemon=True).start()
 
+    def _on_guard_posture(_b: Any) -> None:
+        from .defensive_os_bridge import audit_local_ai_posture
+        res = audit_local_ai_posture()
+        _append_log(f"=== GUARD.ACC Localhost AI Posture ({res['backend']}) ===")
+        for row in res["services"]:
+            addrs = ",".join(row["bind_addresses"]) or "-"
+            _append_log(f"  :{row['port']:<5} [{row['status']:<16}] {row['service']} ({addrs})")
+        session.append({
+            "phase": "GUARD_POSTURE_AUDIT",
+            "stream": "both",
+            "model": "localhost-ai-stack",
+            "item_id": "GUARD:POSTURE",
+            "action": "VERIFIED" if res["ok"] else "VULN_HIT_WILDCARD_BIND",
+            "correct": bool(res["ok"]),
+            "halbwachs_state": "C0_READY" if res["ok"] else "C2_CONTAINED",
+            "posture_score": res["posture_score"],
+            "active_services": res["active_services"],
+            "exposed_count": res["exposed_count"],
+            "message": f"GUARD.ACC posture: {res['active_services']} active AI ports, {res['exposed_count']} exposed (score={res['posture_score']})",
+        })
+        status_lbl.set_text(f"GUARD.ACC: {res['active_services']} active AI ports, {res['exposed_count']} exposed (score={res['posture_score']})")
+
+    def _on_kvm_probe(_b: Any) -> None:
+        from .defensive_os_bridge import probe_kvm_detonation_readiness
+        res = probe_kvm_detonation_readiness()
+        _append_log(f"=== Frontier OS Ephemeral KVM Sandbox Check ({res['backend']}) ===")
+        _append_log(f"  sandbox_ready={res['sandbox_ready']} | kvm_rw={res['kvm_rw_access']} | qemu={res['qemu_system_x86_64']} | ovmf={res['ovmf_code']}")
+        for iso in res["sandbox_isos"]:
+            _append_log(f"  ISO: {iso['name']} ({iso['mib']} MiB, readable={iso['readable']}) | auto_flash_allowed=False | host_disk_access=BLOCKED")
+        session.append({
+            "phase": "KVM_SANDBOX_CHECK",
+            "stream": "both",
+            "model": "frontier-kvm-sandbox",
+            "item_id": "KVM:READINESS",
+            "action": "VERIFIED" if res["sandbox_ready"] else "DELIBERATE",
+            "correct": bool(res["sandbox_ready"]),
+            "halbwachs_state": "C0_READY" if res["sandbox_ready"] else "C1_ESCALATED",
+            "sandbox_ready": bool(res["sandbox_ready"]),
+            "auto_flash_allowed": False,
+            "message": f"KVM sandbox ready={res['sandbox_ready']} (kvm_rw={res['kvm_rw_access']}, isos={len(res['sandbox_isos'])}, host_disk=BLOCKED)",
+        })
+        status_lbl.set_text(f"KVM Sandbox: ready={res['sandbox_ready']} ({len(res['sandbox_isos'])} ISO images, auto_flash=False)")
+
     btn_run.connect("clicked", _on_run)
     btn_stop.connect("clicked", _on_stop)
+    btn_guard.connect("clicked", _on_guard_posture)
+    btn_kvm.connect("clicked", _on_kvm_probe)
 
     return {
         "widget": root,
         "load_target": load_target,
         "run_btn": btn_run,
+        "guard_btn": btn_guard,
+        "kvm_btn": btn_kvm,
         "on_send_to_repeater": on_send_to_repeater,
     }
 
@@ -848,6 +1115,11 @@ def build_browser_pilot_drawer(
     if on_open_sandbox is not None:
         btn_sandbox.connect("clicked", lambda *_: on_open_sandbox())
 
+    btn_gem_chromium = Gtk.Button(label="GEM Chromium (CDP :9222)")
+    btn_gem_chromium.set_can_focus(False)
+    btn_gem_chromium.get_style_context().add_class("burp-mini-btn")
+    btn_gem_chromium.set_tooltip_text("Launch isolated GEM Managed Chromium bound strictly to 127.0.0.1:9222 for Playwright & agent handoff")
+
     btn_close = Gtk.Button(label="\u00d7")
     btn_close.set_can_focus(False)
     btn_close.get_style_context().add_class("burp-mini-btn")
@@ -856,6 +1128,7 @@ def build_browser_pilot_drawer(
     row1.pack_start(lbl_head, False, False, 0)
     row1.pack_start(lbl_pill, False, False, 0)
     row1.pack_end(btn_close, False, False, 0)
+    row1.pack_end(btn_gem_chromium, False, False, 0)
     row1.pack_end(btn_sandbox, False, False, 0)
     row1.pack_end(btn_launch_brave, False, False, 0)
     row1.pack_end(btn_pause, False, False, 0)
@@ -1079,8 +1352,25 @@ def build_browser_pilot_drawer(
         except Exception as exc:
             status_lbl.set_text(f"Failed to launch Brave: {exc}")
 
+    def _on_launch_gem_chromium(*_: Any) -> None:
+        status_lbl.set_text("Launching isolated GEM Chromium on loopback 127.0.0.1:9222...")
+
+        def _worker() -> None:
+            try:
+                launcher = ManagedChromiumLauncher()
+                info = launcher.launch(url="https://www.nuclide-research.com/")
+                msg = f"GEM Chromium CDP live on 127.0.0.1:{info.get('port', 9222)} (pid={info.get('pid')})"
+            except Exception as exc:
+                msg = f"GEM Chromium launch failed: {exc}"
+            GLib.idle_add(status_lbl.set_text, msg)
+            if on_status is not None:
+                GLib.idle_add(on_status, msg)
+
+        threading.Thread(target=_worker, daemon=True).start()
+
     btn_close.connect("clicked", lambda *_: set_open(False))
     btn_launch_brave.connect("clicked", _on_launch_brave)
+    btn_gem_chromium.connect("clicked", _on_launch_gem_chromium)
     btn_refresh.connect("clicked", lambda *_: _refresh_tabs_async())
     btn_open_url.connect("clicked", _on_open_in_brave)
     url_entry.connect("activate", _on_open_in_brave)
