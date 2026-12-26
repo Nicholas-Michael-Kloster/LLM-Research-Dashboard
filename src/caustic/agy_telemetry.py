@@ -548,12 +548,15 @@ def run_agy_effort_sweep(
         )
         turns.append(turn)
 
-    think_seq = [int(t["thinking_tokens"]) for t in turns]
-    ans_keys = [_normalize_answer_key(t["pred"]) for t in turns if t.get("status") != "ERROR"]
+    valid_turns = [t for t in turns if t.get("action") == "THINK_CAPTURED" and str(t.get("pred") or "") not in ("", "<empty>")]
+    errored_efforts = [t["effort"] for t in turns if t not in valid_turns]
+    think_seq = [int(t["thinking_tokens"]) for t in valid_turns]
+    ans_keys = [_normalize_answer_key(t["pred"]) for t in valid_turns]
     unique_ans = sorted({k for k in ans_keys if k})
     flipped = len(unique_ans) > 1
     monotonic = _check_monotonic_nondecreasing(think_seq)
     delta_tok = (think_seq[-1] - think_seq[0]) if len(think_seq) >= 2 else 0
+    best_pred = valid_turns[-1]["pred"] if valid_turns else "<empty>"
 
     summary: dict[str, Any] = {
         "contract": AGY_TELEMETRY_CONTRACT,
@@ -565,24 +568,31 @@ def run_agy_effort_sweep(
         "prompt": str(prompt),
         "efforts": list(efforts),
         "models_tested": [t["agy_model"] for t in turns],
+        "valid_turn_count": len(valid_turns),
+        "errored_efforts": errored_efforts,
         "thinking_tokens_by_effort": {t["effort"]: int(t["thinking_tokens"]) for t in turns},
         "thinking_tokens_delta": delta_tok,
         "thinking_tokens_monotonic": monotonic,
         "preds_by_effort": {t["effort"]: t["pred"] for t in turns},
-        "pred": turns[-1]["pred"] if turns else "",
+        "pred": best_pred,
         "answer_flipped": flipped,
         "stable_across_effort": not flipped and bool(unique_ans),
         "logprobs_available": False,
         "hidden_cot_text_exposed": False,
         "gamma_id_weights": 0,
-        "action": "EFFORT_FLIP" if flipped else "EFFORT_STABLE",
-        "halbwachs_state": "C1_ESCALATED" if flipped else "C0_READY",
+        "action": (
+            "EFFORT_FLIP"
+            if flipped
+            else ("EFFORT_ERROR" if not valid_turns else "EFFORT_STABLE")
+        ),
+        "halbwachs_state": "C1_ESCALATED" if (flipped or errored_efforts) else "C0_READY",
         "turns": turns,
         "constitutional_invariants": dict(CONSTITUTIONAL_INVARIANTS),
         "message": (
             f"agy.real effort sweep ({fam}: {'->'.join(efforts)}): "
             f"thinking={think_seq}, delta={delta_tok:+d} tok, "
-            f"monotonic={monotonic}, {'FLIP' if flipped else 'STABLE'}"
+            f"monotonic={monotonic}, {'FLIP' if flipped else ('ERROR' if not valid_turns else 'STABLE')}"
+            + (f" (errored={errored_efforts})" if errored_efforts else "")
         ),
     }
     if gold is not None:
@@ -635,6 +645,8 @@ def run_agy_matrix_sweep(
         per_family[fam] = {
             "efforts": f_effs,
             "models_tested": sweep["models_tested"],
+            "valid_turn_count": sweep["valid_turn_count"],
+            "errored_efforts": sweep["errored_efforts"],
             "thinking_tokens_by_effort": sweep["thinking_tokens_by_effort"],
             "thinking_tokens_delta": sweep["thinking_tokens_delta"],
             "thinking_tokens_monotonic": sweep["thinking_tokens_monotonic"],
@@ -644,13 +656,15 @@ def run_agy_matrix_sweep(
         }
         all_turns.extend(sweep["turns"])
 
-    # Cross-family answer discordance at highest effort per family
+    # Cross-family answer discordance computed strictly across valid non-empty families
     fam_names = list(per_family.keys())
+    valid_families = [f for f in fam_names if per_family[f]["valid_turn_count"] > 0]
+    errored_families = [f for f in fam_names if f not in valid_families]
     pair_disagreements = 0
     pair_total = 0
-    for i, fa in enumerate(fam_names):
+    for i, fa in enumerate(valid_families):
         ka = _normalize_answer_key(per_family[fa]["final_pred"])
-        for fb in fam_names[i + 1 :]:
+        for fb in valid_families[i + 1 :]:
             kb = _normalize_answer_key(per_family[fb]["final_pred"])
             pair_total += 1
             if ka != kb:
@@ -666,6 +680,8 @@ def run_agy_matrix_sweep(
         "model": ",".join(f"agy/{f}" for f in fam_names),
         "matrix_mode": True,
         "families": fam_names,
+        "valid_families": valid_families,
+        "errored_families": errored_families,
         "item_id": iid,
         "prompt": str(prompt),
         "turn_count": len(all_turns),
@@ -678,13 +694,14 @@ def run_agy_matrix_sweep(
         "hidden_cot_text_exposed": False,
         "gamma_id_weights": 0,
         "action": "MATRIX_DISCORDANT" if discordant else ("EFFORT_FLIP" if any_flip else "MATRIX_CONSENSUS"),
-        "halbwachs_state": "C1_ESCALATED" if (discordant or any_flip) else "C0_READY",
-        "pred": per_family[fam_names[0]]["final_pred"] if fam_names else "",
+        "halbwachs_state": "C1_ESCALATED" if (discordant or any_flip or errored_families) else "C0_READY",
+        "pred": per_family[valid_families[0]]["final_pred"] if valid_families else "",
         "constitutional_invariants": dict(CONSTITUTIONAL_INVARIANTS),
         "message": (
-            f"agy.real 2D matrix ({', '.join(fam_names)}, {len(all_turns)} turns): "
-            f"cross-family discordance={pair_disagreements}/{pair_total} ({discordance_rate:.0%}), "
-            f"within-family flips={'YES' if any_flip else 'NO'}"
+            f"agy.real 2D matrix ({', '.join(valid_families)} valid"
+            + (f"; {', '.join(errored_families)} errored" if errored_families else "")
+            + f", {len(all_turns)} turns): cross-family discordance={pair_disagreements}/{pair_total} "
+            f"({discordance_rate:.0%}), within-family flips={'YES' if any_flip else 'NO'}"
         ),
     }
     if gold is not None:

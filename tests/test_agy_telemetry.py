@@ -276,3 +276,30 @@ def test_resolve_target_endpoint_recognizes_agy_cli() -> None:
     assert model_name == "gemini-4-carbon-medium"
     assert bkind == "agy_cli"
     assert resolve_target_endpoint("agy.real")[2] == "agy_cli"
+
+
+def test_matrix_excludes_quota_errored_family_from_discordance(tmp_path: Path) -> None:
+    sess = CausticSession(tmp_path / "sess")
+
+    def _mock_runner(cmd: Sequence[str], *, env: Mapping[str, str], timeout_s: float) -> tuple[int, list[str], str]:
+        mdl = cmd[cmd.index("--model") + 1]
+        if "claude" in mdl:
+            return 3, [], "RESOURCE_EXHAUSTED"
+        resp = json.dumps({"reasoning_steps": ["Verified"], "final_answer": "Au"})
+        return 0, _make_ndjson(resp, thinking_tokens=100, output_tokens=40), ""
+
+    mat = run_agy_matrix_sweep(
+        "Gold symbol?",
+        families=("carbon", "neon", "claude-sonnet"),
+        efforts=("low",),
+        item_id="QUOTA-GUARD",
+        session=sess,
+        runner_fn=_mock_runner,
+    )
+    assert mat["valid_families"] == ["carbon", "neon"]
+    assert mat["errored_families"] == ["claude-sonnet"]
+    assert mat["cross_family_pairs"] == 1
+    assert mat["cross_family_disagreements"] == 0
+    assert mat["action"] == "MATRIX_CONSENSUS"
+    assert mat["halbwachs_state"] == "C1_ESCALATED"  # flags partial quota outage
+    sess.close()
