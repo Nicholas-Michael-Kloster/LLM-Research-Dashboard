@@ -1301,24 +1301,61 @@ def cmd_vet(args: argparse.Namespace) -> int:
 
 def cmd_browser(args: argparse.Namespace) -> int:
     """Control GEM Built-In Browser (WebKit2GTK), Managed Chromium (CDP :9222), or Brave Pilot (:8781)."""
+    from .browser_onboarding import detect_default_browser, import_non_secret_bookmarks
     from .browser_pilot_bridge import ZoeBrowserPilotBridge
     from .gem_browser import normalize_browser_input
-    from .gem_browser_control import CdpBrowserClient, GemBrowserControlClient, ManagedChromiumLauncher
+    from .gem_browser_control import (
+        CdpBrowserClient,
+        GemBrowserControlClient,
+        ManagedChromiumLauncher,
+        default_chromium_profile_dir,
+    )
 
     act = args.browser_action
     tab_id = args.tab_id
     engine_req = getattr(args, "engine", "auto") or "auto"
     cdp_port = int(getattr(args, "cdp_port", 9222) or 9222)
 
+    if act == "detect-default":
+        res = detect_default_browser()
+        if args.json:
+            print(json.dumps(res, indent=2, ensure_ascii=True, default=str))
+        else:
+            print(
+                f"Default browser: {res.get('name')} ({res.get('binary') or 'no binary'}) "
+                f"lane={res.get('recommended_lane')}"
+            )
+        return 0 if res.get("ok") else 1
+
+    if act == "import-bookmarks":
+        src_arg = str(args.target or "").strip() or None
+        res = import_non_secret_bookmarks(src_arg, default_chromium_profile_dir())
+        if args.json:
+            print(json.dumps(res, indent=2, ensure_ascii=True, default=str))
+        else:
+            print(
+                f"Imported {res.get('imported_count', 0)} non-secret bookmarks from {res.get('source_name')} "
+                f"(skipped {len(res.get('skipped_sensitive_files') or [])} credential files)"
+                if res.get("ok")
+                else f"Error: {res.get('error') or res}"
+            )
+        return 0 if res.get("ok") else 1
+
     if act == "launch-chromium":
-        launcher = ManagedChromiumLauncher(port=cdp_port, ephemeral=bool(getattr(args, "ephemeral", False)))
+        mode_arg = str(getattr(args, "mode", "main_browser") or "main_browser")
+        launcher = ManagedChromiumLauncher(
+            port=cdp_port,
+            ephemeral=bool(getattr(args, "ephemeral", False)),
+            mode=mode_arg,
+            auto_import_bookmarks=not bool(getattr(args, "no_import_bookmarks", False)),
+        )
         target = normalize_browser_input(args.target) if args.target else "https://www.nuclide-research.com/"
         res = launcher.launch(initial_url=target)
         if args.json:
             print(json.dumps(res, indent=2, ensure_ascii=True, default=str))
         else:
             print(
-                f"GEM Managed Chromium ready on {res.get('cdp_url')} ({res.get('browser')})"
+                f"GEM Browser CDP ({res.get('mode')}) ready on {res.get('cdp_url')} ({res.get('browser')})"
                 if res.get("ok")
                 else f"Error: {res.get('error') or res}"
             )
@@ -1998,6 +2035,8 @@ def build_parser() -> argparse.ArgumentParser:
             "pause",
             "resume",
             "launch-chromium",
+            "detect-default",
+            "import-bookmarks",
         ],
         help="Browser handoff action.",
     )
@@ -2023,6 +2062,13 @@ def build_parser() -> argparse.ArgumentParser:
     br.add_argument("--script", default="", help="Read-only JS expression for `eval`.")
     br.add_argument("--timeout", type=float, default=10.0, help="Timeout in seconds for `wait`.")
     br.add_argument("--cdp-port", type=int, default=9222, help="Loopback CDP port for Managed Chromium (default: 9222).")
+    br.add_argument(
+        "--mode",
+        choices=["main_browser", "isolated"],
+        default="main_browser",
+        help="Launch lane for launch-chromium: main_browser (ride default browser) or isolated (sandbox).",
+    )
+    br.add_argument("--no-import-bookmarks", action="store_true", help="Skip auto-importing non-secret Bookmarks in isolated mode.")
     br.add_argument("--ephemeral", action="store_true", help="Launch Managed Chromium with a 0-cookie throwaway profile.")
     br.add_argument("--url-base", default="", help="Explicit loopback control/CDP/pilot base URL.")
     br.add_argument("--session")

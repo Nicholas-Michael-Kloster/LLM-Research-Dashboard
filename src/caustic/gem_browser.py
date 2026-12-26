@@ -282,8 +282,11 @@ def build_gem_home_html(
     local_services: list[dict[str, Any]],
     *,
     gateway_running: bool = False,
+    quick_launch_bookmarks: dict[str, Any] | None = None,
 ) -> str:
     """Build zero-CDN Obsidian dark HTML start page for GEM Browser."""
+    from .browser_onboarding import load_quick_launch_bookmarks
+
     esc_sess = _html.escape(session_name or "active-session")
     portal_cards = []
     for name, url, desc in _RESEARCH_PORTALS:
@@ -293,6 +296,26 @@ def build_gem_home_html(
             f'<span class="pill pill-blue">WEB</span></div>'
             f'<div class="card-desc">{_html.escape(desc)}</div>'
             f'<div class="card-url">{_html.escape(url)}</div></a>'
+        )
+
+    ql_data = quick_launch_bookmarks if quick_launch_bookmarks is not None else load_quick_launch_bookmarks(limit=12)
+    ql_items = ql_data.get("items") if isinstance(ql_data, dict) else []
+    ql_source = str((ql_data or {}).get("source_name") or "Main Browser")
+    bookmarks_section = ""
+    if isinstance(ql_items, list) and ql_items:
+        bm_cards = []
+        for item in ql_items[:12]:
+            b_name = _html.escape(str(item.get("name") or item.get("url") or "Bookmark"))
+            b_url = _html.escape(str(item.get("url") or ""))
+            bm_cards.append(
+                f'<a class="card" href="{b_url}">'
+                f'<div class="card-top"><span class="card-title">{b_name}</span>'
+                f'<span class="pill pill-pink">BOOKMARK</span></div>'
+                f'<div class="card-url">{b_url}</div></a>'
+            )
+        bookmarks_section = (
+            f'\n  <div class="sec-head">Imported Bookmarks ({_html.escape(ql_source)} &middot; Non-Secret Only)</div>\n'
+            f'  <div class="grid">{"".join(bm_cards)}</div>\n'
         )
 
     service_cards = []
@@ -394,7 +417,7 @@ def build_gem_home_html(
   </form>
 
   <div class="sec-head">Research &amp; Frontier Portals</div>
-  <div class="grid">{"".join(portal_cards)}</div>
+  <div class="grid">{"".join(portal_cards)}</div>{bookmarks_section}
 
   <div class="sec-head">Local Loopback Services (Live Status)</div>
   <div class="grid">{"".join(service_cards)}</div>

@@ -19,7 +19,8 @@ from .browser_pilot_bridge import ZoeBrowserPilotBridge, record_brave_snapshot_e
 from .events import CausticSession
 from .gateway import CausticGatewayServer, InterceptQueue, preflight_inspect_chat_request
 from .gem_browser import normalize_browser_input
-from .gem_browser_control import ManagedChromiumLauncher
+from .browser_onboarding import detect_default_browser, import_non_secret_bookmarks
+from .gem_browser_control import ManagedChromiumLauncher, default_chromium_profile_dir
 
 ZOE_CORE_V1_URL: str = "http://127.0.0.1:8770/v1"
 OLLAMA_V1_URL: str = "http://127.0.0.1:11434/v1"
@@ -1082,18 +1083,24 @@ def build_browser_pilot_drawer(
     on_status: Callable[[str], None] | None = None,
     enable_background_poller: bool = True,
 ) -> dict[str, Any]:
-    """Build the collapsible Live Brave Pilot drawer wired to Zoe Browser Pilot (:8781)."""
+    """Build the collapsible Two-Lane Browser drawer (Main Browser Ride-Along + Isolated Sandbox)."""
     GLib, Gtk, _Pango = _require_gtk()
     pilot = bridge or ZoeBrowserPilotBridge()
+    detected_browser = detect_default_browser()
+    browser_label = (
+        str(detected_browser.get("name") or "Brave")
+        if detected_browser.get("detected")
+        else "Brave"
+    )
 
     frame = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=5)
     frame.get_style_context().add_class("burp-plain-card-blue")
     frame.set_no_show_all(True)
     frame.set_visible(False)
 
-    # Row 1: Live status strip + Pause/Resume + Isolated Sandbox + Close
+    # Row 1: Live status strip + Two-Lane mode switch (My Browser vs Isolated Sandbox) + Import Bookmarks
     row1 = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-    lbl_head = Gtk.Label(label="Live Brave Pilot (:8781)", xalign=0)
+    lbl_head = Gtk.Label(label=f"GEM Browser | {browser_label} (:8781 / :9222)", xalign=0)
     lbl_head.get_style_context().add_class("burp-plain-headline")
 
     lbl_pill = Gtk.Label(label="CHECKING", xalign=0.5)
@@ -1103,34 +1110,46 @@ def build_browser_pilot_drawer(
     btn_pause.set_can_focus(False)
     btn_pause.get_style_context().add_class("burp-mini-btn")
 
-    btn_launch_brave = Gtk.Button(label="Launch Brave")
-    btn_launch_brave.set_can_focus(False)
-    btn_launch_brave.get_style_context().add_class("burp-mini-btn")
-    btn_launch_brave.set_tooltip_text("Launch Brave Browser with Zoe Native Browser Pilot v1.4.0")
+    btn_my_browser = Gtk.Button(label=f"My Browser ({browser_label})")
+    btn_my_browser.set_can_focus(False)
+    btn_my_browser.get_style_context().add_class("burp-mini-btn")
+    btn_my_browser.set_tooltip_text(
+        f"Lane 1: Ride your authenticated {browser_label} via Zoe Pilot (:8781) or loopback CDP (:9222) with zero re-logins"
+    )
 
     btn_sandbox = Gtk.Button(label="Isolated Sandbox")
     btn_sandbox.set_can_focus(False)
     btn_sandbox.get_style_context().add_class("burp-mini-btn")
-    btn_sandbox.set_tooltip_text("Open throwaway zero-cookie WebKit2GTK window (never touches Brave)")
+    btn_sandbox.set_tooltip_text("Lane 2: Open zero-cookie WebKit2GTK sandbox (never touches personal browser cookies)")
     if on_open_sandbox is not None:
         btn_sandbox.connect("clicked", lambda *_: on_open_sandbox())
 
-    btn_gem_chromium = Gtk.Button(label="GEM Chromium (CDP :9222)")
+    btn_gem_chromium = Gtk.Button(label="Isolated CDP (:9222)")
     btn_gem_chromium.set_can_focus(False)
     btn_gem_chromium.get_style_context().add_class("burp-mini-btn")
-    btn_gem_chromium.set_tooltip_text("Launch isolated GEM Managed Chromium bound strictly to 127.0.0.1:9222 for Playwright & agent handoff")
+    btn_gem_chromium.set_tooltip_text(
+        "Lane 2: Launch isolated GEM Chromium on 127.0.0.1:9222 with auto-imported non-secret Bookmarks (zero cookies copied)"
+    )
+
+    btn_import_bookmarks = Gtk.Button(label="Import Bookmarks")
+    btn_import_bookmarks.set_can_focus(False)
+    btn_import_bookmarks.get_style_context().add_class("burp-mini-btn")
+    btn_import_bookmarks.set_tooltip_text(
+        "Import ONLY plain JSON Bookmarks into GEM's isolated sandbox (never touches Cookies, Login Data, or Local State)"
+    )
 
     btn_close = Gtk.Button(label="\u00d7")
     btn_close.set_can_focus(False)
     btn_close.get_style_context().add_class("burp-mini-btn")
-    btn_close.set_tooltip_text("Hide Brave Pilot drawer")
+    btn_close.set_tooltip_text("Hide Browser drawer")
 
     row1.pack_start(lbl_head, False, False, 0)
     row1.pack_start(lbl_pill, False, False, 0)
     row1.pack_end(btn_close, False, False, 0)
+    row1.pack_end(btn_import_bookmarks, False, False, 0)
     row1.pack_end(btn_gem_chromium, False, False, 0)
     row1.pack_end(btn_sandbox, False, False, 0)
-    row1.pack_end(btn_launch_brave, False, False, 0)
+    row1.pack_end(btn_my_browser, False, False, 0)
     row1.pack_end(btn_pause, False, False, 0)
     frame.pack_start(row1, False, False, 0)
 
@@ -1333,35 +1352,103 @@ def build_browser_pilot_drawer(
             frame.show_all()
             _refresh_tabs_async()
 
-    def _on_launch_brave(*_: Any) -> None:
-        exe = shutil.which("brave-browser") or shutil.which("brave") or (
-            "/snap/bin/brave" if Path("/snap/bin/brave").is_file() else None
-        )
-        if not exe:
-            status_lbl.set_text("Brave binary not found on PATH. Use 'Isolated Sandbox' instead.")
-            return
-        try:
-            subprocess.Popen(
-                [exe],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                start_new_session=True,
-            )
-            status_lbl.set_text("Launching Brave... Zoe Pilot v1.4.0 will auto-connect in a moment.")
-            GLib.timeout_add(3000, lambda: (_refresh_tabs_async(), False)[1])
-        except Exception as exc:
-            status_lbl.set_text(f"Failed to launch Brave: {exc}")
+    def _on_launch_my_browser(*_: Any) -> None:
+        status_lbl.set_text(f"Connecting Lane 1 ({browser_label}) with zero re-logins...")
+
+        def _worker() -> None:
+            st = pilot.status(timeout=1.5)
+            if st.get("ok") and st.get("connected"):
+                msg = f"Lane 1 active: {browser_label} connected via Zoe Pilot (:8781), zero re-logins."
+                GLib.idle_add(status_lbl.set_text, msg)
+                GLib.idle_add(_refresh_tabs_async)
+                if on_status is not None:
+                    GLib.idle_add(on_status, msg)
+                return
+            launcher = ManagedChromiumLauncher(mode="main_browser")
+            info = launcher.launch(initial_url="https://www.nuclide-research.com/")
+            if info.get("ok"):
+                msg = (
+                    f"Lane 1 active: {info.get('browser_name') or browser_label} on "
+                    f"{info.get('cdp_url', 'http://127.0.0.1:9222')} (zero re-logins)."
+                )
+            else:
+                msg = str(info.get("error") or f"Unable to connect {browser_label}.")
+            GLib.idle_add(status_lbl.set_text, msg)
+            if on_status is not None:
+                GLib.idle_add(on_status, msg)
+
+        threading.Thread(target=_worker, daemon=True).start()
 
     def _on_launch_gem_chromium(*_: Any) -> None:
-        status_lbl.set_text("Launching isolated GEM Chromium on loopback 127.0.0.1:9222...")
+        status_lbl.set_text("Launching Lane 2 Isolated GEM Chromium on 127.0.0.1:9222...")
 
         def _worker() -> None:
             try:
-                launcher = ManagedChromiumLauncher()
-                info = launcher.launch(url="https://www.nuclide-research.com/")
-                msg = f"GEM Chromium CDP live on 127.0.0.1:{info.get('port', 9222)} (pid={info.get('pid')})"
+                launcher = ManagedChromiumLauncher(mode="isolated", auto_import_bookmarks=True)
+                info = launcher.launch(initial_url="https://www.nuclide-research.com/")
+                if info.get("ok"):
+                    bm = info.get("bookmark_import") or {}
+                    bm_note = f", {bm.get('imported_count', 0)} bookmarks imported" if bm.get("ok") else ""
+                    msg = f"Isolated CDP live on {info.get('cdp_url', 'http://127.0.0.1:9222')} (pid={info.get('pid')}{bm_note})"
+                else:
+                    msg = f"Isolated CDP failed: {info.get('error') or info}"
             except Exception as exc:
-                msg = f"GEM Chromium launch failed: {exc}"
+                msg = f"Isolated CDP launch failed: {exc}"
+            GLib.idle_add(status_lbl.set_text, msg)
+            if on_status is not None:
+                GLib.idle_add(on_status, msg)
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _run_import_bookmarks(
+        source_bookmarks_path: Path | str | None = None,
+        target_profile_dir: Path | str | None = None,
+        *,
+        quick_launch_path: Path | str | None = None,
+    ) -> dict[str, Any]:
+        res = import_non_secret_bookmarks(
+            source_bookmarks_path,
+            target_profile_dir or default_chromium_profile_dir(),
+            quick_launch_path=quick_launch_path,
+        )
+        if res.get("ok"):
+            ev = session.append(
+                {
+                    "phase": "BROWSER_BOOKMARKS_IMPORTED",
+                    "stream": "blue",
+                    "model": "gem-browser-onboarding",
+                    "message": (
+                        f"Imported {res.get('imported_count', 0)} non-secret bookmarks from {res.get('source_name')} "
+                        f"(total={res.get('total_in_folder', 0)}, skipped_sensitive={len(res.get('skipped_sensitive_files') or [])})"
+                    ),
+                    "payload": {
+                        "contract": res.get("contract"),
+                        "source_name": res.get("source_name"),
+                        "imported_count": int(res.get("imported_count") or 0),
+                        "total_in_folder": int(res.get("total_in_folder") or 0),
+                        "skipped_sensitive_files": list(res.get("skipped_sensitive_files") or []),
+                        "constitutional": res.get("constitutional"),
+                    },
+                }
+            )
+            res["event"] = ev
+            if on_event is not None:
+                GLib.idle_add(on_event, ev)
+        return res
+
+    def _on_import_bookmarks(*_: Any) -> None:
+        status_lbl.set_text("Importing non-secret Bookmarks (zero cookies/passwords touched)...")
+
+        def _worker() -> None:
+            res = _run_import_bookmarks()
+            if res.get("ok"):
+                skipped = len(res.get("skipped_sensitive_files") or [])
+                msg = (
+                    f"Imported {res.get('imported_count', 0)} bookmarks from {res.get('source_name')} "
+                    f"({res.get('total_in_folder', 0)} total; skipped {skipped} credential files)."
+                )
+            else:
+                msg = f"Bookmark import: {res.get('error') or 'unavailable'}"
             GLib.idle_add(status_lbl.set_text, msg)
             if on_status is not None:
                 GLib.idle_add(on_status, msg)
@@ -1369,8 +1456,9 @@ def build_browser_pilot_drawer(
         threading.Thread(target=_worker, daemon=True).start()
 
     btn_close.connect("clicked", lambda *_: set_open(False))
-    btn_launch_brave.connect("clicked", _on_launch_brave)
+    btn_my_browser.connect("clicked", _on_launch_my_browser)
     btn_gem_chromium.connect("clicked", _on_launch_gem_chromium)
+    btn_import_bookmarks.connect("clicked", _on_import_bookmarks)
     btn_refresh.connect("clicked", lambda *_: _refresh_tabs_async())
     btn_open_url.connect("clicked", _on_open_in_brave)
     url_entry.connect("activate", _on_open_in_brave)
@@ -1454,4 +1542,10 @@ def build_browser_pilot_drawer(
         "stop": lambda: state["stop_ev"].set(),
         "status_lbl": status_lbl,
         "tab_combo": tab_combo,
+        "detected_browser": detected_browser,
+        "btn_my_browser": btn_my_browser,
+        "btn_sandbox": btn_sandbox,
+        "btn_gem_chromium": btn_gem_chromium,
+        "btn_import_bookmarks": btn_import_bookmarks,
+        "import_bookmarks": _run_import_bookmarks,
     }

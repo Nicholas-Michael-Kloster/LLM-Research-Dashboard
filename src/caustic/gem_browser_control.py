@@ -46,6 +46,8 @@ CONSTITUTIONAL_INVARIANTS: dict[str, Any] = {
     "sentience_claimed": False,
     "zoe_clone_claimed": False,
     "l5_agi_qualified": False,
+    "cross_browser_credential_scraping": False,
+    "non_secret_import_only": True,
     "anti_captcha_enforced": True,
     "auth_field_abstention_enforced": True,
     "loopback_only": True,
@@ -1200,9 +1202,16 @@ class GemBrowserControlClient:
         return self.action("claims", {"tab_id": tab_id} if tab_id is not None else {}, timeout=25.0)
 
 
-def discover_chromium_binary() -> str | None:
-    """Locate an installed Chrome/Chromium binary for GEM Managed Chromium CDP."""
-    candidates = (
+def discover_chromium_binary(*, prefer_browser: str | None = None) -> str | None:
+    """Locate an installed Chromium-family binary (Brave, Chrome, Chromium, Edge, Vivaldi)."""
+    brave_cands = (
+        "/snap/bin/brave",
+        shutil.which("brave-browser"),
+        shutil.which("brave"),
+        "/usr/bin/brave-browser",
+        "/opt/brave.com/brave/brave",
+    )
+    chrome_cands = (
         "/usr/bin/google-chrome",
         "/usr/bin/google-chrome-stable",
         "/opt/google/chrome/chrome",
@@ -1211,7 +1220,14 @@ def discover_chromium_binary() -> str | None:
         shutil.which("chromium"),
         shutil.which("chromium-browser"),
         "/snap/bin/chromium",
+        shutil.which("microsoft-edge"),
+        shutil.which("vivaldi"),
     )
+    pref = (prefer_browser or "").strip().lower()
+    if pref == "brave":
+        candidates = brave_cands + chrome_cands
+    else:
+        candidates = chrome_cands + brave_cands
     for cand in candidates:
         if cand and Path(cand).is_file() and os.access(cand, os.X_OK):
             return str(cand)
@@ -1303,7 +1319,7 @@ class CdpBrowserClient:
 
 
 class ManagedChromiumLauncher:
-    """Burp-style dedicated isolated Chromium launcher with loopback CDP (:9222)."""
+    """Two-lane loopback CDP (:9222) launcher: Main Browser ride-along or Isolated Sandbox."""
 
     def __init__(
         self,
@@ -1312,9 +1328,18 @@ class ManagedChromiumLauncher:
         profile_dir: Path | None = None,
         ephemeral: bool = False,
         descriptor_path: Path | None = None,
+        mode: str = "main_browser",
+        browser_binary: str | None = None,
+        auto_import_bookmarks: bool = True,
     ) -> None:
         self.port = int(port)
         self.ephemeral = bool(ephemeral)
+        norm_mode = "isolated" if self.ephemeral else str(mode or "main_browser").strip().lower()
+        if norm_mode not in ("main_browser", "isolated"):
+            raise ValueError(f"Unsupported launcher mode {mode!r}; expected 'main_browser' or 'isolated'.")
+        self.mode = norm_mode
+        self.browser_binary = str(browser_binary).strip() if browser_binary else None
+        self.auto_import_bookmarks = bool(auto_import_bookmarks)
         self.profile_dir = (
             Path(tempfile.mkdtemp(prefix="gem-chromium-ephemeral-"))
             if self.ephemeral
@@ -1326,6 +1351,81 @@ class ManagedChromiumLauncher:
     def cdp_url(self) -> str:
         return f"http://127.0.0.1:{self.port}"
 
+    def build_launch_command(
+        self,
+        initial_url: str = "https://www.nuclide-research.com/",
+        *,
+        detected: Mapping[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Assemble the exact loopback-only browser command without spawning a process."""
+        from .browser_onboarding import detect_default_browser
+
+        info = dict(detected) if detected is not None else detect_default_browser()
+        binary = self.browser_binary
+        browser_name = str(info.get("name") or "Chromium")
+
+        if not binary:
+            if self.mode == "main_browser":
+                if info.get("supports_cdp") and info.get("binary"):
+                    binary = str(info["binary"])
+                else:
+                    installed = info.get("installed_browsers") or []
+                    for item in installed:
+                        if isinstance(item, Mapping) and item.get("supports_cdp") and item.get("binary"):
+                            binary = str(item["binary"])
+                            browser_name = str(item.get("name") or browser_name)
+                            break
+            if not binary:
+                binary = discover_chromium_binary(prefer_browser=str(info.get("id") or ""))
+
+        if not binary:
+            return {
+                "ok": False,
+                "mode": self.mode,
+                "error": "No Chromium-family browser (Brave, Chrome, Chromium, Edge, Vivaldi) found on this host.",
+                "constitutional": dict(CONSTITUTIONAL_INVARIANTS),
+            }
+
+        target_url = initial_url or "about:blank"
+        if self.mode == "main_browser":
+            cmd = [
+                binary,
+                "--remote-debugging-address=127.0.0.1",
+                f"--remote-debugging-port={self.port}",
+                target_url,
+            ]
+            return {
+                "ok": True,
+                "mode": self.mode,
+                "binary": binary,
+                "browser_name": browser_name,
+                "cdp_url": self.cdp_url,
+                "profile_dir": None,
+                "cmd": cmd,
+                "constitutional": dict(CONSTITUTIONAL_INVARIANTS),
+            }
+
+        cmd = [
+            binary,
+            "--remote-debugging-address=127.0.0.1",
+            f"--remote-debugging-port={self.port}",
+            f"--user-data-dir={self.profile_dir}",
+            "--no-first-run",
+            "--no-default-browser-check",
+            "--disable-background-networking",
+            target_url,
+        ]
+        return {
+            "ok": True,
+            "mode": self.mode,
+            "binary": binary,
+            "browser_name": browser_name,
+            "cdp_url": self.cdp_url,
+            "profile_dir": str(self.profile_dir),
+            "cmd": cmd,
+            "constitutional": dict(CONSTITUTIONAL_INVARIANTS),
+        }
+
     def launch(self, initial_url: str = "https://www.nuclide-research.com/", *, wait_s: float = 8.0) -> dict[str, Any]:
         client = CdpBrowserClient(cdp_url=self.cdp_url, timeout_s=1.5)
         existing = client.status()
@@ -1333,23 +1433,26 @@ class ManagedChromiumLauncher:
             if initial_url:
                 client.open_tab(initial_url)
             existing["reused"] = True
+            existing["mode"] = self.mode
             return existing
 
-        binary = discover_chromium_binary()
-        if not binary:
-            return {"ok": False, "error": "No Chrome or Chromium binary found on this host."}
+        plan = self.build_launch_command(initial_url=initial_url)
+        if not plan.get("ok"):
+            return plan
 
-        self.profile_dir.mkdir(parents=True, exist_ok=True)
-        cmd = [
-            binary,
-            f"--remote-debugging-address=127.0.0.1",
-            f"--remote-debugging-port={self.port}",
-            f"--user-data-dir={self.profile_dir}",
-            "--no-first-run",
-            "--no-default-browser-check",
-            "--disable-background-networking",
-            initial_url or "about:blank",
-        ]
+        bookmark_import: dict[str, Any] | None = None
+        if self.mode == "isolated":
+            self.profile_dir.mkdir(parents=True, exist_ok=True)
+            if self.auto_import_bookmarks and not (self.profile_dir / "Default" / "Bookmarks").is_file():
+                try:
+                    from .browser_onboarding import import_non_secret_bookmarks
+
+                    bookmark_import = import_non_secret_bookmarks(None, self.profile_dir)
+                except Exception as exc:
+                    bookmark_import = {"ok": False, "error": str(exc)}
+
+        binary = str(plan["binary"])
+        cmd = list(plan["cmd"])
         proc = subprocess.Popen(
             cmd,
             stdout=subprocess.DEVNULL,
@@ -1363,11 +1466,13 @@ class ManagedChromiumLauncher:
                 desc = {
                     "contract": CONTRACT_VERSION,
                     "engine": "cdp",
+                    "mode": self.mode,
                     "cdp_url": self.cdp_url,
                     "port": self.port,
                     "pid": proc.pid,
                     "binary": binary,
-                    "profile_dir": str(self.profile_dir),
+                    "browser_name": plan.get("browser_name"),
+                    "profile_dir": str(self.profile_dir) if self.mode == "isolated" else None,
                     "ephemeral": self.ephemeral,
                     "started_at": time.time(),
                 }
@@ -1377,15 +1482,34 @@ class ManagedChromiumLauncher:
                 except OSError:
                     pass
                 st["pid"] = proc.pid
-                st["profile_dir"] = str(self.profile_dir)
+                st["mode"] = self.mode
+                st["browser_name"] = plan.get("browser_name")
+                st["profile_dir"] = str(self.profile_dir) if self.mode == "isolated" else None
                 st["reused"] = False
+                if bookmark_import is not None:
+                    st["bookmark_import"] = bookmark_import
                 return st
             if proc.poll() is not None:
-                return {"ok": False, "error": f"Chromium exited early with code {proc.returncode}."}
+                if self.mode == "main_browser" and proc.returncode == 0:
+                    return {
+                        "ok": False,
+                        "mode": self.mode,
+                        "browser_name": plan.get("browser_name"),
+                        "already_running_without_cdp": True,
+                        "suggest_pilot": True,
+                        "error": (
+                            f"{plan.get('browser_name')} is already open without loopback CDP :{self.port}. "
+                            "Use Zoe Browser Pilot (:8781) with zero restart, or switch to Isolated CDP."
+                        ),
+                        "constitutional": dict(CONSTITUTIONAL_INVARIANTS),
+                    }
+                return {"ok": False, "mode": self.mode, "error": f"Browser exited early with code {proc.returncode}."}
             time.sleep(0.25)
 
         return {
             "ok": False,
+            "mode": self.mode,
             "pid": proc.pid,
             "error": f"Launched {binary} (pid={proc.pid}), but CDP {self.cdp_url} did not respond within {wait_s:.1f}s.",
+            "constitutional": dict(CONSTITUTIONAL_INVARIANTS),
         }
