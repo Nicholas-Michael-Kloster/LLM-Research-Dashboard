@@ -1201,6 +1201,48 @@ class GemBrowserControlClient:
     def audit_claims(self, *, tab_id: int | None = None) -> dict[str, Any]:
         return self.action("claims", {"tab_id": tab_id} if tab_id is not None else {}, timeout=25.0)
 
+    def compile_page(self, *, url: str | None = None, tab_id: int | None = None) -> dict[str, Any]:
+        p: dict[str, Any] = {}
+        if url:
+            p["url"] = url
+        if tab_id is not None:
+            p["tab_id"] = int(tab_id)
+        return self.action("compile_page", p, timeout=25.0)
+
+    def run_wavefront(
+        self,
+        *,
+        seeds: list[str] | None = None,
+        expand_linked: bool = True,
+        max_nodes: int = 6,
+        tab_id: int | None = None,
+    ) -> dict[str, Any]:
+        p: dict[str, Any] = {"expand_linked": bool(expand_linked), "max_nodes": int(max_nodes)}
+        if seeds:
+            p["seeds"] = list(seeds)
+        if tab_id is not None:
+            p["tab_id"] = int(tab_id)
+        return self.action("run_wavefront", p, timeout=35.0)
+
+    def merkle_diff(self, *, url: str | None = None, limit: int = 10, tab_id: int | None = None) -> dict[str, Any]:
+        p: dict[str, Any] = {"limit": int(limit)}
+        if url:
+            p["url"] = url
+        if tab_id is not None:
+            p["tab_id"] = int(tab_id)
+        return self.action("merkle_diff", p, timeout=10.0)
+
+    def proof_bundle(self, *, tab_id: int | None = None) -> dict[str, Any]:
+        return self.action("proof_bundle", {"tab_id": tab_id} if tab_id is not None else {}, timeout=25.0)
+
+    def toggle_xray(self, *, enabled: bool | None = None, tab_id: int | None = None) -> dict[str, Any]:
+        p: dict[str, Any] = {}
+        if enabled is not None:
+            p["enabled"] = bool(enabled)
+        if tab_id is not None:
+            p["tab_id"] = int(tab_id)
+        return self.action("toggle_xray", p, timeout=12.0)
+
 
 def discover_chromium_binary(*, prefer_browser: str | None = None) -> str | None:
     """Locate an installed Chromium-family binary (Brave, Chrome, Chromium, Edge, Vivaldi)."""

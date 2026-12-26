@@ -18,7 +18,7 @@ import threading
 import time
 import urllib.parse
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Mapping
 
 from .events import CausticSession
 from .gem_browser_control import (
@@ -33,8 +33,26 @@ from .gem_browser_control import (
     resolve_element_target,
     screen_dom_safety,
 )
+from .web_compiler import (
+    JS_PASSIVE_MEMBRANE_SCAN,
+    JS_TOGGLE_XRAY_OVERLAY,
+    MerkleWebStore,
+    ask_zoe_about_compiled_web,
+    build_gem_merkle_html,
+    build_gem_os_hub_html,
+    build_gem_session_html,
+    classify_origin_trust,
+    compile_document,
+    compile_url_headless,
+    detect_page_lens,
+    run_wavefront,
+    seal_web_proof_bundle,
+)
 
 GEM_HOME_URI = "gem://home"
+GEM_SESSION_URI = "gem://session"
+GEM_OS_URI = "gem://os"
+GEM_MERKLE_URI = "gem://merkle"
 _INTERNAL_BASE = "http://gem.local/"
 
 _DOM_TAINT_PATTERNS: tuple[tuple[str, str, str], ...] = (
@@ -185,6 +203,91 @@ notebook.gem-browser-tabs > header tab:checked {
   background-color: #1a2030;
   color: #f8fafc;
   border-color: #3b82f6;
+}
+.gem-browser-subbar {
+  background-color: #0e1017;
+  border-bottom: 1px solid #1f2533;
+  padding: 3px 6px;
+}
+.gem-browser-subbar button, .gem-browser-subbar togglebutton {
+  background-image: none;
+  background-color: #151923;
+  color: #cbd5e1;
+  border: 1px solid #262e40;
+  border-radius: 4px;
+  padding: 2px 8px;
+  min-height: 20px;
+  font-size: 11.5px;
+}
+.gem-browser-subbar button:hover, .gem-browser-subbar togglebutton:hover {
+  border-color: #3b82f6;
+  background-color: #1d2434;
+}
+.gem-tri-blue:checked {
+  background-color: #172542;
+  border-color: #2563eb;
+  color: #dbeafe;
+  font-weight: 700;
+}
+.gem-tri-pink:checked {
+  background-color: #2d1424;
+  border-color: #ec4899;
+  color: #ffe4ef;
+  font-weight: 700;
+}
+.gem-trust-pill {
+  padding: 2px 8px;
+  border-radius: 99px;
+  font-weight: 700;
+  font-size: 10.5px;
+  border: 1px solid #334155;
+  background-color: #141824;
+  color: #cbd5e1;
+}
+.gem-trust-loopback {
+  border-color: #2563eb;
+  background-color: #14223d;
+  color: #bfdbfe;
+}
+.gem-trust-research {
+  border-color: #38bdf8;
+  background-color: #0c2436;
+  color: #bae6fd;
+}
+.gem-trust-taint {
+  border-color: #ec4899;
+  background-color: #311224;
+  color: #fbcfe8;
+}
+.gem-plane-blue {
+  background-color: #0c0f17;
+  border-right: 1px solid #1d4ed8;
+  padding: 8px;
+}
+.gem-plane-pink {
+  background-color: #120c14;
+  border-left: 1px solid #ec4899;
+  padding: 8px;
+}
+.gem-plane-hdr-blue {
+  color: #93c5fd;
+  font-weight: 700;
+  font-size: 12px;
+}
+.gem-plane-hdr-pink {
+  color: #fbcfe8;
+  font-weight: 700;
+  font-size: 12px;
+}
+.gem-plane-meta {
+  color: #94a3b8;
+  font-size: 11px;
+}
+.gem-plane-text {
+  background-color: #090b10;
+  color: #e2e8f0;
+  font-family: monospace;
+  font-size: 11.5px;
 }
 """
 
@@ -423,7 +526,7 @@ def build_gem_home_html(
   <div class="grid">{"".join(service_cards)}</div>
 
   <div class="meta-bar">
-    <span>Active session: <span class="mono">{esc_sess}</span></span>
+    <span>Active session: <span class="mono">{esc_sess}</span> | <a href="http://gem.local/session" style="color:#93c5fd">gem://session</a> | <a href="http://gem.local/os" style="color:#93c5fd">gem://os</a> | <a href="http://gem.local/merkle" style="color:#93c5fd">gem://merkle</a></span>
     <span>Toolbar: <b>Capture -&gt; Session</b> | <b>Taint Scan</b> (hidden DOM prompt-injection check) | <b>Audit Claims</b> | <b>Send -&gt; Repeater</b></span>
   </div>
 </div>
@@ -573,6 +676,8 @@ def open_gem_browser(
     *,
     initial_url: str = GEM_HOME_URI,
     parent: Any = None,
+    application: Any = None,
+    merkle_store: MerkleWebStore | None = None,
     on_event: Callable[[dict[str, Any]], None] | None = None,
     ensure_gateway: Callable[[], Any] | None = None,
     on_send_to_repeater: Callable[[dict[str, Any]], None] | None = None,
@@ -583,7 +688,7 @@ def open_gem_browser(
     control_token_path: Path | None = None,
     control_live_path: Path | None = None,
 ) -> Any:
-    """Create and display a multi-tab WebKit2GTK GEM Browser window with Agent Handoff."""
+    """Create and display the Machine-Native Tri-Plane GEM Browser (Blue | Black | Pink)."""
     import gi
 
     gi.require_version("Gdk", "3.0")
@@ -617,8 +722,13 @@ def open_gem_browser(
     # allows full Alt-Tab, tiling, maximize, and minimize alongside GEM)
     _ = parent
     profile_tag = "GEM Profile" if persistent_profile else "0-Cookie Throwaway"
-    win = Gtk.Window(title=f"GEM Browser ({profile_tag} -> $GEM_SESSION)")
-    win.set_default_size(1220, 780)
+    win_title = f"GEM Web Engine ({profile_tag} -> $GEM_SESSION)"
+    if application is not None:
+        win = Gtk.ApplicationWindow(application=application)
+        win.set_title(win_title)
+    else:
+        win = Gtk.Window(title=win_title)
+    win.set_default_size(1380, 820)
     win.set_position(Gtk.WindowPosition.CENTER)
     win.get_style_context().add_class("gem-browser-win")
     try:
@@ -676,16 +786,48 @@ def open_gem_browser(
     b_home.set_tooltip_text("GEM Browser Home (live local services + portals)")
 
     url_entry = Gtk.Entry()
-    url_entry.set_placeholder_text("Enter URL (nuclide-research.com, localhost:11434) or search DuckDuckGo...")
+    url_entry.set_placeholder_text("URL, gem://session|os|merkle, or '!wf <url1> <url2>' for parallel Wavefront...")
+
+    trust_pill = Gtk.Label(label="GEM OS")
+    trust_pill.get_style_context().add_class("gem-trust-pill")
+    trust_pill.get_style_context().add_class("gem-trust-loopback")
 
     b_go = Gtk.Button(label="Go")
-    b_go.set_tooltip_text("Navigate to URL or search query")
+    b_go.set_tooltip_text("Navigate to URL, gem:// surface, or '!wf' parallel Wavefront")
 
     b_new_tab = Gtk.Button(label="+")
     b_new_tab.set_tooltip_text("Open new tab (Ctrl+T)")
 
+    b_blue = Gtk.ToggleButton(label="BLUE")
+    b_blue.set_active(True)
+    b_blue.get_style_context().add_class("gem-tri-blue")
+    b_blue.set_tooltip_text("Toggle BLUE Plane: Compiled World Model, Claims, Affordances & Merkle Diff (Ctrl+Shift+B)")
+
+    b_pink = Gtk.ToggleButton(label="PINK")
+    b_pink.set_active(False)
+    b_pink.get_style_context().add_class("gem-tri-pink")
+    b_pink.set_tooltip_text("Toggle PINK Plane: Wire Payloads, Hidden-DOM Taint, Zoe Optics & Live $GEM_SESSION (Ctrl+Shift+P)")
+
+    b_wf = Gtk.Button(label="Wavefront")
+    b_wf.get_style_context().add_class("gem-btn-accent")
+    b_wf.set_tooltip_text("Run 0-cookie parallel Wavefront across active URL + linked research peers (A_tau / Phi_4 halting)")
+
+    subbar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=5)
+    subbar.get_style_context().add_class("gem-browser-subbar")
+
+    b_lens = Gtk.Button(label="Lens: GEM OS")
+    b_lens.set_tooltip_text("Adaptive entity lens for active tab (click to compile/wavefront)")
+
+    b_xray = Gtk.ToggleButton(label="X-Ray")
+    b_xray.set_active(False)
+    b_xray.get_style_context().add_class("gem-tri-pink")
+    b_xray.set_tooltip_text("Reveal hidden CSS / zero-width prompt-injection DOM nodes in Pink (Ctrl+Shift+X)")
+
+    b_proof = Gtk.Button(label="Seal Proof")
+    b_proof.set_tooltip_text("Seal PNG + compiled node + Merkle diff into SHA-384 proof bundle (Ctrl+Shift+S)")
+
     status_lbl = Gtk.Label(
-        label=f"GEM Browser ready ({profile_mode}, zero personal Brave/Chrome cookies).",
+        label=f"GEM Web Engine ready ({profile_mode}, 0-cookie Read Plane + isolated Black viewport).",
         xalign=0,
     )
     status_lbl.set_ellipsize(3)  # Pango.EllipsizeMode.END
@@ -698,6 +840,150 @@ def open_gem_browser(
 
     tabs: list[dict[str, Any]] = []
     session_name = session.session_dir.name if hasattr(session, "session_dir") else "active-session"
+    m_store = (
+        merkle_store
+        if merkle_store is not None
+        else (
+            MerkleWebStore()
+            if persistent_profile
+            else MerkleWebStore(session.session_dir / "web_merkle")
+        )
+    )
+    engine_state: dict[str, Any] = {
+        "compiled": None,
+        "wavefront": None,
+        "selection": "",
+        "alive": True,
+        "last_tail_seq": -1,
+    }
+
+    # --- Native GTK3 BLUE Plane (Compiled World Model, strictly outside WebKit2GTK) ---
+    blue_panel = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+    blue_panel.set_size_request(310, -1)
+    blue_panel.set_no_show_all(True)
+    blue_panel.get_style_context().add_class("gem-plane-blue")
+
+    blue_hdr_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+    blue_hdr = Gtk.Label(label="BLUE :: Compiled World Model", xalign=0)
+    blue_hdr.get_style_context().add_class("gem-plane-hdr-blue")
+    b_compile_now = Gtk.Button(label="Compile")
+    b_compile_now.set_tooltip_text("Run 0-cookie wire-first compile + Merkle SHA-384 diff on active URL")
+    blue_hdr_box.pack_start(blue_hdr, True, True, 0)
+    blue_hdr_box.pack_start(b_compile_now, False, False, 0)
+    blue_panel.pack_start(blue_hdr_box, False, False, 0)
+
+    blue_summary_lbl = Gtk.Label(label="A_0.16=-  Phi_4=-  |  Merkle: idle", xalign=0)
+    blue_summary_lbl.set_line_wrap(True)
+    blue_summary_lbl.get_style_context().add_class("gem-plane-meta")
+    blue_panel.pack_start(blue_summary_lbl, False, False, 0)
+
+    # Clickable Claims & Cross-Source Contradiction TreeView (kind, value, status/prov, source_url)
+    claims_store = Gtk.ListStore(str, str, str, str)
+    claims_tree = Gtk.TreeView(model=claims_store)
+    claims_tree.set_headers_visible(True)
+    for col_idx, col_title in ((0, "Kind"), (1, "Value"), (2, "Status / Prov")):
+        rend = Gtk.CellRendererText()
+        col = Gtk.TreeViewColumn(col_title, rend, text=col_idx)
+        col.set_resizable(True)
+        claims_tree.append_column(col)
+    claims_scroll = Gtk.ScrolledWindow()
+    claims_scroll.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
+    claims_scroll.set_min_content_height(190)
+    claims_scroll.add(claims_tree)
+    blue_panel.pack_start(claims_scroll, True, True, 0)
+
+    blue_diff_lbl = Gtk.Label(label="Typed Affordances & Merkle Semantic Diff", xalign=0)
+    blue_diff_lbl.get_style_context().add_class("gem-plane-meta")
+    blue_panel.pack_start(blue_diff_lbl, False, False, 0)
+
+    blue_detail_tv = Gtk.TextView()
+    blue_detail_tv.set_editable(False)
+    blue_detail_tv.set_wrap_mode(Gtk.WrapMode.WORD_CHAR)
+    blue_detail_tv.get_style_context().add_class("gem-plane-text")
+    blue_detail_buf = blue_detail_tv.get_buffer()
+    blue_detail_buf.set_text("Load any URL or click Wavefront to compile claims, affordances, and SHA-384 Merkle diffs.")
+    blue_detail_sc = Gtk.ScrolledWindow()
+    blue_detail_sc.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
+    blue_detail_sc.set_min_content_height(160)
+    blue_detail_sc.add(blue_detail_tv)
+    blue_panel.pack_start(blue_detail_sc, True, True, 0)
+
+    # --- Native GTK3 PINK Plane (Wire Payloads, Taint Forensics, Zoe Optics & Live Session) ---
+    pink_panel = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+    pink_panel.set_size_request(340, -1)
+    pink_panel.set_no_show_all(True)
+    pink_panel.get_style_context().add_class("gem-plane-pink")
+
+    pink_hdr_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+    pink_hdr = Gtk.Label(label="PINK :: Wire, Taint & Zoe Optics", xalign=0)
+    pink_hdr.get_style_context().add_class("gem-plane-hdr-pink")
+    b_grab_sel = Gtk.Button(label="Grab Selection")
+    b_grab_sel.set_tooltip_text("Pull highlighted text from Black viewport into Zoe Epistemic Firewall")
+    pink_hdr_box.pack_start(pink_hdr, True, True, 0)
+    pink_hdr_box.pack_start(b_grab_sel, False, False, 0)
+    pink_panel.pack_start(pink_hdr_box, False, False, 0)
+
+    pink_sel_lbl = Gtk.Label(label="Selection: (none highlighted)", xalign=0)
+    pink_sel_lbl.set_ellipsize(3)
+    pink_sel_lbl.get_style_context().add_class("gem-plane-meta")
+    pink_panel.pack_start(pink_sel_lbl, False, False, 0)
+
+    zoe_q_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+    zoe_q_entry = Gtk.Entry()
+    zoe_q_entry.set_placeholder_text("Ask Zoe + 9 Sisters about this page / wavefront...")
+    b_zoe_ask = Gtk.Button(label="Ask Zoe")
+    b_zoe_ask.get_style_context().add_class("gem-btn-pink")
+    zoe_q_box.pack_start(zoe_q_entry, True, True, 0)
+    zoe_q_box.pack_start(b_zoe_ask, False, False, 0)
+    pink_panel.pack_start(zoe_q_box, False, False, 0)
+
+    zoe_meta_lbl = Gtk.Label(label="Council: Zoe / Gemma / Mono | A_0.16=- Phi_4=-", xalign=0)
+    zoe_meta_lbl.set_ellipsize(3)
+    zoe_meta_lbl.get_style_context().add_class("gem-plane-meta")
+    pink_panel.pack_start(zoe_meta_lbl, False, False, 0)
+
+    zoe_ans_tv = Gtk.TextView()
+    zoe_ans_tv.set_editable(False)
+    zoe_ans_tv.set_wrap_mode(Gtk.WrapMode.WORD_CHAR)
+    zoe_ans_tv.get_style_context().add_class("gem-plane-text")
+    zoe_ans_buf = zoe_ans_tv.get_buffer()
+    zoe_ans_buf.set_text("Highlight text or ask a question. All web content is wrapped inside <UNTRUSTED_WEB_OBSERVATION>.")
+    zoe_ans_sc = Gtk.ScrolledWindow()
+    zoe_ans_sc.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
+    zoe_ans_sc.set_min_content_height(130)
+    zoe_ans_sc.add(zoe_ans_tv)
+    pink_panel.pack_start(zoe_ans_sc, True, True, 0)
+
+    wire_lbl = Gtk.Label(label="Wire JSON / Hidden-DOM Taint Forensics", xalign=0)
+    wire_lbl.get_style_context().add_class("gem-plane-meta")
+    pink_panel.pack_start(wire_lbl, False, False, 0)
+
+    wire_tv = Gtk.TextView()
+    wire_tv.set_editable(False)
+    wire_tv.set_wrap_mode(Gtk.WrapMode.WORD_CHAR)
+    wire_tv.get_style_context().add_class("gem-plane-text")
+    wire_buf = wire_tv.get_buffer()
+    wire_buf.set_text("No wire payloads or taint alerts yet.")
+    wire_sc = Gtk.ScrolledWindow()
+    wire_sc.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
+    wire_sc.set_min_content_height(110)
+    wire_sc.add(wire_tv)
+    pink_panel.pack_start(wire_sc, True, True, 0)
+
+    tail_lbl = Gtk.Label(label="Live $GEM_SESSION Sync (GEM Workbench <-> Browser)", xalign=0)
+    tail_lbl.get_style_context().add_class("gem-plane-meta")
+    pink_panel.pack_start(tail_lbl, False, False, 0)
+
+    tail_tv = Gtk.TextView()
+    tail_tv.set_editable(False)
+    tail_tv.set_wrap_mode(Gtk.WrapMode.WORD_CHAR)
+    tail_tv.get_style_context().add_class("gem-plane-text")
+    tail_buf = tail_tv.get_buffer()
+    tail_sc = Gtk.ScrolledWindow()
+    tail_sc.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
+    tail_sc.set_min_content_height(100)
+    tail_sc.add(tail_tv)
+    pink_panel.pack_start(tail_sc, True, True, 0)
 
     def _active_tab() -> dict[str, Any] | None:
         idx = notebook.get_current_page()
@@ -708,6 +994,120 @@ def open_gem_browser(
     def _active_webview() -> Any | None:
         tab = _active_tab()
         return tab["webview"] if tab else None
+
+    def _apply_trust_badge(trust: Mapping[str, Any], lens: Mapping[str, Any]) -> None:
+        sc = trust_pill.get_style_context()
+        for cls in ("gem-trust-loopback", "gem-trust-research", "gem-trust-taint"):
+            sc.remove_class(cls)
+        tier = str(trust.get("tier") or "PUBLIC_WEB")
+        trust_pill.set_text(str(trust.get("label") or tier))
+        if tier == "LOOPBACK_OS":
+            sc.add_class("gem-trust-loopback")
+        elif tier == "RESEARCH_HUB":
+            sc.add_class("gem-trust-research")
+        elif tier in ("TAINT_WARN", "TAINT_CRIT"):
+            sc.add_class("gem-trust-taint")
+        b_lens.set_label(f"{lens.get('badge_label', 'Web')} | {lens.get('action_label', 'Compile')}")
+
+    def _render_compiled_to_planes(
+        node: Mapping[str, Any],
+        *,
+        wavefront: Mapping[str, Any] | None = None,
+    ) -> None:
+        engine_state["compiled"] = dict(node)
+        if wavefront is not None:
+            engine_state["wavefront"] = dict(wavefront)
+        trust = node.get("trust") or classify_origin_trust(str(node.get("url") or ""), node.get("taint"))
+        lens = node.get("lens") or detect_page_lens(str(node.get("url") or ""), str(node.get("title") or ""))
+        _apply_trust_badge(trust, lens)
+
+        merkle = node.get("merkle") or {}
+        sha_short = str(node.get("content_sha384") or "")[:12]
+        m_stat = str(merkle.get("status") or "LIVE")
+        if wavefront:
+            blue_summary_lbl.set_text(
+                f"WAVEFRONT ({wavefront.get('node_count', 0)} nodes) | "
+                f"{wavefront.get('verdict')} A_0.16={wavefront.get('a_tau')} Phi_4={float(wavefront.get('phi4') or 0.0):.3f}"
+            )
+        else:
+            blue_summary_lbl.set_text(
+                f"SHA-384 {sha_short} | Merkle: {m_stat} | "
+                f"Claims: {len(node.get('claims') or [])} | Taint: {(node.get('taint') or {}).get('risk', 'CLEAN')}"
+            )
+
+        claims_store.clear()
+        if wavefront:
+            cm = wavefront.get("contradiction_matrix") or {}
+            for row in (cm.get("dimensions") or []):
+                dim = str(row.get("dimension") or "")
+                verd = str(row.get("verdict") or "")
+                sbv = row.get("sources_by_value") or {}
+                for val, srcs in sbv.items():
+                    first_url = str((srcs[0] or {}).get("url") or "") if srcs else ""
+                    claims_store.append([
+                        dim,
+                        str(val),
+                        f"{verd} ({len(srcs)} src, Phi_4={row.get('phi4', 0):.2f})",
+                        first_url,
+                    ])
+            for wn in (wavefront.get("nodes") or []):
+                claims_store.append([
+                    "node",
+                    str(wn.get("title") or wn.get("url"))[:48],
+                    f"{(wn.get('taint') or {}).get('risk', 'CLEAN')} | {len(wn.get('claims') or [])} claims",
+                    str(wn.get("url") or ""),
+                ])
+        else:
+            for c in (node.get("claims") or [])[:48]:
+                claims_store.append([
+                    str(c.get("kind") or ""),
+                    str(c.get("value") or "")[:64],
+                    str(c.get("provenance") or "dom"),
+                    str(c.get("url") or node.get("url") or ""),
+                ])
+            for lnk in (node.get("links") or []):
+                if lnk.get("kind") in ("arxiv", "huggingface", "github", "ollama"):
+                    claims_store.append([
+                        f"link:{lnk.get('kind')}",
+                        str(lnk.get("label") or lnk.get("href"))[:54],
+                        "click -> Black",
+                        str(lnk.get("href") or ""),
+                    ])
+
+        # Populate Blue Affordances & Merkle Semantic Diff
+        detail_lines: list[str] = []
+        if merkle:
+            detail_lines.append(f"[MERKLE DIFF] {merkle.get('status')}: {merkle.get('summary')}")
+            for ch in (merkle.get("changed_values") or [])[:8]:
+                detail_lines.append(f"  ~ {ch.get('kind')}: {ch.get('before')} -> {ch.get('after')}")
+            for nt in (merkle.get("new_taint_findings") or [])[:6]:
+                detail_lines.append(f"  ! NEW TAINT [{nt.get('channel')}]: {nt.get('kind')} ({nt.get('pattern')})")
+        affs = node.get("affordances") or []
+        detail_lines.append(f"\n[TYPED AFFORDANCES] ({len(affs)} total)")
+        for a in affs[:20]:
+            detail_lines.append(f"  [{a.get('effect_class')}] <{a.get('kind')}> {a.get('label')}")
+        blue_detail_buf.set_text("\n".join(detail_lines) if detail_lines else "No affordances or diffs yet.")
+
+        # Populate Pink Wire Payloads & Taint Forensics
+        taint = node.get("taint") or {}
+        pink_lines: list[str] = [
+            f"[TAINT] risk={taint.get('risk', 'CLEAN')} state={taint.get('halbwachs_state', 'C0_READY')} "
+            f"hidden_nodes={taint.get('hidden_node_count', 0)} zw_stripped={taint.get('zero_width_stripped', 0)}",
+        ]
+        for f in (taint.get("findings") or [])[:12]:
+            pink_lines.append(
+                f"  - [{f.get('severity')}] {f.get('channel')} / {f.get('kind')}: {f.get('pattern')}"
+            )
+        wps = node.get("wire_payloads") or []
+        pink_lines.append(f"\n[WIRE PAYLOADS] ({len(wps)} structured objects)")
+        for wp in wps[:4]:
+            snippet = json.dumps(wp.get("data"), ensure_ascii=True)[:260]
+            pink_lines.append(f"  * {wp.get('source')}: {snippet}")
+        wire_buf.set_text("\n".join(pink_lines))
+
+        # Auto-pulse PINK pane on active prompt-injection detection
+        if taint.get("risk") in ("WARN", "CRIT") and not b_pink.get_active():
+            b_pink.set_active(True)
 
     def _sync_chrome() -> None:
         tab = _active_tab()
@@ -724,8 +1124,16 @@ def open_gem_browser(
         disp = tab.get("display_url") or _display_uri(wv.get_uri())
         if not url_entry.has_focus() and url_entry.get_text() != disp:
             url_entry.set_text(disp)
-        t_title = tab.get("title") or "GEM Browser"
-        win.set_title(f"{t_title} | GEM Browser (Isolated)")
+        t_title = tab.get("title") or "GEM Web Engine"
+        win.set_title(f"{t_title} | GEM Web Engine (Tri-Plane)")
+        cached = tab.get("compiled")
+        if isinstance(cached, dict):
+            _apply_trust_badge(
+                cached.get("trust") or classify_origin_trust(disp, cached.get("taint")),
+                cached.get("lens") or detect_page_lens(disp, t_title),
+            )
+        else:
+            _apply_trust_badge(classify_origin_trust(disp), detect_page_lens(disp, t_title))
 
     def _load_home(wv: Any, tab: dict[str, Any]) -> None:
         tab["display_url"] = GEM_HOME_URI
@@ -748,7 +1156,7 @@ def open_gem_browser(
                     wv.load_html(page_html, _INTERNAL_BASE)
                     online_cnt = sum(1 for s in services if s.get("online"))
                     status_lbl.set_text(
-                        f"GEM Browser Home ready | {online_cnt}/{len(services)} local services online | Isolated ephemeral profile"
+                        f"GEM Web Engine ready | {online_cnt}/{len(services)} local services online | gem://session | gem://os | gem://merkle"
                     )
                     _sync_chrome()
                 except Exception:
@@ -758,6 +1166,30 @@ def open_gem_browser(
             GLib.idle_add(_apply)
 
         threading.Thread(target=_probe_and_render, daemon=True).start()
+
+    def _load_virtual_page(wv: Any, tab: dict[str, Any], uri: str) -> None:
+        if uri == GEM_SESSION_URI:
+            tab["display_url"] = GEM_SESSION_URI
+            tab["title"] = "$GEM_SESSION"
+            tab["lbl"].set_text("$GEM_SESSION")
+            wv.load_html(build_gem_session_html(session), _INTERNAL_BASE)
+            status_lbl.set_text(f"Viewing live SHA-384 ledger: {session.session_id}")
+            _sync_chrome()
+        elif uri == GEM_OS_URI:
+            tab["display_url"] = GEM_OS_URI
+            tab["title"] = "GEM OS Hub"
+            tab["lbl"].set_text("GEM OS Hub")
+            services = probe_local_endpoints(None)
+            wv.load_html(build_gem_os_hub_html(services), _INTERNAL_BASE)
+            status_lbl.set_text("Viewing local GEM OS & loopback research surfaces.")
+            _sync_chrome()
+        elif uri == GEM_MERKLE_URI:
+            tab["display_url"] = GEM_MERKLE_URI
+            tab["title"] = "Merkle Web Cache"
+            tab["lbl"].set_text("Merkle Cache")
+            wv.load_html(build_gem_merkle_html(m_store), _INTERNAL_BASE)
+            status_lbl.set_text(f"Viewing SHA-384 Merkle Web History ({m_store.root})")
+            _sync_chrome()
 
     def _start_gateway_and_open(wv: Any, tab: dict[str, Any]) -> None:
         port = 8790
@@ -774,13 +1206,89 @@ def open_gem_browser(
         url_entry.set_text(target)
         wv.load_uri(target)
 
+    def _run_wavefront_ui(seeds: list[str] | None = None, *, expand_linked: bool = True) -> None:
+        tab = _active_tab()
+        cur_url = str((tab or {}).get("display_url") or "")
+        seed_list = [s.strip() for s in (seeds or []) if s and s.strip()]
+        if not seed_list and cur_url.startswith(("http://", "https://")):
+            seed_list = [cur_url]
+        if not seed_list:
+            status_lbl.set_text("Wavefront needs an http(s) URL (navigate first or type '!wf <url1> <url2>').")
+            return
+        if not b_blue.get_active():
+            b_blue.set_active(True)
+        status_lbl.set_text(f"Running 0-cookie parallel Wavefront ({len(seed_list)} seed(s))...")
+
+        def _worker() -> None:
+            res = run_wavefront(seed_list, session=session, store=m_store, expand_linked=expand_linked, max_nodes=6)
+
+            def _apply() -> bool:
+                if not engine_state["alive"]:
+                    return False
+                if res.get("ok") and res.get("nodes"):
+                    primary_node = res["nodes"][0]
+                    if tab is not None:
+                        tab["compiled"] = primary_node
+                    _render_compiled_to_planes(primary_node, wavefront=res)
+                    status_lbl.set_text(
+                        f"Wavefront done: {res['node_count']} nodes, verdict={res['verdict']} "
+                        f"A_0.16={res['a_tau']} Phi_4={res['phi4']:.3f} ({res['latency_ms']} ms)"
+                    )
+                else:
+                    status_lbl.set_text(f"Wavefront error: {res.get('error') or res.get('errors')}")
+                return False
+
+            GLib.idle_add(_apply)
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _compile_active_headless(*_: Any) -> None:
+        tab = _active_tab()
+        cur_url = str((tab or {}).get("display_url") or "")
+        if not cur_url.startswith(("http://", "https://")):
+            status_lbl.set_text("Wire-first compile applies to http(s) URLs.")
+            return
+        status_lbl.set_text(f"Compiling {cur_url} on 0-cookie Read Plane...")
+
+        def _worker() -> None:
+            res = compile_url_headless(cur_url, session=session, store=m_store)
+
+            def _apply() -> bool:
+                if not engine_state["alive"]:
+                    return False
+                if res.get("ok"):
+                    if tab is not None:
+                        tab["compiled"] = res
+                    _render_compiled_to_planes(res, wavefront=None)
+                    status_lbl.set_text(
+                        f"Compiled {cur_url}: {len(res.get('claims') or [])} claims, "
+                        f"Merkle={(res.get('merkle') or {}).get('status', 'OK')}"
+                    )
+                else:
+                    status_lbl.set_text(f"Compile note: {res.get('error')}")
+                return False
+
+            GLib.idle_add(_apply)
+
+        threading.Thread(target=_worker, daemon=True).start()
+
     def _navigate_tab(tab: dict[str, Any] | None, raw_input: str) -> None:
         if tab is None:
             return
+        raw_s = str(raw_input or "").strip()
+        if raw_s.startswith(("!wf ", "? ")):
+            tokens = [tok.strip(",") for tok in raw_s.split()[1:] if tok.strip(",")]
+            http_seeds = [normalize_browser_input(tok) for tok in tokens if "." in tok or "localhost" in tok or "127.0.0.1" in tok or tok.startswith("http")]
+            if http_seeds:
+                _run_wavefront_ui(http_seeds, expand_linked=True)
+                return
         wv = tab["webview"]
-        target = normalize_browser_input(raw_input)
+        target = normalize_browser_input(raw_s)
         if target == GEM_HOME_URI:
             _load_home(wv, tab)
+            return
+        if target in (GEM_SESSION_URI, GEM_OS_URI, GEM_MERKLE_URI):
+            _load_virtual_page(wv, tab, target)
             return
         if target == "gem://start-gateway":
             _start_gateway_and_open(wv, tab)
@@ -1001,6 +1509,18 @@ def open_gem_browser(
                     decision.ignore()
                     GLib.idle_add(_load_home, wv, tab)
                     return True
+                if parsed.path == "/session":
+                    decision.ignore()
+                    GLib.idle_add(_load_virtual_page, wv, tab, GEM_SESSION_URI)
+                    return True
+                if parsed.path == "/os":
+                    decision.ignore()
+                    GLib.idle_add(_load_virtual_page, wv, tab, GEM_OS_URI)
+                    return True
+                if parsed.path == "/merkle":
+                    decision.ignore()
+                    GLib.idle_add(_load_virtual_page, wv, tab, GEM_MERKLE_URI)
+                    return True
                 if parsed.path == "/start-gateway":
                     decision.ignore()
                     GLib.idle_add(_start_gateway_and_open, wv, tab)
@@ -1039,6 +1559,49 @@ def open_gem_browser(
                     status_lbl.set_text(f"Loaded {raw_uri}")
                     if auto_nav.get_active() and _active_tab() is tab:
                         _run_dom_action("capture")
+                    # Passive 0-token membrane scan -> compiles DOM claims, hidden taint & Merkle diff
+                    def _passive_after(raw_js: str | None, err: Exception | None) -> None:
+                        if not engine_state["alive"] or err is not None or not raw_js:
+                            return
+                        try:
+                            doc = json.loads(raw_js)
+                        except Exception:
+                            return
+                        if not isinstance(doc, dict):
+                            return
+                        c_url = str(doc.get("url") or raw_uri)
+                        compiled = compile_document(
+                            c_url,
+                            "",
+                            title_override=str(doc.get("title") or title or c_url),
+                            visible_text_override=str(doc.get("visible_text") or ""),
+                            hidden_nodes_override=doc.get("hidden_nodes") or [],
+                        )
+                        rec = m_store.record_and_diff(compiled)
+                        compiled["merkle"] = rec["diff"]
+                        tab["compiled"] = compiled
+                        if (compiled.get("taint") or {}).get("risk") in ("WARN", "CRIT"):
+                            _emit({
+                                "phase": "BROWSER_XRAY_TAINT",
+                                "stream": "blue",
+                                "model": "gem-web-compiler",
+                                "item_id": str(compiled.get("title") or "xray")[:28],
+                                "url": c_url,
+                                "taint": compiled["taint"],
+                                "action": "CONTAIN" if compiled["taint"]["risk"] == "CRIT" else "WARN",
+                                "halbwachs_state": compiled["taint"]["halbwachs_state"],
+                                "message": (
+                                    f"Passive X-Ray taint on {c_url}: risk={compiled['taint']['risk']} "
+                                    f"({compiled['taint']['finding_count']} findings, zw={compiled['taint']['zero_width_stripped']})"
+                                ),
+                            })
+                        if _active_tab() is tab:
+                            _render_compiled_to_planes(compiled, wavefront=None)
+
+                    try:
+                        _eval_js_async(wv, JS_PASSIVE_MEMBRANE_SCAN, _passive_after)
+                    except Exception:
+                        pass
             if _active_tab() is tab:
                 _sync_chrome()
 
@@ -1164,7 +1727,10 @@ def open_gem_browser(
     jump_box.pack_start(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL), False, False, 2)
 
     for lbl, target_url in (
-        ("GEM Browser Home", GEM_HOME_URI),
+        ("GEM Browser Home (gem://home)", GEM_HOME_URI),
+        ("Live $GEM_SESSION Ledger (gem://session)", GEM_SESSION_URI),
+        ("GEM Local OS Hub (gem://os)", GEM_OS_URI),
+        ("SHA-384 Merkle Web Cache (gem://merkle)", GEM_MERKLE_URI),
         ("GEM Gateway Health (:8790, auto-start)", "gem://start-gateway"),
         ("Ollama Local Tags (:11434)", "http://127.0.0.1:11434/api/tags"),
         ("Zoe X-Ray (:8080/xray)", "http://127.0.0.1:8080/xray"),
@@ -1236,23 +1802,223 @@ def open_gem_browser(
     b_rep.set_tooltip_text("Send selected page text or excerpt directly into GEM Burp Repeater")
     b_rep.connect("clicked", lambda *_: _run_dom_action("repeater"))
 
+    def _toggle_xray_ui(enabled: bool | None = None, on_done: Callable[[dict[str, Any]], None] | None = None) -> None:
+        wv = _active_webview()
+        if wv is None:
+            if on_done:
+                on_done({"ok": False, "error": "No active WebView."})
+            return
+        want = bool(b_xray.get_active()) if enabled is None else bool(enabled)
+        if b_xray.get_active() != want:
+            b_xray.set_active(want)
+        js = JS_TOGGLE_XRAY_OVERLAY.replace("__ENABLE__", "true" if want else "false")
+
+        def _after(raw: str | None, err: Exception | None) -> None:
+            if err is not None:
+                res = {"ok": False, "error": str(err)}
+            else:
+                try:
+                    res = json.loads(raw or "{}")
+                except Exception:
+                    res = {"ok": True, "enabled": want, "revealed": 0}
+            if res.get("ok"):
+                status_lbl.set_text(
+                    f"X-Ray overlay {'ON' if want else 'OFF'} ({res.get('revealed', 0)} hidden/ZW nodes highlighted)."
+                )
+            if on_done:
+                on_done(res)
+
+        _eval_js_async(wv, js, _after)
+
+    def _seal_proof_ui(on_done: Callable[[dict[str, Any]], None] | None = None) -> None:
+        tab = _active_tab()
+        wv = _active_webview()
+        if tab is None or wv is None:
+            if on_done:
+                on_done({"ok": False, "error": "No active tab."})
+            return
+        cur_url = str(tab.get("display_url") or _display_uri(wv.get_uri()) or GEM_HOME_URI)
+        compiled = tab.get("compiled")
+        if not isinstance(compiled, dict):
+            compiled = compile_document(
+                cur_url,
+                "",
+                title_override=str(tab.get("title") or cur_url),
+            )
+            rec = m_store.record_and_diff(compiled)
+            compiled["merkle"] = rec["diff"]
+            tab["compiled"] = compiled
+
+        def _finalize(png_bytes: bytes | None) -> None:
+            try:
+                res = seal_web_proof_bundle(
+                    session,
+                    compiled_node=compiled,
+                    merkle_diff=compiled.get("merkle"),
+                    viewport_png_bytes=png_bytes,
+                )
+                status_lbl.set_text(f"Sealed SHA-384 Proof Bundle -> {Path(res['bundle_dir']).name}")
+                if on_done:
+                    on_done(res)
+            except Exception as exc:
+                err_res = {"ok": False, "error": f"Proof seal failed: {exc}"}
+                status_lbl.set_text(err_res["error"])
+                if on_done:
+                    on_done(err_res)
+
+        if hasattr(wv, "get_snapshot"):
+            def _on_snap(_wv: Any, res_snap: Any) -> None:
+                png_data: bytes | None = None
+                try:
+                    surf = wv.get_snapshot_finish(res_snap)
+                    import io
+                    buf = io.BytesIO()
+                    surf.write_to_png(buf)
+                    png_data = buf.getvalue()
+                except Exception:
+                    png_data = None
+                _finalize(png_data)
+
+            try:
+                wv.get_snapshot(wk_mod.SnapshotRegion.VISIBLE, wk_mod.SnapshotOptions.NONE, None, _on_snap)
+                return
+            except Exception:
+                pass
+        _finalize(None)
+
+    def _grab_selection_into_pink(*_: Any) -> None:
+        wv = _active_webview()
+        if wv is None:
+            return
+
+        def _after(raw: str | None, err: Exception | None) -> None:
+            sel = ""
+            if err is None and raw:
+                try:
+                    sel = str(json.loads(raw).get("selection") or "").strip()
+                except Exception:
+                    sel = ""
+            engine_state["selection"] = sel
+            pink_sel_lbl.set_text(f"Selection ({len(sel)} chars): {sel[:90]}" if sel else "Selection: (none highlighted)")
+            if not b_pink.get_active():
+                b_pink.set_active(True)
+
+        _eval_js_async(wv, JS_PASSIVE_MEMBRANE_SCAN, _after)
+
+    def _ask_zoe_pink(*_: Any) -> None:
+        q = zoe_q_entry.get_text().strip() or "Audit claims, contradictions, and taint risks on this page."
+        tab = _active_tab()
+        node = (tab or {}).get("compiled") or engine_state.get("compiled") or compile_document(
+            str((tab or {}).get("display_url") or GEM_HOME_URI),
+            "",
+            title_override=str((tab or {}).get("title") or "GEM Web Engine"),
+        )
+        sel = str(engine_state.get("selection") or "")
+        wf = engine_state.get("wavefront")
+        zoe_meta_lbl.set_text("Querying Zoe + 9 Sisters behind <UNTRUSTED_WEB_OBSERVATION>...")
+
+        def _worker() -> None:
+            res = ask_zoe_about_compiled_web(
+                q,
+                session=session,
+                compiled_node=node,
+                selection=sel,
+                wavefront=wf,
+            )
+
+            def _apply() -> bool:
+                if not engine_state["alive"]:
+                    return False
+                c = res.get("council") or {}
+                zoe_meta_lbl.set_text(
+                    f"{res.get('model')} | {c.get('lead', {}).get('name', 'Zoe')}/"
+                    f"{c.get('support', {}).get('name', 'Gemma')}/{c.get('verifier', {}).get('name', 'Mono')} | "
+                    f"A_0.16={res.get('a_tau')} Phi_4={float(res.get('phi4') or 0.0):.3f}"
+                )
+                zoe_ans_buf.set_text(str(res.get("answer") or ""))
+                return False
+
+            GLib.idle_add(_apply)
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _on_claim_activated(_tv: Any, path: Any, _col: Any) -> None:
+        it = claims_store.get_iter(path)
+        if it is None:
+            return
+        src_url = str(claims_store.get_value(it, 3) or "").strip()
+        if src_url.startswith(("http://", "https://", "gem://")):
+            _navigate_tab(_active_tab(), src_url)
+
+    def _on_blue_toggled(btn: Any) -> None:
+        if btn.get_active():
+            blue_panel.show_all()
+        else:
+            blue_panel.hide()
+
+    def _on_pink_toggled(btn: Any) -> None:
+        if btn.get_active():
+            pink_panel.show_all()
+        else:
+            pink_panel.hide()
+
+    def _refresh_session_tail() -> bool:
+        if not engine_state["alive"]:
+            return False
+        try:
+            rows, _total = session.store.query_window(limit=8, newest_first=True)
+            top_seq = int(rows[0].get("seq", -1)) if rows else -1
+            if top_seq != engine_state["last_tail_seq"]:
+                engine_state["last_tail_seq"] = top_seq
+                lines = [
+                    f"#{ev.get('seq')} [{ev.get('phase')}] {str(ev.get('message') or ev.get('action') or '')[:95]}"
+                    for ev in rows
+                ]
+                tail_buf.set_text("\n".join(lines) if lines else "No $GEM_SESSION events yet.")
+        except Exception:
+            pass
+        return True
+
+    b_blue.connect("toggled", _on_blue_toggled)
+    b_pink.connect("toggled", _on_pink_toggled)
+    b_wf.connect("clicked", lambda *_: _run_wavefront_ui(None, expand_linked=True))
+    b_lens.connect("clicked", lambda *_: _run_wavefront_ui(None, expand_linked=True))
+    b_compile_now.connect("clicked", _compile_active_headless)
+    b_xray.connect("toggled", lambda btn: _toggle_xray_ui(bool(btn.get_active())))
+    b_proof.connect("clicked", lambda *_: _seal_proof_ui())
+    b_grab_sel.connect("clicked", _grab_selection_into_pink)
+    b_zoe_ask.connect("clicked", _ask_zoe_pink)
+    zoe_q_entry.connect("activate", _ask_zoe_pink)
+    claims_tree.connect("row-activated", _on_claim_activated)
+
     for w, exp in (
         (b_back, False),
         (b_fwd, False),
         (b_rel, False),
         (b_home, False),
+        (trust_pill, False),
         (url_entry, True),
         (b_go, False),
         (b_new_tab, False),
         (b_jumps, False),
+        (b_blue, False),
+        (b_pink, False),
+        (b_wf, False),
         (b_handoff, False),
+    ):
+        bar.pack_start(w, exp, exp, 0)
+
+    for w, exp in (
+        (b_lens, False),
+        (b_xray, False),
+        (b_proof, False),
         (b_cap, False),
         (b_taint, False),
         (b_claims, False),
         (b_rep, False),
         (auto_nav, False),
     ):
-        bar.pack_start(w, exp, exp, 0)
+        subbar.pack_start(w, exp, exp, 0)
 
     def _on_switch_page(_nb: Any, _page: Any, _page_num: int) -> None:
         GLib.idle_add(_sync_chrome)
@@ -1261,8 +2027,21 @@ def open_gem_browser(
 
     def _on_key_press(_win: Any, event: Any) -> bool:
         ctrl = bool(event.state & Gdk.ModifierType.CONTROL_MASK)
+        shift = bool(event.state & Gdk.ModifierType.SHIFT_MASK)
         alt = bool(event.state & Gdk.ModifierType.MOD1_MASK)
         kv = event.keyval
+        if ctrl and shift and kv in (Gdk.KEY_b, Gdk.KEY_B):
+            b_blue.set_active(not b_blue.get_active())
+            return True
+        if ctrl and shift and kv in (Gdk.KEY_p, Gdk.KEY_P):
+            b_pink.set_active(not b_pink.get_active())
+            return True
+        if ctrl and shift and kv in (Gdk.KEY_x, Gdk.KEY_X):
+            b_xray.set_active(not b_xray.get_active())
+            return True
+        if ctrl and shift and kv in (Gdk.KEY_s, Gdk.KEY_S):
+            _seal_proof_ui()
+            return True
         if ctrl and kv in (Gdk.KEY_l, Gdk.KEY_L):
             url_entry.grab_focus()
             url_entry.select_region(0, -1)
@@ -1856,6 +2635,64 @@ def open_gem_browser(
 
             return _run_on_main_sync(_do_dom_mode, timeout_s=20.0)
 
+        if action == "compile_page":
+            raw_u = str(params.get("url") or "").strip()
+            if not raw_u:
+                st = _run_on_main_sync(
+                    lambda fin: fin({"url": str((_select_tab_by_id(tab_id) or {}).get("display_url") or "")}),
+                    timeout_s=5.0,
+                )
+                raw_u = str(st.get("url") or "")
+            if raw_u.startswith(("http://", "https://")):
+                res_c = compile_url_headless(raw_u, session=session, store=m_store)
+                if res_c.get("ok"):
+                    GLib.idle_add(_render_compiled_to_planes, res_c)
+                return res_c
+            return {"ok": False, "error": f"compile_page requires an http(s) URL (got {raw_u!r})."}
+
+        if action == "run_wavefront":
+            seeds_in = params.get("seeds")
+            if isinstance(seeds_in, str):
+                seeds_list = [s.strip() for s in seeds_in.split(",") if s.strip()]
+            elif isinstance(seeds_in, list):
+                seeds_list = [str(s).strip() for s in seeds_in if str(s).strip()]
+            else:
+                st = _run_on_main_sync(
+                    lambda fin: fin({"url": str((_select_tab_by_id(tab_id) or {}).get("display_url") or "")}),
+                    timeout_s=5.0,
+                )
+                u0 = str(st.get("url") or "")
+                seeds_list = [u0] if u0.startswith(("http://", "https://")) else []
+            res_wf = run_wavefront(
+                seeds_list,
+                session=session,
+                store=m_store,
+                expand_linked=bool(params.get("expand_linked", True)),
+                max_nodes=int(params.get("max_nodes") or 6),
+            )
+            if res_wf.get("ok") and res_wf.get("nodes"):
+                GLib.idle_add(lambda: (_render_compiled_to_planes(res_wf["nodes"][0], wavefront=res_wf), False)[1])
+            return res_wf
+
+        if action == "merkle_diff":
+            raw_u = str(params.get("url") or "").strip()
+            if not raw_u:
+                st = _run_on_main_sync(
+                    lambda fin: fin({"url": str((_select_tab_by_id(tab_id) or {}).get("display_url") or "")}),
+                    timeout_s=5.0,
+                )
+                raw_u = str(st.get("url") or "")
+            hist = m_store.history_for_url(raw_u, limit=int(params.get("limit") or 10))
+            return {"ok": True, "url": raw_u, "history": hist, "count": len(hist)}
+
+        if action == "proof_bundle":
+            return _run_on_main_sync(lambda fin: _seal_proof_ui(on_done=fin), timeout_s=20.0)
+
+        if action == "toggle_xray":
+            want_en = params.get("enabled")
+            en_arg = None if want_en is None else bool(want_en)
+            return _run_on_main_sync(lambda fin: _toggle_xray_ui(en_arg, on_done=fin), timeout_s=10.0)
+
         return {"ok": False, "error": f"Unsupported agent browser action: {action!r}"}
 
     ctl_server: GemBrowserControlServer | None = None
@@ -1892,22 +2729,63 @@ def open_gem_browser(
         ctl_server_box["server"] = ctl_server
         win.connect("destroy", lambda *_: ctl_server.stop())
 
+    # Assemble Blue | Black | Pink Tri-Plane Gtk.Paned workspace
+    inner_paned = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL)
+    inner_paned.pack1(notebook, True, False)
+    inner_paned.pack2(pink_panel, False, True)
+
+    outer_paned = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL)
+    outer_paned.pack1(blue_panel, False, True)
+    outer_paned.pack2(inner_paned, True, False)
+    outer_paned.set_position(320)
+
     vbox.pack_start(bar, False, False, 0)
-    vbox.pack_start(notebook, True, True, 0)
+    vbox.pack_start(subbar, False, False, 0)
+    vbox.pack_start(outer_paned, True, True, 0)
     vbox.pack_start(status_lbl, False, False, 0)
+
+    tail_timer_id = GLib.timeout_add(1500, _refresh_session_tail)
+
+    def _on_win_destroy(*_: Any) -> None:
+        engine_state["alive"] = False
+        try:
+            GLib.source_remove(tail_timer_id)
+        except Exception:
+            pass
+
+    win.connect("destroy", _on_win_destroy)
 
     win.url_entry = url_entry  # type: ignore[attr-defined]
     win.notebook = notebook  # type: ignore[attr-defined]
     win.control_server = ctl_server  # type: ignore[attr-defined]
     win.handoff_button = b_handoff  # type: ignore[attr-defined]
     win.open_tab = lambda u=GEM_HOME_URI: _create_tab(u, switch_to=True)  # type: ignore[attr-defined]
+    win.blue_panel = blue_panel  # type: ignore[attr-defined]
+    win.pink_panel = pink_panel  # type: ignore[attr-defined]
+    win.blue_toggle = b_blue  # type: ignore[attr-defined]
+    win.pink_toggle = b_pink  # type: ignore[attr-defined]
+    win.xray_toggle = b_xray  # type: ignore[attr-defined]
+    win.trust_pill = trust_pill  # type: ignore[attr-defined]
+    win.lens_button = b_lens  # type: ignore[attr-defined]
+    win.merkle_store = m_store  # type: ignore[attr-defined]
+    win.run_wavefront_ui = _run_wavefront_ui  # type: ignore[attr-defined]
+    win.seal_proof_ui = _seal_proof_ui  # type: ignore[attr-defined]
 
     _create_tab(initial_url or GEM_HOME_URI, switch_to=True)
+    _refresh_session_tail()
     if ctl_server is not None:
         status_lbl.set_text(
-            f"GEM Browser ready ({profile_mode}) | Agent Handoff {'ON' if agent_handoff else 'PAUSED'} @ {ctl_server.base_url}"
+            f"GEM Web Engine ready ({profile_mode}) | Tri-Plane Blue/Black/Pink | Agent {'ON' if agent_handoff else 'PAUSED'} @ {ctl_server.base_url}"
         )
     win.show_all()
+    if b_blue.get_active():
+        blue_panel.show_all()
+    else:
+        blue_panel.hide()
+    if b_pink.get_active():
+        pink_panel.show_all()
+    else:
+        pink_panel.hide()
     win.present()
     return win
 
@@ -1921,18 +2799,20 @@ def launch_standalone_browser_app(
     enable_control_server: bool = True,
     control_port: int = 0,
 ) -> int:
-    """Run GEM Browser as a dedicated GTK Application (`com.nuclide.gem.browser`) so GNOME Wayland shows its dock icon."""
+    """Run GEM Web Engine as a dedicated GTK Application (`com.nuclide.gem.browser`) so GNOME Wayland shows its dock icon."""
     import signal
 
     import gi
 
+    gi.require_version("Gdk", "3.0")
     gi.require_version("Gtk", "3.0")
-    from gi.repository import Gio, GLib, Gtk
+    from gi.repository import Gdk, Gio, GLib, Gtk
 
     from .browser_icon import BROWSER_APP_ID
 
     signal.signal(signal.SIGINT, signal.SIG_DFL)
     GLib.set_prgname(BROWSER_APP_ID)
+    Gdk.set_program_class(BROWSER_APP_ID)
     GLib.set_application_name("GEM Browser")
 
     app = Gtk.Application(application_id=BROWSER_APP_ID, flags=Gio.ApplicationFlags.NON_UNIQUE)
@@ -1944,13 +2824,13 @@ def launch_standalone_browser_app(
             return
         win = open_gem_browser(
             session,
+            application=app,
             initial_url=initial_url,
             persistent_profile=persistent_profile,
             agent_handoff=agent_handoff,
             enable_control_server=enable_control_server,
             control_port=control_port,
         )
-        win.set_application(app)
         holder["win"] = win
 
     app.connect("activate", _on_activate)

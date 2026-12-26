@@ -299,6 +299,92 @@ def cmd_browser_window(args: argparse.Namespace) -> int:
     )
 
 
+def cmd_web(args: argparse.Namespace) -> int:
+    """Headless Machine-Native Web Compiler (0-cookie Read Plane, Merkle Diff, Parallel Wavefront)."""
+    from pathlib import Path
+
+    from .gem_browser import normalize_browser_input
+    from .web_compiler import MerkleWebStore, compile_url_headless, run_wavefront
+
+    act = args.web_action
+    store = MerkleWebStore(Path(args.store_dir)) if getattr(args, "store_dir", None) else MerkleWebStore()
+    session = resolve_active_session(getattr(args, "session", None)) if getattr(args, "session", None) else None
+
+    if act == "compile":
+        urls = [normalize_browser_input(u) for u in (args.targets or []) if str(u).strip()]
+        if not urls:
+            print(json.dumps({"ok": False, "error": "web compile requires a URL."}))
+            return 2
+        res = compile_url_headless(urls[0], session=session, store=store, timeout_s=float(args.timeout))
+        if args.json:
+            print(json.dumps(res, indent=2, ensure_ascii=True))
+        elif res.get("ok"):
+            merkle = res.get("merkle") or {}
+            print(
+                f"compiled  : {res['url']}\n"
+                f"sha384    : {res['content_sha384'][:24]}... ({merkle.get('status', 'LIVE')})\n"
+                f"trust     : {res['trust']['tier']} | taint={res['taint']['risk']} ({res['taint']['halbwachs_state']})\n"
+                f"claims    : {len(res['claims'])} | affordances={len(res['affordances'])} | wire={len(res['wire_payloads'])}\n"
+                f"diff      : {merkle.get('summary', '')}"
+            )
+        else:
+            print(f"compile failed: {res.get('error')}")
+        return 0 if res.get("ok") else 1
+
+    if act == "wavefront":
+        urls = [normalize_browser_input(u) for u in (args.targets or []) if str(u).strip()]
+        if not urls:
+            print(json.dumps({"ok": False, "error": "web wavefront requires one or more seed URLs."}))
+            return 2
+        res = run_wavefront(
+            urls,
+            session=session,
+            store=store,
+            expand_linked=not bool(args.no_expand),
+            max_nodes=int(args.max_nodes),
+            timeout_s=float(args.timeout),
+        )
+        if args.json:
+            print(json.dumps(res, indent=2, ensure_ascii=True))
+        elif res.get("ok"):
+            cm = res.get("contradiction_matrix") or {}
+            print(
+                f"wavefront : {res['node_count']} nodes ({res['waves_executed']} waves, {res['latency_ms']} ms)\n"
+                f"verdict   : {res['verdict']} | A_0.16={res['a_tau']} | Phi_4={res['phi4']:.3f}\n"
+                f"discordant: {cm.get('discordant_dimensions') or 'none'}\n"
+                f"tainted   : {len(res.get('tainted_nodes') or [])} | drifted={len(res.get('drifted_nodes') or [])}\n"
+                f"receipt   : {res['receipt_sha384'][:24]}..."
+            )
+        else:
+            print(f"wavefront failed: {res.get('error') or res.get('errors')}")
+        return 0 if res.get("ok") else 1
+
+    if act == "diff":
+        urls = [normalize_browser_input(u) for u in (args.targets or []) if str(u).strip()]
+        if not urls:
+            print(json.dumps({"ok": False, "error": "web diff requires a URL."}))
+            return 2
+        hist = store.history_for_url(urls[0], limit=int(args.limit))
+        out = {"ok": True, "url": urls[0], "count": len(hist), "history": hist}
+        if args.json:
+            print(json.dumps(out, indent=2, ensure_ascii=True))
+        else:
+            print(f"Merkle history for {urls[0]} ({len(hist)} entries):")
+            for h in hist:
+                print(f"  {h['ts']} | {h['status']:10s} | {h['content_sha384'][:16]} | taint={h['taint_risk']} | {h['summary']}")
+        return 0
+
+    snaps = store.recent_snapshots(limit=int(args.limit))
+    out = {"ok": True, "store_dir": str(store.root), "count": len(snaps), "snapshots": snaps}
+    if args.json:
+        print(json.dumps(out, indent=2, ensure_ascii=True))
+    else:
+        print(f"Merkle Web Store ({store.root}, {len(snaps)} recent snapshots):")
+        for s in snaps:
+            print(f"  {s['ts']} | {s['status']:10s} | {s['content_sha384'][:16]} | {s['url']}")
+    return 0
+
+
 def cmd_gateway(args: argparse.Namespace) -> int:
     from .gateway import CausticGatewayServer
 
@@ -1766,6 +1852,17 @@ def build_parser() -> argparse.ArgumentParser:
     bw.add_argument("--ephemeral", action="store_true", help="Launch in 0-cookie throwaway profile.")
     bw.add_argument("--no-handoff", action="store_true", help="Start with Agent Handoff paused.")
     bw.add_argument("--control-port", type=int, default=0, help="Optional loopback control server port.")
+
+    wb = sub.add_parser("web", help="Machine-Native Web Compiler (0-cookie compile, parallel wavefront, SHA-384 Merkle diff).")
+    wb.add_argument("web_action", choices=["compile", "wavefront", "diff", "merkle"], help="Headless web compiler action.")
+    wb.add_argument("targets", nargs="*", help="One or more http(s) URLs.")
+    wb.add_argument("--no-expand", action="store_true", help="Disable Wave-2 linked research peer expansion.")
+    wb.add_argument("--max-nodes", type=int, default=6, help="Max nodes per parallel wavefront (default: 6).")
+    wb.add_argument("--limit", type=int, default=20, help="Max Merkle history snapshots to display.")
+    wb.add_argument("--timeout", type=float, default=10.0, help="Per-URL fetch timeout in seconds.")
+    wb.add_argument("--store-dir", help="Optional custom Merkle web cache directory.")
+    wb.add_argument("--session", help="Optional $GEM_SESSION directory or name to append SHA-384 events.")
+    wb.add_argument("--json", action="store_true")
     w = sub.add_parser("gateway", help="OpenAI-compatible steering or transparent upstream proxy on loopback.")
     w.add_argument("--host", default="127.0.0.1")
     w.add_argument("--port", type=int, default=8790)
@@ -2273,6 +2370,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "vet": cmd_vet,
         "browser": cmd_browser,
         "browser-window": cmd_browser_window,
+        "web": cmd_web,
         "agy": cmd_agy,
         "preempt": cmd_preempt,
         "doctor": cmd_doctor,
