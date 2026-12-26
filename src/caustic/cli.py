@@ -1299,6 +1299,99 @@ def cmd_vet(args: argparse.Namespace) -> int:
     return 0 if not str(rep["verdict"]).startswith("CRITICAL") else 2
 
 
+def cmd_agy(args: argparse.Namespace) -> int:
+    """Stream hosted `agy.real` thinking telemetry (`probe`, `sweep`, `matrix`) into a GEM session."""
+    from .agy_telemetry import (
+        DEFAULT_AGY_FAMILY,
+        DEFAULT_AGY_MODEL,
+        DEFAULT_EFFORT_LADDER,
+        run_agy_effort_sweep,
+        run_agy_matrix_sweep,
+        run_agy_turn,
+        run_agy_with_local_peer,
+    )
+
+    sess = resolve_active_session(args.session)
+    act = str(args.agy_action)
+    prompt = str(args.prompt or "").strip()
+    if not prompt:
+        print("Error: --prompt is required.", file=sys.stderr)
+        return 2
+    visible_reasoning = not bool(getattr(args, "raw_text", False))
+    efforts = [e.strip() for e in str(args.efforts or "").split(",") if e.strip()] or list(DEFAULT_EFFORT_LADDER)
+    peer = str(getattr(args, "peer", "") or "").strip()
+    tau = float(getattr(args, "tau", 0.12) or 0.12)
+    timeout_s = int(getattr(args, "timeout", 120) or 120)
+    item_id = getattr(args, "item_id", None) or None
+    gold = getattr(args, "gold", None)
+
+    if act == "probe":
+        res = run_agy_turn(
+            prompt,
+            model=str(args.model or DEFAULT_AGY_MODEL),
+            effort=getattr(args, "effort", None),
+            visible_reasoning=visible_reasoning,
+            item_id=item_id,
+            gold=gold,
+            session=sess,
+            timeout_s=timeout_s,
+        )
+    elif act == "sweep":
+        res = run_agy_effort_sweep(
+            prompt,
+            family_or_model=str(args.family or args.model or DEFAULT_AGY_FAMILY),
+            efforts=efforts,
+            visible_reasoning=visible_reasoning,
+            item_id=item_id,
+            gold=gold,
+            session=sess,
+            timeout_s=timeout_s,
+        )
+    elif act == "matrix":
+        fams = [f.strip() for f in str(args.families or "").split(",") if f.strip()] or ["carbon", "neon", "claude-sonnet"]
+        res = run_agy_matrix_sweep(
+            prompt,
+            families=fams,
+            efforts=efforts,
+            visible_reasoning=visible_reasoning,
+            item_id=item_id,
+            gold=gold,
+            session=sess,
+            timeout_s=timeout_s,
+        )
+    else:
+        print(f"Unknown agy action: {act}", file=sys.stderr)
+        return 2
+
+    out: dict[str, Any] = dict(res)
+    if peer:
+        paired = run_agy_with_local_peer(
+            prompt,
+            agy_result=res,
+            peer_model=peer,
+            tau=tau,
+            item_id=str(res.get("item_id") or item_id or ""),
+            gold=gold,
+            session=sess,
+        )
+        out["local_peer"] = paired["local_peer"]
+        out["peer_agrees"] = paired["peer_agrees"]
+        out["cross_boundary_discordant"] = paired["cross_boundary_discordant"]
+
+    sess.close()
+    if args.json:
+        print(json.dumps(out, indent=2, ensure_ascii=True, default=str))
+    else:
+        print(out.get("message") or f"agy {act} complete: {out.get('pred')}")
+        if peer and "local_peer" in out:
+            lp = out["local_peer"]
+            print(
+                f"  Local peer {lp['model']}: top={lp['top_token']}, "
+                f"A_tau={lp['a_tau']}, Phi_4={lp['phi4']:.3f}, agrees={out['peer_agrees']}"
+            )
+    return 0
+
+
 def cmd_browser(args: argparse.Namespace) -> int:
     """Control GEM Built-In Browser (WebKit2GTK), Managed Chromium (CDP :9222), or Brave Pilot (:8781)."""
     from .browser_onboarding import detect_default_browser, import_non_secret_bookmarks
@@ -2074,6 +2167,30 @@ def build_parser() -> argparse.ArgumentParser:
     br.add_argument("--session")
     br.add_argument("--json", action="store_true")
 
+    ag = sub.add_parser(
+        "agy",
+        help="Stream hosted agy.real reasoning telemetry (probe, sweep, matrix) + local white-box peer into GEM.",
+    )
+    ag.add_argument(
+        "agy_action",
+        choices=["probe", "sweep", "matrix"],
+        help="probe (single turn), sweep (single family across effort levels), or matrix (2D families x levels).",
+    )
+    ag.add_argument("--prompt", required=True, help="Prompt text to send to agy.real.")
+    ag.add_argument("--model", default="gemini-4-carbon-medium", help="Hosted model ID for probe (default: gemini-4-carbon-medium).")
+    ag.add_argument("--family", default="carbon", help="Hosted model family for sweep (carbon|neon|claude-sonnet|claude-opus).")
+    ag.add_argument("--families", default="carbon,neon,claude-sonnet", help="Comma-separated families for 2D matrix.")
+    ag.add_argument("--effort", default=None, help="Explicit effort level for probe (none|low|medium|high|xhigh|max).")
+    ag.add_argument("--efforts", default="low,medium,high", help="Comma-separated effort ladder for sweep/matrix.")
+    ag.add_argument("--raw-text", action="store_true", help="Disable --json-schema visible reasoning steps.")
+    ag.add_argument("--peer", default="", help="Optional local white-box Ollama peer (e.g. ollama/gemma4:e4b) for P15.3 pairing.")
+    ag.add_argument("--tau", type=float, default=0.12, help="Accessible Volume floor tau for local peer (default: 0.12).")
+    ag.add_argument("--item-id", default="", help="Shared item_id for Cross-Boundary Compare / Discordance pairing.")
+    ag.add_argument("--gold", default=None, help="Optional gold answer string.")
+    ag.add_argument("--timeout", type=int, default=120, help="Per-turn agy.real timeout in seconds (default: 120).")
+    ag.add_argument("--session", default=None, help="Target GEM session directory.")
+    ag.add_argument("--json", action="store_true")
+
     x = sub.add_parser("doctor", help="Check OS, GUI backend (GTK3/Qt6), models, credentials, and Halbwachs kernel.")
     x.add_argument("--json", action="store_true")
     return ap
@@ -2156,6 +2273,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "vet": cmd_vet,
         "browser": cmd_browser,
         "browser-window": cmd_browser_window,
+        "agy": cmd_agy,
         "preempt": cmd_preempt,
         "doctor": cmd_doctor,
     }[args.cmd](args)

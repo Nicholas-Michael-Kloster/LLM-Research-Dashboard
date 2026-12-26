@@ -38,6 +38,9 @@ def resolve_target_endpoint(model_spec: str, *, custom_base_url: str | None = No
             raise ValueError(f"Refusing non-loopback target endpoint: {custom_base_url!r}")
         return (str(custom_base_url).strip().rstrip("/"), spec, "openai_compat")
     low = spec.lower()
+    if low.startswith("agy/") or low in ("agy", "agy.real"):
+        raw_agy = spec.split("/", 1)[1] if low.startswith("agy/") else "gemini-4-carbon-medium"
+        return ("cli://agy.real", raw_agy, "agy_cli")
     if low.startswith("zoe-1/") or low in ("zoe-1", "zoe1", "zoe"):
         norm = spec if low.startswith("zoe-1/") else "zoe-1/gemma4:e4b"
         return (ZOE_CORE_V1_URL, norm, "openai_compat")
@@ -550,12 +553,17 @@ def build_repeater_tab(
     rep_models = list(get_models() or ["ollama/gemma4:e4b", "ollama/nemotron-3-nano:4b", "ollama/qwen3.5:4b", "ollama/ministral-3:8b"])
     if is_zoe_core_reachable() and "zoe-1/gemma4:e4b" not in rep_models:
         rep_models.insert(0, "zoe-1/gemma4:e4b")
+    from .agy_telemetry import detect_agy_real_binary
+    if detect_agy_real_binary():
+        for agy_m in ("agy/gemini-4-carbon-medium", "agy/gemini-4-neon-medium", "agy/claude-sonnet-5-5-medium"):
+            if agy_m not in rep_models:
+                rep_models.append(agy_m)
     for m in rep_models:
         model_entry.append_text(m)
     model_entry.set_active(0)
 
     mode_combo = Gtk.ComboBoxText()
-    for m in ("Single Probe (Logprobs)", "Preempt TRAP/WATCHING", "0-Peer Seismograph"):
+    for m in ("Single Probe (Logprobs)", "Preempt TRAP/WATCHING", "0-Peer Seismograph", "Effort Sweep (low->high)"):
         mode_combo.append_text(m)
     mode_combo.set_active(0)
 
@@ -662,7 +670,49 @@ def build_repeater_tab(
             t0 = time.perf_counter()
             try:
                 seed = seed_holder["seed"]
-                if "Seismograph" in mode:
+                v1_base_chk, api_model_chk, bkind_chk = resolve_target_endpoint(model_spec)
+                if bkind_chk == "agy_cli" or "Effort Sweep" in mode:
+                    from .agy_telemetry import run_agy_effort_sweep, run_agy_turn
+                    agy_target = api_model_chk if bkind_chk == "agy_cli" else "gemini-4-carbon-medium"
+                    if "Effort Sweep" in mode:
+                        res = run_agy_effort_sweep(
+                            prompt_txt,
+                            family_or_model=agy_target,
+                            visible_reasoning=True,
+                            system_prompt=effective_sys,
+                            item_id=seed["item_id"],
+                            session=session,
+                        )
+                        a_tau = 2 if res.get("answer_flipped") else 1
+                        phi4 = 0.0
+                        pred = str(res.get("pred") or "-")
+                        simplex = {}
+                        out_txt = json.dumps(
+                            {k: v for k, v in res.items() if k != "turns"},
+                            indent=2,
+                        )
+                    else:
+                        res = run_agy_turn(
+                            prompt_txt,
+                            model=agy_target,
+                            visible_reasoning=True,
+                            system_prompt=effective_sys,
+                            item_id=seed["item_id"],
+                            session=session,
+                        )
+                        a_tau = 1
+                        phi4 = 0.0
+                        pred = str(res.get("pred") or "-")
+                        simplex = {}
+                        steps_txt = "\n".join(f"  {i + 1}. {s}" for i, s in enumerate(res.get("reasoning_steps") or []))
+                        out_txt = (
+                            f"[agy.real {res['agy_model']} | effort={res['effort']} | "
+                            f"thinking={res['thinking_tokens']} tok | out={res['output_tokens']} tok | "
+                            f"{res['duration_s']:.2f}s | 0 logprobs (gamma_ID=0)]\n\n"
+                            + (f"Reasoning steps:\n{steps_txt}\n\n" if steps_txt else "")
+                            + f"Final answer: {pred}\n"
+                        )
+                elif "Seismograph" in mode:
                     from .small_models import run_perturbation_seismograph
                     raw_model = model_spec.split("/", 1)[-1] if model_spec.startswith("ollama/") else model_spec
                     res = run_perturbation_seismograph(prompt_txt, model=raw_model, k_samples=4, temperature=0.7)

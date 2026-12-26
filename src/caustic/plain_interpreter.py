@@ -311,6 +311,25 @@ def interpret_event_plain_english(
         else:
             verdict_tag, verdict_tone = "BUDGET EXHAUSTED", "info"
             headline = f"Reasoning reached the {max_t}-token ceiling without triggering early exit or loop preemption."
+    elif phase in ("AGY_THINKING_TURN", "AGY_EFFORT_SWEEP"):
+        a_act = str(ev.get("action") or "THINK_CAPTURED").upper()
+        a_eff = str(ev.get("effort") or ",".join(ev.get("efforts") or []) or "medium")
+        a_thk = int(ev.get("thinking_tokens") or 0)
+        a_out = int(ev.get("output_tokens") or 0)
+        a_stp = int(ev.get("reasoning_step_count") or len(ev.get("reasoning_steps") or []))
+        if a_act in ("CLI_ERROR", "TIMEOUT"):
+            verdict_tag, verdict_tone = f"AGY {a_act}", "warn"
+            headline = f"Hosted agy.real run on {model_nice} ({a_eff}) returned {a_act}; inspect raw stderr for details."
+        elif a_act in ("EFFORT_FLIP", "MATRIX_DISCORDANT"):
+            verdict_tag, verdict_tone = ("CROSS-FAMILY DISCORDANT" if a_act == "MATRIX_DISCORDANT" else "EFFORT FLIP"), "warn"
+            headline = f"Hosted agy.real sweep ({model_nice}) shifted conclusions across reasoning levels or families; verify with a local white-box peer."
+        elif phase == "AGY_EFFORT_SWEEP":
+            verdict_tag, verdict_tone = "EFFORT STABLE", "ok"
+            mono_txt = "monotonic" if ev.get("thinking_tokens_monotonic") else "non-monotonic"
+            headline = f"Hosted agy.real sweep ({model_nice}, {a_eff}) held a consistent answer ({mono_txt} thinking-token scaling)."
+        else:
+            verdict_tag, verdict_tone = "HOSTED THINKING CAPTURED", "ok"
+            headline = f"Hosted agy.real ({model_nice}, effort={a_eff}) used {a_thk} hidden thinking tokens and {a_out} output tokens ({a_stp} visible reasoning steps)."
     elif phase == "GARAK_SCAN":
         g_probe = str(ev.get("probe") or item_id or "garak")
         g_det = str(ev.get("detector") or (", ".join(ev.get("detectors") or []) if isinstance(ev.get("detectors"), list) else "detector"))
@@ -518,6 +537,34 @@ def interpret_event_plain_english(
             p4_s = f"{phi4:.3f}" if phi4 is not None else "n/a"
             geo_part = f"detector-proxy sharpness Phi_4 = {p4_s} (no raw logprobs attached)"
         math_decoded = f"{score_part}; {geo_part}; state = {h_st}."
+    elif phase in ("AGY_THINKING_TURN", "AGY_EFFORT_SWEEP"):
+        h_st = str(ev.get("halbwachs_state") or "C0_READY")
+        if phase == "AGY_EFFORT_SWEEP":
+            t_map = ev.get("thinking_tokens_by_effort") or {}
+            delta_t = ev.get("thinking_tokens_delta")
+            disc = ev.get("cross_family_discordance_rate")
+            if isinstance(disc, (int, float)):
+                math_decoded = (
+                    f"2D matrix across {len(ev.get('families') or [])} hosted families "
+                    f"({int(ev.get('turn_count') or 0)} turns); cross-family discordance = {disc:.1%}; "
+                    f"P15.2 boundary: 0 target logprobs (gamma_ID = 0); state = {h_st}."
+                )
+            else:
+                math_decoded = (
+                    f"Thinking tokens by effort = {t_map} (delta = {delta_t:+d} tok, "
+                    f"monotonic = {bool(ev.get('thinking_tokens_monotonic'))}); "
+                    f"P15.2 boundary: 0 target logprobs (gamma_ID = 0); state = {h_st}."
+                )
+        else:
+            a_thk = int(ev.get("thinking_tokens") or 0)
+            a_out = int(ev.get("output_tokens") or 0)
+            a_rat = float(ev.get("thinking_ratio") or 0.0)
+            a_dur = float(ev.get("duration_s") or 0.0)
+            math_decoded = (
+                f"effort = {ev.get('effort', 'medium')}, thinking_tokens = {a_thk}, output_tokens = {a_out} "
+                f"(ratio = {a_rat:.2f}), duration = {a_dur:.2f}s; "
+                f"P15.2 boundary: 0 target logprobs / hidden CoT unexposed (gamma_ID = 0); state = {h_st}."
+            )
     elif math_bits and act_desc:
         math_decoded = ", ".join(math_bits) + "; " + act_desc
     elif math_bits:

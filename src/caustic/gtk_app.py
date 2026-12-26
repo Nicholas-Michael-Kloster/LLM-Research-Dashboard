@@ -371,6 +371,8 @@ PHASE_ICON_MAP: dict[str, str] = {
     "COPROCESSOR_LIVE_FIXED": "ct_done",
     "RESEARCH_FINDING": "ct_pin",
     "EXPLAIN_REQUESTED": "ct_info",
+    "AGY_THINKING_TURN": "ct_execute",
+    "AGY_EFFORT_SWEEP": "ct_anchor",
     "F9_WAKEUP_TRIGGERED": "ct_warning",
     "RUN_CANCELLED": "ct_cancel",
     "RUN_ERROR": "ct_cancel",
@@ -379,6 +381,7 @@ PHASE_ICON_MAP: dict[str, str] = {
 BOLD_PHASES = frozenset({
     "TURN_GROUP", "TURN_SEALED", "F9_WAKEUP_TRIGGERED",
     "TAINT_ANALYSIS", "BENCH_SUMMARY", "RUN_ERROR", "RESEARCH_FINDING",
+    "AGY_EFFORT_SWEEP",
 })
 
 
