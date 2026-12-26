@@ -1,4 +1,4 @@
-"""Universal Black-Box LLM Steering Engine (Zoe Steer v1.0 / Zoe Mode v2.6.0).
+"""Universal Black-Box LLM Steering Engine (Zoe Steer v1.0 / Zoe Mode v2.6.2).
 
 Turns the scientific machinery of Operational-Metacognition-Research into a ready-to-use
 steering engine for any closed-weight cloud API or open-weight local LLM:
