@@ -48,6 +48,23 @@ from .web_compiler import (
     run_wavefront,
     seal_web_proof_bundle,
 )
+from .web_copilot import (
+    AuditMacroRecorder,
+    AuditMacroStore,
+    JS_CLEAR_COPILOT_GLASS,
+    build_js_copilot_glass_overlay,
+    replay_audit_macro,
+)
+from .web_workspaces import (
+    HONEYCOMB_PETALS,
+    HoneycombPetalManager,
+    build_js_gateway_wire_pipe,
+    get_petal_spec,
+    normalize_petal_id,
+    pipe_prompt_through_gateway,
+    probe_gateway_health,
+    run_roundtable_diff,
+)
 
 GEM_HOME_URI = "gem://home"
 GEM_SESSION_URI = "gem://session"
@@ -826,6 +843,30 @@ def open_gem_browser(
     b_proof = Gtk.Button(label="Seal Proof")
     b_proof.set_tooltip_text("Seal PNG + compiled node + Merkle diff into SHA-384 proof bundle (Ctrl+Shift+S)")
 
+    b_petal = Gtk.MenuButton(label="Petal: Zoe")
+    b_petal.get_style_context().add_class("gem-tri-blue")
+    b_petal.set_tooltip_text("Switch 9-Sister isolated Honeycomb Petal workspace (separate cookies + Merkle store)")
+
+    b_roundtable = Gtk.Button(label="Roundtable")
+    b_roundtable.set_tooltip_text("Diff compiled claims, taint & SHA-384 across 2+ Sister Petal workspaces (A_0.16 / Phi_4)")
+
+    b_gw_wire = Gtk.ToggleButton(label="GW :8790")
+    b_gw_wire.set_active(False)
+    b_gw_wire.get_style_context().add_class("gem-tri-pink")
+    b_gw_wire.set_tooltip_text("Opt-in per-tab loopback CausticGatewayServer (:8790) wire pipe for live first-token logits")
+
+    b_glass = Gtk.ToggleButton(label="Glass")
+    b_glass.set_active(True)
+    b_glass.get_style_context().add_class("gem-tri-blue")
+    b_glass.set_tooltip_text("Visible Human-Agent Co-Pilot Glass: show A_tau / Phi_4 target highlight rings (Ctrl+Shift+G)")
+
+    b_rec_macro = Gtk.ToggleButton(label="Rec Macro")
+    b_rec_macro.set_active(False)
+    b_rec_macro.set_tooltip_text("Record deterministic SHA-384 sealed audit macro (zero credential capture)")
+
+    b_replay_macro = Gtk.Button(label="Replay")
+    b_replay_macro.set_tooltip_text("Replay the latest SHA-384 sealed audit macro with drift verification")
+
     status_lbl = Gtk.Label(
         label=f"GEM Web Engine ready ({profile_mode}, 0-cookie Read Plane + isolated Black viewport).",
         xalign=0,
@@ -849,12 +890,26 @@ def open_gem_browser(
             else MerkleWebStore(session.session_dir / "web_merkle")
         )
     )
+    petal_mgr = HoneycombPetalManager(
+        root=None if persistent_profile else (session.session_dir / "web_petals"),
+        persistent=bool(persistent_profile),
+    )
+    macro_store = AuditMacroStore(
+        None if persistent_profile else (session.session_dir / "web_macros")
+    )
+    macro_rec = AuditMacroRecorder()
     engine_state: dict[str, Any] = {
         "compiled": None,
         "wavefront": None,
+        "roundtable": None,
         "selection": "",
         "alive": True,
         "last_tail_seq": -1,
+        "active_petal": "zoe",
+        "gateway_port": 8790,
+        "copilot_glass": True,
+        "last_macro_name": "",
+        "petal_nodes": {},
     }
 
     # --- Native GTK3 BLUE Plane (Compiled World Model, strictly outside WebKit2GTK) ---
@@ -933,8 +988,11 @@ def open_gem_browser(
     zoe_q_entry.set_placeholder_text("Ask Zoe + 9 Sisters about this page / wavefront...")
     b_zoe_ask = Gtk.Button(label="Ask Zoe")
     b_zoe_ask.get_style_context().add_class("gem-btn-pink")
+    b_gw_pipe_now = Gtk.Button(label="Pipe :8790")
+    b_gw_pipe_now.set_tooltip_text("Pipe selected page excerpt / prompt through loopback CausticGatewayServer (:8790) for live logits")
     zoe_q_box.pack_start(zoe_q_entry, True, True, 0)
     zoe_q_box.pack_start(b_zoe_ask, False, False, 0)
+    zoe_q_box.pack_start(b_gw_pipe_now, False, False, 0)
     pink_panel.pack_start(zoe_q_box, False, False, 0)
 
     zoe_meta_lbl = Gtk.Label(label="Council: Zoe / Gemma / Mono | A_0.16=- Phi_4=-", xalign=0)
@@ -1459,16 +1517,21 @@ def open_gem_browser(
         *,
         related_view: Any | None = None,
         switch_to: bool = True,
+        petal_id: str | None = None,
     ) -> dict[str, Any]:
+        pid = normalize_petal_id(petal_id or engine_state["active_petal"])
         if related_view is not None and hasattr(wk_mod.WebView, "new_with_related_view"):
             wv = wk_mod.WebView.new_with_related_view(related_view)
-        else:
+        elif pid == "zoe":
             wv = wk_mod.WebView.new_with_context(ctx)
+        else:
+            p_ctx, _p_mode = petal_mgr.get_webkit_context(wk_mod, pid)
+            wv = wk_mod.WebView.new_with_context(p_ctx)
         _configure_webview(wv)
 
         tab_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-        tab_lbl = Gtk.Label(label="New Tab")
-        tab_lbl.set_max_width_chars(22)
+        tab_lbl = Gtk.Label(label=f"[{pid}] New Tab" if pid != "zoe" else "New Tab")
+        tab_lbl.set_max_width_chars(24)
         tab_lbl.set_ellipsize(3)
         tab_close = Gtk.Button(label="\u00d7")
         tab_close.set_relief(Gtk.ReliefStyle.NONE)
@@ -1482,6 +1545,8 @@ def open_gem_browser(
             "lbl": tab_lbl,
             "title": "New Tab",
             "display_url": target_url or GEM_HOME_URI,
+            "petal": pid,
+            "gateway_wired": False,
         }
         tab_close.connect("clicked", lambda *_: _close_tab(tab))
 
@@ -1577,9 +1642,11 @@ def open_gem_browser(
                             visible_text_override=str(doc.get("visible_text") or ""),
                             hidden_nodes_override=doc.get("hidden_nodes") or [],
                         )
-                        rec = m_store.record_and_diff(compiled)
+                        rec = (m_store if tab.get("petal", "zoe") == "zoe" else petal_mgr.merkle_store_for(tab.get("petal", "zoe"))).record_and_diff(compiled)
                         compiled["merkle"] = rec["diff"]
+                        compiled["petal"] = tab.get("petal", "zoe")
                         tab["compiled"] = compiled
+                        engine_state["petal_nodes"][str(tab.get("petal", "zoe"))] = compiled
                         if (compiled.get("taint") or {}).get("risk") in ("WARN", "CRIT"):
                             _emit({
                                 "phase": "BROWSER_XRAY_TAINT",
@@ -1979,6 +2046,364 @@ def open_gem_browser(
             pass
         return True
 
+    def _switch_petal_ui(petal_id: str, *, open_new_tab: bool = False, url: str | None = None) -> dict[str, Any]:
+        pid = normalize_petal_id(petal_id)
+        info = petal_mgr.set_active_petal(pid)
+        engine_state["active_petal"] = pid
+        spec = get_petal_spec(pid)
+        b_petal.set_label(f"Petal: {spec['name']}")
+        if open_new_tab:
+            cur_u = url or str((_active_tab() or {}).get("display_url") or GEM_HOME_URI)
+            _create_tab(cur_u, switch_to=True, petal_id=pid)
+        _emit(
+            {
+                "phase": "WEB_PETAL_SWITCH",
+                "stream": "blue",
+                "model": "gem-web-petal",
+                "item_id": f"petal:{pid}",
+                "petal": pid,
+                "coords": spec["coords"],
+                "role": spec["role"],
+                "action": "PETAL_SWITCH",
+                "halbwachs_state": "C0_READY",
+                "message": f"Switched Honeycomb Petal workspace -> {spec['name']} ({spec['coords']}) | {spec['role']}",
+            }
+        )
+        status_lbl.set_text(
+            f"Honeycomb Petal: {spec['name']} {spec['coords']} ({spec['role']}) | isolated cookie jar & Merkle store"
+        )
+        return {"ok": True, "petal": info}
+
+    petal_pop = Gtk.Popover()
+    petal_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
+    petal_box.set_margin_top(6)
+    petal_box.set_margin_bottom(6)
+    petal_box.set_margin_start(6)
+    petal_box.set_margin_end(6)
+    petal_hdr = Gtk.Label(label="9-Sister Isolated Honeycomb Petals (separate cookies + Merkle)", xalign=0)
+    petal_hdr.get_style_context().add_class("gem-plane-meta")
+    petal_box.pack_start(petal_hdr, False, False, 2)
+    for _ps in HONEYCOMB_PETALS:
+        _pid = str(_ps["id"])
+        _pb = Gtk.Button(label=f"{_ps['name']} ({_ps['coords'][0]},{_ps['coords'][1]}) - {_ps['role'][:36]}")
+        _pb.set_alignment(0.0, 0.5)
+
+        def _make_petal_cb(target_pid: str) -> Callable[..., None]:
+            def _cb(*_: Any) -> None:
+                petal_pop.popdown()
+                _switch_petal_ui(target_pid, open_new_tab=True)
+            return _cb
+
+        _pb.connect("clicked", _make_petal_cb(_pid))
+        petal_box.pack_start(_pb, False, False, 0)
+    petal_box.show_all()
+    petal_pop.add(petal_box)
+    b_petal.set_popover(petal_pop)
+
+    def _render_roundtable_to_blue(diff: Mapping[str, Any]) -> None:
+        engine_state["roundtable"] = dict(diff)
+        blue_summary_lbl.set_text(
+            f"ROUNDTABLE ({', '.join(diff.get('petals') or [])}) | "
+            f"{diff.get('verdict')} A_0.16={diff.get('a_tau')} Phi_4={float(diff.get('phi4') or 0.0):.3f}"
+        )
+        claims_store.clear()
+        for dim in (diff.get("dimensions") or []):
+            for val, ps in (dim.get("petals_by_value") or {}).items():
+                claims_store.append([
+                    str(dim.get("dimension") or ""),
+                    str(val)[:64],
+                    f"{dim.get('verdict')} ({','.join(ps)})",
+                    str((diff.get("urls") or {}).get(ps[0], "") if ps else ""),
+                ])
+        lines = [
+            f"[ROUNDTABLE DIFF] {diff.get('summary')}",
+            f"  same_content_sha384: {diff.get('same_content_sha384')}",
+            f"  taint_divergent    : {diff.get('taint_divergent')}",
+            f"  receipt_sha384     : {str(diff.get('receipt_sha384') or '')[:24]}...",
+        ]
+        for pid, sha in (diff.get("content_sha384_by_petal") or {}).items():
+            tr = (diff.get("taint_by_petal") or {}).get(pid) or {}
+            lines.append(f"  - {pid:6s} | sha384={str(sha)[:16]} | taint={tr.get('risk', 'CLEAN')}")
+        blue_detail_buf.set_text("\n".join(lines))
+        if not b_blue.get_active():
+            b_blue.set_active(True)
+
+    def _run_roundtable_ui(
+        petals_arg: list[str] | None = None,
+        *,
+        url_arg: str | None = None,
+        on_done: Callable[[dict[str, Any]], None] | None = None,
+    ) -> None:
+        tab = _active_tab()
+        target_u = str(url_arg or (tab or {}).get("display_url") or "")
+        chosen = list(petals_arg or [])
+        if len(chosen) < 2:
+            visited = [p for p in engine_state["petal_nodes"].keys()]
+            for fallback in ("sage", "mono", "zoe"):
+                if fallback not in visited:
+                    visited.append(fallback)
+            chosen = visited[:3]
+        status_lbl.set_text(f"Running Honeycomb Roundtable diff ({', '.join(chosen)}) on {target_u}...")
+
+        def _worker() -> None:
+            res = run_roundtable_diff(
+                target_u,
+                chosen,
+                manager=petal_mgr,
+                cached_observations=(
+                    engine_state["petal_nodes"]
+                    if not target_u.startswith(("http://", "https://"))
+                    else None
+                ),
+                session=session,
+            )
+
+            def _apply() -> bool:
+                if not engine_state["alive"]:
+                    return False
+                if res.get("ok"):
+                    _render_roundtable_to_blue(res)
+                    status_lbl.set_text(str(res.get("summary") or "Roundtable diff complete."))
+                else:
+                    status_lbl.set_text(f"Roundtable error: {res.get('error')}")
+                if on_done:
+                    on_done(res)
+                return False
+
+            GLib.idle_add(_apply)
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _toggle_gateway_wire_ui(
+        enabled: bool | None = None,
+        *,
+        port: int | None = None,
+        on_done: Callable[[dict[str, Any]], None] | None = None,
+    ) -> None:
+        tab = _active_tab()
+        wv = _active_webview()
+        if tab is None or wv is None:
+            if on_done:
+                on_done({"ok": False, "error": "No active tab."})
+            return
+        want = bool(b_gw_wire.get_active()) if enabled is None else bool(enabled)
+        if b_gw_wire.get_active() != want:
+            b_gw_wire.set_active(want)
+        gw_port = int(port or engine_state["gateway_port"] or 8790)
+        if want and ensure_gateway is not None:
+            try:
+                gw = ensure_gateway()
+                if gw is not None and getattr(gw, "port", None):
+                    gw_port = int(gw.port)
+            except Exception:
+                pass
+        engine_state["gateway_port"] = gw_port
+        health = probe_gateway_health(gw_port) if want else {"ok": True, "online": False, "port": gw_port}
+        pid = str(tab.get("petal") or engine_state["active_petal"])
+        js = build_js_gateway_wire_pipe(want, port=gw_port, petal_id=pid)
+
+        def _after(raw: str | None, err: Exception | None) -> None:
+            if err is not None:
+                res = {"ok": False, "error": str(err)}
+            else:
+                try:
+                    res = json.loads(raw or "{}")
+                except Exception:
+                    res = {"ok": True, "enabled": want}
+            tab["gateway_wired"] = bool(want and res.get("ok"))
+            res["gateway_online"] = bool(health.get("online"))
+            res["port"] = gw_port
+            res["petal"] = pid
+            status_lbl.set_text(
+                f"Gateway Wire Pipe {'ON' if want else 'OFF'} (:{gw_port}, online={health.get('online')}, petal={pid})"
+            )
+            if want and not b_pink.get_active():
+                b_pink.set_active(True)
+            if on_done:
+                on_done(res)
+
+        _eval_js_async(wv, js, _after)
+
+    def _pipe_selection_to_gateway_ui(
+        prompt_override: str | None = None,
+        *,
+        port: int | None = None,
+        on_done: Callable[[dict[str, Any]], None] | None = None,
+    ) -> None:
+        tab = _active_tab()
+        cur_url = str((tab or {}).get("display_url") or GEM_HOME_URI)
+        pid = str((tab or {}).get("petal") or engine_state["active_petal"])
+        gw_port = int(port or engine_state["gateway_port"] or 8790)
+        text = str(
+            prompt_override
+            or zoe_q_entry.get_text().strip()
+            or engine_state.get("selection")
+            or ((tab or {}).get("compiled") or {}).get("title")
+            or cur_url
+        )
+        if not b_pink.get_active():
+            b_pink.set_active(True)
+        zoe_meta_lbl.set_text(f"Piping through CausticGatewayServer :{gw_port} ({pid})...")
+
+        def _worker() -> None:
+            res = pipe_prompt_through_gateway(
+                text,
+                port=gw_port,
+                source_url=cur_url,
+                petal_id=pid,
+                session=session,
+            )
+
+            def _apply() -> bool:
+                if not engine_state["alive"]:
+                    return False
+                if res.get("ok"):
+                    zoe_meta_lbl.set_text(
+                        f"GW :{gw_port} | {res.get('model')} | "
+                        f"A_0.16={res.get('a_tau')} Phi_4={float(res.get('phi4') or 0.0):.3f} "
+                        f"p1={float(res.get('p1') or 0.0):.3f}"
+                    )
+                    simp = json.dumps(res.get("simplex") or {}, ensure_ascii=True)
+                    zoe_ans_buf.set_text(f"{res.get('text') or '(empty)'}\n\n[First-Token Simplex]\n{simp}")
+                    status_lbl.set_text(
+                        f"Gateway pipe complete ({pid} -> :{gw_port}): A_0.16={res.get('a_tau')} Phi_4={float(res.get('phi4') or 0.0):.3f}"
+                    )
+                else:
+                    zoe_meta_lbl.set_text(f"GW :{gw_port} offline/error: {res.get('error')}")
+                    status_lbl.set_text(f"Gateway pipe error (:{gw_port}): {res.get('error')}")
+                if on_done:
+                    on_done(res)
+                return False
+
+            GLib.idle_add(_apply)
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _show_copilot_glass_ui(
+        wv: Any,
+        resolution: Mapping[str, Any],
+        *,
+        action: str = "click",
+        persistent: bool = False,
+        on_done: Callable[[dict[str, Any]], None] | None = None,
+    ) -> None:
+        if not engine_state.get("copilot_glass", True) and not persistent:
+            if on_done:
+                on_done({"ok": True, "skipped": True})
+            return
+        js = build_js_copilot_glass_overlay(resolution, action=action, persistent=persistent)
+
+        def _after(raw: str | None, err: Exception | None) -> None:
+            if err is not None:
+                res = {"ok": False, "error": str(err)}
+            else:
+                try:
+                    res = json.loads(raw or "{}")
+                except Exception:
+                    res = {"ok": True, "rings_drawn": 0}
+            _emit(
+                {
+                    "phase": "WEB_COPILOT_GLASS",
+                    "stream": "blue",
+                    "model": "gem-copilot-glass",
+                    "item_id": f"glass:{action}"[:28],
+                    "verdict": str(resolution.get("verdict") or "COMMIT"),
+                    "a_tau": resolution.get("a_tau"),
+                    "phi_4": resolution.get("phi_4"),
+                    "rings_drawn": res.get("rings_drawn", 0),
+                    "action": "COPILOT_GLASS",
+                    "halbwachs_state": (
+                        "C2_CONTAINED"
+                        if resolution.get("verdict") == "ABSTAIN_HUMAN_REQUIRED"
+                        else ("C1_WARN" if resolution.get("verdict") == "ABSTAIN_AMBIGUOUS" else "C0_READY")
+                    ),
+                    "message": (
+                        f"Co-Pilot Glass ({action}): {resolution.get('verdict')} "
+                        f"A_0.08={resolution.get('a_tau')} Phi_4={float(resolution.get('phi_4') or 0.0):.3f} "
+                        f"(rings={res.get('rings_drawn', 0)})"
+                    ),
+                }
+            )
+            if on_done:
+                on_done(res)
+
+        _eval_js_async(wv, js, _after)
+
+    def _on_glass_toggled(btn: Any) -> None:
+        want = bool(btn.get_active())
+        engine_state["copilot_glass"] = want
+        if not want:
+            wv = _active_webview()
+            if wv is not None:
+                _eval_js_async(wv, JS_CLEAR_COPILOT_GLASS, lambda *_: None)
+        status_lbl.set_text(
+            "Co-Pilot Glass ON: A_tau / Phi_4 target highlight rings active."
+            if want
+            else "Co-Pilot Glass OFF (overlay cleared)."
+        )
+
+    def _toggle_macro_recording_ui(
+        *,
+        action_mode: str | None = None,
+        name: str | None = None,
+        description: str = "",
+    ) -> dict[str, Any]:
+        want_start = (
+            action_mode == "start"
+            if action_mode in ("start", "stop")
+            else (not macro_rec.active)
+        )
+        if want_start:
+            mname = str(name or f"audit-{engine_state['active_petal']}-{int(time.time())}")
+            res = macro_rec.start(mname, petal=engine_state["active_petal"], description=description)
+            if not b_rec_macro.get_active():
+                b_rec_macro.set_active(True)
+            b_rec_macro.set_label("Stop Rec")
+            status_lbl.set_text(f"Recording SHA-384 Audit Macro '{res['name']}' (zero credential capture)...")
+            _emit(
+                {
+                    "phase": "WEB_MACRO_RECORD",
+                    "stream": "blue",
+                    "model": "gem-web-macro",
+                    "item_id": f"rec:{res['name']}"[:28],
+                    "macro_name": res["name"],
+                    "action": "MACRO_RECORD_START",
+                    "halbwachs_state": "C0_READY",
+                    "message": f"Started recording SHA-384 audit macro '{res['name']}'",
+                }
+            )
+            return res
+        doc = macro_rec.stop_and_build()
+        saved = macro_store.save(doc)
+        engine_state["last_macro_name"] = saved["name"]
+        if b_rec_macro.get_active():
+            b_rec_macro.set_active(False)
+        b_rec_macro.set_label("Rec Macro")
+        status_lbl.set_text(
+            f"Saved SHA-384 Audit Macro '{saved['name']}' ({saved['step_count']} steps, sha384={saved['macro_sha384'][:12]})"
+        )
+        _emit(
+            {
+                "phase": "WEB_MACRO_RECORD",
+                "stream": "blue",
+                "model": "gem-web-macro",
+                "item_id": f"rec:{saved['name']}"[:28],
+                "macro_name": saved["name"],
+                "macro_sha384": saved["macro_sha384"],
+                "step_count": saved["step_count"],
+                "action": "MACRO_RECORD_SEALED",
+                "halbwachs_state": "C0_READY",
+                "message": f"Sealed audit macro '{saved['name']}' ({saved['step_count']} steps, sha384={saved['macro_sha384'][:12]})",
+            }
+        )
+        return saved
+
+    def _on_rec_macro_toggled(btn: Any) -> None:
+        if bool(btn.get_active()) and not macro_rec.active:
+            _toggle_macro_recording_ui(action_mode="start")
+        elif (not bool(btn.get_active())) and macro_rec.active:
+            _toggle_macro_recording_ui(action_mode="stop")
+
     b_blue.connect("toggled", _on_blue_toggled)
     b_pink.connect("toggled", _on_pink_toggled)
     b_wf.connect("clicked", lambda *_: _run_wavefront_ui(None, expand_linked=True))
@@ -1986,6 +2411,11 @@ def open_gem_browser(
     b_compile_now.connect("clicked", _compile_active_headless)
     b_xray.connect("toggled", lambda btn: _toggle_xray_ui(bool(btn.get_active())))
     b_proof.connect("clicked", lambda *_: _seal_proof_ui())
+    b_roundtable.connect("clicked", lambda *_: _run_roundtable_ui())
+    b_gw_wire.connect("toggled", lambda btn: _toggle_gateway_wire_ui(bool(btn.get_active())))
+    b_gw_pipe_now.connect("clicked", lambda *_: _pipe_selection_to_gateway_ui())
+    b_glass.connect("toggled", _on_glass_toggled)
+    b_rec_macro.connect("toggled", _on_rec_macro_toggled)
     b_grab_sel.connect("clicked", _grab_selection_into_pink)
     b_zoe_ask.connect("clicked", _ask_zoe_pink)
     zoe_q_entry.connect("activate", _ask_zoe_pink)
@@ -2009,6 +2439,12 @@ def open_gem_browser(
         bar.pack_start(w, exp, exp, 0)
 
     for w, exp in (
+        (b_petal, False),
+        (b_roundtable, False),
+        (b_gw_wire, False),
+        (b_glass, False),
+        (b_rec_macro, False),
+        (b_replay_macro, False),
         (b_lens, False),
         (b_xray, False),
         (b_proof, False),
@@ -2041,6 +2477,9 @@ def open_gem_browser(
             return True
         if ctrl and shift and kv in (Gdk.KEY_s, Gdk.KEY_S):
             _seal_proof_ui()
+            return True
+        if ctrl and shift and kv in (Gdk.KEY_g, Gdk.KEY_G):
+            b_glass.set_active(not b_glass.get_active())
             return True
         if ctrl and kv in (Gdk.KEY_l, Gdk.KEY_L):
             url_entry.grab_focus()
@@ -2309,6 +2748,8 @@ def open_gem_browser(
                         text=params.get("text") if action == "click" else params.get("target_text"),
                     )
                     if res_target["verdict"] != "COMMIT":
+                        if engine_state.get("copilot_glass", True):
+                            _show_copilot_glass_ui(wv, res_target, action=action)
                         finish(
                             {
                                 "ok": False,
@@ -2324,6 +2765,12 @@ def open_gem_browser(
 
                     el_gate = screen_dom_safety(doc, action=action, target_element=res_target.get("element"))
                     if el_gate["blocked"]:
+                        if engine_state.get("copilot_glass", True):
+                            _show_copilot_glass_ui(
+                                wv,
+                                {**res_target, "verdict": "ABSTAIN_HUMAN_REQUIRED", "reason": el_gate["reason"]},
+                                action=action,
+                            )
                         status_lbl.set_text(f"[HUMAN REQUIRED] {el_gate['reason']}")
                         ev = _emit_agent_receipt(
                             "abstain_human",
@@ -2341,6 +2788,9 @@ def open_gem_browser(
                             }
                         )
                         return
+
+                    if engine_state.get("copilot_glass", True):
+                        _show_copilot_glass_ui(wv, res_target, action=action)
 
                     js_code = (
                         build_js_click(ref=res_target.get("ref"), selector=res_target.get("selector"))
@@ -2693,7 +3143,189 @@ def open_gem_browser(
             en_arg = None if want_en is None else bool(want_en)
             return _run_on_main_sync(lambda fin: _toggle_xray_ui(en_arg, on_done=fin), timeout_s=10.0)
 
+        if action == "list_petals":
+            return {
+                "ok": True,
+                "active_petal": engine_state["active_petal"],
+                "petals": petal_mgr.list_petals(),
+            }
+
+        if action == "switch_petal":
+            pid_raw = str(params.get("petal") or "zoe")
+            open_tab = bool(params.get("open_tab", False))
+            target_u = params.get("url")
+            def _do_sw(fin: Callable[[dict[str, Any]], None]) -> None:
+                try:
+                    fin(_switch_petal_ui(pid_raw, open_new_tab=open_tab, url=str(target_u) if target_u else None))
+                except ValueError as exc:
+                    fin({"ok": False, "error": str(exc)})
+            return _run_on_main_sync(_do_sw, timeout_s=8.0)
+
+        if action == "roundtable_diff":
+            petals_in = params.get("petals")
+            if isinstance(petals_in, str):
+                p_list = [p.strip() for p in petals_in.split(",") if p.strip()]
+            elif isinstance(petals_in, list):
+                p_list = [str(p).strip() for p in petals_in if str(p).strip()]
+            else:
+                p_list = ["sage", "mono", "zoe"]
+            raw_u = str(params.get("url") or "").strip()
+            if not raw_u:
+                st = _run_on_main_sync(
+                    lambda fin: fin({"url": str((_select_tab_by_id(tab_id) or {}).get("display_url") or "")}),
+                    timeout_s=5.0,
+                )
+                raw_u = str(st.get("url") or "")
+            res_rt = run_roundtable_diff(
+                raw_u,
+                p_list,
+                manager=petal_mgr,
+                cached_observations=(
+                    engine_state["petal_nodes"]
+                    if not raw_u.startswith(("http://", "https://"))
+                    else None
+                ),
+                session=session,
+            )
+            if res_rt.get("ok"):
+                GLib.idle_add(lambda: (_render_roundtable_to_blue(res_rt), False)[1])
+            return res_rt
+
+        if action == "gateway_wire":
+            want_gw = params.get("enabled")
+            gw_port = int(params.get("port") or engine_state["gateway_port"] or 8790)
+            return _run_on_main_sync(
+                lambda fin: _toggle_gateway_wire_ui(
+                    None if want_gw is None else bool(want_gw),
+                    port=gw_port,
+                    on_done=fin,
+                ),
+                timeout_s=10.0,
+            )
+
+        if action == "gateway_pipe":
+            prompt_txt = str(params.get("prompt") or "").strip()
+            gw_port = int(params.get("port") or engine_state["gateway_port"] or 8790)
+            st = _run_on_main_sync(
+                lambda fin: fin(
+                    {
+                        "url": str((_select_tab_by_id(tab_id) or {}).get("display_url") or ""),
+                        "petal": str((_select_tab_by_id(tab_id) or {}).get("petal") or engine_state["active_petal"]),
+                    }
+                ),
+                timeout_s=5.0,
+            )
+            return pipe_prompt_through_gateway(
+                prompt_txt or str(st.get("url") or "audit"),
+                port=gw_port,
+                source_url=str(st.get("url") or ""),
+                petal_id=str(st.get("petal") or "zoe"),
+                session=session,
+            )
+
+        if action == "copilot_glass":
+            mode = str(params.get("mode") or "probe").lower()
+            def _do_glass(fin: Callable[[dict[str, Any]], None]) -> None:
+                t = _select_tab_by_id(tab_id)
+                if t is None:
+                    fin({"ok": False, "error": f"Tab {tab_id!r} not found."})
+                    return
+                wv = t["webview"]
+                if mode == "clear":
+                    _eval_js_async(wv, JS_CLEAR_COPILOT_GLASS, lambda r, e: fin(json.loads(r) if r and not e else {"ok": e is None}))
+                    return
+                if mode in ("on", "off"):
+                    want = mode == "on"
+                    b_glass.set_active(want)
+                    fin({"ok": True, "enabled": want})
+                    return
+
+                def _after_snap(doc: dict[str, Any]) -> None:
+                    els = doc.get("elements") if isinstance(doc.get("elements"), list) else []
+                    res_t = resolve_element_target(
+                        els,
+                        ref=params.get("ref"),
+                        selector=params.get("selector"),
+                        text=params.get("text"),
+                    )
+                    _show_copilot_glass_ui(
+                        wv,
+                        res_t,
+                        action=str(params.get("intent") or "probe"),
+                        persistent=bool(params.get("persistent", False)),
+                        on_done=lambda g: fin({**res_t, "glass": g, "ok": True}),
+                    )
+
+                _snapshot_tab_async(wv, t, _after_snap)
+
+            return _run_on_main_sync(_do_glass, timeout_s=12.0)
+
+        if action == "macro_record":
+            rec_mode = str(params.get("mode") or "toggle").lower()
+            if rec_mode == "step":
+                step_act = str(params.get("step_action") or "")
+                step_params = params.get("step_params") if isinstance(params.get("step_params"), Mapping) else {}
+                step_out = params.get("step_outcome") if isinstance(params.get("step_outcome"), Mapping) else {}
+                st_rec = macro_rec.record_step(step_act, step_params, outcome=step_out)
+                return {"ok": st_rec is not None, "step": st_rec, "step_count": macro_rec.step_count}
+            return _run_on_main_sync(
+                lambda fin: fin(
+                    _toggle_macro_recording_ui(
+                        action_mode=rec_mode if rec_mode in ("start", "stop") else None,
+                        name=params.get("name"),
+                        description=str(params.get("description") or ""),
+                    )
+                ),
+                timeout_s=8.0,
+            )
+
+        if action == "macro_list":
+            return {
+                "ok": True,
+                "recording": macro_rec.active,
+                "active_name": macro_rec.name,
+                "step_count": macro_rec.step_count,
+                "store_dir": str(macro_store.root),
+                "macros": macro_store.list_macros(),
+            }
+
+        if action == "macro_replay":
+            mname = str(params.get("name") or engine_state.get("last_macro_name") or "").strip()
+            macro_doc = macro_store.load(mname) if mname else None
+            if macro_doc is None:
+                listed = macro_store.list_macros()
+                if listed:
+                    macro_doc = macro_store.load(listed[-1]["name"])
+            if macro_doc is None:
+                return {"ok": False, "error": f"Audit macro {mname!r} not found in {macro_store.root}."}
+            return replay_audit_macro(
+                macro_doc,
+                lambda step_act, step_params: _dispatch_agent_action(step_act, step_params),
+                session=session,
+                stop_on_error=bool(params.get("stop_on_error", True)),
+            )
+
         return {"ok": False, "error": f"Unsupported agent browser action: {action!r}"}
+
+    def _dispatch_with_macro_hook(action: str, params: dict[str, Any]) -> dict[str, Any]:
+        res = _dispatch_agent_action(action, params)
+        if macro_rec.active and action not in ("macro_record", "macro_replay", "macro_list"):
+            auth_blk = str(res.get("verdict") or "") == "ABSTAIN_HUMAN_REQUIRED"
+            macro_rec.record_step(action, params, outcome=res, auth_blocked=auth_blk)
+        return res
+
+    def _replay_latest_macro_ui(*_: Any) -> None:
+        def _worker() -> None:
+            res = _dispatch_agent_action("macro_replay", {})
+            msg = (
+                f"Macro replay '{res.get('name')}': {res.get('verdict')} ({res.get('executed_steps')}/{res.get('total_steps')} steps)"
+                if res.get("ok")
+                else f"Macro replay: {res.get('error')}"
+            )
+            GLib.idle_add(status_lbl.set_text, msg)
+        threading.Thread(target=_worker, daemon=True).start()
+
+    b_replay_macro.connect("clicked", _replay_latest_macro_ui)
 
     ctl_server: GemBrowserControlServer | None = None
     if enable_control_server:
@@ -2715,7 +3347,7 @@ def open_gem_browser(
             GLib.idle_add(status_lbl.set_text, f"[HUMAN REQUIRED] {reason}")
 
         ctl_server = GemBrowserControlServer(
-            _dispatch_agent_action,
+            _dispatch_with_macro_hook,
             session_dir=getattr(session, "session_dir", None),
             engine="webkit2gtk",
             handoff_enabled=bool(agent_handoff),
@@ -2768,6 +3400,11 @@ def open_gem_browser(
     win.trust_pill = trust_pill  # type: ignore[attr-defined]
     win.lens_button = b_lens  # type: ignore[attr-defined]
     win.merkle_store = m_store  # type: ignore[attr-defined]
+    win.petal_manager = petal_mgr  # type: ignore[attr-defined]
+    win.macro_store = macro_store  # type: ignore[attr-defined]
+    win.macro_recorder = macro_rec  # type: ignore[attr-defined]
+    win.glass_toggle = b_glass  # type: ignore[attr-defined]
+    win.gateway_toggle = b_gw_wire  # type: ignore[attr-defined]
     win.run_wavefront_ui = _run_wavefront_ui  # type: ignore[attr-defined]
     win.seal_proof_ui = _seal_proof_ui  # type: ignore[attr-defined]
 

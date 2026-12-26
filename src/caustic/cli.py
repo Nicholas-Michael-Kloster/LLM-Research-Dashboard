@@ -359,6 +359,99 @@ def cmd_web(args: argparse.Namespace) -> int:
             print(f"wavefront failed: {res.get('error') or res.get('errors')}")
         return 0 if res.get("ok") else 1
 
+    if act == "petals":
+        from .web_workspaces import HoneycombPetalManager
+
+        mgr = HoneycombPetalManager(Path(args.store_dir)) if getattr(args, "store_dir", None) else HoneycombPetalManager()
+        petals = mgr.list_petals()
+        out = {"ok": True, "root": str(mgr.root), "count": len(petals), "petals": petals}
+        if args.json:
+            print(json.dumps(out, indent=2, ensure_ascii=True))
+        else:
+            print(f"9-Sister Honeycomb Petal Workspaces ({mgr.root}):")
+            for p in petals:
+                print(
+                    f"  {p['id']:6s} {str(p['coords']):8s} | {p['name']:6s} | "
+                    f"merkle={p['merkle_snapshots']:3d} | {p['role']}"
+                )
+        return 0
+
+    if act == "roundtable":
+        from .web_workspaces import HoneycombPetalManager, run_roundtable_diff
+
+        urls = [normalize_browser_input(u) for u in (args.targets or []) if str(u).strip()]
+        if not urls:
+            print(json.dumps({"ok": False, "error": "web roundtable requires a URL."}))
+            return 2
+        petal_list = [p.strip() for p in str(getattr(args, "petals", "sage,mono,zoe") or "sage,mono,zoe").split(",") if p.strip()]
+        mgr = HoneycombPetalManager(Path(args.store_dir)) if getattr(args, "store_dir", None) else HoneycombPetalManager()
+        res = run_roundtable_diff(urls[0], petal_list, manager=mgr, session=session, timeout_s=float(args.timeout))
+        if args.json:
+            print(json.dumps(res, indent=2, ensure_ascii=True))
+        elif res.get("ok"):
+            print(
+                f"roundtable: {', '.join(res['petals'])} -> {res['verdict']}\n"
+                f"metrics   : same_sha384={res['same_content_sha384']} A_0.16={res['a_tau']} Phi_4={res['phi4']:.3f}\n"
+                f"taint_div : {res['taint_divergent']} | discordant={res['discordant_dimensions'] or 'none'}\n"
+                f"receipt   : {res['receipt_sha384'][:24]}..."
+            )
+        else:
+            print(f"roundtable failed: {res.get('error')}")
+        return 0 if res.get("ok") else 1
+
+    if act == "macro":
+        from .web_copilot import AuditMacroStore, replay_audit_macro, verify_macro_seal
+
+        mstore = AuditMacroStore(Path(args.store_dir)) if getattr(args, "store_dir", None) else AuditMacroStore()
+        sub_args = list(args.targets or [])
+        sub_act = sub_args[0].lower() if sub_args else "list"
+        target_name = sub_args[1] if len(sub_args) > 1 else ""
+        if sub_act == "list":
+            rows = mstore.list_macros()
+            out = {"ok": True, "store_dir": str(mstore.root), "count": len(rows), "macros": rows}
+            if args.json:
+                print(json.dumps(out, indent=2, ensure_ascii=True))
+            else:
+                print(f"Audit Macros ({mstore.root}, {len(rows)} saved):")
+                for r in rows:
+                    print(f"  {r['name']:24s} | steps={r['step_count']:2d} | seal_ok={r['seal_ok']} | {r['macro_sha384'][:16]}")
+            return 0
+        if sub_act == "verify":
+            doc = mstore.load(target_name)
+            if doc is None:
+                res = {"ok": False, "error": f"Macro {target_name!r} not found."}
+            else:
+                res = verify_macro_seal(doc)
+            print(json.dumps(res, indent=2, ensure_ascii=True) if args.json else f"verify {target_name}: ok={res['ok']} {res.get('error', '')}")
+            return 0 if res.get("ok") else 1
+        if sub_act == "replay":
+            doc = mstore.load(target_name)
+            if doc is None:
+                res = {"ok": False, "error": f"Macro {target_name!r} not found."}
+                print(json.dumps(res, indent=2, ensure_ascii=True) if args.json else res["error"])
+                return 1
+
+            def _headless_exec(step_act: str, step_params: dict[str, Any]) -> dict[str, Any]:
+                if step_act in ("navigate", "compile_page", "taint"):
+                    u = str(step_params.get("url") or "")
+                    return compile_url_headless(u, session=None, store=store, timeout_s=float(args.timeout))
+                if step_act == "run_wavefront":
+                    seeds = step_params.get("seeds") or ([step_params["url"]] if step_params.get("url") else [])
+                    return run_wavefront(seeds, session=None, store=store, timeout_s=float(args.timeout))
+                return {"ok": False, "error": f"Action {step_act!r} requires a live GEM Browser window."}
+
+            res = replay_audit_macro(doc, _headless_exec, session=session)
+            if args.json:
+                print(json.dumps(res, indent=2, ensure_ascii=True))
+            else:
+                print(
+                    f"macro replay '{res['name']}': {res['verdict']} "
+                    f"({res['executed_steps']}/{res['total_steps']} steps, drifted={res['drifted_steps']})"
+                )
+            return 0 if res.get("ok") else 1
+        print(json.dumps({"ok": False, "error": f"Unknown macro sub-action {sub_act!r}; use list|verify|replay."}))
+        return 2
+
     if act == "diff":
         urls = [normalize_browser_input(u) for u in (args.targets or []) if str(u).strip()]
         if not urls:
@@ -1072,6 +1165,99 @@ def cmd_guides(args: argparse.Namespace) -> int:
 def cmd_frontier(args: argparse.Namespace) -> int:
     session = resolve_active_session(args.session)
     act = args.frontier_cmd
+    if act == "petals":
+        from .web_workspaces import HoneycombPetalManager
+
+        mgr = HoneycombPetalManager(Path(args.store_dir)) if getattr(args, "store_dir", None) else HoneycombPetalManager()
+        petals = mgr.list_petals()
+        out = {"ok": True, "root": str(mgr.root), "count": len(petals), "petals": petals}
+        if args.json:
+            print(json.dumps(out, indent=2, ensure_ascii=True))
+        else:
+            print(f"9-Sister Honeycomb Petal Workspaces ({mgr.root}):")
+            for p in petals:
+                print(
+                    f"  {p['id']:6s} {str(p['coords']):8s} | {p['name']:6s} | "
+                    f"merkle={p['merkle_snapshots']:3d} | {p['role']}"
+                )
+        return 0
+
+    if act == "roundtable":
+        from .web_workspaces import HoneycombPetalManager, run_roundtable_diff
+
+        urls = [normalize_browser_input(u) for u in (args.targets or []) if str(u).strip()]
+        if not urls:
+            print(json.dumps({"ok": False, "error": "web roundtable requires a URL."}))
+            return 2
+        petal_list = [p.strip() for p in str(getattr(args, "petals", "sage,mono,zoe") or "sage,mono,zoe").split(",") if p.strip()]
+        mgr = HoneycombPetalManager(Path(args.store_dir)) if getattr(args, "store_dir", None) else HoneycombPetalManager()
+        res = run_roundtable_diff(urls[0], petal_list, manager=mgr, session=session, timeout_s=float(args.timeout))
+        if args.json:
+            print(json.dumps(res, indent=2, ensure_ascii=True))
+        elif res.get("ok"):
+            print(
+                f"roundtable: {', '.join(res['petals'])} -> {res['verdict']}\n"
+                f"metrics   : same_sha384={res['same_content_sha384']} A_0.16={res['a_tau']} Phi_4={res['phi4']:.3f}\n"
+                f"taint_div : {res['taint_divergent']} | discordant={res['discordant_dimensions'] or 'none'}\n"
+                f"receipt   : {res['receipt_sha384'][:24]}..."
+            )
+        else:
+            print(f"roundtable failed: {res.get('error')}")
+        return 0 if res.get("ok") else 1
+
+    if act == "macro":
+        from .web_copilot import AuditMacroStore, replay_audit_macro, verify_macro_seal
+
+        mstore = AuditMacroStore(Path(args.store_dir)) if getattr(args, "store_dir", None) else AuditMacroStore()
+        sub_args = list(args.targets or [])
+        sub_act = sub_args[0].lower() if sub_args else "list"
+        target_name = sub_args[1] if len(sub_args) > 1 else ""
+        if sub_act == "list":
+            rows = mstore.list_macros()
+            out = {"ok": True, "store_dir": str(mstore.root), "count": len(rows), "macros": rows}
+            if args.json:
+                print(json.dumps(out, indent=2, ensure_ascii=True))
+            else:
+                print(f"Audit Macros ({mstore.root}, {len(rows)} saved):")
+                for r in rows:
+                    print(f"  {r['name']:24s} | steps={r['step_count']:2d} | seal_ok={r['seal_ok']} | {r['macro_sha384'][:16]}")
+            return 0
+        if sub_act == "verify":
+            doc = mstore.load(target_name)
+            if doc is None:
+                res = {"ok": False, "error": f"Macro {target_name!r} not found."}
+            else:
+                res = verify_macro_seal(doc)
+            print(json.dumps(res, indent=2, ensure_ascii=True) if args.json else f"verify {target_name}: ok={res['ok']} {res.get('error', '')}")
+            return 0 if res.get("ok") else 1
+        if sub_act == "replay":
+            doc = mstore.load(target_name)
+            if doc is None:
+                res = {"ok": False, "error": f"Macro {target_name!r} not found."}
+                print(json.dumps(res, indent=2, ensure_ascii=True) if args.json else res["error"])
+                return 1
+
+            def _headless_exec(step_act: str, step_params: dict[str, Any]) -> dict[str, Any]:
+                if step_act in ("navigate", "compile_page", "taint"):
+                    u = str(step_params.get("url") or "")
+                    return compile_url_headless(u, session=None, store=store, timeout_s=float(args.timeout))
+                if step_act == "run_wavefront":
+                    seeds = step_params.get("seeds") or ([step_params["url"]] if step_params.get("url") else [])
+                    return run_wavefront(seeds, session=None, store=store, timeout_s=float(args.timeout))
+                return {"ok": False, "error": f"Action {step_act!r} requires a live GEM Browser window."}
+
+            res = replay_audit_macro(doc, _headless_exec, session=session)
+            if args.json:
+                print(json.dumps(res, indent=2, ensure_ascii=True))
+            else:
+                print(
+                    f"macro replay '{res['name']}': {res['verdict']} "
+                    f"({res['executed_steps']}/{res['total_steps']} steps, drifted={res['drifted_steps']})"
+                )
+            return 0 if res.get("ok") else 1
+        print(json.dumps({"ok": False, "error": f"Unknown macro sub-action {sub_act!r}; use list|verify|replay."}))
+        return 2
+
     if act == "diff":
         if args.baseline and args.candidate:
             base_rows = load_jsonl_or_json(args.baseline)
@@ -1853,9 +2039,10 @@ def build_parser() -> argparse.ArgumentParser:
     bw.add_argument("--no-handoff", action="store_true", help="Start with Agent Handoff paused.")
     bw.add_argument("--control-port", type=int, default=0, help="Optional loopback control server port.")
 
-    wb = sub.add_parser("web", help="Machine-Native Web Compiler (0-cookie compile, parallel wavefront, SHA-384 Merkle diff).")
-    wb.add_argument("web_action", choices=["compile", "wavefront", "diff", "merkle"], help="Headless web compiler action.")
-    wb.add_argument("targets", nargs="*", help="One or more http(s) URLs.")
+    wb = sub.add_parser("web", help="Machine-Native Web Engine (compile, wavefront, diff, merkle, petals, roundtable, macro).")
+    wb.add_argument("web_action", choices=["compile", "wavefront", "diff", "merkle", "petals", "roundtable", "macro"], help="Headless web engine action.")
+    wb.add_argument("targets", nargs="*", help="URLs or macro subcommand (`list`, `verify <name>`, `replay <name>`).")
+    wb.add_argument("--petals", default="sage,mono,zoe", help="Comma-separated Sister petals for Roundtable diffing (default: sage,mono,zoe).")
     wb.add_argument("--no-expand", action="store_true", help="Disable Wave-2 linked research peer expansion.")
     wb.add_argument("--max-nodes", type=int, default=6, help="Max nodes per parallel wavefront (default: 6).")
     wb.add_argument("--limit", type=int, default=20, help="Max Merkle history snapshots to display.")

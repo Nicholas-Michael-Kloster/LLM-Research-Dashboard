@@ -258,9 +258,35 @@ class CausticGatewayServer:
             def log_message(self, *args: Any) -> None:
                 return
 
+            def _loopback_cors_origin(self) -> str | None:
+                origin = str(self.headers.get("Origin") or "").strip()
+                if not origin:
+                    return None
+                parsed = urllib.parse.urlparse(origin)
+                if parsed.scheme in ("http", "https") and (parsed.hostname or "").lower() in ("127.0.0.1", "localhost", "::1"):
+                    return origin
+                if origin == "null":
+                    return "null"
+                return None
+
+            def _send_cors_headers(self) -> None:
+                allow = self._loopback_cors_origin()
+                if allow:
+                    self.send_header("Access-Control-Allow-Origin", allow)
+                    self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+                    self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
+                    self.send_header("Vary", "Origin")
+
+            def do_OPTIONS(self) -> None:
+                self.send_response(204)
+                self._send_cors_headers()
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
             def _send_json(self, code: int, doc: dict[str, Any]) -> None:
                 body = json.dumps(doc, ensure_ascii=True).encode("utf-8")
                 self.send_response(code)
+                self._send_cors_headers()
                 self.send_header("Content-Type", "application/json")
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()

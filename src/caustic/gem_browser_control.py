@@ -68,6 +68,8 @@ MUTATING_ACTIONS = frozenset(
         "scroll",
         "press_key",
         "eval_js",
+        "gateway_wire",
+        "macro_replay",
     }
 )
 
@@ -1242,6 +1244,103 @@ class GemBrowserControlClient:
         if tab_id is not None:
             p["tab_id"] = int(tab_id)
         return self.action("toggle_xray", p, timeout=12.0)
+
+    def list_petals(self) -> dict[str, Any]:
+        return self.action("list_petals", {}, timeout=6.0)
+
+    def switch_petal(self, petal: str, *, open_tab: bool = False, url: str | None = None) -> dict[str, Any]:
+        p: dict[str, Any] = {"petal": petal, "open_tab": bool(open_tab)}
+        if url:
+            p["url"] = url
+        return self.action("switch_petal", p, timeout=10.0)
+
+    def roundtable_diff(
+        self,
+        *,
+        url: str | None = None,
+        petals: list[str] | None = None,
+        tab_id: int | None = None,
+    ) -> dict[str, Any]:
+        p: dict[str, Any] = {}
+        if url:
+            p["url"] = url
+        if petals:
+            p["petals"] = list(petals)
+        if tab_id is not None:
+            p["tab_id"] = int(tab_id)
+        return self.action("roundtable_diff", p, timeout=30.0)
+
+    def gateway_wire(
+        self,
+        *,
+        enabled: bool | None = None,
+        port: int | None = None,
+        tab_id: int | None = None,
+    ) -> dict[str, Any]:
+        p: dict[str, Any] = {}
+        if enabled is not None:
+            p["enabled"] = bool(enabled)
+        if port is not None:
+            p["port"] = int(port)
+        if tab_id is not None:
+            p["tab_id"] = int(tab_id)
+        return self.action("gateway_wire", p, timeout=12.0)
+
+    def gateway_pipe(
+        self,
+        prompt: str,
+        *,
+        port: int | None = None,
+        tab_id: int | None = None,
+    ) -> dict[str, Any]:
+        p: dict[str, Any] = {"prompt": prompt}
+        if port is not None:
+            p["port"] = int(port)
+        if tab_id is not None:
+            p["tab_id"] = int(tab_id)
+        return self.action("gateway_pipe", p, timeout=45.0)
+
+    def copilot_glass(
+        self,
+        *,
+        mode: str = "probe",
+        ref: str | None = None,
+        selector: str | None = None,
+        text: str | None = None,
+        persistent: bool = False,
+        tab_id: int | None = None,
+    ) -> dict[str, Any]:
+        p: dict[str, Any] = {"mode": mode, "persistent": bool(persistent)}
+        if ref:
+            p["ref"] = ref
+        if selector:
+            p["selector"] = selector
+        if text:
+            p["text"] = text
+        if tab_id is not None:
+            p["tab_id"] = int(tab_id)
+        return self.action("copilot_glass", p, timeout=12.0)
+
+    def macro_record(
+        self,
+        mode: str = "start",
+        *,
+        name: str | None = None,
+        description: str = "",
+    ) -> dict[str, Any]:
+        p: dict[str, Any] = {"mode": mode, "description": description}
+        if name:
+            p["name"] = name
+        return self.action("macro_record", p, timeout=10.0)
+
+    def macro_list(self) -> dict[str, Any]:
+        return self.action("macro_list", {}, timeout=8.0)
+
+    def macro_replay(self, name: str | None = None, *, stop_on_error: bool = True) -> dict[str, Any]:
+        p: dict[str, Any] = {"stop_on_error": bool(stop_on_error)}
+        if name:
+            p["name"] = name
+        return self.action("macro_replay", p, timeout=60.0)
 
 
 def discover_chromium_binary(*, prefer_browser: str | None = None) -> str | None:
