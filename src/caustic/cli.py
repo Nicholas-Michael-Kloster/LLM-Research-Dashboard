@@ -275,8 +275,28 @@ def cmd_install_desktop(args: argparse.Namespace) -> int:
     if args.json:
         print(json.dumps(res, indent=2))
     else:
-        print(f"installed {res['app_id']}: {res['desktop_file']} + {len(res['png_icons'])} PNG sizes + SVG")
+        br = res.get("browser") or {}
+        print(
+            f"installed {res['app_id']}: {res['desktop_file']} + {len(res['png_icons'])} PNG sizes + SVG\n"
+            f"installed {br.get('app_id', 'com.nuclide.gem.browser')}: {br.get('desktop_file')} + {len(br.get('png_icons') or [])} PNG sizes + SVG"
+        )
     return 0
+
+
+def cmd_browser_window(args: argparse.Namespace) -> int:
+    """Launch standalone GEM Browser with dedicated Wayland app_id (`com.nuclide.gem.browser`)."""
+    from .gem_browser import GEM_HOME_URI, launch_standalone_browser_app, normalize_browser_input
+
+    session = resolve_active_session(getattr(args, "session", None))
+    raw_url = (getattr(args, "url", None) or "").strip()
+    url = normalize_browser_input(raw_url) if raw_url else GEM_HOME_URI
+    return launch_standalone_browser_app(
+        session,
+        initial_url=url,
+        persistent_profile=not bool(getattr(args, "ephemeral", False)),
+        agent_handoff=not bool(getattr(args, "no_handoff", False)),
+        control_port=int(getattr(args, "control_port", 0) or 0),
+    )
 
 
 def cmd_gateway(args: argparse.Namespace) -> int:
@@ -1606,10 +1626,16 @@ def build_parser() -> argparse.ArgumentParser:
     m.add_argument("action", choices=["list", "search", "pull"])
     m.add_argument("arg", nargs="?")
     m.add_argument("--json", action="store_true")
-    idk = sub.add_parser("install-desktop", help="Install the 3-bar GEM icon and com.nuclide.gem.desktop (Ubuntu Dock).")
+    idk = sub.add_parser("install-desktop", help="Install GEM and GEM Browser icons + .desktop entries (Ubuntu Dock).")
     idk.add_argument("--data-home")
     idk.add_argument("--exec-cmd")
     idk.add_argument("--json", action="store_true")
+    bw = sub.add_parser("browser-window", help="Open standalone GEM Browser window with dedicated com.nuclide.gem.browser dock icon.")
+    bw.add_argument("--url", default="", help="Initial URL to load (default: gem://home).")
+    bw.add_argument("--session", help="Session directory or name to stream browser events into.")
+    bw.add_argument("--ephemeral", action="store_true", help="Launch in 0-cookie throwaway profile.")
+    bw.add_argument("--no-handoff", action="store_true", help="Start with Agent Handoff paused.")
+    bw.add_argument("--control-port", type=int, default=0, help="Optional loopback control server port.")
     w = sub.add_parser("gateway", help="OpenAI-compatible steering or transparent upstream proxy on loopback.")
     w.add_argument("--host", default="127.0.0.1")
     w.add_argument("--port", type=int, default=8790)
@@ -2083,6 +2109,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "seismograph": cmd_seismograph,
         "vet": cmd_vet,
         "browser": cmd_browser,
+        "browser-window": cmd_browser_window,
         "preempt": cmd_preempt,
         "doctor": cmd_doctor,
     }[args.cmd](args)

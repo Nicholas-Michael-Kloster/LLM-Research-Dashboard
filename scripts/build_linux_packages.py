@@ -82,6 +82,23 @@ def build_deb(out_dir: Path) -> Path:
         shutil.copy2(REPO_ROOT / "src" / "caustic" / "icons" / "gem-icon.svg", ico_svg_dir / "com.nuclide.gem.svg")
         shutil.copy2(REPO_ROOT / "src" / "caustic" / "icons" / "gem-icon.png", ico_png_dir / "com.nuclide.gem.png")
 
+        (app_dir / "com.nuclide.gem.browser.desktop").write_text(
+            "[Desktop Entry]\n"
+            "Type=Application\n"
+            "Name=GEM Browser\n"
+            "GenericName=Isolated Optical Security Browser\n"
+            "Comment=Isolated WebKit2GTK GEM Browser sandbox with DOM taint scanning and loopback Agent Handoff\n"
+            "Keywords=GEM;Browser;Sandbox;Security;WebKit;\n"
+            "Exec=gem-dashboard browser-window\n"
+            "Icon=com.nuclide.gem.browser\n"
+            "Terminal=false\n"
+            "Categories=Network;WebBrowser;Development;Security;\n"
+            "StartupWMClass=com.nuclide.gem.browser\n",
+            encoding="utf-8",
+        )
+        shutil.copy2(REPO_ROOT / "src" / "caustic" / "icons" / "gem-browser-icon.svg", ico_svg_dir / "com.nuclide.gem.browser.svg")
+        shutil.copy2(REPO_ROOT / "src" / "caustic" / "icons" / "gem-browser-icon.png", ico_png_dir / "com.nuclide.gem.browser.png")
+
         # DEBIAN/control
         (deb_dir / "control").write_text(
             "Package: llm-research-dashboard\n"

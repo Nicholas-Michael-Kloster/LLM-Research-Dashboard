@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 APP_ID = "com.nuclide.gem"
+BROWSER_APP_ID = "com.nuclide.gem.browser"
 ICON_SIZES = (24, 32, 48, 64, 128, 256)
 ICONS_DIR = Path(__file__).resolve().parent / "icons"
 LEGACY_DESKTOP = "gem-omr.desktop"
@@ -16,6 +17,11 @@ LEGACY_DESKTOP = "gem-omr.desktop"
 def default_exec() -> str:
     exe = shutil.which("gem-dashboard") or shutil.which("gem-omr") or str(Path.home() / "bin" / "gem-dashboard")
     return f"{exe} gui"
+
+
+def default_browser_exec() -> str:
+    exe = shutil.which("gem-dashboard") or shutil.which("gem-omr") or str(Path.home() / "bin" / "gem-dashboard")
+    return f"{exe} browser-window"
 
 
 def desktop_entry_text(exec_cmd: str | None = None) -> str:
@@ -35,11 +41,34 @@ def desktop_entry_text(exec_cmd: str | None = None) -> str:
     )
 
 
+def browser_desktop_entry_text(exec_cmd: str | None = None) -> str:
+    return (
+        "[Desktop Entry]\n"
+        "Type=Application\n"
+        "Name=GEM Browser\n"
+        "GenericName=Isolated Optical Security Browser\n"
+        "Comment=Isolated WebKit2GTK GEM Browser sandbox with DOM taint scanning and loopback Agent Handoff\n"
+        "Keywords=GEM;Browser;Sandbox;Security;WebKit;\n"
+        f"Exec={exec_cmd or default_browser_exec()}\n"
+        f"Icon={BROWSER_APP_ID}\n"
+        "Terminal=false\n"
+        "StartupNotify=true\n"
+        f"StartupWMClass={BROWSER_APP_ID}\n"
+        "Categories=Network;WebBrowser;Development;Security;\n"
+    )
+
+
 def _render_png(size: int, dst: Path) -> None:
     from .gtk_app import PANEL_ORDERS, render_gem_logo_pixbuf
 
     dst.parent.mkdir(parents=True, exist_ok=True)
     render_gem_logo_pixbuf(PANEL_ORDERS[0], size).savev(str(dst), "png", [], [])
+
+
+def _render_browser_png(size: int, dst: Path) -> None:
+    from .browser_icon import render_gem_browser_icon_png
+
+    render_gem_browser_icon_png(size, dst)
 
 
 def export_repo_icon_png(path: Path | None = None, size: int = 256) -> Path:
@@ -57,10 +86,16 @@ def _run(argv: list[str]) -> bool:
         return False
 
 
-def install_desktop_integration(data_home: Path | None = None, exec_cmd: str | None = None) -> dict[str, Any]:
+def install_desktop_integration(
+    data_home: Path | None = None,
+    exec_cmd: str | None = None,
+    browser_exec_cmd: str | None = None,
+) -> dict[str, Any]:
     home = Path(data_home) if data_home else Path(os.environ.get("XDG_DATA_HOME") or (Path.home() / ".local" / "share"))
     hicolor = home / "icons" / "hicolor"
     apps = home / "applications"
+
+    # 1. Main GEM icon + desktop entry (com.nuclide.gem)
     svg_dst = hicolor / "scalable" / "apps" / f"{APP_ID}.svg"
     svg_dst.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(ICONS_DIR / "gem-icon.svg", svg_dst)
@@ -72,6 +107,18 @@ def install_desktop_integration(data_home: Path | None = None, exec_cmd: str | N
     apps.mkdir(parents=True, exist_ok=True)
     desktop = apps / f"{APP_ID}.desktop"
     desktop.write_text(desktop_entry_text(exec_cmd), encoding="utf-8")
+
+    # 2. GEM Browser icon + desktop entry (com.nuclide.gem.browser)
+    br_svg_dst = hicolor / "scalable" / "apps" / f"{BROWSER_APP_ID}.svg"
+    shutil.copyfile(ICONS_DIR / "gem-browser-icon.svg", br_svg_dst)
+    br_pngs: list[str] = []
+    for s in ICON_SIZES:
+        dst = hicolor / f"{s}x{s}" / "apps" / f"{BROWSER_APP_ID}.png"
+        _render_browser_png(s, dst)
+        br_pngs.append(str(dst))
+    br_desktop = apps / f"{BROWSER_APP_ID}.desktop"
+    br_desktop.write_text(browser_desktop_entry_text(browser_exec_cmd), encoding="utf-8")
+
     legacy = apps / LEGACY_DESKTOP
     removed = legacy.exists()
     if removed:
@@ -86,6 +133,12 @@ def install_desktop_integration(data_home: Path | None = None, exec_cmd: str | N
         "desktop_file": str(desktop),
         "svg_icon": str(svg_dst),
         "png_icons": pngs,
+        "browser": {
+            "app_id": BROWSER_APP_ID,
+            "desktop_file": str(br_desktop),
+            "svg_icon": str(br_svg_dst),
+            "png_icons": br_pngs,
+        },
         "removed_legacy": removed,
         "cache_updated": {"icons": icon_ok, "desktop_db": db_ok},
     }

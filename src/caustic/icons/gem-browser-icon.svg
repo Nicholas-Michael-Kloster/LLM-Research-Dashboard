@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 180" width="180" height="180" fill="none">
+  <defs>
+    <clipPath id="gem-browser-squircle">
+      <rect x="12" y="12" width="156" height="156" rx="46" />
+    </clipPath>
+  </defs>
+  <rect x="12" y="12" width="156" height="156" rx="46" fill="#141418" />
+  <g clip-path="url(#gem-browser-squircle)">
+    <rect x="12" y="12" width="52" height="14" fill="#2563EB" />
+    <rect x="64" y="12" width="52" height="14" fill="#111827" />
+    <rect x="116" y="12" width="52" height="14" fill="#EC4899" />
+  </g>
+  <rect x="12" y="12" width="156" height="156" rx="46" stroke="#87BCCA" stroke-opacity="0.38" stroke-width="4.5" />
+  <path d="M 132.4 98.0 A 42.5 42.5 0 1 1 121.6 66.6" stroke="#FCFDFF" stroke-width="16.2" stroke-linecap="butt" fill="none" />
+  <rect x="87.5" y="87.2" width="50.6" height="15.6" fill="#EC4899" />
+  <rect x="124.4" y="87.2" width="16.2" height="22.1" fill="#EC4899" />
+</svg>

@@ -764,7 +764,7 @@ class CausticWindow(Gtk.ApplicationWindow):
 
         self.bp_browser_drawer = build_browser_pilot_drawer(
             self.session,
-            on_open_sandbox=self.open_browser_window,
+            on_open_sandbox=lambda url=None, **kw: self.open_browser_window(url, isolated_process=True, **kw),
             on_send_to_repeater=lambda ev: GLib.idle_add(self.send_event_to_repeater, ev),
             on_event=lambda _ev: GLib.idle_add(self._poll_events),
             on_status=self._set_research_status,
@@ -1020,7 +1020,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             if st.get("ok"):
                 drawer["set_open"](True)
                 return drawer
-        return self.open_browser_window()
+        return self.open_browser_window(isolated_process=True)
 
     def open_browser_window(
         self,
@@ -1029,12 +1029,57 @@ class CausticWindow(Gtk.ApplicationWindow):
         force_new: bool = False,
         persistent_profile: bool = True,
         agent_handoff: bool = True,
+        isolated_process: bool = False,
     ) -> Any:
-        """Open GEM's built-in WebKit2GTK browser with dedicated isolated profile and Agent Handoff."""
+        """Open GEM Browser (dedicated `com.nuclide.gem.browser` process when `isolated_process=True`, else in-process window)."""
         if not webkit2_available():
             self._set_research_status("WebKit2GTK (gir1.2-webkit2-4.1) is not available on this host.")
             return None
-        # Reuse and focus an existing live GEM Browser window unless caller asks for a new window
+        url = initial_url or "gem://home"
+
+        # Option 1: Reuse an existing live standalone GEM Browser window if running, else launch
+        # dedicated `com.nuclide.gem.browser` subprocess streaming into the same $GEM_SESSION.
+        if isolated_process and persistent_profile and not force_new:
+            try:
+                from .gem_browser_control import GemBrowserControlClient
+
+                ctl = GemBrowserControlClient(timeout_s=1.2)
+                if ctl.is_live(timeout=0.5):
+                    if initial_url:
+                        ctl.open_tab(url)
+                    self._set_research_status(f"Reused live GEM Browser ({ctl.base_url}) -> {url}")
+                    return ctl
+            except Exception:
+                pass
+
+        if isolated_process:
+            try:
+                cmd = [
+                    sys.executable,
+                    "-m",
+                    "caustic.cli",
+                    "browser-window",
+                    "--session",
+                    str(self.session.session_dir),
+                    "--url",
+                    url,
+                ]
+                if not persistent_profile:
+                    cmd.append("--ephemeral")
+                if not agent_handoff:
+                    cmd.append("--no-handoff")
+                env = dict(os.environ)
+                src_root = str(Path(__file__).resolve().parent.parent)
+                cur_pp = env.get("PYTHONPATH", "")
+                if src_root not in cur_pp.split(os.pathsep):
+                    env["PYTHONPATH"] = f"{src_root}{os.pathsep}{cur_pp}" if cur_pp else src_root
+                proc = subprocess.Popen(cmd, env=env, start_new_session=True)
+                self._set_research_status(f"Launched GEM Browser (com.nuclide.gem.browser, pid={proc.pid}) -> {url}")
+                return proc
+            except Exception:
+                pass
+
+        # Fallback: in-process window if subprocess launch is unavailable
         self._gem_browser_windows = [w for w in self._gem_browser_windows if w is not None and w.get_visible()]
         if self._gem_browser_windows and not force_new:
             bw = self._gem_browser_windows[-1]
@@ -1042,7 +1087,6 @@ class CausticWindow(Gtk.ApplicationWindow):
                 bw.open_tab(initial_url)
             bw.present()
             return bw
-        url = initial_url or "gem://home"
         bw = open_gem_browser(
             self.session,
             initial_url=url,

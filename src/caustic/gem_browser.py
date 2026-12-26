@@ -598,6 +598,13 @@ def open_gem_browser(
     win.set_default_size(1220, 780)
     win.set_position(Gtk.WindowPosition.CENTER)
     win.get_style_context().add_class("gem-browser-win")
+    try:
+        from .browser_icon import BROWSER_APP_ID, render_gem_browser_icon_pixbuf
+
+        win.set_icon_list([render_gem_browser_icon_pixbuf(sz) for sz in (24, 32, 48, 64, 128)])
+        win.set_icon_name(BROWSER_APP_ID)
+    except Exception:
+        pass
 
     dark_bg = Gdk.RGBA()
     dark_bg.parse("#0b0b0d")
@@ -1880,3 +1887,48 @@ def open_gem_browser(
     win.show_all()
     win.present()
     return win
+
+
+def launch_standalone_browser_app(
+    session: CausticSession,
+    *,
+    initial_url: str = GEM_HOME_URI,
+    persistent_profile: bool = True,
+    agent_handoff: bool = True,
+    enable_control_server: bool = True,
+    control_port: int = 0,
+) -> int:
+    """Run GEM Browser as a dedicated GTK Application (`com.nuclide.gem.browser`) so GNOME Wayland shows its dock icon."""
+    import signal
+
+    import gi
+
+    gi.require_version("Gtk", "3.0")
+    from gi.repository import Gio, GLib, Gtk
+
+    from .browser_icon import BROWSER_APP_ID
+
+    signal.signal(signal.SIGINT, signal.SIG_DFL)
+    GLib.set_prgname(BROWSER_APP_ID)
+    GLib.set_application_name("GEM Browser")
+
+    app = Gtk.Application(application_id=BROWSER_APP_ID, flags=Gio.ApplicationFlags.NON_UNIQUE)
+    holder: dict[str, Any] = {"win": None}
+
+    def _on_activate(_app: Any) -> None:
+        if holder["win"] is not None:
+            holder["win"].present()
+            return
+        win = open_gem_browser(
+            session,
+            initial_url=initial_url,
+            persistent_profile=persistent_profile,
+            agent_handoff=agent_handoff,
+            enable_control_server=enable_control_server,
+            control_port=control_port,
+        )
+        win.set_application(app)
+        holder["win"] = win
+
+    app.connect("activate", _on_activate)
+    return int(app.run([]))

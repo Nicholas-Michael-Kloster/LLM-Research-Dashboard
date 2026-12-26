@@ -4,12 +4,17 @@ from __future__ import annotations
 
 import io
 import struct
+import sys
 from pathlib import Path
+from typing import Callable
 
 import cairo
 from PIL import Image
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO_ROOT / "src"))
+from caustic.browser_icon import render_gem_browser_icon_pil  # noqa: E402
+
 ICONS_DIR = REPO_ROOT / "src" / "caustic" / "icons"
 
 PANEL_BAR_HEX = {"blue": "#1D4ED8", "black": "#111827", "pink": "#EC4899"}
@@ -50,12 +55,12 @@ def render_pil(size: int) -> Image.Image:
     return Image.open(buf).convert("RGBA")
 
 
-def build_icns(out_path: Path) -> None:
+def build_icns(out_path: Path, renderer: Callable[[int], Image.Image] = render_pil) -> None:
     """Pack PNG-encoded icon chunks into a valid Apple ICNS container (128, 256, 512, 1024)."""
     # Apple ICNS PNG type codes: ic07 (128), ic08 (256), ic09 (512), ic10 (1024)
     chunks = bytearray()
     for code, sz in ((b"ic07", 128), (b"ic08", 256), (b"ic09", 512), (b"ic10", 1024)):
-        img = render_pil(sz)
+        img = renderer(sz)
         bio = io.BytesIO()
         img.save(bio, format="PNG")
         data = bio.getvalue()
@@ -66,15 +71,18 @@ def build_icns(out_path: Path) -> None:
 
 def main() -> int:
     ICONS_DIR.mkdir(parents=True, exist_ok=True)
-    # 1. Refresh 256px PNG
-    img256 = render_pil(256)
-    img256.save(ICONS_DIR / "gem-icon.png", format="PNG")
-    # 2. Multi-resolution Windows .ico
     sizes = [(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)]
-    img256.save(ICONS_DIR / "gem-icon.ico", format="ICO", sizes=sizes)
-    # 3. Apple macOS .icns
-    build_icns(ICONS_DIR / "gem-icon.icns")
-    for p in (ICONS_DIR / "gem-icon.png", ICONS_DIR / "gem-icon.ico", ICONS_DIR / "gem-icon.icns"):
+    outputs: list[Path] = []
+    for prefix, renderer in (("gem-icon", render_pil), ("gem-browser-icon", render_gem_browser_icon_pil)):
+        img256 = renderer(256)
+        png_p = ICONS_DIR / f"{prefix}.png"
+        ico_p = ICONS_DIR / f"{prefix}.ico"
+        icns_p = ICONS_DIR / f"{prefix}.icns"
+        img256.save(png_p, format="PNG")
+        img256.save(ico_p, format="ICO", sizes=sizes)
+        build_icns(icns_p, renderer=renderer)
+        outputs.extend((png_p, ico_p, icns_p))
+    for p in outputs:
         print(f"wrote {p.relative_to(REPO_ROOT)} ({p.stat().st_size} bytes)")
     return 0
 
