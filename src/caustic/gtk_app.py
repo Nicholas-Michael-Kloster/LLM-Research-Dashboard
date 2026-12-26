@@ -18,7 +18,7 @@ import threading
 import time
 from collections import deque
 from pathlib import Path
-from typing import Any
+from typing import Any, Mapping, Sequence
 
 import gi
 
@@ -125,6 +125,14 @@ from .coprocessor import (  # noqa: E402
     dispatch_gem_coprocessor,
     fix_coprocessor_live,
 )
+from .explain_anything import (  # noqa: E402
+    build_explain_prompt,
+    extract_widget_context,
+    find_deepest_widget_at,
+    get_selected_text_from_widget,
+    is_descendant_of,
+    write_explain_capsule,
+)
 
 # Only theme-neutral layout rules live here. Window, header, buttons, entries, tabs, trees and
 # selection colors come from the desktop GTK theme (Ubuntu Yaru) and follow Settings live.
@@ -137,6 +145,12 @@ CSS = """
 .quiet-footer { font-size: 85%; opacity: 0.72; }
 .logo-shuffle-btn { padding: 2px 10px; min-height: 0; min-width: 0; }
 .term-tb-btn { padding: 1px 6px; min-height: 0; min-width: 0; }
+.gem-explain-card { padding: 10px 12px; }
+.gem-explain-title { font-weight: 700; font-size: 13px; }
+.gem-explain-body { font-size: 12px; }
+.gem-explain-meta { opacity: 0.78; font-size: 11px; }
+.gem-highlight-bar { padding: 4px 6px; }
+.gem-highlight-btn { padding: 2px 8px; font-size: 11px; font-weight: 600; min-height: 22px; }
 """ + BURP_CSS
 
 GNOME_ACCENTS: dict[str, str] = {
@@ -356,6 +370,7 @@ PHASE_ICON_MAP: dict[str, str] = {
     "COPROCESSOR_ZOE_ESCALATED": "ct_star",
     "COPROCESSOR_LIVE_FIXED": "ct_done",
     "RESEARCH_FINDING": "ct_pin",
+    "EXPLAIN_REQUESTED": "ct_info",
     "F9_WAKEUP_TRIGGERED": "ct_warning",
     "RUN_CANCELLED": "ct_cancel",
     "RUN_ERROR": "ct_cancel",
@@ -505,6 +520,10 @@ class CausticWindow(Gtk.ApplicationWindow):
         self._terminal_detached: bool = False
         self._terminal_window: Gtk.Window | None = None
         self._closing_main: bool = False
+        self._highlight_popover: Gtk.Popover | None = None
+        self._instant_explain_popover: Gtk.Popover | None = None
+        self._last_explain_ctx: dict[str, Any] | None = None
+        self._last_explain_prompt: str = ""
         self._events_offset = 0
         self._seen_seqs: set[int] = set()
         self._pending_events: deque[dict[str, Any]] = deque()
@@ -579,6 +598,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.connect("style-updated", lambda *_a: self._sync_canvas_theme())
         self.sync_system_theme()
         self.start_agent()
+        self._install_explain_anything_hooks()
         GLib.idle_add(self.focus_terminal)
         self._sync_state()
         self._ipc_data_dir = self.session.session_dir.parent.parent
@@ -843,7 +863,10 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.bp_right_tabs.add_tab("compare", "Compare", self.bp_compare_slot)
         self.bp_right_tabs.add_tab("optics", "Optics", self.bp_optics_slot)
         self.bp_right_tabs.add_tab("automaton", "Automaton", self.bp_automaton_slot)
-        self.bp_sunburst_live = SunburstCanvas(on_select_scope=self._on_sunburst_scope_selected)
+        self.bp_sunburst_live = SunburstCanvas(
+            on_select_scope=self._on_sunburst_scope_selected,
+            on_context_menu=self._on_sunburst_context_menu,
+        )
         self.bp_right_tabs.add_tab("sunburst", "Sunburst", self.bp_sunburst_live)
         self.bp_right_stack.connect("notify::visible-child-name", self._on_bp_right_tab_changed)
         right_ctx.pack_start(hscroll(self.bp_right_tabs), False, False, 0)
@@ -875,7 +898,10 @@ class CausticWindow(Gtk.ApplicationWindow):
         sb_hdr.pack_start(sb_title, True, True, 0)
         sb_hdr.pack_end(self.bp_gemz_os_btn, False, False, 0)
         sb_hdr.pack_end(self.bp_sunburst_popout_btn, False, False, 0)
-        self.bp_sunburst_dashboard = SunburstCanvas(on_select_scope=self._on_sunburst_scope_selected)
+        self.bp_sunburst_dashboard = SunburstCanvas(
+            on_select_scope=self._on_sunburst_scope_selected,
+            on_context_menu=self._on_sunburst_context_menu,
+        )
         self.bp_sunburst_dashboard.set_size_request(260, 220)
         self.bp_sunburst_box.pack_start(sb_hdr, False, False, 0)
         self.bp_sunburst_box.pack_start(self.bp_sunburst_dashboard, True, True, 0)
@@ -1093,7 +1119,19 @@ class CausticWindow(Gtk.ApplicationWindow):
             if hit is not None:
                 widget.get_selection().select_path(hit[0])
             ev = self._selected_event_from_tree(widget, kind)
+            ctx = extract_widget_context(self, widget, event_row=ev)
             menu = Gtk.Menu()
+            explain_items = (
+                ("Ask AI Agent to Explain This Row", lambda _m, c=ctx: self.ask_agent_to_explain(c, mode="main")),
+                ("Quick Explain via /btw (Side Question)", lambda _m, c=ctx: self.ask_agent_to_explain(c, mode="btw")),
+                ('Prefill "Ask About This Row..."', lambda _m, c=ctx: self.ask_agent_to_explain(c, mode="prefill")),
+                ("Instant Local Explanation (0 Tokens)", lambda _m, w=widget, c=ctx: self.show_instant_explain_popover(w, c)),
+            )
+            for label, cb in explain_items:
+                mi = Gtk.MenuItem(label=label)
+                mi.connect("activate", cb)
+                menu.append(mi)
+            menu.append(Gtk.SeparatorMenuItem())
             items = (
                 ("Send to Repeater", lambda _m: self.send_event_to_repeater(ev)),
                 ("Send to Fuzzer (Garak / Vet / Seismograph)", lambda _m: self.send_event_to_fuzzer(ev)),
@@ -1110,6 +1148,416 @@ class CausticWindow(Gtk.ApplicationWindow):
             return True
 
         tree.connect("button-press-event", _on_press)
+
+    # ------------------------------------ Universal Right-Click & Highlight Explain Anything
+    def _install_explain_anything_hooks(self) -> None:
+        """Install universal right-click + O'Reilly-style highlight-to-ask hooks across GEM."""
+        self.add_events(Gdk.EventMask.BUTTON_PRESS_MASK)
+        self.connect("button-press-event", self._on_window_explain_button_press)
+        for insp_name in ("bp_record_inspector", "blue_inspector", "pink_inspector"):
+            insp = getattr(self, insp_name, None)
+            if insp is not None and hasattr(insp, "on_cards_rebuilt"):
+                insp.on_cards_rebuilt = self._wire_explain_subtree
+        self._wire_explain_subtree(self)
+
+    def _wire_explain_subtree(self, root: Gtk.Widget) -> None:
+        """Recursively wire populate-popup + highlight-to-ask onto TextView/Entry/selectable Label."""
+        if root is None or is_descendant_of(root, self.terminal_pane):
+            return
+        stack: list[Gtk.Widget] = [root]
+        while stack:
+            w = stack.pop()
+            if w is None or is_descendant_of(w, self.terminal_pane):
+                continue
+            is_selectable_lbl = isinstance(w, Gtk.Label) and bool(w.get_selectable())
+            if isinstance(w, (Gtk.TextView, Gtk.Entry)) or is_selectable_lbl:
+                if not getattr(w, "_gem_explain_wired", False):
+                    setattr(w, "_gem_explain_wired", True)
+                    try:
+                        w.connect("populate-popup", self._on_text_populate_popup)
+                    except Exception:
+                        pass
+                    try:
+                        w.add_events(Gdk.EventMask.BUTTON_RELEASE_MASK)
+                        w.connect("button-release-event", self._on_text_selection_release)
+                    except Exception:
+                        pass
+            if isinstance(w, Gtk.Container):
+                try:
+                    stack.extend(w.get_children())
+                except Exception:
+                    pass
+
+    def _dismiss_explain_popovers(self) -> None:
+        for attr in ("_highlight_popover", "_instant_explain_popover"):
+            pop = getattr(self, attr, None)
+            if pop is not None:
+                setattr(self, attr, None)
+                try:
+                    pop.popdown()
+                except Exception:
+                    pass
+                try:
+                    pop.destroy()
+                except Exception:
+                    pass
+
+    def _on_text_selection_release(self, widget: Gtk.Widget, event: Gdk.EventButton) -> bool:
+        """O'Reilly-style highlight-to-ask: pop up a non-blocking action bar on text selection."""
+        if getattr(event, "button", 1) != 1 or is_descendant_of(widget, self.terminal_pane):
+            return False
+        rx, ry = int(getattr(event, "x", 0)), int(getattr(event, "y", 0))
+
+        def _check_selection() -> bool:
+            if self._closing_main:
+                return False
+            sel = get_selected_text_from_widget(widget)
+            if len(sel) >= 3:
+                self.show_highlight_action_popover(widget, sel, x=rx, y=ry)
+            elif self._highlight_popover is not None:
+                try:
+                    self._highlight_popover.popdown()
+                except Exception:
+                    pass
+                self._highlight_popover = None
+            return False
+
+        GLib.idle_add(_check_selection)
+        return False
+
+    def _on_text_populate_popup(self, widget: Gtk.Widget, menu: Gtk.Widget) -> None:
+        """Inject Explain Anything items cleanly at top of native TextView/Entry/Label menus."""
+        if not isinstance(menu, Gtk.Menu) or is_descendant_of(widget, self.terminal_pane):
+            return
+        sel = get_selected_text_from_widget(widget)
+        ctx = extract_widget_context(self, widget, selected_text=sel)
+        noun = "Selection" if sel else "This Panel"
+        entries = (
+            (f"Ask AI Agent to Explain {noun}", lambda _m, c=ctx: self.ask_agent_to_explain(c, mode="main")),
+            ("Quick Explain via /btw (Side Question)", lambda _m, c=ctx: self.ask_agent_to_explain(c, mode="btw")),
+            (f'Prefill "Ask About {noun}..."', lambda _m, c=ctx: self.ask_agent_to_explain(c, mode="prefill")),
+            ("Instant Local Explanation (0 Tokens)", lambda _m, w=widget, c=ctx: self.show_instant_explain_popover(w, c)),
+        )
+        for idx, (label, cb) in enumerate(entries):
+            mi = Gtk.MenuItem(label=label)
+            mi.connect("activate", cb)
+            mi.show()
+            menu.insert(mi, idx)
+        sep = Gtk.SeparatorMenuItem()
+        sep.show()
+        menu.insert(sep, len(entries))
+
+    def _on_window_explain_button_press(self, _win: Gtk.Widget, event: Gdk.EventButton) -> bool:
+        """Window-level right-click catch-all across every GEM widget outside Vte.Terminal."""
+        if getattr(event, "button", 0) != 3:
+            if self._highlight_popover is not None:
+                ev_w = Gtk.get_event_widget(event)
+                if not is_descendant_of(ev_w, self._highlight_popover):
+                    try:
+                        self._highlight_popover.popdown()
+                    except Exception:
+                        pass
+                    self._highlight_popover = None
+            return False
+
+        ev_w = Gtk.get_event_widget(event)
+        if ev_w is None or is_descendant_of(ev_w, self.terminal_pane):
+            return False
+
+        target = ev_w
+        try:
+            coords = ev_w.translate_coordinates(self, int(event.x), int(event.y))
+        except Exception:
+            coords = None
+        if coords is not None:
+            deep = find_deepest_widget_at(self, float(coords[0]), float(coords[1]))
+            if deep is not None:
+                target = deep
+
+        if is_descendant_of(target, self.terminal_pane):
+            return False
+        if isinstance(target, SunburstCanvas):
+            return False
+        if target in (
+            getattr(self, "pink_tree", None),
+            getattr(self, "blue_tree", None),
+            getattr(self, "flips_tree", None),
+        ):
+            return False
+        if isinstance(target, (Gtk.TextView, Gtk.Entry)) or (isinstance(target, Gtk.Label) and target.get_selectable()):
+            return False
+
+        # For secondary TreeViews (Dashboard Scoreboard, Compare diff, Model Rack), capture clicked row text
+        sel_text = ""
+        if isinstance(target, Gtk.TreeView):
+            try:
+                t_coords = ev_w.translate_coordinates(target, int(event.x), int(event.y)) if ev_w is not target else (int(event.x), int(event.y))
+                if t_coords is not None:
+                    hit = target.get_path_at_pos(int(t_coords[0]), int(t_coords[1]))
+                    if hit is not None:
+                        model = target.get_model()
+                        if model is not None:
+                            it = model.get_iter(hit[0])
+                            if it is not None:
+                                vals = [str(model[it][i]) for i in range(min(6, model.get_n_columns())) if isinstance(model[it][i], (str, int, float))]
+                                sel_text = " | ".join(v for v in vals if v.strip())
+            except Exception:
+                pass
+
+        ctx = extract_widget_context(self, target, selected_text=(sel_text or None))
+        self._show_explain_context_menu(target, event, ctx)
+        return True
+
+    def _show_explain_context_menu(
+        self,
+        widget: Gtk.Widget,
+        event: Any,
+        ctx: Mapping[str, Any],
+        *,
+        extra_items: Sequence[tuple[str, Any]] = (),
+    ) -> Gtk.Menu:
+        menu = Gtk.Menu()
+        items = (
+            ("Ask AI Agent to Explain This", lambda _m, c=ctx: self.ask_agent_to_explain(c, mode="main")),
+            ("Quick Explain via /btw (Side Question)", lambda _m, c=ctx: self.ask_agent_to_explain(c, mode="btw")),
+            ('Prefill "Ask About This..."', lambda _m, c=ctx: self.ask_agent_to_explain(c, mode="prefill")),
+            ("Instant Local Explanation (0 Tokens)", lambda _m, w=widget, c=ctx: self.show_instant_explain_popover(w, c)),
+        )
+        for label, cb in items:
+            mi = Gtk.MenuItem(label=label)
+            mi.connect("activate", cb)
+            menu.append(mi)
+        if extra_items:
+            menu.append(Gtk.SeparatorMenuItem())
+            for label, cb in extra_items:
+                mi = Gtk.MenuItem(label=label)
+                mi.connect("activate", cb)
+                menu.append(mi)
+        menu.show_all()
+        if event is not None:
+            menu.popup_at_pointer(event)
+        return menu
+
+    def _on_sunburst_context_menu(self, canvas: Any, event: Any, hit: Mapping[str, Any]) -> Gtk.Menu:
+        ctx = extract_widget_context(self, canvas, sunburst_hit=hit)
+        extras: list[tuple[str, Any]] = []
+        if getattr(canvas, "zoom_path", ()):
+            extras.append(("Zoom Out One Ring", lambda _m, c=canvas: c.zoom_out_one_ring()))
+        extras.append(("Open in GEMZ / Rome OS (Isolated)", lambda _m: self.open_isolated_sunburst()))
+        return self._show_explain_context_menu(canvas, event, ctx, extra_items=extras)
+
+    def show_highlight_action_popover(
+        self,
+        widget: Gtk.Widget,
+        selected_text: str,
+        *,
+        x: int = 0,
+        y: int = 0,
+    ) -> Gtk.Popover:
+        """Show O'Reilly-style floating highlight action bar anchored at the selection."""
+        if self._highlight_popover is not None:
+            try:
+                self._highlight_popover.popdown()
+                self._highlight_popover.destroy()
+            except Exception:
+                pass
+            self._highlight_popover = None
+
+        ctx = extract_widget_context(self, widget, selected_text=selected_text)
+        pop = Gtk.Popover()
+        pop.set_relative_to(widget)
+        pop.set_modal(False)
+        pop.set_position(Gtk.PositionType.TOP)
+        if x > 0 or y > 0:
+            alloc = widget.get_allocation()
+            max_x = max(8, int(getattr(alloc, "width", 400)) - 8)
+            max_y = max(8, int(getattr(alloc, "height", 200)) - 8)
+            rect = Gdk.Rectangle()
+            rect.x = max(4, min(max_x, int(x)))
+            rect.y = max(4, min(max_y, int(y)))
+            rect.width = 4
+            rect.height = 4
+            pop.set_pointing_to(rect)
+
+        bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        bar.get_style_context().add_class("gem-highlight-bar")
+
+        def _btn(label: str, tip: str, cb: Any) -> Gtk.Button:
+            b = Gtk.Button(label=label)
+            b.set_can_focus(False)
+            b.set_tooltip_text(tip)
+            b.get_style_context().add_class("gem-highlight-btn")
+            b.connect("clicked", cb)
+            return b
+
+        def _go(mode: str) -> None:
+            pop.popdown()
+            self._highlight_popover = None
+            self.ask_agent_to_explain(ctx, mode=mode)
+
+        def _local() -> None:
+            pop.popdown()
+            self._highlight_popover = None
+            self.show_instant_explain_popover(widget, ctx)
+
+        bar.pack_start(_btn("Ask AI Agent", "Send highlighted excerpt directly to your active AI CLI tab", lambda *_: _go("main")), False, False, 0)
+        bar.pack_start(_btn("/btw", "Ask as a side question via /btw (zero main-thread clutter)", lambda *_: _go("btw")), False, False, 0)
+        bar.pack_start(_btn("Ask About...", "Prefill highlighted excerpt in CLI so you can type your own question", lambda *_: _go("prefill")), False, False, 0)
+        bar.pack_start(_btn("0-Tok Card", "Instant grounded local explanation (0 tokens)", lambda *_: _local()), False, False, 0)
+
+        pop.add(bar)
+        bar.show_all()
+        self._highlight_popover = pop
+        pop.popup()
+        return pop
+
+    def show_instant_explain_popover(
+        self,
+        widget: Gtk.Widget,
+        ctx: Mapping[str, Any],
+        *,
+        rect: Gdk.Rectangle | None = None,
+    ) -> Gtk.Popover:
+        """Render a crisp 0-token local explanation card right over the clicked widget."""
+        if self._instant_explain_popover is not None:
+            try:
+                self._instant_explain_popover.popdown()
+                self._instant_explain_popover.destroy()
+            except Exception:
+                pass
+            self._instant_explain_popover = None
+
+        pop = Gtk.Popover()
+        anchor = widget if (widget is not None and widget.get_visible()) else self
+        pop.set_relative_to(anchor)
+        pop.set_modal(True)
+        pop.set_position(Gtk.PositionType.BOTTOM)
+        if rect is not None:
+            pop.set_pointing_to(rect)
+
+        card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        card.get_style_context().add_class("gem-explain-card")
+        card.set_size_request(340, -1)
+
+        title = Gtk.Label(label=str(ctx.get("display_name") or ctx.get("glossary_title") or "GEM Element"), xalign=0)
+        title.get_style_context().add_class("gem-explain-title")
+        title.set_line_wrap(True)
+        title.set_max_width_chars(46)
+        card.pack_start(title, False, False, 0)
+
+        body = Gtk.Label(label=str(ctx.get("glossary_summary") or ""), xalign=0)
+        body.get_style_context().add_class("gem-explain-body")
+        body.set_line_wrap(True)
+        body.set_max_width_chars(48)
+        body.set_selectable(True)
+        card.pack_start(body, False, False, 0)
+
+        meta_lines: list[str] = []
+        if ctx.get("selected_text"):
+            meta_lines.append(f'Selection: "{ctx["selected_text"]}"')
+        wedge = ctx.get("sunburst_wedge")
+        if isinstance(wedge, Mapping) and wedge.get("kind") == "arc":
+            meta_lines.append(f"Wedge: {' > '.join(str(p) for p in (wedge.get('path') or ()))} ({wedge.get('count', 0)} traces, {wedge.get('share_pct', 0.0)}%)")
+        row = ctx.get("event_row")
+        if isinstance(row, Mapping) and row:
+            meta_lines.append(f"Trace: seq={row.get('seq', '-')} phase={row.get('phase', '-')} model={row.get('model', '-')} action={row.get('action', '-')}")
+        if ctx.get("glossary_source"):
+            meta_lines.append(f"Source: {ctx['glossary_source']}  |  0 cloud tokens")
+        if meta_lines:
+            meta = Gtk.Label(label="\n".join(meta_lines), xalign=0)
+            meta.get_style_context().add_class("gem-explain-meta")
+            meta.set_line_wrap(True)
+            meta.set_max_width_chars(48)
+            card.pack_start(meta, False, False, 0)
+
+        btn_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+
+        def _escalate(mode: str) -> None:
+            pop.popdown()
+            self._instant_explain_popover = None
+            self.ask_agent_to_explain(ctx, mode=mode)
+
+        b_main = Gtk.Button(label="Ask AI Agent ->")
+        b_main.get_style_context().add_class("burp-mini-btn")
+        b_main.connect("clicked", lambda *_: _escalate("main"))
+        b_btw = Gtk.Button(label="Quick /btw")
+        b_btw.get_style_context().add_class("burp-mini-btn")
+        b_btw.connect("clicked", lambda *_: _escalate("btw"))
+        b_pre = Gtk.Button(label="Ask About...")
+        b_pre.get_style_context().add_class("burp-mini-btn")
+        b_pre.connect("clicked", lambda *_: _escalate("prefill"))
+        btn_row.pack_start(b_main, False, False, 0)
+        btn_row.pack_start(b_btw, False, False, 0)
+        btn_row.pack_start(b_pre, False, False, 0)
+        card.pack_start(btn_row, False, False, 2)
+
+        pop.add(card)
+        card.show_all()
+        self._instant_explain_popover = pop
+        pop.popup()
+        return pop
+
+    def ask_agent_to_explain(
+        self,
+        ctx: Mapping[str, Any],
+        *,
+        mode: str = "main",
+        delay_ms: int = 60,
+    ) -> dict[str, Any]:
+        """Write redacted explain capsule, log SHA-384 trace, and deliver prompt to active AI CLI."""
+        norm_mode = str(mode or "main").lower().strip()
+        if norm_mode not in ("main", "btw", "prefill"):
+            norm_mode = "main"
+        capsule_path = write_explain_capsule(self.session.session_dir, ctx)
+        prompt = build_explain_prompt(ctx, capsule_path=capsule_path, mode=norm_mode)
+
+        sent = False
+        if self._terminal_detached and self._terminal_window is not None:
+            try:
+                self._terminal_window.present()
+            except Exception:
+                pass
+        if self.terminal_pane is not None and prompt:
+            sent = self.terminal_pane.send_escape_then_prompt(
+                prompt,
+                escape_sequence="",
+                delay_ms=delay_ms,
+                submit=(norm_mode != "prefill"),
+            )
+
+        self._last_explain_ctx = dict(ctx)
+        self._last_explain_prompt = prompt
+
+        try:
+            self.session.append({
+                "phase": "EXPLAIN_REQUESTED",
+                "stream": "blue",
+                "source": "gem-workbench",
+                "mode": norm_mode,
+                "display_name": str(ctx.get("display_name") or ""),
+                "attr_name": str(ctx.get("attr_name") or ""),
+                "active_tab": str(ctx.get("active_tab") or ""),
+                "has_selection": bool(ctx.get("selected_text")),
+                "redacted_secret_hits": int(ctx.get("redacted_secret_hits") or 0),
+                "capsule_path": str(capsule_path),
+                "dispatched_to_terminal": bool(sent),
+                "message": f"Explain Anything ({norm_mode}): {ctx.get('display_name', 'GEM element')}",
+            })
+        except OSError:
+            pass
+
+        if hasattr(self, "bp_footer") and self.bp_footer is not None:
+            verb = "Prefilled AI CLI" if norm_mode == "prefill" else ("Sent /btw Explain" if norm_mode == "btw" else "Sent Explain -> AI Agent")
+            self.bp_footer.set_text(f"{verb}: {str(ctx.get('display_name') or 'element')[:56]}")
+
+        return {
+            "ok": True,
+            "mode": norm_mode,
+            "sent": bool(sent),
+            "prompt": prompt,
+            "capsule_path": str(capsule_path),
+            "ctx": dict(ctx),
+        }
 
     def _on_bp_filter_toggled(self, btn: Gtk.ToggleButton) -> None:
         show = bool(btn.get_active())
@@ -4842,6 +5290,7 @@ class CausticWindow(Gtk.ApplicationWindow):
 
     def _on_destroy(self, *_a: Any) -> None:
         self._closing_main = True
+        self._dismiss_explain_popovers()
         if self._terminal_window is not None:
             pop = self._terminal_window
             self._terminal_window = None

@@ -1449,15 +1449,19 @@ class TerminalPane(Gtk.Box):
         escape_sequence: str = "\x1b",
         delay_ms: int = 180,
         submit_delay_ms: int = 40,
+        submit: bool = True,
         terminal: Any | None = None,
     ) -> bool:
-        """Exit any /btw overlay with Esc, then submit a sanitized single-line prompt."""
+        """Exit any /btw overlay with Esc, then submit (or prefill) a sanitized single-line prompt."""
         term = terminal if terminal is not None else self.active_terminal
         if term is None:
             return False
+        trailing_space = (not submit) and str(prompt_text or "").endswith(" ")
         clean_prompt = _sanitize_btw_prompt(prompt_text)
         if not clean_prompt:
             return False
+        if trailing_space:
+            clean_prompt = clean_prompt + " "
         if hasattr(term, "grab_focus"):
             try:
                 term.grab_focus()
@@ -1469,7 +1473,8 @@ class TerminalPane(Gtk.Box):
         prompt_bytes = clean_prompt.encode("utf-8")
         if int(delay_ms) <= 0:
             term.feed_child(prompt_bytes)
-            term.feed_child(b"\r")
+            if submit:
+                term.feed_child(b"\r")
             return True
 
         def _send_submit() -> bool:
@@ -1482,10 +1487,11 @@ class TerminalPane(Gtk.Box):
         def _send_prompt() -> bool:
             try:
                 term.feed_child(prompt_bytes)
-                if int(submit_delay_ms) <= 0:
-                    term.feed_child(b"\r")
-                else:
-                    GLib.timeout_add(int(submit_delay_ms), _send_submit)
+                if submit:
+                    if int(submit_delay_ms) <= 0:
+                        term.feed_child(b"\r")
+                    else:
+                        GLib.timeout_add(int(submit_delay_ms), _send_submit)
             except Exception:
                 pass
             return False

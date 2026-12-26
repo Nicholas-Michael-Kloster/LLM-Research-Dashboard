@@ -72,6 +72,7 @@ _SKIP_PHASES: frozenset[str] = frozenset({
     "BTW_MERGE_STAGED",
     "BTW_MERGE_CONSUMED",
     "BTW_MERGE_TRIGGERED",
+    "EXPLAIN_REQUESTED",
     "MODEL_RACK",
     "STATE_SYNC",
 })
@@ -819,6 +820,7 @@ if Gtk is not None:
         def __init__(
             self,
             on_select_scope: Callable[[str | None, str | None, str | None, int], Any] | None = None,
+            on_context_menu: Callable[[Any, Any, Mapping[str, Any]], Any] | None = None,
         ) -> None:
             super().__init__()
             self.tree: dict[str, Any] = build_sunburst_tree(())
@@ -831,6 +833,7 @@ if Gtk is not None:
             self.font_scale: float = 1.0
             self.theme: dict[str, Any] | None = None
             self.on_select_scope = on_select_scope
+            self.on_context_menu = on_context_menu
             self._last_arcs: list[dict[str, Any]] = []
             self._last_hub: dict[str, Any] = {}
             self.set_size_request(220, 210)
@@ -899,6 +902,17 @@ if Gtk is not None:
             self.show_subtips = False
             self.queue_draw()
 
+        def zoom_out_one_ring(self) -> bool:
+            """Zoom out one ring level (used by middle-click, hub click, and context menu)."""
+            if not self.zoom_path:
+                return False
+            self.zoom_path = self.zoom_path[:-1]
+            self.hovered_path = None
+            self._clear_subtip_timer()
+            self.show_subtips = False
+            self.queue_draw()
+            return True
+
         def set_font_scale(self, scale: float) -> None:
             self.font_scale = float(scale)
             self.queue_draw()
@@ -956,17 +970,19 @@ if Gtk is not None:
 
         def _on_button(self, _widget: Any, event: Any) -> bool:
             btn = getattr(event, "button", 1)
-            # Right-click or middle-click moves up one ring (matching GNOME Baobab)
-            if btn in (2, 3):
-                if self.zoom_path:
-                    self.zoom_path = self.zoom_path[:-1]
-                    self.hovered_path = None
-                    self._clear_subtip_timer()
-                    self.show_subtips = False
-                    self.queue_draw()
+            hit = hit_test_sunburst(float(event.x), float(event.y), self._last_arcs, self._last_hub)
+            # Right-click invokes wedge-aware context menu when configured, else zooms out one ring
+            if btn == 3:
+                if self.on_context_menu is not None:
+                    self.on_context_menu(self, event, hit)
+                    return True
+                self.zoom_out_one_ring()
+                return True
+            # Middle-click keeps instant 1-click zoom-out (matching GNOME Baobab)
+            if btn == 2:
+                self.zoom_out_one_ring()
                 return True
 
-            hit = hit_test_sunburst(float(event.x), float(event.y), self._last_arcs, self._last_hub)
             kind = hit.get("kind")
             if kind == "mode_toggle":
                 self.color_mode = "status" if self.color_mode == "sets" else "sets"

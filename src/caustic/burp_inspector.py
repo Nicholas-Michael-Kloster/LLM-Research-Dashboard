@@ -974,6 +974,7 @@ class AccordionInspector(Gtk.ScrolledWindow):
         self._box.set_border_width(6)
         self.add(self._box)
         self._expanded_memory: dict[str, bool] = {}
+        self.on_cards_rebuilt: Callable[[Gtk.Widget], None] | None = None
         self.set_empty("Select any trace row above to inspect its Diagnostic Summary and SHA-384 record.")
 
     def _clear(self) -> None:
@@ -992,6 +993,8 @@ class AccordionInspector(Gtk.ScrolledWindow):
         lbl.set_line_wrap(True)
         self._box.pack_start(lbl, False, False, 4)
         self._box.show_all()
+        if callable(self.on_cards_rebuilt):
+            self.on_cards_rebuilt(self._box)
 
     def set_show_plain(self, enabled: bool) -> None:
         self.show_plain = bool(enabled)
@@ -1080,6 +1083,8 @@ class AccordionInspector(Gtk.ScrolledWindow):
                     title = f"Output Distribution Simplex (A_tau={a_tau}, tau={tau:.2f})" if a_tau is not None else "Output Distribution Simplex"
                     self._add_simplex_card(title, simplex_rows, default_expanded=True)
         self._box.show_all()
+        if callable(self.on_cards_rebuilt):
+            self.on_cards_rebuilt(self._box)
 
     def _add_layer_divider(self, text: str) -> None:
         row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
