@@ -1374,6 +1374,8 @@ class BurpSummaryCards(Gtk.ScrolledWindow):
         *,
         on_refresh_sessions: Callable[[], None] | None = None,
         on_replay_selected: Callable[[], None] | None = None,
+        on_attach_selected: Callable[[], None] | None = None,
+        on_new_session: Callable[[], None] | None = None,
     ) -> None:
         super().__init__()
         self.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
@@ -1474,7 +1476,10 @@ class BurpSummaryCards(Gtk.ScrolledWindow):
         h3 = Gtk.Label(xalign=0)
         h3.set_markup("<b>Session Archive</b>")
         h3.get_style_context().add_class("ubuntu-pref-heading")
-        h3_sub = Gtk.Label(label="Double-click any recorded session to replay it into Traces and Live.", xalign=0)
+        h3_sub = Gtk.Label(
+            label="Double-click any session to attach live (follows incoming writes), or Replay for a snapshot.",
+            xalign=0,
+        )
         h3_sub.get_style_context().add_class("ubuntu-pref-sub")
         h3_sub.set_ellipsize(Pango.EllipsizeMode.END)
         h3_lhs.pack_start(h3, False, False, 0)
@@ -1482,14 +1487,25 @@ class BurpSummaryCards(Gtk.ScrolledWindow):
         h3_row.pack_start(h3_lhs, True, True, 0)
 
         b_ref = Gtk.Button(label="Refresh")
+        b_new = Gtk.Button(label="+ New")
         b_rep = Gtk.Button(label="Replay")
+        b_att = Gtk.Button(label="Attach Live")
+        b_att.set_tooltip_text("Switch GEM Workbench live to the selected session and follow new events")
         if on_refresh_sessions is not None:
             b_ref.connect("clicked", lambda *_: on_refresh_sessions())
+        if on_new_session is not None:
+            b_new.connect("clicked", lambda *_: on_new_session())
         if on_replay_selected is not None:
             b_rep.connect("clicked", lambda *_: on_replay_selected())
-        b_ref.set_valign(Gtk.Align.CENTER)
-        b_rep.set_valign(Gtk.Align.CENTER)
+        if on_attach_selected is not None:
+            b_att.connect("clicked", lambda *_: on_attach_selected())
+        for btn in (b_ref, b_new, b_rep, b_att):
+            btn.set_valign(Gtk.Align.CENTER)
+        if on_attach_selected is not None:
+            h3_row.pack_end(b_att, False, False, 0)
         h3_row.pack_end(b_rep, False, False, 0)
+        if on_new_session is not None:
+            h3_row.pack_end(b_new, False, False, 0)
         h3_row.pack_end(b_ref, False, False, 0)
         c3.pack_start(h3_row, False, False, 0)
 
@@ -1499,8 +1515,9 @@ class BurpSummaryCards(Gtk.ScrolledWindow):
         self.sess_tree = Gtk.TreeView(model=self.sess_store)
         self.sess_tree.get_style_context().add_class("baobab-tree")
         self.sess_tree.set_grid_lines(Gtk.TreeViewGridLines.NONE)
-        if on_replay_selected is not None:
-            self.sess_tree.connect("row-activated", lambda *_a: on_replay_selected())
+        row_cb = on_attach_selected or on_replay_selected
+        if row_cb is not None:
+            self.sess_tree.connect("row-activated", lambda *_a, _cb=row_cb: _cb())
 
         sc_name = Gtk.TreeViewColumn("Session")
         sc_name.set_sizing(Gtk.TreeViewColumnSizing.FIXED)

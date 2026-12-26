@@ -478,13 +478,27 @@ class CausticSession:
         return self.read_state()
 
 
-def resolve_active_session(session_arg: str | None = None) -> CausticSession:
-    """Attach to the session the embedded terminal exported (GEM_SESSION), else the given one, else a new one."""
+def resolve_active_session(
+    session_arg: str | None = None,
+    *,
+    prefer_live_gui: bool = True,
+) -> CausticSession:
+    """Attach to explicit session_arg, else GEM_SESSION env, else live GEM GUI window, else a new session."""
     if session_arg:
         return CausticSession(session_dir=Path(session_arg).expanduser())
     env = os.environ.get("GEM_SESSION") or os.environ.get("CAUSTIC_SESSION")
     if env:
         return CausticSession(session_dir=Path(env).expanduser())
+    if prefer_live_gui:
+        try:
+            from .session_absorb import read_live_window
+
+            live = read_live_window(data_dir=get_caustic_data_dir(), prune_stale=True)
+            sdir = str((live or {}).get("session_dir") or "").strip()
+            if sdir:
+                return CausticSession(session_dir=Path(sdir).expanduser())
+        except Exception:
+            pass
     return CausticSession()
 
 
@@ -493,12 +507,19 @@ def list_sessions(base_dir: Path | None = None) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     if not base.is_dir():
         return out
-    for d in sorted(base.iterdir(), reverse=True):
+    for d in base.iterdir():
+        if not d.is_dir():
+            continue
         ep = d / "events.jsonl"
         if ep.is_file():
+            try:
+                mtime_ns = int(ep.stat().st_mtime_ns)
+            except OSError:
+                mtime_ns = 0
             with ep.open("r", encoding="utf-8") as fh:
                 n = sum(1 for _ in fh)
-            out.append({"session_id": d.name, "path": str(d), "events": n})
+            out.append({"session_id": d.name, "path": str(d), "events": n, "mtime_ns": mtime_ns})
+    out.sort(key=lambda item: (-int(item.get("mtime_ns", 0)), str(item.get("session_id", ""))))
     return out
 
 

@@ -2355,6 +2355,8 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.blue_summary = BurpSummaryCards(
             on_refresh_sessions=self.refresh_sessions,
             on_replay_selected=self.replay_selected,
+            on_attach_selected=self.attach_selected_session,
+            on_new_session=self.new_session,
         )
         self._page_summary = self.blue_summary
         self.sess_store = self.blue_summary.sess_store
@@ -2843,6 +2845,15 @@ class CausticWindow(Gtk.ApplicationWindow):
     def _handle_ipc_command(self, cmd: dict[str, Any]) -> None:
         action = str(cmd.get("action") or "").upper()
         payload = cmd.get("payload") or {}
+        if action == "SWITCH_SESSION":
+            sdir = str(payload.get("session_dir") or "").strip()
+            if sdir:
+                self.switch_session(Path(sdir))
+                try:
+                    self.present()
+                except Exception:
+                    pass
+            return
         if action == "OPEN_TAB" and self.terminal_pane is not None:
             command = str(payload.get("command") or "").strip() or None
             agent_key = str(payload.get("agent_key") or "shell")
@@ -4703,6 +4714,11 @@ class CausticWindow(Gtk.ApplicationWindow):
         self._seen_seqs.clear()
         self._chain_ok = True
         self.session_label.set_text(f"session/{self.session.session_id}")
+        if hasattr(self, "_ipc_data_dir"):
+            try:
+                register_live_window(self.session.session_dir, data_dir=self._ipc_data_dir)
+            except OSError:
+                pass
         self._sync_state()
         self.start_agent()
         self.refresh_sessions()
@@ -5207,6 +5223,45 @@ class CausticWindow(Gtk.ApplicationWindow):
                 modified_lbl,
                 share_pct,
             ])
+
+    def switch_session(self, session_dir: Path, *, restart_agent: bool = False) -> int:
+        """Switch this GEM window live to `session_dir`, update live_window.json, and tail new events."""
+        target = Path(session_dir).expanduser().resolve()
+        try:
+            self.session.close()
+        except Exception:
+            pass
+        self.session = CausticSession(session_dir=target)
+        self.steerer.reset_session()
+        self._bookmarked_seqs = set(self.session.bookmark_seqs())
+        self.clear_views()
+        self._events_offset = 0
+        self._seen_seqs.clear()
+        self._chain_ok = True
+        self.session_label.set_text(f"session/{self.session.session_id}")
+        if hasattr(self, "_ipc_data_dir"):
+            try:
+                register_live_window(self.session.session_dir, data_dir=self._ipc_data_dir)
+            except OSError:
+                pass
+        self._sync_state()
+        evs, self._events_offset = self.session.read_events_from_offset(0, max_bytes=0)
+        for ev in evs:
+            seq = int(ev.get("seq", 0))
+            self._seen_seqs.add(seq)
+            self.ingest(ev, live=False)
+        self._refresh_canvases(self.events)
+        self._update_footers()
+        if restart_agent:
+            self.start_agent()
+        self.refresh_sessions()
+        return len(evs)
+
+    def attach_selected_session(self) -> None:
+        model, it = self.sess_tree.get_selection().get_selected()
+        if it is None:
+            return
+        self.switch_session(Path(model[it][1]))
 
     def replay_selected(self) -> None:
         model, it = self.sess_tree.get_selection().get_selected()

@@ -12,12 +12,33 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import sqlite3
 import threading
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Mapping, Sequence
+
+_TURN_DIGITS_RE = re.compile(r"-?\d+")
+
+
+def _coerce_turn_id(raw: Any, default: int = 0) -> int:
+    """Coerce integer or labelled turn IDs (e.g. 'T1', 'T12_SEED') into a SQLite INTEGER."""
+    if raw is None or raw == "" or isinstance(raw, bool):
+        return int(default)
+    if isinstance(raw, int):
+        return raw
+    try:
+        return int(raw)
+    except (TypeError, ValueError):
+        match = _TURN_DIGITS_RE.search(str(raw))
+        if match:
+            try:
+                return int(match.group(0))
+            except ValueError:
+                return int(default)
+        return int(default)
 
 
 def _utc_now() -> str:
@@ -169,7 +190,7 @@ class SessionSQLiteStore:
             if seq <= 0:
                 continue
             model, metrics, status = _extract_index_fields(ev)
-            turn_id = int(ev.get("turn_id", default_turn_id) or default_turn_id)
+            turn_id = _coerce_turn_id(ev.get("turn_id"), default=default_turn_id)
             payload = json.dumps(ev, ensure_ascii=True, sort_keys=True, default=str)
             rows.append((
                 seq,
