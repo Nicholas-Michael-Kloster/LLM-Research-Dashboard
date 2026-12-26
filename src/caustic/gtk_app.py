@@ -1494,6 +1494,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         body.set_line_wrap(True)
         body.set_max_width_chars(48)
         body.set_selectable(True)
+        body.set_can_focus(False)
         card.pack_start(body, False, False, 0)
 
         meta_lines: list[str] = []
