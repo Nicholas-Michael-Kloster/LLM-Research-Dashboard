@@ -490,6 +490,15 @@ def run_repro_bundle(
             }
 
     # Content-addressed scientific core (ZERO timestamps, ZERO wall times, ZERO machine paths)
+    from .dri_access_manager import verify_access_btree_c99_lockstep
+    from .dri_sid_debugger import verify_sid_c99_lockstep
+    from .cdos_runtime import verify_cdos_vmm_c99_lockstep
+
+    p11a_lock = verify_access_btree_c99_lockstep(ops=500, seed=int(seed))
+    p11c_lock = verify_sid_c99_lockstep(ops=500, seed=int(seed))
+    p12a_lock = verify_cdos_vmm_c99_lockstep(ops=500, seed=int(seed))
+    pillars_11_12_ok = bool(p11a_lock["ok"] and p11c_lock["ok"] and p12a_lock["ok"])
+
     scientific_core = {
         "contract": REPRO_CONTRACT,
         "profile": profile,
@@ -528,6 +537,14 @@ def run_repro_bundle(
             "gguf_sha384": math_res["gguf_sha384"],
             "gguf_all_f16": math_res["gguf_all_f16"],
         },
+        "pillars_11_12_lockstep": {
+            "ok": pillars_11_12_ok,
+            "access_btree_divergences": int(p11a_lock["divergences"]),
+            "sid_debug_divergences": int(p11c_lock["divergences"]),
+            "sid_vmem_sha384": str(p11c_lock.get("vmem_sha384", "")),
+            "cdos_vmm_divergences": int(p12a_lock["divergences"]),
+            "cdos_mmu_ctl_reg_hex": str(p12a_lock.get("mmu_ctl_reg_hex", "")),
+        },
         "constitutional": constitutional_metadata(),
     }
     scientific_sha384 = canonical_sha384(scientific_core)
@@ -537,6 +554,7 @@ def run_repro_bundle(
         and enclave_res["ok"]
         and bisim_res["ok"]
         and math_res["ok"]
+        and pillars_11_12_ok
         and (lora_res is None or lora_res["ok"])
     )
 

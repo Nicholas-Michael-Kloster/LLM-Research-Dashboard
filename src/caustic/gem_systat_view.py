@@ -37,6 +37,11 @@ from .bnf_grammar import verify_os_syscall_bnf
 from .ccpm_kernel import RTMKernel, VCMode, canonical_sha384
 from .ccpm_kvm_harness import probe_realmode_kvm_host
 from .ccpm31_windows import CCPM31XiosEngine
+from .cdos_runtime import ConcurrentDosVmm
+from .dr_net_mesh import DrNetMesh
+from .dri_access_manager import AccessManagerStore
+from .dri_sid_debugger import SidSymbolicDebugger
+from .xios_sbk import MgeWorkstationHub, probe_default_xios_profile
 from .ccpm_math import BicameralVerifierWrapper, accessible_volume_a_tau, quartic_sharpness_phi4
 from .draughts_board_canvas import DraughtsBoardCanvas
 from .logic_trace_canvas import LogicTraceCanvas
@@ -296,6 +301,12 @@ class GemSystatView:
         self._kvm_host_cache: dict[str, Any] | None = None
         self._topology_cache: dict[str, Any] | None = None
         self.ccpm31_xios = CCPM31XiosEngine()
+        self.access_store = AccessManagerStore()
+        self.sid_debugger = SidSymbolicDebugger()
+        self.cdos_vmm = ConcurrentDosVmm()
+        self.drnet_mesh = DrNetMesh()
+        self.mge_hub = MgeWorkstationHub()
+        self._xios_profile = probe_default_xios_profile()
 
         self.widget = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         self.widget.get_style_context().add_class("gem-systat-root")
@@ -783,12 +794,18 @@ class GemSystatView:
                 ndp = c31["ndp8087"]
                 bcb = c31["bcb_media"]
                 sc = c31["shared_code"]
+                vmm_st = self.cdos_vmm.snapshot()
+                mge_st = self.mge_hub.snapshot()
                 txt += (
                     "\n\n--- CONCURRENT CP/M 3.1 COPROC / SHARED-CODE / BCB (PILLARS C2-C3) ---\n"
                     f"CTL_REG={c31['ctl_reg_hex']}  8087 Present={ndp['present']} OwnerPID={ndp['owner_pid']} "
                     f"SevereAborts={ndp['severe_aborts']} OrderFaults={ndp['order_faults']}\n"
                     f"SharedCode={sc['used_kb']}/{sc['budget_kb']}KB (hits={sc['hits']}, evict={sc['evictions']})  "
-                    f"DOOR=0x{bcb['door_flag']:02x} SeqReuse={bcb['datbcb_seq_reuses']} MediaChanges={bcb['media_changes_detected']}"
+                    f"DOOR=0x{bcb['door_flag']:02x} SeqReuse={bcb['datbcb_seq_reuses']} MediaChanges={bcb['media_changes_detected']}\n"
+                    "\n--- PILLAR 12 CONCURRENT DOS 386/XM VMM & 386/MGE + XIOS ---\n"
+                    f"MMU_CTL={vmm_st['mmu_ctl_reg_hex']}  ActiveTasks={vmm_st['active_task_count']}/255  "
+                    f"V86Pages={vmm_st['mapped_pte_count']}  EEMSBanks={vmm_st['eems_allocated_count']}/512\n"
+                    f"MGE Workstations={mge_st['workstation_count']}/{mge_st['max_workstations']}  XIOS={self._xios_profile.profile_name}"
                 )
                 if self._topology_cache is not None:
                     txt += "\n\n--- 4-CHAMBER WILLOW COVE & AGY.REAL SILICON TOPOLOGY ---\n"
@@ -796,4 +813,15 @@ class GemSystatView:
                 elif self._kvm_host_cache is not None:
                     txt += "\n\n--- INTEL CORE i5-1145G7 REAL-MODE KVM HOST ---\n"
                     txt += json.dumps(self._kvm_host_cache, indent=2)
+            elif self._active_mode == "L":
+                am_st = self.access_store.stats()
+                sid_st = self.sid_debugger.snapshot()
+                txt += (
+                    "\n\n--- PILLAR 11 ACCESS MANAGER B-TREE & SID SYMBOLIC DEBUGGER ---\n"
+                    f"B-Tree Records={am_st['active_records']}/256  Nodes={am_st['used_nodes']}/128  "
+                    f"ReclaimedRecs={am_st['reclaimed_records']}  ReclaimedNodes={am_st['reclaimed_nodes']}\n"
+                    f"SID Symbols={sid_st['sym_count']}/64  PassPoints={sid_st['pp_count']}/16  "
+                    f"Steps={sid_st['total_steps']}  mrangeFaults={sid_st['mrange_faults']}  "
+                    f"DRNET Nodes={len(self.drnet_mesh.nodes)}"
+                )
             self.systat_tv.get_buffer().set_text(txt)

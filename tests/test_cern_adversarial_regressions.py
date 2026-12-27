@@ -52,7 +52,7 @@ def test_single_source_abi_parity_zero_drift() -> None:
     res = check_abi_parity.run_abi_parity_audit()
     assert res["parity_ok"] is True, f"ABI parity errors: {res['errors']}"
     assert res["error_count"] == 0
-    assert res["svc_count"] == 20
+    assert res["svc_count"] == 30
 
 
 def test_c99_python_zero_divergence_lockstep_pillars_2_to_5() -> None:

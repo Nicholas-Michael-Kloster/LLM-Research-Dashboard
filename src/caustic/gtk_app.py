@@ -161,6 +161,15 @@ from .gem_presentation_deck import (  # noqa: E402
 from .ccpm_kernel import RTMKernel  # noqa: E402
 from .ccpm_math import BicameralVerifierWrapper  # noqa: E402
 from .gem_systat_view import SYSTAT_CSS, GemSystatView  # noqa: E402
+from .gem_desktop_publisher import DESKTOP_PUBLISHER_CSS, GemDesktopPublisherView  # noqa: E402
+from .gem_artline_studio import ARTLINE_STUDIO_CSS, GemArtlineStudioView  # noqa: E402
+from .gem_draw_studio import DRAW_STUDIO_CSS, GemDrawStudioView  # noqa: E402
+from .gem_scan_studio import SCAN_STUDIO_CSS, GemScanStudioView  # noqa: E402
+from .gem_first_word import FIRST_WORD_CSS, GemFirstWordView  # noqa: E402
+from .dri_sid_debugger import SID_DEBUG_CSS, GemSidDebugView  # noqa: E402
+from .dri_display_manager import DISPLAY_MANAGER_CSS  # noqa: E402
+from .gem_app_library import APP_LIBRARY_CSS, AppLibraryModel, GemAppLibraryView  # noqa: E402
+from .speedstart_bundle import SpeedStartBus  # noqa: E402
 from .gem_os_shell import (  # noqa: E402
     DEFAULT_CANVAS_ICONS,
     DEFAULT_DOCK_PINS,
@@ -226,7 +235,7 @@ CSS = """
 .gem-highlight-btn { padding: 2px 9px; font-weight: 600; min-height: 26px; }
 .gem-tour-spotlight { border: 2px solid #EC4899; box-shadow: 0 0 0 2px rgba(236, 72, 153, 0.35); border-radius: 6px; }
 .gem-tour-step-badge { font-weight: 700; color: #38BDF8; }
-""" + BURP_CSS + SHELL_CSS + GRAPH_GALLERY_CSS + WORDCHART_CSS + DECK_STUDIO_CSS + SYSTAT_CSS
+""" + BURP_CSS + SHELL_CSS + GRAPH_GALLERY_CSS + WORDCHART_CSS + DECK_STUDIO_CSS + SYSTAT_CSS + DESKTOP_PUBLISHER_CSS + ARTLINE_STUDIO_CSS + DRAW_STUDIO_CSS + SCAN_STUDIO_CSS + FIRST_WORD_CSS + SID_DEBUG_CSS + DISPLAY_MANAGER_CSS + APP_LIBRARY_CSS
 
 GNOME_ACCENTS: dict[str, str] = {
     "blue": "#3584e4", "teal": "#2190a4", "green": "#3a944a", "yellow": "#c88800",
@@ -1749,7 +1758,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         aid = str(app_id or "canvas").strip()
         if aid == "canvas":
             return ("canvas", "overview", "dock")
-        if aid in ("live", "dashboard", "graphs", "wordchart", "decks", "systat", "optics", "automaton", "sunburst", "discordance", "evaluate", "browser", "intercept", "repeater"):
+        if aid in ("live", "dashboard", "graphs", "wordchart", "decks", "systat", "publisher", "artline", "draw", "scan", "first_word", "sid_debug", "app_library", "optics", "automaton", "sunburst", "discordance", "evaluate", "browser", "intercept", "repeater"):
             return (aid, "overview", "dock")
         if aid in ("evals", "ptq_audit"):
             return ("research", "overview", "dock")
@@ -1819,7 +1828,9 @@ class CausticWindow(Gtk.ApplicationWindow):
 
         if not getattr(self, "_pages_in_bp", False) and (
             aid in (
-                "canvas", "live", "dashboard", "graphs", "wordchart", "decks", "systat", "optics", "automaton", "sunburst",
+                "canvas", "live", "dashboard", "graphs", "wordchart", "decks", "systat",
+                "publisher", "artline", "draw", "scan", "first_word", "sid_debug", "app_library",
+                "optics", "automaton", "sunburst",
                 "discordance", "evaluate", "browser", "intercept",
                 "evals", "models", "repeater", "fuzzer", "attest", "ptq_audit", "settings",
             )
@@ -1842,7 +1853,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             self.bp_tabs.set_active("systat")
             if hasattr(self, "gem_systat_view"):
                 self.gem_systat_view.refresh(force=True)
-        elif aid in ("live", "dashboard", "optics", "automaton", "sunburst", "discordance", "repeater"):
+        elif aid in ("live", "dashboard", "optics", "automaton", "sunburst", "discordance", "repeater", "publisher", "artline", "draw", "scan", "first_word", "sid_debug", "app_library"):
             self.bp_tabs.set_active(aid)
         elif aid == "evaluate":
             self.bp_tabs.set_active("evaluate")
@@ -1959,6 +1970,13 @@ class CausticWindow(Gtk.ApplicationWindow):
             "wordchart": ("Wordchart", "blue"),
             "decks": ("Decks", "blue"),
             "systat": ("SYSTAT", "blue"),
+            "publisher": ("Publisher", "blue"),
+            "artline": ("Artline", "blue"),
+            "draw": ("Draw Plus", "blue"),
+            "scan": ("Scan", "blue"),
+            "first_word": ("1st Word", "blue"),
+            "sid_debug": ("SID Debug", "pink"),
+            "app_library": ("App Library", "pink"),
             "optics": ("Optics", "blue"),
             "automaton": ("Automaton", "blue"),
             "sunburst": ("Sunburst", "blue"),
@@ -1980,6 +1998,13 @@ class CausticWindow(Gtk.ApplicationWindow):
             "wordchart": "wordchart",
             "decks": "decks",
             "systat": "systat",
+            "publisher": "publisher",
+            "artline": "artline",
+            "draw": "draw",
+            "scan": "scan",
+            "first_word": "first_word",
+            "sid_debug": "sid_debug",
+            "app_library": "app_library",
             "optics": "optics",
             "automaton": "automaton",
             "sunburst": "sunburst",
@@ -2389,6 +2414,27 @@ class CausticWindow(Gtk.ApplicationWindow):
         )
         self._page_bp_systat = self.gem_systat_view.widget
 
+        # ---- Pillar 11-14 Dedicated Full-Panel Apps (1989 GEM Suite, SID Debug, SpeedStart Library) ----
+        self.speedstart_bus = SpeedStartBus()
+        self.gem_publisher_view = GemDesktopPublisherView()
+        self._page_bp_publisher = self.gem_publisher_view.widget
+        self.gem_artline_view = GemArtlineStudioView()
+        self._page_bp_artline = self.gem_artline_view.widget
+        self.gem_draw_view = GemDrawStudioView()
+        self._page_bp_draw = self.gem_draw_view.widget
+        self.gem_scan_view = GemScanStudioView()
+        self._page_bp_scan = self.gem_scan_view.widget
+        self.gem_first_word_view = GemFirstWordView()
+        self._page_bp_first_word = self.gem_first_word_view.widget
+        self.gem_sid_debug_view = GemSidDebugView(self.gem_systat_view.sid_debugger)
+        self._page_bp_sid_debug = self.gem_sid_debug_view.widget
+        self.gem_app_library_view = GemAppLibraryView(
+            AppLibraryModel(bus=self.speedstart_bus),
+            on_launch_app=self.activate_shell_app,
+            on_status=self._set_research_status,
+        )
+        self._page_bp_app_library = self.gem_app_library_view.widget
+
         # ---- Dedicated Full-Panel App: Optics (100% height Output Distribution Simplex & A_tau) ----
         self._page_bp_optics = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         self.bp_optics_slot = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
@@ -2550,6 +2596,13 @@ class CausticWindow(Gtk.ApplicationWindow):
             ("wordchart", "Wordchart", self._page_bp_wordchart, "blue"),
             ("decks", "Decks", self._page_bp_decks, "blue"),
             ("systat", "SYSTAT", self._page_bp_systat, "blue"),
+            ("publisher", "Publisher", self._page_bp_publisher, "blue"),
+            ("artline", "Artline", self._page_bp_artline, "blue"),
+            ("draw", "Draw Plus", self._page_bp_draw, "blue"),
+            ("scan", "Scan", self._page_bp_scan, "blue"),
+            ("first_word", "1st Word", self._page_bp_first_word, "blue"),
+            ("sid_debug", "SID Debug", self._page_bp_sid_debug, "pink"),
+            ("app_library", "App Library", self._page_bp_app_library, "pink"),
             ("optics", "Optics", self._page_bp_optics, "blue"),
             ("automaton", "Automaton", self._page_bp_automaton, "blue"),
             ("sunburst", "Sunburst", self._page_bp_sunburst, "blue"),

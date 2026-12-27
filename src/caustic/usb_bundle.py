@@ -25,12 +25,13 @@ import shutil
 import stat
 import subprocess
 import tempfile
-from typing import Any
+from typing import Any, Sequence
 
 from .bicameral_repro import run_repro_bundle, verify_repro_bundle
 from .ccpm_kernel import canonical_sha384, constitutional_metadata
 from .ccpm_kvm_harness import build_cleanroom_realmode_enclave_floppy
 from .gguf_patch import file_sha384
+from .speedstart_bundle import verify_speedstart_bundle
 
 USB_APPLIANCE_CONTRACT: str = "gem-bicameral-usb-appliance/v1.0"
 
@@ -337,6 +338,7 @@ def _write_usb_scripts(bundle_root: pathlib.Path, *, mode: str) -> list[str]:
         "- `enclave/`: Clean-room 512-byte 8086 Real-Mode floppy image (`gem_realmode_512b.img`)\n"
         "  and optional bare-metal UEFI ISO (`zoe-gem-os-lts.iso`).\n"
         "- `models/`: Optional pinned `Qwen2.5-0.5B-Instruct` snapshot for air-gapped inference.\n"
+        "- `speedstart/`: Optional verified SpeedStart (`.gemss.zip`) zero-install app bundles.\n"
         "- `proofs/`: Live 6-stage deterministic reproducibility bundle (`SHA384SUMS.repro`).\n"
         "- `SHA384SUMS.usb`: Complete SHA-384 integrity manifest for this appliance.\n\n"
         "## Constitutional Scope\n\n"
@@ -372,12 +374,30 @@ def stage_usb_appliance(
     dry_run: bool = True,
     allow_temp_test_target: bool = False,
     run_ci_proof: bool = True,
+    speedstart_bundles: Sequence[str | pathlib.Path] | None = None,
 ) -> dict[str, Any]:
     """Non-destructively stage a SHA-384-sealed Bicameral OS USB appliance bundle."""
     if mode not in ("unified", "archive"):
         raise ValueError(f"Unsupported USB stage mode {mode!r}; expected 'unified' or 'archive'")
     dst = pathlib.Path(target_dir)
     mnt = _assert_safe_usb_target(dst, allow_temp_test_target=allow_temp_test_target)
+
+    # Pre-verify all optional SpeedStart bundles fail-fast BEFORE writing any files to dst
+    verified_speedstart: list[tuple[pathlib.Path, dict[str, Any]]] = []
+    if speedstart_bundles:
+        seen_names: set[str] = set()
+        for raw_bundle in speedstart_bundles:
+            bsrc = pathlib.Path(raw_bundle)
+            if _is_forbidden_relpath(bsrc.name):
+                raise ValueError(f"Forbidden SpeedStart bundle filename blocked: {bsrc.name}")
+            if bsrc.name in seen_names:
+                raise ValueError(f"Duplicate SpeedStart bundle filename in staging list: {bsrc.name}")
+            seen_names.add(bsrc.name)
+            verdict = verify_speedstart_bundle(bsrc)
+            if not verdict["ok"] or verdict["manifest"] is None:
+                err_txt = "; ".join(verdict.get("errors") or ["Unknown verification error"])
+                raise ValueError(f"SpeedStart bundle failed verification ({bsrc}): {err_txt}")
+            verified_speedstart.append((bsrc, verdict))
 
     gem_repo = pathlib.Path(__file__).resolve().parents[2]
     frontier_repo = gem_repo.parent / "zoe-frontier-os"
@@ -406,6 +426,7 @@ def stage_usb_appliance(
         "repos": {},
         "adapters": [],
         "enclave": [],
+        "speedstart_bundles": [],
         "models_included": False,
         "zoe_iso_included": False,
         "constitutional": constitutional_metadata(),
@@ -456,6 +477,23 @@ def stage_usb_appliance(
             for item in sorted(model_snap.iterdir()):
                 if item.is_file():
                     shutil.copy2(item.resolve(), mdst / item.name)
+
+    # Optional SpeedStart (.gemss.zip) portable zero-install app bundles (pre-verified above)
+    for bsrc, verdict in verified_speedstart:
+        man = verdict["manifest"]
+        plan["speedstart_bundles"].append(
+            {
+                "file": f"speedstart/{bsrc.name}",
+                "app_id": man["app_id"],
+                "version": man["version"],
+                "bundle_sha384": verdict["bundle_sha384"],
+                "manifest_sha384": verdict["manifest_sha384"],
+            }
+        )
+        if not dry_run:
+            sdst = dst / "speedstart" / bsrc.name
+            sdst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(bsrc, sdst)
 
     if dry_run:
         plan["ok"] = True
@@ -523,11 +561,32 @@ def verify_usb_appliance(bundle_dir: str | pathlib.Path) -> dict[str, Any]:
         if not proof_res["ok"]:
             errors.extend(proof_res.get("errors") or ["Repro bundle verification failed"])
 
+    speedstart_results: list[dict[str, Any]] = []
+    ss_dir = bdir / "speedstart"
+    if ss_dir.is_dir():
+        for ss_file in sorted(ss_dir.iterdir()):
+            if ss_file.is_file():
+                ss_verdict = verify_speedstart_bundle(ss_file)
+                speedstart_results.append(
+                    {
+                        "file": ss_file.relative_to(bdir).as_posix(),
+                        "ok": ss_verdict["ok"],
+                        "bundle_sha384": ss_verdict["bundle_sha384"],
+                        "errors": ss_verdict["errors"],
+                    }
+                )
+                if not ss_verdict["ok"]:
+                    errors.extend(
+                        f"SpeedStart bundle {ss_file.name}: {err}"
+                        for err in (ss_verdict.get("errors") or ["Verification failed"])
+                    )
+
     return {
         "contract": USB_APPLIANCE_CONTRACT,
         "ok": len(errors) == 0 and checked >= 5,
         "checked_files": checked,
         "proof_verification": proof_res,
+        "speedstart_verification": speedstart_results,
         "errors": errors,
         "constitutional": constitutional_metadata(),
     }

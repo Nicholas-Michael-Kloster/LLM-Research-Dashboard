@@ -91,6 +91,42 @@ from caustic.ccpm31_windows import (
     DRI_SER_RING_CAP,
     DRI_SHARED_CODE_SLOTS,
 )
+from caustic.dri_access_manager import (
+    DRI_BTREE_KEY_LEN,
+    DRI_BTREE_MAX_CHILDREN,
+    DRI_BTREE_MAX_INDEXES,
+    DRI_BTREE_MAX_KEYS,
+    DRI_BTREE_MAX_NODES,
+    DRI_BTREE_MAX_RECORDS,
+    DRI_BTREE_ORDER,
+    DRI_ERR_BTREE_DUP_LIMIT,
+    DRI_ERR_BTREE_FULL,
+    DRI_ERR_BTREE_LOCKED,
+    DRI_ERR_BTREE_NOT_FOUND,
+)
+from caustic.dri_sid_debugger import (
+    DRI_ERR_SID_EXPR_INVALID,
+    DRI_ERR_SID_PP_FULL,
+    DRI_ERR_SID_SYM_NOT_FOUND,
+    DRI_SID_MAX_PASSPOINTS,
+    DRI_SID_MAX_SYMBOLS,
+    DRI_SID_TRACE_CAP,
+)
+from caustic.cdos_runtime import (
+    DRI_EEMS_BANK_BYTES,
+    DRI_EEMS_FRAME_SLOTS,
+    DRI_EEMS_MAX_BANKS,
+    DRI_EEMS_MAX_BOARDS,
+    DRI_ERR_DRNET_AUTH,
+    DRI_ERR_EEMS_BANK_FAULT,
+    DRI_ERR_PERSONALITY_DENIED,
+    DRI_ERR_V86_PAGE_FAULT,
+    DRI_ERR_V86_TASK_LIMIT,
+    DRI_MGE_MAX_WORKSTATIONS,
+    DRI_V86_MAX_PAGES,
+    DRI_V86_MAX_TASKS,
+    DRI_V86_PAGE_BYTES,
+)
 
 
 def _parse_c_defines(header_text: str) -> dict[str, int]:
@@ -261,6 +297,51 @@ def run_abi_parity_audit() -> dict[str, Any]:
         if ccpm31_py_map.get(k) != expected:
             errors.append(f"PYTHON_CCPM31_DRIFT:{k}: expected={expected} got={ccpm31_py_map.get(k)}")
 
+    # 4e. Verify Brochure Pillars 11-12 (Access B-Tree, SID, CDOS V86/EEMS/MGE) constants parity
+    brochure_py_map = {
+        "DRI_BTREE_ORDER": DRI_BTREE_ORDER,
+        "DRI_BTREE_MAX_KEYS": DRI_BTREE_MAX_KEYS,
+        "DRI_BTREE_MAX_CHILDREN": DRI_BTREE_MAX_CHILDREN,
+        "DRI_BTREE_MAX_NODES": DRI_BTREE_MAX_NODES,
+        "DRI_BTREE_MAX_RECORDS": DRI_BTREE_MAX_RECORDS,
+        "DRI_BTREE_MAX_INDEXES": DRI_BTREE_MAX_INDEXES,
+        "DRI_BTREE_KEY_LEN": DRI_BTREE_KEY_LEN,
+        "DRI_SID_MAX_SYMBOLS": DRI_SID_MAX_SYMBOLS,
+        "DRI_SID_MAX_PASSPOINTS": DRI_SID_MAX_PASSPOINTS,
+        "DRI_SID_TRACE_CAP": DRI_SID_TRACE_CAP,
+        "DRI_V86_MAX_TASKS": DRI_V86_MAX_TASKS,
+        "DRI_V86_MAX_PAGES": DRI_V86_MAX_PAGES,
+        "DRI_V86_PAGE_BYTES": DRI_V86_PAGE_BYTES,
+        "DRI_EEMS_MAX_BOARDS": DRI_EEMS_MAX_BOARDS,
+        "DRI_EEMS_MAX_BANKS": DRI_EEMS_MAX_BANKS,
+        "DRI_EEMS_FRAME_SLOTS": DRI_EEMS_FRAME_SLOTS,
+        "DRI_EEMS_BANK_BYTES": DRI_EEMS_BANK_BYTES,
+        "DRI_MGE_MAX_WORKSTATIONS": DRI_MGE_MAX_WORKSTATIONS,
+        "DRI_ERR_BTREE_FULL": DRI_ERR_BTREE_FULL,
+        "DRI_ERR_BTREE_NOT_FOUND": DRI_ERR_BTREE_NOT_FOUND,
+        "DRI_ERR_BTREE_LOCKED": DRI_ERR_BTREE_LOCKED,
+        "DRI_ERR_BTREE_DUP_LIMIT": DRI_ERR_BTREE_DUP_LIMIT,
+        "DRI_ERR_SID_SYM_NOT_FOUND": DRI_ERR_SID_SYM_NOT_FOUND,
+        "DRI_ERR_SID_PP_FULL": DRI_ERR_SID_PP_FULL,
+        "DRI_ERR_SID_EXPR_INVALID": DRI_ERR_SID_EXPR_INVALID,
+        "DRI_ERR_V86_PAGE_FAULT": DRI_ERR_V86_PAGE_FAULT,
+        "DRI_ERR_V86_TASK_LIMIT": DRI_ERR_V86_TASK_LIMIT,
+        "DRI_ERR_EEMS_BANK_FAULT": DRI_ERR_EEMS_BANK_FAULT,
+        "DRI_ERR_PERSONALITY_DENIED": DRI_ERR_PERSONALITY_DENIED,
+        "DRI_ERR_DRNET_AUTH": DRI_ERR_DRNET_AUTH,
+    }
+    for k, expected in schema.get("brochure_pillars_constants", {}).items():
+        raw_c = abi_defs.get(k)
+        if raw_c is None and abi_h_text:
+            m = re.search(rf"^\s*#define\s+{re.escape(k)}\s+\(([^)]+)\)", abi_h_text, re.MULTILINE)
+            if m:
+                tok = m.group(1).strip().rstrip("uUL")
+                raw_c = int(tok, 16) if tok.lower().startswith("0x") else int(tok)
+        if raw_c != expected:
+            errors.append(f"C99_BROCHURE_ABI_DRIFT:{k}: expected={expected} got={raw_c}")
+        if brochure_py_map.get(k) != expected:
+            errors.append(f"PYTHON_BROCHURE_DRIFT:{k}: expected={expected} got={brochure_py_map.get(k)}")
+
     # 5. Verify byte-exact mirror with Zoe/edge_core/c when sibling repo exists
     zoe_c_dir = REPO_ROOT.parent / "Zoe" / "edge_core" / "c"
     zoe_checked = False
@@ -279,6 +360,15 @@ def run_abi_parity_audit() -> dict[str, Any]:
             "dri_ccpm31_xios.h",
             "dri_ccpm31_xios.c",
             "test_dri_ccpm31_xios.c",
+            "dri_access_btree.h",
+            "dri_access_btree.c",
+            "test_dri_access_btree.c",
+            "dri_sid_debug.h",
+            "dri_sid_debug.c",
+            "test_dri_sid_debug.c",
+            "dri_cdos_vmm.h",
+            "dri_cdos_vmm.c",
+            "test_dri_cdos_vmm.c",
         ):
             a = c99_dir / fname
             b = zoe_c_dir / fname

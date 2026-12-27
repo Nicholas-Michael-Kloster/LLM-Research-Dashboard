@@ -589,6 +589,84 @@ GEM_APP_CATALOG: tuple[GemAppSpec, ...] = (
         description="Open unified 4-OS GEMZ Control Plane (Rome :8774, Frontier :8780/:8781, Desktop :8770).",
         supports_popout=True,
     ),
+    # ---- Page 2: 1989 GEM Creative & Publishing Suite + Systems Tools (7 tiles) ----
+    GemAppSpec(
+        id="publisher",
+        label="Publisher",
+        page=2,
+        accent="blue",
+        category="app",
+        keywords=("publisher", "desktop", "brochure", "newsletter", "style", "columns", "pdf", "imposition"),
+        cli_hint="gem-dashboard publish --preset dri_brochure_3col",
+        description="GEM Desktop Publisher Studio: multi-column brochures, style sheets, text wrap, & vector PDF.",
+        supports_popout=False,
+    ),
+    GemAppSpec(
+        id="artline",
+        label="Artline",
+        page=2,
+        accent="blue",
+        category="app",
+        keywords=("artline", "vector", "bezier", "warp", "halbwachs", "color", "separation", "svg"),
+        cli_hint="gem-dashboard artline --halbwachs",
+        description="GEM Artline Vector Effects: Bezier text warps, Halbwachs diagrams, & CMYK/spot separations.",
+        supports_popout=False,
+    ),
+    GemAppSpec(
+        id="draw",
+        label="Draw Plus",
+        page=2,
+        accent="blue",
+        category="app",
+        keywords=("draw", "plus", "diagram", "shapes", "grid", "symbols", "architecture", "svg"),
+        cli_hint="gem-dashboard draw --symbol sisters_hex",
+        description="GEM Draw Plus: snap-to-grid vector diagrams, symbol library, rotate/zoom, & SVG/PDF export.",
+        supports_popout=False,
+    ),
+    GemAppSpec(
+        id="scan",
+        label="Scan",
+        page=2,
+        accent="blue",
+        category="app",
+        keywords=("scan", "bitmap", "pixel", "magnifier", "dither", "sm124", "crop", "png"),
+        cli_hint="gem-dashboard scan --dither bayer4",
+        description="GEM Scan Workshop: pixel-level magnifier editor, crop/rotate/flip, & 1-bit SM124 dithering.",
+        supports_popout=False,
+    ),
+    GemAppSpec(
+        id="first_word",
+        label="1st Word",
+        page=2,
+        accent="blue",
+        category="app",
+        keywords=("first", "word", "editor", "4-window", "mail", "merge", "lint", "paint"),
+        cli_hint="gem-dashboard first-word --lint",
+        description="GEM 1st Word Plus + Paint: 4-window editor, B-Tree mail-merge, 0-token linter, & MiniPaint.",
+        supports_popout=False,
+    ),
+    GemAppSpec(
+        id="sid_debug",
+        label="SID Debug",
+        page=2,
+        accent="pink",
+        category="app",
+        keywords=("sid", "debugger", "symbolic", "passpoint", "breakpoint", "trace", "mrange", "c99"),
+        cli_hint="gem-dashboard sid-debug --lockstep",
+        description="SID Symbolic & Pass-Point Debugger: zero-heap C99 symbol table, pass-points, & W^X mrange guard.",
+        supports_popout=False,
+    ),
+    GemAppSpec(
+        id="app_library",
+        label="App Library",
+        page=2,
+        accent="pink",
+        category="app",
+        keywords=("library", "speedstart", "bundles", "shelf", "tutorial", "bus", "gemss"),
+        cli_hint="gem-dashboard speedstart --list",
+        description="GEM / CP/M Application Library: SpeedStart .gemss.zip bundles, live data bus, & tutorials.",
+        supports_popout=False,
+    ),
 )
 
 GEM_APP_BY_ID: dict[str, GemAppSpec] = {spec.id: spec for spec in GEM_APP_CATALOG}
@@ -1456,6 +1534,7 @@ class GemShowAppsOverlay:
         self._on_open_look_settings = on_open_look_settings
 
         self._page = 0
+        self._page_count = max((spec.page for spec in GEM_APP_CATALOG), default=1) + 1
         self._show_ws_strip = True
         self._theme: dict[str, Any] = {
             "bg": (0.11, 0.12, 0.15),
@@ -1510,7 +1589,7 @@ class GemShowAppsOverlay:
         self.prev_btn.get_style_context().add_class("gem-os-edge-arrow")
         self.prev_btn.add(_symbolic_icon("go-previous-symbolic", 20))
         self.prev_btn.set_tooltip_text("Previous Page")
-        self.prev_btn.connect("clicked", lambda *_: self.set_page(0))
+        self.prev_btn.connect("clicked", lambda *_: self.set_page(self._page - 1))
 
         self.grid = Gtk.Grid()
         self.grid.set_row_spacing(22)
@@ -1527,7 +1606,7 @@ class GemShowAppsOverlay:
         self.next_btn.get_style_context().add_class("gem-os-edge-arrow")
         self.next_btn.add(_symbolic_icon("go-next-symbolic", 20))
         self.next_btn.set_tooltip_text("Next Page")
-        self.next_btn.connect("clicked", lambda *_: self.set_page(1))
+        self.next_btn.connect("clicked", lambda *_: self.set_page(self._page + 1))
 
         # Keep symmetric outer slots so grid remains centered even when only one arrow is shown
         left_slot = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
@@ -1545,13 +1624,14 @@ class GemShowAppsOverlay:
         grid_row.pack_end(right_slot, False, False, 0)
         outer.pack_start(grid_row, True, True, 0)
 
-        # ---- Minimal Circular Bottom Pagination Dots Only ----
+        # ---- Minimal Circular Bottom Pagination Dots Only (Dynamic N-Page) ----
         self.dots_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         self.dots_box.set_halign(Gtk.Align.CENTER)
-        self.dot_0 = self._make_page_dot(0)
-        self.dot_1 = self._make_page_dot(1)
-        self.dots_box.pack_start(self.dot_0, False, False, 0)
-        self.dots_box.pack_start(self.dot_1, False, False, 0)
+        self._page_dots: list[Any] = [self._make_page_dot(p) for p in range(self._page_count)]
+        for dot_btn in self._page_dots:
+            self.dots_box.pack_start(dot_btn, False, False, 0)
+        self.dot_0 = self._page_dots[0]
+        self.dot_1 = self._page_dots[1] if len(self._page_dots) > 1 else self._page_dots[0]
         outer.pack_end(self.dots_box, False, False, 2)
         self._built_once = False
 
@@ -1692,7 +1772,7 @@ class GemShowAppsOverlay:
         self.ws_strip.set_visible(self._show_ws_strip)
 
     def set_page(self, page: int) -> None:
-        self._page = 0 if int(page) <= 0 else 1
+        self._page = max(0, min(self._page_count - 1, int(page)))
         self.refresh_grid()
 
     def open(self) -> None:
@@ -1891,9 +1971,9 @@ class GemShowAppsOverlay:
         query = self.search_entry.get_text().strip()
         show_pager = not bool(query)
         self.prev_btn.set_visible(show_pager and self._page > 0)
-        self.next_btn.set_visible(show_pager and self._page < 1)
+        self.next_btn.set_visible(show_pager and self._page < (self._page_count - 1))
         self.dots_box.set_visible(show_pager)
-        for db in (self.dot_0, self.dot_1):
+        for db in self._page_dots:
             child = db.get_child()
             if child is not None:
                 child.queue_draw()

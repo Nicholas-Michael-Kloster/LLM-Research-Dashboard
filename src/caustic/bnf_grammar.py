@@ -264,3 +264,146 @@ def verify_os_syscall_bnf(
         "violations": violations,
         "grammar_sha384": canonical_sha384({"gbnf": gbnf})[:32],
     }
+
+
+# ---------------------------------------------------------------------------
+# Digital Research CB-80 / CBASIC Formal EBNF & GBNF Grammar + 0-Token Verifier
+# ---------------------------------------------------------------------------
+
+CB80_BNF_CONTRACT: str = "gem-cb80-ebnf/v1.0"
+
+
+def compile_cb80_ebnf() -> str:
+    """Return canonical ISO-EBNF grammar for Digital Research CB-80 & GSX extensions."""
+    return (
+        "(* Digital Research CB-80 / CBASIC Compiler + GSX Graphics Formal EBNF *)\n"
+        "program          = { directive | line } ;\n"
+        "directive        = '%INCLUDE' , string_lit | '%LIST' | '%NOLIST' | '%EJECT' | '%PAGE' , int_lit | '%CHAIN' ;\n"
+        "line             = [ label ] , statement , { ':' , statement } , newline ;\n"
+        "label            = int_lit , [ ':' ] | ident , ':' ;\n"
+        "statement        = decl_stmt | def_stmt | control_stmt | io_stmt | file_stmt | gsx_stmt | assign_stmt ;\n"
+        "decl_stmt        = ('INTEGER' | 'REAL' | 'STRING' | 'COMMON' | 'PUBLIC' | 'EXTERNAL') , ident_list\n"
+        "                 | 'DIM' , dim_spec , { ',' , dim_spec } ;\n"
+        "def_stmt         = 'DEF' , [ 'PUBLIC' ] , ident , [ '(' , [ ident_list ] , ')' ] , ( '=' , expr | newline , { line } , 'FEND' ) ;\n"
+        "control_stmt     = 'IF' , expr , 'THEN' , branch , [ 'ELSE' , branch ]\n"
+        "                 | 'FOR' , ident , '=' , expr , 'TO' , expr , [ 'STEP' , expr ]\n"
+        "                 | 'NEXT' , [ ident ]\n"
+        "                 | 'WHILE' , expr | 'WEND'\n"
+        "                 | 'GOTO' , target | 'GOSUB' , target | 'RETURN'\n"
+        "                 | 'ON' , 'ERROR' , 'GOTO' , target\n"
+        "                 | 'ON' , expr , ('GOTO' | 'GOSUB') , target , { ',' , target }\n"
+        "                 | 'CHAIN' , expr | 'CALL' , expr | 'END' | 'STOP' ;\n"
+        "file_stmt        = ('OPEN' | 'CREATE') , expr , [ 'RECL' , expr ] , 'AS' , expr , [ 'BUFF' , expr ] , [ 'LOCKED' | 'UNLOCKED' | 'READONLY' ]\n"
+        "                 | 'CLOSE' , expr_list | 'DELETE' , expr\n"
+        "                 | ('LOCK' | 'UNLOCK') , '#' , expr , ',' , expr\n"
+        "                 | 'IF' , 'END' , '#' , expr , 'THEN' , target ;\n"
+        "io_stmt          = 'PRINT' , [ '#' , expr , [ ',' , expr ] , ';' ] , [ 'USING' , expr , ';' ] , [ print_list ]\n"
+        "                 | 'READ' , [ '#' , expr , [ ',' , expr ] , ';' ] , ident_list\n"
+        "                 | 'INPUT' , [ expr , ';' ] , ident_list | 'DATA' , const_list | 'RESTORE' ;\n"
+        "gsx_stmt         = 'GRAPHIC' , ('OPEN' , [ expr ] | 'CLOSE' | 'PRINT' , expr | 'INPUT' , ident_list)\n"
+        "                 | 'MAT' , ('PLOT' | 'FILL' | 'MARKER') , ident , ',' , ident , [ ',' , expr ]\n"
+        "                 | 'PLOT' , expr , ',' , expr | 'CLEAR'\n"
+        "                 | ('SET' | 'ASK') , ('WINDOW' | 'VIEWPORT' | 'BOUNDS' | 'DEVICE' | 'CLIP' | 'BEAM'\n"
+        "                 | 'POSITION' | 'COLOR' | 'COLOR' 'COUNT' | 'LINE' 'STYLE' | 'STYLE' 'COUNT'\n"
+        "                 | 'MARKER' 'TYPE' | 'MARKER' 'HEIGHT' | 'CHARACTER' 'HEIGHT' | 'TEXT' 'ANGLE' | 'JUSTIFY') , arg_list ;\n"
+    )
+
+
+def compile_cb80_gbnf() -> str:
+    """Compile a llama.cpp-compatible GBNF constrained-decoding grammar for CB-80 + GSX."""
+    lines = [
+        "# Digital Research CB-80 / GSX Constrained Decoding Grammar (GBNF)",
+        'root ::= stmt-line+ "END\\n"',
+        'stmt-line ::= (ident ": ")? stmt "\\n"',
+        'stmt ::= decl | assign | print-stmt | for-stmt | next-stmt | while-stmt | wend-stmt | file-stmt | gsx-stmt | rem-stmt',
+        'decl ::= ("INTEGER" | "REAL" | "STRING" | "COMMON") " " ident ("," " " ident){0,6}',
+        'assign ::= ident " = " expr',
+        'print-stmt ::= "PRINT " (str-lit | expr)',
+        'for-stmt ::= "FOR " ident " = " num " TO " num',
+        'next-stmt ::= "NEXT " ident',
+        'while-stmt ::= "WHILE " expr',
+        'wend-stmt ::= "WEND"',
+        'file-stmt ::= ("LOCK" | "UNLOCK") " #" num ", " num',
+        'gsx-stmt ::= "GRAPHIC OPEN 1" | "GRAPHIC CLOSE" | "CLEAR" | "SET CLIP ON" | "SET CLIP OFF" | "PLOT " num ", " num | "GRAPHIC PRINT " str-lit',
+        'rem-stmt ::= "REM " [A-Za-z0-9 .,:/()_-]{1,80}',
+        'expr ::= term ( (" + " | " - " | " * " | " / ") term ){0,4}',
+        'term ::= num | ident | str-lit',
+        'ident ::= [A-Z][A-Z0-9.]{0,24} ("%" | "$")?',
+        'num ::= "-"? [0-9]+ ("." [0-9]+)?',
+        'str-lit ::= "\\"" [^"\\n]{0,80} "\\""',
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def verify_cb80_source_bnf(source: str) -> dict[str, Any]:
+    """Deterministic 0-token CB-80 block-closure and safety verifier."""
+    violations: list[str] = []
+    def_depth = 0
+    for_depth = 0
+    while_depth = 0
+    gsx_open = 0
+    lines = source.splitlines()
+    for idx, raw in enumerate(lines, start=1):
+        s = raw.strip()
+        if not s or s.upper().startswith(("REM", "REMARK", "%")):
+            continue
+        if _UNESCAPED_CTRL_RE.search(s):
+            violations.append(f"L{idx}:CONTROL_CHAR_IN_SOURCE")
+        # Strip leading numeric or alphanumeric label
+        s_clean = re.sub(r"^(?:\d+:?|[A-Za-z][A-Za-z0-9.]*:)\s*", "", s)
+        up = s_clean.upper()
+        if re.match(r"^DEF\b", up) and "=" not in up.split(")", 1)[-1]:
+            def_depth += 1
+        elif re.match(r"^FEND\b", up):
+            if def_depth <= 0:
+                violations.append(f"L{idx}:UNMATCHED_FEND")
+            else:
+                def_depth -= 1
+        elif re.match(r"^FOR\b", up):
+            for_depth += 1
+            if for_depth > 13:
+                violations.append(f"L{idx}:FOR_DEPTH_EXCEEDS_13")
+        elif re.match(r"^NEXT\b", up):
+            if for_depth <= 0:
+                violations.append(f"L{idx}:UNMATCHED_NEXT")
+            else:
+                for_depth -= 1
+        elif re.match(r"^WHILE\b", up):
+            while_depth += 1
+            if while_depth > 39:
+                violations.append(f"L{idx}:WHILE_DEPTH_EXCEEDS_39")
+        elif re.match(r"^WEND\b", up):
+            if while_depth <= 0:
+                violations.append(f"L{idx}:UNMATCHED_WEND")
+            else:
+                while_depth -= 1
+        elif re.match(r"^GRAPHIC\s+OPEN\b", up):
+            gsx_open += 1
+        elif re.match(r"^GRAPHIC\s+CLOSE\b", up):
+            if gsx_open <= 0:
+                violations.append(f"L{idx}:UNMATCHED_GRAPHIC_CLOSE")
+            else:
+                gsx_open -= 1
+        if "../" in s or "/etc/" in s or "/dev/" in s:
+            violations.append(f"L{idx}:HOST_PATH_ESCAPE_BLOCKED")
+
+    if def_depth != 0:
+        violations.append(f"UNCLOSED_DEF_FEND:{def_depth}")
+    if for_depth != 0:
+        violations.append(f"UNCLOSED_FOR_NEXT:{for_depth}")
+    if while_depth != 0:
+        violations.append(f"UNCLOSED_WHILE_WEND:{while_depth}")
+    if gsx_open != 0:
+        violations.append(f"UNCLOSED_GRAPHIC_OPEN:{gsx_open}")
+
+    ebnf = compile_cb80_ebnf()
+    gbnf = compile_cb80_gbnf()
+    return {
+        "contract": CB80_BNF_CONTRACT,
+        "bnf_valid": len(violations) == 0,
+        "violation_count": len(violations),
+        "violations": violations,
+        "ebnf_sha384": canonical_sha384({"ebnf": ebnf})[:32],
+        "gbnf_sha384": canonical_sha384({"gbnf": gbnf})[:32],
+        "tokens_used": 0,
+    }

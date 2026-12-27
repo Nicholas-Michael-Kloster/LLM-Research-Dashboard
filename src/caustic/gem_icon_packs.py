@@ -722,6 +722,133 @@ def _draw_presentation_glyph(
         cr.rectangle(p + w * 0.20, p + w * 0.86, w * 0.60, w * 0.07)
         _fill_or_stroke(mid)
 
+    elif app_id == "publisher":
+        # 1989 GEM Desktop Publisher multi-column page + masthead bar + drop cap
+        cr.set_line_width(max(1.3, s * 0.04))
+        cr.set_source_rgb(*ink)
+        cr.rectangle(p + w * 0.10, p + w * 0.06, w * 0.80, w * 0.88)
+        cr.stroke()
+        cr.rectangle(p + w * 0.16, p + w * 0.12, w * 0.68, w * 0.14)
+        _fill_or_stroke(acc)
+        cr.rectangle(p + w * 0.16, p + w * 0.32, w * 0.26, w * 0.26)
+        _fill_or_stroke(ink)
+        for row_i in range(4):
+            ry = p + w * (0.34 + row_i * 0.13)
+            rx = p + w * (0.48 if row_i < 2 else 0.16)
+            rw = w * (0.36 if row_i < 2 else 0.68)
+            cr.rectangle(rx, ry, rw, w * 0.05)
+            _fill_or_stroke(mid)
+
+    elif app_id == "artline":
+        # 1989 GEM Artline Bezier S-curve with tangent handles and anchor nodes
+        cr.set_line_width(max(1.6, s * 0.05))
+        cr.set_source_rgb(*acc)
+        cr.move_to(p + w * 0.14, p + w * 0.80)
+        cr.curve_to(p + w * 0.14, p + w * 0.20, p + w * 0.86, p + w * 0.80, p + w * 0.86, p + w * 0.20)
+        cr.stroke()
+        cr.set_line_width(thin)
+        cr.set_source_rgb(*mid)
+        cr.move_to(p + w * 0.14, p + w * 0.80)
+        cr.line_to(p + w * 0.14, p + w * 0.22)
+        cr.move_to(p + w * 0.86, p + w * 0.20)
+        cr.line_to(p + w * 0.86, p + w * 0.78)
+        cr.stroke()
+        for nx, ny, col in (
+            (p + w * 0.14, p + w * 0.80, ink),
+            (p + w * 0.86, p + w * 0.20, ink),
+            (p + w * 0.14, p + w * 0.22, acc),
+            (p + w * 0.86, p + w * 0.78, acc),
+        ):
+            cr.rectangle(nx - w * 0.07, ny - w * 0.07, w * 0.14, w * 0.14)
+            _fill_or_stroke(col)
+
+    elif app_id == "draw":
+        # 1989 GEM Draw Plus overlapping square, circle, and triangle vector primitives
+        cr.set_line_width(max(1.4, s * 0.042))
+        cr.set_source_rgb(*ink)
+        cr.rectangle(p + w * 0.10, p + w * 0.42, w * 0.46, w * 0.46)
+        cr.stroke()
+        cr.arc(p + w * 0.64, p + w * 0.34, w * 0.24, 0.0, 2.0 * math.pi)
+        _fill_or_stroke(acc)
+        cr.set_source_rgb(*ink)
+        cr.move_to(p + w * 0.56, p + w * 0.52)
+        cr.line_to(p + w * 0.90, p + w * 0.88)
+        cr.line_to(p + w * 0.36, p + w * 0.88)
+        cr.close_path()
+        cr.stroke()
+
+    elif app_id == "scan":
+        # 1989 GEM Scan 4x4 pixel grid + magnifier loupe
+        cr.set_line_width(thin)
+        cell = w * 0.16
+        for r_i in range(4):
+            for c_i in range(4):
+                if (r_i + c_i) % 2 == 0:
+                    cr.rectangle(p + w * 0.08 + c_i * cell, p + w * 0.08 + r_i * cell, cell * 0.88, cell * 0.88)
+                    _fill_or_stroke(ink if r_i < 2 else mid)
+        cr.set_line_width(max(1.6, s * 0.048))
+        cr.set_source_rgb(*acc)
+        cr.arc(p + w * 0.64, p + w * 0.64, w * 0.22, 0.0, 2.0 * math.pi)
+        cr.stroke()
+        cr.move_to(p + w * 0.80, p + w * 0.80)
+        cr.line_to(p + w * 0.94, p + w * 0.94)
+        cr.stroke()
+
+    elif app_id == "first_word":
+        # 1989 GEM 1st Word Plus 4-pane document grid with bold "1" badge
+        cr.set_line_width(max(1.2, s * 0.038))
+        for qx, qy, is_acc in (
+            (0.08, 0.08, True),
+            (0.54, 0.08, False),
+            (0.08, 0.54, False),
+            (0.54, 0.54, False),
+        ):
+            cr.rectangle(p + w * qx, p + w * qy, w * 0.38, w * 0.38)
+            if is_acc:
+                _fill_or_stroke(acc)
+            else:
+                cr.set_source_rgb(*ink)
+                cr.stroke()
+                cr.rectangle(p + w * (qx + 0.06), p + w * (qy + 0.10), w * 0.26, w * 0.05)
+                _fill_or_stroke(mid)
+                cr.rectangle(p + w * (qx + 0.06), p + w * (qy + 0.22), w * 0.20, w * 0.05)
+                _fill_or_stroke(mid)
+
+    elif app_id == "sid_debug":
+        # 1983 Digital Research SID Symbolic Debugger crosshair + pass-point stop ring
+        cr.set_line_width(max(1.5, s * 0.045))
+        cr.set_source_rgb(*ink)
+        cr.arc(p + w * 0.50, p + w * 0.50, w * 0.36, 0.0, 2.0 * math.pi)
+        cr.stroke()
+        cr.arc(p + w * 0.50, p + w * 0.50, w * 0.15, 0.0, 2.0 * math.pi)
+        _fill_or_stroke(acc)
+        cr.set_source_rgb(*ink)
+        for x0, y0, x1, y1 in (
+            (0.50, 0.04, 0.50, 0.24),
+            (0.50, 0.76, 0.50, 0.96),
+            (0.04, 0.50, 0.24, 0.50),
+            (0.76, 0.50, 0.96, 0.50),
+        ):
+            cr.move_to(p + w * x0, p + w * y0)
+            cr.line_to(p + w * x1, p + w * y1)
+        cr.stroke()
+
+    elif app_id == "app_library":
+        # 1983 CP/M Applications Library jewel-box bookcase shelf
+        cr.set_line_width(max(1.3, s * 0.04))
+        cr.set_source_rgb(*ink)
+        cr.rectangle(p + w * 0.08, p + w * 0.06, w * 0.84, w * 0.88)
+        cr.stroke()
+        for row_y in (0.14, 0.44, 0.74):
+            cr.set_source_rgb(*mid)
+            cr.move_to(p + w * 0.12, p + w * (row_y + 0.18))
+            cr.line_to(p + w * 0.88, p + w * (row_y + 0.18))
+            cr.stroke()
+            for bi in range(4):
+                bx = p + w * (0.16 + bi * 0.17)
+                cr.rectangle(bx, p + w * row_y, w * 0.12, w * 0.16)
+                _fill_or_stroke(acc if (bi == 1 or row_y == 0.44 and bi == 2) else ink)
+
     elif app_id == "optics":
         # Classic laboratory Microscope silhouette (MICSCOPE architectural spirit)
         # Flared pedestal base
@@ -1553,6 +1680,65 @@ def _draw_optical_glyph(
         cr.set_source_rgb(*fg)
         _rounded_rect(cr, p + w * 0.24, p + w * 0.82, w * 0.52, w * 0.09, s * 0.03)
         cr.fill()
+    elif app_id == "publisher":
+        cr.set_source_rgb(*fg)
+        _rounded_rect(cr, p + w * 0.10, p + w * 0.06, w * 0.80, w * 0.88, s * 0.06)
+        cr.stroke()
+        cr.set_source_rgb(*rim)
+        _rounded_rect(cr, p + w * 0.18, p + w * 0.14, w * 0.64, w * 0.14, s * 0.03)
+        cr.fill()
+        cr.set_source_rgb(*fg)
+        _rounded_rect(cr, p + w * 0.18, p + w * 0.36, w * 0.28, w * 0.46, s * 0.03)
+        cr.fill()
+        _rounded_rect(cr, p + w * 0.54, p + w * 0.36, w * 0.28, w * 0.46, s * 0.03)
+        cr.fill()
+    elif app_id == "artline":
+        cr.set_source_rgb(*rim)
+        cr.move_to(p + w * 0.14, p + w * 0.80)
+        cr.curve_to(p + w * 0.14, p + w * 0.16, p + w * 0.86, p + w * 0.84, p + w * 0.86, p + w * 0.20)
+        cr.stroke()
+        cr.set_source_rgb(*fg)
+        for nx, ny in ((p + w * 0.14, p + w * 0.80), (p + w * 0.86, p + w * 0.20)):
+            cr.arc(nx, ny, w * 0.10, 0.0, 2.0 * math.pi)
+            cr.fill()
+    elif app_id == "draw":
+        cr.set_source_rgb(*fg)
+        _rounded_rect(cr, p + w * 0.10, p + w * 0.42, w * 0.46, w * 0.46, s * 0.05)
+        cr.stroke()
+        cr.set_source_rgb(*rim)
+        cr.arc(p + w * 0.64, p + w * 0.34, w * 0.24, 0.0, 2.0 * math.pi)
+        cr.fill()
+    elif app_id == "scan":
+        cr.set_source_rgb(*fg)
+        for r_i in range(3):
+            for c_i in range(3):
+                if (r_i + c_i) % 2 == 0:
+                    _rounded_rect(cr, p + w * (0.08 + c_i * 0.20), p + w * (0.08 + r_i * 0.20), w * 0.16, w * 0.16, s * 0.02)
+                    cr.fill()
+        cr.set_source_rgb(*rim)
+        cr.arc(p + w * 0.66, p + w * 0.66, w * 0.22, 0.0, 2.0 * math.pi)
+        cr.stroke()
+    elif app_id == "first_word":
+        for idx, (qx, qy) in enumerate(((0.08, 0.08), (0.54, 0.08), (0.08, 0.54), (0.54, 0.54))):
+            cr.set_source_rgb(*(rim if idx == 0 else fg))
+            _rounded_rect(cr, p + w * qx, p + w * qy, w * 0.38, w * 0.38, s * 0.05)
+            cr.fill()
+    elif app_id == "sid_debug":
+        cr.set_source_rgb(*fg)
+        cr.arc(cx, cy, w * 0.38, 0.0, 2.0 * math.pi)
+        cr.stroke()
+        cr.set_source_rgb(*rim)
+        cr.arc(cx, cy, w * 0.16, 0.0, 2.0 * math.pi)
+        cr.fill()
+    elif app_id == "app_library":
+        cr.set_source_rgb(*fg)
+        _rounded_rect(cr, p + w * 0.08, p + w * 0.08, w * 0.84, w * 0.84, s * 0.06)
+        cr.stroke()
+        for row_i, ry in enumerate((0.20, 0.54)):
+            for bi in range(3):
+                cr.set_source_rgb(*(rim if (row_i + bi) % 2 == 1 else fg))
+                _rounded_rect(cr, p + w * (0.18 + bi * 0.24), p + w * ry, w * 0.16, w * 0.22, s * 0.03)
+                cr.fill()
     elif app_id == "optics":
         bar_h = w * 0.17
         for i, frac in enumerate((0.96, 0.62, 0.34)):

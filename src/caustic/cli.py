@@ -2640,8 +2640,9 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--goal", default="Inspect SYSTAT overview safely", help="Benchmark probe goal for --bench-live")
     sp.add_argument("--json", action="store_true")
 
-    kv = sub.add_parser("kvm-cpm", help="Probe Intel VT-x Unrestricted Guest or run ephemeral real-mode CP/M-86 boot proof.")
+    kv = sub.add_parser("kvm-cpm", help="Probe Intel VT-x Unrestricted Guest or run ephemeral real-mode/protected-mode boot proof.")
     kv.add_argument("--boot", default=None, help="Optional .IMD, .ZIP::member.IMD, or raw 1.44MB floppy image path")
+    kv.add_argument("--variant", choices=["cdos386", "flexos386", "flexos286"], default=None, help="Optional archival DRI KVM proof variant")
     kv.add_argument("--wait", type=float, default=3.0, help="Boot wait seconds (default 3.0)")
     kv.add_argument("--tcg", action="store_true", help="Use TCG diagnostic fallback instead of KVM")
     kv.add_argument("--print-provision-cmd", action="store_true", help="Print the opt-in Willow Cove resctrl + 16x2 MiB hugepages command")
@@ -2710,6 +2711,74 @@ def build_parser() -> argparse.ArgumentParser:
     am_ss.add_argument("--session", default=None, help="Session ID or directory (defaults to active/latest GEM session)")
     am_ss.add_argument("--verify-parity", action="store_true", help="Verify exact lockstep parity against session.sqlite3")
     am_ss.add_argument("--json", action="store_true")
+
+    # ---- Pillars 11-14 Brochure Subsystems CLI ----
+    adb = sub.add_parser("access-db", help="Pillar 11A zero-heap C99 Access Manager B-Tree lockstep, stats, & query.")
+    adb.add_argument("--lockstep", action="store_true", help="Run 1000-op C99 vs Python B-Tree lockstep verification")
+    adb.add_argument("--ops", type=int, default=1000)
+    adb.add_argument("--seed", type=int, default=20261227)
+    adb.add_argument("--json", action="store_true")
+
+    df = sub.add_parser("display-form", help="Pillar 11B Display Manager declarative screen forms (.gemform.json -> ANSI/VFRAME).")
+    df.add_argument("--list", action="store_true", help="List built-in declarative screen forms")
+    df.add_argument("--render-ansi", default=None, help="Render a named built-in form to 80x25 ANSI text")
+    df.add_argument("--json", action="store_true")
+
+    sd = sub.add_parser("sid-debug", help="Pillar 11C zero-heap C99 SID Symbolic & Pass-Point Debugger lockstep & symbols.")
+    sd.add_argument("--lockstep", action="store_true", help="Run 1000-op C99 vs Python SID lockstep verification")
+    sd.add_argument("--ops", type=int, default=1000)
+    sd.add_argument("--seed", type=int, default=20261227)
+    sd.add_argument("--json", action="store_true")
+
+    cd = sub.add_parser("cdos", help="Pillar 12A Concurrent DOS 386/XM V86+EEMS C99 lockstep, batch processor, & MGE status.")
+    cd.add_argument("--lockstep", action="store_true", help="Run 1000-op C99 vs Python V86/EEMS lockstep verification")
+    cd.add_argument("--ops", type=int, default=1000)
+    cd.add_argument("--seed", type=int, default=20261227)
+    cd.add_argument("--mge-status", action="store_true", help="Report Concurrent DOS 386/MGE 5-workstation hub status")
+    cd.add_argument("--json", action="store_true")
+
+    dn = sub.add_parser("drnet", help="Pillar 12B DR NET simultaneous server/requester peer RPC mesh self-test.")
+    dn.add_argument("--self-test", action="store_true", help="Run DR NET peer RPC, lock-lease, and tamper rejection check")
+    dn.add_argument("--json", action="store_true")
+
+    xi = sub.add_parser("xios", help="Pillar 12C XIOS System Builder's Kit hardware profile probe & validation.")
+    xi.add_argument("--validate", action="store_true", help="Validate default Willow Cove XIOS SBK profile")
+    xi.add_argument("--json", action="store_true")
+
+    ss = sub.add_parser("speedstart", help="Pillar 13 SpeedStart zero-install .gemss.zip bundles & App Library catalog.")
+    ss.add_argument("--list", action="store_true", help="List curated App Library shelves and built-in tutorials")
+    ss.add_argument("--verify", default=None, help="Verify a .gemss.zip SpeedStart bundle SHA-384 and capability allowlist")
+    ss.add_argument("--json", action="store_true")
+
+    pb = sub.add_parser("publish", help="Pillar 14A GEM Desktop Publisher brochure/report PDF export.")
+    pb.add_argument("--preset", choices=["dri_brochure_3col", "dri_accordion_4panel", "nature_single_col_report"], default="dri_brochure_3col")
+    pb.add_argument("--out", default=None, help="Output PDF path")
+    pb.add_argument("--json", action="store_true")
+
+    al = sub.add_parser("artline", help="Pillar 14B GEM Artline vector effects, Halbwachs wrapper, & separation plates.")
+    al.add_argument("--halbwachs", action="store_true", help="Render Halbwachs monochrome wrapper diagram")
+    al.add_argument("--out", default=None, help="Output SVG path")
+    al.add_argument("--json", action="store_true")
+
+    dr = sub.add_parser("draw", help="Pillar 14C GEM Draw Plus vector diagram & symbol export.")
+    dr.add_argument("--symbol", default="sisters_hex", help="Built-in symbol ID to stamp")
+    dr.add_argument("--out", default=None, help="Output SVG path")
+    dr.add_argument("--json", action="store_true")
+
+    sc = sub.add_parser("scan", help="Pillar 14D GEM Scan bitmap workshop & Atari SM124 1-bit dithering.")
+    sc.add_argument("--dither", choices=["bayer4", "floyd_steinberg", "threshold"], default="bayer4")
+    sc.add_argument("--out", default=None, help="Output PNG path (writes .sha384.json provenance sidecar)")
+    sc.add_argument("--json", action="store_true")
+
+    fw = sub.add_parser("first-word", help="Pillar 14E GEM 1st Word Plus 0-token craft/frontier-lab linter & mail-merge.")
+    fw.add_argument("--lint-file", default=None, help="Lint a text or Markdown file for em dashes, slang, and hype words")
+    fw.add_argument("--json", action="store_true")
+
+    cb = sub.add_parser("cb80-audit", help="Verify CB-80 EBNF/GBNF, C99 14-digit BCD/bit-15 lockstep, Halbwachs observers & Core-0 KVM 8086 proof.")
+    cb.add_argument("--with-c99", action="store_true", default=True, help="Enable zero-heap C99 ctypes lockstep (default: on)")
+    cb.add_argument("--no-c99", action="store_true", help="Disable C99 lockstep mirror")
+    cb.add_argument("--with-kvm", action="store_true", help="Run live ephemeral Core-0 Intel VT-x KVM 8086 real-mode boot proof")
+    cb.add_argument("--json", action="store_true")
     return ap
 
 
@@ -2921,18 +2990,38 @@ def cmd_silicon_pack(args: argparse.Namespace) -> int:
 
 
 def cmd_kvm_cpm(args: argparse.Namespace) -> int:
-    from .ccpm_kvm_harness import probe_realmode_kvm_host, run_realmode_boot_proof, willow_cove_provision_command
+    from .ccpm_kvm_harness import (
+        probe_realmode_kvm_host,
+        run_concurrent_dos_kvm_boot_proof,
+        run_flexos_kvm_boot_proof,
+        run_realmode_boot_proof,
+        willow_cove_provision_command,
+    )
 
     if getattr(args, "print_provision_cmd", False):
         cmd = willow_cove_provision_command()
         print(json.dumps({"provision_cmd": cmd}, indent=2) if args.json else cmd)
         return 0
-    if not args.boot:
+    variant = getattr(args, "variant", None)
+    if variant == "cdos386":
+        res = run_concurrent_dos_kvm_boot_proof(
+            floppy_a=args.boot,
+            boot_wait_s=max(float(args.wait), 4.5),
+            allow_tcg=bool(args.tcg),
+        )
+    elif variant in ("flexos386", "flexos286"):
+        res = run_flexos_kvm_boot_proof(
+            floppy_a=args.boot,
+            variant=variant,
+            boot_wait_s=max(float(args.wait), 4.5),
+            allow_tcg=bool(args.tcg),
+        )
+    elif not args.boot:
         res = probe_realmode_kvm_host()
     else:
         res = run_realmode_boot_proof(args.boot, boot_wait_s=args.wait, allow_tcg=args.tcg)
     print(json.dumps(res, indent=2) if args.json else f"ok={res.get('ok', res.get('realmode_kvm_ready'))}")
-    return 0
+    return 0 if res.get("ok", res.get("realmode_kvm_ready", False)) else 1
 
 
 def cmd_repro_bicameral(args: argparse.Namespace) -> int:
@@ -3133,6 +3222,195 @@ def cmd_access_manager(args: argparse.Namespace) -> int:
     return 1
 
 
+def cmd_access_db(args: argparse.Namespace) -> int:
+    from .dri_access_manager import AccessManagerStore, verify_access_btree_c99_lockstep
+
+    if args.lockstep:
+        res = verify_access_btree_c99_lockstep(ops=int(args.ops), seed=int(args.seed))
+    else:
+        st = AccessManagerStore()
+        res = {"ok": True, "stats": st.stats()}
+    print(json.dumps(res, indent=2) if args.json else f"ok={res.get('ok')} divergences={res.get('divergences', 0)}")
+    return 0 if res.get("ok") else 1
+
+
+def cmd_display_form(args: argparse.Namespace) -> int:
+    from .dri_display_manager import BUILTIN_DISPLAY_FORMS
+
+    if args.render_ansi:
+        form = BUILTIN_DISPLAY_FORMS.get(args.render_ansi)
+        if form is None:
+            print(f"Unknown form: {args.render_ansi}", file=sys.stderr)
+            return 1
+        ansi = form.render_ansi({})
+        print(json.dumps({"form": form.form_id, "ansi": ansi}, indent=2) if args.json else ansi)
+        return 0
+    out = {"forms": sorted(BUILTIN_DISPLAY_FORMS.keys())}
+    print(json.dumps(out, indent=2) if args.json else "\n".join(out["forms"]))
+    return 0
+
+
+def cmd_cb80_audit(args: argparse.Namespace) -> int:
+    from .cb80_transfer import run_cb80_full_audit
+
+    use_c99 = not bool(getattr(args, "no_c99", False))
+    use_kvm = bool(getattr(args, "with_kvm", False))
+    res = run_cb80_full_audit(with_c99=use_c99, with_kvm=use_kvm)
+    if args.json:
+        print(json.dumps(res, indent=2))
+    else:
+        kvm_ok = res["kvm_8086_proof"].get("serial_matched", "skipped")
+        print(
+            f"[cb80-audit] ok={res['ok']} bcd_div={res['bcd_c99_lockstep']['divergences']} "
+            f"bit15_div={res['bit15_clean']['c99_divergences']} kvm={kvm_ok}"
+        )
+    return 0 if res.get("ok") else 1
+
+
+def cmd_sid_debug(args: argparse.Namespace) -> int:
+    from .dri_sid_debugger import SidSymbolicDebugger, verify_sid_c99_lockstep
+
+    if args.lockstep:
+        res = verify_sid_c99_lockstep(ops=int(args.ops), seed=int(args.seed))
+    else:
+        dbg = SidSymbolicDebugger()
+        res = {"ok": True, "status": dbg.snapshot()}
+    print(json.dumps(res, indent=2) if args.json else f"ok={res.get('ok')} divergences={res.get('divergences', 0)}")
+    return 0 if res.get("ok") else 1
+
+
+def cmd_cdos(args: argparse.Namespace) -> int:
+    from .cdos_runtime import ConcurrentDosVmm, verify_cdos_vmm_c99_lockstep
+    from .xios_sbk import MgeWorkstationHub
+
+    if args.lockstep:
+        res = verify_cdos_vmm_c99_lockstep(ops=int(args.ops), seed=int(args.seed))
+    elif args.mge_status:
+        hub = MgeWorkstationHub()
+        res = {"ok": True, "mge": hub.snapshot()}
+    else:
+        vmm = ConcurrentDosVmm()
+        res = {"ok": True, "vmm": vmm.snapshot()}
+    print(json.dumps(res, indent=2) if args.json else f"ok={res.get('ok')} divergences={res.get('divergences', 0)}")
+    return 0 if res.get("ok") else 1
+
+
+def cmd_drnet(args: argparse.Namespace) -> int:
+    from .dr_net_mesh import (
+        DRNET_FN_PING,
+        DRNET_FN_PRIV_EXEC,
+        DRI_ERR_DRNET_AUTH,
+        DrNetMesh,
+        DrNetNode,
+    )
+
+    mesh = DrNetMesh()
+    n0 = DrNetNode(0, "ZOE_CORE")
+    n1 = DrNetNode(1, "VULKAN_PEER")
+    mesh.register_node(n0, shared_secret=b"gem-drnet-cli-key")
+    mesh.register_node(n1, shared_secret=b"gem-drnet-cli-key")
+    r_ping = mesh.send_request(0, 1, DRNET_FN_PING, {"echo": "gem"})
+    r_deny = mesh.send_request(0, 1, DRNET_FN_PRIV_EXEC, {"cmd": "blocked"})
+    ok = bool(r_ping.get("ok") and not r_deny.get("ok") and r_deny.get("code") == DRI_ERR_DRNET_AUTH)
+    res = {"ok": ok, "nodes": [n0.node_id, n1.node_id], "ping": r_ping, "priv_blocked": r_deny}
+    print(json.dumps(res, indent=2) if args.json else f"ok={res['ok']} nodes={len(res['nodes'])}")
+    return 0 if res["ok"] else 1
+
+
+def cmd_xios(args: argparse.Namespace) -> int:
+    from .xios_sbk import probe_default_xios_profile, sbk_validate_profile
+
+    prof = probe_default_xios_profile()
+    res = sbk_validate_profile(prof)
+    print(json.dumps(res, indent=2) if args.json else f"ok={res['ok']} profile={prof.profile_name} sha384={res.get('profile_sha384', '')[:16]}")
+    return 0 if res.get("ok") else 1
+
+
+def cmd_speedstart(args: argparse.Namespace) -> int:
+    from .gem_app_library import AppLibraryModel
+    from .speedstart_bundle import verify_speedstart_bundle
+
+    if args.verify:
+        res = verify_speedstart_bundle(args.verify)
+        print(json.dumps(res, indent=2) if args.json else f"ok={res['ok']} errors={res['errors']}")
+        return 0 if res.get("ok") else 1
+    model = AppLibraryModel()
+    snap = model.summary_snapshot()
+    print(json.dumps(snap, indent=2) if args.json else f"shelves={snap['shelf_count']} apps={snap['builtin_app_count']} tutorials={snap['tutorial_count']}")
+    return 0
+
+
+def cmd_publish(args: argparse.Namespace) -> int:
+    from pathlib import Path
+    import tempfile
+    from .gem_desktop_publisher import PublisherDocument, export_pdf_with_receipt, get_style_preset
+
+    doc = PublisherDocument(
+        title="Unified Bicameral GEM OS Technical Brief",
+        subtitle="Pillars 11-15 Verified Architecture",
+        style=get_style_preset(args.preset),
+        body_text="Clean-room Digital Research architecture compiled for deterministic verification.",
+    )
+    out_p = Path(args.out) if args.out else Path(tempfile.gettempdir()) / f"gem_pub_{args.preset}.pdf"
+    res = export_pdf_with_receipt(doc, out_p)
+    print(json.dumps(res, indent=2) if args.json else f"pdf={out_p} sha384={res['sha384'][:16]}")
+    return 0
+
+
+def cmd_artline(args: argparse.Namespace) -> int:
+    from pathlib import Path
+    import tempfile
+    from .gem_artline_studio import build_halbwachs_wrapper_scene, export_svg
+
+    scene = build_halbwachs_wrapper_scene("Halbwachs P' Wrapper", "Chamber II Proposal", "Core-3 Observer B")
+    out_p = Path(args.out) if args.out else Path(tempfile.gettempdir()) / "gem_artline_halbwachs.svg"
+    res = export_svg(scene, out_p)
+    print(json.dumps(res, indent=2) if args.json else f"svg={out_p} sha384={res['sha384'][:16]}")
+    return 0
+
+
+def cmd_draw(args: argparse.Namespace) -> int:
+    from pathlib import Path
+    import tempfile
+    from .gem_draw_studio import DrawDocument, export_svg, instantiate_symbol
+
+    doc = DrawDocument(title=f"GEM Draw Plus: {args.symbol}")
+    for sh in instantiate_symbol(args.symbol, x=120.0, y=100.0):
+        doc.shapes.append(sh)
+    out_p = Path(args.out) if args.out else Path(tempfile.gettempdir()) / f"gem_draw_{args.symbol}.svg"
+    res = export_svg(doc, out_p)
+    print(json.dumps(res, indent=2) if args.json else f"svg={out_p} shapes={len(doc.shapes)} sha384={res['sha384'][:16]}")
+    return 0
+
+
+def cmd_scan(args: argparse.Namespace) -> int:
+    from pathlib import Path
+    import tempfile
+    from .gem_scan_studio import ScanBuffer, export_png_with_provenance
+
+    buf = ScanBuffer.blank(64, 64, (128, 128, 128, 255))
+    for y in range(64):
+        for x in range(64):
+            v = int((x + y) * 2) & 0xFF
+            buf.set_pixel(x, y, (v, v, v, 255))
+    buf = buf.dither_1bit(method=args.dither)
+    out_p = Path(args.out) if args.out else Path(tempfile.gettempdir()) / f"gem_scan_{args.dither}.png"
+    res = export_png_with_provenance(buf, out_p)
+    print(json.dumps(res, indent=2) if args.json else f"png={out_p} dither={args.dither} sha384={res['sha384'][:16]}")
+    return 0
+
+
+def cmd_first_word(args: argparse.Namespace) -> int:
+    from pathlib import Path
+    from .gem_first_word import lint_document_text
+
+    text = Path(args.lint_file).read_text(encoding="utf-8") if args.lint_file else "Verified Correct deterministic telemetry."
+    rep = lint_document_text(text)
+    out = rep.to_dict() if hasattr(rep, "to_dict") else {"clean": rep.clean, "finding_count": len(rep.findings)}
+    print(json.dumps(out, indent=2) if args.json else f"clean={out.get('clean')} findings={out.get('finding_count', len(out.get('findings', [])))}")
+    return 0 if out.get("clean", False) else 1
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(list(argv) if argv is not None else None)
     if args.cmd in (None, "gui"):
@@ -3237,6 +3515,19 @@ def main(argv: Sequence[str] | None = None) -> int:
         "usb-stage": cmd_usb_stage,
         "ptq-audit": cmd_ptq_audit,
         "access-manager": cmd_access_manager,
+        "access-db": cmd_access_db,
+        "display-form": cmd_display_form,
+        "sid-debug": cmd_sid_debug,
+        "cdos": cmd_cdos,
+        "drnet": cmd_drnet,
+        "xios": cmd_xios,
+        "speedstart": cmd_speedstart,
+        "publish": cmd_publish,
+        "artline": cmd_artline,
+        "draw": cmd_draw,
+        "scan": cmd_scan,
+        "first-word": cmd_first_word,
+        "cb80-audit": cmd_cb80_audit,
     }[args.cmd](args)
 
 

@@ -20,7 +20,7 @@ repro-full-lora:
 	PYTHONHASHSEED=0 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 PYTHONPATH=src $(PYTHON) tools/train_bicameral_os_lora_v1.py --decode-mode gbnf --epochs 2
 
 test-repro:
-	PYTHONPATH=src $(PYTHON) -m pytest -q tests/test_ccpm_kernel.py tests/test_ccpm_math.py tests/test_ccpm_simulator.py tests/test_ccpm_kvm_harness.py tests/test_bicameral_repro.py tests/test_usb_bundle.py tests/test_bnf_grammar.py
+	PYTHONPATH=src $(PYTHON) -m pytest -q tests/test_ccpm_kernel.py tests/test_ccpm_math.py tests/test_ccpm_simulator.py tests/test_ccpm_kvm_harness.py tests/test_bicameral_repro.py tests/test_usb_bundle.py tests/test_bnf_grammar.py tests/test_pillar11_systems_core.py tests/test_pillar12_cdos_drnet_xios.py tests/test_pillar13_speedstart_library.py tests/test_pillar14_gem_suite.py
 
 docker-repro:
 	docker build -f Dockerfile.bicameral-repro -t gem-bicameral-repro:v1 .
