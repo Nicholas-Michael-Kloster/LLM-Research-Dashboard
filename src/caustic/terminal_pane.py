@@ -459,7 +459,7 @@ class TerminalPane(Gtk.Box):
     ) -> None:
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         self.get_style_context().add_class("panel-center")
-        self.set_border_width(6)
+        self.set_border_width(8)
         self._env_provider = env_provider
         self._agents_provider = agents_provider
         self._bridge_prompt = bridge_prompt

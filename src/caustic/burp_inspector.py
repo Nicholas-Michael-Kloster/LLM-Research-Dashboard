@@ -379,10 +379,10 @@ treeview.baobab-tree:focus {
 .burp-desire-chip {
     background: transparent;
     border: 1px solid alpha(@theme_fg_color, 0.14);
-    border-radius: 12px;
-    padding: 1px 9px;
-    min-height: 22px;
-    opacity: 0.78;
+    border-radius: 6px;
+    padding: 2px 9px;
+    min-height: 26px;
+    opacity: 0.80;
 }
 .burp-desire-chip:hover {
     opacity: 1.0;
@@ -405,9 +405,9 @@ treeview.baobab-tree:focus {
     color: #f472b6;
 }
 .burp-auto-pill {
-    border-radius: 10px;
-    padding: 1px 7px;
-    min-height: 19px;
+    border-radius: 6px;
+    padding: 2px 9px;
+    min-height: 26px;
     font-weight: 600;
     border: 1px solid alpha(#3b82f6, 0.42);
     background: alpha(#3b82f6, 0.12);
@@ -418,7 +418,7 @@ treeview.baobab-tree:focus {
     border-color: #3b82f6;
 }
 
-/* Uniform control sizing across Blue, Pink, and Unified BP */
+/* Uniform calm control sizing across Blue, Pink, and Unified BP (matching ABLATION Lab rhythm) */
 .panel-blue button,
 .panel-pink button,
 .panel-bp button,
@@ -428,22 +428,25 @@ treeview.baobab-tree:focus {
 .panel-blue combobox button,
 .panel-pink combobox button,
 .panel-bp combobox button {
-    min-height: 24px;
+    min-height: 26px;
     min-width: 0;
-    padding: 2px 8px;
+    padding: 2px 9px;
+    border-radius: 6px;
 }
 .panel-blue .burp-tabbar button,
 .panel-pink .burp-tabbar button,
 .panel-bp .burp-tabbar button {
-    padding: 4px 8px 3px 8px;
-    min-height: 20px;
+    padding: 5px 10px 4px 10px;
+    min-height: 28px;
+    border-radius: 0;
 }
 .panel-blue .burp-mini-btn,
 .panel-pink .burp-mini-btn,
 .panel-bp .burp-mini-btn {
-    padding: 1px 5px;
-    min-height: 19px;
+    padding: 2px 9px;
+    min-height: 26px;
     min-width: 0;
+    border-radius: 6px;
 }
 
 /* Strict per-column focus accents */
@@ -623,7 +626,7 @@ class BaobabPillRenderer(Gtk.CellRenderer):
         fd = sc.get_font(Gtk.StateFlags.NORMAL).copy()
         cur_sz = fd.get_size()
         if cur_sz > 0:
-            fd.set_size(max(int(7.8 * Pango.SCALE), int(cur_sz * 0.84)))
+            fd.set_size(max(int(8.2 * Pango.SCALE), int(cur_sz * 0.90)))
         fd.set_weight(Pango.Weight.SEMIBOLD)
         layout.set_font_description(fd)
         layout.set_text(txt, -1)
@@ -1297,7 +1300,7 @@ class ComparerDiffTable(Gtk.Box):
         for idx, (name, width, expand, kind, xalign) in enumerate(cols):
             rend = Gtk.CellRendererText()
             rend.set_property("ellipsize", Pango.EllipsizeMode.END)
-            rend.set_property("ypad", 5)
+            rend.set_property("ypad", 6)
             rend.set_property("xalign", xalign)
             col = Gtk.TreeViewColumn(name, rend, text=idx)
             col.set_alignment(xalign)

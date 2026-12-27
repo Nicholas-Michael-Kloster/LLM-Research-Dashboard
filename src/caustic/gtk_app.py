@@ -166,17 +166,17 @@ CSS = """
     background-repeat: no-repeat;
     background-position: top center;
 }
-.quiet-footer { font-size: 85%; opacity: 0.72; }
+.quiet-footer { opacity: 0.70; }
 .logo-shuffle-btn { padding: 2px 10px; min-height: 0; min-width: 0; }
 .term-tb-btn { padding: 1px 6px; min-height: 0; min-width: 0; }
 .gem-explain-card { padding: 10px 12px; }
-.gem-explain-title { font-weight: 700; font-size: 13px; }
-.gem-explain-body { font-size: 12px; }
-.gem-explain-meta { opacity: 0.78; font-size: 11px; }
+.gem-explain-title { font-weight: 700; }
+.gem-explain-body { font-weight: 400; }
+.gem-explain-meta { opacity: 0.72; }
 .gem-highlight-bar { padding: 4px 6px; }
-.gem-highlight-btn { padding: 2px 8px; font-size: 11px; font-weight: 600; min-height: 22px; }
-.gem-tour-spotlight { border: 2px solid #EC4899; box-shadow: 0 0 0 2px rgba(236, 72, 153, 0.35); border-radius: 4px; }
-.gem-tour-step-badge { font-weight: 700; font-size: 11px; color: #38BDF8; }
+.gem-highlight-btn { padding: 2px 9px; font-weight: 600; min-height: 26px; }
+.gem-tour-spotlight { border: 2px solid #EC4899; box-shadow: 0 0 0 2px rgba(236, 72, 153, 0.35); border-radius: 6px; }
+.gem-tour-step-badge { font-weight: 700; color: #38BDF8; }
 """ + BURP_CSS
 
 GNOME_ACCENTS: dict[str, str] = {
@@ -713,9 +713,9 @@ class CausticWindow(Gtk.ApplicationWindow):
              Left:  Selected Event (Summary | Record | JSON)
              Right: Desire-Path Auto-Matched Proof (Compare | Optics | Automaton + Auto pill)
         """
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         box.get_style_context().add_class("panel-bp")
-        box.set_border_width(6)
+        box.set_border_width(8)
 
         self._bp_chip_filter = "by_model"
         self._bp_user_picked_chip = False
@@ -2188,9 +2188,9 @@ class CausticWindow(Gtk.ApplicationWindow):
 
     # -------------------------------------------------------------------- left
     def _build_left(self) -> Gtk.Box:
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         box.get_style_context().add_class("panel-blue")
-        box.set_border_width(6)
+        box.set_border_width(8)
 
         self.blue_stack = Gtk.Stack()
         self.blue_tabs = FlatTabStrip(self.blue_stack, accent="blue")
@@ -3444,9 +3444,9 @@ class CausticWindow(Gtk.ApplicationWindow):
         return card
 
     def _build_right(self) -> Gtk.Box:
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         box.get_style_context().add_class("panel-pink")
-        box.set_border_width(6)
+        box.set_border_width(8)
         self.right_stack = Gtk.Stack()
         self.pink_tabs = FlatTabStrip(self.right_stack, accent="pink")
         box.pack_start(hscroll(self.pink_tabs), False, False, 0)
@@ -5763,39 +5763,18 @@ class CausticWindow(Gtk.ApplicationWindow):
         return False
 
     def _apply_font_scale(self, scale: float, persist: bool = False) -> float:
-        """Scale the whole interface (85% to 200%) on a strict 3-step Ubuntu modular scale."""
+        """Scale the entire workbench cleanly with ONE uniform ABLATION-style font size (85% to 200%)."""
         self._font_scale = round(max(0.85, min(2.0, float(scale))), 2)
-        pt = self._base_pt * self._font_scale
-        head_pt = max(9.5, round(pt * 1.04, 1))
-        body_pt = max(8.5, round(pt * 0.93, 1))
-        meta_pt = max(7.8, round(pt * 0.84, 1))
+        pt = round(self._base_pt * self._font_scale, 1)
         css = (
-            "window, label, button, entry, treeview, combobox, checkbutton, expander, textview, tab, menuitem "
+            "window, label, button, button label, entry, treeview, treeview header button label, "
+            "combobox, checkbutton, expander, textview, tab, menuitem, "
+            ".panel-center, .panel-blue, .panel-pink, .panel-bp, "
+            ".ubuntu-pref-heading, .ubuntu-pref-sub, .burp-kv-key, .burp-kv-val, "
+            ".burp-status-bar label, .burp-layer-divider, .burp-micro-legend, "
+            ".burp-verdict-pill, .ubuntu-role-pill "
             f"{{ font-size: {pt:.1f}pt; }}\n"
-            # Step 2 (Unified Body): ALL side-panel controls, rows, tabs, inputs & snippets share ONE clean size
-            ".panel-blue label, .panel-pink label, "
-            ".panel-blue treeview, .panel-pink treeview, "
-            ".panel-blue entry, .panel-pink entry, "
-            ".panel-blue expander, .panel-pink expander, "
-            ".panel-blue textview, .panel-pink textview, "
-            ".panel-blue button, .panel-pink button, "
-            ".panel-blue button label, .panel-pink button label, "
-            ".panel-blue combobox, .panel-pink combobox, "
-            ".panel-blue checkbutton, .panel-pink checkbutton "
-            f"{{ font-size: {body_pt:.1f}pt; }}\n"
-            # Step 3 (Headings): Ubuntu Guide / Settings card titles
-            ".panel-blue .ubuntu-pref-heading, .panel-pink .ubuntu-pref-heading, .ubuntu-prefs-win .ubuntu-pref-heading "
-            f"{{ font-size: {head_pt:.1f}pt; }}\n"
-            # Step 1 (Captions & Headers): quiet muted subtitles, column headers, key labels & status bars
-            ".panel-blue .ubuntu-pref-sub, .panel-pink .ubuntu-pref-sub, .ubuntu-prefs-win .ubuntu-pref-sub, "
-            ".panel-blue .burp-kv-key, .panel-pink .burp-kv-key, "
-            ".panel-blue .burp-status-bar label, .panel-pink .burp-status-bar label, "
-            ".panel-blue .burp-layer-divider, .panel-pink .burp-layer-divider, "
-            ".panel-blue .burp-micro-legend, .panel-pink .burp-micro-legend, "
-            ".panel-blue .burp-verdict-pill, .panel-pink .burp-verdict-pill, "
-            ".panel-blue .ubuntu-role-pill, .panel-pink .ubuntu-role-pill, "
-            ".panel-blue treeview.baobab-tree header button label, .panel-pink treeview.baobab-tree header button label "
-            f"{{ font-size: {meta_pt:.1f}pt; }}\n"
+            ".ubuntu-pref-heading { font-weight: 700; }\n"
         )
         self._scale_provider.load_from_data(css.encode("utf-8"))
         if self.terminal_pane is not None:
