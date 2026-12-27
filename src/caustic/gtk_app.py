@@ -357,6 +357,22 @@ MAX_PINK_ROWS = 2000
 MAX_BLUE_ROWS = 5000
 MAX_MEM_EVENTS = 50000
 
+# System lifecycle phases belong in the chronological `All` ledger, not as fake model folders in `By Model`
+_NON_MODEL_SYSTEM_PHASES: frozenset[str] = frozenset({
+    "SESSION_INIT",
+    "PREREGISTRATION_LOCK",
+    "SESSION_EVALUATED",
+    "SESSION_SUMMARY",
+    "SESSION_SEALED",
+    "PROOF_VERIFIED",
+    "EXPLAIN_REQUESTED",
+    "BOOKMARK_ADDED",
+    "BOOKMARK_REMOVED",
+    "CHECKPOINT_BACKUP",
+    "CSV_EXPORTED",
+    "CLI_NOTE",
+})
+
 NODE_ICONS_DIR = Path(__file__).resolve().parent / "icons" / "nodes"
 _NODE_ICON_CACHE: dict[str, GdkPixbuf.Pixbuf] = {}
 
@@ -586,6 +602,9 @@ class CausticWindow(Gtk.ApplicationWindow):
         self._current_turn_stats: dict[str, Any] = {"n": 0, "pct_sum": 0.0, "pct_n": 0}
         self._pink_group_iters: dict[str, Gtk.TreeIter] = {}
         self._pink_group_stats: dict[str, dict[str, Any]] = {}
+        self._pink_dom_dirty = False
+        self._pink_rebuild_queue: deque[dict[str, Any]] = deque()
+        self._pink_rebuild_id = 0
         self._turn_group_count = 0
         self._rack_rows_cache: list[dict[str, Any]] = []
         self._rack_selected_spec: str | None = None
@@ -1951,7 +1970,6 @@ class CausticWindow(Gtk.ApplicationWindow):
         if key == "by_model":
             self._pink_tree_mode = True
             self._refilter_pink_now()
-            self.pink_tree.expand_all()
             self.bp_table_stack.set_visible_child_name("by_model")
         elif key == "discordant":
             self._refresh_flips_tab(force=True)
@@ -3569,6 +3587,8 @@ class CausticWindow(Gtk.ApplicationWindow):
                 self._pending_events.append(ev)
 
         if not self._pending_events:
+            if self._pink_dom_dirty and self._pink_page_offset is None:
+                self._schedule_pink_rebuild()
             return True
 
         # Pace ingestion smoothly using the adaptive FlowBackpressureController.
@@ -3596,6 +3616,8 @@ class CausticWindow(Gtk.ApplicationWindow):
             queue_depth=len(self._pending_events),
             tick_seconds=0.05,
         )
+        if not self._pending_events and self._pink_dom_dirty and self._pink_page_offset is None:
+            self._schedule_pink_rebuild()
         if processed > 0:
             self._trim_live_stores_if_needed()
             self._update_footers()
@@ -3748,7 +3770,7 @@ class CausticWindow(Gtk.ApplicationWindow):
 
         c_pm = Gtk.TreeViewColumn("Model / Case")
         c_pm.set_sizing(Gtk.TreeViewColumnSizing.FIXED)
-        c_pm.set_fixed_width(248)
+        c_pm.set_fixed_width(280)
         c_pm.set_expand(False)
         c_pm.set_resizable(True)
         rp_pill = BaobabPillRenderer(default_accent="pink", pill_width=52, pill_height=18)
@@ -3765,9 +3787,8 @@ class CausticWindow(Gtk.ApplicationWindow):
 
         pink_sort_specs: list[tuple[Gtk.TreeViewColumn, int, str]] = [(c_pm, 1, "text")]
         for col_idx, name, width, expand, xalign, kind, colored in (
-            (3, "Decision", 200, True, 0.0, "mass", True),
-            (2, "Item", 114, False, 1.0, "text", False),
-            (8, "Time", 56, False, 1.0, "text", False),
+            (3, "Score / Outcome", 210, True, 0.0, "mass", True),
+            (2, "Failed / Case", 120, False, 1.0, "text", False),
         ):
             r_pt = Gtk.CellRendererText()
             r_pt.set_property("ellipsize", Pango.EllipsizeMode.END)
@@ -4459,7 +4480,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         out_f = self.pink_outcome.get_active_text() if hasattr(self, "pink_outcome") else "All Outcomes"
         if out_f in ("Incorrect Only", "Miss Only") and "MISS" not in mass:
             return False
-        if out_f in ("Correct Only", "OK Only") and "OK " not in mass and not mass.endswith("OK"):
+        if out_f in ("Correct Only", "OK Only") and "OK " not in mass and not mass.endswith("OK") and "correct" not in mass.lower():
             return False
         if out_f in ("Multi-Modal (A>=2)", "Torn (A>=2)"):
             if "A=" not in mass:
@@ -4829,6 +4850,41 @@ class CausticWindow(Gtk.ApplicationWindow):
         self._reload_pink_window_from_db(nxt)
         self._update_footers()
 
+    def _schedule_pink_rebuild(self) -> None:
+        """Schedule a frame-paced rebuild of By Model after a backpressure burst."""
+        if self._pink_rebuild_id:
+            return
+        self._pink_dom_dirty = False
+        tail = [ev for ev in self.events if should_show_in_pink(ev)][-MAX_PINK_ROWS:]
+        self._pink_rebuild_queue = deque(tail)
+        self._pink_rebuild_reset = True
+        self._pink_rebuild_id = GLib.timeout_add(30, self._step_pink_rebuild)
+
+    def _step_pink_rebuild(self) -> bool:
+        if self._closing_main:
+            self._pink_rebuild_id = 0
+            self._pink_rebuild_queue.clear()
+            return False
+        if getattr(self, "_pink_rebuild_reset", False):
+            self._pink_rebuild_reset = False
+            self.pink_store.clear()
+            self.pink_tree_store.clear()
+            self._pink_group_iters.clear()
+            self._pink_group_stats.clear()
+        t0 = time.perf_counter()
+        n = 0
+        while self._pink_rebuild_queue and n < 120:
+            ev = self._pink_rebuild_queue.popleft()
+            self._append_pink_row(ev, seq=int(ev.get("seq", 0)), defer_sort=True)
+            n += 1
+            if (n & 7) == 0 and (time.perf_counter() - t0) >= 0.008:
+                break
+        if self._pink_rebuild_queue:
+            return True
+        self._pink_rebuild_id = 0
+        self._sort_pink_folders()
+        return False
+
     def _reload_pink_window_from_db(self, offset: int) -> None:
         rows, _tot = self.session.query_window(phases=PINK_ROW_PHASES, limit=MAX_PINK_ROWS, offset=offset)
         self.pink_store.clear()
@@ -4836,9 +4892,44 @@ class CausticWindow(Gtk.ApplicationWindow):
         self._pink_group_iters.clear()
         self._pink_group_stats.clear()
         for ev in rows:
-            self._append_pink_row(ev, seq=int(ev.get("seq", 0)))
+            self._append_pink_row(ev, seq=int(ev.get("seq", 0)), defer_sort=True)
+        self._sort_pink_folders()
 
-    def _append_pink_row(self, ev: dict[str, Any], *, seq: int) -> None:
+    def _sort_pink_folders(self) -> None:
+        """Keep `By Model` folders cleanly ranked: evaluated models by accuracy desc, live streams below."""
+        n = self.pink_tree_store.iter_n_children(None)
+        if n <= 1:
+            return
+        rows: list[tuple[tuple[int, float, int, str], str, Gtk.TreeIter]] = []
+        for idx in range(n):
+            it = self.pink_tree_store.iter_nth_child(None, idx)
+            if it is None:
+                continue
+            gkey = str(self.pink_tree_store[it][1] or "")
+            st = self._pink_group_stats.get(gkey) or {}
+            graded = int(st.get("ok", 0)) + int(st.get("miss", 0))
+            if graded > 0:
+                acc = float(st.get("ok", 0)) / float(graded)
+                sort_k = (0, -acc, -graded, gkey.lower())
+            else:
+                sort_k = (1, 0.0, -int(st.get("n", 0)), gkey.lower())
+            rows.append((sort_k, gkey, it))
+        desired = sorted(rows, key=lambda item: item[0])
+        if [g for _, g, _ in desired] == [g for _, g, _ in rows]:
+            return
+        prev_it: Gtk.TreeIter | None = None
+        for _, gkey, it in desired:
+            self.pink_tree_store.move_after(it, prev_it)
+            prev_it = it
+            self._pink_group_iters[gkey] = it
+
+    def _append_pink_row(self, ev: dict[str, Any], *, seq: int, defer_sort: bool = False) -> None:
+        # Keep model-less session lifecycle records in the chronological `All` ledger, not mixed into `By Model`
+        ph = str(ev.get("phase") or "").upper()
+        has_model = bool(str(ev.get("model") or ev.get("spec") or "").strip())
+        if ph in _NON_MODEL_SYSTEM_PHASES and not has_model:
+            return
+
         src, sig, mass = pink_columns(ev)
         fg = self._pink_row_color(ev)
         pct, accent, when = _event_pill_metrics(ev, side="pink")
@@ -4852,7 +4943,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         if g_it is None:
             self._pink_group_stats[gkey] = {"n": 0, "ok": 0, "miss": 0, "pct_sum": 0.0, "pct_n": 0}
             g_it = self.pink_tree_store.append(None, [
-                seq, gkey, "0 items", "", None, False, pct, "pink", when, gkey, int(Pango.Weight.SEMIBOLD),
+                seq, gkey, "", "", None, False, pct, "pink", when, gkey, int(Pango.Weight.SEMIBOLD),
             ])
             self._pink_group_iters[gkey] = g_it
         st = self._pink_group_stats[gkey]
@@ -4867,31 +4958,54 @@ class CausticWindow(Gtk.ApplicationWindow):
         graded = st["ok"] + st["miss"]
         if graded > 0:
             g_pct = round(100.0 * st["ok"] / graded, 1)
-            g_mass = f"OK {st['ok']}/{graded}"
-            g_fg = "#3fb950" if g_pct >= 70.0 else ("#e3b341" if g_pct >= 45.0 else "#f85149")
+            g_mass = f"{st['ok']}/{graded} correct"
+            g_fail = f"{st['miss']} failed"
+            if g_pct >= 70.0:
+                g_fg = "#3fb950"
+                g_pill_acc = "pink"
+            elif g_pct >= 45.0:
+                g_fg = "#e3b341"
+                g_pill_acc = "amber"
+            else:
+                g_fg = "#f85149"
+                g_pill_acc = "red"
             g_fg_set = True
         else:
             g_pct = round(st["pct_sum"] / st["pct_n"], 1) if st["pct_n"] > 0 else pct
-            g_mass = mass
-            g_fg = fg
-            g_fg_set = bool(fg)
+            g_pill_acc = "blue" if gkey.startswith("agy/") else "pink"
+            if gkey.startswith("agy/"):
+                g_mass = f"Live agent ({st['n']} step)" if st["n"] == 1 else f"Live agent ({st['n']} steps)"
+                g_fail = "Active"
+                g_fg = None
+                g_fg_set = False
+            else:
+                g_mass = mass or (f"{st['n']} trace" if st["n"] == 1 else f"{st['n']} traces")
+                g_fail = "Live"
+                g_fg = fg
+                g_fg_set = bool(fg)
         self.pink_tree_store[g_it][0] = seq
-        self.pink_tree_store[g_it][2] = f"{st['n']} item" if st["n"] == 1 else f"{st['n']} items"
+        self.pink_tree_store[g_it][2] = g_fail
         self.pink_tree_store[g_it][3] = g_mass
         self.pink_tree_store[g_it][4] = g_fg
         self.pink_tree_store[g_it][5] = g_fg_set
         self.pink_tree_store[g_it][6] = g_pct
+        self.pink_tree_store[g_it][7] = g_pill_acc
         self.pink_tree_store[g_it][8] = when
 
         # Keep each model folder bounded to latest 250 child leaves for blazing UI responsiveness
         leaf_disp = sig or mass or src
+        leaf_col2 = (
+            "Verified" if ev.get("correct") is True else ("Failed" if ev.get("correct") is False else sig)
+        )
         self.pink_tree_store.append(g_it, [
-            seq, src, sig, mass, fg, bool(fg), pct, accent, when, leaf_disp, int(Pango.Weight.NORMAL),
+            seq, src, leaf_col2, mass, fg, bool(fg), pct, accent, when, leaf_disp, int(Pango.Weight.NORMAL),
         ])
         if self.pink_tree_store.iter_n_children(g_it) > 250:
             first_ch = self.pink_tree_store.iter_children(g_it)
             if first_ch is not None:
                 self.pink_tree_store.remove(first_ch)
+        if not defer_sort:
+            self._sort_pink_folders()
 
     # ------------------------------------------------------------- event intake
     def _ensure_turn_parent(self, ev: dict[str, Any], seq: int) -> tuple[Gtk.TreeIter | None, bool]:
@@ -5059,6 +5173,8 @@ class CausticWindow(Gtk.ApplicationWindow):
             self._total_pink_seen += 1
             if not pause_pink_dom and self._pink_page_offset is None:
                 self._append_pink_row(ev, seq=seq)
+            elif pause_pink_dom:
+                self._pink_dom_dirty = True
 
         if ph == "TURN_SEALED":
             if not self._pending_events or (self.sealed_count % 25 == 0):
@@ -6050,6 +6166,12 @@ class CausticWindow(Gtk.ApplicationWindow):
 
     def _on_destroy(self, *_a: Any) -> None:
         self._closing_main = True
+        if getattr(self, "_pink_rebuild_id", 0):
+            try:
+                GLib.source_remove(self._pink_rebuild_id)
+            except Exception:
+                pass
+            self._pink_rebuild_id = 0
         self.clear_tour_spotlight()
         self._dismiss_explain_popovers()
         if self._terminal_window is not None:

@@ -249,6 +249,19 @@ class TestBurpGtkWindow(unittest.TestCase):
             self.assertIs(win.pink_tree.get_model(), win.pink_tree_store)
             self.assertGreaterEqual(len(win.pink_tree_store), 2)
 
+            # By Model uses 3 clean columns (no scrambled Time column) and plain "correct"/"failed" labels
+            self.assertEqual(
+                [c.get_title() for c in win.pink_tree.get_columns()],
+                ["Model / Case", "Score / Outcome", "Failed / Case"],
+            )
+            folder_names = [win.pink_tree_store[i][1] for i in range(len(win.pink_tree_store))]
+            self.assertEqual(folder_names[0], "steer:m1")
+            self.assertEqual(folder_names[1], "base:m1")
+            self.assertEqual(win.pink_tree_store[0][3], "1/1 correct")
+            self.assertEqual(win.pink_tree_store[0][2], "0 failed")
+            self.assertEqual(win.pink_tree_store[1][3], "0/1 correct")
+            self.assertEqual(win.pink_tree_store[1][2], "1 failed")
+
             # Switch both to Flat Stream mode to verify 3-state column sorting
             win.tree_mode_btn.set_active(False)
             win.pink_mode_stream.set_active(True)
@@ -302,6 +315,24 @@ class TestBurpGtkWindow(unittest.TestCase):
             self.assertEqual(win.blue_summary.arm_tree.get_model()[0][5], "0.880")
             phi_col.clicked()
             self.assertFalse(phi_col.get_sort_indicator())
+
+            # System lifecycle records stay in All (blue) and do NOT pollute By Model;
+            # live ungraded agent rows group cleanly below evaluated models in By Model
+            win.session.append({"phase": "SESSION_INIT", "stream": "both", "message": "init"})
+            win.session.append({"phase": "PREREGISTRATION_LOCK", "stream": "both", "message": "locked"})
+            win.session.append({
+                "phase": "AGY_LIVE_STEP",
+                "stream": "both",
+                "model": "agy/gemini-4-neon",
+                "message": "live step",
+            })
+            win._poll_events()
+            ranked_names = [win.pink_tree_store[i][1] for i in range(len(win.pink_tree_store))]
+            self.assertNotIn("session_init", ranked_names)
+            self.assertNotIn("preregistration_lock", ranked_names)
+            self.assertEqual(ranked_names[-1], "agy/gemini-4-neon")
+            self.assertEqual(win.pink_tree_store[len(win.pink_tree_store) - 1][3], "Live agent (1 step)")
+            self.assertEqual(win.pink_tree_store[len(win.pink_tree_store) - 1][2], "Active")
 
             # Full non-blocking Ubuntu-style Terminal Settings window + profiles + custom colors + spacing
             from caustic.terminal_pane import TERMINAL_SCHEMES, parse_custom_env_text

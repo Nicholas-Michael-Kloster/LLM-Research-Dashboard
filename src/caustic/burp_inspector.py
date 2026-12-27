@@ -767,6 +767,7 @@ _FLOAT_RE = re.compile(r"-?\d+(?:\.\d+)?")
 _PHI4_RE = re.compile(r"Phi4\s*=\s*(-?\d+(?:\.\d+)?)", re.IGNORECASE)
 _ATAU_RE = re.compile(r"\bA\s*=\s*(\d+)")
 _PCT_RE = re.compile(r"\((\d+(?:\.\d+)?)%\)")
+_CORRECT_FRAC_RE = re.compile(r"^(\d+)\s*/\s*(\d+)\s+correct\b", re.IGNORECASE)
 
 
 def _sort_key_for_kind(val: Any, kind: str) -> Any:
@@ -797,6 +798,11 @@ def _sort_key_for_kind(val: Any, kind: str) -> Any:
                 pass
         return (1, -1.0, 0.0)
     if kind == "mass":
+        cm = _CORRECT_FRAC_RE.match(s)
+        if cm:
+            ok_n = int(cm.group(1))
+            tot_n = max(1, int(cm.group(2)))
+            return (2, ok_n / tot_n, ok_n, s.lower())
         su = s.upper()
         if "ABST" in su:
             rank = 0
