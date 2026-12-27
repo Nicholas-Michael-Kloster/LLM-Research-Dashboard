@@ -1,6 +1,6 @@
 cask "gem-dashboard" do
-  version "2.6.3"
-  sha256 "e8975eecf9f4b76d683711de08ca4f4be85ba113ede21a7e5dbfb1c02ef642b7"
+  version "2.6.4"
+  sha256 "873dcd374dcfe19c146580e01a974ce82e4108d95faaeb64766717e042493cf4"
 
   url "https://github.com/Nicholas-Michael-Kloster/LLM-Research-Dashboard/releases/download/v#{version}/GEM-LLM-Research-Dashboard-macOS-Universal.dmg"
   name "GEM: LLM Research Dashboard"
