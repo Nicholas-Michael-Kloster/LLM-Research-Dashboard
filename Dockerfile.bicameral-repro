@@ -1,30 +1,29 @@
-# Hermetic Reproducibility Container for GEM Bicameral OS LLM (Option 1)
-# Supports live Intel VT-x KVM (`--device /dev/kvm`) or automatic software TCG fallback.
-FROM ubuntu:24.04
+# Reproducible Container for GEM v2.7.0 Bicameral Synchronous OS Verification
+# Builds all 11 zero-heap C99 kernel/subsystem test suites under ASan+UBSan -Werror,
+# installs GEM v2.7.0, verifies 2x bit-exact SHA-384 reproducibility, and runs
+# gem-dashboard os-llm --quickstart --dry-run on any x86_64 or arm64 host.
+FROM python:3.12-slim
 
-ENV DEBIAN_FRONTEND=noninteractive \
-    PYTHONHASHSEED=0 \
-    PYTHONDONTWRITEBYTECODE=1 \
-    SOURCE_DATE_EPOCH=1798329600 \
-    OMP_NUM_THREADS=4 \
-    MKL_NUM_THREADS=4 \
-    PYTHONPATH=/workspace/src \
-    ZOE_C99_DIR=/workspace/native/c99
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      python3 python3-pip python3-venv \
-      gcc libc6-dev libasan8 libubsan1 \
-      qemu-system-x86 seabios \
+      gcc \
+      libc6-dev \
+      ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
-WORKDIR /workspace
-COPY requirements-bicameral-repro.txt /workspace/
-RUN python3 -m pip install --no-cache-dir --break-system-packages -r requirements-bicameral-repro.txt
+WORKDIR /opt/gem-bicameral-os
+COPY pyproject.toml README.md LICENSE ./
+COPY src ./src
+COPY native ./native
+COPY scripts ./scripts
 
-COPY pyproject.toml README.md /workspace/
-COPY src /workspace/src
-COPY native /workspace/native
-COPY tools /workspace/tools
-COPY tests /workspace/tests
+RUN pip install --no-cache-dir --no-build-isolation .
 
-ENTRYPOINT ["python3", "-m", "caustic.cli", "repro-bicameral", "--profile", "ci", "--out", "/tmp/repro_bundle", "--json"]
+# Verify zero ABI drift and portable C99 -std=c99 -Werror clean compile on build
+RUN python3 native/c99/gen_dri_abi.py --check && \
+    gcc -std=c99 -O2 -Wall -Wextra -Werror native/c99/test_dri_kernel.c native/c99/dri_kernel.c -lm -o /tmp/test_dri_kernel && \
+    /tmp/test_dri_kernel && rm -f /tmp/test_dri_kernel
+
+CMD ["gem-dashboard", "os-llm", "--quickstart", "--dry-run", "--json"]

@@ -162,9 +162,10 @@ class TestBurpGtkWindow(unittest.TestCase):
             self.assertEqual(
                 list(win.bp_tabs.buttons.keys()),
                 [
-                    "canvas", "live", "dashboard", "graphs", "wordchart", "decks", "systat", "optics", "automaton",
-                    "sunburst", "discordance", "evaluate", "browser", "intercept",
-                    "repeater", "fuzzer", "research", "rack", "settings",
+                    "canvas", "live", "dashboard", "graphs", "wordchart", "decks", "systat",
+                    "publisher", "artline", "draw", "scan", "first_word", "sid_debug", "app_library",
+                    "optics", "automaton", "sunburst", "discordance", "evaluate", "browser",
+                    "intercept", "repeater", "fuzzer", "research", "rack", "settings",
                 ],
             )
             win.activate_shell_app("live")

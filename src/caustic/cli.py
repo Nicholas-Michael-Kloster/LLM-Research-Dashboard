@@ -2623,6 +2623,8 @@ def build_parser() -> argparse.ArgumentParser:
     ol.add_argument("--tcg", action="store_true", help="Force QEMU TCG fallback for --kvm-enclave")
     ol.add_argument("--repl", action="store_true", help="Start an interactive multi-turn Bicameral OS shell")
     ol.add_argument("--topology", action="store_true", help="Print live 7-plane Intel Core i5-1145G7 + Vulkan0 + Neon/Carbon + Pixel 7 + ABLATION topology and exit")
+    ol.add_argument("--quickstart", action="store_true", help="60-second portable setup: detect local hardware/runtimes, fetch SHA-384 verified Frontal-Lobe 2.17 MB LoRA, and verify Core-3 C99 Halbwachs gate")
+    ol.add_argument("--dry-run", action="store_true", help="Skip network downloads during --quickstart (offline CI & container verification)")
     ol.add_argument("--session", default=None, help="Optional GEM session directory to stream SHA-384 turn receipts into")
     ol.add_argument("--json", action="store_true")
 
@@ -2857,6 +2859,117 @@ def cmd_os_llm(args: argparse.Namespace) -> int:
         topo = probe_bicameral_silicon_topology()
         print(json.dumps(topo, indent=2) if args.json else json.dumps(topo, indent=2))
         return 0
+
+    if getattr(args, "quickstart", False):
+        import hashlib
+        import platform
+        import shutil
+        import urllib.request
+        from pathlib import Path
+
+        hf_repo = "Frontal-Lobe/bicameral-os-qwen25-05b-lora"
+        hf_file = "bicameral_os_qwen25_05b_f16.gguf"
+        hf_url = f"https://huggingface.co/{hf_repo}/resolve/main/{hf_file}"
+        expected_sha384 = (
+            "3cb685a86a77a7a9579b76d1db5c221781831550061059f9142b7fb37bf8ebe821f64ce205c91758961583ae3bb7178c"
+        )
+        lora_dir = Path.home() / ".local" / "share" / "gem-bicameral-os" / "loras"
+        lora_path = lora_dir / hf_file
+        dry_run = bool(getattr(args, "dry_run", False))
+
+        lora_status = "cached"
+        lora_sha384 = ""
+        if lora_path.is_file():
+            lora_sha384 = hashlib.sha384(lora_path.read_bytes()).hexdigest()
+            lora_status = "verified_cached" if lora_sha384 == expected_sha384 else "checksum_mismatch"
+        elif dry_run:
+            lora_status = "skipped_dry_run"
+        else:
+            lora_dir.mkdir(parents=True, exist_ok=True)
+            tmp_path = lora_path.with_suffix(".gguf.part")
+            try:
+                with urllib.request.urlopen(hf_url, timeout=30) as resp:
+                    tmp_path.write_bytes(resp.read())
+                lora_sha384 = hashlib.sha384(tmp_path.read_bytes()).hexdigest()
+                if lora_sha384 != expected_sha384:
+                    tmp_path.unlink(missing_ok=True)
+                    lora_status = "download_sha384_mismatch"
+                else:
+                    tmp_path.replace(lora_path)
+                    lora_status = "downloaded_verified"
+            except Exception as exc:
+                tmp_path.unlink(missing_ok=True)
+                lora_status = f"offline_fallback:{type(exc).__name__}"
+
+        ctrl_qs = BicameralLiveController(enable_c99_lockstep=True, enable_unified_topology=True)
+        try:
+            probe_turn = ctrl_qs.propose_and_verify(
+                str(args.goal or "Inspect SYSTAT overview safely"),
+                backend="dry-heuristic",
+                human_approved=False,
+            )
+            exec_probe = (
+                ctrl_qs.execute_verified_turn(probe_turn, human_approved=False)
+                if probe_turn["verdict"]["allowed"] and probe_turn["bnf"]["bnf_valid"]
+                else None
+            )
+        finally:
+            if hasattr(ctrl_qs, "close"):
+                ctrl_qs.close()
+
+        summary = {
+            "contract": "gem-bicameral-quickstart/v2.7.0",
+            "ok": bool(probe_turn["verdict"]["allowed"] and probe_turn["bnf"]["bnf_valid"]),
+            "platform": {
+                "system": platform.system(),
+                "machine": platform.machine(),
+                "python": platform.python_version(),
+                "ollama_found": shutil.which("ollama") is not None,
+                "llama_server_found": shutil.which("llama-server") is not None,
+                "qemu_found": shutil.which("qemu-system-i386") is not None,
+            },
+            "hf_lora": {
+                "repo": hf_repo,
+                "url": hf_url,
+                "expected_sha384": expected_sha384,
+                "status": lora_status,
+                "verified": lora_sha384 == expected_sha384,
+            },
+            "core3_gate_probe": {
+                "svc": probe_turn["proposal"]["svc"],
+                "allowed": probe_turn["verdict"]["allowed"],
+                "gate_elapsed_us": round(float(probe_turn["gate_elapsed_us"]), 3),
+                "c99_lockstep_divergences": int((exec_probe or {}).get("c99_lockstep", {}).get("cumulative_divergences", 0)),
+            },
+            "next_commands": [
+                "ollama pull qwen2.5:0.5b",
+                "gem-dashboard os-llm --live --repl",
+                "gem-dashboard repro-bicameral --profile ci",
+                "bash scripts/setup_intel_silicon.sh --check",
+            ],
+            "constitutional": {
+                "advisory_only": True,
+                "clinical_action_authorized": False,
+                "cure_claim": False,
+                "wet_lab_validation_required": True,
+                "sentience_claimed": False,
+                "zoe_clone_claimed": False,
+                "l5_agi_qualified": False,
+            },
+        }
+        if args.json:
+            print(json.dumps(summary, indent=2))
+        else:
+            print("GEM v2.7.0 Bicameral OS Quickstart (Advisory Research Runtime)")
+            print(f"  Host   : {summary['platform']['system']} {summary['platform']['machine']} | Python {summary['platform']['python']}")
+            print(f"  LoRA   : {hf_repo}/{hf_file} -> {lora_status} (SHA-384 verified={summary['hf_lora']['verified']})")
+            print(
+                f"  Core-3 : svc={summary['core3_gate_probe']['svc']} allowed={summary['core3_gate_probe']['allowed']} "
+                f"latency={summary['core3_gate_probe']['gate_elapsed_us']} us "
+                f"C99_div={summary['core3_gate_probe']['c99_lockstep_divergences']}"
+            )
+            print("  Next   : gem-dashboard os-llm --live --repl")
+        return 0 if summary["ok"] else 1
 
     backend = args.backend or ("adaptive-cascade" if args.live else "dry-heuristic")
     sess_dir = args.session or os.environ.get("GEM_SESSION")

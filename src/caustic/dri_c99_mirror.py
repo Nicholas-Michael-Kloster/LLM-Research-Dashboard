@@ -888,3 +888,14 @@ class DriC99LockstepMirror:
             "cumulative_divergences": self.cumulative_divergences,
             "shared_lib_sha256": self.shared_lib_sha256[:16],
         }
+
+    def verify_flexos_net_v86_lockstep(
+        self,
+        *,
+        ops: int = 1000,
+        seed: int = 20261227,
+    ) -> dict[str, Any]:
+        """Run C99 `dri_flexos_net_v86.c` lockstep against `FlexOSNetV86Engine`."""
+        from .flexos_pillars_11_12 import verify_flexos_net_v86_c99_lockstep
+
+        return verify_flexos_net_v86_c99_lockstep(ops=ops, seed=seed)

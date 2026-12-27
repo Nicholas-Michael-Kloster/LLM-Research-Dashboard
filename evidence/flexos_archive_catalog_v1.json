@@ -1,0 +1,2003 @@
+{
+  "contract": "gem-flexos-archive-catalog/v1.0",
+  "generated_utc": "2026-12-27T20:50:18Z",
+  "archive_root": "/media/cowboy/research/GEM/DigitalResearch/FlexOS",
+  "read_only_verified": true,
+  "source_invariance_ok": true,
+  "summary": {
+    "master_zip_count": 5,
+    "master_zip_total_bytes": 26733982,
+    "nested_zip_count": 34,
+    "imd_count": 23,
+    "imd_boot_sig_55aa_count": 20,
+    "imd_boot_sig_0000_count": 3,
+    "pdf_count": 44,
+    "pdf_total_pages": 4186,
+    "pdf_total_bytes": 145460645
+  },
+  "master_zips": [
+    {
+      "filename": "FlexOS_286_1.31_198704.zip",
+      "size_bytes": 4274395,
+      "sha256": "689e3e0c5d32724f62c793dc57a3a44385089571dc53fe465b8672425e90811b",
+      "member_count": 18,
+      "imd_count": 2,
+      "nested_zip_count": 7
+    },
+    {
+      "filename": "FlexOS_286_1.3_Dev_Kit.zip",
+      "size_bytes": 4822211,
+      "sha256": "dca47d72567339f6f787f0aea32ae89e58180e080bc6f2200090b98dbae8f1a9",
+      "member_count": 21,
+      "imd_count": 6,
+      "nested_zip_count": 6
+    },
+    {
+      "filename": "FlexOS_286_1.42_Dev_Kit.zip",
+      "size_bytes": 6655770,
+      "sha256": "5b57088996850db08b573def752e534050f31f6026e82aca9b6983dee4e11ae3",
+      "member_count": 37,
+      "imd_count": 8,
+      "nested_zip_count": 7
+    },
+    {
+      "filename": "FlexOS_386_1.4_beta.zip",
+      "size_bytes": 6770710,
+      "sha256": "ee137db09c21a81c59305a4c12a61c5bab66a685ce69d3485957cb97549c8112",
+      "member_count": 56,
+      "imd_count": 4,
+      "nested_zip_count": 11
+    },
+    {
+      "filename": "HiC_FlexOS_286_1.3.zip",
+      "size_bytes": 4210896,
+      "sha256": "a0a76b7700ba013744eabd92cfc00a2d2b2be85d83ee660110f0cecee26bec1b",
+      "member_count": 10,
+      "imd_count": 3,
+      "nested_zip_count": 3
+    }
+  ],
+  "imd_images": [
+    {
+      "master_zip": "FlexOS_286_1.31_198704.zip",
+      "member_path": "FlexOS_286_1.31_198704/131DEV1.IMD",
+      "compressed_size_bytes": 429772,
+      "imd_size_bytes": 996304,
+      "imd_sha256": "ab66c795438efb7989d4435c8e78a312ee06b73448c7bdef506ff0272ec5e5a8",
+      "raw_sha256": "d48d72554760c9e78f6c6555a8f976b389b2c716d7330fcc60ab698a421214d5",
+      "geometry": {
+        "cylinders": 80,
+        "heads": 2,
+        "sectors_per_track": 15,
+        "sector_bytes": 512,
+        "raw_bytes": 1228800,
+        "pc_profile": "1.2MB_5.25_HD_15SEC",
+        "pc_bios_bootable": true
+      },
+      "oem_id": "FLEX286 ",
+      "boot_sig_hex": "55aa",
+      "requires_ephemeral_55aa": false,
+      "fat12_root": {
+        "valid_bpb": true,
+        "volume_label": "DEV_KIT_#1\u0000",
+        "entry_count": 9,
+        "entries": [
+          {
+            "name": "BLOAD286.IMG",
+            "is_dir": false,
+            "size_bytes": 2048
+          },
+          {
+            "name": "FLEX286.SYS",
+            "is_dir": false,
+            "size_bytes": 298672
+          },
+          {
+            "name": "COMMAND.286",
+            "is_dir": false,
+            "size_bytes": 67536
+          },
+          {
+            "name": "CONFIG.BAT",
+            "is_dir": false,
+            "size_bytes": 2594
+          },
+          {
+            "name": "AUTOEXEC.BAT",
+            "is_dir": false,
+            "size_bytes": 61
+          },
+          {
+            "name": "BIN",
+            "is_dir": true,
+            "size_bytes": 0
+          },
+          {
+            "name": "DRIVERS",
+            "is_dir": true,
+            "size_bytes": 0
+          },
+          {
+            "name": "INSTALL1.BAT",
+            "is_dir": false,
+            "size_bytes": 1754
+          },
+          {
+            "name": "README.1",
+            "is_dir": false,
+            "size_bytes": 7577
+          }
+        ]
+      },
+      "role": "bootable_flexos_286"
+    },
+    {
+      "master_zip": "FlexOS_286_1.31_198704.zip",
+      "member_path": "FlexOS_286_1.31_198704/BOOT.IMD",
+      "compressed_size_bytes": 430995,
+      "imd_size_bytes": 1020314,
+      "imd_sha256": "d4dc6052423a8abf3d831ba38833a86c43787ff9035a5a9f66f886692d1ba4ae",
+      "raw_sha256": "a3270c51c0423cc5432e9c80aaf21bbcd585187ba731c4e435d57ad199221cf5",
+      "geometry": {
+        "cylinders": 80,
+        "heads": 2,
+        "sectors_per_track": 15,
+        "sector_bytes": 512,
+        "raw_bytes": 1228800,
+        "pc_profile": "1.2MB_5.25_HD_15SEC",
+        "pc_bios_bootable": true
+      },
+      "oem_id": "FLEX286 ",
+      "boot_sig_hex": "55aa",
+      "requires_ephemeral_55aa": false,
+      "fat12_root": {
+        "valid_bpb": true,
+        "volume_label": "DEV_KIT_#1\u0000",
+        "entry_count": 16,
+        "entries": [
+          {
+            "name": "BLOAD286.IMG",
+            "is_dir": false,
+            "size_bytes": 2048
+          },
+          {
+            "name": "FLEX286.SYS",
+            "is_dir": false,
+            "size_bytes": 298672
+          },
+          {
+            "name": "COMMAND.286",
+            "is_dir": false,
+            "size_bytes": 67536
+          },
+          {
+            "name": "CONFIG.ORG",
+            "is_dir": false,
+            "size_bytes": 2631
+          },
+          {
+            "name": "AUTOEXEC.BAK",
+            "is_dir": false,
+            "size_bytes": 61
+          },
+          {
+            "name": "BIN",
+            "is_dir": true,
+            "size_bytes": 0
+          },
+          {
+            "name": "DRIVERS",
+            "is_dir": true,
+            "size_bytes": 0
+          },
+          {
+            "name": "INSTALL1.BAT",
+            "is_dir": false,
+            "size_bytes": 1754
+          },
+          {
+            "name": "README.1",
+            "is_dir": false,
+            "size_bytes": 7577
+          },
+          {
+            "name": "CONFIG.386",
+            "is_dir": false,
+            "size_bytes": 3441
+          },
+          {
+            "name": "AUTOEXEC.BAT",
+            "is_dir": false,
+            "size_bytes": 61
+          },
+          {
+            "name": "CONFIG.BAT",
+            "is_dir": false,
+            "size_bytes": 3490
+          },
+          {
+            "name": "CONFIG.BAK",
+            "is_dir": false,
+            "size_bytes": 3441
+          },
+          {
+            "name": "CONFIGFD.BAK",
+            "is_dir": false,
+            "size_bytes": 3489
+          },
+          {
+            "name": "CONFIGHD.BAT",
+            "is_dir": false,
+            "size_bytes": 3441
+          },
+          {
+            "name": "CONFIGFD.BAT",
+            "is_dir": false,
+            "size_bytes": 3490
+          }
+        ]
+      },
+      "role": "bootable_flexos_286"
+    },
+    {
+      "master_zip": "FlexOS_286_1.3_Dev_Kit.zip",
+      "member_path": "FlexOS_286_1.3_Dev_Kit/1.3_DRV.IMD",
+      "compressed_size_bytes": 338966,
+      "imd_size_bytes": 865490,
+      "imd_sha256": "6d5de78e5fe18566bd8d6965e90a5ee9c4d0238af7d050b6ca10274517fd11aa",
+      "raw_sha256": "486c5e5ea22b45b76c81e7f8eacbf80145e64243cc963c77c8b8823b5cd8605b",
+      "geometry": {
+        "cylinders": 80,
+        "heads": 2,
+        "sectors_per_track": 15,
+        "sector_bytes": 512,
+        "raw_bytes": 1228800,
+        "pc_profile": "1.2MB_5.25_HD_15SEC",
+        "pc_bios_bootable": true
+      },
+      "oem_id": "FLEX286 ",
+      "boot_sig_hex": "55aa",
+      "requires_ephemeral_55aa": false,
+      "fat12_root": {
+        "valid_bpb": true,
+        "volume_label": "SUPLMENT\u0000\u0000\u0000",
+        "entry_count": 8,
+        "entries": [
+          {
+            "name": "SYS_OBJS",
+            "is_dir": true,
+            "size_bytes": 0
+          },
+          {
+            "name": "SYS_LIBS",
+            "is_dir": true,
+            "size_bytes": 0
+          },
+          {
+            "name": "CNFG_SRC",
+            "is_dir": true,
+            "size_bytes": 0
+          },
+          {
+            "name": "HDRV_SRC",
+            "is_dir": true,
+            "size_bytes": 0
+          },
+          {
+            "name": "RDRV_SRC",
+            "is_dir": true,
+            "size_bytes": 0
+          },
+          {
+            "name": "PDRV_SRC",
+            "is_dir": true,
+            "size_bytes": 0
+          },
+          {
+            "name": "SDRV_SRC",
+            "is_dir": true,
+            "size_bytes": 0
+          },
+          {
+            "name": "TOOLS",
+            "is_dir": true,
+            "size_bytes": 0
+          }
+        ]
+      },
+      "role": "driver_source_kit"
+    },
+    {
+      "master_zip": "FlexOS_286_1.3_Dev_Kit.zip",
+      "member_path": "FlexOS_286_1.3_Dev_Kit/1.3_KIT1.IMD",
+      "compressed_size_bytes": 436937,
+      "imd_size_bytes": 1058648,
+      "imd_sha256": "6ead24c166c77e572c7249a7427eba2165c48597c1935bb24d81a620652ab540",
+      "raw_sha256": "b209ded2986fa54591e7e9c1b742bcb5a9cd581bee58c6841f58732f9a359f5b",
+      "geometry": {
+        "cylinders": 80,
+        "heads": 2,
+        "sectors_per_track": 15,
+        "sector_bytes": 512,
+        "raw_bytes": 1228800,
+        "pc_profile": "1.2MB_5.25_HD_15SEC",
+        "pc_bios_bootable": true
+      },
+      "oem_id": "FLEX286 ",
+      "boot_sig_hex": "55aa",
+      "requires_ephemeral_55aa": false,
+      "fat12_root": {
+        "valid_bpb": true,
+        "volume_label": "DEV_KIT_#1\u0000",
+        "entry_count": 7,
+        "entries": [
+          {
+            "name": "BLOAD286.IMG",
+            "is_dir": false,
+            "size_bytes": 2048
+          },
+          {
+            "name": "FLEX286.SYS",
+            "is_dir": false,
+            "size_bytes": 297328
+          },
+          {
+            "name": "COMMAND.286",
+            "is_dir": false,
+            "size_bytes": 68816
+          },
+          {
+            "name": "CONFIG.BAT",
+            "is_dir": false,
+            "size_bytes": 2370
+          },
+          {
+            "name": "BIN",
+            "is_dir": true,
+            "size_bytes": 0
+          },
+          {
+            "name": "DRIVERS",
+            "is_dir": true,
+            "size_bytes": 0
+          },
+          {
+            "name": "AUTOEXEC.BAT",
+            "is_dir": false,
+            "size_bytes": 74
+          }
+        ]
+      },
+      "role": "bootable_flexos_286"
+    },
+    {
+      "master_zip": "FlexOS_286_1.3_Dev_Kit.zip",
+      "member_path": "FlexOS_286_1.3_Dev_Kit/1.3_KIT2.IMD",
+      "compressed_size_bytes": 417713,
+      "imd_size_bytes": 1098506,
+      "imd_sha256": "2ed1c5a41dbe5ec823d275d8505db9960af3655a3a888ddfe61af64a92c0e077",
+      "raw_sha256": "9aa0717a5846815736d92092605418ae985e84626f3b342bc86d6118393db18c",
+      "geometry": {
+        "cylinders": 80,
+        "heads": 2,
+        "sectors_per_track": 15,
+        "sector_bytes": 512,
+        "raw_bytes": 1228800,
+        "pc_profile": "1.2MB_5.25_HD_15SEC",
+        "pc_bios_bootable": true
+      },
+      "oem_id": "FLEX286 ",
+      "boot_sig_hex": "55aa",
+      "requires_ephemeral_55aa": false,
+      "fat12_root": {
+        "valid_bpb": true,
+        "volume_label": "DEV_KIT_#2\u0000",
+        "entry_count": 5,
+        "entries": [
+          {
+            "name": "HD_SYS",
+            "is_dir": true,
+            "size_bytes": 0
+          },
+          {
+            "name": "VDI_DRVS",
+            "is_dir": true,
+            "size_bytes": 0
+          },
+          {
+            "name": "VDI_LIBS",
+            "is_dir": true,
+            "size_bytes": 0
+          },
+          {
+            "name": "VDI_SMPL",
+            "is_dir": true,
+            "size_bytes": 0
+          },
+          {
+            "name": "FNTS",
+            "is_dir": true,
+            "size_bytes": 0
+          }
+        ]
+      },
+      "role": "gem_vdi_drivers_and_fonts"
+    },
+    {
+      "master_zip": "FlexOS_286_1.3_Dev_Kit.zip",
+      "member_path": "FlexOS_286_1.3_Dev_Kit/1.3_KIT3.IMD",
+      "compressed_size_bytes": 291939,
+      "imd_size_bytes": 677442,
+      "imd_sha256": "dd01aed9f868a56b016778e3cd6d07fcc792ba4e2ca9923920e405b82ba4f0af",
+      "raw_sha256": "8b9aa571f8096836d2990c11647a0954ef88c9eb8246518a813d91e012a0bb1c",
+      "geometry": {
+        "cylinders": 80,
+        "heads": 2,
+        "sectors_per_track": 15,
+        "sector_bytes": 512,
+        "raw_bytes": 1228800,
+        "pc_profile": "1.2MB_5.25_HD_15SEC",
+        "pc_bios_bootable": true
+      },
+      "oem_id": "FLEX286 ",
+      "boot_sig_hex": "55aa",
+      "requires_ephemeral_55aa": false,
+      "fat12_root": {
+        "valid_bpb": true,
+        "volume_label": "",
+        "entry_count": 2,
+        "entries": [
+          {
+            "name": "UNIX_286",
+            "is_dir": true,
+            "size_bytes": 0
+          },
+          {
+            "name": "TOOLS",
+            "is_dir": true,
+            "size_bytes": 0
+          }
+        ]
+      },
+      "role": "programming_tools_and_utilities"
+    },
+    {
+      "master_zip": "FlexOS_286_1.3_Dev_Kit.zip",
+      "member_path": "FlexOS_286_1.3_Dev_Kit/1.3_UPD1.IMD",
+      "compressed_size_bytes": 412124,
+      "imd_size_bytes": 1127633,
+      "imd_sha256": "02aa4b4dc09957f6fa53ac9e8ccff2d68f3bc418b40754d7b5a1d73aacba943c",
+      "raw_sha256": "05e52c794ae3e07a938789f4a0980e40ee23ab6fe06c83d034a9fee9c3ef24ac",
+      "geometry": {
+        "cylinders": 80,
+        "heads": 2,
+        "sectors_per_track": 15,
+        "sector_bytes": 512,
+        "raw_bytes": 1228800,
+        "pc_profile": "1.2MB_5.25_HD_15SEC",
+        "pc_bios_bootable": true
+      },
+      "oem_id": "FLEX286 ",
+      "boot_sig_hex": "55aa",
+      "requires_ephemeral_55aa": false,
+      "fat12_root": {
+        "valid_bpb": true,
+        "volume_label": "SUP_UPD1\u0000\u0000\u0000",
+        "entry_count": 9,
+        "entries": [
+          {
+            "name": "SYS_OBJS",
+            "is_dir": true,
+            "size_bytes": 0
+          },
+          {
+            "name": "SYS_LIBS",
+            "is_dir": true,
+            "size_bytes": 0
+          },
+          {
+            "name": "FDRV_SRC",
+            "is_dir": true,
+            "size_bytes": 0
+          },
+          {
+            "name": "CNFG_SRC",
+            "is_dir": true,
+            "size_bytes": 0
+          },
+          {
+            "name": "HDRV_SRC",
+            "is_dir": true,
+            "size_bytes": 0
+          },
+          {
+            "name": "RDRV_SRC",
+            "is_dir": true,
+            "size_bytes": 0
+          },
+          {
+            "name": "PDRV_SRC",
+            "is_dir": true,
+            "size_bytes": 0
+          },
+          {
+            "name": "SDRV_SRC",
+            "is_dir": true,
+            "size_bytes": 0
+          },
+          {
+            "name": "TOOLS",
+            "is_dir": true,
+            "size_bytes": 0
+          }
+        ]
+      },
+      "role": "driver_source_kit"
+    },
+    {
+      "master_zip": "FlexOS_286_1.3_Dev_Kit.zip",
+      "member_path": "FlexOS_286_1.3_Dev_Kit/1.3_UPD2.IMD",
+      "compressed_size_bytes": 53235,
+      "imd_size_bytes": 189618,
+      "imd_sha256": "54ff6bc98cb7c61d318e433487d7e90814568bcb5757df73f0218a0286919ded",
+      "raw_sha256": "849acf5e0afbe3d74a4a2508b2e13c79c9526e17479d78b3bad411522f33bd8e",
+      "geometry": {
+        "cylinders": 40,
+        "heads": 2,
+        "sectors_per_track": 9,
+        "sector_bytes": 512,
+        "raw_bytes": 368640,
+        "pc_profile": "360KB_5.25_DS_9SEC",
+        "pc_bios_bootable": true
+      },
+      "oem_id": "FLEX286 ",
+      "boot_sig_hex": "55aa",
+      "requires_ephemeral_55aa": false,
+      "fat12_root": {
+        "valid_bpb": true,
+        "volume_label": "SUP_UPD2\u0000\u0000\u0000",
+        "entry_count": 1,
+        "entries": [
+          {
+            "name": "CONS_SRC",
+            "is_dir": true,
+            "size_bytes": 0
+          }
+        ]
+      },
+      "role": "driver_source_kit"
+    },
+    {
+      "master_zip": "FlexOS_286_1.42_Dev_Kit.zip",
+      "member_path": "FlexOS_286_1.42_Dev_Kit/PTK1.IMD",
+      "compressed_size_bytes": 413688,
+      "imd_size_bytes": 1011636,
+      "imd_sha256": "2fe21a439edb1971c605ab2a90808ec09d2138e2d8c36651fb3b68ec38909def",
+      "raw_sha256": "49b815f913fce728c02cc22f85e0d8c393eb67eb6de4902ad07ff2a1baaefd50",
+      "geometry": {
+        "cylinders": 80,
+        "heads": 2,
+        "sectors_per_track": 15,
+        "sector_bytes": 512,
+        "raw_bytes": 1228800,
+        "pc_profile": "1.2MB_5.25_HD_15SEC",
+        "pc_bios_bootable": true
+      },
+      "oem_id": "FLEX286 ",
+      "boot_sig_hex": "55aa",
+      "requires_ephemeral_55aa": false,
+      "fat12_root": {
+        "valid_bpb": true,
+        "volume_label": "PTK-1\u0000\u0000\u0000\u0000\u0000\u0000",
+        "entry_count": 9,
+        "entries": [
+          {
+            "name": "BOOTLOAD.IMG",
+            "is_dir": false,
+            "size_bytes": 2048
+          },
+          {
+            "name": "FLEXOS.SYS",
+            "is_dir": false,
+            "size_bytes": 311216
+          },
+          {
+            "name": "COMMAND.286",
+            "is_dir": false,
+            "size_bytes": 74064
+          },
+          {
+            "name": "CONFIG.BAT",
+            "is_dir": false,
+            "size_bytes": 14056
+          },
+          {
+            "name": "BIN",
+            "is_dir": true,
+            "size_bytes": 0
+          },
+          {
+            "name": "DRIVERS",
+            "is_dir": true,
+            "size_bytes": 0
+          },
+          {
+            "name": "README.PTK",
+            "is_dir": false,
+            "size_bytes": 7610
+          },
+          {
+            "name": "INSTALL.BAT",
+            "is_dir": false,
+            "size_bytes": 1292
+          },
+          {
+            "name": "COPYPTK.BAT",
+            "is_dir": false,
+            "size_bytes": 3779
+          }
+        ]
+      },
+      "role": "bootable_flexos_286"
+    },
+    {
+      "master_zip": "FlexOS_286_1.42_Dev_Kit.zip",
+      "member_path": "FlexOS_286_1.42_Dev_Kit/PTK2.IMD",
+      "compressed_size_bytes": 428956,
+      "imd_size_bytes": 980976,
+      "imd_sha256": "4d07e94b90200797a6f5539a05ca0bbe5bc15c3f955751366ea373e7c29c507f",
+      "raw_sha256": "823471d35878a5463dec8f3bda7e48618780526e6c7185115226c4c6dea7a24f",
+      "geometry": {
+        "cylinders": 80,
+        "heads": 2,
+        "sectors_per_track": 15,
+        "sector_bytes": 512,
+        "raw_bytes": 1228800,
+        "pc_profile": "1.2MB_5.25_HD_15SEC",
+        "pc_bios_bootable": true
+      },
+      "oem_id": "FLEX286 ",
+      "boot_sig_hex": "55aa",
+      "requires_ephemeral_55aa": false,
+      "fat12_root": {
+        "valid_bpb": true,
+        "volume_label": "PTK-2\u0000\u0000\u0000\u0000\u0000\u0000",
+        "entry_count": 3,
+        "entries": [
+          {
+            "name": "BIN",
+            "is_dir": true,
+            "size_bytes": 0
+          },
+          {
+            "name": "TOOLS",
+            "is_dir": true,
+            "size_bytes": 0
+          },
+          {
+            "name": "UNIX_UTL",
+            "is_dir": true,
+            "size_bytes": 0
+          }
+        ]
+      },
+      "role": "programming_tools_and_utilities"
+    },
+    {
+      "master_zip": "FlexOS_286_1.42_Dev_Kit.zip",
+      "member_path": "FlexOS_286_1.42_Dev_Kit/PTK3.IMD",
+      "compressed_size_bytes": 335771,
+      "imd_size_bytes": 817967,
+      "imd_sha256": "a8d947401889a53c7790975a2df328c16c2c333309b15e6280d81993add8f80e",
+      "raw_sha256": "c890f09d27e9eb1b925db2547336d16796179c2d22fbdbe16469d3866c05a452",
+      "geometry": {
+        "cylinders": 80,
+        "heads": 2,
+        "sectors_per_track": 15,
+        "sector_bytes": 512,
+        "raw_bytes": 1228800,
+        "pc_profile": "1.2MB_5.25_HD_15SEC",
+        "pc_bios_bootable": true
+      },
+      "oem_id": "FLEX286 ",
+      "boot_sig_hex": "55aa",
+      "requires_ephemeral_55aa": false,
+      "fat12_root": {
+        "valid_bpb": true,
+        "volume_label": "PTK-3\u0000\u0000\u0000\u0000\u0000\u0000",
+        "entry_count": 5,
+        "entries": [
+          {
+            "name": "HD_SYS",
+            "is_dir": true,
+            "size_bytes": 0
+          },
+          {
+            "name": "VDI_DRVS",
+            "is_dir": true,
+            "size_bytes": 0
+          },
+          {
+            "name": "VDI_LIB",
+            "is_dir": true,
+            "size_bytes": 0
+          },
+          {
+            "name": "VDI_SMPL",
+            "is_dir": true,
+            "size_bytes": 0
+          },
+          {
+            "name": "FNTS",
+            "is_dir": true,
+            "size_bytes": 0
+          }
+        ]
+      },
+      "role": "gem_vdi_drivers_and_fonts"
+    },
+    {
+      "master_zip": "FlexOS_286_1.42_Dev_Kit.zip",
+      "member_path": "FlexOS_286_1.42_Dev_Kit/SBK1.IMD",
+      "compressed_size_bytes": 321707,
+      "imd_size_bytes": 1227789,
+      "imd_sha256": "75833cc0ba122689b56f7d4f52f27f67d4a49374ec314b62f1309eda2e79abfa",
+      "raw_sha256": "834b9792183e3480813aff3a01325aa508ed684938a1256a141994bab8557bf1",
+      "geometry": {
+        "cylinders": 80,
+        "heads": 2,
+        "sectors_per_track": 15,
+        "sector_bytes": 512,
+        "raw_bytes": 1228800,
+        "pc_profile": "1.2MB_5.25_HD_15SEC",
+        "pc_bios_bootable": true
+      },
+      "oem_id": "FLEX286 ",
+      "boot_sig_hex": "55aa",
+      "requires_ephemeral_55aa": false,
+      "fat12_root": {
+        "valid_bpb": true,
+        "volume_label": "SBK-1\u0000\u0000\u0000\u0000\u0000\u0000",
+        "entry_count": 11,
+        "entries": [
+          {
+            "name": "CNFG_SRC",
+            "is_dir": true,
+            "size_bytes": 0
+          },
+          {
+            "name": "FDRV_SRC",
+            "is_dir": true,
+            "size_bytes": 0
+          },
+          {
+            "name": "HDRV_SRC",
+            "is_dir": true,
+            "size_bytes": 0
+          },
+          {
+            "name": "MDRV_SRC",
+            "is_dir": true,
+            "size_bytes": 0
+          },
+          {
+            "name": "PDRV_SRC",
+            "is_dir": true,
+            "size_bytes": 0
+          },
+          {
+            "name": "RDRV_SRC",
+            "is_dir": true,
+            "size_bytes": 0
+          },
+          {
+            "name": "RNET_SRC",
+            "is_dir": true,
+            "size_bytes": 0
+          },
+          {
+            "name": "SDRV_SRC",
+            "is_dir": true,
+            "size_bytes": 0
+          },
+          {
+            "name": "README.SBK",
+            "is_dir": false,
+            "size_bytes": 14284
+          },
+          {
+            "name": "INSTALL.BAT",
+            "is_dir": false,
+            "size_bytes": 1038
+          },
+          {
+            "name": "COPYSBK.BAT",
+            "is_dir": false,
+            "size_bytes": 3652
+          }
+        ]
+      },
+      "role": "driver_source_kit"
+    },
+    {
+      "master_zip": "FlexOS_286_1.42_Dev_Kit.zip",
+      "member_path": "FlexOS_286_1.42_Dev_Kit/SBK2.IMD",
+      "compressed_size_bytes": 293755,
+      "imd_size_bytes": 1177711,
+      "imd_sha256": "b268cafbbef570b92e64c9870b87c5dbfabff640672dd1f3e1d15cd72518a891",
+      "raw_sha256": "ec3753b6c4bd81817866acf10476aeb11f8a1748a481a6148c47345d57fe59f1",
+      "geometry": {
+        "cylinders": 80,
+        "heads": 2,
+        "sectors_per_track": 15,
+        "sector_bytes": 512,
+        "raw_bytes": 1228800,
+        "pc_profile": "1.2MB_5.25_HD_15SEC",
+        "pc_bios_bootable": true
+      },
+      "oem_id": "FLEX286 ",
+      "boot_sig_hex": "55aa",
+      "requires_ephemeral_55aa": false,
+      "fat12_root": {
+        "valid_bpb": true,
+        "volume_label": "SBK-2\u0000\u0000\u0000\u0000\u0000\u0000",
+        "entry_count": 5,
+        "entries": [
+          {
+            "name": "FIX.286",
+            "is_dir": false,
+            "size_bytes": 88560
+          },
+          {
+            "name": "UTL_SRC",
+            "is_dir": true,
+            "size_bytes": 0
+          },
+          {
+            "name": "SPL_SRC",
+            "is_dir": true,
+            "size_bytes": 0
+          },
+          {
+            "name": "UTL_LIBS",
+            "is_dir": true,
+            "size_bytes": 0
+          },
+          {
+            "name": "CCMSGS",
+            "is_dir": true,
+            "size_bytes": 0
+          }
+        ]
+      },
+      "role": "system_builder_libraries_and_utils"
+    },
+    {
+      "master_zip": "FlexOS_286_1.42_Dev_Kit.zip",
+      "member_path": "FlexOS_286_1.42_Dev_Kit/SBK3.IMD",
+      "compressed_size_bytes": 640505,
+      "imd_size_bytes": 1225745,
+      "imd_sha256": "c5c2333e1ced6a1a7b8be5beb72290d77402b11c9349077717118a426b7657c9",
+      "raw_sha256": "c9326c1cb8fc43a25bb755756da5ad6912c5e6cafcc975828da3b51db9cab2bb",
+      "geometry": {
+        "cylinders": 80,
+        "heads": 2,
+        "sectors_per_track": 15,
+        "sector_bytes": 512,
+        "raw_bytes": 1228800,
+        "pc_profile": "1.2MB_5.25_HD_15SEC",
+        "pc_bios_bootable": true
+      },
+      "oem_id": "FLEX286 ",
+      "boot_sig_hex": "55aa",
+      "requires_ephemeral_55aa": false,
+      "fat12_root": {
+        "valid_bpb": true,
+        "volume_label": "SBK-3\u0000\u0000\u0000\u0000\u0000\u0000",
+        "entry_count": 3,
+        "entries": [
+          {
+            "name": "SYS_LIBS",
+            "is_dir": true,
+            "size_bytes": 0
+          },
+          {
+            "name": "SYS_OBJS",
+            "is_dir": true,
+            "size_bytes": 0
+          },
+          {
+            "name": "UTL_OBJS",
+            "is_dir": true,
+            "size_bytes": 0
+          }
+        ]
+      },
+      "role": "system_builder_libraries_and_utils"
+    },
+    {
+      "master_zip": "FlexOS_286_1.42_Dev_Kit.zip",
+      "member_path": "FlexOS_286_1.42_Dev_Kit/SBK4.IMD",
+      "compressed_size_bytes": 89113,
+      "imd_size_bytes": 178706,
+      "imd_sha256": "ab08ba2ff2e4a3e926ef99e9eadb30f17955b4d6a1378c2af4960ad81d8ba518",
+      "raw_sha256": "4760818ff8ead240b9b8c555151dbe132e3422a8f77012ff3166c81ddf4ae32b",
+      "geometry": {
+        "cylinders": 80,
+        "heads": 2,
+        "sectors_per_track": 15,
+        "sector_bytes": 512,
+        "raw_bytes": 1228800,
+        "pc_profile": "1.2MB_5.25_HD_15SEC",
+        "pc_bios_bootable": true
+      },
+      "oem_id": "FLEX286 ",
+      "boot_sig_hex": "55aa",
+      "requires_ephemeral_55aa": false,
+      "fat12_root": {
+        "valid_bpb": true,
+        "volume_label": "SBK-4\u0000\u0000\u0000\u0000\u0000\u0000",
+        "entry_count": 1,
+        "entries": [
+          {
+            "name": "DAELIB.L86",
+            "is_dir": false,
+            "size_bytes": 54016
+          }
+        ]
+      },
+      "role": "system_builder_libraries_and_utils"
+    },
+    {
+      "master_zip": "FlexOS_286_1.42_Dev_Kit.zip",
+      "member_path": "FlexOS_286_1.42_Dev_Kit/SBK5.IMD",
+      "compressed_size_bytes": 424906,
+      "imd_size_bytes": 816434,
+      "imd_sha256": "921a54ed30a20e65837b04f2fafb57f58a1d702918cc99e2dcfa2efd73bb587e",
+      "raw_sha256": "d5d5578a7a92759018714edf67c31e781399623941e045abeac73498e5163dc7",
+      "geometry": {
+        "cylinders": 80,
+        "heads": 2,
+        "sectors_per_track": 15,
+        "sector_bytes": 512,
+        "raw_bytes": 1228800,
+        "pc_profile": "1.2MB_5.25_HD_15SEC",
+        "pc_bios_bootable": true
+      },
+      "oem_id": "DRI 5.0 ",
+      "boot_sig_hex": "0000",
+      "requires_ephemeral_55aa": true,
+      "fat12_root": {
+        "valid_bpb": true,
+        "volume_label": "SBK-5\u0000\u0000\u0000\u0000\u0000\u0000",
+        "entry_count": 12,
+        "entries": [
+          {
+            "name": "FLEXDBUG",
+            "is_dir": false,
+            "size_bytes": 76672
+          },
+          {
+            "name": "COMMAND.COM",
+            "is_dir": false,
+            "size_bytes": 26496
+          },
+          {
+            "name": "SIDTOOLS.SYM",
+            "is_dir": false,
+            "size_bytes": 128
+          },
+          {
+            "name": "LD286.CMD",
+            "is_dir": false,
+            "size_bytes": 55296
+          },
+          {
+            "name": "FLEX286.CMD",
+            "is_dir": false,
+            "size_bytes": 273664
+          },
+          {
+            "name": "AUTOEXEC.BAT",
+            "is_dir": false,
+            "size_bytes": 202
+          },
+          {
+            "name": "FLEX286.SYM",
+            "is_dir": false,
+            "size_bytes": 31894
+          },
+          {
+            "name": "SIDTOOLS.CMD",
+            "is_dir": false,
+            "size_bytes": 768
+          },
+          {
+            "name": "DEBUG.DOC",
+            "is_dir": false,
+            "size_bytes": 4864
+          },
+          {
+            "name": "SASID286.CMD",
+            "is_dir": false,
+            "size_bytes": 64000
+          },
+          {
+            "name": "SIDTOOLS.OBJ",
+            "is_dir": false,
+            "size_bytes": 512
+          },
+          {
+            "name": "SIDTOOLS.A86",
+            "is_dir": false,
+            "size_bytes": 7272
+          }
+        ]
+      },
+      "role": "debug_boot_sasid286"
+    },
+    {
+      "master_zip": "FlexOS_386_1.4_beta.zip",
+      "member_path": "FlexOS_386_1.4_beta/PTK_198709/386PT1.IMD",
+      "compressed_size_bytes": 419710,
+      "imd_size_bytes": 1065802,
+      "imd_sha256": "f9f17f0b8fbfbba6aaac715ea0f912c3d45d031ebf484343045f1138c1a1784c",
+      "raw_sha256": "c1a597f0c6dcc4a6a72b89a5113b20c034959dbb7786c2966a5cc9aa19b34f87",
+      "geometry": {
+        "cylinders": 80,
+        "heads": 2,
+        "sectors_per_track": 15,
+        "sector_bytes": 512,
+        "raw_bytes": 1228800,
+        "pc_profile": "1.2MB_5.25_HD_15SEC",
+        "pc_bios_bootable": true
+      },
+      "oem_id": "FLEX286 ",
+      "boot_sig_hex": "55aa",
+      "requires_ephemeral_55aa": false,
+      "fat12_root": {
+        "valid_bpb": true,
+        "volume_label": "PRGR_KIT_#1",
+        "entry_count": 8,
+        "entries": [
+          {
+            "name": "BOOTLOAD.IMG",
+            "is_dir": false,
+            "size_bytes": 2048
+          },
+          {
+            "name": "FLEXOS.SYS",
+            "is_dir": false,
+            "size_bytes": 322112
+          },
+          {
+            "name": "COMMAND.286",
+            "is_dir": false,
+            "size_bytes": 70992
+          },
+          {
+            "name": "CONFIG.BAT",
+            "is_dir": false,
+            "size_bytes": 2505
+          },
+          {
+            "name": "BIN",
+            "is_dir": true,
+            "size_bytes": 0
+          },
+          {
+            "name": "DRIVERS",
+            "is_dir": true,
+            "size_bytes": 0
+          },
+          {
+            "name": "INSTALL1.BAT",
+            "is_dir": false,
+            "size_bytes": 1782
+          },
+          {
+            "name": "README.1",
+            "is_dir": false,
+            "size_bytes": 5867
+          }
+        ]
+      },
+      "role": "bootable_flexos_386"
+    },
+    {
+      "master_zip": "FlexOS_386_1.4_beta.zip",
+      "member_path": "FlexOS_386_1.4_beta/PTK_198804/386PTK1.IMD",
+      "compressed_size_bytes": 426281,
+      "imd_size_bytes": 1022878,
+      "imd_sha256": "7e397448150d612e8cdbe451a293b3ee6a3bd7b3a89a7370b321d07fda98cda6",
+      "raw_sha256": "8cc56b2f4cac3e39d474a453e6035ac72a6c006737aecf904701a0c32bdc91f0",
+      "geometry": {
+        "cylinders": 80,
+        "heads": 2,
+        "sectors_per_track": 15,
+        "sector_bytes": 512,
+        "raw_bytes": 1228800,
+        "pc_profile": "1.2MB_5.25_HD_15SEC",
+        "pc_bios_bootable": true
+      },
+      "oem_id": "FLEX286 ",
+      "boot_sig_hex": "55aa",
+      "requires_ephemeral_55aa": false,
+      "fat12_root": {
+        "valid_bpb": true,
+        "volume_label": "PTK-1\u0000\u0000\u0000\u0000\u0000\u0000",
+        "entry_count": 9,
+        "entries": [
+          {
+            "name": "BOOTLOAD.IMG",
+            "is_dir": false,
+            "size_bytes": 2048
+          },
+          {
+            "name": "FLEXOS.SYS",
+            "is_dir": false,
+            "size_bytes": 315072
+          },
+          {
+            "name": "COMMAND.286",
+            "is_dir": false,
+            "size_bytes": 74448
+          },
+          {
+            "name": "CONFIG.BAT",
+            "is_dir": false,
+            "size_bytes": 14250
+          },
+          {
+            "name": "BIN",
+            "is_dir": true,
+            "size_bytes": 0
+          },
+          {
+            "name": "DRIVERS",
+            "is_dir": true,
+            "size_bytes": 0
+          },
+          {
+            "name": "README.PTK",
+            "is_dir": false,
+            "size_bytes": 5935
+          },
+          {
+            "name": "INSTALL.BAT",
+            "is_dir": false,
+            "size_bytes": 1216
+          },
+          {
+            "name": "COPYPTK.BAT",
+            "is_dir": false,
+            "size_bytes": 3317
+          }
+        ]
+      },
+      "role": "bootable_flexos_386"
+    },
+    {
+      "master_zip": "FlexOS_386_1.4_beta.zip",
+      "member_path": "FlexOS_386_1.4_beta/SBK_198707/386DBG.IMD",
+      "compressed_size_bytes": 265488,
+      "imd_size_bytes": 488873,
+      "imd_sha256": "a8584f45e352f3558245efbc230ba855197765a715541df35a69bccab3c94e9c",
+      "raw_sha256": "e294c9c7ef984f08132b6651fe248aebf5cce08ebc2704ac4d4647124eb67d43",
+      "geometry": {
+        "cylinders": 80,
+        "heads": 2,
+        "sectors_per_track": 15,
+        "sector_bytes": 512,
+        "raw_bytes": 1228800,
+        "pc_profile": "1.2MB_5.25_HD_15SEC",
+        "pc_bios_bootable": true
+      },
+      "oem_id": "DRI 5.0 ",
+      "boot_sig_hex": "0000",
+      "requires_ephemeral_55aa": true,
+      "fat12_root": {
+        "valid_bpb": true,
+        "volume_label": "DBUG_DSK_#1",
+        "entry_count": 11,
+        "entries": [
+          {
+            "name": "FLEXDBUG",
+            "is_dir": false,
+            "size_bytes": 76672
+          },
+          {
+            "name": "COMMAND.COM",
+            "is_dir": false,
+            "size_bytes": 26496
+          },
+          {
+            "name": "AUTOEXEC.BAT",
+            "is_dir": false,
+            "size_bytes": 27
+          },
+          {
+            "name": "DEBUG.DOC",
+            "is_dir": false,
+            "size_bytes": 5808
+          },
+          {
+            "name": "LD386.CMD",
+            "is_dir": false,
+            "size_bytes": 55168
+          },
+          {
+            "name": "SASID386.CMD",
+            "is_dir": false,
+            "size_bytes": 65152
+          },
+          {
+            "name": "SIDTOOLS.SYM",
+            "is_dir": false,
+            "size_bytes": 128
+          },
+          {
+            "name": "SIDTOOLS.A86",
+            "is_dir": false,
+            "size_bytes": 7917
+          },
+          {
+            "name": "SIDTOOLS.CMD",
+            "is_dir": false,
+            "size_bytes": 768
+          },
+          {
+            "name": "FLEX386.SYM",
+            "is_dir": false,
+            "size_bytes": 35456
+          },
+          {
+            "name": "FLEX386.CMD",
+            "is_dir": false,
+            "size_bytes": 316672
+          }
+        ]
+      },
+      "role": "debug_boot_sasid386"
+    },
+    {
+      "master_zip": "FlexOS_386_1.4_beta.zip",
+      "member_path": "FlexOS_386_1.4_beta/SBK_198804/386SBK5.IMD",
+      "compressed_size_bytes": 455055,
+      "imd_size_bytes": 839940,
+      "imd_sha256": "a1672d2bae09537eac197873ead30dac9b2d0d8352597350755ae4d34a9b177c",
+      "raw_sha256": "488422a4be0cbdff285bb19d9a5d90f49e4df5a28791fc09c689135940bc5943",
+      "geometry": {
+        "cylinders": 80,
+        "heads": 2,
+        "sectors_per_track": 15,
+        "sector_bytes": 512,
+        "raw_bytes": 1228800,
+        "pc_profile": "1.2MB_5.25_HD_15SEC",
+        "pc_bios_bootable": true
+      },
+      "oem_id": "DRI 5.0 ",
+      "boot_sig_hex": "0000",
+      "requires_ephemeral_55aa": true,
+      "fat12_root": {
+        "valid_bpb": true,
+        "volume_label": "SBK-5\u0000\u0000\u0000\u0000\u0000\u0000",
+        "entry_count": 12,
+        "entries": [
+          {
+            "name": "FLEXDBUG",
+            "is_dir": false,
+            "size_bytes": 76672
+          },
+          {
+            "name": "COMMAND.COM",
+            "is_dir": false,
+            "size_bytes": 26496
+          },
+          {
+            "name": "LD386.CMD",
+            "is_dir": false,
+            "size_bytes": 55296
+          },
+          {
+            "name": "FLEX386.CMD",
+            "is_dir": false,
+            "size_bytes": 326272
+          },
+          {
+            "name": "SIDTOOLS.OBJ",
+            "is_dir": false,
+            "size_bytes": 512
+          },
+          {
+            "name": "AUTOEXEC.BAT",
+            "is_dir": false,
+            "size_bytes": 202
+          },
+          {
+            "name": "DEBUG.DOC",
+            "is_dir": false,
+            "size_bytes": 4868
+          },
+          {
+            "name": "FLEX386.SYM",
+            "is_dir": false,
+            "size_bytes": 37895
+          },
+          {
+            "name": "SASID386.CMD",
+            "is_dir": false,
+            "size_bytes": 76288
+          },
+          {
+            "name": "SIDTOOLS.CMD",
+            "is_dir": false,
+            "size_bytes": 1664
+          },
+          {
+            "name": "SIDTOOLS.SYM",
+            "is_dir": false,
+            "size_bytes": 1827
+          },
+          {
+            "name": "SIDTOOLS.A86",
+            "is_dir": false,
+            "size_bytes": 20089
+          }
+        ]
+      },
+      "role": "debug_boot_sasid386"
+    },
+    {
+      "master_zip": "HiC_FlexOS_286_1.3.zip",
+      "member_path": "HiC_FlexOS_286_1.3/HIC1.IMD",
+      "compressed_size_bytes": 750334,
+      "imd_size_bytes": 1176689,
+      "imd_sha256": "39dfeb6820a0070e10de9d3877bc1b9fcd2b56b70f11ee1eaa3b34ee59ee8f68",
+      "raw_sha256": "1a999ad254e74104f5dcb662bdc5a1d7dd58fb585a373cd8fe99ae925150d2ea",
+      "geometry": {
+        "cylinders": 80,
+        "heads": 2,
+        "sectors_per_track": 15,
+        "sector_bytes": 512,
+        "raw_bytes": 1228800,
+        "pc_profile": "1.2MB_5.25_HD_15SEC",
+        "pc_bios_bootable": true
+      },
+      "oem_id": "IBM  3.1",
+      "boot_sig_hex": "55aa",
+      "requires_ephemeral_55aa": false,
+      "fat12_root": {
+        "valid_bpb": true,
+        "volume_label": "",
+        "entry_count": 11,
+        "entries": [
+          {
+            "name": "FIND.286",
+            "is_dir": false,
+            "size_bytes": 43264
+          },
+          {
+            "name": "README",
+            "is_dir": false,
+            "size_bytes": 15720
+          },
+          {
+            "name": "INSTALL1.BAT",
+            "is_dir": false,
+            "size_bytes": 737
+          },
+          {
+            "name": "INSTALL.BAT",
+            "is_dir": false,
+            "size_bytes": 602
+          },
+          {
+            "name": "HC.286",
+            "is_dir": false,
+            "size_bytes": 521728
+          },
+          {
+            "name": "INSTALL.DOC",
+            "is_dir": false,
+            "size_bytes": 20731
+          },
+          {
+            "name": "HCOV.286",
+            "is_dir": false,
+            "size_bytes": 141520
+          },
+          {
+            "name": "1.TAC",
+            "is_dir": false,
+            "size_bytes": 340884
+          },
+          {
+            "name": "LINK.286",
+            "is_dir": false,
+            "size_bytes": 70768
+          },
+          {
+            "name": "CX.286",
+            "is_dir": false,
+            "size_bytes": 13824
+          },
+          {
+            "name": "INSTALL2.BAT",
+            "is_dir": false,
+            "size_bytes": 975
+          }
+        ]
+      },
+      "role": "high_c_compiler_toolchain"
+    },
+    {
+      "master_zip": "HiC_FlexOS_286_1.3.zip",
+      "member_path": "HiC_FlexOS_286_1.3/HIC2.IMD",
+      "compressed_size_bytes": 1108220,
+      "imd_size_bytes": 1196107,
+      "imd_sha256": "bb015fa7665a1218664270a760c69fa67c9066d9e917d68894df765d5369b149",
+      "raw_sha256": "a0b4af4616d4664fb5b3754e49aec3e2f799e1d3d86cf11f4974ff3151278d9b",
+      "geometry": {
+        "cylinders": 80,
+        "heads": 2,
+        "sectors_per_track": 15,
+        "sector_bytes": 512,
+        "raw_bytes": 1228800,
+        "pc_profile": "1.2MB_5.25_HD_15SEC",
+        "pc_bios_bootable": true
+      },
+      "oem_id": "IBM  3.0",
+      "boot_sig_hex": "55aa",
+      "requires_ephemeral_55aa": false,
+      "fat12_root": {
+        "valid_bpb": true,
+        "volume_label": "",
+        "entry_count": 6,
+        "entries": [
+          {
+            "name": "SMALL.TAC",
+            "is_dir": false,
+            "size_bytes": 166434
+          },
+          {
+            "name": "MEDIUM.TAC",
+            "is_dir": false,
+            "size_bytes": 164022
+          },
+          {
+            "name": "COMPACT.TAC",
+            "is_dir": false,
+            "size_bytes": 169752
+          },
+          {
+            "name": "BIG.TAC",
+            "is_dir": false,
+            "size_bytes": 167274
+          },
+          {
+            "name": "LARGE.TAC",
+            "is_dir": false,
+            "size_bytes": 174318
+          },
+          {
+            "name": "OVERLAYS.TAC",
+            "is_dir": false,
+            "size_bytes": 332208
+          }
+        ]
+      },
+      "role": "high_c_compiler_toolchain"
+    },
+    {
+      "master_zip": "HiC_FlexOS_286_1.3.zip",
+      "member_path": "HiC_FlexOS_286_1.3/HIC3.IMD",
+      "compressed_size_bytes": 171612,
+      "imd_size_bytes": 248383,
+      "imd_sha256": "f55a14be8547311630e5dc44260bf07f0358d1e2494d88e675c14da561f1600b",
+      "raw_sha256": "884da2f5e15d54dcb31a967653d7ede9551fd9da736b135c33a2b44d2ae587db",
+      "geometry": {
+        "cylinders": 40,
+        "heads": 2,
+        "sectors_per_track": 9,
+        "sector_bytes": 512,
+        "raw_bytes": 368640,
+        "pc_profile": "360KB_5.25_DS_9SEC",
+        "pc_bios_bootable": true
+      },
+      "oem_id": "IBM  3.0",
+      "boot_sig_hex": "55aa",
+      "requires_ephemeral_55aa": false,
+      "fat12_root": {
+        "valid_bpb": true,
+        "volume_label": "",
+        "entry_count": 5,
+        "entries": [
+          {
+            "name": "POSTLINK.286",
+            "is_dir": false,
+            "size_bytes": 29184
+          },
+          {
+            "name": "POSTLINK.DOC",
+            "is_dir": false,
+            "size_bytes": 718
+          },
+          {
+            "name": "CS.286",
+            "is_dir": false,
+            "size_bytes": 13824
+          },
+          {
+            "name": "CLNAME.286",
+            "is_dir": false,
+            "size_bytes": 18304
+          },
+          {
+            "name": "UTILS.TAC",
+            "is_dir": false,
+            "size_bytes": 120906
+          }
+        ]
+      },
+      "role": "high_c_compiler_toolchain"
+    }
+  ],
+  "pdf_manuals": [
+    {
+      "rel_path": "flexos/1073-1001_FlexOS_286_V1.31_Release_Note_May87.pdf",
+      "filename": "1073-1001_FlexOS_286_V1.31_Release_Note_May87.pdf",
+      "size_bytes": 699460,
+      "sha256": "d471c90bb2099f91882693b9ed426332d31c6bdf0991b2d8069f45cd5ed3dd1b",
+      "pages": 34,
+      "dri_part_number": "1073-1001",
+      "release": "FlexOS 286 V1.31",
+      "topic": "release_notes"
+    },
+    {
+      "rel_path": "flexos/1073-2003_FlexOS_Users_Guide_V1.3_Nov86.pdf",
+      "filename": "1073-2003_FlexOS_Users_Guide_V1.3_Nov86.pdf",
+      "size_bytes": 6637268,
+      "sha256": "d5d92d9dcb390441a9ad7d9ca78f4e78c8e10c55a0d75c1460027c79280e371a",
+      "pages": 312,
+      "dri_part_number": "1073-2003",
+      "release": "FlexOS 286 V1.3",
+      "topic": "user_reference_and_tools"
+    },
+    {
+      "rel_path": "flexos/1073-2023_FlexOS_Programmers_Guide_V1.3_Nov86.pdf",
+      "filename": "1073-2023_FlexOS_Programmers_Guide_V1.3_Nov86.pdf",
+      "size_bytes": 13816185,
+      "sha256": "3ae4f07e860137761be4118392677381fb1e30b10e1259c7bd02cecfaf3f75e0",
+      "pages": 594,
+      "dri_part_number": "1073-2023",
+      "release": "FlexOS 286 V1.3",
+      "topic": "programming_api_and_utilities"
+    },
+    {
+      "rel_path": "flexos/1073-2043_FlexOS_286_Programmers_Utilities_Guide_1986.pdf",
+      "filename": "1073-2043_FlexOS_286_Programmers_Utilities_Guide_1986.pdf",
+      "size_bytes": 8218330,
+      "sha256": "1bfb8dbbec3bd20d0c15117f335f9398a3eb640003ab83e23afea3b856d1b52a",
+      "pages": 348,
+      "dri_part_number": "1073-2043",
+      "release": "FlexOS 286",
+      "topic": "programming_api_and_utilities"
+    },
+    {
+      "rel_path": "flexos/1082-2003_FlexNet_Network_Operating_System_V1.3_Users_Guide_Nov86.pdf",
+      "filename": "1082-2003_FlexNet_Network_Operating_System_V1.3_Users_Guide_Nov86.pdf",
+      "size_bytes": 6602275,
+      "sha256": "e63bc65e91f45d18418bae68acdde17912ea8ba478a4c5d4833d0db0f5295459",
+      "pages": 298,
+      "dri_part_number": "1082-2003",
+      "release": "FlexNet V1.3",
+      "topic": "networking_flexnet"
+    },
+    {
+      "rel_path": "flexos/FlexOS_Suppliment_For_iAPX286_Computers_Nov86.pdf",
+      "filename": "FlexOS_Suppliment_For_iAPX286_Computers_Nov86.pdf",
+      "size_bytes": 1567320,
+      "sha256": "914874388259ab22723b2dace3b8ff0fec98221a27899988d1b250ad6f0dae94",
+      "pages": 70,
+      "dri_part_number": null,
+      "release": "FlexOS 286",
+      "topic": "driver_and_devkit"
+    },
+    {
+      "rel_path": "flexos/brochures/FlexOS_2.1_Annoucement.pdf",
+      "filename": "FlexOS_2.1_Annoucement.pdf",
+      "size_bytes": 399788,
+      "sha256": "67f4771524fbf70b12bb751dd97aff03032033afd5d6406d279e0d80ebd11124",
+      "pages": 4,
+      "dri_part_number": null,
+      "release": "FlexOS 2.1",
+      "topic": "product_brochure_and_announcements"
+    },
+    {
+      "rel_path": "flexos/brochures/FlexOS_2.2_Annoucement.pdf",
+      "filename": "FlexOS_2.2_Annoucement.pdf",
+      "size_bytes": 269186,
+      "sha256": "26193fddd49ece3eb38c9822c2a1a0d708d5197688a1fe2f7c066d52ae8d9716",
+      "pages": 3,
+      "dri_part_number": null,
+      "release": "FlexOS 2.2",
+      "topic": "product_brochure_and_announcements"
+    },
+    {
+      "rel_path": "flexos/brochures/FlexOS_286_Brochure.pdf",
+      "filename": "FlexOS_286_Brochure.pdf",
+      "size_bytes": 1532454,
+      "sha256": "435fe57e0f1598abe75b44a5535f1e7e3506be34516afb79afe7947553e73469",
+      "pages": 12,
+      "dri_part_number": null,
+      "release": "FlexOS 286",
+      "topic": "product_brochure_and_announcements"
+    },
+    {
+      "rel_path": "flexos/brochures/FlexOS_MBII_and_80386_annoucement_198701.pdf",
+      "filename": "FlexOS_MBII_and_80386_annoucement_198701.pdf",
+      "size_bytes": 173788,
+      "sha256": "b704f63c44006bcde9f4a21bef1a76456181efd890526a074e2703254fdfeba9",
+      "pages": 3,
+      "dri_part_number": null,
+      "release": "FlexOS 386",
+      "topic": "product_brochure_and_announcements"
+    },
+    {
+      "rel_path": "flexos/brochures/FlexOS_Technical_Presentation_1987.pdf",
+      "filename": "FlexOS_Technical_Presentation_1987.pdf",
+      "size_bytes": 2260538,
+      "sha256": "6097be8527f9efccaa4c45ae9061d9d2d6ec636470f77a4cb835d5bad635f4b0",
+      "pages": 42,
+      "dri_part_number": null,
+      "release": "FlexOS 286",
+      "topic": "kernel_architecture"
+    },
+    {
+      "rel_path": "flexos/brochures/FlexVIEW_R2.0_annoucement.pdf",
+      "filename": "FlexVIEW_R2.0_annoucement.pdf",
+      "size_bytes": 146389,
+      "sha256": "29192f2ffec4fa3793be38b22c1794ac39841e8fb0b1b12de0a14b1f750efe25",
+      "pages": 2,
+      "dri_part_number": null,
+      "release": "FlexVIEW R2.0",
+      "topic": "product_brochure_and_announcements"
+    },
+    {
+      "rel_path": "flexos/brochures/L-01-23P_Concurrent_DOS_1.0_Software_1985.pdf",
+      "filename": "L-01-23P_Concurrent_DOS_1.0_Software_1985.pdf",
+      "size_bytes": 4141559,
+      "sha256": "da129cc5e2a2c421649f8128872edaee41faf483d25ec856549d5b39ea8f3dfc",
+      "pages": 4,
+      "dri_part_number": "L-01-23P",
+      "release": "Concurrent DOS 1.0",
+      "topic": "product_brochure_and_announcements"
+    },
+    {
+      "rel_path": "flexos/brochures/L-01-24P_Concurrent_DOS_1.0_Software_80286_68000_1985.pdf",
+      "filename": "L-01-24P_Concurrent_DOS_1.0_Software_80286_68000_1985.pdf",
+      "size_bytes": 1831345,
+      "sha256": "4694071af6853cf0c54b04007b5013762b4d9e280759e688fb1913a65add82a3",
+      "pages": 2,
+      "dri_part_number": "L-01-24P",
+      "release": "Concurrent DOS 1.0",
+      "topic": "product_brochure_and_announcements"
+    },
+    {
+      "rel_path": "flexos/brochures/L-01-24P_Concurrent_DOS_1.0_Software_80286_86000_1985.pdf",
+      "filename": "L-01-24P_Concurrent_DOS_1.0_Software_80286_86000_1985.pdf",
+      "size_bytes": 1831345,
+      "sha256": "4694071af6853cf0c54b04007b5013762b4d9e280759e688fb1913a65add82a3",
+      "pages": 2,
+      "dri_part_number": "L-01-24P",
+      "release": "Concurrent DOS 1.0",
+      "topic": "product_brochure_and_announcements"
+    },
+    {
+      "rel_path": "flexos/brochures/L-05-03E_FlexOS_186_286_386_Package_Contents_1987.pdf",
+      "filename": "L-05-03E_FlexOS_186_286_386_Package_Contents_1987.pdf",
+      "size_bytes": 230263,
+      "sha256": "10759382b2b16e087267de3c6c7be9c4ef24fc61ba82ef081e0b99938f3cecb1",
+      "pages": 2,
+      "dri_part_number": "L-05-03E",
+      "release": "FlexOS 386",
+      "topic": "product_brochure_and_announcements"
+    },
+    {
+      "rel_path": "flexos/brochures/L-05-06D_FlexOS_186_Fact_Sheet.pdf",
+      "filename": "L-05-06D_FlexOS_186_Fact_Sheet.pdf",
+      "size_bytes": 139535,
+      "sha256": "0267f92ca6598e38c327fa3cbe69de89e4439846383f57bfb9a57a3fc7fadb1e",
+      "pages": 2,
+      "dri_part_number": "L-05-06D",
+      "release": "FlexOS 186",
+      "topic": "product_brochure_and_announcements"
+    },
+    {
+      "rel_path": "flexos/brochures/L-05-08D_FlexOS_386_Fact_Sheet_1987.pdf",
+      "filename": "L-05-08D_FlexOS_386_Fact_Sheet_1987.pdf",
+      "size_bytes": 163102,
+      "sha256": "f2d33040bf17a2f4ebaab33aedcde6349dddc6fb8a2f810f7f4ac84aab0cb3c2",
+      "pages": 2,
+      "dri_part_number": "L-05-08D",
+      "release": "FlexOS 386",
+      "topic": "product_brochure_and_announcements"
+    },
+    {
+      "rel_path": "flexos/flexos_286/1073-1001-001_FlexOS_286_Version_1.3_Release_Note_01_198612.pdf",
+      "filename": "1073-1001-001_FlexOS_286_Version_1.3_Release_Note_01_198612.pdf",
+      "size_bytes": 1675202,
+      "sha256": "0934c96f4bb322a5da335830b159b6f8ada894e0b7b496f08e4f8e180e5cf61e",
+      "pages": 45,
+      "dri_part_number": "1073-1001-001",
+      "release": "FlexOS 286 V1.3",
+      "topic": "release_notes"
+    },
+    {
+      "rel_path": "flexos/flexos_286/1073-1001-002_FlexOS_286_Version_1.31_Release_Note_01_198705.pdf",
+      "filename": "1073-1001-002_FlexOS_286_Version_1.31_Release_Note_01_198705.pdf",
+      "size_bytes": 1201349,
+      "sha256": "76af5a6b2ea04225f8f2c350dace5680e6d0e53dc688964d1e0c9363495dd2d4",
+      "pages": 34,
+      "dri_part_number": "1073-1001-002",
+      "release": "FlexOS 286 V1.31",
+      "topic": "release_notes"
+    },
+    {
+      "rel_path": "flexos/flexos_286/1073-1001-004_FlexOS_286_Release_1.42_Release_Notes_1988.pdf",
+      "filename": "1073-1001-004_FlexOS_286_Release_1.42_Release_Notes_1988.pdf",
+      "size_bytes": 4238270,
+      "sha256": "ec859dfb39edf529469662389b2d234ba514e083b6895d38f3a00bdfd5c56f20",
+      "pages": 126,
+      "dri_part_number": "1073-1001-004",
+      "release": "FlexOS 286 V1.42",
+      "topic": "release_notes"
+    },
+    {
+      "rel_path": "flexos/flexos_286/1073-1009-001_FlexOS_286_Developer_Kit_Release_1.3.pdf",
+      "filename": "1073-1009-001_FlexOS_286_Developer_Kit_Release_1.3.pdf",
+      "size_bytes": 167922,
+      "sha256": "caf46a94c257f5fe8a1d70f51e1797d2950a1fda59cc00a3d4638eb74d58b6b5",
+      "pages": 4,
+      "dri_part_number": "1073-1009-001",
+      "release": "FlexOS 286 V1.3",
+      "topic": "driver_and_devkit"
+    },
+    {
+      "rel_path": "flexos/flexos_286/1073-1009-002_FlexOS_286_Release_1.31_Software_Developer_Kit_1987.pdf",
+      "filename": "1073-1009-002_FlexOS_286_Release_1.31_Software_Developer_Kit_1987.pdf",
+      "size_bytes": 218083,
+      "sha256": "49bc54de948ba469e6b6143c1f701007679a49c7bf13e5fa7a5d17cdfb7feceb",
+      "pages": 4,
+      "dri_part_number": "1073-1009-002",
+      "release": "FlexOS 286 V1.31",
+      "topic": "driver_and_devkit"
+    },
+    {
+      "rel_path": "flexos/flexos_286/1073-1046-001_FlexOS_Release_1.42_Update_Kit.pdf",
+      "filename": "1073-1046-001_FlexOS_Release_1.42_Update_Kit.pdf",
+      "size_bytes": 243146,
+      "sha256": "258598919355b852fdf32b6af2e9f1e5f37b19eda8db60d55f79fadd5b736530",
+      "pages": 3,
+      "dri_part_number": "1073-1046-001",
+      "release": "FlexOS 286 V1.42",
+      "topic": "release_notes"
+    },
+    {
+      "rel_path": "flexos/flexos_286/1073-2003-001_FlexOS_Users_Guide_Version_1.3_1ed_198611.pdf",
+      "filename": "1073-2003-001_FlexOS_Users_Guide_Version_1.3_1ed_198611.pdf",
+      "size_bytes": 10684661,
+      "sha256": "c680da5b17f25277c8d56a95eaa191e8596738c89330da240ce4987c50472af6",
+      "pages": 312,
+      "dri_part_number": "1073-2003-001",
+      "release": "FlexOS 286 V1.3",
+      "topic": "user_reference_and_tools"
+    },
+    {
+      "rel_path": "flexos/flexos_286/1073-2004-002_FlexOS_Users_Guide_198708.pdf",
+      "filename": "1073-2004-002_FlexOS_Users_Guide_198708.pdf",
+      "size_bytes": 2261954,
+      "sha256": "1557670b3c37dc0c8c5658dd65f3d11e7db1058f7af89f0e65fbe69f8ac33f58",
+      "pages": 62,
+      "dri_part_number": "1073-2004-002",
+      "release": "FlexOS 286",
+      "topic": "user_reference_and_tools"
+    },
+    {
+      "rel_path": "flexos/flexos_286/1073-2008-001_DR_Edix_Users_Guide_198708.pdf",
+      "filename": "1073-2008-001_DR_Edix_Users_Guide_198708.pdf",
+      "size_bytes": 1338770,
+      "sha256": "ba5c238ebd779c37984832f19e8d29dd37c266236fc71e781b1d4b183bfd01a9",
+      "pages": 34,
+      "dri_part_number": "1073-2008-001",
+      "release": "FlexOS 286",
+      "topic": "user_reference_and_tools"
+    },
+    {
+      "rel_path": "flexos/flexos_286/1073-2013-001_FlexOS_System_Guide_Version_1.3_1986711.pdf",
+      "filename": "1073-2013-001_FlexOS_System_Guide_Version_1.3_1986711.pdf",
+      "size_bytes": 10910784,
+      "sha256": "70d64ee96a07150b8b46d98ec074d1fe40b8016fad2d2ee4a12f929d966ce344",
+      "pages": 274,
+      "dri_part_number": "1073-2013-001",
+      "release": "FlexOS 286 V1.3",
+      "topic": "kernel_architecture"
+    },
+    {
+      "rel_path": "flexos/flexos_286/1073-2023-001_FlexOS_Programmers_Guide_Version_1.3_1ed_198611.pdf",
+      "filename": "1073-2023-001_FlexOS_Programmers_Guide_Version_1.3_1ed_198611.pdf",
+      "size_bytes": 11903385,
+      "sha256": "f770f287d84614ad0f96e8dc3d82427f44a1ebeb42f5174d9510b0f74ecf4102",
+      "pages": 320,
+      "dri_part_number": "1073-2023-001",
+      "release": "FlexOS 286 V1.3",
+      "topic": "programming_api_and_utilities"
+    },
+    {
+      "rel_path": "flexos/flexos_286/1073-2043-001_FlexOS_286_Programmers_Utilities_Guide_1986.pdf",
+      "filename": "1073-2043-001_FlexOS_286_Programmers_Utilities_Guide_1986.pdf",
+      "size_bytes": 13733523,
+      "sha256": "74416a95dc95fa42a45b3a291b98971ebdb6b5617d7bb6deaab18b1ebde92b93",
+      "pages": 348,
+      "dri_part_number": "1073-2043-001",
+      "release": "FlexOS 286",
+      "topic": "programming_api_and_utilities"
+    },
+    {
+      "rel_path": "flexos/flexos_286/1073-2043-002_Programmers_Utilities_Guide_Supplement_198702.pdf",
+      "filename": "1073-2043-002_Programmers_Utilities_Guide_Supplement_198702.pdf",
+      "size_bytes": 1230481,
+      "sha256": "7fb470917ad8557f45e00fd8f1eb3f89d562909e3792db99b8e85538c971491b",
+      "pages": 40,
+      "dri_part_number": "1073-2043-002",
+      "release": "FlexOS 286",
+      "topic": "driver_and_devkit"
+    },
+    {
+      "rel_path": "flexos/flexos_286/1073-2053-001_FlexOS_286_Installation_Instructions_1988.pdf",
+      "filename": "1073-2053-001_FlexOS_286_Installation_Instructions_1988.pdf",
+      "size_bytes": 595657,
+      "sha256": "2bc1d2f8e95b72207b0de3dbaf0086440804e14af6b7d35d39ccc849c0acdb5c",
+      "pages": 14,
+      "dri_part_number": "1073-2053-001",
+      "release": "FlexOS 286",
+      "topic": "configuration_and_install"
+    },
+    {
+      "rel_path": "flexos/flexos_286/1073-2064-001_FlexOS_Users_Reference_Guide_198708.pdf",
+      "filename": "1073-2064-001_FlexOS_Users_Reference_Guide_198708.pdf",
+      "size_bytes": 4490086,
+      "sha256": "6f5787446242d298d393fc20d329a6ddd1905960c88020e06c21b6a85a7af955",
+      "pages": 126,
+      "dri_part_number": "1073-2064-001",
+      "release": "FlexOS 286",
+      "topic": "user_reference_and_tools"
+    },
+    {
+      "rel_path": "flexos/flexos_286/1073-2205-002_FlexOS_Configuration_Guide_198803.pdf",
+      "filename": "1073-2205-002_FlexOS_Configuration_Guide_198803.pdf",
+      "size_bytes": 1886434,
+      "sha256": "898558b1b21a59018696e79d562f1a726974ae87c93f54ad0cd3af4742e6a62f",
+      "pages": 50,
+      "dri_part_number": "1073-2205-002",
+      "release": "FlexOS 286",
+      "topic": "configuration_and_install"
+    },
+    {
+      "rel_path": "flexos/flexos_286/1073-2353-001_C-Kermit_Users_Guide_for_FlexOS-286.pdf",
+      "filename": "1073-2353-001_C-Kermit_Users_Guide_for_FlexOS-286.pdf",
+      "size_bytes": 2276630,
+      "sha256": "a00b66b26127873a9d7d5280395b4a3b9da5673070e679fb3c544c3786daf8f5",
+      "pages": 40,
+      "dri_part_number": "1073-2353-001",
+      "release": "FlexOS 286",
+      "topic": "user_reference_and_tools"
+    },
+    {
+      "rel_path": "flexos/flexos_286/1073-2385-001_FlexOS_Window_Manager_Guide_198708.pdf",
+      "filename": "1073-2385-001_FlexOS_Window_Manager_Guide_198708.pdf",
+      "size_bytes": 729502,
+      "sha256": "769088944cd0e09bc1464c1cd54675b339c105674714df4c6418491d82ac0ec8",
+      "pages": 18,
+      "dri_part_number": "1073-2385-001",
+      "release": "FlexOS 286",
+      "topic": "window_manager_wmex"
+    },
+    {
+      "rel_path": "flexos/flexos_286/1074-1009-001_FlexOS_286_Developer_Kit_Supplement_Release_1.3_1986.pdf",
+      "filename": "1074-1009-001_FlexOS_286_Developer_Kit_Supplement_Release_1.3_1986.pdf",
+      "size_bytes": 90353,
+      "sha256": "8dcbefa60be7187f16ae4a365398994fb0e90292b023391155864963749b1c4d",
+      "pages": 2,
+      "dri_part_number": "1074-1009-001",
+      "release": "FlexOS 286 V1.3",
+      "topic": "driver_and_devkit"
+    },
+    {
+      "rel_path": "flexos/flexos_286/1074-1009-002_FlexOS_286_Release_1.31_Driver_Writer_Supplement_1987.pdf",
+      "filename": "1074-1009-002_FlexOS_286_Release_1.31_Driver_Writer_Supplement_1987.pdf",
+      "size_bytes": 101025,
+      "sha256": "18bdd6210a58a657c6e46bf8cb5c37d65700e74a57dc3f147d8cd9fd91e5b360",
+      "pages": 2,
+      "dri_part_number": "1074-1009-002",
+      "release": "FlexOS 286 V1.31",
+      "topic": "driver_and_devkit"
+    },
+    {
+      "rel_path": "flexos/flexos_286/5074-2023-101_GEM_Virtual_Device_Interface_Reference_Guide_198606.pdf",
+      "filename": "5074-2023-101_GEM_Virtual_Device_Interface_Reference_Guide_198606.pdf",
+      "size_bytes": 10916005,
+      "sha256": "d355b2109c33d96fb6c65bc6c7b6ef1d219466e4815a8b89ec818b8dc787c784",
+      "pages": 330,
+      "dri_part_number": "5074-2023-101",
+      "release": "GEM VDI (FlexOS)",
+      "topic": "gem_vdi_graphics"
+    },
+    {
+      "rel_path": "flexos/flexos_286/FlexOS_Supplement_for_Intel_iAPX_286-based_Computers_198611.pdf",
+      "filename": "FlexOS_Supplement_for_Intel_iAPX_286-based_Computers_198611.pdf",
+      "size_bytes": 2665478,
+      "sha256": "9bc18b4852728070b740c1c41c8bb9422c967d2c1d27d3c93b98ee0d200aafc6",
+      "pages": 70,
+      "dri_part_number": null,
+      "release": "FlexOS 286",
+      "topic": "driver_and_devkit"
+    },
+    {
+      "rel_path": "flexos/flexos_386/1079-1001-002_FlexOS_386_Version_1.4_Beta_198707.pdf",
+      "filename": "1079-1001-002_FlexOS_386_Version_1.4_Beta_198707.pdf",
+      "size_bytes": 2598610,
+      "sha256": "270a8fabbdf80b2f05ac851e85ff05c6790d381fe268c0cbc3a50c44dda009d5",
+      "pages": 55,
+      "dri_part_number": "1079-1001-002",
+      "release": "FlexOS 386 V1.4 Beta",
+      "topic": "product_brochure_and_announcements"
+    },
+    {
+      "rel_path": "flexos/flexos_386/COFF_Programming_Utilities_Guide_for_FlexOS_386_198706.pdf",
+      "filename": "COFF_Programming_Utilities_Guide_for_FlexOS_386_198706.pdf",
+      "size_bytes": 6513759,
+      "sha256": "21a23094074cbacbe54b0b52349963b3240d2ff2b763725127d9fb4da62c900f",
+      "pages": 119,
+      "dri_part_number": null,
+      "release": "FlexOS 386",
+      "topic": "coff_386_toolchain"
+    },
+    {
+      "rel_path": "flexos/flexos_386/Inside_Flexos386_Part_3_Computer_Shopper_198912.pdf",
+      "filename": "Inside_Flexos386_Part_3_Computer_Shopper_198912.pdf",
+      "size_bytes": 865063,
+      "sha256": "59c714e19e17df2850b27ccb6d03fd53a8bf0880a80fe5e71ffbe842deb0f624",
+      "pages": 8,
+      "dri_part_number": null,
+      "release": "FlexOS 386",
+      "topic": "kernel_architecture"
+    },
+    {
+      "rel_path": "flexos/flexos_386/Inside_Flexos386_Part_4_Computer_Shopper_199001.pdf",
+      "filename": "Inside_Flexos386_Part_4_Computer_Shopper_199001.pdf",
+      "size_bytes": 1264383,
+      "sha256": "48a070517a2c44b40ef38801e6c1373cfb605cf3c5d40c354f47d971acd4192f",
+      "pages": 10,
+      "dri_part_number": null,
+      "release": "FlexOS 386",
+      "topic": "kernel_architecture"
+    }
+  ],
+  "constitutional": {
+    "advisory_only": true,
+    "clinical_action_authorized": false,
+    "cure_claim": false,
+    "wet_lab_validation_required": true,
+    "sentience_claimed": false,
+    "zoe_clone_claimed": false,
+    "l5_agi_qualified": false,
+    "auto_flash_allowed": false,
+    "host_disk_access": "BLOCKED",
+    "volatile_ram_only": true,
+    "loopback_only": true,
+    "tokens_used": 0
+  },
+  "receipt_sha384": "e4361aa6c54536da52ed2a8fb6f44e2beb6c1a3af953de55ab893d070f795dbb24ec99deea00e01bc599cdc6a72c7ea6"
+}
