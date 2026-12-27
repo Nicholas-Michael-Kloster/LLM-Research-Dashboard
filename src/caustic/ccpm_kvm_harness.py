@@ -1690,9 +1690,26 @@ class InteractiveRealModeEnclave:
         self.stop()
 
 
+def _dri_archive_root() -> pathlib.Path:
+    """Resolve optional local Digital Research archive root without hardcoding host usernames."""
+    env_root = os.environ.get("GEM_DRI_ARCHIVE_DIR")
+    if env_root:
+        return pathlib.Path(env_root)
+    user = os.environ.get("USER") or pathlib.Path.home().name
+    for cand in (
+        pathlib.Path("/media") / user / "research" / "GEM" / "DigitalResearch",
+        pathlib.Path.home() / "research" / "GEM" / "DigitalResearch",
+    ):
+        if cand.is_dir():
+            return cand
+    return pathlib.Path("DigitalResearch")
+
+
+_DRI_ARCHIVE_ROOT: pathlib.Path = _dri_archive_root()
+
 FLEXOS_DEFAULT_IMAGES: dict[str, str] = {
-    "flexos386": "/media/cowboy/research/GEM/DigitalResearch/FlexOS/FlexOS_386_1.4_beta.zip::FlexOS_386_1.4_beta/PTK_198804/386PTK1.IMD",
-    "flexos286": "/media/cowboy/research/GEM/DigitalResearch/FlexOS/FlexOS_286_1.42_Dev_Kit.zip::FlexOS_286_1.42_Dev_Kit/PTK1.IMD",
+    "flexos386": f"{_DRI_ARCHIVE_ROOT / 'FlexOS' / 'FlexOS_386_1.4_beta.zip'}::FlexOS_386_1.4_beta/PTK_198804/386PTK1.IMD",
+    "flexos286": f"{_DRI_ARCHIVE_ROOT / 'FlexOS' / 'FlexOS_286_1.42_Dev_Kit.zip'}::FlexOS_286_1.42_Dev_Kit/PTK1.IMD",
 }
 
 
@@ -1779,7 +1796,7 @@ def run_flexos_kvm_boot_proof(
 
 
 CONCURRENT_DOS_DEFAULT_IMAGES: dict[str, str] = {
-    "cdos386": "/media/cowboy/research/GEM/DigitalResearch/Concurrent_DOS/3inch/Concurrent_DOS_386_3.0.zip::Concurrent_DOS_386_3.0/C38630_1.IMD",
+    "cdos386": f"{_DRI_ARCHIVE_ROOT / 'Concurrent_DOS' / '3inch' / 'Concurrent_DOS_386_3.0.zip'}::Concurrent_DOS_386_3.0/C38630_1.IMD",
 }
 
 
@@ -1875,8 +1892,8 @@ def run_concurrent_dos_kvm_boot_proof(
 
 
 CCPM31_DEFAULT_IMAGES: dict[str, str] = {
-    "ccpm10": "/media/cowboy/research/GEM/DigitalResearch/Concurrent_CPM-86_1.0/Concurrent_CPM-86_1.0_1.IMD",
-    "cdos32": "/media/cowboy/research/GEM/DigitalResearch/Concurrent_DOS/Concurrent_PC_DOS_3.2_1984.zip::Concurrent_PC_DOS_3.2_1984/CDOS_3.2_1.IMD",
+    "ccpm10": str(_DRI_ARCHIVE_ROOT / "Concurrent_CPM-86_1.0" / "Concurrent_CPM-86_1.0_1.IMD"),
+    "cdos32": f"{_DRI_ARCHIVE_ROOT / 'Concurrent_DOS' / 'Concurrent_PC_DOS_3.2_1984.zip'}::Concurrent_PC_DOS_3.2_1984/CDOS_3.2_1.IMD",
 }
 
 
