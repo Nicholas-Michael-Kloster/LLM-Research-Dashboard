@@ -1,0 +1,76 @@
+{
+  "all_verified": true,
+  "constitutional": {
+    "advisory_only": true,
+    "clinical_action_authorized": false,
+    "cure_claim": false,
+    "l5_agi_qualified": false,
+    "sentience_claimed": false,
+    "wet_lab_validation_required": true,
+    "zoe_clone_claimed": false
+  },
+  "proof_count": 4,
+  "proofs": [
+    {
+      "bounds_10k_keys_bytes": {
+        "max_bytes": 320512,
+        "max_nodes": 625,
+        "maxkv": 34,
+        "min_bytes": 156672,
+        "min_nodes": 305
+      },
+      "id": "P19.1",
+      "maxkv_nnsec4_keylen10": 34,
+      "name": "B+ Tree MAXKV, 4-Level Capacity, and 10k-Key Size Bounds",
+      "page_packing_safe_all_configs": true,
+      "symbolic_residual": "0",
+      "verified": true,
+      "worst_case_4level_keys": 192780
+    },
+    {
+      "id": "P19.2",
+      "name": "128-Byte Data Header Non-Overlap & Tightness (RECLEN% >= 4)",
+      "symbolic_residual": "0",
+      "tight_for_reclen_4_to_1024": true,
+      "verified": true,
+      "witnesses": {
+        "reclen_128": 2,
+        "reclen_192": 2,
+        "reclen_32": 5,
+        "reclen_4": 33
+      }
+    },
+    {
+      "flawed_counterexample_witness": {
+        "reachable_states": 64,
+        "retrec_lock_leaks": 0,
+        "safety_violations": 24,
+        "transitions_explored": 1920,
+        "wait_for_cycles": 0
+      },
+      "id": "P19.3",
+      "name": "Exhaustive Halbwachs Lock-Automaton Safety & Deadlock Freedom",
+      "symbolic_residual": "0",
+      "valid_automaton": {
+        "reachable_states": 30,
+        "retrec_lock_leaks": 0,
+        "safety_violations": 0,
+        "transitions_explored": 900,
+        "wait_for_cycles": 0
+      },
+      "verified": true
+    },
+    {
+      "id": "P19.4",
+      "multiuser_20buf_bytes": 13784,
+      "name": "Buffer Sizing Parity (3,560B / 4,600B) & WAL Redo Idempotence",
+      "recreate_default_bytes": 4600,
+      "single_user_default_bytes": 3560,
+      "symbolic_residual": "0",
+      "verified": true,
+      "wal_redo_idempotent": true
+    }
+  ],
+  "receipt_sha384": "00c31ef1acb92e685b9d5cab88569b639ab0517cde5b1334e4d1740d113f0ce807d9fc814811220fa8930ce601111edc",
+  "suite": "access_manager_invariants_v1"
+}

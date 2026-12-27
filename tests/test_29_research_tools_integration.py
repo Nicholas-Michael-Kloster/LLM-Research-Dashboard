@@ -44,7 +44,7 @@ class TestBundledResearchAssets(unittest.TestCase):
             p = resolve_benchmark_path(alias)
             self.assertTrue(p.is_file(), f"missing benchmark alias {alias}")
         proofs = list_bundled_proofs()
-        self.assertEqual(len(proofs), 14)
+        self.assertEqual(len(proofs), 15)
         self.assertTrue(any(p["name"] == DEFAULT_PROOF_NAME for p in proofs))
 
 

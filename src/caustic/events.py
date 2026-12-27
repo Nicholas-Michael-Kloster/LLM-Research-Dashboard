@@ -48,6 +48,7 @@ BLUE_ROW_PHASES: tuple[str, ...] = (
     "WEB_COPILOT_GLASS", "WEB_MACRO_RECORD", "WEB_MACRO_REPLAY",
     "RTM_PROC_STATE", "RTM_MX_CONTENTION", "VC_VOUT_FLUSH",
     "SUBMIT_JOB_STEP", "OS_LLM_VERDICT",
+    "AM_INDEX_OP", "AM_LOCK_CONFLICT", "AM_RECREATE_RECOVERY", "AM_WAL_CHECKPOINT",
 )
 
 PINK_ROW_PHASES: tuple[str, ...] = (
@@ -153,12 +154,28 @@ class CausticSession:
         self.store_sync_errors: int = 0
 
         self.recovery_info = recover_truncated_jsonl(self.events_path)
-        self.store = SessionSQLiteStore(self.db_path)
+        self.storage_backend = os.environ.get("CAUSTIC_STORAGE_BACKEND", "sqlite").strip().lower() or "sqlite"
+        self.am_store: Any = None
+        if self.storage_backend == "access_manager":
+            from .access_manager.gem_bridge import SessionAccessManagerStore
+
+            self.am_store = SessionAccessManagerStore(self.session_dir / "am_store", self.events_path)
+            self.store: Any = self.am_store
+        else:
+            self.store = SessionSQLiteStore(self.db_path)
+            if self.storage_backend == "dual":
+                from .access_manager.gem_bridge import SessionAccessManagerStore
+
+                self.am_store = SessionAccessManagerStore(self.session_dir / "am_store", self.events_path)
         if self.events_path.exists() and self.events_path.stat().st_size > 0:
             self.store.sync_from_jsonl(self.events_path)
+            if self.am_store is not None and self.am_store is not self.store:
+                self.am_store.sync_from_jsonl(self.events_path)
 
     def close(self) -> None:
         self.store.close()
+        if self.am_store is not None and self.am_store is not self.store:
+            self.am_store.close()
 
     def add_listener(self, fn: Any) -> None:
         self._listeners.append(fn)
@@ -199,6 +216,8 @@ class CausticSession:
                     fh.flush()
             try:
                 self.store.insert_events(stored)
+                if self.am_store is not None and self.am_store is not self.store:
+                    self.am_store.sync_from_jsonl(self.events_path)
             except Exception:
                 self.store_sync_errors += 1
         for body in stored:
@@ -232,7 +251,10 @@ class CausticSession:
         return self.store.query_window(**kwargs)
 
     def toggle_bookmark(self, seq: int, note: str = "") -> bool:
-        return self.store.toggle_bookmark(seq, note=note)
+        res = self.store.toggle_bookmark(seq, note=note)
+        if self.am_store is not None and self.am_store is not self.store:
+            self.am_store.toggle_bookmark(seq, note=note)
+        return res
 
     def is_bookmarked(self, seq: int) -> bool:
         return self.store.is_bookmarked(seq)

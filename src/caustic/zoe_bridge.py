@@ -160,7 +160,7 @@ def build_grounded_session_context(session: CausticSession, *, max_recent: int =
                 item[k] = ev[k]
         recent.append(item)
     pc = stats.get("phase_counts") or {}
-    return {
+    out: dict[str, Any] = {
         "session_id": session.session_id,
         "event_count": audit.get("event_count", 0),
         "sha384_chain_ok": audit.get("sha384_chain_ok"),
@@ -175,6 +175,13 @@ def build_grounded_session_context(session: CausticSession, *, max_recent: int =
         "recent_events": recent,
         "constitutional": CONSTITUTIONAL_INVARIANTS,
     }
+    am_store = getattr(session, "am_store", None)
+    if am_store is not None and hasattr(am_store, "telemetry"):
+        try:
+            out["access_manager"] = am_store.telemetry()
+        except Exception:
+            pass
+    return out
 
 
 def query_zoe_llm(
