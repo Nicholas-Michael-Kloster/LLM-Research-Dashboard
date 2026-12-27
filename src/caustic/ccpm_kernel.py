@@ -99,22 +99,28 @@ class OpenMode(str, Enum):
 
 
 class RWEDMask(IntEnum):
-    """FlexOS-style 16-bit owner/group/world RWED permission bits."""
+    """Authentic FlexOS 16-bit security word (`wmex.h:640-651`: WORLD[11:8] | GROUP[7:4] | OWNER[3:0])."""
 
-    OWNER_R = 1 << 11
-    OWNER_W = 1 << 10
-    OWNER_E = 1 << 9
-    OWNER_D = 1 << 8
-    GROUP_R = 1 << 7
-    GROUP_W = 1 << 6
-    GROUP_E = 1 << 5
+    OWNER_D = 1 << 0
+    OWNER_E = 1 << 1
+    OWNER_W = 1 << 2
+    OWNER_R = 1 << 3
     GROUP_D = 1 << 4
-    WORLD_R = 1 << 3
-    WORLD_W = 1 << 2
-    WORLD_E = 1 << 1
-    WORLD_D = 1 << 0
-    OWNER_ALL = (1 << 11) | (1 << 10) | (1 << 9) | (1 << 8)
-    DEFAULT_RW = OWNER_ALL | (1 << 7) | (1 << 3)
+    GROUP_E = 1 << 5
+    GROUP_W = 1 << 6
+    GROUP_R = 1 << 7
+    WORLD_D = 1 << 8
+    WORLD_E = 1 << 9
+    WORLD_W = 1 << 10
+    WORLD_R = 1 << 11
+    OWNER_ALL = (1 << 3) | (1 << 2) | (1 << 1) | (1 << 0)
+    DEFAULT_RW = OWNER_ALL | (1 << 7) | (1 << 11)
+
+
+PCP_CHAR = 0x01
+PCP_ATTR = 0x02
+PCP_EXT = 0x04
+DEFINE_MAX_DEPTH = 99
 
 
 def constitutional_metadata() -> dict[str, Any]:
@@ -321,6 +327,12 @@ class MemoryAllocation:
     size_kb: int
     shared: bool = False
     owners: set[int] = field(default_factory=set)
+    # Pillar 9: 2-Ring (PL0/PL3) W^X + mrange() + MLOCK + Draughts square binding
+    seg_kind: str = "DATA"  # CODE | DATA | HEAP | STACK
+    ring: int = 3           # 0 = PL0 (SYSTEM), 3 = PL3 (USER)
+    perms: int = 0x03       # 0x01=R, 0x02=W, 0x04=X, 0x08=MLOCK, 0x10=SYSTEM
+    mlock: bool = False
+    draughts_sq: int = 0
 
     @property
     def sat_nall(self) -> int:
@@ -328,12 +340,23 @@ class MemoryAllocation:
 
 
 class MemoryManager:
-    """Partitioned MAU/SAT allocator with shared-segment refcounting and two-phase exit."""
+    """Partitioned MAU/SAT allocator with shared-segment refcounting, two-phase exit, and FlexOS W^X/mrange."""
+
+    SEG_READ = 0x01
+    SEG_WRITE = 0x02
+    SEG_EXEC = 0x04
+    SEG_MLOCK = 0x08
+    SEG_SYSTEM = 0x10
+    MRANGE_RD_ONLY = 0x01
+    MRANGE_SYS_SPC = 0x02
+    MRANGE_E_ERR = 0x80000000
 
     def __init__(self, total_kb: int = 16384) -> None:
         self.total_kb = max(256, int(total_kb))
         self._next_id = 1
         self.allocations: dict[int, MemoryAllocation] = {}
+        self.wx_violations: int = 0
+        self.mrange_faults: int = 0
 
     @property
     def used_kb(self) -> int:
@@ -343,15 +366,92 @@ class MemoryManager:
     def free_kb(self) -> int:
         return max(0, self.total_kb - self.used_kb)
 
-    def alloc(self, pid: int, size_kb: int, *, label: str = "work", shared: bool = False) -> MemoryAllocation:
+    def alloc(
+        self,
+        pid: int,
+        size_kb: int,
+        *,
+        label: str = "work",
+        shared: bool = False,
+        seg_kind: str = "DATA",
+        ring: int = 3,
+        perms: int | None = None,
+        mlock: bool = False,
+        draughts_sq: int = 0,
+    ) -> MemoryAllocation:
         sz = max(1, int(size_kb))
+        kind_u = str(seg_kind).upper()
+        if kind_u not in ("CODE", "DATA", "HEAP", "STACK"):
+            raise ValueError(f"Unsupported seg_kind: {seg_kind}")
+        if ring not in (0, 3):
+            raise ValueError(f"FlexOS uses strict 2-ring protection (0 or 3), got {ring}")
+        if perms is None:
+            eff_perms = (self.SEG_READ | self.SEG_EXEC) if kind_u == "CODE" else (self.SEG_READ | self.SEG_WRITE)
+        else:
+            eff_perms = int(perms)
+        if mlock:
+            eff_perms |= self.SEG_MLOCK
+        if ring == 0:
+            eff_perms |= self.SEG_SYSTEM
+
+        # Strict W^X enforcement
+        if (eff_perms & self.SEG_WRITE) and (eff_perms & self.SEG_EXEC):
+            self.wx_violations += 1
+            raise PermissionError("WX_VIOLATION: segment cannot be simultaneously writable and executable")
+        if kind_u == "CODE" and (eff_perms & self.SEG_WRITE):
+            self.wx_violations += 1
+            raise PermissionError("WX_VIOLATION: CODE segment cannot be writable")
+        if kind_u in ("DATA", "HEAP", "STACK") and (eff_perms & self.SEG_EXEC):
+            self.wx_violations += 1
+            raise PermissionError(f"WX_VIOLATION: {kind_u} segment cannot be executable")
+
         if sz > self.free_kb:
             raise MemoryError(f"MEM_EXHAUSTED: requested {sz} KB, free {self.free_kb} KB")
         aid = self._next_id
         self._next_id += 1
-        entry = MemoryAllocation(alloc_id=aid, label=label, size_kb=sz, shared=shared, owners={pid})
+        entry = MemoryAllocation(
+            alloc_id=aid,
+            label=label,
+            size_kb=sz,
+            shared=shared,
+            owners={pid},
+            seg_kind=kind_u,
+            ring=ring,
+            perms=eff_perms,
+            mlock=bool(mlock or (eff_perms & self.SEG_MLOCK)),
+            draughts_sq=int(draughts_sq),
+        )
         self.allocations[aid] = entry
         return entry
+
+    def mrange_check(
+        self,
+        caller_ring: int,
+        alloc_id: int,
+        *,
+        want_write: bool = False,
+        want_exec: bool = False,
+    ) -> int:
+        """FlexOS 2-ring mrange() check returning RD_ONLY | SYS_SPC or MRANGE_E_ERR."""
+        entry = self.allocations.get(alloc_id)
+        if entry is None or caller_ring not in (0, 3):
+            self.mrange_faults += 1
+            return self.MRANGE_E_ERR
+        if caller_ring == 3 and (entry.ring == 0 or (entry.perms & self.SEG_SYSTEM)):
+            self.mrange_faults += 1
+            return self.MRANGE_E_ERR
+        if want_write and not (entry.perms & self.SEG_WRITE):
+            self.mrange_faults += 1
+            return self.MRANGE_E_ERR
+        if want_exec and not (entry.perms & self.SEG_EXEC):
+            self.mrange_faults += 1
+            return self.MRANGE_E_ERR
+        attrs = 0
+        if not (entry.perms & self.SEG_WRITE):
+            attrs |= self.MRANGE_RD_ONLY
+        if entry.ring == 0 or (entry.perms & self.SEG_SYSTEM):
+            attrs |= self.MRANGE_SYS_SPC
+        return attrs
 
     def share(self, alloc_id: int, pid: int) -> MemoryAllocation:
         entry = self.allocations.get(alloc_id)
@@ -426,6 +526,14 @@ class VirtualConsoleBlock:
     live_lines: deque[str] = field(default_factory=lambda: deque(maxlen=200))
     replay_slices_emitted: int = 0
     dropped_chunks: int = 0
+    # Pillar 10: FlexOS 3-Plane VFRAME (PCP_CHAR, PCP_ATTR, PCP_EXT for taint + A_tau/Phi_4 provenance)
+    vframe_rows: int = 25
+    vframe_cols: int = 80
+    vframe_char: dict[tuple[int, int], str] = field(default_factory=dict)
+    vframe_attr: dict[tuple[int, int], int] = field(default_factory=dict)
+    vframe_ext: dict[tuple[int, int], dict[str, Any]] = field(default_factory=dict)
+    kb_owner_pid: int | None = None
+    mouse_owner_pid: int | None = None
 
     def to_summary(self) -> dict[str, Any]:
         return {
@@ -579,6 +687,92 @@ class VirtualConsoleManager:
         vc.waiting_input = False
         vc.csm_abort = False
 
+    def vframe_alter(
+        self,
+        vc_id: int,
+        row: int,
+        col: int,
+        *,
+        text: str = "",
+        attr: int = 0x07,
+        ext_meta: Mapping[str, Any] | None = None,
+        plane_mask: int = PCP_CHAR | PCP_ATTR | PCP_EXT,
+    ) -> dict[str, Any]:
+        """FlexOS F_ALTER: write char/attr/OEM-extension provenance planes to VFRAME cells."""
+        vc = self.consoles[vc_id]
+        updated = 0
+        for i, ch in enumerate(text or " "):
+            r, c = int(row), int(col) + i
+            if 0 <= r < vc.vframe_rows and 0 <= c < vc.vframe_cols:
+                if plane_mask & PCP_CHAR:
+                    vc.vframe_char[(r, c)] = ch
+                if plane_mask & PCP_ATTR:
+                    vc.vframe_attr[(r, c)] = int(attr) & 0xFF
+                if (plane_mask & PCP_EXT) and ext_meta is not None:
+                    vc.vframe_ext[(r, c)] = dict(ext_meta)
+                updated += 1
+        return {"ok": True, "vc": vc_id, "cells_updated": updated, "plane_mask": plane_mask}
+
+    def vframe_copy(
+        self,
+        src_vc_id: int,
+        dst_vc_id: int,
+        *,
+        src_row: int,
+        src_col: int,
+        rows: int,
+        cols: int,
+        dst_row: int,
+        dst_col: int,
+        plane_mask: int = PCP_CHAR | PCP_ATTR | PCP_EXT,
+    ) -> dict[str, Any]:
+        """FlexOS F_COPY: rectangle copy across VFRAME preserving PCP_EXT taint & A_tau/Phi_4 provenance."""
+        src = self.consoles[src_vc_id]
+        dst = self.consoles[dst_vc_id]
+        copied = 0
+        ext_copied = 0
+        snap_char = dict(src.vframe_char)
+        snap_attr = dict(src.vframe_attr)
+        snap_ext = dict(src.vframe_ext)
+        for dr in range(max(0, int(rows))):
+            for dc in range(max(0, int(cols))):
+                sr, sc = src_row + dr, src_col + dc
+                tr, tc = dst_row + dr, dst_col + dc
+                if not (0 <= sr < src.vframe_rows and 0 <= sc < src.vframe_cols):
+                    continue
+                if not (0 <= tr < dst.vframe_rows and 0 <= tc < dst.vframe_cols):
+                    continue
+                if (plane_mask & PCP_CHAR) and (sr, sc) in snap_char:
+                    dst.vframe_char[(tr, tc)] = snap_char[(sr, sc)]
+                if (plane_mask & PCP_ATTR) and (sr, sc) in snap_attr:
+                    dst.vframe_attr[(tr, tc)] = snap_attr[(sr, sc)]
+                if (plane_mask & PCP_EXT) and (sr, sc) in snap_ext:
+                    dst.vframe_ext[(tr, tc)] = dict(snap_ext[(sr, sc)])
+                    ext_copied += 1
+                copied += 1
+        return {
+            "ok": True,
+            "src_vc": src_vc_id,
+            "dst_vc": dst_vc_id,
+            "cells_copied": copied,
+            "ext_cells_copied": ext_copied,
+            "plane_mask": plane_mask,
+        }
+
+    def kctrl_give(self, vc_id: int, target_pid: int, *, mouse: bool = False) -> dict[str, Any]:
+        """FlexOS F_KCTRL / F_GIVE keyboard or mouse focus handoff."""
+        vc = self.consoles[vc_id]
+        if mouse:
+            vc.mouse_owner_pid = int(target_pid)
+        else:
+            vc.kb_owner_pid = int(target_pid)
+        return {
+            "ok": True,
+            "vc": vc_id,
+            "device": "mouse" if mouse else "keyboard",
+            "owner_pid": int(target_pid),
+        }
+
     def format_status_strip(self, mx_ollama_owner: int | None) -> str:
         """Render concise Digital Research 25th-line console status strip."""
         parts: list[str] = []
@@ -613,6 +807,8 @@ class OpenFileHandle:
     mode: OpenMode
     extended_lock: bool = False  # F6'=1 across close -> rename -> reopen
     paw_active: bool = False  # Prevent-All-Writes
+    effective_rwed: int = int(RWEDMask.DEFAULT_RW)
+    devlock_active: bool = False
 
 
 @dataclass
@@ -625,7 +821,7 @@ class RecordLockEntry:
 
 
 class BDOSLockManager:
-    """BDOS multi-process concurrency + FlexOS 16-bit RWED & DEFINE table."""
+    """BDOS multi-process concurrency + authentic FlexOS 16-bit RWED, A_REDUCE, DEVLOCK & 99-level DEFINE."""
 
     def __init__(self, max_open_entries: int = 64, max_lock_entries: int = 128) -> None:
         self.max_open_entries = max(8, int(max_open_entries))
@@ -635,21 +831,64 @@ class BDOSLockManager:
         self.open_files: dict[int, OpenFileHandle] = {}
         self.record_locks: dict[int, RecordLockEntry] = {}
         self.extended_locks: dict[str, int] = {}  # canonical_path -> owner_pid (survives close!)
+        self.devlocks: dict[str, int] = {}  # canonical_path -> owner_pid (F_DEVLOCK)
         self.file_store: dict[str, dict[int, str]] = {}  # path -> {rec_no: value}
         self.file_rwed: dict[str, int] = {}  # path -> 16-bit RWEDMask
         self.file_checksums: dict[str, str] = {}
         self.auto_ro_files: set[str] = set()
         self.defines: dict[str, str] = {"SYS:": "A:0/", "TMP:": "B:0/", "GEM:": "C:0/"}
+        self.proc_defines: dict[int, dict[str, str]] = {}
 
-    def resolve_define(self, raw_path: str) -> str:
-        for prefix, target in self.defines.items():
-            if raw_path.upper().startswith(prefix.upper()):
-                return target + raw_path[len(prefix) :]
-        return raw_path
+    def resolve_define(
+        self,
+        raw_path: str,
+        *,
+        pid: int | None = None,
+        literal: bool = False,
+        max_depth: int = DEFINE_MAX_DEPTH,
+    ) -> str:
+        """Resolve FlexOS dual-scope PROCDEF -> SYSDEF logical prefixes up to 99 levels with PAF_LIT escape."""
+        if literal:
+            return raw_path
+        current = str(raw_path)
+        proc_map = self.proc_defines.get(pid, {}) if pid is not None else {}
+        for _ in range(max(1, int(max_depth))):
+            matched = False
+            # PROCDEF takes precedence over SYSDEF
+            for scope in (proc_map, self.defines):
+                for prefix, target in scope.items():
+                    if current.upper().startswith(prefix.upper()):
+                        current = target + current[len(prefix) :]
+                        matched = True
+                        break
+                if matched:
+                    break
+            if not matched:
+                return current
+        raise RecursionError(f"DRI_ERR_DEFINE_DEPTH: DEFINE expansion exceeded {max_depth} levels for {raw_path!r}")
 
-    def define_prefix(self, alias: str, target: str) -> None:
-        key = alias if alias.endswith(":") else alias + ":"
-        self.defines[key.upper()] = target
+    def define_prefix(self, alias: str, target: str, *, pid: int | None = None) -> None:
+        key = (alias if alias.endswith(":") else alias + ":").upper()
+        if pid is not None:
+            self.proc_defines.setdefault(int(pid), {})[key] = target
+        else:
+            self.defines[key] = target
+
+    def reduce_handle_access(self, handle_id: int, new_mask: int) -> dict[str, Any]:
+        """FlexOS A_REDUCE: monotonic downward capability attenuation (widening is forbidden)."""
+        h = self.open_files.get(handle_id)
+        if h is None:
+            return {"ok": False, "error": "INVALID_HANDLE"}
+        req = int(new_mask) & 0xFFFF
+        if (req & ~h.effective_rwed) != 0:
+            return {
+                "ok": False,
+                "error": "REDUCED_ACCESS_WIDEN_DENIED",
+                "current_rwed": h.effective_rwed,
+                "requested_rwed": req,
+            }
+        h.effective_rwed = req
+        return {"ok": True, "handle_id": handle_id, "effective_rwed": h.effective_rwed}
 
     def set_rwed(self, path: str, mask: int) -> None:
         self.file_rwed[self.resolve_define(path)] = int(mask) & 0xFFFF
@@ -682,18 +921,34 @@ class BDOSLockManager:
         mode: OpenMode | str = OpenMode.UNLOCKED,
         extended_lock: bool = False,
         paw: bool = False,
+        reduced_access: int | None = None,
+        devlock: bool = False,
+        literal_path: bool = False,
     ) -> dict[str, Any]:
         if len(self.open_files) >= self.max_open_entries:
             return {"ok": False, "error": "OPEN_TABLE_FULL"}
-        canon = self.resolve_define(path)
+        canon = self.resolve_define(path, pid=pid, literal=literal_path)
         m = OpenMode(mode) if not isinstance(mode, OpenMode) else mode
 
         if canon in self.auto_ro_files and m != OpenMode.READ_ONLY:
             return {"ok": False, "error": "FILE_AUTO_READ_ONLY", "path": canon}
 
+        file_mask = self.file_rwed.get(canon, int(RWEDMask.DEFAULT_RW))
+        eff_mask = file_mask
+        if reduced_access is not None:
+            req_red = int(reduced_access) & 0xFFFF
+            if (req_red & ~file_mask) != 0:
+                return {"ok": False, "error": "REDUCED_ACCESS_WIDEN_DENIED", "path": canon}
+            eff_mask = req_red
+
         req_bit = RWEDMask.OWNER_R if m == OpenMode.READ_ONLY else RWEDMask.OWNER_W
-        if not self.check_rwed(canon, req_bit):
+        if not bool(eff_mask & int(req_bit)):
             return {"ok": False, "error": "RWED_PERMISSION_DENIED", "path": canon}
+
+        # Check F_DEVLOCK exclusive device lease
+        dev_owner = self.devlocks.get(canon)
+        if dev_owner is not None and dev_owner != pid:
+            return {"ok": False, "error": "DEVLOCK_CONFLICT", "owner_pid": dev_owner, "path": canon}
 
         # Check Extended File Lock (F6'=1) ownership across close->rename->reopen
         ext_owner = self.extended_locks.get(canon)
@@ -730,8 +985,12 @@ class BDOSLockManager:
             mode=m,
             extended_lock=extended_lock,
             paw_active=paw,
+            effective_rwed=eff_mask,
+            devlock_active=bool(devlock),
         )
         self.open_files[hid] = handle
+        if devlock:
+            self.devlocks[canon] = pid
         if extended_lock:
             self.extended_locks[canon] = pid
         self.file_store.setdefault(canon, {})
@@ -1854,3 +2113,41 @@ class RTMKernel:
         if svc in ("ABSTAIN", "GATHER_MORE"):
             return {"ok": True, "svc": svc, "executed": False, "advisory_only": True}
         return {"ok": False, "error": f"UNSUPPORTED_SVC:{svc}"}
+
+    def flexos_lookup(self, table: str, pattern: str = "*") -> dict[str, Any]:
+        """FlexOS 20-table wildcard GET/LOOKUP returning a minimal table slice vs full SYSDAT."""
+        import fnmatch
+
+        tbl = str(table).upper()
+        pat = str(pattern or "*")
+        snap = self.snapshot_sysdat()
+        rows: list[dict[str, Any]] = []
+        if tbl in ("PROCESS", "PROC", "PD"):
+            rows = [r for r in snap["processes"] if fnmatch.fnmatchcase(str(r.get("name", "")), pat)]
+        elif tbl in ("CONSOLE", "VC", "VCONSOLE"):
+            rows = [r for r in snap["consoles"] if fnmatch.fnmatchcase(str(r.get("label", "")), pat)]
+        elif tbl in ("QUEUE", "MX"):
+            rows = [r for r in snap["queues"] if fnmatch.fnmatchcase(str(r.get("name", "")), pat)]
+        elif tbl in ("MEMORY", "MEM"):
+            rows = [r for r in snap["memory"]["segments"] if fnmatch.fnmatchcase(str(r.get("label", "")), pat)]
+        elif tbl in ("DEFINE", "SYSDEF"):
+            rows = [
+                {"alias": k, "target": v}
+                for k, v in sorted(self.bdos.defines.items())
+                if fnmatch.fnmatchcase(k, pat)
+            ]
+        elif tbl in ("FILE", "OPEN"):
+            rows = [
+                {"handle_id": h.handle_id, "path": h.path, "pid": h.pid, "mode": h.mode.value, "rwed": h.effective_rwed}
+                for h in self.bdos.open_files.values()
+                if fnmatch.fnmatchcase(h.path, pat)
+            ]
+        elif tbl in ("LOCK", "RECLOCK"):
+            rows = [
+                {"lock_id": lk.lock_id, "path": lk.path, "pid": lk.pid, "range": [lk.start_rec, lk.end_rec]}
+                for lk in self.bdos.record_locks.values()
+                if fnmatch.fnmatchcase(lk.path, pat)
+            ]
+        else:
+            return {"ok": False, "error": f"UNKNOWN_FLEXOS_TABLE:{tbl}", "rows": []}
+        return {"ok": True, "table": tbl, "pattern": pat, "count": len(rows), "rows": rows}

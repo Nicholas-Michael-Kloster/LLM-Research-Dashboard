@@ -1015,7 +1015,7 @@ def inspect_ppm_framebuffer(ppm_path: pathlib.Path) -> dict[str, Any]:
 
 @dataclass
 class RealModeGuestConfig:
-    """Configuration for an ephemeral Intel VT-x Real Mode CP/M-86 guest session."""
+    """Configuration for an ephemeral Intel VT-x Real Mode / Protected Mode guest session."""
 
     floppy_a: str | pathlib.Path
     floppy_b: str | pathlib.Path | None = None
@@ -1025,6 +1025,8 @@ class RealModeGuestConfig:
     allow_tcg: bool = False
     boot_wait_s: float = 2.5
     qemu_bin: str = "qemu-system-i386"
+    floppy_readonly: bool = True
+    cpu_model: str | None = None
 
 
 class RealModeKvmGuest:
@@ -1088,8 +1090,11 @@ class RealModeKvmGuest:
         else:
             cmd.append("-enable-kvm")
             self.accel_used = "kvm"
+        if self.config.cpu_model:
+            cmd.extend(["-cpu", str(self.config.cpu_model)])
 
         disk_a = self.ephemeral_dir / "floppy_a.img"
+        ro_flag = "on" if self.config.floppy_readonly else "off"
         cmd.extend(
             [
                 "-m",
@@ -1099,7 +1104,7 @@ class RealModeKvmGuest:
                 "-boot",
                 "order=a",
                 "-drive",
-                f"format=raw,file={disk_a},if=floppy,index=0,readonly=on",
+                f"format=raw,file={disk_a},if=floppy,index=0,readonly={ro_flag}",
             ]
         )
         if self.disk_b_meta is not None:
@@ -1107,7 +1112,7 @@ class RealModeKvmGuest:
             cmd.extend(
                 [
                     "-drive",
-                    f"format=raw,file={disk_b},if=floppy,index=1,readonly=on",
+                    f"format=raw,file={disk_b},if=floppy,index=1,readonly={ro_flag}",
                 ]
             )
         cmd.extend(
@@ -1680,3 +1685,91 @@ class InteractiveRealModeEnclave:
 
     def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
         self.stop()
+
+
+FLEXOS_DEFAULT_IMAGES: dict[str, str] = {
+    "flexos386": "/media/cowboy/research/GEM/DigitalResearch/FlexOS/FlexOS_386_1.4_beta.zip::FlexOS_386_1.4_beta/PTK_198804/386PTK1.IMD",
+    "flexos286": "/media/cowboy/research/GEM/DigitalResearch/FlexOS/FlexOS_286_1.42_Dev_Kit.zip::FlexOS_286_1.42_Dev_Kit/PTK1.IMD",
+}
+
+
+def run_flexos_kvm_boot_proof(
+    floppy_a: str | pathlib.Path | None = None,
+    *,
+    variant: str = "flexos386",
+    boot_wait_s: float = 4.5,
+    allow_tcg: bool = False,
+    pin_core0: bool = True,
+    cpu_model: str | None = None,
+    screendump_path: pathlib.Path | None = None,
+) -> dict[str, Any]:
+    """Run an ephemeral Core-0 Intel VT-x Protected-Mode FlexOS 286/386 boot proof with SHA-384 receipt.
+
+    Uses 4 MiB RAM (2x2 MiB hugepages, avoiding the 15-16 MiB Compaq/ISA hole) and volatile
+    `-snapshot` on an ephemeral `/tmp` floppy copy so host archives remain strictly untouched
+    while avoiding `E_WPROT` during `CONFIG.BAT`.
+    """
+    target = str(floppy_a or FLEXOS_DEFAULT_IMAGES.get(variant, FLEXOS_DEFAULT_IMAGES["flexos386"]))
+    host = probe_realmode_kvm_host()
+    if not allow_tcg and not host["realmode_kvm_ready"]:
+        return {
+            "contract": KVM_HARNESS_CONTRACT,
+            "ok": False,
+            "variant": variant,
+            "error": "Intel VT-x KVM not ready on this host",
+            "host": host,
+            "constitutional": constitutional_metadata(),
+        }
+
+    cfg = RealModeGuestConfig(
+        floppy_a=target,
+        memory_mb=4,
+        pin_core0=pin_core0,
+        use_hugepages=True,
+        allow_tcg=allow_tcg,
+        boot_wait_s=boot_wait_s,
+        floppy_readonly=False,  # strictly ephemeral /tmp copy + QEMU -snapshot
+        cpu_model=cpu_model,
+    )
+    guest = RealModeKvmGuest(cfg)
+    start_info = guest.start()
+    try:
+        cpu_mode = guest.inspect_cpu_mode()
+        screen = guest.read_vga_text_screen()
+        fb_info: dict[str, Any] | None = None
+        if screendump_path is not None:
+            fb_info = guest.capture_screendump_ppm(screendump_path)
+    finally:
+        stop_info = guest.stop()
+
+    boot_unchanged = bool(stop_info["host_boot_proof"]["unchanged"])
+    pe_active = bool(cpu_mode.get("pe_protected_mode"))
+    pg_active = bool(cpu_mode.get("pg_paging_enabled"))
+    ok = bool(
+        start_info.get("started")
+        and boot_unchanged
+        and screen["non_empty_lines"] > 0
+        and pe_active
+    )
+    report: dict[str, Any] = {
+        "contract": KVM_HARNESS_CONTRACT,
+        "verified_utc": _utc_now_iso(),
+        "ok": ok,
+        "variant": variant,
+        "source_image": target,
+        "accel": guest.accel_used,
+        "memory_mb": cfg.memory_mb,
+        "memory_backend": guest.memory_backend_used,
+        "pin_core0": pin_core0,
+        "cpu_model": cpu_model,
+        "protected_mode_verified": pe_active,
+        "paging_enabled_verified": pg_active,
+        "cpu_mode": cpu_mode,
+        "disk_a": start_info.get("disk_a"),
+        "screen": screen,
+        "framebuffer": fb_info,
+        "host_boot_proof": stop_info["host_boot_proof"],
+        "constitutional": constitutional_metadata(),
+    }
+    report["receipt_sha384"] = _canonical_sha384(report)
+    return report

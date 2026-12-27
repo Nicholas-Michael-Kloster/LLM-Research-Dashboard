@@ -24,7 +24,7 @@ if str(REPO_ROOT / "src") not in sys.path:
     sys.path.insert(0, str(REPO_ROOT / "src"))
 
 from caustic.bnf_grammar import BICAMERAL_OS_ABI_SVCS
-from caustic.ccpm_kernel import LockLevel
+from caustic.ccpm_kernel import LockLevel, RWEDMask
 from caustic.cern_interlock import (
     BUSY_SOURCE_NAMES,
     FAST_CMD_PRECEDENCE,
@@ -40,6 +40,24 @@ from caustic.draughts_allocator import (
     DRI_DRAUGHTS_ODD_RANKS,
     DRI_DRAUGHTS_SINGLE_CORNERS,
     DRI_DRAUGHTS_SQUARES,
+)
+from caustic.flexos_drivers import (
+    DRI_DEFINE_MAX_DEPTH,
+    DRI_ERR_ASR_CANNOT_WAIT,
+    DRI_ERR_ASR_FULL,
+    DRI_ERR_DEFINE_DEPTH,
+    DRI_ERR_EVENT_CANCELLED,
+    DRI_ERR_EVENT_NOCANCEL,
+    DRI_ERR_MRANGE_FAULT,
+    DRI_ERR_NEXTASR_REQUIRED,
+    DRI_ERR_REDUCED_ACCESS,
+    DRI_ERR_WX_VIOLATION,
+    DRI_MAX_ASRS,
+    DRI_MAX_EVENTS_PER_PROC,
+    DRI_MAX_SEGMENTS,
+    DRI_MRANGE_E_ERR,
+    DRI_MRANGE_RD_ONLY,
+    DRI_MRANGE_SYS_SPC,
 )
 
 
@@ -128,12 +146,59 @@ def run_abi_parity_audit() -> dict[str, Any]:
         if got != schema["draughts_constants"][k]:
             errors.append(f"PYTHON_DRAUGHTS_DRIFT:{k}: expected={schema['draughts_constants'][k]} got={got}")
 
+    # 4c. Verify FlexOS Pillars 8-10 constants & RWEDMask wmex.h bit-order parity
+    abi_h_path = c99_dir / "dri_kernel_abi.h"
+    abi_defs = _parse_c_defines(abi_h_path.read_text(encoding="utf-8")) if abi_h_path.is_file() else {}
+    flexos_py_map = {
+        "DRI_MAX_ASRS": DRI_MAX_ASRS,
+        "DRI_MAX_EVENTS_PER_PROC": DRI_MAX_EVENTS_PER_PROC,
+        "DRI_DEFINE_MAX_DEPTH": DRI_DEFINE_MAX_DEPTH,
+        "DRI_MAX_SEGMENTS": DRI_MAX_SEGMENTS,
+        "DRI_MRANGE_RD_ONLY": DRI_MRANGE_RD_ONLY,
+        "DRI_MRANGE_SYS_SPC": DRI_MRANGE_SYS_SPC,
+        "DRI_MRANGE_E_ERR": DRI_MRANGE_E_ERR,
+        "DRI_ERR_ASR_FULL": DRI_ERR_ASR_FULL,
+        "DRI_ERR_ASR_CANNOT_WAIT": DRI_ERR_ASR_CANNOT_WAIT,
+        "DRI_ERR_NEXTASR_REQUIRED": DRI_ERR_NEXTASR_REQUIRED,
+        "DRI_ERR_EVENT_CANCELLED": DRI_ERR_EVENT_CANCELLED,
+        "DRI_ERR_EVENT_NOCANCEL": DRI_ERR_EVENT_NOCANCEL,
+        "DRI_ERR_WX_VIOLATION": DRI_ERR_WX_VIOLATION,
+        "DRI_ERR_MRANGE_FAULT": DRI_ERR_MRANGE_FAULT,
+        "DRI_ERR_REDUCED_ACCESS": DRI_ERR_REDUCED_ACCESS,
+        "DRI_ERR_DEFINE_DEPTH": DRI_ERR_DEFINE_DEPTH,
+    }
+    for k, expected in schema.get("flexos_constants", {}).items():
+        raw_c = abi_defs.get(k)
+        # Parse parenthesized C literals like (-18) or (0x80000000u) directly if needed
+        if raw_c is None and abi_h_path.is_file():
+            m = re.search(rf"^\s*#define\s+{re.escape(k)}\s+\(([^)]+)\)", abi_h_path.read_text(encoding="utf-8"), re.MULTILINE)
+            if m:
+                tok = m.group(1).strip().rstrip("uUL")
+                raw_c = int(tok, 16) if tok.lower().startswith("0x") else int(tok)
+        if raw_c != expected:
+            errors.append(f"C99_FLEXOS_ABI_DRIFT:{k}: expected={expected} got={raw_c}")
+        if flexos_py_map.get(k) != expected:
+            errors.append(f"PYTHON_FLEXOS_DRIFT:{k}: expected={expected} got={flexos_py_map.get(k)}")
+
+    if int(RWEDMask.OWNER_D) != 0x0001 or int(RWEDMask.OWNER_R) != 0x0008 or int(RWEDMask.WORLD_R) != 0x0800:
+        errors.append("PYTHON_RWEDMASK_WMEX_BITORDER_DRIFT")
+
     # 5. Verify byte-exact mirror with Zoe/edge_core/c when sibling repo exists
     zoe_c_dir = REPO_ROOT.parent / "Zoe" / "edge_core" / "c"
     zoe_checked = False
     if zoe_c_dir.is_dir():
         zoe_checked = True
-        for fname in ("dri_intel_ops.h", "dri_kernel.h", "dri_kernel.c", "test_dri_kernel.c"):
+        for fname in (
+            "dri_intel_ops.h",
+            "dri_kernel.h",
+            "dri_kernel.c",
+            "test_dri_kernel.c",
+            "dri_abi.yaml",
+            "dri_kernel_abi.h",
+            "dri_flexos_async.h",
+            "dri_flexos_async.c",
+            "test_dri_flexos_async.c",
+        ):
             a = c99_dir / fname
             b = zoe_c_dir / fname
             if not a.is_file() or not b.is_file():

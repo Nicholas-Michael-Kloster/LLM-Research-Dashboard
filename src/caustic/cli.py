@@ -2653,6 +2653,8 @@ def build_parser() -> argparse.ArgumentParser:
     rb.add_argument("--verify", default=None, help="Verify an existing sealed reproducibility bundle offline")
     rb.add_argument("--seed", type=int, default=20261227)
     rb.add_argument("--tcg", action="store_true", help="Force TCG fallback for enclave boot stage")
+    rb.add_argument("--flexos-kvm", action="store_true", help="Run live Core-0 Intel VT-x Protected-Mode FlexOS 386/286 KVM boot proof")
+    rb.add_argument("--flexos-variant", choices=["flexos386", "flexos286"], default="flexos386")
     rb.add_argument("--json", action="store_true")
 
     us = sub.add_parser("usb-stage", help="Inspect, non-destructively stage, or verify a portable Ubuntu+Zoe+GEM USB appliance.")
@@ -2910,6 +2912,19 @@ def cmd_repro_bicameral(args: argparse.Namespace) -> int:
     from pathlib import Path
     import tempfile
     from .bicameral_repro import run_repro_bundle, verify_repro_bundle
+    from .ccpm_kvm_harness import run_flexos_kvm_boot_proof
+
+    if getattr(args, "flexos_kvm", False):
+        res = run_flexos_kvm_boot_proof(
+            variant=getattr(args, "flexos_variant", "flexos386"),
+            allow_tcg=bool(args.tcg),
+        )
+        print(
+            json.dumps(res, indent=2)
+            if args.json
+            else f"ok={res['ok']} variant={res.get('variant')} pe={res.get('protected_mode_verified')} pg={res.get('paging_enabled_verified')}"
+        )
+        return 0 if res.get("ok") else 1
 
     if args.verify:
         res = verify_repro_bundle(args.verify)

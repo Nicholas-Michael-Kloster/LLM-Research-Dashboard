@@ -1,6 +1,6 @@
 /* AUTO-GENERATED FILE - DO NOT EDIT DIRECTLY.
  * Source: dri_abi.yaml
- * Source SHA-256: 59ba1669f81f11fc8cc95dd8131da17b8939fa5bae88af1c36477e9330dd4a28
+ * Source SHA-256: e04a2a0e1cadfaf1c69981b1729f5ab5f77b1795e4fa71343a4b7e7678463f3f
  * ABI Version: 1.0.0
  * Generator: gen_dri_abi.py (zero-dependency single-source ABI codegen)
  */
@@ -10,7 +10,7 @@
 #include <stdint.h>
 
 #define DRI_ABI_VERSION_STR "1.0.0"
-#define DRI_ABI_SOURCE_SHA256 "59ba1669f81f11fc8cc95dd8131da17b8939fa5bae88af1c36477e9330dd4a28"
+#define DRI_ABI_SOURCE_SHA256 "e04a2a0e1cadfaf1c69981b1729f5ab5f77b1795e4fa71343a4b7e7678463f3f"
 
 /* Constitutional invariants (non-clinical computational research). */
 #define DRI_ADVISORY_ONLY 1
@@ -34,6 +34,22 @@
 #define DRI_BUSY_CHANNELS 16u
 #define DRI_TWOKEY_ARM_MAGIC 0xA55A5AA5u
 #define DRI_MSG_LIST_MAGIC 0x44524931u
+#define DRI_MAX_ASRS 64u
+#define DRI_MAX_EVENTS_PER_PROC 31u
+#define DRI_DEFINE_MAX_DEPTH 99u
+#define DRI_MAX_SEGMENTS 32u
+#define DRI_MRANGE_RD_ONLY 1u
+#define DRI_MRANGE_SYS_SPC 2u
+#define DRI_MRANGE_E_ERR 0x80000000u
+#define DRI_EV_NOCANCEL 1u
+#define DRI_EV_COMPLETE 2u
+#define DRI_EV_ASR 4u
+#define DRI_EV_CANCEL 8u
+#define DRI_SEG_READ 1u
+#define DRI_SEG_WRITE 2u
+#define DRI_SEG_EXEC 4u
+#define DRI_SEG_MLOCK 8u
+#define DRI_SEG_SYSTEM 16u
 
 /* Error codes (0 = OK, negative = error). */
 #define DRI_OK (0)
@@ -54,8 +70,30 @@
 #define DRI_ERR_TWOKEY_DISARMED (-15)
 #define DRI_ERR_WATCHDOG_BARK (-16)
 #define DRI_ERR_POLICY_OVERRIDE (-17)
+#define DRI_ERR_ASR_FULL (-18)
+#define DRI_ERR_ASR_CANNOT_WAIT (-19)
+#define DRI_ERR_NEXTASR_REQUIRED (-20)
+#define DRI_ERR_EVENT_CANCELLED (-21)
+#define DRI_ERR_EVENT_NOCANCEL (-22)
+#define DRI_ERR_WX_VIOLATION (-23)
+#define DRI_ERR_MRANGE_FAULT (-24)
+#define DRI_ERR_REDUCED_ACCESS (-25)
+#define DRI_ERR_DEFINE_DEPTH (-26)
 
 /* Enumerated constants (mirrored identically in Python). */
+/* dri_ring_level_t */
+#define DRI_RING_PL0_VAL (0u)
+#define DRI_RING_PL3_VAL (3u)
+/* dri_seg_kind_t */
+#define DRI_SEG_CODE_VAL (0u)
+#define DRI_SEG_DATA_VAL (1u)
+#define DRI_SEG_HEAP_VAL (2u)
+#define DRI_SEG_STACK_VAL (3u)
+/* dri_ev_state_t */
+#define DRI_EV_CLEAR_VAL (0u)
+#define DRI_EV_PENDING_VAL (1u)
+#define DRI_EV_DONE_VAL (2u)
+#define DRI_EV_CANCELLED_VAL (3u)
 /* dri_lock_level_t */
 #define DRI_LOCK_NONE_VAL (0u)
 #define DRI_LOCK_CLI_VAL (1u)
