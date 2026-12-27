@@ -646,11 +646,6 @@ class TerminalPane(Gtk.Box):
         ren_item.connect("activate", lambda *_: self.rename_active_tab_dialog())
         menu.append(ren_item)
 
-        if self._on_absorb_cli is not None:
-            absorb_item = Gtk.MenuItem(label="Absorb Running CLI...")
-            absorb_item.connect("activate", lambda *_: self._on_absorb_cli())
-            menu.append(absorb_item)
-
         if self._on_merge_btw is not None:
             self._merge_btw_menu_item = Gtk.MenuItem(label="Merge /btw into Main Thread (Ctrl+Shift+M)")
             self._merge_btw_menu_item.connect("activate", lambda *_: self._on_merge_btw())
@@ -1205,8 +1200,6 @@ class TerminalPane(Gtk.Box):
             ("Duplicate Tab", lambda: self.duplicate_active_tab()),
             ("Rename Tab... (F2)", lambda: self.rename_active_tab_dialog(tab)),
         ]
-        if self._on_absorb_cli is not None:
-            ctx_items.append(("Absorb Running CLI...", self._on_absorb_cli))
         if self._on_merge_btw is not None:
             ctx_items.append(("Merge /btw into Main Thread (Ctrl+Shift+M)", self._on_merge_btw))
         ctx_items.extend([

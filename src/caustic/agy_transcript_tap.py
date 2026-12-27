@@ -302,6 +302,12 @@ class AgyTranscriptTap:
 
     def reset_for_session(self, events: Sequence[Mapping[str, Any]] = ()) -> None:
         self._seen_keys.clear()
+        self.active_conv_id = None
+        self.active_path = None
+        self._offset = 0
+        self._last_mtime_ns = 0
+        self._last_size = 0
+        self._last_resolve_s = 0.0
         self.seed_seen_from_events(events)
 
     def resolve_target(
@@ -320,7 +326,8 @@ class AgyTranscriptTap:
             return None
 
         if tabs:
-            has_agy, tab_uuids = _has_live_agy_in_tabs(tabs, proc_root=self.proc_root)
+            ordered_tabs = sorted(tabs, key=lambda t: (0 if t.get("is_active") else 1))
+            has_agy, tab_uuids = _has_live_agy_in_tabs(ordered_tabs, proc_root=self.proc_root)
             for cid in tab_uuids:
                 if cid in _EXCLUDED_CONV_IDS or not _UUID_RE.match(cid):
                     continue

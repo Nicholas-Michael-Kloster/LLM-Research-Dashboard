@@ -53,7 +53,10 @@ jobs:
             tests/test_plain_interpreter.py \
             tests/test_supply_chain_vet.py \
             tests/test_cot_preempt.py \
-            tests/test_burp_engines.py -v
+            tests/test_burp_engines.py \
+            tests/test_garak_realtime_streaming.py \
+            tests/test_session_binding.py \
+            tests/test_zero_corruption_session_ui.py -v
       - name: Build wheel, sdist, and .deb
         run: python3 scripts/build_linux_packages.py
       - uses: actions/upload-artifact@v4

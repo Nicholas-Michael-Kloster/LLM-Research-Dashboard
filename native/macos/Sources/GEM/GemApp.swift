@@ -824,7 +824,7 @@ func runMacOSSelfTest() -> Int32 {
     pty.terminate()
 
     let checks: [String: Bool] = [
-        "version_2_6_2": GEM_VERSION == "2.6.2",
+        "version_2_6_3": GEM_VERSION == "2.6.3",
         "sha384_chain_ok": chainOk && count == 5,
         "sqlite_wal_parity_ok": dbOk && dbCount == 5,
         "dual_layer_vet_and_preempt_ok": plainOk,

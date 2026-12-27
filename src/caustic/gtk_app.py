@@ -2703,7 +2703,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             on_scale_delta=self._scale_from_menu,
             on_toggle_proprioception=lambda on: setattr(self, "proprioception", on),
             on_open_setup=self.open_setup_dialog,
-            on_absorb_cli=self.open_absorb_cli_dialog,
+            on_absorb_cli=None,
             on_active_changed=lambda key: self._sync_state(agent=key),
             on_toggle_detach=self.toggle_detach_terminal,
             on_merge_btw=self.trigger_merge_btw,
