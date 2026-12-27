@@ -330,8 +330,11 @@ class TestAgyTranscriptTapAndSmartStartup(unittest.TestCase):
             self.assertIsNone(tap.resolve_target(explicit_conv_id="db7253a0-be67-4b37-9657-d0490f0a4425"))
 
     def test_format_relative_age_named_session_and_smart_startup_reattach(self) -> None:
-        from caustic.burp_inspector import format_relative_age
-        from caustic.gtk_app import pick_startup_session
+        try:
+            from caustic.burp_inspector import format_relative_age
+            from caustic.gtk_app import pick_startup_session
+        except ImportError:
+            self.skipTest("PyGObject (gi) unavailable in this Python environment")
         from caustic.session_absorb import request_present_window, request_switch_session
 
         now_ns = time.time_ns()
