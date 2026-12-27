@@ -1387,6 +1387,7 @@ class BurpSummaryCards(Gtk.ScrolledWindow):
         on_replay_selected: Callable[[], None] | None = None,
         on_attach_selected: Callable[[], None] | None = None,
         on_new_session: Callable[[], None] | None = None,
+        on_evaluate_session: Callable[[], None] | None = None,
     ) -> None:
         super().__init__()
         self.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
@@ -1398,10 +1399,20 @@ class BurpSummaryCards(Gtk.ScrolledWindow):
         # Card 1: Session Overview & Integrity
         c1 = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         c1.get_style_context().add_class("ubuntu-guide-card-blue")
+        h1_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         h1 = Gtk.Label(xalign=0)
         h1.set_markup("<b>Active Session</b>")
         h1.get_style_context().add_class("ubuntu-pref-heading")
-        c1.pack_start(h1, False, False, 0)
+        h1_row.pack_start(h1, True, True, 0)
+        if on_evaluate_session is not None:
+            self.evaluate_session_btn = Gtk.Button(label="Evaluate Session")
+            self.evaluate_session_btn.set_can_focus(False)
+            self.evaluate_session_btn.set_tooltip_text(
+                "Run deterministic 0-token diagnostic synthesis over this session's SHA-384 ledger"
+            )
+            self.evaluate_session_btn.connect("clicked", lambda *_: on_evaluate_session())
+            h1_row.pack_end(self.evaluate_session_btn, False, False, 0)
+        c1.pack_start(h1_row, False, False, 0)
         self._meta_grid = Gtk.Grid(row_spacing=4, column_spacing=12)
         self._meta_labels: dict[str, Gtk.Label] = {}
         for r_i, (k, label) in enumerate((

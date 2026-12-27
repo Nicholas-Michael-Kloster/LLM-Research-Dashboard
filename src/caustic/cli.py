@@ -974,6 +974,33 @@ def cmd_stats(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_evaluate(args: argparse.Namespace) -> int:
+    from .session_evaluator import (
+        evaluate_session_dir,
+        format_session_evaluation_markdown,
+        format_session_evaluation_plain,
+        save_session_evaluation,
+    )
+
+    session = resolve_active_session(args.session)
+    rep = evaluate_session_dir(session.session_dir)
+    saved_paths: tuple[str, str] | None = None
+    if getattr(args, "save", False):
+        jp, mp = save_session_evaluation(session.session_dir, rep)
+        saved_paths = (str(jp), str(mp))
+        rep["saved_json_path"] = saved_paths[0]
+        rep["saved_markdown_path"] = saved_paths[1]
+    if args.json:
+        print(json.dumps(rep, indent=2, ensure_ascii=True, sort_keys=True))
+    elif getattr(args, "markdown", False):
+        print(format_session_evaluation_markdown(rep))
+    else:
+        print(format_session_evaluation_plain(rep))
+        if saved_paths is not None:
+            print(f"\nSaved: {saved_paths[0]} | {saved_paths[1]}")
+    return 0 if rep["provenance"]["sha384_chain"]["chain_ok"] else 1
+
+
 def cmd_bundle(args: argparse.Namespace) -> int:
     from pathlib import Path
 
@@ -2177,6 +2204,14 @@ def build_parser() -> argparse.ArgumentParser:
     sw_p.add_argument("--json", action="store_true")
 
     st_p = sub.add_parser("stats", help="Per-model latency quantiles, NO_TRADE savings, tokens, and bookmarks.")
+    ev_s = sub.add_parser(
+        "evaluate",
+        help="Deterministic 0-token Session Evaluator (SHA-384 integrity, A_tau catch yield, zero-thinking alerts, Pareto routing).",
+    )
+    ev_s.add_argument("--session", default=None, help="Session name or directory path (defaults to active session).")
+    ev_s.add_argument("--markdown", action="store_true", help="Render report as Markdown.")
+    ev_s.add_argument("--save", action="store_true", help="Persist session_evaluation.json and session_evaluation.md in the session directory.")
+    ev_s.add_argument("--json", action="store_true", help="Emit full machine-readable JSON evaluation report.")
     st_p.add_argument("--format", default="table", choices=["table", "json", "md", "latex"])
     st_p.add_argument("--session")
     st_p.add_argument("--json", action="store_true")
@@ -2534,6 +2569,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "preregister": cmd_preregister,
         "sweep": cmd_sweep,
         "stats": cmd_stats,
+        "evaluate": cmd_evaluate,
         "bundle": cmd_bundle,
         "audit": cmd_audit,
         "eval": cmd_eval,

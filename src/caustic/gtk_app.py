@@ -775,6 +775,15 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.bp_browser_btn.connect("clicked", lambda *_: self.on_bp_browser_clicked())
         chip_bar.pack_end(self.bp_browser_btn, False, False, 0)
 
+        self.bp_evaluate_btn = Gtk.Button(label="Evaluate")
+        self.bp_evaluate_btn.set_can_focus(False)
+        self.bp_evaluate_btn.get_style_context().add_class("burp-mini-btn")
+        self.bp_evaluate_btn.set_tooltip_text(
+            "Evaluate active session (0-token diagnostics, SHA-384 verification, A_tau catch yield, and Pareto routing)"
+        )
+        self.bp_evaluate_btn.connect("clicked", lambda *_: self.open_session_evaluation_dialog())
+        chip_bar.pack_end(self.bp_evaluate_btn, False, False, 0)
+
         self.bp_dock_cli_btn = Gtk.Button(label="\u2199 Dock CLI")
         self.bp_dock_cli_btn.set_can_focus(False)
         self.bp_dock_cli_btn.get_style_context().add_class("burp-mini-btn")
@@ -2387,6 +2396,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             on_replay_selected=self.replay_selected,
             on_attach_selected=self.attach_selected_session,
             on_new_session=self.new_session,
+            on_evaluate_session=self.open_session_evaluation_dialog,
         )
         self._page_summary = self.blue_summary
         self.sess_store = self.blue_summary.sess_store
@@ -4390,6 +4400,138 @@ class CausticWindow(Gtk.ApplicationWindow):
                 self.bp_right_tabs.set_active("compare")
         if seq > 0:
             self._lock_to(seq)
+
+    def open_session_evaluation_dialog(self, *, headless: bool = False) -> dict[str, Any]:
+        """Run deterministic 0-token Session Evaluator over active session and open clean report window."""
+        from .session_evaluator import (
+            evaluate_session_events,
+            format_session_evaluation_markdown,
+            format_session_evaluation_plain,
+            save_session_evaluation,
+        )
+
+        def _compute() -> dict[str, Any]:
+            ev_list = self.session.load_events()
+            return evaluate_session_events(ev_list, session_id=self.session.session_id)
+
+        state: dict[str, Any] = {"report": _compute()}
+        if headless:
+            return state["report"]
+
+        win = Gtk.Window(title=f"GEM Session Evaluation - {self.session.session_id}")
+        win.set_transient_for(self)
+        win.set_default_size(960, 680)
+        vbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        vbox.set_border_width(10)
+
+        kpi_lbl = Gtk.Label(xalign=0)
+        kpi_lbl.set_selectable(True)
+        kpi_lbl.set_ellipsize(Pango.EllipsizeMode.END)
+        kpi_lbl.get_style_context().add_class("burp-kv-key")
+        vbox.pack_start(kpi_lbl, False, False, 0)
+
+        stk = Gtk.Stack()
+        stk.set_transition_type(Gtk.StackTransitionType.NONE)
+        tabs = FlatTabStrip(stk, accent="blue")
+
+        tv_plain = Gtk.TextView(editable=False, wrap_mode=Gtk.WrapMode.NONE)
+        tv_plain.set_monospace(True)
+        sc_plain = Gtk.ScrolledWindow()
+        sc_plain.add(tv_plain)
+
+        tv_md = Gtk.TextView(editable=False, wrap_mode=Gtk.WrapMode.WORD_CHAR)
+        tv_md.set_monospace(True)
+        sc_md = Gtk.ScrolledWindow()
+        sc_md.add(tv_md)
+
+        tabs.add_tab("summary", "Executive Summary", sc_plain)
+        tabs.add_tab("markdown", "Markdown Report", sc_md)
+        vbox.pack_start(tabs, False, False, 0)
+        vbox.pack_start(stk, True, True, 0)
+
+        status_lbl = Gtk.Label(label="0 cloud tokens | read-only analysis (events.jsonl untouched)", xalign=0)
+        status_lbl.get_style_context().add_class("burp-subtle")
+        status_lbl.set_ellipsize(Pango.EllipsizeMode.END)
+
+        def _render(rep: dict[str, Any]) -> None:
+            prov = rep["provenance"]
+            chain = prov["sha384_chain"]
+            wb = rep["white_box_aggregate"]
+            alerts = sum(1 for r in rep["recommendations"] if r["severity"] == "ALERT")
+            catch_s = f"{wb['error_catch_rate_pct']:.1f}%" if wb.get("error_catch_rate_pct") is not None else "n/a"
+            pareto_s = rep.get("pareto_best_hosted") or "-"
+            kpi_lbl.set_text(
+                f"SHA-384: {'VERIFIED OK' if chain['chain_ok'] else 'BROKEN'}  |  "
+                f"Graded: {prov['graded_events']} ({prov['unique_models']} models)  |  "
+                f"Local A>=2 Catch: {catch_s}  |  Alerts: {alerts}  |  Pareto: {pareto_s}"
+            )
+            tv_plain.get_buffer().set_text(format_session_evaluation_plain(rep))
+            tv_md.get_buffer().set_text(format_session_evaluation_markdown(rep))
+
+        _render(state["report"])
+
+        btn_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+
+        def _on_refresh(_btn: Gtk.Button) -> None:
+            state["report"] = _compute()
+            _render(state["report"])
+            status_lbl.set_text(
+                f"Refreshed {state['report']['provenance']['total_events']} events at {state['report']['generated_at']}"
+            )
+
+        def _on_copy(_btn: Gtk.Button) -> None:
+            md_text = format_session_evaluation_markdown(state["report"])
+            try:
+                cb = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
+                cb.set_text(md_text, -1)
+                status_lbl.set_text("Copied Markdown report to clipboard.")
+            except Exception as exc:
+                status_lbl.set_text(f"Clipboard copy failed: {exc}")
+
+        def _on_save(_btn: Gtk.Button) -> None:
+            jp, mp = save_session_evaluation(self.session.session_dir, state["report"])
+            status_lbl.set_text(f"Saved: {jp.name} & {mp.name} in {self.session.session_dir}")
+            if hasattr(self, "bp_footer") and self.bp_footer is not None:
+                self.bp_footer.set_text(f"Saved session evaluation -> {mp.name}")
+
+        def _on_ask_agent(_btn: Gtk.Button) -> None:
+            jp, mp = save_session_evaluation(self.session.session_dir, state["report"])
+            prompt = (
+                f"Review the deterministic GEM Session Evaluation for {self.session.session_id} "
+                f"and recommend concrete next engineering steps. "
+                f"Markdown: {mp} | JSON: {jp}"
+            )
+            if self.terminal_pane is not None:
+                self.terminal_pane.send_escape_then_prompt(prompt, escape_sequence="", delay_ms=60, submit=True)
+                status_lbl.set_text(f"Dispatched {mp.name} to active AI CLI.")
+            else:
+                status_lbl.set_text(f"Saved {mp.name} (embedded CLI pane not open).")
+
+        b_ref = Gtk.Button(label="Refresh")
+        b_copy = Gtk.Button(label="Copy Markdown")
+        b_save = Gtk.Button(label="Save Report (JSON + MD)")
+        b_ask = Gtk.Button(label="Ask AI Agent ->")
+        b_close = Gtk.Button(label="Close")
+        for b in (b_ref, b_copy, b_save, b_ask, b_close):
+            b.get_style_context().add_class("burp-mini-btn")
+        b_ref.connect("clicked", _on_refresh)
+        b_copy.connect("clicked", _on_copy)
+        b_save.connect("clicked", _on_save)
+        b_ask.connect("clicked", _on_ask_agent)
+        b_close.connect("clicked", lambda *_: win.destroy())
+
+        btn_row.pack_start(status_lbl, True, True, 0)
+        btn_row.pack_end(b_close, False, False, 0)
+        btn_row.pack_end(b_ask, False, False, 0)
+        btn_row.pack_end(b_save, False, False, 0)
+        btn_row.pack_end(b_copy, False, False, 0)
+        btn_row.pack_end(b_ref, False, False, 0)
+        vbox.pack_start(btn_row, False, False, 0)
+
+        win.add(vbox)
+        win.show_all()
+        self._last_session_eval_window = win
+        return state["report"]
 
     def _open_popout_dialog(self, side: str = "pink") -> None:
         tree = self.pink_tree if side == "pink" else self.blue_tree

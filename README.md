@@ -446,7 +446,7 @@ Every mechanism in GEM was tested against real local and closed-cloud inference;
 | `gem-dashboard zoe-status` / `zoe-ask "<question>" [--model SPEC] [--offline]` | Check `:8088` or ask Zoe grounded strictly in session SQLite/SHA-384 facts |
 | `gem-dashboard sisters "<task>" [--record-session]` | Route a task across the 9-Sister Honeycomb council at 0 cloud tokens |
 | `gem-dashboard observe` / `bench` / `eval` / `proxy` / `claims` / `taint` / `entropy` / `code-check` / `proofs` | Run all bundled Operational Metacognition and ABLATION instruments |
-| `gem-dashboard preregister` / `compare` / `sweep` / `stats` / `export-csv` / `bundle` / `audit` | Pre-register protocols, compare A/B sessions, sweep `tau`, export CSV/bundles, cold-audit |
+| `gem-dashboard preregister` / `compare` / `sweep` / `stats` / `evaluate [--session DIR] [--markdown] [--save] [--json]` / `export-csv` / `bundle` / `audit` | Pre-register protocols, compare A/B sessions, sweep `tau`, run 0-token Session Evaluator (SHA-384 integrity, `A_tau >= 2` error-catch yield, zero-thinking collapse alerts, Pareto routing), export CSV/bundles, cold-audit |
 | `gem-dashboard stress [--rows 50000] [--writers 4] [--gui-burst 20000]` / `optimize` | Run 4-tier stress verification or SQLite WAL, bytecode, credential safety, and RAM-fit optimization |
 | `gem-dashboard models list\|search\|pull` / `gateway` / `state` / `emit` / `install-desktop` / `doctor` / `zoe-mode` | Model Rack, loopback OpenAI gateway (`:8790`), CLI bridge, desktop icon, cross-platform diagnostics |
 

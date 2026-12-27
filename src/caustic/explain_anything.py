@@ -145,6 +145,24 @@ GEM_COMPONENT_GLOSSARY: dict[str, dict[str, str]] = {
         ),
         "source": "src/caustic/gtk_app.py (on_bp_browser_clicked)",
     },
+    "bp_evaluate_btn": {
+        "title": "Evaluate Session (0-Token Diagnostic Synthesis)",
+        "summary": (
+            "Runs deterministic 0-token analytics over this session's SHA-384 events.jsonl: "
+            "verifies hash-chain integrity, computes per-model accuracy, A_tau>=2 error-catch yield, "
+            "sharpness-weighted local jury gain, thinking_tokens=0 collapse alerts, inverse-scaling flags, "
+            "and Pareto-optimal routing recommendations without mutating the active trace."
+        ),
+        "source": "src/caustic/session_evaluator.py (evaluate_session_events)",
+    },
+    "evaluate_session_btn": {
+        "title": "Evaluate Session (Dashboard Card)",
+        "summary": (
+            "Opens the deterministic 0-token GEM Session Evaluation report with SHA-384 verification, "
+            "per-model matrix, A_tau>=2 escalation yield, zero-thinking alerts, and Markdown/JSON export."
+        ),
+        "source": "src/caustic/gtk_app.py (open_session_evaluation_dialog)",
+    },
     "bp_dock_cli_btn": {
         "title": "Dock / Pop-Out Dual-Monitor CLI",
         "summary": (
