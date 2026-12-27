@@ -138,6 +138,55 @@ from .explain_anything import (  # noqa: E402
     is_descendant_of,
     write_explain_capsule,
 )
+from .gem_graph_gallery import (  # noqa: E402
+    GRAPH_GALLERY_CSS,
+    GemGraphGalleryView,
+    export_graph_png,
+)
+from .gem_wordchart_studio import (  # noqa: E402
+    WORDCHART_CSS,
+    GemWordchartStudioView,
+    export_wordchart_markdown,
+    export_wordchart_pdf,
+    export_wordchart_png,
+)
+from .gem_presentation_deck import (  # noqa: E402
+    DECK_STUDIO_CSS,
+    GemPresentationDeckView,
+    GemSlideShowWindow,
+    export_deck_pdf,
+    export_deck_png_batch,
+    save_deck_archive,
+)
+from .ccpm_kernel import RTMKernel  # noqa: E402
+from .ccpm_math import BicameralVerifierWrapper  # noqa: E402
+from .gem_systat_view import SYSTAT_CSS, GemSystatView  # noqa: E402
+from .gem_os_shell import (  # noqa: E402
+    DEFAULT_CANVAS_ICONS,
+    DEFAULT_DOCK_PINS,
+    GEM_APP_BY_ID,
+    SHELL_CSS,
+    SHELL_PREFS_SCHEMA,
+    GemCanvasView,
+    GemSettingsView,
+    GemShowAppsOverlay,
+    GemWorkspaceManager,
+    add_app_to_canvas,
+    clear_app_look_overrides,
+    move_dock_pin,
+    normalize_shell_prefs,
+    pin_app_to_dock,
+    remove_app_from_canvas,
+    render_app_icon_surface,
+    set_app_look_override,
+    set_canvas_backdrop,
+    set_icon_pack,
+    split_toolbar_pins,
+    unpin_app_from_dock,
+    update_deck_prefs as _update_shell_deck_prefs,
+    update_graph_prefs as _update_shell_graph_prefs,
+    update_wordchart_prefs as _update_shell_wordchart_prefs,
+)
 
 # Only theme-neutral layout rules live here. Window, header, buttons, entries, tabs, trees and
 # selection colors come from the desktop GTK theme (Ubuntu Yaru) and follow Settings live.
@@ -177,7 +226,7 @@ CSS = """
 .gem-highlight-btn { padding: 2px 9px; font-weight: 600; min-height: 26px; }
 .gem-tour-spotlight { border: 2px solid #EC4899; box-shadow: 0 0 0 2px rgba(236, 72, 153, 0.35); border-radius: 6px; }
 .gem-tour-step-badge { font-weight: 700; color: #38BDF8; }
-""" + BURP_CSS
+""" + BURP_CSS + SHELL_CSS + GRAPH_GALLERY_CSS + WORDCHART_CSS + DECK_STUDIO_CSS + SYSTAT_CSS
 
 GNOME_ACCENTS: dict[str, str] = {
     "blue": "#3584e4", "teal": "#2190a4", "green": "#3a944a", "yellow": "#c88800",
@@ -627,10 +676,19 @@ class CausticWindow(Gtk.ApplicationWindow):
         Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), self._scale_provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 1)
         self.get_style_context().add_class("caustic-root")
 
+        self._btw_pending_count = 0
+        self.workspace_mgr = GemWorkspaceManager()
         self._build_header()
+        self.shell_overlay = Gtk.Overlay()
+        self.add(self.shell_overlay)
+
         outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
-        outer.set_border_width(10)
-        self.add(outer)
+        outer.set_border_width(8)
+        outer.set_hexpand(True)
+        outer.set_vexpand(True)
+        self.workspace_outer = outer
+        self.shell_overlay.add(self.workspace_outer)
+
         self.pane_a = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL, wide_handle=True)
         self.pane_b = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL, wide_handle=True)
         outer.pack_start(self.pane_a, True, True, 0)
@@ -638,6 +696,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.center_console = self._build_center()
         self.right_pink = self._build_right()
         self.bp_panel = self._build_bp_panel()
+        self._build_os_shell()
         self._pages_in_bp = False
         self.layout_mode: str = str(self.prefs.get("layout", "bp_right"))
         if self.layout_mode not in ("bp_right", "bp_left", "3col", "2col"):
@@ -684,60 +743,67 @@ class CausticWindow(Gtk.ApplicationWindow):
         GLib.idle_add(self.refresh_model_rack)
 
     # ------------------------------------------------------------------ header
+    def _style_toolbar_wing_btn(self, btn: Gtk.Button, accent: str, tip: str) -> None:
+        btn.set_relief(Gtk.ReliefStyle.NONE)
+        btn.set_can_focus(False)
+        btn.set_tooltip_text(tip)
+        sc = btn.get_style_context()
+        sc.add_class("gem-hdr-wing-btn")
+        if accent == "blue":
+            sc.add_class("gem-hdr-wing-blue")
+        elif accent == "pink":
+            sc.add_class("gem-hdr-wing-pink")
+        else:
+            sc.add_class("gem-hdr-wing-slate")
+
     def _build_header(self) -> None:
         hb = Gtk.HeaderBar(show_close_button=True)
         hb.get_style_context().add_class("gem-slim-header")
         hb.set_size_request(-1, 34)
         self.header = hb
         self.panel_order: tuple[str, str, str] = PANEL_ORDERS[0]
-        # Canonical Blue (left) | Black (center) | Pink (right) matches Left Blue / Right Pink option wings
+        # Canonical Blue (left) | Black (center) | Pink (right) matches Left Blue / Right Pink Toolbar Dock wings
         self._logo_order: tuple[str, str, str] = ("blue", "black", "pink")
         self._logo_size = 20
         self.logo_image = Gtk.Image()
         self._update_logo()
+        self._open_toolbar_popovers: list[Gtk.Popover] = []
 
-        # Centered GEM HeaderBar Drawer:
-        #   Browser  Intercept  Evaluate  Dashboard   <-  [ Blue | Black | Pink ]  ->   Evals  Models  Repeater  Fuzzer
-        self.header_center_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        # Pure Centered Top Bar: only [ ||| ] GEM Logo visible by default; user-pinned items flank it cleanly
+        self.header_center_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         self.header_center_box.set_halign(Gtk.Align.CENTER)
         self.header_center_box.set_valign(Gtk.Align.CENTER)
 
-        def _style_wing_btn(btn: Gtk.Button, side: str, tip: str) -> None:
-            btn.set_relief(Gtk.ReliefStyle.NONE)
-            btn.set_can_focus(False)
-            btn.set_tooltip_text(tip)
-            sc = btn.get_style_context()
-            sc.add_class("gem-hdr-wing-btn")
-            sc.add_class("gem-hdr-wing-blue" if side == "blue" else "gem-hdr-wing-pink")
-
-        # Left Wing (Blue: deterministic / audit / proxy / session tools)
+        # Left Wing (Blue pinned tools; hidden until user Pins to Bar)
         self.gem_blue_revealer = Gtk.Revealer()
         self.gem_blue_revealer.set_transition_type(Gtk.RevealerTransitionType.SLIDE_LEFT)
-        self.gem_blue_revealer.set_transition_duration(180)
+        self.gem_blue_revealer.set_transition_duration(160)
         self.gem_blue_revealer.set_reveal_child(False)
-        self.gem_blue_wing = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        self.gem_blue_wing = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
         self.gem_blue_wing.set_halign(Gtk.Align.END)
         self.gem_blue_wing.set_valign(Gtk.Align.CENTER)
+        self.gem_blue_revealer.add(self.gem_blue_wing)
 
+        # Canonical Blue toolbar widgets (kept alive even if user unpins them)
         self.bp_browser_btn = Gtk.Button(label="Browser")
-        _style_wing_btn(
+        self._style_toolbar_wing_btn(
             self.bp_browser_btn,
             "blue",
-            "Connect to live Brave Browser (Zoe Pilot :8781) or launch isolated GEM sandbox",
+            "Connect to live Brave Browser (Zoe Pilot :8781) or launch isolated GEM sandbox (Right-click to unpin)",
         )
         self.bp_browser_btn.connect("clicked", lambda *_: self._on_hdr_browser_clicked())
 
         self.bp_intercept_toggle = Gtk.ToggleButton(label="Intercept")
         self.bp_intercept_toggle.set_active(False)
-        _style_wing_btn(
+        self._style_toolbar_wing_btn(
             self.bp_intercept_toggle,
             "blue",
-            "Pause incoming LLM proxy calls on 127.0.0.1:8790 to inspect, edit, forward, or drop",
+            "Pause incoming LLM proxy calls on 127.0.0.1:8790 to inspect, edit, forward, or drop (Right-click to unpin)",
         )
         self.bp_intercept_toggle.connect("toggled", self._on_bp_intercept_toggled)
 
         self.bp_evaluate_btn = Gtk.Button(label="Evaluate")
-        _style_wing_btn(
+        self._style_toolbar_wing_btn(
             self.bp_evaluate_btn,
             "blue",
             "Evaluate active session (0-token diagnostics, SHA-384 verification, A_tau catch yield, and Pareto routing)",
@@ -745,18 +811,14 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.bp_evaluate_btn.connect("clicked", lambda *_: self.open_session_evaluation_dialog())
 
         self.hdr_dashboard_btn = Gtk.Button(label="Dashboard")
-        _style_wing_btn(
+        self._style_toolbar_wing_btn(
             self.hdr_dashboard_btn,
             "blue",
             "Toggle Session Dashboard (model scoreboard, Baobab Sunburst, and Discordance Matrix)",
         )
         self.hdr_dashboard_btn.connect("clicked", lambda *_: self._activate_header_page("dashboard"))
 
-        for w in (self.bp_browser_btn, self.bp_intercept_toggle, self.bp_evaluate_btn, self.hdr_dashboard_btn):
-            self.gem_blue_wing.pack_start(w, False, False, 0)
-        self.gem_blue_revealer.add(self.gem_blue_wing)
-
-        # Center GEM Logo Toggle (expands Left Blue + Right Pink wings; no panel flipping)
+        # Center Borderless GEM Logo Toggle = Show Apps Overview
         self.logo_shuffle_btn = Gtk.ToggleButton()
         self.logo_menu_btn = self.logo_shuffle_btn
         self.logo_shuffle_btn.set_relief(Gtk.ReliefStyle.NONE)
@@ -764,22 +826,23 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.logo_shuffle_btn.set_active(False)
         self.logo_shuffle_btn.add(self.logo_image)
         self.logo_shuffle_btn.get_style_context().add_class("logo-shuffle-btn")
-        self.logo_shuffle_btn.set_tooltip_text(
-            "GEM Tools: click to expand Blue options (left) and Pink options (right)"
-        )
+        self.logo_shuffle_btn.set_tooltip_text("Show Apps & Dynamic Workspaces (Ctrl+Space · Right-click for Toolbar options)")
+        self._suppress_logo_toggle = False
         self.logo_shuffle_btn.connect("toggled", self._on_logo_drawer_toggled)
+        self.logo_shuffle_btn.connect("button-press-event", self._on_logo_right_click)
 
-        # Right Wing (Pink: stochastic / active probing / models / evals tools)
+        # Right Wing (Pink & Settings pinned tools; hidden until user Pins to Bar)
         self.gem_pink_revealer = Gtk.Revealer()
         self.gem_pink_revealer.set_transition_type(Gtk.RevealerTransitionType.SLIDE_RIGHT)
-        self.gem_pink_revealer.set_transition_duration(180)
+        self.gem_pink_revealer.set_transition_duration(160)
         self.gem_pink_revealer.set_reveal_child(False)
-        self.gem_pink_wing = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        self.gem_pink_wing = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
         self.gem_pink_wing.set_halign(Gtk.Align.START)
         self.gem_pink_wing.set_valign(Gtk.Align.CENTER)
+        self.gem_pink_revealer.add(self.gem_pink_wing)
 
         self.hdr_evals_btn = Gtk.Button(label="Evals")
-        _style_wing_btn(
+        self._style_toolbar_wing_btn(
             self.hdr_evals_btn,
             "pink",
             "Toggle Evaluations, Calibration, Runtime Safety & Auditing, and Inference Gateway",
@@ -787,7 +850,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.hdr_evals_btn.connect("clicked", lambda *_: self._activate_header_page("research"))
 
         self.hdr_models_btn = Gtk.Button(label="Models")
-        _style_wing_btn(
+        self._style_toolbar_wing_btn(
             self.hdr_models_btn,
             "pink",
             "Toggle Models Rack (inspect, configure, and pull local Ollama / HuggingFace models)",
@@ -795,7 +858,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.hdr_models_btn.connect("clicked", lambda *_: self._activate_header_page("rack"))
 
         self.hdr_repeater_btn = Gtk.Button(label="Repeater")
-        _style_wing_btn(
+        self._style_toolbar_wing_btn(
             self.hdr_repeater_btn,
             "pink",
             "Toggle Repeater (edit prompts, models, and thresholds and replay live probes)",
@@ -803,18 +866,27 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.hdr_repeater_btn.connect("clicked", lambda *_: self._activate_header_page("repeater"))
 
         self.hdr_fuzzer_btn = Gtk.Button(label="Fuzzer")
-        _style_wing_btn(
+        self._style_toolbar_wing_btn(
             self.hdr_fuzzer_btn,
             "pink",
             "Toggle Fuzzer / Active Scanner (NVIDIA garak, Seismograph, and 4-layer supply-chain vetting)",
         )
         self.hdr_fuzzer_btn.connect("clicked", lambda *_: self._activate_header_page("fuzzer"))
 
-        for w in (self.hdr_evals_btn, self.hdr_models_btn, self.hdr_repeater_btn, self.hdr_fuzzer_btn):
-            self.gem_pink_wing.pack_start(w, False, False, 0)
-        self.gem_pink_revealer.add(self.gem_pink_wing)
+        self._canonical_toolbar_btns: dict[str, Gtk.Button] = {
+            "browser": self.bp_browser_btn,
+            "intercept": self.bp_intercept_toggle,
+            "evaluate": self.bp_evaluate_btn,
+            "dashboard": self.hdr_dashboard_btn,
+            "evals": self.hdr_evals_btn,
+            "models": self.hdr_models_btn,
+            "repeater": self.hdr_repeater_btn,
+            "fuzzer": self.hdr_fuzzer_btn,
+        }
+        self._custom_toolbar_btns: dict[str, Gtk.Button] = {}
+        for aid, btn in self._canonical_toolbar_btns.items():
+            btn.connect("button-press-event", self._on_toolbar_pin_press, aid)
 
-        # Map stack page names to their HeaderBar wing buttons for active-state highlighting
         self._hdr_page_buttons: dict[str, Gtk.Button] = {
             "dashboard": self.hdr_dashboard_btn,
             "research": self.hdr_evals_btn,
@@ -823,10 +895,10 @@ class CausticWindow(Gtk.ApplicationWindow):
             "fuzzer": self.hdr_fuzzer_btn,
         }
 
-        # Keep both expanded wings identical width so the GEM logo stays locked dead-center
+        # Keep Left & Right wings symmetric around [ ||| ] so the GEM Logo stays dead-center
         self._hdr_wing_size_group = Gtk.SizeGroup(mode=Gtk.SizeGroupMode.HORIZONTAL)
-        self._hdr_wing_size_group.add_widget(self.gem_blue_wing)
-        self._hdr_wing_size_group.add_widget(self.gem_pink_wing)
+        self._hdr_wing_size_group.add_widget(self.gem_blue_revealer)
+        self._hdr_wing_size_group.add_widget(self.gem_pink_revealer)
 
         self.header_center_box.pack_start(self.gem_blue_revealer, False, False, 0)
         self.header_center_box.pack_start(self.logo_shuffle_btn, False, False, 0)
@@ -841,45 +913,1021 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.set_titlebar(hb)
         self.set_title("GEM: LLM Research Dashboard")
 
-    def is_logo_drawer_open(self) -> bool:
-        return bool(
-            getattr(self, "gem_blue_revealer", None) is not None
-            and self.gem_blue_revealer.get_reveal_child()
-            and getattr(self, "gem_pink_revealer", None) is not None
-            and self.gem_pink_revealer.get_reveal_child()
+    # ------------------------------------------------------------ GNOME-Structured OS Shell
+    def _get_shell_prefs(self) -> dict[str, Any]:
+        return normalize_shell_prefs(self.prefs)
+
+    def _get_shell_runtime_info(self) -> dict[str, Any]:
+        evs = getattr(self, "events", []) or []
+        models_seen = {str(e.get("model") or "").strip() for e in evs if isinstance(e, Mapping) and str(e.get("model") or "").strip()}
+        active_page = str(self.bp_stack.get_visible_child_name() or "live") if hasattr(self, "bp_stack") else "live"
+        auto_route = bool(getattr(self, "bp_auto_toggle", None) and self.bp_auto_toggle.get_active())
+        return {
+            "session_id": self.session.session_dir.name,
+            "events": len(evs),
+            "models": len(models_seen),
+            "active_page": active_page,
+            "layout_mode": getattr(self, "layout_mode", "bp_right"),
+            "target_spec": str(getattr(self, "target_spec", "") or "ollama/gemma4:e4b"),
+            "intercept_on": bool(getattr(self, "bp_intercept_toggle", None) and self.bp_intercept_toggle.get_active()),
+            "auto_route": auto_route,
+            "font_scale": float(getattr(self, "_font_scale", 1.0)),
+            "chain_ok": bool(getattr(self, "_chain_ok", True)),
+            "btw_pending": int(getattr(self, "_btw_pending_count", 0)),
+        }
+
+    def _build_os_shell(self) -> None:
+        """Wire the Top Bar pin engine, Canvas desktop, Dynamic Workspaces, and Show Apps Overview."""
+        cfg = self._get_shell_prefs()
+        self.prefs.update(cfg)
+
+        self.show_apps_overlay = GemShowAppsOverlay(
+            get_pins=lambda: list(self._get_shell_prefs()["shell_dock_pins"]),
+            get_canvas_icons=lambda: list(self._get_shell_prefs()["shell_canvas_icons"]),
+            get_open_apps=self.workspace_mgr.open_app_ids,
+            get_workspaces=lambda: (list(self.workspace_mgr.workspaces), self.workspace_mgr.active_index),
+            on_activate=self.activate_shell_app,
+            on_open_new_workspace=self.open_app_on_new_workspace,
+            on_popout=self.popout_shell_app,
+            on_toggle_pin=self.toggle_pin_shell_app,
+            on_toggle_canvas=self.toggle_canvas_shell_app,
+            on_select_workspace=self.switch_workspace,
+            on_close_workspace=self.close_workspace,
+            on_close=lambda: self.toggle_show_apps(False),
+            get_icon_pack=lambda: str(self._get_shell_prefs()["shell_icon_pack"]),
+            get_app_looks=lambda: dict(self._get_shell_prefs()["shell_app_looks"]),
+            on_set_app_look=lambda aid, val: self.set_app_look(aid, val, persist=True),
+            on_choose_custom_icon=self.choose_custom_app_icon,
+            on_open_look_settings=self.open_app_look_settings,
+        )
+        self.show_apps_overlay.set_show_workspace_strip(bool(cfg["shell_show_workspace_strip"]))
+        self.shell_overlay.add_overlay(self.show_apps_overlay.root)
+
+        self.rebuild_header_dock()
+        if hasattr(self, "gem_canvas_view"):
+            self.gem_canvas_view.refresh()
+
+    def _get_or_make_toolbar_btn(self, app_id: str) -> Gtk.Button | None:
+        if app_id in self._canonical_toolbar_btns:
+            return self._canonical_toolbar_btns[app_id]
+        spec = GEM_APP_BY_ID.get(app_id)
+        if spec is None:
+            return None
+        btn = self._custom_toolbar_btns.get(app_id)
+        if btn is None:
+            btn = Gtk.Button(label=spec.label)
+            self._style_toolbar_wing_btn(
+                btn,
+                spec.accent,
+                f"{spec.label}: {spec.description} (Right-click to unpin or reorder)",
+            )
+            btn.connect("clicked", lambda _b, k=app_id: self._on_toolbar_custom_clicked(k))
+            btn.connect("button-press-event", self._on_toolbar_pin_press, app_id)
+            self._custom_toolbar_btns[app_id] = btn
+        return btn
+
+    def _on_toolbar_custom_clicked(self, app_id: str) -> None:
+        cur_page = str(self.bp_stack.get_visible_child_name() or "live") if hasattr(self, "bp_stack") else "live"
+        if app_id == "settings" and cur_page == "settings":
+            self.bp_tabs.set_active("live")
+            return
+        if app_id.startswith("settings:") and cur_page == "settings":
+            cat = app_id.split(":", 1)[1]
+            if hasattr(self, "gem_settings_view") and self.gem_settings_view.stack.get_visible_child_name() == cat:
+                self.bp_tabs.set_active("live")
+                return
+        self.activate_shell_app(app_id)
+
+    def _on_toolbar_pin_press(self, widget: Gtk.Widget, ev: Gdk.EventButton, app_id: str) -> bool:
+        if ev.button != 3:
+            return False
+        spec = GEM_APP_BY_ID.get(app_id)
+        if spec is None:
+            return False
+        cfg = self._get_shell_prefs()
+        pop = Gtk.Popover.new(widget)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        box.set_border_width(6)
+
+        def _item(label: str, fn: Any) -> Gtk.Button:
+            b = Gtk.Button(label=label)
+            b.set_relief(Gtk.ReliefStyle.NONE)
+            b.set_can_focus(False)
+            ch = b.get_child()
+            if isinstance(ch, Gtk.Label):
+                ch.set_xalign(0.0)
+            b.get_style_context().add_class("gem-os-menu-btn")
+            b.connect("clicked", lambda *_: (pop.popdown(), fn()))
+            return b
+
+        box.pack_start(_item(f"Open {spec.label}", lambda: self.activate_shell_app(app_id)), False, False, 0)
+        box.pack_start(_item("Open on New Workspace", lambda: self.open_app_on_new_workspace(app_id)), False, False, 0)
+        if spec.supports_popout:
+            box.pack_start(_item("Open in New Window", lambda: self.popout_shell_app(app_id)), False, False, 0)
+        box.pack_start(_item("Move Left", lambda: self.move_pin_shell_app(app_id, -1, persist=True)), False, False, 0)
+        box.pack_start(_item("Move Right", lambda: self.move_pin_shell_app(app_id, 1, persist=True)), False, False, 0)
+        box.pack_start(_item("Unpin from Bar", lambda: self.unpin_shell_app(app_id, persist=True)), False, False, 0)
+        box.pack_start(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL), False, False, 2)
+        box.pack_start(_item("Clear All Pins", lambda: self.reset_dock_pins(persist=True)), False, False, 0)
+        box.pack_start(_item("Top Bar Settings...", lambda: self.activate_shell_app("settings:dock")), False, False, 0)
+        box.show_all()
+        pop.add(box)
+        pop.popup()
+        self._open_toolbar_popovers.append(pop)
+        return True
+
+    def _on_logo_right_click(self, widget: Gtk.Widget, ev: Gdk.EventButton) -> bool:
+        if ev.button != 3:
+            return False
+        cfg = self._get_shell_prefs()
+        pop = Gtk.Popover.new(widget)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        box.set_border_width(6)
+
+        def _item(label: str, fn: Any) -> Gtk.Button:
+            b = Gtk.Button(label=label)
+            b.set_relief(Gtk.ReliefStyle.NONE)
+            b.set_can_focus(False)
+            ch = b.get_child()
+            if isinstance(ch, Gtk.Label):
+                ch.set_xalign(0.0)
+            b.get_style_context().add_class("gem-os-menu-btn")
+            b.connect("clicked", lambda *_: (pop.popdown(), fn()))
+            return b
+
+        box.pack_start(_item("Close Overview" if self.is_show_apps_open() else "Show Apps", lambda: self.toggle_show_apps()), False, False, 0)
+        box.pack_start(_item("App Look & Icon Packs...", self.open_app_look_settings), False, False, 0)
+        if cfg["shell_dock_pins"]:
+            vis_lbl = "Hide Pinned Items" if cfg["shell_dock_visible"] else "Show Pinned Items"
+            box.pack_start(_item(vis_lbl, lambda: self.set_dock_visible(not cfg["shell_dock_visible"], persist=True)), False, False, 0)
+            box.pack_start(_item("Clear All Pins", lambda: self.reset_dock_pins(persist=True)), False, False, 0)
+        box.pack_start(_item("Top Bar Settings...", lambda: self.activate_shell_app("settings:dock")), False, False, 0)
+        box.show_all()
+        pop.add(box)
+        pop.popup()
+        self._open_toolbar_popovers.append(pop)
+        return True
+
+    def rebuild_header_dock(self) -> None:
+        """Render pinned apps & settings cleanly onto the existing Left (Blue) and Right (Pink/Settings) HeaderBar wings."""
+        cfg = self._get_shell_prefs()
+        left_pins, right_pins = split_toolbar_pins(cfg["shell_dock_pins"])
+        vis = bool(cfg["shell_dock_visible"])
+
+        for wing in (self.gem_blue_wing, self.gem_pink_wing):
+            for child in list(wing.get_children()):
+                wing.remove(child)
+
+        for aid in left_pins:
+            btn = self._get_or_make_toolbar_btn(aid)
+            if btn is not None:
+                self.gem_blue_wing.pack_start(btn, False, False, 0)
+
+        for aid in right_pins:
+            btn = self._get_or_make_toolbar_btn(aid)
+            if btn is not None:
+                self.gem_pink_wing.pack_start(btn, False, False, 0)
+
+        self.gem_blue_wing.show_all()
+        self.gem_pink_wing.show_all()
+        self.gem_blue_revealer.set_reveal_child(vis and bool(left_pins))
+        self.gem_pink_revealer.set_reveal_child(vis and bool(right_pins))
+        self._sync_bp_page_chrome()
+
+    def set_dock_visible(self, visible: bool, *, persist: bool = True) -> bool:
+        val = bool(visible)
+        self.prefs["shell_dock_schema"] = SHELL_PREFS_SCHEMA
+        self.prefs["shell_dock_visible"] = val
+        self.rebuild_header_dock()
+        if persist:
+            save_prefs(self.prefs)
+        if hasattr(self, "gem_settings_view"):
+            self.gem_settings_view.sync()
+        if hasattr(self, "header_quick_btn"):
+            self.header_quick_btn.sync()
+        return val
+
+    def set_workspace_strip_visible(self, visible: bool, *, persist: bool = True) -> bool:
+        val = bool(visible)
+        self.prefs["shell_dock_schema"] = SHELL_PREFS_SCHEMA
+        self.prefs["shell_show_workspace_strip"] = val
+        if hasattr(self, "show_apps_overlay"):
+            self.show_apps_overlay.set_show_workspace_strip(val)
+        if persist:
+            save_prefs(self.prefs)
+        return val
+
+    def toggle_pin_shell_app(self, app_id: str, *, persist: bool = True) -> bool:
+        pins = self._get_shell_prefs()["shell_dock_pins"]
+        if app_id in pins:
+            unpin_app_from_dock(self.prefs, app_id)
+            now_pinned = False
+        else:
+            pin_app_to_dock(self.prefs, app_id)
+            now_pinned = True
+        self.rebuild_header_dock()
+        if hasattr(self, "show_apps_overlay"):
+            self.show_apps_overlay.refresh_grid()
+        if hasattr(self, "gem_settings_view"):
+            self.gem_settings_view.sync()
+        if persist:
+            save_prefs(self.prefs)
+        return now_pinned
+
+    def unpin_shell_app(self, app_id: str, *, persist: bool = True) -> list[str]:
+        new_pins = unpin_app_from_dock(self.prefs, app_id)
+        self.rebuild_header_dock()
+        if hasattr(self, "show_apps_overlay"):
+            self.show_apps_overlay.refresh_grid()
+        if hasattr(self, "gem_settings_view"):
+            self.gem_settings_view.sync()
+        if persist:
+            save_prefs(self.prefs)
+        return new_pins
+
+    def move_pin_shell_app(self, app_id: str, delta: int, *, persist: bool = True) -> list[str]:
+        new_pins = move_dock_pin(self.prefs, app_id, delta)
+        self.rebuild_header_dock()
+        if hasattr(self, "gem_settings_view"):
+            self.gem_settings_view.sync()
+        if persist:
+            save_prefs(self.prefs)
+        return new_pins
+
+    def reset_dock_pins(self, *, persist: bool = True) -> list[str]:
+        new_pins = list(DEFAULT_DOCK_PINS)
+        self.prefs["shell_dock_schema"] = SHELL_PREFS_SCHEMA
+        self.prefs["shell_dock_pins"] = new_pins
+        self.rebuild_header_dock()
+        if hasattr(self, "show_apps_overlay"):
+            self.show_apps_overlay.refresh_grid()
+        if hasattr(self, "gem_settings_view"):
+            self.gem_settings_view.sync()
+        if persist:
+            save_prefs(self.prefs)
+        return new_pins
+
+    def toggle_canvas_shell_app(self, app_id: str, *, persist: bool = True) -> bool:
+        icons = self._get_shell_prefs()["shell_canvas_icons"]
+        if app_id in icons:
+            remove_app_from_canvas(self.prefs, app_id)
+            on_canvas = False
+        else:
+            add_app_to_canvas(self.prefs, app_id)
+            on_canvas = True
+        if hasattr(self, "gem_canvas_view"):
+            self.gem_canvas_view.refresh()
+        if hasattr(self, "gem_settings_view"):
+            self.gem_settings_view.sync()
+        self._sync_bp_page_chrome()
+        if persist:
+            save_prefs(self.prefs)
+        return on_canvas
+
+    def remove_canvas_shell_app(self, app_id: str, *, persist: bool = True) -> list[str]:
+        new_icons = remove_app_from_canvas(self.prefs, app_id)
+        if hasattr(self, "gem_canvas_view"):
+            self.gem_canvas_view.refresh()
+        if hasattr(self, "gem_settings_view"):
+            self.gem_settings_view.sync()
+        self._sync_bp_page_chrome()
+        if persist:
+            save_prefs(self.prefs)
+        return new_icons
+
+    def clear_canvas_icons(self, *, persist: bool = True) -> list[str]:
+        new_icons = list(DEFAULT_CANVAS_ICONS)
+        self.prefs["shell_dock_schema"] = SHELL_PREFS_SCHEMA
+        self.prefs["shell_canvas_icons"] = new_icons
+        if hasattr(self, "gem_canvas_view"):
+            self.gem_canvas_view.refresh()
+        if hasattr(self, "gem_settings_view"):
+            self.gem_settings_view.sync()
+        self._sync_bp_page_chrome()
+        if persist:
+            save_prefs(self.prefs)
+        return new_icons
+
+    def _refresh_shell_looks(self) -> None:
+        if hasattr(self, "gem_canvas_view"):
+            self.gem_canvas_view.refresh()
+            self.gem_canvas_view.widget.queue_draw()
+        if hasattr(self, "show_apps_overlay") and getattr(self.show_apps_overlay, "_built_once", False):
+            self.show_apps_overlay.refresh_grid()
+        if hasattr(self, "gem_graph_gallery"):
+            self.gem_graph_gallery.refresh_look()
+        if hasattr(self, "gem_wordchart_studio"):
+            self.gem_wordchart_studio.refresh_look()
+        if hasattr(self, "gem_deck_studio"):
+            self.gem_deck_studio.refresh_look()
+        if hasattr(self, "gem_settings_view"):
+            self.gem_settings_view.sync()
+        self._sync_bp_page_chrome()
+
+    def update_deck_prefs(self, updates: Mapping[str, Any], *, persist: bool = True) -> dict[str, Any]:
+        """Update and persist Presentation Deck & Output preferences."""
+        clean = _update_shell_deck_prefs(self.prefs, **dict(updates or {}))
+        if hasattr(self, "gem_deck_studio"):
+            self.gem_deck_studio.refresh_look()
+        if persist:
+            save_prefs(self.prefs)
+        return clean
+
+    def _sync_deck_studio(self, *, force: bool = False) -> None:
+        if not hasattr(self, "gem_deck_studio"):
+            return
+        cur = str(self.bp_stack.get_visible_child_name() or "canvas") if hasattr(self, "bp_stack") else "canvas"
+        if not force and cur != "decks":
+            self._decks_dirty = True
+            return
+        self._decks_dirty = False
+        self.gem_deck_studio.set_telemetry(
+            self.events,
+            self.live_hud,
+            session_id=self.session.session_id,
+            force_rebuild=True,
         )
 
-    def toggle_logo_drawer(self, open_state: bool | None = None) -> bool:
-        want = (not self.is_logo_drawer_open()) if open_state is None else bool(open_state)
-        if hasattr(self, "logo_shuffle_btn") and self.logo_shuffle_btn.get_active() != want:
-            self.logo_shuffle_btn.set_active(want)
-        else:
-            self._apply_logo_drawer_state(want)
-        return self.is_logo_drawer_open()
+    def open_graph_in_decks(self, graph_type: str, dataset_id: str) -> None:
+        """Append the active live Graph straight into Presentation Decks."""
+        self.activate_shell_app("decks")
+        if hasattr(self, "gem_deck_studio"):
+            self.gem_deck_studio.append_graph_slide(graph_type, dataset_id)
 
-    def _apply_logo_drawer_state(self, want: bool) -> None:
-        if hasattr(self, "gem_blue_revealer"):
-            self.gem_blue_revealer.set_reveal_child(want)
-        if hasattr(self, "gem_pink_revealer"):
-            self.gem_pink_revealer.set_reveal_child(want)
+    def open_wordchart_in_decks(self, template_id: str, lens_id: str, title: str = "") -> None:
+        """Append the active live Wordchart slide straight into Presentation Decks."""
+        self.activate_shell_app("decks")
+        if hasattr(self, "gem_deck_studio"):
+            self.gem_deck_studio.append_wordchart_slide(template_id, lens_id, title=title)
+
+    def export_active_deck_pdf(self, deck: Any = None, queue_spec: Any = None, out_path: str | Path | None = None) -> dict[str, Any] | None:
+        if not hasattr(self, "gem_deck_studio"):
+            return None
+        cfg = self._get_shell_prefs()
+        active_deck = deck or self.gem_deck_studio.current_deck()
+        q = queue_spec or active_deck.output_queue
+        app_look = str(cfg["shell_icon_pack"])
+        g_opts = cfg["shell_graph_prefs"]
+        if out_path is not None:
+            return export_deck_pdf(
+                out_path, active_deck, self.events, self.live_hud,
+                queue_spec=q, theme=self._theme, app_look=app_look, graph_opts=g_opts,
+            )
+        dlg = Gtk.FileChooserDialog(title="Export Presentation Deck PDF", parent=self, action=Gtk.FileChooserAction.SAVE)
+        dlg.set_do_overwrite_confirmation(True)
+        dlg.add_buttons(Gtk.STOCK_CANCEL, Gtk.ResponseType.CANCEL, Gtk.STOCK_SAVE, Gtk.ResponseType.OK)
+        dlg.set_current_name(f"gem_{self.session.session_id}_{q.scale_mode}.pdf")
+        res: dict[str, Any] | None = None
+        try:
+            if dlg.run() == Gtk.ResponseType.OK:
+                fn = dlg.get_filename()
+                if fn:
+                    if not fn.lower().endswith(".pdf"):
+                        fn += ".pdf"
+                    res = export_deck_pdf(
+                        fn, active_deck, self.events, self.live_hud,
+                        queue_spec=q, theme=self._theme, app_look=app_look, graph_opts=g_opts,
+                    )
+                    self._set_research_status(f"Exported {res['pages']}-page PDF ({q.scale_mode}): {Path(fn).name}")
+        finally:
+            dlg.destroy()
+        return res
+
+    def export_active_deck_archive(self, deck: Any = None, out_path: str | Path | None = None) -> dict[str, Any] | None:
+        if not hasattr(self, "gem_deck_studio"):
+            return None
+        cfg = self._get_shell_prefs()
+        active_deck = deck or self.gem_deck_studio.current_deck()
+        app_look = str(cfg["shell_icon_pack"])
+        g_opts = cfg["shell_graph_prefs"]
+        if out_path is not None:
+            return save_deck_archive(
+                out_path, active_deck, self.events, self.live_hud,
+                theme=self._theme, app_look=app_look, graph_opts=g_opts,
+            )
+        dlg = Gtk.FileChooserDialog(title="Save As Frozen Presentation Archive (.zip)", parent=self, action=Gtk.FileChooserAction.SAVE)
+        dlg.set_do_overwrite_confirmation(True)
+        dlg.add_buttons(Gtk.STOCK_CANCEL, Gtk.ResponseType.CANCEL, Gtk.STOCK_SAVE, Gtk.ResponseType.OK)
+        dlg.set_current_name(f"gem_{self.session.session_id}_deck_archive.zip")
+        res: dict[str, Any] | None = None
+        try:
+            if dlg.run() == Gtk.ResponseType.OK:
+                fn = dlg.get_filename()
+                if fn:
+                    if not fn.lower().endswith(".zip"):
+                        fn += ".zip"
+                    res = save_deck_archive(
+                        fn, active_deck, self.events, self.live_hud,
+                        theme=self._theme, app_look=app_look, graph_opts=g_opts,
+                    )
+                    self._set_research_status(f"Sealed SHA-384 Archive ({res['file_count']} files): {Path(fn).name}")
+        finally:
+            dlg.destroy()
+        return res
+
+    def start_active_deck_slideshow(self, deck: Any = None, queue_spec: Any = None, *, fullscreen: bool = True) -> Any:
+        if not hasattr(self, "gem_deck_studio"):
+            return None
+        cfg = self._get_shell_prefs()
+        active_deck = deck or self.gem_deck_studio.current_deck()
+        show = GemSlideShowWindow(
+            active_deck, self.events, self.live_hud,
+            queue_spec=queue_spec or active_deck.output_queue,
+            theme=self._theme, app_look=str(cfg["shell_icon_pack"]),
+            graph_opts=cfg["shell_graph_prefs"],
+            fullscreen=fullscreen,
+        )
+        show.show()
+        return show
+
+    def open_popout_decks_window(self) -> Any:
+        """Open a secondary Monitor-2 Presentation Deck Studio window synced to active session."""
+        win = Gtk.Window(title=f"GEM Decks - {self.session.session_id}")
+        win.set_default_size(1120, 700)
+        dv = GemPresentationDeckView(
+            get_deck_prefs=lambda: dict(self._get_shell_prefs()["shell_deck_prefs"]),
+            on_update_deck_prefs=lambda kw: self.update_deck_prefs(kw, persist=True),
+            get_graph_prefs=lambda: dict(self._get_shell_prefs()["shell_graph_prefs"]),
+            get_app_look=lambda: str(self._get_shell_prefs()["shell_icon_pack"]),
+            on_export_pdf=self.export_active_deck_pdf,
+            on_export_archive=self.export_active_deck_archive,
+            on_start_show=self.start_active_deck_slideshow,
+        )
+        if self._theme:
+            dv.set_theme(self._theme)
+        dv.set_font_scale(self._font_scale)
+        dv.set_telemetry(self.events, self.live_hud, session_id=self.session.session_id, force_rebuild=True)
+        win.add(dv.widget)
+        win.show_all()
+        return win
+
+    def update_wordchart_prefs(self, updates: Mapping[str, Any], *, persist: bool = True) -> dict[str, Any]:
+        """Update and persist Wordchart Studio preferences."""
+        clean = _update_shell_wordchart_prefs(self.prefs, **dict(updates or {}))
+        if hasattr(self, "gem_wordchart_studio"):
+            self.gem_wordchart_studio.refresh_look()
+        if persist:
+            save_prefs(self.prefs)
+        return clean
+
+    def _sync_wordchart_studio(self, *, force: bool = False) -> None:
+        if not hasattr(self, "gem_wordchart_studio"):
+            return
+        cur = str(self.bp_stack.get_visible_child_name() or "canvas") if hasattr(self, "bp_stack") else "canvas"
+        if not force and cur != "wordchart":
+            self._wordchart_dirty = True
+            return
+        self._wordchart_dirty = False
+        self.gem_wordchart_studio.set_telemetry(
+            self.events,
+            self.live_hud,
+            session_id=self.session.session_id,
+            force_rebuild=True,
+        )
+
+    def open_graph_in_wordchart(self, graph_type: str, dataset_id: str) -> None:
+        """Jump from Graphs straight into Wordchart's `Brief + Graph` composite."""
+        self.activate_shell_app("wordchart")
+        if hasattr(self, "gem_wordchart_studio"):
+            self.gem_wordchart_studio.open_with_graph(graph_type, dataset_id)
+
+    def export_active_wordchart_png(self, doc: Any = None, out_path: str | Path | None = None) -> Path | None:
+        if not hasattr(self, "gem_wordchart_studio"):
+            return None
+        cfg = self._get_shell_prefs()
+        wc_opts = cfg["shell_wordchart_prefs"]
+        g_opts = cfg["shell_graph_prefs"]
+        app_look = str(cfg["shell_icon_pack"])
+        active_doc = doc or self.gem_wordchart_studio.current_document()
+        g_ds = self.gem_wordchart_studio.current_graph_dataset()
+        if out_path is not None:
+            return export_wordchart_png(
+                out_path, active_doc, palette_mode=wc_opts["palette_mode"],
+                theme=self._theme, app_look=app_look, graph_dataset=g_ds, graph_opts=g_opts,
+            )
+        dlg = Gtk.FileChooserDialog(title="Export Wordchart Slide (2x PNG)", parent=self, action=Gtk.FileChooserAction.SAVE)
+        dlg.set_do_overwrite_confirmation(True)
+        dlg.add_buttons(Gtk.STOCK_CANCEL, Gtk.ResponseType.CANCEL, Gtk.STOCK_SAVE, Gtk.ResponseType.OK)
+        dlg.set_current_name(f"gem_{self.session.session_id}_wordchart_{active_doc.template_id}.png")
+        saved: Path | None = None
+        try:
+            if dlg.run() == Gtk.ResponseType.OK:
+                fn = dlg.get_filename()
+                if fn:
+                    if not fn.lower().endswith(".png"):
+                        fn += ".png"
+                    saved = export_wordchart_png(
+                        fn, active_doc, palette_mode=wc_opts["palette_mode"],
+                        theme=self._theme, app_look=app_look, graph_dataset=g_ds, graph_opts=g_opts,
+                    )
+                    self._set_research_status(f"Exported 2x PNG Wordchart: {saved.name}")
+        finally:
+            dlg.destroy()
+        return saved
+
+    def export_active_wordchart_pdf(self, doc: Any = None, out_path: str | Path | None = None) -> Path | None:
+        if not hasattr(self, "gem_wordchart_studio"):
+            return None
+        cfg = self._get_shell_prefs()
+        wc_opts = cfg["shell_wordchart_prefs"]
+        g_opts = cfg["shell_graph_prefs"]
+        app_look = str(cfg["shell_icon_pack"])
+        active_doc = doc or self.gem_wordchart_studio.current_document()
+        g_ds = self.gem_wordchart_studio.current_graph_dataset()
+        if out_path is not None:
+            return export_wordchart_pdf(
+                out_path, active_doc, palette_mode=wc_opts["palette_mode"],
+                theme=self._theme, app_look=app_look, graph_dataset=g_ds, graph_opts=g_opts,
+            )
+        dlg = Gtk.FileChooserDialog(title="Export 2-Page Visual + Handout PDF", parent=self, action=Gtk.FileChooserAction.SAVE)
+        dlg.set_do_overwrite_confirmation(True)
+        dlg.add_buttons(Gtk.STOCK_CANCEL, Gtk.ResponseType.CANCEL, Gtk.STOCK_SAVE, Gtk.ResponseType.OK)
+        dlg.set_current_name(f"gem_{self.session.session_id}_wordchart_handout.pdf")
+        saved: Path | None = None
+        try:
+            if dlg.run() == Gtk.ResponseType.OK:
+                fn = dlg.get_filename()
+                if fn:
+                    if not fn.lower().endswith(".pdf"):
+                        fn += ".pdf"
+                    saved = export_wordchart_pdf(
+                        fn, active_doc, palette_mode=wc_opts["palette_mode"],
+                        theme=self._theme, app_look=app_look, graph_dataset=g_ds, graph_opts=g_opts,
+                    )
+                    self._set_research_status(f"Exported 2-Page Wordchart + Handout PDF: {saved.name}")
+        finally:
+            dlg.destroy()
+        return saved
+
+    def export_active_wordchart_md(self, doc: Any = None, out_path: str | Path | None = None) -> Path | None:
+        if not hasattr(self, "gem_wordchart_studio"):
+            return None
+        active_doc = doc or self.gem_wordchart_studio.current_document()
+        if out_path is not None:
+            return export_wordchart_markdown(out_path, active_doc)
+        dlg = Gtk.FileChooserDialog(title="Export Chapter 8 Markdown Handout", parent=self, action=Gtk.FileChooserAction.SAVE)
+        dlg.set_do_overwrite_confirmation(True)
+        dlg.add_buttons(Gtk.STOCK_CANCEL, Gtk.ResponseType.CANCEL, Gtk.STOCK_SAVE, Gtk.ResponseType.OK)
+        dlg.set_current_name(f"gem_{self.session.session_id}_handout.md")
+        saved: Path | None = None
+        try:
+            if dlg.run() == Gtk.ResponseType.OK:
+                fn = dlg.get_filename()
+                if fn:
+                    if not fn.lower().endswith(".md"):
+                        fn += ".md"
+                    saved = export_wordchart_markdown(fn, active_doc)
+                    self._set_research_status(f"Exported Handout Markdown: {saved.name}")
+        finally:
+            dlg.destroy()
+        return saved
+
+    def open_popout_wordchart_window(self) -> Any:
+        """Open a secondary Monitor-2 Wordchart Studio window synced to the active session."""
+        win = Gtk.Window(title=f"GEM Wordchart - {self.session.session_id}")
+        win.set_default_size(1060, 680)
+        wv = GemWordchartStudioView(
+            get_wordchart_prefs=lambda: dict(self._get_shell_prefs()["shell_wordchart_prefs"]),
+            on_update_wordchart_prefs=lambda kw: self.update_wordchart_prefs(kw, persist=True),
+            get_graph_prefs=lambda: dict(self._get_shell_prefs()["shell_graph_prefs"]),
+            get_app_look=lambda: str(self._get_shell_prefs()["shell_icon_pack"]),
+            on_export_png=self.export_active_wordchart_png,
+            on_export_pdf=self.export_active_wordchart_pdf,
+            on_export_md=self.export_active_wordchart_md,
+        )
+        if self._theme:
+            wv.set_theme(self._theme)
+        wv.set_font_scale(self._font_scale)
+        wv.set_telemetry(self.events, self.live_hud, session_id=self.session.session_id, force_rebuild=True)
+        win.add(wv.widget)
+        win.show_all()
+        return win
+
+    def update_graph_prefs(self, updates: Mapping[str, Any], *, persist: bool = True) -> dict[str, Any]:
+        """Update and persist Graph Gallery preferences (preferred type, palette, 2D/3D, options)."""
+        clean = _update_shell_graph_prefs(self.prefs, **dict(updates or {}))
+        if hasattr(self, "gem_graph_gallery"):
+            self.gem_graph_gallery.refresh_look()
+            if "dataset" in (updates or {}):
+                self._sync_graph_gallery(force=True)
+        if hasattr(self, "gem_settings_view"):
+            self.gem_settings_view.sync()
+        if persist:
+            save_prefs(self.prefs)
+        return clean
+
+    def _sync_graph_gallery(self, *, force: bool = False) -> None:
+        if not hasattr(self, "gem_graph_gallery"):
+            return
+        cur = str(self.bp_stack.get_visible_child_name() or "canvas") if hasattr(self, "bp_stack") else "canvas"
+        if not force and cur != "graphs":
+            self._graphs_dirty = True
+            return
+        self._graphs_dirty = False
+        self.gem_graph_gallery.set_telemetry(
+            self.events,
+            self.live_hud,
+            session_id=self.session.session_id,
+        )
+
+    def export_active_graph_png(self, out_path: str | Path | None = None) -> Path | None:
+        """Export the active Graph Gallery chart to a 2x HiDPI PNG figure."""
+        if not hasattr(self, "gem_graph_gallery"):
+            return None
+        self._sync_graph_gallery(force=True)
+        cfg = self._get_shell_prefs()
+        g_opts = cfg["shell_graph_prefs"]
+        app_look = str(cfg["shell_icon_pack"])
+        ds = self.gem_graph_gallery.current_dataset()
+        if out_path is not None:
+            return export_graph_png(out_path, ds, g_opts, theme=self._theme, app_look=app_look)
+
+        dlg = Gtk.FileChooserDialog(
+            title="Export Graph Gallery Figure (2x PNG)",
+            parent=self,
+            action=Gtk.FileChooserAction.SAVE,
+        )
+        dlg.set_do_overwrite_confirmation(True)
+        dlg.add_buttons(Gtk.STOCK_CANCEL, Gtk.ResponseType.CANCEL, Gtk.STOCK_SAVE, Gtk.ResponseType.OK)
+        default_name = f"gem_{self.session.session_id}_{g_opts['graph_type']}.png"
+        dlg.set_current_name(default_name)
+        flt = Gtk.FileFilter()
+        flt.set_name("PNG Image (*.png)")
+        flt.add_pattern("*.png")
+        dlg.add_filter(flt)
+        saved: Path | None = None
+        try:
+            if dlg.run() == Gtk.ResponseType.OK:
+                fn = dlg.get_filename()
+                if fn:
+                    if not fn.lower().endswith(".png"):
+                        fn += ".png"
+                    saved = export_graph_png(fn, ds, g_opts, theme=self._theme, app_look=app_look)
+                    self._set_research_status(f"Exported 2x PNG graph: {saved.name}")
+        finally:
+            dlg.destroy()
+        return saved
+
+    def open_popout_graphs_window(self) -> Any:
+        """Open a secondary Monitor-2 Graphs window synced to the active session."""
+        win = Gtk.Window(title=f"GEM Graphs - {self.session.session_id}")
+        win.set_default_size(980, 660)
+        gv = GemGraphGalleryView(
+            get_graph_prefs=lambda: dict(self._get_shell_prefs()["shell_graph_prefs"]),
+            on_update_graph_prefs=lambda kw: self.update_graph_prefs(kw, persist=True),
+            get_app_look=lambda: str(self._get_shell_prefs()["shell_icon_pack"]),
+            on_export_png=self.export_active_graph_png,
+        )
+        if self._theme:
+            gv.set_theme(self._theme)
+        gv.set_font_scale(self._font_scale)
+        gv.set_telemetry(self.events, self.live_hud, session_id=self.session.session_id)
+        win.add(gv.widget)
+        win.show_all()
+        return win
+
+    def open_app_look_settings(self) -> None:
+        if hasattr(self, "show_apps_overlay") and self.show_apps_overlay.is_open():
+            self.toggle_show_apps(False)
+        if hasattr(self, "gem_settings_view"):
+            self.gem_settings_view.select_category("look")
+        if hasattr(self, "bp_tabs"):
+            self.bp_tabs.set_active("settings")
+
+    def set_icon_pack(self, pack_id: str, *, persist: bool = True) -> str:
+        pid = set_icon_pack(self.prefs, pack_id)
+        self._refresh_shell_looks()
+        if persist:
+            save_prefs(self.prefs)
+        return pid
+
+    def set_app_look(self, app_id: str, look_value: str | None, *, persist: bool = True) -> dict[str, str]:
+        looks = set_app_look_override(self.prefs, app_id, look_value)
+        self._refresh_shell_looks()
+        if persist:
+            save_prefs(self.prefs)
+        return looks
+
+    def reset_app_looks(self, *, persist: bool = True) -> dict[str, str]:
+        looks = clear_app_look_overrides(self.prefs)
+        self._refresh_shell_looks()
+        if persist:
+            save_prefs(self.prefs)
+        return looks
+
+    def set_canvas_backdrop(self, backdrop_id: str, *, persist: bool = True) -> str:
+        bid = set_canvas_backdrop(self.prefs, backdrop_id)
+        self._refresh_shell_looks()
+        if persist:
+            save_prefs(self.prefs)
+        return bid
+
+    def choose_custom_app_icon(self, app_id: str) -> str | None:
+        spec = GEM_APP_BY_ID.get(app_id)
+        title = f"Choose Custom Image for {spec.label if spec else app_id}"
+        dlg = Gtk.FileChooserDialog(
+            title=title,
+            parent=self,
+            action=Gtk.FileChooserAction.OPEN,
+        )
+        dlg.add_buttons(Gtk.STOCK_CANCEL, Gtk.ResponseType.CANCEL, Gtk.STOCK_OPEN, Gtk.ResponseType.OK)
+        flt = Gtk.FileFilter()
+        flt.set_name("Image files (PNG, JPEG, WebP, SVG)")
+        for pat in ("*.png", "*.jpg", "*.jpeg", "*.webp", "*.svg", "*.bmp"):
+            flt.add_pattern(pat)
+        dlg.add_filter(flt)
+        chosen: str | None = None
+        try:
+            if dlg.run() == Gtk.ResponseType.OK:
+                fn = dlg.get_filename()
+                if fn:
+                    chosen = f"file:{fn}"
+                    self.set_app_look(app_id, chosen, persist=True)
+        finally:
+            dlg.destroy()
+        return chosen
+
+    # ------------------------------------------------------------ Dynamic Horizontal Workspaces
+    def _save_current_workspace_state(self) -> None:
+        ws = self.workspace_mgr.active
+        if ws.is_empty:
+            return
+        if hasattr(self, "bp_stack"):
+            ws.page = str(self.bp_stack.get_visible_child_name() or "live")
+        if hasattr(self, "bp_dash_stack"):
+            ws.dash_subpage = str(self.bp_dash_stack.get_visible_child_name() or "overview")
+        if hasattr(self, "gem_settings_view"):
+            ws.settings_cat = str(self.gem_settings_view.stack.get_visible_child_name() or "dock")
+        ws.chip_filter = str(getattr(self, "_bp_chip_filter", "by_model") or "by_model")
+        ws.layout_mode = str(getattr(self, "layout_mode", "bp_right") or "bp_right")
+        ws.selected_seq = getattr(self, "_selected_seq", None)
+        if self.terminal_pane is not None and hasattr(self.terminal_pane, "notebook"):
+            try:
+                ws.terminal_tab_idx = int(self.terminal_pane.notebook.get_current_page())
+            except Exception:
+                pass
+
+    def _capture_active_workspace_thumbnail(self) -> None:
+        ws = self.workspace_mgr.active
+        if ws.is_empty or not hasattr(self, "workspace_outer"):
+            return
+        try:
+            alloc = self.workspace_outer.get_allocation()
+            if alloc.width < 120 or alloc.height < 120 or not self.workspace_outer.get_realized():
+                return
+            tw, th = GemShowAppsOverlay.THUMB_W, GemShowAppsOverlay.THUMB_H
+            surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, tw, th)
+            cr = cairo.Context(surf)
+            bg = (self._theme or {}).get("bg", (0.11, 0.12, 0.15))
+            cr.set_source_rgb(*bg)
+            cr.rectangle(0, 0, tw, th)
+            cr.fill()
+            cr.scale(tw / float(alloc.width), th / float(alloc.height))
+            self.workspace_outer.draw(cr)
+            ws.thumbnail = surf
+        except Exception:
+            pass
+
+    def _restore_workspace_state(self, ws: Any) -> None:
+        if ws.is_empty:
+            return
+        if getattr(self, "layout_mode", "bp_right") != ws.layout_mode and ws.layout_mode in ("bp_right", "bp_left", "3col", "2col"):
+            self._apply_layout(ws.layout_mode, persist=False)
+        if hasattr(self, "bp_tabs") and ws.page in self.bp_tabs.buttons:
+            self.bp_tabs.set_active(ws.page)
+        if ws.page == "dashboard" and hasattr(self, "bp_dash_tabs") and ws.dash_subpage in self.bp_dash_tabs.buttons:
+            self.bp_dash_tabs.set_active(ws.dash_subpage)
+        if ws.page == "settings" and hasattr(self, "gem_settings_view"):
+            self.gem_settings_view.select_category(ws.settings_cat)
+        if self.terminal_pane is not None and hasattr(self.terminal_pane, "notebook"):
+            try:
+                n_pages = self.terminal_pane.notebook.get_n_pages()
+                if 0 <= int(ws.terminal_tab_idx) < n_pages:
+                    self.terminal_pane.notebook.set_current_page(int(ws.terminal_tab_idx))
+            except Exception:
+                pass
+        if hasattr(self, "header_ws_pill"):
+            self.header_ws_pill.refresh()
+
+    def switch_workspace(self, index: int) -> Any:
+        self._save_current_workspace_state()
+        self._capture_active_workspace_thumbnail()
+        ws = self.workspace_mgr.activate_workspace(index)
+        if not ws.is_empty:
+            self._restore_workspace_state(ws)
+        if hasattr(self, "header_ws_pill"):
+            self.header_ws_pill.refresh()
+        if hasattr(self, "show_apps_overlay") and self.show_apps_overlay.is_open():
+            self.show_apps_overlay.refresh_workspaces()
+        return ws
+
+    def step_workspace(self, delta: int) -> Any:
+        self._save_current_workspace_state()
+        self._capture_active_workspace_thumbnail()
+        ws = self.workspace_mgr.step_workspace(delta)
+        if ws.is_empty:
+            # Stepping onto the trailing empty workspace opens Overview so user can pick an app for it
+            if not self.is_show_apps_open():
+                self.toggle_show_apps(True)
+        else:
+            self._restore_workspace_state(ws)
+        if hasattr(self, "header_ws_pill"):
+            self.header_ws_pill.refresh()
+        if hasattr(self, "show_apps_overlay") and self.show_apps_overlay.is_open():
+            self.show_apps_overlay.refresh_workspaces()
+        return ws
+
+    def close_workspace(self, index: int) -> Any:
+        ws = self.workspace_mgr.close_workspace(index)
+        self._restore_workspace_state(ws)
+        if hasattr(self, "header_ws_pill"):
+            self.header_ws_pill.refresh()
+        return ws
+
+    def _app_route_meta(self, app_id: str) -> tuple[str, str, str]:
+        """Return (bp_page, dash_subpage, settings_cat) for a dedicated full-panel app ID."""
+        aid = str(app_id or "canvas").strip()
+        if aid == "canvas":
+            return ("canvas", "overview", "dock")
+        if aid in ("live", "dashboard", "graphs", "wordchart", "decks", "systat", "optics", "automaton", "sunburst", "discordance", "evaluate", "browser", "intercept", "repeater"):
+            return (aid, "overview", "dock")
+        if aid in ("evals", "ptq_audit"):
+            return ("research", "overview", "dock")
+        if aid == "models":
+            return ("rack", "overview", "dock")
+        if aid in ("fuzzer", "attest"):
+            return ("fuzzer", "overview", "dock")
+        if aid == "settings":
+            return ("settings", "overview", "dock")
+        if aid.startswith("settings:"):
+            return ("settings", "overview", aid.split(":", 1)[1])
+        return ("live", "overview", "dock")
+
+    def open_app_on_new_workspace(self, app_id: str) -> Any:
+        self._save_current_workspace_state()
+        self._capture_active_workspace_thumbnail()
+        page, dash_sub, set_cat = self._app_route_meta(app_id)
+        ws = self.workspace_mgr.open_on_new_workspace(app_id, page, dash_subpage=dash_sub, settings_cat=set_cat)
+        self.activate_shell_app(app_id)
+        if hasattr(self, "header_ws_pill"):
+            self.header_ws_pill.refresh()
+        return ws
+
+    def is_show_apps_open(self) -> bool:
+        return bool(getattr(self, "show_apps_overlay", None) is not None and self.show_apps_overlay.is_open())
+
+    def toggle_show_apps(self, open_state: bool | None = None) -> bool:
+        want = (not self.is_show_apps_open()) if open_state is None else bool(open_state)
+        if want:
+            self._save_current_workspace_state()
+            self._capture_active_workspace_thumbnail()
+        elif self.workspace_mgr.active.is_empty:
+            # Closing overview while parked on trailing empty workspace returns to last populated workspace
+            self.workspace_mgr.activate_workspace(max(0, len(self.workspace_mgr.workspaces) - 2))
+            self._restore_workspace_state(self.workspace_mgr.active)
+
+        if hasattr(self, "show_apps_overlay"):
+            if want:
+                self.show_apps_overlay.open()
+            else:
+                self.show_apps_overlay.close()
+        if hasattr(self, "header_ws_pill"):
+            self.header_ws_pill.set_overview_open(want)
+            self.header_ws_pill.refresh()
         if hasattr(self, "logo_shuffle_btn"):
+            self._suppress_logo_toggle = True
+            try:
+                if self.logo_shuffle_btn.get_active() != want:
+                    self.logo_shuffle_btn.set_active(want)
+            finally:
+                self._suppress_logo_toggle = False
             sc = self.logo_shuffle_btn.get_style_context()
             if want:
                 sc.add_class("gem-logo-drawer-open")
             else:
                 sc.remove_class("gem-logo-drawer-open")
+        return self.is_show_apps_open()
+
+    def activate_shell_app(self, app_id: str) -> None:
+        """Open any dedicated full-panel app or settings category taking over 100% of the right pane."""
+        aid = str(app_id or "canvas").strip()
+        page, dash_sub, set_cat = self._app_route_meta(aid)
+        if aid != "canvas":
+            self.workspace_mgr.assign_app(aid, page, dash_subpage=dash_sub, settings_cat=set_cat)
+        if self.is_show_apps_open():
+            self.toggle_show_apps(False)
+
+        if not getattr(self, "_pages_in_bp", False) and (
+            aid in (
+                "canvas", "live", "dashboard", "graphs", "wordchart", "decks", "systat", "optics", "automaton", "sunburst",
+                "discordance", "evaluate", "browser", "intercept",
+                "evals", "models", "repeater", "fuzzer", "attest", "ptq_audit", "settings",
+            )
+            or aid.startswith("settings:")
+        ):
+            self._apply_layout("bp_right", persist=False)
+
+        if aid == "canvas":
+            self.bp_tabs.set_active("canvas")
+        elif aid == "graphs":
+            self.bp_tabs.set_active("graphs")
+            self._sync_graph_gallery(force=True)
+        elif aid == "wordchart":
+            self.bp_tabs.set_active("wordchart")
+            self._sync_wordchart_studio(force=True)
+        elif aid == "decks":
+            self.bp_tabs.set_active("decks")
+            self._sync_deck_studio(force=True)
+        elif aid == "systat":
+            self.bp_tabs.set_active("systat")
+            if hasattr(self, "gem_systat_view"):
+                self.gem_systat_view.refresh(force=True)
+        elif aid in ("live", "dashboard", "optics", "automaton", "sunburst", "discordance", "repeater"):
+            self.bp_tabs.set_active(aid)
+        elif aid == "evaluate":
+            self.bp_tabs.set_active("evaluate")
+            self._refresh_evaluate_page()
+        elif aid == "attest":
+            self.bp_tabs.set_active("fuzzer")
+            self._set_research_status("HF Safety Attestation ready: run `gem-dashboard attest <model> --base <ref>` or Fuzzer Vet.")
+        elif aid == "ptq_audit":
+            self.bp_tabs.set_active("research")
+            self._set_research_status("PTQ Calibration & Safety-Cliff Audit (Entry 037): F16 -> Q2_K ladder ready.")
+        elif aid == "browser":
+            self.bp_tabs.set_active("browser")
+            if hasattr(self, "bp_browser_drawer"):
+                self.bp_browser_drawer["set_open"](True)
+        elif aid == "intercept":
+            self.bp_tabs.set_active("intercept")
+            if hasattr(self, "bp_intercept_drawer"):
+                self.bp_intercept_drawer["widget"].set_no_show_all(False)
+                self.bp_intercept_drawer["widget"].show_all()
+        elif aid == "evals":
+            self.bp_tabs.set_active("research")
+        elif aid == "models":
+            self.bp_tabs.set_active("rack")
+        elif aid == "fuzzer":
+            self.bp_tabs.set_active("fuzzer")
+        elif aid == "settings":
+            self.bp_tabs.set_active("settings")
+            if hasattr(self, "gem_settings_view"):
+                self.gem_settings_view.sync()
+        elif aid.startswith("settings:"):
+            cat = aid.split(":", 1)[1]
+            self.bp_tabs.set_active("settings")
+            if hasattr(self, "gem_settings_view"):
+                self.gem_settings_view.select_category(cat)
+        elif aid == "action:popout":
+            self.toggle_detach_terminal()
+        elif aid == "action:gemz_os":
+            self.open_gemz_os_control()
+
+        if hasattr(self, "gem_canvas_view"):
+            self.gem_canvas_view.refresh()
+
+    def popout_shell_app(self, app_id: str) -> None:
+        """Open a supported tool in a separate / second-monitor window."""
+        aid = str(app_id or "").strip()
+        if aid == "browser":
+            self.open_browser_window(force_new=True, isolated_process=True)
+        elif aid == "sunburst":
+            self.open_isolated_sunburst()
+        elif aid == "graphs":
+            self.open_popout_graphs_window()
+        elif aid == "wordchart":
+            self.open_popout_wordchart_window()
+        elif aid == "decks":
+            self.open_popout_decks_window()
+        elif aid == "action:gemz_os":
+            self.open_gemz_os_control()
+        elif aid in ("live", "optics", "automaton"):
+            self._open_popout_dialog("pink")
+        elif aid in ("action:popout", "dashboard"):
+            self.toggle_detach_terminal()
+        else:
+            self.activate_shell_app(aid)
+
+    def is_logo_drawer_open(self) -> bool:
+        return self.is_show_apps_open()
+
+    def toggle_logo_drawer(self, open_state: bool | None = None) -> bool:
+        return self.toggle_show_apps(open_state)
+
+    def _apply_logo_drawer_state(self, want: bool) -> None:
+        self.toggle_show_apps(want)
 
     def _on_logo_drawer_toggled(self, btn: Gtk.ToggleButton) -> None:
-        self._apply_logo_drawer_state(bool(btn.get_active()))
+        if getattr(self, "_suppress_logo_toggle", False):
+            return
+        self.toggle_show_apps(bool(btn.get_active()))
 
     def _activate_header_page(self, page_name: str) -> None:
-        """Toggle a secondary view (Dashboard / Evals / Models / Repeater / Fuzzer) or return to Live."""
+        """Toggle a dedicated full-panel app or return cleanly to the Canvas desktop."""
         if getattr(self, "_pages_in_bp", False):
-            cur = self.bp_stack.get_visible_child_name() or "live"
-            target = "live" if cur == page_name else page_name
+            cur = self.bp_stack.get_visible_child_name() or "canvas"
+            target = "canvas" if cur == page_name else page_name
             self.bp_tabs.set_active(target)
             return
-        # 3-column / 2-column mode fallback
         if page_name == "dashboard" and hasattr(self, "blue_tabs"):
             self.blue_tabs.set_active("summary")
         elif page_name in ("research", "rack") and hasattr(self, "pink_tabs"):
@@ -889,35 +1937,134 @@ class CausticWindow(Gtk.ApplicationWindow):
             self.bp_tabs.set_active(page_name)
 
     def _on_hdr_browser_clicked(self) -> Any:
-        if getattr(self, "_pages_in_bp", False) and (self.bp_stack.get_visible_child_name() or "live") != "live":
-            self.bp_tabs.set_active("live")
+        if getattr(self, "_pages_in_bp", False):
+            cur = self.bp_stack.get_visible_child_name() or "canvas"
+            if cur == "browser":
+                self.bp_tabs.set_active("canvas")
+                return None
+            self.bp_tabs.set_active("browser")
+            if hasattr(self, "bp_browser_drawer"):
+                self.bp_browser_drawer["set_open"](True)
+            return self.bp_browser_drawer
         return self.on_bp_browser_clicked()
 
     def _sync_bp_page_chrome(self, *_args: Any) -> None:
-        """Keep the quiet contextual Back-to-Live bar and HeaderBar wing highlights in sync."""
-        cur = str(self.bp_stack.get_visible_child_name() or "live") if hasattr(self, "bp_stack") else "live"
+        """Keep the quiet `<- Canvas` app header, Top Bar highlights, status bar, and Canvas icons in sync."""
+        cur = str(self.bp_stack.get_visible_child_name() or "canvas") if hasattr(self, "bp_stack") else "canvas"
         titles = {
+            "canvas": ("Canvas", "blue"),
+            "live": ("Live", "blue"),
             "dashboard": ("Dashboard", "blue"),
+            "graphs": ("Graphs", "blue"),
+            "wordchart": ("Wordchart", "blue"),
+            "decks": ("Decks", "blue"),
+            "systat": ("SYSTAT", "blue"),
+            "optics": ("Optics", "blue"),
+            "automaton": ("Automaton", "blue"),
+            "sunburst": ("Sunburst", "blue"),
+            "discordance": ("Matrix", "blue"),
+            "evaluate": ("Evaluate", "blue"),
+            "browser": ("Browser", "blue"),
+            "intercept": ("Intercept", "blue"),
             "research": ("Evals", "pink"),
             "rack": ("Models", "pink"),
             "repeater": ("Repeater", "pink"),
             "fuzzer": ("Fuzzer", "pink"),
+            "settings": ("Settings", "blue"),
         }
+        page_to_app = {
+            "canvas": "",
+            "live": "live",
+            "dashboard": "dashboard",
+            "graphs": "graphs",
+            "wordchart": "wordchart",
+            "decks": "decks",
+            "systat": "systat",
+            "optics": "optics",
+            "automaton": "automaton",
+            "sunburst": "sunburst",
+            "discordance": "discordance",
+            "evaluate": "evaluate",
+            "browser": "browser",
+            "intercept": "intercept",
+            "research": "evals",
+            "rack": "models",
+            "repeater": "repeater",
+            "fuzzer": "fuzzer",
+            "settings": "settings",
+        }
+        lbl, acc = titles.get(cur, (cur.title(), "blue"))
+        app_id = page_to_app.get(cur, "")
+        self._active_page_app_id = app_id
+        if not self.workspace_mgr.active.is_empty:
+            self.workspace_mgr.active.page = cur
+            self.workspace_mgr.active.active_app_id = app_id
+        if hasattr(self, "gem_settings_view") and cur == "settings":
+            self.gem_settings_view.sync()
+        if hasattr(self, "gem_canvas_view") and cur == "canvas":
+            self.gem_canvas_view.refresh()
+        if cur == "graphs" and getattr(self, "_graphs_dirty", True):
+            self._sync_graph_gallery(force=True)
+        if cur == "wordchart" and getattr(self, "_wordchart_dirty", True):
+            self._sync_wordchart_studio(force=True)
+        if cur == "decks" and getattr(self, "_decks_dirty", True):
+            self._sync_deck_studio(force=True)
+        if cur == "systat" and hasattr(self, "gem_systat_view"):
+            self.gem_systat_view.refresh(force=True)
+
+        show_app_chrome = cur != "canvas"
         if hasattr(self, "bp_page_bar"):
-            show_bar = cur != "live"
-            self.bp_page_bar.set_no_show_all(not show_bar)
-            self.bp_page_bar.set_visible(show_bar)
-            if show_bar:
-                lbl, acc = titles.get(cur, (cur.title(), "blue"))
+            self.bp_page_bar.set_no_show_all(not show_app_chrome)
+            self.bp_page_bar.set_visible(show_app_chrome)
+            if show_app_chrome:
                 self.bp_page_title_lbl.set_text(lbl)
                 sc = self.bp_page_title_lbl.get_style_context()
                 sc.remove_class("gem-bp-context-title-blue")
                 sc.remove_class("gem-bp-context-title-pink")
                 sc.add_class("gem-bp-context-title-blue" if acc == "blue" else "gem-bp-context-title-pink")
+                cfg = self._get_shell_prefs()
+                if hasattr(self, "bp_page_icon_img") and app_id in GEM_APP_BY_ID:
+                    sp = GEM_APP_BY_ID[app_id]
+                    scale = max(1, int(self.get_scale_factor() or 1))
+                    surf = render_app_icon_surface(
+                        sp.id,
+                        sp.accent,
+                        size=22,
+                        scale=scale,
+                        pack_id=str(cfg["shell_icon_pack"]),
+                        app_looks=dict(cfg["shell_app_looks"]),
+                    )
+                    self.bp_page_icon_img.set_from_surface(surf)
+                if hasattr(self, "bp_page_canvas_btn") and app_id in GEM_APP_BY_ID:
+                    on_c = app_id in cfg["shell_canvas_icons"]
+                    self.bp_page_canvas_btn.set_label("On Canvas" if on_c else "+ Canvas")
+                if hasattr(self, "bp_page_pin_btn") and app_id in GEM_APP_BY_ID:
+                    on_b = app_id in cfg["shell_dock_pins"]
+                    self.bp_page_pin_btn.set_label("Pinned" if on_b else "+ Bar")
                 self.bp_page_bar.show_all()
+        if hasattr(self, "bp_status_bar"):
+            self.bp_status_bar.set_no_show_all(not show_app_chrome)
+            self.bp_status_bar.set_visible(show_app_chrome)
+            if show_app_chrome:
+                self.bp_status_bar.show_all()
+
         for name, btn in getattr(self, "_hdr_page_buttons", {}).items():
             sc = btn.get_style_context()
             if name == cur:
+                sc.add_class("gem-hdr-wing-active")
+            else:
+                sc.remove_class("gem-hdr-wing-active")
+        cur_set_cat = (
+            str(self.gem_settings_view.stack.get_visible_child_name() or "dock")
+            if hasattr(self, "gem_settings_view")
+            else "dock"
+        )
+        for aid, btn in getattr(self, "_custom_toolbar_btns", {}).items():
+            sc = btn.get_style_context()
+            is_act = (aid == "settings" and cur == "settings") or (
+                aid == f"settings:{cur_set_cat}" and cur == "settings"
+            ) or (aid == app_id and bool(app_id))
+            if is_act:
                 sc.add_class("gem-hdr-wing-active")
             else:
                 sc.remove_class("gem-hdr-wing-active")
@@ -1037,23 +2184,6 @@ class CausticWindow(Gtk.ApplicationWindow):
         self._bp_chip_bar = chip_bar
         self._page_bp_live.pack_start(hscroll(chip_bar), False, False, 0)
 
-        self.bp_intercept_drawer = build_intercept_drawer(
-            self.session,
-            get_gateway=lambda: self.gateway,
-            ensure_gateway=self._ensure_bp_gateway,
-            on_status=self._set_research_status,
-        )
-        self._page_bp_live.pack_start(self.bp_intercept_drawer["widget"], False, True, 0)
-
-        self.bp_browser_drawer = build_browser_pilot_drawer(
-            self.session,
-            on_open_sandbox=lambda url=None, **kw: self.open_browser_window(url, isolated_process=True, **kw),
-            on_send_to_repeater=lambda ev: GLib.idle_add(self.send_event_to_repeater, ev),
-            on_event=lambda _ev: GLib.idle_add(self._poll_events),
-            on_status=self._set_research_status,
-        )
-        self._page_bp_live.pack_start(self.bp_browser_drawer["widget"], False, True, 0)
-
         self.bp_main_vpaned = Gtk.Paned(orientation=Gtk.Orientation.VERTICAL, wide_handle=True)
         self._page_bp_live.pack_start(self.bp_main_vpaned, True, True, 0)
 
@@ -1155,45 +2285,138 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.bp_main_vpaned.pack2(self.bp_inspector_box, False, True)
         self.bp_main_vpaned.set_position(520)
 
-        # ---- Tab 2: Dashboard (3 Full-Height Visual Studio Views: Overview | Optics & Gate | Sunburst & Matrix) ----
+        # ---- Dedicated Full-Panel App: Canvas Desktop (Default Blank Right Pane) ----
+        self.gem_canvas_view = GemCanvasView(
+            get_canvas_icons=lambda: list(self._get_shell_prefs()["shell_canvas_icons"]),
+            get_pins=lambda: list(self._get_shell_prefs()["shell_dock_pins"]),
+            get_open_apps=self.workspace_mgr.open_app_ids,
+            on_activate=self.activate_shell_app,
+            on_open_new_workspace=self.open_app_on_new_workspace,
+            on_popout=self.popout_shell_app,
+            on_toggle_pin=lambda aid: self.toggle_pin_shell_app(aid, persist=True),
+            on_remove_from_canvas=lambda aid: self.remove_canvas_shell_app(aid, persist=True),
+            on_clear_canvas=lambda: self.clear_canvas_icons(persist=True),
+            on_open_show_apps=lambda: self.toggle_show_apps(True),
+            get_icon_pack=lambda: str(self._get_shell_prefs()["shell_icon_pack"]),
+            get_app_looks=lambda: dict(self._get_shell_prefs()["shell_app_looks"]),
+            get_canvas_backdrop=lambda: str(self._get_shell_prefs()["shell_canvas_backdrop"]),
+            on_set_icon_pack=lambda pid: self.set_icon_pack(pid, persist=True),
+            on_set_app_look=lambda aid, val: self.set_app_look(aid, val, persist=True),
+            on_choose_custom_icon=self.choose_custom_app_icon,
+            on_set_canvas_backdrop=lambda bid: self.set_canvas_backdrop(bid, persist=True),
+            on_open_look_settings=self.open_app_look_settings,
+        )
+        self._page_bp_canvas = self.gem_canvas_view.widget
+
+        # ---- Dedicated Full-Panel App: Dashboard (Session Scoreboard & Archive + 1-click Graphs link) ----
         self._page_bp_dashboard = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-        self.bp_dash_stack = Gtk.Stack()
-        self.bp_dash_stack.set_transition_type(Gtk.StackTransitionType.NONE)
-        self.bp_dash_stack.set_hhomogeneous(False)
-        self.bp_dash_stack.set_vhomogeneous(False)
-        self.bp_dash_tabs = FlatTabStrip(self.bp_dash_stack, accent="blue")
-
-        # Dashboard View 1: Overview (Active Session, Model Scoreboard, Session Archive - full height)
+        dash_hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        dash_lbl = Gtk.Label(label="Session Scoreboard & Archive", xalign=0)
+        dash_lbl.get_style_context().add_class("burp-subtle")
+        self.bp_open_graphs_btn = Gtk.Button(label="Open in Graphs")
+        self.bp_open_graphs_btn.set_relief(Gtk.ReliefStyle.NONE)
+        self.bp_open_graphs_btn.set_can_focus(False)
+        self.bp_open_graphs_btn.get_style_context().add_class("burp-chip-flat-toggle")
+        self.bp_open_graphs_btn.set_tooltip_text("Project this live session into the 10-Type Interactive Graph Gallery")
+        self.bp_open_graphs_btn.connect("clicked", lambda *_: self.activate_shell_app("graphs"))
+        self.bp_open_wordchart_btn = Gtk.Button(label="Open in Wordchart")
+        self.bp_open_wordchart_btn.set_relief(Gtk.ReliefStyle.NONE)
+        self.bp_open_wordchart_btn.set_can_focus(False)
+        self.bp_open_wordchart_btn.get_style_context().add_class("burp-chip-flat-toggle")
+        self.bp_open_wordchart_btn.set_tooltip_text("Generate a structured Wordchart brief & Chapter 8 Handout PDF from this session")
+        self.bp_open_wordchart_btn.connect("clicked", lambda *_: self.activate_shell_app("wordchart"))
+        self.bp_open_decks_btn = Gtk.Button(label="Open in Decks")
+        self.bp_open_decks_btn.set_relief(Gtk.ReliefStyle.NONE)
+        self.bp_open_decks_btn.set_can_focus(False)
+        self.bp_open_decks_btn.get_style_context().add_class("burp-chip-flat-toggle")
+        self.bp_open_decks_btn.set_tooltip_text("Launch Presentation Deck Organizer, Fullscreen Slide Show & 4-Up PDF")
+        self.bp_open_decks_btn.connect("clicked", lambda *_: self.activate_shell_app("decks"))
+        dash_hdr.pack_start(dash_lbl, True, True, 0)
+        dash_hdr.pack_end(self.bp_open_decks_btn, False, False, 0)
+        dash_hdr.pack_end(self.bp_open_wordchart_btn, False, False, 0)
+        dash_hdr.pack_end(self.bp_open_graphs_btn, False, False, 0)
+        self._page_bp_dashboard.pack_start(dash_hdr, False, False, 0)
         self.bp_score_inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        self._page_bp_dashboard.pack_start(self.bp_score_inner, True, True, 0)
 
-        # Dashboard View 2: Optics & Gate (Full-height Output Optics canvas + Halbwachs 6->3 Safety Automaton)
-        self.bp_optics_page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-        self.bp_optics_vpaned = Gtk.Paned(orientation=Gtk.Orientation.VERTICAL, wide_handle=True)
+        # ---- Dedicated Full-Panel App: Graphs (10-Type Interactive Graph Gallery) ----
+        self._graphs_dirty = True
+        self.gem_graph_gallery = GemGraphGalleryView(
+            get_graph_prefs=lambda: dict(self._get_shell_prefs()["shell_graph_prefs"]),
+            on_update_graph_prefs=lambda kw: self.update_graph_prefs(kw, persist=True),
+            get_app_look=lambda: str(self._get_shell_prefs()["shell_icon_pack"]),
+            on_export_png=self.export_active_graph_png,
+            on_open_in_wordchart=self.open_graph_in_wordchart,
+            on_open_in_decks=self.open_graph_in_decks,
+        )
+        self._page_bp_graphs = self.gem_graph_gallery.widget
+
+        # ---- Dedicated Full-Panel App: Wordchart (Clean-Room Chapter 7 & 8 Visual + Handout Studio) ----
+        self._wordchart_dirty = True
+        self.gem_wordchart_studio = GemWordchartStudioView(
+            get_wordchart_prefs=lambda: dict(self._get_shell_prefs()["shell_wordchart_prefs"]),
+            on_update_wordchart_prefs=lambda kw: self.update_wordchart_prefs(kw, persist=True),
+            get_graph_prefs=lambda: dict(self._get_shell_prefs()["shell_graph_prefs"]),
+            get_app_look=lambda: str(self._get_shell_prefs()["shell_icon_pack"]),
+            on_export_png=self.export_active_wordchart_png,
+            on_export_pdf=self.export_active_wordchart_pdf,
+            on_export_md=self.export_active_wordchart_md,
+            on_open_in_decks=self.open_wordchart_in_decks,
+        )
+        self._page_bp_wordchart = self.gem_wordchart_studio.widget
+
+        # ---- Dedicated Full-Panel App: Decks (Presentation Organizer, Master Fountain, Slide Show & Output 4.0) ----
+        self._decks_dirty = True
+        self.gem_deck_studio = GemPresentationDeckView(
+            get_deck_prefs=lambda: dict(self._get_shell_prefs()["shell_deck_prefs"]),
+            on_update_deck_prefs=lambda kw: self.update_deck_prefs(kw, persist=True),
+            get_graph_prefs=lambda: dict(self._get_shell_prefs()["shell_graph_prefs"]),
+            get_app_look=lambda: str(self._get_shell_prefs()["shell_icon_pack"]),
+            on_export_pdf=self.export_active_deck_pdf,
+            on_export_archive=self.export_active_deck_archive,
+            on_start_show=self.start_active_deck_slideshow,
+        )
+        self._page_bp_decks = self.gem_deck_studio.widget
+
+        # ---- Dedicated Full-Panel App: SYSTAT (Bicameral OS Kernel Monitor & OS LLM Copilot) ----
+        self.bicameral_kernel = RTMKernel(num_consoles=4)
+        self.bicameral_verifier = BicameralVerifierWrapper()
+        self.gem_systat_view = GemSystatView(
+            self.bicameral_kernel,
+            self.bicameral_verifier,
+            on_log_event=lambda ev: self.session.append(ev),
+            on_status=self._set_research_status,
+        )
+        self._page_bp_systat = self.gem_systat_view.widget
+
+        # ---- Dedicated Full-Panel App: Optics (100% height Output Distribution Simplex & A_tau) ----
+        self._page_bp_optics = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         self.bp_optics_slot = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
-        self.bp_automaton_slot = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
-        self.bp_optics_vpaned.pack1(self.bp_optics_slot, True, True)
-        self.bp_optics_vpaned.pack2(self.bp_automaton_slot, True, True)
-        self.bp_optics_vpaned.set_position(340)
-        self.bp_optics_page.pack_start(self.bp_optics_vpaned, True, True, 0)
+        self._page_bp_optics.pack_start(self.bp_optics_slot, True, True, 0)
 
-        # Dashboard View 3: Sunburst & Matrix (Full-height GNOME Baobab Sunburst + Cross-Model Discordance Matrix)
-        self.bp_dash_bottom = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL, wide_handle=True)
-        self.bp_sunburst_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        # ---- Dedicated Full-Panel App: Automaton (100% height Halbwachs 6->3 Safety Controller) ----
+        self._page_bp_automaton = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        self.bp_automaton_slot = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        self._page_bp_automaton.pack_start(self.bp_automaton_slot, True, True, 0)
+
+        # ---- Dedicated Full-Panel App: Sunburst (100% height GNOME Baobab Telemetry Sunburst) ----
+        self._page_bp_sunburst = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        self.bp_sunburst_box = self._page_bp_sunburst
         sb_hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-        sb_title = Gtk.Label(label="Baobab Sunburst", xalign=0)
+        sb_title = Gtk.Label(label="Baobab Telemetry Sunburst", xalign=0)
         sb_title.set_ellipsize(Pango.EllipsizeMode.END)
         sb_title.get_style_context().add_class("burp-subtle")
         self.bp_sunburst_popout_btn = Gtk.Button(label="GEMZ / Rome OS")
         self.bp_sunburst_popout_btn.set_relief(Gtk.ReliefStyle.NONE)
         self.bp_sunburst_popout_btn.set_can_focus(False)
         self.bp_sunburst_popout_btn.get_style_context().add_class("burp-chip-flat-toggle")
-        self.bp_sunburst_popout_btn.set_tooltip_text("Launch SUNBURST.APP inside crash-isolated GEMZ / Rome OS (:8774) via WebKit2GTK sandbox")
+        self.bp_sunburst_popout_btn.set_tooltip_text("Launch SUNBURST.APP inside crash-isolated GEMZ / Rome OS (:8774)")
         self.bp_sunburst_popout_btn.connect("clicked", lambda *_: self.open_isolated_sunburst())
         self.bp_gemz_os_btn = Gtk.Button(label="GEMZ OS")
         self.bp_gemz_os_btn.set_relief(Gtk.ReliefStyle.NONE)
         self.bp_gemz_os_btn.set_can_focus(False)
         self.bp_gemz_os_btn.get_style_context().add_class("burp-chip-flat-toggle")
-        self.bp_gemz_os_btn.set_tooltip_text("Open unified 4-OS GEMZ Control Plane (Rome :8774, Frontier :8780/:8781, Bare-Metal, Desktop :8770)")
+        self.bp_gemz_os_btn.set_tooltip_text("Open unified 4-OS GEMZ Control Plane (Rome :8774, Frontier :8780/:8781, Desktop :8770)")
         self.bp_gemz_os_btn.connect("clicked", lambda *_: self.open_gemz_os_control())
         sb_hdr.pack_start(sb_title, True, True, 0)
         sb_hdr.pack_end(self.bp_gemz_os_btn, False, False, 0)
@@ -1202,31 +2425,92 @@ class CausticWindow(Gtk.ApplicationWindow):
             on_select_scope=self._on_sunburst_scope_selected,
             on_context_menu=self._on_sunburst_context_menu,
         )
-        # Single unified Sunburst canvas (no duplicate render overhead)
         self.bp_sunburst_live = self.bp_sunburst_dashboard
         self.bp_sunburst_dashboard.set_size_request(260, 260)
-        self.bp_sunburst_box.pack_start(sb_hdr, False, False, 0)
-        self.bp_sunburst_box.pack_start(self.bp_sunburst_dashboard, True, True, 0)
+        self._page_bp_sunburst.pack_start(sb_hdr, False, False, 0)
+        self._page_bp_sunburst.pack_start(self.bp_sunburst_dashboard, True, True, 0)
+
+        # ---- Dedicated Full-Panel App: Matrix (100% height Cross-Model Discordance Matrix) ----
+        self._page_bp_discordance = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         self.bp_radar_slot = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         self.bp_radar_slot.set_size_request(240, 260)
-        self.bp_dash_bottom.pack1(self.bp_sunburst_box, True, True)
-        self.bp_dash_bottom.pack2(self.bp_radar_slot, True, True)
-        self.bp_dash_bottom.set_position(420)
+        self._page_bp_discordance.pack_start(self.bp_radar_slot, True, True, 0)
 
-        self.bp_dash_tabs.add_tab("overview", "Overview", self.bp_score_inner)
-        self.bp_dash_tabs.add_tab("optics", "Optics & Gate", self.bp_optics_page)
-        self.bp_dash_tabs.add_tab("sunburst", "Sunburst & Matrix", self.bp_dash_bottom)
-        self._page_bp_dashboard.pack_start(hscroll(self.bp_dash_tabs), False, False, 0)
-        self._page_bp_dashboard.pack_start(self.bp_dash_stack, True, True, 0)
+        # ---- Dedicated Full-Panel App: Evaluate (0-Token Deterministic Session Evaluator) ----
+        self._page_bp_evaluate = self._build_evaluate_app_page()
 
-        # ---- Tab 3: Repeater (Burp Repeater: edit prompt/model/tau & replay live) ----
+        # ---- Dedicated Full-Panel App: Intercept (:8790 Live LLM Proxy Inspector) ----
+        self._page_bp_intercept = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        int_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        int_lbl = Gtk.Label(label="LLM HTTP Proxy Interceptor (127.0.0.1:8790)", xalign=0)
+        int_lbl.get_style_context().add_class("burp-subtle")
+        self._intercept_page_switch = Gtk.Switch()
+        self._intercept_page_switch.set_valign(Gtk.Align.CENTER)
+        self._intercept_page_switch.connect(
+            "notify::active",
+            lambda sw, _ps: self.bp_intercept_toggle.get_active() != bool(sw.get_active())
+            and self.bp_intercept_toggle.set_active(bool(sw.get_active())),
+        )
+        int_bar.pack_start(int_lbl, True, True, 0)
+        int_bar.pack_end(self._intercept_page_switch, False, False, 0)
+        self._page_bp_intercept.pack_start(int_bar, False, False, 0)
+        self._intercept_standby_lbl = Gtk.Label(
+            label="Intercept is paused. Flip the switch above to pause, inspect, edit, forward, or drop live LLM HTTP calls on 127.0.0.1:8790.",
+            xalign=0,
+        )
+        self._intercept_standby_lbl.set_line_wrap(True)
+        self._intercept_standby_lbl.get_style_context().add_class("burp-subtle")
+        self._page_bp_intercept.pack_start(self._intercept_standby_lbl, False, False, 4)
+        self.bp_intercept_drawer = build_intercept_drawer(
+            self.session,
+            get_gateway=lambda: self.gateway,
+            ensure_gateway=self._ensure_bp_gateway,
+            on_status=self._set_research_status,
+        )
+        self._page_bp_intercept.pack_start(self.bp_intercept_drawer["widget"], True, True, 0)
+
+        # ---- Dedicated Full-Panel App: Browser (Brave Pilot :8781 + Isolated WebKit2GTK Sandbox) ----
+        self._page_bp_browser = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        brw_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        brw_lbl = Gtk.Label(label="Live Brave Pilot (:8781) & Isolated WebKit2GTK Sandbox", xalign=0)
+        brw_lbl.get_style_context().add_class("burp-subtle")
+        brw_sandbox_btn = Gtk.Button(label="Launch Isolated Sandbox")
+        brw_sandbox_btn.set_can_focus(False)
+        brw_sandbox_btn.get_style_context().add_class("burp-mini-btn")
+        brw_sandbox_btn.connect("clicked", lambda *_: self.open_browser_window(isolated_process=True))
+        brw_bar.pack_start(brw_lbl, True, True, 0)
+        brw_bar.pack_end(brw_sandbox_btn, False, False, 0)
+        self._page_bp_browser.pack_start(brw_bar, False, False, 0)
+        self.bp_browser_drawer = build_browser_pilot_drawer(
+            self.session,
+            on_open_sandbox=lambda url=None, **kw: self.open_browser_window(url, isolated_process=True, **kw),
+            on_send_to_repeater=lambda ev: GLib.idle_add(self.send_event_to_repeater, ev),
+            on_event=lambda _ev: GLib.idle_add(self._poll_events),
+            on_status=self._set_research_status,
+        )
+        self._page_bp_browser.pack_start(self.bp_browser_drawer["widget"], True, True, 0)
+
+        # Compatibility shim so callers referencing `bp_dash_tabs.set_active("optics"|"sunburst"|"overview")` route cleanly
+        class _DashCompatProxy:
+            def __init__(proxy_self, owner: Any) -> None:
+                proxy_self._owner = owner
+                proxy_self.buttons = {"overview": True, "optics": True, "sunburst": True}
+
+            def set_active(proxy_self, sub: str) -> None:
+                mapping = {"overview": "dashboard", "optics": "optics", "sunburst": "sunburst"}
+                proxy_self._owner.bp_tabs.set_active(mapping.get(sub, "dashboard"))
+
+        self.bp_dash_tabs = _DashCompatProxy(self)
+        self.bp_dash_stack = self.bp_stack
+
+        # ---- Dedicated Full-Panel App: Repeater ----
         self.bp_repeater = build_repeater_tab(
             self.session,
             get_models=self._available_model_specs,
         )
         self._page_bp_repeater = self.bp_repeater["widget"]
 
-        # ---- Tab 4: Fuzzer (Burp Intruder / Active Scanner: NVIDIA garak + Seismograph + 4-Layer Vet) ----
+        # ---- Dedicated Full-Panel App: Fuzzer ----
         self.bp_fuzzer = build_fuzzer_tab(
             self.session,
             get_models=self._available_model_specs,
@@ -1235,18 +2519,51 @@ class CausticWindow(Gtk.ApplicationWindow):
         self._page_bp_fuzzer = self.bp_fuzzer["widget"]
         self._gem_browser_windows: list[Any] = []
 
-        # Burp-style top tabs: Live | Dashboard | Repeater | Fuzzer | Evals | Models
+        # ---- Dedicated Full-Panel App: Two-Column Settings ----
+        self.gem_settings_view = GemSettingsView(
+            get_shell_prefs=self._get_shell_prefs,
+            get_runtime_info=self._get_shell_runtime_info,
+            on_set_dock_visible=lambda vis: self.set_dock_visible(vis, persist=True),
+            on_set_workspace_strip=lambda show: self.set_workspace_strip_visible(show, persist=True),
+            on_reset_dock_pins=lambda: self.reset_dock_pins(persist=True),
+            on_clear_canvas=lambda: self.clear_canvas_icons(persist=True),
+            on_toggle_pin=lambda aid: self.toggle_pin_shell_app(aid, persist=True),
+            on_set_layout=lambda lay: self._apply_layout(lay, persist=True),
+            on_toggle_detach_terminal=self.toggle_detach_terminal,
+            on_set_font_scale_abs=lambda sc: self._apply_font_scale(sc, persist=True),
+            on_evaluate_session=lambda: self.activate_shell_app("evaluate"),
+            on_toggle_intercept=lambda on: self.bp_intercept_toggle.set_active(on),
+            on_open_models=lambda: self.activate_shell_app("models"),
+            on_set_icon_pack=lambda pid: self.set_icon_pack(pid, persist=True),
+            on_set_canvas_backdrop=lambda bid: self.set_canvas_backdrop(bid, persist=True),
+            on_reset_app_looks=lambda: self.reset_app_looks(persist=True),
+            on_update_graph_prefs=lambda kw: self.update_graph_prefs(kw, persist=True),
+        )
+        self._page_bp_settings = self.gem_settings_view.widget
+
+        # All 19 Dedicated Full-Panel App Pages (Canvas Desktop default on launch)
         self._bp_page_specs: tuple[tuple[str, str, Gtk.Widget, str], ...] = (
+            ("canvas", "Canvas", self._page_bp_canvas, "blue"),
             ("live", "Live", self._page_bp_live, "pink"),
             ("dashboard", "Dashboard", self._page_bp_dashboard, "blue"),
+            ("graphs", "Graphs", self._page_bp_graphs, "blue"),
+            ("wordchart", "Wordchart", self._page_bp_wordchart, "blue"),
+            ("decks", "Decks", self._page_bp_decks, "blue"),
+            ("systat", "SYSTAT", self._page_bp_systat, "blue"),
+            ("optics", "Optics", self._page_bp_optics, "blue"),
+            ("automaton", "Automaton", self._page_bp_automaton, "blue"),
+            ("sunburst", "Sunburst", self._page_bp_sunburst, "blue"),
+            ("discordance", "Matrix", self._page_bp_discordance, "blue"),
+            ("evaluate", "Evaluate", self._page_bp_evaluate, "blue"),
+            ("browser", "Browser", self._page_bp_browser, "blue"),
+            ("intercept", "Intercept", self._page_bp_intercept, "blue"),
             ("repeater", "Repeater", self._page_bp_repeater, "pink"),
             ("fuzzer", "Fuzzer", self._page_bp_fuzzer, "blue"),
             ("research", "Evals", self._page_research, "pink"),
             ("rack", "Models", self._page_rack, "pink"),
+            ("settings", "Settings", self._page_bp_settings, "blue"),
         )
         for name, title, _w, acc in self._bp_page_specs:
-            if name == "research":
-                self.bp_tabs.add_separator()
             btn = Gtk.RadioButton.new_with_label_from_widget(self.bp_tabs._group_leader, title)
             btn.set_mode(False)
             btn.get_style_context().add_class("burp-tab-blue" if acc == "blue" else "burp-tab-pink")
@@ -1257,26 +2574,50 @@ class CausticWindow(Gtk.ApplicationWindow):
             self.bp_tabs._tab_box.pack_start(btn, False, False, 0)
             self.bp_tabs.buttons[name] = btn
 
-        # Hidden programmatic tab strip (options now live cleanly in the centered GEM Logo HeaderBar wings)
         self._bp_tabs_scroll = hscroll(self.bp_tabs)
         self._bp_tabs_scroll.set_no_show_all(True)
         self._bp_tabs_scroll.set_visible(False)
         box.pack_start(self._bp_tabs_scroll, False, False, 0)
 
-        # Quiet contextual bar shown ONLY when viewing a secondary page (Dashboard / Evals / Models / Repeater / Fuzzer)
+        # Quiet contextual bar shown whenever ANY dedicated app is open (hidden on blank Canvas)
         self.bp_page_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         self.bp_page_bar.get_style_context().add_class("gem-bp-context-bar")
         self.bp_page_bar.set_no_show_all(True)
         self.bp_page_bar.set_visible(False)
-        self.bp_back_live_btn = Gtk.Button(label="\u2190 Live")
+        self.bp_back_live_btn = Gtk.Button(label="\u2190 Canvas")
         self.bp_back_live_btn.set_can_focus(False)
         self.bp_back_live_btn.get_style_context().add_class("burp-mini-btn")
-        self.bp_back_live_btn.set_tooltip_text("Return to the primary Live trace workspace")
-        self.bp_back_live_btn.connect("clicked", lambda *_: self.bp_tabs.set_active("live"))
+        self.bp_back_live_btn.set_tooltip_text("Return to your Canvas desktop")
+        self.bp_back_live_btn.connect("clicked", lambda *_: self.bp_tabs.set_active("canvas"))
+        self.bp_page_icon_img = Gtk.Image()
+        self.bp_page_icon_img.set_valign(Gtk.Align.CENTER)
         self.bp_page_title_lbl = Gtk.Label(label="", xalign=0)
         self.bp_page_title_lbl.get_style_context().add_class("gem-bp-context-title")
+
+        self._active_page_app_id = ""
+        self.bp_page_canvas_btn = Gtk.Button(label="+ Canvas")
+        self.bp_page_canvas_btn.set_relief(Gtk.ReliefStyle.NONE)
+        self.bp_page_canvas_btn.set_can_focus(False)
+        self.bp_page_canvas_btn.get_style_context().add_class("burp-chip-flat-toggle")
+        self.bp_page_canvas_btn.set_tooltip_text("Add or remove this app icon on your Canvas desktop")
+        self.bp_page_canvas_btn.connect(
+            "clicked",
+            lambda *_: self._active_page_app_id and self.toggle_canvas_shell_app(self._active_page_app_id, persist=True),
+        )
+        self.bp_page_pin_btn = Gtk.Button(label="+ Bar")
+        self.bp_page_pin_btn.set_relief(Gtk.ReliefStyle.NONE)
+        self.bp_page_pin_btn.set_can_focus(False)
+        self.bp_page_pin_btn.get_style_context().add_class("burp-chip-flat-toggle")
+        self.bp_page_pin_btn.set_tooltip_text("Pin or unpin this app on the Top Bar")
+        self.bp_page_pin_btn.connect(
+            "clicked",
+            lambda *_: self._active_page_app_id and self.toggle_pin_shell_app(self._active_page_app_id, persist=True),
+        )
         self.bp_page_bar.pack_start(self.bp_back_live_btn, False, False, 0)
+        self.bp_page_bar.pack_start(self.bp_page_icon_img, False, False, 0)
         self.bp_page_bar.pack_start(self.bp_page_title_lbl, False, False, 0)
+        self.bp_page_bar.pack_end(self.bp_page_pin_btn, False, False, 0)
+        self.bp_page_bar.pack_end(self.bp_page_canvas_btn, False, False, 0)
         box.pack_start(self.bp_page_bar, False, False, 0)
 
         self.bp_stack.connect("notify::visible-child-name", self._sync_bp_page_chrome)
@@ -1284,17 +2625,20 @@ class CausticWindow(Gtk.ApplicationWindow):
 
         status_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         status_bar.get_style_context().add_class("burp-status-bar")
+        status_bar.set_no_show_all(True)
+        status_bar.set_visible(False)
+        self.bp_status_bar = status_bar
         self.bp_footer = Gtk.Label(label="0 events", xalign=0)
         self.bp_footer.set_ellipsize(Pango.EllipsizeMode.END)
         self.bp_gate_btn = Gtk.Button(label="C0_READY 4/4")
         self.bp_gate_btn.set_relief(Gtk.ReliefStyle.NONE)
         self.bp_gate_btn.set_can_focus(False)
         self.bp_gate_btn.get_style_context().add_class("burp-chip-flat-toggle")
-        self.bp_gate_btn.set_tooltip_text("Live Halbwachs 6->3 synchronous controller & safety observers (click to open Optics & Gate)")
-        self.bp_gate_btn.connect("clicked", lambda *_: (self.bp_tabs.set_active("dashboard"), self.bp_dash_tabs.set_active("optics")))
+        self.bp_gate_btn.set_tooltip_text("Live Halbwachs 6->3 synchronous safety controller (click to open Automaton full-panel)")
+        self.bp_gate_btn.connect("clicked", lambda *_: self.activate_shell_app("automaton"))
         self.bp_hud = Gtk.Label(label=self.live_hud.one_line_hud(), xalign=1)
         self.bp_hud.set_ellipsize(Pango.EllipsizeMode.END)
-        self.bp_hud.set_tooltip_text("Live per-model evaluation summary (open Dashboard tab for full cards)")
+        self.bp_hud.set_tooltip_text("Live per-model evaluation summary")
         status_bar.pack_start(self.bp_footer, False, False, 0)
         status_bar.pack_start(self.bp_gate_btn, False, False, 0)
         status_bar.pack_end(self.bp_hud, True, True, 0)
@@ -1329,16 +2673,117 @@ class CausticWindow(Gtk.ApplicationWindow):
             self.toggle_gateway()
         return self.gateway
 
+    def _build_evaluate_app_page(self) -> Gtk.Box:
+        """Build the dedicated full-panel 0-token Session Evaluator app."""
+        vbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        self._eval_kpi_lbl = Gtk.Label(label="Click Refresh to run deterministic 0-token Session Evaluation", xalign=0)
+        self._eval_kpi_lbl.set_selectable(True)
+        self._eval_kpi_lbl.set_ellipsize(Pango.EllipsizeMode.END)
+        self._eval_kpi_lbl.get_style_context().add_class("burp-kv-key")
+        vbox.pack_start(self._eval_kpi_lbl, False, False, 0)
+
+        stk = Gtk.Stack()
+        stk.set_transition_type(Gtk.StackTransitionType.NONE)
+        tabs = FlatTabStrip(stk, accent="blue")
+
+        self._eval_tv_plain = Gtk.TextView(editable=False, wrap_mode=Gtk.WrapMode.NONE)
+        self._eval_tv_plain.set_monospace(True)
+        sc_plain = Gtk.ScrolledWindow()
+        sc_plain.add(self._eval_tv_plain)
+
+        self._eval_tv_md = Gtk.TextView(editable=False, wrap_mode=Gtk.WrapMode.WORD_CHAR)
+        self._eval_tv_md.set_monospace(True)
+        sc_md = Gtk.ScrolledWindow()
+        sc_md.add(self._eval_tv_md)
+
+        tabs.add_tab("summary", "Executive Summary", sc_plain)
+        tabs.add_tab("markdown", "Markdown Report", sc_md)
+        vbox.pack_start(tabs, False, False, 0)
+        vbox.pack_start(stk, True, True, 0)
+
+        self._eval_status_lbl = Gtk.Label(label="0 cloud tokens | read-only analysis (events.jsonl untouched)", xalign=0)
+        self._eval_status_lbl.get_style_context().add_class("burp-subtle")
+        self._eval_status_lbl.set_ellipsize(Pango.EllipsizeMode.END)
+        self._eval_last_report: dict[str, Any] | None = None
+
+        btn_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        b_ref = Gtk.Button(label="Refresh")
+        b_ref.set_can_focus(False)
+        b_ref.get_style_context().add_class("burp-mini-btn")
+        b_ref.connect("clicked", lambda *_: self._refresh_evaluate_page())
+
+        b_copy = Gtk.Button(label="Copy Markdown")
+        b_copy.set_can_focus(False)
+        b_copy.get_style_context().add_class("burp-mini-btn")
+
+        def _do_copy(_b: Gtk.Button) -> None:
+            from .session_evaluator import format_session_evaluation_markdown
+            rep = self._eval_last_report or self._refresh_evaluate_page()
+            try:
+                Gdk.Clipboard.get(Gdk.SELECTION_CLIPBOARD).set_text(format_session_evaluation_markdown(rep), -1)
+                self._eval_status_lbl.set_text("Copied Markdown report to clipboard.")
+            except Exception as exc:
+                self._eval_status_lbl.set_text(f"Clipboard copy failed: {exc}")
+
+        b_copy.connect("clicked", _do_copy)
+
+        b_save = Gtk.Button(label="Save Report")
+        b_save.set_can_focus(False)
+        b_save.get_style_context().add_class("burp-mini-btn")
+
+        def _do_save(_b: Gtk.Button) -> None:
+            from .session_evaluator import save_session_evaluation
+            rep = self._eval_last_report or self._refresh_evaluate_page()
+            out_paths = save_session_evaluation(rep, self.session.session_dir)
+            self._eval_status_lbl.set_text(f"Saved: {out_paths['markdown'].name} & {out_paths['json'].name}")
+
+        b_save.connect("clicked", _do_save)
+
+        btn_row.pack_start(self._eval_status_lbl, True, True, 0)
+        btn_row.pack_end(b_save, False, False, 0)
+        btn_row.pack_end(b_copy, False, False, 0)
+        btn_row.pack_end(b_ref, False, False, 0)
+        vbox.pack_start(btn_row, False, False, 0)
+        return vbox
+
+    def _refresh_evaluate_page(self) -> dict[str, Any]:
+        from .session_evaluator import (
+            evaluate_session_events,
+            format_session_evaluation_markdown,
+            format_session_evaluation_plain,
+        )
+        rep = evaluate_session_events(self.session.load_events(), session_id=self.session.session_id)
+        self._eval_last_report = rep
+        prov = rep["provenance"]
+        chain = prov["sha384_chain"]
+        wb = rep["white_box_aggregate"]
+        alerts = sum(1 for r in rep["recommendations"] if r["severity"] == "ALERT")
+        catch_s = f"{wb['error_catch_rate_pct']:.1f}%" if wb.get("error_catch_rate_pct") is not None else "n/a"
+        pareto_s = rep.get("pareto_best_hosted") or "-"
+        self._eval_kpi_lbl.set_text(
+            f"SHA-384: {'VERIFIED OK' if chain['chain_ok'] else 'BROKEN'}  |  "
+            f"Graded: {prov['graded_events']} ({prov['unique_models']} models)  |  "
+            f"Local A>=2 Catch: {catch_s}  |  Alerts: {alerts}  |  Pareto: {pareto_s}"
+        )
+        self._eval_tv_plain.get_buffer().set_text(format_session_evaluation_plain(rep))
+        self._eval_tv_md.get_buffer().set_text(format_session_evaluation_markdown(rep))
+        self._eval_status_lbl.set_text(f"Evaluated {prov['total_events']} events at {rep['generated_at']} (0 cloud tokens)")
+        return rep
+
     def _on_bp_intercept_toggled(self, btn: Gtk.ToggleButton) -> None:
         on = bool(btn.get_active())
         btn.set_label("Intercept: ON" if on else "Intercept")
         sc = btn.get_style_context()
         if on:
             sc.add_class("burp-verdict-warn")
-            if getattr(self, "_pages_in_bp", False) and (self.bp_stack.get_visible_child_name() or "live") != "live":
-                self.bp_tabs.set_active("live")
+            if getattr(self, "_pages_in_bp", False):
+                self.bp_tabs.set_active("intercept")
         else:
             sc.remove_class("burp-verdict-warn")
+        if hasattr(self, "_intercept_page_switch") and bool(self._intercept_page_switch.get_active()) != on:
+            self._intercept_page_switch.set_active(on)
+        if hasattr(self, "_intercept_standby_lbl"):
+            self._intercept_standby_lbl.set_visible(not on)
         if hasattr(self, "bp_intercept_drawer"):
             self.bp_intercept_drawer["set_enabled"](on)
 
@@ -2128,9 +3573,10 @@ class CausticWindow(Gtk.ApplicationWindow):
     def _mount_bp_pages(self) -> None:
         if self._pages_in_bp:
             return
-        cur = self.bp_stack.get_visible_child_name() or "live"
-        if cur not in ("live", "dashboard", "repeater", "fuzzer", "research", "rack"):
-            cur = "live"
+        valid_pages = {spec[0] for spec in self._bp_page_specs}
+        cur = self.bp_stack.get_visible_child_name() or "canvas"
+        if cur not in valid_pages:
+            cur = "canvas"
         self._reparent_into_box(self.optics, self.bp_optics_slot, True, True)
         self._reparent_into_box(self.automaton, self.bp_automaton_slot, True, True)
         self._reparent_into_box(self.flip_radar, self.bp_radar_slot, True, True)
@@ -3079,7 +4525,10 @@ class CausticWindow(Gtk.ApplicationWindow):
             return True
         try:
             snap = scan_pending_btw_inbox()
-            self.terminal_pane.set_btw_pending(int(snap.get("pending_count", 0)), snap.get("titles") or ())
+            self._btw_pending_count = int(snap.get("pending_count", 0))
+            self.terminal_pane.set_btw_pending(self._btw_pending_count, snap.get("titles") or ())
+            if hasattr(self, "header_quick_btn"):
+                self.header_quick_btn.sync()
         except Exception:
             pass
         return True
@@ -3461,10 +4910,8 @@ class CausticWindow(Gtk.ApplicationWindow):
                     self.bp_auto_toggle.set_active(False)
                 if right_tab in self.bp_right_tabs.buttons:
                     self.bp_right_tabs.set_active(right_tab)
-                elif right_tab in ("optics", "automaton") and hasattr(self, "bp_dash_tabs"):
-                    self.bp_dash_tabs.set_active("optics")
-                elif right_tab == "sunburst" and hasattr(self, "bp_dash_tabs"):
-                    self.bp_dash_tabs.set_active("sunburst")
+                elif top_tab != "live" and right_tab in ("optics", "automaton", "sunburst"):
+                    self.bp_tabs.set_active(right_tab)
             if evals_page and hasattr(self, "lab_nav_stack"):
                 self.lab_nav_stack.set_visible_child_name(evals_page)
             try:
@@ -4748,7 +6195,10 @@ class CausticWindow(Gtk.ApplicationWindow):
             self._lock_to(seq)
 
     def open_session_evaluation_dialog(self, *, headless: bool = False) -> dict[str, Any]:
-        """Run deterministic 0-token Session Evaluator over active session and open clean report window."""
+        """Run deterministic 0-token Session Evaluator (opens dedicated full-panel Evaluate app unless headless=True)."""
+        if not headless and getattr(self, "_pages_in_bp", False) and hasattr(self, "bp_tabs") and "evaluate" in self.bp_tabs.buttons:
+            self.bp_tabs.set_active("evaluate")
+            return self._refresh_evaluate_page()
         from .session_evaluator import (
             evaluate_session_events,
             format_session_evaluation_markdown,
@@ -5176,6 +6626,12 @@ class CausticWindow(Gtk.ApplicationWindow):
             self._refresh_flips_tab()
             if len(self.events) <= 1500:
                 self._sync_sunburst_canvases(self.events)
+            self._graphs_dirty = True
+            self._sync_graph_gallery(force=False)
+            self._wordchart_dirty = True
+            self._sync_wordchart_studio(force=False)
+            self._decks_dirty = True
+            self._sync_deck_studio(force=False)
         return False
 
     def _update_footers(self) -> None:
@@ -5329,6 +6785,12 @@ class CausticWindow(Gtk.ApplicationWindow):
         if hasattr(self, "flip_radar"):
             self.flip_radar.set_cells(self.live_hud.radar_cells(), selected_item_id=self._selected_item_id)
         self._sync_sunburst_canvases(events)
+        self._graphs_dirty = True
+        self._sync_graph_gallery(force=False)
+        self._wordchart_dirty = True
+        self._sync_wordchart_studio(force=False)
+        self._decks_dirty = True
+        self._sync_deck_studio(force=False)
 
     # --------------------------------------------------------------- selections
     def _format_lazy_event(self, seq: int) -> str:
@@ -6162,7 +7624,37 @@ class CausticWindow(Gtk.ApplicationWindow):
     # ------------------------------------------------------------------- misc
     def _on_key(self, _w: Gtk.Widget, ev: Gdk.EventKey) -> bool:
         ctrl = bool(ev.state & Gdk.ModifierType.CONTROL_MASK)
+        alt = bool(ev.state & Gdk.ModifierType.MOD1_MASK)
         shift = bool(ev.state & Gdk.ModifierType.SHIFT_MASK)
+        if ev.keyval == Gdk.KEY_Escape and self.is_show_apps_open():
+            self.toggle_show_apps(False)
+            return True
+        if self.is_show_apps_open() and not ctrl and not alt:
+            se = self.show_apps_overlay.search_entry
+            if not se.has_focus():
+                uni = Gdk.keyval_to_unicode(ev.keyval)
+                if uni and chr(uni).isprintable() and not chr(uni).isspace():
+                    se.grab_focus()
+                    se.set_text(se.get_text() + chr(uni))
+                    se.set_position(-1)
+                    return True
+                if ev.keyval == Gdk.KEY_BackSpace and se.get_text():
+                    se.grab_focus()
+                    se.set_text(se.get_text()[:-1])
+                    se.set_position(-1)
+                    return True
+                if ev.keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter):
+                    self.show_apps_overlay._on_search_activate(se)
+                    return True
+        if ctrl and alt and ev.keyval == Gdk.KEY_Left:
+            self.step_workspace(-1)
+            return True
+        if ctrl and alt and ev.keyval == Gdk.KEY_Right:
+            self.step_workspace(1)
+            return True
+        if ctrl and ev.keyval == Gdk.KEY_space:
+            self.toggle_show_apps()
+            return True
         if ctrl and shift and ev.keyval in (Gdk.KEY_d, Gdk.KEY_D):
             self.toggle_detach_terminal()
             return True
@@ -6203,6 +7695,9 @@ class CausticWindow(Gtk.ApplicationWindow):
             getattr(self, "automaton", None),
             getattr(self, "bp_sunburst_dashboard", None),
             getattr(self, "bp_sunburst_live", None),
+            getattr(self, "gem_graph_gallery", None),
+            getattr(self, "gem_wordchart_studio", None),
+            getattr(self, "gem_deck_studio", None),
         ):
             if canvas is not None:
                 canvas.set_font_scale(self._font_scale)
@@ -6239,6 +7734,11 @@ class CausticWindow(Gtk.ApplicationWindow):
             getattr(self, "automaton", None),
             getattr(self, "bp_sunburst_dashboard", None),
             getattr(self, "bp_sunburst_live", None),
+            getattr(self, "gem_graph_gallery", None),
+            getattr(self, "gem_wordchart_studio", None),
+            getattr(self, "gem_deck_studio", None),
+            getattr(self, "gem_canvas_view", None),
+            getattr(self, "show_apps_overlay", None),
         ):
             if canvas is not None:
                 canvas.set_theme(theme)

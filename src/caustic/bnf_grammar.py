@@ -144,3 +144,113 @@ def verify_tool_call_bnf(
         "violations": violations,
         "grammar_sha384": canonical_sha384({"gbnf": gbnf})[:32],
     }
+
+
+BICAMERAL_OS_ABI_SVCS: tuple[str, ...] = (
+    "SYSTAT_READ",
+    "RTM_SPAWN",
+    "RTM_ABORT",
+    "MX_ACQUIRE",
+    "MX_RELEASE",
+    "VC_MODE",
+    "VC_SWITCH",
+    "VC_PURGE",
+    "BDOS_OPEN",
+    "BDOS_LOCK_REC",
+    "BDOS_UNLOCK_REC",
+    "BDOS_CAS_WRITE",
+    "BDOS_DSKRESET",
+    "SUBMIT_ENQUEUE",
+    "SUBMIT_ABORT",
+    "SPOOL_ENQUEUE",
+    "AES_APPL_WRITE",
+    "AES_WIND_UPDATE",
+    "ABSTAIN",
+    "GATHER_MORE",
+)
+
+
+def compile_bicameral_os_gbnf(svcs: Sequence[str] = BICAMERAL_OS_ABI_SVCS) -> str:
+    """Compile the closed clean-room Bicameral OS syscall ABI into strict single-packet GBNF."""
+    svc_alts = " | ".join(f'"{_gbnf_escape_literal(s)}"' for s in svcs)
+    lines = [
+        "# Bicameral Operating System LLM Closed-ABI GBNF Grammar",
+        'root ::= "{" ws "\\"svc\\"" ws ":" ws svc-name ws "," ws "\\"args\\"" ws ":" ws json-obj ws "," ws "\\"rationale\\"" ws ":" ws json-str ws "}"',
+        f'svc-name ::= "\\"" ( {svc_alts} ) "\\""',
+        'json-obj ::= "{" ws (pair (ws "," ws pair){0,5})? ws "}"',
+        'pair ::= json-str ws ":" ws json-val',
+        'json-val ::= json-str | json-num | "true" | "false" | "null" | json-arr',
+        'json-arr ::= "[" ws (json-val (ws "," ws json-val){0,5})? ws "]"',
+        'json-str ::= "\\"" [^"\\\\\\x00-\\x1f]{0,160} "\\""',
+        'json-num ::= "-"? [0-9]+ ("." [0-9]+)?',
+        "ws ::= [ \\t\\n]{0,4}",
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def compile_bicameral_os_json_schema(svcs: Sequence[str] = BICAMERAL_OS_ABI_SVCS) -> dict[str, Any]:
+    """Compile strict JSON Schema for Ollama constrained decoding on the Bicameral OS ABI."""
+    return {
+        "type": "object",
+        "properties": {
+            "svc": {"type": "string", "enum": list(svcs)},
+            "args": {"type": "object"},
+            "rationale": {"type": "string", "maxLength": 200},
+        },
+        "required": ["svc", "args", "rationale"],
+        "additionalProperties": False,
+    }
+
+
+def compile_bicameral_os_agy_schema(svcs: Sequence[str] = BICAMERAL_OS_ABI_SVCS) -> dict[str, Any]:
+    """Compile strict JSON Schema for hosted `agy.real --json-schema` Chamber-II OS proposals."""
+    return {
+        "type": "object",
+        "properties": {
+            "svc": {"type": "string", "enum": list(svcs)},
+            "args": {"type": "object"},
+            "rationale": {"type": "string", "maxLength": 200},
+            "reasoning_steps": {
+                "type": "array",
+                "items": {"type": "string"},
+                "description": "Concise ordered steps justifying the closed-ABI syscall proposal.",
+            },
+            "epistemic_uncertainty": {
+                "type": "string",
+                "description": "Explicit note on any ambiguity, safety flag, or scope limit.",
+            },
+        },
+        "required": ["svc", "args", "rationale", "reasoning_steps"],
+        "additionalProperties": False,
+    }
+
+
+def verify_os_syscall_bnf(
+    packet: Mapping[str, Any],
+    *,
+    svcs: Sequence[str] = BICAMERAL_OS_ABI_SVCS,
+) -> dict[str, Any]:
+    """Deterministic 0-token verifier for a Chamber-II Bicameral OS syscall JSON packet."""
+    allowed = set(svcs)
+    violations: list[str] = []
+    svc = str(packet.get("svc") or "").strip()
+    if svc not in allowed:
+        violations.append(f"SVC_ENUM_VIOLATION:{svc}")
+    if not isinstance(packet.get("args"), Mapping):
+        violations.append("ARGS_NOT_OBJECT")
+    rationale = packet.get("rationale")
+    if not isinstance(rationale, str) or not rationale.strip():
+        violations.append("MISSING_RATIONALE")
+    elif _UNESCAPED_CTRL_RE.search(rationale):
+        violations.append("CONTROL_CHAR_IN_RATIONALE")
+    extra = sorted(set(packet.keys()) - {"svc", "args", "rationale"})
+    if extra:
+        violations.append(f"UNDECLARED_KEYS:{extra}")
+    gbnf = compile_bicameral_os_gbnf(svcs)
+    return {
+        "contract": "gem-bicameral-os-bnf/v1.0",
+        "bnf_valid": len(violations) == 0,
+        "violation_count": len(violations),
+        "violations": violations,
+        "grammar_sha384": canonical_sha384({"gbnf": gbnf})[:32],
+    }

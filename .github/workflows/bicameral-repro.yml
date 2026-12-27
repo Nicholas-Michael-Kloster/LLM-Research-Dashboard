@@ -1,0 +1,52 @@
+name: Bicameral OS Reproducibility & C99 Bisimulation CI
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  repro-ci:
+    name: Clean-Room Bit-for-Bit Repro + Real-Mode Enclave + C99 ASan/UBSan
+    runs-on: ubuntu-latest
+    env:
+      PYTHONHASHSEED: "0"
+      PYTHONPATH: src
+      ZOE_C99_DIR: native/c99
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install GCC, QEMU i386/SeaBIOS, and pinned Python deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc libc6-dev qemu-system-x86 seabios
+          python3 -m pip install --upgrade pip
+          python3 -m pip install -r requirements-bicameral-repro.txt
+      - name: Verify Zero Hardcoded Host Paths
+        run: |
+          if grep -rnE "/home/cowboy|/media/cowboy" src/caustic/ccpm_*.py src/caustic/bicameral_repro.py src/caustic/usb_bundle.py tools/train_bicameral_os_lora_v1.py; then
+            echo "Hardcoded host path found!" && exit 1
+          fi
+      - name: Run Double-Run Bit-for-Bit Reproducibility & Replay Audit
+        run: |
+          python3 -m caustic.cli repro-bicameral --profile ci --out /tmp/repro_run1 --json
+          python3 -m caustic.cli repro-bicameral --profile ci --out /tmp/repro_run2 --json
+          python3 -m caustic.cli repro-bicameral --verify /tmp/repro_run1 --json
+          python3 -c "import json; m1=json.load(open('/tmp/repro_run1/repro_manifest.json')); m2=json.load(open('/tmp/repro_run2/repro_manifest.json')); assert m1['ok'] and m2['ok'] and m1['scientific_sha384']==m2['scientific_sha384']; print('CI_BIT_FOR_BIT_OK:', m1['scientific_sha384'])"
+      - name: Run Standalone Bicameral, Enclave, & USB Firewall Pytest Suite
+        run: |
+          python3 -m pytest -q \
+            tests/test_ccpm_kernel.py \
+            tests/test_ccpm_math.py \
+            tests/test_ccpm_simulator.py \
+            tests/test_ccpm_kvm_harness.py \
+            tests/test_bicameral_repro.py \
+            tests/test_usb_bundle.py \
+            tests/test_bnf_grammar.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bicameral-repro-proof-bundle
+          path: /tmp/repro_run1

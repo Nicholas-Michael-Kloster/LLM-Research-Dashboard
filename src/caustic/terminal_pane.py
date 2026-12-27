@@ -431,6 +431,8 @@ class TerminalTab:
     pid: int | None = None
     url_tag: int = -1
     custom_title: str | None = None
+    vc_id: int = 0
+    vc_mode: str = "DYNAMIC"
 
 
 class TerminalPane(Gtk.Box):
@@ -577,7 +579,56 @@ class TerminalPane(Gtk.Box):
         actions.show_all()
         self.notebook.set_action_widget(actions, Gtk.PackType.END)
         self.pack_start(self.notebook, True, True, 0)
+
+        # Compact Digital Research 25th-line Virtual Console status strip
+        self.vc_status_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        self.vc_status_bar.set_border_width(2)
+        self.vc_status_lbl = Gtk.Label(label="VC0:shell[DYN] | MX:OLLAMA=FREE", xalign=0)
+        self.vc_status_lbl.set_ellipsize(Pango.EllipsizeMode.END)
+        self.vc_status_lbl.get_style_context().add_class("burp-subtle")
+        self.vc_mode_btn = Gtk.Button(label="VCMODE: DYN")
+        self.vc_mode_btn.set_relief(Gtk.ReliefStyle.NONE)
+        self.vc_mode_btn.set_can_focus(False)
+        self.vc_mode_btn.get_style_context().add_class("term-tb-btn")
+        self.vc_mode_btn.set_tooltip_text("Cycle active Virtual Console mode: DYNAMIC / BUFFERED / HOLD_ON_IO")
+        self.vc_mode_btn.connect("clicked", lambda *_: self.cycle_active_vc_mode())
+        self.vc_status_bar.pack_start(self.vc_status_lbl, True, True, 4)
+        self.vc_status_bar.pack_end(self.vc_mode_btn, False, False, 0)
+        self.pack_start(self.vc_status_bar, False, False, 0)
         self._apply_padding_css()
+
+    def set_tab_vcmode(self, tab: TerminalTab, mode: str) -> None:
+        m = str(mode or "DYNAMIC").upper()
+        if m not in ("DYNAMIC", "BUFFERED", "HOLD_ON_IO"):
+            m = "DYNAMIC"
+        tab.vc_mode = m
+        self.refresh_vc_status_strip()
+
+    def cycle_active_vc_mode(self) -> str:
+        tab = self.active_tab()
+        if tab is None:
+            return "DYNAMIC"
+        order = ("DYNAMIC", "BUFFERED", "HOLD_ON_IO")
+        nxt = order[(order.index(tab.vc_mode) + 1) % len(order)] if tab.vc_mode in order else "DYNAMIC"
+        self.set_tab_vcmode(tab, nxt)
+        return nxt
+
+    def refresh_vc_status_strip(self, mx_ollama_owner: int | None = None) -> None:
+        parts: list[str] = []
+        active = self.active_tab()
+        for idx, t in enumerate(self.tabs):
+            t.vc_id = idx
+            tag = "DYN" if t.vc_mode == "DYNAMIC" else ("BUF" if t.vc_mode == "BUFFERED" else "HLD")
+            star = "*" if t is active else ""
+            title = (t.custom_title or t.agent_key or f"VC{idx}")[:12]
+            parts.append(f"{star}VC{idx}:{title}[{tag}]")
+        if not parts:
+            parts.append("VC0:idle[DYN]")
+        mx_txt = "FREE" if mx_ollama_owner is None else f"PID:{mx_ollama_owner}"
+        self.vc_status_lbl.set_text(" | ".join(parts) + f" | MX:OLLAMA={mx_txt}")
+        if active is not None:
+            short = "DYN" if active.vc_mode == "DYNAMIC" else ("BUF" if active.vc_mode == "BUFFERED" else "HLD")
+            self.vc_mode_btn.set_label(f"VCMODE: {short}")
 
     def set_detached_ui(self, detached: bool) -> None:
         """Toggle Pop-Out / Dock icon & tooltip when moving between main window and monitor 2."""

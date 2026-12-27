@@ -1,0 +1,30 @@
+# Hermetic Reproducibility Container for GEM Bicameral OS LLM (Option 1)
+# Supports live Intel VT-x KVM (`--device /dev/kvm`) or automatic software TCG fallback.
+FROM ubuntu:24.04
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    PYTHONHASHSEED=0 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    SOURCE_DATE_EPOCH=1798329600 \
+    OMP_NUM_THREADS=4 \
+    MKL_NUM_THREADS=4 \
+    PYTHONPATH=/workspace/src \
+    ZOE_C99_DIR=/workspace/native/c99
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      python3 python3-pip python3-venv \
+      gcc libc6-dev libasan8 libubsan1 \
+      qemu-system-x86 seabios \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /workspace
+COPY requirements-bicameral-repro.txt /workspace/
+RUN python3 -m pip install --no-cache-dir --break-system-packages -r requirements-bicameral-repro.txt
+
+COPY pyproject.toml README.md /workspace/
+COPY src /workspace/src
+COPY native /workspace/native
+COPY tools /workspace/tools
+COPY tests /workspace/tests
+
+ENTRYPOINT ["python3", "-m", "caustic.cli", "repro-bicameral", "--profile", "ci", "--out", "/tmp/repro_bundle", "--json"]

@@ -177,6 +177,7 @@ def test_live_gtk_explain_anything_hit_test_highlight_and_delivery(tmp_path: Pat
     win = CausticWindow(session=sess, demo_delay_s=0.0, command="sh -c 'sleep 2'")
     try:
         win.show_all()
+        win.activate_shell_app("live")
         pump(timeout=0.25)
 
         # 1. Vte.Terminal stays protected by is_descendant_of(term, win.terminal_pane)

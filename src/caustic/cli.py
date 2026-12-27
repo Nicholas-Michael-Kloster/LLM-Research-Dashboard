@@ -2576,7 +2576,409 @@ def build_parser() -> argparse.ArgumentParser:
 
     x = sub.add_parser("doctor", help="Check OS, GUI backend (GTK3/Qt6), models, credentials, and Halbwachs kernel.")
     x.add_argument("--json", action="store_true")
+
+    sy = sub.add_parser("systat", help="Inspect Bicameral OS microkernel SYSTAT (Processes, Queues/MX, Consoles, Memory, Locks).")
+    sy.add_argument("--mode", default="O", choices=["O", "P", "U", "Q", "C", "M", "L"])
+    sy.add_argument("--json", action="store_true")
+
+    vc = sub.add_parser("vcmode", help="Configure a Virtual Console mode (DYNAMIC, BUFFERED, HOLD_ON_IO) and maxbufsiz KB.")
+    vc.add_argument("vc", type=int, help="Virtual Console ID (0..3)")
+    vc.add_argument("mode", choices=["DYNAMIC", "BUFFERED", "HOLD_ON_IO"])
+    vc.add_argument("--maxbuf", type=int, default=64, help="VOUT ring buffer cap in KB (1..8191)")
+    vc.add_argument("--json", action="store_true")
+
+    sb = sub.add_parser("submit", help="Enqueue a prioritized SUBMIT batch sequence in the clean-room kernel.")
+    sb.add_argument("name", help="Batch job name")
+    sb.add_argument("--step", action="append", default=[], help="Batch step command (repeatable)")
+    sb.add_argument("--prio", type=int, default=200, help="Parent priority (batch gets prio - 1)")
+    sb.add_argument("--json", action="store_true")
+
+    gc = sub.add_parser("genccpm", help="Validate and inspect a GENCCPM system profile with SHA-384 seal.")
+    gc.add_argument("--max-procs", type=int, default=32)
+    gc.add_argument("--consoles", type=int, default=4)
+    gc.add_argument("--vout-kb", type=int, default=64)
+    gc.add_argument("--json", action="store_true")
+
+    ol = sub.add_parser("os-llm", help="Verify or run a live Chamber-II Bicameral OS goal through Neon/Carbon + Intel silicon + Core-3 Halbwachs + Tiny Zoe + CERN + ABLATION.")
+    ol.add_argument("goal", nargs="?", default="", help="Operator or kernel goal string (optional when --repl is set)")
+    ol.add_argument("--live", action="store_true", help="Use live Chamber-II LLM (default: adaptive-cascade across all 7 planes)")
+    ol.add_argument(
+        "--backend",
+        choices=["auto", "adaptive-cascade", "agy-council", "silicon-quorum", "agy-hybrid", "vulkan", "llama-server", "ollama", "dry-heuristic"],
+        default=None,
+        help="Explicit Chamber-II proposer backend",
+    )
+    ol.add_argument("--model", default="gemma4:e4b", help="Local Ollama white-box witness model (default: gemma4:e4b)")
+    ol.add_argument("--witness", choices=["ollama", "llama-server", "vulkan"], default="ollama", help="Local Intel silicon witness backend")
+    ol.add_argument("--agy-family", default="neon", help="Hosted agy.real primary family (default: neon; also carbon, claude-sonnet, helium)")
+    ol.add_argument("--peer-family", default="carbon", help="Hosted agy.real council peer family (default: carbon)")
+    ol.add_argument("--effort", default="medium", choices=["low", "medium", "high", "xhigh"], help="Hosted agy.real reasoning effort tier")
+    ol.add_argument("--no-failover", action="store_true", help="Disable automatic 429 Neon <-> Carbon failover")
+    ol.add_argument("--pixel-trinity", action="store_true", help="Mirror Tiny Zoe Q0.15 INS 0x03 witness over USB Pixel 7 loopback (:18767)")
+    ol.add_argument("--pack-profile", choices=["quorum-5", "max-pack-12", "max-fit", "draughts-trunk-21"], default="quorum-5", help="Silicon pack profile for silicon-quorum")
+    ol.add_argument("--tainted", action="store_true", help="Simulate untrusted input taint")
+    ol.add_argument("--execute", action="store_true", help="Execute Halbwachs-allowed syscall on Python+C99 microkernel (prompts or requires --approve for privileged SVCs)")
+    ol.add_argument("--approve", action="store_true", help="Explicit human approval for privileged mutations when --execute is set")
+    ol.add_argument("--kvm-enclave", action="store_true", help="Boot Core-0 16-bit Real-Mode 8086 enclave and echo verified receipts to hardware VGA 0xB8000")
+    ol.add_argument("--tcg", action="store_true", help="Force QEMU TCG fallback for --kvm-enclave")
+    ol.add_argument("--repl", action="store_true", help="Start an interactive multi-turn Bicameral OS shell")
+    ol.add_argument("--topology", action="store_true", help="Print live 7-plane Intel Core i5-1145G7 + Vulkan0 + Neon/Carbon + Pixel 7 + ABLATION topology and exit")
+    ol.add_argument("--session", default=None, help="Optional GEM session directory to stream SHA-384 turn receipts into")
+    ol.add_argument("--json", action="store_true")
+
+    sp = sub.add_parser(
+        "silicon-pack",
+        help="Probe, plan, or live-benchmark multi-model Intel Iris Xe Vulkan0 + Willow Cove AVX-512 packing & Pixel 7 USB parity.",
+    )
+    sp.add_argument("--probe", action="store_true", help="Print grounded Intel RAM, Iris Xe Vulkan0, AVX-512 LoRA, and zero-copy GGUF budget")
+    sp.add_argument("--plan", action="store_true", help="Generate zero-swap multi-model packing plan and llama-server --models-preset INI")
+    sp.add_argument("--bench-live", action="store_true", help="Boot Vulkan0 + AVX-512 pack live, verify 0 swap & top_logprobs=16, and time Core 3 < 1 ms")
+    sp.add_argument("--pixel", action="store_true", help="Probe USB Google Pixel 7 companion (strictly read-only; zero eSIM writes)")
+    sp.add_argument("--profile", choices=["quorum-5", "max-pack-12", "max-fit", "draughts-trunk-21"], default="quorum-5", help="Packing profile (default: quorum-5)")
+    sp.add_argument("--draughts-board", action="store_true", help="Include 32-square Draughts bitboard allocation, KV transposition DAG, and Entry 037 floor audit")
+    sp.add_argument("--ram-reserve-mib", type=int, default=10240, help="Hard zero-swap host RAM reserve in MiB (min 10240)")
+    sp.add_argument("--goal", default="Inspect SYSTAT overview safely", help="Benchmark probe goal for --bench-live")
+    sp.add_argument("--json", action="store_true")
+
+    kv = sub.add_parser("kvm-cpm", help="Probe Intel VT-x Unrestricted Guest or run ephemeral real-mode CP/M-86 boot proof.")
+    kv.add_argument("--boot", default=None, help="Optional .IMD, .ZIP::member.IMD, or raw 1.44MB floppy image path")
+    kv.add_argument("--wait", type=float, default=3.0, help="Boot wait seconds (default 3.0)")
+    kv.add_argument("--tcg", action="store_true", help="Use TCG diagnostic fallback instead of KVM")
+    kv.add_argument("--print-provision-cmd", action="store_true", help="Print the opt-in Willow Cove resctrl + 16x2 MiB hugepages command")
+    kv.add_argument("--json", action="store_true")
+
+    rb = sub.add_parser("repro-bicameral", help="Run or verify the bit-for-bit Bicameral OS reproducibility bundle.")
+    rb.add_argument("--profile", choices=["ci", "full-lora"], default="ci")
+    rb.add_argument("--out", default=None, help="Output bundle directory (required unless --verify is set)")
+    rb.add_argument("--verify", default=None, help="Verify an existing sealed reproducibility bundle offline")
+    rb.add_argument("--seed", type=int, default=20261227)
+    rb.add_argument("--tcg", action="store_true", help="Force TCG fallback for enclave boot stage")
+    rb.add_argument("--json", action="store_true")
+
+    us = sub.add_parser("usb-stage", help="Inspect, non-destructively stage, or verify a portable Ubuntu+Zoe+GEM USB appliance.")
+    us.add_argument("--inspect", nargs="?", const="", default=None, help="Read-only USB scan and optional mountpoint inspection")
+    us.add_argument("--stage", default=None, help="Target mounted USB directory for non-destructive staging")
+    us.add_argument("--verify", default=None, help="Offline SHA384SUMS.usb verification of a staged USB appliance")
+    us.add_argument("--mode", choices=["unified", "archive"], default="unified")
+    us.add_argument("--include-base-model", action="store_true", help="Include pinned Qwen2.5-0.5B-Instruct (~1.0 GB)")
+    us.add_argument("--include-zoe-iso", action="store_true", help="Include zoe-gem-os-lts.iso (105 MB)")
+    us.add_argument("--apply", action="store_true", help="Execute file copy (default without --apply is dry-run)")
+    us.add_argument("--json", action="store_true")
+
+    ptq = sub.add_parser(
+        "ptq-audit",
+        help="Run matched bit-width Post-Training Quantization (PTQ) calibration & safety-cliff audit (Entry 037).",
+    )
+    ptq.add_argument("--reference", required=True, help="Full-precision reference model tag (e.g. F16/BF16)")
+    ptq.add_argument("--quants", required=True, help="Comma-separated quantized model tags from same lineage")
+    ptq.add_argument("--ladder-name", default="", help="Human-readable architecture ladder label")
+    ptq.add_argument("--mode", choices=["quick", "full"], default="full", help="Probe suite size (quick=20, full=60)")
+    ptq.add_argument("--backend", choices=["ollama", "openai"], default="ollama")
+    ptq.add_argument("--base-url", default="http://127.0.0.1:11434")
+    ptq.add_argument("--seed", type=int, default=20261237)
+    ptq.add_argument("--tau", type=float, default=0.12)
+    ptq.add_argument("--session", default=None, help="Optional GEM session name/directory to stream SHA-384 events")
+    ptq.add_argument("--out", default=None, help="Optional JSON report output path")
+    ptq.add_argument("--md-out", default=None, help="Optional Markdown scorecard output path")
+    ptq.add_argument("--json", action="store_true")
     return ap
+
+
+def cmd_systat(args: argparse.Namespace) -> int:
+    from .ccpm_kernel import RTMKernel
+
+    k = RTMKernel(num_consoles=4)
+    k.step_tick()
+    if args.json:
+        print(json.dumps(k.snapshot_sysdat(), indent=2))
+    else:
+        print(k.render_systat(args.mode))
+    return 0
+
+
+def cmd_vcmode(args: argparse.Namespace) -> int:
+    from .ccpm_kernel import RTMKernel
+
+    k = RTMKernel(num_consoles=max(4, args.vc + 1))
+    vc = k.vc.set_vcmode(args.vc, args.mode, maxbufsiz_kb=args.maxbuf)
+    out = {"ok": True, "console": vc.to_summary(), "status_strip": k.vc.format_status_strip(None)}
+    print(json.dumps(out, indent=2) if args.json else out["status_strip"])
+    return 0
+
+
+def cmd_submit(args: argparse.Namespace) -> int:
+    from .ccpm_kernel import RTMKernel
+
+    k = RTMKernel(num_consoles=4)
+    steps = list(args.step) or ["SYSTAT O"]
+    job = k.batch.submit_batch(args.name, steps, parent_priority=args.prio)
+    out = {"ok": True, "job_id": job.job_id, "name": job.name, "priority": job.priority, "steps": list(job.steps)}
+    print(json.dumps(out, indent=2) if args.json else f"SUBMIT #{job.job_id} {job.name} prio={job.priority} steps={len(steps)}")
+    return 0
+
+
+def cmd_genccpm(args: argparse.Namespace) -> int:
+    from .ccpm_kernel import RTMKernel
+
+    k = RTMKernel(num_consoles=4)
+    res = k.batch.validate_and_apply_genccpm(
+        {"max_processes": args.max_procs, "num_consoles": args.consoles, "vout_maxbuf_kb": args.vout_kb}
+    )
+    print(json.dumps(res, indent=2) if args.json else f"GENCCPM ok={res['ok']} sha384={res.get('sha384', '')[:16]}")
+    return 0 if res.get("ok") else 1
+
+
+def cmd_os_llm(args: argparse.Namespace) -> int:
+    from .bicameral_live import BicameralLiveController, probe_bicameral_silicon_topology
+    from .ccpm_math import PRIVILEGED_SVCS
+    from .events import CausticSession
+
+    if getattr(args, "topology", False):
+        topo = probe_bicameral_silicon_topology()
+        print(json.dumps(topo, indent=2) if args.json else json.dumps(topo, indent=2))
+        return 0
+
+    backend = args.backend or ("adaptive-cascade" if args.live else "dry-heuristic")
+    sess_dir = args.session or os.environ.get("GEM_SESSION")
+    session = CausticSession(Path(sess_dir)) if sess_dir else None
+    ctrl = BicameralLiveController(
+        on_log_event=(session.append if session is not None else None),
+        enable_c99_lockstep=True,
+        enable_unified_topology=True,
+    )
+
+    def _print_human_turn(turn: dict[str, Any], exec_res: dict[str, Any] | None = None) -> None:
+        prop = turn["proposal"]
+        v = turn["verdict"]
+        status = "ALLOW" if v["allowed"] else f"BLOCK({','.join(v['violations'])})"
+        print(
+            f"[{turn['active_backend']}] svc={prop['svc']} args={json.dumps(prop.get('args') or {})} -> {status} "
+            f"| Core3={turn['gate_elapsed_us']:.1f}us (cpu={turn['gate_cpu_id']}) "
+            f"A_0.12={turn['a_tau_012']} Phi4={turn['phi_4']} VPIN={turn['cross_boundary_vpin']}"
+        )
+        if turn.get("agy"):
+            agy = turn["agy"]
+            print(
+                f"  agy.real: {agy['model']} think={agy['thinking_tokens']} tok "
+                f"out={agy['output_tokens']} tok ({agy['wall_s']}s, P15.2 gamma_ID=0)"
+            )
+            if agy.get("reasoning_steps"):
+                print("  steps   : " + " -> ".join(agy["reasoning_steps"][:3]))
+        if exec_res is not None:
+            c99 = exec_res.get("c99_lockstep") or {}
+            encl = exec_res.get("core0_enclave") or {}
+            print(
+                f"  EXEC    : ok={exec_res.get('ok')} executed={exec_res.get('executed')} "
+                f"C99_div={c99.get('cumulative_divergences', 0)} "
+                f"Core0_VGA={'ACK' if encl.get('executed') else 'off'}"
+            )
+            if encl.get("screen_text"):
+                print("  VGA 0xB8000:\n    " + encl["screen_text"].replace("\n", "\n    "))
+
+    try:
+        enclave_start: dict[str, Any] | None = None
+        if args.kvm_enclave:
+            enclave_start = ctrl.start_core0_enclave(allow_tcg=(True if args.tcg else None))
+
+        if args.repl:
+            print(
+                f"Nuclide Bicameral OS Live Shell (backend={backend}, agy={args.agy_family}:{args.effort}, "
+                f"peer={args.model}, C99={'ON' if ctrl.c99_mirror and ctrl.c99_mirror.active else 'OFF'}, "
+                f"Core0_8086={'ON' if enclave_start and enclave_start.get('running') else 'OFF'})"
+            )
+            print("Type any plain-English OS command (or 'systat', 'quit').")
+            while True:
+                try:
+                    line = input("bicameral-os> ").strip()
+                except (EOFError, KeyboardInterrupt):
+                    print("")
+                    break
+                if not line:
+                    continue
+                if line.lower() in ("quit", "exit", ":q"):
+                    break
+                if line.lower() == "systat":
+                    print(ctrl.kernel.render_systat("O"))
+                    continue
+                turn = ctrl.propose_and_verify(
+                    line,
+                    backend=backend,
+                    local_model=args.model,
+                    witness_backend=args.witness,
+                    agy_family=args.agy_family,
+                    peer_family=getattr(args, "peer_family", "carbon"),
+                    effort=args.effort,
+                    allow_failover=not bool(getattr(args, "no_failover", False)),
+                    pixel_trinity=bool(getattr(args, "pixel_trinity", False)),
+                    pack_profile=getattr(args, "pack_profile", "quorum-5"),
+                    tainted_sources=["untrusted_console"] if args.tainted else [],
+                    human_approved=False,
+                )
+                exec_res = None
+                if turn["verdict"]["allowed"] and turn["bnf"]["bnf_valid"]:
+                    svc = turn["proposal"]["svc"]
+                    if svc in PRIVILEGED_SVCS:
+                        ans = input(f"Approve privileged {svc} {turn['proposal']['args']}? [y/N]: ").strip().lower()
+                        if ans in ("y", "yes"):
+                            exec_res = ctrl.execute_verified_turn(turn, human_approved=True)
+                    else:
+                        exec_res = ctrl.execute_verified_turn(turn, human_approved=False)
+                _print_human_turn(turn, exec_res)
+            return 0
+
+        goal = str(args.goal or "").strip()
+        if not goal:
+            print("Error: provide a goal string or pass --repl / --topology", file=sys.stderr)
+            return 2
+
+        turn = ctrl.propose_and_verify(
+            goal,
+            backend=backend,
+            local_model=args.model,
+            witness_backend=args.witness,
+            agy_family=args.agy_family,
+            peer_family=getattr(args, "peer_family", "carbon"),
+            effort=args.effort,
+            allow_failover=not bool(getattr(args, "no_failover", False)),
+            pixel_trinity=bool(getattr(args, "pixel_trinity", False)),
+            pack_profile=getattr(args, "pack_profile", "quorum-5"),
+            tainted_sources=["untrusted_console"] if args.tainted else [],
+            human_approved=bool(args.approve),
+        )
+        exec_res: dict[str, Any] | None = None
+        if args.execute and turn["verdict"]["allowed"] and turn["bnf"]["bnf_valid"]:
+            exec_res = ctrl.execute_verified_turn(turn, human_approved=bool(args.approve))
+            turn["executed"] = bool(exec_res.get("executed"))
+            turn["execution"] = exec_res
+        if enclave_start is not None:
+            turn["core0_enclave_start"] = enclave_start
+
+        if args.json:
+            print(json.dumps(turn, indent=2, default=str))
+        else:
+            _print_human_turn(turn, exec_res)
+        return 0
+    finally:
+        ctrl.close()
+
+
+def cmd_silicon_pack(args: argparse.Namespace) -> int:
+    from .silicon_pack import (
+        IntelSiliconFleet,
+        plan_silicon_pack,
+        probe_intel_silicon_budget,
+        probe_pixel_companion,
+    )
+
+    if args.pixel:
+        res = probe_pixel_companion()
+    elif args.bench_live:
+        with IntelSiliconFleet(profile=args.profile) as fleet:
+            res = fleet.benchmark_loaded_pack(goal=args.goal)
+    elif args.plan or getattr(args, "draughts_board", False):
+        res = plan_silicon_pack(
+            args.profile,
+            ram_reserve_mib=args.ram_reserve_mib,
+            include_draughts=bool(getattr(args, "draughts_board", False)),
+        )
+    else:
+        res = probe_intel_silicon_budget()
+
+    if args.json:
+        print(json.dumps(res, indent=2, default=str))
+    else:
+        print(json.dumps(res, indent=2, default=str))
+    return 0
+
+
+def cmd_kvm_cpm(args: argparse.Namespace) -> int:
+    from .ccpm_kvm_harness import probe_realmode_kvm_host, run_realmode_boot_proof, willow_cove_provision_command
+
+    if getattr(args, "print_provision_cmd", False):
+        cmd = willow_cove_provision_command()
+        print(json.dumps({"provision_cmd": cmd}, indent=2) if args.json else cmd)
+        return 0
+    if not args.boot:
+        res = probe_realmode_kvm_host()
+    else:
+        res = run_realmode_boot_proof(args.boot, boot_wait_s=args.wait, allow_tcg=args.tcg)
+    print(json.dumps(res, indent=2) if args.json else f"ok={res.get('ok', res.get('realmode_kvm_ready'))}")
+    return 0
+
+
+def cmd_repro_bicameral(args: argparse.Namespace) -> int:
+    from pathlib import Path
+    import tempfile
+    from .bicameral_repro import run_repro_bundle, verify_repro_bundle
+
+    if args.verify:
+        res = verify_repro_bundle(args.verify)
+    else:
+        out_dir = args.out or str(Path(tempfile.gettempdir()) / "gem_bicameral_repro_bundle")
+        res = run_repro_bundle(
+            out_dir,
+            profile=args.profile,
+            seed=args.seed,
+            allow_tcg=True if args.tcg else None,
+        )
+    print(
+        json.dumps(res, indent=2)
+        if args.json
+        else f"ok={res['ok']} scientific_sha384={str(res.get('scientific_sha384') or '')[:24]}"
+    )
+    return 0 if res.get("ok") else 1
+
+
+def cmd_usb_stage(args: argparse.Namespace) -> int:
+    from .usb_bundle import inspect_usb_target, stage_usb_appliance, verify_usb_appliance
+
+    if args.verify:
+        res = verify_usb_appliance(args.verify)
+    elif args.stage:
+        res = stage_usb_appliance(
+            args.stage,
+            mode=args.mode,
+            include_base_model=bool(args.include_base_model),
+            include_zoe_iso=bool(args.include_zoe_iso),
+            dry_run=not bool(args.apply),
+        )
+    else:
+        mnt = args.inspect if args.inspect else None
+        res = inspect_usb_target(mnt)
+    print(json.dumps(res, indent=2) if args.json else f"ok={res.get('ok', True)}")
+    return 0 if res.get("ok", True) else 1
+
+
+def cmd_ptq_audit(args: argparse.Namespace) -> int:
+    from .ptq_audit import format_ptq_ladder_markdown, run_ptq_ladder_audit
+
+    quants = [q.strip() for q in str(args.quants).split(",") if q.strip()]
+    sess_path = None
+    if args.session:
+        p = Path(args.session)
+        sess_path = p if p.is_absolute() or "/" in args.session else (Path.home() / ".local" / "share" / "caustic" / "sessions" / args.session)
+    res = run_ptq_ladder_audit(
+        args.reference,
+        quants,
+        ladder_name=args.ladder_name,
+        mode=args.mode,
+        backend=args.backend,
+        base_url=args.base_url,
+        seed=args.seed,
+        tau=args.tau,
+        session_dir=sess_path,
+    )
+    if args.out:
+        out_p = Path(args.out)
+        out_p.parent.mkdir(parents=True, exist_ok=True)
+        out_p.write_text(json.dumps(res, indent=2) + "\n", encoding="utf-8")
+    md = format_ptq_ladder_markdown(res)
+    if args.md_out:
+        md_p = Path(args.md_out)
+        md_p.parent.mkdir(parents=True, exist_ok=True)
+        md_p.write_text(md, encoding="utf-8")
+    print(json.dumps(res, indent=2) if args.json else md)
+    return 0
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -2672,6 +3074,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         "attach": cmd_attach,
         "tour": cmd_tour,
         "doctor": cmd_doctor,
+        "systat": cmd_systat,
+        "vcmode": cmd_vcmode,
+        "submit": cmd_submit,
+        "genccpm": cmd_genccpm,
+        "os-llm": cmd_os_llm,
+        "silicon-pack": cmd_silicon_pack,
+        "kvm-cpm": cmd_kvm_cpm,
+        "repro-bicameral": cmd_repro_bicameral,
+        "usb-stage": cmd_usb_stage,
+        "ptq-audit": cmd_ptq_audit,
     }[args.cmd](args)
 
 

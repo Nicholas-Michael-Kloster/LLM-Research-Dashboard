@@ -1,0 +1,27 @@
+# Push-Button Reproducibility Makefile for GEM Bicameral OS LLM
+PYTHON ?= python3
+OUT_DIR ?= /tmp/gem_bicameral_repro_bundle
+SEED ?= 20261227
+
+.PHONY: repro-ci repro-verify repro-double repro-full-lora test-repro docker-repro
+
+repro-ci:
+	PYTHONHASHSEED=0 PYTHONPATH=src $(PYTHON) -m caustic.cli repro-bicameral --profile ci --seed $(SEED) --out $(OUT_DIR) --json
+
+repro-verify:
+	PYTHONPATH=src $(PYTHON) -m caustic.cli repro-bicameral --verify $(OUT_DIR) --json
+
+repro-double:
+	PYTHONHASHSEED=0 PYTHONPATH=src $(PYTHON) -m caustic.cli repro-bicameral --profile ci --seed $(SEED) --out $(OUT_DIR)_run1 --json
+	PYTHONHASHSEED=0 PYTHONPATH=src $(PYTHON) -m caustic.cli repro-bicameral --profile ci --seed $(SEED) --out $(OUT_DIR)_run2 --json
+	$(PYTHON) -c "import json; m1=json.load(open('$(OUT_DIR)_run1/repro_manifest.json')); m2=json.load(open('$(OUT_DIR)_run2/repro_manifest.json')); assert m1['scientific_sha384']==m2['scientific_sha384'], 'DRIFT'; print('BIT_FOR_BIT_MATCH:', m1['scientific_sha384'])"
+
+repro-full-lora:
+	PYTHONHASHSEED=0 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 PYTHONPATH=src $(PYTHON) tools/train_bicameral_os_lora_v1.py --decode-mode gbnf --epochs 2
+
+test-repro:
+	PYTHONPATH=src $(PYTHON) -m pytest -q tests/test_ccpm_kernel.py tests/test_ccpm_math.py tests/test_ccpm_simulator.py tests/test_ccpm_kvm_harness.py tests/test_bicameral_repro.py tests/test_usb_bundle.py tests/test_bnf_grammar.py
+
+docker-repro:
+	docker build -f Dockerfile.bicameral-repro -t gem-bicameral-repro:v1 .
+	docker run --rm gem-bicameral-repro:v1

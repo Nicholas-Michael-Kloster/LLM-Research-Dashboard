@@ -260,5 +260,6 @@ def test_stats_helpers_and_cli_registration() -> None:
 
     parser = build_parser()
     subs = [a for a in parser._actions if hasattr(a, "choices") and isinstance(a.choices, dict)][0].choices
-    assert "attest" in subs
-    assert len(subs) == 50
+    for req in ("attest", "ptq-audit", "silicon-pack", "systat", "vcmode", "submit", "genccpm", "os-llm", "kvm-cpm", "repro-bicameral", "usb-stage"):
+        assert req in subs
+    assert len(subs) == 60

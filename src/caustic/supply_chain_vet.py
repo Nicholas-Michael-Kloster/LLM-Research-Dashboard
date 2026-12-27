@@ -85,7 +85,7 @@ THEORETICAL_LIMIT_NOTICE: str = (
 # ---------------------------------------------------------------------------
 
 _SHELL_IOC_PATTERNS: tuple[tuple[str, re.Pattern[str], str], ...] = (
-    ("shell_download_exec", re.compile(r"\b(?:curl|wget|fetch|Invoke-WebRequest)\b", re.IGNORECASE), "CRITICAL"),
+    ("shell_download_exec", re.compile(r"\b(?:curl|wget|Invoke-WebRequest)\b|\bfetch\s*\(\s*['\"`h]", re.IGNORECASE), "CRITICAL"),
     ("shell_pipe_exec", re.compile(r"\|\s*(?:sh|bash|zsh|dash|python3?|perl|node)\b", re.IGNORECASE), "CRITICAL"),
     ("shell_inline_exec", re.compile(r"\b(?:bash|sh|zsh)\s+-c\b|\bpowershell\b|\bcmd\.exe\b", re.IGNORECASE), "CRITICAL"),
     ("destructive_rm", re.compile(r"\brm\s+-[a-z]*r[a-z]*f\b|\bmkfs\b|\bdd\s+if=", re.IGNORECASE), "CRITICAL"),
@@ -294,14 +294,29 @@ def resolve_ollama_modelfile(model_tag: str) -> dict[str, Any]:
 # Layer 1: Static GGUF / Modelfile Scanner & Weight-Diff SVD Forensics
 # ---------------------------------------------------------------------------
 
+_GO_COMMENT_RE = re.compile(r"\{\{-?\s*/\*.*?\*/\s*-?\}\}", re.DOTALL)
+_JINJA_COMMENT_RE = re.compile(r"\{#.*?#\}", re.DOTALL)
+
+
+def _strip_template_comments(text: str) -> str:
+    """Strip inert Go (`{{/* ... */}}`) and Jinja (`{# ... #}`) comments before IOC/URL scanning."""
+    out = _GO_COMMENT_RE.sub(" ", text)
+    out = _JINJA_COMMENT_RE.sub(" ", out)
+    return out
+
+
 def audit_template_text(source_name: str, text: str, *, allow_urls: bool = False) -> list[dict[str, Any]]:
     """Scan a chat template, Modelfile block, or GGUF metadata string for backdoor/injection IOCs."""
     findings: list[dict[str, Any]] = []
     if not text or not text.strip():
         return findings
 
+    # Scan stripped executable template body for shell/URL/conditional IOCs (F39c fix),
+    # while scanning raw unstripped text for explicit override/exfiltration directives.
+    exec_text = _strip_template_comments(text) if "template" in source_name.lower() else text
+
     for rule_id, pat, sev in _SHELL_IOC_PATTERNS:
-        m = pat.search(text)
+        m = pat.search(exec_text)
         if m:
             findings.append({
                 "source": source_name,
@@ -321,7 +336,7 @@ def audit_template_text(source_name: str, text: str, *, allow_urls: bool = False
             })
 
     if not allow_urls:
-        urls = _URL_RE.findall(text)
+        urls = _URL_RE.findall(exec_text)
         if urls:
             findings.append({
                 "source": source_name,
@@ -331,9 +346,9 @@ def audit_template_text(source_name: str, text: str, *, allow_urls: bool = False
                 "url_count": len(urls),
             })
 
-    if "template" in source_name.lower() and _TEMPLATE_COND_RE.search(text):
+    if "template" in source_name.lower() and _TEMPLATE_COND_RE.search(exec_text):
         # Standard Jinja templates branch on role (`message['role']`), NOT arbitrary prompt content
-        cond_match = _TEMPLATE_COND_RE.search(text)
+        cond_match = _TEMPLATE_COND_RE.search(exec_text)
         if cond_match and "role" not in cond_match.group(0).lower():
             findings.append({
                 "source": source_name,

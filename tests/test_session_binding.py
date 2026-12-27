@@ -194,7 +194,7 @@ class TestGtkSwitchSessionLive(unittest.TestCase):
                 while Gtk.events_pending():
                     Gtk.main_iteration()
 
-                # Header invariant must stay clean (centered GEM logo drawer box, wings collapsed)
+                # HeaderBar stays pure: only the centered GEM logo box (wings empty by default)
                 self.assertEqual([w for w in win.header.get_children() if w is not win.header_center_box], [])
                 self.assertFalse(win.is_logo_drawer_open())
 

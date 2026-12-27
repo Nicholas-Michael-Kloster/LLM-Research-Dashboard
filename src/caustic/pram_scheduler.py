@@ -31,6 +31,8 @@ def conflict_free_bucket_scatter(
     num_buckets: int,
     *,
     num_blocks: int = 4,
+    use_bent_scatter: bool = False,
+    bent_whitening_mask: int = 0x5A,
 ) -> tuple[list[T], list[int]]:
     """Deterministic 2-pass conflict-free bucket scatter (Vishkin Ch. 5 Sec. 5.11, Fig. 5.11).
 
@@ -39,14 +41,21 @@ def conflict_free_bucket_scatter(
     sums `ps[i, b]` and global bucket offsets `global_ps[b]`, and writes every element
     directly to `pos[j] = global_ps[b] + ps[i, b] + serial[j]`.
 
-    Returns `(scattered_items, global_offsets)` where `bucket b` occupies
-    `scattered_items[global_offsets[b] : global_offsets[b + 1]]` preserving exact
-    relative order within every bucket.
+    When `use_bent_scatter=True` and `num_buckets` is a power of 2 in `{2, 4, 8, 16}`,
+    maps `bucket_fn(item)` through a Vectorial Maiorana-McFarland bent function
+    (Nyberg `m <= n/2`, exact `2^(n-m)` differential uniformity) for adversarial
+    multi-lane contention avoidance.
     """
     n = len(items)
     b_cnt = max(1, int(num_buckets))
     if n == 0:
         return [], [0] * (b_cnt + 1)
+
+    bent_m = 0
+    if use_bent_scatter and b_cnt in (2, 4, 8, 16):
+        from caustic.ccpm_math import vectorial_maiorana_mcfarland_bucket
+
+        bent_m = int(round(math.log2(b_cnt)))
 
     p = max(1, min(int(num_blocks), n))
     block_edges = [(i * n) // p for i in range(p + 1)]
@@ -60,7 +69,13 @@ def conflict_free_bucket_scatter(
         lo, hi = block_edges[bi], block_edges[bi + 1]
         c_row = counts[bi]
         for j in range(lo, hi):
-            b = int(bucket_fn(items[j]))
+            raw_b = int(bucket_fn(items[j]))
+            if bent_m > 0:
+                b = vectorial_maiorana_mcfarland_bucket(
+                    raw_b, n_bits=max(2 * bent_m, 8), m_bits=bent_m, whitening_mask=bent_whitening_mask
+                )
+            else:
+                b = raw_b
             if b < 0 or b >= b_cnt:
                 raise ValueError(f"Bucket index {b} out of range [0, {b_cnt})")
             item_buckets[j] = b

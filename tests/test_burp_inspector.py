@@ -108,17 +108,22 @@ class TestBurpGtkWindow(unittest.TestCase):
         win = CausticWindow(CausticSession(session_dir=tmp / "s"), demo_delay_s=0.0, cwd=str(tmp))
         try:
             win.show_all()
-            # HeaderBar stays clean by default: centered GEM logo box only, Left Blue + Right Pink wings collapsed
+            # HeaderBar starts completely pure: ONLY the centered GEM logo box (0 pins revealed by default)
             self.assertEqual([w for w in win.header.get_children() if w is not win.header_center_box], [])
             self.assertIs(win.header.get_custom_title(), win.header_center_box)
             self.assertFalse(win.is_logo_drawer_open())
+            self.assertFalse(win.gem_blue_revealer.get_reveal_child())
+            self.assertFalse(win.gem_pink_revealer.get_reveal_child())
             self.assertFalse(win._bp_tabs_scroll.get_visible())
             self.assertFalse(win.bp_page_bar.get_visible())
 
-            # Excessive buttons live in the GEM logo wings, NOT cluttering the Live chip bar
+            # Excessive buttons NEVER clutter the Live chip bar; pinning adds them cleanly onto Blue (left) / Pink (right) wings
             chip_children = set(win._bp_chip_bar.get_children())
             for moved in (win.bp_browser_btn, win.bp_intercept_toggle, win.bp_evaluate_btn):
                 self.assertNotIn(moved, chip_children)
+            for aid in ("browser", "intercept", "evaluate", "dashboard", "evals", "models", "repeater", "fuzzer"):
+                win.toggle_pin_shell_app(aid, persist=False)
+            for moved in (win.bp_browser_btn, win.bp_intercept_toggle, win.bp_evaluate_btn):
                 self.assertIs(moved.get_parent(), win.gem_blue_wing)
             self.assertEqual(
                 [b.get_label() for b in win.gem_blue_wing.get_children()],
@@ -129,7 +134,7 @@ class TestBurpGtkWindow(unittest.TestCase):
                 ["Evals", "Models", "Repeater", "Fuzzer"],
             )
 
-            # Clicking the centered GEM logo expands Blue (left) & Pink (right) wings WITHOUT flipping panels
+            # Clicking the centered GEM logo opens Show Apps Overview; dedicated apps toggle cleanly and return to Canvas
             win.logo_shuffle_btn.clicked()
             self.assertTrue(win.is_logo_drawer_open())
             self.assertEqual(win.layout_mode, "bp_right")
@@ -138,23 +143,31 @@ class TestBurpGtkWindow(unittest.TestCase):
             self.assertTrue(win.bp_page_bar.get_visible())
             self.assertEqual(win.bp_page_title_lbl.get_text(), "Evals")
             win.hdr_evals_btn.clicked()
-            self.assertEqual(win.bp_stack.get_visible_child_name(), "live")
+            self.assertEqual(win.bp_stack.get_visible_child_name(), "canvas")
             self.assertFalse(win.bp_page_bar.get_visible())
             win.hdr_dashboard_btn.clicked()
             self.assertEqual(win.bp_stack.get_visible_child_name(), "dashboard")
             self.assertTrue(win.bp_page_bar.get_visible())
             win.bp_back_live_btn.clicked()
-            self.assertEqual(win.bp_stack.get_visible_child_name(), "live")
+            self.assertEqual(win.bp_stack.get_visible_child_name(), "canvas")
             self.assertFalse(win.bp_page_bar.get_visible())
             win.logo_shuffle_btn.clicked()
             self.assertFalse(win.is_logo_drawer_open())
             self.assertEqual(win.layout_mode, "bp_right")
 
-            # Default layout is CLI Left | Burp-Style Desire-Path Right (Live | Dashboard | Repeater | Fuzzer | Evals | Models) + preserved 3-column tab stacks
+            # Default layout is CLI Left | Dedicated Full-Panel App Canvas Right (15 dedicated pages)
             self.assertEqual(win.layout_mode, "bp_right")
             self.assertIs(win.pane_a.get_child1(), win.center_console)
             self.assertIs(win.pane_a.get_child2(), win.bp_panel)
-            self.assertEqual(list(win.bp_tabs.buttons.keys()), ["live", "dashboard", "repeater", "fuzzer", "research", "rack"])
+            self.assertEqual(
+                list(win.bp_tabs.buttons.keys()),
+                [
+                    "canvas", "live", "dashboard", "graphs", "wordchart", "decks", "systat", "optics", "automaton",
+                    "sunburst", "discordance", "evaluate", "browser", "intercept",
+                    "repeater", "fuzzer", "research", "rack", "settings",
+                ],
+            )
+            win.activate_shell_app("live")
             self.assertTrue(win.bp_auto_toggle.get_active())
             self.assertEqual(
                 list(win.bp_inspector_tabs.buttons.keys()),

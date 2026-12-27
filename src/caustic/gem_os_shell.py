@@ -1,0 +1,2552 @@
+"""Minimalist GNOME-Structured GEM OS Shell (Pure Centered GEM Top Bar, Pin to Bar, & Show Apps).
+
+Keeps GEM Workbench's existing colors, borderless Top Bar (`Gtk.HeaderBar`), and Blue / Black / Pink
+identity untouched:
+  1. Pure Top Bar by default: only the centered borderless `[ ||| ]` GEM Logo sits in the Top Bar.
+  2. Click `[ ||| ]` (or press `Ctrl+Space`) to open the 100% opaque Show Apps & Dynamic Workspaces
+     Overview (`Type to search`, live 16:9 workspace miniatures, 5x3 app grid, Page 2 settings).
+  3. Right-click any app or setting to `Pin to Bar` / `Unpin from Bar` so only the items you pick
+     appear cleanly flanking `[ ||| ]` (Blue left, Pink & Settings right), persisted in `preferences.json`.
+
+Constitutional Axiom:
+  measurement != evidence != belief update != action
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+import math
+from typing import Any, Callable, Mapping, Sequence
+
+import cairo
+
+from .gem_graph_gallery import (
+    DEFAULT_GRAPH_PREFS,
+    GEM_GRAPH_TYPES,
+    normalize_graph_prefs,
+    render_gallery_icon_surface,
+)
+from .gem_wordchart_studio import (
+    DEFAULT_WORDCHART_PREFS,
+    normalize_wordchart_prefs,
+)
+from .gem_presentation_deck import (
+    DEFAULT_DECK_PREFS,
+    normalize_deck_prefs,
+)
+from .gem_icon_packs import (
+    DEFAULT_CANVAS_BACKDROP,
+    DEFAULT_ICON_PACK,
+    GEM_CANVAS_BACKDROPS,
+    GEM_CANVAS_BACKDROP_BY_ID,
+    GEM_ICON_PACKS,
+    GEM_ICON_PACK_BY_ID,
+    GemCanvasBackdropSpec,
+    GemIconPackSpec,
+    draw_canvas_backdrop,
+    normalize_app_look_override,
+    normalize_canvas_backdrop_id,
+    normalize_icon_pack_id,
+    render_packed_app_icon,
+    resolve_app_look,
+)
+
+# ---------------------------------------------------------------------------
+# Pure-Python Catalog, Top Bar Pin Preferences & Dynamic Workspaces
+# ---------------------------------------------------------------------------
+
+DEFAULT_DOCK_PINS: tuple[str, ...] = ()
+DEFAULT_CANVAS_ICONS: tuple[str, ...] = ()
+
+# Theme-neutral CSS rules ONLY (zero hardcoded surface hex colors, zero `background-color`).
+SHELL_CSS: str = """
+headerbar.gem-slim-header .gem-hdr-wing-btn {
+    padding: 3px 6px 2px 6px;
+}
+headerbar.gem-slim-header .gem-hdr-wing-slate:hover {
+    background: transparent;
+    background-image: none;
+    box-shadow: none;
+    opacity: 1.0;
+    border-bottom-color: alpha(@theme_fg_color, 0.55);
+}
+headerbar.gem-slim-header .gem-hdr-wing-slate.gem-hdr-wing-active,
+headerbar.gem-slim-header .gem-hdr-wing-slate:checked {
+    background: transparent;
+    background-image: none;
+    box-shadow: none;
+    opacity: 1.0;
+    font-weight: 600;
+    border-bottom-color: alpha(@theme_fg_color, 0.82);
+}
+.gem-os-search {
+    border-radius: 18px;
+    padding: 5px 14px;
+    min-height: 34px;
+    border: 1px solid alpha(@theme_fg_color, 0.10);
+    background: alpha(@theme_fg_color, 0.09);
+    background-image: none;
+    box-shadow: none;
+    outline: none;
+    font-size: 13px;
+}
+.gem-os-search:hover {
+    background: alpha(@theme_fg_color, 0.12);
+    border-color: alpha(@theme_fg_color, 0.16);
+}
+.gem-os-search:focus {
+    background: alpha(@theme_fg_color, 0.14);
+    border-color: alpha(@theme_fg_color, 0.24);
+    box-shadow: none;
+    outline: none;
+}
+.gem-os-app-tile {
+    padding: 12px 10px 8px 10px;
+    border-radius: 16px;
+    border: none;
+    background: transparent;
+    background-image: none;
+    box-shadow: none;
+    min-width: 112px;
+    min-height: 108px;
+}
+.gem-os-app-tile:hover {
+    background: alpha(@theme_fg_color, 0.10);
+    background-image: none;
+    box-shadow: none;
+}
+.gem-os-app-tile:active {
+    background: alpha(@theme_fg_color, 0.16);
+}
+.gem-os-app-label {
+    font-size: 12px;
+    font-weight: 500;
+}
+.gem-os-canvas-hint {
+    font-size: 12px;
+    opacity: 0.38;
+}
+.gem-os-ws-thumb-btn {
+    padding: 3px;
+    border-radius: 10px;
+    border: 2px solid transparent;
+    background: transparent;
+    background-image: none;
+    box-shadow: none;
+}
+.gem-os-ws-thumb-btn:hover {
+    border-color: alpha(@theme_fg_color, 0.34);
+    background: alpha(@theme_fg_color, 0.05);
+}
+.gem-os-ws-thumb-active {
+    border-color: alpha(@theme_fg_color, 0.55);
+}
+.gem-os-ws-close {
+    padding: 2px;
+    min-width: 20px;
+    min-height: 20px;
+    border-radius: 999px;
+    border: none;
+    background: alpha(@theme_bg_color, 0.82);
+    background-image: none;
+    box-shadow: none;
+    opacity: 0.80;
+}
+.gem-os-ws-close:hover {
+    opacity: 1.0;
+    background: alpha(@theme_fg_color, 0.22);
+}
+.gem-os-edge-arrow {
+    min-width: 40px;
+    min-height: 40px;
+    padding: 6px;
+    border-radius: 999px;
+    border: none;
+    background: transparent;
+    background-image: none;
+    box-shadow: none;
+    opacity: 0.72;
+}
+.gem-os-edge-arrow:hover {
+    background: alpha(@theme_fg_color, 0.12);
+    opacity: 1.0;
+}
+.gem-os-page-dot {
+    min-width: 16px;
+    min-height: 16px;
+    padding: 2px;
+    border-radius: 999px;
+    border: none;
+    background: transparent;
+    background-image: none;
+    box-shadow: none;
+}
+.gem-os-menu-btn {
+    padding: 6px 12px;
+    border-radius: 7px;
+    border: none;
+    background: transparent;
+    background-image: none;
+    box-shadow: none;
+    font-size: 12px;
+}
+.gem-os-menu-btn:hover {
+    background: alpha(@theme_fg_color, 0.12);
+}
+.gem-os-settings-rail {
+    border-right: 1px solid alpha(@theme_fg_color, 0.12);
+    padding: 6px;
+}
+.gem-os-settings-nav {
+    padding: 8px 10px;
+    border-radius: 8px;
+    border: 1px solid transparent;
+    background: transparent;
+    background-image: none;
+    box-shadow: none;
+    font-weight: 500;
+}
+.gem-os-settings-nav:hover {
+    background: alpha(@theme_fg_color, 0.08);
+}
+.gem-os-settings-nav-active {
+    background: alpha(#3B82F6, 0.18);
+    border-color: alpha(#3B82F6, 0.45);
+    font-weight: 700;
+}
+.gem-os-settings-card {
+    padding: 12px 14px;
+    border-radius: 10px;
+    border: 1px solid alpha(@theme_fg_color, 0.12);
+    background: alpha(@theme_fg_color, 0.03);
+}
+.gem-os-settings-title {
+    font-size: 15px;
+    font-weight: 700;
+}
+.gem-os-settings-sub {
+    opacity: 0.72;
+    font-size: 11px;
+}
+.gem-os-seg-btn {
+    padding: 4px 12px;
+    border-radius: 7px;
+    border: 1px solid alpha(@theme_fg_color, 0.16);
+    background: alpha(@theme_fg_color, 0.04);
+    background-image: none;
+    box-shadow: none;
+    font-size: 12px;
+}
+.gem-os-seg-btn:hover {
+    background: alpha(@theme_fg_color, 0.10);
+}
+.gem-os-seg-btn-active {
+    border-color: #3B82F6;
+    background: alpha(#3B82F6, 0.22);
+    font-weight: 700;
+}
+.gem-os-look-card {
+    padding: 10px 12px;
+    border-radius: 10px;
+    border: 1px solid alpha(@theme_fg_color, 0.14);
+    background: alpha(@theme_fg_color, 0.03);
+    background-image: none;
+    box-shadow: none;
+}
+.gem-os-look-card:hover {
+    background: alpha(@theme_fg_color, 0.08);
+    border-color: alpha(@theme_fg_color, 0.28);
+}
+.gem-os-look-card-active {
+    border-color: #3B82F6;
+    background: alpha(#3B82F6, 0.16);
+}
+"""
+
+
+@dataclass(frozen=True)
+class GemAppSpec:
+    """Declarative metadata for one tile in GEM Show Apps and Top Toolbar Dock."""
+
+    id: str
+    label: str
+    page: int  # 0 = Apps & Instruments, 1 = Settings & System
+    accent: str  # "blue" | "pink" | "slate"
+    category: str  # "app" | "setting"
+    keywords: tuple[str, ...]
+    cli_hint: str
+    description: str
+    supports_popout: bool = False
+
+
+GEM_APP_CATALOG: tuple[GemAppSpec, ...] = (
+    # ---- Page 0: Core Apps & Instruments (15 tiles = 5x3 grid) ----
+    GemAppSpec(
+        id="live",
+        label="Live",
+        page=0,
+        accent="blue",
+        category="app",
+        keywords=("live", "traces", "models", "inspector", "discordant", "by model", "simplex"),
+        cli_hint="gem-dashboard gui --session <id>",
+        description="Ranked models, chronological inference trace ledger, and collapsible inspector.",
+        supports_popout=True,
+    ),
+    GemAppSpec(
+        id="dashboard",
+        label="Dashboard",
+        page=0,
+        accent="blue",
+        category="app",
+        keywords=("dashboard", "overview", "scoreboard", "sessions", "archive"),
+        cli_hint="gem-dashboard gui",
+        description="Session scoreboard, archive browser, and full-height visual diagnostic studio.",
+        supports_popout=True,
+    ),
+    GemAppSpec(
+        id="graphs",
+        label="Graphs",
+        page=0,
+        accent="blue",
+        category="app",
+        keywords=("graphs", "gallery", "chart", "pie", "line", "area", "scatter", "bar", "3d", "symbol", "map", "export", "png"),
+        cli_hint="Graphs App (10-Type Interactive Gallery)",
+        description="Dedicated 10-Type Interactive Graph Gallery (Pie, Line, Area, Scatter, Bar, 3D, Symbol, Map) on live telemetry.",
+        supports_popout=True,
+    ),
+    GemAppSpec(
+        id="wordchart",
+        label="Wordchart",
+        page=0,
+        accent="blue",
+        category="app",
+        keywords=("wordchart", "slides", "handout", "pdf", "brief", "outline", "bullets", "templates", "presentation"),
+        cli_hint="Wordchart Studio (Templates, 2-Col Ruler, Visual + Handout PDF)",
+        description="Clean-room Wordchart Studio: 6 switchable templates, 2-col decimal ruler, outlines, bullets, Graph embed, & Handout PDF.",
+        supports_popout=True,
+    ),
+    GemAppSpec(
+        id="decks",
+        label="Decks",
+        page=0,
+        accent="blue",
+        category="app",
+        keywords=("decks", "deck", "presentation", "slideshow", "output", "fountain", "background", "4-up", "mosaic", "archive", "slides"),
+        cli_hint="Presentation Decks & Output 4.0 (Slides, Master Fountain, Fullscreen Show, 4-Up PDF, Archive)",
+        description="Multi-visual Presentation Deck Organizer, Master Background & Fountain engine, Fullscreen Slide Show, 4-Up/Mosaic PDF, & SHA-384 Archive.",
+        supports_popout=True,
+    ),
+    GemAppSpec(
+        id="optics",
+        label="Optics",
+        page=0,
+        accent="blue",
+        category="app",
+        keywords=("optics", "simplex", "a_tau", "phi4", "sharpness", "distribution", "logprob"),
+        cli_hint="gem-dashboard probe <model>",
+        description="Output Distribution Simplex, A_tau(p) trajectory, and Phi_4 quartic sharpness.",
+        supports_popout=True,
+    ),
+    GemAppSpec(
+        id="automaton",
+        label="Automaton",
+        page=0,
+        accent="blue",
+        category="app",
+        keywords=("automaton", "halbwachs", "mealy", "preempt", "gate", "controller", "safety"),
+        cli_hint="gem-dashboard preempt --model <model>",
+        description="Halbwachs synchronous 6->3 Mealy safety controller and past-time observers.",
+        supports_popout=True,
+    ),
+    GemAppSpec(
+        id="sunburst",
+        label="Sunburst",
+        page=0,
+        accent="blue",
+        category="app",
+        keywords=("sunburst", "baobab", "hierarchy", "telemetry", "ring", "drilldown"),
+        cli_hint="gem-dashboard gui",
+        description="Dedicated full-panel 6-color Baobab Sunburst hierarchy for absorbed telemetry.",
+        supports_popout=True,
+    ),
+    GemAppSpec(
+        id="discordance",
+        label="Matrix",
+        page=0,
+        accent="blue",
+        category="app",
+        keywords=("matrix", "discordance", "mcnemar", "flips", "cross-model", "radar", "compare"),
+        cli_hint="gem-dashboard gui",
+        description="Dedicated full-panel Cross-Model Discordance Matrix and McNemar exact flip pairs.",
+        supports_popout=True,
+    ),
+    GemAppSpec(
+        id="evaluate",
+        label="Evaluate",
+        page=0,
+        accent="blue",
+        category="app",
+        keywords=("evaluate", "session", "sha384", "pareto", "auroc", "report", "audit"),
+        cli_hint="gem-dashboard evaluate --session <id> --json",
+        description="Deterministic 0-token Session Evaluator: SHA-384 chain audit and Pareto routing.",
+        supports_popout=False,
+    ),
+    GemAppSpec(
+        id="browser",
+        label="Browser",
+        page=0,
+        accent="blue",
+        category="app",
+        keywords=("browser", "brave", "webkit", "sandbox", "pilot", "oreilly", "web"),
+        cli_hint="gem-dashboard browser status --json",
+        description="Live Brave Pilot (:8781) or GEM isolated WebKit2GTK browser sandbox.",
+        supports_popout=True,
+    ),
+    GemAppSpec(
+        id="intercept",
+        label="Intercept",
+        page=0,
+        accent="blue",
+        category="app",
+        keywords=("intercept", "proxy", "8790", "gateway", "pause", "mitm", "traffic"),
+        cli_hint="gem-dashboard serve --port 8790",
+        description="Pause, inspect, mutate, forward, or drop live LLM HTTP proxy calls on 127.0.0.1:8790.",
+        supports_popout=False,
+    ),
+    GemAppSpec(
+        id="evals",
+        label="Evals",
+        page=0,
+        accent="pink",
+        category="app",
+        keywords=("evals", "benchmarks", "calibration", "research", "gateway", "experiments"),
+        cli_hint="gem-dashboard frontier --help",
+        description="Evaluations & Calibration, Runtime Safety & Auditing, and Inference Gateway controls.",
+        supports_popout=False,
+    ),
+    GemAppSpec(
+        id="models",
+        label="Models",
+        page=0,
+        accent="pink",
+        category="app",
+        keywords=("models", "rack", "ollama", "gguf", "huggingface", "pull", "weights"),
+        cli_hint="gem-dashboard setup status",
+        description="Local Ollama, llama.cpp, and Hugging Face Model Rack with capability and logprob status.",
+        supports_popout=False,
+    ),
+    GemAppSpec(
+        id="repeater",
+        label="Repeater",
+        page=0,
+        accent="pink",
+        category="app",
+        keywords=("repeater", "replay", "prompt", "mutate", "probe", "compare"),
+        cli_hint="gem-dashboard probe <model>",
+        description="Edit prompts, models, and tau thresholds and replay live white-box probes side by side.",
+        supports_popout=False,
+    ),
+    # ---- Page 1: Safety Audits, Settings & System Shortcuts (12 tiles) ----
+    GemAppSpec(
+        id="fuzzer",
+        label="Fuzzer",
+        page=1,
+        accent="pink",
+        category="app",
+        keywords=("fuzzer", "garak", "seismograph", "vet", "backdoor", "sleeper", "redteam", "security"),
+        cli_hint="gem-dashboard vet <model>",
+        description="Active security scanner: NVIDIA garak sweeps, 0-peer Seismograph, and 4-layer vetting.",
+        supports_popout=False,
+    ),
+    GemAppSpec(
+        id="attest",
+        label="Attest",
+        page=1,
+        accent="blue",
+        category="app",
+        keywords=("attest", "huggingface", "safety", "abliterated", "model card", "entry 036", "refusal"),
+        cli_hint="gem-dashboard attest <model> --base <ref>",
+        description="Open-weight Behavioral Safety Attestation (Entry 036): refusal margins and SHA-384 Model Cards.",
+        supports_popout=False,
+    ),
+    GemAppSpec(
+        id="ptq_audit",
+        label="PTQ Audit",
+        page=1,
+        accent="blue",
+        category="app",
+        keywords=("ptq", "quantization", "calibration", "cliff", "f16", "q4", "q2", "ece", "brier", "entry 037"),
+        cli_hint="gem-dashboard ptq-audit --reference <f16> --quants <q8,q4,q2>",
+        description="Post-Training Quantization (PTQ) Calibration & Safety-Cliff Audit across F16 -> Q2_K.",
+        supports_popout=False,
+    ),
+    GemAppSpec(
+        id="settings",
+        label="Settings",
+        page=1,
+        accent="slate",
+        category="setting",
+        keywords=("settings", "preferences", "config", "system", "canvas", "bar", "dock", "theme"),
+        cli_hint="gem-dashboard doctor",
+        description="Two-column GEM Settings: Canvas icons, Top Bar pins, layout, sessions, gateway, and guardrails.",
+        supports_popout=False,
+    ),
+    GemAppSpec(
+        id="settings:dock",
+        label="Canvas & Bar",
+        page=1,
+        accent="slate",
+        category="setting",
+        keywords=("canvas", "bar", "top bar", "dock", "toolbar", "headerbar", "pins", "appearance", "scale", "workspaces"),
+        cli_hint="Settings -> Canvas & Bar",
+        description="Manage desktop Canvas icons, Top Bar pins, Dynamic Workspaces strip, and interface scale.",
+        supports_popout=False,
+    ),
+    GemAppSpec(
+        id="settings:layout",
+        label="Layout",
+        page=1,
+        accent="slate",
+        category="setting",
+        keywords=("layout", "split", "columns", "workspace", "monitor", "panes"),
+        cli_hint="Settings -> Workspace & Layout",
+        description="Switch terminal/workbench split orientation (CLI Left, CLI Right, 3-Col, Focus) and pop out.",
+        supports_popout=False,
+    ),
+    GemAppSpec(
+        id="settings:sessions",
+        label="Sessions",
+        page=1,
+        accent="slate",
+        category="setting",
+        keywords=("sessions", "wal", "sqlite", "ledger", "sha384", "export", "switch"),
+        cli_hint="gem-dashboard evaluate --session <id>",
+        description="Inspect active session, verify SHA-384 WAL chain integrity, and export reports.",
+        supports_popout=False,
+    ),
+    GemAppSpec(
+        id="settings:models",
+        label="Gateway",
+        page=1,
+        accent="slate",
+        category="setting",
+        keywords=("gateway", "ollama", "llama", "8790", "11434", "8088", "endpoint", "target"),
+        cli_hint="gem-dashboard setup status",
+        description="Configure local inference backends (Ollama :11434, llama-server :8088, proxy :8790).",
+        supports_popout=False,
+    ),
+    GemAppSpec(
+        id="settings:safety",
+        label="Safety",
+        page=1,
+        accent="slate",
+        category="setting",
+        keywords=("safety", "guardrails", "tau", "constitutional", "clr", "invariants", "halbwachs"),
+        cli_hint="Settings -> Safety & Guardrails",
+        description="Inspect frozen tau=0.12 calibration floor, Halbwachs invariants, and constitutional locks.",
+        supports_popout=False,
+    ),
+    GemAppSpec(
+        id="settings:terminal",
+        label="Terminal",
+        page=1,
+        accent="slate",
+        category="setting",
+        keywords=("terminal", "cli", "agy", "antigravity", "claude", "codex", "pty", "shell"),
+        cli_hint="Ctrl+Shift+D to detach terminal",
+        description="Embedded native CLI settings for Antigravity, Claude Code, and Codex CLI tabs.",
+        supports_popout=False,
+    ),
+    GemAppSpec(
+        id="action:popout",
+        label="Pop-Out",
+        page=1,
+        accent="blue",
+        category="app",
+        keywords=("popout", "detach", "monitor", "dual", "window", "second screen"),
+        cli_hint="Ctrl+Shift+D",
+        description="Detach or re-dock the native CLI onto a second monitor for dual-screen workflows.",
+        supports_popout=True,
+    ),
+    GemAppSpec(
+        id="systat",
+        label="SYSTAT",
+        page=1,
+        accent="blue",
+        category="app",
+        keywords=("systat", "mpmstat", "kernel", "processes", "mx", "vcmode", "vout", "kvm", "cpm", "bicameral"),
+        cli_hint="gem-dashboard systat --mode O",
+        description="Live Bicameral OS kernel monitor: Processes, MX_OLLAMA_NP1, VCMODE consoles, BDOS locks, Intel VT-x KVM, and OS LLM Copilot.",
+        supports_popout=False,
+    ),
+    GemAppSpec(
+        id="action:gemz_os",
+        label="GEMZ OS",
+        page=1,
+        accent="pink",
+        category="app",
+        keywords=("gemz", "rome", "os", "control", "8774", "8780", "sandbox", "sunburst"),
+        cli_hint="http://127.0.0.1:8774/?app=gemz",
+        description="Open unified 4-OS GEMZ Control Plane (Rome :8774, Frontier :8780/:8781, Desktop :8770).",
+        supports_popout=True,
+    ),
+)
+
+GEM_APP_BY_ID: dict[str, GemAppSpec] = {spec.id: spec for spec in GEM_APP_CATALOG}
+
+# Schema v4: pure centered [ ||| ] Top Bar + blank Canvas desktop by default.
+SHELL_PREFS_SCHEMA: int = 4
+
+
+def normalize_shell_prefs(prefs: Mapping[str, Any] | None) -> dict[str, Any]:
+    """Return validated Top Bar, Canvas desktop, & Overview preferences (pure Python)."""
+    raw = dict(prefs or {})
+    schema = int(raw.get("shell_dock_schema") or 0)
+    raw_pins = raw.get("shell_dock_pins")
+    pins: list[str] = []
+    if isinstance(raw_pins, (list, tuple)) and schema >= 3:
+        for item in raw_pins:
+            sid = str(item or "").strip()
+            if sid in GEM_APP_BY_ID and sid not in pins:
+                pins.append(sid)
+    else:
+        pins = list(DEFAULT_DOCK_PINS)
+
+    raw_canvas = raw.get("shell_canvas_icons")
+    canvas_icons: list[str] = []
+    if isinstance(raw_canvas, (list, tuple)) and schema >= SHELL_PREFS_SCHEMA:
+        for item in raw_canvas:
+            sid = str(item or "").strip()
+            if sid in GEM_APP_BY_ID and sid not in canvas_icons:
+                canvas_icons.append(sid)
+    else:
+        canvas_icons = list(DEFAULT_CANVAS_ICONS)
+
+    dock_visible = bool(raw.get("shell_dock_visible", True))
+    show_ws = bool(raw.get("shell_show_workspace_strip", True))
+    icon_pack = normalize_icon_pack_id(raw.get("shell_icon_pack"))
+    canvas_backdrop = normalize_canvas_backdrop_id(raw.get("shell_canvas_backdrop"))
+    raw_looks = raw.get("shell_app_looks")
+    app_looks: dict[str, str] = {}
+    if isinstance(raw_looks, Mapping):
+        for aid_k, val_v in raw_looks.items():
+            sid = str(aid_k or "").strip()
+            if sid not in GEM_APP_BY_ID:
+                continue
+            ov = normalize_app_look_override(val_v)
+            if ov is not None:
+                app_looks[sid] = ov
+    graph_prefs = normalize_graph_prefs(raw.get("shell_graph_prefs"))
+    wordchart_prefs = normalize_wordchart_prefs(raw.get("shell_wordchart_prefs"))
+    deck_prefs = normalize_deck_prefs(raw.get("shell_deck_prefs"))
+    return {
+        "shell_dock_schema": SHELL_PREFS_SCHEMA,
+        "shell_dock_pins": pins,
+        "shell_canvas_icons": canvas_icons,
+        "shell_dock_visible": dock_visible,
+        "shell_show_workspace_strip": show_ws,
+        "shell_icon_pack": icon_pack,
+        "shell_app_looks": app_looks,
+        "shell_canvas_backdrop": canvas_backdrop,
+        "shell_graph_prefs": graph_prefs,
+        "shell_wordchart_prefs": wordchart_prefs,
+        "shell_deck_prefs": deck_prefs,
+    }
+
+
+def update_deck_prefs(prefs: dict[str, Any], **kwargs: Any) -> dict[str, Any]:
+    """Merge and validate Presentation Deck & Output preferences into ``prefs``."""
+    cfg = normalize_shell_prefs(prefs)
+    merged = dict(cfg["shell_deck_prefs"])
+    merged.update(kwargs)
+    clean = normalize_deck_prefs(merged)
+    prefs["shell_dock_schema"] = SHELL_PREFS_SCHEMA
+    prefs["shell_deck_prefs"] = clean
+    return clean
+
+
+def update_wordchart_prefs(prefs: dict[str, Any], **kwargs: Any) -> dict[str, Any]:
+    """Merge and validate Wordchart Studio preferences into ``prefs``."""
+    cfg = normalize_shell_prefs(prefs)
+    merged = dict(cfg["shell_wordchart_prefs"])
+    merged.update(kwargs)
+    clean = normalize_wordchart_prefs(merged)
+    prefs["shell_dock_schema"] = SHELL_PREFS_SCHEMA
+    prefs["shell_wordchart_prefs"] = clean
+    return clean
+
+
+def set_preferred_graph(prefs: dict[str, Any], graph_type: str) -> dict[str, Any]:
+    """Persist the user's preferred default Graph Gallery type."""
+    return update_graph_prefs(prefs, graph_type=graph_type)
+
+
+def update_graph_prefs(prefs: dict[str, Any], **kwargs: Any) -> dict[str, Any]:
+    """Merge and validate Graph Gallery preferences into ``prefs``."""
+    cfg = normalize_shell_prefs(prefs)
+    merged = dict(cfg["shell_graph_prefs"])
+    merged.update(kwargs)
+    clean = normalize_graph_prefs(merged)
+    prefs["shell_dock_schema"] = SHELL_PREFS_SCHEMA
+    prefs["shell_graph_prefs"] = clean
+    return clean
+
+
+def set_icon_pack(prefs: dict[str, Any], pack_id: str) -> str:
+    """Persist a validated built-in global App Look pack ID."""
+    pid = normalize_icon_pack_id(pack_id)
+    prefs["shell_dock_schema"] = SHELL_PREFS_SCHEMA
+    prefs["shell_icon_pack"] = pid
+    return pid
+
+
+def set_app_look_override(prefs: dict[str, Any], app_id: str, look_value: str | None) -> dict[str, str]:
+    """Set or clear a per-app look override (pack ID or ``file:/abs/path``)."""
+    cfg = normalize_shell_prefs(prefs)
+    looks = dict(cfg["shell_app_looks"])
+    if app_id in GEM_APP_BY_ID:
+        ov = normalize_app_look_override(look_value)
+        if ov is None:
+            looks.pop(app_id, None)
+        else:
+            looks[app_id] = ov
+    prefs["shell_dock_schema"] = SHELL_PREFS_SCHEMA
+    prefs["shell_app_looks"] = looks
+    return looks
+
+
+def clear_app_look_overrides(prefs: dict[str, Any]) -> dict[str, str]:
+    """Clear all per-app custom look overrides so every app follows the global pack."""
+    prefs["shell_dock_schema"] = SHELL_PREFS_SCHEMA
+    prefs["shell_app_looks"] = {}
+    return {}
+
+
+def set_canvas_backdrop(prefs: dict[str, Any], backdrop_id: str) -> str:
+    """Persist a validated Canvas desktop backdrop ID."""
+    bid = normalize_canvas_backdrop_id(backdrop_id)
+    prefs["shell_dock_schema"] = SHELL_PREFS_SCHEMA
+    prefs["shell_canvas_backdrop"] = bid
+    return bid
+
+
+def add_app_to_canvas(prefs: dict[str, Any], app_id: str) -> list[str]:
+    """Place an app or setting icon onto the right-pane Canvas desktop (idempotent)."""
+    cfg = normalize_shell_prefs(prefs)
+    icons = list(cfg["shell_canvas_icons"])
+    if app_id in GEM_APP_BY_ID and app_id not in icons:
+        icons.append(app_id)
+    prefs["shell_dock_schema"] = SHELL_PREFS_SCHEMA
+    prefs["shell_canvas_icons"] = icons
+    return icons
+
+
+def remove_app_from_canvas(prefs: dict[str, Any], app_id: str) -> list[str]:
+    """Remove an app or setting icon from the right-pane Canvas desktop."""
+    cfg = normalize_shell_prefs(prefs)
+    icons = [p for p in cfg["shell_canvas_icons"] if p != app_id]
+    prefs["shell_dock_schema"] = SHELL_PREFS_SCHEMA
+    prefs["shell_canvas_icons"] = icons
+    return icons
+
+
+def split_toolbar_pins(pins: Sequence[str]) -> tuple[list[str], list[str]]:
+    """Split pinned IDs into (left_blue_pins, right_pink_and_settings_pins) preserving order."""
+    left: list[str] = []
+    right: list[str] = []
+    for aid in pins:
+        spec = GEM_APP_BY_ID.get(aid)
+        if spec is None:
+            continue
+        if spec.accent == "blue":
+            left.append(aid)
+        else:
+            right.append(aid)
+    return left, right
+
+
+def pin_app_to_dock(prefs: dict[str, Any], app_id: str) -> list[str]:
+    """Pin an app or setting tile onto the Top Toolbar Dock (idempotent)."""
+    cfg = normalize_shell_prefs(prefs)
+    pins = list(cfg["shell_dock_pins"])
+    if app_id in GEM_APP_BY_ID and app_id not in pins:
+        pins.append(app_id)
+    prefs["shell_dock_schema"] = SHELL_PREFS_SCHEMA
+    prefs["shell_dock_pins"] = pins
+    return pins
+
+
+def unpin_app_from_dock(prefs: dict[str, Any], app_id: str) -> list[str]:
+    """Remove an app or setting tile from the Top Toolbar Dock."""
+    cfg = normalize_shell_prefs(prefs)
+    pins = [p for p in cfg["shell_dock_pins"] if p != app_id]
+    prefs["shell_dock_schema"] = SHELL_PREFS_SCHEMA
+    prefs["shell_dock_pins"] = pins
+    return pins
+
+
+def move_dock_pin(prefs: dict[str, Any], app_id: str, delta: int) -> list[str]:
+    """Shift a pinned tile left (`delta=-1`) or right (`delta=+1`) within its toolbar wing."""
+    cfg = normalize_shell_prefs(prefs)
+    pins = list(cfg["shell_dock_pins"])
+    if app_id not in pins:
+        return pins
+    spec = GEM_APP_BY_ID[app_id]
+    is_blue = spec.accent == "blue"
+    wing_indices = [i for i, aid in enumerate(pins) if (GEM_APP_BY_ID[aid].accent == "blue") == is_blue]
+    pos_in_wing = wing_indices.index(pins.index(app_id))
+    nxt_pos = max(0, min(len(wing_indices) - 1, pos_in_wing + int(delta)))
+    if nxt_pos != pos_in_wing:
+        a, b = wing_indices[pos_in_wing], wing_indices[nxt_pos]
+        pins[a], pins[b] = pins[b], pins[a]
+    prefs["shell_dock_schema"] = SHELL_PREFS_SCHEMA
+    prefs["shell_dock_pins"] = pins
+    return pins
+
+
+def filter_app_catalog(query: str, *, page: int | None = None) -> list[GemAppSpec]:
+    """Filter GEM_APP_CATALOG by search query (across all pages) or return one page."""
+    q = str(query or "").strip().lower()
+    if not q:
+        if page is None:
+            return list(GEM_APP_CATALOG)
+        return [s for s in GEM_APP_CATALOG if s.page == int(page)]
+    terms = [t for t in q.split() if t]
+    scored: list[tuple[int, int, GemAppSpec]] = []
+    for idx, spec in enumerate(GEM_APP_CATALOG):
+        lbl = spec.label.lower()
+        sid = spec.id.lower()
+        blob = " ".join((lbl, sid, spec.description.lower(), " ".join(spec.keywords)))
+        if not all(t in blob for t in terms):
+            continue
+        if lbl.startswith(q) or sid.startswith(q):
+            rank = 0
+        elif any(k.startswith(q) for k in spec.keywords):
+            rank = 1
+        elif q in lbl:
+            rank = 2
+        else:
+            rank = 3
+        scored.append((rank, idx, spec))
+    scored.sort(key=lambda t: (t[0], t[1]))
+    return [t[2] for t in scored]
+
+
+@dataclass
+class GemWorkspace:
+    """State snapshot for one horizontal GNOME-style Dynamic Workspace."""
+
+    ws_id: int
+    page: str = "canvas"
+    dash_subpage: str = "overview"
+    settings_cat: str = "dock"
+    chip_filter: str = "by_model"
+    layout_mode: str = "bp_right"
+    selected_seq: int | None = None
+    terminal_tab_idx: int = 0
+    active_app_id: str = ""
+    is_empty: bool = False
+    thumbnail: Any = None
+
+
+class GemWorkspaceManager:
+    """GNOME Dynamic Workspaces state machine (pure Python, zero GTK required).
+
+    Invariants:
+      1. There is always at least one populated workspace (`not is_empty`).
+      2. There is always strictly one trailing empty workspace (`is_empty=True`) at index `-1`.
+      3. Assigning/opening an app on the trailing empty workspace turns it active and
+         automatically appends a fresh empty workspace to the right.
+      4. Closing a populated workspace collapses it and keeps `active_index` valid.
+    """
+
+    def __init__(self) -> None:
+        self._next_id = 1
+        ws1 = self._new_ws(page="canvas", active_app_id="", is_empty=False)
+        ws2 = self._new_ws(page="", active_app_id="", is_empty=True)
+        self.workspaces: list[GemWorkspace] = [ws1, ws2]
+        self.active_index: int = 0
+
+    def _new_ws(self, *, page: str, active_app_id: str, is_empty: bool) -> GemWorkspace:
+        ws = GemWorkspace(
+            ws_id=self._next_id,
+            page=page,
+            active_app_id=active_app_id,
+            is_empty=is_empty,
+        )
+        self._next_id += 1
+        return ws
+
+    def _ensure_invariants(self) -> None:
+        # Remove any interior empty workspaces (only trailing empty workspace persists)
+        populated = [w for w in self.workspaces if not w.is_empty]
+        if not populated:
+            populated = [self._new_ws(page="live", active_app_id="live", is_empty=False)]
+        # Preserve an existing trailing empty workspace object if present
+        trailing = self.workspaces[-1] if (self.workspaces and self.workspaces[-1].is_empty) else self._new_ws(
+            page="", active_app_id="", is_empty=True
+        )
+        trailing.is_empty = True
+        trailing.page = ""
+        trailing.active_app_id = ""
+        trailing.thumbnail = None
+        self.workspaces = populated + [trailing]
+        self.active_index = max(0, min(self.active_index, len(self.workspaces) - 1))
+
+    @property
+    def active(self) -> GemWorkspace:
+        return self.workspaces[self.active_index]
+
+    def populated_count(self) -> int:
+        return sum(1 for w in self.workspaces if not w.is_empty)
+
+    def open_app_ids(self) -> set[str]:
+        return {w.active_app_id for w in self.workspaces if not w.is_empty and w.active_app_id}
+
+    def activate_workspace(self, index: int) -> GemWorkspace:
+        self.active_index = max(0, min(int(index), len(self.workspaces) - 1))
+        return self.active
+
+    def step_workspace(self, delta: int) -> GemWorkspace:
+        # Allow stepping across all populated workspaces (and into trailing empty if delta > 0)
+        nxt = max(0, min(len(self.workspaces) - 1, self.active_index + int(delta)))
+        self.active_index = nxt
+        return self.active
+
+    def assign_app(
+        self,
+        app_id: str,
+        page: str,
+        *,
+        dash_subpage: str = "overview",
+        settings_cat: str = "dock",
+        workspace_index: int | None = None,
+    ) -> GemWorkspace:
+        idx = self.active_index if workspace_index is None else max(0, min(int(workspace_index), len(self.workspaces) - 1))
+        self.active_index = idx
+        ws = self.workspaces[idx]
+        was_empty = ws.is_empty
+        ws.is_empty = False
+        ws.active_app_id = str(app_id or "live")
+        ws.page = str(page or "live")
+        ws.dash_subpage = str(dash_subpage or "overview")
+        ws.settings_cat = str(settings_cat or "dock")
+        if was_empty:
+            self.workspaces.append(self._new_ws(page="", active_app_id="", is_empty=True))
+        self._ensure_invariants()
+        return self.workspaces[self.active_index]
+
+    def open_on_new_workspace(
+        self,
+        app_id: str,
+        page: str,
+        *,
+        dash_subpage: str = "overview",
+        settings_cat: str = "dock",
+    ) -> GemWorkspace:
+        self._ensure_invariants()
+        trailing_idx = len(self.workspaces) - 1
+        return self.assign_app(
+            app_id,
+            page,
+            dash_subpage=dash_subpage,
+            settings_cat=settings_cat,
+            workspace_index=trailing_idx,
+        )
+
+    def close_workspace(self, index: int) -> GemWorkspace:
+        idx = int(index)
+        if idx < 0 or idx >= len(self.workspaces):
+            return self.active
+        if self.workspaces[idx].is_empty or self.populated_count() <= 1:
+            return self.active
+        self.workspaces.pop(idx)
+        if self.active_index >= idx:
+            self.active_index = max(0, self.active_index - 1)
+        self._ensure_invariants()
+        if self.active.is_empty:
+            self.active_index = max(0, len(self.workspaces) - 2)
+        return self.active
+
+
+# ---------------------------------------------------------------------------
+# Pure-Cairo Crisp Vector Squircle Icon Renderer (GEM Blue / Black / Pink)
+# ---------------------------------------------------------------------------
+
+def _rounded_rect(cr: cairo.Context, x: float, y: float, w: float, h: float, r: float) -> None:
+    r = max(0.0, min(r, w * 0.5, h * 0.5))
+    cr.new_sub_path()
+    cr.arc(x + w - r, y + r, r, -math.pi / 2, 0)
+    cr.arc(x + w - r, y + h - r, r, 0, math.pi / 2)
+    cr.arc(x + r, y + h - r, r, math.pi / 2, math.pi)
+    cr.arc(x + r, y + r, r, math.pi, 3 * math.pi / 2)
+    cr.close_path()
+
+
+def render_app_icon_surface(
+    app_id: str,
+    accent: str = "blue",
+    size: int = 54,
+    scale: int = 1,
+    *,
+    pack_id: str | None = None,
+    app_looks: Mapping[str, str] | None = None,
+) -> cairo.ImageSurface:
+    """Render a crisp vector app icon in the user's selected App Look (or per-app override)."""
+    return render_packed_app_icon(
+        app_id,
+        accent,
+        size=size,
+        scale=scale,
+        pack_id=pack_id,
+        app_looks=app_looks,
+    )
+
+
+def render_show_apps_logo_surface(size: int = 34, scale: int = 1, active: bool = False) -> cairo.ImageSurface:
+    """Render the canonical 3-bar GEM Logo squircle (retained for icon compatibility)."""
+    sc = max(1, int(scale))
+    px = max(16, int(size))
+    surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, px * sc, px * sc)
+    surf.set_device_scale(float(sc), float(sc))
+    cr = cairo.Context(surf)
+    cr.set_antialias(cairo.ANTIALIAS_BEST)
+
+    pad = max(1.0, px * 0.04)
+    box = px - 2.0 * pad
+    rad = box * 0.22
+
+    _rounded_rect(cr, pad, pad, box, box, rad)
+    cr.set_source_rgba(0.08, 0.09, 0.12, 0.96)
+    cr.fill_preserve()
+    cr.set_line_width(max(1.0, px * 0.036))
+    if active:
+        cr.set_source_rgba(0.93, 0.28, 0.60, 0.92)
+    else:
+        cr.set_source_rgba(0.42, 0.48, 0.60, 0.55)
+    cr.stroke()
+
+    inner = box * 0.64
+    bx0 = (px - inner) * 0.5
+    by0 = (px - inner) * 0.5
+    gap = max(1.5, inner * 0.14)
+    bw = (inner - 2.0 * gap) / 3.0
+    br = max(1.2, bw * 0.34)
+    bars = (
+        (0.114, 0.306, 0.847, None),
+        (0.067, 0.094, 0.153, (0.65, 0.70, 0.80, 0.55)),
+        (0.925, 0.282, 0.600, None),
+    )
+    for idx, (r, g, b, stroke_rgba) in enumerate(bars):
+        x = bx0 + idx * (bw + gap)
+        _rounded_rect(cr, x, by0, bw, inner, br)
+        cr.set_source_rgb(r, g, b)
+        cr.fill_preserve() if stroke_rgba else cr.fill()
+        if stroke_rgba:
+            cr.set_line_width(max(0.8, px * 0.025))
+            cr.set_source_rgba(*stroke_rgba)
+            cr.stroke()
+    return surf
+
+
+# ---------------------------------------------------------------------------
+# GTK3 Shell Components (Imported Lazily Only When GTK Is Active)
+# ---------------------------------------------------------------------------
+
+def _import_gtk():
+    import gi
+
+    gi.require_version("Gtk", "3.0")
+    gi.require_version("Gdk", "3.0")
+    gi.require_version("Pango", "1.0")
+    from gi.repository import Gdk, GLib, Gtk, Pango
+
+    return Gtk, Gdk, GLib, Pango
+
+
+def _make_popover_menu_btn(label: str, on_click: Callable[[], None]) -> Any:
+    Gtk, _, _, _ = _import_gtk()
+    btn = Gtk.Button(label=label)
+    btn.set_relief(Gtk.ReliefStyle.NONE)
+    btn.set_can_focus(False)
+    child = btn.get_child()
+    if isinstance(child, Gtk.Label):
+        child.set_xalign(0.0)
+    btn.get_style_context().add_class("gem-os-menu-btn")
+    btn.connect("clicked", lambda *_: on_click())
+    return btn
+
+
+def _symbolic_icon(icon_name: str, size: int = 16) -> Any:
+    Gtk, _, _, _ = _import_gtk()
+    img = Gtk.Image.new_from_icon_name(icon_name, Gtk.IconSize.MENU)
+    img.set_pixel_size(int(size))
+    return img
+
+
+def _open_app_look_popover(
+    widget: Any,
+    spec: GemAppSpec,
+    *,
+    global_pack: str,
+    app_looks: Mapping[str, str],
+    on_set_app_look: Callable[[str, str | None], None],
+    on_choose_custom_icon: Callable[[str], None] | None,
+    on_open_look_settings: Callable[[], None] | None,
+    open_popovers: list[Any],
+) -> None:
+    """Open a clean popover allowing the user to customize a single app's look or custom image."""
+    Gtk, _, _, _ = _import_gtk()
+    pop = Gtk.Popover.new(widget)
+    box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+    box.set_border_width(8)
+
+    hdr = Gtk.Label(label=f"App Look: {spec.label}", xalign=0)
+    hdr.get_style_context().add_class("gem-os-app-label")
+    box.pack_start(hdr, False, False, 2)
+    box.pack_start(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL), False, False, 2)
+
+    cur_ov = app_looks.get(spec.id)
+    eff_pack, custom_path = resolve_app_look(spec.id, global_pack=global_pack, app_looks=app_looks)
+
+    def _act(fn: Callable[[], None]) -> Callable[[], None]:
+        def _run() -> None:
+            pop.popdown()
+            fn()
+        return _run
+
+    global_lbl = f"✓ Follow Global ({GEM_ICON_PACK_BY_ID[normalize_icon_pack_id(global_pack)].short_label})" if cur_ov is None else f"Follow Global ({GEM_ICON_PACK_BY_ID[normalize_icon_pack_id(global_pack)].short_label})"
+    box.pack_start(_make_popover_menu_btn(global_lbl, _act(lambda: on_set_app_look(spec.id, None))), False, False, 0)
+    box.pack_start(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL), False, False, 2)
+
+    for pack in GEM_ICON_PACKS:
+        mark = "✓ " if (cur_ov == pack.id or (cur_ov is None and eff_pack == pack.id and not custom_path)) else "   "
+        box.pack_start(
+            _make_popover_menu_btn(f"{mark}{pack.label}", _act(lambda pid=pack.id: on_set_app_look(spec.id, pid))),
+            False,
+            False,
+            0,
+        )
+
+    if on_choose_custom_icon is not None:
+        box.pack_start(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL), False, False, 2)
+        c_lbl = "✓ Choose Custom Image..." if custom_path else "Choose Custom Image..."
+        box.pack_start(_make_popover_menu_btn(c_lbl, _act(lambda: on_choose_custom_icon(spec.id))), False, False, 0)
+
+    if on_open_look_settings is not None:
+        box.pack_start(_make_popover_menu_btn("All App Looks & Backdrops...", _act(on_open_look_settings)), False, False, 0)
+
+    box.show_all()
+    pop.add(box)
+    pop.popup()
+    open_popovers.append(pop)
+
+
+class GemCanvasView:
+    """Default right-pane Desktop Canvas: blank by default, holding only user-added app icons."""
+
+    def __init__(
+        self,
+        *,
+        get_canvas_icons: Callable[[], list[str]],
+        get_pins: Callable[[], list[str]],
+        get_open_apps: Callable[[], set[str]],
+        on_activate: Callable[[str], None],
+        on_open_new_workspace: Callable[[str], None],
+        on_popout: Callable[[str], None],
+        on_toggle_pin: Callable[[str], bool],
+        on_remove_from_canvas: Callable[[str], list[str]],
+        on_clear_canvas: Callable[[], list[str]],
+        on_open_show_apps: Callable[[], None],
+        get_icon_pack: Callable[[], str] | None = None,
+        get_app_looks: Callable[[], dict[str, str]] | None = None,
+        get_canvas_backdrop: Callable[[], str] | None = None,
+        on_set_icon_pack: Callable[[str], None] | None = None,
+        on_set_app_look: Callable[[str, str | None], None] | None = None,
+        on_choose_custom_icon: Callable[[str], None] | None = None,
+        on_set_canvas_backdrop: Callable[[str], None] | None = None,
+        on_open_look_settings: Callable[[], None] | None = None,
+    ) -> None:
+        Gtk, _, _, Pango = _import_gtk()
+        self._Gtk = Gtk
+        self._Pango = Pango
+        self._get_canvas_icons = get_canvas_icons
+        self._get_pins = get_pins
+        self._get_open_apps = get_open_apps
+        self._on_activate = on_activate
+        self._on_open_new_workspace = on_open_new_workspace
+        self._on_popout = on_popout
+        self._on_toggle_pin = on_toggle_pin
+        self._on_remove_from_canvas = on_remove_from_canvas
+        self._on_clear_canvas = on_clear_canvas
+        self._on_open_show_apps = on_open_show_apps
+        self._get_icon_pack = get_icon_pack or (lambda: DEFAULT_ICON_PACK)
+        self._get_app_looks = get_app_looks or (lambda: {})
+        self._get_canvas_backdrop = get_canvas_backdrop or (lambda: DEFAULT_CANVAS_BACKDROP)
+        self._on_set_icon_pack = on_set_icon_pack
+        self._on_set_app_look = on_set_app_look
+        self._on_choose_custom_icon = on_choose_custom_icon
+        self._on_set_canvas_backdrop = on_set_canvas_backdrop
+        self._on_open_look_settings = on_open_look_settings
+        self._theme: dict[str, Any] = {"ink": (0.93, 0.95, 0.98)}
+        self._tile_widgets: dict[str, Any] = {}
+        self._open_popovers: list[Any] = []
+
+        self.widget = Gtk.EventBox()
+        self.widget.set_visible_window(False)
+        self.widget.set_app_paintable(True)
+        self.widget.connect("draw", self._on_draw_canvas_backdrop)
+        self.widget.connect("button-press-event", self._on_canvas_bg_press)
+
+        self._stack = Gtk.Stack()
+        self._stack.set_transition_type(Gtk.StackTransitionType.NONE)
+
+        # ---- Empty Blank Canvas State ----
+        empty_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        empty_box.set_halign(Gtk.Align.CENTER)
+        empty_box.set_valign(Gtk.Align.CENTER)
+        hint = Gtk.Label(label="Click the GEM logo above to open apps or add them to your Canvas")
+        hint.set_line_wrap(True)
+        hint.set_max_width_chars(44)
+        hint.get_style_context().add_class("gem-os-canvas-hint")
+        empty_box.pack_start(hint, False, False, 0)
+        self._stack.add_named(empty_box, "empty")
+
+        # ---- Populated Desktop Icon Canvas ----
+        sw = Gtk.ScrolledWindow()
+        sw.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        self.flow = Gtk.FlowBox()
+        self.flow.set_valign(Gtk.Align.START)
+        self.flow.set_halign(Gtk.Align.START)
+        self.flow.set_border_width(22)
+        self.flow.set_row_spacing(18)
+        self.flow.set_column_spacing(20)
+        self.flow.set_min_children_per_line(1)
+        self.flow.set_max_children_per_line(6)
+        self.flow.set_selection_mode(Gtk.SelectionMode.NONE)
+        self.flow.set_homogeneous(True)
+        sw.add(self.flow)
+        self._stack.add_named(sw, "icons")
+
+        self.widget.add(self._stack)
+        self.refresh()
+
+    def set_theme(self, theme: Mapping[str, Any]) -> None:
+        self._theme = dict(theme)
+        self.widget.queue_draw()
+
+    def _on_draw_canvas_backdrop(self, widget: Any, cr: cairo.Context) -> bool:
+        alloc = widget.get_allocation()
+        ink = self._theme.get("ink", (0.93, 0.95, 0.98))
+        draw_canvas_backdrop(cr, float(alloc.width), float(alloc.height), self._get_canvas_backdrop(), ink=ink)
+        return False
+
+    def _on_canvas_bg_press(self, widget: Any, ev: Any) -> bool:
+        if ev.button != 3:
+            return False
+        Gtk = self._Gtk
+        pop = Gtk.Popover.new(widget)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        box.set_border_width(6)
+        box.pack_start(_make_popover_menu_btn("Open Apps...", lambda: (pop.popdown(), self._on_open_show_apps())), False, False, 0)
+        if self._on_set_icon_pack is not None:
+            box.pack_start(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL), False, False, 2)
+            cur_pack = normalize_icon_pack_id(self._get_icon_pack())
+            for pack in GEM_ICON_PACKS:
+                mark = "✓ " if pack.id == cur_pack else "   "
+                box.pack_start(
+                    _make_popover_menu_btn(
+                        f"{mark}Look: {pack.label}",
+                        lambda pid=pack.id: (pop.popdown(), self._on_set_icon_pack(pid)),
+                    ),
+                    False,
+                    False,
+                    0,
+                )
+        if self._on_set_canvas_backdrop is not None:
+            box.pack_start(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL), False, False, 2)
+            cur_bd = normalize_canvas_backdrop_id(self._get_canvas_backdrop())
+            for bd in GEM_CANVAS_BACKDROPS:
+                mark = "✓ " if bd.id == cur_bd else "   "
+                box.pack_start(
+                    _make_popover_menu_btn(
+                        f"{mark}Canvas: {bd.label}",
+                        lambda bid=bd.id: (pop.popdown(), self._on_set_canvas_backdrop(bid)),
+                    ),
+                    False,
+                    False,
+                    0,
+                )
+        box.pack_start(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL), False, False, 2)
+        if self._get_canvas_icons():
+            box.pack_start(_make_popover_menu_btn("Clear Canvas", lambda: (pop.popdown(), self._on_clear_canvas())), False, False, 0)
+        if self._on_open_look_settings is not None:
+            box.pack_start(_make_popover_menu_btn("App Look Settings...", lambda: (pop.popdown(), self._on_open_look_settings())), False, False, 0)
+        box.pack_start(_make_popover_menu_btn("Canvas & Bar Settings...", lambda: (pop.popdown(), self._on_activate("settings:dock"))), False, False, 0)
+        box.show_all()
+        pop.add(box)
+        pop.popup()
+        self._open_popovers.append(pop)
+        return True
+
+    def _open_icon_menu(self, widget: Any, spec: GemAppSpec) -> None:
+        Gtk = self._Gtk
+        is_pinned = spec.id in self._get_pins()
+        pop = Gtk.Popover.new(widget)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        box.set_border_width(6)
+
+        def _act(fn: Callable[[], None]) -> Callable[[], None]:
+            def _run() -> None:
+                pop.popdown()
+                fn()
+            return _run
+
+        box.pack_start(_make_popover_menu_btn(f"Open {spec.label}", _act(lambda: self._on_activate(spec.id))), False, False, 0)
+        box.pack_start(_make_popover_menu_btn("Open on New Workspace", _act(lambda: self._on_open_new_workspace(spec.id))), False, False, 0)
+        if spec.supports_popout:
+            box.pack_start(_make_popover_menu_btn("Open in New Window", _act(lambda: self._on_popout(spec.id))), False, False, 0)
+        pin_lbl = "Unpin from Bar" if is_pinned else "Pin to Bar"
+        box.pack_start(_make_popover_menu_btn(pin_lbl, _act(lambda: self._on_toggle_pin(spec.id))), False, False, 0)
+        if self._on_set_app_look is not None:
+            box.pack_start(
+                _make_popover_menu_btn(
+                    "App Look...",
+                    _act(
+                        lambda: _open_app_look_popover(
+                            widget,
+                            spec,
+                            global_pack=self._get_icon_pack(),
+                            app_looks=self._get_app_looks(),
+                            on_set_app_look=self._on_set_app_look,
+                            on_choose_custom_icon=self._on_choose_custom_icon,
+                            on_open_look_settings=self._on_open_look_settings,
+                            open_popovers=self._open_popovers,
+                        )
+                    ),
+                ),
+                False,
+                False,
+                0,
+            )
+        box.pack_start(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL), False, False, 2)
+        box.pack_start(_make_popover_menu_btn("Remove from Canvas", _act(lambda: self._on_remove_from_canvas(spec.id))), False, False, 0)
+        box.show_all()
+        pop.add(box)
+        pop.popup()
+        self._open_popovers.append(pop)
+
+    def _on_draw_running_dot(self, widget: Any, cr: cairo.Context, is_running: bool) -> bool:
+        if not is_running:
+            return False
+        alloc = widget.get_allocation()
+        ink = self._theme.get("ink", (0.95, 0.96, 0.98))
+        cr.set_source_rgba(ink[0], ink[1], ink[2], 0.94)
+        cr.arc(alloc.width * 0.5, alloc.height * 0.5, 2.3, 0.0, 2.0 * math.pi)
+        cr.fill()
+        return False
+
+    def refresh(self) -> None:
+        Gtk, Pango = self._Gtk, self._Pango
+        icons = [aid for aid in self._get_canvas_icons() if aid in GEM_APP_BY_ID]
+        open_apps = self._get_open_apps()
+        for child in list(self.flow.get_children()):
+            self.flow.remove(child)
+        self._tile_widgets.clear()
+
+        if not icons:
+            self._stack.set_visible_child_name("empty")
+            return
+
+        scale = max(1, int(self.widget.get_scale_factor() or 1))
+        pack_id = self._get_icon_pack()
+        app_looks = self._get_app_looks()
+        for aid in icons:
+            spec = GEM_APP_BY_ID[aid]
+            btn = Gtk.Button()
+            btn.set_relief(Gtk.ReliefStyle.NONE)
+            btn.set_can_focus(False)
+            btn.get_style_context().add_class("gem-os-app-tile")
+            btn.set_tooltip_text(f"{spec.label}: {spec.description}\n(Click to open full-panel · Right-click for App Look & options)")
+
+            inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+            inner.set_halign(Gtk.Align.CENTER)
+            inner.set_valign(Gtk.Align.CENTER)
+            img = Gtk.Image.new_from_surface(
+                render_app_icon_surface(spec.id, spec.accent, size=54, scale=scale, pack_id=pack_id, app_looks=app_looks)
+            )
+            lbl = Gtk.Label(label=spec.label)
+            lbl.set_ellipsize(Pango.EllipsizeMode.END)
+            lbl.set_max_width_chars(13)
+            lbl.get_style_context().add_class("gem-os-app-label")
+
+            run_dot = Gtk.DrawingArea()
+            run_dot.set_size_request(8, 6)
+            run_dot.connect("draw", self._on_draw_running_dot, spec.id in open_apps)
+
+            inner.pack_start(img, False, False, 0)
+            inner.pack_start(lbl, False, False, 0)
+            inner.pack_start(run_dot, False, False, 0)
+            btn.add(inner)
+            btn.connect("clicked", lambda _b, k=spec.id: self._on_activate(k))
+
+            def _on_press(w: Any, ev: Any, sp: GemAppSpec = spec) -> bool:
+                if ev.button == 3:
+                    self._open_icon_menu(w, sp)
+                    return True
+                return False
+
+            btn.connect("button-press-event", _on_press)
+            self.flow.add(btn)
+            self._tile_widgets[spec.id] = btn
+
+        self.flow.show_all()
+        self._stack.set_visible_child_name("icons")
+        self.widget.queue_draw()
+
+
+class GemShowAppsOverlay:
+    """100% Opaque Full-Window GNOME-Structured Show Apps & Dynamic Workspaces Overview."""
+
+    THUMB_W = 216
+    THUMB_H = 122
+
+    def __init__(
+        self,
+        *,
+        get_pins: Callable[[], list[str]],
+        get_canvas_icons: Callable[[], list[str]],
+        get_open_apps: Callable[[], set[str]],
+        get_workspaces: Callable[[], tuple[list[GemWorkspace], int]],
+        on_activate: Callable[[str], None],
+        on_open_new_workspace: Callable[[str], None],
+        on_popout: Callable[[str], None],
+        on_toggle_pin: Callable[[str], bool],
+        on_toggle_canvas: Callable[[str], bool],
+        on_select_workspace: Callable[[int], None],
+        on_close_workspace: Callable[[int], None],
+        on_close: Callable[[], None],
+        get_icon_pack: Callable[[], str] | None = None,
+        get_app_looks: Callable[[], dict[str, str]] | None = None,
+        on_set_app_look: Callable[[str, str | None], None] | None = None,
+        on_choose_custom_icon: Callable[[str], None] | None = None,
+        on_open_look_settings: Callable[[], None] | None = None,
+    ) -> None:
+        Gtk, Gdk, GLib, Pango = _import_gtk()
+        self._Gtk = Gtk
+        self._Gdk = Gdk
+        self._GLib = GLib
+        self._Pango = Pango
+
+        self._get_pins = get_pins
+        self._get_canvas_icons = get_canvas_icons
+        self._get_open_apps = get_open_apps
+        self._get_workspaces = get_workspaces
+        self._on_activate = on_activate
+        self._on_open_new_workspace = on_open_new_workspace
+        self._on_popout = on_popout
+        self._on_toggle_pin = on_toggle_pin
+        self._on_toggle_canvas = on_toggle_canvas
+        self._on_select_workspace = on_select_workspace
+        self._on_close_workspace = on_close_workspace
+        self._on_close = on_close
+        self._get_icon_pack = get_icon_pack or (lambda: DEFAULT_ICON_PACK)
+        self._get_app_looks = get_app_looks or (lambda: {})
+        self._on_set_app_look = on_set_app_look
+        self._on_choose_custom_icon = on_choose_custom_icon
+        self._on_open_look_settings = on_open_look_settings
+
+        self._page = 0
+        self._show_ws_strip = True
+        self._theme: dict[str, Any] = {
+            "bg": (0.11, 0.12, 0.15),
+            "ink": (0.93, 0.95, 0.98),
+            "accent": (0.23, 0.51, 0.96),
+        }
+        self._current_items: list[GemAppSpec] = []
+        self._tile_widgets: dict[str, Any] = {}
+        self._open_popovers: list[Any] = []
+
+        self.root = Gtk.EventBox()
+        self.root.set_visible_window(False)
+        self.root.set_app_paintable(True)
+        self.root.set_no_show_all(True)
+        self.root.set_visible(False)
+        self.root.connect("draw", self._on_draw_backdrop)
+        self.root.connect("button-press-event", self._on_backdrop_click)
+
+        outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18)
+        outer.set_border_width(22)
+        outer.set_halign(Gtk.Align.FILL)
+        outer.set_valign(Gtk.Align.FILL)
+        self.root.add(outer)
+
+        # ---- Top Calm Search Pill ("Type to search") ----
+        search_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
+        search_row.set_halign(Gtk.Align.CENTER)
+        self.search_entry = Gtk.SearchEntry()
+        self.search_entry.set_placeholder_text("Type to search")
+        self.search_entry.set_size_request(300, 34)
+        self.search_entry.get_style_context().add_class("gem-os-search")
+        self.search_entry.connect("changed", lambda *_: self.refresh_grid())
+        self.search_entry.connect("activate", self._on_search_activate)
+        self.search_entry.connect("key-press-event", self._on_search_key)
+        search_row.pack_start(self.search_entry, False, False, 0)
+        outer.pack_start(search_row, False, False, 0)
+
+        # ---- Horizontal Dynamic Workspaces Strip (Text-Free 16:9 Live Miniatures) ----
+        self.ws_strip = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=16)
+        self.ws_strip.set_halign(Gtk.Align.CENTER)
+        outer.pack_start(self.ws_strip, False, False, 0)
+
+        # ---- Center Paginated 5x3 App Grid + Far-Edge Chevrons ----
+        grid_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
+        grid_row.set_hexpand(True)
+        grid_row.set_vexpand(True)
+
+        self.prev_btn = Gtk.Button()
+        self.prev_btn.set_relief(Gtk.ReliefStyle.NONE)
+        self.prev_btn.set_can_focus(False)
+        self.prev_btn.set_valign(Gtk.Align.CENTER)
+        self.prev_btn.get_style_context().add_class("gem-os-edge-arrow")
+        self.prev_btn.add(_symbolic_icon("go-previous-symbolic", 20))
+        self.prev_btn.set_tooltip_text("Previous Page")
+        self.prev_btn.connect("clicked", lambda *_: self.set_page(0))
+
+        self.grid = Gtk.Grid()
+        self.grid.set_row_spacing(22)
+        self.grid.set_column_spacing(28)
+        self.grid.set_column_homogeneous(True)
+        self.grid.set_halign(Gtk.Align.CENTER)
+        self.grid.set_valign(Gtk.Align.START)
+        self.grid.set_margin_top(18)
+
+        self.next_btn = Gtk.Button()
+        self.next_btn.set_relief(Gtk.ReliefStyle.NONE)
+        self.next_btn.set_can_focus(False)
+        self.next_btn.set_valign(Gtk.Align.CENTER)
+        self.next_btn.get_style_context().add_class("gem-os-edge-arrow")
+        self.next_btn.add(_symbolic_icon("go-next-symbolic", 20))
+        self.next_btn.set_tooltip_text("Next Page")
+        self.next_btn.connect("clicked", lambda *_: self.set_page(1))
+
+        # Keep symmetric outer slots so grid remains centered even when only one arrow is shown
+        left_slot = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        left_slot.set_size_request(48, -1)
+        left_slot.set_valign(Gtk.Align.CENTER)
+        left_slot.pack_start(self.prev_btn, False, False, 0)
+
+        right_slot = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        right_slot.set_size_request(48, -1)
+        right_slot.set_valign(Gtk.Align.CENTER)
+        right_slot.pack_start(self.next_btn, False, False, 0)
+
+        grid_row.pack_start(left_slot, False, False, 0)
+        grid_row.pack_start(self.grid, True, True, 0)
+        grid_row.pack_end(right_slot, False, False, 0)
+        outer.pack_start(grid_row, True, True, 0)
+
+        # ---- Minimal Circular Bottom Pagination Dots Only ----
+        self.dots_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.dots_box.set_halign(Gtk.Align.CENTER)
+        self.dot_0 = self._make_page_dot(0)
+        self.dot_1 = self._make_page_dot(1)
+        self.dots_box.pack_start(self.dot_0, False, False, 0)
+        self.dots_box.pack_start(self.dot_1, False, False, 0)
+        outer.pack_end(self.dots_box, False, False, 2)
+        self._built_once = False
+
+    def _make_page_dot(self, page_idx: int) -> Any:
+        Gtk = self._Gtk
+        btn = Gtk.Button()
+        btn.set_relief(Gtk.ReliefStyle.NONE)
+        btn.set_can_focus(False)
+        btn.get_style_context().add_class("gem-os-page-dot")
+        da = Gtk.DrawingArea()
+        da.set_size_request(10, 10)
+        da.connect("draw", self._on_draw_page_dot, page_idx)
+        btn.add(da)
+        btn.connect("clicked", lambda _b, p=page_idx: self.set_page(p))
+        return btn
+
+    def _on_draw_page_dot(self, widget: Any, cr: cairo.Context, page_idx: int) -> bool:
+        alloc = widget.get_allocation()
+        ink = self._theme.get("ink", (0.93, 0.95, 0.98))
+        alpha = 0.95 if self._page == page_idx else 0.32
+        cr.set_source_rgba(ink[0], ink[1], ink[2], alpha)
+        cr.arc(alloc.width * 0.5, alloc.height * 0.5, 3.6, 0.0, 2.0 * math.pi)
+        cr.fill()
+        return False
+
+    def _on_draw_backdrop(self, widget: Any, cr: cairo.Context) -> bool:
+        """100% solid opaque flat canvas derived directly from GEM's existing theme."""
+        alloc = widget.get_allocation()
+        w, h = float(alloc.width), float(alloc.height)
+        bg = self._theme.get("bg", (0.11, 0.12, 0.15))
+        lum = 0.299 * bg[0] + 0.587 * bg[1] + 0.114 * bg[2]
+        if lum < 0.5:
+            # Slightly calmer flat matte surface matching GEM's dark palette, 100% opaque
+            cr.set_source_rgba(bg[0] * 0.86, bg[1] * 0.86, bg[2] * 0.88, 1.0)
+        else:
+            cr.set_source_rgba(bg[0], bg[1], bg[2], 1.0)
+        cr.rectangle(0, 0, w, h)
+        cr.fill()
+        return False
+
+    def _on_draw_ws_thumb(self, widget: Any, cr: cairo.Context, ws: GemWorkspace, is_active: bool) -> bool:
+        alloc = widget.get_allocation()
+        w, h = float(alloc.width), float(alloc.height)
+        if w < 4 or h < 4:
+            return False
+        cr.save()
+        _rounded_rect(cr, 0.0, 0.0, w, h, 7.0)
+        cr.clip()
+
+        if not ws.is_empty and ws.thumbnail is not None:
+            tw = float(ws.thumbnail.get_width())
+            th = float(ws.thumbnail.get_height())
+            if tw > 0 and th > 0:
+                cr.save()
+                cr.scale(w / tw, h / th)
+                cr.set_source_surface(ws.thumbnail, 0.0, 0.0)
+                cr.paint()
+                cr.restore()
+            else:
+                self._draw_fallback_ws_art(cr, w, h, ws.is_empty, ws.page)
+        else:
+            self._draw_fallback_ws_art(cr, w, h, ws.is_empty, ws.page)
+        cr.restore()
+
+        # Subtle crisp rim around thumbnail (no harsh blue box)
+        ink = self._theme.get("ink", (0.93, 0.95, 0.98))
+        _rounded_rect(cr, 0.5, 0.5, w - 1.0, h - 1.0, 7.0)
+        cr.set_line_width(1.0)
+        cr.set_source_rgba(ink[0], ink[1], ink[2], 0.24 if is_active else 0.12)
+        cr.stroke()
+        return False
+
+    def _draw_fallback_ws_art(self, cr: cairo.Context, w: float, h: float, is_empty: bool, page: str) -> None:
+        # Clean matte dark desktop surface with subtle Blue/Pink optical wave curves (zero text)
+        bg = self._theme.get("bg", (0.09, 0.10, 0.12))
+        cr.set_source_rgb(max(0.05, bg[0] * 0.65), max(0.05, bg[1] * 0.65), max(0.07, bg[2] * 0.72))
+        cr.rectangle(0, 0, w, h)
+        cr.fill()
+
+        if is_empty:
+            # Subtle GNOME-style empty desktop wave curves in GEM Blue & Pink
+            for i in range(6):
+                t = i / 5.0
+                cr.set_line_width(1.0)
+                cr.set_source_rgba(0.23 + 0.68 * t, 0.51 - 0.22 * t, 0.96 - 0.36 * t, 0.24)
+                cr.move_to(0, h * (0.35 + 0.08 * i))
+                cr.curve_to(w * 0.35, h * (0.12 + 0.12 * i), w * 0.68, h * (0.88 - 0.09 * i), w, h * (0.48 + 0.06 * i))
+                cr.stroke()
+            return
+
+        # Clean miniature split-pane workspace sketch when offscreen/headless
+        cr.set_source_rgba(0.06, 0.07, 0.09, 0.92)
+        cr.rectangle(4, 4, w * 0.40, h - 8)
+        cr.fill()
+        cr.set_source_rgba(0.11, 0.12, 0.16, 0.92)
+        cr.rectangle(w * 0.43, 4, w * 0.55, h - 8)
+        cr.fill()
+        for idx, frac in enumerate((0.46, 0.38, 0.44, 0.30)):
+            y = 14 + idx * 14
+            cr.set_source_rgba(0.93, 0.28, 0.60, 0.75)
+            _rounded_rect(cr, w * 0.46, y, 22, 7, 3.5)
+            cr.fill()
+            cr.set_source_rgba(0.75, 0.80, 0.88, 0.28)
+            cr.rectangle(w * 0.46 + 28, y + 1, w * frac * 0.55, 5)
+            cr.fill()
+        if page in ("dashboard", "optics", "sunburst"):
+            cr.set_source_rgba(0.23, 0.51, 0.96, 0.75)
+            cr.arc(w * 0.72, h * 0.72, 16, 0, 2 * math.pi)
+            cr.stroke()
+
+    def _on_backdrop_click(self, _w: Any, ev: Any) -> bool:
+        if ev.button == 1:
+            self._on_close()
+            return True
+        return False
+
+    def _on_search_key(self, _w: Any, ev: Any) -> bool:
+        if ev.keyval == self._Gdk.KEY_Escape:
+            self._on_close()
+            return True
+        return False
+
+    def _on_search_activate(self, _entry: Any) -> None:
+        if self._current_items:
+            self._launch(self._current_items[0].id)
+
+    def _launch(self, app_id: str) -> None:
+        self._on_close()
+        self._on_activate(app_id)
+
+    def set_theme(self, theme: Mapping[str, Any]) -> None:
+        self._theme = dict(theme)
+        self.root.queue_draw()
+
+    def set_show_workspace_strip(self, show: bool) -> None:
+        self._show_ws_strip = bool(show)
+        self.ws_strip.set_no_show_all(not self._show_ws_strip)
+        self.ws_strip.set_visible(self._show_ws_strip)
+
+    def set_page(self, page: int) -> None:
+        self._page = 0 if int(page) <= 0 else 1
+        self.refresh_grid()
+
+    def open(self) -> None:
+        self._built_once = True
+        self.refresh_workspaces()
+        self.search_entry.set_text("")
+        self.refresh_grid()
+        self.root.set_no_show_all(False)
+        self.root.show_all()
+        self.ws_strip.set_visible(self._show_ws_strip)
+        self._sync_pager_visibility()
+
+    def close(self) -> None:
+        self.root.hide()
+        self.root.set_no_show_all(True)
+
+    def is_open(self) -> bool:
+        return bool(self.root.get_visible())
+
+    def refresh_workspaces(self) -> None:
+        Gtk = self._Gtk
+        for child in list(self.ws_strip.get_children()):
+            self.ws_strip.remove(child)
+
+        workspaces, active_idx = self._get_workspaces()
+        populated_n = sum(1 for w in workspaces if not w.is_empty)
+
+        for idx, ws in enumerate(workspaces):
+            is_active = idx == active_idx
+            ov = Gtk.Overlay()
+
+            btn = Gtk.Button()
+            btn.set_relief(Gtk.ReliefStyle.NONE)
+            btn.set_can_focus(False)
+            sc = btn.get_style_context()
+            sc.add_class("gem-os-ws-thumb-btn")
+            if is_active:
+                sc.add_class("gem-os-ws-thumb-active")
+            tip = "New Workspace (click to target, then pick an app)" if ws.is_empty else f"Workspace {idx + 1} ({ws.page.title()})"
+            btn.set_tooltip_text(tip)
+
+            da = Gtk.DrawingArea()
+            da.set_size_request(self.THUMB_W, self.THUMB_H)
+            da.connect("draw", self._on_draw_ws_thumb, ws, is_active)
+            btn.add(da)
+            btn.connect("clicked", lambda _b, i=idx, empty=ws.is_empty: self._on_ws_clicked(i, empty))
+            ov.add(btn)
+
+            if not ws.is_empty and populated_n > 1:
+                close_b = Gtk.Button()
+                close_b.set_relief(Gtk.ReliefStyle.NONE)
+                close_b.set_can_focus(False)
+                close_b.set_halign(Gtk.Align.END)
+                close_b.set_valign(Gtk.Align.START)
+                close_b.set_margin_top(6)
+                close_b.set_margin_end(6)
+                close_b.get_style_context().add_class("gem-os-ws-close")
+                close_b.add(_symbolic_icon("window-close-symbolic", 11))
+                close_b.set_tooltip_text(f"Close Workspace {idx + 1}")
+                close_b.connect("clicked", lambda _b, i=idx: (self._on_close_workspace(i), self.refresh_workspaces(), self.refresh_grid()))
+                ov.add_overlay(close_b)
+
+            self.ws_strip.pack_start(ov, False, False, 0)
+
+        self.ws_strip.show_all()
+        if not self._show_ws_strip:
+            self.ws_strip.set_visible(False)
+
+    def _on_ws_clicked(self, idx: int, is_empty: bool) -> None:
+        self._on_select_workspace(idx)
+        if is_empty:
+            self.refresh_workspaces()
+            self.refresh_grid()
+        else:
+            self._on_close()
+
+    def _open_tile_context_menu(self, widget: Any, spec: GemAppSpec) -> None:
+        Gtk = self._Gtk
+        is_pinned = spec.id in self._get_pins()
+        on_canvas = spec.id in self._get_canvas_icons()
+        pop = Gtk.Popover.new(widget)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        box.set_border_width(6)
+
+        def _act(fn: Callable[[], None]) -> Callable[[], None]:
+            def _run() -> None:
+                pop.popdown()
+                fn()
+            return _run
+
+        box.pack_start(_make_popover_menu_btn(f"Open {spec.label}", _act(lambda: self._launch(spec.id))), False, False, 0)
+        canvas_lbl = "Remove from Canvas" if on_canvas else "Add to Canvas"
+        box.pack_start(
+            _make_popover_menu_btn(canvas_lbl, _act(lambda: self._on_toggle_canvas(spec.id))),
+            False,
+            False,
+            0,
+        )
+        pin_lbl = "Unpin from Bar" if is_pinned else "Pin to Bar"
+        box.pack_start(
+            _make_popover_menu_btn(pin_lbl, _act(lambda: (self._on_toggle_pin(spec.id), self.refresh_grid()))),
+            False,
+            False,
+            0,
+        )
+        box.pack_start(
+            _make_popover_menu_btn(
+                "Open on New Workspace",
+                _act(lambda: (self._on_close(), self._on_open_new_workspace(spec.id))),
+            ),
+            False,
+            False,
+            0,
+        )
+        if spec.supports_popout:
+            box.pack_start(
+                _make_popover_menu_btn(
+                    "Open in New Window",
+                    _act(lambda: (self._on_close(), self._on_popout(spec.id))),
+                ),
+                False,
+                False,
+                0,
+            )
+        if self._on_set_app_look is not None:
+            box.pack_start(
+                _make_popover_menu_btn(
+                    "App Look...",
+                    _act(
+                        lambda: _open_app_look_popover(
+                            widget,
+                            spec,
+                            global_pack=self._get_icon_pack(),
+                            app_looks=self._get_app_looks(),
+                            on_set_app_look=self._on_set_app_look,
+                            on_choose_custom_icon=self._on_choose_custom_icon,
+                            on_open_look_settings=(
+                                (lambda: (self._on_close(), self._on_open_look_settings()))
+                                if self._on_open_look_settings is not None
+                                else None
+                            ),
+                            open_popovers=self._open_popovers,
+                        )
+                    ),
+                ),
+                False,
+                False,
+                0,
+            )
+        box.pack_start(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL), False, False, 2)
+        box.pack_start(
+            _make_popover_menu_btn("App Details", _act(lambda: self._show_tool_details(widget, spec))),
+            False,
+            False,
+            0,
+        )
+        box.show_all()
+        pop.add(box)
+        pop.popup()
+        self._open_popovers.append(pop)
+
+    def _show_tool_details(self, widget: Any, spec: GemAppSpec) -> None:
+        Gtk, _, _, Pango = _import_gtk()
+        pop = Gtk.Popover.new(widget)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        box.set_border_width(12)
+        box.set_size_request(290, -1)
+        t = Gtk.Label(label=f"{spec.label} ({spec.category.title()})", xalign=0)
+        t.get_style_context().add_class("gem-os-settings-title")
+        d = Gtk.Label(label=spec.description, xalign=0)
+        d.set_line_wrap(True)
+        d.set_max_width_chars(38)
+        c = Gtk.Label(label=f"CLI / Path: {spec.cli_hint}", xalign=0)
+        c.get_style_context().add_class("gem-os-settings-sub")
+        c.set_selectable(True)
+        c.set_ellipsize(Pango.EllipsizeMode.END)
+        box.pack_start(t, False, False, 0)
+        box.pack_start(d, False, False, 0)
+        box.pack_start(c, False, False, 0)
+        box.show_all()
+        pop.add(box)
+        pop.popup()
+        self._open_popovers.append(pop)
+
+    def _on_draw_running_dot(self, widget: Any, cr: cairo.Context, is_running: bool) -> bool:
+        if not is_running:
+            return False
+        alloc = widget.get_allocation()
+        ink = self._theme.get("ink", (0.95, 0.96, 0.98))
+        cr.set_source_rgba(ink[0], ink[1], ink[2], 0.94)
+        cr.arc(alloc.width * 0.5, alloc.height * 0.5, 2.3, 0.0, 2.0 * math.pi)
+        cr.fill()
+        return False
+
+    def _sync_pager_visibility(self) -> None:
+        query = self.search_entry.get_text().strip()
+        show_pager = not bool(query)
+        self.prev_btn.set_visible(show_pager and self._page > 0)
+        self.next_btn.set_visible(show_pager and self._page < 1)
+        self.dots_box.set_visible(show_pager)
+        for db in (self.dot_0, self.dot_1):
+            child = db.get_child()
+            if child is not None:
+                child.queue_draw()
+
+    def refresh_grid(self) -> None:
+        Gtk, _, _, Pango = _import_gtk()
+        query = self.search_entry.get_text().strip()
+        items = filter_app_catalog(query, page=None if query else self._page)
+        self._current_items = items
+        open_apps = self._get_open_apps()
+
+        for child in list(self.grid.get_children()):
+            self.grid.remove(child)
+        self._tile_widgets.clear()
+
+        scale = max(1, int(self.root.get_scale_factor() or 1))
+        pack_id = self._get_icon_pack()
+        app_looks = self._get_app_looks()
+        cols = 5
+        shown = items[:15]
+        for idx, spec in enumerate(shown):
+            btn = Gtk.Button()
+            btn.set_relief(Gtk.ReliefStyle.NONE)
+            btn.set_can_focus(False)
+            btn.get_style_context().add_class("gem-os-app-tile")
+            btn.set_tooltip_text(f"{spec.label}: {spec.description}\n(Right-click to Add to Canvas, Pin to Bar, or change App Look)")
+
+            inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+            inner.set_halign(Gtk.Align.CENTER)
+            inner.set_valign(Gtk.Align.CENTER)
+
+            img = Gtk.Image.new_from_surface(
+                render_app_icon_surface(spec.id, spec.accent, size=54, scale=scale, pack_id=pack_id, app_looks=app_looks)
+            )
+            lbl = Gtk.Label(label=spec.label)
+            lbl.set_ellipsize(Pango.EllipsizeMode.END)
+            lbl.set_max_width_chars(13)
+            lbl.get_style_context().add_class("gem-os-app-label")
+
+            run_dot = Gtk.DrawingArea()
+            run_dot.set_size_request(8, 6)
+            run_dot.connect("draw", self._on_draw_running_dot, spec.id in open_apps)
+
+            inner.pack_start(img, False, False, 0)
+            inner.pack_start(lbl, False, False, 0)
+            inner.pack_start(run_dot, False, False, 0)
+            btn.add(inner)
+            btn.connect("clicked", lambda _b, k=spec.id: self._launch(k))
+
+            def _on_press(w: Any, ev: Any, sp: GemAppSpec = spec) -> bool:
+                if ev.button == 3:
+                    self._open_tile_context_menu(w, sp)
+                    return True
+                return False
+
+            btn.connect("button-press-event", _on_press)
+            self.grid.attach(btn, idx % cols, idx // cols, 1, 1)
+            self._tile_widgets[spec.id] = btn
+
+        # Preserve fixed 5-column left alignment on Page 2 and short search results
+        if shown and len(shown) < cols:
+            for c in range(len(shown), cols):
+                spacer = Gtk.Box()
+                spacer.set_size_request(112, 1)
+                self.grid.attach(spacer, c, 0, 1, 1)
+
+        if not shown:
+            empty = Gtk.Label(label=f'No tools or settings match "{query}"')
+            empty.get_style_context().add_class("gem-os-settings-sub")
+            self.grid.attach(empty, 0, 0, cols, 1)
+
+        self.grid.show_all()
+        self._sync_pager_visibility()
+
+
+class GemSettingsView:
+    """Two-column GNOME-structured Settings pane (preserving GEM's existing palette)."""
+
+    CATEGORIES: tuple[tuple[str, str, str, str], ...] = (
+        ("dock", "Canvas & Bar", "settings:dock", "view-grid-symbolic"),
+        ("look", "App Look", "settings:dock", "preferences-desktop-appearance-symbolic"),
+        ("layout", "Layout", "settings:layout", "view-dual-symbolic"),
+        ("sessions", "Sessions", "settings:sessions", "document-properties-symbolic"),
+        ("models", "Gateway", "settings:models", "network-transmit-receive-symbolic"),
+        ("safety", "Safety", "settings:safety", "security-high-symbolic"),
+        ("terminal", "Terminal", "settings:terminal", "utilities-terminal-symbolic"),
+        ("about", "About", "settings", "dialog-information-symbolic"),
+    )
+
+    def __init__(
+        self,
+        *,
+        get_shell_prefs: Callable[[], dict[str, Any]],
+        get_runtime_info: Callable[[], dict[str, Any]],
+        on_set_dock_visible: Callable[[bool], None],
+        on_set_workspace_strip: Callable[[bool], None],
+        on_reset_dock_pins: Callable[[], None],
+        on_clear_canvas: Callable[[], None],
+        on_toggle_pin: Callable[[str], bool],
+        on_set_layout: Callable[[str], None],
+        on_toggle_detach_terminal: Callable[[], None],
+        on_set_font_scale_abs: Callable[[float], None],
+        on_evaluate_session: Callable[[], None],
+        on_toggle_intercept: Callable[[bool], None],
+        on_open_models: Callable[[], None],
+        on_set_icon_pack: Callable[[str], None] | None = None,
+        on_set_canvas_backdrop: Callable[[str], None] | None = None,
+        on_reset_app_looks: Callable[[], None] | None = None,
+        on_update_graph_prefs: Callable[[dict[str, Any]], Any] | None = None,
+    ) -> None:
+        Gtk, _, _, _ = _import_gtk()
+        self._Gtk = Gtk
+        self._get_shell_prefs = get_shell_prefs
+        self._get_runtime_info = get_runtime_info
+        self._on_set_dock_visible = on_set_dock_visible
+        self._on_set_workspace_strip = on_set_workspace_strip
+        self._on_reset_dock_pins = on_reset_dock_pins
+        self._on_clear_canvas = on_clear_canvas
+        self._on_toggle_pin = on_toggle_pin
+        self._on_set_layout = on_set_layout
+        self._on_toggle_detach_terminal = on_toggle_detach_terminal
+        self._on_set_font_scale_abs = on_set_font_scale_abs
+        self._on_evaluate_session = on_evaluate_session
+        self._on_toggle_intercept = on_toggle_intercept
+        self._on_open_models = on_open_models
+        self._on_set_icon_pack = on_set_icon_pack or (lambda _pid: None)
+        self._on_set_canvas_backdrop = on_set_canvas_backdrop or (lambda _bid: None)
+        self._on_reset_app_looks = on_reset_app_looks or (lambda: None)
+        self._on_update_graph_prefs = on_update_graph_prefs or (lambda _kw: None)
+
+        self.widget = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
+        self._nav_buttons: dict[str, Any] = {}
+        self._pin_buttons: dict[str, Any] = {}
+        self._layout_buttons: dict[str, Any] = {}
+        self._look_pack_buttons: dict[str, Any] = {}
+        self._backdrop_buttons: dict[str, Any] = {}
+        self._pref_graph_buttons: dict[str, Any] = {}
+        self._graph_palette_buttons: dict[str, Any] = {}
+        self._overrides_summary_lbl: Any = None
+        self._dock_vis_switch: Any = None
+        self._ws_switch: Any = None
+        self._intercept_switch: Any = None
+        self._session_lbl: Any = None
+        self._model_lbl: Any = None
+        self._font_scale_widget: Any = None
+        self._font_val_lbl: Any = None
+        self._pins_summary_lbl: Any = None
+        self._canvas_summary_lbl: Any = None
+        self._suppress_controls = False
+
+        # Left navigation rail using clean symbolic icons
+        rail = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        rail.set_size_request(152, -1)
+        rail.get_style_context().add_class("gem-os-settings-rail")
+        for key, label, _app_id, sym_icon in self.CATEGORIES:
+            btn = Gtk.Button()
+            btn.set_relief(Gtk.ReliefStyle.NONE)
+            btn.set_can_focus(False)
+            btn.get_style_context().add_class("gem-os-settings-nav")
+            row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+            row.pack_start(_symbolic_icon(sym_icon, 16), False, False, 0)
+            row.pack_start(Gtk.Label(label=label, xalign=0), True, True, 0)
+            btn.add(row)
+            btn.connect("clicked", lambda _b, k=key: self.select_category(k))
+            rail.pack_start(btn, False, False, 0)
+            self._nav_buttons[key] = btn
+
+        self.stack = Gtk.Stack()
+        self.stack.set_transition_type(Gtk.StackTransitionType.NONE)
+        self.stack.set_hhomogeneous(False)
+        self.stack.set_vhomogeneous(False)
+
+        self.stack.add_named(self._build_dock_page(), "dock")
+        self.stack.add_named(self._build_look_page(), "look")
+        self.stack.add_named(self._build_layout_page(), "layout")
+        self.stack.add_named(self._build_sessions_page(), "sessions")
+        self.stack.add_named(self._build_models_page(), "models")
+        self.stack.add_named(self._build_safety_page(), "safety")
+        self.stack.add_named(self._build_terminal_page(), "terminal")
+        self.stack.add_named(self._build_about_page(), "about")
+
+        self.widget.pack_start(rail, False, False, 0)
+        self.widget.pack_start(self.stack, True, True, 0)
+        self.select_category("dock")
+
+    def _wrap_page(self, title: str, subtitle: str, pin_app_id: str, rows: Sequence[Any]) -> Any:
+        Gtk = self._Gtk
+        sw = Gtk.ScrolledWindow()
+        sw.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        outer.set_border_width(16)
+
+        hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        tbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        t_lbl = Gtk.Label(label=title, xalign=0)
+        t_lbl.get_style_context().add_class("gem-os-settings-title")
+        s_lbl = Gtk.Label(label=subtitle, xalign=0)
+        s_lbl.set_line_wrap(True)
+        s_lbl.set_max_width_chars(44)
+        s_lbl.get_style_context().add_class("gem-os-settings-sub")
+        tbox.pack_start(t_lbl, False, False, 0)
+        tbox.pack_start(s_lbl, False, False, 0)
+        hdr.pack_start(tbox, True, True, 0)
+
+        if pin_app_id in GEM_APP_BY_ID:
+            pbtn = Gtk.Button(label="Pin to Bar")
+            pbtn.set_can_focus(False)
+            pbtn.get_style_context().add_class("gem-os-seg-btn")
+            pbtn.connect("clicked", lambda _b, aid=pin_app_id: (self._on_toggle_pin(aid), self.sync()))
+            hdr.pack_end(pbtn, False, False, 0)
+            self._pin_buttons[pin_app_id] = pbtn
+
+        outer.pack_start(hdr, False, False, 4)
+        for r in rows:
+            outer.pack_start(r, False, False, 0)
+        sw.add(outer)
+        return sw
+
+    def _pref_card(self, title: str, subtitle: str, control: Any, *, stacked: bool = False) -> Any:
+        Gtk = self._Gtk
+        if stacked:
+            card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+            card.get_style_context().add_class("gem-os-settings-card")
+            t = Gtk.Label(label=title, xalign=0)
+            t.get_style_context().add_class("gem-os-app-label")
+            s = Gtk.Label(label=subtitle, xalign=0)
+            s.set_line_wrap(True)
+            s.set_max_width_chars(48)
+            s.get_style_context().add_class("gem-os-settings-sub")
+            control.set_halign(Gtk.Align.FILL if isinstance(control, Gtk.Box) else Gtk.Align.START)
+            card.pack_start(t, False, False, 0)
+            card.pack_start(s, False, False, 0)
+            card.pack_start(control, False, False, 0)
+            return card
+        card = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        card.get_style_context().add_class("gem-os-settings-card")
+        tbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        tbox.set_valign(Gtk.Align.CENTER)
+        t = Gtk.Label(label=title, xalign=0)
+        t.get_style_context().add_class("gem-os-app-label")
+        s = Gtk.Label(label=subtitle, xalign=0)
+        s.set_line_wrap(True)
+        s.set_max_width_chars(36)
+        s.get_style_context().add_class("gem-os-settings-sub")
+        tbox.pack_start(t, False, False, 0)
+        tbox.pack_start(s, False, False, 0)
+        control.set_valign(Gtk.Align.CENTER)
+        card.pack_start(tbox, True, True, 0)
+        card.pack_end(control, False, False, 0)
+        return card
+
+    def _build_dock_page(self) -> Any:
+        Gtk = self._Gtk
+        dock_sw = Gtk.Switch()
+        dock_sw.connect(
+            "notify::active",
+            lambda sw, _ps: (not self._suppress_controls) and self._on_set_dock_visible(bool(sw.get_active())),
+        )
+        self._dock_vis_switch = dock_sw
+
+        ws_sw = Gtk.Switch()
+        ws_sw.connect(
+            "notify::active",
+            lambda sw, _ps: (not self._suppress_controls) and self._on_set_workspace_strip(bool(sw.get_active())),
+        )
+        self._ws_switch = ws_sw
+
+        scale_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 85.0, 150.0, 5.0)
+        scale.set_draw_value(False)
+        scale.set_hexpand(True)
+        scale.set_size_request(200, -1)
+        val_lbl = Gtk.Label(label="100%", xalign=1)
+        val_lbl.get_style_context().add_class("gem-os-settings-sub")
+        self._font_scale_widget = scale
+        self._font_val_lbl = val_lbl
+        scale.connect("value-changed", self._on_font_slider)
+        scale_row.pack_start(scale, True, True, 0)
+        scale_row.pack_start(val_lbl, False, False, 0)
+
+        pins_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        self._pins_summary_lbl = Gtk.Label(label="", xalign=0)
+        self._pins_summary_lbl.set_line_wrap(True)
+        self._pins_summary_lbl.set_max_width_chars(46)
+        self._pins_summary_lbl.get_style_context().add_class("gem-os-settings-sub")
+        reset_btn = Gtk.Button(label="Clear Bar Pins")
+        reset_btn.set_halign(Gtk.Align.START)
+        reset_btn.set_can_focus(False)
+        reset_btn.get_style_context().add_class("gem-os-seg-btn")
+        reset_btn.connect("clicked", lambda *_: (self._on_reset_dock_pins(), self.sync()))
+        pins_box.pack_start(self._pins_summary_lbl, False, False, 0)
+        pins_box.pack_start(reset_btn, False, False, 0)
+
+        canvas_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        self._canvas_summary_lbl = Gtk.Label(label="", xalign=0)
+        self._canvas_summary_lbl.set_line_wrap(True)
+        self._canvas_summary_lbl.set_max_width_chars(46)
+        self._canvas_summary_lbl.get_style_context().add_class("gem-os-settings-sub")
+        clear_c_btn = Gtk.Button(label="Clear Canvas Icons")
+        clear_c_btn.set_halign(Gtk.Align.START)
+        clear_c_btn.set_can_focus(False)
+        clear_c_btn.get_style_context().add_class("gem-os-seg-btn")
+        clear_c_btn.connect("clicked", lambda *_: (self._on_clear_canvas(), self.sync()))
+        canvas_box.pack_start(self._canvas_summary_lbl, False, False, 0)
+        canvas_box.pack_start(clear_c_btn, False, False, 0)
+
+        return self._wrap_page(
+            "Canvas & Top Bar",
+            "Keep your Canvas blank and Top Bar pure, or add any app to your Canvas / Pin to Bar from Show Apps.",
+            "settings:dock",
+            (
+                self._pref_card("Show Pinned Items on Top Bar", "Turn off to show only the centered GEM logo.", dock_sw),
+                self._pref_card("Overview Dynamic Workspaces Strip", "Display live 16:9 workspace miniatures inside Show Apps.", ws_sw),
+                self._pref_card("Interface Scale", "Adjust global GEM workbench font scaling cleanly.", scale_row, stacked=True),
+                self._pref_card("Canvas Desktop Icons", "Right-click any app in Show Apps -> Add to Canvas.", canvas_box, stacked=True),
+                self._pref_card("Pinned Bar Items", "Right-click any app or setting in Show Apps -> Pin to Bar.", pins_box, stacked=True),
+            ),
+        )
+
+    def _on_font_slider(self, scale: Any) -> None:
+        if self._suppress_controls:
+            return
+        pct = float(scale.get_value())
+        if self._font_val_lbl is not None:
+            self._font_val_lbl.set_text(f"{int(round(pct))}%")
+        self._on_set_font_scale_abs(round(pct / 100.0, 2))
+
+    def _build_look_page(self) -> Any:
+        Gtk = self._Gtk
+        pack_list = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        scale = max(1, int(self.widget.get_scale_factor() or 1))
+        preview_apps = (("live", "blue"), ("optics", "blue"), ("models", "pink"))
+
+        for pack in GEM_ICON_PACKS:
+            btn = Gtk.Button()
+            btn.set_relief(Gtk.ReliefStyle.NONE)
+            btn.set_can_focus(False)
+            btn.get_style_context().add_class("gem-os-look-card")
+            btn.connect("clicked", lambda _b, pid=pack.id: (self._on_set_icon_pack(pid), self.sync()))
+
+            row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+            # Live 3-icon visual sample strip for this App Look
+            icons_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+            icons_row.set_valign(Gtk.Align.CENTER)
+            for aid, acc in preview_apps:
+                surf = render_app_icon_surface(aid, acc, size=34, scale=scale, pack_id=pack.id, app_looks={})
+                icons_row.pack_start(Gtk.Image.new_from_surface(surf), False, False, 0)
+
+            tbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+            tbox.set_valign(Gtk.Align.CENTER)
+            t = Gtk.Label(label=pack.label, xalign=0)
+            t.get_style_context().add_class("gem-os-app-label")
+            d = Gtk.Label(label=pack.description, xalign=0)
+            d.set_line_wrap(True)
+            d.set_max_width_chars(38)
+            d.get_style_context().add_class("gem-os-settings-sub")
+            tbox.pack_start(t, False, False, 0)
+            tbox.pack_start(d, False, False, 0)
+
+            row.pack_start(icons_row, False, False, 0)
+            row.pack_start(tbox, True, True, 0)
+            btn.add(row)
+            pack_list.pack_start(btn, False, False, 0)
+            self._look_pack_buttons[pack.id] = btn
+
+        bd_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        for bd in GEM_CANVAS_BACKDROPS:
+            b = Gtk.Button(label=bd.label)
+            b.set_can_focus(False)
+            b.set_tooltip_text(bd.description)
+            b.get_style_context().add_class("gem-os-seg-btn")
+            b.connect("clicked", lambda _b, bid=bd.id: (self._on_set_canvas_backdrop(bid), self.sync()))
+            bd_box.pack_start(b, False, False, 0)
+            self._backdrop_buttons[bd.id] = b
+
+        ov_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        self._overrides_summary_lbl = Gtk.Label(label="", xalign=0)
+        self._overrides_summary_lbl.set_line_wrap(True)
+        self._overrides_summary_lbl.set_max_width_chars(46)
+        self._overrides_summary_lbl.get_style_context().add_class("gem-os-settings-sub")
+        reset_ov = Gtk.Button(label="Reset Per-App Overrides")
+        reset_ov.set_halign(Gtk.Align.START)
+        reset_ov.set_can_focus(False)
+        reset_ov.get_style_context().add_class("gem-os-seg-btn")
+        reset_ov.connect("clicked", lambda *_: (self._on_reset_app_looks(), self.sync()))
+        ov_box.pack_start(self._overrides_summary_lbl, False, False, 0)
+        ov_box.pack_start(reset_ov, False, False, 0)
+
+        # Preferred Default Graph (2x5 Visual Picker) + Graph Style Palette
+        graph_grid = Gtk.Grid()
+        graph_grid.set_row_spacing(6)
+        graph_grid.set_column_spacing(6)
+        graph_grid.set_column_homogeneous(True)
+        for gspec in GEM_GRAPH_TYPES:
+            gb = Gtk.Button()
+            gb.set_relief(Gtk.ReliefStyle.NONE)
+            gb.set_can_focus(False)
+            gb.set_tooltip_text(gspec.description)
+            gb.get_style_context().add_class("gem-os-look-card")
+            vb = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
+            vb.set_halign(Gtk.Align.CENTER)
+            g_ico = Gtk.Image.new_from_surface(render_gallery_icon_surface(gspec.id, size=32, scale=scale, litho=False))
+            g_lbl = Gtk.Label(label=gspec.short_label)
+            g_lbl.get_style_context().add_class("gem-os-settings-sub")
+            vb.pack_start(g_ico, False, False, 0)
+            vb.pack_start(g_lbl, False, False, 0)
+            gb.add(vb)
+            gb.connect("clicked", lambda _b, gid=gspec.id: (self._on_update_graph_prefs({"graph_type": gid}), self.sync()))
+            graph_grid.attach(gb, gspec.col, gspec.row, 1, 1)
+            self._pref_graph_buttons[gspec.id] = gb
+
+        gp_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        for pkey, plbl in (("auto", "Follow App Look"), ("optical", "GEM Optical"), ("litho_87", "Litho Hatch '87")):
+            pb = Gtk.Button(label=plbl)
+            pb.set_can_focus(False)
+            pb.get_style_context().add_class("gem-os-seg-btn")
+            pb.connect("clicked", lambda _b, pm=pkey: (self._on_update_graph_prefs({"palette_mode": pm}), self.sync()))
+            gp_box.pack_start(pb, False, False, 0)
+            self._graph_palette_buttons[pkey] = pb
+
+        return self._wrap_page(
+            "App Look & Graph Style",
+            "Choose a native icon style for Show Apps, Canvas icons, and open app headers, and pick your preferred default Graph Gallery view.",
+            "settings:dock",
+            (
+                self._pref_card("Global App Icon Pack", "Switch instantaneously across all 25 GEM apps and settings.", pack_list, stacked=True),
+                self._pref_card("Preferred Default Graph", "Choose which of the 10 live telemetry graphs opens first inside Graphs.", graph_grid, stacked=True),
+                self._pref_card("Graph Style Palette", "Follow App Look renders Litho Hatch '87 automatically whenever Litho Plate '87 is active.", gp_box, stacked=True),
+                self._pref_card("Canvas Desktop Backdrop", "Optional low-opacity architectural backdrop on the blank Canvas.", bd_box, stacked=True),
+                self._pref_card("Per-App Custom Looks", "Right-click any app icon -> App Look... to assign a unique pack or custom local image.", ov_box, stacked=True),
+            ),
+        )
+
+    def _build_layout_page(self) -> Any:
+        Gtk = self._Gtk
+        lay_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        for key, lbl in (("bp_right", "CLI Left"), ("bp_left", "CLI Right"), ("3col", "3-Col"), ("2col", "Focus")):
+            b = Gtk.Button(label=lbl)
+            b.set_can_focus(False)
+            b.get_style_context().add_class("gem-os-seg-btn")
+            b.connect("clicked", lambda _b, k=key: (self._on_set_layout(k), self.sync()))
+            lay_box.pack_start(b, False, False, 0)
+            self._layout_buttons[key] = b
+
+        det_btn = Gtk.Button(label="Detach / Re-Dock CLI")
+        det_btn.set_can_focus(False)
+        det_btn.get_style_context().add_class("gem-os-seg-btn")
+        det_btn.connect("clicked", lambda *_: self._on_toggle_detach_terminal())
+
+        return self._wrap_page(
+            "Workspace & Layout",
+            "Arrange your embedded terminal and workbench panes or pop out onto Monitor 2.",
+            "settings:layout",
+            (
+                self._pref_card("Split Orientation", "Choose how the native CLI terminal and GEM panes sit side by side.", lay_box, stacked=True),
+                self._pref_card("Dual-Monitor Pop-Out", "Detach the terminal into its own independent window (Ctrl+Shift+D).", det_btn, stacked=True),
+            ),
+        )
+
+    def _build_sessions_page(self) -> Any:
+        Gtk = self._Gtk
+        self._session_lbl = Gtk.Label(label="", xalign=1)
+        self._session_lbl.get_style_context().add_class("gem-os-settings-sub")
+        eval_btn = Gtk.Button(label="Evaluate Active Session")
+        eval_btn.set_can_focus(False)
+        eval_btn.get_style_context().add_class("gem-os-seg-btn")
+        eval_btn.connect("clicked", lambda *_: self._on_evaluate_session())
+        return self._wrap_page(
+            "Sessions & Ledger",
+            "Tamper-evident SQLite WAL and SHA-384 event chain diagnostics.",
+            "settings:sessions",
+            (
+                self._pref_card("Active Session", "Current directory and sealed event count.", self._session_lbl),
+                self._pref_card("0-Token Session Evaluator", "Run SHA-384 integrity, A_tau catch yield, and Pareto routing diagnostics.", eval_btn),
+            ),
+        )
+
+    def _build_models_page(self) -> Any:
+        Gtk = self._Gtk
+        self._model_lbl = Gtk.Label(label="", xalign=1)
+        self._model_lbl.get_style_context().add_class("gem-os-settings-sub")
+        sw = Gtk.Switch()
+        sw.connect(
+            "notify::active",
+            lambda s, _ps: (not self._suppress_controls) and self._on_toggle_intercept(bool(s.get_active())),
+        )
+        self._intercept_switch = sw
+        open_rack = Gtk.Button(label="Open Model Rack")
+        open_rack.set_can_focus(False)
+        open_rack.get_style_context().add_class("gem-os-seg-btn")
+        open_rack.connect("clicked", lambda *_: self._on_open_models())
+        return self._wrap_page(
+            "Models & Gateway",
+            "Local Ollama (:11434), llama-server (:8088), and live Intercept Proxy (:8790).",
+            "settings:models",
+            (
+                self._pref_card("Active Target Model", "Default local or hosted model spec for probes.", self._model_lbl),
+                self._pref_card("Intercept Proxy (:8790)", "Pause incoming OpenAI-compatible inference requests for live inspection.", sw),
+                self._pref_card("Model Rack", "Inspect installed local GGUFs, logprob capabilities, and Hugging Face pulls.", open_rack),
+            ),
+        )
+
+    def _build_safety_page(self) -> Any:
+        Gtk = self._Gtk
+        tau_lbl = Gtk.Label(label="tau = 0.12 (frozen)", xalign=1)
+        tau_lbl.get_style_context().add_class("gem-os-settings-sub")
+        inv_lbl = Gtk.Label(
+            label=(
+                "advisory_only=True | clinical_action_authorized=False | cure_claim=False\n"
+                "wet_lab_validation_required=True | sentience_claimed=False | l5_agi_qualified=False"
+            ),
+            xalign=0,
+        )
+        inv_lbl.set_line_wrap(True)
+        inv_lbl.get_style_context().add_class("gem-os-settings-sub")
+        return self._wrap_page(
+            "Safety & Guardrails",
+            "Foundational axiom: measurement != evidence != belief update != action.",
+            "settings:safety",
+            (
+                self._pref_card("Distributional Threshold", "Pre-registered superlevel-set floor for A_tau(p) and Theorem 69 margin alerts.", tau_lbl),
+                self._pref_card("Constitutional Invariants", "Non-clinical computational research boundaries enforced on every receipt.", inv_lbl),
+            ),
+        )
+
+    def _build_terminal_page(self) -> Any:
+        Gtk = self._Gtk
+        agents_lbl = Gtk.Label(label="Antigravity · Claude Code · Codex CLI", xalign=1)
+        agents_lbl.get_style_context().add_class("gem-os-settings-sub")
+        det_btn = Gtk.Button(label="Pop Out Terminal")
+        det_btn.set_can_focus(False)
+        det_btn.get_style_context().add_class("gem-os-seg-btn")
+        det_btn.connect("clicked", lambda *_: self._on_toggle_detach_terminal())
+        return self._wrap_page(
+            "Terminal & Agents",
+            "Native VTE 2.91 embedded shell running your local coding agents beside live optics.",
+            "settings:terminal",
+            (
+                self._pref_card("Supported Agent Tabs", "Switch or spawn isolated CLI tabs directly in the left pane.", agents_lbl),
+                self._pref_card("Window Mode", "Pop the terminal out onto a second monitor without dropping live traces.", det_btn),
+            ),
+        )
+
+    def _build_about_page(self) -> Any:
+        Gtk = self._Gtk
+        keys = Gtk.Label(
+            label=(
+                "Ctrl+Space: Show Apps   |   Esc: Close Overview   |   "
+                "Ctrl+Alt+Left/Right: Switch Workspace   |   Ctrl+Shift+D: Detach CLI"
+            ),
+            xalign=0,
+        )
+        keys.set_line_wrap(True)
+        keys.get_style_context().add_class("gem-os-settings-sub")
+        ver = Gtk.Label(label="Nuclide Research · GEM OS Shell (GTK3 + Cairo)", xalign=1)
+        ver.get_style_context().add_class("gem-os-settings-sub")
+        return self._wrap_page(
+            "About GEM",
+            "Free local oscilloscope, behavioral safety auditor, and deterministic workbench for LLMs.",
+            "settings",
+            (
+                self._pref_card("Workbench Shell", "Theme-neutral GNOME-structured shell preserving GEM's Blue / Black / Pink identity.", ver),
+                self._pref_card("Keyboard Shortcuts", "Fast navigation across Show Apps, Dynamic Workspaces, and dual-monitor panes.", keys),
+            ),
+        )
+
+    def select_category(self, key: str) -> None:
+        target = key if key in self._nav_buttons else "dock"
+        self.stack.set_visible_child_name(target)
+        for k, btn in self._nav_buttons.items():
+            sc = btn.get_style_context()
+            if k == target:
+                sc.add_class("gem-os-settings-nav-active")
+            else:
+                sc.remove_class("gem-os-settings-nav-active")
+        self.sync()
+
+    def sync(self) -> None:
+        cfg = self._get_shell_prefs()
+        rt = self._get_runtime_info()
+        pins = list(cfg["shell_dock_pins"])
+        pins_set = set(pins)
+        left_pins, right_pins = split_toolbar_pins(pins)
+
+        cur_pack = normalize_icon_pack_id(cfg.get("shell_icon_pack"))
+        for pid, btn in self._look_pack_buttons.items():
+            sc = btn.get_style_context()
+            sc.add_class("gem-os-look-card-active") if pid == cur_pack else sc.remove_class("gem-os-look-card-active")
+
+        cur_bd = normalize_canvas_backdrop_id(cfg.get("shell_canvas_backdrop"))
+        for bid, btn in self._backdrop_buttons.items():
+            sc = btn.get_style_context()
+            sc.add_class("gem-os-seg-btn-active") if bid == cur_bd else sc.remove_class("gem-os-seg-btn-active")
+
+        g_cfg = normalize_graph_prefs(cfg.get("shell_graph_prefs"))
+        for gid, btn in self._pref_graph_buttons.items():
+            sc = btn.get_style_context()
+            sc.add_class("gem-os-look-card-active") if gid == g_cfg["graph_type"] else sc.remove_class("gem-os-look-card-active")
+        for pmode, btn in self._graph_palette_buttons.items():
+            sc = btn.get_style_context()
+            sc.add_class("gem-os-seg-btn-active") if pmode == g_cfg["palette_mode"] else sc.remove_class("gem-os-seg-btn-active")
+
+        if self._overrides_summary_lbl is not None:
+            ov_map = cfg.get("shell_app_looks") or {}
+            if ov_map:
+                parts = []
+                for aid, val in ov_map.items():
+                    app_lbl = GEM_APP_BY_ID[aid].label if aid in GEM_APP_BY_ID else aid
+                    if val in GEM_ICON_PACK_BY_ID:
+                        val_lbl = GEM_ICON_PACK_BY_ID[val].short_label
+                    else:
+                        val_lbl = "Custom Image"
+                    parts.append(f"{app_lbl}: {val_lbl}")
+                self._overrides_summary_lbl.set_text("Custom overrides: " + ", ".join(parts))
+            else:
+                self._overrides_summary_lbl.set_text("All apps follow the global pack.")
+
+        cur_layout = str(rt.get("layout_mode") or "bp_right")
+        for lk, btn in self._layout_buttons.items():
+            sc = btn.get_style_context()
+            sc.add_class("gem-os-seg-btn-active") if lk == cur_layout else sc.remove_class("gem-os-seg-btn-active")
+
+        for aid, btn in self._pin_buttons.items():
+            pinned = aid in pins_set
+            btn.set_label("Pinned on Bar" if pinned else "Pin to Bar")
+            sc = btn.get_style_context()
+            sc.add_class("gem-os-seg-btn-active") if pinned else sc.remove_class("gem-os-seg-btn-active")
+
+        self._suppress_controls = True
+        try:
+            if self._dock_vis_switch is not None:
+                self._dock_vis_switch.set_active(bool(cfg["shell_dock_visible"]))
+            if self._ws_switch is not None:
+                self._ws_switch.set_active(bool(cfg["shell_show_workspace_strip"]))
+            if self._intercept_switch is not None:
+                self._intercept_switch.set_active(bool(rt.get("intercept_on", False)))
+            if self._font_scale_widget is not None:
+                pct = max(85.0, min(150.0, round(float(rt.get("font_scale", 1.0)) * 100.0)))
+                self._font_scale_widget.set_value(pct)
+                if self._font_val_lbl is not None:
+                    self._font_val_lbl.set_text(f"{int(pct)}%")
+        finally:
+            self._suppress_controls = False
+
+        if self._pins_summary_lbl is not None:
+            l_txt = ", ".join(GEM_APP_BY_ID[a].label for a in left_pins) or "(none)"
+            r_txt = ", ".join(GEM_APP_BY_ID[a].label for a in right_pins) or "(none)"
+            self._pins_summary_lbl.set_text(f"Left (Blue): {l_txt}\nRight (Pink & Settings): {r_txt}")
+        if self._canvas_summary_lbl is not None:
+            c_icons = [a for a in cfg.get("shell_canvas_icons", []) if a in GEM_APP_BY_ID]
+            c_txt = ", ".join(GEM_APP_BY_ID[a].label for a in c_icons) or "(blank canvas)"
+            self._canvas_summary_lbl.set_text(f"Canvas: {c_txt}")
+        if self._session_lbl is not None:
+            self._session_lbl.set_text(f"{rt.get('session_id', 'default')} ({rt.get('events', 0)} events)")
+        if self._model_lbl is not None:
+            self._model_lbl.set_text(str(rt.get("target_spec") or "ollama/gemma4:e4b"))

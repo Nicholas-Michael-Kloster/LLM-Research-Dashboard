@@ -16,11 +16,13 @@ Axiom: measurement != evidence != belief update != action
 """
 from __future__ import annotations
 
+import hashlib
+import json
 import math
 import os
 import struct
 from pathlib import Path
-from typing import Any
+from typing import Any, Mapping
 
 import numpy as np
 
@@ -153,10 +155,14 @@ def measure_q4_0_vs_f16_lora_retention(
         "f16_cos_retention": round(f16_cos, 6),
         "f14_erasure_detected": bool(q4_cos < min_q4_retention),
         "recommend_mixed_f16": bool(q4_cos < min_q4_retention and f16_cos > q4_cos),
+        "recommend_f16_lora_or_mixed_f16": bool(q4_cos < min_q4_retention and f16_cos > 0.99),
         "constitutional": dict(CONSTITUTIONAL_INVARIANTS),
     }
     report["receipt_sha384"] = canonical_sha384(report)
     return report
+
+
+measure_f14_retention = measure_q4_0_vs_f16_lora_retention
 
 
 def gguf_to_hf_qk(w: np.ndarray, n_heads: int, head_dim: int) -> np.ndarray:
@@ -347,14 +353,222 @@ def write_mixed_precision_f16_gguf(
     return report
 
 
+HF_PROJ_TO_GGUF_SUB: dict[str, str] = {
+    "self_attn.q_proj": "attn_q.weight",
+    "self_attn.k_proj": "attn_k.weight",
+    "self_attn.v_proj": "attn_v.weight",
+    "self_attn.o_proj": "attn_output.weight",
+    "mlp.gate_proj": "ffn_gate.weight",
+    "mlp.up_proj": "ffn_up.weight",
+    "mlp.down_proj": "ffn_down.weight",
+}
+
+
+def file_sha384(path: str | Path, *, chunk_bytes: int = 4 * 1024 * 1024) -> str:
+    h = hashlib.sha384()
+    with Path(path).open("rb") as fh:
+        while True:
+            blk = fh.read(chunk_bytes)
+            if not blk:
+                break
+            h.update(blk)
+    return h.hexdigest()
+
+
+def _align_up(offset: int, alignment: int = 32) -> int:
+    return ((offset + alignment - 1) // alignment) * alignment
+
+
+def _pack_gguf_str(text: str) -> bytes:
+    raw = text.encode("utf-8")
+    return struct.pack("<Q", len(raw)) + raw
+
+
+def _pack_gguf_kv(key: str, vtype: int, val: Any) -> bytes:
+    out = _pack_gguf_str(key) + struct.pack("<I", int(vtype))
+    if vtype == 8:
+        return out + _pack_gguf_str(str(val))
+    fmt, _sz = _GGUF_SCALAR_FMT[int(vtype)]
+    return out + struct.pack(fmt, val)
+
+
+def map_hf_lora_to_gguf_name(
+    layer_idx: int, proj_key: str, suffix: str, *, architecture: str = "qwen2"
+) -> str:
+    """Map a HuggingFace Transformer linear projection into canonical llama.cpp GGUF LoRA naming."""
+    if suffix not in ("lora_a", "lora_b"):
+        raise ValueError(f"Unsupported LoRA suffix {suffix!r}; expected 'lora_a' or 'lora_b'")
+    gsub = HF_PROJ_TO_GGUF_SUB.get(proj_key)
+    if gsub is None:
+        raise ValueError(f"Unsupported projection key {proj_key!r} for architecture {architecture!r}")
+    return f"blk.{int(layer_idx)}.{gsub}.{suffix}"
+
+
+def write_f16_lora_gguf(
+    dst_path: str | Path,
+    lora_tensors: Mapping[str, Any],
+    *,
+    architecture: str,
+    alpha: float,
+    rank: int,
+    adapter_name: str,
+    base_model_name: str = "",
+    extra_kv: Mapping[str, str] | None = None,
+) -> dict[str, Any]:
+    """Write a standalone llama.cpp-compatible unquantized F16 GGUF LoRA adapter (`ggml_type = 1`)."""
+    dst = Path(dst_path)
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    alignment = 32
+
+    kv_pairs: list[tuple[str, int, Any]] = [
+        ("general.type", 8, "adapter"),
+        ("general.architecture", 8, str(architecture)),
+        ("general.name", 8, str(adapter_name)),
+        ("adapter.type", 8, "lora"),
+        ("adapter.lora.alpha", 6, float(alpha)),
+        ("zoe.contract", 8, GGUF_PATCH_CONTRACT),
+        ("zoe.adapter.name", 8, str(adapter_name)),
+        ("zoe.adapter.rank", 4, int(rank)),
+        ("zoe.adapter.precision", 8, "F16"),
+        ("zoe.epistemic_firewall", 8, "measurement != evidence != belief update != action"),
+        (
+            "zoe.constitution",
+            8,
+            json.dumps(CONSTITUTIONAL_INVARIANTS, sort_keys=True, separators=(",", ":")),
+        ),
+    ]
+    if base_model_name:
+        kv_pairs.append(("general.base_model.0.name", 8, str(base_model_name)))
+    if extra_kv:
+        for k in sorted(extra_kv.keys()):
+            kv_pairs.append((str(k), 8, str(extra_kv[k])))
+
+    prepared: list[tuple[str, tuple[int, ...], bytes]] = []
+    tensor_headers: list[tuple[str, tuple[int, ...], int]] = []
+    rel_offset = 0
+    for name in sorted(lora_tensors.keys()):
+        arr = np.ascontiguousarray(np.asarray(lora_tensors[name], dtype=np.float16))
+        if arr.ndim < 1:
+            raise ValueError(f"LoRA tensor {name!r} must have at least 1 dimension")
+        gguf_dims = tuple(int(d) for d in reversed(arr.shape))
+        raw = arr.tobytes()
+        rel_offset = _align_up(rel_offset, alignment)
+        tensor_headers.append((str(name), gguf_dims, rel_offset))
+        prepared.append((str(name), gguf_dims, raw))
+        rel_offset += len(raw)
+
+    with dst.open("wb") as wfh:
+        wfh.write(b"GGUF")
+        wfh.write(struct.pack("<IQQ", 3, len(prepared), len(kv_pairs)))
+        for k, vt, val in kv_pairs:
+            wfh.write(_pack_gguf_kv(k, vt, val))
+        for name, gguf_dims, off in tensor_headers:
+            wfh.write(_pack_gguf_str(name))
+            wfh.write(struct.pack("<I", len(gguf_dims)))
+            for d in gguf_dims:
+                wfh.write(struct.pack("<Q", int(d)))
+            wfh.write(struct.pack("<IQ", 1, int(off)))  # ggml_type=1 (F16)
+
+        data_start = _align_up(wfh.tell(), alignment)
+        if data_start > wfh.tell():
+            wfh.write(b"\x00" * (data_start - wfh.tell()))
+
+        for (_name, _dims, raw), (_hn, _hd, off) in zip(prepared, tensor_headers):
+            target_pos = data_start + off
+            if target_pos > wfh.tell():
+                wfh.write(b"\x00" * (target_pos - wfh.tell()))
+            wfh.write(raw)
+
+    receipt = {
+        "contract": GGUF_PATCH_CONTRACT,
+        "adapter_name": str(adapter_name),
+        "path": str(dst),
+        "architecture": str(architecture),
+        "rank": int(rank),
+        "alpha": float(alpha),
+        "precision": "F16",
+        "tensor_count": len(prepared),
+        "file_size_bytes": dst.stat().st_size,
+        "file_sha384": file_sha384(dst),
+        "constitutional": dict(CONSTITUTIONAL_INVARIANTS),
+    }
+    receipt["receipt_sha384"] = canonical_sha384(receipt)
+    return receipt
+
+
+def verify_f16_lora_gguf(path: str | Path) -> dict[str, Any]:
+    """Verify an unquantized F16 llama.cpp LoRA GGUF adapter has zero template tampering."""
+    p = Path(path)
+    kv, tensors, _data_off, _raw = parse_gguf_header(p)
+    errors: list[str] = []
+
+    if kv.get("general.type") != "adapter":
+        errors.append(f"general.type={kv.get('general.type')!r} (expected 'adapter')")
+    if kv.get("adapter.type") != "lora":
+        errors.append(f"adapter.type={kv.get('adapter.type')!r} (expected 'lora')")
+    alpha = kv.get("adapter.lora.alpha")
+    if not isinstance(alpha, (int, float)) or not math.isfinite(float(alpha)) or float(alpha) <= 0.0:
+        errors.append(f"invalid adapter.lora.alpha={alpha!r}")
+    if "tokenizer.chat_template" in kv:
+        errors.append("unexpected tokenizer.chat_template embedded in LoRA adapter")
+
+    a_map: dict[str, tuple[int, ...]] = {}
+    b_map: dict[str, tuple[int, ...]] = {}
+    non_f16: list[str] = []
+    for tname, (dims, gt, _off) in tensors.items():
+        if int(gt) != 1:
+            non_f16.append(f"{tname}(type={gt})")
+        if tname.endswith(".lora_a"):
+            a_map[tname[: -len(".lora_a")]] = tuple(int(d) for d in dims)
+        elif tname.endswith(".lora_b"):
+            b_map[tname[: -len(".lora_b")]] = tuple(int(d) for d in dims)
+        else:
+            errors.append(f"unexpected tensor name {tname!r}")
+
+    if non_f16:
+        errors.append(f"non-F16 tensors detected (F14 risk): {non_f16[:5]}")
+    if set(a_map.keys()) != set(b_map.keys()):
+        errors.append("mismatched lora_a / lora_b tensor pairs")
+    ranks_seen: set[int] = set()
+    for base in sorted(set(a_map.keys()) & set(b_map.keys())):
+        da, db = a_map[base], b_map[base]
+        if len(da) != 2 or len(db) != 2:
+            errors.append(f"{base}: expected 2D lora_a/lora_b, got {da}/{db}")
+            continue
+        if da[1] != db[0]:
+            errors.append(f"{base}: rank mismatch lora_a.ne1={da[1]} != lora_b.ne0={db[0]}")
+        ranks_seen.add(da[1])
+
+    return {
+        "ok": len(errors) == 0 and len(a_map) > 0,
+        "path": str(p),
+        "architecture": str(kv.get("general.architecture") or ""),
+        "alpha": float(alpha) if isinstance(alpha, (int, float)) else None,
+        "pair_count": len(a_map),
+        "tensor_count": len(tensors),
+        "ranks": sorted(ranks_seen),
+        "all_f16": len(non_f16) == 0,
+        "zero_chat_template": "tokenizer.chat_template" not in kv,
+        "file_size_bytes": p.stat().st_size,
+        "file_sha384": file_sha384(p),
+        "errors": errors,
+    }
+
+
 __all__ = [
     "GGUF_PATCH_CONTRACT",
+    "HF_PROJ_TO_GGUF_SUB",
     "dequant_q4_0_blocks",
+    "file_sha384",
     "ggml_tensor_nbytes",
     "gguf_to_hf_qk",
     "hf_to_gguf_qk",
+    "map_hf_lora_to_gguf_name",
+    "measure_f14_retention",
     "measure_q4_0_vs_f16_lora_retention",
     "parse_gguf_header",
     "quantize_q4_0_blocks",
+    "verify_f16_lora_gguf",
+    "write_f16_lora_gguf",
     "write_mixed_precision_f16_gguf",
 ]

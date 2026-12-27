@@ -138,7 +138,7 @@ class TestCherryTreeIconsAndGUIBurst(unittest.TestCase):
         win = CausticWindow(CausticSession(session_dir=tmp / "s"), demo_delay_s=0.0, cwd=str(tmp))
         try:
             win.show_all()
-            # HeaderBar has zero weird top-left buttons (only centered GEM logo drawer box, wings collapsed by default)
+            # HeaderBar stays completely pure: only the centered GEM logo box (wings empty by default)
             self.assertEqual([w for w in win.header.get_children() if w is not win.header_center_box], [])
             self.assertIs(win.header.get_custom_title(), win.header_center_box)
             self.assertFalse(win.is_logo_drawer_open())

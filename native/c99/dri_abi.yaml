@@ -1,0 +1,108 @@
+# Single-Source Declarative ABI Manifest for Zoe Zero-Heap C99 dri_kernel
+# Inspired by CERN FELIX/Wupper single-source regmap YAML codegen (clean-room).
+# All 7 non-clinical constitutional invariants are build-enforced by gen_dri_abi.py.
+
+abi_version: "1.0.0"
+
+constitutional:
+  DRI_ADVISORY_ONLY: 1
+  DRI_CLINICAL_ACTION_AUTHORIZED: 0
+  DRI_CURE_CLAIM: 0
+  DRI_WET_LAB_REQUIRED: 1
+  DRI_SENTIENCE_CLAIMED: 0
+  DRI_CLONE_CLAIMED: 0
+  DRI_L5_AGI_QUALIFIED: 0
+
+limits:
+  DRI_MAX_PROCS: 32
+  DRI_MAX_MX: 16
+  DRI_MAX_FLAGS: 32
+  DRI_MAX_LOCKS: 64
+  DRI_NAME_LEN: 16
+  DRI_CACHE_LINE_BYTES: 64
+  DRI_SPSC_RING_SLOTS: 64
+  DRI_SPSC_PAYLOAD_MAX: 48
+  DRI_FORENSIC_SLOTS: 64
+  DRI_BUSY_CHANNELS: 16
+  DRI_TWOKEY_ARM_MAGIC: 0xA55A5AA5
+  DRI_MSG_LIST_MAGIC: 0x44524931
+
+errors:
+  DRI_OK: 0
+  DRI_ERR_INVALID: -1
+  DRI_ERR_FULL: -2
+  DRI_ERR_LOCK_ORDER: -3
+  DRI_ERR_PROTECTED_KEEP: -4
+  DRI_ERR_UNOWNED_MX: -5
+  DRI_ERR_FLAG_UNDERRUN: -6
+  DRI_ERR_FLAG_OVERRUN: -7
+  DRI_ERR_LOCK_CONFLICT: -8
+  DRI_ERR_SPLIT_OVERFLOW: -9
+  DRI_ERR_PARAM_ORDER: -10
+  DRI_ERR_RING_FULL: -11
+  DRI_ERR_RING_EMPTY: -12
+  DRI_ERR_TORN_WRITE: -13
+  DRI_ERR_CRC_MISMATCH: -14
+  DRI_ERR_TWOKEY_DISARMED: -15
+  DRI_ERR_WATCHDOG_BARK: -16
+  DRI_ERR_POLICY_OVERRIDE: -17
+
+enums:
+  dri_lock_level_t:
+    DRI_LOCK_NONE: 0
+    DRI_LOCK_CLI: 1
+    DRI_LOCK_QUEUE: 2
+    DRI_LOCK_MEM: 3
+    DRI_LOCK_THREAD: 4
+
+  dri_proc_state_t:
+    DRI_PROC_FREE: 0
+    DRI_PROC_READY: 1
+    DRI_PROC_RUN: 2
+    DRI_PROC_WAIT_MX: 3
+    DRI_PROC_WAIT_FLAG: 4
+    DRI_PROC_TERM: 5
+
+  dri_fftv_verdict_t:
+    DRI_FFTV_PASS: 0
+    DRI_FFTV_KILL: 1
+    DRI_FFTV_BUSY: 2
+    DRI_FFTV_EMERGENCY: 3
+
+  dri_tier_id_t:
+    DRI_TIER_NONE: 0
+    DRI_TIER_PRIMARY_CLOUD: 1
+    DRI_TIER_SECONDARY_LOCAL: 2
+    DRI_TIER_FALLBACK_GEAR1: 3
+
+  dri_arb_class_t:
+    DRI_ARB_NONE: 0
+    DRI_ARB_HIGH: 1
+    DRI_ARB_RIGHT: 2
+    DRI_ARB_LEFT: 3
+    DRI_ARB_LOW: 4
+
+registers:
+  DRI_REG_SAFETY_CTL:
+    # Bitfields verified non-overlapping at codegen time (prevents HCC bit-26 style collisions)
+    FFTV_ENABLE: "0:0"
+    FFTV_RUN_MODE: "1:1"
+    FFTV_FAST_DECAY: "2:2"
+    FFTV_OVERRIDE_DISABLE: "3:3"
+    TIER_AUTO_FALLBACK: "4:4"
+    BUSY_STRICT_NO_LEGACY_OR: "5:5"
+    FORENSIC_FREEZE_ON_ABORT: "6:6"
+    WATCHDOG_ENABLE: "7:7"
+    TWOKEY_GLOBAL_ARM: "8:8"
+    TWOKEY_CHANNEL_MASK: "23:16"
+    BARK_ERR_PREFIX: "31:28"
+
+  DRI_REG_RING_STATUS:
+    WR_IDX: "5:0"
+    EVEN_WR: "6:6"
+    RD_IDX: "13:8"
+    EVEN_RD: "14:14"
+    RING_FULL: "16:16"
+    RING_EMPTY: "17:17"
+    XOFF_ASSERTED: "18:18"
+    TORN_ERRORS: "31:24"

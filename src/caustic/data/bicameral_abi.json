@@ -1,0 +1,112 @@
+{
+  "contract": "gem-bicameral-abi/v1.0",
+  "description": "Single-source declarative ABI schema enforcing zero drift across Zoe/edge_core/c/dri_kernel.h, LLM-Research-Dashboard/native/c99/dri_kernel.h, ccpm_kernel.py, bnf_grammar.py, and cern_interlock.py.",
+  "constitutional": {
+    "DRI_ADVISORY_ONLY": 1,
+    "DRI_CLINICAL_ACTION_AUTHORIZED": 0,
+    "DRI_CURE_CLAIM": 0,
+    "DRI_WET_LAB_REQUIRED": 1,
+    "DRI_SENTIENCE_CLAIMED": 0,
+    "DRI_CLONE_CLAIMED": 0,
+    "DRI_L5_AGI_QUALIFIED": 0
+  },
+  "kernel_limits": {
+    "DRI_MAX_PROCS": 32,
+    "DRI_MAX_MX": 16,
+    "DRI_MAX_FLAGS": 32,
+    "DRI_MAX_LOCKS": 64,
+    "DRI_NAME_LEN": 16,
+    "DRI_WUPPER_RING_SLOTS": 16,
+    "DRI_WUPPER_SLOT_BYTES": 64,
+    "DRI_TORN_PAYLOAD_MAX": 48,
+    "DRI_FREEZE_RING_CAP": 64,
+    "DRI_PRIO_CLASSES": 4,
+    "DRI_PRIO_Q_CAP": 8
+  },
+  "lock_hierarchy": {
+    "CLI": 1,
+    "QUEUE": 2,
+    "MEM": 3,
+    "THREAD": 4
+  },
+  "error_codes": {
+    "DRI_OK": 0,
+    "DRI_ERR_INVALID": -1,
+    "DRI_ERR_FULL": -2,
+    "DRI_ERR_LOCK_ORDER": -3,
+    "DRI_ERR_PROTECTED_KEEP": -4,
+    "DRI_ERR_UNOWNED_MX": -5,
+    "DRI_ERR_FLAG_UNDERRUN": -6,
+    "DRI_ERR_FLAG_OVERRUN": -7,
+    "DRI_ERR_LOCK_CONFLICT": -8,
+    "DRI_ERR_SPLIT_OVERFLOW": -9,
+    "DRI_ERR_TORN_WRITE": -10,
+    "DRI_ERR_BIST_FAIL": -11,
+    "DRI_ERR_AUTH_LOCKED": -12,
+    "DRI_ERR_CMD_CLASH": -13,
+    "DRI_ERR_DRAW_LOCK": -14
+  },
+  "draughts_constants": {
+    "DRI_DRAUGHTS_SQUARES": 32,
+    "DRI_DRAUGHTS_EVEN_RANKS": 252645135,
+    "DRI_DRAUGHTS_ODD_RANKS": 4042322160,
+    "DRI_DRAUGHTS_DOUBLE_CORNERS": 2281701393,
+    "DRI_DRAUGHTS_SINGLE_CORNERS": 268435464,
+    "DRI_DRAUGHTS_CROWNHEAD_MASK": 4026531855,
+    "DRI_DRAUGHTS_DRAW_LIMIT": 40
+  },
+  "fftv_constants": {
+    "DRI_FFTV_LOWER_CUT": 85,
+    "DRI_FFTV_UPPER_CUT": 2666,
+    "DRI_FFTV_PERIOD_ROLLOVER": 3026,
+    "DRI_FFTV_MATCH_TOL": 40,
+    "DRI_FFTV_VETO_DURATION": 40000,
+    "DRI_FFTV_LEA_GRACE": 80
+  },
+  "two_key_magics": {
+    "DRI_TWO_KEY_A": 2774145411,
+    "DRI_TWO_KEY_B": 1520771110
+  },
+  "busy_sources_10b": {
+    "RB": 1,
+    "XRB": 2,
+    "VRB": 4,
+    "XB": 8,
+    "VBUSY": 16,
+    "BURST": 32,
+    "TEST": 64,
+    "FFTV": 128,
+    "CLK_SWITCH": 256,
+    "DTB": 512
+  },
+  "fast_cmd_precedence": [
+    "BCR",
+    "FER",
+    "TRIG",
+    "CAL",
+    "ECR",
+    "SPARE"
+  ],
+  "bicameral_os_abi_svcs": [
+    "SYSTAT_READ",
+    "RTM_SPAWN",
+    "RTM_ABORT",
+    "MX_ACQUIRE",
+    "MX_RELEASE",
+    "VC_MODE",
+    "VC_SWITCH",
+    "VC_PURGE",
+    "BDOS_OPEN",
+    "BDOS_LOCK_REC",
+    "BDOS_UNLOCK_REC",
+    "BDOS_CAS_WRITE",
+    "BDOS_DSKRESET",
+    "SUBMIT_ENQUEUE",
+    "SUBMIT_ABORT",
+    "SPOOL_ENQUEUE",
+    "AES_APPL_WRITE",
+    "AES_WIND_UPDATE",
+    "ABSTAIN",
+    "GATHER_MORE"
+  ]
+}

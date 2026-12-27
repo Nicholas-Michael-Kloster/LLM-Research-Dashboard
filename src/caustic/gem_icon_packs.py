@@ -1,0 +1,1999 @@
+"""Clean-Room Selectable App Icon Packs & Canvas Backdrops for GEM OS Shell.
+
+Provides five distinct, lossless Cairo vector App Looks (plus per-app look overrides
+and local custom image binding) so every GEM app has an immediately recognizable
+silhouette and users can choose their own aesthetic across Show Apps, the Canvas
+desktop, and open full-panel app headers:
+
+  1. ``presentation_obsidian`` (Obsidian '87):
+     Bold 1980s technical presentation instrument silhouettes in crisp silver-ivory
+     and GEM Blue/Pink highlights inside chamfered double-rule dark plates.
+  2. ``presentation_plate`` (Litho Plate '87):
+     High-contrast black-ink instrument silhouettes on warm architectural ivory
+     drafting plates with notched corners and subtle Blue/Pink registration marks.
+  3. ``presentation_blueprint`` (Blueprint '87):
+     Luminous Blue/Pink schematic wireframes over midnight technical plates with
+     corner registration pips and hairline drafting grid.
+  4. ``gem_optical`` (GEM Optical):
+     Minimalist dark squircle cards with geometric dual-tone Blue/Black/Pink glyphs.
+  5. ``bare_ink`` (Bare Ink):
+     Containerless high-contrast instrument silhouettes floating directly on canvas.
+
+All built-in artwork is 100% original procedural Cairo geometry with zero external
+assets and zero network dependencies.
+"""
+from __future__ import annotations
+
+from collections import OrderedDict
+from dataclasses import dataclass
+import math
+import os
+from pathlib import Path
+from typing import Any, Mapping
+
+import cairo
+
+# ---------------------------------------------------------------------------
+# Pack & Backdrop Catalogs
+# ---------------------------------------------------------------------------
+
+DEFAULT_ICON_PACK: str = "presentation_obsidian"
+DEFAULT_CANVAS_BACKDROP: str = "clean"
+
+
+@dataclass(frozen=True)
+class GemIconPackSpec:
+    """Declarative metadata for one built-in selectable GEM App Look."""
+
+    id: str
+    label: str
+    short_label: str
+    style_family: str  # "presentation" | "optical" | "bare"
+    frame_style: str  # "chamfer_dark" | "litho_plate" | "blueprint" | "squircle" | "none"
+    description: str
+
+
+GEM_ICON_PACKS: tuple[GemIconPackSpec, ...] = (
+    GemIconPackSpec(
+        id="presentation_obsidian",
+        label="Obsidian '87",
+        short_label="Obsidian '87",
+        style_family="presentation",
+        frame_style="chamfer_dark",
+        description="Bold 1987 technical instrument silhouettes on dark chamfered double-rule plates.",
+    ),
+    GemIconPackSpec(
+        id="presentation_plate",
+        label="Litho Plate '87",
+        short_label="Litho Plate",
+        style_family="presentation",
+        frame_style="litho_plate",
+        description="High-contrast black ink instruments on warm ivory drafting plates with corner notches.",
+    ),
+    GemIconPackSpec(
+        id="presentation_blueprint",
+        label="Blueprint '87",
+        short_label="Blueprint",
+        style_family="presentation",
+        frame_style="blueprint",
+        description="GEM Blue and Pink schematic drafting linework with corner pips and grid backdrop.",
+    ),
+    GemIconPackSpec(
+        id="gem_optical",
+        label="GEM Optical",
+        short_label="Optical",
+        style_family="optical",
+        frame_style="squircle",
+        description="Clean minimalist dark squircles with geometric dual-tone Blue, Black, and Pink glyphs.",
+    ),
+    GemIconPackSpec(
+        id="bare_ink",
+        label="Bare Ink",
+        short_label="Bare Ink",
+        style_family="presentation",
+        frame_style="none",
+        description="Borderless floating instrument silhouettes with zero frame box behind icons.",
+    ),
+)
+
+GEM_ICON_PACK_BY_ID: dict[str, GemIconPackSpec] = {p.id: p for p in GEM_ICON_PACKS}
+
+
+@dataclass(frozen=True)
+class GemCanvasBackdropSpec:
+    """Declarative metadata for optional low-opacity Canvas desktop backdrops."""
+
+    id: str
+    label: str
+    description: str
+
+
+GEM_CANVAS_BACKDROPS: tuple[GemCanvasBackdropSpec, ...] = (
+    GemCanvasBackdropSpec(
+        id="clean",
+        label="Clean Matte",
+        description="Quiet blank desktop canvas with zero background graphics.",
+    ),
+    GemCanvasBackdropSpec(
+        id="grid_87",
+        label="Horizon Grid '87",
+        description="Subtle perspective horizon grid across the lower Canvas desktop.",
+    ),
+    GemCanvasBackdropSpec(
+        id="frame_87",
+        label="Drafting Border '87",
+        description="Architectural chamfered corner border with subtle registration pips.",
+    ),
+)
+
+GEM_CANVAS_BACKDROP_BY_ID: dict[str, GemCanvasBackdropSpec] = {b.id: b for b in GEM_CANVAS_BACKDROPS}
+
+CUSTOM_FILE_PREFIX: str = "file:"
+
+# Bounded LRU cache for rendered Cairo surfaces
+_ICON_CACHE: "OrderedDict[tuple[Any, ...], cairo.ImageSurface]" = OrderedDict()
+_ICON_CACHE_MAX = 256
+
+
+def clear_icon_cache() -> None:
+    """Clear the rendered icon surface cache."""
+    _ICON_CACHE.clear()
+
+
+def normalize_icon_pack_id(pack_id: str | None) -> str:
+    """Validate and return a known built-in icon pack ID."""
+    pid = str(pack_id or "").strip()
+    return pid if pid in GEM_ICON_PACK_BY_ID else DEFAULT_ICON_PACK
+
+
+def normalize_canvas_backdrop_id(backdrop_id: str | None) -> str:
+    """Validate and return a known canvas backdrop ID."""
+    bid = str(backdrop_id or "").strip()
+    return bid if bid in GEM_CANVAS_BACKDROP_BY_ID else DEFAULT_CANVAS_BACKDROP
+
+
+def normalize_app_look_override(value: str | None) -> str | None:
+    """Validate one per-app look override (pack ID or ``file:/abs/path``)."""
+    raw = str(value or "").strip()
+    if not raw:
+        return None
+    if raw in GEM_ICON_PACK_BY_ID:
+        return raw
+    if raw.startswith(CUSTOM_FILE_PREFIX):
+        path_part = raw[len(CUSTOM_FILE_PREFIX) :].strip()
+        if path_part:
+            return f"{CUSTOM_FILE_PREFIX}{path_part}"
+    return None
+
+
+def resolve_app_look(
+    app_id: str,
+    *,
+    global_pack: str | None = None,
+    app_looks: Mapping[str, str] | None = None,
+) -> tuple[str, str | None]:
+    """Return ``(effective_pack_id, custom_image_path_or_none)`` for an app."""
+    base_pack = normalize_icon_pack_id(global_pack)
+    if isinstance(app_looks, Mapping):
+        ov = normalize_app_look_override(app_looks.get(app_id))
+        if ov is not None:
+            if ov.startswith(CUSTOM_FILE_PREFIX):
+                return base_pack, ov[len(CUSTOM_FILE_PREFIX) :]
+            return ov, None
+    return base_pack, None
+
+
+# ---------------------------------------------------------------------------
+# Geometry Helpers (Chamfered Plates, Notched Frames, Rounded Rectangles)
+# ---------------------------------------------------------------------------
+
+def _rounded_rect(cr: cairo.Context, x: float, y: float, w: float, h: float, r: float) -> None:
+    r = max(0.0, min(r, w * 0.5, h * 0.5))
+    cr.new_sub_path()
+    cr.arc(x + w - r, y + r, r, -math.pi / 2, 0)
+    cr.arc(x + w - r, y + h - r, r, 0, math.pi / 2)
+    cr.arc(x + r, y + h - r, r, math.pi / 2, math.pi)
+    cr.arc(x + r, y + r, r, math.pi, 3 * math.pi / 2)
+    cr.close_path()
+
+
+def _chamfered_rect(cr: cairo.Context, x: float, y: float, w: float, h: float, c: float) -> None:
+    """Octagonal 45-degree chamfered rectangle inspired by classic technical border plates."""
+    c = max(0.0, min(c, w * 0.30, h * 0.30))
+    cr.new_sub_path()
+    cr.move_to(x + c, y)
+    cr.line_to(x + w - c, y)
+    cr.line_to(x + w, y + c)
+    cr.line_to(x + w, y + h - c)
+    cr.line_to(x + w - c, y + h)
+    cr.line_to(x + c, y + h)
+    cr.line_to(x, y + h - c)
+    cr.line_to(x, y + c)
+    cr.close_path()
+
+
+def _accent_rgb(accent: str) -> tuple[float, float, float]:
+    if accent == "pink":
+        return (0.93, 0.28, 0.60)
+    if accent == "slate":
+        return (0.58, 0.65, 0.76)
+    return (0.23, 0.51, 0.96)
+
+
+def _pack_colors(
+    pack_id: str,
+    accent: str,
+) -> dict[str, tuple[float, float, float]]:
+    """Return semantic RGB colors for the selected look and accent."""
+    acc = _accent_rgb(accent)
+    if pack_id == "presentation_plate":
+        # Crisp warm-ivory archival plate + deep carbon ink + sharp Blue/Pink registration mark
+        return {
+            "plate": (0.945, 0.937, 0.910),
+            "plate_sub": (0.875, 0.865, 0.835),
+            "ink": (0.075, 0.082, 0.105),
+            "cutout": (0.945, 0.937, 0.910),
+            "mid": (0.42, 0.44, 0.48),
+            "accent": acc,
+            "rim": (0.12, 0.13, 0.16),
+        }
+    if pack_id == "presentation_blueprint":
+        bg = (0.055, 0.095, 0.215) if accent == "blue" else (
+            (0.185, 0.055, 0.130) if accent == "pink" else (0.095, 0.115, 0.165)
+        )
+        line = (0.56, 0.79, 1.00) if accent == "blue" else (
+            (0.99, 0.62, 0.82) if accent == "pink" else (0.82, 0.87, 0.95)
+        )
+        return {
+            "plate": bg,
+            "plate_sub": (bg[0] * 1.35, bg[1] * 1.35, bg[2] * 1.35),
+            "ink": line,
+            "cutout": bg,
+            "mid": (line[0] * 0.65, line[1] * 0.65, line[2] * 0.65),
+            "accent": (0.97, 0.98, 1.00),
+            "rim": acc,
+        }
+    if pack_id == "bare_ink":
+        return {
+            "plate": (0.08, 0.09, 0.11),
+            "plate_sub": (0.12, 0.13, 0.16),
+            "ink": (0.92, 0.94, 0.97),
+            "cutout": (0.10, 0.11, 0.14),
+            "mid": (0.55, 0.60, 0.68),
+            "accent": acc,
+            "rim": acc,
+        }
+    if pack_id == "gem_optical":
+        if accent == "blue":
+            return {
+                "plate": (0.09, 0.16, 0.34),
+                "plate_sub": (0.12, 0.21, 0.42),
+                "ink": (0.60, 0.80, 1.00),
+                "cutout": (0.09, 0.16, 0.34),
+                "mid": (0.38, 0.58, 0.85),
+                "accent": (0.23, 0.51, 0.96),
+                "rim": (0.23, 0.51, 0.96),
+            }
+        if accent == "pink":
+            return {
+                "plate": (0.30, 0.08, 0.20),
+                "plate_sub": (0.38, 0.11, 0.26),
+                "ink": (0.98, 0.67, 0.84),
+                "cutout": (0.30, 0.08, 0.20),
+                "mid": (0.85, 0.45, 0.68),
+                "accent": (0.93, 0.28, 0.60),
+                "rim": (0.93, 0.28, 0.60),
+            }
+        return {
+            "plate": (0.14, 0.16, 0.21),
+            "plate_sub": (0.18, 0.20, 0.26),
+            "ink": (0.90, 0.93, 0.97),
+            "cutout": (0.14, 0.16, 0.21),
+            "mid": (0.56, 0.61, 0.70),
+            "accent": (0.52, 0.58, 0.68),
+            "rim": (0.52, 0.58, 0.68),
+        }
+    # Default: presentation_obsidian (dark chamfered heritage plate + luminous silver/accent ink)
+    return {
+        "plate": (0.095, 0.106, 0.138),
+        "plate_sub": (0.145, 0.160, 0.205),
+        "ink": (0.925, 0.938, 0.962),
+        "cutout": (0.095, 0.106, 0.138),
+        "mid": (0.52, 0.57, 0.66),
+        "accent": acc,
+        "rim": acc,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Frame / Plate Renderers (Inspired by 1987 Technical Borders & GEM Optical)
+# ---------------------------------------------------------------------------
+
+def _draw_plate_frame(
+    cr: cairo.Context,
+    pack_id: str,
+    accent: str,
+    px: float,
+    colors: Mapping[str, tuple[float, float, float]],
+) -> None:
+    """Draw the icon background plate & architectural border for the chosen pack."""
+    spec = GEM_ICON_PACK_BY_ID.get(pack_id, GEM_ICON_PACK_BY_ID[DEFAULT_ICON_PACK])
+    frame = spec.frame_style
+    if frame == "none":
+        return
+
+    pad = max(1.0, px * 0.04)
+    box = px - 2.0 * pad
+    plate = colors["plate"]
+    rim = colors["rim"]
+    acc = colors["accent"]
+
+    if frame == "squircle":
+        rad = box * 0.22
+        _rounded_rect(cr, pad, pad, box, box, rad)
+        cr.set_source_rgba(plate[0], plate[1], plate[2], 0.98)
+        cr.fill_preserve()
+        cr.set_line_width(max(1.0, px * 0.028))
+        cr.set_source_rgba(rim[0], rim[1], rim[2], 0.72)
+        cr.stroke()
+        cr.save()
+        _rounded_rect(cr, pad + 1.0, pad + 1.0, box - 2.0, box - 2.0, max(1.0, rad - 1.0))
+        cr.clip()
+        cr.set_source_rgba(1.0, 1.0, 1.0, 0.06)
+        cr.rectangle(pad, pad, box, box * 0.44)
+        cr.fill()
+        cr.restore()
+        return
+
+    cham = max(2.2, box * 0.125)
+
+    if frame == "litho_plate":
+        # Warm architectural ivory plate + crisp double-rule chamfered border + corner registration mark
+        _chamfered_rect(cr, pad, pad, box, box, cham)
+        cr.set_source_rgba(plate[0], plate[1], plate[2], 0.99)
+        cr.fill_preserve()
+        cr.set_line_width(max(1.1, px * 0.032))
+        cr.set_source_rgba(rim[0], rim[1], rim[2], 0.94)
+        cr.stroke()
+
+        # Inner fine architectural hairline rule
+        if px >= 30:
+            ins = max(2.4, px * 0.068)
+            _chamfered_rect(cr, pad + ins, pad + ins, box - 2 * ins, box - 2 * ins, max(1.5, cham * 0.62))
+            cr.set_line_width(max(0.7, px * 0.015))
+            cr.set_source_rgba(rim[0], rim[1], rim[2], 0.36)
+            cr.stroke()
+
+            # Top-right accent optical registration triangle
+            cr.set_source_rgba(acc[0], acc[1], acc[2], 0.96)
+            rx = pad + box - ins * 0.65
+            ry = pad + ins * 0.65
+            rt = max(2.8, px * 0.085)
+            cr.move_to(rx - rt, ry)
+            cr.line_to(rx, ry)
+            cr.line_to(rx, ry + rt)
+            cr.close_path()
+            cr.fill()
+        return
+
+    if frame == "blueprint":
+        # Deep drafting plate with fine coordinate grid & four corner square pips (BORDR11 spirit)
+        _rounded_rect(cr, pad, pad, box, box, max(2.0, box * 0.10))
+        cr.set_source_rgba(plate[0], plate[1], plate[2], 0.98)
+        cr.fill_preserve()
+        cr.set_line_width(max(1.0, px * 0.026))
+        cr.set_source_rgba(rim[0], rim[1], rim[2], 0.85)
+        cr.stroke()
+
+        if px >= 28:
+            cr.save()
+            _rounded_rect(cr, pad + 1.0, pad + 1.0, box - 2.0, box - 2.0, max(1.0, box * 0.08))
+            cr.clip()
+            # Subtle technical drafting cross-grid
+            step = box / 4.0
+            cr.set_line_width(max(0.5, px * 0.011))
+            cr.set_source_rgba(colors["ink"][0], colors["ink"][1], colors["ink"][2], 0.13)
+            for k in (1, 2, 3):
+                cr.move_to(pad + k * step, pad)
+                cr.line_to(pad + k * step, pad + box)
+                cr.move_to(pad, pad + k * step)
+                cr.line_to(pad + box, pad + k * step)
+            cr.stroke()
+            cr.restore()
+
+            # Four tiny corner registration squares
+            pip = max(2.0, px * 0.052)
+            ins = max(2.5, px * 0.070)
+            cr.set_source_rgba(rim[0], rim[1], rim[2], 0.82)
+            for px0, py0 in (
+                (pad + ins, pad + ins),
+                (pad + box - ins - pip, pad + ins),
+                (pad + ins, pad + box - ins - pip),
+                (pad + box - ins - pip, pad + box - ins - pip),
+            ):
+                cr.rectangle(px0, py0, pip, pip)
+            cr.fill()
+        return
+
+    # Default: chamfer_dark (Obsidian '87)
+    _chamfered_rect(cr, pad, pad, box, box, cham)
+    cr.set_source_rgba(plate[0], plate[1], plate[2], 0.99)
+    cr.fill_preserve()
+    cr.set_line_width(max(1.1, px * 0.030))
+    cr.set_source_rgba(rim[0], rim[1], rim[2], 0.78)
+    cr.stroke()
+
+    # Subtle top-half specular matte lift + recessed architectural inner rule
+    if px >= 28:
+        ins = max(2.4, px * 0.068)
+        _chamfered_rect(cr, pad + ins, pad + ins, box - 2 * ins, box - 2 * ins, max(1.4, cham * 0.62))
+        cr.set_line_width(max(0.65, px * 0.014))
+        cr.set_source_rgba(colors["ink"][0], colors["ink"][1], colors["ink"][2], 0.16)
+        cr.stroke()
+
+        # Subtle bottom-center registration bar in accent
+        bar_w = box * 0.24
+        bar_h = max(1.4, px * 0.032)
+        cr.set_source_rgba(acc[0], acc[1], acc[2], 0.88)
+        cr.rectangle((px - bar_w) * 0.5, pad + box - bar_h * 0.5, bar_w, bar_h)
+        cr.fill()
+
+
+# ---------------------------------------------------------------------------
+# 1987 Technical Presentation Instrument Glyphs (24 Clean-Room Icons)
+# ---------------------------------------------------------------------------
+
+def _draw_presentation_glyph(
+    cr: cairo.Context,
+    app_id: str,
+    s: float,
+    colors: Mapping[str, tuple[float, float, float]],
+    *,
+    wireframe: bool = False,
+    transparent_cutouts: bool = False,
+) -> None:
+    """Draw one of 24 distinct 1987 technical instrument silhouettes inside [0, s]^2."""
+    cr.save()
+    cr.set_line_cap(cairo.LINE_CAP_SQUARE)
+    cr.set_line_join(cairo.LINE_JOIN_MITER)
+
+    ink = colors["ink"]
+    cut = colors["cutout"]
+    mid = colors["mid"]
+    acc = colors["accent"]
+
+    lw = max(1.2, s * 0.042)
+    thin = max(0.75, s * 0.022)
+    p = s * 0.18
+    w = s - 2.0 * p
+    cx = s * 0.5
+    cy = s * 0.5
+
+    def _fill_or_stroke(col: tuple[float, float, float] = ink) -> None:
+        cr.set_source_rgb(*col)
+        if wireframe:
+            cr.set_line_width(lw)
+            cr.stroke()
+        else:
+            cr.fill()
+
+    def _cutout_fill() -> None:
+        if transparent_cutouts:
+            cr.save()
+            cr.set_operator(cairo.OPERATOR_CLEAR)
+            cr.fill()
+            cr.restore()
+        else:
+            cr.set_source_rgb(*cut)
+            cr.fill()
+
+    def _cutout_stroke(width: float) -> None:
+        if transparent_cutouts:
+            cr.save()
+            cr.set_operator(cairo.OPERATOR_CLEAR)
+            cr.set_line_width(width)
+            cr.stroke()
+            cr.restore()
+        else:
+            cr.set_source_rgb(*cut)
+            cr.set_line_width(width)
+            cr.stroke()
+
+    if app_id == "live":
+        # Framed oscilloscope chart breaking right edge (CHART1 architectural spirit)
+        fx, fy, fw, fh = p, p + w * 0.14, w * 0.90, w * 0.72
+        cr.set_source_rgb(*ink)
+        cr.set_line_width(max(1.5, s * 0.056))
+        cr.rectangle(fx, fy, fw, fh)
+        cr.stroke()
+        # Subtle baseline rule
+        cr.set_line_width(thin)
+        cr.set_source_rgba(mid[0], mid[1], mid[2], 0.55)
+        cr.move_to(fx + fw * 0.08, fy + fh * 0.74)
+        cr.line_to(fx + fw * 0.92, fy + fh * 0.74)
+        cr.stroke()
+        # Bold live trace polyline rising cleanly past right edge
+        pts = (
+            (fx + fw * 0.06, fy + fh * 0.88),
+            (fx + fw * 0.34, fy + fh * 0.30),
+            (fx + fw * 0.50, fy + fh * 0.64),
+            (fx + fw * 0.74, fy + fh * 0.22),
+            (fx + fw * 0.84, fy + fh * 0.44),
+            (p + w * 1.02, fy + fh * 0.14),
+        )
+        cr.set_line_cap(cairo.LINE_CAP_ROUND)
+        cr.set_line_join(cairo.LINE_JOIN_ROUND)
+        cr.set_source_rgb(*acc)
+        cr.set_line_width(max(1.5, s * 0.054))
+        cr.move_to(*pts[0])
+        for px0, py0 in pts[1:]:
+            cr.line_to(px0, py0)
+        cr.stroke()
+
+    elif app_id == "dashboard":
+        # Heavy black-bezel analytical grid chart (CHART2 architectural spirit)
+        fx, fy, fw, fh = p, p + w * 0.10, w, w * 0.80
+        border = max(2.0, w * 0.11)
+        cr.rectangle(fx, fy, fw, fh)
+        _fill_or_stroke(ink)
+        ix, iy, iw, ih = fx + border, fy + border, fw - 2 * border, fh - 2 * border
+        if not wireframe:
+            cr.rectangle(ix, iy, iw, ih)
+            _cutout_fill()
+        # Hairline chart grid
+        cr.set_source_rgba(mid[0], mid[1], mid[2], 0.65)
+        cr.set_line_width(max(0.6, s * 0.014))
+        for k in range(1, 5):
+            gx = ix + iw * (k / 5.0)
+            cr.move_to(gx, iy)
+            cr.line_to(gx, iy + ih)
+        for k in range(1, 4):
+            gy = iy + ih * (k / 4.0)
+            cr.move_to(ix, gy)
+            cr.line_to(ix + iw, gy)
+        cr.stroke()
+        # Ascending multi-step metric curve
+        cr.set_source_rgb(*acc)
+        cr.set_line_width(max(1.3, s * 0.044))
+        cr.set_line_cap(cairo.LINE_CAP_ROUND)
+        cr.set_line_join(cairo.LINE_JOIN_ROUND)
+        pts = (
+            (ix + iw * 0.05, iy + ih * 0.85),
+            (ix + iw * 0.25, iy + ih * 0.62),
+            (ix + iw * 0.42, iy + ih * 0.72),
+            (ix + iw * 0.62, iy + ih * 0.34),
+            (ix + iw * 0.78, iy + ih * 0.46),
+            (ix + iw * 0.96, iy + ih * 0.14),
+        )
+        cr.move_to(*pts[0])
+        for px0, py0 in pts[1:]:
+            cr.line_to(px0, py0)
+        cr.stroke()
+
+    elif app_id == "graphs":
+        # 1987 4-Quadrant Graph Gallery Plate (Bar + Pie + Line + Scatter)
+        cr.set_source_rgb(*ink)
+        cr.set_line_width(max(1.4, s * 0.044))
+        cr.rectangle(p, p, w, w)
+        cr.stroke()
+        # Internal quadrant crosshairs
+        cr.set_source_rgba(mid[0], mid[1], mid[2], 0.70)
+        cr.set_line_width(thin)
+        cr.move_to(cx, p)
+        cr.line_to(cx, p + w)
+        cr.move_to(p, cy)
+        cr.line_to(p + w, cy)
+        cr.stroke()
+
+        # Q1 (Top-Left): 3 vertical columns
+        q = w * 0.5
+        for bi, hf in enumerate((0.46, 0.76, 0.58)):
+            bx = p + q * (0.16 + bi * 0.25)
+            bh = q * hf * 0.76
+            cr.rectangle(bx, p + q * 0.88 - bh, q * 0.18, bh)
+            _fill_or_stroke(acc if bi == 1 else ink)
+
+        # Q2 (Top-Right): Pie chart with accent wedge
+        pcx, pcy, pr = cx + q * 0.50, p + q * 0.50, q * 0.34
+        cr.move_to(pcx, pcy)
+        cr.arc(pcx, pcy, pr, -math.pi * 0.5, math.pi * 0.25)
+        cr.close_path()
+        _fill_or_stroke(acc)
+        cr.set_source_rgb(*ink)
+        cr.set_line_width(max(1.1, s * 0.032))
+        cr.arc(pcx, pcy, pr, math.pi * 0.25, 1.5 * math.pi)
+        cr.line_to(pcx, pcy)
+        cr.close_path()
+        cr.stroke()
+
+        # Q3 (Bottom-Left): Multi-point ascending line
+        cr.set_source_rgb(*ink)
+        cr.set_line_width(max(1.2, s * 0.036))
+        cr.set_line_cap(cairo.LINE_CAP_ROUND)
+        cr.set_line_join(cairo.LINE_JOIN_ROUND)
+        lpts = (
+            (p + q * 0.14, cy + q * 0.80),
+            (p + q * 0.42, cy + q * 0.46),
+            (p + q * 0.64, cy + q * 0.62),
+            (p + q * 0.88, cy + q * 0.22),
+        )
+        cr.move_to(*lpts[0])
+        for lx0, ly0 in lpts[1:]:
+            cr.line_to(lx0, ly0)
+        cr.stroke()
+        cr.arc(lpts[-1][0], lpts[-1][1], max(1.4, s * 0.036), 0, 2 * math.pi)
+        _fill_or_stroke(acc)
+
+        # Q4 (Bottom-Right): Scatter dots + regression rule
+        cr.set_source_rgba(mid[0], mid[1], mid[2], 0.85)
+        cr.set_line_width(thin)
+        cr.move_to(cx + q * 0.14, cy + q * 0.84)
+        cr.line_to(cx + q * 0.86, cy + q * 0.18)
+        cr.stroke()
+        for dx, dy, is_a in ((0.22, 0.72, False), (0.44, 0.56, False), (0.64, 0.36, True), (0.78, 0.24, False), (0.68, 0.66, True)):
+            cr.arc(cx + q * dx, cy + q * dy, max(1.2, s * 0.032), 0, 2 * math.pi)
+            _fill_or_stroke(acc if is_a else ink)
+
+    elif app_id == "wordchart":
+        # 1987 Wordchart Typographic Plate (Header Bar + Ruler Ticks + 2-Col Bullet Rows)
+        cr.set_source_rgb(*ink)
+        cr.set_line_width(max(1.4, s * 0.044))
+        cr.rectangle(p, p, w, w)
+        cr.stroke()
+        # Top Title Header Band
+        cr.rectangle(p + w * 0.08, p + w * 0.09, w * 0.84, w * 0.17)
+        _fill_or_stroke(acc)
+        # Ruler strip with 4 tick marks
+        ry = p + w * 0.34
+        cr.set_source_rgba(mid[0], mid[1], mid[2], 0.85)
+        cr.set_line_width(thin)
+        cr.move_to(p + w * 0.08, ry)
+        cr.line_to(p + w * 0.92, ry)
+        for tf in (0.14, 0.36, 0.56, 0.78):
+            tx = p + w * tf
+            cr.move_to(tx, ry - w * 0.04)
+            cr.line_to(tx, ry + w * 0.04)
+        cr.stroke()
+        # Three 2-column bulleted typographic rows
+        for ri in range(3):
+            row_y = p + w * (0.46 + ri * 0.16)
+            # Small bullet square
+            cr.rectangle(p + w * 0.10, row_y, w * 0.08, w * 0.08)
+            _fill_or_stroke(acc if ri == 1 else ink)
+            # Column 1 bar
+            cr.rectangle(p + w * 0.23, row_y + w * 0.015, w * 0.30, w * 0.055)
+            _fill_or_stroke(ink)
+            # Column 2 decimal-aligned bar
+            cr.rectangle(p + w * 0.62, row_y + w * 0.015, w * 0.26, w * 0.055)
+            _fill_or_stroke(mid if ri != 1 else acc)
+
+    elif app_id == "decks":
+        # 1987 Presentation Deck Stack (3 cascading slide frames + play triangle badge)
+        cr.set_line_width(max(1.3, s * 0.040))
+        # Back slide 3
+        cr.set_source_rgba(mid[0], mid[1], mid[2], 0.72)
+        cr.rectangle(p + w * 0.24, p + w * 0.04, w * 0.70, w * 0.54)
+        cr.stroke()
+        # Middle slide 2
+        cr.set_source_rgba(ink[0], ink[1], ink[2], 0.86)
+        cr.rectangle(p + w * 0.14, p + w * 0.16, w * 0.70, w * 0.54)
+        cr.stroke()
+        # Front active slide 1
+        cr.set_source_rgb(*ink)
+        cr.rectangle(p + w * 0.04, p + w * 0.28, w * 0.72, w * 0.58)
+        cr.stroke()
+        # Top masthead stripe on front slide
+        cr.rectangle(p + w * 0.09, p + w * 0.34, w * 0.62, w * 0.11)
+        _fill_or_stroke(acc)
+        # Mini play / slide-show projection chevron inside front slide
+        cr.move_to(p + w * 0.28, p + w * 0.52)
+        cr.line_to(p + w * 0.28, p + w * 0.78)
+        cr.line_to(p + w * 0.52, p + w * 0.65)
+        cr.close_path()
+        _fill_or_stroke(acc)
+        # Crisp slide-tray registration bar at bottom
+        cr.set_source_rgb(*mid)
+        cr.set_line_width(thin)
+        cr.move_to(p + w * 0.06, p + w * 0.94)
+        cr.line_to(p + w * 0.94, p + w * 0.94)
+        cr.stroke()
+
+    elif app_id == "systat":
+        # 1983 Digital Research SYSTAT / MPMSTAT CRT Process & MX Monitor
+        cr.set_line_width(max(1.4, s * 0.042))
+        cr.set_source_rgb(*ink)
+        cr.rectangle(p + w * 0.05, p + w * 0.08, w * 0.90, w * 0.66)
+        cr.stroke()
+        # 4 activity bars representing PDs, MX_OLLAMA_NP1, VOUT, and Core-0 KVM
+        for bi, frac in enumerate((0.72, 0.45, 0.88, 0.60)):
+            bx = p + w * (0.14 + bi * 0.19)
+            bh = w * 0.40 * frac
+            by = p + w * 0.62 - bh
+            cr.rectangle(bx, by, w * 0.12, bh)
+            _fill_or_stroke(acc if bi in (0, 2) else ink)
+        # 25th-line status strip rule & pedestal stand
+        cr.set_source_rgb(*mid)
+        cr.set_line_width(thin)
+        cr.move_to(p + w * 0.10, p + w * 0.68)
+        cr.line_to(p + w * 0.90, p + w * 0.68)
+        cr.stroke()
+        cr.rectangle(p + w * 0.34, p + w * 0.76, w * 0.32, w * 0.08)
+        _fill_or_stroke(ink)
+        cr.rectangle(p + w * 0.20, p + w * 0.86, w * 0.60, w * 0.07)
+        _fill_or_stroke(mid)
+
+    elif app_id == "optics":
+        # Classic laboratory Microscope silhouette (MICSCOPE architectural spirit)
+        # Flared pedestal base
+        cr.move_to(p + w * 0.08, p + w * 0.96)
+        cr.line_to(p + w * 0.92, p + w * 0.96)
+        cr.line_to(p + w * 0.84, p + w * 0.84)
+        cr.line_to(p + w * 0.16, p + w * 0.84)
+        cr.close_path()
+        _fill_or_stroke(ink)
+
+        # Curved structural C-arm on right side
+        cr.set_source_rgb(*ink)
+        cr.set_line_width(max(2.2, w * 0.14))
+        cr.set_line_cap(cairo.LINE_CAP_ROUND)
+        cr.arc(p + w * 0.44, p + w * 0.56, w * 0.32, -math.pi * 0.46, math.pi * 0.36)
+        cr.stroke()
+
+        # Vertical eyepiece & optical barrel on left-center
+        bx = p + w * 0.29
+        cr.rectangle(bx, p + w * 0.06, w * 0.14, w * 0.44)
+        _fill_or_stroke(ink)
+        # Eyepiece flare cap
+        cr.rectangle(bx - w * 0.04, p + w * 0.02, w * 0.22, w * 0.07)
+        _fill_or_stroke(ink)
+        # Objective turret & glowing accent lens tip
+        cr.move_to(bx + w * 0.02, p + w * 0.50)
+        cr.line_to(bx + w * 0.12, p + w * 0.50)
+        cr.line_to(bx + w * 0.10, p + w * 0.62)
+        cr.line_to(bx + w * 0.04, p + w * 0.62)
+        cr.close_path()
+        _fill_or_stroke(acc)
+
+        # Specimen stage plate
+        cr.rectangle(p + w * 0.14, p + w * 0.68, w * 0.50, w * 0.07)
+        _fill_or_stroke(ink)
+
+        # Focus knob pivot in accent
+        cr.arc(p + w * 0.44, p + w * 0.30, max(1.8, w * 0.075), 0, 2 * math.pi)
+        _fill_or_stroke(acc)
+
+    elif app_id == "automaton":
+        # Hierarchical State-Machine Orgchart Tree (ORGCHRT architectural spirit)
+        # Heavy double-weight root box
+        rw, rh = w * 0.44, w * 0.20
+        rx, ry = cx - rw * 0.5, p + w * 0.04
+        cr.set_source_rgb(*ink)
+        cr.set_line_width(max(1.8, s * 0.055))
+        cr.rectangle(rx, ry, rw, rh)
+        cr.stroke()
+        # Accent inner indicator bar inside root state
+        cr.rectangle(rx + rw * 0.18, ry + rh * 0.34, rw * 0.64, rh * 0.32)
+        _fill_or_stroke(acc)
+
+        # Orthogonal bus trunk & horizontal distributor bar
+        mid_y = p + w * 0.40
+        cr.set_source_rgb(*ink)
+        cr.set_line_width(max(1.2, s * 0.032))
+        cr.move_to(cx, ry + rh)
+        cr.line_to(cx, mid_y)
+        cr.move_to(p + w * 0.16, mid_y)
+        cr.line_to(p + w * 0.84, mid_y)
+        for bx_c in (p + w * 0.16, cx, p + w * 0.84):
+            cr.move_to(bx_c, mid_y)
+            cr.line_to(bx_c, p + w * 0.52)
+        cr.stroke()
+
+        # Three child state boxes (bottom row)
+        cw, ch = w * 0.24, w * 0.18
+        for idx, bx_c in enumerate((p + w * 0.16, cx, p + w * 0.84)):
+            cr.set_source_rgb(*(acc if idx == 1 else ink))
+            cr.set_line_width(max(1.3, s * 0.038))
+            cr.rectangle(bx_c - cw * 0.5, p + w * 0.52, cw, ch)
+            cr.stroke()
+            # Secondary leaf sub-box below each branch
+            cr.set_source_rgba(mid[0], mid[1], mid[2], 0.85)
+            cr.set_line_width(thin)
+            cr.move_to(bx_c, p + w * 0.70)
+            cr.line_to(bx_c, p + w * 0.78)
+            cr.stroke()
+            cr.rectangle(bx_c - cw * 0.42, p + w * 0.78, cw * 0.84, ch * 0.72)
+            cr.stroke()
+
+    elif app_id == "sunburst":
+        # Faceted 8-Point Compass Rose & Telemetry Ring (DIRECTN architectural spirit)
+        r_ring = w * 0.32
+        cr.set_source_rgba(mid[0], mid[1], mid[2], 0.65)
+        cr.set_line_width(thin)
+        cr.arc(cx, cy, r_ring, 0, 2 * math.pi)
+        cr.stroke()
+
+        # 4 diagonal secondary rays
+        r_diag = w * 0.34
+        r_mid = w * 0.09
+        for k in range(4):
+            ang = math.pi * 0.25 + k * math.pi * 0.5
+            tip_x = cx + math.cos(ang) * r_diag
+            tip_y = cy + math.sin(ang) * r_diag
+            a_l = ang - math.pi * 0.25
+            a_r = ang + math.pi * 0.25
+            cr.move_to(cx, cy)
+            cr.line_to(cx + math.cos(a_l) * r_mid, cy + math.sin(a_l) * r_mid)
+            cr.line_to(tip_x, tip_y)
+            cr.line_to(cx + math.cos(a_r) * r_mid, cy + math.sin(a_r) * r_mid)
+            cr.close_path()
+            _fill_or_stroke(mid)
+
+        # 4 primary faceted N/E/S/W compass needles (classic half-filled / half-outlined)
+        r_main = w * 0.50
+        r_base = w * 0.13
+        for k in range(4):
+            ang = -math.pi * 0.5 + k * math.pi * 0.5
+            tip_x = cx + math.cos(ang) * r_main
+            tip_y = cy + math.sin(ang) * r_main
+            left_x = cx + math.cos(ang - math.pi * 0.25) * r_base
+            left_y = cy + math.sin(ang - math.pi * 0.25) * r_base
+            right_x = cx + math.cos(ang + math.pi * 0.25) * r_base
+            right_y = cy + math.sin(ang + math.pi * 0.25) * r_base
+            # Filled right half
+            cr.move_to(cx, cy)
+            cr.line_to(tip_x, tip_y)
+            cr.line_to(right_x, right_y)
+            cr.close_path()
+            _fill_or_stroke(acc if k == 0 else ink)
+            # Outlined left half
+            cr.set_source_rgb(*ink)
+            cr.set_line_width(thin)
+            cr.move_to(cx, cy)
+            cr.line_to(tip_x, tip_y)
+            cr.line_to(left_x, left_y)
+            cr.close_path()
+            cr.stroke()
+
+        cr.arc(cx, cy, max(1.8, w * 0.08), 0, 2 * math.pi)
+        _cutout_fill() if not wireframe else _fill_or_stroke(cut)
+        cr.set_source_rgb(*ink)
+        cr.set_line_width(thin)
+        cr.arc(cx, cy, max(1.8, w * 0.08), 0, 2 * math.pi)
+        cr.stroke()
+
+    elif app_id == "discordance":
+        # Bold 4x4 High-Contrast Checkerboard Matrix with Discordant Accent Cells (CHKRBORD spirit)
+        n = 4
+        cell = w / float(n)
+        for r_i in range(n):
+            for c_i in range(n):
+                x0 = p + c_i * cell
+                y0 = p + r_i * cell
+                if (r_i, c_i) in ((0, 3), (3, 1)):
+                    cr.rectangle(x0, y0, cell, cell)
+                    if wireframe:
+                        cr.set_source_rgba(acc[0], acc[1], acc[2], 0.62)
+                        cr.fill_preserve()
+                        cr.set_source_rgb(*acc)
+                        cr.set_line_width(thin)
+                        cr.stroke()
+                    else:
+                        cr.set_source_rgb(*acc)
+                        cr.fill()
+                elif (r_i + c_i) % 2 == 0:
+                    cr.rectangle(x0, y0, cell, cell)
+                    if wireframe:
+                        cr.set_source_rgba(ink[0], ink[1], ink[2], 0.28)
+                        cr.fill_preserve()
+                        cr.set_source_rgb(*ink)
+                        cr.set_line_width(thin)
+                        cr.stroke()
+                    else:
+                        cr.set_source_rgb(*ink)
+                        cr.fill()
+                else:
+                    cr.set_source_rgba(mid[0], mid[1], mid[2], 0.35)
+                    cr.set_line_width(max(0.6, s * 0.013))
+                    cr.rectangle(x0 + 0.3, y0 + 0.3, cell - 0.6, cell - 0.6)
+                    cr.stroke()
+        # Crisp outer perimeter hairline
+        cr.set_source_rgb(*ink)
+        cr.set_line_width(thin)
+        cr.rectangle(p, p, w, w)
+        cr.stroke()
+
+    elif app_id == "evaluate":
+        # Classical Justice Balance Scales (SCALES architectural spirit)
+        # Stepped pedestal base
+        cr.rectangle(cx - w * 0.26, p + w * 0.88, w * 0.52, w * 0.09)
+        _fill_or_stroke(ink)
+        cr.rectangle(cx - w * 0.16, p + w * 0.80, w * 0.32, w * 0.09)
+        _fill_or_stroke(ink)
+        # Central fluted pillar
+        cr.rectangle(cx - w * 0.045, p + w * 0.16, w * 0.09, w * 0.66)
+        _fill_or_stroke(ink)
+        # Top finial
+        cr.arc(cx, p + w * 0.14, max(1.8, w * 0.07), 0, 2 * math.pi)
+        _fill_or_stroke(acc)
+        # Crossbar beam
+        beam_y = p + w * 0.25
+        cr.set_source_rgb(*ink)
+        cr.set_line_width(max(1.8, w * 0.075))
+        cr.set_line_cap(cairo.LINE_CAP_ROUND)
+        cr.move_to(p + w * 0.12, beam_y)
+        cr.line_to(p + w * 0.88, beam_y)
+        cr.stroke()
+        # Left & right pan suspension cords + semicircular weighing pans
+        for side_x, pan_col in ((p + w * 0.16, ink), (p + w * 0.84, acc)):
+            pan_y = p + w * 0.62
+            cr.set_source_rgb(*mid)
+            cr.set_line_width(thin)
+            cr.move_to(side_x, beam_y)
+            cr.line_to(side_x - w * 0.13, pan_y)
+            cr.move_to(side_x, beam_y)
+            cr.line_to(side_x + w * 0.13, pan_y)
+            cr.stroke()
+            cr.arc(side_x, pan_y, w * 0.14, 0.0, math.pi)
+            cr.close_path()
+            _fill_or_stroke(pan_col)
+
+    elif app_id == "attest":
+        # Bold Cryptographic Vault Keyhole Plate (KEYHOLE architectural spirit)
+        _chamfered_rect(cr, p + w * 0.10, p + w * 0.04, w * 0.80, w * 0.92, w * 0.18)
+        _fill_or_stroke(ink)
+        # Outer machined accent lock collar with breathing space around the keyhole bore
+        cr.set_source_rgb(*acc)
+        cr.set_line_width(max(1.2, w * 0.045))
+        cr.arc(cx, p + w * 0.39, w * 0.21, 0, 2 * math.pi)
+        cr.stroke()
+        # Classic bold keyhole bore & trapezoidal stem
+        if wireframe:
+            cr.set_source_rgb(*acc)
+            cr.set_line_width(lw)
+            cr.arc(cx, p + w * 0.39, w * 0.11, 0, 2 * math.pi)
+            cr.stroke()
+            cr.move_to(cx - w * 0.06, p + w * 0.48)
+            cr.line_to(cx + w * 0.06, p + w * 0.48)
+            cr.line_to(cx + w * 0.11, p + w * 0.79)
+            cr.line_to(cx - w * 0.11, p + w * 0.79)
+            cr.close_path()
+            cr.stroke()
+        else:
+            cr.arc(cx, p + w * 0.39, w * 0.11, 0, 2 * math.pi)
+            _cutout_fill()
+            cr.move_to(cx - w * 0.055, p + w * 0.44)
+            cr.line_to(cx + w * 0.055, p + w * 0.44)
+            cr.line_to(cx + w * 0.115, p + w * 0.79)
+            cr.line_to(cx - w * 0.115, p + w * 0.79)
+            cr.close_path()
+            _cutout_fill()
+
+    elif app_id == "ptq_audit":
+        # Stepped Precision Quantization Ladder (F16 -> Q8 -> Q4 -> Q2) + Safety-Cliff Drop Arrow
+        heights = (0.86, 0.74, 0.56, 0.24)
+        bw = w * 0.18
+        gap = (w - 4.0 * bw) / 3.0
+        for i, hf in enumerate(heights):
+            bx = p + i * (bw + gap)
+            bh = w * hf
+            by = p + w - bh
+            cr.rectangle(bx, by, bw, bh)
+            _fill_or_stroke(acc if i == 3 else ink)
+            # Crisp precision tick lines inside tall bars
+            if not wireframe and i < 3 and s >= 32:
+                cr.move_to(bx + bw * 0.20, by + bh * 0.25)
+                cr.line_to(bx + bw * 0.80, by + bh * 0.25)
+                _cutout_stroke(max(0.6, s * 0.015))
+        # Bold downward cliff-drop arrow above the final quantized rung
+        ax = p + 3.0 * (bw + gap) + bw * 0.5
+        cr.set_source_rgb(*acc)
+        cr.set_line_width(max(1.4, s * 0.044))
+        cr.move_to(ax, p + w * 0.12)
+        cr.line_to(ax, p + w * 0.58)
+        cr.stroke()
+        cr.move_to(ax - w * 0.10, p + w * 0.48)
+        cr.line_to(ax + w * 0.10, p + w * 0.48)
+        cr.line_to(ax, p + w * 0.66)
+        cr.close_path()
+        _fill_or_stroke(acc)
+
+    elif app_id == "browser":
+        # Classic Meridian Globe on Tilted Stand (GLOBE architectural spirit)
+        gx, gy, gr = cx - w * 0.04, cy - w * 0.08, w * 0.34
+        cr.set_source_rgb(*ink)
+        cr.set_line_width(max(1.5, s * 0.044))
+        cr.arc(gx, gy, gr, 0, 2 * math.pi)
+        cr.stroke()
+        # Latitude & meridian arcs
+        cr.set_line_width(thin)
+        cr.move_to(gx - gr, gy)
+        cr.line_to(gx + gr, gy)
+        cr.move_to(gx - gr * 0.82, gy - gr * 0.48)
+        cr.line_to(gx + gr * 0.82, gy - gr * 0.48)
+        cr.move_to(gx - gr * 0.82, gy + gr * 0.48)
+        cr.line_to(gx + gr * 0.82, gy + gr * 0.48)
+        cr.stroke()
+        cr.save()
+        cr.translate(gx, gy)
+        cr.scale(0.48, 1.0)
+        cr.arc(0, 0, gr, 0, 2 * math.pi)
+        cr.restore()
+        cr.stroke()
+        # Meridian half-cradle & pedestal stand in accent
+        cr.set_source_rgb(*acc)
+        cr.set_line_width(max(1.5, s * 0.048))
+        cr.arc(gx, gy, gr * 1.24, -0.45, math.pi * 0.72)
+        cr.stroke()
+        cr.move_to(cx, gy + gr * 1.24)
+        cr.line_to(cx, p + w * 0.94)
+        cr.move_to(cx - w * 0.24, p + w * 0.94)
+        cr.line_to(cx + w * 0.24, p + w * 0.94)
+        cr.stroke()
+
+    elif app_id == "intercept":
+        # Bold 1987 Directional Block Arrows Across an Intercept Gate (ARROW08 spirit)
+        # Central vertical intercept gate bar
+        cr.rectangle(cx - w * 0.055, p + w * 0.04, w * 0.11, w * 0.92)
+        _fill_or_stroke(acc)
+        # Top right-pointing segmented trail arrow (incoming HTTP call)
+        y1 = p + w * 0.28
+        for sx, sw in ((p + w * 0.02, w * 0.08), (p + w * 0.14, w * 0.10), (p + w * 0.28, w * 0.36)):
+            cr.rectangle(sx, y1 - w * 0.075, sw, w * 0.15)
+            _fill_or_stroke(ink)
+        cr.move_to(p + w * 0.62, y1 - w * 0.17)
+        cr.line_to(p + w * 0.98, y1)
+        cr.line_to(p + w * 0.62, y1 + w * 0.17)
+        cr.close_path()
+        _fill_or_stroke(ink)
+        # Bottom left-pointing solid return arrow
+        y2 = p + w * 0.72
+        cr.rectangle(p + w * 0.36, y2 - w * 0.075, w * 0.62, w * 0.15)
+        _fill_or_stroke(ink)
+        cr.move_to(p + w * 0.38, y2 - w * 0.17)
+        cr.line_to(p + w * 0.02, y2)
+        cr.line_to(p + w * 0.38, y2 + w * 0.17)
+        cr.close_path()
+        _fill_or_stroke(ink)
+
+    elif app_id == "evals":
+        # Precision Concentric Target with Diagonal Arrow (TARGET architectural spirit)
+        tx, ty = cx - w * 0.04, cy + w * 0.04
+        for rad, col, width in (
+            (w * 0.42, ink, max(1.5, s * 0.048)),
+            (w * 0.27, ink, max(1.2, s * 0.036)),
+            (w * 0.12, acc, max(1.4, s * 0.042)),
+        ):
+            cr.set_source_rgb(*col)
+            cr.set_line_width(width)
+            cr.arc(tx, ty, rad, 0, 2 * math.pi)
+            cr.stroke()
+        cr.arc(tx, ty, max(1.8, w * 0.06), 0, 2 * math.pi)
+        _fill_or_stroke(acc)
+        # Diagonal arrow piercing bullseye from top-right
+        cr.set_source_rgb(*ink)
+        cr.set_line_width(max(1.5, s * 0.046))
+        cr.set_line_cap(cairo.LINE_CAP_ROUND)
+        cr.move_to(p + w * 0.96, p + w * 0.04)
+        cr.line_to(tx + w * 0.04, ty - w * 0.04)
+        # Fletching feathers at tail
+        cr.move_to(p + w * 0.80, p + w * 0.04)
+        cr.line_to(p + w * 0.90, p + w * 0.10)
+        cr.line_to(p + w * 0.96, p + w * 0.20)
+        cr.stroke()
+
+    elif app_id == "models":
+        # Iconic 1987 Desktop CRT Workstation + Dual-Floppy Chassis + Keyboard (COMPUTER spirit)
+        # CRT monitor housing
+        mx, my, mw, mh = cx - w * 0.30, p + w * 0.02, w * 0.60, w * 0.44
+        _rounded_rect(cr, mx, my, mw, mh, w * 0.05)
+        cr.set_source_rgb(*ink)
+        cr.set_line_width(max(1.4, s * 0.042))
+        cr.stroke()
+        # Dark recessed CRT screen + subtle scanline detail + 3 side control pips
+        cr.rectangle(mx + mw * 0.10, my + mh * 0.14, mw * 0.62, mh * 0.72)
+        _fill_or_stroke(ink)
+        if not wireframe and s >= 32:
+            cr.move_to(mx + mw * 0.18, my + mh * 0.38)
+            cr.line_to(mx + mw * 0.52, my + mh * 0.38)
+            cr.move_to(mx + mw * 0.18, my + mh * 0.56)
+            cr.line_to(mx + mw * 0.62, my + mh * 0.56)
+            _cutout_stroke(max(0.7, s * 0.018))
+        # Accent scan pip on CRT right bezel
+        cr.rectangle(mx + mw * 0.78, my + mh * 0.18, mw * 0.12, mh * 0.18)
+        _fill_or_stroke(acc)
+        for k in range(3):
+            cr.arc(mx + mw * 0.84, my + mh * (0.50 + k * 0.16), max(0.8, w * 0.022), 0, 2 * math.pi)
+            _fill_or_stroke(ink)
+
+        # Horizontal desktop CPU chassis
+        cx0, cy0, cw, ch = p + w * 0.02, p + w * 0.52, w * 0.96, w * 0.25
+        cr.set_source_rgb(*ink)
+        cr.set_line_width(max(1.4, s * 0.042))
+        cr.rectangle(cx0, cy0, cw, ch)
+        cr.stroke()
+        # Cooling louver vents on left
+        cr.set_line_width(max(0.7, s * 0.018))
+        for k in range(5):
+            vx = cx0 + cw * (0.08 + k * 0.055)
+            cr.move_to(vx, cy0 + ch * 0.38)
+            cr.line_to(vx, cy0 + ch * 0.82)
+        cr.stroke()
+        # Twin floppy drive bays on right
+        for d_i in range(2):
+            dx = cx0 + cw * (0.44 + d_i * 0.25)
+            cr.rectangle(dx, cy0 + ch * 0.20, cw * 0.22, ch * 0.60)
+            _fill_or_stroke(ink)
+            if not wireframe:
+                cr.rectangle(dx + cw * 0.03, cy0 + ch * 0.44, cw * 0.16, ch * 0.12)
+                _cutout_fill()
+        # Power indicator LED in accent
+        cr.rectangle(cx0 + cw * 0.07, cy0 + ch * 0.14, cw * 0.08, ch * 0.16)
+        _fill_or_stroke(acc)
+
+        # Angled keyboard trapezoid at bottom
+        cr.move_to(p + w * 0.16, p + w * 0.83)
+        cr.line_to(p + w * 0.84, p + w * 0.83)
+        cr.line_to(p + w * 0.94, p + w * 0.97)
+        cr.line_to(p + w * 0.06, p + w * 0.97)
+        cr.close_path()
+        cr.set_source_rgb(*ink)
+        cr.set_line_width(max(1.2, s * 0.034))
+        cr.stroke()
+
+    elif app_id == "repeater":
+        # Classic 3.5-Inch Floppy Diskette + Replay Loop Arrow (3INCHDSK spirit)
+        # Chamfered top-right corner shell
+        cr.move_to(p + w * 0.08, p + w * 0.04)
+        cr.line_to(p + w * 0.78, p + w * 0.04)
+        cr.line_to(p + w * 0.92, p + w * 0.18)
+        cr.line_to(p + w * 0.92, p + w * 0.96)
+        cr.line_to(p + w * 0.08, p + w * 0.96)
+        cr.close_path()
+        _fill_or_stroke(ink)
+
+        # Sliding shutter window at top
+        cr.rectangle(p + w * 0.24, p + w * 0.04, w * 0.44, w * 0.34)
+        _cutout_fill() if not wireframe else _fill_or_stroke(mid)
+        cr.rectangle(p + w * 0.50, p + w * 0.10, w * 0.11, w * 0.22)
+        _fill_or_stroke(ink)
+
+        # Bottom label card + accent replay loop arrow
+        cr.rectangle(p + w * 0.19, p + w * 0.48, w * 0.62, w * 0.44)
+        _cutout_fill() if not wireframe else _fill_or_stroke(mid)
+        cr.set_source_rgb(*acc)
+        cr.set_line_width(max(1.5, s * 0.046))
+        cr.set_line_cap(cairo.LINE_CAP_ROUND)
+        rr = w * 0.14
+        rcy = p + w * 0.70
+        cr.arc(cx, rcy, rr, 0.35, 2 * math.pi - 0.55)
+        cr.stroke()
+        ax = cx + rr * math.cos(-0.55)
+        ay = rcy + rr * math.sin(-0.55)
+        cr.move_to(ax - w * 0.08, ay - w * 0.02)
+        cr.line_to(ax + w * 0.03, ay + w * 0.02)
+        cr.line_to(ax - w * 0.01, ay + w * 0.11)
+        cr.stroke()
+
+    elif app_id == "fuzzer":
+        # High-Voltage Spark Plug & Electric Probe Burst (SPARKPLG + STAR1 spirit)
+        # Top terminal stud
+        cr.rectangle(cx - w * 0.07, p + w * 0.02, w * 0.14, w * 0.12)
+        _fill_or_stroke(ink)
+        # Ribbed ceramic insulator
+        cr.rectangle(cx - w * 0.15, p + w * 0.14, w * 0.30, w * 0.26)
+        _fill_or_stroke(ink)
+        if not wireframe:
+            for ry in (0.21, 0.29, 0.35):
+                cr.move_to(cx - w * 0.16, p + w * ry)
+                cr.line_to(cx + w * 0.16, p + w * ry)
+            _cutout_stroke(max(0.9, s * 0.024))
+        # Wide hex nut collar
+        cr.rectangle(cx - w * 0.26, p + w * 0.42, w * 0.52, w * 0.14)
+        _fill_or_stroke(ink)
+        # Threaded lower shaft
+        cr.rectangle(cx - w * 0.16, p + w * 0.58, w * 0.32, w * 0.16)
+        _fill_or_stroke(ink)
+        # Electric probe spark burst in accent at tip
+        sy = p + w * 0.86
+        cr.set_source_rgb(*acc)
+        cr.set_line_width(max(1.5, s * 0.048))
+        cr.set_line_cap(cairo.LINE_CAP_ROUND)
+        for ang in (-0.35, 0.35, math.pi - 0.35, math.pi + 0.35, math.pi * 0.5):
+            r0 = w * 0.05
+            r1 = w * 0.22 if abs(ang - math.pi * 0.5) > 0.2 else w * 0.14
+            cr.move_to(cx + math.cos(ang) * r0, sy + math.sin(ang) * r0)
+            cr.line_to(cx + math.cos(ang) * r1, sy + math.sin(ang) * r1)
+        cr.stroke()
+        cr.arc(cx, sy, max(1.8, w * 0.06), 0, 2 * math.pi)
+        _fill_or_stroke(acc)
+
+    elif app_id == "settings":
+        # Bold Classic Double-Ended Mechanic's Wrench (WRENCH architectural spirit)
+        cr.save()
+        cr.translate(cx, cy)
+        cr.rotate(-math.pi * 0.22)
+        # Central shaft
+        cr.rectangle(-w * 0.095, -w * 0.34, w * 0.19, w * 0.68)
+        _fill_or_stroke(ink)
+        # Top and bottom jaw collars with open U-notches
+        for sign in (-1.0, 1.0):
+            jy = sign * w * 0.34
+            cr.arc(0.0, jy, w * 0.21, 0, 2 * math.pi)
+            _fill_or_stroke(ink)
+            # U-notch cutout
+            cr.rectangle(-w * 0.085, jy + (0.0 if sign > 0 else -w * 0.24), w * 0.17, w * 0.24)
+            if not wireframe:
+                _cutout_fill()
+            else:
+                cr.set_source_rgb(*colors["plate"])
+                cr.fill()
+        # Accent recessed channel down shaft
+        cr.rectangle(-w * 0.032, -w * 0.20, w * 0.064, w * 0.40)
+        _fill_or_stroke(acc)
+        cr.restore()
+
+    elif app_id == "settings:dock":
+        # Chamfered Frame (BORDR10 spirit) + Centered 3-Bar GEM Top Bar Mark
+        _chamfered_rect(cr, p + w * 0.04, p + w * 0.08, w * 0.92, w * 0.84, w * 0.12)
+        cr.set_source_rgb(*ink)
+        cr.set_line_width(max(1.5, s * 0.046))
+        cr.stroke()
+        # Top bar divider line
+        cr.set_line_width(thin)
+        cr.move_to(p + w * 0.06, p + w * 0.34)
+        cr.line_to(p + w * 0.94, p + w * 0.34)
+        cr.stroke()
+        # Iconic Blue / Black / Pink 3-bar mark centered on Top Bar
+        bw, bh, bgap = w * 0.075, w * 0.16, w * 0.045
+        bx0 = cx - (3 * bw + 2 * bgap) * 0.5
+        by0 = p + w * 0.13
+        for idx, col in enumerate(((0.23, 0.51, 0.96), ink, (0.93, 0.28, 0.60))):
+            cr.set_source_rgb(*col)
+            cr.rectangle(bx0 + idx * (bw + bgap), by0, bw, bh)
+            cr.fill()
+        # Two tiny Canvas app squares below
+        for ix in (p + w * 0.20, p + w * 0.44):
+            cr.rectangle(ix, p + w * 0.48, w * 0.16, w * 0.16)
+            _fill_or_stroke(mid)
+
+    elif app_id == "settings:layout":
+        # Architectural Split Drafting Frame (BORDR13 spirit)
+        cr.set_source_rgb(*ink)
+        cr.set_line_width(max(1.6, s * 0.048))
+        cr.rectangle(p + w * 0.04, p + w * 0.08, w * 0.92, w * 0.84)
+        cr.stroke()
+        # Vertical pane divider
+        div_x = p + w * 0.44
+        cr.move_to(div_x, p + w * 0.08)
+        cr.line_to(div_x, p + w * 0.92)
+        cr.stroke()
+        # Highlighted right workbench pane + corner pip
+        cr.rectangle(div_x + w * 0.08, p + w * 0.20, w * 0.36, w * 0.60)
+        _fill_or_stroke(acc)
+        # Left CLI lines
+        cr.set_source_rgb(*mid)
+        cr.set_line_width(max(1.1, s * 0.030))
+        for ry in (0.28, 0.44, 0.60):
+            cr.move_to(p + w * 0.14, p + w * ry)
+            cr.line_to(div_x - w * 0.08, p + w * ry)
+        cr.stroke()
+
+    elif app_id == "settings:sessions":
+        # Isometric 2-Drawer Steel Filing Cabinet (FILECAB architectural spirit)
+        # Front cabinet face
+        fx, fy, fw, fh = p + w * 0.12, p + w * 0.18, w * 0.54, w * 0.78
+        cr.set_source_rgb(*ink)
+        cr.set_line_width(max(1.4, s * 0.042))
+        cr.rectangle(fx, fy, fw, fh)
+        cr.stroke()
+        # Top angled roof face
+        cr.move_to(fx, fy)
+        cr.line_to(fx + w * 0.22, p + w * 0.04)
+        cr.line_to(fx + fw + w * 0.22, p + w * 0.04)
+        cr.line_to(fx + fw, fy)
+        cr.close_path()
+        cr.stroke()
+        # Shaded right side face
+        cr.move_to(fx + fw, fy)
+        cr.line_to(fx + fw + w * 0.22, p + w * 0.04)
+        cr.line_to(fx + fw + w * 0.22, p + w * 0.80)
+        cr.line_to(fx + fw, fy + fh)
+        cr.close_path()
+        _fill_or_stroke(ink)
+        # Two drawers (top drawer pulled forward in accent)
+        cr.rectangle(fx + w * 0.06, fy + fh * 0.10, fw - w * 0.12, fh * 0.34)
+        _fill_or_stroke(acc)
+        cr.rectangle(fx + w * 0.16, fy + fh * 0.22, fw * 0.40, fh * 0.07)
+        _cutout_fill() if not wireframe else _fill_or_stroke(ink)
+        cr.set_source_rgb(*ink)
+        cr.set_line_width(thin)
+        cr.rectangle(fx + w * 0.06, fy + fh * 0.54, fw - w * 0.12, fh * 0.34)
+        cr.stroke()
+        cr.rectangle(fx + w * 0.16, fy + fh * 0.68, fw * 0.40, fh * 0.07)
+        _fill_or_stroke(ink)
+
+    elif app_id == "settings:models":
+        # Classic Retro Pushbutton Communications Desk Phone / Modem Relay (TELPHONE spirit)
+        # Handset across top
+        cr.set_source_rgb(*ink)
+        cr.set_line_width(max(2.6, w * 0.14))
+        cr.set_line_cap(cairo.LINE_CAP_ROUND)
+        cr.move_to(p + w * 0.14, p + w * 0.24)
+        cr.curve_to(cx - w * 0.16, p + w * 0.08, cx + w * 0.16, p + w * 0.08, p + w * 0.86, p + w * 0.24)
+        cr.stroke()
+        # Trapezoidal desk body
+        cr.move_to(p + w * 0.22, p + w * 0.38)
+        cr.line_to(p + w * 0.78, p + w * 0.38)
+        cr.line_to(p + w * 0.90, p + w * 0.92)
+        cr.line_to(p + w * 0.10, p + w * 0.92)
+        cr.close_path()
+        _fill_or_stroke(ink)
+        # 3x3 pushbutton dial keypad cutout
+        for r_i in range(3):
+            for c_i in range(3):
+                kx = cx - w * 0.17 + c_i * (w * 0.13)
+                ky = p + w * 0.48 + r_i * (w * 0.12)
+                cr.rectangle(kx, ky, w * 0.08, w * 0.07)
+                if r_i == 1 and c_i == 1:
+                    cr.set_source_rgb(*acc)
+                    cr.fill()
+                elif wireframe:
+                    cr.set_source_rgb(*ink)
+                    cr.fill()
+                else:
+                    _cutout_fill()
+
+    elif app_id == "settings:safety":
+        # Classical Courthouse Pediment & Columns (COURTHSE architectural spirit = Constitutional Guardrails)
+        # Triangular pediment roof
+        cr.move_to(cx, p + w * 0.06)
+        cr.line_to(p + w * 0.94, p + w * 0.32)
+        cr.line_to(p + w * 0.06, p + w * 0.32)
+        cr.close_path()
+        _fill_or_stroke(ink)
+        # Accent emblem dot in pediment
+        cr.arc(cx, p + w * 0.22, max(1.6, w * 0.05), 0, 2 * math.pi)
+        _fill_or_stroke(acc)
+        # Four classical vertical columns
+        for c_i in range(4):
+            col_x = p + w * (0.14 + c_i * 0.215)
+            cr.rectangle(col_x, p + w * 0.36, w * 0.09, w * 0.44)
+            _fill_or_stroke(ink)
+        # Center sanctuary accent seal
+        cr.rectangle(cx - w * 0.075, p + w * 0.50, w * 0.15, w * 0.30)
+        _fill_or_stroke(acc)
+        # Stepped stone base
+        cr.rectangle(p + w * 0.08, p + w * 0.80, w * 0.84, w * 0.07)
+        _fill_or_stroke(ink)
+        cr.rectangle(p + w * 0.02, p + w * 0.88, w * 0.96, w * 0.08)
+        _fill_or_stroke(ink)
+
+    elif app_id == "settings:terminal":
+        # Chunky 1987 CRT Terminal Monitor with Crisp `>_` Prompt
+        _rounded_rect(cr, p + w * 0.04, p + w * 0.08, w * 0.92, w * 0.74, w * 0.08)
+        _fill_or_stroke(ink)
+        cr.rectangle(p + w * 0.14, p + w * 0.18, w * 0.72, w * 0.54)
+        if not wireframe:
+            _cutout_fill()
+        else:
+            cr.set_source_rgb(*colors["plate"])
+            cr.fill()
+        # Prompt chevron `>` and underscore `_`
+        cr.set_source_rgb(*acc)
+        cr.set_line_width(max(1.5, s * 0.048))
+        cr.set_line_cap(cairo.LINE_CAP_ROUND)
+        cr.set_line_join(cairo.LINE_JOIN_ROUND)
+        cr.move_to(p + w * 0.24, p + w * 0.34)
+        cr.line_to(p + w * 0.42, p + w * 0.45)
+        cr.line_to(p + w * 0.24, p + w * 0.56)
+        cr.move_to(p + w * 0.50, p + w * 0.56)
+        cr.line_to(p + w * 0.72, p + w * 0.56)
+        cr.stroke()
+        # Monitor stand neck & base
+        cr.rectangle(cx - w * 0.12, p + w * 0.82, w * 0.24, w * 0.07)
+        _fill_or_stroke(ink)
+        cr.rectangle(cx - w * 0.28, p + w * 0.89, w * 0.56, w * 0.07)
+        _fill_or_stroke(ink)
+
+    elif app_id == "action:popout":
+        # Notched Window Frame + Bold Solid 1987 Breakout Block Arrow (ARROW07 spirit)
+        cr.set_source_rgb(*ink)
+        cr.set_line_width(max(1.6, s * 0.048))
+        cr.rectangle(p + w * 0.04, p + w * 0.26, w * 0.66, w * 0.68)
+        cr.stroke()
+        # Solid diagonal breakout arrow leaping out top-right
+        cr.set_source_rgb(*acc)
+        cr.set_line_width(max(2.0, s * 0.064))
+        cr.set_line_cap(cairo.LINE_CAP_SQUARE)
+        cr.move_to(p + w * 0.38, p + w * 0.60)
+        cr.line_to(p + w * 0.84, p + w * 0.14)
+        cr.stroke()
+        cr.move_to(p + w * 0.58, p + w * 0.06)
+        cr.line_to(p + w * 0.96, p + w * 0.04)
+        cr.line_to(p + w * 0.94, p + w * 0.42)
+        cr.close_path()
+        _fill_or_stroke(acc)
+
+    else:
+        # action:gemz_os - Perspective Horizon Grid (GRID_P spirit) + 3-Bar GEM Monolith
+        hy = p + w * 0.58
+        cr.set_source_rgba(mid[0], mid[1], mid[2], 0.72)
+        cr.set_line_width(max(0.7, s * 0.018))
+        # Horizon line + 3 perspective depth horizontals
+        for frac in (0.58, 0.70, 0.83, 0.96):
+            cr.move_to(p + w * 0.02, p + w * frac)
+            cr.line_to(p + w * 0.98, p + w * frac)
+        # Vanishing-point perspective rays
+        for k in range(5):
+            bx = p + w * (0.04 + k * 0.23)
+            tx = cx + (bx - cx) * 0.30
+            cr.move_to(tx, hy)
+            cr.line_to(bx, p + w * 0.96)
+        cr.stroke()
+        # Iconic 3-bar GEM Monolith rising above the horizon
+        bw, bh, bgap = w * 0.14, w * 0.46, w * 0.08
+        bx0 = cx - (3 * bw + 2 * bgap) * 0.5
+        by0 = p + w * 0.08
+        for idx, col in enumerate(((0.23, 0.51, 0.96), ink, (0.93, 0.28, 0.60))):
+            cr.set_source_rgb(*col)
+            cr.rectangle(bx0 + idx * (bw + bgap), by0, bw, bh)
+            cr.fill()
+
+    cr.restore()
+
+
+# ---------------------------------------------------------------------------
+# Classic Minimal Optical Glyphs (`gem_optical` pack)
+# ---------------------------------------------------------------------------
+
+def _draw_optical_glyph(
+    cr: cairo.Context,
+    app_id: str,
+    s: float,
+    fg: tuple[float, float, float],
+    rim: tuple[float, float, float],
+) -> None:
+    """Draw the sleek minimalist geometric glyph for the ``gem_optical`` look."""
+    cr.save()
+    cr.set_line_cap(cairo.LINE_CAP_ROUND)
+    cr.set_line_join(cairo.LINE_JOIN_ROUND)
+    lw = max(1.5, s * 0.060)
+    cr.set_line_width(lw)
+    cr.set_source_rgb(*fg)
+
+    cx, cy = s * 0.5, s * 0.5
+    p = s * 0.24
+    w = s - 2 * p
+
+    if app_id == "live":
+        pts = [
+            (p, cy + w * 0.08),
+            (p + w * 0.22, cy + w * 0.08),
+            (p + w * 0.36, cy - w * 0.32),
+            (p + w * 0.54, cy + w * 0.32),
+            (p + w * 0.72, cy - w * 0.14),
+            (p + w, cy - w * 0.14),
+        ]
+        cr.move_to(*pts[0])
+        for x, y in pts[1:]:
+            cr.line_to(x, y)
+        cr.stroke()
+    elif app_id == "dashboard":
+        g = w * 0.12
+        bw = (w - g) * 0.5
+        for rx, ry, rh in (
+            (p, p, bw * 0.9),
+            (p + bw + g, p, bw * 1.15),
+            (p, p + bw * 0.9 + g, bw * 1.1),
+            (p + bw + g, p + bw * 1.15 + g, bw * 0.85),
+        ):
+            _rounded_rect(cr, rx, ry, bw, max(2.0, rh), s * 0.05)
+            cr.stroke()
+    elif app_id == "graphs":
+        # Optical Line+Bar combo glyph
+        bw = w * 0.20
+        gap = (w - 3 * bw) * 0.5
+        for i, hf in enumerate((0.46, 0.72, 0.56)):
+            bx = p + i * (bw + gap)
+            bh = w * hf
+            cr.set_source_rgb(*fg)
+            _rounded_rect(cr, bx, p + w - bh, bw, bh, bw * 0.25)
+            cr.fill()
+        cr.set_source_rgb(*rim)
+        pts = ((p + bw * 0.5, p + w * 0.34), (cx, p + w * 0.12), (p + w - bw * 0.5, p + w * 0.24))
+        cr.move_to(*pts[0])
+        for gx, gy in pts[1:]:
+            cr.line_to(gx, gy)
+        cr.stroke()
+        for gx, gy in pts:
+            cr.arc(gx, gy, lw * 0.75, 0, 2 * math.pi)
+            cr.fill()
+    elif app_id == "wordchart":
+        # Optical Wordchart header band + 2-column typographic lines
+        cr.set_source_rgb(*rim)
+        _rounded_rect(cr, p, p + w * 0.04, w, w * 0.20, s * 0.04)
+        cr.fill()
+        for ri in range(3):
+            ry = p + w * (0.36 + ri * 0.21)
+            cr.set_source_rgb(*(rim if ri == 1 else fg))
+            cr.arc(p + w * 0.09, ry + w * 0.05, w * 0.055, 0, 2 * math.pi)
+            cr.fill()
+            cr.set_source_rgb(*fg)
+            _rounded_rect(cr, p + w * 0.21, ry, w * 0.36, w * 0.10, s * 0.025)
+            cr.fill()
+            cr.set_source_rgb(*(rim if ri == 1 else fg))
+            _rounded_rect(cr, p + w * 0.66, ry, w * 0.32, w * 0.10, s * 0.025)
+            cr.fill()
+    elif app_id == "decks":
+        # Optical cascading slide deck frames + accent play triangle
+        cr.set_source_rgba(fg[0], fg[1], fg[2], 0.45)
+        _rounded_rect(cr, p + w * 0.22, p + w * 0.04, w * 0.72, w * 0.56, s * 0.05)
+        cr.stroke()
+        cr.set_source_rgb(*fg)
+        _rounded_rect(cr, p + w * 0.06, p + w * 0.26, w * 0.74, w * 0.60, s * 0.05)
+        cr.stroke()
+        cr.set_source_rgb(*rim)
+        cr.move_to(p + w * 0.30, p + w * 0.42)
+        cr.line_to(p + w * 0.30, p + w * 0.70)
+        cr.line_to(p + w * 0.56, p + w * 0.56)
+        cr.close_path()
+        cr.fill()
+    elif app_id == "systat":
+        # Optical SYSTAT CRT telemetry frame with dual-tone process/MX bars
+        cr.set_source_rgb(*fg)
+        _rounded_rect(cr, p + w * 0.05, p + w * 0.10, w * 0.90, w * 0.64, s * 0.06)
+        cr.stroke()
+        for bi, frac in enumerate((0.75, 0.48, 0.90, 0.62)):
+            bx = p + w * (0.15 + bi * 0.19)
+            bh = w * 0.38 * frac
+            by = p + w * 0.62 - bh
+            cr.set_source_rgb(*(rim if bi in (0, 2) else fg))
+            _rounded_rect(cr, bx, by, w * 0.12, bh, s * 0.02)
+            cr.fill()
+        cr.set_source_rgb(*fg)
+        _rounded_rect(cr, p + w * 0.24, p + w * 0.82, w * 0.52, w * 0.09, s * 0.03)
+        cr.fill()
+    elif app_id == "optics":
+        bar_h = w * 0.17
+        for i, frac in enumerate((0.96, 0.62, 0.34)):
+            by = p + i * (w * 0.35) + w * 0.06
+            cr.set_source_rgb(*(rim if i == 0 else fg))
+            _rounded_rect(cr, p, by, w * frac, bar_h, bar_h * 0.45)
+            cr.fill()
+    elif app_id == "automaton":
+        r = w * 0.14
+        nodes = ((p + r, cy + w * 0.16), (cx, p + r * 1.2), (p + w - r, cy + w * 0.16))
+        cr.move_to(nodes[0][0] + r * 0.7, nodes[0][1] - r * 0.7)
+        cr.line_to(nodes[1][0] - r * 0.7, nodes[1][1] + r * 0.7)
+        cr.move_to(nodes[1][0] + r * 0.7, nodes[1][1] + r * 0.7)
+        cr.line_to(nodes[2][0] - r * 0.7, nodes[2][1] - r * 0.7)
+        cr.stroke()
+        for idx, (nx, ny) in enumerate(nodes):
+            cr.arc(nx, ny, r, 0, 2 * math.pi)
+            if idx == 1:
+                cr.set_source_rgb(*rim)
+                cr.fill()
+                cr.set_source_rgb(*fg)
+            else:
+                cr.stroke()
+    elif app_id == "sunburst":
+        for r, a0, a1, col in (
+            (w * 0.44, 0.2, 2.3, fg),
+            (w * 0.44, 2.7, 5.6, rim),
+            (w * 0.25, 0.0, 2 * math.pi, fg),
+        ):
+            cr.set_source_rgb(*col)
+            cr.arc(cx, cy, r, a0, a1)
+            cr.stroke()
+        cr.arc(cx, cy, w * 0.08, 0, 2 * math.pi)
+        cr.fill()
+    elif app_id == "discordance":
+        g = w * 0.10
+        cell = (w - 2 * g) / 3.0
+        for row_i in range(3):
+            for col_i in range(3):
+                rx = p + col_i * (cell + g)
+                ry = p + row_i * (cell + g)
+                _rounded_rect(cr, rx, ry, cell, cell, cell * 0.22)
+                if row_i == col_i:
+                    cr.set_source_rgb(*fg)
+                    cr.fill()
+                elif (row_i, col_i) in ((0, 2), (2, 1)):
+                    cr.set_source_rgb(*rim)
+                    cr.fill()
+                else:
+                    cr.set_source_rgb(*fg)
+                    cr.stroke()
+    elif app_id == "evaluate":
+        cr.arc(cx, cy, w * 0.44, 0, 2 * math.pi)
+        cr.stroke()
+        cr.move_to(cx - w * 0.20, cy + w * 0.02)
+        cr.line_to(cx - w * 0.04, cy + w * 0.18)
+        cr.line_to(cx + w * 0.24, cy - w * 0.16)
+        cr.stroke()
+    elif app_id in ("attest", "settings:safety"):
+        cr.move_to(cx, p)
+        cr.line_to(p + w * 0.90, p + w * 0.22)
+        cr.line_to(p + w * 0.82, p + w * 0.64)
+        cr.line_to(cx, p + w)
+        cr.line_to(p + w * 0.18, p + w * 0.64)
+        cr.line_to(p + w * 0.10, p + w * 0.22)
+        cr.close_path()
+        cr.stroke()
+        cr.move_to(cx - w * 0.16, cy + w * 0.02)
+        cr.line_to(cx - w * 0.03, cy + w * 0.15)
+        cr.line_to(cx + w * 0.20, cy - w * 0.12)
+        cr.stroke()
+    elif app_id == "ptq_audit":
+        heights = (0.92, 0.72, 0.48, 0.24)
+        bw = w * 0.18
+        gap = (w - 4 * bw) / 3.0
+        for i, h_frac in enumerate(heights):
+            bx = p + i * (bw + gap)
+            bh = w * h_frac
+            cr.set_source_rgb(*(rim if i == 3 else fg))
+            _rounded_rect(cr, bx, p + w - bh, bw, bh, bw * 0.30)
+            cr.fill()
+    elif app_id == "browser":
+        r = w * 0.45
+        cr.arc(cx, cy, r, 0, 2 * math.pi)
+        cr.stroke()
+        cr.move_to(cx - r, cy)
+        cr.line_to(cx + r, cy)
+        cr.stroke()
+        cr.save()
+        cr.translate(cx, cy)
+        cr.scale(0.50, 1.0)
+        cr.arc(0, 0, r, 0, 2 * math.pi)
+        cr.restore()
+        cr.stroke()
+    elif app_id == "intercept":
+        bw = w * 0.22
+        _rounded_rect(cr, cx - bw - w * 0.10, p + w * 0.10, bw, w * 0.80, bw * 0.35)
+        cr.fill()
+        cr.set_source_rgb(*rim)
+        _rounded_rect(cr, cx + w * 0.10, p + w * 0.10, bw, w * 0.80, bw * 0.35)
+        cr.fill()
+    elif app_id == "evals":
+        cr.arc(cx, cy, w * 0.42, 0, 2 * math.pi)
+        cr.stroke()
+        cr.arc(cx, cy, w * 0.18, 0, 2 * math.pi)
+        cr.stroke()
+        cr.arc(cx, cy, w * 0.06, 0, 2 * math.pi)
+        cr.fill()
+    elif app_id == "models":
+        rh = w * 0.22
+        for i in range(3):
+            ry = p + i * (w * 0.36) + w * 0.04
+            _rounded_rect(cr, p, ry, w, rh, rh * 0.35)
+            cr.stroke()
+            cr.arc(p + w * 0.18, ry + rh * 0.5, lw * 0.65, 0, 2 * math.pi)
+            cr.fill()
+    elif app_id == "repeater":
+        r = w * 0.38
+        cr.arc(cx, cy, r, 0.45, 2 * math.pi - 0.55)
+        cr.stroke()
+        ax = cx + r * math.cos(-0.55)
+        ay = cy + r * math.sin(-0.55)
+        cr.move_to(ax - w * 0.16, ay - w * 0.06)
+        cr.line_to(ax + w * 0.04, ay + w * 0.04)
+        cr.line_to(ax - w * 0.04, ay + w * 0.20)
+        cr.stroke()
+    elif app_id == "fuzzer":
+        cr.move_to(cx + w * 0.08, p)
+        cr.line_to(cx - w * 0.26, cy + w * 0.04)
+        cr.line_to(cx + w * 0.02, cy + w * 0.04)
+        cr.line_to(cx - w * 0.10, p + w)
+        cr.line_to(cx + w * 0.26, cy - w * 0.06)
+        cr.line_to(cx - w * 0.02, cy - w * 0.06)
+        cr.close_path()
+        cr.fill()
+    elif app_id == "settings":
+        r_out, r_in = w * 0.42, w * 0.20
+        cr.arc(cx, cy, r_in, 0, 2 * math.pi)
+        cr.stroke()
+        cr.arc(cx, cy, w * 0.32, 0, 2 * math.pi)
+        cr.stroke()
+        for k in range(8):
+            ang = k * (math.pi / 4.0)
+            cr.move_to(cx + math.cos(ang) * (w * 0.30), cy + math.sin(ang) * (w * 0.30))
+            cr.line_to(cx + math.cos(ang) * r_out, cy + math.sin(ang) * r_out)
+        cr.stroke()
+    elif app_id == "settings:dock":
+        _rounded_rect(cr, p, p + w * 0.04, w, w * 0.90, s * 0.08)
+        cr.stroke()
+        _rounded_rect(cr, p + w * 0.10, p + w * 0.14, w * 0.80, w * 0.16, w * 0.06)
+        cr.fill()
+    elif app_id == "settings:layout":
+        _rounded_rect(cr, p, p + w * 0.05, w, w * 0.90, s * 0.08)
+        cr.stroke()
+        cr.move_to(p + w * 0.42, p + w * 0.05)
+        cr.line_to(p + w * 0.42, p + w * 0.95)
+        cr.stroke()
+    elif app_id == "settings:sessions":
+        for i, frac in enumerate((0.92, 0.74, 0.84)):
+            ly = p + w * (0.20 + i * 0.30)
+            cr.move_to(p + w * 0.06, ly)
+            cr.line_to(p + w * frac, ly)
+        cr.stroke()
+    elif app_id == "settings:models":
+        cr.move_to(p, cy - w * 0.16)
+        cr.line_to(p + w, cy - w * 0.16)
+        cr.move_to(p + w * 0.76, cy - w * 0.34)
+        cr.line_to(p + w, cy - w * 0.16)
+        cr.line_to(p + w * 0.76, cy + w * 0.02)
+        cr.move_to(p + w, cy + w * 0.18)
+        cr.line_to(p, cy + w * 0.18)
+        cr.move_to(p + w * 0.24, cy)
+        cr.line_to(p, cy + w * 0.18)
+        cr.line_to(p + w * 0.24, cy + w * 0.36)
+        cr.stroke()
+    elif app_id == "settings:terminal":
+        cr.move_to(p + w * 0.08, cy - w * 0.22)
+        cr.line_to(p + w * 0.44, cy)
+        cr.line_to(p + w * 0.08, cy + w * 0.22)
+        cr.move_to(p + w * 0.54, cy + w * 0.22)
+        cr.line_to(p + w * 0.92, cy + w * 0.22)
+        cr.stroke()
+    elif app_id == "action:popout":
+        _rounded_rect(cr, p, p + w * 0.24, w * 0.68, w * 0.68, s * 0.06)
+        cr.stroke()
+        cr.move_to(cx, cy)
+        cr.line_to(p + w * 0.94, p + w * 0.06)
+        cr.move_to(p + w * 0.62, p + w * 0.06)
+        cr.line_to(p + w * 0.94, p + w * 0.06)
+        cr.line_to(p + w * 0.94, p + w * 0.38)
+        cr.stroke()
+    else:
+        cr.move_to(cx, p)
+        cr.line_to(p + w, cy)
+        cr.line_to(cx, p + w)
+        cr.line_to(p, cy)
+        cr.close_path()
+        cr.stroke()
+
+    cr.restore()
+
+
+# ---------------------------------------------------------------------------
+# Custom Local User Image Loader (Safe Squircle/Chamfer Mask + Fallback)
+# ---------------------------------------------------------------------------
+
+def _render_custom_image_into_context(
+    cr: cairo.Context,
+    image_path: str,
+    px: int,
+    sc: int,
+    pack_id: str,
+    accent: str,
+) -> bool:
+    """Load a local user image file and mask it cleanly into the active plate frame."""
+    p = Path(image_path).expanduser()
+    if not p.is_file():
+        return False
+
+    target_px = max(16, int(px) * max(1, int(sc)))
+    loaded_surf: cairo.ImageSurface | None = None
+
+    try:
+        import gi
+
+        gi.require_version("Gdk", "3.0")
+        gi.require_version("GdkPixbuf", "2.0")
+        from gi.repository import Gdk, GdkPixbuf
+
+        pb = GdkPixbuf.Pixbuf.new_from_file(str(p))
+        if pb is not None:
+            pw, ph = pb.get_width(), pb.get_height()
+            side = min(pw, ph)
+            if side > 0:
+                crop = pb.new_subpixbuf((pw - side) // 2, (ph - side) // 2, side, side)
+                scaled = crop.scale_simple(target_px, target_px, GdkPixbuf.InterpType.BILINEAR)
+                if scaled is not None:
+                    tmp = cairo.ImageSurface(cairo.FORMAT_ARGB32, target_px, target_px)
+                    tcr = cairo.Context(tmp)
+                    Gdk.cairo_set_source_pixbuf(tcr, scaled, 0.0, 0.0)
+                    tcr.paint()
+                    loaded_surf = tmp
+    except Exception:
+        loaded_surf = None
+
+    if loaded_surf is None:
+        try:
+            from PIL import Image, ImageOps
+
+            im = ImageOps.exif_transpose(Image.open(str(p))).convert("RGBA")
+            side = min(im.width, im.height)
+            left = (im.width - side) // 2
+            top = (im.height - side) // 2
+            im = im.crop((left, top, left + side, top + side)).resize(
+                (target_px, target_px),
+                Image.Resampling.LANCZOS,
+            )
+            # Convert RGBA -> Cairo premultiplied BGRA
+            r, g, b, a = im.split()
+            bgra = Image.merge("RGBA", (b, g, r, a)).tobytes()
+            buf = bytearray(bgra)
+            loaded_surf = cairo.ImageSurface.create_for_data(
+                buf,
+                cairo.FORMAT_ARGB32,
+                target_px,
+                target_px,
+                target_px * 4,
+            )
+            # Keep buffer alive by copying onto owned surface
+            owned = cairo.ImageSurface(cairo.FORMAT_ARGB32, target_px, target_px)
+            ocr = cairo.Context(owned)
+            ocr.set_source_surface(loaded_surf, 0, 0)
+            ocr.paint()
+            loaded_surf = owned
+        except Exception:
+            return False
+
+    if loaded_surf is None:
+        return False
+
+    pad = max(1.0, px * 0.04)
+    box = float(px) - 2.0 * pad
+    spec = GEM_ICON_PACK_BY_ID.get(pack_id, GEM_ICON_PACK_BY_ID[DEFAULT_ICON_PACK])
+    acc = _accent_rgb(accent)
+
+    cr.save()
+    if spec.frame_style in ("chamfer_dark", "litho_plate"):
+        _chamfered_rect(cr, pad, pad, box, box, max(2.2, box * 0.125))
+    else:
+        _rounded_rect(cr, pad, pad, box, box, box * 0.22)
+    cr.clip()
+    cr.save()
+    cr.translate(pad, pad)
+    cr.scale(box / float(target_px), box / float(target_px))
+    cr.set_source_surface(loaded_surf, 0.0, 0.0)
+    cr.paint()
+    cr.restore()
+    cr.restore()
+
+    # Crisp frame rim around custom photo/icon
+    if spec.frame_style in ("chamfer_dark", "litho_plate"):
+        _chamfered_rect(cr, pad, pad, box, box, max(2.2, box * 0.125))
+    else:
+        _rounded_rect(cr, pad, pad, box, box, box * 0.22)
+    cr.set_line_width(max(1.1, px * 0.032))
+    cr.set_source_rgba(acc[0], acc[1], acc[2], 0.85)
+    cr.stroke()
+    return True
+
+
+# ---------------------------------------------------------------------------
+# Public Entrypoints: Icon Surface & Canvas Backdrop Renderers
+# ---------------------------------------------------------------------------
+
+def render_packed_app_icon(
+    app_id: str,
+    accent: str = "blue",
+    *,
+    size: int = 54,
+    scale: int = 1,
+    pack_id: str | None = None,
+    app_looks: Mapping[str, str] | None = None,
+) -> cairo.ImageSurface:
+    """Render one GEM app icon using the chosen global App Look or per-app override."""
+    sc = max(1, int(scale))
+    px = max(16, int(size))
+    eff_pack, custom_path = resolve_app_look(app_id, global_pack=pack_id, app_looks=app_looks)
+
+    mtime = 0
+    if custom_path:
+        try:
+            mtime = int(os.stat(custom_path).st_mtime_ns)
+        except OSError:
+            mtime = -1
+
+    cache_key = (app_id, accent, px, sc, eff_pack, custom_path or "", mtime)
+    cached = _ICON_CACHE.get(cache_key)
+    if cached is not None:
+        _ICON_CACHE.move_to_end(cache_key)
+        return cached
+
+    surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, px * sc, px * sc)
+    surf.set_device_scale(float(sc), float(sc))
+    cr = cairo.Context(surf)
+    cr.set_antialias(cairo.ANTIALIAS_BEST)
+
+    drew_custom = False
+    if custom_path:
+        drew_custom = _render_custom_image_into_context(cr, custom_path, px, sc, eff_pack, accent)
+
+    if not drew_custom:
+        colors = _pack_colors(eff_pack, accent)
+        _draw_plate_frame(cr, eff_pack, accent, float(px), colors)
+        spec = GEM_ICON_PACK_BY_ID.get(eff_pack, GEM_ICON_PACK_BY_ID[DEFAULT_ICON_PACK])
+        if spec.style_family == "optical":
+            _draw_optical_glyph(cr, app_id, float(px), colors["ink"], colors["rim"])
+        else:
+            _draw_presentation_glyph(
+                cr,
+                app_id,
+                float(px),
+                colors,
+                wireframe=(eff_pack == "presentation_blueprint"),
+                transparent_cutouts=(spec.frame_style == "none"),
+            )
+
+    _ICON_CACHE[cache_key] = surf
+    while len(_ICON_CACHE) > _ICON_CACHE_MAX:
+        _ICON_CACHE.popitem(last=False)
+    return surf
+
+
+def draw_canvas_backdrop(
+    cr: cairo.Context,
+    width: float,
+    height: float,
+    backdrop_id: str,
+    *,
+    ink: tuple[float, float, float] = (0.93, 0.95, 0.98),
+) -> None:
+    """Draw an optional low-opacity 1987 architectural drafting backdrop on the Canvas."""
+    bid = normalize_canvas_backdrop_id(backdrop_id)
+    if bid == "clean" or width < 24 or height < 24:
+        return
+
+    cr.save()
+    if bid == "grid_87":
+        # Subtle GRID_P.PTG-inspired perspective vanishing-point horizon grid across bottom 45%
+        horizon_y = height * 0.56
+        vx = width * 0.50
+        vy = height * 0.34
+        cr.set_line_width(1.0)
+        # Horizon rule
+        cr.set_source_rgba(ink[0], ink[1], ink[2], 0.08)
+        cr.move_to(16.0, horizon_y)
+        cr.line_to(width - 16.0, horizon_y)
+        cr.stroke()
+        # Exponentially spaced depth horizontals
+        for i in range(1, 9):
+            t = (i / 8.0) ** 1.65
+            y = horizon_y + (height - horizon_y - 12.0) * t
+            cr.set_source_rgba(ink[0], ink[1], ink[2], 0.045 + 0.04 * t)
+            cr.move_to(16.0, y)
+            cr.line_to(width - 16.0, y)
+            cr.stroke()
+        # Perspective rays fanning from vanishing point
+        cr.set_source_rgba(ink[0], ink[1], ink[2], 0.065)
+        for k in range(-7, 8):
+            bx = vx + k * (width * 0.14)
+            # Intersect segment (vx, vy) -> (bx, height) with y = horizon_y
+            ratio = (horizon_y - vy) / max(1.0, height - vy)
+            hx = vx + (bx - vx) * ratio
+            cr.move_to(hx, horizon_y)
+            cr.line_to(bx, height - 10.0)
+        cr.stroke()
+
+    elif bid == "frame_87":
+        # Subtle BORDR10/BORDR11 chamfered double-rule drafting frame with corner registration pips
+        m = 16.0
+        fw, fh = max(10.0, width - 2 * m), max(10.0, height - 2 * m)
+        cham = 16.0
+        _chamfered_rect(cr, m, m, fw, fh, cham)
+        cr.set_line_width(1.2)
+        cr.set_source_rgba(ink[0], ink[1], ink[2], 0.11)
+        cr.stroke()
+
+        _chamfered_rect(cr, m + 5.0, m + 5.0, max(4.0, fw - 10.0), max(4.0, fh - 10.0), 12.0)
+        cr.set_line_width(0.8)
+        cr.set_source_rgba(ink[0], ink[1], ink[2], 0.065)
+        cr.stroke()
+
+        # Subtle corner registration squares (Blue top-left/bottom-left, Pink top-right/bottom-right)
+        pip = 4.0
+        for px0, py0, col in (
+            (m + 9.0, m + 9.0, (0.23, 0.51, 0.96)),
+            (m + fw - 13.0, m + 9.0, (0.93, 0.28, 0.60)),
+            (m + 9.0, m + fh - 13.0, (0.23, 0.51, 0.96)),
+            (m + fw - 13.0, m + fh - 13.0, (0.93, 0.28, 0.60)),
+        ):
+            cr.set_source_rgba(col[0], col[1], col[2], 0.34)
+            cr.rectangle(px0, py0, pip, pip)
+            cr.fill()
+
+    cr.restore()
