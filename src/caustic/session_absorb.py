@@ -157,11 +157,16 @@ def send_ipc_command(
     payload: Mapping[str, Any],
     *,
     data_dir: Path | None = None,
+    ipc_path: Path | str | None = None,
 ) -> dict[str, Any]:
     """Append one JSONL IPC command for the live GEM window to consume on its next 50 ms tick."""
-    base = Path(data_dir) if data_dir is not None else get_data_dir()
-    base.mkdir(parents=True, exist_ok=True)
-    ipc_path = get_ipc_path(base)
+    if ipc_path is not None:
+        target_ipc = Path(ipc_path).expanduser()
+        target_ipc.parent.mkdir(parents=True, exist_ok=True)
+    else:
+        base = Path(data_dir) if data_dir is not None else get_data_dir()
+        base.mkdir(parents=True, exist_ok=True)
+        target_ipc = get_ipc_path(base)
     cmd = {
         "id": uuid.uuid4().hex[:12],
         "ts_utc": _utc_iso(),
@@ -169,7 +174,7 @@ def send_ipc_command(
         "payload": dict(payload),
     }
     line = json.dumps(cmd, ensure_ascii=True) + "\n"
-    with ipc_path.open("a", encoding="utf-8") as f:
+    with target_ipc.open("a", encoding="utf-8") as f:
         if fcntl is not None:
             try:
                 fcntl.flock(f.fileno(), fcntl.LOCK_EX)
@@ -185,6 +190,100 @@ def send_ipc_command(
                 except OSError:
                     pass
     return cmd
+
+
+def request_focus_view(
+    *,
+    top_tab: str | None = None,
+    chip: str | None = None,
+    left_tab: str | None = None,
+    right_tab: str | None = None,
+    evals_page: str | None = None,
+    data_dir: Path | None = None,
+    ipc_path: Path | str | None = None,
+) -> dict[str, Any]:
+    """Ask GEM Workbench via sanctioned IPC to focus a specific tab/chip/inspector view."""
+    payload: dict[str, Any] = {}
+    if top_tab:
+        payload["top_tab"] = str(top_tab)
+    if chip:
+        payload["chip"] = str(chip)
+    if left_tab:
+        payload["left_tab"] = str(left_tab)
+    if right_tab:
+        payload["right_tab"] = str(right_tab)
+    if evals_page:
+        payload["evals_page"] = str(evals_page)
+    cmd = send_ipc_command("FOCUS_VIEW", payload, data_dir=data_dir, ipc_path=ipc_path)
+    return {"ok": True, "command_id": cmd["id"], "payload": payload}
+
+
+def request_select_event(
+    *,
+    seq: int | None = None,
+    item_id: str | None = None,
+    phase: str | None = None,
+    model: str | None = None,
+    min_a_tau: int | None = None,
+    data_dir: Path | None = None,
+    ipc_path: Path | str | None = None,
+) -> dict[str, Any]:
+    """Ask GEM Workbench via sanctioned IPC to select and inspect a matching event row."""
+    payload: dict[str, Any] = {}
+    if seq is not None:
+        payload["seq"] = int(seq)
+    if item_id:
+        payload["item_id"] = str(item_id)
+    if phase:
+        payload["phase"] = str(phase)
+    if model:
+        payload["model"] = str(model)
+    if min_a_tau is not None:
+        payload["min_a_tau"] = int(min_a_tau)
+    cmd = send_ipc_command("SELECT_EVENT", payload, data_dir=data_dir, ipc_path=ipc_path)
+    return {"ok": True, "command_id": cmd["id"], "payload": payload}
+
+
+def request_spotlight_widget(
+    target: str,
+    *,
+    title: str = "",
+    body: str = "",
+    step_label: str = "",
+    data_dir: Path | None = None,
+    ipc_path: Path | str | None = None,
+) -> dict[str, Any]:
+    """Highlight a GEM panel with a visual spotlight border and anchored callout popover."""
+    payload = {
+        "target": str(target),
+        "title": str(title),
+        "body": str(body),
+        "step_label": str(step_label),
+    }
+    cmd = send_ipc_command("SPOTLIGHT_WIDGET", payload, data_dir=data_dir, ipc_path=ipc_path)
+    return {"ok": True, "command_id": cmd["id"], "payload": payload}
+
+
+def request_clear_spotlight(
+    *,
+    data_dir: Path | None = None,
+    ipc_path: Path | str | None = None,
+) -> dict[str, Any]:
+    """Clear any active tour spotlight outline and callout popover."""
+    cmd = send_ipc_command("CLEAR_SPOTLIGHT", {}, data_dir=data_dir, ipc_path=ipc_path)
+    return {"ok": True, "command_id": cmd["id"]}
+
+
+def request_read_ui_state(
+    out_path: Path | str,
+    *,
+    data_dir: Path | None = None,
+    ipc_path: Path | str | None = None,
+) -> dict[str, Any]:
+    """Request a read-only JSON snapshot of the active GEM tabs and selected trace numbers."""
+    target = str(Path(out_path).expanduser().resolve())
+    cmd = send_ipc_command("READ_UI_STATE", {"out_path": target}, data_dir=data_dir, ipc_path=ipc_path)
+    return {"ok": True, "command_id": cmd["id"], "out_path": target}
 
 
 def request_switch_session(
@@ -222,11 +321,15 @@ def request_present_window(*, data_dir: Path | None = None) -> dict[str, Any]:
     }
 
 
-def get_ipc_eof_offset(data_dir: Path | None = None) -> int:
+def get_ipc_eof_offset(
+    data_dir: Path | None = None,
+    *,
+    ipc_path: Path | str | None = None,
+) -> int:
     """Return the current byte size of `ipc.jsonl` so a freshly started window ignores old commands."""
-    ipc_path = get_ipc_path(data_dir)
+    target_ipc = Path(ipc_path).expanduser() if ipc_path is not None else get_ipc_path(data_dir)
     try:
-        return ipc_path.stat().st_size if ipc_path.is_file() else 0
+        return target_ipc.stat().st_size if target_ipc.is_file() else 0
     except OSError:
         return 0
 
@@ -235,14 +338,15 @@ def poll_ipc_commands(
     offset: int,
     *,
     data_dir: Path | None = None,
+    ipc_path: Path | str | None = None,
     max_bytes: int = 32768,
 ) -> tuple[list[dict[str, Any]], int]:
     """Non-blocking O(1) tail of `ipc.jsonl` starting from `offset`."""
-    ipc_path = get_ipc_path(data_dir)
-    if not ipc_path.is_file():
+    target_ipc = Path(ipc_path).expanduser() if ipc_path is not None else get_ipc_path(data_dir)
+    if not target_ipc.is_file():
         return [], offset
     try:
-        size = ipc_path.stat().st_size
+        size = target_ipc.stat().st_size
     except OSError:
         return [], offset
     if size < offset:
@@ -250,7 +354,7 @@ def poll_ipc_commands(
     if size == offset:
         return [], offset
     cmds: list[dict[str, Any]] = []
-    with ipc_path.open("rb") as f:
+    with target_ipc.open("rb") as f:
         f.seek(offset)
         chunk = f.read(max_bytes)
     nl = chunk.rfind(b"\n")

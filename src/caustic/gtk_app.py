@@ -156,6 +156,8 @@ CSS = """
 .gem-explain-meta { opacity: 0.78; font-size: 11px; }
 .gem-highlight-bar { padding: 4px 6px; }
 .gem-highlight-btn { padding: 2px 8px; font-size: 11px; font-weight: 600; min-height: 22px; }
+.gem-tour-spotlight { border: 2px solid #EC4899; box-shadow: 0 0 0 2px rgba(236, 72, 153, 0.35); border-radius: 4px; }
+.gem-tour-step-badge { font-weight: 700; font-size: 11px; color: #38BDF8; }
 """ + BURP_CSS
 
 GNOME_ACCENTS: dict[str, str] = {
@@ -498,12 +500,15 @@ class CausticWindow(Gtk.ApplicationWindow):
         command: str | None = None,
         cwd: str | None = None,
         application: Gtk.Application | None = None,
+        embed_terminal: bool = True,
+        tour_ipc: str | Path | None = None,
     ) -> None:
         GLib.set_prgname(APP_ID)
+        win_title = "GEM: Live Guided Tour" if tour_ipc is not None else "GEM: LLM Research Dashboard"
         if application is not None:
-            super().__init__(application=application, title="GEM: LLM Research Dashboard")
+            super().__init__(application=application, title=win_title)
         else:
-            super().__init__(title="GEM: LLM Research Dashboard")
+            super().__init__(title=win_title)
         self.set_default_size(1440, 860)
         self.set_size_request(720, 460)
         self.session = session or CausticSession()
@@ -528,6 +533,11 @@ class CausticWindow(Gtk.ApplicationWindow):
         self._terminal_detached: bool = False
         self._terminal_window: Gtk.Window | None = None
         self._closing_main: bool = False
+        self._embed_terminal: bool = bool(embed_terminal)
+        self._tour_ipc_path: Path | None = Path(tour_ipc).expanduser() if tour_ipc else None
+        self._tour_popover: Gtk.Popover | None = None
+        self._tour_spotlight_widget: Gtk.Widget | None = None
+        self._selected_seq: int | None = None
         self._highlight_popover: Gtk.Popover | None = None
         self._instant_explain_popover: Gtk.Popover | None = None
         self._last_explain_ctx: dict[str, Any] | None = None
@@ -593,7 +603,14 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.layout_mode: str = str(self.prefs.get("layout", "bp_right"))
         if self.layout_mode not in ("bp_right", "bp_left", "3col", "2col"):
             self.layout_mode = "bp_right"
-        if self.layout_mode in ("3col", "2col"):
+        if not self._embed_terminal:
+            self._terminal_detached = True
+            self.layout_mode = "bp_right"
+            self._apply_layout("bp_right")
+            if hasattr(self, "bp_dock_cli_btn"):
+                self.bp_dock_cli_btn.set_no_show_all(True)
+                self.bp_dock_cli_btn.set_visible(False)
+        elif self.layout_mode in ("3col", "2col"):
             self.apply_panel_order(self.prefs.get("panel_order") or PANEL_ORDERS[0])
             self._apply_layout(self.layout_mode)
         else:
@@ -605,21 +622,24 @@ class CausticWindow(Gtk.ApplicationWindow):
                 self._gs_handlers.append(self._gsettings.connect(f"changed::{key}", lambda *_a: self.sync_system_theme()))
         self.connect("style-updated", lambda *_a: self._sync_canvas_theme())
         self.sync_system_theme()
-        self.start_agent()
+        if self._embed_terminal:
+            self.start_agent()
         self._install_explain_anything_hooks()
-        GLib.idle_add(self.focus_terminal)
+        if self._embed_terminal:
+            GLib.idle_add(self.focus_terminal)
         self._sync_state()
         self._ipc_data_dir = self.session.session_dir.parent.parent
-        self._ipc_offset = get_ipc_eof_offset(self._ipc_data_dir)
-        try:
-            register_live_window(self.session.session_dir, data_dir=self._ipc_data_dir)
-        except OSError:
-            pass
+        self._ipc_offset = get_ipc_eof_offset(self._ipc_data_dir, ipc_path=self._tour_ipc_path)
+        if self._tour_ipc_path is None:
+            try:
+                register_live_window(self.session.session_dir, data_dir=self._ipc_data_dir)
+            except OSError:
+                pass
         self._poll_id = GLib.timeout_add(50, self._poll_events)
         self._btw_badge_id = GLib.timeout_add_seconds(2, self._poll_btw_badge)
         self._agy_tap = AgyTranscriptTap()
         self._agy_tap_id = 0
-        if os.environ.get("CAUSTIC_DISABLE_AGY_TAP", "") != "1":
+        if self._tour_ipc_path is None and os.environ.get("CAUSTIC_DISABLE_AGY_TAP", "") != "1":
             self._agy_tap_id = GLib.timeout_add_seconds(1, self._poll_agy_live_tap)
         GLib.idle_add(lambda: (self._poll_btw_badge(), False)[1])
         GLib.idle_add(self.refresh_model_rack)
@@ -764,6 +784,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.bp_dock_cli_btn.set_visible(False)
         chip_bar.pack_end(self.bp_dock_cli_btn, False, False, 0)
 
+        self._bp_chip_bar = chip_bar
         self._page_bp_live.pack_start(hscroll(chip_bar), False, False, 0)
 
         self.bp_intercept_drawer = build_intercept_drawer(
@@ -2845,7 +2866,11 @@ class CausticWindow(Gtk.ApplicationWindow):
         if not hasattr(self, "_ipc_data_dir"):
             return
         try:
-            cmds, self._ipc_offset = poll_ipc_commands(self._ipc_offset, data_dir=self._ipc_data_dir)
+            cmds, self._ipc_offset = poll_ipc_commands(
+                self._ipc_offset,
+                data_dir=self._ipc_data_dir,
+                ipc_path=self._tour_ipc_path,
+            )
         except OSError:
             return
         for cmd in cmds:
@@ -2864,6 +2889,182 @@ class CausticWindow(Gtk.ApplicationWindow):
             pass
         return True
 
+    def _tour_widget_registry(self) -> dict[str, Gtk.Widget]:
+        """Map sanctioned UI tour target keys to real GEM GTK3 widgets."""
+        reg: dict[str, Gtk.Widget | None] = {
+            "bp_tabs": getattr(self, "bp_tabs", None),
+            "chip_bar": getattr(self, "_bp_chip_bar", None),
+            "bp_table_stack": getattr(self, "bp_table_stack", None),
+            "bp_left_stack": getattr(self, "bp_left_stack", None),
+            "bp_record_inspector": getattr(self, "bp_record_inspector", None),
+            "bp_right_stack": getattr(self, "bp_right_stack", None),
+            "bp_sunburst_live": getattr(self, "bp_sunburst_live", None),
+            "bp_score_inner": getattr(self, "bp_score_inner", None),
+            "bp_sunburst_dashboard": getattr(self, "bp_sunburst_dashboard", None),
+            "bp_radar_slot": getattr(self, "bp_radar_slot", None),
+            "bp_repeater": getattr(self, "_page_bp_repeater", None),
+            "bp_fuzzer": getattr(self, "_page_bp_fuzzer", None),
+            "page_research": getattr(self, "_page_research", None),
+            "page_rack": getattr(self, "_page_rack", None),
+            "bp_gate_btn": getattr(self, "bp_gate_btn", None),
+        }
+        return {k: w for k, w in reg.items() if w is not None}
+
+    def clear_tour_spotlight(self) -> None:
+        """Remove any active UI tour spotlight CSS border and callout popover."""
+        if self._tour_spotlight_widget is not None:
+            try:
+                self._tour_spotlight_widget.get_style_context().remove_class("gem-tour-spotlight")
+            except Exception:
+                pass
+            self._tour_spotlight_widget = None
+        if self._tour_popover is not None:
+            try:
+                self._tour_popover.popdown()
+                self._tour_popover.destroy()
+            except Exception:
+                pass
+            self._tour_popover = None
+
+    def spotlight_tour_widget(
+        self,
+        target: str,
+        *,
+        title: str = "",
+        body: str = "",
+        step_label: str = "",
+    ) -> bool:
+        """Apply a visual spotlight ring and non-modal callout popover to a named GEM widget."""
+        self.clear_tour_spotlight()
+        reg = self._tour_widget_registry()
+        widget = reg.get(str(target or "").strip())
+        if widget is None:
+            return False
+        try:
+            widget.get_style_context().add_class("gem-tour-spotlight")
+            self._tour_spotlight_widget = widget
+        except Exception:
+            pass
+        if title or body:
+            pop = Gtk.Popover()
+            anchor = widget if widget.get_visible() else self
+            pop.set_relative_to(anchor)
+            pop.set_modal(False)
+            top_anchored = str(target) in {
+                "bp_left_stack",
+                "bp_record_inspector",
+                "bp_right_stack",
+                "bp_sunburst_live",
+                "bp_sunburst_dashboard",
+                "bp_radar_slot",
+                "bp_gate_btn",
+            }
+            pop.set_position(Gtk.PositionType.TOP if top_anchored else Gtk.PositionType.BOTTOM)
+            card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=5)
+            card.get_style_context().add_class("gem-explain-card")
+            card.set_size_request(380, -1)
+            if step_label:
+                st = Gtk.Label(label=str(step_label), xalign=0)
+                st.get_style_context().add_class("gem-tour-step-badge")
+                card.pack_start(st, False, False, 0)
+            if title:
+                tl = Gtk.Label(label=str(title), xalign=0)
+                tl.get_style_context().add_class("gem-explain-title")
+                tl.set_line_wrap(True)
+                tl.set_max_width_chars(48)
+                card.pack_start(tl, False, False, 0)
+            if body:
+                bl = Gtk.Label(label=str(body), xalign=0)
+                bl.get_style_context().add_class("gem-explain-body")
+                bl.set_line_wrap(True)
+                bl.set_max_width_chars(52)
+                card.pack_start(bl, False, False, 0)
+            pop.add(card)
+            card.show_all()
+            self._tour_popover = pop
+            try:
+                pop.popup()
+            except Exception:
+                pass
+        return True
+
+    def capture_ui_state(self) -> dict[str, Any]:
+        """Return a read-only snapshot of active GEM views and the currently selected trace row."""
+        top_tab = self.bp_stack.get_visible_child_name() if hasattr(self, "bp_stack") else ""
+        left_tab = self.bp_left_stack.get_visible_child_name() if hasattr(self, "bp_left_stack") else ""
+        right_tab = self.bp_right_stack.get_visible_child_name() if hasattr(self, "bp_right_stack") else ""
+        table_view = self.bp_table_stack.get_visible_child_name() if hasattr(self, "bp_table_stack") else ""
+        sel_ev: dict[str, Any] = {}
+        if self._selected_seq is not None:
+            raw_ev = self.session.get_event(int(self._selected_seq))
+            if isinstance(raw_ev, Mapping):
+                for k in (
+                    "seq",
+                    "phase",
+                    "model",
+                    "item_id",
+                    "split",
+                    "stratum",
+                    "pred",
+                    "gold",
+                    "correct",
+                    "a_tau",
+                    "phi4",
+                    "h_nats",
+                    "tau",
+                    "thinking_tokens",
+                    "output_tokens",
+                    "latency_ms",
+                    "action",
+                    "halbwachs_state",
+                    "event_sha384",
+                    "simplex",
+                ):
+                    if k in raw_ev:
+                        sel_ev[k] = raw_ev[k]
+        return {
+            "contract": "gem-ui-tour-state/v1",
+            "session_id": self.session.session_id,
+            "event_count": len(self.events),
+            "active_top_tab": str(top_tab or ""),
+            "active_chip": str(getattr(self, "_bp_chip_filter", "") or ""),
+            "active_table_view": str(table_view or ""),
+            "active_left_tab": str(left_tab or ""),
+            "active_right_tab": str(right_tab or ""),
+            "selected_seq": self._selected_seq,
+            "selected_event": sel_ev,
+            "hud_line": self.live_hud.one_line_hud() if hasattr(self, "live_hud") else "",
+        }
+
+    def _find_event_seq_for_tour(self, payload: Mapping[str, Any]) -> int | None:
+        """Resolve an event seq by explicit seq or filter criteria (item_id, phase, model, min_a_tau)."""
+        if payload.get("seq") is not None:
+            return int(payload["seq"])
+        want_item = str(payload.get("item_id") or "").strip().lower()
+        want_phase = str(payload.get("phase") or "").strip().upper()
+        want_model = str(payload.get("model") or "").strip().lower()
+        min_a_tau = int(payload["min_a_tau"]) if payload.get("min_a_tau") is not None else None
+        candidates = list(self.events) or list(self.session.load_events())
+        matched: list[dict[str, Any]] = []
+        for ev in candidates:
+            if want_item and str(ev.get("item_id") or "").strip().lower() != want_item:
+                continue
+            if want_phase and str(ev.get("phase") or "").strip().upper() != want_phase:
+                continue
+            if want_model and want_model not in str(ev.get("model") or "").strip().lower():
+                continue
+            if min_a_tau is not None:
+                a_v = ev.get("a_tau")
+                if a_v is None or int(a_v) < min_a_tau:
+                    continue
+            matched.append(ev)
+        if not matched:
+            return int(candidates[-1]["seq"]) if candidates and candidates[-1].get("seq") is not None else None
+        if min_a_tau is not None:
+            matched.sort(key=lambda e: (int(e.get("a_tau") or 0), -float(e.get("phi4") or 1.0)), reverse=True)
+            return int(matched[0]["seq"])
+        return int(matched[-1]["seq"])
+
     def _handle_ipc_command(self, cmd: dict[str, Any]) -> None:
         action = str(cmd.get("action") or "").upper()
         payload = cmd.get("payload") or {}
@@ -2881,6 +3082,71 @@ class CausticWindow(Gtk.ApplicationWindow):
                     self.present()
                 except Exception:
                     pass
+            return
+        if action == "FOCUS_VIEW":
+            top_tab = str(payload.get("top_tab") or "").strip()
+            chip = str(payload.get("chip") or "").strip()
+            left_tab = str(payload.get("left_tab") or "").strip()
+            right_tab = str(payload.get("right_tab") or "").strip()
+            evals_page = str(payload.get("evals_page") or "").strip()
+            if top_tab and hasattr(self, "bp_tabs"):
+                self.bp_tabs.set_active(top_tab)
+            if chip and hasattr(self, "_set_bp_chip"):
+                chip_btns = {
+                    "all": getattr(self, "bp_chip_all", None),
+                    "by_model": getattr(self, "bp_chip_model", None),
+                    "discordant": getattr(self, "bp_chip_flips", None),
+                    "preemptions": getattr(self, "bp_chip_preempt", None),
+                    "browser": getattr(self, "bp_chip_browser", None),
+                    "security": getattr(self, "bp_chip_security", None),
+                    "pinned": getattr(self, "bp_chip_pinned", None),
+                }
+                btn = chip_btns.get(chip)
+                if btn is not None:
+                    btn.set_no_show_all(False)
+                    btn.set_visible(True)
+                    btn.set_active(True)
+                self._bp_user_picked_chip = True
+                self._set_bp_chip(chip)
+            if left_tab and hasattr(self, "bp_left_tabs"):
+                self.bp_left_tabs.set_active(left_tab)
+            if right_tab and hasattr(self, "bp_right_tabs"):
+                if hasattr(self, "bp_auto_toggle"):
+                    self.bp_auto_toggle.set_active(False)
+                self.bp_right_tabs.set_active(right_tab)
+            if evals_page and hasattr(self, "lab_nav_stack"):
+                self.lab_nav_stack.set_visible_child_name(evals_page)
+            try:
+                self.present()
+            except Exception:
+                pass
+            return
+        if action == "SELECT_EVENT":
+            seq = self._find_event_seq_for_tour(payload)
+            if seq is not None:
+                if hasattr(self, "bp_follow_toggle"):
+                    self.bp_follow_toggle.set_active(False)
+                self.select_seq(seq)
+            return
+        if action == "SPOTLIGHT_WIDGET":
+            self.spotlight_tour_widget(
+                str(payload.get("target") or ""),
+                title=str(payload.get("title") or ""),
+                body=str(payload.get("body") or ""),
+                step_label=str(payload.get("step_label") or ""),
+            )
+            return
+        if action == "CLEAR_SPOTLIGHT":
+            self.clear_tour_spotlight()
+            return
+        if action == "READ_UI_STATE":
+            out_raw = str(payload.get("out_path") or "").strip()
+            if out_raw:
+                out_p = Path(out_raw).expanduser()
+                out_p.parent.mkdir(parents=True, exist_ok=True)
+                tmp_p = out_p.with_suffix(out_p.suffix + ".tmp")
+                tmp_p.write_text(json.dumps(self.capture_ui_state(), indent=2, ensure_ascii=True) + "\n", encoding="utf-8")
+                tmp_p.replace(out_p)
             return
         if action == "OPEN_TAB" and self.terminal_pane is not None:
             command = str(payload.get("command") or "").strip() or None
@@ -4646,6 +4912,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             self._syncing = False
 
     def select_seq(self, seq: int) -> None:
+        self._selected_seq = int(seq)
         self._select_in(self.blue_tree, self._active_blue_model(), seq)
         self._select_in(self.pink_tree, self._active_pink_model(), seq)
         raw_txt = self._format_lazy_event(seq)
@@ -5423,6 +5690,7 @@ class CausticWindow(Gtk.ApplicationWindow):
 
     def _on_destroy(self, *_a: Any) -> None:
         self._closing_main = True
+        self.clear_tour_spotlight()
         self._dismiss_explain_popovers()
         if self._terminal_window is not None:
             pop = self._terminal_window
@@ -5458,7 +5726,7 @@ class CausticWindow(Gtk.ApplicationWindow):
                 GLib.source_remove(tid)
                 setattr(self, tid_attr, 0)
         self.stop_agent()
-        if hasattr(self, "_ipc_data_dir"):
+        if hasattr(self, "_ipc_data_dir") and self._tour_ipc_path is None:
             unregister_live_window(data_dir=self._ipc_data_dir)
         if self.gateway is not None:
             self.gateway.stop()
@@ -5618,15 +5886,37 @@ def _opt(argv: list[str], name: str) -> str | None:
 class GemApplication(Gtk.Application):
     """Gtk.Application with a stable app id so Wayland shells match the window to com.nuclide.gem.desktop."""
 
-    def __init__(self, session: CausticSession | None = None, *, agent: str | None = None, command: str | None = None, cwd: str | None = None, demo: bool = False) -> None:
+    def __init__(
+        self,
+        session: CausticSession | None = None,
+        *,
+        agent: str | None = None,
+        command: str | None = None,
+        cwd: str | None = None,
+        demo: bool = False,
+        embed_terminal: bool = True,
+        tour_ipc: str | Path | None = None,
+    ) -> None:
         super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.NON_UNIQUE)
         self._session, self._agent, self._command, self._cwd, self._demo = session, agent, command, cwd, demo
+        self._embed_terminal = bool(embed_terminal)
+        self._tour_ipc = tour_ipc
         self.window: CausticWindow | None = None
 
     def do_activate(self) -> None:
         if self.window is None:
-            self.window = CausticWindow(self._session, application=self, agent=self._agent, command=self._command, cwd=self._cwd)
+            self.window = CausticWindow(
+                self._session,
+                application=self,
+                agent=self._agent,
+                command=self._command,
+                cwd=self._cwd,
+                embed_terminal=self._embed_terminal,
+                tour_ipc=self._tour_ipc,
+            )
             self.window.show_all()
+            if not self._embed_terminal and hasattr(self.window, "bp_dock_cli_btn"):
+                self.window.bp_dock_cli_btn.set_visible(False)
             if self._demo:
                 GLib.timeout_add(900, lambda: (self.window.run_in_cli("gem-omr demo"), False)[1])
         self.window.present()
@@ -5684,6 +5974,10 @@ def main(argv: list[str] | None = None) -> int:
     sess = _opt(argv, "--session")
     new_session = "--new-session" in argv
     new_window = "--new-window" in argv
+    tour_ipc = _opt(argv, "--tour-ipc")
+    no_terminal = "--no-terminal" in argv
+    if tour_ipc:
+        new_window = True
     if not new_window:
         live = read_live_window(prune_stale=True)
         if live is not None:
@@ -5699,7 +5993,15 @@ def main(argv: list[str] | None = None) -> int:
                 request_present_window()
                 return 0
     session = pick_startup_session(explicit_session=sess, new_session=new_session)
-    app = GemApplication(session, agent=_opt(argv, "--agent"), command=_opt(argv, "--command"), cwd=_opt(argv, "--cwd"), demo="--demo" in argv)
+    app = GemApplication(
+        session,
+        agent=_opt(argv, "--agent"),
+        command=_opt(argv, "--command"),
+        cwd=_opt(argv, "--cwd"),
+        demo="--demo" in argv,
+        embed_terminal=not no_terminal,
+        tour_ipc=tour_ipc,
+    )
     return int(app.run([]))
 
 

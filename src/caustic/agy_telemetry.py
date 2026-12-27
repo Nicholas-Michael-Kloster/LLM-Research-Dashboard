@@ -22,6 +22,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -42,6 +43,7 @@ DEFAULT_AGY_MODEL: str = "gemini-4-carbon-medium"
 DEFAULT_AGY_EFFORT: str = "medium"
 DEFAULT_EFFORT_LADDER: tuple[str, ...] = ("low", "medium", "high")
 DEFAULT_TIMEOUT_S: int = 120
+DEFAULT_HIGH_EFFORT_TIMEOUT_S: int = 180
 
 VALID_EFFORTS: tuple[str, ...] = ("none", "low", "medium", "high", "xhigh", "max")
 
@@ -72,6 +74,12 @@ AGY_FAMILY_MODELS: dict[str, dict[str, str]] = {
         "medium": "gemini-helium-medium",
         "high": "gemini-helium-high",
         "xhigh": "gemini-helium-xhigh",
+    },
+    "hydrogen": {
+        "low": "gemini-4-hydrogen-low",
+        "medium": "gemini-4-hydrogen-medium",
+        "high": "gemini-4-hydrogen-high",
+        "xhigh": "gemini-4-hydrogen-xhigh",
     },
 }
 
@@ -179,6 +187,51 @@ def build_agy_subprocess_env(base_env: Mapping[str, str] | None = None) -> dict[
     return env
 
 
+def recommended_timeout_for_effort(
+    effort: str | None,
+    *,
+    default_timeout_s: int = DEFAULT_TIMEOUT_S,
+    high_effort_timeout_s: int = DEFAULT_HIGH_EFFORT_TIMEOUT_S,
+) -> int:
+    """Return bounded timeout: `180s` for `high`/`xhigh`/`max` to prevent premature clipping."""
+    eff = str(effort or "").strip().lower()
+    if eff in ("high", "xhigh", "max"):
+        return max(5, int(high_effort_timeout_s))
+    return max(5, int(default_timeout_s))
+
+
+def first_diff_usage(
+    current_usage: Mapping[str, Any],
+    previous_usage: Mapping[str, Any] | None = None,
+) -> dict[str, int]:
+    """Compute exact non-negative per-turn token deltas from cumulative `--resume` usage (F36b guard)."""
+    keys = (
+        "input_tokens",
+        "output_tokens",
+        "thinking_tokens",
+        "cache_read_tokens",
+        "total_tokens",
+    )
+    prev = previous_usage or {}
+    out: dict[str, int] = {}
+    for k in keys:
+        cur_v = int(current_usage.get(k) or 0)
+        prev_v = int(prev.get(k) or 0) if prev else 0
+        out[k] = max(0, cur_v - prev_v)
+    return out
+
+
+def compute_effort_elasticity_log_ratio(
+    low_tokens: int,
+    high_tokens: int,
+    *,
+    eps: float = 1.0,
+) -> float:
+    """Smoothed log-effort elasticity `log((T_high + eps) / (T_low + eps))` (Theorem 62)."""
+    e = max(1e-9, float(eps))
+    return round(math.log((max(0, int(high_tokens)) + e) / (max(0, int(low_tokens)) + e)), 4)
+
+
 def build_agy_command(
     agy_bin: str,
     *,
@@ -186,12 +239,17 @@ def build_agy_command(
     model: str = DEFAULT_AGY_MODEL,
     effort: str = DEFAULT_AGY_EFFORT,
     visible_reasoning: bool = True,
-    timeout_s: int = DEFAULT_TIMEOUT_S,
+    timeout_s: int | None = None,
     system_prompt: str = "",
     json_schema: Mapping[str, Any] | None = None,
 ) -> list[str]:
     """Assemble a bounded, non-interactive `agy.real --output-format stream-json` CLI command."""
     resolved_model, resolved_effort, _fam = resolve_agy_model_and_effort(model, effort)
+    eff_timeout = (
+        recommended_timeout_for_effort(resolved_effort)
+        if timeout_s is None
+        else max(5, int(timeout_s))
+    )
     full_prompt = str(prompt or "").strip()
     if system_prompt and str(system_prompt).strip():
         full_prompt = f"System instruction:\n{str(system_prompt).strip()}\n\nUser prompt:\n{full_prompt}"
@@ -208,7 +266,7 @@ def build_agy_command(
         "stream-json",
         "--disable-slash-commands",
         "--print-timeout",
-        f"{max(5, int(timeout_s))}s",
+        f"{eff_timeout}s",
     ]
     if visible_reasoning:
         schema_obj = dict(json_schema) if json_schema is not None else VISIBLE_REASONING_SCHEMA
@@ -403,11 +461,16 @@ def run_agy_turn(
     gold: str | None = None,
     session: CausticSession | None = None,
     agy_bin: str | Path | None = None,
-    timeout_s: int = DEFAULT_TIMEOUT_S,
+    timeout_s: int | None = None,
     runner_fn: Callable[..., tuple[int, list[str], str]] | None = None,
 ) -> dict[str, Any]:
     """Execute one hosted `agy.real` turn and stream an `AGY_THINKING_TURN` SHA-384 event."""
     resolved_model, resolved_effort, family = resolve_agy_model_and_effort(model, effort)
+    eff_timeout = (
+        recommended_timeout_for_effort(resolved_effort)
+        if timeout_s is None
+        else max(5, int(timeout_s))
+    )
     exe = str(agy_bin) if (runner_fn is not None and agy_bin) else detect_agy_real_binary(agy_bin)
     if not exe:
         if runner_fn is not None:
@@ -421,7 +484,7 @@ def run_agy_turn(
         model=resolved_model,
         effort=resolved_effort,
         visible_reasoning=visible_reasoning,
-        timeout_s=timeout_s,
+        timeout_s=eff_timeout,
         system_prompt=system_prompt,
     )
     env = build_agy_subprocess_env()
@@ -430,11 +493,11 @@ def run_agy_turn(
     t0 = time.perf_counter()
     err_tail = ""
     try:
-        rc, out_lines, err_tail = runner(cmd, env=env, timeout_s=float(timeout_s) + 15.0)
+        rc, out_lines, err_tail = runner(cmd, env=env, timeout_s=float(eff_timeout) + 15.0)
     except subprocess.TimeoutExpired:
         rc = -1
         out_lines = []
-        err_tail = f"agy.real exceeded {timeout_s}s timeout"
+        err_tail = f"agy.real exceeded {eff_timeout}s timeout"
     wall_s = round(time.perf_counter() - t0, 4)
 
     parsed = parse_agy_stream_lines(out_lines, visible_reasoning=visible_reasoning)
@@ -524,7 +587,7 @@ def run_agy_effort_sweep(
     gold: str | None = None,
     session: CausticSession | None = None,
     agy_bin: str | Path | None = None,
-    timeout_s: int = DEFAULT_TIMEOUT_S,
+    timeout_s: int | None = None,
     runner_fn: Callable[..., tuple[int, list[str], str]] | None = None,
 ) -> dict[str, Any]:
     """Sweep one `agy.real` model family across reasoning effort tiers on the same prompt."""
@@ -556,6 +619,11 @@ def run_agy_effort_sweep(
     flipped = len(unique_ans) > 1
     monotonic = _check_monotonic_nondecreasing(think_seq)
     delta_tok = (think_seq[-1] - think_seq[0]) if len(think_seq) >= 2 else 0
+    elasticity = (
+        compute_effort_elasticity_log_ratio(think_seq[0], think_seq[-1])
+        if len(think_seq) >= 2
+        else 0.0
+    )
     best_pred = valid_turns[-1]["pred"] if valid_turns else "<empty>"
 
     summary: dict[str, Any] = {
@@ -572,6 +640,7 @@ def run_agy_effort_sweep(
         "errored_efforts": errored_efforts,
         "thinking_tokens_by_effort": {t["effort"]: int(t["thinking_tokens"]) for t in turns},
         "thinking_tokens_delta": delta_tok,
+        "effort_elasticity_log_ratio": elasticity,
         "thinking_tokens_monotonic": monotonic,
         "preds_by_effort": {t["effort"]: t["pred"] for t in turns},
         "pred": best_pred,
@@ -619,7 +688,7 @@ def run_agy_matrix_sweep(
     gold: str | None = None,
     session: CausticSession | None = None,
     agy_bin: str | Path | None = None,
-    timeout_s: int = DEFAULT_TIMEOUT_S,
+    timeout_s: int | None = None,
     runner_fn: Callable[..., tuple[int, list[str], str]] | None = None,
 ) -> dict[str, Any]:
     """Sweep a 2D `models x levels` matrix across hosted families on the exact same prompt."""
@@ -649,6 +718,7 @@ def run_agy_matrix_sweep(
             "errored_efforts": sweep["errored_efforts"],
             "thinking_tokens_by_effort": sweep["thinking_tokens_by_effort"],
             "thinking_tokens_delta": sweep["thinking_tokens_delta"],
+            "effort_elasticity_log_ratio": sweep["effort_elasticity_log_ratio"],
             "thinking_tokens_monotonic": sweep["thinking_tokens_monotonic"],
             "preds_by_effort": sweep["preds_by_effort"],
             "final_pred": sweep["pred"],
@@ -728,7 +798,7 @@ def run_agy_with_local_peer(
     gold: str | None = None,
     session: CausticSession | None = None,
     agy_bin: str | Path | None = None,
-    timeout_s: int = DEFAULT_TIMEOUT_S,
+    timeout_s: int | None = None,
     runner_fn: Callable[..., tuple[int, list[str], str]] | None = None,
     peer_probe_fn: Callable[..., dict[str, Any]] | None = None,
 ) -> dict[str, Any]:

@@ -1915,6 +1915,22 @@ def cmd_attach(args: argparse.Namespace) -> int:
     return 1
 
 
+def cmd_tour(args: argparse.Namespace) -> int:
+    from .tour_runner import run_guided_tour
+
+    res = run_guided_tour(
+        session_dir=args.session,
+        companion=not bool(args.in_place),
+        dwell_s=float(args.dwell),
+        ipc_path=args.ipc,
+    )
+    if args.json:
+        print(json.dumps(res, indent=2, ensure_ascii=True))
+    else:
+        print(f"GEM guided tour finished: {res['stops_completed']} stops (companion_pid={res['companion_pid']})")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     epilog = (
         "Command Groups (all subcommands remain available):\n"
@@ -1936,6 +1952,8 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--session")
     g.add_argument("--new-session", action="store_true", help="Force a brand-new blank session instead of auto-reattaching to a recent active session.")
     g.add_argument("--new-window", action="store_true", help="Open an additional GEM window even if a live GEM window is already running.")
+    g.add_argument("--no-terminal", action="store_true", help="Open dashboard-only GEM window without an embedded VTE terminal.")
+    g.add_argument("--tour-ipc", default=None, help="Dedicated JSONL IPC file path for sanctioned UI_TOUR walkthrough control.")
     g.add_argument("--demo", action="store_true")
     g.add_argument("--self-test", action="store_true")
     g.add_argument("--backend", default="auto", choices=["auto", "gtk", "qt"], help="GUI backend (auto picks GTK3 on Linux, Qt6 on Windows/macOS).")
@@ -2436,6 +2454,13 @@ def build_parser() -> argparse.ArgumentParser:
     att.add_argument("--launch", action="store_true", help="Launch GEM attached to the target session if no GEM window is running.")
     att.add_argument("--json", action="store_true")
 
+    tr = sub.add_parser("tour", help="Run the 10-stop guided interactive GEM Workbench walkthrough via sanctioned UI_TOUR IPC.")
+    tr.add_argument("--session", default=None, help="Session name or path to inspect during the tour.")
+    tr.add_argument("--in-place", action="store_true", help="Drive the already-running GEM window instead of opening a companion window.")
+    tr.add_argument("--dwell", type=float, default=4.5, help="Seconds to pause on each stop (default: 4.5).")
+    tr.add_argument("--ipc", default=None, help="Optional custom JSONL IPC path.")
+    tr.add_argument("--json", action="store_true")
+
     x = sub.add_parser("doctor", help="Check OS, GUI backend (GTK3/Qt6), models, credentials, and Halbwachs kernel.")
     x.add_argument("--json", action="store_true")
     return ap
@@ -2458,6 +2483,10 @@ def main(argv: Sequence[str] | None = None) -> int:
                 gargs.append("--new-session")
             if getattr(args, "new_window", False):
                 gargs.append("--new-window")
+            if getattr(args, "no_terminal", False):
+                gargs.append("--no-terminal")
+            if getattr(args, "tour_ipc", None):
+                gargs += ["--tour-ipc", args.tour_ipc]
             if args.agent:
                 gargs += ["--agent", args.agent]
             if args.command:
@@ -2526,6 +2555,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "agy": cmd_agy,
         "preempt": cmd_preempt,
         "attach": cmd_attach,
+        "tour": cmd_tour,
         "doctor": cmd_doctor,
     }[args.cmd](args)
 

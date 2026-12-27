@@ -12,12 +12,18 @@ from typing import Any, Mapping, Sequence
 import pytest
 
 from caustic.agy_telemetry import (
+    AGY_FAMILY_MODELS,
     AGY_TELEMETRY_CONTRACT,
+    DEFAULT_AGY_FAMILY,
     DEFAULT_AGY_MODEL,
+    DEFAULT_HIGH_EFFORT_TIMEOUT_S,
     build_agy_command,
     build_agy_subprocess_env,
+    compute_effort_elasticity_log_ratio,
+    first_diff_usage,
     infer_agy_family,
     parse_agy_stream_lines,
+    recommended_timeout_for_effort,
     resolve_agy_model_and_effort,
     run_agy_effort_sweep,
     run_agy_matrix_sweep,
@@ -303,3 +309,33 @@ def test_matrix_excludes_quota_errored_family_from_discordance(tmp_path: Path) -
     assert mat["action"] == "MATRIX_CONSENSUS"
     assert mat["halbwachs_state"] == "C1_ESCALATED"  # flags partial quota outage
     sess.close()
+
+
+def test_entry034_hydrogen_opt_in_and_carbon_default_lock() -> None:
+    assert DEFAULT_AGY_FAMILY == "carbon"
+    assert DEFAULT_AGY_MODEL == "gemini-4-carbon-medium"
+    assert set(AGY_FAMILY_MODELS["hydrogen"].keys()) == {"low", "medium", "high", "xhigh"}
+    assert resolve_agy_model_and_effort("hydrogen", "low") == ("gemini-4-hydrogen-low", "low", "hydrogen")
+    assert resolve_agy_model_and_effort("hydrogen", "xhigh") == ("gemini-4-hydrogen-xhigh", "xhigh", "hydrogen")
+    assert resolve_agy_model_and_effort("carbon", "xhigh") == ("gemini-4-carbon-high", "xhigh", "carbon")
+    assert recommended_timeout_for_effort("low") == 120
+    assert recommended_timeout_for_effort("high") == DEFAULT_HIGH_EFFORT_TIMEOUT_S == 180
+    assert recommended_timeout_for_effort("xhigh") == 180
+    cmd_xh = build_agy_command("/home/cowboy/.local/bin/agy.real", prompt="Ping", model="neon", effort="xhigh")
+    assert cmd_xh[cmd_xh.index("--print-timeout") + 1] == "180s"
+
+
+def test_first_diff_usage_prevents_f36b_cumulative_bleed_and_elasticity() -> None:
+    turn1 = {"input_tokens": 1000, "output_tokens": 120, "thinking_tokens": 50, "cache_read_tokens": 0, "total_tokens": 1120}
+    turn2_cum = {"input_tokens": 2400, "output_tokens": 310, "thinking_tokens": 250, "cache_read_tokens": 900, "total_tokens": 2710}
+    d1 = first_diff_usage(turn1, None)
+    d2 = first_diff_usage(turn2_cum, turn1)
+    assert d1["thinking_tokens"] == 50
+    assert d2["thinking_tokens"] == 200
+    assert d2["output_tokens"] == 190
+    assert d2["cache_read_tokens"] == 900
+    # Non-negative guard if stream resets
+    d_reset = first_diff_usage({"thinking_tokens": 10}, {"thinking_tokens": 50})
+    assert d_reset["thinking_tokens"] == 0
+    eta = compute_effort_elasticity_log_ratio(42, 310)
+    assert eta > 1.9 and eta < 2.0
