@@ -975,6 +975,8 @@ def cmd_stats(args: argparse.Namespace) -> int:
 
 
 def cmd_evaluate(args: argparse.Namespace) -> int:
+    from pathlib import Path
+    from .events import get_caustic_data_dir
     from .session_evaluator import (
         evaluate_session_dir,
         format_session_evaluation_markdown,
@@ -982,11 +984,20 @@ def cmd_evaluate(args: argparse.Namespace) -> int:
         save_session_evaluation,
     )
 
-    session = resolve_active_session(args.session)
-    rep = evaluate_session_dir(session.session_dir)
+    raw_sess = getattr(args, "session", None)
+    if raw_sess:
+        cand = Path(raw_sess).expanduser()
+        named = get_caustic_data_dir() / "sessions" / str(raw_sess)
+        if not cand.exists() and named.exists():
+            session_dir = named
+        else:
+            session_dir = cand
+    else:
+        session_dir = resolve_active_session(None).session_dir
+    rep = evaluate_session_dir(session_dir)
     saved_paths: tuple[str, str] | None = None
     if getattr(args, "save", False):
-        jp, mp = save_session_evaluation(session.session_dir, rep)
+        jp, mp = save_session_evaluation(session_dir, rep)
         saved_paths = (str(jp), str(mp))
         rep["saved_json_path"] = saved_paths[0]
         rep["saved_markdown_path"] = saved_paths[1]
