@@ -697,12 +697,13 @@ class CausticWindow(Gtk.ApplicationWindow):
         self._update_logo()
 
         # Centered GEM HeaderBar Drawer:
-        #   [Browser] [Intercept] [Evaluate] [Dashboard]  <-  [ Blue | Black | Pink ]  ->  [Evals] [Models] [Repeater] [Fuzzer]
-        self.header_center_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        #   Browser  Intercept  Evaluate  Dashboard   <-  [ Blue | Black | Pink ]  ->   Evals  Models  Repeater  Fuzzer
+        self.header_center_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
         self.header_center_box.set_halign(Gtk.Align.CENTER)
         self.header_center_box.set_valign(Gtk.Align.CENTER)
 
-        def _style_wing_btn(btn: Gtk.Widget, side: str, tip: str) -> None:
+        def _style_wing_btn(btn: Gtk.Button, side: str, tip: str) -> None:
+            btn.set_relief(Gtk.ReliefStyle.NONE)
             btn.set_can_focus(False)
             btn.set_tooltip_text(tip)
             sc = btn.get_style_context()
@@ -714,7 +715,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.gem_blue_revealer.set_transition_type(Gtk.RevealerTransitionType.SLIDE_LEFT)
         self.gem_blue_revealer.set_transition_duration(180)
         self.gem_blue_revealer.set_reveal_child(False)
-        self.gem_blue_wing = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        self.gem_blue_wing = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         self.gem_blue_wing.set_halign(Gtk.Align.END)
         self.gem_blue_wing.set_valign(Gtk.Align.CENTER)
 
@@ -773,7 +774,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.gem_pink_revealer.set_transition_type(Gtk.RevealerTransitionType.SLIDE_RIGHT)
         self.gem_pink_revealer.set_transition_duration(180)
         self.gem_pink_revealer.set_reveal_child(False)
-        self.gem_pink_wing = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        self.gem_pink_wing = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         self.gem_pink_wing.set_halign(Gtk.Align.START)
         self.gem_pink_wing.set_valign(Gtk.Align.CENTER)
 
@@ -4883,6 +4884,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             return True
         self._pink_rebuild_id = 0
         self._sort_pink_folders()
+        self._refresh_bp_desire_chips()
         return False
 
     def _reload_pink_window_from_db(self, offset: int) -> None:

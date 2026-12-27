@@ -508,57 +508,84 @@ headerbar.gem-slim-header button.titlebutton {
     margin-bottom: 2px;
 }
 headerbar.gem-slim-header .logo-shuffle-btn {
-    padding: 2px 10px;
+    padding: 3px 10px 2px 10px;
     margin-top: 0;
     margin-bottom: 0;
     min-height: 24px;
-    border-radius: 6px;
-    border: 1px solid transparent;
+    border: none;
+    border-bottom: 2px solid transparent;
+    border-radius: 0;
+    background: transparent;
+    background-image: none;
+    box-shadow: none;
 }
 headerbar.gem-slim-header .logo-shuffle-btn:hover {
-    background: alpha(@theme_fg_color, 0.08);
-    border-color: alpha(@theme_fg_color, 0.16);
+    background: transparent;
+    background-image: none;
+    box-shadow: none;
+    border-bottom-color: alpha(@theme_fg_color, 0.28);
 }
 headerbar.gem-slim-header .logo-shuffle-btn.gem-logo-drawer-open,
 headerbar.gem-slim-header .logo-shuffle-btn:checked {
-    background: alpha(@theme_fg_color, 0.12);
-    border-color: alpha(@theme_fg_color, 0.24);
+    background: transparent;
+    background-image: none;
+    box-shadow: none;
+    border-bottom-color: alpha(@theme_fg_color, 0.45);
 }
 headerbar.gem-slim-header .gem-hdr-wing-btn {
-    padding: 1px 9px;
+    padding: 3px 9px 2px 9px;
     min-height: 24px;
     min-width: 0;
-    border-radius: 6px;
+    border: none;
+    border-bottom: 2px solid transparent;
+    border-radius: 0;
+    background: transparent;
+    background-image: none;
+    box-shadow: none;
     margin-top: 0;
     margin-bottom: 0;
-}
-headerbar.gem-slim-header .gem-hdr-wing-blue {
-    border: 1px solid alpha(#3b82f6, 0.36);
-    background: alpha(#3b82f6, 0.10);
+    opacity: 0.78;
 }
 headerbar.gem-slim-header .gem-hdr-wing-blue:hover {
-    border-color: alpha(#3b82f6, 0.60);
-    background: alpha(#3b82f6, 0.20);
+    background: transparent;
+    background-image: none;
+    box-shadow: none;
+    opacity: 1.0;
+    border-bottom-color: alpha(#3b82f6, 0.65);
 }
 headerbar.gem-slim-header .gem-hdr-wing-blue.gem-hdr-wing-active,
 headerbar.gem-slim-header .gem-hdr-wing-blue:checked {
-    border-color: #3b82f6;
-    background: alpha(#3b82f6, 0.26);
+    background: transparent;
+    background-image: none;
+    box-shadow: none;
+    opacity: 1.0;
+    font-weight: 600;
+    border-bottom-color: #3b82f6;
+}
+headerbar.gem-slim-header .gem-hdr-wing-blue.burp-verdict-warn {
+    background: transparent;
+    background-image: none;
+    border: none;
+    border-bottom: 2px solid #e3b341;
+    color: #e3b341;
+    opacity: 1.0;
     font-weight: 600;
 }
-headerbar.gem-slim-header .gem-hdr-wing-pink {
-    border: 1px solid alpha(#ec4899, 0.36);
-    background: alpha(#ec4899, 0.10);
-}
 headerbar.gem-slim-header .gem-hdr-wing-pink:hover {
-    border-color: alpha(#ec4899, 0.60);
-    background: alpha(#ec4899, 0.20);
+    background: transparent;
+    background-image: none;
+    box-shadow: none;
+    opacity: 1.0;
+    border-bottom-color: alpha(#ec4899, 0.65);
 }
 headerbar.gem-slim-header .gem-hdr-wing-pink.gem-hdr-wing-active,
 headerbar.gem-slim-header .gem-hdr-wing-pink:checked {
-    border-color: #ec4899;
-    background: alpha(#ec4899, 0.26);
+    background: transparent;
+    background-image: none;
+    box-shadow: none;
+    opacity: 1.0;
     font-weight: 600;
+    border-bottom-color: #ec4899;
 }
 .gem-bp-context-bar {
     padding: 2px 0 4px 0;
