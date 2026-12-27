@@ -970,6 +970,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         def _make_chip(label: str, key: str, tip: str, *, pink: bool = False, alert: bool = False) -> Gtk.RadioButton:
             btn = Gtk.RadioButton.new_with_label_from_widget(self._bp_chip_group, label)
             btn.set_mode(False)
+            btn.set_relief(Gtk.ReliefStyle.NONE)
             btn.set_can_focus(False)
             btn.set_tooltip_text(tip)
             sc = btn.get_style_context()
@@ -998,23 +999,31 @@ class CausticWindow(Gtk.ApplicationWindow):
             ch.set_no_show_all(True)
             ch.set_visible(False)
 
-        self.bp_follow_toggle = Gtk.ToggleButton(label="Follow")
-        self.bp_follow_toggle.set_relief(Gtk.ReliefStyle.NONE)
+        # Quiet top-right options menu (Filter & Follow Live tucked cleanly out of the slice tab strip)
+        self.bp_follow_toggle = Gtk.CheckButton(label="Follow Live")
         self.bp_follow_toggle.set_active(True)
-        self.bp_follow_toggle.set_can_focus(False)
-        self.bp_follow_toggle.get_style_context().add_class("burp-chip-flat-toggle")
         self.bp_follow_toggle.set_tooltip_text("Auto-follow latest incoming session events")
         self.bp_follow_toggle.connect("toggled", self._on_bp_follow_toggled)
-        chip_bar.pack_end(self.bp_follow_toggle, False, False, 0)
 
-        self.bp_filter_toggle = Gtk.ToggleButton(label="Filter")
-        self.bp_filter_toggle.set_relief(Gtk.ReliefStyle.NONE)
+        self.bp_filter_toggle = Gtk.CheckButton(label="Show Search & Filter")
         self.bp_filter_toggle.set_active(False)
-        self.bp_filter_toggle.set_can_focus(False)
-        self.bp_filter_toggle.get_style_context().add_class("burp-chip-flat-toggle")
         self.bp_filter_toggle.set_tooltip_text("Show or hide the search and phase filter drawer")
         self.bp_filter_toggle.connect("toggled", self._on_bp_filter_toggled)
-        chip_bar.pack_end(self.bp_filter_toggle, False, False, 0)
+
+        self.bp_view_menu_btn = Gtk.MenuButton(label="\u22ef")
+        self.bp_view_menu_btn.set_relief(Gtk.ReliefStyle.NONE)
+        self.bp_view_menu_btn.set_can_focus(False)
+        self.bp_view_menu_btn.get_style_context().add_class("burp-chip-flat-toggle")
+        self.bp_view_menu_btn.set_tooltip_text("Trace view options (Search & Filter, Follow Live)")
+        bp_view_pop = Gtk.Popover()
+        bp_v_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        bp_v_box.set_border_width(6)
+        bp_v_box.pack_start(self.bp_filter_toggle, False, False, 0)
+        bp_v_box.pack_start(self.bp_follow_toggle, False, False, 0)
+        bp_v_box.show_all()
+        bp_view_pop.add(bp_v_box)
+        self.bp_view_menu_btn.set_popover(bp_view_pop)
+        chip_bar.pack_end(self.bp_view_menu_btn, False, False, 0)
 
         self.bp_dock_cli_btn = Gtk.Button(label="\u2199 Dock CLI")
         self.bp_dock_cli_btn.set_can_focus(False)
@@ -1072,20 +1081,22 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.bp_left_stack = self.bp_inspector_stack
         self.bp_right_stack = self.bp_inspector_stack
 
-        bp_analyze = Gtk.Button(label="Analyze")
-        bp_analyze.set_relief(Gtk.ReliefStyle.NONE)
-        bp_analyze.set_can_focus(False)
-        bp_analyze.get_style_context().add_class("burp-chip-flat-toggle")
+        bp_more = Gtk.MenuButton(label="\u22ef")
+        bp_more.set_relief(Gtk.ReliefStyle.NONE)
+        bp_more.set_can_focus(False)
+        bp_more.get_style_context().add_class("burp-chip-flat-toggle")
+        bp_more.set_tooltip_text("Event actions (Analyze, Pin, Copy JSON, Pop Out Inspector, Lock Optics)")
+        bp_more_pop = Gtk.Popover()
+        bp_m_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        bp_m_box.set_border_width(6)
+        bp_analyze = Gtk.Button(label="Analyze Selected Event")
         bp_analyze.set_tooltip_text("Run grounded local verifier analysis on selected event")
-        bp_analyze.connect("clicked", lambda *_: self._request_zoe_event_explanation("pink"))
+        bp_analyze.connect("clicked", lambda *_: (bp_more_pop.popdown(), self._request_zoe_event_explanation("pink")))
         self.bp_analyze_btn = bp_analyze
 
-        bp_pin = Gtk.Button(label="Pin")
-        bp_pin.set_relief(Gtk.ReliefStyle.NONE)
-        bp_pin.set_can_focus(False)
-        bp_pin.get_style_context().add_class("burp-chip-flat-toggle")
+        bp_pin = Gtk.Button(label="Pin / Unpin Finding")
         bp_pin.set_tooltip_text("Pin/unpin selected event in SQLite bookmarks")
-        bp_pin.connect("clicked", lambda *_: self._star_selected())
+        bp_pin.connect("clicked", lambda *_: (bp_more_pop.popdown(), self._star_selected()))
 
         self.bp_auto_toggle = Gtk.ToggleButton(label="Auto")
         self.bp_auto_toggle.set_relief(Gtk.ReliefStyle.NONE)
@@ -1095,20 +1106,14 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.bp_auto_toggle.set_tooltip_text("Desire Path: auto-match Optics, Compare, or Automaton when switching companion views")
         self.bp_auto_toggle.connect("toggled", self._on_bp_auto_toggled)
 
-        bp_more = Gtk.MenuButton(label="\u22ef")
-        bp_more.set_relief(Gtk.ReliefStyle.NONE)
-        bp_more.set_can_focus(False)
-        bp_more.get_style_context().add_class("burp-chip-flat-toggle")
-        bp_more.set_tooltip_text("More actions (Copy JSON, Lock Optics, Pop Out Inspector)")
-        bp_more_pop = Gtk.Popover()
-        bp_m_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
-        bp_m_box.set_border_width(6)
         m_copy = Gtk.Button(label="Copy JSON + Receipt")
         m_copy.connect("clicked", lambda *_: (bp_more_pop.popdown(), self._copy_pink_json()))
         m_pop = Gtk.Button(label="Pop Out Inspector")
         m_pop.connect("clicked", lambda *_: (bp_more_pop.popdown(), self._open_popout_dialog("pink")))
         m_lock = Gtk.CheckButton(label="Lock Optics Frame")
         m_lock.connect("toggled", lambda chk: self.pink_lock.set_active(chk.get_active()))
+        bp_m_box.pack_start(bp_analyze, False, False, 0)
+        bp_m_box.pack_start(bp_pin, False, False, 0)
         bp_m_box.pack_start(m_copy, False, False, 0)
         bp_m_box.pack_start(m_pop, False, False, 0)
         bp_m_box.pack_start(m_lock, False, False, 0)
@@ -1127,7 +1132,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.bp_inspector_tabs = FlatTabStrip(
             self.bp_inspector_stack,
             accent="pink",
-            trailing=(self.bp_inspector_collapse_btn, bp_more, bp_pin, bp_analyze),
+            trailing=(self.bp_inspector_collapse_btn, bp_more),
         )
         self.bp_left_tabs = self.bp_inspector_tabs
         self.bp_right_tabs = self.bp_inspector_tabs

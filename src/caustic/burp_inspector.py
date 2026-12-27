@@ -402,32 +402,44 @@ treeview.baobab-tree:focus {
     font-weight: 600;
     border-bottom-color: #3b82f6;
 }
-.burp-desire-chip {
+.panel-bp .burp-desire-chip {
     background: transparent;
-    border: 1px solid alpha(@theme_fg_color, 0.14);
-    border-radius: 6px;
-    padding: 2px 9px;
+    background-image: none;
+    box-shadow: none;
+    border: none;
+    border-bottom: 2px solid transparent;
+    border-radius: 0;
+    padding: 3px 10px 2px 10px;
     min-height: 26px;
-    opacity: 0.80;
+    opacity: 0.74;
 }
-.burp-desire-chip:hover {
+.panel-bp .burp-desire-chip:hover {
+    background: transparent;
+    background-image: none;
+    box-shadow: none;
     opacity: 1.0;
-    background: alpha(@theme_fg_color, 0.06);
+    border-bottom-color: alpha(#3b82f6, 0.55);
 }
-.burp-desire-chip:checked {
+.panel-bp .burp-desire-chip:checked {
+    background: transparent;
+    background-image: none;
+    box-shadow: none;
     opacity: 1.0;
     font-weight: 600;
-    background: alpha(#3b82f6, 0.18);
-    border-color: alpha(#3b82f6, 0.55);
+    border-bottom-color: #3b82f6;
 }
-.burp-desire-chip-pink:checked {
+.panel-bp .burp-desire-chip-pink:hover {
+    border-bottom-color: alpha(#ec4899, 0.55);
+}
+.panel-bp .burp-desire-chip-pink:checked {
+    background: transparent;
+    background-image: none;
+    box-shadow: none;
     opacity: 1.0;
     font-weight: 600;
-    background: alpha(#ec4899, 0.20);
-    border-color: alpha(#ec4899, 0.58);
+    border-bottom-color: #ec4899;
 }
-.burp-desire-chip-alert {
-    border-color: alpha(#ec4899, 0.42);
+.panel-bp .burp-desire-chip-alert {
     color: #f472b6;
 }
 .burp-auto-pill {
