@@ -539,15 +539,15 @@ class TerminalPane(Gtk.Box):
         self.new_tab_btn.connect("clicked", lambda *_: self.new_tab("shell"))
         actions.pack_start(self.new_tab_btn, False, False, 0)
 
+        # Merge /btw stays accessible via terminal right-click, ≡ menu, and Ctrl+Shift+M (hidden from top bar)
         self.merge_btw_btn = Gtk.Button(label="Merge /btw")
         self.merge_btw_btn.set_relief(Gtk.ReliefStyle.NONE)
         self.merge_btw_btn.get_style_context().add_class("term-tb-btn")
         self.merge_btw_btn.set_tooltip_text("Merge active /btw side thread into main thread (Ctrl+Shift+M)")
         if self._on_merge_btw is not None:
             self.merge_btw_btn.connect("clicked", lambda *_: self._on_merge_btw())
-        else:
-            self.merge_btw_btn.set_no_show_all(True)
-            self.merge_btw_btn.set_visible(False)
+        self.merge_btw_btn.set_no_show_all(True)
+        self.merge_btw_btn.set_visible(False)
         actions.pack_start(self.merge_btw_btn, False, False, 0)
 
         self.detach_btn = Gtk.Button(label="\u2197")
@@ -605,10 +605,14 @@ class TerminalPane(Gtk.Box):
             if preview:
                 tip = f"{tip}: {preview}"
             self.merge_btw_btn.set_tooltip_text(tip)
+            if getattr(self, "_merge_btw_menu_item", None) is not None:
+                self._merge_btw_menu_item.set_label(f"Merge /btw into Main Thread ({n}) (Ctrl+Shift+M)")
         else:
             self.merge_btw_btn.set_label("Merge /btw")
             sc.remove_class("burp-verdict-warn")
             self.merge_btw_btn.set_tooltip_text("Merge active /btw side thread into main thread (Ctrl+Shift+M)")
+            if getattr(self, "_merge_btw_menu_item", None) is not None:
+                self._merge_btw_menu_item.set_label("Merge /btw into Main Thread (Ctrl+Shift+M)")
 
     def _merge_prefs_dict(self, updates: dict[str, Any]) -> None:
         for k, v in updates.items():

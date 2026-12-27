@@ -195,7 +195,7 @@ class TestGtkMergeBtwAndSessionMarkers(unittest.TestCase):
             self.assertIsNotNone(tp)
             assert tp is not None
             self.assertEqual(tp.merge_btw_btn.get_label(), "Merge /btw")
-            self.assertTrue(tp.merge_btw_btn.get_visible())
+            self.assertFalse(tp.merge_btw_btn.get_visible())
             self.assertIn("Ctrl+Shift+M", tp.merge_btw_btn.get_tooltip_text() or "")
             self.assertIsNotNone(tp._merge_btw_menu_item)
 
