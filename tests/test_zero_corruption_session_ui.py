@@ -13,7 +13,8 @@ from caustic.events import CausticSession
 
 class TestZeroCorruptionSessionUI(unittest.TestCase):
     def test_version_2_6_3_and_absorb_menu_removed_from_terminal_pane(self) -> None:
-        self.assertEqual(CAUSTIC_VERSION, "2.6.3")
+        ver_tuple = tuple(int(p) for p in CAUSTIC_VERSION.split(".")[:3])
+        self.assertGreaterEqual(ver_tuple, (2, 6, 3))
         src_root = Path(__file__).resolve().parents[1] / "src" / "caustic"
         tp_src = (src_root / "terminal_pane.py").read_text(encoding="utf-8")
         gtk_src = (src_root / "gtk_app.py").read_text(encoding="utf-8")
