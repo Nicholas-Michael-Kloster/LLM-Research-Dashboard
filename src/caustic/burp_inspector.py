@@ -376,6 +376,32 @@ treeview.baobab-tree:focus {
     padding: 4px 4px 1px 4px;
     opacity: 0.72;
 }
+.panel-bp .burp-chip-flat-toggle {
+    background: transparent;
+    background-image: none;
+    box-shadow: none;
+    border: none;
+    border-bottom: 2px solid transparent;
+    border-radius: 0;
+    padding: 3px 9px 2px 9px;
+    min-height: 26px;
+    opacity: 0.74;
+}
+.panel-bp .burp-chip-flat-toggle:hover {
+    background: transparent;
+    background-image: none;
+    box-shadow: none;
+    opacity: 1.0;
+    border-bottom-color: alpha(#3b82f6, 0.65);
+}
+.panel-bp .burp-chip-flat-toggle:checked {
+    background: transparent;
+    background-image: none;
+    box-shadow: none;
+    opacity: 1.0;
+    font-weight: 600;
+    border-bottom-color: #3b82f6;
+}
 .burp-desire-chip {
     background: transparent;
     border: 1px solid alpha(@theme_fg_color, 0.14);
