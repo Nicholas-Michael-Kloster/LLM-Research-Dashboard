@@ -59,6 +59,38 @@ from caustic.flexos_drivers import (
     DRI_MRANGE_RD_ONLY,
     DRI_MRANGE_SYS_SPC,
 )
+from caustic.ccpm31_windows import (
+    DRI_CCPM31_CRT_COLS,
+    DRI_CCPM31_CRT_ROWS,
+    DRI_CCPM31_MAX_VCS,
+    DRI_DATBCB_SLOTS,
+    DRI_DIRBCB_SLOTS,
+    DRI_ERR_BCB_DIRTY_DIR,
+    DRI_ERR_FCB_CHECKSUM,
+    DRI_ERR_GFX_SWITCH_LOCKED,
+    DRI_ERR_MEDIA_CHANGED,
+    DRI_ERR_NDP_ABSENT,
+    DRI_ERR_NDP_ORDER_FAULT,
+    DRI_ERR_NDP_SEVERE_ABORT,
+    DRI_ERR_SER_MX_UNOWNED,
+    DRI_ERR_SER_PROTO_INVALID,
+    DRI_ERR_SHARE_8080_FORBIDDEN,
+    DRI_ERR_WIN_SEM_BUSY,
+    DRI_ERR_XIOS_ESC_DENIED,
+    DRI_NDP_NONSEVERE_MASK,
+    DRI_NDP_SEVERE_MASK,
+    DRI_POLL_LIST_CAP,
+    DRI_SER_DATA_MAX,
+    DRI_SER_IN_Q_CAP,
+    DRI_SER_MSG_BYTES,
+    DRI_SER_OUT_Q_CAP,
+    DRI_SER_PORTS,
+    DRI_SER_PROTO_DTR,
+    DRI_SER_PROTO_RTS,
+    DRI_SER_PROTO_XON,
+    DRI_SER_RING_CAP,
+    DRI_SHARED_CODE_SLOTS,
+)
 
 
 def _parse_c_defines(header_text: str) -> dict[str, int]:
@@ -183,6 +215,52 @@ def run_abi_parity_audit() -> dict[str, Any]:
     if int(RWEDMask.OWNER_D) != 0x0001 or int(RWEDMask.OWNER_R) != 0x0008 or int(RWEDMask.WORLD_R) != 0x0800:
         errors.append("PYTHON_RWEDMASK_WMEX_BITORDER_DRIFT")
 
+    # 4d. Verify Concurrent CP/M 3.1 + Windows Pillars (C1-C3) constants parity
+    ccpm31_py_map = {
+        "DRI_CCPM31_MAX_VCS": DRI_CCPM31_MAX_VCS,
+        "DRI_CCPM31_CRT_ROWS": DRI_CCPM31_CRT_ROWS,
+        "DRI_CCPM31_CRT_COLS": DRI_CCPM31_CRT_COLS,
+        "DRI_SER_PORTS": DRI_SER_PORTS,
+        "DRI_SER_MSG_BYTES": DRI_SER_MSG_BYTES,
+        "DRI_SER_DATA_MAX": DRI_SER_DATA_MAX,
+        "DRI_SER_IN_Q_CAP": DRI_SER_IN_Q_CAP,
+        "DRI_SER_OUT_Q_CAP": DRI_SER_OUT_Q_CAP,
+        "DRI_SER_RING_CAP": DRI_SER_RING_CAP,
+        "DRI_SER_PROTO_DTR": DRI_SER_PROTO_DTR,
+        "DRI_SER_PROTO_RTS": DRI_SER_PROTO_RTS,
+        "DRI_SER_PROTO_XON": DRI_SER_PROTO_XON,
+        "DRI_NDP_SEVERE_MASK": DRI_NDP_SEVERE_MASK,
+        "DRI_NDP_NONSEVERE_MASK": DRI_NDP_NONSEVERE_MASK,
+        "DRI_SHARED_CODE_SLOTS": DRI_SHARED_CODE_SLOTS,
+        "DRI_POLL_LIST_CAP": DRI_POLL_LIST_CAP,
+        "DRI_DIRBCB_SLOTS": DRI_DIRBCB_SLOTS,
+        "DRI_DATBCB_SLOTS": DRI_DATBCB_SLOTS,
+        "DRI_ERR_WIN_SEM_BUSY": DRI_ERR_WIN_SEM_BUSY,
+        "DRI_ERR_XIOS_ESC_DENIED": DRI_ERR_XIOS_ESC_DENIED,
+        "DRI_ERR_GFX_SWITCH_LOCKED": DRI_ERR_GFX_SWITCH_LOCKED,
+        "DRI_ERR_SER_PROTO_INVALID": DRI_ERR_SER_PROTO_INVALID,
+        "DRI_ERR_SER_MX_UNOWNED": DRI_ERR_SER_MX_UNOWNED,
+        "DRI_ERR_NDP_ABSENT": DRI_ERR_NDP_ABSENT,
+        "DRI_ERR_NDP_ORDER_FAULT": DRI_ERR_NDP_ORDER_FAULT,
+        "DRI_ERR_NDP_SEVERE_ABORT": DRI_ERR_NDP_SEVERE_ABORT,
+        "DRI_ERR_SHARE_8080_FORBIDDEN": DRI_ERR_SHARE_8080_FORBIDDEN,
+        "DRI_ERR_MEDIA_CHANGED": DRI_ERR_MEDIA_CHANGED,
+        "DRI_ERR_BCB_DIRTY_DIR": DRI_ERR_BCB_DIRTY_DIR,
+        "DRI_ERR_FCB_CHECKSUM": DRI_ERR_FCB_CHECKSUM,
+    }
+    abi_h_text = abi_h_path.read_text(encoding="utf-8") if abi_h_path.is_file() else ""
+    for k, expected in schema.get("ccpm31_constants", {}).items():
+        raw_c = abi_defs.get(k)
+        if raw_c is None and abi_h_text:
+            m = re.search(rf"^\s*#define\s+{re.escape(k)}\s+\(([^)]+)\)", abi_h_text, re.MULTILINE)
+            if m:
+                tok = m.group(1).strip().rstrip("uUL")
+                raw_c = int(tok, 16) if tok.lower().startswith("0x") else int(tok)
+        if raw_c != expected:
+            errors.append(f"C99_CCPM31_ABI_DRIFT:{k}: expected={expected} got={raw_c}")
+        if ccpm31_py_map.get(k) != expected:
+            errors.append(f"PYTHON_CCPM31_DRIFT:{k}: expected={expected} got={ccpm31_py_map.get(k)}")
+
     # 5. Verify byte-exact mirror with Zoe/edge_core/c when sibling repo exists
     zoe_c_dir = REPO_ROOT.parent / "Zoe" / "edge_core" / "c"
     zoe_checked = False
@@ -198,6 +276,9 @@ def run_abi_parity_audit() -> dict[str, Any]:
             "dri_flexos_async.h",
             "dri_flexos_async.c",
             "test_dri_flexos_async.c",
+            "dri_ccpm31_xios.h",
+            "dri_ccpm31_xios.c",
+            "test_dri_ccpm31_xios.c",
         ):
             a = c99_dir / fname
             b = zoe_c_dir / fname

@@ -36,6 +36,7 @@ from .bicameral_live import (
 from .bnf_grammar import verify_os_syscall_bnf
 from .ccpm_kernel import RTMKernel, VCMode, canonical_sha384
 from .ccpm_kvm_harness import probe_realmode_kvm_host
+from .ccpm31_windows import CCPM31XiosEngine
 from .ccpm_math import BicameralVerifierWrapper, accessible_volume_a_tau, quartic_sharpness_phi4
 from .draughts_board_canvas import DraughtsBoardCanvas
 from .logic_trace_canvas import LogicTraceCanvas
@@ -294,6 +295,7 @@ class GemSystatView:
         self._busy: bool = False
         self._kvm_host_cache: dict[str, Any] | None = None
         self._topology_cache: dict[str, Any] | None = None
+        self.ccpm31_xios = CCPM31XiosEngine()
 
         self.widget = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         self.widget.get_style_context().add_class("gem-systat-root")
@@ -765,7 +767,29 @@ class GemSystatView:
         )
         if self._active_mode != "COPILOT":
             txt = self.kernel.render_systat(self._active_mode)
-            if self._active_mode == "M":
+            if self._active_mode == "C":
+                c31 = self.ccpm31_xios.snapshot()
+                s0 = c31["serial"][0]
+                txt += (
+                    "\n\n--- CONCURRENT CP/M 3.1 + WINDOWS (PILLAR C1 XIOS/SERIAL) ---\n"
+                    f"Top VC: VC{c31['top_vc']}  Z-Order: {c31['z_order']}  WM_IM_HERE={c31['wm_im_here']}  "
+                    f"ESC! Allowed={c31['esc_allowed']} Denied={c31['esc_denied']}\n"
+                    f"Ser0 ({s0['io_base']}): MX={s0['mx_owner']} RX_Proto=0x{s0['rx_proto']:02x} "
+                    f"TX_Proto=0x{s0['tx_proto']:02x} DTR={s0['dtr']} RTS={s0['rts']} "
+                    f"InQ={s0['ser_in_depth']}/4 OutQ={s0['ser_out_depth']}/2"
+                )
+            elif self._active_mode == "M":
+                c31 = self.ccpm31_xios.snapshot()
+                ndp = c31["ndp8087"]
+                bcb = c31["bcb_media"]
+                sc = c31["shared_code"]
+                txt += (
+                    "\n\n--- CONCURRENT CP/M 3.1 COPROC / SHARED-CODE / BCB (PILLARS C2-C3) ---\n"
+                    f"CTL_REG={c31['ctl_reg_hex']}  8087 Present={ndp['present']} OwnerPID={ndp['owner_pid']} "
+                    f"SevereAborts={ndp['severe_aborts']} OrderFaults={ndp['order_faults']}\n"
+                    f"SharedCode={sc['used_kb']}/{sc['budget_kb']}KB (hits={sc['hits']}, evict={sc['evictions']})  "
+                    f"DOOR=0x{bcb['door_flag']:02x} SeqReuse={bcb['datbcb_seq_reuses']} MediaChanges={bcb['media_changes_detected']}"
+                )
                 if self._topology_cache is not None:
                     txt += "\n\n--- 4-CHAMBER WILLOW COVE & AGY.REAL SILICON TOPOLOGY ---\n"
                     txt += json.dumps(self._topology_cache, indent=2)

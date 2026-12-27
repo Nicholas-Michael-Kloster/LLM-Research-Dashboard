@@ -167,6 +167,16 @@ BICAMERAL_OS_ABI_SVCS: tuple[str, ...] = (
     "AES_WIND_UPDATE",
     "ABSTAIN",
     "GATHER_MORE",
+    "BTREE_PUT",
+    "BTREE_GET",
+    "BTREE_DEL",
+    "SID_STEP",
+    "SID_PASSPOINT",
+    "V86_MAP_PAGE",
+    "EEMS_MAP_BANK",
+    "DRNET_SEND",
+    "XIOS_QUERY",
+    "SPEEDSTART_LAUNCH",
 )
 
 

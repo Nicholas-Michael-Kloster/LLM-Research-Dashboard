@@ -2655,6 +2655,9 @@ def build_parser() -> argparse.ArgumentParser:
     rb.add_argument("--tcg", action="store_true", help="Force TCG fallback for enclave boot stage")
     rb.add_argument("--flexos-kvm", action="store_true", help="Run live Core-0 Intel VT-x Protected-Mode FlexOS 386/286 KVM boot proof")
     rb.add_argument("--flexos-variant", choices=["flexos386", "flexos286"], default="flexos386")
+    rb.add_argument("--ccpm31-kvm", action="store_true", help="Run live Core-0 Intel VT-x Real-Mode Concurrent CP/M 3.1 + Windows KVM boot proof")
+    rb.add_argument("--ccpm31-variant", choices=["enclave-m3", "ccpm10", "cdos32"], default="enclave-m3")
+    rb.add_argument("--ccpm31-lockstep", action="store_true", help="Run 1000-op C99 vs Python Concurrent CP/M 3.1 + Windows lockstep audit")
     rb.add_argument("--json", action="store_true")
 
     us = sub.add_parser("usb-stage", help="Inspect, non-destructively stage, or verify a portable Ubuntu+Zoe+GEM USB appliance.")
@@ -2683,6 +2686,30 @@ def build_parser() -> argparse.ArgumentParser:
     ptq.add_argument("--out", default=None, help="Optional JSON report output path")
     ptq.add_argument("--md-out", default=None, help="Optional Markdown scorecard output path")
     ptq.add_argument("--json", action="store_true")
+
+    am = sub.add_parser(
+        "access-manager",
+        help="Pillar 11 Digital Research Access Manager B+ tree, WAL, RECREATE, and GEM session parity tools.",
+    )
+    am_sub = am.add_subparsers(dest="am_action", required=True)
+
+    am_st = am_sub.add_parser("selftest", help="Run deterministic 37-function, locking, kernel, FlexOS, and parity self-test.")
+    am_st.add_argument("--json", action="store_true")
+
+    am_in = am_sub.add_parser("inspect", help="Inspect .DAT, .IDX, .amwal files or an Access Manager directory.")
+    am_in.add_argument("path", help="Target file or directory path")
+    am_in.add_argument("--json", action="store_true")
+
+    am_rc = am_sub.add_parser("recreate", help="Rebuild corrupted data/index files using a Section 5 Recreate Parameter File.")
+    am_rc.add_argument("param_file", help="Path to comma-delimited Recreate Parameter File")
+    am_rc.add_argument("--dir", dest="base_dir", default=".", help="Directory containing the .DAT and .IDX files")
+    am_rc.add_argument("--force", action="store_true", help="Force full data and index reconstruction even if clean")
+    am_rc.add_argument("--json", action="store_true")
+
+    am_ss = am_sub.add_parser("session-sync", help="Sync a GEM session into SessionAccessManagerStore and optionally check SQLite parity.")
+    am_ss.add_argument("--session", default=None, help="Session ID or directory (defaults to active/latest GEM session)")
+    am_ss.add_argument("--verify-parity", action="store_true", help="Verify exact lockstep parity against session.sqlite3")
+    am_ss.add_argument("--json", action="store_true")
     return ap
 
 
@@ -2912,7 +2939,29 @@ def cmd_repro_bicameral(args: argparse.Namespace) -> int:
     from pathlib import Path
     import tempfile
     from .bicameral_repro import run_repro_bundle, verify_repro_bundle
-    from .ccpm_kvm_harness import run_flexos_kvm_boot_proof
+    from .ccpm_kvm_harness import run_ccpm31_kvm_boot_proof, run_flexos_kvm_boot_proof
+    from .ccpm31_windows import verify_ccpm31_c99_lockstep
+
+    if getattr(args, "ccpm31_lockstep", False):
+        res = verify_ccpm31_c99_lockstep(ops=1000, seed=int(args.seed))
+        print(
+            json.dumps(res, indent=2)
+            if args.json
+            else f"ok={res['ok']} ops={res['ops_tested']} divergences={res['divergences']} ctl={res.get('ctl_reg_hex')}"
+        )
+        return 0 if res.get("ok") else 1
+
+    if getattr(args, "ccpm31_kvm", False):
+        res = run_ccpm31_kvm_boot_proof(
+            variant=getattr(args, "ccpm31_variant", "enclave-m3"),
+            allow_tcg=True if args.tcg else None,
+        )
+        print(
+            json.dumps(res, indent=2)
+            if args.json
+            else f"ok={res['ok']} variant={res.get('variant')} real_mode={res.get('cpu_mode', {}).get('real_mode_16bit_active')}"
+        )
+        return 0 if res.get("ok") else 1
 
     if getattr(args, "flexos_kvm", False):
         res = run_flexos_kvm_boot_proof(
@@ -2994,6 +3043,94 @@ def cmd_ptq_audit(args: argparse.Namespace) -> int:
         md_p.write_text(md, encoding="utf-8")
     print(json.dumps(res, indent=2) if args.json else md)
     return 0
+
+
+def cmd_access_manager(args: argparse.Namespace) -> int:
+    from pathlib import Path
+
+    from .access_manager import (
+        RecreateEngine,
+        SessionAccessManagerStore,
+        inspect_access_manager_path,
+        run_access_manager_selftest,
+        verify_sqlite_access_manager_parity,
+    )
+    from .storage import SessionSQLiteStore
+
+    action = args.am_action
+    if action == "selftest":
+        res = run_access_manager_selftest()
+        if args.json:
+            print(json.dumps(res, indent=2))
+        else:
+            print(
+                f"[access-manager] selftest ok={res['ok']} functions={res['functions_verified']}/37 "
+                f"btree_ok={res['btree_invariants']['ok']} locks_ok={res['lock_invariants']['ok']} "
+                f"parity_ok={res['session_parity']['ok']}"
+            )
+        return 0 if res.get("ok") else 1
+
+    if action == "inspect":
+        res = inspect_access_manager_path(args.path)
+        if args.json:
+            print(json.dumps(res, indent=2))
+        else:
+            print(f"[access-manager] inspect kind={res.get('kind')} ok={res.get('ok')} path={res.get('path')}")
+        return 0 if res.get("ok") else 1
+
+    if action == "recreate":
+        eng = RecreateEngine(args.base_dir)
+        res = eng.run(args.param_file, force=bool(args.force))
+        if args.json:
+            print(json.dumps(res, indent=2))
+        else:
+            print(
+                f"[access-manager] recreate ok={res.get('ok')} data_files={len(res.get('data_files', []))} "
+                f"index_files={len(res.get('index_files', []))}"
+            )
+        return 0 if res.get("ok") else 1
+
+    if action == "session-sync":
+        if args.session:
+            p = Path(args.session)
+            sdir = p if (p.is_absolute() or "/" in args.session) else (get_caustic_data_dir() / "sessions" / args.session)
+        else:
+            sdir = _open_session(args).session_dir
+        events_path = sdir / "events.jsonl"
+        am_store = SessionAccessManagerStore(sdir / "am_store", events_path)
+        try:
+            synced = am_store.sync_from_jsonl(events_path)
+            res: dict[str, Any] = {
+                "ok": am_store.integrity_check(),
+                "session_dir": str(sdir),
+                "synced_events": synced,
+                "telemetry": am_store.telemetry(),
+            }
+            if args.verify_parity and (sdir / "session.sqlite3").exists():
+                sq = SessionSQLiteStore(sdir / "session.sqlite3")
+                try:
+                    sq.sync_from_jsonl(events_path)
+                    # Mirror bookmarks for read-only parity audit if am_store has none yet
+                    for bm in sq.list_bookmarks():
+                        if not am_store.is_bookmarked(bm["seq"]):
+                            am_store.toggle_bookmark(bm["seq"], bm["note"])
+                    parity = verify_sqlite_access_manager_parity(sq, am_store)
+                    res["parity"] = parity
+                    res["ok"] = bool(res["ok"] and parity["ok"])
+                finally:
+                    sq.close()
+        finally:
+            am_store.close()
+        if args.json:
+            print(json.dumps(res, indent=2))
+        else:
+            print(
+                f"[access-manager] session-sync ok={res['ok']} synced={res['synced_events']} "
+                f"keys={res['telemetry']['total_keys']}"
+            )
+        return 0 if res.get("ok") else 1
+
+    return 1
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -3099,6 +3236,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "repro-bicameral": cmd_repro_bicameral,
         "usb-stage": cmd_usb_stage,
         "ptq-audit": cmd_ptq_audit,
+        "access-manager": cmd_access_manager,
     }[args.cmd](args)
 
 

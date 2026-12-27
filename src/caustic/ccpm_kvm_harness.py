@@ -836,7 +836,7 @@ def unpack_image_to_ephemeral_raw(
         ensure_seabios_boot_sig
         and meta.get("pc_bios_bootable")
         and len(raw) >= 512
-        and raw[510:512] == b"\x00\x00"
+        and (raw[510:512] == b"\x00\x00" or raw[506:511] == b"\xe5\xe5\xe5\xe5\xe5")
     ):
         patched = bytearray(raw)
         patched[510] = 0x55
@@ -1027,6 +1027,7 @@ class RealModeGuestConfig:
     qemu_bin: str = "qemu-system-i386"
     floppy_readonly: bool = True
     cpu_model: str | None = None
+    no_fd_bootchk: bool = False
 
 
 class RealModeKvmGuest:
@@ -1092,6 +1093,8 @@ class RealModeKvmGuest:
             self.accel_used = "kvm"
         if self.config.cpu_model:
             cmd.extend(["-cpu", str(self.config.cpu_model)])
+        if self.config.no_fd_bootchk:
+            cmd.append("-no-fd-bootchk")
 
         disk_a = self.ephemeral_dir / "floppy_a.img"
         ro_flag = "on" if self.config.floppy_readonly else "off"
@@ -1773,3 +1776,315 @@ def run_flexos_kvm_boot_proof(
     }
     report["receipt_sha384"] = _canonical_sha384(report)
     return report
+
+
+CONCURRENT_DOS_DEFAULT_IMAGES: dict[str, str] = {
+    "cdos386": "/media/cowboy/research/GEM/DigitalResearch/Concurrent_DOS/3inch/Concurrent_DOS_386_3.0.zip::Concurrent_DOS_386_3.0/C38630_1.IMD",
+}
+
+
+def run_concurrent_dos_kvm_boot_proof(
+    floppy_a: str | pathlib.Path | None = None,
+    *,
+    variant: str = "cdos386",
+    boot_wait_s: float = 4.5,
+    allow_tcg: bool = False,
+    pin_core0: bool = True,
+    cpu_model: str | None = None,
+    screendump_path: pathlib.Path | None = None,
+) -> dict[str, Any]:
+    """Run an ephemeral Core-0 Intel VT-x Concurrent DOS 386 boot proof with SHA-384 receipt.
+
+    Mirrors `run_flexos_kvm_boot_proof`: boots strictly from an ephemeral `/tmp` copy
+    under QEMU `-snapshot`, 4 MiB RAM (2x2 MiB hugepages when available), Core-0 VT-x
+    pinning, and pre/post host `/boot` SHA-256 verification so archival disk bundles
+    remain untouched.
+    """
+    target = str(
+        floppy_a or CONCURRENT_DOS_DEFAULT_IMAGES.get(variant, CONCURRENT_DOS_DEFAULT_IMAGES["cdos386"])
+    )
+    host = probe_realmode_kvm_host()
+    if not allow_tcg and not host["realmode_kvm_ready"]:
+        return {
+            "contract": KVM_HARNESS_CONTRACT,
+            "ok": False,
+            "variant": variant,
+            "error": "Intel VT-x KVM not ready on this host",
+            "host": host,
+            "constitutional": constitutional_metadata(),
+        }
+
+    cfg = RealModeGuestConfig(
+        floppy_a=target,
+        memory_mb=4,
+        pin_core0=pin_core0,
+        use_hugepages=True,
+        allow_tcg=allow_tcg,
+        boot_wait_s=boot_wait_s,
+        floppy_readonly=False,  # strictly ephemeral /tmp copy + QEMU -snapshot
+        cpu_model=cpu_model,
+        no_fd_bootchk=True,  # authentic 1989 DRI boot sector uses bytes 510-511 for code
+    )
+    guest = RealModeKvmGuest(cfg)
+    start_info = guest.start()
+    try:
+        cpu_mode = guest.inspect_cpu_mode()
+        screen = guest.read_vga_text_screen()
+        fb_info: dict[str, Any] | None = None
+        if screendump_path is not None:
+            fb_info = guest.capture_screendump_ppm(screendump_path)
+    finally:
+        stop_info = guest.stop()
+
+    boot_unchanged = bool(stop_info["host_boot_proof"]["unchanged"])
+    real_active = bool(cpu_mode.get("real_mode_16bit_active"))
+    pe_active = bool(cpu_mode.get("pe_protected_mode"))
+    pg_active = bool(cpu_mode.get("pg_paging_enabled"))
+    screen_text = str(screen.get("text") or "")
+    seabios_boot_failed = "No bootable device." in screen_text or "Boot failed: not a bootable disk" in screen_text
+    ok = bool(
+        start_info.get("started")
+        and boot_unchanged
+        and screen["non_empty_lines"] > 0
+        and not seabios_boot_failed
+        and (pe_active or real_active)
+    )
+    report: dict[str, Any] = {
+        "contract": KVM_HARNESS_CONTRACT,
+        "verified_utc": _utc_now_iso(),
+        "ok": ok,
+        "variant": variant,
+        "source_image": target,
+        "accel": guest.accel_used,
+        "memory_mb": cfg.memory_mb,
+        "memory_backend": guest.memory_backend_used,
+        "pin_core0": pin_core0,
+        "cpu_model": cpu_model,
+        "real_mode_verified": real_active,
+        "protected_mode_verified": pe_active,
+        "paging_enabled_verified": pg_active,
+        "cpu_mode": cpu_mode,
+        "disk_a": start_info.get("disk_a"),
+        "screen": screen,
+        "framebuffer": fb_info,
+        "host_boot_proof": stop_info["host_boot_proof"],
+        "constitutional": constitutional_metadata(),
+    }
+    report["receipt_sha384"] = _canonical_sha384(report)
+    return report
+
+
+CCPM31_DEFAULT_IMAGES: dict[str, str] = {
+    "ccpm10": "/media/cowboy/research/GEM/DigitalResearch/Concurrent_CPM-86_1.0/Concurrent_CPM-86_1.0_1.IMD",
+    "cdos32": "/media/cowboy/research/GEM/DigitalResearch/Concurrent_DOS/Concurrent_PC_DOS_3.2_1984.zip::Concurrent_PC_DOS_3.2_1984/CDOS_3.2_1.IMD",
+}
+
+
+def build_ccpm31_window_serial_enclave_floppy(
+    win0_banner: str = "WIN0 [VC0 METHOD-3] CCPM 3.1 XIOS READY",
+    win1_banner: str = "WIN1 [VC1 METHOD-3] SER0:3F8 17B QUEUE OK",
+    statline: str = "VC0:WIN0 VC1:WIN1 SER0:3F8 CCPM31 OK",
+) -> tuple[bytes, dict[str, Any]]:
+    """Assemble a clean-room 160 KiB 16-bit 8086 Method-3 Window + Queue-Serial enclave floppy.
+
+    Leaves `build_cleanroom_realmode_enclave_floppy()` untouched so `bicameral_repro.py`'s
+    frozen `scientific_sha384` remains invariant. Splits 80x25 VGA (0xB8000) into two
+    Method-3 windows (Rows 0-11 white-on-blue 0x1F, Rows 12-23 green-on-black 0x0A) plus
+    a Row-24 `io_nstatline` inverse bar (0x70), emits a 17-byte counted `SerOut0` frame
+    (`[0x10, "CCPM31-SER0-OK!\\n"]`) on COM1 (0x3F8), and halts cleanly in 16-bit Real Mode.
+    """
+    m_w0 = win0_banner.encode("ascii", errors="replace")[:72] + b"\x00"
+    m_w1 = win1_banner.encode("ascii", errors="replace")[:72] + b"\x00"
+    m_st = statline.encode("ascii", errors="replace")[:78] + b"\x00"
+    ser_payload = b"CCPM31-SER0-OK!\n"  # exact 16 bytes
+    ser_frame17 = bytes([len(ser_payload)]) + ser_payload  # exact 17-byte 4007-1010 frame
+
+    code = bytearray()
+    code.extend(b"\xFA\xFC")              # cli; cld
+    code.extend(b"\x31\xC0")              # xor ax, ax
+    code.extend(b"\x8E\xD8")              # mov ds, ax
+    code.extend(b"\x8E\xD0")              # mov ss, ax
+    code.extend(b"\xBC\x00\x7C")          # mov sp, 0x7c00
+    code.extend(b"\xB8\x00\xB8")          # mov ax, 0xb800
+    code.extend(b"\x8E\xC0")              # mov es, ax
+
+    # Fill Window 0 (Rows 0-11 = 960 cells, 0x1F20)
+    code.extend(b"\x31\xFF")              # xor di, di
+    code.extend(b"\xB9\xC0\x03")          # mov cx, 960
+    code.extend(b"\xB8\x20\x1F")          # mov ax, 0x1f20
+    code.extend(b"\xF3\xAB")              # rep stosw
+    # Fill Window 1 (Rows 12-23 = 960 cells, 0x0A20)
+    code.extend(b"\xB9\xC0\x03")          # mov cx, 960
+    code.extend(b"\xB8\x20\x0A")          # mov ax, 0x0a20
+    code.extend(b"\xF3\xAB")              # rep stosw
+    # Fill Row 24 Status Line (80 cells, 0x7020)
+    code.extend(b"\xB9\x50\x00")          # mov cx, 80
+    code.extend(b"\xB8\x20\x70")          # mov ax, 0x7020
+    code.extend(b"\xF3\xAB")              # rep stosw
+
+    # Draw Window 0 banner at Row 0 (DI=0x0000, AH=0x1F)
+    code.extend(b"\xBF\x00\x00")          # mov di, 0x0000
+    si_w0_pos = len(code) + 1
+    code.extend(b"\xBE\x00\x00")          # mov si, imm16 (patched)
+    code.extend(b"\xB4\x1F")              # mov ah, 0x1f
+    call_w0 = len(code) + 1
+    code.extend(b"\xE8\x00\x00")          # call draw_vga
+
+    # Draw Window 1 banner at Row 12 (DI=0x0780, AH=0x0A)
+    code.extend(b"\xBF\x80\x07")          # mov di, 1920
+    si_w1_pos = len(code) + 1
+    code.extend(b"\xBE\x00\x00")          # mov si, imm16 (patched)
+    code.extend(b"\xB4\x0A")              # mov ah, 0x0a
+    call_w1 = len(code) + 1
+    code.extend(b"\xE8\x00\x00")          # call draw_vga
+
+    # Draw Row 24 io_nstatline bar (DI=0x0F00, AH=0x70)
+    code.extend(b"\xBF\x00\x0F")          # mov di, 3840
+    si_st_pos = len(code) + 1
+    code.extend(b"\xBE\x00\x00")          # mov si, imm16 (patched)
+    code.extend(b"\xB4\x70")              # mov ah, 0x70
+    call_st = len(code) + 1
+    code.extend(b"\xE8\x00\x00")          # call draw_vga
+
+    # Emit exact 17-byte counted SerOut0 frame over COM1 (0x3F8)
+    si_ser_pos = len(code) + 1
+    code.extend(b"\xBE\x00\x00")          # mov si, imm16 (patched)
+    code.extend(b"\xB9\x11\x00")          # mov cx, 17
+    # .ser_loop (17 bytes total):
+    code.extend(b"\xAC\x50\xBA\xFD\x03\xEC\xA8\x20\x74\xFB\x58\xBA\xF8\x03\xEE\xE2\xEF")
+
+    # Clean Real-Mode halt
+    code.extend(b"\xFA\xF4\xEB\xFD")      # cli; .hlt: hlt; jmp short .hlt
+
+    # Subroutine draw_vga: prints NUL-terminated DS:SI to ES:DI with attribute AH
+    draw_vga_off = len(code)
+    code.extend(b"\xAC\x84\xC0\x74\x03\xAB\xEB\xF8\xC3")
+
+    for cpos in (call_w0, call_w1, call_st):
+        rel16 = (draw_vga_off - (cpos + 2)) & 0xFFFF
+        code[cpos] = rel16 & 0xFF
+        code[cpos + 1] = (rel16 >> 8) & 0xFF
+
+    def _append_and_patch(patch_pos: int, payload: bytes) -> None:
+        addr = 0x7C00 + len(code)
+        code[patch_pos] = addr & 0xFF
+        code[patch_pos + 1] = (addr >> 8) & 0xFF
+        code.extend(payload)
+
+    _append_and_patch(si_w0_pos, m_w0)
+    _append_and_patch(si_w1_pos, m_w1)
+    _append_and_patch(si_st_pos, m_st)
+    _append_and_patch(si_ser_pos, ser_frame17)
+
+    if len(code) > 510:
+        raise ValueError(f"CCPM31 Method-3 enclave exceeded 510 bytes ({len(code)})")
+
+    sector = bytearray(512)
+    sector[: len(code)] = code
+    sector[510] = 0x55
+    sector[511] = 0xAA
+    floppy = bytes(sector) + (b"\x00" * (163840 - 512))
+    meta = {
+        "contract": KVM_HARNESS_CONTRACT,
+        "cleanroom_ccpm31_method3_enclave": True,
+        "win0_banner": win0_banner[:72],
+        "win1_banner": win1_banner[:72],
+        "statline": statline[:78],
+        "ser_frame17_hex": ser_frame17.hex(),
+        "code_bytes": len(code),
+        "raw_bytes": len(floppy),
+        "pc_profile": "160KB_5.25_SS_8SEC",
+        "floppy_sha384": hashlib.sha384(floppy).hexdigest(),
+        "sector0_sha256": hashlib.sha256(bytes(sector)).hexdigest(),
+    }
+    return floppy, meta
+
+
+def run_ccpm31_kvm_boot_proof(
+    *,
+    variant: str = "enclave-m3",
+    floppy_a: str | pathlib.Path | None = None,
+    boot_wait_s: float = 2.0,
+    allow_tcg: bool | None = None,
+    pin_core0: bool = True,
+    screendump_path: str | pathlib.Path | None = None,
+) -> dict[str, Any]:
+    """Run a Core-0 Intel VT-x 16-bit Real-Mode KVM boot proof for Concurrent CP/M 3.1 + Windows.
+
+    Supported variants:
+      - `enclave-m3`: 100% clean-room 512B 8086 Method-3 2-window VGA + Row-24 status + COM1 17B frame.
+      - `ccpm10`: Archival 1982 Concurrent CP/M-86 1.0 IBM PC boot floppy (.IMD).
+      - `cdos32`: Archival 1984 Concurrent PC DOS 3.2 (Concurrent CP/M 3.1 + Windows lineage) boot floppy.
+    """
+    host = probe_realmode_kvm_host()
+    use_tcg = (not bool(host["realmode_kvm_ready"])) if allow_tcg is None else bool(allow_tcg)
+
+    if variant == "enclave-m3" and floppy_a is None:
+        floppy_bytes, emeta = build_ccpm31_window_serial_enclave_floppy()
+        with tempfile.TemporaryDirectory(prefix="gem_ccpm31_m3_") as td:
+            img_path = pathlib.Path(td) / "ccpm31_method3_enclave.img"
+            img_path.write_bytes(floppy_bytes)
+            dump_p = pathlib.Path(screendump_path) if screendump_path is not None else (pathlib.Path(td) / "m3_fb.ppm")
+            res = run_realmode_boot_proof(
+                img_path,
+                boot_wait_s=boot_wait_s,
+                pin_core0=pin_core0,
+                allow_tcg=use_tcg,
+                screendump_path=dump_p,
+            )
+        lines = res["screen_final"]["lines"]
+        com1_raw = str(res.get("com1_tail") or "")
+        win0_ok = emeta["win0_banner"] in lines[0]
+        win1_ok = emeta["win1_banner"] in lines[12]
+        stat_ok = emeta["statline"] in lines[24]
+        com1_ok = "CCPM31-SER0-OK!" in com1_raw
+        res["variant"] = variant
+        res["ccpm31_enclave"] = emeta
+        res["method3_win0_matched"] = win0_ok
+        res["method3_win1_matched"] = win1_ok
+        res["io_nstatline_row24_matched"] = stat_ok
+        res["ser0_frame17_matched"] = com1_ok
+        res["ok"] = bool(
+            res.get("ok")
+            and res["cpu_mode"].get("real_mode_16bit_active")
+            and win0_ok
+            and win1_ok
+            and stat_ok
+            and com1_ok
+        )
+        res["receipt_sha384"] = _canonical_sha384(
+            {
+                "variant": variant,
+                "ok": res["ok"],
+                "floppy_sha384": emeta["floppy_sha384"],
+                "cpu_mode": res["cpu_mode"],
+                "boot_sha256": res["host_boot_proof"]["after_snapshot_sha256"],
+            }
+        )
+        return res
+
+    target = str(floppy_a or CCPM31_DEFAULT_IMAGES.get(variant, CCPM31_DEFAULT_IMAGES["ccpm10"]))
+    if not use_tcg and not host["realmode_kvm_ready"]:
+        return {
+            "contract": KVM_HARNESS_CONTRACT,
+            "ok": False,
+            "variant": variant,
+            "error": "Intel VT-x KVM not ready on this host",
+            "host": host,
+            "constitutional": constitutional_metadata(),
+        }
+    dump_p = pathlib.Path(screendump_path) if screendump_path is not None else None
+    res = run_realmode_boot_proof(
+        target,
+        boot_wait_s=max(2.5, float(boot_wait_s)),
+        pin_core0=pin_core0,
+        allow_tcg=use_tcg,
+        screendump_path=dump_p,
+    )
+    res["variant"] = variant
+    res["source_image"] = target
+    boot_failed = any("Boot failed:" in ln for ln in res.get("screen_final", {}).get("lines", []))
+    res["seabios_boot_failed"] = boot_failed
+    if boot_failed:
+        res["ok"] = False
+    return res

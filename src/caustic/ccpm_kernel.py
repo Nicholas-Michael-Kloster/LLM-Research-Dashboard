@@ -98,6 +98,14 @@ class OpenMode(str, Enum):
     READ_ONLY = "READ_ONLY"
 
 
+class ExecPersonality(IntEnum):
+    """Concurrent DOS 386 dual-personality execution mode (mirrors dri_personality_t)."""
+
+    NATIVE = 0
+    DOS_V86 = 1
+    MGE_GFX = 2
+
+
 class RWEDMask(IntEnum):
     """Authentic FlexOS 16-bit security word (`wmex.h:640-651`: WORLD[11:8] | GROUP[7:4] | OWNER[3:0])."""
 
@@ -121,6 +129,38 @@ PCP_CHAR = 0x01
 PCP_ATTR = 0x02
 PCP_EXT = 0x04
 DEFINE_MAX_DEPTH = 99
+
+
+class BDOSPasswordMode(IntEnum):
+    """Concurrent CP/M 3.1 XFCB password protection modes (1034-2023 Table 2-9 & 2-10)."""
+
+    NONE = 0x00
+    DELETE = 0x20  # Bit 5: read & write allowed; password required for delete/truncate/rename/attrib
+    WRITE = 0x40   # Bit 6: read allowed; password required for write & delete-tier ops
+    READ = 0x80    # Bit 7: password required for open/read, write, & delete-tier ops
+
+
+class BDOSErrorMode(IntEnum):
+    """Concurrent CP/M 3.1 F_ERRMODE (Fn 45) 3-state physical/extended error policy."""
+
+    DEFAULT = 0x00          # Display formatted error and flag caller process termination
+    RETURN_DISPLAY = 0xFE   # Display formatted error and return AL=0xFF, AH=ext_code
+    RETURN = 0xFF           # Return AL=0xFF, AH=ext_code silently without terminating
+
+
+BDOS_EXT_ERR_MESSAGES: dict[int, str] = {
+    0x01: "Disk I/O Error",
+    0x02: "Read/Only Disk",
+    0x03: "Read/Only File",
+    0x04: "Invalid Drive",
+    0x05: "File Currently Open",
+    0x06: "Close Checksum Error",
+    0x07: "Password Error",
+    0x08: "File Already Exists",
+    0x09: "Illegal ? in FCB",
+    0x0A: "Open File Limit Exceeded",
+    0x0B: "No Room in System Lock List",
+}
 
 
 def constitutional_metadata() -> dict[str, Any]:
@@ -243,6 +283,7 @@ class ProcessDescriptor:
     delay_ticks: int = 0
     cpu_ticks: int = 0
     created_tick: int = 0
+    personality: ExecPersonality = ExecPersonality.NATIVE
     uda: UserDataArea = field(default_factory=UserDataArea)
 
     @property
@@ -263,6 +304,7 @@ class ProcessDescriptor:
             "ctlc": self.pf_ctlc,
             "wait": self.wait_target,
             "ticks": self.cpu_ticks,
+            "personality": self.personality.name,
         }
 
 
@@ -809,6 +851,47 @@ class OpenFileHandle:
     paw_active: bool = False  # Prevent-All-Writes
     effective_rwed: int = int(RWEDMask.DEFAULT_RW)
     devlock_active: bool = False
+    fcb_checksum: str = ""
+    fcb_valid: bool = True
+    open_count: int = 1
+    sys_ro_fallback: bool = False
+
+
+@dataclass
+class DirectoryLabel:
+    """Concurrent CP/M 3.1 Directory Label (1034-2023 Sec. 2.6-2.8)."""
+
+    drive: str
+    passwords_enabled: bool = False
+    create_stamp: bool = False
+    access_stamp: bool = False
+    update_stamp: bool = False
+    sfcb_initialized: bool = False
+    label_password_hash: str = ""
+    created_ts: str = ""
+    updated_ts: str = ""
+
+
+@dataclass
+class XFCBEntry:
+    """Concurrent CP/M 3.1 Extended FCB (0x10 + user_num) password descriptor."""
+
+    path: str
+    user_num: int
+    mode_bits: int  # BDOSPasswordMode
+    password_hash: str
+    salt: str
+
+
+@dataclass
+class SFCBSlot:
+    """Every-4th-slot SFCB (0x21) timestamp subfield (create/access share bytes 0-3)."""
+
+    path: str
+    create_or_access_ts: str = ""
+    update_ts: str = ""
+    password_mode: int = 0
+    stamp_kind: str = ""  # "CREATE" or "ACCESS" (access overwrites create per 1034-2023 p. 2-25)
 
 
 @dataclass
@@ -838,6 +921,326 @@ class BDOSLockManager:
         self.auto_ro_files: set[str] = set()
         self.defines: dict[str, str] = {"SYS:": "A:0/", "TMP:": "B:0/", "GEM:": "C:0/"}
         self.proc_defines: dict[int, dict[str, str]] = {}
+        # Concurrent CP/M 3.1 BDOS extensions (1034-2023 Sec. 2.6-2.18)
+        self.dir_labels: dict[str, DirectoryLabel] = {}
+        self.xfcbs: dict[str, XFCBEntry] = {}
+        self.sfcbs: dict[str, SFCBSlot] = {}
+        self.default_passwords: dict[int, str] = {}
+        self.error_modes: dict[int, BDOSErrorMode] = {}
+        self.multisec_counts: dict[int, int] = {}
+        self.user0_sys_files: set[str] = set()
+        self.ro_drives: set[str] = set()
+        self.last_console_error: str = ""
+        self._stamp_seq: int = 0
+
+    def _next_stamp(self) -> str:
+        self._stamp_seq += 1
+        return f"1984-01-01T00:00:{self._stamp_seq:04d}Z"
+
+    @staticmethod
+    def _hash_password(password: str, salt: str) -> str:
+        return hashlib.sha256(f"{salt}:{password}".encode("utf-8")).hexdigest()
+
+    def _compute_fcb_checksum(self, handle_id: int, path: str, pid: int, mode: OpenMode) -> str:
+        return hashlib.sha256(f"FCB|{handle_id}|{path}|{pid}|{mode.value}".encode("utf-8")).hexdigest()[:16]
+
+    def set_dir_label(
+        self,
+        drive: str,
+        *,
+        passwords_enabled: bool = False,
+        create_stamp: bool = False,
+        access_stamp: bool = False,
+        update_stamp: bool = False,
+        label_password: str | None = None,
+    ) -> DirectoryLabel:
+        drv = drive.upper().rstrip(":")
+        now = self._next_stamp()
+        existing = self.dir_labels.get(drv)
+        lbl = DirectoryLabel(
+            drive=drv,
+            passwords_enabled=bool(passwords_enabled),
+            create_stamp=bool(create_stamp),
+            access_stamp=bool(access_stamp),
+            update_stamp=bool(update_stamp),
+            sfcb_initialized=bool(existing.sfcb_initialized) if existing else False,
+            label_password_hash=self._hash_password(label_password, f"LBL:{drv}") if label_password else "",
+            created_ts=existing.created_ts if existing and existing.created_ts else now,
+            updated_ts=now,
+        )
+        self.dir_labels[drv] = lbl
+        return lbl
+
+    def initdir_sfcb(self, drive: str) -> dict[str, Any]:
+        """INITDIR utility: reserve every 4th directory entry for 0x21 SFCB timestamps."""
+        drv = drive.upper().rstrip(":")
+        lbl = self.dir_labels.get(drv)
+        if lbl is None:
+            lbl = self.set_dir_label(drv, create_stamp=True, update_stamp=True)
+        lbl.sfcb_initialized = True
+        return {"ok": True, "drive": drv, "sfcb_tag": 0x21, "sfcb_initialized": True}
+
+    def set_default_password(self, pid: int, password: str) -> None:
+        """BDOS Function 106 (F_PASSWD): set per-process default password."""
+        self.default_passwords[int(pid)] = str(password)
+
+    def inherit_default_password(self, child_pid: int, parent_pid: int) -> None:
+        """Processes inherit default password of their parent TMP/process (1034-2023 p. 2-23)."""
+        if int(parent_pid) in self.default_passwords:
+            self.default_passwords[int(child_pid)] = self.default_passwords[int(parent_pid)]
+
+    def set_error_mode(self, pid: int, mode: BDOSErrorMode | int) -> BDOSErrorMode:
+        """BDOS Function 45 (F_ERRMODE): 0x00 Default, 0xFE Return+Display, 0xFF Return."""
+        em = BDOSErrorMode(int(mode))
+        self.error_modes[int(pid)] = em
+        return em
+
+    def set_multisec_count(self, pid: int, count: int) -> int:
+        """BDOS Function 44 (F_MULTISEC): set multisector count (1..128 128-byte records)."""
+        c = max(1, min(128, int(count)))
+        self.multisec_counts[int(pid)] = c
+        return c
+
+    def mark_user0_sys_file(self, path: str) -> None:
+        """Mark a User-0 file with SYS (T2') attribute for cross-user Read-Only fallback."""
+        self.user0_sys_files.add(self.resolve_define(path))
+
+    def _format_bdos_error(
+        self,
+        *,
+        pid: int,
+        drive: str,
+        fn_num: int,
+        path: str,
+        ext_code: int,
+        error_key: str,
+    ) -> dict[str, Any]:
+        em = self.error_modes.get(int(pid), BDOSErrorMode.DEFAULT)
+        msg_text = BDOS_EXT_ERR_MESSAGES.get(ext_code, error_key)
+        banner = f"CP/M Error on {drive.upper()}: {msg_text}\nBDOS Function = {fn_num:02d} File = {path}"
+        if em in (BDOSErrorMode.DEFAULT, BDOSErrorMode.RETURN_DISPLAY):
+            self.last_console_error = banner
+        return {
+            "ok": False,
+            "error": error_key,
+            "al": 0xFF,
+            "ah": ext_code,
+            "error_mode": em.name,
+            "terminate_process": em == BDOSErrorMode.DEFAULT,
+            "console_message": banner if em != BDOSErrorMode.RETURN else "",
+            "path": path,
+        }
+
+    def _check_xfcb_password(
+        self,
+        drive: str,
+        canon_path: str,
+        *,
+        pid: int,
+        required_op: str,  # "READ" | "WRITE" | "DELETE"
+        supplied_password: str | None = None,
+    ) -> bool:
+        drv = drive.upper().rstrip(":")
+        lbl = self.dir_labels.get(drv)
+        if lbl is None or not lbl.passwords_enabled:
+            return True
+        xfcb = self.xfcbs.get(canon_path)
+        if xfcb is None or xfcb.mode_bits == int(BDOSPasswordMode.NONE):
+            return True
+        # Hierarchy: READ (0x80) protects READ+WRITE+DELETE; WRITE (0x40) protects WRITE+DELETE; DELETE (0x20) protects DELETE
+        needs_pw = False
+        if required_op == "READ":
+            needs_pw = bool(xfcb.mode_bits & int(BDOSPasswordMode.READ))
+        elif required_op == "WRITE":
+            needs_pw = bool(xfcb.mode_bits & (int(BDOSPasswordMode.READ) | int(BDOSPasswordMode.WRITE)))
+        elif required_op == "DELETE":
+            needs_pw = bool(
+                xfcb.mode_bits
+                & (int(BDOSPasswordMode.READ) | int(BDOSPasswordMode.WRITE) | int(BDOSPasswordMode.DELETE))
+            )
+        if not needs_pw:
+            return True
+        candidate = supplied_password if supplied_password is not None else self.default_passwords.get(int(pid))
+        if not candidate:
+            return False
+        return self._hash_password(candidate, xfcb.salt) == xfcb.password_hash
+
+    def set_file_password(
+        self,
+        drive: str,
+        path: str,
+        mode_bits: BDOSPasswordMode | int,
+        password: str,
+        *,
+        old_password: str | None = None,
+        user_num: int = 0,
+        pid: int = 0,
+    ) -> dict[str, Any]:
+        """F_WRITEXFCB / F_MAKE password assignment (1034-2023 Sec. 2.6-2.7)."""
+        drv = drive.upper().rstrip(":")
+        lbl = self.dir_labels.get(drv)
+        canon = self.resolve_define(path, pid=pid)
+        if lbl is None or not lbl.passwords_enabled:
+            return self._format_bdos_error(
+                pid=pid, drive=drv, fn_num=103, path=canon, ext_code=0x07, error_key="PASSWORD_PROTECTION_DISABLED"
+            )
+        existing = self.xfcbs.get(canon)
+        if existing is not None:
+            if not self._check_xfcb_password(drv, canon, pid=pid, required_op="DELETE", supplied_password=old_password):
+                return self._format_bdos_error(
+                    pid=pid, drive=drv, fn_num=103, path=canon, ext_code=0x07, error_key="PASSWORD_ERROR"
+                )
+        salt = f"XFCB:{drv}:{user_num}:{canon}"
+        mb = int(mode_bits) & 0xE0
+        self.xfcbs[canon] = XFCBEntry(
+            path=canon,
+            user_num=int(user_num) & 0x0F,
+            mode_bits=mb,
+            password_hash=self._hash_password(password, salt),
+            salt=salt,
+        )
+        if canon in self.sfcbs:
+            self.sfcbs[canon].password_mode = mb
+        return {"ok": True, "path": canon, "xfcb_byte0": 0x10 + (int(user_num) & 0x0F), "mode_bits": mb}
+
+    def _record_sfcb_stamp(self, drive: str, canon_path: str, *, event: str) -> None:
+        drv = drive.upper().rstrip(":")
+        lbl = self.dir_labels.get(drv)
+        if lbl is None or not lbl.sfcb_initialized or drv in self.ro_drives:
+            return
+        slot = self.sfcbs.setdefault(
+            canon_path,
+            SFCBSlot(path=canon_path, password_mode=self.xfcbs[canon_path].mode_bits if canon_path in self.xfcbs else 0),
+        )
+        ts = self._next_stamp()
+        if event == "CREATE" and lbl.create_stamp:
+            slot.create_or_access_ts = ts
+            slot.stamp_kind = "CREATE"
+        elif event == "ACCESS" and lbl.access_stamp:
+            # Access stamp explicitly overwrites Create stamp per 1034-2023 p. 2-25
+            slot.create_or_access_ts = ts
+            slot.stamp_kind = "ACCESS"
+        elif event == "UPDATE" and lbl.update_stamp:
+            slot.update_ts = ts
+
+    def get_sfcb_stamps(self, path: str) -> dict[str, Any] | None:
+        """BDOS Function 102 (F_TIMEDATE): read SFCB stamps and password mode."""
+        canon = self.resolve_define(path)
+        slot = self.sfcbs.get(canon)
+        if slot is None:
+            return None
+        return {
+            "path": slot.path,
+            "create_or_access_ts": slot.create_or_access_ts,
+            "stamp_kind": slot.stamp_kind,
+            "update_ts": slot.update_ts,
+            "password_mode": slot.password_mode,
+        }
+
+    def verify_fcb_checksum(self, handle_id: int) -> dict[str, Any]:
+        """Validate open FCB checksum & Lock List presence (1034-2023 Sec. 2.10)."""
+        h = self.open_files.get(handle_id)
+        if h is None or not h.fcb_valid:
+            return {"ok": False, "al": 0x0A, "error": "FCB_CHECKSUM_ERROR"}
+        expected = self._compute_fcb_checksum(h.handle_id, h.path, h.pid, h.mode)
+        if h.fcb_checksum != expected:
+            return {"ok": False, "al": 0x0A, "error": "FCB_CHECKSUM_ERROR"}
+        return {"ok": True, "handle_id": handle_id, "checksum": h.fcb_checksum}
+
+    def handle_door_media_change(self, drive: str) -> dict[str, Any]:
+        """Purge open Lock List handles on swapped media, invalidate FCB checksums, set drive R/O."""
+        drv = drive.upper().rstrip(":")
+        self.ro_drives.add(drv)
+        purged = 0
+        for h in list(self.open_files.values()):
+            if h.drive == drv:
+                h.fcb_valid = False
+                h.fcb_checksum = ""
+                del self.open_files[h.handle_id]
+                self._release_record_locks_for(h.pid, h.path)
+                purged += 1
+        return {"ok": True, "drive": drv, "drive_ro": True, "purged_open_handles": purged}
+
+    def multisec_write(
+        self,
+        handle_id: int,
+        start_rec: int,
+        values: Sequence[str],
+        *,
+        pid: int,
+        fail_at_index: int | None = None,
+    ) -> dict[str, Any]:
+        """BDOS Function 44 (F_MULTISEC) multi-record write returning partial count in AH on error."""
+        chk = self.verify_fcb_checksum(handle_id)
+        if not chk["ok"]:
+            return chk
+        h = self.open_files[handle_id]
+        if h.pid != pid:
+            return {"ok": False, "al": 0x0A, "ah": 0, "error": "FCB_CHECKSUM_ERROR"}
+        if h.drive in self.ro_drives:
+            return self._format_bdos_error(
+                pid=pid, drive=h.drive, fn_num=21, path=h.path, ext_code=0x02, error_key="READ_ONLY_DISK"
+            )
+        if h.mode == OpenMode.READ_ONLY:
+            return self._format_bdos_error(
+                pid=pid, drive=h.drive, fn_num=21, path=h.path, ext_code=0x03, error_key="FILE_OPENED_READ_ONLY"
+            )
+        limit = self.multisec_counts.get(int(pid), 1)
+        batch = list(values)[:limit]
+        store = self.file_store.setdefault(h.path, {})
+        written = 0
+        for idx, val in enumerate(batch):
+            if fail_at_index is not None and idx == fail_at_index:
+                return {"ok": False, "al": 0x03, "ah": written, "error": "NO_AVAILABLE_DATA_BLOCK"}
+            store[start_rec + idx] = str(val)
+            written += 1
+        self.file_checksums[h.path] = self._compute_checksum(h.path)
+        self._record_sfcb_stamp(h.drive, h.path, event="UPDATE")
+        return {"ok": True, "al": 0x00, "ah": 0, "records_written": written, "multisec_limit": limit}
+
+    def delete_file(self, drive: str, path: str, *, pid: int, password: str | None = None) -> dict[str, Any]:
+        """BDOS Function 19 (F_DELETE) enforcing XFCB password & open-mode Lock List checks."""
+        drv = drive.upper().rstrip(":")
+        canon = self.resolve_define(path, pid=pid)
+        if not self._check_xfcb_password(drv, canon, pid=pid, required_op="DELETE", supplied_password=password):
+            return self._format_bdos_error(
+                pid=pid, drive=drv, fn_num=19, path=canon, ext_code=0x07, error_key="PASSWORD_ERROR"
+            )
+        for h in self.open_files.values():
+            if h.path == canon and (h.pid != pid or h.mode != OpenMode.LOCKED):
+                return self._format_bdos_error(
+                    pid=pid, drive=drv, fn_num=19, path=canon, ext_code=0x05, error_key="FILE_CURRENTLY_OPEN"
+                )
+        # Deleting own Locked-mode open file purges its Lock List handle & invalidates FCB checksum (1034-2023 p. 2-29)
+        for hid in [k for k, h in self.open_files.items() if h.path == canon and h.pid == pid]:
+            self.open_files[hid].fcb_valid = False
+            self.open_files[hid].fcb_checksum = ""
+            del self.open_files[hid]
+        self.file_store.pop(canon, None)
+        self.file_checksums.pop(canon, None)
+        return {"ok": True, "al": 0x00, "path": canon, "deleted": True}
+
+    def truncate_file(
+        self, drive: str, path: str, *, pid: int, new_max_rec: int, password: str | None = None
+    ) -> dict[str, Any]:
+        """BDOS Function 99 (F_TRUNCATE) enforcing DELETE-tier password & open checks."""
+        drv = drive.upper().rstrip(":")
+        canon = self.resolve_define(path, pid=pid)
+        if not self._check_xfcb_password(drv, canon, pid=pid, required_op="DELETE", supplied_password=password):
+            return self._format_bdos_error(
+                pid=pid, drive=drv, fn_num=99, path=canon, ext_code=0x07, error_key="PASSWORD_ERROR"
+            )
+        if any(h.path == canon and (h.pid != pid or h.mode != OpenMode.LOCKED) for h in self.open_files.values()):
+            return self._format_bdos_error(
+                pid=pid, drive=drv, fn_num=99, path=canon, ext_code=0x05, error_key="FILE_CURRENTLY_OPEN"
+            )
+        store = self.file_store.setdefault(canon, {})
+        removed = [r for r in list(store.keys()) if r >= int(new_max_rec)]
+        for r in removed:
+            del store[r]
+        self.file_checksums[canon] = self._compute_checksum(canon)
+        self._record_sfcb_stamp(drv, canon, event="UPDATE")
+        return {"ok": True, "al": 0x00, "path": canon, "removed_records": len(removed)}
 
     def resolve_define(
         self,
@@ -924,11 +1327,36 @@ class BDOSLockManager:
         reduced_access: int | None = None,
         devlock: bool = False,
         literal_path: bool = False,
+        password: str | None = None,
+        user_num: int = 0,
     ) -> dict[str, Any]:
         if len(self.open_files) >= self.max_open_entries:
             return {"ok": False, "error": "OPEN_TABLE_FULL"}
         canon = self.resolve_define(path, pid=pid, literal=literal_path)
         m = OpenMode(mode) if not isinstance(mode, OpenMode) else mode
+        drv = drive.upper().rstrip(":")
+
+        # Concurrent CP/M 3.1: illegal '?' wildcard in FCB (1034-2023 Table 2-13)
+        if "?" in canon:
+            return self._format_bdos_error(
+                pid=pid, drive=drv, fn_num=15, path=canon, ext_code=0x09, error_key="ILLEGAL_WILDCARD_IN_FCB"
+            )
+
+        # User-0 SYS (T2') fallback forces Read-Only when opened from nonzero user (1034-2023 p. 2-27)
+        sys_ro_fallback = False
+        if int(user_num) != 0 and canon in self.user0_sys_files and m in (OpenMode.LOCKED, OpenMode.READ_ONLY):
+            m = OpenMode.READ_ONLY
+            sys_ro_fallback = True
+
+        # XFCB 3-tier password check (READ required to open; WRITE downgrades to Read-Only if omitted)
+        if not self._check_xfcb_password(drv, canon, pid=pid, required_op="READ", supplied_password=password):
+            return self._format_bdos_error(
+                pid=pid, drive=drv, fn_num=15, path=canon, ext_code=0x07, error_key="PASSWORD_ERROR"
+            )
+        if m != OpenMode.READ_ONLY and not self._check_xfcb_password(
+            drv, canon, pid=pid, required_op="WRITE", supplied_password=password
+        ):
+            m = OpenMode.READ_ONLY
 
         if canon in self.auto_ro_files and m != OpenMode.READ_ONLY:
             return {"ok": False, "error": "FILE_AUTO_READ_ONLY", "path": canon}
@@ -973,11 +1401,13 @@ class BDOSLockManager:
             if h.paw_active and m != OpenMode.READ_ONLY:
                 return {"ok": False, "error": "PREVENT_ALL_WRITES_ACTIVE", "holder_pid": h.pid}
 
+        is_new_file = canon not in self.file_store
         hid = self._next_handle
         self._next_handle += 1
+        fcb_cksum = self._compute_fcb_checksum(hid, canon, pid, m)
         handle = OpenFileHandle(
             handle_id=hid,
-            drive=drive.upper(),
+            drive=drv,
             path=canon,
             pid=pid,
             console=console,
@@ -987,6 +1417,9 @@ class BDOSLockManager:
             paw_active=paw,
             effective_rwed=eff_mask,
             devlock_active=bool(devlock),
+            fcb_checksum=fcb_cksum,
+            fcb_valid=True,
+            sys_ro_fallback=sys_ro_fallback,
         )
         self.open_files[hid] = handle
         if devlock:
@@ -995,12 +1428,44 @@ class BDOSLockManager:
             self.extended_locks[canon] = pid
         self.file_store.setdefault(canon, {})
         self.file_checksums.setdefault(canon, self._compute_checksum(canon))
-        return {"ok": True, "handle_id": hid, "path": canon, "mode": m.value, "extended_lock": extended_lock}
+        if is_new_file:
+            self._record_sfcb_stamp(drv, canon, event="CREATE")
+        else:
+            self._record_sfcb_stamp(drv, canon, event="ACCESS")
+        return {
+            "ok": True,
+            "handle_id": hid,
+            "path": canon,
+            "mode": m.value,
+            "extended_lock": extended_lock,
+            "fcb_checksum": fcb_cksum,
+            "sys_ro_fallback": sys_ro_fallback,
+        }
 
-    def close_file(self, handle_id: int, *, release_extended_lock: bool = False) -> dict[str, Any]:
-        h = self.open_files.pop(handle_id, None)
-        if h is None:
-            return {"ok": False, "error": "INVALID_HANDLE"}
+    def close_file(
+        self,
+        handle_id: int,
+        *,
+        release_extended_lock: bool = False,
+        partial: bool = False,
+    ) -> dict[str, Any]:
+        h = self.open_files.get(handle_id)
+        if h is None or not h.fcb_valid:
+            return {"ok": False, "error": "INVALID_HANDLE", "ah": 0x06}
+        if partial:
+            # Concurrent CP/M 3.1 F5'=1 partial close: flush directory metadata without removing Lock List entry
+            self.file_checksums[h.path] = self._compute_checksum(h.path)
+            self._record_sfcb_stamp(h.drive, h.path, event="UPDATE")
+            return {
+                "ok": True,
+                "path": h.path,
+                "partial_close": True,
+                "still_open": True,
+                "extended_lock_retained": self.extended_locks.get(h.path) == h.pid,
+            }
+        h = self.open_files.pop(handle_id)
+        h.fcb_valid = False
+        h.fcb_checksum = ""
         # Release record locks held by this pid on this file if no other handle remains
         still_open = any(x.pid == h.pid and x.path == h.path for x in self.open_files.values())
         if not still_open:
@@ -1010,13 +1475,27 @@ class BDOSLockManager:
         return {
             "ok": True,
             "path": h.path,
+            "partial_close": False,
             "extended_lock_retained": self.extended_locks.get(h.path) == h.pid,
         }
 
-    def rename_file(self, old_path: str, new_path: str, *, pid: int) -> dict[str, Any]:
-        """TOCTOU-safe rename: honors Extended File Lock (F6'=1) held across close."""
-        old_c = self.resolve_define(old_path)
-        new_c = self.resolve_define(new_path)
+    def rename_file(
+        self,
+        old_path: str,
+        new_path: str,
+        *,
+        pid: int,
+        drive: str = "A",
+        password: str | None = None,
+    ) -> dict[str, Any]:
+        """TOCTOU-safe rename: honors Extended File Lock (F6'=1) and XFCB DELETE-tier password."""
+        old_c = self.resolve_define(old_path, pid=pid)
+        new_c = self.resolve_define(new_path, pid=pid)
+        drv = drive.upper().rstrip(":")
+        if not self._check_xfcb_password(drv, old_c, pid=pid, required_op="DELETE", supplied_password=password):
+            return self._format_bdos_error(
+                pid=pid, drive=drv, fn_num=23, path=old_c, ext_code=0x07, error_key="PASSWORD_ERROR"
+            )
         ext_owner = self.extended_locks.get(old_c)
         if ext_owner is not None and ext_owner != pid:
             return {"ok": False, "error": "EXTENDED_LOCK_DENIES_RENAME", "owner_pid": ext_owner}
@@ -1026,6 +1505,12 @@ class BDOSLockManager:
             self.file_store[new_c] = self.file_store.pop(old_c)
             self.file_checksums[new_c] = self._compute_checksum(new_c)
             self.file_checksums.pop(old_c, None)
+        if old_c in self.xfcbs:
+            self.xfcbs[new_c] = self.xfcbs.pop(old_c)
+            self.xfcbs[new_c].path = new_c
+        if old_c in self.sfcbs:
+            self.sfcbs[new_c] = self.sfcbs.pop(old_c)
+            self.sfcbs[new_c].path = new_c
         if ext_owner == pid:
             del self.extended_locks[old_c]
             self.extended_locks[new_c] = pid
@@ -1434,9 +1919,11 @@ class RTMKernel:
         num_consoles: int = 4,
         mem_total_kb: int = 16384,
         vout_maxbuf_kb: int = 64,
+        max_tasks: int = 255,
     ) -> None:
         self._host_lock = threading.RLock()
         self.lock_guard = LockHierarchyGuard()
+        self.max_tasks: int = max(5, min(255, int(max_tasks)))
         self.tick: int = 0
         self.tick_enabled: bool = False
         self._next_pid: int = 1
@@ -1590,9 +2077,16 @@ class RTMKernel:
         pf_sys: bool = False,
         pf_keep: bool = False,
         mem_kb: int = 0,
+        personality: ExecPersonality | int = ExecPersonality.NATIVE,
         uda: UserDataArea | None = None,
     ) -> ProcessDescriptor:
+        pers = personality if isinstance(personality, ExecPersonality) else ExecPersonality(int(personality))
         with self._host_lock:
+            active_cnt = sum(1 for p in self.processes.values() if p.state != ProcState.TERM)
+            if active_cnt >= self.max_tasks:
+                raise RuntimeError(
+                    f"DRI_ERR_V86_TASK_LIMIT: active processes ({active_cnt}) reached max_tasks ({self.max_tasks})"
+                )
             with self.lock_guard.scope(LockLevel.MEM):
                 pid = self._next_pid
                 self._next_pid += 1
@@ -1611,11 +2105,17 @@ class RTMKernel:
                         pf_sys=pf_sys,
                         pf_keep=pf_keep,
                         created_tick=self.tick,
+                        personality=pers,
                         uda=uda or UserDataArea(),
                     )
                     self.processes[pid] = pd
                     self._insert_ready(pid, resource_boost=False)
-            self._record_dayfile("RTM_SPAWN", {"pid": pid, "name": name, "prio": pd.priority, "vc": console})
+                    if parent_pid is not None:
+                        self.bdos.inherit_default_password(pid, parent_pid)
+            self._record_dayfile(
+                "RTM_SPAWN",
+                {"pid": pid, "name": name, "prio": pd.priority, "vc": console, "personality": pers.name},
+            )
             return pd
 
     def create_queue(self, name: str, *, max_msgs: int = 16, msg_len: int = 64, is_mx: bool = False) -> QueueDescriptor:
@@ -2044,13 +2544,19 @@ class RTMKernel:
         if svc == "SYSTAT_READ":
             return {"ok": True, "svc": svc, "output": self.render_systat(str(args.get("mode", "O")))}
         if svc == "RTM_SPAWN":
+            raw_pers = args.get("personality", ExecPersonality.NATIVE)
+            if isinstance(raw_pers, str):
+                pers_val = ExecPersonality[raw_pers.strip().upper()]
+            else:
+                pers_val = ExecPersonality(int(raw_pers))
             pd = self.spawn_process(
                 str(args.get("name", "WORKER")),
                 priority=int(args.get("priority", PRIO_USER_DEFAULT)),
                 console=int(args.get("vc", 0)),
                 mem_kb=int(args.get("mem_kb", 0)),
+                personality=pers_val,
             )
-            return {"ok": True, "svc": svc, "pid": pd.pid}
+            return {"ok": True, "svc": svc, "pid": pd.pid, "personality": pd.personality.name}
         if svc == "RTM_ABORT":
             return self.abort_process(int(args["pid"]), force=bool(args.get("force", False)))
         if svc == "MX_ACQUIRE":
