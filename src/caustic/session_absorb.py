@@ -187,6 +187,41 @@ def send_ipc_command(
     return cmd
 
 
+def request_switch_session(
+    session_dir: Path | str,
+    *,
+    data_dir: Path | None = None,
+) -> dict[str, Any]:
+    """Ask the running GEM window (if alive) to attach live to `session_dir` via IPC."""
+    base = Path(data_dir) if data_dir is not None else get_data_dir()
+    live = read_live_window(data_dir=base, prune_stale=True)
+    target = str(Path(session_dir).expanduser().resolve())
+    if not live:
+        return {"ok": False, "reason": "no_live_window", "session_dir": target}
+    cmd = send_ipc_command("SWITCH_SESSION", {"session_dir": target}, data_dir=base)
+    return {
+        "ok": True,
+        "live_pid": int(live.get("pid", 0)),
+        "session_dir": target,
+        "command_id": cmd["id"],
+    }
+
+
+def request_present_window(*, data_dir: Path | None = None) -> dict[str, Any]:
+    """Raise the already-running GEM window (if alive) without spawning a duplicate blank window."""
+    base = Path(data_dir) if data_dir is not None else get_data_dir()
+    live = read_live_window(data_dir=base, prune_stale=True)
+    if not live:
+        return {"ok": False, "reason": "no_live_window"}
+    cmd = send_ipc_command("PRESENT", {}, data_dir=base)
+    return {
+        "ok": True,
+        "live_pid": int(live.get("pid", 0)),
+        "session_dir": str(live.get("session_dir") or ""),
+        "command_id": cmd["id"],
+    }
+
+
 def get_ipc_eof_offset(data_dir: Path | None = None) -> int:
     """Return the current byte size of `ipc.jsonl` so a freshly started window ignores old commands."""
     ipc_path = get_ipc_path(data_dir)

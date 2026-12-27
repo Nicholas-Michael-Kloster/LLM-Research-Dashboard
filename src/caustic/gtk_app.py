@@ -39,6 +39,7 @@ from .events import (  # noqa: E402
     BLUE_ROW_PHASES,
     PINK_ROW_PHASES,
     CausticSession,
+    get_caustic_data_dir,
     get_config_dir,
     list_sessions,
     should_show_in_blue,
@@ -117,9 +118,13 @@ from .session_absorb import (  # noqa: E402
     discover_resumable_sessions,
     get_ipc_eof_offset,
     poll_ipc_commands,
+    read_live_window,
     register_live_window,
+    request_present_window,
+    request_switch_session,
     unregister_live_window,
 )
+from .agy_transcript_tap import AgyTranscriptTap  # noqa: E402
 from .coprocessor import (  # noqa: E402
     GEM_COPROCESSOR_TOOLS,
     dispatch_gem_coprocessor,
@@ -612,6 +617,10 @@ class CausticWindow(Gtk.ApplicationWindow):
             pass
         self._poll_id = GLib.timeout_add(50, self._poll_events)
         self._btw_badge_id = GLib.timeout_add_seconds(2, self._poll_btw_badge)
+        self._agy_tap = AgyTranscriptTap()
+        self._agy_tap_id = 0
+        if os.environ.get("CAUSTIC_DISABLE_AGY_TAP", "") != "1":
+            self._agy_tap_id = GLib.timeout_add_seconds(1, self._poll_agy_live_tap)
         GLib.idle_add(lambda: (self._poll_btw_badge(), False)[1])
         GLib.idle_add(self.refresh_model_rack)
 
@@ -2842,9 +2851,28 @@ class CausticWindow(Gtk.ApplicationWindow):
         for cmd in cmds:
             self._handle_ipc_command(cmd)
 
+    def _poll_agy_live_tap(self) -> bool:
+        """Passively stream interactive `agy` terminal turns (metadata only, P15.2) into live GEM."""
+        if self._pending_events:
+            return True
+        try:
+            tabs = self.terminal_pane.tab_descriptors() if self.terminal_pane is not None else []
+            new_evs = self._agy_tap.poll(tabs, gem_pid=os.getpid())
+            for ev in new_evs:
+                self.session.append(ev)
+        except Exception:
+            pass
+        return True
+
     def _handle_ipc_command(self, cmd: dict[str, Any]) -> None:
         action = str(cmd.get("action") or "").upper()
         payload = cmd.get("payload") or {}
+        if action == "PRESENT":
+            try:
+                self.present()
+            except Exception:
+                pass
+            return
         if action == "SWITCH_SESSION":
             sdir = str(payload.get("session_dir") or "").strip()
             if sdir:
@@ -5213,7 +5241,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             ev_cnt = int(s.get("events", 0))
             share_pct = round(100.0 * sz / denom, 1) if total_bytes > 0 else 0.0
             display_sid = f"* YOU ARE HERE · {sid}" if is_cur else sid
-            modified_lbl = "Current" if is_cur else format_relative_age(sid)
+            modified_lbl = "Current" if is_cur else format_relative_age(sid, mtime_ns=s.get("mtime_ns"))
             self.sess_store.append([
                 display_sid,
                 s["path"],
@@ -5246,6 +5274,8 @@ class CausticWindow(Gtk.ApplicationWindow):
                 pass
         self._sync_state()
         evs, self._events_offset = self.session.read_events_from_offset(0, max_bytes=0)
+        if hasattr(self, "_agy_tap"):
+            self._agy_tap.reset_for_session(evs)
         for ev in evs:
             seq = int(ev.get("seq", 0))
             self._seen_seqs.add(seq)
@@ -5422,7 +5452,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             for h in self._gs_handlers:
                 self._gsettings.disconnect(h)
             self._gs_handlers.clear()
-        for tid_attr in ("_poll_id", "_btw_badge_id", "_canvas_redraw_id", "_state_sync_id", "_blue_refilter_id", "_pink_refilter_id"):
+        for tid_attr in ("_poll_id", "_btw_badge_id", "_agy_tap_id", "_canvas_redraw_id", "_state_sync_id", "_blue_refilter_id", "_pink_refilter_id"):
             tid = getattr(self, tid_attr, 0)
             if tid:
                 GLib.source_remove(tid)
@@ -5608,14 +5638,67 @@ class GemApplication(Gtk.Application):
         Gtk.Application.do_shutdown(self)
 
 
+def pick_startup_session(
+    *,
+    explicit_session: str | None = None,
+    new_session: bool = False,
+    data_dir: Path | None = None,
+    max_age_s: float = 86400.0,
+) -> CausticSession:
+    """Choose startup session: explicit --session > recent active non-empty session (<24h) > fresh."""
+    base_sessions = (Path(data_dir) / "sessions") if data_dir is not None else (get_caustic_data_dir() / "sessions")
+    if explicit_session:
+        raw = str(explicit_session).strip()
+        p = Path(raw).expanduser()
+        if not p.exists():
+            named = base_sessions / raw
+            if named.is_dir():
+                p = named
+        return CausticSession(session_dir=p)
+    if new_session:
+        if data_dir is not None:
+            import uuid as _uuid
+            sid = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()) + "-" + _uuid.uuid4().hex[:6]
+            return CausticSession(session_dir=base_sessions / sid)
+        return CausticSession()
+    now = time.time()
+    for row in list_sessions(base_dir=base_sessions):
+        ev_cnt = int(row.get("events", 0) or 0)
+        mtime_ns = int(row.get("mtime_ns", 0) or 0)
+        if ev_cnt > 0 and mtime_ns > 0 and (now - (mtime_ns / 1e9)) <= max_age_s:
+            return CausticSession(session_dir=Path(row["path"]))
+    if data_dir is not None:
+        import uuid as _uuid
+        sid = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()) + "-" + _uuid.uuid4().hex[:6]
+        return CausticSession(session_dir=base_sessions / sid)
+    return CausticSession()
+
+
 def main(argv: list[str] | None = None) -> int:
     GLib.set_prgname(APP_ID)
     GLib.set_application_name("GEM")
     argv = list(sys.argv[1:] if argv is None else argv)
     if "--self-test" in argv:
+        os.environ["CAUSTIC_DISABLE_AGY_TAP"] = "1"
         return run_self_test()
     sess = _opt(argv, "--session")
-    session = CausticSession(session_dir=Path(sess)) if sess else None
+    new_session = "--new-session" in argv
+    new_window = "--new-window" in argv
+    if not new_window:
+        live = read_live_window(prune_stale=True)
+        if live is not None:
+            if sess:
+                target = Path(sess).expanduser()
+                if not target.exists():
+                    named = get_caustic_data_dir() / "sessions" / sess
+                    if named.is_dir():
+                        target = named
+                request_switch_session(target)
+                return 0
+            if not new_session:
+                request_present_window()
+                return 0
+    session = pick_startup_session(explicit_session=sess, new_session=new_session)
     app = GemApplication(session, agent=_opt(argv, "--agent"), command=_opt(argv, "--command"), cwd=_opt(argv, "--cwd"), demo="--demo" in argv)
     return int(app.run([]))
 

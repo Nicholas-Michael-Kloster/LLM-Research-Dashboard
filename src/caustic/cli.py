@@ -1165,99 +1165,6 @@ def cmd_guides(args: argparse.Namespace) -> int:
 def cmd_frontier(args: argparse.Namespace) -> int:
     session = resolve_active_session(args.session)
     act = args.frontier_cmd
-    if act == "petals":
-        from .web_workspaces import HoneycombPetalManager
-
-        mgr = HoneycombPetalManager(Path(args.store_dir)) if getattr(args, "store_dir", None) else HoneycombPetalManager()
-        petals = mgr.list_petals()
-        out = {"ok": True, "root": str(mgr.root), "count": len(petals), "petals": petals}
-        if args.json:
-            print(json.dumps(out, indent=2, ensure_ascii=True))
-        else:
-            print(f"9-Sister Honeycomb Petal Workspaces ({mgr.root}):")
-            for p in petals:
-                print(
-                    f"  {p['id']:6s} {str(p['coords']):8s} | {p['name']:6s} | "
-                    f"merkle={p['merkle_snapshots']:3d} | {p['role']}"
-                )
-        return 0
-
-    if act == "roundtable":
-        from .web_workspaces import HoneycombPetalManager, run_roundtable_diff
-
-        urls = [normalize_browser_input(u) for u in (args.targets or []) if str(u).strip()]
-        if not urls:
-            print(json.dumps({"ok": False, "error": "web roundtable requires a URL."}))
-            return 2
-        petal_list = [p.strip() for p in str(getattr(args, "petals", "sage,mono,zoe") or "sage,mono,zoe").split(",") if p.strip()]
-        mgr = HoneycombPetalManager(Path(args.store_dir)) if getattr(args, "store_dir", None) else HoneycombPetalManager()
-        res = run_roundtable_diff(urls[0], petal_list, manager=mgr, session=session, timeout_s=float(args.timeout))
-        if args.json:
-            print(json.dumps(res, indent=2, ensure_ascii=True))
-        elif res.get("ok"):
-            print(
-                f"roundtable: {', '.join(res['petals'])} -> {res['verdict']}\n"
-                f"metrics   : same_sha384={res['same_content_sha384']} A_0.16={res['a_tau']} Phi_4={res['phi4']:.3f}\n"
-                f"taint_div : {res['taint_divergent']} | discordant={res['discordant_dimensions'] or 'none'}\n"
-                f"receipt   : {res['receipt_sha384'][:24]}..."
-            )
-        else:
-            print(f"roundtable failed: {res.get('error')}")
-        return 0 if res.get("ok") else 1
-
-    if act == "macro":
-        from .web_copilot import AuditMacroStore, replay_audit_macro, verify_macro_seal
-
-        mstore = AuditMacroStore(Path(args.store_dir)) if getattr(args, "store_dir", None) else AuditMacroStore()
-        sub_args = list(args.targets or [])
-        sub_act = sub_args[0].lower() if sub_args else "list"
-        target_name = sub_args[1] if len(sub_args) > 1 else ""
-        if sub_act == "list":
-            rows = mstore.list_macros()
-            out = {"ok": True, "store_dir": str(mstore.root), "count": len(rows), "macros": rows}
-            if args.json:
-                print(json.dumps(out, indent=2, ensure_ascii=True))
-            else:
-                print(f"Audit Macros ({mstore.root}, {len(rows)} saved):")
-                for r in rows:
-                    print(f"  {r['name']:24s} | steps={r['step_count']:2d} | seal_ok={r['seal_ok']} | {r['macro_sha384'][:16]}")
-            return 0
-        if sub_act == "verify":
-            doc = mstore.load(target_name)
-            if doc is None:
-                res = {"ok": False, "error": f"Macro {target_name!r} not found."}
-            else:
-                res = verify_macro_seal(doc)
-            print(json.dumps(res, indent=2, ensure_ascii=True) if args.json else f"verify {target_name}: ok={res['ok']} {res.get('error', '')}")
-            return 0 if res.get("ok") else 1
-        if sub_act == "replay":
-            doc = mstore.load(target_name)
-            if doc is None:
-                res = {"ok": False, "error": f"Macro {target_name!r} not found."}
-                print(json.dumps(res, indent=2, ensure_ascii=True) if args.json else res["error"])
-                return 1
-
-            def _headless_exec(step_act: str, step_params: dict[str, Any]) -> dict[str, Any]:
-                if step_act in ("navigate", "compile_page", "taint"):
-                    u = str(step_params.get("url") or "")
-                    return compile_url_headless(u, session=None, store=store, timeout_s=float(args.timeout))
-                if step_act == "run_wavefront":
-                    seeds = step_params.get("seeds") or ([step_params["url"]] if step_params.get("url") else [])
-                    return run_wavefront(seeds, session=None, store=store, timeout_s=float(args.timeout))
-                return {"ok": False, "error": f"Action {step_act!r} requires a live GEM Browser window."}
-
-            res = replay_audit_macro(doc, _headless_exec, session=session)
-            if args.json:
-                print(json.dumps(res, indent=2, ensure_ascii=True))
-            else:
-                print(
-                    f"macro replay '{res['name']}': {res['verdict']} "
-                    f"({res['executed_steps']}/{res['total_steps']} steps, drifted={res['drifted_steps']})"
-                )
-            return 0 if res.get("ok") else 1
-        print(json.dumps({"ok": False, "error": f"Unknown macro sub-action {sub_act!r}; use list|verify|replay."}))
-        return 2
-
     if act == "diff":
         if args.baseline and args.candidate:
             base_rows = load_jsonl_or_json(args.baseline)
@@ -1961,6 +1868,53 @@ def cmd_preempt(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_attach(args: argparse.Namespace) -> int:
+    """Attach the open live GEM window to a named, path, or latest active session via IPC."""
+    from pathlib import Path
+    from .events import get_caustic_data_dir, list_sessions
+    from .session_absorb import request_switch_session
+
+    raw = str(getattr(args, "target", "") or "").strip()
+    target_dir: Path | None = None
+    if not raw or raw.lower() == "latest":
+        rows = list_sessions()
+        pick = next((r for r in rows if int(r.get("events", 0) or 0) > 0), rows[0] if rows else None)
+        if pick is None:
+            out = {"ok": False, "error": "No GEM sessions found."}
+            print(json.dumps(out, indent=2, ensure_ascii=True) if args.json else out["error"])
+            return 1
+        target_dir = Path(pick["path"]).resolve()
+    else:
+        cand = Path(raw).expanduser()
+        if cand.is_dir():
+            target_dir = cand.resolve()
+        else:
+            named = get_caustic_data_dir() / "sessions" / raw
+            if named.is_dir():
+                target_dir = named.resolve()
+            else:
+                target_dir = cand.resolve()
+
+    res = request_switch_session(target_dir)
+    if res.get("ok"):
+        if args.json:
+            print(json.dumps(res, indent=2, ensure_ascii=True))
+        else:
+            print(f"Attached live GEM window (PID {res['live_pid']}) -> {target_dir.name}")
+        return 0
+
+    if getattr(args, "launch", False):
+        from . import gtk_app
+
+        return gtk_app.main(["--session", str(target_dir)])
+
+    if args.json:
+        print(json.dumps(res, indent=2, ensure_ascii=True))
+    else:
+        print(f"No live GEM window running. Launch with: gem-dashboard gui --session {target_dir}")
+    return 1
+
+
 def build_parser() -> argparse.ArgumentParser:
     epilog = (
         "Command Groups (all subcommands remain available):\n"
@@ -1980,6 +1934,8 @@ def build_parser() -> argparse.ArgumentParser:
     sub = ap.add_subparsers(dest="cmd")
     g = sub.add_parser("gui", help="Open the 3-column workbench (GTK3 on Linux, Qt6 on Windows/macOS).")
     g.add_argument("--session")
+    g.add_argument("--new-session", action="store_true", help="Force a brand-new blank session instead of auto-reattaching to a recent active session.")
+    g.add_argument("--new-window", action="store_true", help="Open an additional GEM window even if a live GEM window is already running.")
     g.add_argument("--demo", action="store_true")
     g.add_argument("--self-test", action="store_true")
     g.add_argument("--backend", default="auto", choices=["auto", "gtk", "qt"], help="GUI backend (auto picks GTK3 on Linux, Qt6 on Windows/macOS).")
@@ -2475,6 +2431,11 @@ def build_parser() -> argparse.ArgumentParser:
     ag.add_argument("--session", default=None, help="Target GEM session directory.")
     ag.add_argument("--json", action="store_true")
 
+    att = sub.add_parser("attach", help="Snap the running GEM window live onto a named session, path, or 'latest'.")
+    att.add_argument("target", nargs="?", default="latest", help="Session name (e.g. helium-observer-effect), directory path, or 'latest'.")
+    att.add_argument("--launch", action="store_true", help="Launch GEM attached to the target session if no GEM window is running.")
+    att.add_argument("--json", action="store_true")
+
     x = sub.add_parser("doctor", help="Check OS, GUI backend (GTK3/Qt6), models, credentials, and Halbwachs kernel.")
     x.add_argument("--json", action="store_true")
     return ap
@@ -2493,6 +2454,10 @@ def main(argv: Sequence[str] | None = None) -> int:
                 gargs.append("--demo")
             if args.session:
                 gargs += ["--session", args.session]
+            if getattr(args, "new_session", False):
+                gargs.append("--new-session")
+            if getattr(args, "new_window", False):
+                gargs.append("--new-window")
             if args.agent:
                 gargs += ["--agent", args.agent]
             if args.command:
@@ -2560,6 +2525,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "web": cmd_web,
         "agy": cmd_agy,
         "preempt": cmd_preempt,
+        "attach": cmd_attach,
         "doctor": cmd_doctor,
     }[args.cmd](args)
 

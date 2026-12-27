@@ -639,29 +639,40 @@ class BaobabPillRenderer(Gtk.CellRenderer):
         cr.restore()
 
 
-def format_relative_age(ts_str: str | None) -> str:
-    """Format an ISO timestamp or session ID prefix into calm Baobab-style labels (Today, 1 day, HH:MM)."""
+def format_relative_age(ts_str: str | None, *, mtime_ns: int | None = None) -> str:
+    """Format an ISO timestamp, session ID prefix, or file mtime_ns into calm Baobab-style labels."""
     s = str(ts_str or "").strip()
-    if not s:
-        return ""
     now = datetime.datetime.now(datetime.timezone.utc)
     dt: datetime.datetime | None = None
-    # Session ID style: 20261225T165352Z-...
-    m_sid = re.match(r"^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z", s)
-    if m_sid:
+    if mtime_ns is not None and int(mtime_ns) > 0:
         try:
-            y, mo, d, hh, mm, ss = (int(x) for x in m_sid.groups())
-            dt = datetime.datetime(y, mo, d, hh, mm, ss, tzinfo=datetime.timezone.utc)
-        except ValueError:
+            dt = datetime.datetime.fromtimestamp(int(mtime_ns) / 1e9, tz=datetime.timezone.utc)
+        except (OSError, OverflowError, ValueError):
             dt = None
+    if dt is None and s:
+        # Session ID style: 20261225T165352Z-...
+        m_sid = re.match(r"^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z", s)
+        if m_sid:
+            try:
+                y, mo, d, hh, mm, ss = (int(x) for x in m_sid.groups())
+                dt = datetime.datetime(y, mo, d, hh, mm, ss, tzinfo=datetime.timezone.utc)
+            except ValueError:
+                dt = None
+        if dt is None:
+            try:
+                iso = s[:-1] + "+00:00" if s.endswith("Z") else s
+                dt = datetime.datetime.fromisoformat(iso)
+                if dt.tzinfo is None:
+                    dt = dt.replace(tzinfo=datetime.timezone.utc)
+            except ValueError:
+                return "-"
     if dt is None:
-        try:
-            iso = s[:-1] + "+00:00" if s.endswith("Z") else s
-            dt = datetime.datetime.fromisoformat(iso)
-            if dt.tzinfo is None:
-                dt = dt.replace(tzinfo=datetime.timezone.utc)
-        except ValueError:
-            return s[:10]
+        return ""
+    delta_s = (now - dt).total_seconds()
+    if 0 <= delta_s < 60:
+        return "Just now"
+    if 60 <= delta_s < 3600:
+        return f"{int(delta_s // 60)}m ago"
     days = (now.date() - dt.date()).days
     if days <= 0:
         return "Today"
