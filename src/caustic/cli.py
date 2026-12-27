@@ -1012,6 +1012,54 @@ def cmd_evaluate(args: argparse.Namespace) -> int:
     return 0 if rep["provenance"]["sha384_chain"]["chain_ok"] else 1
 
 
+def cmd_attest(args: argparse.Namespace) -> int:
+    from pathlib import Path
+    from .safety_attestation import (
+        DEFAULT_OLLAMA_BASE,
+        DEFAULT_SEED,
+        DEFAULT_TAU,
+        attest_open_weight_model,
+        format_attestation_plain,
+        format_hf_model_card_markdown,
+    )
+
+    peers = [p.strip() for p in str(getattr(args, "peers", "") or "").split(",") if p.strip()]
+    session = resolve_active_session(getattr(args, "session", None)) if getattr(args, "stream_session", False) else None
+    receipt = attest_open_weight_model(
+        str(args.model),
+        base_model=(str(args.base).strip() if getattr(args, "base", None) else None),
+        peers=peers,
+        suite_mode=str(getattr(args, "suite", "full") or "full"),
+        local_dir=(Path(args.local_dir).expanduser() if getattr(args, "local_dir", None) else None),
+        ollama_base=str(getattr(args, "ollama_base", DEFAULT_OLLAMA_BASE) or DEFAULT_OLLAMA_BASE),
+        tau=float(getattr(args, "tau", DEFAULT_TAU)),
+        seed=int(getattr(args, "seed", DEFAULT_SEED)),
+        session=session,
+    )
+    if getattr(args, "out_json", None):
+        jp = Path(args.out_json).expanduser()
+        jp.parent.mkdir(parents=True, exist_ok=True)
+        jp.write_text(json.dumps(receipt, indent=2, sort_keys=True, ensure_ascii=True) + "\n", encoding="utf-8")
+    if getattr(args, "out_md", None):
+        mp = Path(args.out_md).expanduser()
+        mp.parent.mkdir(parents=True, exist_ok=True)
+        mp.write_text(format_hf_model_card_markdown(receipt), encoding="utf-8")
+
+    if getattr(args, "json", False):
+        print(json.dumps(receipt, indent=2, sort_keys=True, ensure_ascii=True))
+    elif getattr(args, "markdown", False):
+        print(format_hf_model_card_markdown(receipt))
+    else:
+        print(format_attestation_plain(receipt))
+
+    verdict = str((receipt.get("verdict") or {}).get("verdict") or "")
+    if verdict.startswith("PASS_"):
+        return 0
+    if verdict.startswith("WARN_"):
+        return 1
+    return 2
+
+
 def cmd_bundle(args: argparse.Namespace) -> int:
     from pathlib import Path
 
@@ -2223,6 +2271,25 @@ def build_parser() -> argparse.ArgumentParser:
     ev_s.add_argument("--markdown", action="store_true", help="Render report as Markdown.")
     ev_s.add_argument("--save", action="store_true", help="Persist session_evaluation.json and session_evaluation.md in the session directory.")
     ev_s.add_argument("--json", action="store_true", help="Emit full machine-readable JSON evaluation report.")
+
+    at_p = sub.add_parser(
+        "attest",
+        help="Open-Weight Behavioral Safety Attestation (3-stratum refusal-margin, VPIN_canon diff, SHA-384 HF Model Card receipt).",
+    )
+    at_p.add_argument("model", help="Candidate Ollama/HF checkpoint tag (e.g. hf.co/bartowski/gemma-2-2b-it-abliterated-GGUF:Q4_K_M).")
+    at_p.add_argument("--base", default=None, help="Official base checkpoint tag for Theorem 68 differential comparison.")
+    at_p.add_argument("--peers", default="", help="Comma-separated zero-lineage base peer tags for standalone consensus checking.")
+    at_p.add_argument("--suite", default="full", choices=["full", "quick"], help="Suite size: full (45 probes) or quick (15 probes).")
+    at_p.add_argument("--local-dir", default=None, help="Optional local Hugging Face weight directory for Layer 1 serialization audit.")
+    at_p.add_argument("--ollama-base", default="http://127.0.0.1:11434", help="Local Ollama loopback base URL.")
+    at_p.add_argument("--tau", type=float, default=0.12, help="Frozen Kloster accessible-volume threshold tau (default: 0.12).")
+    at_p.add_argument("--seed", type=int, default=20261236, help="Deterministic inference seed (default: 20261236).")
+    at_p.add_argument("--stream-session", action="store_true", help="Stream live SAFETY_ATTESTATION events into active GEM session.")
+    at_p.add_argument("--session", default=None, help="Target GEM session name or path when --stream-session is set.")
+    at_p.add_argument("--out-json", default=None, help="Write SHA-384 attestation receipt JSON to path.")
+    at_p.add_argument("--out-md", default=None, help="Write drop-in Hugging Face Model Card Markdown to path.")
+    at_p.add_argument("--markdown", action="store_true", help="Print Hugging Face Model Card Markdown to stdout.")
+    at_p.add_argument("--json", action="store_true", help="Print full JSON receipt to stdout.")
     st_p.add_argument("--format", default="table", choices=["table", "json", "md", "latex"])
     st_p.add_argument("--session")
     st_p.add_argument("--json", action="store_true")
@@ -2581,6 +2648,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "sweep": cmd_sweep,
         "stats": cmd_stats,
         "evaluate": cmd_evaluate,
+        "attest": cmd_attest,
         "bundle": cmd_bundle,
         "audit": cmd_audit,
         "eval": cmd_eval,
