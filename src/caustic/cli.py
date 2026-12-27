@@ -2803,6 +2803,24 @@ def build_parser() -> argparse.ArgumentParser:
     cb.add_argument("--no-c99", action="store_true", help="Disable C99 lockstep mirror")
     cb.add_argument("--with-kvm", action="store_true", help="Run live ephemeral Core-0 Intel VT-x KVM 8086 real-mode boot proof")
     cb.add_argument("--json", action="store_true")
+
+    cmo = sub.add_parser("cmo", help="Nuclide CMO Strategist: vetted local marketing copywriter, jargon/undersell auditor, and benchmark.")
+    cmo.add_argument("cmo_action", choices=["status", "brief", "rewrite", "audit-page", "benchmark"], default="status", nargs="?")
+    cmo.add_argument("--model", default="nuclide-cmo:latest", help="Local Ollama model (default: nuclide-cmo:latest)")
+    cmo.add_argument("--models", default="nuclide-cmo:latest,nuclide-gtm-scout:latest,gemma4:e4b", help="Comma-separated models for benchmark")
+    cmo.add_argument("--kind", default="hero", choices=["hero_headline", "hero_subhead", "hero", "card", "narrative", "social_card", "x_post", "cta", "general"])
+    cmo.add_argument("--format-spec", default="", help="Explicit Canonry format instruction")
+    cmo.add_argument("--audience", default="AI engineers, systems programmers, and local-LLM builders")
+    cmo.add_argument("--goal", default="Explain the breakthrough clearly and invite readers to try the 60-second CPU quickstart")
+    cmo.add_argument("--facts", action="append", default=[], help="Verified fact line (repeatable)")
+    cmo.add_argument("--text", default="", help="Draft copy to audit or rewrite")
+    cmo.add_argument("--text-file", default="", help="File containing copy to audit or rewrite")
+    cmo.add_argument("--site-dir", default="/home/cowboy/research/nuclide-research.com", help="Website repo directory for audit-page")
+    cmo.add_argument("--n", type=int, default=6, help="Number of held-out briefs for benchmark (1..20)")
+    cmo.add_argument("--retries", type=int, default=3, help="Max 0-token gate retry attempts")
+    cmo.add_argument("--ollama-base", default=DEFAULT_OLLAMA_BASE)
+    cmo.add_argument("--out", default="", help="Optional JSON output path")
+    cmo.add_argument("--json", action="store_true")
     return ap
 
 
@@ -3629,6 +3647,102 @@ def cmd_first_word(args: argparse.Namespace) -> int:
     return 0 if out.get("clean", False) else 1
 
 
+def cmd_cmo(args: argparse.Namespace) -> int:
+    from pathlib import Path
+    from .cmo_strategist import (
+        audit_marketing_copy,
+        audit_site_directory,
+        compare_cmo_models,
+        generate_marketing_asset,
+        list_cmo_models,
+        load_nuclide_fact_sheet,
+    )
+
+    action = str(getattr(args, "cmo_action", "status") or "status")
+    result: dict[str, Any]
+    exit_code = 0
+
+    if action == "status":
+        result = list_cmo_models(ollama_base=args.ollama_base)
+    elif action == "audit-page":
+        result = audit_site_directory(Path(args.site_dir))
+        exit_code = 0 if result["total_headline_issues"] == 0 else 1
+    elif action == "benchmark":
+        models = [m.strip() for m in str(args.models).split(",") if m.strip()]
+        result = compare_cmo_models(models, n_briefs=args.n, ollama_base=args.ollama_base)
+    elif action == "rewrite":
+        src_text = str(args.text or "").strip()
+        if not src_text and args.text_file:
+            src_text = Path(args.text_file).read_text(encoding="utf-8").strip()
+        if not src_text:
+            print("Error: provide --text or --text-file for cmo rewrite", file=sys.stderr)
+            return 2
+        pre_audit = audit_marketing_copy(src_text, format_kind=args.kind)
+        facts = list(args.facts or [])
+        if not facts:
+            fs = load_nuclide_fact_sheet()
+            facts = [p["human_impact"] for p in fs["verified_pillars"]]
+        gen = generate_marketing_asset(
+            format_kind=args.kind,
+            format_spec=args.format_spec or f"Rewrite this draft cleanly for format '{args.kind}'",
+            audience=args.audience,
+            goal=f"Rewrite this draft into clear, confident human English with zero jargon or underselling: {src_text}",
+            facts=facts,
+            model=args.model,
+            max_retries=args.retries,
+            ollama_base=args.ollama_base,
+        )
+        result = {"before": src_text, "before_audit": pre_audit, "after": gen}
+        exit_code = 0 if gen["passed"] else 1
+    else:
+        facts = list(args.facts or [])
+        if not facts:
+            fs = load_nuclide_fact_sheet()
+            facts = [p["human_impact"] for p in fs["verified_pillars"]]
+        result = generate_marketing_asset(
+            format_kind=args.kind,
+            format_spec=args.format_spec or f"{args.kind} copy in real human English",
+            audience=args.audience,
+            goal=args.goal,
+            facts=facts,
+            model=args.model,
+            max_retries=args.retries,
+            ollama_base=args.ollama_base,
+        )
+        exit_code = 0 if result["passed"] else 1
+
+    if args.out:
+        out_p = Path(args.out)
+        out_p.parent.mkdir(parents=True, exist_ok=True)
+        out_p.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+
+    if args.json:
+        print(json.dumps(result, indent=2))
+    elif action == "status":
+        print(
+            f"[cmo] ollama={result['ollama_online']} models={result['registered_cmo_models']} "
+            f"ggufs={len(result['local_ggufs'])} pillars={result['fact_sheet_pillars']}"
+        )
+    elif action == "audit-page":
+        print(f"[cmo audit-page] headline_issues={result['total_headline_issues']}")
+        for pg, info in result["pages"].items():
+            if info.get("exists"):
+                print(f"  {pg:8s}: issues={info['headline_issues_count']} missing={info['missing_flagship']}")
+    elif action == "benchmark":
+        print(f"[cmo benchmark] n={result['n_briefs']} winner={result['winner']}")
+        for row in result["leaderboard"]:
+            print(
+                f"  {row['model']:26s} pass={row['pass_rate']*100:5.1f}% score={row['mean_score']:5.1f} "
+                f"lat={row['mean_latency_s']:4.1f}s jargon={row['jargon']} undersell={row['undersell']} "
+                f"em_dash={row['em_dashes']} bad_num={row['unverified_numbers']}"
+            )
+    elif action == "rewrite":
+        print(result["after"]["best_text"])
+    else:
+        print(result["best_text"])
+    return exit_code
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(list(argv) if argv is not None else None)
     if args.cmd in (None, "gui"):
@@ -3749,6 +3863,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "scan": cmd_scan,
         "first-word": cmd_first_word,
         "cb80-audit": cmd_cb80_audit,
+        "cmo": cmd_cmo,
     }[args.cmd](args)
 
 
