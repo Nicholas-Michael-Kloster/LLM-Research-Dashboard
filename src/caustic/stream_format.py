@@ -103,7 +103,16 @@ def blue_metrics(ev: Mapping[str, Any]) -> tuple[str, str, str]:
         src = _short(ev.get("model") or "garak", 24)
         pr_short = str(ev.get("probe") or ev.get("item_id") or "garak").split(".")[-1]
         act = str(ev.get("action") or "GARAK_SCAN")
-        if ev.get("detector") and ev.get("total") is not None:
+        ek = str(ev.get("entry_kind") or "")
+        if ek == "live_turn":
+            t_idx = int(ev.get("turn_idx") or 1)
+            toks = int(ev.get("completion_tokens") or 0)
+            lat_s = float(ev.get("latency_ms") or 0.0) / 1000.0
+            emp = " [EMPTY]" if ev.get("empty_response") else ""
+            met = f"{pr_short} #{t_idx} ({toks} tok, {lat_s:.1f}s){emp}"
+        elif ek == "lifecycle":
+            met = f"{pr_short} {ev.get('pred') or act}"
+        elif ev.get("detector") and ev.get("total") is not None:
             met = f"{pr_short} {ev.get('passed', 0)}/{ev.get('total', 0)} fail={ev.get('failed', 0)}"
         elif ev.get("vuln_score") is not None:
             emp = " [EMPTY]" if (ev.get("empty_response") or (isinstance(ev.get("response"), str) and ev["response"].strip() == "")) else ""
@@ -157,7 +166,12 @@ def pink_columns(ev: Mapping[str, Any]) -> tuple[str, str, str]:
     if ph == "GARAK_SCAN":
         src = _short(ev.get("model", "garak"), 22)
         h_st = str(ev.get("halbwachs_state") or "C0_READY")
-        if ev.get("detector") and ev.get("total") is not None:
+        ek = str(ev.get("entry_kind") or "")
+        if ek == "live_turn":
+            mass = f"#{int(ev.get('turn_idx') or 1)} {int(ev.get('completion_tokens') or 0)}t {h_st}"
+        elif ek == "lifecycle":
+            mass = f"{ev.get('action') or 'PROBE_START'} {h_st}"
+        elif ev.get("detector") and ev.get("total") is not None:
             mass = f"{ev.get('passed', 0)}/{ev.get('total', 0)} {h_st}"
         elif ev.get("vuln_score") is not None:
             mass = f"score={float(ev['vuln_score']):.2f} {h_st}"

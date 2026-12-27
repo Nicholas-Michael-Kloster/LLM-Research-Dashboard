@@ -285,7 +285,7 @@ class TestBurpFunctionalEngines(unittest.TestCase):
                 self.assertTrue(Path(rep["receipt_path"]).is_file())
                 ok, n = sess.verify_chain()
                 self.assertTrue(ok)
-                self.assertEqual(n, 7)  # 3 models * (1 attempt + 1 eval) + 1 calibration summary
+                self.assertEqual(n, 10)  # 3 models * (1 PROBE_START + 1 attempt + 1 eval) + 1 calibration summary
                 evs = sess.load_events()
                 self.assertTrue(all(ev["phase"] == "GARAK_SCAN" for ev in evs))
                 self.assertTrue(all(len(str(ev.get("receipt_sha384") or "")) == 96 for ev in evs))
