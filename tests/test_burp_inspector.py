@@ -156,8 +156,18 @@ class TestBurpGtkWindow(unittest.TestCase):
             self.assertIs(win.pane_a.get_child2(), win.bp_panel)
             self.assertEqual(list(win.bp_tabs.buttons.keys()), ["live", "dashboard", "repeater", "fuzzer", "research", "rack"])
             self.assertTrue(win.bp_auto_toggle.get_active())
-            self.assertEqual(list(win.bp_left_tabs.buttons.keys()), ["summary", "record", "raw"])
-            self.assertEqual(list(win.bp_right_tabs.buttons.keys()), ["compare", "optics", "automaton", "sunburst"])
+            self.assertEqual(
+                list(win.bp_inspector_tabs.buttons.keys()),
+                ["summary", "optics", "compare", "record", "raw", "automaton", "sunburst"],
+            )
+            self.assertIs(win.bp_left_tabs, win.bp_inspector_tabs)
+            self.assertIs(win.bp_right_tabs, win.bp_inspector_tabs)
+            # Bottom inspector collapses cleanly to maximize table height and expands back on toggle or tab click
+            self.assertFalse(win._bp_inspector_collapsed)
+            self.assertTrue(win.toggle_bp_inspector(True))
+            self.assertFalse(win.bp_inspector_stack.get_visible())
+            self.assertFalse(win.toggle_bp_inspector(False))
+            self.assertTrue(win.bp_inspector_stack.get_visible())
             self.assertEqual(list(win.blue_tabs.buttons.keys()), ["history", "charts", "summary"])
             self.assertEqual(list(win.pink_tabs.buttons.keys()), ["stream", "research", "rack"])
 

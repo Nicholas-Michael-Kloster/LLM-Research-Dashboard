@@ -1060,32 +1060,46 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.bp_table_stack.add_named(self.bp_slot_flips, "discordance")
         self.bp_main_vpaned.pack1(self.bp_table_stack, True, True)
 
-        # Bottom (~42%): Burp Side-by-Side 50/50 Split (Signal Left | Desire-Path Auto-Proof Right)
-        self.bp_bottom_hpaned = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL, wide_handle=True)
-
-        # Bottom-Left: Signal (Summary | Record | JSON + quiet Analyze / Pin / ... controls)
-        left_sig = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
-        self.bp_left_stack = Gtk.Stack()
-        self.bp_left_stack.set_transition_type(Gtk.StackTransitionType.NONE)
-        self.bp_left_stack.set_hhomogeneous(False)
+        # Bottom (~38%): Single Full-Width Collapsible Inspector (2x room for Summary, Optics, Compare, Record, Sunburst)
+        self.bp_inspector_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        self._bp_inspector_collapsed = False
+        self._bp_inspector_saved_pos: int | None = None
+        self.bp_inspector_stack = Gtk.Stack()
+        self.bp_inspector_stack.set_transition_type(Gtk.StackTransitionType.NONE)
+        self.bp_inspector_stack.set_hhomogeneous(False)
+        self.bp_inspector_stack.set_vhomogeneous(False)
+        # Preserve legacy stack references for Tour IPC, Explain Anything, and existing callers
+        self.bp_left_stack = self.bp_inspector_stack
+        self.bp_right_stack = self.bp_inspector_stack
 
         bp_analyze = Gtk.Button(label="Analyze")
+        bp_analyze.set_relief(Gtk.ReliefStyle.NONE)
         bp_analyze.set_can_focus(False)
-        bp_analyze.get_style_context().add_class("burp-mini-btn")
+        bp_analyze.get_style_context().add_class("burp-chip-flat-toggle")
         bp_analyze.set_tooltip_text("Run grounded local verifier analysis on selected event")
         bp_analyze.connect("clicked", lambda *_: self._request_zoe_event_explanation("pink"))
         self.bp_analyze_btn = bp_analyze
 
         bp_pin = Gtk.Button(label="Pin")
+        bp_pin.set_relief(Gtk.ReliefStyle.NONE)
         bp_pin.set_can_focus(False)
-        bp_pin.get_style_context().add_class("burp-mini-btn")
+        bp_pin.get_style_context().add_class("burp-chip-flat-toggle")
         bp_pin.set_tooltip_text("Pin/unpin selected event in SQLite bookmarks")
         bp_pin.connect("clicked", lambda *_: self._star_selected())
 
+        self.bp_auto_toggle = Gtk.ToggleButton(label="Auto")
+        self.bp_auto_toggle.set_relief(Gtk.ReliefStyle.NONE)
+        self.bp_auto_toggle.set_active(True)
+        self.bp_auto_toggle.set_can_focus(False)
+        self.bp_auto_toggle.get_style_context().add_class("burp-chip-flat-toggle")
+        self.bp_auto_toggle.set_tooltip_text("Desire Path: auto-match Optics, Compare, or Automaton when switching companion views")
+        self.bp_auto_toggle.connect("toggled", self._on_bp_auto_toggled)
+
         bp_more = Gtk.MenuButton(label="\u22ef")
+        bp_more.set_relief(Gtk.ReliefStyle.NONE)
         bp_more.set_can_focus(False)
-        bp_more.get_style_context().add_class("burp-mini-btn")
-        bp_more.set_tooltip_text("More actions (Copy JSON, Lock Canvas, Popout Window)")
+        bp_more.get_style_context().add_class("burp-chip-flat-toggle")
+        bp_more.set_tooltip_text("More actions (Copy JSON, Lock Optics, Pop Out Inspector)")
         bp_more_pop = Gtk.Popover()
         bp_m_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         bp_m_box.set_border_width(6)
@@ -1098,61 +1112,51 @@ class CausticWindow(Gtk.ApplicationWindow):
         bp_m_box.pack_start(m_copy, False, False, 0)
         bp_m_box.pack_start(m_pop, False, False, 0)
         bp_m_box.pack_start(m_lock, False, False, 0)
+        bp_m_box.pack_start(self.bp_auto_toggle, False, False, 0)
         bp_m_box.show_all()
         bp_more_pop.add(bp_m_box)
         bp_more.set_popover(bp_more_pop)
 
-        self.bp_left_tabs = FlatTabStrip(
-            self.bp_left_stack,
+        self.bp_inspector_collapse_btn = Gtk.Button(label="\u25be")
+        self.bp_inspector_collapse_btn.set_relief(Gtk.ReliefStyle.NONE)
+        self.bp_inspector_collapse_btn.set_can_focus(False)
+        self.bp_inspector_collapse_btn.get_style_context().add_class("burp-chip-flat-toggle")
+        self.bp_inspector_collapse_btn.set_tooltip_text("Collapse or expand the bottom inspector to give the live table more vertical space")
+        self.bp_inspector_collapse_btn.connect("clicked", lambda *_: self.toggle_bp_inspector())
+
+        self.bp_inspector_tabs = FlatTabStrip(
+            self.bp_inspector_stack,
             accent="pink",
-            trailing=(bp_more, bp_pin, bp_analyze),
+            trailing=(self.bp_inspector_collapse_btn, bp_more, bp_pin, bp_analyze),
         )
+        self.bp_left_tabs = self.bp_inspector_tabs
+        self.bp_right_tabs = self.bp_inspector_tabs
+
         self.bp_summary_slot = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        self.bp_optics_slot = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        self.bp_compare_slot = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         self.bp_record_inspector = AccordionInspector(side="blue", view_mode="record")
         self.bp_json_slot = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
-        self.bp_left_tabs.add_tab("summary", "Summary", self.bp_summary_slot)
-        self.bp_left_tabs.add_tab("record", "Record", self.bp_record_inspector)
-        self.bp_left_tabs.add_tab("raw", "JSON", self.bp_json_slot)
-        left_sig.pack_start(hscroll(self.bp_left_tabs), False, False, 0)
-        left_sig.pack_start(self.bp_left_stack, True, True, 0)
-
-        # Bottom-Right: Desire-Path Companion Proof (Compare | Optics | Automaton + Auto pill)
-        right_ctx = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
-        self.bp_right_stack = Gtk.Stack()
-        self.bp_right_stack.set_transition_type(Gtk.StackTransitionType.NONE)
-        self.bp_right_stack.set_hhomogeneous(False)
-
-        self.bp_auto_toggle = Gtk.ToggleButton(label="Auto")
-        self.bp_auto_toggle.set_active(True)
-        self.bp_auto_toggle.set_can_focus(False)
-        self.bp_auto_toggle.get_style_context().add_class("burp-auto-pill")
-        self.bp_auto_toggle.set_tooltip_text("Desire Path: automatically show the most informative view (Compare, Optics, or Automaton) for the selected row")
-        self.bp_auto_toggle.connect("toggled", self._on_bp_auto_toggled)
-
-        self.bp_right_tabs = FlatTabStrip(
-            self.bp_right_stack,
-            accent="blue",
-            trailing=(self.bp_auto_toggle,),
-        )
-        self.bp_compare_slot = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
-        self.bp_optics_slot = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         self.bp_automaton_slot = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
-        self.bp_right_tabs.add_tab("compare", "Compare", self.bp_compare_slot)
-        self.bp_right_tabs.add_tab("optics", "Optics", self.bp_optics_slot)
-        self.bp_right_tabs.add_tab("automaton", "Automaton", self.bp_automaton_slot)
         self.bp_sunburst_live = SunburstCanvas(
             on_select_scope=self._on_sunburst_scope_selected,
             on_context_menu=self._on_sunburst_context_menu,
         )
-        self.bp_right_tabs.add_tab("sunburst", "Sunburst", self.bp_sunburst_live)
-        self.bp_right_stack.connect("notify::visible-child-name", self._on_bp_right_tab_changed)
-        right_ctx.pack_start(hscroll(self.bp_right_tabs), False, False, 0)
-        right_ctx.pack_start(self.bp_right_stack, True, True, 0)
 
-        self.bp_bottom_hpaned.pack1(left_sig, True, True)
-        self.bp_bottom_hpaned.pack2(right_ctx, True, True)
-        self.bp_main_vpaned.pack2(self.bp_bottom_hpaned, False, True)
-        self.bp_main_vpaned.set_position(450)
+        self.bp_inspector_tabs.add_tab("summary", "Summary", self.bp_summary_slot)
+        self.bp_inspector_tabs.add_tab("optics", "Optics", self.bp_optics_slot)
+        self.bp_inspector_tabs.add_tab("compare", "Compare", self.bp_compare_slot)
+        self.bp_inspector_tabs.add_tab("record", "Record", self.bp_record_inspector)
+        self.bp_inspector_tabs.add_tab("raw", "JSON", self.bp_json_slot)
+        self.bp_inspector_tabs.add_tab("automaton", "Automaton", self.bp_automaton_slot)
+        self.bp_inspector_tabs.add_tab("sunburst", "Sunburst", self.bp_sunburst_live)
+        self.bp_inspector_stack.connect("notify::visible-child-name", self._on_bp_right_tab_changed)
+
+        self.bp_inspector_box.pack_start(hscroll(self.bp_inspector_tabs), False, False, 0)
+        self.bp_inspector_box.pack_start(self.bp_inspector_stack, True, True, 0)
+        self.bp_bottom_hpaned = None
+        self.bp_main_vpaned.pack2(self.bp_inspector_box, False, True)
+        self.bp_main_vpaned.set_position(520)
 
         # ---- Tab 2: Dashboard (Burp Dashboard: Active Session, Model Scoreboard, Sunburst Map, Discordance Matrix) ----
         self._page_bp_dashboard = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
@@ -1928,6 +1932,35 @@ class CausticWindow(Gtk.ApplicationWindow):
         if hasattr(self, "follow_live") and self.follow_live.get_active() != on:
             self.follow_live.set_active(on)
 
+    def toggle_bp_inspector(self, collapsed: bool | None = None) -> bool:
+        """Collapse or expand the full-width bottom inspector drawer inside Live."""
+        want_collapsed = (not self._bp_inspector_collapsed) if collapsed is None else bool(collapsed)
+        if want_collapsed == self._bp_inspector_collapsed:
+            return self._bp_inspector_collapsed
+        self._bp_inspector_collapsed = want_collapsed
+        if hasattr(self, "bp_inspector_stack"):
+            if want_collapsed:
+                pos = self.bp_main_vpaned.get_position()
+                if pos > 120:
+                    self._bp_inspector_saved_pos = pos
+                self.bp_inspector_stack.set_no_show_all(True)
+                self.bp_inspector_stack.set_visible(False)
+                self.bp_inspector_collapse_btn.set_label("\u25b4")
+                self.bp_inspector_collapse_btn.set_tooltip_text("Expand bottom inspector")
+                h = self.bp_main_vpaned.get_allocated_height()
+                if h > 120:
+                    self.bp_main_vpaned.set_position(max(120, h - 38))
+            else:
+                self.bp_inspector_stack.set_no_show_all(False)
+                self.bp_inspector_stack.set_visible(True)
+                self.bp_inspector_stack.show_all()
+                self.bp_inspector_collapse_btn.set_label("\u25be")
+                self.bp_inspector_collapse_btn.set_tooltip_text("Collapse bottom inspector to give the live table more vertical space")
+                h = self.bp_main_vpaned.get_allocated_height()
+                target = self._bp_inspector_saved_pos if (self._bp_inspector_saved_pos and self._bp_inspector_saved_pos < h - 120) else int(max(500, h) * 0.60)
+                self.bp_main_vpaned.set_position(target)
+        return self._bp_inspector_collapsed
+
     def _on_bp_auto_toggled(self, btn: Gtk.ToggleButton) -> None:
         if btn.get_active():
             self._apply_bp_desire_path(self._bp_last_ev_for_auto, self._bp_last_info_for_auto)
@@ -1935,9 +1968,12 @@ class CausticWindow(Gtk.ApplicationWindow):
             btn.set_label("Auto")
 
     def _on_bp_right_tab_changed(self, *_args: Any) -> None:
+        if getattr(self, "_bp_inspector_collapsed", False):
+            self.toggle_bp_inspector(False)
         if self._bp_auto_routing or not self.get_realized():
             return
-        if hasattr(self, "bp_auto_toggle") and self.bp_auto_toggle.get_active():
+        cur = str(self.bp_inspector_stack.get_visible_child_name() or "") if hasattr(self, "bp_inspector_stack") else ""
+        if cur in ("compare", "optics", "automaton", "sunburst") and hasattr(self, "bp_auto_toggle") and self.bp_auto_toggle.get_active():
             self.bp_auto_toggle.set_active(False)
             self.bp_auto_toggle.set_label("Auto")
 
@@ -1951,6 +1987,10 @@ class CausticWindow(Gtk.ApplicationWindow):
         if not getattr(self, "_pages_in_bp", False):
             return
         if not (hasattr(self, "bp_auto_toggle") and self.bp_auto_toggle.get_active()):
+            return
+        # With the unified full-width inspector, do not yank the user away from Summary, Record, or JSON
+        cur = str(self.bp_inspector_stack.get_visible_child_name() or "summary") if hasattr(self, "bp_inspector_stack") else "summary"
+        if cur in ("summary", "record", "raw"):
             return
         tab_key, reason = choose_desire_path_view(
             ev,
@@ -2158,13 +2198,15 @@ class CausticWindow(Gtk.ApplicationWindow):
             self.pink_filter_bar.set_visible(show_f)
             h_alloc = self.get_allocated_height()
             h_total = h_alloc if h_alloc > 500 else 860
-            self.bp_main_vpaned.set_position(int(h_total * 0.50))
-            self.bp_bottom_hpaned.set_position(int(total * 0.48))
+            self.bp_main_vpaned.set_position(int(h_total * 0.60))
+            if self.bp_bottom_hpaned is not None:
+                self.bp_bottom_hpaned.set_position(int(total * 0.48))
 
             def _rebalance_bp_split() -> bool:
-                bw = self.bp_panel.get_allocated_width()
-                if bw > 400:
-                    self.bp_bottom_hpaned.set_position(int(bw * 0.48))
+                if self.bp_bottom_hpaned is not None:
+                    bw = self.bp_panel.get_allocated_width()
+                    if bw > 400:
+                        self.bp_bottom_hpaned.set_position(int(bw * 0.48))
                 return False
 
             GLib.idle_add(_rebalance_bp_split)
@@ -2299,9 +2341,10 @@ class CausticWindow(Gtk.ApplicationWindow):
             self._apply_layout(self.layout_mode, persist=False)
 
             def _rebalance_docked_split() -> bool:
-                bw = self.bp_panel.get_allocated_width()
-                if bw > 400:
-                    self.bp_bottom_hpaned.set_position(int(bw * 0.48))
+                if self.bp_bottom_hpaned is not None:
+                    bw = self.bp_panel.get_allocated_width()
+                    if bw > 400:
+                        self.bp_bottom_hpaned.set_position(int(bw * 0.48))
                 return False
 
             GLib.idle_add(_rebalance_docked_split)
@@ -2403,8 +2446,9 @@ class CausticWindow(Gtk.ApplicationWindow):
             self.pink_filter_bar.set_visible(show_f)
             h_alloc = self.get_allocated_height()
             h_total = h_alloc if h_alloc > 500 else 860
-            self.bp_main_vpaned.set_position(int(h_total * 0.50))
-            self.bp_bottom_hpaned.set_position(int(total * 0.24))
+            self.bp_main_vpaned.set_position(int(h_total * 0.60))
+            if self.bp_bottom_hpaned is not None:
+                self.bp_bottom_hpaned.set_position(int(total * 0.24))
             self.chart_box.set_visible(True)
             self.chart_mode.set_visible(True)
             self.optics.set_visible(True)
@@ -3259,8 +3303,9 @@ class CausticWindow(Gtk.ApplicationWindow):
     def capture_ui_state(self) -> dict[str, Any]:
         """Return a read-only snapshot of active GEM views and the currently selected trace row."""
         top_tab = self.bp_stack.get_visible_child_name() if hasattr(self, "bp_stack") else ""
-        left_tab = self.bp_left_stack.get_visible_child_name() if hasattr(self, "bp_left_stack") else ""
-        right_tab = self.bp_right_stack.get_visible_child_name() if hasattr(self, "bp_right_stack") else ""
+        cur_insp = self.bp_inspector_stack.get_visible_child_name() if hasattr(self, "bp_inspector_stack") else ""
+        left_tab = cur_insp if cur_insp in ("summary", "record", "raw") else (getattr(self, "_bp_last_left_tab", "") or cur_insp)
+        right_tab = cur_insp if cur_insp in ("compare", "optics", "automaton", "sunburst") else (getattr(self, "_bp_last_right_tab", "") or cur_insp)
         table_view = self.bp_table_stack.get_visible_child_name() if hasattr(self, "bp_table_stack") else ""
         sel_ev: dict[str, Any] = {}
         if self._selected_seq is not None:
@@ -3377,8 +3422,10 @@ class CausticWindow(Gtk.ApplicationWindow):
                 self._bp_user_picked_chip = True
                 self._set_bp_chip(chip)
             if left_tab and hasattr(self, "bp_left_tabs"):
+                self._bp_last_left_tab = left_tab
                 self.bp_left_tabs.set_active(left_tab)
             if right_tab and hasattr(self, "bp_right_tabs"):
+                self._bp_last_right_tab = right_tab
                 if hasattr(self, "bp_auto_toggle"):
                     self.bp_auto_toggle.set_active(False)
                 self.bp_right_tabs.set_active(right_tab)

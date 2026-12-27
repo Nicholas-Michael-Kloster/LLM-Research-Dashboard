@@ -1235,19 +1235,14 @@ class AccordionInspector(Gtk.ScrolledWindow):
         cls = "burp-plain-card-blue" if self.side == "blue" else "burp-plain-card-pink"
         card.get_style_context().add_class(cls)
 
-        exp = Gtk.Expander(label="Diagnostic Summary")
-        mkey = "Diagnostic Summary"
-        exp.set_expanded(self._expanded_memory.get(mkey, True))
-        exp.connect("notify::expanded", lambda e, _p, k=mkey: self._expanded_memory.__setitem__(k, e.get_expanded()))
-
         body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=5)
-        body.set_margin_top(4)
+        body.set_margin_top(2)
         body.set_margin_start(4)
         body.set_margin_end(6)
 
         top_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         pill = Gtk.Label(label=str(summary.get("verdict_tag", "OBSERVED")), xalign=0.5)
-        pill.set_valign(Gtk.Align.START)
+        pill.set_valign(Gtk.Align.CENTER)
         pill.get_style_context().add_class("burp-verdict-pill")
         tone = str(summary.get("verdict_tone", "info"))
         tone_cls = {
@@ -1257,7 +1252,7 @@ class AccordionInspector(Gtk.ScrolledWindow):
         }.get(tone, "burp-verdict-info")
         pill.get_style_context().add_class(tone_cls)
 
-        hl = Gtk.Label(label=str(summary.get("headline", "")), xalign=0, yalign=0)
+        hl = Gtk.Label(label=str(summary.get("headline", "")), xalign=0, yalign=0.5)
         hl.get_style_context().add_class("burp-plain-headline")
         hl.set_selectable(True)
         hl.set_line_wrap(True)
@@ -1268,7 +1263,7 @@ class AccordionInspector(Gtk.ScrolledWindow):
         top_row.pack_start(hl, True, True, 0)
         body.pack_start(top_row, False, False, 0)
 
-        grid = Gtk.Grid(row_spacing=4, column_spacing=10)
+        grid = Gtk.Grid(row_spacing=4, column_spacing=12)
         grid.set_margin_top(2)
         rows = (
             ("Observation", str(summary.get("what_happened", ""))),
@@ -1278,7 +1273,7 @@ class AccordionInspector(Gtk.ScrolledWindow):
         for r_i, (k, v) in enumerate(rows):
             kl = Gtk.Label(label=k, xalign=0, yalign=0)
             kl.get_style_context().add_class("burp-kv-key")
-            kl.set_size_request(132, -1)
+            kl.set_size_request(148, -1)
             vl = Gtk.Label(label=v, xalign=0, yalign=0)
             vl.set_selectable(True)
             vl.set_line_wrap(True)
@@ -1288,8 +1283,16 @@ class AccordionInspector(Gtk.ScrolledWindow):
             grid.attach(vl, 1, r_i, 1, 1)
 
         body.pack_start(grid, False, False, 0)
-        exp.add(body)
-        card.pack_start(exp, False, False, 0)
+        # Skip duplicate "Diagnostic Summary" expander when already inside the dedicated Summary tab
+        if self.view_mode == "summary":
+            card.pack_start(body, False, False, 0)
+        else:
+            exp = Gtk.Expander(label="Diagnostic Summary")
+            mkey = "Diagnostic Summary"
+            exp.set_expanded(self._expanded_memory.get(mkey, True))
+            exp.connect("notify::expanded", lambda e, _p, k=mkey: self._expanded_memory.__setitem__(k, e.get_expanded()))
+            exp.add(body)
+            card.pack_start(exp, False, False, 0)
         self._box.pack_start(card, False, False, 0)
 
     def _add_zoe_explanation_card(self, text: str) -> None:
