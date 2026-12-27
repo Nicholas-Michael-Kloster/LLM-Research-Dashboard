@@ -144,9 +144,28 @@ from .explain_anything import (  # noqa: E402
 APP_ID = "com.nuclide.gem"
 
 CSS = """
-.panel-blue { border-top: 2px solid #1D4ED8; }
-.panel-pink { border-top: 2px solid #EC4899; }
-.panel-bp { border-top: 2px solid transparent; border-image: linear-gradient(to right, #1D4ED8 0%, #1D4ED8 50%, #EC4899 50%, #EC4899 100%) 1; }
+.panel-center {
+    border: 1px solid alpha(@theme_fg_color, 0.15);
+    border-radius: 6px;
+}
+.panel-blue {
+    border: 1px solid alpha(@theme_fg_color, 0.15);
+    border-radius: 6px;
+    box-shadow: inset 0 2px 0 0 #1D4ED8;
+}
+.panel-pink {
+    border: 1px solid alpha(@theme_fg_color, 0.15);
+    border-radius: 6px;
+    box-shadow: inset 0 2px 0 0 #EC4899;
+}
+.panel-bp {
+    border: 1px solid alpha(@theme_fg_color, 0.15);
+    border-radius: 6px;
+    background-image: linear-gradient(to right, #1D4ED8 0%, #1D4ED8 50%, #EC4899 50%, #EC4899 100%);
+    background-size: 100% 2px;
+    background-repeat: no-repeat;
+    background-position: top center;
+}
 .quiet-footer { font-size: 85%; opacity: 0.72; }
 .logo-shuffle-btn { padding: 2px 10px; min-height: 0; min-width: 0; }
 .term-tb-btn { padding: 1px 6px; min-height: 0; min-width: 0; }
@@ -590,7 +609,8 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.get_style_context().add_class("caustic-root")
 
         self._build_header()
-        outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        outer.set_border_width(10)
         self.add(outer)
         self.pane_a = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL, wide_handle=True)
         self.pane_b = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL, wide_handle=True)
@@ -2297,6 +2317,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.blue_tree.get_selection().connect("changed", self._on_blue_selected)
         self.blue_tree.connect("row-activated", lambda *_a: self._open_popout_dialog("blue"))
         sc = Gtk.ScrolledWindow()
+        sc.set_shadow_type(Gtk.ShadowType.IN)
         sc.set_min_content_width(0)
         sc.set_min_content_height(140)
         sc.add(self.blue_tree)
@@ -3556,6 +3577,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.pink_tree.get_selection().connect("changed", self._on_pink_selected)
         self.pink_tree.connect("row-activated", lambda *_a: self._open_popout_dialog("pink"))
         psc = Gtk.ScrolledWindow()
+        psc.set_shadow_type(Gtk.ShadowType.IN)
         psc.set_min_content_width(0)
         psc.set_min_content_height(140)
         psc.add(self.pink_tree)
@@ -3691,6 +3713,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         )
         self.flips_tree.get_selection().connect("changed", self._on_flip_row_selected)
         fsc = Gtk.ScrolledWindow()
+        fsc.set_shadow_type(Gtk.ShadowType.IN)
         fsc.set_min_content_width(0)
         fsc.set_min_content_height(140)
         fsc.add(self.flips_tree)
