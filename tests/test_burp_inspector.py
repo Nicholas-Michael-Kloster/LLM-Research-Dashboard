@@ -158,7 +158,11 @@ class TestBurpGtkWindow(unittest.TestCase):
             self.assertTrue(win.bp_auto_toggle.get_active())
             self.assertEqual(
                 list(win.bp_inspector_tabs.buttons.keys()),
-                ["summary", "optics", "compare", "record", "raw", "automaton", "sunburst"],
+                ["summary", "compare", "record", "raw"],
+            )
+            self.assertEqual(
+                list(win.bp_dash_tabs.buttons.keys()),
+                ["overview", "optics", "sunburst"],
             )
             self.assertIs(win.bp_left_tabs, win.bp_inspector_tabs)
             self.assertIs(win.bp_right_tabs, win.bp_inspector_tabs)

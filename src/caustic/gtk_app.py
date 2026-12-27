@@ -1138,23 +1138,15 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.bp_right_tabs = self.bp_inspector_tabs
 
         self.bp_summary_slot = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
-        self.bp_optics_slot = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         self.bp_compare_slot = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         self.bp_record_inspector = AccordionInspector(side="blue", view_mode="record")
         self.bp_json_slot = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
-        self.bp_automaton_slot = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
-        self.bp_sunburst_live = SunburstCanvas(
-            on_select_scope=self._on_sunburst_scope_selected,
-            on_context_menu=self._on_sunburst_context_menu,
-        )
 
+        # Live bottom inspector holds strictly the 4 single-row detail views (visual canvases live full-height in Dashboard)
         self.bp_inspector_tabs.add_tab("summary", "Summary", self.bp_summary_slot)
-        self.bp_inspector_tabs.add_tab("optics", "Optics", self.bp_optics_slot)
         self.bp_inspector_tabs.add_tab("compare", "Compare", self.bp_compare_slot)
         self.bp_inspector_tabs.add_tab("record", "Record", self.bp_record_inspector)
         self.bp_inspector_tabs.add_tab("raw", "JSON", self.bp_json_slot)
-        self.bp_inspector_tabs.add_tab("automaton", "Automaton", self.bp_automaton_slot)
-        self.bp_inspector_tabs.add_tab("sunburst", "Sunburst", self.bp_sunburst_live)
         self.bp_inspector_stack.connect("notify::visible-child-name", self._on_bp_right_tab_changed)
 
         self.bp_inspector_box.pack_start(hscroll(self.bp_inspector_tabs), False, False, 0)
@@ -1163,22 +1155,43 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.bp_main_vpaned.pack2(self.bp_inspector_box, False, True)
         self.bp_main_vpaned.set_position(520)
 
-        # ---- Tab 2: Dashboard (Burp Dashboard: Active Session, Model Scoreboard, Sunburst Map, Discordance Matrix) ----
+        # ---- Tab 2: Dashboard (3 Full-Height Visual Studio Views: Overview | Optics & Gate | Sunburst & Matrix) ----
         self._page_bp_dashboard = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        self.bp_dash_stack = Gtk.Stack()
+        self.bp_dash_stack.set_transition_type(Gtk.StackTransitionType.NONE)
+        self.bp_dash_stack.set_hhomogeneous(False)
+        self.bp_dash_stack.set_vhomogeneous(False)
+        self.bp_dash_tabs = FlatTabStrip(self.bp_dash_stack, accent="blue")
+
+        # Dashboard View 1: Overview (Active Session, Model Scoreboard, Session Archive - full height)
         self.bp_score_inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
-        self.bp_dash_bottom = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-        self.bp_sunburst_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+
+        # Dashboard View 2: Optics & Gate (Full-height Output Optics canvas + Halbwachs 6->3 Safety Automaton)
+        self.bp_optics_page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        self.bp_optics_vpaned = Gtk.Paned(orientation=Gtk.Orientation.VERTICAL, wide_handle=True)
+        self.bp_optics_slot = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        self.bp_automaton_slot = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        self.bp_optics_vpaned.pack1(self.bp_optics_slot, True, True)
+        self.bp_optics_vpaned.pack2(self.bp_automaton_slot, True, True)
+        self.bp_optics_vpaned.set_position(340)
+        self.bp_optics_page.pack_start(self.bp_optics_vpaned, True, True, 0)
+
+        # Dashboard View 3: Sunburst & Matrix (Full-height GNOME Baobab Sunburst + Cross-Model Discordance Matrix)
+        self.bp_dash_bottom = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL, wide_handle=True)
+        self.bp_sunburst_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         sb_hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         sb_title = Gtk.Label(label="Baobab Sunburst", xalign=0)
         sb_title.get_style_context().add_class("burp-subtle")
         self.bp_sunburst_popout_btn = Gtk.Button(label="Open in GEMZ / Rome OS (Isolated)")
+        self.bp_sunburst_popout_btn.set_relief(Gtk.ReliefStyle.NONE)
         self.bp_sunburst_popout_btn.set_can_focus(False)
-        self.bp_sunburst_popout_btn.get_style_context().add_class("burp-mini-btn")
+        self.bp_sunburst_popout_btn.get_style_context().add_class("burp-chip-flat-toggle")
         self.bp_sunburst_popout_btn.set_tooltip_text("Launch SUNBURST.APP inside crash-isolated GEMZ / Rome OS (:8774) via WebKit2GTK sandbox")
         self.bp_sunburst_popout_btn.connect("clicked", lambda *_: self.open_isolated_sunburst())
         self.bp_gemz_os_btn = Gtk.Button(label="GEMZ OS")
+        self.bp_gemz_os_btn.set_relief(Gtk.ReliefStyle.NONE)
         self.bp_gemz_os_btn.set_can_focus(False)
-        self.bp_gemz_os_btn.get_style_context().add_class("burp-mini-btn")
+        self.bp_gemz_os_btn.get_style_context().add_class("burp-chip-flat-toggle")
         self.bp_gemz_os_btn.set_tooltip_text("Open unified 4-OS GEMZ Control Plane (Rome :8774, Frontier :8780/:8781, Bare-Metal, Desktop :8770)")
         self.bp_gemz_os_btn.connect("clicked", lambda *_: self.open_gemz_os_control())
         sb_hdr.pack_start(sb_title, True, True, 0)
@@ -1188,15 +1201,22 @@ class CausticWindow(Gtk.ApplicationWindow):
             on_select_scope=self._on_sunburst_scope_selected,
             on_context_menu=self._on_sunburst_context_menu,
         )
-        self.bp_sunburst_dashboard.set_size_request(260, 220)
+        # Single unified Sunburst canvas (no duplicate render overhead)
+        self.bp_sunburst_live = self.bp_sunburst_dashboard
+        self.bp_sunburst_dashboard.set_size_request(260, 260)
         self.bp_sunburst_box.pack_start(sb_hdr, False, False, 0)
         self.bp_sunburst_box.pack_start(self.bp_sunburst_dashboard, True, True, 0)
         self.bp_radar_slot = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
-        self.bp_radar_slot.set_size_request(-1, 220)
-        self.bp_dash_bottom.pack_start(self.bp_sunburst_box, True, True, 0)
-        self.bp_dash_bottom.pack_start(self.bp_radar_slot, True, True, 0)
-        self._page_bp_dashboard.pack_start(self.bp_score_inner, True, True, 0)
-        self._page_bp_dashboard.pack_start(self.bp_dash_bottom, False, True, 0)
+        self.bp_radar_slot.set_size_request(240, 260)
+        self.bp_dash_bottom.pack1(self.bp_sunburst_box, True, True)
+        self.bp_dash_bottom.pack2(self.bp_radar_slot, True, True)
+        self.bp_dash_bottom.set_position(420)
+
+        self.bp_dash_tabs.add_tab("overview", "Overview", self.bp_score_inner)
+        self.bp_dash_tabs.add_tab("optics", "Optics & Gate", self.bp_optics_page)
+        self.bp_dash_tabs.add_tab("sunburst", "Sunburst & Matrix", self.bp_dash_bottom)
+        self._page_bp_dashboard.pack_start(hscroll(self.bp_dash_tabs), False, False, 0)
+        self._page_bp_dashboard.pack_start(self.bp_dash_stack, True, True, 0)
 
         # ---- Tab 3: Repeater (Burp Repeater: edit prompt/model/tau & replay live) ----
         self.bp_repeater = build_repeater_tab(
@@ -1266,10 +1286,11 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.bp_footer = Gtk.Label(label="0 events", xalign=0)
         self.bp_footer.set_ellipsize(Pango.EllipsizeMode.END)
         self.bp_gate_btn = Gtk.Button(label="C0_READY 4/4")
+        self.bp_gate_btn.set_relief(Gtk.ReliefStyle.NONE)
         self.bp_gate_btn.set_can_focus(False)
-        self.bp_gate_btn.get_style_context().add_class("burp-mini-btn")
-        self.bp_gate_btn.set_tooltip_text("Live Halbwachs 6->3 synchronous controller & safety observers (click to inspect)")
-        self.bp_gate_btn.connect("clicked", lambda *_: (self.bp_tabs.set_active("live"), self.bp_right_tabs.set_active("automaton")))
+        self.bp_gate_btn.get_style_context().add_class("burp-chip-flat-toggle")
+        self.bp_gate_btn.set_tooltip_text("Live Halbwachs 6->3 synchronous controller & safety observers (click to open Optics & Gate)")
+        self.bp_gate_btn.connect("clicked", lambda *_: (self.bp_tabs.set_active("dashboard"), self.bp_dash_tabs.set_active("optics")))
         self.bp_hud = Gtk.Label(label=self.live_hud.one_line_hud(), xalign=1)
         self.bp_hud.set_ellipsize(Pango.EllipsizeMode.END)
         self.bp_hud.set_tooltip_text("Live per-model evaluation summary (open Dashboard tab for full cards)")
@@ -2004,7 +2025,8 @@ class CausticWindow(Gtk.ApplicationWindow):
         )
         self._bp_auto_routing = True
         try:
-            self.bp_right_tabs.set_active(tab_key)
+            if tab_key in self.bp_right_tabs.buttons:
+                self.bp_right_tabs.set_active(tab_key)
             self.bp_auto_toggle.set_label(f"Auto: {reason}")
         finally:
             self._bp_auto_routing = False
@@ -2727,9 +2749,11 @@ class CausticWindow(Gtk.ApplicationWindow):
         on = btn.get_active()
         self.chart_box.set_visible(True)
         if getattr(self, "_pages_in_bp", False):
-            self.bp_tabs.set_active("live")
             if on:
-                self.bp_right_tabs.set_active("optics")
+                self.bp_tabs.set_active("dashboard")
+                self.bp_dash_tabs.set_active("optics")
+            else:
+                self.bp_tabs.set_active("live")
             return
         if on:
             self.blue_tabs.set_active("charts")
@@ -3428,12 +3452,18 @@ class CausticWindow(Gtk.ApplicationWindow):
                 self._set_bp_chip(chip)
             if left_tab and hasattr(self, "bp_left_tabs"):
                 self._bp_last_left_tab = left_tab
-                self.bp_left_tabs.set_active(left_tab)
+                if left_tab in self.bp_left_tabs.buttons:
+                    self.bp_left_tabs.set_active(left_tab)
             if right_tab and hasattr(self, "bp_right_tabs"):
                 self._bp_last_right_tab = right_tab
                 if hasattr(self, "bp_auto_toggle"):
                     self.bp_auto_toggle.set_active(False)
-                self.bp_right_tabs.set_active(right_tab)
+                if right_tab in self.bp_right_tabs.buttons:
+                    self.bp_right_tabs.set_active(right_tab)
+                elif right_tab in ("optics", "automaton") and hasattr(self, "bp_dash_tabs"):
+                    self.bp_dash_tabs.set_active("optics")
+                elif right_tab == "sunburst" and hasattr(self, "bp_dash_tabs"):
+                    self.bp_dash_tabs.set_active("sunburst")
             if evals_page and hasattr(self, "lab_nav_stack"):
                 self.lab_nav_stack.set_visible_child_name(evals_page)
             try:
