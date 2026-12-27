@@ -194,8 +194,9 @@ class TestGtkSwitchSessionLive(unittest.TestCase):
                 while Gtk.events_pending():
                     Gtk.main_iteration()
 
-                # Header invariant must stay clean
-                self.assertEqual([w for w in win.header.get_children() if w is not win.logo_shuffle_btn], [])
+                # Header invariant must stay clean (centered GEM logo drawer box, wings collapsed)
+                self.assertEqual([w for w in win.header.get_children() if w is not win.header_center_box], [])
+                self.assertFalse(win.is_logo_drawer_open())
 
                 # Switch via IPC command to s2_dir and verify live window pointer updates
                 send_ipc_command("SWITCH_SESSION", {"session_dir": str(s2_dir)}, data_dir=data_dir)

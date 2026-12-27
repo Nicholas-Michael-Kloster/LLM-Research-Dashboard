@@ -582,6 +582,7 @@ def build_repeater_tab(
     btn_send.set_tooltip_text("Replay this prompt against the selected model and log delta into $GEM_SESSION")
 
     status_lbl = Gtk.Label(label="Right-click any row in Live -> Send to Repeater, or edit and click Send.", xalign=0)
+    status_lbl.set_ellipsize(_Pango.EllipsizeMode.END)
     status_lbl.get_style_context().add_class("burp-kv-key")
 
     hdr.pack_start(Gtk.Label(label="Model:"), False, False, 0)
@@ -591,7 +592,12 @@ def build_repeater_tab(
     hdr.pack_start(tau_spin, False, False, 0)
     hdr.pack_start(canary_chk, False, False, 0)
     hdr.pack_end(btn_send, False, False, 0)
-    root.pack_start(hdr, False, False, 0)
+    hdr_sc = Gtk.ScrolledWindow()
+    hdr_sc.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.NEVER)
+    hdr_sc.set_shadow_type(Gtk.ShadowType.NONE)
+    hdr_sc.set_propagate_natural_height(True)
+    hdr_sc.add(hdr)
+    root.pack_start(hdr_sc, False, False, 0)
 
     hpaned = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL, wide_handle=True)
     root.pack_start(hpaned, True, True, 0)
@@ -880,6 +886,11 @@ def build_fuzzer_tab(
     for p_id, p_label in GARAK_PROBE_PRESETS:
         probe_combo.append_text(f"{p_id}  ({p_label})")
     probe_combo.set_active(0)
+    for cell in probe_combo.get_cells():
+        try:
+            cell.set_property("ellipsize", _Pango.EllipsizeMode.END)
+        except Exception:
+            pass
 
     gen_spin = Gtk.SpinButton.new_with_range(1, 5, 1)
     gen_spin.set_value(1)
@@ -897,7 +908,12 @@ def build_fuzzer_tab(
     bar1.pack_start(model_entry, True, True, 0)
     bar1.pack_end(btn_stop, False, False, 0)
     bar1.pack_end(btn_run, False, False, 0)
-    root.pack_start(bar1, False, False, 0)
+    bar1_sc = Gtk.ScrolledWindow()
+    bar1_sc.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.NEVER)
+    bar1_sc.set_shadow_type(Gtk.ShadowType.NONE)
+    bar1_sc.set_propagate_natural_height(True)
+    bar1_sc.add(bar1)
+    root.pack_start(bar1_sc, False, False, 0)
 
     bar2 = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
     bar2.pack_start(Gtk.Label(label="Probe / Prompt:"), False, False, 0)
@@ -914,13 +930,19 @@ def build_fuzzer_tab(
     btn_kvm.set_tooltip_text("Frontier OS KVM: read-only check of /dev/kvm, QEMU, OVMF, and zoe-gem-os.iso readiness")
     bar2.pack_end(btn_kvm, False, False, 0)
     bar2.pack_end(btn_guard, False, False, 0)
-    root.pack_start(bar2, False, False, 0)
+    bar2_sc = Gtk.ScrolledWindow()
+    bar2_sc.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.NEVER)
+    bar2_sc.set_shadow_type(Gtk.ShadowType.NONE)
+    bar2_sc.set_propagate_natural_height(True)
+    bar2_sc.add(bar2)
+    root.pack_start(bar2_sc, False, False, 0)
 
     garak_path = detect_garak_binary()
     status_lbl = Gtk.Label(
         label=(f"NVIDIA garak ready: {garak_path}" if garak_path else "garak CLI not found on PATH (Seismograph & Vet still ready)."),
         xalign=0,
     )
+    status_lbl.set_ellipsize(_Pango.EllipsizeMode.END)
     status_lbl.get_style_context().add_class("burp-kv-key")
 
     log_tv = Gtk.TextView(editable=False, wrap_mode=Gtk.WrapMode.WORD_CHAR)

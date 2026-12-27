@@ -668,20 +668,151 @@ class CausticWindow(Gtk.ApplicationWindow):
     def _build_header(self) -> None:
         hb = Gtk.HeaderBar(show_close_button=True)
         hb.get_style_context().add_class("gem-slim-header")
-        hb.set_size_request(-1, 28)
+        hb.set_size_request(-1, 34)
         self.header = hb
         self.panel_order: tuple[str, str, str] = PANEL_ORDERS[0]
-        self._logo_order: tuple[str, str, str] = ("black", "blue", "pink")
+        # Canonical Blue (left) | Black (center) | Pink (right) matches Left Blue / Right Pink option wings
+        self._logo_order: tuple[str, str, str] = ("blue", "black", "pink")
         self._logo_size = 20
         self.logo_image = Gtk.Image()
         self._update_logo()
-        self.logo_shuffle_btn = Gtk.Button()
+
+        # Centered GEM HeaderBar Drawer:
+        #   [Browser] [Intercept] [Evaluate] [Dashboard]  <-  [ Blue | Black | Pink ]  ->  [Evals] [Models] [Repeater] [Fuzzer]
+        self.header_center_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.header_center_box.set_halign(Gtk.Align.CENTER)
+        self.header_center_box.set_valign(Gtk.Align.CENTER)
+
+        def _style_wing_btn(btn: Gtk.Widget, side: str, tip: str) -> None:
+            btn.set_can_focus(False)
+            btn.set_tooltip_text(tip)
+            sc = btn.get_style_context()
+            sc.add_class("gem-hdr-wing-btn")
+            sc.add_class("gem-hdr-wing-blue" if side == "blue" else "gem-hdr-wing-pink")
+
+        # Left Wing (Blue: deterministic / audit / proxy / session tools)
+        self.gem_blue_revealer = Gtk.Revealer()
+        self.gem_blue_revealer.set_transition_type(Gtk.RevealerTransitionType.SLIDE_LEFT)
+        self.gem_blue_revealer.set_transition_duration(180)
+        self.gem_blue_revealer.set_reveal_child(False)
+        self.gem_blue_wing = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        self.gem_blue_wing.set_halign(Gtk.Align.END)
+        self.gem_blue_wing.set_valign(Gtk.Align.CENTER)
+
+        self.bp_browser_btn = Gtk.Button(label="Browser")
+        _style_wing_btn(
+            self.bp_browser_btn,
+            "blue",
+            "Connect to live Brave Browser (Zoe Pilot :8781) or launch isolated GEM sandbox",
+        )
+        self.bp_browser_btn.connect("clicked", lambda *_: self._on_hdr_browser_clicked())
+
+        self.bp_intercept_toggle = Gtk.ToggleButton(label="Intercept")
+        self.bp_intercept_toggle.set_active(False)
+        _style_wing_btn(
+            self.bp_intercept_toggle,
+            "blue",
+            "Pause incoming LLM proxy calls on 127.0.0.1:8790 to inspect, edit, forward, or drop",
+        )
+        self.bp_intercept_toggle.connect("toggled", self._on_bp_intercept_toggled)
+
+        self.bp_evaluate_btn = Gtk.Button(label="Evaluate")
+        _style_wing_btn(
+            self.bp_evaluate_btn,
+            "blue",
+            "Evaluate active session (0-token diagnostics, SHA-384 verification, A_tau catch yield, and Pareto routing)",
+        )
+        self.bp_evaluate_btn.connect("clicked", lambda *_: self.open_session_evaluation_dialog())
+
+        self.hdr_dashboard_btn = Gtk.Button(label="Dashboard")
+        _style_wing_btn(
+            self.hdr_dashboard_btn,
+            "blue",
+            "Toggle Session Dashboard (model scoreboard, Baobab Sunburst, and Discordance Matrix)",
+        )
+        self.hdr_dashboard_btn.connect("clicked", lambda *_: self._activate_header_page("dashboard"))
+
+        for w in (self.bp_browser_btn, self.bp_intercept_toggle, self.bp_evaluate_btn, self.hdr_dashboard_btn):
+            self.gem_blue_wing.pack_start(w, False, False, 0)
+        self.gem_blue_revealer.add(self.gem_blue_wing)
+
+        # Center GEM Logo Toggle (expands Left Blue + Right Pink wings; no panel flipping)
+        self.logo_shuffle_btn = Gtk.ToggleButton()
+        self.logo_menu_btn = self.logo_shuffle_btn
         self.logo_shuffle_btn.set_relief(Gtk.ReliefStyle.NONE)
+        self.logo_shuffle_btn.set_can_focus(False)
+        self.logo_shuffle_btn.set_active(False)
         self.logo_shuffle_btn.add(self.logo_image)
         self.logo_shuffle_btn.get_style_context().add_class("logo-shuffle-btn")
-        self.logo_shuffle_btn.set_tooltip_text("Cycle layout: CLI | BP  ->  BP | CLI  ->  3-Column")
-        self.logo_shuffle_btn.connect("clicked", lambda *_: self.cycle_workspace_layout(persist=True))
-        hb.set_custom_title(self.logo_shuffle_btn)
+        self.logo_shuffle_btn.set_tooltip_text(
+            "GEM Tools: click to expand Blue options (left) and Pink options (right)"
+        )
+        self.logo_shuffle_btn.connect("toggled", self._on_logo_drawer_toggled)
+
+        # Right Wing (Pink: stochastic / active probing / models / evals tools)
+        self.gem_pink_revealer = Gtk.Revealer()
+        self.gem_pink_revealer.set_transition_type(Gtk.RevealerTransitionType.SLIDE_RIGHT)
+        self.gem_pink_revealer.set_transition_duration(180)
+        self.gem_pink_revealer.set_reveal_child(False)
+        self.gem_pink_wing = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        self.gem_pink_wing.set_halign(Gtk.Align.START)
+        self.gem_pink_wing.set_valign(Gtk.Align.CENTER)
+
+        self.hdr_evals_btn = Gtk.Button(label="Evals")
+        _style_wing_btn(
+            self.hdr_evals_btn,
+            "pink",
+            "Toggle Evaluations, Calibration, Runtime Safety & Auditing, and Inference Gateway",
+        )
+        self.hdr_evals_btn.connect("clicked", lambda *_: self._activate_header_page("research"))
+
+        self.hdr_models_btn = Gtk.Button(label="Models")
+        _style_wing_btn(
+            self.hdr_models_btn,
+            "pink",
+            "Toggle Models Rack (inspect, configure, and pull local Ollama / HuggingFace models)",
+        )
+        self.hdr_models_btn.connect("clicked", lambda *_: self._activate_header_page("rack"))
+
+        self.hdr_repeater_btn = Gtk.Button(label="Repeater")
+        _style_wing_btn(
+            self.hdr_repeater_btn,
+            "pink",
+            "Toggle Repeater (edit prompts, models, and thresholds and replay live probes)",
+        )
+        self.hdr_repeater_btn.connect("clicked", lambda *_: self._activate_header_page("repeater"))
+
+        self.hdr_fuzzer_btn = Gtk.Button(label="Fuzzer")
+        _style_wing_btn(
+            self.hdr_fuzzer_btn,
+            "pink",
+            "Toggle Fuzzer / Active Scanner (NVIDIA garak, Seismograph, and 4-layer supply-chain vetting)",
+        )
+        self.hdr_fuzzer_btn.connect("clicked", lambda *_: self._activate_header_page("fuzzer"))
+
+        for w in (self.hdr_evals_btn, self.hdr_models_btn, self.hdr_repeater_btn, self.hdr_fuzzer_btn):
+            self.gem_pink_wing.pack_start(w, False, False, 0)
+        self.gem_pink_revealer.add(self.gem_pink_wing)
+
+        # Map stack page names to their HeaderBar wing buttons for active-state highlighting
+        self._hdr_page_buttons: dict[str, Gtk.Button] = {
+            "dashboard": self.hdr_dashboard_btn,
+            "research": self.hdr_evals_btn,
+            "rack": self.hdr_models_btn,
+            "repeater": self.hdr_repeater_btn,
+            "fuzzer": self.hdr_fuzzer_btn,
+        }
+
+        # Keep both expanded wings identical width so the GEM logo stays locked dead-center
+        self._hdr_wing_size_group = Gtk.SizeGroup(mode=Gtk.SizeGroupMode.HORIZONTAL)
+        self._hdr_wing_size_group.add_widget(self.gem_blue_wing)
+        self._hdr_wing_size_group.add_widget(self.gem_pink_wing)
+
+        self.header_center_box.pack_start(self.gem_blue_revealer, False, False, 0)
+        self.header_center_box.pack_start(self.logo_shuffle_btn, False, False, 0)
+        self.header_center_box.pack_start(self.gem_pink_revealer, False, False, 0)
+        hb.set_custom_title(self.header_center_box)
+
         icons = [render_gem_logo_pixbuf(PANEL_ORDERS[0], s) for s in (24, 32, 48, 64, 128)]
         Gtk.Window.set_default_icon_list(icons)
         self.set_icon_list(icons)
@@ -689,6 +820,87 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.connect("notify::scale-factor", lambda *_: self._update_logo())
         self.set_titlebar(hb)
         self.set_title("GEM: LLM Research Dashboard")
+
+    def is_logo_drawer_open(self) -> bool:
+        return bool(
+            getattr(self, "gem_blue_revealer", None) is not None
+            and self.gem_blue_revealer.get_reveal_child()
+            and getattr(self, "gem_pink_revealer", None) is not None
+            and self.gem_pink_revealer.get_reveal_child()
+        )
+
+    def toggle_logo_drawer(self, open_state: bool | None = None) -> bool:
+        want = (not self.is_logo_drawer_open()) if open_state is None else bool(open_state)
+        if hasattr(self, "logo_shuffle_btn") and self.logo_shuffle_btn.get_active() != want:
+            self.logo_shuffle_btn.set_active(want)
+        else:
+            self._apply_logo_drawer_state(want)
+        return self.is_logo_drawer_open()
+
+    def _apply_logo_drawer_state(self, want: bool) -> None:
+        if hasattr(self, "gem_blue_revealer"):
+            self.gem_blue_revealer.set_reveal_child(want)
+        if hasattr(self, "gem_pink_revealer"):
+            self.gem_pink_revealer.set_reveal_child(want)
+        if hasattr(self, "logo_shuffle_btn"):
+            sc = self.logo_shuffle_btn.get_style_context()
+            if want:
+                sc.add_class("gem-logo-drawer-open")
+            else:
+                sc.remove_class("gem-logo-drawer-open")
+
+    def _on_logo_drawer_toggled(self, btn: Gtk.ToggleButton) -> None:
+        self._apply_logo_drawer_state(bool(btn.get_active()))
+
+    def _activate_header_page(self, page_name: str) -> None:
+        """Toggle a secondary view (Dashboard / Evals / Models / Repeater / Fuzzer) or return to Live."""
+        if getattr(self, "_pages_in_bp", False):
+            cur = self.bp_stack.get_visible_child_name() or "live"
+            target = "live" if cur == page_name else page_name
+            self.bp_tabs.set_active(target)
+            return
+        # 3-column / 2-column mode fallback
+        if page_name == "dashboard" and hasattr(self, "blue_tabs"):
+            self.blue_tabs.set_active("summary")
+        elif page_name in ("research", "rack") and hasattr(self, "pink_tabs"):
+            self.pink_tabs.set_active(page_name)
+        else:
+            self._apply_layout("bp_right", persist=False)
+            self.bp_tabs.set_active(page_name)
+
+    def _on_hdr_browser_clicked(self) -> Any:
+        if getattr(self, "_pages_in_bp", False) and (self.bp_stack.get_visible_child_name() or "live") != "live":
+            self.bp_tabs.set_active("live")
+        return self.on_bp_browser_clicked()
+
+    def _sync_bp_page_chrome(self, *_args: Any) -> None:
+        """Keep the quiet contextual Back-to-Live bar and HeaderBar wing highlights in sync."""
+        cur = str(self.bp_stack.get_visible_child_name() or "live") if hasattr(self, "bp_stack") else "live"
+        titles = {
+            "dashboard": ("Dashboard", "blue"),
+            "research": ("Evals", "pink"),
+            "rack": ("Models", "pink"),
+            "repeater": ("Repeater", "pink"),
+            "fuzzer": ("Fuzzer", "pink"),
+        }
+        if hasattr(self, "bp_page_bar"):
+            show_bar = cur != "live"
+            self.bp_page_bar.set_no_show_all(not show_bar)
+            self.bp_page_bar.set_visible(show_bar)
+            if show_bar:
+                lbl, acc = titles.get(cur, (cur.title(), "blue"))
+                self.bp_page_title_lbl.set_text(lbl)
+                sc = self.bp_page_title_lbl.get_style_context()
+                sc.remove_class("gem-bp-context-title-blue")
+                sc.remove_class("gem-bp-context-title-pink")
+                sc.add_class("gem-bp-context-title-blue" if acc == "blue" else "gem-bp-context-title-pink")
+                self.bp_page_bar.show_all()
+        for name, btn in getattr(self, "_hdr_page_buttons", {}).items():
+            sc = btn.get_style_context()
+            if name == cur:
+                sc.add_class("gem-hdr-wing-active")
+            else:
+                sc.remove_class("gem-hdr-wing-active")
 
     def _update_logo(self) -> None:
         self.logo_image.set_from_surface(render_gem_logo_surface(self._logo_order, self._logo_size, max(1, self.get_scale_factor())))
@@ -725,6 +937,8 @@ class CausticWindow(Gtk.ApplicationWindow):
 
         self.bp_stack = Gtk.Stack()
         self.bp_stack.set_transition_type(Gtk.StackTransitionType.NONE)
+        self.bp_stack.set_hhomogeneous(False)
+        self.bp_stack.set_vhomogeneous(False)
         self.bp_tabs = FlatTabStrip(self.bp_stack, accent="bp")
 
         # ---- Tab 1: Live (Burp HTTP-History geometry + Desire-Path chips & side-by-side bottom split) ----
@@ -780,30 +994,6 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.bp_filter_toggle.connect("toggled", self._on_bp_filter_toggled)
         chip_bar.pack_end(self.bp_filter_toggle, False, False, 0)
 
-        self.bp_intercept_toggle = Gtk.ToggleButton(label="Intercept: OFF")
-        self.bp_intercept_toggle.set_active(False)
-        self.bp_intercept_toggle.set_can_focus(False)
-        self.bp_intercept_toggle.get_style_context().add_class("burp-mini-btn")
-        self.bp_intercept_toggle.set_tooltip_text("Pause incoming LLM proxy calls on 127.0.0.1:8790 to inspect, edit, forward, or drop")
-        self.bp_intercept_toggle.connect("toggled", self._on_bp_intercept_toggled)
-        chip_bar.pack_end(self.bp_intercept_toggle, False, False, 0)
-
-        self.bp_browser_btn = Gtk.Button(label="Browser")
-        self.bp_browser_btn.set_can_focus(False)
-        self.bp_browser_btn.get_style_context().add_class("burp-auto-pill")
-        self.bp_browser_btn.set_tooltip_text("Connect to live Brave Browser (Zoe Pilot :8781) or launch isolated GEM sandbox")
-        self.bp_browser_btn.connect("clicked", lambda *_: self.on_bp_browser_clicked())
-        chip_bar.pack_end(self.bp_browser_btn, False, False, 0)
-
-        self.bp_evaluate_btn = Gtk.Button(label="Evaluate")
-        self.bp_evaluate_btn.set_can_focus(False)
-        self.bp_evaluate_btn.get_style_context().add_class("burp-mini-btn")
-        self.bp_evaluate_btn.set_tooltip_text(
-            "Evaluate active session (0-token diagnostics, SHA-384 verification, A_tau catch yield, and Pareto routing)"
-        )
-        self.bp_evaluate_btn.connect("clicked", lambda *_: self.open_session_evaluation_dialog())
-        chip_bar.pack_end(self.bp_evaluate_btn, False, False, 0)
-
         self.bp_dock_cli_btn = Gtk.Button(label="\u2199 Dock CLI")
         self.bp_dock_cli_btn.set_can_focus(False)
         self.bp_dock_cli_btn.get_style_context().add_class("burp-mini-btn")
@@ -839,6 +1029,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         # Top (~58%): Spacious Master Table stack
         self.bp_table_stack = Gtk.Stack()
         self.bp_table_stack.set_transition_type(Gtk.StackTransitionType.NONE)
+        self.bp_table_stack.set_hhomogeneous(False)
         self.bp_slot_model = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         self.bp_slot_events = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         self.bp_slot_flips = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
@@ -854,6 +1045,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         left_sig = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
         self.bp_left_stack = Gtk.Stack()
         self.bp_left_stack.set_transition_type(Gtk.StackTransitionType.NONE)
+        self.bp_left_stack.set_hhomogeneous(False)
 
         bp_analyze = Gtk.Button(label="Analyze")
         bp_analyze.set_can_focus(False)
@@ -906,6 +1098,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         right_ctx = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
         self.bp_right_stack = Gtk.Stack()
         self.bp_right_stack.set_transition_type(Gtk.StackTransitionType.NONE)
+        self.bp_right_stack.set_hhomogeneous(False)
 
         self.bp_auto_toggle = Gtk.ToggleButton(label="Auto")
         self.bp_auto_toggle.set_active(True)
@@ -1012,7 +1205,29 @@ class CausticWindow(Gtk.ApplicationWindow):
             self.bp_tabs._tab_box.pack_start(btn, False, False, 0)
             self.bp_tabs.buttons[name] = btn
 
-        box.pack_start(hscroll(self.bp_tabs), False, False, 0)
+        # Hidden programmatic tab strip (options now live cleanly in the centered GEM Logo HeaderBar wings)
+        self._bp_tabs_scroll = hscroll(self.bp_tabs)
+        self._bp_tabs_scroll.set_no_show_all(True)
+        self._bp_tabs_scroll.set_visible(False)
+        box.pack_start(self._bp_tabs_scroll, False, False, 0)
+
+        # Quiet contextual bar shown ONLY when viewing a secondary page (Dashboard / Evals / Models / Repeater / Fuzzer)
+        self.bp_page_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.bp_page_bar.get_style_context().add_class("gem-bp-context-bar")
+        self.bp_page_bar.set_no_show_all(True)
+        self.bp_page_bar.set_visible(False)
+        self.bp_back_live_btn = Gtk.Button(label="\u2190 Live")
+        self.bp_back_live_btn.set_can_focus(False)
+        self.bp_back_live_btn.get_style_context().add_class("burp-mini-btn")
+        self.bp_back_live_btn.set_tooltip_text("Return to the primary Live trace workspace")
+        self.bp_back_live_btn.connect("clicked", lambda *_: self.bp_tabs.set_active("live"))
+        self.bp_page_title_lbl = Gtk.Label(label="", xalign=0)
+        self.bp_page_title_lbl.get_style_context().add_class("gem-bp-context-title")
+        self.bp_page_bar.pack_start(self.bp_back_live_btn, False, False, 0)
+        self.bp_page_bar.pack_start(self.bp_page_title_lbl, False, False, 0)
+        box.pack_start(self.bp_page_bar, False, False, 0)
+
+        self.bp_stack.connect("notify::visible-child-name", self._sync_bp_page_chrome)
         box.pack_start(self.bp_stack, True, True, 0)
 
         status_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
@@ -1063,13 +1278,16 @@ class CausticWindow(Gtk.ApplicationWindow):
 
     def _on_bp_intercept_toggled(self, btn: Gtk.ToggleButton) -> None:
         on = bool(btn.get_active())
-        btn.set_label("Intercept: ON" if on else "Intercept: OFF")
+        btn.set_label("Intercept: ON" if on else "Intercept")
         sc = btn.get_style_context()
         if on:
             sc.add_class("burp-verdict-warn")
+            if getattr(self, "_pages_in_bp", False) and (self.bp_stack.get_visible_child_name() or "live") != "live":
+                self.bp_tabs.set_active("live")
         else:
             sc.remove_class("burp-verdict-warn")
-        self.bp_intercept_drawer["set_enabled"](on)
+        if hasattr(self, "bp_intercept_drawer"):
+            self.bp_intercept_drawer["set_enabled"](on)
 
     def on_bp_browser_clicked(self) -> Any:
         """Option A Dual-Mode Browser: open Live Brave Pilot drawer when :8781 relay is up, else isolated sandbox."""
@@ -1839,6 +2057,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             self.bp_tabs.attach_page(name, title, widget)
         self._pages_in_bp = True
         self.bp_tabs.set_active(cur)
+        self._sync_bp_page_chrome()
         self._refresh_bp_desire_chips()
         self._set_bp_chip(getattr(self, "_bp_chip_filter", "by_model"))
         show_f = bool(self.bp_filter_toggle.get_active())
@@ -2109,7 +2328,6 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.panel_order = want
         self._logo_order = want
         self._update_logo()
-        self.logo_shuffle_btn.set_tooltip_text("3-Column: " + " | ".join(PANEL_LABEL[k] for k in want) + " (click to switch to CLI | BP)")
         if persist:
             self.prefs["panel_order"] = list(want)
             self.prefs["layout"] = "3col"
@@ -2147,17 +2365,15 @@ class CausticWindow(Gtk.ApplicationWindow):
                 self.pane_a.pack1(self.center_console, True, True)
                 self.pane_a.pack2(self.bp_panel, True, True)
                 self.pane_a.set_position(int(total * 0.44))
-                self._logo_order = ("black", "blue", "pink")
-                self.logo_shuffle_btn.set_tooltip_text("Layout: CLI | BP (click to cycle BP | CLI -> 3-Column)")
             else:
                 self.pane_a.pack1(self.bp_panel, True, True)
                 self.pane_a.pack2(self.center_console, True, True)
                 self.pane_a.set_position(int(total * 0.56))
-                self._logo_order = ("blue", "pink", "black")
-                self.logo_shuffle_btn.set_tooltip_text("Layout: BP | CLI (click to cycle 3-Column -> CLI | BP)")
+            self._logo_order = ("blue", "black", "pink")
             self._update_logo()
             self.center_console.show_all()
             self.bp_panel.show_all()
+            self._sync_bp_page_chrome()
             self._refresh_bp_desire_chips()
             show_f = bool(self.bp_filter_toggle.get_active())
             self.blue_filter_bar.set_no_show_all(not show_f)
@@ -2167,7 +2383,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             h_alloc = self.get_allocated_height()
             h_total = h_alloc if h_alloc > 500 else 860
             self.bp_main_vpaned.set_position(int(h_total * 0.50))
-            self.bp_bottom_hpaned.set_position(int(total * 0.28))
+            self.bp_bottom_hpaned.set_position(int(total * 0.24))
             self.chart_box.set_visible(True)
             self.chart_mode.set_visible(True)
             self.optics.set_visible(True)
@@ -5958,7 +6174,12 @@ def run_self_test() -> int:
         checks[name] = any(b != 0 for b in bytes(surf.get_data())[:200000])
     checks["three_columns"] = all(w.get_allocated_width() > 10 for w in (win.left_blue, win.center_console, win.right_pink))
     checks["default_width_le_1550"] = win.get_allocated_width() <= 1550
-    checks["no_header_title_or_badge"] = win.header.get_subtitle() is None and win.header.get_custom_title() is win.logo_shuffle_btn and not hasattr(win, "truth_badge")
+    checks["no_header_title_or_badge"] = (
+        win.header.get_subtitle() is None
+        and win.header.get_custom_title() is win.header_center_box
+        and not win.is_logo_drawer_open()
+        and not hasattr(win, "truth_badge")
+    )
     win.resize(960, 640)
     pump(timeout=0.5, until=lambda: False)
     checks["shrinks_to_960x640"] = all(w.get_allocated_width() > 10 for w in (win.left_blue, win.center_console, win.right_pink)) and win.get_allocated_width() <= 1020
@@ -6009,7 +6230,7 @@ def run_self_test() -> int:
         and any(e.get("phase") == "FRONTIER_TOOL_TAINT" for e in win.events)
         and any(e.get("phase") == "WHITEBOX_LAYER" for e in win.events)
     )
-    checks["header_clean_zero_left_buttons"] = [w for w in win.header.get_children() if w is not win.logo_shuffle_btn] == []
+    checks["header_clean_zero_left_buttons"] = [w for w in win.header.get_children() if w is not win.header_center_box] == []
     checks["zero_noop_dead_buttons"] = not hasattr(win, "_noop")
     win.terminal_pane.new_tab("shell")
     t_two = win.terminal_pane.tab_count() == 2

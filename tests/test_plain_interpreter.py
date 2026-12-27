@@ -325,8 +325,9 @@ class TestDualLayerGtkInspector(unittest.TestCase):
         win = CausticWindow(CausticSession(session_dir=tmp / "s"), demo_delay_s=0.0, cwd=str(tmp))
         try:
             win.show_all()
-            # HeaderBar must stay 100% untouched
-            self.assertEqual([w for w in win.header.get_children() if w is not win.logo_shuffle_btn], [])
+            # HeaderBar must stay clean (centered GEM logo drawer box, wings collapsed by default)
+            self.assertEqual([w for w in win.header.get_children() if w is not win.header_center_box], [])
+            self.assertFalse(win.is_logo_drawer_open())
             self.assertTrue(win.pink_plain_toggle.get_active())
             self.assertTrue(win.blue_plain_toggle.get_active())
 

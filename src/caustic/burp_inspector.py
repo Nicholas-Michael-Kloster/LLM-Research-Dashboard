@@ -496,9 +496,9 @@ treeview.baobab-tree:focus {
     min-width: 0;
 }
 headerbar.gem-slim-header {
-    min-height: 28px;
-    padding-top: 0;
-    padding-bottom: 0;
+    min-height: 34px;
+    padding-top: 2px;
+    padding-bottom: 2px;
 }
 headerbar.gem-slim-header button.titlebutton {
     min-height: 20px;
@@ -508,10 +508,70 @@ headerbar.gem-slim-header button.titlebutton {
     margin-bottom: 2px;
 }
 headerbar.gem-slim-header .logo-shuffle-btn {
-    padding: 0 8px;
+    padding: 2px 10px;
     margin-top: 0;
     margin-bottom: 0;
-    min-height: 20px;
+    min-height: 24px;
+    border-radius: 6px;
+    border: 1px solid transparent;
+}
+headerbar.gem-slim-header .logo-shuffle-btn:hover {
+    background: alpha(@theme_fg_color, 0.08);
+    border-color: alpha(@theme_fg_color, 0.16);
+}
+headerbar.gem-slim-header .logo-shuffle-btn.gem-logo-drawer-open,
+headerbar.gem-slim-header .logo-shuffle-btn:checked {
+    background: alpha(@theme_fg_color, 0.12);
+    border-color: alpha(@theme_fg_color, 0.24);
+}
+headerbar.gem-slim-header .gem-hdr-wing-btn {
+    padding: 1px 9px;
+    min-height: 24px;
+    min-width: 0;
+    border-radius: 6px;
+    margin-top: 0;
+    margin-bottom: 0;
+}
+headerbar.gem-slim-header .gem-hdr-wing-blue {
+    border: 1px solid alpha(#3b82f6, 0.36);
+    background: alpha(#3b82f6, 0.10);
+}
+headerbar.gem-slim-header .gem-hdr-wing-blue:hover {
+    border-color: alpha(#3b82f6, 0.60);
+    background: alpha(#3b82f6, 0.20);
+}
+headerbar.gem-slim-header .gem-hdr-wing-blue.gem-hdr-wing-active,
+headerbar.gem-slim-header .gem-hdr-wing-blue:checked {
+    border-color: #3b82f6;
+    background: alpha(#3b82f6, 0.26);
+    font-weight: 600;
+}
+headerbar.gem-slim-header .gem-hdr-wing-pink {
+    border: 1px solid alpha(#ec4899, 0.36);
+    background: alpha(#ec4899, 0.10);
+}
+headerbar.gem-slim-header .gem-hdr-wing-pink:hover {
+    border-color: alpha(#ec4899, 0.60);
+    background: alpha(#ec4899, 0.20);
+}
+headerbar.gem-slim-header .gem-hdr-wing-pink.gem-hdr-wing-active,
+headerbar.gem-slim-header .gem-hdr-wing-pink:checked {
+    border-color: #ec4899;
+    background: alpha(#ec4899, 0.26);
+    font-weight: 600;
+}
+.gem-bp-context-bar {
+    padding: 2px 0 4px 0;
+    border-bottom: 1px solid alpha(@theme_fg_color, 0.10);
+}
+.gem-bp-context-title {
+    font-weight: 600;
+}
+.gem-bp-context-title-blue {
+    color: #3b82f6;
+}
+.gem-bp-context-title-pink {
+    color: #ec4899;
 }
 """
 

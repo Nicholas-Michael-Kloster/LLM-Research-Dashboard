@@ -172,12 +172,43 @@ GEM_COMPONENT_GLOSSARY: dict[str, dict[str, str]] = {
         "source": "src/caustic/gtk_app.py (toggle_detach_terminal)",
     },
     "logo_shuffle_btn": {
-        "title": "Workspace Layout Switcher",
+        "title": "GEM Logo Tool Drawer",
         "summary": (
-            "Cycles GEM Workbench between CLI | Workbench, Workbench | CLI, and 3-Column Ultrawide "
-            "layouts (Blue Traces | Black CLI | Pink Live Probes)."
+            "Clicking the centered Blue | Black | Pink GEM logo expands symmetric Blue options on the left "
+            "(Browser, Intercept, Evaluate, Dashboard) and Pink options on the right (Evals, Models, "
+            "Repeater, Fuzzer) directly into the empty HeaderBar space without flipping panels."
         ),
-        "source": "src/caustic/gtk_app.py (cycle_workspace_layout)",
+        "source": "src/caustic/gtk_app.py (toggle_logo_drawer)",
+    },
+    "hdr_dashboard_btn": {
+        "title": "Session Dashboard (Blue Wing)",
+        "summary": "Opens the Session Dashboard with model scorecards, Baobab Sunburst hierarchy, and Discordance Matrix.",
+        "source": "src/caustic/gtk_app.py (_activate_header_page)",
+    },
+    "hdr_evals_btn": {
+        "title": "Evals & Calibration (Pink Wing)",
+        "summary": "Opens Evaluations & Calibration, Runtime Safety & Auditing, and Inference Gateway tools.",
+        "source": "src/caustic/gtk_app.py (_activate_header_page)",
+    },
+    "hdr_models_btn": {
+        "title": "Models Rack (Pink Wing)",
+        "summary": "Opens the Models Rack to inspect, configure, and pull local Ollama or HuggingFace models.",
+        "source": "src/caustic/gtk_app.py (_activate_header_page)",
+    },
+    "hdr_repeater_btn": {
+        "title": "Repeater (Pink Wing)",
+        "summary": "Opens the live prompt/model/threshold Repeater to modify and replay captured probes.",
+        "source": "src/caustic/gtk_app.py (_activate_header_page)",
+    },
+    "hdr_fuzzer_btn": {
+        "title": "Fuzzer & Active Scanner (Pink Wing)",
+        "summary": "Opens NVIDIA garak probes, Seismograph checks, and 4-layer supply-chain vetting.",
+        "source": "src/caustic/gtk_app.py (_activate_header_page)",
+    },
+    "bp_back_live_btn": {
+        "title": "Return to Live Workspace",
+        "summary": "Returns immediately from a secondary view back to the primary Live trace table and inspectors.",
+        "source": "src/caustic/gtk_app.py (_build_bp_panel)",
     },
     "bp_chip_all": {
         "title": "All Events Slice",

@@ -138,9 +138,10 @@ class TestCherryTreeIconsAndGUIBurst(unittest.TestCase):
         win = CausticWindow(CausticSession(session_dir=tmp / "s"), demo_delay_s=0.0, cwd=str(tmp))
         try:
             win.show_all()
-            # HeaderBar has zero weird top-left buttons (only centered 3-bar shuffle icon)
-            self.assertEqual([w for w in win.header.get_children() if w is not win.logo_shuffle_btn], [])
-            self.assertIs(win.header.get_custom_title(), win.logo_shuffle_btn)
+            # HeaderBar has zero weird top-left buttons (only centered GEM logo drawer box, wings collapsed by default)
+            self.assertEqual([w for w in win.header.get_children() if w is not win.header_center_box], [])
+            self.assertIs(win.header.get_custom_title(), win.header_center_box)
+            self.assertFalse(win.is_logo_drawer_open())
             # Dead Flag / Mark Verified buttons are completely gone; Pin & Copy JSON exist
             blue_labels = set(all_label_texts(win.left_blue))
             self.assertNotIn("Flag", blue_labels)

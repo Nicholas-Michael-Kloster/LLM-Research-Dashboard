@@ -108,9 +108,47 @@ class TestBurpGtkWindow(unittest.TestCase):
         win = CausticWindow(CausticSession(session_dir=tmp / "s"), demo_delay_s=0.0, cwd=str(tmp))
         try:
             win.show_all()
-            # HeaderBar must remain 100% untouched (centered logo shuffle button only)
-            self.assertEqual([w for w in win.header.get_children() if w is not win.logo_shuffle_btn], [])
-            self.assertIs(win.header.get_custom_title(), win.logo_shuffle_btn)
+            # HeaderBar stays clean by default: centered GEM logo box only, Left Blue + Right Pink wings collapsed
+            self.assertEqual([w for w in win.header.get_children() if w is not win.header_center_box], [])
+            self.assertIs(win.header.get_custom_title(), win.header_center_box)
+            self.assertFalse(win.is_logo_drawer_open())
+            self.assertFalse(win._bp_tabs_scroll.get_visible())
+            self.assertFalse(win.bp_page_bar.get_visible())
+
+            # Excessive buttons live in the GEM logo wings, NOT cluttering the Live chip bar
+            chip_children = set(win._bp_chip_bar.get_children())
+            for moved in (win.bp_browser_btn, win.bp_intercept_toggle, win.bp_evaluate_btn):
+                self.assertNotIn(moved, chip_children)
+                self.assertIs(moved.get_parent(), win.gem_blue_wing)
+            self.assertEqual(
+                [b.get_label() for b in win.gem_blue_wing.get_children()],
+                ["Browser", "Intercept", "Evaluate", "Dashboard"],
+            )
+            self.assertEqual(
+                [b.get_label() for b in win.gem_pink_wing.get_children()],
+                ["Evals", "Models", "Repeater", "Fuzzer"],
+            )
+
+            # Clicking the centered GEM logo expands Blue (left) & Pink (right) wings WITHOUT flipping panels
+            win.logo_shuffle_btn.clicked()
+            self.assertTrue(win.is_logo_drawer_open())
+            self.assertEqual(win.layout_mode, "bp_right")
+            win.hdr_evals_btn.clicked()
+            self.assertEqual(win.bp_stack.get_visible_child_name(), "research")
+            self.assertTrue(win.bp_page_bar.get_visible())
+            self.assertEqual(win.bp_page_title_lbl.get_text(), "Evals")
+            win.hdr_evals_btn.clicked()
+            self.assertEqual(win.bp_stack.get_visible_child_name(), "live")
+            self.assertFalse(win.bp_page_bar.get_visible())
+            win.hdr_dashboard_btn.clicked()
+            self.assertEqual(win.bp_stack.get_visible_child_name(), "dashboard")
+            self.assertTrue(win.bp_page_bar.get_visible())
+            win.bp_back_live_btn.clicked()
+            self.assertEqual(win.bp_stack.get_visible_child_name(), "live")
+            self.assertFalse(win.bp_page_bar.get_visible())
+            win.logo_shuffle_btn.clicked()
+            self.assertFalse(win.is_logo_drawer_open())
+            self.assertEqual(win.layout_mode, "bp_right")
 
             # Default layout is CLI Left | Burp-Style Desire-Path Right (Live | Dashboard | Repeater | Fuzzer | Evals | Models) + preserved 3-column tab stacks
             self.assertEqual(win.layout_mode, "bp_right")
