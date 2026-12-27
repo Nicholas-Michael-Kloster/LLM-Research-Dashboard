@@ -203,6 +203,12 @@ def test_vga_and_register_decoders_and_key_sequences() -> None:
     lines = decode_vga_text_words(hmp)
     assert lines[0] == "A>SYSTAT"
 
+    # Encode Row-24 IBM MDA IO_STATLINE at 0xB0F00 (offset 1920 words)
+    mda_words = ["0x0720"] * 1920 + [f"0x70{ord(c):02x}" for c in "Console=0 TMP"]
+    hmp_mda = "00000000000b0000: " + " ".join(mda_words) + "\n"
+    mda_lines = decode_vga_text_words(hmp_mda)
+    assert mda_lines[24] == "Console=0 TMP"
+
     regs = "EAX=00000000 EIP=00007c00 EFL=00000246 CS =0000 CR0=00000010 CR2=00000000"
     parsed = parse_cpu_mode_from_registers(regs)
     assert parsed["real_mode_16bit_active"] is True

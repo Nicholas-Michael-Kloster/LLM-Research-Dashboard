@@ -2643,10 +2643,22 @@ def build_parser() -> argparse.ArgumentParser:
     kv = sub.add_parser("kvm-cpm", help="Probe Intel VT-x Unrestricted Guest or run ephemeral real-mode/protected-mode boot proof.")
     kv.add_argument("--boot", default=None, help="Optional .IMD, .ZIP::member.IMD, or raw 1.44MB floppy image path")
     kv.add_argument("--variant", choices=["cdos386", "flexos386", "flexos286"], default=None, help="Optional archival DRI KVM proof variant")
+    kv.add_argument("--cleanroom-mda", action="store_true", help="Run zero-proprietary Core-0 KVM IBM MDA 0xB0000 + Row-24 IO_STATLINE proof")
+    kv.add_argument("--ccpm20-build-proof", action="store_true", help="Run 3-stage Concurrent CP/M-86 2.0 8-inch SSSD -> ephemeral 160 KiB PC Core-0 KVM proof")
+    kv.add_argument("--archive-dir", default=None, help="Optional path to Concurrent_CPM-86_2.0_8inch_SSSD archive")
     kv.add_argument("--wait", type=float, default=3.0, help="Boot wait seconds (default 3.0)")
     kv.add_argument("--tcg", action="store_true", help="Use TCG diagnostic fallback instead of KVM")
     kv.add_argument("--print-provision-cmd", action="store_true", help="Print the opt-in Willow Cove resctrl + 16x2 MiB hugepages command")
     kv.add_argument("--json", action="store_true")
+
+    c20 = sub.add_parser("ccpm20-audit", help="Read-only forensic audit of the 3-disk Concurrent CP/M-86 2.0 8-inch SSSD archive.")
+    c20.add_argument("--archive-dir", default=None, help="Optional path to Concurrent_CPM-86_2.0_8inch_SSSD directory")
+    c20.add_argument("--json", action="store_true")
+
+    xc = sub.add_parser("xios-check", help="Run Concurrent CP/M-86 2.0 XIOS zero-heap C99 vs Python lockstep verifier.")
+    xc.add_argument("--seed", type=int, default=1983)
+    xc.add_argument("--ops", type=int, default=250)
+    xc.add_argument("--json", action="store_true")
 
     rb = sub.add_parser("repro-bicameral", help="Run or verify the bit-for-bit Bicameral OS reproducibility bundle.")
     rb.add_argument("--profile", choices=["ci", "full-lora"], default="ci")
@@ -2660,6 +2672,16 @@ def build_parser() -> argparse.ArgumentParser:
     rb.add_argument("--ccpm31-variant", choices=["enclave-m3", "ccpm10", "cdos32"], default="enclave-m3")
     rb.add_argument("--ccpm31-lockstep", action="store_true", help="Run 1000-op C99 vs Python Concurrent CP/M 3.1 + Windows lockstep audit")
     rb.add_argument("--json", action="store_true")
+
+    fl = sub.add_parser("flexos-lab", help="Run FlexOS Pillars 11-12 C99 lockstep, archive catalog, Core-0 KVM shell lab, or SASID386 COM0 lab.")
+    fl.add_argument("--mode", choices=["lockstep", "shell", "sasid", "catalog"], default="lockstep")
+    fl.add_argument("--variant", default=None, help="Optional variant (flexos386/flexos286 for shell; 386sbk5/386dbg for sasid)")
+    fl.add_argument("--seed", type=int, default=20261227)
+    fl.add_argument("--ops", type=int, default=1000)
+    fl.add_argument("--png", default=None, help="Optional PNG screendump output path for shell/sasid KVM labs")
+    fl.add_argument("--out", default=None, help="Optional JSON output path for catalog mode")
+    fl.add_argument("--tcg", action="store_true", help="Use TCG fallback instead of KVM")
+    fl.add_argument("--json", action="store_true")
 
     us = sub.add_parser("usb-stage", help="Inspect, non-destructively stage, or verify a portable Ubuntu+Zoe+GEM USB appliance.")
     us.add_argument("--inspect", nargs="?", const="", default=None, help="Read-only USB scan and optional mountpoint inspection")
@@ -3016,12 +3038,51 @@ def cmd_kvm_cpm(args: argparse.Namespace) -> int:
             boot_wait_s=max(float(args.wait), 4.5),
             allow_tcg=bool(args.tcg),
         )
+    elif getattr(args, "cleanroom_mda", False):
+        from .ccpm_kvm_harness import run_cleanroom_mda_boot_proof
+
+        res = run_cleanroom_mda_boot_proof(
+            boot_wait_s=min(float(args.wait), 2.5),
+            allow_tcg=True if args.tcg else None,
+        )
+    elif getattr(args, "ccpm20_build_proof", False):
+        from .ccpm_kvm_harness import run_ccpm20_8inch_build_and_boot_proof
+
+        res = run_ccpm20_8inch_build_and_boot_proof(
+            archive_dir=getattr(args, "archive_dir", None),
+            boot_wait_s=min(float(args.wait), 2.5),
+            allow_tcg=True if args.tcg else None,
+        )
     elif not args.boot:
         res = probe_realmode_kvm_host()
     else:
         res = run_realmode_boot_proof(args.boot, boot_wait_s=args.wait, allow_tcg=args.tcg)
     print(json.dumps(res, indent=2) if args.json else f"ok={res.get('ok', res.get('realmode_kvm_ready'))}")
     return 0 if res.get("ok", res.get("realmode_kvm_ready", False)) else 1
+
+
+def cmd_ccpm20_audit(args: argparse.Namespace) -> int:
+    from .cpm86_8inch_archive import audit_ccpm20_8inch_distribution
+
+    res = audit_ccpm20_8inch_distribution(getattr(args, "archive_dir", None))
+    print(
+        json.dumps(res, indent=2)
+        if args.json
+        else f"ok={res.get('ok')} files={res.get('total_files')} sysdat_3072={res.get('sysdat_uniform_3072')}"
+    )
+    return 0 if res.get("ok") else 1
+
+
+def cmd_xios_check(args: argparse.Namespace) -> int:
+    from .ccpm20_xios import verify_ccpm20_xios_c99_lockstep
+
+    res = verify_ccpm20_xios_c99_lockstep(seed=int(args.seed), ops=int(args.ops))
+    print(
+        json.dumps(res, indent=2)
+        if args.json
+        else f"ok={res.get('ok')} ops={res.get('ops_executed')} mismatches={res.get('mismatch_count')}"
+    )
+    return 0 if res.get("ok") else 1
 
 
 def cmd_repro_bicameral(args: argparse.Namespace) -> int:
@@ -3079,6 +3140,50 @@ def cmd_repro_bicameral(args: argparse.Namespace) -> int:
         if args.json
         else f"ok={res['ok']} scientific_sha384={str(res.get('scientific_sha384') or '')[:24]}"
     )
+    return 0 if res.get("ok") else 1
+
+
+def cmd_flexos_lab(args: argparse.Namespace) -> int:
+    from pathlib import Path
+    from .flexos_kvm_lab import run_flexos_interactive_shell_lab, run_flexos_sasid_serial_lab
+    from .flexos_pillars_11_12 import verify_flexos_net_v86_c99_lockstep
+
+    mode = str(getattr(args, "mode", "lockstep"))
+    if mode == "lockstep":
+        res = verify_flexos_net_v86_c99_lockstep(ops=int(args.ops), seed=int(args.seed))
+    elif mode == "shell":
+        res = run_flexos_interactive_shell_lab(
+            variant=str(args.variant or "flexos386"),
+            allow_tcg=bool(args.tcg),
+            screendump_png=Path(args.png) if args.png else None,
+        )
+    elif mode == "sasid":
+        res = run_flexos_sasid_serial_lab(
+            variant=str(args.variant or "386sbk5"),
+            allow_tcg=bool(args.tcg),
+            screendump_png=Path(args.png) if args.png else None,
+        )
+    else:
+        import importlib.util
+
+        repo_root = Path(__file__).resolve().parents[2]
+        cat_script = repo_root / "tools" / "flexos_archive_catalog.py"
+        spec = importlib.util.spec_from_file_location("flexos_archive_catalog", cat_script)
+        assert spec is not None and spec.loader is not None
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        cat = mod.build_flexos_archive_catalog()
+        if args.out:
+            out_p = Path(args.out)
+            out_p.parent.mkdir(parents=True, exist_ok=True)
+            out_p.write_text(json.dumps(cat, indent=2) + "\n", encoding="utf-8")
+        res = {
+            "ok": bool(cat.get("source_invariance_ok")),
+            "summary": cat.get("summary"),
+            "receipt_sha384": cat.get("receipt_sha384"),
+        }
+
+    print(json.dumps(res, indent=2) if args.json else f"mode={mode} ok={res.get('ok')}")
     return 0 if res.get("ok") else 1
 
 
@@ -3511,7 +3616,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         "os-llm": cmd_os_llm,
         "silicon-pack": cmd_silicon_pack,
         "kvm-cpm": cmd_kvm_cpm,
+        "ccpm20-audit": cmd_ccpm20_audit,
+        "xios-check": cmd_xios_check,
         "repro-bicameral": cmd_repro_bicameral,
+        "flexos-lab": cmd_flexos_lab,
         "usb-stage": cmd_usb_stage,
         "ptq-audit": cmd_ptq_audit,
         "access-manager": cmd_access_manager,

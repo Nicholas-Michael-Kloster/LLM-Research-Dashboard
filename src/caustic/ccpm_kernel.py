@@ -560,6 +560,8 @@ class VirtualConsoleBlock:
     csm_filefull: bool = False
     csm_ctrlS: bool = False
     csm_ctrlO: bool = False
+    csm_ctrlP: bool = False
+    c_mimic: int = 0xFF
     waiting_input: bool = False
     # PIN 64B type-ahead queue & VOUT circular spool ring
     vinq: deque[str] = field(default_factory=lambda: deque(maxlen=64))
@@ -589,6 +591,8 @@ class VirtualConsoleBlock:
             "filefull": self.csm_filefull,
             "purging": self.csm_purging,
             "noswitch": self.csm_noswitch,
+            "ctrlP": self.csm_ctrlP,
+            "mimic": self.c_mimic,
             "wait_input": self.waiting_input,
             "vinq_len": len(self.vinq),
         }
@@ -728,6 +732,37 @@ class VirtualConsoleManager:
         vc.owner_pid = tmp_pid
         vc.waiting_input = False
         vc.csm_abort = False
+
+    def render_status_line(
+        self,
+        *,
+        open_vec: int = 0,
+        tod_hhmmss: str = "00:00:00",
+        special: str | None = None,
+        owner_name: str = "TMP",
+        printer_num: int = 0,
+    ) -> str:
+        """Render authentic 80-column Concurrent CP/M-86 2.0 Row-24 `IO_STATLINE`."""
+        if special is not None:
+            return str(special)[:80].ljust(80)
+        vc = self.consoles[self.foreground_vc]
+        buf = [" "] * 80
+
+        def put(pos: int, txt: str) -> None:
+            for idx, ch in enumerate(txt):
+                if pos + idx < 80:
+                    buf[pos + idx] = ch
+
+        put(0, f"Console={vc.vc_id}")
+        put(10, owner_name[:8])
+        put(20, f"Printer={printer_num % 10}")
+        if vc.csm_ctrlP and vc.c_mimic != 0xFF:
+            put(31, f"Mimic=L{vc.c_mimic % 10}")
+        put(41, "BUF" if vc.csm_buffered else "DYN")
+        drives = "".join(chr(ord("A") + d) for d in range(16) if (open_vec & (1 << d)))
+        put(46, f"Open:{drives}"[:22])
+        put(71, tod_hhmmss[:8])
+        return "".join(buf)
 
     def vframe_alter(
         self,
@@ -1808,6 +1843,36 @@ class SubmitSpoolSched:
                 profile_path.replace(old_p)
             tmp_p.replace(profile_path)
         return {"ok": True, "applied": True, "profile": merged, "sha384": self.genccpm_sha384}
+
+    def import_genccpm_in(
+        self,
+        text: str,
+        *,
+        profile_path: pathlib.Path | None = None,
+    ) -> dict[str, Any]:
+        """Parse authentic Concurrent CP/M-86 2.0 `GENCCPM.IN` directives and apply validated profile."""
+        from .ccpm20_xios import parse_genccpm_in
+
+        parsed = parse_genccpm_in(text)
+        candidate: dict[str, Any] = {}
+        sysp = parsed.get("sysparams") or {}
+        if "cmdlogging" in sysp:
+            candidate["dayfile_receipts"] = sysp["cmdlogging"].lower() == "on"
+        # Compute total memory KiB from MEMORY add=base,len,prio paragraphs if provided
+        total_paras = 0
+        for mop in parsed.get("memory") or []:
+            if mop.get("op") == "add":
+                parts = str(mop.get("value", "")).split(",")
+                if len(parts) >= 2:
+                    try:
+                        total_paras += int(parts[1], 16)
+                    except ValueError:
+                        pass
+        if total_paras >= 16384:
+            candidate["mem_total_kb"] = total_paras >> 6
+        res = self.validate_and_apply_genccpm(candidate, profile_path=profile_path)
+        res["genccpm_in"] = parsed
+        return res
 
 
 # ---------------------------------------------------------------------------

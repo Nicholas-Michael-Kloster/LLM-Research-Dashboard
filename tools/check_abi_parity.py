@@ -41,6 +41,44 @@ from caustic.draughts_allocator import (
     DRI_DRAUGHTS_SINGLE_CORNERS,
     DRI_DRAUGHTS_SQUARES,
 )
+from caustic.ccpm20_xios import (
+    DRI_CCB_CSM_BACKGROUND,
+    DRI_CCB_CSM_BUFFERED,
+    DRI_CCB_CSM_CTRLO,
+    DRI_CCB_CSM_CTRLP,
+    DRI_CCB_CSM_CTRLS,
+    DRI_CCB_CSM_NOSWITCH,
+    DRI_CCB_CSM_PURGING,
+    DRI_CCPM20_CMD_HDR_BYTES,
+    DRI_CCPM20_LDR_SEG,
+    DRI_CCPM20_MIN_MEM_KB,
+    DRI_ERR_CCPM_HDR_INVALID,
+    DRI_ERR_CCPM_MEM_LOW,
+    DRI_ERR_CCPM_SEG_OVERLAP,
+    DRI_ERR_DISK_RETRY_EXHAUSTED,
+    DRI_ERR_DMA_64K_SPAN_UNBOUND,
+    DRI_ERR_ISR_ILLEGAL_OS_CALL,
+    DRI_ERR_ISR_STACK_CANARY,
+    DRI_ERR_MDISK_ABSENT,
+    DRI_ERR_STATLINE_BUSY,
+    DRI_ERR_XIOS_ILL_FUNC,
+    DRI_XIOS20_DMA_PAGE_BYTES,
+    DRI_XIOS20_FLAG_BELL,
+    DRI_XIOS20_FLAG_FDC,
+    DRI_XIOS20_FLAG_KEY,
+    DRI_XIOS20_FLAG_MIN,
+    DRI_XIOS20_FLAG_SEC,
+    DRI_XIOS20_FLAG_TICK,
+    DRI_XIOS20_FUNC_COUNT,
+    DRI_XIOS20_IRQ_CANARY,
+    DRI_XIOS20_KB_BUF_LEN,
+    DRI_XIOS20_MAX_MDS,
+    DRI_XIOS20_MDISK_MAX_SEGS,
+    DRI_XIOS20_MDISK_SEG_KB,
+    DRI_XIOS20_SECTOR_BYTES,
+    DRI_XIOS20_STATLINE_COLS,
+    DRI_XIOS20_TICKS_PER_SEC,
+)
 from caustic.flexos_drivers import (
     DRI_DEFINE_MAX_DEPTH,
     DRI_ERR_ASR_CANNOT_WAIT,
@@ -126,6 +164,32 @@ from caustic.cdos_runtime import (
     DRI_V86_MAX_PAGES,
     DRI_V86_MAX_TASKS,
     DRI_V86_PAGE_BYTES,
+)
+from caustic.flexos_pillars_11_12 import (
+    DRI_ERR_NET_CONFAIL,
+    DRI_ERR_NET_LNAMESET,
+    DRI_ERR_NET_MOREDATA,
+    DRI_ERR_NET_NO_OIP,
+    DRI_ERR_NET_REQTMO,
+    DRI_ERR_SM_REMOTE_DENIED,
+    DRI_ERR_SUBDRV_PERMANENT,
+    DRI_ERR_V86_PRIV_TRAP,
+    DRI_ERR_V86_RANGE_FAULT,
+    DRI_ERR_WM_FULL,
+    DRI_NET_MAX_CONNS,
+    DRI_NET_MAX_DGRAM,
+    DRI_NET_MAX_SOCKETS,
+    DRI_NET_NAME_LEN,
+    DRI_NET_NOIP_MAX,
+    DRI_NET_OIP_BYTES,
+    DRI_SM_BUF_BYTES,
+    DRI_SM_MAX_REGIONS,
+    DRI_SUBDRV_MAX_SLOTS,
+    DRI_SUBDRV_REMOVABLE,
+    DRI_SUBDRV_UNINSTALL,
+    DRI_V86_DR_SLOTS,
+    DRI_V86_MAX_ADDR,
+    DRI_WM_MAX_WINDOWS,
 )
 
 
@@ -342,6 +406,96 @@ def run_abi_parity_audit() -> dict[str, Any]:
         if brochure_py_map.get(k) != expected:
             errors.append(f"PYTHON_BROCHURE_DRIFT:{k}: expected={expected} got={brochure_py_map.get(k)}")
 
+    # 4f. Verify FlexOS Pillars 11-12 (FlexNet NET:, sm:, Removable Subdrivers, 386 V86/DR0-7) parity
+    flexos11_12_py_map = {
+        "DRI_NET_MAX_CONNS": DRI_NET_MAX_CONNS,
+        "DRI_NET_NOIP_MAX": DRI_NET_NOIP_MAX,
+        "DRI_NET_OIP_BYTES": DRI_NET_OIP_BYTES,
+        "DRI_NET_MAX_DGRAM": DRI_NET_MAX_DGRAM,
+        "DRI_NET_MAX_SOCKETS": DRI_NET_MAX_SOCKETS,
+        "DRI_NET_NAME_LEN": DRI_NET_NAME_LEN,
+        "DRI_SM_MAX_REGIONS": DRI_SM_MAX_REGIONS,
+        "DRI_SM_BUF_BYTES": DRI_SM_BUF_BYTES,
+        "DRI_SUBDRV_MAX_SLOTS": DRI_SUBDRV_MAX_SLOTS,
+        "DRI_SUBDRV_REMOVABLE": DRI_SUBDRV_REMOVABLE,
+        "DRI_SUBDRV_UNINSTALL": DRI_SUBDRV_UNINSTALL,
+        "DRI_WM_MAX_WINDOWS": DRI_WM_MAX_WINDOWS,
+        "DRI_V86_MAX_ADDR": DRI_V86_MAX_ADDR,
+        "DRI_V86_DR_SLOTS": DRI_V86_DR_SLOTS,
+        "DRI_ERR_SM_REMOTE_DENIED": DRI_ERR_SM_REMOTE_DENIED,
+        "DRI_ERR_NET_LNAMESET": DRI_ERR_NET_LNAMESET,
+        "DRI_ERR_NET_NO_OIP": DRI_ERR_NET_NO_OIP,
+        "DRI_ERR_NET_CONFAIL": DRI_ERR_NET_CONFAIL,
+        "DRI_ERR_NET_MOREDATA": DRI_ERR_NET_MOREDATA,
+        "DRI_ERR_NET_REQTMO": DRI_ERR_NET_REQTMO,
+        "DRI_ERR_SUBDRV_PERMANENT": DRI_ERR_SUBDRV_PERMANENT,
+        "DRI_ERR_V86_PRIV_TRAP": DRI_ERR_V86_PRIV_TRAP,
+        "DRI_ERR_V86_RANGE_FAULT": DRI_ERR_V86_RANGE_FAULT,
+        "DRI_ERR_WM_FULL": DRI_ERR_WM_FULL,
+    }
+    for k, expected in schema.get("flexos_pillars_11_12_constants", {}).items():
+        raw_c = abi_defs.get(k)
+        if raw_c is None and abi_h_text:
+            m = re.search(rf"^\s*#define\s+{re.escape(k)}\s+\(([^)]+)\)", abi_h_text, re.MULTILINE)
+            if m:
+                tok = m.group(1).strip().rstrip("uUL")
+                raw_c = int(tok, 16) if tok.lower().startswith("0x") else int(tok)
+        if raw_c != expected:
+            errors.append(f"C99_FLEXOS11_12_ABI_DRIFT:{k}: expected={expected} got={raw_c}")
+        if flexos11_12_py_map.get(k) != expected:
+            errors.append(f"PYTHON_FLEXOS11_12_DRIFT:{k}: expected={expected} got={flexos11_12_py_map.get(k)}")
+
+    # 4f. Verify Concurrent CP/M-86 2.0 (8-inch SSSD OEM Kit) XIOS constants parity
+    ccpm20_py_map = {
+        "DRI_XIOS20_FUNC_COUNT": DRI_XIOS20_FUNC_COUNT,
+        "DRI_XIOS20_FLAG_TICK": DRI_XIOS20_FLAG_TICK,
+        "DRI_XIOS20_FLAG_SEC": DRI_XIOS20_FLAG_SEC,
+        "DRI_XIOS20_FLAG_MIN": DRI_XIOS20_FLAG_MIN,
+        "DRI_XIOS20_FLAG_FDC": DRI_XIOS20_FLAG_FDC,
+        "DRI_XIOS20_FLAG_KEY": DRI_XIOS20_FLAG_KEY,
+        "DRI_XIOS20_FLAG_BELL": DRI_XIOS20_FLAG_BELL,
+        "DRI_XIOS20_TICKS_PER_SEC": DRI_XIOS20_TICKS_PER_SEC,
+        "DRI_XIOS20_KB_BUF_LEN": DRI_XIOS20_KB_BUF_LEN,
+        "DRI_XIOS20_IRQ_CANARY": DRI_XIOS20_IRQ_CANARY,
+        "DRI_XIOS20_DMA_PAGE_BYTES": DRI_XIOS20_DMA_PAGE_BYTES,
+        "DRI_XIOS20_SECTOR_BYTES": DRI_XIOS20_SECTOR_BYTES,
+        "DRI_XIOS20_MDISK_SEG_KB": DRI_XIOS20_MDISK_SEG_KB,
+        "DRI_XIOS20_MDISK_MAX_SEGS": DRI_XIOS20_MDISK_MAX_SEGS,
+        "DRI_XIOS20_MAX_MDS": DRI_XIOS20_MAX_MDS,
+        "DRI_XIOS20_STATLINE_COLS": DRI_XIOS20_STATLINE_COLS,
+        "DRI_CCPM20_MIN_MEM_KB": DRI_CCPM20_MIN_MEM_KB,
+        "DRI_CCPM20_LDR_SEG": DRI_CCPM20_LDR_SEG,
+        "DRI_CCPM20_CMD_HDR_BYTES": DRI_CCPM20_CMD_HDR_BYTES,
+        "DRI_CCB_CSM_BUFFERED": DRI_CCB_CSM_BUFFERED,
+        "DRI_CCB_CSM_BACKGROUND": DRI_CCB_CSM_BACKGROUND,
+        "DRI_CCB_CSM_PURGING": DRI_CCB_CSM_PURGING,
+        "DRI_CCB_CSM_NOSWITCH": DRI_CCB_CSM_NOSWITCH,
+        "DRI_CCB_CSM_CTRLS": DRI_CCB_CSM_CTRLS,
+        "DRI_CCB_CSM_CTRLO": DRI_CCB_CSM_CTRLO,
+        "DRI_CCB_CSM_CTRLP": DRI_CCB_CSM_CTRLP,
+        "DRI_ERR_XIOS_ILL_FUNC": DRI_ERR_XIOS_ILL_FUNC,
+        "DRI_ERR_ISR_ILLEGAL_OS_CALL": DRI_ERR_ISR_ILLEGAL_OS_CALL,
+        "DRI_ERR_ISR_STACK_CANARY": DRI_ERR_ISR_STACK_CANARY,
+        "DRI_ERR_DMA_64K_SPAN_UNBOUND": DRI_ERR_DMA_64K_SPAN_UNBOUND,
+        "DRI_ERR_DISK_RETRY_EXHAUSTED": DRI_ERR_DISK_RETRY_EXHAUSTED,
+        "DRI_ERR_STATLINE_BUSY": DRI_ERR_STATLINE_BUSY,
+        "DRI_ERR_MDISK_ABSENT": DRI_ERR_MDISK_ABSENT,
+        "DRI_ERR_CCPM_HDR_INVALID": DRI_ERR_CCPM_HDR_INVALID,
+        "DRI_ERR_CCPM_MEM_LOW": DRI_ERR_CCPM_MEM_LOW,
+        "DRI_ERR_CCPM_SEG_OVERLAP": DRI_ERR_CCPM_SEG_OVERLAP,
+    }
+    for k, expected in schema.get("ccpm20_xios_constants", {}).items():
+        raw_c = abi_defs.get(k)
+        if raw_c is None and abi_h_text:
+            m = re.search(rf"^\s*#define\s+{re.escape(k)}\s+\(([^)]+)\)", abi_h_text, re.MULTILINE)
+            if m:
+                tok = m.group(1).strip().rstrip("uUL")
+                raw_c = int(tok, 16) if tok.lower().startswith("0x") else int(tok)
+        if raw_c != expected:
+            errors.append(f"C99_CCPM20_ABI_DRIFT:{k}: expected={expected} got={raw_c}")
+        if ccpm20_py_map.get(k) != expected:
+            errors.append(f"PYTHON_CCPM20_DRIFT:{k}: expected={expected} got={ccpm20_py_map.get(k)}")
+
     # 5. Verify byte-exact mirror with Zoe/edge_core/c when sibling repo exists
     zoe_c_dir = REPO_ROOT.parent / "Zoe" / "edge_core" / "c"
     zoe_checked = False
@@ -357,6 +511,9 @@ def run_abi_parity_audit() -> dict[str, Any]:
             "dri_flexos_async.h",
             "dri_flexos_async.c",
             "test_dri_flexos_async.c",
+            "dri_flexos_net_v86.h",
+            "dri_flexos_net_v86.c",
+            "test_dri_flexos_net_v86.c",
             "dri_ccpm31_xios.h",
             "dri_ccpm31_xios.c",
             "test_dri_ccpm31_xios.c",
@@ -369,6 +526,9 @@ def run_abi_parity_audit() -> dict[str, Any]:
             "dri_cdos_vmm.h",
             "dri_cdos_vmm.c",
             "test_dri_cdos_vmm.c",
+            "dri_ccpm20_xios.h",
+            "dri_ccpm20_xios.c",
+            "test_dri_ccpm20_xios.c",
         ):
             a = c99_dir / fname
             b = zoe_c_dir / fname
