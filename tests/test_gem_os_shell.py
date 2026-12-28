@@ -363,10 +363,53 @@ def test_gtk_blank_canvas_desktop_add_to_canvas_pin_to_bar_and_dedicated_full_pa
         # 7. Pin to Bar + Clear Canvas / Clear Pins cleanly restore pure defaults
         assert win.toggle_pin_shell_app("live", persist=True) is True
         assert [b.get_label() for b in win.gem_blue_wing.get_children()] == ["Live"]
+
+        # 8. Single-label icon discipline: zero double-explanation subtitle labels on Canvas, Show Apps, or Spatial Home
+        def _collect_labels(widget) -> list[str]:
+            out: list[str] = []
+            if isinstance(widget, Gtk.Label):
+                out.append(widget.get_text())
+            if hasattr(widget, "get_children"):
+                for ch in widget.get_children():
+                    out.extend(_collect_labels(ch))
+            elif hasattr(widget, "get_child") and widget.get_child() is not None:
+                out.extend(_collect_labels(widget.get_child()))
+            return out
+
+        for aid in ("settings:layout", "ptq_audit", "browser", "settings:dock", "settings", "graphs"):
+            if aid not in win.gem_canvas_view._tile_widgets:
+                win.toggle_canvas_shell_app(aid, persist=False)
+        win.gem_canvas_view.refresh()
+        assert len(win.gem_canvas_view._tile_widgets) >= 7
+        for aid, tile in win.gem_canvas_view._tile_widgets.items():
+            spec = GEM_APP_BY_ID[aid]
+            labels = _collect_labels(tile)
+            assert labels == [spec.label], f"Canvas icon {aid} should render 1 label, got {labels}"
+            tip = tile.get_tooltip_text() or ""
+            assert spec.description in tip
+            assert f"{spec.label} ({spec.label})" not in tip
+
+        win.toggle_show_apps(True)
+        assert win.is_show_apps_open() is True
+        assert len(win.show_apps_overlay._tile_widgets) >= 10
+        for aid, tile in win.show_apps_overlay._tile_widgets.items():
+            spec = GEM_APP_BY_ID[aid]
+            labels = _collect_labels(tile)
+            assert labels == [spec.label], f"Show Apps tile {aid} should render 1 label, got {labels}"
+            tip = tile.get_tooltip_text() or ""
+            assert spec.description in tip
+            assert f"{spec.label} ({spec.label})" not in tip
+        win.toggle_show_apps(False)
+
         win.reset_dock_pins(persist=True)
         win.clear_canvas_icons(persist=True)
         assert win.gem_blue_revealer.get_reveal_child() is False
         assert win.gem_canvas_view._stack.get_visible_child_name() == "empty"
+        assert len(win.gem_canvas_view._home_quick_widgets) >= 6
+        for aid, row_btn in win.gem_canvas_view._home_quick_widgets.items():
+            spec = GEM_APP_BY_ID[aid]
+            labels = _collect_labels(row_btn)
+            assert labels == [spec.label], f"Spatial Home row {aid} should render 1 label, got {labels}"
     finally:
         win.destroy()
         pump(until=lambda: False, timeout=0.05)

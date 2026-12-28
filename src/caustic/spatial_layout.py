@@ -249,7 +249,7 @@ APP_ROLE_CUES: dict[str, str] = {
     "comms": "Voice & Video",
     "tracking": "GEM Projector",
     "action:popout": "Detach CLI",
-    "settings:dock": "Canvas & Bar",
+    "settings:dock": "Dock & Icons",
     "settings:layout": "Split Panes",
     "settings:sessions": "WAL Ledger",
     "settings:models": "Endpoints",

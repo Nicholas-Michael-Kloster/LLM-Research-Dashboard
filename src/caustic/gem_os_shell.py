@@ -124,7 +124,7 @@ headerbar.gem-slim-header .gem-hdr-wing-slate:checked {
     background-image: none;
     box-shadow: none;
     min-width: 112px;
-    min-height: 108px;
+    min-height: 92px;
 }
 .gem-os-app-tile:hover {
     background: alpha(@theme_fg_color, 0.10);
@@ -285,10 +285,6 @@ headerbar.gem-slim-header .gem-hdr-wing-slate:checked {
 .gem-os-look-card-active {
     border-color: #3B82F6;
     background: alpha(#3B82F6, 0.16);
-}
-.gem-os-app-role {
-    font-size: 10.5px;
-    opacity: 0.60;
 }
 .gem-os-spatial-search-pill {
     border-radius: 999px;
@@ -1622,15 +1618,10 @@ class GemCanvasView:
                 img = Gtk.Image.new_from_surface(
                     render_app_icon_surface(spec.id, spec.accent, size=36, scale=scale, pack_id=pack_id, app_looks=app_looks)
                 )
-                txt_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
-                txt_box.set_valign(Gtk.Align.CENTER)
                 n_lbl = Gtk.Label(label=spec.label, xalign=0)
+                n_lbl.set_valign(Gtk.Align.CENTER)
+                n_lbl.set_ellipsize(Pango.EllipsizeMode.END)
                 n_lbl.get_style_context().add_class("gem-os-app-label")
-                r_lbl = Gtk.Label(label=role, xalign=0)
-                r_lbl.set_ellipsize(Pango.EllipsizeMode.END)
-                r_lbl.get_style_context().add_class("gem-os-app-role")
-                txt_box.pack_start(n_lbl, False, False, 0)
-                txt_box.pack_start(r_lbl, False, False, 0)
 
                 dot = Gtk.DrawingArea()
                 dot.set_size_request(8, 8)
@@ -1638,7 +1629,7 @@ class GemCanvasView:
                 dot.connect("draw", self._on_draw_running_dot, spec.id in open_apps)
 
                 row.pack_start(img, False, False, 0)
-                row.pack_start(txt_box, True, True, 0)
+                row.pack_start(n_lbl, True, True, 0)
                 row.pack_end(dot, False, False, 0)
                 btn.add(row)
                 btn.connect("clicked", lambda _b, k=spec.id: self._on_activate(k))
@@ -1667,12 +1658,13 @@ class GemCanvasView:
             if spec is None:
                 continue
             role = app_role_cue(spec.id, spec.description)
+            tip_head = f"{spec.label} ({role})" if (role and role.lower() != spec.label.lower()) else spec.label
             btn = Gtk.Button()
             btn.set_relief(Gtk.ReliefStyle.NONE)
             btn.set_can_focus(False)
             btn.get_style_context().add_class("gem-os-dock-btn")
-            btn.set_tooltip_text(f"{spec.label} ({role})")
-            self._set_a11y(btn, f"gem-dock:{spec.id}", f"Dock: {spec.label} ({role})")
+            btn.set_tooltip_text(tip_head)
+            self._set_a11y(btn, f"gem-dock:{spec.id}", f"Dock: {tip_head}")
 
             inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
             inner.set_halign(Gtk.Align.CENTER)
@@ -1851,11 +1843,12 @@ class GemCanvasView:
         for aid in icons:
             spec = GEM_APP_BY_ID[aid]
             role = app_role_cue(spec.id, spec.description)
+            tip_head = f"{spec.label} ({role})" if (role and role.lower() != spec.label.lower()) else spec.label
             btn = Gtk.Button()
             btn.set_relief(Gtk.ReliefStyle.NONE)
             btn.set_can_focus(False)
             btn.get_style_context().add_class("gem-os-app-tile")
-            btn.set_tooltip_text(f"{spec.label} ({role}): {spec.description}\n(Click to open · Right-click for options)")
+            btn.set_tooltip_text(f"{tip_head}: {spec.description}\n(Click to open · Right-click for options)")
             self._set_a11y(btn, f"gem-app:{spec.id}", f"{spec.label} ({app_spatial_zone(spec.id)}): {role}")
 
             inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
@@ -1869,18 +1862,12 @@ class GemCanvasView:
             lbl.set_max_width_chars(13)
             lbl.get_style_context().add_class("gem-os-app-label")
 
-            role_lbl = Gtk.Label(label=role)
-            role_lbl.set_ellipsize(Pango.EllipsizeMode.END)
-            role_lbl.set_max_width_chars(15)
-            role_lbl.get_style_context().add_class("gem-os-app-role")
-
             run_dot = Gtk.DrawingArea()
             run_dot.set_size_request(8, 6)
             run_dot.connect("draw", self._on_draw_running_dot, spec.id in open_apps)
 
             inner.pack_start(img, False, False, 0)
             inner.pack_start(lbl, False, False, 0)
-            inner.pack_start(role_lbl, False, False, 0)
             inner.pack_start(run_dot, False, False, 0)
             btn.add(inner)
             btn.connect("clicked", lambda _b, k=spec.id: self._on_activate(k))
@@ -2459,11 +2446,12 @@ class GemShowAppsOverlay:
         Gtk, _, _, Pango = _import_gtk()
         role = app_role_cue(spec.id, spec.description)
         zone_name = app_spatial_zone(spec.id)
+        tip_head = f"{spec.label} ({role})" if (role and role.lower() != spec.label.lower()) else spec.label
         btn = Gtk.Button()
         btn.set_relief(Gtk.ReliefStyle.NONE)
         btn.set_can_focus(False)
         btn.get_style_context().add_class("gem-os-app-tile")
-        btn.set_tooltip_text(f"{spec.label} ({role}): {spec.description}\n(Right-click to Add to Canvas, Pin to Bar, or change App Look)")
+        btn.set_tooltip_text(f"{tip_head}: {spec.description}\n(Right-click to Add to Canvas, Pin to Bar, or change App Look)")
         try:
             acc = btn.get_accessible()
             if acc is not None:
@@ -2491,18 +2479,12 @@ class GemShowAppsOverlay:
         lbl.set_max_width_chars(13)
         lbl.get_style_context().add_class("gem-os-app-label")
 
-        role_lbl = Gtk.Label(label=role)
-        role_lbl.set_ellipsize(Pango.EllipsizeMode.END)
-        role_lbl.set_max_width_chars(15)
-        role_lbl.get_style_context().add_class("gem-os-app-role")
-
         run_dot = Gtk.DrawingArea()
         run_dot.set_size_request(8, 6)
         run_dot.connect("draw", self._on_draw_running_dot, spec.id in open_apps)
 
         inner.pack_start(img, False, False, 0)
         inner.pack_start(lbl, False, False, 0)
-        inner.pack_start(role_lbl, False, False, 0)
         inner.pack_start(run_dot, False, False, 0)
         btn.add(inner)
         btn.connect("clicked", lambda _b, k=spec.id: self._launch(k))
