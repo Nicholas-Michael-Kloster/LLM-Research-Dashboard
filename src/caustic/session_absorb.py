@@ -384,6 +384,27 @@ def request_scene_graph(out_path: str | Path, *, data_dir: Path | None = None) -
     return {"ok": True, "action": "READ_SCENE_GRAPH", "out_path": str(out_path), "command_id": cmd["id"]}
 
 
+def request_ai_syscall(
+    syscall: str | int,
+    args: Mapping[str, Any] | None = None,
+    *,
+    pid: int = 1,
+    out_path: str | Path | None = None,
+    data_dir: Path | None = None,
+) -> dict[str, Any]:
+    """Send a capability-gated Kildall-FlexOS `AI_SYSCALL` command to the live GEM window."""
+    base = Path(data_dir) if data_dir is not None else get_data_dir()
+    payload: dict[str, Any] = {
+        "syscall": syscall,
+        "pid": int(pid),
+        "args": dict(args or {}),
+    }
+    if out_path is not None:
+        payload["out_path"] = str(out_path)
+    cmd = send_ipc_command("AI_SYSCALL", payload, data_dir=base)
+    return {"ok": True, "action": "AI_SYSCALL", "payload": payload, "command_id": cmd["id"]}
+
+
 def get_ipc_eof_offset(
     data_dir: Path | None = None,
     *,

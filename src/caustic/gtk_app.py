@@ -179,6 +179,7 @@ from .dri_sid_debugger import SID_DEBUG_CSS, GemSidDebugView  # noqa: E402
 from .dri_display_manager import DISPLAY_MANAGER_CSS  # noqa: E402
 from .gem_app_library import APP_LIBRARY_CSS, AppLibraryModel, GemAppLibraryView  # noqa: E402
 from .gem_rome_os_view import ROME_OS_CSS, GemRomeOsView  # noqa: E402
+from .ai_os_spine import GemAiOsSpine  # noqa: E402
 from .speedstart_bundle import SpeedStartBus  # noqa: E402
 from .gem_os_shell import (  # noqa: E402
     DEFAULT_CANVAS_ICONS,
@@ -1832,7 +1833,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             rome_os_state=rome_state,
             session_id=str(getattr(self.session, "session_id", "") or ""),
         )
-        # Layer 1 (Kildall CP/M · MP/M · FlexOS deterministic kernel snapshot)
+        # Layer 1 (Kildall CP/M · MP/M · FlexOS deterministic kernel & AI OS Spine snapshot)
         if hasattr(self, "bicameral_kernel"):
             try:
                 sysdat = self.bicameral_kernel.systat() if hasattr(self.bicameral_kernel, "systat") else {}
@@ -1844,6 +1845,11 @@ class CausticWindow(Gtk.ApplicationWindow):
                     "open_locks": len(sysdat.get("locks") or []),
                     "tick": int(sysdat.get("tick") or 0),
                 }
+            except Exception:
+                pass
+        if hasattr(self, "ai_os_spine"):
+            try:
+                sg["ai_os_spine"] = self.ai_os_spine.snapshot()
             except Exception:
                 pass
         return sg
@@ -2661,6 +2667,16 @@ class CausticWindow(Gtk.ApplicationWindow):
             on_state_changed=self._publish_spatial_scene_graph,
         )
         self._page_bp_rome_os = self.gem_rome_os_view.widget
+
+        # ---- AI-Native Kildall-FlexOS Unified OS Spine (RTM + FlexOS ASR/EVB/RWED/sm: + DRI FTS5) ----
+        self.ai_os_spine = GemAiOsSpine(
+            rtm_kernel=self.bicameral_kernel,
+            get_scene_graph=self.export_spatial_scene_graph,
+            get_app_by_id=lambda: GEM_APP_BY_ID,
+            on_open_app=self.activate_shell_app,
+            on_open_rome_workspace=lambda ws, sid: self.open_rome_os_workspace(ws, session_id=sid),
+            on_log_event=lambda ev: self.session.append(ev),
+        )
 
         # ---- Dedicated Full-Panel App: Two-Column Settings ----
         self.gem_settings_view = GemSettingsView(
@@ -5155,6 +5171,19 @@ class CausticWindow(Gtk.ApplicationWindow):
                 tmp_p.write_text(json.dumps(res, indent=2, ensure_ascii=True) + "\n", encoding="utf-8")
                 tmp_p.replace(out_p)
             return
+        if action == "AI_SYSCALL" and hasattr(self, "ai_os_spine"):
+            sc_name = payload.get("syscall")
+            sc_pid = int(payload.get("pid") or 1)
+            sc_args = payload.get("args") if isinstance(payload.get("args"), Mapping) else {}
+            sc_res = self.ai_os_spine.dispatch(sc_name, sc_args, pid=sc_pid)
+            out_raw = str(payload.get("out_path") or "").strip()
+            if out_raw:
+                out_p = Path(out_raw).expanduser()
+                out_p.parent.mkdir(parents=True, exist_ok=True)
+                tmp_p = out_p.with_suffix(out_p.suffix + ".tmp")
+                tmp_p.write_text(json.dumps(sc_res, indent=2, ensure_ascii=True) + "\n", encoding="utf-8")
+                tmp_p.replace(out_p)
+            return
         if action == "OPEN_TAB" and self.terminal_pane is not None:
             command = str(payload.get("command") or "").strip() or None
             agent_key = str(payload.get("agent_key") or "shell")
@@ -5341,7 +5370,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             tick_seconds=0.05,
         )
         batch_limit = int(ctrl["batch_limit"])
-        pause_pink = bool(ctrl["pause_pink_dom"])
+        pause_pink = bool(ctrl["pause_pink_dom"]) and len(self._pending_events) > 8
         processed = 0
         # Enforce a 12 ms per-tick GTK frame budget so large bursts stay silky smooth.
         budget_s = 0.012
