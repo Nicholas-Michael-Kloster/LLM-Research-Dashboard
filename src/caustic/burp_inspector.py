@@ -5,7 +5,7 @@ Provides:
   rounded progress pills with crisp centered percentage labels (0-gridline calm rows).
 - FlatTabStrip: flat 2px underline tab bar bound to a Gtk.Stack (zero chunky pills).
 - CollapsibleFilterBar: clean flat single-line filter strip with smooth Gtk.Revealer drawer.
-- AccordionInspector: dual-layer Inspector (Layer 1 Plain-English Summary above Layer 2 Ground Truth).
+- AccordionInspector: dual-layer Inspector (Layer 1 Diagnostic Summary above Layer 2 Immutable Record).
 - ComparerDiffTable: side-by-side multi-arm diff TreeView for any item_id.
 - BurpSummaryCards: Ubuntu Settings-style Session Overview, Model Scoreboard (with Baobab pills),
   and Past Sessions Archive cards.
@@ -253,18 +253,34 @@ treeview.baobab-tree:focus {
     padding: 10px 12px;
 }
 .ubuntu-guide-card-blue {
-    background: alpha(@theme_fg_color, 0.045);
+    background: alpha(@theme_fg_color, 0.032);
     border: 1px solid alpha(@theme_fg_color, 0.11);
-    border-top: 3px solid #3b82f6;
-    border-radius: 8px;
-    padding: 10px 12px;
+    border-left: 2px solid alpha(#60A5FA, 0.78);
+    border-radius: 12px;
+    padding: 14px 16px;
 }
 .ubuntu-guide-card-pink {
-    background: alpha(@theme_fg_color, 0.045);
+    background: alpha(@theme_fg_color, 0.032);
     border: 1px solid alpha(@theme_fg_color, 0.11);
-    border-top: 3px solid #ec4899;
-    border-radius: 8px;
-    padding: 10px 12px;
+    border-left: 2px solid alpha(#F472B6, 0.78);
+    border-radius: 12px;
+    padding: 14px 16px;
+}
+.gem-kpi-tile {
+    background: alpha(@theme_fg_color, 0.038);
+    border: 1px solid alpha(@theme_fg_color, 0.09);
+    border-radius: 9px;
+    padding: 8px 11px;
+}
+.gem-kpi-label {
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    opacity: 0.56;
+}
+.gem-kpi-value {
+    font-size: 13px;
+    font-weight: 600;
 }
 .ubuntu-app-card {
     background: alpha(@theme_fg_color, 0.045);
@@ -1529,14 +1545,14 @@ class BurpSummaryCards(Gtk.ScrolledWindow):
         super().__init__()
         self.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
         self.set_min_content_width(0)
-        outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
-        outer.set_border_width(6)
+        outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        outer.set_border_width(8)
         self.add(outer)
 
-        # Card 1: Session Overview & Integrity
-        c1 = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        # Card 1: Active Session 5-KPI Horizontal Metric Strip (zero vertical bloat)
+        c1 = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
         c1.get_style_context().add_class("ubuntu-guide-card-blue")
-        h1_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        h1_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         h1 = Gtk.Label(xalign=0)
         h1.set_markup("<b>Active Session</b>")
         h1.get_style_context().add_class("ubuntu-pref-heading")
@@ -1544,32 +1560,37 @@ class BurpSummaryCards(Gtk.ScrolledWindow):
         if on_evaluate_session is not None:
             self.evaluate_session_btn = Gtk.Button(label="Evaluate Session")
             self.evaluate_session_btn.set_can_focus(False)
+            self.evaluate_session_btn.get_style_context().add_class("burp-mini-btn")
             self.evaluate_session_btn.set_tooltip_text(
                 "Run deterministic 0-token diagnostic synthesis over this session's SHA-384 ledger"
             )
             self.evaluate_session_btn.connect("clicked", lambda *_: on_evaluate_session())
             h1_row.pack_end(self.evaluate_session_btn, False, False, 0)
         c1.pack_start(h1_row, False, False, 0)
-        self._meta_grid = Gtk.Grid(row_spacing=4, column_spacing=12)
+
+        self._meta_grid = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        self._meta_grid.set_homogeneous(True)
         self._meta_labels: dict[str, Gtk.Label] = {}
-        for r_i, (k, label) in enumerate((
-            ("session", "Session"),
-            ("events", "Events"),
-            ("chain", "SHA-384 Integrity"),
-            ("flips", "Discordant Items"),
-            ("last", "Latest Case"),
-        )):
+        for k, label in (
+            ("session", "SESSION"),
+            ("events", "EVENTS"),
+            ("chain", "SHA-384 INTEGRITY"),
+            ("flips", "DISCORDANT"),
+            ("last", "LATEST CASE"),
+        ):
+            tile = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
+            tile.get_style_context().add_class("gem-kpi-tile")
             kl = Gtk.Label(label=label, xalign=0)
-            kl.get_style_context().add_class("burp-kv-key")
-            kl.set_size_request(104, -1)
+            kl.get_style_context().add_class("gem-kpi-label")
             vl = Gtk.Label(label="-", xalign=0)
             vl.set_selectable(True)
             vl.set_ellipsize(Pango.EllipsizeMode.END)
-            vl.set_hexpand(True)
-            self._meta_grid.attach(kl, 0, r_i, 1, 1)
-            self._meta_grid.attach(vl, 1, r_i, 1, 1)
+            vl.get_style_context().add_class("gem-kpi-value")
+            tile.pack_start(kl, False, False, 0)
+            tile.pack_start(vl, False, False, 0)
+            self._meta_grid.pack_start(tile, True, True, 0)
             self._meta_labels[k] = vl
-        c1.pack_start(self._meta_grid, False, False, 2)
+        c1.pack_start(self._meta_grid, False, False, 0)
         outer.pack_start(c1, False, False, 0)
 
         # Card 2: Live Model Scoreboard (with Baobab Blue pills)
@@ -1603,15 +1624,16 @@ class BurpSummaryCards(Gtk.ScrolledWindow):
         arm_specs.append((c_arm, 0, "text"))
 
         for idx, (name, width, kind) in (
-            (1, ("N", 34, "int")),
-            (2, ("Accuracy", 84, "score")),
-            (3, ("Abstain", 46, "int")),
-            (4, ("A\u03c4", 44, "float")),
-            (5, ("\u03a64", 54, "float")),
+            (1, ("N", 52, "int")),
+            (2, ("Accuracy", 104, "score")),
+            (3, ("Abstain", 78, "int")),
+            (4, ("A\u03c4", 64, "float")),
+            (5, ("\u03a64", 72, "float")),
         ):
             rend = Gtk.CellRendererText()
             rend.set_property("ellipsize", Pango.EllipsizeMode.END)
-            rend.set_property("ypad", 6)
+            rend.set_property("ypad", 7)
+            rend.set_property("xpad", 8)
             rend.set_property("xalign", 1.0)
             col = Gtk.TreeViewColumn(name, rend, text=idx)
             col.set_alignment(1.0)
@@ -1660,6 +1682,22 @@ class BurpSummaryCards(Gtk.ScrolledWindow):
             b_att.connect("clicked", lambda *_: on_attach_selected())
         for btn in (b_ref, b_new, b_rep, b_att):
             btn.set_valign(Gtk.Align.CENTER)
+        for _w, _aname, _adesc in (
+            (getattr(self, "evaluate_session_btn", None), "gem-dashboard:evaluate", "Run 0-token session evaluation"),
+            (self.arm_tree, "gem-dashboard:arm-table", "Live per-model evaluation summary table"),
+            (b_ref, "gem-dashboard:refresh", "Refresh session archive list"),
+            (b_new, "gem-dashboard:new-session", "Start a new SHA-384 session"),
+            (b_rep, "gem-dashboard:replay", "Replay selected historical session snapshot"),
+            (b_att, "gem-dashboard:attach", "Attach live to selected session"),
+        ):
+            if _w is not None:
+                try:
+                    _acc = _w.get_accessible()
+                    if _acc is not None:
+                        _acc.set_name(_aname)
+                        _acc.set_description(_adesc)
+                except Exception:
+                    pass
         if on_attach_selected is not None:
             h3_row.pack_end(b_att, False, False, 0)
         h3_row.pack_end(b_rep, False, False, 0)
@@ -1694,12 +1732,13 @@ class BurpSummaryCards(Gtk.ScrolledWindow):
         self.sess_tree.append_column(sc_name)
 
         for col_idx, col_title, width in (
-            (3, "Size", 70),
-            (4, "Events", 86),
-            (5, "Modified", 64),
+            (3, "Size", 92),
+            (4, "Events", 118),
+            (5, "Modified", 110),
         ):
             rt = Gtk.CellRendererText()
-            rt.set_property("ypad", 6)
+            rt.set_property("ypad", 7)
+            rt.set_property("xpad", 8)
             rt.set_property("xalign", 1.0)
             rt.set_property("ellipsize", Pango.EllipsizeMode.END)
             col = Gtk.TreeViewColumn(col_title, rt, text=col_idx)
@@ -1712,6 +1751,13 @@ class BurpSummaryCards(Gtk.ScrolledWindow):
         ssc = Gtk.ScrolledWindow()
         ssc.set_min_content_height(190)
         ssc.add(self.sess_tree)
+        try:
+            _acc_s = self.sess_tree.get_accessible()
+            if _acc_s is not None:
+                _acc_s.set_name("gem-dashboard:session-archive")
+                _acc_s.set_description("Archived SHA-384 inference sessions")
+        except Exception:
+            pass
         c3.pack_start(ssc, True, True, 0)
         outer.pack_start(c3, True, True, 0)
 

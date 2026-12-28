@@ -103,6 +103,9 @@ headerbar.gem-slim-header .gem-hdr-wing-slate:checked {
     outline: none;
     font-size: 13px;
 }
+.gem-page-harmonized {
+    padding: 10px 12px;
+}
 .gem-os-search:hover {
     background: alpha(@theme_fg_color, 0.12);
     border-color: alpha(@theme_fg_color, 0.16);
@@ -279,35 +282,53 @@ headerbar.gem-slim-header .gem-hdr-wing-slate:checked {
     opacity: 0.60;
 }
 .gem-os-spatial-search-pill {
-    border-radius: 22px;
-    padding: 8px 18px;
-    min-height: 44px;
-    min-width: 340px;
-    border: 1px solid alpha(@theme_fg_color, 0.14);
-    background: alpha(@theme_fg_color, 0.05);
+    border-radius: 999px;
+    padding: 10px 20px;
+    min-height: 46px;
+    min-width: 560px;
+    border: 1px solid alpha(@theme_fg_color, 0.16);
+    background: alpha(@theme_fg_color, 0.055);
     background-image: none;
     box-shadow: none;
-    font-size: 13px;
+    font-size: 13.5px;
 }
 .gem-os-spatial-search-pill:hover {
-    background: alpha(@theme_fg_color, 0.09);
-    border-color: alpha(#60A5FA, 0.45);
+    background: alpha(@theme_fg_color, 0.095);
+    border-color: alpha(#60A5FA, 0.55);
+}
+.gem-os-masthead-title {
+    font-size: 20px;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+}
+.gem-os-masthead-sub {
+    font-size: 11.5px;
+    letter-spacing: 0.14em;
+    opacity: 0.58;
+}
+.gem-os-masthead-rule {
+    min-height: 1px;
+    min-width: 120px;
+    background: alpha(@theme_fg_color, 0.14);
 }
 .gem-os-shortcut-badge {
     font-size: 10.5px;
     font-weight: 600;
-    padding: 2px 7px;
+    padding: 3px 8px;
     border-radius: 6px;
     border: 1px solid alpha(@theme_fg_color, 0.16);
     background: alpha(@theme_fg_color, 0.06);
-    opacity: 0.72;
+    opacity: 0.78;
 }
 .gem-os-zone-card {
     border-radius: 14px;
-    padding: 14px 14px 12px 14px;
-    border: 1px solid alpha(@theme_fg_color, 0.10);
+    padding: 16px 16px 14px 16px;
+    border: 1px solid alpha(@theme_fg_color, 0.11);
     border-top-width: 2px;
-    background: alpha(@theme_fg_color, 0.03);
+    background: alpha(@theme_fg_color, 0.032);
+}
+.gem-os-zone-card:hover {
+    border-color: alpha(@theme_fg_color, 0.17);
 }
 .gem-os-intent-hint {
     font-family: monospace;
@@ -321,11 +342,19 @@ headerbar.gem-slim-header .gem-hdr-wing-slate:checked {
 .gem-bp-zone-pill {
     font-size: 10.5px;
     font-weight: 700;
-    padding: 2px 8px;
+    padding: 2px 9px;
     border-radius: 999px;
-    border: 1px solid alpha(@theme_fg_color, 0.16);
-    background: alpha(@theme_fg_color, 0.06);
+    border: 1px solid alpha(@theme_fg_color, 0.14);
+    background: alpha(@theme_fg_color, 0.055);
     opacity: 0.84;
+}
+.gem-bp-context-bar {
+    padding: 4px 6px 8px 6px;
+    border-bottom: 1px solid alpha(@theme_fg_color, 0.09);
+}
+.gem-bp-context-title {
+    font-size: 14px;
+    font-weight: 700;
 }
 .gem-os-spatial-proof {
     font-family: monospace;
@@ -333,27 +362,27 @@ headerbar.gem-slim-header .gem-hdr-wing-slate:checked {
     opacity: 0.88;
 }
 .gem-os-zone-blue {
-    border-top-color: alpha(#60A5FA, 0.78);
+    border-top-color: alpha(#60A5FA, 0.82);
 }
 .gem-os-zone-slate {
-    border-top-color: alpha(@theme_fg_color, 0.34);
+    border-top-color: alpha(@theme_fg_color, 0.36);
 }
 .gem-os-zone-pink {
-    border-top-color: alpha(#F472B6, 0.78);
+    border-top-color: alpha(#F472B6, 0.82);
 }
 .gem-os-zone-title {
     font-size: 11px;
     font-weight: 700;
-    letter-spacing: 0.08em;
-    opacity: 0.78;
+    letter-spacing: 0.11em;
+    opacity: 0.82;
 }
 .gem-os-zone-sub {
     font-size: 11px;
-    opacity: 0.52;
+    opacity: 0.54;
 }
 .gem-os-home-row-btn {
-    padding: 8px 10px;
-    min-height: 46px;
+    padding: 9px 10px;
+    min-height: 48px;
     border-radius: 10px;
     border: 1px solid transparent;
     background: transparent;
@@ -361,19 +390,19 @@ headerbar.gem-slim-header .gem-hdr-wing-slate:checked {
     box-shadow: none;
 }
 .gem-os-home-row-btn:hover {
-    background: alpha(@theme_fg_color, 0.09);
-    border-color: alpha(@theme_fg_color, 0.12);
+    background: alpha(@theme_fg_color, 0.085);
+    border-color: alpha(@theme_fg_color, 0.14);
 }
 .gem-os-dock-pill {
-    border-radius: 20px;
-    padding: 6px 12px;
+    border-radius: 22px;
+    padding: 7px 14px;
     border: 1px solid alpha(@theme_fg_color, 0.14);
-    background: alpha(@theme_fg_color, 0.06);
+    background: alpha(@theme_fg_color, 0.055);
 }
 .gem-os-dock-btn {
-    min-width: 54px;
-    min-height: 54px;
-    padding: 4px 6px;
+    min-width: 58px;
+    min-height: 58px;
+    padding: 5px 7px 4px 7px;
     border-radius: 13px;
     border: 1px solid transparent;
     background: transparent;
@@ -381,8 +410,13 @@ headerbar.gem-slim-header .gem-hdr-wing-slate:checked {
     box-shadow: none;
 }
 .gem-os-dock-btn:hover {
-    background: alpha(@theme_fg_color, 0.12);
+    background: alpha(@theme_fg_color, 0.11);
     border-color: alpha(@theme_fg_color, 0.16);
+}
+.gem-os-dock-label {
+    font-size: 9.5px;
+    font-weight: 600;
+    opacity: 0.72;
 }
 .gem-os-view-pill {
     padding: 5px 14px;
@@ -1425,25 +1459,43 @@ class GemCanvasView:
         self._stack = Gtk.Stack()
         self._stack.set_transition_type(Gtk.StackTransitionType.NONE)
 
-        # ---- Enterprise Spatial Home (Default Canvas when no custom icons pinned) ----
+        # ---- Enterprise Spatial Home (Presentation Team '87 x Modern Spatial OS) ----
         home_scroll = Gtk.ScrolledWindow()
         home_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
-        self._home_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=20)
+        self._home_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=22)
         self._home_box.set_border_width(24)
         self._home_box.set_halign(Gtk.Align.CENTER)
         self._home_box.set_valign(Gtk.Align.CENTER)
 
-        # Centered Spotlight / Command Palette trigger (macOS + Ubuntu muscle memory)
+        # Architectural Nuclide Research ||| Masthead (Rule of 3 optical identity)
+        masthead = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=5)
+        masthead.set_halign(Gtk.Align.CENTER)
+        m_title = Gtk.Label()
+        m_title.set_markup(
+            'Nuclide Research  <span foreground="#60A5FA">|</span>'
+            '<span alpha="45%">|</span>'
+            '<span foreground="#F472B6">|</span>'
+        )
+        m_title.get_style_context().add_class("gem-os-masthead-title")
+        m_sub = Gtk.Label(label="INSPECT  ·  OPERATE  ·  SECURE")
+        m_sub.get_style_context().add_class("gem-os-masthead-sub")
+        masthead.pack_start(m_title, False, False, 0)
+        masthead.pack_start(m_sub, False, False, 0)
+        self._home_box.pack_start(masthead, False, False, 2)
+
+        # Centered Spotlight / Command Palette trigger (aligned with 3-Zone Grid)
         self.home_search_btn = Gtk.Button()
         self.home_search_btn.set_relief(Gtk.ReliefStyle.NONE)
         self.home_search_btn.set_can_focus(False)
         self.home_search_btn.set_halign(Gtk.Align.CENTER)
         self.home_search_btn.get_style_context().add_class("gem-os-spatial-search-pill")
         s_inner = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
-        s_lbl = Gtk.Label(label="Search apps, models, or commands...", xalign=0)
+        s_icon = _symbolic_icon("system-search-symbolic", 15)
+        s_lbl = Gtk.Label(label="Jump to any app, Rome OS workspace, or 4-Pillar syscall...", xalign=0)
         s_lbl.get_style_context().add_class("gem-os-canvas-hint")
         s_kbd = Gtk.Label(label="Ctrl+K")
         s_kbd.get_style_context().add_class("gem-os-shortcut-badge")
+        s_inner.pack_start(s_icon, False, False, 0)
         s_inner.pack_start(s_lbl, True, True, 0)
         s_inner.pack_end(s_kbd, False, False, 0)
         self.home_search_btn.add(s_inner)
@@ -1506,8 +1558,8 @@ class GemCanvasView:
         self._home_quick_widgets.clear()
 
         for zone in SPATIAL_ZONES:
-            card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-            card.set_size_request(210, -1)
+            card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+            card.set_size_request(246, -1)
             sc = card.get_style_context()
             sc.add_class("gem-os-zone-card")
             sc.add_class(f"gem-os-zone-{zone.accent}")
@@ -1533,9 +1585,9 @@ class GemCanvasView:
                 btn.set_tooltip_text(f"{spec.label} ({zone.title}): {spec.description}")
                 self._set_a11y(btn, f"gem-home:{spec.id}", f"{spec.label} ({zone.title}): {role}")
 
-                row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+                row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
                 img = Gtk.Image.new_from_surface(
-                    render_app_icon_surface(spec.id, spec.accent, size=32, scale=scale, pack_id=pack_id, app_looks=app_looks)
+                    render_app_icon_surface(spec.id, spec.accent, size=36, scale=scale, pack_id=pack_id, app_looks=app_looks)
                 )
                 txt_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
                 txt_box.set_valign(Gtk.Align.CENTER)
@@ -1589,16 +1641,19 @@ class GemCanvasView:
             btn.set_tooltip_text(f"{spec.label} ({role})")
             self._set_a11y(btn, f"gem-dock:{spec.id}", f"Dock: {spec.label} ({role})")
 
-            inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
+            inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
             inner.set_halign(Gtk.Align.CENTER)
             inner.set_valign(Gtk.Align.CENTER)
             img = Gtk.Image.new_from_surface(
                 render_app_icon_surface(spec.id, spec.accent, size=36, scale=scale, pack_id=pack_id, app_looks=app_looks)
             )
+            dlbl = Gtk.Label(label=spec.label)
+            dlbl.get_style_context().add_class("gem-os-dock-label")
             dot = Gtk.DrawingArea()
-            dot.set_size_request(8, 6)
+            dot.set_size_request(8, 5)
             dot.connect("draw", self._on_draw_running_dot, spec.id in open_apps)
             inner.pack_start(img, False, False, 0)
+            inner.pack_start(dlbl, False, False, 0)
             inner.pack_start(dot, False, False, 0)
             btn.add(inner)
             btn.connect("clicked", lambda _b, k=spec.id: self._on_activate(k))
@@ -1613,7 +1668,14 @@ class GemCanvasView:
         all_btn.get_style_context().add_class("gem-os-dock-btn")
         all_btn.set_tooltip_text("All Applications & Workspaces (Ctrl+K)")
         self._set_a11y(all_btn, "gem-dock:all_apps", "Open All Applications and Workspaces Overview (Ctrl+K)")
-        all_btn.add(_symbolic_icon("view-app-grid-symbolic", 24))
+        all_inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        all_inner.set_halign(Gtk.Align.CENTER)
+        all_inner.set_valign(Gtk.Align.CENTER)
+        all_inner.pack_start(_symbolic_icon("view-app-grid-symbolic", 24), False, False, 2)
+        all_lbl = Gtk.Label(label="Apps")
+        all_lbl.get_style_context().add_class("gem-os-dock-label")
+        all_inner.pack_start(all_lbl, False, False, 0)
+        all_btn.add(all_inner)
         all_btn.connect("clicked", lambda *_: self._on_open_show_apps())
         self.quick_dock.pack_start(all_btn, False, False, 0)
         self._dock_widgets["all_apps"] = all_btn

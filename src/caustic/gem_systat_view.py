@@ -45,56 +45,67 @@ from .xios_sbk import MgeWorkstationHub, probe_default_xios_profile
 from .ccpm_math import BicameralVerifierWrapper, accessible_volume_a_tau, quartic_sharpness_phi4
 from .draughts_board_canvas import DraughtsBoardCanvas
 from .logic_trace_canvas import LogicTraceCanvas
+from .ai_os_spine import AI_SYSCALL_SPECS, GemAiOsSpine
 
 SYSTAT_CSS: str = """
 .gem-systat-root {
-    padding: 8px;
+    padding: 8px 10px;
 }
 .gem-systat-bar {
-    padding: 4px 2px 6px 2px;
-    border-bottom: 1px solid alpha(@theme_fg_color, 0.14);
+    padding: 2px 2px 6px 2px;
+    border-bottom: 1px solid alpha(@theme_fg_color, 0.11);
 }
 .gem-systat-tab {
-    padding: 4px 10px;
-    border-radius: 6px;
-    border: 1px solid alpha(@theme_fg_color, 0.14);
+    padding: 5px 11px;
+    border-radius: 0;
+    border: none;
+    border-bottom: 2px solid transparent;
     background: transparent;
     background-image: none;
     box-shadow: none;
     font-size: 12px;
+    opacity: 0.72;
 }
-.gem-systat-tab:checked,
 .gem-systat-tab:hover {
-    background: alpha(@theme_fg_color, 0.10);
-    border-color: alpha(@theme_fg_color, 0.34);
+    opacity: 0.96;
+    background: alpha(@theme_fg_color, 0.05);
+}
+.gem-systat-tab:checked {
+    opacity: 1.0;
+    font-weight: 700;
+    border-bottom-color: #60A5FA;
+    background: alpha(#60A5FA, 0.08);
 }
 .gem-systat-card {
-    padding: 8px 10px;
-    border-radius: 8px;
-    border: 1px solid alpha(@theme_fg_color, 0.14);
-    background: alpha(@theme_fg_color, 0.04);
+    padding: 10px 12px;
+    border-radius: 10px;
+    border: 1px solid alpha(@theme_fg_color, 0.11);
+    border-top: 2px solid alpha(#60A5FA, 0.60);
+    background: alpha(@theme_fg_color, 0.032);
 }
 .gem-systat-mono {
     font-family: monospace;
-    font-size: 12px;
+    font-size: 11.5px;
 }
 .gem-systat-badge {
     font-size: 11px;
-    font-weight: 600;
-    opacity: 0.85;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    opacity: 0.84;
 }
 .gem-systat-vga {
     font-family: monospace;
     font-size: 11px;
-    padding: 6px 8px;
-    border-radius: 6px;
-    border: 1px solid alpha(@theme_fg_color, 0.22);
-    background: alpha(@theme_fg_color, 0.06);
+    padding: 8px 10px;
+    border-radius: 8px;
+    border: 1px solid alpha(@theme_fg_color, 0.18);
+    background: alpha(@theme_fg_color, 0.05);
 }
 """
 
 SYSTAT_MODES: tuple[tuple[str, str], ...] = (
     ("O", "Overview"),
+    ("SPINE", "4-Pillar Spine"),
     ("P", "Processes (P)"),
     ("Q", "Queues & MX (Q)"),
     ("C", "Consoles (C)"),
@@ -281,6 +292,7 @@ class GemSystatView:
         on_log_event: Callable[[dict[str, Any]], None] | None = None,
         on_status: Callable[[str], None] | None = None,
         live_controller: BicameralLiveController | None = None,
+        ai_os_spine: GemAiOsSpine | None = None,
     ) -> None:
         self.kernel = kernel
         self.verifier = verifier
@@ -291,6 +303,11 @@ class GemSystatView:
             verifier,
             on_log_event=on_log_event,
             enable_c99_lockstep=True,
+        )
+        self.ai_os_spine: GemAiOsSpine = (
+            ai_os_spine
+            if ai_os_spine is not None
+            else GemAiOsSpine(rtm_kernel=kernel, on_log_event=on_log_event)
         )
         self._active_mode: str = "O"
         self._last_proposal: dict[str, Any] | None = None
@@ -325,6 +342,13 @@ class GemSystatView:
                 leader = btn
                 btn.set_active(True)
             btn.connect("toggled", self._on_mode_toggled, code)
+            try:
+                acc = btn.get_accessible()
+                if acc is not None:
+                    acc.set_name(f"gem-systat:tab-{code.lower()}")
+                    acc.set_description(f"SYSTAT view mode: {title}")
+            except Exception:
+                pass
             bar.pack_start(btn, False, False, 0)
             self._mode_buttons[code] = btn
 
@@ -485,14 +509,349 @@ class GemSystatView:
         cop_box.pack_start(self.logic_trace.widget, False, False, 0)
 
         self.stack.add_named(cop_box, "copilot")
+
+        # Page 3: Live 4-Pillar AI OS Spine Monitor (DRI FlexOS + CERN FELIX/TIM + IBM TIMI/HACMP + GEM Sync Guard)
+        spine_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        spine_cards_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        spine_cards_row.set_homogeneous(True)
+        self._spine_pillar_labels: dict[str, Gtk.Label] = {}
+        for pkey, ptitle in (
+            ("p1_dri", "Pillar 1 · DRI FlexOS"),
+            ("p2_cern", "Pillar 2 · CERN FELIX/TIM"),
+            ("p3_ibm", "Pillar 3 · IBM TIMI + HACMP"),
+            ("p4_gem", "Pillar 4 · GEM Sync Guard"),
+        ):
+            card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
+            card.get_style_context().add_class("gem-systat-card")
+            hdr = Gtk.Label(label=ptitle, xalign=0)
+            hdr.get_style_context().add_class("gem-systat-badge")
+            body = Gtk.Label(label="Loading...", xalign=0)
+            body.get_style_context().add_class("gem-systat-mono")
+            body.set_line_wrap(True)
+            card.pack_start(hdr, False, False, 0)
+            card.pack_start(body, False, False, 0)
+            spine_cards_row.pack_start(card, True, True, 0)
+            self._spine_pillar_labels[pkey] = body
+        spine_box.pack_start(spine_cards_row, False, False, 0)
+
+        # Row A: 18-Syscall Dispatcher + 3 Deterministic 0-Token Hardware/Sync Probes (Miller <= 6 controls)
+        sc_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        self.spine_syscall_combo = Gtk.ComboBoxText()
+        for spec in AI_SYSCALL_SPECS:
+            self.spine_syscall_combo.append(spec.name, f"0x{spec.fn_id:02x} {spec.name}")
+        self.spine_syscall_combo.set_active_id("SYS_ABI")
+
+        self.spine_args_entry = Gtk.Entry()
+        self.spine_args_entry.set_placeholder_text('Optional JSON args, e.g. {"op":"status"}')
+        self.spine_args_entry.connect("activate", lambda *_: self.run_spine_syscall())
+
+        self.spine_run_btn = Gtk.Button(label="Dispatch")
+        self.spine_run_btn.set_can_focus(False)
+        self.spine_run_btn.get_style_context().add_class("burp-mini-btn")
+        self.spine_run_btn.connect("clicked", lambda *_: self.run_spine_syscall())
+
+        self.spine_verify_btn = Gtk.Button(label="TMR + 8b/10b + JTAG")
+        self.spine_verify_btn.set_can_focus(False)
+        self.spine_verify_btn.get_style_context().add_class("burp-mini-btn")
+        self.spine_verify_btn.connect("clicked", lambda *_: self.run_spine_self_test())
+
+        self.spine_oob_btn = Gtk.Button(label="FELIX OOB Pulse")
+        self.spine_oob_btn.set_can_focus(False)
+        self.spine_oob_btn.get_style_context().add_class("burp-mini-btn")
+        self.spine_oob_btn.connect("clicked", lambda *_: self.run_spine_felix_pulse())
+
+        self.spine_sync_btn = Gtk.Button(label="Emit Sync Snapshot")
+        self.spine_sync_btn.set_can_focus(False)
+        self.spine_sync_btn.get_style_context().add_class("burp-mini-btn")
+        self.spine_sync_btn.connect("clicked", lambda *_: self.run_spine_syscall("G_SYNC", {"op": "sync"}))
+
+        for _w, _aid, _desc in (
+            (self.spine_syscall_combo, "gem-spine:syscall-combo", "Select one of 18 capability-gated AI OS syscalls"),
+            (self.spine_args_entry, "gem-spine:args-entry", "JSON argument payload for AI OS syscall"),
+            (self.spine_run_btn, "gem-spine:run-syscall", "Dispatch selected AI OS syscall"),
+            (self.spine_verify_btn, "gem-spine:self-test", "Run CERN TMR, 8b/10b, FlxChecker, and JTAG TAP proof"),
+            (self.spine_oob_btn, "gem-spine:felix-oob", "Run FELIX E-link reassembly and OUTOFBAND priority pulse"),
+            (self.spine_sync_btn, "gem-spine:emit-sync", "Emit immutable SHA-384 live sync snapshot without touching training data"),
+        ):
+            try:
+                _acc = _w.get_accessible()
+                if _acc is not None:
+                    _acc.set_name(_aid)
+                    _acc.set_description(_desc)
+            except Exception:
+                pass
+
+        sc_row.pack_start(self.spine_syscall_combo, False, False, 0)
+        sc_row.pack_start(self.spine_args_entry, True, True, 0)
+        sc_row.pack_start(self.spine_run_btn, False, False, 0)
+        sc_row.pack_start(self.spine_verify_btn, False, False, 0)
+        sc_row.pack_start(self.spine_oob_btn, False, False, 0)
+        sc_row.pack_start(self.spine_sync_btn, False, False, 0)
+        spine_box.pack_start(sc_row, False, False, 0)
+
+        # Row B: 0-Token Primary-Source Search across DRI (11,734p), CERN (9,965f), and IBM-RE (10,911f)
+        corpus_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        self.spine_corpus_source = Gtk.ComboBoxText()
+        for cid, clbl in (
+            ("all", "All 3 Archives (0 tok)"),
+            ("dri", "DRI CP/M · FlexOS (K_CORPUS)"),
+            ("cern", "CERN Boutique (C_CORPUS)"),
+            ("ibm", "IBM-RE Research (I_CORPUS)"),
+        ):
+            self.spine_corpus_source.append(cid, clbl)
+        self.spine_corpus_source.set_active_id("all")
+
+        self.spine_corpus_entry = Gtk.Entry()
+        self.spine_corpus_entry.set_placeholder_text(
+            "0-token read-only corpus search: e.g. INT E0, FlxTrailerFormat, TIMI MATPG, HACMP"
+        )
+        self.spine_corpus_entry.connect("activate", lambda *_: self.run_spine_corpus_search())
+
+        self.spine_corpus_btn = Gtk.Button(label="Search Archives")
+        self.spine_corpus_btn.set_can_focus(False)
+        self.spine_corpus_btn.get_style_context().add_class("burp-mini-btn")
+        self.spine_corpus_btn.connect("clicked", lambda *_: self.run_spine_corpus_search())
+
+        for _w, _aid, _desc in (
+            (self.spine_corpus_source, "gem-spine:corpus-source", "Select read-only primary archive"),
+            (self.spine_corpus_entry, "gem-spine:corpus-entry", "Query primary DRI, CERN, or IBM-RE archives at 0 tokens"),
+            (self.spine_corpus_btn, "gem-spine:corpus-search", "Run 0-token read-only archive query"),
+        ):
+            try:
+                _acc = _w.get_accessible()
+                if _acc is not None:
+                    _acc.set_name(_aid)
+                    _acc.set_description(_desc)
+            except Exception:
+                pass
+
+        corpus_row.pack_start(self.spine_corpus_source, False, False, 0)
+        corpus_row.pack_start(self.spine_corpus_entry, True, True, 0)
+        corpus_row.pack_start(self.spine_corpus_btn, False, False, 0)
+        spine_box.pack_start(corpus_row, False, False, 0)
+
+        # Master-Detail Split: Left = Live 4-Pillar State & ABI | Right = Last SHA-384 Receipt / Hits
+        spine_paned = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL, wide_handle=True)
+        sc_left = Gtk.ScrolledWindow()
+        sc_left.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
+        self.spine_state_tv = Gtk.TextView()
+        self.spine_state_tv.set_editable(False)
+        self.spine_state_tv.set_cursor_visible(False)
+        self.spine_state_tv.set_wrap_mode(Gtk.WrapMode.WORD_CHAR)
+        self.spine_state_tv.get_style_context().add_class("gem-systat-mono")
+        sc_left.add(self.spine_state_tv)
+
+        sc_right = Gtk.ScrolledWindow()
+        sc_right.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
+        self.spine_receipt_tv = Gtk.TextView()
+        self.spine_receipt_tv.set_editable(False)
+        self.spine_receipt_tv.set_cursor_visible(False)
+        self.spine_receipt_tv.set_wrap_mode(Gtk.WrapMode.WORD_CHAR)
+        self.spine_receipt_tv.get_style_context().add_class("gem-systat-mono")
+        self.spine_receipt_tv.get_buffer().set_text(
+            "Ready. Dispatch any of 18 capability-gated AI OS syscalls or run a 0-token archive search."
+        )
+        sc_right.add(self.spine_receipt_tv)
+
+        spine_paned.pack1(sc_left, True, False)
+        spine_paned.pack2(sc_right, True, False)
+        spine_paned.set_position(580)
+        spine_box.pack_start(spine_paned, True, True, 0)
+        self.stack.add_named(spine_box, "spine")
+        sys_box.show_all()
+        cop_box.show_all()
+        spine_box.show_all()
+        self.draughts_board.widget.hide()
+        self.stack.set_visible_child_name("systat")
+
         self.widget.pack_start(self.stack, True, True, 0)
         self.refresh(force=True)
+
+    def set_ai_os_spine(self, spine: GemAiOsSpine) -> None:
+        """Attach the shared window-level GemAiOsSpine so SYSTAT reflects live IPC & Spatial state."""
+        self.ai_os_spine = spine
+        self.refresh(force=True)
+
+    def run_spine_syscall(
+        self,
+        syscall: str | None = None,
+        args: Mapping[str, Any] | None = None,
+        *,
+        pid: int = 1,
+    ) -> dict[str, Any]:
+        """Dispatch a live AI OS syscall from the SYSTAT 4-Pillar Spine panel."""
+        name = str(syscall or self.spine_syscall_combo.get_active_id() or "SYS_ABI").strip()
+        if args is not None:
+            parsed_args = dict(args)
+        else:
+            raw_txt = self.spine_args_entry.get_text().strip()
+            if not raw_txt:
+                parsed_args = {}
+            else:
+                try:
+                    loaded = json.loads(raw_txt)
+                    parsed_args = loaded if isinstance(loaded, dict) else {"value": loaded}
+                except json.JSONDecodeError as exc:
+                    err_out = {"ok": False, "error": f"Invalid JSON args: {exc}"}
+                    self.spine_receipt_tv.get_buffer().set_text(json.dumps(err_out, indent=2))
+                    return err_out
+        res = self.ai_os_spine.dispatch(name, parsed_args, pid=pid)
+        self.spine_receipt_tv.get_buffer().set_text(json.dumps(res, indent=2, default=str))
+        if self._on_status is not None:
+            self._on_status(f"AI OS Spine: {name} -> {'OK' if res.get('ok') else 'DENIED'}")
+        self.refresh_spine()
+        return res
+
+    def run_spine_self_test(self) -> dict[str, Any]:
+        """Run deterministic 0-token CERN TMR + 8b/10b + FlxChecker + JTAG TAP + HACMP verification."""
+        tmr = self.ai_os_spine.dispatch("C_INTERLOCK", {"op": "tmr_vote", "a": "COMMIT", "b": "COMMIT", "c": "ABSTAIN"}, pid=1)
+        b810 = self.ai_os_spine.dispatch("F_VERIFY", {"op": "8b10b_roundtrip", "payload": "GEM-4PILLAR-PROOF"}, pid=1)
+        flx = self.ai_os_spine.dispatch("F_VERIFY", {"op": "flx_check", "elink": 1, "seqnr": 0, "chunk_type": "BOTH", "l1id": 0, "ecr": 0}, pid=1)
+        jtag = self.ai_os_spine.dispatch("F_VERIFY", {"op": "jtag_step", "tms": [1, 1, 1, 1, 1]}, pid=1)
+        quorum = self.ai_os_spine.dispatch("I_QUORUM", {"op": "status"}, pid=1)
+        bundle = {
+            "ok": all(r.get("ok") for r in (tmr, b810, flx, jtag, quorum)),
+            "tmr_vote": tmr["data"]["tmr_vote"],
+            "encoder_8b10b_exact": b810["data"]["roundtrip_exact"],
+            "flx_checker_ok": flx["ok"],
+            "jtag_reset_5_ones_proven": jtag["data"]["reset_5_ones_proven"],
+            "hacmp_fence_mode": quorum["data"]["hacmp_quorum"]["fence_mode"],
+            "receipts": {
+                "tmr": tmr["receipt_sha384"][:24],
+                "8b10b": b810["receipt_sha384"][:24],
+                "jtag": jtag["receipt_sha384"][:24],
+            },
+        }
+        self.spine_receipt_tv.get_buffer().set_text(json.dumps(bundle, indent=2))
+        self.refresh_spine()
+        return bundle
+
+    def run_spine_felix_pulse(self) -> dict[str, Any]:
+        """Demonstrate live FELIX FIRST/LAST reassembly + OUTOFBAND priority preemption."""
+        self.ai_os_spine.dispatch("F_ELINK", {"op": "send", "elink": 7, "chunk_type": "FIRST", "payload": "BULK-"}, pid=1)
+        self.ai_os_spine.dispatch("F_ELINK", {"op": "send", "elink": 7, "chunk_type": "LAST", "payload": "DATA"}, pid=1)
+        self.ai_os_spine.dispatch("F_ELINK", {"op": "send", "elink": 7, "chunk_type": "OUTOFBAND", "payload": "PREEMPT-NOW"}, pid=1)
+        first_pop = self.ai_os_spine.dispatch("F_ELINK", {"op": "recv", "elink": 7}, pid=1)["data"]["message"]
+        second_pop = self.ai_os_spine.dispatch("F_ELINK", {"op": "recv", "elink": 7}, pid=1)["data"]["message"]
+        res = {
+            "ok": bool(first_pop and first_pop.get("chunk_type") == "OUTOFBAND" and second_pop and second_pop.get("text") == "BULK-DATA"),
+            "pop_1_oob_priority": first_pop,
+            "pop_2_reassembled_bulk": second_pop,
+            "felix_stats": self.ai_os_spine.felix_ring.stats(),
+        }
+        self.spine_receipt_tv.get_buffer().set_text(json.dumps(res, indent=2))
+        self.refresh_spine()
+        return res
+
+    def run_spine_corpus_search(
+        self,
+        query: str | None = None,
+        *,
+        source: str | None = None,
+        limit: int = 4,
+    ) -> dict[str, Any]:
+        """Run a 0-token read-only search across mounted DRI, CERN, and IBM-RE primary archives."""
+        q = str(query if query is not None else self.spine_corpus_entry.get_text()).strip()
+        src = str(source or self.spine_corpus_source.get_active_id() or "all").strip().lower()
+        results: dict[str, Any] = {"query": q, "source": src, "tokens_used": 0, "archives": {}}
+        if not q:
+            results["error"] = "Enter a search term (e.g. INT E0, FlxTrailerFormat, TIMI MATPG)."
+            self.spine_receipt_tv.get_buffer().set_text(json.dumps(results, indent=2))
+            return results
+        if src in ("all", "dri"):
+            results["archives"]["dri_cpm_flexos"] = self.ai_os_spine.dispatch("K_CORPUS", {"query": q, "limit": limit}, pid=1)["data"]
+        if src in ("all", "cern"):
+            results["archives"]["cern_boutique"] = self.ai_os_spine.dispatch("C_CORPUS", {"query": q, "limit": limit}, pid=1)["data"]
+        if src in ("all", "ibm"):
+            results["archives"]["ibm_re"] = self.ai_os_spine.dispatch("I_CORPUS", {"query": q, "limit": limit}, pid=1)["data"]
+
+        lines = [f"=== 0-TOKEN PRIMARY-SOURCE SEARCH: {q!r} (source={src}) ==="]
+        total_hits = 0
+        for name, block in results["archives"].items():
+            hits = block.get("hits") or []
+            total_hits += len(hits)
+            mounted = block.get("drive_mounted")
+            lines.append(f"\n[{name}] mounted={mounted} hits={len(hits)}")
+            for h in hits:
+                doc = h.get("document") or h.get("what") or ""
+                loc = h.get("locator") or h.get("category") or f"L{h.get('line', '')}"
+                snip = h.get("snippet") or h.get("why") or ""
+                lines.append(f"  - {doc} ({loc}): {snip}")
+            if not hits and block.get("error"):
+                lines.append(f"  ! {block['error']}")
+        results["total_hits"] = total_hits
+        self.spine_receipt_tv.get_buffer().set_text("\n".join(lines))
+        self.refresh_spine()
+        return results
+
+    def refresh_spine(self) -> None:
+        """Render the live 4-Pillar AI OS Spine telemetry cards and master ABI overview."""
+        snap = self.ai_os_spine.snapshot()
+        dri = snap.get("dri_primary_corpus") or {}
+        cern_c = snap.get("cern_boutique_corpus") or {}
+        ibm_c = snap.get("ibm_re_corpus") or {}
+        cern_i = snap.get("cern_interlock") or {}
+        felix = snap.get("felix_elink_bus") or {}
+        fver = snap.get("felix_verification") or {}
+        timi = snap.get("timi_object_store") or {}
+        quorum = snap.get("hacmp_quorum") or {}
+        sync = snap.get("live_sync_guard") or {}
+        fasync = snap.get("flexos_async") or {}
+
+        self._spine_pillar_labels["p1_dri"].set_text(
+            f"ABI: {snap.get('syscalls_available')} syscalls | Ops {snap.get('total_syscalls_executed')}/{snap.get('total_syscalls_denied')}d\n"
+            f"ASR: {fasync.get('pending_asrs')}/{fasync.get('max_asrs')} | sm: mid==0\n"
+            f"DRI: {dri.get('documents', 0)} docs · {dri.get('pages', 0):,}p"
+        )
+        self._spine_pillar_labels["p2_cern"].set_text(
+            f"FSM: {cern_i.get('fsm_state')} | Freeze: {cern_i.get('post_mortem_frozen')}\n"
+            f"FELIX: {felix.get('ring_occupancy')}/{felix.get('ring_capacity')} oob={felix.get('oob_pending')} · JTAG5\n"
+            f"CERN: {cern_c.get('regular_files', 0):,} files · {cern_c.get('sha256_mismatches', 0)} err"
+        )
+        self._spine_pillar_labels["p3_ibm"].set_text(
+            f"TIMI: {timi.get('object_count', 0)} typed (*PROOF sealed)\n"
+            f"HACMP: {quorum.get('alive_count')}/{quorum.get('total_nodes')} {quorum.get('fence_mode')}\n"
+            f"IBM-RE: {ibm_c.get('target_monographs', 0)} monographs · {'ON' if ibm_c.get('drive_mounted') else 'OFF'}"
+        )
+        drift_tag = "RESTART GUI" if sync.get("code_updated_on_disk") else "SYNCED"
+        jobs_n = len(sync.get("active_training_jobs") or [])
+        self._spine_pillar_labels["p4_gem"].set_text(
+            f"HEAD: {sync.get('disk_git_short')} · {drift_tag}\n"
+            f"Guard: SEALED · jobs={jobs_n}\n"
+            f"Freeze Defer: {sync.get('training_freeze_active')}"
+        )
+
+        lines = [
+            f"CONTRACT  {snap.get('contract')}",
+            f"SYNC      boot={sync.get('boot_git_short')}  disk={sync.get('disk_git_short')}  branch={sync.get('branch')}  sealed={sync.get('training_data_sealed')}",
+            "",
+            "AI AGENTS (FlexOS 16-bit RWEDMask)",
+        ]
+        for ag in snap.get("agents") or []:
+            lines.append(
+                f"  PID {ag['pid']:2d}  {ag['name']:18s}  RWED={ag['rwed_hex']}  mid={ag['mid']}  ok={ag['syscalls_executed']}"
+            )
+        lines.append("")
+        lines.append("IBM AS/400 TIMI OBJECTS")
+        for obj in self.ai_os_spine.timi_store.list_objects():
+            tag = "IMMUT" if obj["immutable"] else "RW   "
+            lines.append(f"  {obj['name']:16s}  {obj['obj_type']:10s}  {tag}  {','.join(obj['allowed_ops'])}")
+        lines.append("")
+        lines.append("18 SELF-DESCRIBING AI OS SYSCALLS (0x01..0x12)")
+        for sc in AI_SYSCALL_SPECS:
+            lines.append(f"  0x{sc.fn_id:02x}  {sc.name:13s}  {sc.required_rwed:04x}  {sc.lineage}")
+        self.spine_state_tv.get_buffer().set_text("\n".join(lines))
 
     def _on_mode_toggled(self, btn: Gtk.RadioButton, code: str) -> None:
         if not btn.get_active():
             return
         self._active_mode = code
-        self.stack.set_visible_child_name("copilot" if code == "COPILOT" else "systat")
+        if code == "COPILOT":
+            self.stack.set_visible_child_name("copilot")
+        elif code == "SPINE":
+            self.stack.set_visible_child_name("spine")
+        else:
+            self.stack.set_visible_child_name("systat")
         if code == "M":
             self.draughts_board.widget.set_no_show_all(False)
             self.draughts_board.widget.show_all()
@@ -776,7 +1135,9 @@ class GemSystatView:
             f"MX_OLLAMA={'FREE' if mx_owner is None else f'PID {mx_owner}'}  |  "
             f"{c99_txt}  |  TinyZoe Q0.15  |  {vulk_txt}  |  {abl_txt}  |  {pix_txt}  |  {encl_txt}  |  KVM: {kvm_txt}"
         )
-        if self._active_mode != "COPILOT":
+        if self._active_mode == "SPINE":
+            self.refresh_spine()
+        elif self._active_mode != "COPILOT":
             txt = self.kernel.render_systat(self._active_mode)
             if self._active_mode == "C":
                 c31 = self.ccpm31_xios.snapshot()

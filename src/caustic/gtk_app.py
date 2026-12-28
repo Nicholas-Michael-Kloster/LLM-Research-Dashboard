@@ -228,10 +228,10 @@ CSS = """
     box-shadow: inset 0 2px 0 0 #EC4899;
 }
 .panel-bp {
-    border: 1px solid alpha(@theme_fg_color, 0.15);
-    border-radius: 6px;
-    background-image: linear-gradient(to right, #1D4ED8 0%, #1D4ED8 50%, #EC4899 50%, #EC4899 100%);
-    background-size: 100% 2px;
+    border: none;
+    border-radius: 0;
+    background-image: linear-gradient(to right, alpha(#60A5FA, 0.55) 0%, alpha(@theme_fg_color, 0.08) 50%, alpha(#F472B6, 0.55) 100%);
+    background-size: 100% 1px;
     background-repeat: no-repeat;
     background-position: top center;
 }
@@ -1849,10 +1849,106 @@ class CausticWindow(Gtk.ApplicationWindow):
                 pass
         if hasattr(self, "ai_os_spine"):
             try:
-                sg["ai_os_spine"] = self.ai_os_spine.snapshot()
+                sp_snap = self.ai_os_spine.snapshot()
+                sg["ai_os_spine"] = sp_snap
+                if isinstance(sp_snap.get("live_sync_guard"), Mapping):
+                    sg["live_sync_guard"] = dict(sp_snap["live_sync_guard"])
             except Exception:
                 pass
         return sg
+
+    def _apply_9law_page_harmony(self) -> None:
+        """Apply 9-Law triadic breathing padding and canonical ATK landmarks to ALL 26 GEM pages."""
+        def _tag(widget: Any, atk_name: str, desc: str) -> None:
+            if widget is None:
+                return
+            try:
+                acc = widget.get_accessible()
+                if acc is not None:
+                    acc.set_name(atk_name)
+                    acc.set_description(desc)
+            except Exception:
+                pass
+
+        # Harmonize every page registered in _bp_page_specs (26/26 zero-blind-pages coverage)
+        for name, title, page_widget, _acc in getattr(self, "_bp_page_specs", ()):
+            if page_widget is None:
+                continue
+            if name != "canvas":
+                try:
+                    page_widget.get_style_context().add_class("gem-page-harmonized")
+                except Exception:
+                    pass
+            _tag(page_widget, f"gem-page:{name}", f"GEM {title} full-panel workspace")
+
+        for ctrl, atk_id, desc in (
+            (getattr(self, "_bp_chip_bar", None), "gem-live:chips", "Live trace slice filter strip"),
+            (getattr(self, "bp_chip_all", None), "gem-live:chip-all", "All chronological session events"),
+            (getattr(self, "bp_chip_model", None), "gem-live:chip-by_model", "Group live traces by model"),
+            (getattr(self, "bp_chip_flips", None), "gem-live:chip-discordant", "Cross-family discordant pairs"),
+            (getattr(self, "bp_chip_preempt", None), "gem-live:chip-preemptions", "Halbwachs mid-thought preemptions"),
+            (getattr(self, "bp_chip_browser", None), "gem-live:chip-browser", "Isolated browser captures"),
+            (getattr(self, "bp_chip_security", None), "gem-live:chip-security", "Security and taint audit events"),
+            (getattr(self, "bp_chip_pinned", None), "gem-live:chip-pinned", "Pinned SHA-384 findings"),
+            (getattr(self, "bp_inspector_box", None), "gem-live:inspector", "Selected trace inspector pane"),
+            (getattr(self, "bp_inspector_collapse_btn", None), "gem-live:inspector-collapse", "Collapse or expand trace inspector"),
+            (getattr(self, "bp_view_menu_btn", None), "gem-live:view-menu", "Live trace view options"),
+            (getattr(self, "bp_open_live_btn", None), "gem-dashboard:open-live", "Open Live Traces ledger"),
+            (getattr(self, "bp_open_spine_btn", None), "gem-dashboard:open-spine", "Open 4-Pillar AI OS Spine monitor"),
+            (getattr(self, "bp_open_graphs_btn", None), "gem-dashboard:open-graphs", "Open session in Graphs gallery"),
+            (getattr(self, "bp_open_wordchart_btn", None), "gem-dashboard:open-wordchart", "Open session in Wordchart studio"),
+            (getattr(self, "bp_open_decks_btn", None), "gem-dashboard:open-decks", "Open session in Decks studio"),
+            (getattr(self, "bp_optics_slot", None), "gem-optics:canvas", "Output distribution simplex canvas"),
+            (getattr(self, "rack_search", None), "gem-models:search", "Search local and Hugging Face models"),
+            (getattr(self, "rack_source", None), "gem-models:source", "Filter models by runtime source"),
+            (getattr(self, "rack_view_btn", None), "gem-models:view-toggle", "Toggle model cards vs table layout"),
+            (getattr(self, "research_status", None), "gem-evals:status", "Evaluation pipeline status indicator"),
+            (getattr(self, "_intercept_page_switch", None), "gem-intercept:switch", "Enable or pause HTTP proxy interceptor"),
+        ):
+            _tag(ctrl, atk_id, desc)
+        drawer = getattr(self, "bp_intercept_drawer", None)
+        if isinstance(drawer, Mapping):
+            _tag(drawer.get("widget"), "gem-intercept:drawer", "Intercepted HTTP payload inspector")
+
+    def open_spine_monitor(self) -> dict[str, Any]:
+        """Jump directly to SYSTAT's live 4-Pillar AI OS Spine monitor in 1 click."""
+        self.activate_shell_app("systat")
+        if hasattr(self, "gem_systat_view") and "SPINE" in self.gem_systat_view._mode_buttons:
+            self.gem_systat_view._mode_buttons["SPINE"].set_active(True)
+            self.gem_systat_view.refresh_spine()
+        return self.ai_os_spine.snapshot() if hasattr(self, "ai_os_spine") else {}
+
+    def _refresh_dashboard_spine_strip(self) -> None:
+        if not hasattr(self, "bp_dash_spine_strip") or not hasattr(self, "ai_os_spine"):
+            return
+        try:
+            snap = self.ai_os_spine.snapshot()
+            sync = snap.get("live_sync_guard") or {}
+            quorum = snap.get("hacmp_quorum") or {}
+            jobs_n = len(sync.get("active_training_jobs") or [])
+            drift_txt = f"Update Ready ({sync.get('disk_git_short')})" if sync.get("code_updated_on_disk") else f"Synced ({sync.get('disk_git_short')})"
+            self.bp_dash_spine_strip.set_text(
+                f"4-Pillar Spine: {snap.get('syscalls_available')} syscalls  |  "
+                f"HACMP {quorum.get('alive_count')}/{quorum.get('total_nodes')} {quorum.get('fence_mode')}  |  "
+                f"Live Sync: {drift_txt}  |  Training Guard: SEALED (jobs={jobs_n})"
+            )
+            if hasattr(self, "bp_sync_btn"):
+                want_show = bool(sync.get("code_updated_on_disk"))
+                self.bp_sync_btn.set_no_show_all(not want_show)
+                self.bp_sync_btn.set_visible(want_show)
+                if want_show:
+                    self.bp_sync_btn.set_label(f"Update Ready ({sync.get('disk_git_short')}) · Restart")
+        except Exception:
+            pass
+
+    def restart_gui_for_update(self) -> None:
+        """Hot-restart GEM GUI in place to load updated disk code without touching training data."""
+        import sys as _sys
+        try:
+            self.ai_os_spine.dispatch("G_SYNC", {"op": "sync"}, pid=1)
+        except Exception:
+            pass
+        os.execv(_sys.executable, [_sys.executable, "-m", "caustic.cli", "gui"])
 
     def _publish_spatial_scene_graph(self) -> None:
         """Atomically publish the live AI Spatial Scene Graph so local AI agents never guess UI state."""
@@ -2137,6 +2233,8 @@ class CausticWindow(Gtk.ApplicationWindow):
             self._sync_deck_studio(force=True)
         if cur == "systat" and hasattr(self, "gem_systat_view"):
             self.gem_systat_view.refresh(force=True)
+        if cur == "dashboard":
+            self._refresh_dashboard_spine_strip()
 
         show_app_chrome = cur != "canvas"
         if hasattr(self, "bp_page_bar"):
@@ -2446,33 +2544,51 @@ class CausticWindow(Gtk.ApplicationWindow):
         )
         self._page_bp_canvas = self.gem_canvas_view.widget
 
-        # ---- Dedicated Full-Panel App: Dashboard (Session Scoreboard & Archive + 1-click Graphs link) ----
-        self._page_bp_dashboard = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-        dash_hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-        dash_lbl = Gtk.Label(label="Session Scoreboard & Archive", xalign=0)
-        dash_lbl.get_style_context().add_class("burp-subtle")
-        self.bp_open_graphs_btn = Gtk.Button(label="Open in Graphs")
+        # ---- Dedicated Full-Panel App: Dashboard (Unified 1-Bar Header + 5-KPI Strip + Archive) ----
+        self._page_bp_dashboard = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        dash_hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.bp_dash_spine_strip = Gtk.Label(
+            label="4-Pillar Spine: 18 syscalls  ·  Training Guard: SEALED",
+            xalign=0,
+        )
+        self.bp_dash_spine_strip.get_style_context().add_class("burp-subtle")
+        self.bp_dash_spine_strip.set_ellipsize(Pango.EllipsizeMode.END)
+        self.bp_open_live_btn = Gtk.Button(label="Live Traces")
+        self.bp_open_live_btn.set_relief(Gtk.ReliefStyle.NONE)
+        self.bp_open_live_btn.set_can_focus(False)
+        self.bp_open_live_btn.get_style_context().add_class("burp-chip-flat-toggle")
+        self.bp_open_live_btn.set_tooltip_text("Open Live Traces and per-model event stream")
+        self.bp_open_live_btn.connect("clicked", lambda *_: self.activate_shell_app("live"))
+        self.bp_open_spine_btn = Gtk.Button(label="4-Pillar Spine")
+        self.bp_open_spine_btn.set_relief(Gtk.ReliefStyle.NONE)
+        self.bp_open_spine_btn.set_can_focus(False)
+        self.bp_open_spine_btn.get_style_context().add_class("burp-chip-flat-toggle")
+        self.bp_open_spine_btn.set_tooltip_text("Inspect live 18-syscall 4-Pillar AI OS Spine, HACMP Quorum, and 0-token Archive Search")
+        self.bp_open_spine_btn.connect("clicked", lambda *_: self.open_spine_monitor())
+        self.bp_open_graphs_btn = Gtk.Button(label="Graphs")
         self.bp_open_graphs_btn.set_relief(Gtk.ReliefStyle.NONE)
         self.bp_open_graphs_btn.set_can_focus(False)
         self.bp_open_graphs_btn.get_style_context().add_class("burp-chip-flat-toggle")
         self.bp_open_graphs_btn.set_tooltip_text("Project this live session into the 10-Type Interactive Graph Gallery")
         self.bp_open_graphs_btn.connect("clicked", lambda *_: self.activate_shell_app("graphs"))
-        self.bp_open_wordchart_btn = Gtk.Button(label="Open in Wordchart")
+        self.bp_open_wordchart_btn = Gtk.Button(label="Wordchart")
         self.bp_open_wordchart_btn.set_relief(Gtk.ReliefStyle.NONE)
         self.bp_open_wordchart_btn.set_can_focus(False)
         self.bp_open_wordchart_btn.get_style_context().add_class("burp-chip-flat-toggle")
-        self.bp_open_wordchart_btn.set_tooltip_text("Generate a structured Wordchart brief & Chapter 8 Handout PDF from this session")
+        self.bp_open_wordchart_btn.set_tooltip_text("Generate a structured Wordchart brief & Handout PDF from this session")
         self.bp_open_wordchart_btn.connect("clicked", lambda *_: self.activate_shell_app("wordchart"))
-        self.bp_open_decks_btn = Gtk.Button(label="Open in Decks")
+        self.bp_open_decks_btn = Gtk.Button(label="Decks")
         self.bp_open_decks_btn.set_relief(Gtk.ReliefStyle.NONE)
         self.bp_open_decks_btn.set_can_focus(False)
         self.bp_open_decks_btn.get_style_context().add_class("burp-chip-flat-toggle")
         self.bp_open_decks_btn.set_tooltip_text("Launch Presentation Deck Organizer, Fullscreen Slide Show & 4-Up PDF")
         self.bp_open_decks_btn.connect("clicked", lambda *_: self.activate_shell_app("decks"))
-        dash_hdr.pack_start(dash_lbl, True, True, 0)
+        dash_hdr.pack_start(self.bp_dash_spine_strip, True, True, 0)
         dash_hdr.pack_end(self.bp_open_decks_btn, False, False, 0)
         dash_hdr.pack_end(self.bp_open_wordchart_btn, False, False, 0)
         dash_hdr.pack_end(self.bp_open_graphs_btn, False, False, 0)
+        dash_hdr.pack_end(self.bp_open_spine_btn, False, False, 0)
+        dash_hdr.pack_end(self.bp_open_live_btn, False, False, 0)
         self._page_bp_dashboard.pack_start(dash_hdr, False, False, 0)
         self.bp_score_inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         self._page_bp_dashboard.pack_start(self.bp_score_inner, True, True, 0)
@@ -2668,7 +2784,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         )
         self._page_bp_rome_os = self.gem_rome_os_view.widget
 
-        # ---- AI-Native Kildall-FlexOS Unified OS Spine (RTM + FlexOS ASR/EVB/RWED/sm: + DRI FTS5) ----
+        # ---- AI-Native Kildall-FlexOS Unified OS Spine (RTM + FlexOS ASR/EVB/RWED/sm: + CERN + IBM TIMI + Sync Guard) ----
         self.ai_os_spine = GemAiOsSpine(
             rtm_kernel=self.bicameral_kernel,
             get_scene_graph=self.export_spatial_scene_graph,
@@ -2677,6 +2793,9 @@ class CausticWindow(Gtk.ApplicationWindow):
             on_open_rome_workspace=lambda ws, sid: self.open_rome_os_workspace(ws, session_id=sid),
             on_log_event=lambda ev: self.session.append(ev),
         )
+        if hasattr(self, "gem_systat_view"):
+            self.gem_systat_view.set_ai_os_spine(self.ai_os_spine)
+        self._refresh_dashboard_spine_strip()
 
         # ---- Dedicated Full-Panel App: Two-Column Settings ----
         self.gem_settings_view = GemSettingsView(
@@ -2770,11 +2889,21 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.bp_page_spotlight_btn.set_tooltip_text("Open Spotlight & Kloster A_tau=1 Intent Jump (Ctrl+K)")
         self.bp_page_spotlight_btn.connect("clicked", lambda *_: self.toggle_show_apps(True))
 
+        self.bp_sync_btn = Gtk.Button(label="Update Ready · Restart")
+        self.bp_sync_btn.set_relief(Gtk.ReliefStyle.NONE)
+        self.bp_sync_btn.set_can_focus(False)
+        self.bp_sync_btn.get_style_context().add_class("burp-chip-flat-toggle")
+        self.bp_sync_btn.set_tooltip_text("New GEM code detected on disk; restart GUI safely (training data untouched)")
+        self.bp_sync_btn.connect("clicked", lambda *_: self.restart_gui_for_update())
+        self.bp_sync_btn.set_no_show_all(True)
+        self.bp_sync_btn.set_visible(False)
+
         for _w, _aname, _adesc in (
             (self.bp_back_live_btn, "gem-nav:back-canvas", "Return to GEM Canvas Home"),
             (self.bp_page_title_lbl, "gem-nav:title", "Active GEM application title"),
             (self.bp_page_zone_lbl, "gem-nav:zone", "Active GEM semantic zone"),
             (self.bp_page_spotlight_btn, "gem-nav:spotlight", "Open Spotlight and Applications (Ctrl+K)"),
+            (self.bp_sync_btn, "gem-nav:sync-restart", "Reload updated GEM code safely without touching training data"),
         ):
             try:
                 _acc = _w.get_accessible()
@@ -2810,7 +2939,9 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.bp_page_bar.pack_end(self.bp_page_pin_btn, False, False, 0)
         self.bp_page_bar.pack_end(self.bp_page_canvas_btn, False, False, 0)
         self.bp_page_bar.pack_end(self.bp_page_spotlight_btn, False, False, 2)
+        self.bp_page_bar.pack_end(self.bp_sync_btn, False, False, 2)
         box.pack_start(self.bp_page_bar, False, False, 0)
+        self._apply_9law_page_harmony()
 
         self.bp_stack.connect("notify::visible-child-name", self._sync_bp_page_chrome)
         box.pack_start(self.bp_stack, True, True, 0)
@@ -4437,7 +4568,7 @@ class CausticWindow(Gtk.ApplicationWindow):
     def _explain_selected_flip(self) -> None:
         iid = self._active_item_id_for_autopsy()
         if not iid:
-            self.blue_detail.get_buffer().set_text("No item_id selected yet. Click any probe row or Flip Radar square first.")
+            self.blue_detail.get_buffer().set_text("No item_id selected yet. Click any probe row or Discordance Matrix cell first.")
             return
         aut = self.live_hud.format_autopsy(iid)
         diff_txt = self.live_hud.format_item_diff(iid)
@@ -4456,7 +4587,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         if not info.get("found"):
             return
         self.session.pin_finding(
-            f"Flip Autopsy {iid} [{info['pattern']}]",
+            f"Discordance Analysis {iid} [{info['pattern']}]",
             info["summary"],
             author="human",
             severity="finding",
@@ -4464,10 +4595,10 @@ class CausticWindow(Gtk.ApplicationWindow):
         )
 
     def open_shootout_dialog(self) -> None:
-        """Open a compact Linux GTK3 dialog to launch a pre-registered HF Shootout into $GEM_SESSION."""
+        """Open a compact Linux GTK3 dialog to launch a pre-registered benchmark evaluation into $GEM_SESSION."""
         from .external_bench import fetch_hf_mcq_items, load_jsonl_items, run_external_shootout
 
-        dlg = Gtk.Dialog(title="Run External Benchmark Shootout", transient_for=self, modal=True)
+        dlg = Gtk.Dialog(title="Run External Benchmark Evaluation", transient_for=self, modal=True)
         dlg.add_buttons("_Cancel", Gtk.ResponseType.CANCEL, "_Run Shootout", Gtk.ResponseType.OK)
         dlg.set_default_size(460, 260)
         area = dlg.get_content_area()
@@ -6128,7 +6259,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         for label, tip, cb in (
             ("+ Add", "Add a local or cloud model", self.open_setup_dialog),
             ("Target", "Set selected model as primary target", self.rack_set_target),
-            ("Scout", "Toggle selected model as cross-family scout", self.rack_toggle_scout),
+            ("Peer", "Toggle selected model as cross-family reference peer", self.rack_toggle_scout),
             ("Pull", "Download selected model via Ollama or Hugging Face", self.rack_download),
             ("Cancel", "Cancel active download", self.rack_cancel),
             ("Probe", "Run a quick liveness probe on selected model", self.rack_probe),

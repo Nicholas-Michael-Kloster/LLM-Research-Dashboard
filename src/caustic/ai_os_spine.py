@@ -56,8 +56,15 @@ from .cern_interlock import (
     WupperReorderBuffer,
 )
 from .spatial_layout import evaluate_spatial_layout, resolve_ai_intent
+from .gem_sync_guard import (
+    check_gui_code_drift,
+    emit_live_sync_snapshot,
+    install_git_sync_hooks,
+    is_training_path_protected,
+    read_git_head_info,
+)
 
-AI_OS_SPINE_CONTRACT: str = "gem-kildall-flexos-cern-timi-ai-spine/v3.0"
+AI_OS_SPINE_CONTRACT: str = "gem-kildall-flexos-cern-timi-ai-spine/v4.0"
 
 DEFAULT_DRI_ARCHIVE_ROOT: Path = Path("/media/cowboy/research/GEM")
 DEFAULT_CORPUS_FTS_PATH: Path = DEFAULT_DRI_ARCHIVE_ROOT / "analysis" / "cpm-family" / "corpus_fts5.sqlite"
@@ -66,6 +73,8 @@ DEFAULT_INT_E0_MATRIX_PATH: Path = DEFAULT_DRI_ARCHIVE_ROOT / "analysis" / "ccpm
 DEFAULT_CERN_BOUTIQUE_ROOT: Path = Path("/media/cowboy/research/CERN/Boutique")
 DEFAULT_CERN_INVENTORY_PATH: Path = DEFAULT_CERN_BOUTIQUE_ROOT / "11-catalogue" / "inventory.jsonl"
 DEFAULT_CERN_VERIFY_PATH: Path = DEFAULT_CERN_BOUTIQUE_ROOT / "11-catalogue" / "verification.json"
+DEFAULT_IBM_RE_ROOT: Path = Path("/media/cowboy/research/IBM-RE")
+DEFAULT_IBM_RE_RESEARCH_DIR: Path = DEFAULT_IBM_RE_ROOT / "research"
 
 # Clean-room FELIX-inspired AI E-Link chunk framing constants (11-bit E-link + 32-bit trailer)
 FELIX_MAX_ELINK: int = 2047
@@ -272,6 +281,320 @@ class FelixAiElinkBus:
         }
 
 
+# Clean-room CERN ftools-inspired DC-balanced 8b/10b framing (IEEE 802.3 K-symbols)
+K_SYMBOL_CODES: dict[str, tuple[int, int, int]] = {
+    # name -> (placeholder_code, rd_neg_10b, rd_pos_10b)
+    "SOC": (0x100, 0b0011111000, 0b1100000111),    # K28.7
+    "EOC": (0x200, 0b1011101000, 0b0100010111),    # K29.7
+    "COMMA": (0x300, 0b0011111010, 0b1100000101),  # K28.5
+    "SOB": (0x400, 0b0011111001, 0b1100000110),    # K28.1
+    "EOB": (0x500, 0b0011110101, 0b1100001010),    # K28.2
+}
+
+
+def _max_bit_run_10(word: int) -> int:
+    bits = f"{word & 0x3FF:010b}"
+    best = 1
+    cur = 1
+    for i in range(1, 10):
+        if bits[i] == bits[i - 1]:
+            cur += 1
+            if cur > best:
+                best = cur
+        else:
+            cur = 1
+    return best
+
+
+def _build_dc_balanced_8b10b_tables() -> tuple[list[tuple[int, int]], dict[int, int]]:
+    """Construct a clean-room disjoint DC-balanced 8b/10b codebook (max run <= 4 for all data)."""
+    reserved: set[int] = set()
+    decode_map: dict[int, int] = {}
+    for code, w_neg, w_pos in K_SYMBOL_CODES.values():
+        reserved.add(w_neg)
+        reserved.add(w_pos)
+        decode_map[w_neg] = code
+        decode_map[w_pos] = code
+
+    neutral: list[tuple[int, int]] = []
+    paired: list[tuple[int, int]] = []
+    seen_pairs: set[int] = set()
+    for w in range(1024):
+        if w in reserved or _max_bit_run_10(w) > 4:
+            continue
+        ones = bin(w).count("1")
+        if ones == 5:
+            neutral.append((w, w))
+        elif ones == 6:
+            comp = (~w) & 0x3FF
+            if comp not in reserved and comp not in seen_pairs and _max_bit_run_10(comp) <= 4:
+                seen_pairs.add(w)
+                seen_pairs.add(comp)
+                # For rd=-1 emit disp=+2 (6 ones); for rd=+1 emit disp=-2 (4 ones)
+                paired.append((w, comp))
+
+    entries = (neutral + paired)[:256]
+    assert len(entries) == 256
+    for byte_val, (w_neg, w_pos) in enumerate(entries):
+        decode_map[w_neg] = byte_val
+        decode_map[w_pos] = byte_val
+    return entries, decode_map
+
+
+_ENC_8B10B_TABLE, _DEC_8B10B_MAP = _build_dc_balanced_8b10b_tables()
+
+
+class Encoder8b10bFraming:
+    """Clean-room DC-balanced 8b/10b line-code framing inspired by CERN ftools Encoder8b10b."""
+
+    def __init__(self) -> None:
+        self.frames_encoded = 0
+        self.frames_decoded = 0
+        self.decode_errors = 0
+
+    def encode_frame(self, payload: bytes, *, wrap_soc_eoc: bool = True) -> dict[str, Any]:
+        rd = -1
+        symbols: list[int] = []
+        raw_seq: list[int] = []
+        if wrap_soc_eoc:
+            raw_seq.append(K_SYMBOL_CODES["COMMA"][0])
+            raw_seq.append(K_SYMBOL_CODES["SOC"][0])
+        raw_seq.extend(int(b) for b in payload)
+        if wrap_soc_eoc:
+            raw_seq.append(K_SYMBOL_CODES["EOC"][0])
+
+        k_lookup = {code: (wn, wp) for code, wn, wp in K_SYMBOL_CODES.values()}
+        rd_trace: list[int] = []
+        for sym in raw_seq:
+            if sym in k_lookup:
+                w_neg, w_pos = k_lookup[sym]
+            else:
+                w_neg, w_pos = _ENC_8B10B_TABLE[sym & 0xFF]
+            w = w_neg if rd < 0 else w_pos
+            ones = bin(w).count("1")
+            rd += (2 * ones - 10)
+            symbols.append(w)
+            rd_trace.append(rd)
+
+        self.frames_encoded += 1
+        max_abs_rd = max((abs(x) for x in rd_trace), default=0)
+        return {
+            "ok": max_abs_rd <= 1,
+            "symbol_count": len(symbols),
+            "symbols_hex": [f"0x{s:03x}" for s in symbols],
+            "symbols": symbols,
+            "final_rd": rd,
+            "max_abs_rd": max_abs_rd,
+            "dc_balanced": max_abs_rd <= 1,
+        }
+
+    def decode_frame(self, symbols: list[int]) -> dict[str, Any]:
+        out_bytes = bytearray()
+        k_events: list[str] = []
+        k_rev = {code: name for name, (code, _, _) in K_SYMBOL_CODES.items()}
+        for idx, sym in enumerate(symbols):
+            val = _DEC_8B10B_MAP.get(int(sym) & 0x3FF)
+            if val is None:
+                self.decode_errors += 1
+                return {"ok": False, "error": f"Invalid 10-bit codeword 0x{int(sym):03x} at index {idx}", "err_index": idx}
+            if val >= 0x100:
+                k_events.append(k_rev.get(val, f"K_{val:03x}"))
+            else:
+                out_bytes.append(val)
+        self.frames_decoded += 1
+        return {
+            "ok": True,
+            "payload_bytes": len(out_bytes),
+            "text": out_bytes.decode("utf-8", errors="replace"),
+            "control_symbols": k_events,
+        }
+
+    def stats(self) -> dict[str, Any]:
+        return {
+            "frames_encoded": self.frames_encoded,
+            "frames_decoded": self.frames_decoded,
+            "decode_errors": self.decode_errors,
+        }
+
+
+class FlxSequenceChecker:
+    """Clean-room FELIX L1ID / ECR / 5-bit seqnr / chunk-FSM verifier inspired by FlxChecker.h."""
+
+    def __init__(self) -> None:
+        self._expected_seqnr: dict[int, int] = {}
+        self._expected_l1id: dict[int, int] = {}
+        self._current_ecr: dict[int, int] = {}
+        self._in_multi: dict[int, bool] = {}
+        self.chunks_checked = 0
+        self.seqnr_errors = 0
+        self.l1id_errors = 0
+        self.fsm_errors = 0
+        self.crc_errors = 0
+
+    def check_chunk(
+        self,
+        *,
+        elink: int,
+        seqnr: int,
+        chunk_type: str,
+        l1id: int | None = None,
+        ecr: int | None = None,
+        crc_ok: bool = True,
+    ) -> dict[str, Any]:
+        ch = int(elink) & 0x7FF
+        s = int(seqnr) % FELIX_SEQNR_MOD
+        ctype = str(chunk_type or "BOTH").strip().upper()
+        errors: list[str] = []
+
+        if ch in self._expected_seqnr and self._expected_seqnr[ch] != s:
+            self.seqnr_errors += 1
+            errors.append(f"seqnr_mismatch:expected={self._expected_seqnr[ch]},got={s}")
+        self._expected_seqnr[ch] = (s + 1) % FELIX_SEQNR_MOD
+
+        in_m = self._in_multi.get(ch, False)
+        if ctype == "BOTH":
+            if in_m:
+                self.fsm_errors += 1
+                errors.append("chunk_fsm:BOTH_while_in_multi_chunk")
+            self._in_multi[ch] = False
+        elif ctype == "FIRST":
+            if in_m:
+                self.fsm_errors += 1
+                errors.append("chunk_fsm:FIRST_without_prior_LAST")
+            self._in_multi[ch] = True
+        elif ctype == "MIDDLE":
+            if not in_m:
+                self.fsm_errors += 1
+                errors.append("chunk_fsm:orphan_MIDDLE")
+        elif ctype == "LAST":
+            if not in_m:
+                self.fsm_errors += 1
+                errors.append("chunk_fsm:orphan_LAST")
+            self._in_multi[ch] = False
+        elif ctype not in ("OUTOFBAND", "TIMEOUT", "NULLFILL"):
+            self.fsm_errors += 1
+            errors.append(f"chunk_fsm:unknown_type:{ctype}")
+
+        if l1id is not None:
+            l1 = int(l1id) & 0xFFFFFF
+            ecr_val = int(ecr) & 0xFF if ecr is not None else self._current_ecr.get(ch, 0)
+            prev_ecr = self._current_ecr.get(ch)
+            if prev_ecr is not None and ecr_val != prev_ecr:
+                # Event Counter Reset (ECR) cleanly resets L1ID expectation to 0
+                self._expected_l1id[ch] = 0
+            self._current_ecr[ch] = ecr_val
+            if ch in self._expected_l1id and self._expected_l1id[ch] != l1:
+                self.l1id_errors += 1
+                errors.append(f"l1id_mismatch:expected={self._expected_l1id[ch]},got={l1}")
+            self._expected_l1id[ch] = (l1 + 1) & 0xFFFFFF
+
+        if not crc_ok:
+            self.crc_errors += 1
+            errors.append("crc16_mismatch")
+
+        self.chunks_checked += 1
+        return {
+            "ok": len(errors) == 0,
+            "elink": ch,
+            "seqnr": s,
+            "chunk_type": ctype,
+            "errors": errors,
+            "stats": self.stats(),
+        }
+
+    def stats(self) -> dict[str, Any]:
+        return {
+            "chunks_checked": self.chunks_checked,
+            "seqnr_errors": self.seqnr_errors,
+            "l1id_errors": self.l1id_errors,
+            "fsm_errors": self.fsm_errors,
+            "crc_errors": self.crc_errors,
+            "tracked_elinks": len(self._expected_seqnr),
+        }
+
+
+# Clean-room IEEE 1149.1 16-state JTAG TAP FSM (inspired by CERN ftools JtagSequence.h)
+_JTAG_TAP_TRANSITIONS: dict[str, tuple[str, str]] = {
+    # state -> (next_if_tms_0, next_if_tms_1)
+    "TEST_LOGIC_RESET": ("RUN_TEST_IDLE", "TEST_LOGIC_RESET"),
+    "RUN_TEST_IDLE": ("RUN_TEST_IDLE", "SELECT_DR_SCAN"),
+    "SELECT_DR_SCAN": ("CAPTURE_DR", "SELECT_IR_SCAN"),
+    "CAPTURE_DR": ("SHIFT_DR", "EXIT1_DR"),
+    "SHIFT_DR": ("SHIFT_DR", "EXIT1_DR"),
+    "EXIT1_DR": ("PAUSE_DR", "UPDATE_DR"),
+    "PAUSE_DR": ("PAUSE_DR", "EXIT2_DR"),
+    "EXIT2_DR": ("SHIFT_DR", "UPDATE_DR"),
+    "UPDATE_DR": ("RUN_TEST_IDLE", "SELECT_DR_SCAN"),
+    "SELECT_IR_SCAN": ("CAPTURE_IR", "TEST_LOGIC_RESET"),
+    "CAPTURE_IR": ("SHIFT_IR", "EXIT1_IR"),
+    "SHIFT_IR": ("SHIFT_IR", "EXIT1_IR"),
+    "EXIT1_IR": ("PAUSE_IR", "UPDATE_IR"),
+    "PAUSE_IR": ("PAUSE_IR", "EXIT2_IR"),
+    "EXIT2_IR": ("SHIFT_IR", "UPDATE_IR"),
+    "UPDATE_IR": ("RUN_TEST_IDLE", "SELECT_DR_SCAN"),
+}
+
+
+class JtagTapVerifier:
+    """Clean-room IEEE 1149.1 16-state JTAG TAP controller & I/D scan sequence parser."""
+
+    def __init__(self) -> None:
+        self.state: str = "TEST_LOGIC_RESET"
+        self.steps: int = 0
+
+    def step_tms(self, tms_bits: list[int]) -> dict[str, Any]:
+        trace: list[str] = [self.state]
+        for bit in tms_bits:
+            b = 1 if int(bit) else 0
+            self.state = _JTAG_TAP_TRANSITIONS[self.state][b]
+            self.steps += 1
+            trace.append(self.state)
+        return {"ok": True, "state": self.state, "steps": self.steps, "trace": trace}
+
+    def verify_5_ones_reset_invariant(self) -> bool:
+        """Exhaustively check that 5 consecutive TMS=1 cycles reset ALL 16 TAP states."""
+        for start in _JTAG_TAP_TRANSITIONS:
+            st = start
+            for _ in range(5):
+                st = _JTAG_TAP_TRANSITIONS[st][1]
+            if st != "TEST_LOGIC_RESET":
+                return False
+        return True
+
+    def parse_sequence(self, text: str) -> dict[str, Any]:
+        """Parse JtagSequence-format lines (`I|i|D|d <nbits> <hex_bytes...>`)."""
+        records: list[dict[str, Any]] = []
+        for lineno, raw in enumerate(str(text or "").splitlines(), 1):
+            ln = raw.strip()
+            if not ln or ln.startswith("#"):
+                continue
+            parts = ln.split()
+            if len(parts) < 3:
+                return {"ok": False, "error": f"Line {lineno}: expected '<I|i|D|d> <nbits> <hex...>'", "records": records}
+            kind = parts[0]
+            if kind not in ("I", "i", "D", "d"):
+                return {"ok": False, "error": f"Line {lineno}: invalid record tag {kind!r}", "records": records}
+            try:
+                nbits = int(parts[1])
+                raw_bytes = [int(tok, 16) for tok in parts[2:]]
+            except ValueError as exc:
+                return {"ok": False, "error": f"Line {lineno}: parse error ({exc})", "records": records}
+            need_bytes = (nbits + 7) // 8
+            if nbits <= 0 or len(raw_bytes) != need_bytes or any(b < 0 or b > 0xFF for b in raw_bytes):
+                return {
+                    "ok": False,
+                    "error": f"Line {lineno}: bit/byte width mismatch (nbits={nbits}, need={need_bytes}, got={len(raw_bytes)})",
+                    "records": records,
+                }
+            records.append({
+                "is_instruction": kind in ("I", "i"),
+                "read_tdi": kind in ("I", "D"),
+                "nbits": nbits,
+                "hex_bytes": [f"0x{b:02x}" for b in raw_bytes],
+            })
+        return {"ok": True, "string_count": len(records), "records": records}
+
+
 # Clean-room IBM AS/400 TIMI (Technology-Independent Machine Interface) Typed Object Store
 TIMI_OBJECT_TYPES: dict[str, tuple[str, ...]] = {
     "*MODEL": ("inspect", "evaluate", "route"),
@@ -280,6 +603,14 @@ TIMI_OBJECT_TYPES: dict[str, tuple[str, ...]] = {
     "*PROOF": ("inspect", "verify"),  # Strictly immutable: no write/delete methods allowed
     "*CORPUS": ("inspect", "query"),  # Strictly read-only archive object
     "*STREAM": ("inspect", "send", "recv"),
+}
+
+TIMI_AUTHORITIES: dict[str, int] = {
+    "*EXCLUDE": 0,
+    "*OBJOPR": 1,
+    "*USE": 2,
+    "*CHANGE": 3,
+    "*ALL": 4,
 }
 
 
@@ -293,6 +624,7 @@ class TimiObject:
     rwed_mask: int
     immutable: bool
     metadata: dict[str, Any]
+    authorities: dict[int, str] | None = None
     header_sha384: str = ""
 
     def to_dict(self) -> dict[str, Any]:
@@ -303,13 +635,14 @@ class TimiObject:
             "owner_pid": self.owner_pid,
             "rwed_hex": f"0x{self.rwed_mask:04x}",
             "immutable": self.immutable,
+            "authorities": {str(k): v for k, v in (self.authorities or {}).items()},
             "metadata": dict(self.metadata),
             "header_sha384": self.header_sha384,
         }
 
 
 class TimiObjectStore:
-    """Capability-tagged typed object store so AI agents never touch raw untyped pointers."""
+    """Capability-tagged typed object store with IBM AS/400 object-level authority matrix."""
 
     def __init__(self) -> None:
         self._objects: dict[str, TimiObject] = {}
@@ -332,6 +665,7 @@ class TimiObjectStore:
         immutable = otype in ("*PROOF", "*CORPUS")
         meta = dict(metadata or {})
         hdr = canonical_sha384({"name": key, "obj_type": otype, "owner_pid": int(owner_pid), "immutable": immutable, "metadata": meta})
+        auths = {int(owner_pid): "*USE" if immutable else "*ALL"}
         obj = TimiObject(
             name=key,
             obj_type=otype,
@@ -339,12 +673,31 @@ class TimiObjectStore:
             rwed_mask=int(rwed_mask) & 0x0FFF,
             immutable=immutable,
             metadata=meta,
+            authorities=auths,
             header_sha384=hdr,
         )
         self._objects[key] = obj
         return {"ok": True, "object": obj.to_dict()}
 
-    def invoke(self, *, name: str, method: str, caller_rwed: int) -> dict[str, Any]:
+    def grant_authority(self, *, name: str, target_pid: int, authority: str) -> dict[str, Any]:
+        obj = self._objects.get(str(name or "").strip())
+        if obj is None:
+            return {"ok": False, "error": f"TIMI object not found: {name!r}", "retcode": -1}
+        auth = str(authority or "").strip().upper()
+        if auth not in TIMI_AUTHORITIES:
+            return {"ok": False, "error": f"Unknown TIMI authority {auth!r}", "retcode": -1}
+        if obj.immutable and TIMI_AUTHORITIES[auth] > TIMI_AUTHORITIES["*USE"]:
+            return {
+                "ok": False,
+                "error": f"Immutable {obj.obj_type} cannot grant mutating authority {auth}",
+                "retcode": DRI_ERR_REDUCED_ACCESS,
+            }
+        if obj.authorities is None:
+            obj.authorities = {}
+        obj.authorities[int(target_pid)] = auth
+        return {"ok": True, "retcode": DRI_OK, "object": obj.to_dict()}
+
+    def invoke(self, *, name: str, method: str, caller_rwed: int, caller_pid: int = 1) -> dict[str, Any]:
         key = str(name or "").strip()
         meth = str(method or "").strip().lower()
         obj = self._objects.get(key)
@@ -357,13 +710,86 @@ class TimiObjectStore:
                 "error": f"TIMI type enforcement rejected '{meth}' on {obj.obj_type} (allowed: {list(allowed)})",
                 "retcode": DRI_ERR_REDUCED_ACCESS,
             }
-        need = int(RWEDMask.OWNER_R) if meth in ("inspect", "verify", "verify_chain", "query", "recv") else int(RWEDMask.OWNER_E)
+        auths = obj.authorities or {}
+        eff_auth = auths.get(int(caller_pid), "*USE")
+        if eff_auth == "*EXCLUDE":
+            return {
+                "ok": False,
+                "error": f"TIMI authority *EXCLUDE denied PID {caller_pid} on {key}",
+                "retcode": DRI_ERR_REDUCED_ACCESS,
+            }
+        is_read = meth in ("inspect", "verify", "verify_chain", "query", "recv")
+        need = int(RWEDMask.OWNER_R) if is_read else int(RWEDMask.OWNER_E)
         if (int(caller_rwed) & need) != need:
             return {"ok": False, "error": f"Insufficient RWED capability for {meth} on {key}", "retcode": DRI_ERR_REDUCED_ACCESS}
-        return {"ok": True, "retcode": DRI_OK, "method": meth, "object": obj.to_dict()}
+        return {"ok": True, "retcode": DRI_OK, "method": meth, "effective_authority": eff_auth, "object": obj.to_dict()}
 
     def list_objects(self) -> list[dict[str, Any]]:
         return [o.to_dict() for o in self._objects.values()]
+
+
+class HacmpQuorumManager:
+    """Clean-room IBM AIX HACMP / PowerHA strict-majority quorum & split-brain fence."""
+
+    def __init__(self, nodes: tuple[str, ...] = ("gem-gtk", "rome-os:8774", "frontier:8780", "ollama:11434", "core3-c99")) -> None:
+        self._nodes: dict[str, bool] = {n: True for n in nodes}
+        self._failovers: int = 0
+
+    def set_node_alive(self, node: str, alive: bool) -> dict[str, Any]:
+        key = str(node or "").strip()
+        if not key:
+            return {"ok": False, "error": "node name must be non-empty"}
+        prev = self._nodes.get(key)
+        self._nodes[key] = bool(alive)
+        if prev is True and not alive:
+            self._failovers += 1
+        return {"ok": True, **self.status()}
+
+    def status(self) -> dict[str, Any]:
+        total = len(self._nodes)
+        alive_nodes = [n for n, ok in self._nodes.items() if ok]
+        quorum_needed = (total // 2) + 1
+        quorum_ok = len(alive_nodes) >= quorum_needed
+        return {
+            "total_nodes": total,
+            "alive_count": len(alive_nodes),
+            "quorum_needed": quorum_needed,
+            "quorum_ok": quorum_ok,
+            "fence_mode": "ACTIVE_RW" if quorum_ok else "FENCE_READONLY",
+            "primary_node": alive_nodes[0] if (quorum_ok and alive_nodes) else None,
+            "failovers": self._failovers,
+            "nodes": dict(self._nodes),
+        }
+
+
+def check_ibm4690_flexos_parity(
+    *,
+    variant: str = "fastload",
+    dat_magic_hex: str = "0x98765432",
+) -> dict[str, Any]:
+    """Clean-room IBM 4690 OS / Digital Research FlexOS 286 structural parity verifier."""
+    v = str(variant or "fastload").strip().lower()
+    valid_variants = ("fastload", "relocatable", "flat32", "standard")
+    magic = str(dat_magic_hex or "").strip().lower()
+    if magic == "0x98765432":
+        dat_mode = "plain_raw_records"
+        fail_closed = False
+    elif magic == "0x98765aa5":
+        dat_mode = "opaque_compressed_bytes"
+        fail_closed = True
+    else:
+        dat_mode = "unknown_magic_rejected"
+        fail_closed = True
+    return {
+        "ok": v in valid_variants and dat_mode != "unknown_magic_rejected",
+        "lineage": "Digital Research FlexOS 286/386 -> IBM 4690 OS",
+        "variant": v,
+        "variant_valid": v in valid_variants,
+        "dat_magic_hex": magic,
+        "dat_mode": dat_mode,
+        "fail_closed_opaque": fail_closed,
+        "static_only_non_executing": True,
+    }
 
 
 @dataclass(frozen=True)
@@ -488,8 +914,40 @@ AI_SYSCALL_SPECS: tuple[AiSyscallSpec, ...] = (
         name="I_OBJECT",
         lineage="IBM AS/400 TIMI Typed Capability Single-Level Object Store",
         required_rwed=int(RWEDMask.OWNER_R),
-        summary="Create, list, or invoke type-enforced TIMI objects (*MODEL/*SESSION/*WORKSPACE/*PROOF/*CORPUS/*STREAM).",
-        params_schema={"op": "list|create|invoke", "name": "str", "obj_type": "str", "method": "str"},
+        summary="Create, list, grant authority, or invoke type-enforced TIMI objects (*MODEL/*SESSION/*WORKSPACE/*PROOF/*CORPUS/*STREAM).",
+        params_schema={"op": "list|create|invoke|grant", "name": "str", "obj_type": "str", "method": "str"},
+    ),
+    AiSyscallSpec(
+        fn_id=0x0F,
+        name="F_VERIFY",
+        lineage="CERN ftools Encoder8b10b + FlxChecker (L1ID/ECR) + IEEE 1149.1 JTAG TAP",
+        required_rwed=int(RWEDMask.OWNER_R),
+        summary="Run DC-balanced 8b/10b framing round-trip, FELIX L1ID/ECR/seqnr checks, or IEEE 1149.1 JTAG TAP verification.",
+        params_schema={"op": "status|8b10b_roundtrip|flx_check|jtag_step|jtag_parse"},
+    ),
+    AiSyscallSpec(
+        fn_id=0x10,
+        name="I_QUORUM",
+        lineage="IBM AIX HACMP Quorum Fence + IBM 4690 / FlexOS 286 Parity",
+        required_rwed=int(RWEDMask.OWNER_R),
+        summary="Inspect or heartbeat majority quorum (split-brain FENCE_READONLY) and verify IBM 4690 / FlexOS structural parity.",
+        params_schema={"op": "status|heartbeat|ibm4690_check", "node": "str", "alive": "bool"},
+    ),
+    AiSyscallSpec(
+        fn_id=0x11,
+        name="I_CORPUS",
+        lineage="IBM-RE Primary Research Archive Oracle (10,911 Verified Files / 128 Sessions)",
+        required_rwed=int(RWEDMask.OWNER_R),
+        summary="0-token read-only search across IBM-RE research STATUS.md and target monographs (AS/400 TIMI, AIX, HACMP, IBM 4690).",
+        params_schema={"query": "str", "limit": "int (1..10)"},
+    ),
+    AiSyscallSpec(
+        fn_id=0x12,
+        name="G_SYNC",
+        lineage="GEM Immutable Live Auto-Sync & Training-Data Isolation Guard",
+        required_rwed=int(RWEDMask.OWNER_R),
+        summary="Inspect git HEAD drift, active training freeze, protected training paths, or emit immutable SHA-384 sync snapshots.",
+        params_schema={"op": "status|sync|check_path|install_hooks_dry_run", "path": "optional str"},
     ),
 )
 
@@ -741,6 +1199,87 @@ def query_cern_boutique(
     }
 
 
+def inspect_ibm_re_status(
+    *,
+    research_dir: Path | None = None,
+) -> dict[str, Any]:
+    """Read-only status check of the mounted IBM-RE primary research archive."""
+    rdir = Path(research_dir) if research_dir is not None else Path(
+        os.environ.get("GEM_IBM_RE_RESEARCH_DIR", str(DEFAULT_IBM_RE_RESEARCH_DIR))
+    )
+    status_md = rdir / "STATUS.md"
+    targets_dir = rdir / "targets"
+    target_docs = list(targets_dir.glob("*.md")) if targets_dir.is_dir() else []
+    return {
+        "drive_mounted": status_md.is_file(),
+        "research_dir": str(rdir),
+        "status_md_present": status_md.is_file(),
+        "target_monographs": len(target_docs),
+        "read_only": True,
+    }
+
+
+def query_ibm_re_corpus(
+    query: str,
+    *,
+    limit: int = 5,
+    research_dir: Path | None = None,
+) -> dict[str, Any]:
+    """0-token read-only search over IBM-RE research STATUS.md and targets/*.md."""
+    clean_q = str(query or "").strip()
+    lim = max(1, min(10, int(limit or 5)))
+    rdir = Path(research_dir) if research_dir is not None else Path(
+        os.environ.get("GEM_IBM_RE_RESEARCH_DIR", str(DEFAULT_IBM_RE_RESEARCH_DIR))
+    )
+    status_md = rdir / "STATUS.md"
+    if not clean_q:
+        return {"ok": False, "error": "query must be non-empty", "hits": [], "drive_mounted": status_md.is_file(), "tokens_used": 0}
+    if not rdir.is_dir() or not status_md.is_file():
+        return {
+            "ok": False,
+            "error": f"IBM-RE research directory not mounted at {rdir}",
+            "hits": [],
+            "drive_mounted": False,
+            "tokens_used": 0,
+        }
+
+    terms = [t.lower() for t in clean_q.split() if t.strip()]
+    candidates: list[Path] = []
+    tdir = rdir / "targets"
+    if tdir.is_dir():
+        candidates.extend(sorted(tdir.glob("*.md")))
+    candidates.append(status_md)
+
+    hits: list[dict[str, Any]] = []
+    for doc_path in candidates:
+        if len(hits) >= lim:
+            break
+        try:
+            with doc_path.open("r", encoding="utf-8", errors="replace") as fh:
+                for lineno, line in enumerate(fh, 1):
+                    low = line.lower()
+                    if all(t in low for t in terms):
+                        hits.append({
+                            "document": str(doc_path.relative_to(rdir)),
+                            "line": lineno,
+                            "snippet": line.strip().replace("\u2014", " - ")[:240],
+                        })
+                        if len(hits) >= lim:
+                            break
+        except OSError:
+            continue
+
+    return {
+        "ok": True,
+        "query": clean_q,
+        "hit_count": len(hits),
+        "hits": hits,
+        "drive_mounted": True,
+        "read_only": True,
+        "tokens_used": 0,
+    }
+
+
 class GemAiOsSpine:
     """Unified AI-Native Kildall-FlexOS OS Spine bridging kernel, Rome OS, and Spatial Shell."""
 
@@ -755,6 +1294,7 @@ class GemAiOsSpine:
         on_log_event: Callable[[dict[str, Any]], None] | None = None,
         fts_path: Path | None = None,
         cern_inventory_path: Path | None = None,
+        ibm_re_research_dir: Path | None = None,
     ) -> None:
         self.rtm_kernel = rtm_kernel if rtm_kernel is not None else RTMKernel(num_consoles=4)
         self.flexos_async = FlexOSAsyncEngine(max_procs=32)
@@ -766,19 +1306,25 @@ class GemAiOsSpine:
         self.net_v86 = FlexOSNetV86Engine()
         self.net_v86.net_set_loclname("GEM_LOCAL_0")
 
-        # CERN LHC-DAQ Radiation-Hardened Interlock Plane (TIM + Wupper + FELIX E-Link Ring)
+        # CERN LHC-DAQ Radiation-Hardened Interlock Plane (TIM + Wupper + FELIX E-Link + 8b/10b + FlxChecker + JTAG TAP)
         self.cern_fsm = OneHotSafeFSM()
         self.cern_freeze_ring = PostMortemFreezeRing(capacity=64)
         self.cern_fftv = ResonantTriggerVeto(match_level=10, run_mode=True)
         self.cern_reorder: WupperReorderBuffer[dict[str, Any]] = WupperReorderBuffer(max_tags=16)
         self.felix_ring = FelixAiElinkBus(ring_capacity=128)
+        self.encoder_8b10b = Encoder8b10bFraming()
+        self.flx_checker = FlxSequenceChecker()
+        self.jtag_tap = JtagTapVerifier()
 
-        # IBM AS/400 TIMI Typed Single-Level Object Store (seeded with canonical read-only objects)
+        # IBM AS/400 TIMI Typed Single-Level Object Store + AIX HACMP Quorum Manager
         self.timi_store = TimiObjectStore()
         self.timi_store.create(name="DRI_CPM_FLEXOS", obj_type="*CORPUS", owner_pid=0, rwed_mask=int(RWEDMask.OWNER_R), metadata={"root": str(DEFAULT_DRI_ARCHIVE_ROOT)})
         self.timi_store.create(name="CERN_BOUTIQUE", obj_type="*CORPUS", owner_pid=0, rwed_mask=int(RWEDMask.OWNER_R), metadata={"root": str(DEFAULT_CERN_BOUTIQUE_ROOT)})
+        self.timi_store.create(name="IBM_RE_ARCHIVE", obj_type="*CORPUS", owner_pid=0, rwed_mask=int(RWEDMask.OWNER_R), metadata={"root": str(DEFAULT_IBM_RE_ROOT)})
         self.timi_store.create(name="SPATIAL_9LAWS", obj_type="*PROOF", owner_pid=0, rwed_mask=int(RWEDMask.OWNER_R), metadata={"laws": 9, "sisters": 9})
         self.timi_store.create(name="ROME_OS_STAGE", obj_type="*WORKSPACE", owner_pid=0, rwed_mask=int(RWEDMask.OWNER_R | RWEDMask.OWNER_E), metadata={"port": 8774})
+        self.hacmp_quorum = HacmpQuorumManager()
+        self._boot_git_head: str = str(read_git_head_info().get("head_sha") or "")
 
         self._get_scene_graph = get_scene_graph
         self._get_app_by_id = get_app_by_id
@@ -787,6 +1333,7 @@ class GemAiOsSpine:
         self._on_log_event = on_log_event
         self._fts_path = fts_path
         self._cern_inventory_path = cern_inventory_path
+        self._ibm_re_research_dir = ibm_re_research_dir
 
         self._agents: dict[int, AiProcessToken] = {}
         self._sm_ids: dict[str, int] = {}
@@ -1297,11 +1844,37 @@ class GemAiOsSpine:
                     data=cres,
                     error=str(cres.get("error") or ""),
                 )
+            if op == "grant":
+                if (token.rwed_mask & int(RWEDMask.OWNER_W)) != int(RWEDMask.OWNER_W):
+                    return self._finalize(
+                        ok=False,
+                        syscall=spec.name,
+                        fn_id=spec.fn_id,
+                        token=token,
+                        retcode=DRI_ERR_REDUCED_ACCESS,
+                        data={},
+                        error="TIMI authority grant requires OWNER_W capability",
+                    )
+                gres = self.timi_store.grant_authority(
+                    name=str(params.get("name") or ""),
+                    target_pid=int(params.get("target_pid", token.pid)),
+                    authority=str(params.get("authority") or "*USE"),
+                )
+                return self._finalize(
+                    ok=bool(gres.get("ok")),
+                    syscall=spec.name,
+                    fn_id=spec.fn_id,
+                    token=token,
+                    retcode=int(gres.get("retcode", DRI_OK if gres.get("ok") else -1)),
+                    data=gres,
+                    error=str(gres.get("error") or ""),
+                )
             if op == "invoke":
                 ires = self.timi_store.invoke(
                     name=str(params.get("name") or ""),
                     method=str(params.get("method") or "inspect"),
                     caller_rwed=token.rwed_mask,
+                    caller_pid=token.pid,
                 )
                 return self._finalize(
                     ok=bool(ires.get("ok")),
@@ -1320,6 +1893,162 @@ class GemAiOsSpine:
                 retcode=DRI_OK,
                 data={"objects": self.timi_store.list_objects(), "supported_types": list(TIMI_OBJECT_TYPES.keys())},
             )
+
+        if spec.name == "F_VERIFY":
+            op = str(params.get("op") or "status").strip().lower()
+            if op == "8b10b_roundtrip":
+                raw_txt = str(params.get("payload") or "GEM-8B10B-SYNC")
+                enc = self.encoder_8b10b.encode_frame(raw_txt.encode("utf-8"), wrap_soc_eoc=bool(params.get("wrap", True)))
+                dec = self.encoder_8b10b.decode_frame(enc["symbols"])
+                rt_ok = bool(enc["ok"] and dec["ok"] and dec["text"] == raw_txt)
+                return self._finalize(
+                    ok=rt_ok,
+                    syscall=spec.name,
+                    fn_id=spec.fn_id,
+                    token=token,
+                    retcode=DRI_OK if rt_ok else -1,
+                    data={"encoded": enc, "decoded": dec, "roundtrip_exact": rt_ok},
+                )
+            if op == "flx_check":
+                chk = self.flx_checker.check_chunk(
+                    elink=int(params.get("elink", 1)),
+                    seqnr=int(params.get("seqnr", 0)),
+                    chunk_type=str(params.get("chunk_type") or "BOTH"),
+                    l1id=params.get("l1id"),
+                    ecr=params.get("ecr"),
+                    crc_ok=bool(params.get("crc_ok", True)),
+                )
+                return self._finalize(
+                    ok=bool(chk["ok"]),
+                    syscall=spec.name,
+                    fn_id=spec.fn_id,
+                    token=token,
+                    retcode=DRI_OK if chk["ok"] else -1,
+                    data=chk,
+                    error=", ".join(chk["errors"]),
+                )
+            if op == "jtag_step":
+                bits = [int(x) for x in (params.get("tms") or [1, 1, 1, 1, 1])]
+                jres = self.jtag_tap.step_tms(bits)
+                jres["reset_5_ones_proven"] = self.jtag_tap.verify_5_ones_reset_invariant()
+                return self._finalize(ok=True, syscall=spec.name, fn_id=spec.fn_id, token=token, retcode=DRI_OK, data=jres)
+            if op == "jtag_parse":
+                pres = self.jtag_tap.parse_sequence(str(params.get("sequence") or ""))
+                return self._finalize(
+                    ok=bool(pres["ok"]),
+                    syscall=spec.name,
+                    fn_id=spec.fn_id,
+                    token=token,
+                    retcode=DRI_OK if pres["ok"] else -1,
+                    data=pres,
+                    error=str(pres.get("error") or ""),
+                )
+            return self._finalize(
+                ok=True,
+                syscall=spec.name,
+                fn_id=spec.fn_id,
+                token=token,
+                retcode=DRI_OK,
+                data={
+                    "encoder_8b10b": self.encoder_8b10b.stats(),
+                    "flx_checker": self.flx_checker.stats(),
+                    "jtag_tap": {
+                        "state": self.jtag_tap.state,
+                        "steps": self.jtag_tap.steps,
+                        "reset_5_ones_proven": self.jtag_tap.verify_5_ones_reset_invariant(),
+                    },
+                },
+            )
+
+        if spec.name == "I_QUORUM":
+            op = str(params.get("op") or "status").strip().lower()
+            if op == "heartbeat":
+                if (token.rwed_mask & int(RWEDMask.OWNER_W)) != int(RWEDMask.OWNER_W):
+                    return self._finalize(
+                        ok=False,
+                        syscall=spec.name,
+                        fn_id=spec.fn_id,
+                        token=token,
+                        retcode=DRI_ERR_REDUCED_ACCESS,
+                        data={},
+                        error="HACMP quorum heartbeat mutation requires OWNER_W capability",
+                    )
+                qres = self.hacmp_quorum.set_node_alive(str(params.get("node") or ""), bool(params.get("alive", True)))
+                return self._finalize(
+                    ok=bool(qres.get("ok")),
+                    syscall=spec.name,
+                    fn_id=spec.fn_id,
+                    token=token,
+                    retcode=DRI_OK if qres.get("ok") else -1,
+                    data=qres,
+                    error=str(qres.get("error") or ""),
+                )
+            if op == "ibm4690_check":
+                p4690 = check_ibm4690_flexos_parity(
+                    variant=str(params.get("variant") or "fastload"),
+                    dat_magic_hex=str(params.get("dat_magic_hex") or "0x98765432"),
+                )
+                return self._finalize(
+                    ok=bool(p4690["ok"]),
+                    syscall=spec.name,
+                    fn_id=spec.fn_id,
+                    token=token,
+                    retcode=DRI_OK if p4690["ok"] else -1,
+                    data=p4690,
+                )
+            return self._finalize(
+                ok=True,
+                syscall=spec.name,
+                fn_id=spec.fn_id,
+                token=token,
+                retcode=DRI_OK,
+                data={
+                    "hacmp_quorum": self.hacmp_quorum.status(),
+                    "ibm4690_parity": check_ibm4690_flexos_parity(),
+                },
+            )
+
+        if spec.name == "I_CORPUS":
+            q = str(params.get("query") or "").strip()
+            lim = int(params.get("limit", 5))
+            ires_c = query_ibm_re_corpus(q, limit=lim, research_dir=self._ibm_re_research_dir)
+            return self._finalize(
+                ok=bool(ires_c.get("ok")),
+                syscall=spec.name,
+                fn_id=spec.fn_id,
+                token=token,
+                retcode=DRI_OK if ires_c.get("ok") else -1,
+                data=ires_c,
+                error=str(ires_c.get("error") or ""),
+            )
+
+        if spec.name == "G_SYNC":
+            op = str(params.get("op") or "status").strip().lower()
+            if op == "check_path":
+                chk_p = is_training_path_protected(str(params.get("path") or ""))
+                return self._finalize(ok=True, syscall=spec.name, fn_id=spec.fn_id, token=token, retcode=DRI_OK, data=chk_p)
+            if op == "sync":
+                if (token.rwed_mask & int(RWEDMask.OWNER_W)) != int(RWEDMask.OWNER_W):
+                    return self._finalize(
+                        ok=False,
+                        syscall=spec.name,
+                        fn_id=spec.fn_id,
+                        token=token,
+                        retcode=DRI_ERR_REDUCED_ACCESS,
+                        data={},
+                        error="G_SYNC snapshot emission requires OWNER_W capability",
+                    )
+                s_dir = Path(params["sync_dir"]) if params.get("sync_dir") else None
+                sres = emit_live_sync_snapshot(
+                    sync_dir=s_dir,
+                    extra_contracts={"ai_os_spine_contract": AI_OS_SPINE_CONTRACT, "syscalls_available": len(AI_SYSCALL_SPECS)},
+                )
+                return self._finalize(ok=bool(sres.get("ok")), syscall=spec.name, fn_id=spec.fn_id, token=token, retcode=DRI_OK, data=sres)
+            if op == "install_hooks_dry_run":
+                hres = install_git_sync_hooks(dry_run=True)
+                return self._finalize(ok=bool(hres.get("ok")), syscall=spec.name, fn_id=spec.fn_id, token=token, retcode=DRI_OK, data=hres)
+            drift = check_gui_code_drift(self._boot_git_head)
+            return self._finalize(ok=True, syscall=spec.name, fn_id=spec.fn_id, token=token, retcode=DRI_OK, data=drift)
 
         return self._finalize(ok=False, syscall=spec.name, fn_id=spec.fn_id, token=token, retcode=-1, data={}, error="Unhandled syscall")
 
@@ -1366,11 +2095,20 @@ class GemAiOsSpine:
                 "reorder_outstanding": self.cern_reorder.outstanding_count,
             },
             "felix_elink_bus": self.felix_ring.stats(),
+            "felix_verification": {
+                "encoder_8b10b": self.encoder_8b10b.stats(),
+                "flx_checker": self.flx_checker.stats(),
+                "jtag_tap_state": self.jtag_tap.state,
+                "jtag_reset_5_ones_proven": self.jtag_tap.verify_5_ones_reset_invariant(),
+            },
             "timi_object_store": {
                 "object_count": len(self.timi_store.list_objects()),
                 "types": list(TIMI_OBJECT_TYPES.keys()),
             },
+            "hacmp_quorum": self.hacmp_quorum.status(),
             "cern_boutique_corpus": inspect_cern_boutique_status(inventory_path=self._cern_inventory_path),
+            "ibm_re_corpus": inspect_ibm_re_status(research_dir=self._ibm_re_research_dir),
+            "live_sync_guard": check_gui_code_drift(self._boot_git_head),
             "loopback_only": True,
             "constitutional": constitutional_metadata(),
         }
@@ -1385,14 +2123,24 @@ __all__ = [
     "AiSyscallSpec",
     "DEFAULT_CERN_INVENTORY_PATH",
     "DEFAULT_CORPUS_FTS_PATH",
+    "DEFAULT_IBM_RE_RESEARCH_DIR",
+    "Encoder8b10bFraming",
     "FELIX_CHUNK_TYPES",
     "FelixAiElinkBus",
+    "FlxSequenceChecker",
     "GemAiOsSpine",
+    "HacmpQuorumManager",
+    "JtagTapVerifier",
+    "K_SYMBOL_CODES",
+    "TIMI_AUTHORITIES",
     "TIMI_OBJECT_TYPES",
     "TimiObject",
     "TimiObjectStore",
+    "check_ibm4690_flexos_parity",
     "inspect_cern_boutique_status",
     "inspect_dri_archive_status",
+    "inspect_ibm_re_status",
     "query_cern_boutique",
     "query_dri_corpus",
+    "query_ibm_re_corpus",
 ]

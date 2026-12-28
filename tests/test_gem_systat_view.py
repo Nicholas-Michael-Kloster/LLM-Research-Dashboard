@@ -53,3 +53,20 @@ def test_gem_systat_view_gtk_interactions() -> None:
     assert exec_res["executed"] is True
     assert k.vc.consoles[1].mode.value == "BUFFERED"
     assert len(logged) == 2
+
+    # 4-Pillar AI OS Spine tab: live 18-syscall dispatcher, self-test, FELIX OOB pulse, & 0-token search
+    assert "SPINE" in view._mode_buttons
+    view._mode_buttons["SPINE"].set_active(True)
+    assert view.stack.get_visible_child_name() == "spine"
+    st = view.run_spine_self_test()
+    assert st["ok"] is True
+    assert st["encoder_8b10b_exact"] is True
+    assert st["jtag_reset_5_ones_proven"] is True
+    pulse = view.run_spine_felix_pulse()
+    assert pulse["ok"] is True
+    assert pulse["pop_1_oob_priority"]["chunk_type"] == "OUTOFBAND"
+    q_res = view.run_spine_syscall("I_QUORUM", {"op": "status"})
+    assert q_res["ok"] is True
+    c_res = view.run_spine_corpus_search("TIMI", source="ibm", limit=2)
+    assert c_res["tokens_used"] == 0
+    assert "ibm_re" in c_res["archives"]
