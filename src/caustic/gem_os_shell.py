@@ -53,6 +53,7 @@ from .spatial_layout import (
     DEFAULT_INTER_GAP_PX,
     DEFAULT_INTRA_GAP_PX,
     ENTERPRISE_DOCK_APP_IDS,
+    ROME_OS_WORKSPACES,
     SETTINGS_SUBPAGE_IDS,
     SPATIAL_ZONES,
     STUDIO_AND_KERNEL_APP_IDS,
@@ -60,6 +61,7 @@ from .spatial_layout import (
     app_spatial_zone,
     build_spatial_scene_graph,
     evaluate_spatial_layout,
+    resolve_ai_intent,
 )
 
 # ---------------------------------------------------------------------------
@@ -306,6 +308,29 @@ headerbar.gem-slim-header .gem-hdr-wing-slate:checked {
     border: 1px solid alpha(@theme_fg_color, 0.10);
     border-top-width: 2px;
     background: alpha(@theme_fg_color, 0.03);
+}
+.gem-os-intent-hint {
+    font-family: monospace;
+    font-size: 11px;
+    padding: 3px 10px;
+    border-radius: 999px;
+    border: 1px solid alpha(@theme_fg_color, 0.16);
+    background: alpha(@theme_fg_color, 0.05);
+    opacity: 0.86;
+}
+.gem-bp-zone-pill {
+    font-size: 10.5px;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: 999px;
+    border: 1px solid alpha(@theme_fg_color, 0.16);
+    background: alpha(@theme_fg_color, 0.06);
+    opacity: 0.84;
+}
+.gem-os-spatial-proof {
+    font-family: monospace;
+    font-size: 11px;
+    opacity: 0.88;
 }
 .gem-os-zone-blue {
     border-top-color: alpha(#60A5FA, 0.78);
@@ -698,13 +723,13 @@ GEM_APP_CATALOG: tuple[GemAppSpec, ...] = (
     ),
     GemAppSpec(
         id="action:gemz_os",
-        label="GEMZ OS",
+        label="Rome OS",
         page=1,
         accent="pink",
         category="app",
-        keywords=("gemz", "rome", "os", "control", "8774", "8780", "sandbox", "sunburst"),
-        cli_hint="http://127.0.0.1:8774/?app=gemz",
-        description="Open unified 4-OS GEMZ Control Plane (Rome :8774, Frontier :8780/:8781, Desktop :8770).",
+        keywords=("gemz", "rome", "os", "control", "8774", "8780", "sandbox", "sunburst", "frontier", "pixel7", "sisters"),
+        cli_hint="http://127.0.0.1:8774/?embed=1",
+        description="Native embedded GEM / Rome OS (Desktop, 4-OS Control, Sunburst, Frontier, 9 Sisters, Pixel 7).",
         supports_popout=True,
     ),
     # ---- Page 2: 1989 GEM Creative & Publishing Suite + Systems Tools (7 tiles) ----
@@ -1806,6 +1831,7 @@ class GemShowAppsOverlay:
         on_set_app_look: Callable[[str, str | None], None] | None = None,
         on_choose_custom_icon: Callable[[str], None] | None = None,
         on_open_look_settings: Callable[[], None] | None = None,
+        on_open_rome_workspace: Callable[[str], None] | None = None,
     ) -> None:
         Gtk, Gdk, GLib, Pango = _import_gtk()
         self._Gtk = Gtk
@@ -1830,6 +1856,8 @@ class GemShowAppsOverlay:
         self._on_set_app_look = on_set_app_look
         self._on_choose_custom_icon = on_choose_custom_icon
         self._on_open_look_settings = on_open_look_settings
+        self._on_open_rome_workspace = on_open_rome_workspace
+        self._last_intent: dict[str, Any] = {}
 
         self._page = 0
         self._page_count = max((spec.page for spec in GEM_APP_CATALOG), default=1) + 1
@@ -1857,18 +1885,33 @@ class GemShowAppsOverlay:
         outer.set_valign(Gtk.Align.FILL)
         self.root.add(outer)
 
-        # ---- Top Calm Spotlight Search Pill ----
-        search_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
-        search_row.set_halign(Gtk.Align.CENTER)
+        # ---- Top Calm Spotlight Search Pill + Live Kloster A_tau Intent Cue ----
+        search_col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        search_col.set_halign(Gtk.Align.CENTER)
         self.search_entry = Gtk.SearchEntry()
-        self.search_entry.set_placeholder_text("Search apps, models, or commands (Enter to launch)")
-        self.search_entry.set_size_request(380, 38)
+        self.search_entry.set_placeholder_text("Search apps, Rome OS workspaces, or intents (Enter to launch)")
+        self.search_entry.set_size_request(420, 38)
         self.search_entry.get_style_context().add_class("gem-os-search")
+        try:
+            acc = self.search_entry.get_accessible()
+            if acc is not None:
+                acc.set_name("gem-spotlight:input")
+                acc.set_description("Kloster A_tau=1 intent and application search")
+        except Exception:
+            pass
         self.search_entry.connect("changed", lambda *_: self.refresh_grid())
         self.search_entry.connect("activate", self._on_search_activate)
         self.search_entry.connect("key-press-event", self._on_search_key)
-        search_row.pack_start(self.search_entry, False, False, 0)
-        outer.pack_start(search_row, False, False, 0)
+
+        self.intent_hint_lbl = Gtk.Label(label="")
+        self.intent_hint_lbl.set_halign(Gtk.Align.CENTER)
+        self.intent_hint_lbl.get_style_context().add_class("gem-os-intent-hint")
+        self.intent_hint_lbl.set_no_show_all(True)
+        self.intent_hint_lbl.set_visible(False)
+
+        search_col.pack_start(self.search_entry, False, False, 0)
+        search_col.pack_start(self.intent_hint_lbl, False, False, 0)
+        outer.pack_start(search_col, False, False, 0)
 
         # ---- Horizontal Dynamic Workspaces Strip (Text-Free 16:9 Live Miniatures) ----
         self.ws_strip = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=16)
@@ -2067,6 +2110,15 @@ class GemShowAppsOverlay:
         return False
 
     def _on_search_activate(self, _entry: Any) -> None:
+        target = (self._last_intent or {}).get("target") if isinstance(self._last_intent, Mapping) else None
+        if isinstance(target, Mapping) and target.get("kind") == "rome_workspace" and self._on_open_rome_workspace is not None:
+            ws = str(target.get("rome_workspace") or "desktop")
+            self._on_close()
+            self._on_open_rome_workspace(ws)
+            return
+        if isinstance(target, Mapping) and target.get("app_id") and (self._last_intent or {}).get("decision_gate") == "COMMIT":
+            self._launch(str(target["app_id"]))
+            return
         if self._current_items:
             self._launch(self._current_items[0].id)
 
@@ -2384,6 +2436,27 @@ class GemShowAppsOverlay:
         app_looks = self._get_app_looks()
 
         # Default View 0 (empty search): 3-Zone Enterprise Spatial Grid (Gestalt Gamma = 36 / 16 = 2.25 > phi)
+        if not query:
+            self._last_intent = {}
+            self.intent_hint_lbl.set_visible(False)
+        else:
+            intent = resolve_ai_intent(query, app_by_id=GEM_APP_BY_ID)
+            self._last_intent = intent
+            tgt = intent.get("target") or {}
+            gate = str(intent.get("decision_gate") or "ABSTAIN")
+            if gate == "COMMIT" and tgt:
+                self.intent_hint_lbl.set_text(
+                    f"A_tau=1 | Phi_4={intent.get('phi_4', 0.0):.2f} | Enter -> {tgt.get('label', '')} ({tgt.get('role_cue', '')})"
+                )
+                self.intent_hint_lbl.set_visible(True)
+            elif gate == "DISAMBIGUATE" and tgt:
+                self.intent_hint_lbl.set_text(
+                    f"A_tau={intent.get('a_tau', 2)} | Phi_4={intent.get('phi_4', 0.0):.2f} | Top: {tgt.get('label', '')} (refine or click)"
+                )
+                self.intent_hint_lbl.set_visible(True)
+            else:
+                self.intent_hint_lbl.set_visible(False)
+
         if not query and self._page == 0:
             self._current_items = [GEM_APP_BY_ID[aid] for z in SPATIAL_ZONES for aid in z.app_ids if aid in GEM_APP_BY_ID]
             self.grid.set_column_spacing(int(DEFAULT_INTER_GAP_PX))
@@ -2456,9 +2529,17 @@ class GemShowAppsOverlay:
                 self.grid.attach(spacer, c, 0, 1, 1)
 
         if not shown:
-            empty = Gtk.Label(label=f'No tools or settings match "{query}"')
-            empty.get_style_context().add_class("gem-os-settings-sub")
-            self.grid.attach(empty, 0, 0, cols, 1)
+            tgt = (self._last_intent or {}).get("target") or {}
+            if tgt.get("kind") == "rome_workspace" and self._on_open_rome_workspace is not None:
+                ws_id = str(tgt.get("rome_workspace") or "desktop")
+                rome_btn = Gtk.Button(label=f"Open {tgt.get('label', 'Rome OS')} ({tgt.get('role_cue', '')})")
+                rome_btn.get_style_context().add_class("gem-os-seg-btn")
+                rome_btn.connect("clicked", lambda _b, w=ws_id: (self._on_close(), self._on_open_rome_workspace(w)))
+                self.grid.attach(rome_btn, 0, 0, cols, 1)
+            else:
+                empty = Gtk.Label(label=f'No tools or settings match "{query}"')
+                empty.get_style_context().add_class("gem-os-settings-sub")
+                self.grid.attach(empty, 0, 0, cols, 1)
 
         self.grid.show_all()
         self._sync_pager_visibility()
@@ -2498,6 +2579,7 @@ class GemSettingsView:
         on_set_canvas_backdrop: Callable[[str], None] | None = None,
         on_reset_app_looks: Callable[[], None] | None = None,
         on_update_graph_prefs: Callable[[dict[str, Any]], Any] | None = None,
+        get_scene_graph: Callable[[], dict[str, Any]] | None = None,
     ) -> None:
         Gtk, _, _, _ = _import_gtk()
         self._Gtk = Gtk
@@ -2518,6 +2600,8 @@ class GemSettingsView:
         self._on_set_canvas_backdrop = on_set_canvas_backdrop or (lambda _bid: None)
         self._on_reset_app_looks = on_reset_app_looks or (lambda: None)
         self._on_update_graph_prefs = on_update_graph_prefs or (lambda _kw: None)
+        self._get_scene_graph = get_scene_graph
+        self._spatial_proof_lbl: Any = None
 
         self.widget = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
         self._nav_buttons: dict[str, Any] = {}
@@ -2838,6 +2922,20 @@ class GemSettingsView:
         det_btn.get_style_context().add_class("gem-os-seg-btn")
         det_btn.connect("clicked", lambda *_: self._on_toggle_detach_terminal())
 
+        proof_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        self._spatial_proof_lbl = Gtk.Label(label="", xalign=0)
+        self._spatial_proof_lbl.set_line_wrap(True)
+        self._spatial_proof_lbl.set_max_width_chars(56)
+        self._spatial_proof_lbl.get_style_context().add_class("gem-os-spatial-proof")
+        proof_box.pack_start(self._spatial_proof_lbl, False, False, 0)
+        if self._get_scene_graph is not None:
+            copy_sg_btn = Gtk.Button(label="Copy AI Scene Graph JSON")
+            copy_sg_btn.set_halign(Gtk.Align.START)
+            copy_sg_btn.set_can_focus(False)
+            copy_sg_btn.get_style_context().add_class("gem-os-seg-btn")
+            copy_sg_btn.connect("clicked", lambda *_: self._copy_scene_graph_to_clipboard())
+            proof_box.pack_start(copy_sg_btn, False, False, 0)
+
         return self._wrap_page(
             "Workspace & Layout",
             "Arrange your embedded terminal and workbench panes or pop out onto Monitor 2.",
@@ -2845,8 +2943,21 @@ class GemSettingsView:
             (
                 self._pref_card("Split Orientation", "Choose how the native CLI terminal and GEM panes sit side by side.", lay_box, stacked=True),
                 self._pref_card("Dual-Monitor Pop-Out", "Detach the terminal into its own independent window (Ctrl+Shift+D).", det_btn, stacked=True),
+                self._pref_card("9-Law Spatial Geometry Proof", "Live mathematical verification of human + AI navigation invariants.", proof_box, stacked=True),
             ),
         )
+
+    def _copy_scene_graph_to_clipboard(self) -> None:
+        if self._get_scene_graph is None:
+            return
+        try:
+            import json
+            Gtk, Gdk, _, _ = _import_gtk()
+            payload = json.dumps(self._get_scene_graph(), indent=2, ensure_ascii=True)
+            cb = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
+            cb.set_text(payload, -1)
+        except Exception:
+            pass
 
     def _build_sessions_page(self) -> Any:
         Gtk = self._Gtk
@@ -3045,3 +3156,22 @@ class GemSettingsView:
             self._session_lbl.set_text(f"{rt.get('session_id', 'default')} ({rt.get('events', 0)} events)")
         if self._model_lbl is not None:
             self._model_lbl.set_text(str(rt.get("target_spec") or "ollama/gemma4:e4b"))
+        if self._spatial_proof_lbl is not None:
+            aud = evaluate_spatial_layout()
+            g = aud.get("gestalt") or {}
+            b = aud.get("breathing") or {}
+            c = aud.get("constancy") or {}
+            f = aud.get("foveal_scanpath") or {}
+            ng = aud.get("navigation_graph") or {}
+            ai = aud.get("ai_elegance") or {}
+            self._spatial_proof_lbl.set_text(
+                f"{aud.get('laws_passed_count', 9)}/{aud.get('laws_total', 9)} Laws Verified  |  "
+                f"J_nav={aud.get('j_nav', 0.0):.4f}  |  "
+                f"Gamma={g.get('gamma_gestalt', 2.25):.2f} (>1.618)\n"
+                f"Breath={b.get('breathing_score', 1.0):.2f} (neg={int(round(float(b.get('negative_space_ratio', 0.62))*100))}%)  |  "
+                f"Constancy={c.get('constancy_score', 1.0):.2f}  |  "
+                f"W1={f.get('wasserstein_w1_norm', 0.0):.3f}  |  Torque={f.get('bilateral_torque', 0.0):.3f}\n"
+                f"AI Elegance={ai.get('ai_elegance_score', 1.0):.2f}  |  "
+                f"diam(vis)<={ng.get('visual_diameter_hops', 2)}  |  diam(AI)={ng.get('ai_direct_diameter_hops', 1)}  |  "
+                f"SHA-384 {str(aud.get('receipt_sha384') or '')[:14]}"
+            )

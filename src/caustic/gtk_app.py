@@ -178,6 +178,7 @@ from .gem_first_word import FIRST_WORD_CSS, GemFirstWordView  # noqa: E402
 from .dri_sid_debugger import SID_DEBUG_CSS, GemSidDebugView  # noqa: E402
 from .dri_display_manager import DISPLAY_MANAGER_CSS  # noqa: E402
 from .gem_app_library import APP_LIBRARY_CSS, AppLibraryModel, GemAppLibraryView  # noqa: E402
+from .gem_rome_os_view import ROME_OS_CSS, GemRomeOsView  # noqa: E402
 from .speedstart_bundle import SpeedStartBus  # noqa: E402
 from .gem_os_shell import (  # noqa: E402
     DEFAULT_CANVAS_ICONS,
@@ -244,7 +245,7 @@ CSS = """
 .gem-highlight-btn { padding: 2px 9px; font-weight: 600; min-height: 26px; }
 .gem-tour-spotlight { border: 2px solid #EC4899; box-shadow: 0 0 0 2px rgba(236, 72, 153, 0.35); border-radius: 6px; }
 .gem-tour-step-badge { font-weight: 700; color: #38BDF8; }
-""" + BURP_CSS + SHELL_CSS + GRAPH_GALLERY_CSS + WORDCHART_CSS + DECK_STUDIO_CSS + SYSTAT_CSS + DESKTOP_PUBLISHER_CSS + ARTLINE_STUDIO_CSS + DRAW_STUDIO_CSS + SCAN_STUDIO_CSS + FIRST_WORD_CSS + SID_DEBUG_CSS + DISPLAY_MANAGER_CSS + APP_LIBRARY_CSS
+""" + BURP_CSS + SHELL_CSS + GRAPH_GALLERY_CSS + WORDCHART_CSS + DECK_STUDIO_CSS + SYSTAT_CSS + DESKTOP_PUBLISHER_CSS + ARTLINE_STUDIO_CSS + DRAW_STUDIO_CSS + SCAN_STUDIO_CSS + FIRST_WORD_CSS + SID_DEBUG_CSS + DISPLAY_MANAGER_CSS + APP_LIBRARY_CSS + ROME_OS_CSS
 
 GNOME_ACCENTS: dict[str, str] = {
     "blue": "#3584e4", "teal": "#2190a4", "green": "#3a944a", "yellow": "#c88800",
@@ -979,6 +980,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             on_set_app_look=lambda aid, val: self.set_app_look(aid, val, persist=True),
             on_choose_custom_icon=self.choose_custom_app_icon,
             on_open_look_settings=self.open_app_look_settings,
+            on_open_rome_workspace=self.open_rome_os_workspace,
         )
         self.show_apps_overlay.set_show_workspace_strip(bool(cfg["shell_show_workspace_strip"]))
         self.shell_overlay.add_overlay(self.show_apps_overlay.root)
@@ -1771,6 +1773,8 @@ class CausticWindow(Gtk.ApplicationWindow):
             return ("canvas", "overview", "dock")
         if aid in ("live", "dashboard", "graphs", "wordchart", "decks", "systat", "publisher", "artline", "draw", "scan", "first_word", "sid_debug", "app_library", "optics", "automaton", "sunburst", "discordance", "evaluate", "intercept", "repeater"):
             return (aid, "overview", "dock")
+        if aid in ("action:gemz_os", "rome_os"):
+            return ("rome_os", "overview", "dock")
         if aid in ("evals", "ptq_audit"):
             return ("research", "overview", "dock")
         if aid == "models":
@@ -1802,7 +1806,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         return bool(getattr(self, "show_apps_overlay", None) is not None and self.show_apps_overlay.is_open())
 
     def export_spatial_scene_graph(self) -> dict[str, Any]:
-        """Return deterministic 0-token AI Spatial Scene Graph for GEM Canvas, Dock, and Overview."""
+        """Return deterministic 0-token AI Spatial Scene Graph for GEM Canvas, Dock, Rome OS, and Kernel."""
         from .spatial_layout import build_spatial_scene_graph
 
         cur = str(self.bp_stack.get_visible_child_name() or "canvas") if hasattr(self, "bp_stack") else "canvas"
@@ -1817,14 +1821,66 @@ class CausticWindow(Gtk.ApplicationWindow):
             for idx, ws in enumerate(self.workspace_mgr.workspaces)
         ]
         prefs = self._get_shell_prefs()
-        return build_spatial_scene_graph(
+        rome_state = self.gem_rome_os_view.snapshot().to_dict() if hasattr(self, "gem_rome_os_view") else None
+        sg = build_spatial_scene_graph(
             app_by_id=GEM_APP_BY_ID,
             open_apps=sorted(self.workspace_mgr.open_app_ids()),
             active_page=cur,
             canvas_icons=list(prefs.get("shell_canvas_icons") or []),
             pinned_bar_apps=list(prefs.get("shell_dock_pins") or []),
             workspaces=ws_list,
+            rome_os_state=rome_state,
+            session_id=str(getattr(self.session, "session_id", "") or ""),
         )
+        # Layer 1 (Kildall CP/M · MP/M · FlexOS deterministic kernel snapshot)
+        if hasattr(self, "bicameral_kernel"):
+            try:
+                sysdat = self.bicameral_kernel.systat() if hasattr(self.bicameral_kernel, "systat") else {}
+                sg["kernel_state"] = {
+                    "contract": "cpm-mpm-flexos-rtm/v1",
+                    "processes_count": len(sysdat.get("processes") or []),
+                    "queues_count": len(sysdat.get("queues") or []),
+                    "consoles_count": len(sysdat.get("consoles") or []),
+                    "open_locks": len(sysdat.get("locks") or []),
+                    "tick": int(sysdat.get("tick") or 0),
+                }
+            except Exception:
+                pass
+        return sg
+
+    def _publish_spatial_scene_graph(self) -> None:
+        """Atomically publish the live AI Spatial Scene Graph so local AI agents never guess UI state."""
+        data_dir = getattr(self, "_ipc_data_dir", None)
+        if data_dir is None:
+            return
+        try:
+            sg_path = Path(data_dir) / "spatial_scene_graph.json"
+            sg_path.parent.mkdir(parents=True, exist_ok=True)
+            tmp_path = sg_path.with_suffix(".json.tmp")
+            tmp_path.write_text(
+                json.dumps(self.export_spatial_scene_graph(), indent=2, ensure_ascii=True) + "\n",
+                encoding="utf-8",
+            )
+            tmp_path.replace(sg_path)
+        except OSError:
+            pass
+
+    def open_rome_os_workspace(self, workspace: str = "desktop", *, session_id: str | None = None) -> dict[str, Any]:
+        """Mount GEM / Rome OS natively inside GEM's Enterprise Spatial Shell at the requested workspace."""
+        if self.is_show_apps_open():
+            self.toggle_show_apps(False)
+        self.workspace_mgr.assign_app("action:gemz_os", "rome_os", dash_subpage="overview", settings_cat="dock")
+        if not getattr(self, "_pages_in_bp", False):
+            self._apply_layout("bp_right", persist=False)
+        if hasattr(self, "bp_tabs") and "rome_os" in self.bp_tabs.buttons:
+            self.bp_tabs.set_active("rome_os")
+        snap: dict[str, Any] = {}
+        if hasattr(self, "gem_rome_os_view"):
+            snap = self.gem_rome_os_view.open_workspace(workspace, session_id=session_id, show_live=True)
+        if hasattr(self, "gem_canvas_view"):
+            self.gem_canvas_view.refresh()
+        self._publish_spatial_scene_graph()
+        return snap
 
     def toggle_show_apps(self, open_state: bool | None = None) -> bool:
         want = (not self.is_show_apps_open()) if open_state is None else bool(open_state)
@@ -1878,7 +1934,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             aid in (
                 "canvas", "live", "dashboard", "graphs", "wordchart", "decks", "systat",
                 "publisher", "artline", "draw", "scan", "first_word", "sid_debug", "app_library",
-                "optics", "automaton", "sunburst",
+                "optics", "automaton", "sunburst", "rome_os", "action:gemz_os",
                 "discordance", "evaluate", "intercept",
                 "evals", "models", "repeater", "fuzzer", "attest", "ptq_audit", "settings",
             )
@@ -1934,11 +1990,12 @@ class CausticWindow(Gtk.ApplicationWindow):
                 self.gem_settings_view.select_category(cat)
         elif aid == "action:popout":
             self.toggle_detach_terminal()
-        elif aid == "action:gemz_os":
-            self.open_gemz_os_control()
+        elif aid in ("action:gemz_os", "rome_os"):
+            self.open_rome_os_workspace("desktop")
 
         if hasattr(self, "gem_canvas_view"):
             self.gem_canvas_view.refresh()
+        self._publish_spatial_scene_graph()
 
     def popout_shell_app(self, app_id: str) -> None:
         """Open a supported tool in a separate / second-monitor window."""
@@ -1954,7 +2011,8 @@ class CausticWindow(Gtk.ApplicationWindow):
         elif aid == "decks":
             self.open_popout_decks_window()
         elif aid == "action:gemz_os":
-            self.open_gemz_os_control()
+            base = os.environ.get("ZOE_ROME_URL", "http://127.0.0.1:8774").rstrip("/")
+            self.open_browser_window(initial_url=f"{base}/?app=gemz", force_new=False, persistent_profile=False, agent_handoff=False)
         elif aid in ("live", "optics", "automaton"):
             self._open_popout_dialog("pink")
         elif aid in ("action:popout", "dashboard"):
@@ -2024,6 +2082,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             "rack": ("Models", "pink"),
             "repeater": ("Repeater", "pink"),
             "fuzzer": ("Fuzzer", "pink"),
+            "rome_os": ("Rome OS", "pink"),
             "settings": ("Settings", "blue"),
         }
         page_to_app = {
@@ -2051,6 +2110,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             "rack": "models",
             "repeater": "repeater",
             "fuzzer": "fuzzer",
+            "rome_os": "action:gemz_os",
             "settings": "settings",
         }
         lbl, acc = titles.get(cur, (cur.title(), "blue"))
@@ -2082,6 +2142,17 @@ class CausticWindow(Gtk.ApplicationWindow):
                 sc.remove_class("gem-bp-context-title-blue")
                 sc.remove_class("gem-bp-context-title-pink")
                 sc.add_class("gem-bp-context-title-blue" if acc == "blue" else "gem-bp-context-title-pink")
+                if hasattr(self, "bp_page_zone_lbl"):
+                    from .spatial_layout import app_spatial_zone
+                    z_map = {
+                        "inspect": "Inspect",
+                        "operate": "Operate",
+                        "secure": "Secure",
+                        "rome": "Rome OS",
+                        "studio": "Studio",
+                        "settings": "Settings",
+                    }
+                    self.bp_page_zone_lbl.set_text(z_map.get(app_spatial_zone(app_id or cur), "GEM"))
                 cfg = self._get_shell_prefs()
                 if hasattr(self, "bp_page_icon_img") and app_id in GEM_APP_BY_ID:
                     sp = GEM_APP_BY_ID[app_id]
@@ -2107,6 +2178,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             self.bp_status_bar.set_visible(show_app_chrome)
             if show_app_chrome:
                 self.bp_status_bar.show_all()
+        self._publish_spatial_scene_graph()
 
         for name, btn in getattr(self, "_hdr_page_buttons", {}).items():
             sc = btn.get_style_context()
@@ -2579,6 +2651,17 @@ class CausticWindow(Gtk.ApplicationWindow):
         self._page_bp_fuzzer = self.bp_fuzzer["widget"]
         self._gem_browser_windows: list[Any] = []
 
+        # ---- Dedicated Full-Panel App: Native GEM / Rome OS Compartment (:8774) ----
+        self.gem_rome_os_view = GemRomeOsView(
+            get_session_id=lambda: str(getattr(self.session, "session_id", "") or ""),
+            on_log_event=lambda ev: self.session.append(ev),
+            on_status=self._set_research_status,
+            on_open_external_url=lambda u: self.open_browser_window(initial_url=u, isolated_process=True),
+            on_popout_url=lambda u: self.open_browser_window(initial_url=u, force_new=False, persistent_profile=False, agent_handoff=False),
+            on_state_changed=self._publish_spatial_scene_graph,
+        )
+        self._page_bp_rome_os = self.gem_rome_os_view.widget
+
         # ---- Dedicated Full-Panel App: Two-Column Settings ----
         self.gem_settings_view = GemSettingsView(
             get_shell_prefs=self._get_shell_prefs,
@@ -2598,10 +2681,11 @@ class CausticWindow(Gtk.ApplicationWindow):
             on_set_canvas_backdrop=lambda bid: self.set_canvas_backdrop(bid, persist=True),
             on_reset_app_looks=lambda: self.reset_app_looks(persist=True),
             on_update_graph_prefs=lambda kw: self.update_graph_prefs(kw, persist=True),
+            get_scene_graph=self.export_spatial_scene_graph,
         )
         self._page_bp_settings = self.gem_settings_view.widget
 
-        # All 19 Dedicated Full-Panel App Pages (Canvas Desktop default on launch)
+        # All Dedicated Full-Panel App Pages (Canvas Desktop default on launch)
         self._bp_page_specs: tuple[tuple[str, str, Gtk.Widget, str], ...] = (
             ("canvas", "Canvas", self._page_bp_canvas, "blue"),
             ("live", "Live", self._page_bp_live, "pink"),
@@ -2627,6 +2711,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             ("fuzzer", "Fuzzer", self._page_bp_fuzzer, "blue"),
             ("research", "Evals", self._page_research, "pink"),
             ("rack", "Models", self._page_rack, "pink"),
+            ("rome_os", "Rome OS", self._page_bp_rome_os, "pink"),
             ("settings", "Settings", self._page_bp_settings, "blue"),
         )
         for name, title, _w, acc in self._bp_page_specs:
@@ -2659,6 +2744,29 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.bp_page_icon_img.set_valign(Gtk.Align.CENTER)
         self.bp_page_title_lbl = Gtk.Label(label="", xalign=0)
         self.bp_page_title_lbl.get_style_context().add_class("gem-bp-context-title")
+        self.bp_page_zone_lbl = Gtk.Label(label="", xalign=0)
+        self.bp_page_zone_lbl.get_style_context().add_class("gem-bp-zone-pill")
+
+        self.bp_page_spotlight_btn = Gtk.Button(label="Ctrl+K Jump")
+        self.bp_page_spotlight_btn.set_relief(Gtk.ReliefStyle.NONE)
+        self.bp_page_spotlight_btn.set_can_focus(False)
+        self.bp_page_spotlight_btn.get_style_context().add_class("burp-chip-flat-toggle")
+        self.bp_page_spotlight_btn.set_tooltip_text("Open Spotlight & Kloster A_tau=1 Intent Jump (Ctrl+K)")
+        self.bp_page_spotlight_btn.connect("clicked", lambda *_: self.toggle_show_apps(True))
+
+        for _w, _aname, _adesc in (
+            (self.bp_back_live_btn, "gem-nav:back-canvas", "Return to GEM Canvas Home"),
+            (self.bp_page_title_lbl, "gem-nav:title", "Active GEM application title"),
+            (self.bp_page_zone_lbl, "gem-nav:zone", "Active GEM semantic zone"),
+            (self.bp_page_spotlight_btn, "gem-nav:spotlight", "Open Spotlight and Applications (Ctrl+K)"),
+        ):
+            try:
+                _acc = _w.get_accessible()
+                if _acc is not None:
+                    _acc.set_name(_aname)
+                    _acc.set_description(_adesc)
+            except Exception:
+                pass
 
         self._active_page_app_id = ""
         self.bp_page_canvas_btn = Gtk.Button(label="+ Canvas")
@@ -2682,8 +2790,10 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.bp_page_bar.pack_start(self.bp_back_live_btn, False, False, 0)
         self.bp_page_bar.pack_start(self.bp_page_icon_img, False, False, 0)
         self.bp_page_bar.pack_start(self.bp_page_title_lbl, False, False, 0)
+        self.bp_page_bar.pack_start(self.bp_page_zone_lbl, False, False, 2)
         self.bp_page_bar.pack_end(self.bp_page_pin_btn, False, False, 0)
         self.bp_page_bar.pack_end(self.bp_page_canvas_btn, False, False, 0)
+        self.bp_page_bar.pack_end(self.bp_page_spotlight_btn, False, False, 2)
         box.pack_start(self.bp_page_bar, False, False, 0)
 
         self.bp_stack.connect("notify::visible-child-name", self._sync_bp_page_chrome)
@@ -2950,17 +3060,12 @@ class CausticWindow(Gtk.ApplicationWindow):
         return f"{base}/?app=sunburst&session={sid}" if sid else f"{base}/?app=sunburst"
 
     def open_isolated_sunburst(self) -> Any:
-        """Open SUNBURST.APP inside crash-isolated GEMZ / Rome OS (:8774) via WebKit2GTK sandbox."""
-        url = self.isolated_sunburst_url()
-        self._set_research_status(f"Opening isolated SUNBURST.APP compartment: {url}")
-        return self.open_browser_window(initial_url=url, force_new=False, persistent_profile=False, agent_handoff=False)
+        """Open SUNBURST.APP inside GEM's native embedded Rome OS compartment (:8774)."""
+        return self.open_rome_os_workspace("sunburst", session_id=str(getattr(self.session, "session_id", "") or ""))
 
     def open_gemz_os_control(self) -> Any:
-        """Open the unified 4-OS GEMZ Control Plane (:8774/?app=gemz) inside WebKit2GTK sandbox."""
-        base = os.environ.get("ZOE_ROME_URL", "http://127.0.0.1:8774").rstrip("/")
-        url = f"{base}/?app=gemz"
-        self._set_research_status(f"Opening unified GEMZ OS control plane: {url}")
-        return self.open_browser_window(initial_url=url, force_new=False, persistent_profile=False, agent_handoff=False)
+        """Open the unified 4-OS GEMZ Control Plane natively inside GEM's Rome OS compartment."""
+        return self.open_rome_os_workspace("gemz")
 
     def open_managed_chromium_browser(self, initial_url: str = "https://www.nuclide-research.com/") -> dict[str, Any]:
         """Launch GEM's Burp-style Managed Chromium on loopback CDP 127.0.0.1:9222."""
@@ -5006,6 +5111,48 @@ class CausticWindow(Gtk.ApplicationWindow):
                 out_p.parent.mkdir(parents=True, exist_ok=True)
                 tmp_p = out_p.with_suffix(out_p.suffix + ".tmp")
                 tmp_p.write_text(json.dumps(self.capture_ui_state(), indent=2, ensure_ascii=True) + "\n", encoding="utf-8")
+                tmp_p.replace(out_p)
+            return
+        if action == "READ_SCENE_GRAPH":
+            out_raw = str(payload.get("out_path") or "").strip()
+            if out_raw:
+                out_p = Path(out_raw).expanduser()
+                out_p.parent.mkdir(parents=True, exist_ok=True)
+                tmp_p = out_p.with_suffix(out_p.suffix + ".tmp")
+                tmp_p.write_text(json.dumps(self.export_spatial_scene_graph(), indent=2, ensure_ascii=True) + "\n", encoding="utf-8")
+                tmp_p.replace(out_p)
+            return
+        if action == "OPEN_APP":
+            app_id = str(payload.get("app_id") or "canvas").strip()
+            self.activate_shell_app(app_id)
+            return
+        if action == "OPEN_ROME_WORKSPACE":
+            ws = str(payload.get("workspace") or "desktop").strip()
+            sid = str(payload.get("session_id") or "").strip() or None
+            self.open_rome_os_workspace(ws, session_id=sid)
+            return
+        if action == "RESOLVE_INTENT":
+            from .spatial_layout import resolve_ai_intent
+
+            goal = str(payload.get("goal") or "").strip()
+            auto_commit = bool(payload.get("auto_commit", True))
+            res = resolve_ai_intent(goal, app_by_id=GEM_APP_BY_ID)
+            executed = False
+            if auto_commit and res.get("decision_gate") == "COMMIT" and isinstance(res.get("target"), Mapping):
+                tgt = res["target"]
+                if tgt.get("kind") == "rome_workspace":
+                    self.open_rome_os_workspace(str(tgt.get("rome_workspace") or "desktop"))
+                    executed = True
+                elif tgt.get("app_id"):
+                    self.activate_shell_app(str(tgt["app_id"]))
+                    executed = True
+            res["executed"] = executed
+            out_raw = str(payload.get("out_path") or "").strip()
+            if out_raw:
+                out_p = Path(out_raw).expanduser()
+                out_p.parent.mkdir(parents=True, exist_ok=True)
+                tmp_p = out_p.with_suffix(out_p.suffix + ".tmp")
+                tmp_p.write_text(json.dumps(res, indent=2, ensure_ascii=True) + "\n", encoding="utf-8")
                 tmp_p.replace(out_p)
             return
         if action == "OPEN_TAB" and self.terminal_pane is not None:

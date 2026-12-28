@@ -321,6 +321,69 @@ def request_present_window(*, data_dir: Path | None = None) -> dict[str, Any]:
     }
 
 
+def get_scene_graph_path(data_dir: Path | None = None) -> Path:
+    """Return the path to GEM's live atomic AI Spatial Scene Graph JSON."""
+    base = Path(data_dir) if data_dir is not None else get_data_dir()
+    return base / "spatial_scene_graph.json"
+
+
+def read_live_scene_graph(*, data_dir: Path | None = None) -> dict[str, Any] | None:
+    """Read GEM's live AI Spatial Scene Graph JSON if available."""
+    sg_path = get_scene_graph_path(data_dir)
+    if not sg_path.is_file():
+        return None
+    try:
+        data = json.loads(sg_path.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else None
+    except (OSError, json.JSONDecodeError):
+        return None
+
+
+def request_open_app(app_id: str, *, data_dir: Path | None = None) -> dict[str, Any]:
+    """Send an AI-native 1-hop `OPEN_APP` IPC command to the live GEM window."""
+    base = Path(data_dir) if data_dir is not None else get_data_dir()
+    cmd = send_ipc_command("OPEN_APP", {"app_id": str(app_id or "canvas").strip()}, data_dir=base)
+    return {"ok": True, "action": "OPEN_APP", "app_id": str(app_id or "canvas").strip(), "command_id": cmd["id"]}
+
+
+def request_open_rome_workspace(
+    workspace: str = "desktop",
+    *,
+    session_id: str = "",
+    data_dir: Path | None = None,
+) -> dict[str, Any]:
+    """Send an AI-native `OPEN_ROME_WORKSPACE` IPC command to mount a Rome OS workspace inside GEM."""
+    base = Path(data_dir) if data_dir is not None else get_data_dir()
+    payload: dict[str, Any] = {"workspace": str(workspace or "desktop").strip()}
+    if session_id:
+        payload["session_id"] = str(session_id).strip()
+    cmd = send_ipc_command("OPEN_ROME_WORKSPACE", payload, data_dir=base)
+    return {"ok": True, "action": "OPEN_ROME_WORKSPACE", "payload": payload, "command_id": cmd["id"]}
+
+
+def request_resolve_intent(
+    goal: str,
+    *,
+    auto_commit: bool = True,
+    out_path: str | Path | None = None,
+    data_dir: Path | None = None,
+) -> dict[str, Any]:
+    """Send a Kloster A_tau=1 `RESOLVE_INTENT` IPC command to the live GEM window."""
+    base = Path(data_dir) if data_dir is not None else get_data_dir()
+    payload: dict[str, Any] = {"goal": str(goal or "").strip(), "auto_commit": bool(auto_commit)}
+    if out_path is not None:
+        payload["out_path"] = str(out_path)
+    cmd = send_ipc_command("RESOLVE_INTENT", payload, data_dir=base)
+    return {"ok": True, "action": "RESOLVE_INTENT", "payload": payload, "command_id": cmd["id"]}
+
+
+def request_scene_graph(out_path: str | Path, *, data_dir: Path | None = None) -> dict[str, Any]:
+    """Request the live GEM window to write its current AI Spatial Scene Graph to `out_path`."""
+    base = Path(data_dir) if data_dir is not None else get_data_dir()
+    cmd = send_ipc_command("READ_SCENE_GRAPH", {"out_path": str(out_path)}, data_dir=base)
+    return {"ok": True, "action": "READ_SCENE_GRAPH", "out_path": str(out_path), "command_id": cmd["id"]}
+
+
 def get_ipc_eof_offset(
     data_dir: Path | None = None,
     *,
