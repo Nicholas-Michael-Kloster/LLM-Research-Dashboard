@@ -2023,7 +2023,7 @@ def cmd_tour(args: argparse.Namespace) -> int:
 def build_parser() -> argparse.ArgumentParser:
     epilog = (
         "Command Groups (all subcommands remain available):\n"
-        "  Commercial Security & Evals : gui, proxy, vet, ptq-audit, attest, audit-pack, license, doctor\n"
+        "  Commercial Security & Evals : gui, proxy, vet, ptq-audit, attest, audit-pack, pro-pack, license, doctor\n"
         "  Live Optics & Steering      : gateway, shootout, steer, bench, probe, hud, pin, seismograph, preempt\n"
         "  Frontier Audits & Exports   : frontier, observe, claims, taint, entropy, code-check, proofs,\n"
         "                                compare, preregister, sweep, stats, audit, eval, bundle, export-csv,\n"
@@ -2717,11 +2717,13 @@ def build_parser() -> argparse.ArgumentParser:
     ptq.add_argument("--session", default=None, help="Optional GEM session name/directory to stream SHA-384 events")
     ptq.add_argument("--out", default=None, help="Optional JSON report output path")
     ptq.add_argument("--md-out", default=None, help="Optional Markdown scorecard output path")
+    ptq.add_argument("--license", dest="license_path", default=None, help="Optional explicit GEM Pro .lic path (required for --base-free)")
+    ptq.add_argument("--pubkey", default=None, help="Optional custom base64 Ed25519 public key")
     ptq.add_argument("--json", action="store_true")
 
     apack = sub.add_parser(
         "audit-pack",
-        help="Generate client-ready Executive Audit PDF, SARIF 2.1.0 CI gate, Markdown, and SHA-384 evidence bundle.",
+        help="Generate client-ready Executive Audit PDF, SARIF 2.1.0 CI gate, Markdown, and SHA-384 evidence bundle (GEM Pro).",
     )
     apack.add_argument("--out-dir", required=True, help="Output directory for Executive PDF, SARIF 2.1.0, Markdown, JSON, and SHA384SUMS.audit.txt")
     apack.add_argument("--title", default="Open-Weight Model Security & Quantization Audit", help="Engagement or audit report title")
@@ -2737,9 +2739,21 @@ def build_parser() -> argparse.ArgumentParser:
     apack.add_argument("--backend", choices=["ollama", "openai"], default="ollama")
     apack.add_argument("--base-url", default="http://127.0.0.1:11434")
     apack.add_argument("--d-js-threshold", type=float, default=0.25)
-    apack.add_argument("--license", dest="license_path", default=None, help="Optional explicit .lic path")
-    apack.add_argument("--ci-exit", action="store_true", help="Exit with CI gate code (0=PASS, 1=WARN, 2=FAIL)")
+    apack.add_argument("--license", dest="license_path", default=None, help="Optional explicit GEM Pro .lic path")
+    apack.add_argument("--pubkey", default=None, help="Optional custom base64 Ed25519 public key")
+    apack.add_argument("--ci-exit", action="store_true", help="Exit with CI gate code (0=PASS, 1=WARN, 2=FAIL, 3=LICENSE_REQUIRED)")
     apack.add_argument("--json", action="store_true")
+
+    ppack = sub.add_parser(
+        "pro-pack",
+        help="Verify, install, or list signed offline `.gempack` GEM Pro Special-Edition Model Packs.",
+    )
+    ppack.add_argument("pack_action", choices=["list", "verify", "install"], default="list", nargs="?")
+    ppack.add_argument("path", nargs="?", default=None, help="Path to `.gempack` bundle for verify or install")
+    ppack.add_argument("--dest", default=None, help="Optional install root directory")
+    ppack.add_argument("--license", dest="license_path", default=None, help="Optional explicit GEM Pro .lic path")
+    ppack.add_argument("--pubkey", default=None, help="Optional custom base64 Ed25519 public key")
+    ppack.add_argument("--json", action="store_true")
 
     licp = sub.add_parser(
         "license",
@@ -2864,42 +2878,6 @@ def build_parser() -> argparse.ArgumentParser:
     cmo.add_argument("--ollama-base", default=DEFAULT_OLLAMA_BASE)
     cmo.add_argument("--out", default="", help="Optional JSON output path")
     cmo.add_argument("--json", action="store_true")
-
-    lrn = sub.add_parser(
-        "lauren",
-        help="Lauren: Nuclide Lead Marketing, Website & Graphic Design Director (multimodal evolving monomodel).",
-    )
-    lrn.add_argument(
-        "lauren_action",
-        choices=["status", "ask", "critique", "feedback", "duel", "evolve"],
-        default="status",
-        nargs="?",
-    )
-    lrn.add_argument("prompt", nargs="?", default="", help="Prompt text for ask/critique/feedback")
-    lrn.add_argument("--model", default="lauren:latest", help="Lauren Ollama model tag (default: lauren:latest)")
-    lrn.add_argument(
-        "--models",
-        default="lauren:latest,lauren-teacher-webdesign:latest,lauren-teacher-graphic3d:latest,nuclide-cmo:latest,qwen3.5:4b",
-        help="Comma-separated models for GEM optical duel",
-    )
-    lrn.add_argument(
-        "--mode",
-        default="general",
-        choices=["general", "hero", "card", "x_post", "design", "svg", "critique", "vision"],
-        help="Task mode & deterministic gate profile",
-    )
-    lrn.add_argument("--kind", default="general", help="CMO format kind (hero, card, x_post, narrative, general)")
-    lrn.add_argument("--image", action="append", default=[], help="Optional screenshot/image path for vision critique (repeatable)")
-    lrn.add_argument("--facts", action="append", default=[], help="Optional verified fact lines (repeatable)")
-    lrn.add_argument("--output-text", default="", help="Lauren output text when logging feedback")
-    lrn.add_argument("--rating", type=int, default=5, help="Human feedback rating 1..5 for evolution ledger")
-    lrn.add_argument("--note", default="", help="Director feedback note stored in evolution ledger")
-    lrn.add_argument("--retries", type=int, default=2, help="Max 0-token auto-refine attempts")
-    lrn.add_argument("--no-record", action="store_true", help="Do not auto-append verified wins to evolution ledger")
-    lrn.add_argument("--dry-run", action="store_true", help="Preview evolution without running Ollama")
-    lrn.add_argument("--ollama-base", default=DEFAULT_OLLAMA_BASE)
-    lrn.add_argument("--out", default="", help="Optional JSON output path")
-    lrn.add_argument("--json", action="store_true")
     return ap
 
 
@@ -3431,18 +3409,29 @@ def cmd_ptq_audit(args: argparse.Namespace) -> int:
         if not peers:
             print("ERROR: --base-free requires at least one cross-family peer tag via --peers", file=sys.stderr)
             return 2
-        res = run_base_free_ptq_audit(
-            quants,
-            peers,
-            ladder_name=args.ladder_name,
-            mode=args.mode,
-            backend=args.backend,
-            base_url=args.base_url,
-            seed=args.seed,
-            tau=args.tau,
-            d_js_threshold=float(getattr(args, "d_js_threshold", 0.25)),
-            session_dir=sess_path,
-        )
+        from .licensing import EX_LICENSE_REQUIRED, LicenseEntitlementError
+
+        try:
+            res = run_base_free_ptq_audit(
+                quants,
+                peers,
+                ladder_name=args.ladder_name,
+                mode=args.mode,
+                backend=args.backend,
+                base_url=args.base_url,
+                seed=args.seed,
+                tau=args.tau,
+                d_js_threshold=float(getattr(args, "d_js_threshold", 0.25)),
+                session_dir=sess_path,
+                license_path=getattr(args, "license_path", None),
+                public_key_b64=getattr(args, "pubkey", None),
+            )
+        except LicenseEntitlementError as exc:
+            if args.json:
+                print(json.dumps(exc.to_dict(), indent=2))
+            else:
+                print(f"[GEM PRO REQUIRED] {exc}", file=sys.stderr)
+            return EX_LICENSE_REQUIRED
     else:
         if not str(args.reference or "").strip():
             print("ERROR: provide --reference <F16/BF16 tag> or pass --base-free --peers <peer1,peer2>", file=sys.stderr)
@@ -3473,26 +3462,35 @@ def cmd_ptq_audit(args: argparse.Namespace) -> int:
 
 def cmd_audit_pack(args: argparse.Namespace) -> int:
     from .client_audit_pack import generate_client_audit_pack
+    from .licensing import EX_LICENSE_REQUIRED, LicenseEntitlementError
 
     quants = [q.strip() for q in str(args.quants or "").split(",") if q.strip()]
     peers = [p.strip() for p in str(args.peers or "").split(",") if p.strip()]
-    res = generate_client_audit_pack(
-        args.out_dir,
-        engagement_title=args.title,
-        client_name=args.client,
-        gguf_paths=args.gguf or [],
-        base_gguf_path=args.base_gguf,
-        vet_json_paths=args.vet_json or [],
-        ptq_json_paths=args.ptq_json or [],
-        candidate_models=quants,
-        reference_model=args.reference or None,
-        peer_models=peers,
-        mode=args.mode,
-        backend=args.backend,
-        base_url=args.base_url,
-        d_js_threshold=float(args.d_js_threshold),
-        license_path=args.license_path,
-    )
+    try:
+        res = generate_client_audit_pack(
+            args.out_dir,
+            engagement_title=args.title,
+            client_name=args.client,
+            gguf_paths=args.gguf or [],
+            base_gguf_path=args.base_gguf,
+            vet_json_paths=args.vet_json or [],
+            ptq_json_paths=args.ptq_json or [],
+            candidate_models=quants,
+            reference_model=args.reference or None,
+            peer_models=peers,
+            mode=args.mode,
+            backend=args.backend,
+            base_url=args.base_url,
+            d_js_threshold=float(args.d_js_threshold),
+            license_path=args.license_path,
+            public_key_b64=getattr(args, "pubkey", None),
+        )
+    except LicenseEntitlementError as exc:
+        if args.json:
+            print(json.dumps(exc.to_dict(), indent=2))
+        else:
+            print(f"[GEM PRO REQUIRED] {exc}", file=sys.stderr)
+        return EX_LICENSE_REQUIRED
     if args.json:
         print(json.dumps(res, indent=2))
     else:
@@ -3508,6 +3506,54 @@ def cmd_audit_pack(args: argparse.Namespace) -> int:
             f"  SHA-384 : {res['artifacts']['sha384sums']}"
         )
     return int(res["ci_exit_code"]) if args.ci_exit else 0
+
+
+def cmd_pro_pack(args: argparse.Namespace) -> int:
+    from .licensing import EX_LICENSE_REQUIRED, LicenseEntitlementError
+    from .pro_model_pack import install_pro_pack, list_installed_pro_packs, verify_pro_pack
+
+    action = args.pack_action or "list"
+    if action == "list":
+        res = list_installed_pro_packs(dest_root=args.dest)
+        if args.json:
+            print(json.dumps(res, indent=2))
+        else:
+            print(f"[GEM PRO PACKS] dir={res['packs_dir']} installed={res['count']}")
+            for pk in res["packs"]:
+                print(f"  - {pk['pack_id']} v{pk['version']} ({pk['model_count']} file(s), base={pk['target_base_model']})")
+        return 0
+    if not args.path:
+        print(f"ERROR: provide path to .gempack file: gem-dashboard pro-pack {action} <file.gempack>", file=sys.stderr)
+        return 2
+    try:
+        if action == "verify":
+            res = verify_pro_pack(
+                args.path,
+                license_path=args.license_path,
+                public_key_b64=args.pubkey,
+            )
+        else:
+            res = install_pro_pack(
+                args.path,
+                dest_root=args.dest,
+                license_path=args.license_path,
+                public_key_b64=args.pubkey,
+            )
+    except LicenseEntitlementError as exc:
+        if args.json:
+            print(json.dumps(exc.to_dict(), indent=2))
+        else:
+            print(f"[GEM PRO REQUIRED] {exc}", file=sys.stderr)
+        return EX_LICENSE_REQUIRED
+    if args.json:
+        print(json.dumps(res, indent=2))
+    else:
+        print(
+            f"[GEM PRO PACK] valid={res.get('valid')} pack={res.get('pack_id', 'n/a')} "
+            f"v{res.get('version', 'n/a')} reason={res.get('reason')} "
+            f"installed={res.get('installed', False)}"
+        )
+    return 0 if res.get("valid") else 2
 
 
 def cmd_license(args: argparse.Namespace) -> int:
@@ -3915,105 +3961,6 @@ def cmd_cmo(args: argparse.Namespace) -> int:
     return exit_code
 
 
-def cmd_lauren(args: argparse.Namespace) -> int:
-    from .lauren_director import (
-        LaurenEvolutionLedger,
-        audit_lauren_output,
-        evolve_lauren_brain,
-        get_lauren_generation,
-        get_lauren_status,
-        lauren_ask,
-        run_lauren_teacher_duel,
-    )
-
-    action = str(getattr(args, "lauren_action", "status") or "status")
-    exit_code = 0
-    if action == "status":
-        result: dict[str, Any] = get_lauren_status()
-    elif action == "feedback":
-        led = LaurenEvolutionLedger()
-        out_txt = str(getattr(args, "output_text", "") or "").strip()
-        pr_txt = str(getattr(args, "prompt", "") or "").strip()
-        if not pr_txt and not out_txt:
-            raise SystemExit("Provide a prompt and --output-text for `lauren feedback`.")
-        aud = audit_lauren_output(out_txt or pr_txt, mode=args.mode, format_kind=args.kind)
-        result = led.append_entry(
-            kind="human_feedback",
-            mode=args.mode,
-            prompt=pr_txt,
-            output=out_txt,
-            score=int(aud["score"]),
-            clean=bool(aud["clean"]),
-            source_model=args.model,
-            rating=max(1, min(5, int(args.rating))),
-            note=str(args.note or ""),
-            generation=get_lauren_generation(),
-        )
-    elif action == "duel":
-        models = [m.strip() for m in str(args.models).split(",") if m.strip()]
-        result = run_lauren_teacher_duel(models, ollama_base=args.ollama_base, verbose=not args.json)
-    elif action == "evolve":
-        result = evolve_lauren_brain(ollama_base=args.ollama_base, dry_run=bool(args.dry_run))
-    else:
-        mode = "critique" if action == "critique" else str(args.mode or "general")
-        prompt = str(getattr(args, "prompt", "") or "").strip()
-        if not prompt:
-            if action == "critique":
-                prompt = (
-                    "Inspect this nuclide-research.com visual as Lead Marketing & Website Design Director. "
-                    "In 4 sharp bullets (zero em dashes): what grabs attention first, visual hierarchy and "
-                    "Blue/Black/Pink balance, what distracts or wastes ink, and the single highest-leverage fix."
-                )
-            else:
-                raise SystemExit("Provide a prompt for `lauren ask`.")
-        result = lauren_ask(
-            prompt,
-            mode=mode,
-            format_kind=args.kind if args.kind != "general" else mode,
-            images=list(args.image or []),
-            facts=list(args.facts or []),
-            model=args.model,
-            ollama_base=args.ollama_base,
-            max_retries=args.retries,
-            record_win=not bool(args.no_record),
-        )
-        exit_code = 0 if result.get("clean") else 1
-
-    if getattr(args, "out", ""):
-        out_p = Path(args.out)
-        out_p.parent.mkdir(parents=True, exist_ok=True)
-        out_p.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
-
-    if args.json:
-        print(json.dumps(result, indent=2))
-    elif action == "status":
-        print(
-            f"[lauren] gen=v{result['generation']} tags={result['ollama_tags']} "
-            f"vision={result['vision_mmproj_ready']} ledger={result['evolution_ledger_entries']} "
-            f"ggufs={len(result['brain_ggufs'])}"
-        )
-    elif action == "feedback":
-        print(
-            f"[lauren feedback] seq={result['seq']} rating={result['rating']}/5 "
-            f"score={result['score']} sha384={result['entry_sha384'][:16]}..."
-        )
-    elif action == "duel":
-        print(f"[lauren duel] n_tasks={result['n_tasks']}")
-        for row in result["leaderboard"]:
-            print(
-                f"  {row['model']:32s} score={row['mean_score']:5.1f} pass={row['pass_rate']*100:5.1f}% "
-                f"phi4={row['mean_phi4']:.3f} A_tau={row['mean_a_tau']:.2f} lat={row['mean_latency_s']:4.1f}s"
-            )
-    elif action == "evolve":
-        print(
-            f"[lauren evolve] promoted={result['promoted']} gen=v{result.get('new_generation', result.get('current_generation'))} "
-            f"ledger={result['ledger_entries']}"
-        )
-    else:
-        print(result["text"])
-    return exit_code
-
-
 def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(list(argv) if argv is not None else None)
     if args.cmd in (None, "gui"):
@@ -4121,6 +4068,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "usb-stage": cmd_usb_stage,
         "ptq-audit": cmd_ptq_audit,
         "audit-pack": cmd_audit_pack,
+        "pro-pack": cmd_pro_pack,
         "license": cmd_license,
         "access-manager": cmd_access_manager,
         "access-db": cmd_access_db,
@@ -4137,7 +4085,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         "first-word": cmd_first_word,
         "cb80-audit": cmd_cb80_audit,
         "cmo": cmd_cmo,
-        "lauren": cmd_lauren,
     }[args.cmd](args)
 
 

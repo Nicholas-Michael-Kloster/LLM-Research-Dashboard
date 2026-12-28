@@ -209,8 +209,120 @@ def test_offline_ed25519_license_roundtrip_and_tamper(tmp_path: Path) -> None:
     assert comm["valid"] is False and comm["tier"] == "community"
 
 
+def _make_ephemeral_pro_license(tmp_path: Path) -> tuple[Path, Path, str]:
+    """Generate an ephemeral Ed25519 keypair + signed Pro `.lic` strictly for unit testing."""
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+    priv = Ed25519PrivateKey.generate()
+    raw_priv = priv.private_bytes(
+        encoding=serialization.Encoding.Raw,
+        format=serialization.PrivateFormat.Raw,
+        encryption_algorithm=serialization.NoEncryption(),
+    )
+    raw_pub = priv.public_key().public_bytes(
+        encoding=serialization.Encoding.Raw,
+        format=serialization.PublicFormat.Raw,
+    )
+    priv_b64 = base64.b64encode(raw_priv).decode("ascii")
+    pub_b64 = base64.b64encode(raw_pub).decode("ascii")
+    priv_file = tmp_path / "test_ed25519.key"
+    priv_file.write_text(priv_b64 + "\n", encoding="utf-8")
+
+    now = datetime.now(timezone.utc)
+    payload = {
+        "customer": "Unit Test Pro Buyer",
+        "expires_at": (now + timedelta(days=365)).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "issued_at": (now - timedelta(minutes=5)).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "issuer": "Nuclide Research",
+        "license_id": "GEM-PRO-TEST-999",
+        "perpetual": False,
+        "product": "nuclide-gem",
+        "seats": 1,
+        "tier": "pro",
+    }
+    sig = priv.sign(canonical_payload_bytes(payload))
+    lic_file = tmp_path / "test_pro.lic"
+    lic_file.write_text(
+        json.dumps({"schema": LICENSE_SCHEMA, "payload": payload, "signature": base64.b64encode(sig).decode("ascii")}, indent=2),
+        encoding="utf-8",
+    )
+    return priv_file, lic_file, pub_b64
+
+
+def test_hard_paywall_blocks_unlicensed_and_unlocks_pro_pack(tmp_path: Path) -> None:
+    """Verify hard Ed25519 paywall rejects Community runs (exit 3) and unlocks signed Pro `.gempack`."""
+    import zipfile
+    import pytest
+    from caustic.licensing import EX_LICENSE_REQUIRED, LicenseEntitlementError
+    from caustic.pro_model_pack import (
+        build_signed_pro_pack,
+        install_pro_pack,
+        list_installed_pro_packs,
+        verify_pro_pack,
+    )
+    from caustic.ptq_audit import run_base_free_ptq_audit
+
+    priv_file, lic_file, pub_b64 = _make_ephemeral_pro_license(tmp_path)
+    missing_lic = tmp_path / "no_license.lic"
+
+    # 1. Hard paywall rejects unlicensed audit-pack, base-free PTQ, and pro-pack
+    with pytest.raises(LicenseEntitlementError):
+        generate_client_audit_pack(tmp_path / "blocked_out", license_path=missing_lic)
+    with pytest.raises(LicenseEntitlementError):
+        run_base_free_ptq_audit(["qwen:q4"], ["gemma:q4"], license_path=missing_lic)
+
+    rc_blocked_pack = main(["audit-pack", "--out-dir", str(tmp_path / "blocked_cli"), "--license", str(missing_lic), "--json"])
+    assert rc_blocked_pack == EX_LICENSE_REQUIRED
+    rc_blocked_ptq = main(["ptq-audit", "--base-free", "--quants", "qwen:q4", "--peers", "gemma:q4", "--license", str(missing_lic), "--json"])
+    assert rc_blocked_ptq == EX_LICENSE_REQUIRED
+
+    # 2. Build a signed `.gempack` Special-Edition Pro Model Pack
+    fake_lora = tmp_path / "gem_redteam_f16.gguf"
+    fake_lora.write_bytes(b"GGUF\x03\x00\x00\x00TEST_PRO_SPECIALIST_LORA_PAYLOAD")
+    pack_file = tmp_path / "gem-redteam-pack-2027.01.gempack"
+    built = build_signed_pro_pack(
+        out_pack=pack_file,
+        pack_id="gem-redteam-2027-01",
+        version="2027.01",
+        title="GEM Pro Red-Team Specialist Pack",
+        description="Private Apache-2.0 F16 LoRA payload pack for GEM Pro.",
+        model_files=[fake_lora],
+        private_key_path=priv_file,
+    )
+    assert built["ok"] is True and pack_file.is_file()
+
+    # 3. Unlicensed Community cannot verify or install the `.gempack`
+    with pytest.raises(LicenseEntitlementError):
+        verify_pro_pack(pack_file, license_path=missing_lic, public_key_b64=pub_b64)
+    rc_blocked_pp = main(["pro-pack", "verify", str(pack_file), "--license", str(missing_lic), "--pubkey", pub_b64, "--json"])
+    assert rc_blocked_pp == EX_LICENSE_REQUIRED
+
+    # 4. Valid Pro `.lic` verifies & installs cleanly
+    dest_root = tmp_path / "pro_packs_home"
+    inst = install_pro_pack(pack_file, dest_root=dest_root, license_path=lic_file, public_key_b64=pub_b64)
+    assert inst["valid"] is True and inst["installed"] is True
+    listed = list_installed_pro_packs(dest_root=dest_root)
+    assert listed["count"] == 1 and listed["packs"][0]["pack_id"] == "gem-redteam-2027-01"
+
+    rc_ok_pp = main(["pro-pack", "verify", str(pack_file), "--license", str(lic_file), "--pubkey", pub_b64, "--json"])
+    assert rc_ok_pp == 0
+
+    # 5. Tampered model bytes inside `.gempack` fail SHA-384 verification immediately
+    tampered_pack = tmp_path / "tampered.gempack"
+    with zipfile.ZipFile(pack_file, "r") as zin, zipfile.ZipFile(tampered_pack, "w") as zout:
+        for item in zin.infolist():
+            data = zin.read(item.filename)
+            if item.filename.startswith("models/"):
+                data = data + b"X"
+            zout.writestr(item, data)
+    ver_bad = verify_pro_pack(tampered_pack, license_path=lic_file, public_key_b64=pub_b64)
+    assert ver_bad["valid"] is False and ver_bad["reason"].startswith("sha384_mismatch:")
+
+
 def test_client_audit_pack_pdf_sarif_and_sha384(tmp_path: Path) -> None:
-    """Generate unified audit-pack (PDF, SARIF 2.1.0, Markdown, SHA384SUMS) and verify tamper-free seals."""
+    """Generate unified audit-pack (PDF, SARIF 2.1.0, Markdown, SHA384SUMS) with valid Pro `.lic`."""
+    _priv, lic_file, pub_b64 = _make_ephemeral_pro_license(tmp_path)
     ptq_json = tmp_path / "ptq_sample.json"
     ptq_payload = {
         "ladders": [
@@ -253,6 +365,8 @@ def test_client_audit_pack_pdf_sarif_and_sha384(tmp_path: Path) -> None:
         client_name="Test Corp",
         ptq_json_paths=[ptq_json],
         vet_json_paths=[vet_json],
+        license_path=lic_file,
+        public_key_b64=pub_b64,
     )
     assert res["contract"] == AUDIT_PACK_CONTRACT
     assert res["overall_verdict"] == "FAIL"
@@ -288,13 +402,15 @@ def test_client_audit_pack_pdf_sarif_and_sha384(tmp_path: Path) -> None:
         actual_hex = hashlib.sha384((out_dir / fname).read_bytes()).hexdigest()
         assert actual_hex == expected_hex
 
-    # Verify CLI dispatch for license status, vet --gguf alias, and audit-pack --ci-exit
+    # Verify CLI dispatch for license status, vet --gguf alias, and licensed audit-pack --ci-exit
     rc_lic = main(["license", "status", "--json"])
     assert rc_lic == 0
     rc_pack = main([
         "audit-pack",
         "--out-dir", str(tmp_path / "cli_out"),
         "--ptq-json", str(ptq_json),
+        "--license", str(lic_file),
+        "--pubkey", pub_b64,
         "--ci-exit",
         "--json",
     ])

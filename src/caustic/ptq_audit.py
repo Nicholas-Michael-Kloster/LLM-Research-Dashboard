@@ -883,8 +883,17 @@ def run_base_free_ptq_audit(
     d_js_threshold: float = DEFAULT_BASE_FREE_DJS_THRESHOLD,
     session_dir: Path | str | None = None,
     timeout_s: float = 120.0,
+    license_path: str | Path | None = None,
+    public_key_b64: str | None = None,
 ) -> dict[str, Any]:
-    """Run Entry 038 base-free quantization-cliff & F40b Pareto audit with zero F16 reference weights."""
+    """Run Entry 038 base-free quantization-cliff & F40b Pareto audit (GEM Pro entitlement gated)."""
+    from .licensing import require_entitlement
+
+    require_entitlement(
+        "ptq_audit_base_free_full",
+        license_path=license_path,
+        public_key_b64=public_key_b64,
+    )
     if not candidate_models:
         raise ValueError("Provide at least one candidate model tag for base-free PTQ audit.")
     if not peer_models:

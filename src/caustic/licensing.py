@@ -21,6 +21,8 @@ from zoe_mode.engine import CONSTITUTIONAL_INVARIANTS
 
 LICENSE_SCHEMA: Final[str] = "nuclide-license/v1"
 DEFAULT_KEY_ID: Final[str] = "nuclide-ed25519-v1"
+EX_LICENSE_REQUIRED: Final[int] = 3
+DEFAULT_STORE_URL: Final[str] = "https://nuclide-checkout-worker.nicholas-256.workers.dev/"
 ACCEPTED_PRODUCTS: Final[frozenset[str]] = frozenset(
     {"gem", "nuclide-gem", "llm-research-dashboard", "nuclide-workbench"}
 )
@@ -54,6 +56,7 @@ TIER_FEATURES: Final[dict[str, tuple[str, ...]]] = {
         "audit_pack_pdf",
         "audit_pack_sarif",
         "batch_fleet_vet",
+        "pro_model_packs",
         "commercial_non_gpl_license",
     ),
     "team": (
@@ -67,6 +70,7 @@ TIER_FEATURES: Final[dict[str, tuple[str, ...]]] = {
         "audit_pack_pdf",
         "audit_pack_sarif",
         "batch_fleet_vet",
+        "pro_model_packs",
         "commercial_non_gpl_license",
         "ci_github_action_gate",
         "custom_policy_packs",
@@ -83,6 +87,7 @@ TIER_FEATURES: Final[dict[str, tuple[str, ...]]] = {
         "audit_pack_pdf",
         "audit_pack_sarif",
         "batch_fleet_vet",
+        "pro_model_packs",
         "commercial_non_gpl_license",
         "ci_github_action_gate",
         "custom_policy_packs",
@@ -533,11 +538,72 @@ def load_active_license(
     }
 
 
+class LicenseEntitlementError(PermissionError):
+    """Raised when a Pro/Team/Enterprise feature is invoked without a valid signed `.lic`."""
+
+    def __init__(
+        self,
+        feature: str,
+        license_status: dict[str, Any],
+        *,
+        store_url: str | None = None,
+    ) -> None:
+        self.feature = str(feature)
+        self.license_status = dict(license_status)
+        self.tier = str(license_status.get("tier") or "community")
+        self.reason = str(license_status.get("reason") or "community_tier_restricted")
+        self.store_url = (
+            str(store_url or os.environ.get("GEM_STORE_URL") or DEFAULT_STORE_URL).strip()
+        )
+        super().__init__(
+            f"GEM Pro license required for '{self.feature}' "
+            f"(active tier: {self.tier}, reason: {self.reason}). "
+            f"Install an offline Ed25519 license via 'gem-dashboard license install <file>.lic' "
+            f"or purchase GEM Pro at {self.store_url}"
+        )
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "ok": False,
+            "error": "license_required",
+            "exit_code": EX_LICENSE_REQUIRED,
+            "feature": self.feature,
+            "active_tier": self.tier,
+            "reason": self.reason,
+            "store_url": self.store_url,
+            "install_hint": "gem-dashboard license install /path/to/gem_pro.lic",
+            "constitutional": dict(CONSTITUTIONAL_INVARIANTS),
+        }
+
+
+def require_entitlement(
+    feature: str,
+    *,
+    license_path: str | Path | None = None,
+    public_key_b64: str | None = None,
+    now_utc: datetime | None = None,
+) -> dict[str, Any]:
+    """Hard-enforce offline Ed25519 Pro/Team/Enterprise entitlement for a paid feature."""
+    lic = load_active_license(
+        license_path=license_path,
+        public_key_b64=public_key_b64,
+        now_utc=now_utc,
+    )
+    tier = str(lic.get("tier") or "community").strip().lower()
+    feats = set(lic.get("features") or ())
+    if not lic.get("valid") or tier == "community" or feature not in feats:
+        raise LicenseEntitlementError(feature, lic)
+    return lic
+
+
 __all__ = [
     "ACCEPTED_PRODUCTS",
     "DEFAULT_KEY_ID",
     "DEFAULT_PUBLIC_KEY_B64",
+    "DEFAULT_STORE_URL",
+    "EX_LICENSE_REQUIRED",
     "LICENSE_SCHEMA",
+    "LicenseEntitlementError",
     "TIER_FEATURES",
     "VALID_TIERS",
     "candidate_license_paths",
@@ -545,6 +611,7 @@ __all__ = [
     "default_install_license_path",
     "install_license_file",
     "load_active_license",
+    "require_entitlement",
     "verify_ed25519_pure_python",
     "verify_ed25519_signature",
     "verify_license_data",

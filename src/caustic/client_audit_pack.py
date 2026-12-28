@@ -28,7 +28,7 @@ from typing import Any, Mapping, Sequence
 
 from zoe_mode.engine import CONSTITUTIONAL_INVARIANTS, canonical_sha384
 
-from .licensing import load_active_license
+from .licensing import require_entitlement
 from .ptq_audit import (
     DEFAULT_BASE_FREE_DJS_THRESHOLD,
     DEFAULT_PTQ_SEED,
@@ -828,11 +828,16 @@ def generate_client_audit_pack(
     tau: float = DEFAULT_TAU,
     d_js_threshold: float = DEFAULT_BASE_FREE_DJS_THRESHOLD,
     license_path: str | Path | None = None,
+    public_key_b64: str | None = None,
 ) -> dict[str, Any]:
-    """Run and seal a complete client-ready Model Security & Quantization Audit Pack."""
+    """Run and seal a complete client-ready Model Security & Quantization Audit Pack (GEM Pro)."""
+    lic = require_entitlement(
+        "audit_pack_pdf",
+        license_path=license_path,
+        public_key_b64=public_key_b64,
+    )
     out = Path(out_dir).expanduser().resolve()
     out.mkdir(parents=True, exist_ok=True)
-    lic = load_active_license(license_path=license_path)
 
     vet_reports: list[dict[str, Any]] = []
     vet_summaries: list[dict[str, Any]] = []
@@ -911,6 +916,8 @@ def generate_client_audit_pack(
                 seed=seed,
                 tau=tau,
                 d_js_threshold=d_js_threshold,
+                license_path=license_path,
+                public_key_b64=public_key_b64,
             )
         else:
             raise ValueError("Live candidate_models require either reference_model or peer_models (--peers).")
