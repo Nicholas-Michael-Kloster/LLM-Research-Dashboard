@@ -251,26 +251,33 @@ def _make_ephemeral_pro_license(tmp_path: Path) -> tuple[Path, Path, str]:
 
 
 def test_hard_paywall_blocks_unlicensed_and_unlocks_pro_pack(tmp_path: Path) -> None:
-    """Verify open-source GPL-3.0 tier unlocks audit-pack, base-free PTQ, and signed `.gempack` without `.lic`."""
+    """Verify hard Ed25519 paywall rejects Community runs (exit 3) and unlocks signed Pro `.gempack`."""
     import zipfile
+    import pytest
+    from caustic.licensing import EX_LICENSE_REQUIRED, LicenseEntitlementError
     from caustic.pro_model_pack import (
         build_signed_pro_pack,
         install_pro_pack,
         list_installed_pro_packs,
         verify_pro_pack,
     )
+    from caustic.ptq_audit import run_base_free_ptq_audit
 
     priv_file, lic_file, pub_b64 = _make_ephemeral_pro_license(tmp_path)
     missing_lic = tmp_path / "no_license.lic"
 
-    # 1. All features run open-source out of the box with zero license file
-    open_pack = generate_client_audit_pack(tmp_path / "open_out", license_path=missing_lic)
-    assert open_pack["contract"] == AUDIT_PACK_CONTRACT
+    # 1. Hard paywall rejects unlicensed audit-pack, base-free PTQ, and pro-pack
+    with pytest.raises(LicenseEntitlementError):
+        generate_client_audit_pack(tmp_path / "blocked_out", license_path=missing_lic)
+    with pytest.raises(LicenseEntitlementError):
+        run_base_free_ptq_audit(["qwen:q4"], ["gemma:q4"], license_path=missing_lic)
 
-    rc_open_pack = main(["audit-pack", "--out-dir", str(tmp_path / "open_cli"), "--license", str(missing_lic), "--json"])
-    assert rc_open_pack in (0, 1, 2)
+    rc_blocked_pack = main(["audit-pack", "--out-dir", str(tmp_path / "blocked_cli"), "--license", str(missing_lic), "--json"])
+    assert rc_blocked_pack == EX_LICENSE_REQUIRED
+    rc_blocked_ptq = main(["ptq-audit", "--base-free", "--quants", "qwen:q4", "--peers", "gemma:q4", "--license", str(missing_lic), "--json"])
+    assert rc_blocked_ptq == EX_LICENSE_REQUIRED
 
-    # 2. Build a signed `.gempack` Special-Edition Model Pack
+    # 2. Build a signed `.gempack` Special-Edition Pro Model Pack
     fake_lora = tmp_path / "gem_redteam_f16.gguf"
     fake_lora.write_bytes(b"GGUF\x03\x00\x00\x00TEST_PRO_SPECIALIST_LORA_PAYLOAD")
     pack_file = tmp_path / "gem-redteam-pack-2027.01.gempack"
@@ -279,19 +286,19 @@ def test_hard_paywall_blocks_unlicensed_and_unlocks_pro_pack(tmp_path: Path) -> 
         pack_id="gem-redteam-2027-01",
         version="2027.01",
         title="GEM Pro Red-Team Specialist Pack",
-        description="Apache-2.0 F16 LoRA payload pack for GEM.",
+        description="Private Apache-2.0 F16 LoRA payload pack for GEM Pro.",
         model_files=[fake_lora],
         private_key_path=priv_file,
     )
     assert built["ok"] is True and pack_file.is_file()
 
-    # 3. Open-source installation verifies and installs signed `.gempack` cleanly
-    ver_open = verify_pro_pack(pack_file, license_path=missing_lic, public_key_b64=pub_b64)
-    assert ver_open["valid"] is True
-    rc_open_pp = main(["pro-pack", "verify", str(pack_file), "--license", str(missing_lic), "--pubkey", pub_b64, "--json"])
-    assert rc_open_pp == 0
+    # 3. Unlicensed Community cannot verify or install the `.gempack`
+    with pytest.raises(LicenseEntitlementError):
+        verify_pro_pack(pack_file, license_path=missing_lic, public_key_b64=pub_b64)
+    rc_blocked_pp = main(["pro-pack", "verify", str(pack_file), "--license", str(missing_lic), "--pubkey", pub_b64, "--json"])
+    assert rc_blocked_pp == EX_LICENSE_REQUIRED
 
-    # 4. Signed `.lic` also continues to verify and install cleanly
+    # 4. Valid Pro `.lic` verifies & installs cleanly
     dest_root = tmp_path / "pro_packs_home"
     inst = install_pro_pack(pack_file, dest_root=dest_root, license_path=lic_file, public_key_b64=pub_b64)
     assert inst["valid"] is True and inst["installed"] is True
@@ -415,12 +422,12 @@ def test_client_audit_pack_pdf_sarif_and_sha384(tmp_path: Path) -> None:
 
 
 def test_store_url_and_model_rack_pro_pack_gating(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Verify open-source URL and Model Rack Pro Packs availability without commercial license."""
+    """Verify branded buy.nuclide-research.com URL and Model Rack Pro Packs license gating."""
     from caustic.licensing import DEFAULT_STORE_URL
     from caustic.models_hub import discover_model_catalog
     from caustic.pro_model_pack import build_signed_pro_pack, install_pro_pack
 
-    assert DEFAULT_STORE_URL == "https://www.nuclide-research.com/"
+    assert DEFAULT_STORE_URL == "https://buy.nuclide-research.com/"
 
     priv_file, lic_file, pub_b64 = _make_ephemeral_pro_license(tmp_path)
     missing_lic = tmp_path / "missing.lic"
@@ -446,13 +453,13 @@ def test_store_url_and_model_rack_pro_pack_gating(tmp_path: Path, monkeypatch: p
     monkeypatch.setenv("GEM_PRO_PACKS_DIR", str(packs_root))
     monkeypatch.setenv("GEM_LICENSE_PUBKEY_B64", pub_b64)
 
-    # 1. Open-source Community installation surfaces installed signed packs cleanly
+    # 1. Unlicensed Community installation MUST NOT surface unlocked GEM Pro Packs in Model Rack
     monkeypatch.setenv("GEM_LICENSE_PATH", str(missing_lic))
     rows_comm = discover_model_catalog(offline=True)
     pro_comm = [r for r in rows_comm if r["source"] == "GEM Pro Packs"]
-    assert len(pro_comm) == 2
+    assert pro_comm == []
 
-    # 2. Valid `.lic` also surfaces installed signed packs cleanly
+    # 2. Valid Pro `.lic` unlocks installed signed `.gempack` models in Model Rack
     monkeypatch.setenv("GEM_LICENSE_PATH", str(lic_file))
     rows_pro = discover_model_catalog(offline=True)
     pro_rows = [r for r in rows_pro if r["source"] == "GEM Pro Packs"]

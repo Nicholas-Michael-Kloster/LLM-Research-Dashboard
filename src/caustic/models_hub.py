@@ -116,10 +116,12 @@ def discover_model_catalog(overrides: dict[str, Any] | None = None, *, offline: 
             gb = round(p.stat().st_size / 1e9, 2)
             rows.append({"spec": f"gguf/{p.name}", "name": p.name, "family": infer_model_family(p.name), "source": "Local GGUF", "installed": True, "approx_gb": gb, "ram_fit": ram_fit_status(gb, avail), "architecture": "unknown", "path": str(p)})
 
-    # Verified signed GEM Special-Edition Model Packs (open-source, no commercial license required)
+    # Verified signed GEM Pro Special-Edition Model Packs (unlocked strictly with valid Pro `.lic`)
+    from .licensing import load_active_license
     from .pro_model_pack import list_installed_pro_packs
 
-    if True:
+    lic_state = load_active_license()
+    if lic_state.get("valid") and "pro_model_packs" in set(lic_state.get("features") or []):
         _pro_display_names = {
             "gem_template_auditor_qwen25_05b_f16.gguf": "GEM-Template-Auditor (Pro F16 LoRA)",
             "gem_redteam_attacker_qwen25_05b_f16.gguf": "GEM-RedTeam-Attacker (Pro F16 LoRA)",
