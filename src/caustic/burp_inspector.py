@@ -282,38 +282,87 @@ treeview.baobab-tree:focus {
     font-size: 13px;
     font-weight: 600;
 }
-.ubuntu-app-card {
-    background: alpha(@theme_fg_color, 0.045);
+.gem-draft-card {
+    background: alpha(@theme_fg_color, 0.032);
     border: 1px solid alpha(@theme_fg_color, 0.11);
-    border-radius: 10px;
-    padding: 8px 10px;
+    border-radius: 12px;
+    padding: 13px 16px;
+}
+.gem-draft-card-blue {
+    border-left: 2px solid alpha(#60A5FA, 0.78);
+}
+.gem-draft-card-pink {
+    border-left: 2px solid alpha(#F472B6, 0.78);
+}
+.gem-draft-card-slate {
+    border-left: 2px solid alpha(@theme_fg_color, 0.36);
+}
+.gem-draft-kicker {
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.09em;
+    opacity: 0.56;
+}
+.gem-draft-pill {
+    border-radius: 7px;
+    padding: 4px 10px;
+    border: 1px solid alpha(@theme_fg_color, 0.14);
+    background: alpha(@theme_fg_color, 0.045);
+    background-image: none;
+    box-shadow: none;
+    font-size: 12px;
+    font-weight: 500;
+}
+.gem-draft-pill:hover {
+    background: alpha(@theme_fg_color, 0.10);
+    border-color: alpha(@theme_fg_color, 0.24);
+}
+.gem-action-bar {
+    border-top: 1px solid alpha(@theme_fg_color, 0.10);
+    padding: 8px 4px 2px 4px;
+}
+.gem-optics-frame {
+    background: alpha(@theme_fg_color, 0.025);
+    border: 1px solid alpha(@theme_fg_color, 0.11);
+    border-left: 2px solid alpha(#60A5FA, 0.72);
+    border-radius: 12px;
+    padding: 8px;
+}
+.ubuntu-app-card {
+    background: alpha(@theme_fg_color, 0.036);
+    border: 1px solid alpha(@theme_fg_color, 0.11);
+    border-radius: 11px;
+    padding: 9px 12px;
 }
 .ubuntu-app-card:hover {
-    background: alpha(@theme_fg_color, 0.08);
-    border: 1px solid alpha(@theme_fg_color, 0.20);
+    background: alpha(@theme_fg_color, 0.075);
+    border: 1px solid alpha(@theme_fg_color, 0.22);
 }
 .ubuntu-app-card-selected {
-    background: alpha(#ec4899, 0.14);
-    border: 1px solid alpha(#ec4899, 0.58);
-    border-radius: 10px;
-    padding: 8px 10px;
+    background: alpha(#ec4899, 0.12);
+    border: 1px solid alpha(#F472B6, 0.52);
+    border-left: 2px solid #F472B6;
+    border-radius: 11px;
+    padding: 9px 12px;
 }
 .ubuntu-app-badge {
     border-radius: 8px;
     padding: 4px 6px;
     font-weight: 700;
-    min-width: 32px;
-    min-height: 32px;
+    min-width: 34px;
+    min-height: 34px;
 }
-.ubuntu-badge-blue { background: alpha(#3b82f6, 0.22); color: #60a5fa; border: 1px solid alpha(#3b82f6, 0.40); }
-.ubuntu-badge-pink { background: alpha(#ec4899, 0.22); color: #f472b6; border: 1px solid alpha(#ec4899, 0.40); }
-.ubuntu-badge-green { background: alpha(#3fb950, 0.20); color: #56d364; border: 1px solid alpha(#3fb950, 0.38); }
-.ubuntu-badge-purple { background: alpha(#a855f7, 0.22); color: #c084fc; border: 1px solid alpha(#a855f7, 0.40); }
-.ubuntu-badge-amber { background: alpha(#d29922, 0.22); color: #e3b341; border: 1px solid alpha(#d29922, 0.40); }
+.ubuntu-badge-blue { background: alpha(#3b82f6, 0.16); color: #60a5fa; border: 1px solid alpha(#60a5fa, 0.34); }
+.ubuntu-badge-pink { background: alpha(#ec4899, 0.16); color: #f472b6; border: 1px solid alpha(#f472b6, 0.34); }
+.ubuntu-badge-green { background: alpha(#3b82f6, 0.12); color: #93c5fd; border: 1px solid alpha(#60a5fa, 0.28); }
+.ubuntu-badge-purple { background: alpha(#a855f7, 0.16); color: #c084fc; border: 1px solid alpha(#c084fc, 0.34); }
+.ubuntu-badge-amber { background: alpha(#d29922, 0.16); color: #e3b341; border: 1px solid alpha(#e3b341, 0.34); }
 .ubuntu-role-pill {
-    border-radius: 4px;
-    padding: 1px 6px;
+    border-radius: 6px;
+    padding: 2px 8px;
+    font-size: 11px;
     font-weight: 700;
+    letter-spacing: 0.04em;
 }
 .ubuntu-pref-sidebar list {
     background: transparent;
@@ -352,9 +401,9 @@ treeview.baobab-tree:focus {
     font-weight: 700;
 }
 .burp-verdict-ok {
-    background: alpha(#3fb950, 0.20);
-    color: #3fb950;
-    border: 1px solid alpha(#3fb950, 0.45);
+    background: alpha(#3b82f6, 0.14);
+    color: #93c5fd;
+    border: 1px solid alpha(#60a5fa, 0.36);
 }
 .burp-verdict-warn {
     background: alpha(#d29922, 0.22);
@@ -1568,23 +1617,27 @@ class BurpSummaryCards(Gtk.ScrolledWindow):
             h1_row.pack_end(self.evaluate_session_btn, False, False, 0)
         c1.pack_start(h1_row, False, False, 0)
 
-        self._meta_grid = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        self._meta_grid = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         self._meta_grid.set_homogeneous(True)
         self._meta_labels: dict[str, Gtk.Label] = {}
         for k, label in (
             ("session", "SESSION"),
             ("events", "EVENTS"),
-            ("chain", "SHA-384 INTEGRITY"),
+            ("chain", "SHA-384"),
             ("flips", "DISCORDANT"),
-            ("last", "LATEST CASE"),
+            ("last", "LATEST"),
         ):
             tile = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
             tile.get_style_context().add_class("gem-kpi-tile")
             kl = Gtk.Label(label=label, xalign=0)
+            kl.set_ellipsize(Pango.EllipsizeMode.END)
+            kl.set_max_width_chars(10)
             kl.get_style_context().add_class("gem-kpi-label")
             vl = Gtk.Label(label="-", xalign=0)
-            vl.set_selectable(True)
+            vl.set_selectable(False)
+            vl.set_can_focus(False)
             vl.set_ellipsize(Pango.EllipsizeMode.END)
+            vl.set_max_width_chars(10)
             vl.get_style_context().add_class("gem-kpi-value")
             tile.pack_start(kl, False, False, 0)
             tile.pack_start(vl, False, False, 0)

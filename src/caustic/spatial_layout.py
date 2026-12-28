@@ -220,7 +220,7 @@ APP_ROLE_CUES: dict[str, str] = {
     "dashboard": "Session Overview",
     "optics": "Simplex & A_tau",
     "graphs": "10-Type Charts",
-    "discordance": "Flip Matrix",
+    "discordance": "McNemar Pairs",
     "sunburst": "Ring Hierarchy",
     "browser": "Isolated Web",
     "models": "Local Model Rack",

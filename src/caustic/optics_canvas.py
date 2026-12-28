@@ -320,43 +320,80 @@ def render_optics(cr: cairo.Context, w: float, h: float, state: Mapping[str, Any
     head = f"A_tau={ta if ta is not None else 'n/a'}  Phi_4={('%.3f' % p4) if isinstance(p4, (int, float)) else 'n/a'}"
     _text(cr, max(6.0, w - 6 - 7.0 * _FS * len(head)), 13, head, 10, BLUE)
 
-    # Region 2: ranked probability bars with the BandpassSlate corridor
-    top = ray_h + (6 if compact else 10)
-    bars_h = h * (0.28 if compact else 0.30)
-    _text(cr, 6, top + 4, "simplex (tau_min / tau_max)" if w < 410 else "probability simplex  (tau_min / tau_max support)", 9.5 if compact else 10, MUTED)
+    # Region 2: ranked probability bars inside a Presentation Team '87 optical bandpass corridor
+    top = ray_h + (8 if compact else 14)
+    bars_h = h * (0.27 if compact else 0.29)
+    pad_x = 12.0
+    plot_w = max(40.0, w - 2.0 * pad_x)
+    # Subtle horizontal drafting divider separating Optical Focus and Simplex
+    cr.set_source_rgba(*INK, 0.10)
+    cr.set_line_width(0.8)
+    cr.move_to(pad_x, top - 6)
+    cr.line_to(w - pad_x, top - 6)
+    cr.stroke()
+
+    _text(cr, pad_x, top + 6, "simplex (tau_min / tau_max)" if w < 410 else "output distribution simplex  (bandpass [tau_min, tau_max])", 9.5 if compact else 10, MUTED)
     base_y = top + bars_h
-    bar_span = bars_h * (0.58 if compact else 0.68)
+    bar_span = bars_h * (0.56 if compact else 0.64)
     lo, hi = float(st["tau_min"]), float(st["tau_max"])
-    cr.set_source_rgba(*AMBER, 0.12)
-    cr.rectangle(0, base_y - bar_span * min(1.0, hi), w, bar_span * (min(1.0, hi) - min(1.0, lo)))
+    band_y = base_y - bar_span * min(1.0, hi)
+    band_h = max(2.0, bar_span * (min(1.0, hi) - min(1.0, lo)))
+    # Crisp optical blue bandpass corridor inside inset drafting margins (zero muddy edge-to-edge fill)
+    cr.set_source_rgba(*BLUE, 0.075)
+    cr.rectangle(pad_x, band_y, plot_w, band_h)
     cr.fill()
+    cr.set_source_rgba(*INK, 0.14)
+    cr.set_line_width(0.8)
+    cr.move_to(pad_x, base_y)
+    cr.line_to(w - pad_x, base_y)
+    cr.stroke()
+
     shown = ranked[:6]
     if shown:
-        bw = (w - 20) / max(6, len(shown))
+        bw = (plot_w - 8) / max(6, len(shown))
         for i, (name, p) in enumerate(shown):
             bh = bar_span * p
-            x = 10 + i * bw
+            x = pad_x + 4 + i * bw
             col = PINK if i == 0 else BLUE
-            cr.set_source_rgba(*col, 0.85)
+            cr.set_source_rgba(*col, 0.86)
             cr.rectangle(x + 2, base_y - bh, bw - 6, bh)
             cr.fill()
             _text(cr, x + 2, base_y + 11, name[:8], 9, INK)
             _text(cr, x + 2, base_y - bh - 3, f"{p:.2f}", 9, MUTED)
     else:
-        _text(cr, 10, base_y - bars_h * 0.4, "awaiting output distribution probes", 10, MUTED)
-    cr.set_source_rgba(*AMBER, 0.8)
+        cr.set_source_rgba(*INK, 0.12)
+        cr.set_line_width(0.8)
+        cr.rectangle(pad_x, band_y, plot_w, band_h)
+        cr.stroke()
+        _text(
+            cr,
+            w * 0.5,
+            band_y + band_h * 0.5 + 3.5,
+            "awaiting output distribution probes" if w < 660 else "awaiting output distribution probes  |  run eval or probe to stream simplex",
+            9.5 if compact else 10,
+            MUTED,
+            center=True,
+        )
+    cr.set_source_rgba(*BLUE, 0.52)
     cr.set_dash([4, 3])
-    for tv in (lo, hi):
+    for tv, tlbl in ((lo, f"tau_min {lo:.2f}"), (hi, f"tau_max {hi:.2f}")):
         yy = base_y - bar_span * min(1.0, tv)
-        cr.move_to(0, yy)
-        cr.line_to(w, yy)
+        cr.move_to(pad_x, yy)
+        cr.line_to(w - pad_x, yy)
+        if not compact and w >= 460:
+            _text(cr, w - pad_x - 66, yy - 3, tlbl, 8.2, MUTED)
     cr.set_line_width(0.8)
     cr.stroke()
     cr.set_dash([])
 
     # Region 3: A_tau trajectory sparkline + OLS regression trendline and VPIN gauge
     ty = base_y + (20 if compact else 24)
-    th = max(12.0, h - ty - (20 if compact else 22))
+    cr.set_source_rgba(*INK, 0.10)
+    cr.set_line_width(0.8)
+    cr.move_to(pad_x, ty - 11)
+    cr.line_to(w - pad_x, ty - 11)
+    cr.stroke()
+    th = max(14.0, h - ty - (22 if compact else 26))
     traj = [float(v) for v in st["trajectory"]][-32:]
     ols_lbl = "A_tau trajectory"
     ols_fit = None
@@ -365,40 +402,44 @@ def render_optics(cr: cairo.Context, w: float, h: float, state: Mapping[str, Any
         for idx_t, val_t in enumerate(traj):
             ols_fit = reg.update(float(idx_t), val_t)
         ols_lbl = f"A_tau trajectory  OLS slope={ols_fit['slope']:+.2f} R2={ols_fit['r_squared']:.2f}"
-    _text(cr, 6, ty, ols_lbl, 9.5 if compact else 10, MUTED)
+    _text(cr, pad_x, ty, ols_lbl, 9.5 if compact else 10, MUTED)
     if len(traj) >= 2:
         mx = max(max(traj), 1.0)
         cr.set_source_rgb(*BLUE)
-        cr.set_line_width(1.4)
+        cr.set_line_width(1.5)
         for i, v in enumerate(traj):
-            x = 8 + (w - 16) * i / (len(traj) - 1)
-            y = ty + 4 + th - (th * v / mx)
+            x = pad_x + plot_w * i / (len(traj) - 1)
+            y = ty + 5 + th - (th * v / mx)
             (cr.move_to if i == 0 else cr.line_to)(x, y)
         cr.stroke()
         if ols_fit is not None:
             y0_val = max(0.0, min(mx, ols_fit["intercept"]))
             y1_val = max(0.0, min(mx, ols_fit["intercept"] + ols_fit["slope"] * (len(traj) - 1)))
-            cr.set_source_rgba(*AMBER, 0.85)
+            cr.set_source_rgba(*PINK, 0.78)
             cr.set_line_width(1.0)
             cr.set_dash([4, 3])
-            cr.move_to(8, ty + 4 + th - (th * y0_val / mx))
-            cr.line_to(w - 8, ty + 4 + th - (th * y1_val / mx))
+            cr.move_to(pad_x, ty + 5 + th - (th * y0_val / mx))
+            cr.line_to(w - pad_x, ty + 5 + th - (th * y1_val / mx))
             cr.stroke()
             cr.set_dash([])
     elif len(traj) == 1:
         cr.set_source_rgb(*BLUE)
         cr.arc(w / 2, ty + th / 2, 3, 0, 2 * math.pi)
         cr.fill()
-    gy = h - (6 if compact else 12)
-    _text(cr, 6, gy - 2, "VPIN", 8.5 if compact else 9, MUTED)
-    cr.set_source_rgba(1, 1, 1, 0.10)
-    cr.rectangle(40, gy - 9, w - 50, 8)
-    cr.fill()
+    gy = h - (7 if compact else 12)
     vp = st.get("vpin")
+    vp_txt = f"{float(vp):.2f}" if isinstance(vp, (int, float)) else "--"
+    _text(cr, pad_x, gy - 2, "VPIN", 8.5 if compact else 9, MUTED)
+    bar_x = pad_x + 36.0
+    bar_w = max(24.0, w - bar_x - pad_x - 36.0)
+    cr.set_source_rgba(*INK, 0.10)
+    cr.rectangle(bar_x, gy - 9, bar_w, 7)
+    cr.fill()
     if isinstance(vp, (int, float)):
         cr.set_source_rgb(*(PINK if vp > 0.5 else BLUE))
-        cr.rectangle(40, gy - 9, (w - 50) * max(0.0, min(1.0, float(vp))), 8)
+        cr.rectangle(bar_x, gy - 9, bar_w * max(0.0, min(1.0, float(vp))), 7)
         cr.fill()
+    _text(cr, w - pad_x - 28.0, gy - 2, vp_txt, 8.5 if compact else 9, MUTED)
 
 
 def render_halbwachs(cr: cairo.Context, w: float, h: float, state: Mapping[str, Any] | None) -> None:

@@ -1890,6 +1890,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             (getattr(self, "bp_chip_browser", None), "gem-live:chip-browser", "Isolated browser captures"),
             (getattr(self, "bp_chip_security", None), "gem-live:chip-security", "Security and taint audit events"),
             (getattr(self, "bp_chip_pinned", None), "gem-live:chip-pinned", "Pinned SHA-384 findings"),
+            (getattr(self, "bp_live_empty_card", None), "gem-live:empty-card", "Live trace bus quick-start onboarding card"),
             (getattr(self, "bp_inspector_box", None), "gem-live:inspector", "Selected trace inspector pane"),
             (getattr(self, "bp_inspector_collapse_btn", None), "gem-live:inspector-collapse", "Collapse or expand trace inspector"),
             (getattr(self, "bp_view_menu_btn", None), "gem-live:view-menu", "Live trace view options"),
@@ -1898,12 +1899,14 @@ class CausticWindow(Gtk.ApplicationWindow):
             (getattr(self, "bp_open_graphs_btn", None), "gem-dashboard:open-graphs", "Open session in Graphs gallery"),
             (getattr(self, "bp_open_wordchart_btn", None), "gem-dashboard:open-wordchart", "Open session in Wordchart studio"),
             (getattr(self, "bp_open_decks_btn", None), "gem-dashboard:open-decks", "Open session in Decks studio"),
+            (getattr(self, "bp_optics_kpi_strip", None), "gem-optics:kpis", "Live distributional geometry metrics strip"),
             (getattr(self, "bp_optics_slot", None), "gem-optics:canvas", "Output distribution simplex canvas"),
             (getattr(self, "rack_search", None), "gem-models:search", "Search local and Hugging Face models"),
             (getattr(self, "rack_source", None), "gem-models:source", "Filter models by runtime source"),
             (getattr(self, "rack_view_btn", None), "gem-models:view-toggle", "Toggle model cards vs table layout"),
             (getattr(self, "research_status", None), "gem-evals:status", "Evaluation pipeline status indicator"),
             (getattr(self, "_intercept_page_switch", None), "gem-intercept:switch", "Enable or pause HTTP proxy interceptor"),
+            (getattr(self, "bp_intercept_copy_btn", None), "gem-intercept:copy-url", "Copy local proxy endpoint URL"),
         ):
             _tag(ctrl, atk_id, desc)
         drawer = getattr(self, "bp_intercept_drawer", None)
@@ -2345,7 +2348,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.bp_tabs = FlatTabStrip(self.bp_stack, accent="bp")
 
         # ---- Tab 1: Live (Burp HTTP-History geometry + Desire-Path chips & side-by-side bottom split) ----
-        self._page_bp_live = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        self._page_bp_live = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
 
         chip_bar = Gtk.Box(spacing=4)
         self._bp_chip_group: Gtk.RadioButton | None = None
@@ -2419,6 +2422,41 @@ class CausticWindow(Gtk.ApplicationWindow):
 
         self._bp_chip_bar = chip_bar
         self._page_bp_live.pack_start(hscroll(chip_bar), False, False, 0)
+
+        # Presentation Team '87 Empty-State Onboarding Card (auto-hides on first live event)
+        self.bp_live_empty_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        self.bp_live_empty_card.get_style_context().add_class("gem-draft-card")
+        self.bp_live_empty_card.get_style_context().add_class("gem-draft-card-blue")
+        le_kicker = Gtk.Label(label="SHA-384 TRACE BUS  ·  READY", xalign=0)
+        le_kicker.get_style_context().add_class("gem-draft-kicker")
+        le_title = Gtk.Label(xalign=0)
+        le_title.set_markup("<b>Awaiting Live Inference Traces</b>")
+        le_title.get_style_context().add_class("ubuntu-pref-heading")
+        le_sub = Gtk.Label(
+            label="Run an evaluation, capture pages in Browser, or attach an existing session from Dashboard to stream tokens and logprob geometry.",
+            xalign=0,
+        )
+        le_sub.set_line_wrap(True)
+        le_sub.get_style_context().add_class("ubuntu-pref-sub")
+        le_actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        for lbl, tip, cb in (
+            ("Run Eval", "Open Evaluations & Calibration to run a benchmark suite", lambda: self.activate_shell_app("evals")),
+            ("Open Browser", "Launch GEM's isolated WebKit2GTK Browser", lambda: self.on_bp_browser_clicked()),
+            ("Attach Session", "Open Dashboard Session Archive to attach or replay a saved session", lambda: self.activate_shell_app("dashboard")),
+            ("4-Pillar Spine", "Inspect 18-syscall 4-Pillar AI OS Spine and sync guard", lambda: self.open_spine_monitor()),
+        ):
+            qb = Gtk.Button(label=lbl)
+            qb.set_relief(Gtk.ReliefStyle.NONE)
+            qb.set_can_focus(False)
+            qb.get_style_context().add_class("gem-draft-pill")
+            qb.set_tooltip_text(tip)
+            qb.connect("clicked", lambda _b, fn=cb: fn())
+            le_actions.pack_start(qb, False, False, 0)
+        self.bp_live_empty_card.pack_start(le_kicker, False, False, 0)
+        self.bp_live_empty_card.pack_start(le_title, False, False, 0)
+        self.bp_live_empty_card.pack_start(le_sub, False, False, 0)
+        self.bp_live_empty_card.pack_start(hscroll(le_actions), False, False, 0)
+        self._page_bp_live.pack_start(self.bp_live_empty_card, False, False, 0)
 
         self.bp_main_vpaned = Gtk.Paned(orientation=Gtk.Orientation.VERTICAL, wide_handle=True)
         self._page_bp_live.pack_start(self.bp_main_vpaned, True, True, 0)
@@ -2665,8 +2703,54 @@ class CausticWindow(Gtk.ApplicationWindow):
         self._page_bp_app_library = self.gem_app_library_view.widget
 
         # ---- Dedicated Full-Panel App: Optics (100% height Output Distribution Simplex & A_tau) ----
-        self._page_bp_optics = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        self._page_bp_optics = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        opt_hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        opt_title = Gtk.Label(label="DISTRIBUTIONAL GEOMETRY  ·  BANDPASS SIMPLEX", xalign=0)
+        opt_title.get_style_context().add_class("gem-draft-kicker")
+        opt_live_btn = Gtk.Button(label="Live Traces")
+        opt_live_btn.set_relief(Gtk.ReliefStyle.NONE)
+        opt_live_btn.set_can_focus(False)
+        opt_live_btn.get_style_context().add_class("burp-chip-flat-toggle")
+        opt_live_btn.set_tooltip_text("Return to Live Traces to select a probed token")
+        opt_live_btn.connect("clicked", lambda *_: self.activate_shell_app("live"))
+        opt_eval_btn = Gtk.Button(label="Run Eval")
+        opt_eval_btn.set_relief(Gtk.ReliefStyle.NONE)
+        opt_eval_btn.set_can_focus(False)
+        opt_eval_btn.get_style_context().add_class("burp-chip-flat-toggle")
+        opt_eval_btn.set_tooltip_text("Open Evaluations & Calibration to stream logprob probes")
+        opt_eval_btn.connect("clicked", lambda *_: self.activate_shell_app("evals"))
+        opt_hdr.pack_start(opt_title, True, True, 0)
+        opt_hdr.pack_end(opt_eval_btn, False, False, 0)
+        opt_hdr.pack_end(opt_live_btn, False, False, 0)
+        self._page_bp_optics.pack_start(opt_hdr, False, False, 0)
+
+        self.bp_optics_kpi_strip = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.bp_optics_kpi_strip.set_homogeneous(True)
+        self._optics_kpi_labels: dict[str, Gtk.Label] = {}
+        for k_id, k_lbl, k_default in (
+            ("a_tau", "A_TAU", "--"),
+            ("phi4", "PHI_4", "--"),
+            ("gate", "GATE", "C0_READY"),
+            ("vpin", "VPIN", "--"),
+        ):
+            kt = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+            kt.get_style_context().add_class("gem-kpi-tile")
+            kl = Gtk.Label(label=k_lbl, xalign=0)
+            kl.set_ellipsize(Pango.EllipsizeMode.END)
+            kl.set_max_width_chars(10)
+            kl.get_style_context().add_class("gem-kpi-label")
+            kv = Gtk.Label(label=k_default, xalign=0)
+            kv.set_ellipsize(Pango.EllipsizeMode.END)
+            kv.set_max_width_chars(10)
+            kv.get_style_context().add_class("gem-kpi-value")
+            kt.pack_start(kl, False, False, 0)
+            kt.pack_start(kv, False, False, 0)
+            self.bp_optics_kpi_strip.pack_start(kt, True, True, 0)
+            self._optics_kpi_labels[k_id] = kv
+        self._page_bp_optics.pack_start(self.bp_optics_kpi_strip, False, False, 0)
+
         self.bp_optics_slot = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        self.bp_optics_slot.get_style_context().add_class("gem-optics-frame")
         self._page_bp_optics.pack_start(self.bp_optics_slot, True, True, 0)
 
         # ---- Dedicated Full-Panel App: Automaton (100% height Halbwachs 6->3 Safety Controller) ----
@@ -2715,10 +2799,25 @@ class CausticWindow(Gtk.ApplicationWindow):
         self._page_bp_evaluate = self._build_evaluate_app_page()
 
         # ---- Dedicated Full-Panel App: Intercept (:8790 Live LLM Proxy Inspector) ----
-        self._page_bp_intercept = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-        int_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        int_lbl = Gtk.Label(label="LLM HTTP Proxy Interceptor (127.0.0.1:8790)", xalign=0)
-        int_lbl.get_style_context().add_class("burp-subtle")
+        self._page_bp_intercept = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        int_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        int_card.get_style_context().add_class("gem-draft-card")
+        int_card.get_style_context().add_class("gem-draft-card-pink")
+        int_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        int_lhs = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        int_kicker = Gtk.Label(label="LOOPBACK INFERENCE PROXY  ·  127.0.0.1:8790", xalign=0)
+        int_kicker.get_style_context().add_class("gem-draft-kicker")
+        int_lbl = Gtk.Label(xalign=0)
+        int_lbl.set_markup("<b>LLM HTTP Proxy Interceptor</b>")
+        int_lbl.get_style_context().add_class("ubuntu-pref-heading")
+        int_lhs.pack_start(int_kicker, False, False, 0)
+        int_lhs.pack_start(int_lbl, False, False, 0)
+
+        self._intercept_state_pill = Gtk.Label(label="STANDBY", xalign=0.5)
+        self._intercept_state_pill.set_valign(Gtk.Align.CENTER)
+        self._intercept_state_pill.get_style_context().add_class("ubuntu-role-pill")
+        self._intercept_state_pill.get_style_context().add_class("burp-verdict-info")
+
         self._intercept_page_switch = Gtk.Switch()
         self._intercept_page_switch.set_valign(Gtk.Align.CENTER)
         self._intercept_page_switch.connect(
@@ -2726,16 +2825,76 @@ class CausticWindow(Gtk.ApplicationWindow):
             lambda sw, _ps: self.bp_intercept_toggle.get_active() != bool(sw.get_active())
             and self.bp_intercept_toggle.set_active(bool(sw.get_active())),
         )
-        int_bar.pack_start(int_lbl, True, True, 0)
+        int_bar.pack_start(int_lhs, True, True, 0)
         int_bar.pack_end(self._intercept_page_switch, False, False, 0)
-        self._page_bp_intercept.pack_start(int_bar, False, False, 0)
+        int_bar.pack_end(self._intercept_state_pill, False, False, 0)
+        int_card.pack_start(int_bar, False, False, 0)
+
+        int_actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.bp_intercept_copy_btn = Gtk.Button(label="Copy Base URL")
+        self.bp_intercept_copy_btn.set_relief(Gtk.ReliefStyle.NONE)
+        self.bp_intercept_copy_btn.set_can_focus(False)
+        self.bp_intercept_copy_btn.get_style_context().add_class("gem-draft-pill")
+        self.bp_intercept_copy_btn.set_tooltip_text("Copy http://127.0.0.1:8790/v1 to clipboard")
+        self.bp_intercept_copy_btn.connect(
+            "clicked",
+            lambda *_: (
+                Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD).set_text("http://127.0.0.1:8790/v1", -1),
+                self._set_research_status("Copied http://127.0.0.1:8790/v1 to clipboard."),
+            ),
+        )
+        int_rep_btn = Gtk.Button(label="Open Repeater")
+        int_rep_btn.set_relief(Gtk.ReliefStyle.NONE)
+        int_rep_btn.set_can_focus(False)
+        int_rep_btn.get_style_context().add_class("gem-draft-pill")
+        int_rep_btn.set_tooltip_text("Open Prompt Repeater to replay or mutate LLM requests")
+        int_rep_btn.connect("clicked", lambda *_: self.activate_shell_app("repeater"))
+        int_live_btn = Gtk.Button(label="Live Traces")
+        int_live_btn.set_relief(Gtk.ReliefStyle.NONE)
+        int_live_btn.set_can_focus(False)
+        int_live_btn.get_style_context().add_class("gem-draft-pill")
+        int_live_btn.set_tooltip_text("View forwarded and dropped requests in Live Traces")
+        int_live_btn.connect("clicked", lambda *_: self.activate_shell_app("live"))
+        int_actions.pack_start(self.bp_intercept_copy_btn, False, False, 0)
+        int_actions.pack_start(int_rep_btn, False, False, 0)
+        int_actions.pack_start(int_live_btn, False, False, 0)
+        int_card.pack_start(hscroll(int_actions), False, False, 0)
+        self._page_bp_intercept.pack_start(int_card, False, False, 0)
+
+        self._intercept_standby_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        self._intercept_standby_box.get_style_context().add_class("gem-draft-card")
+        self._intercept_standby_box.get_style_context().add_class("gem-draft-card-slate")
         self._intercept_standby_lbl = Gtk.Label(
-            label="Intercept is paused. Flip the switch above to pause, inspect, edit, forward, or drop live LLM HTTP calls on 127.0.0.1:8790.",
+            label="Intercept is paused. Toggle the switch above to hold, inspect, edit, forward, or drop live LLM HTTP calls routed through 127.0.0.1:8790.",
             xalign=0,
         )
         self._intercept_standby_lbl.set_line_wrap(True)
-        self._intercept_standby_lbl.get_style_context().add_class("burp-subtle")
-        self._page_bp_intercept.pack_start(self._intercept_standby_lbl, False, False, 4)
+        self._intercept_standby_lbl.get_style_context().add_class("ubuntu-pref-sub")
+        self._intercept_standby_box.pack_start(self._intercept_standby_lbl, False, False, 0)
+
+        pipe_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        pipe_row.set_homogeneous(True)
+        for step_k, step_v in (
+            ("01 · ROUTE", "127.0.0.1:8790/v1"),
+            ("02 · INSPECT", "Edit headers or prompt"),
+            ("03 · COMMIT", "Forward/Drop -> SHA-384"),
+        ):
+            st_tile = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
+            st_tile.get_style_context().add_class("gem-kpi-tile")
+            sk = Gtk.Label(label=step_k, xalign=0)
+            sk.set_ellipsize(Pango.EllipsizeMode.END)
+            sk.set_max_width_chars(12)
+            sk.get_style_context().add_class("gem-kpi-label")
+            sv = Gtk.Label(label=step_v, xalign=0)
+            sv.set_ellipsize(Pango.EllipsizeMode.END)
+            sv.set_max_width_chars(16)
+            sv.get_style_context().add_class("ubuntu-pref-sub")
+            st_tile.pack_start(sk, False, False, 0)
+            st_tile.pack_start(sv, False, False, 0)
+            pipe_row.pack_start(st_tile, True, True, 0)
+        self._intercept_standby_box.pack_start(pipe_row, False, False, 0)
+        self._page_bp_intercept.pack_start(self._intercept_standby_box, False, False, 0)
+
         self.bp_intercept_drawer = build_intercept_drawer(
             self.session,
             get_gateway=lambda: self.gateway,
@@ -3105,6 +3264,14 @@ class CausticWindow(Gtk.ApplicationWindow):
             sc.remove_class("burp-verdict-warn")
         if hasattr(self, "_intercept_page_switch") and bool(self._intercept_page_switch.get_active()) != on:
             self._intercept_page_switch.set_active(on)
+        if hasattr(self, "_intercept_state_pill"):
+            self._intercept_state_pill.set_text("INTERCEPTING" if on else "STANDBY")
+            psc = self._intercept_state_pill.get_style_context()
+            psc.remove_class("burp-verdict-warn")
+            psc.remove_class("burp-verdict-info")
+            psc.add_class("burp-verdict-warn" if on else "burp-verdict-info")
+        if hasattr(self, "_intercept_standby_box"):
+            self._intercept_standby_box.set_visible(not on)
         if hasattr(self, "_intercept_standby_lbl"):
             self._intercept_standby_lbl.set_visible(not on)
         if hasattr(self, "bp_intercept_drawer"):
@@ -3854,6 +4021,8 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.bp_chip_security.set_visible(n_sec > 0)
         self.bp_chip_pinned.set_label(f"Pinned ({n_pin})")
         self.bp_chip_pinned.set_visible(n_pin > 0)
+        if hasattr(self, "bp_live_empty_card"):
+            self.bp_live_empty_card.set_visible(n_all == 0 and n_models == 0)
 
         # Auto-select the cleanest default view if the user hasn't clicked a chip manually yet
         if not self._bp_user_picked_chip and getattr(self, "_pages_in_bp", False):
@@ -5672,8 +5841,8 @@ class CausticWindow(Gtk.ApplicationWindow):
 
         c_pm = Gtk.TreeViewColumn("Model / Case")
         c_pm.set_sizing(Gtk.TreeViewColumnSizing.FIXED)
-        c_pm.set_fixed_width(280)
-        c_pm.set_expand(False)
+        c_pm.set_fixed_width(196)
+        c_pm.set_expand(True)
         c_pm.set_resizable(True)
         rp_pill = BaobabPillRenderer(default_accent="pink", pill_width=52, pill_height=18)
         rp_lbl = Gtk.CellRendererText()
@@ -5689,8 +5858,8 @@ class CausticWindow(Gtk.ApplicationWindow):
 
         pink_sort_specs: list[tuple[Gtk.TreeViewColumn, int, str]] = [(c_pm, 1, "text")]
         for col_idx, name, width, expand, xalign, kind, colored in (
-            (3, "Score / Outcome", 210, True, 0.0, "mass", True),
-            (2, "Failed / Case", 120, False, 1.0, "text", False),
+            (3, "Score / Outcome", 168, True, 0.0, "mass", True),
+            (2, "Failed / Case", 112, False, 1.0, "text", False),
         ):
             r_pt = Gtk.CellRendererText()
             r_pt.set_property("ellipsize", Pango.EllipsizeMode.END)
@@ -5902,26 +6071,57 @@ class CausticWindow(Gtk.ApplicationWindow):
             sc.add(vb)
             return sc, vb
 
-        # 2a. Lab Home (3 clean Ubuntu Desktop Guide top-accented clickable cards, zero form clutter)
+        # 2a. Lab Home (Presentation Team '87 3-KPI telemetry bar + 3 icon-anchored workflow cards + quick jumps)
         home_sc = Gtk.ScrolledWindow()
         home_sc.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
-        home_vb = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
-        home_vb.set_border_width(8)
+        home_vb = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        home_vb.set_border_width(6)
         home_sc.add(home_vb)
 
-        for target_page, title, subtitle in (
+        ev_kpi_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        ev_kpi_row.set_homogeneous(True)
+        for ek_lbl, ek_val in (
+            ("TRACE LEDGER", "SHA-384 Active"),
+            ("PROXY", "127.0.0.1:8790"),
+            ("GATE", "A_tau / Phi_4"),
+        ):
+            ek_tile = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+            ek_tile.get_style_context().add_class("gem-kpi-tile")
+            kl = Gtk.Label(label=ek_lbl, xalign=0)
+            kl.set_ellipsize(Pango.EllipsizeMode.END)
+            kl.set_max_width_chars(12)
+            kl.get_style_context().add_class("gem-kpi-label")
+            kv = Gtk.Label(label=ek_val, xalign=0)
+            kv.set_ellipsize(Pango.EllipsizeMode.END)
+            kv.set_max_width_chars(14)
+            kv.get_style_context().add_class("gem-kpi-value")
+            ek_tile.pack_start(kl, False, False, 0)
+            ek_tile.pack_start(kv, False, False, 0)
+            ev_kpi_row.pack_start(ek_tile, True, True, 0)
+        home_vb.pack_start(ev_kpi_row, False, False, 0)
+
+        ev_cfg = self._get_shell_prefs()
+        ev_pack = str(ev_cfg["shell_icon_pack"])
+        ev_looks = dict(ev_cfg["shell_app_looks"])
+        for target_page, icon_id, accent_id, title, subtitle in (
             (
                 "verify",
+                "evals",
+                "pink",
                 "Evaluations & Calibration",
                 "Run pre-registered eval suites, probe selective-prediction gates (A_tau / Phi_4), verify symbolic proofs, or export CSVs.",
             ),
             (
                 "guard",
+                "fuzzer",
+                "pink",
                 "Runtime Safety & Auditing",
                 "Start the taint-isolation proxy (127.0.0.1:8787), run cross-family claim verification, or execute red-team checks.",
             ),
             (
                 "connect",
+                "intercept",
+                "blue",
                 "Inference Gateway",
                 "Expose a local OpenAI-compatible proxy (127.0.0.1:8790) so external clients stream into the SHA-384 trace bus.",
             ),
@@ -5929,8 +6129,24 @@ class CausticWindow(Gtk.ApplicationWindow):
             btn_card = Gtk.Button()
             btn_card.set_relief(Gtk.ReliefStyle.NONE)
             btn_card.set_can_focus(False)
-            btn_card.get_style_context().add_class("ubuntu-guide-card-pink")
-            inner = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+            btn_card.get_style_context().add_class(
+                "ubuntu-guide-card-blue" if accent_id == "blue" else "ubuntu-guide-card-pink"
+            )
+            inner = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+            try:
+                ic_surf = render_app_icon_surface(
+                    icon_id,
+                    accent_id,
+                    size=28,
+                    scale=1,
+                    pack_id=ev_pack,
+                    app_looks=ev_looks,
+                )
+                ic_img = Gtk.Image.new_from_surface(ic_surf)
+                ic_img.set_valign(Gtk.Align.CENTER)
+                inner.pack_start(ic_img, False, False, 0)
+            except Exception:
+                pass
             lhs = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
             hl = Gtk.Label(xalign=0)
             hl.set_markup(f"<b>{GLib.markup_escape_text(title)}</b>")
@@ -5946,8 +6162,38 @@ class CausticWindow(Gtk.ApplicationWindow):
             inner.pack_start(lhs, True, True, 0)
             inner.pack_end(chev, False, False, 4)
             btn_card.add(inner)
+            try:
+                acc = btn_card.get_accessible()
+                if acc is not None:
+                    acc.set_name(f"gem-evals:card-{target_page}")
+                    acc.set_description(title)
+            except Exception:
+                pass
             btn_card.connect("clicked", lambda _b, pg=target_page: self.lab_nav_stack.set_visible_child_name(pg))
             home_vb.pack_start(btn_card, False, False, 0)
+
+        # Quiet quick-jump strip below primary Evals cards (vertical kicker + full-width button row)
+        ev_jump_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        ev_jump_card.get_style_context().add_class("gem-draft-card")
+        ev_jump_card.get_style_context().add_class("gem-draft-card-slate")
+        ev_jump_lbl = Gtk.Label(label="WORKBENCH JUMP", xalign=0)
+        ev_jump_lbl.get_style_context().add_class("gem-draft-kicker")
+        ev_jump_card.pack_start(ev_jump_lbl, False, False, 0)
+        ev_jump_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        for jlbl, jcb in (
+            ("Live Traces", lambda: self.activate_shell_app("live")),
+            ("Diagnostics", lambda: self.activate_shell_app("optics")),
+            ("Intercept", lambda: self.activate_shell_app("intercept")),
+            ("4-Pillar Spine", lambda: self.open_spine_monitor()),
+        ):
+            jb = Gtk.Button(label=jlbl)
+            jb.set_relief(Gtk.ReliefStyle.NONE)
+            jb.set_can_focus(False)
+            jb.get_style_context().add_class("gem-draft-pill")
+            jb.connect("clicked", lambda _b, fn=jcb: fn())
+            ev_jump_row.pack_start(jb, False, False, 0)
+        ev_jump_card.pack_start(hscroll(ev_jump_row), False, False, 0)
+        home_vb.pack_start(ev_jump_card, False, False, 0)
 
         self.lab_nav_stack.add_named(home_sc, "home")
 
@@ -6144,14 +6390,17 @@ class CausticWindow(Gtk.ApplicationWindow):
         self._page_research = lab_outer
         self.pink_tabs.add_tab("research", "Evals", lab_outer)
 
-        # ---- Tab 3: Models (GNOME Software-inspired 2-column Model Cards + optional Table view) ----
-        p2 = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-        row2 = Gtk.Box(spacing=4)
-        self.rack_search = Gtk.SearchEntry(placeholder_text="Search models or HF...")
-        self.rack_search.set_width_chars(6)
+        # ---- Tab 3: Models (Presentation Team '87 2-column Model Cards + optional Table view) ----
+        p2 = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        row2 = Gtk.Box(spacing=6)
+        self.rack_search = Gtk.SearchEntry(placeholder_text="Search local models or Hugging Face...")
+        self.rack_search.set_width_chars(8)
         self.rack_search.connect("search-changed", lambda *_: self._on_rack_filter_changed())
         row2.pack_start(self.rack_search, True, True, 0)
         b_hf = Gtk.Button(label="HF")
+        b_hf.set_relief(Gtk.ReliefStyle.NONE)
+        b_hf.set_can_focus(False)
+        b_hf.get_style_context().add_class("gem-draft-pill")
         b_hf.set_tooltip_text("Search Hugging Face Hub")
         b_hf.connect("clicked", lambda *_: self.search_hf())
         row2.pack_start(b_hf, False, False, 0)
@@ -6165,16 +6414,16 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.rack_view_btn = Gtk.ToggleButton(label="Cards")
         self.rack_view_btn.set_active(True)
         self.rack_view_btn.set_can_focus(False)
-        self.rack_view_btn.set_tooltip_text("Toggle GNOME Software visual Model Cards vs compact Table")
+        self.rack_view_btn.get_style_context().add_class("gem-draft-pill")
+        self.rack_view_btn.set_tooltip_text("Toggle visual Model Cards vs compact Table")
         self.rack_view_btn.connect("toggled", self._on_rack_view_toggled)
         row2.pack_start(self.rack_view_btn, False, False, 0)
         p2.pack_start(hscroll(row2), False, False, 0)
 
-        # Compact GEM Pro Packs commercial status strip (offline Ed25519 .lic & signed .gempack loader)
+        # Calm Presentation Team '87 Ed25519 entitlement & signed pack bar
         self.pro_pack_strip = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        self.pro_pack_strip.get_style_context().add_class("ubuntu-app-card")
-        self.pro_pack_strip.set_margin_start(4)
-        self.pro_pack_strip.set_margin_end(4)
+        self.pro_pack_strip.get_style_context().add_class("gem-draft-card")
+        self.pro_pack_strip.get_style_context().add_class("gem-draft-card-blue")
         self.pro_pack_badge = Gtk.Label(label="COMMUNITY", xalign=0.5)
         self.pro_pack_badge.get_style_context().add_class("ubuntu-role-pill")
         self.pro_pack_strip.pack_start(self.pro_pack_badge, False, False, 0)
@@ -6183,14 +6432,23 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.pro_pack_status.set_ellipsize(Pango.EllipsizeMode.END)
         self.pro_pack_strip.pack_start(self.pro_pack_status, True, True, 0)
         self.pro_pack_install_btn = Gtk.Button(label="Install .gempack")
+        self.pro_pack_install_btn.set_relief(Gtk.ReliefStyle.NONE)
+        self.pro_pack_install_btn.set_can_focus(False)
+        self.pro_pack_install_btn.get_style_context().add_class("gem-draft-pill")
         self.pro_pack_install_btn.set_tooltip_text("Verify Ed25519 signature and install a signed GEM Pro Model Pack offline")
         self.pro_pack_install_btn.connect("clicked", lambda *_: self._on_install_pro_pack_clicked())
         self.pro_pack_strip.pack_end(self.pro_pack_install_btn, False, False, 0)
         self.pro_pack_lic_btn = Gtk.Button(label="Load .lic")
+        self.pro_pack_lic_btn.set_relief(Gtk.ReliefStyle.NONE)
+        self.pro_pack_lic_btn.set_can_focus(False)
+        self.pro_pack_lic_btn.get_style_context().add_class("gem-draft-pill")
         self.pro_pack_lic_btn.set_tooltip_text("Register a Founder-signed offline Ed25519 .lic license file")
         self.pro_pack_lic_btn.connect("clicked", lambda *_: self._on_load_license_clicked())
         self.pro_pack_strip.pack_end(self.pro_pack_lic_btn, False, False, 0)
         self.pro_pack_upgrade_btn = Gtk.Button(label="Get GEM Pro")
+        self.pro_pack_upgrade_btn.set_relief(Gtk.ReliefStyle.NONE)
+        self.pro_pack_upgrade_btn.set_can_focus(False)
+        self.pro_pack_upgrade_btn.get_style_context().add_class("gem-draft-pill")
         self.pro_pack_upgrade_btn.set_tooltip_text(f"Open {DEFAULT_STORE_URL} for GEM Pro licenses and signed security model packs")
         self.pro_pack_upgrade_btn.connect("clicked", lambda *_: self._on_open_pro_store_clicked())
         self.pro_pack_strip.pack_end(self.pro_pack_upgrade_btn, False, False, 0)
@@ -6205,15 +6463,15 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.rack_view_stack = Gtk.Stack()
         p2.pack_start(self.rack_view_stack, True, True, 0)
 
-        # 3a. GNOME Software-inspired 2-column visual Model Cards
+        # 3a. Presentation Team '87 2-column visual Model Cards
         self.rack_flow = Gtk.FlowBox()
         self.rack_flow.set_valign(Gtk.Align.START)
         self.rack_flow.set_max_children_per_line(2)
         self.rack_flow.set_min_children_per_line(1)
         self.rack_flow.set_selection_mode(Gtk.SelectionMode.SINGLE)
         self.rack_flow.set_homogeneous(True)
-        self.rack_flow.set_column_spacing(8)
-        self.rack_flow.set_row_spacing(8)
+        self.rack_flow.set_column_spacing(10)
+        self.rack_flow.set_row_spacing(10)
         self.rack_flow.set_border_width(4)
         self.rack_flow.connect("child-activated", self._on_rack_card_activated)
         self.rack_flow.connect("selected-children-changed", self._on_rack_card_selection_changed)
@@ -6255,23 +6513,37 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.rack_progress.hide()
         p2.pack_start(self.rack_progress, False, False, 0)
         rb = Gtk.Box(spacing=6)
+        rb.get_style_context().add_class("gem-action-bar")
         self.rack_cancel_btn: Gtk.Button | None = None
-        for label, tip, cb in (
-            ("+ Add", "Add a local or cloud model", self.open_setup_dialog),
-            ("Target", "Set selected model as primary target", self.rack_set_target),
-            ("Peer", "Toggle selected model as cross-family reference peer", self.rack_toggle_scout),
-            ("Pull", "Download selected model via Ollama or Hugging Face", self.rack_download),
-            ("Cancel", "Cancel active download", self.rack_cancel),
-            ("Probe", "Run a quick liveness probe on selected model", self.rack_probe),
+        for label, atk_id, tip, cb, pack_right in (
+            ("Target", "gem-models:target", "Set selected model as primary target", self.rack_set_target, False),
+            ("Peer", "gem-models:peer", "Toggle selected model as cross-family reference peer", self.rack_toggle_scout, False),
+            ("Probe", "gem-models:probe", "Run a quick liveness probe on selected model", self.rack_probe, False),
+            ("Cancel", "gem-models:cancel", "Cancel active download", self.rack_cancel, True),
+            ("Pull", "gem-models:pull", "Download selected model via Ollama or Hugging Face", self.rack_download, True),
+            ("+ Add", "gem-models:add", "Add a local or cloud model", self.open_setup_dialog, True),
         ):
             b = Gtk.Button(label=label)
+            b.set_relief(Gtk.ReliefStyle.NONE)
+            b.set_can_focus(False)
+            b.get_style_context().add_class("gem-draft-pill")
             b.set_tooltip_text(tip)
+            try:
+                acc = b.get_accessible()
+                if acc is not None:
+                    acc.set_name(atk_id)
+                    acc.set_description(tip)
+            except Exception:
+                pass
             b.connect("clicked", lambda *_a, cb=cb: cb())
             if label == "Cancel":
                 b.set_sensitive(False)
                 self.rack_cancel_btn = b
-            rb.pack_start(b, False, False, 0)
-        p2.pack_start(hscroll(rb), False, False, 0)
+            if pack_right:
+                rb.pack_end(b, False, False, 0)
+            else:
+                rb.pack_start(b, False, False, 0)
+        p2.pack_start(rb, False, False, 0)
         self._page_rack = p2
         self.pink_tabs.add_tab("rack", "Models", p2)
 
@@ -6361,21 +6633,21 @@ class CausticWindow(Gtk.ApplicationWindow):
             badge.set_valign(Gtk.Align.CENTER)
             card.pack_start(badge, False, False, 0)
 
-            mid = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+            mid = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
             top_l = Gtk.Box(spacing=6)
             nm = Gtk.Label(xalign=0)
             nm.set_markup(f"<b>{GLib.markup_escape_text(_short(name, 22))}</b>")
             nm.set_ellipsize(Pango.EllipsizeMode.END)
-            nm.set_max_width_chars(16)
+            nm.set_max_width_chars(15)
             top_l.pack_start(nm, True, True, 0)
 
             st_up = status.upper()
-            if "TARGET" in st_up or "SCOUT" in st_up or status == "installed":
-                pill_txt = "TARGET" if "TARGET" in st_up else ("SCOUT" if "SCOUT" in st_up else "\u2713")
+            if "TARGET" in st_up or "SCOUT" in st_up or "PEER" in st_up or status == "installed":
+                pill_txt = "TARGET" if "TARGET" in st_up else ("PEER" if ("SCOUT" in st_up or "PEER" in st_up) else "\u2713")
                 pill = Gtk.Label(label=pill_txt, xalign=0.5)
                 pill.get_style_context().add_class("ubuntu-role-pill")
                 pill.get_style_context().add_class(
-                    "burp-verdict-danger" if "TARGET" in st_up else ("burp-verdict-info" if "SCOUT" in st_up else "burp-verdict-ok")
+                    "burp-verdict-danger" if "TARGET" in st_up else ("burp-verdict-info" if ("SCOUT" in st_up or "PEER" in st_up) else "burp-verdict-ok")
                 )
                 top_l.pack_end(pill, False, False, 0)
             mid.pack_start(top_l, False, False, 0)
@@ -6384,7 +6656,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             sub = Gtk.Label(label=" \u00b7 ".join(sub_parts) or status, xalign=0)
             sub.get_style_context().add_class("ubuntu-pref-sub")
             sub.set_ellipsize(Pango.EllipsizeMode.END)
-            sub.set_max_width_chars(18)
+            sub.set_max_width_chars(17)
             mid.pack_start(sub, False, False, 0)
             card.pack_start(mid, True, True, 0)
 
@@ -7009,11 +7281,29 @@ class CausticWindow(Gtk.ApplicationWindow):
         delay = 60 if self.flow_ctrl.mode == "normal" else (120 if self.flow_ctrl.mode == "coalesced" else 200)
         self._canvas_redraw_id = GLib.timeout_add(delay, self._flush_canvas_redraw)
 
+    def _update_optics_kpis(self, st: Mapping[str, Any] | None) -> None:
+        labels = getattr(self, "_optics_kpi_labels", None)
+        if not labels or not isinstance(st, Mapping):
+            return
+        ta = st.get("a_tau")
+        p4 = st.get("phi4")
+        gate = str(st.get("halbwachs") or "C0_READY")
+        vp = st.get("vpin")
+        if "a_tau" in labels:
+            labels["a_tau"].set_text(str(ta) if ta is not None else "--")
+        if "phi4" in labels:
+            labels["phi4"].set_text(f"{float(p4):.3f}" if isinstance(p4, (int, float)) else "--")
+        if "gate" in labels:
+            labels["gate"].set_text(gate)
+        if "vpin" in labels:
+            labels["vpin"].set_text(f"{float(vp):.3f}" if isinstance(vp, (int, float)) else "--")
+
     def _flush_canvas_redraw(self) -> bool:
         self._canvas_redraw_id = 0
         self._canvas_dirty = False
         if not (self.pink_lock.get_active() if hasattr(self, "pink_lock") else False):
             self.optics.set_state(self._canvas_state)
+            self._update_optics_kpis(self._canvas_state)
             self.automaton.set_state(self._canvas_state)
             self._update_bp_gate_pill()
             if hasattr(self, "flip_radar"):
@@ -7177,6 +7467,7 @@ class CausticWindow(Gtk.ApplicationWindow):
     def _refresh_canvases(self, events: list[dict[str, Any]]) -> None:
         st = derive_canvas_state(events)
         self.optics.set_state(st)
+        self._update_optics_kpis(st)
         self.automaton.set_state(st)
         if hasattr(self, "flip_radar"):
             self.flip_radar.set_cells(self.live_hud.radar_cells(), selected_item_id=self._selected_item_id)
@@ -7537,14 +7828,13 @@ class CausticWindow(Gtk.ApplicationWindow):
 
         if unlocked:
             badge_text = f"GEM {tier_label}"
-            who = f" ({_short(customer, 24)})" if customer else ""
             if pack_count > 0:
-                status_text = f"Offline Ed25519 Verified{who} | {pack_count} Signed Pack(s), {model_count} Model(s)"
+                status_text = f"Ed25519 · {pack_count} Pack(s), {model_count} Model(s)"
             else:
-                status_text = f"Offline Ed25519 Verified{who} | Ready to install signed .gempack models"
+                status_text = "Ed25519 Verified"
         else:
             badge_text = "COMMUNITY"
-            status_text = "Special-Edition Pro Security Models locked (offline Ed25519 .lic required)"
+            status_text = "Pro Packs locked (.lic required)"
 
         if hasattr(self, "pro_pack_badge"):
             self.pro_pack_badge.set_text(badge_text)

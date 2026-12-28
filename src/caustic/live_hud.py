@@ -216,7 +216,7 @@ class LiveHudTracker:
 
     def one_line_hud(self, *, max_arms: int = 3) -> str:
         if not self.arms:
-            return "HUD: idle (run a benchmark, gateway proxy, or `gem-dashboard probe` to stream live)"
+            return "HUD: idle | ready for eval, proxy :8790, or probe"
         snaps = self.snapshot_arms()[-max_arms:]
         parts: list[str] = []
         for s in snaps:

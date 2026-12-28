@@ -210,31 +210,40 @@ headerbar.gem-slim-header .gem-hdr-wing-slate:checked {
     background: alpha(@theme_fg_color, 0.12);
 }
 .gem-os-settings-rail {
-    border-right: 1px solid alpha(@theme_fg_color, 0.12);
-    padding: 6px;
+    border-right: 1px solid alpha(@theme_fg_color, 0.10);
+    padding: 10px 8px;
 }
 .gem-os-settings-nav {
-    padding: 8px 10px;
-    border-radius: 8px;
+    padding: 8px 11px;
+    border-radius: 9px;
     border: 1px solid transparent;
+    border-left: 2px solid transparent;
     background: transparent;
     background-image: none;
     box-shadow: none;
     font-weight: 500;
 }
 .gem-os-settings-nav:hover {
-    background: alpha(@theme_fg_color, 0.08);
+    background: alpha(@theme_fg_color, 0.065);
 }
 .gem-os-settings-nav-active {
-    background: alpha(#3B82F6, 0.18);
-    border-color: alpha(#3B82F6, 0.45);
+    background: alpha(@theme_fg_color, 0.068);
+    border-color: alpha(@theme_fg_color, 0.12);
+    border-left: 2px solid #60A5FA;
     font-weight: 700;
 }
 .gem-os-settings-card {
-    padding: 12px 14px;
-    border-radius: 10px;
-    border: 1px solid alpha(@theme_fg_color, 0.12);
-    background: alpha(@theme_fg_color, 0.03);
+    padding: 13px 16px;
+    border-radius: 12px;
+    border: 1px solid alpha(@theme_fg_color, 0.11);
+    border-left: 2px solid alpha(#60A5FA, 0.56);
+    background: alpha(@theme_fg_color, 0.032);
+}
+.gem-os-settings-kicker {
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.09em;
+    opacity: 0.54;
 }
 .gem-os-settings-title {
     font-size: 15px;
@@ -419,22 +428,24 @@ headerbar.gem-slim-header .gem-hdr-wing-slate:checked {
     opacity: 0.72;
 }
 .gem-os-view-pill {
-    padding: 5px 14px;
+    padding: 5px 15px;
     min-height: 30px;
-    border-radius: 999px;
-    border: 1px solid alpha(@theme_fg_color, 0.12);
-    background: alpha(@theme_fg_color, 0.04);
+    border-radius: 10px;
+    border: 1px solid alpha(@theme_fg_color, 0.11);
+    background: alpha(@theme_fg_color, 0.038);
     background-image: none;
     box-shadow: none;
     font-size: 12px;
     font-weight: 500;
 }
 .gem-os-view-pill:hover {
-    background: alpha(@theme_fg_color, 0.10);
+    background: alpha(@theme_fg_color, 0.09);
+    border-color: alpha(@theme_fg_color, 0.20);
 }
 .gem-os-view-pill-active {
-    border-color: alpha(#60A5FA, 0.65);
-    background: alpha(#3B82F6, 0.20);
+    border-color: alpha(#60A5FA, 0.58);
+    border-bottom: 2px solid #60A5FA;
+    background: alpha(#3B82F6, 0.14);
     font-weight: 700;
 }
 """
@@ -1952,7 +1963,7 @@ class GemShowAppsOverlay:
         search_col.set_halign(Gtk.Align.CENTER)
         self.search_entry = Gtk.SearchEntry()
         self.search_entry.set_placeholder_text("Search apps, Rome OS workspaces, or intents (Enter to launch)")
-        self.search_entry.set_size_request(420, 38)
+        self.search_entry.set_size_request(480, 38)
         self.search_entry.get_style_context().add_class("gem-os-search")
         try:
             acc = self.search_entry.get_accessible()
@@ -2500,7 +2511,8 @@ class GemShowAppsOverlay:
         # Default View 0 (empty search): 3-Zone Enterprise Spatial Grid (Gestalt Gamma = 36 / 16 = 2.25 > phi)
         if not query:
             self._last_intent = {}
-            self.intent_hint_lbl.set_visible(False)
+            self.intent_hint_lbl.set_text("Type to filter 26 GEM apps & Rome OS workspaces  ·  Enter to launch  ·  Esc to close")
+            self.intent_hint_lbl.set_visible(True)
         else:
             intent = resolve_ai_intent(query, app_by_id=GEM_APP_BY_ID)
             self._last_intent = intent
@@ -2694,6 +2706,13 @@ class GemSettingsView:
             btn.set_relief(Gtk.ReliefStyle.NONE)
             btn.set_can_focus(False)
             btn.get_style_context().add_class("gem-os-settings-nav")
+            try:
+                acc = btn.get_accessible()
+                if acc is not None:
+                    acc.set_name(f"gem-settings:nav-{key}")
+                    acc.set_description(f"GEM Settings category: {label}")
+            except Exception:
+                pass
             row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
             row.pack_start(_symbolic_icon(sym_icon, 16), False, False, 0)
             row.pack_start(Gtk.Label(label=label, xalign=0), True, True, 0)
@@ -2728,13 +2747,16 @@ class GemSettingsView:
         outer.set_border_width(16)
 
         hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        tbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        tbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
+        k_lbl = Gtk.Label(label="GEM SYSTEM SETTINGS", xalign=0)
+        k_lbl.get_style_context().add_class("gem-os-settings-kicker")
         t_lbl = Gtk.Label(label=title, xalign=0)
         t_lbl.get_style_context().add_class("gem-os-settings-title")
         s_lbl = Gtk.Label(label=subtitle, xalign=0)
         s_lbl.set_line_wrap(True)
-        s_lbl.set_max_width_chars(44)
+        s_lbl.set_max_width_chars(46)
         s_lbl.get_style_context().add_class("gem-os-settings-sub")
+        tbox.pack_start(k_lbl, False, False, 0)
         tbox.pack_start(t_lbl, False, False, 0)
         tbox.pack_start(s_lbl, False, False, 0)
         hdr.pack_start(tbox, True, True, 0)
@@ -2742,6 +2764,7 @@ class GemSettingsView:
         if pin_app_id in GEM_APP_BY_ID:
             pbtn = Gtk.Button(label="Pin to Bar")
             pbtn.set_can_focus(False)
+            pbtn.set_valign(Gtk.Align.CENTER)
             pbtn.get_style_context().add_class("gem-os-seg-btn")
             pbtn.connect("clicked", lambda _b, aid=pin_app_id: (self._on_toggle_pin(aid), self.sync()))
             hdr.pack_end(pbtn, False, False, 0)
