@@ -1013,7 +1013,7 @@ class GemBrowserControlClient:
             return {
                 "ok": False,
                 "available": False,
-                "error": "No live GEM Built-In Browser window found (open Browser -> Isolated Sandbox in GEM).",
+                "error": "No live Browser window found (click Browser in GEM).",
             }
         tok = self._token()
         if not tok:
@@ -1061,6 +1061,9 @@ class GemBrowserControlClient:
 
     def resume(self) -> dict[str, Any]:
         return self.request("/api/browser/resume", method="POST", payload={}, timeout=4.0)
+
+    def present(self) -> dict[str, Any]:
+        return self.action("present", {}, timeout=4.0)
 
     def action(self, name: str, params: Mapping[str, Any] | None = None, *, timeout: float | None = None) -> dict[str, Any]:
         return self.request(

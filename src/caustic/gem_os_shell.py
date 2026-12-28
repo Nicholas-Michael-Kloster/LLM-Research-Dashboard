@@ -396,9 +396,9 @@ GEM_APP_CATALOG: tuple[GemAppSpec, ...] = (
         page=0,
         accent="blue",
         category="app",
-        keywords=("browser", "brave", "webkit", "sandbox", "pilot", "oreilly", "web"),
-        cli_hint="gem-dashboard browser status --json",
-        description="Live Brave Pilot (:8781) or GEM isolated WebKit2GTK browser sandbox.",
+        keywords=("browser", "webkit", "sandbox", "oreilly", "web"),
+        cli_hint="gem-dashboard browser-window",
+        description="Native isolated WebKit2GTK Browser wired directly to $GEM_SESSION.",
         supports_popout=True,
     ),
     GemAppSpec(

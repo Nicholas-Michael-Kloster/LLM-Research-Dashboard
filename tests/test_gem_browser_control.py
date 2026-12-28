@@ -102,7 +102,7 @@ class TestGemBrowserControlCore(unittest.TestCase):
                 self.assertEqual(bad_js["verdict"], "BLOCKED_CREDENTIAL_POLICY")
                 self.assertEqual(bad_js["http_status"], 403)
 
-                # Pause -> mutating action returns 423 PAUSED_BY_HUMAN
+                # Pause -> mutating action returns 423 PAUSED_BY_HUMAN, but present() stays allowed
                 p_res = client.pause()
                 self.assertTrue(p_res["ok"])
                 self.assertTrue(p_res["paused"])
@@ -110,6 +110,9 @@ class TestGemBrowserControlCore(unittest.TestCase):
                 self.assertFalse(blocked["ok"])
                 self.assertEqual(blocked["http_status"], 423)
                 self.assertEqual(blocked["verdict"], "PAUSED_BY_HUMAN")
+                pres_ok = client.present()
+                self.assertTrue(pres_ok["ok"])
+                self.assertEqual(pres_ok["action"], "present")
 
                 # Resume -> mutating action succeeds
                 r_res = client.resume()

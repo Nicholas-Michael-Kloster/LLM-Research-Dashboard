@@ -350,7 +350,9 @@ class TestBurpFunctionalEngines(unittest.TestCase):
         svcs = probe_local_endpoints(19999)
         self.assertGreaterEqual(len(svcs), 5)
         home_html = build_gem_home_html("sess-test<1>", svcs, gateway_running=False)
-        self.assertIn("GEM Isolated Browser", home_html)
+        self.assertIn("<h1>Browser</h1>", home_html)
+        self.assertIn("<title>Browser</title>", home_html)
+        self.assertNotIn("GEM Isolated Browser", home_html)
         self.assertIn("sess-test&lt;1&gt;", home_html)
         self.assertIn("http://gem.local/start-gateway", home_html)
         self.assertNotIn("\u2014", home_html)
@@ -557,10 +559,11 @@ class TestBurpEnginesGtkIntegration(unittest.TestCase):
             self.assertFalse(win.gateway.intercept_queue.enabled)
             self.assertFalse(win.bp_intercept_drawer["widget"].get_visible())
 
-            # Open Browser opens to gem://home (never dead :8770), supports multi-tab & reuse
+            # Open Browser opens directly to gem://home titled "Browser", supports multi-tab & reuse
             bw = win.open_browser_window()
             if bw is not None:
                 try:
+                    self.assertEqual(bw.get_title(), "Browser")
                     self.assertEqual(bw.url_entry.get_text(), GEM_HOME_URI)
                     self.assertEqual(bw.notebook.get_n_pages(), 1)
                     bw.open_tab(GEM_HOME_URI)
@@ -570,12 +573,18 @@ class TestBurpEnginesGtkIntegration(unittest.TestCase):
                 finally:
                     bw.destroy()
 
-            # Live Brave Pilot drawer toggles cleanly without breaking layout
-            self.assertFalse(win.bp_browser_drawer["is_open"]())
-            win.bp_browser_drawer["set_open"](True)
-            self.assertTrue(win.bp_browser_drawer["is_open"]())
-            win.bp_browser_drawer["set_open"](False)
-            self.assertFalse(win.bp_browser_drawer["is_open"]())
+            # Intermediate Brave Pilot drawer is no longer mounted on GEM; clicking Browser launches directly
+            self.assertFalse(hasattr(win, "bp_browser_drawer"))
+            launch_calls: list[dict] = []
+            orig_open = win.open_browser_window
+            try:
+                win.open_browser_window = lambda *a, **kw: launch_calls.append({"args": a, "kwargs": kw}) or "launched"
+                self.assertEqual(win.on_bp_browser_clicked(), "launched")
+                self.assertEqual(win._on_hdr_browser_clicked(), "launched")
+                self.assertEqual(len(launch_calls), 2)
+                self.assertTrue(all(c["kwargs"].get("isolated_process") is True for c in launch_calls))
+            finally:
+                win.open_browser_window = orig_open
 
             # Pop-out / Dock terminal: always starts attached, preserves live VTE PTY, stamps GEM logo
             self.assertFalse(win._terminal_detached)

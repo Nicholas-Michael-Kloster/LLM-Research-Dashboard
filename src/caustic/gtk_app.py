@@ -63,7 +63,6 @@ from .burp_inspector import (  # noqa: E402
     format_short_time,
 )
 from .burp_engines import (  # noqa: E402
-    build_browser_pilot_drawer,
     build_fuzzer_tab,
     build_intercept_drawer,
     build_repeater_tab,
@@ -798,7 +797,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         self._style_toolbar_wing_btn(
             self.bp_browser_btn,
             "blue",
-            "Connect to live Brave Browser (Zoe Pilot :8781) or launch isolated GEM sandbox (Right-click to unpin)",
+            "Open Browser (isolated WebKit2GTK window wired to $GEM_SESSION) (Right-click to unpin)",
         )
         self.bp_browser_btn.connect("clicked", lambda *_: self._on_hdr_browser_clicked())
 
@@ -1758,7 +1757,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         aid = str(app_id or "canvas").strip()
         if aid == "canvas":
             return ("canvas", "overview", "dock")
-        if aid in ("live", "dashboard", "graphs", "wordchart", "decks", "systat", "publisher", "artline", "draw", "scan", "first_word", "sid_debug", "app_library", "optics", "automaton", "sunburst", "discordance", "evaluate", "browser", "intercept", "repeater"):
+        if aid in ("live", "dashboard", "graphs", "wordchart", "decks", "systat", "publisher", "artline", "draw", "scan", "first_word", "sid_debug", "app_library", "optics", "automaton", "sunburst", "discordance", "evaluate", "intercept", "repeater"):
             return (aid, "overview", "dock")
         if aid in ("evals", "ptq_audit"):
             return ("research", "overview", "dock")
@@ -1773,11 +1772,16 @@ class CausticWindow(Gtk.ApplicationWindow):
         return ("live", "overview", "dock")
 
     def open_app_on_new_workspace(self, app_id: str) -> Any:
+        aid = str(app_id or "canvas").strip()
+        if aid == "browser":
+            if self.is_show_apps_open():
+                self.toggle_show_apps(False)
+            return self.open_browser_window(force_new=True, isolated_process=True)
         self._save_current_workspace_state()
         self._capture_active_workspace_thumbnail()
-        page, dash_sub, set_cat = self._app_route_meta(app_id)
-        ws = self.workspace_mgr.open_on_new_workspace(app_id, page, dash_subpage=dash_sub, settings_cat=set_cat)
-        self.activate_shell_app(app_id)
+        page, dash_sub, set_cat = self._app_route_meta(aid)
+        ws = self.workspace_mgr.open_on_new_workspace(aid, page, dash_subpage=dash_sub, settings_cat=set_cat)
+        self.activate_shell_app(aid)
         if hasattr(self, "header_ws_pill"):
             self.header_ws_pill.refresh()
         return ws
@@ -1818,8 +1822,15 @@ class CausticWindow(Gtk.ApplicationWindow):
         return self.is_show_apps_open()
 
     def activate_shell_app(self, app_id: str) -> None:
-        """Open any dedicated full-panel app or settings category taking over 100% of the right pane."""
+        """Open any dedicated full-panel app or launch Browser directly in its own native window."""
         aid = str(app_id or "canvas").strip()
+        if aid == "browser":
+            if self.is_show_apps_open():
+                self.toggle_show_apps(False)
+            self.open_browser_window(isolated_process=True)
+            if hasattr(self, "gem_canvas_view"):
+                self.gem_canvas_view.refresh()
+            return
         page, dash_sub, set_cat = self._app_route_meta(aid)
         if aid != "canvas":
             self.workspace_mgr.assign_app(aid, page, dash_subpage=dash_sub, settings_cat=set_cat)
@@ -1831,7 +1842,7 @@ class CausticWindow(Gtk.ApplicationWindow):
                 "canvas", "live", "dashboard", "graphs", "wordchart", "decks", "systat",
                 "publisher", "artline", "draw", "scan", "first_word", "sid_debug", "app_library",
                 "optics", "automaton", "sunburst",
-                "discordance", "evaluate", "browser", "intercept",
+                "discordance", "evaluate", "intercept",
                 "evals", "models", "repeater", "fuzzer", "attest", "ptq_audit", "settings",
             )
             or aid.startswith("settings:")
@@ -1864,10 +1875,6 @@ class CausticWindow(Gtk.ApplicationWindow):
         elif aid == "ptq_audit":
             self.bp_tabs.set_active("research")
             self._set_research_status("PTQ Calibration & Safety-Cliff Audit (Entry 037): F16 -> Q2_K ladder ready.")
-        elif aid == "browser":
-            self.bp_tabs.set_active("browser")
-            if hasattr(self, "bp_browser_drawer"):
-                self.bp_browser_drawer["set_open"](True)
         elif aid == "intercept":
             self.bp_tabs.set_active("intercept")
             if hasattr(self, "bp_intercept_drawer"):
@@ -1948,16 +1955,9 @@ class CausticWindow(Gtk.ApplicationWindow):
             self.bp_tabs.set_active(page_name)
 
     def _on_hdr_browser_clicked(self) -> Any:
-        if getattr(self, "_pages_in_bp", False):
-            cur = self.bp_stack.get_visible_child_name() or "canvas"
-            if cur == "browser":
-                self.bp_tabs.set_active("canvas")
-                return None
-            self.bp_tabs.set_active("browser")
-            if hasattr(self, "bp_browser_drawer"):
-                self.bp_browser_drawer["set_open"](True)
-            return self.bp_browser_drawer
-        return self.on_bp_browser_clicked()
+        if self.is_show_apps_open():
+            self.toggle_show_apps(False)
+        return self.open_browser_window(isolated_process=True)
 
     def _sync_bp_page_chrome(self, *_args: Any) -> None:
         """Keep the quiet `<- Canvas` app header, Top Bar highlights, status bar, and Canvas icons in sync."""
@@ -1982,7 +1982,6 @@ class CausticWindow(Gtk.ApplicationWindow):
             "sunburst": ("Sunburst", "blue"),
             "discordance": ("Matrix", "blue"),
             "evaluate": ("Evaluate", "blue"),
-            "browser": ("Browser", "blue"),
             "intercept": ("Intercept", "blue"),
             "research": ("Evals", "pink"),
             "rack": ("Models", "pink"),
@@ -2010,7 +2009,6 @@ class CausticWindow(Gtk.ApplicationWindow):
             "sunburst": "sunburst",
             "discordance": "discordance",
             "evaluate": "evaluate",
-            "browser": "browser",
             "intercept": "intercept",
             "research": "evals",
             "rack": "models",
@@ -2515,27 +2513,6 @@ class CausticWindow(Gtk.ApplicationWindow):
         )
         self._page_bp_intercept.pack_start(self.bp_intercept_drawer["widget"], True, True, 0)
 
-        # ---- Dedicated Full-Panel App: Browser (Brave Pilot :8781 + Isolated WebKit2GTK Sandbox) ----
-        self._page_bp_browser = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-        brw_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        brw_lbl = Gtk.Label(label="Live Brave Pilot (:8781) & Isolated WebKit2GTK Sandbox", xalign=0)
-        brw_lbl.get_style_context().add_class("burp-subtle")
-        brw_sandbox_btn = Gtk.Button(label="Launch Isolated Sandbox")
-        brw_sandbox_btn.set_can_focus(False)
-        brw_sandbox_btn.get_style_context().add_class("burp-mini-btn")
-        brw_sandbox_btn.connect("clicked", lambda *_: self.open_browser_window(isolated_process=True))
-        brw_bar.pack_start(brw_lbl, True, True, 0)
-        brw_bar.pack_end(brw_sandbox_btn, False, False, 0)
-        self._page_bp_browser.pack_start(brw_bar, False, False, 0)
-        self.bp_browser_drawer = build_browser_pilot_drawer(
-            self.session,
-            on_open_sandbox=lambda url=None, **kw: self.open_browser_window(url, isolated_process=True, **kw),
-            on_send_to_repeater=lambda ev: GLib.idle_add(self.send_event_to_repeater, ev),
-            on_event=lambda _ev: GLib.idle_add(self._poll_events),
-            on_status=self._set_research_status,
-        )
-        self._page_bp_browser.pack_start(self.bp_browser_drawer["widget"], True, True, 0)
-
         # Compatibility shim so callers referencing `bp_dash_tabs.set_active("optics"|"sunburst"|"overview")` route cleanly
         class _DashCompatProxy:
             def __init__(proxy_self, owner: Any) -> None:
@@ -2608,7 +2585,6 @@ class CausticWindow(Gtk.ApplicationWindow):
             ("sunburst", "Sunburst", self._page_bp_sunburst, "blue"),
             ("discordance", "Matrix", self._page_bp_discordance, "blue"),
             ("evaluate", "Evaluate", self._page_bp_evaluate, "blue"),
-            ("browser", "Browser", self._page_bp_browser, "blue"),
             ("intercept", "Intercept", self._page_bp_intercept, "blue"),
             ("repeater", "Repeater", self._page_bp_repeater, "pink"),
             ("fuzzer", "Fuzzer", self._page_bp_fuzzer, "blue"),
@@ -2841,16 +2817,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             self.bp_intercept_drawer["set_enabled"](on)
 
     def on_bp_browser_clicked(self) -> Any:
-        """Option A Dual-Mode Browser: open Live Brave Pilot drawer when :8781 relay is up, else isolated sandbox."""
-        drawer = getattr(self, "bp_browser_drawer", None)
-        if drawer is not None:
-            if drawer["is_open"]():
-                drawer["set_open"](False)
-                return None
-            st = drawer["bridge"].status(timeout=0.5)
-            if st.get("ok"):
-                drawer["set_open"](True)
-                return drawer
+        """Open GEM's native isolated WebKit2GTK Browser window directly."""
         return self.open_browser_window(isolated_process=True)
 
     def open_browser_window(
@@ -2862,13 +2829,13 @@ class CausticWindow(Gtk.ApplicationWindow):
         agent_handoff: bool = True,
         isolated_process: bool = False,
     ) -> Any:
-        """Open GEM Browser (dedicated `com.nuclide.gem.browser` process when `isolated_process=True`, else in-process window)."""
+        """Open Browser (dedicated `com.nuclide.gem.browser` process when `isolated_process=True`, else in-process window)."""
         if not webkit2_available():
             self._set_research_status("WebKit2GTK (gir1.2-webkit2-4.1) is not available on this host.")
             return None
         url = initial_url or "gem://home"
 
-        # Option 1: Reuse an existing live standalone GEM Browser window if running, else launch
+        # Option 1: Reuse & focus an existing live standalone Browser window if running, else launch
         # dedicated `com.nuclide.gem.browser` subprocess streaming into the same $GEM_SESSION.
         if isolated_process and persistent_profile and not force_new:
             try:
@@ -2876,9 +2843,12 @@ class CausticWindow(Gtk.ApplicationWindow):
 
                 ctl = GemBrowserControlClient(timeout_s=1.2)
                 if ctl.is_live(timeout=0.5):
+                    ctl.present()
                     if initial_url:
                         ctl.open_tab(url)
-                    self._set_research_status(f"Reused live GEM Browser ({ctl.base_url}) -> {url}")
+                        self._set_research_status(f"Opened {url} in live Browser ({ctl.base_url})")
+                    else:
+                        self._set_research_status(f"Focused live Browser ({ctl.base_url})")
                     return ctl
             except Exception:
                 pass
@@ -2905,7 +2875,7 @@ class CausticWindow(Gtk.ApplicationWindow):
                 if src_root not in cur_pp.split(os.pathsep):
                     env["PYTHONPATH"] = f"{src_root}{os.pathsep}{cur_pp}" if cur_pp else src_root
                 proc = subprocess.Popen(cmd, env=env, start_new_session=True)
-                self._set_research_status(f"Launched GEM Browser (com.nuclide.gem.browser, pid={proc.pid}) -> {url}")
+                self._set_research_status(f"Launched Browser (com.nuclide.gem.browser, pid={proc.pid}) -> {url}")
                 return proc
             except Exception:
                 pass
@@ -2916,6 +2886,8 @@ class CausticWindow(Gtk.ApplicationWindow):
             bw = self._gem_browser_windows[-1]
             if initial_url and hasattr(bw, "open_tab"):
                 bw.open_tab(initial_url)
+            if hasattr(bw, "deiconify"):
+                bw.deiconify()
             bw.present()
             return bw
         bw = open_gem_browser(
@@ -7826,11 +7798,6 @@ class CausticWindow(Gtk.ApplicationWindow):
                 pass
         self.cancel_event.set()
         self.research_cancel.set()
-        if hasattr(self, "bp_browser_drawer") and isinstance(self.bp_browser_drawer, dict):
-            try:
-                self.bp_browser_drawer["stop"]()
-            except Exception:
-                pass
         for bw in list(getattr(self, "_gem_browser_windows", []) or []):
             ctl = getattr(bw, "control_server", None)
             if ctl is not None:

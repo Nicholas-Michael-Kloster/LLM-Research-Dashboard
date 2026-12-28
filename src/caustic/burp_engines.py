@@ -1195,10 +1195,10 @@ def build_browser_pilot_drawer(
         f"Lane 1: Ride your authenticated {browser_label} via Zoe Pilot (:8781) or loopback CDP (:9222) with zero re-logins"
     )
 
-    btn_sandbox = Gtk.Button(label="Isolated Sandbox")
+    btn_sandbox = Gtk.Button(label="Browser")
     btn_sandbox.set_can_focus(False)
     btn_sandbox.get_style_context().add_class("burp-mini-btn")
-    btn_sandbox.set_tooltip_text("Lane 2: Open zero-cookie WebKit2GTK sandbox (never touches personal browser cookies)")
+    btn_sandbox.set_tooltip_text("Open isolated WebKit2GTK Browser (never touches personal browser cookies)")
     if on_open_sandbox is not None:
         btn_sandbox.connect("clicked", lambda *_: on_open_sandbox())
 
@@ -1337,7 +1337,7 @@ def build_browser_pilot_drawer(
                         state["tab_ids"].append(int(tid) if tid is not None else None)
                     status_lbl.set_text(f"Brave Pilot connected ({len(tabs_list)} tabs). Click any action or use Brave's ZOE icon.")
                 elif not st.get("ok"):
-                    status_lbl.set_text("Brave Pilot (:8781) offline. Click 'Isolated Sandbox' to use GEM's built-in browser.")
+                    status_lbl.set_text("Brave Pilot (:8781) offline. Click 'Browser' to open GEM's built-in browser.")
                 else:
                     status_lbl.set_text("Relay online on :8781; waiting for Brave extension heartbeat.")
                 tab_combo.set_active(0)

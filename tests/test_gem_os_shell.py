@@ -299,7 +299,6 @@ def test_gtk_blank_canvas_desktop_add_to_canvas_pin_to_bar_and_dedicated_full_pa
             ("discordance", "discordance"),
             ("evaluate", "evaluate"),
             ("intercept", "intercept"),
-            ("browser", "browser"),
             ("evals", "research"),
             ("models", "rack"),
             ("repeater", "repeater"),
@@ -309,10 +308,27 @@ def test_gtk_blank_canvas_desktop_add_to_canvas_pin_to_bar_and_dedicated_full_pa
             win.activate_shell_app(aid)
             assert win.bp_stack.get_visible_child_name() == expected_page
 
-        # Verify Intercept & Browser drawers are decoupled from Live
+        # Verify Browser launches the native Browser window directly (no intermediate Brave Pilot page)
+        assert not hasattr(win, "bp_browser_drawer")
+        assert "browser" not in win.bp_tabs.buttons
+        win.bp_tabs.set_active("canvas")
+        browser_calls: list[dict] = []
+        orig_open_browser = win.open_browser_window
+        try:
+            win.open_browser_window = lambda *a, **kw: browser_calls.append({"args": a, "kwargs": kw}) or "browser-win"
+            win.activate_shell_app("browser")
+            assert win.bp_stack.get_visible_child_name() == "canvas"
+            assert len(browser_calls) == 1
+            assert browser_calls[0]["kwargs"].get("isolated_process") is True
+            assert win._on_hdr_browser_clicked() == "browser-win"
+            assert len(browser_calls) == 2
+            assert browser_calls[1]["kwargs"].get("isolated_process") is True
+        finally:
+            win.open_browser_window = orig_open_browser
+
+        # Verify Intercept drawer is decoupled from Live
         live_children = set(win._page_bp_live.get_children())
         assert win.bp_intercept_drawer["widget"] not in live_children
-        assert win.bp_browser_drawer["widget"] not in live_children
 
         # 5. Clicking `<- Canvas` returns cleanly to the Canvas desktop
         win.bp_back_live_btn.clicked()

@@ -460,7 +460,7 @@ def build_gem_home_html(
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>GEM Browser Home</title>
+<title>Browser</title>
 <style>
   * {{ box-sizing: border-box; }}
   body {{
@@ -526,8 +526,8 @@ def build_gem_home_html(
   <div class="hero">
     <div class="bars"><span class="bar b-blue"></span><span class="bar b-blk"></span><span class="bar b-pink"></span></div>
     <div>
-      <h1>GEM Isolated Browser</h1>
-      <div class="sub">Ephemeral WebKit2GTK profile wired directly to $GEM_SESSION | Zero personal cookies | {gw_text}</div>
+      <h1>Browser</h1>
+      <div class="sub">Isolated WebKit2GTK profile wired directly to $GEM_SESSION | Zero personal cookies | {gw_text}</div>
     </div>
   </div>
 
@@ -589,7 +589,7 @@ def build_gem_error_html(uri: str, message: str) -> str:
   <div class="msg">{esc_msg}</div>
   <div class="actions">
     <a class="btn-primary" href="{retry_href}">Retry</a>
-    <a class="btn-sec" href="http://gem.local/home">GEM Browser Home</a>
+    <a class="btn-sec" href="http://gem.local/home">Browser Home</a>
   </div>
 </div>
 </body>
@@ -738,8 +738,7 @@ def open_gem_browser(
     # Independent top-level window (never transient_for parent, so GNOME Wayland
     # allows full Alt-Tab, tiling, maximize, and minimize alongside GEM)
     _ = parent
-    profile_tag = "GEM Profile" if persistent_profile else "0-Cookie Throwaway"
-    win_title = f"GEM Web Engine ({profile_tag} -> $GEM_SESSION)"
+    win_title = "Browser" if persistent_profile else "Browser (0-Cookie)"
     if application is not None:
         win = Gtk.ApplicationWindow(application=application)
         win.set_title(win_title)
@@ -800,7 +799,7 @@ def open_gem_browser(
     b_rel = Gtk.Button(label="\u21bb")
     b_rel.set_tooltip_text("Reload / Stop (Ctrl+R)")
     b_home = Gtk.Button(label="\u2302")
-    b_home.set_tooltip_text("GEM Browser Home (live local services + portals)")
+    b_home.set_tooltip_text("Browser Home (live local services + portals)")
 
     url_entry = Gtk.Entry()
     url_entry.set_placeholder_text("URL, gem://session|os|merkle, or '!wf <url1> <url2>' for parallel Wavefront...")
@@ -868,7 +867,7 @@ def open_gem_browser(
     b_replay_macro.set_tooltip_text("Replay the latest SHA-384 sealed audit macro with drift verification")
 
     status_lbl = Gtk.Label(
-        label=f"GEM Web Engine ready ({profile_mode}, 0-cookie Read Plane + isolated Black viewport).",
+        label=f"Browser ready ({profile_mode}, 0-cookie Read Plane + isolated Black viewport).",
         xalign=0,
     )
     status_lbl.set_ellipsize(3)  # Pango.EllipsizeMode.END
@@ -1182,8 +1181,12 @@ def open_gem_browser(
         disp = tab.get("display_url") or _display_uri(wv.get_uri())
         if not url_entry.has_focus() and url_entry.get_text() != disp:
             url_entry.set_text(disp)
-        t_title = tab.get("title") or "GEM Web Engine"
-        win.set_title(f"{t_title} | GEM Web Engine (Tri-Plane)")
+        t_title = (tab.get("title") or "").strip()
+        win.set_title(
+            f"{t_title} | Browser"
+            if t_title and t_title not in ("Browser", "Home", "Browser Home")
+            else "Browser"
+        )
         cached = tab.get("compiled")
         if isinstance(cached, dict):
             _apply_trust_badge(
@@ -1195,8 +1198,8 @@ def open_gem_browser(
 
     def _load_home(wv: Any, tab: dict[str, Any]) -> None:
         tab["display_url"] = GEM_HOME_URI
-        tab["title"] = "GEM Home"
-        tab["lbl"].set_text("GEM Home")
+        tab["title"] = "Browser"
+        tab["lbl"].set_text("Home")
         status_lbl.set_text("Probing local loopback stack...")
 
         def _probe_and_render() -> None:
@@ -1214,7 +1217,7 @@ def open_gem_browser(
                     wv.load_html(page_html, _INTERNAL_BASE)
                     online_cnt = sum(1 for s in services if s.get("online"))
                     status_lbl.set_text(
-                        f"GEM Web Engine ready | {online_cnt}/{len(services)} local services online | gem://session | gem://os | gem://merkle"
+                        f"Browser ready | {online_cnt}/{len(services)} local services online | gem://session | gem://os | gem://merkle"
                     )
                     _sync_chrome()
                 except Exception:
@@ -1794,7 +1797,7 @@ def open_gem_browser(
     jump_box.pack_start(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL), False, False, 2)
 
     for lbl, target_url in (
-        ("GEM Browser Home (gem://home)", GEM_HOME_URI),
+        ("Browser Home (gem://home)", GEM_HOME_URI),
         ("Live $GEM_SESSION Ledger (gem://session)", GEM_SESSION_URI),
         ("GEM Local OS Hub (gem://os)", GEM_OS_URI),
         ("SHA-384 Merkle Web Cache (gem://merkle)", GEM_MERKLE_URI),
@@ -1978,7 +1981,7 @@ def open_gem_browser(
         node = (tab or {}).get("compiled") or engine_state.get("compiled") or compile_document(
             str((tab or {}).get("display_url") or GEM_HOME_URI),
             "",
-            title_override=str((tab or {}).get("title") or "GEM Web Engine"),
+            title_override=str((tab or {}).get("title") or "Browser"),
         )
         sel = str(engine_state.get("selection") or "")
         wf = engine_state.get("wavefront")
@@ -2593,6 +2596,14 @@ def open_gem_browser(
 
     def _dispatch_agent_action(action: str, params: dict[str, Any]) -> dict[str, Any]:
         tab_id = params.get("tab_id")
+
+        if action == "present":
+            def _do_present(finish: Callable[[dict[str, Any]], None]) -> None:
+                if hasattr(win, "deiconify"):
+                    win.deiconify()
+                win.present()
+                finish({"ok": True, "presented": True})
+            return _run_on_main_sync(_do_present, timeout_s=5.0)
 
         if action == "status":
             def _do_status(finish: Callable[[dict[str, Any]], None]) -> None:
@@ -3412,7 +3423,7 @@ def open_gem_browser(
     _refresh_session_tail()
     if ctl_server is not None:
         status_lbl.set_text(
-            f"GEM Web Engine ready ({profile_mode}) | Tri-Plane Blue/Black/Pink | Agent {'ON' if agent_handoff else 'PAUSED'} @ {ctl_server.base_url}"
+            f"Browser ready ({profile_mode}) | Tri-Plane Blue/Black/Pink | Agent {'ON' if agent_handoff else 'PAUSED'} @ {ctl_server.base_url}"
         )
     win.show_all()
     if b_blue.get_active():
@@ -3450,7 +3461,7 @@ def launch_standalone_browser_app(
     signal.signal(signal.SIGINT, signal.SIG_DFL)
     GLib.set_prgname(BROWSER_APP_ID)
     Gdk.set_program_class(BROWSER_APP_ID)
-    GLib.set_application_name("GEM Browser")
+    GLib.set_application_name("Browser")
 
     app = Gtk.Application(application_id=BROWSER_APP_ID, flags=Gio.ApplicationFlags.NON_UNIQUE)
     holder: dict[str, Any] = {"win": None}

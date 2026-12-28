@@ -406,12 +406,12 @@ BUILTIN_LIBRARY_APPS: tuple[LibraryAppEntry, ...] = (
     ),
     LibraryAppEntry(
         app_id="browser",
-        title="Sandboxed Browser",
+        title="Browser",
         shelf_id="kernel_debug",
         shelf_title="Kernel & Debug",
-        summary="Isolated WebKit2GTK inspection sandbox and loopback browser bridge.",
+        summary="Native isolated WebKit2GTK Browser wired directly to $GEM_SESSION.",
         bus_subscribes=("publisher.doc",),
-        keywords=("browser", "webkit", "sandbox", "pilot", "web", "inspect"),
+        keywords=("browser", "webkit", "sandbox", "web", "inspect"),
     ),
     LibraryAppEntry(
         app_id="intercept",

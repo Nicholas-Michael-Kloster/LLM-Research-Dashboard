@@ -138,12 +138,12 @@ GEM_COMPONENT_GLOSSARY: dict[str, dict[str, str]] = {
         "source": "src/caustic/burp_engines.py (build_intercept_drawer)",
     },
     "bp_browser_btn": {
-        "title": "Dual-Mode GEM Browser",
+        "title": "Browser",
         "summary": (
-            "Connects to the live Brave Browser Pilot relay (:8781) when active, or opens GEM's "
-            "isolated WebKit2GTK research browser for capturing pages into the session ledger."
+            "Opens GEM's native isolated WebKit2GTK Browser directly wired to the active "
+            "session ledger without any intermediate drawer."
         ),
-        "source": "src/caustic/gtk_app.py (on_bp_browser_clicked)",
+        "source": "src/caustic/gtk_app.py (open_browser_window)",
     },
     "bp_evaluate_btn": {
         "title": "Evaluate Session (0-Token Diagnostic Synthesis)",

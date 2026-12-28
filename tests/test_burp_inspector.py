@@ -164,7 +164,7 @@ class TestBurpGtkWindow(unittest.TestCase):
                 [
                     "canvas", "live", "dashboard", "graphs", "wordchart", "decks", "systat",
                     "publisher", "artline", "draw", "scan", "first_word", "sid_debug", "app_library",
-                    "optics", "automaton", "sunburst", "discordance", "evaluate", "browser",
+                    "optics", "automaton", "sunburst", "discordance", "evaluate",
                     "intercept", "repeater", "fuzzer", "research", "rack", "settings",
                 ],
             )
