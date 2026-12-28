@@ -788,6 +788,17 @@ GEM_APP_CATALOG: tuple[GemAppSpec, ...] = (
         description="Loopback Voice (:8767), Video Call (:8769), and Kokoro Studio (:8766) room over PipeWire and V4L2.",
         supports_popout=True,
     ),
+    GemAppSpec(
+        id="tracking",
+        label="Tracking",
+        page=1,
+        accent="pink",
+        category="app",
+        keywords=("tracking", "antenna", "radio", "waves", "burp", "browser", "digestion", "a_tau", "phi4", "metacognition", "intercept", "telemetry"),
+        cli_hint="Tracking Mode (Browser Antenna <-> AI 5-Layer Telemetry & Intercept Gate)",
+        description="Real-time Browser-to-AI Radio-Wave Telemetry, Burp Wave Intercept Gate, 5-Layer Digestion, & Kloster A_tau/Phi_4.",
+        supports_popout=False,
+    ),
     # ---- Page 2: 1989 GEM Creative & Publishing Suite + Systems Tools (7 tiles) ----
     GemAppSpec(
         id="publisher",

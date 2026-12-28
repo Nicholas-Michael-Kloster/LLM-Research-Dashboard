@@ -43,18 +43,18 @@ from caustic.gem_os_shell import (
 
 
 def test_catalog_integrity_and_zero_em_dashes() -> None:
-    assert len(GEM_APP_CATALOG) == 36
+    assert len(GEM_APP_CATALOG) == 37
     ids = [s.id for s in GEM_APP_CATALOG]
     assert len(ids) == len(set(ids))
-    # Page 0 = 15 dedicated telemetry/presentation apps (5x3); Page 1 = 14 Security, SYSTAT, Comms, Settings; Page 2 = 7 1989 GEM Suite & Systems tools
+    # Page 0 = 15 dedicated telemetry/presentation apps (5x3); Page 1 = 15 Security, SYSTAT, Comms, Tracking, Settings (5x3); Page 2 = 7 1989 GEM Suite & Systems tools
     assert len([s for s in GEM_APP_CATALOG if s.page == 0]) == 15
-    assert len([s for s in GEM_APP_CATALOG if s.page == 1]) == 14
+    assert len([s for s in GEM_APP_CATALOG if s.page == 1]) == 15
     assert len([s for s in GEM_APP_CATALOG if s.page == 2]) == 7
     for s in GEM_APP_CATALOG:
         assert s.accent in ("blue", "pink", "slate")
         assert "\u2014" not in s.description
         assert "\u2014" not in s.label
-    for req in ("live", "graphs", "wordchart", "decks", "systat", "comms", "publisher", "artline", "draw", "scan", "first_word", "sid_debug", "app_library", "optics", "automaton", "sunburst", "discordance", "intercept", "browser", "evaluate", "ptq_audit", "attest", "settings:dock", "settings:safety"):
+    for req in ("live", "graphs", "wordchart", "decks", "systat", "comms", "tracking", "publisher", "artline", "draw", "scan", "first_word", "sid_debug", "app_library", "optics", "automaton", "sunburst", "discordance", "intercept", "browser", "evaluate", "ptq_audit", "attest", "settings:dock", "settings:safety"):
         assert req in GEM_APP_BY_ID
 
 
@@ -135,7 +135,7 @@ def test_search_filter_across_dedicated_apps_and_settings() -> None:
     assert filter_app_catalog("deck")[0].id == "decks"
     assert filter_app_catalog("systat")[0].id == "systat"
     assert len(filter_app_catalog("", page=0)) == 15
-    assert len(filter_app_catalog("", page=1)) == 14
+    assert len(filter_app_catalog("", page=1)) == 15
     assert len(filter_app_catalog("", page=2)) == 7
 
 

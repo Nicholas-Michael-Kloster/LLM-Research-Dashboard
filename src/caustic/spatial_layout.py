@@ -181,6 +181,7 @@ SPATIAL_ZONE_BY_ID: dict[str, SpatialZoneSpec] = {z.id: z for z in SPATIAL_ZONES
 STUDIO_AND_KERNEL_APP_IDS: tuple[str, ...] = (
     "action:gemz_os",
     "comms",
+    "tracking",
     "evaluate",
     "repeater",
     "publisher",
@@ -246,6 +247,7 @@ APP_ROLE_CUES: dict[str, str] = {
     "app_library": "App Bundles",
     "action:gemz_os": "4-OS Desktop",
     "comms": "Voice & Video",
+    "tracking": "Web RF & A_tau",
     "action:popout": "Detach CLI",
     "settings:dock": "Canvas & Bar",
     "settings:layout": "Split Panes",
@@ -1032,6 +1034,7 @@ ALL_GEM_PAGE_IDS: tuple[str, ...] = (
     "rack",
     "rome_os",
     "comms",
+    "tracking",
     "settings",
 )
 

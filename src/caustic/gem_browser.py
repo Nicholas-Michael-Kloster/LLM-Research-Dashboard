@@ -1741,6 +1741,31 @@ def open_gem_browser(
                             })
                         if _active_tab() is tab:
                             _render_compiled_to_planes(compiled, wavefront=None)
+                        # Push live rendered DOM wave to GEM Tracking Mode ('The Antenna' -> AI Digestion)
+                        def _push_tracking_dom() -> None:
+                            try:
+                                from .gem_tracking import discover_live_tracking_server, post_to_live_tracking
+                                if discover_live_tracking_server() is not None:
+                                    post_to_live_tracking(
+                                        "/ingest_wave",
+                                        {
+                                            "subject": str(doc.get("title") or title or c_url),
+                                            "url": c_url,
+                                            "raw_body": str(doc.get("visible_text") or ""),
+                                            "visible_text": str(doc.get("visible_text") or ""),
+                                            "hidden_nodes": doc.get("hidden_nodes") or [],
+                                            "title": str(doc.get("title") or title or c_url),
+                                            "source": "gem-browser-antenna",
+                                            "http_status": 200,
+                                            "content_type": "text/html",
+                                            "respect_intercept": True,
+                                            "emit_to_session": True,
+                                        },
+                                        timeout_s=300.0,
+                                    )
+                            except Exception:
+                                pass
+                        threading.Thread(target=_push_tracking_dom, name="gem-antenna-dom-push", daemon=True).start()
 
                     try:
                         _eval_js_async(wv, JS_PASSIVE_MEMBRANE_SCAN, _passive_after)
@@ -1781,10 +1806,68 @@ def open_gem_browser(
         def _on_web_proc_term(_wv: Any, reason: Any) -> None:
             status_lbl.set_text(f"Renderer process restarted ({reason}). Click Reload to recover.")
 
+        def _on_resource_load_started(_wv: Any, resource: Any, request: Any) -> None:
+            try:
+                res_uri = str(request.get_uri() or "")
+            except Exception:
+                return
+            if not res_uri.startswith(("http://", "https://")) or res_uri.startswith(_INTERNAL_BASE):
+                return
+            t_start = time.perf_counter()
+            page_host = (urllib.parse.urlparse(str(tab.get("display_url") or "")).hostname or "").lower()
+            res_host = (urllib.parse.urlparse(res_uri).hostname or "").lower()
+            method = "GET"
+            try:
+                method = str(request.get_http_method() or "GET").upper()
+            except Exception:
+                pass
+
+            def _on_res_finished(_res: Any) -> None:
+                latency_ms = round((time.perf_counter() - t_start) * 1000.0, 1)
+                status_code = 0
+                mime_type = ""
+                content_len = 0
+                try:
+                    resp = resource.get_response()
+                    if resp is not None:
+                        status_code = int(resp.get_status_code() or 0)
+                        mime_type = str(resp.get_mime_type() or "")
+                        content_len = int(resp.get_content_length() or 0)
+                except Exception:
+                    pass
+                pulse = {
+                    "direction": "RX",
+                    "url": res_uri[:260],
+                    "host": res_host,
+                    "method": method,
+                    "http_status": status_code,
+                    "mime": mime_type or "application/octet-stream",
+                    "raw_bytes": max(0, content_len),
+                    "latency_ms": latency_ms,
+                    "third_party": bool(page_host and res_host and res_host != page_host and not res_host.endswith("." + page_host)),
+                    "source": "gem-browser-antenna",
+                }
+
+                def _push_pulse() -> None:
+                    try:
+                        from .gem_tracking import discover_live_tracking_server, post_to_live_tracking
+                        if discover_live_tracking_server() is not None:
+                            post_to_live_tracking("/subresource", pulse, timeout_s=1.0)
+                    except Exception:
+                        pass
+
+                threading.Thread(target=_push_pulse, name="gem-antenna-rf-pulse", daemon=True).start()
+
+            try:
+                resource.connect("finished", _on_res_finished)
+            except Exception:
+                pass
+
         wv.connect("decide-policy", _on_decide_policy)
         wv.connect("create", _on_create)
         wv.connect("load-changed", _on_load_changed)
         wv.connect("load-failed", _on_load_failed)
+        wv.connect("resource-load-started", _on_resource_load_started)
         wv.connect("notify::title", _on_title)
         wv.connect("notify::estimated-load-progress", _on_progress)
         wv.connect("web-process-terminated", _on_web_proc_term)

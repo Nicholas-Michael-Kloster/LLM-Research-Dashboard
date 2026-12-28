@@ -180,6 +180,7 @@ from .dri_display_manager import DISPLAY_MANAGER_CSS  # noqa: E402
 from .gem_app_library import APP_LIBRARY_CSS, AppLibraryModel, GemAppLibraryView  # noqa: E402
 from .gem_rome_os_view import ROME_OS_CSS, GemRomeOsView  # noqa: E402
 from .gem_comms_view import COMMS_CSS, GemCommsView  # noqa: E402
+from .gem_tracking import GemTrackingView  # noqa: E402
 from .ai_os_spine import GemAiOsSpine  # noqa: E402
 from .speedstart_bundle import SpeedStartBus  # noqa: E402
 from .gem_os_shell import (  # noqa: E402
@@ -1773,7 +1774,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         aid = str(app_id or "canvas").strip()
         if aid == "canvas":
             return ("canvas", "overview", "dock")
-        if aid in ("live", "dashboard", "graphs", "wordchart", "decks", "systat", "publisher", "artline", "draw", "scan", "first_word", "sid_debug", "app_library", "optics", "automaton", "sunburst", "discordance", "evaluate", "intercept", "repeater", "comms"):
+        if aid in ("live", "dashboard", "graphs", "wordchart", "decks", "systat", "publisher", "artline", "draw", "scan", "first_word", "sid_debug", "app_library", "optics", "automaton", "sunburst", "discordance", "evaluate", "intercept", "repeater", "comms", "tracking"):
             return (aid, "overview", "dock")
         if aid in ("action:gemz_os", "rome_os"):
             return ("rome_os", "overview", "dock")
@@ -2060,7 +2061,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             aid in (
                 "canvas", "live", "dashboard", "graphs", "wordchart", "decks", "systat",
                 "publisher", "artline", "draw", "scan", "first_word", "sid_debug", "app_library",
-                "optics", "automaton", "sunburst", "rome_os", "action:gemz_os", "comms",
+                "optics", "automaton", "sunburst", "rome_os", "action:gemz_os", "comms", "tracking",
                 "discordance", "evaluate", "intercept",
                 "evals", "models", "repeater", "fuzzer", "attest", "ptq_audit", "settings",
             )
@@ -2083,8 +2084,10 @@ class CausticWindow(Gtk.ApplicationWindow):
             self.bp_tabs.set_active("systat")
             if hasattr(self, "gem_systat_view"):
                 self.gem_systat_view.refresh(force=True)
-        elif aid in ("live", "dashboard", "optics", "automaton", "sunburst", "discordance", "repeater", "publisher", "artline", "draw", "scan", "first_word", "sid_debug", "app_library"):
+        elif aid in ("live", "dashboard", "optics", "automaton", "sunburst", "discordance", "repeater", "publisher", "artline", "draw", "scan", "first_word", "sid_debug", "app_library", "tracking"):
             self.bp_tabs.set_active(aid)
+            if aid == "tracking" and hasattr(self, "gem_tracking_view"):
+                self.gem_tracking_view.refresh()
         elif aid == "evaluate":
             self.bp_tabs.set_active("evaluate")
             self._refresh_evaluate_page()
@@ -2214,6 +2217,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             "fuzzer": ("Fuzzer", "pink"),
             "rome_os": ("Rome OS", "pink"),
             "comms": ("Comms", "blue"),
+            "tracking": ("Tracking", "pink"),
             "settings": ("Settings", "blue"),
         }
         page_to_app = {
@@ -2243,6 +2247,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             "fuzzer": "fuzzer",
             "rome_os": "action:gemz_os",
             "comms": "comms",
+            "tracking": "tracking",
             "settings": "settings",
         }
         lbl, acc = titles.get(cur, (cur.title(), "blue"))
@@ -2468,6 +2473,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         le_actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         for lbl, tip, cb in (
             ("Run Eval", "Open Evaluations & Calibration to run a benchmark suite", lambda: self.activate_shell_app("evals")),
+            ("Tracking Mode", "Open Browser Antenna <-> AI 5-Layer Wave Telemetry & Intercept Gate", lambda: self.activate_shell_app("tracking")),
             ("Open Browser", "Launch GEM's isolated WebKit2GTK Browser", lambda: self.on_bp_browser_clicked()),
             ("Attach Session", "Open Dashboard Session Archive to attach or replay a saved session", lambda: self.activate_shell_app("dashboard")),
             ("4-Pillar Spine", "Inspect 18-syscall 4-Pillar AI OS Spine and sync guard", lambda: self.open_spine_monitor()),
@@ -2976,6 +2982,17 @@ class CausticWindow(Gtk.ApplicationWindow):
         )
         self._page_bp_comms = self.gem_comms_view.widget
 
+        # ---- Dedicated Full-Panel App: Tracking Mode (Browser Antenna <-> AI 5-Layer Telemetry & Intercept) ----
+        self.gem_tracking_view = GemTrackingView(
+            session=self.session,
+            on_open_browser=lambda u: self.open_browser_window(initial_url=u or "gem://home", isolated_process=True),
+            on_open_live=lambda: self.activate_shell_app("live"),
+            on_activate_tracking=lambda: self.activate_shell_app("tracking"),
+            on_status=self._set_research_status,
+            start_rpc=True,
+        )
+        self._page_bp_tracking = self.gem_tracking_view.widget
+
         # ---- Dedicated Full-Panel App: Native GEM / Rome OS Compartment (:8774) ----
         self.gem_rome_os_view = GemRomeOsView(
             get_session_id=lambda: str(getattr(self.session, "session_id", "") or ""),
@@ -3051,6 +3068,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             ("rack", "Models", self._page_rack, "pink"),
             ("rome_os", "Rome OS", self._page_bp_rome_os, "pink"),
             ("comms", "Comms", self._page_bp_comms, "blue"),
+            ("tracking", "Tracking", self._page_bp_tracking, "pink"),
             ("settings", "Settings", self._page_bp_settings, "blue"),
         )
         for name, title, _w, acc in self._bp_page_specs:
@@ -4047,7 +4065,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             ph = str(row[1] or "")
             if ph == "COT_PREEMPT":
                 n_preempt += 1
-            elif ph == "BROWSER_CAPTURE":
+            elif ph in ("BROWSER_CAPTURE", "TRACKING_WAVE", "TRACKING_L4_PROBE", "TRACKING_3STREAM_XRAY"):
                 n_browser += 1
             elif ph in sec_phases or ph.startswith(("TAINT_", "FRONTIER_", "GARAK_", "PROXY_INTERCEPT_")):
                 n_sec += 1
@@ -4941,7 +4959,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             chip = getattr(self, "_bp_chip_filter", "all")
             if chip == "preemptions" and phase != "COT_PREEMPT":
                 return False
-            if chip == "browser" and phase != "BROWSER_CAPTURE":
+            if chip == "browser" and phase not in ("BROWSER_CAPTURE", "TRACKING_WAVE", "TRACKING_L4_PROBE", "TRACKING_3STREAM_XRAY"):
                 return False
             if chip == "security" and not (
                 phase in ("SUPPLY_CHAIN_VET", "TAINT_PROXY_EVENT", "TAINT_ANALYSIS", "CLAIM_AUDIT", "CODE_WITNESS", "FRONTIER_TOOL_TAINT", "FRONTIER_REDTEAM_AUDIT", "GARAK_SCAN", "PROXY_INTERCEPT_DROPPED", "PROXY_INTERCEPT_FORWARDED")
@@ -7402,6 +7420,11 @@ class CausticWindow(Gtk.ApplicationWindow):
         # O(1) incremental canvas & live HUD update (eliminates O(N^2) replay on every token!)
         update_canvas_state(self._canvas_state, ev)
         self.live_hud.update(ev)
+        if hasattr(self, "gem_tracking_view"):
+            try:
+                self.gem_tracking_view.engine.ingest_session_event(ev)
+            except Exception:
+                pass
 
         ph = ev.get("phase", "")
         seq = int(ev.get("seq", self._total_events_seen))
@@ -8833,6 +8856,9 @@ class GemApplication(Gtk.Application):
             self.window.show_all()
             if not self._embed_terminal and hasattr(self.window, "bp_dock_cli_btn"):
                 self.window.bp_dock_cli_btn.set_visible(False)
+            start_app = str(os.environ.get("CAUSTIC_START_APP") or "").strip()
+            if start_app:
+                GLib.idle_add(lambda a=start_app: (self.window.activate_shell_app(a), False)[1])
             if self._demo:
                 GLib.timeout_add(900, lambda: (self.window.run_in_cli("gem-omr demo"), False)[1])
         self.window.present()

@@ -741,6 +741,26 @@ def _draw_presentation_glyph(
         cr.arc(p + w * 0.76, p + w * 0.50, w * 0.18, -0.78, 0.78)
         cr.stroke()
 
+    elif app_id == "tracking":
+        # Radio-wave antenna tower + concentric RF arcs + AI digestion node
+        cr.set_line_width(max(1.4, s * 0.044))
+        cr.set_source_rgb(*ink)
+        cr.move_to(p + w * 0.50, p + w * 0.30)
+        cr.line_to(p + w * 0.30, p + w * 0.88)
+        cr.move_to(p + w * 0.50, p + w * 0.30)
+        cr.line_to(p + w * 0.70, p + w * 0.88)
+        cr.move_to(p + w * 0.36, p + w * 0.70)
+        cr.line_to(p + w * 0.64, p + w * 0.70)
+        cr.stroke()
+        cr.arc(p + w * 0.50, p + w * 0.30, w * 0.08, 0.0, 2.0 * math.pi)
+        _fill_or_stroke(acc)
+        cr.set_source_rgb(*acc)
+        for rad in (0.20, 0.34):
+            cr.arc(p + w * 0.50, p + w * 0.30, w * rad, -0.75, 0.75)
+            cr.stroke()
+            cr.arc(p + w * 0.50, p + w * 0.30, w * rad, math.pi - 0.75, math.pi + 0.75)
+            cr.stroke()
+
     elif app_id == "publisher":
         # 1989 GEM Desktop Publisher multi-column page + masthead bar + drop cap
         cr.set_line_width(max(1.3, s * 0.04))
@@ -1717,6 +1737,24 @@ def _draw_optical_glyph(
         cr.set_source_rgb(*rim)
         cr.arc(p + w * 0.78, p + w * 0.50, w * 0.16, -0.78, 0.78)
         cr.stroke()
+    elif app_id == "tracking":
+        # Radio-wave antenna tower + twin RF arcs
+        cr.set_source_rgb(*fg)
+        cr.move_to(p + w * 0.50, p + w * 0.28)
+        cr.line_to(p + w * 0.30, p + w * 0.86)
+        cr.move_to(p + w * 0.50, p + w * 0.28)
+        cr.line_to(p + w * 0.70, p + w * 0.86)
+        cr.move_to(p + w * 0.36, p + w * 0.68)
+        cr.line_to(p + w * 0.64, p + w * 0.68)
+        cr.stroke()
+        cr.set_source_rgb(*rim)
+        cr.arc(p + w * 0.50, p + w * 0.28, w * 0.09, 0.0, 2.0 * math.pi)
+        cr.fill()
+        for rad in (0.20, 0.33):
+            cr.arc(p + w * 0.50, p + w * 0.28, w * rad, -0.75, 0.75)
+            cr.stroke()
+            cr.arc(p + w * 0.50, p + w * 0.28, w * rad, math.pi - 0.75, math.pi + 0.75)
+            cr.stroke()
     elif app_id == "publisher":
         cr.set_source_rgb(*fg)
         _rounded_rect(cr, p + w * 0.10, p + w * 0.06, w * 0.80, w * 0.88, s * 0.06)
