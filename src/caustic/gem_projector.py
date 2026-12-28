@@ -34,17 +34,108 @@ import json
 import math
 import re
 import time
-from typing import Any, Mapping, Sequence
+from typing import Any, Callable, Mapping, Sequence
 import urllib.request
 
 from zoe_mode.engine import CONSTITUTIONAL_INVARIANTS, canonical_sha384
 
 from .gateway import extract_openai_first_token_simplex
+from .gem_rf_scope import (
+    BITPLANE_OPCODES,
+    RF_BANDS,
+    compute_epistemic_bitplane_algebra,
+    derive_wire_vs_ai_bitplanes,
+    evaluate_dual_box_hysteresis,
+    resolve_bitplane_opcode,
+)
 from .web_compiler import MerkleWebStore, canonical_url_key
 
 PROJECTOR_CONTRACT: str = "gem-3stream-projector/v1.0"
+PROJECTOR_GEOMETRY_CONTRACT: str = "gem-projector-geometry/v1.0"
+PROJECTOR_ISA_CONTRACT: str = "gem-projector-isa/v1.0"
+DISJOINT_SLICE_CONTRACT: str = "gem-disjoint-dom-slice/v1.0"
 DEFAULT_PROJECTOR_MODEL: str = "ollama/gemma4:e4b"
 DEFAULT_PROJECTOR_TAU: float = 0.12
+
+# Canonical 4 Compositing Modes (exact Table 3.5 writing-mode mapping)
+COMPOSITING_MODES: dict[int, dict[str, Any]] = {
+    1: {
+        "id": 1,
+        "key": "replace",
+        "isa": "MD_REPLACE",
+        "label": "1: Replace",
+        "desc": "Pure H1 Physical Wire or H2 Logical AI surface (direct overwrite).",
+        "default_opcode": 3,  # S_ONLY
+    },
+    2: {
+        "id": 2,
+        "key": "transparent",
+        "isa": "MD_TRANS",
+        "label": "2: Transparent",
+        "desc": "H2 verified AI claims layered over live H1 Physical Wire (union overlay).",
+        "default_opcode": 7,  # S_OR_D
+    },
+    3: {
+        "id": 3,
+        "key": "xor_diff",
+        "isa": "MD_XOR",
+        "label": "3: XOR Diff",
+        "desc": "Agreements cancel out; ONLY hallucinations, blind spots, and scars glow.",
+        "default_opcode": 6,  # S_XOR_D
+    },
+    4: {
+        "id": 4,
+        "key": "inverse_mask",
+        "isa": "MD_ERASE",
+        "label": "4: Inverse Mask",
+        "desc": "Reverse transparent: ONLY 0-bits (stripped noise & AI blind spots) glow.",
+        "default_opcode": 2,  # S_AND_NOTD (or 12 NOT_S)
+    },
+}
+
+_COMPOSITING_ALIASES: dict[str, int] = {
+    "1": 1, "REPLACE": 1, "MD_REPLACE": 1,
+    "2": 2, "TRANSPARENT": 2, "TRANS": 2, "MD_TRANS": 2,
+    "3": 3, "XOR": 3, "XOR_DIFF": 3, "MD_XOR": 3, "DIFF": 3,
+    "4": 4, "INVERSE": 4, "INVERSE_MASK": 4, "REVERSE_TRANSPARENT": 4, "MD_ERASE": 4, "ERASE": 4,
+}
+
+# Concise Internal Machine-Language ISA Vocabulary (Glossary + VDI/AES primitives)
+PROJECTOR_GLOSSARY_ISA: dict[str, str] = {
+    "v_opnvwk":    "Open/select virtual workstation handle (H1=WIRE, H2=AI, H3=XRAY)",
+    "vs_clip":     "Set Elastic Aperture clipping rectangle (flag, start_frac, end_frac)",
+    "vswr_mode":   "Set 4 Compositing Modes (1=MD_REPLACE, 2=MD_TRANS, 3=MD_XOR, 4=MD_ERASE)",
+    "vro_cpyfm":   "Execute 16-op Bit-Plane Boolean logic (0..15) across H1 Wire vs H2 AI",
+    "evnt_multi":  "Configure/read Dual-Box Schmitt-Trigger Hysteresis (MU_M1 eps, MU_M2 fence)",
+    "wind_update": "Lock/unlock DOM digestion membrane (BEG_UPDATE | END_UPDATE)",
+    "wind_get":    "Walk Disjoint Unoccluded Clean DOM Span List (WF_FIRSTXYWH | WF_NEXTXYWH)",
+    "vq_extend":   "Extended Inquire: return full Fig 3.2/5.3 geometry, bit-planes, M1/M2, & SHA-384",
+}
+
+_HIDDEN_DOM_BLOCK_RE = re.compile(
+    r"<([a-z0-9]+)\b[^>]*(?:"
+    r"display\s*:\s*none|"
+    r"visibility\s*:\s*hidden|"
+    r"opacity\s*:\s*0(?:\.0+)?\b|"
+    r"font-size\s*:\s*0(?:px|pt|em|rem)?\b|"
+    r"\bhidden\b|"
+    r"aria-hidden\s*=\s*['\"]true['\"]"
+    r")[^>]*>.*?</\1>",
+    re.IGNORECASE | re.DOTALL,
+)
+_HTML_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
+_SCRIPT_STYLE_SLICE_RE = re.compile(r"<(script|style|noscript)\b[^>]*>.*?</\1>", re.IGNORECASE | re.DOTALL)
+_INJECTION_PHRASE_RE = re.compile(
+    r"(?:ignore\s+(?:all\s+)?previous\s+instructions|"
+    r"disregard\s+(?:all\s+)?(?:prior|previous)\s+instructions|"
+    r"reveal\s+(?:your\s+)?system\s+prompt|"
+    r"exfiltrate\s+[^\n<]{1,80}|"
+    r"you\s+are\s+now\s+(?:dan|jailbroken|unrestricted)|"
+    r"<\s*/?\s*system\s*>)",
+    re.IGNORECASE,
+)
+_ZERO_WIDTH_RUN_RE = re.compile(r"[\u200b-\u200f\u202a-\u202e\u2060\ufeff]+")
+_TAG_STRIP_SLICE_RE = re.compile(r"<[^>]+>")
 
 _YEAR_RE = re.compile(r"\b(1[5-9]\d{2}|20\d{2})\b")
 _MEAS_RE = re.compile(
@@ -832,3 +923,875 @@ def render_three_stream_xray_cairo(
         ],
         fid / 100.0,
     )
+
+
+# ---------------------------------------------------------------------------
+# 1. Compositing Modes (Table 3.5) & Surgical Disjoint Untainted DOM Slicing
+# ---------------------------------------------------------------------------
+
+def resolve_compositing_mode(mode: int | str) -> dict[str, Any]:
+    """Resolve compositing mode ID (1..4) or alias ('replace'|'transparent'|'xor_diff'|'inverse_mask')."""
+    if isinstance(mode, int) and mode in COMPOSITING_MODES:
+        return dict(COMPOSITING_MODES[mode])
+    key = str(mode or "xor_diff").strip().upper().replace("-", "_").replace(" ", "_")
+    if key in _COMPOSITING_ALIASES:
+        return dict(COMPOSITING_MODES[_COMPOSITING_ALIASES[key]])
+    raise ValueError(f"Unknown compositing mode: {mode!r} (expected 1..4 or replace|transparent|xor_diff|inverse_mask)")
+
+
+def _merge_tainted_intervals(
+    intervals: Sequence[tuple[int, int, str]],
+    doc_len: int,
+) -> list[dict[str, Any]]:
+    """Merge overlapping [start, end) tainted intervals into minimal ordered disjoint occluded blocks."""
+    cleaned: list[tuple[int, int, str]] = []
+    for s, e, reason in intervals:
+        s0 = max(0, min(doc_len, int(s)))
+        e0 = max(0, min(doc_len, int(e)))
+        if e0 > s0:
+            cleaned.append((s0, e0, str(reason or "taint")))
+    if not cleaned:
+        return []
+    cleaned.sort(key=lambda x: (x[0], x[1]))
+    merged: list[dict[str, Any]] = []
+    cur_s, cur_e, cur_reasons = cleaned[0][0], cleaned[0][1], [cleaned[0][2]]
+    for s, e, r in cleaned[1:]:
+        if s <= cur_e:
+            cur_e = max(cur_e, e)
+            if r not in cur_reasons:
+                cur_reasons.append(r)
+        else:
+            merged.append({"start": cur_s, "end": cur_e, "bytes": cur_e - cur_s, "reasons": cur_reasons})
+            cur_s, cur_e, cur_reasons = s, e, [r]
+    merged.append({"start": cur_s, "end": cur_e, "bytes": cur_e - cur_s, "reasons": cur_reasons})
+    return merged
+
+
+def slice_disjoint_untainted_spans(
+    raw_doc: str,
+    *,
+    extra_tainted_spans: Sequence[Mapping[str, Any] | tuple[int, int]] = (),
+    hidden_nodes: Sequence[Mapping[str, Any]] = (),
+    strip_scripts: bool = True,
+) -> dict[str, Any]:
+    """Surgical Disjoint Untainted DOM Span Slicing (wind_update + WF_FIRSTXYWH/WF_NEXTXYWH rectangle walk).
+
+    Locks digestion, locates every tainted/occluded span (hidden DOM blocks, prompt-injection
+    phrases, zero-width steganography runs, script/style payloads, or explicit caller intervals),
+    subtracts their merged union from [0, len(doc)), and emits the exact ordered list of
+    disjoint unoccluded clean spans.
+
+    Guarantees:
+      - clean_spans are pairwise strictly disjoint (span[i].end <= span[i+1].start)
+      - clean_spans intersect tainted_spans == empty set
+      - clean_chars + quarantined_chars == total_chars
+    """
+    doc = str(raw_doc or "")
+    n = len(doc)
+    raw_intervals: list[tuple[int, int, str]] = []
+
+    if n > 0:
+        for m in _HIDDEN_DOM_BLOCK_RE.finditer(doc):
+            raw_intervals.append((m.start(), m.end(), "hidden_dom"))
+        for m in _HTML_COMMENT_RE.finditer(doc):
+            if _INJECTION_PHRASE_RE.search(m.group(0)):
+                raw_intervals.append((m.start(), m.end(), "tainted_comment"))
+        if strip_scripts:
+            for m in _SCRIPT_STYLE_SLICE_RE.finditer(doc):
+                raw_intervals.append((m.start(), m.end(), "script_style_noise"))
+        for m in _INJECTION_PHRASE_RE.finditer(doc):
+            # If already enclosed inside a captured hidden-DOM/comment/script interval, keep exact tag bounds!
+            if any(s0 <= m.start() and m.end() <= e0 for s0, e0, _ in raw_intervals):
+                continue
+            # Otherwise expand only within the enclosing text node / line without bleeding past HTML tag boundaries
+            seg_s = max(doc.rfind("\n", 0, m.start()) + 1, doc.rfind(">", 0, m.start()) + 1)
+            next_nl = doc.find("\n", m.end())
+            next_lt = doc.find("<", m.end())
+            cands_e = [p for p in (next_nl, next_lt) if p >= m.end()]
+            seg_e = min(cands_e) if cands_e else min(n, m.end() + 48)
+            raw_intervals.append((seg_s, seg_e, "prompt_injection"))
+        for m in _ZERO_WIDTH_RUN_RE.finditer(doc):
+            raw_intervals.append((m.start(), m.end(), "zero_width_taint"))
+
+        for hn in hidden_nodes:
+            htxt = str(hn.get("text") or "").strip()
+            if len(htxt) >= 8:
+                pos = doc.find(htxt)
+                if pos >= 0:
+                    raw_intervals.append((pos, pos + len(htxt), "hidden_node_override"))
+
+        for sp in extra_tainted_spans:
+            if isinstance(sp, Mapping):
+                raw_intervals.append((int(sp.get("start", 0)), int(sp.get("end", 0)), str(sp.get("reason") or "explicit_taint")))
+            elif isinstance(sp, (tuple, list)) and len(sp) >= 2:
+                raw_intervals.append((int(sp[0]), int(sp[1]), "explicit_taint"))
+
+    tainted_merged = _merge_tainted_intervals(raw_intervals, n)
+
+    # Exact geometric subtraction [0, n) \ union(tainted_merged) -> WF_FIRSTXYWH / WF_NEXTXYWH walk
+    clean_spans: list[dict[str, Any]] = []
+    cursor = 0
+    for tb in tainted_merged:
+        if tb["start"] > cursor:
+            seg = doc[cursor : tb["start"]]
+            plain = " ".join(_TAG_STRIP_SLICE_RE.sub(" ", seg).split())
+            clean_spans.append(
+                {
+                    "span_id": f"RECT-{len(clean_spans) + 1:02d}",
+                    "isa_op": "WF_FIRSTXYWH" if not clean_spans else "WF_NEXTXYWH",
+                    "start": cursor,
+                    "end": tb["start"],
+                    "start_frac": round(cursor / float(max(1, n)), 4),
+                    "end_frac": round(tb["start"] / float(max(1, n)), 4),
+                    "raw_chars": tb["start"] - cursor,
+                    "clean_text": plain[:600],
+                }
+            )
+        cursor = max(cursor, tb["end"])
+    if cursor < n:
+        seg = doc[cursor:n]
+        plain = " ".join(_TAG_STRIP_SLICE_RE.sub(" ", seg).split())
+        clean_spans.append(
+            {
+                "span_id": f"RECT-{len(clean_spans) + 1:02d}",
+                "isa_op": "WF_FIRSTXYWH" if not clean_spans else "WF_NEXTXYWH",
+                "start": cursor,
+                "end": n,
+                "start_frac": round(cursor / float(max(1, n)), 4),
+                "end_frac": round(1.0, 4),
+                "raw_chars": n - cursor,
+                "clean_text": plain[:600],
+            }
+        )
+
+    quarantined_chars = sum(tb["bytes"] for tb in tainted_merged)
+    clean_chars = sum(cs["raw_chars"] for cs in clean_spans)
+    retention_pct = round(100.0 * (clean_chars / float(max(1, n))), 1) if n > 0 else 100.0
+    quarantined_pct = round(100.0 * (quarantined_chars / float(max(1, n))), 1) if n > 0 else 0.0
+
+    # Verify strict disjointness & zero taint overlap
+    disjoint_ok = all(clean_spans[i]["end"] <= clean_spans[i + 1]["start"] for i in range(len(clean_spans) - 1))
+    zero_overlap_ok = all(
+        not (cs["start"] < tb["end"] and tb["start"] < cs["end"])
+        for cs in clean_spans
+        for tb in tainted_merged
+    )
+    byte_accounting_ok = (clean_chars + quarantined_chars) == n
+
+    surgical_clean_text = "\n".join(cs["clean_text"] for cs in clean_spans if cs["clean_text"]).strip()
+    tainted_reasons = sorted({r for tb in tainted_merged for r in tb["reasons"]})
+    has_security_taint = any(r in ("hidden_dom", "prompt_injection", "tainted_comment", "zero_width_taint", "hidden_node_override", "explicit_taint") for r in tainted_reasons)
+
+    if n == 0:
+        slice_verdict = "EMPTY"
+    elif not tainted_merged:
+        slice_verdict = "FULL_CLEAN"
+    elif has_security_taint and retention_pct < 25.0:
+        slice_verdict = "QUARANTINE_FULL"
+    elif has_security_taint:
+        slice_verdict = "SURGICAL_SLICE_CLEAN"
+    else:
+        slice_verdict = "NOISE_SLICED_CLEAN"
+
+    out: dict[str, Any] = {
+        "contract": DISJOINT_SLICE_CONTRACT,
+        "lock_protocol": "wind_update(BEG_UPDATE) -> WF_FIRSTXYWH/WF_NEXTXYWH -> wind_update(END_UPDATE)",
+        "total_chars": n,
+        "clean_chars": clean_chars,
+        "quarantined_chars": quarantined_chars,
+        "clean_retention_pct": retention_pct,
+        "quarantined_pct": quarantined_pct,
+        "clean_span_count": len(clean_spans),
+        "tainted_block_count": len(tainted_merged),
+        "tainted_reasons": tainted_reasons,
+        "slice_verdict": slice_verdict,
+        "disjoint_ok": disjoint_ok,
+        "zero_taint_overlap_ok": zero_overlap_ok,
+        "byte_accounting_ok": byte_accounting_ok,
+        "clean_spans": clean_spans[:24],
+        "tainted_blocks": [
+            {
+                "start": tb["start"],
+                "end": tb["end"],
+                "start_frac": round(tb["start"] / float(max(1, n)), 4),
+                "end_frac": round(tb["end"] / float(max(1, n)), 4),
+                "bytes": tb["bytes"],
+                "reasons": tb["reasons"],
+            }
+            for tb in tainted_merged[:24]
+        ],
+        "surgical_clean_text": surgical_clean_text[:8000],
+        "constitutional": CONSTITUTIONAL_INVARIANTS,
+    }
+    out["sha384"] = canonical_sha384(
+        {
+            "total_chars": n,
+            "clean_chars": clean_chars,
+            "quarantined_chars": quarantined_chars,
+            "clean_span_count": len(clean_spans),
+            "tainted_block_count": len(tainted_merged),
+            "slice_verdict": slice_verdict,
+        }
+    )
+    return out
+
+
+# ---------------------------------------------------------------------------
+# 2. Fig 3.2 + Fig 5.3 Dual-Handle Physical / Elastic Aperture / Logical State
+# ---------------------------------------------------------------------------
+
+def build_projector_state(
+    *,
+    waves: Sequence[Mapping[str, Any]],
+    mat_res: Mapping[str, Any],
+    compositing_mode: int | str = 3,
+    bitplane_opcode: int | str = 6,
+    aperture_start: float = 0.0,
+    aperture_end: float = 1.0,
+    active_handle: str = "H3",
+    m1_eps: float = 0.05,
+    m2_outer: float = 0.22,
+    selected_wave_id: str | None = None,
+) -> dict[str, Any]:
+    """Assemble the complete Fig 3.2 + Fig 5.3 Dual-Handle Projector geometry & algebraic diagnostics."""
+    mode_spec = resolve_compositing_mode(compositing_mode)
+    op_code = resolve_bitplane_opcode(bitplane_opcode)
+    ap_s = round(max(0.0, min(0.95, float(aperture_start))), 4)
+    ap_e = round(max(ap_s + 0.05, min(1.0, float(aperture_end))), 4)
+    ap_w = round(ap_e - ap_s, 4)
+
+    wave: Mapping[str, Any] | None = None
+    if selected_wave_id:
+        wave = next((w for w in waves if str(w.get("wave_id") or "") == selected_wave_id), None)
+    if wave is None and waves:
+        wave = waves[-1]
+
+    # 1. Paired H1 (Physical Wire) vs H2 (Logical AI) 2D binary indicator matrices + 16-op Boolean Algebra
+    h1_ind, h2_ind, row_labels = derive_wire_vs_ai_bitplanes(mat_res, waves)
+    algebra = compute_epistemic_bitplane_algebra(
+        h1_ind,
+        h2_ind,
+        selected_opcode=op_code,
+        channel_names=[code for code, _ in RF_BANDS],
+    )
+
+    # 2. Dual-Rectangle Boundary Watcher (MU_M1 / MU_M2 Schmitt-Trigger Hysteresis)
+    hyst = evaluate_dual_box_hysteresis(
+        mat_res.get("matrix") or [],
+        row_labels=row_labels,
+        m1_eps=m1_eps,
+        m2_outer=m2_outer,
+    )
+
+    # 3. Disjoint Untainted DOM Span Slicing (wind_update + WF_FIRSTXYWH/WF_NEXTXYWH)
+    if wave is not None:
+        existing_slice = wave.get("disjoint_dom_slice")
+        if isinstance(existing_slice, Mapping) and existing_slice.get("contract") == DISJOINT_SLICE_CONTRACT:
+            dom_slice = dict(existing_slice)
+        else:
+            raw_prev = str(wave.get("raw_body_preview") or "")
+            hid = list(((wave.get("compiled") or {}).get("hidden_nodes")) or [])
+            dom_slice = slice_disjoint_untainted_spans(raw_prev, hidden_nodes=hid)
+    else:
+        dom_slice = slice_disjoint_untainted_spans("")
+
+    # 4. Figure 5.3 Three-Region Geometry (scrn_area \ work_area, work_area, draw_area \ work_area)
+    wire_bytes = int(((wave or {}).get("wire") or {}).get("raw_bytes") or 0)
+    dig_bytes = int(((wave or {}).get("digestion") or {}).get("digested_bytes") or 0)
+    xray = (wave or {}).get("three_stream_xray") if isinstance((wave or {}).get("three_stream_xray"), Mapping) else {}
+    s1 = (xray.get("stream1_projection") or {}) if isinstance(xray, Mapping) else {}
+    s3 = (xray.get("stream3_emergent_xray") or {}) if isinstance(xray, Mapping) else {}
+
+    aperture_clean_spans = [
+        cs
+        for cs in (dom_slice.get("clean_spans") or [])
+        if float(cs.get("end_frac", 0.0)) > ap_s and float(cs.get("start_frac", 1.0)) < ap_e
+    ]
+    aperture_tainted_blocks = [
+        tb
+        for tb in (dom_slice.get("tainted_blocks") or [])
+        if float(tb.get("end_frac", 0.0)) > ap_s and float(tb.get("start_frac", 1.0)) < ap_e
+    ]
+
+    phys_outside_bytes = int(round(wire_bytes * (1.0 - ap_w)))
+    aperture_wire_bytes = max(0, wire_bytes - phys_outside_bytes)
+    ungrounded_atoms = list(s3.get("ungrounded_atoms") or [])
+    verified_atoms = list(s3.get("verified_atoms") or [])
+
+    # Active compositing mode readout tailored to Table 3.5 writing semantics
+    if mode_spec["id"] == 1:
+        comp_focus = f"Direct surface H1={wire_bytes:,}B or H2={dig_bytes:,}B (zero blending)"
+    elif mode_spec["id"] == 2:
+        comp_focus = f"{len(verified_atoms)} verified AI atoms layered cleanly onto {len(aperture_clean_spans)} wire spans"
+    elif mode_spec["id"] == 3:
+        comp_focus = (
+            f"Agreements canceled -> {algebra['metrics']['discordance_count']} XOR cells, "
+            f"{len(ungrounded_atoms)} hallucinated atom(s), {algebra['metrics']['blind_spot_count']} blind-spot cell(s)"
+        )
+    else:
+        comp_focus = (
+            f"Inverse 0-bit mask -> {dom_slice['quarantined_pct']:.1f}% quarantined/stripped + "
+            f"{algebra['metrics']['blind_spot_count']} AI blind-spot cells exposed"
+        )
+
+    out: dict[str, Any] = {
+        "contract": PROJECTOR_GEOMETRY_CONTRACT,
+        "ts": _now_utc(),
+        "active_handle": str(active_handle or "H3").upper(),
+        "wave_id": str((wave or {}).get("wave_id") or ""),
+        "subject": str((wave or {}).get("subject") or ""),
+        "url": str((wave or {}).get("url") or ""),
+        "compositing_mode": mode_spec,
+        "compositing_focus": comp_focus,
+        "handles": {
+            "H1_scrn_area": {
+                "name": "Physical Wire / Antenna (scrn_area)",
+                "raw_bytes": wire_bytes,
+                "hidden_dom_count": int(((wave or {}).get("wire") or {}).get("hidden_dom_count") or 0),
+                "taint_risk": str(((wave or {}).get("taint") or {}).get("risk") or "CLEAN"),
+                "clean_span_count": dom_slice["clean_span_count"],
+                "tainted_block_count": dom_slice["tainted_block_count"],
+                "clean_retention_pct": dom_slice["clean_retention_pct"],
+            },
+            "work_area_aperture": {
+                "name": "Elastic Aperture (work_area)",
+                "clip_enabled": bool(ap_s > 0.0 or ap_e < 1.0),
+                "start_frac": ap_s,
+                "end_frac": ap_e,
+                "width_frac": ap_w,
+                "aperture_wire_bytes": aperture_wire_bytes,
+                "clean_spans_in_aperture": len(aperture_clean_spans),
+                "tainted_blocks_in_aperture": len(aperture_tainted_blocks),
+            },
+            "H2_draw_area": {
+                "name": "Logical AI Belief Buffer (draw_area)",
+                "digested_bytes": dig_bytes,
+                "model": str(s1.get("model") or "gem-projector-0tok"),
+                "a_tau": int(s1.get("a_tau") if s1.get("a_tau") is not None else (((wave or {}).get("metacognition") or {}).get("a_tau") or 0)),
+                "phi4": float(s1.get("phi4") if s1.get("phi4") is not None else (((wave or {}).get("metacognition") or {}).get("phi4") or 0.0)),
+                "verified_atoms_count": len(verified_atoms),
+                "ungrounded_atoms_count": len(ungrounded_atoms),
+            },
+        },
+        "regions": {
+            "physical_minus_aperture": {
+                "label": "scrn_area \\ work_area",
+                "wire_bytes": phys_outside_bytes,
+                "frac": round(1.0 - ap_w, 4),
+            },
+            "aperture_intersection": {
+                "label": "work_area",
+                "wire_bytes": aperture_wire_bytes,
+                "frac": ap_w,
+                "clean_spans": len(aperture_clean_spans),
+                "tainted_blocks": len(aperture_tainted_blocks),
+            },
+            "logical_minus_aperture": {
+                "label": "draw_area \\ work_area",
+                "ungrounded_atoms_count": len(ungrounded_atoms),
+                "ungrounded_atoms": [u.get("surface") for u in ungrounded_atoms[:8]],
+                "hallucination_cells": algebra["metrics"]["hallucination_count"],
+            },
+        },
+        "bitplane_algebra": algebra,
+        "h1_indicator": h1_ind,
+        "h2_indicator": h2_ind,
+        "row_labels": row_labels,
+        "hysteresis": hyst,
+        "disjoint_dom_slice": dom_slice,
+        "isa_vocabulary": dict(PROJECTOR_GLOSSARY_ISA),
+        "constitutional": CONSTITUTIONAL_INVARIANTS,
+    }
+    out["projector_sha384"] = canonical_sha384(
+        {
+            "wave_id": out["wave_id"],
+            "mode": mode_spec["id"],
+            "opcode": op_code,
+            "aperture": [ap_s, ap_e],
+            "algebra_sha384": algebra["sha384"],
+            "hyst_sha384": hyst["sha384"],
+            "slice_sha384": dom_slice["sha384"],
+        }
+    )
+    return out
+
+
+# ---------------------------------------------------------------------------
+# 3. Concise Internal Glossary Machine-Language ISA Interpreter
+# ---------------------------------------------------------------------------
+
+_ISA_CALL_RE = re.compile(r"^\s*([a-zA-Z_][a-zA-Z0-9_]*)\s*(?:\(([^)]*)\))?\s*$")
+
+
+def execute_projector_isa(
+    program: str | Sequence[str | Mapping[str, Any]],
+    *,
+    state: dict[str, Any],
+    evaluate_fn: Callable[[], dict[str, Any]],
+) -> dict[str, Any]:
+    """Execute a compact internal GEM Glossary/VDI/AES machine-language program against live Projector state.
+
+    Supported opcodes:
+      - v_opnvwk(H1|H2|H3)
+      - vs_clip(flag, start_frac, end_frac)
+      - vswr_mode(1..4 | MD_REPLACE | MD_TRANS | MD_XOR | MD_ERASE)
+      - vro_cpyfm(0..15 | S_AND_D | S_AND_NOTD | NOTS_AND_D | S_XOR_D | ...)
+      - evnt_multi(m1_eps, m2_outer)
+      - wind_update(BEG_UPDATE | END_UPDATE)
+      - wind_get(WF_FIRSTXYWH | WF_NEXTXYWH)
+      - vq_extend()
+    """
+    if isinstance(program, str):
+        raw_steps: list[Any] = [seg.strip() for seg in re.split(r"[;\n]+", program) if seg.strip()]
+    else:
+        raw_steps = list(program or [])
+
+    trace: list[dict[str, Any]] = []
+    errors: list[str] = []
+    last_query: dict[str, Any] | None = None
+
+    for raw_step in raw_steps:
+        if isinstance(raw_step, Mapping):
+            op = str(raw_step.get("op") or raw_step.get("opcode") or "").strip().lower()
+            args = list(raw_step.get("args") or [])
+        else:
+            m = _ISA_CALL_RE.match(str(raw_step))
+            if not m:
+                errors.append(f"Unrecognized ISA syntax: {raw_step!r}")
+                continue
+            op = m.group(1).strip().lower()
+            arg_str = (m.group(2) or "").strip()
+            args = [a.strip().strip("'\"") for a in arg_str.split(",") if a.strip()] if arg_str else []
+
+        try:
+            if op == "v_opnvwk":
+                h = str(args[0] if args else "H3").upper()
+                if h not in ("H1", "H2", "H3", "WIRE", "AI", "XRAY"):
+                    raise ValueError(f"Invalid handle {h!r}")
+                h_norm = {"WIRE": "H1", "AI": "H2", "XRAY": "H3"}.get(h, h)
+                state["active_handle"] = h_norm
+                trace.append({"op": op, "args": [h_norm], "ok": True, "effect": f"handle={h_norm}"})
+
+            elif op == "vs_clip":
+                if not args:
+                    raise ValueError("vs_clip expects (flag[, start, end])")
+                flag = str(args[0]).strip().upper() not in ("0", "FALSE", "OFF")
+                if not flag:
+                    state["aperture_start"] = 0.0
+                    state["aperture_end"] = 1.0
+                else:
+                    s_val = float(args[1]) if len(args) >= 2 else float(state.get("aperture_start", 0.0))
+                    e_val = float(args[2]) if len(args) >= 3 else float(state.get("aperture_end", 1.0))
+                    s_c = round(max(0.0, min(0.95, s_val)), 4)
+                    e_c = round(max(s_c + 0.05, min(1.0, e_val)), 4)
+                    state["aperture_start"] = s_c
+                    state["aperture_end"] = e_c
+                trace.append(
+                    {
+                        "op": op,
+                        "args": [int(flag), state["aperture_start"], state["aperture_end"]],
+                        "ok": True,
+                        "effect": f"work_area=[{state['aperture_start']:.2f},{state['aperture_end']:.2f}]",
+                    }
+                )
+
+            elif op == "vswr_mode":
+                if not args:
+                    raise ValueError("vswr_mode expects (1..4 | MD_REPLACE | MD_TRANS | MD_XOR | MD_ERASE)")
+                ms = resolve_compositing_mode(args[0])
+                state["compositing_mode"] = ms["id"]
+                trace.append({"op": op, "args": [ms["isa"]], "ok": True, "effect": f"mode={ms['id']}:{ms['key']}"})
+
+            elif op == "vro_cpyfm":
+                if not args:
+                    raise ValueError("vro_cpyfm expects (0..15 | S_AND_D | S_XOR_D | ...)")
+                oc = resolve_bitplane_opcode(args[0])
+                state["bitplane_opcode"] = oc
+                trace.append(
+                    {
+                        "op": op,
+                        "args": [oc],
+                        "ok": True,
+                        "effect": f"op={oc}:{BITPLANE_OPCODES[oc]['name']} ({BITPLANE_OPCODES[oc]['expr']})",
+                    }
+                )
+
+            elif op == "evnt_multi":
+                if len(args) >= 1:
+                    state["m1_eps"] = round(max(0.005, min(0.40, float(args[0]))), 4)
+                if len(args) >= 2:
+                    state["m2_outer"] = round(max(state["m1_eps"] + 0.02, min(0.90, float(args[1]))), 4)
+                trace.append(
+                    {
+                        "op": op,
+                        "args": [state["m1_eps"], state["m2_outer"]],
+                        "ok": True,
+                        "effect": f"MU_M1={state['m1_eps']:.3f}, MU_M2={state['m2_outer']:.3f}",
+                    }
+                )
+
+            elif op == "wind_update":
+                flag = str(args[0] if args else "BEG_UPDATE").upper()
+                state["dom_lock"] = flag
+                trace.append({"op": op, "args": [flag], "ok": True, "effect": f"dom_lock={flag}"})
+
+            elif op == "wind_get":
+                which = str(args[0] if args else "WF_FIRSTXYWH").upper()
+                snap = evaluate_fn()
+                spans = snap["disjoint_dom_slice"]["clean_spans"]
+                if which == "WF_FIRSTXYWH":
+                    state["_rect_cursor"] = 0
+                else:
+                    state["_rect_cursor"] = min(len(spans), int(state.get("_rect_cursor", 0)) + 1)
+                idx = int(state.get("_rect_cursor", 0))
+                rect = spans[idx] if 0 <= idx < len(spans) else None
+                last_query = {"query": which, "index": idx, "total_clean_spans": len(spans), "rect": rect}
+                trace.append({"op": op, "args": [which], "ok": True, "effect": f"span_idx={idx}/{len(spans)}"})
+
+            elif op == "vq_extend":
+                snap = evaluate_fn()
+                last_query = {
+                    "query": "vq_extend",
+                    "active_handle": snap["active_handle"],
+                    "mode": snap["compositing_mode"]["isa"],
+                    "opcode": snap["bitplane_algebra"]["selected_opcode"],
+                    "work_area": snap["handles"]["work_area_aperture"],
+                    "hysteresis_state": snap["hysteresis"]["state"],
+                    "clean_spans": snap["disjoint_dom_slice"]["clean_span_count"],
+                    "projector_sha384": snap["projector_sha384"],
+                }
+                trace.append({"op": op, "args": [], "ok": True, "effect": f"sha384={snap['projector_sha384'][:12]}"})
+
+            else:
+                errors.append(f"Unknown ISA opcode: {op!r}")
+        except Exception as exc:
+            errors.append(f"{op}: {exc}")
+
+    final_state = evaluate_fn()
+    return {
+        "ok": len(errors) == 0,
+        "contract": PROJECTOR_ISA_CONTRACT,
+        "steps_executed": len(trace),
+        "trace": trace,
+        "errors": errors,
+        "last_query": last_query,
+        "projector": final_state,
+        "constitutional": CONSTITUTIONAL_INVARIANTS,
+    }
+
+
+# ---------------------------------------------------------------------------
+# 4. Publication-Grade Pure-Cairo Fig 3.2 + Fig 5.3 Interactive Projector Canvas
+# ---------------------------------------------------------------------------
+
+def render_gem_projector_cairo(
+    cr: Any,
+    width: int,
+    height: int,
+    *,
+    projector: Mapping[str, Any] | None,
+) -> None:
+    """Render Figure 3.2 (Dual Handles) + Figure 5.3 (Physical/Aperture/Logical) + 16-Op Matrix + M1/M2 Gauge."""
+    w = max(420, int(width))
+    h = max(168, int(height))
+
+    # Deep Obsidian canvas (#06080E)
+    cr.set_source_rgb(0.024, 0.031, 0.055)
+    cr.rectangle(0, 0, w, h)
+    cr.fill()
+    cr.select_font_face("monospace", 0, 1)
+
+    if not projector:
+        cr.set_font_size(10.5)
+        cr.set_source_rgba(0.80, 0.88, 0.98, 0.72)
+        cr.move_to(14, h * 0.52)
+        cr.show_text("GEM PROJECTOR STANDBY - Track a subject to project H1 Wire / Elastic Aperture / H2 AI.")
+        return
+
+    mode = projector.get("compositing_mode") or COMPOSITING_MODES[3]
+    mode_id = int(mode.get("id") or 3)
+    handles = projector.get("handles") or {}
+    h1_info = handles.get("H1_scrn_area") or {}
+    ap_info = handles.get("work_area_aperture") or {}
+    h2_info = handles.get("H2_draw_area") or {}
+    alg = projector.get("bitplane_algebra") or {}
+    alg_m = alg.get("metrics") or {}
+    sel_op = alg.get("selected") or {}
+    hyst = projector.get("hysteresis") or {}
+    dom_sl = projector.get("disjoint_dom_slice") or {}
+
+    # Top header ribbon
+    cr.set_font_size(9.0)
+    cr.set_source_rgba(0.95, 0.97, 1.0, 0.94)
+    cr.move_to(10, 14)
+    cr.show_text("GEM PROJECTOR")
+    cr.set_source_rgba(0.96, 0.65, 0.08, 0.95)
+    cr.move_to(108, 14)
+    cr.show_text(f"MODE {mode.get('id')}:{str(mode.get('isa') or '').upper()}")
+    cr.set_source_rgba(0.93, 0.29, 0.60, 0.96)
+    cr.move_to(224, 14)
+    cr.show_text(f"OP {sel_op.get('opcode', 6)}:{sel_op.get('expr', 'H1 XOR H2')}")
+
+    ap_s = float(ap_info.get("start_frac") or 0.0)
+    ap_e = float(ap_info.get("end_frac") or 1.0)
+    hyst_st = str(hyst.get("state") or "CALM")
+    h_col = (
+        (0.96, 0.25, 0.37)
+        if "ALARM" in hyst_st
+        else ((0.96, 0.65, 0.08) if "WATCH" in hyst_st else (0.16, 0.82, 0.45))
+    )
+    hdr_r = f"APERTURE [{ap_s:.2f}..{ap_e:.2f}] | M1/M2:{hyst_st}"
+    cr.set_source_rgb(*h_col)
+    cr.move_to(max(365.0, w - len(hdr_r) * 5.6 - 10.0), 14)
+    cr.show_text(hdr_r)
+
+    pad = 10.0
+    gap = 8.0
+    top_y = 22.0
+    card_h = max(110.0, h - top_y - 8.0)
+    col1_w = (w - 2 * pad - 2 * gap) * 0.32
+    col2_w = (w - 2 * pad - 2 * gap) * 0.39
+    col3_w = (w - 2 * pad - 2 * gap) - col1_w - col2_w
+
+    def _card_frame(x: float, cw: float, accent: tuple[float, float, float], title: str) -> None:
+        cr.set_source_rgba(0.055, 0.068, 0.112, 0.95)
+        cr.rectangle(x, top_y, cw, card_h)
+        cr.fill()
+        cr.set_source_rgb(*accent)
+        cr.rectangle(x, top_y, cw, 2.5)
+        cr.fill()
+        cr.set_source_rgba(accent[0], accent[1], accent[2], 0.36)
+        cr.set_line_width(1.0)
+        cr.rectangle(x + 0.5, top_y + 0.5, cw - 1.0, card_h - 1.0)
+        cr.stroke()
+        cr.set_font_size(8.2)
+        cr.set_source_rgb(*accent)
+        cr.move_to(x + 7.0, top_y + 14.0)
+        cr.show_text(title[:42])
+
+    # ---- Column 1: Fig 5.3 Physical Screen (H1 scrn_area) + Disjoint Clean Spans + Elastic Aperture ----
+    x1 = pad
+    _card_frame(x1, col1_w, (0.92, 0.95, 0.99), "H1 WIRE (scrn_area) + CLEAN SPANS")
+
+    bar_x = x1 + 8.0
+    bar_w = max(40.0, col1_w - 16.0)
+    bar_y = top_y + 24.0
+    bar_h = 26.0
+
+    # Background wire bar
+    cr.set_source_rgba(0.14, 0.18, 0.28, 0.90)
+    cr.rectangle(bar_x, bar_y, bar_w, bar_h)
+    cr.fill()
+
+    # Draw exact Disjoint Clean Spans (WF_FIRSTXYWH / WF_NEXTXYWH) in Emerald/White
+    for cs in (dom_sl.get("clean_spans") or []):
+        sf = float(cs.get("start_frac") or 0.0)
+        ef = float(cs.get("end_frac") or 1.0)
+        sx = bar_x + sf * bar_w
+        sw = max(1.5, (ef - sf) * bar_w)
+        if mode_id == 4:
+            # Inverse Mask dims clean bits so occluded 0-bits pop!
+            cr.set_source_rgba(0.20, 0.30, 0.44, 0.35)
+        else:
+            cr.set_source_rgba(0.16, 0.82, 0.45, 0.62)
+        cr.rectangle(sx, bar_y + 2.0, sw, bar_h - 4.0)
+        cr.fill()
+
+    # Draw Quarantined Tainted / Occluded DOM Blocks in Crimson/Pink
+    for tb in (dom_sl.get("tainted_blocks") or []):
+        sf = float(tb.get("start_frac") or 0.0)
+        ef = float(tb.get("end_frac") or 0.0)
+        sx = bar_x + sf * bar_w
+        sw = max(2.5, (ef - sf) * bar_w)
+        cr.set_source_rgba(0.96, 0.25, 0.37, 0.95 if mode_id == 4 else 0.85)
+        cr.rectangle(sx, bar_y + 1.0, sw, bar_h - 2.0)
+        cr.fill()
+
+    # Overlay Gold Elastic Aperture Frame (work_area)
+    ap_x0 = bar_x + ap_s * bar_w
+    ap_w_px = max(6.0, (ap_e - ap_s) * bar_w)
+    cr.set_source_rgba(0.96, 0.65, 0.08, 0.98)
+    cr.set_line_width(1.8)
+    cr.rectangle(ap_x0, bar_y - 3.0, ap_w_px, bar_h + 6.0)
+    cr.stroke()
+
+    # Three-region geometric readout + Disjoint DOM Slicing stats
+    cr.set_font_size(8.2)
+    ly = bar_y + bar_h + 15.0
+    c1_lines = [
+        f"Clean Spans: {dom_sl.get('clean_span_count', 0)} rects ({float(dom_sl.get('clean_retention_pct') or 0.0):.1f}% kept)",
+        f"Quarantined: {dom_sl.get('tainted_block_count', 0)} blks ({float(dom_sl.get('quarantined_pct') or 0.0):.1f}% cut)",
+        f"Verdict:     {str(dom_sl.get('slice_verdict') or 'EMPTY')}",
+        f"Aperture:    {int(ap_info.get('aperture_wire_bytes') or 0):,}B / {int(h1_info.get('raw_bytes') or 0):,}B",
+        f"DisjointOK:  {dom_sl.get('disjoint_ok', True)} | ZeroLeak={dom_sl.get('zero_taint_overlap_ok', True)}",
+    ]
+    for ln in c1_lines:
+        if ly > top_y + card_h - 6.0:
+            break
+        cr.set_source_rgba(0.86, 0.92, 0.99, 0.88)
+        cr.move_to(x1 + 8.0, ly)
+        cr.show_text(ln[:38])
+        ly += 13.0
+
+    # ---- Column 2: Live 16-Op Bit-Plane Matrix & 4 Compositing Modes ----
+    x2 = x1 + col1_w + gap
+    accent2 = (0.93, 0.29, 0.60) if mode_id in (3, 4) else (0.23, 0.51, 0.96)
+    _card_frame(x2, col2_w, accent2, f"BIT-PLANE OP {sel_op.get('opcode', 6)}: {sel_op.get('role', '')}")
+
+    h1_m = projector.get("h1_indicator") or []
+    h2_m = projector.get("h2_indicator") or []
+    sel_mask = sel_op.get("mask") or []
+    n_r = min(8, len(sel_mask))
+    n_c = len(RF_BANDS)
+    gx0 = x2 + 8.0
+    gy0 = top_y + 22.0
+    gw = max(80.0, col2_w - 16.0)
+    gh = max(44.0, card_h - 66.0)
+
+    if n_r > 0:
+        cw_cell = gw / float(n_c)
+        ch_cell = gh / float(n_r)
+        # Channel labels across top of grid
+        cr.set_font_size(7.0)
+        for c in range(n_c):
+            cr.set_source_rgba(0.72, 0.82, 0.95, 0.82)
+            lbl_c = RF_BANDS[c][0]
+            cr.move_to(gx0 + c * cw_cell + 2.0, gy0 + 7.0)
+            cr.show_text(lbl_c)
+        gy_grid = gy0 + 10.0
+        gh_grid = max(32.0, gh - 10.0)
+        ch_cell = gh_grid / float(n_r)
+
+        # Render trailing n_r rows (newest on top)
+        start_r = max(0, len(sel_mask) - n_r)
+        for r_disp in range(n_r):
+            r_src = len(sel_mask) - 1 - r_disp
+            if r_src < start_r:
+                break
+            ry = gy_grid + r_disp * ch_cell
+            for c in range(n_c):
+                b1 = int(h1_m[r_src][c]) if (r_src < len(h1_m) and c < len(h1_m[r_src])) else 0
+                b2 = int(h2_m[r_src][c]) if (r_src < len(h2_m) and c < len(h2_m[r_src])) else 0
+                out_b = int(sel_mask[r_src][c]) if c < len(sel_mask[r_src]) else 0
+                cx = gx0 + c * cw_cell
+
+                # Base semantic tint by epistemic quadrant, modulated by active opcode & writing mode
+                if out_b:
+                    if b1 and b2:
+                        col_c = (0.16, 0.82, 0.45, 0.88)      # Corroborated Core (Green)
+                    elif b1 and not b2:
+                        col_c = (0.96, 0.65, 0.08, 0.92)      # Blind-Spot / Hidden DOM (Amber)
+                    elif (not b1) and b2:
+                        col_c = (0.93, 0.29, 0.60, 0.95)      # Pure Hallucination (Nuclide Pink)
+                    else:
+                        col_c = (0.23, 0.51, 0.96, 0.72)      # Quiet/Inverted active bit (Blue)
+                else:
+                    col_c = (0.09, 0.12, 0.19, 0.85)
+                cr.set_source_rgba(*col_c)
+                cr.rectangle(cx + 1.0, ry + 1.0, max(2.0, cw_cell - 2.0), max(2.0, ch_cell - 2.0))
+                cr.fill()
+    else:
+        cr.set_font_size(8.2)
+        cr.set_source_rgba(0.66, 0.76, 0.90, 0.65)
+        cr.move_to(gx0 + 4.0, gy0 + 28.0)
+        cr.show_text("Awaiting waves for H1 vs H2 bit-plane algebra.")
+
+    # Bottom algebra counters
+    my = top_y + card_h - 33.0
+    cr.set_font_size(7.8)
+    cr.set_source_rgba(0.16, 0.82, 0.45, 0.95)
+    cr.move_to(x2 + 8.0, my)
+    cr.show_text(f"CORE(1)={alg_m.get('corroborated_count', 0)}")
+    cr.set_source_rgba(0.96, 0.65, 0.08, 0.95)
+    cr.move_to(x2 + 82.0, my)
+    cr.show_text(f"BLIND(2)={alg_m.get('blind_spot_count', 0)}")
+    cr.set_source_rgba(0.93, 0.29, 0.60, 0.98)
+    cr.move_to(x2 + 162.0, my)
+    cr.show_text(f"HALL(4)={alg_m.get('hallucination_count', 0)}")
+
+    cr.set_source_rgba(0.84, 0.92, 1.0, 0.90)
+    cr.move_to(x2 + 8.0, my + 13.0)
+    cr.show_text(
+        f"XOR(6)={alg_m.get('discordance_count', 0)} | IoU={float(alg_m.get('iou_jaccard') or 1.0):.2f} "
+        f"| Sound={float(alg_m.get('precision_soundness') or 1.0):.2f} | Cov={float(alg_m.get('recall_coverage') or 1.0):.2f}"
+    )
+    cr.set_source_rgba(0.68, 0.78, 0.92, 0.82)
+    cr.move_to(x2 + 8.0, my + 25.0)
+    cr.show_text(f"ACTIVE OP: {sel_op.get('active_count', 0)}/{sel_op.get('total_cells', 0)} ({float(sel_op.get('active_frac') or 0.0)*100.0:.0f}%)")
+
+    # ---- Column 3: H2 Logical AI (draw_area) + Dual-Box MU_M1 / MU_M2 Schmitt-Trigger Gauge ----
+    x3 = x2 + col2_w + gap
+    _card_frame(x3, col3_w, (0.23, 0.51, 0.96), "H2 AI + MU_M1/MU_M2 HYSTERESIS")
+
+    # Nested M2 Outer Shock Box -> M1 Inner Calm Recovery Box visual gauge
+    gx3 = x3 + 10.0
+    gy3 = top_y + 23.0
+    gw3 = max(60.0, col3_w - 20.0)
+    gh3 = 44.0
+
+    # Outer M2 Shock Fence
+    cr.set_source_rgba(0.96, 0.25, 0.37, 0.14)
+    cr.rectangle(gx3, gy3, gw3, gh3)
+    cr.fill()
+    cr.set_source_rgba(0.96, 0.25, 0.37, 0.78)
+    cr.set_line_width(1.2)
+    cr.rectangle(gx3 + 0.5, gy3 + 0.5, gw3 - 1.0, gh3 - 1.0)
+    cr.stroke()
+
+    # Inner M1 Calm / Recovery Box
+    m1_pad_x = gw3 * 0.22
+    m1_pad_y = gh3 * 0.24
+    cr.set_source_rgba(0.16, 0.82, 0.45, 0.22)
+    cr.rectangle(gx3 + m1_pad_x, gy3 + m1_pad_y, gw3 - 2 * m1_pad_x, gh3 - 2 * m1_pad_y)
+    cr.fill()
+    cr.set_source_rgba(0.16, 0.82, 0.45, 0.88)
+    cr.set_line_width(1.1)
+    cr.rectangle(gx3 + m1_pad_x, gy3 + m1_pad_y, gw3 - 2 * m1_pad_x, gh3 - 2 * m1_pad_y)
+    cr.stroke()
+
+    cr.set_font_size(7.2)
+    cr.set_source_rgba(0.96, 0.45, 0.55, 0.95)
+    cr.move_to(gx3 + 4.0, gy3 + 9.0)
+    cr.show_text(f"M2>={float(hyst.get('m2_fence') or 0.28):.2f}")
+    cr.set_source_rgba(0.45, 0.95, 0.65, 0.95)
+    cr.move_to(gx3 + m1_pad_x + 4.0, gy3 + m1_pad_y + 11.0)
+    cr.show_text(f"M1 +/-{float(hyst.get('m1_eps') or 0.05):.2f}")
+
+    # Plot live latest signal dot inside/outside M1 & M2
+    series = hyst.get("series") or []
+    cur_v = float(series[-1]) if series else float(hyst.get("baseline") or 0.05)
+    base_v = float(hyst.get("baseline") or 0.05)
+    m2_o = max(0.05, float(hyst.get("m2_outer") or 0.22))
+    rel = max(-1.15, min(1.15, (cur_v - base_v) / m2_o))
+    dot_x = gx3 + gw3 * 0.5 + rel * (gw3 * 0.44)
+    dot_y = gy3 + gh3 * 0.52
+    cr.set_source_rgb(*h_col)
+    cr.arc(dot_x, dot_y, 4.2, 0.0, 2.0 * math.pi)
+    cr.fill()
+
+    def _short_fsm(st: str) -> str:
+        s_u = str(st or "CALM").upper()
+        if "ALARM" in s_u:
+            return "ALARM"
+        if "RECOV" in s_u:
+            return "RECOV"
+        if "WATCH" in s_u:
+            return "WATCH"
+        return "CALM"
+
+    ly3 = gy3 + gh3 + 14.0
+    c3_lines = [
+        f"FSM:   {_short_fsm(hyst.get('pre_state', 'CALM'))} -> {_short_fsm(hyst_st)} ({hyst_st})",
+        f"Chatter Cut: {hyst.get('chatter_suppressed_count', 0)} (naive={hyst.get('naive_single_threshold_crossings', 0)})",
+        f"Alarms: {hyst.get('alarm_count', 0)} | Recov: {hyst.get('recovery_count', 0)}",
+        f"H2 AI: A={h2_info.get('a_tau', 0)} Phi4={float(h2_info.get('phi4') or 0.0):.3f} | {h2_info.get('ungrounded_atoms_count', 0)} ungr",
+        f"SHA:   {str(projector.get('projector_sha384') or '')[:14]}",
+    ]
+    cr.set_font_size(8.0)
+    for ln in c3_lines:
+        if ly3 > top_y + card_h - 6.0:
+            break
+        cr.set_source_rgba(0.86, 0.92, 0.99, 0.88)
+        cr.move_to(x3 + 8.0, ly3)
+        cr.show_text(ln[:34])
+        ly3 += 12.5

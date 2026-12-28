@@ -52,10 +52,18 @@ from .gem_compass_nav import (
     render_compass_rose_cairo,
 )
 from .gem_projector import (
+    COMPOSITING_MODES,
     PROJECTOR_CONTRACT,
+    PROJECTOR_GEOMETRY_CONTRACT,
+    PROJECTOR_ISA_CONTRACT,
+    build_projector_state,
     compute_emergent_xray,
+    execute_projector_isa,
     project_browser_wave,
+    render_gem_projector_cairo,
     render_three_stream_xray_cairo,
+    resolve_compositing_mode,
+    slice_disjoint_untainted_spans,
 )
 from .gem_wikirace import (
     WIKIRACE_CONTRACT,
@@ -64,10 +72,12 @@ from .gem_wikirace import (
     run_wikirace_comparison,
 )
 from .gem_rf_scope import (
+    BITPLANE_OPCODES,
     AnomalyPolicyManager,
     analyze_anomaly_matrix,
     detect_stream_anomalies,
     render_sdr_spectrum_waterfall_cairo,
+    resolve_bitplane_opcode,
 )
 from .gem_browser_control import (
     LOOPBACK_HOSTS,
@@ -636,6 +646,11 @@ def analyze_wire_digestion(
         }
     )
 
+    disjoint_dom_slice = slice_disjoint_untainted_spans(
+        "" if dropped else raw_str,
+        hidden_nodes=hidden_nodes,
+    )
+
     return {
         "contract": TRACKING_CONTRACT,
         "url": url,
@@ -667,6 +682,7 @@ def analyze_wire_digestion(
             "links_count": len(compiled.get("links") or []),
             "claims_count": len(compiled.get("claims") or []),
         },
+        "disjoint_dom_slice": disjoint_dom_slice,
         "taint": taint,
         "trust": compiled.get("trust") or {},
         "lens": compiled.get("lens") or {},
@@ -1005,6 +1021,17 @@ class GemTrackingEngine:
         self._corroborated_hosts: set[str] = set()
         self.anomaly_policy = AnomalyPolicyManager(global_tau=self.tau)
         self.intercept_queue = TrackingWaveInterceptQueue(hold_enabled=False, on_change=self._notify)
+        self._projector_cfg: dict[str, Any] = {
+            "active_handle": "H3",
+            "compositing_mode": 3,   # Default 3: XOR_DIFF (agreements cancel out; anomalies/hallucinations glow)
+            "bitplane_opcode": 6,    # Default 6: S_XOR_D (Symmetric 2D Discordance Field)
+            "aperture_start": 0.0,
+            "aperture_end": 1.0,
+            "m1_eps": 0.05,
+            "m2_outer": 0.22,
+            "dom_lock": "END_UPDATE",
+            "_rect_cursor": 0,
+        }
 
     def set_on_update(self, cb: Callable[[], None] | None) -> None:
         with self._lock:
@@ -1143,6 +1170,85 @@ class GemTrackingEngine:
             with self._lock:
                 self.tau = float(active.get("global_tau", self.tau))
             self._notify()
+        return res
+
+    def evaluate_projector_state(self, *, selected_wave_id: str | None = None) -> dict[str, Any]:
+        """Evaluate full Fig 3.2 + Fig 5.3 GEM Projector geometry, 16-op bitplanes, M1/M2 hysteresis & clean spans."""
+        mat_res = self.evaluate_anomaly_matrix()
+        with self._lock:
+            waves_snap = list(self.waves)
+            cfg = dict(self._projector_cfg)
+        return build_projector_state(
+            waves=waves_snap,
+            mat_res=mat_res,
+            compositing_mode=cfg["compositing_mode"],
+            bitplane_opcode=cfg["bitplane_opcode"],
+            aperture_start=cfg["aperture_start"],
+            aperture_end=cfg["aperture_end"],
+            active_handle=cfg["active_handle"],
+            m1_eps=cfg["m1_eps"],
+            m2_outer=cfg["m2_outer"],
+            selected_wave_id=selected_wave_id,
+        )
+
+    def set_projector_mode(self, mode: int | str, *, sync_opcode: bool = True) -> dict[str, Any]:
+        ms = resolve_compositing_mode(mode)
+        with self._lock:
+            self._projector_cfg["compositing_mode"] = ms["id"]
+            if sync_opcode:
+                self._projector_cfg["bitplane_opcode"] = int(ms["default_opcode"])
+        self._notify()
+        return self.evaluate_projector_state()
+
+    def set_projector_opcode(self, opcode: int | str) -> dict[str, Any]:
+        oc = resolve_bitplane_opcode(opcode)
+        with self._lock:
+            self._projector_cfg["bitplane_opcode"] = oc
+        self._notify()
+        return self.evaluate_projector_state()
+
+    def set_projector_aperture(self, start: float, end: float) -> dict[str, Any]:
+        s_c = round(max(0.0, min(0.95, float(start))), 4)
+        e_c = round(max(s_c + 0.05, min(1.0, float(end))), 4)
+        with self._lock:
+            self._projector_cfg["aperture_start"] = s_c
+            self._projector_cfg["aperture_end"] = e_c
+        self._notify()
+        return self.evaluate_projector_state()
+
+    def set_projector_hysteresis(self, *, m1_eps: float | None = None, m2_outer: float | None = None) -> dict[str, Any]:
+        with self._lock:
+            if m1_eps is not None:
+                self._projector_cfg["m1_eps"] = round(max(0.005, min(0.40, float(m1_eps))), 4)
+            if m2_outer is not None:
+                self._projector_cfg["m2_outer"] = round(
+                    max(self._projector_cfg["m1_eps"] + 0.02, min(0.90, float(m2_outer))), 4
+                )
+        self._notify()
+        return self.evaluate_projector_state()
+
+    def run_projector_isa(self, program: str | Sequence[Any]) -> dict[str, Any]:
+        """Run a compact Glossary/VDI/AES machine-language ISA program on the live GEM Projector."""
+        with self._lock:
+            cfg_copy = dict(self._projector_cfg)
+        res = execute_projector_isa(
+            program,
+            state=cfg_copy,
+            evaluate_fn=lambda: build_projector_state(
+                waves=list(self.waves),
+                mat_res=self.evaluate_anomaly_matrix(),
+                compositing_mode=cfg_copy["compositing_mode"],
+                bitplane_opcode=cfg_copy["bitplane_opcode"],
+                aperture_start=cfg_copy["aperture_start"],
+                aperture_end=cfg_copy["aperture_end"],
+                active_handle=cfg_copy["active_handle"],
+                m1_eps=cfg_copy["m1_eps"],
+                m2_outer=cfg_copy["m2_outer"],
+            ),
+        )
+        with self._lock:
+            self._projector_cfg.update(cfg_copy)
+        self._notify()
         return res
 
     def set_l4_eval(self, *, enabled: bool | None = None, model_spec: str | None = None) -> None:
@@ -1542,6 +1648,7 @@ class GemTrackingEngine:
             "raw_body_preview": str(raw_body or "")[:16000],
             "wire": analysis["wire"],
             "digestion": analysis["digestion"],
+            "disjoint_dom_slice": analysis["disjoint_dom_slice"],
             "taint": analysis["taint"],
             "trust": analysis["trust"],
             "facts": analysis["facts"],
@@ -1715,6 +1822,7 @@ class GemTrackingEngine:
         latest_s3 = (latest_xray.get("stream3_emergent_xray") or {}) if isinstance(latest_xray, Mapping) else {}
         pol = self.anomaly_policy.current()
         mat_sum = self.evaluate_anomaly_matrix()
+        proj_cfg = dict(self._projector_cfg)
         return {
             "contract": TRACKING_CONTRACT,
             "subject": subject,
@@ -1723,6 +1831,9 @@ class GemTrackingEngine:
             "anomaly_cluster_status": mat_sum.get("cluster_status", "NORMAL"),
             "anomaly_cluster_summary": mat_sum.get("cluster_summary", "STANDBY"),
             "anomaly_k_phi2": mat_sum.get("k_phi2", 0.0),
+            "projector_mode": COMPOSITING_MODES[proj_cfg["compositing_mode"]]["key"],
+            "projector_opcode": proj_cfg["bitplane_opcode"],
+            "projector_aperture": [proj_cfg["aperture_start"], proj_cfg["aperture_end"]],
             "hold_waves": self.intercept_queue.hold_enabled,
             "held_count": len(held),
             "wave_count": len(waves_copy),
@@ -1847,6 +1958,17 @@ class TrackingControlServer:
                             "history": outer.engine.anomaly_policy.history()[-20:],
                             "shadow_log": outer.engine.anomaly_policy.shadow_log()[-10:],
                             "latest_analysis": outer.engine.anomaly_policy.latest_analysis(),
+                        },
+                    )
+                    return
+                if path == "/projector/algebra":
+                    qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+                    wid_q = (qs.get("wave_id") or [""])[0].strip() or None
+                    self._send_json(
+                        200,
+                        {
+                            "ok": True,
+                            "projector": outer.engine.evaluate_projector_state(selected_wave_id=wid_q),
                         },
                     )
                     return
@@ -2047,6 +2169,51 @@ class TrackingControlServer:
                         except Exception:
                             pass
                     self._send_json(200, {"ok": True, "mode": mode})
+                    return
+
+                if path == "/projector/mode":
+                    try:
+                        mode_arg = body.get("mode", 3)
+                        sync_op = bool(body.get("sync_opcode", True))
+                        proj = outer.engine.set_projector_mode(mode_arg, sync_opcode=sync_op)
+                        self._send_json(200, {"ok": True, "projector": proj})
+                    except Exception as exc:
+                        self._send_json(400, {"ok": False, "error": str(exc)})
+                    return
+
+                if path == "/projector/opcode":
+                    try:
+                        proj = outer.engine.set_projector_opcode(body.get("opcode", 6))
+                        self._send_json(200, {"ok": True, "projector": proj})
+                    except Exception as exc:
+                        self._send_json(400, {"ok": False, "error": str(exc)})
+                    return
+
+                if path == "/projector/aperture":
+                    try:
+                        s_v = float(body.get("start", 0.0))
+                        e_v = float(body.get("end", 1.0))
+                        proj = outer.engine.set_projector_aperture(s_v, e_v)
+                        self._send_json(200, {"ok": True, "projector": proj})
+                    except Exception as exc:
+                        self._send_json(400, {"ok": False, "error": str(exc)})
+                    return
+
+                if path == "/projector/hysteresis":
+                    try:
+                        proj = outer.engine.set_projector_hysteresis(
+                            m1_eps=body.get("m1_eps"),
+                            m2_outer=body.get("m2_outer"),
+                        )
+                        self._send_json(200, {"ok": True, "projector": proj})
+                    except Exception as exc:
+                        self._send_json(400, {"ok": False, "error": str(exc)})
+                    return
+
+                if path == "/projector/isa":
+                    prog = body.get("program", body.get("ops", ""))
+                    res = outer.engine.run_projector_isa(prog)
+                    self._send_json(200 if res.get("ok") else 400, res)
                     return
 
                 self._send_json(404, {"ok": False, "error": f"Unknown POST path {path}"})
@@ -2408,6 +2575,8 @@ class GemTrackingView:
         self._tracking_busy: bool = False
         self._rf_view_mode: str = "spectrum_waterfall"
         self._rf_mode_buttons: dict[str, Any] = {}
+        self._proj_mode_buttons: dict[int, Any] = {}
+        self._syncing_projector_ui: bool = False
         self._anomalies_only: bool = False
         self._syncing_tau: bool = False
 
@@ -2439,7 +2608,7 @@ class GemTrackingView:
         top_bar.set_margin_top(8)
         top_bar.set_margin_bottom(6)
 
-        brand_lbl = Gtk.Label(label="RF TRACKING", xalign=0)
+        brand_lbl = Gtk.Label(label="GEM PROJECTOR", xalign=0)
         brand_lbl.get_style_context().add_class("gem-trk-brand")
 
         self.subject_entry = Gtk.Entry()
@@ -2676,17 +2845,78 @@ class GemTrackingView:
         insp_nb.get_style_context().add_class("gem-trk-nb")
         root.pack_start(insp_nb, True, True, 0)
 
-        # Tab 0: 3-Stream Emergent X-Ray ("Stream 3: The MORE")
+        # Tab 0: GEM Projector (Fig 3.2 + Fig 5.3, 4 Compositing Modes, 16-Op Bit-Planes, M1/M2, Disjoint DOM, 3-Stream X-Ray)
         xray_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+
+        proj_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        proj_bar.set_margin_start(10)
+        proj_bar.set_margin_end(10)
+        proj_bar.set_margin_top(5)
+        proj_bar.set_margin_bottom(4)
+
+        pm_grp: Any = None
+        for m_id, m_lbl in (
+            (1, "1:Replace"),
+            (2, "2:Trans"),
+            (3, "3:XOR Diff"),
+            (4, "4:Inv Mask"),
+        ):
+            rb = Gtk.RadioButton.new_with_label_from_widget(pm_grp, m_lbl)
+            rb.set_mode(False)
+            rb.set_can_focus(False)
+            rb.get_style_context().add_class("gem-trk-rf-mode")
+            if pm_grp is None:
+                pm_grp = rb
+            if m_id == 3:
+                rb.set_active(True)
+            rb.connect("toggled", self._on_projector_mode_toggled, m_id)
+            self._proj_mode_buttons[m_id] = rb
+            proj_bar.pack_start(rb, False, False, 0)
+
+        op_lbl = Gtk.Label(label="Op(0-15):")
+        op_lbl.get_style_context().add_class("gem-trk-stat-key")
+        self.proj_opcode_spin = Gtk.SpinButton.new_with_range(0, 15, 1)
+        self.proj_opcode_spin.set_digits(0)
+        self.proj_opcode_spin.set_value(6)
+        self.proj_opcode_spin.set_width_chars(2)
+        self.proj_opcode_spin.set_tooltip_text("16-Op Bit-Plane Boolean Logic (1=Core, 2=Blind-Spot, 4=Hallucination, 6=XOR, 7=OR, 11=Sound, 13=Cov)")
+        self.proj_opcode_spin.connect("value-changed", self._on_projector_opcode_changed)
+        proj_bar.pack_start(op_lbl, False, False, 4)
+        proj_bar.pack_start(self.proj_opcode_spin, False, False, 0)
+
+        ap_lbl = Gtk.Label(label="Aperture:")
+        ap_lbl.get_style_context().add_class("gem-trk-stat-key")
+        self.ap_start_spin = Gtk.SpinButton.new_with_range(0.0, 0.90, 0.05)
+        self.ap_start_spin.set_digits(2)
+        self.ap_start_spin.set_value(0.0)
+        self.ap_start_spin.set_width_chars(4)
+        self.ap_start_spin.connect("value-changed", self._on_projector_aperture_changed)
+
+        self.ap_end_spin = Gtk.SpinButton.new_with_range(0.10, 1.0, 0.05)
+        self.ap_end_spin.set_digits(2)
+        self.ap_end_spin.set_value(1.0)
+        self.ap_end_spin.set_width_chars(4)
+        self.ap_end_spin.connect("value-changed", self._on_projector_aperture_changed)
+
+        proj_bar.pack_end(self.ap_end_spin, False, False, 0)
+        proj_bar.pack_end(self.ap_start_spin, False, False, 0)
+        proj_bar.pack_end(ap_lbl, False, False, 2)
+        xray_box.pack_start(proj_bar, False, False, 0)
+
+        self.projector_canvas = Gtk.DrawingArea()
+        self.projector_canvas.set_size_request(-1, 184)
+        self.projector_canvas.connect("draw", self._on_draw_projector)
+        xray_box.pack_start(self.projector_canvas, False, False, 0)
+
         self.xray_canvas = Gtk.DrawingArea()
-        self.xray_canvas.set_size_request(-1, 118)
+        self.xray_canvas.set_size_request(-1, 96)
         self.xray_canvas.connect("draw", self._on_draw_xray)
         xray_box.pack_start(self.xray_canvas, False, False, 0)
         self.xray_tv = _style_tv(Gtk.TextView(editable=False, wrap_mode=Gtk.WrapMode.WORD_CHAR))
         xray_sc = Gtk.ScrolledWindow()
         xray_sc.add(self.xray_tv)
         xray_box.pack_start(xray_sc, True, True, 0)
-        insp_nb.append_page(xray_box, Gtk.Label(label="3-Stream X-Ray"))
+        insp_nb.append_page(xray_box, Gtk.Label(label="GEM Projector"))
 
         # Tab 1: Waves Ledger + 5-Layer Telemetry Stack (Clean Master-Detail Split)
         self.vpaned = Gtk.Paned(orientation=Gtk.Orientation.VERTICAL, wide_handle=True)
@@ -3136,6 +3366,27 @@ class GemTrackingView:
 
         threading.Thread(target=_worker, name="gem-tracking-3stream", daemon=True).start()
 
+    def _on_draw_projector(self, area: Any, cr: Any) -> bool:
+        alloc = area.get_allocation()
+        proj = self.engine.evaluate_projector_state(selected_wave_id=self._selected_wave_id)
+        render_gem_projector_cairo(cr, alloc.width, alloc.height, projector=proj)
+        return False
+
+    def _on_projector_mode_toggled(self, btn: Any, mode_id: int) -> None:
+        if self._syncing_projector_ui or not btn.get_active():
+            return
+        self.engine.set_projector_mode(mode_id, sync_opcode=True)
+
+    def _on_projector_opcode_changed(self, sp: Any) -> None:
+        if self._syncing_projector_ui:
+            return
+        self.engine.set_projector_opcode(int(sp.get_value()))
+
+    def _on_projector_aperture_changed(self, *_args: Any) -> None:
+        if self._syncing_projector_ui:
+            return
+        self.engine.set_projector_aperture(self.ap_start_spin.get_value(), self.ap_end_spin.get_value())
+
     def _on_draw_xray(self, area: Any, cr: Any) -> bool:
         alloc = area.get_allocation()
         with self.engine._lock:
@@ -3245,16 +3496,17 @@ class GemTrackingView:
 
         if wave is None:
             self.xray_tv.get_buffer().set_text(
-                "3-STREAM PROJECTED BROWSER & EMERGENT X-RAY ('STREAM 3: THE MORE')\n"
-                "  [Stream 1 - Blue]  AI Semantic Projection (live local LLM or 0-tok structured view)\n"
-                "  [Stream 2 - White] Browser Antenna Wire (raw HTTP, L2 taint membrane, L3 clean signal)\n"
-                "  [Stream 3 - Pink]  Emergent X-Ray Differential:\n"
-                "     * Grounding Fidelity % & Hallucination Residual (verifies every year/spec/code/entity)\n"
-                "     * Paragraph Attribution Map (which exact facts drove Stream 1 vs 97% stripped noise)\n"
-                "     * Cross-Wave Corroboration & Contradiction Matrix (A_tau >= 2 conflict alerts)\n"
-                "     * SHA-384 Merkle Drift (detects silent webpage edits across visits)\n\n"
-                "Click 'Track Subject' or 'Project 3-Stream' to watch all 3 streams live."
+                "GEM PROJECTOR (FIG 3.2 + FIG 5.3 DUAL-HANDLE APERTURE & 3-STREAM X-RAY)\n"
+                "  [H1 - White]  Physical Browser Wire (scrn_area) + Surgical Disjoint Clean DOM Spans\n"
+                "  [Aperture]    Elastic work_area window [start..end] exposing 3 exact geometric regions\n"
+                "  [H2 - Blue]   Logical AI Belief Buffer (draw_area) + MU_M1/MU_M2 Schmitt-Trigger Box\n"
+                "  [4 Modes]     1:Replace | 2:Transparent | 3:XOR Diff | 4:Inverse Mask\n"
+                "  [16-Op Logic] Core (H1&H2) | Blind-Spot (H1&~H2) | Hallucination (~H1&H2) | XOR (H1^H2)\n"
+                "  [ISA Opcodes] v_opnvwk | vs_clip | vswr_mode | vro_cpyfm | evnt_multi | wind_update | wind_get | vq_extend\n\n"
+                "Click 'Track' or 'Project 3-Stream' to project live."
             )
+            if hasattr(self, "projector_canvas"):
+                self.projector_canvas.queue_draw()
             self.xray_canvas.queue_draw()
             self.layers_tv.get_buffer().set_text(
                 "5-LAYER BROWSER-TO-MODEL EVALUATION STACK (L1 -> L5)\n"
@@ -3301,21 +3553,38 @@ class GemTrackingView:
             ])
         self.layers_tv.get_buffer().set_text("\n".join(l_lines))
 
-        # Populate Tab 0: 3-Stream X-Ray details
+        # Populate Tab 0: GEM Projector Geometry + 16-Op Bit-Plane Algebra + M1/M2 + Disjoint Spans + 3-Stream X-Ray
+        proj_st = self.engine.evaluate_projector_state(selected_wave_id=str(wave.get("wave_id") or ""))
+        alg_m = (proj_st.get("bitplane_algebra") or {}).get("metrics") or {}
+        alg_sel = (proj_st.get("bitplane_algebra") or {}).get("selected") or {}
+        hyst = proj_st.get("hysteresis") or {}
+        d_sl = proj_st.get("disjoint_dom_slice") or {}
+        pmode = proj_st.get("compositing_mode") or {}
+        p_ap = (proj_st.get("handles") or {}).get("work_area_aperture") or {}
         xray = wave.get("three_stream_xray")
+
+        x_lines: list[str] = [
+            f"GEM PROJECTOR  |  MODE {pmode.get('id')}:{pmode.get('isa')}  |  OP {alg_sel.get('opcode')}:{alg_sel.get('name')} ({alg_sel.get('expr')})  |  APERTURE [{float(p_ap.get('start_frac') or 0.0):.2f}..{float(p_ap.get('end_frac') or 1.0):.2f}]",
+            f"FOCUS: {proj_st.get('compositing_focus', '')}",
+            f"16-OP BIT-PLANE ALGEBRA: Core(1)={alg_m.get('corroborated_count', 0)} | Blind-Spot(2)={alg_m.get('blind_spot_count', 0)} | Halluc(4)={alg_m.get('hallucination_count', 0)} | XOR(6)={alg_m.get('discordance_count', 0)} | IoU={float(alg_m.get('iou_jaccard') or 1.0):.2f} | Sound={float(alg_m.get('precision_soundness') or 1.0):.2f} | Cov={float(alg_m.get('recall_coverage') or 1.0):.2f}",
+            f"MU_M1/MU_M2 HYSTERESIS:  {hyst.get('pre_state', 'CALM')} -> {hyst.get('state', 'CALM')} | M1={hyst.get('m1_band')} M2>={hyst.get('m2_fence')} | Alarms={hyst.get('alarm_count', 0)} Recov={hyst.get('recovery_count', 0)} | ChatterCut={hyst.get('chatter_suppressed_count', 0)}",
+            f"DISJOINT DOM SLICING:    {d_sl.get('slice_verdict')} | {d_sl.get('clean_span_count', 0)} clean rects ({float(d_sl.get('clean_retention_pct') or 0.0):.1f}% kept) | {d_sl.get('tainted_block_count', 0)} quarantined ({float(d_sl.get('quarantined_pct') or 0.0):.1f}% cut) | Disjoint={d_sl.get('disjoint_ok')} ZeroLeak={d_sl.get('zero_taint_overlap_ok')}",
+            f"PROJECTOR SHA-384:       {proj_st.get('projector_sha384', '')}",
+            "",
+        ]
         if isinstance(xray, Mapping):
             s1 = xray.get("stream1_projection") or {}
             s3 = xray.get("stream3_emergent_xray") or {}
             mat = s3.get("cross_wave_matrix") or {}
             mk = s3.get("merkle_drift") or {}
-            x_lines = [
+            x_lines.extend([
                 f"3-STREAM EMERGENT X-RAY  |  {wave.get('wave_id')}  |  STATUS: {s3.get('drift_status')}  |  FIDELITY: {float(s3.get('grounding_fidelity_pct') or 0.0):.1f}%  |  COHERENCE: {float(s3.get('coherence_score') or 0.0):.4f}",
                 f"VERDICT: {s3.get('verdict_note', '')}",
                 "=" * 78,
                 f"[STREAM 1 - AI PROJECTION | mode={s1.get('mode')} | model={s1.get('model')} | {s1.get('latency_ms')} ms | A_tau={s1.get('a_tau')} Phi_4={float(s1.get('phi4') or 0.0):.4f}]",
                 f"  HEADLINE:  {s1.get('headline', '')}",
                 f"  SUMMARY:   {s1.get('summary', '')}",
-            ]
+            ])
             if s1.get("specs"):
                 x_lines.append("  SPECS:     " + " ; ".join(str(x) for x in s1["specs"][:5]))
             if s1.get("next_hops"):
@@ -3348,9 +3617,11 @@ class GemTrackingView:
                 f"  Contradictions: " + (", ".join(f"{c['field']}={c['values']}" for c in (mat.get("contradictions") or [])[:4]) or "none detected"),
                 f"  X-Ray SHA-384:  {xray.get('xray_sha384', '')}",
             ])
-            self.xray_tv.get_buffer().set_text("\n".join(x_lines))
         else:
-            self.xray_tv.get_buffer().set_text("Click 'Project 3-Stream' to run live AI Projection + Stream 3 Emergent X-Ray on this wave.")
+            x_lines.append("Click 'Project 3-Stream' to run live AI Projection + Stream 3 Emergent X-Ray on this wave.")
+        self.xray_tv.get_buffer().set_text("\n".join(x_lines))
+        if hasattr(self, "projector_canvas"):
+            self.projector_canvas.queue_draw()
         self.xray_canvas.queue_draw()
 
         wire = wave.get("wire") or {}
@@ -3546,6 +3817,25 @@ class GemTrackingView:
                     self._syncing_tau = False
             except Exception:
                 self._syncing_tau = False
+        if hasattr(self, "proj_opcode_spin"):
+            try:
+                self._syncing_projector_ui = True
+                cfg = dict(self.engine._projector_cfg)
+                m_id = int(cfg.get("compositing_mode") or 3)
+                if m_id in self._proj_mode_buttons and not self._proj_mode_buttons[m_id].get_active():
+                    self._proj_mode_buttons[m_id].set_active(True)
+                if int(self.proj_opcode_spin.get_value()) != int(cfg.get("bitplane_opcode") or 6):
+                    self.proj_opcode_spin.set_value(int(cfg.get("bitplane_opcode") or 6))
+                if abs(self.ap_start_spin.get_value() - float(cfg.get("aperture_start") or 0.0)) > 1e-4:
+                    self.ap_start_spin.set_value(float(cfg.get("aperture_start") or 0.0))
+                if abs(self.ap_end_spin.get_value() - float(cfg.get("aperture_end") or 1.0)) > 1e-4:
+                    self.ap_end_spin.set_value(float(cfg.get("aperture_end") or 1.0))
+            except Exception:
+                pass
+            finally:
+                self._syncing_projector_ui = False
+        if hasattr(self, "projector_canvas"):
+            self.projector_canvas.queue_draw()
         self.scope_canvas.queue_draw()
         self._refresh_compass_ui()
         self._refresh_wikirace_ui()

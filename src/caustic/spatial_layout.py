@@ -247,7 +247,7 @@ APP_ROLE_CUES: dict[str, str] = {
     "app_library": "App Bundles",
     "action:gemz_os": "4-OS Desktop",
     "comms": "Voice & Video",
-    "tracking": "Web RF & A_tau",
+    "tracking": "GEM Projector",
     "action:popout": "Detach CLI",
     "settings:dock": "Canvas & Bar",
     "settings:layout": "Split Panes",

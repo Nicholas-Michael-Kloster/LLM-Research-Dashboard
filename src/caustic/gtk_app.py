@@ -2217,7 +2217,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             "fuzzer": ("Fuzzer", "pink"),
             "rome_os": ("Rome OS", "pink"),
             "comms": ("Comms", "blue"),
-            "tracking": ("Tracking", "pink"),
+            "tracking": ("Projector", "pink"),
             "settings": ("Settings", "blue"),
         }
         page_to_app = {

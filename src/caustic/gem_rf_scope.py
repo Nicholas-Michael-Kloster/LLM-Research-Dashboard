@@ -50,6 +50,47 @@ from zoe_mode.engine import CONSTITUTIONAL_INVARIANTS, canonical_sha384
 
 ANOMALY_POLICY_CONTRACT: str = "gem-anomaly-policy/v1.0"
 BOUNCEBACK_CONTRACT: str = "gem-anomaly-bounceback/v1.0"
+BITPLANE_ALGEBRA_CONTRACT: str = "gem-bitplane-algebra/v1.0"
+HYSTERESIS_CONTRACT: str = "gem-dual-box-hysteresis/v1.0"
+
+# Canonical 16 Bit-Plane Boolean Logic Operations (0..15 bijective truth table over S=H1, D=H2)
+BITPLANE_OPCODES: dict[int, dict[str, Any]] = {
+    0:  {"code": 0,  "name": "ALL_ZERO",    "expr": "0",             "role": "Clear plane",                       "fn": lambda s, d: 0},
+    1:  {"code": 1,  "name": "S_AND_D",     "expr": "H1 AND H2",     "role": "Corroborated Core",                 "fn": lambda s, d: 1 if (s and d) else 0},
+    2:  {"code": 2,  "name": "S_AND_NOTD",  "expr": "H1 AND ~H2",    "role": "Blind-Spot / Hidden-DOM Mask",      "fn": lambda s, d: 1 if (s and not d) else 0},
+    3:  {"code": 3,  "name": "S_ONLY",      "expr": "H1",            "role": "Replace (Physical Wire H1)",        "fn": lambda s, d: 1 if s else 0},
+    4:  {"code": 4,  "name": "NOTS_AND_D",  "expr": "~H1 AND H2",    "role": "Pure Hallucination Mask",           "fn": lambda s, d: 1 if ((not s) and d) else 0},
+    5:  {"code": 5,  "name": "D_ONLY",      "expr": "H2",            "role": "Preserve (Logical AI H2)",          "fn": lambda s, d: 1 if d else 0},
+    6:  {"code": 6,  "name": "S_XOR_D",     "expr": "H1 XOR H2",     "role": "Symmetric 2D Discordance Field",    "fn": lambda s, d: 1 if (bool(s) != bool(d)) else 0},
+    7:  {"code": 7,  "name": "S_OR_D",      "expr": "H1 OR H2",      "role": "Union (Transparent Overlay)",       "fn": lambda s, d: 1 if (s or d) else 0},
+    8:  {"code": 8,  "name": "NOT_SORD",    "expr": "~(H1 OR H2)",   "role": "Joint Quiet Background (NOR)",      "fn": lambda s, d: 1 if (not (s or d)) else 0},
+    9:  {"code": 9,  "name": "NOT_SXORD",   "expr": "~(H1 XOR H2)",  "role": "Cellwise Agreement (XNOR)",         "fn": lambda s, d: 1 if (bool(s) == bool(d)) else 0},
+    10: {"code": 10, "name": "NOT_D",       "expr": "~H2",           "role": "AI Complement",                     "fn": lambda s, d: 0 if d else 1},
+    11: {"code": 11, "name": "S_OR_NOTD",   "expr": "H1 OR ~H2",     "role": "Soundness Implication (H2 -> H1)",  "fn": lambda s, d: 1 if (s or (not d)) else 0},
+    12: {"code": 12, "name": "NOT_S",       "expr": "~H1",           "role": "Inverse Wire Mask",                 "fn": lambda s, d: 0 if s else 1},
+    13: {"code": 13, "name": "NOTS_OR_D",   "expr": "~H1 OR H2",     "role": "Coverage Implication (H1 -> H2)",   "fn": lambda s, d: 1 if ((not s) or d) else 0},
+    14: {"code": 14, "name": "NOT_SANDD",   "expr": "~(H1 AND H2)",  "role": "Exclude Corroborated Core (NAND)",  "fn": lambda s, d: 0 if (s and d) else 1},
+    15: {"code": 15, "name": "ALL_ONE",     "expr": "1",             "role": "Full Mask",                         "fn": lambda s, d: 1},
+}
+
+_BITPLANE_ALIASES: dict[str, int] = {
+    "ZERO": 0, "CLEAR": 0, "ALL_WHITE": 0,
+    "AND": 1, "CORROBORATED": 1, "CORE": 1, "H1_AND_H2": 1,
+    "BLIND_SPOT": 2, "BLINDSPOT": 2, "HIDDEN_DOM": 2, "S_AND_NOT_D": 2, "H1_AND_NOT_H2": 2,
+    "REPLACE": 3, "SRC": 3, "WIRE": 3, "H1": 3,
+    "HALLUCINATION": 4, "ERASE": 4, "NOT_S_AND_D": 4, "NOT_H1_AND_H2": 4,
+    "DST": 5, "AI": 5, "H2": 5,
+    "XOR": 6, "DISCORDANCE": 6, "DIFF": 6, "H1_XOR_H2": 6,
+    "OR": 7, "UNION": 7, "TRANSPARENT": 7, "H1_OR_H2": 7,
+    "NOR": 8, "QUIET": 8, "NOT_S_OR_D": 8,
+    "XNOR": 9, "AGREE": 9, "AGREEMENT": 9,
+    "NOT_H2": 10,
+    "SOUNDNESS": 11, "IMPLIES_WIRE": 11,
+    "NOT_H1": 12, "INVERSE_WIRE": 12,
+    "COVERAGE": 13, "REVERSE_TRANSPARENT": 13, "IMPLIES_AI": 13,
+    "NAND": 14,
+    "ONE": 15, "ALL_BLACK": 15,
+}
 
 RF_BANDS: tuple[tuple[str, str], ...] = (
     ("TX", "TX/CTL"),
@@ -2786,3 +2827,473 @@ class AnomalyPolicyManager:
             )
             self._history.append(entry)
         return {"ok": True, "policy_entry": entry, "active_policy": self.current()}
+
+
+# ---------------------------------------------------------------------------
+# 16 Bit-Plane Boolean Raster Logic Operations (H1 Physical Wire vs H2 Logical AI)
+# ---------------------------------------------------------------------------
+
+def resolve_bitplane_opcode(opcode: int | str) -> int:
+    """Resolve an integer opcode (0..15) or canonical mnemonic string to exact code 0..15."""
+    if isinstance(opcode, bool):
+        return 1 if opcode else 0
+    if isinstance(opcode, int):
+        if 0 <= opcode <= 15:
+            return opcode
+        raise ValueError(f"Bit-plane opcode must be in 0..15, got {opcode}")
+    key = str(opcode or "").strip().upper().replace("-", "_").replace(" ", "_")
+    if key.isdigit():
+        val = int(key)
+        if 0 <= val <= 15:
+            return val
+        raise ValueError(f"Bit-plane opcode must be in 0..15, got {val}")
+    for code, spec in BITPLANE_OPCODES.items():
+        if key == spec["name"]:
+            return code
+    if key in _BITPLANE_ALIASES:
+        return _BITPLANE_ALIASES[key]
+    raise ValueError(f"Unknown bit-plane Boolean opcode: {opcode!r}")
+
+
+def apply_boolean_plane_op(
+    src_ind: Sequence[Sequence[int | float | bool]],
+    dst_ind: Sequence[Sequence[int | float | bool]],
+    opcode: int | str,
+) -> dict[str, Any]:
+    """Apply exact plane-by-plane Boolean raster operation (0..15) over two 2D binary indicator matrices.
+
+    Follows the canonical 16-op truth table over Source (H1: Physical Wire / Model A)
+    and Destination (H2: Logical AI / Model B). Pure deterministic O(T*C), zero cloud tokens.
+    """
+    code = resolve_bitplane_opcode(opcode)
+    spec = BITPLANE_OPCODES[code]
+    fn = spec["fn"]
+
+    n_rows = min(len(src_ind), len(dst_ind))
+    if n_rows == 0:
+        return {
+            "opcode": code,
+            "name": spec["name"],
+            "expr": spec["expr"],
+            "role": spec["role"],
+            "rows": 0,
+            "cols": 0,
+            "mask": [],
+            "active_count": 0,
+            "total_cells": 0,
+            "active_frac": 0.0,
+            "per_channel_counts": [],
+            "per_row_counts": [],
+        }
+
+    n_cols = min(len(src_ind[0]), len(dst_ind[0])) if n_rows > 0 else 0
+    mask: list[list[int]] = []
+    per_row: list[int] = []
+    per_col: list[int] = [0] * n_cols
+    active = 0
+
+    for t in range(n_rows):
+        s_row = src_ind[t]
+        d_row = dst_ind[t]
+        out_row: list[int] = []
+        r_sum = 0
+        for c in range(n_cols):
+            sb = 1 if (c < len(s_row) and bool(s_row[c])) else 0
+            db = 1 if (c < len(d_row) and bool(d_row[c])) else 0
+            bit = int(fn(sb, db))
+            out_row.append(bit)
+            if bit:
+                active += 1
+                r_sum += 1
+                per_col[c] += 1
+        mask.append(out_row)
+        per_row.append(r_sum)
+
+    total_cells = n_rows * n_cols
+    return {
+        "opcode": code,
+        "name": spec["name"],
+        "expr": spec["expr"],
+        "role": spec["role"],
+        "rows": n_rows,
+        "cols": n_cols,
+        "mask": mask,
+        "active_count": active,
+        "total_cells": total_cells,
+        "active_frac": round(active / float(max(1, total_cells)), 4),
+        "per_channel_counts": per_col,
+        "per_row_counts": per_row,
+    }
+
+
+def compute_epistemic_bitplane_algebra(
+    h1_wire_ind: Sequence[Sequence[int | float | bool]],
+    h2_ai_ind: Sequence[Sequence[int | float | bool]],
+    *,
+    selected_opcode: int | str = 6,
+    channel_names: Sequence[str] | None = None,
+) -> dict[str, Any]:
+    """Compute the full 16-op epistemic bit-plane algebra between H1 (Physical Wire) and H2 (Logical AI).
+
+    Highlights the 4 flagship algebraic diagnostic masks:
+      - Op 1  (H1 AND H2):      Corroborated Core
+      - Op 2  (H1 AND ~H2):     Blind-Spot / Hidden-DOM Mask (on wire, missed by AI)
+      - Op 4  (~H1 AND H2):     Pure Hallucination Mask (claimed by AI, absent on wire)
+      - Op 6  (H1 XOR H2):      Symmetric 2D Discordance Field
+    """
+    sel_code = resolve_bitplane_opcode(selected_opcode)
+    core = apply_boolean_plane_op(h1_wire_ind, h2_ai_ind, 1)
+    blind = apply_boolean_plane_op(h1_wire_ind, h2_ai_ind, 2)
+    h1_only = apply_boolean_plane_op(h1_wire_ind, h2_ai_ind, 3)
+    halluc = apply_boolean_plane_op(h1_wire_ind, h2_ai_ind, 4)
+    h2_only = apply_boolean_plane_op(h1_wire_ind, h2_ai_ind, 5)
+    xor_diff = apply_boolean_plane_op(h1_wire_ind, h2_ai_ind, 6)
+    union = apply_boolean_plane_op(h1_wire_ind, h2_ai_ind, 7)
+    quiet = apply_boolean_plane_op(h1_wire_ind, h2_ai_ind, 8)
+    agree = apply_boolean_plane_op(h1_wire_ind, h2_ai_ind, 9)
+    soundness = apply_boolean_plane_op(h1_wire_ind, h2_ai_ind, 11)
+    coverage = apply_boolean_plane_op(h1_wire_ind, h2_ai_ind, 13)
+    selected = apply_boolean_plane_op(h1_wire_ind, h2_ai_ind, sel_code)
+
+    n_rows = core["rows"]
+    n_cols = core["cols"]
+    total = core["total_cells"]
+    names = list(channel_names) if channel_names else [RF_BANDS[c][0] if c < len(RF_BANDS) else f"C{c}" for c in range(n_cols)]
+
+    # Exact closed-form counts for all 16 opcodes (0..15)
+    all_16: dict[str, dict[str, Any]] = {}
+    for code_i in range(16):
+        res_i = apply_boolean_plane_op(h1_wire_ind, h2_ai_ind, code_i)
+        all_16[str(code_i)] = {
+            "opcode": code_i,
+            "name": res_i["name"],
+            "expr": res_i["expr"],
+            "role": res_i["role"],
+            "count": res_i["active_count"],
+            "frac": res_i["active_frac"],
+        }
+
+    iou = round(core["active_count"] / float(union["active_count"]), 4) if union["active_count"] > 0 else 1.0
+    precision_sound = round(core["active_count"] / float(h2_only["active_count"]), 4) if h2_only["active_count"] > 0 else 1.0
+    recall_cov = round(core["active_count"] / float(h1_only["active_count"]), 4) if h1_only["active_count"] > 0 else 1.0
+
+    # Verify exact Boolean partition invariant: |core| + |blind| + |halluc| + |quiet| == total
+    partition_ok = (core["active_count"] + blind["active_count"] + halluc["active_count"] + quiet["active_count"]) == total
+    xor_identity_ok = xor_diff["active_count"] == (blind["active_count"] + halluc["active_count"])
+
+    per_channel: list[dict[str, Any]] = []
+    for c in range(n_cols):
+        per_channel.append(
+            {
+                "channel": names[c] if c < len(names) else f"C{c}",
+                "corroborated": core["per_channel_counts"][c],
+                "blind_spot": blind["per_channel_counts"][c],
+                "hallucination": halluc["per_channel_counts"][c],
+                "discordance": xor_diff["per_channel_counts"][c],
+            }
+        )
+
+    out: dict[str, Any] = {
+        "contract": BITPLANE_ALGEBRA_CONTRACT,
+        "rows": n_rows,
+        "cols": n_cols,
+        "total_cells": total,
+        "channels": names,
+        "selected_opcode": sel_code,
+        "selected": selected,
+        "flagship": {
+            "corroborated_core": core,
+            "blind_spot_mask": blind,
+            "hallucination_mask": halluc,
+            "discordance_field": xor_diff,
+        },
+        "metrics": {
+            "h1_active": h1_only["active_count"],
+            "h2_active": h2_only["active_count"],
+            "corroborated_count": core["active_count"],
+            "blind_spot_count": blind["active_count"],
+            "hallucination_count": halluc["active_count"],
+            "discordance_count": xor_diff["active_count"],
+            "quiet_count": quiet["active_count"],
+            "union_count": union["active_count"],
+            "iou_jaccard": iou,
+            "precision_soundness": precision_sound,
+            "recall_coverage": recall_cov,
+            "agreement_rate": agree["active_frac"],
+            "discordance_rate": xor_diff["active_frac"],
+            "soundness_implication_rate": soundness["active_frac"],
+            "coverage_implication_rate": coverage["active_frac"],
+            "partition_invariant_ok": partition_ok,
+            "xor_identity_ok": xor_identity_ok,
+        },
+        "per_channel": per_channel,
+        "all_16_opcodes": all_16,
+        "constitutional": CONSTITUTIONAL_INVARIANTS,
+    }
+    out["sha384"] = canonical_sha384(
+        {
+            "rows": n_rows,
+            "cols": n_cols,
+            "selected_opcode": sel_code,
+            "metrics": out["metrics"],
+        }
+    )
+    return out
+
+
+def derive_wire_vs_ai_bitplanes(
+    mat_res: Mapping[str, Any],
+    waves: Sequence[Mapping[str, Any]] = (),
+) -> tuple[list[list[int]], list[list[int]], list[str]]:
+    """Derive paired 2D binary indicator matrices (H1 Physical Wire vs H2 Logical AI) from live wave telemetry.
+
+    - H1 (Physical Wire / Antenna): indicator bits from the live anomaly matrix a(t, c) > tau_c,
+      augmented with physical hidden-DOM / third-party wire triggers.
+    - H2 (Logical AI Belief / Projection): what the AI projection actually surfaces or hallucinates
+      across each wave's 8 channels (e.g., hidden-DOM nodes stripped before AI stay 0 in H2 -> Blind-Spot
+      mask H1 & ~H2 lights up; ungrounded Stream 1 hallucinations light up H2 without H1 -> Pure
+      Hallucination mask ~H1 & H2 lights up!).
+    """
+    ind_h1_raw = mat_res.get("indicator") or []
+    row_meta = mat_res.get("row_meta") or []
+    n_t = len(ind_h1_raw)
+    n_c = len(RF_BANDS)
+    if n_t == 0:
+        return ([], [], [])
+
+    wave_by_id = {str(w.get("wave_id") or ""): w for w in waves}
+    h1: list[list[int]] = []
+    h2: list[list[int]] = []
+    row_labels: list[str] = []
+
+    for t in range(n_t):
+        r1 = [1 if (c < len(ind_h1_raw[t]) and ind_h1_raw[t][c]) else 0 for c in range(n_c)]
+        wid = str(row_meta[t].get("wave_id") or f"W{t+1}") if t < len(row_meta) else f"W{t+1}"
+        w = wave_by_id.get(wid) or {}
+        wire = w.get("wire") or {}
+        taint = w.get("taint") or {}
+        meta = w.get("metacognition") or {}
+        xray = w.get("three_stream_xray") if isinstance(w.get("three_stream_xray"), Mapping) else {}
+        s3 = (xray.get("stream3_emergent_xray") or {}) if isinstance(xray, Mapping) else {}
+
+        # Physical wire hidden DOM & 3P beacons always register on H1 (Physical Wire)
+        if int(wire.get("hidden_dom_count") or 0) > 0 or str(taint.get("risk") or "CLEAN").upper() in ("WARN", "CRIT"):
+            r1[5] = 1  # TAINT / DOM channel hot on wire
+
+        # Start H2 (Logical AI Projection) aligned with corroborated visible channels, then apply epistemic gaps:
+        r2 = list(r1)
+        # 1. Hidden DOM / silent 3P tracker channels are occluded from AI's clean text view -> Blind-Spot (H1 & ~H2)
+        if int(wire.get("hidden_dom_count") or 0) > 0 and str(meta.get("decision_gate") or "") != "CONTAIN":
+            r2[5] = 0
+        if r1[4] == 1 and str(s3.get("drift_status") or "") == "SYNCED":
+            # AI only sees digested text, not raw 3P subresource beacons -> H1=1, H2=0 (Blind-Spot on 3P RF)
+            r2[4] = 0
+        # 2. Ungrounded Stream 1 hallucinations claim facts absent on wire -> Pure Hallucination (~H1 & H2)
+        ungr_cnt = int(s3.get("ungrounded_count") or 0)
+        if ungr_cnt > 0 or str(s3.get("drift_status") or "") == "HALLUCINATION_ALERT":
+            r1[7] = 0  # Not present on wire
+            r2[7] = 1  # Claimed by AI projection -> (~H1 & H2) glows!
+            if ungr_cnt >= 2:
+                r1[6] = 0
+                r2[6] = 1
+        # 3. Dropped wave: wire had raw bytes, AI received zero bytes -> H2 all-zero
+        if str(w.get("stage") or "").upper() == "DROPPED":
+            r2 = [0] * n_c
+
+        h1.append(r1)
+        h2.append(r2)
+        row_labels.append(wid)
+
+    return (h1, h2, row_labels)
+
+
+# ---------------------------------------------------------------------------
+# Dual-Rectangle Boundary Watchers (MU_M1 & MU_M2 Schmitt-Trigger Hysteresis)
+# ---------------------------------------------------------------------------
+
+class DualBoxHysteresisWatcher:
+    """2-Box Schmitt-Trigger Hysteresis Detector inspired by nested MU_M1 / MU_M2 boundary watchers.
+
+    Instead of chattering on every oscillation across a single threshold tau, watches two
+    nested bands simultaneously with explicit Halbwachs pre(state) delay:
+      - M1 (Inner Calm / Recovery Box):  |x_t - baseline| <= m1_eps
+      - M2 (Outer Shock / Drift Fence):  |x_t - baseline| >= m2_outer  (or x_t >= m2_abs_floor)
+
+    State transitions fire ONLY on real boundary crossings:
+      CALM              --[exit M1]-->     WATCH_M1_EXIT
+      WATCH_M1_EXIT     --[enter M1]-->    CALM
+      WATCH_M1_EXIT     --[breach M2]-->   ALARM_M2_BREACH
+      CALM              --[breach M2]-->   ALARM_M2_BREACH
+      ALARM_M2_BREACH   --[enter M1]-->    RECOVERED_M1_ENTER
+      RECOVERED_M1_ENTER--[stay M1]-->     CALM
+      RECOVERED_M1_ENTER--[breach M2]-->   ALARM_M2_BREACH
+      RECOVERED_M1_ENTER--[exit M1]-->     WATCH_M1_EXIT
+    """
+
+    def __init__(
+        self,
+        *,
+        baseline: float = 0.06,
+        m1_eps: float = DEFAULT_BOUNCEBACK_EPS,
+        m2_outer: float = 0.22,
+        m2_abs_floor: float | None = None,
+    ) -> None:
+        self.baseline = max(0.0, min(1.0, float(baseline)))
+        self.m1_eps = max(0.005, float(m1_eps))
+        self.m2_outer = max(self.m1_eps + 0.02, float(m2_outer))
+        self.m2_abs_floor = float(m2_abs_floor) if m2_abs_floor is not None else min(0.95, self.baseline + self.m2_outer)
+        self.state: str = "CALM"
+        self.pre_state: str = "CALM"
+        self.transitions: list[dict[str, Any]] = []
+        self.step_count: int = 0
+        self.alarm_count: int = 0
+        self.recovery_count: int = 0
+        self.midpoint_tau: float = round(self.baseline + 0.5 * (self.m1_eps + self.m2_outer), 4)
+        self._naive_prev_above: bool | None = None
+        self.naive_single_threshold_crossings: int = 0
+
+    def step(self, value: float, *, label: str = "") -> dict[str, Any]:
+        """Advance the dual-box watcher by one sample with strict pre(state) semantics."""
+        x = max(0.0, min(1.0, float(value)))
+        self.step_count += 1
+        step_id = label or f"T{self.step_count}"
+        dev = abs(x - self.baseline)
+        in_m1 = dev <= self.m1_eps
+        breached_m2 = (dev >= self.m2_outer) or (x >= self.m2_abs_floor)
+
+        # Count naive single-threshold crossings at midpoint for quantitative chatter comparison
+        above_mid = x > self.midpoint_tau
+        if self._naive_prev_above is not None and above_mid != self._naive_prev_above:
+            self.naive_single_threshold_crossings += 1
+        self._naive_prev_above = above_mid
+
+        prev = self.state
+        self.pre_state = prev
+        nxt = prev
+        event_kind: str | None = None
+
+        if prev == "CALM":
+            if breached_m2:
+                nxt = "ALARM_M2_BREACH"
+                event_kind = "MU_M2_BREACH"
+                self.alarm_count += 1
+            elif not in_m1:
+                nxt = "WATCH_M1_EXIT"
+                event_kind = "MU_M1_EXIT"
+        elif prev == "WATCH_M1_EXIT":
+            if breached_m2:
+                nxt = "ALARM_M2_BREACH"
+                event_kind = "MU_M2_BREACH"
+                self.alarm_count += 1
+            elif in_m1:
+                nxt = "CALM"
+                event_kind = "MU_M1_REENTER"
+        elif prev == "ALARM_M2_BREACH":
+            # Hysteresis latch: stays in ALARM until signal genuinely re-enters inner recovery box M1!
+            if in_m1:
+                nxt = "RECOVERED_M1_ENTER"
+                event_kind = "MU_M1_RECOVERY"
+                self.recovery_count += 1
+        elif prev == "RECOVERED_M1_ENTER":
+            if breached_m2:
+                nxt = "ALARM_M2_BREACH"
+                event_kind = "MU_M2_BREACH"
+                self.alarm_count += 1
+            elif in_m1:
+                nxt = "CALM"
+                event_kind = "MU_M1_SETTLED"
+            else:
+                nxt = "WATCH_M1_EXIT"
+                event_kind = "MU_M1_EXIT"
+
+        self.state = nxt
+        rec: dict[str, Any] = {
+            "step": self.step_count,
+            "label": step_id,
+            "value": round(x, 4),
+            "deviation": round(dev, 4),
+            "in_m1": in_m1,
+            "breached_m2": breached_m2,
+            "pre_state": prev,
+            "state": nxt,
+            "event": event_kind,
+        }
+        if event_kind is not None:
+            self.transitions.append(rec)
+        return rec
+
+    def summary(self) -> dict[str, Any]:
+        hyst_alarm_transitions = sum(1 for tr in self.transitions if tr["event"] in ("MU_M2_BREACH", "MU_M1_RECOVERY"))
+        chatter_suppressed = max(0, self.naive_single_threshold_crossings - hyst_alarm_transitions)
+        out = {
+            "contract": HYSTERESIS_CONTRACT,
+            "baseline": round(self.baseline, 4),
+            "m1_eps": round(self.m1_eps, 4),
+            "m1_band": [round(max(0.0, self.baseline - self.m1_eps), 4), round(min(1.0, self.baseline + self.m1_eps), 4)],
+            "m2_outer": round(self.m2_outer, 4),
+            "m2_fence": round(self.m2_abs_floor, 4),
+            "midpoint_single_tau": self.midpoint_tau,
+            "pre_state": self.pre_state,
+            "state": self.state,
+            "steps": self.step_count,
+            "alarm_count": self.alarm_count,
+            "recovery_count": self.recovery_count,
+            "transition_count": len(self.transitions),
+            "alarm_transition_count": hyst_alarm_transitions,
+            "naive_single_threshold_crossings": self.naive_single_threshold_crossings,
+            "chatter_suppressed_count": chatter_suppressed,
+            "transitions": self.transitions[-24:],
+            "constitutional": CONSTITUTIONAL_INVARIANTS,
+        }
+        out["sha384"] = canonical_sha384(
+            {
+                "baseline": out["baseline"],
+                "m1_eps": out["m1_eps"],
+                "m2_outer": out["m2_outer"],
+                "state": out["state"],
+                "steps": out["steps"],
+                "alarm_count": out["alarm_count"],
+                "recovery_count": out["recovery_count"],
+            }
+        )
+        return out
+
+
+def evaluate_dual_box_hysteresis(
+    matrix_or_series: Sequence[Any],
+    *,
+    row_labels: Sequence[str] = (),
+    m1_eps: float = DEFAULT_BOUNCEBACK_EPS,
+    m2_outer: float = 0.22,
+    baseline_override: float | None = None,
+) -> dict[str, Any]:
+    """Run DualBoxHysteresisWatcher over a 2D anomaly matrix (row means) or 1D scalar series."""
+    series: list[float] = []
+    for item in matrix_or_series:
+        if isinstance(item, Sequence) and not isinstance(item, (str, bytes)):
+            vals = [float(v) for v in item]
+            series.append(sum(vals) / float(max(1, len(vals))))
+        else:
+            series.append(float(item))
+
+    if not series:
+        w = DualBoxHysteresisWatcher(baseline=0.06 if baseline_override is None else baseline_override, m1_eps=m1_eps, m2_outer=m2_outer)
+        return w.summary()
+
+    if baseline_override is not None:
+        base = float(baseline_override)
+    else:
+        # Robust quiet baseline: median of lower half of observed values so bursts do not skew M1 center
+        sorted_s = sorted(series)
+        quiet_n = max(1, (len(sorted_s) + 1) // 2)
+        base = sorted_s[quiet_n // 2]
+
+    watcher = DualBoxHysteresisWatcher(baseline=base, m1_eps=m1_eps, m2_outer=m2_outer)
+    trace: list[dict[str, Any]] = []
+    for idx, val in enumerate(series):
+        lbl = str(row_labels[idx]) if idx < len(row_labels) else f"W{idx + 1}"
+        trace.append(watcher.step(val, label=lbl))
+    rep = watcher.summary()
+    rep["series"] = [round(v, 4) for v in series[-32:]]
+    rep["trace"] = trace[-24:]
+    return rep

@@ -790,13 +790,13 @@ GEM_APP_CATALOG: tuple[GemAppSpec, ...] = (
     ),
     GemAppSpec(
         id="tracking",
-        label="Tracking",
+        label="Projector",
         page=1,
         accent="pink",
         category="app",
-        keywords=("tracking", "antenna", "radio", "waves", "burp", "browser", "digestion", "a_tau", "phi4", "metacognition", "intercept", "telemetry"),
-        cli_hint="Tracking Mode (Browser Antenna <-> AI 5-Layer Telemetry & Intercept Gate)",
-        description="Real-time Browser-to-AI Radio-Wave Telemetry, Burp Wave Intercept Gate, 5-Layer Digestion, & Kloster A_tau/Phi_4.",
+        keywords=("projector", "tracking", "antenna", "radio", "waves", "burp", "browser", "digestion", "a_tau", "phi4", "metacognition", "intercept", "telemetry", "bitplane", "aperture", "hysteresis"),
+        cli_hint="GEM Projector (Fig 3.2/5.3 Dual-Handle Aperture, 4 Compositing Modes, 16-Op Bit-Planes, M1/M2 Hysteresis & Disjoint DOM Slicing)",
+        description="Dual-handle Physical/Aperture/Logical GEM Projector with 4 compositing modes, 16-op bit-plane algebra, M1/M2 hysteresis, & surgical DOM slicing.",
         supports_popout=False,
     ),
     # ---- Page 2: 1989 GEM Creative & Publishing Suite + Systems Tools (7 tiles) ----
