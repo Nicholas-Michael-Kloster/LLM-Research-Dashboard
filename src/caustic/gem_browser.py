@@ -142,7 +142,7 @@ _RESEARCH_PORTALS: tuple[tuple[str, str, str], ...] = (
     ("Hugging Face Hub", "https://huggingface.co/models", "Inspect open-weight checkpoints & model cards"),
     ("DuckDuckGo", "https://duckduckgo.com/", "Privacy-first web search"),
     ("arXiv cs.LG", "https://arxiv.org/list/cs.LG/recent", "Recent machine learning preprints"),
-    ("GitHub", "https://github.com/Nicholas-Michael-Kloster", "Nuclide Research open repositories"),
+    ("GitHub", "https://github.com/Nicholas-Michael-Kloster", "Nuclide Research repositories"),
     ("Ollama Library", "https://ollama.com/library", "Local GGUF & open-weight model catalog"),
 )
 
