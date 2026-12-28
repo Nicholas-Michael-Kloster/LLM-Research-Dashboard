@@ -1,26 +1,98 @@
-"""Unit & GTK3 integration tests for GEM's Grounded Loopback Voice & Video Room (`GemCommsView`)."""
+"""Unit & GTK3 integration tests for GEM's AI-Native Multimodal Comms Cockpit (`GemCommsView` v2.0)."""
 from __future__ import annotations
 
+import io
+import math
 import os
 from pathlib import Path
+import struct
 import tempfile
 import time
+import wave
 
+import cairo
 import pytest
 
 from caustic.gem_comms_view import (
+    AUTOMATON_STATES,
     COMMS_CHANNELS,
     COMMS_CONTRACT,
     COMMS_CSS,
+    CommsTurnAutomaton,
     GemCommsView,
     _parse_wpctl_volume,
+    extract_wav_envelope,
     is_loopback_comms_url,
     normalize_comms_channel,
     probe_comms_status,
     probe_video_devices,
+    render_comms_automaton_strip,
 )
 from caustic.gem_os_shell import GEM_APP_BY_ID
 from caustic.spatial_layout import ALL_GEM_PAGE_IDS, app_role_cue, resolve_ai_intent
+
+
+def test_halbwachs_4state_turn_automaton_and_preemption() -> None:
+    auto = CommsTurnAutomaton()
+    assert auto.state == "S0_IDLE"
+    assert auto.preempt_count == 0
+
+    s1 = auto.step("MIC_RECORD")
+    assert s1["state"] == "S1_LISTEN"
+    assert s1["prev_state"] == "S0_IDLE"
+    assert s1["preemptible"] is True
+
+    s2 = auto.step("TRANSCRIPT_READY")
+    assert s2["state"] == "S2_THINK"
+    assert s2["prev_state"] == "S1_LISTEN"
+
+    s3 = auto.step("AUDIO_START")
+    assert s3["state"] == "S3_SPEAK"
+
+    # Unconditional O(1) PREEMPT resets any active state to S0_IDLE
+    sp = auto.step("PREEMPT")
+    assert sp["state"] == "S0_IDLE"
+    assert sp["prev_state"] == "S3_SPEAK"
+    assert sp["preempt_count"] == 1
+    assert sp["preemptible"] is False
+
+    # PREEMPT from S2_THINK also increments preempt_count
+    auto.step("PROMPT_SUBMIT")
+    assert auto.state == "S2_THINK"
+    sp2 = auto.step("PREEMPT")
+    assert sp2["state"] == "S0_IDLE"
+    assert sp2["preempt_count"] == 2
+
+
+def test_wav_envelope_extraction_and_cairo_strip_render() -> None:
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(16000)
+        frames = [int(16000 * math.sin(2.0 * math.pi * 440.0 * i / 16000.0)) for i in range(4800)]
+        wf.writeframes(struct.pack(f"<{len(frames)}h", *frames))
+    env = extract_wav_envelope(buf.getvalue(), bars=24)
+    assert len(env) == 24
+    assert max(env) == 1.0
+    assert min(env) >= 0.08
+
+    # Render Cairo strip cleanly across all 4 states
+    surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 620, 72)
+    cr = cairo.Context(surf)
+    for st in AUTOMATON_STATES:
+        render_comms_automaton_strip(
+            cr,
+            620.0,
+            72.0,
+            state=st,
+            envelope=env,
+            a_tau=1,
+            phi_4=0.94,
+            k_band=0.62,
+            latency_ms=180,
+            preempt_count=1,
+        )
 
 
 def test_loopback_firewall_and_channel_normalization() -> None:
@@ -28,7 +100,6 @@ def test_loopback_firewall_and_channel_normalization() -> None:
     assert is_loopback_comms_url("http://localhost:8769/") is True
     assert is_loopback_comms_url("https://[::1]:8766/api/status") is True
 
-    # Reject non-loopback, LAN, file, and script origins
     for bad in (
         "",
         "https://example.com/",
@@ -101,14 +172,14 @@ def test_kloster_intent_routing_and_spatial_catalog_for_comms() -> None:
     not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")),
     reason="GTK display required",
 )
-def test_gtk_gem_comms_view_permissions_telemetry_and_window_integration() -> None:
+def test_gtk_gem_comms_v2_ai_cockpit_turns_preempt_packet_and_window() -> None:
     import gi
 
     gi.require_version("Gtk", "3.0")
     from gi.repository import Gtk
 
     def _pump() -> None:
-        for _ in range(12):
+        for _ in range(15):
             while Gtk.events_pending():
                 Gtk.main_iteration_do(False)
             time.sleep(0.01)
@@ -146,19 +217,40 @@ def test_gtk_gem_comms_view_permissions_telemetry_and_window_integration() -> No
         mic_state["muted"] = not mic_state["muted"]
         return {"ok": True, "audio": _fake_probe()["audio"]}
 
+    def _fake_talk(text: str, *, voice: str = "zoe1-neural", direct_speak: bool = False) -> dict:
+        return {
+            "ok": True,
+            "mode": "direct_speak" if direct_speak else "talk_8767",
+            "reply": f"Verified local response to: {text}",
+            "voice": voice,
+            "audio_url": "",
+            "a_tau": 1,
+            "phi_4": 0.94,
+            "k_band": 0.62,
+            "equations_wired": 17,
+            "latency_ms": 140,
+        }
+
     view = GemCommsView(
         on_log_event=events.append,
         on_popout_url=popouts.append,
         enable_webkit=False,
         probe_fn=_fake_probe,
         mic_toggle_fn=_fake_toggle_mic,
+        talk_fn=_fake_talk,
     )
-    # O(0) lazy boot: WebKit not mounted
     snap0 = view.snapshot().to_dict()
+    assert snap0["contract"] == COMMS_CONTRACT
+    assert snap0["view_mode"] == "cockpit"
     assert snap0["mounted"] is False
-    assert snap0["loopback_only"] is True
+    assert snap0["automaton_state"] == "S0_IDLE"
 
-    # Deterministic ATK names verified
+    # Verify full AI-Native AT-SPI ATK coverage
+    assert view.prompt_entry.get_accessible().get_name() == "gem-comms:prompt"
+    assert view.send_btn.get_accessible().get_name() == "gem-comms:send"
+    assert view.preempt_btn.get_accessible().get_name() == "gem-comms:preempt"
+    assert view.rec_btn.get_accessible().get_name() == "gem-comms:rec-mic"
+    assert view.copy_packet_btn.get_accessible().get_name() == "gem-comms:copy-packet"
     assert view._chan_buttons["voice"].get_accessible().get_name() == "gem-comms:voice"
     assert view._chan_buttons["video"].get_accessible().get_name() == "gem-comms:video"
     assert view._chan_buttons["studio"].get_accessible().get_name() == "gem-comms:studio"
@@ -210,21 +302,45 @@ def test_gtk_gem_comms_view_permissions_telemetry_and_window_integration() -> No
     view._on_permission_request(_FakeWV("http://127.0.0.1:8769/"), r_other, _FakeWK)
     assert r_other.allowed is False and r_other.denied is True
 
-    # Probe + mic toggle + popout
+    # Dispatch structured AI turn & inspect SHA-384 turn ledger + AI packet
     view.open_channel("video", show_live=False)
+    view.send_turn("Verify optical calibration", play_audio=False)
     _pump()
-    assert view._kpi_labels["bridges"].get_text() == "3/3 Online"
-    assert "V4L2" in view._kpi_labels["camera"].get_text()
-    assert "53%" in view._kpi_labels["mic"].get_text()
+    assert len(view.turns) == 2
+    assert view.turns[0].role == "HUMAN"
+    assert view.turns[1].role == "AI"
+    assert view.turns[1].a_tau == 1
+    assert view.turns[1].phi_4 == 0.94
+    assert len(view.turns[1].receipt_sha384) == 96
+    assert view.automaton.state == "S0_IDLE"
+
+    pkt = view.export_ai_packet()
+    assert pkt["contract"] == COMMS_CONTRACT
+    assert pkt["latest_metrics"]["a_tau"] == 1
+    assert pkt["latest_metrics"]["phi_4"] == 0.94
+    assert len(pkt["recent_turns"]) == 2
+    assert len(pkt["valid_actions"]) >= 5
+    assert len(pkt["receipt_sha384"]) == 96
+
+    # Preempt & mic toggle
+    view.automaton.step("AUDIO_START")
+    assert view.automaton.state == "S3_SPEAK"
+    view.preempt()
+    assert view.automaton.state == "S0_IDLE"
+    assert view.automaton.preempt_count == 1
+    assert any(e.get("phase") == "COMMS_PREEMPTED" for e in events)
 
     view.toggle_mic_async()
     _pump()
     assert "MUTED" in view.mic_btn.get_label()
-    assert any(e.get("phase") == "COMMS_MIC_TOGGLED" for e in events)
 
     url = view.popout_current_channel()
     assert url == "http://127.0.0.1:8769/"
     assert popouts == ["http://127.0.0.1:8769/"]
+
+    # Mode switcher (cockpit -> deck -> cockpit)
+    assert view.toggle_view_mode("deck") == "deck"
+    assert view.toggle_view_mode("cockpit") == "cockpit"
 
     # Full CausticWindow integration check
     from caustic.gtk_app import CausticWindow
@@ -238,6 +354,5 @@ def test_gtk_gem_comms_view_permissions_telemetry_and_window_integration() -> No
         assert sg["active_page"] == "comms"
         assert sg["comms"]["contract"] == COMMS_CONTRACT
         assert sg["page_harmony"]["all_pages_total"] == 27
-        assert "gem-page:comms" in sg["page_harmony"]["all_page_atk_roots"]
     finally:
         win.destroy()

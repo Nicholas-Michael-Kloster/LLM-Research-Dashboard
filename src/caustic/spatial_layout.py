@@ -1184,7 +1184,7 @@ def build_spatial_scene_graph(
         "zones": zones_out,
         "studio_and_kernel": studio_out,
         "rome_os": rome_block,
-        "comms": dict(comms_state) if isinstance(comms_state, Mapping) else {"contract": "gem-comms-room/v1.0", "loopback_only": True, "mounted": False},
+        "comms": dict(comms_state) if isinstance(comms_state, Mapping) else {"contract": "gem-comms-room/v2.0", "loopback_only": True, "mounted": False},
         "workspaces": list(workspaces),
         "valid_actions": valid_actions,
         "page_harmony": evaluate_daily_driver_page_harmony(),
