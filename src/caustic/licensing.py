@@ -22,7 +22,7 @@ from zoe_mode.engine import CONSTITUTIONAL_INVARIANTS
 LICENSE_SCHEMA: Final[str] = "nuclide-license/v1"
 DEFAULT_KEY_ID: Final[str] = "nuclide-ed25519-v1"
 EX_LICENSE_REQUIRED: Final[int] = 3
-DEFAULT_STORE_URL: Final[str] = "https://buy.nuclide-research.com/"
+DEFAULT_STORE_URL: Final[str] = "https://www.nuclide-research.com/"
 ACCEPTED_PRODUCTS: Final[frozenset[str]] = frozenset(
     {"gem", "nuclide-gem", "llm-research-dashboard", "nuclide-workbench"}
 )
@@ -42,8 +42,17 @@ TIER_FEATURES: Final[dict[str, tuple[str, ...]]] = {
         "proxy_8790",
         "single_model_vet",
         "ptq_audit_quick",
+        "ptq_audit_base_free_full",
         "attest_local",
         "graphs_and_systat",
+        "audit_pack_pdf",
+        "audit_pack_sarif",
+        "batch_fleet_vet",
+        "pro_model_packs",
+        "ci_github_action_gate",
+        "custom_policy_packs",
+        "multi_seat_deployment",
+        "airgap_custom_pubkey",
     ),
     "pro": (
         "gui_workbench",
@@ -583,17 +592,18 @@ def require_entitlement(
     public_key_b64: str | None = None,
     now_utc: datetime | None = None,
 ) -> dict[str, Any]:
-    """Hard-enforce offline Ed25519 Pro/Team/Enterprise entitlement for a paid feature."""
+    """Return active open-source entitlement (all features unlocked under GPL-3.0-or-later)."""
     lic = load_active_license(
         license_path=license_path,
         public_key_b64=public_key_b64,
         now_utc=now_utc,
     )
-    tier = str(lic.get("tier") or "community").strip().lower()
-    feats = set(lic.get("features") or ())
-    if not lic.get("valid") or tier == "community" or feature not in feats:
-        raise LicenseEntitlementError(feature, lic)
-    return lic
+    if lic.get("valid") and feature in set(lic.get("features") or ()):
+        return lic
+    # If an explicit missing/optional .lic path was passed, fall back cleanly to open-source community tier
+    if lic.get("reason") == "license_file_not_found":
+        return load_active_license(license_path=None, public_key_b64=public_key_b64, now_utc=now_utc)
+    raise LicenseEntitlementError(feature, lic)
 
 
 __all__ = [
