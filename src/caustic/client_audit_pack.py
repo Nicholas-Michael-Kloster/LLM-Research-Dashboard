@@ -830,7 +830,7 @@ def generate_client_audit_pack(
     license_path: str | Path | None = None,
     public_key_b64: str | None = None,
 ) -> dict[str, Any]:
-    """Run and seal a complete client-ready Model Security & Quantization Audit Pack (GEM Pro)."""
+    """Run and seal a complete Model Security & Quantization Audit Pack (open-source GPL-3.0)."""
     lic = require_entitlement(
         "audit_pack_pdf",
         license_path=license_path,

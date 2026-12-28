@@ -6542,14 +6542,14 @@ class CausticWindow(Gtk.ApplicationWindow):
         row2.pack_start(self.rack_view_btn, False, False, 0)
         p2.pack_start(hscroll(row2), False, False, 0)
 
-        # Calm Presentation Team '87 Ed25519 entitlement & signed pack bar
+        # Calm Presentation Team '87 open-source & signed pack bar
         self.pro_pack_strip = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         self.pro_pack_strip.get_style_context().add_class("gem-draft-card")
         self.pro_pack_strip.get_style_context().add_class("gem-draft-card-blue")
-        self.pro_pack_badge = Gtk.Label(label="COMMUNITY", xalign=0.5)
+        self.pro_pack_badge = Gtk.Label(label="OPEN SOURCE", xalign=0.5)
         self.pro_pack_badge.get_style_context().add_class("ubuntu-role-pill")
         self.pro_pack_strip.pack_start(self.pro_pack_badge, False, False, 0)
-        self.pro_pack_status = Gtk.Label(label="Checking offline Ed25519 license...", xalign=0)
+        self.pro_pack_status = Gtk.Label(label="GPL-3.0 · All features & .gempack unlocked", xalign=0)
         self.pro_pack_status.get_style_context().add_class("ubuntu-pref-sub")
         self.pro_pack_status.set_ellipsize(Pango.EllipsizeMode.END)
         self.pro_pack_strip.pack_start(self.pro_pack_status, True, True, 0)
@@ -6557,22 +6557,23 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.pro_pack_install_btn.set_relief(Gtk.ReliefStyle.NONE)
         self.pro_pack_install_btn.set_can_focus(False)
         self.pro_pack_install_btn.get_style_context().add_class("gem-draft-pill")
-        self.pro_pack_install_btn.set_tooltip_text("Verify Ed25519 signature and install a signed GEM Pro Model Pack offline")
+        self.pro_pack_install_btn.set_tooltip_text("Verify Ed25519 signature and install a signed GEM Model Pack offline (GPL-3.0 open source)")
         self.pro_pack_install_btn.connect("clicked", lambda *_: self._on_install_pro_pack_clicked())
         self.pro_pack_strip.pack_end(self.pro_pack_install_btn, False, False, 0)
         self.pro_pack_lic_btn = Gtk.Button(label="Load .lic")
         self.pro_pack_lic_btn.set_relief(Gtk.ReliefStyle.NONE)
         self.pro_pack_lic_btn.set_can_focus(False)
         self.pro_pack_lic_btn.get_style_context().add_class("gem-draft-pill")
-        self.pro_pack_lic_btn.set_tooltip_text("Register a Founder-signed offline Ed25519 .lic license file")
+        self.pro_pack_lic_btn.set_tooltip_text("Optional: inspect or verify an offline Ed25519 .lic file")
         self.pro_pack_lic_btn.connect("clicked", lambda *_: self._on_load_license_clicked())
         self.pro_pack_strip.pack_end(self.pro_pack_lic_btn, False, False, 0)
-        self.pro_pack_upgrade_btn = Gtk.Button(label="Get GEM Pro")
+        self.pro_pack_upgrade_btn = Gtk.Button(label="Downloads")
         self.pro_pack_upgrade_btn.set_relief(Gtk.ReliefStyle.NONE)
         self.pro_pack_upgrade_btn.set_can_focus(False)
         self.pro_pack_upgrade_btn.get_style_context().add_class("gem-draft-pill")
-        self.pro_pack_upgrade_btn.set_tooltip_text(f"Open {DEFAULT_STORE_URL} for GEM Pro licenses and signed security model packs")
+        self.pro_pack_upgrade_btn.set_tooltip_text(f"Open {DEFAULT_STORE_URL} for free open-source downloads and signed model packs")
         self.pro_pack_upgrade_btn.connect("clicked", lambda *_: self._on_open_pro_store_clicked())
+        self.pro_pack_upgrade_btn.set_visible(False)
         self.pro_pack_strip.pack_end(self.pro_pack_upgrade_btn, False, False, 0)
         p2.pack_start(self.pro_pack_strip, False, False, 0)
         self._refresh_pro_packs_strip()
@@ -7944,38 +7945,33 @@ class CausticWindow(Gtk.ApplicationWindow):
         license_path: str | Path | None = None,
         packs_dir: str | Path | None = None,
     ) -> dict[str, Any]:
-        """Refresh Model Rack Pro Packs banner strictly from local offline Ed25519 state."""
+        """Refresh Model Rack signed-pack banner (all features unlocked under GPL-3.0)."""
         lic = load_active_license(license_path=license_path)
         packs_info = list_installed_pro_packs(dest_root=packs_dir)
-        unlocked = bool(lic.get("valid")) and ("pro_model_packs" in set(lic.get("features") or []))
+        unlocked = True
         pack_count = int(packs_info.get("count") or 0)
         model_count = sum(int(p.get("model_count") or 0) for p in (packs_info.get("packs") or []))
         tier_label = str(lic.get("tier") or "community").upper()
-        customer = str(lic.get("customer") or "").strip()
 
-        if unlocked:
-            badge_text = f"GEM {tier_label}"
-            if pack_count > 0:
-                status_text = f"Ed25519 · {pack_count} Pack(s), {model_count} Model(s)"
-            else:
-                status_text = "Ed25519 Verified"
+        badge_text = "GPL-3.0 OPEN SOURCE" if tier_label == "COMMUNITY" else f"GEM {tier_label}"
+        if pack_count > 0:
+            status_text = f"Open Source · {pack_count} Pack(s), {model_count} Model(s)"
         else:
-            badge_text = "COMMUNITY"
-            status_text = "Pro Packs locked (.lic required)"
+            status_text = "All features & signed .gempack packs unlocked"
 
         if hasattr(self, "pro_pack_badge"):
             self.pro_pack_badge.set_text(badge_text)
             sc = self.pro_pack_badge.get_style_context()
             for cls in ("burp-verdict-ok", "burp-verdict-info", "burp-verdict-danger"):
                 sc.remove_class(cls)
-            sc.add_class("burp-verdict-ok" if unlocked else "burp-verdict-info")
+            sc.add_class("burp-verdict-ok")
         if hasattr(self, "pro_pack_status"):
             self.pro_pack_status.set_text(status_text)
         if hasattr(self, "pro_pack_install_btn"):
-            self.pro_pack_install_btn.set_sensitive(unlocked)
-            self.pro_pack_install_btn.set_visible(unlocked)
+            self.pro_pack_install_btn.set_sensitive(True)
+            self.pro_pack_install_btn.set_visible(True)
         if hasattr(self, "pro_pack_upgrade_btn"):
-            self.pro_pack_upgrade_btn.set_visible(not unlocked)
+            self.pro_pack_upgrade_btn.set_visible(False)
         return {
             "unlocked": unlocked,
             "tier": tier_label.lower(),

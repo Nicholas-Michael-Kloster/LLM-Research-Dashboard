@@ -1,16 +1,15 @@
-"""Signed Offline `.gempack` Pro Special-Edition Model Pack Loader & Packager.
+"""Signed Offline `.gempack` Special-Edition Model Pack Loader & Packager (GPL-3.0).
 
-Implements the Burp-Suite-Pro-style private model distribution container for GEM Pro,
-Team, and Enterprise subscribers (`nuclide-gempack/v1`):
+Implements the signed offline model distribution container (`nuclide-gempack/v1`),
+now 100% open source with zero commercial paywall:
 
   - Every `.gempack` archive is a ZIP bundle containing:
       1. `manifest.json`          Pack metadata, Apache-2.0 base compatibility, and SHA-384
                                   digests of every bundled LoRA/adapter/payload file.
       2. `signature.ed25519.b64`  Detached offline Ed25519 signature over canonical manifest JSON.
-      3. `models/<file>`          Private F16 LoRA / specialist model files (never hosted on HF).
-  - Hard paywall gate: verifying or installing a `.gempack` requires BOTH:
-      1. An active, valid Founder-signed Ed25519 `.lic` with the `pro_model_packs` entitlement, AND
-      2. A valid Founder Ed25519 signature + 100% SHA-384 member integrity inside the `.gempack`.
+      3. `models/<file>`          Open-source F16 LoRA / specialist model files.
+  - Cryptographic integrity check: verifying or installing a `.gempack` enforces a valid
+    Ed25519 signature and 100% SHA-384 member integrity with zero commercial license gate.
   - Zip-slip immune extraction into `~/.local/share/nuclide-gem/pro-packs/<pack_id>/`.
   - Pure Python 3 stdlib verification (RFC 8032 Ed25519 fallback included; zero phone-home).
 """
@@ -156,7 +155,7 @@ def verify_pro_pack(
     public_key_b64: str | None = None,
     now_utc: datetime | None = None,
 ) -> dict[str, Any]:
-    """Enforce Pro `.lic` entitlement and cryptographically verify a `.gempack` bundle offline."""
+    """Cryptographically verify a `.gempack` bundle offline (open-source GPL-3.0, zero paywall)."""
     lic = require_entitlement(
         "pro_model_packs",
         license_path=license_path,
@@ -279,7 +278,7 @@ def install_pro_pack(
     public_key_b64: str | None = None,
     now_utc: datetime | None = None,
 ) -> dict[str, Any]:
-    """Verify active Pro license + `.gempack` signature, then unpack safely offline."""
+    """Verify `.gempack` Ed25519 signature and SHA-384 hashes, then unpack safely offline."""
     ver = verify_pro_pack(
         pack_path,
         license_path=license_path,

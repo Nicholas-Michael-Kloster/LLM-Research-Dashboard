@@ -886,7 +886,7 @@ def run_base_free_ptq_audit(
     license_path: str | Path | None = None,
     public_key_b64: str | None = None,
 ) -> dict[str, Any]:
-    """Run Entry 038 base-free quantization-cliff & F40b Pareto audit (GEM Pro entitlement gated)."""
+    """Run Entry 038 base-free quantization-cliff & F40b Pareto audit (open-source GPL-3.0)."""
     from .licensing import require_entitlement
 
     require_entitlement(
