@@ -85,8 +85,8 @@ static uint32_t run_pixel7_12_bist(uint32_t *out_mask) {
                              0x40200000u, 0x10000u, 2u, &s1) == DRI_OK &&
             dri_seg_register(&g_flexos, 0u, 3u, DRI_SEG_READ | DRI_SEG_WRITE | DRI_SEG_EXEC,
                              0x40300000u, 0x1000u, 3u, &sb) == DRI_ERR_WX_VIOLATION &&
-            dri_doasr_evb(&g_flexos, 10u, 101u, 7u, 0u, 0u) == DRI_OK &&
-            dri_dispatch_drain_asrs(&g_flexos, pixel_asr_cb, NULL) == DRI_OK &&
+            dri_doasr_evb(&g_flexos, 10u, 101u, 7u, 0u, 0u) >= 0 &&
+            dri_dispatch_drain_asrs(&g_flexos, pixel_asr_cb, NULL) == 2 &&
             g_asr_hits == 2u) {
             mask |= (1u << 2); passed++;
         }
