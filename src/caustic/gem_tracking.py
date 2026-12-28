@@ -79,6 +79,20 @@ from .gem_rf_scope import (
     render_sdr_spectrum_waterfall_cairo,
     resolve_bitplane_opcode,
 )
+from .gem_tracking_studio import (
+    TRACKING_APP_BY_ID,
+    TRACKING_APP_SPECS,
+    TRACKING_STUDIO_CSS,
+    TRACKING_TAB_ALIASES,
+    hit_test_studio_regions,
+    render_instrument_icon_surface,
+    render_studio_compass_cairo,
+    render_studio_ocean_cairo,
+    render_studio_oscilloscope_cairo,
+    render_studio_projector_cairo,
+    render_studio_spectrum_cairo,
+    render_studio_wikirace_cairo,
+)
 from .gem_browser_control import (
     LOOPBACK_HOSTS,
     ensure_control_token,
@@ -2296,83 +2310,7 @@ def post_to_live_tracking(path: str, payload: Mapping[str, Any], *, timeout_s: f
 # 6. GTK3 Full-Panel GEM Tracking View (Burp-Style + Live Radio-Wave Scope)
 # ---------------------------------------------------------------------------
 
-TRACKING_CSS: str = """
-.gem-trk-brand {
-    font-size: 11px;
-    font-weight: 800;
-    letter-spacing: 1.2px;
-    color: #EC4899;
-}
-.gem-trk-entry {
-    min-height: 30px;
-    border-radius: 6px;
-    padding: 2px 10px;
-}
-.gem-trk-primary-btn {
-    min-height: 30px;
-    padding: 2px 14px;
-    border-radius: 6px;
-    font-weight: 700;
-    border: 1px solid alpha(#EC4899, 0.72);
-    color: #F9A8D4;
-}
-.gem-trk-primary-btn:hover {
-    border-color: #EC4899;
-}
-.gem-trk-pill-btn {
-    min-height: 28px;
-    padding: 2px 10px;
-    border-radius: 6px;
-    font-weight: 600;
-    border: 1px solid alpha(@theme_fg_color, 0.16);
-}
-.gem-trk-hold-on {
-    border: 1px solid #F59E0B;
-    color: #FBBF24;
-    font-weight: 700;
-}
-.gem-trk-stat-key {
-    font-size: 10px;
-    opacity: 0.62;
-    font-weight: 600;
-}
-.gem-trk-stat-val {
-    font-size: 12px;
-    font-weight: 700;
-}
-.gem-trk-sep {
-    opacity: 0.22;
-    padding: 0 3px;
-}
-.gem-trk-rf-mode {
-    min-height: 22px;
-    padding: 1px 10px;
-    border-radius: 999px;
-    font-size: 11px;
-    font-weight: 600;
-    border: 1px solid alpha(@theme_fg_color, 0.16);
-}
-.gem-trk-rf-mode:checked {
-    border-color: #38BDF8;
-    color: #7DD3FC;
-}
-.gem-trk-mono {
-    font-family: monospace;
-    font-size: 10pt;
-}
-.gem-trk-nb {
-    border: none;
-}
-.gem-trk-nb > header {
-    border-bottom: 1px solid alpha(@theme_fg_color, 0.12);
-    padding: 2px 8px 0 8px;
-}
-.gem-trk-nb > header tab {
-    padding: 5px 14px;
-    font-weight: 600;
-    font-size: 11.5px;
-}
-"""
+TRACKING_CSS: str = TRACKING_STUDIO_CSS
 
 
 def _render_radio_wave_oscilloscope(
@@ -2524,7 +2462,7 @@ def _render_radio_wave_oscilloscope(
 
 
 class GemTrackingView:
-    """Full-panel Right-Pane GEM Tracking workbench wired to GEM Browser & $GEM_SESSION."""
+    """Studio-grade GEM Projector & Instrument Cockpit (Ubuntu Apps Grid + Graphs-Style Dropdown)."""
 
     def __init__(
         self,
@@ -2542,6 +2480,7 @@ class GemTrackingView:
         from gi.repository import Gdk, GLib, Gtk, Pango
 
         self._Gtk = Gtk
+        self._Gdk = Gdk
         self._GLib = GLib
         self._Pango = Pango
         self._on_open_browser = on_open_browser
@@ -2570,20 +2509,28 @@ class GemTrackingView:
             except Exception:
                 self.rpc_server = None
 
+        self._theme: dict[str, Any] = {}
+        self._font_scale: float = 1.0
+        self._active_app: str = "apps"  # Starts on Ubuntu-style 4x2 Instrument App Grid
+        self._last_instrument: str = "projector"
         self._selected_wave_id: str | None = None
         self._active_held_id: str | None = None
         self._tracking_busy: bool = False
-        self._rf_view_mode: str = "spectrum_waterfall"
-        self._rf_mode_buttons: dict[str, Any] = {}
-        self._proj_mode_buttons: dict[int, Any] = {}
-        self._syncing_projector_ui: bool = False
         self._anomalies_only: bool = False
-        self._syncing_tau: bool = False
+        self._mirror_browser_enabled: bool = True
+        self._wikirace_use_llm: bool = False
+        self._l4_auto_enabled: bool = False
+        self._shadow_mode_enabled: bool = False
+        self._hit_regions: list[dict[str, Any]] = []
+        self._hover_readout: str = ""
+        self._open_popovers: list[Any] = []
+        self._ubuntu_tile_btns: dict[str, Any] = {}
+        self._ubuntu_tile_subs: dict[str, Any] = {}
 
-        # Apply sleek theme-neutral CSS once
+        # Load theme-neutral Studio CSS once (zero white Adwaita edge bleed)
         try:
             css_prov = Gtk.CssProvider()
-            css_prov.load_from_data(TRACKING_CSS.encode("utf-8"))
+            css_prov.load_from_data(TRACKING_STUDIO_CSS.encode("utf-8"))
             screen = Gdk.Screen.get_default()
             if screen is not None:
                 Gtk.StyleContext.add_provider_for_screen(screen, css_prov, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
@@ -2601,226 +2548,198 @@ class GemTrackingView:
         root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         self.widget = root
 
-        # ---- 1. Sleek Single-Line Command Bar (Native margins -> crisp 10px alignment, zero edge artifacts) ----
-        top_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        top_bar.set_margin_start(10)
-        top_bar.set_margin_end(10)
-        top_bar.set_margin_top(8)
-        top_bar.set_margin_bottom(6)
+        # ---- 1. Single Clean 1-Line Control Bar (Exact Graphs Gallery Craft) ----
+        top_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        top_bar.get_style_context().add_class("gem-trk-bar")
 
-        brand_lbl = Gtk.Label(label="GEM PROJECTOR", xalign=0)
-        brand_lbl.get_style_context().add_class("gem-trk-brand")
+        # 1a. Ubuntu Apps Home Button
+        self.btn_apps_home = Gtk.Button()
+        self.btn_apps_home.set_can_focus(False)
+        self.btn_apps_home.get_style_context().add_class("gem-trk-btn")
+        self.btn_apps_home.set_tooltip_text("Return to Ubuntu-style Instrument Cockpit Grid")
+        apps_in = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=5)
+        self._apps_btn_icon = Gtk.Image()
+        apps_in.pack_start(self._apps_btn_icon, False, False, 0)
+        apps_in.pack_start(Gtk.Label(label="Apps"), False, False, 0)
+        self.btn_apps_home.add(apps_in)
+        self.btn_apps_home.connect("clicked", lambda *_: self.select_instrument("apps"))
+        top_bar.pack_start(self.btn_apps_home, False, False, 0)
 
+        # 1b. Iconic 2x4 Visual Instrument Dropdown Button (Exact Graphs Pattern!)
+        self.instrument_btn = Gtk.Button()
+        self.instrument_btn.set_can_focus(False)
+        self.instrument_btn.get_style_context().add_class("gem-trk-btn")
+        self.instrument_btn.set_tooltip_text("Choose an instrument from the 2x4 Visual Gallery")
+        inst_in = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        self._inst_btn_icon = Gtk.Image()
+        self._inst_btn_lbl = Gtk.Label(label="Instruments \u25be")
+        inst_in.pack_start(self._inst_btn_icon, False, False, 0)
+        inst_in.pack_start(self._inst_btn_lbl, False, False, 0)
+        self.instrument_btn.add(inst_in)
+        self.instrument_btn.connect("clicked", lambda *_: self._open_instrument_popover())
+        top_bar.pack_start(self.instrument_btn, False, False, 0)
+
+        # 1c. Adaptive Single Context Bar (Changes cleanly per active app - zero duplicate inputs!)
+        self._ctx_stack = Gtk.Stack()
+        self._ctx_stack.set_transition_type(Gtk.StackTransitionType.NONE)
+
+        # Context: Apps Home (quiet status cue)
+        ctx_apps = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        self._apps_bar_lbl = Gtk.Label(label="Choose an instrument below or open the visual dropdown", xalign=0)
+        self._apps_bar_lbl.get_style_context().add_class("gem-trk-stat-key")
+        ctx_apps.pack_start(self._apps_bar_lbl, True, True, 4)
+        self._ctx_stack.add_named(ctx_apps, "apps")
+
+        # Context: Subject / URL Tracking
+        ctx_subj = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         self.subject_entry = Gtk.Entry()
         self.subject_entry.set_text("P-59 Airacomet")
         self.subject_entry.set_placeholder_text("Subject or URL (e.g. P-59 Airacomet, https://...)")
-        self.subject_entry.set_width_chars(18)
+        self.subject_entry.set_width_chars(20)
         self.subject_entry.get_style_context().add_class("gem-trk-entry")
         self.subject_entry.connect("activate", lambda *_: self.start_tracking_current())
 
         self.btn_track = Gtk.Button(label="Track")
         self.btn_track.set_can_focus(False)
-        self.btn_track.get_style_context().add_class("gem-trk-primary-btn")
+        self.btn_track.get_style_context().add_class("gem-trk-btn")
+        self.btn_track.get_style_context().add_class("gem-trk-btn-pink")
         self.btn_track.connect("clicked", lambda *_: self.start_tracking_current())
+        ctx_subj.pack_start(self.subject_entry, True, True, 0)
+        ctx_subj.pack_start(self.btn_track, False, False, 0)
+        self._ctx_stack.add_named(ctx_subj, "subject")
+
+        # Context: WikiRace From -> To
+        ctx_wr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        self.wr_start_entry = Gtk.Entry()
+        self.wr_start_entry.set_text("Bell P-59 Airacomet")
+        self.wr_start_entry.set_placeholder_text("Start Wikipedia article")
+        self.wr_start_entry.set_width_chars(16)
+        self.wr_start_entry.get_style_context().add_class("gem-trk-entry")
+        self.wr_start_entry.connect("activate", lambda *_: self._run_wikirace_ui())
+
+        wr_arrow = Gtk.Label(label="->")
+        wr_arrow.get_style_context().add_class("gem-trk-stat-key")
+
+        self.wr_target_entry = Gtk.Entry()
+        self.wr_target_entry.set_text("Commodore 64")
+        self.wr_target_entry.set_placeholder_text("Target Wikipedia article")
+        self.wr_target_entry.set_width_chars(14)
+        self.wr_target_entry.get_style_context().add_class("gem-trk-entry")
+        self.wr_target_entry.connect("activate", lambda *_: self._run_wikirace_ui())
+
+        self.btn_wr_run = Gtk.Button(label="Race")
+        self.btn_wr_run.set_can_focus(False)
+        self.btn_wr_run.get_style_context().add_class("gem-trk-btn")
+        self.btn_wr_run.get_style_context().add_class("gem-trk-btn-pink")
+        self.btn_wr_run.connect("clicked", lambda *_: self._run_wikirace_ui())
+
+        ctx_wr.pack_start(self.wr_start_entry, True, True, 0)
+        ctx_wr.pack_start(wr_arrow, False, False, 0)
+        ctx_wr.pack_start(self.wr_target_entry, True, True, 0)
+        ctx_wr.pack_start(self.btn_wr_run, False, False, 0)
+        self._ctx_stack.add_named(ctx_wr, "wikirace")
+
+        # Context: Compass DF Gyro Controls
+        ctx_comp = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        self.comp_mode_combo = Gtk.ComboBoxText()
+        for cm_id, cm_lbl in (
+            ("ring_laser_gyro", "Ring Laser Gyro"),
+            ("mechanical_gyro", "Mechanical Gyro"),
+            ("live_llm_pointer", "Live LLM Pointer"),
+        ):
+            self.comp_mode_combo.append(cm_id, cm_lbl)
+        self.comp_mode_combo.set_active(0)
+
+        self.comp_deg_spin = Gtk.SpinButton.new_with_range(0.0, 359.0, 15.0)
+        self.comp_deg_spin.set_value(45.0)
+        self.comp_deg_spin.set_width_chars(3)
+        self.comp_m_spin = Gtk.SpinButton.new_with_range(10.0, 500.0, 10.0)
+        self.comp_m_spin.set_value(120.0)
+        self.comp_m_spin.set_width_chars(3)
+
+        btn_comp_step = Gtk.Button(label="Step")
+        btn_comp_step.set_can_focus(False)
+        btn_comp_step.get_style_context().add_class("gem-trk-btn")
+        btn_comp_step.connect("clicked", lambda *_: self._run_compass_leg())
+
+        btn_comp_box = Gtk.Button(label="Fly Box")
+        btn_comp_box.set_can_focus(False)
+        btn_comp_box.get_style_context().add_class("gem-trk-btn")
+        btn_comp_box.get_style_context().add_class("gem-trk-btn-pink")
+        btn_comp_box.connect("clicked", lambda *_: self._run_compass_pattern())
+
+        btn_comp_rst = Gtk.Button(label="Reset")
+        btn_comp_rst.set_can_focus(False)
+        btn_comp_rst.get_style_context().add_class("gem-trk-btn")
+        btn_comp_rst.connect("clicked", lambda *_: (self.compass_engine.reset(), self._refresh_compass_ui()))
+
+        ctx_comp.pack_start(self.comp_mode_combo, False, False, 0)
+        ctx_comp.pack_start(Gtk.Label(label="deg:"), False, False, 0)
+        ctx_comp.pack_start(self.comp_deg_spin, False, False, 0)
+        ctx_comp.pack_start(Gtk.Label(label="m:"), False, False, 0)
+        ctx_comp.pack_start(self.comp_m_spin, False, False, 0)
+        ctx_comp.pack_start(btn_comp_step, False, False, 0)
+        ctx_comp.pack_start(btn_comp_box, False, False, 0)
+        ctx_comp.pack_start(btn_comp_rst, False, False, 0)
+        self._ctx_stack.add_named(ctx_comp, "compass")
+
+        top_bar.pack_start(self._ctx_stack, True, True, 4)
+
+        # 1d. Right-side Graphs-Style Action Controls (Options Popover + Data Drawer + Stop + Antenna)
+        self.options_btn = Gtk.Button(label="Options \u25be")
+        self.options_btn.set_can_focus(False)
+        self.options_btn.get_style_context().add_class("gem-trk-btn")
+        self.options_btn.set_tooltip_text("Compositing Mode, Bit-Plane Op 0-15, Aperture, Kloster tau, Policy & LLM Actions")
+        self.options_btn.connect("clicked", lambda *_: self._open_options_popover())
+
+        self.data_btn = Gtk.ToggleButton(label="Data")
+        self.data_btn.set_can_focus(False)
+        self.data_btn.get_style_context().add_class("gem-trk-btn")
+        self.data_btn.set_tooltip_text("Toggle collapsible deep telemetry & SHA-384 inspector drawer")
+        self.data_btn.connect("toggled", self._on_data_drawer_toggled)
 
         self.hold_toggle = Gtk.ToggleButton(label="Stop Waves")
         self.hold_toggle.set_can_focus(False)
-        self.hold_toggle.get_style_context().add_class("gem-trk-pill-btn")
+        self.hold_toggle.get_style_context().add_class("gem-trk-btn")
         self.hold_toggle.set_tooltip_text("Burp Intercept Gate: freeze incoming browser waves before AI digestion")
         self.hold_toggle.connect("toggled", self._on_hold_toggled)
 
         self.btn_antenna = Gtk.Button(label="Antenna")
         self.btn_antenna.set_can_focus(False)
-        self.btn_antenna.get_style_context().add_class("gem-trk-pill-btn")
+        self.btn_antenna.get_style_context().add_class("gem-trk-btn")
         self.btn_antenna.set_tooltip_text("Open or focus GEM Browser ('The Antenna')")
         self.btn_antenna.connect("clicked", lambda *_: self._open_in_antenna(None))
 
-        # Secondary controls neatly tucked inside a clean Options popover (zero toolbar bloat!)
-        self.options_btn = Gtk.MenuButton(label="Options")
-        self.options_btn.set_can_focus(False)
-        self.options_btn.get_style_context().add_class("gem-trk-pill-btn")
-        opt_pop = Gtk.Popover()
-        opt_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        opt_box.set_border_width(12)
-
-        tau_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        tau_row.pack_start(Gtk.Label(label="Kloster Floor tau:", xalign=0), True, True, 0)
-        self.tau_spin = Gtk.SpinButton.new_with_range(0.02, 0.85, 0.02)
-        self.tau_spin.set_digits(2)
-        self.tau_spin.set_value(DEFAULT_TRACKING_TAU)
-        self.tau_spin.connect("value-changed", self._on_tau_spin_changed)
-        tau_row.pack_end(self.tau_spin, False, False, 0)
-        opt_box.pack_start(tau_row, False, False, 0)
-
-        self.mirror_chk = Gtk.CheckButton(label="Mirror Primary URL in GEM Browser")
-        self.mirror_chk.set_active(True)
-        self.mirror_chk.set_can_focus(False)
-        opt_box.pack_start(self.mirror_chk, False, False, 0)
-
-        self.l4_chk = Gtk.CheckButton(label="Auto-Probe L4 Model Logprobs (Prior -> Post)")
-        self.l4_chk.set_active(False)
-        self.l4_chk.set_can_focus(False)
-        self.l4_chk.connect("toggled", lambda cb: self.engine.set_l4_eval(enabled=cb.get_active()))
-        opt_box.pack_start(self.l4_chk, False, False, 0)
-
-        self.shadow_chk = Gtk.CheckButton(label="Policy Shadow Mode (Log Only, No Live Mutation)")
-        self.shadow_chk.set_active(False)
-        self.shadow_chk.set_can_focus(False)
-        self.shadow_chk.connect("toggled", lambda cb: self.engine.set_anomaly_shadow_mode(cb.get_active()))
-        opt_box.pack_start(self.shadow_chk, False, False, 0)
-
-        opt_box.pack_start(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL), False, False, 2)
-
-        self.btn_probe_l4 = Gtk.Button(label="Probe L4 Logprob Shift Now")
-        self.btn_probe_l4.set_can_focus(False)
-        self.btn_probe_l4.get_style_context().add_class("gem-trk-pill-btn")
-        self.btn_probe_l4.connect("clicked", lambda *_: (opt_pop.popdown(), self.probe_selected_l4()))
-        opt_box.pack_start(self.btn_probe_l4, False, False, 0)
-
-        self.btn_promote_shadow = Gtk.Button(label="Promote Latest Shadow Proposal")
-        self.btn_promote_shadow.set_can_focus(False)
-        self.btn_promote_shadow.get_style_context().add_class("gem-trk-pill-btn")
-        self.btn_promote_shadow.connect("clicked", lambda *_: (opt_pop.popdown(), self.promote_shadow_policy_ui()))
-        opt_box.pack_start(self.btn_promote_shadow, False, False, 0)
-
-        self.btn_rollback_policy = Gtk.Button(label="Rollback Anomaly Policy")
-        self.btn_rollback_policy.set_can_focus(False)
-        self.btn_rollback_policy.get_style_context().add_class("gem-trk-pill-btn")
-        self.btn_rollback_policy.connect("clicked", lambda *_: (opt_pop.popdown(), self.rollback_anomaly_policy_ui()))
-        opt_box.pack_start(self.btn_rollback_policy, False, False, 0)
-
-        self.btn_clear = Gtk.Button(label="Clear Captured Waves")
-        self.btn_clear.set_can_focus(False)
-        self.btn_clear.get_style_context().add_class("gem-trk-pill-btn")
-        self.btn_clear.connect("clicked", lambda *_: (opt_pop.popdown(), self.engine.clear()))
-        opt_box.pack_start(self.btn_clear, False, False, 0)
-
-        rpc_note = Gtk.Label(
-            label=f"Loopback RPC: {self.rpc_server.base_url if self.rpc_server else 'local'}",
-            xalign=0,
-        )
-        rpc_note.get_style_context().add_class("gem-trk-stat-key")
-        opt_box.pack_start(rpc_note, False, False, 2)
-        opt_box.show_all()
-        opt_pop.add(opt_box)
-        self.options_btn.set_popover(opt_pop)
-
-        top_bar.pack_start(brand_lbl, False, False, 0)
-        top_bar.pack_start(self.subject_entry, True, True, 0)
-        top_bar.pack_start(self.btn_track, False, False, 0)
-        top_bar.pack_start(self.hold_toggle, False, False, 0)
-        top_bar.pack_start(self.btn_antenna, False, False, 0)
-        top_bar.pack_start(self.options_btn, False, False, 0)
+        top_bar.pack_end(self.btn_antenna, False, False, 0)
+        top_bar.pack_end(self.hold_toggle, False, False, 0)
+        top_bar.pack_end(self.data_btn, False, False, 0)
+        top_bar.pack_end(self.options_btn, False, False, 0)
         root.pack_start(top_bar, False, False, 0)
 
-        # ---- 2. Ultra-Clean Inline Telemetry Ribbon (Replaces 7 chunky KPI boxes!) ----
-        root.pack_start(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL), False, False, 0)
-        ribbon = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-        ribbon.set_margin_start(10)
-        ribbon.set_margin_end(10)
-        ribbon.set_margin_top(5)
-        ribbon.set_margin_bottom(5)
-        self._kpi_labels: dict[str, Any] = {}
-        stat_specs = (
-            ("a_tau", "A_tau"),
-            ("phi4", "Phi_4"),
-            ("delta_a", "dA"),
-            ("compression", "Cut"),
-            ("xray", "X-Ray"),
-            ("waves", "RF"),
-            ("taint", "Taint"),
-        )
-        for s_idx, (key, lbl_txt) in enumerate(stat_specs):
-            if s_idx > 0:
-                sep = Gtk.Label(label="|")
-                sep.get_style_context().add_class("gem-trk-sep")
-                ribbon.pack_start(sep, False, False, 0)
-            k_lbl = Gtk.Label(label=lbl_txt, xalign=0)
-            k_lbl.get_style_context().add_class("gem-trk-stat-key")
-            v_lbl = Gtk.Label(label="-", xalign=0)
-            v_lbl.get_style_context().add_class("gem-trk-stat-val")
-            ribbon.pack_start(k_lbl, False, False, 0)
-            ribbon.pack_start(v_lbl, False, False, 0)
-            self._kpi_labels[key] = v_lbl
-
-        self.gate_pill = Gtk.Label(label="STANDBY", xalign=0.5)
-        self.gate_pill.set_valign(Gtk.Align.CENTER)
-        self.gate_pill.get_style_context().add_class("ubuntu-role-pill")
-        self.gate_pill.get_style_context().add_class("burp-verdict-info")
-        ribbon.pack_end(self.gate_pill, False, False, 0)
-        root.pack_start(ribbon, False, False, 0)
-
-        # ---- 3. Authentic SDR RF Graphing Bar + Dual-Pane Spectrum / Waterfall Canvas ----
-        root.pack_start(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL), False, False, 0)
-        rf_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-        rf_bar.set_margin_start(10)
-        rf_bar.set_margin_end(10)
-        rf_bar.set_margin_top(5)
-        rf_bar.set_margin_bottom(5)
-        rf_group: Any = None
-        for mode_id, mode_lbl in (
-            ("spectrum_waterfall", "Spectrum + Waterfall"),
-            ("iq_carrier", "Signal vs. Time"),
-            ("matrix_heatmap", "2D Matrix a(t,c)"),
-            ("polar_df", "Radiation"),
-        ):
-            rb = Gtk.RadioButton.new_with_label_from_widget(rf_group, mode_lbl)
-            rb.set_mode(False)
-            rb.set_can_focus(False)
-            rb.get_style_context().add_class("gem-trk-rf-mode")
-            if rf_group is None:
-                rf_group = rb
-                rb.set_active(True)
-            rb.connect("toggled", self._on_rf_mode_toggled, mode_id)
-            self._rf_mode_buttons[mode_id] = rb
-            rf_bar.pack_start(rb, False, False, 0)
-
-        self.btn_project_3s = Gtk.Button(label="Project 3-Stream")
-        self.btn_project_3s.set_can_focus(False)
-        self.btn_project_3s.get_style_context().add_class("gem-trk-rf-mode")
-        self.btn_project_3s.set_tooltip_text("Run live Stream 1 (AI Projection) vs Stream 2 (Wire) -> Stream 3 Emergent X-Ray")
-        self.btn_project_3s.connect("clicked", lambda *_: self.project_selected_three_stream())
-        rf_bar.pack_end(self.btn_project_3s, False, False, 0)
-
-        self.btn_evolve_policy = Gtk.Button(label="Evolve Policy")
-        self.btn_evolve_policy.set_can_focus(False)
-        self.btn_evolve_policy.get_style_context().add_class("gem-trk-rf-mode")
-        self.btn_evolve_policy.set_tooltip_text("Run Anomaly Field Analyst LLM over a(t,c) to refine tau_c, M/R, and K with Halbwachs clamping & rollback")
-        self.btn_evolve_policy.connect("clicked", lambda *_: self.evolve_anomaly_policy_ui())
-        rf_bar.pack_end(self.btn_evolve_policy, False, False, 0)
-        root.pack_start(rf_bar, False, False, 0)
-
-        self.scope_canvas = Gtk.DrawingArea()
-        self.scope_canvas.set_size_request(-1, 212)
-        self.scope_canvas.get_style_context().add_class("gem-trk-rf-frame")
-        self.scope_canvas.connect("draw", self._on_draw_scope)
-        root.pack_start(self.scope_canvas, False, False, 0)
-
-        # ---- 4. Burp-Style Hold / Intercept Drawer (auto-reveals ONLY when Armed or Held!) ----
-        self.hold_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
-        self.hold_box.get_style_context().add_class("burp-plain-card-blue")
+        # ---- 2. Burp Hold / Intercept Drawer (Auto-reveals ONLY when Armed or Holding a Wave) ----
+        self.hold_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        self.hold_box.get_style_context().add_class("gem-trk-hold-drawer")
         self.hold_box.set_no_show_all(True)
         self.hold_box.set_visible(False)
 
         h_top = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         self.hold_lbl = Gtk.Label(label="Intercept Queue: 0 waves paused", xalign=0)
-        self.hold_lbl.get_style_context().add_class("burp-plain-headline")
         self.hold_taint_lbl = Gtk.Label(label="CLEAN", xalign=0.5)
-        self.hold_taint_lbl.get_style_context().add_class("burp-verdict-pill")
+        self.hold_taint_lbl.get_style_context().add_class("gem-trk-stat-key")
 
         self.btn_step = Gtk.Button(label="Step -> Digest")
         self.btn_step.set_can_focus(False)
-        self.btn_step.get_style_context().add_class("burp-mini-btn")
+        self.btn_step.get_style_context().add_class("gem-trk-btn")
         self.btn_step.connect("clicked", self._on_step_held)
 
         self.btn_drop = Gtk.Button(label="Drop Wave")
         self.btn_drop.set_can_focus(False)
-        self.btn_drop.get_style_context().add_class("burp-mini-btn")
+        self.btn_drop.get_style_context().add_class("gem-trk-btn")
         self.btn_drop.connect("clicked", self._on_drop_held)
 
         self.btn_rel_all = Gtk.Button(label="Release All")
         self.btn_rel_all.set_can_focus(False)
-        self.btn_rel_all.get_style_context().add_class("burp-mini-btn")
+        self.btn_rel_all.get_style_context().add_class("gem-trk-btn")
         self.btn_rel_all.connect("clicked", lambda *_: self.engine.intercept_queue.release_all())
 
         h_top.pack_start(self.hold_lbl, True, True, 0)
@@ -2832,93 +2751,78 @@ class GemTrackingView:
 
         self.hold_editor = _style_tv(Gtk.TextView(editable=True, wrap_mode=Gtk.WrapMode.WORD_CHAR))
         h_sc = Gtk.ScrolledWindow()
-        h_sc.set_min_content_height(84)
-        h_sc.set_max_content_height(130)
+        h_sc.set_min_content_height(78)
+        h_sc.set_max_content_height(124)
         h_sc.add(self.hold_editor)
         self.hold_box.pack_start(h_sc, True, True, 0)
         root.pack_start(self.hold_box, False, False, 0)
 
-        # ---- 5. Clean 4-Tab Workspace (Zero Tab Overflow, Spacious Layout) ----
-        insp_nb = Gtk.Notebook()
-        self.insp_nb = insp_nb
-        insp_nb.set_tab_pos(Gtk.PositionType.TOP)
-        insp_nb.get_style_context().add_class("gem-trk-nb")
-        root.pack_start(insp_nb, True, True, 0)
+        # ---- 3. Main Full-Bleed Workspace + Collapsible Deep Inspector Side Drawer ----
+        main_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
 
-        # Tab 0: GEM Projector (Fig 3.2 + Fig 5.3, 4 Compositing Modes, 16-Op Bit-Planes, M1/M2, Disjoint DOM, 3-Stream X-Ray)
-        xray_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        self._main_stack = Gtk.Stack()
+        self._main_stack.set_transition_type(Gtk.StackTransitionType.CROSSFADE)
+        self._main_stack.set_transition_duration(120)
 
-        proj_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-        proj_bar.set_margin_start(10)
-        proj_bar.set_margin_end(10)
-        proj_bar.set_margin_top(5)
-        proj_bar.set_margin_bottom(4)
+        # Page A: Ubuntu-Style 4x2 Instrument Cockpit Grid ("Apps on Ubuntu")
+        home_scroll = Gtk.ScrolledWindow()
+        home_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        home_center = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        home_center.set_valign(Gtk.Align.CENTER)
+        home_center.set_halign(Gtk.Align.CENTER)
+        home_center.set_margin_top(14)
+        home_center.set_margin_bottom(14)
+        home_center.set_margin_start(18)
+        home_center.set_margin_end(18)
 
-        pm_grp: Any = None
-        for m_id, m_lbl in (
-            (1, "1:Replace"),
-            (2, "2:Trans"),
-            (3, "3:XOR Diff"),
-            (4, "4:Inv Mask"),
-        ):
-            rb = Gtk.RadioButton.new_with_label_from_widget(pm_grp, m_lbl)
-            rb.set_mode(False)
-            rb.set_can_focus(False)
-            rb.get_style_context().add_class("gem-trk-rf-mode")
-            if pm_grp is None:
-                pm_grp = rb
-            if m_id == 3:
-                rb.set_active(True)
-            rb.connect("toggled", self._on_projector_mode_toggled, m_id)
-            self._proj_mode_buttons[m_id] = rb
-            proj_bar.pack_start(rb, False, False, 0)
+        h_title = Gtk.Label(label="GEM Projector Instruments")
+        h_title.get_style_context().add_class("gem-trk-home-title")
+        self._home_sub_lbl = Gtk.Label(label="Select an instrument to open full-screen, or filter below")
+        self._home_sub_lbl.get_style_context().add_class("gem-trk-home-sub")
 
-        op_lbl = Gtk.Label(label="Op(0-15):")
-        op_lbl.get_style_context().add_class("gem-trk-stat-key")
-        self.proj_opcode_spin = Gtk.SpinButton.new_with_range(0, 15, 1)
-        self.proj_opcode_spin.set_digits(0)
-        self.proj_opcode_spin.set_value(6)
-        self.proj_opcode_spin.set_width_chars(2)
-        self.proj_opcode_spin.set_tooltip_text("16-Op Bit-Plane Boolean Logic (1=Core, 2=Blind-Spot, 4=Hallucination, 6=XOR, 7=OR, 11=Sound, 13=Cov)")
-        self.proj_opcode_spin.connect("value-changed", self._on_projector_opcode_changed)
-        proj_bar.pack_start(op_lbl, False, False, 4)
-        proj_bar.pack_start(self.proj_opcode_spin, False, False, 0)
+        self.home_search_entry = Gtk.SearchEntry()
+        self.home_search_entry.set_placeholder_text("Filter instruments, or type a URL / subject and press Enter...")
+        self.home_search_entry.set_size_request(420, -1)
+        self.home_search_entry.get_style_context().add_class("gem-trk-home-search")
+        self.home_search_entry.connect("search-changed", lambda *_: self._filter_ubuntu_grid())
+        self.home_search_entry.connect("activate", self._on_home_search_activate)
 
-        ap_lbl = Gtk.Label(label="Aperture:")
-        ap_lbl.get_style_context().add_class("gem-trk-stat-key")
-        self.ap_start_spin = Gtk.SpinButton.new_with_range(0.0, 0.90, 0.05)
-        self.ap_start_spin.set_digits(2)
-        self.ap_start_spin.set_value(0.0)
-        self.ap_start_spin.set_width_chars(4)
-        self.ap_start_spin.connect("value-changed", self._on_projector_aperture_changed)
+        self._ubuntu_grid = Gtk.Grid()
+        self._ubuntu_grid.set_row_spacing(8)
+        self._ubuntu_grid.set_column_spacing(12)
+        self._ubuntu_grid.set_column_homogeneous(True)
+        self._ubuntu_grid.set_halign(Gtk.Align.CENTER)
+        self._build_ubuntu_app_grid()
 
-        self.ap_end_spin = Gtk.SpinButton.new_with_range(0.10, 1.0, 0.05)
-        self.ap_end_spin.set_digits(2)
-        self.ap_end_spin.set_value(1.0)
-        self.ap_end_spin.set_width_chars(4)
-        self.ap_end_spin.connect("value-changed", self._on_projector_aperture_changed)
+        home_center.pack_start(h_title, False, False, 0)
+        home_center.pack_start(self._home_sub_lbl, False, False, 0)
+        home_center.pack_start(self.home_search_entry, False, False, 2)
+        home_center.pack_start(self._ubuntu_grid, False, False, 4)
+        home_scroll.add(home_center)
+        self._main_stack.add_named(home_scroll, "apps")
 
-        proj_bar.pack_end(self.ap_end_spin, False, False, 0)
-        proj_bar.pack_end(self.ap_start_spin, False, False, 0)
-        proj_bar.pack_end(ap_lbl, False, False, 2)
-        xray_box.pack_start(proj_bar, False, False, 0)
+        # Page B: Full-Bleed Studio PyCairo Canvas (Projector | WikiRace | Spectrum | 2D Ocean | Signal | Compass)
+        self.studio_canvas = Gtk.DrawingArea()
+        self.studio_canvas.set_size_request(360, 280)
+        self.studio_canvas.add_events(
+            Gdk.EventMask.POINTER_MOTION_MASK
+            | Gdk.EventMask.LEAVE_NOTIFY_MASK
+            | Gdk.EventMask.BUTTON_PRESS_MASK
+        )
+        self.studio_canvas.connect("draw", self._on_draw_studio_canvas)
+        self.studio_canvas.connect("motion-notify-event", self._on_canvas_motion)
+        self.studio_canvas.connect("leave-notify-event", self._on_canvas_leave)
+        self.studio_canvas.connect("button-press-event", self._on_canvas_click)
+        self._main_stack.add_named(self.studio_canvas, "canvas")
 
-        self.projector_canvas = Gtk.DrawingArea()
-        self.projector_canvas.set_size_request(-1, 184)
-        self.projector_canvas.connect("draw", self._on_draw_projector)
-        xray_box.pack_start(self.projector_canvas, False, False, 0)
+        # Backward-compatible canvas aliases
+        self.scope_canvas = self.studio_canvas
+        self.projector_canvas = self.studio_canvas
+        self.xray_canvas = self.studio_canvas
+        self.wikirace_canvas = self.studio_canvas
+        self.compass_canvas = self.studio_canvas
 
-        self.xray_canvas = Gtk.DrawingArea()
-        self.xray_canvas.set_size_request(-1, 96)
-        self.xray_canvas.connect("draw", self._on_draw_xray)
-        xray_box.pack_start(self.xray_canvas, False, False, 0)
-        self.xray_tv = _style_tv(Gtk.TextView(editable=False, wrap_mode=Gtk.WrapMode.WORD_CHAR))
-        xray_sc = Gtk.ScrolledWindow()
-        xray_sc.add(self.xray_tv)
-        xray_box.pack_start(xray_sc, True, True, 0)
-        insp_nb.append_page(xray_box, Gtk.Label(label="GEM Projector"))
-
-        # Tab 1: Waves Ledger + 5-Layer Telemetry Stack (Clean Master-Detail Split)
+        # Page C: Full-Bleed Waves & 5-Layer Master-Detail Ledger
         self.vpaned = Gtk.Paned(orientation=Gtk.Orientation.VERTICAL, wide_handle=True)
         self.wave_store = Gtk.ListStore(str, str, str, str, str, str, str, str, str, str, str)
         self.wave_tree = Gtk.TreeView(model=self.wave_store)
@@ -2948,16 +2852,13 @@ class GemTrackingView:
             self.wave_tree.append_column(col)
         self.wave_tree.get_selection().connect("changed", self._on_wave_selected)
         w_sc = Gtk.ScrolledWindow()
-        w_sc.set_min_content_height(130)
+        w_sc.set_min_content_height(160)
         w_sc.add(self.wave_tree)
         self.vpaned.pack1(w_sc, True, True)
 
         layers_stack_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         l_subbar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-        l_subbar.set_margin_start(10)
-        l_subbar.set_margin_end(10)
-        l_subbar.set_margin_top(5)
-        l_subbar.set_margin_bottom(5)
+        l_subbar.get_style_context().add_class("gem-trk-bar")
         self._layers_stack = Gtk.Stack()
         self.layers_tv = _style_tv(Gtk.TextView(editable=False, wrap_mode=Gtk.WrapMode.WORD_CHAR))
         l_sc = Gtk.ScrolledWindow()
@@ -2971,6 +2872,7 @@ class GemTrackingView:
         p_sc = Gtk.ScrolledWindow()
         p_sc.add(self.policy_tv)
         self._layers_stack.add_named(p_sc, "policy")
+
         lg_grp: Any = None
         for sid, slbl in (
             ("layers", "5-Layer Stack (L1->L5)"),
@@ -2980,7 +2882,7 @@ class GemTrackingView:
             rb = Gtk.RadioButton.new_with_label_from_widget(lg_grp, slbl)
             rb.set_mode(False)
             rb.set_can_focus(False)
-            rb.get_style_context().add_class("gem-trk-rf-mode")
+            rb.get_style_context().add_class("gem-trk-btn")
             if lg_grp is None:
                 lg_grp = rb
                 rb.set_active(True)
@@ -2988,30 +2890,26 @@ class GemTrackingView:
             l_subbar.pack_start(rb, False, False, 0)
         self.anom_only_btn = Gtk.ToggleButton(label="Anomalies Only")
         self.anom_only_btn.set_can_focus(False)
-        self.anom_only_btn.get_style_context().add_class("gem-trk-rf-mode")
-        self.anom_only_btn.set_tooltip_text("Filter wave table to flagged anomalies (Threshold, Rate-of-Change, Z-Score, or Hallucination) while archiving all waves")
+        self.anom_only_btn.get_style_context().add_class("gem-trk-btn")
         self.anom_only_btn.connect("toggled", self._on_anomalies_only_toggled)
         l_subbar.pack_end(self.anom_only_btn, False, False, 0)
         layers_stack_box.pack_start(l_subbar, False, False, 0)
         layers_stack_box.pack_start(self._layers_stack, True, True, 0)
         self.vpaned.pack2(layers_stack_box, True, True)
-        self.vpaned.set_position(170)
-        insp_nb.append_page(self.vpaned, Gtk.Label(label="Waves & 5-Layer"))
+        self.vpaned.set_position(220)
+        self._main_stack.add_named(self.vpaned, "waves")
 
-        # Tab 2: Wire Diff, Headers & SHA-384 Record (Clean 3-Mode Sub-Switcher)
+        # Page D: Full-Bleed Wire Diff, Headers & SHA-384 Record
         wire_wrap = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         w_subbar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-        w_subbar.set_margin_start(10)
-        w_subbar.set_margin_end(10)
-        w_subbar.set_margin_top(5)
-        w_subbar.set_margin_bottom(5)
+        w_subbar.get_style_context().add_class("gem-trk-bar")
         self._wire_stack = Gtk.Stack()
 
         diff_paned = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL, wide_handle=True)
         raw_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
         rl = Gtk.Label(label="RAW WIRE HIT BROWSER", xalign=0)
-        rl.set_margin_start(8)
-        rl.set_margin_top(4)
+        rl.set_margin_start(10)
+        rl.set_margin_top(6)
         rl.get_style_context().add_class("gem-trk-stat-key")
         raw_box.pack_start(rl, False, False, 0)
         self.raw_tv = _style_tv(Gtk.TextView(editable=False, wrap_mode=Gtk.WrapMode.WORD_CHAR))
@@ -3021,8 +2919,8 @@ class GemTrackingView:
 
         dig_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
         dl = Gtk.Label(label="CLEAN SIGNAL RETURNED TO AI", xalign=0)
-        dl.set_margin_start(8)
-        dl.set_margin_top(4)
+        dl.set_margin_start(10)
+        dl.set_margin_top(6)
         dl.get_style_context().add_class("gem-trk-stat-key")
         dig_box.pack_start(dl, False, False, 0)
         self.dig_tv = _style_tv(Gtk.TextView(editable=False, wrap_mode=Gtk.WrapMode.WORD_CHAR))
@@ -3032,7 +2930,7 @@ class GemTrackingView:
 
         diff_paned.pack1(raw_box, True, True)
         diff_paned.pack2(dig_box, True, True)
-        diff_paned.set_position(380)
+        diff_paned.set_position(400)
         self._wire_stack.add_named(diff_paned, "diff")
 
         self.wire_tv = _style_tv(Gtk.TextView(editable=False, wrap_mode=Gtk.WrapMode.WORD_CHAR))
@@ -3050,7 +2948,7 @@ class GemTrackingView:
             rb = Gtk.RadioButton.new_with_label_from_widget(wg_grp, slbl)
             rb.set_mode(False)
             rb.set_can_focus(False)
-            rb.get_style_context().add_class("gem-trk-rf-mode")
+            rb.get_style_context().add_class("gem-trk-btn")
             if wg_grp is None:
                 wg_grp = rb
                 rb.set_active(True)
@@ -3058,131 +2956,67 @@ class GemTrackingView:
             w_subbar.pack_start(rb, False, False, 0)
         wire_wrap.pack_start(w_subbar, False, False, 0)
         wire_wrap.pack_start(self._wire_stack, True, True, 0)
-        insp_nb.append_page(wire_wrap, Gtk.Label(label="Wire Diff & SHA-384"))
+        self._main_stack.add_named(wire_wrap, "wire_diff")
 
-        # Tab 3: Navigation & WikiRace Lab (Clean Toggle: WikiRace 3-Solver | Compass DF Rose)
-        nav_wrap = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
-        nav_subbar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-        nav_subbar.set_margin_start(10)
-        nav_subbar.set_margin_end(10)
-        nav_subbar.set_margin_top(5)
-        nav_subbar.set_margin_bottom(5)
-        self._nav_stack = Gtk.Stack()
+        main_row.pack_start(self._main_stack, True, True, 0)
 
-        # Sub-page A: WikiRace Lab
-        wr_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
-        wr_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-        wr_bar.set_border_width(6)
-        self.wr_start_entry = Gtk.Entry()
-        self.wr_start_entry.set_text("Bell P-59 Airacomet")
-        self.wr_start_entry.set_placeholder_text("Start Wikipedia article")
-        self.wr_target_entry = Gtk.Entry()
-        self.wr_target_entry.set_text("Commodore 64")
-        self.wr_target_entry.set_placeholder_text("Target Wikipedia article")
-        self.wr_llm_chk = Gtk.CheckButton(label="Live LLM")
-        self.wr_llm_chk.set_active(False)
-        self.wr_llm_chk.set_can_focus(False)
-        self.btn_wr_run = Gtk.Button(label="Race 3 Solvers")
-        self.btn_wr_run.set_can_focus(False)
-        self.btn_wr_run.get_style_context().add_class("gem-trk-primary-btn")
-        self.btn_wr_run.connect("clicked", lambda *_: self._run_wikirace_ui())
+        # Collapsible Right-Side Deep Telemetry Drawer (Hidden by Default - Zero Screen Clutter!)
+        self.data_drawer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        self.data_drawer.set_size_request(336, -1)
+        self.data_drawer.get_style_context().add_class("gem-trk-drawer")
+        self.data_drawer.set_no_show_all(True)
+        self.data_drawer.set_visible(False)
 
-        wr_bar.pack_start(Gtk.Label(label="From:"), False, False, 0)
-        wr_bar.pack_start(self.wr_start_entry, True, True, 0)
-        wr_bar.pack_start(Gtk.Label(label="To:"), False, False, 0)
-        wr_bar.pack_start(self.wr_target_entry, True, True, 0)
-        wr_bar.pack_start(self.wr_llm_chk, False, False, 0)
-        wr_bar.pack_start(self.btn_wr_run, False, False, 0)
-        wr_box.pack_start(wr_bar, False, False, 0)
+        dr_hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        self._drawer_title_lbl = Gtk.Label(label="Deep Telemetry & SHA-384", xalign=0)
+        self._drawer_title_lbl.get_style_context().add_class("gem-trk-stat-key")
+        btn_dr_close = Gtk.Button(label="Hide")
+        btn_dr_close.set_can_focus(False)
+        btn_dr_close.get_style_context().add_class("gem-trk-btn")
+        btn_dr_close.connect("clicked", lambda *_: self.data_btn.set_active(False))
+        dr_hdr.pack_start(self._drawer_title_lbl, True, True, 0)
+        dr_hdr.pack_end(btn_dr_close, False, False, 0)
+        self.data_drawer.pack_start(dr_hdr, False, False, 0)
 
-        self.wikirace_canvas = Gtk.DrawingArea()
-        self.wikirace_canvas.set_size_request(-1, 176)
-        self.wikirace_canvas.connect("draw", self._on_draw_wikirace)
-        wr_box.pack_start(self.wikirace_canvas, False, False, 0)
+        self._drawer_stack = Gtk.Stack()
+        self.xray_tv = _style_tv(Gtk.TextView(editable=False, wrap_mode=Gtk.WrapMode.WORD_CHAR))
+        x_sc = Gtk.ScrolledWindow()
+        x_sc.add(self.xray_tv)
+        self._drawer_stack.add_named(x_sc, "projector")
 
         self.wikirace_log_tv = _style_tv(Gtk.TextView(editable=False, wrap_mode=Gtk.WrapMode.WORD_CHAR))
-        wr_sc = Gtk.ScrolledWindow()
-        wr_sc.add(self.wikirace_log_tv)
-        wr_box.pack_start(wr_sc, True, True, 0)
-        self._nav_stack.add_named(wr_box, "wikirace")
+        wrl_sc = Gtk.ScrolledWindow()
+        wrl_sc.add(self.wikirace_log_tv)
+        self._drawer_stack.add_named(wrl_sc, "wikirace")
 
-        # Sub-page B: Aerial Compass-Vector DF Pointer
-        comp_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
-        comp_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-        comp_bar.set_border_width(6)
-        self.comp_mode_combo = Gtk.ComboBoxText()
-        for cm_id, cm_lbl in (
-            ("ring_laser_gyro", "Ring Laser Gyro (RLG)"),
-            ("mechanical_gyro", "Spinning Mechanical Gyro"),
-            ("live_llm_pointer", "Live LLM Pointer (Logprobs)"),
-        ):
-            self.comp_mode_combo.append(cm_id, cm_lbl)
-        self.comp_mode_combo.set_active(0)
-
-        self.comp_deg_spin = Gtk.SpinButton.new_with_range(0.0, 359.0, 15.0)
-        self.comp_deg_spin.set_value(45.0)
-        self.comp_m_spin = Gtk.SpinButton.new_with_range(10.0, 500.0, 10.0)
-        self.comp_m_spin.set_value(120.0)
-
-        btn_comp_step = Gtk.Button(label="Step Vector")
-        btn_comp_step.set_can_focus(False)
-        btn_comp_step.get_style_context().add_class("gem-trk-pill-btn")
-        btn_comp_step.connect("clicked", lambda *_: self._run_compass_leg())
-
-        btn_comp_box = Gtk.Button(label="Fly 4-Leg Box")
-        btn_comp_box.set_can_focus(False)
-        btn_comp_box.get_style_context().add_class("gem-trk-primary-btn")
-        btn_comp_box.connect("clicked", lambda *_: self._run_compass_pattern())
-
-        btn_comp_rst = Gtk.Button(label="Reset")
-        btn_comp_rst.set_can_focus(False)
-        btn_comp_rst.get_style_context().add_class("gem-trk-pill-btn")
-        btn_comp_rst.connect("clicked", lambda *_: (self.compass_engine.reset(), self._refresh_compass_ui()))
-
-        comp_bar.pack_start(self.comp_mode_combo, False, False, 0)
-        comp_bar.pack_start(Gtk.Label(label="deg:"), False, False, 0)
-        comp_bar.pack_start(self.comp_deg_spin, False, False, 0)
-        comp_bar.pack_start(Gtk.Label(label="m:"), False, False, 0)
-        comp_bar.pack_start(self.comp_m_spin, False, False, 0)
-        comp_bar.pack_start(btn_comp_step, False, False, 0)
-        comp_bar.pack_start(btn_comp_box, False, False, 0)
-        comp_bar.pack_end(btn_comp_rst, False, False, 0)
-        comp_box.pack_start(comp_bar, False, False, 0)
-
-        comp_split = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL, wide_handle=True)
-        self.compass_canvas = Gtk.DrawingArea()
-        self.compass_canvas.set_size_request(260, 180)
-        self.compass_canvas.connect("draw", self._on_draw_compass)
         self.compass_log_tv = _style_tv(Gtk.TextView(editable=False, wrap_mode=Gtk.WrapMode.WORD_CHAR))
-        c_log_sc = Gtk.ScrolledWindow()
-        c_log_sc.add(self.compass_log_tv)
-        comp_split.pack1(self.compass_canvas, True, True)
-        comp_split.pack2(c_log_sc, True, True)
-        comp_split.set_position(300)
-        comp_box.pack_start(comp_split, True, True, 0)
-        self._nav_stack.add_named(comp_box, "compass")
+        cl_sc = Gtk.ScrolledWindow()
+        cl_sc.add(self.compass_log_tv)
+        self._drawer_stack.add_named(cl_sc, "compass")
 
-        ng_grp: Any = None
-        for sid, slbl in (("wikirace", "WikiRace 3-Solver Lab"), ("compass", "Compass DF Pointer (deg/m)")):
-            rb = Gtk.RadioButton.new_with_label_from_widget(ng_grp, slbl)
-            rb.set_mode(False)
-            rb.set_can_focus(False)
-            rb.get_style_context().add_class("gem-trk-rf-mode")
-            if ng_grp is None:
-                ng_grp = rb
-                rb.set_active(True)
-            rb.connect("toggled", lambda b, name=sid: self._nav_stack.set_visible_child_name(name) if b.get_active() else None)
-            nav_subbar.pack_start(rb, False, False, 0)
-        nav_wrap.pack_start(nav_subbar, False, False, 0)
-        nav_wrap.pack_start(self._nav_stack, True, True, 0)
-        insp_nb.append_page(nav_wrap, Gtk.Label(label="Nav & WikiRace"))
+        self.ocean_drawer_tv = _style_tv(Gtk.TextView(editable=False, wrap_mode=Gtk.WrapMode.WORD_CHAR))
+        oc_sc = Gtk.ScrolledWindow()
+        oc_sc.add(self.ocean_drawer_tv)
+        self._drawer_stack.add_named(oc_sc, "ocean")
+
+        self.data_drawer.pack_start(self._drawer_stack, True, True, 0)
+        main_row.pack_end(self.data_drawer, False, False, 0)
+        root.pack_start(main_row, True, True, 0)
+
+        # ---- 4. One Quiet Bottom Hover & Status Readout Strip (Exact Graphs Pattern) ----
+        self.readout_lbl = Gtk.Label(label="", xalign=0)
+        self.readout_lbl.set_ellipsize(Pango.EllipsizeMode.END)
+        self.readout_lbl.get_style_context().add_class("gem-trk-readout")
+        root.pack_end(self.readout_lbl, False, False, 0)
 
         # Register AT-SPI names for AI discoverability
         for widget, name, desc in (
+            (self.btn_apps_home, "gem-tracking:apps-home", "Open Ubuntu-style Instrument Cockpit Grid"),
+            (self.instrument_btn, "gem-tracking:instrument-picker", "Open 2x4 Visual Instrument Gallery Dropdown"),
             (self.subject_entry, "gem-tracking:subject", "Subject or URL to track across Browser Antenna and AI Digestion"),
             (self.hold_toggle, "gem-tracking:hold-toggle", "Stop incoming browser waves at Burp intercept gate"),
             (self.btn_track, "gem-tracking:track-btn", "Start real-time wave tracking for the entered subject"),
-            (self.btn_project_3s, "gem-tracking:project-3stream", "Run live 3-Stream AI Projection vs Browser Wire Emergent X-Ray"),
+            (self.btn_wr_run, "gem-tracking:wikirace-btn", "Run 3-algorithm live Wikipedia graph race"),
             (self.btn_antenna, "gem-tracking:open-antenna", "Open or focus GEM Browser Antenna"),
             (self.btn_step, "gem-tracking:step-wave", "Release frozen wave into AI digestion"),
             (self.btn_drop, "gem-tracking:drop-wave", "Drop frozen wave before AI digestion"),
@@ -3195,12 +3029,492 @@ class GemTrackingView:
             except Exception:
                 pass
 
+        self.select_instrument("apps")
         self.refresh()
 
-    def _on_rf_mode_toggled(self, btn: Any, mode_id: str) -> None:
-        if btn.get_active():
-            self._rf_view_mode = mode_id
-            self.scope_canvas.queue_draw()
+    # ---- Theme & Scale Hooks (Matching GemGraphGalleryView) ----
+
+    def set_theme(self, theme: Mapping[str, Any]) -> None:
+        self._theme = dict(theme)
+        self.studio_canvas.queue_draw()
+
+    def set_font_scale(self, scale: float) -> None:
+        self._font_scale = max(0.8, min(1.4, float(scale)))
+        self.studio_canvas.queue_draw()
+
+    # ---- Ubuntu Apps Cockpit Grid & Graphs-Style Visual Dropdown ----
+
+    def _build_ubuntu_app_grid(self) -> None:
+        Gtk = self._Gtk
+        Pango = self._Pango
+        scale = max(1, int(self.widget.get_scale_factor() or 1))
+        for ch in list(self._ubuntu_grid.get_children()):
+            self._ubuntu_grid.remove(ch)
+        self._ubuntu_tile_btns.clear()
+        self._ubuntu_tile_subs.clear()
+
+        for spec in TRACKING_APP_SPECS:
+            btn = Gtk.Button()
+            btn.set_relief(Gtk.ReliefStyle.NONE)
+            btn.set_can_focus(False)
+            btn.get_style_context().add_class("gem-trk-ubuntu-tile")
+            btn.set_tooltip_text(f"{spec.label} ({spec.role}): {spec.description}")
+
+            vb = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=5)
+            vb.set_halign(Gtk.Align.CENTER)
+            vb.set_valign(Gtk.Align.CENTER)
+
+            ico = Gtk.Image.new_from_surface(
+                render_instrument_icon_surface(spec.id, size=52, scale=scale, active=False)
+            )
+            lbl = Gtk.Label(label=spec.label)
+            lbl.set_ellipsize(Pango.EllipsizeMode.END)
+            lbl.set_max_width_chars(16)
+            lbl.get_style_context().add_class("gem-trk-ubuntu-name")
+
+            sub = Gtk.Label(label=spec.role)
+            sub.set_ellipsize(Pango.EllipsizeMode.END)
+            sub.set_max_width_chars(18)
+            sub.get_style_context().add_class("gem-trk-ubuntu-sub")
+
+            vb.pack_start(ico, False, False, 0)
+            vb.pack_start(lbl, False, False, 0)
+            vb.pack_start(sub, False, False, 0)
+            btn.add(vb)
+            btn.connect("clicked", lambda _b, aid=spec.id: self.select_instrument(aid))
+            self._ubuntu_grid.attach(btn, spec.col, spec.row, 1, 1)
+            self._ubuntu_tile_btns[spec.id] = btn
+            self._ubuntu_tile_subs[spec.id] = sub
+
+    def _filter_ubuntu_grid(self) -> None:
+        q = (self.home_search_entry.get_text() or "").strip().lower()
+        for spec in TRACKING_APP_SPECS:
+            btn = self._ubuntu_tile_btns.get(spec.id)
+            if btn is None:
+                continue
+            if not q:
+                btn.set_visible(True)
+            else:
+                hay = f"{spec.id} {spec.label} {spec.short_label} {spec.role} {spec.description}".lower()
+                btn.set_visible(q in hay)
+
+    def _on_home_search_activate(self, *_args: Any) -> None:
+        q = (self.home_search_entry.get_text() or "").strip()
+        if not q:
+            return
+        ql = q.lower()
+        # If query matches one instrument cleanly, open that app immediately
+        matches = [
+            s for s in TRACKING_APP_SPECS
+            if ql in f"{s.id} {s.label} {s.short_label} {s.role}".lower()
+        ]
+        if len(matches) == 1:
+            self.select_instrument(matches[0].id)
+            return
+        # Otherwise treat it as a live URL/subject to track in GEM Projector
+        self.subject_entry.set_text(q)
+        self.select_instrument("projector")
+        self.start_tracking_current()
+
+    def select_instrument(self, app_id: str) -> None:
+        """Switch cleanly between Ubuntu Apps Home and any of the 8 full-bleed instruments."""
+        resolved = TRACKING_TAB_ALIASES.get(str(app_id or "apps").strip().lower(), "apps")
+        self._active_app = resolved
+        if resolved != "apps":
+            self._last_instrument = resolved
+        self._hover_readout = ""
+
+        # Sync top bar icons & active styles
+        scale = max(1, int(self.widget.get_scale_factor() or 1))
+        self._apps_btn_icon.set_from_surface(
+            render_instrument_icon_surface("apps", size=18, scale=scale, active=(resolved == "apps"))
+        )
+        sc_home = self.btn_apps_home.get_style_context()
+        sc_inst = self.instrument_btn.get_style_context()
+
+        if resolved == "apps":
+            sc_home.add_class("gem-trk-btn-active")
+            sc_inst.remove_class("gem-trk-btn-active")
+            last_sp = TRACKING_APP_BY_ID.get(self._last_instrument, TRACKING_APP_SPECS[0])
+            self._inst_btn_icon.set_from_surface(
+                render_instrument_icon_surface(last_sp.id, size=18, scale=scale, active=False)
+            )
+            self._inst_btn_lbl.set_text("Instruments \u25be")
+            self._ctx_stack.set_visible_child_name("apps")
+            self._main_stack.set_visible_child_name("apps")
+        else:
+            spec = TRACKING_APP_BY_ID.get(resolved, TRACKING_APP_SPECS[0])
+            sc_home.remove_class("gem-trk-btn-active")
+            sc_inst.add_class("gem-trk-btn-active")
+            self._inst_btn_icon.set_from_surface(
+                render_instrument_icon_surface(spec.id, size=18, scale=scale, active=True)
+            )
+            self._inst_btn_lbl.set_text(f"{spec.short_label} \u25be")
+            self._ctx_stack.set_visible_child_name(spec.context_kind)
+
+            if resolved == "waves":
+                self._main_stack.set_visible_child_name("waves")
+            elif resolved == "wire_diff":
+                self._main_stack.set_visible_child_name("wire_diff")
+            else:
+                self._main_stack.set_visible_child_name("canvas")
+                self.studio_canvas.queue_draw()
+
+            # Sync collapsible drawer sub-page to match active instrument
+            if resolved == "wikirace":
+                self._drawer_stack.set_visible_child_name("wikirace")
+                self._drawer_title_lbl.set_text("WikiRace Trace & SHA-384")
+            elif resolved == "compass":
+                self._drawer_stack.set_visible_child_name("compass")
+                self._drawer_title_lbl.set_text("Compass DF Leg Telemetry")
+            elif resolved in ("ocean", "spectrum"):
+                self._drawer_stack.set_visible_child_name("ocean")
+                self._drawer_title_lbl.set_text("2D Ocean & Anomaly Policy")
+            else:
+                self._drawer_stack.set_visible_child_name("projector")
+                self._drawer_title_lbl.set_text("Projector & 3-Stream X-Ray")
+
+        self._update_readout_bar()
+
+    def _open_instrument_popover(self) -> None:
+        """Open the Graphs-style 2x4 Visual Instrument Gallery Popover."""
+        Gtk = self._Gtk
+        scale = max(1, int(self.widget.get_scale_factor() or 1))
+        pop = Gtk.Popover.new(self.instrument_btn)
+        outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        outer.set_border_width(12)
+
+        hdr_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        hdr = Gtk.Label(label="GEM Projector Instruments (8 Full-Screen Views)", xalign=0)
+        hdr.get_style_context().add_class("gem-trk-ubuntu-name")
+        btn_grid = Gtk.Button(label="Apps Home")
+        btn_grid.set_can_focus(False)
+        btn_grid.get_style_context().add_class("gem-trk-btn")
+        btn_grid.connect("clicked", lambda *_a, p=pop: (p.popdown(), self.select_instrument("apps")))
+        hdr_row.pack_start(hdr, True, True, 0)
+        hdr_row.pack_end(btn_grid, False, False, 0)
+        outer.pack_start(hdr_row, False, False, 0)
+
+        grid = Gtk.Grid()
+        grid.set_row_spacing(8)
+        grid.set_column_spacing(8)
+        grid.set_column_homogeneous(True)
+
+        snap = self.engine.snapshot_summary()
+        wr = self.engine.latest_wikirace
+        badges = {
+            "projector": f"{snap['wave_count']}W" if snap["wave_count"] else "",
+            "wikirace": f"WIN {wr.get('shortest_hops_found')}H" if (wr and wr.get("shortest_hops_found") is not None) else "",
+            "ocean": str(snap.get("anomaly_cluster_status") or "") if snap["wave_count"] else "",
+            "waves": f"{snap['wave_count']} WAVES" if snap["wave_count"] else "",
+        }
+
+        for spec in TRACKING_APP_SPECS:
+            btn = Gtk.Button()
+            btn.set_relief(Gtk.ReliefStyle.NONE)
+            btn.set_can_focus(False)
+            btn.set_tooltip_text(spec.description)
+            sc = btn.get_style_context()
+            sc.add_class("gem-trk-tile-pop")
+            is_act = (spec.id == self._active_app)
+            if is_act:
+                sc.add_class("gem-trk-tile-pop-active")
+
+            vb = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+            vb.set_halign(Gtk.Align.CENTER)
+            ico = Gtk.Image.new_from_surface(
+                render_instrument_icon_surface(spec.id, size=40, scale=scale, active=is_act)
+            )
+            lbl = Gtk.Label(label=spec.short_label)
+            lbl.get_style_context().add_class("gem-trk-tile-pop-lbl")
+            vb.pack_start(ico, False, False, 0)
+            vb.pack_start(lbl, False, False, 0)
+            btxt = badges.get(spec.id, "")
+            if btxt:
+                tag = Gtk.Label(label=btxt)
+                tag.get_style_context().add_class("gem-trk-tile-pop-tag")
+                vb.pack_start(tag, False, False, 0)
+            btn.add(vb)
+            btn.connect("clicked", lambda _b, aid=spec.id, p=pop: (p.popdown(), self.select_instrument(aid)))
+            grid.attach(btn, spec.col, spec.row, 1, 1)
+
+        outer.pack_start(grid, False, False, 0)
+        outer.show_all()
+        pop.add(outer)
+        pop.popup()
+        self._open_popovers.append(pop)
+
+    def _open_options_popover(self) -> None:
+        """Open clean Graphs-style Options popover (Projector modes, Op 0-15, Aperture, tau, Actions)."""
+        Gtk = self._Gtk
+        pop = Gtk.Popover.new(self.options_btn)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        box.set_border_width(12)
+
+        cfg = dict(self.engine._projector_cfg)
+        cur_mode = int(cfg.get("compositing_mode") or 3)
+        cur_op = int(cfg.get("bitplane_opcode") or 6)
+        cur_ap0 = float(cfg.get("aperture_start") or 0.0)
+        cur_ap1 = float(cfg.get("aperture_end") or 1.0)
+
+        # 1. Projector 4 Compositing Modes (Segmented Buttons)
+        m_lbl = Gtk.Label(label="Projector Compositing Mode", xalign=0)
+        m_lbl.get_style_context().add_class("gem-trk-stat-key")
+        box.pack_start(m_lbl, False, False, 0)
+        m_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        for m_id, m_name in ((1, "Replace"), (2, "Trans"), (3, "XOR Diff"), (4, "Inv Mask")):
+            b = Gtk.Button(label=m_name)
+            b.set_can_focus(False)
+            sc = b.get_style_context()
+            sc.add_class("gem-trk-btn")
+            if m_id == cur_mode:
+                sc.add_class("gem-trk-btn-active")
+            b.connect("clicked", lambda _b, mid=m_id, p=pop: (p.popdown(), self.engine.set_projector_mode(mid, sync_opcode=True)))
+            m_row.pack_start(b, True, True, 0)
+        box.pack_start(m_row, False, False, 0)
+
+        # 2. Bit-Plane Opcode (0-15) & Elastic Aperture
+        op_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        op_row.pack_start(Gtk.Label(label="Bit-Plane Op (0-15):", xalign=0), True, True, 0)
+        op_sp = Gtk.SpinButton.new_with_range(0, 15, 1)
+        op_sp.set_digits(0)
+        op_sp.set_value(cur_op)
+        op_sp.connect("value-changed", lambda sp: self.engine.set_projector_opcode(int(sp.get_value())))
+        op_row.pack_end(op_sp, False, False, 0)
+        box.pack_start(op_row, False, False, 0)
+
+        ap_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        ap_row.pack_start(Gtk.Label(label="Aperture [start..end]:", xalign=0), True, True, 0)
+        ap0_sp = Gtk.SpinButton.new_with_range(0.0, 0.90, 0.05)
+        ap0_sp.set_digits(2)
+        ap0_sp.set_value(cur_ap0)
+        ap1_sp = Gtk.SpinButton.new_with_range(0.10, 1.0, 0.05)
+        ap1_sp.set_digits(2)
+        ap1_sp.set_value(cur_ap1)
+        ap0_sp.connect("value-changed", lambda _s: self.engine.set_projector_aperture(ap0_sp.get_value(), ap1_sp.get_value()))
+        ap1_sp.connect("value-changed", lambda _s: self.engine.set_projector_aperture(ap0_sp.get_value(), ap1_sp.get_value()))
+        ap_row.pack_end(ap1_sp, False, False, 0)
+        ap_row.pack_end(ap0_sp, False, False, 0)
+        box.pack_start(ap_row, False, False, 0)
+
+        # 3. Kloster Floor tau
+        tau_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        tau_row.pack_start(Gtk.Label(label="Kloster Floor tau:", xalign=0), True, True, 0)
+        tau_sp = Gtk.SpinButton.new_with_range(0.02, 0.85, 0.02)
+        tau_sp.set_digits(2)
+        tau_sp.set_value(float(self.engine.tau))
+        tau_sp.connect("value-changed", lambda sp: self.engine.set_tau(sp.get_value()))
+        tau_row.pack_end(tau_sp, False, False, 0)
+        box.pack_start(tau_row, False, False, 0)
+
+        box.pack_start(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL), False, False, 2)
+
+        # 4. Clean Action Grid
+        act_row1 = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        b_p3 = Gtk.Button(label="Project 3-Stream (LLM)")
+        b_p3.set_can_focus(False)
+        b_p3.get_style_context().add_class("gem-trk-btn")
+        b_p3.get_style_context().add_class("gem-trk-btn-pink")
+        b_p3.connect("clicked", lambda *_a, p=pop: (p.popdown(), self.project_selected_three_stream()))
+        b_ev = Gtk.Button(label="Evolve Policy")
+        b_ev.set_can_focus(False)
+        b_ev.get_style_context().add_class("gem-trk-btn")
+        b_ev.connect("clicked", lambda *_a, p=pop: (p.popdown(), self.evolve_anomaly_policy_ui()))
+        act_row1.pack_start(b_p3, True, True, 0)
+        act_row1.pack_start(b_ev, True, True, 0)
+        box.pack_start(act_row1, False, False, 0)
+
+        act_row2 = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        for lbl, fn in (
+            ("Probe L4", self.probe_selected_l4),
+            ("Promote Shadow", self.promote_shadow_policy_ui),
+            ("Rollback", self.rollback_anomaly_policy_ui),
+            ("Clear", self.engine.clear),
+        ):
+            bb = Gtk.Button(label=lbl)
+            bb.set_can_focus(False)
+            bb.get_style_context().add_class("gem-trk-btn")
+            bb.connect("clicked", lambda *_a, f=fn, p=pop: (p.popdown(), f()))
+            act_row2.pack_start(bb, True, True, 0)
+        box.pack_start(act_row2, False, False, 0)
+
+        box.pack_start(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL), False, False, 2)
+
+        # 5. Clean Toggles
+        def _chk(label: str, active: bool, cb: Callable[[bool], None]) -> Any:
+            c = Gtk.CheckButton(label=label)
+            c.set_active(active)
+            c.set_can_focus(False)
+            c.connect("toggled", lambda w: cb(bool(w.get_active())))
+            return c
+
+        box.pack_start(_chk("Mirror Primary URL in GEM Browser", self._mirror_browser_enabled, lambda v: setattr(self, "_mirror_browser_enabled", v)), False, False, 0)
+        box.pack_start(_chk("Use Live LLM Logprobs in WikiRace", self._wikirace_use_llm, lambda v: setattr(self, "_wikirace_use_llm", v)), False, False, 0)
+        box.pack_start(_chk("Auto-Probe L4 Model Logprobs", self._l4_auto_enabled, lambda v: (setattr(self, "_l4_auto_enabled", v), self.engine.set_l4_eval(enabled=v))), False, False, 0)
+        box.pack_start(_chk("Policy Shadow Mode (Log Only)", self._shadow_mode_enabled, lambda v: (setattr(self, "_shadow_mode_enabled", v), self.engine.set_anomaly_shadow_mode(v))), False, False, 0)
+
+        rpc_note = Gtk.Label(
+            label=f"Loopback RPC: {self.rpc_server.base_url if self.rpc_server else 'local'}",
+            xalign=0,
+        )
+        rpc_note.get_style_context().add_class("gem-trk-stat-key")
+        box.pack_start(rpc_note, False, False, 2)
+
+        box.show_all()
+        pop.add(box)
+        pop.popup()
+        self._open_popovers.append(pop)
+
+    def _on_data_drawer_toggled(self, btn: Any) -> None:
+        vis = bool(btn.get_active())
+        sc = btn.get_style_context()
+        if vis:
+            sc.add_class("gem-trk-btn-active")
+            self.data_drawer.set_no_show_all(False)
+            self.data_drawer.show_all()
+        else:
+            sc.remove_class("gem-trk-btn-active")
+            self.data_drawer.set_no_show_all(True)
+            self.data_drawer.hide()
+
+    # ---- Full-Bleed Studio Canvas Draw + Hover + Click ----
+
+    def _on_draw_studio_canvas(self, area: Any, cr: Any) -> bool:
+        alloc = area.get_allocation()
+        w, h = int(alloc.width), int(alloc.height)
+        self._hit_regions = []
+        app = self._active_app if self._active_app not in ("apps", "waves", "wire_diff") else self._last_instrument
+
+        if app == "wikirace":
+            render_studio_wikirace_cairo(
+                cr,
+                w,
+                h,
+                report=self.engine.latest_wikirace,
+                theme=self._theme,
+                font_scale=self._font_scale,
+                hit_regions=self._hit_regions,
+            )
+        elif app == "spectrum":
+            snap = self.engine.snapshot_summary()
+            mat = self.engine.evaluate_anomaly_matrix()
+            with self.engine._lock:
+                subs = list(self.engine.subresources)
+            render_studio_spectrum_cairo(
+                cr,
+                w,
+                h,
+                trajectory=snap["trajectory"],
+                subresources=subs,
+                held_count=snap["held_count"],
+                hold_enabled=snap["hold_waves"],
+                tau=snap["tau"],
+                matrix=mat,
+                theme=self._theme,
+                font_scale=self._font_scale,
+                hit_regions=self._hit_regions,
+            )
+        elif app == "ocean":
+            mat = self.engine.evaluate_anomaly_matrix()
+            pol = self.engine.anomaly_policy.current()
+            render_studio_ocean_cairo(
+                cr,
+                w,
+                h,
+                matrix=mat,
+                policy=pol,
+                theme=self._theme,
+                font_scale=self._font_scale,
+                hit_regions=self._hit_regions,
+            )
+        elif app == "oscilloscope":
+            snap = self.engine.snapshot_summary()
+            with self.engine._lock:
+                subs = list(self.engine.subresources)
+            render_studio_oscilloscope_cairo(
+                cr,
+                w,
+                h,
+                trajectory=snap["trajectory"],
+                subresources=subs,
+                held_count=snap["held_count"],
+                hold_enabled=snap["hold_waves"],
+                tau=snap["tau"],
+                theme=self._theme,
+                font_scale=self._font_scale,
+                hit_regions=self._hit_regions,
+            )
+        elif app == "compass":
+            render_studio_compass_cairo(
+                cr,
+                w,
+                h,
+                legs=self.compass_engine.legs,
+                tau=self.compass_engine.tau,
+                theme=self._theme,
+                font_scale=self._font_scale,
+                hit_regions=self._hit_regions,
+            )
+        else:
+            proj = self.engine.evaluate_projector_state(selected_wave_id=self._selected_wave_id)
+            with self.engine._lock:
+                wave = next((wv for wv in self.engine.waves if wv.get("wave_id") == self._selected_wave_id), None)
+                if wave is None and self.engine.waves:
+                    wave = self.engine.waves[-1]
+            xray = wave.get("three_stream_xray") if isinstance(wave, Mapping) else None
+            render_studio_projector_cairo(
+                cr,
+                w,
+                h,
+                projector=proj,
+                xray=xray,
+                theme=self._theme,
+                font_scale=self._font_scale,
+                hit_regions=self._hit_regions,
+            )
+        return False
+
+    def _on_canvas_motion(self, _widget: Any, ev: Any) -> bool:
+        hit = hit_test_studio_regions(float(ev.x), float(ev.y), self._hit_regions)
+        if hit is not None:
+            self._hover_readout = f"{hit.get('title', '')}  |  {hit.get('detail', '')}"
+        else:
+            self._hover_readout = ""
+        self._update_readout_bar()
+        return False
+
+    def _on_canvas_leave(self, *_args: Any) -> bool:
+        self._hover_readout = ""
+        self._update_readout_bar()
+        return False
+
+    def _on_canvas_click(self, _widget: Any, ev: Any) -> bool:
+        hit = hit_test_studio_regions(float(ev.x), float(ev.y), self._hit_regions)
+        if hit is not None and hit.get("url"):
+            self._open_in_antenna(str(hit["url"]))
+            if self._on_status:
+                self._on_status(f"Opened {hit.get('title', '')} live in GEM Browser Antenna.")
+            return True
+        return False
+
+    def _update_readout_bar(self) -> None:
+        if not hasattr(self, "readout_lbl"):
+            return
+        if self._hover_readout:
+            self.readout_lbl.set_text(self._hover_readout)
+            return
+        snap = self.engine.snapshot_summary()
+        a_s = str(snap["latest_a_tau"]) if snap["latest_a_tau"] is not None else "-"
+        p4_s = f"{float(snap['latest_phi4']):.3f}" if snap["latest_phi4"] is not None else "-"
+        gate = str(snap["latest_gate"] or "STANDBY")
+        self.readout_lbl.set_text(
+            f"Hover any node, cell, span, or bar for exact telemetry  |  "
+            f"A_tau={a_s}  |  Phi_4={p4_s}  |  Cut {snap['compression_pct']:.0f}%  |  "
+            f"{snap['wave_count']}W · {snap['subresource_count']}RF  |  "
+            f"Taint: {snap['latest_taint_risk']}  |  Gate: {gate}"
+        )
+
+    # ---- RPC / UI Callbacks ----
 
     def _on_anomalies_only_toggled(self, btn: Any) -> None:
         self._anomalies_only = bool(btn.get_active())
@@ -3220,28 +3534,20 @@ class GemTrackingView:
                 self._on_activate_tracking()
             except Exception:
                 pass
-        tab_map = {
-            "xray": (0, None, None),
-            "3stream": (0, None, None),
-            "waves": (1, "_layers_stack", "layers"),
-            "layers": (1, "_layers_stack", "layers"),
-            "meta": (1, "_layers_stack", "meta"),
-            "policy": (1, "_layers_stack", "policy"),
-            "matrix": (1, "_layers_stack", "policy"),
-            "diff": (2, "_wire_stack", "diff"),
-            "wire": (2, "_wire_stack", "headers"),
-            "json": (2, "_wire_stack", "json"),
-            "wikirace": (3, "_nav_stack", "wikirace"),
-            "compass": (3, "_nav_stack", "compass"),
-        }
-        if tab_name and hasattr(self, "insp_nb") and tab_name.lower() in tab_map:
-            page_idx, stack_attr, child_name = tab_map[tab_name.lower()]
-            try:
-                self.insp_nb.set_current_page(page_idx)
-                if stack_attr and child_name and hasattr(self, stack_attr):
-                    getattr(self, stack_attr).set_visible_child_name(child_name)
-            except Exception:
-                pass
+        if tab_name:
+            target = TRACKING_TAB_ALIASES.get(tab_name.strip().lower())
+            if target:
+                self.select_instrument(target)
+                if tab_name.strip().lower() in ("layers", "meta", "policy") and target == "waves":
+                    self._layers_stack.set_visible_child_name(tab_name.strip().lower())
+                elif tab_name.strip().lower() in ("diff", "wire", "json") and target == "wire_diff":
+                    wmap = {"diff": "diff", "wire": "headers", "json": "json"}
+                    self._wire_stack.set_visible_child_name(wmap[tab_name.strip().lower()])
+        return False
+
+    def _set_rf_mode_from_rpc(self, mode: str) -> bool:
+        target = TRACKING_TAB_ALIASES.get(str(mode or "spectrum").strip().lower(), "spectrum")
+        self.select_instrument(target)
         return False
 
     def _on_hold_toggled(self, btn: Any) -> None:
@@ -3254,7 +3560,7 @@ class GemTrackingView:
             sc.remove_class("gem-trk-hold-on")
         self.engine.intercept_queue.set_hold_enabled(on)
         if self._on_status:
-            self._on_status("Tracking Intercept Gate ARMED: waves will freeze before AI digestion." if on else "Tracking Intercept Gate OFF: live streaming enabled.")
+            self._on_status("Intercept Gate ARMED: waves will freeze before AI digestion." if on else "Intercept Gate OFF: live streaming enabled.")
         self.refresh()
 
     def _on_step_held(self, *_args: Any) -> None:
@@ -3280,7 +3586,7 @@ class GemTrackingView:
         self._tracking_busy = True
         self.btn_track.set_sensitive(False)
         self.btn_track.set_label("Tracking...")
-        mirror = bool(self.mirror_chk.get_active())
+        mirror = bool(self._mirror_browser_enabled)
 
         def _worker() -> None:
             try:
@@ -3306,16 +3612,12 @@ class GemTrackingView:
             wid = self._selected_wave_id or (self.engine.waves[-1]["wave_id"] if self.engine.waves else None)
         if not wid:
             if self._on_status:
-                self._on_status("No wave captured yet to run L4 Prior -> Posterior model logprob probe.")
+                self._on_status("No wave captured yet to run L4 Prior -> Posterior logprob probe.")
             return
-        self.btn_probe_l4.set_sensitive(False)
-        self.btn_probe_l4.set_label("Probing L4...")
 
         def _worker() -> None:
             res = self.engine.probe_wave_l4(wid)
             def _done() -> bool:
-                self.btn_probe_l4.set_sensitive(True)
-                self.btn_probe_l4.set_label("Probe L4")
                 if self._on_status:
                     if res.get("ok"):
                         self._on_status(
@@ -3339,15 +3641,11 @@ class GemTrackingView:
             if self._on_status:
                 self._on_status("No wave captured yet to project across the 3-Stream X-Ray.")
             return
-        self.btn_project_3s.set_sensitive(False)
-        self.btn_project_3s.set_label("Projecting...")
 
         def _worker() -> None:
             res = self.engine.project_wave_three_stream(wave_id=wid, use_live_llm=True)
 
             def _done() -> bool:
-                self.btn_project_3s.set_sensitive(True)
-                self.btn_project_3s.set_label("Project 3-Stream")
                 if self._on_status:
                     if res.get("ok"):
                         s3 = res["xray"]["stream3_emergent_xray"]
@@ -3366,62 +3664,11 @@ class GemTrackingView:
 
         threading.Thread(target=_worker, name="gem-tracking-3stream", daemon=True).start()
 
-    def _on_draw_projector(self, area: Any, cr: Any) -> bool:
-        alloc = area.get_allocation()
-        proj = self.engine.evaluate_projector_state(selected_wave_id=self._selected_wave_id)
-        render_gem_projector_cairo(cr, alloc.width, alloc.height, projector=proj)
-        return False
-
-    def _on_projector_mode_toggled(self, btn: Any, mode_id: int) -> None:
-        if self._syncing_projector_ui or not btn.get_active():
-            return
-        self.engine.set_projector_mode(mode_id, sync_opcode=True)
-
-    def _on_projector_opcode_changed(self, sp: Any) -> None:
-        if self._syncing_projector_ui:
-            return
-        self.engine.set_projector_opcode(int(sp.get_value()))
-
-    def _on_projector_aperture_changed(self, *_args: Any) -> None:
-        if self._syncing_projector_ui:
-            return
-        self.engine.set_projector_aperture(self.ap_start_spin.get_value(), self.ap_end_spin.get_value())
-
-    def _on_draw_xray(self, area: Any, cr: Any) -> bool:
-        alloc = area.get_allocation()
-        with self.engine._lock:
-            wave = next((w for w in self.engine.waves if w.get("wave_id") == self._selected_wave_id), None)
-            if wave is None and self.engine.waves:
-                wave = self.engine.waves[-1]
-        xray = wave.get("three_stream_xray") if isinstance(wave, Mapping) else None
-        render_three_stream_xray_cairo(cr, alloc.width, alloc.height, xray=xray)
-        return False
-
-    def _on_tau_spin_changed(self, sp: Any) -> None:
-        if self._syncing_tau:
-            return
-        self.engine.set_tau(sp.get_value())
-
-    def _set_rf_mode_from_rpc(self, mode: str) -> bool:
-        if mode in self._rf_mode_buttons:
-            try:
-                self._rf_mode_buttons[mode].set_active(True)
-            except Exception:
-                pass
-        self._rf_view_mode = mode
-        self.scope_canvas.queue_draw()
-        return False
-
     def evolve_anomaly_policy_ui(self) -> None:
-        self.btn_evolve_policy.set_sensitive(False)
-        self.btn_evolve_policy.set_label("Evolving...")
-
         def _worker() -> None:
             res = self.engine.evolve_anomaly_policy(use_live_llm=True, apply_update=True)
 
             def _done() -> bool:
-                self.btn_evolve_policy.set_sensitive(True)
-                self.btn_evolve_policy.set_label("Evolve Policy")
                 pol = res.get("active_policy") or {}
                 an = res.get("analysis") or {}
                 tag = "SHADOW LOGGED" if res.get("shadow_logged") else f"v{pol.get('version')}"
@@ -3460,25 +3707,6 @@ class GemTrackingView:
                 self._on_status(str(res.get("error") or "Already at baseline policy."))
         self.refresh()
 
-    def _on_draw_scope(self, area: Any, cr: Any) -> bool:
-        alloc = area.get_allocation()
-        snap = self.engine.snapshot_summary()
-        with self.engine._lock:
-            subs = list(self.engine.subresources)
-        render_sdr_spectrum_waterfall_cairo(
-            cr,
-            alloc.width,
-            alloc.height,
-            trajectory=snap["trajectory"],
-            subresources=subs,
-            held_count=snap["held_count"],
-            hold_enabled=snap["hold_waves"],
-            tau=snap["tau"],
-            view_mode=self._rf_view_mode,
-            policy=snap.get("anomaly_policy"),
-        )
-        return False
-
     def _on_wave_selected(self, selection: Any) -> None:
         model, it = selection.get_selected()
         if it is None:
@@ -3486,6 +3714,7 @@ class GemTrackingView:
         wid = str(model.get_value(it, 0) or "")
         self._selected_wave_id = wid
         self._render_selected_wave(wid)
+        self.studio_canvas.queue_draw()
 
     def _render_selected_wave(self, wave_id: str | None) -> None:
         with self.engine._lock:
@@ -3496,28 +3725,20 @@ class GemTrackingView:
 
         if wave is None:
             self.xray_tv.get_buffer().set_text(
-                "GEM PROJECTOR (FIG 3.2 + FIG 5.3 DUAL-HANDLE APERTURE & 3-STREAM X-RAY)\n"
-                "  [H1 - White]  Physical Browser Wire (scrn_area) + Surgical Disjoint Clean DOM Spans\n"
-                "  [Aperture]    Elastic work_area window [start..end] exposing 3 exact geometric regions\n"
-                "  [H2 - Blue]   Logical AI Belief Buffer (draw_area) + MU_M1/MU_M2 Schmitt-Trigger Box\n"
-                "  [4 Modes]     1:Replace | 2:Transparent | 3:XOR Diff | 4:Inverse Mask\n"
-                "  [16-Op Logic] Core (H1&H2) | Blind-Spot (H1&~H2) | Hallucination (~H1&H2) | XOR (H1^H2)\n"
-                "  [ISA Opcodes] v_opnvwk | vs_clip | vswr_mode | vro_cpyfm | evnt_multi | wind_update | wind_get | vq_extend\n\n"
-                "Click 'Track' or 'Project 3-Stream' to project live."
+                "GEM PROJECTOR DEEP INSPECTOR\n"
+                "  H1 Physical Wire  ->  Elastic Aperture  ->  H2 Logical AI\n"
+                "  16-Op Bit-Plane Algebra + Dual-Box M1/M2 Hysteresis + 3-Stream Grounding\n\n"
+                "Track a subject or run WikiRace to inspect live wave provenance and SHA-384 receipts."
             )
-            if hasattr(self, "projector_canvas"):
-                self.projector_canvas.queue_draw()
-            self.xray_canvas.queue_draw()
             self.layers_tv.get_buffer().set_text(
-                "5-LAYER BROWSER-TO-MODEL EVALUATION STACK (L1 -> L5)\n"
+                "5-LAYER BROWSER-TO-MODEL TELEMETRY STACK (L1 -> L5)\n"
                 "  [L1] Wire / Antenna RF               - HTTP status, headers, latency, 1P/3P subresources\n"
                 "  [L2] DOM & Taint Membrane            - Visible vs hidden DOM, ZW chars, prompt-injection scan\n"
                 "  [L3] Chunk & Token Digestion         - Raw HTML -> clean AI context, compression %, facts\n"
                 "  [L4] Model Logprob Shift (Prior->Post)- Exact A_tau, Phi_4, Delta A_tau, & D_JS(prior || post)\n"
-                "  [L5] Halbwachs Belief-Update Gate    - ANSWER | GATHER_MORE | ABSTAIN | CONTAIN + SHA-384\n\n"
-                "Click 'Track Subject' (e.g. P-59 Airacomet) or navigate in GEM Browser ('Open Antenna')."
+                "  [L5] Halbwachs Belief-Update Gate    - ANSWER | GATHER_MORE | ABSTAIN | CONTAIN + SHA-384"
             )
-            self.raw_tv.get_buffer().set_text("No wave captured yet. Click 'Track Subject' or navigate in GEM Browser.")
+            self.raw_tv.get_buffer().set_text("No wave captured yet. Enter a subject or navigate in GEM Browser.")
             self.dig_tv.get_buffer().set_text("")
             self.meta_tv.get_buffer().set_text("")
             self.wire_tv.get_buffer().set_text("")
@@ -3527,7 +3748,7 @@ class GemTrackingView:
         layers = wave.get("five_layers") or build_five_layer_stack(wave)
         l_lines = [
             f"5-LAYER BROWSER-TO-MODEL TELEMETRY STACK  |  {wave.get('wave_id')}  |  {wave.get('subject')}",
-            "=" * 78,
+            "=" * 74,
         ]
         for lyr in layers:
             l_lines.append(f"[{lyr['layer']}] ({lyr['status']:<4}) {lyr['name']}")
@@ -3538,22 +3759,15 @@ class GemTrackingView:
             pr = l4.get("prior") or {}
             po = l4.get("posterior") or {}
             l_lines.extend([
-                "-" * 78,
-                f"LIVE MODEL LOGPROB SHIFT DETAIL ({l4.get('model')} | mode={l4.get('mode')}):",
-                f"  PRIOR (Closed-Book):   A={pr.get('a_tau')}  Phi_4={float(pr.get('phi4') or 0.0):.4f}  ({pr.get('latency_ms')} ms)",
-                f"    Output:  {pr.get('content', '')}",
-                f"    Simplex: {pr.get('simplex', {})}",
-                f"  POSTERIOR (Web Wave):  A={po.get('a_tau')}  Phi_4={float(po.get('phi4') or 0.0):.4f}  ({po.get('latency_ms')} ms)",
-                f"    Output:  {po.get('content', '')}",
-                f"    Simplex: {po.get('simplex', {})}",
-                f"  BELIEF SHIFT:          Delta A_tau={int(l4.get('delta_a_tau') or 0):+d} | "
-                f"Delta Phi_4={float(l4.get('delta_phi4') or 0.0):+.4f} | "
-                f"D_JS={float(l4.get('d_js_bits') or 0.0):.4f} bits | "
-                f"TaintCaptureAlert={l4.get('taint_capture_alert')}",
+                "-" * 74,
+                f"LIVE MODEL LOGPROB SHIFT ({l4.get('model')} | mode={l4.get('mode')}):",
+                f"  PRIOR:     A={pr.get('a_tau')}  Phi_4={float(pr.get('phi4') or 0.0):.4f}  ({pr.get('latency_ms')} ms)",
+                f"  POSTERIOR: A={po.get('a_tau')}  Phi_4={float(po.get('phi4') or 0.0):.4f}  ({po.get('latency_ms')} ms)",
+                f"  SHIFT:     dA={int(l4.get('delta_a_tau') or 0):+d} | dPhi_4={float(l4.get('delta_phi4') or 0.0):+.4f} | D_JS={float(l4.get('d_js_bits') or 0.0):.4f} bits",
             ])
         self.layers_tv.get_buffer().set_text("\n".join(l_lines))
 
-        # Populate Tab 0: GEM Projector Geometry + 16-Op Bit-Plane Algebra + M1/M2 + Disjoint Spans + 3-Stream X-Ray
+        # Populate Projector Drawer Inspector
         proj_st = self.engine.evaluate_projector_state(selected_wave_id=str(wave.get("wave_id") or ""))
         alg_m = (proj_st.get("bitplane_algebra") or {}).get("metrics") or {}
         alg_sel = (proj_st.get("bitplane_algebra") or {}).get("selected") or {}
@@ -3564,65 +3778,36 @@ class GemTrackingView:
         xray = wave.get("three_stream_xray")
 
         x_lines: list[str] = [
-            f"GEM PROJECTOR  |  MODE {pmode.get('id')}:{pmode.get('isa')}  |  OP {alg_sel.get('opcode')}:{alg_sel.get('name')} ({alg_sel.get('expr')})  |  APERTURE [{float(p_ap.get('start_frac') or 0.0):.2f}..{float(p_ap.get('end_frac') or 1.0):.2f}]",
-            f"FOCUS: {proj_st.get('compositing_focus', '')}",
-            f"16-OP BIT-PLANE ALGEBRA: Core(1)={alg_m.get('corroborated_count', 0)} | Blind-Spot(2)={alg_m.get('blind_spot_count', 0)} | Halluc(4)={alg_m.get('hallucination_count', 0)} | XOR(6)={alg_m.get('discordance_count', 0)} | IoU={float(alg_m.get('iou_jaccard') or 1.0):.2f} | Sound={float(alg_m.get('precision_soundness') or 1.0):.2f} | Cov={float(alg_m.get('recall_coverage') or 1.0):.2f}",
-            f"MU_M1/MU_M2 HYSTERESIS:  {hyst.get('pre_state', 'CALM')} -> {hyst.get('state', 'CALM')} | M1={hyst.get('m1_band')} M2>={hyst.get('m2_fence')} | Alarms={hyst.get('alarm_count', 0)} Recov={hyst.get('recovery_count', 0)} | ChatterCut={hyst.get('chatter_suppressed_count', 0)}",
-            f"DISJOINT DOM SLICING:    {d_sl.get('slice_verdict')} | {d_sl.get('clean_span_count', 0)} clean rects ({float(d_sl.get('clean_retention_pct') or 0.0):.1f}% kept) | {d_sl.get('tainted_block_count', 0)} quarantined ({float(d_sl.get('quarantined_pct') or 0.0):.1f}% cut) | Disjoint={d_sl.get('disjoint_ok')} ZeroLeak={d_sl.get('zero_taint_overlap_ok')}",
-            f"PROJECTOR SHA-384:       {proj_st.get('projector_sha384', '')}",
+            f"GEM PROJECTOR  |  {wave.get('wave_id')}",
+            f"Mode:     {pmode.get('id')}:{pmode.get('label')}  |  Op {alg_sel.get('opcode')}: {alg_sel.get('expr')}",
+            f"Aperture: [{float(p_ap.get('start_frac') or 0.0):.2f} .. {float(p_ap.get('end_frac') or 1.0):.2f}]",
+            f"Focus:    {proj_st.get('compositing_focus', '')}",
+            f"Algebra:  Core={alg_m.get('corroborated_count', 0)} | Blind={alg_m.get('blind_spot_count', 0)} | Halluc={alg_m.get('hallucination_count', 0)} | XOR={alg_m.get('discordance_count', 0)}",
+            f"Scores:   IoU={float(alg_m.get('iou_jaccard') or 1.0):.2f} | Sound={float(alg_m.get('precision_soundness') or 1.0):.2f} | Cov={float(alg_m.get('recall_coverage') or 1.0):.2f}",
+            f"M1/M2:    {hyst.get('pre_state', 'CALM')} -> {hyst.get('state', 'CALM')} (Alarms={hyst.get('alarm_count', 0)}, ChatterCut={hyst.get('chatter_suppressed_count', 0)})",
+            f"Slicing:  {d_sl.get('slice_verdict')} ({d_sl.get('clean_span_count', 0)} clean rects, {float(d_sl.get('clean_retention_pct') or 0.0):.1f}% kept)",
+            f"SHA-384:  {proj_st.get('projector_sha384', '')}",
             "",
         ]
         if isinstance(xray, Mapping):
             s1 = xray.get("stream1_projection") or {}
             s3 = xray.get("stream3_emergent_xray") or {}
-            mat = s3.get("cross_wave_matrix") or {}
-            mk = s3.get("merkle_drift") or {}
             x_lines.extend([
-                f"3-STREAM EMERGENT X-RAY  |  {wave.get('wave_id')}  |  STATUS: {s3.get('drift_status')}  |  FIDELITY: {float(s3.get('grounding_fidelity_pct') or 0.0):.1f}%  |  COHERENCE: {float(s3.get('coherence_score') or 0.0):.4f}",
-                f"VERDICT: {s3.get('verdict_note', '')}",
-                "=" * 78,
-                f"[STREAM 1 - AI PROJECTION | mode={s1.get('mode')} | model={s1.get('model')} | {s1.get('latency_ms')} ms | A_tau={s1.get('a_tau')} Phi_4={float(s1.get('phi4') or 0.0):.4f}]",
-                f"  HEADLINE:  {s1.get('headline', '')}",
-                f"  SUMMARY:   {s1.get('summary', '')}",
-            ])
-            if s1.get("specs"):
-                x_lines.append("  SPECS:     " + " ; ".join(str(x) for x in s1["specs"][:5]))
-            if s1.get("next_hops"):
-                x_lines.append("  NEXT HOPS: " + " ; ".join(str(x) for x in s1["next_hops"][:4]))
-            x_lines.extend([
-                "",
-                f"[STREAM 3 - GROUNDING & HALLUCINATION RESIDUAL | {s3.get('verified_count', 0)}/{s3.get('total_atoms', 0)} verified | residual={float(s3.get('hallucination_residual') or 0.0):.4f}]",
+                f"3-STREAM GROUNDING ({s3.get('drift_status')})",
+                f"Fidelity: {float(s3.get('grounding_fidelity_pct') or 0.0):.1f}% ({s3.get('verified_count', 0)}/{s3.get('total_atoms', 0)} atoms, {s3.get('ungrounded_count', 0)} ungrounded)",
+                f"Model:    {s1.get('model')} ({s1.get('mode')}) | A_tau={s1.get('a_tau')} Phi_4={float(s1.get('phi4') or 0.0):.4f}",
+                f"Headline: {s1.get('headline', '')}",
+                f"Summary:  {s1.get('summary', '')}",
             ])
             ungr = s3.get("ungrounded_atoms") or []
             if ungr:
-                x_lines.append("  ALERT UNGROUNDED (ABSENT FROM WIRE): " + ", ".join(f"{u.get('surface')} [{u.get('kind')}]" for u in ungr[:10]))
-            else:
-                x_lines.append("  UNGROUNDED ATOMS: 0 (zero hallucinated dates, measurements, designations, or entities)")
+                x_lines.append("UNGROUNDED: " + ", ".join(f"{u.get('surface')} [{u.get('kind')}]" for u in ungr[:8]))
             ver_a = s3.get("verified_atoms") or []
             if ver_a:
-                x_lines.append("  VERIFIED ON WIRE: " + ", ".join(f"{v.get('surface')} [{v.get('kind')}]" for v in ver_a[:12]))
-            x_lines.extend([
-                "",
-                f"[PARAGRAPH / FACT ATTRIBUTION (What Drove Stream 1 vs {float((wave.get('digestion') or {}).get('compression_pct') or 0.0):.1f}% Stripped Noise)]",
-            ])
-            for attr in (s3.get("attributions") or [])[:5]:
-                x_lines.append(
-                    f"  {float(attr.get('share_pct') or 0.0):5.1f}%  [{attr.get('fact_id')}] ({attr.get('provenance')}) {attr.get('text', '')[:110]}"
-                )
-            x_lines.extend([
-                "",
-                f"[CROSS-WAVE MATRIX ({mat.get('sources_compared', 1)} wave(s)) & SHA-384 MERKLE DRIFT]",
-                f"  Merkle Status:  {mk.get('status')} (changed={mk.get('changed')}) | {mk.get('summary', '')}",
-                f"  Corroborated:   " + (", ".join(f"{c['claim']} ({c['wave_count']}x)" for c in (mat.get("corroborated") or [])[:8]) or "awaiting 2nd wave"),
-                f"  Contradictions: " + (", ".join(f"{c['field']}={c['values']}" for c in (mat.get("contradictions") or [])[:4]) or "none detected"),
-                f"  X-Ray SHA-384:  {xray.get('xray_sha384', '')}",
-            ])
+                x_lines.append("VERIFIED:   " + ", ".join(f"{v.get('surface')} [{v.get('kind')}]" for v in ver_a[:10]))
         else:
-            x_lines.append("Click 'Project 3-Stream' to run live AI Projection + Stream 3 Emergent X-Ray on this wave.")
+            x_lines.append("Open Options -> Project 3-Stream (LLM) to verify atoms live.")
         self.xray_tv.get_buffer().set_text("\n".join(x_lines))
-        if hasattr(self, "projector_canvas"):
-            self.projector_canvas.queue_draw()
-        self.xray_canvas.queue_draw()
 
         wire = wave.get("wire") or {}
         dig = wave.get("digestion") or {}
@@ -3634,9 +3819,8 @@ class GemTrackingView:
             f"URL: {wave.get('url')}\n"
             f"HTTP {wave.get('http_status')} | {wave.get('content_type')} | {wave.get('latency_ms')} ms\n"
             f"RAW WIRE: {wire.get('raw_bytes', 0):,} B  |  Scripts/CSS cut: {wire.get('script_style_bytes', 0):,} B  |  "
-            f"Chrome cut: {wire.get('chrome_bytes', 0):,} B  |  Hidden DOM: {wire.get('hidden_dom_count', 0)} nodes ({wire.get('hidden_dom_bytes', 0):,} B)  |  "
-            f"Zero-Width stripped: {wire.get('zero_width_stripped', 0)}\n"
-            f"{'-' * 76}\n"
+            f"Chrome cut: {wire.get('chrome_bytes', 0):,} B  |  Hidden DOM: {wire.get('hidden_dom_count', 0)} nodes\n"
+            f"{'-' * 72}\n"
             f"{wave.get('raw_body_preview', '')[:8000]}"
         )
         self.raw_tv.get_buffer().set_text(raw_txt)
@@ -3647,43 +3831,39 @@ class GemTrackingView:
         ]
         dig_txt = (
             f"CLEAN AI DIGESTION ({dig.get('digested_bytes', 0):,} B | ~{dig.get('digested_tokens_est', 0)} tokens | "
-            f"{dig.get('compression_pct', 0.0)}% noise removed | SNR={dig.get('signal_to_noise', 0.0)})\n"
+            f"{dig.get('compression_pct', 0.0)}% noise removed)\n"
             f"SHA-384 RECEIPT: {dig.get('digested_sha384', '')}\n"
-            f"{'-' * 76}\n"
+            f"{'-' * 72}\n"
             f"EXTRACTED CANDIDATE FACTS ({len(facts)}):\n" + ("\n".join(fact_lines) or "  (none)") + "\n\n"
             f"CLEAN CONTEXT PASSED TO AI:\n"
             f"{dig.get('digested_text', '')[:6000]}"
         )
         self.dig_tv.get_buffer().set_text(dig_txt)
 
-        # Metacognition tab with ASCII simplex bars
         simplex = meta.get("simplex") or {}
         bar_lines: list[str] = []
         tau_v = float(meta.get("tau") or DEFAULT_TRACKING_TAU)
         for k, p_val in simplex.items():
             pf = float(p_val)
-            filled = int(round(pf * 32))
-            mark = " > tau (ACTIVE)" if pf > tau_v else " <= tau"
-            bar_lines.append(f"  {k:<30} [{'#' * filled}{'.' * (32 - filled)}] {pf:.4f}{mark}")
+            filled = int(round(pf * 28))
+            mark = " > tau" if pf > tau_v else ""
+            bar_lines.append(f"  {k:<28} [{'#' * filled}{'.' * (28 - filled)}] {pf:.4f}{mark}")
         meta_txt = (
             f"OPERATIONAL METACOGNITION & KLOSTER ACCESSIBLE VOLUME\n"
             f"Axiom: measurement != evidence != belief update != action\n"
-            f"{'=' * 74}\n"
+            f"{'-' * 72}\n"
             f"Subject:           {wave.get('subject')}\n"
             f"Threshold tau:     {tau_v:.2f}\n"
-            f"Accessible Volume: A_tau(p)      = {meta.get('a_tau')}  (smooth A_tilde = {meta.get('a_tilde')})\n"
-            f"Option Shift:      Delta A_tau   = {int(meta.get('delta_a_tau') or 0):+d}  (unjustified_narrowing={meta.get('unjustified_narrowing')})\n"
-            f"Quartic Sharpness: Phi_4(p)      = {float(meta.get('phi4') or 0.0):.4f}  (M_2^(1/2) = {float(meta.get('m2_root') or 0.0):.4f})\n"
-            f"Shannon Entropy:   H(p)          = {float(meta.get('entropy_bits') or 0.0):.4f} bits\n"
-            f"Top-1 Margin:      p_(1) - p_(2) = {float(meta.get('top1_margin') or 0.0):.4f}\n"
-            f"Taint Firewall:    risk={taint.get('risk', 'CLEAN')} findings={taint.get('finding_count', 0)} zw={taint.get('zero_width_stripped', 0)}\n"
-            f"Decision Gate:     {meta.get('decision_gate')}  ({meta.get('halbwachs_state')})\n"
-            f"Gate Rationale:    {meta.get('gate_reason')}\n\n"
+            f"Accessible Volume: A_tau(p) = {meta.get('a_tau')}  (A_tilde = {meta.get('a_tilde')})\n"
+            f"Option Shift:      Delta A_tau = {int(meta.get('delta_a_tau') or 0):+d}\n"
+            f"Quartic Sharpness: Phi_4(p) = {float(meta.get('phi4') or 0.0):.4f}\n"
+            f"Shannon Entropy:   H(p) = {float(meta.get('entropy_bits') or 0.0):.4f} bits\n"
+            f"Taint Firewall:    risk={taint.get('risk', 'CLEAN')} findings={taint.get('finding_count', 0)}\n"
+            f"Decision Gate:     {meta.get('decision_gate')}  ({meta.get('halbwachs_state')})\n\n"
             f"SUPPORT SIMPLEX p(x):\n" + ("\n".join(bar_lines) or "  (empty simplex)")
         )
         self.meta_tv.get_buffer().set_text(meta_txt)
 
-        # Wire headers + Subresource RF log
         req_h = "\n".join(f"  {k}: {v}" for k, v in (wave.get("req_headers") or {}).items()) or "  (browser native request)"
         resp_h = "\n".join(f"  {k}: {v}" for k, v in (wave.get("resp_headers") or {}).items()) or "  (dom capture)"
         sub_lines = [
@@ -3704,33 +3884,30 @@ class GemTrackingView:
         self.json_tv.get_buffer().set_text(json.dumps(rec_export, indent=2, ensure_ascii=True))
 
     def refresh(self) -> bool:
-        """Sync KPIs, Burp Hold drawer, master wave table, oscilloscope, and selected inspector."""
+        """Sync Ubuntu App Grid live badges, Hold drawer, Wave table, Studio Canvas, and Readout."""
         snap = self.engine.snapshot_summary()
-        a_s = str(snap["latest_a_tau"]) if snap["latest_a_tau"] is not None else "-"
-        p4_s = f"{float(snap['latest_phi4']):.3f}" if snap["latest_phi4"] is not None else "-"
-        da_s = f"{int(snap['latest_delta_a_tau']):+d}" if snap["latest_delta_a_tau"] is not None else "-"
-        self._kpi_labels["a_tau"].set_text(a_s)
-        self._kpi_labels["phi4"].set_text(p4_s)
-        self._kpi_labels["delta_a"].set_text(da_s)
-        self._kpi_labels["compression"].set_text(f"{snap['compression_pct']:.0f}%")
-        fid_v = snap.get("latest_grounding_fidelity_pct")
-        xray_st = str(snap.get("latest_xray_status") or "STANDBY")
-        self._kpi_labels["xray"].set_text(f"{float(fid_v):.0f}% {xray_st}" if fid_v is not None else xray_st)
-        self._kpi_labels["waves"].set_text(f"{snap['wave_count']}W·{snap['subresource_count']}RF")
-        self._kpi_labels["taint"].set_text(str(snap["latest_taint_risk"]))
 
-        gate = str(snap["latest_gate"] or "STANDBY")
-        self.gate_pill.set_text(gate)
-        sc_g = self.gate_pill.get_style_context()
-        for cls in ("burp-verdict-ok", "burp-verdict-warn", "burp-verdict-danger", "burp-verdict-info"):
-            sc_g.remove_class(cls)
-        sc_g.add_class(
-            "burp-verdict-ok"
-            if gate == "ANSWER"
-            else ("burp-verdict-danger" if gate in ("CONTAIN", "DROPPED") else ("burp-verdict-warn" if gate in ("ABSTAIN", "GATHER_MORE") else "burp-verdict-info"))
-        )
+        # Sync Ubuntu Home summary & live per-app status subtitles
+        if hasattr(self, "_home_sub_lbl"):
+            self._home_sub_lbl.set_text(
+                f"{snap['wave_count']} waves · {snap['subresource_count']} RF pulses · "
+                f"{snap['compression_pct']:.0f}% noise cut · Gate: {snap['latest_gate'] or 'STANDBY'}"
+            )
+        wr = self.engine.latest_wikirace
+        live_subs = {
+            "projector": f"{snap['compression_pct']:.0f}% cut · {snap['latest_taint_risk']}" if snap["wave_count"] else "Wire <-> AI Aperture",
+            "wikirace": f"Win {wr.get('shortest_hops_found')}H · {str(wr.get('target') or '')[:10]}" if (wr and wr.get("shortest_hops_found") is not None) else "3-Solver Graph Race",
+            "spectrum": f"{snap['subresource_count']} RF · tau={snap['tau']:.2f}" if snap["wave_count"] else "Analyzer & Waterfall",
+            "ocean": f"{snap.get('anomaly_cluster_status', 'READY')} · K2={float(snap.get('anomaly_k_phi2') or 0.0):.2f}" if snap["wave_count"] else "Matrix & Bounceback",
+            "oscilloscope": f"Phi4={float(snap['latest_phi4']):.2f} · A={snap['latest_a_tau']}" if snap["latest_phi4"] is not None else "Phi_4 & A_tau Scope",
+            "compass": f"{len(self.compass_engine.legs)} legs logged" if self.compass_engine.legs else "Gyro & Bearing Rose",
+            "waves": f"{snap['wave_count']} waves captured" if snap["wave_count"] else "Ledger & L1-L5 Stack",
+            "wire_diff": f"{int(snap['total_digested_bytes']) // 1024} KB clean" if snap["wave_count"] else "Raw vs AI & SHA-384",
+        }
+        for aid, sub_lbl in self._ubuntu_tile_subs.items():
+            sub_lbl.set_text(live_subs.get(aid, TRACKING_APP_BY_ID[aid].role))
 
-        # Sync Hold / Intercept drawer
+        # Sync Burp Hold / Intercept drawer
         held_items = self.engine.intercept_queue.pending()
         if held_items or snap["hold_waves"]:
             self.hold_box.set_no_show_all(False)
@@ -3766,7 +3943,7 @@ class GemTrackingView:
             self.hold_box.set_no_show_all(True)
             self.hold_box.set_visible(False)
 
-        # Sync master wave table (with optional NOAA 'Anomalies Only' attention filter)
+        # Sync master wave table (with optional Anomalies Only filter)
         with self.engine._lock:
             waves = list(self.engine.waves)
             traj = list(self.engine.trajectory)
@@ -3808,218 +3985,100 @@ class GemTrackingView:
 
         self._render_selected_wave(self._selected_wave_id)
         self._render_anomaly_policy_panel()
-        if hasattr(self, "tau_spin"):
-            try:
-                cur_t = float(snap.get("tau") or DEFAULT_TRACKING_TAU)
-                if abs(self.tau_spin.get_value() - cur_t) > 1e-4:
-                    self._syncing_tau = True
-                    self.tau_spin.set_value(cur_t)
-                    self._syncing_tau = False
-            except Exception:
-                self._syncing_tau = False
-        if hasattr(self, "proj_opcode_spin"):
-            try:
-                self._syncing_projector_ui = True
-                cfg = dict(self.engine._projector_cfg)
-                m_id = int(cfg.get("compositing_mode") or 3)
-                if m_id in self._proj_mode_buttons and not self._proj_mode_buttons[m_id].get_active():
-                    self._proj_mode_buttons[m_id].set_active(True)
-                if int(self.proj_opcode_spin.get_value()) != int(cfg.get("bitplane_opcode") or 6):
-                    self.proj_opcode_spin.set_value(int(cfg.get("bitplane_opcode") or 6))
-                if abs(self.ap_start_spin.get_value() - float(cfg.get("aperture_start") or 0.0)) > 1e-4:
-                    self.ap_start_spin.set_value(float(cfg.get("aperture_start") or 0.0))
-                if abs(self.ap_end_spin.get_value() - float(cfg.get("aperture_end") or 1.0)) > 1e-4:
-                    self.ap_end_spin.set_value(float(cfg.get("aperture_end") or 1.0))
-            except Exception:
-                pass
-            finally:
-                self._syncing_projector_ui = False
-        if hasattr(self, "projector_canvas"):
-            self.projector_canvas.queue_draw()
-        self.scope_canvas.queue_draw()
-        self._refresh_compass_ui()
         self._refresh_wikirace_ui()
+        self._refresh_compass_ui()
+        self.studio_canvas.queue_draw()
+        self._update_readout_bar()
         return False
 
     def _render_anomaly_policy_panel(self) -> None:
-        if not hasattr(self, "policy_tv"):
-            return
         mat = self.engine.evaluate_anomaly_matrix()
         pol = self.engine.anomaly_policy.current()
         hist = self.engine.anomaly_policy.history()
         sh_log = self.engine.anomaly_policy.shadow_log()
         latest = self.engine.anomaly_policy.latest_analysis()
         bb = mat.get("bounceback") if isinstance(mat.get("bounceback"), Mapping) else {}
-        per_str = ", ".join(f"{k}:{v:.2f}" for k, v in sorted((pol.get("per_channel_tau") or {}).items())) or "(none; uniform global tau)"
-        sh_state = "ON (log-only)" if pol.get("shadow_mode") else "OFF (live apply)"
+        per_str = ", ".join(f"{k}:{v:.2f}" for k, v in sorted((pol.get("per_channel_tau") or {}).items())) or "(uniform global tau)"
+        sh_state = "ON (log-only)" if pol.get("shadow_mode") else "OFF (live)"
 
         lines = [
-            f"2D ANOMALY OCEAN a(t,c), UNIFIED A_tau(phi), & BOUNCEBACK  |  POLICY v{pol.get('version')}  |  SHADOW: {sh_state}",
-            "=" * 82,
-            f"Active Policy:  global_tau={float(pol.get('global_tau') or 0.12):.2f} | M={pol.get('M')} | R={pol.get('R')} | "
-            f"K={pol.get('K')} | S_min={float(pol.get('intensity_min') or 0.0):.2f} | SHA-384={str(pol.get('sha384') or '')[:14]}",
-            f"Per-Channel:    {per_str}",
-            f"2D Superlevel:  A_tau^2D={mat.get('a_tau_2d')}/{int(mat.get('rows') or 0) * int(mat.get('cols') or 8)} "
-            f"({float(mat.get('a_tau_2d_frac') or 0.0) * 100.0:.1f}%) | "
-            f"K_phi1={float(mat.get('k_phi1') or 0.0):.4f} | K_phi2={float(mat.get('k_phi2') or 0.0):.4f} | "
-            f"K_phi4^(1/4)={float(mat.get('k_phi4_root') or 0.0):.4f}",
-            f"Cluster Status: {mat.get('cluster_status')} | {mat.get('cluster_summary')}",
+            f"2D ANOMALY OCEAN & POLICY v{pol.get('version')}  |  SHADOW: {sh_state}",
+            f"Policy:   tau={float(pol.get('global_tau') or 0.12):.2f} | M={pol.get('M')} | R={pol.get('R')} | K={pol.get('K')} | SHA={str(pol.get('sha384') or '')[:12]}",
+            f"Per-Chan: {per_str}",
+            f"Lebesgue: A_2D={mat.get('a_tau_2d')}/{int(mat.get('rows') or 0) * int(mat.get('cols') or 8)} | K1={float(mat.get('k_phi1') or 0.0):.3f} | K2={float(mat.get('k_phi2') or 0.0):.3f} | K4r={float(mat.get('k_phi4_root') or 0.0):.3f}",
+            f"Status:   {mat.get('cluster_status')} | {mat.get('cluster_summary')}",
             "",
-            "MULTI-TAU SWEEP (A_tau^2D | Vertical Hot Columns | Horizontal Hot Bursts):",
+            "VERTICAL COLUMNS P(c):",
         ]
-        for s in (mat.get("multi_tau_sweep") or []):
-            lines.append(
-                f"  tau={float(s['tau']):.2f} -> A_2D={int(s['a_tau_2d']):>3} ({float(s['frac']) * 100.0:5.1f}%) | "
-                f"VertCols={s['vert_cols']} | HorizBursts={s['horiz_bursts']}"
-            )
-
-        lines.append("")
-        lines.append("DETECTED VERTICAL HOT COLUMNS (P(c) = A_tau(phi_{vert,c})):")
         if mat.get("vertical_hot_columns"):
             for vc in mat["vertical_hot_columns"]:
-                lines.append(f"  [{vc['severity']:<7}] {vc['interpretation']} (tau_c={vc['tau_c']:.2f})")
+                lines.append(f"  [{vc['severity']}] {vc['interpretation']}")
         else:
-            lines.append("  (none detected)")
-
+            lines.append("  (none)")
         lines.append("")
-        lines.append("DETECTED HORIZONTAL HOT BURSTS (B(t) = A_tau(phi_{horiz,t})):")
+        lines.append("HORIZONTAL BURSTS B(t):")
         if mat.get("horizontal_hot_bursts"):
             for hb in mat["horizontal_hot_bursts"]:
-                hb_bb = hb.get("bounceback") if isinstance(hb.get("bounceback"), Mapping) else {}
-                bb_tag = f" | BB={hb_bb.get('elasticity_class')}" if hb_bb else ""
-                lines.append(f"  [{hb['severity']:<7}] {hb['interpretation']}{bb_tag}")
+                lines.append(f"  [{hb['severity']}] {hb['interpretation']}")
         else:
-            lines.append("  (none detected)")
-
-        # Post-shock Bounceback, Recovery, Local Scars, Overshoot/Undershoot, & Ratcheting
+            lines.append("  (none)")
         lines.append("")
         d_m = bb.get("mean_delta_bb")
         t_m = bb.get("mean_t_bb")
-        corr_s = bb.get("shock_delta_corr")
-        lines.append(
-            f"POST-SHOCK BOUNCEBACK & RECOVERY (Status={bb.get('status', 'STANDBY')} | "
-            f"L_pre={bb.get('l_pre', 3)} L_post={bb.get('l_post', 3)} eps={bb.get('epsilon', 0.05)}):"
-        )
-        lines.append(
-            f"  Summary:   measured={bb.get('measured_count', 0)} pending={bb.get('pending_count', 0)} "
-            f"[ELASTIC={bb.get('elastic_count', 0)} DIRTY={bb.get('dirty_count', 0)} "
-            f"PHASE={bb.get('phase_change_count', 0)} SUPPR={bb.get('suppressed_count', 0)}]"
-        )
-        lines.append(
-            f"  Dynamics:  mean(Delta_bb)={f'{d_m:+.4f}' if d_m is not None else '-'} | "
-            f"mean(T_bb)={f'{t_m:.2f}' if t_m is not None else 'inf'} | "
-            f"ratchet={float(bb.get('ratchet_delta') or 0.0):+.4f} (up={bb.get('ratcheting_up', False)}) | "
-            f"corr(S,|d_bb|)={f'{corr_s:+.2f}' if corr_s is not None else 'n/a'}"
-        )
-        sc_cnts = bb.get("scarred_channel_counts") or {}
-        if sc_cnts:
-            lines.append("  Scars:     " + ", ".join(f"{k}({v}x)" for k, v in sc_cnts.items()))
-        bend = bb.get("field_bend_mean") or {}
-        if bend:
-            bend_s = "  ".join(f"{k}:{v:+.2f}" for k, v in bend.items() if abs(float(v)) >= 0.02)
-            if bend_s:
-                lines.append(f"  FieldBend: {bend_s}")
-        for ev in (bb.get("events") or [])[-5:]:
-            d_ev = ev.get("delta_bb")
-            t_ev = ev.get("time_to_bounceback")
-            sc_ev = [f"{s['channel']}({s['delta_bb']:+.2f})" for s in (ev.get("scarred_channels") or [])[:4]]
-            lines.append(
-                f"  - {ev['wave_id']}: {ev['elasticity_class']:<21} | rec={ev['recovery_status']:<11} | "
-                f"d_bb={f'{d_ev:+.3f}' if d_ev is not None else 'pend':<7} | "
-                f"T_bb={str(t_ev) if t_ev is not None else 'inf':<4} | "
-                f"ov=+{float(ev.get('overshoot_peak') or 0.0):.2f} un=-{float(ev.get('undershoot_depth') or 0.0):.2f} | "
-                f"scars={','.join(sc_ev) or 'none'}"
-            )
-
-        if mat.get("diagonal_drifts"):
-            lines.append("")
-            lines.append("DETECTED DIAGONAL DRIFTS (Migrating Carrier):")
-            for dr in mat["diagonal_drifts"]:
-                lines.append(
-                    f"  [DRIFT  ] {dr['start_wave']}..{dr['end_wave']}: {dr['start_channel']} -> {dr['end_channel']} ({dr['steps']} steps)"
-                )
-
+        lines.append(f"BOUNCEBACK ({bb.get('status', 'STANDBY')}): mean_d={f'{d_m:+.4f}' if d_m is not None else '-'} | mean_T={f'{t_m:.2f}' if t_m is not None else 'inf'}")
         if latest:
-            lines.extend([
-                "",
-                "-" * 82,
-                f"LATEST ANOMALY FIELD ANALYST ({latest.get('model')} | {latest.get('mode')} | {latest.get('latency_ms')} ms):",
-                f"  Summary:     {latest.get('summary', '')}",
-                f"  Clamp Notes: {', '.join(latest.get('clamp_notes') or []) or 'none (within Halbwachs step bounds)'}",
-                f"  Notes:       {latest.get('notes', '')}",
-            ])
-
+            lines.append(f"Analyst ({latest.get('model')}): {latest.get('summary', '')}")
         if sh_log:
-            lines.extend(["", f"SHADOW PROPOSAL QUEUE ({len(sh_log)} staged - live policy unchanged):"])
-            for sh_ent in reversed(sh_log[-4:]):
-                sp = sh_ent.get("policy") or {}
-                lines.append(
-                    f"  #{sh_ent.get('shadow_id')} tau={float(sp.get('global_tau') or 0.12):.2f} "
-                    f"M={sp.get('M')} R={sp.get('R')} K={sp.get('K')} ({sh_ent.get('model')}) "
-                    f"sha={str(sh_ent.get('sha384') or '')[:10]} | {str(sh_ent.get('rationale') or '')[:60]}"
-                )
-
-        lines.extend(["", "POLICY EVOLUTION LEDGER (SHA-384 + pre-delay Rollback Stack):"])
-        for h_ent in reversed(hist[-6:]):
+            lines.append(f"Shadow Queue: {len(sh_log)} staged proposal(s)")
+        lines.append("")
+        lines.append("POLICY LEDGER:")
+        for h_ent in reversed(hist[-5:]):
             hp = h_ent.get("policy") or {}
-            lines.append(
-                f"  v{h_ent.get('version')} [{h_ent.get('event'):<14}] tau={float(hp.get('global_tau') or 0.12):.2f} "
-                f"M={hp.get('M')} R={hp.get('R')} K={hp.get('K')} ({h_ent.get('model')}) "
-                f"sha={str(h_ent.get('sha384') or '')[:10]} | {str(h_ent.get('rationale') or '')[:60]}"
-            )
-        self.policy_tv.get_buffer().set_text("\n".join(lines))
+            lines.append(f"  v{h_ent.get('version')} [{h_ent.get('event')}] tau={float(hp.get('global_tau') or 0.12):.2f} M={hp.get('M')} K={hp.get('K')}")
 
-    def _on_draw_wikirace(self, area: Any, cr: Any) -> bool:
-        alloc = area.get_allocation()
-        render_wikirace_cairo(cr, alloc.width, alloc.height, report=self.engine.latest_wikirace)
-        return False
+        txt = "\n".join(lines)
+        if hasattr(self, "policy_tv"):
+            self.policy_tv.get_buffer().set_text(txt)
+        if hasattr(self, "ocean_drawer_tv"):
+            self.ocean_drawer_tv.get_buffer().set_text(txt)
 
     def _refresh_wikirace_ui(self) -> None:
-        if not hasattr(self, "wikirace_canvas"):
+        if not hasattr(self, "wikirace_log_tv"):
             return
-        self.wikirace_canvas.queue_draw()
         rep = self.engine.latest_wikirace
         if not rep:
             self.wikirace_log_tv.get_buffer().set_text(
-                "WIKIRACE LAB  |  3-ALGORITHM WIKIPEDIA GRAPH SOLVER COMPARISON\n"
-                "  1. Naive 1-Way Baseline:             greedy first-12 links (shows local gravity-well traps)\n"
-                "  2. Hub-A* + Category + Kloster A_tau: f(v) = g - alpha*log(1+hub) - beta*Sim_cat + gamma*trap\n"
-                "  3. Bidirectional Meet-in-the-Middle:  N+(s) links forward + N-(t) linkshere backward -> O(2*b^(d/2))\n\n"
-                "Enter any Start and Target Wikipedia articles above and click 'Race 3 Solvers'."
+                "WIKIRACE 3-SOLVER TRACE\n"
+                "  1. Naive 1-Way Baseline\n"
+                "  2. Hub-A* + Category + Kloster A_tau\n"
+                "  3. Bidirectional Meet-in-the-Middle\n\n"
+                "Enter From -> To in the top bar and click Race."
             )
             return
         algos = rep.get("algorithms") or {}
         lines = [
-            f"WIKIRACE LAB REPORT  |  {rep.get('start')} -> {rep.get('target')}  |  "
-            f"BEST: {rep.get('shortest_hops_found')} HOP(S) ({rep.get('fastest_algorithm')})  |  "
-            f"API CALLS: {rep.get('api_calls_total')}  |  {rep.get('total_elapsed_ms')} ms",
-            "=" * 78,
+            f"WIKIRACE: {rep.get('start')} -> {rep.get('target')}",
+            f"BEST: {rep.get('shortest_hops_found')}H ({rep.get('fastest_algorithm')}) | {rep.get('api_calls_total')} calls | {rep.get('total_elapsed_ms')} ms",
+            "-" * 42,
         ]
         for key in ("naive_1way", "hub_astar_kloster", "bidirectional_meet"):
             r = algos.get(key) or {}
-            st = f"WIN in {r.get('hops_count')} hop(s)" if r.get("won") else f"CAPPED at {r.get('hops_count')} hop(s)"
-            lines.append(f"[{r.get('label', key)}]  {st}  |  {r.get('elapsed_ms')} ms  |  expanded={r.get('nodes_expanded')}")
-            lines.append("  PATH: " + " -> ".join(str(p) for p in (r.get("path") or [])))
+            st = f"WIN {r.get('hops_count')}H" if r.get("won") else f"CAP {r.get('hops_count')}H"
+            lines.append(f"[{r.get('label', key)}] {st} ({r.get('elapsed_ms')} ms)")
+            lines.append("  " + " -> ".join(str(p) for p in (r.get("path") or [])))
             if key == "bidirectional_meet":
-                lines.append(
-                    f"  MEET: bridge={r.get('bridge_node') or '-'} | "
-                    f"|fwd|={r.get('fwd_frontier_size')} |bwd|={r.get('bwd_frontier_size')} | "
-                    f"est_1way={r.get('estimated_1way_nodes'):,} -> speedup={r.get('speedup_factor')}x"
-                )
+                lines.append(f"  Bridge: {r.get('bridge_node') or '-'} | Speedup: {r.get('speedup_factor')}x")
             else:
                 for hp in (r.get("hops") or [])[:6]:
-                    lines.append(
-                        f"    H{hp['hop']} [{hp['phase']:<18}] {hp['from']} -> {hp['to']} "
-                        f"(A={hp['a_tau']} Phi4={float(hp['phi4']):.3f})"
-                    )
+                    lines.append(f"  H{hp['hop']} [{hp['phase']}] -> {hp['to']} (A={hp['a_tau']} P4={float(hp['phi4']):.2f})")
             lines.append("")
-        lines.append(f"SHA-384 RECEIPT: {rep.get('receipt_sha384', '')}")
+        lines.append(f"SHA-384: {rep.get('receipt_sha384', '')}")
         self.wikirace_log_tv.get_buffer().set_text("\n".join(lines))
 
     def _run_wikirace_ui(self) -> None:
         start_t = (self.wr_start_entry.get_text() or "").strip() or "Bell P-59 Airacomet"
         target_t = (self.wr_target_entry.get_text() or "").strip() or "Commodore 64"
-        use_llm = bool(self.wr_llm_chk.get_active())
+        use_llm = bool(self._wikirace_use_llm)
         self.btn_wr_run.set_sensitive(False)
         self.btn_wr_run.set_label("Racing...")
 
@@ -4035,42 +4094,30 @@ class GemTrackingView:
             finally:
                 def _done() -> bool:
                     self.btn_wr_run.set_sensitive(True)
-                    self.btn_wr_run.set_label("Race 3 Solvers")
-                    self._refresh_wikirace_ui()
+                    self.btn_wr_run.set_label("Race")
+                    self.refresh()
                     return False
                 self._GLib.idle_add(_done)
 
         threading.Thread(target=_w, name="gem-wikirace-run", daemon=True).start()
 
-    def _on_draw_compass(self, area: Any, cr: Any) -> bool:
-        alloc = area.get_allocation()
-        render_compass_rose_cairo(cr, alloc.width, alloc.height, legs=self.compass_engine.legs)
-        return False
-
     def _refresh_compass_ui(self) -> None:
-        if not hasattr(self, "compass_canvas"):
+        if not hasattr(self, "compass_log_tv"):
             return
-        self.compass_canvas.queue_draw()
         legs = self.compass_engine.legs
         if not legs:
             self.compass_log_tv.get_buffer().set_text(
-                "COMPASS-VECTOR AERIAL POINTER TEST\n"
-                "Choose a regime (Ring Laser Gyro, Spinning Mechanical Gyro, or Live LLM Pointer)\n"
-                "and click 'Fly 4-Leg Box' or step custom bearing (deg) & distance (m)."
+                "COMPASS-VECTOR DF TELEMETRY\n"
+                "Choose a gyro mode in the top bar and click Step or Fly Box."
             )
             return
-        lines = [
-            f"AERIAL NAVIGATION TELEMETRY ({len(legs)} leg(s) | tau={self.compass_engine.tau:.2f})",
-            "LEG    MODE              CMD->ACT (deg)    DIST   XTRACK  A_tau  Phi_4   GATE",
-            "-" * 78,
-        ]
+        lines = [f"AERIAL NAVIGATION ({len(legs)} legs | tau={self.compass_engine.tau:.2f})", "-" * 42]
         for lg in legs:
             m = lg["metacognition"]
             lines.append(
-                f"{lg['leg_id']:<6} {lg['mode'][:16]:<16}  "
-                f"{lg['true_bearing_deg']:05.1f}->{lg['actual_bearing_deg']:05.1f} ({lg['heading_error_deg']:+5.1f})  "
-                f"{lg['distance_m']:5.0f}m  {lg['cross_track_m']:5.1f}m  "
-                f"{m['a_tau']:>5}  {m['phi4']:.3f}  {m['decision_gate']}"
+                f"{lg['leg_id']} {lg['mode'][:12]} | "
+                f"{lg['true_bearing_deg']:05.1f}->{lg['actual_bearing_deg']:05.1f} deg | "
+                f"XTrk {lg['cross_track_m']:.1f}m | A={m['a_tau']} P4={m['phi4']:.3f}"
             )
         self.compass_log_tv.get_buffer().set_text("\n".join(lines))
 
@@ -4079,17 +4126,21 @@ class GemTrackingView:
         deg = float(self.comp_deg_spin.get_value())
         dist = float(self.comp_m_spin.get_value())
         self.compass_engine.tau = self.engine.tau
+
         def _w() -> None:
             self.compass_engine.fly_leg(bearing_deg=deg, distance_m=dist, mode=mode, model_spec=self.engine.eval_model)
-            self._GLib.idle_add(lambda: (self._refresh_compass_ui(), False)[1])
+            self._GLib.idle_add(lambda: (self.refresh(), False)[1])
+
         threading.Thread(target=_w, name="gem-compass-leg", daemon=True).start()
 
     def _run_compass_pattern(self) -> None:
         mode = self.comp_mode_combo.get_active_id() or "ring_laser_gyro"
         self.compass_engine.tau = self.engine.tau
+
         def _w() -> None:
             self.compass_engine.fly_pattern(mode=mode, pattern=DEFAULT_AERIAL_PATTERN, model_spec=self.engine.eval_model)
-            self._GLib.idle_add(lambda: (self._refresh_compass_ui(), False)[1])
+            self._GLib.idle_add(lambda: (self.refresh(), False)[1])
+
         threading.Thread(target=_w, name="gem-compass-box", daemon=True).start()
 
     def shutdown(self) -> None:
