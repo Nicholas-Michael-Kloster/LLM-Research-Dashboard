@@ -2878,6 +2878,42 @@ def build_parser() -> argparse.ArgumentParser:
     cmo.add_argument("--ollama-base", default=DEFAULT_OLLAMA_BASE)
     cmo.add_argument("--out", default="", help="Optional JSON output path")
     cmo.add_argument("--json", action="store_true")
+
+    lrn = sub.add_parser(
+        "lauren",
+        help="Lauren: Nuclide Lead Marketing, Website & Graphic Design Director (multimodal evolving monomodel).",
+    )
+    lrn.add_argument(
+        "lauren_action",
+        choices=["status", "ask", "critique", "feedback", "duel", "evolve"],
+        default="status",
+        nargs="?",
+    )
+    lrn.add_argument("prompt", nargs="?", default="", help="Prompt text for ask/critique/feedback")
+    lrn.add_argument("--model", default="lauren:latest", help="Lauren Ollama model tag (default: lauren:latest)")
+    lrn.add_argument(
+        "--models",
+        default="lauren:latest,lauren-teacher-webdesign:latest,lauren-teacher-graphic3d:latest,nuclide-cmo:latest,qwen3.5:4b",
+        help="Comma-separated models for GEM optical duel",
+    )
+    lrn.add_argument(
+        "--mode",
+        default="general",
+        choices=["general", "hero", "card", "x_post", "design", "svg", "critique", "vision"],
+        help="Task mode & deterministic gate profile",
+    )
+    lrn.add_argument("--kind", default="general", help="CMO format kind (hero, card, x_post, narrative, general)")
+    lrn.add_argument("--image", action="append", default=[], help="Optional screenshot/image path for vision critique (repeatable)")
+    lrn.add_argument("--facts", action="append", default=[], help="Optional verified fact lines (repeatable)")
+    lrn.add_argument("--output-text", default="", help="Lauren output text when logging feedback")
+    lrn.add_argument("--rating", type=int, default=5, help="Human feedback rating 1..5 for evolution ledger")
+    lrn.add_argument("--note", default="", help="Director feedback note stored in evolution ledger")
+    lrn.add_argument("--retries", type=int, default=2, help="Max 0-token auto-refine attempts")
+    lrn.add_argument("--no-record", action="store_true", help="Do not auto-append verified wins to evolution ledger")
+    lrn.add_argument("--dry-run", action="store_true", help="Preview evolution without running Ollama")
+    lrn.add_argument("--ollama-base", default=DEFAULT_OLLAMA_BASE)
+    lrn.add_argument("--out", default="", help="Optional JSON output path")
+    lrn.add_argument("--json", action="store_true")
     return ap
 
 
@@ -3961,6 +3997,105 @@ def cmd_cmo(args: argparse.Namespace) -> int:
     return exit_code
 
 
+def cmd_lauren(args: argparse.Namespace) -> int:
+    from .lauren_director import (
+        LaurenEvolutionLedger,
+        audit_lauren_output,
+        evolve_lauren_brain,
+        get_lauren_generation,
+        get_lauren_status,
+        lauren_ask,
+        run_lauren_teacher_duel,
+    )
+
+    action = str(getattr(args, "lauren_action", "status") or "status")
+    exit_code = 0
+    if action == "status":
+        result: dict[str, Any] = get_lauren_status()
+    elif action == "feedback":
+        led = LaurenEvolutionLedger()
+        out_txt = str(getattr(args, "output_text", "") or "").strip()
+        pr_txt = str(getattr(args, "prompt", "") or "").strip()
+        if not pr_txt and not out_txt:
+            raise SystemExit("Provide a prompt and --output-text for `lauren feedback`.")
+        aud = audit_lauren_output(out_txt or pr_txt, mode=args.mode, format_kind=args.kind)
+        result = led.append_entry(
+            kind="human_feedback",
+            mode=args.mode,
+            prompt=pr_txt,
+            output=out_txt,
+            score=int(aud["score"]),
+            clean=bool(aud["clean"]),
+            source_model=args.model,
+            rating=max(1, min(5, int(args.rating))),
+            note=str(args.note or ""),
+            generation=get_lauren_generation(),
+        )
+    elif action == "duel":
+        models = [m.strip() for m in str(args.models).split(",") if m.strip()]
+        result = run_lauren_teacher_duel(models, ollama_base=args.ollama_base, verbose=not args.json)
+    elif action == "evolve":
+        result = evolve_lauren_brain(ollama_base=args.ollama_base, dry_run=bool(args.dry_run))
+    else:
+        mode = "critique" if action == "critique" else str(args.mode or "general")
+        prompt = str(getattr(args, "prompt", "") or "").strip()
+        if not prompt:
+            if action == "critique":
+                prompt = (
+                    "Inspect this nuclide-research.com visual as Lead Marketing & Website Design Director. "
+                    "In 4 sharp bullets (zero em dashes): what grabs attention first, visual hierarchy and "
+                    "Blue/Black/Pink balance, what distracts or wastes ink, and the single highest-leverage fix."
+                )
+            else:
+                raise SystemExit("Provide a prompt for `lauren ask`.")
+        result = lauren_ask(
+            prompt,
+            mode=mode,
+            format_kind=args.kind if args.kind != "general" else mode,
+            images=list(args.image or []),
+            facts=list(args.facts or []),
+            model=args.model,
+            ollama_base=args.ollama_base,
+            max_retries=args.retries,
+            record_win=not bool(args.no_record),
+        )
+        exit_code = 0 if result.get("clean") else 1
+
+    if getattr(args, "out", ""):
+        out_p = Path(args.out)
+        out_p.parent.mkdir(parents=True, exist_ok=True)
+        out_p.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+
+    if args.json:
+        print(json.dumps(result, indent=2))
+    elif action == "status":
+        print(
+            f"[lauren] gen=v{result['generation']} tags={result['ollama_tags']} "
+            f"vision={result['vision_mmproj_ready']} ledger={result['evolution_ledger_entries']} "
+            f"ggufs={len(result['brain_ggufs'])}"
+        )
+    elif action == "feedback":
+        print(
+            f"[lauren feedback] seq={result['seq']} rating={result['rating']}/5 "
+            f"score={result['score']} sha384={result['entry_sha384'][:16]}..."
+        )
+    elif action == "duel":
+        print(f"[lauren duel] n_tasks={result['n_tasks']}")
+        for row in result["leaderboard"]:
+            print(
+                f"  {row['model']:32s} score={row['mean_score']:5.1f} pass={row['pass_rate']*100:5.1f}% "
+                f"phi4={row['mean_phi4']:.3f} A_tau={row['mean_a_tau']:.2f} lat={row['mean_latency_s']:4.1f}s"
+            )
+    elif action == "evolve":
+        print(
+            f"[lauren evolve] promoted={result['promoted']} gen=v{result.get('new_generation', result.get('current_generation'))} "
+            f"ledger={result['ledger_entries']}"
+        )
+    else:
+        print(result["text"])
+    return exit_code
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(list(argv) if argv is not None else None)
     if args.cmd in (None, "gui"):
@@ -4085,6 +4220,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "first-word": cmd_first_word,
         "cb80-audit": cmd_cb80_audit,
         "cmo": cmd_cmo,
+        "lauren": cmd_lauren,
     }[args.cmd](args)
 
 
