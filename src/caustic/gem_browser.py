@@ -13,13 +13,26 @@ import hashlib
 import html as _html
 import ipaddress
 import json
+import os
 import socket
+import subprocess
 import threading
 import time
 import urllib.parse
 from pathlib import Path
 from typing import Any, Callable, Mapping
 
+from .browser_ux import (
+    BrowserPrefs,
+    HistoryStore,
+    SEARCH_ENGINES,
+    TrackingPulseDispatcher,
+    build_search_url,
+    format_bookmark_label,
+    format_domain_subtitle,
+    safe_download_destination,
+    step_zoom_level,
+)
 from .events import CausticSession
 from .gem_browser_control import (
     GemBrowserControlServer,
@@ -138,24 +151,90 @@ window.gem-browser-win {
   background-color: #0b0b0d;
   color: #e6ebf5;
 }
+.gem-tab-strip {
+  background-color: #0b0d13;
+  border-bottom: 1px solid #1e2433;
+  padding: 5px 8px 0 8px;
+}
+.gem-tab-pill {
+  background-color: #11141e;
+  color: #94a3b8;
+  border: 1px solid #1d2332;
+  border-bottom: none;
+  border-radius: 8px 8px 0 0;
+  padding: 0;
+  min-height: 30px;
+  margin-right: 3px;
+}
+.gem-tab-pill:hover {
+  background-color: #171c29;
+  color: #e2e8f0;
+}
+.gem-tab-pill.gem-tab-active {
+  background-color: #151924;
+  color: #f8fafc;
+  border-color: #2b354b;
+  border-top: 2px solid #3b82f6;
+  font-weight: 600;
+}
+.gem-tab-pill label {
+  font-size: 12.5px;
+}
+.gem-tab-close {
+  background-image: none;
+  background-color: transparent;
+  color: #7c8aa5;
+  border: none;
+  border-radius: 99px;
+  padding: 0 5px;
+  min-height: 20px;
+  min-width: 20px;
+  font-size: 13px;
+}
+.gem-tab-close:hover {
+  background-color: #2c3448;
+  color: #f8fafc;
+}
+.gem-tab-add {
+  background-image: none;
+  background-color: transparent;
+  color: #cbd5e1;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  padding: 2px 9px;
+  min-height: 28px;
+  min-width: 28px;
+  margin-bottom: 4px;
+  font-size: 15px;
+  font-weight: 600;
+}
+.gem-tab-add:hover {
+  background-color: #1d2434;
+  border-color: #2e3850;
+  color: #ffffff;
+}
 .gem-browser-bar {
-  background-color: #111319;
-  border-bottom: 1px solid #242a38;
-  padding: 5px 6px;
+  background-color: #151924;
+  border-bottom: 1px solid #242b3b;
+  padding: 6px 8px;
 }
 .gem-browser-bar button {
   background-image: none;
-  background-color: #181c26;
+  background-color: transparent;
   color: #dbe4f5;
-  border: 1px solid #2c3446;
-  border-radius: 5px;
-  padding: 3px 9px;
-  min-height: 24px;
-  font-size: 12px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  padding: 4px 10px;
+  min-height: 32px;
+  min-width: 32px;
+  font-size: 14px;
 }
 .gem-browser-bar button:hover {
-  background-color: #232a3a;
-  border-color: #3b82f6;
+  background-color: #22293b;
+  border-color: #323d56;
+}
+.gem-browser-bar button:disabled {
+  color: #5b6982;
 }
 .gem-browser-bar button.gem-btn-accent {
   background-color: #172542;
@@ -169,57 +248,181 @@ window.gem-browser-win {
   color: #ffe4ef;
   font-weight: 600;
 }
-.gem-browser-bar button.gem-btn-handoff-on {
+.gem-browser-bar button.gem-btn-handoff-on,
+.gem-menu-pop button.gem-btn-handoff-on {
   background-color: #0e2e24;
   border-color: #22c55e;
   color: #dcfce7;
   font-weight: 700;
 }
-.gem-browser-bar button.gem-btn-handoff-paused {
+.gem-browser-bar button.gem-btn-handoff-paused,
+.gem-menu-pop button.gem-btn-handoff-paused {
   background-color: #36131c;
   border-color: #f43f5e;
   color: #ffe4e6;
   font-weight: 700;
 }
 .gem-browser-bar entry {
-  background-color: #0b0d12;
-  color: #f1f5f9;
-  border: 1px solid #2e374c;
-  border-radius: 5px;
-  padding: 3px 9px;
-  min-height: 24px;
-  font-size: 12.5px;
+  background-color: #0b0d13;
+  color: #f8fafc;
+  border: 1px solid #2b3449;
+  border-radius: 17px;
+  padding: 4px 14px;
+  min-height: 32px;
+  font-size: 13.5px;
 }
 .gem-browser-bar entry:focus {
   border-color: #3b82f6;
+  background-color: #090b10;
+}
+.gem-browser-bar entry progress {
+  background-color: #2563eb;
+  border-radius: 16px;
 }
 .gem-browser-bar checkbutton {
   color: #cbd5e1;
-  font-size: 12px;
+  font-size: 12.5px;
 }
 .gem-star-saved {
   color: #f472b6;
-  border-color: #ec4899;
 }
-.gem-browser-bmbar {
-  background-color: #0e1017;
+.gem-bm-row {
+  background-color: #10131c;
   border-bottom: 1px solid #1e2433;
   padding: 3px 8px;
 }
-.gem-browser-bmbar button {
+.gem-browser-bmbar {
+  background-color: transparent;
+  padding: 0;
+}
+.gem-browser-bmbar button,
+.gem-bm-more {
   background-image: none;
   background-color: transparent;
   color: #cbd5e1;
   border: 1px solid transparent;
-  border-radius: 5px;
-  padding: 2px 8px;
-  min-height: 22px;
+  border-radius: 6px;
+  padding: 3px 9px;
+  min-height: 26px;
+  font-size: 12.5px;
+}
+.gem-browser-bmbar button:hover,
+.gem-bm-more:hover {
+  background-color: #1c2333;
+  border-color: #2d3852;
+  color: #f8fafc;
+}
+.gem-bm-more {
+  color: #93c5fd;
+  font-weight: 600;
+  margin-left: 6px;
+  border-left: 1px solid #242c3e;
+  border-radius: 0 6px 6px 0;
+  padding-left: 10px;
+}
+.gem-find-bar {
+  background-color: #141824;
+  border-bottom: 1px solid #263046;
+  padding: 5px 10px;
+}
+.gem-find-bar entry {
+  background-color: #0b0d13;
+  color: #f8fafc;
+  border: 1px solid #2f3b54;
+  border-radius: 7px;
+  padding: 3px 10px;
+  min-height: 28px;
+  font-size: 13px;
+}
+.gem-find-bar entry:focus {
+  border-color: #3b82f6;
+}
+.gem-find-bar button, .gem-find-bar togglebutton {
+  background-image: none;
+  background-color: #1b2130;
+  color: #dbe4f5;
+  border: 1px solid #2d374e;
+  border-radius: 6px;
+  padding: 2px 9px;
+  min-height: 26px;
   font-size: 12px;
 }
-.gem-browser-bmbar button:hover {
-  background-color: #161b28;
-  border-color: #2a344a;
-  color: #f8f9fa;
+.gem-find-bar button:hover, .gem-find-bar togglebutton:hover {
+  border-color: #3b82f6;
+  background-color: #242d42;
+}
+.gem-find-count {
+  color: #94a3b8;
+  font-size: 12px;
+  padding: 0 6px;
+}
+.gem-perm-bar {
+  background-color: #161d2e;
+  border-bottom: 1px solid #2563eb;
+  padding: 6px 12px;
+  color: #e2e8f0;
+  font-size: 12.5px;
+}
+.gem-perm-bar button {
+  background-image: none;
+  background-color: #1e293b;
+  color: #f1f5f9;
+  border: 1px solid #334155;
+  border-radius: 6px;
+  padding: 3px 12px;
+  min-height: 26px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.gem-perm-bar button.gem-perm-allow {
+  background-color: #1d4ed8;
+  border-color: #3b82f6;
+  color: #ffffff;
+}
+.gem-dl-bar {
+  background-color: #121622;
+  border-top: 1px solid #243047;
+  padding: 6px 10px;
+  color: #e2e8f0;
+  font-size: 12.5px;
+}
+.gem-dl-bar button {
+  background-image: none;
+  background-color: #1a2132;
+  color: #dbe4f5;
+  border: 1px solid #2d3852;
+  border-radius: 6px;
+  padding: 2px 10px;
+  min-height: 26px;
+  font-size: 12px;
+}
+.gem-dl-bar button:hover {
+  border-color: #3b82f6;
+  background-color: #242e45;
+}
+.gem-hover-pill {
+  background-color: rgba(15, 19, 29, 0.94);
+  color: #cbd5e1;
+  border: 1px solid #2b354b;
+  border-radius: 0 6px 0 0;
+  padding: 3px 10px;
+  font-size: 11.5px;
+  font-family: monospace;
+}
+.gem-zoom-pill {
+  background-image: none;
+  background-color: rgba(15, 19, 29, 0.94);
+  color: #93c5fd;
+  border: 1px solid #2563eb;
+  border-radius: 6px;
+  padding: 3px 10px;
+  margin: 8px;
+  font-size: 12px;
+  font-weight: 700;
+}
+.gem-zoom-pill:hover {
+  background-color: #172542;
+  color: #ffffff;
 }
 .gem-browser-status {
   background-color: #101218;
@@ -232,23 +435,10 @@ notebook.gem-browser-tabs > header {
   background-color: #0e1016;
   border-bottom: 1px solid #242a38;
 }
-notebook.gem-browser-tabs > header tab {
-  background-color: #12151e;
-  color: #94a3b8;
-  border: 1px solid #202634;
-  border-bottom: none;
-  padding: 3px 8px;
-  margin-right: 2px;
-}
-notebook.gem-browser-tabs > header tab:checked {
-  background-color: #1a2030;
-  color: #f8fafc;
-  border-color: #3b82f6;
-}
 .gem-browser-subbar {
   background-color: #0e1017;
   border-bottom: 1px solid #1f2533;
-  padding: 3px 6px;
+  padding: 4px 6px;
 }
 .gem-browser-subbar button, .gem-browser-subbar togglebutton {
   background-image: none;
@@ -257,7 +447,7 @@ notebook.gem-browser-tabs > header tab:checked {
   border: 1px solid #262e40;
   border-radius: 4px;
   padding: 2px 8px;
-  min-height: 20px;
+  min-height: 22px;
   font-size: 11.5px;
 }
 .gem-browser-subbar button:hover, .gem-browser-subbar togglebutton:hover {
@@ -346,8 +536,8 @@ def _is_loopback_or_private_host(host: str) -> bool:
         return False
 
 
-def normalize_browser_input(raw: str) -> str:
-    """Normalize a URL bar input into a navigable URI or DuckDuckGo search URL."""
+def normalize_browser_input(raw: str, *, search_engine: str = "duckduckgo") -> str:
+    """Normalize a URL bar input into a navigable URI or search query URL."""
     text = (raw or "").strip()
     if not text or text.lower() in (GEM_HOME_URI, "gem://home/", "home"):
         return GEM_HOME_URI
@@ -356,7 +546,7 @@ def normalize_browser_input(raw: str) -> str:
         if low.startswith(scheme):
             return text
     if " " in text or "\t" in text:
-        return f"https://duckduckgo.com/?q={urllib.parse.quote_plus(text)}"
+        return build_search_url(text, search_engine)
 
     # Extract host[:port] before any path/query
     authority = text.split("/", 1)[0].split("?", 1)[0].split("#", 1)[0]
@@ -380,7 +570,7 @@ def normalize_browser_input(raw: str) -> str:
         return f"http://{text}"
     if "." in host and not host.startswith(".") and not host.endswith("."):
         return f"https://{text}"
-    return f"https://duckduckgo.com/?q={urllib.parse.quote_plus(text)}"
+    return build_search_url(text, search_engine)
 
 
 def _tcp_listening(host: str, port: int, timeout_s: float = 0.12) -> bool:
@@ -427,11 +617,14 @@ def build_gem_home_html(
     *,
     gateway_running: bool = False,
     quick_launch_bookmarks: dict[str, Any] | None = None,
+    recent_history: list[dict[str, Any]] | None = None,
+    search_engine: str = "duckduckgo",
 ) -> str:
     """Build zero-CDN Obsidian dark HTML start page for GEM Browser."""
     from .browser_onboarding import load_quick_launch_bookmarks
 
     esc_sess = _html.escape(session_name or "active-session")
+    eng_label = (SEARCH_ENGINES.get((search_engine or "duckduckgo").lower()) or SEARCH_ENGINES["duckduckgo"])["label"]
     portal_cards = []
     for name, url, desc in _RESEARCH_PORTALS:
         portal_cards.append(
@@ -448,12 +641,16 @@ def build_gem_home_html(
     if isinstance(ql_items, list) and ql_items:
         bm_cards = []
         for item in ql_items[:12]:
-            b_name = _html.escape(str(item.get("name") or item.get("url") or "Bookmark"))
-            b_url = _html.escape(str(item.get("url") or ""))
+            raw_b_name = str(item.get("name") or "")
+            raw_b_url = str(item.get("url") or "")
+            pretty_title = format_bookmark_label(raw_b_name, raw_b_url, max_len=36)
+            b_name = _html.escape(pretty_title)
+            b_url = _html.escape(raw_b_url)
+            b_sub = _html.escape(format_domain_subtitle(raw_b_url))
             bm_cards.append(
-                f'<a class="card" href="{b_url}">'
+                f'<a class="card" href="{b_url}" title="{b_url}">'
                 f'<div class="card-top"><span class="card-title">{b_name}</span></div>'
-                f'<div class="card-url">{b_url}</div></a>'
+                f'<div class="card-url">{b_sub}</div></a>'
             )
         bm_heading = (
             f"Imported Bookmarks ({_html.escape(ql_source)})"
@@ -470,6 +667,26 @@ def build_gem_home_html(
             '\n  <div class="sec-row"><span class="sec-head">Bookmarks</span>'
             '<a class="import-link" href="http://gem.local/import-bookmarks">Import from Browser</a></div>\n'
         )
+
+    recent_section = ""
+    if isinstance(recent_history, list) and recent_history:
+        rec_cards = []
+        for item in recent_history[:6]:
+            r_url = str(item.get("url") or "")
+            if not r_url.startswith(("http://", "https://")):
+                continue
+            r_title = _html.escape(format_bookmark_label(str(item.get("title") or ""), r_url, max_len=34))
+            r_sub = _html.escape(format_domain_subtitle(r_url))
+            rec_cards.append(
+                f'<a class="card" href="{_html.escape(r_url)}" title="{_html.escape(r_url)}">'
+                f'<div class="card-top"><span class="card-title">{r_title}</span></div>'
+                f'<div class="card-url">{r_sub}</div></a>'
+            )
+        if rec_cards:
+            recent_section = (
+                '\n  <div class="sec-row"><span class="sec-head">Recently Visited</span></div>\n'
+                f'  <div class="grid">{"".join(rec_cards)}</div>\n'
+            )
 
     service_cards = []
     for svc in local_services:
@@ -579,9 +796,9 @@ def build_gem_home_html(
   </div>
 
   <form class="search-form" action="http://gem.local/go" method="get">
-    <input type="text" name="q" autofocus placeholder="Search or enter URL" aria-label="Search or enter URL" />
+    <input type="text" name="q" autofocus placeholder="Search with {_html.escape(eng_label)} or enter URL" aria-label="Search or enter URL" />
     <button type="submit">Go</button>
-  </form>{bookmarks_section}
+  </form>{bookmarks_section}{recent_section}
 
   <details class="more">
     <summary>Local Services &amp; Portals</summary>
@@ -814,6 +1031,7 @@ def open_gem_browser(
 
     # Dedicated isolated GEM profile (zero personal Brave/Chrome cookies) or 0-cookie throwaway
     profile_mode = "isolated-gem"
+    prof_dir: Path | None = None
     if persistent_profile and hasattr(wk_mod, "WebsiteDataManager"):
         prof_dir = default_webkit_profile_dir()
         data_dir = prof_dir / "data"
@@ -839,21 +1057,113 @@ def open_gem_browser(
         ctx = wk_mod.WebContext.new_ephemeral()
         profile_mode = "ephemeral-0cookie"
 
+    prefs = BrowserPrefs(
+        (prof_dir / "browser_prefs.json") if prof_dir is not None else None,
+        persistent=bool(profile_mode == "isolated-gem"),
+    )
+    history_store = HistoryStore(
+        (prof_dir / "history.json") if prof_dir is not None else None,
+        persistent=bool(profile_mode == "isolated-gem"),
+    )
+    pulse_dispatcher = TrackingPulseDispatcher()
+    closed_tabs: list[tuple[str, str]] = []
+    downloads_log: list[dict[str, Any]] = []
+    ui_state: dict[str, Any] = {
+        "fullscreen": False,
+        "pre_fs_bm_visible": False,
+        "pre_fs_dev_visible": False,
+        "pre_fs_find_visible": False,
+        "pending_perm_req": None,
+        "pending_perm_tab": None,
+        "active_download": None,
+        "url_select_pending": False,
+        "find_matches": 0,
+    }
+
+    def _bind_hscroll(scrolled: Any) -> None:
+        scrolled.add_events(Gdk.EventMask.SCROLL_MASK)
+
+        def _on_hscroll(_w: Any, ev: Any) -> bool:
+            adj = scrolled.get_hadjustment()
+            if adj is None:
+                return False
+            step = 48.0
+            if ev.direction == Gdk.ScrollDirection.UP or ev.direction == Gdk.ScrollDirection.LEFT:
+                adj.set_value(max(adj.get_lower(), adj.get_value() - step))
+                return True
+            if ev.direction == Gdk.ScrollDirection.DOWN or ev.direction == Gdk.ScrollDirection.RIGHT:
+                upper = max(adj.get_lower(), adj.get_upper() - adj.get_page_size())
+                adj.set_value(min(upper, adj.get_value() + step))
+                return True
+            if ev.direction == Gdk.ScrollDirection.SMOOTH:
+                delta = (ev.delta_x or 0.0) + (ev.delta_y or 0.0)
+                if abs(delta) > 1e-6:
+                    upper = max(adj.get_lower(), adj.get_upper() - adj.get_page_size())
+                    adj.set_value(max(adj.get_lower(), min(upper, adj.get_value() + delta * step)))
+                    return True
+            return False
+
+        scrolled.connect("scroll-event", _on_hscroll)
+
+    # Top Tab Strip (Chrome/Brave order: tabs on top, scrollable so 30+ tabs never widen window)
+    tab_strip_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+    tab_strip_row.get_style_context().add_class("gem-tab-strip")
+    tab_scroll = Gtk.ScrolledWindow()
+    tab_scroll.set_policy(Gtk.PolicyType.EXTERNAL, Gtk.PolicyType.NEVER)
+    if hasattr(tab_scroll, "set_propagate_natural_width"):
+        tab_scroll.set_propagate_natural_width(False)
+    tab_scroll.set_min_content_width(0)
+    tab_scroll.set_hexpand(True)
+    tab_strip_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
+    tab_scroll.add(tab_strip_box)
+    _bind_hscroll(tab_scroll)
+    b_tab_add = Gtk.Button(label="+")
+    b_tab_add.set_can_focus(False)
+    b_tab_add.get_style_context().add_class("gem-tab-add")
+    b_tab_add.set_tooltip_text("New Tab (Ctrl+T)")
+    tab_strip_row.pack_start(tab_scroll, True, True, 0)
+    tab_strip_row.pack_start(b_tab_add, False, False, 0)
+
     # Top navigation + GEM instrumentation toolbar
-    bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+    bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=5)
     bar.get_style_context().add_class("gem-browser-bar")
 
     b_back = Gtk.Button(label="\u2190")
-    b_back.set_tooltip_text("Back (Alt+Left)")
+    b_back.set_tooltip_text("Back (Alt+Left, right-click for history)")
     b_fwd = Gtk.Button(label="\u2192")
-    b_fwd.set_tooltip_text("Forward (Alt+Right)")
+    b_fwd.set_tooltip_text("Forward (Alt+Right, right-click for history)")
     b_rel = Gtk.Button(label="\u21bb")
-    b_rel.set_tooltip_text("Reload / Stop (Ctrl+R)")
+    b_rel.set_tooltip_text("Reload / Stop (Ctrl+R, Shift+Click hard reload)")
     b_home = Gtk.Button(label="\u2302")
     b_home.set_tooltip_text("Home")
 
     url_entry = Gtk.Entry()
+    url_entry.set_width_chars(10)
     url_entry.set_placeholder_text("Search or enter URL")
+    # Local Omnibox Autocomplete (Bookmarks + History + Portals + gem:// routes; 0 network calls)
+    omnibox_store = Gtk.ListStore(str, str)
+    omnibox_comp = Gtk.EntryCompletion()
+    omnibox_comp.set_model(omnibox_store)
+    omnibox_comp.set_text_column(0)
+    omnibox_comp.set_minimum_key_length(1)
+    omnibox_comp.set_inline_completion(False)
+    omnibox_comp.set_popup_completion(True)
+    omnibox_comp.set_popup_set_width(True)
+    omni_rend = Gtk.CellRendererText()
+    omni_rend.set_property("ellipsize", 3)
+    omnibox_comp.pack_start(omni_rend, True)
+    omnibox_comp.add_attribute(omni_rend, "text", 1)
+
+    def _omnibox_match_fn(_comp: Any, key: str, tree_iter: Any, _data: Any = None) -> bool:
+        q = (key or "").strip().lower()
+        if not q:
+            return False
+        u_val = str(omnibox_store.get_value(tree_iter, 0) or "").lower()
+        t_val = str(omnibox_store.get_value(tree_iter, 1) or "").lower()
+        return q in u_val or q in t_val
+
+    omnibox_comp.set_match_func(_omnibox_match_fn, None)
+    url_entry.set_completion(omnibox_comp)
 
     trust_pill = Gtk.Label(label="GEM OS")
     trust_pill.get_style_context().add_class("gem-trust-pill")
@@ -869,11 +1179,115 @@ def open_gem_browser(
     b_star.set_tooltip_text("Bookmark this page (Ctrl+D)")
     b_star.set_sensitive(False)
 
-    bm_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+    # Width-bounded Bookmarks Bar (never expands window wider than monitor!)
+    bm_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+    bm_row.get_style_context().add_class("gem-bm-row")
+    bm_row.set_no_show_all(True)
+    bm_row.set_visible(False)
+
+    bm_scroll = Gtk.ScrolledWindow()
+    bm_scroll.set_policy(Gtk.PolicyType.EXTERNAL, Gtk.PolicyType.NEVER)
+    if hasattr(bm_scroll, "set_propagate_natural_width"):
+        bm_scroll.set_propagate_natural_width(False)
+    bm_scroll.set_min_content_width(0)
+    bm_scroll.set_hexpand(True)
+
+    bm_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=3)
     bm_bar.get_style_context().add_class("gem-browser-bmbar")
     bm_bar.set_no_show_all(True)
     bm_bar.set_visible(False)
-    bm_pref = {"show": True}
+    bm_scroll.add(bm_bar)
+    _bind_hscroll(bm_scroll)
+
+    bm_more_btn = Gtk.MenuButton(label="All")
+    bm_more_btn.set_can_focus(False)
+    bm_more_btn.get_style_context().add_class("gem-bm-more")
+    bm_more_btn.set_tooltip_text("Search & browse all bookmarks")
+    bm_more_btn.set_no_show_all(True)
+    bm_more_btn.set_visible(False)
+
+    bm_row.pack_start(bm_scroll, True, True, 0)
+    bm_row.pack_start(bm_more_btn, False, False, 0)
+    bm_pref = {"show": prefs.show_bookmarks_bar}
+
+    # Inline Find-in-Page bar (Ctrl+F, hidden until invoked)
+    find_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+    find_bar.get_style_context().add_class("gem-find-bar")
+    find_bar.set_no_show_all(True)
+    find_bar.set_visible(False)
+    find_entry = Gtk.SearchEntry()
+    find_entry.set_placeholder_text("Find in page...")
+    find_entry.set_width_chars(28)
+    find_count_lbl = Gtk.Label(label="")
+    find_count_lbl.get_style_context().add_class("gem-find-count")
+    b_find_prev = Gtk.Button(label="\u25b2")
+    b_find_prev.set_tooltip_text("Previous match (Shift+Enter)")
+    b_find_next = Gtk.Button(label="\u25bc")
+    b_find_next.set_tooltip_text("Next match (Enter)")
+    b_find_case = Gtk.ToggleButton(label="Aa")
+    b_find_case.set_tooltip_text("Match case")
+    b_find_close = Gtk.Button(label="\u00d7")
+    b_find_close.set_tooltip_text("Close find bar (Esc)")
+    find_bar.pack_start(find_entry, False, False, 0)
+    find_bar.pack_start(find_count_lbl, False, False, 0)
+    find_bar.pack_start(b_find_prev, False, False, 0)
+    find_bar.pack_start(b_find_next, False, False, 0)
+    find_bar.pack_start(b_find_case, False, False, 0)
+    find_bar.pack_end(b_find_close, False, False, 0)
+
+    # Inline Permission Request consent bar (hidden until a page requests mic/cam/geo/notifications)
+    perm_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+    perm_bar.get_style_context().add_class("gem-perm-bar")
+    perm_bar.set_no_show_all(True)
+    perm_bar.set_visible(False)
+    perm_lbl = Gtk.Label(label="", xalign=0)
+    perm_lbl.set_ellipsize(3)
+    b_perm_allow = Gtk.Button(label="Allow")
+    b_perm_allow.get_style_context().add_class("gem-perm-allow")
+    b_perm_deny = Gtk.Button(label="Deny")
+    perm_bar.pack_start(perm_lbl, True, True, 0)
+    perm_bar.pack_start(b_perm_allow, False, False, 0)
+    perm_bar.pack_start(b_perm_deny, False, False, 0)
+
+    # Inline Download progress bar (hidden until a download starts)
+    dl_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+    dl_bar.get_style_context().add_class("gem-dl-bar")
+    dl_bar.set_no_show_all(True)
+    dl_bar.set_visible(False)
+    dl_lbl = Gtk.Label(label="", xalign=0)
+    dl_lbl.set_ellipsize(3)
+    dl_prog = Gtk.ProgressBar()
+    dl_prog.set_size_request(140, -1)
+    dl_prog.set_valign(Gtk.Align.CENTER)
+    b_dl_open = Gtk.Button(label="Open")
+    b_dl_folder = Gtk.Button(label="Folder")
+    b_dl_cancel = Gtk.Button(label="Cancel")
+    b_dl_close = Gtk.Button(label="\u00d7")
+    dl_bar.pack_start(dl_lbl, True, True, 0)
+    dl_bar.pack_start(dl_prog, False, False, 0)
+    dl_bar.pack_start(b_dl_open, False, False, 0)
+    dl_bar.pack_start(b_dl_folder, False, False, 0)
+    dl_bar.pack_start(b_dl_cancel, False, False, 0)
+    dl_bar.pack_start(b_dl_close, False, False, 0)
+
+    # Floating bottom-left hover URL pill & bottom-right zoom badge (inside viewport overlay)
+    hover_pill = Gtk.Label(label="", xalign=0)
+    hover_pill.set_ellipsize(3)
+    hover_pill.set_max_width_chars(88)
+    hover_pill.set_halign(Gtk.Align.START)
+    hover_pill.set_valign(Gtk.Align.END)
+    hover_pill.set_no_show_all(True)
+    hover_pill.set_visible(False)
+    hover_pill.get_style_context().add_class("gem-hover-pill")
+
+    zoom_pill = Gtk.Button(label="100%")
+    zoom_pill.set_can_focus(False)
+    zoom_pill.set_tooltip_text("Click to reset zoom to 100% (Ctrl+0)")
+    zoom_pill.set_halign(Gtk.Align.END)
+    zoom_pill.set_valign(Gtk.Align.END)
+    zoom_pill.set_no_show_all(True)
+    zoom_pill.set_visible(False)
+    zoom_pill.get_style_context().add_class("gem-zoom-pill")
 
     b_blue = Gtk.ToggleButton(label="Inspector (Blue)")
     b_blue.set_active(False)
@@ -889,10 +1303,20 @@ def open_gem_browser(
     b_wf.get_style_context().add_class("gem-btn-accent")
     b_wf.set_tooltip_text("Run 0-cookie parallel Wavefront across active URL + linked research peers (A_tau / Phi_4 halting)")
 
+    subbar_scroll = Gtk.ScrolledWindow()
+    subbar_scroll.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.NEVER)
+    if hasattr(subbar_scroll, "set_propagate_natural_width"):
+        subbar_scroll.set_propagate_natural_width(False)
+    subbar_scroll.set_min_content_width(0)
+    subbar_scroll.set_no_show_all(True)
+    subbar_scroll.set_visible(False)
+
     subbar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=5)
     subbar.get_style_context().add_class("gem-browser-subbar")
     subbar.set_no_show_all(True)
     subbar.set_visible(False)
+    subbar_scroll.add(subbar)
+    _bind_hscroll(subbar_scroll)
 
     b_lens = Gtk.Button(label="Lens: GEM OS")
     b_lens.set_tooltip_text("Adaptive entity lens for active tab (click to compile/wavefront)")
@@ -941,6 +1365,7 @@ def open_gem_browser(
     notebook = Gtk.Notebook()
     notebook.set_scrollable(True)
     notebook.set_show_border(False)
+    notebook.set_show_tabs(False)
     notebook.get_style_context().add_class("gem-browser-tabs")
 
     tabs: list[dict[str, Any]] = []
@@ -1227,6 +1652,338 @@ def open_gem_browser(
             pink_lines.append(f"  * {wp.get('source')}: {snippet}")
         wire_buf.set_text("\n".join(pink_lines))
 
+    def _sync_tab_strip_active() -> None:
+        cur_idx = notebook.get_current_page()
+        for idx, t in enumerate(tabs):
+            pill = t.get("pill")
+            if pill is None:
+                continue
+            sc = pill.get_style_context()
+            if idx == cur_idx:
+                sc.add_class("gem-tab-active")
+            else:
+                sc.remove_class("gem-tab-active")
+
+    def _sync_zoom_ui() -> None:
+        wv = _active_webview()
+        z = float(wv.get_zoom_level() or 1.0) if (wv is not None and hasattr(wv, "get_zoom_level")) else 1.0
+        pct = int(round(z * 100.0))
+        if hasattr(win, "_menu_zoom_lbl"):
+            win._menu_zoom_lbl.set_label(f"{pct}%")  # type: ignore[attr-defined]
+        if abs(z - 1.0) > 0.015:
+            zoom_pill.set_label(f"{pct}%")
+            zoom_pill.set_no_show_all(False)
+            zoom_pill.show()
+        else:
+            zoom_pill.hide()
+            zoom_pill.set_no_show_all(True)
+
+    def _set_active_zoom(direction: int) -> None:
+        wv = _active_webview()
+        if wv is None or not hasattr(wv, "set_zoom_level"):
+            return
+        cur = float(wv.get_zoom_level() or 1.0) if hasattr(wv, "get_zoom_level") else 1.0
+        nxt = step_zoom_level(cur, direction)
+        wv.set_zoom_level(nxt)
+        _sync_zoom_ui()
+
+    zoom_pill.connect("clicked", lambda *_: _set_active_zoom(0))
+
+    def _refresh_omnibox_model() -> None:
+        from .browser_onboarding import load_quick_launch_bookmarks
+
+        omnibox_store.clear()
+        seen: set[str] = set()
+        ql = load_quick_launch_bookmarks(bookmarks_path, limit=120)
+        for it in (ql.get("items") or []):
+            u = str(it.get("url") or "")
+            if u and u not in seen:
+                seen.add(u)
+                lbl = format_bookmark_label(str(it.get("name") or ""), u, max_len=40)
+                omnibox_store.append([u, f"\u2605 {lbl}  ({format_domain_subtitle(u)})"])
+        for h in history_store.list_recent(limit=120):
+            u = str(h.get("url") or "")
+            if u and u not in seen:
+                seen.add(u)
+                lbl = str(h.get("title") or format_domain_subtitle(u))[:44]
+                omnibox_store.append([u, f"{lbl}  ({format_domain_subtitle(u)})"])
+        for pname, purl, _pdesc in _RESEARCH_PORTALS:
+            if purl not in seen:
+                seen.add(purl)
+                omnibox_store.append([purl, f"{pname}  ({format_domain_subtitle(purl)})"])
+        for virt_u, virt_lbl in (
+            (GEM_HOME_URI, "Browser Home"),
+            (GEM_SESSION_URI, "Live $GEM_SESSION Ledger"),
+            (GEM_OS_URI, "GEM Local OS Hub"),
+            (GEM_MERKLE_URI, "SHA-384 Merkle Web Cache"),
+        ):
+            if virt_u not in seen:
+                seen.add(virt_u)
+                omnibox_store.append([virt_u, f"{virt_lbl}  ({virt_u})"])
+
+    def _clear_permission_bar(deny: bool = True) -> None:
+        req = ui_state.get("pending_perm_req")
+        ui_state["pending_perm_req"] = None
+        ui_state["pending_perm_tab"] = None
+        if req is not None and deny:
+            try:
+                req.deny()
+            except Exception:
+                pass
+        perm_bar.hide()
+        perm_bar.set_no_show_all(True)
+
+    def _on_perm_allow(*_: Any) -> None:
+        req = ui_state.get("pending_perm_req")
+        _clear_permission_bar(deny=False)
+        if req is not None:
+            try:
+                req.allow()
+            except Exception:
+                pass
+
+    def _on_perm_deny(*_: Any) -> None:
+        _clear_permission_bar(deny=True)
+
+    b_perm_allow.connect("clicked", _on_perm_allow)
+    b_perm_deny.connect("clicked", _on_perm_deny)
+
+    def _open_external_path(path_str: str) -> None:
+        if not path_str:
+            return
+        try:
+            subprocess.Popen(
+                ["xdg-open", path_str],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                start_new_session=True,
+            )
+        except Exception:
+            pass
+
+    def _show_download_bar(rec: dict[str, Any]) -> None:
+        ui_state["active_download"] = rec
+        dl_bar.set_no_show_all(False)
+        dl_bar.show_all()
+        done = rec.get("status") == "finished"
+        failed = rec.get("status") in ("failed", "cancelled")
+        b_dl_open.set_visible(done)
+        b_dl_folder.set_visible(bool(rec.get("dest_path")))
+        b_dl_cancel.set_visible(not done and not failed)
+        pct = float(rec.get("progress") or 0.0)
+        dl_prog.set_fraction(max(0.0, min(1.0, pct)))
+        dl_prog.set_visible(not done and not failed)
+        fname = str(rec.get("filename") or "download")
+        if done:
+            dl_lbl.set_text(f"Downloaded: {fname}")
+        elif failed:
+            dl_lbl.set_text(f"Download {rec.get('status')}: {fname}")
+        else:
+            dl_lbl.set_text(f"Downloading {fname} ({int(round(pct * 100))}%)")
+
+    def _on_dl_open(*_: Any) -> None:
+        rec = ui_state.get("active_download")
+        if isinstance(rec, dict) and rec.get("dest_path"):
+            _open_external_path(str(rec["dest_path"]))
+
+    def _on_dl_folder(*_: Any) -> None:
+        rec = ui_state.get("active_download")
+        if isinstance(rec, dict) and rec.get("dest_path"):
+            _open_external_path(str(Path(str(rec["dest_path"])).parent))
+        else:
+            _open_external_path(str(Path.home() / "Downloads"))
+
+    def _on_dl_cancel(*_: Any) -> None:
+        rec = ui_state.get("active_download")
+        if isinstance(rec, dict) and rec.get("dl_obj") is not None:
+            try:
+                rec["dl_obj"].cancel()
+            except Exception:
+                pass
+            rec["status"] = "cancelled"
+            _show_download_bar(rec)
+
+    def _on_dl_close(*_: Any) -> None:
+        dl_bar.hide()
+        dl_bar.set_no_show_all(True)
+
+    b_dl_open.connect("clicked", _on_dl_open)
+    b_dl_folder.connect("clicked", _on_dl_folder)
+    b_dl_cancel.connect("clicked", _on_dl_cancel)
+    b_dl_close.connect("clicked", _on_dl_close)
+
+    _wired_download_contexts: set[int] = set()
+
+    def _attach_download_handler(web_ctx: Any) -> None:
+        if web_ctx is None or id(web_ctx) in _wired_download_contexts:
+            return
+        _wired_download_contexts.add(id(web_ctx))
+
+        def _on_download_started(_ctx: Any, download: Any) -> None:
+            req = download.get_request() if hasattr(download, "get_request") else None
+            dl_url = str(req.get_uri() if req is not None else "")
+            rec: dict[str, Any] = {
+                "url": dl_url,
+                "filename": "download",
+                "dest_path": "",
+                "progress": 0.0,
+                "status": "downloading",
+                "started_at": time.time(),
+                "dl_obj": download,
+            }
+            downloads_log.insert(0, rec)
+            del downloads_log[40:]
+
+            def _on_decide_dest(_dl: Any, suggested: str) -> bool:
+                dest = safe_download_destination(suggested or "", dl_url)
+                rec["filename"] = dest.name
+                rec["dest_path"] = str(dest)
+                try:
+                    _dl.set_destination(dest.as_uri())
+                except Exception:
+                    try:
+                        _dl.set_destination(str(dest))
+                    except Exception:
+                        pass
+                _show_download_bar(rec)
+                return True
+
+            def _on_progress(_dl: Any, _pspec: Any) -> None:
+                if rec["status"] == "downloading":
+                    rec["progress"] = float(_dl.get_estimated_progress() or 0.0)
+                    if ui_state.get("active_download") is rec:
+                        _show_download_bar(rec)
+
+            def _on_finished(_dl: Any) -> None:
+                if rec["status"] == "downloading":
+                    rec["status"] = "finished"
+                    rec["progress"] = 1.0
+                    rec["dl_obj"] = None
+                    _show_download_bar(rec)
+
+            def _on_failed(_dl: Any, _err: Any) -> None:
+                if rec["status"] == "downloading":
+                    rec["status"] = "failed"
+                    rec["dl_obj"] = None
+                    _show_download_bar(rec)
+
+            try:
+                download.connect("decide-destination", _on_decide_dest)
+                download.connect("notify::estimated-progress", _on_progress)
+                download.connect("finished", _on_finished)
+                download.connect("failed", _on_failed)
+            except Exception:
+                pass
+            _show_download_bar(rec)
+
+        try:
+            web_ctx.connect("download-started", _on_download_started)
+        except Exception:
+            pass
+
+    _attach_download_handler(ctx)
+
+    # Inline Find-in-Page wiring (WebKit2 FindController)
+    def _find_options() -> Any:
+        opts = wk_mod.FindOptions.WRAP_AROUND
+        if not b_find_case.get_active():
+            opts |= wk_mod.FindOptions.CASE_INSENSITIVE
+        return opts
+
+    def _run_find_query(*_: Any) -> None:
+        wv = _active_webview()
+        if wv is None or not hasattr(wv, "get_find_controller"):
+            return
+        fc = wv.get_find_controller()
+        q = find_entry.get_text()
+        if not q:
+            fc.search_finish()
+            find_count_lbl.set_text("")
+            return
+        fc.count_matches(q, _find_options(), 500)
+        fc.search(q, _find_options(), 500)
+
+    def _open_find_bar() -> None:
+        find_bar.set_no_show_all(False)
+        find_bar.show_all()
+        find_entry.grab_focus()
+        find_entry.select_region(0, -1)
+        if find_entry.get_text():
+            _run_find_query()
+
+    def _close_find_bar(*_: Any) -> None:
+        wv = _active_webview()
+        if wv is not None and hasattr(wv, "get_find_controller"):
+            try:
+                wv.get_find_controller().search_finish()
+            except Exception:
+                pass
+        find_count_lbl.set_text("")
+        find_bar.hide()
+        find_bar.set_no_show_all(True)
+        if wv is not None:
+            wv.grab_focus()
+
+    def _find_next(*_: Any) -> None:
+        wv = _active_webview()
+        if wv is None or not hasattr(wv, "get_find_controller"):
+            return
+        if not find_entry.get_text():
+            return
+        wv.get_find_controller().search_next()
+
+    def _find_prev(*_: Any) -> None:
+        wv = _active_webview()
+        if wv is None or not hasattr(wv, "get_find_controller"):
+            return
+        if not find_entry.get_text():
+            return
+        wv.get_find_controller().search_previous()
+
+    def _on_find_key(_entry: Any, ev: Any) -> bool:
+        if ev.keyval == Gdk.KEY_Escape:
+            _close_find_bar()
+            return True
+        if ev.keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter):
+            if ev.state & Gdk.ModifierType.SHIFT_MASK:
+                _find_prev()
+            else:
+                _find_next()
+            return True
+        return False
+
+    find_entry.connect("search-changed", _run_find_query)
+    find_entry.connect("key-press-event", _on_find_key)
+    b_find_next.connect("clicked", _find_next)
+    b_find_prev.connect("clicked", _find_prev)
+    b_find_case.connect("toggled", _run_find_query)
+    b_find_close.connect("clicked", _close_find_bar)
+
+    def _set_fullscreen_mode(enter: bool) -> None:
+        if enter == ui_state["fullscreen"]:
+            return
+        ui_state["fullscreen"] = bool(enter)
+        if enter:
+            ui_state["pre_fs_bm_visible"] = bm_row.get_visible()
+            ui_state["pre_fs_dev_visible"] = subbar_scroll.get_visible()
+            ui_state["pre_fs_find_visible"] = find_bar.get_visible()
+            tab_strip_row.hide()
+            bar.hide()
+            bm_row.hide()
+            subbar_scroll.hide()
+            find_bar.hide()
+            win.fullscreen()
+        else:
+            win.unfullscreen()
+            tab_strip_row.show()
+            bar.show()
+            if ui_state["pre_fs_bm_visible"]:
+                bm_row.show()
+            if ui_state["pre_fs_dev_visible"]:
+                subbar_scroll.show()
+            if ui_state["pre_fs_find_visible"]:
+                find_bar.show()
+
     def _sync_chrome() -> None:
         tab = _active_tab()
         if not tab:
@@ -1249,6 +2006,10 @@ def open_gem_browser(
             else "Browser"
         )
         _sync_star_button(disp)
+        _sync_tab_strip_active()
+        _sync_zoom_ui()
+        if ui_state.get("pending_perm_tab") is not None and ui_state.get("pending_perm_tab") is not tab:
+            _clear_permission_bar(deny=True)
         cached = tab.get("compiled")
         if isinstance(cached, dict):
             _apply_trust_badge(
@@ -1262,6 +2023,8 @@ def open_gem_browser(
         tab["display_url"] = GEM_HOME_URI
         tab["title"] = "Browser"
         tab["lbl"].set_text("Home")
+        if tab.get("pill") is not None:
+            tab["pill"].set_tooltip_text("Home (gem://home)")
         status_lbl.set_text("Probing local loopback stack...")
 
         def _probe_and_render() -> None:
@@ -1275,11 +2038,14 @@ def open_gem_browser(
             from .browser_onboarding import load_quick_launch_bookmarks
 
             ql_data = load_quick_launch_bookmarks(bookmarks_path, limit=12)
+            rec_hist = history_store.list_recent(limit=6)
             page_html = build_gem_home_html(
                 session_name,
                 services,
                 gateway_running=gw_running,
                 quick_launch_bookmarks=ql_data,
+                recent_history=rec_hist,
+                search_engine=prefs.search_engine,
             )
 
             def _apply() -> bool:
@@ -1414,7 +2180,7 @@ def open_gem_browser(
                 _run_wavefront_ui(http_seeds, expand_linked=True)
                 return
         wv = tab["webview"]
-        target = normalize_browser_input(raw_s)
+        target = normalize_browser_input(raw_s, search_engine=prefs.search_engine)
         if target == GEM_HOME_URI:
             _load_home(wv, tab)
             return
@@ -1428,6 +2194,7 @@ def open_gem_browser(
         url_entry.set_text(target)
         status_lbl.set_text(f"Loading {target}...")
         wv.load_uri(target)
+        wv.grab_focus()
 
     def _emit(ev: dict[str, Any]) -> dict[str, Any]:
         stored = session.append(ev)
@@ -1562,6 +2329,12 @@ def open_gem_browser(
     auto_nav.set_tooltip_text("Automatically capture page metadata on every navigation finish")
 
     def _close_tab(tab: dict[str, Any]) -> None:
+        if ui_state.get("pending_perm_tab") is tab:
+            _clear_permission_bar(deny=True)
+        disp = str(tab.get("display_url") or "")
+        if disp and disp != GEM_HOME_URI:
+            closed_tabs.append((disp, str(tab.get("title") or disp)))
+            del closed_tabs[:-25]
         if len(tabs) <= 1:
             win.close()
             return
@@ -1570,20 +2343,46 @@ def open_gem_browser(
         except ValueError:
             return
         tabs.pop(idx)
+        pill = tab.get("pill")
+        if pill is not None:
+            try:
+                tab_strip_box.remove(pill)
+            except Exception:
+                pass
         notebook.remove_page(idx)
         _sync_chrome()
+
+    def _reopen_closed_tab(*_: Any) -> None:
+        if not closed_tabs:
+            return
+        url, _title = closed_tabs.pop()
+        _create_tab(url, switch_to=True)
 
     def _configure_webview(wv: Any) -> None:
         wv.set_background_color(dark_bg)
         settings = wv.get_settings()
         settings.set_enable_javascript(True)
         settings.set_enable_webgl(True)
-        if hasattr(settings, "set_enable_developer_extras"):
-            settings.set_enable_developer_extras(True)
-        if hasattr(settings, "set_enable_smooth_scrolling"):
-            settings.set_enable_smooth_scrolling(True)
-        if hasattr(settings, "set_user_agent_with_application_details"):
-            settings.set_user_agent_with_application_details("GEMBrowser", "2.5")
+        for setter, val in (
+            ("set_enable_developer_extras", True),
+            ("set_enable_smooth_scrolling", True),
+            ("set_enable_fullscreen", True),
+            ("set_enable_media", True),
+            ("set_enable_media_stream", True),
+            ("set_enable_mediasource", True),
+            ("set_enable_webrtc", True),
+            ("set_enable_html5_local_storage", True),
+            ("set_enable_html5_database", True),
+            ("set_enable_back_forward_navigation_gestures", True),
+            ("set_javascript_can_access_clipboard", True),
+            ("set_allow_modal_dialogs", True),
+            ("set_media_playback_allows_inline", True),
+        ):
+            if hasattr(settings, setter):
+                try:
+                    getattr(settings, setter)(val)
+                except Exception:
+                    pass
 
     def _create_tab(
         target_url: str | None = GEM_HOME_URI,
@@ -1591,6 +2390,7 @@ def open_gem_browser(
         related_view: Any | None = None,
         switch_to: bool = True,
         petal_id: str | None = None,
+        focus_url: bool = False,
     ) -> dict[str, Any]:
         pid = normalize_petal_id(petal_id or engine_state["active_petal"])
         if related_view is not None and hasattr(wk_mod.WebView, "new_with_related_view"):
@@ -1599,29 +2399,190 @@ def open_gem_browser(
             wv = wk_mod.WebView.new_with_context(ctx)
         else:
             p_ctx, _p_mode = petal_mgr.get_webkit_context(wk_mod, pid)
+            _attach_download_handler(p_ctx)
             wv = wk_mod.WebView.new_with_context(p_ctx)
         _configure_webview(wv)
 
-        tab_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-        tab_lbl = Gtk.Label(label=f"[{pid}] New Tab" if pid != "zoe" else "New Tab")
-        tab_lbl.set_max_width_chars(24)
+        # Build crisp top-strip tab pill (left-click switch, middle-click close, right-click menu)
+        pill_eb = Gtk.EventBox()
+        pill_eb.set_visible_window(True)
+        pill_eb.get_style_context().add_class("gem-tab-pill")
+        pill_eb.add_events(Gdk.EventMask.BUTTON_PRESS_MASK)
+        pill_inner = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        pill_inner.set_margin_start(11)
+        pill_inner.set_margin_end(5)
+        pill_inner.set_margin_top(4)
+        pill_inner.set_margin_bottom(4)
+        tab_lbl = Gtk.Label(label=f"[{pid}] New Tab" if pid != "zoe" else "New Tab", xalign=0)
+        tab_lbl.set_max_width_chars(22)
+        tab_lbl.set_width_chars(10)
         tab_lbl.set_ellipsize(3)
         tab_close = Gtk.Button(label="\u00d7")
         tab_close.set_relief(Gtk.ReliefStyle.NONE)
         tab_close.set_can_focus(False)
-        tab_box.pack_start(tab_lbl, True, True, 0)
-        tab_box.pack_start(tab_close, False, False, 0)
-        tab_box.show_all()
+        tab_close.get_style_context().add_class("gem-tab-close")
+        tab_close.set_tooltip_text("Close tab (Ctrl+W)")
+        pill_inner.pack_start(tab_lbl, True, True, 0)
+        pill_inner.pack_start(tab_close, False, False, 0)
+        pill_eb.add(pill_inner)
+        pill_eb.show_all()
 
         tab: dict[str, Any] = {
             "webview": wv,
             "lbl": tab_lbl,
+            "pill": pill_eb,
             "title": "New Tab",
             "display_url": target_url or GEM_HOME_URI,
             "petal": pid,
             "gateway_wired": False,
+            "nav_gen": 0,
         }
         tab_close.connect("clicked", lambda *_: _close_tab(tab))
+
+        def _on_pill_press(_eb: Any, ev: Any) -> bool:
+            if ev.button == 1:
+                try:
+                    idx = tabs.index(tab)
+                    notebook.set_current_page(idx)
+                    _sync_chrome()
+                except ValueError:
+                    pass
+                return True
+            if ev.button == 2:
+                _close_tab(tab)
+                return True
+            if ev.button == 3:
+                pop = Gtk.Popover()
+                pop.set_relative_to(pill_eb)
+                pbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
+                pbox.set_border_width(6)
+                for lbl_m, cb_m in (
+                    ("Reload Tab", lambda *_: wv.reload()),
+                    ("Duplicate Tab", lambda *_: _create_tab(str(tab.get("display_url") or GEM_HOME_URI), switch_to=True, petal_id=pid)),
+                    ("Close Tab", lambda *_: _close_tab(tab)),
+                    (
+                        "Close Other Tabs",
+                        lambda *_: [
+                            _close_tab(other)
+                            for other in list(tabs)
+                            if other is not tab
+                        ],
+                    ),
+                ):
+                    b_m = Gtk.Button(label=lbl_m)
+                    if b_m.get_child() is not None and hasattr(b_m.get_child(), "set_xalign"):
+                        b_m.get_child().set_xalign(0.0)
+                    b_m.connect("clicked", lambda _b, fn=cb_m: (pop.popdown(), fn()))
+                    pbox.pack_start(b_m, False, False, 0)
+                if closed_tabs:
+                    b_reopen = Gtk.Button(label="Reopen Closed Tab (Ctrl+Shift+T)")
+                    if b_reopen.get_child() is not None and hasattr(b_reopen.get_child(), "set_xalign"):
+                        b_reopen.get_child().set_xalign(0.0)
+                    b_reopen.connect("clicked", lambda *_: (pop.popdown(), _reopen_closed_tab()))
+                    pbox.pack_start(b_reopen, False, False, 0)
+                pbox.show_all()
+                pop.add(pbox)
+                pop.popup()
+                return True
+            return False
+
+        pill_eb.connect("button-press-event", _on_pill_press)
+
+        # Wire FindController match counting on this WebView
+        if hasattr(wv, "get_find_controller"):
+            try:
+                fc = wv.get_find_controller()
+                fc.connect(
+                    "counted-matches",
+                    lambda _fc, count: (
+                        find_count_lbl.set_text(f"{count} match" if count == 1 else f"{count} matches")
+                        if _active_tab() is tab
+                        else None
+                    ),
+                )
+                fc.connect(
+                    "failed-to-find-text",
+                    lambda _fc: (
+                        find_count_lbl.set_text("No matches")
+                        if _active_tab() is tab and find_entry.get_text()
+                        else None
+                    ),
+                )
+            except Exception:
+                pass
+
+        # Wire hover link URL preview
+        def _on_mouse_target(_wv: Any, hit: Any, _mods: Any) -> None:
+            if _active_tab() is not tab:
+                return
+            try:
+                if hit is not None and hit.context_is_link():
+                    uri = str(hit.get_link_uri() or "")
+                    if uri and not uri.startswith(_INTERNAL_BASE):
+                        hover_pill.set_text(uri)
+                        hover_pill.set_no_show_all(False)
+                        hover_pill.show()
+                        return
+            except Exception:
+                pass
+            hover_pill.hide()
+            hover_pill.set_no_show_all(True)
+
+        # Wire human consent permission bar (mic/cam/location/notifications/clipboard)
+        def _on_permission_request(_wv: Any, req: Any) -> bool:
+            _clear_permission_bar(deny=True)
+            host = format_domain_subtitle(str(tab.get("display_url") or _display_uri(wv.get_uri()))) or "This page"
+            kind = "site permission"
+            for attr, pretty in (
+                ("UserMediaPermissionRequest", "Microphone / Camera"),
+                ("DeviceInfoPermissionRequest", "Media Device List"),
+                ("GeolocationPermissionRequest", "Location"),
+                ("NotificationPermissionRequest", "Notifications"),
+                ("ClipboardPermissionRequest", "Clipboard"),
+            ):
+                cls = getattr(wk_mod, attr, None)
+                if cls is not None and isinstance(req, cls):
+                    kind = pretty
+                    break
+            ui_state["pending_perm_req"] = req
+            ui_state["pending_perm_tab"] = tab
+            perm_lbl.set_text(f"{host} requests access to {kind}.")
+            perm_bar.set_no_show_all(False)
+            perm_bar.show_all()
+            return True
+
+        # Wire HTML5 fullscreen (YouTube, presentations, video calls)
+        def _on_enter_fs(_wv: Any) -> bool:
+            _set_fullscreen_mode(True)
+            return False
+
+        def _on_leave_fs(_wv: Any) -> bool:
+            _set_fullscreen_mode(False)
+            return False
+
+        # Wire mouse back/forward (buttons 8/9) & Ctrl+Scroll zoom directly on WebView
+        def _on_wv_button(_wv: Any, ev: Any) -> bool:
+            if ev.button == 8:
+                wv.go_back()
+                return True
+            if ev.button == 9:
+                wv.go_forward()
+                return True
+            return False
+
+        def _on_wv_scroll(_wv: Any, ev: Any) -> bool:
+            if not (ev.state & Gdk.ModifierType.CONTROL_MASK):
+                return False
+            if ev.direction == Gdk.ScrollDirection.UP:
+                _set_active_zoom(+1)
+                return True
+            if ev.direction == Gdk.ScrollDirection.DOWN:
+                _set_active_zoom(-1)
+                return True
+            if ev.direction == Gdk.ScrollDirection.SMOOTH and abs(ev.delta_y or 0.0) > 0.05:
+                _set_active_zoom(-1 if ev.delta_y > 0 else +1)
+                return True
+            return False
 
         def _on_decide_policy(_wv: Any, decision: Any, decision_type: Any) -> bool:
             nav_types = (
@@ -1631,7 +2592,8 @@ def open_gem_browser(
             if decision_type not in nav_types:
                 return False
             try:
-                req = decision.get_navigation_action().get_request()
+                nav_act = decision.get_navigation_action()
+                req = nav_act.get_request()
                 uri = str(req.get_uri() or "")
             except Exception:
                 return False
@@ -1673,6 +2635,24 @@ def open_gem_browser(
                     decision.ignore()
                     GLib.idle_add(_navigate_tab, tab, u)
                     return True
+            # Middle-click or Ctrl+Click on any http(s) link opens in a new tab (Shift switches immediately)
+            if (
+                decision_type == wk_mod.PolicyDecisionType.NAVIGATION_ACTION
+                and uri.startswith(("http://", "https://"))
+            ):
+                try:
+                    nav_type = nav_act.get_navigation_type()
+                    btn = int(nav_act.get_mouse_button() or 0)
+                    mods = nav_act.get_modifiers()
+                    is_link = nav_type == wk_mod.NavigationType.LINK_CLICKED
+                    want_new_tab = is_link and (btn == 2 or bool(mods & Gdk.ModifierType.CONTROL_MASK))
+                    if want_new_tab:
+                        decision.ignore()
+                        sw = bool(mods & Gdk.ModifierType.SHIFT_MASK)
+                        GLib.idle_add(lambda u=uri, s=sw: (_create_tab(u, switch_to=s, petal_id=pid), False)[1])
+                        return True
+                except Exception:
+                    pass
             return False
 
         def _on_create(_wv: Any, nav_action: Any) -> Any:
@@ -1680,97 +2660,138 @@ def open_gem_browser(
                 uri = str(nav_action.get_request().get_uri() or "")
             except Exception:
                 uri = ""
-            new_tab = _create_tab(None, related_view=wv, switch_to=True)
+            # Return the related WebView directly so WebKit preserves window.opener / OAuth POST payloads!
+            new_tab = _create_tab(None, related_view=wv, switch_to=True, petal_id=pid)
             if uri:
                 new_tab["display_url"] = uri
-                new_tab["webview"].load_uri(uri)
-            return new_tab["webview"]
+            new_wv = new_tab["webview"]
+
+            def _on_ready(_child_wv: Any) -> None:
+                try:
+                    idx = tabs.index(new_tab)
+                    notebook.set_current_page(idx)
+                    _sync_chrome()
+                except ValueError:
+                    pass
+
+            new_wv.connect("ready-to-show", _on_ready)
+            return new_wv
+
+        def _on_wv_close(_wv: Any) -> None:
+            if tab in tabs and len(tabs) > 1:
+                _close_tab(tab)
 
         def _on_load_changed(_wv: Any, load_event: Any) -> None:
             raw_uri = str(wv.get_uri() or "")
             if raw_uri and not raw_uri.startswith(_INTERNAL_BASE) and raw_uri != "about:blank":
                 tab["display_url"] = raw_uri
             if load_event == wk_mod.LoadEvent.STARTED:
+                tab["nav_gen"] = int(tab.get("nav_gen") or 0) + 1
+                if ui_state.get("pending_perm_tab") is tab:
+                    _clear_permission_bar(deny=True)
                 status_lbl.set_text(f"Loading {tab['display_url']}...")
             elif load_event == wk_mod.LoadEvent.FINISHED:
                 title = (wv.get_title() or "").strip()
                 if title:
                     tab["title"] = title
                     tab["lbl"].set_text(title[:26])
+                if tab.get("pill") is not None:
+                    tab["pill"].set_tooltip_text(f"{title}\n{tab['display_url']}" if title else str(tab["display_url"]))
                 if not raw_uri.startswith(_INTERNAL_BASE) and raw_uri != "about:blank":
                     status_lbl.set_text(f"Loaded {raw_uri}")
+                    if raw_uri.startswith(("http://", "https://")):
+                        history_store.record(raw_uri, title)
+                        _refresh_omnibox_model()
                     if auto_nav.get_active() and _active_tab() is tab:
                         _run_dom_action("capture")
-                    # Passive 0-token membrane scan -> compiles DOM claims, hidden taint & Merkle diff
+                    # Deferred passive membrane scan + background-thread compile so GTK UI NEVER freezes
+                    nav_gen_snap = int(tab.get("nav_gen") or 0)
+
                     def _passive_after(raw_js: str | None, err: Exception | None) -> None:
                         if not engine_state["alive"] or err is not None or not raw_js:
                             return
-                        try:
-                            doc = json.loads(raw_js)
-                        except Exception:
+                        if int(tab.get("nav_gen") or 0) != nav_gen_snap:
                             return
-                        if not isinstance(doc, dict):
-                            return
-                        c_url = str(doc.get("url") or raw_uri)
-                        compiled = compile_document(
-                            c_url,
-                            "",
-                            title_override=str(doc.get("title") or title or c_url),
-                            visible_text_override=str(doc.get("visible_text") or ""),
-                            hidden_nodes_override=doc.get("hidden_nodes") or [],
-                        )
-                        rec = (m_store if tab.get("petal", "zoe") == "zoe" else petal_mgr.merkle_store_for(tab.get("petal", "zoe"))).record_and_diff(compiled)
-                        compiled["merkle"] = rec["diff"]
-                        compiled["petal"] = tab.get("petal", "zoe")
-                        tab["compiled"] = compiled
-                        engine_state["petal_nodes"][str(tab.get("petal", "zoe"))] = compiled
-                        if (compiled.get("taint") or {}).get("risk") in ("WARN", "CRIT"):
-                            _emit({
-                                "phase": "BROWSER_XRAY_TAINT",
-                                "stream": "blue",
-                                "model": "gem-web-compiler",
-                                "item_id": str(compiled.get("title") or "xray")[:28],
-                                "url": c_url,
-                                "taint": compiled["taint"],
-                                "action": "CONTAIN" if compiled["taint"]["risk"] == "CRIT" else "WARN",
-                                "halbwachs_state": compiled["taint"]["halbwachs_state"],
-                                "message": (
-                                    f"Passive X-Ray taint on {c_url}: risk={compiled['taint']['risk']} "
-                                    f"({compiled['taint']['finding_count']} findings, zw={compiled['taint']['zero_width_stripped']})"
-                                ),
-                            })
-                        if _active_tab() is tab:
-                            _render_compiled_to_planes(compiled, wavefront=None)
-                        # Push live rendered DOM wave to GEM Tracking Mode ('The Antenna' -> AI Digestion)
-                        def _push_tracking_dom() -> None:
-                            try:
-                                from .gem_tracking import discover_live_tracking_server, post_to_live_tracking
-                                if discover_live_tracking_server() is not None:
-                                    post_to_live_tracking(
-                                        "/ingest_wave",
-                                        {
-                                            "subject": str(doc.get("title") or title or c_url),
-                                            "url": c_url,
-                                            "raw_body": str(doc.get("visible_text") or ""),
-                                            "visible_text": str(doc.get("visible_text") or ""),
-                                            "hidden_nodes": doc.get("hidden_nodes") or [],
-                                            "title": str(doc.get("title") or title or c_url),
-                                            "source": "gem-browser-antenna",
-                                            "http_status": 200,
-                                            "content_type": "text/html",
-                                            "respect_intercept": True,
-                                            "emit_to_session": True,
-                                        },
-                                        timeout_s=300.0,
-                                    )
-                            except Exception:
-                                pass
-                        threading.Thread(target=_push_tracking_dom, name="gem-antenna-dom-push", daemon=True).start()
 
-                    try:
-                        _eval_js_async(wv, JS_PASSIVE_MEMBRANE_SCAN, _passive_after)
-                    except Exception:
-                        pass
+                        def _bg_compile() -> None:
+                            try:
+                                doc = json.loads(raw_js)
+                            except Exception:
+                                return
+                            if not isinstance(doc, dict):
+                                return
+                            c_url = str(doc.get("url") or raw_uri)
+                            compiled = compile_document(
+                                c_url,
+                                "",
+                                title_override=str(doc.get("title") or title or c_url),
+                                visible_text_override=str(doc.get("visible_text") or ""),
+                                hidden_nodes_override=doc.get("hidden_nodes") or [],
+                            )
+                            store_for_petal = (
+                                m_store
+                                if tab.get("petal", "zoe") == "zoe"
+                                else petal_mgr.merkle_store_for(tab.get("petal", "zoe"))
+                            )
+                            rec = store_for_petal.record_and_diff(compiled)
+                            compiled["merkle"] = rec["diff"]
+                            compiled["petal"] = tab.get("petal", "zoe")
+                            if (compiled.get("taint") or {}).get("risk") in ("WARN", "CRIT"):
+                                _emit({
+                                    "phase": "BROWSER_XRAY_TAINT",
+                                    "stream": "blue",
+                                    "model": "gem-web-compiler",
+                                    "item_id": str(compiled.get("title") or "xray")[:28],
+                                    "url": c_url,
+                                    "taint": compiled["taint"],
+                                    "action": "CONTAIN" if compiled["taint"]["risk"] == "CRIT" else "WARN",
+                                    "halbwachs_state": compiled["taint"]["halbwachs_state"],
+                                    "message": (
+                                        f"Passive X-Ray taint on {c_url}: risk={compiled['taint']['risk']} "
+                                        f"({compiled['taint']['finding_count']} findings, zw={compiled['taint']['zero_width_stripped']})"
+                                    ),
+                                })
+                            pulse_dispatcher.enqueue(
+                                "/ingest_wave",
+                                {
+                                    "subject": str(doc.get("title") or title or c_url),
+                                    "url": c_url,
+                                    "raw_body": str(doc.get("visible_text") or ""),
+                                    "visible_text": str(doc.get("visible_text") or ""),
+                                    "hidden_nodes": doc.get("hidden_nodes") or [],
+                                    "title": str(doc.get("title") or title or c_url),
+                                    "source": "gem-browser-antenna",
+                                    "http_status": 200,
+                                    "content_type": "text/html",
+                                    "respect_intercept": True,
+                                    "emit_to_session": True,
+                                },
+                                timeout_s=30.0,
+                            )
+
+                            def _apply_compiled() -> bool:
+                                if not engine_state["alive"] or int(tab.get("nav_gen") or 0) != nav_gen_snap:
+                                    return False
+                                tab["compiled"] = compiled
+                                engine_state["petal_nodes"][str(tab.get("petal", "zoe"))] = compiled
+                                if _active_tab() is tab:
+                                    _render_compiled_to_planes(compiled, wavefront=None)
+                                return False
+
+                            GLib.idle_add(_apply_compiled)
+
+                        threading.Thread(target=_bg_compile, name="gem-browser-compile", daemon=True).start()
+
+                    def _trigger_deferred_scan() -> bool:
+                        if not engine_state["alive"] or int(tab.get("nav_gen") or 0) != nav_gen_snap:
+                            return False
+                        try:
+                            _eval_js_async(wv, JS_PASSIVE_MEMBRANE_SCAN, _passive_after)
+                        except Exception:
+                            pass
+                        return False
+
+                    GLib.timeout_add(400, _trigger_deferred_scan)
             if _active_tab() is tab:
                 _sync_chrome()
 
@@ -1796,6 +2817,8 @@ def open_gem_browser(
             if t:
                 tab["title"] = t
                 tab["lbl"].set_text(t[:26])
+                if tab.get("pill") is not None:
+                    tab["pill"].set_tooltip_text(f"{t}\n{tab.get('display_url') or ''}")
                 if _active_tab() is tab:
                     _sync_chrome()
 
@@ -1807,6 +2830,9 @@ def open_gem_browser(
             status_lbl.set_text(f"Renderer process restarted ({reason}). Click Reload to recover.")
 
         def _on_resource_load_started(_wv: Any, resource: Any, request: Any) -> None:
+            # Zero thread storms: skip entirely when GEM Tracking server is not live!
+            if not pulse_dispatcher._is_tracking_live():
+                return
             try:
                 res_uri = str(request.get_uri() or "")
             except Exception:
@@ -1835,28 +2861,27 @@ def open_gem_browser(
                         content_len = int(resp.get_content_length() or 0)
                 except Exception:
                     pass
-                pulse = {
-                    "direction": "RX",
-                    "url": res_uri[:260],
-                    "host": res_host,
-                    "method": method,
-                    "http_status": status_code,
-                    "mime": mime_type or "application/octet-stream",
-                    "raw_bytes": max(0, content_len),
-                    "latency_ms": latency_ms,
-                    "third_party": bool(page_host and res_host and res_host != page_host and not res_host.endswith("." + page_host)),
-                    "source": "gem-browser-antenna",
-                }
-
-                def _push_pulse() -> None:
-                    try:
-                        from .gem_tracking import discover_live_tracking_server, post_to_live_tracking
-                        if discover_live_tracking_server() is not None:
-                            post_to_live_tracking("/subresource", pulse, timeout_s=1.0)
-                    except Exception:
-                        pass
-
-                threading.Thread(target=_push_pulse, name="gem-antenna-rf-pulse", daemon=True).start()
+                pulse_dispatcher.enqueue(
+                    "/subresource",
+                    {
+                        "direction": "RX",
+                        "url": res_uri[:260],
+                        "host": res_host,
+                        "method": method,
+                        "http_status": status_code,
+                        "mime": mime_type or "application/octet-stream",
+                        "raw_bytes": max(0, content_len),
+                        "latency_ms": latency_ms,
+                        "third_party": bool(
+                            page_host
+                            and res_host
+                            and res_host != page_host
+                            and not res_host.endswith("." + page_host)
+                        ),
+                        "source": "gem-browser-antenna",
+                    },
+                    timeout_s=1.0,
+                )
 
             try:
                 resource.connect("finished", _on_res_finished)
@@ -1865,30 +2890,68 @@ def open_gem_browser(
 
         wv.connect("decide-policy", _on_decide_policy)
         wv.connect("create", _on_create)
+        wv.connect("close", _on_wv_close)
         wv.connect("load-changed", _on_load_changed)
         wv.connect("load-failed", _on_load_failed)
         wv.connect("resource-load-started", _on_resource_load_started)
+        wv.connect("mouse-target-changed", _on_mouse_target)
+        wv.connect("permission-request", _on_permission_request)
+        wv.connect("enter-fullscreen", _on_enter_fs)
+        wv.connect("leave-fullscreen", _on_leave_fs)
+        wv.connect("button-press-event", _on_wv_button)
+        wv.connect("scroll-event", _on_wv_scroll)
         wv.connect("notify::title", _on_title)
         wv.connect("notify::estimated-load-progress", _on_progress)
         wv.connect("web-process-terminated", _on_web_proc_term)
 
         wv.show()
         tabs.append(tab)
-        page_idx = notebook.append_page(wv, tab_box)
-        notebook.set_tab_reorderable(wv, True)
+        tab_strip_box.pack_start(pill_eb, False, False, 0)
+        page_idx = notebook.append_page(wv, Gtk.Label(label=""))
         if switch_to:
             notebook.set_current_page(page_idx)
             win.webview = wv  # type: ignore[attr-defined]
         if target_url is not None:
             _navigate_tab(tab, target_url)
         _sync_chrome()
+        if focus_url:
+            GLib.idle_add(lambda: (url_entry.grab_focus(), url_entry.select_region(0, -1), False)[2])
         return tab
 
-    # Wire navigation bar callbacks
-    b_back.connect("clicked", lambda *_: (_active_webview().go_back() if _active_webview() else None))
-    b_fwd.connect("clicked", lambda *_: (_active_webview().go_forward() if _active_webview() else None))
+    # Wire navigation bar callbacks (with right-click Back/Forward history menus & click-to-select Omnibox)
+    def _show_bf_history_popover(btn: Any, forward: bool) -> bool:
+        wv = _active_webview()
+        if wv is None or not hasattr(wv, "get_back_forward_list"):
+            return False
+        bfl = wv.get_back_forward_list()
+        items = list(bfl.get_forward_list() if forward else bfl.get_back_list())[:14]
+        if not items:
+            return False
+        pop = Gtk.Popover()
+        pop.set_relative_to(btn)
+        pbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        pbox.set_border_width(6)
+        for bf_item in items:
+            it_title = (bf_item.get_title() or bf_item.get_uri() or "Page").strip()
+            if len(it_title) > 46:
+                it_title = it_title[:45] + "..."
+            b_hist = Gtk.Button(label=it_title)
+            b_hist.set_tooltip_text(str(bf_item.get_uri() or ""))
+            if b_hist.get_child() is not None and hasattr(b_hist.get_child(), "set_xalign"):
+                b_hist.get_child().set_xalign(0.0)
+            b_hist.connect("clicked", lambda _b, item=bf_item: (pop.popdown(), wv.go_to_back_forward_list_item(item)))
+            pbox.pack_start(b_hist, False, False, 0)
+        pbox.show_all()
+        pop.add(pbox)
+        pop.popup()
+        return True
 
-    def _on_reload_or_stop(*_: Any) -> None:
+    b_back.connect("clicked", lambda *_: (_active_webview().go_back() if _active_webview() else None))
+    b_back.connect("button-press-event", lambda b, ev: _show_bf_history_popover(b, False) if ev.button == 3 else False)
+    b_fwd.connect("clicked", lambda *_: (_active_webview().go_forward() if _active_webview() else None))
+    b_fwd.connect("button-press-event", lambda b, ev: _show_bf_history_popover(b, True) if ev.button == 3 else False)
+
+    def _on_reload_or_stop(*_: Any, bypass_cache: bool = False) -> None:
         wv = _active_webview()
         if wv is None:
             return
@@ -1897,14 +2960,59 @@ def open_gem_browser(
         else:
             if _display_uri(wv.get_uri()) == GEM_HOME_URI:
                 _load_home(wv, _active_tab())  # type: ignore[arg-type]
+            elif bypass_cache and hasattr(wv, "reload_bypass_cache"):
+                wv.reload_bypass_cache()
             else:
                 wv.reload()
 
+    def _on_reload_press(_b: Any, ev: Any) -> bool:
+        if ev.button == 1 and (ev.state & Gdk.ModifierType.SHIFT_MASK):
+            _on_reload_or_stop(bypass_cache=True)
+            return True
+        return False
+
     b_rel.connect("clicked", _on_reload_or_stop)
+    b_rel.connect("button-press-event", _on_reload_press)
     b_home.connect("clicked", lambda *_: _navigate_tab(_active_tab(), GEM_HOME_URI))
+
+    # Click into URL bar -> auto-select all (1-click type to replace, Esc restores active URL)
+    def _on_url_focus_in(_entry: Any, _ev: Any) -> bool:
+        ui_state["url_select_pending"] = True
+        GLib.idle_add(lambda: (url_entry.select_region(0, -1), False)[1])
+        return False
+
+    def _on_url_button_release(_entry: Any, _ev: Any) -> bool:
+        if ui_state.get("url_select_pending"):
+            ui_state["url_select_pending"] = False
+            if not url_entry.get_selection_bounds():
+                GLib.idle_add(lambda: (url_entry.select_region(0, -1), False)[1])
+        return False
+
+    def _on_url_key_press(_entry: Any, ev: Any) -> bool:
+        if ev.keyval == Gdk.KEY_Escape:
+            tab = _active_tab()
+            if tab is not None:
+                url_entry.set_text(str(tab.get("display_url") or GEM_HOME_URI))
+                tab["webview"].grab_focus()
+            return True
+        return False
+
+    def _on_omnibox_match_selected(_comp: Any, model: Any, tree_iter: Any) -> bool:
+        chosen_url = str(model.get_value(tree_iter, 0) or "")
+        if chosen_url:
+            url_entry.set_text(chosen_url)
+            _navigate_tab(_active_tab(), chosen_url)
+            return True
+        return False
+
+    url_entry.connect("focus-in-event", _on_url_focus_in)
+    url_entry.connect("button-release-event", _on_url_button_release)
+    url_entry.connect("key-press-event", _on_url_key_press)
+    omnibox_comp.connect("match-selected", _on_omnibox_match_selected)
     url_entry.connect("activate", lambda *_: _navigate_tab(_active_tab(), url_entry.get_text()))
     b_go.connect("clicked", lambda *_: _navigate_tab(_active_tab(), url_entry.get_text()))
-    b_new_tab.connect("clicked", lambda *_: _create_tab(GEM_HOME_URI, switch_to=True))
+    b_new_tab.connect("clicked", lambda *_: _create_tab(GEM_HOME_URI, switch_to=True, focus_url=True))
+    b_tab_add.connect("clicked", lambda *_: _create_tab(GEM_HOME_URI, switch_to=True, focus_url=True))
 
     # Quick jump presets popover (live local + web portals + isolation/CDP tools)
     b_jumps = Gtk.MenuButton(label="Jumps")
@@ -2186,12 +3294,15 @@ def open_gem_browser(
     def _on_pink_toggled(btn: Any) -> None:
         if btn.get_active():
             pink_panel.show_all()
+            _refresh_session_tail()
         else:
             pink_panel.hide()
 
     def _refresh_session_tail() -> bool:
         if not engine_state["alive"]:
             return False
+        if not pink_panel.get_visible():
+            return True
         try:
             rows, _total = session.store.query_window(limit=8, newest_first=True)
             top_seq = int(rows[0].get("seq", -1)) if rows else -1
@@ -2598,31 +3709,115 @@ def open_gem_browser(
             b_star.set_tooltip_text("Bookmark this page (Ctrl+D)")
             sc.remove_class("gem-star-saved")
 
+    def _build_all_bookmarks_popover(all_items: list[dict[str, str]]) -> None:
+        from .browser_onboarding import remove_quick_launch_bookmark
+
+        pop = Gtk.Popover()
+        pbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        pbox.set_border_width(8)
+        pbox.set_size_request(340, 360)
+
+        search = Gtk.SearchEntry()
+        search.set_placeholder_text(f"Filter {len(all_items)} bookmarks...")
+        pbox.pack_start(search, False, False, 0)
+
+        sc = Gtk.ScrolledWindow()
+        sc.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        sc.set_min_content_height(280)
+        list_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        sc.add(list_box)
+        pbox.pack_start(sc, True, True, 0)
+
+        def _render_rows(q_str: str = "") -> None:
+            for ch in list(list_box.get_children()):
+                list_box.remove(ch)
+            q = (q_str or "").strip().lower()
+            shown = 0
+            for it in all_items:
+                raw_n = str(it.get("name") or "")
+                u = str(it.get("url") or "")
+                pretty = format_bookmark_label(raw_n, u, max_len=36)
+                dom = format_domain_subtitle(u)
+                if q and (q not in raw_n.lower() and q not in pretty.lower() and q not in u.lower()):
+                    continue
+                row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+                btn_go = Gtk.Button(label=f"{pretty}  ({dom})")
+                btn_go.set_relief(Gtk.ReliefStyle.NONE)
+                btn_go.set_tooltip_text(u)
+                if btn_go.get_child() is not None and hasattr(btn_go.get_child(), "set_xalign"):
+                    btn_go.get_child().set_xalign(0.0)
+                btn_go.connect("clicked", lambda _b, target=u: (pop.popdown(), _navigate_tab(_active_tab(), target)))
+
+                def _on_row_press(_b: Any, ev: Any, target: str = u) -> bool:
+                    if ev.button == 2:
+                        pop.popdown()
+                        _create_tab(target, switch_to=False)
+                        return True
+                    return False
+
+                btn_go.connect("button-press-event", _on_row_press)
+
+                btn_rm = Gtk.Button(label="\u00d7")
+                btn_rm.set_relief(Gtk.ReliefStyle.NONE)
+                btn_rm.set_tooltip_text("Remove bookmark")
+                btn_rm.connect(
+                    "clicked",
+                    lambda _b, target=u: (
+                        pop.popdown(),
+                        remove_quick_launch_bookmark(target, quick_launch_path=bookmarks_path),
+                        _refresh_bookmarks_bar(),
+                        _sync_star_button(),
+                    ),
+                )
+                row.pack_start(btn_go, True, True, 0)
+                row.pack_start(btn_rm, False, False, 0)
+                list_box.pack_start(row, False, False, 0)
+                shown += 1
+                if shown >= 80:
+                    break
+            if shown == 0:
+                empty_lbl = Gtk.Label(label="No matching bookmarks.", xalign=0)
+                empty_lbl.get_style_context().add_class("gem-plane-meta")
+                list_box.pack_start(empty_lbl, False, False, 4)
+            list_box.show_all()
+
+        search.connect("search-changed", lambda e: _render_rows(e.get_text()))
+        _render_rows("")
+        pbox.show_all()
+        pop.add(pbox)
+        bm_more_btn.set_popover(pop)
+
     def _refresh_bookmarks_bar() -> list[dict[str, str]]:
         from .browser_onboarding import load_quick_launch_bookmarks, remove_quick_launch_bookmark
 
         for child in list(bm_bar.get_children()):
             bm_bar.remove(child)
-        ql = load_quick_launch_bookmarks(bookmarks_path, limit=18)
-        items = list(ql.get("items") or [])
+        ql_all = load_quick_launch_bookmarks(bookmarks_path, limit=256)
+        all_items = list(ql_all.get("items") or [])
+        items = all_items[:18]
         for it in items:
-            lbl_txt = str(it.get("name") or it.get("url") or "Bookmark").strip()
-            if len(lbl_txt) > 24:
-                lbl_txt = lbl_txt[:23] + "..."
+            raw_name = str(it.get("name") or "")
+            u = str(it.get("url") or "")
+            lbl_txt = format_bookmark_label(raw_name, u, max_len=20)
             b_item = Gtk.Button(label=lbl_txt)
             b_item.set_can_focus(False)
             b_item.set_relief(Gtk.ReliefStyle.NONE)
-            u = str(it.get("url") or "")
-            b_item.set_tooltip_text(u)
+            tip = f"{raw_name}\n{u}" if raw_name and raw_name != u else u
+            b_item.set_tooltip_text(tip)
             b_item.connect("clicked", lambda _b, target=u: _navigate_tab(_active_tab(), target))
 
             def _on_bm_press(btn: Any, ev: Any, target: str = u) -> bool:
+                if ev.button == 2:
+                    _create_tab(target, switch_to=False)
+                    return True
                 if ev.button != 3:
                     return False
                 pop = Gtk.Popover()
                 pop.set_relative_to(btn)
                 pbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
                 pbox.set_border_width(6)
+                open_nt = Gtk.Button(label="Open in New Tab")
+                open_nt.connect("clicked", lambda *_: (pop.popdown(), _create_tab(target, switch_to=False)))
                 rm_btn = Gtk.Button(label="Remove Bookmark")
                 rm_btn.connect(
                     "clicked",
@@ -2633,6 +3828,7 @@ def open_gem_browser(
                         _sync_star_button(),
                     ),
                 )
+                pbox.pack_start(open_nt, False, False, 0)
                 pbox.pack_start(rm_btn, False, False, 0)
                 pbox.show_all()
                 pop.add(pbox)
@@ -2641,12 +3837,26 @@ def open_gem_browser(
 
             b_item.connect("button-press-event", _on_bm_press)
             bm_bar.pack_start(b_item, False, False, 0)
+
         want_vis = bool(items) and bool(bm_pref["show"])
+        bm_row.set_no_show_all(not want_vis)
         bm_bar.set_no_show_all(not want_vis)
         if want_vis:
+            bm_row.show_all()
             bm_bar.show_all()
+            if len(all_items) > 1:
+                bm_more_btn.set_label(f"All ({len(all_items)})")
+                _build_all_bookmarks_popover(all_items)
+                bm_more_btn.set_no_show_all(False)
+                bm_more_btn.show()
+            else:
+                bm_more_btn.hide()
+                bm_more_btn.set_no_show_all(True)
         else:
             bm_bar.hide()
+            bm_row.hide()
+            bm_more_btn.hide()
+        _refresh_omnibox_model()
         return items
 
     def _toggle_star_active_tab(*_: Any) -> dict[str, Any]:
@@ -2733,18 +3943,175 @@ def open_gem_browser(
 
     b_star.connect("clicked", _toggle_star_active_tab)
 
-    # Quiet single overflow menu: keeps Browser toolbar strictly minimal for AI & human navigation
+    def _open_history_popover(*_: Any) -> None:
+        pop = Gtk.Popover()
+        pop.set_relative_to(b_menu)
+        pbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        pbox.set_border_width(8)
+        pbox.set_size_request(360, 360)
+
+        hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        hdr_lbl = Gtk.Label(label="Browsing History", xalign=0)
+        hdr_lbl.get_style_context().add_class("gem-plane-hdr-blue")
+        b_clear_h = Gtk.Button(label="Clear")
+        hdr.pack_start(hdr_lbl, True, True, 0)
+        hdr.pack_start(b_clear_h, False, False, 0)
+        pbox.pack_start(hdr, False, False, 0)
+
+        search = Gtk.SearchEntry()
+        search.set_placeholder_text("Search history...")
+        pbox.pack_start(search, False, False, 0)
+
+        sc = Gtk.ScrolledWindow()
+        sc.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        sc.set_min_content_height(260)
+        lbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        sc.add(lbox)
+        pbox.pack_start(sc, True, True, 0)
+
+        def _render_hist(q_txt: str = "") -> None:
+            for ch in list(lbox.get_children()):
+                lbox.remove(ch)
+            rows = history_store.list_recent(query=q_txt, limit=60)
+            if not rows:
+                lbl_e = Gtk.Label(label="No visited pages yet.", xalign=0)
+                lbl_e.get_style_context().add_class("gem-plane-meta")
+                lbox.pack_start(lbl_e, False, False, 4)
+            else:
+                for it in rows:
+                    u = str(it.get("url") or "")
+                    t = str(it.get("title") or u)[:38]
+                    dom = format_domain_subtitle(u)
+                    b_h = Gtk.Button(label=f"{t}  ({dom})")
+                    b_h.set_relief(Gtk.ReliefStyle.NONE)
+                    b_h.set_tooltip_text(u)
+                    if b_h.get_child() is not None and hasattr(b_h.get_child(), "set_xalign"):
+                        b_h.get_child().set_xalign(0.0)
+                    b_h.connect("clicked", lambda _b, target=u: (pop.popdown(), _navigate_tab(_active_tab(), target)))
+                    lbox.pack_start(b_h, False, False, 0)
+            lbox.show_all()
+
+        b_clear_h.connect("clicked", lambda *_: (history_store.clear(), _refresh_omnibox_model(), _render_hist("")))
+        search.connect("search-changed", lambda e: _render_hist(e.get_text()))
+        _render_hist("")
+        pbox.show_all()
+        pop.add(pbox)
+        pop.popup()
+
+    def _open_downloads_popover(*_: Any) -> None:
+        pop = Gtk.Popover()
+        pop.set_relative_to(b_menu)
+        pbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        pbox.set_border_width(8)
+        pbox.set_size_request(340, 260)
+
+        hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        hdr_lbl = Gtk.Label(label="Downloads", xalign=0)
+        hdr_lbl.get_style_context().add_class("gem-plane-hdr-blue")
+        b_dir = Gtk.Button(label="Open Folder")
+        b_dir.connect("clicked", lambda *_: (pop.popdown(), _open_external_path(str(Path.home() / "Downloads"))))
+        hdr.pack_start(hdr_lbl, True, True, 0)
+        hdr.pack_start(b_dir, False, False, 0)
+        pbox.pack_start(hdr, False, False, 0)
+
+        sc = Gtk.ScrolledWindow()
+        sc.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        sc.set_min_content_height(180)
+        lbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
+        sc.add(lbox)
+        pbox.pack_start(sc, True, True, 0)
+
+        if not downloads_log:
+            lbl_e = Gtk.Label(label="No downloads in this session yet.", xalign=0)
+            lbl_e.get_style_context().add_class("gem-plane-meta")
+            lbox.pack_start(lbl_e, False, False, 4)
+        else:
+            for rec in downloads_log[:20]:
+                fname = str(rec.get("filename") or "download")
+                st = str(rec.get("status") or "downloading")
+                b_d = Gtk.Button(label=f"{fname}  [{st}]")
+                b_d.set_relief(Gtk.ReliefStyle.NONE)
+                b_d.set_tooltip_text(str(rec.get("dest_path") or rec.get("url") or ""))
+                if b_d.get_child() is not None and hasattr(b_d.get_child(), "set_xalign"):
+                    b_d.get_child().set_xalign(0.0)
+                dest_p = str(rec.get("dest_path") or "")
+                b_d.connect("clicked", lambda _b, p=dest_p: (pop.popdown(), _open_external_path(p) if p else None))
+                lbox.pack_start(b_d, False, False, 0)
+        pbox.show_all()
+        pop.add(pbox)
+        pop.popup()
+
+    def _open_web_inspector(*_: Any) -> None:
+        wv = _active_webview()
+        if wv is not None and hasattr(wv, "get_inspector"):
+            try:
+                wv.get_inspector().show()
+            except Exception:
+                pass
+
+    # Human-first Browser Menu (essential browsing controls on top, AI/Research tools neatly grouped below)
     b_menu = Gtk.MenuButton(label="\u22ee")
-    b_menu.set_tooltip_text("Browser tools & settings")
+    b_menu.set_tooltip_text("Browser menu & settings")
     menu_pop = Gtk.Popover()
-    menu_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+    menu_pop.get_style_context().add_class("gem-menu-pop")
+    menu_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=5)
     menu_box.set_border_width(8)
 
+    def _menu_btn(text: str, cb: Callable[..., Any], tip: str = "") -> Any:
+        btn = Gtk.Button(label=text)
+        if tip:
+            btn.set_tooltip_text(tip)
+        if btn.get_child() is not None and hasattr(btn.get_child(), "set_xalign"):
+            btn.get_child().set_xalign(0.0)
+        btn.connect("clicked", lambda *_: (menu_pop.popdown(), cb()))
+        return btn
+
+    # Zoom row: [ - ] [ 100% ] [ + ] [ Fullscreen ]
+    zoom_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+    z_lbl = Gtk.Label(label="Zoom", xalign=0)
+    b_z_out = Gtk.Button(label="\u2212")
+    b_z_out.set_tooltip_text("Zoom Out (Ctrl+-)")
+    b_z_out.connect("clicked", lambda *_: _set_active_zoom(-1))
+    b_z_reset = Gtk.Button(label="100%")
+    b_z_reset.set_tooltip_text("Reset Zoom (Ctrl+0)")
+    b_z_reset.connect("clicked", lambda *_: _set_active_zoom(0))
+    win._menu_zoom_lbl = b_z_reset  # type: ignore[attr-defined]
+    b_z_in = Gtk.Button(label="+")
+    b_z_in.set_tooltip_text("Zoom In (Ctrl++)")
+    b_z_in.connect("clicked", lambda *_: _set_active_zoom(+1))
+    b_z_fs = Gtk.Button(label="\u26f6")
+    b_z_fs.set_tooltip_text("Toggle Fullscreen (F11)")
+    b_z_fs.connect("clicked", lambda *_: (menu_pop.popdown(), _set_fullscreen_mode(not ui_state["fullscreen"])))
+    zoom_row.pack_start(z_lbl, True, True, 0)
+    zoom_row.pack_start(b_z_out, False, False, 0)
+    zoom_row.pack_start(b_z_reset, False, False, 0)
+    zoom_row.pack_start(b_z_in, False, False, 0)
+    zoom_row.pack_start(b_z_fs, False, False, 0)
+
+    # Search Engine selector row
+    eng_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+    eng_lbl = Gtk.Label(label="Search:", xalign=0)
+    eng_combo = Gtk.ComboBoxText()
+    for eng_key in ("duckduckgo", "google", "wikipedia"):
+        eng_combo.append(eng_key, SEARCH_ENGINES[eng_key]["label"])
+    eng_combo.set_active_id(prefs.search_engine)
+
+    def _on_eng_changed(cb_w: Any) -> None:
+        chosen = cb_w.get_active_id() or "duckduckgo"
+        prefs.search_engine = chosen
+        url_entry.set_placeholder_text(f"Search with {SEARCH_ENGINES[prefs.search_engine]['label']} or enter URL")
+
+    eng_combo.connect("changed", _on_eng_changed)
+    url_entry.set_placeholder_text(f"Search with {SEARCH_ENGINES[prefs.search_engine]['label']} or enter URL")
+    eng_row.pack_start(eng_lbl, False, False, 0)
+    eng_row.pack_start(eng_combo, True, True, 0)
+
     b_bm_toggle = Gtk.CheckButton(label="Show Bookmarks Bar")
-    b_bm_toggle.set_active(True)
+    b_bm_toggle.set_active(bool(bm_pref["show"]))
 
     def _on_bm_toggle(btn: Any) -> None:
         bm_pref["show"] = bool(btn.get_active())
+        prefs.show_bookmarks_bar = bm_pref["show"]
         _refresh_bookmarks_bar()
 
     b_bm_toggle.connect("toggled", _on_bm_toggle)
@@ -2754,39 +4121,57 @@ def open_gem_browser(
 
     def _on_dev_bar_toggled(btn: Any) -> None:
         show = bool(btn.get_active())
+        subbar_scroll.set_no_show_all(not show)
         subbar.set_no_show_all(not show)
         status_lbl.set_no_show_all(not show)
         if show:
+            subbar_scroll.show_all()
             subbar.show_all()
             status_lbl.show()
         else:
             subbar.hide()
+            subbar_scroll.hide()
             status_lbl.hide()
 
     b_dev_bar.connect("toggled", _on_dev_bar_toggled)
 
-    menu_import_bm = Gtk.Button(label="Import Bookmarks...")
-    menu_import_bm.set_tooltip_text("Import plain JSON Bookmarks from Brave/Chrome (zero cookies or passwords touched)")
-    menu_import_bm.connect("clicked", lambda *_: (menu_pop.popdown(), _run_import_bookmarks_ui()))
-    menu_new_ephem = Gtk.Button(label="New Ephemeral Window (0 Cookies)")
-    menu_new_ephem.connect("clicked", lambda *_: (menu_pop.popdown(), _open_throwaway_window()))
-    menu_taint = Gtk.Button(label="Scan Page (Taint)")
-    menu_taint.connect("clicked", lambda *_: (menu_pop.popdown(), _run_dom_action("taint")))
-    menu_cap = Gtk.Button(label="Capture Page to Session")
-    menu_cap.connect("clicked", lambda *_: (menu_pop.popdown(), _run_dom_action("capture")))
-    for mb in (menu_import_bm, menu_new_ephem, menu_taint, menu_cap):
-        if mb.get_child() is not None and hasattr(mb.get_child(), "set_xalign"):
-            mb.get_child().set_xalign(0.0)
+    menu_new_tab = _menu_btn("New Tab  (Ctrl+T)", lambda: _create_tab(GEM_HOME_URI, switch_to=True, focus_url=True))
+    menu_reopen_tab = _menu_btn("Reopen Closed Tab  (Ctrl+Shift+T)", _reopen_closed_tab)
+    menu_new_ephem = _menu_btn("New Private Window (0 Cookies)", _open_throwaway_window)
+    menu_find = _menu_btn("Find in Page  (Ctrl+F)", _open_find_bar)
+    menu_history = _menu_btn("History  (Ctrl+H)", _open_history_popover)
+    menu_downloads = _menu_btn("Downloads  (Ctrl+J)", _open_downloads_popover)
+    menu_import_bm = _menu_btn(
+        "Import Bookmarks...",
+        _run_import_bookmarks_ui,
+        "Import plain JSON Bookmarks from Brave/Chrome (zero cookies or passwords touched)",
+    )
+    menu_devtools = _menu_btn("Web Inspector / DevTools  (F12)", _open_web_inspector)
+    menu_taint = _menu_btn("Scan Page (Taint)", lambda: _run_dom_action("taint"))
+    menu_cap = _menu_btn("Capture Page to Session", lambda: _run_dom_action("capture"))
 
-    menu_box.pack_start(menu_import_bm, False, False, 0)
-    menu_box.pack_start(b_bm_toggle, False, False, 0)
+    ai_hdr = Gtk.Label(label="AI & Research Tools", xalign=0)
+    ai_hdr.get_style_context().add_class("gem-plane-meta")
+
+    menu_box.pack_start(menu_new_tab, False, False, 0)
+    menu_box.pack_start(menu_reopen_tab, False, False, 0)
+    menu_box.pack_start(menu_new_ephem, False, False, 0)
     menu_box.pack_start(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL), False, False, 2)
+    menu_box.pack_start(zoom_row, False, False, 0)
+    menu_box.pack_start(menu_find, False, False, 0)
+    menu_box.pack_start(menu_history, False, False, 0)
+    menu_box.pack_start(menu_downloads, False, False, 0)
+    menu_box.pack_start(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL), False, False, 2)
+    menu_box.pack_start(b_bm_toggle, False, False, 0)
+    menu_box.pack_start(menu_import_bm, False, False, 0)
+    menu_box.pack_start(eng_row, False, False, 0)
+    menu_box.pack_start(menu_devtools, False, False, 0)
+    menu_box.pack_start(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL), False, False, 2)
+    menu_box.pack_start(ai_hdr, False, False, 0)
     menu_box.pack_start(b_handoff, False, False, 0)
     menu_box.pack_start(b_blue, False, False, 0)
     menu_box.pack_start(b_pink, False, False, 0)
     menu_box.pack_start(b_dev_bar, False, False, 0)
-    menu_box.pack_start(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL), False, False, 2)
-    menu_box.pack_start(menu_new_ephem, False, False, 0)
     menu_box.pack_start(menu_taint, False, False, 0)
     menu_box.pack_start(menu_cap, False, False, 0)
     menu_box.show_all()
@@ -2839,6 +4224,42 @@ def open_gem_browser(
         shift = bool(event.state & Gdk.ModifierType.SHIFT_MASK)
         alt = bool(event.state & Gdk.ModifierType.MOD1_MASK)
         kv = event.keyval
+        if kv == Gdk.KEY_F11:
+            _set_fullscreen_mode(not ui_state["fullscreen"])
+            return True
+        if kv == Gdk.KEY_F12 or (ctrl and shift and kv in (Gdk.KEY_i, Gdk.KEY_I)):
+            _open_web_inspector()
+            return True
+        if kv == Gdk.KEY_Escape:
+            if find_bar.get_visible():
+                _close_find_bar()
+                return True
+            if ui_state["fullscreen"]:
+                _set_fullscreen_mode(False)
+                return True
+            wv = _active_webview()
+            if wv is not None and wv.is_loading():
+                wv.stop_loading()
+                return True
+            return False
+        if kv == getattr(Gdk, "KEY_Back", 0x1008FF26):
+            wv = _active_webview()
+            if wv:
+                wv.go_back()
+            return True
+        if kv == getattr(Gdk, "KEY_Forward", 0x1008FF27):
+            wv = _active_webview()
+            if wv:
+                wv.go_forward()
+            return True
+        if kv == Gdk.KEY_F3:
+            if not find_bar.get_visible():
+                _open_find_bar()
+            elif shift:
+                _find_prev()
+            else:
+                _find_next()
+            return True
         if ctrl and shift and kv in (Gdk.KEY_b, Gdk.KEY_B):
             b_blue.set_active(not b_blue.get_active())
             return True
@@ -2854,17 +4275,58 @@ def open_gem_browser(
         if ctrl and shift and kv in (Gdk.KEY_g, Gdk.KEY_G):
             b_glass.set_active(not b_glass.get_active())
             return True
+        if ctrl and shift and kv in (Gdk.KEY_t, Gdk.KEY_T):
+            _reopen_closed_tab()
+            return True
+        if ctrl and shift and kv in (Gdk.KEY_r, Gdk.KEY_R):
+            _on_reload_or_stop(bypass_cache=True)
+            return True
+        if ctrl and kv in (Gdk.KEY_Tab, Gdk.KEY_ISO_Left_Tab, Gdk.KEY_Page_Down, Gdk.KEY_Page_Up):
+            if len(tabs) > 1:
+                cur = notebook.get_current_page()
+                step = -1 if (shift or kv in (Gdk.KEY_ISO_Left_Tab, Gdk.KEY_Page_Up)) else 1
+                notebook.set_current_page((cur + step) % len(tabs))
+                _sync_chrome()
+            return True
+        if ctrl and kv in (
+            Gdk.KEY_1, Gdk.KEY_2, Gdk.KEY_3, Gdk.KEY_4, Gdk.KEY_5,
+            Gdk.KEY_6, Gdk.KEY_7, Gdk.KEY_8, Gdk.KEY_9,
+        ):
+            digit = kv - Gdk.KEY_1
+            if tabs:
+                target_idx = (len(tabs) - 1) if kv == Gdk.KEY_9 else min(digit, len(tabs) - 1)
+                notebook.set_current_page(target_idx)
+                _sync_chrome()
+            return True
+        if ctrl and kv in (Gdk.KEY_f, Gdk.KEY_F):
+            _open_find_bar()
+            return True
+        if ctrl and kv in (Gdk.KEY_h, Gdk.KEY_H):
+            _open_history_popover()
+            return True
+        if ctrl and kv in (Gdk.KEY_j, Gdk.KEY_J):
+            _open_downloads_popover()
+            return True
+        if ctrl and kv in (Gdk.KEY_plus, Gdk.KEY_equal, Gdk.KEY_KP_Add):
+            _set_active_zoom(+1)
+            return True
+        if ctrl and kv in (Gdk.KEY_minus, Gdk.KEY_underscore, Gdk.KEY_KP_Subtract):
+            _set_active_zoom(-1)
+            return True
+        if ctrl and kv in (Gdk.KEY_0, Gdk.KEY_KP_0):
+            _set_active_zoom(0)
+            return True
         if ctrl and kv in (Gdk.KEY_d, Gdk.KEY_D):
             _toggle_star_active_tab()
             return True
-        if ctrl and kv in (Gdk.KEY_l, Gdk.KEY_L):
+        if (ctrl and kv in (Gdk.KEY_l, Gdk.KEY_L)) or (alt and kv in (Gdk.KEY_d, Gdk.KEY_D)) or kv == Gdk.KEY_F6:
             url_entry.grab_focus()
             url_entry.select_region(0, -1)
             return True
         if ctrl and kv in (Gdk.KEY_t, Gdk.KEY_T):
-            _create_tab(GEM_HOME_URI, switch_to=True)
+            _create_tab(GEM_HOME_URI, switch_to=True, focus_url=True)
             return True
-        if ctrl and kv in (Gdk.KEY_w, Gdk.KEY_W):
+        if ctrl and kv in (Gdk.KEY_w, Gdk.KEY_W, Gdk.KEY_F4):
             tab = _active_tab()
             if tab is not None:
                 _close_tab(tab)
@@ -3745,9 +5207,16 @@ def open_gem_browser(
         ctl_server_box["server"] = ctl_server
         win.connect("destroy", lambda *_: ctl_server.stop())
 
-    # Assemble Blue | Black | Pink Tri-Plane Gtk.Paned workspace
+    # Assemble Blue | Black (with floating hover/zoom overlay) | Pink Tri-Plane Gtk.Paned workspace
+    viewport_overlay = Gtk.Overlay()
+    viewport_overlay.add(notebook)
+    viewport_overlay.add_overlay(hover_pill)
+    viewport_overlay.add_overlay(zoom_pill)
+    if hasattr(viewport_overlay, "set_overlay_pass_through"):
+        viewport_overlay.set_overlay_pass_through(hover_pill, True)
+
     inner_paned = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL)
-    inner_paned.pack1(notebook, True, False)
+    inner_paned.pack1(viewport_overlay, True, False)
     inner_paned.pack2(pink_panel, False, True)
 
     outer_paned = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL)
@@ -3755,16 +5224,23 @@ def open_gem_browser(
     outer_paned.pack2(inner_paned, True, False)
     outer_paned.set_position(320)
 
+    # Human-standard top-to-bottom layout: Tabs -> Address Bar -> Bookmarks -> Find/Perm -> Viewport -> Downloads
+    vbox.pack_start(tab_strip_row, False, False, 0)
     vbox.pack_start(bar, False, False, 0)
-    vbox.pack_start(bm_bar, False, False, 0)
-    vbox.pack_start(subbar, False, False, 0)
+    vbox.pack_start(bm_row, False, False, 0)
+    vbox.pack_start(find_bar, False, False, 0)
+    vbox.pack_start(perm_bar, False, False, 0)
+    vbox.pack_start(subbar_scroll, False, False, 0)
     vbox.pack_start(outer_paned, True, True, 0)
+    vbox.pack_start(dl_bar, False, False, 0)
     vbox.pack_start(status_lbl, False, False, 0)
 
     tail_timer_id = GLib.timeout_add(1500, _refresh_session_tail)
 
     def _on_win_destroy(*_: Any) -> None:
         engine_state["alive"] = False
+        _clear_permission_bar(deny=True)
+        pulse_dispatcher.stop()
         try:
             GLib.source_remove(tail_timer_id)
         except Exception:
@@ -3772,13 +5248,28 @@ def open_gem_browser(
 
     win.connect("destroy", _on_win_destroy)
 
+    win.tab_strip = tab_strip_row  # type: ignore[attr-defined]
     win.url_entry = url_entry  # type: ignore[attr-defined]
     win.nav_bar = bar  # type: ignore[attr-defined]
     win.star_button = b_star  # type: ignore[attr-defined]
+    win.bookmarks_row = bm_row  # type: ignore[attr-defined]
     win.bookmarks_bar = bm_bar  # type: ignore[attr-defined]
+    win.find_bar = find_bar  # type: ignore[attr-defined]
+    win.find_entry = find_entry  # type: ignore[attr-defined]
+    win.open_find_bar = _open_find_bar  # type: ignore[attr-defined]
+    win.close_find_bar = _close_find_bar  # type: ignore[attr-defined]
+    win.download_bar = dl_bar  # type: ignore[attr-defined]
+    win.permission_bar = perm_bar  # type: ignore[attr-defined]
+    win.hover_pill = hover_pill  # type: ignore[attr-defined]
+    win.zoom_pill = zoom_pill  # type: ignore[attr-defined]
+    win.set_active_zoom = _set_active_zoom  # type: ignore[attr-defined]
+    win.reopen_closed_tab = _reopen_closed_tab  # type: ignore[attr-defined]
+    win.history_store = history_store  # type: ignore[attr-defined]
+    win.prefs = prefs  # type: ignore[attr-defined]
     win.refresh_bookmarks_bar = _refresh_bookmarks_bar  # type: ignore[attr-defined]
     win.toggle_bookmark_ui = _toggle_star_active_tab  # type: ignore[attr-defined]
     win.import_bookmarks_ui = _run_import_bookmarks_ui  # type: ignore[attr-defined]
+    win.subbar_scroll = subbar_scroll  # type: ignore[attr-defined]
     win.subbar = subbar  # type: ignore[attr-defined]
     win.status_bar = status_lbl  # type: ignore[attr-defined]
     win.menu_button = b_menu  # type: ignore[attr-defined]
@@ -3804,7 +5295,6 @@ def open_gem_browser(
     win.seal_proof_ui = _seal_proof_ui  # type: ignore[attr-defined]
 
     _create_tab(initial_url or GEM_HOME_URI, switch_to=True)
-    _refresh_session_tail()
     if ctl_server is not None:
         status_lbl.set_text(
             f"Browser ready ({profile_mode}) | Tri-Plane Blue/Black/Pink | Agent {'ON' if agent_handoff else 'PAUSED'} @ {ctl_server.base_url}"
@@ -3812,6 +5302,12 @@ def open_gem_browser(
     win.show_all()
     _refresh_bookmarks_bar()
     subbar.hide()
+    subbar_scroll.hide()
+    find_bar.hide()
+    perm_bar.hide()
+    dl_bar.hide()
+    hover_pill.hide()
+    zoom_pill.hide()
     status_lbl.hide()
     if b_blue.get_active():
         blue_panel.show_all()
