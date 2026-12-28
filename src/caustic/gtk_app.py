@@ -179,6 +179,7 @@ from .dri_sid_debugger import SID_DEBUG_CSS, GemSidDebugView  # noqa: E402
 from .dri_display_manager import DISPLAY_MANAGER_CSS  # noqa: E402
 from .gem_app_library import APP_LIBRARY_CSS, AppLibraryModel, GemAppLibraryView  # noqa: E402
 from .gem_rome_os_view import ROME_OS_CSS, GemRomeOsView  # noqa: E402
+from .gem_comms_view import COMMS_CSS, GemCommsView  # noqa: E402
 from .ai_os_spine import GemAiOsSpine  # noqa: E402
 from .speedstart_bundle import SpeedStartBus  # noqa: E402
 from .gem_os_shell import (  # noqa: E402
@@ -246,7 +247,7 @@ CSS = """
 .gem-highlight-btn { padding: 2px 9px; font-weight: 600; min-height: 26px; }
 .gem-tour-spotlight { border: 2px solid #EC4899; box-shadow: 0 0 0 2px rgba(236, 72, 153, 0.35); border-radius: 6px; }
 .gem-tour-step-badge { font-weight: 700; color: #38BDF8; }
-""" + BURP_CSS + SHELL_CSS + GRAPH_GALLERY_CSS + WORDCHART_CSS + DECK_STUDIO_CSS + SYSTAT_CSS + DESKTOP_PUBLISHER_CSS + ARTLINE_STUDIO_CSS + DRAW_STUDIO_CSS + SCAN_STUDIO_CSS + FIRST_WORD_CSS + SID_DEBUG_CSS + DISPLAY_MANAGER_CSS + APP_LIBRARY_CSS + ROME_OS_CSS
+""" + BURP_CSS + SHELL_CSS + GRAPH_GALLERY_CSS + WORDCHART_CSS + DECK_STUDIO_CSS + SYSTAT_CSS + DESKTOP_PUBLISHER_CSS + ARTLINE_STUDIO_CSS + DRAW_STUDIO_CSS + SCAN_STUDIO_CSS + FIRST_WORD_CSS + SID_DEBUG_CSS + DISPLAY_MANAGER_CSS + APP_LIBRARY_CSS + ROME_OS_CSS + COMMS_CSS
 
 GNOME_ACCENTS: dict[str, str] = {
     "blue": "#3584e4", "teal": "#2190a4", "green": "#3a944a", "yellow": "#c88800",
@@ -1772,7 +1773,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         aid = str(app_id or "canvas").strip()
         if aid == "canvas":
             return ("canvas", "overview", "dock")
-        if aid in ("live", "dashboard", "graphs", "wordchart", "decks", "systat", "publisher", "artline", "draw", "scan", "first_word", "sid_debug", "app_library", "optics", "automaton", "sunburst", "discordance", "evaluate", "intercept", "repeater"):
+        if aid in ("live", "dashboard", "graphs", "wordchart", "decks", "systat", "publisher", "artline", "draw", "scan", "first_word", "sid_debug", "app_library", "optics", "automaton", "sunburst", "discordance", "evaluate", "intercept", "repeater", "comms"):
             return (aid, "overview", "dock")
         if aid in ("action:gemz_os", "rome_os"):
             return ("rome_os", "overview", "dock")
@@ -1823,6 +1824,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         ]
         prefs = self._get_shell_prefs()
         rome_state = self.gem_rome_os_view.snapshot().to_dict() if hasattr(self, "gem_rome_os_view") else None
+        comms_state = self.gem_comms_view.snapshot().to_dict() if hasattr(self, "gem_comms_view") else None
         sg = build_spatial_scene_graph(
             app_by_id=GEM_APP_BY_ID,
             open_apps=sorted(self.workspace_mgr.open_app_ids()),
@@ -1831,6 +1833,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             pinned_bar_apps=list(prefs.get("shell_dock_pins") or []),
             workspaces=ws_list,
             rome_os_state=rome_state,
+            comms_state=comms_state,
             session_id=str(getattr(self.session, "session_id", "") or ""),
         )
         # Layer 1 (Kildall CP/M · MP/M · FlexOS deterministic kernel & AI OS Spine snapshot)
@@ -1895,6 +1898,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             (getattr(self, "bp_inspector_collapse_btn", None), "gem-live:inspector-collapse", "Collapse or expand trace inspector"),
             (getattr(self, "bp_view_menu_btn", None), "gem-live:view-menu", "Live trace view options"),
             (getattr(self, "bp_open_live_btn", None), "gem-dashboard:open-live", "Open Live Traces ledger"),
+            (getattr(self, "bp_open_comms_btn", None), "gem-dashboard:open-comms", "Open loopback Voice and Video Room"),
             (getattr(self, "bp_open_spine_btn", None), "gem-dashboard:open-spine", "Open 4-Pillar AI OS Spine monitor"),
             (getattr(self, "bp_open_graphs_btn", None), "gem-dashboard:open-graphs", "Open session in Graphs gallery"),
             (getattr(self, "bp_open_wordchart_btn", None), "gem-dashboard:open-wordchart", "Open session in Wordchart studio"),
@@ -1970,6 +1974,23 @@ class CausticWindow(Gtk.ApplicationWindow):
         except OSError:
             pass
 
+    def open_comms_room(self, channel: str = "voice", *, show_live: bool = False) -> dict[str, Any]:
+        """Open GEM's grounded loopback Voice & Video Room surface."""
+        if self.is_show_apps_open():
+            self.toggle_show_apps(False)
+        self.workspace_mgr.assign_app("comms", "comms", dash_subpage="overview", settings_cat="dock")
+        if not getattr(self, "_pages_in_bp", False):
+            self._apply_layout("bp_right", persist=False)
+        if hasattr(self, "bp_tabs") and "comms" in self.bp_tabs.buttons:
+            self.bp_tabs.set_active("comms")
+        snap: dict[str, Any] = {}
+        if hasattr(self, "gem_comms_view"):
+            snap = self.gem_comms_view.open_channel(channel, show_live=show_live)
+        if hasattr(self, "gem_canvas_view"):
+            self.gem_canvas_view.refresh()
+        self._publish_spatial_scene_graph()
+        return snap
+
     def open_rome_os_workspace(self, workspace: str = "desktop", *, session_id: str | None = None) -> dict[str, Any]:
         """Mount GEM / Rome OS natively inside GEM's Enterprise Spatial Shell at the requested workspace."""
         if self.is_show_apps_open():
@@ -2039,7 +2060,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             aid in (
                 "canvas", "live", "dashboard", "graphs", "wordchart", "decks", "systat",
                 "publisher", "artline", "draw", "scan", "first_word", "sid_debug", "app_library",
-                "optics", "automaton", "sunburst", "rome_os", "action:gemz_os",
+                "optics", "automaton", "sunburst", "rome_os", "action:gemz_os", "comms",
                 "discordance", "evaluate", "intercept",
                 "evals", "models", "repeater", "fuzzer", "attest", "ptq_audit", "settings",
             )
@@ -2097,6 +2118,8 @@ class CausticWindow(Gtk.ApplicationWindow):
             self.toggle_detach_terminal()
         elif aid in ("action:gemz_os", "rome_os"):
             self.open_rome_os_workspace("desktop")
+        elif aid == "comms":
+            self.open_comms_room("voice", show_live=False)
 
         if hasattr(self, "gem_canvas_view"):
             self.gem_canvas_view.refresh()
@@ -2113,6 +2136,8 @@ class CausticWindow(Gtk.ApplicationWindow):
             self.open_popout_graphs_window()
         elif aid == "wordchart":
             self.open_popout_wordchart_window()
+        elif aid == "comms" and hasattr(self, "gem_comms_view"):
+            self.gem_comms_view.popout_current_channel()
         elif aid == "decks":
             self.open_popout_decks_window()
         elif aid == "action:gemz_os":
@@ -2188,6 +2213,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             "repeater": ("Repeater", "pink"),
             "fuzzer": ("Fuzzer", "pink"),
             "rome_os": ("Rome OS", "pink"),
+            "comms": ("Comms", "blue"),
             "settings": ("Settings", "blue"),
         }
         page_to_app = {
@@ -2216,6 +2242,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             "repeater": "repeater",
             "fuzzer": "fuzzer",
             "rome_os": "action:gemz_os",
+            "comms": "comms",
             "settings": "settings",
         }
         lbl, acc = titles.get(cur, (cur.title(), "blue"))
@@ -2597,6 +2624,12 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.bp_open_live_btn.get_style_context().add_class("burp-chip-flat-toggle")
         self.bp_open_live_btn.set_tooltip_text("Open Live Traces and per-model event stream")
         self.bp_open_live_btn.connect("clicked", lambda *_: self.activate_shell_app("live"))
+        self.bp_open_comms_btn = Gtk.Button(label="Comms")
+        self.bp_open_comms_btn.set_relief(Gtk.ReliefStyle.NONE)
+        self.bp_open_comms_btn.set_can_focus(False)
+        self.bp_open_comms_btn.get_style_context().add_class("burp-chip-flat-toggle")
+        self.bp_open_comms_btn.set_tooltip_text("Open grounded loopback Voice (:8767), Video (:8769), and Kokoro Studio (:8766) room")
+        self.bp_open_comms_btn.connect("clicked", lambda *_: self.open_comms_room("voice", show_live=False))
         self.bp_open_spine_btn = Gtk.Button(label="4-Pillar Spine")
         self.bp_open_spine_btn.set_relief(Gtk.ReliefStyle.NONE)
         self.bp_open_spine_btn.set_can_focus(False)
@@ -2626,6 +2659,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         dash_hdr.pack_end(self.bp_open_wordchart_btn, False, False, 0)
         dash_hdr.pack_end(self.bp_open_graphs_btn, False, False, 0)
         dash_hdr.pack_end(self.bp_open_spine_btn, False, False, 0)
+        dash_hdr.pack_end(self.bp_open_comms_btn, False, False, 0)
         dash_hdr.pack_end(self.bp_open_live_btn, False, False, 0)
         self._page_bp_dashboard.pack_start(dash_hdr, False, False, 0)
         self.bp_score_inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
@@ -2932,6 +2966,16 @@ class CausticWindow(Gtk.ApplicationWindow):
         self._page_bp_fuzzer = self.bp_fuzzer["widget"]
         self._gem_browser_windows: list[Any] = []
 
+        # ---- Dedicated Full-Panel App: Grounded Loopback Voice & Video Room (:8767 / :8769 / :8766) ----
+        self.gem_comms_view = GemCommsView(
+            on_log_event=lambda ev: self.session.append(ev),
+            on_status=self._set_research_status,
+            on_open_external_url=lambda u: self.open_browser_window(initial_url=u, isolated_process=True),
+            on_popout_url=lambda u: self.open_browser_window(initial_url=u, force_new=False, persistent_profile=False, agent_handoff=False),
+            on_state_changed=self._publish_spatial_scene_graph,
+        )
+        self._page_bp_comms = self.gem_comms_view.widget
+
         # ---- Dedicated Full-Panel App: Native GEM / Rome OS Compartment (:8774) ----
         self.gem_rome_os_view = GemRomeOsView(
             get_session_id=lambda: str(getattr(self.session, "session_id", "") or ""),
@@ -3006,6 +3050,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             ("research", "Evals", self._page_research, "pink"),
             ("rack", "Models", self._page_rack, "pink"),
             ("rome_os", "Rome OS", self._page_bp_rome_os, "pink"),
+            ("comms", "Comms", self._page_bp_comms, "blue"),
             ("settings", "Settings", self._page_bp_settings, "blue"),
         )
         for name, title, _w, acc in self._bp_page_specs:

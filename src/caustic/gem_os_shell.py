@@ -777,6 +777,17 @@ GEM_APP_CATALOG: tuple[GemAppSpec, ...] = (
         description="Native embedded GEM / Rome OS (Desktop, 4-OS Control, Sunburst, Frontier, 9 Sisters, Pixel 7).",
         supports_popout=True,
     ),
+    GemAppSpec(
+        id="comms",
+        label="Comms",
+        page=1,
+        accent="blue",
+        category="app",
+        keywords=("comms", "voice", "video", "call", "facetime", "talk", "audio", "camera", "microphone", "pipewire", "webrtc", "studio", "kokoro"),
+        cli_hint="http://127.0.0.1:8767/ | :8769/ | :8766/",
+        description="Loopback Voice (:8767), Video Call (:8769), and Kokoro Studio (:8766) room over PipeWire and V4L2.",
+        supports_popout=True,
+    ),
     # ---- Page 2: 1989 GEM Creative & Publishing Suite + Systems Tools (7 tiles) ----
     GemAppSpec(
         id="publisher",
@@ -2511,7 +2522,7 @@ class GemShowAppsOverlay:
         # Default View 0 (empty search): 3-Zone Enterprise Spatial Grid (Gestalt Gamma = 36 / 16 = 2.25 > phi)
         if not query:
             self._last_intent = {}
-            self.intent_hint_lbl.set_text("Type to filter 26 GEM apps & Rome OS workspaces  ·  Enter to launch  ·  Esc to close")
+            self.intent_hint_lbl.set_text("Type to filter GEM apps & Rome OS workspaces  ·  Enter to launch  ·  Esc to close")
             self.intent_hint_lbl.set_visible(True)
         else:
             intent = resolve_ai_intent(query, app_by_id=GEM_APP_BY_ID)

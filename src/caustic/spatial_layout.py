@@ -180,6 +180,7 @@ SPATIAL_ZONE_BY_ID: dict[str, SpatialZoneSpec] = {z.id: z for z in SPATIAL_ZONES
 # Secondary Studio & Kernel group (reachable in 1 click without bloating the core 3-zone grid)
 STUDIO_AND_KERNEL_APP_IDS: tuple[str, ...] = (
     "action:gemz_os",
+    "comms",
     "evaluate",
     "repeater",
     "publisher",
@@ -244,6 +245,7 @@ APP_ROLE_CUES: dict[str, str] = {
     "sid_debug": "C99 Debugger",
     "app_library": "App Bundles",
     "action:gemz_os": "4-OS Desktop",
+    "comms": "Voice & Video",
     "action:popout": "Detach CLI",
     "settings:dock": "Canvas & Bar",
     "settings:layout": "Split Panes",
@@ -1029,6 +1031,7 @@ ALL_GEM_PAGE_IDS: tuple[str, ...] = (
     "research",
     "rack",
     "rome_os",
+    "comms",
     "settings",
 )
 
@@ -1066,7 +1069,7 @@ def evaluate_daily_driver_page_harmony(
         "pages_total": len(pages_out),
         "all_pages_total": len(ALL_GEM_PAGE_IDS),
         "all_page_atk_roots": all_page_roots,
-        "zero_blind_pages": all_unique and len(ALL_GEM_PAGE_IDS) == 26,
+        "zero_blind_pages": all_unique and len(ALL_GEM_PAGE_IDS) == 27,
         "all_harmonized": all_ok,
         "atk_root_collisions": collisions,
         "target_ink_rho": round(GOLDEN_INK_TARGET, 4),
@@ -1083,6 +1086,7 @@ def build_spatial_scene_graph(
     pinned_bar_apps: Sequence[str] = (),
     workspaces: Sequence[Mapping[str, Any]] = (),
     rome_os_state: Mapping[str, Any] | None = None,
+    comms_state: Mapping[str, Any] | None = None,
     session_id: str = "",
 ) -> dict[str, Any]:
     """Build a deterministic 0-token Spatial Scene Graph so AI agents navigate GEM with A_tau=1."""
@@ -1180,6 +1184,7 @@ def build_spatial_scene_graph(
         "zones": zones_out,
         "studio_and_kernel": studio_out,
         "rome_os": rome_block,
+        "comms": dict(comms_state) if isinstance(comms_state, Mapping) else {"contract": "gem-comms-room/v1.0", "loopback_only": True, "mounted": False},
         "workspaces": list(workspaces),
         "valid_actions": valid_actions,
         "page_harmony": evaluate_daily_driver_page_harmony(),

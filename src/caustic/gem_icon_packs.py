@@ -722,6 +722,25 @@ def _draw_presentation_glyph(
         cr.rectangle(p + w * 0.20, p + w * 0.86, w * 0.60, w * 0.07)
         _fill_or_stroke(mid)
 
+    elif app_id == "comms":
+        # Presentation Team '87 Voice & Video Room glyph: camera chassis + lens + acoustic signal arc
+        cr.set_line_width(max(1.4, s * 0.042))
+        cr.set_source_rgb(*ink)
+        cr.rectangle(p + w * 0.06, p + w * 0.24, w * 0.56, w * 0.52)
+        cr.stroke()
+        cr.arc(p + w * 0.34, p + w * 0.50, w * 0.14, 0.0, 2.0 * math.pi)
+        _fill_or_stroke(acc)
+        cr.set_source_rgb(*ink)
+        cr.move_to(p + w * 0.62, p + w * 0.38)
+        cr.line_to(p + w * 0.78, p + w * 0.28)
+        cr.line_to(p + w * 0.78, p + w * 0.72)
+        cr.line_to(p + w * 0.62, p + w * 0.62)
+        cr.close_path()
+        cr.stroke()
+        cr.set_source_rgb(*acc)
+        cr.arc(p + w * 0.76, p + w * 0.50, w * 0.18, -0.78, 0.78)
+        cr.stroke()
+
     elif app_id == "publisher":
         # 1989 GEM Desktop Publisher multi-column page + masthead bar + drop cap
         cr.set_line_width(max(1.3, s * 0.04))
@@ -1680,6 +1699,24 @@ def _draw_optical_glyph(
         cr.set_source_rgb(*fg)
         _rounded_rect(cr, p + w * 0.24, p + w * 0.82, w * 0.52, w * 0.09, s * 0.03)
         cr.fill()
+    elif app_id == "comms":
+        # Optical Presentation Team '87 camera body + lens + acoustic signal arc
+        cr.set_source_rgb(*fg)
+        _rounded_rect(cr, p + w * 0.06, p + w * 0.22, w * 0.56, w * 0.56, s * 0.06)
+        cr.stroke()
+        cr.set_source_rgb(*rim)
+        cr.arc(p + w * 0.34, p + w * 0.50, w * 0.14, 0.0, 2.0 * math.pi)
+        cr.fill()
+        cr.set_source_rgb(*fg)
+        cr.move_to(p + w * 0.64, p + w * 0.38)
+        cr.line_to(p + w * 0.80, p + w * 0.26)
+        cr.line_to(p + w * 0.80, p + w * 0.74)
+        cr.line_to(p + w * 0.64, p + w * 0.62)
+        cr.close_path()
+        cr.stroke()
+        cr.set_source_rgb(*rim)
+        cr.arc(p + w * 0.78, p + w * 0.50, w * 0.16, -0.78, 0.78)
+        cr.stroke()
     elif app_id == "publisher":
         cr.set_source_rgb(*fg)
         _rounded_rect(cr, p + w * 0.10, p + w * 0.06, w * 0.80, w * 0.88, s * 0.06)

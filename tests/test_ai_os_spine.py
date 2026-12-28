@@ -296,7 +296,8 @@ def test_gtk_window_wires_ai_os_spine_and_ipc_syscall(tmp_path: Path) -> None:
         assert sg["live_sync_guard"]["training_data_sealed"] is True
         assert sg["page_harmony"]["all_harmonized"] is True
         assert sg["page_harmony"]["pages_total"] == 7
-        assert sg["page_harmony"]["all_pages_total"] == 26
+        assert sg["page_harmony"]["all_pages_total"] == 27
+        assert "gem-page:comms" in sg["page_harmony"]["all_page_atk_roots"]
         assert sg["page_harmony"]["zero_blind_pages"] is True
         assert win.gem_systat_view.ai_os_spine is win.ai_os_spine
 
