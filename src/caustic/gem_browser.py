@@ -455,7 +455,6 @@ def build_gem_home_html(
             f'<div class="card-url">{_html.escape(str(svc.get("url", "")))}</div></a>'
         )
 
-    gw_text = "Gateway Online" if gateway_running else "Gateway On-Demand (auto-starts on Intercept or click)"
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -464,44 +463,43 @@ def build_gem_home_html(
 <style>
   * {{ box-sizing: border-box; }}
   body {{
-    margin: 0; padding: 32px 28px 44px;
-    background: #0b0b0d; color: #e6ebf5;
+    margin: 0; padding: 64px 24px 48px;
+    background: #0b0b0d; color: #f8f9fa;
     font-family: system-ui, -apple-system, "Segoe UI", Ubuntu, sans-serif;
     line-height: 1.5;
   }}
-  .wrap {{ max-width: 980px; margin: 0 auto; }}
-  .hero {{ display: flex; align-items: center; gap: 14px; margin-bottom: 18px; }}
+  .wrap {{ max-width: 720px; margin: 0 auto; }}
+  .hero {{ display: flex; align-items: center; justify-content: center; gap: 12px; margin-bottom: 24px; }}
   .bars {{ display: flex; gap: 4px; align-items: center; }}
   .bar {{ width: 5px; height: 24px; border-radius: 2px; }}
   .b-blue {{ background: #3b82f6; }}
   .b-blk {{ background: #1e2433; border: 1px solid #334155; }}
   .b-pink {{ background: #f43f85; }}
-  h1 {{ margin: 0; font-size: 22px; font-weight: 700; letter-spacing: -0.01em; }}
-  .sub {{ color: #94a3b8; font-size: 13px; margin-top: 2px; }}
+  h1 {{ margin: 0; font-size: 24px; font-weight: 700; letter-spacing: -0.01em; }}
   .search-form {{
-    display: flex; gap: 8px; margin: 18px 0 26px;
-    background: #12151e; border: 1px solid #2a3245; border-radius: 9px; padding: 6px;
+    display: flex; gap: 8px; margin: 0 0 28px;
+    background: #14161d; border: 1px solid #2a3245; border-radius: 10px; padding: 6px;
   }}
   .search-form input {{
     flex: 1; background: transparent; border: none; outline: none;
-    color: #f8fafc; font-size: 14px; padding: 6px 10px;
+    color: #f8f9fa; font-size: 15px; padding: 8px 12px; min-height: 44px;
   }}
   .search-form button {{
-    background: #2563eb; color: #fff; border: none; border-radius: 6px;
-    padding: 8px 18px; font-size: 13px; font-weight: 600; cursor: pointer;
+    background: #2563eb; color: #fff; border: none; border-radius: 7px;
+    padding: 0 20px; min-height: 44px; font-size: 14px; font-weight: 600; cursor: pointer;
   }}
   .search-form button:hover {{ background: #3b82f6; }}
   .sec-head {{
     font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.08em;
     color: #94a3b8; margin: 22px 0 10px; font-weight: 600;
   }}
-  .grid {{ display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 10px; }}
+  .grid {{ display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }}
   .card {{
     display: block; text-decoration: none; color: inherit;
-    background: #12151e; border: 1px solid #242b3b; border-radius: 8px;
+    background: #14161d; border: 1px solid #242b3b; border-radius: 8px;
     padding: 12px 14px; transition: border-color 0.12s, background 0.12s;
   }}
-  .card:hover {{ border-color: #3b82f6; background: #161b28; }}
+  .card:hover {{ border-color: #3b82f6; background: #181d2a; }}
   .card-dim {{ opacity: 0.58; }}
   .card-dim:hover {{ opacity: 0.92; }}
   .card-top {{ display: flex; justify-content: space-between; align-items: center; gap: 8px; }}
@@ -513,11 +511,21 @@ def build_gem_home_html(
   .pill-blue {{ background: #14223d; color: #93c5fd; border: 1px solid #1d4ed8; }}
   .pill-pink {{ background: #311224; color: #f9a8d4; border: 1px solid #be185d; }}
   .pill-off {{ background: #1a1d26; color: #64748b; border: 1px solid #2a3040; }}
-  .meta-bar {{
-    margin-top: 26px; padding: 12px 14px; border-radius: 8px;
-    background: #10131c; border: 1px solid #202636; font-size: 12px; color: #94a3b8;
-    display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px;
+  details.more {{
+    margin-top: 28px; padding: 10px 14px; border-radius: 8px;
+    background: #10131c; border: 1px solid #1f2535; font-size: 12.5px; color: #94a3b8;
   }}
+  details.more summary {{
+    cursor: pointer; user-select: none; color: #94a3b8; font-weight: 600;
+    list-style: none; display: flex; justify-content: space-between; align-items: center;
+  }}
+  details.more summary::-webkit-details-marker {{ display: none; }}
+  .meta-links {{
+    margin-top: 14px; padding-top: 10px; border-top: 1px solid #1f2535;
+    display: flex; flex-wrap: wrap; gap: 12px; font-size: 12px;
+  }}
+  .meta-links a {{ color: #60a5fa; text-decoration: none; }}
+  .meta-links a:hover {{ text-decoration: underline; }}
   .mono {{ font-family: ui-monospace, monospace; color: #cbd5e1; }}
 </style>
 </head>
@@ -525,27 +533,27 @@ def build_gem_home_html(
 <div class="wrap">
   <div class="hero">
     <div class="bars"><span class="bar b-blue"></span><span class="bar b-blk"></span><span class="bar b-pink"></span></div>
-    <div>
-      <h1>Browser</h1>
-      <div class="sub">Isolated WebKit2GTK profile wired directly to $GEM_SESSION | Zero personal cookies | {gw_text}</div>
-    </div>
+    <h1>Browser</h1>
   </div>
 
   <form class="search-form" action="http://gem.local/go" method="get">
-    <input type="text" name="q" autofocus placeholder="Enter a URL (nuclide-research.com, localhost:11434) or search the web..." />
-    <button type="submit">Open / Search</button>
-  </form>
+    <input type="text" name="q" autofocus placeholder="Search or enter URL" aria-label="Search or enter URL" />
+    <button type="submit">Go</button>
+  </form>{bookmarks_section}
 
-  <div class="sec-head">Research &amp; Frontier Portals</div>
-  <div class="grid">{"".join(portal_cards)}</div>{bookmarks_section}
-
-  <div class="sec-head">Local Loopback Services (Live Status)</div>
-  <div class="grid">{"".join(service_cards)}</div>
-
-  <div class="meta-bar">
-    <span>Active session: <span class="mono">{esc_sess}</span> | <a href="http://gem.local/session" style="color:#93c5fd">gem://session</a> | <a href="http://gem.local/os" style="color:#93c5fd">gem://os</a> | <a href="http://gem.local/merkle" style="color:#93c5fd">gem://merkle</a></span>
-    <span>Toolbar: <b>Capture -&gt; Session</b> | <b>Taint Scan</b> (hidden DOM prompt-injection check) | <b>Audit Claims</b> | <b>Send -&gt; Repeater</b></span>
-  </div>
+  <details class="more">
+    <summary>Local Services &amp; Portals</summary>
+    <div class="sec-head">Local Services</div>
+    <div class="grid">{"".join(service_cards)}</div>
+    <div class="sec-head">Research Portals</div>
+    <div class="grid">{"".join(portal_cards)}</div>
+    <div class="meta-links">
+      <span>Session: <span class="mono">{esc_sess}</span></span>
+      <a href="http://gem.local/session">gem://session</a>
+      <a href="http://gem.local/os">gem://os</a>
+      <a href="http://gem.local/merkle">gem://merkle</a>
+    </div>
+  </details>
 </div>
 </body>
 </html>"""
@@ -799,30 +807,30 @@ def open_gem_browser(
     b_rel = Gtk.Button(label="\u21bb")
     b_rel.set_tooltip_text("Reload / Stop (Ctrl+R)")
     b_home = Gtk.Button(label="\u2302")
-    b_home.set_tooltip_text("Browser Home (live local services + portals)")
+    b_home.set_tooltip_text("Home")
 
     url_entry = Gtk.Entry()
-    url_entry.set_placeholder_text("URL, gem://session|os|merkle, or '!wf <url1> <url2>' for parallel Wavefront...")
+    url_entry.set_placeholder_text("Search or enter URL")
 
     trust_pill = Gtk.Label(label="GEM OS")
     trust_pill.get_style_context().add_class("gem-trust-pill")
     trust_pill.get_style_context().add_class("gem-trust-loopback")
 
     b_go = Gtk.Button(label="Go")
-    b_go.set_tooltip_text("Navigate to URL, gem:// surface, or '!wf' parallel Wavefront")
+    b_go.set_tooltip_text("Navigate to URL")
 
     b_new_tab = Gtk.Button(label="+")
-    b_new_tab.set_tooltip_text("Open new tab (Ctrl+T)")
+    b_new_tab.set_tooltip_text("New tab (Ctrl+T)")
 
-    b_blue = Gtk.ToggleButton(label="BLUE")
-    b_blue.set_active(True)
+    b_blue = Gtk.ToggleButton(label="Inspector (Blue)")
+    b_blue.set_active(False)
     b_blue.get_style_context().add_class("gem-tri-blue")
-    b_blue.set_tooltip_text("Toggle BLUE Plane: Compiled World Model, Claims, Affordances & Merkle Diff (Ctrl+Shift+B)")
+    b_blue.set_tooltip_text("Toggle Inspector sidebar (Ctrl+Shift+B)")
 
-    b_pink = Gtk.ToggleButton(label="PINK")
+    b_pink = Gtk.ToggleButton(label="Diagnostics (Pink)")
     b_pink.set_active(False)
     b_pink.get_style_context().add_class("gem-tri-pink")
-    b_pink.set_tooltip_text("Toggle PINK Plane: Wire Payloads, Hidden-DOM Taint, Zoe Optics & Live $GEM_SESSION (Ctrl+Shift+P)")
+    b_pink.set_tooltip_text("Toggle Diagnostics sidebar (Ctrl+Shift+P)")
 
     b_wf = Gtk.Button(label="Wavefront")
     b_wf.get_style_context().add_class("gem-btn-accent")
@@ -830,6 +838,8 @@ def open_gem_browser(
 
     subbar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=5)
     subbar.get_style_context().add_class("gem-browser-subbar")
+    subbar.set_no_show_all(True)
+    subbar.set_visible(False)
 
     b_lens = Gtk.Button(label="Lens: GEM OS")
     b_lens.set_tooltip_text("Adaptive entity lens for active tab (click to compile/wavefront)")
@@ -867,11 +877,13 @@ def open_gem_browser(
     b_replay_macro.set_tooltip_text("Replay the latest SHA-384 sealed audit macro with drift verification")
 
     status_lbl = Gtk.Label(
-        label=f"Browser ready ({profile_mode}, 0-cookie Read Plane + isolated Black viewport).",
+        label=f"Browser ready ({profile_mode}).",
         xalign=0,
     )
     status_lbl.set_ellipsize(3)  # Pango.EllipsizeMode.END
     status_lbl.get_style_context().add_class("gem-browser-status")
+    status_lbl.set_no_show_all(True)
+    status_lbl.set_visible(False)
 
     notebook = Gtk.Notebook()
     notebook.set_scrollable(True)
@@ -1161,10 +1173,6 @@ def open_gem_browser(
             snippet = json.dumps(wp.get("data"), ensure_ascii=True)[:260]
             pink_lines.append(f"  * {wp.get('source')}: {snippet}")
         wire_buf.set_text("\n".join(pink_lines))
-
-        # Auto-pulse PINK pane on active prompt-injection detection
-        if taint.get("risk") in ("WARN", "CRIT") and not b_pink.get_active():
-            b_pink.set_active(True)
 
     def _sync_chrome() -> None:
         tab = _active_tab()
@@ -2424,24 +2432,69 @@ def open_gem_browser(
     zoe_q_entry.connect("activate", _ask_zoe_pink)
     claims_tree.connect("row-activated", _on_claim_activated)
 
+    # Quiet single overflow menu: keeps Browser toolbar strictly minimal for AI & human navigation
+    b_menu = Gtk.MenuButton(label="\u22ee")
+    b_menu.set_tooltip_text("Browser tools & settings")
+    menu_pop = Gtk.Popover()
+    menu_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+    menu_box.set_border_width(8)
+
+    b_dev_bar = Gtk.CheckButton(label="Show Developer Bar")
+    b_dev_bar.set_active(False)
+
+    def _on_dev_bar_toggled(btn: Any) -> None:
+        show = bool(btn.get_active())
+        subbar.set_no_show_all(not show)
+        status_lbl.set_no_show_all(not show)
+        if show:
+            subbar.show_all()
+            status_lbl.show()
+        else:
+            subbar.hide()
+            status_lbl.hide()
+
+    b_dev_bar.connect("toggled", _on_dev_bar_toggled)
+
+    menu_new_ephem = Gtk.Button(label="New Ephemeral Window (0 Cookies)")
+    menu_new_ephem.connect("clicked", lambda *_: (menu_pop.popdown(), _open_throwaway_window()))
+    menu_taint = Gtk.Button(label="Scan Page (Taint)")
+    menu_taint.connect("clicked", lambda *_: (menu_pop.popdown(), _run_dom_action("taint")))
+    menu_cap = Gtk.Button(label="Capture Page to Session")
+    menu_cap.connect("clicked", lambda *_: (menu_pop.popdown(), _run_dom_action("capture")))
+    for mb in (menu_new_ephem, menu_taint, menu_cap):
+        if mb.get_child() is not None and hasattr(mb.get_child(), "set_xalign"):
+            mb.get_child().set_xalign(0.0)
+
+    menu_box.pack_start(b_handoff, False, False, 0)
+    menu_box.pack_start(b_blue, False, False, 0)
+    menu_box.pack_start(b_pink, False, False, 0)
+    menu_box.pack_start(b_dev_bar, False, False, 0)
+    menu_box.pack_start(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL), False, False, 2)
+    menu_box.pack_start(menu_new_ephem, False, False, 0)
+    menu_box.pack_start(menu_taint, False, False, 0)
+    menu_box.pack_start(menu_cap, False, False, 0)
+    menu_box.show_all()
+    menu_pop.add(menu_box)
+    b_menu.set_popover(menu_pop)
+
+    # Primary navigation bar: 7 clean controls only (zero visual clutter)
     for w, exp in (
         (b_back, False),
         (b_fwd, False),
         (b_rel, False),
         (b_home, False),
-        (trust_pill, False),
         (url_entry, True),
-        (b_go, False),
         (b_new_tab, False),
-        (b_jumps, False),
-        (b_blue, False),
-        (b_pink, False),
-        (b_wf, False),
-        (b_handoff, False),
+        (b_menu, False),
     ):
         bar.pack_start(w, exp, exp, 0)
 
+    # Advanced developer bar (hidden by default; opt-in via Menu -> Show Developer Bar)
     for w, exp in (
+        (trust_pill, False),
+        (b_go, False),
+        (b_jumps, False),
+        (b_wf, False),
         (b_petal, False),
         (b_roundtable, False),
         (b_gw_wire, False),
@@ -3399,6 +3452,11 @@ def open_gem_browser(
     win.connect("destroy", _on_win_destroy)
 
     win.url_entry = url_entry  # type: ignore[attr-defined]
+    win.nav_bar = bar  # type: ignore[attr-defined]
+    win.subbar = subbar  # type: ignore[attr-defined]
+    win.status_bar = status_lbl  # type: ignore[attr-defined]
+    win.menu_button = b_menu  # type: ignore[attr-defined]
+    win.dev_bar_toggle = b_dev_bar  # type: ignore[attr-defined]
     win.notebook = notebook  # type: ignore[attr-defined]
     win.control_server = ctl_server  # type: ignore[attr-defined]
     win.handoff_button = b_handoff  # type: ignore[attr-defined]
@@ -3426,6 +3484,8 @@ def open_gem_browser(
             f"Browser ready ({profile_mode}) | Tri-Plane Blue/Black/Pink | Agent {'ON' if agent_handoff else 'PAUSED'} @ {ctl_server.base_url}"
         )
     win.show_all()
+    subbar.hide()
+    status_lbl.hide()
     if b_blue.get_active():
         blue_panel.show_all()
     else:

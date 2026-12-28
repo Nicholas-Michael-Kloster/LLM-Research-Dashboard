@@ -352,6 +352,8 @@ class TestBurpFunctionalEngines(unittest.TestCase):
         home_html = build_gem_home_html("sess-test<1>", svcs, gateway_running=False)
         self.assertIn("<h1>Browser</h1>", home_html)
         self.assertIn("<title>Browser</title>", home_html)
+        self.assertIn("<details class=\"more\">", home_html)
+        self.assertNotIn("style=", home_html)
         self.assertNotIn("GEM Isolated Browser", home_html)
         self.assertIn("sess-test&lt;1&gt;", home_html)
         self.assertIn("http://gem.local/start-gateway", home_html)
@@ -559,11 +561,16 @@ class TestBurpEnginesGtkIntegration(unittest.TestCase):
             self.assertFalse(win.gateway.intercept_queue.enabled)
             self.assertFalse(win.bp_intercept_drawer["widget"].get_visible())
 
-            # Open Browser opens directly to gem://home titled "Browser", supports multi-tab & reuse
+            # Open Browser opens directly to gem://home titled "Browser" with minimal 7-control bar & zero clutter
             bw = win.open_browser_window()
             if bw is not None:
                 try:
                     self.assertEqual(bw.get_title(), "Browser")
+                    self.assertEqual(len(bw.nav_bar.get_children()), 7)
+                    self.assertFalse(bw.subbar.get_visible())
+                    self.assertFalse(bw.status_bar.get_visible())
+                    self.assertFalse(bw.blue_panel.get_visible())
+                    self.assertFalse(bw.pink_panel.get_visible())
                     self.assertEqual(bw.url_entry.get_text(), GEM_HOME_URI)
                     self.assertEqual(bw.notebook.get_n_pages(), 1)
                     bw.open_tab(GEM_HOME_URI)

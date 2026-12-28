@@ -424,7 +424,13 @@ class TestWebCompiler(unittest.TestCase):
                 try:
                     self.assertTrue(hasattr(win, "blue_panel"))
                     self.assertTrue(hasattr(win, "pink_panel"))
-                    self.assertTrue(win.blue_toggle.get_active())
+                    # Clean AI-navigable defaults: zero sidebars/developer clutter visible on launch
+                    self.assertFalse(win.blue_toggle.get_active())
+                    self.assertFalse(win.blue_panel.get_visible())
+                    self.assertFalse(win.pink_panel.get_visible())
+                    self.assertFalse(win.subbar.get_visible())
+                    self.assertFalse(win.status_bar.get_visible())
+                    self.assertEqual(len(win.nav_bar.get_children()), 7)
 
                     results: dict[str, dict] = {}
 
