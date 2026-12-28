@@ -364,7 +364,7 @@ def test_gtk_blank_canvas_desktop_add_to_canvas_pin_to_bar_and_dedicated_full_pa
         assert win.toggle_pin_shell_app("live", persist=True) is True
         assert [b.get_label() for b in win.gem_blue_wing.get_children()] == ["Live"]
 
-        # 8. Single-label icon discipline: zero double-explanation subtitle labels on Canvas, Show Apps, or Spatial Home
+        # 8. Single-label, zero-tooltip icon discipline: zero icon "abouts" (no subtitles, no hover tooltips)
         def _collect_labels(widget) -> list[str]:
             out: list[str] = []
             if isinstance(widget, Gtk.Label):
@@ -385,9 +385,7 @@ def test_gtk_blank_canvas_desktop_add_to_canvas_pin_to_bar_and_dedicated_full_pa
             spec = GEM_APP_BY_ID[aid]
             labels = _collect_labels(tile)
             assert labels == [spec.label], f"Canvas icon {aid} should render 1 label, got {labels}"
-            tip = tile.get_tooltip_text() or ""
-            assert spec.description in tip
-            assert f"{spec.label} ({spec.label})" not in tip
+            assert not (tile.get_tooltip_text() or ""), f"Canvas icon {aid} should have zero hover tooltip"
 
         win.toggle_show_apps(True)
         assert win.is_show_apps_open() is True
@@ -396,9 +394,7 @@ def test_gtk_blank_canvas_desktop_add_to_canvas_pin_to_bar_and_dedicated_full_pa
             spec = GEM_APP_BY_ID[aid]
             labels = _collect_labels(tile)
             assert labels == [spec.label], f"Show Apps tile {aid} should render 1 label, got {labels}"
-            tip = tile.get_tooltip_text() or ""
-            assert spec.description in tip
-            assert f"{spec.label} ({spec.label})" not in tip
+            assert not (tile.get_tooltip_text() or ""), f"Show Apps tile {aid} should have zero hover tooltip"
         win.toggle_show_apps(False)
 
         win.reset_dock_pins(persist=True)
@@ -410,6 +406,9 @@ def test_gtk_blank_canvas_desktop_add_to_canvas_pin_to_bar_and_dedicated_full_pa
             spec = GEM_APP_BY_ID[aid]
             labels = _collect_labels(row_btn)
             assert labels == [spec.label], f"Spatial Home row {aid} should render 1 label, got {labels}"
+            assert not (row_btn.get_tooltip_text() or ""), f"Spatial Home row {aid} should have zero hover tooltip"
+        for did, dock_btn in win.gem_canvas_view._dock_widgets.items():
+            assert not (dock_btn.get_tooltip_text() or ""), f"Quick Dock icon {did} should have zero hover tooltip"
     finally:
         win.destroy()
         pump(until=lambda: False, timeout=0.05)

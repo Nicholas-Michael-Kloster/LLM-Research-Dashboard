@@ -767,10 +767,10 @@ class CausticWindow(Gtk.ApplicationWindow):
         GLib.idle_add(self.refresh_model_rack)
 
     # ------------------------------------------------------------------ header
-    def _style_toolbar_wing_btn(self, btn: Gtk.Button, accent: str, tip: str) -> None:
+    def _style_toolbar_wing_btn(self, btn: Gtk.Button, accent: str, tip: str = "") -> None:
         btn.set_relief(Gtk.ReliefStyle.NONE)
         btn.set_can_focus(False)
-        btn.set_tooltip_text(tip)
+        _ = tip
         sc = btn.get_style_context()
         sc.add_class("gem-hdr-wing-btn")
         if accent == "blue":

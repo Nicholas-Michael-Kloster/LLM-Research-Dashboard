@@ -3058,7 +3058,6 @@ class GemTrackingView:
             btn.set_relief(Gtk.ReliefStyle.NONE)
             btn.set_can_focus(False)
             btn.get_style_context().add_class("gem-trk-ubuntu-tile")
-            btn.set_tooltip_text(f"{spec.label} ({spec.role}): {spec.description}")
 
             vb = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=5)
             vb.set_halign(Gtk.Align.CENTER)
@@ -3072,19 +3071,12 @@ class GemTrackingView:
             lbl.set_max_width_chars(16)
             lbl.get_style_context().add_class("gem-trk-ubuntu-name")
 
-            sub = Gtk.Label(label=spec.role)
-            sub.set_ellipsize(Pango.EllipsizeMode.END)
-            sub.set_max_width_chars(18)
-            sub.get_style_context().add_class("gem-trk-ubuntu-sub")
-
             vb.pack_start(ico, False, False, 0)
             vb.pack_start(lbl, False, False, 0)
-            vb.pack_start(sub, False, False, 0)
             btn.add(vb)
             btn.connect("clicked", lambda _b, aid=spec.id: self.select_instrument(aid))
             self._ubuntu_grid.attach(btn, spec.col, spec.row, 1, 1)
             self._ubuntu_tile_btns[spec.id] = btn
-            self._ubuntu_tile_subs[spec.id] = sub
 
     def _filter_ubuntu_grid(self) -> None:
         q = (self.home_search_entry.get_text() or "").strip().lower()
@@ -3213,7 +3205,6 @@ class GemTrackingView:
             btn = Gtk.Button()
             btn.set_relief(Gtk.ReliefStyle.NONE)
             btn.set_can_focus(False)
-            btn.set_tooltip_text(spec.description)
             sc = btn.get_style_context()
             sc.add_class("gem-trk-tile-pop")
             is_act = (spec.id == self._active_app)

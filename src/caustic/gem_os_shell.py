@@ -1611,7 +1611,6 @@ class GemCanvasView:
                 btn.set_relief(Gtk.ReliefStyle.NONE)
                 btn.set_can_focus(False)
                 btn.get_style_context().add_class("gem-os-home-row-btn")
-                btn.set_tooltip_text(f"{spec.label} ({zone.title}): {spec.description}")
                 self._set_a11y(btn, f"gem-home:{spec.id}", f"{spec.label} ({zone.title}): {role}")
 
                 row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
@@ -1663,7 +1662,6 @@ class GemCanvasView:
             btn.set_relief(Gtk.ReliefStyle.NONE)
             btn.set_can_focus(False)
             btn.get_style_context().add_class("gem-os-dock-btn")
-            btn.set_tooltip_text(tip_head)
             self._set_a11y(btn, f"gem-dock:{spec.id}", f"Dock: {tip_head}")
 
             inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
@@ -1691,7 +1689,6 @@ class GemCanvasView:
         all_btn.set_relief(Gtk.ReliefStyle.NONE)
         all_btn.set_can_focus(False)
         all_btn.get_style_context().add_class("gem-os-dock-btn")
-        all_btn.set_tooltip_text("All Applications & Workspaces (Ctrl+K)")
         self._set_a11y(all_btn, "gem-dock:all_apps", "Open All Applications and Workspaces Overview (Ctrl+K)")
         all_inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         all_inner.set_halign(Gtk.Align.CENTER)
@@ -1848,7 +1845,6 @@ class GemCanvasView:
             btn.set_relief(Gtk.ReliefStyle.NONE)
             btn.set_can_focus(False)
             btn.get_style_context().add_class("gem-os-app-tile")
-            btn.set_tooltip_text(f"{tip_head}: {spec.description}\n(Click to open · Right-click for options)")
             self._set_a11y(btn, f"gem-app:{spec.id}", f"{spec.label} ({app_spatial_zone(spec.id)}): {role}")
 
             inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
@@ -2369,13 +2365,6 @@ class GemShowAppsOverlay:
                 False,
                 0,
             )
-        box.pack_start(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL), False, False, 2)
-        box.pack_start(
-            _make_popover_menu_btn("App Details", _act(lambda: self._show_tool_details(widget, spec))),
-            False,
-            False,
-            0,
-        )
         box.show_all()
         pop.add(box)
         pop.popup()
@@ -2451,7 +2440,6 @@ class GemShowAppsOverlay:
         btn.set_relief(Gtk.ReliefStyle.NONE)
         btn.set_can_focus(False)
         btn.get_style_context().add_class("gem-os-app-tile")
-        btn.set_tooltip_text(f"{tip_head}: {spec.description}\n(Right-click to Add to Canvas, Pin to Bar, or change App Look)")
         try:
             acc = btn.get_accessible()
             if acc is not None:
@@ -2959,7 +2947,6 @@ class GemSettingsView:
             gb = Gtk.Button()
             gb.set_relief(Gtk.ReliefStyle.NONE)
             gb.set_can_focus(False)
-            gb.set_tooltip_text(gspec.description)
             gb.get_style_context().add_class("gem-os-look-card")
             vb = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
             vb.set_halign(Gtk.Align.CENTER)
