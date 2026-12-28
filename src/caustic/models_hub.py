@@ -115,6 +115,50 @@ def discover_model_catalog(overrides: dict[str, Any] | None = None, *, offline: 
         for p in sorted(mdir.rglob("*.gguf")):
             gb = round(p.stat().st_size / 1e9, 2)
             rows.append({"spec": f"gguf/{p.name}", "name": p.name, "family": infer_model_family(p.name), "source": "Local GGUF", "installed": True, "approx_gb": gb, "ram_fit": ram_fit_status(gb, avail), "architecture": "unknown", "path": str(p)})
+
+    # Verified signed GEM Pro Special-Edition Model Packs (unlocked strictly with valid Pro `.lic`)
+    from .licensing import load_active_license
+    from .pro_model_pack import list_installed_pro_packs
+
+    lic_state = load_active_license()
+    if lic_state.get("valid") and "pro_model_packs" in set(lic_state.get("features") or []):
+        _pro_display_names = {
+            "gem_template_auditor_qwen25_05b_f16.gguf": "GEM-Template-Auditor (Pro F16 LoRA)",
+            "gem_redteam_attacker_qwen25_05b_f16.gguf": "GEM-RedTeam-Attacker (Pro F16 LoRA)",
+            "bicameral_os_qwen25_05b_f16.gguf": "Bicameral-OS Command (Pro F16 LoRA)",
+        }
+        installed_packs = list_installed_pro_packs()
+        for pk in installed_packs.get("packs") or []:
+            pack_id = str(pk.get("pack_id") or "pro-pack")
+            pack_ver = str(pk.get("version") or "")
+            install_dir = Path(str(pk.get("install_dir") or ""))
+            base_lic = str(pk.get("base_license") or "Apache-2.0")
+            for m_entry in pk.get("models") or []:
+                fname = str(m_entry.get("filename") or "")
+                arcname = str(m_entry.get("arcname") or f"models/{fname}")
+                if not fname:
+                    continue
+                spec = f"propack/{pack_id}/{fname}"
+                if spec in seen:
+                    continue
+                model_path = (install_dir / arcname).resolve()
+                size_bytes = int(m_entry.get("bytes") or (model_path.stat().st_size if model_path.is_file() else 0))
+                gb = round(size_bytes / 1e9, 3)
+                rows.append({
+                    "spec": spec,
+                    "name": _pro_display_names.get(fname, f"{fname} (Pro Pack)"),
+                    "family": "nuclide-pro",
+                    "source": "GEM Pro Packs",
+                    "installed": model_path.is_file(),
+                    "approx_gb": gb,
+                    "ram_fit": "FITS",
+                    "architecture": "f16_lora_signed",
+                    "license": f"Nuclide Pro ({base_lic} base)",
+                    "pack_id": pack_id,
+                    "pack_version": pack_ver,
+                    "path": str(model_path),
+                })
+                seen.add(spec)
     if not offline:
         env = auto_detect_environment(overrides)
         for t in env.get("available_targets") or env.get("targets") or []:

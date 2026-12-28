@@ -22,7 +22,7 @@ from zoe_mode.engine import CONSTITUTIONAL_INVARIANTS
 LICENSE_SCHEMA: Final[str] = "nuclide-license/v1"
 DEFAULT_KEY_ID: Final[str] = "nuclide-ed25519-v1"
 EX_LICENSE_REQUIRED: Final[int] = 3
-DEFAULT_STORE_URL: Final[str] = "https://nuclide-checkout-worker.nicholas-256.workers.dev/"
+DEFAULT_STORE_URL: Final[str] = "https://buy.nuclide-research.com/"
 ACCEPTED_PRODUCTS: Final[frozenset[str]] = frozenset(
     {"gem", "nuclide-gem", "llm-research-dashboard", "nuclide-workbench"}
 )

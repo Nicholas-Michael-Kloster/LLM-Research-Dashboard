@@ -419,3 +419,52 @@ def test_client_audit_pack_pdf_sarif_and_sha384(tmp_path: Path) -> None:
     assert "Commercial Security & Evals" in (parser.epilog or "")
     parsed_vet = parser.parse_args(["vet", "--gguf", "sample.gguf", "--json"])
     assert parsed_vet.candidate_gguf == "sample.gguf"
+
+
+def test_store_url_and_model_rack_pro_pack_gating(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verify branded buy.nuclide-research.com URL and Model Rack Pro Packs license gating."""
+    from caustic.licensing import DEFAULT_STORE_URL
+    from caustic.models_hub import discover_model_catalog
+    from caustic.pro_model_pack import build_signed_pro_pack, install_pro_pack
+
+    assert DEFAULT_STORE_URL == "https://buy.nuclide-research.com/"
+
+    priv_file, lic_file, pub_b64 = _make_ephemeral_pro_license(tmp_path)
+    missing_lic = tmp_path / "missing.lic"
+    packs_root = tmp_path / "installed_pro_packs"
+
+    lora_aud = tmp_path / "gem_template_auditor_qwen25_05b_f16.gguf"
+    lora_aud.write_bytes(b"GGUF\x03\x00\x00\x00AUDITOR_LORA_TEST")
+    lora_rt = tmp_path / "gem_redteam_attacker_qwen25_05b_f16.gguf"
+    lora_rt.write_bytes(b"GGUF\x03\x00\x00\x00REDTEAM_LORA_TEST")
+    pack_file = tmp_path / "gem-pro-security-2027.01.gempack"
+    build_signed_pro_pack(
+        out_pack=pack_file,
+        pack_id="gem-pro-security-suite",
+        version="2027.01",
+        title="GEM Pro Security Suite",
+        description="Test signed security pack.",
+        model_files=[lora_aud, lora_rt],
+        private_key_path=priv_file,
+    )
+    inst = install_pro_pack(pack_file, dest_root=packs_root, license_path=lic_file, public_key_b64=pub_b64)
+    assert inst["installed"] is True
+
+    monkeypatch.setenv("GEM_PRO_PACKS_DIR", str(packs_root))
+    monkeypatch.setenv("GEM_LICENSE_PUBKEY_B64", pub_b64)
+
+    # 1. Unlicensed Community installation MUST NOT surface unlocked GEM Pro Packs in Model Rack
+    monkeypatch.setenv("GEM_LICENSE_PATH", str(missing_lic))
+    rows_comm = discover_model_catalog(offline=True)
+    pro_comm = [r for r in rows_comm if r["source"] == "GEM Pro Packs"]
+    assert pro_comm == []
+
+    # 2. Valid Pro `.lic` unlocks installed signed `.gempack` models in Model Rack
+    monkeypatch.setenv("GEM_LICENSE_PATH", str(lic_file))
+    rows_pro = discover_model_catalog(offline=True)
+    pro_rows = [r for r in rows_pro if r["source"] == "GEM Pro Packs"]
+    assert len(pro_rows) == 2
+    names = {r["name"] for r in pro_rows}
+    assert "GEM-Template-Auditor (Pro F16 LoRA)" in names
+    assert "GEM-RedTeam-Attacker (Pro F16 LoRA)" in names
+    assert all(r["architecture"] == "f16_lora_signed" and r["installed"] is True for r in pro_rows)

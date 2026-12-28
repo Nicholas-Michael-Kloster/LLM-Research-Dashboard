@@ -331,6 +331,7 @@ def list_installed_pro_packs(
                     "target_base_model": data.get("target_base_model"),
                     "base_license": data.get("base_license"),
                     "model_count": len(data.get("models") or []),
+                    "models": list(data.get("models") or []),
                     "install_dir": str(mf.parent.resolve()),
                 })
             except Exception:

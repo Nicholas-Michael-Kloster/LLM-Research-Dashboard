@@ -74,6 +74,16 @@ from .models_hub import (  # noqa: E402
     download_ollama_model,
     search_huggingface_models,
 )
+from .licensing import (  # noqa: E402
+    DEFAULT_STORE_URL,
+    LicenseEntitlementError,
+    install_license_file,
+    load_active_license,
+)
+from .pro_model_pack import (  # noqa: E402
+    install_pro_pack,
+    list_installed_pro_packs,
+)
 from .optics_canvas import (  # noqa: E402
     CausticOpticsCanvas,
     FlipRadarCanvas,
@@ -392,6 +402,8 @@ def _event_pill_metrics(ev: dict[str, Any], side: str) -> tuple[float, str, str]
 def _model_badge_info(name: str, family: str, source: str) -> tuple[str, str]:
     """Return (2-char monogram, css_badge_class) for GNOME Software-style Model Cards."""
     low = f"{name} {family} {source}".lower()
+    if "gem pro" in low or "nuclide-pro" in low or "propack" in low:
+        return "PR", "ubuntu-badge-pink"
     if "gemma" in low or "gemini" in low:
         return "GM", "ubuntu-badge-blue"
     if "qwen" in low or "deepseek" in low:
@@ -5812,7 +5824,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         b_hf.connect("clicked", lambda *_: self.search_hf())
         row2.pack_start(b_hf, False, False, 0)
         self.rack_source = Gtk.ComboBoxText()
-        for s in ("All", "Zoe Local", "Custom", "Local Ollama", "Cloud API", "Curated", "Hugging Face", "Offline Replay", "Local GGUF"):
+        for s in ("All", "GEM Pro Packs", "Zoe Local", "Custom", "Local Ollama", "Cloud API", "Curated", "Hugging Face", "Offline Replay", "Local GGUF"):
             self.rack_source.append_text(s)
         self.rack_source.set_active(0)
         self.rack_source.connect("changed", lambda *_: self._on_rack_filter_changed())
@@ -5825,6 +5837,33 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.rack_view_btn.connect("toggled", self._on_rack_view_toggled)
         row2.pack_start(self.rack_view_btn, False, False, 0)
         p2.pack_start(hscroll(row2), False, False, 0)
+
+        # Compact GEM Pro Packs commercial status strip (offline Ed25519 .lic & signed .gempack loader)
+        self.pro_pack_strip = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.pro_pack_strip.get_style_context().add_class("ubuntu-app-card")
+        self.pro_pack_strip.set_margin_start(4)
+        self.pro_pack_strip.set_margin_end(4)
+        self.pro_pack_badge = Gtk.Label(label="COMMUNITY", xalign=0.5)
+        self.pro_pack_badge.get_style_context().add_class("ubuntu-role-pill")
+        self.pro_pack_strip.pack_start(self.pro_pack_badge, False, False, 0)
+        self.pro_pack_status = Gtk.Label(label="Checking offline Ed25519 license...", xalign=0)
+        self.pro_pack_status.get_style_context().add_class("ubuntu-pref-sub")
+        self.pro_pack_status.set_ellipsize(Pango.EllipsizeMode.END)
+        self.pro_pack_strip.pack_start(self.pro_pack_status, True, True, 0)
+        self.pro_pack_install_btn = Gtk.Button(label="Install .gempack")
+        self.pro_pack_install_btn.set_tooltip_text("Verify Ed25519 signature and install a signed GEM Pro Model Pack offline")
+        self.pro_pack_install_btn.connect("clicked", lambda *_: self._on_install_pro_pack_clicked())
+        self.pro_pack_strip.pack_end(self.pro_pack_install_btn, False, False, 0)
+        self.pro_pack_lic_btn = Gtk.Button(label="Load .lic")
+        self.pro_pack_lic_btn.set_tooltip_text("Register a Founder-signed offline Ed25519 .lic license file")
+        self.pro_pack_lic_btn.connect("clicked", lambda *_: self._on_load_license_clicked())
+        self.pro_pack_strip.pack_end(self.pro_pack_lic_btn, False, False, 0)
+        self.pro_pack_upgrade_btn = Gtk.Button(label="Get GEM Pro")
+        self.pro_pack_upgrade_btn.set_tooltip_text(f"Open {DEFAULT_STORE_URL} for GEM Pro licenses and signed security model packs")
+        self.pro_pack_upgrade_btn.connect("clicked", lambda *_: self._on_open_pro_store_clicked())
+        self.pro_pack_strip.pack_end(self.pro_pack_upgrade_btn, False, False, 0)
+        p2.pack_start(self.pro_pack_strip, False, False, 0)
+        self._refresh_pro_packs_strip()
 
         # Backing store (spec, name, family, ram_fit, status, source, approx_gb)
         self.rack_store = Gtk.ListStore(str, str, str, str, str, str, str)
@@ -7145,8 +7184,118 @@ class CausticWindow(Gtk.ApplicationWindow):
             if not role:
                 role.append("installed" if r.get("installed") else "not installed")
             self.rack_store.append([r["spec"], r["name"], r.get("family", ""), r.get("ram_fit", ""), ", ".join(role), r.get("source", ""), str(r.get("approx_gb", ""))])
+        self._refresh_pro_packs_strip()
         self._rebuild_rack_cards()
         return False
+
+    def _refresh_pro_packs_strip(
+        self,
+        *,
+        license_path: str | Path | None = None,
+        packs_dir: str | Path | None = None,
+    ) -> dict[str, Any]:
+        """Refresh Model Rack Pro Packs banner strictly from local offline Ed25519 state."""
+        lic = load_active_license(license_path=license_path)
+        packs_info = list_installed_pro_packs(dest_root=packs_dir)
+        unlocked = bool(lic.get("valid")) and ("pro_model_packs" in set(lic.get("features") or []))
+        pack_count = int(packs_info.get("count") or 0)
+        model_count = sum(int(p.get("model_count") or 0) for p in (packs_info.get("packs") or []))
+        tier_label = str(lic.get("tier") or "community").upper()
+        customer = str(lic.get("customer") or "").strip()
+
+        if unlocked:
+            badge_text = f"GEM {tier_label}"
+            who = f" ({_short(customer, 24)})" if customer else ""
+            if pack_count > 0:
+                status_text = f"Offline Ed25519 Verified{who} | {pack_count} Signed Pack(s), {model_count} Model(s)"
+            else:
+                status_text = f"Offline Ed25519 Verified{who} | Ready to install signed .gempack models"
+        else:
+            badge_text = "COMMUNITY"
+            status_text = "Special-Edition Pro Security Models locked (offline Ed25519 .lic required)"
+
+        if hasattr(self, "pro_pack_badge"):
+            self.pro_pack_badge.set_text(badge_text)
+            sc = self.pro_pack_badge.get_style_context()
+            for cls in ("burp-verdict-ok", "burp-verdict-info", "burp-verdict-danger"):
+                sc.remove_class(cls)
+            sc.add_class("burp-verdict-ok" if unlocked else "burp-verdict-info")
+        if hasattr(self, "pro_pack_status"):
+            self.pro_pack_status.set_text(status_text)
+        if hasattr(self, "pro_pack_install_btn"):
+            self.pro_pack_install_btn.set_sensitive(unlocked)
+            self.pro_pack_install_btn.set_visible(unlocked)
+        if hasattr(self, "pro_pack_upgrade_btn"):
+            self.pro_pack_upgrade_btn.set_visible(not unlocked)
+        return {
+            "unlocked": unlocked,
+            "tier": tier_label.lower(),
+            "badge_text": badge_text,
+            "status_text": status_text,
+            "pack_count": pack_count,
+            "model_count": model_count,
+        }
+
+    def _on_load_license_clicked(self) -> None:
+        dlg = Gtk.FileChooserDialog(
+            title="Select Offline Ed25519 License (.lic)",
+            parent=self,
+            action=Gtk.FileChooserAction.OPEN,
+        )
+        dlg.add_buttons(Gtk.STOCK_CANCEL, Gtk.ResponseType.CANCEL, "Install .lic", Gtk.ResponseType.OK)
+        flt = Gtk.FileFilter()
+        flt.set_name("Nuclide License (*.lic)")
+        flt.add_pattern("*.lic")
+        dlg.add_filter(flt)
+        chosen: str | None = None
+        if dlg.run() == Gtk.ResponseType.OK:
+            chosen = dlg.get_filename()
+        dlg.destroy()
+        if not chosen:
+            return
+        res = install_license_file(chosen)
+        if res.get("installed"):
+            self._set_progress(1.0, f"License verified ({str(res.get('tier') or 'pro').upper()}). Refreshing Model Rack...")
+            self.refresh_model_rack()
+        else:
+            self._set_progress(0.0, f"License rejected: {res.get('reason', 'invalid')}")
+
+    def _on_install_pro_pack_clicked(self) -> None:
+        dlg = Gtk.FileChooserDialog(
+            title="Select Signed GEM Pro Model Pack (.gempack)",
+            parent=self,
+            action=Gtk.FileChooserAction.OPEN,
+        )
+        dlg.add_buttons(Gtk.STOCK_CANCEL, Gtk.ResponseType.CANCEL, "Verify & Install", Gtk.ResponseType.OK)
+        flt = Gtk.FileFilter()
+        flt.set_name("GEM Pro Model Pack (*.gempack)")
+        flt.add_pattern("*.gempack")
+        dlg.add_filter(flt)
+        chosen: str | None = None
+        if dlg.run() == Gtk.ResponseType.OK:
+            chosen = dlg.get_filename()
+        dlg.destroy()
+        if not chosen:
+            return
+        try:
+            res = install_pro_pack(chosen)
+        except LicenseEntitlementError as exc:
+            self._set_progress(0.0, f"Pro license required: {exc.payload.get('store_url', DEFAULT_STORE_URL)}")
+            return
+        if res.get("installed"):
+            self._set_progress(1.0, f"Installed Pro Pack {res.get('pack_id')} ({len(res.get('models') or [])} models)")
+            self.refresh_model_rack()
+        else:
+            self._set_progress(0.0, f"Pro Pack rejected: {res.get('reason', 'invalid')}")
+
+    def _on_open_pro_store_clicked(self) -> None:
+        url = os.environ.get("GEM_STORE_URL", "").strip() or DEFAULT_STORE_URL
+        try:
+            Gtk.show_uri_on_window(self, url, Gdk.CURRENT_TIME)
+        except Exception:
+            import webbrowser
+
+            webbrowser.open(url)
 
     def _rack_selected(self) -> list[str] | None:
         model, it = self.rack_tree.get_selection().get_selected()
