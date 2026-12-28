@@ -2528,7 +2528,7 @@ class GemSettingsView:
         )
         keys.set_line_wrap(True)
         keys.get_style_context().add_class("gem-os-settings-sub")
-        ver = Gtk.Label(label="Nuclide Research · GEM OS Shell (GTK3 + Cairo)", xalign=1)
+        ver = Gtk.Label(label="Nuclide Research ||| · GEM OS Shell (GTK3 + Cairo)", xalign=1)
         ver.get_style_context().add_class("gem-os-settings-sub")
         return self._wrap_page(
             "About GEM",

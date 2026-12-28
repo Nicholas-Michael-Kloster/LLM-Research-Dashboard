@@ -1,6 +1,6 @@
-# LLM Research Dashboard (GEM)
+# LLM Research Dashboard (GEM) · Nuclide Research |||
 
-**~0.97 AUROC error prediction from output distributions and cross-family disagreement alone.**
+**~0.97 AUROC error prediction from output distributions and cross-family disagreement alone.** Official portal: [**www.nuclide-research.com**](https://www.nuclide-research.com/) (`Nuclide Research |||`).
 
 **GEM (Graphics Environment Manager)** is an open-source local inference workbench, Bicameral synchronous OS kernel, and CLI (`v2.7.0`) that pairs a Burp-style 50/50 Master-Detail workbench, zero-drop dual-monitor pop-out `[|||] GEM CLI`, Live Brave Browser Pilot (`:8781`), Tri-Plane GEM Web Engine (`web-compile` / `web-workspace` / `web-copilot`), hosted `agy.real` stream telemetry (`gem-dashboard agy`), Baobab Sunburst & right-click AI Explain, sanctioned Agent-Guided Live Tour (`gem-dashboard tour` / `UI_TOUR` IPC), live proxy intercept (`:8790`), Repeater, and real-time streaming NVIDIA `garak` Fuzzer with output-distribution uncertainty (`A_tau`, `Phi_4`), zero-lineage cross-family disagreement (`VPIN`), quantization-cliff & Pareto safety-utility auditing (`gem-dashboard ptq-audit`), and a zero-heap Core-3 C99 Halbwachs control kernel (`11` C99 modules, `78` CLI commands, `26` GTK3 pages, `gem-dashboard os-llm --quickstart`), verifying every event in an immutable concrete-path SHA-384 ledger while enforcing `measurement != evidence != belief update != action` and a synchronous `pre` delay on feedback. Raw target weights and hidden activations remain non-identifiable through an API (Theorem 1, `gamma_ID = 0`).
 

@@ -40,7 +40,8 @@ CANONRY_SYSTEM_PROMPT = (
 
 # Ground-truth verified Nuclide / GEM / OMR / Hugging Face facts (plain human English first).
 NUCLIDE_GROUND_TRUTH_FACT_SHEET: Dict[str, Any] = {
-    "brand": "GEM by Nuclide Research",
+    "brand": "GEM by Nuclide Research |||",
+    "brand_wordmark": "Nuclide Research |||",
     "website": "https://www.nuclide-research.com/",
     "version": "2.7.0",
     "motto": "Inspect · Operate · Secure",
@@ -359,12 +360,13 @@ def build_canonry_brief(
     goal: str,
     facts: Sequence[str],
     note: str = "",
-    business: str = "GEM by Nuclide Research, a hardware-isolated AI operating system and native desktop workstation that runs locally on consumer Intel laptops.",
+    business: str = "GEM by Nuclide Research |||, a hardware-isolated AI operating system and native desktop workstation that runs locally on consumer Intel laptops.",
 ) -> str:
     """Format a structured brief matching Canonry/marketing-voice-9b's trained prompt contract."""
     fact_lines = "\n".join(f"- {str(f).strip()}" for f in facts if str(f).strip())
     default_note = (
-        "Write in bold, clear, concrete human English with earned conviction. "
+        "Write in bold, clear, concrete human English with earned conviction using the canonical wordmark "
+        "'Nuclide Research |||' when referencing the brand or signing social posts. "
         "Zero em dashes, zero hype adjectives, zero unexplained internal codenames, "
         "zero currency dollar signs, and zero timid apologetic framing like 'just a regular chip'."
     )
