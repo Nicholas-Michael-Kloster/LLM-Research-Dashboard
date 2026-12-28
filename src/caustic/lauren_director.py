@@ -1,10 +1,12 @@
 """Lauren: Nuclide Research's Lead Marketing, Website & Graphic Design Director.
 
-Combines specialist Hugging Face models (Web Designer + 3D/Visual Graphic Coder +
-Marketing CMO + Scientific/Vision Reasoning) through GEM Operational Metacognition
-analytics (A_tau, Phi_4, Shannon entropy, cross-teacher calibration, deterministic
-0-token Web-Director + Rule-of-3&5 + CMO + Swellmark gates) into ONE continuously
-evolving multimodal brain (`lauren:latest`).
+Built via Isotope Fusion (Calibration-Guided Evolutionary Merging, CGEM):
+combines same-backbone specialist Hugging Face isotopes (Web Designer +
+3D/Visual Graphic Coder + Marketing CMO + Scientific/Vision Reasoning) through
+GEM Operational Metacognition distributional geometry (A_tau, Phi_4, Shannon
+entropy, cross-teacher calibration, deterministic 0-token Web-Director +
+Rule-of-3&5 + CMO + Swellmark gates) into ONE continuously evolving multimodal
+brain (`lauren:latest`).
 
 Voice & Identity:
   - Creative, scientific, funny when puncturing bloated AI theater, dead-serious when
@@ -37,6 +39,11 @@ from .cmo_strategist import (
     NUCLIDE_GROUND_TRUTH_FACT_SHEET,
     audit_marketing_copy,
     load_nuclide_fact_sheet,
+)
+
+from .lauren_brain_merger import (
+    ISOTOPE_FUSION_NAME,
+    ISOTOPE_FUSION_TECHNICAL_NAME,
 )
 
 LAUREN_CONTRACT = "gem-lauren-director/v1.0"
@@ -1071,6 +1078,8 @@ def evolve_lauren_brain(
     if dry_run:
         return {
             "contract": LAUREN_CONTRACT,
+            "process_name": ISOTOPE_FUSION_NAME,
+            "technical_name": ISOTOPE_FUSION_TECHNICAL_NAME,
             "dry_run": True,
             "current_generation": cur_gen,
             "candidate_generation": next_gen,
@@ -1130,6 +1139,8 @@ def evolve_lauren_brain(
 
     out = {
         "contract": LAUREN_CONTRACT,
+        "process_name": ISOTOPE_FUSION_NAME,
+        "technical_name": ISOTOPE_FUSION_TECHNICAL_NAME,
         "promoted": promoted,
         "current_generation": cur_gen,
         "new_generation": next_gen if promoted else cur_gen,
@@ -1170,6 +1181,8 @@ def get_lauren_status(
     mmproj = r / "teachers" / "mmproj-Qwen3.5-4B-BF16.gguf"
     return {
         "contract": LAUREN_CONTRACT,
+        "process_name": ISOTOPE_FUSION_NAME,
+        "technical_name": ISOTOPE_FUSION_TECHNICAL_NAME,
         "name": "Lauren",
         "role": "Lead Marketing Director & Principal Website/Graphic Design Director (Nuclide Research)",
         "generation": get_lauren_generation(history_path),

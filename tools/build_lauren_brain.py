@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""End-to-End Pipeline: Build Lauren (Nuclide Research Lead Marketing & Website Design Director).
+"""Isotope Fusion Pipeline: Build Lauren (Nuclide Research Lead Marketing & Website Design Director).
 
-Executes the complete 5-stage GEM-analytics-driven monomodel build:
+Executes the complete 5-stage Isotope Fusion (Calibration-Guided Evolutionary
+Merging, CGEM) monomodel build:
   1. Supply-Chain Vet (Sister Mono): scans every downloaded HF teacher GGUF via
      `scan_gguf_supply_chain()` and verifies byte-for-byte upstream chat-template parity
      against official `Qwen3.5-4B` before loading into Ollama.
@@ -44,6 +45,8 @@ from caustic.ccpm_kernel import canonical_sha384, constitutional_metadata  # noq
 from caustic.ccpm_math import mcnemar_exact_p  # noqa: E402
 from caustic.gguf_patch import file_sha384, parse_gguf_header  # noqa: E402
 from caustic.lauren_brain_merger import (  # noqa: E402
+    ISOTOPE_FUSION_NAME,
+    ISOTOPE_FUSION_TECHNICAL_NAME,
     inspect_gguf_merge_compatibility,
     merge_gguf_brains,
     quantize_gguf_with_llama_cpp,
@@ -472,6 +475,8 @@ def main(argv: List[str] | None = None) -> int:
 
     build_report: Dict[str, Any] = {
         "contract": LAUREN_CONTRACT,
+        "process_name": ISOTOPE_FUSION_NAME,
+        "technical_name": ISOTOPE_FUSION_TECHNICAL_NAME,
         "generation": gen_n,
         "timestamp_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "wall_s": round(time.perf_counter() - t_start, 2),

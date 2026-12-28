@@ -10,6 +10,8 @@ import numpy as np
 
 from caustic.gguf_patch import _align_up, parse_gguf_header
 from caustic.lauren_brain_merger import (
+    ISOTOPE_FUSION_NAME,
+    ISOTOPE_FUSION_TECHNICAL_NAME,
     dequant_q8_0_array,
     inspect_gguf_merge_compatibility,
     merge_gguf_brains,
@@ -24,6 +26,7 @@ from caustic.lauren_director import (
     compute_gem_merge_weights,
     compute_gem_token_optics,
     evolve_lauren_brain,
+    get_lauren_status,
     lauren_ask,
     run_lauren_teacher_duel,
 )
@@ -124,6 +127,8 @@ def test_streaming_gguf_slerp_merge_roundtrip(tmp_path: Path) -> None:
     assert compat["shared_tensors"] == 2
 
     rep = merge_gguf_brains(pa, pb, pm, t_b=0.4, method="slerp")
+    assert rep["process_name"] == ISOTOPE_FUSION_NAME == "Isotope Fusion"
+    assert rep["technical_name"] == ISOTOPE_FUSION_TECHNICAL_NAME == "Calibration-Guided Evolutionary Merging (CGEM)"
     assert rep["merged_tensors"] == 2
     assert rep["nan_count"] == 0
     assert rep["inf_count"] == 0
@@ -257,6 +262,16 @@ def test_lauren_ledger_ask_retry_duel_and_dry_evolve(tmp_path: Path) -> None:
         history_path=tmp_path / "history.json",
         dry_run=True,
     )
+    assert ev["process_name"] == "Isotope Fusion"
+    assert ev["technical_name"] == "Calibration-Guided Evolutionary Merging (CGEM)"
     assert ev["dry_run"] is True
     assert ev["candidate_generation"] == 2
     assert ev["ledger_entries"] == 3
+
+    st = get_lauren_status(
+        root=tmp_path,
+        ledger_path=tmp_path / "ledger.jsonl",
+        history_path=tmp_path / "history.json",
+    )
+    assert st["process_name"] == "Isotope Fusion"
+    assert st["technical_name"] == "Calibration-Guided Evolutionary Merging (CGEM)"

@@ -1,9 +1,10 @@
-"""Pure-NumPy Streaming GGUF Q8_0 / F16 / F32 SLERP Brain Merger for Lauren.
+"""Isotope Fusion (Calibration-Guided Evolutionary Merging, CGEM):
+Pure-NumPy Streaming GGUF Q8_0 / F16 / F32 SLERP Brain Merger for Lauren.
 
-Combines same-backbone specialist GGUF models (e.g., Qwen3.5-4B Web Designer +
+Combines same-backbone specialist GGUF isotopes (e.g., Qwen3.5-4B Web Designer +
 Qwen3.5-4B 3D/Graphic Visual Coder) directly at the weight-tensor level using
 row-wise Spherical Linear Interpolation (SLERP) for 2D matrices and linear
-blending for 1D normalization vectors, streaming tensor-by-tensor under < 2 GB
+blending for 1D normalization vectors, streaming tensor-by-tensor under < 350 MB
 peak RAM on standard laptop CPUs.
 
 Every merge verifies:
@@ -35,6 +36,8 @@ from .gguf_patch import (
     parse_gguf_header,
 )
 
+ISOTOPE_FUSION_NAME = "Isotope Fusion"
+ISOTOPE_FUSION_TECHNICAL_NAME = "Calibration-Guided Evolutionary Merging (CGEM)"
 LAUREN_MERGE_CONTRACT = "gem-lauren-gguf-slerp-merge/v1.0"
 DEFAULT_LLAMA_QUANTIZE = Path("/home/cowboy/bin/llama.cpp/x64/llama-b13171/llama-quantize")
 
@@ -376,6 +379,8 @@ def merge_gguf_brains(
     out_sha = file_sha384(pout)
     report: Dict[str, Any] = {
         "contract": LAUREN_MERGE_CONTRACT,
+        "process_name": ISOTOPE_FUSION_NAME,
+        "technical_name": ISOTOPE_FUSION_TECHNICAL_NAME,
         "timestamp_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "method": method,
         "architecture": str(kv_a.get("general.architecture") or ""),

@@ -2881,7 +2881,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     lrn = sub.add_parser(
         "lauren",
-        help="Lauren: Nuclide Lead Marketing, Website & Graphic Design Director (multimodal evolving monomodel).",
+        help="Lauren: Nuclide Lead Marketing, Website & Graphic Design Director (Isotope Fusion multimodal monomodel).",
     )
     lrn.add_argument(
         "lauren_action",
@@ -4070,7 +4070,7 @@ def cmd_lauren(args: argparse.Namespace) -> int:
         print(json.dumps(result, indent=2))
     elif action == "status":
         print(
-            f"[lauren] gen=v{result['generation']} tags={result['ollama_tags']} "
+            f"[lauren] process='{result['process_name']}' gen=v{result['generation']} tags={result['ollama_tags']} "
             f"vision={result['vision_mmproj_ready']} ledger={result['evolution_ledger_entries']} "
             f"ggufs={len(result['brain_ggufs'])}"
         )
