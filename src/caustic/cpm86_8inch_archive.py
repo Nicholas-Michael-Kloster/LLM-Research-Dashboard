@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import pathlib
 import struct
 from typing import Any, Mapping
@@ -27,8 +28,11 @@ from .ccpm20_xios import parse_genccpm_in
 
 ARCHIVE_CONTRACT = "gem-cpm86-8inch-archive/v1.0"
 
-DEFAULT_CCPM20_8INCH_DIR = pathlib.Path(
-    "/media/cowboy/research/GEM/DigitalResearch/Concurrent_CPM-86_2.0_8inch_SSSD"
+_GEM_ARCHIVE_BASE = os.environ.get("GEM_ARCHIVE_ROOT", "").strip()
+DEFAULT_CCPM20_8INCH_DIR = (
+    pathlib.Path(_GEM_ARCHIVE_BASE).expanduser() / "DigitalResearch" / "Concurrent_CPM-86_2.0_8inch_SSSD"
+    if _GEM_ARCHIVE_BASE
+    else pathlib.Path.home() / ".local" / "share" / "gem-bicameral-os" / "archives" / "Concurrent_CPM-86_2.0_8inch_SSSD"
 )
 
 # Canonical IBM 3740 8-inch SSSD CP/M logical-to-physical skew-6 table (sectors 1..26)

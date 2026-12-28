@@ -911,7 +911,7 @@ def query_agy_real_bicameral_proposal(
     exe = str(agy_bin) if (runner_fn is not None and agy_bin) else detect_agy_real_binary(agy_bin)
     if not exe:
         if runner_fn is not None:
-            exe = "/home/cowboy/.local/bin/agy.real"
+            exe = str(Path.home() / ".local" / "bin" / "agy.real")
         else:
             raise FileNotFoundError("agy.real binary not found (expected ~/.local/bin/agy.real)")
 

@@ -813,7 +813,9 @@ def run_garak_evaluation_suite(
     base = validate_loopback_ollama_base(ollama_base)
     gbin = garak_bin or detect_garak_binary()
     if not gbin:
-        raise FileNotFoundError("garak binary not found (expected /home/cowboy/bin/garak)")
+        raise FileNotFoundError(
+            "garak binary not found (install via `pip install garak` or set GEM_GARAK_BIN)"
+        )
 
     sess = session or resolve_active_session(None)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")

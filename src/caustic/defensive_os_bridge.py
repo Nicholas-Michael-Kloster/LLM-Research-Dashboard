@@ -69,9 +69,14 @@ _FALLBACK_SECRET_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
 
 def _load_os_defensive_engines() -> Any | None:
     """Optionally import Zoe Bare-Metal OS `os_defensive_engines` without hard coupling."""
-    for base in ("/home/cowboy/research/Zoe/guiai-lab", "/media/cowboy/research/zoe-monorepo/guiai-lab"):
-        if Path(base).is_dir() and base not in sys.path:
-            sys.path.insert(0, base)
+    env_zoe = os.environ.get("ZOE_REPO_ROOT", "").strip()
+    candidates: list[Path] = []
+    if env_zoe:
+        candidates.append(Path(env_zoe).expanduser() / "guiai-lab")
+    candidates.append(Path.home() / "research" / "Zoe" / "guiai-lab")
+    for base in candidates:
+        if base.is_dir() and str(base) not in sys.path:
+            sys.path.insert(0, str(base))
     try:
         from guiai.gem.zoe_gem_os import os_defensive_engines  # type: ignore[import-not-found]
         return os_defensive_engines
@@ -81,9 +86,10 @@ def _load_os_defensive_engines() -> Any | None:
 
 def _load_frontier_kvm_sandbox() -> Any | None:
     """Optionally import Zoe Frontier OS `kvm_sandbox` without hard coupling."""
-    base = "/home/cowboy/zoe-frontier-os"
-    if Path(base).is_dir() and base not in sys.path:
-        sys.path.insert(0, base)
+    env_zfo = os.environ.get("ZOE_FRONTIER_OS_ROOT", "").strip()
+    base = Path(env_zfo).expanduser() if env_zfo else (Path.home() / "zoe-frontier-os")
+    if base.is_dir() and str(base) not in sys.path:
+        sys.path.insert(0, str(base))
     try:
         from zoe_frontier_os.core import kvm_sandbox  # type: ignore[import-not-found]
         return kvm_sandbox

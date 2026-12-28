@@ -24,7 +24,10 @@ import struct
 from pathlib import Path
 from typing import Any, Mapping
 
-import numpy as np
+try:
+    import numpy as np
+except ImportError:  # pragma: no cover - pure-stdlib fallback for GGUF header parsing
+    np = None  # type: ignore[assignment]
 
 from zoe_mode.engine import CONSTITUTIONAL_INVARIANTS, canonical_sha384
 

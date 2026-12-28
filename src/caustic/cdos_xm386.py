@@ -26,6 +26,7 @@ from __future__ import annotations
 import ctypes
 from dataclasses import dataclass, field
 from enum import IntEnum
+import os
 import pathlib
 import random
 import shutil
@@ -1110,9 +1111,18 @@ def verify_cdos386_c99_lockstep(*, ops: int = 1000, seed: int = 20261227) -> dic
 
 # ---------------- Live Core-0 Intel VT-x KVM Proof (Concurrent DOS 386) ----------------
 
+_GEM_ARCHIVE_BASE = (
+    pathlib.Path(os.environ.get("GEM_ARCHIVE_ROOT", "").strip()).expanduser()
+    if os.environ.get("GEM_ARCHIVE_ROOT", "").strip()
+    else pathlib.Path.home() / ".local" / "share" / "gem-bicameral-os" / "archives"
+)
+
 CDOS386_DEFAULT_IMAGES: dict[str, str] = {
-    "cdos386_20": "/media/cowboy/research/GEM/DigitalResearch/Concurrent_DOS/5inch/Concurrent_DOS_386_2.0/C38620_1.IMD",
-    "cdos386_30": "/media/cowboy/research/GEM/DigitalResearch/Concurrent_DOS/3inch/Concurrent_DOS_386_3.0.zip::Concurrent_DOS_386_3.0/C38630_1.IMD",
+    "cdos386_20": str(_GEM_ARCHIVE_BASE / "DigitalResearch/Concurrent_DOS/5inch/Concurrent_DOS_386_2.0/C38620_1.IMD"),
+    "cdos386_30": (
+        str(_GEM_ARCHIVE_BASE / "DigitalResearch/Concurrent_DOS/3inch/Concurrent_DOS_386_3.0.zip")
+        + "::Concurrent_DOS_386_3.0/C38630_1.IMD"
+    ),
 }
 
 
@@ -1128,7 +1138,7 @@ def run_cdos386_kvm_boot_proof(
     """Run an ephemeral Core-0 Intel VT-x KVM boot proof of Concurrent DOS 386 with SHA-384 receipt.
 
     Boots on 4 MiB RAM (`2x2 MiB` hugepages) using `-snapshot` on an ephemeral `/tmp` copy
-    so `/media/cowboy/research/GEM/` remains strictly read-only. Verifies 80386 protected mode
+    so the source archive remains strictly read-only. Verifies 80386 protected mode
     (`CR0.PE == 1`) and hardware paging (`CR0.PG == 1`, e.g. `CR0=0x80000011`) alongside the
     live Row-25 Concurrent status line (`RUNMENU` / `Prn=0`).
     """

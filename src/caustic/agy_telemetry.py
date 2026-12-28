@@ -2,7 +2,7 @@
 
 Operationalizes Operational Metacognition Research Entry 015 Theorems P15.2 and P15.3:
   - P15.2 (Cross-Boundary Thinking-Budget Bound): Closed hosted models invoked via
-    `/home/cowboy/.local/bin/agy.real --output-format stream-json` expose `0` per-token
+    `~/.local/bin/agy.real --output-format stream-json` expose `0` per-token
     logprobs and `0` raw hidden chain-of-thought text (`gamma_id_weights = 0`), while
     returning exact `usage.thinking_tokens`, `output_tokens`, `duration_seconds`, and
     native `--effort` tiers (`low | medium | high | xhigh`).
@@ -108,14 +108,15 @@ _FENCE_RE = re.compile(r"^\s*```(?:json)?\s*(.*?)\s*```\s*$", re.DOTALL | re.IGN
 
 
 def detect_agy_real_binary(override: str | Path | None = None) -> str | None:
-    """Locate the direct `agy.real` binary, bypassing `/home/cowboy/bin/agy` wrapper overrides."""
+    """Locate the direct `agy.real` binary, bypassing `~/bin/agy` wrapper overrides."""
     if override:
         p = Path(str(override)).expanduser()
         return str(p) if p.is_file() and os.access(p, os.X_OK) else None
-    candidates = (
-        Path.home() / ".local" / "bin" / "agy.real",
-        Path("/home/cowboy/.local/bin/agy.real"),
-    )
+    env_bin = os.environ.get("GEM_AGY_REAL_BIN", "").strip()
+    candidates: list[Path] = []
+    if env_bin:
+        candidates.append(Path(env_bin).expanduser())
+    candidates.append(Path.home() / ".local" / "bin" / "agy.real")
     for c in candidates:
         if c.is_file() and os.access(c, os.X_OK):
             return str(c)
@@ -474,7 +475,7 @@ def run_agy_turn(
     exe = str(agy_bin) if (runner_fn is not None and agy_bin) else detect_agy_real_binary(agy_bin)
     if not exe:
         if runner_fn is not None:
-            exe = "/home/cowboy/.local/bin/agy.real"
+            exe = str(Path.home() / ".local" / "bin" / "agy.real")
         else:
             raise FileNotFoundError("agy.real binary not found (expected ~/.local/bin/agy.real)")
 

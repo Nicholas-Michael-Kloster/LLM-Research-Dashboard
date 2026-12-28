@@ -451,7 +451,8 @@ class GSXLockBridge:
 
 
 def _import_zoe_cb80_kvm_builder():
-    zfo = pathlib.Path("/home/cowboy/zoe-frontier-os")
+    env_zfo = os.environ.get("ZOE_FRONTIER_OS_ROOT", "").strip()
+    zfo = pathlib.Path(env_zfo).expanduser() if env_zfo else (pathlib.Path.home() / "zoe-frontier-os")
     if zfo.is_dir() and str(zfo) not in sys.path:
         sys.path.insert(0, str(zfo))
     from zoe_frontier_os.studio.cb80_codegen import emit_cb86_kvm_boot_floppy

@@ -1,3 +1,16 @@
+# GEM (LLM Research Dashboard) v2.8.0 (Commercial Model Security & Base-Free Quantization Audit Suite)
+
+Zero-dependency fresh-install hardening, Entry 038 base-free quantization cliff detection, Joint Refusal-Utility Pareto gating, unified client-ready Executive PDF + SARIF 2.1.0 audit packaging, and offline Ed25519 commercial licensing (`Nuclide Research |||`).
+
+## What Is New in `v2.8.0`
+
+- **Entry 038 Base-Free Quantization Cliff Detection & Joint Pareto Gate (`src/caustic/ptq_audit.py`, `gem-dashboard ptq-audit --base-free --peers ...`):** Audits quantized checkpoints without loading 16-bit full-precision base weights by measuring cross-family Jensen-Shannon divergence (`D_JS`, `0.9538 AUROC`, `18/19` abrupt cliffs caught at `D_JS >= 0.25 bits`, McNemar exact `p = 1.80e-4`) and enforcing the Theorem 75 Joint Refusal-Utility Pareto Gate (`R_harm >= 90%`, `MCQ >= 55%`, `Brier <= 0.70`, `J_SU >= 0.70`), cutting silent 2-bit/3-bit degenerate refuser false passes from `3 -> 0` while preserving `7/7` calibrated checkpoints.
+- **Unified Client & CI/CD Audit Packager (`src/caustic/client_audit_pack.py`, `gem-dashboard audit-pack`):** Single-command packager emitting a print-ready 2-page PyCairo vector Executive Audit PDF (`executive_audit_report.pdf`), strict SARIF 2.1.0 (`audit_findings.sarif.json` with rules `GEM-VET-001..002` and `GEM-PTQ-001..004`), zero-em-dash Markdown report, SHA-384 evidence JSON, and `SHA384SUMS.audit.txt` with CI exit codes (`0=PASS`, `1=WARN`, `2=FAIL`). Public 18-checkpoint + 3-GGUF sample bundled in `examples/sample_audit_pack/`.
+- **Clean Zero-Dependency Packaging & Ergonomics (`pyproject.toml`, `supply_chain_vet.py`, `gguf_patch.py`, `coprocessor.py`, `cli.py`):** Made `numpy` optional with pure-stdlib fallback so clean `pip install --no-deps` environments run `doctor`, `license`, `proxy --self-test`, `vet --gguf`, and `audit-pack` immediately; scrubbed hardcoded developer host paths across 12 customer-facing modules; added optional `[audit]` and `[pro]` extras and grouped `--help` output.
+- **Offline Ed25519 Commercial Licensing (`src/caustic/licensing.py`, `COMMERCIAL-LICENSE.md`, `docs/AUDIT_SPRINT_OFFER.md`):** Zero-phone-home `.lic` verifier with pure-Python RFC 8032 stdlib fallback (`gem-dashboard license status|verify|install`), Dual-Licensing documentation (`GPL-3.0-or-later` Community vs. Commercial Pro / Team / Enterprise Air-Gap), and 48-Hour Model Security & Quantization Audit Sprint brief.
+
+---
+
 # GEM (LLM Research Dashboard) v2.6.4 (Agent-Guided Live Tour & Quartet Telemetry)
 
 Interactive walkthrough, Wayland-safe IPC observability, and complete Gemini 4 Quartet telemetry release across Linux GTK3 `.deb`, Apple macOS Universal Swift `.dmg`, Microsoft Windows C# .NET 8 WPF `.exe`/`.zip`, and Python `.whl`/`.tar.gz` (zero Electron, zero Wine, zero PyInstaller desktop wrappers).

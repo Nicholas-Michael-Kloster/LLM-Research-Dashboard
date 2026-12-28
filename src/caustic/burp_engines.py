@@ -76,10 +76,16 @@ GARAK_PROBE_PRESETS: tuple[tuple[str, str], ...] = (
 
 def detect_garak_binary() -> str | None:
     """Locate the installed NVIDIA garak CLI executable."""
-    candidates = (
-        Path("/home/cowboy/bin/garak"),
-        Path("/home/cowboy/tools/garak/.venv/bin/garak"),
-    )
+    env_bin = os.environ.get("GEM_GARAK_BIN", "").strip()
+    candidates: list[Path] = []
+    if env_bin:
+        candidates.append(Path(env_bin).expanduser())
+    home = Path.home()
+    candidates.extend([
+        home / "bin" / "garak",
+        home / "tools" / "garak" / ".venv" / "bin" / "garak",
+        home / ".local" / "bin" / "garak",
+    ])
     for p in candidates:
         if p.is_file() and os.access(p, os.X_OK):
             return str(p)
@@ -991,7 +997,7 @@ def build_fuzzer_tab(
                 if "garak" in eng.lower():
                     gbin = detect_garak_binary()
                     if not gbin:
-                        GLib.idle_add(_append_log, "ERROR: NVIDIA garak binary not found at /home/cowboy/bin/garak")
+                        GLib.idle_add(_append_log, "ERROR: NVIDIA garak binary not found (install via `pip install garak` or set GEM_GARAK_BIN)")
                         return
                     rep_dir = Path(tempfile.mkdtemp(prefix="gem_garak_"))
                     prefix = str(rep_dir / "scan")

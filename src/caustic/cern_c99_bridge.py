@@ -55,10 +55,11 @@ _SHA256_KAT_VECTORS: tuple[tuple[bytes, str], ...] = (
 def locate_cern_c99_dir() -> pathlib.Path:
     """Locate `native/c99` containing `dri_cern_primitives.c`."""
     here = pathlib.Path(__file__).resolve()
-    candidates = [
-        here.parents[2] / "native" / "c99",
-        pathlib.Path("/home/cowboy/research/Zoe/edge_core/c"),
-    ]
+    env_zoe = os.environ.get("ZOE_REPO_ROOT", "").strip()
+    candidates = [here.parents[2] / "native" / "c99"]
+    if env_zoe:
+        candidates.append(pathlib.Path(env_zoe).expanduser() / "edge_core" / "c")
+    candidates.append(pathlib.Path.home() / "research" / "Zoe" / "edge_core" / "c")
     for cand in candidates:
         if (cand / "dri_cern_primitives.c").is_file() and (cand / "dri_kernel_abi.h").is_file():
             return cand

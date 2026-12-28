@@ -741,7 +741,13 @@ def run_code_witness_check(
 # ---------------------------------------------------------------------------
 
 def _pick_proof_python() -> str:
-    candidates = [sys.executable, "/home/cowboy/security-tools/bin/python3", shutil.which("python3") or ""]
+    env_py = os.environ.get("GEM_PYTHON_BIN", "").strip()
+    candidates = [
+        sys.executable,
+        env_py,
+        str(Path.home() / "security-tools" / "bin" / "python3"),
+        shutil.which("python3") or "",
+    ]
     seen: set[str] = set()
     for cand in candidates:
         if not cand or cand in seen or not Path(cand).exists():

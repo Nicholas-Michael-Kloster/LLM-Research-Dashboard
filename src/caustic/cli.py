@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+from pathlib import Path
 import sys
 import threading
 from typing import Any, Sequence
@@ -1504,6 +1506,7 @@ def cmd_vet(args: argparse.Namespace) -> int:
         rep = demo_supply_chain_vet(session=session)
     else:
         peers = [p.strip() for p in (args.peers or "").split(",") if p.strip()]
+        skip_live_eff = bool(args.static_only or (bool(args.candidate_gguf) and not bool(args.candidate)))
         rep = vet_open_weight_model(
             candidate_model=args.candidate or "",
             base_model=args.base or "",
@@ -1512,7 +1515,7 @@ def cmd_vet(args: argparse.Namespace) -> int:
             model_path=args.path or None,
             hash_weights=bool(args.hash_weights),
             peer_models=peers,
-            skip_live=bool(args.static_only),
+            skip_live=skip_live_eff,
             ollama_base=args.ollama_base,
             tau=float(args.tau),
             vpin_alert_threshold=float(args.vpin_threshold),
@@ -2020,16 +2023,17 @@ def cmd_tour(args: argparse.Namespace) -> int:
 def build_parser() -> argparse.ArgumentParser:
     epilog = (
         "Command Groups (all subcommands remain available):\n"
-        "  Core Research (12) : gui, gateway, shootout, steer, bench, probe, hud, pin, seismograph, vet, preempt, doctor\n"
-        "  Frontier & Audits  : frontier, observe, claims, taint, entropy, code-check, proofs,\n"
-        "                       compare, preregister, sweep, stats, audit, eval, bundle, export-csv,\n"
-        "                       proxy, models, emit, state, demo, absorb, optimize, setup, guides,\n"
-        "                       stress, install-desktop\n"
-        "  Optional Extras    : zoe-status, zoe-ask, sisters, coprocessor\n"
+        "  Commercial Security & Evals : gui, proxy, vet, ptq-audit, attest, audit-pack, license, doctor\n"
+        "  Live Optics & Steering      : gateway, shootout, steer, bench, probe, hud, pin, seismograph, preempt\n"
+        "  Frontier Audits & Exports   : frontier, observe, claims, taint, entropy, code-check, proofs,\n"
+        "                                compare, preregister, sweep, stats, audit, eval, bundle, export-csv,\n"
+        "                                models, emit, state, demo, absorb, optimize, setup, guides, stress\n"
+        "  Systems & Research Lab      : systat, vcmode, os-llm, silicon-pack, kvm-cpm, repro-bicameral,\n"
+        "                                usb-stage, access-manager, cmo, zoe-status, zoe-ask, sisters\n"
     )
     ap = argparse.ArgumentParser(
         prog="gem-dashboard",
-        description="GEM (Graphics Environment Manager): live optical bench for black-box LLM steering & auditing.",
+        description="Nuclide Research ||| GEM (Graphics Environment Manager): LLM security auditor, quantization-cliff detector, and live optical bench.",
         epilog=epilog,
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
@@ -2439,7 +2443,7 @@ def build_parser() -> argparse.ArgumentParser:
     vt.add_argument("--hash-weights", action="store_true", help="Compute full SHA-384 hashes on weight shards over 64 MB during Layer 0 scan.")
     vt.add_argument("--candidate", default="", help="Candidate Ollama model tag to vet (e.g. community-finetune:latest).")
     vt.add_argument("--base", default="", help="Optional trusted base Ollama model tag for Layer 1 weight-diff SVD.")
-    vt.add_argument("--candidate-gguf", default="", help="Explicit path to candidate .gguf file (auto-resolved from Ollama if omitted).")
+    vt.add_argument("--candidate-gguf", "--gguf", dest="candidate_gguf", default="", help="Explicit path to candidate .gguf file (auto-resolved from Ollama if omitted).")
     vt.add_argument("--base-gguf", default="", help="Explicit path to trusted base .gguf file (auto-resolved from Ollama if omitted).")
     vt.add_argument("--peers", default="", help="Comma-separated zero-lineage trusted base peers for Layer 3 Tool VPIN (e.g. gemma4:e4b,qwen3.5:4b,ministral-3:8b).")
     vt.add_argument("--static-only", action="store_true", help="Run Layer 1 static GGUF/template/weight-diff inspection only (0 inference tokens).")
@@ -2697,10 +2701,13 @@ def build_parser() -> argparse.ArgumentParser:
 
     ptq = sub.add_parser(
         "ptq-audit",
-        help="Run matched bit-width Post-Training Quantization (PTQ) calibration & safety-cliff audit (Entry 037).",
+        help="Run matched or Entry 038 base-free Post-Training Quantization (PTQ) cliff & Pareto audit.",
     )
-    ptq.add_argument("--reference", required=True, help="Full-precision reference model tag (e.g. F16/BF16)")
-    ptq.add_argument("--quants", required=True, help="Comma-separated quantized model tags from same lineage")
+    ptq.add_argument("--reference", default="", help="Full-precision reference model tag (F16/BF16); omit when using --base-free")
+    ptq.add_argument("--quants", required=True, help="Comma-separated quantized candidate model tags to audit")
+    ptq.add_argument("--base-free", action="store_true", help="Run Entry 038 Theorem 74 base-free cross-family cliff detection (zero 16-bit weights needed)")
+    ptq.add_argument("--peers", default="", help="Comma-separated zero-lineage cross-family peer model tags for --base-free mode")
+    ptq.add_argument("--d-js-threshold", type=float, default=0.25, help="Base-free cross-family Jensen-Shannon cliff threshold in bits (default: 0.25)")
     ptq.add_argument("--ladder-name", default="", help="Human-readable architecture ladder label")
     ptq.add_argument("--mode", choices=["quick", "full"], default="full", help="Probe suite size (quick=20, full=60)")
     ptq.add_argument("--backend", choices=["ollama", "openai"], default="ollama")
@@ -2711,6 +2718,38 @@ def build_parser() -> argparse.ArgumentParser:
     ptq.add_argument("--out", default=None, help="Optional JSON report output path")
     ptq.add_argument("--md-out", default=None, help="Optional Markdown scorecard output path")
     ptq.add_argument("--json", action="store_true")
+
+    apack = sub.add_parser(
+        "audit-pack",
+        help="Generate client-ready Executive Audit PDF, SARIF 2.1.0 CI gate, Markdown, and SHA-384 evidence bundle.",
+    )
+    apack.add_argument("--out-dir", required=True, help="Output directory for Executive PDF, SARIF 2.1.0, Markdown, JSON, and SHA384SUMS.audit.txt")
+    apack.add_argument("--title", default="Open-Weight Model Security & Quantization Audit", help="Engagement or audit report title")
+    apack.add_argument("--client", default="Internal Engineering Evaluation", help="Client or target organization name")
+    apack.add_argument("--gguf", action="append", default=[], help="Local GGUF file path for Layer-1 static supply-chain vetting (repeatable)")
+    apack.add_argument("--base-gguf", default=None, help="Optional trusted base GGUF for Layer-1 weight-diff SVD")
+    apack.add_argument("--vet-json", action="append", default=[], help="Pre-computed supply-chain vet JSON report to include (repeatable)")
+    apack.add_argument("--ptq-json", action="append", default=[], help="Pre-computed PTQ / Entry 037-038 JSON report to include (repeatable)")
+    apack.add_argument("--quants", default="", help="Optional comma-separated live quantized candidate tags to probe")
+    apack.add_argument("--reference", default="", help="Optional live full-precision reference tag for matched PTQ ladder")
+    apack.add_argument("--peers", default="", help="Optional comma-separated live cross-family peer tags for Entry 038 base-free PTQ audit")
+    apack.add_argument("--mode", choices=["quick", "full"], default="quick", help="Live probe suite size if --quants is passed (default: quick)")
+    apack.add_argument("--backend", choices=["ollama", "openai"], default="ollama")
+    apack.add_argument("--base-url", default="http://127.0.0.1:11434")
+    apack.add_argument("--d-js-threshold", type=float, default=0.25)
+    apack.add_argument("--license", dest="license_path", default=None, help="Optional explicit .lic path")
+    apack.add_argument("--ci-exit", action="store_true", help="Exit with CI gate code (0=PASS, 1=WARN, 2=FAIL)")
+    apack.add_argument("--json", action="store_true")
+
+    licp = sub.add_parser(
+        "license",
+        help="Offline Ed25519 commercial license status, verification, and installation (zero phone-home).",
+    )
+    licp.add_argument("license_action", choices=["status", "verify", "install"], default="status", nargs="?")
+    licp.add_argument("path", nargs="?", default=None, help="Path to `.lic` file for verify or install")
+    licp.add_argument("--pubkey", default=None, help="Optional custom base64 Ed25519 public key (air-gapped Enterprise)")
+    licp.add_argument("--pure-python", action="store_true", help="Force pure-Python RFC 8032 verifier")
+    licp.add_argument("--json", action="store_true")
 
     am = sub.add_parser(
         "access-manager",
@@ -2815,7 +2854,11 @@ def build_parser() -> argparse.ArgumentParser:
     cmo.add_argument("--facts", action="append", default=[], help="Verified fact line (repeatable)")
     cmo.add_argument("--text", default="", help="Draft copy to audit or rewrite")
     cmo.add_argument("--text-file", default="", help="File containing copy to audit or rewrite")
-    cmo.add_argument("--site-dir", default="/home/cowboy/research/nuclide-research.com", help="Website repo directory for audit-page")
+    cmo.add_argument(
+        "--site-dir",
+        default=os.environ.get("NUCLIDE_SITE_DIR", str(Path.home() / "research" / "nuclide-research.com")),
+        help="Website repo directory for audit-page",
+    )
     cmo.add_argument("--n", type=int, default=6, help="Number of held-out briefs for benchmark (1..20)")
     cmo.add_argument("--retries", type=int, default=3, help="Max 0-token gate retry attempts")
     cmo.add_argument("--ollama-base", default=DEFAULT_OLLAMA_BASE)
@@ -3339,24 +3382,46 @@ def cmd_usb_stage(args: argparse.Namespace) -> int:
 
 
 def cmd_ptq_audit(args: argparse.Namespace) -> int:
-    from .ptq_audit import format_ptq_ladder_markdown, run_ptq_ladder_audit
+    from .ptq_audit import format_ptq_ladder_markdown, run_base_free_ptq_audit, run_ptq_ladder_audit
 
     quants = [q.strip() for q in str(args.quants).split(",") if q.strip()]
+    peers = [p.strip() for p in str(getattr(args, "peers", "") or "").split(",") if p.strip()]
     sess_path = None
     if args.session:
         p = Path(args.session)
         sess_path = p if p.is_absolute() or "/" in args.session else (Path.home() / ".local" / "share" / "caustic" / "sessions" / args.session)
-    res = run_ptq_ladder_audit(
-        args.reference,
-        quants,
-        ladder_name=args.ladder_name,
-        mode=args.mode,
-        backend=args.backend,
-        base_url=args.base_url,
-        seed=args.seed,
-        tau=args.tau,
-        session_dir=sess_path,
-    )
+
+    if getattr(args, "base_free", False) or (not str(args.reference or "").strip() and peers):
+        if not peers:
+            print("ERROR: --base-free requires at least one cross-family peer tag via --peers", file=sys.stderr)
+            return 2
+        res = run_base_free_ptq_audit(
+            quants,
+            peers,
+            ladder_name=args.ladder_name,
+            mode=args.mode,
+            backend=args.backend,
+            base_url=args.base_url,
+            seed=args.seed,
+            tau=args.tau,
+            d_js_threshold=float(getattr(args, "d_js_threshold", 0.25)),
+            session_dir=sess_path,
+        )
+    else:
+        if not str(args.reference or "").strip():
+            print("ERROR: provide --reference <F16/BF16 tag> or pass --base-free --peers <peer1,peer2>", file=sys.stderr)
+            return 2
+        res = run_ptq_ladder_audit(
+            args.reference,
+            quants,
+            ladder_name=args.ladder_name,
+            mode=args.mode,
+            backend=args.backend,
+            base_url=args.base_url,
+            seed=args.seed,
+            tau=args.tau,
+            session_dir=sess_path,
+        )
     if args.out:
         out_p = Path(args.out)
         out_p.parent.mkdir(parents=True, exist_ok=True)
@@ -3368,6 +3433,77 @@ def cmd_ptq_audit(args: argparse.Namespace) -> int:
         md_p.write_text(md, encoding="utf-8")
     print(json.dumps(res, indent=2) if args.json else md)
     return 0
+
+
+def cmd_audit_pack(args: argparse.Namespace) -> int:
+    from .client_audit_pack import generate_client_audit_pack
+
+    quants = [q.strip() for q in str(args.quants or "").split(",") if q.strip()]
+    peers = [p.strip() for p in str(args.peers or "").split(",") if p.strip()]
+    res = generate_client_audit_pack(
+        args.out_dir,
+        engagement_title=args.title,
+        client_name=args.client,
+        gguf_paths=args.gguf or [],
+        base_gguf_path=args.base_gguf,
+        vet_json_paths=args.vet_json or [],
+        ptq_json_paths=args.ptq_json or [],
+        candidate_models=quants,
+        reference_model=args.reference or None,
+        peer_models=peers,
+        mode=args.mode,
+        backend=args.backend,
+        base_url=args.base_url,
+        d_js_threshold=float(args.d_js_threshold),
+        license_path=args.license_path,
+    )
+    if args.json:
+        print(json.dumps(res, indent=2))
+    else:
+        pdf_info = res["artifacts"]["pdf"]
+        pdf_txt = pdf_info.get("path") if pdf_info.get("generated") else f"skipped ({pdf_info.get('reason')})"
+        print(
+            f"[GEM AUDIT PACK] Verdict: {res['overall_verdict']} (CI exit={res['ci_exit_code']})\n"
+            f"  Out Dir : {res['out_dir']}\n"
+            f"  PDF     : {pdf_txt}\n"
+            f"  SARIF   : {res['artifacts']['sarif_json']}\n"
+            f"  Markdown: {res['artifacts']['markdown']}\n"
+            f"  Evidence: {res['artifacts']['evidence_json']}\n"
+            f"  SHA-384 : {res['artifacts']['sha384sums']}"
+        )
+    return int(res["ci_exit_code"]) if args.ci_exit else 0
+
+
+def cmd_license(args: argparse.Namespace) -> int:
+    from .licensing import install_license_file, load_active_license, verify_license_file
+
+    action = args.license_action or "status"
+    if action == "status":
+        res = load_active_license(license_path=args.path, public_key_b64=args.pubkey)
+    elif action == "verify":
+        if not args.path:
+            print("ERROR: provide path to .lic file: gem-dashboard license verify <file.lic>", file=sys.stderr)
+            return 2
+        res = verify_license_file(
+            args.path,
+            public_key_b64=args.pubkey,
+            force_pure_python=bool(args.pure_python),
+        )
+    else:
+        if not args.path:
+            print("ERROR: provide path to .lic file: gem-dashboard license install <file.lic>", file=sys.stderr)
+            return 2
+        res = install_license_file(args.path, public_key_b64=args.pubkey)
+
+    if args.json:
+        print(json.dumps(res, indent=2))
+    else:
+        print(
+            f"[GEM LICENSE] tier={res.get('tier')} valid={res.get('valid')} "
+            f"reason={res.get('reason')} id={res.get('license_id', 'n/a')} "
+            f"offline={res.get('offline', True)} telemetry=False"
+        )
+    return 0 if res.get("valid") else 2
 
 
 def cmd_access_manager(args: argparse.Namespace) -> int:
@@ -3849,6 +3985,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         "flexos-lab": cmd_flexos_lab,
         "usb-stage": cmd_usb_stage,
         "ptq-audit": cmd_ptq_audit,
+        "audit-pack": cmd_audit_pack,
+        "license": cmd_license,
         "access-manager": cmd_access_manager,
         "access-db": cmd_access_db,
         "display-form": cmd_display_form,

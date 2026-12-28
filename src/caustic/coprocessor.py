@@ -30,7 +30,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
 
-import numpy as np
+try:
+    import numpy as np
+except ImportError:  # pragma: no cover - optional for pure-stdlib CLI boot
+    np = None  # type: ignore[assignment]
 
 from zoe_mode.engine import CONSTITUTIONAL_INVARIANTS, canonical_sha384
 

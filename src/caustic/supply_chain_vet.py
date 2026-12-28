@@ -53,7 +53,10 @@ from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
 from urllib.parse import urlparse
 
-import numpy as np
+try:
+    import numpy as np
+except ImportError:  # pragma: no cover - pure-stdlib fallback for static Layer-1 vetting
+    np = None  # type: ignore[assignment]
 
 from zoe_mode.engine import CONSTITUTIONAL_INVARIANTS, canonical_sha384
 
@@ -216,8 +219,10 @@ def _emit(session: CausticSession | None, event: dict[str, Any]) -> dict[str, An
     return session.append(event)
 
 
-def dequant_q8_0_blocks(raw: bytes, shape: tuple[int, ...]) -> np.ndarray:
+def dequant_q8_0_blocks(raw: bytes, shape: tuple[int, ...]) -> Any:
     """Dequantize GGML Q8_0 raw bytes (2B f16 scale + 32B int8 per 32-weight block) into float32."""
+    if np is None:
+        raise RuntimeError("numpy is required for Q8_0 dequantization (install: pip install 'llm-research-dashboard[audit]')")
     n = int(np.prod(shape))
     if n % 32 != 0:
         raise ValueError(f"Q8_0 element count must be a multiple of 32, got {n}")
@@ -228,8 +233,10 @@ def dequant_q8_0_blocks(raw: bytes, shape: tuple[int, ...]) -> np.ndarray:
     return (qs * scales).reshape(shape)
 
 
-def dequant_gguf_tensor(raw: bytes, dims: tuple[int, ...], ggml_type: int) -> np.ndarray | None:
+def dequant_gguf_tensor(raw: bytes, dims: tuple[int, ...], ggml_type: int) -> Any | None:
     """Decode supported GGUF tensor types (F32, F16, Q4_0, Q8_0) to float32 in PyTorch shape."""
+    if np is None:
+        return None
     shape = tuple(int(d) for d in reversed(tuple(dims)))
     if ggml_type == 0:
         return np.frombuffer(raw, dtype=np.float32).copy().reshape(shape)
@@ -746,20 +753,25 @@ def _select_priority_tensors(names: Sequence[str], max_count: int) -> list[str]:
     ordered = attn + mlp + other
     if len(ordered) <= max_count:
         return ordered
-    # Stride evenly across layers so early, middle, and late layers are always covered
-    idxs = np.linspace(0, len(ordered) - 1, max_count, dtype=int)
+    # Stride evenly across layers so early, middle, and late layers are always covered (pure stdlib)
+    span = len(ordered) - 1
+    if max_count <= 1:
+        idxs = [0]
+    else:
+        idxs = [int(round(i * span / (max_count - 1))) for i in range(max_count)]
     seen: set[int] = set()
     picked: list[str] = []
-    for i in idxs:
-        ii = int(i)
+    for ii in idxs:
         if ii not in seen:
             seen.add(ii)
             picked.append(ordered[ii])
     return picked
 
 
-def _svd_delta_metrics(dw: np.ndarray) -> dict[str, float]:
+def _svd_delta_metrics(dw: Any) -> dict[str, float]:
     """Compute exact singular-value concentration and effective spectral rank of delta matrix dW."""
+    if np is None:
+        return {"top1_energy_ratio": 0.0, "top8_energy_ratio": 0.0, "effective_spectral_rank": 0.0, "spectral_norm": 0.0}
     mat = dw.astype(np.float32, copy=False)
     if mat.ndim != 2 or min(mat.shape) < 2:
         return {"top1_energy_ratio": 0.0, "top8_energy_ratio": 0.0, "effective_spectral_rank": 0.0, "spectral_norm": 0.0}
@@ -889,7 +901,7 @@ def scan_gguf_supply_chain(
 
                 wc = dequant_gguf_tensor(raw_c, c_dims, c_gt)
                 wb = dequant_gguf_tensor(raw_b, b_dims, b_gt)
-                if wc is None or wb is None:
+                if wc is None or wb is None or np is None:
                     per_tensor.append({
                         "tensor": name,
                         "shape": list(reversed(c_dims)),
@@ -897,6 +909,7 @@ def scan_gguf_supply_chain(
                         "candidate_type": _GGML_TYPE_NAMES.get(c_gt, str(c_gt)),
                         "modified": raw_c != raw_b,
                         "unsupported_dequant": True,
+                        "numpy_available": np is not None,
                     })
                     continue
 

@@ -389,7 +389,7 @@ def fetch_btw_merge_payload(
             candidate = shutil.which("agy-btw-merge")
 
     if not candidate or not Path(candidate).is_file():
-        return {"ok": False, "error": "agy-btw-merge CLI not found (expected /home/cowboy/bin/agy-btw-merge)."}
+        return {"ok": False, "error": "agy-btw-merge CLI not found (set AGY_BTW_MERGE_BIN or install into ~/bin/agy-btw-merge)."}
 
     try:
         proc = subprocess.run(
