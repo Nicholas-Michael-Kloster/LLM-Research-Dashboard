@@ -737,3 +737,103 @@ def load_quick_launch_bookmarks(
         "source_name": str(data.get("source_name") or "")[:40],
         "items": out,
     }
+
+
+def _write_quick_launch_atomic(path: Path, payload: Mapping[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(dict(payload), indent=2, ensure_ascii=True) + "\n", encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def save_quick_launch_bookmark(
+    url: str,
+    name: str = "",
+    *,
+    quick_launch_path: Path | str | None = None,
+    source: str = "Saved",
+    max_items: int = 48,
+) -> dict[str, Any]:
+    """Save or update a single non-secret http(s) bookmark in GEM Browser's quick-launch store."""
+    clean_url = _sanitize_bookmark_url(url)
+    if not clean_url:
+        return {
+            "ok": False,
+            "error": "Only valid http:// or https:// URLs can be bookmarked.",
+            "constitutional": dict(CONSTITUTIONAL_INVARIANTS),
+        }
+    path = Path(quick_launch_path) if quick_launch_path is not None else default_quick_launch_path()
+    existing = load_quick_launch_bookmarks(path, limit=max_items)
+    items = list(existing.get("items") or [])
+    parsed = urllib.parse.urlparse(clean_url)
+    label = (name or "").strip()[:80] or (parsed.hostname or clean_url)[:80]
+
+    added = True
+    for item in items:
+        if item.get("url") == clean_url:
+            item["name"] = label
+            added = False
+            break
+    if added:
+        items.insert(0, {"name": label, "url": clean_url, "source": (source or "Saved")[:40]})
+        items = items[: max(1, int(max_items))]
+
+    payload = {
+        "contract": CONTRACT_VERSION,
+        "source_name": str(existing.get("source_name") or source or "Saved")[:40],
+        "updated_at": time.time(),
+        "constitutional": dict(CONSTITUTIONAL_INVARIANTS),
+        "items": items,
+    }
+    _write_quick_launch_atomic(path, payload)
+    return {
+        "ok": True,
+        "added": added,
+        "bookmark": {"name": label, "url": clean_url, "source": (source or "Saved")[:40]},
+        "count": len(items),
+        "quick_launch_path": str(path),
+        "constitutional": dict(CONSTITUTIONAL_INVARIANTS),
+    }
+
+
+def remove_quick_launch_bookmark(
+    url: str,
+    *,
+    quick_launch_path: Path | str | None = None,
+) -> dict[str, Any]:
+    """Remove a bookmark by URL from GEM Browser's quick-launch store."""
+    clean_url = _sanitize_bookmark_url(url) or str(url or "").strip()
+    path = Path(quick_launch_path) if quick_launch_path is not None else default_quick_launch_path()
+    existing = load_quick_launch_bookmarks(path, limit=256)
+    items = list(existing.get("items") or [])
+    kept = [it for it in items if it.get("url") != clean_url]
+    removed = len(kept) < len(items)
+    if removed:
+        payload = {
+            "contract": CONTRACT_VERSION,
+            "source_name": str(existing.get("source_name") or "Saved")[:40],
+            "updated_at": time.time(),
+            "constitutional": dict(CONSTITUTIONAL_INVARIANTS),
+            "items": kept,
+        }
+        _write_quick_launch_atomic(path, payload)
+    return {
+        "ok": True,
+        "removed": removed,
+        "count": len(kept),
+        "quick_launch_path": str(path),
+        "constitutional": dict(CONSTITUTIONAL_INVARIANTS),
+    }
+
+
+def is_url_bookmarked(
+    url: str,
+    *,
+    quick_launch_path: Path | str | None = None,
+) -> bool:
+    """Return True if the sanitized URL is present in GEM Browser's bookmarks."""
+    clean_url = _sanitize_bookmark_url(url)
+    if not clean_url:
+        return False
+    data = load_quick_launch_bookmarks(quick_launch_path, limit=256)
+    return any(it.get("url") == clean_url for it in (data.get("items") or []))

@@ -430,7 +430,7 @@ class TestWebCompiler(unittest.TestCase):
                     self.assertFalse(win.pink_panel.get_visible())
                     self.assertFalse(win.subbar.get_visible())
                     self.assertFalse(win.status_bar.get_visible())
-                    self.assertEqual(len(win.nav_bar.get_children()), 7)
+                    self.assertEqual(len(win.nav_bar.get_children()), 8)
 
                     results: dict[str, dict] = {}
 

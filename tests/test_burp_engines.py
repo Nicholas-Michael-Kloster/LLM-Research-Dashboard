@@ -561,12 +561,12 @@ class TestBurpEnginesGtkIntegration(unittest.TestCase):
             self.assertFalse(win.gateway.intercept_queue.enabled)
             self.assertFalse(win.bp_intercept_drawer["widget"].get_visible())
 
-            # Open Browser opens directly to gem://home titled "Browser" with minimal 7-control bar & zero clutter
+            # Open Browser opens directly to gem://home titled "Browser" with minimal 8-control bar & zero clutter
             bw = win.open_browser_window()
             if bw is not None:
                 try:
                     self.assertEqual(bw.get_title(), "Browser")
-                    self.assertEqual(len(bw.nav_bar.get_children()), 7)
+                    self.assertEqual(len(bw.nav_bar.get_children()), 8)
                     self.assertFalse(bw.subbar.get_visible())
                     self.assertFalse(bw.status_bar.get_visible())
                     self.assertFalse(bw.blue_panel.get_visible())

@@ -197,6 +197,30 @@ window.gem-browser-win {
   color: #cbd5e1;
   font-size: 12px;
 }
+.gem-star-saved {
+  color: #f472b6;
+  border-color: #ec4899;
+}
+.gem-browser-bmbar {
+  background-color: #0e1017;
+  border-bottom: 1px solid #1e2433;
+  padding: 3px 8px;
+}
+.gem-browser-bmbar button {
+  background-image: none;
+  background-color: transparent;
+  color: #cbd5e1;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  padding: 2px 8px;
+  min-height: 22px;
+  font-size: 12px;
+}
+.gem-browser-bmbar button:hover {
+  background-color: #161b28;
+  border-color: #2a344a;
+  color: #f8f9fa;
+}
 .gem-browser-status {
   background-color: #101218;
   border-top: 1px solid #222836;
@@ -420,8 +444,7 @@ def build_gem_home_html(
 
     ql_data = quick_launch_bookmarks if quick_launch_bookmarks is not None else load_quick_launch_bookmarks(limit=12)
     ql_items = ql_data.get("items") if isinstance(ql_data, dict) else []
-    ql_source = str((ql_data or {}).get("source_name") or "Main Browser")
-    bookmarks_section = ""
+    ql_source = str((ql_data or {}).get("source_name") or "Saved")
     if isinstance(ql_items, list) and ql_items:
         bm_cards = []
         for item in ql_items[:12]:
@@ -429,13 +452,23 @@ def build_gem_home_html(
             b_url = _html.escape(str(item.get("url") or ""))
             bm_cards.append(
                 f'<a class="card" href="{b_url}">'
-                f'<div class="card-top"><span class="card-title">{b_name}</span>'
-                f'<span class="pill pill-pink">BOOKMARK</span></div>'
+                f'<div class="card-top"><span class="card-title">{b_name}</span></div>'
                 f'<div class="card-url">{b_url}</div></a>'
             )
+        bm_heading = (
+            f"Imported Bookmarks ({_html.escape(ql_source)})"
+            if ql_source and ql_source.lower() != "saved"
+            else "Bookmarks"
+        )
         bookmarks_section = (
-            f'\n  <div class="sec-head">Imported Bookmarks ({_html.escape(ql_source)} &middot; Non-Secret Only)</div>\n'
+            f'\n  <div class="sec-row"><span class="sec-head">{bm_heading}</span>'
+            f'<a class="import-link" href="http://gem.local/import-bookmarks">Import</a></div>\n'
             f'  <div class="grid">{"".join(bm_cards)}</div>\n'
+        )
+    else:
+        bookmarks_section = (
+            '\n  <div class="sec-row"><span class="sec-head">Bookmarks</span>'
+            '<a class="import-link" href="http://gem.local/import-bookmarks">Import from Browser</a></div>\n'
         )
 
     service_cards = []
@@ -489,6 +522,15 @@ def build_gem_home_html(
     padding: 0 20px; min-height: 44px; font-size: 14px; font-weight: 600; cursor: pointer;
   }}
   .search-form button:hover {{ background: #3b82f6; }}
+  .sec-row {{
+    display: flex; justify-content: space-between; align-items: baseline;
+    margin: 22px 0 10px;
+  }}
+  .sec-row .sec-head {{ margin: 0; }}
+  .import-link {{
+    font-size: 12px; color: #60a5fa; text-decoration: none; font-weight: 500;
+  }}
+  .import-link:hover {{ text-decoration: underline; }}
   .sec-head {{
     font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.08em;
     color: #94a3b8; margin: 22px 0 10px; font-weight: 600;
@@ -712,6 +754,7 @@ def open_gem_browser(
     control_port: int = 0,
     control_token_path: Path | None = None,
     control_live_path: Path | None = None,
+    bookmarks_path: Path | None = None,
 ) -> Any:
     """Create and display the Machine-Native Tri-Plane GEM Browser (Blue | Black | Pink)."""
     import gi
@@ -821,6 +864,16 @@ def open_gem_browser(
 
     b_new_tab = Gtk.Button(label="+")
     b_new_tab.set_tooltip_text("New tab (Ctrl+T)")
+
+    b_star = Gtk.Button(label="\u2606")
+    b_star.set_tooltip_text("Bookmark this page (Ctrl+D)")
+    b_star.set_sensitive(False)
+
+    bm_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+    bm_bar.get_style_context().add_class("gem-browser-bmbar")
+    bm_bar.set_no_show_all(True)
+    bm_bar.set_visible(False)
+    bm_pref = {"show": True}
 
     b_blue = Gtk.ToggleButton(label="Inspector (Blue)")
     b_blue.set_active(False)
@@ -1195,6 +1248,7 @@ def open_gem_browser(
             if t_title and t_title not in ("Browser", "Home", "Browser Home")
             else "Browser"
         )
+        _sync_star_button(disp)
         cached = tab.get("compiled")
         if isinstance(cached, dict):
             _apply_trust_badge(
@@ -1218,7 +1272,15 @@ def open_gem_browser(
                 gw_running = any(s["name"] == "GEM Gateway" and s["online"] for s in services)
             except Exception:
                 services = []
-            page_html = build_gem_home_html(session_name, services, gateway_running=gw_running)
+            from .browser_onboarding import load_quick_launch_bookmarks
+
+            ql_data = load_quick_launch_bookmarks(bookmarks_path, limit=12)
+            page_html = build_gem_home_html(
+                session_name,
+                services,
+                gateway_running=gw_running,
+                quick_launch_bookmarks=ql_data,
+            )
 
             def _apply() -> bool:
                 try:
@@ -1600,6 +1662,10 @@ def open_gem_browser(
                 if parsed.path == "/start-gateway":
                     decision.ignore()
                     GLib.idle_add(_start_gateway_and_open, wv, tab)
+                    return True
+                if parsed.path == "/import-bookmarks":
+                    decision.ignore()
+                    GLib.idle_add(_run_import_bookmarks_ui)
                     return True
                 if parsed.path == "/retry":
                     qs = urllib.parse.parse_qs(parsed.query)
@@ -2432,12 +2498,173 @@ def open_gem_browser(
     zoe_q_entry.connect("activate", _ask_zoe_pink)
     claims_tree.connect("row-activated", _on_claim_activated)
 
+    # Bookmarks helpers: Star toggle, auto-hiding Bookmarks Bar, and 1-click non-secret import
+    def _sync_star_button(uri: str | None = None) -> None:
+        from .browser_onboarding import is_url_bookmarked
+
+        cur = str(uri or "")
+        is_http = cur.startswith(("http://", "https://")) and not cur.startswith(_INTERNAL_BASE)
+        b_star.set_sensitive(is_http)
+        sc = b_star.get_style_context()
+        if is_http and is_url_bookmarked(cur, quick_launch_path=bookmarks_path):
+            b_star.set_label("\u2605")
+            b_star.set_tooltip_text("Remove bookmark (Ctrl+D)")
+            sc.add_class("gem-star-saved")
+        else:
+            b_star.set_label("\u2606")
+            b_star.set_tooltip_text("Bookmark this page (Ctrl+D)")
+            sc.remove_class("gem-star-saved")
+
+    def _refresh_bookmarks_bar() -> list[dict[str, str]]:
+        from .browser_onboarding import load_quick_launch_bookmarks, remove_quick_launch_bookmark
+
+        for child in list(bm_bar.get_children()):
+            bm_bar.remove(child)
+        ql = load_quick_launch_bookmarks(bookmarks_path, limit=18)
+        items = list(ql.get("items") or [])
+        for it in items:
+            lbl_txt = str(it.get("name") or it.get("url") or "Bookmark").strip()
+            if len(lbl_txt) > 24:
+                lbl_txt = lbl_txt[:23] + "..."
+            b_item = Gtk.Button(label=lbl_txt)
+            b_item.set_can_focus(False)
+            b_item.set_relief(Gtk.ReliefStyle.NONE)
+            u = str(it.get("url") or "")
+            b_item.set_tooltip_text(u)
+            b_item.connect("clicked", lambda _b, target=u: _navigate_tab(_active_tab(), target))
+
+            def _on_bm_press(btn: Any, ev: Any, target: str = u) -> bool:
+                if ev.button != 3:
+                    return False
+                pop = Gtk.Popover()
+                pop.set_relative_to(btn)
+                pbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+                pbox.set_border_width(6)
+                rm_btn = Gtk.Button(label="Remove Bookmark")
+                rm_btn.connect(
+                    "clicked",
+                    lambda *_: (
+                        pop.popdown(),
+                        remove_quick_launch_bookmark(target, quick_launch_path=bookmarks_path),
+                        _refresh_bookmarks_bar(),
+                        _sync_star_button(),
+                    ),
+                )
+                pbox.pack_start(rm_btn, False, False, 0)
+                pbox.show_all()
+                pop.add(pbox)
+                pop.popup()
+                return True
+
+            b_item.connect("button-press-event", _on_bm_press)
+            bm_bar.pack_start(b_item, False, False, 0)
+        want_vis = bool(items) and bool(bm_pref["show"])
+        bm_bar.set_no_show_all(not want_vis)
+        if want_vis:
+            bm_bar.show_all()
+        else:
+            bm_bar.hide()
+        return items
+
+    def _toggle_star_active_tab(*_: Any) -> dict[str, Any]:
+        from .browser_onboarding import (
+            is_url_bookmarked,
+            remove_quick_launch_bookmark,
+            save_quick_launch_bookmark,
+        )
+
+        tab = _active_tab()
+        if not tab:
+            return {"ok": False, "error": "No active tab."}
+        wv = tab["webview"]
+        cur = str(tab.get("display_url") or _display_uri(wv.get_uri()) or "")
+        if not cur.startswith(("http://", "https://")) or cur.startswith(_INTERNAL_BASE):
+            return {"ok": False, "error": "Only http(s) pages can be bookmarked."}
+        if is_url_bookmarked(cur, quick_launch_path=bookmarks_path):
+            res = remove_quick_launch_bookmark(cur, quick_launch_path=bookmarks_path)
+            status_lbl.set_text(f"Removed bookmark: {cur}")
+        else:
+            title = (wv.get_title() or tab.get("title") or "").strip()
+            res = save_quick_launch_bookmark(cur, title, quick_launch_path=bookmarks_path)
+            status_lbl.set_text(f"Bookmarked: {title or cur}")
+        _refresh_bookmarks_bar()
+        _sync_star_button(cur)
+        return res
+
+    def _run_import_bookmarks_ui(
+        source_bookmarks_path: Path | str | None = None,
+        *,
+        on_done: Callable[[dict[str, Any]], None] | None = None,
+    ) -> None:
+        from .browser_onboarding import default_chromium_profile_dir, import_non_secret_bookmarks
+
+        status_lbl.set_text("Importing non-secret Bookmarks (zero cookies/passwords touched)...")
+
+        def _worker() -> None:
+            res = import_non_secret_bookmarks(
+                source_bookmarks_path,
+                default_chromium_profile_dir(),
+                quick_launch_path=bookmarks_path,
+            )
+            if res.get("ok"):
+                _emit(
+                    {
+                        "phase": "BROWSER_BOOKMARKS_IMPORTED",
+                        "stream": "blue",
+                        "model": "gem-browser-onboarding",
+                        "message": (
+                            f"Imported {res.get('imported_count', 0)} non-secret bookmarks from {res.get('source_name')} "
+                            f"(total={res.get('total_in_folder', 0)}, skipped_sensitive={len(res.get('skipped_sensitive_files') or [])})"
+                        ),
+                        "payload": {
+                            "contract": res.get("contract"),
+                            "source_name": res.get("source_name"),
+                            "imported_count": int(res.get("imported_count") or 0),
+                            "total_in_folder": int(res.get("total_in_folder") or 0),
+                            "skipped_sensitive_files": list(res.get("skipped_sensitive_files") or []),
+                            "constitutional": res.get("constitutional"),
+                        },
+                    }
+                )
+
+            def _ui() -> bool:
+                if not engine_state["alive"]:
+                    return False
+                _refresh_bookmarks_bar()
+                tab = _active_tab()
+                if tab is not None and tab.get("display_url") == GEM_HOME_URI:
+                    _load_home(tab["webview"], tab)
+                if res.get("ok"):
+                    status_lbl.set_text(
+                        f"Imported {res.get('imported_count', 0)} bookmarks from {res.get('source_name')} (zero credentials touched)."
+                    )
+                else:
+                    status_lbl.set_text(f"Bookmark import: {res.get('error') or 'unavailable'}")
+                if on_done is not None:
+                    on_done(res)
+                return False
+
+            GLib.idle_add(_ui)
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    b_star.connect("clicked", _toggle_star_active_tab)
+
     # Quiet single overflow menu: keeps Browser toolbar strictly minimal for AI & human navigation
     b_menu = Gtk.MenuButton(label="\u22ee")
     b_menu.set_tooltip_text("Browser tools & settings")
     menu_pop = Gtk.Popover()
     menu_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
     menu_box.set_border_width(8)
+
+    b_bm_toggle = Gtk.CheckButton(label="Show Bookmarks Bar")
+    b_bm_toggle.set_active(True)
+
+    def _on_bm_toggle(btn: Any) -> None:
+        bm_pref["show"] = bool(btn.get_active())
+        _refresh_bookmarks_bar()
+
+    b_bm_toggle.connect("toggled", _on_bm_toggle)
 
     b_dev_bar = Gtk.CheckButton(label="Show Developer Bar")
     b_dev_bar.set_active(False)
@@ -2455,16 +2682,22 @@ def open_gem_browser(
 
     b_dev_bar.connect("toggled", _on_dev_bar_toggled)
 
+    menu_import_bm = Gtk.Button(label="Import Bookmarks...")
+    menu_import_bm.set_tooltip_text("Import plain JSON Bookmarks from Brave/Chrome (zero cookies or passwords touched)")
+    menu_import_bm.connect("clicked", lambda *_: (menu_pop.popdown(), _run_import_bookmarks_ui()))
     menu_new_ephem = Gtk.Button(label="New Ephemeral Window (0 Cookies)")
     menu_new_ephem.connect("clicked", lambda *_: (menu_pop.popdown(), _open_throwaway_window()))
     menu_taint = Gtk.Button(label="Scan Page (Taint)")
     menu_taint.connect("clicked", lambda *_: (menu_pop.popdown(), _run_dom_action("taint")))
     menu_cap = Gtk.Button(label="Capture Page to Session")
     menu_cap.connect("clicked", lambda *_: (menu_pop.popdown(), _run_dom_action("capture")))
-    for mb in (menu_new_ephem, menu_taint, menu_cap):
+    for mb in (menu_import_bm, menu_new_ephem, menu_taint, menu_cap):
         if mb.get_child() is not None and hasattr(mb.get_child(), "set_xalign"):
             mb.get_child().set_xalign(0.0)
 
+    menu_box.pack_start(menu_import_bm, False, False, 0)
+    menu_box.pack_start(b_bm_toggle, False, False, 0)
+    menu_box.pack_start(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL), False, False, 2)
     menu_box.pack_start(b_handoff, False, False, 0)
     menu_box.pack_start(b_blue, False, False, 0)
     menu_box.pack_start(b_pink, False, False, 0)
@@ -2477,13 +2710,14 @@ def open_gem_browser(
     menu_pop.add(menu_box)
     b_menu.set_popover(menu_pop)
 
-    # Primary navigation bar: 7 clean controls only (zero visual clutter)
+    # Primary navigation bar: 8 clean controls only (zero visual clutter)
     for w, exp in (
         (b_back, False),
         (b_fwd, False),
         (b_rel, False),
         (b_home, False),
         (url_entry, True),
+        (b_star, False),
         (b_new_tab, False),
         (b_menu, False),
     ):
@@ -2536,6 +2770,9 @@ def open_gem_browser(
             return True
         if ctrl and shift and kv in (Gdk.KEY_g, Gdk.KEY_G):
             b_glass.set_active(not b_glass.get_active())
+            return True
+        if ctrl and kv in (Gdk.KEY_d, Gdk.KEY_D):
+            _toggle_star_active_tab()
             return True
         if ctrl and kv in (Gdk.KEY_l, Gdk.KEY_L):
             url_entry.grab_focus()
@@ -3436,6 +3673,7 @@ def open_gem_browser(
     outer_paned.set_position(320)
 
     vbox.pack_start(bar, False, False, 0)
+    vbox.pack_start(bm_bar, False, False, 0)
     vbox.pack_start(subbar, False, False, 0)
     vbox.pack_start(outer_paned, True, True, 0)
     vbox.pack_start(status_lbl, False, False, 0)
@@ -3453,6 +3691,11 @@ def open_gem_browser(
 
     win.url_entry = url_entry  # type: ignore[attr-defined]
     win.nav_bar = bar  # type: ignore[attr-defined]
+    win.star_button = b_star  # type: ignore[attr-defined]
+    win.bookmarks_bar = bm_bar  # type: ignore[attr-defined]
+    win.refresh_bookmarks_bar = _refresh_bookmarks_bar  # type: ignore[attr-defined]
+    win.toggle_bookmark_ui = _toggle_star_active_tab  # type: ignore[attr-defined]
+    win.import_bookmarks_ui = _run_import_bookmarks_ui  # type: ignore[attr-defined]
     win.subbar = subbar  # type: ignore[attr-defined]
     win.status_bar = status_lbl  # type: ignore[attr-defined]
     win.menu_button = b_menu  # type: ignore[attr-defined]
@@ -3484,6 +3727,7 @@ def open_gem_browser(
             f"Browser ready ({profile_mode}) | Tri-Plane Blue/Black/Pink | Agent {'ON' if agent_handoff else 'PAUSED'} @ {ctl_server.base_url}"
         )
     win.show_all()
+    _refresh_bookmarks_bar()
     subbar.hide()
     status_lbl.hide()
     if b_blue.get_active():

@@ -352,6 +352,49 @@ class TestBrowserOnboardingLiveGtkDrawer(unittest.TestCase):
             finally:
                 session.close()
 
+    def test_save_remove_and_native_browser_bookmarks_bar(self) -> None:
+        from caustic.browser_onboarding import (
+            is_url_bookmarked,
+            load_quick_launch_bookmarks,
+            remove_quick_launch_bookmark,
+            save_quick_launch_bookmark,
+        )
+        from caustic.gem_browser import open_gem_browser, webkit2_available
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            ql = root / "quick_launch_bookmarks.json"
+            bad = save_quick_launch_bookmark("javascript:alert(1)", "XSS", quick_launch_path=ql)
+            self.assertFalse(bad["ok"])
+            ok1 = save_quick_launch_bookmark("https://www.nuclide-research.com/", "Nuclide", quick_launch_path=ql)
+            self.assertTrue(ok1["ok"])
+            self.assertTrue(ok1["added"])
+            self.assertTrue(is_url_bookmarked("https://www.nuclide-research.com/", quick_launch_path=ql))
+            self.assertEqual(len(load_quick_launch_bookmarks(ql)["items"]), 1)
+
+            if webkit2_available():
+                session = CausticSession(root / "session")
+                win = open_gem_browser(
+                    session,
+                    initial_url="gem://home",
+                    persistent_profile=False,
+                    enable_control_server=False,
+                    bookmarks_path=ql,
+                )
+                try:
+                    # Non-empty bookmarks store shows clean horizontal bookmarks bar with 1 pill
+                    self.assertTrue(win.bookmarks_bar.get_visible())
+                    self.assertEqual(len(win.bookmarks_bar.get_children()), 1)
+                    # Removing the last bookmark auto-hides the bar cleanly
+                    rm = remove_quick_launch_bookmark("https://www.nuclide-research.com/", quick_launch_path=ql)
+                    self.assertTrue(rm["removed"])
+                    win.refresh_bookmarks_bar()
+                    self.assertFalse(win.bookmarks_bar.get_visible())
+                    self.assertFalse(is_url_bookmarked("https://www.nuclide-research.com/", quick_launch_path=ql))
+                finally:
+                    win.destroy()
+                    session.close()
+
 
 if __name__ == "__main__":
     unittest.main()
