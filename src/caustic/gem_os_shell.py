@@ -49,6 +49,18 @@ from .gem_icon_packs import (
     render_packed_app_icon,
     resolve_app_look,
 )
+from .spatial_layout import (
+    DEFAULT_INTER_GAP_PX,
+    DEFAULT_INTRA_GAP_PX,
+    ENTERPRISE_DOCK_APP_IDS,
+    SETTINGS_SUBPAGE_IDS,
+    SPATIAL_ZONES,
+    STUDIO_AND_KERNEL_APP_IDS,
+    app_role_cue,
+    app_spatial_zone,
+    build_spatial_scene_graph,
+    evaluate_spatial_layout,
+)
 
 # ---------------------------------------------------------------------------
 # Pure-Python Catalog, Top Bar Pin Preferences & Dynamic Workspaces
@@ -259,6 +271,112 @@ headerbar.gem-slim-header .gem-hdr-wing-slate:checked {
 .gem-os-look-card-active {
     border-color: #3B82F6;
     background: alpha(#3B82F6, 0.16);
+}
+.gem-os-app-role {
+    font-size: 10.5px;
+    opacity: 0.60;
+}
+.gem-os-spatial-search-pill {
+    border-radius: 22px;
+    padding: 8px 18px;
+    min-height: 44px;
+    min-width: 340px;
+    border: 1px solid alpha(@theme_fg_color, 0.14);
+    background: alpha(@theme_fg_color, 0.05);
+    background-image: none;
+    box-shadow: none;
+    font-size: 13px;
+}
+.gem-os-spatial-search-pill:hover {
+    background: alpha(@theme_fg_color, 0.09);
+    border-color: alpha(#60A5FA, 0.45);
+}
+.gem-os-shortcut-badge {
+    font-size: 10.5px;
+    font-weight: 600;
+    padding: 2px 7px;
+    border-radius: 6px;
+    border: 1px solid alpha(@theme_fg_color, 0.16);
+    background: alpha(@theme_fg_color, 0.06);
+    opacity: 0.72;
+}
+.gem-os-zone-card {
+    border-radius: 14px;
+    padding: 14px 14px 12px 14px;
+    border: 1px solid alpha(@theme_fg_color, 0.10);
+    border-top-width: 2px;
+    background: alpha(@theme_fg_color, 0.03);
+}
+.gem-os-zone-blue {
+    border-top-color: alpha(#60A5FA, 0.78);
+}
+.gem-os-zone-slate {
+    border-top-color: alpha(@theme_fg_color, 0.34);
+}
+.gem-os-zone-pink {
+    border-top-color: alpha(#F472B6, 0.78);
+}
+.gem-os-zone-title {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    opacity: 0.78;
+}
+.gem-os-zone-sub {
+    font-size: 11px;
+    opacity: 0.52;
+}
+.gem-os-home-row-btn {
+    padding: 8px 10px;
+    min-height: 46px;
+    border-radius: 10px;
+    border: 1px solid transparent;
+    background: transparent;
+    background-image: none;
+    box-shadow: none;
+}
+.gem-os-home-row-btn:hover {
+    background: alpha(@theme_fg_color, 0.09);
+    border-color: alpha(@theme_fg_color, 0.12);
+}
+.gem-os-dock-pill {
+    border-radius: 20px;
+    padding: 6px 12px;
+    border: 1px solid alpha(@theme_fg_color, 0.14);
+    background: alpha(@theme_fg_color, 0.06);
+}
+.gem-os-dock-btn {
+    min-width: 54px;
+    min-height: 54px;
+    padding: 4px 6px;
+    border-radius: 13px;
+    border: 1px solid transparent;
+    background: transparent;
+    background-image: none;
+    box-shadow: none;
+}
+.gem-os-dock-btn:hover {
+    background: alpha(@theme_fg_color, 0.12);
+    border-color: alpha(@theme_fg_color, 0.16);
+}
+.gem-os-view-pill {
+    padding: 5px 14px;
+    min-height: 30px;
+    border-radius: 999px;
+    border: 1px solid alpha(@theme_fg_color, 0.12);
+    background: alpha(@theme_fg_color, 0.04);
+    background-image: none;
+    box-shadow: none;
+    font-size: 12px;
+    font-weight: 500;
+}
+.gem-os-view-pill:hover {
+    background: alpha(@theme_fg_color, 0.10);
+}
+.gem-os-view-pill-active {
+    border-color: alpha(#60A5FA, 0.65);
+    background: alpha(#3B82F6, 0.20);
+    font-weight: 700;
 }
 """
 
@@ -1267,6 +1385,8 @@ class GemCanvasView:
         self._on_open_look_settings = on_open_look_settings
         self._theme: dict[str, Any] = {"ink": (0.93, 0.95, 0.98)}
         self._tile_widgets: dict[str, Any] = {}
+        self._dock_widgets: dict[str, Any] = {}
+        self._home_quick_widgets: dict[str, Any] = {}
         self._open_popovers: list[Any] = []
 
         self.widget = Gtk.EventBox()
@@ -1275,28 +1395,53 @@ class GemCanvasView:
         self.widget.connect("draw", self._on_draw_canvas_backdrop)
         self.widget.connect("button-press-event", self._on_canvas_bg_press)
 
+        canvas_vbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+
         self._stack = Gtk.Stack()
         self._stack.set_transition_type(Gtk.StackTransitionType.NONE)
 
-        # ---- Empty Blank Canvas State ----
-        empty_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        empty_box.set_halign(Gtk.Align.CENTER)
-        empty_box.set_valign(Gtk.Align.CENTER)
-        hint = Gtk.Label(label="Click the GEM logo above to open apps or add them to your Canvas")
-        hint.set_line_wrap(True)
-        hint.set_max_width_chars(44)
-        hint.get_style_context().add_class("gem-os-canvas-hint")
-        empty_box.pack_start(hint, False, False, 0)
-        self._stack.add_named(empty_box, "empty")
+        # ---- Enterprise Spatial Home (Default Canvas when no custom icons pinned) ----
+        home_scroll = Gtk.ScrolledWindow()
+        home_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        self._home_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=20)
+        self._home_box.set_border_width(24)
+        self._home_box.set_halign(Gtk.Align.CENTER)
+        self._home_box.set_valign(Gtk.Align.CENTER)
 
-        # ---- Populated Desktop Icon Canvas ----
+        # Centered Spotlight / Command Palette trigger (macOS + Ubuntu muscle memory)
+        self.home_search_btn = Gtk.Button()
+        self.home_search_btn.set_relief(Gtk.ReliefStyle.NONE)
+        self.home_search_btn.set_can_focus(False)
+        self.home_search_btn.set_halign(Gtk.Align.CENTER)
+        self.home_search_btn.get_style_context().add_class("gem-os-spatial-search-pill")
+        s_inner = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        s_lbl = Gtk.Label(label="Search apps, models, or commands...", xalign=0)
+        s_lbl.get_style_context().add_class("gem-os-canvas-hint")
+        s_kbd = Gtk.Label(label="Ctrl+K")
+        s_kbd.get_style_context().add_class("gem-os-shortcut-badge")
+        s_inner.pack_start(s_lbl, True, True, 0)
+        s_inner.pack_end(s_kbd, False, False, 0)
+        self.home_search_btn.add(s_inner)
+        self.home_search_btn.connect("clicked", lambda *_: self._on_open_show_apps())
+        self._set_a11y(self.home_search_btn, "gem-command-palette", "Open GEM Command Palette and Applications (Ctrl+K)")
+        self._home_box.pack_start(self.home_search_btn, False, False, 0)
+
+        # 3-Zone Enterprise Quick-Launch Grid (Gestalt Gamma = 36 / 12 = 3.0 > phi)
+        self._home_zones_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=int(DEFAULT_INTER_GAP_PX))
+        self._home_zones_row.set_homogeneous(True)
+        self._home_zones_row.set_halign(Gtk.Align.CENTER)
+        self._home_box.pack_start(self._home_zones_row, False, False, 0)
+        home_scroll.add(self._home_box)
+        self._stack.add_named(home_scroll, "empty")
+
+        # ---- Populated User-Pinned Desktop Icon Canvas ----
         sw = Gtk.ScrolledWindow()
         sw.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         self.flow = Gtk.FlowBox()
         self.flow.set_valign(Gtk.Align.START)
         self.flow.set_halign(Gtk.Align.START)
         self.flow.set_border_width(22)
-        self.flow.set_row_spacing(18)
+        self.flow.set_row_spacing(int(DEFAULT_INTRA_GAP_PX))
         self.flow.set_column_spacing(20)
         self.flow.set_min_children_per_line(1)
         self.flow.set_max_children_per_line(6)
@@ -1305,8 +1450,149 @@ class GemCanvasView:
         sw.add(self.flow)
         self._stack.add_named(sw, "icons")
 
-        self.widget.add(self._stack)
+        # ---- Floating Bottom-Edge macOS-Style Enterprise Quick Dock ----
+        dock_wrap = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
+        dock_wrap.set_halign(Gtk.Align.CENTER)
+        dock_wrap.set_margin_top(6)
+        dock_wrap.set_margin_bottom(14)
+        self.quick_dock = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        self.quick_dock.get_style_context().add_class("gem-os-dock-pill")
+        dock_wrap.pack_start(self.quick_dock, False, False, 0)
+
+        canvas_vbox.pack_start(self._stack, True, True, 0)
+        canvas_vbox.pack_end(dock_wrap, False, False, 0)
+        self.widget.add(canvas_vbox)
         self.refresh()
+
+    @staticmethod
+    def _set_a11y(widget: Any, name: str, desc: str) -> None:
+        try:
+            acc = widget.get_accessible()
+            if acc is not None:
+                acc.set_name(name)
+                acc.set_description(desc)
+        except Exception:
+            pass
+
+    def _rebuild_spatial_home(self, *, scale: int, pack_id: str, app_looks: dict[str, str], open_apps: set[str]) -> None:
+        Gtk, Pango = self._Gtk, self._Pango
+        for child in list(self._home_zones_row.get_children()):
+            self._home_zones_row.remove(child)
+        self._home_quick_widgets.clear()
+
+        for zone in SPATIAL_ZONES:
+            card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+            card.set_size_request(210, -1)
+            sc = card.get_style_context()
+            sc.add_class("gem-os-zone-card")
+            sc.add_class(f"gem-os-zone-{zone.accent}")
+
+            hdr = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+            t_lbl = Gtk.Label(label=zone.title.upper(), xalign=0)
+            t_lbl.get_style_context().add_class("gem-os-zone-title")
+            s_lbl = Gtk.Label(label=zone.subtitle, xalign=0)
+            s_lbl.get_style_context().add_class("gem-os-zone-sub")
+            hdr.pack_start(t_lbl, False, False, 0)
+            hdr.pack_start(s_lbl, False, False, 0)
+            card.pack_start(hdr, False, False, 2)
+
+            for aid in zone.canvas_quick_ids:
+                spec = GEM_APP_BY_ID.get(aid)
+                if spec is None:
+                    continue
+                role = app_role_cue(spec.id, spec.description)
+                btn = Gtk.Button()
+                btn.set_relief(Gtk.ReliefStyle.NONE)
+                btn.set_can_focus(False)
+                btn.get_style_context().add_class("gem-os-home-row-btn")
+                btn.set_tooltip_text(f"{spec.label} ({zone.title}): {spec.description}")
+                self._set_a11y(btn, f"gem-home:{spec.id}", f"{spec.label} ({zone.title}): {role}")
+
+                row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+                img = Gtk.Image.new_from_surface(
+                    render_app_icon_surface(spec.id, spec.accent, size=32, scale=scale, pack_id=pack_id, app_looks=app_looks)
+                )
+                txt_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
+                txt_box.set_valign(Gtk.Align.CENTER)
+                n_lbl = Gtk.Label(label=spec.label, xalign=0)
+                n_lbl.get_style_context().add_class("gem-os-app-label")
+                r_lbl = Gtk.Label(label=role, xalign=0)
+                r_lbl.set_ellipsize(Pango.EllipsizeMode.END)
+                r_lbl.get_style_context().add_class("gem-os-app-role")
+                txt_box.pack_start(n_lbl, False, False, 0)
+                txt_box.pack_start(r_lbl, False, False, 0)
+
+                dot = Gtk.DrawingArea()
+                dot.set_size_request(8, 8)
+                dot.set_valign(Gtk.Align.CENTER)
+                dot.connect("draw", self._on_draw_running_dot, spec.id in open_apps)
+
+                row.pack_start(img, False, False, 0)
+                row.pack_start(txt_box, True, True, 0)
+                row.pack_end(dot, False, False, 0)
+                btn.add(row)
+                btn.connect("clicked", lambda _b, k=spec.id: self._on_activate(k))
+
+                def _on_press(w: Any, ev: Any, sp: GemAppSpec = spec) -> bool:
+                    if ev.button == 3:
+                        self._open_icon_menu(w, sp)
+                        return True
+                    return False
+
+                btn.connect("button-press-event", _on_press)
+                card.pack_start(btn, False, False, 0)
+                self._home_quick_widgets[spec.id] = btn
+
+            self._home_zones_row.pack_start(card, True, True, 0)
+        self._home_zones_row.show_all()
+
+    def _rebuild_quick_dock(self, *, scale: int, pack_id: str, app_looks: dict[str, str], open_apps: set[str]) -> None:
+        Gtk = self._Gtk
+        for child in list(self.quick_dock.get_children()):
+            self.quick_dock.remove(child)
+        self._dock_widgets.clear()
+
+        for aid in ENTERPRISE_DOCK_APP_IDS:
+            spec = GEM_APP_BY_ID.get(aid)
+            if spec is None:
+                continue
+            role = app_role_cue(spec.id, spec.description)
+            btn = Gtk.Button()
+            btn.set_relief(Gtk.ReliefStyle.NONE)
+            btn.set_can_focus(False)
+            btn.get_style_context().add_class("gem-os-dock-btn")
+            btn.set_tooltip_text(f"{spec.label} ({role})")
+            self._set_a11y(btn, f"gem-dock:{spec.id}", f"Dock: {spec.label} ({role})")
+
+            inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
+            inner.set_halign(Gtk.Align.CENTER)
+            inner.set_valign(Gtk.Align.CENTER)
+            img = Gtk.Image.new_from_surface(
+                render_app_icon_surface(spec.id, spec.accent, size=36, scale=scale, pack_id=pack_id, app_looks=app_looks)
+            )
+            dot = Gtk.DrawingArea()
+            dot.set_size_request(8, 6)
+            dot.connect("draw", self._on_draw_running_dot, spec.id in open_apps)
+            inner.pack_start(img, False, False, 0)
+            inner.pack_start(dot, False, False, 0)
+            btn.add(inner)
+            btn.connect("clicked", lambda _b, k=spec.id: self._on_activate(k))
+            self.quick_dock.pack_start(btn, False, False, 0)
+            self._dock_widgets[spec.id] = btn
+
+        self.quick_dock.pack_start(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL), False, False, 4)
+
+        all_btn = Gtk.Button()
+        all_btn.set_relief(Gtk.ReliefStyle.NONE)
+        all_btn.set_can_focus(False)
+        all_btn.get_style_context().add_class("gem-os-dock-btn")
+        all_btn.set_tooltip_text("All Applications & Workspaces (Ctrl+K)")
+        self._set_a11y(all_btn, "gem-dock:all_apps", "Open All Applications and Workspaces Overview (Ctrl+K)")
+        all_btn.add(_symbolic_icon("view-app-grid-symbolic", 24))
+        all_btn.connect("clicked", lambda *_: self._on_open_show_apps())
+        self.quick_dock.pack_start(all_btn, False, False, 0)
+        self._dock_widgets["all_apps"] = all_btn
+        self.quick_dock.show_all()
 
     def set_theme(self, theme: Mapping[str, Any]) -> None:
         self._theme = dict(theme)
@@ -1431,22 +1717,28 @@ class GemCanvasView:
             self.flow.remove(child)
         self._tile_widgets.clear()
 
-        if not icons:
-            self._stack.set_visible_child_name("empty")
-            return
-
         scale = max(1, int(self.widget.get_scale_factor() or 1))
         pack_id = self._get_icon_pack()
         app_looks = self._get_app_looks()
+        self._rebuild_quick_dock(scale=scale, pack_id=pack_id, app_looks=app_looks, open_apps=open_apps)
+
+        if not icons:
+            self._rebuild_spatial_home(scale=scale, pack_id=pack_id, app_looks=app_looks, open_apps=open_apps)
+            self._stack.set_visible_child_name("empty")
+            self.widget.queue_draw()
+            return
+
         for aid in icons:
             spec = GEM_APP_BY_ID[aid]
+            role = app_role_cue(spec.id, spec.description)
             btn = Gtk.Button()
             btn.set_relief(Gtk.ReliefStyle.NONE)
             btn.set_can_focus(False)
             btn.get_style_context().add_class("gem-os-app-tile")
-            btn.set_tooltip_text(f"{spec.label}: {spec.description}\n(Click to open full-panel · Right-click for App Look & options)")
+            btn.set_tooltip_text(f"{spec.label} ({role}): {spec.description}\n(Click to open · Right-click for options)")
+            self._set_a11y(btn, f"gem-app:{spec.id}", f"{spec.label} ({app_spatial_zone(spec.id)}): {role}")
 
-            inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+            inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
             inner.set_halign(Gtk.Align.CENTER)
             inner.set_valign(Gtk.Align.CENTER)
             img = Gtk.Image.new_from_surface(
@@ -1457,12 +1749,18 @@ class GemCanvasView:
             lbl.set_max_width_chars(13)
             lbl.get_style_context().add_class("gem-os-app-label")
 
+            role_lbl = Gtk.Label(label=role)
+            role_lbl.set_ellipsize(Pango.EllipsizeMode.END)
+            role_lbl.set_max_width_chars(15)
+            role_lbl.get_style_context().add_class("gem-os-app-role")
+
             run_dot = Gtk.DrawingArea()
             run_dot.set_size_request(8, 6)
             run_dot.connect("draw", self._on_draw_running_dot, spec.id in open_apps)
 
             inner.pack_start(img, False, False, 0)
             inner.pack_start(lbl, False, False, 0)
+            inner.pack_start(role_lbl, False, False, 0)
             inner.pack_start(run_dot, False, False, 0)
             btn.add(inner)
             btn.connect("clicked", lambda _b, k=spec.id: self._on_activate(k))
@@ -1559,12 +1857,12 @@ class GemShowAppsOverlay:
         outer.set_valign(Gtk.Align.FILL)
         self.root.add(outer)
 
-        # ---- Top Calm Search Pill ("Type to search") ----
+        # ---- Top Calm Spotlight Search Pill ----
         search_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
         search_row.set_halign(Gtk.Align.CENTER)
         self.search_entry = Gtk.SearchEntry()
-        self.search_entry.set_placeholder_text("Type to search")
-        self.search_entry.set_size_request(300, 34)
+        self.search_entry.set_placeholder_text("Search apps, models, or commands (Enter to launch)")
+        self.search_entry.set_size_request(380, 38)
         self.search_entry.get_style_context().add_class("gem-os-search")
         self.search_entry.connect("changed", lambda *_: self.refresh_grid())
         self.search_entry.connect("activate", self._on_search_activate)
@@ -1576,6 +1874,20 @@ class GemShowAppsOverlay:
         self.ws_strip = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=16)
         self.ws_strip.set_halign(Gtk.Align.CENTER)
         outer.pack_start(self.ws_strip, False, False, 0)
+
+        # ---- Named Semantic View Switcher (Replaces blind unlabeled page guessing) ----
+        self.view_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.view_bar.set_halign(Gtk.Align.CENTER)
+        self._view_buttons: list[Any] = []
+        for pidx, vlabel in ((0, "Core (3 Zones)"), (1, "Studio & Kernel"), (2, "Settings")):
+            vb = Gtk.Button(label=vlabel)
+            vb.set_relief(Gtk.ReliefStyle.NONE)
+            vb.set_can_focus(False)
+            vb.get_style_context().add_class("gem-os-view-pill")
+            vb.connect("clicked", lambda _b, p=pidx: self.set_page(p))
+            self.view_bar.pack_start(vb, False, False, 0)
+            self._view_buttons.append(vb)
+        outer.pack_start(self.view_bar, False, False, 0)
 
         # ---- Center Paginated 5x3 App Grid + Far-Edge Chevrons ----
         grid_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
@@ -1784,6 +2096,7 @@ class GemShowAppsOverlay:
         self.root.show_all()
         self.ws_strip.set_visible(self._show_ws_strip)
         self._sync_pager_visibility()
+        self._GLib.idle_add(self.search_entry.grab_focus)
 
     def close(self) -> None:
         self.root.hide()
@@ -1973,16 +2286,93 @@ class GemShowAppsOverlay:
         self.prev_btn.set_visible(show_pager and self._page > 0)
         self.next_btn.set_visible(show_pager and self._page < (self._page_count - 1))
         self.dots_box.set_visible(show_pager)
+        if hasattr(self, "view_bar"):
+            self.view_bar.set_visible(show_pager)
+            for idx, vb in enumerate(getattr(self, "_view_buttons", ())):
+                sc = vb.get_style_context()
+                if idx == self._page:
+                    sc.add_class("gem-os-view-pill-active")
+                else:
+                    sc.remove_class("gem-os-view-pill-active")
         for db in self._page_dots:
             child = db.get_child()
             if child is not None:
                 child.queue_draw()
 
-    def refresh_grid(self) -> None:
+    def _build_overview_tile(
+        self,
+        spec: GemAppSpec,
+        *,
+        scale: int,
+        pack_id: str,
+        app_looks: dict[str, str],
+        open_apps: set[str],
+        compact: bool = False,
+    ) -> Any:
         Gtk, _, _, Pango = _import_gtk()
+        role = app_role_cue(spec.id, spec.description)
+        zone_name = app_spatial_zone(spec.id)
+        btn = Gtk.Button()
+        btn.set_relief(Gtk.ReliefStyle.NONE)
+        btn.set_can_focus(False)
+        btn.get_style_context().add_class("gem-os-app-tile")
+        btn.set_tooltip_text(f"{spec.label} ({role}): {spec.description}\n(Right-click to Add to Canvas, Pin to Bar, or change App Look)")
+        try:
+            acc = btn.get_accessible()
+            if acc is not None:
+                acc.set_name(f"gem-app:{spec.id}")
+                acc.set_description(f"{spec.label} ({zone_name}): {role}")
+        except Exception:
+            pass
+
+        inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        inner.set_halign(Gtk.Align.CENTER)
+        inner.set_valign(Gtk.Align.CENTER)
+
+        img = Gtk.Image.new_from_surface(
+            render_app_icon_surface(
+                spec.id,
+                spec.accent,
+                size=46 if compact else 54,
+                scale=scale,
+                pack_id=pack_id,
+                app_looks=app_looks,
+            )
+        )
+        lbl = Gtk.Label(label=spec.label)
+        lbl.set_ellipsize(Pango.EllipsizeMode.END)
+        lbl.set_max_width_chars(13)
+        lbl.get_style_context().add_class("gem-os-app-label")
+
+        role_lbl = Gtk.Label(label=role)
+        role_lbl.set_ellipsize(Pango.EllipsizeMode.END)
+        role_lbl.set_max_width_chars(15)
+        role_lbl.get_style_context().add_class("gem-os-app-role")
+
+        run_dot = Gtk.DrawingArea()
+        run_dot.set_size_request(8, 6)
+        run_dot.connect("draw", self._on_draw_running_dot, spec.id in open_apps)
+
+        inner.pack_start(img, False, False, 0)
+        inner.pack_start(lbl, False, False, 0)
+        inner.pack_start(role_lbl, False, False, 0)
+        inner.pack_start(run_dot, False, False, 0)
+        btn.add(inner)
+        btn.connect("clicked", lambda _b, k=spec.id: self._launch(k))
+
+        def _on_press(w: Any, ev: Any, sp: GemAppSpec = spec) -> bool:
+            if ev.button == 3:
+                self._open_tile_context_menu(w, sp)
+                return True
+            return False
+
+        btn.connect("button-press-event", _on_press)
+        self._tile_widgets[spec.id] = btn
+        return btn
+
+    def refresh_grid(self) -> None:
+        Gtk, _, _, _ = _import_gtk()
         query = self.search_entry.get_text().strip()
-        items = filter_app_catalog(query, page=None if query else self._page)
-        self._current_items = items
         open_apps = self._get_open_apps()
 
         for child in list(self.grid.get_children()):
@@ -1992,48 +2382,73 @@ class GemShowAppsOverlay:
         scale = max(1, int(self.root.get_scale_factor() or 1))
         pack_id = self._get_icon_pack()
         app_looks = self._get_app_looks()
+
+        # Default View 0 (empty search): 3-Zone Enterprise Spatial Grid (Gestalt Gamma = 36 / 16 = 2.25 > phi)
+        if not query and self._page == 0:
+            self._current_items = [GEM_APP_BY_ID[aid] for z in SPATIAL_ZONES for aid in z.app_ids if aid in GEM_APP_BY_ID]
+            self.grid.set_column_spacing(int(DEFAULT_INTER_GAP_PX))
+            self.grid.set_row_spacing(int(DEFAULT_INTRA_GAP_PX))
+            for z_idx, zone in enumerate(SPATIAL_ZONES):
+                lane = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+                sc = lane.get_style_context()
+                sc.add_class("gem-os-zone-card")
+                sc.add_class(f"gem-os-zone-{zone.accent}")
+
+                t_lbl = Gtk.Label(label=zone.title.upper(), xalign=0)
+                t_lbl.get_style_context().add_class("gem-os-zone-title")
+                s_lbl = Gtk.Label(label=zone.subtitle, xalign=0)
+                s_lbl.get_style_context().add_class("gem-os-zone-sub")
+                lane.pack_start(t_lbl, False, False, 0)
+                lane.pack_start(s_lbl, False, False, 0)
+
+                subgrid = Gtk.Grid()
+                subgrid.set_row_spacing(int(DEFAULT_INTRA_GAP_PX))
+                subgrid.set_column_spacing(int(DEFAULT_INTRA_GAP_PX))
+                subgrid.set_column_homogeneous(True)
+                for idx, aid in enumerate(zone.app_ids):
+                    spec = GEM_APP_BY_ID.get(aid)
+                    if spec is None:
+                        continue
+                    btn = self._build_overview_tile(
+                        spec,
+                        scale=scale,
+                        pack_id=pack_id,
+                        app_looks=app_looks,
+                        open_apps=open_apps,
+                        compact=True,
+                    )
+                    subgrid.attach(btn, idx % 2, idx // 2, 1, 1)
+                lane.pack_start(subgrid, False, False, 4)
+                self.grid.attach(lane, z_idx, 0, 1, 1)
+
+            self.grid.show_all()
+            self._sync_pager_visibility()
+            return
+
+        # View 1 (Studio & Kernel), View 2 (Settings), or Instant Search across all 35 apps
+        if query:
+            items = filter_app_catalog(query, page=None)
+        elif self._page == 1:
+            items = [GEM_APP_BY_ID[aid] for aid in STUDIO_AND_KERNEL_APP_IDS if aid in GEM_APP_BY_ID]
+        else:
+            items = [GEM_APP_BY_ID[aid] for aid in SETTINGS_SUBPAGE_IDS if aid in GEM_APP_BY_ID]
+
+        self._current_items = items
+        self.grid.set_column_spacing(22)
+        self.grid.set_row_spacing(18)
         cols = 5
         shown = items[:15]
         for idx, spec in enumerate(shown):
-            btn = Gtk.Button()
-            btn.set_relief(Gtk.ReliefStyle.NONE)
-            btn.set_can_focus(False)
-            btn.get_style_context().add_class("gem-os-app-tile")
-            btn.set_tooltip_text(f"{spec.label}: {spec.description}\n(Right-click to Add to Canvas, Pin to Bar, or change App Look)")
-
-            inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-            inner.set_halign(Gtk.Align.CENTER)
-            inner.set_valign(Gtk.Align.CENTER)
-
-            img = Gtk.Image.new_from_surface(
-                render_app_icon_surface(spec.id, spec.accent, size=54, scale=scale, pack_id=pack_id, app_looks=app_looks)
+            btn = self._build_overview_tile(
+                spec,
+                scale=scale,
+                pack_id=pack_id,
+                app_looks=app_looks,
+                open_apps=open_apps,
+                compact=False,
             )
-            lbl = Gtk.Label(label=spec.label)
-            lbl.set_ellipsize(Pango.EllipsizeMode.END)
-            lbl.set_max_width_chars(13)
-            lbl.get_style_context().add_class("gem-os-app-label")
-
-            run_dot = Gtk.DrawingArea()
-            run_dot.set_size_request(8, 6)
-            run_dot.connect("draw", self._on_draw_running_dot, spec.id in open_apps)
-
-            inner.pack_start(img, False, False, 0)
-            inner.pack_start(lbl, False, False, 0)
-            inner.pack_start(run_dot, False, False, 0)
-            btn.add(inner)
-            btn.connect("clicked", lambda _b, k=spec.id: self._launch(k))
-
-            def _on_press(w: Any, ev: Any, sp: GemAppSpec = spec) -> bool:
-                if ev.button == 3:
-                    self._open_tile_context_menu(w, sp)
-                    return True
-                return False
-
-            btn.connect("button-press-event", _on_press)
             self.grid.attach(btn, idx % cols, idx // cols, 1, 1)
-            self._tile_widgets[spec.id] = btn
 
-        # Preserve fixed 5-column left alignment on Page 2 and short search results
         if shown and len(shown) < cols:
             for c in range(len(shown), cols):
                 spacer = Gtk.Box()

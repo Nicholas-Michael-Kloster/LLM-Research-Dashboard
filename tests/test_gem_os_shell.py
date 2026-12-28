@@ -270,6 +270,18 @@ def test_gtk_blank_canvas_desktop_add_to_canvas_pin_to_bar_and_dedicated_full_pa
         assert not win.bp_page_bar.get_visible()
         assert not win.bp_status_bar.get_visible()
 
+        # 1b. Enterprise Spatial Home + Floating Dock + 3-Zone Overview + AI Scene Graph
+        assert set(win.gem_canvas_view._dock_widgets.keys()) >= {"live", "browser", "models", "evals", "intercept", "settings", "all_apps"}
+        assert set(win.gem_canvas_view._home_quick_widgets.keys()) == {"live", "dashboard", "optics", "browser", "models", "systat", "evals", "intercept", "fuzzer"}
+        sg = win.export_spatial_scene_graph()
+        assert sg["spatial_audit"]["all_invariants_passed"] is True
+        assert sg["spatial_audit"]["gestalt"]["gamma_gestalt"] > 1.618
+        assert len(sg["zones"]) == 3
+        win.toggle_show_apps(True)
+        assert win.is_show_apps_open() is True
+        assert len(win.show_apps_overlay._tile_widgets) == 18
+        win.toggle_show_apps(False)
+
         # 2. Add apps to Canvas desktop -> icons appear on Canvas and persist in preferences.json
         assert win.toggle_canvas_shell_app("live", persist=True) is True
         assert win.toggle_canvas_shell_app("sunburst", persist=True) is True

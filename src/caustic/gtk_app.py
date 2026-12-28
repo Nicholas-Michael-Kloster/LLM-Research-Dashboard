@@ -1801,6 +1801,31 @@ class CausticWindow(Gtk.ApplicationWindow):
     def is_show_apps_open(self) -> bool:
         return bool(getattr(self, "show_apps_overlay", None) is not None and self.show_apps_overlay.is_open())
 
+    def export_spatial_scene_graph(self) -> dict[str, Any]:
+        """Return deterministic 0-token AI Spatial Scene Graph for GEM Canvas, Dock, and Overview."""
+        from .spatial_layout import build_spatial_scene_graph
+
+        cur = str(self.bp_stack.get_visible_child_name() or "canvas") if hasattr(self, "bp_stack") else "canvas"
+        ws_list = [
+            {
+                "index": idx,
+                "page": ws.page,
+                "active_app_id": ws.active_app_id,
+                "is_empty": ws.is_empty,
+                "active": idx == self.workspace_mgr.active_index,
+            }
+            for idx, ws in enumerate(self.workspace_mgr.workspaces)
+        ]
+        prefs = self._get_shell_prefs()
+        return build_spatial_scene_graph(
+            app_by_id=GEM_APP_BY_ID,
+            open_apps=sorted(self.workspace_mgr.open_app_ids()),
+            active_page=cur,
+            canvas_icons=list(prefs.get("shell_canvas_icons") or []),
+            pinned_bar_apps=list(prefs.get("shell_dock_pins") or []),
+            workspaces=ws_list,
+        )
+
     def toggle_show_apps(self, open_state: bool | None = None) -> bool:
         want = (not self.is_show_apps_open()) if open_state is None else bool(open_state)
         if want:
@@ -7828,6 +7853,12 @@ class CausticWindow(Gtk.ApplicationWindow):
             return True
         if ctrl and ev.keyval == Gdk.KEY_space:
             self.toggle_show_apps()
+            return True
+        if ctrl and not shift and ev.keyval in (Gdk.KEY_k, Gdk.KEY_K):
+            if not self.is_show_apps_open():
+                self.toggle_show_apps(True)
+            if hasattr(self, "show_apps_overlay"):
+                self.show_apps_overlay.search_entry.grab_focus()
             return True
         if ctrl and shift and ev.keyval in (Gdk.KEY_d, Gdk.KEY_D):
             self.toggle_detach_terminal()
