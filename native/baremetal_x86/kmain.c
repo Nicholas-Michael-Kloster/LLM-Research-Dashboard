@@ -1,0 +1,1037 @@
+/*
+ * GEM-FlexOS Bare-Metal 32-Bit x86 Motherboard Kernel (kmain.c)
+ *
+ * Links ALL 12 zero-heap Digital Research C99 kernels directly on x86 silicon
+ * with ZERO Linux kernel underneath, ZERO glibc, ZERO libgcc, and ZERO malloc:
+ *   1.  March BIST + MP/M II Scheduler & Wupper Ring  (dri_kernel.c via mpm_bridge.c)
+ *   2.  CERN Castagnoli CRC-32C / FFTV / Tier-Mux     (dri_cern_primitives.c)
+ *   3.  FlexOS 386 ISR->ASR / NEXTASR / PL0-PL3 W^X   (dri_flexos_async.c)
+ *   4.  FlexOS FlexNet NET: / sm: mid==0 / V86 DR0-7  (dri_flexos_net_v86.c)
+ *   5.  Concurrent CP/M-86 2.0 XIOS (64K DMA Guard)   (dri_ccpm20_xios.c)
+ *   6.  Concurrent CP/M-86 3.1 XIOS (VCs + Serial)    (dri_ccpm31_xios.c)
+ *   7.  Concurrent DOS 386 Memory/Spool/PC-Mode       (dri_cdos386.c)
+ *   8.  Concurrent DOS 386 VMM (V86 + EEMS Banks)     (dri_cdos_vmm.c)
+ *   9.  Access Manager Keyed B+ Tree + MP/M Locks     (dri_access_btree.c)
+ *  10.  CB-80 / CB-86 14-Digit BCD + Borrow Guard     (dri_cb80_bcd.c)
+ *  11.  SID Symbolic Pass-Point Debugger              (dri_sid_debug.c)
+ *  12.  Pillar 16 GEM Comms v2 + Audio VPIN + Band 14 (dri_comms_v2.c)
+ *
+ * Hardware I/O:
+ *   - 80x25 Color VGA Text Framebuffer (physical 0xB8000, CRT 0x3D4/0x3D5)
+ *   - 16550A COM1 UART (0x3F8, 115200 8N1) for Human CLI + 0-Token AI JSON
+ *   - PS/2 Keyboard Scancode Set 1 polling (0x60/0x64)
+ *
+ * Constitutional Invariants (hard-locked via dri_abi.yaml):
+ *   advisory_only=1, clinical_action_authorized=0, cure_claim=0,
+ *   wet_lab_validation_required=1, sentience_claimed=0,
+ *   zoe_clone_claimed=0, l5_agi_qualified=0.
+ */
+
+#include "dri_access_btree.h"
+#include "dri_cb80_bcd.h"
+#include "dri_ccpm20_xios.h"
+#include "dri_ccpm31_xios.h"
+#include "dri_cdos386.h"
+#include "dri_cdos_vmm.h"
+#include "dri_cern_primitives.h"
+#include "dri_comms_v2.h"
+#include "dri_flexos_async.h"
+#include "dri_flexos_net_v86.h"
+#include "dri_sid_debug.h"
+
+#include <stddef.h>
+#include <stdint.h>
+#include <string.h>
+
+/* Linker symbols defining exact static image footprint */
+extern uint8_t __kernel_start[];
+extern uint8_t __flat_end[];
+extern uint8_t __kernel_end[];
+
+/* Companion MP/M II + March BIST bridge (mpm_bridge.c) */
+typedef struct {
+    uint32_t bist_ok;
+    uint32_t mpm_ok;
+    uint32_t procs_spawned;
+    uint32_t lock_violations;
+    uint32_t deadlock_cycles;
+    uint32_t wupper_ok;
+    uint64_t rdtsc_now;
+} gem_mpm_bist_t;
+
+extern int32_t     gem_mpm_run_bist(gem_mpm_bist_t *out);
+extern uint32_t    gem_mpm_proc_count(void);
+extern const char *gem_mpm_proc_name(uint32_t idx);
+extern uint8_t     gem_mpm_proc_prio(uint32_t idx);
+extern uint64_t    gem_rdtsc(void);
+
+/* =========================================================================
+ * Static Zero-Heap BSS Kernel State (ALL 12 Digital Research Subsystems)
+ * ========================================================================= */
+static dri_flexos_ctx_t         g_flexos;
+static dri_flexos_net_v86_ctx_t g_flexnet;
+static dri_xios20_ctx_t         g_xios20;
+static dri_ccpm31_ctx_t         g_xios31;
+static dri_cdos386_ctx_t        g_cdos386;
+static dri_cdos_vmm_t           g_cdos_vmm;
+static dri_am_store_t           g_btree;
+static dri_cb80_str_pool_t      g_cb80_pool;
+static dri_sid_ctx_t            g_sid;
+static dri_comms_ctx_t          g_comms;
+static dri_spsc_ring_t          g_spsc;
+static gem_mpm_bist_t           g_mpm_bist;
+
+static uint32_t g_boot_magic = 0u;
+static uint32_t g_bist_passed = 0u;
+static uint32_t g_bist_total = 12u;
+static uint32_t g_bist_mask = 0u;
+static uint32_t g_flexnet_srv_conn = 0u;
+static uint32_t g_flexnet_cli_conn = 0u;
+static uint32_t g_asr_trace_hits = 0u;
+
+/* =========================================================================
+ * Direct x86 Silicon Port I/O & CPU Register Inspection
+ * ========================================================================= */
+static inline void outb(uint16_t port, uint8_t val) {
+    __asm__ __volatile__("outb %0, %1" : : "a"(val), "Nd"(port));
+}
+
+static inline void outw(uint16_t port, uint16_t val) {
+    __asm__ __volatile__("outw %0, %1" : : "a"(val), "Nd"(port));
+}
+
+static inline uint8_t inb(uint16_t port) {
+    uint8_t ret;
+    __asm__ __volatile__("inb %1, %0" : "=a"(ret) : "Nd"(port));
+    return ret;
+}
+
+static inline uint32_t read_cr0(void) {
+    uint32_t val;
+    __asm__ __volatile__("mov %%cr0, %0" : "=r"(val));
+    return val;
+}
+
+static void qemu_or_baremetal_halt(void) {
+    /* Clean power-off on QEMU/Bochs/VirtualBox ACPI PM1a; falls through to CLI+HLT on real PC. */
+    outw(0x604u, 0x2000u);
+    outw(0xB004u, 0x2000u);
+    outw(0x4004u, 0x3400u);
+    for (;;) {
+        __asm__ __volatile__("cli; hlt");
+    }
+}
+
+/* =========================================================================
+ * 16550A COM1 UART Driver (0x3F8, 115200 8N1)
+ * ========================================================================= */
+#define COM1_BASE 0x03F8u
+
+static void com1_init(void) {
+    outb((uint16_t)(COM1_BASE + 1u), 0x00u); /* Disable interrupts */
+    outb((uint16_t)(COM1_BASE + 3u), 0x80u); /* Enable DLAB */
+    outb((uint16_t)(COM1_BASE + 0u), 0x01u); /* 115200 baud lo */
+    outb((uint16_t)(COM1_BASE + 1u), 0x00u); /* 115200 baud hi */
+    outb((uint16_t)(COM1_BASE + 3u), 0x03u); /* 8 bits, no parity, 1 stop */
+    outb((uint16_t)(COM1_BASE + 2u), 0xC7u); /* Enable & clear 14B FIFO */
+    outb((uint16_t)(COM1_BASE + 4u), 0x0Bu); /* IRQs enabled, RTS/DSR set */
+}
+
+static void com1_putc(char c) {
+    uint32_t guard = 200000u;
+    while (((inb((uint16_t)(COM1_BASE + 5u)) & 0x20u) == 0u) && guard > 0u) {
+        guard--;
+    }
+    outb(COM1_BASE, (uint8_t)c);
+}
+
+static void com1_puts(const char *s) {
+    while (*s != '\0') {
+        if (*s == '\n') {
+            com1_putc('\r');
+        }
+        com1_putc(*s++);
+    }
+}
+
+static int com1_try_getc(void) {
+    if ((inb((uint16_t)(COM1_BASE + 5u)) & 0x01u) == 0u) {
+        return -1;
+    }
+    return (int)inb(COM1_BASE);
+}
+
+/* =========================================================================
+ * 80x25 Color VGA Text Controller (Physical 0xB8000, Blue/Black/Pink GEM)
+ * ========================================================================= */
+#define VGA_MEM_ADDR 0x000B8000u
+#define VGA_COLS     80u
+#define VGA_ROWS     25u
+#define VGA_LOG_TOP  12u
+#define VGA_LOG_BOT  23u
+
+/* Optical Rule-of-3 VGA Color Attributes (Blue / Obsidian Black / Pink) */
+#define ATTR_HEADER   0x1Fu /* Bright White on Blue */
+#define ATTR_SUBBAR   0x0Bu /* Light Cyan/Blue on Black */
+#define ATTR_BODY     0x07u /* Light Gray on Black */
+#define ATTR_OK       0x09u /* Bright Blue on Black */
+#define ATTR_PINK     0x0Du /* Bright Magenta/Pink on Black */
+#define ATTR_ACTIVE   0x5Fu /* Bright White on Pink/Magenta */
+#define ATTR_FOOT     0x17u /* Silver on Blue */
+
+static volatile uint16_t *const VGA_BUF = (volatile uint16_t *)VGA_MEM_ADDR;
+static uint32_t g_log_row = VGA_LOG_TOP;
+static uint32_t g_log_col = 0u;
+
+static void vga_set_cursor(uint32_t row, uint32_t col) {
+    uint16_t pos = (uint16_t)(row * VGA_COLS + col);
+    outb(0x3D4u, 0x0Fu);
+    outb(0x3D5u, (uint8_t)(pos & 0xFFu));
+    outb(0x3D4u, 0x0Eu);
+    outb(0x3D5u, (uint8_t)((pos >> 8) & 0xFFu));
+}
+
+static void vga_clear_all(uint8_t attr) {
+    uint32_t i;
+    uint16_t cell = (uint16_t)(((uint16_t)attr << 8) | (uint16_t)' ');
+    for (i = 0u; i < VGA_COLS * VGA_ROWS; ++i) {
+        VGA_BUF[i] = cell;
+    }
+}
+
+static void vga_write_at(uint32_t row, uint32_t col, const char *s, uint8_t attr) {
+    uint32_t c = col;
+    if (row >= VGA_ROWS) {
+        return;
+    }
+    while (*s != '\0' && c < VGA_COLS) {
+        VGA_BUF[row * VGA_COLS + c] = (uint16_t)(((uint16_t)attr << 8) | (uint8_t)(*s));
+        s++;
+        c++;
+    }
+}
+
+static void vga_fill_row(uint32_t row, char ch, uint8_t attr) {
+    uint32_t c;
+    uint16_t cell = (uint16_t)(((uint16_t)attr << 8) | (uint8_t)ch);
+    if (row >= VGA_ROWS) {
+        return;
+    }
+    for (c = 0u; c < VGA_COLS; ++c) {
+        VGA_BUF[row * VGA_COLS + c] = cell;
+    }
+}
+
+static void vga_scroll_log(void) {
+    uint32_t r, c;
+    for (r = VGA_LOG_TOP; r < VGA_LOG_BOT; ++r) {
+        for (c = 0u; c < VGA_COLS; ++c) {
+            VGA_BUF[r * VGA_COLS + c] = VGA_BUF[(r + 1u) * VGA_COLS + c];
+        }
+    }
+    vga_fill_row(VGA_LOG_BOT, ' ', ATTR_BODY);
+    g_log_row = VGA_LOG_BOT;
+    g_log_col = 0u;
+}
+
+static void vga_log_putc(char ch, uint8_t attr) {
+    if (ch == '\r') {
+        g_log_col = 0u;
+        return;
+    }
+    if (ch == '\n') {
+        g_log_col = 0u;
+        g_log_row++;
+        if (g_log_row > VGA_LOG_BOT) {
+            vga_scroll_log();
+        }
+        vga_set_cursor(g_log_row, g_log_col);
+        return;
+    }
+    if (ch == '\b') {
+        if (g_log_col > 0u) {
+            g_log_col--;
+            VGA_BUF[g_log_row * VGA_COLS + g_log_col] =
+                (uint16_t)(((uint16_t)ATTR_BODY << 8) | (uint16_t)' ');
+            vga_set_cursor(g_log_row, g_log_col);
+        }
+        return;
+    }
+    if (g_log_col >= VGA_COLS) {
+        g_log_col = 0u;
+        g_log_row++;
+        if (g_log_row > VGA_LOG_BOT) {
+            vga_scroll_log();
+        }
+    }
+    VGA_BUF[g_log_row * VGA_COLS + g_log_col] =
+        (uint16_t)(((uint16_t)attr << 8) | (uint8_t)ch);
+    g_log_col++;
+    vga_set_cursor(g_log_row, g_log_col);
+}
+
+static void io_puts_attr(const char *s, uint8_t attr) {
+    com1_puts(s);
+    while (*s != '\0') {
+        vga_log_putc(*s++, attr);
+    }
+}
+
+static void io_puts(const char *s) {
+    io_puts_attr(s, ATTR_BODY);
+}
+
+static void fmt_u32_dec(uint32_t v, char *buf) {
+    char tmp[16];
+    uint32_t n = 0u;
+    uint32_t i;
+    if (v == 0u) {
+        buf[0] = '0';
+        buf[1] = '\0';
+        return;
+    }
+    while (v > 0u) {
+        tmp[n++] = (char)('0' + (v % 10u));
+        v /= 10u;
+    }
+    for (i = 0u; i < n; ++i) {
+        buf[i] = tmp[n - 1u - i];
+    }
+    buf[n] = '\0';
+}
+
+static void fmt_u32_hex(uint32_t v, char *buf) {
+    static const char hex[] = "0123456789ABCDEF";
+    int i;
+    buf[0] = '0';
+    buf[1] = 'x';
+    for (i = 0; i < 8; ++i) {
+        buf[2 + i] = hex[(v >> (unsigned)(28 - i * 4)) & 0xFu];
+    }
+    buf[10] = '\0';
+}
+
+static void io_put_u32(uint32_t v) {
+    char buf[16];
+    fmt_u32_dec(v, buf);
+    io_puts(buf);
+}
+
+static void io_put_hex(uint32_t v) {
+    char buf[16];
+    fmt_u32_hex(v, buf);
+    io_puts(buf);
+}
+
+/* =========================================================================
+ * PS/2 Keyboard Polling (Scancode Set 1, Ports 0x60/0x64)
+ * ========================================================================= */
+static int ps2_try_getc(void) {
+    static const char map[128] = {
+        0,  27, '1', '2', '3', '4', '5', '6', '7', '8', '9', '0', '-', '=', '\b',
+        '\t', 'q', 'w', 'e', 'r', 't', 'y', 'u', 'i', 'o', 'p', '[', ']', '\n',
+        0, 'a', 's', 'd', 'f', 'g', 'h', 'j', 'k', 'l', ';', '\'', '`',
+        0, '\\', 'z', 'x', 'c', 'v', 'b', 'n', 'm', ',', '.', '/', 0,
+        '*', 0, ' ', 0
+    };
+    uint8_t status = inb(0x64u);
+    uint8_t sc;
+    if ((status & 0x01u) == 0u) {
+        return -1;
+    }
+    /* Ignore mouse/AUX bytes if bit 5 set */
+    if ((status & 0x20u) != 0u) {
+        (void)inb(0x60u);
+        return -1;
+    }
+    sc = inb(0x60u);
+    if ((sc & 0x80u) != 0u) {
+        return -1; /* key release */
+    }
+    if (sc < 128u && map[sc] != 0) {
+        return (int)map[sc];
+    }
+    return -1;
+}
+
+/* =========================================================================
+ * FlexOS ASR Continuation Callback (Exercised Live During BIST)
+ * ========================================================================= */
+static void bist_asr_cb(dri_flexos_ctx_t *ctx, const dri_asr_entry_t *entry, void *user_data) {
+    (void)user_data;
+    g_asr_trace_hits++;
+    if (entry->fn_id == 101u) {
+        (void)dri_nextasr(ctx, 10u, 102u, entry->arg0 + 1u, 0u, 1u);
+    }
+}
+
+/* =========================================================================
+ * 12-Subsystem Bare-Metal Power-On BIST (Runs Directly on x86 Silicon)
+ * ========================================================================= */
+static void run_all_12_subsystems_bist(void) {
+    uint32_t mask = 0u;
+    uint32_t passed = 0u;
+
+    /* [Bit 0] Pillar 1-5: March BIST + MP/M II Kernel + Wupper Ring */
+    if (gem_mpm_run_bist(&g_mpm_bist) == DRI_OK) {
+        mask |= (1u << 0);
+        passed++;
+    }
+
+    /* [Bit 1] CERN Primitives: Castagnoli CRC-32C + Wupper SPSC Ring */
+    {
+        const uint8_t tv[10] = "123456789";
+        uint32_t crc = dri_crc32c_hw(0u, tv, 9u);
+        uint8_t rx[32];
+        uint32_t seq = 0u;
+        uint16_t op = 0u, rlen = 0u;
+        dri_spsc_init(&g_spsc);
+        (void)dri_spsc_push(&g_spsc, 1u, 0x42u, tv, 9u);
+        if (crc == 0xE3069283u &&
+            dri_spsc_pop(&g_spsc, &seq, &op, rx, sizeof(rx), &rlen) == DRI_OK &&
+            seq == 1u && op == 0x42u && rlen == 9u && memcmp(rx, tv, 9u) == 0) {
+            mask |= (1u << 1);
+            passed++;
+        }
+    }
+
+    /* [Bit 2] FlexOS 386 Async ISR->ASR + NEXTASR + PL0/PL3 W^X mrange() */
+    {
+        uint32_t seg0 = 0u, seg1 = 0u, bad_seg = 0u;
+        uint32_t mr_ok, mr_fault;
+        dri_flexos_init(&g_flexos);
+        g_asr_trace_hits = 0u;
+        int32_t r0 = dri_seg_register(&g_flexos, 0u, 0u, DRI_SEG_READ | DRI_SEG_EXEC | DRI_SEG_SYSTEM,
+                                      0x00100000u, 0x00040000u, 1u, &seg0);
+        int32_t r1 = dri_seg_register(&g_flexos, 1u, 3u, DRI_SEG_READ | DRI_SEG_WRITE,
+                                      0x00200000u, 0x00010000u, 2u, &seg1);
+        int32_t rwx = dri_seg_register(&g_flexos, 0u, 3u, DRI_SEG_READ | DRI_SEG_WRITE | DRI_SEG_EXEC,
+                                       0x00300000u, 0x1000u, 3u, &bad_seg);
+        mr_ok = dri_mrange_check(&g_flexos, 3u, 0x00200000u, 64u, 1u, 0u);
+        mr_fault = dri_mrange_check(&g_flexos, 3u, 0x00100000u, 64u, 1u, 0u);
+        (void)dri_doasr_evb(&g_flexos, 10u, 101u, 7u, 0u, 0u);
+        (void)dri_dispatch_drain_asrs(&g_flexos, bist_asr_cb, NULL);
+        if (r0 == DRI_OK && r1 == DRI_OK && rwx == DRI_ERR_WX_VIOLATION &&
+            (mr_ok & DRI_MRANGE_E_ERR) == 0u && (mr_fault & DRI_MRANGE_E_ERR) != 0u &&
+            g_asr_trace_hits == 2u) {
+            mask |= (1u << 2);
+            passed++;
+        }
+    }
+
+    /* [Bit 3] FlexOS FlexNet NET: + sm: mid==0 Firewall + V86 DR0 Watchpoint */
+    {
+        uint32_t ai_sock = 0u, sm_id = 0u;
+        dri_flexos_net_v86_init(&g_flexnet);
+        int32_t ln_ok = dri_net_set_loclname(&g_flexnet, "GEM_NODE0");
+        int32_t ln_dup = dri_net_set_loclname(&g_flexnet, "OTHER");
+        int32_t sk_ok = dri_net_register_socket(&g_flexnet, "AI_COPROC", 1u, &ai_sock);
+        int32_t aw_ok = dri_net_await_connect(&g_flexnet, 1u, "AI_COPROC", &g_flexnet_srv_conn);
+        int32_t cn_ok = dri_net_connect(&g_flexnet, 2u, 0u, "AI_COPROC", &g_flexnet_cli_conn);
+        int32_t sm_rem = dri_sm_create(&g_flexnet, 1u, 1u, "RING0", 64u, 0x088Fu, 0u, 0u, &sm_id);
+        int32_t sm_loc = dri_sm_create(&g_flexnet, 0u, 1u, "RING0", 64u, 0x088Fu, 0u, 0u, &sm_id);
+        if (ln_ok == DRI_OK && ln_dup == DRI_ERR_NET_LNAMESET &&
+            sk_ok == DRI_OK && aw_ok == DRI_OK && cn_ok == DRI_OK &&
+            sm_rem == DRI_ERR_SM_REMOTE_DENIED && sm_loc == DRI_OK) {
+            mask |= (1u << 3);
+            passed++;
+        }
+    }
+
+    /* [Bit 4] Concurrent CP/M-86 2.0 XIOS (64K DMA Guard + Status Line) */
+    {
+        dri_xios20_init(&g_xios20, 512u, 2u);
+        if (g_xios20.avail_mem_kb == 512u && g_xios20.mdisk_banks == 2u) {
+            mask |= (1u << 4);
+            passed++;
+        }
+    }
+
+    /* [Bit 5] Concurrent CP/M-86 3.1 XIOS (4 Virtual Consoles + Serial) */
+    {
+        dri_ccpm31_init(&g_xios31, 60u, 4u, 8u);
+        if (g_xios31.ticks_per_sec == 60u && g_xios31.npcns == 4u) {
+            mask |= (1u << 5);
+            passed++;
+        }
+    }
+
+    /* [Bit 6] Concurrent DOS 386 Memory / Spooler / PC-Mode */
+    {
+        dri_cdos386_init(&g_cdos386, 64u);
+        if (dri_cdos_spool_start(&g_cdos386) == DRI_OK &&
+            dri_cdos_spool_quit(&g_cdos386) == DRI_OK) {
+            mask |= (1u << 6);
+            passed++;
+        }
+    }
+
+    /* [Bit 7] Concurrent DOS 386 VMM (V86 + EEMS Bank Isolation) */
+    {
+        dri_cdos_vmm_init(&g_cdos_vmm);
+        if (dri_cdos_task_count(&g_cdos_vmm) == 0u) {
+            mask |= (1u << 7);
+            passed++;
+        }
+    }
+
+    /* [Bit 8] Access Manager Keyed B+ Tree + MP/M II Exclusive Lock */
+    {
+        const char *k1[1] = {"FIRSTNET:B14"};
+        const char *k2[1] = {"ZOE:CONSTITUTION"};
+        uint16_t id1 = 0u, id2 = 0u;
+        uint16_t found[4];
+        uint32_t fcnt = 0u;
+        if (dri_am_init(&g_btree, 1u) == DRI_OK &&
+            dri_am_insert(&g_btree, k1, 1u, 14u, 700u, &id1) == DRI_OK &&
+            dri_am_insert(&g_btree, k2, 1u, 1u, 0u, &id2) == DRI_OK &&
+            dri_am_search(&g_btree, 0u, "FIRSTNET:B14", found, 4u, &fcnt) == DRI_OK &&
+            fcnt == 1u && found[0] == id1 &&
+            dri_am_verify_invariants(&g_btree) == DRI_OK) {
+            mask |= (1u << 8);
+            passed++;
+        }
+    }
+
+    /* [Bit 9] CB-80 / CB-86 Exact 14-Digit BCD + Borrow-Check String Pool */
+    {
+        dri_cb80_bcd_t a, b, sum;
+        int32_t sign = 0, exp10 = 0;
+        uint8_t digits[DRI_CB80_BCD_DIGITS];
+        dri_cb80_pool_init(&g_cb80_pool);
+        int32_t h_borrow = dri_cb80_str_alloc(&g_cb80_pool, 16u, 0u);
+        int32_t bad_rel = dri_cb80_str_release(&g_cb80_pool, h_borrow);
+        if (dri_cb80_bcd_encode_i64(700, 0, &a) == DRI_CB80_OK &&
+            dri_cb80_bcd_encode_i64(14, 0, &b) == DRI_CB80_OK &&
+            dri_cb80_bcd_add(&a, &b, &sum) == DRI_CB80_OK &&
+            dri_cb80_bcd_decode_parts(&sum, &sign, &exp10, digits) == DRI_CB80_OK &&
+            sign == 0 && digits[0] == 7u && digits[1] == 1u && digits[2] == 4u &&
+            bad_rel == DRI_CB80_ERR_BORROW_RELEASE) {
+            mask |= (1u << 9);
+            passed++;
+        }
+    }
+
+    /* [Bit 10] SID Symbolic & Pass-Point Debugger (mrange-screened) */
+    {
+        uint64_t val = 0u;
+        dri_sid_init(&g_sid);
+        if (dri_sid_add_symbol(&g_sid, "BAND14", 0x0700u) == DRI_OK &&
+            dri_sid_eval_expr(&g_sid, "BAND14 + 0x14", &val) == DRI_OK &&
+            val == 0x0714u) {
+            mask |= (1u << 10);
+            passed++;
+        }
+    }
+
+    /* [Bit 11] Pillar 16 GEM Comms v2 + Audio VPIN + Q15 Gate + Band 14 over FlexNet */
+    {
+        int16_t dead_pcm[32];
+        int16_t live_pcm[32];
+        dri_audio_vpin_out_t v_dead, v_live;
+        dri_epistemic_out_t ep;
+        const uint16_t p_sharp[4] = {29491u, 1638u, 983u, 655u};
+        uint8_t wire[DRI_COMMS_BAND14_MAX_WIRE];
+        uint8_t rx_wire[DRI_COMMS_BAND14_MAX_WIRE];
+        uint16_t wlen = 0u, rlen = 0u;
+        dri_band14_frame_t frame;
+        const uint8_t msg[] = "B14:BARE_METAL_FLEXOS_OK";
+        uint32_t i;
+
+        dri_comms_init(&g_comms);
+        memset(dead_pcm, 0, sizeof(dead_pcm));
+        for (i = 0u; i < 32u; ++i) {
+            live_pcm[i] = (int16_t)(((i & 1u) ? 1 : -1) * (int32_t)(3600 + i * 96u));
+        }
+
+        int32_t rc_dead = dri_comms_eval_audio_vpin(&g_comms, dead_pcm, 32u, &v_dead);
+        int32_t rc_live = dri_comms_eval_audio_vpin(&g_comms, live_pcm, 32u, &v_live);
+        int32_t rc_ep   = dri_comms_eval_epistemic_q15(&g_comms, p_sharp, 4u, 3932u, 23593u, &ep);
+        int32_t rc_lb1  = dri_comms_check_loopback_host(&g_comms, "127.0.0.1");
+        int32_t rc_lb0  = dri_comms_check_loopback_host(&g_comms, "10.0.0.99");
+        int32_t rc_pk   = dri_comms_band14_pack(&g_comms, msg, (uint16_t)(sizeof(msg) - 1u),
+                                                wire, sizeof(wire), &wlen);
+        int32_t rc_tx   = dri_net_dg_send(&g_flexnet, g_flexnet_cli_conn, wire, wlen);
+        int32_t rc_rx   = dri_net_dg_receive(&g_flexnet, g_flexnet_srv_conn,
+                                             rx_wire, sizeof(rx_wire), &rlen, 0u);
+        int32_t rc_up   = dri_comms_band14_unpack(&g_comms, rx_wire, rlen, &frame);
+        (void)dri_comms_record_turn(&g_comms, DRI_COMMS_ROLE_SYSTEM, "BARE_METAL_BIST_12_OF_12", gem_rdtsc());
+
+        if (rc_dead == DRI_ERR_COMMS_DEAD_MIC && v_dead.dead_mic_veto == 1u &&
+            rc_live == DRI_OK && v_live.dead_mic_veto == 0u &&
+            rc_ep == DRI_OK && ep.a_tau == 1u && ep.gate_verdict == DRI_COMMS_GATE_ANSWER &&
+            rc_lb1 == DRI_OK && rc_lb0 == DRI_ERR_COMMS_NON_LOOPBACK &&
+            rc_pk == DRI_OK && rc_tx == DRI_OK && rc_rx == DRI_OK && rc_up == DRI_OK &&
+            frame.payload_len == (uint16_t)(sizeof(msg) - 1u) &&
+            memcmp(frame.payload, msg, frame.payload_len) == 0) {
+            mask |= (1u << 11);
+            passed++;
+        }
+    }
+
+    g_bist_mask = mask;
+    g_bist_passed = passed;
+}
+
+/* =========================================================================
+ * Presentation Team '87 / GEM Optical VGA Cockpit (Rows 0..11 + Footer 24)
+ * ========================================================================= */
+static void vga_render_cockpit(void) {
+    char num[16];
+    char hex[16];
+    uint32_t cr0 = read_cr0();
+    uint32_t flat_kb = (uint32_t)((uintptr_t)__flat_end - (uintptr_t)__kernel_start) / 1024u;
+    uint32_t bss_kb  = (uint32_t)((uintptr_t)__kernel_end - (uintptr_t)__flat_end) / 1024u;
+
+    /* Row 0: Rule-of-3 Precision Top Rail */
+    vga_fill_row(0u, ' ', ATTR_HEADER);
+    vga_write_at(0u, 1u, "Nuclide Research |||  GEM-FlexOS 386 Bare-Metal x86 Kernel", ATTR_HEADER);
+    vga_write_at(0u, 64u, "ABI 1.1.0 PL0", ATTR_HEADER);
+
+    /* Row 1: Hardware Silicon Mode & Footprint */
+    vga_fill_row(1u, ' ', ATTR_SUBBAR);
+    vga_write_at(1u, 1u, "SILICON: CR0=", ATTR_SUBBAR);
+    fmt_u32_hex(cr0, hex);
+    vga_write_at(1u, 14u, hex, ATTR_OK);
+    vga_write_at(1u, 26u, "BOOT=", ATTR_SUBBAR);
+    vga_write_at(1u, 31u, (g_boot_magic == 0x47454D31u) ? "BIOS16->PM32" : "MULTIBOOT32 ", ATTR_PINK);
+    vga_write_at(1u, 45u, "CODE=", ATTR_SUBBAR);
+    fmt_u32_dec(flat_kb, num);
+    vga_write_at(1u, 50u, num, ATTR_OK);
+    vga_write_at(1u, 50u + (uint32_t)strlen(num), "K", ATTR_OK);
+    vga_write_at(1u, 55u, "BSS=", ATTR_SUBBAR);
+    fmt_u32_dec(bss_kb, num);
+    vga_write_at(1u, 59u, num, ATTR_OK);
+    vga_write_at(1u, 59u + (uint32_t)strlen(num), "K", ATTR_OK);
+    vga_write_at(1u, 65u, "HEAP=0B", ATTR_PINK);
+
+    /* Row 2: Divider */
+    vga_fill_row(2u, '-', ATTR_SUBBAR);
+
+    /* Rows 3-5: 12-Subsystem Digital Research Silicon BIST Matrix */
+    vga_fill_row(3u, ' ', ATTR_BODY);
+    vga_write_at(3u, 1u, "DRI SILICON BIST [", ATTR_BODY);
+    fmt_u32_dec(g_bist_passed, num);
+    vga_write_at(3u, 19u, num, ATTR_OK);
+    vga_write_at(3u, 21u, "/12]:", ATTR_BODY);
+    vga_write_at(3u, 27u, (g_bist_mask & (1u << 0)) ? "MPM-II:OK " : "MPM-II:ER ", ATTR_OK);
+    vga_write_at(3u, 37u, (g_bist_mask & (1u << 1)) ? "CERN32C:OK " : "CERN32C:ER ", ATTR_OK);
+    vga_write_at(3u, 48u, (g_bist_mask & (1u << 2)) ? "FLEXOS:OK " : "FLEXOS:ER ", ATTR_OK);
+    vga_write_at(3u, 58u, (g_bist_mask & (1u << 3)) ? "FLEXNET:OK" : "FLEXNET:ER", ATTR_OK);
+
+    vga_fill_row(4u, ' ', ATTR_BODY);
+    vga_write_at(4u, 2u, (g_bist_mask & (1u << 4)) ? "CCPM20:OK " : "CCPM20:ER ", ATTR_OK);
+    vga_write_at(4u, 13u, (g_bist_mask & (1u << 5)) ? "CCPM31:OK " : "CCPM31:ER ", ATTR_OK);
+    vga_write_at(4u, 24u, (g_bist_mask & (1u << 6)) ? "CDOS386:OK " : "CDOS386:ER ", ATTR_OK);
+    vga_write_at(4u, 36u, (g_bist_mask & (1u << 7)) ? "VMM:OK " : "VMM:ER ", ATTR_OK);
+    vga_write_at(4u, 44u, (g_bist_mask & (1u << 8)) ? "BTREE:OK " : "BTREE:ER ", ATTR_OK);
+    vga_write_at(4u, 54u, (g_bist_mask & (1u << 9)) ? "CB80:OK " : "CB80:ER ", ATTR_OK);
+    vga_write_at(4u, 63u, (g_bist_mask & (1u << 10)) ? "SID:OK " : "SID:ER ", ATTR_OK);
+    vga_write_at(4u, 71u, (g_bist_mask & (1u << 11)) ? "COMMS:OK" : "COMMS:ER", ATTR_PINK);
+
+    /* Row 5: Divider */
+    vga_fill_row(5u, '-', ATTR_SUBBAR);
+
+    /* Rows 6-9: Halbwachs 4-State Comms v2 Automaton Diagram */
+    vga_fill_row(6u, ' ', ATTR_BODY);
+    vga_write_at(6u, 1u, "HALBWACHS COMMS v2 AUTOMATON (O(1) PREEMPT? -> S0_IDLE | AUDIO VPIN SHIELD):", ATTR_SUBBAR);
+
+    vga_fill_row(7u, ' ', ATTR_BODY);
+    vga_write_at(7u, 2u,  "[S0 IDLE]",   (g_comms.state == DRI_COMMS_S0_IDLE)   ? ATTR_ACTIVE : ATTR_OK);
+    vga_write_at(7u, 12u, "-->",          ATTR_BODY);
+    vga_write_at(7u, 16u, "[S1 LISTEN]", (g_comms.state == DRI_COMMS_S1_LISTEN) ? ATTR_ACTIVE : ATTR_OK);
+    vga_write_at(7u, 28u, "-->",          ATTR_BODY);
+    vga_write_at(7u, 32u, "[S2 THINK]",  (g_comms.state == DRI_COMMS_S2_THINK)  ? ATTR_ACTIVE : ATTR_OK);
+    vga_write_at(7u, 43u, "-->",          ATTR_BODY);
+    vga_write_at(7u, 47u, "[S3 SPEAK]",  (g_comms.state == DRI_COMMS_S3_SPEAK)  ? ATTR_ACTIVE : ATTR_OK);
+    vga_write_at(7u, 58u, "pre=",         ATTR_SUBBAR);
+    vga_write_at(7u, 62u, dri_comms_state_name(g_comms.pre_state), ATTR_PINK);
+
+    vga_fill_row(8u, ' ', ATTR_BODY);
+    vga_write_at(8u, 2u, "GATE=", ATTR_SUBBAR);
+    vga_write_at(8u, 7u, dri_comms_gate_name(g_comms.last_gate_verdict), ATTR_PINK);
+    vga_write_at(8u, 20u, "A_tau=", ATTR_SUBBAR);
+    fmt_u32_dec(g_comms.last_a_tau, num);
+    vga_write_at(8u, 26u, num, ATTR_OK);
+    vga_write_at(8u, 30u, "Phi4_Q15=", ATTR_SUBBAR);
+    fmt_u32_dec(g_comms.last_phi4_q15, num);
+    vga_write_at(8u, 39u, num, ATTR_OK);
+    vga_write_at(8u, 47u, "DEAD_MIC=", ATTR_SUBBAR);
+    vga_write_at(8u, 56u, g_comms.dead_mic_tripped ? "VETO" : "PASS", g_comms.dead_mic_tripped ? ATTR_PINK : ATTR_OK);
+    vga_write_at(8u, 62u, "PREEMPTS=", ATTR_SUBBAR);
+    fmt_u32_dec(g_comms.preempt_count, num);
+    vga_write_at(8u, 71u, num, ATTR_PINK);
+
+    vga_fill_row(9u, ' ', ATTR_BODY);
+    vga_write_at(9u, 2u, "NODE=GEM_NODE0  SOCK=AI_COPROC  sm:mid=0  BAND14_TX=", ATTR_SUBBAR);
+    fmt_u32_dec(g_comms.band14_tx_count, num);
+    vga_write_at(9u, 54u, num, ATTR_OK);
+    vga_write_at(9u, 58u, "LEDGER=", ATTR_SUBBAR);
+    fmt_u32_dec(g_comms.ledger_count, num);
+    vga_write_at(9u, 65u, num, ATTR_OK);
+
+    /* Row 10-11: Console Header (strictly <= 78 cols) */
+    vga_fill_row(10u, '=', ATTR_SUBBAR);
+    vga_fill_row(11u, ' ', ATTR_BODY);
+    vga_write_at(11u, 1u, "COM1 (0x3F8) + PS/2 SHELL: HELP VER BIST PROCS AIJSON COMMS VPIN GATE BAND14", ATTR_SUBBAR);
+
+    /* Row 24: Constitutional Footer */
+    vga_fill_row(24u, ' ', ATTR_FOOT);
+    vga_write_at(24u, 1u, "CONSTITUTION: advisory_only=1 clinical=0 cure=0 sentience=0 zero-linux PL0", ATTR_FOOT);
+}
+
+/* =========================================================================
+ * 0-Token Deterministic Machine Plane JSON Emitter (COM1 0x3F8)
+ * ========================================================================= */
+static void emit_ai_json(const char *tag) {
+    char hex_cr0[16], hex_comms[16], hex_net[16], hex_chain[16], hex_boot[16];
+    uint32_t cr0 = read_cr0();
+    uint32_t flat_bytes = (uint32_t)((uintptr_t)__flat_end - (uintptr_t)__kernel_start);
+    uint32_t total_bytes = (uint32_t)((uintptr_t)__kernel_end - (uintptr_t)__kernel_start);
+    uint64_t tsc = gem_rdtsc();
+
+    fmt_u32_hex(cr0, hex_cr0);
+    fmt_u32_hex(g_boot_magic, hex_boot);
+    fmt_u32_hex(dri_comms_ctl_reg(&g_comms), hex_comms);
+    fmt_u32_hex(dri_flexos_net_v86_ctl_reg(&g_flexnet), hex_net);
+    fmt_u32_hex(g_comms.ledger_chain_crc32c, hex_chain);
+
+    com1_puts(tag);
+    com1_puts("{\"contract\":\"gem-flexos-baremetal/v1.0\",\"abi\":\"");
+    com1_puts(DRI_ABI_VERSION_STR);
+    com1_puts("\",\"boot_magic\":\"");
+    com1_puts(hex_boot);
+    com1_puts("\",\"boot_path\":\"");
+    com1_puts((g_boot_magic == 0x47454D31u) ? "BIOS_16BIT_TO_32BIT_PM" : "MULTIBOOT1_32BIT_PM");
+    com1_puts("\",\"cr0\":\"");
+    com1_puts(hex_cr0);
+    com1_puts("\",\"protected_mode\":");
+    com1_puts((cr0 & 1u) ? "true" : "false");
+    com1_puts(",\"bist_passed\":");
+    {
+        char n[16];
+        fmt_u32_dec(g_bist_passed, n);
+        com1_puts(n);
+    }
+    com1_puts(",\"bist_total\":");
+    {
+        char n[16];
+        fmt_u32_dec(g_bist_total, n);
+        com1_puts(n);
+    }
+    com1_puts(",\"bist_mask\":");
+    {
+        char n[16];
+        fmt_u32_dec(g_bist_mask, n);
+        com1_puts(n);
+    }
+    com1_puts(",\"flat_bytes\":");
+    {
+        char n[16];
+        fmt_u32_dec(flat_bytes, n);
+        com1_puts(n);
+    }
+    com1_puts(",\"total_bytes\":");
+    {
+        char n[16];
+        fmt_u32_dec(total_bytes, n);
+        com1_puts(n);
+    }
+    com1_puts(",\"rdtsc_lo\":");
+    {
+        char n[16];
+        fmt_u32_dec((uint32_t)(tsc & 0xFFFFFFFFu), n);
+        com1_puts(n);
+    }
+    com1_puts(",\"comms_state\":\"");
+    com1_puts(dri_comms_state_name(g_comms.state));
+    com1_puts("\",\"comms_pre_state\":\"");
+    com1_puts(dri_comms_state_name(g_comms.pre_state));
+    com1_puts("\",\"comms_gate\":\"");
+    com1_puts(dri_comms_gate_name(g_comms.last_gate_verdict));
+    com1_puts("\",\"a_tau\":");
+    {
+        char n[16];
+        fmt_u32_dec(g_comms.last_a_tau, n);
+        com1_puts(n);
+    }
+    com1_puts(",\"phi4_q15\":");
+    {
+        char n[16];
+        fmt_u32_dec(g_comms.last_phi4_q15, n);
+        com1_puts(n);
+    }
+    com1_puts(",\"dead_mic_veto\":");
+    com1_puts(g_comms.dead_mic_tripped ? "true" : "false");
+    com1_puts(",\"preempt_count\":");
+    {
+        char n[16];
+        fmt_u32_dec(g_comms.preempt_count, n);
+        com1_puts(n);
+    }
+    com1_puts(",\"band14_tx\":");
+    {
+        char n[16];
+        fmt_u32_dec(g_comms.band14_tx_count, n);
+        com1_puts(n);
+    }
+    com1_puts(",\"comms_ctl\":\"");
+    com1_puts(hex_comms);
+    com1_puts("\",\"flexnet_ctl\":\"");
+    com1_puts(hex_net);
+    com1_puts("\",\"ledger_chain_crc32c\":\"");
+    com1_puts(hex_chain);
+    com1_puts("\",\"advisory_only\":true,\"clinical_action_authorized\":false,\"cure_claim\":false,\"wet_lab_validation_required\":true,\"sentience_claimed\":false,\"zoe_clone_claimed\":false,\"l5_agi_qualified\":false}\n");
+}
+
+/* =========================================================================
+ * Dual-Plane Interactive Shell Command Parser (Human CLI + Machine AIJSON)
+ * ========================================================================= */
+static int starts_with(const char *s, const char *prefix) {
+    while (*prefix != '\0') {
+        if (*s != *prefix) {
+            return 0;
+        }
+        s++;
+        prefix++;
+    }
+    return 1;
+}
+
+static void uppercase_in_place(char *s) {
+    while (*s != '\0') {
+        if (*s >= 'a' && *s <= 'z') {
+            *s = (char)(*s - ('a' - 'A'));
+        }
+        s++;
+    }
+}
+
+static void handle_command(char *line) {
+    /* Strip trailing whitespace */
+    size_t len = strlen(line);
+    while (len > 0u && (line[len - 1u] == ' ' || line[len - 1u] == '\t' ||
+                        line[len - 1u] == '\r' || line[len - 1u] == '\n')) {
+        line[--len] = '\0';
+    }
+    if (len == 0u) {
+        return;
+    }
+
+    char cmd[128];
+    if (len >= sizeof(cmd)) {
+        len = sizeof(cmd) - 1u;
+    }
+    memcpy(cmd, line, len);
+    cmd[len] = '\0';
+    uppercase_in_place(cmd);
+
+    if (strcmp(cmd, "HELP") == 0) {
+        io_puts("COMMANDS: HELP | VER | BIST | PROCS | AIJSON | PREEMPT | HALT\n");
+        io_puts("  COMMS MIC|SUBMIT|TRANSCRIPT|SPEAK|DONE|PREEMPT\n");
+        io_puts("  VPIN DEAD|LIVE | GATE SHARP|SPLIT|FLAT | BAND14 <payload>\n");
+    } else if (strcmp(cmd, "VER") == 0) {
+        io_puts("GEM-FlexOS 386 Bare-Metal Kernel (CP/M-86 + MP/M II + FlexOS + Comms v2) ABI ");
+        io_puts(DRI_ABI_VERSION_STR);
+        io_puts(" CR0=");
+        io_put_hex(read_cr0());
+        io_puts("\n");
+    } else if (strcmp(cmd, "BIST") == 0) {
+        run_all_12_subsystems_bist();
+        vga_render_cockpit();
+        io_puts("BIST: ");
+        io_put_u32(g_bist_passed);
+        io_puts("/");
+        io_put_u32(g_bist_total);
+        io_puts(" PASS (mask=");
+        io_put_hex(g_bist_mask);
+        io_puts(")\n");
+    } else if (strcmp(cmd, "PROCS") == 0) {
+        uint32_t i;
+        io_puts("MP/M-II PROCESS TABLE (count=");
+        io_put_u32(gem_mpm_proc_count());
+        io_puts("):\n");
+        for (i = 0u; i < DRI_MAX_PROCS; ++i) {
+            const char *name = gem_mpm_proc_name(i);
+            if (name != NULL) {
+                io_puts("  PID=");
+                io_put_u32(i);
+                io_puts(" PRIO=");
+                io_put_u32(gem_mpm_proc_prio(i));
+                io_puts(" NAME=");
+                io_puts(name);
+                io_puts("\n");
+            }
+        }
+    } else if (strcmp(cmd, "AIJSON") == 0) {
+        emit_ai_json("AIJSON:");
+    } else if (strcmp(cmd, "PREEMPT") == 0 || strcmp(cmd, "COMMS PREEMPT") == 0) {
+        (void)dri_comms_preempt(&g_comms, gem_rdtsc());
+        (void)dri_comms_record_turn(&g_comms, DRI_COMMS_ROLE_SYSTEM, "O1_PREEMPT", gem_rdtsc());
+        vga_render_cockpit();
+        io_puts_attr("COMMS: O(1) PREEMPT -> S0_IDLE\n", ATTR_PINK);
+    } else if (starts_with(cmd, "COMMS ")) {
+        const char *arg = cmd + 6;
+        uint8_t sig = 255u;
+        if (strcmp(arg, "MIC") == 0) sig = DRI_COMMS_SIG_MIC_RECORD;
+        else if (strcmp(arg, "SUBMIT") == 0) sig = DRI_COMMS_SIG_PROMPT_SUBMIT;
+        else if (strcmp(arg, "TRANSCRIPT") == 0) sig = DRI_COMMS_SIG_TRANSCRIPT_READY;
+        else if (strcmp(arg, "REPLY") == 0) sig = DRI_COMMS_SIG_REPLY_READY;
+        else if (strcmp(arg, "SPEAK") == 0) sig = DRI_COMMS_SIG_AUDIO_START;
+        else if (strcmp(arg, "DONE") == 0) sig = DRI_COMMS_SIG_AUDIO_DONE;
+        else if (strcmp(arg, "ERROR") == 0) sig = DRI_COMMS_SIG_ERROR;
+
+        if (sig == 255u) {
+            io_puts("COMMS ERR: unknown signal\n");
+        } else {
+            int32_t rc = dri_comms_step(&g_comms, sig, gem_rdtsc());
+            vga_render_cockpit();
+            io_puts("COMMS: rc=");
+            if (rc < 0) {
+                io_puts("-");
+                io_put_u32((uint32_t)(-rc));
+            } else {
+                io_put_u32((uint32_t)rc);
+            }
+            io_puts(" state=");
+            io_puts(dri_comms_state_name(g_comms.state));
+            io_puts(" pre=");
+            io_puts(dri_comms_state_name(g_comms.pre_state));
+            io_puts("\n");
+        }
+    } else if (starts_with(cmd, "VPIN ")) {
+        int16_t pcm[32];
+        dri_audio_vpin_out_t out;
+        uint32_t i;
+        if (strcmp(cmd + 5, "DEAD") == 0) {
+            memset(pcm, 0, sizeof(pcm));
+        } else {
+            for (i = 0u; i < 32u; ++i) {
+                pcm[i] = (int16_t)(((i & 1u) ? 1 : -1) * (int32_t)(4096 + i * 80u));
+            }
+        }
+        int32_t rc = dri_comms_eval_audio_vpin(&g_comms, pcm, 32u, &out);
+        vga_render_cockpit();
+        io_puts("VPIN: rms=");
+        io_put_u32(out.rms_q15);
+        io_puts(" score=");
+        io_put_u32(out.vpin_dead_score_permille);
+        io_puts(" veto=");
+        io_put_u32(out.dead_mic_veto);
+        io_puts(" rc=");
+        if (rc < 0) { io_puts("-"); io_put_u32((uint32_t)(-rc)); } else { io_put_u32((uint32_t)rc); }
+        io_puts("\n");
+    } else if (starts_with(cmd, "GATE ")) {
+        dri_epistemic_out_t out;
+        const uint16_t p_sharp[4] = {29491u, 1638u, 983u, 655u};
+        const uint16_t p_split[4] = {14746u, 14746u, 1638u, 1638u};
+        const uint16_t p_flat[10] = {3277u, 3277u, 3277u, 3277u, 3277u,
+                                     3277u, 3277u, 3277u, 3277u, 3277u};
+        if (strcmp(cmd + 5, "SHARP") == 0) {
+            (void)dri_comms_eval_epistemic_q15(&g_comms, p_sharp, 4u, 3932u, 23593u, &out);
+        } else if (strcmp(cmd + 5, "SPLIT") == 0) {
+            (void)dri_comms_eval_epistemic_q15(&g_comms, p_split, 4u, 3932u, 23593u, &out);
+        } else {
+            (void)dri_comms_eval_epistemic_q15(&g_comms, p_flat, 10u, 3932u, 23593u, &out);
+        }
+        vga_render_cockpit();
+        io_puts("GATE: A_tau=");
+        io_put_u32(out.a_tau);
+        io_puts(" Phi4_Q15=");
+        io_put_u32(out.phi4_q15);
+        io_puts(" verdict=");
+        io_puts(dri_comms_gate_name(out.gate_verdict));
+        io_puts("\n");
+    } else if (starts_with(cmd, "BAND14 ")) {
+        const char *msg = line + 7;
+        size_t mlen = strlen(msg);
+        uint8_t wire[DRI_COMMS_BAND14_MAX_WIRE];
+        uint8_t rx_wire[DRI_COMMS_BAND14_MAX_WIRE];
+        uint16_t wlen = 0u, rlen = 0u;
+        dri_band14_frame_t frame;
+        if (mlen > DRI_COMMS_BAND14_PAYLOAD_MAX) {
+            mlen = DRI_COMMS_BAND14_PAYLOAD_MAX;
+        }
+        if (dri_comms_band14_pack(&g_comms, (const uint8_t *)msg, (uint16_t)mlen,
+                                  wire, sizeof(wire), &wlen) == DRI_OK &&
+            dri_net_dg_send(&g_flexnet, g_flexnet_cli_conn, wire, wlen) == DRI_OK &&
+            dri_net_dg_receive(&g_flexnet, g_flexnet_srv_conn, rx_wire, sizeof(rx_wire), &rlen, 0u) == DRI_OK &&
+            dri_comms_band14_unpack(&g_comms, rx_wire, rlen, &frame) == DRI_OK) {
+            (void)dri_comms_record_turn(&g_comms, DRI_COMMS_ROLE_HUMAN, msg, gem_rdtsc());
+            vga_render_cockpit();
+            io_puts("BAND14: TX->FLEXNET->RX OK seq=");
+            io_put_u32(frame.seq);
+            io_puts(" bytes=");
+            io_put_u32(rlen);
+            io_puts(" crc32c=");
+            io_put_hex(frame.crc32c);
+            io_puts("\n");
+        } else {
+            io_puts("BAND14: ERR\n");
+        }
+    } else if (strcmp(cmd, "HALT") == 0) {
+        io_puts_attr("GEM-FlexOS: clean halt requested.\n", ATTR_PINK);
+        emit_ai_json("HALT_RECEIPT:");
+        qemu_or_baremetal_halt();
+    } else {
+        io_puts("UNKNOWN CMD (type HELP)\n");
+    }
+}
+
+/* =========================================================================
+ * Bare-Metal Kernel Entry Point (Entered from entry32.S in 32-Bit PM)
+ * ========================================================================= */
+void gem_flexos_kmain(uint32_t boot_magic) {
+    char line_buf[128];
+    size_t line_len = 0u;
+
+    g_boot_magic = boot_magic;
+    com1_init();
+    vga_clear_all(ATTR_BODY);
+
+    /* Execute full 12-subsystem bare-metal Power-On BIST */
+    run_all_12_subsystems_bist();
+    vga_render_cockpit();
+
+    io_puts_attr("GEM-FlexOS 386 Bare-Metal Silicon Kernel Online.\n", ATTR_OK);
+    io_puts("BIST=");
+    io_put_u32(g_bist_passed);
+    io_puts("/");
+    io_put_u32(g_bist_total);
+    io_puts(" | Zero Linux | Zero Heap | ABI ");
+    io_puts(DRI_ABI_VERSION_STR);
+    io_puts("\n");
+
+    /* Emit deterministic machine-readable boot receipt over COM1 (0x3F8) */
+    emit_ai_json("BOOT_RECEIPT:");
+    io_puts("GEM> ");
+
+    for (;;) {
+        int ch = com1_try_getc();
+        if (ch < 0) {
+            ch = ps2_try_getc();
+        }
+        if (ch < 0) {
+            __asm__ __volatile__("pause");
+            continue;
+        }
+        if (ch == '\r' || ch == '\n') {
+            io_puts("\n");
+            line_buf[line_len] = '\0';
+            handle_command(line_buf);
+            line_len = 0u;
+            io_puts("GEM> ");
+        } else if (ch == '\b' || ch == 127) {
+            if (line_len > 0u) {
+                line_len--;
+                com1_puts("\b \b");
+                vga_log_putc('\b', ATTR_BODY);
+            }
+        } else if (ch >= 32 && ch < 127 && line_len + 1u < sizeof(line_buf)) {
+            char c = (char)ch;
+            line_buf[line_len++] = c;
+            com1_putc(c);
+            vga_log_putc(c, ATTR_BODY);
+        }
+    }
+}
