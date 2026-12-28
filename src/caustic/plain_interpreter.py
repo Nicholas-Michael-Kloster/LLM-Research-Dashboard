@@ -236,6 +236,102 @@ def _describe_action(action: str) -> str:
     return ""
 
 
+def _interpret_lume_event(ev: Mapping[str, Any], sig: dict[str, Any], side: str) -> dict[str, Any]:
+    """Deterministic 0-token Layer 1 Diagnostic Summary for GEM Lume Accessibility events."""
+    phase = str(ev.get("phase") or "").strip()
+    voice = str(ev.get("voice_id") or ev.get("synth_voice") or "lume")
+    backend = str(ev.get("backend") or "c99_dsp")
+    msg = str(ev.get("message") or "").strip()
+
+    if phase == "LUME_VOICE_BUG":
+        code = str(ev.get("defect_code") or "SYNTHESIS_ERROR")
+        err = str(ev.get("error") or msg or "Voice synthesis failure")
+        fb = str(ev.get("failover") or "")
+        verdict_tag, verdict_tone = f"VOICE BUG ({code})", "danger"
+        headline = f"Lume voice {voice} failed on {backend}: {err[:140]}"
+        what = msg or f"Engine probe or live utterance on {voice} reported {code}."
+        if fb:
+            what += f" Automatic local failover engaged ({fb})."
+        metrics = f"voice={voice}, backend={backend}, latency={ev.get('latency_ms', 'n/a')} ms, defect={code}."
+    elif phase == "LUME_VOICE_AUDIT":
+        if ev.get("summary"):
+            passed = int(ev.get("probes_passed") or 0)
+            total = int(ev.get("probes_run") or 0)
+            bugs = int(ev.get("bug_count") or 0)
+            verdict_tag = "LUME AUDIT CLEAN" if bugs == 0 else f"LUME AUDIT ({bugs} BUGS)"
+            verdict_tone = "ok" if bugs == 0 else "warn"
+            headline = f"Audited {ev.get('catalog_total_voices', 0)} Lume voices ({passed}/{total} probes passed, {bugs} bugs logged)."
+            what = msg or headline
+            metrics = (
+                f"catalog={ev.get('catalog_total_voices', 0)} voices, probes={passed}/{total}, "
+                f"FX={ev.get('fx_verified', 11)}/11 verified, elapsed={ev.get('elapsed_s', 0)}s."
+            )
+        else:
+            ok = bool(ev.get("ok", True))
+            verdict_tag = "VOICE VERIFIED" if ok else "VOICE DEFECT"
+            verdict_tone = "ok" if ok else "danger"
+            headline = f"Voice {voice} verified on {backend} in {ev.get('latency_ms', 0)} ms (dur={ev.get('duration_s', 0)}s)."
+            what = msg or headline
+            metrics = (
+                f"voice={voice}, family={ev.get('family', '-')}, latency={ev.get('latency_ms', 0)} ms, "
+                f"rms={ev.get('rms_db', '-')} dB, peak={ev.get('peak_db', '-')} dB (ceiling <= -1.0 dBFS)."
+            )
+    elif phase == "LUME_SPEAK":
+        verdict_tag = "LUME SPOKE (FAILOVER)" if ev.get("failover_used") else "LUME SPOKE"
+        verdict_tone = "warn" if ev.get("failover_used") else "ok"
+        zoe_tag = " [Zoe Special]" if ev.get("zoe_special_active") else ""
+        headline = f"Read aloud via {voice}{zoe_tag} ({backend}) in {ev.get('ttfa_ms', 0)} ms first-audio."
+        preview = str(ev.get("spoken_preview") or "")
+        what = f'Spoken preview: "{preview}"' if preview else (msg or headline)
+        metrics = (
+            f"TTFA={ev.get('ttfa_ms', 0)} ms, total={ev.get('total_ms', 0)} ms, dur={ev.get('audio_duration_s', 0)}s, "
+            f"FX={ev.get('effect', 'flat')}, mode={ev.get('verbosity', 'plain')}, "
+            f"redactions={ev.get('redacted_secret_hits', 0)}, peak={ev.get('peak_db', '-')} dB, CRC={ev.get('config_crc32c', '-')}."
+        )
+    elif phase == "LUME_PREEMPT":
+        verdict_tag, verdict_tone = "O(1) BARGE-IN STOP", "info"
+        headline = f"Halbwachs PREEMPT stopped speech from {ev.get('interrupted_state', 'ACTIVE')} in {ev.get('stop_latency_ms', 0)} ms."
+        what = msg or headline
+        metrics = f"generation={ev.get('generation', 0)}, reason={ev.get('reason', 'user_stop')}, stop_latency={ev.get('stop_latency_ms', 0)} ms."
+    elif phase == "LUME_DICTATE":
+        veto = bool(ev.get("dead_mic_veto"))
+        ok = bool(ev.get("ok"))
+        verdict_tag = "DEAD-MIC VETO" if veto else ("DICTATED" if ok else "DICTATE ERROR")
+        verdict_tone = "warn" if veto else ("ok" if ok else "danger")
+        headline = (
+            "Entry 025 Audio VPIN vetoed silent or disconnected microphone capture."
+            if veto else
+            f"Local dictation captured: {str(ev.get('transcript') or ev.get('error') or '')[:120]}"
+        )
+        what = msg or headline
+        vpin = ev.get("vpin") or {}
+        metrics = f"rms_q15={vpin.get('rms_q15', 0)}, vpin_dead={vpin.get('vpin_dead_score_permille', 0)}/1000, latency={ev.get('latency_ms', 0)} ms."
+    elif phase == "LUME_CONFIG_CHANGE":
+        verdict_tag, verdict_tone = "LUME CONFIG", "info"
+        headline = f"Updated Lume accessibility config ({ev.get('reason', 'settings')}): voice={voice}, FX={ev.get('effect', 'flat')}."
+        what = msg or headline
+        metrics = (
+            f"enabled={ev.get('enabled')}, zoe_special={ev.get('zoe_special_active')}, "
+            f"spatial_3d={ev.get('spatial_3d')}, mode={ev.get('verbosity')}, CRC={ev.get('config_crc32c', '-')}."
+        )
+    else:
+        verdict_tag, verdict_tone = "LUME BUILD", "ok" if str(ev.get("status", "PASS")).upper() == "PASS" else "warn"
+        headline = msg or f"Lume build telemetry ({ev.get('step', phase)})."
+        what = msg or headline
+        metrics = f"step={ev.get('step', phase)}, status={ev.get('status', 'OK')}."
+
+    return {
+        "verdict_tag": _clean_dash(verdict_tag),
+        "verdict_tone": verdict_tone,
+        "headline": _clean_dash(headline),
+        "what_happened": _clean_dash(what),
+        "math_decoded": _clean_dash(metrics),
+        "peer_takeaway": "Local GEM Lume accessibility telemetry processed live with SHA-384 receipt (0 cloud tokens).",
+        "parsed_signals": sig,
+        "side": side,
+    }
+
+
 def interpret_event_plain_english(
     ev: Mapping[str, Any],
     *,
@@ -245,12 +341,14 @@ def interpret_event_plain_english(
 ) -> dict[str, Any]:
     """Translate one immutable GEM telemetry row + peer rows into plain English (0 tokens)."""
     sig = parse_event_signals(ev)
+    phase = str(ev.get("phase") or "").strip()
+    if phase.startswith("LUME_"):
+        return _interpret_lume_event(ev, sig, side)
     model_raw = str(ev.get("model") or ev.get("spec") or "").strip()
     model_nice = _friendly_model(model_raw)
     item_id = str(ev.get("item_id") or ev.get("case_id") or "").strip()
     bench_raw = str(ev.get("benchmark") or ev.get("domain") or "").strip()
     bench_nice = _friendly_bench(bench_raw)
-    phase = str(ev.get("phase") or "").strip()
 
     pred = sig["pred"]
     gold = sig["gold"]

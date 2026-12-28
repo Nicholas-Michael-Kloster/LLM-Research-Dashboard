@@ -255,6 +255,7 @@ APP_ROLE_CUES: dict[str, str] = {
     "settings:models": "Endpoints",
     "settings:safety": "Guardrails",
     "settings:terminal": "CLI Tabs",
+    "settings:accessibility": "Lume Voice",
 }
 
 

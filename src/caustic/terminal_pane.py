@@ -458,6 +458,7 @@ class TerminalPane(Gtk.Box):
         on_active_changed: Callable[[str], None] | None = None,
         on_toggle_detach: Callable[[], None] | None = None,
         on_merge_btw: Callable[[], Any] | None = None,
+        lume_engine: Any | None = None,
     ) -> None:
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         self.get_style_context().add_class("panel-center")
@@ -479,6 +480,9 @@ class TerminalPane(Gtk.Box):
         self._on_active_changed = on_active_changed
         self._on_toggle_detach = on_toggle_detach
         self._on_merge_btw = on_merge_btw
+        self._lume_engine = lume_engine
+        self._prefs_stack: Gtk.Stack | None = None
+        self._prefs_lume_panel: Any = None
         self._detached_ui = False
 
         self.term_prefs: dict[str, Any] = copy.deepcopy(DEFAULT_TERMINAL_PREFS)
@@ -593,9 +597,124 @@ class TerminalPane(Gtk.Box):
         self.vc_mode_btn.set_tooltip_text("Cycle active Virtual Console mode: DYNAMIC / BUFFERED / HOLD_ON_IO")
         self.vc_mode_btn.connect("clicked", lambda *_: self.cycle_active_vc_mode())
         self.vc_status_bar.pack_start(self.vc_status_lbl, True, True, 4)
+
+        self.lume_read_btn = Gtk.Button(label="Lume Read")
+        self.lume_read_btn.set_relief(Gtk.ReliefStyle.NONE)
+        self.lume_read_btn.set_can_focus(False)
+        self.lume_read_btn.get_style_context().add_class("term-tb-btn")
+        self.lume_read_btn.set_tooltip_text("Read selected or latest terminal output aloud via Lume (Ctrl+Shift+L)")
+        self.lume_read_btn.connect("clicked", lambda *_: self.read_active_terminal_with_lume())
+
+        self.lume_stop_btn = Gtk.Button(label="Stop")
+        self.lume_stop_btn.set_relief(Gtk.ReliefStyle.NONE)
+        self.lume_stop_btn.set_can_focus(False)
+        self.lume_stop_btn.get_style_context().add_class("term-tb-btn")
+        self.lume_stop_btn.set_tooltip_text("Instant O(1) Lume barge-in stop (Ctrl+Shift+S)")
+        self.lume_stop_btn.connect("clicked", lambda *_: self.stop_lume_speech())
+
+        if self._lume_engine is not None:
+            self.vc_status_bar.pack_end(self.lume_stop_btn, False, False, 0)
+            self.vc_status_bar.pack_end(self.lume_read_btn, False, False, 0)
+
         self.vc_status_bar.pack_end(self.vc_mode_btn, False, False, 0)
         self.pack_start(self.vc_status_bar, False, False, 0)
+
+        # High-contrast spoken caption bar above status strip (revealed only while Lume speaks)
+        self.lume_caption_revealer = Gtk.Revealer()
+        self.lume_caption_revealer.set_transition_type(Gtk.RevealerTransitionType.SLIDE_UP)
+        self.lume_caption_revealer.set_reveal_child(False)
+        self.lume_caption_lbl = Gtk.Label(label="", xalign=0)
+        self.lume_caption_lbl.set_ellipsize(Pango.EllipsizeMode.END)
+        self.lume_caption_lbl.set_margin_start(8)
+        self.lume_caption_lbl.set_margin_end(8)
+        self.lume_caption_lbl.set_margin_top(3)
+        self.lume_caption_lbl.set_margin_bottom(3)
+        self.lume_caption_revealer.add(self.lume_caption_lbl)
+        self.pack_start(self.lume_caption_revealer, False, False, 0)
         self._apply_padding_css()
+
+    def set_lume_caption(self, text: str) -> None:
+        clean = str(text or "").strip()
+        show = bool(clean) and (
+            self._lume_engine is None
+            or bool(self._lume_engine.prefs.get("high_contrast_captions", True))
+        )
+        if show:
+            self.lume_caption_lbl.set_text(f"Lume: {clean}")
+            self.lume_caption_revealer.set_reveal_child(True)
+        else:
+            self.lume_caption_revealer.set_reveal_child(False)
+        if self._prefs_lume_panel is not None:
+            try:
+                self._prefs_lume_panel.update_caption(clean)
+            except Exception:
+                pass
+
+    def _extract_terminal_text_for_lume(self, tab: TerminalTab | None = None, *, prefer_selection: bool = True) -> str:
+        tb = tab or self.active_tab
+        if tb is None:
+            return ""
+        term = tb.terminal
+        if prefer_selection and term.get_has_selection():
+            try:
+                term.copy_clipboard_format(Vte.Format.TEXT)
+                cb = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
+                sel = (cb.wait_for_text() or "").strip()
+                if sel:
+                    return sel
+            except Exception:
+                pass
+        try:
+            res = term.get_text(None)
+            raw = res[0] if isinstance(res, tuple) else str(res or "")
+            lines = [ln.strip() for ln in str(raw).splitlines() if ln.strip()]
+            if lines:
+                return "\n".join(lines[-14:])
+        except Exception:
+            pass
+        return ""
+
+    def read_active_terminal_with_lume(self, *, prefer_selection: bool = True) -> dict[str, Any]:
+        if self._lume_engine is None:
+            return {"spoken": False, "reason": "no_lume_engine"}
+        txt = self._extract_terminal_text_for_lume(prefer_selection=prefer_selection)
+        if not txt:
+            return {"spoken": False, "reason": "empty_terminal"}
+        return self._lume_engine.speak(txt, source="terminal_pane", force=True)
+
+    def stop_lume_speech(self, *, reason: str = "terminal_hotkey") -> dict[str, Any]:
+        if self._lume_engine is None:
+            return {"stopped": False}
+        return self._lume_engine.preempt(reason=reason)
+
+    def dictate_into_active_terminal(self, *, seconds: float = 4.0) -> None:
+        if self._lume_engine is None:
+            return
+        import threading
+
+        self.set_lume_caption("Listening on local microphone (PipeWire + Audio VPIN)...")
+
+        def _worker() -> None:
+            res = self._lume_engine.dictate_once(seconds=seconds)
+
+            def _apply() -> bool:
+                if res.get("ok") and res.get("transcript"):
+                    self.send_escape_then_prompt(
+                        str(res["transcript"]),
+                        escape_sequence="",
+                        delay_ms=10,
+                        submit=False,
+                    )
+                    self.set_lume_caption("")
+                elif res.get("dead_mic_veto"):
+                    self.set_lume_caption("Dead/silent microphone vetoed by Audio VPIN.")
+                else:
+                    self.set_lume_caption("")
+                return False
+
+            GLib.idle_add(_apply)
+
+        threading.Thread(target=_worker, daemon=True).start()
 
     def set_tab_vcmode(self, tab: TerminalTab, mode: str) -> None:
         m = str(mode or "DYNAMIC").upper()
@@ -1175,6 +1294,25 @@ class TerminalPane(Gtk.Box):
             if ev.keyval in (Gdk.KEY_M, Gdk.KEY_m) and self._on_merge_btw is not None:
                 self._on_merge_btw()
                 return True
+            if ev.keyval in (Gdk.KEY_L, Gdk.KEY_l) and self._lume_engine is not None:
+                self.read_active_terminal_with_lume(prefer_selection=True)
+                return True
+            if ev.keyval in (Gdk.KEY_S, Gdk.KEY_s) and self._lume_engine is not None:
+                self.stop_lume_speech(reason="terminal_ctrl_shift_s")
+                return True
+            if ev.keyval in (Gdk.KEY_P, Gdk.KEY_p) and self._lume_engine is not None:
+                self._lume_engine.toggle_pause()
+                return True
+        if mods == (ctrl | alt) and ev.keyval in (Gdk.KEY_V, Gdk.KEY_v) and self._lume_engine is not None:
+            self.dictate_into_active_terminal(seconds=4.0)
+            return True
+        if (
+            self._lume_engine is not None
+            and self._lume_engine.prefs.get("barge_in_on_input", True)
+            and ev.keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter)
+            and self._lume_engine.dsp.get_telemetry().get("state") in ("S2_SYNTH", "S3_SPEAK")
+        ):
+            self._lume_engine.preempt(reason="terminal_enter_barge_in")
         if mods == ctrl:
             if ev.keyval == Gdk.KEY_comma:
                 self.open_preferences_dialog()
@@ -1258,6 +1396,14 @@ class TerminalPane(Gtk.Box):
         ]
         if self._on_merge_btw is not None:
             ctx_items.append(("Merge /btw into Main Thread (Ctrl+Shift+M)", self._on_merge_btw))
+        if self._lume_engine is not None:
+            ctx_items.extend([
+                ("Read Selection Aloud via Lume (Ctrl+Shift+L)", lambda: self.read_active_terminal_with_lume(prefer_selection=True)),
+                ("Read Latest Output Aloud via Lume", lambda: self.read_active_terminal_with_lume(prefer_selection=False)),
+                ("Dictate into Prompt via Lume (Ctrl+Alt+V)", lambda: self.dictate_into_active_terminal(seconds=4.0)),
+                ("Stop Lume Speech (Ctrl+Shift+S)", lambda: self.stop_lume_speech(reason="terminal_ctx_stop")),
+                ("Lume Accessibility Settings...", lambda: self.open_preferences_dialog(initial_page="lume")),
+            ])
         ctx_items.extend([
             ("Close Tab (Ctrl+Shift+W)", lambda: self.request_close_tab(tab)),
             ("Reset & Clear", lambda: tab.terminal.reset(True, True)),
@@ -1596,9 +1742,11 @@ class TerminalPane(Gtk.Box):
         card.pack_start(row, False, False, 0)
         return row
 
-    def open_preferences_dialog(self) -> Gtk.Window:
+    def open_preferences_dialog(self, initial_page: str | None = None) -> Gtk.Window:
         """Open (or focus) the non-blocking Ubuntu Settings-style Terminal Settings window."""
         if self._prefs_window is not None:
+            if initial_page and self._prefs_stack is not None:
+                self._prefs_stack.set_visible_child_name(initial_page)
             self._prefs_window.present()
             return self._prefs_window
 
@@ -1614,6 +1762,8 @@ class TerminalPane(Gtk.Box):
 
         def _on_close(*_a: Any) -> bool:
             self._prefs_window = None
+            self._prefs_stack = None
+            self._prefs_lume_panel = None
             return False
 
         win.connect("destroy", _on_close)
@@ -1625,6 +1775,7 @@ class TerminalPane(Gtk.Box):
         root.pack_start(body, True, True, 0)
 
         stack = Gtk.Stack()
+        self._prefs_stack = stack
         stack.set_transition_type(Gtk.StackTransitionType.CROSSFADE)
         stack.set_transition_duration(120)
         sidebar = Gtk.StackSidebar()
@@ -2115,6 +2266,25 @@ class TerminalPane(Gtk.Box):
         p_sh.pack_start(g_st, False, False, 0)
         stack.add_titled(sc_sh, "shell", "Shell & Startup")
 
+        # ================================================= 5. Lume Accessibility
+        if self._lume_engine is not None:
+            try:
+                from .lume_settings_ui import LumeAccessibilityPanel
+
+                sc_lume = Gtk.ScrolledWindow()
+                sc_lume.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+                lume_panel = LumeAccessibilityPanel(
+                    self._lume_engine,
+                    on_dictated_text=lambda txt: self.send_escape_then_prompt(
+                        txt, escape_sequence="", delay_ms=10, submit=False
+                    ),
+                )
+                self._prefs_lume_panel = lume_panel
+                sc_lume.add(lume_panel)
+                stack.add_titled(sc_lume, "lume", "Lume Accessibility")
+            except Exception:
+                self._prefs_lume_panel = None
+
         # ============================================================== Bottom Bar
         root.pack_start(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL), False, False, 0)
         footer = Gtk.Box(spacing=8)
@@ -2204,4 +2374,6 @@ class TerminalPane(Gtk.Box):
 
         _sync_widgets_from_prefs()
         win.show_all()
+        if initial_page:
+            stack.set_visible_child_name(initial_page)
         return win

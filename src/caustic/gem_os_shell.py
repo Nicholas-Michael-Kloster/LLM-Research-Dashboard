@@ -735,9 +735,13 @@ GEM_APP_CATALOG: tuple[GemAppSpec, ...] = (
         page=1,
         accent="slate",
         category="setting",
-        keywords=("terminal", "cli", "agy", "antigravity", "claude", "codex", "pty", "shell"),
-        cli_hint="Ctrl+Shift+D to detach terminal",
-        description="Embedded native CLI settings for Antigravity, Claude Code, and Codex CLI tabs.",
+        keywords=(
+            "terminal", "cli", "agy", "antigravity", "claude", "codex", "pty", "shell",
+            "lume", "accessibility", "a11y", "voice", "tts", "screen reader", "read aloud",
+            "captions", "zoe", "equalizer", "eq", "dictate", "config", "/config", "/lume-config",
+        ),
+        cli_hint="Ctrl+, -> Lume Accessibility | gem-lume",
+        description="Embedded native CLI settings plus zero-heap C99 Lume Accessibility & Zoe Signature Studio (120+ voices, 5-band EQ, local dictation).",
         supports_popout=False,
     ),
     GemAppSpec(
@@ -2622,6 +2626,7 @@ class GemSettingsView:
         ("models", "Gateway", "settings:models", "network-transmit-receive-symbolic"),
         ("safety", "Safety", "settings:safety", "security-high-symbolic"),
         ("terminal", "Terminal", "settings:terminal", "utilities-terminal-symbolic"),
+        ("accessibility", "Lume Voice", "settings:terminal", "audio-speakers-symbolic"),
         ("about", "About", "settings", "dialog-information-symbolic"),
     )
 
@@ -2646,6 +2651,9 @@ class GemSettingsView:
         on_reset_app_looks: Callable[[], None] | None = None,
         on_update_graph_prefs: Callable[[dict[str, Any]], Any] | None = None,
         get_scene_graph: Callable[[], dict[str, Any]] | None = None,
+        lume_engine: Any | None = None,
+        on_open_terminal_settings: Callable[[str | None], None] | None = None,
+        on_dictated_text: Callable[[str], None] | None = None,
     ) -> None:
         Gtk, _, _, _ = _import_gtk()
         self._Gtk = Gtk
@@ -2667,6 +2675,10 @@ class GemSettingsView:
         self._on_reset_app_looks = on_reset_app_looks or (lambda: None)
         self._on_update_graph_prefs = on_update_graph_prefs or (lambda _kw: None)
         self._get_scene_graph = get_scene_graph
+        self._lume_engine = lume_engine
+        self._on_open_terminal_settings = on_open_terminal_settings
+        self._on_dictated_text = on_dictated_text
+        self._lume_panel: Any = None
         self._spatial_proof_lbl: Any = None
 
         self.widget = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
@@ -2725,6 +2737,7 @@ class GemSettingsView:
         self.stack.add_named(self._build_models_page(), "models")
         self.stack.add_named(self._build_safety_page(), "safety")
         self.stack.add_named(self._build_terminal_page(), "terminal")
+        self.stack.add_named(self._build_accessibility_page(), "accessibility")
         self.stack.add_named(self._build_about_page(), "about")
 
         self.widget.pack_start(rail, False, False, 0)
@@ -3109,15 +3122,49 @@ class GemSettingsView:
         det_btn.set_can_focus(False)
         det_btn.get_style_context().add_class("gem-os-seg-btn")
         det_btn.connect("clicked", lambda *_: self._on_toggle_detach_terminal())
+        pref_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        open_term_btn = Gtk.Button(label="Terminal Settings (Ctrl+,)")
+        open_term_btn.set_can_focus(False)
+        open_term_btn.get_style_context().add_class("gem-os-seg-btn")
+        open_term_btn.connect("clicked", lambda *_: self._on_open_terminal_settings and self._on_open_terminal_settings(None))
+        open_lume_btn = Gtk.Button(label="Lume Voice & Accessibility")
+        open_lume_btn.set_can_focus(False)
+        open_lume_btn.get_style_context().add_class("gem-os-seg-btn")
+        open_lume_btn.connect("clicked", lambda *_: self.select_category("accessibility"))
+        pref_box.pack_start(open_term_btn, False, False, 0)
+        pref_box.pack_start(open_lume_btn, False, False, 0)
         return self._wrap_page(
             "Terminal & Agents",
-            "Native VTE 2.91 embedded shell running your local coding agents beside live optics.",
+            "Native VTE 2.91 embedded shell running your local coding agents beside live optics and Lume voice accessibility.",
             "settings:terminal",
             (
                 self._pref_card("Supported Agent Tabs", "Switch or spawn isolated CLI tabs directly in the left pane.", agents_lbl),
+                self._pref_card("Terminal & Lume Config", "Open live terminal preferences or jump directly to Lume Voice Accessibility (Ctrl+Shift+L / S / P).", pref_box, stacked=True),
                 self._pref_card("Window Mode", "Pop the terminal out onto a second monitor without dropping live traces.", det_btn),
             ),
         )
+
+    def _build_accessibility_page(self) -> Any:
+        Gtk = self._Gtk
+        if self._lume_engine is not None:
+            try:
+                from .lume_settings_ui import LumeAccessibilityPanel
+                self._lume_panel = LumeAccessibilityPanel(
+                    self._lume_engine,
+                    on_dictated_text=self._on_dictated_text,
+                )
+                return self._wrap_page(
+                    "Lume Accessibility & Zoe Signature Studio",
+                    "Optimized zero-heap C99 voice reader, 120+ local & neural voices, 5-band live EQ, local PipeWire dictation, and Live inspect panel receipts.",
+                    "settings:accessibility",
+                    (self._lume_panel,),
+                )
+            except Exception as exc:
+                err_lbl = Gtk.Label(label=f"Lume panel unavailable: {exc}", xalign=0)
+                return self._wrap_page("Lume Accessibility", "Voice & accessibility settings.", "settings:accessibility", (err_lbl,))
+        hint = Gtk.Label(label="Run `gem-lume` in your terminal or open Terminal Settings (Ctrl+,) to configure Lume.", xalign=0)
+        hint.set_line_wrap(True)
+        return self._wrap_page("Lume Accessibility", "Voice & accessibility settings.", "settings:accessibility", (hint,))
 
     def _build_about_page(self) -> Any:
         Gtk = self._Gtk
@@ -3154,6 +3201,11 @@ class GemSettingsView:
         self.sync()
 
     def sync(self) -> None:
+        if self._lume_panel is not None:
+            try:
+                self._lume_panel.sync_from_engine()
+            except Exception:
+                pass
         cfg = self._get_shell_prefs()
         rt = self._get_runtime_info()
         pins = list(cfg["shell_dock_pins"])

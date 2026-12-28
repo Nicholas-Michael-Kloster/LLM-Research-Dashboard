@@ -87,6 +87,25 @@ GEM_COMPONENT_GLOSSARY: dict[str, dict[str, str]] = {
         ),
         "source": "src/caustic/events.py",
     },
+    "lume_accessibility": {
+        "title": "Lume Accessibility & Zoe Signature Studio",
+        "summary": (
+            "Zero-heap C99 5-band equalizer, 11 studio FX, and 120+ voice local narration engine "
+            "embedded inside GEM Settings and Terminal Settings (Ctrl+,). Supports Zoe's dedicated "
+            "Special Setting, instant O(1) barge-in stop (Ctrl+Shift+S), local PipeWire dictation "
+            "(Ctrl+Alt+V), and live SHA-384 tracing in the Live inspect panel."
+        ),
+        "source": "src/caustic/lume_accessibility.py",
+    },
+    "settings:accessibility": {
+        "title": "GEM Lume Accessibility Settings",
+        "summary": (
+            "Configure Zoe Signature Studio, browse all 120+ Lume voices across 8 backends, "
+            "adjust 5-band EQ and clarity presets, toggle Auto-Read AI Replies and Live Captions, "
+            "and run live voice audits straight into GEM's Live inspect panel."
+        ),
+        "source": "src/caustic/lume_settings_ui.py",
+    },
     "bp_sunburst_dashboard": {
         "title": "Baobab Sunburst Map",
         "summary": (
@@ -1130,3 +1149,33 @@ def build_explain_prompt(
     if norm_mode == "btw":
         return sanitize_single_line("/btw " + body, max_len=540)
     return sanitize_single_line(body, max_len=540)
+
+
+def build_spoken_explanation(ctx: Mapping[str, Any]) -> str:
+    """Build a clear, 0-token plain-English spoken narration for Lume Accessibility."""
+    parts: list[str] = []
+    title = sanitize_single_line(str(ctx.get("display_name") or ctx.get("glossary_title") or "GEM Panel"), max_len=90)
+    summary = sanitize_single_line(str(ctx.get("glossary_summary") or ""), max_len=360)
+    sel = sanitize_single_line(str(ctx.get("selected_text") or ""), max_len=240)
+    if title:
+        parts.append(f"{title}.")
+    if summary:
+        parts.append(summary)
+    if sel:
+        parts.append(f"Selected text: {sel}.")
+    wedge = ctx.get("sunburst_wedge")
+    if isinstance(wedge, Mapping) and wedge.get("kind") == "arc":
+        path_str = ", ".join(str(p) for p in (wedge.get("path") or ()))
+        parts.append(
+            f"Sunburst slice {path_str or wedge.get('label')}, "
+            f"{wedge.get('count', 0)} traces, {wedge.get('share_pct', 0.0)} percent."
+        )
+    row = ctx.get("event_row")
+    if isinstance(row, Mapping) and row:
+        phase = str(row.get("phase") or "")
+        model = str(row.get("model") or "")
+        action = str(row.get("action") or "")
+        bits = [b for b in (phase, model, action) if b]
+        if bits:
+            parts.append("Trace record: " + ", ".join(bits) + ".")
+    return " ".join(parts).strip()

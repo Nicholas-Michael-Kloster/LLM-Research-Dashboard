@@ -141,12 +141,14 @@ from .coprocessor import (  # noqa: E402
 )
 from .explain_anything import (  # noqa: E402
     build_explain_prompt,
+    build_spoken_explanation,
     extract_widget_context,
     find_deepest_widget_at,
     get_selected_text_from_widget,
     is_descendant_of,
     write_explain_capsule,
 )
+from .lume_accessibility import LumeAccessibilityEngine  # noqa: E402
 from .gem_graph_gallery import (  # noqa: E402
     GRAPH_GALLERY_CSS,
     GemGraphGalleryView,
@@ -550,7 +552,18 @@ def load_prefs() -> dict[str, Any]:
 def save_prefs(prefs: dict[str, Any]) -> None:
     p = _prefs_path()
     p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(json.dumps(prefs, indent=2), encoding="utf-8")
+    merged = dict(prefs)
+    # Preserve shared `lume_accessibility` updates written by Lume UI or gem-lume CLI
+    if "lume_accessibility" not in merged and p.is_file():
+        try:
+            existing = json.loads(p.read_text(encoding="utf-8"))
+            if isinstance(existing, dict) and "lume_accessibility" in existing:
+                merged["lume_accessibility"] = existing["lume_accessibility"]
+        except Exception:
+            pass
+    tmp = p.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(merged, indent=2), encoding="utf-8")
+    os.replace(tmp, p)
 
 
 def hscroll(widget: Gtk.Widget) -> Gtk.ScrolledWindow:
@@ -620,6 +633,11 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.set_default_size(1440, 860)
         self.set_size_request(720, 460)
         self.session = session or CausticSession()
+        self.lume_engine = LumeAccessibilityEngine(
+            session=self.session,
+            start_control_socket=(tour_ipc is None),
+            on_caption_changed=self._on_lume_caption_changed,
+        )
         self.steerer = BlackBoxSteerer({"demo_chunk_delay_s": demo_delay_s})
         self.prefs = load_prefs()
         self.events: list[dict[str, Any]] = []
@@ -3037,6 +3055,9 @@ class CausticWindow(Gtk.ApplicationWindow):
             on_reset_app_looks=lambda: self.reset_app_looks(persist=True),
             on_update_graph_prefs=lambda kw: self.update_graph_prefs(kw, persist=True),
             get_scene_graph=self.export_spatial_scene_graph,
+            lume_engine=self.lume_engine,
+            on_open_terminal_settings=lambda page: self.terminal_pane and self.terminal_pane.open_preferences_dialog(initial_page=page),
+            on_dictated_text=lambda txt: self.terminal_pane and self.terminal_pane.send_escape_then_prompt(txt, escape_sequence="", delay_ms=10, submit=False),
         )
         self._page_bp_settings = self.gem_settings_view.widget
 
@@ -3603,6 +3624,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             ("Quick Explain via /btw (Side Question)", lambda _m, c=ctx: self.ask_agent_to_explain(c, mode="btw")),
             (f'Prefill "Ask About {noun}..."', lambda _m, c=ctx: self.ask_agent_to_explain(c, mode="prefill")),
             ("Instant Local Explanation (0 Tokens)", lambda _m, w=widget, c=ctx: self.show_instant_explain_popover(w, c)),
+            (f"Read {noun} Aloud (Lume)", lambda _m, c=ctx, s=sel: self.speak_with_lume(s or build_spoken_explanation(c), source="context_menu")),
         )
         for idx, (label, cb) in enumerate(entries):
             mi = Gtk.MenuItem(label=label)
@@ -3688,6 +3710,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             ("Quick Explain via /btw (Side Question)", lambda _m, c=ctx: self.ask_agent_to_explain(c, mode="btw")),
             ('Prefill "Ask About This..."', lambda _m, c=ctx: self.ask_agent_to_explain(c, mode="prefill")),
             ("Instant Local Explanation (0 Tokens)", lambda _m, w=widget, c=ctx: self.show_instant_explain_popover(w, c)),
+            ("Explain & Read Aloud (Lume)", lambda _m, c=ctx: self.speak_with_lume(build_spoken_explanation(c), source="panel_explain_lume")),
         )
         for label, cb in items:
             mi = Gtk.MenuItem(label=label)
@@ -3770,6 +3793,16 @@ class CausticWindow(Gtk.ApplicationWindow):
         bar.pack_start(_btn("/btw", "Ask as a side question via /btw (zero main-thread clutter)", lambda *_: _go("btw")), False, False, 0)
         bar.pack_start(_btn("Ask About...", "Prefill highlighted excerpt in CLI so you can type your own question", lambda *_: _go("prefill")), False, False, 0)
         bar.pack_start(_btn("0-Tok Card", "Instant grounded local explanation (0 tokens)", lambda *_: _local()), False, False, 0)
+        bar.pack_start(
+            _btn(
+                "Read Aloud",
+                "Read highlighted text aloud offline via Lume Accessibility (0 tokens)",
+                lambda *_: (pop.popdown(), setattr(self, "_highlight_popover", None), self.speak_with_lume(selected_text, source="highlight_bar")),
+            ),
+            False,
+            False,
+            0,
+        )
 
         pop.add(bar)
         bar.show_all()
@@ -3853,16 +3886,41 @@ class CausticWindow(Gtk.ApplicationWindow):
         b_pre = Gtk.Button(label="Ask About...")
         b_pre.get_style_context().add_class("burp-mini-btn")
         b_pre.connect("clicked", lambda *_: _escalate("prefill"))
+        b_read = Gtk.Button(label="Read Aloud (Lume)")
+        b_read.get_style_context().add_class("burp-mini-btn")
+        b_read.connect("clicked", lambda *_: self.speak_with_lume(build_spoken_explanation(ctx), source="explain_card"))
         btn_row.pack_start(b_main, False, False, 0)
         btn_row.pack_start(b_btw, False, False, 0)
         btn_row.pack_start(b_pre, False, False, 0)
+        btn_row.pack_start(b_read, False, False, 0)
         card.pack_start(btn_row, False, False, 2)
 
         pop.add(card)
         card.show_all()
         self._instant_explain_popover = pop
         pop.popup()
+        if self.lume_engine.prefs.get("enabled") and self.lume_engine.prefs.get("auto_read_explain_cards", True):
+            self.speak_with_lume(build_spoken_explanation(ctx), source="explain_card_auto", force=False)
         return pop
+
+    def _on_lume_caption_changed(self, text: str) -> None:
+        def _upd() -> bool:
+            if self._closing_main:
+                return False
+            if self.terminal_pane is not None:
+                self.terminal_pane.set_lume_caption(text)
+            if hasattr(self, "gem_settings_view") and getattr(self.gem_settings_view, "_lume_panel", None) is not None:
+                try:
+                    self.gem_settings_view._lume_panel.update_caption(text)
+                except Exception:
+                    pass
+            return False
+
+        GLib.idle_add(_upd)
+
+    def speak_with_lume(self, text: str, *, source: str = "gem_ui", force: bool = True) -> dict[str, Any]:
+        """Narrate any GEM text or explanation via Lume and log SHA-384 receipt to Live panel."""
+        return self.lume_engine.speak(text, source=source, force=force)
 
     def ask_agent_to_explain(
         self,
@@ -5062,6 +5120,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             on_active_changed=lambda key: self._sync_state(agent=key),
             on_toggle_detach=self.toggle_detach_terminal,
             on_merge_btw=self.trigger_merge_btw,
+            lume_engine=self.lume_engine,
         )
         return self.terminal_pane
 
@@ -8660,6 +8719,11 @@ class CausticWindow(Gtk.ApplicationWindow):
                 GLib.source_remove(tid)
                 setattr(self, tid_attr, 0)
         self.stop_agent()
+        if hasattr(self, "lume_engine") and self.lume_engine is not None:
+            try:
+                self.lume_engine.close()
+            except Exception:
+                pass
         if hasattr(self, "_ipc_data_dir") and self._tour_ipc_path is None:
             unregister_live_window(data_dir=self._ipc_data_dir)
         if self.gateway is not None:
