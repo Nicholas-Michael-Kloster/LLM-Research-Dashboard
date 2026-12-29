@@ -315,6 +315,11 @@ def test_live_pipewire_end_to_end_null_sink_audio_capture(tmp_path: Path) -> Non
         subprocess.run(["pw-cli", "destroy", sink_id], stdin=subprocess.DEVNULL, capture_output=True, timeout=4)
 
 
+    from caustic.gem_capture import send_desktop_notification
+
+    assert send_desktop_notification("Test", "Suppressed during pytest") is False
+
+
 def test_gtk_gem_capture_view_instantiation(tmp_path: Path) -> None:
     if not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
         pytest.skip("No active display for GTK3 widget test")

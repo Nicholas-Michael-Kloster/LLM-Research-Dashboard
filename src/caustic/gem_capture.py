@@ -80,6 +80,76 @@ def _escape_gst_string(value: str) -> str:
     return str(value).replace("\\", "\\\\").replace('"', '\\"')
 
 
+def send_desktop_notification(title: str, body: str, *, urgency: str = "normal") -> bool:
+    """Fire a non-blocking GNOME desktop notification when running interactively."""
+    if os.environ.get("PYTEST_CURRENT_TEST") or os.environ.get("GEM_CAPTURE_NO_NOTIFY"):
+        return False
+    if not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
+        return False
+    exe = shutil.which("notify-send")
+    if not exe:
+        return False
+    try:
+        subprocess.Popen(
+            [
+                exe,
+                "-a",
+                "GEM Capture",
+                "-i",
+                CAPTURE_APP_ID,
+                "-u",
+                urgency,
+                str(title),
+                str(body),
+            ],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        return True
+    except OSError:
+        return False
+
+
+def install_gnome_capture_hotkey(
+    *,
+    binding: str = "<Ctrl><Shift><Alt>g",
+    command: str = "",
+    name: str = "GEM Capture Toggle",
+    slot_path: str = "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/gem-capture/",
+) -> dict[str, Any]:
+    """Register or update a non-destructive GNOME custom keyboard shortcut for GEM Capture."""
+    if not shutil.which("gsettings"):
+        return {"ok": False, "error": "gsettings not available"}
+    cmd = command or (shutil.which("gem-capture") or str(Path.home() / "bin" / "gem-capture")) + " toggle"
+    base_schema = "org.gnome.settings-daemon.plugins.media-keys"
+    item_schema = f"{base_schema}.custom-keybinding:{slot_path}"
+    try:
+        cur_res = subprocess.run(
+            ["gsettings", "get", base_schema, "custom-keybindings"],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=True,
+        )
+        raw = cur_res.stdout.strip()
+        existing = re.findall(r"'([^']+)'", raw)
+        if slot_path not in existing:
+            existing.append(slot_path)
+        gvar = "[" + ", ".join(f"'{p}'" for p in existing) + "]"
+        for args in (
+            ["gsettings", "set", item_schema, "name", name],
+            ["gsettings", "set", item_schema, "command", cmd],
+            ["gsettings", "set", item_schema, "binding", binding],
+            ["gsettings", "set", base_schema, "custom-keybindings", gvar],
+        ):
+            subprocess.run(args, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=5, check=True)
+        return {"ok": True, "name": name, "binding": binding, "command": cmd, "slot_path": slot_path}
+    except (OSError, subprocess.SubprocessError) as exc:
+        return {"ok": False, "error": str(exc)}
+
+
 @dataclass(frozen=True)
 class AudioEndpoint:
     """Single PipeWire audio sink, source, or active playback stream."""
@@ -1305,6 +1375,11 @@ class GemCaptureEngine:
             "Desktop Audio" if cfg.desktop_audio else ("Mic Only" if cfg.mic_audio else "Video Only")
         )
         self._set_state("RECORDING", f"Recording {mode_lbl} ({aud_lbl}) -> {Path(cfg.output_path).name}")
+        if not cfg.test_pattern:
+            send_desktop_notification(
+                "GEM Capture Recording",
+                f"{mode_lbl} · {aud_lbl} -> {Path(cfg.output_path).name}",
+            )
 
     def set_live_gain(self, channel: str, gain: float) -> None:
         """Adjust desktop or microphone volume seamlessly mid-recording."""
@@ -1436,6 +1511,11 @@ class GemCaptureEngine:
                     mdb = saved_row.get("audio_mean_db")
                     aud = f" | Audio {mdb:.1f} dB" if isinstance(mdb, (int, float)) else " | Audio OK"
                 self._set_state("IDLE", f"Saved {Path(out_path).name} ({dur:.1f}s{aud})")
+                if not cfg.test_pattern:
+                    send_desktop_notification(
+                        "GEM Capture Saved",
+                        f"{Path(out_path).name} ({dur:.1f}s{aud})",
+                    )
                 self._on_finished(saved_row)
                 return False
 

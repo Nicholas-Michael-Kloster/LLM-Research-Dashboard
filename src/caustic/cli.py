@@ -383,6 +383,7 @@ def cmd_capture(args: argparse.Namespace) -> int:
         GemCaptureConfig,
         GemCaptureEngine,
         discover_pipewire_audio,
+        install_gnome_capture_hotkey,
         read_active_session_file,
         stop_active_recording,
         verify_recording,
@@ -468,6 +469,17 @@ def cmd_capture(args: argparse.Namespace) -> int:
             f"active_audio={res.get('audio_active')} sha384:{str(res.get('sha384') or '')[:16]}"
         )
         return 0 if res.get("ok") else 1
+
+    if action == "hotkey":
+        binding = str(getattr(args, "binding", "<Ctrl><Shift><Alt>g") or "<Ctrl><Shift><Alt>g")
+        res = install_gnome_capture_hotkey(binding=binding)
+        if as_json:
+            return _emit(res, 0 if res.get("ok") else 1)
+        if res.get("ok"):
+            print(f"[GEM Capture] Bound GNOME shortcut {res['binding']} -> {res['command']}")
+            return 0
+        print(f"[GEM Capture] Hotkey error: {res.get('error')}")
+        return 1
 
     if action == "toggle":
         if read_active_session_file() is not None:
@@ -2514,9 +2526,10 @@ def build_parser() -> argparse.ArgumentParser:
         "capture_action",
         nargs="?",
         default="app",
-        choices=["app", "record", "stop", "toggle", "devices", "status", "list", "verify"],
+        choices=["app", "record", "stop", "toggle", "devices", "status", "list", "verify", "hotkey"],
         help="Capture action (default: app).",
     )
+    cap.add_argument("--binding", default="<Ctrl><Shift><Alt>g", help="GNOME keybinding for `hotkey` (default: <Ctrl><Shift><Alt>g).")
     cap.add_argument("target", nargs="?", default="", help="Optional recording path for `verify`.")
     cap.add_argument("-o", "--output", default="", help="Output file path (default: ~/Videos/GEM-Captures/gem-capture-<ts>.mp4).")
     cap.add_argument("--fmt", default="mp4", choices=["mp4", "mkv", "webm", "m4a", "wav"], help="Container format.")
