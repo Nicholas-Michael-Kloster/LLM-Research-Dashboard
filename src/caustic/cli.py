@@ -369,6 +369,153 @@ def cmd_oreilly_window(args: argparse.Namespace) -> int:
     )
 
 
+def cmd_capture_window(args: argparse.Namespace) -> int:
+    """Launch standalone GEM Capture Studio (`com.nuclide.gem.capture`) window."""
+    from .gem_capture_ui import launch_standalone_capture_window
+
+    return launch_standalone_capture_window(auto_record=bool(getattr(args, "auto_record", False)))
+
+
+def cmd_capture(args: argparse.Namespace) -> int:
+    """Native Wayland + PipeWire Screen & On-Device Audio Recorder CLI (`gem-capture`)."""
+    from .gem_capture import (
+        CaptureLedger,
+        GemCaptureConfig,
+        GemCaptureEngine,
+        discover_pipewire_audio,
+        read_active_session_file,
+        stop_active_recording,
+        verify_recording,
+    )
+
+    as_json = bool(getattr(args, "json", False))
+    action = str(getattr(args, "capture_action", "app") or "app")
+
+    def _emit(payload: dict[str, Any], code: int = 0) -> int:
+        if as_json:
+            print(json.dumps(payload, indent=2))
+        return code
+
+    if action == "app":
+        return cmd_capture_window(args)
+
+    if action == "devices":
+        inv = discover_pipewire_audio()
+        data = inv.to_dict()
+        if as_json:
+            return _emit(data, 0 if inv.pipewire_active else 1)
+        print(f"[GEM Capture] PipeWire active={inv.pipewire_active}")
+        print("  Output Sinks (On-Device Audio):")
+        for s in inv.sinks:
+            print(f"    {'*' if s.is_default else ' '} {s.description}  [{s.node_name}]")
+        print("  Microphones:")
+        for m in inv.sources:
+            print(f"    {'*' if m.is_default else ' '} {m.description}  [{m.node_name}]")
+        if inv.apps:
+            print("  Active Audio Apps (Per-App Isolation):")
+            for a in inv.apps:
+                print(f"      {a.display_label}  [{a.selector_id}]")
+        return 0 if inv.pipewire_active else 1
+
+    if action == "status":
+        active = read_active_session_file()
+        payload = {"active": active is not None, "session": active}
+        if as_json:
+            return _emit(payload)
+        if active:
+            print(f"[GEM Capture] RECORDING pid={active.get('pid')} -> {active.get('output_path')}")
+        else:
+            print("[GEM Capture] IDLE")
+        return 0
+
+    if action == "stop":
+        res = stop_active_recording()
+        if as_json:
+            return _emit(res, 0 if res.get("ok") else 1)
+        if res.get("ok"):
+            print(f"[GEM Capture] Stopped recording -> {res.get('output_path')}")
+            return 0
+        print(f"[GEM Capture] {res.get('reason', 'No active recording')}")
+        return 1
+
+    if action == "list":
+        rows = CaptureLedger().list_recent(limit=int(getattr(args, "limit", 15) or 15))
+        if as_json:
+            return _emit({"count": len(rows), "recordings": rows})
+        if not rows:
+            print("[GEM Capture] No recorded captures yet.")
+            return 0
+        for r in rows:
+            mdb = r.get("audio_mean_db")
+            aud = f"{mdb:.1f} dB" if isinstance(mdb, (int, float)) else ("audio" if r.get("has_audio") else "no-audio")
+            print(
+                f"  {r.get('filename')} | {r.get('duration_s', 0):.1f}s | {aud} | "
+                f"sha384:{str(r.get('sha384') or '')[:12]} | {r.get('path')}"
+            )
+        return 0
+
+    if action == "verify":
+        target = str(getattr(args, "target", "") or "").strip()
+        if not target:
+            raise SystemExit("Usage: gem-capture verify <path_to_recording>")
+        res = verify_recording(target, run_volumedetect=True)
+        if as_json:
+            return _emit(res, 0 if res.get("ok") else 1)
+        print(
+            f"[GEM Capture verify] ok={res.get('ok')} file={res.get('filename')} "
+            f"dur={res.get('duration_s')}s video={res.get('video_codec') or 'none'} "
+            f"audio={res.get('audio_codec') or 'none'} mean_db={res.get('audio_mean_db')} "
+            f"active_audio={res.get('audio_active')} sha384:{str(res.get('sha384') or '')[:16]}"
+        )
+        return 0 if res.get("ok") else 1
+
+    if action == "toggle":
+        if read_active_session_file() is not None:
+            res = stop_active_recording()
+            if as_json:
+                return _emit({"action": "stopped", **res}, 0 if res.get("ok") else 1)
+            print(f"[GEM Capture] Stopped -> {res.get('output_path', '')}")
+            return 0 if res.get("ok") else 1
+        action = "record"
+
+    if action == "record":
+        cfg = GemCaptureConfig(
+            output_path=str(getattr(args, "output", "") or ""),
+            fmt=str(getattr(args, "fmt", "mp4") or "mp4"),
+            fps=int(getattr(args, "fps", 30) or 30),
+            quality=str(getattr(args, "quality", "high") or "high"),
+            audio_only=bool(getattr(args, "audio_only", False)),
+            desktop_audio=not bool(getattr(args, "no_desktop_audio", False)),
+            desktop_device=str(getattr(args, "desktop_device", "default") or "default"),
+            desktop_gain=float(getattr(args, "desktop_gain", 1.0)),
+            mic_audio=bool(getattr(args, "mic", False)),
+            mic_device=str(getattr(args, "mic_device", "default") or "default"),
+            mic_gain=float(getattr(args, "mic_gain", 1.0)),
+            show_cursor=not bool(getattr(args, "hide_cursor", False)),
+            remember_selection=bool(getattr(args, "remember", False)),
+            test_pattern=bool(getattr(args, "test_pattern", False)),
+            verify_after_stop=not bool(getattr(args, "no_verify", False)),
+        )
+        engine = GemCaptureEngine(
+            on_state_change=(lambda _s, d: (None if as_json else print(f"[GEM Capture] {d}", flush=True))),
+            on_error=(lambda e: (None if as_json else print(f"[GEM Capture ERROR] {e}", file=sys.stderr, flush=True))),
+        )
+        receipt = engine.record_blocking(cfg, duration_s=float(getattr(args, "duration", 0.0) or 0.0))
+        if as_json:
+            return _emit(receipt, 0 if receipt.get("ok") else 1)
+        if receipt.get("ok"):
+            mdb = receipt.get("audio_mean_db")
+            aud = f"{mdb:.1f} dB" if isinstance(mdb, (int, float)) else ("OK" if receipt.get("has_audio") else "none")
+            print(
+                f"[GEM Capture] Done: {receipt.get('path')} "
+                f"({receipt.get('duration_s', 0):.1f}s | audio={aud} | sha384:{str(receipt.get('sha384') or '')[:12]})"
+            )
+            return 0
+        return 1
+
+    return _emit({"ok": False, "error": f"Unsupported capture action: {action!r}"}, 1)
+
+
 def cmd_oreilly(args: argparse.Namespace) -> int:
     """One-command GEM O'Reilly Dojo CLI: Zero-CDP Folio books, live sandboxes, and practice exams."""
     from .gem_browser import GEM_OREILLY_URI
@@ -2359,6 +2506,38 @@ def build_parser() -> argparse.ArgumentParser:
     ow.add_argument("--control-port", type=int, default=0, help="Optional loopback control server port.")
     ow.add_argument("--standalone", action="store_true", help="Force a separate GTK process even if GEM Browser is already running.")
 
+    cw = sub.add_parser("capture-window", help="Open standalone GEM Capture Studio (com.nuclide.gem.capture).")
+    cw.add_argument("--auto-record", action="store_true", help="Trigger recording immediately on launch.")
+
+    cap = sub.add_parser("capture", help="GEM Capture: Wayland + PipeWire screen and on-device audio recorder.")
+    cap.add_argument(
+        "capture_action",
+        nargs="?",
+        default="app",
+        choices=["app", "record", "stop", "toggle", "devices", "status", "list", "verify"],
+        help="Capture action (default: app).",
+    )
+    cap.add_argument("target", nargs="?", default="", help="Optional recording path for `verify`.")
+    cap.add_argument("-o", "--output", default="", help="Output file path (default: ~/Videos/GEM-Captures/gem-capture-<ts>.mp4).")
+    cap.add_argument("--fmt", default="mp4", choices=["mp4", "mkv", "webm", "m4a", "wav"], help="Container format.")
+    cap.add_argument("--fps", type=int, default=30, help="Target frame rate (default: 30).")
+    cap.add_argument("--quality", default="high", choices=["standard", "high", "studio"], help="Video bitrate preset.")
+    cap.add_argument("--duration", type=float, default=0.0, help="Optional recording duration in seconds (0 = until Ctrl+C or `gem-capture stop`).")
+    cap.add_argument("--audio-only", action="store_true", help="Record on-device audio (and optional mic) without screen video.")
+    cap.add_argument("--no-desktop-audio", action="store_true", help="Disable on-device desktop audio capture.")
+    cap.add_argument("--desktop-device", default="default", help="PipeWire sink name, `default`, or `app:<node_name>`.")
+    cap.add_argument("--desktop-gain", type=float, default=1.0, help="On-device audio gain multiplier (0.0-2.0).")
+    cap.add_argument("--mic", action="store_true", help="Also mix microphone audio.")
+    cap.add_argument("--mic-device", default="default", help="PipeWire microphone source name or `default`.")
+    cap.add_argument("--mic-gain", type=float, default=1.0, help="Microphone gain multiplier (0.0-2.0).")
+    cap.add_argument("--hide-cursor", action="store_true", help="Hide mouse cursor in screen recording.")
+    cap.add_argument("--remember", action="store_true", help="Reuse Wayland portal screen selection via restore token.")
+    cap.add_argument("--test-pattern", action="store_true", help="Use synthetic video test pattern instead of Wayland portal picker.")
+    cap.add_argument("--no-verify", action="store_true", help="Skip post-record ffprobe/volumedetect check.")
+    cap.add_argument("--auto-record", action="store_true", help="Auto-start recording when opening GUI.")
+    cap.add_argument("--limit", type=int, default=15, help="Max entries for `list`.")
+    cap.add_argument("--json", action="store_true", help="Emit JSON output.")
+
     aia = sub.add_parser("ai-arch", help="Nuclide Research ||| GEM Core-47 AI & Universal Star-Edge Infrastructure.")
     aia.add_argument(
         "ai_action",
@@ -3198,6 +3377,67 @@ def build_parser() -> argparse.ArgumentParser:
     lrn.add_argument("--ollama-base", default=DEFAULT_OLLAMA_BASE)
     lrn.add_argument("--out", default="", help="Optional JSON output path")
     lrn.add_argument("--json", action="store_true")
+
+    clr = sub.add_parser(
+        "claire",
+        help="Claire: Nuclide LLM Research Scientist & Principal GEM Expert (Isotope Fusion multimodal monomodel).",
+    )
+    clr.add_argument(
+        "claire_action",
+        choices=["status", "ask", "critique", "feedback", "duel", "evolve"],
+        default="status",
+        nargs="?",
+    )
+    clr.add_argument("prompt", nargs="?", default="", help="Prompt text for ask/critique/feedback")
+    clr.add_argument("--model", default="claire:latest", help="Claire Ollama model tag (default: claire:latest)")
+    clr.add_argument(
+        "--models",
+        default="claire:latest,claire-isotope-reasoning:latest,claire-isotope-safety:latest,claire-isotope-codeforged:latest,claire-isotope-agentic:latest,claire-isotope-mathcode:latest,qwen3.5:4b",
+        help="Comma-separated models for GEM Isotope Fusion tournament",
+    )
+    clr.add_argument(
+        "--mode",
+        default="general",
+        choices=["general", "math", "quantization", "formal_systems", "security", "code", "experiments", "vision"],
+        help="Scientific task mode & deterministic verifier profile",
+    )
+    clr.add_argument("--image", action="append", default=[], help="Optional screenshot/plot path for pixel-grounded vision analysis")
+    clr.add_argument("--output-text", default="", help="Claire output text when logging feedback")
+    clr.add_argument("--rating", type=int, default=5, help="Human feedback rating 1..5 for evolution ledger")
+    clr.add_argument("--note", default="", help="Scientist feedback note stored in evolution ledger")
+    clr.add_argument("--retries", type=int, default=2, help="Max 0-token auto-refine attempts")
+    clr.add_argument("--no-record", action="store_true", help="Do not auto-append verified wins to evolution ledger")
+    clr.add_argument("--dry-run", action="store_true", help="Preview McNemar evolution without running Ollama")
+    clr.add_argument("--ollama-base", default=DEFAULT_OLLAMA_BASE)
+    clr.add_argument("--out", default="", help="Optional JSON output path")
+    clr.add_argument("--json", action="store_true")
+
+    vlt = sub.add_parser(
+        "vault",
+        help="GEM Idea Vault: persistent SHA-384 shared research backlog for human & AI rooms.",
+    )
+    vlt.add_argument(
+        "vault_action",
+        choices=["list", "show", "add", "status", "note", "link-entry", "sync", "brief", "next", "delete", "verify", "gui"],
+        default="list",
+        nargs="?",
+    )
+    vlt.add_argument("target", nargs="?", default="", help="Idea #id (or title for `add`)")
+    vlt.add_argument("extra", nargs="?", default="", help="New status / note text / entry label")
+    vlt.add_argument("--status", default="", help="Filter or set status (OPEN, IN_PROGRESS, PARTIAL, DONE, PARKED)")
+    vlt.add_argument("--category", default="", help="Filter or set category (core_llm, security, cross_modal, creativity, applied, hardware_os)")
+    vlt.add_argument("--priority", type=int, default=None, help="Priority 1 (high) .. 3 (wildcard)")
+    vlt.add_argument("--sister", default="sage", help="9-Sister lead seat (sage, zoe, gemma, tosi, mono, tetra, eliza, flora, lumen)")
+    vlt.add_argument("--hypothesis", default="", help="Pre-registered hypothesis or experiment protocol")
+    vlt.add_argument("--notes", default="", help="Working notes")
+    vlt.add_argument("--tags", default="", help="Comma-separated tags")
+    vlt.add_argument("--entries", default="", help="Comma-separated linked OMR entries")
+    vlt.add_argument("--files", default="", help="Comma-separated linked file paths")
+    vlt.add_argument("--query", "-q", default="", help="Search query for `list`")
+    vlt.add_argument("--limit", type=int, default=5, help="Max results for `next`")
+    vlt.add_argument("--vault-path", default="", help="Optional custom vault.json path")
+    vlt.add_argument("--omr-root", default="", help="Optional custom Operational-Metacognition-Research path")
+    vlt.add_argument("--json", action="store_true")
     return ap
 
 
@@ -4380,6 +4620,275 @@ def cmd_lauren(args: argparse.Namespace) -> int:
     return exit_code
 
 
+def cmd_claire(args: argparse.Namespace) -> int:
+    from .claire_scientist import (
+        ClaireEvolutionLedger,
+        audit_claire_output,
+        claire_ask,
+        evolve_claire_brain,
+        get_claire_generation,
+        get_claire_status,
+        run_claire_isotope_tournament,
+    )
+
+    action = str(getattr(args, "claire_action", "status") or "status")
+    exit_code = 0
+    if action == "status":
+        result: dict[str, Any] = get_claire_status()
+    elif action == "feedback":
+        led = ClaireEvolutionLedger()
+        out_txt = str(getattr(args, "output_text", "") or "").strip()
+        pr_txt = str(getattr(args, "prompt", "") or "").strip()
+        if not pr_txt and not out_txt:
+            raise SystemExit("Provide a prompt and --output-text for `claire feedback`.")
+        aud = audit_claire_output(out_txt or pr_txt, mode=args.mode)
+        result = led.append_entry(
+            kind="human_feedback",
+            mode=args.mode,
+            prompt=pr_txt,
+            output=out_txt,
+            score=int(aud["score"]),
+            clean=bool(aud["clean"]),
+            source_model=str(args.model),
+            rating=max(1, min(5, int(args.rating))),
+            note=str(args.note or ""),
+            generation=get_claire_generation(),
+        )
+    elif action == "duel":
+        models = [m.strip() for m in str(args.models).split(",") if m.strip()]
+        result = run_claire_isotope_tournament(models, ollama_base=args.ollama_base, verbose=not args.json)
+    elif action == "evolve":
+        result = evolve_claire_brain(ollama_base=args.ollama_base, dry_run=bool(args.dry_run))
+    else:
+        mode = "vision" if action == "critique" else str(args.mode or "general")
+        prompt = str(getattr(args, "prompt", "") or "").strip()
+        if not prompt:
+            if action == "critique":
+                prompt = (
+                    "Inspect this GEM screenshot as Claire. In 4 concise bullets (zero em dashes): "
+                    "what is visibly rendered, exact visible metrics/verdicts, scientific diagnosis, and one sharp observation."
+                )
+            else:
+                raise SystemExit("Provide a prompt for `claire ask`.")
+        result = claire_ask(
+            prompt,
+            mode=mode,
+            images=list(args.image or []),
+            model=args.model,
+            ollama_base=args.ollama_base,
+            max_retries=args.retries,
+            record_win=not bool(args.no_record),
+        )
+        exit_code = 0 if result.get("clean") else 1
+
+    if getattr(args, "out", ""):
+        out_p = Path(args.out)
+        out_p.parent.mkdir(parents=True, exist_ok=True)
+        out_p.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+
+    if args.json:
+        print(json.dumps(result, indent=2))
+    elif action == "status":
+        print(
+            f"[claire] process='{result['process_name']}' gen=v{result['generation']} tags={result['ollama_tags']} "
+            f"vision={result['vision_mmproj_ready']} ledger={result['evolution_ledger_entries']} "
+            f"ggufs={len(result['brain_ggufs'])}"
+        )
+    elif action == "feedback":
+        print(
+            f"[claire feedback] seq={result['seq']} rating={result['rating']}/5 "
+            f"score={result['score']} sha384={result['entry_sha384'][:16]}..."
+        )
+    elif action == "duel":
+        print(f"[claire duel] n_tasks={result['n_tasks']}")
+        for row in result["leaderboard"]:
+            print(
+                f"  {row['model']:32s} score={row['mean_score']:5.1f} pass={row['pass_rate']*100:5.1f}% "
+                f"phi4={row['mean_phi4']:.3f} A_tau={row['mean_a_tau']:.2f} lat={row['mean_latency_s']:4.1f}s"
+            )
+    elif action == "evolve":
+        print(
+            f"[claire evolve] promoted={result['promoted']} gen=v{result.get('new_generation', result.get('current_generation'))} "
+            f"ledger={result['ledger_entries']}"
+        )
+    else:
+        print(result["text"])
+    return exit_code
+
+
+def cmd_vault(args: argparse.Namespace) -> int:
+    from .gem_idea_vault import IDEA_STATUS_LABELS, IdeaVaultStore, launch_standalone_vault_window
+
+    action = str(getattr(args, "vault_action", "list") or "list")
+    if action == "gui":
+        return launch_standalone_vault_window(
+            vault_path=args.vault_path or None,
+            omr_root=args.omr_root or None,
+        )
+
+    store = IdeaVaultStore(
+        path=args.vault_path or None,
+        omr_root=args.omr_root or None,
+    )
+    target = str(getattr(args, "target", "") or "").strip()
+    extra = str(getattr(args, "extra", "") or "").strip()
+
+    def _parse_id(raw: str) -> int:
+        cleaned = raw.strip().lstrip("#")
+        if not cleaned.isdigit():
+            raise SystemExit(f"Expected numeric idea ID, got: {raw!r}")
+        return int(cleaned)
+
+    if action == "list":
+        cards = store.list_ideas(
+            status=args.status,
+            category=args.category,
+            query=args.query,
+            priority=args.priority,
+        )
+        payload: dict[str, Any] = {
+            "path": str(store.path),
+            "vault_sha384": store.vault_sha384,
+            "counts": store.status_counts(),
+            "next_omr_entry": store.omr_sync.get("next_entry", ""),
+            "ideas": [c.to_dict() for c in cards],
+        }
+        if args.json:
+            print(json.dumps(payload, indent=2))
+        else:
+            next_e = payload["next_omr_entry"] or "Entry 039"
+            print(f"[GEM Idea Vault] {len(cards)}/{len(store.ideas)} ideas | Next OMR: {next_e} | sha384:{store.vault_sha384[:12]}")
+            for c in cards:
+                entries = f"  [{', '.join(c.linked_entries)}]" if c.linked_entries else ""
+                print(
+                    f"  #{c.id:<2d} | {IDEA_STATUS_LABELS.get(c.status, c.status):<7s} | P{c.priority} | "
+                    f"{c.sister:<5s} | {c.title}{entries}"
+                )
+        return 0
+
+    if action == "next":
+        recs = store.next_recommended(limit=args.limit)
+        payload = {
+            "path": str(store.path),
+            "next_omr_entry": store.omr_sync.get("next_entry", ""),
+            "recommended": [c.to_dict() for c in recs],
+        }
+        if args.json:
+            print(json.dumps(payload, indent=2))
+        else:
+            print(f"[GEM Idea Vault -- Next Queue | Slot: {payload['next_omr_entry'] or 'Entry 039'}]")
+            for c in recs:
+                print(f"  #{c.id:<2d} | {c.status:<11s} | P{c.priority} | {c.title}")
+        return 0
+
+    if action == "show":
+        cid = _parse_id(target)
+        card = store.get(cid)
+        if card is None:
+            raise SystemExit(f"Idea #{cid} not found.")
+        if args.json:
+            print(json.dumps(card.to_dict(), indent=2))
+        else:
+            print(store.format_lab_brief(cid))
+        return 0
+
+    if action == "brief":
+        cid = _parse_id(target)
+        brief = store.format_lab_brief(cid)
+        if args.json:
+            print(json.dumps({"id": cid, "brief": brief}, indent=2))
+        else:
+            print(brief)
+        return 0
+
+    if action == "add":
+        if not target:
+            raise SystemExit("Provide a title for `gem-dashboard vault add \"<title>\"`.")
+        card = store.add_idea(
+            target,
+            category=args.category or "core_llm",
+            status=args.status or "OPEN",
+            priority=args.priority if args.priority is not None else 2,
+            sister=args.sister or "sage",
+            hypothesis=args.hypothesis,
+            notes=args.notes,
+            linked_entries=args.entries,
+            linked_files=args.files,
+            tags=args.tags,
+        )
+        if args.json:
+            print(json.dumps(card.to_dict(), indent=2))
+        else:
+            print(f"[vault add] #{card.id} ({card.status} P{card.priority}) {card.title} | sha384:{store.vault_sha384[:12]}")
+        return 0
+
+    if action == "status":
+        cid = _parse_id(target)
+        new_st = extra or args.status
+        if not new_st:
+            raise SystemExit("Provide a new status: `gem-dashboard vault status <id> <OPEN|IN_PROGRESS|PARTIAL|DONE|PARKED>`.")
+        card = store.update_idea(cid, status=new_st)
+        if args.json:
+            print(json.dumps(card.to_dict(), indent=2))
+        else:
+            print(f"[vault status] #{card.id} -> {card.status} | {card.title}")
+        return 0
+
+    if action == "note":
+        cid = _parse_id(target)
+        note_txt = extra or args.notes
+        if not note_txt:
+            raise SystemExit("Provide note text: `gem-dashboard vault note <id> \"<note>\"`.")
+        card = store.append_note(cid, note_txt)
+        if args.json:
+            print(json.dumps(card.to_dict(), indent=2))
+        else:
+            print(f"[vault note] #{card.id} updated | sha384:{store.vault_sha384[:12]}")
+        return 0
+
+    if action == "link-entry":
+        cid = _parse_id(target)
+        entry_lbl = extra or args.entries
+        if not entry_lbl:
+            raise SystemExit("Provide an OMR entry: `gem-dashboard vault link-entry <id> \"Entry 039\"`.")
+        card = store.link_entry(cid, entry_lbl, mark_status=args.status or None)
+        if args.json:
+            print(json.dumps(card.to_dict(), indent=2))
+        else:
+            print(f"[vault link-entry] #{card.id} -> {card.linked_entries} ({card.status})")
+        return 0
+
+    if action == "sync":
+        info = store.sync_with_omr(args.omr_root or None)
+        if args.json:
+            print(json.dumps(info, indent=2))
+        else:
+            print(
+                f"[vault sync] omr_entries={info['count']} latest={info['latest_entry'] or 'none'} "
+                f"next={info['next_entry']} verified_links={info['verified_links']}"
+            )
+        return 0
+
+    if action == "verify":
+        res = store.verify_integrity()
+        if args.json:
+            print(json.dumps(res, indent=2))
+        else:
+            print(f"[vault verify] ok={res['ok']} ideas={res.get('count', 0)} sha384={res.get('stored_sha384', '')[:16]}")
+        return 0 if res.get("ok") else 1
+
+    if action == "delete":
+        cid = _parse_id(target)
+        ok = store.delete_idea(cid)
+        if args.json:
+            print(json.dumps({"id": cid, "deleted": ok}, indent=2))
+        else:
+            print(f"[vault delete] #{cid} deleted={ok}")
+        return 0 if ok else 1
+
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(list(argv) if argv is not None else None)
     if args.cmd in (None, "gui"):
@@ -4469,6 +4978,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         "browser-window": cmd_browser_window,
         "oreilly-window": cmd_oreilly_window,
         "oreilly": cmd_oreilly,
+        "capture-window": cmd_capture_window,
+        "capture": cmd_capture,
         "ai-arch": cmd_ai_arch,
         "web": cmd_web,
         "agy": cmd_agy,
@@ -4508,6 +5019,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         "cb80-audit": cmd_cb80_audit,
         "cmo": cmd_cmo,
         "lauren": cmd_lauren,
+        "claire": cmd_claire,
+        "vault": cmd_vault,
     }[args.cmd](args)
 
 

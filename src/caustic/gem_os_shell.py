@@ -877,6 +877,34 @@ GEM_APP_CATALOG: tuple[GemAppSpec, ...] = (
         description="GEM / CP/M Application Library: SpeedStart .gemss.zip bundles, live data bus, & tutorials.",
         supports_popout=False,
     ),
+    GemAppSpec(
+        id="idea_vault",
+        label="Idea Vault",
+        page=2,
+        accent="blue",
+        category="app",
+        keywords=(
+            "idea", "vault", "backlog", "research", "roadmap", "experiments",
+            "entries", "hypotheses", "notes", "queue", "brief",
+        ),
+        cli_hint="gem-dashboard vault list",
+        description="Persistent shared Research Idea Vault synced with OMR entries, SHA-384 sealed, and zero-token CLI.",
+        supports_popout=False,
+    ),
+    GemAppSpec(
+        id="capture",
+        label="Capture",
+        page=2,
+        accent="pink",
+        category="app",
+        keywords=(
+            "capture", "record", "screen", "screencast", "audio", "pipewire",
+            "wayland", "video", "mp4", "mic", "desktop", "sound",
+        ),
+        cli_hint="gem-capture",
+        description="Native Wayland + PipeWire screen recorder with on-device desktop audio, mic mixer, live dB meters, and SHA-384 receipts.",
+        supports_popout=True,
+    ),
 )
 
 GEM_APP_BY_ID: dict[str, GemAppSpec] = {spec.id: spec for spec in GEM_APP_CATALOG}

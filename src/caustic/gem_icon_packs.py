@@ -888,6 +888,51 @@ def _draw_presentation_glyph(
                 cr.rectangle(bx, p + w * row_y, w * 0.12, w * 0.16)
                 _fill_or_stroke(acc if (bi == 1 or row_y == 0.44 and bi == 2) else ink)
 
+    elif app_id == "idea_vault":
+        # Classic vault chamber frame enclosing a faceted diamond idea prism
+        cr.set_line_width(max(1.3, s * 0.042))
+        cr.set_source_rgb(*ink)
+        cr.rectangle(p + w * 0.08, p + w * 0.08, w * 0.84, w * 0.84)
+        cr.stroke()
+        # Corner rivets
+        for rx, ry in ((0.16, 0.16), (0.84, 0.16), (0.16, 0.84), (0.84, 0.84)):
+            cr.arc(p + w * rx, p + w * ry, max(1.1, s * 0.028), 0.0, 2.0 * math.pi)
+            _fill_or_stroke(mid)
+        # Central faceted diamond prism (vaulted idea)
+        cr.move_to(cx, p + w * 0.22)
+        cr.line_to(p + w * 0.76, cy)
+        cr.line_to(cx, p + w * 0.78)
+        cr.line_to(p + w * 0.24, cy)
+        cr.close_path()
+        _fill_or_stroke(acc)
+        cr.set_source_rgb(*ink)
+        cr.set_line_width(max(1.0, s * 0.03))
+        cr.move_to(p + w * 0.28, cy)
+        cr.line_to(p + w * 0.72, cy)
+        cr.stroke()
+
+    elif app_id == "capture":
+        # Classic viewfinder brackets + central record dot + stereo audio bars
+        cr.set_line_width(max(1.4, s * 0.048))
+        cr.set_source_rgb(*ink)
+        arm = w * 0.16
+        for bx, by, dx, dy in (
+            (0.12, 0.12, arm, arm),
+            (0.88, 0.12, -arm, arm),
+            (0.12, 0.64, arm, -arm),
+            (0.88, 0.64, -arm, -arm),
+        ):
+            cr.move_to(p + w * bx + dx, p + w * by)
+            cr.line_to(p + w * bx, p + w * by)
+            cr.line_to(p + w * bx, p + w * by + dy)
+            cr.stroke()
+        cr.arc(cx, p + w * 0.38, w * 0.13, 0.0, 2.0 * math.pi)
+        _fill_or_stroke(acc)
+        for bi, bh in enumerate((0.10, 0.18, 0.24, 0.16, 0.20)):
+            bx = p + w * (0.20 + bi * 0.14)
+            cr.rectangle(bx, p + w * (0.90 - bh), w * 0.08, w * bh)
+            _fill_or_stroke(mid if bi % 2 == 0 else ink)
+
     elif app_id == "optics":
         # Classic laboratory Microscope silhouette (MICSCOPE architectural spirit)
         # Flared pedestal base
@@ -1814,6 +1859,33 @@ def _draw_optical_glyph(
                 cr.set_source_rgb(*(rim if (row_i + bi) % 2 == 1 else fg))
                 _rounded_rect(cr, p + w * (0.18 + bi * 0.24), p + w * ry, w * 0.16, w * 0.22, s * 0.03)
                 cr.fill()
+    elif app_id == "idea_vault":
+        # Optical rounded vault frame + centered glowing diamond prism
+        cr.set_source_rgb(*fg)
+        _rounded_rect(cr, p + w * 0.08, p + w * 0.08, w * 0.84, w * 0.84, s * 0.10)
+        cr.stroke()
+        cr.set_source_rgb(*rim)
+        cr.move_to(cx, p + w * 0.22)
+        cr.line_to(p + w * 0.76, cy)
+        cr.line_to(cx, p + w * 0.78)
+        cr.line_to(p + w * 0.24, cy)
+        cr.close_path()
+        cr.fill()
+        cr.set_source_rgb(*fg)
+        cr.arc(cx, cy, w * 0.08, 0.0, 2.0 * math.pi)
+        cr.fill()
+    elif app_id == "capture":
+        # Optical viewfinder frame + pink record core + stereo audio waveform
+        cr.set_source_rgb(*fg)
+        _rounded_rect(cr, p + w * 0.10, p + w * 0.10, w * 0.80, w * 0.56, s * 0.09)
+        cr.stroke()
+        cr.set_source_rgb(*rim)
+        cr.arc(cx, p + w * 0.38, w * 0.13, 0.0, 2.0 * math.pi)
+        cr.fill()
+        for bi, bh in enumerate((0.10, 0.18, 0.22, 0.15, 0.20)):
+            cr.set_source_rgb(*(rim if bi == 2 else fg))
+            _rounded_rect(cr, p + w * (0.20 + bi * 0.14), p + w * (0.90 - bh), w * 0.08, w * bh, s * 0.02)
+            cr.fill()
     elif app_id == "optics":
         bar_h = w * 0.17
         for i, frac in enumerate((0.96, 0.62, 0.34)):

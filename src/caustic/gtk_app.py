@@ -184,6 +184,8 @@ from .gem_first_word import FIRST_WORD_CSS, GemFirstWordView  # noqa: E402
 from .dri_sid_debugger import SID_DEBUG_CSS, GemSidDebugView  # noqa: E402
 from .dri_display_manager import DISPLAY_MANAGER_CSS  # noqa: E402
 from .gem_app_library import APP_LIBRARY_CSS, AppLibraryModel, GemAppLibraryView  # noqa: E402
+from .gem_idea_vault import IDEA_VAULT_CSS, GemIdeaVaultView, IdeaVaultStore  # noqa: E402
+from .gem_capture_ui import GEM_CAPTURE_CSS, GemCaptureView  # noqa: E402
 from .gem_rome_os_view import ROME_OS_CSS, GemRomeOsView  # noqa: E402
 from .gem_comms_view import COMMS_CSS, GemCommsView  # noqa: E402
 from .gem_tracking import GemTrackingView  # noqa: E402
@@ -254,7 +256,7 @@ CSS = """
 .gem-highlight-btn { padding: 2px 9px; font-weight: 600; min-height: 26px; }
 .gem-tour-spotlight { border: 2px solid #EC4899; box-shadow: 0 0 0 2px rgba(236, 72, 153, 0.35); border-radius: 6px; }
 .gem-tour-step-badge { font-weight: 700; color: #38BDF8; }
-""" + BURP_CSS + SHELL_CSS + GRAPH_GALLERY_CSS + WORDCHART_CSS + DECK_STUDIO_CSS + SYSTAT_CSS + DESKTOP_PUBLISHER_CSS + ARTLINE_STUDIO_CSS + DRAW_STUDIO_CSS + SCAN_STUDIO_CSS + FIRST_WORD_CSS + SID_DEBUG_CSS + DISPLAY_MANAGER_CSS + APP_LIBRARY_CSS + ROME_OS_CSS + COMMS_CSS
+""" + BURP_CSS + SHELL_CSS + GRAPH_GALLERY_CSS + WORDCHART_CSS + DECK_STUDIO_CSS + SYSTAT_CSS + DESKTOP_PUBLISHER_CSS + ARTLINE_STUDIO_CSS + DRAW_STUDIO_CSS + SCAN_STUDIO_CSS + FIRST_WORD_CSS + SID_DEBUG_CSS + DISPLAY_MANAGER_CSS + APP_LIBRARY_CSS + IDEA_VAULT_CSS + GEM_CAPTURE_CSS + ROME_OS_CSS + COMMS_CSS
 
 GNOME_ACCENTS: dict[str, str] = {
     "blue": "#3584e4", "teal": "#2190a4", "green": "#3a944a", "yellow": "#c88800",
@@ -606,7 +608,12 @@ def detect_agents() -> list[tuple[str, str, list[str]]]:
     """Return (key, label, argv) for the shell plus each native AI CLI found on PATH."""
     shell = os.environ.get("SHELL") or "/bin/bash"
     found: list[tuple[str, str, list[str]]] = [("shell", "Shell", [shell])]
+    agy_wrap = Path.home() / "bin" / "agy_wrap.py"
+    agy_real = Path.home() / ".local" / "bin" / "agy.real"
     for key, label in AGENT_LABELS:
+        if key == "agy" and agy_wrap.is_file() and agy_real.is_file():
+            found.append((key, label, [sys.executable, str(agy_wrap)]))
+            continue
         exe = shutil.which(key)
         if exe:
             found.append((key, label, [exe]))
@@ -1796,7 +1803,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         aid = str(app_id or "canvas").strip()
         if aid == "canvas":
             return ("canvas", "overview", "dock")
-        if aid in ("live", "dashboard", "graphs", "wordchart", "decks", "systat", "publisher", "artline", "draw", "scan", "first_word", "sid_debug", "app_library", "optics", "automaton", "sunburst", "discordance", "evaluate", "intercept", "repeater", "comms", "tracking"):
+        if aid in ("live", "dashboard", "graphs", "wordchart", "decks", "systat", "publisher", "artline", "draw", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "optics", "automaton", "sunburst", "discordance", "evaluate", "intercept", "repeater", "comms", "tracking"):
             return (aid, "overview", "dock")
         if aid in ("action:gemz_os", "rome_os"):
             return ("rome_os", "overview", "dock")
@@ -2082,7 +2089,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         if not getattr(self, "_pages_in_bp", False) and (
             aid in (
                 "canvas", "live", "dashboard", "graphs", "wordchart", "decks", "systat",
-                "publisher", "artline", "draw", "scan", "first_word", "sid_debug", "app_library",
+                "publisher", "artline", "draw", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture",
                 "optics", "automaton", "sunburst", "rome_os", "action:gemz_os", "comms", "tracking",
                 "discordance", "evaluate", "intercept",
                 "evals", "models", "repeater", "fuzzer", "attest", "ptq_audit", "settings",
@@ -2106,10 +2113,15 @@ class CausticWindow(Gtk.ApplicationWindow):
             self.bp_tabs.set_active("systat")
             if hasattr(self, "gem_systat_view"):
                 self.gem_systat_view.refresh(force=True)
-        elif aid in ("live", "dashboard", "optics", "automaton", "sunburst", "discordance", "repeater", "publisher", "artline", "draw", "scan", "first_word", "sid_debug", "app_library", "tracking"):
+        elif aid in ("live", "dashboard", "optics", "automaton", "sunburst", "discordance", "repeater", "publisher", "artline", "draw", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "tracking"):
             self.bp_tabs.set_active(aid)
             if aid == "tracking" and hasattr(self, "gem_tracking_view"):
                 self.gem_tracking_view.refresh()
+            elif aid == "idea_vault" and hasattr(self, "gem_idea_vault_view"):
+                self.gem_idea_vault_view.refresh(reload_disk=True)
+            elif aid == "capture" and hasattr(self, "gem_capture_view"):
+                self.gem_capture_view.refresh_devices()
+                self.gem_capture_view.refresh_recent()
         elif aid == "evaluate":
             self.bp_tabs.set_active("evaluate")
             self._refresh_evaluate_page()
@@ -2227,6 +2239,8 @@ class CausticWindow(Gtk.ApplicationWindow):
             "first_word": ("1st Word", "blue"),
             "sid_debug": ("SID Debug", "pink"),
             "app_library": ("App Library", "pink"),
+            "idea_vault": ("Idea Vault", "blue"),
+            "capture": ("Capture", "pink"),
             "optics": ("Optics", "blue"),
             "automaton": ("Automaton", "blue"),
             "sunburst": ("Sunburst", "blue"),
@@ -2257,6 +2271,8 @@ class CausticWindow(Gtk.ApplicationWindow):
             "first_word": "first_word",
             "sid_debug": "sid_debug",
             "app_library": "app_library",
+            "idea_vault": "idea_vault",
+            "capture": "capture",
             "optics": "optics",
             "automaton": "automaton",
             "sunburst": "sunburst",
@@ -2783,6 +2799,21 @@ class CausticWindow(Gtk.ApplicationWindow):
             on_status=self._set_research_status,
         )
         self._page_bp_app_library = self.gem_app_library_view.widget
+        self.gem_idea_vault_view = GemIdeaVaultView(
+            IdeaVaultStore(),
+            on_send_to_terminal=lambda txt: self.terminal_pane and self.terminal_pane.send_escape_then_prompt(
+                txt, escape_sequence="", delay_ms=10, submit=False
+            ),
+            on_status=self._set_research_status,
+            on_log_event=lambda ev: self.session.append(ev),
+        )
+        self._page_bp_idea_vault = self.gem_idea_vault_view.widget
+        self.gem_capture_view = GemCaptureView(
+            on_status=self._set_research_status,
+            on_popout=self.open_capture_window,
+            on_log_event=lambda ev: self.session.append(ev),
+        )
+        self._page_bp_capture = self.gem_capture_view.widget
 
         # ---- Dedicated Full-Panel App: Optics (100% height Output Distribution Simplex & A_tau) ----
         self._page_bp_optics = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
@@ -3101,6 +3132,8 @@ class CausticWindow(Gtk.ApplicationWindow):
             ("first_word", "1st Word", self._page_bp_first_word, "blue"),
             ("sid_debug", "SID Debug", self._page_bp_sid_debug, "pink"),
             ("app_library", "App Library", self._page_bp_app_library, "pink"),
+            ("idea_vault", "Idea Vault", self._page_bp_idea_vault, "blue"),
+            ("capture", "Capture", self._page_bp_capture, "pink"),
             ("optics", "Optics", self._page_bp_optics, "blue"),
             ("automaton", "Automaton", self._page_bp_automaton, "blue"),
             ("sunburst", "Sunburst", self._page_bp_sunburst, "blue"),
@@ -3391,6 +3424,14 @@ class CausticWindow(Gtk.ApplicationWindow):
     def on_bp_browser_clicked(self) -> Any:
         """Open GEM's native isolated WebKit2GTK Browser window directly."""
         return self.open_browser_window(isolated_process=True)
+
+    def open_capture_window(self) -> Any:
+        """Launch standalone GEM Capture Studio HUD (`com.nuclide.gem.capture`) in a clean process."""
+        exe = shutil.which("gem-capture") or str(Path.home() / "bin" / "gem-capture")
+        argv = [exe] if Path(exe).exists() else [sys.executable, "-m", "caustic.cli", "capture-window"]
+        subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self._set_research_status("Launched standalone GEM Capture Studio HUD.")
+        return True
 
     def open_browser_window(
         self,

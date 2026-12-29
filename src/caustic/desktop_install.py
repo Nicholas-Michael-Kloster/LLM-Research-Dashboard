@@ -10,6 +10,7 @@ from typing import Any
 APP_ID = "com.nuclide.gem"
 BROWSER_APP_ID = "com.nuclide.gem.browser"
 OREILLY_APP_ID = "com.nuclide.gem.oreilly"
+CAPTURE_APP_ID = "com.nuclide.gem.capture"
 ICON_SIZES = (24, 32, 48, 64, 128, 256)
 ICONS_DIR = Path(__file__).resolve().parent / "icons"
 LEGACY_DESKTOP = "gem-omr.desktop"
@@ -28,6 +29,14 @@ def default_browser_exec() -> str:
 def default_oreilly_exec() -> str:
     exe = shutil.which("gem-dashboard") or shutil.which("gem-omr") or str(Path.home() / "bin" / "gem-dashboard")
     return f"{exe} oreilly-window"
+
+
+def default_capture_exec() -> str:
+    exe = shutil.which("gem-capture") or str(Path.home() / "bin" / "gem-capture")
+    if Path(exe).exists():
+        return exe
+    dash = shutil.which("gem-dashboard") or shutil.which("gem-omr") or str(Path.home() / "bin" / "gem-dashboard")
+    return f"{dash} capture-window"
 
 
 def desktop_entry_text(exec_cmd: str | None = None) -> str:
@@ -81,6 +90,29 @@ def _render_oreilly_png(size: int, dst: Path) -> None:
     from .gem_oreilly import render_gem_oreilly_icon_png
 
     render_gem_oreilly_icon_png(size, dst)
+
+
+def _render_capture_png(size: int, dst: Path) -> None:
+    from .capture_icon import render_gem_capture_icon_png
+
+    render_gem_capture_icon_png(size, dst)
+
+
+def capture_desktop_entry_text(exec_cmd: str | None = None) -> str:
+    return (
+        "[Desktop Entry]\n"
+        "Type=Application\n"
+        "Name=GEM Capture\n"
+        "GenericName=Wayland & PipeWire Screen + Audio Recorder\n"
+        "Comment=GEM Capture Studio: native Wayland screen recorder with PipeWire on-device audio, mic mixer, and SHA-384 receipts\n"
+        "Keywords=GEM;Capture;Screen;Record;Audio;PipeWire;Wayland;Video;\n"
+        f"Exec={exec_cmd or default_capture_exec()}\n"
+        f"Icon={CAPTURE_APP_ID}\n"
+        "Terminal=false\n"
+        "StartupNotify=true\n"
+        f"StartupWMClass={CAPTURE_APP_ID}\n"
+        "Categories=AudioVideo;Recorder;Video;Utility;\n"
+    )
 
 
 def oreilly_desktop_entry_text(exec_cmd: str | None = None) -> str:
@@ -159,6 +191,17 @@ def install_desktop_integration(
     or_desktop = apps / f"{OREILLY_APP_ID}.desktop"
     or_desktop.write_text(oreilly_desktop_entry_text(), encoding="utf-8")
 
+    # 4. GEM Capture Studio icon + desktop entry (com.nuclide.gem.capture)
+    cap_svg_dst = hicolor / "scalable" / "apps" / f"{CAPTURE_APP_ID}.svg"
+    shutil.copyfile(ICONS_DIR / "gem-capture-icon.svg", cap_svg_dst)
+    cap_pngs: list[str] = []
+    for s in ICON_SIZES:
+        dst = hicolor / f"{s}x{s}" / "apps" / f"{CAPTURE_APP_ID}.png"
+        _render_capture_png(s, dst)
+        cap_pngs.append(str(dst))
+    cap_desktop = apps / f"{CAPTURE_APP_ID}.desktop"
+    cap_desktop.write_text(capture_desktop_entry_text(), encoding="utf-8")
+
     legacy = apps / LEGACY_DESKTOP
     removed = legacy.exists()
     if removed:
@@ -184,6 +227,12 @@ def install_desktop_integration(
             "desktop_file": str(or_desktop),
             "svg_icon": str(or_svg_dst),
             "png_icons": or_pngs,
+        },
+        "capture": {
+            "app_id": CAPTURE_APP_ID,
+            "desktop_file": str(cap_desktop),
+            "svg_icon": str(cap_svg_dst),
+            "png_icons": cap_pngs,
         },
         "removed_legacy": removed,
         "cache_updated": {"icons": icon_ok, "desktop_db": db_ok},

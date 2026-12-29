@@ -163,7 +163,7 @@ class TestBurpGtkWindow(unittest.TestCase):
                 list(win.bp_tabs.buttons.keys()),
                 [
                     "canvas", "live", "dashboard", "graphs", "wordchart", "decks", "systat",
-                    "publisher", "artline", "draw", "scan", "first_word", "sid_debug", "app_library",
+                    "publisher", "artline", "draw", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture",
                     "optics", "automaton", "sunburst", "discordance", "evaluate",
                     "intercept", "repeater", "fuzzer", "research", "rack", "rome_os", "comms", "tracking", "settings",
                 ],
