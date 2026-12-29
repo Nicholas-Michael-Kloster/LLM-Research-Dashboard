@@ -62,6 +62,10 @@ from .burp_inspector import (  # noqa: E402
     format_relative_age,
     format_short_time,
 )
+from .merge_workspace import (  # noqa: E402
+    MergeDropWorkspace,
+    attach_treeview_merge_drag_source,
+)
 from .burp_engines import (  # noqa: E402
     build_fuzzer_tab,
     build_intercept_drawer,
@@ -2524,10 +2528,13 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.bp_table_stack.add_named(self.bp_slot_flips, "discordance")
         self.bp_main_vpaned.pack1(self.bp_table_stack, True, True)
 
-        # Bottom (~38%): Single Full-Width Collapsible Inspector (2x room for Summary, Optics, Compare, Record, Sunburst)
+        # Bottom (~38%): Unified Single-Row Summary Cockpit + Draggable 50/50 Merge Split
         self.bp_inspector_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
         self._bp_inspector_collapsed = False
         self._bp_inspector_saved_pos: int | None = None
+        self._bp_merge_split_open = False
+        self._bp_summary_dragged_closed = False
+        self._bp_syncing_merge_split = False
         self.bp_inspector_stack = Gtk.Stack()
         self.bp_inspector_stack.set_transition_type(Gtk.StackTransitionType.NONE)
         self.bp_inspector_stack.set_hhomogeneous(False)
@@ -2540,7 +2547,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         bp_more.set_relief(Gtk.ReliefStyle.NONE)
         bp_more.set_can_focus(False)
         bp_more.get_style_context().add_class("burp-chip-flat-toggle")
-        bp_more.set_tooltip_text("Event actions (Analyze, Pin, Copy JSON, Pop Out Inspector, Lock Optics)")
+        bp_more.set_tooltip_text("Event actions (Analyze, Add to Merge, Pin, Copy JSON, Pop Out Inspector, Lock Optics)")
         bp_more_pop = Gtk.Popover()
         bp_m_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         bp_m_box.set_border_width(6)
@@ -2548,6 +2555,11 @@ class CausticWindow(Gtk.ApplicationWindow):
         bp_analyze.set_tooltip_text("Run grounded local verifier analysis on selected event")
         bp_analyze.connect("clicked", lambda *_: (bp_more_pop.popdown(), self._request_zoe_event_explanation("pink")))
         self.bp_analyze_btn = bp_analyze
+
+        bp_add_merge = Gtk.Button(label="Add Selected to Merge")
+        bp_add_merge.set_tooltip_text("Stage selected event into the 50/50 Merge synthesis pane")
+        bp_add_merge.connect("clicked", lambda *_: (bp_more_pop.popdown(), self.add_selected_event_to_merge(open_split=True)))
+        self.bp_add_merge_btn = bp_add_merge
 
         bp_pin = Gtk.Button(label="Pin / Unpin Finding")
         bp_pin.set_tooltip_text("Pin/unpin selected event in SQLite bookmarks")
@@ -2558,7 +2570,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.bp_auto_toggle.set_active(True)
         self.bp_auto_toggle.set_can_focus(False)
         self.bp_auto_toggle.get_style_context().add_class("burp-chip-flat-toggle")
-        self.bp_auto_toggle.set_tooltip_text("Desire Path: auto-match Optics, Compare, or Automaton when switching companion views")
+        self.bp_auto_toggle.set_tooltip_text("Desire Path: auto-match Diagnostics or Automaton when switching companion views")
         self.bp_auto_toggle.connect("toggled", self._on_bp_auto_toggled)
 
         m_copy = Gtk.Button(label="Copy JSON + Receipt")
@@ -2568,6 +2580,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         m_lock = Gtk.CheckButton(label="Lock Optics Frame")
         m_lock.connect("toggled", lambda chk: self.pink_lock.set_active(chk.get_active()))
         bp_m_box.pack_start(bp_analyze, False, False, 0)
+        bp_m_box.pack_start(bp_add_merge, False, False, 0)
         bp_m_box.pack_start(bp_pin, False, False, 0)
         bp_m_box.pack_start(m_copy, False, False, 0)
         bp_m_box.pack_start(m_pop, False, False, 0)
@@ -2593,20 +2606,31 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.bp_right_tabs = self.bp_inspector_tabs
 
         self.bp_summary_slot = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
-        self.bp_compare_slot = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
-        self.bp_record_inspector = AccordionInspector(side="blue", view_mode="record")
-        self.bp_json_slot = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        self.bp_compare_slot = self.bp_summary_slot
+        self.bp_json_slot = self.bp_summary_slot
+        self.bp_record_inspector = self.pink_inspector
+        self.bp_merge_workspace = MergeDropWorkspace(
+            event_resolver=self._resolve_event_by_seq,
+            on_focus_seq=self.select_seq,
+            on_count_changed=self._on_merge_count_changed,
+        )
+        self.bp_merge_workspace.set_no_show_all(True)
+        self.bp_merge_workspace.set_visible(False)
 
-        # Live bottom inspector holds strictly the 4 single-row detail views (visual canvases live full-height in Dashboard)
-        self.bp_inspector_tabs.add_tab("summary", "Summary", self.bp_summary_slot)
-        self.bp_inspector_tabs.add_tab("compare", "Compare", self.bp_compare_slot)
-        self.bp_inspector_tabs.add_tab("record", "Record", self.bp_record_inspector)
-        self.bp_inspector_tabs.add_tab("raw", "JSON", self.bp_json_slot)
+        # Two clean strip anchors: unified Summary (full-width default) + Merge (opens 50/50 draggable split)
+        self.bp_inspector_tabs.add_tab("summary", "Summary", Gtk.Box())
+        self.bp_inspector_tabs.add_tab("merge", "Merge", Gtk.Box())
+        self.bp_inspector_tabs.on_tab_clicked = self._on_bp_inspector_tab_clicked
         self.bp_inspector_stack.connect("notify::visible-child-name", self._on_bp_right_tab_changed)
 
+        self.bp_bottom_hpaned = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL, wide_handle=True)
+        self.bp_bottom_hpaned.pack1(self.bp_summary_slot, True, True)
+        self.bp_bottom_hpaned.pack2(self.bp_merge_workspace, True, True)
+        self.bp_bottom_hpaned.add_events(Gdk.EventMask.BUTTON_RELEASE_MASK)
+        self.bp_bottom_hpaned.connect("button-release-event", self._on_bp_bottom_hpaned_release)
+
         self.bp_inspector_box.pack_start(hscroll(self.bp_inspector_tabs), False, False, 0)
-        self.bp_inspector_box.pack_start(self.bp_inspector_stack, True, True, 0)
-        self.bp_bottom_hpaned = None
+        self.bp_inspector_box.pack_start(self.bp_bottom_hpaned, True, True, 0)
         self.bp_main_vpaned.pack2(self.bp_inspector_box, False, True)
         self.bp_main_vpaned.set_position(520)
 
@@ -3210,10 +3234,13 @@ class CausticWindow(Gtk.ApplicationWindow):
         status_bar.pack_end(self.bp_hud, True, True, 0)
         box.pack_start(status_bar, False, False, 0)
 
-        # Wire Burp right-click context menus onto all 3 data tables
+        # Wire Burp right-click context menus + Merge pointer drag-and-drop onto all 3 data tables
         self._attach_burp_context_menu(self.pink_tree, "pink")
         self._attach_burp_context_menu(self.blue_tree, "blue")
         self._attach_burp_context_menu(self.flips_tree, "flips")
+        attach_treeview_merge_drag_source(self.pink_tree, lambda m, it: self._extract_drag_seqs_from_tree("pink", m, it))
+        attach_treeview_merge_drag_source(self.blue_tree, lambda m, it: self._extract_drag_seqs_from_tree("blue", m, it))
+        attach_treeview_merge_drag_source(self.flips_tree, lambda m, it: self._extract_drag_seqs_from_tree("flips", m, it))
         return box
 
     def _available_model_specs(self) -> list[str]:
@@ -3520,9 +3547,10 @@ class CausticWindow(Gtk.ApplicationWindow):
                 menu.append(mi)
             menu.append(Gtk.SeparatorMenuItem())
             items = (
+                ("Add to Merge", lambda _m, e=ev: self._stage_event_into_merge(e, open_split=True)),
                 ("Send to Repeater", lambda _m: self.send_event_to_repeater(ev)),
                 ("Send to Fuzzer (Garak / Vet / Seismograph)", lambda _m: self.send_event_to_fuzzer(ev)),
-                ("Compare Across Models", lambda _m: (self.bp_tabs.set_active("live"), self.bp_right_tabs.set_active("compare")) if getattr(self, "_pages_in_bp", False) else self.pink_detail_tabs.set_active("diff")),
+                ("Compare Across Models", lambda _m: (self.bp_tabs.set_active("live"), self.bp_right_tabs.set_active("summary")) if getattr(self, "_pages_in_bp", False) else self.pink_detail_tabs.set_active("diff")),
                 ("Pin / Unpin to SHA-384 Ledger", lambda _m: self._star_selected()),
                 ("Copy JSON + SHA-384 Receipt", lambda _m: self._copy_pink_json()),
             )
@@ -4019,6 +4047,9 @@ class CausticWindow(Gtk.ApplicationWindow):
                     self._bp_inspector_saved_pos = pos
                 self.bp_inspector_stack.set_no_show_all(True)
                 self.bp_inspector_stack.set_visible(False)
+                if self.bp_bottom_hpaned is not None:
+                    self.bp_bottom_hpaned.set_no_show_all(True)
+                    self.bp_bottom_hpaned.set_visible(False)
                 self.bp_inspector_collapse_btn.set_label("\u25b4")
                 self.bp_inspector_collapse_btn.set_tooltip_text("Expand bottom inspector")
                 h = self.bp_main_vpaned.get_allocated_height()
@@ -4027,13 +4058,155 @@ class CausticWindow(Gtk.ApplicationWindow):
             else:
                 self.bp_inspector_stack.set_no_show_all(False)
                 self.bp_inspector_stack.set_visible(True)
-                self.bp_inspector_stack.show_all()
+                if self.bp_bottom_hpaned is not None:
+                    self.bp_bottom_hpaned.set_no_show_all(False)
+                    self.bp_bottom_hpaned.set_visible(True)
+                    self.bp_summary_slot.set_no_show_all(self._bp_summary_dragged_closed)
+                    self.bp_summary_slot.set_visible(not self._bp_summary_dragged_closed)
+                    self.bp_merge_workspace.set_no_show_all(not self._bp_merge_split_open)
+                    self.bp_merge_workspace.set_visible(self._bp_merge_split_open)
                 self.bp_inspector_collapse_btn.set_label("\u25be")
                 self.bp_inspector_collapse_btn.set_tooltip_text("Collapse bottom inspector to give the live table more vertical space")
                 h = self.bp_main_vpaned.get_allocated_height()
                 target = self._bp_inspector_saved_pos if (self._bp_inspector_saved_pos and self._bp_inspector_saved_pos < h - 120) else int(max(500, h) * 0.60)
                 self.bp_main_vpaned.set_position(target)
         return self._bp_inspector_collapsed
+
+    def _resolve_event_by_seq(self, seq: int) -> Mapping[str, Any] | None:
+        if seq <= 0:
+            return None
+        ev = self.session.get_event(int(seq))
+        if ev is None:
+            ev = next((e for e in reversed(self.events) if int(e.get("seq", 0)) == int(seq)), None)
+        return ev
+
+    def _extract_drag_seqs_from_tree(
+        self,
+        kind: str,
+        model: Gtk.TreeModel,
+        it: Gtk.TreeIter,
+    ) -> list[int]:
+        if kind == "flips":
+            iid = str(model[it][0] or "").strip()
+            if iid:
+                peer_seqs = [int(r.get("seq") or 0) for r in self.live_hud.item_diff(iid) if int(r.get("seq") or 0) > 0]
+                if peer_seqs:
+                    return peer_seqs[:24]
+            s = int(model[it][7] or 0)
+            return [s] if s > 0 else []
+
+        if model.iter_has_child(it):
+            leaves: list[int] = []
+            ch = model.iter_children(it)
+            while ch is not None:
+                val = int(model[ch][0] or 0)
+                if val > 0:
+                    leaves.append(val)
+                ch = model.iter_next(ch)
+            if leaves:
+                return leaves[-24:]
+        val = int(model[it][0] or 0)
+        return [val] if val > 0 else []
+
+    def _on_merge_count_changed(self, count: int) -> None:
+        if hasattr(self, "bp_inspector_tabs"):
+            lbl = f"Merge ({count})" if count > 0 else "Merge"
+            self.bp_inspector_tabs.set_tab_label("merge", lbl)
+
+    def _on_bp_inspector_tab_clicked(self, name: str) -> None:
+        if self._bp_syncing_merge_split:
+            return
+        if name == "merge":
+            self.set_bp_merge_split(True)
+        elif name == "summary":
+            self.set_bp_merge_split(False)
+
+    def set_bp_merge_split(self, open_merge: bool, *, ratio: float = 0.50) -> bool:
+        """Open the 50/50 Summary | Merge horizontal split or return Summary to 100% full width."""
+        if getattr(self, "_bp_inspector_collapsed", False):
+            self.toggle_bp_inspector(False)
+        self._bp_merge_split_open = bool(open_merge)
+        self._bp_summary_dragged_closed = False
+
+        self.bp_summary_slot.set_no_show_all(False)
+        self.bp_summary_slot.set_visible(True)
+        self.bp_summary_slot.show_all()
+
+        if self._bp_merge_split_open:
+            self.bp_merge_workspace.set_no_show_all(False)
+            self.bp_merge_workspace.set_visible(True)
+            self.bp_merge_workspace.show_all()
+            if self.bp_bottom_hpaned is not None:
+                w = (
+                    self.bp_bottom_hpaned.get_allocated_width()
+                    or self.bp_panel.get_allocated_width()
+                    or self.get_allocated_width()
+                    or 1000
+                )
+                self.bp_bottom_hpaned.set_position(max(120, int(w * ratio)))
+
+                def _ensure_half_split() -> bool:
+                    if self._bp_merge_split_open and not self._bp_summary_dragged_closed and self.bp_bottom_hpaned is not None:
+                        rw = self.bp_bottom_hpaned.get_allocated_width() or self.bp_panel.get_allocated_width()
+                        if rw > 240:
+                            self.bp_bottom_hpaned.set_position(int(rw * ratio))
+                    return False
+
+                GLib.idle_add(_ensure_half_split)
+            target_tab = "merge"
+        else:
+            self.bp_merge_workspace.set_no_show_all(True)
+            self.bp_merge_workspace.set_visible(False)
+            target_tab = "summary"
+
+        self._bp_syncing_merge_split = True
+        try:
+            self.bp_inspector_tabs.set_active(target_tab)
+        finally:
+            self._bp_syncing_merge_split = False
+        return self._bp_merge_split_open
+
+    def snap_bp_merge_drag_position(self, pos: int, total_width: int | None = None) -> str:
+        """Allow dragging the 50/50 Merge divider all the way closed right (Summary-only) or left (Merge-only)."""
+        if not self._bp_merge_split_open or self.bp_bottom_hpaned is None:
+            return "summary_only"
+        w = int(total_width if total_width is not None else self.bp_bottom_hpaned.get_allocated_width())
+        if w <= 200:
+            return "split"
+        edge_snap = 56
+        if pos >= w - edge_snap:
+            self.set_bp_merge_split(False)
+            return "summary_only"
+        if pos <= edge_snap:
+            self._bp_summary_dragged_closed = True
+            self.bp_summary_slot.set_no_show_all(True)
+            self.bp_summary_slot.set_visible(False)
+            return "merge_only"
+        if self._bp_summary_dragged_closed:
+            self._bp_summary_dragged_closed = False
+            self.bp_summary_slot.set_no_show_all(False)
+            self.bp_summary_slot.set_visible(True)
+        return "split"
+
+    def _on_bp_bottom_hpaned_release(self, paned: Gtk.Paned, _event: Gdk.EventButton) -> bool:
+        self.snap_bp_merge_drag_position(paned.get_position(), paned.get_allocated_width())
+        return False
+
+    def _stage_event_into_merge(self, ev: Mapping[str, Any] | None, *, open_split: bool = True) -> int:
+        if not ev:
+            return 0
+        if open_split and getattr(self, "_pages_in_bp", False):
+            self.bp_tabs.set_active("live")
+            if not self._bp_merge_split_open:
+                self.set_bp_merge_split(True)
+        seq = int(ev.get("seq") or 0)
+        return self.bp_merge_workspace.add_seqs([seq]) if seq > 0 else 0
+
+    def add_selected_event_to_merge(self, *, open_split: bool = True) -> int:
+        ev = self.pink_inspector._last_ev or self.blue_inspector._last_ev
+        if ev is None and self._selected_seq is not None:
+            ev = self._resolve_event_by_seq(int(self._selected_seq))
+        return self._stage_event_into_merge(ev, open_split=open_split)
 
     def _on_bp_auto_toggled(self, btn: Gtk.ToggleButton) -> None:
         if btn.get_active():
@@ -4044,10 +4217,15 @@ class CausticWindow(Gtk.ApplicationWindow):
     def _on_bp_right_tab_changed(self, *_args: Any) -> None:
         if getattr(self, "_bp_inspector_collapsed", False):
             self.toggle_bp_inspector(False)
+        cur = str(self.bp_inspector_stack.get_visible_child_name() or "") if hasattr(self, "bp_inspector_stack") else ""
+        if not self._bp_syncing_merge_split:
+            if cur == "merge" and not self._bp_merge_split_open:
+                self.set_bp_merge_split(True)
+            elif cur == "summary" and self._bp_merge_split_open:
+                self.set_bp_merge_split(False)
         if self._bp_auto_routing or not self.get_realized():
             return
-        cur = str(self.bp_inspector_stack.get_visible_child_name() or "") if hasattr(self, "bp_inspector_stack") else ""
-        if cur in ("compare", "optics", "automaton", "sunburst") and hasattr(self, "bp_auto_toggle") and self.bp_auto_toggle.get_active():
+        if cur in ("optics", "automaton", "sunburst") and hasattr(self, "bp_auto_toggle") and self.bp_auto_toggle.get_active():
             self.bp_auto_toggle.set_active(False)
             self.bp_auto_toggle.set_label("Auto")
 
@@ -4062,9 +4240,9 @@ class CausticWindow(Gtk.ApplicationWindow):
             return
         if not (hasattr(self, "bp_auto_toggle") and self.bp_auto_toggle.get_active()):
             return
-        # With the unified full-width inspector, do not yank the user away from Summary, Record, or JSON
+        # With the unified Summary | Merge inspector, never yank the user away from Summary or Merge
         cur = str(self.bp_inspector_stack.get_visible_child_name() or "summary") if hasattr(self, "bp_inspector_stack") else "summary"
-        if cur in ("summary", "record", "raw"):
+        if cur in ("summary", "merge", "record", "raw"):
             return
         tab_key, reason = choose_desire_path_view(
             ev,
@@ -4189,9 +4367,12 @@ class CausticWindow(Gtk.ApplicationWindow):
         self._reparent_into_box(self._flips_table_box, self.bp_slot_flips, True, True)
         self._reparent_into_box(self.blue_summary, self.bp_score_inner, True, True)
         self._reparent_into_box(self.pink_inspector, self.bp_summary_slot, True, True)
-        self._reparent_into_box(self._pink_detail_scroll, self.bp_json_slot, True, True)
-        self._reparent_into_box(self.pink_comparer, self.bp_compare_slot, True, True)
-        self.pink_inspector.set_view_mode("summary")
+        self.pink_inspector.on_peer_activated = self.select_seq
+        self.pink_inspector.set_view_mode("unified")
+        self.bp_summary_slot.set_no_show_all(self._bp_summary_dragged_closed)
+        self.bp_summary_slot.set_visible(not self._bp_summary_dragged_closed)
+        self.bp_merge_workspace.set_no_show_all(not self._bp_merge_split_open)
+        self.bp_merge_workspace.set_visible(self._bp_merge_split_open)
         for name, title, widget, _acc in self._bp_page_specs:
             self.bp_tabs.attach_page(name, title, widget)
         self._pages_in_bp = True
@@ -4277,14 +4458,14 @@ class CausticWindow(Gtk.ApplicationWindow):
             h_alloc = self.get_allocated_height()
             h_total = h_alloc if h_alloc > 500 else 860
             self.bp_main_vpaned.set_position(int(h_total * 0.60))
-            if self.bp_bottom_hpaned is not None:
-                self.bp_bottom_hpaned.set_position(int(total * 0.48))
+            if self.bp_bottom_hpaned is not None and self._bp_merge_split_open:
+                self.bp_bottom_hpaned.set_position(int(total * 0.50))
 
             def _rebalance_bp_split() -> bool:
-                if self.bp_bottom_hpaned is not None:
+                if self.bp_bottom_hpaned is not None and self._bp_merge_split_open:
                     bw = self.bp_panel.get_allocated_width()
                     if bw > 400:
-                        self.bp_bottom_hpaned.set_position(int(bw * 0.48))
+                        self.bp_bottom_hpaned.set_position(int(bw * 0.50))
                 return False
 
             GLib.idle_add(_rebalance_bp_split)
@@ -4419,10 +4600,10 @@ class CausticWindow(Gtk.ApplicationWindow):
             self._apply_layout(self.layout_mode, persist=False)
 
             def _rebalance_docked_split() -> bool:
-                if self.bp_bottom_hpaned is not None:
+                if self.bp_bottom_hpaned is not None and self._bp_merge_split_open:
                     bw = self.bp_panel.get_allocated_width()
                     if bw > 400:
-                        self.bp_bottom_hpaned.set_position(int(bw * 0.48))
+                        self.bp_bottom_hpaned.set_position(int(bw * 0.50))
                 return False
 
             GLib.idle_add(_rebalance_docked_split)
@@ -4525,8 +4706,8 @@ class CausticWindow(Gtk.ApplicationWindow):
             h_alloc = self.get_allocated_height()
             h_total = h_alloc if h_alloc > 500 else 860
             self.bp_main_vpaned.set_position(int(h_total * 0.60))
-            if self.bp_bottom_hpaned is not None:
-                self.bp_bottom_hpaned.set_position(int(total * 0.24))
+            if self.bp_bottom_hpaned is not None and self._bp_merge_split_open:
+                self.bp_bottom_hpaned.set_position(int(total * 0.28))
             self.chart_box.set_visible(True)
             self.chart_mode.set_visible(True)
             self.optics.set_visible(True)
@@ -4834,7 +5015,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             self.bp_tabs.set_active("live")
             if self.bp_chip_flips.get_visible():
                 self.bp_chip_flips.set_active(True)
-            self.bp_right_tabs.set_active("compare")
+            self.bp_right_tabs.set_active("summary")
         else:
             self.blue_tabs.set_active("history")
             self.blue_detail_tabs.set_active("diff")
@@ -5388,8 +5569,8 @@ class CausticWindow(Gtk.ApplicationWindow):
         """Return a read-only snapshot of active GEM views and the currently selected trace row."""
         top_tab = self.bp_stack.get_visible_child_name() if hasattr(self, "bp_stack") else ""
         cur_insp = self.bp_inspector_stack.get_visible_child_name() if hasattr(self, "bp_inspector_stack") else ""
-        left_tab = cur_insp if cur_insp in ("summary", "record", "raw") else (getattr(self, "_bp_last_left_tab", "") or cur_insp)
-        right_tab = cur_insp if cur_insp in ("compare", "optics", "automaton", "sunburst") else (getattr(self, "_bp_last_right_tab", "") or cur_insp)
+        left_tab = getattr(self, "_bp_last_left_tab", "") or cur_insp
+        right_tab = cur_insp if cur_insp in ("merge", "optics", "automaton", "sunburst") else (getattr(self, "_bp_last_right_tab", "") or cur_insp)
         table_view = self.bp_table_stack.get_visible_child_name() if hasattr(self, "bp_table_stack") else ""
         sel_ev: dict[str, Any] = {}
         if self._selected_seq is not None:
@@ -6070,7 +6251,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             accent="pink",
             trailing=(b_pop, p_more, b_copy, b_pin_p, b_lock, p_explain, p_plain),
         )
-        self.pink_inspector = AccordionInspector(side="pink")
+        self.pink_inspector = AccordionInspector(side="pink", on_peer_activated=self.select_seq)
         self.pink_comparer = ComparerDiffTable(on_row_activated=self.select_seq)
         self.pink_detail = Gtk.TextView(editable=False, wrap_mode=Gtk.WrapMode.WORD_CHAR)
         pdsc = Gtk.ScrolledWindow()
@@ -6980,8 +7161,8 @@ class CausticWindow(Gtk.ApplicationWindow):
                 self.pink_detail.get_buffer().set_text(self._format_lazy_event(seq))
                 self._populate_inspectors_for_seq(seq, side="pink")
             self._apply_bp_desire_path(self.session.get_event(seq) if seq > 0 else None, info)
-            if not self.bp_auto_toggle.get_active():
-                self.bp_right_tabs.set_active("compare")
+            if not self.bp_auto_toggle.get_active() and not self._bp_merge_split_open:
+                self.bp_right_tabs.set_active("summary")
         if seq > 0:
             self._lock_to(seq)
 
@@ -7638,7 +7819,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         else:
             self.pink_inspector.set_event(ev, autopsy_info=info, diff_rows=diff_rows)
             self.pink_comparer.set_diff(iid, diff_rows, autopsy_info=info)
-            if hasattr(self, "bp_record_inspector"):
+            if hasattr(self, "bp_record_inspector") and self.bp_record_inspector is not self.pink_inspector:
                 self.bp_record_inspector.set_event(ev, autopsy_info=info, diff_rows=diff_rows)
             self._apply_bp_desire_path(ev, info)
 

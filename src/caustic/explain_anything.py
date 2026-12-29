@@ -367,12 +367,23 @@ GEM_COMPONENT_GLOSSARY: dict[str, dict[str, str]] = {
         "source": "src/caustic/burp_inspector.py (AccordionInspector)",
     },
     "bp_summary_slot": {
-        "title": "Diagnostic Summary Panel",
+        "title": "Unified Summary Cockpit",
         "summary": (
-            "Plain-language breakdown of the selected trace: Observation, Distributional Metrics "
-            "(A_tau and Phi_4), Cross-Family Consensus, and Output Distribution Simplex bars."
+            "All-in-one single-row inspector unifying Diagnostic Summary, side-by-side Output "
+            "Distribution Simplex bars, inline Peer Compare (when multiple models ran the same "
+            "item_id), IMMUTABLE RECORD (SHA-384) fields, and an expandable Raw JSON Payload drawer."
         ),
-        "source": "src/caustic/plain_interpreter.py",
+        "source": "src/caustic/burp_inspector.py (AccordionInspector unified mode)",
+    },
+    "bp_merge_workspace": {
+        "title": "Merge Relational Synthesis Pane",
+        "summary": (
+            "50/50 draggable split bucket for multi-row synthesis. Drag rows from All, By Model, "
+            "Discordant, or Peer Compare to compute 0-token ground-truth invariants (Cross-Family "
+            "Discordance, D_JS, Phi_4/A_tau failure-boundary separators) with Selective Abstention "
+            "on disjoint rows so zero ungrounded claims are ever fabricated."
+        ),
+        "source": "src/caustic/merge_workspace.py (MergeDropWorkspace)",
     },
     "pink_tree": {
         "title": "Live Probe Table (By Model)",

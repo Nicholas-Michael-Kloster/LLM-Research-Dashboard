@@ -165,14 +165,14 @@ class TestBurpGtkWindow(unittest.TestCase):
                     "canvas", "live", "dashboard", "graphs", "wordchart", "decks", "systat",
                     "publisher", "artline", "draw", "scan", "first_word", "sid_debug", "app_library",
                     "optics", "automaton", "sunburst", "discordance", "evaluate",
-                    "intercept", "repeater", "fuzzer", "research", "rack", "rome_os", "comms", "settings",
+                    "intercept", "repeater", "fuzzer", "research", "rack", "rome_os", "comms", "tracking", "settings",
                 ],
             )
             win.activate_shell_app("live")
             self.assertTrue(win.bp_auto_toggle.get_active())
             self.assertEqual(
                 list(win.bp_inspector_tabs.buttons.keys()),
-                ["summary", "compare", "record", "raw"],
+                ["summary", "merge"],
             )
             self.assertEqual(
                 list(win.bp_dash_tabs.buttons.keys()),

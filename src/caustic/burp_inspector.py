@@ -13,6 +13,7 @@ Provides:
 from __future__ import annotations
 
 import datetime
+import json
 import math
 import re
 from typing import Any, Callable, Mapping, Sequence
@@ -598,6 +599,41 @@ treeview.baobab-tree:focus {
     min-height: 20px;
     min-width: 0;
 }
+.gem-merge-workspace {
+    background: alpha(@theme_fg_color, 0.015);
+    border-left: 1px solid alpha(@theme_fg_color, 0.08);
+}
+.gem-merge-drop-hover {
+    background: alpha(#ec4899, 0.07);
+    border: 1px dashed alpha(#ec4899, 0.55);
+    border-radius: 6px;
+}
+.gem-merge-placeholder {
+    font-size: 14px;
+    font-weight: 500;
+    opacity: 0.44;
+    letter-spacing: 0.3px;
+}
+.gem-merge-subhint {
+    font-size: 11px;
+    opacity: 0.48;
+}
+.gem-merge-chip {
+    background: alpha(@theme_fg_color, 0.05);
+    border: 1px solid alpha(@theme_fg_color, 0.14);
+    border-radius: 5px;
+    padding: 1px 4px;
+}
+.gem-merge-chip-btn {
+    padding: 1px 4px;
+    min-height: 20px;
+    min-width: 18px;
+    font-size: 11px;
+}
+.gem-inline-json-view {
+    font-family: monospace;
+    font-size: 11px;
+}
 headerbar.gem-slim-header {
     min-height: 34px;
     padding-top: 2px;
@@ -1052,6 +1088,7 @@ class FlatTabStrip(Gtk.Box):
             self.pack_end(w, False, False, 2)
 
         self._group_leader: Gtk.RadioButton | None = None
+        self.on_tab_clicked: Callable[[str], None] | None = None
         self.stack.connect("notify::visible-child-name", self._on_stack_changed)
 
     def add_separator(self) -> None:
@@ -1071,6 +1108,7 @@ class FlatTabStrip(Gtk.Box):
             self._group_leader = btn
             btn.set_active(True)
         btn.connect("toggled", self._on_btn_toggled, name)
+        btn.connect("clicked", self._on_btn_clicked, name)
         self._tab_box.pack_start(btn, False, False, 0)
         self.buttons[name] = btn
         return btn
@@ -1084,13 +1122,26 @@ class FlatTabStrip(Gtk.Box):
             self.stack.add_titled(widget, name, title)
 
     def set_active(self, name: str) -> None:
-        if name in self.buttons:
-            self.stack.set_visible_child_name(name)
+        btn = self.buttons.get(name)
+        if btn is not None:
+            self._syncing = True
+            try:
+                if not btn.get_active():
+                    btn.set_active(True)
+                self.stack.set_visible_child_name(name)
+            finally:
+                self._syncing = False
 
     def set_tab_label(self, name: str, title: str) -> None:
         btn = self.buttons.get(name)
         if btn is not None:
             btn.set_label(title)
+
+    def _on_btn_clicked(self, _btn: Gtk.RadioButton, name: str) -> None:
+        if self._syncing:
+            return
+        if callable(self.on_tab_clicked):
+            self.on_tab_clicked(name)
 
     def _on_btn_toggled(self, btn: Gtk.RadioButton, name: str) -> None:
         if self._syncing or not btn.get_active():
@@ -1167,11 +1218,18 @@ from .burp_engines import choose_desire_path_view  # noqa: E402,F401
 class AccordionInspector(Gtk.ScrolledWindow):
     """Dual-layer Inspector: Layer 1 Diagnostic Summary above Layer 2 Immutable SHA-384 Record."""
 
-    def __init__(self, *, side: str = "pink", view_mode: str = "both") -> None:
+    def __init__(
+        self,
+        *,
+        side: str = "pink",
+        view_mode: str = "both",
+        on_peer_activated: Callable[[int], None] | None = None,
+    ) -> None:
         super().__init__()
         self.side = side
         self.show_plain: bool = True
-        self.view_mode: str = view_mode if view_mode in ("both", "summary", "record") else "both"
+        self.view_mode: str = view_mode if view_mode in ("both", "summary", "record", "unified") else "both"
+        self.on_peer_activated: Callable[[int], None] | None = on_peer_activated
         self._last_ev: Mapping[str, Any] | None = None
         self._last_autopsy: Mapping[str, Any] | None = None
         self._last_diff_rows: Sequence[Mapping[str, Any]] | None = None
@@ -1217,7 +1275,7 @@ class AccordionInspector(Gtk.ScrolledWindow):
             )
 
     def set_view_mode(self, mode: str) -> None:
-        want = mode if mode in ("both", "summary", "record") else "both"
+        want = mode if mode in ("both", "summary", "record", "unified") else "both"
         if want == self.view_mode:
             return
         self.view_mode = want
@@ -1257,6 +1315,38 @@ class AccordionInspector(Gtk.ScrolledWindow):
         self._clear()
 
         simplex_rows = extract_simplex_bars(ev)
+        if self.view_mode == "unified":
+            if self.show_plain:
+                summary = interpret_event_plain_english(
+                    ev,
+                    side=self.side,
+                    autopsy_info=autopsy_info,
+                    diff_rows=diff_rows,
+                )
+                self.last_plain_summary = summary
+                self._add_unified_top_card(ev, summary, simplex_rows)
+            else:
+                self.last_plain_summary = None
+                if simplex_rows:
+                    tau = float(ev.get("tau", 0.12)) if isinstance(ev.get("tau"), (int, float)) else 0.12
+                    a_tau = ev.get("a_tau")
+                    stitle = f"Output Distribution Simplex (A_tau={a_tau}, tau={tau:.2f})" if a_tau is not None else "Output Distribution Simplex"
+                    self._add_simplex_card(stitle, simplex_rows, default_expanded=True)
+            if zoe_explanation:
+                self._add_zoe_explanation_card(zoe_explanation)
+            if diff_rows and len(diff_rows) >= 2:
+                iid = str(ev.get("item_id") or ev.get("case_id") or "").strip()
+                self._add_inline_peer_compare_card(iid, diff_rows, autopsy_info=autopsy_info)
+            self._add_layer_divider("IMMUTABLE RECORD (SHA-384)")
+            sections = extract_inspector_sections(ev, side=self.side, autopsy_info=autopsy_info)
+            for sec in sections:
+                self._add_kv_card(sec["title"], sec["rows"], default_expanded=bool(sec["expanded"]))
+            self._add_inline_json_card(ev)
+            self._box.show_all()
+            if callable(self.on_cards_rebuilt):
+                self.on_cards_rebuilt(self._box)
+            return
+
         want_plain = self.show_plain and self.view_mode in ("both", "summary")
         want_records = self.view_mode in ("record", "both") or (self.view_mode == "summary" and not self.show_plain)
 
@@ -1465,6 +1555,228 @@ class AccordionInspector(Gtk.ScrolledWindow):
         card.pack_start(exp, False, False, 0)
         self._box.pack_start(card, False, False, 0)
 
+    def _build_simplex_inline_box(self, title: str, bars: Sequence[Mapping[str, Any]]) -> Gtk.Box:
+        vbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
+        hdr = Gtk.Label(label=title, xalign=0)
+        hdr.get_style_context().add_class("burp-kv-key")
+        vbox.pack_start(hdr, False, False, 0)
+
+        grid = Gtk.Grid(row_spacing=3, column_spacing=6)
+        for r_i, item in enumerate(bars[:8]):
+            opt = Gtk.Label(label=str(item["option"]), xalign=0)
+            opt.set_width_chars(3)
+            pct = Gtk.Label(label=f"{float(item['prob']) * 100.0:.1f}%", xalign=1)
+            pct.set_width_chars(6)
+            pct.set_selectable(True)
+            pb = Gtk.ProgressBar()
+            pb.set_fraction(max(0.0, min(1.0, float(item["prob"]))))
+            pb.set_hexpand(True)
+            pb.get_style_context().add_class("burp-simplex-bar")
+            above_cls = "burp-simplex-above-blue" if self.side == "blue" else "burp-simplex-above-pink"
+            pb.get_style_context().add_class(above_cls if item["above_tau"] else "burp-simplex-below")
+            tags = " ".join(f"[{t}]" for t in (item.get("tags") or ()))
+            if item["above_tau"] and not tags:
+                tags = ">tau"
+            tl = Gtk.Label(label=tags, xalign=0)
+            tl.get_style_context().add_class("burp-kv-key")
+            tl.set_width_chars(9)
+            grid.attach(opt, 0, r_i, 1, 1)
+            grid.attach(pct, 1, r_i, 1, 1)
+            grid.attach(pb, 2, r_i, 1, 1)
+            grid.attach(tl, 3, r_i, 1, 1)
+        vbox.pack_start(grid, False, False, 0)
+        return vbox
+
+    def _add_unified_top_card(
+        self,
+        ev: Mapping[str, Any],
+        summary: Mapping[str, Any],
+        simplex_rows: Sequence[Mapping[str, Any]],
+    ) -> None:
+        card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        cls = "burp-plain-card-blue" if self.side == "blue" else "burp-plain-card-pink"
+        card.get_style_context().add_class(cls)
+
+        body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        body.set_margin_top(2)
+        body.set_margin_start(4)
+        body.set_margin_end(6)
+
+        top_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        pill = Gtk.Label(label=str(summary.get("verdict_tag", "OBSERVED")), xalign=0.5)
+        pill.set_valign(Gtk.Align.CENTER)
+        pill.get_style_context().add_class("burp-verdict-pill")
+        tone = str(summary.get("verdict_tone", "info"))
+        tone_cls = {
+            "ok": "burp-verdict-ok",
+            "warn": "burp-verdict-warn",
+            "danger": "burp-verdict-danger",
+        }.get(tone, "burp-verdict-info")
+        pill.get_style_context().add_class(tone_cls)
+
+        hl = Gtk.Label(label=str(summary.get("headline", "")), xalign=0, yalign=0.5)
+        hl.get_style_context().add_class("burp-plain-headline")
+        hl.set_selectable(True)
+        hl.set_line_wrap(True)
+        hl.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
+        hl.set_hexpand(True)
+        top_row.pack_start(pill, False, False, 0)
+        top_row.pack_start(hl, True, True, 0)
+        body.pack_start(top_row, False, False, 0)
+
+        diag_grid = Gtk.Grid(row_spacing=4, column_spacing=10)
+        diag_grid.set_hexpand(True)
+        for r_i, (k, v) in enumerate((
+            ("Observation", str(summary.get("what_happened", ""))),
+            ("Metrics", str(summary.get("math_decoded", ""))),
+            ("Consensus", str(summary.get("peer_takeaway", ""))),
+        )):
+            kl = Gtk.Label(label=k, xalign=0, yalign=0)
+            kl.get_style_context().add_class("burp-kv-key")
+            kl.set_size_request(92, -1)
+            vl = Gtk.Label(label=v, xalign=0, yalign=0)
+            vl.set_selectable(True)
+            vl.set_line_wrap(True)
+            vl.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
+            vl.set_hexpand(True)
+            diag_grid.attach(kl, 0, r_i, 1, 1)
+            diag_grid.attach(vl, 1, r_i, 1, 1)
+
+        if simplex_rows:
+            tau = float(ev.get("tau", 0.12)) if isinstance(ev.get("tau"), (int, float)) else 0.12
+            a_tau = ev.get("a_tau")
+            stitle = f"Output Distribution Simplex (A_tau={a_tau}, tau={tau:.2f})" if a_tau is not None else "Output Distribution Simplex"
+            sbox = self._build_simplex_inline_box(stitle, simplex_rows)
+            alloc_w = self.get_allocated_width()
+            if alloc_w == 0 or alloc_w >= 760:
+                split_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=14)
+                split_row.pack_start(diag_grid, True, True, 0)
+                vsep = Gtk.Separator(orientation=Gtk.Orientation.VERTICAL)
+                split_row.pack_start(vsep, False, False, 0)
+                sbox.set_size_request(250, -1)
+                split_row.pack_start(sbox, False, True, 0)
+                body.pack_start(split_row, False, False, 0)
+            else:
+                body.pack_start(diag_grid, False, False, 0)
+                body.pack_start(sbox, False, False, 2)
+        else:
+            body.pack_start(diag_grid, False, False, 0)
+
+        card.pack_start(body, False, False, 0)
+        self._box.pack_start(card, False, False, 0)
+
+    def _add_inline_peer_compare_card(
+        self,
+        item_id: str,
+        rows: Sequence[Mapping[str, Any]],
+        *,
+        autopsy_info: Mapping[str, Any] | None = None,
+    ) -> None:
+        from .merge_workspace import attach_treeview_merge_drag_source
+
+        card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
+        card.get_style_context().add_class("burp-card")
+        raw_pat = str(autopsy_info.get("pattern") or "").replace("CONFIDENT_BLUFF", "OVERCONFIDENT_ERROR") if autopsy_info and autopsy_info.get("found") else ""
+        pat = f" [{raw_pat}]" if raw_pat else ""
+        title = f"Peer Compare - {item_id or 'case'}{pat} ({len(rows)} models)"
+        exp = Gtk.Expander(label=title)
+        mkey = "Peer Compare"
+        exp.set_expanded(self._expanded_memory.get(mkey, True))
+        exp.connect("notify::expanded", lambda e, _p, k=mkey: self._expanded_memory.__setitem__(k, e.get_expanded()))
+
+        store = Gtk.ListStore(str, str, str, str, str, str, str, str, str, int)
+        for r in rows:
+            if r.get("metric_kind") == "self_yes":
+                res = "YES" if r.get("correct") is True else ("NO" if r.get("correct") is False else "-")
+            else:
+                res = "OK" if r.get("correct") is True else ("MISS" if r.get("correct") is False else "-")
+            act_raw = str(r.get("action") or "-")
+            act = "GATHER" if act_raw.upper() == "GATHER_MORE" else act_raw
+            if "ABSTAIN" in act_raw.upper() or "[ABST" in str(r.get("pred") or "").upper():
+                fg = "#c084fc"
+            elif res == "OK":
+                fg = "#3fb950"
+            elif res == "MISS":
+                fg = "#f85149"
+            else:
+                fg = "#9ca3af"
+            a_s = str(r.get("a_tau")) if r.get("a_tau") is not None else "-"
+            p4 = r.get("phi4")
+            p4_s = f"{float(p4):.3f}" if isinstance(p4, (int, float)) else "-"
+            store.append([
+                str(r.get("arm") or "-"),
+                str(r.get("pred") or "-"),
+                str(r.get("gold") or "-"),
+                res,
+                a_s,
+                p4_s,
+                act,
+                str(r.get("simplex") or "-"),
+                fg,
+                int(r.get("seq") or 0),
+            ])
+
+        tv = Gtk.TreeView(model=store)
+        tv.get_style_context().add_class("baobab-tree")
+        tv.set_grid_lines(Gtk.TreeViewGridLines.NONE)
+        for idx, (name, width, expand, xalign) in enumerate((
+            ("Model", 124, True, 0.0),
+            ("Pred", 46, False, 1.0),
+            ("Gold", 42, False, 1.0),
+            ("Result", 54, False, 1.0),
+            ("A\u03c4", 38, False, 1.0),
+            ("\u03a64", 60, False, 1.0),
+            ("Gate", 70, False, 1.0),
+            ("Top Probs", 136, False, 0.0),
+        )):
+            rend = Gtk.CellRendererText()
+            rend.set_property("ellipsize", Pango.EllipsizeMode.END)
+            rend.set_property("ypad", 4)
+            rend.set_property("xalign", xalign)
+            col = Gtk.TreeViewColumn(name, rend, text=idx)
+            col.set_alignment(xalign)
+            if idx == 3:
+                col.add_attribute(rend, "foreground", 8)
+            col.set_min_width(width)
+            col.set_expand(expand)
+            col.set_resizable(True)
+            tv.append_column(col)
+
+        attach_treeview_merge_drag_source(tv, lambda m, it: [int(m[it][9])] if int(m[it][9]) > 0 else [])
+        if callable(self.on_peer_activated):
+            cb = self.on_peer_activated
+            tv.connect(
+                "row-activated",
+                lambda view, path, _c: cb(int(view.get_model()[view.get_model().get_iter(path)][9]))
+                if int(view.get_model()[view.get_model().get_iter(path)][9]) > 0
+                else None,
+            )
+        exp.add(tv)
+        card.pack_start(exp, False, False, 0)
+        self._box.pack_start(card, False, False, 0)
+
+    def _add_inline_json_card(self, ev: Mapping[str, Any]) -> None:
+        card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        card.get_style_context().add_class("burp-card")
+        exp = Gtk.Expander(label="Raw JSON Payload")
+        mkey = "Raw JSON Payload"
+        exp.set_expanded(self._expanded_memory.get(mkey, False))
+        exp.connect("notify::expanded", lambda e, _p, k=mkey: self._expanded_memory.__setitem__(k, e.get_expanded()))
+
+        tv = Gtk.TextView()
+        tv.set_editable(False)
+        tv.set_cursor_visible(False)
+        tv.set_monospace(True)
+        tv.set_wrap_mode(Gtk.WrapMode.WORD_CHAR)
+        tv.get_style_context().add_class("gem-inline-json-view")
+        tv.get_buffer().set_text(json.dumps(dict(ev), indent=2, default=str))
+        tv.set_margin_top(4)
+        tv.set_margin_start(4)
+        tv.set_margin_end(4)
+        exp.add(tv)
+        card.pack_start(exp, False, False, 0)
+        self._box.pack_start(card, False, False, 0)
+
 
 class ComparerDiffTable(Gtk.Box):
     """Baobab-styled side-by-side arm/model diff view for one item_id."""
@@ -1513,6 +1825,15 @@ class ComparerDiffTable(Gtk.Box):
             sort_specs.append((col, idx, kind))
         self.sorter = BurpColumnSorter(self.tree, sort_specs, base_model_provider=lambda: self.store)
         self.tree.connect("row-activated", self._on_activated)
+        try:
+            from .merge_workspace import attach_treeview_merge_drag_source
+
+            attach_treeview_merge_drag_source(
+                self.tree,
+                lambda m, it: [int(m[it][9])] if int(m[it][9]) > 0 else [],
+            )
+        except Exception:
+            pass
 
         sc = Gtk.ScrolledWindow()
         sc.set_min_content_width(0)
