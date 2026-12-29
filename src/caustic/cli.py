@@ -301,6 +301,254 @@ def cmd_browser_window(args: argparse.Namespace) -> int:
     )
 
 
+def cmd_ai_arch(args: argparse.Namespace) -> int:
+    """Nuclide Research ||| GEM Core-47 AI: AI Intuitive Architecture & Universal Star-Edge CLI."""
+    from .ai_intuitive_fabric import run_taint_firewall_demo
+    from .gem_star_edge import GemStarEdgeController
+    from .gem_star_universal_adapters import run_test3_everything_matrix
+    from .silicon_pack import build_ai_intuitive_allocation_plan
+
+    act = args.ai_action
+    ctrl = GemStarEdgeController()
+    if act in ("probe", "star-edge", "semantic-bus"):
+        res = ctrl.adopt_host_computer()
+        if act == "probe":
+            res["kv_allocation_plan"] = build_ai_intuitive_allocation_plan("quorum-5")
+    elif act == "taint-demo":
+        res = run_taint_firewall_demo()
+    elif act == "pixel-adopt":
+        res = ctrl.adopt_pixel_star_leaf(
+            verify_parity=bool(getattr(args, "verify_parity", True)),
+            live=not bool(getattr(args, "offline", False)),
+        )
+    elif act == "test-anything":
+        res = run_test3_everything_matrix()
+    else:
+        raise SystemExit(f"Unknown ai-arch action: {act}")
+
+    if getattr(args, "json", False):
+        print(json.dumps(res, indent=2, ensure_ascii=True))
+    else:
+        print(json.dumps(res, indent=2, ensure_ascii=True))
+    return 0
+
+
+def cmd_oreilly_window(args: argparse.Namespace) -> int:
+    """Launch standalone GEM O'Reilly Dojo app (`com.nuclide.gem.oreilly`) or focus `gem://oreilly` if GEM Browser is already open."""
+    from .gem_browser import GEM_OREILLY_URI, launch_standalone_browser_app, normalize_browser_input
+    from .gem_browser_control import GemBrowserControlClient
+    from .gem_oreilly import OREILLY_APP_ID
+
+    raw_url = (getattr(args, "url", None) or "").strip()
+    url = normalize_browser_input(raw_url) if raw_url else GEM_OREILLY_URI
+    ephemeral = bool(getattr(args, "ephemeral", False))
+    standalone = bool(getattr(args, "standalone", False))
+    if not ephemeral and not standalone:
+        ctl = GemBrowserControlClient()
+        st = ctl.status(timeout=1.2)
+        if st.get("ok") and st.get("live"):
+            tabs = ctl.tabs().get("tabs") or []
+            existing = next((t for t in tabs if str(t.get("url") or "") == url), None)
+            if existing is not None:
+                ctl.action("activate_tab", {"tab_id": int(existing["id"])})
+            else:
+                ctl.action("open_tab", {"url": url})
+            ctl.present()
+            return 0
+
+    session = resolve_active_session(getattr(args, "session", None))
+    return launch_standalone_browser_app(
+        session,
+        initial_url=url,
+        persistent_profile=not ephemeral,
+        agent_handoff=not bool(getattr(args, "no_handoff", False)),
+        control_port=int(getattr(args, "control_port", 0) or 0),
+        app_id=OREILLY_APP_ID,
+        app_name="GEM O'Reilly",
+        window_title="GEM O'Reilly Dojo",
+    )
+
+
+def cmd_oreilly(args: argparse.Namespace) -> int:
+    """One-command GEM O'Reilly Dojo CLI: Zero-CDP Folio books, live sandboxes, and practice exams."""
+    from .gem_browser import GEM_OREILLY_URI
+    from .gem_oreilly import CERT_PRESETS, SANDBOX_PRESETS, GemOReillyClient
+
+    act = args.oreilly_action
+    rest = list(args.targets or [])
+    as_json = bool(getattr(args, "json", False))
+    client = GemOReillyClient(auto_launch=not bool(getattr(args, "no_auto_launch", False)))
+
+    def _emit_out(payload: dict[str, Any], human_lines: list[str] | None = None) -> int:
+        if as_json or not human_lines:
+            print(json.dumps(payload, indent=2))
+        else:
+            for ln in human_lines:
+                print(ln)
+        return 0 if payload.get("ok", True) else 1
+
+    if act == "app":
+        ns = argparse.Namespace(
+            url=rest[0] if rest else GEM_OREILLY_URI,
+            session=getattr(args, "session", None),
+            ephemeral=False,
+            no_handoff=False,
+            control_port=0,
+            standalone=False,
+        )
+        return cmd_oreilly_window(ns)
+
+    if act == "status":
+        st = client.control.status(timeout=1.5)
+        tabs = client.control.tabs().get("tabs", []) if st.get("ok") else []
+        payload = {
+            "ok": bool(st.get("ok")),
+            "browser_live": bool(st.get("live")),
+            "engine": st.get("engine", "webkit2gtk"),
+            "tabs_count": len(tabs),
+            "sandbox_tab_id": client.find_sandbox_tab() if st.get("ok") else None,
+            "exam_tab_id": client.find_exam_tab() if st.get("ok") else None,
+            "sandbox_presets": list(SANDBOX_PRESETS.keys()),
+            "cert_presets": list(CERT_PRESETS.keys()),
+            "tabs": tabs,
+        }
+        lines = [
+            f"GEM O'Reilly Dojo | live={payload['browser_live']} | tabs={payload['tabs_count']} | sandbox_tab={payload['sandbox_tab_id']} | exam_tab={payload['exam_tab_id']}",
+            f"  Sandboxes : {', '.join(SANDBOX_PRESETS.keys())}",
+            f"  Certs     : {', '.join(CERT_PRESETS.keys())}",
+        ]
+        return _emit_out(payload, lines)
+
+    if act == "search":
+        query = " ".join(rest).strip()
+        if not query:
+            return _emit_out({"ok": False, "error": "Provide a search query, e.g. `gem-oreilly search \"Linux kernel\"`."})
+        fmt_raw = (getattr(args, "format", None) or "").strip()
+        fmts = [x.strip() for x in fmt_raw.split(",") if x.strip()] if fmt_raw else None
+        res = client.search(query, formats=fmts, limit=int(getattr(args, "limit", 10) or 10))
+        if not res.get("ok"):
+            return _emit_out(res)
+        lines = [f"O'Reilly Search ({res.get('count', 0)} of {res.get('total', 0)}) for {query!r}:"]
+        for idx, it in enumerate(res.get("results") or [], 1):
+            auth = ", ".join(it.get("authors") or [])
+            fmt_b = f"[{it.get('format') or 'item'}]"
+            lines.append(f"  {idx:2d}. {fmt_b:15s} {it.get('title')} ({it.get('issued') or 'n/a'}) - {auth}")
+            lines.append(f"      ISBN/ID: {it.get('archive_id')} | {it.get('url')}")
+        return _emit_out(res, lines)
+
+    if act == "fetch":
+        target = " ".join(rest).strip()
+        out_dir = (getattr(args, "out", None) or "").strip()
+        if not target or not out_dir:
+            return _emit_out({"ok": False, "error": "Usage: `gem-oreilly fetch \"<title_or_isbn_or_url>\" --out /tmp/private_dir`"})
+        res = client.fetch_book(
+            target,
+            out_dir,
+            max_chapters=int(getattr(args, "max_chapters", 0) or 0),
+        )
+        if not res.get("ok"):
+            return _emit_out(res)
+        lines = [
+            f"Fetched {res.get('title')} (ISBN {res.get('isbn')}) -> {res.get('out_dir')}",
+            f"  Chapters: {res.get('fetched')} fetched | {res.get('skipped')} cached | {res.get('failed')} failed (total spine: {res.get('total_spine_chapters')}) in {res.get('elapsed_sec')}s",
+        ]
+        return _emit_out(res, lines)
+
+    if act == "read":
+        if not rest:
+            return _emit_out({"ok": False, "error": "Usage: `gem-oreilly read <book_dir> [--list | --chapter <q> | --grep <kw>]`"})
+        res = client.read_book(
+            rest[0],
+            list_only=bool(getattr(args, "list_chapters", False)),
+            chapter=getattr(args, "chapter", None),
+            grep=getattr(args, "grep", None),
+            max_chars=int(getattr(args, "max_chars", 8000) or 8000),
+        )
+        if not res.get("ok"):
+            return _emit_out(res)
+        if getattr(args, "list_chapters", False):
+            lines = [f"{res.get('title')} ({res.get('chapter_count')} chapters) @ {res.get('book_dir')}:"]
+            for ch in res.get("chapters") or []:
+                lines.append(f"  [{ch['index']:02d}] {ch['file']:32s} | {ch['chars']:7d} chars | {ch['heading']}")
+            return _emit_out(res, lines)
+        if getattr(args, "grep", None):
+            lines = [f"Matches for {res.get('grep')!r} in {res.get('title')} ({res.get('match_count')} chapters):"]
+            for m in res.get("matches") or []:
+                lines.append(f"  [{m['index']:02d}] {m['file']}: {m['snippet']}")
+            return _emit_out(res, lines)
+        return _emit_out(res, [res.get("text", "")])
+
+    if act == "sandbox":
+        sub_act = (rest[0].lower() if rest else "list")
+        if sub_act == "list":
+            payload = {"ok": True, "presets": SANDBOX_PRESETS}
+            lines = ["Live O'Reilly Container Sandboxes:"]
+            for k, v in SANDBOX_PRESETS.items():
+                lines.append(f"  {k:12s} | {v['title']:22s} | {v['url']}")
+            return _emit_out(payload, lines)
+        if sub_act == "open":
+            preset = " ".join(rest[1:]).strip() or "kali"
+            res = client.sandbox_open(preset, start=True)
+            lines = [f"Sandbox ready: {res.get('title')} (tab #{res.get('tab_id')}) -> {res.get('url')}"] if res.get("ok") else None
+            return _emit_out(res, lines)
+        if sub_act == "exec":
+            cmd_str = " ".join(rest[1:]).strip()
+            if not cmd_str:
+                return _emit_out({"ok": False, "error": "Usage: `gem-oreilly sandbox exec \"uname -a && id\"`"})
+            res = client.sandbox_exec(cmd_str, wait_sec=float(getattr(args, "wait", 2.5) or 2.5))
+            lines = [res.get("output", "")] if res.get("ok") else None
+            return _emit_out(res, lines)
+        return _emit_out({"ok": False, "error": f"Unknown sandbox action {sub_act!r}; use list, open, or exec."})
+
+    if act == "exam":
+        sub_act = (rest[0].lower() if rest else "list")
+        if sub_act == "list":
+            payload = {"ok": True, "presets": CERT_PRESETS}
+            lines = ["Certification Simulators & Competency Skill Plans:"]
+            for k, v in CERT_PRESETS.items():
+                lines.append(f"  {k:16s} | {v['title']}")
+            return _emit_out(payload, lines)
+        if sub_act == "open":
+            preset = " ".join(rest[1:]).strip() or "security+"
+            res = client.exam_open(preset)
+            lines = [f"Opened certification track: {res.get('title')} (tab #{res.get('tab_id')}) -> {res.get('url')}"] if res.get("ok") else None
+            return _emit_out(res, lines)
+        if sub_act == "question":
+            res = client.exam_question()
+            if not res.get("ok"):
+                return _emit_out(res)
+            lines = [
+                f"Question {res.get('question_number') or '?'} of {res.get('total_questions') or '?'} [{res.get('question_id') or 'live'}]",
+                f"  {res.get('prompt')}",
+                "",
+            ]
+            for opt in res.get("options") or []:
+                mark = "*" if opt.get("checked") else " "
+                lines.append(f"  [{opt['index']}]{mark} {opt['text']}")
+            return _emit_out(res, lines)
+        if sub_act == "answer":
+            if len(rest) < 2:
+                return _emit_out({"ok": False, "error": "Usage: `gem-oreilly exam answer <1..N|A..D|text> [--no-reveal] [--next]`"})
+            choice = " ".join(rest[1:]).strip()
+            res = client.exam_answer(
+                choice,
+                reveal=not bool(getattr(args, "no_reveal", False)),
+                advance=bool(getattr(args, "next_question", False)),
+            )
+            if not res.get("ok"):
+                return _emit_out(res)
+            verdict = "VERIFIED CORRECT" if res.get("verified_correct") is True else ("INCORRECT" if res.get("verified_correct") is False else "SELECTED")
+            lines = [
+                f"[{verdict}] Q{res.get('question_number') or '?'} ({res.get('question_id')}): [{res.get('selected_index')}] {res.get('selected_text')}",
+            ]
+            if res.get("explanation"):
+                lines.append(f"  {res['explanation']}")
+            return _emit_out(res, lines)
+        return _emit_out({"ok": False, "error": f"Unknown exam action {sub_act!r}; use list, open, question, or answer."})
+
+    return _emit_out({"ok": False, "error": f"Unsupported oreilly action: {act!r}"})
+
+
 def cmd_web(args: argparse.Namespace) -> int:
     """Headless Machine-Native Web Compiler (0-cookie Read Plane, Merkle Diff, Parallel Wavefront)."""
     from pathlib import Path
@@ -2102,6 +2350,42 @@ def build_parser() -> argparse.ArgumentParser:
     bw.add_argument("--ephemeral", action="store_true", help="Launch in 0-cookie throwaway profile.")
     bw.add_argument("--no-handoff", action="store_true", help="Start with Agent Handoff paused.")
     bw.add_argument("--control-port", type=int, default=0, help="Optional loopback control server port.")
+
+    ow = sub.add_parser("oreilly-window", help="Open standalone GEM O'Reilly Dojo app (com.nuclide.gem.oreilly) or focus gem://oreilly.")
+    ow.add_argument("--url", default="", help="Initial URL to load (default: gem://oreilly).")
+    ow.add_argument("--session", help="Session directory or name to stream browser events into.")
+    ow.add_argument("--ephemeral", action="store_true", help="Launch in 0-cookie throwaway profile.")
+    ow.add_argument("--no-handoff", action="store_true", help="Start with Agent Handoff paused.")
+    ow.add_argument("--control-port", type=int, default=0, help="Optional loopback control server port.")
+    ow.add_argument("--standalone", action="store_true", help="Force a separate GTK process even if GEM Browser is already running.")
+
+    aia = sub.add_parser("ai-arch", help="Nuclide Research ||| GEM Core-47 AI & Universal Star-Edge Infrastructure.")
+    aia.add_argument(
+        "ai_action",
+        choices=["probe", "star-edge", "pixel-adopt", "test-anything", "taint-demo", "semantic-bus"],
+        help="AI-Intuitive Architecture / Star-Edge action.",
+    )
+    aia.add_argument("--verify-parity", action="store_true", default=True, help="Verify cross-arch lockstep CRC parity.")
+    aia.add_argument("--offline", action="store_true", help="Skip live USB ADB probe for pixel-adopt.")
+    aia.add_argument("--json", action="store_true", help="Emit deterministic JSON output.")
+
+    orl = sub.add_parser("oreilly", help="GEM O'Reilly Dojo: Zero-CDP Folio books, live container sandboxes, and practice exam runner.")
+    orl.add_argument("oreilly_action", choices=["app", "status", "search", "fetch", "read", "sandbox", "exam"], help="O'Reilly Dojo action.")
+    orl.add_argument("targets", nargs="*", help="Query, book title/ISBN/URL, directory, sandbox command, or exam choice.")
+    orl.add_argument("--format", default="", help="Comma-separated search formats (book,certification,sandbox,lab,video,all).")
+    orl.add_argument("--limit", type=int, default=10, help="Maximum search results (default: 10).")
+    orl.add_argument("--out", default="", help="Private scratch output directory for `fetch` (strictly outside public git repos).")
+    orl.add_argument("--max-chapters", type=int, default=0, help="Optional cap on chapters fetched (0 = full spine).")
+    orl.add_argument("--list", dest="list_chapters", action="store_true", help="List fetched chapters in `read`.")
+    orl.add_argument("--chapter", default="", help="Chapter index or keyword in `read`.")
+    orl.add_argument("--grep", default="", help="Search keyword across all fetched chapters in `read`.")
+    orl.add_argument("--max-chars", type=int, default=8000, help="Max prose characters returned by `read`.")
+    orl.add_argument("--wait", type=float, default=2.5, help="Seconds to wait for `sandbox exec` PTY output (default: 2.5).")
+    orl.add_argument("--no-reveal", action="store_true", help="Skip clicking View Answer on `exam answer`.")
+    orl.add_argument("--next", dest="next_question", action="store_true", help="Advance to Next Question after `exam answer`.")
+    orl.add_argument("--no-auto-launch", action="store_true", help="Do not auto-spawn GEM O'Reilly window if closed.")
+    orl.add_argument("--session", help="Optional $GEM_SESSION directory or name.")
+    orl.add_argument("--json", action="store_true")
 
     wb = sub.add_parser("web", help="Machine-Native Web Engine (compile, wavefront, diff, merkle, petals, roundtable, macro).")
     wb.add_argument("web_action", choices=["compile", "wavefront", "diff", "merkle", "petals", "roundtable", "macro"], help="Headless web engine action.")
@@ -4183,6 +4467,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         "vet": cmd_vet,
         "browser": cmd_browser,
         "browser-window": cmd_browser_window,
+        "oreilly-window": cmd_oreilly_window,
+        "oreilly": cmd_oreilly,
+        "ai-arch": cmd_ai_arch,
         "web": cmd_web,
         "agy": cmd_agy,
         "preempt": cmd_preempt,

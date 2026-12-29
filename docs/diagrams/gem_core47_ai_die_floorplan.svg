@@ -1,0 +1,109 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 760" width="1200" height="760">
+  <rect x="0" y="0" width="1200" height="760" fill="#0B0B0D"/>
+  <!-- Outer Package Substrate -->
+  <rect x="24" y="84" width="1152" height="608" rx="10" fill="#111217" stroke="#2D3342" stroke-width="2"/>
+
+  <!-- Header -->
+  <text x="40" y="42" font-family="Inter, Arial, sans-serif" font-size="24" font-weight="bold" fill="#F8F9FA">Nuclide Research</text>
+  <text x="255" y="42" font-family="monospace" font-size="24" font-weight="bold" fill="#60A5FA">|</text>
+  <text x="268" y="42" font-family="monospace" font-size="24" font-weight="bold" fill="#F8F9FA">|</text>
+  <text x="281" y="42" font-family="monospace" font-size="24" font-weight="bold" fill="#EC4899">|</text>
+  <text x="308" y="42" font-family="Inter, Arial, sans-serif" font-size="20" font-weight="bold" fill="#F8F9FA">GEM Core-47 AI Die Floorplan</text>
+  <text x="40" y="66" font-family="monospace" font-size="11.5" fill="#9CA3AF">130nm Open-PDK / ECP5-85F Dual-Wing (CERN r847 + GEP #0..#47 + HCCStar + AMTP) | ABI v2.0.0</text>
+  <text x="1160" y="40" text-anchor="end" font-family="monospace" font-size="12.5" fill="#F472B6">ECP5: 3,491 LUT4 | CMOS2: 47,525 Gates (1,413 FF)</text>
+  <text x="1160" y="64" text-anchor="end" font-family="monospace" font-size="11.5" fill="#60A5FA">Parity CRC-32C: 0x66064228 (x86 = Pixel7 = WASM)</text>
+
+  <!-- Top Pad Ring: Star-Edge Ports 0..7 -->
+  <rect x="48" y="98" width="1104" height="44" rx="4" fill="#161922" stroke="#60A5FA" stroke-width="1.5"/>
+  <text x="600" y="116" text-anchor="middle" font-family="monospace" font-size="11.5" font-weight="bold" fill="#60A5FA">TOP PAD RING: STAR-EDGE PORTS 0..7 (Single-Corner Quarantine -&gt; Attest -&gt; RWEDMask -&gt; CRC-32C)</text>
+  <text x="600" y="133" text-anchor="middle" font-family="monospace" font-size="10.5" fill="#E5E7EB">P0:Host-x86/Vulkan0 | P1:Pixel7-aarch64 | P2:USB-466G-Vault | P3:NVMe-931G | P4:UVC-Cam(VPIN) | P5:HID-Kbd | P6:SOF-Lume | P7:Display-KMS</text>
+
+  <!-- Left Wing: 12x Dual-Port L0ID SRAM + PQ/LSH CAM + Draughts KV -->
+  <rect x="48" y="158" width="330" height="456" rx="6" fill="#131620" stroke="#60A5FA" stroke-width="1.6"/>
+  <text x="213" y="182" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="15" font-weight="bold" fill="#60A5FA">LEFT WING: WORKING MEMORY &amp; CAM</text>
+  <text x="213" y="200" text-anchor="middle" font-family="monospace" font-size="11" fill="#9CA3AF">12x Dual-Port ECC L0ID SRAM (r847 Wing L)</text>
+
+  <rect x="66" y="216" width="294" height="118" rx="4" fill="#1A2030" stroke="#60A5FA" stroke-width="1.2"/>
+  <text x="213" y="238" text-anchor="middle" font-family="monospace" font-size="12.5" font-weight="bold" fill="#F8F9FA">1-Cycle PQ/LSH Associative CAM</text>
+  <text x="213" y="258" text-anchor="middle" font-family="monospace" font-size="11" fill="#93C5FD">gem_c47_cam_l0.sv (41,048 CMOS2)</text>
+  <text x="213" y="276" text-anchor="middle" font-family="monospace" font-size="10.5" fill="#D1D5DB">Parallel L1 Match -&gt; R3 PR Preempt</text>
+  <text x="213" y="294" text-anchor="middle" font-family="monospace" font-size="10.5" fill="#D1D5DB">99% Dark-Bandwidth Suppression</text>
+  <text x="213" y="312" text-anchor="middle" font-family="monospace" font-size="10.5" fill="#D1D5DB">15-bit ABC130 Sparse Cluster Code</text>
+
+  <rect x="66" y="348" width="294" height="122" rx="4" fill="#1A2030" stroke="#60A5FA" stroke-width="1.2"/>
+  <text x="213" y="370" text-anchor="middle" font-family="monospace" font-size="12.5" font-weight="bold" fill="#F8F9FA">Draughts 32-Sq KV-Cache Bitboard</text>
+  <text x="213" y="390" text-anchor="middle" font-family="monospace" font-size="11" fill="#93C5FD">Kings (1,5,28,32): Pinned Sinks</text>
+  <text x="213" y="408" text-anchor="middle" font-family="monospace" font-size="11" fill="#F472B6">Single-Corner (4,29): Quarantine</text>
+  <text x="213" y="426" text-anchor="middle" font-family="monospace" font-size="10.5" fill="#D1D5DB">Men: Even/Odd Balanced Streaming</text>
+  <text x="213" y="444" text-anchor="middle" font-family="monospace" font-size="10.5" fill="#D1D5DB">Law 16-17 Huff + 40-Move Draw Lock</text>
+
+  <rect x="66" y="484" width="294" height="114" rx="4" fill="#1A2030" stroke="#60A5FA" stroke-width="1.2"/>
+  <text x="213" y="506" text-anchor="middle" font-family="monospace" font-size="12.5" font-weight="bold" fill="#F8F9FA">Ring A: XIP Mask ROM (&lt; 64 KiB)</text>
+  <text x="213" y="526" text-anchor="middle" font-family="monospace" font-size="11" fill="#93C5FD">RV64GC: 31,008 B | ARM64: 44,116 B</text>
+  <text x="213" y="544" text-anchor="middle" font-family="monospace" font-size="11" fill="#93C5FD">WASM32: 39,307 B | x86  : 59,108 B</text>
+  <text x="213" y="562" text-anchor="middle" font-family="monospace" font-size="10.5" fill="#D1D5DB">16 KiB OpenTitan SHA-384 SRTM Boot</text>
+  <text x="213" y="580" text-anchor="middle" font-family="monospace" font-size="10.5" fill="#D1D5DB">Zero Linux | Zero Heap | 13/13 BIST</text>
+
+  <!-- Central Quiet Supply Spine: System-1/2 Core + Interlocks -->
+  <rect x="396" y="158" width="408" height="456" rx="6" fill="#15131B" stroke="#EC4899" stroke-width="2"/>
+  <text x="600" y="182" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="15" font-weight="bold" fill="#EC4899">CENTRAL SPINE: Xgemc47-AI &amp; SAFETY INTERLOCKS</text>
+  <text x="600" y="200" text-anchor="middle" font-family="monospace" font-size="11" fill="#9CA3AF">Quiet Central Gap (r847) + 48-Node Time-Mux (#0..#47)</text>
+
+  <rect x="416" y="216" width="368" height="106" rx="4" fill="#211623" stroke="#EC4899" stroke-width="1.4"/>
+  <text x="600" y="238" text-anchor="middle" font-family="monospace" font-size="13" font-weight="bold" fill="#F8F9FA">Xgemc47-AI Epistemic &amp; Bandpass Core</text>
+  <text x="600" y="257" text-anchor="middle" font-family="monospace" font-size="11" fill="#F9A8D4">1-Cycle Multiplicity A_tau(p) + 22-LUT Serial Sort</text>
+  <text x="600" y="275" text-anchor="middle" font-family="monospace" font-size="11" fill="#F9A8D4">Q15 Phi_4(p) + K_band(p) + Capped-Tsallis p*(x)</text>
+  <text x="600" y="293" text-anchor="middle" font-family="monospace" font-size="10.5" fill="#E5E7EB">CFGLUT Runtime Scan (tau_min / tau_max in us)</text>
+  <text x="600" y="310" text-anchor="middle" font-family="monospace" font-size="10.5" fill="#E5E7EB">R3_FAST (Sys-1) | L1_DELIB 9-Sister (Sys-2)</text>
+
+  <rect x="416" y="336" width="368" height="106" rx="4" fill="#211623" stroke="#EC4899" stroke-width="1.4"/>
+  <text x="600" y="358" text-anchor="middle" font-family="monospace" font-size="13" font-weight="bold" fill="#F8F9FA">HCCStar Hub &amp; Hardware Taint MMU</text>
+  <text x="600" y="377" text-anchor="middle" font-family="monospace" font-size="11" fill="#F9A8D4">2-Bit Per-Token Taint Wire (Web/Tool != Exec)</text>
+  <text x="600" y="395" text-anchor="middle" font-family="monospace" font-size="11" fill="#F9A8D4">Monotone RWEDMask + Two-Key Interlock</text>
+  <text x="600" y="413" text-anchor="middle" font-family="monospace" font-size="10.5" fill="#E5E7EB">IOMMU/PMP Wupper DMA + Halbwachs Epoch Drain</text>
+  <text x="600" y="430" text-anchor="middle" font-family="monospace" font-size="10.5" fill="#E5E7EB">Fixed 4-Tap K3 Pipe + Commit-On-Valid-CRC</text>
+
+  <rect x="416" y="456" width="368" height="142" rx="4" fill="#211623" stroke="#EC4899" stroke-width="1.4"/>
+  <text x="600" y="478" text-anchor="middle" font-family="monospace" font-size="13" font-weight="bold" fill="#F8F9FA">eFUSE FFTV, 3-Lane TMR &amp; Power Islands</text>
+  <text x="600" y="497" text-anchor="middle" font-family="monospace" font-size="11" fill="#F9A8D4">EFUSE_FFTV_LOCK=1 (SW Cannot Mask Loop Veto)</text>
+  <text x="600" y="515" text-anchor="middle" font-family="monospace" font-size="11" fill="#F9A8D4">3x Structural TMR Lanes + Auto SEU Self-Scrub</text>
+  <text x="600" y="533" text-anchor="middle" font-family="monospace" font-size="10.5" fill="#E5E7EB">64-Slot BCM Freeze-On-Abort Forensic Ring</text>
+  <text x="600" y="551" text-anchor="middle" font-family="monospace" font-size="10.5" fill="#E5E7EB">97%-Eff On-Die Switched-Cap DC-DC + 7-Ch AMAC</text>
+  <text x="600" y="569" text-anchor="middle" font-family="monospace" font-size="10.5" fill="#60A5FA">Hardwired 7 Constitutional Invariant Fuses</text>
+  <text x="600" y="586" text-anchor="middle" font-family="monospace" font-size="10.5" fill="#60A5FA">Zero Carrier/eSIM Write Hardware Lock = 1</text>
+
+  <!-- Right Wing: 11x SRAM + Decoupled Cube/Vector/MTE + eMRAM -->
+  <rect x="822" y="158" width="330" height="456" rx="6" fill="#131620" stroke="#60A5FA" stroke-width="1.6"/>
+  <text x="987" y="182" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="15" font-weight="bold" fill="#60A5FA">RIGHT WING: COMPUTE &amp; ON-DIE AI</text>
+  <text x="987" y="200" text-anchor="middle" font-family="monospace" font-size="11" fill="#9CA3AF">11x Dual-Port SRAM + Decoupled DSA Core</text>
+
+  <rect x="840" y="216" width="294" height="118" rx="4" fill="#1A2030" stroke="#60A5FA" stroke-width="1.2"/>
+  <text x="987" y="238" text-anchor="middle" font-family="monospace" font-size="12.5" font-weight="bold" fill="#F8F9FA">Decoupled Cube / Vector / MTE</text>
+  <text x="987" y="258" text-anchor="middle" font-family="monospace" font-size="11" fill="#93C5FD">16x16x16 INT4 / FP8 / 1.58b Cube</text>
+  <text x="987" y="276" text-anchor="middle" font-family="monospace" font-size="10.5" fill="#D1D5DB">2:4 Structured Sparsity (-50% BW)</text>
+  <text x="987" y="294" text-anchor="middle" font-family="monospace" font-size="10.5" fill="#D1D5DB">Hysteretic A_tau Precision Switch</text>
+  <text x="987" y="312" text-anchor="middle" font-family="monospace" font-size="10.5" fill="#D1D5DB">Async TMA Double-Buffered Staging</text>
+
+  <rect x="840" y="348" width="294" height="122" rx="4" fill="#1A2030" stroke="#60A5FA" stroke-width="1.2"/>
+  <text x="987" y="370" text-anchor="middle" font-family="monospace" font-size="12.5" font-weight="bold" fill="#F8F9FA">Ring B: 256 MiB eMRAM / 3D-SRAM</text>
+  <text x="987" y="390" text-anchor="middle" font-family="monospace" font-size="11" fill="#93C5FD">Read-Mostly Frozen Weights Only</text>
+  <text x="987" y="408" text-anchor="middle" font-family="monospace" font-size="10.5" fill="#D1D5DB">Tiny Zoe Q0.15 + 0.5B Sovereign OS</text>
+  <text x="987" y="426" text-anchor="middle" font-family="monospace" font-size="10.5" fill="#D1D5DB">Lume C99 5-Band EQ + Entry 025 VPIN</text>
+  <text x="987" y="444" text-anchor="middle" font-family="monospace" font-size="10.5" fill="#D1D5DB">PALA + ABLATION + Access B+ Tree</text>
+
+  <rect x="840" y="484" width="294" height="114" rx="4" fill="#1A2030" stroke="#60A5FA" stroke-width="1.2"/>
+  <text x="987" y="506" text-anchor="middle" font-family="monospace" font-size="12.5" font-weight="bold" fill="#F8F9FA">Wupper Endless DMA &amp; SANoC</text>
+  <text x="987" y="526" text-anchor="middle" font-family="monospace" font-size="11" fill="#93C5FD">EVEN_DMA != EVEN_PC Zero-CPU Ring</text>
+  <text x="987" y="544" text-anchor="middle" font-family="monospace" font-size="10.5" fill="#D1D5DB">75% XOFF Backpressure + DESC_DONE</text>
+  <text x="987" y="562" text-anchor="middle" font-family="monospace" font-size="10.5" fill="#D1D5DB">Host Vulkan0 + AVX-512 + SiP LPDDR5X</text>
+  <text x="987" y="580" text-anchor="middle" font-family="monospace" font-size="10.5" fill="#D1D5DB">Ring C: 32 GiB RAM + 1-4 TiB 3D-NAND</text>
+
+  <!-- Bottom Pad Ring: Star-Edge Ports 8..15 -->
+  <rect x="48" y="630" width="1104" height="44" rx="4" fill="#161922" stroke="#EC4899" stroke-width="1.5"/>
+  <text x="600" y="648" text-anchor="middle" font-family="monospace" font-size="11.5" font-weight="bold" fill="#F472B6">BOTTOM PAD RING: STAR-EDGE PORTS 8..15 (TEST #3 EVERYTHING &amp; ANYTHING UNIVERSAL ADAPTERS)</text>
+  <text x="600" y="665" text-anchor="middle" font-family="monospace" font-size="10.5" fill="#E5E7EB">P8:Wi-Fi6/BT | P9:USB-SSD | P10:UART/I2C/SPI-MCU | P11:Remote-MCP | P12:Zero-Install-WASM | P13:ECP5-FPGA | P14-15:Quarantine-BadUSB</text>
+
+  <!-- Constitutional Footer -->
+  <text x="600" y="718" text-anchor="middle" font-family="monospace" font-size="8.5" fill="#9CA3AF">Constitutional Invariants: advisory_only=True | clinical_action_authorized=False | cure_claim=False | wet_lab_validation_required=True | sentience_claimed=False | zoe_clone_claimed=False | l5_agi_qualified=False</text>
+  <text x="600" y="738" text-anchor="middle" font-family="monospace" font-size="10.5" fill="#6B7280">Nuclide Research ||| Adapt . Advance . Surpass  |  Verified 20-Book O'Reilly Folio + 9,965-File CERN Archive + Live Host &amp; Pixel 7 Silicon Proofs</text>
+</svg>

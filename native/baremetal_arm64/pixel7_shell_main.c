@@ -8,6 +8,7 @@
  */
 
 #include "dri_access_btree.h"
+#include "dri_ai_intuitive.h"
 #include "dri_cb80_bcd.h"
 #include "dri_ccpm20_xios.h"
 #include "dri_ccpm31_xios.h"
@@ -44,6 +45,7 @@ static dri_am_store_t           g_btree;
 static dri_cb80_str_pool_t      g_cb80_pool;
 static dri_sid_ctx_t            g_sid;
 static dri_comms_ctx_t          g_comms;
+static dri_ai_ctx_t             g_ai;
 static dri_spsc_ring_t          g_spsc;
 static gem_mpm_bist_t           g_mpm_bist;
 static uint32_t                 g_asr_hits = 0u;
@@ -178,24 +180,67 @@ static uint32_t run_pixel7_12_bist(uint32_t *out_mask) {
             mask |= (1u << 11); passed++;
         }
     }
+    if (dri_ai_run_bist(&g_ai) == DRI_OK) {
+        mask |= (1u << 12);
+        passed++;
+    }
 
     *out_mask = mask;
     return passed;
 }
 
+static uint32_t run_pixel7_ai_lockstep_crc(void) {
+    /* Deterministic 256-vector cross-arch (x86_64 <-> aarch64) lockstep digest
+     * exercising Q15 Capped-Tsallis, A_tau, Phi_4, K_band, CAM, RWEDMask, & Taint. */
+    uint32_t crc = 0x47C47A1u;
+    uint32_t seed = 0x20261229u;
+    uint32_t i;
+    for (i = 0u; i < 256u; ++i) {
+        int16_t q[4];
+        dri_ai_intuition_out_t out;
+        uint8_t buf[12];
+        int k;
+        for (k = 0; k < 4; ++k) {
+            seed = seed * 1664525u + 1013904223u;
+            q[k] = (int16_t)(seed & 0x7FFFu);
+        }
+        (void)dri_ai_capped_tsallis_q15(q, 4u, 3932u, 16384u, 8192u, 23593u, &out);
+        buf[0] = (uint8_t)(out.a_tau & 0xFFu);
+        buf[1] = out.route_verdict;
+        buf[2] = out.tail_leak_zero;
+        buf[3] = out.wide_cluster_veto;
+        buf[4] = (uint8_t)(out.phi4_q15 & 0xFFu);
+        buf[5] = (uint8_t)(out.phi4_q15 >> 8);
+        buf[6] = (uint8_t)(out.k_band_q15 & 0xFFu);
+        buf[7] = (uint8_t)(out.k_band_q15 >> 8);
+        buf[8] = (uint8_t)(out.probs_q15[0] & 0xFFu);
+        buf[9] = (uint8_t)(out.probs_q15[0] >> 8);
+        buf[10] = (uint8_t)(out.sister_fork_mask & 0xFFu);
+        buf[11] = (uint8_t)(out.sister_fork_mask >> 8);
+        crc = dri_crc32c_hw(crc, buf, sizeof(buf));
+    }
+    return crc;
+}
+
 int main(int argc, char **argv) {
     uint32_t mask = 0u;
     uint32_t passed = run_pixel7_12_bist(&mask);
-    int json_only = (argc > 1 && strcmp(argv[1], "--bist-json") == 0);
+    uint32_t parity_crc = run_pixel7_ai_lockstep_crc();
+    int json_only = (argc > 1 && (strcmp(argv[1], "--bist-json") == 0 || strcmp(argv[1], "--ai-star-leaf") == 0));
 
     if (!json_only) {
-        printf("Nuclide Research ||| GEM-FlexOS Native ARM64 (Google Pixel 7 Tensor G2)\n");
-        printf("BIST=%u/12 (mask=0x%03X) | Zero-Heap C99 | ABI %s\n", passed, mask, DRI_ABI_VERSION_STR);
+        printf("Nuclide Research ||| GEM Core-47 AI Native ARM64 (Google Pixel 7 Tensor G2)\n");
+        printf("BIST=%u/13 (mask=0x%04X) | Zero-Heap C99 | Zero Carrier/eSIM Writes | ABI %s\n",
+               passed, mask, DRI_ABI_VERSION_STR);
     }
-    printf("BOOT_RECEIPT:{\"contract\":\"gem-flexos-pixel7-arm64/v1.0\",\"arch\":\"aarch64\",\"abi\":\"%s\","
-           "\"bist_passed\":%u,\"bist_total\":12,\"bist_mask\":%u,"
+    printf("BOOT_RECEIPT:{\"contract\":\"gem-core47-ai-pixel7-arm64/v2.0\",\"arch\":\"aarch64\",\"abi\":\"%s\","
+           "\"bist_passed\":%u,\"bist_total\":13,\"bist_mask\":%u,"
            "\"comms_state\":\"%s\",\"comms_gate\":\"%s\",\"a_tau\":%u,\"phi4_q15\":%u,"
            "\"comms_ctl\":\"0x%08X\",\"flexnet_ctl\":\"0x%08X\","
+           "\"ai_intuition_ctl\":\"0x%08X\",\"taint_cap_ctl\":\"0x%08X\","
+           "\"cam_r3_status\":\"0x%08X\",\"tsallis_bandpass\":\"0x%08X\","
+           "\"star_edge_ctl\":\"0x%08X\",\"ai_lockstep_crc32c\":\"0x%08X\","
+           "\"zero_carrier_esim_writes\":true,\"heap_bytes\":0,"
            "\"advisory_only\":true,\"clinical_action_authorized\":false,\"cure_claim\":false,"
            "\"wet_lab_validation_required\":true,\"sentience_claimed\":false,"
            "\"zoe_clone_claimed\":false,\"l5_agi_qualified\":false}\n",
@@ -205,6 +250,12 @@ int main(int argc, char **argv) {
            (unsigned)g_comms.last_a_tau,
            (unsigned)g_comms.last_phi4_q15,
            dri_comms_ctl_reg(&g_comms),
-           dri_flexos_net_v86_ctl_reg(&g_flexnet));
-    return (passed == 12u) ? 0 : 1;
+           dri_flexos_net_v86_ctl_reg(&g_flexnet),
+           dri_ai_intuition_ctl_reg(&g_ai),
+           dri_ai_taint_cap_ctl_reg(&g_ai),
+           dri_ai_cam_r3_status_reg(&g_ai),
+           dri_ai_tsallis_bandpass_reg(&g_ai),
+           dri_ai_star_edge_ctl_reg(&g_ai),
+           parity_crc);
+    return (passed == 13u) ? 0 : 1;
 }

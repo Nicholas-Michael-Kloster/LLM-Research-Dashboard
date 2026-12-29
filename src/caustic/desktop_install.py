@@ -9,6 +9,7 @@ from typing import Any
 
 APP_ID = "com.nuclide.gem"
 BROWSER_APP_ID = "com.nuclide.gem.browser"
+OREILLY_APP_ID = "com.nuclide.gem.oreilly"
 ICON_SIZES = (24, 32, 48, 64, 128, 256)
 ICONS_DIR = Path(__file__).resolve().parent / "icons"
 LEGACY_DESKTOP = "gem-omr.desktop"
@@ -22,6 +23,11 @@ def default_exec() -> str:
 def default_browser_exec() -> str:
     exe = shutil.which("gem-dashboard") or shutil.which("gem-omr") or str(Path.home() / "bin" / "gem-dashboard")
     return f"{exe} browser-window"
+
+
+def default_oreilly_exec() -> str:
+    exe = shutil.which("gem-dashboard") or shutil.which("gem-omr") or str(Path.home() / "bin" / "gem-dashboard")
+    return f"{exe} oreilly-window"
 
 
 def desktop_entry_text(exec_cmd: str | None = None) -> str:
@@ -69,6 +75,29 @@ def _render_browser_png(size: int, dst: Path) -> None:
     from .browser_icon import render_gem_browser_icon_png
 
     render_gem_browser_icon_png(size, dst)
+
+
+def _render_oreilly_png(size: int, dst: Path) -> None:
+    from .gem_oreilly import render_gem_oreilly_icon_png
+
+    render_gem_oreilly_icon_png(size, dst)
+
+
+def oreilly_desktop_entry_text(exec_cmd: str | None = None) -> str:
+    return (
+        "[Desktop Entry]\n"
+        "Type=Application\n"
+        "Name=GEM O'Reilly\n"
+        "GenericName=O'Reilly Books, Sandboxes & Certification Dojo\n"
+        "Comment=GEM O'Reilly Dojo: Zero-CDP Folio Books, Live Container Sandboxes, and Practice Exam Arena\n"
+        "Keywords=GEM;OReilly;Folio;Books;Sandbox;Certifications;Dojo;\n"
+        f"Exec={exec_cmd or default_oreilly_exec()}\n"
+        f"Icon={OREILLY_APP_ID}\n"
+        "Terminal=false\n"
+        "StartupNotify=true\n"
+        f"StartupWMClass={OREILLY_APP_ID}\n"
+        "Categories=Education;Development;Science;Security;\n"
+    )
 
 
 def export_repo_icon_png(path: Path | None = None, size: int = 256) -> Path:
@@ -119,6 +148,17 @@ def install_desktop_integration(
     br_desktop = apps / f"{BROWSER_APP_ID}.desktop"
     br_desktop.write_text(browser_desktop_entry_text(browser_exec_cmd), encoding="utf-8")
 
+    # 3. GEM O'Reilly Dojo icon + desktop entry (com.nuclide.gem.oreilly)
+    or_svg_dst = hicolor / "scalable" / "apps" / f"{OREILLY_APP_ID}.svg"
+    shutil.copyfile(ICONS_DIR / "gem-oreilly-icon.svg", or_svg_dst)
+    or_pngs: list[str] = []
+    for s in ICON_SIZES:
+        dst = hicolor / f"{s}x{s}" / "apps" / f"{OREILLY_APP_ID}.png"
+        _render_oreilly_png(s, dst)
+        or_pngs.append(str(dst))
+    or_desktop = apps / f"{OREILLY_APP_ID}.desktop"
+    or_desktop.write_text(oreilly_desktop_entry_text(), encoding="utf-8")
+
     legacy = apps / LEGACY_DESKTOP
     removed = legacy.exists()
     if removed:
@@ -138,6 +178,12 @@ def install_desktop_integration(
             "desktop_file": str(br_desktop),
             "svg_icon": str(br_svg_dst),
             "png_icons": br_pngs,
+        },
+        "oreilly": {
+            "app_id": OREILLY_APP_ID,
+            "desktop_file": str(or_desktop),
+            "svg_icon": str(or_svg_dst),
+            "png_icons": or_pngs,
         },
         "removed_legacy": removed,
         "cache_updated": {"icons": icon_ok, "desktop_db": db_ok},

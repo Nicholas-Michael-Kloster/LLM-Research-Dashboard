@@ -966,6 +966,59 @@ class IntelSiliconFleet:
             self._preset_file = None
 
 
+def build_ai_intuitive_allocation_plan(
+    profile: str = "quorum-5",
+    *,
+    budget: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Map Vulkan0 + AVX-512 multi-model pack onto Draughts 32-Square KV-Cache slabs."""
+    pack = plan_silicon_pack(profile=profile, budget=budget)
+    kings_squares = [1, 5, 28, 32]       # Double-Corner pinned System-1 / OS attention sinks
+    quarantine_squares = [4, 29]         # Single-Corner untrusted web/tool taint buffers
+    men_squares = [sq for sq in range(1, 33) if sq not in kings_squares and sq not in quarantine_squares]
+
+    allocations: list[dict[str, Any]] = []
+    # Pin AVX-512 fast System-1 draft lane onto King Double-Corner square 1
+    for idx, m in enumerate(pack["lane_b_avx512"]["models"]):
+        sq = kings_squares[idx % len(kings_squares)]
+        allocations.append(
+            {
+                "lane": "system1_avx512_r3",
+                "model": m["tag"],
+                "draughts_sq": sq,
+                "kv_class": "KING_SINK_PINNED",
+                "taint_class": "SYS_TRUSTED",
+                "est_runtime_mib": m["est_runtime_mib"],
+            }
+        )
+    # Place Vulkan0 System-2 diverse quorum models onto balanced Men streaming squares
+    for idx, m in enumerate(pack["lane_a_vulkan0"]["models"]):
+        sq = men_squares[idx % len(men_squares)]
+        allocations.append(
+            {
+                "lane": "system2_vulkan0_l1",
+                "model": m["tag"],
+                "draughts_sq": sq,
+                "kv_class": "MAN_STREAMING",
+                "taint_class": "SYS_TRUSTED",
+                "est_runtime_mib": m["est_runtime_mib"],
+            }
+        )
+
+    rep = {
+        "contract": "gem-core47-ai-kv-pack/v2.0",
+        "profile": profile,
+        "draughts_kings_squares": kings_squares,
+        "draughts_quarantine_squares": quarantine_squares,
+        "allocations": allocations,
+        "zero_swap_budget_ok": pack["zero_swap_guard"]["fits_zero_swap"],
+        "total_models_mapped": len(allocations),
+        "constitutional": constitutional_metadata(),
+    }
+    rep["receipt_sha384"] = canonical_sha384(rep)
+    return rep
+
+
 __all__ = [
     "DEFAULT_AVX512_PORT",
     "DEFAULT_MEMORY_MARGIN_MIB",
@@ -975,6 +1028,7 @@ __all__ = [
     "DEFAULT_VULKAN_PORT",
     "IntelSiliconFleet",
     "SILICON_PACK_CONTRACT",
+    "build_ai_intuitive_allocation_plan",
     "forward_tiny_zoe_to_pixel_trinity",
     "plan_silicon_pack",
     "probe_intel_silicon_budget",

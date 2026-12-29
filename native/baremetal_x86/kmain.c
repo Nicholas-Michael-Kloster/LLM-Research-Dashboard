@@ -28,6 +28,7 @@
  */
 
 #include "dri_access_btree.h"
+#include "dri_ai_intuitive.h"
 #include "dri_cb80_bcd.h"
 #include "dri_ccpm20_xios.h"
 #include "dri_ccpm31_xios.h"
@@ -78,12 +79,13 @@ static dri_am_store_t           g_btree;
 static dri_cb80_str_pool_t      g_cb80_pool;
 static dri_sid_ctx_t            g_sid;
 static dri_comms_ctx_t          g_comms;
+static dri_ai_ctx_t             g_ai;
 static dri_spsc_ring_t          g_spsc;
 static gem_mpm_bist_t           g_mpm_bist;
 
 static uint32_t g_boot_magic = 0u;
 static uint32_t g_bist_passed = 0u;
-static uint32_t g_bist_total = 12u;
+static uint32_t g_bist_total = 13u;
 static uint32_t g_bist_mask = 0u;
 static uint32_t g_flexnet_srv_conn = 0u;
 static uint32_t g_flexnet_cli_conn = 0u;
@@ -171,6 +173,16 @@ static int com1_try_getc(void) {
 #define VGA_LOG_BOT  23u
 
 /* Optical Rule-of-3 VGA Color Attributes (Blue / Obsidian Black / Pink) */
+#ifdef GEM_CORE47_PUBLIC
+#define ATTR_HEADER   0x5Fu /* Bright White on Nuclide Hot Pink (#EC4899) */
+#define ATTR_SUBBAR   0x0Bu /* Rose Pink (#F9A8D4) on Obsidian */
+#define ATTR_BODY     0x0Fu /* Crisp White on Obsidian */
+#define ATTR_OK       0x0Du /* Electric Pink (#F472B6) on Obsidian */
+#define ATTR_PINK     0x0Du /* Electric Pink (#F472B6) on Obsidian */
+#define ATTR_BLUE     0x09u /* Electric Blue (#60A5FA) on Obsidian */
+#define ATTR_ACTIVE   0x5Fu /* Bright White on Hot Pink (#EC4899) */
+#define ATTR_FOOT     0x5Fu /* Bright White on Hot Pink (#EC4899) */
+#else
 #define ATTR_HEADER   0x1Fu /* Bright White on Blue */
 #define ATTR_SUBBAR   0x0Bu /* Light Cyan/Blue on Black */
 #define ATTR_BODY     0x07u /* Light Gray on Black */
@@ -178,10 +190,32 @@ static int com1_try_getc(void) {
 #define ATTR_PINK     0x0Du /* Bright Magenta/Pink on Black */
 #define ATTR_ACTIVE   0x5Fu /* Bright White on Pink/Magenta */
 #define ATTR_FOOT     0x17u /* Silver on Blue */
+#endif
 
 static volatile uint16_t *const VGA_BUF = (volatile uint16_t *)VGA_MEM_ADDR;
 static uint32_t g_log_row = VGA_LOG_TOP;
 static uint32_t g_log_col = 0u;
+
+#ifdef GEM_CORE47_PUBLIC
+static void vga_set_dac(uint8_t idx, uint8_t r6, uint8_t g6, uint8_t b6) {
+    outb(0x3C8u, idx);
+    outb(0x3C9u, r6);
+    outb(0x3C9u, g6);
+    outb(0x3C9u, b6);
+}
+
+static void vga_init_pink_palette(void) {
+    /* Program exact Nuclide Research Obsidian + Hot Pink (#EC4899 / #F472B6) + Blue DAC registers */
+    vga_set_dac(0u,  3u,  3u,  3u);  /* 0x00: Obsidian #0B0B0D */
+    vga_set_dac(1u,  7u, 19u, 54u);  /* 0x01: Nuclide Blue #1D4ED8 */
+    vga_set_dac(5u, 59u, 18u, 38u);  /* 0x05: Nuclide Hot Pink #EC4899 (Banner/Active BG) */
+    vga_set_dac(7u, 48u, 49u, 52u);  /* 0x07: Soft Silver #C4C7CE */
+    vga_set_dac(57u, 24u, 41u, 62u); /* 0x09: Electric Blue #60A5FA */
+    vga_set_dac(59u, 62u, 42u, 53u); /* 0x0B: Soft Rose Pink #F9A8D4 */
+    vga_set_dac(61u, 61u, 28u, 45u); /* 0x0D: Electric Pink #F472B6 */
+    vga_set_dac(63u, 62u, 62u, 62u); /* 0x0F: Crisp White #F8F9FA */
+}
+#endif
 
 static void vga_set_cursor(uint32_t row, uint32_t col) {
     uint16_t pos = (uint16_t)(row * VGA_COLS + col);
@@ -569,6 +603,12 @@ static void run_all_12_subsystems_bist(void) {
         }
     }
 
+    /* [Bit 12] Pillar 17 AI-Intuitive Silicon + Universal Star-Edge Membrane */
+    if (dri_ai_run_bist(&g_ai) == DRI_OK) {
+        mask |= (1u << 12);
+        passed++;
+    }
+
     g_bist_mask = mask;
     g_bist_passed = passed;
 }
@@ -585,8 +625,12 @@ static void vga_render_cockpit(void) {
 
     /* Row 0: Rule-of-3 Precision Top Rail */
     vga_fill_row(0u, ' ', ATTR_HEADER);
+#ifdef GEM_CORE47_PUBLIC
+    vga_write_at(0u, 1u, "Nuclide Research |||  GEM Core-47 (C47) Bare-Metal x86 Kernel", ATTR_HEADER);
+#else
     vga_write_at(0u, 1u, "Nuclide Research |||  GEM-FlexOS 386 Bare-Metal x86 Kernel", ATTR_HEADER);
-    vga_write_at(0u, 64u, "ABI 1.1.0 PL0", ATTR_HEADER);
+#endif
+    vga_write_at(0u, 64u, "ABI 2.0.0 PL0", ATTR_HEADER);
 
     /* Row 1: Hardware Silicon Mode & Footprint */
     vga_fill_row(1u, ' ', ATTR_SUBBAR);
@@ -608,12 +652,32 @@ static void vga_render_cockpit(void) {
     /* Row 2: Divider */
     vga_fill_row(2u, '-', ATTR_SUBBAR);
 
-    /* Rows 3-5: 12-Subsystem Digital Research Silicon BIST Matrix */
+    /* Rows 3-5: 12-Subsystem Silicon BIST Matrix */
     vga_fill_row(3u, ' ', ATTR_BODY);
+#ifdef GEM_CORE47_PUBLIC
+    vga_write_at(3u, 1u, "CORE-47 BIST [", ATTR_BODY);
+    fmt_u32_dec(g_bist_passed, num);
+    vga_write_at(3u, 15u, num, ATTR_OK);
+    vga_write_at(3u, 17u, "/13]:", ATTR_BODY);
+    vga_write_at(3u, 23u, (g_bist_mask & (1u << 0)) ? "SCHED:OK  " : "SCHED:ER  ", ATTR_OK);
+    vga_write_at(3u, 33u, (g_bist_mask & (1u << 1)) ? "CRC32C:OK " : "CRC32C:ER ", ATTR_OK);
+    vga_write_at(3u, 44u, (g_bist_mask & (1u << 2)) ? "ASYNC:OK  " : "ASYNC:ER  ", ATTR_OK);
+    vga_write_at(3u, 55u, (g_bist_mask & (1u << 3)) ? "NETISO:OK " : "NETISO:ER ", ATTR_OK);
+
+    vga_fill_row(4u, ' ', ATTR_BODY);
+    vga_write_at(4u, 2u,  (g_bist_mask & (1u << 4))  ? "BUS0:OK"   : "BUS0:ER",   ATTR_OK);
+    vga_write_at(4u, 11u, (g_bist_mask & (1u << 5))  ? "BUS1:OK"   : "BUS1:ER",   ATTR_OK);
+    vga_write_at(4u, 20u, (g_bist_mask & (1u << 6))  ? "RING0:OK"  : "RING0:ER",  ATTR_OK);
+    vga_write_at(4u, 30u, (g_bist_mask & (1u << 7))  ? "VMM:OK"    : "VMM:ER",    ATTR_OK);
+    vga_write_at(4u, 38u, (g_bist_mask & (1u << 8))  ? "INDEX:OK"  : "INDEX:ER",  ATTR_OK);
+    vga_write_at(4u, 48u, (g_bist_mask & (1u << 9))  ? "BCD64:OK"  : "BCD64:ER",  ATTR_OK);
+    vga_write_at(4u, 58u, (g_bist_mask & (1u << 10)) ? "AUDIT:OK"  : "AUDIT:ER",  ATTR_OK);
+    vga_write_at(4u, 68u, (g_bist_mask & (1u << 11)) ? "COMMS:OK"  : "COMMS:ER",  ATTR_PINK);
+#else
     vga_write_at(3u, 1u, "DRI SILICON BIST [", ATTR_BODY);
     fmt_u32_dec(g_bist_passed, num);
     vga_write_at(3u, 19u, num, ATTR_OK);
-    vga_write_at(3u, 21u, "/12]:", ATTR_BODY);
+    vga_write_at(3u, 21u, "/13]:", ATTR_BODY);
     vga_write_at(3u, 27u, (g_bist_mask & (1u << 0)) ? "MPM-II:OK " : "MPM-II:ER ", ATTR_OK);
     vga_write_at(3u, 37u, (g_bist_mask & (1u << 1)) ? "CERN32C:OK " : "CERN32C:ER ", ATTR_OK);
     vga_write_at(3u, 48u, (g_bist_mask & (1u << 2)) ? "FLEXOS:OK " : "FLEXOS:ER ", ATTR_OK);
@@ -628,6 +692,7 @@ static void vga_render_cockpit(void) {
     vga_write_at(4u, 54u, (g_bist_mask & (1u << 9)) ? "CB80:OK " : "CB80:ER ", ATTR_OK);
     vga_write_at(4u, 63u, (g_bist_mask & (1u << 10)) ? "SID:OK " : "SID:ER ", ATTR_OK);
     vga_write_at(4u, 71u, (g_bist_mask & (1u << 11)) ? "COMMS:OK" : "COMMS:ER", ATTR_PINK);
+#endif
 
     /* Row 5: Divider */
     vga_fill_row(5u, '-', ATTR_SUBBAR);
@@ -685,6 +750,7 @@ static void vga_render_cockpit(void) {
  * ========================================================================= */
 static void emit_ai_json(const char *tag) {
     char hex_cr0[16], hex_comms[16], hex_net[16], hex_chain[16], hex_boot[16];
+    char hex_ai[16], hex_taint[16], hex_cam[16], hex_ts[16], hex_star[16];
     uint32_t cr0 = read_cr0();
     uint32_t flat_bytes = (uint32_t)((uintptr_t)__flat_end - (uintptr_t)__kernel_start);
     uint32_t total_bytes = (uint32_t)((uintptr_t)__kernel_end - (uintptr_t)__kernel_start);
@@ -695,9 +761,18 @@ static void emit_ai_json(const char *tag) {
     fmt_u32_hex(dri_comms_ctl_reg(&g_comms), hex_comms);
     fmt_u32_hex(dri_flexos_net_v86_ctl_reg(&g_flexnet), hex_net);
     fmt_u32_hex(g_comms.ledger_chain_crc32c, hex_chain);
+    fmt_u32_hex(dri_ai_intuition_ctl_reg(&g_ai), hex_ai);
+    fmt_u32_hex(dri_ai_taint_cap_ctl_reg(&g_ai), hex_taint);
+    fmt_u32_hex(dri_ai_cam_r3_status_reg(&g_ai), hex_cam);
+    fmt_u32_hex(dri_ai_tsallis_bandpass_reg(&g_ai), hex_ts);
+    fmt_u32_hex(dri_ai_star_edge_ctl_reg(&g_ai), hex_star);
 
     com1_puts(tag);
+#ifdef GEM_CORE47_PUBLIC
+    com1_puts("{\"contract\":\"gem-core47-baremetal/v1.0\",\"abi\":\"");
+#else
     com1_puts("{\"contract\":\"gem-flexos-baremetal/v1.0\",\"abi\":\"");
+#endif
     com1_puts(DRI_ABI_VERSION_STR);
     com1_puts("\",\"boot_magic\":\"");
     com1_puts(hex_boot);
@@ -777,10 +852,24 @@ static void emit_ai_json(const char *tag) {
     }
     com1_puts(",\"comms_ctl\":\"");
     com1_puts(hex_comms);
+#ifdef GEM_CORE47_PUBLIC
+    com1_puts("\",\"net_ctl\":\"");
+#else
     com1_puts("\",\"flexnet_ctl\":\"");
+#endif
     com1_puts(hex_net);
     com1_puts("\",\"ledger_chain_crc32c\":\"");
     com1_puts(hex_chain);
+    com1_puts("\",\"ai_intuition_ctl\":\"");
+    com1_puts(hex_ai);
+    com1_puts("\",\"taint_cap_ctl\":\"");
+    com1_puts(hex_taint);
+    com1_puts("\",\"cam_r3_status\":\"");
+    com1_puts(hex_cam);
+    com1_puts("\",\"tsallis_bandpass\":\"");
+    com1_puts(hex_ts);
+    com1_puts("\",\"star_edge_ctl\":\"");
+    com1_puts(hex_star);
     com1_puts("\",\"advisory_only\":true,\"clinical_action_authorized\":false,\"cure_claim\":false,\"wet_lab_validation_required\":true,\"sentience_claimed\":false,\"zoe_clone_claimed\":false,\"l5_agi_qualified\":false}\n");
 }
 
@@ -828,10 +917,15 @@ static void handle_command(char *line) {
 
     if (strcmp(cmd, "HELP") == 0) {
         io_puts("COMMANDS: HELP | VER | BIST | PROCS | AIJSON | PREEMPT | HALT\n");
-        io_puts("  COMMS MIC|SUBMIT|TRANSCRIPT|SPEAK|DONE|PREEMPT\n");
-        io_puts("  VPIN DEAD|LIVE | GATE SHARP|SPLIT|FLAT | BAND14 <payload>\n");
+        io_puts("  COMMS MIC|SUBMIT|TRANSCRIPT|SPEAK|DONE|PREEMPT | BAND14 <msg>\n");
+        io_puts("  VPIN DEAD|LIVE | GATE SHARP|SPLIT|FLAT | INTUIT SHARP|SPLIT\n");
+        io_puts("  TAINT ATTACK|TRUSTED | CAM DEMO | KVDMA | STARS\n");
     } else if (strcmp(cmd, "VER") == 0) {
+#ifdef GEM_CORE47_PUBLIC
+        io_puts("Nuclide Research ||| GEM Core-47 (C47) Bare-Metal Safety Kernel ABI ");
+#else
         io_puts("GEM-FlexOS 386 Bare-Metal Kernel (CP/M-86 + MP/M II + FlexOS + Comms v2) ABI ");
+#endif
         io_puts(DRI_ABI_VERSION_STR);
         io_puts(" CR0=");
         io_put_hex(read_cr0());
@@ -848,7 +942,11 @@ static void handle_command(char *line) {
         io_puts(")\n");
     } else if (strcmp(cmd, "PROCS") == 0) {
         uint32_t i;
+#ifdef GEM_CORE47_PUBLIC
+        io_puts("CORE-47 PROCESS TABLE (count=");
+#else
         io_puts("MP/M-II PROCESS TABLE (count=");
+#endif
         io_put_u32(gem_mpm_proc_count());
         io_puts("):\n");
         for (i = 0u; i < DRI_MAX_PROCS; ++i) {
@@ -969,6 +1067,43 @@ static void handle_command(char *line) {
         } else {
             io_puts("BAND14: ERR\n");
         }
+    } else if (starts_with(cmd, "INTUIT ")) {
+        dri_ai_intuition_out_t aout;
+        const int16_t q_sh[4] = {30000, 1000, 500, 0};
+        const int16_t q_sp[4] = {20000, 19800, 19600, 1000};
+        uint16_t tmax = (strcmp(cmd + 7, "SHARP") == 0) ? 32768u : 13107u;
+        const int16_t *qv = (strcmp(cmd + 7, "SHARP") == 0) ? q_sh : q_sp;
+        (void)dri_ai_capped_tsallis_q15(qv, 4u, 3932u, tmax, 6144u, 23593u, &aout);
+        io_puts("INTUIT: A_tau="); io_put_u32(aout.a_tau);
+        io_puts(" Phi4="); io_put_u32(aout.phi4_q15);
+        io_puts(" K_band="); io_put_u32(aout.k_band_q15);
+        io_puts(" tail0="); io_put_u32(aout.tail_leak_zero);
+        io_puts(" route="); io_puts(dri_ai_route_name(aout.route_verdict));
+        io_puts("\n");
+    } else if (starts_with(cmd, "TAINT ")) {
+        dri_ai_tagged_token_t tok;
+        tok.token_id = 47u; tok.l0_id = 1u; tok.cap_mask = 0x3Fu;
+        tok.taint_class = (strcmp(cmd + 6, "ATTACK") == 0) ? DRI_TAINT_WEB_UNTRUSTED_VAL : DRI_TAINT_SYS_TRUSTED_VAL;
+        int32_t rc = dri_ai_taint_gate_exec(&g_ai, &tok, DRI_AI_CAP_EXEC, 0u, 0u);
+        io_puts("TAINT: class="); io_puts(dri_ai_taint_name(tok.taint_class));
+        io_puts(" rc=");
+        if (rc < 0) { io_puts("-"); io_put_u32((uint32_t)(-rc)); } else { io_put_u32((uint32_t)rc); }
+        io_puts(" bcm_frozen="); io_put_u32(g_ai.forensic.frozen);
+        io_puts("\n");
+    } else if (strcmp(cmd, "CAM DEMO") == 0 || strcmp(cmd, "CAM") == 0) {
+        const int16_t k0[DRI_AI_CAM_DIM] = {16000, 12000, 8000, 4000, 2000, 1000, 500, 250};
+        uint8_t sl = 0u, pr = 0u;
+        int32_t sim = dri_ai_cam_query_r3(&g_ai, k0, 30000, &sl, &pr);
+        io_puts("CAM: slot="); io_put_u32(sl);
+        io_puts(" pr_valid="); io_put_u32(pr);
+        io_puts(" sim_q15="); io_put_u32((sim > 0) ? (uint32_t)sim : 0u);
+        io_puts("\n");
+    } else if (strcmp(cmd, "KVDMA") == 0 || strcmp(cmd, "STARS") == 0) {
+        io_puts("STAR_EDGE: ctl="); io_put_hex(dri_ai_star_edge_ctl_reg(&g_ai));
+        io_puts(" kings="); io_put_hex(g_ai.kv_kings_mask);
+        io_puts(" dma_ok="); io_put_u32(g_ai.dma_submitted);
+        io_puts(" oob="); io_put_u32(g_ai.dma_oob_faults);
+        io_puts("\n");
     } else if (strcmp(cmd, "HALT") == 0) {
         io_puts_attr("GEM-FlexOS: clean halt requested.\n", ATTR_PINK);
         emit_ai_json("HALT_RECEIPT:");
@@ -987,12 +1122,28 @@ void gem_flexos_kmain(uint32_t boot_magic) {
 
     g_boot_magic = boot_magic;
     com1_init();
+#ifdef GEM_CORE47_PUBLIC
+    vga_init_pink_palette();
+#endif
     vga_clear_all(ATTR_BODY);
 
     /* Execute full 12-subsystem bare-metal Power-On BIST */
     run_all_12_subsystems_bist();
     vga_render_cockpit();
 
+#ifdef GEM_CORE47_PUBLIC
+    io_puts_attr("GEM Core-47 (C47) Bare-Metal Safety Kernel Online.\n", ATTR_OK);
+    io_puts("BIST=");
+    io_put_u32(g_bist_passed);
+    io_puts("/");
+    io_put_u32(g_bist_total);
+    io_puts(" | Zero Linux | Zero Heap | C47 < C64 (64 KB) | ABI ");
+    io_puts(DRI_ABI_VERSION_STR);
+    io_puts("\n");
+
+    emit_ai_json("BOOT_RECEIPT:");
+    io_puts("CORE47> ");
+#else
     io_puts_attr("GEM-FlexOS 386 Bare-Metal Silicon Kernel Online.\n", ATTR_OK);
     io_puts("BIST=");
     io_put_u32(g_bist_passed);
@@ -1005,6 +1156,7 @@ void gem_flexos_kmain(uint32_t boot_magic) {
     /* Emit deterministic machine-readable boot receipt over COM1 (0x3F8) */
     emit_ai_json("BOOT_RECEIPT:");
     io_puts("GEM> ");
+#endif
 
     for (;;) {
         int ch = com1_try_getc();
@@ -1020,7 +1172,11 @@ void gem_flexos_kmain(uint32_t boot_magic) {
             line_buf[line_len] = '\0';
             handle_command(line_buf);
             line_len = 0u;
+#ifdef GEM_CORE47_PUBLIC
+            io_puts("CORE47> ");
+#else
             io_puts("GEM> ");
+#endif
         } else if (ch == '\b' || ch == 127) {
             if (line_len > 0u) {
                 line_len--;

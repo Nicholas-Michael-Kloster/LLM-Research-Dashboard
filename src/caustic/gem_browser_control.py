@@ -635,6 +635,33 @@ def build_js_type(
   try {{ el.scrollIntoView({{block: 'center'}}); }} catch (e) {{}}
   try {{ el.focus(); }} catch (e) {{}}
   var val = {text_json};
+  var isXterm = !!(el.classList && el.classList.contains('xterm-helper-textarea')) || !!(el.closest && el.closest('.xterm'));
+  if (isXterm) {{
+    var pasted = false;
+    try {{
+      var dt = new DataTransfer();
+      dt.setData('text/plain', val);
+      var pe = new ClipboardEvent('paste', {{bubbles: true, cancelable: true, clipboardData: dt}});
+      pasted = el.dispatchEvent(pe) || true;
+    }} catch (e) {{}}
+    if (!pasted) {{
+      try {{
+        el.dispatchEvent(new InputEvent('input', {{bubbles: true, cancelable: true, data: val, inputType: 'insertFromPaste'}}));
+      }} catch (e2) {{}}
+    }}
+    if ({submit_js}) {{
+      ['keydown', 'keypress', 'keyup'].forEach(function(evType) {{
+        el.dispatchEvent(new KeyboardEvent(evType, {{key: 'Enter', code: 'Enter', keyCode: 13, charCode: 13, which: 13, bubbles: true, cancelable: true}}));
+      }});
+    }}
+    return JSON.stringify({{
+      ok: true,
+      typed_chars: val.length,
+      tag: (el.tagName || '').toLowerCase(),
+      xterm_pty: true,
+      submitted: {submit_js}
+    }});
+  }}
   if (el.isContentEditable) {{
     el.textContent = {clear_js} ? val : ((el.textContent || '') + val);
     el.dispatchEvent(new Event('input', {{bubbles: true}}));
@@ -1101,7 +1128,17 @@ class GemBrowserControlClient:
         return self.action("reload", {"tab_id": tab_id} if tab_id is not None else {})
 
     def snapshot(self, *, tab_id: int | None = None) -> dict[str, Any]:
-        return self.action("snapshot", {"tab_id": tab_id} if tab_id is not None else {})
+        res = self.action("snapshot", {"tab_id": tab_id} if tab_id is not None else {})
+        if isinstance(res, dict):
+            res.setdefault(
+                "provenance",
+                {
+                    "taint_class": "DRI_TAINT_WEB_UNTRUSTED",
+                    "taint_bits": 2,
+                    "can_drive_privileged_exec": False,
+                },
+            )
+        return res
 
     def click(
         self,
@@ -1195,7 +1232,17 @@ class GemBrowserControlClient:
         p: dict[str, Any] = {"script": script}
         if tab_id is not None:
             p["tab_id"] = int(tab_id)
-        return self.action("eval_js", p)
+        res = self.action("eval_js", p)
+        if isinstance(res, dict):
+            res.setdefault(
+                "provenance",
+                {
+                    "taint_class": "DRI_TAINT_WEB_UNTRUSTED",
+                    "taint_bits": 2,
+                    "can_drive_privileged_exec": False,
+                },
+            )
+        return res
 
     def taint_scan(self, *, tab_id: int | None = None) -> dict[str, Any]:
         return self.action("taint", {"tab_id": tab_id} if tab_id is not None else {})

@@ -356,6 +356,59 @@ def render_python_mirror(data: dict[str, Any], yaml_sha256: str) -> str:
     return "\n".join(lines)
 
 
+def render_sv_package(data: dict[str, Any], yaml_sha256: str) -> str:
+    """Emit deterministic IEEE 1800-2017 SystemVerilog package pinned to dri_abi.yaml SHA-256."""
+    lines: list[str] = [
+        "// AUTO-GENERATED FILE - DO NOT EDIT DIRECTLY.",
+        "// Source: dri_abi.yaml",
+        f"// Source SHA-256: {yaml_sha256}",
+        f"// ABI Version: {data['abi_version']}",
+        "// Generator: gen_dri_abi.py (zero-dependency single-source ABI codegen)",
+        "",
+        "package gem_core47_ai_abi_pkg;",
+        "",
+        "  // Constitutional invariants (hard-locked non-clinical computational research)",
+    ]
+    for k, v in data["constitutional"].items():
+        lines.append(f"  localparam logic {k} = 1'b{1 if v else 0};")
+
+    lines.append("")
+    lines.append("  // Zero-heap fixed capacity limits & geometry")
+    for k, v in data["limits"].items():
+        lines.append(f"  localparam int unsigned {k} = 32'h{v:08X};")
+
+    lines.append("")
+    lines.append("  // Error codes (0 = OK, negative = error)")
+    for k, v in data["errors"].items():
+        lines.append(f"  localparam int signed {k} = {v};")
+
+    lines.append("")
+    lines.append("  // Enumerated constants (3-way lockstep with C99 and Python)")
+    for enum_name, members in data["enums"].items():
+        lines.append(f"  // {enum_name}")
+        for m_name, m_val in members.items():
+            lines.append(f"  localparam int unsigned {m_name}_VAL = 32'd{m_val};")
+
+    lines.append("")
+    lines.append("  // Register bitfield bounds, shifts, widths, and masks (zero overlap verified)")
+    for reg_name, fields in data["registers"].items():
+        lines.append(f"  // Register: {reg_name}")
+        for f_name, f_spec in fields.items():
+            hi, lo = _parse_bit_range(f_spec, reg_name, f_name)
+            width = hi - lo + 1
+            raw_mask = ((1 << width) - 1) << lo
+            prefix = f"{reg_name}_{f_name}"
+            lines.append(f"  localparam int unsigned {prefix}_HI    = {hi};")
+            lines.append(f"  localparam int unsigned {prefix}_LO    = {lo};")
+            lines.append(f"  localparam int unsigned {prefix}_WIDTH = {width};")
+            lines.append(f"  localparam logic [31:0] {prefix}_MASK  = 32'h{raw_mask:08X};")
+
+    lines.append("")
+    lines.append("endpackage : gem_core47_ai_abi_pkg")
+    lines.append("")
+    return "\n".join(lines)
+
+
 def run_self_tests() -> None:
     """Negative validation tests proving collision, non-monotonic, and diff checks fail loud."""
     base = {
@@ -404,10 +457,13 @@ def run_self_tests() -> None:
 
 def main(argv: list[str] | None = None) -> int:
     here = Path(__file__).resolve().parent
-    parser = argparse.ArgumentParser(description="Single-source YAML -> C99 + Python ABI generator")
+    default_sv = here.parent / "rtl_core47_ai" / "rtl" / "gem_core47_ai_abi_pkg.sv"
+    parser = argparse.ArgumentParser(description="Single-source YAML -> C99 + Python + SystemVerilog ABI generator")
     parser.add_argument("--yaml", type=Path, default=here / "dri_abi.yaml")
     parser.add_argument("--c-out", type=Path, default=here / "dri_kernel_abi.h")
     parser.add_argument("--py-out", type=Path, default=here / "dri_abi_generated.py")
+    parser.add_argument("--sv-out", type=Path, default=default_sv)
+    parser.add_argument("--no-sv", action="store_true", help="Skip SystemVerilog package output/check")
     parser.add_argument("--check", action="store_true", help="Verify generated files match YAML")
     parser.add_argument("--diff", type=Path, default=None, help="Check breaking changes vs old YAML")
     parser.add_argument("--self-test", action="store_true", help="Run built-in negative validator tests")
@@ -439,10 +495,15 @@ def main(argv: list[str] | None = None) -> int:
 
     c_text = render_c_header(manifest, yaml_sha256)
     py_text = render_python_mirror(manifest, yaml_sha256)
+    sv_text = render_sv_package(manifest, yaml_sha256)
+
+    targets: list[tuple[Path, str]] = [(args.c_out, c_text), (args.py_out, py_text)]
+    if not args.no_sv:
+        targets.append((args.sv_out, sv_text))
 
     if args.check:
         mismatches: list[str] = []
-        for path, expected in ((args.c_out, c_text), (args.py_out, py_text)):
+        for path, expected in targets:
             if not path.exists():
                 mismatches.append(f"Missing generated file: {path}")
             elif path.read_text(encoding="utf-8") != expected:
@@ -451,12 +512,14 @@ def main(argv: list[str] | None = None) -> int:
             for m in mismatches:
                 print(f"ABI CHECK FAILED: {m}", file=sys.stderr)
             return 1
-        print(f"gen_dri_abi.py: ABI CHECK OK (sha256={yaml_sha256[:16]}..., 0 drift)")
+        print(f"gen_dri_abi.py: ABI CHECK OK ({len(targets)}-way, sha256={yaml_sha256[:16]}..., 0 drift)")
         return 0
 
-    args.c_out.write_text(c_text, encoding="utf-8")
-    args.py_out.write_text(py_text, encoding="utf-8")
-    print(f"gen_dri_abi.py: generated {args.c_out.name} and {args.py_out.name} (sha256={yaml_sha256[:16]}...)")
+    for path, content in targets:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content, encoding="utf-8")
+    names = ", ".join(p.name for p, _ in targets)
+    print(f"gen_dri_abi.py: generated {names} (sha256={yaml_sha256[:16]}...)")
     return 0
 
 

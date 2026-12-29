@@ -1,0 +1,122 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 660" width="1160" height="660">
+  <rect x="0" y="0" width="1160" height="660" fill="#FFFFFF"/>
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#111111"/>
+    </marker>
+  </defs>
+
+  <text x="580" y="34" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-size="20" font-weight="bold" fill="#111111">Nuclide Research ||| GEM Core-47 AI: Synchronous Verification Wrapper P' = P -&gt; B</text>
+  <text x="580" y="55" text-anchor="middle" font-family="monospace" font-size="12" fill="#111111">ABI v2.0.0 | 10,000 RTL Lockstep Vectors (0 Mismatches) | ECP5: 3,491 LUT4 | 130nm CMOS2: 47,525 Gates (1,413 FF)</text>
+
+  <!-- Outer dashed verification wrapper P' -->
+  <rect x="215" y="78" width="730" height="475" fill="none" stroke="#111111" stroke-width="1.2" stroke-dasharray="7,5"/>
+  <text x="230" y="98" font-family="Georgia, serif" font-size="14" font-style="italic" fill="#111111">P' (Bounded Loop-Free Synchronous Kernel + Past-Time Safety Observers)</text>
+
+  <!-- Left external ingress -->
+  <rect x="24" y="135" width="155" height="90" fill="#FFFFFF" stroke="#111111" stroke-width="1.1"/>
+  <text x="101" y="160" text-anchor="middle" font-family="Georgia, serif" font-size="13" font-weight="bold" fill="#111111">Star-Edge Ingress</text>
+  <text x="101" y="179" text-anchor="middle" font-family="monospace" font-size="10.5" fill="#111111">16 Ports (USB/PCIe/</text>
+  <text x="101" y="195" text-anchor="middle" font-family="monospace" font-size="10.5" fill="#111111">Pixel7/WASM/Net)</text>
+  <text x="101" y="211" text-anchor="middle" font-family="monospace" font-size="10.5" fill="#111111">Taint[1:0] + VPIN</text>
+
+  <!-- Ingress -> CAM/L0 -->
+  <line x1="179" y1="180" x2="245" y2="180" stroke="#111111" stroke-width="1.1" marker-end="url(#arr)"/>
+  <text x="212" y="171" text-anchor="middle" font-family="monospace" font-size="10" fill="#111111">TOK?</text>
+
+  <!-- Block 1: CAM + L0ID + Serial Sort -->
+  <rect x="245" y="125" width="205" height="110" fill="#FFFFFF" stroke="#111111" stroke-width="1.1"/>
+  <text x="347" y="148" text-anchor="middle" font-family="Georgia, serif" font-size="13" font-weight="bold" fill="#111111">L0ID + PQ/LSH CAM</text>
+  <text x="347" y="167" text-anchor="middle" font-family="monospace" font-size="10.5" fill="#111111">gem_c47_cam_l0.sv</text>
+  <text x="347" y="185" text-anchor="middle" font-family="monospace" font-size="10" fill="#111111">1-Cycle Associative Match</text>
+  <text x="347" y="201" text-anchor="middle" font-family="monospace" font-size="10" fill="#111111">22-LUT Daisy Serial Sort</text>
+  <text x="347" y="217" text-anchor="middle" font-family="monospace" font-size="10" fill="#111111">15-bit Sparse Cluster</text>
+
+  <!-- CAM -> Epistemic -->
+  <line x1="450" y1="180" x2="505" y2="180" stroke="#111111" stroke-width="1.1" marker-end="url(#arr)"/>
+  <text x="477" y="171" text-anchor="middle" font-family="monospace" font-size="10" fill="#111111">R3!</text>
+
+  <!-- Block 2: Xgemc47-AI Epistemic Unit -->
+  <rect x="505" y="125" width="205" height="110" fill="#FFFFFF" stroke="#111111" stroke-width="1.1"/>
+  <text x="607" y="148" text-anchor="middle" font-family="Georgia, serif" font-size="13" font-weight="bold" fill="#111111">Xgemc47-AI Epistemic</text>
+  <text x="607" y="167" text-anchor="middle" font-family="monospace" font-size="10.5" fill="#111111">gem_c47_epistemic_unit.sv</text>
+  <text x="607" y="185" text-anchor="middle" font-family="monospace" font-size="10" fill="#111111">Q15 A_tau(p) &amp; Phi_4(p)</text>
+  <text x="607" y="201" text-anchor="middle" font-family="monospace" font-size="10" fill="#111111">Capped-Tsallis p*(x)</text>
+  <text x="607" y="217" text-anchor="middle" font-family="monospace" font-size="10" fill="#111111">CFGLUT Scan Thresholds</text>
+
+  <!-- Epistemic -> Star Hub -->
+  <line x1="710" y1="180" x2="755" y2="180" stroke="#111111" stroke-width="1.1" marker-end="url(#arr)"/>
+  <text x="732" y="171" text-anchor="middle" font-family="monospace" font-size="10" fill="#111111">PR/LP</text>
+
+  <!-- Block 3: Fractal Star Hub -->
+  <rect x="755" y="125" width="170" height="110" fill="#FFFFFF" stroke="#111111" stroke-width="1.1"/>
+  <text x="840" y="148" text-anchor="middle" font-family="Georgia, serif" font-size="13" font-weight="bold" fill="#111111">HCCStar Hub</text>
+  <text x="840" y="167" text-anchor="middle" font-family="monospace" font-size="10.5" fill="#111111">gem_c47_star_hub.sv</text>
+  <text x="840" y="185" text-anchor="middle" font-family="monospace" font-size="10" fill="#111111">sPR(0x5) &gt; sLP(0x6)</text>
+  <text x="840" y="201" text-anchor="middle" font-family="monospace" font-size="10" fill="#111111">Fixed 4-Tap K3 Pipe</text>
+  <text x="840" y="217" text-anchor="middle" font-family="monospace" font-size="10" fill="#111111">Commit-On-Valid-CRC</text>
+
+  <!-- pre(state) synchronous delay block -->
+  <rect x="780" y="270" width="120" height="44" fill="#FFFFFF" stroke="#111111" stroke-width="1.1"/>
+  <text x="840" y="296" text-anchor="middle" font-family="monospace" font-size="12" font-weight="bold" fill="#111111">pre(mode)</text>
+  <line x1="840" y1="235" x2="840" y2="270" stroke="#111111" stroke-width="1.1" marker-end="url(#arr)"/>
+  <line x1="780" y1="292" x2="735" y2="292" stroke="#111111" stroke-width="1.1"/>
+  <line x1="735" y1="292" x2="735" y2="205" stroke="#111111" stroke-width="1.1"/>
+  <line x1="735" y1="205" x2="755" y2="205" stroke="#111111" stroke-width="1.1" marker-end="url(#arr)"/>
+  <text x="728" y="260" text-anchor="end" font-family="monospace" font-size="9.5" fill="#111111">EPOCH_BARRIER!</text>
+
+  <!-- Lower Safety Observer Plane B -->
+  <rect x="245" y="365" width="320" height="150" fill="#FFFFFF" stroke="#111111" stroke-width="1.1"/>
+  <text x="405" y="388" text-anchor="middle" font-family="Georgia, serif" font-size="13" font-weight="bold" fill="#111111">Observer B1: Taint, RWEDMask &amp; DMA MMU</text>
+  <text x="405" y="407" text-anchor="middle" font-family="monospace" font-size="10.5" fill="#111111">gem_c47_taint_cap_mmu.sv</text>
+  <text x="405" y="427" text-anchor="middle" font-family="monospace" font-size="10" fill="#111111">never(taint[1] &amp;&amp; req_priv)</text>
+  <text x="405" y="445" text-anchor="middle" font-family="monospace" font-size="10" fill="#111111">cap_next = curr_cap &amp; keep_cap (monotone)</text>
+  <text x="405" y="463" text-anchor="middle" font-family="monospace" font-size="10" fill="#111111">Two-Key Destructive Interlock (A55A/5AA5)</text>
+  <text x="405" y="481" text-anchor="middle" font-family="monospace" font-size="10" fill="#111111">IOMMU/PMP Bounds: lo &lt;= addr+len &lt;= hi</text>
+  <text x="405" y="499" text-anchor="middle" font-family="monospace" font-size="10" fill="#111111">Draughts 32-Sq KV (Kings / Men / SC-Quar)</text>
+
+  <rect x="605" y="365" width="320" height="150" fill="#FFFFFF" stroke="#111111" stroke-width="1.1"/>
+  <text x="765" y="388" text-anchor="middle" font-family="Georgia, serif" font-size="13" font-weight="bold" fill="#111111">Observer B2: eFUSE FFTV, 3-Lane TMR &amp; BCM</text>
+  <text x="765" y="407" text-anchor="middle" font-family="monospace" font-size="10.5" fill="#111111">gem_c47_fftv_tmr_interlock.sv</text>
+  <text x="765" y="427" text-anchor="middle" font-family="monospace" font-size="10" fill="#111111">EFUSE_FFTV_LOCK = 1'b1 (SW cannot disable)</text>
+  <text x="765" y="445" text-anchor="middle" font-family="monospace" font-size="10" fill="#111111">3x keep=&quot;true&quot; Lanes -&gt; Maj(A,B,C) + Scrub</text>
+  <text x="765" y="463" text-anchor="middle" font-family="monospace" font-size="10" fill="#111111">64-Slot BCM Freeze-On-Abort Flight Ring</text>
+  <text x="765" y="481" text-anchor="middle" font-family="monospace" font-size="10" fill="#111111">RODBUSYOUT Preserves Trace &amp; Event IDs</text>
+  <text x="765" y="499" text-anchor="middle" font-family="monospace" font-size="10" fill="#111111">Zero Carrier/eSIM Write Lock = 1'b1</text>
+
+  <!-- Vertical links from P into B1/B2 -->
+  <line x1="347" y1="235" x2="347" y2="365" stroke="#111111" stroke-width="1.1" marker-end="url(#arr)"/>
+  <text x="340" y="305" text-anchor="end" font-family="monospace" font-size="10" fill="#111111">DMA/CAP?</text>
+  <line x1="607" y1="235" x2="607" y2="365" stroke="#111111" stroke-width="1.1" marker-end="url(#arr)"/>
+  <text x="600" y="305" text-anchor="end" font-family="monospace" font-size="10" fill="#111111">TICK/LOOP?</text>
+  <line x1="565" y1="440" x2="605" y2="440" stroke="#111111" stroke-width="1.1" marker-end="url(#arr)"/>
+  <text x="585" y="431" text-anchor="middle" font-family="monospace" font-size="9.5" fill="#111111">FAULT!</text>
+
+  <!-- Right External Output: Dual Glass & Multi-Arch Parity -->
+  <rect x="980" y="135" width="156" height="150" fill="#FFFFFF" stroke="#111111" stroke-width="1.1"/>
+  <text x="1058" y="160" text-anchor="middle" font-family="Georgia, serif" font-size="13" font-weight="bold" fill="#111111">Verified Actuation</text>
+  <text x="1058" y="182" text-anchor="middle" font-family="monospace" font-size="10" fill="#111111">R3_FAST / L1_DELIB</text>
+  <text x="1058" y="200" text-anchor="middle" font-family="monospace" font-size="10" fill="#111111">ABSTAIN / FFTV</text>
+  <text x="1058" y="222" text-anchor="middle" font-family="monospace" font-size="10" fill="#111111">Semantic Bus:</text>
+  <text x="1058" y="238" text-anchor="middle" font-family="monospace" font-size="10" fill="#111111">star://portN/...</text>
+  <text x="1058" y="260" text-anchor="middle" font-family="monospace" font-size="10" fill="#111111">CRC32C: 0x66064228</text>
+
+  <line x1="925" y1="180" x2="980" y2="180" stroke="#111111" stroke-width="1.1" marker-end="url(#arr)"/>
+  <text x="952" y="171" text-anchor="middle" font-family="monospace" font-size="10" fill="#111111">OUT!</text>
+
+  <!-- Right Lower Box: 5-Target Lockstep Verification -->
+  <rect x="980" y="365" width="156" height="150" fill="#FFFFFF" stroke="#111111" stroke-width="1.1"/>
+  <text x="1058" y="388" text-anchor="middle" font-family="Georgia, serif" font-size="13" font-weight="bold" fill="#111111">5-Target Parity</text>
+  <text x="1058" y="410" text-anchor="middle" font-family="monospace" font-size="10" fill="#111111">x86    : 59,108 B</text>
+  <text x="1058" y="428" text-anchor="middle" font-family="monospace" font-size="10" fill="#111111">ARM64  : 44,116 B</text>
+  <text x="1058" y="446" text-anchor="middle" font-family="monospace" font-size="10" fill="#111111">RV64GC : 31,008 B</text>
+  <text x="1058" y="464" text-anchor="middle" font-family="monospace" font-size="10" fill="#111111">WASM32 : 39,307 B</text>
+  <text x="1058" y="482" text-anchor="middle" font-family="monospace" font-size="10" fill="#111111">Pixel7 : 13/13 OK</text>
+  <text x="1058" y="500" text-anchor="middle" font-family="monospace" font-size="10" fill="#111111">RTL SV : 0 / 10k</text>
+  <line x1="925" y1="440" x2="980" y2="440" stroke="#111111" stroke-width="1.1" marker-end="url(#arr)"/>
+
+  <!-- Footer -->
+  <line x1="24" y1="585" x2="1136" y2="585" stroke="#111111" stroke-width="0.9"/>
+  <text x="580" y="608" text-anchor="middle" font-family="Georgia, serif" font-size="9.5" fill="#111111">Constitutional Invariants: advisory_only=True | clinical_action_authorized=False | cure_claim=False | wet_lab_validation_required=True | sentience_claimed=False | zoe_clone_claimed=False | l5_agi_qualified=False</text>
+  <text x="580" y="632" text-anchor="middle" font-family="monospace" font-size="11" fill="#111111">Zero-Heap Freestanding C99 + Synthesized SystemVerilog RTL | Test #1 Host (9/9) | Test #2 Pixel 7 Tensor G2 (13/13) | Test #3 Everything Matrix (6/6)</text>
+</svg>

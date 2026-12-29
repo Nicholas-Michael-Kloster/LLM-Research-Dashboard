@@ -17,6 +17,7 @@
  */
 
 #include "dri_access_btree.h"
+#include "dri_ai_intuitive.h"
 #include "dri_cb80_bcd.h"
 #include "dri_ccpm20_xios.h"
 #include "dri_ccpm31_xios.h"
@@ -62,12 +63,13 @@ static dri_am_store_t           g_btree;
 static dri_cb80_str_pool_t      g_cb80_pool;
 static dri_sid_ctx_t            g_sid;
 static dri_comms_ctx_t          g_comms;
+static dri_ai_ctx_t             g_ai;
 static dri_spsc_ring_t          g_spsc;
 static gem_mpm_bist_t           g_mpm_bist;
 
 static uint32_t g_current_el = 1u;
 static uint32_t g_bist_passed = 0u;
-static uint32_t g_bist_total = 12u;
+static uint32_t g_bist_total = 13u;
 static uint32_t g_bist_mask = 0u;
 static uint32_t g_flexnet_srv_conn = 0u;
 static uint32_t g_flexnet_cli_conn = 0u;
@@ -310,10 +312,14 @@ static void run_all_12_arm64_bist(void) {
             dri_net_dg_receive(&g_flexnet, g_flexnet_srv_conn, rx_wire, sizeof(rx_wire), &rlen, 0u) == DRI_OK &&
             dri_comms_band14_unpack(&g_comms, rx_wire, rlen, &frame) == DRI_OK &&
             memcmp(frame.payload, msg, frame.payload_len) == 0) {
-            (void)dri_comms_record_turn(&g_comms, DRI_COMMS_ROLE_SYSTEM, "ARM64_BIST_12_OF_12", arm64_cntvct());
+            (void)dri_comms_record_turn(&g_comms, DRI_COMMS_ROLE_SYSTEM, "ARM64_BIST_13_OF_13", arm64_cntvct());
             mask |= (1u << 11);
             passed++;
         }
+    }
+    if (dri_ai_run_bist(&g_ai) == DRI_OK) {
+        mask |= (1u << 12);
+        passed++;
     }
 
     g_bist_mask = mask;
@@ -346,6 +352,15 @@ static void emit_arm64_json(const char *tag) {
     uart_puts(hex_comms);
     uart_puts("\",\"flexnet_ctl\":\"");
     uart_puts(hex_net);
+    {
+        char hex_ai[16], hex_star[16];
+        fmt_u32_hex(dri_ai_intuition_ctl_reg(&g_ai), hex_ai);
+        fmt_u32_hex(dri_ai_star_edge_ctl_reg(&g_ai), hex_star);
+        uart_puts("\",\"ai_intuition_ctl\":\"");
+        uart_puts(hex_ai);
+        uart_puts("\",\"star_edge_ctl\":\"");
+        uart_puts(hex_star);
+    }
     uart_puts("\",\"advisory_only\":true,\"clinical_action_authorized\":false,\"cure_claim\":false,\"wet_lab_validation_required\":true,\"sentience_claimed\":false,\"zoe_clone_claimed\":false,\"l5_agi_qualified\":false}\n");
 }
 

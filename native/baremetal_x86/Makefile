@@ -14,7 +14,7 @@ KERNEL_SECTORS ?= 256
 CFLAGS := -m32 -ffreestanding -nostdlib -fno-pie -fno-stack-protector \
           -ffunction-sections -fdata-sections \
           -mno-sse -mno-mmx -mno-avx -O2 -std=c99 -Wall -Wextra -Werror \
-          -Iinclude -I$(C99_DIR)
+          -Iinclude -I$(C99_DIR) $(EXTRA_CFLAGS)
 
 LDFLAGS := -m elf_i386 -T linker.ld --gc-sections -nostdlib --no-warn-rwx-segments
 
@@ -30,7 +30,8 @@ DRI_SRCS := \
 	$(C99_DIR)/dri_access_btree.c \
 	$(C99_DIR)/dri_cb80_bcd.c \
 	$(C99_DIR)/dri_sid_debug.c \
-	$(C99_DIR)/dri_comms_v2.c
+	$(C99_DIR)/dri_comms_v2.c \
+	$(C99_DIR)/dri_ai_intuitive.c
 
 LOCAL_SRCS := freestanding_rt.c mpm_bridge.c kmain.c
 
@@ -66,7 +67,7 @@ $(BUILD_DIR)/gem_flexos_flat.bin: $(BUILD_DIR)/gem_flexos.elf
 	$(OBJCOPY) -O binary $< $@
 
 $(BUILD_DIR)/boot_stage1.bin: boot_stage1.S $(BUILD_DIR)/gem_flexos_flat.bin
-	$(CC) -m32 -ffreestanding -DKERNEL_SECTORS=$(KERNEL_SECTORS) -c boot_stage1.S -o $(BUILD_DIR)/boot_stage1.o
+	$(CC) -m32 -ffreestanding -DKERNEL_SECTORS=$(KERNEL_SECTORS) $(EXTRA_CFLAGS) -c boot_stage1.S -o $(BUILD_DIR)/boot_stage1.o
 	$(LD) -m elf_i386 -Ttext 0x7C00 --oformat binary $(BUILD_DIR)/boot_stage1.o -o $@
 
 $(BUILD_DIR)/gem_flexos_bios.img: $(BUILD_DIR)/boot_stage1.bin $(BUILD_DIR)/gem_flexos_flat.bin

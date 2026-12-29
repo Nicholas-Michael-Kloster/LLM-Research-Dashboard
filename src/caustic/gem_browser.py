@@ -83,6 +83,7 @@ GEM_HOME_URI = "gem://home"
 GEM_SESSION_URI = "gem://session"
 GEM_OS_URI = "gem://os"
 GEM_MERKLE_URI = "gem://merkle"
+GEM_OREILLY_URI = "gem://oreilly"
 _INTERNAL_BASE = "http://gem.local/"
 
 _DOM_TAINT_PATTERNS: tuple[tuple[str, str, str], ...] = (
@@ -811,6 +812,7 @@ def build_gem_home_html(
       <a href="http://gem.local/session">gem://session</a>
       <a href="http://gem.local/os">gem://os</a>
       <a href="http://gem.local/merkle">gem://merkle</a>
+      <a href="http://gem.local/oreilly">gem://oreilly</a>
     </div>
   </details>
 </div>
@@ -972,6 +974,8 @@ def open_gem_browser(
     control_token_path: Path | None = None,
     control_live_path: Path | None = None,
     bookmarks_path: Path | None = None,
+    window_title: str | None = None,
+    app_id: str | None = None,
 ) -> Any:
     """Create and display the Machine-Native Tri-Plane GEM Browser (Blue | Black | Pink)."""
     import gi
@@ -1006,7 +1010,7 @@ def open_gem_browser(
     # Independent top-level window (never transient_for parent, so GNOME Wayland
     # allows full Alt-Tab, tiling, maximize, and minimize alongside GEM)
     _ = parent
-    win_title = "Browser" if persistent_profile else "Browser (0-Cookie)"
+    win_title = window_title or ("Browser" if persistent_profile else "Browser (0-Cookie)")
     if application is not None:
         win = Gtk.ApplicationWindow(application=application)
         win.set_title(win_title)
@@ -1017,9 +1021,14 @@ def open_gem_browser(
     win.get_style_context().add_class("gem-browser-win")
     try:
         from .browser_icon import BROWSER_APP_ID, render_gem_browser_icon_pixbuf
+        from .gem_oreilly import OREILLY_APP_ID, render_gem_oreilly_icon_pixbuf
 
-        win.set_icon_list([render_gem_browser_icon_pixbuf(sz) for sz in (24, 32, 48, 64, 128)])
-        win.set_icon_name(BROWSER_APP_ID)
+        if app_id == OREILLY_APP_ID:
+            win.set_icon_list([render_gem_oreilly_icon_pixbuf(sz) for sz in (24, 32, 48, 64, 128)])
+            win.set_icon_name(OREILLY_APP_ID)
+        else:
+            win.set_icon_list([render_gem_browser_icon_pixbuf(sz) for sz in (24, 32, 48, 64, 128)])
+            win.set_icon_name(BROWSER_APP_ID)
     except Exception:
         pass
 
@@ -2087,6 +2096,15 @@ def open_gem_browser(
             wv.load_html(build_gem_merkle_html(m_store), _INTERNAL_BASE)
             status_lbl.set_text(f"Viewing SHA-384 Merkle Web History ({m_store.root})")
             _sync_chrome()
+        elif uri == GEM_OREILLY_URI:
+            from .gem_oreilly import build_gem_oreilly_html
+
+            tab["display_url"] = GEM_OREILLY_URI
+            tab["title"] = "GEM O'Reilly Dojo"
+            tab["lbl"].set_text("O'Reilly Dojo")
+            wv.load_html(build_gem_oreilly_html(session.session_id), _INTERNAL_BASE)
+            status_lbl.set_text("GEM O'Reilly Dojo | Books, Live Sandboxes, and Practice Exam Arena")
+            _sync_chrome()
 
     def _start_gateway_and_open(wv: Any, tab: dict[str, Any]) -> None:
         port = 8790
@@ -2184,7 +2202,7 @@ def open_gem_browser(
         if target == GEM_HOME_URI:
             _load_home(wv, tab)
             return
-        if target in (GEM_SESSION_URI, GEM_OS_URI, GEM_MERKLE_URI):
+        if target in (GEM_SESSION_URI, GEM_OS_URI, GEM_MERKLE_URI, GEM_OREILLY_URI):
             _load_virtual_page(wv, tab, target)
             return
         if target == "gem://start-gateway":
@@ -2620,6 +2638,10 @@ def open_gem_browser(
                 if parsed.path == "/merkle":
                     decision.ignore()
                     GLib.idle_add(_load_virtual_page, wv, tab, GEM_MERKLE_URI)
+                    return True
+                if parsed.path == "/oreilly":
+                    decision.ignore()
+                    GLib.idle_add(_load_virtual_page, wv, tab, GEM_OREILLY_URI)
                     return True
                 if parsed.path == "/start-gateway":
                     decision.ignore()
@@ -3063,6 +3085,7 @@ def open_gem_browser(
 
     for lbl, target_url in (
         ("Browser Home (gem://home)", GEM_HOME_URI),
+        ("GEM O'Reilly Dojo (gem://oreilly)", GEM_OREILLY_URI),
         ("Live $GEM_SESSION Ledger (gem://session)", GEM_SESSION_URI),
         ("GEM Local OS Hub (gem://os)", GEM_OS_URI),
         ("SHA-384 Merkle Web Cache (gem://merkle)", GEM_MERKLE_URI),
@@ -5329,8 +5352,11 @@ def launch_standalone_browser_app(
     agent_handoff: bool = True,
     enable_control_server: bool = True,
     control_port: int = 0,
+    app_id: str | None = None,
+    app_name: str = "Browser",
+    window_title: str | None = None,
 ) -> int:
-    """Run GEM Web Engine as a dedicated GTK Application (`com.nuclide.gem.browser`) so GNOME Wayland shows its dock icon."""
+    """Run GEM Web Engine as a dedicated GTK Application so GNOME Wayland shows its dock icon."""
     import signal
 
     import gi
@@ -5341,12 +5367,13 @@ def launch_standalone_browser_app(
 
     from .browser_icon import BROWSER_APP_ID
 
+    resolved_app_id = app_id or BROWSER_APP_ID
     signal.signal(signal.SIGINT, signal.SIG_DFL)
-    GLib.set_prgname(BROWSER_APP_ID)
-    Gdk.set_program_class(BROWSER_APP_ID)
-    GLib.set_application_name("Browser")
+    GLib.set_prgname(resolved_app_id)
+    Gdk.set_program_class(resolved_app_id)
+    GLib.set_application_name(app_name)
 
-    app = Gtk.Application(application_id=BROWSER_APP_ID, flags=Gio.ApplicationFlags.NON_UNIQUE)
+    app = Gtk.Application(application_id=resolved_app_id, flags=Gio.ApplicationFlags.NON_UNIQUE)
     holder: dict[str, Any] = {"win": None}
 
     def _on_activate(_app: Any) -> None:
@@ -5361,6 +5388,8 @@ def launch_standalone_browser_app(
             agent_handoff=agent_handoff,
             enable_control_server=enable_control_server,
             control_port=control_port,
+            window_title=window_title,
+            app_id=resolved_app_id,
         )
         holder["win"] = win
 

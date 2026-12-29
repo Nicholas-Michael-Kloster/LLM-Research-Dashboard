@@ -27,6 +27,7 @@
  */
 
 #include "dri_access_btree.h"
+#include "dri_ai_intuitive.h"
 #include "dri_cb80_bcd.h"
 #include "dri_ccpm20_xios.h"
 #include "dri_ccpm31_xios.h"
@@ -73,6 +74,7 @@ static dri_am_store_t           g_btree;
 static dri_cb80_str_pool_t      g_cb80_pool;
 static dri_sid_ctx_t            g_sid;
 static dri_comms_ctx_t          g_comms;
+static dri_ai_ctx_t             g_ai;
 static dri_spsc_ring_t          g_spsc;
 static gem_mpm_bist_t           g_mpm_bist;
 
@@ -506,6 +508,43 @@ uint32_t core47_bist_mask(void) {
     return g_bist_mask;
 }
 
+WASM_EXPORT("core47_ai_bist")
+int32_t core47_ai_bist(void) {
+    return dri_ai_run_bist(&g_ai);
+}
+
+WASM_EXPORT("core47_ai_lockstep_crc")
+uint32_t core47_ai_lockstep_crc(void) {
+    uint32_t crc = 0x47C47A1u;
+    uint32_t seed = 0x20261229u;
+    uint32_t i;
+    for (i = 0u; i < 256u; ++i) {
+        int16_t q[4];
+        dri_ai_intuition_out_t aout;
+        uint8_t buf[12];
+        int k;
+        for (k = 0; k < 4; ++k) {
+            seed = seed * 1664525u + 1013904223u;
+            q[k] = (int16_t)(seed & 0x7FFFu);
+        }
+        (void)dri_ai_capped_tsallis_q15(q, 4u, 3932u, 16384u, 8192u, 23593u, &aout);
+        buf[0] = (uint8_t)(aout.a_tau & 0xFFu);
+        buf[1] = aout.route_verdict;
+        buf[2] = aout.tail_leak_zero;
+        buf[3] = aout.wide_cluster_veto;
+        buf[4] = (uint8_t)(aout.phi4_q15 & 0xFFu);
+        buf[5] = (uint8_t)(aout.phi4_q15 >> 8);
+        buf[6] = (uint8_t)(aout.k_band_q15 & 0xFFu);
+        buf[7] = (uint8_t)(aout.k_band_q15 >> 8);
+        buf[8] = (uint8_t)(aout.probs_q15[0] & 0xFFu);
+        buf[9] = (uint8_t)(aout.probs_q15[0] >> 8);
+        buf[10] = (uint8_t)(aout.sister_fork_mask & 0xFFu);
+        buf[11] = (uint8_t)(aout.sister_fork_mask >> 8);
+        crc = dri_crc32c_hw(crc, buf, sizeof(buf));
+    }
+    return crc;
+}
+
 WASM_EXPORT("core47_bench_100k")
 uint32_t core47_bench_100k(void) {
     const uint16_t p_sharp[4] = {29490u, 1638u, 1000u, 639u};
@@ -760,6 +799,26 @@ uint32_t core47_exec_cmd(uint32_t len) {
         } else {
             sink_puts(&out, "BAND14: ERR\n");
         }
+    } else if (starts_with(cmd, "INTUIT ")) {
+        dri_ai_intuition_out_t aout;
+        const int16_t q_sh[4] = {30000, 1000, 500, 0};
+        const int16_t q_sp[4] = {20000, 19800, 19600, 1000};
+        uint16_t tmax = (strcmp(cmd + 7, "SHARP") == 0) ? 32768u : 13107u;
+        const int16_t *qv = (strcmp(cmd + 7, "SHARP") == 0) ? q_sh : q_sp;
+        (void)dri_ai_capped_tsallis_q15(qv, 4u, 3932u, tmax, 6144u, 23593u, &aout);
+        sink_puts(&out, "INTUIT: A_tau="); sink_put_u32(&out, aout.a_tau);
+        sink_puts(&out, " Phi4="); sink_put_u32(&out, aout.phi4_q15);
+        sink_puts(&out, " tail0="); sink_put_u32(&out, aout.tail_leak_zero);
+        sink_puts(&out, " route="); sink_puts(&out, dri_ai_route_name(aout.route_verdict));
+        sink_puts(&out, "\n");
+    } else if (starts_with(cmd, "TAINT ")) {
+        dri_ai_tagged_token_t tok;
+        tok.token_id = 47u; tok.l0_id = 1u; tok.cap_mask = 0x3Fu;
+        tok.taint_class = (strcmp(cmd + 6, "ATTACK") == 0) ? DRI_TAINT_WEB_UNTRUSTED_VAL : DRI_TAINT_SYS_TRUSTED_VAL;
+        int32_t rc = dri_ai_taint_gate_exec(&g_ai, &tok, DRI_AI_CAP_EXEC, 0u, 0u);
+        sink_puts(&out, "TAINT: rc="); sink_put_i32(&out, rc);
+        sink_puts(&out, " bcm_frozen="); sink_put_u32(&out, g_ai.forensic.frozen);
+        sink_puts(&out, "\n");
     } else {
         sink_puts(&out, "UNKNOWN CMD (type HELP)\n");
     }

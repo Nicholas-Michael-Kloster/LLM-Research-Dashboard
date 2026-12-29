@@ -31,7 +31,8 @@ DRI_SRCS := \
 	$(C99_DIR)/dri_access_btree.c \
 	$(C99_DIR)/dri_cb80_bcd.c \
 	$(C99_DIR)/dri_sid_debug.c \
-	$(C99_DIR)/dri_comms_v2.c
+	$(C99_DIR)/dri_comms_v2.c \
+	$(C99_DIR)/dri_ai_intuitive.c
 
 BM_OBJS := \
 	$(BUILD_DIR)/entry_arm64.o \
