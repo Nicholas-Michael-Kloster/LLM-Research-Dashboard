@@ -3438,6 +3438,7 @@ def build_parser() -> argparse.ArgumentParser:
         choices=[
             "status", "fleet", "enroll", "linux-apps", "launch-app", "dials",
             "wayland-kit", "nested", "watchdog", "ebpf-lease", "notify", "windows",
+            "kvm-trust-core", "bar0-ring",
             "vdi", "ptp", "rtl-lint", "search", "heartbeat",
         ],
         default="status",
@@ -4946,7 +4947,12 @@ def cmd_unify(args: argparse.Namespace) -> int:
         send_desktop_notification,
         verify_ebpf_lsm_policy_lease,
     )
-    from .gem_silicon_bridge import probe_silicon_and_kvm_bridge, verify_core47_rtl_lint
+    from .gem_silicon_bridge import (
+        probe_silicon_and_kvm_bridge,
+        run_phase5a_kvm_trust_core_proof,
+        verify_bar0_shared_ring_roundtrip,
+        verify_core47_rtl_lint,
+    )
     from .gem_unified_spine import CHAN_GEM_SHELL, GemUnifiedSpine, OP_HEARTBEAT
     from .gem_vdi_metafile import export_gem_metafile_png, export_gem_metafile_svg, parse_ptp_manifest
 
@@ -4997,6 +5003,15 @@ def cmd_unify(args: argparse.Namespace) -> int:
         out = send_desktop_notification("Nuclide Research ||| GEM OS", msg)
     elif action == "windows":
         out = list_open_toplevel_windows()
+    elif action == "bar0-ring":
+        out = verify_bar0_shared_ring_roundtrip(bar0_path=str(getattr(args, "out", "") or "") or None)
+    elif action == "kvm-trust-core":
+        out = run_phase5a_kvm_trust_core_proof(
+            boot_smoke=not bool(getattr(args, "dry_run", False)),
+            timeout_s=float(getattr(args, "smoke_seconds", 0.0) or 3.0),
+            spine=spine,
+            emit_to_session=True,
+        )
     elif action == "vdi":
         src = str(getattr(args, "target", "") or "").strip()
         if not src:

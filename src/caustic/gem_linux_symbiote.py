@@ -568,19 +568,30 @@ def launch_nested_gem_session(
     resolution: str = "1440x900",
     dry_run: bool = False,
     smoke_seconds: float = 0.0,
+    launch_gem: bool = True,
+    display_num: int = 97,
 ) -> dict[str, Any]:
     """Launch a zero-risk nested GEM OS window inside Ubuntu (labwc preferred, Xephyr fallback)."""
     kdir = Path(kit_dir) if kit_dir is not None else (Path.home() / ".local" / "share" / "gem-wayland-kit")
     kit = generate_wayland_session_kit(kdir)
     labwc_bin = shutil.which("labwc")
     xephyr_bin = shutil.which("Xephyr")
+    disp_str = f":{int(display_num)}"
+    x_sock = Path(f"/tmp/.X11-unix/X{int(display_num)}")
+    gem_bin = Path("/home/cowboy/bin/gem-dashboard")
 
     if labwc_bin:
         backend = "labwc"
         cmd = [labwc_bin, "-C", str(kdir / "labwc")]
     elif xephyr_bin:
         backend = "Xephyr"
-        cmd = [xephyr_bin, ":97", "-screen", str(resolution), "-title", "Nuclide Research ||| GEM OS Nested Session", "-ac"]
+        cmd = [
+            xephyr_bin,
+            disp_str,
+            "-screen", str(resolution),
+            "-title", "Nuclide Research ||| GEM OS Nested Session",
+            "-ac",
+        ]
     else:
         return {
             "ok": False,
@@ -595,7 +606,9 @@ def launch_nested_gem_session(
             "ok": True,
             "dry_run": True,
             "backend": backend,
+            "display": disp_str if backend == "Xephyr" else "wayland-nested",
             "cmd": cmd,
+            "launch_gem": bool(launch_gem and gem_bin.is_file()),
             "kit_dir": str(kdir),
             "kit_sha384": kit["sha384"][:24],
             "ubuntu_fallback_preserved": True,
@@ -605,7 +618,14 @@ def launch_nested_gem_session(
 
     if smoke_seconds > 0.0:
         proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-        time.sleep(min(5.0, max(0.4, float(smoke_seconds))))
+        deadline = time.monotonic() + min(5.0, max(0.5, float(smoke_seconds)))
+        x_sock_ready = False
+        while time.monotonic() < deadline:
+            if backend == "Xephyr" and x_sock.exists():
+                x_sock_ready = True
+            if proc.poll() is not None:
+                break
+            time.sleep(0.1)
         alive = proc.poll() is None
         rc = None if alive else proc.returncode
         if alive:
@@ -615,9 +635,11 @@ def launch_nested_gem_session(
             except subprocess.TimeoutExpired:
                 proc.kill()
         return {
-            "ok": alive,
+            "ok": alive and (x_sock_ready if backend == "Xephyr" else True),
             "smoke_test": True,
             "backend": backend,
+            "display": disp_str if backend == "Xephyr" else "wayland-nested",
+            "x_socket_ready": x_sock_ready,
             "cmd": cmd,
             "alive_during_smoke": alive,
             "exit_rc": rc,
@@ -632,10 +654,31 @@ def launch_nested_gem_session(
         stderr=subprocess.DEVNULL,
         start_new_session=True,
     )
+    gem_pid = None
+    if backend == "Xephyr" and launch_gem and gem_bin.is_file():
+        wait_end = time.monotonic() + 2.5
+        while time.monotonic() < wait_end and not x_sock.exists() and proc.poll() is None:
+            time.sleep(0.1)
+        if x_sock.exists() and proc.poll() is None:
+            child_env = dict(os.environ)
+            child_env["DISPLAY"] = disp_str
+            child_env.pop("WAYLAND_DISPLAY", None)
+            child_env["GDK_BACKEND"] = "x11"
+            gem_proc = subprocess.Popen(
+                [str(gem_bin)],
+                env=child_env,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                start_new_session=True,
+            )
+            gem_pid = gem_proc.pid
     return {
         "ok": True,
         "backend": backend,
+        "display": disp_str if backend == "Xephyr" else "wayland-nested",
         "pid": proc.pid,
+        "gem_pid": gem_pid,
         "cmd": cmd,
         "kit_dir": str(kdir),
         "ubuntu_fallback_preserved": True,
