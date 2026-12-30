@@ -135,3 +135,49 @@ def test_pillar1_flipped_gem_inside_presentation_team_gtk3_shell(tmp_path: Path)
     shell._open_live_ptp_in_studio()
     assert shell._active_slide == "vdi_studio"
     assert shell.embedded_studio._source_mode == "ptp"
+
+
+def test_rome_os_embedded_inside_presentation_team_and_vdi_slide(tmp_path: Path) -> None:
+    """Verify Rome OS lives natively inside Presentation Team Slide 07 with lazy mount and ROMEOS.PTS bridge."""
+    from caustic.gem_pt2_live_bridge import build_rome_os_pt2_slide, project_rome_os_slide_to_pt2
+
+    shell = GemInsidePresentationTeamShell(pt2_root=tmp_path)
+    # Zero WebView created at Presentation Team startup (lazy O(0)-boot invariant)
+    assert shell._rome_mounted_once is False
+    assert shell.rome_os_view._webview is None
+
+    # Open Rome OS inside Slide 07 in pure-GTK 4-OS Deck mode (hermetic under headless Xvfb)
+    snap = shell.open_rome_os("sunburst", show_live=False)
+    assert shell._active_slide == "rome_os"
+    assert shell._rome_mounted_once is True
+    assert snap["active_workspace"] == "sunburst"
+    assert snap["loopback_only"] is True
+
+    # Project live/offline Rome OS snapshot -> authentic 1990 ROMEOS.PTS + load straight into Slide 05 Studio
+    mock_rome = {
+        "contract": "rome-os-pt2-snapshot/v1.0",
+        "base_url": "http://127.0.0.1:8774",
+        "rome_online": True,
+        "active_workspace": "sunburst",
+        "session_id": "gem_in_pt",
+        "loopback_only": True,
+        "os_builds_ready": 4,
+        "os_builds_total": 4,
+        "gem_files": 4200,
+        "cern_records": 9800,
+        "sha384": "a" * 96,
+    }
+    fname, blob, _stats = build_rome_os_pt2_slide(mock_rome)
+    assert fname == "ROMEOS.PTS"
+    dec = decode_gem_metafile(blob)
+    assert dec["eof_marker"] is True and dec["truncated"] is False
+    surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 640, 426)
+    rinfo = render_vdi_metafile_full(cairo.Context(surf), blob, 640, 426)
+    assert rinfo["primitives_drawn"] >= 8
+
+    rec = shell.project_rome_os_slide(pt2_root=tmp_path, open_in_studio=True, rome_snapshot=mock_rome)
+    assert rec["ok"] is True and rec["ptp_verified"] is True
+    assert Path(rec["pts_path"]).is_file() and Path(rec["ptp_path"]).is_file()
+    assert shell._active_slide == "vdi_studio"
+    assert shell.embedded_studio._source_mode == "ptp"
+

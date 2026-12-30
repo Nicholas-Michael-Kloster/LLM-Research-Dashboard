@@ -63,9 +63,16 @@ from .gem_balma_vdi_opt import (
 )
 from .gem_pt2_live_bridge import (
     build_gem_observer_acc,
+    classify_event_slices,
+    collect_rome_os_snapshot,
+    extract_event_correct,
+    extract_event_gate,
+    extract_event_metric,
     format_balma_form_alert,
+    project_rome_os_slide_to_pt2,
 )
 from .gem_pt_studio import PT_STUDIO_CSS
+from .gem_rome_os_view import GemRomeOsView, ROME_OS_CSS
 from .merge_workspace import MERGE_CSS, MergeDropWorkspace, attach_treeview_merge_drag_source
 
 AGENT_GEM_PT_CSS: str = """
@@ -175,7 +182,7 @@ def _ensure_agpt_css() -> None:
         screen = Gdk.Screen.get_default()
         if screen is not None:
             prov = Gtk.CssProvider()
-            full_css = "\n".join([BURP_CSS, MERGE_CSS, PT_STUDIO_CSS, AGENT_GEM_PT_CSS])
+            full_css = "\n".join([BURP_CSS, MERGE_CSS, PT_STUDIO_CSS, ROME_OS_CSS, AGENT_GEM_PT_CSS])
             prov.load_from_data(full_css.encode("utf-8"))
             Gtk.StyleContext.add_provider_for_screen(screen, prov, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
             _AGPT_CSS_LOADED = True
@@ -341,6 +348,12 @@ class AgentGemPtShell:
         self._syncing_ui: bool = False
         self._rpc_server: AgentPtRpcServer | None = None
         self._tour_timer_id: int | None = None
+        self._rome_synced_key: tuple[str, str, str] | None = None
+        self._active_trace_slice: str = "all"
+        self._trace_table_sig: tuple[Any, ...] | None = None
+        self._trace_slice_btns: dict[str, Gtk.Button] = {}
+        self._trace_limit: int = 400
+        self._events_by_seq: dict[int, dict[str, Any]] = {}
 
         self._build_ui()
         self.refresh_ui()
@@ -447,7 +460,7 @@ class AgentGemPtShell:
         strip = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         strip.get_style_context().add_class("gem-agpt-rail")
 
-        shdr = Gtk.Label(label="AGENT VISUALS (01-09)", xalign=0)
+        shdr = Gtk.Label(label="AGENT VISUALS (01-10)", xalign=0)
         shdr.get_style_context().add_class("gem-pts-sec")
         strip.pack_start(shdr, False, False, 2)
 
@@ -489,6 +502,7 @@ class AgentGemPtShell:
         self.slide_stack.add_named(self._build_slide_idea_vault(), "idea_vault")
         self.slide_stack.add_named(self._build_slide_pt2_bridge(), "pt2_bridge")
         self.slide_stack.add_named(self._build_slide_lab_bench(), "lab_bench")
+        self.slide_stack.add_named(self._build_slide_rome_os(), "rome_os")
 
         body.pack_start(self.slide_stack, True, True, 0)
 
@@ -585,7 +599,7 @@ class AgentGemPtShell:
         self.tape_tv = Gtk.TextView()
         self.tape_tv.set_editable(False)
         self.tape_tv.set_monospace(True)
-        self.tape_tv.set_wrap_mode(Gtk.WrapMode.CHAR)
+        self.tape_tv.set_wrap_mode(Gtk.WrapMode.WORD_CHAR)
         tape_sw.add(self.tape_tv)
         self.da_drawer.pack_start(tape_sw, True, True, 0)
 
@@ -601,6 +615,86 @@ class AgentGemPtShell:
         self.widget = outer
 
     # ---- Slide Builders ----
+
+    def _build_slide_rome_os(self) -> Gtk.Widget:
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        box.set_hexpand(True)
+        box.set_vexpand(True)
+
+        bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        bar.get_style_context().add_class("gem-agpt-menubar")
+        hdr = Gtk.Label(label="ROME OS COMPARTMENT  ·  LOOPBACK :8774 INSIDE PRESENTATION TEAM", xalign=0)
+        hdr.get_style_context().add_class("gem-agpt-title")
+        bar.pack_start(hdr, True, True, 2)
+
+        bar.pack_end(
+            self._btn(
+                "Add Rome OS -> Storyboard",
+                css="gem-pts-btn-pink",
+                tooltip="Inject live Rome OS status brief into Slide 06 Agent Storyboard",
+                cb=lambda *_: self._inject_rome_storyboard_slide(),
+            ),
+            False,
+            False,
+            0,
+        )
+        bar.pack_end(
+            self._btn(
+                "Project Rome OS -> .PTS",
+                css="gem-pts-btn-active",
+                tooltip="Compile live Rome OS (:8774) + 4-OS Fleet + CERN K:\\ status into 1990 ROMEOS.PTS",
+                cb=lambda *_: self._project_rome_os_pts(),
+            ),
+            False,
+            False,
+            0,
+        )
+        box.pack_start(bar, False, False, 0)
+
+        self.rome_os_view = GemRomeOsView(
+            get_session_id=lambda: self.kernel.session_id,
+            on_status=lambda m: self.status_lbl.set_text(m),
+            enable_webkit=True,
+        )
+        self.rome_os_view.widget.set_hexpand(True)
+        self.rome_os_view.widget.set_vexpand(True)
+        box.pack_start(self.rome_os_view.widget, True, True, 0)
+        return box
+
+    def _project_rome_os_pts(self) -> dict[str, Any]:
+        ws = getattr(self.rome_os_view, "_active_workspace", self.kernel.rome_workspace)
+        rec = project_rome_os_slide_to_pt2(
+            active_workspace=ws,
+            session_id=self.kernel.session_id,
+            pt2_root=self.kernel.pt2_root,
+            kernel=self.kernel.vdi_kernel,
+        )
+        self.kernel.agent_note = (
+            f"Projected Rome OS ({ws}) -> {rec['dos_open_path']} "
+            f"({rec['bytes']} B, SHA-384={rec['sha384'][:12]})."
+        )
+        self.refresh_ui()
+        return rec
+
+    def _inject_rome_storyboard_slide(self) -> dict[str, Any]:
+        ws = getattr(self.rome_os_view, "_active_workspace", self.kernel.rome_workspace)
+        snap = collect_rome_os_snapshot(active_workspace=ws, session_id=self.kernel.session_id, timeout_sec=0.3)
+        return self.execute_verb(
+            "deck_add",
+            {
+                "layout": "brief",
+                "kicker": "ROME OS INSIDE PRESENTATION TEAM  |  LOOPBACK :8774",
+                "title": f"ROME OS COMPARTMENT ({ws.upper()})",
+                "subtitle": f"{snap['base_url']} ({'ONLINE' if snap['rome_online'] else 'STANDBY'}) | 4-OS {snap['os_builds_ready']}/{snap['os_builds_total']} ready",
+                "bullets": [
+                    f"Active Rome OS Workspace: {ws} synced with session {snap['session_id']}.",
+                    "Lazy O(0)-boot WebKit2GTK viewport with strict Sister Mono loopback firewall.",
+                    f"CERN+GEM K:\\CERN_PT2 digest: {snap['gem_files']:,} GEM / {snap['cern_records']:,} CERN records.",
+                    f"Snapshot SHA-384: {snap['sha384'][:24]} (advisory_only=True).",
+                ],
+                "note": f"Added live Rome OS ({ws}) brief to Agent Storyboard.",
+            },
+        )
 
     def _make_vdi_drawing_area(self, slide_id: str) -> Gtk.DrawingArea:
         da = Gtk.DrawingArea()
@@ -634,13 +728,37 @@ class AgentGemPtShell:
 
     def _build_slide_trace_merge(self) -> Gtk.Widget:
         vpaned = Gtk.Paned(orientation=Gtk.Orientation.VERTICAL)
-        vpaned.set_position(250)
+        vpaned.set_position(276)
 
-        # Top: Live Trace Table
+        # Top: Desire-Path Slice Strip + Freeze-Free Bounded Live Trace Table
+        top_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        slice_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        slice_bar.get_style_context().add_class("gem-agpt-menubar")
+        for skey, slbl in (
+            ("all", "All"),
+            ("graded", "Graded"),
+            ("security", "Security"),
+            ("browser", "Browser"),
+            ("proofs", "Proofs"),
+            ("voice", "Voice"),
+            ("pinned", "Pinned"),
+        ):
+            sb = self._btn(
+                slbl,
+                css="gem-pts-btn-active" if skey == "all" else None,
+                cb=lambda _w, k=skey: self._set_trace_slice(k),
+            )
+            self._trace_slice_btns[skey] = sb
+            slice_bar.pack_start(sb, False, False, 0)
+        self.trace_count_lbl = Gtk.Label(label="", xalign=1)
+        self.trace_count_lbl.get_style_context().add_class("gem-agpt-slide-sub")
+        slice_bar.pack_end(self.trace_count_lbl, True, True, 4)
+        top_box.pack_start(slice_bar, False, False, 0)
+
         self.trace_store = Gtk.ListStore(int, str, str, str, str, str, str)
         self.trace_tree = Gtk.TreeView(model=self.trace_store)
         self.trace_tree.set_headers_visible(True)
-        for col_idx, cname in enumerate(["Seq", "Model", "Item", "Outcome", "A_tau", "Phi_4", "Gate"]):
+        for col_idx, cname in enumerate(["Seq", "Model", "Item / Phase", "Outcome", "A_tau", "Phi_4", "Gate"]):
             r = Gtk.CellRendererText()
             col = Gtk.TreeViewColumn(cname, r, text=col_idx)
             col.set_resizable(True)
@@ -650,7 +768,8 @@ class AgentGemPtShell:
         sw = Gtk.ScrolledWindow()
         sw.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
         sw.add(self.trace_tree)
-        vpaned.pack1(sw, True, False)
+        top_box.pack_start(sw, True, True, 0)
+        vpaned.pack1(top_box, True, False)
 
         # Bottom: Unified Summary | 50/50 Draggable Merge Split
         hpaned = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL)
@@ -665,6 +784,17 @@ class AgentGemPtShell:
         hpaned.pack2(self.merge_workspace, True, True)
         vpaned.pack2(hpaned, True, False)
         return vpaned
+
+    def _set_trace_slice(self, slice_key: str) -> None:
+        self._active_trace_slice = str(slice_key or "all")
+        self._trace_table_sig = None
+        for skey, btn in self._trace_slice_btns.items():
+            sc = btn.get_style_context()
+            if skey == self._active_trace_slice:
+                sc.add_class("gem-pts-btn-active")
+            else:
+                sc.remove_class("gem-pts-btn-active")
+        self.refresh_ui()
 
     def _build_slide_vdi_canvas(self, slide_id: str) -> Gtk.Widget:
         return self._make_vdi_drawing_area(slide_id)
@@ -1264,8 +1394,11 @@ class AgentGemPtShell:
 
     def _rebuild_vdi_cache(self) -> None:
         slides = self.kernel.build_all_vdi_slides(include_annotations=False, expand_storyboard=False)
-        for sid, (_fname, vbytes, _st) in zip(SLIDE_IDS, slides):
+        core_ids = [sid for sid in SLIDE_IDS if sid != "rome_os"]
+        for sid, (_fname, vbytes, _st) in zip(core_ids, slides):
             self._vdi_cache[sid] = vbytes
+        if self.kernel.active_slide == "rome_os":
+            self._vdi_cache["rome_os"] = self.kernel.vdi_bytes_for_slide("rome_os")
 
     def refresh_ui(self) -> None:
         """Synchronize all GTK3 views, canvases, AES OBJECT tree, Merge pane, and DA drawer."""
@@ -1298,6 +1431,15 @@ class AgentGemPtShell:
 
             # Active stage slide
             self.slide_stack.set_visible_child_name(k.active_slide)
+            if k.active_slide == "rome_os" and hasattr(self, "rome_os_view"):
+                rkey = (k.rome_workspace, k.rome_view_mode, k.session_id)
+                if self._rome_synced_key != rkey:
+                    self._rome_synced_key = rkey
+                    self.rome_os_view.open_workspace(
+                        k.rome_workspace,
+                        session_id=k.session_id,
+                        show_live=(k.rome_view_mode == "live"),
+                    )
 
             # Desk Accessory Drawer visibility + content
             if k.desk_da_open:
@@ -1336,30 +1478,68 @@ class AgentGemPtShell:
                     ]
                 )
 
-            # Slide 02: Trace Table + Unified Summary + 50/50 Merge
-            self.trace_store.clear()
-            sel_path: Gtk.TreePath | None = None
-            for idx, ev in enumerate(k.events):
-                seq = int(ev.get("seq", idx + 1))
-                self.trace_store.append(
-                    [
-                        seq,
-                        str(ev.get("model", "")),
-                        str(ev.get("item_id", "")),
-                        str(ev.get("outcome", "OK" if ev.get("is_correct") else "ERR")),
-                        f"{ev.get('a_tau', '-')}",
-                        f"{float(ev.get('phi4', 0.0)):.3f}",
-                        str(ev.get("gate_state", "C0_READY")),
-                    ]
-                )
-                if seq == k.selected_seq:
-                    sel_path = Gtk.TreePath.new_from_indices([idx])
-            if sel_path is not None:
-                self.trace_tree.get_selection().select_path(sel_path)
+            # Slide 02: Freeze-Free Bounded Trace Table + Desire-Path Slices + 50/50 Merge
+            slices_map = summ.get("slices") or {}
+            for skey, sbtn in self._trace_slice_btns.items():
+                base_lbl = skey.title()
+                cnt = int(slices_map.get(skey, len(k.events) if skey == "all" else 0))
+                sbtn.set_label(f"{base_lbl} ({cnt})" if (skey == "all" or cnt > 0) else base_lbl)
 
-            sel_ev = self._resolve_event_by_seq(k.selected_seq) or (k.events[0] if k.events else None)
+            first_seq = k.events[0].get("seq") if k.events else None
+            last_seq = k.events[-1].get("seq") if k.events else None
+            t_sig = (k.panel_id, k.session_id, len(k.events), first_seq, last_seq, self._active_trace_slice)
+            if t_sig != self._trace_table_sig:
+                self._trace_table_sig = t_sig
+                self._events_by_seq = {int(e.get("seq", i + 1)): e for i, e in enumerate(k.events)}
+                if self._active_trace_slice == "all":
+                    filtered = k.events
+                else:
+                    filtered = [
+                        e for e in k.events
+                        if self._active_trace_slice in classify_event_slices(e, bookmarked_seqs=k.bookmarked_seqs)
+                    ]
+                window = filtered[-self._trace_limit:] if len(filtered) > self._trace_limit else filtered
+                self.trace_store.clear()
+                sel_path: Gtk.TreePath | None = None
+                for idx, ev in enumerate(window):
+                    seq = int(ev.get("seq", idx + 1))
+                    ic = extract_event_correct(ev)
+                    if ic is True:
+                        out_s = "OK"
+                    elif ic is False:
+                        out_s = "ERR"
+                    else:
+                        out_s = str(ev.get("outcome") or ev.get("action") or ev.get("phase") or "OBS")[:18]
+                    a_t = extract_event_metric(ev, "a_tau")
+                    p4 = extract_event_metric(ev, "phi4", "phi_4")
+                    item_disp = str(ev.get("item_id") or ev.get("phase") or "")[:36]
+                    self.trace_store.append(
+                        [
+                            seq,
+                            str(ev.get("model") or ev.get("source") or "")[:34],
+                            item_disp,
+                            out_s,
+                            f"{int(a_t)}" if (a_t is not None and float(a_t).is_integer()) else (f"{a_t:.2f}" if a_t is not None else "-"),
+                            f"{p4:.3f}" if p4 is not None else "-",
+                            extract_event_gate(ev),
+                        ]
+                    )
+                    if seq == k.selected_seq:
+                        sel_path = Gtk.TreePath.new_from_indices([idx])
+                if sel_path is not None:
+                    self.trace_tree.get_selection().select_path(sel_path)
+                if hasattr(self, "trace_count_lbl"):
+                    if len(filtered) > len(window):
+                        self.trace_count_lbl.set_text(
+                            f"Showing latest {len(window):,} / {len(filtered):,} ({len(k.events):,} total indexed)"
+                        )
+                    else:
+                        self.trace_count_lbl.set_text(f"{len(filtered):,} / {len(k.events):,} events")
+
+            sel_ev = self._events_by_seq.get(int(k.selected_seq)) or (k.events[-1] if k.events else None)
             if sel_ev is not None:
-                peers = [e for e in k.events if sel_ev.get("item_id") and e.get("item_id") == sel_ev.get("item_id")]
+                iid = sel_ev.get("item_id")
+                peers = [e for e in k.events if iid and e.get("item_id") == iid][:16] if iid else []
                 self.summary_inspector.set_event(sel_ev, diff_rows=peers)
 
             # Keep MergeDropWorkspace in lockstep with kernel.merged_seqs
@@ -1460,15 +1640,36 @@ class AgentGemPtShell:
         _hud: Any = None,
         *,
         session_id: str = "antigravity_gem_pt",
+        bookmarked_seqs: Sequence[int] | set[int] | None = None,
     ) -> None:
         """Accept live GEM session telemetry updates without disturbing the storyboard deck."""
         rows = [dict(e) for e in (events or []) if isinstance(e, Mapping)]
         if rows:
             self.kernel.events = rows
             self.kernel.session_id = str(session_id or self.kernel.session_id)
-            if not any(int(e.get("seq", -1)) == self.kernel.selected_seq for e in rows):
-                self.kernel.selected_seq = int(rows[0].get("seq", 1))
+            if bookmarked_seqs is not None:
+                self.kernel.bookmarked_seqs = {int(s) for s in bookmarked_seqs if isinstance(s, int)}
+            self.kernel._summary_cache_sig = None
+            if not any(int(e.get("seq", -1)) == self.kernel.selected_seq for e in rows[-200:]):
+                self.kernel.selected_seq = int(rows[-1].get("seq", 1))
+            self._trace_table_sig = None
             self.refresh_ui()
+
+    def apply_panel_bundle(
+        self,
+        bundle: Mapping[str, Any],
+        *,
+        preserve_user_deck: bool = False,
+        switch_to_default_slide: bool = False,
+    ) -> None:
+        """Bind Antigravity Space to a specific GEM panel's extracted live bundle."""
+        self.kernel.apply_panel_bundle(
+            bundle,
+            preserve_user_deck=preserve_user_deck,
+            switch_to_default_slide=switch_to_default_slide,
+        )
+        self._trace_table_sig = None
+        self.refresh_ui()
 
     def start_rpc_server(self, socket_path: Path | None = None) -> Path:
         if self._rpc_server is None:

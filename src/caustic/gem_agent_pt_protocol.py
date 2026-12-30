@@ -120,6 +120,7 @@ AGENT_SLIDE_SPECS: tuple[tuple[str, str, str], ...] = (
     ("idea_vault", "07  IDEA VAULT & OMR", "Navigable GEM Idea Vault backlog & sealed OMR projections"),
     ("pt2_bridge", "08  1990 PT2 + .ACC", "Compile AGYLIVE.PTP (full deck) & 16-bit AGYOBS.ACC"),
     ("lab_bench", "09  LIVE LAB BENCH", "0-Token Kloster A_tau/Phi_4 Math + Read-Only Repo Radar"),
+    ("rome_os", "10  ROME OS LIVE", "Embedded GEM / Rome OS (:8774), 4-OS Deck & VDI Bridge"),
 )
 
 SLIDE_IDS: tuple[str, ...] = tuple(s[0] for s in AGENT_SLIDE_SPECS)
@@ -152,6 +153,7 @@ ALLOWED_VERBS: frozenset[str] = frozenset(
         "tour",
         "vault_refresh",
         "vault_project",
+        "rome_workspace",
         "mono",
         "xor_overlay",
         "desk_da",
@@ -1098,6 +1100,10 @@ class AgentGemPtKernel:
         vdi_kernel: BalmaVdiOptKernel | None = None,
     ) -> None:
         self.session_id = _clean_ascii(session_id or "antigravity_gem_pt", 48)
+        self.panel_id: str = "live"
+        self.bookmarked_seqs: set[int] = set()
+        self._summary_cache_sig: tuple[Any, ...] | None = None
+        self._summary_cache_val: dict[str, Any] | None = None
         self.pt2_root = Path(pt2_root) if pt2_root is not None else default_pt2_root()
         self.vault_path = Path(vault_path) if vault_path is not None else default_vault_path()
         self.vdi_kernel = vdi_kernel or get_vdi_opt_kernel()
@@ -1115,7 +1121,9 @@ class AgentGemPtKernel:
         self.mono_mode: bool = False
         self.xor_overlay: bool = False
         self.desk_da_open: bool = True
-        self.agent_note: str = "Antigravity GEM+PT v2.0 online. Multi-slide storyboard, Halbwachs diagrams & Kloster bench ready."
+        self.rome_workspace: str = "desktop"
+        self.rome_view_mode: str = "live"
+        self.agent_note: str = "Antigravity GEM+PT v2.0 online. Multi-slide storyboard, Halbwachs diagrams & Rome OS ready."
         self.last_xor_diff: dict[str, Any] | None = None
         self.last_pt2_receipt: dict[str, Any] | None = None
         self.last_acc_meta: dict[str, Any] | None = None
@@ -1163,6 +1171,8 @@ class AgentGemPtKernel:
             "mono_mode": self.mono_mode,
             "xor_overlay": self.xor_overlay,
             "desk_da_open": self.desk_da_open,
+            "rome_workspace": self.rome_workspace,
+            "rome_view_mode": self.rome_view_mode,
             "agent_note": self.agent_note,
             "vault_focus_idx": self.vault_focus_idx,
             "last_kloster_probe": copy.deepcopy(self.last_kloster_probe),
@@ -1190,6 +1200,8 @@ class AgentGemPtKernel:
         self.mono_mode = bool(snap["mono_mode"])
         self.xor_overlay = bool(snap["xor_overlay"])
         self.desk_da_open = bool(snap["desk_da_open"])
+        self.rome_workspace = str(snap.get("rome_workspace", "desktop"))
+        self.rome_view_mode = str(snap.get("rome_view_mode", "live"))
         self.agent_note = str(snap["agent_note"])
         self.vault_focus_idx = int(snap["vault_focus_idx"])
         if "last_kloster_probe" in snap and isinstance(snap["last_kloster_probe"], Mapping):
@@ -1218,7 +1230,68 @@ class AgentGemPtKernel:
         return entry
 
     def summary(self) -> dict[str, Any]:
-        return summarize_live_gem_events(self.events, session_id=self.session_id)
+        last_seq = self.events[-1].get("seq") if self.events else None
+        first_seq = self.events[0].get("seq") if self.events else None
+        sig = (self.session_id, self.panel_id, len(self.events), first_seq, last_seq, len(self.bookmarked_seqs))
+        if self._summary_cache_sig == sig and self._summary_cache_val is not None:
+            return self._summary_cache_val
+        val = summarize_live_gem_events(
+            self.events,
+            session_id=self.session_id,
+            bookmarked_seqs=self.bookmarked_seqs,
+        )
+        self._summary_cache_sig = sig
+        self._summary_cache_val = val
+        return val
+
+    def apply_panel_bundle(
+        self,
+        bundle: Mapping[str, Any],
+        *,
+        preserve_user_deck: bool = False,
+        switch_to_default_slide: bool = False,
+    ) -> dict[str, Any]:
+        """Bind this kernel to a specific GEM panel's extracted live data bundle."""
+        pid = str(bundle.get("panel_id") or "live").strip().lower()
+        self.panel_id = pid
+        self.session_id = _clean_ascii(bundle.get("session_id") or self.session_id, 48)
+        rows = [dict(e) for e in (bundle.get("events") or ()) if isinstance(e, Mapping)]
+        self.events = rows
+        self.bookmarked_seqs = {int(s) for s in (bundle.get("bookmarked_seqs") or ()) if isinstance(s, int)}
+        if isinstance(bundle.get("summary"), Mapping):
+            last_seq = self.events[-1].get("seq") if self.events else None
+            first_seq = self.events[0].get("seq") if self.events else None
+            self._summary_cache_sig = (
+                self.session_id,
+                self.panel_id,
+                len(self.events),
+                first_seq,
+                last_seq,
+                len(self.bookmarked_seqs),
+            )
+            self._summary_cache_val = dict(bundle["summary"])
+        else:
+            self._summary_cache_sig = None
+            self._summary_cache_val = None
+
+        if rows and not any(int(e.get("seq", -1)) == self.selected_seq for e in rows[-200:]):
+            self.selected_seq = int(rows[-1].get("seq", 1))
+        sb = [dict(s) for s in (bundle.get("storyboard_slides") or ()) if isinstance(s, Mapping)]
+        if sb and not preserve_user_deck:
+            self.deck = sb
+            self.deck_index = 0
+        if switch_to_default_slide:
+            dslide = str(bundle.get("default_slide") or "")
+            if dslide in SLIDE_IDS:
+                self.active_slide = dslide
+                self.focus_key = f"slide:{dslide}"
+        lbl = str(bundle.get("label") or pid)
+        n_ev = int(self.summary().get("n_events", len(rows)))
+        self.agent_note = _clean_ascii(
+            f"{lbl} PT: {n_ev:,} events ({self.session_id})",
+            180,
+        )
+        return self.summary()
 
     def merge_synthesis(self) -> dict[str, Any]:
         ev_map = {int(e.get("seq", -1)): e for e in self.events}
@@ -1324,8 +1397,19 @@ class AgentGemPtKernel:
     build_all_eight_vdi_slides = build_all_vdi_slides
 
     def vdi_bytes_for_slide(self, slide_id: str) -> bytes:
+        if slide_id == "rome_os":
+            from .gem_pt2_live_bridge import build_rome_os_pt2_slide, collect_rome_os_snapshot
+
+            snap = collect_rome_os_snapshot(
+                active_workspace=self.rome_workspace,
+                session_id=self.session_id,
+                timeout_sec=0.25,
+            )
+            _fname, blob, _st = build_rome_os_pt2_slide(snap, kernel=self.vdi_kernel)
+            return blob
         slides = self.build_all_vdi_slides(include_annotations=False, expand_storyboard=False)
-        idx_map = {sid: i for i, sid in enumerate(SLIDE_IDS)}
+        core_ids = [sid for sid in SLIDE_IDS if sid != "rome_os"]
+        idx_map = {sid: i for i, sid in enumerate(core_ids)}
         idx = idx_map.get(slide_id, 0)
         return slides[idx][1]
 
@@ -1425,6 +1509,8 @@ class AgentGemPtKernel:
             "mono_mode": self.mono_mode,
             "xor_overlay": self.xor_overlay,
             "desk_da_open": self.desk_da_open,
+            "rome_workspace": self.rome_workspace,
+            "rome_view_mode": self.rome_view_mode,
             "agent_note": self.agent_note,
             "annotation_counts": {k: len(v) for k, v in self.annotations.items() if v},
             "custom_slide": copy.deepcopy(self.custom_slide),
@@ -1504,6 +1590,29 @@ class AgentGemPtKernel:
                 self.agent_note = _clean_ascii(p.get("note"), 180)
             step = self._record_step("goto", {"slide": sid}, f"Navigated to slide {sid}")
             return {"ok": True, "verb": "goto", "step": step, "state": self.snapshot_state_dict()}
+
+        if v == "rome_workspace":
+            from .gem_rome_os_view import normalize_rome_workspace
+
+            ws = normalize_rome_workspace(str(p.get("workspace", "desktop")))
+            mode = str(p.get("mode") or self.rome_view_mode or "live").strip().lower()
+            if mode not in ("live", "deck"):
+                mode = "live"
+            self._push_undo()
+            self.active_slide = "rome_os"
+            self.rome_workspace = ws
+            self.rome_view_mode = mode
+            self.focus_key = "slide:rome_os"
+            if p.get("note"):
+                self.agent_note = _clean_ascii(p.get("note"), 180)
+            else:
+                self.agent_note = f"Rome OS Live -> workspace '{ws}' ({mode}) inside Presentation Team."
+            step = self._record_step(
+                "rome_workspace",
+                {"workspace": ws, "mode": mode},
+                f"Switched embedded Rome OS -> {ws} ({mode})",
+            )
+            return {"ok": True, "verb": "rome_workspace", "workspace": ws, "mode": mode, "step": step, "state": self.snapshot_state_dict()}
 
         if v == "focus":
             node = self.resolve_node(p.get("target"))

@@ -307,6 +307,20 @@ class TestAgentGemPtProtocol(unittest.TestCase):
             self.assertTrue(snap2["xor_diff"]["has_previous"])
             self.assertGreater(snap2["xor_diff"]["changed_pixels"], 500)
 
+            # Slide 10: Embedded Rome OS navigation, workspace switch, pre(state) undo & VDI snapshot
+            self.assertIsNone(shell.rome_os_view._webview)
+            r_rome = shell.execute_verb("rome_workspace", {"workspace": "sunburst", "mode": "deck"})
+            self.assertTrue(r_rome["ok"])
+            self.assertEqual(shell.kernel.active_slide, "rome_os")
+            self.assertEqual(shell.kernel.rome_workspace, "sunburst")
+            self.assertEqual(shell.rome_os_view._active_workspace, "sunburst")
+            snap_rome = shell.execute_verb("snapshot", {"out_path": str(root / "s_rome.png")})
+            self.assertTrue(snap_rome["ok"])
+            self.assertTrue((root / "s_rome.png").is_file())
+            r_undo = shell.execute_verb("undo", {})
+            self.assertTrue(r_undo["ok"])
+            self.assertEqual(shell.kernel.active_slide, "lab_bench")
+
     def test_hygiene_zero_em_dashes_and_no_hardcoded_home(self) -> None:
         base = Path(__file__).resolve().parent.parent / "src" / "caustic"
         for name in ("gem_agent_pt_lab.py", "gem_agent_pt_protocol.py", "gem_agent_pt_shell.py", "gem_agent_pt_cli.py"):

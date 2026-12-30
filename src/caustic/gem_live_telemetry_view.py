@@ -285,6 +285,28 @@ class GemLiveMonitorView:
         self._tri_lbl.set_selectable(True)
         grid.attach(self._tri_lbl, 0, 3, 2, 1)
 
+        self._sym_lbl = Gtk.Label(label="Symbiotic Linux & 4-OS Spine: sampling...", xalign=0)
+        self._sym_lbl.set_selectable(True)
+        grid.attach(self._sym_lbl, 0, 4, 2, 1)
+
+        ctrl_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        self._last_vol_pct: int = 50
+        for lbl, cb in (
+            ("Vol -5%", lambda *_: self._adjust_vol(-5)),
+            ("Vol +5%", lambda *_: self._adjust_vol(+5)),
+            ("Mute Audio", lambda *_: self._toggle_mute("sink")),
+            ("Mute Mic", lambda *_: self._toggle_mute("mic")),
+            ("Notify Host", lambda *_: self._send_host_notify()),
+            ("Run 10K RTL Sim", lambda *_: self._run_rtl_sim_async()),
+        ):
+            b = Gtk.Button(label=lbl)
+            b.set_relief(Gtk.ReliefStyle.NONE)
+            b.set_can_focus(False)
+            b.get_style_context().add_class("burp-chip-flat-toggle")
+            b.connect("clicked", cb)
+            ctrl_bar.pack_start(b, False, False, 0)
+        grid.attach(ctrl_bar, 0, 5, 2, 1)
+
         box.pack_start(grid, False, False, 4)
 
         sc = Gtk.ScrolledWindow()
@@ -319,6 +341,65 @@ class GemLiveMonitorView:
         self.refresh(force=False)
         return True
 
+    def _adjust_vol(self, delta: int) -> None:
+        def _w() -> None:
+            try:
+                from .gem_linux_symbiote import set_audio_volume
+
+                nxt = max(0, min(100, int(self._last_vol_pct) + int(delta)))
+                res = set_audio_volume(nxt)
+                if res.get("ok"):
+                    self._last_vol_pct = nxt
+                GLib.idle_add(self.refresh, True)
+            except Exception:
+                pass
+
+        threading.Thread(target=_w, daemon=True, name="gem-vol").start()
+
+    def _toggle_mute(self, target: str) -> None:
+        def _w() -> None:
+            try:
+                from .gem_linux_symbiote import toggle_audio_mute
+
+                toggle_audio_mute(target=target)
+                GLib.idle_add(self.refresh, True)
+            except Exception:
+                pass
+
+        threading.Thread(target=_w, daemon=True, name="gem-mute").start()
+
+    def _send_host_notify(self) -> None:
+        def _w() -> None:
+            try:
+                from .gem_linux_symbiote import send_desktop_notification
+
+                res = send_desktop_notification("Nuclide Research ||| GEM OS", self._sym_lbl.get_text())
+                if self._on_status:
+                    GLib.idle_add(self._on_status, f"Desktop notification emitted via {res.get('backend', 'dbus')}.")
+            except Exception:
+                pass
+
+        threading.Thread(target=_w, daemon=True, name="gem-notify").start()
+
+    def _run_rtl_sim_async(self) -> None:
+        if self._on_status:
+            self._on_status("Running 10,000-vector Core-47 C99 <-> SystemVerilog RTL lockstep simulation...")
+
+        def _w() -> None:
+            try:
+                from .gem_silicon_bridge import run_core47_rtl_sim
+
+                res = run_core47_rtl_sim()
+                msg = res.get("summary_line") or f"RTL sim ok={res.get('ok')}"
+                if self._on_status:
+                    GLib.idle_add(self._on_status, msg)
+                GLib.idle_add(self._tri_lbl.set_text, f"Core-47 RTL: {msg}")
+            except Exception as exc:
+                if self._on_status:
+                    GLib.idle_add(self._on_status, f"RTL sim failed: {exc}")
+
+        threading.Thread(target=_w, daemon=True, name="gem-rtl-sim").start()
+
     def _on_popout(self, *_args) -> None:
         if MONITOR_SCRIPT.exists():
             subprocess.Popen(
@@ -340,6 +421,31 @@ class GemLiveMonitorView:
 
         def _worker() -> None:
             data, nxt = _sample_host_metrics(prev)
+            try:
+                from .gem_fleet_control import probe_four_os_fleet
+                from .gem_linux_symbiote import sample_linux_hardware_dials
+                from .gem_unified_spine import GemUnifiedSpine
+
+                dials = sample_linux_hardware_dials()
+                fleet = probe_four_os_fleet(probe_network=False)
+                sp = GemUnifiedSpine()
+                regs = sp.ring.bar0_registers()
+                vol = dials["audio"].get("volume_pct")
+                if isinstance(vol, (int, float)):
+                    self._last_vol_pct = int(round(vol))
+                vol_s = f"{vol:.0f}%" if isinstance(vol, (int, float)) else "n/a"
+                if dials["audio"].get("sink_muted"):
+                    vol_s += " (muted)"
+                links = [c["name"] for c in dials["network"].get("active_connections", []) if c.get("type") != "loopback"]
+                net_s = ", ".join(links[:2]) or "offline"
+                bt_s = "ON" if dials["bluetooth"].get("powered") else "OFF"
+                lsm_s = "BPF+Landlock" if (dials["kernel_security"].get("bpf_lsm_active") and dials["kernel_security"].get("landlock_active")) else ",".join(dials["kernel_security"].get("lsm", []))
+                data["sym_line"] = (
+                    f"Audio: {vol_s}  |  Net: {net_s}  |  BT: {bt_s}  |  LSM: {lsm_s}  |  "
+                    f"4-OS Fleet: {fleet['targets_ready']}/{fleet['targets_total']}  |  Ring: {regs['backend']} ({regs['lease_state']})"
+                )
+            except Exception:
+                data["sym_line"] = "Symbiotic Linux & 4-OS Spine: standby"
             GLib.idle_add(self._apply_snapshot, data, nxt)
 
         threading.Thread(target=_worker, daemon=True, name="gem-live-mon").start()
@@ -362,6 +468,7 @@ class GemLiveMonitorView:
             f"DRI 1990 Floppy Vault: {data.get('verified_disks', 0)}/8 Verified"
         )
         self._tri_lbl.set_text(str(data.get("tri_line", "")))
+        self._sym_lbl.set_text(str(data.get("sym_line", "Symbiotic Linux & 4-OS Spine: standby")))
 
         lines = [
             "GEM-N NATIVE LIVE TELEMETRY & VAULT LEDGER (ZERO WEBKIT OVERHEAD)",
@@ -372,6 +479,7 @@ class GemLiveMonitorView:
             f"Power Supply    : {data.get('bat', 'AC')}",
             f"DRI 8-Disk Vault: {data.get('verified_disks', 0)}/8 disks SHA-256 re-verified",
             f"GEM-V Tri-Stack : {data.get('tri_line', '')}",
+            f"Symbiotic Linux : {data.get('sym_line', '')}",
             "",
             "Tip: Click 'Pop Out Web (:8785)' above if you want the separate browser dashboard.",
         ]
@@ -391,6 +499,9 @@ class GemPresentationTeamView:
         on_open_rome_cern: Optional[Callable[[], None]] = None,
         on_open_studio: Optional[Callable[[str], None]] = None,
         get_live_session_state: Optional[Callable[[], tuple[list[dict[str, Any]], Any, str]]] = None,
+        get_panel_bundle: Optional[Callable[[str], dict[str, Any]]] = None,
+        on_return_to_panel: Optional[Callable[[str], None]] = None,
+        on_popout_panel_pt: Optional[Callable[[str], None]] = None,
     ) -> None:
         self._on_status = on_status
         self._on_open_monitor = on_open_monitor
@@ -398,11 +509,25 @@ class GemPresentationTeamView:
         self._on_open_rome_cern = on_open_rome_cern
         self._on_open_studio = on_open_studio
         self._get_live_session_state = get_live_session_state
+        self._get_panel_bundle = get_panel_bundle
+        self._on_return_to_panel = on_return_to_panel
+        self._on_popout_panel_pt = on_popout_panel_pt
+        self._active_panel_id: str = "live"
+        self._last_bundle: dict[str, Any] | None = None
+        self._last_bundle_sha: str = ""
+        self._syncing_panel_combo: bool = False
+        self._panel_desks_loaded: set[str] = set()
 
+        from .gem_agent_pt_lab import default_desk_path
+        from .gem_agent_pt_shell import AgentGemPtShell
         from .gem_in_pt_shell import GemInsidePresentationTeamShell
+        from .gem_panel_pt import PANEL_PT_SPECS
         from .gem_pt_studio import GemPresentationTeamStudio
 
         self._gem_in_pt = GemInsidePresentationTeamShell(on_status=on_status)
+        self._agent_space = AgentGemPtShell(session_id="presentation_team", on_status=on_status)
+        if default_desk_path().is_file():
+            self._agent_space.execute_verb("load_desk", {})
         self._studio = GemPresentationTeamStudio(
             on_status=on_status,
             on_open_monitor=on_open_monitor,
@@ -424,6 +549,61 @@ class GemPresentationTeamView:
         switcher = Gtk.StackSwitcher()
         switcher.set_stack(self._mode_stack)
         mode_bar.pack_start(switcher, False, False, 0)
+
+        # Per-Panel Presentation Team Switcher & Live Sync Controls (all 32 GEM panels)
+        panel_lbl = Gtk.Label(label="Panel PT:", xalign=0)
+        panel_lbl.get_style_context().add_class("gem-draft-kicker")
+        mode_bar.pack_start(panel_lbl, False, False, 6)
+
+        self._panel_combo = Gtk.ComboBoxText()
+        for sp in PANEL_PT_SPECS:
+            self._panel_combo.append(sp.panel_id, f"{sp.label} ({sp.zone})")
+        self._panel_combo.set_active_id("live")
+        self._panel_combo.set_tooltip_text("Switch Presentation Team to any of GEM's 32 panels (isolated per-panel desks)")
+        self._panel_combo.connect("changed", self._on_panel_combo_changed)
+        mode_bar.pack_start(self._panel_combo, False, False, 0)
+
+        self._panel_badge_lbl = Gtk.Label(label="", xalign=0)
+        self._panel_badge_lbl.get_style_context().add_class("gem-pts-sec")
+        mode_bar.pack_start(self._panel_badge_lbl, False, False, 4)
+
+        btn_sync_live = Gtk.Button(label="Sync Panel Data")
+        btn_sync_live.set_relief(Gtk.ReliefStyle.NONE)
+        btn_sync_live.set_can_focus(False)
+        btn_sync_live.get_style_context().add_class("burp-chip-flat-toggle")
+        btn_sync_live.set_tooltip_text("Pull live telemetry from the selected GEM panel and update all Presentation Team views")
+        btn_sync_live.connect("clicked", lambda *_: self.sync_active_panel(force=True))
+        mode_bar.pack_end(btn_sync_live, False, False, 0)
+
+        btn_export_panel_pt2 = Gtk.Button(label="Export Panel .PTP")
+        btn_export_panel_pt2.set_relief(Gtk.ReliefStyle.NONE)
+        btn_export_panel_pt2.set_can_focus(False)
+        btn_export_panel_pt2.get_style_context().add_class("burp-chip-flat-toggle")
+        btn_export_panel_pt2.set_tooltip_text("Compile this panel's Presentation Team to isolated desk + 1990 C:\\PT\\PANELS\\<PANEL>.PTP")
+        btn_export_panel_pt2.connect("clicked", lambda *_: self.export_active_panel_pt2())
+        mode_bar.pack_end(btn_export_panel_pt2, False, False, 0)
+
+        if self._on_popout_panel_pt is not None:
+            btn_pop_pt = Gtk.Button(label="Pop Out PT")
+            btn_pop_pt.set_relief(Gtk.ReliefStyle.NONE)
+            btn_pop_pt.set_can_focus(False)
+            btn_pop_pt.get_style_context().add_class("burp-chip-flat-toggle")
+            btn_pop_pt.set_tooltip_text("Open this panel's Presentation Team in an independent window")
+            btn_pop_pt.connect("clicked", lambda *_: self._on_popout_panel_pt(self._active_panel_id))
+            mode_bar.pack_end(btn_pop_pt, False, False, 0)
+
+        self._btn_return_panel = Gtk.Button(label="\u2190 Back to Panel")
+        self._btn_return_panel.set_relief(Gtk.ReliefStyle.NONE)
+        self._btn_return_panel.set_can_focus(False)
+        self._btn_return_panel.get_style_context().add_class("burp-chip-flat-toggle")
+        self._btn_return_panel.set_no_show_all(True)
+        self._btn_return_panel.set_visible(False)
+        self._btn_return_panel.connect(
+            "clicked",
+            lambda *_: self._on_return_to_panel and self._on_return_to_panel(self._active_panel_id),
+        )
+        mode_bar.pack_end(self._btn_return_panel, False, False, 0)
+
         root.pack_start(mode_bar, False, False, 0)
 
         outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
@@ -505,6 +685,9 @@ class GemPresentationTeamView:
             elif sid == "decks" and self._on_open_decks is not None:
                 sb.connect("clicked", lambda *_: self._on_open_decks())
             suite_bar.pack_start(sb, False, False, 0)
+        btn_vdi_gui = Gtk.Button(label="Live .GEM Vector Viewer")
+        btn_vdi_gui.connect("clicked", self._open_live_vdi_viewer)
+        suite_bar.pack_end(btn_vdi_gui, False, False, 0)
         btn_4k = Gtk.Button(label="Render .GEM -> 4K PNG/PDF")
         btn_4k.connect("clicked", self._export_sample_gem_4k)
         suite_bar.pack_end(btn_4k, False, False, 0)
@@ -548,10 +731,11 @@ class GemPresentationTeamView:
         sc.add(self._tv)
         outer.pack_start(sc, True, True, 0)
 
+        self._mode_stack.add_titled(self._agent_space.widget, "antigravity_space", "Antigravity Space")
         self._mode_stack.add_titled(self._gem_in_pt.widget, "gem_in_pt", "GEM-in-PT Live")
         self._mode_stack.add_titled(self._studio.widget, "studio", "Balma-Fitler VDI Studio")
         self._mode_stack.add_titled(outer, "vault", "1990 Vault & Fleet")
-        self._mode_stack.set_visible_child_name("gem_in_pt")
+        self._mode_stack.set_visible_child_name("antigravity_space")
         root.pack_start(self._mode_stack, True, True, 0)
 
         self._refresh_gen: int = 0
@@ -562,9 +746,179 @@ class GemPresentationTeamView:
         self.widget = root
         self.refresh()
 
-    def set_telemetry(self, events: Any, hud: Any, *, session_id: str = "standby") -> None:
-        self._gem_in_pt.set_telemetry(events, hud, session_id=session_id)
-        self._studio.set_telemetry(events, hud, session_id=session_id)
+    def _on_panel_combo_changed(self, combo: Gtk.ComboBoxText) -> None:
+        if self._syncing_panel_combo:
+            return
+        pid = str(combo.get_active_id() or "live").strip()
+        self.select_panel(pid, switch_to_default_slide=True)
+
+    def _save_outgoing_panel_desk(self) -> None:
+        if self._last_bundle is None:
+            return
+        try:
+            from .gem_panel_pt import save_panel_desk_from_bundle
+
+            k = self._agent_space.kernel
+            save_panel_desk_from_bundle(
+                self._last_bundle,
+                annotations=k.annotations,
+                merged_seqs=k.merged_seqs,
+                active_slide=k.active_slide,
+                agent_note=k.agent_note,
+                also_update_root_desk=(self._active_panel_id == "live"),
+            )
+        except Exception:
+            pass
+
+    def select_panel(self, panel_id: str, *, switch_to_default_slide: bool = False) -> None:
+        """Switch this multiplexed Presentation Team host to any of the 32 GEM panels."""
+        from .gem_panel_pt import PANEL_PT_BY_ID, extract_panel_pt_bundle, normalize_panel_id
+
+        pid = normalize_panel_id(panel_id)
+        if pid != self._active_panel_id:
+            self._save_outgoing_panel_desk()
+            self._active_panel_id = pid
+            self._last_bundle_sha = ""
+        self._syncing_panel_combo = True
+        try:
+            self._panel_combo.set_active_id(pid)
+        finally:
+            self._syncing_panel_combo = False
+
+        bundle: dict[str, Any]
+        hud: Any = None
+        if self._get_panel_bundle is not None:
+            bundle = self._get_panel_bundle(pid)
+            if self._get_live_session_state is not None:
+                try:
+                    _, hud, _ = self._get_live_session_state()
+                except Exception:
+                    hud = None
+        elif self._get_live_session_state is not None:
+            evs, hud, sid = self._get_live_session_state()
+            bundle = extract_panel_pt_bundle(pid, events=evs, live_hud=hud, session_id=sid)
+        else:
+            bundle = extract_panel_pt_bundle(pid, events=[], session_id="standby")
+
+        self.set_panel_bundle(bundle, hud=hud, switch_to_default_slide=switch_to_default_slide)
+        sp = PANEL_PT_BY_ID[pid]
+        if self._on_return_to_panel is not None and pid != "presentation_team":
+            self._btn_return_panel.set_label(f"\u2190 {sp.label}")
+            self._btn_return_panel.set_no_show_all(False)
+            self._btn_return_panel.set_visible(True)
+        else:
+            self._btn_return_panel.set_visible(False)
+
+    def sync_active_panel(self, *, force: bool = True) -> None:
+        if force:
+            self._last_bundle_sha = ""
+        self.select_panel(self._active_panel_id, switch_to_default_slide=False)
+
+    def export_active_panel_pt2(self) -> dict[str, Any] | None:
+        try:
+            from .gem_panel_pt import export_panel_bundle_to_pt2, save_panel_desk_from_bundle
+
+            if self._last_bundle is None:
+                self.sync_active_panel(force=True)
+            if self._last_bundle is None:
+                return None
+            k = self._agent_space.kernel
+            desk_res = save_panel_desk_from_bundle(
+                self._last_bundle,
+                annotations=k.annotations,
+                merged_seqs=k.merged_seqs,
+                active_slide=k.active_slide,
+                agent_note=k.agent_note,
+                also_update_root_desk=(self._active_panel_id == "live"),
+            )
+            pt2_res = export_panel_bundle_to_pt2(
+                self._last_bundle,
+                also_sync_gemlive=(self._active_panel_id == "live"),
+                kernel=k.vdi_kernel,
+            )
+            p_rec = pt2_res["panel_pt2"]
+            if self._on_status:
+                self._on_status(
+                    f"Exported {self._last_bundle['label']} PT -> {p_rec['dos_open_path']} "
+                    f"({p_rec['slide_count']} slides) + desk {Path(desk_res['path']).name}."
+                )
+            return pt2_res
+        except Exception as exc:
+            if self._on_status:
+                self._on_status(f"Panel PT export failed: {exc}")
+            return None
+
+    def set_panel_bundle(
+        self,
+        bundle: dict[str, Any],
+        *,
+        hud: Any = None,
+        switch_to_default_slide: bool = False,
+    ) -> None:
+        """Apply a grounded PanelPtBundle across Antigravity Space, GEM-in-PT Live, and VDI Studio."""
+        from .gem_agent_pt_lab import load_agent_desk_state
+        from .gem_panel_pt import normalize_panel_id, panel_desk_path
+
+        pid = normalize_panel_id(str(bundle.get("panel_id", "live")))
+        self._active_panel_id = pid
+        self._syncing_panel_combo = True
+        try:
+            self._panel_combo.set_active_id(pid)
+        finally:
+            self._syncing_panel_combo = False
+
+        bsha = str(bundle.get("bundle_sha384") or "")
+        if bsha and bsha == self._last_bundle_sha and not switch_to_default_slide:
+            return
+        self._last_bundle = bundle
+        self._last_bundle_sha = bsha
+
+        # Restore panel-isolated annotations & merge state on first visit to this panel
+        dpath = panel_desk_path(pid)
+        if pid not in self._panel_desks_loaded and dpath.is_file():
+            loaded = load_agent_desk_state(dpath)
+            if loaded.get("ok"):
+                pl = loaded.get("payload") or {}
+                if isinstance(pl.get("annotations"), dict):
+                    self._agent_space.kernel.annotations = dict(pl["annotations"])
+                if isinstance(pl.get("merged_seqs"), list):
+                    self._agent_space.kernel.merged_seqs = [int(x) for x in pl["merged_seqs"]]
+            self._panel_desks_loaded.add(pid)
+
+        self._agent_space.apply_panel_bundle(
+            bundle,
+            preserve_user_deck=False,
+            switch_to_default_slide=switch_to_default_slide,
+        )
+        self._gem_in_pt.apply_panel_bundle(bundle, hud=hud)
+        evs = bundle.get("events") or []
+        self._studio.set_telemetry(evs, hud, session_id=str(bundle.get("session_id", pid)))
+
+        summ = bundle.get("summary") or {}
+        n_ev = int(summ.get("n_events", len(evs)))
+        n_mod = len(summ.get("models") or ())
+        self._panel_badge_lbl.set_text(
+            f"[{bundle.get('label', pid)}] {n_ev:,} ev · {n_mod} models · {bundle.get('dos_name', '')}.PTP"
+        )
+
+    def set_telemetry(
+        self,
+        events: Any,
+        hud: Any,
+        *,
+        session_id: str = "standby",
+        bookmarked_seqs: Any = None,
+    ) -> None:
+        from .gem_panel_pt import extract_panel_pt_bundle
+
+        bundle = extract_panel_pt_bundle(
+            self._active_panel_id,
+            events=events or (),
+            live_hud=hud,
+            bookmarked_seqs=bookmarked_seqs,
+            session_id=session_id,
+        )
+        self.set_panel_bundle(bundle, hud=hud, switch_to_default_slide=False)
 
     def set_theme(self, theme: Any) -> None:
         self._studio.set_theme(theme)
@@ -650,6 +1004,17 @@ class GemPresentationTeamView:
         except Exception as exc:
             if self._on_status:
                 self._on_status(f"4K .GEM render failed: {exc}")
+
+    def _open_live_vdi_viewer(self, *_args) -> None:
+        try:
+            from .gem_vdi_viewer_ui import open_vdi_viewer_window
+
+            open_vdi_viewer_window(on_status=self._on_status)
+            if self._on_status:
+                self._on_status("Opened native PyCairo .GEM VDI Vector Viewer.")
+        except Exception as exc:
+            if self._on_status:
+                self._on_status(f"VDI Viewer failed: {exc}")
 
     def _export_live_fleet_deck(self, *_args) -> None:
         try:

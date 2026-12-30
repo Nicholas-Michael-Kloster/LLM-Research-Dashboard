@@ -49,14 +49,22 @@ from .gem_balma_vdi_opt import (
 )
 from .gem_pt2_live_bridge import (
     build_gem_observer_acc,
+    build_rome_os_pt2_slide,
     build_six_gem_pt2_slides,
+    classify_event_slices,
+    collect_rome_os_snapshot,
     default_pt2_root,
+    extract_event_correct,
+    extract_event_gate,
+    extract_event_metric,
     format_balma_form_alert,
     install_gem_observer_acc,
     project_gem_session_to_pt2,
+    project_rome_os_slide_to_pt2,
     summarize_live_gem_events,
 )
 from .gem_pt_studio import GemPresentationTeamStudio, PT_STUDIO_CSS
+from .gem_rome_os_view import GemRomeOsView, ROME_OS_CSS, normalize_rome_workspace
 from .merge_workspace import MergeDropWorkspace, attach_treeview_merge_drag_source
 
 GEM_IN_PT_CONTRACT = "gem-inside-presentation-team/v1.0"
@@ -99,7 +107,9 @@ def _ensure_ipt_css() -> None:
         screen = Gdk.Screen.get_default()
         if screen is not None:
             prov = Gtk.CssProvider()
-            prov.load_from_data((BURP_CSS + "\n" + PT_STUDIO_CSS + "\n" + GEM_IN_PT_CSS).encode("utf-8"))
+            prov.load_from_data(
+                (BURP_CSS + "\n" + PT_STUDIO_CSS + "\n" + ROME_OS_CSS + "\n" + GEM_IN_PT_CSS).encode("utf-8")
+            )
             Gtk.StyleContext.add_provider_for_screen(screen, prov, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
             _IPT_CSS_LOADED = True
     except Exception:
@@ -150,6 +160,7 @@ class GemInsidePresentationTeamShell:
         ("discordance", "04  DISCORDANCE", "Cross-Family Discordance & Overconfident Error Radar"),
         ("vdi_studio", "05  1990 VDI STUDIO", "Interactive Plane-2 Draw, C99 XOR Diff & Mono 1-Bit"),
         ("acc_bridge", "06  16-BIT .ACC + VGA", "GEMOBS.ACC 8086 Desk Accessory & C:\\PT\\GEMLIVE.PTP"),
+        ("rome_os", "07  ROME OS LIVE", "Embedded GEM / Rome OS (:8774), 4-OS Deck & VDI Bridge"),
     )
 
     def __init__(
@@ -167,12 +178,21 @@ class GemInsidePresentationTeamShell:
         self._events: list[dict[str, Any]] = (
             [dict(e) for e in events] if events is not None else default_demo_gem_events()
         )
+        self._panel_id: str = "live"
+        self._bookmarked_seqs: set[int] = set()
+        self._active_trace_slice: str = "all"
+        self._trace_table_sig: tuple[Any, ...] | None = None
+        self._trace_slice_btns: dict[str, Gtk.Button] = {}
+        self._trace_limit: int = 400
+        self._events_by_seq: dict[int, dict[str, Any]] = {}
         self._summary: dict[str, Any] = summarize_live_gem_events(self._events, session_id=self._session_id)
         self._vdi_slides_bytes: dict[str, bytes] = {}
         self._last_slides_sha384: str = ""
         self._active_slide: str = "live_merge"
         self._last_pt2_receipt: dict[str, Any] | None = None
         self._last_acc_meta: dict[str, Any] | None = None
+        self._last_rome_receipt: dict[str, Any] | None = None
+        self._rome_mounted_once: bool = False
         self._compositor = SlideProjectorCompositor()
         self._slide_buttons: dict[str, Gtk.Button] = {}
 
@@ -231,8 +251,16 @@ class GemInsidePresentationTeamShell:
         )
         mbar.pack_start(
             self._btn(
-                "Launch 1990 PT.APP (VGA)",
+                "Rome OS Live",
                 css="gem-pts-btn-pink",
+                tooltip="Open embedded GEM / Rome OS (:8774) directly inside Presentation Team Slide 07",
+                cb=lambda *_: self.open_rome_os("desktop"),
+            ),
+            False, False, 0,
+        )
+        mbar.pack_start(
+            self._btn(
+                "Launch 1990 PT.APP (VGA)",
                 tooltip="Boot authentic 1990 Digital Research Presentation Team 2.0 in DOSBox VGA",
                 cb=lambda *_: self._launch_dosbox_pt2(),
             ),
@@ -257,7 +285,7 @@ class GemInsidePresentationTeamShell:
         strip = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         strip.set_border_width(8)
         strip.set_size_request(206, -1)
-        shdr = Gtk.Label(label="GEM LIVE VISUALS (01-06)", xalign=0)
+        shdr = Gtk.Label(label="GEM LIVE VISUALS (01-07)", xalign=0)
         shdr.get_style_context().add_class("gem-pts-sec")
         strip.pack_start(shdr, False, False, 2)
 
@@ -294,6 +322,7 @@ class GemInsidePresentationTeamShell:
         self.embedded_studio = GemPresentationTeamStudio(on_status=self._on_status)
         self.slide_stack.add_named(self.embedded_studio.widget, "vdi_studio")
         self.slide_stack.add_named(self._build_slide_acc_bridge(), "acc_bridge")
+        self.slide_stack.add_named(self._build_slide_rome_os(), "rome_os")
 
         body.pack_start(self.slide_stack, True, True, 0)
 
@@ -353,10 +382,34 @@ class GemInsidePresentationTeamShell:
         vpaned.set_hexpand(True)
         vpaned.set_vexpand(True)
 
-        # Top: Live Draggable Trace Table
+        # Top: Desire-Path Slice Strip + Freeze-Free Draggable Trace Table
+        top_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        slice_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        slice_bar.get_style_context().add_class("gem-ipt-menubar")
+        for skey, slbl in (
+            ("all", "All"),
+            ("graded", "Graded"),
+            ("security", "Security"),
+            ("browser", "Browser"),
+            ("proofs", "Proofs"),
+            ("voice", "Voice"),
+            ("pinned", "Pinned"),
+        ):
+            sb = self._btn(
+                slbl,
+                css="gem-pts-btn-active" if skey == "all" else None,
+                cb=lambda _w, k=skey: self._set_trace_slice(k),
+            )
+            self._trace_slice_btns[skey] = sb
+            slice_bar.pack_start(sb, False, False, 0)
+        self.trace_count_lbl = Gtk.Label(label="", xalign=1)
+        self.trace_count_lbl.get_style_context().add_class("gem-pts-sec")
+        slice_bar.pack_end(self.trace_count_lbl, True, True, 4)
+        top_box.pack_start(slice_bar, False, False, 0)
+
         self.trace_store = Gtk.ListStore(int, str, str, str, str, str, str)
         self.trace_tree = Gtk.TreeView(model=self.trace_store)
-        for col_i, col_title in enumerate(("Seq", "Model", "Item", "Outcome", "A_tau", "Phi_4", "Gate")):
+        for col_i, col_title in enumerate(("Seq", "Model", "Item / Phase", "Outcome", "A_tau", "Phi_4", "Gate")):
             ren = Gtk.CellRendererText()
             col = Gtk.TreeViewColumn(col_title, ren, text=col_i)
             col.set_resizable(True)
@@ -366,9 +419,10 @@ class GemInsidePresentationTeamShell:
 
         sc = Gtk.ScrolledWindow()
         sc.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
-        sc.set_size_request(-1, 160)
+        sc.set_size_request(-1, 180)
         sc.add(self.trace_tree)
-        vpaned.pack1(sc, True, True)
+        top_box.pack_start(sc, True, True, 0)
+        vpaned.pack1(top_box, True, True)
 
         # Bottom: 50/50 Split Unified Summary | Drag-and-Drop Merge
         hpaned = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL)
@@ -380,6 +434,17 @@ class GemInsidePresentationTeamShell:
         hpaned.pack2(self.merge_workspace, True, True)
         vpaned.pack2(hpaned, True, True)
         return vpaned
+
+    def _set_trace_slice(self, slice_key: str) -> None:
+        self._active_trace_slice = str(slice_key or "all")
+        self._trace_table_sig = None
+        for skey, btn in self._trace_slice_btns.items():
+            sc = btn.get_style_context()
+            if skey == self._active_trace_slice:
+                sc.add_class("gem-pts-btn-active")
+            else:
+                sc.remove_class("gem-pts-btn-active")
+        self.refresh_all()
 
     # ---- Slides 02-04: Live VDI Metafile-Backed PyCairo Slides ----
 
@@ -439,6 +504,88 @@ class GemInsidePresentationTeamShell:
         box.pack_start(sc, True, True, 0)
         return box
 
+    # ---- Slide 07: Native Embedded Rome OS (:8774) Compartment & VDI Slide Bridge ----
+
+    def _build_slide_rome_os(self) -> Gtk.Widget:
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        box.set_hexpand(True)
+        box.set_vexpand(True)
+
+        # Compact Presentation Team <-> Rome OS Bridge Ribbon
+        bridge = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        bridge.get_style_context().add_class("gem-ipt-menubar")
+        hdr = Gtk.Label(label="ROME OS INSIDE PRESENTATION TEAM  ·  LOOPBACK :8774", xalign=0)
+        hdr.get_style_context().add_class("gem-draft-kicker")
+        bridge.pack_start(hdr, True, True, 2)
+
+        bridge.pack_end(
+            self._btn(
+                "Load ROMEOS.PTS -> VDI Studio",
+                cb=lambda *_: self.project_rome_os_slide(open_in_studio=True),
+            ),
+            False, False, 0,
+        )
+        bridge.pack_end(
+            self._btn(
+                "Project Rome OS -> .PTS Slide",
+                css="gem-pts-btn-active",
+                tooltip="Compile live Rome OS (:8774) + 4-OS Fleet + CERN K:\\ status into 1990 ROMEOS.PTS",
+                cb=lambda *_: self.project_rome_os_slide(open_in_studio=False),
+            ),
+            False, False, 0,
+        )
+        box.pack_start(bridge, False, False, 0)
+
+        # Lazy O(0)-boot Rome OS compartment (creates ZERO WebView until Slide 07 is opened)
+        self.rome_os_view = GemRomeOsView(
+            get_session_id=lambda: self._session_id,
+            on_status=self._set_status,
+            enable_webkit=True,
+        )
+        self.rome_os_view.widget.set_hexpand(True)
+        self.rome_os_view.widget.set_vexpand(True)
+        box.pack_start(self.rome_os_view.widget, True, True, 0)
+        return box
+
+    def open_rome_os(self, workspace: str = "desktop", *, show_live: bool = True) -> dict[str, Any]:
+        """Switch to Slide 07 (Rome OS Live) and open the requested Rome OS workspace in-place."""
+        ws = normalize_rome_workspace(workspace)
+        self.select_slide("rome_os")
+        snap = self.rome_os_view.open_workspace(ws, session_id=self._session_id, show_live=show_live)
+        self._rome_mounted_once = True
+        return snap
+
+    def project_rome_os_slide(
+        self,
+        *,
+        pt2_root: Path | None = None,
+        open_in_studio: bool = False,
+        rome_snapshot: Mapping[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Snapshot live Rome OS state into an authentic 1990 ROMEOS.PTS / ROMELIVE.PTP VDI slide."""
+        ws = getattr(self.rome_os_view, "_active_workspace", "desktop")
+        snap = (
+            dict(rome_snapshot)
+            if rome_snapshot is not None
+            else collect_rome_os_snapshot(active_workspace=ws, session_id=self._session_id)
+        )
+        rec = project_rome_os_slide_to_pt2(
+            snap,
+            active_workspace=ws,
+            session_id=self._session_id,
+            pt2_root=Path(pt2_root) if pt2_root is not None else self._pt2_root,
+            kernel=self._compositor.kernel,
+        )
+        self._last_rome_receipt = rec
+        self._set_status(
+            f"Projected Rome OS ({ws}) -> {rec['dos_open_path']} "
+            f"({rec['bytes']} B, SHA-384={rec['sha384'][:12]})."
+        )
+        if open_in_studio:
+            self.embedded_studio.load_ptp_or_gem_path(Path(rec["ptp_path"]))
+            self.select_slide("vdi_studio")
+        return rec
+
     # ------------------------------------------------------------------
     # State Sync & Live Actions
     # ------------------------------------------------------------------
@@ -449,6 +596,9 @@ class GemInsidePresentationTeamShell:
             self._on_status(msg)
 
     def _resolve_event_by_seq(self, seq: int) -> dict[str, Any] | None:
+        hit = self._events_by_seq.get(int(seq))
+        if hit is not None:
+            return hit
         for ev in self._events:
             if int(ev.get("seq", -1)) == int(seq):
                 return ev
@@ -473,6 +623,13 @@ class GemInsidePresentationTeamShell:
             sc.add_class("gem-ipt-slide-btn-active") if sid == slide_id else sc.remove_class("gem-ipt-slide-btn-active")
         if slide_id == "vdi_studio":
             self.embedded_studio.refresh()
+        elif slide_id == "rome_os" and hasattr(self, "rome_os_view") and not self._rome_mounted_once:
+            self._rome_mounted_once = True
+            self.rome_os_view.open_workspace(
+                getattr(self.rome_os_view, "_active_workspace", "desktop"),
+                session_id=self._session_id,
+                show_live=True,
+            )
 
     def toggle_desk_accessory(self) -> None:
         vis = not self.da_drawer.get_visible()
@@ -490,12 +647,30 @@ class GemInsidePresentationTeamShell:
         hud: Any = None,
         *,
         session_id: str = "gem_in_pt",
+        bookmarked_seqs: Sequence[int] | set[int] | None = None,
     ) -> None:
         from .gem_graph_gallery import get_or_build_live_hud
 
         if events:
             self._events = [dict(e) for e in events]
         self._session_id = str(session_id or self._session_id)
+        if bookmarked_seqs is not None:
+            self._bookmarked_seqs = {int(s) for s in bookmarked_seqs if isinstance(s, int)}
+        self._trace_table_sig = None
+        eff_hud = get_or_build_live_hud(self._events, hud) if (hud is None and self._events) else hud
+        self.embedded_studio.set_telemetry(self._events, eff_hud, session_id=self._session_id)
+        self.refresh_all()
+
+    def apply_panel_bundle(self, bundle: Mapping[str, Any], hud: Any = None) -> None:
+        """Bind GEM-in-PT Live to a specific GEM panel's extracted live bundle."""
+        from .gem_graph_gallery import get_or_build_live_hud
+
+        self._panel_id = str(bundle.get("panel_id") or "live").strip().lower()
+        self._session_id = str(bundle.get("session_id") or self._session_id)
+        rows = [dict(e) for e in (bundle.get("events") or ()) if isinstance(e, Mapping)]
+        self._events = rows
+        self._bookmarked_seqs = {int(s) for s in (bundle.get("bookmarked_seqs") or ()) if isinstance(s, int)}
+        self._trace_table_sig = None
         eff_hud = get_or_build_live_hud(self._events, hud) if (hud is None and self._events) else hud
         self.embedded_studio.set_telemetry(self._events, eff_hud, session_id=self._session_id)
         self.refresh_all()
@@ -615,38 +790,80 @@ class GemInsidePresentationTeamShell:
         self.acc_report_tv.get_buffer().set_text("\n".join(lines))
 
     def refresh_all(self) -> None:
-        self._summary = summarize_live_gem_events(self._events, session_id=self._session_id)
+        self._summary = summarize_live_gem_events(
+            self._events,
+            session_id=self._session_id,
+            bookmarked_seqs=self._bookmarked_seqs,
+        )
         sum_sha = str(self._summary.get("sha384", ""))
         if sum_sha != getattr(self, "_last_slides_sha384", "") or not self._vdi_slides_bytes:
             slides = build_six_gem_pt2_slides(self._summary, kernel=self._compositor.kernel)
             self._vdi_slides_bytes = {fname: b for fname, b, _st in slides}
             self._last_slides_sha384 = sum_sha
 
-        # Refresh Live Trace Table (Slide 01)
-        self.trace_store.clear()
-        for ev in self._events:
-            self.trace_store.append(
-                [
-                    int(ev.get("seq", 0)),
-                    str(ev.get("model", "")),
-                    str(ev.get("item_id", "")),
-                    str(ev.get("outcome", "OK" if ev.get("is_correct") else "ERR")),
-                    f"{ev.get('a_tau', '-')}",
-                    f"{float(ev.get('phi4', 0.0)):.3f}" if isinstance(ev.get("phi4"), (int, float)) else "-",
-                    str(ev.get("gate_state", "C0_READY")),
+        # Refresh Live Desire-Path Slice counts + Bounded Trace Table (Slide 01)
+        slices_map = self._summary.get("slices") or {}
+        for skey, sbtn in self._trace_slice_btns.items():
+            base_lbl = skey.title()
+            cnt = int(slices_map.get(skey, len(self._events) if skey == "all" else 0))
+            sbtn.set_label(f"{base_lbl} ({cnt})" if (skey == "all" or cnt > 0) else base_lbl)
+
+        first_seq = self._events[0].get("seq") if self._events else None
+        last_seq = self._events[-1].get("seq") if self._events else None
+        t_sig = (self._panel_id, self._session_id, len(self._events), first_seq, last_seq, self._active_trace_slice)
+        if t_sig != self._trace_table_sig:
+            self._trace_table_sig = t_sig
+            self._events_by_seq = {int(e.get("seq", i + 1)): e for i, e in enumerate(self._events)}
+            if self._active_trace_slice == "all":
+                filtered = self._events
+            else:
+                filtered = [
+                    e for e in self._events
+                    if self._active_trace_slice in classify_event_slices(e, bookmarked_seqs=self._bookmarked_seqs)
                 ]
-            )
-        if self._events:
-            first_ev = self._events[0]
-            peers = [e for e in self._events if first_ev.get("item_id") and e.get("item_id") == first_ev.get("item_id")]
-            self.summary_inspector.set_event(first_ev, diff_rows=peers)
+            window = filtered[-self._trace_limit:] if len(filtered) > self._trace_limit else filtered
+            self.trace_store.clear()
+            for idx, ev in enumerate(window):
+                ic = extract_event_correct(ev)
+                if ic is True:
+                    out_s = "OK"
+                elif ic is False:
+                    out_s = "ERR"
+                else:
+                    out_s = str(ev.get("outcome") or ev.get("action") or ev.get("phase") or "OBS")[:18]
+                a_t = extract_event_metric(ev, "a_tau")
+                p4 = extract_event_metric(ev, "phi4", "phi_4")
+                item_disp = str(ev.get("item_id") or ev.get("phase") or "")[:36]
+                self.trace_store.append(
+                    [
+                        int(ev.get("seq", idx + 1)),
+                        str(ev.get("model") or ev.get("source") or "")[:34],
+                        item_disp,
+                        out_s,
+                        f"{int(a_t)}" if (a_t is not None and float(a_t).is_integer()) else (f"{a_t:.2f}" if a_t is not None else "-"),
+                        f"{p4:.3f}" if p4 is not None else "-",
+                        extract_event_gate(ev),
+                    ]
+                )
+            if hasattr(self, "trace_count_lbl"):
+                if len(filtered) > len(window):
+                    self.trace_count_lbl.set_text(
+                        f"Showing latest {len(window):,} / {len(filtered):,} ({len(self._events):,} total indexed)"
+                    )
+                else:
+                    self.trace_count_lbl.set_text(f"{len(filtered):,} / {len(self._events):,} events")
+            if window:
+                first_ev = window[-1]
+                iid = first_ev.get("item_id")
+                peers = [e for e in self._events if iid and e.get("item_id") == iid][:16] if iid else []
+                self.summary_inspector.set_event(first_ev, diff_rows=peers)
 
         for da in getattr(self, "_vdi_canvases", {}).values():
             da.queue_draw()
         self._refresh_acc_report()
         self.select_slide(self._active_slide)
         self.status_lbl.set_text(
-            f"GEM-in-PT Live  |  Session: {self._session_id}  |  Events: {self._summary['n_events']}  |  "
+            f"GEM-in-PT [{self._panel_id}]  |  Session: {self._session_id}  |  Events: {self._summary['n_events']:,}  |  "
             f"Acc: {self._summary['acc_pct']:.1f}%  |  A_tau: {self._summary['mean_a_tau']:.2f}  |  "
             f"Phi_4: {self._summary['mean_phi4']:.3f}  |  Gate: {self._summary['active_gate']}  |  "
             f"C99 Kernel: {self._compositor.kernel.backend_mode.upper()}"

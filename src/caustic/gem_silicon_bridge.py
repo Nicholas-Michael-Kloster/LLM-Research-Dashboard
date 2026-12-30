@@ -102,6 +102,76 @@ def verify_core47_rtl_lint(*, timeout: float = 20.0) -> dict[str, Any]:
     }
 
 
+def run_core47_rtl_sim(*, timeout: float = 30.0) -> dict[str, Any]:
+    """Run live 10,000-vector C99 <-> SystemVerilog lockstep simulation via iverilog + vvp."""
+    gcc = shutil.which("gcc")
+    iverilog = shutil.which("iverilog")
+    vvp = shutil.which("vvp")
+    if not (gcc and iverilog and vvp):
+        return {"ok": False, "error": "gcc, iverilog, or vvp not installed"}
+
+    c99_dir = REPO_ROOT / "native" / "c99"
+    test_bin = Path("/tmp/test_dri_ai_intuitive")
+    vec_path = Path("/tmp/gem_c47_rtl_vectors.hex")
+    sim_dir = Path("/tmp/gem_rtl_core47_ai")
+    sim_dir.mkdir(parents=True, exist_ok=True)
+    sim_bin = sim_dir / "sim_lockstep"
+
+    c_srcs = [c99_dir / "dri_ai_intuitive.c", c99_dir / "test_dri_ai_intuitive.c"]
+    for extra in ("dri_cern_primitives.c", "dri_comms_v2.c"):
+        if (c99_dir / extra).is_file():
+            c_srcs.append(c99_dir / extra)
+    c_build = subprocess.run(
+        [gcc, "-O2", "-std=c99", "-I", str(c99_dir), *[str(p) for p in c_srcs], "-o", str(test_bin)],
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+        check=False,
+    )
+    if c_build.returncode != 0:
+        return {"ok": False, "stage": "gcc_oracle", "stderr": c_build.stderr.strip()[-400:]}
+
+    c_run = subprocess.run(
+        [str(test_bin), "--export-rtl-vectors", str(vec_path)],
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+        check=False,
+    )
+    if c_run.returncode != 0 or not vec_path.is_file():
+        return {"ok": False, "stage": "export_vectors", "stdout": c_run.stdout[-300:], "stderr": c_run.stderr[-300:]}
+
+    tb = RTL_DIR / "tb" / "tb_gem_c47_ai_lockstep.sv"
+    iv = subprocess.run(
+        [iverilog, "-g2012", "-o", str(sim_bin), *[str(RTL_DIR / s) for s in RTL_SRCS], str(tb)],
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+        check=False,
+    )
+    if iv.returncode != 0:
+        return {"ok": False, "stage": "iverilog", "stderr": iv.stderr.strip()[-400:]}
+
+    vvp_run = subprocess.run(
+        [vvp, str(sim_bin)],
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+        check=False,
+    )
+    stdout = vvp_run.stdout.strip()
+    ok = (vvp_run.returncode == 0) and ("vectors=10000 mismatches=0" in stdout)
+    return {
+        "ok": ok,
+        "tool": "iverilog+vvp",
+        "returncode": vvp_run.returncode,
+        "vectors": 10000 if "vectors=10000" in stdout else 0,
+        "mismatches": 0 if "mismatches=0" in stdout else -1,
+        "summary_line": stdout.splitlines()[-1] if stdout else "",
+        "c99_oracle": c_run.stdout.strip().splitlines()[-1] if c_run.stdout.strip() else "",
+    }
+
+
 def probe_silicon_and_kvm_bridge(
     *,
     run_rtl_lint: bool = False,
@@ -478,6 +548,7 @@ __all__ = [
     "SILICON_BRIDGE_CONTRACT",
     "inspect_kvm_pin_topology",
     "probe_silicon_and_kvm_bridge",
+    "run_core47_rtl_sim",
     "run_phase5a_kvm_trust_core_proof",
     "verify_bar0_shared_ring_roundtrip",
     "verify_core47_rtl_lint",

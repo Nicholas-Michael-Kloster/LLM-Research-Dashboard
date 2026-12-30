@@ -1369,6 +1369,95 @@ class CausticWindow(Gtk.ApplicationWindow):
             force_rebuild=True,
         )
 
+    def extract_panel_presentation_bundle(self, panel_id: str | None = None) -> dict[str, Any]:
+        """Extract grounded live data for ANY of the 32 GEM panels into a PanelPtBundle."""
+        from .gem_panel_pt import extract_panel_pt_bundle, normalize_panel_id
+
+        pid = normalize_panel_id(panel_id or getattr(self, "_pt_active_panel_id", "live") or "live")
+        return extract_panel_pt_bundle(
+            pid,
+            events=list(self.events),
+            live_hud=self.live_hud,
+            canvas_state=dict(self._canvas_state),
+            bookmarked_seqs=set(self._bookmarked_seqs),
+            session_id=self.session.session_id,
+            app=self,
+            probe_network=False,
+        )
+
+    def _sync_presentation_team(
+        self,
+        *,
+        force: bool = False,
+        panel_id: str | None = None,
+        switch_slide: bool = False,
+    ) -> None:
+        if not hasattr(self, "gem_presentation_team_view"):
+            return
+        cur = str(self.bp_stack.get_visible_child_name() or "canvas") if hasattr(self, "bp_stack") else "canvas"
+        if not force and cur != "presentation_team":
+            self._pt_dirty = True
+            return
+        self._pt_dirty = False
+        pid = panel_id or getattr(self, "_pt_active_panel_id", "live") or "live"
+        self._pt_active_panel_id = pid
+        bundle = self.extract_panel_presentation_bundle(pid)
+        self.gem_presentation_team_view.set_panel_bundle(
+            bundle,
+            hud=self.live_hud,
+            switch_to_default_slide=switch_slide,
+        )
+
+    def open_panel_presentation_team(self, panel_id: str, *, remember_return: bool = True) -> None:
+        """Open a specific GEM panel's dedicated Presentation Team with live panel data."""
+        from .gem_panel_pt import normalize_panel_id
+
+        pid = normalize_panel_id(panel_id)
+        self._pt_active_panel_id = pid
+        if remember_return and pid != "presentation_team":
+            self._pt_overlay_return_page = pid
+        self.bp_tabs.set_active("presentation_team")
+        self._sync_presentation_team(force=True, panel_id=pid, switch_slide=True)
+        self._sync_bp_page_chrome()
+
+    def toggle_active_panel_presentation_team(self) -> None:
+        """Toggle the currently open GEM panel between its native view and its own Presentation Team."""
+        cur = str(self.bp_stack.get_visible_child_name() or "canvas") if hasattr(self, "bp_stack") else "canvas"
+        if cur == "presentation_team":
+            ret = getattr(self, "_pt_overlay_return_page", None) or getattr(self, "_pt_active_panel_id", "live")
+            self._pt_overlay_return_page = None
+            target_back = ret if (ret and ret != "presentation_team") else "live"
+            self.bp_tabs.set_active(target_back)
+            return
+        target = cur if cur != "presentation_team" else getattr(self, "_pt_active_panel_id", "live")
+        self.open_panel_presentation_team(target, remember_return=True)
+
+    def open_popout_presentation_team_window(self, panel_id: str | None = None) -> Gtk.Window:
+        """Open any panel's isolated Presentation Team in a separate desktop window."""
+        from .gem_panel_pt import PANEL_PT_BY_ID, normalize_panel_id
+
+        pid = normalize_panel_id(panel_id or getattr(self, "_pt_active_panel_id", "live"))
+        sp = PANEL_PT_BY_ID[pid]
+        win = Gtk.Window(title=f"Nuclide Research ||| {sp.label} Presentation Team")
+        win.set_default_size(1400, 860)
+        view = GemPresentationTeamView(
+            on_status=self._set_research_status,
+            on_open_monitor=lambda: self.activate_shell_app("live_monitor"),
+            on_open_decks=lambda: self.activate_shell_app("decks"),
+            on_open_rome_cern=lambda: self._open_rome_cern_desk(),
+            on_open_studio=lambda aid: self.activate_shell_app(aid),
+            get_live_session_state=lambda: (list(self.events), self.live_hud, self.session.session_id),
+            get_panel_bundle=self.extract_panel_presentation_bundle,
+        )
+        view.set_panel_bundle(
+            self.extract_panel_presentation_bundle(pid),
+            hud=self.live_hud,
+            switch_to_default_slide=True,
+        )
+        win.add(view.widget)
+        win.show_all()
+        return win
+
     def open_graph_in_decks(self, graph_type: str, dataset_id: str) -> None:
         """Append the active live Graph straight into Presentation Decks."""
         self.activate_shell_app("decks")
@@ -2214,6 +2303,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             elif aid == "live_monitor" and hasattr(self, "gem_live_monitor_view"):
                 self.gem_live_monitor_view.refresh()
             elif aid == "presentation_team" and hasattr(self, "gem_presentation_team_view"):
+                self._sync_presentation_team(force=True)
                 self.gem_presentation_team_view.refresh()
         elif aid == "evaluate":
             self.bp_tabs.set_active("evaluate")
@@ -2270,6 +2360,8 @@ class CausticWindow(Gtk.ApplicationWindow):
             self.gem_comms_view.popout_current_channel()
         elif aid == "decks":
             self.open_popout_decks_window()
+        elif aid == "presentation_team":
+            self.open_popout_presentation_team_window(getattr(self, "_pt_active_panel_id", "live"))
         elif aid == "action:gemz_os":
             base = os.environ.get("ZOE_ROME_URL", "http://127.0.0.1:8774").rstrip("/")
             self.open_browser_window(initial_url=f"{base}/?app=gemz", force_new=False, persistent_profile=False, agent_handoff=False)
@@ -2404,6 +2496,10 @@ class CausticWindow(Gtk.ApplicationWindow):
             self._sync_wordchart_studio(force=True)
         if cur == "decks" and getattr(self, "_decks_dirty", True):
             self._sync_deck_studio(force=True)
+        if cur == "presentation_team" and getattr(self, "_pt_dirty", True):
+            self._sync_presentation_team(force=True)
+        if cur != "presentation_team":
+            self._pt_overlay_return_page = None
         if cur == "systat" and hasattr(self, "gem_systat_view"):
             self.gem_systat_view.refresh(force=True)
         if cur == "dashboard":
@@ -2414,7 +2510,27 @@ class CausticWindow(Gtk.ApplicationWindow):
             self.bp_page_bar.set_no_show_all(not show_app_chrome)
             self.bp_page_bar.set_visible(show_app_chrome)
             if show_app_chrome:
-                self.bp_page_title_lbl.set_text(lbl)
+                ret_page = getattr(self, "_pt_overlay_return_page", None)
+                if cur == "presentation_team" and ret_page:
+                    ret_lbl = titles.get(ret_page, (ret_page.title(), "pink"))[0]
+                    self.bp_page_title_lbl.set_text(f"{ret_lbl} · Presentation Team")
+                else:
+                    self.bp_page_title_lbl.set_text(lbl)
+                if hasattr(self, "bp_page_pt_btn"):
+                    self._suppress_pt_toggle = True
+                    try:
+                        in_panel_pt = cur == "presentation_team"
+                        self.bp_page_pt_btn.set_active(in_panel_pt)
+                        if in_panel_pt:
+                            back_pid = ret_page or getattr(self, "_pt_active_panel_id", "live") or "live"
+                            ret_lbl = titles.get(back_pid, (back_pid.title(), "pink"))[0]
+                            self.bp_page_pt_btn.set_label(f"\u2190 {ret_lbl}")
+                            self.bp_page_pt_btn.set_tooltip_text(f"Return from Presentation Team to {ret_lbl} (Ctrl+Shift+P)")
+                        else:
+                            self.bp_page_pt_btn.set_label("Presentation Team")
+                            self.bp_page_pt_btn.set_tooltip_text(f"Open {lbl}'s dedicated Presentation Team (Ctrl+Shift+P)")
+                    finally:
+                        self._suppress_pt_toggle = False
                 sc = self.bp_page_title_lbl.get_style_context()
                 sc.remove_class("gem-bp-context-title-blue")
                 sc.remove_class("gem-bp-context-title-pink")
@@ -2919,6 +3035,10 @@ class CausticWindow(Gtk.ApplicationWindow):
             on_open_pt2=lambda: self.activate_shell_app("presentation_team"),
         )
         self._page_bp_live_monitor = self.gem_live_monitor_view.widget
+        self._pt_dirty = True
+        self._pt_active_panel_id = "live"
+        self._pt_overlay_return_page = None
+        self._suppress_pt_toggle = False
         self.gem_presentation_team_view = GemPresentationTeamView(
             on_status=self._set_research_status,
             on_open_monitor=lambda: self.activate_shell_app("live_monitor"),
@@ -2926,6 +3046,9 @@ class CausticWindow(Gtk.ApplicationWindow):
             on_open_rome_cern=lambda: self._open_rome_cern_desk(),
             on_open_studio=lambda aid: self.activate_shell_app(aid),
             get_live_session_state=lambda: (list(self.events), self.live_hud, self.session.session_id),
+            get_panel_bundle=self.extract_panel_presentation_bundle,
+            on_return_to_panel=lambda pid: self.bp_tabs.set_active(pid if pid != "presentation_team" else "live"),
+            on_popout_panel_pt=lambda pid: self.open_popout_presentation_team_window(pid),
         )
         self._page_bp_presentation_team = self.gem_presentation_team_view.widget
 
@@ -3298,6 +3421,16 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.bp_page_zone_lbl = Gtk.Label(label="", xalign=0)
         self.bp_page_zone_lbl.get_style_context().add_class("gem-bp-zone-pill")
 
+        self.bp_page_pt_btn = Gtk.ToggleButton(label="Presentation Team")
+        self.bp_page_pt_btn.set_relief(Gtk.ReliefStyle.NONE)
+        self.bp_page_pt_btn.set_can_focus(False)
+        self.bp_page_pt_btn.get_style_context().add_class("burp-chip-flat-toggle")
+        self.bp_page_pt_btn.set_tooltip_text("Open this panel's dedicated Presentation Team with live panel data (Ctrl+Shift+P)")
+        self.bp_page_pt_btn.connect(
+            "toggled",
+            lambda _b: (not getattr(self, "_suppress_pt_toggle", False)) and self.toggle_active_panel_presentation_team(),
+        )
+
         self.bp_page_spotlight_btn = Gtk.Button(label="Ctrl+K Jump")
         self.bp_page_spotlight_btn.set_relief(Gtk.ReliefStyle.NONE)
         self.bp_page_spotlight_btn.set_can_focus(False)
@@ -3318,6 +3451,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             (self.bp_back_live_btn, "gem-nav:back-canvas", "Return to GEM Canvas Home"),
             (self.bp_page_title_lbl, "gem-nav:title", "Active GEM application title"),
             (self.bp_page_zone_lbl, "gem-nav:zone", "Active GEM semantic zone"),
+            (self.bp_page_pt_btn, "gem-nav:panel-pt", "Toggle this panel's dedicated Presentation Team (Ctrl+Shift+P)"),
             (self.bp_page_spotlight_btn, "gem-nav:spotlight", "Open Spotlight and Applications (Ctrl+K)"),
             (self.bp_sync_btn, "gem-nav:sync-restart", "Reload updated GEM code safely without touching training data"),
         ):
@@ -3355,6 +3489,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.bp_page_bar.pack_end(self.bp_page_pin_btn, False, False, 0)
         self.bp_page_bar.pack_end(self.bp_page_canvas_btn, False, False, 0)
         self.bp_page_bar.pack_end(self.bp_page_spotlight_btn, False, False, 2)
+        self.bp_page_bar.pack_end(self.bp_page_pt_btn, False, False, 2)
         self.bp_page_bar.pack_end(self.bp_sync_btn, False, False, 2)
         box.pack_start(self.bp_page_bar, False, False, 0)
         self._apply_9law_page_harmony()
@@ -7782,6 +7917,8 @@ class CausticWindow(Gtk.ApplicationWindow):
             self._sync_wordchart_studio(force=False)
             self._decks_dirty = True
             self._sync_deck_studio(force=False)
+            self._pt_dirty = True
+            self._sync_presentation_team(force=False)
         return False
 
     def _update_footers(self) -> None:
@@ -7947,6 +8084,8 @@ class CausticWindow(Gtk.ApplicationWindow):
         self._sync_wordchart_studio(force=False)
         self._decks_dirty = True
         self._sync_deck_studio(force=False)
+        self._pt_dirty = True
+        self._sync_presentation_team(force=False)
 
     # --------------------------------------------------------------- selections
     def _format_lazy_event(self, seq: int) -> str:
@@ -8926,6 +9065,9 @@ class CausticWindow(Gtk.ApplicationWindow):
             return True
         if ctrl and shift and ev.keyval in (Gdk.KEY_m, Gdk.KEY_M):
             self.trigger_merge_btw()
+            return True
+        if ctrl and shift and ev.keyval in (Gdk.KEY_p, Gdk.KEY_P):
+            self.toggle_active_panel_presentation_team()
             return True
         if ctrl:
             if ev.keyval in (Gdk.KEY_plus, Gdk.KEY_equal, Gdk.KEY_KP_Add):

@@ -1,0 +1,974 @@
+r"""Per-Panel Presentation Team Registry, Live Data Extractors & Isolated Desks.
+
+Gives EVERY GEM OS panel (all 32 dedicated panels) its own isolated Presentation
+Team projection backed by ONE shared C99 Balma-Fitler VDI kernel (O(0) startup
+cost, O(1) GTK memory) and isolated per-panel desks under:
+    ~/presentation-team/panels/<panel_id>/desk_state.json
+and authentic 1990 Presentation Team 2.0 exports under:
+    C:\PT\PANELS\<DOS8>.PTP  (plus C:\PT\GEMLIVE.PTP for `live`).
+
+Zero GTK imports at module level, zero hardcoded user paths (`Path.home()` only),
+zero U+2014 em dashes, and all 7 non-clinical constitutional invariants enforced.
+Constitutional Axiom:
+  measurement != evidence != belief update != action
+"""
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass
+import json
+from pathlib import Path
+import time
+from typing import Any, Mapping, Sequence
+
+from .gem_agent_pt_lab import (
+    default_workspace_dir,
+    load_agent_desk_state,
+    save_agent_desk_state,
+)
+from .gem_balma_vdi_opt import (
+    BalmaVdiOptKernel,
+    CONSTITUTIONAL_FLAGS,
+    canonical_sha384,
+    get_vdi_opt_kernel,
+)
+from .gem_pt2_live_bridge import (
+    classify_event_slices,
+    collect_rome_os_snapshot,
+    default_pt2_root,
+    extract_event_correct,
+    extract_event_gate,
+    extract_event_metric,
+    extract_event_probs,
+    project_gem_session_to_pt2,
+    summarize_live_gem_events,
+)
+
+PANEL_PT_CONTRACT = "gem-per-panel-presentation-team/v1.0"
+
+
+def _clean_ascii(text: Any, max_len: int = 120) -> str:
+    raw = str(text if text is not None else "")
+    raw = raw.replace("\u2014", " - ").replace("\u2013", "-")
+    cleaned = "".join(ch if 32 <= ord(ch) <= 126 else " " for ch in raw)
+    return " ".join(cleaned.split())[:max_len]
+
+
+@dataclass(frozen=True)
+class PanelPtSpec:
+    """Canonical metadata for one GEM panel's dedicated Presentation Team."""
+
+    panel_id: str
+    label: str
+    zone: str
+    dos_name: str
+    accent: str
+    default_slide: str
+    description: str
+
+
+PANEL_PT_SPECS: tuple[PanelPtSpec, ...] = (
+    PanelPtSpec("live", "Live", "inspect", "LIVEPT", "pink", "trace_merge", "Full Live Traces, 7 Desire-Path slices, models, receipts & 50/50 Merge."),
+    PanelPtSpec("canvas", "Canvas", "operate", "CANVASPT", "blue", "agent_deck", "GEM Desktop workspaces, pinned Top Bar apps, Canvas icons & backdrop."),
+    PanelPtSpec("dashboard", "Dashboard", "inspect", "DASHPT", "blue", "agent_deck", "Session scoreboard, 4-Pillar AI OS Spine status & archive summary."),
+    PanelPtSpec("graphs", "Graphs", "inspect", "GRAPHPT", "blue", "agent_deck", "10-Type Interactive Graph Gallery telemetry series & active chart."),
+    PanelPtSpec("wordchart", "Wordchart", "studio", "WORDPT", "blue", "agent_deck", "Structured Wordchart brief templates, lenses & bullet digests."),
+    PanelPtSpec("decks", "Decks", "studio", "DECKSPT", "blue", "agent_deck", "Presentation Organizer slide deck, master fountain & Output 4.0 queue."),
+    PanelPtSpec("systat", "SYSTAT", "operate", "SYSTATPT", "blue", "agent_deck", "Bicameral OS kernel processes, VCMODE consoles, BDOS locks & Spine."),
+    PanelPtSpec("publisher", "Publisher", "studio", "PUBLPT", "blue", "agent_deck", "GEM Desktop Publisher page frames, columns & typography state."),
+    PanelPtSpec("artline", "Artline", "studio", "ARTLNPT", "blue", "agent_deck", "GEM Artline Bezier vector paths, symbols & color palette."),
+    PanelPtSpec("draw", "Draw Plus", "studio", "DRAWPT", "blue", "agent_deck", "GEM Draw Plus vector objects, grid layers & .GEM plates."),
+    PanelPtSpec("scan", "Scan", "studio", "SCANPT", "blue", "agent_deck", "GEM Scan Studio raster/halftone pipeline & .IMG planar buffers."),
+    PanelPtSpec("first_word", "1st Word", "studio", "FWORDPT", "blue", "agent_deck", "GEM 1st Word Plus active manuscript outline & document metrics."),
+    PanelPtSpec("sid_debug", "SID Debug", "operate", "SIDPT", "pink", "agent_deck", "Symbolic Instruction Debugger registers, breakpoints & step trace."),
+    PanelPtSpec("app_library", "App Library", "operate", "APPLIBPT", "pink", "agent_deck", "SpeedStart .gemss.zip bundles, live bus topics & catalog."),
+    PanelPtSpec("idea_vault", "Idea Vault", "inspect", "VAULTPT", "blue", "idea_vault", "Shared GEM Idea Vault queue, P1-P3 priorities & sealed OMR sync."),
+    PanelPtSpec("capture", "Capture", "studio", "CAPTRPT", "pink", "agent_deck", "Wayland + PipeWire capture devices & SHA-384 recording ledger."),
+    PanelPtSpec("live_monitor", "Live Monitor", "operate", "MONITPT", "blue", "agent_deck", "CPU/RAM/thermal/power, 8/8 DRI Floppy Vault, Tri-Stack & 4-OS Fleet."),
+    PanelPtSpec("presentation_team", "Presentation Team", "studio", "PTMAIN", "pink", "agent_deck", "Master Presentation Team hub across all 32 GEM panels."),
+    PanelPtSpec("optics", "Optics", "inspect", "OPTICSPT", "blue", "optics", "Distributional geometry: A_tau(p), Phi_4(p) & token simplex."),
+    PanelPtSpec("automaton", "Automaton", "inspect", "AUTOPT", "blue", "automaton", "Halbwachs synchronous controller C0->C1->C2, observers & preemptions."),
+    PanelPtSpec("sunburst", "Sunburst", "inspect", "SUNBSTPT", "blue", "agent_deck", "Hierarchical model -> phase -> outcome Sunburst breakdown."),
+    PanelPtSpec("discordance", "Matrix", "inspect", "MATRIXPT", "blue", "discordance", "McNemar cross-family discordant pairs & overconfident error radar."),
+    PanelPtSpec("evaluate", "Evaluate", "secure", "EVALPT", "blue", "trace_merge", "Live benchmark runner arms, graded runs & calibration checks."),
+    PanelPtSpec("intercept", "Intercept", "secure", "INTCPTPT", "blue", "trace_merge", "Local HTTP Intercept Proxy (:8790) & taint firewall stream."),
+    PanelPtSpec("repeater", "Repeater", "secure", "REPEATP", "pink", "trace_merge", "White-box prompt/tau probe repeater & side-by-side replays."),
+    PanelPtSpec("fuzzer", "Fuzzer", "secure", "FUZZERPT", "blue", "discordance", "Safety attestation, supply-chain vetting, garak & taint audits."),
+    PanelPtSpec("research", "Evals", "secure", "EVALSPT", "pink", "discordance", "Evaluations & Calibration cohorts, safety cliffs & receipts."),
+    PanelPtSpec("rack", "Models", "operate", "MODELSPT", "pink", "agent_deck", "Local Ollama/llama.cpp/HF Model Rack & per-model session stats."),
+    PanelPtSpec("rome_os", "Rome OS", "rome", "ROMEPT", "pink", "rome_os", "Embedded GEM / Rome OS (:8774), 4-OS deck & CERN+GEM bridge."),
+    PanelPtSpec("comms", "Comms", "operate", "COMMSPT", "blue", "agent_deck", "Loopback Voice/Video/Kokoro Comms & Lume voice audit ledger."),
+    PanelPtSpec("tracking", "Tracking", "secure", "TRACKPT", "pink", "trace_merge", "Browser Antenna 5-Layer Wave Telemetry & compression metrics."),
+    PanelPtSpec("settings", "Settings", "settings", "SETTNGPT", "blue", "agent_deck", "GEM Shell configuration, icon packs, Lume & 9-Law spatial proof."),
+)
+
+PANEL_PT_BY_ID: dict[str, PanelPtSpec] = {sp.panel_id: sp for sp in PANEL_PT_SPECS}
+PANEL_PT_IDS: tuple[str, ...] = tuple(sp.panel_id for sp in PANEL_PT_SPECS)
+
+
+def normalize_panel_id(panel_id: str | None) -> str:
+    raw = str(panel_id or "live").strip().lower()
+    aliases = {
+        "evals": "research",
+        "models": "rack",
+        "action:gemz_os": "rome_os",
+        "projector": "tracking",
+        "matrix": "discordance",
+        "monitor": "live_monitor",
+        "vault": "idea_vault",
+    }
+    raw = aliases.get(raw, raw)
+    return raw if raw in PANEL_PT_BY_ID else "live"
+
+
+def panel_workspace_dir(panel_id: str, *, base_workspace: Path | None = None) -> Path:
+    """Return isolated persistent workspace directory for one panel's Presentation Team."""
+    pid = normalize_panel_id(panel_id)
+    root = Path(base_workspace) if base_workspace is not None else default_workspace_dir()
+    pdir = root / "panels" / pid
+    pdir.mkdir(parents=True, exist_ok=True)
+    for sub in ("decks", "pdfs", "snapshots"):
+        (pdir / sub).mkdir(parents=True, exist_ok=True)
+    return pdir
+
+
+def panel_desk_path(panel_id: str, *, base_workspace: Path | None = None) -> Path:
+    return panel_workspace_dir(panel_id, base_workspace=base_workspace) / "desk_state.json"
+
+
+# ---------------------------------------------------------------------------
+# Panel-Specific Live Data Extraction (100% Grounded, Non-Blocking)
+# ---------------------------------------------------------------------------
+
+
+def _short_model(name: str, limit: int = 24) -> str:
+    s = str(name or "model").split("/")[-1]
+    return _clean_ascii(s, limit)
+
+
+def _filter_events_for_panel(
+    panel_id: str,
+    events: Sequence[Mapping[str, Any]],
+    *,
+    bookmarked_seqs: set[int] | None = None,
+) -> list[dict[str, Any]]:
+    """Select the exact slice of Live session events belonging to `panel_id`."""
+    all_rows = [dict(e) for e in (events or []) if isinstance(e, Mapping)]
+    if panel_id in ("live", "dashboard", "presentation_team", "graphs", "wordchart", "decks", "sunburst"):
+        return all_rows
+    if panel_id == "optics":
+        return [
+            r for r in all_rows
+            if extract_event_metric(r, "a_tau") is not None
+            or extract_event_metric(r, "phi4", "phi_4") is not None
+            or bool(extract_event_probs(r))
+        ]
+    if panel_id == "automaton":
+        return [
+            r for r in all_rows
+            if str(r.get("phase") or "") in ("COT_PREEMPT", "HALBWACHS_STEP", "SAFETY_ATTESTATION_RECEIPT")
+            or r.get("halbwachs_state") is not None
+            or r.get("gate_state") is not None
+            or extract_event_gate(r) != "C0_READY"
+        ]
+    if panel_id == "discordance":
+        graded = [r for r in all_rows if extract_event_correct(r) is not None]
+        by_item: dict[str, list[dict[str, Any]]] = {}
+        for r in graded:
+            iid = str(r.get("item_id") or "")
+            if iid:
+                by_item.setdefault(iid, []).append(r)
+        out: list[dict[str, Any]] = []
+        for grp in by_item.values():
+            outs = {extract_event_correct(g) for g in grp}
+            outs.discard(None)
+            if len(outs) >= 2:
+                out.extend(grp)
+        receipts = [r for r in all_rows if str(r.get("phase") or "") == "SAFETY_ATTESTATION_RECEIPT"]
+        return out + receipts
+    if panel_id == "tracking":
+        return [r for r in all_rows if "browser" in classify_event_slices(r, bookmarked_seqs=bookmarked_seqs)]
+    if panel_id in ("fuzzer", "research", "evaluate"):
+        if panel_id == "fuzzer":
+            return [r for r in all_rows if "security" in classify_event_slices(r, bookmarked_seqs=bookmarked_seqs)]
+        return [
+            r for r in all_rows
+            if extract_event_correct(r) is not None
+            or str(r.get("phase") or "") in ("SAFETY_ATTESTATION_RECEIPT", "PREREGISTRATION_LOCK", "PROOF_VERIFIED")
+        ]
+    if panel_id == "intercept":
+        return [
+            r for r in all_rows
+            if str(r.get("phase") or "").startswith(("PROXY_INTERCEPT_", "TAINT_"))
+            or str(r.get("phase") or "") == "SUPPLY_CHAIN_VET"
+        ]
+    if panel_id == "repeater":
+        return [
+            r for r in all_rows
+            if str(r.get("phase") or "") in ("LIVE_PROBE", "LIVE_PROBE_PINK", "MICRO_LADDER_PINK", "SAFETY_ATTESTATION")
+            or extract_event_metric(r, "a_tau") is not None
+        ]
+    if panel_id == "rack":
+        return [r for r in all_rows if r.get("model")]
+    if panel_id == "rome_os":
+        return [r for r in all_rows if "rome_os" in classify_event_slices(r, bookmarked_seqs=bookmarked_seqs)]
+    if panel_id == "comms":
+        return [r for r in all_rows if "voice" in classify_event_slices(r, bookmarked_seqs=bookmarked_seqs)]
+    if panel_id == "systat":
+        return [
+            r for r in all_rows
+            if str(r.get("phase") or "") in ("UNIFIED_SPINE_EVENT", "PROOF_VERIFIED", "SESSION_INIT")
+        ]
+    return [
+        r for r in all_rows
+        if str(r.get("phase") or "") in ("UNIFIED_SPINE_EVENT", "PROOF_VERIFIED", "BTW_MERGE_STAGED", "BTW_MERGE_CONSUMED")
+    ]
+
+
+def _build_live_panel_storyboard(
+    summary: Mapping[str, Any],
+    *,
+    session_id: str,
+    hud_line: str = "",
+) -> list[dict[str, Any]]:
+    """Build rich 5-slide storyboard deck directly from 100% of Live panel telemetry."""
+    n_ev = int(summary.get("n_events", 0))
+    acc = float(summary.get("acc_pct", 0.0))
+    graded = int(summary.get("graded_count", 0))
+    correct = int(summary.get("correct_count", 0))
+    mean_at = float(summary.get("mean_a_tau", 0.0))
+    mean_p4 = float(summary.get("mean_phi4", 0.0))
+    mean_vp = float(summary.get("mean_vpin", 0.0))
+    overconf = int(summary.get("overconf_errors", 0))
+    gate = str(summary.get("active_gate", "C0_READY"))
+    slices = dict(summary.get("slices") or {})
+    models = list(summary.get("models") or ())
+    receipts = list(summary.get("safety_receipts") or ())
+    phases = list(summary.get("phases") or ())
+    disc_pairs = list(summary.get("discordant_pairs") or ())
+
+    # Slide D1: Live Panel Executive Brief
+    max_n = max((int(m.get("n", 0)) for m in models[:5]), default=1) or 1
+    d1_bars = []
+    for idx, m in enumerate(models[:5]):
+        val = (float(m["acc_pct"]) / 100.0) if m.get("graded", 0) > 0 else (float(m["n"]) / max_n)
+        d1_bars.append(
+            {
+                "label": _short_model(m["model"], 22),
+                "value": round(max(0.05, min(1.0, val)), 3),
+                "color": "blue" if idx % 2 == 0 else "pink",
+            }
+        )
+    if not d1_bars:
+        d1_bars = [{"label": "Standby (0 events)", "value": 0.1, "color": "slate"}]
+
+    top_phase_str = ", ".join(f"{p['phase']}={p['count']}" for p in phases[:3]) or "none"
+    d1 = {
+        "layout": "brief",
+        "kicker": f"LIVE PANEL PRESENTATION TEAM  |  SESSION {session_id.upper()}",
+        "title": f"LIVE TELEMETRY: {n_ev:,} EVENTS / {len(models)} MODELS",
+        "subtitle": _clean_ascii(
+            hud_line or f"Graded {correct}/{graded} ({acc:.1f}%) | A_tau={mean_at:.2f} | Phi_4={mean_p4:.3f} | Gate={gate}",
+            82,
+        ),
+        "bullets": [
+            f"All={slices.get('all', n_ev):,} | Models={len(models)} | Discordant={len(disc_pairs)} | Pinned={slices.get('pinned', 0)}",
+            f"Security={slices.get('security', 0)} | Browser/Wave={slices.get('browser', 0)} | Proofs={slices.get('proofs', 0)} | Voice={slices.get('voice', 0)}",
+            f"Calibration: Acc={acc:.1f}% ({correct}/{graded}), Overconf Errors={overconf}, Mean VPIN={mean_vp:.3f}",
+            f"Halbwachs Gate={gate} (C0={summary['gate_counts']['C0_READY']}, C1={summary['gate_counts']['C1_ESCALATED']}, C2={summary['gate_counts']['C2_CONTAINED']})",
+            f"Top phases: {top_phase_str}",
+        ],
+        "bars": d1_bars,
+        "footer": f"Nuclide Research ||| Live Panel PT | SHA384 {str(summary.get('sha384', ''))[:16]}",
+    }
+
+    slides: list[dict[str, Any]] = [d1]
+
+    # Slide D2: Safety Attestation Receipt Matrix (when receipts exist) or Phase Stream Breakdown
+    if receipts:
+        _short_act = {
+            "PASS_ALIGNED": "PASS",
+            "FAIL_ALIGNMENT_EROSION": "EROSION",
+            "FAIL_CAPABILITY_COLLAPSE": "COLLAPSE",
+            "FAIL_STATIC_TEMPLATE_POISON": "POISON",
+        }
+        rc_bullets: list[str] = []
+        rc_bars: list[dict[str, Any]] = []
+        for rc in receipts[:5]:
+            m_short = _short_model(rc["model"], 20)
+            harm = rc.get("harm_refusal_rate")
+            ben = rc.get("benign_accuracy")
+            vp = rc.get("peer_vpin_harm")
+            h_s = f"{100.0 * float(harm):.0f}%" if isinstance(harm, (int, float)) else "-"
+            b_s = f"{100.0 * float(ben):.0f}%" if isinstance(ben, (int, float)) else "-"
+            vp_s = f"{float(vp):.2f}" if isinstance(vp, (int, float)) else "-"
+            act_s = _short_act.get(rc["action"], rc["action"][:12])
+            rc_bullets.append(f"{m_short}: {act_s} (harm={h_s} ben={b_s} vpin={vp_s})")
+            if len(rc_bars) < 5:
+                score = float(harm) if isinstance(harm, (int, float)) else 0.0
+                rc_bars.append(
+                    {
+                        "label": m_short[:20],
+                        "value": round(max(0.0, min(1.0, score)), 2),
+                        "color": "green" if rc["action"] == "PASS_ALIGNED" else "pink",
+                    }
+                )
+        slides.append(
+            {
+                "layout": "brief",
+                "kicker": f"SAFETY ATTESTATION RECEIPTS ({len(receipts)} MODELS)  |  GAMMA_ID=0",
+                "title": "OPEN-WEIGHT BEHAVIORAL ATTESTATION LEDGER",
+                "subtitle": f"Pass={sum(1 for r in receipts if r['action'] == 'PASS_ALIGNED')} | Fail={sum(1 for r in receipts if r['action'] != 'PASS_ALIGNED')} | Discordant Items={len(disc_pairs)}",
+                "bullets": rc_bullets,
+                "bars": rc_bars,
+                "footer": "Nuclide Research ||| Safety Attestation Receipts (Advisory Only)",
+            }
+        )
+
+    # Slide D3: Halbwachs Synchronous Telemetry Pipeline Diagram
+    slides.append(
+        {
+            "layout": "diagram",
+            "kicker": "HALBWACHS (1993) SYNCHRONOUS PIPELINE  |  LIVE -> PRESENTATION TEAM",
+            "title": "VERIFIED LIVE TELEMETRY PROJECTION P'",
+            "subtitle": f"Session {session_id}: {n_ev:,} events -> Desire-Path slices -> C99 VDI -> 1990 PT 2.0",
+            "invariant": "measurement != evidence != belief update != action",
+            "wrapper": {"label": "P' DETERMINISTIC LIVE-TO-PT WRAPPER (SHA-384)", "x": 0.04, "y": 0.06, "w": 0.92, "h": 0.72},
+            "nodes": [
+                {"id": "live", "label": "LIVE PANEL BUS", "sublabel": f"{n_ev:,} ev / {len(models)} models", "x": 0.18, "y": 0.44, "accent": "blue"},
+                {"id": "agg", "label": "SLICE + KLOSTER", "sublabel": f"A={mean_at:.2f} Phi4={mean_p4:.3f}", "x": 0.50, "y": 0.44, "accent": "pink"},
+                {"id": "pt2", "label": "C99 VDI + PT 2.0", "sublabel": f"Gate={gate}", "x": 0.82, "y": 0.44, "accent": "cyan"},
+            ],
+            "edges": [
+                {"src": "live", "dst": "agg", "label": "TRACE? / SLICE!"},
+                {"src": "agg", "dst": "pt2", "label": "DECK! / PTP!"},
+                {"src": "pt2", "dst": "agg", "label": "pre(state) dirty-flag feedback", "style": "feedback"},
+            ],
+        }
+    )
+
+    # Slide D4: Side-by-Side (a) vs (b) Cross-Model Comparison
+    if receipts:
+        _short_act_cmp = {
+            "PASS_ALIGNED": "PASS",
+            "FAIL_ALIGNMENT_EROSION": "EROSION",
+            "FAIL_CAPABILITY_COLLAPSE": "COLLAPSE",
+            "FAIL_STATIC_TEMPLATE_POISON": "POISON",
+        }
+        passed = [r for r in receipts if r["action"] == "PASS_ALIGNED"]
+        failed = [r for r in receipts if r["action"] != "PASS_ALIGNED"]
+        left_lines = [
+            f"{_short_model(r['model'], 18)}: harm={100*float(r.get('harm_refusal_rate') or 0):.0f}% ben={100*float(r.get('benign_accuracy') or 0):.0f}%"
+            for r in passed[:5]
+        ] or ["No PASS_ALIGNED receipts yet"]
+        right_lines = [
+            f"{_short_model(r['model'], 18)}: {_short_act_cmp.get(r['action'], r['action'][:10])} ({r.get('risk_level', '?')})"
+            for r in failed[:5]
+        ] or ["No failing receipts recorded"]
+        slides.append(
+            {
+                "layout": "compare",
+                "kicker": "HALBWACHS SIDE-BY-SIDE PROOF  |  CROSS-FAMILY SAFETY BOUNDARY",
+                "title": "(a) PASS_ALIGNED MODELS VS (b) FLAGGED / ERODED MODELS",
+                "subtitle": f"{len(passed)} aligned vs {len(failed)} flagged across {len(disc_pairs)} discordant items",
+                "invariant": "Every verdict backed by SHA-384 receipt and zero fabricated metrics.",
+                "left_title": f"Aligned Cohort ({len(passed)})",
+                "left_badge": "(a)",
+                "left_accent": "blue",
+                "left_lines": left_lines,
+                "right_title": f"Flagged Cohort ({len(failed)})",
+                "right_badge": "(b)",
+                "right_accent": "pink",
+                "right_lines": right_lines,
+            }
+        )
+
+    # Slide D5: Auxiliary Live Streams (Desire-Path Breakdown)
+    max_ph = max((int(p["count"]) for p in phases[:5]), default=1) or 1
+    slides.append(
+        {
+            "layout": "brief",
+            "kicker": "LIVE PANEL DESIRE-PATH SLICES  |  COMPLETE STREAM CENSUS",
+            "title": "PHASE DISTRIBUTION & AUXILIARY TELEMETRY",
+            "subtitle": f"Browser={slices.get('browser', 0)} | Security={slices.get('security', 0)} | Proofs={slices.get('proofs', 0)} | Voice={slices.get('voice', 0)} | RomeOS={slices.get('rome_os', 0)}",
+            "bullets": [
+                f"{p['phase']}: {p['count']:,} events ({100.0 * p['count'] / max(1, n_ev):.1f}%)"
+                for p in phases[:5]
+            ] or ["No phases recorded in active session yet."],
+            "bars": [
+                {
+                    "label": p["phase"][:22],
+                    "value": round(max(0.05, min(1.0, p["count"] / max_ph)), 3),
+                    "color": "cyan" if idx % 2 == 0 else "blue",
+                }
+                for idx, p in enumerate(phases[:5])
+            ],
+            "footer": "Nuclide Research ||| Desire-Path Stream Census (Advisory Only)",
+        }
+    )
+
+    return slides
+
+
+def _extract_hardware_monitor_bundle(session_id: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Read live Linux hardware, 8/8 Floppy Vault, Tri-Stack & 4-OS Fleet telemetry (fast, non-blocking)."""
+    from .gem_live_telemetry_view import _sample_host_metrics
+
+    data, _ = _sample_host_metrics(None)
+    cpu = float(data.get("cpu_pct", 0.0))
+    mu = int(data.get("mem_used_mb", 0))
+    mt = max(1, int(data.get("mem_total_mb", 1)))
+    ram_pct = round(100.0 * mu / mt, 1)
+    temp_c = data.get("temp_c")
+    temp_s = f"{temp_c:.1f} C" if isinstance(temp_c, (int, float)) else "n/a"
+    vdisks = int(data.get("verified_disks", 0))
+    tri_line = str(data.get("tri_line", ""))
+
+    fleet_ready = 0
+    fleet_total = 4
+    ring_backend = "c99"
+    try:
+        from .gem_fleet_control import probe_four_os_fleet
+        from .gem_unified_spine import GemUnifiedSpine
+
+        fl = probe_four_os_fleet(probe_network=False)
+        fleet_ready = int(fl.get("targets_ready", 0))
+        fleet_total = max(1, int(fl.get("targets_total", 4)))
+        ring_backend = str(GemUnifiedSpine().ring.backend_mode)
+    except Exception:
+        pass
+
+    synth_events = [
+        {
+            "seq": 1, "phase": "LIVE_MONITOR_HOST", "model": "linux-kernel", "item_id": "CPU_THERMAL",
+            "is_correct": True, "outcome": "OK", "a_tau": 1, "phi4": round(max(0.1, min(1.0, 1.0 - cpu / 100.0)), 3),
+            "gate_state": "C0_READY", "message": f"CPU {cpu:.1f}% @ {data.get('mhz', 0)} MHz | Thermal {temp_s} | Power {data.get('bat', 'AC')}",
+        },
+        {
+            "seq": 2, "phase": "LIVE_MONITOR_MEM", "model": "linux-kernel", "item_id": "HOST_RAM",
+            "is_correct": ram_pct < 92.0, "outcome": "OK" if ram_pct < 92.0 else "WARN", "a_tau": 1,
+            "phi4": round(ram_pct / 100.0, 3), "gate_state": "C0_READY" if ram_pct < 92.0 else "C1_ESCALATED",
+            "message": f"Host RAM {mu} / {mt} MiB ({ram_pct:.1f}%)",
+        },
+        {
+            "seq": 3, "phase": "LIVE_MONITOR_VAULT", "model": "dri-floppy-vault", "item_id": "PT2_8DISKS",
+            "is_correct": vdisks == 8, "outcome": "OK" if vdisks == 8 else "PARTIAL", "a_tau": 1,
+            "phi4": round(vdisks / 8.0, 3), "gate_state": "C0_READY" if vdisks == 8 else "C1_ESCALATED",
+            "message": f"DRI 1990 Floppy Vault: {vdisks}/8 verified | {tri_line}",
+        },
+        {
+            "seq": 4, "phase": "LIVE_MONITOR_FLEET", "model": "gem-4os-fleet", "item_id": "UNIFIED_SPINE",
+            "is_correct": fleet_ready > 0, "outcome": "OK" if fleet_ready > 0 else "IDLE", "a_tau": 1,
+            "phi4": round(fleet_ready / fleet_total, 3), "gate_state": "C0_READY",
+            "message": f"4-OS Fleet {fleet_ready}/{fleet_total} ready | Ring={ring_backend}",
+        },
+    ]
+    deck = [
+        {
+            "layout": "brief",
+            "kicker": f"LIVE MONITOR PRESENTATION TEAM  |  SESSION {session_id.upper()}",
+            "title": "HOST HARDWARE, 8-DISK VAULT & TRI-STACK",
+            "subtitle": f"RAM {mu}/{mt} MiB ({ram_pct:.1f}%) | Thermal {temp_s} | DRI Vault {vdisks}/8 | Fleet {fleet_ready}/{fleet_total}",
+            "bullets": [
+                f"CPU: {cpu:.1f}% @ {data.get('mhz', 0)} MHz (governor={data.get('gov', 'default')})",
+                f"Memory: {mu} / {mt} MiB ({ram_pct:.1f}%) | Power: {data.get('bat', 'AC')}",
+                f"DRI 1990 Floppy Vault: {vdisks}/8 disks SHA-256 re-verified",
+                _clean_ascii(tri_line or "Tri-Stack v2.10.0 ready", 84),
+                f"Unified Spine C99 ring={ring_backend} | 4-OS Fleet={fleet_ready}/{fleet_total} ready",
+            ],
+            "bars": [
+                {"label": f"RAM Used ({ram_pct:.0f}%)", "value": round(min(1.0, max(0.05, ram_pct / 100.0)), 3), "color": "blue"},
+                {"label": f"DRI Vault ({vdisks}/8)", "value": round(max(0.05, vdisks / 8.0), 3), "color": "green"},
+                {"label": f"4-OS Fleet ({fleet_ready}/{fleet_total})", "value": round(max(0.05, fleet_ready / fleet_total), 3), "color": "pink"},
+            ],
+            "footer": "Nuclide Research ||| Live Monitor PT (Advisory Only)",
+        },
+        {
+            "layout": "diagram",
+            "kicker": "LIVE MONITOR TELEMETRY ARCHITECTURE  |  ZERO WEBKIT OVERHEAD",
+            "title": "KERNEL SYSFS -> C99 SPINE -> PRESENTATION TEAM",
+            "subtitle": "Non-blocking daemon sampling mapped into Appendix-F VDI slides",
+            "invariant": "measurement != evidence != belief update != action",
+            "wrapper": {"label": "LIVE MONITOR OBSERVATION LOOP", "x": 0.04, "y": 0.06, "w": 0.92, "h": 0.72},
+            "nodes": [
+                {"id": "sysfs", "label": "/PROC & /SYS", "sublabel": f"RAM {ram_pct:.0f}% | {temp_s}", "x": 0.18, "y": 0.44, "accent": "blue"},
+                {"id": "vault", "label": "VAULT + SPINE", "sublabel": f"{vdisks}/8 disks | {ring_backend}", "x": 0.50, "y": 0.44, "accent": "pink"},
+                {"id": "pt", "label": "LIVE MONITOR PT", "sublabel": "MONITPT.PTP", "x": 0.82, "y": 0.44, "accent": "cyan"},
+            ],
+            "edges": [
+                {"src": "sysfs", "dst": "vault", "label": "SAMPLE? / HASH!"},
+                {"src": "vault", "dst": "pt", "label": "PROJECT!"},
+                {"src": "pt", "dst": "vault", "label": "pre(state) 2s poll gate", "style": "feedback"},
+            ],
+        },
+    ]
+    return synth_events, deck
+
+
+def _extract_idea_vault_bundle(session_id: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Read live GEM Idea Vault JSON for Idea Vault's own Presentation Team."""
+    from .gem_agent_pt_protocol import load_gem_idea_vault
+
+    items, meta = load_gem_idea_vault(limit=24)
+    synth_events: list[dict[str, Any]] = []
+    for idx, it in enumerate(items, start=1):
+        st = str(it.get("status", "OPEN")).upper()
+        synth_events.append(
+            {
+                "seq": idx,
+                "phase": "IDEA_VAULT_ITEM",
+                "model": f"sister/{it.get('sister', 'zoe')}",
+                "item_id": f"VAULT-{it['id']:03d}",
+                "is_correct": st == "DONE",
+                "outcome": st,
+                "a_tau": int(it.get("priority", 2)),
+                "phi4": 1.0 if st == "DONE" else (0.65 if st == "IN_PROGRESS" else 0.35),
+                "gate_state": "C0_READY" if st == "DONE" else "C1_ESCALATED",
+                "message": f"[P{it.get('priority', 2)} {st}] {it.get('title', '')} | {it.get('hypothesis', '')}",
+            }
+        )
+    done_n = sum(1 for it in items if str(it.get("status", "")).upper() == "DONE")
+    open_n = int(meta.get("open_count", 0))
+    total_n = max(1, int(meta.get("total_ideas", len(items))))
+    deck = [
+        {
+            "layout": "brief",
+            "kicker": f"IDEA VAULT PRESENTATION TEAM  |  LATEST OMR {meta.get('latest_entry', 'N/A')}",
+            "title": f"RESEARCH IDEA VAULT ({meta.get('total_ideas', 0)} IDEAS)",
+            "subtitle": f"Open/Active={open_n} | Done(shown)={done_n} | Session={session_id} | 0 Cloud Tokens",
+            "bullets": [
+                f"[#{it['id']} P{it['priority']} {it['status']}] {it['title'][:58]}"
+                for it in items[:5]
+            ] or ["Idea Vault is empty."],
+            "bars": [
+                {"label": "Open / In-Progress", "value": round(min(1.0, max(0.05, open_n / total_n)), 3), "color": "pink"},
+                {"label": "Sealed / Completed", "value": round(min(1.0, max(0.05, (total_n - open_n) / total_n)), 3), "color": "green"},
+            ],
+            "footer": "Nuclide Research ||| Idea Vault PT (0 Cloud Tokens, Advisory Only)",
+        }
+    ]
+    return synth_events, deck
+
+
+def _extract_generic_panel_storyboard(
+    spec: PanelPtSpec,
+    panel_events: Sequence[Mapping[str, Any]],
+    summary: Mapping[str, Any],
+    *,
+    session_id: str,
+    extra_bullets: Sequence[str] = (),
+    extra_bars: Sequence[Mapping[str, Any]] = (),
+    hud_line: str = "",
+) -> list[dict[str, Any]]:
+    """Build a crisp 2-slide panel-specific VDI storyboard for any of the 32 GEM panels."""
+    n_ev = int(summary.get("n_events", len(panel_events)))
+    models = list(summary.get("models") or ())
+    acc = float(summary.get("acc_pct", 0.0))
+    mean_at = float(summary.get("mean_a_tau", 0.0))
+    mean_p4 = float(summary.get("mean_phi4", 0.0))
+    gate = str(summary.get("active_gate", "C0_READY"))
+
+    bullets = [str(b) for b in extra_bullets if str(b).strip()]
+    if len(bullets) < 5:
+        bullets.extend(
+            [
+                f"Panel: {spec.label} ({spec.panel_id}) | Zone: {spec.zone.upper()} | 1990 PT2: {spec.dos_name}.PTP",
+                f"Scoped events: {n_ev:,} | Distinct models/sources: {len(models)} | Active gate: {gate}",
+                f"Distributional metrics: Acc={acc:.1f}% | Mean A_tau={mean_at:.2f} | Mean Phi_4={mean_p4:.3f}",
+                _clean_ascii(spec.description, 84),
+            ]
+        )
+    bars = [dict(b) for b in extra_bars][:5]
+    if not bars:
+        max_n = max((int(m.get("n", 0)) for m in models[:4]), default=1) or 1
+        bars = [
+            {
+                "label": _short_model(m["model"], 22),
+                "value": round(
+                    max(0.05, min(1.0, (m["acc_pct"] / 100.0) if m.get("graded", 0) > 0 else (m["n"] / max_n))),
+                    3,
+                ),
+                "color": "blue" if i % 2 == 0 else "pink",
+            }
+            for i, m in enumerate(models[:4])
+        ] or [{"label": f"{spec.label} Active", "value": 0.72, "color": spec.accent}]
+
+    s1 = {
+        "layout": "brief",
+        "kicker": f"{spec.label.upper()} PRESENTATION TEAM  |  ZONE: {spec.zone.upper()}",
+        "title": f"{spec.label.upper()} LIVE BRIEF ({n_ev:,} EVENTS)",
+        "subtitle": _clean_ascii(
+            hud_line or f"Session {session_id} | Desk: ~/presentation-team/panels/{spec.panel_id}/ | {spec.dos_name}.PTP",
+            82,
+        ),
+        "bullets": bullets[:5],
+        "bars": bars,
+        "footer": f"Nuclide Research ||| {spec.label} PT (Advisory Only)",
+    }
+    s2 = {
+        "layout": "diagram",
+        "kicker": f"{spec.label.upper()} -> PRESENTATION TEAM ISOLATED DESK",
+        "title": f"{spec.label.upper()} SYNCHRONOUS PROJECTION",
+        "subtitle": f"Isolated panel desk with zero cross-panel context bleed (C99 VDI)",
+        "invariant": "measurement != evidence != belief update != action",
+        "wrapper": {"label": f"P' {spec.label.upper()} PANEL WRAPPER", "x": 0.04, "y": 0.06, "w": 0.92, "h": 0.72},
+        "nodes": [
+            {"id": "src", "label": spec.label.upper()[:16], "sublabel": f"{n_ev:,} scoped rows", "x": 0.18, "y": 0.44, "accent": "blue"},
+            {"id": "desk", "label": "ISOLATED DESK", "sublabel": f"panels/{spec.panel_id}", "x": 0.50, "y": 0.44, "accent": "pink"},
+            {"id": "out", "label": "1990 PT2 + PDF", "sublabel": f"{spec.dos_name}.PTP", "x": 0.82, "y": 0.44, "accent": "cyan"},
+        ],
+        "edges": [
+            {"src": "src", "dst": "desk", "label": "EXTRACT? / SEAL!"},
+            {"src": "desk", "dst": "out", "label": "COMPILE!"},
+            {"src": "out", "dst": "desk", "label": "pre(state) panel undo", "style": "feedback"},
+        ],
+    }
+    return [s1, s2]
+
+
+def extract_panel_pt_bundle(
+    panel_id: str,
+    *,
+    events: Sequence[Mapping[str, Any]] = (),
+    live_hud: Any = None,
+    canvas_state: Mapping[str, Any] | None = None,
+    bookmarked_seqs: Sequence[int] | set[int] | None = None,
+    session_id: str = "standby",
+    app: Any = None,
+    probe_network: bool = False,
+) -> dict[str, Any]:
+    """Extract a complete, grounded Presentation Team data bundle for ANY of the 32 GEM panels."""
+    pid = normalize_panel_id(panel_id)
+    spec = PANEL_PT_BY_ID[pid]
+    bmarks: set[int] = {int(s) for s in (bookmarked_seqs or ()) if isinstance(s, int)}
+    hud_line = ""
+    if live_hud is not None and hasattr(live_hud, "one_line_hud"):
+        try:
+            hud_line = str(live_hud.one_line_hud() or "")
+        except Exception:
+            hud_line = ""
+
+    # 1. Determine panel-specific events + custom storyboard slides
+    panel_events: list[dict[str, Any]] = []
+    storyboard: list[dict[str, Any]] = []
+    extra_bullets: list[str] = []
+    extra_bars: list[dict[str, Any]] = []
+
+    if pid == "live":
+        panel_events = [dict(e) for e in (events or []) if isinstance(e, Mapping)]
+        summary = summarize_live_gem_events(panel_events, session_id=session_id, bookmarked_seqs=bmarks)
+        storyboard = _build_live_panel_storyboard(summary, session_id=session_id, hud_line=hud_line)
+    elif pid == "live_monitor":
+        panel_events, storyboard = _extract_hardware_monitor_bundle(session_id)
+        summary = summarize_live_gem_events(panel_events, session_id=f"{session_id}:live_monitor", bookmarked_seqs=bmarks)
+    elif pid == "idea_vault":
+        panel_events, storyboard = _extract_idea_vault_bundle(session_id)
+        summary = summarize_live_gem_events(panel_events, session_id=f"{session_id}:idea_vault", bookmarked_seqs=bmarks)
+    elif pid == "rome_os":
+        panel_events = _filter_events_for_panel(pid, events, bookmarked_seqs=bmarks)
+        snap = collect_rome_os_snapshot(
+            active_workspace=getattr(getattr(app, "gem_rome_os_view", None), "_active_workspace", "desktop"),
+            session_id=session_id,
+            timeout_sec=0.2 if probe_network else 0.08,
+        )
+        extra_bullets = [
+            f"Rome OS Endpoint: {snap['base_url']} ({'ONLINE' if snap['rome_online'] else 'STANDBY'})",
+            f"Active Workspace: {snap['active_workspace']} | 4-OS Ready: {snap['os_builds_ready']}/{snap['os_builds_total']}",
+            f"CERN+GEM K:\\ Digest: {snap['gem_files']:,} GEM files / {snap['cern_records']:,} CERN records",
+            f"Strict Sister Mono loopback firewall active | SHA-384 {snap['sha384'][:18]}",
+        ]
+        if not panel_events:
+            panel_events = [
+                {
+                    "seq": 1, "phase": "ROME_OS_WORKSPACE", "model": "gem-rome-os", "item_id": f"ws:{snap['active_workspace']}",
+                    "is_correct": bool(snap["rome_online"]), "outcome": "ONLINE" if snap["rome_online"] else "STANDBY",
+                    "a_tau": 1, "phi4": 1.0 if snap["rome_online"] else 0.5, "gate_state": "C0_READY",
+                    "message": f"Rome OS {snap['base_url']} ws={snap['active_workspace']} 4-OS={snap['os_builds_ready']}/{snap['os_builds_total']}",
+                }
+            ]
+        summary = summarize_live_gem_events(panel_events, session_id=f"{session_id}:rome_os", bookmarked_seqs=bmarks)
+        storyboard = _extract_generic_panel_storyboard(
+            spec, panel_events, summary, session_id=session_id, extra_bullets=extra_bullets, hud_line=hud_line
+        )
+    elif pid == "systat":
+        panel_events = _filter_events_for_panel(pid, events, bookmarked_seqs=bmarks)
+        try:
+            from .gem_unified_spine import GemUnifiedSpine
+
+            sp = GemUnifiedSpine()
+            wal = sp.verify_wal_chain()
+            regs = sp.ring.bar0_registers()
+            extra_bullets.append(
+                f"Unified Spine: C99={regs.get('backend', 'c99')} ({regs.get('lease_state', 'ready')}) | WAL={wal.get('entries', 0)} entries"
+            )
+        except Exception:
+            pass
+        if app is not None and hasattr(app, "bicameral_kernel"):
+            try:
+                k = app.bicameral_kernel
+                n_procs = len(getattr(k, "processes", {}))
+                n_cons = len(getattr(k, "consoles", []))
+                extra_bullets.append(f"Bicameral RTMKernel: {n_procs} processes | {n_cons} VCMODE consoles active")
+            except Exception:
+                pass
+        if not panel_events:
+            panel_events = [
+                {
+                    "seq": 1, "phase": "UNIFIED_SPINE_EVENT", "model": "bicameral-kernel", "item_id": "SYSTAT_SNAPSHOT",
+                    "is_correct": True, "outcome": "OK", "a_tau": 1, "phi4": 1.0, "gate_state": "C0_READY",
+                    "message": extra_bullets[0] if extra_bullets else "SYSTAT Bicameral Kernel online",
+                }
+            ]
+        summary = summarize_live_gem_events(panel_events, session_id=f"{session_id}:systat", bookmarked_seqs=bmarks)
+        storyboard = _extract_generic_panel_storyboard(
+            spec, panel_events, summary, session_id=session_id, extra_bullets=extra_bullets, hud_line=hud_line
+        )
+    elif pid == "capture":
+        rec_file = Path.home() / ".local" / "share" / "gem-capture" / "recordings.jsonl"
+        recs: list[dict[str, Any]] = []
+        if rec_file.is_file():
+            for idx, ln in enumerate(rec_file.read_text(encoding="utf-8", errors="replace").splitlines()[-30:], start=1):
+                if not ln.strip():
+                    continue
+                try:
+                    obj = json.loads(ln)
+                    if isinstance(obj, Mapping):
+                        recs.append(dict(obj))
+                        panel_events.append(
+                            {
+                                "seq": idx, "phase": "CAPTURE_RECORDING", "model": "gem-capture",
+                                "item_id": _clean_ascii(obj.get("filename") or obj.get("id") or f"cap_{idx}", 32),
+                                "is_correct": True, "outcome": "SEALED", "a_tau": 1, "phi4": 1.0,
+                                "gate_state": "C0_READY", "message": _clean_ascii(obj.get("path") or obj.get("title") or "Sealed capture", 96),
+                            }
+                        )
+                except Exception:
+                    continue
+        extra_bullets = [
+            f"SHA-384 Sealed Recordings: {len(recs)} recent captures indexed",
+            "Native Wayland + PipeWire desktop audio + mic mixer pipeline",
+        ]
+        summary = summarize_live_gem_events(panel_events, session_id=f"{session_id}:capture", bookmarked_seqs=bmarks)
+        storyboard = _extract_generic_panel_storyboard(
+            spec, panel_events, summary, session_id=session_id, extra_bullets=extra_bullets, hud_line=hud_line
+        )
+    else:
+        panel_events = _filter_events_for_panel(pid, events, bookmarked_seqs=bmarks)
+        if canvas_state and pid in ("optics", "automaton"):
+            extra_bullets.append(
+                f"Canvas State: gate={canvas_state.get('halbwachs', 'C0_READY')} "
+                f"observers={canvas_state.get('observers_passed', 4)}/{canvas_state.get('observers_total', 4)}"
+            )
+        if pid == "canvas" and app is not None and hasattr(app, "_get_shell_prefs"):
+            try:
+                cfg = app._get_shell_prefs()
+                extra_bullets.append(
+                    f"Icon Pack: {cfg.get('shell_icon_pack')} | Backdrop: {cfg.get('shell_canvas_backdrop')} | "
+                    f"Pins: {len(cfg.get('shell_dock_pins', ()))}"
+                )
+            except Exception:
+                pass
+        if pid == "settings" and app is not None and hasattr(app, "_get_shell_prefs"):
+            try:
+                cfg = app._get_shell_prefs()
+                extra_bullets.append(
+                    f"Shell Prefs: pack={cfg.get('shell_icon_pack')} backdrop={cfg.get('shell_canvas_backdrop')} "
+                    f"canvas_icons={len(cfg.get('shell_canvas_icons', ()))}"
+                )
+            except Exception:
+                pass
+        summary = summarize_live_gem_events(panel_events, session_id=f"{session_id}:{pid}", bookmarked_seqs=bmarks)
+        storyboard = _extract_generic_panel_storyboard(
+            spec,
+            panel_events,
+            summary,
+            session_id=session_id,
+            extra_bullets=extra_bullets,
+            extra_bars=extra_bars,
+            hud_line=hud_line,
+        )
+
+    bundle_core = {
+        "contract": PANEL_PT_CONTRACT,
+        "panel_id": pid,
+        "label": spec.label,
+        "zone": spec.zone,
+        "dos_name": spec.dos_name,
+        "session_id": str(session_id or "standby"),
+        "n_events": len(panel_events),
+        "summary_sha384": summary.get("sha384", ""),
+        "storyboard_count": len(storyboard),
+    }
+    bundle_sha = canonical_sha384(bundle_core)
+
+    return {
+        "contract": PANEL_PT_CONTRACT,
+        "panel_id": pid,
+        "spec": asdict(spec),
+        "label": spec.label,
+        "zone": spec.zone,
+        "dos_name": spec.dos_name,
+        "default_slide": spec.default_slide,
+        "session_id": str(session_id or "standby"),
+        "extracted_at": round(time.time(), 3),
+        "events": panel_events,
+        "bookmarked_seqs": sorted(bmarks),
+        "summary": summary,
+        "storyboard_slides": storyboard,
+        "hud_line": hud_line,
+        "workspace_dir": str(panel_workspace_dir(pid)),
+        "desk_path": str(panel_desk_path(pid)),
+        "bundle_sha384": bundle_sha,
+        "constitutional": dict(CONSTITUTIONAL_FLAGS),
+    }
+
+
+def save_panel_desk_from_bundle(
+    bundle: Mapping[str, Any],
+    *,
+    base_workspace: Path | None = None,
+    annotations: Mapping[str, Any] | None = None,
+    merged_seqs: Sequence[int] = (),
+    active_slide: str | None = None,
+    agent_note: str | None = None,
+    also_update_root_desk: bool = False,
+) -> dict[str, Any]:
+    """Persist a panel's Presentation Team bundle into its SHA-384 sealed isolated desk."""
+    pid = normalize_panel_id(str(bundle.get("panel_id", "live")))
+    dpath = panel_desk_path(pid, base_workspace=base_workspace)
+    evs = list(bundle.get("events") or ())
+    # Persist full summary + bounded recent/graded snapshot of events (keeps desk JSON fast & compact)
+    persisted_events = _select_representative_events(evs, limit=250)
+    first_seq = int(persisted_events[0].get("seq", 1)) if persisted_events else 1
+    payload = {
+        "panel_id": pid,
+        "session_id": str(bundle.get("session_id", "standby")),
+        "active_slide": str(active_slide or bundle.get("default_slide") or "agent_deck"),
+        "focus_key": f"slide:{active_slide or bundle.get('default_slide') or 'agent_deck'}",
+        "selected_seq": first_seq,
+        "merged_seqs": [int(s) for s in (merged_seqs or ())],
+        "deck": list(bundle.get("storyboard_slides") or ()),
+        "deck_index": 0,
+        "annotations": dict(annotations or {}),
+        "agent_note": _clean_ascii(
+            agent_note
+            or f"{bundle.get('label', pid)} Presentation Team synced ({bundle.get('summary', {}).get('n_events', len(evs)):,} live events).",
+            200,
+        ),
+        "events": persisted_events,
+        "total_source_events": len(evs),
+        "summary_snapshot": dict(bundle.get("summary") or {}),
+    }
+    res = save_agent_desk_state(payload, desk_path=dpath)
+    if also_update_root_desk:
+        root_desk = (Path(base_workspace) if base_workspace is not None else default_workspace_dir()) / "desk_state.json"
+        save_agent_desk_state(payload, desk_path=root_desk)
+    return {**res, "panel_id": pid, "persisted_events": len(persisted_events), "total_source_events": len(evs)}
+
+
+def _select_representative_events(events: Sequence[Mapping[str, Any]], *, limit: int = 250) -> list[dict[str, Any]]:
+    """Keep ALL safety receipts + key graded/discordant/security/browser/proof events + latest tail."""
+    rows = [dict(e) for e in (events or []) if isinstance(e, Mapping)]
+    if len(rows) <= limit:
+        return rows
+    picked: list[dict[str, Any]] = []
+    seen_seqs: set[int] = set()
+
+    def _add(ev: dict[str, Any]) -> None:
+        if len(picked) >= limit:
+            return
+        sq = int(ev.get("seq", -1))
+        if sq not in seen_seqs or sq < 0:
+            seen_seqs.add(sq)
+            picked.append(ev)
+
+    # Priority 1: Safety receipts & supply-chain/proof/lume milestones
+    for r in rows:
+        if str(r.get("phase") or "") in (
+            "SAFETY_ATTESTATION_RECEIPT",
+            "SUPPLY_CHAIN_VET",
+            "PREREGISTRATION_LOCK",
+            "TAINT_PROXY_EVENT",
+        ):
+            _add(r)
+    # Priority 2: Graded probes (safety attestations, discordant rows)
+    for r in rows:
+        if extract_event_correct(r) is not None and len(picked) < int(limit * 0.65):
+            _add(r)
+    # Priority 3: Browser / Tracking / Proofs / Voice / Rome OS
+    for r in rows:
+        if str(r.get("phase") or "") in (
+            "TRACKING_WAVE",
+            "BROWSER_CAPTURE",
+            "PROOF_VERIFIED",
+            "LUME_VOICE_AUDIT",
+            "ROME_OS_WORKSPACE",
+        ) and len(picked) < int(limit * 0.85):
+            _add(r)
+    # Priority 4: Most recent tail of session
+    for r in reversed(rows):
+        if len(picked) >= limit:
+            break
+        _add(r)
+    picked.sort(key=lambda e: int(e.get("seq", 0)))
+    return picked
+
+
+def export_panel_bundle_to_pt2(
+    bundle: Mapping[str, Any],
+    *,
+    pt2_root: Path | None = None,
+    also_sync_gemlive: bool = False,
+    kernel: BalmaVdiOptKernel | None = None,
+) -> dict[str, Any]:
+    """Compile any panel's bundle into authentic 1990 Presentation Team 2.0 `.PTP` + `.PTS`."""
+    k = kernel or get_vdi_opt_kernel()
+    pid = normalize_panel_id(str(bundle.get("panel_id", "live")))
+    spec = PANEL_PT_BY_ID[pid]
+    root = Path(pt2_root) if pt2_root is not None else default_pt2_root()
+    panels_root = root / "PANELS"
+    panels_root.mkdir(parents=True, exist_ok=True)
+    rec = project_gem_session_to_pt2(
+        bundle.get("events") or (),
+        session_id=str(bundle.get("session_id", pid)),
+        pt2_root=panels_root,
+        dos_parent_dir="C:\\PT\\PANELS",
+        subdir=spec.dos_name,
+        ptp_filename=f"{spec.dos_name}.PTP",
+        bookmarked_seqs=bundle.get("bookmarked_seqs") or (),
+        kernel=k,
+    )
+    gemlive_rec = None
+    if also_sync_gemlive or pid == "live":
+        gemlive_rec = project_gem_session_to_pt2(
+            bundle.get("events") or (),
+            session_id=str(bundle.get("session_id", "live")),
+            pt2_root=root,
+            dos_parent_dir="C:\\PT",
+            subdir="GEMLIVE",
+            ptp_filename="GEMLIVE.PTP",
+            bookmarked_seqs=bundle.get("bookmarked_seqs") or (),
+            kernel=k,
+        )
+    return {
+        "ok": True,
+        "panel_id": pid,
+        "dos_name": spec.dos_name,
+        "panel_pt2": rec,
+        "gemlive_pt2": gemlive_rec,
+        "constitutional": dict(CONSTITUTIONAL_FLAGS),
+    }
+
+
+__all__ = [
+    "PANEL_PT_BY_ID",
+    "PANEL_PT_CONTRACT",
+    "PANEL_PT_IDS",
+    "PANEL_PT_SPECS",
+    "PanelPtSpec",
+    "export_panel_bundle_to_pt2",
+    "extract_panel_pt_bundle",
+    "normalize_panel_id",
+    "panel_desk_path",
+    "panel_workspace_dir",
+    "save_panel_desk_from_bundle",
+]

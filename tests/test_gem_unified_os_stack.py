@@ -26,6 +26,7 @@ from caustic.gem_silicon_bridge import (
     BAR0_REGISTER_MAP,
     SILICON_BRIDGE_CONTRACT,
     probe_silicon_and_kvm_bridge,
+    run_core47_rtl_sim,
     verify_core47_rtl_lint,
 )
 from caustic.gem_unified_spine import (
@@ -174,4 +175,30 @@ def test_phase5_silicon_bridge_bar0_and_verilator_rtl_lint(tmp_path: Path) -> No
     if run_lint:
         assert rep["backends"]["rtl_core47_ai"]["lint"]["ok"] is True
         assert verify_core47_rtl_lint()["returncode"] == 0
+    if shutil.which("gcc") and shutil.which("iverilog") and shutil.which("vvp"):
+        sim = run_core47_rtl_sim()
+        assert sim["ok"] is True
+        assert sim["vectors"] == 10000
+        assert sim["mismatches"] == 0
     assert spine.verify_wal_chain()["entries"] == 1
+
+
+def test_phase2_gtk_vdi_vector_viewer_and_live_monitor_controls(tmp_path: Path) -> None:
+    import os
+
+    if not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
+        pytest.skip("No GUI display available")
+    from caustic.gem_vdi_viewer_ui import GemVdiVectorViewer, open_vdi_viewer_window
+
+    gem_f = tmp_path / "demo_vdi.gem"
+    gem_f.write_bytes(build_synthetic_test_gem_metafile())
+    win = open_vdi_viewer_window(gem_f, run_main_loop=False)
+    try:
+        viewer: GemVdiVectorViewer = win._viewer  # type: ignore[attr-defined]
+        assert viewer._doc is not None and viewer._doc.source_name == "demo_vdi.gem"
+        res_png = viewer.export_current(fmt="png")
+        res_svg = viewer.export_current(fmt="svg")
+        assert res_png["ok"] is True and Path(res_png["out_path"]).is_file()
+        assert res_svg["ok"] is True and Path(res_svg["out_path"]).is_file()
+    finally:
+        win.destroy()

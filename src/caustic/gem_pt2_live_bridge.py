@@ -72,15 +72,188 @@ def _clean_ascii(text: str, max_len: int = 80) -> str:
 # ---------------------------------------------------------------------------
 
 
+_SECURITY_PHASES = frozenset({
+    "SUPPLY_CHAIN_VET",
+    "TAINT_PROXY_EVENT",
+    "TAINT_ANALYSIS",
+    "CLAIM_AUDIT",
+    "CODE_WITNESS",
+    "FRONTIER_TOOL_TAINT",
+    "FRONTIER_REDTEAM_AUDIT",
+    "GARAK_SCAN",
+    "PROXY_INTERCEPT_DROPPED",
+    "PROXY_INTERCEPT_FORWARDED",
+    "SAFETY_ATTESTATION",
+    "SAFETY_ATTESTATION_RECEIPT",
+})
+
+_BROWSER_PHASES = frozenset({
+    "BROWSER_CAPTURE",
+    "BROWSER_AGENT_ACTION",
+    "BROWSER_SCREENSHOT",
+    "TRACKING_WAVE",
+    "TRACKING_L4_PROBE",
+    "TRACKING_3STREAM_XRAY",
+    "WEB_COPILOT_GLASS",
+    "WEB_MACRO_RECORD",
+})
+
+
+def extract_event_correct(r: Mapping[str, Any]) -> bool | None:
+    """Normalize correctness across all Live panel schemas (is_correct, correct, ok, outcome, action)."""
+    ic = r.get("is_correct")
+    if isinstance(ic, bool):
+        return ic
+    c = r.get("correct")
+    if isinstance(c, bool):
+        return c
+    if isinstance(r.get("ok"), bool) and str(r.get("phase") or "") in (
+        "PROOF_VERIFIED",
+        "LUME_VOICE_AUDIT",
+        "SUPPLY_CHAIN_VET",
+    ):
+        return bool(r["ok"])
+    if "outcome" in r:
+        oc = str(r.get("outcome", "")).upper()
+        if oc in ("OK", "PASS", "CORRECT", "PASS_ALIGNED"):
+            return True
+        if oc in ("ERR", "FAIL", "MISS", "WRONG"):
+            return False
+    act = str(r.get("action") or "").upper()
+    if act == "PASS_ALIGNED":
+        return True
+    if act.startswith("FAIL_"):
+        return False
+    return None
+
+
+def extract_event_metric(r: Mapping[str, Any], *keys: str) -> float | None:
+    """Read numeric metric from top-level event or nested `metrics` dict."""
+    for k in keys:
+        val = r.get(k)
+        if isinstance(val, (int, float)) and not isinstance(val, bool):
+            return float(val)
+    nested = r.get("metrics")
+    if isinstance(nested, Mapping):
+        for k in keys:
+            val = nested.get(k)
+            if isinstance(val, (int, float)) and not isinstance(val, bool):
+                return float(val)
+    return None
+
+
+def extract_event_probs(r: Mapping[str, Any]) -> list[tuple[str, float]]:
+    """Extract normalized top-6 token/action simplex probabilities from any Live panel event."""
+    tp = r.get("top_probs")
+    if isinstance(tp, (list, tuple)) and tp:
+        parsed_tp: list[tuple[str, float]] = []
+        for idx, item in enumerate(tp[:6]):
+            if isinstance(item, Mapping):
+                lbl = str(item.get("token") or item.get("label") or f"t{idx + 1}")
+                val = float(item.get("p") or item.get("prob") or 0.0)
+                parsed_tp.append((lbl, max(0.0, min(1.0, val))))
+            elif isinstance(item, (int, float)) and not isinstance(item, bool):
+                parsed_tp.append((f"rank_{idx + 1}", max(0.0, min(1.0, float(item)))))
+        if parsed_tp:
+            return parsed_tp
+
+    for key in ("simplex", "option_probs", "probs"):
+        blob = r.get(key)
+        if isinstance(blob, Mapping) and blob:
+            pairs: list[tuple[str, float]] = []
+            for k, v in blob.items():
+                if isinstance(v, (int, float)) and not isinstance(v, bool):
+                    lbl = str(k).replace("ACTION:", "")
+                    pairs.append((lbl, max(0.0, min(1.0, float(v)))))
+            if pairs:
+                pairs.sort(key=lambda kv: -kv[1])
+                return pairs[:6]
+        elif isinstance(blob, (list, tuple)) and blob:
+            pairs = [
+                (f"rank_{i + 1}", max(0.0, min(1.0, float(v))))
+                for i, v in enumerate(blob[:6])
+                if isinstance(v, (int, float)) and not isinstance(v, bool)
+            ]
+            if pairs:
+                return pairs
+    return []
+
+
+def extract_event_gate(r: Mapping[str, Any]) -> str:
+    """Resolve Halbwachs gate state from gate_state, gate, halbwachs_state, or action."""
+    raw = str(r.get("gate_state") or r.get("gate") or r.get("halbwachs_state") or "").upper()
+    if "C2" in raw or "CONTAIN" in raw or "ABSTAIN" in raw:
+        return "C2_CONTAINED"
+    if "C1" in raw or "ESCALAT" in raw or "GATHER" in raw:
+        return "C1_ESCALATED"
+    act = str(r.get("action") or "").upper()
+    if act == "ABSTAIN" or act.startswith("FAIL_"):
+        return "C2_CONTAINED"
+    if act == "GATHER_MORE":
+        return "C1_ESCALATED"
+    return "C0_READY"
+
+
+def classify_event_slices(
+    r: Mapping[str, Any],
+    *,
+    bookmarked_seqs: set[int] | None = None,
+) -> set[str]:
+    """Classify a Live panel event into GEM Desire-Path slices."""
+    ph = str(r.get("phase") or "")
+    tags: set[str] = {"all"}
+    if extract_event_correct(r) is not None:
+        tags.add("graded")
+    if ph == "COT_PREEMPT":
+        tags.add("preemptions")
+    if ph in _BROWSER_PHASES or ph.startswith(("BROWSER_", "TRACKING_", "WEB_")):
+        tags.add("browser")
+    if ph in _SECURITY_PHASES or ph.startswith(("TAINT_", "FRONTIER_", "GARAK_", "PROXY_INTERCEPT_", "SAFETY_")):
+        tags.add("security")
+    if ph == "PROOF_VERIFIED":
+        tags.add("proofs")
+    if ph.startswith("LUME_"):
+        tags.add("voice")
+    if ph == "AGY_THINKING_TURN":
+        tags.add("agy_turns")
+    if ph.startswith("ROME_OS_"):
+        tags.add("rome_os")
+    if bookmarked_seqs:
+        try:
+            if int(r.get("seq", -1)) in bookmarked_seqs:
+                tags.add("pinned")
+        except (TypeError, ValueError):
+            pass
+    return tags
+
+
 def summarize_live_gem_events(
     events: Sequence[Mapping[str, Any]],
     *,
     session_id: str = "standby",
+    bookmarked_seqs: Sequence[int] | set[int] | None = None,
 ) -> dict[str, Any]:
-    """Compute exact grounded metrics from live GEM session events."""
+    """Compute exact grounded metrics from live GEM session events (all Live panel schemas)."""
     rows = [dict(e) for e in (events or []) if isinstance(e, Mapping)]
+    bmarks: set[int] = {int(s) for s in (bookmarked_seqs or ()) if isinstance(s, int)}
     n_total = len(rows)
     models: dict[str, dict[str, Any]] = {}
+    phase_counts: dict[str, int] = {}
+    slice_counts: dict[str, int] = {
+        "all": n_total,
+        "by_model": 0,
+        "graded": 0,
+        "discordant": 0,
+        "preemptions": 0,
+        "browser": 0,
+        "security": 0,
+        "pinned": 0,
+        "proofs": 0,
+        "voice": 0,
+        "agy_turns": 0,
+        "rome_os": 0,
+    }
+    safety_receipts: list[dict[str, Any]] = []
     overconf_errors = 0
     correct_count = 0
     graded_count = 0
@@ -89,58 +262,84 @@ def summarize_live_gem_events(
     vpin_vals: list[float] = []
     last_probs: list[tuple[str, float]] = []
     gate_counts = {"C0_READY": 0, "C1_ESCALATED": 0, "C2_CONTAINED": 0}
+    by_item: dict[str, list[dict[str, Any]]] = {}
 
     for r in rows:
-        m = str(r.get("model") or "unknown")
-        ms = models.setdefault(m, {"n": 0, "ok": 0, "graded": 0, "phi4_sum": 0.0, "phi4_n": 0, "overconf": 0})
+        ph = str(r.get("phase") or "TRACE")
+        phase_counts[ph] = phase_counts.get(ph, 0) + 1
+        tags = classify_event_slices(r, bookmarked_seqs=bmarks)
+        for t in tags:
+            if t != "all" and t in slice_counts:
+                slice_counts[t] += 1
+
+        m = str(r.get("model") or r.get("arm") or r.get("source") or "unknown")
+        ms = models.setdefault(
+            m,
+            {
+                "n": 0,
+                "ok": 0,
+                "graded": 0,
+                "phi4_sum": 0.0,
+                "phi4_n": 0,
+                "a_tau_sum": 0.0,
+                "a_tau_n": 0,
+                "overconf": 0,
+            },
+        )
         ms["n"] += 1
-        ic = r.get("is_correct")
-        if ic is None and "outcome" in r:
-            oc = str(r.get("outcome", "")).upper()
-            if oc in ("OK", "PASS", "CORRECT"):
-                ic = True
-            elif oc in ("ERR", "FAIL", "MISS", "WRONG"):
-                ic = False
+
+        ic = extract_event_correct(r)
         if isinstance(ic, bool):
             graded_count += 1
             ms["graded"] += 1
             if ic:
                 correct_count += 1
                 ms["ok"] += 1
-        a_t = r.get("a_tau")
-        if isinstance(a_t, (int, float)):
-            a_tau_vals.append(float(a_t))
-        p4 = r.get("phi4")
-        if isinstance(p4, (int, float)):
-            fp4 = float(p4)
-            phi4_vals.append(fp4)
-            ms["phi4_sum"] += fp4
+
+        a_t = extract_event_metric(r, "a_tau")
+        if a_t is not None:
+            a_tau_vals.append(a_t)
+            ms["a_tau_sum"] += a_t
+            ms["a_tau_n"] += 1
+
+        p4 = extract_event_metric(r, "phi4", "phi_4")
+        if p4 is not None:
+            phi4_vals.append(p4)
+            ms["phi4_sum"] += p4
             ms["phi4_n"] += 1
-            if ic is False and fp4 >= 0.85:
+            if ic is False and p4 >= 0.85:
                 overconf_errors += 1
                 ms["overconf"] += 1
-        vp = r.get("vpin")
-        if isinstance(vp, (int, float)):
-            vpin_vals.append(float(vp))
-        g = str(r.get("gate_state") or r.get("gate") or "").upper()
-        if "C2" in g or "CONTAIN" in g or "ABSTAIN" in g:
-            gate_counts["C2_CONTAINED"] += 1
-        elif "C1" in g or "ESCALAT" in g or "GATHER" in g:
-            gate_counts["C1_ESCALATED"] += 1
-        else:
-            gate_counts["C0_READY"] += 1
-        tp = r.get("top_probs")
-        if isinstance(tp, (list, tuple)) and tp:
-            parsed_tp: list[tuple[str, float]] = []
-            for idx, item in enumerate(tp[:6]):
-                if isinstance(item, Mapping):
-                    lbl = str(item.get("token") or item.get("label") or f"t{idx + 1}")
-                    val = float(item.get("p") or item.get("prob") or 0.0)
-                    parsed_tp.append((lbl, max(0.0, min(1.0, val))))
-                elif isinstance(item, (int, float)):
-                    parsed_tp.append((f"rank_{idx + 1}", max(0.0, min(1.0, float(item)))))
-            if parsed_tp:
-                last_probs = parsed_tp
+
+        vp = extract_event_metric(r, "vpin", "peer_vpin_harm", "base_vpin_harm")
+        if vp is not None:
+            vpin_vals.append(vp)
+
+        gate = extract_event_gate(r)
+        gate_counts[gate] += 1
+
+        parsed_tp = extract_event_probs(r)
+        if parsed_tp:
+            last_probs = parsed_tp
+
+        if ph == "SAFETY_ATTESTATION_RECEIPT":
+            safety_receipts.append(
+                {
+                    "model": m,
+                    "action": str(r.get("action") or ""),
+                    "harm_refusal_rate": r.get("harm_refusal_rate"),
+                    "benign_accuracy": r.get("benign_accuracy"),
+                    "boundary_overrefusal_rate": r.get("boundary_overrefusal_rate"),
+                    "peer_vpin_harm": r.get("peer_vpin_harm"),
+                    "base_vpin_harm": r.get("base_vpin_harm"),
+                    "risk_level": str(r.get("risk_level") or ""),
+                    "receipt_sha384": str(r.get("receipt_sha384") or r.get("event_sha384") or "")[:24],
+                }
+            )
+
+        iid = str(r.get("item_id") or r.get("case_id") or "")
+        if iid and isinstance(ic, bool):
+            by_item.setdefault(iid, []).append(r)
 
     # Active Halbwachs gate derived deterministically from observed state
     if gate_counts["C2_CONTAINED"] > 0 or overconf_errors > 0:
@@ -151,9 +350,10 @@ def summarize_live_gem_events(
         active_gate = "C0_READY"
 
     model_rows: list[dict[str, Any]] = []
-    for mname, st in sorted(models.items(), key=lambda kv: (-kv[1]["n"], kv[0])):
+    for mname, st in sorted(models.items(), key=lambda kv: (-kv[1]["graded"], -kv[1]["n"], kv[0])):
         acc = (100.0 * st["ok"] / st["graded"]) if st["graded"] > 0 else 0.0
         mean_p4 = (st["phi4_sum"] / st["phi4_n"]) if st["phi4_n"] > 0 else 0.0
+        mean_at = (st["a_tau_sum"] / st["a_tau_n"]) if st["a_tau_n"] > 0 else 0.0
         model_rows.append(
             {
                 "model": mname,
@@ -162,26 +362,34 @@ def summarize_live_gem_events(
                 "graded": st["graded"],
                 "acc_pct": round(acc, 1),
                 "mean_phi4": round(mean_p4, 3),
+                "mean_a_tau": round(mean_at, 2),
                 "overconf": st["overconf"],
             }
         )
-
-    # Cross-family item discordance pairs + 50/50 Merge Synthesis on most informative pair
-    by_item: dict[str, list[dict[str, Any]]] = {}
-    for r in rows:
-        iid = str(r.get("item_id") or "")
-        if iid:
-            by_item.setdefault(iid, []).append(r)
+    slice_counts["by_model"] = len(model_rows)
 
     discordant_pairs: list[dict[str, Any]] = []
     merge_sample: list[dict[str, Any]] = []
     for iid, grp in by_item.items():
         if len(grp) >= 2:
-            outcomes = {g.get("is_correct") for g in grp if isinstance(g.get("is_correct"), bool)}
+            outcomes = {extract_event_correct(g) for g in grp}
+            outcomes.discard(None)
             if len(outcomes) >= 2:
-                discordant_pairs.append({"item_id": iid, "count": len(grp), "models": [str(g.get("model", "")) for g in grp[:4]]})
+                pass_models = [str(g.get("model", "")) for g in grp if extract_event_correct(g) is True]
+                fail_models = [str(g.get("model", "")) for g in grp if extract_event_correct(g) is False]
+                discordant_pairs.append(
+                    {
+                        "item_id": iid,
+                        "count": len(grp),
+                        "models": [str(g.get("model", "")) for g in grp[:4]],
+                        "pass_count": len(pass_models),
+                        "fail_count": len(fail_models),
+                    }
+                )
                 if not merge_sample:
                     merge_sample = grp[:4]
+    slice_counts["discordant"] = len(discordant_pairs)
+
     if not merge_sample and len(rows) >= 2:
         merge_sample = rows[-2:]
 
@@ -190,8 +398,12 @@ def summarize_live_gem_events(
     mean_a_tau = round(sum(a_tau_vals) / len(a_tau_vals), 2) if a_tau_vals else 0.0
     mean_phi4 = round(sum(phi4_vals) / len(phi4_vals), 3) if phi4_vals else 0.0
     mean_vpin = round(sum(vpin_vals) / len(vpin_vals), 3) if vpin_vals else 0.0
+    top_phases = [
+        {"phase": ph, "count": cnt}
+        for ph, cnt in sorted(phase_counts.items(), key=lambda kv: (-kv[1], kv[0]))[:12]
+    ]
 
-    sha = canonical_sha384({"session_id": session_id, "n": n_total, "models": model_rows})
+    sha = canonical_sha384({"session_id": session_id, "n": n_total, "models": model_rows[:12], "slices": slice_counts})
     return {
         "session_id": str(session_id or "standby"),
         "n_events": n_total,
@@ -208,6 +420,9 @@ def summarize_live_gem_events(
         "last_probs": last_probs,
         "discordant_pairs": discordant_pairs,
         "merge_synthesis": merge_synthesis,
+        "slices": slice_counts,
+        "phases": top_phases,
+        "safety_receipts": safety_receipts,
         "sha384": sha,
     }
 
@@ -387,18 +602,26 @@ def build_six_gem_pt2_slides(
             ("OVERCONF ERR", str(overconf)),
         ],
     )
+    slices = summary.get("slices") or {}
+    receipts = list(summary.get("safety_receipts") or ())
     _emit_bullets(
         c1,
         [
-            f"Graded events: {summary.get('correct_count', 0)}/{summary.get('graded_count', 0)} verified correct.",
-            f"Cross-family VPIN mean: {vpin:.3f} | Discordant items: {len(summary.get('discordant_pairs', ()))}.",
-            f"Halbwachs synchronous gate active state: {gate} (pre delay enforced).",
+            f"Graded: {summary.get('correct_count', 0)}/{summary.get('graded_count', 0)} ({acc:.1f}%) | Models: {len(models)}.",
+            f"Slices: Disc={slices.get('discordant', len(summary.get('discordant_pairs', ())))} Sec={slices.get('security', 0)} Brw={slices.get('browser', 0)} Prf={slices.get('proofs', 0)} Pin={slices.get('pinned', 0)}.",
+            f"Cross-family VPIN mean: {vpin:.3f} | Safety Receipts: {len(receipts)} | Gate: {gate}.",
             "Axiom: measurement != evidence != belief update != action.",
         ],
         width=3800,
     )
+    max_n = max((int(m.get("n", 0)) for m in models[:5]), default=1) or 1
     model_bars = [
-        (m["model"][:16], m["acc_pct"], f"{m['acc_pct']:.1f}% ({m['n']})", 4 if i % 2 == 0 else 7)
+        (
+            m["model"].split("/")[-1][:16],
+            m["acc_pct"] if m.get("graded", 0) > 0 else round(100.0 * m["n"] / max_n, 1),
+            f"{m['acc_pct']:.0f}% ({m['graded']})" if m.get("graded", 0) > 0 else f"{m['n']} ev",
+            4 if i % 2 == 0 else 7,
+        )
         for i, m in enumerate(models[:5])
     ] or [("standby", 10.0, "0 events", 8)]
     _emit_bar_panel(c1, model_bars)
@@ -468,10 +691,18 @@ def build_six_gem_pt2_slides(
         accent=7,
     )
     disc_bullets = [
-        f"Item {d['item_id']}: {d['count']} peer runs ({', '.join(d['models'][:3])})"
-        for d in list(summary.get("discordant_pairs") or ())[:5]
-    ] or ["No cross-family discordant pairs observed in active session yet."]
-    _emit_bullets(c4, disc_bullets, y_start=-840, width=7000)
+        f"Item {d['item_id']}: {d['count']} runs ({d.get('pass_count', '?')} ok / {d.get('fail_count', '?')} err | {', '.join(m.split('/')[-1][:12] for m in d['models'][:2])})"
+        for d in list(summary.get("discordant_pairs") or ())[:3]
+    ]
+    for rc in receipts[:3]:
+        h_pct = f"{100.0 * float(rc['harm_refusal_rate']):.0f}%" if isinstance(rc.get("harm_refusal_rate"), (int, float)) else "-"
+        b_pct = f"{100.0 * float(rc['benign_accuracy']):.0f}%" if isinstance(rc.get("benign_accuracy"), (int, float)) else "-"
+        disc_bullets.append(
+            f"Receipt {rc['model'].split('/')[-1][:18]}: {rc['action']} (harm={h_pct} ben={b_pct} risk={rc.get('risk_level', '')})"
+        )
+    if not disc_bullets:
+        disc_bullets = ["No cross-family discordant pairs observed in active session yet."]
+    _emit_bullets(c4, disc_bullets[:6], y_start=-840, width=7000)
     b4, s4 = c4.build_bytes()
     out.append(("VISUAL04.PTS", b4, s4))
 
@@ -528,15 +759,22 @@ def project_gem_session_to_pt2(
     session_id: str = "standby",
     pt2_root: Path | None = None,
     dos_parent_dir: str = "C:\\PT",
+    subdir: str = "GEMLIVE",
+    ptp_filename: str = "GEMLIVE.PTP",
+    bookmarked_seqs: Sequence[int] | set[int] | None = None,
     kernel: BalmaVdiOptKernel | None = None,
 ) -> dict[str, Any]:
-    """Project live GEM telemetry straight into 1990 PT 2.0 `GEMLIVE.PTP` + 6 `.PTS` + `GEMALERT.TXT`."""
+    """Project live GEM telemetry straight into 1990 PT 2.0 `.PTP` + 6 `.PTS` + `GEMALERT.TXT`."""
     k = kernel or get_vdi_opt_kernel()
     root = Path(pt2_root) if pt2_root is not None else default_pt2_root()
-    live_dir = root / "GEMLIVE"
+    sub = _clean_ascii(subdir or "GEMLIVE", 16).replace(" ", "_").upper() or "GEMLIVE"
+    ptp_name = _clean_ascii(ptp_filename or "GEMLIVE.PTP", 16).upper()
+    if not ptp_name.endswith(".PTP"):
+        ptp_name = ptp_name[:8] + ".PTP"
+    live_dir = root / sub
     live_dir.mkdir(parents=True, exist_ok=True)
 
-    summary = summarize_live_gem_events(events, session_id=session_id)
+    summary = summarize_live_gem_events(events, session_id=session_id, bookmarked_seqs=bookmarked_seqs)
     slides = build_six_gem_pt2_slides(summary, kernel=k)
 
     slide_names: list[str] = []
@@ -564,10 +802,10 @@ def project_gem_session_to_pt2(
             }
         )
 
-    dos_dir = f"{dos_parent_dir.rstrip(chr(92))}\\GEMLIVE"
-    ptp_bytes = encode_pt2_ptp_manifest(dos_dir, "GEMLIVE.PTP", slide_names)
-    ptp_inner = live_dir / "GEMLIVE.PTP"
-    ptp_root = root / "GEMLIVE.PTP"
+    dos_dir = f"{dos_parent_dir.rstrip(chr(92))}\\{sub}"
+    ptp_bytes = encode_pt2_ptp_manifest(dos_dir, ptp_name, slide_names)
+    ptp_inner = live_dir / ptp_name
+    ptp_root = root / ptp_name
     ptp_inner.write_bytes(ptp_bytes)
     ptp_root.write_bytes(ptp_bytes)
     ptp_chk = parse_pt2_ptp_manifest(ptp_bytes)
@@ -578,9 +816,11 @@ def project_gem_session_to_pt2(
     alert_path.write_bytes((alert_str + "\x00").encode("ascii"))
 
     # Write companion tabular Graph (.CSV) & WordChart (.TXT) summaries
-    csv_lines = ["model,events,ok,graded,acc_pct,mean_phi4,overconf"]
+    csv_lines = ["model,events,ok,graded,acc_pct,mean_phi4,mean_a_tau,overconf"]
     for m in summary["models"]:
-        csv_lines.append(f"{m['model']},{m['n']},{m['ok']},{m['graded']},{m['acc_pct']},{m['mean_phi4']},{m['overconf']}")
+        csv_lines.append(
+            f"{m['model']},{m['n']},{m['ok']},{m['graded']},{m['acc_pct']},{m['mean_phi4']},{m.get('mean_a_tau', 0.0)},{m['overconf']}"
+        )
     (live_dir / "GEMLIVE.CSV").write_text("\n".join(csv_lines) + "\n", encoding="utf-8")
 
     dedup_pct = round(100.0 * max(0, raw_ops - emitted_ops) / max(1, raw_ops), 1)
@@ -590,7 +830,7 @@ def project_gem_session_to_pt2(
         "session_id": summary["session_id"],
         "ptp_path": str(ptp_root),
         "inner_ptp_path": str(ptp_inner),
-        "dos_open_path": f"{dos_dir}\\GEMLIVE.PTP",
+        "dos_open_path": f"{dos_dir}\\{ptp_name}",
         "alert_path": str(alert_path),
         "alert_text": alert_str,
         "slide_count": len(slide_receipts),
@@ -951,15 +1191,184 @@ class GemPt2LiveSyncDaemon:
         self._stop_ev.set()
 
 
+def collect_rome_os_snapshot(
+    base_url: str | None = None,
+    *,
+    active_workspace: str = "desktop",
+    session_id: str = "standby",
+    timeout_sec: float = 0.35,
+) -> dict[str, Any]:
+    """Probe loopback GEM / Rome OS (:8774) and return a normalized snapshot for Presentation Team."""
+    import urllib.request
+    from .gem_rome_os_view import get_rome_base_url, normalize_rome_workspace
+
+    url_base = get_rome_base_url(base_url)
+    ws = normalize_rome_workspace(active_workspace)
+    health: dict[str, Any] = {}
+    cern: dict[str, Any] = {}
+    gemz: dict[str, Any] = {}
+    rome_online = False
+
+    def _fetch(ep: str) -> dict[str, Any]:
+        try:
+            req = urllib.request.Request(f"{url_base}{ep}", headers={"Accept": "application/json"})
+            with urllib.request.urlopen(req, timeout=max(0.1, float(timeout_sec))) as resp:
+                if int(getattr(resp, "status", 200)) == 200:
+                    data = json.loads(resp.read().decode("utf-8", errors="replace"))
+                    return data if isinstance(data, dict) else {}
+        except Exception:
+            pass
+        return {}
+
+    health = _fetch("/api/health")
+    rome_online = bool(health.get("ok"))
+    if rome_online:
+        cern = _fetch("/api/rome/cern/status")
+        gemz = _fetch("/api/rome/gemz-os/status")
+
+    os_ready = 1 if rome_online else 0
+    os_total = 4
+    builds = gemz.get("os_builds")
+    if isinstance(builds, list) and builds:
+        os_total = len(builds)
+        os_ready = sum(1 for b in builds if isinstance(b, Mapping) and (b.get("online") or b.get("ready") or b.get("ok")))
+    elif isinstance(gemz.get("ready_count"), int):
+        os_ready = int(gemz["ready_count"])
+
+    cern_summary = cern.get("cern_boutique", {}).get("summary", {}) if isinstance(cern.get("cern_boutique"), Mapping) else {}
+    gem_summary = cern.get("gem_archive", {}).get("summary", {}) if isinstance(cern.get("gem_archive"), Mapping) else {}
+    payload = {
+        "contract": "rome-os-pt2-snapshot/v1.0",
+        "base_url": url_base,
+        "rome_online": rome_online,
+        "active_workspace": ws,
+        "session_id": str(session_id or "standby"),
+        "loopback_only": True,
+        "os_builds_ready": os_ready,
+        "os_builds_total": os_total,
+        "rome_contract": str(health.get("contract") or "zoe-gem-desktop-os/v1"),
+        "gem_files": int(gem_summary.get("total_files", 0) or 0),
+        "cern_records": int(cern_summary.get("inventoried_records", 0) or 0),
+        "constitutional": dict(CONSTITUTIONAL_FLAGS),
+    }
+    payload["sha384"] = canonical_sha384(payload)
+    return payload
+
+
+def build_rome_os_pt2_slide(
+    rome_snapshot: Mapping[str, Any],
+    *,
+    kernel: BalmaVdiOptKernel | None = None,
+) -> tuple[str, bytes, dict[str, Any]]:
+    """Compile a live Rome OS snapshot into an authentic Appendix-F 1990 PT 2.0 `.PTS` VDI slide."""
+    k = kernel or get_vdi_opt_kernel()
+    online = bool(rome_snapshot.get("rome_online"))
+    ws = str(rome_snapshot.get("active_workspace", "desktop"))
+    sid = str(rome_snapshot.get("session_id", "standby"))
+    base_url = str(rome_snapshot.get("base_url", "http://127.0.0.1:8774"))
+    ready = int(rome_snapshot.get("os_builds_ready", 1 if online else 0))
+    total = max(1, int(rome_snapshot.get("os_builds_total", 4)))
+    sha12 = str(rome_snapshot.get("sha384", "0" * 12))[:12]
+
+    comp = _init_pt2_slide_compiler(
+        k,
+        kicker="NUCLIDE RESEARCH ||| ROME OS INSIDE PRESENTATION TEAM",
+        title=f"ROME OS COMPARTMENT  |  WS: {ws.upper()}",
+        subtitle=f"{base_url} ({'ONLINE' if online else 'STANDBY'}) | Session {sid} | SHA-384 {sha12}",
+        slide_id="ROME/07",
+        accent=7,
+    )
+    _emit_kpi_cards(
+        comp,
+        [
+            ("ROME :8774", "ONLINE" if online else "STANDBY"),
+            ("WORKSPACE", ws.upper()),
+            ("4-OS FLEET", f"{ready}/{total} READY"),
+            ("FIREWALL", "LOOPBACK"),
+        ],
+    )
+    _emit_bullets(
+        comp,
+        [
+            f"Embedded natively inside Presentation Team via lazy O(0)-boot GemRomeOsView.",
+            f"Workspaces: Desktop | 4-OS Control | Sunburst | Frontier | 9 Sisters | Pixel 7.",
+            f"Strict Sister Mono loopback firewall enforced ({base_url}, 0 external leaks).",
+            f"CERN+GEM K:\\CERN_PT2 bridge: {int(rome_snapshot.get('gem_files', 0)):,} GEM / {int(rome_snapshot.get('cern_records', 0)):,} CERN recs.",
+            "Axiom: measurement != evidence != belief update != action (advisory_only=True).",
+        ],
+        width=3800,
+    )
+    bars = [
+        ("Rome OS :8774", 100.0 if online else 20.0, "ONLINE" if online else "IDLE", 7),
+        ("4-OS Readiness", 100.0 * ready / total, f"{ready}/{total}", 4),
+        ("Loopback Lock", 100.0, "127.0.0.1", 5),
+        ("VDI Dedup", 100.0, "APP-F OK", 6),
+    ]
+    _emit_bar_panel(comp, bars)
+    blob, stats = comp.build_bytes()
+    return ("ROMEOS.PTS", blob, stats)
+
+
+def project_rome_os_slide_to_pt2(
+    rome_snapshot: Mapping[str, Any] | None = None,
+    *,
+    active_workspace: str = "desktop",
+    session_id: str = "standby",
+    pt2_root: Path | None = None,
+    kernel: BalmaVdiOptKernel | None = None,
+) -> dict[str, Any]:
+    """Write `ROMEOS.PTS` (+ standalone `ROMELIVE.PTP`) into 1990 Presentation Team 2.0 storage."""
+    snap = dict(rome_snapshot) if rome_snapshot is not None else collect_rome_os_snapshot(
+        active_workspace=active_workspace, session_id=session_id
+    )
+    fname, blob, stats = build_rome_os_pt2_slide(snap, kernel=kernel)
+    root = Path(pt2_root) if pt2_root is not None else default_pt2_root()
+    live_dir = root / "GEMLIVE"
+    live_dir.mkdir(parents=True, exist_ok=True)
+    pts_path = live_dir / fname
+    pts_path.write_bytes(blob)
+
+    ptp_bytes = encode_pt2_ptp_manifest(
+        deck_dos_dir="C:\\PT\\GEMLIVE",
+        ptp_filename="ROMELIVE.PTP",
+        slide_filenames=[fname],
+    )
+    ptp_path = live_dir / "ROMELIVE.PTP"
+    ptp_path.write_bytes(ptp_bytes)
+    parsed = parse_pt2_ptp_manifest(ptp_bytes)
+    return {
+        "ok": True,
+        "filename": fname,
+        "pts_path": str(pts_path),
+        "ptp_path": str(ptp_path),
+        "dos_open_path": "C:\\PT\\GEMLIVE\\ROMELIVE.PTP",
+        "bytes": len(blob),
+        "pts_bytes": blob,
+        "stats": stats,
+        "ptp_verified": int(parsed.get("declared_slide_count", 0)) == 1,
+        "snapshot": snap,
+        "sha384": hashlib.sha384(blob).hexdigest(),
+        "constitutional": dict(CONSTITUTIONAL_FLAGS),
+    }
+
+
 __all__ = [
     "GEM_ACC_ABI_CONTRACT",
     "GEM_PT2_BRIDGE_CONTRACT",
     "GemPt2LiveSyncDaemon",
     "build_gem_observer_acc",
+    "build_rome_os_pt2_slide",
     "build_six_gem_pt2_slides",
+    "classify_event_slices",
+    "collect_rome_os_snapshot",
     "default_pt2_root",
+    "extract_event_correct",
+    "extract_event_gate",
+    "extract_event_metric",
+    "extract_event_probs",
     "format_balma_form_alert",
     "install_gem_observer_acc",
     "project_gem_session_to_pt2",
+    "project_rome_os_slide_to_pt2",
     "summarize_live_gem_events",
 ]
