@@ -1553,7 +1553,7 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
         <!-- TAB 2: LCB 8b/6b & STAR/Flink PROTOCOL DECODER -->
         <div id="cern-pane-protocols" style="display:none;flex-direction:column;gap:6px;flex:1;min-height:0;">
           <div class="row" style="gap:6px;flex-wrap:wrap;align-items:center;">
-            <select id="cern-proto" style="font-family:inherit;font-size:11px;">
+            <select id="cern-proto" onchange="onCernProtoChange()" style="font-family:inherit;font-size:11px;">
               <option value="lcb">LCB 8b/6b Downlink (2016 recovered-hdl)</option>
               <option value="lcb-felix">LCB 8b/6b Downlink (2017-22 FELIX/FELIG)</option>
               <option value="star">STAR/Flink 4-bit Nibble L0ID</option>
@@ -3577,6 +3577,23 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
       box.style.display = "block";
       img.src = `/api/rome/cern/preview?file=${encodeURIComponent(imageRel)}`;
       cap.textContent = `${title} (${imageRel})`;
+    };
+
+    window.onCernProtoChange = () => {
+      const sel = document.getElementById("cern-proto");
+      const inp = document.getElementById("cern-proto-in");
+      if (!sel || !inp) return;
+      const mode = sel.value;
+      const toks = (inp.value || "").replace(/[,;]/g, " ").trim().split(/\\s+/).filter(Boolean);
+      const hasByteHex = toks.some(t => parseInt(t, 16) > 15 || t.length > 1);
+      if (mode === "star" && (!toks.length || hasByteHex)) {
+        inp.value = "1 2 5 A C D 1 0 1 6 9 B A";
+      } else if (mode === "lcb-felix" && (!toks.length || !hasByteHex)) {
+        inp.value = "78 55, 72 AA, E1 95, 47 35, 6A 65, 47 A5, 65 2B";
+      } else if (mode === "lcb" && (!toks.length || !hasByteHex)) {
+        inp.value = "47 55, 72 AA, E1 95, 78 C5, 6A 65, 65 2B";
+      }
+      window.runCernDecode();
     };
 
     window.loadProtoPreset = (name) => {
