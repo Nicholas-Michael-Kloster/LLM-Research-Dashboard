@@ -51,6 +51,7 @@ caustic = [
   "icons/nodes/*.svg",
   "icons/dr_icons/*.png",
   "data/*.npz",
+  "data/*.json",
   "dr_suite/**/*",
   "safeconvert_web/*",
   "everyome_meta/*",

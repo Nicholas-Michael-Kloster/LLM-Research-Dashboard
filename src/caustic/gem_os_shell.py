@@ -106,6 +106,8 @@ def render_gallery_icon_surface(*args: Any, **kwargs: Any) -> Any:
 from .gem_icon_packs import (
     ALL_CANVAS_PATTERN_IDS,
     DEFAULT_CANVAS_BACKDROP,
+    DEFAULT_CANVAS_BG_DIM,
+    DEFAULT_CANVAS_WALLPAPER,
     DEFAULT_ICON_PACK,
     DR_ICON_CATALOG,
     DR_ICON_PREFIX,
@@ -1149,7 +1151,7 @@ GEM_APP_CATALOG: tuple[GemAppSpec, ...] = (
             "gemseal", "flexos", "cern", "books", "icons", "source", "cpm", "freegem",
         ),
         cli_hint="gem-dashboard gui",
-        description="Digital Research GEM Suite: Artline 2.0 formulas, all 21 DR icons, 52 bundled RE/Workbench/GemSeal/FlexOS/CERN source modules & Books index.",
+        description="Digital Research GEM Suite: Artline 2.0 formulas, all 151 GPL DR/FreeGEM/OpenGEM/Atari icons, 52 bundled RE/Workbench/GemSeal/FlexOS/CERN source modules & Books index.",
         supports_popout=True,
     ),
     # ---- Page 3: Dedicated AI, CLI, Offline Safety & Isolated-Browser Web Apps (12 tiles) ----
@@ -1389,13 +1391,51 @@ GEM_APP_CATALOG: tuple[GemAppSpec, ...] = (
     ),
     GemAppSpec(
         id="oreilly_learn",
-        label="O'Reilly Learn",
+        label="GEM O'Reilly",
         page=3,
         accent="pink",
         category="app",
-        keywords=("oreilly", "o'reilly", "learn", "books", "folio", "sandboxes", "certifications", "courses", "library"),
-        cli_hint="gem-oreilly / https://learning.oreilly.com/",
-        description="O'Reilly Learning library, Folio books, interactive sandboxes, and certifications via GEM O'Reilly or isolated Browser.",
+        keywords=(
+            "gem o'reilly", "gem oreilly", "gem-oreilly", "oreilly", "o'reilly",
+            "dojo", "learn", "books", "folio", "sandboxes", "certifications",
+            "exams", "practice", "verify", "verification", "ai courses", "signup",
+            "xterm", "courses", "library",
+        ),
+        cli_hint="gem-oreilly / gem://oreilly",
+        description="Connect O'Reilly Learning so your AI assistant can study courses, run live container labs, pass practice certification exams, and earn SHA-384 verification receipts.",
+        supports_popout=True,
+    ),
+    GemAppSpec(
+        id="huggingface",
+        label="Hugging Face",
+        page=3,
+        accent="pink",
+        category="app",
+        keywords=("huggingface", "hugging face", "hf", "hub", "models", "datasets", "spaces", "profile", "link", "token", "weights", "gguf", "lora"),
+        cli_hint="gem-dashboard hf status / https://huggingface.co/",
+        description="Native Hugging Face Hub studio with per-profile account linking, 0600 access token vault, repo browser, and GGUF Model Rack downloads.",
+        supports_popout=True,
+    ),
+    GemAppSpec(
+        id="github",
+        label="GitHub",
+        page=3,
+        accent="blue",
+        category="app",
+        keywords=("github", "git", "gh", "repos", "repositories", "profile", "link", "token", "clone", "code", "orgs", "pull requests"),
+        cli_hint="gem-dashboard github status / https://github.com/",
+        description="Native GitHub studio with per-profile account linking, 0600 access token vault, repo & org browser, 1-click Terminal cloning, and local git scanner.",
+        supports_popout=True,
+    ),
+    GemAppSpec(
+        id="model_safety",
+        label="Model Safety",
+        page=3,
+        accent="pink",
+        category="app",
+        keywords=("model safety", "safety", "security", "scan", "vet", "supply chain", "pickle", "safetensors", "gguf", "backdoor", "sleeper", "quarantine", "weights"),
+        cli_hint="gem-dashboard model-safety scan <path>",
+        description="5-layer downloaded model security scanner: Layer 0 pickle/safetensors/auto_map preflight, Layer 1 GGUF/chat_template audit, Layers 2-4 sleeper/VPIN/firewall & SHA-384 receipts.",
         supports_popout=True,
     ),
     # ---- Page 4: Full Desktop OS & Office Suite ----
@@ -1678,8 +1718,8 @@ def default_canvas_layout() -> dict[str, Any]:
         "quick_dock_ids": list(ENTERPRISE_DOCK_APP_IDS),
         "show_quick_dock": True,
         "bg_color": "",
-        "bg_image": "",
-        "bg_dim": 0.45,
+        "bg_image": DEFAULT_CANVAS_WALLPAPER,
+        "bg_dim": DEFAULT_CANVAS_BG_DIM,
         "pattern": "",
         "icon_size": 36,
         "snap_grid": 24,
@@ -1736,11 +1776,14 @@ def normalize_canvas_layout(raw: Mapping[str, Any] | None) -> dict[str, Any]:
     if not (len(bg_color) == 7 and bg_color.startswith("#") and all(c in "0123456789abcdefABCDEF" for c in bg_color[1:])):
         bg_color = ""
 
-    bg_image = str(raw.get("bg_image") or "").strip()
+    if "bg_image" in raw:
+        bg_image = str(raw.get("bg_image") or "").strip()
+    else:
+        bg_image = base["bg_image"]
     try:
-        bg_dim = max(0.0, min(0.90, float(raw.get("bg_dim", 0.45))))
+        bg_dim = max(0.0, min(0.90, float(raw.get("bg_dim", base["bg_dim"]))))
     except (TypeError, ValueError):
-        bg_dim = 0.45
+        bg_dim = base["bg_dim"]
 
     pattern = str(raw.get("pattern") or "").strip()
     if pattern and pattern not in ALL_CANVAS_PATTERN_IDS:
@@ -2042,6 +2085,9 @@ def normalize_shell_prefs(prefs: Mapping[str, Any] | None) -> dict[str, Any]:
 
     dock_visible = bool(raw.get("shell_dock_visible", True))
     show_ws = bool(raw.get("shell_show_workspace_strip", True))
+    show_topbar_clock = bool(raw.get("shell_show_topbar_clock", False))
+    raw_clk_fmt = str(raw.get("shell_clock_format") or "auto").strip().lower()
+    clock_format = raw_clk_fmt if raw_clk_fmt in ("auto", "24h", "12h") else "auto"
     icon_pack = normalize_icon_pack_id(raw.get("shell_icon_pack"))
     canvas_backdrop = normalize_canvas_backdrop_id(raw.get("shell_canvas_backdrop"))
     raw_looks = raw.get("shell_app_looks")
@@ -2064,6 +2110,8 @@ def normalize_shell_prefs(prefs: Mapping[str, Any] | None) -> dict[str, Any]:
         "shell_canvas_icons": canvas_icons,
         "shell_dock_visible": dock_visible,
         "shell_show_workspace_strip": show_ws,
+        "shell_show_topbar_clock": show_topbar_clock,
+        "shell_clock_format": clock_format,
         "shell_icon_pack": icon_pack,
         "shell_app_looks": app_looks,
         "shell_canvas_backdrop": canvas_backdrop,
@@ -2653,19 +2701,24 @@ def _open_app_look_popover(
         )
 
     box.pack_start(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL), False, False, 2)
-    dr_lbl = Gtk.Label(label="Digital Research & Custom Icons", xalign=0)
+    dr_lbl = Gtk.Label(label=f"Digital Research & Custom Icons ({len(DR_ICON_CATALOG)})", xalign=0)
     dr_lbl.set_opacity(0.75)
     box.pack_start(dr_lbl, False, False, 2)
 
+    dr_search = Gtk.SearchEntry()
+    dr_search.set_placeholder_text("Filter icons (draw, paint, atari, trash...)")
+    box.pack_start(dr_search, False, False, 2)
+
     dr_sc = Gtk.ScrolledWindow()
     dr_sc.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
-    dr_sc.set_size_request(256, 152)
+    dr_sc.set_size_request(280, 200)
     dr_grid = Gtk.FlowBox()
     dr_grid.set_selection_mode(Gtk.SelectionMode.NONE)
     dr_grid.set_max_children_per_line(6)
     dr_grid.set_min_children_per_line(6)
     dr_grid.set_column_spacing(4)
     dr_grid.set_row_spacing(4)
+    dr_child_hay: dict[Any, str] = {}
     for slug, icon_label, _ip in DR_ICON_CATALOG:
         ov_val = f"{DR_ICON_PREFIX}{slug}"
         ib = Gtk.Button()
@@ -2675,7 +2728,16 @@ def _open_app_look_popover(
         isurf = render_packed_app_icon(spec.id, spec.accent, size=28, scale=2, app_looks={spec.id: ov_val})
         ib.add(Gtk.Image.new_from_surface(isurf))
         ib.connect("clicked", lambda _b, val=ov_val: (pop.popdown(), on_set_app_look(spec.id, val)))
-        dr_grid.add(ib)
+        fbc = Gtk.FlowBoxChild()
+        fbc.add(ib)
+        dr_grid.add(fbc)
+        dr_child_hay[fbc] = f"{slug} {icon_label}".lower()
+
+    dr_grid.set_filter_func(
+        lambda ch: (not (dr_search.get_text() or "").strip())
+        or (dr_search.get_text().strip().lower() in dr_child_hay.get(ch, ""))
+    )
+    dr_search.connect("search-changed", lambda *_: dr_grid.invalidate_filter())
     dr_sc.add(dr_grid)
     box.pack_start(dr_sc, False, False, 2)
 
@@ -2722,6 +2784,8 @@ class GemCanvasView:
         on_mutate_canvas_layout: Callable[[Callable[[dict[str, Any]], Any]], Any] | None = None,
         on_add_to_canvas: Callable[[str], list[str]] | None = None,
         on_reorder_canvas_icon: Callable[[str, int], list[str]] | None = None,
+        get_hidden_apps: Callable[[], set[str]] | None = None,
+        on_offload_app: Callable[[str], bool] | None = None,
     ) -> None:
         Gtk, Gdk, _, Pango = _import_gtk()
         self._Gtk = Gtk
@@ -2751,6 +2815,8 @@ class GemCanvasView:
         self._on_mutate_canvas_layout_cb = on_mutate_canvas_layout
         self._on_add_to_canvas = on_add_to_canvas
         self._on_reorder_canvas_icon = on_reorder_canvas_icon
+        self._get_hidden_apps = get_hidden_apps or (lambda: set())
+        self._on_offload_app = on_offload_app
 
         self._theme: dict[str, Any] = {"ink": (0.93, 0.95, 0.98)}
         self._edit_mode: bool = False
@@ -3094,9 +3160,20 @@ class GemCanvasView:
             for ch in list(list_box.get_children()):
                 list_box.remove(ch)
             q = entry.get_text().strip()
-            specs = [s for s in filter_app_catalog(q) if s.category == "app"][:32]
+            hidden = set(self._get_hidden_apps()) - {"app_store", "profiles", "settings", "canvas", "help"}
+            specs = [s for s in filter_app_catalog(q) if s.category == "app" and s.id not in hidden][:32]
             for sp in specs:
                 list_box.pack_start(_make_popover_menu_btn(sp.label, lambda k=sp.id: _pick(k)), False, False, 0)
+            list_box.pack_start(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL), False, False, 2)
+            list_box.pack_start(
+                _make_popover_menu_btn(
+                    "Browse App Center (Install / Restore)...",
+                    lambda: (pop.popdown(), self._on_activate("app_store")),
+                ),
+                False,
+                False,
+                0,
+            )
             list_box.show_all()
 
         entry.connect("changed", _populate)
@@ -3224,7 +3301,7 @@ class GemCanvasView:
                 on_clear_wallpaper=None,
                 thumb_width=76,
                 thumb_height=44,
-                columns=5,
+                columns=4,
             )
             box.pack_start(wp_gallery, False, False, 0)
         except Exception:
@@ -3234,7 +3311,7 @@ class GemCanvasView:
             dim_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
             dim_lbl = Gtk.Label(label="Wallpaper Dim:", xalign=0)
             dim_scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0.0, 0.85, 0.05)
-            dim_scale.set_value(float(lay.get("bg_dim", 0.45)))
+            dim_scale.set_value(float(lay.get("bg_dim", DEFAULT_CANVAS_BG_DIM)))
             dim_scale.set_draw_value(False)
             dim_scale.set_size_request(140, -1)
             dim_scale.connect("value-changed", lambda sc: self._mutate_layout(lambda p: set_canvas_style(p, bg_dim=round(sc.get_value(), 2))))
@@ -3394,7 +3471,10 @@ class GemCanvasView:
             hdr_ev.connect("button-press-event", _on_hdr_press)
             card.pack_start(hdr_ev, False, False, 2)
 
+            hidden = set(self._get_hidden_apps()) - {"app_store", "profiles", "settings", "canvas", "help"}
             for r_idx, aid in enumerate(zone["app_ids"]):
+                if aid in hidden:
+                    continue
                 spec = GEM_APP_BY_ID.get(aid)
                 if spec is None:
                     continue
@@ -3453,7 +3533,8 @@ class GemCanvasView:
             self.quick_dock.remove(child)
         self._dock_widgets.clear()
 
-        dock_ids = list(lay.get("quick_dock_ids") or ())
+        hidden = set(self._get_hidden_apps()) - {"app_store", "profiles", "settings", "canvas", "help"}
+        dock_ids = [aid for aid in (lay.get("quick_dock_ids") or ()) if aid not in hidden]
         dock_icon_sz = max(24, min(48, int(lay.get("icon_size", 36))))
         for d_idx, aid in enumerate(dock_ids):
             spec = GEM_APP_BY_ID.get(aid)
@@ -3541,9 +3622,10 @@ class GemCanvasView:
             self._freeform_fixed.remove(child)
         self._freeform_widgets.clear()
 
+        hidden = set(self._get_hidden_apps()) - {"app_store", "profiles", "settings", "canvas", "help"}
         pos_map = lay.get("tile_positions") or {}
         tile_icon_sz = max(36, min(64, int(lay.get("icon_size", 36)) + 16))
-        for idx, aid in enumerate(icons):
+        for idx, aid in enumerate(a for a in icons if a not in hidden):
             spec = GEM_APP_BY_ID.get(aid)
             if spec is None:
                 continue
@@ -3638,7 +3720,7 @@ class GemCanvasView:
             ink=ink,
             bg_color=str(lay.get("bg_color") or ""),
             bg_image=str(lay.get("bg_image") or ""),
-            bg_dim=float(lay.get("bg_dim", 0.45)),
+            bg_dim=float(lay.get("bg_dim", DEFAULT_CANVAS_BG_DIM)),
             pattern=str(lay.get("pattern") or ""),
         )
         return False
@@ -3838,6 +3920,13 @@ class GemCanvasView:
             )
         elif context != "dock":
             box.pack_start(_make_popover_menu_btn("Remove from Canvas", _act(lambda: self._on_remove_from_canvas(spec.id))), False, False, 0)
+        if self._on_offload_app is not None and spec.id not in {"app_store", "profiles", "settings", "canvas", "help"}:
+            box.pack_start(
+                _make_popover_menu_btn("Offload App (Keep Data)", _act(lambda: self._on_offload_app(spec.id))),
+                False,
+                False,
+                0,
+            )
         box.show_all()
         pop.add(box)
         _track_popover(self._open_popovers, pop)
@@ -3856,7 +3945,8 @@ class GemCanvasView:
 
     def refresh(self) -> None:
         Gtk, Pango = self._Gtk, self._Pango
-        icons = [aid for aid in self._get_canvas_icons() if aid in GEM_APP_BY_ID]
+        hidden = set(self._get_hidden_apps()) - {"app_store", "profiles", "settings", "canvas", "help"}
+        icons = [aid for aid in self._get_canvas_icons() if aid in GEM_APP_BY_ID and aid not in hidden]
         open_apps = self._get_open_apps()
         scale = max(1, int(self.widget.get_scale_factor() or 1))
         pack_id = self._get_icon_pack()
@@ -3882,7 +3972,7 @@ class GemCanvasView:
             return
 
         if mode == "freeform":
-            ff_icons = icons if icons else [a for z in lay["zones"] for a in z["app_ids"]]
+            ff_icons = icons if icons else [a for z in lay["zones"] for a in z["app_ids"] if a not in hidden]
             self._rebuild_freeform_canvas(
                 list(dict.fromkeys(ff_icons)),
                 scale=scale,
@@ -3908,11 +3998,11 @@ class GemCanvasView:
             self.widget.queue_draw()
             return
 
-        grid_icons = icons if icons else list(dict.fromkeys(a for z in lay["zones"] for a in z["app_ids"]))
+        grid_icons = icons if icons else list(dict.fromkeys(a for z in lay["zones"] for a in z["app_ids"] if a not in hidden))
         tile_icon_sz = max(36, min(64, int(lay.get("icon_size", 36)) + 18))
 
         # Balma & Fitler retained OBJECT[] discipline: mutate state flags in-place when icon set/look unchanged
-        new_key = (tuple(grid_icons), scale, pack_id, look_sig, lbl_sig, tile_icon_sz)
+        new_key = (tuple(grid_icons), tuple(sorted(hidden)), scale, pack_id, look_sig, lbl_sig, tile_icon_sz)
         if self._tile_state_key == new_key and len(self._tile_widgets) == len(grid_icons):
             for aid in grid_icons:
                 now_open = aid in open_apps
@@ -4013,6 +4103,8 @@ class GemShowAppsOverlay:
         on_open_look_settings: Callable[[], None] | None = None,
         on_open_rome_workspace: Callable[[str], None] | None = None,
         on_open_aes_vdi_pt: Callable[[str], None] | None = None,
+        get_hidden_apps: Callable[[], set[str]] | None = None,
+        on_offload_app: Callable[[str], bool] | None = None,
     ) -> None:
         Gtk, Gdk, GLib, Pango = _import_gtk()
         self._Gtk = Gtk
@@ -4041,6 +4133,8 @@ class GemShowAppsOverlay:
         self._on_open_look_settings = on_open_look_settings
         self._on_open_rome_workspace = on_open_rome_workspace
         self._on_open_aes_vdi_pt = on_open_aes_vdi_pt
+        self._get_hidden_apps = get_hidden_apps or (lambda: set())
+        self._on_offload_app = on_offload_app
         self._last_intent: dict[str, Any] = {}
 
         self._page = 0
@@ -4536,6 +4630,17 @@ class GemShowAppsOverlay:
                 False,
                 0,
             )
+        if self._on_offload_app is not None and spec.id not in {"app_store", "profiles", "settings", "canvas", "help"}:
+            box.pack_start(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL), False, False, 2)
+            box.pack_start(
+                _make_popover_menu_btn(
+                    "Offload App (Keep Data)",
+                    _act(lambda: (self._on_offload_app(spec.id), self.refresh_grid())),
+                ),
+                False,
+                False,
+                0,
+            )
         box.show_all()
         pop.add(box)
         _track_popover(self._open_popovers, pop)
@@ -4695,7 +4800,13 @@ class GemShowAppsOverlay:
                 self.intent_hint_lbl.set_visible(False)
 
         if not query and self._page == 0:
-            self._current_items = [GEM_APP_BY_ID[aid] for z in SPATIAL_ZONES for aid in z.app_ids if aid in GEM_APP_BY_ID]
+            hidden = set(self._get_hidden_apps()) - {"app_store", "profiles", "settings", "canvas", "help"}
+            self._current_items = [
+                GEM_APP_BY_ID[aid]
+                for z in SPATIAL_ZONES
+                for aid in z.app_ids
+                if aid in GEM_APP_BY_ID and aid not in hidden
+            ]
             self.grid.set_column_spacing(int(DEFAULT_INTER_GAP_PX))
             self.grid.set_row_spacing(int(DEFAULT_INTRA_GAP_PX))
             for z_idx, zone in enumerate(SPATIAL_ZONES):
@@ -4712,7 +4823,8 @@ class GemShowAppsOverlay:
                 subgrid.set_row_spacing(int(DEFAULT_INTRA_GAP_PX))
                 subgrid.set_column_spacing(int(DEFAULT_INTRA_GAP_PX))
                 subgrid.set_column_homogeneous(True)
-                for idx, aid in enumerate(zone.app_ids):
+                vis_zone_ids = [aid for aid in zone.app_ids if aid in GEM_APP_BY_ID and aid not in hidden]
+                for idx, aid in enumerate(vis_zone_ids):
                     spec = GEM_APP_BY_ID.get(aid)
                     if spec is None:
                         continue
@@ -4733,6 +4845,7 @@ class GemShowAppsOverlay:
             return
 
         # Instant Search across GEM apps + Linux XDG .desktop apps + Kildall KnowledgeSet (`?query`)
+        hidden = set(self._get_hidden_apps()) - {"app_store", "profiles", "settings", "canvas", "help"}
         linux_matches: list[Any] = []
         ks_matches: list[dict[str, Any]] = []
         if query:
@@ -4747,7 +4860,7 @@ class GemShowAppsOverlay:
                     except Exception:
                         ks_matches = []
             else:
-                items = filter_app_catalog(query, page=None)
+                items = [s for s in filter_app_catalog(query, page=None) if s.id not in hidden]
                 try:
                     from .gem_linux_symbiote import discover_linux_desktop_apps
 
@@ -4758,14 +4871,14 @@ class GemShowAppsOverlay:
             items = [
                 GEM_APP_BY_ID[aid]
                 for aid in (*STUDIO_AND_KERNEL_APP_IDS, *DYNAMIC_APP_IDS)
-                if aid in GEM_APP_BY_ID
+                if aid in GEM_APP_BY_ID and aid not in hidden
             ]
         elif self._page == 2:
-            items = [GEM_APP_BY_ID[aid] for aid in AI_AND_WEB_APP_IDS if aid in GEM_APP_BY_ID]
+            items = [GEM_APP_BY_ID[aid] for aid in AI_AND_WEB_APP_IDS if aid in GEM_APP_BY_ID and aid not in hidden]
         elif self._page == 3:
-            items = [GEM_APP_BY_ID[aid] for aid in OS_AND_OFFICE_APP_IDS if aid in GEM_APP_BY_ID]
+            items = [GEM_APP_BY_ID[aid] for aid in OS_AND_OFFICE_APP_IDS if aid in GEM_APP_BY_ID and aid not in hidden]
         else:
-            items = [GEM_APP_BY_ID[aid] for aid in SETTINGS_SUBPAGE_IDS if aid in GEM_APP_BY_ID]
+            items = [GEM_APP_BY_ID[aid] for aid in SETTINGS_SUBPAGE_IDS if aid in GEM_APP_BY_ID and aid not in hidden]
 
         self._current_items = items
         self.grid.set_column_spacing(22)
@@ -4919,6 +5032,10 @@ class GemSettingsView:
         get_current_wallpaper: Callable[[], str] | None = None,
         on_clear_wallpaper: Callable[[], None] | None = None,
         on_open_app: Callable[[str], None] | None = None,
+        get_hf_status: Callable[[], dict[str, Any]] | None = None,
+        get_github_status: Callable[[], dict[str, Any]] | None = None,
+        on_set_topbar_clock_visible: Callable[[bool], None] | None = None,
+        on_set_clock_format: Callable[[str], None] | None = None,
     ) -> None:
         Gtk, _, _, _ = _import_gtk()
         self._Gtk = Gtk
@@ -4947,6 +5064,10 @@ class GemSettingsView:
         self._get_current_wallpaper = get_current_wallpaper
         self._on_clear_wallpaper = on_clear_wallpaper
         self._on_open_app = on_open_app
+        self._get_hf_status = get_hf_status
+        self._get_github_status = get_github_status
+        self._on_set_topbar_clock_visible = on_set_topbar_clock_visible or (lambda _v: None)
+        self._on_set_clock_format = on_set_clock_format or (lambda _f: None)
         self._os_panel_syncers: dict[str, Callable[[], None]] = {}
         self._lume_panel: Any = None
         self._spatial_proof_lbl: Any = None
@@ -4959,8 +5080,10 @@ class GemSettingsView:
         self._backdrop_buttons: dict[str, Any] = {}
         self._pref_graph_buttons: dict[str, Any] = {}
         self._graph_palette_buttons: dict[str, Any] = {}
+        self._clock_format_buttons: dict[str, Any] = {}
         self._overrides_summary_lbl: Any = None
         self._dock_vis_switch: Any = None
+        self._topbar_clock_switch: Any = None
         self._ws_switch: Any = None
         self._intercept_switch: Any = None
         self._session_lbl: Any = None
@@ -5033,6 +5156,8 @@ class GemSettingsView:
                 get_current_wallpaper=self._get_current_wallpaper,
                 on_clear_wallpaper=self._on_clear_wallpaper,
                 on_open_app=self._on_open_app,
+                get_hf_status=self._get_hf_status,
+                get_github_status=self._get_github_status,
             )
             self.stack.add_named(page_w, os_cat)
             self._os_panel_syncers[os_cat] = sync_fn
@@ -5120,6 +5245,22 @@ class GemSettingsView:
         )
         self._dock_vis_switch = dock_sw
 
+        clock_sw = Gtk.Switch()
+        clock_sw.connect(
+            "notify::active",
+            lambda sw, _ps: (not self._suppress_controls) and self._on_set_topbar_clock_visible(bool(sw.get_active())),
+        )
+        self._topbar_clock_switch = clock_sw
+
+        clk_fmt_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        for fkey, flbl in (("auto", "System Auto"), ("24h", "24-Hour"), ("12h", "12-Hour")):
+            fb = Gtk.Button(label=flbl)
+            fb.set_can_focus(False)
+            fb.get_style_context().add_class("gem-os-seg-btn")
+            fb.connect("clicked", lambda _b, k=fkey: (self._on_set_clock_format(k), self.sync()))
+            clk_fmt_row.pack_start(fb, False, False, 0)
+            self._clock_format_buttons[fkey] = fb
+
         ws_sw = Gtk.Switch()
         ws_sw.connect(
             "notify::active",
@@ -5172,6 +5313,8 @@ class GemSettingsView:
             "settings:dock",
             (
                 self._pref_card("Show Pinned Items on Top Bar", "Turn off to show only the centered GEM logo.", dock_sw),
+                self._pref_card("Show Clock in Top Bar", "Hidden by default. Toggle on to show live local date & time synced to your computer clock.", clock_sw),
+                self._pref_card("Top Bar Clock Format", "Follows your system 12h/24h preference automatically or overrides cleanly.", clk_fmt_row),
                 self._pref_card("Overview Dynamic Workspaces Strip", "Display live 16:9 workspace miniatures inside Show Apps.", ws_sw),
                 self._pref_card("Interface Scale", "Adjust global GEM workbench font scaling cleanly.", scale_row, stacked=True),
                 self._pref_card("Canvas Desktop Icons", "Right-click any app in Show Apps -> Add to Canvas.", canvas_box, stacked=True),
@@ -5592,6 +5735,8 @@ class GemSettingsView:
         try:
             if self._dock_vis_switch is not None:
                 self._dock_vis_switch.set_active(bool(cfg["shell_dock_visible"]))
+            if self._topbar_clock_switch is not None:
+                self._topbar_clock_switch.set_active(bool(cfg.get("shell_show_topbar_clock", False)))
             if self._ws_switch is not None:
                 self._ws_switch.set_active(bool(cfg["shell_show_workspace_strip"]))
             if self._intercept_switch is not None:
@@ -5603,6 +5748,11 @@ class GemSettingsView:
                     self._font_val_lbl.set_text(f"{int(pct)}%")
         finally:
             self._suppress_controls = False
+
+        cur_clk_fmt = str(cfg.get("shell_clock_format") or "auto")
+        for fkey, btn in self._clock_format_buttons.items():
+            sc = btn.get_style_context()
+            sc.add_class("gem-os-seg-btn-active") if fkey == cur_clk_fmt else sc.remove_class("gem-os-seg-btn-active")
 
         if self._pins_summary_lbl is not None:
             l_txt = ", ".join(GEM_APP_BY_ID[a].label for a in left_pins) or "(none)"

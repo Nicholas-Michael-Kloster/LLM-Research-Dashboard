@@ -32,6 +32,7 @@ from .gem_browser_control import (
 OREILLY_APP_ID = "com.nuclide.gem.oreilly"
 GEM_OREILLY_URI = "gem://oreilly"
 OREILLY_ORIGIN = "https://learning.oreilly.com"
+OREILLY_SIGNUP_URL = "https://www.oreilly.com/online-learning/"
 OREILLY_HOME_URL = "https://learning.oreilly.com/home2/"
 OREILLY_CERTS_URL = "https://learning.oreilly.com/certifications/"
 
@@ -468,7 +469,36 @@ def build_gem_oreilly_html(session_id: str = "default") -> str:
     font-weight: 600;
   }}
   .pill-primary {{ background: var(--blue); border-color: var(--blue); }}
+  .pill-signup {{ background: var(--pink); border-color: var(--pink); color: #FFFFFF; }}
   .pill:hover {{ background: var(--panel-hover); border-color: var(--pink); }}
+  .onboard-hero {{
+    background: linear-gradient(135deg, rgba(37, 99, 235, 0.14), rgba(236, 72, 153, 0.14));
+    border: 1px solid rgba(236, 72, 153, 0.36);
+    border-radius: 14px;
+    padding: 20px 22px;
+    margin-bottom: 24px;
+  }}
+  .onboard-hero h2 {{
+    margin: 0 0 6px;
+    font-size: 18px;
+    text-transform: none;
+    letter-spacing: -0.01em;
+    color: var(--ink);
+  }}
+  .onboard-steps {{
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 12px;
+    margin: 14px 0 16px;
+  }}
+  .onboard-step {{
+    background: rgba(11, 11, 13, 0.72);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 12px 14px;
+  }}
+  .onboard-step strong {{ display: block; font-size: 13px; margin-bottom: 4px; color: var(--ink); }}
+  .onboard-step span {{ font-size: 12.5px; color: var(--muted); }}
   .search-bar {{
     display: flex;
     gap: 10px;
@@ -563,14 +593,40 @@ def build_gem_oreilly_html(session_id: str = "default") -> str:
   <div class="top-row">
     <div>
       <h1>GEM O'Reilly Dojo</h1>
-      <div class="sub">Zero-CDP Folio Books, Live Container Sandboxes, and Practice Exam Arena &middot; Session <code>{esc_sid}</code></div>
+      <div class="sub">Connect O'Reilly Learning so your AI assistant can study courses, run live container labs, and earn SHA-384 practice verification receipts &middot; Session <code>{esc_sid}</code></div>
     </div>
     <div class="quick-links">
-      <a class="pill pill-primary" href="https://learning.oreilly.com/home2/">O'Reilly Home</a>
+      <a class="pill pill-signup" href="{OREILLY_SIGNUP_URL}">Sign Up for O'Reilly</a>
+      <a class="pill pill-primary" href="https://learning.oreilly.com/home2/">Sign In / Home</a>
       <a class="pill" href="https://learning.oreilly.com/certifications/">All 999 Certifications</a>
       <a class="pill" href="https://learning.oreilly.com/search/?q=*&amp;type=sandbox">All Sandboxes</a>
       <a class="pill" href="https://learning.oreilly.com/search/?q=*&amp;type=lab">Interactive Labs</a>
       <a class="pill" href="http://gem.local/session">$GEM_SESSION</a>
+    </div>
+  </div>
+
+  <div class="onboard-hero">
+    <div class="badge cert-badge">AI ASSISTANT COURSEWORK &amp; COMPETENCY VERIFICATION</div>
+    <h2>Give your AI assistant an O'Reilly Learning membership inside GEM</h2>
+    <div class="c-desc">Sign up or sign in once with your own O'Reilly Learning account. GEM's isolated WebKit profile lets your AI assistant take courses, study 60,000+ technical books, execute real container labs, and benchmark itself on practice certification exams with tamper-evident SHA-384 receipts.</div>
+    <div class="onboard-steps">
+      <div class="onboard-step">
+        <strong>1. Sign Up or Sign In Once</strong>
+        <span>Create an O'Reilly Learning account or sign in directly in GEM. Human-in-the-loop sign-in only (zero password scraping).</span>
+      </div>
+      <div class="onboard-step">
+        <strong>2. AI Studies Courses &amp; Live Labs</strong>
+        <span>Your AI assistant reads books via Zero-CDP Folio and executes real commands inside live Kali, Kubernetes, and PyTorch sandboxes.</span>
+      </div>
+      <div class="onboard-step">
+        <strong>3. Verify Competency with Receipts</strong>
+        <span>Run Security+, CISSP, AWS, Azure, CCNA, and AI Engineering practice exams with verified scores sealed into GEM's SHA-384 ledger.</span>
+      </div>
+    </div>
+    <div class="quick-links">
+      <a class="pill pill-signup" href="{OREILLY_SIGNUP_URL}">Start O'Reilly Membership</a>
+      <a class="pill pill-primary" href="https://learning.oreilly.com/home2/">Already a Member? Sign In</a>
+      <a class="pill" href="https://learning.oreilly.com/certifications/">Explore Cert Practice Exams</a>
     </div>
   </div>
 

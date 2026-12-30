@@ -184,6 +184,12 @@ def probe_system_hardware_summary() -> dict[str, str]:
     except Exception:
         pass
 
+    try:
+        from .gem_clock_calendar_app import get_live_local_datetime
+        local_time_str = get_live_local_datetime().strftime("%Y-%m-%d %H:%M %Z").strip()
+    except Exception:
+        local_time_str = datetime.now().strftime("%Y-%m-%d %H:%M %Z").strip()
+
     return {
         "hostname": socket.gethostname(),
         "os_name": os_name,
@@ -194,7 +200,7 @@ def probe_system_hardware_summary() -> dict[str, str]:
         "battery": battery,
         "session_type": os.environ.get("XDG_SESSION_TYPE", "desktop"),
         "desktop": os.environ.get("XDG_CURRENT_DESKTOP", "GEM OS"),
-        "local_time": datetime.now().strftime("%Y-%m-%d %H:%M %Z").strip(),
+        "local_time": local_time_str,
     }
 
 
@@ -207,7 +213,7 @@ def build_wallpaper_gallery_widget(
     thumb_height: int = 74,
     columns: int = 4,
 ) -> tuple[Any, Callable[[], None]]:
-    """Build a visual thumbnail grid for all 10 curated built-in GEM wallpapers."""
+    """Build a visual thumbnail grid for all 12 curated built-in GEM wallpapers."""
     import gi
 
     gi.require_version("Gtk", "3.0")
@@ -284,6 +290,8 @@ def build_os_settings_panel(
     get_current_wallpaper: Callable[[], str] | None = None,
     on_clear_wallpaper: Callable[[], None] | None = None,
     on_open_app: Callable[[str], None] | None = None,
+    get_hf_status: Callable[[], dict[str, Any]] | None = None,
+    get_github_status: Callable[[], dict[str, Any]] | None = None,
 ) -> tuple[Any, Callable[[], None]]:
     """Build one of the 22 full desktop OS Settings panels."""
     import gi
@@ -477,7 +485,7 @@ def build_os_settings_panel(
 
         return wrap_page(
             "Appearance & Wallpapers",
-            "Choose from 11 curated, unbranded 1920x1080 GEM desktop wallpapers (including American Flag) or switch global style settings.",
+            "Choose from 12 curated, unbranded 1920x1080 GEM desktop wallpapers (default: Optical Corridor) or switch global style settings.",
             "settings:dock",
             (
                 pref_card("Curated GEM Wallpapers Gallery", "Click any wallpaper to apply it immediately across your Canvas desktop.", gallery_host, stacked=True),
@@ -525,6 +533,110 @@ def build_os_settings_panel(
         ), _noop
 
     if category == "online_accounts":
+        list_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+
+        # Native GEM Hugging Face Profile Link Row (top of Online Accounts)
+        hf_btn = Gtk.Button()
+        hf_btn.set_relief(Gtk.ReliefStyle.NONE)
+        hf_btn.set_can_focus(False)
+        hf_btn.get_style_context().add_class("gem-oa-row")
+        hf_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        hf_col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
+        hf_tl = Gtk.Label(label="Hugging Face", xalign=0)
+        hf_tl.get_style_context().add_class("gem-os-app-label")
+        hf_dl = Gtk.Label(label="Models, datasets, spaces & per-profile access token", xalign=0)
+        hf_dl.get_style_context().add_class("gem-os-settings-sub")
+        hf_col.pack_start(hf_tl, False, False, 0)
+        hf_col.pack_start(hf_dl, False, False, 0)
+        hf_arrow = Gtk.Label(label="Connect >")
+        hf_arrow.get_style_context().add_class("gem-os-settings-sub")
+        hf_row.pack_start(hf_col, True, True, 0)
+        hf_row.pack_end(hf_arrow, False, False, 0)
+        hf_btn.add(hf_row)
+        if on_open_app is not None:
+            hf_btn.connect("clicked", lambda *_: on_open_app("huggingface"))
+        list_box.pack_start(hf_btn, False, False, 0)
+
+        # Native GEM GitHub Profile Link Row (right beneath Hugging Face)
+        gh_btn = Gtk.Button()
+        gh_btn.set_relief(Gtk.ReliefStyle.NONE)
+        gh_btn.set_can_focus(False)
+        gh_btn.get_style_context().add_class("gem-oa-row")
+        gh_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        gh_col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
+        gh_tl = Gtk.Label(label="GitHub", xalign=0)
+        gh_tl.get_style_context().add_class("gem-os-app-label")
+        gh_dl = Gtk.Label(label="Repositories, organizations & per-profile access token", xalign=0)
+        gh_dl.get_style_context().add_class("gem-os-settings-sub")
+        gh_col.pack_start(gh_tl, False, False, 0)
+        gh_col.pack_start(gh_dl, False, False, 0)
+        gh_arrow = Gtk.Label(label="Connect >")
+        gh_arrow.get_style_context().add_class("gem-os-settings-sub")
+        gh_row.pack_start(gh_col, True, True, 0)
+        gh_row.pack_end(gh_arrow, False, False, 0)
+        gh_btn.add(gh_row)
+        if on_open_app is not None:
+            gh_btn.connect("clicked", lambda *_: on_open_app("github"))
+        list_box.pack_start(gh_btn, False, False, 0)
+
+        # Native GEM O'Reilly Learning Row (shared signed-in WebKit2GTK profile)
+        or_btn = Gtk.Button()
+        or_btn.set_relief(Gtk.ReliefStyle.NONE)
+        or_btn.set_can_focus(False)
+        or_btn.get_style_context().add_class("gem-oa-row")
+        or_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        or_col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
+        or_tl = Gtk.Label(label="GEM O'Reilly", xalign=0)
+        or_tl.get_style_context().add_class("gem-os-app-label")
+        or_dl = Gtk.Label(label="Sign up or connect O'Reilly Learning so your AI assistant can study courses, run labs & verify skills", xalign=0)
+        or_dl.get_style_context().add_class("gem-os-settings-sub")
+        or_col.pack_start(or_tl, False, False, 0)
+        or_col.pack_start(or_dl, False, False, 0)
+        or_arrow = Gtk.Label(label="Open >")
+        or_arrow.get_style_context().add_class("gem-os-settings-sub")
+        or_row.pack_start(or_col, True, True, 0)
+        or_row.pack_end(or_arrow, False, False, 0)
+        or_btn.add(or_row)
+        if on_open_app is not None:
+            or_btn.connect("clicked", lambda *_: on_open_app("oreilly_learn"))
+        list_box.pack_start(or_btn, False, False, 0)
+
+        def _sync_online_accounts() -> None:
+            try:
+                if get_hf_status is not None:
+                    st = get_hf_status()
+                else:
+                    from .gem_huggingface_app import get_hf_link_status
+                    st = get_hf_link_status()
+                if st.get("linked"):
+                    hf_p = st.get("hf_profile") or {}
+                    uname = str(hf_p.get("username") or "")
+                    mode = "Verified token" if hf_p.get("verified") else "Public handle"
+                    hf_dl.set_text(f"Linked to @{uname} ({mode}) for {st.get('profile_display_name', 'active profile')}")
+                    hf_arrow.set_text("Manage >")
+                else:
+                    hf_dl.set_text("Models, datasets, spaces & per-profile access token")
+                    hf_arrow.set_text("Connect >")
+            except Exception:
+                pass
+            try:
+                if get_github_status is not None:
+                    gst = get_github_status()
+                else:
+                    from .gem_github_app import get_github_link_status
+                    gst = get_github_link_status()
+                if gst.get("linked"):
+                    gh_p = gst.get("github_profile") or {}
+                    guname = str(gh_p.get("username") or "")
+                    gmode = "Verified token" if gh_p.get("verified") else "Public handle"
+                    gh_dl.set_text(f"Linked to @{guname} ({gmode}) for {gst.get('profile_display_name', 'active profile')}")
+                    gh_arrow.set_text("Manage >")
+                else:
+                    gh_dl.set_text("Repositories, organizations & per-profile access token")
+                    gh_arrow.set_text("Connect >")
+            except Exception:
+                pass
+
         providers = (
             ("Google", "Email, calendar, contacts, files"),
             ("Microsoft 365", "Email, calendar, contacts, files"),
@@ -534,7 +646,6 @@ def build_os_settings_panel(
             ("Calendar, Contacts and Files", "WebDAV"),
             ("Enterprise Authentication", "Kerberos"),
         )
-        list_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         for pname, pdesc in providers:
             btn = Gtk.Button()
             btn.set_relief(Gtk.ReliefStyle.NONE)
@@ -557,12 +668,12 @@ def build_os_settings_panel(
             list_box.pack_start(btn, False, False, 0)
         return wrap_page(
             "Online Accounts",
-            "Allow desktop apps to connect cloud accounts through the standard OS Online Accounts keyring (GEM never stores OAuth passwords directly).",
+            "Link your GEM Team Profile to Hugging Face and GitHub (0600 local token vaults) or connect cloud desktop accounts via standard OS Online Accounts.",
             "settings",
             (
-                pref_card("Connect an Account", "Click any provider to authenticate securely via standard GNOME Online Accounts.", list_box, stacked=True),
+                pref_card("Connect an Account", "Link Hugging Face or GitHub directly inside GEM, or authenticate OS cloud accounts via GNOME Online Accounts.", list_box, stacked=True),
             ),
-        ), _noop
+        ), _sync_online_accounts
 
     if category == "sharing":
         hw = probe_system_hardware_summary()

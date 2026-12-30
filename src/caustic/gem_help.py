@@ -261,7 +261,7 @@ _STATIC_TOPICS: tuple[HelpTopic, ...] = (
             "GEM (Graphics Environment Manager) pairs a native multi-tab terminal with a live "
             "distributional diagnostics, security auditing, and SHA-384 session workbench on Linux, macOS, and Windows."
         ),
-        aliases=("intro", "overview", "what is gem", "welcome", "nuclide research", "architecture"),
+        aliases=("intro", "overview", "what is gem", "welcome", "gem", "architecture"),
         cli_tokens=("gem-dashboard", "gem-dashboard gui", "gem-dashboard doctor"),
         sections=(
             HelpSection(
@@ -313,14 +313,14 @@ _STATIC_TOPICS: tuple[HelpTopic, ...] = (
         id="visual-overview",
         category_id="workspace",
         title="Visual overview of GEM",
-        summary="A visual tour of the centered [ ||| ] Top Bar, Show Apps overview, Canvas, and workbench panels.",
+        summary="A visual tour of the centered GEM emblem Top Bar, Show Apps overview, Canvas, and workbench panels.",
         topic_type="concept",
         featured_order=2,
         accent="blue",
         launch_app_id="live",
         lead=(
             "GEM opens with a calm split layout: your native multi-tab CLI on the left and the "
-            "minimalist GNOME-structured GEM OS Canvas on the right, crowned by the centered [ ||| ] button."
+            "minimalist GNOME-structured GEM OS Canvas on the right, crowned by the centered GEM emblem button."
         ),
         aliases=("ui", "interface", "layout", "top bar", "show apps", "activities", "columns", "tour"),
         cli_tokens=("gem-dashboard tour", "gem-dashboard gui"),
@@ -330,20 +330,20 @@ _STATIC_TOPICS: tuple[HelpTopic, ...] = (
                 heading="Anatomy of the main window",
                 diagram=(
                     "+--------------------------------------------------------------------+\n"
-                    "| [Pinned Blue Apps]          [ ||| ]          [Pinned Pink/Settings]|\n"
+                    "| [Pinned Blue Apps]                  [Pinned Pink/Settings]|\n"
                     "+-------------------------+------------------------------------------+\n"
                     "| NATIVE MULTI-TAB CLI    | DEDICATED FULL-PANEL APP / CANVAS        |\n"
                     "| (agy, claude, codex,    | <- Canvas   [App Title]   [Pop-Out]      |\n"
                     "|  bash, gem-dashboard)   |                                          |\n"
-                    "|                         |  * Click [ ||| ] or press Ctrl+Space     |\n"
+                    "|                         |  * Click GEM emblem or press Ctrl+Space     |\n"
                     "|  Shares $GEM_SESSION    |    to open the Show Apps Overview        |\n"
                     "|  automatically          |  * Press F1 anywhere for context Help    |\n"
                     "+-------------------------+------------------------------------------+"
                 ),
                 bullets=(
-                    "Centered [ ||| ] button: click or press Ctrl+Space to open the opaque Show Apps & Dynamic Workspaces overview.",
+                    "Centered GEM emblem button: click or press Ctrl+Space to open the opaque Show Apps & Dynamic Workspaces overview.",
                     "Type to search immediately: while Show Apps is open, start typing any app name or keyword and press Enter.",
-                    "Pin to Bar: right-click any app tile to pin it to the Top Bar (Blue apps left of [ ||| ], Pink and Settings right).",
+                    "Pin to Bar: right-click any app tile to pin it to the Top Bar (Blue apps left of GEM emblem, Pink and Settings right).",
                     "Dual-Layer Inspector in Live: top half lists chronological traces; bottom half pairs Diagnostic Summary with IMMUTABLE RECORD (SHA-384).",
                 ),
             ),
@@ -466,7 +466,7 @@ _STATIC_TOPICS: tuple[HelpTopic, ...] = (
             HelpSection(
                 heading="Launch any GEM app in one hop",
                 steps=(
-                    "Press Ctrl+Space (or click the centered [ ||| ] logo) to open Show Apps.",
+                    "Press Ctrl+Space (or click the centered GEM emblem logo) to open Show Apps.",
                     "Type the first few letters of any instrument (for example `optics`, `fuzzer`, `capture`, `vault`, or `help`).",
                     "Press Enter to open the app on the current workspace, or right-click to open on a new workspace, pin to Top Bar, or add to Canvas.",
                 ),
@@ -495,8 +495,8 @@ _STATIC_TOPICS: tuple[HelpTopic, ...] = (
             HelpSection(
                 heading="Pin apps to the Top Bar or desktop Canvas",
                 steps=(
-                    "Open Show Apps with Ctrl+Space or click [ ||| ] in the Top Bar.",
-                    "Right-click any app tile and choose Pin to Bar to keep it flanking [ ||| ], or Add to Canvas to place a desktop shortcut.",
+                    "Open Show Apps with Ctrl+Space or click GEM emblem in the Top Bar.",
+                    "Right-click any app tile and choose Pin to Bar to keep it flanking GEM emblem, or Add to Canvas to place a desktop shortcut.",
                     "Open Settings -> Canvas & Bar to reorder pins, switch between 5 built-in Cairo icon packs (Obsidian '87, Litho Plate '87, Blueprint '87, GEM Optical, Bare Ink), or toggle Horizon Grid '87.",
                 ),
             ),
@@ -1581,13 +1581,13 @@ _STATIC_TOPICS: tuple[HelpTopic, ...] = (
         id="about-gem",
         category_id="troubleshooting",
         title="About GEM Desktop Guide & Constitutional Invariants",
-        summary="Version info, Nuclide Research ||| portal links, verification receipts, and non-clinical scope.",
+        summary="Version info, project links, verification receipts, and non-clinical scope.",
         topic_type="reference",
         lead=(
             "GEM Desktop Guide is the local, zero-network documentation viewer for GEM "
-            "(LLM Research Dashboard) by Nuclide Research |||."
+            "(LLM Research Dashboard)."
         ),
-        aliases=("about", "license", "version", "constitutional", "invariants", "nuclide", "privacy", "credits"),
+        aliases=("about", "license", "version", "constitutional", "invariants", "privacy", "credits"),
         cli_tokens=("gem-help --audit",),
         sections=(
             HelpSection(
@@ -1613,7 +1613,6 @@ _STATIC_TOPICS: tuple[HelpTopic, ...] = (
             HelpSection(
                 heading="Project resources & self-verification",
                 bullets=(
-                    "Official portal: https://www.nuclide-research.com/ (Nuclide Research |||)",
                     "Source repository: https://github.com/Nicholas-Michael-Kloster/LLM-Research-Dashboard",
                     "Operational Metacognition proofs: https://github.com/Nicholas-Michael-Kloster/Operational-Metacognition-Research",
                 ),
@@ -1626,6 +1625,191 @@ _STATIC_TOPICS: tuple[HelpTopic, ...] = (
             ),
         ),
         see_also=("about-gem-desktop", "troubleshoot-doctor-and-ports", "cli-command-reference"),
+    ),
+
+    # ======================== ATARI ST / CRAWLY CRYPT REFERENCE TOPICS ========================
+    HelpTopic(
+        id="atari-blitter-hw",
+        category_id="diagnostics",
+        title="Atari ST BLiTTER Hardware Reference ($FF8A00..$FF8A3D)",
+        summary="Memory-mapped BLiTTER registers, 16x16 Halftone RAM, HOP/OP tables, SKEW/FXSR/NFSR, and Z3 RTL lockstep.",
+        topic_type="reference",
+        launch_app_id="vdi",
+        lead=(
+            "The Atari ST Bit-Block Transfer Processor (BLiTTER) occupies $FF8A00..$FF8A3D and "
+            "executes hardware raster transfers verified in lockstep against native/rtl_atari_blitter/."
+        ),
+        aliases=(
+            "blitter", "atari blitter", "ff8a00", "ff8a3d", "halftone", "hop", "fxsr", "nfsr",
+            "rmw", "hog", "skew", "smudge", "rtl_atari_blitter", "crawlycrypt",
+        ),
+        cli_tokens=("gem-dashboard proofs --all",),
+        sections=(
+            HelpSection(
+                heading="Memory-mapped register file ($FF8A00..$FF8A3D)",
+                table=HelpTable(
+                    headers=("Address", "Register", "Function"),
+                    rows=(
+                        ("$FF8A00..$FF8A1E", "HALFTONE_RAM[0..15]", "16 x 16-bit halftone pattern words indexed by LINE_NUM or SMUDGE"),
+                        ("$FF8A20 / $FF8A22", "SRC_X_INC / SRC_Y_INC", "Signed even byte increments between source words and scanlines"),
+                        ("$FF8A24", "SRC_ADDR", "24-bit even-aligned source address pointer"),
+                        ("$FF8A28..$FF8A2C", "ENDMASK1 / 2 / 3", "Left, middle, and right 16-bit destination write masks"),
+                        ("$FF8A2E / $FF8A30", "DST_X_INC / DST_Y_INC", "Signed even byte increments between destination words and scanlines"),
+                        ("$FF8A32", "DST_ADDR", "24-bit even-aligned destination address pointer"),
+                        ("$FF8A36 / $FF8A38", "X_COUNT / Y_COUNT", "Words per line (0 = 65536) and line count (0 = immediate halt)"),
+                        ("$FF8A3A / $FF8A3B", "HOP / OP", "4 halftone ops (bits 1..0) and 16 boolean raster ops 0x0..0xF (bits 3..0)"),
+                        ("$FF8A3C", "LINE_NUM_CTRL", "Bit 7 BUSY, bit 6 HOG, bit 5 SMUDGE, bits 3..0 LINE_NUM"),
+                        ("$FF8A3D", "SKEW_CTRL", "Bit 7 FXSR, bit 6 NFSR, bits 3..0 SKEW right-shift (0..15)"),
+                    ),
+                ),
+            ),
+            HelpSection(
+                heading="HOP/OP truth tables, FXSR/NFSR pipeline, and bus modes",
+                bullets=(
+                    "HOP modes (2-bit): 0 = all 1s ($FFFF), 1 = Halftone only, 2 = Source only, 3 = Source AND Halftone.",
+                    "OP modes (4-bit 0x0..0xF): full 16-entry boolean truth table combining HOP output S with destination D (e.g., 0x0=0, 0x3=S, 0x6=S XOR D, 0x7=S OR D, 0xF=1).",
+                    "SKEW / FXSR / NFSR: SKEW shifts the 32-bit source barrel right by 0..15 bits; FXSR forces a priming source read before the first write; NFSR suppresses the final source read on the last word of a scanline.",
+                    "NFSR-forces-RMW quirk: when NFSR is set on the final scanline word, residual pipeline bits shift out and hardware forces a destination Read-Modify-Write cycle whenever ENDMASK3 != $FFFF or OP references destination bits.",
+                    "HOG vs. 64-cycle shared mode: HOG=1 holds the bus continuously until Y_COUNT reaches 0; HOG=0 interleaves 64 BLiTTER cycles with 64 CPU cycles and requires an interrupt-safe BUSY (bit 7) restart loop.",
+                ),
+                callout_kind="NOTE",
+                callout_text="Formal equivalence checks in native/rtl_atari_blitter/ verify register-level SKEW, FXSR, NFSR-forces-RMW, HOP/OP, and X_COUNT/Y_COUNT semantics with Z3 lockstep.",
+            ),
+        ),
+        see_also=("progem-oren-formats", "gemdos-pexec-argv", "halbwachs-synchronous-controller", "creative-and-kernel-studios"),
+    ),
+    HelpTopic(
+        id="gemdos-pexec-argv",
+        category_id="tips",
+        title="GEMDOS Trap #1, Pexec Modes, ARGV= Protocol & Executable Loaders",
+        summary="256-byte BASEPAGE, Pexec 0/3/4/5/6, 0x7F ARGV= passing, 20-block Malloc cap, and DRI 0x601A + MWC l.out.",
+        topic_type="reference",
+        launch_app_id="systat",
+        lead=(
+            "GEMDOS (Trap #1, opcodes 0x00..0x57) governs Atari process lifecycles, 256-byte "
+            "BASEPAGE ownership, extended ARGV= command lines, and DRI 0x601A / MWC l.out binary loading."
+        ),
+        aliases=(
+            "gemdos", "trap 1", "pexec", "basepage", "argv", "0x7f", "malloc", "mshrink",
+            "0x601a", "mwc", "l.out", "imgshow.prg", "prg_2ar.prg", "crawlycrypt",
+        ),
+        cli_tokens=("gem-dashboard systat",),
+        sections=(
+            HelpSection(
+                heading="Pexec (0x4B) modes and BASEPAGE memory layout",
+                table=HelpTable(
+                    headers=("Mode", "Signature", "Behavior & Verified Errata"),
+                    rows=(
+                        ("0 (PE_LOADGO)", "Pexec(0, fname, cmdlin, env)", "Load, relocate, run child, and release memory on Pterm exit"),
+                        ("3 (PE_LOAD)", "Pexec(3, fname, cmdlin, env)", "Load and relocate binary, returning 256-byte BASEPAGE* without running"),
+                        ("4 (PE_GO)", "Pexec(4, 0L, basepage, 0L)", "Execute pre-loaded BASEPAGE (corrects gemdos.man ptr2 slot; caller must Mfree)"),
+                        ("5 (PE_CREATEBASE)", "Pexec(5, 0L, cmdlin, env)", "Allocate TPA and initialize empty 256-byte BASEPAGE"),
+                        ("6 (PE_GO_FREE)", "Pexec(6, 0L, basepage, 0L)", "Execute pre-loaded BASEPAGE and auto-free on exit (TOS >= 1.04)"),
+                    ),
+                ),
+                bullets=(
+                    "256-byte BASEPAGE (0x100): tracks p_lowtpa (0x00), p_hitpa (0x04), text/data/bss bases and lengths (0x08..0x1C), p_dta (0x20), p_parent (0x24), p_env (0x2C), and p_cmdlin (0x80).",
+                    "20-block Malloc cap (TOS 1.0/1.02): early ROMs exhaust internal memory descriptors past ~20 concurrent Malloc blocks; startup code must Mshrink its TPA and sub-allocate from pooled arenas.",
+                ),
+            ),
+            HelpSection(
+                heading="0x7F extended ARGV= protocol and executable loader quirks",
+                bullets=(
+                    "Extended ARGV= handshake: parent appends ARGV= as the final key in p_env followed by NUL-separated argv[0..n] + double-NUL, and writes 0x7F into p_cmdlin[0]. Child CRT must verify BOTH p_cmdlin[0] == 0x7F and ARGV= in p_env.",
+                    "Empty-argument extension: ARGV=NULL:<hex_indices> preserves zero-length arguments without ending the NUL-NUL vector early.",
+                    "DRI 0x601A + MWC l.out loaders: standard Atari executables open with a 28-byte 0x601A header and byte-delta relocation stream (tolerating trailing pads such as prg_2ar.prg 0x50 bytes), while Mark Williams C binaries (such as imgshow.prg) carry MWC l.out symbol-table formats.",
+                ),
+            ),
+        ),
+        see_also=("xhdi-unixmode-desktopinf", "atari-blitter-hw", "progem-oren-formats", "cli-command-reference"),
+    ),
+    HelpTopic(
+        id="xhdi-unixmode-desktopinf",
+        category_id="tips",
+        title="XHDI 1.10 Storage, $UNIXMODE Paths & DESKTOP.INF Rules",
+        summary="XHDI 0x27011992 opcodes 0..14 (incl. XHNewCookie), $UNIXMODE .dir symlinks, and DESKTOP.INF #F/#D/#G/#P.",
+        topic_type="reference",
+        launch_app_id="systat",
+        lead=(
+            "Atari storage, POSIX path translation, and desktop shell configuration rely on three "
+            "interoperable contracts: XHDI 1.10, MiNTlib $UNIXMODE, and DESKTOP.INF."
+        ),
+        aliases=(
+            "xhdi", "xhdi 1.10", "0x27011992", "xhnewcookie", "xhdi.c", "unixmode", "symlink",
+            ".dir", "desktop.inf", "newdesk.inf", "dclick", "crawlycrypt",
+        ),
+        sections=(
+            HelpSection(
+                heading="XHDI 1.10 cookie discovery and opcode table (0..14)",
+                paragraphs=(
+                    "Discover the XHDI handler via the 'XHDI' (0x58484449) entry in _p_cookies ($5A0) "
+                    "and verify the mandatory 0x27011992 magic longword at (handler_entry - 4) before "
+                    "calling any opcode with C stack conventions (d0-d2/a0-a1 scratch, a2 preserved)."
+                ),
+                table=HelpTable(
+                    headers=("Opcodes", "Functions", "Role"),
+                    rows=(
+                        ("0..3", "XHGetVersion, XHInqTarget, XHReserve, XHLock", "Version 0x0110 probe, target geometry, reservation, media lock"),
+                        ("4..8", "XHStop, XHEject, XHDrvMap, XHInqDev, XHInqDriver", "Spindle/eject control, 32-bit drive map, BIOS drive & driver info"),
+                        ("9", "XHNewCookie", "Chain a newly installed XHDI handler onto an existing cookie"),
+                        ("10..14", "XHRW, XHInqTarget2, XHInqDev2, XHDriverSpecial, XHGetCapacity", "Direct sector I/O, extended inquiries, vendor hooks, block capacity"),
+                    ),
+                ),
+                callout_kind="CAUTION",
+                callout_text="Avoid the xhdi.c Desk Accessory cache bug: always re-query _p_cookies and re-check 0x27011992 rather than caching a static handler pointer across XHNewCookie (opcode 9) or cookie-jar relocations.",
+            ),
+            HelpSection(
+                heading="$UNIXMODE path mapping and DESKTOP.INF reverse-order matcher",
+                bullets=(
+                    "$UNIXMODE flags: '/' translates POSIX slashes to TOS backslashes; 'r<drive>' anchors '/' to '<drive>:\\'; 'b' selects binary stdio without CR/LF translation; 'L' resolves MiNT symlinks and plain-TOS .dir pseudo-symlinks; 's'/'d'/'u' control case and /dev/ mapping.",
+                    "DESKTOP.INF / NEWDESK.INF reverse-order matching: TOS evaluates #F (TOS app), #D (data/folder), #G (GEM app), and #P (TTP app) association records bottom-up, so specific extension masks must appear after generic *.* entries.",
+                    "#E double-click quirk: the #E environment line encodes mouse double-click speed in a 3-bit nibble; real archives emit values 5..7 beyond the documented 0..4 range and must be clamped safely before evnt_dclick.",
+                ),
+            ),
+        ),
+        see_also=("gemdos-pexec-argv", "progem-oren-formats", "atari-blitter-hw", "cli-command-reference"),
+    ),
+    HelpTopic(
+        id="progem-oren-formats",
+        category_id="studio",
+        title="Tim Oren Professional GEM, Compendium Errata #1 & Atari Formats",
+        summary="Professional GEM Parts 1-15 (map_tree, G_USERDEF, fixed break_y, dos_error), Errata #1, .RSC/.PI3/.PC3/.IMG/.DOC.",
+        topic_type="reference",
+        launch_app_id="vdi",
+        lead=(
+            "Summarizes Tim Oren's 15-part Professional GEM idioms, Atari Compendium Errata #1 "
+            "ABI corrections, and verified parser tolerances for classic big-endian Atari file formats."
+        ),
+        aliases=(
+            "progem", "tim oren", "professional gem", "map_tree", "g_userdef", "parmblk", "userblk",
+            "form_hot", "break_y", "forms.13", "dos_error", "errata1", "compendium", "rsc",
+            "menu.rsc", "degas", "pi3", "pc3", "chp4.pc3", "img", "1st word", "stw", "crawlycrypt",
+        ),
+        sections=(
+            HelpSection(
+                heading="Tim Oren Professional GEM Parts 1-15 & Compendium Errata #1",
+                bullets=(
+                    "Iterative map_tree (Part 3): walks arbitrary AES OBJECT trees in O(1) stack space via ob_head/ob_next back-pointers without recursion overflow.",
+                    "G_USERDEF & PARMBLK (Part 11): object type 24 delegates rendering through USERBLK(ub_code, ub_parm) -> PARMBLK; callbacks execute on the AES stack and may call VDI primitives only.",
+                    "Custom dialog driver & forms.13 fix (Part 13): form_hot and break_y implement keyboard-driven dialogs; clean-room builds patch the printed forms.13 break_y coordinate bug (pxy[1] -> pxy[2]).",
+                    "GEMDOS error alerts (Part 14): dos_error translates negative GEMDOS status codes into user-facing form_alert prompts cleanly.",
+                    "Compendium Errata #1 fixes: confirms Pexec(4)/Pexec(6) ptr2 basepage slot, evnt_multi 0x0100 negated multi-button OR matching, objc_draw MAX_DEPTH = 8, 44-byte DTA offsets, and FSMC outline-font cookie sub-signatures ('_FSM', '_SPD', '_FNT').",
+                ),
+            ),
+            HelpSection(
+                heading="Classic Atari GEM binary formats and verified archive quirks",
+                table=HelpTable(
+                    headers=("Format", "Header / Layout", "Verified Real-Archive Quirk"),
+                    rows=(
+                        ("Big-endian .RSC", "36-byte RSHDR (rsh_vrsn..rsh_rssize)", "menu.rsc includes a 2-byte trailing EOF pad past rsh_rssize; accept rsh_rssize <= len(data)"),
+                        ("DEGAS .PI3 / .PC3", "2B resolution + 32B palette + 640x400 1-bit planes (32034B raw)", "chp4.pc3 stores 0x0002 without bit 15 (0x8000) despite PackBits compression; infer via .PC3 + size < 32034"),
+                        ("GEM Bit-Image .IMG", "16-byte+ big-endian header + RLE scanline opcodes", "Supports solid runs, pattern runs, literal bit-strings, and vertical scanline replication"),
+                        ("1st Word .DOC / .STW", "ASCII/Atari-ST text stream with 0x1B style escapes and 0x1E/0x1F rulers", "Preserves bold/italic/underline/superscript escapes and format ruler margins cleanly"),
+                    ),
+                ),
+            ),
+        ),
+        see_also=("atari-blitter-hw", "gemdos-pexec-argv", "xhdi-unixmode-desktopinf", "creative-and-kernel-studios"),
     ),
 )
 
@@ -1662,6 +1846,57 @@ F1_CONTEXT_MAP: dict[str, str] = {
     "settings:models": "configure-inference-gateway",
     "settings:safety": "sessions-and-sha384-ledger",
     "settings:terminal": "configure-lume-accessibility",
+    "terminal": "configure-lume-accessibility",
+    "zoe": "creative-and-kernel-studios",
+    "lume": "configure-lume-accessibility",
+    "dr_suite": "creative-and-kernel-studios",
+    "antigravity": "configure-lume-accessibility",
+    "gemini": "use-isolated-gem-browser",
+    "youtube": "use-isolated-gem-browser",
+    "google_play": "use-isolated-gem-browser",
+    "claude": "configure-lume-accessibility",
+    "codex": "configure-lume-accessibility",
+    "perplexity": "use-isolated-gem-browser",
+    "grok": "use-isolated-gem-browser",
+    "copilot": "use-isolated-gem-browser",
+    "amazon": "use-isolated-gem-browser",
+    "safeconvert": "about-gem-desktop",
+    "ablation": "run-security-fuzzer-and-intercept",
+    "everyome": "creative-and-kernel-studios",
+    "apple_app_store": "use-isolated-gem-browser",
+    "graphene_app_store": "use-isolated-gem-browser",
+    "tiktok": "use-isolated-gem-browser",
+    "x_com": "use-isolated-gem-browser",
+    "instagram": "use-isolated-gem-browser",
+    "doordash": "use-isolated-gem-browser",
+    "ebay": "use-isolated-gem-browser",
+    "white_house": "use-isolated-gem-browser",
+    "oreilly_learn": "use-isolated-gem-browser",
+    "huggingface": "connect-local-models",
+    "github": "sessions-and-sha384-ledger",
+    "model_safety": "vet-open-weight-models",
+    "app_store": "apps-directory-reference",
+    "profiles": "sessions-and-sha384-ledger",
+    "files": "manage-workspaces-and-pins",
+    "clock": "manage-workspaces-and-pins",
+    "calendar": "manage-workspaces-and-pins",
+    "excel": "creative-and-kernel-studios",
+    "os_apps": "apps-directory-reference",
+    "logs": "sessions-and-sha384-ledger",
+    "characters": "creative-and-kernel-studios",
+    "fonts": "creative-and-kernel-studios",
+    "libreoffice": "creative-and-kernel-studios",
+    "doc_viewer": "apps-directory-reference",
+    "camera": "record-with-gem-capture",
+    "vlc": "apps-directory-reference",
+    "shotwell": "apps-directory-reference",
+    "brave": "use-isolated-gem-browser",
+    "tor_browser": "use-isolated-gem-browser",
+    "mullvad_vpn": "run-security-fuzzer-and-intercept",
+    "transmission": "apps-directory-reference",
+    "vim": "configure-lume-accessibility",
+    "htop": "sessions-and-sha384-ledger",
+    "security_center": "run-security-fuzzer-and-intercept",
     "action:popout": "popout-dual-monitor-cli",
     "systat": "creative-and-kernel-studios",
     "action:gemz_os": "creative-and-kernel-studios",

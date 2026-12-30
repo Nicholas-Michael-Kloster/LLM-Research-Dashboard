@@ -14,12 +14,21 @@ Provides:
 from __future__ import annotations
 
 from datetime import date, datetime
+import ctypes
+import ctypes.util
+import errno
 import json
+import locale
 import math
+import os
 from pathlib import Path
 import re
+import shutil
+import struct
+import subprocess
+import sys
 import time
-from typing import Any
+from typing import Any, Callable
 from zoneinfo import ZoneInfo
 
 CLOCK_CALENDAR_CSS = """
@@ -87,6 +96,220 @@ for _city_lbl, _tz_key in WORLD_CLOCK_CITIES:
 
 
 _ALARM_HHMM_RE = re.compile(r"^(\d{1,2}):(\d{2})$")
+
+# ---------------------------------------------------------------------------
+# Live Host OS Time & Timezone Synchronization Engine
+# (Kerrisk TLPI Ch. 10/19/23 & Love LSP Ch. 11: explicit tzset() on /etc/localtime
+#  change + CLOCK_REALTIME + optional timerfd TFD_TIMER_CANCEL_ON_SET jump guard)
+# ---------------------------------------------------------------------------
+
+_CLOCK_FORMATS: frozenset[str] = frozenset({"auto", "24h", "12h"})
+_LAST_TZ_FINGERPRINT: tuple[str, int, str] | None = None
+_CACHED_SYS_CLOCK_FMT: tuple[float, str] = (0.0, "24h")
+
+
+def _localtime_fingerprint() -> tuple[str, int, str]:
+    """Return (tz_env, /etc/localtime mtime_ns, readlink target) for cheap change detection."""
+    tz_env = str(os.environ.get("TZ") or "")
+    target = ""
+    mtime_ns = 0
+    lt_path = Path("/etc/localtime")
+    try:
+        st = os.lstat(lt_path)
+        mtime_ns = int(getattr(st, "st_mtime_ns", 0))
+        if os.path.islink(lt_path):
+            target = os.readlink(lt_path)
+    except Exception:
+        pass
+    return (tz_env, mtime_ns, target)
+
+
+def sync_process_timezone(*, force: bool = False) -> str:
+    """Ensure glibc/Python localtime matches the host's live timezone (calls time.tzset() on change)."""
+    global _LAST_TZ_FINGERPRINT
+    fp = _localtime_fingerprint()
+    if force or fp != _LAST_TZ_FINGERPRINT:
+        _LAST_TZ_FINGERPRINT = fp
+        if hasattr(time, "tzset"):
+            try:
+                time.tzset()
+            except Exception:
+                pass
+    try:
+        return datetime.now().astimezone().tzname() or "LOCAL"
+    except Exception:
+        return "LOCAL"
+
+
+def detect_system_clock_format(*, force_refresh: bool = False) -> str:
+    """Detect whether the user's host desktop clock uses '12h' or '24h' format."""
+    global _CACHED_SYS_CLOCK_FMT
+    now_mono = time.monotonic()
+    if not force_refresh and (now_mono - _CACHED_SYS_CLOCK_FMT[0]) < 15.0:
+        return _CACHED_SYS_CLOCK_FMT[1]
+
+    fmt = ""
+    gsettings_exe = shutil.which("gsettings")
+    if gsettings_exe and not os.environ.get("PYTEST_CURRENT_TEST"):
+        try:
+            cp = subprocess.run(
+                [gsettings_exe, "get", "org.gnome.desktop.interface", "clock-format"],
+                capture_output=True,
+                text=True,
+                timeout=0.5,
+                check=False,
+            )
+            val = cp.stdout.strip().strip("'\"").lower()
+            if val in ("12h", "24h"):
+                fmt = val
+        except Exception:
+            pass
+
+    if not fmt:
+        try:
+            t_fmt = locale.nl_langinfo(locale.T_FMT) if hasattr(locale, "nl_langinfo") and hasattr(locale, "T_FMT") else ""
+            fmt = "12h" if any(tok in t_fmt for tok in ("%I", "%p", "%r")) else "24h"
+        except Exception:
+            fmt = "24h"
+
+    _CACHED_SYS_CLOCK_FMT = (now_mono, fmt)
+    return fmt
+
+
+def normalize_clock_format(fmt: Any) -> str:
+    s = str(fmt or "auto").strip().lower()
+    return s if s in _CLOCK_FORMATS else "auto"
+
+
+def get_live_local_datetime(*, force_tz_sync: bool = False) -> datetime:
+    """Read host CLOCK_REALTIME converted to the host's live local timezone."""
+    sync_process_timezone(force=force_tz_sync)
+    try:
+        ts = time.clock_gettime(time.CLOCK_REALTIME)
+    except Exception:
+        ts = time.time()
+    return datetime.fromtimestamp(ts).astimezone()
+
+
+def format_topbar_clock(
+    now: datetime | None = None,
+    *,
+    clock_format: str = "auto",
+    show_seconds: bool = False,
+) -> str:
+    """Format live host date & time for the Top Bar pill (e.g. 'Wed Dec 30 · 16:49' or 'Wed Dec 30 · 4:49 PM')."""
+    dt = now if now is not None else get_live_local_datetime()
+    eff = detect_system_clock_format() if normalize_clock_format(clock_format) == "auto" else normalize_clock_format(clock_format)
+    date_part = f"{dt.strftime('%a %b')} {dt.day}"
+    if eff == "12h":
+        hr12 = dt.hour % 12 or 12
+        ampm = "AM" if dt.hour < 12 else "PM"
+        t_part = f"{hr12}:{dt.minute:02d}:{dt.second:02d} {ampm}" if show_seconds else f"{hr12}:{dt.minute:02d} {ampm}"
+    else:
+        t_part = f"{dt.hour:02d}:{dt.minute:02d}:{dt.second:02d}" if show_seconds else f"{dt.hour:02d}:{dt.minute:02d}"
+    return f"{date_part} \u00b7 {t_part}"
+
+
+class SystemClockJumpWatcher:
+    """Linux timerfd(CLOCK_REALTIME, TFD_TIMER_CANCEL_ON_SET) watcher for instant NTP/clock step sync.
+
+    Fires callback immediately when the host OS clock is stepped (NTP, timedatectl, resume from
+    suspend) without leaking file descriptors. Fails gracefully to no-op on non-Linux hosts.
+    """
+
+    CLOCK_REALTIME = 0
+    TFD_NONBLOCK = 0o4000
+    TFD_CLOEXEC = 0o2000000
+    TFD_TIMER_ABSTIME = 1
+    TFD_TIMER_CANCEL_ON_SET = 2
+
+    def __init__(self, on_step: Callable[[], None]) -> None:
+        self._on_step = on_step
+        self._fd: int = -1
+        self._watch_id: int = 0
+        self._libc: Any = None
+        self._start()
+
+    def _start(self) -> None:
+        if not sys.platform.startswith("linux"):
+            return
+        try:
+            from gi.repository import GLib
+
+            libc_name = ctypes.util.find_library("c") or "libc.so.6"
+            libc = ctypes.CDLL(libc_name, use_errno=True)
+            libc.timerfd_create.argtypes = [ctypes.c_int, ctypes.c_int]
+            libc.timerfd_create.restype = ctypes.c_int
+            libc.timerfd_settime.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p]
+            libc.timerfd_settime.restype = ctypes.c_int
+            fd = int(libc.timerfd_create(self.CLOCK_REALTIME, self.TFD_NONBLOCK | self.TFD_CLOEXEC))
+            if fd < 0:
+                return
+            self._libc = libc
+            self._fd = fd
+            self._arm()
+            self._watch_id = GLib.io_add_watch(
+                fd,
+                GLib.PRIORITY_DEFAULT,
+                GLib.IO_IN | GLib.IO_ERR | GLib.IO_HUP,
+                self._on_ready,
+            )
+        except Exception:
+            self.stop()
+
+    def _arm(self) -> None:
+        if self._fd < 0 or self._libc is None:
+            return
+        # Arm far-future absolute REALTIME expiry with TFD_TIMER_CANCEL_ON_SET so only clock steps wake it.
+        far_sec = int(time.time()) + 86400 * 365
+        spec = struct.pack("llll", 0, 0, far_sec, 0)
+        self._libc.timerfd_settime(
+            self._fd,
+            self.TFD_TIMER_ABSTIME | self.TFD_TIMER_CANCEL_ON_SET,
+            ctypes.c_char_p(spec),
+            None,
+        )
+
+    def _on_ready(self, fd: int, _cond: Any) -> bool:
+        if self._fd < 0:
+            return False
+        stepped = False
+        try:
+            os.read(fd, 8)
+            stepped = True
+        except OSError as exc:
+            if exc.errno == errno.ECANCELED:
+                stepped = True
+            elif exc.errno in (errno.EAGAIN, errno.EWOULDBLOCK):
+                return True
+            else:
+                self.stop()
+                return False
+        if stepped:
+            self._arm()
+            try:
+                self._on_step()
+            except Exception:
+                pass
+        return True
+
+    def stop(self) -> None:
+        wid = self._watch_id
+        self._watch_id = 0
+        if wid:
+            try:
+                from gi.repository import GLib
+
+                GLib.source_remove(wid)
+            except Exception:
+                pass
+        fd = self._fd
+        self._fd = -1
+        if fd >= 0:
+            try:
+                os.close(fd)
+            except Exception:
+                pass
 
 
 def _parse_iso_date(raw: str) -> str | None:
@@ -351,7 +574,7 @@ class GemClockAppView:
             cr.line_to(cx + math.cos(ang) * r1, cy + math.sin(ang) * r1)
             cr.stroke()
 
-        now = datetime.now()
+        now = get_live_local_datetime()
         sec_a = (now.second / 60.0) * math.tau - math.pi / 2.0
         min_a = ((now.minute + now.second / 60.0) / 60.0) * math.tau - math.pi / 2.0
         hr_a = (((now.hour % 12) + now.minute / 60.0) / 12.0) * math.tau - math.pi / 2.0
@@ -571,7 +794,7 @@ class GemClockAppView:
         if getattr(self, "_destroyed", False):
             self._timer_id = 0
             return False
-        now = datetime.now()
+        now = get_live_local_datetime()
         sec_key = (now.hour, now.minute, now.second)
         min_key = (now.year, now.month, now.day, now.hour, now.minute)
 
@@ -583,7 +806,9 @@ class GemClockAppView:
 
         if min_key != self._last_min_key:
             self._last_min_key = min_key
-            self.hero_date_lbl.set_text(now.strftime("%A, %B %d, %Y"))
+            tz_abbr = now.tzname() or ""
+            date_txt = now.strftime("%A, %B %d, %Y")
+            self.hero_date_lbl.set_text(f"{date_txt}  \u00b7  {tz_abbr}" if tz_abbr else date_txt)
             for tz_name, (tl, dl) in self._city_labels.items():
                 try:
                     zi = _WORLD_ZONES.get(tz_name) or ZoneInfo(tz_name)

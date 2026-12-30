@@ -43,14 +43,14 @@ from caustic.gem_os_shell import (
 
 
 def test_catalog_integrity_and_zero_em_dashes() -> None:
-    assert len(GEM_APP_CATALOG) == 91
+    assert len(GEM_APP_CATALOG) == 94
     ids = [s.id for s in GEM_APP_CATALOG]
     assert len(ids) == len(set(ids))
-    # Page 0 = 15 dedicated telemetry/presentation apps; Page 1 = 15 Security, SYSTAT, Comms, Tracking, Settings; Page 2 = 17 1989 GEM Suite & Studio apps; Page 3 = 22 AI, CLI, Storefronts, Social, Shopping, White House, O'Reilly Learn, SafeConvert & Everyome Apps; Page 4 = 22 Full Desktop OS, App Center, Profiles & Office Suite apps
+    # Page 0 = 15 dedicated telemetry/presentation apps; Page 1 = 15 Security, SYSTAT, Comms, Tracking, Settings; Page 2 = 17 1989 GEM Suite & Studio apps; Page 3 = 25 AI, CLI, Storefronts, Social, Shopping, White House, O'Reilly Learn, Hugging Face, GitHub, Model Safety, SafeConvert & Everyome Apps; Page 4 = 22 Full Desktop OS, App Center, Profiles & Office Suite apps
     assert len([s for s in GEM_APP_CATALOG if s.page == 0]) == 15
     assert len([s for s in GEM_APP_CATALOG if s.page == 1]) == 15
     assert len([s for s in GEM_APP_CATALOG if s.page == 2]) == 17
-    assert len([s for s in GEM_APP_CATALOG if s.page == 3]) == 22
+    assert len([s for s in GEM_APP_CATALOG if s.page == 3]) == 25
     assert len([s for s in GEM_APP_CATALOG if s.page == 4]) == 22
     for s in GEM_APP_CATALOG:
         assert s.accent in ("blue", "pink", "slate")
@@ -64,7 +64,7 @@ def test_catalog_integrity_and_zero_em_dashes() -> None:
         "antigravity", "gemini", "youtube", "google_play", "apple_app_store",
         "graphene_app_store", "claude", "codex", "perplexity", "grok", "copilot",
         "tiktok", "x_com", "instagram", "doordash", "ebay", "amazon", "white_house",
-        "oreilly_learn", "safeconvert", "ablation", "everyome", "app_store", "profiles",
+        "oreilly_learn", "huggingface", "github", "model_safety", "safeconvert", "ablation", "everyome", "app_store", "profiles",
         "files", "clock", "calendar", "excel", "os_apps", "logs", "characters", "fonts",
         "libreoffice", "doc_viewer", "camera", "vlc", "shotwell", "brave", "tor_browser",
         "mullvad_vpn", "transmission", "vim", "htop", "security_center",
@@ -625,13 +625,15 @@ def test_terminal_app_launches_shell_and_renders_icons(tmp_path: Path) -> None:
         assert win.bp_stack.get_visible_child_name() == "lume"
         assert win.bp_page_title_lbl.get_text() == "Lume"
 
-        # Verify all 24 Digital Research & custom icons + DR Suite (Artline formulas + 52 source files)
+        # Verify all 154 GPL Digital Research / FreeGEM / OpenGEM / Atari & Nuclide icons + DR Suite
         from caustic.dr_suite import list_bundled_source_files
-        from caustic.gem_icon_packs import DR_ICON_CATALOG
-        assert len(DR_ICON_CATALOG) == 24
+        from caustic.gem_icon_packs import DR_ICON_CATALOG, DR_ICON_GROUP_BY_SLUG
+        assert len(DR_ICON_CATALOG) == 154
         assert len(list_bundled_source_files()) >= 50
         for slug, _lbl, ipath in DR_ICON_CATALOG:
             assert ipath.is_file(), f"missing DR icon {slug}"
+            assert slug in DR_ICON_GROUP_BY_SLUG
+            assert not slug.startswith(("gem11_", "viewmax_")), f"non-GPL icon leaked: {slug}"
             ds = render_packed_app_icon("artline", "blue", size=48, scale=2, app_looks={"artline": f"dr:{slug}"})
             assert ds.get_width() == 96 and ds.get_height() == 96
 

@@ -106,6 +106,84 @@ def _now_iso() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def _empty_hf_profile() -> dict[str, Any]:
+    return {
+        "username": "",
+        "fullname": "",
+        "profile_url": "",
+        "orgs": [],
+        "auth_source": "",
+        "token_role": "",
+        "verified": False,
+        "linked_at": "",
+    }
+
+
+def _normalize_hf_profile(raw: Any) -> dict[str, Any]:
+    out = _empty_hf_profile()
+    if not isinstance(raw, dict):
+        return out
+    uname = str(raw.get("username") or "").strip()[:64]
+    if not uname:
+        return out
+    orgs_raw = raw.get("orgs") if isinstance(raw.get("orgs"), list) else []
+    orgs = [str(o).strip()[:64] for o in orgs_raw if isinstance(o, str) and str(o).strip()][:24]
+    out.update({
+        "username": uname,
+        "fullname": str(raw.get("fullname") or uname).strip()[:80],
+        "profile_url": str(raw.get("profile_url") or f"https://huggingface.co/{uname}").strip()[:160],
+        "orgs": orgs,
+        "auth_source": str(raw.get("auth_source") or "").strip()[:32],
+        "token_role": str(raw.get("token_role") or "").strip()[:32],
+        "verified": bool(raw.get("verified", False)),
+        "linked_at": str(raw.get("linked_at") or "").strip()[:40],
+    })
+    return out
+
+
+def _empty_github_profile() -> dict[str, Any]:
+    return {
+        "username": "",
+        "fullname": "",
+        "profile_url": "",
+        "bio": "",
+        "orgs": [],
+        "public_repos": 0,
+        "followers": 0,
+        "auth_source": "",
+        "scopes": [],
+        "verified": False,
+        "linked_at": "",
+    }
+
+
+def _normalize_github_profile(raw: Any) -> dict[str, Any]:
+    out = _empty_github_profile()
+    if not isinstance(raw, dict):
+        return out
+    uname = str(raw.get("username") or "").strip()[:39]
+    if not uname:
+        return out
+    orgs_raw = raw.get("orgs") if isinstance(raw.get("orgs"), list) else []
+    orgs = [str(o).strip()[:39] for o in orgs_raw if isinstance(o, str) and str(o).strip()][:24]
+    scopes_raw = raw.get("scopes") if isinstance(raw.get("scopes"), list) else []
+    scopes = [str(s).strip()[:32] for s in scopes_raw if isinstance(s, str) and str(s).strip()][:16]
+    out.update({
+        "username": uname,
+        "fullname": str(raw.get("fullname") or uname).strip()[:80],
+        "profile_url": str(raw.get("profile_url") or f"https://github.com/{uname}").strip()[:160],
+        "bio": str(raw.get("bio") or "").strip()[:180],
+        "orgs": orgs,
+        "public_repos": max(0, int(raw.get("public_repos") or 0)),
+        "followers": max(0, int(raw.get("followers") or 0)),
+        "auth_source": str(raw.get("auth_source") or "").strip()[:32],
+        "scopes": scopes,
+        "verified": bool(raw.get("verified", False)),
+        "linked_at": str(raw.get("linked_at") or "").strip()[:40],
+    })
+    return out
+
+
 def _default_store() -> dict[str, Any]:
     return {
         "schema": 1,
@@ -121,6 +199,8 @@ def _default_store() -> dict[str, Any]:
                 "pw_hash": "",
                 "wallpaper": "",
                 "icon_pack": "presentation_obsidian",
+                "hf_profile": _empty_hf_profile(),
+                "github_profile": _empty_github_profile(),
                 "created_at": _now_iso(),
             }
         ],
@@ -160,6 +240,8 @@ class GemProfileManager:
                             "pw_hash": str(item.get("pw_hash") or ""),
                             "wallpaper": str(item.get("wallpaper") or ""),
                             "icon_pack": str(item.get("icon_pack") or "presentation_obsidian"),
+                            "hf_profile": _normalize_hf_profile(item.get("hf_profile")),
+                            "github_profile": _normalize_github_profile(item.get("github_profile")),
                             "created_at": str(item.get("created_at") or _now_iso()),
                         })
                     if clean_profs and any(p["role"] == "admin" for p in clean_profs):
@@ -273,6 +355,8 @@ class GemProfileManager:
             "pw_hash": pw_h,
             "wallpaper": "",
             "icon_pack": "presentation_obsidian",
+            "hf_profile": _empty_hf_profile(),
+            "github_profile": _empty_github_profile(),
             "created_at": _now_iso(),
         }
         self._data.setdefault("profiles", []).append(entry)
@@ -355,6 +439,68 @@ class GemProfileManager:
             prof["icon_pack"] = str(icon_pack)
         self._save()
 
+    def set_huggingface_profile(self, profile_id: str, hf_profile: dict[str, Any]) -> tuple[bool, str]:
+        """Persist non-secret Hugging Face profile metadata onto a GEM Team Profile."""
+        if self.locked:
+            return False, "Unlock the workspace before linking a Hugging Face profile."
+        prof = self.get_profile(profile_id)
+        if prof is None:
+            return False, "Profile not found."
+        active = self.active_profile()
+        if active.get("id") != profile_id and not self.is_active_admin():
+            return False, "Only an Admin can update another user's linked Hugging Face profile."
+        norm = _normalize_hf_profile(hf_profile)
+        if not norm["username"]:
+            return False, "Valid Hugging Face username is required."
+        prof["hf_profile"] = norm
+        self._save()
+        return True, f"Linked Hugging Face @{norm['username']} to {prof.get('display_name', profile_id)}."
+
+    def clear_huggingface_profile(self, profile_id: str) -> tuple[bool, str]:
+        """Clear linked Hugging Face metadata from a GEM Team Profile."""
+        if self.locked:
+            return False, "Unlock the workspace before unlinking a Hugging Face profile."
+        prof = self.get_profile(profile_id)
+        if prof is None:
+            return False, "Profile not found."
+        active = self.active_profile()
+        if active.get("id") != profile_id and not self.is_active_admin():
+            return False, "Only an Admin can unlink another user's Hugging Face profile."
+        prof["hf_profile"] = _empty_hf_profile()
+        self._save()
+        return True, f"Unlinked Hugging Face from {prof.get('display_name', profile_id)}."
+
+    def set_github_profile(self, profile_id: str, github_profile: dict[str, Any]) -> tuple[bool, str]:
+        """Persist non-secret GitHub profile metadata onto a GEM Team Profile."""
+        if self.locked:
+            return False, "Unlock the workspace before linking a GitHub profile."
+        prof = self.get_profile(profile_id)
+        if prof is None:
+            return False, "Profile not found."
+        active = self.active_profile()
+        if active.get("id") != profile_id and not self.is_active_admin():
+            return False, "Only an Admin can update another user's linked GitHub profile."
+        norm = _normalize_github_profile(github_profile)
+        if not norm["username"]:
+            return False, "Valid GitHub username is required."
+        prof["github_profile"] = norm
+        self._save()
+        return True, f"Linked GitHub @{norm['username']} to {prof.get('display_name', profile_id)}."
+
+    def clear_github_profile(self, profile_id: str) -> tuple[bool, str]:
+        """Clear linked GitHub metadata from a GEM Team Profile."""
+        if self.locked:
+            return False, "Unlock the workspace before unlinking a GitHub profile."
+        prof = self.get_profile(profile_id)
+        if prof is None:
+            return False, "Profile not found."
+        active = self.active_profile()
+        if active.get("id") != profile_id and not self.is_active_admin():
+            return False, "Only an Admin can unlink another user's GitHub profile."
+        prof["github_profile"] = _empty_github_profile()
+        self._save()
+        return True, f"Unlinked GitHub from {prof.get('display_name', profile_id)}."
+
 
 class GemProfilesAppView:
     """Native GTK3 Multi-User Profile Selector, Password Lock Screen, & Team Admin Console."""
@@ -366,6 +512,10 @@ class GemProfilesAppView:
         on_profile_activated: Callable[[dict[str, Any]], None] | None = None,
         get_current_wallpaper: Callable[[], str] | None = None,
         get_current_icon_pack: Callable[[], str] | None = None,
+        on_open_huggingface: Callable[[], None] | None = None,
+        on_hf_link_changed: Callable[[], None] | None = None,
+        on_open_github: Callable[[], None] | None = None,
+        on_github_link_changed: Callable[[], None] | None = None,
     ) -> None:
         import gi
 
@@ -377,6 +527,10 @@ class GemProfilesAppView:
         self._on_profile_activated = on_profile_activated
         self._get_current_wallpaper = get_current_wallpaper
         self._get_current_icon_pack = get_current_icon_pack
+        self._on_open_huggingface = on_open_huggingface
+        self._on_hf_link_changed = on_hf_link_changed
+        self._on_open_github = on_open_github
+        self._on_github_link_changed = on_github_link_changed
 
         self.widget = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         self.widget.set_border_width(16)
@@ -503,8 +657,22 @@ class GemProfilesAppView:
                 al = Gtk.Label(label="ACTIVE")
                 al.get_style_context().add_class("gem-osapp-badge")
                 name_row.pack_start(al, False, False, 0)
+            hf_info = _normalize_hf_profile(prof.get("hf_profile"))
+            if hf_info["username"]:
+                hfl = Gtk.Label(label=f"HF: @{hf_info['username']}")
+                hfl.get_style_context().add_class("gem-prof-role-member")
+                name_row.pack_start(hfl, False, False, 0)
+            gh_info = _normalize_github_profile(prof.get("github_profile"))
+            if gh_info["username"]:
+                ghl = Gtk.Label(label=f"GH: @{gh_info['username']}")
+                ghl.get_style_context().add_class("gem-prof-role-admin")
+                name_row.pack_start(ghl, False, False, 0)
             sub_txt = ("Password required to switch" if has_pw else "Instant switch (no password)") + (
                 f" · Wallpaper: {prof.get('wallpaper')}" if prof.get("wallpaper") else ""
+            ) + (
+                f" · HF: {hf_info['profile_url']}" if hf_info["username"] else ""
+            ) + (
+                f" · GitHub: {gh_info['profile_url']}" if gh_info["username"] else ""
             )
             sl = Gtk.Label(label=sub_txt, xalign=0)
             sl.get_style_context().add_class("gem-os-settings-sub")
@@ -581,6 +749,96 @@ class GemProfilesAppView:
             pw_card.pack_start(pw_row, False, False, 0)
             self.body_box.pack_start(pw_card, False, False, 0)
 
+            # ---- 2b. Linked Hugging Face Profile for Active User ----
+            hf_cur = _normalize_hf_profile(act.get("hf_profile"))
+            hf_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+            hf_card.get_style_context().add_class("gem-prof-card")
+            hfh = Gtk.Label(label=f"Linked Hugging Face Account for {act.get('display_name')}", xalign=0)
+            hfh.get_style_context().add_class("gem-os-app-label")
+            if hf_cur["username"]:
+                orgs_str = f" · Orgs: {', '.join(hf_cur['orgs'])}" if hf_cur["orgs"] else ""
+                v_str = "Verified token" if hf_cur["verified"] else "Public handle"
+                hf_sub_txt = f"Linked: @{hf_cur['username']} ({v_str}){orgs_str} · {hf_cur['profile_url']}"
+            else:
+                hf_sub_txt = "Not linked yet. Link your public Hugging Face handle below or open Hugging Face Studio for token/CLI linking."
+            hfs = Gtk.Label(label=hf_sub_txt, xalign=0)
+            hfs.set_line_wrap(True)
+            hfs.get_style_context().add_class("gem-os-settings-sub")
+            hf_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+            self.hf_handle_entry = Gtk.Entry()
+            self.hf_handle_entry.set_placeholder_text("HF username or URL (e.g. Frontal-Lobe)")
+            self.hf_handle_entry.set_hexpand(True)
+            if hf_cur["username"]:
+                self.hf_handle_entry.set_text(hf_cur["username"])
+            self.hf_handle_entry.connect("activate", lambda *_: self._on_quick_link_hf())
+            hf_link_btn = Gtk.Button(label="Link Handle")
+            hf_link_btn.set_can_focus(False)
+            hf_link_btn.get_style_context().add_class("gem-os-seg-btn")
+            hf_link_btn.connect("clicked", lambda *_: self._on_quick_link_hf())
+            hf_row.pack_start(self.hf_handle_entry, True, True, 0)
+            hf_row.pack_start(hf_link_btn, False, False, 0)
+            if self._on_open_huggingface is not None:
+                hf_studio_btn = Gtk.Button(label="Token & Repos...")
+                hf_studio_btn.set_can_focus(False)
+                hf_studio_btn.get_style_context().add_class("gem-os-seg-btn")
+                hf_studio_btn.connect("clicked", lambda *_: self._on_open_huggingface())
+                hf_row.pack_start(hf_studio_btn, False, False, 0)
+            if hf_cur["username"]:
+                hf_un_btn = Gtk.Button(label="Unlink")
+                hf_un_btn.set_can_focus(False)
+                hf_un_btn.get_style_context().add_class("gem-os-seg-btn")
+                hf_un_btn.connect("clicked", lambda *_: self._on_unlink_hf())
+                hf_row.pack_start(hf_un_btn, False, False, 0)
+            hf_card.pack_start(hfh, False, False, 0)
+            hf_card.pack_start(hfs, False, False, 0)
+            hf_card.pack_start(hf_row, False, False, 0)
+            self.body_box.pack_start(hf_card, False, False, 0)
+
+            # ---- 2c. Linked GitHub Account for Active User ----
+            gh_cur = _normalize_github_profile(act.get("github_profile"))
+            gh_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+            gh_card.get_style_context().add_class("gem-prof-card")
+            ghh = Gtk.Label(label=f"Linked GitHub Account for {act.get('display_name')}", xalign=0)
+            ghh.get_style_context().add_class("gem-os-app-label")
+            if gh_cur["username"]:
+                g_orgs_str = f" · Orgs: {', '.join(gh_cur['orgs'])}" if gh_cur["orgs"] else ""
+                gv_str = "Verified token" if gh_cur["verified"] else "Public handle"
+                gh_sub_txt = f"Linked: @{gh_cur['username']} ({gv_str}){g_orgs_str} · {gh_cur['profile_url']}"
+            else:
+                gh_sub_txt = "Not linked yet. Link your public GitHub username below or open GitHub Studio for token/CLI linking."
+            ghs = Gtk.Label(label=gh_sub_txt, xalign=0)
+            ghs.set_line_wrap(True)
+            ghs.get_style_context().add_class("gem-os-settings-sub")
+            gh_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+            self.gh_handle_entry = Gtk.Entry()
+            self.gh_handle_entry.set_placeholder_text("GitHub username or URL (e.g. Nicholas-Michael-Kloster)")
+            self.gh_handle_entry.set_hexpand(True)
+            if gh_cur["username"]:
+                self.gh_handle_entry.set_text(gh_cur["username"])
+            self.gh_handle_entry.connect("activate", lambda *_: self._on_quick_link_gh())
+            gh_link_btn = Gtk.Button(label="Link Handle")
+            gh_link_btn.set_can_focus(False)
+            gh_link_btn.get_style_context().add_class("gem-os-seg-btn")
+            gh_link_btn.connect("clicked", lambda *_: self._on_quick_link_gh())
+            gh_row.pack_start(self.gh_handle_entry, True, True, 0)
+            gh_row.pack_start(gh_link_btn, False, False, 0)
+            if self._on_open_github is not None:
+                gh_studio_btn = Gtk.Button(label="Token & Repos...")
+                gh_studio_btn.set_can_focus(False)
+                gh_studio_btn.get_style_context().add_class("gem-os-seg-btn")
+                gh_studio_btn.connect("clicked", lambda *_: self._on_open_github())
+                gh_row.pack_start(gh_studio_btn, False, False, 0)
+            if gh_cur["username"]:
+                gh_un_btn = Gtk.Button(label="Unlink")
+                gh_un_btn.set_can_focus(False)
+                gh_un_btn.get_style_context().add_class("gem-os-seg-btn")
+                gh_un_btn.connect("clicked", lambda *_: self._on_unlink_gh())
+                gh_row.pack_start(gh_un_btn, False, False, 0)
+            gh_card.pack_start(ghh, False, False, 0)
+            gh_card.pack_start(ghs, False, False, 0)
+            gh_card.pack_start(gh_row, False, False, 0)
+            self.body_box.pack_start(gh_card, False, False, 0)
+
         # ---- 3. Admin Panel: Add New Team Profile ----
         if is_admin:
             adm_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
@@ -635,3 +893,49 @@ class GemProfilesAppView:
         ok, msg = self.manager.delete_profile(profile_id)
         self.status_lbl.set_text(msg)
         self.refresh()
+
+    def _on_quick_link_hf(self) -> None:
+        from .gem_huggingface_app import link_profile_by_handle
+        handle = self.hf_handle_entry.get_text().strip() if hasattr(self, "hf_handle_entry") else ""
+        res = link_profile_by_handle(self.manager, handle)
+        self.status_lbl.set_text(str(res.get("message") or res.get("error") or ""))
+        self.refresh()
+        if self._on_hf_link_changed is not None:
+            try:
+                self._on_hf_link_changed()
+            except Exception:
+                pass
+
+    def _on_unlink_hf(self) -> None:
+        from .gem_huggingface_app import unlink_profile_huggingface
+        res = unlink_profile_huggingface(self.manager)
+        self.status_lbl.set_text(str(res.get("message") or res.get("error") or ""))
+        self.refresh()
+        if self._on_hf_link_changed is not None:
+            try:
+                self._on_hf_link_changed()
+            except Exception:
+                pass
+
+    def _on_quick_link_gh(self) -> None:
+        from .gem_github_app import link_github_by_handle
+        handle = self.gh_handle_entry.get_text().strip() if hasattr(self, "gh_handle_entry") else ""
+        res = link_github_by_handle(self.manager, handle)
+        self.status_lbl.set_text(str(res.get("message") or res.get("error") or ""))
+        self.refresh()
+        if self._on_github_link_changed is not None:
+            try:
+                self._on_github_link_changed()
+            except Exception:
+                pass
+
+    def _on_unlink_gh(self) -> None:
+        from .gem_github_app import unlink_profile_github
+        res = unlink_profile_github(self.manager)
+        self.status_lbl.set_text(str(res.get("message") or res.get("error") or ""))
+        self.refresh()
+        if self._on_github_link_changed is not None:
+            try:
+                self._on_github_link_changed()
+            except Exception:
+                pass

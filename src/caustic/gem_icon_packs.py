@@ -153,6 +153,8 @@ ALL_CANVAS_PATTERN_IDS: tuple[str, ...] = tuple(
 CUSTOM_FILE_PREFIX: str = "file:"
 DR_ICON_PREFIX: str = "dr:"
 BUILTIN_WALLPAPER_PREFIX: str = "builtin:"
+DEFAULT_CANVAS_WALLPAPER: str = "builtin:00_optical_corridor"
+DEFAULT_CANVAS_BG_DIM: float = 0.15
 _ICONS_DIR = Path(__file__).resolve().parent / "icons"
 _DR_ICONS_DIR = _ICONS_DIR / "dr_icons"
 _WALLPAPERS_DIR = Path(__file__).resolve().parent / "wallpapers"
@@ -173,6 +175,7 @@ class GemWallpaperSpec:
 
 
 BUILT_IN_WALLPAPERS: tuple[GemWallpaperSpec, ...] = (
+    GemWallpaperSpec("00_optical_corridor", "Optical Corridor", "00_optical_corridor.jpg", "Default 3D vanishing-point architectural corridor with a Nuclide blue-to-pink optical grid over deep obsidian."),
     GemWallpaperSpec("01_obsidian_horizon", "Obsidian Horizon", "01_obsidian_horizon.jpg", "Velvety obsidian sky with crisp architectural vanishing-point perspective grid."),
     GemWallpaperSpec("02_optical_prism", "Optical Prism", "02_optical_prism.jpg", "Flowing blue, frost-white, and pink optical silk waves over deep obsidian."),
     GemWallpaperSpec("03_deep_space_nebula", "Deep Space Nebula", "03_deep_space_nebula.jpg", "Calm astronomical sapphire and violet dust clouds with pinpoint stars."),
@@ -204,36 +207,332 @@ def resolve_wallpaper_path(spec: str | None) -> str:
     return str(p) if p.is_file() else raw
 
 DR_ICON_CATALOG: tuple[tuple[str, str, Path], ...] = (
-    ("gem2ico", "GEM/2 Blue", _DR_ICONS_DIR / "gem2ico.png"),
-    ("gem2red", "GEM/2 Red", _DR_ICONS_DIR / "gem2red.png"),
-    ("gem3ico", "GEM/3 Classic", _DR_ICONS_DIR / "gem3ico.png"),
-    ("gem3red", "GEM/3 Red", _DR_ICONS_DIR / "gem3red.png"),
-    ("pc", "PC Desktop", _DR_ICONS_DIR / "pc.png"),
-    ("tarfile", "TAR Reel", _DR_ICONS_DIR / "tarfile.png"),
-    ("viewmax2", "ViewMAX/2", _DR_ICONS_DIR / "viewmax2.png"),
-    ("zipfile", "ZIP Archive", _DR_ICONS_DIR / "zipfile.png"),
-    ("rcs", "RCS Hammer", _DR_ICONS_DIR / "rcs.png"),
-    ("palette", "RGB Palette", _DR_ICONS_DIR / "palette.png"),
-    ("monitor", "CRT Monitor", _DR_ICONS_DIR / "monitor.png"),
-    ("sysfont", "System Font", _DR_ICONS_DIR / "sysfont.png"),
-    ("edicon", "Icon Editor", _DR_ICONS_DIR / "edicon.png"),
-    ("gem3warn", "GEM/3 Alert", _DR_ICONS_DIR / "gem3warn.png"),
-    ("growbox", "GrowBox", _DR_ICONS_DIR / "growbox.png"),
-    ("screendr", "Screen Drv", _DR_ICONS_DIR / "screendr.png"),
-    ("screendr256", "256-Col Drv", _DR_ICONS_DIR / "screendr256.png"),
-    ("uitest", "UI Test", _DR_ICONS_DIR / "uitest.png"),
-    ("vgapatch", "VGA Patch", _DR_ICONS_DIR / "vgapatch.png"),
-    ("vtest", "VDI Test", _DR_ICONS_DIR / "vtest.png"),
-    ("2048icon", "2048 Grid", _DR_ICONS_DIR / "2048icon.png"),
-    ("zoe", "Zoe Portrait", _ICONS_DIR / "zoe-app-icon.png"),
-    ("lume", "Lume Ruby", _ICONS_DIR / "lume-app-icon.png"),
-    ("rome_os", "GEM Rome OS", _ICONS_DIR / "rome-os-app-icon.png"),
+    ('gem2ico', 'GEM/2 Blue', _DR_ICONS_DIR / "gem2ico.png"),
+    ('gem2red', 'GEM/2 Red', _DR_ICONS_DIR / "gem2red.png"),
+    ('gem3ico', 'GEM/3 Classic', _DR_ICONS_DIR / "gem3ico.png"),
+    ('gem3red', 'GEM/3 Red', _DR_ICONS_DIR / "gem3red.png"),
+    ('pc', 'PC Desktop', _DR_ICONS_DIR / "pc.png"),
+    ('tarfile', 'TAR Reel', _DR_ICONS_DIR / "tarfile.png"),
+    ('viewmax2', 'ViewMAX/2', _DR_ICONS_DIR / "viewmax2.png"),
+    ('zipfile', 'ZIP Archive', _DR_ICONS_DIR / "zipfile.png"),
+    ('rcs', 'RCS Hammer', _DR_ICONS_DIR / "rcs.png"),
+    ('palette', 'RGB Palette', _DR_ICONS_DIR / "palette.png"),
+    ('monitor', 'CRT Monitor', _DR_ICONS_DIR / "monitor.png"),
+    ('sysfont', 'System Font', _DR_ICONS_DIR / "sysfont.png"),
+    ('edicon', 'Icon Editor', _DR_ICONS_DIR / "edicon.png"),
+    ('gem3warn', 'GEM/3 Alert', _DR_ICONS_DIR / "gem3warn.png"),
+    ('growbox', 'GrowBox', _DR_ICONS_DIR / "growbox.png"),
+    ('screendr', 'Screen Drv', _DR_ICONS_DIR / "screendr.png"),
+    ('screendr256', '256-Col Drv', _DR_ICONS_DIR / "screendr256.png"),
+    ('uitest', 'UI Test', _DR_ICONS_DIR / "uitest.png"),
+    ('vgapatch', 'VGA Patch', _DR_ICONS_DIR / "vgapatch.png"),
+    ('vtest', 'VDI Test', _DR_ICONS_DIR / "vtest.png"),
+    ('2048icon', '2048 Grid', _DR_ICONS_DIR / "2048icon.png"),
+    ('dri_sys_00_hard_disk', 'GEM/3.1 Hard Disk', _DR_ICONS_DIR / "dri_sys_00_hard_disk.png"),
+    ('dri_sys_01_floppy_disk_5_25', 'GEM/3.1 Floppy 5.25"', _DR_ICONS_DIR / "dri_sys_01_floppy_disk_5_25.png"),
+    ('dri_sys_02_folder', 'GEM/3.1 Folder', _DR_ICONS_DIR / "dri_sys_02_folder.png"),
+    ('dri_sys_03_floppy_3_5_35', 'GEM/3.1 Floppy 3.5"', _DR_ICONS_DIR / "dri_sys_03_floppy_3_5_35.png"),
+    ('dri_app_00_generic', 'GEM/3.1 Generic', _DR_ICONS_DIR / "dri_app_00_generic.png"),
+    ('dri_app_01_spreadsheet', 'GEM/3.1 Spreadsheet', _DR_ICONS_DIR / "dri_app_01_spreadsheet.png"),
+    ('dri_app_02_word_processor', 'GEM/3.1 Word Processor', _DR_ICONS_DIR / "dri_app_02_word_processor.png"),
+    ('dri_app_03_database', 'GEM/3.1 Database', _DR_ICONS_DIR / "dri_app_03_database.png"),
+    ('dri_app_04_draw', 'GEM/3.1 Draw', _DR_ICONS_DIR / "dri_app_04_draw.png"),
+    ('dri_app_05_paint', 'GEM/3.1 Paint', _DR_ICONS_DIR / "dri_app_05_paint.png"),
+    ('dri_app_06_project', 'GEM/3.1 Project', _DR_ICONS_DIR / "dri_app_06_project.png"),
+    ('dri_app_07_graph', 'GEM/3.1 Graph', _DR_ICONS_DIR / "dri_app_07_graph.png"),
+    ('dri_app_08_outline', 'GEM/3.1 Outline', _DR_ICONS_DIR / "dri_app_08_outline.png"),
+    ('dri_app_09_accounting', 'GEM/3.1 Accounting', _DR_ICONS_DIR / "dri_app_09_accounting.png"),
+    ('dri_app_10_multi_function', 'GEM/3.1 Multi-Function', _DR_ICONS_DIR / "dri_app_10_multi_function.png"),
+    ('dri_app_11_education', 'GEM/3.1 Education', _DR_ICONS_DIR / "dri_app_11_education.png"),
+    ('dri_app_12_communications', 'GEM/3.1 Communications', _DR_ICONS_DIR / "dri_app_12_communications.png"),
+    ('dri_app_13_programmer_s_tool', "GEM/3.1 Programmer's Tool", _DR_ICONS_DIR / "dri_app_13_programmer_s_tool.png"),
+    ('dri_app_14_game', 'GEM/3.1 Game', _DR_ICONS_DIR / "dri_app_14_game.png"),
+    ('dri_app_15_output', 'GEM/3.1 Output', _DR_ICONS_DIR / "dri_app_15_output.png"),
+    ('dri_app_16_desktop_publisher', 'GEM/3.1 Desktop Publisher', _DR_ICONS_DIR / "dri_app_16_desktop_publisher.png"),
+    ('dri_app_17_scan', 'GEM/3.1 Scan', _DR_ICONS_DIR / "dri_app_17_scan.png"),
+    ('dri_app_18_mail', 'GEM/3.1 Mail', _DR_ICONS_DIR / "dri_app_18_mail.png"),
+    ('dri_app_19_artline', 'GEM/3.1 Artline', _DR_ICONS_DIR / "dri_app_19_artline.png"),
+    ('dri_src_alert1', 'DRI ALERT1', _DR_ICONS_DIR / "dri_src_alert1.png"),
+    ('dri_src_alert2', 'DRI ALERT2', _DR_ICONS_DIR / "dri_src_alert2.png"),
+    ('dri_src_alert3', 'DRI ALERT3', _DR_ICONS_DIR / "dri_src_alert3.png"),
+    ('dri_src_iagemrdh', 'DRI IAGEMRDH', _DR_ICONS_DIR / "dri_src_iagemrdh.png"),
+    ('dri_src_igflop3h', 'DRI IGFLOP3H', _DR_ICONS_DIR / "dri_src_igflop3h.png"),
+    ('dri_src_igfold3h', 'DRI IGFOLD3H', _DR_ICONS_DIR / "dri_src_igfold3h.png"),
+    ('dri_src_igtrshdh', 'DRI IGTRSHDH', _DR_ICONS_DIR / "dri_src_igtrshdh.png"),
+    ('dri_src_logoicon', 'DRI LOGOICON', _DR_ICONS_DIR / "dri_src_logoicon.png"),
+    ('dri_output_camera', 'Output CAMERA', _DR_ICONS_DIR / "dri_output_camera.png"),
+    ('dri_output_gemlogo', 'Output GEMLOGO', _DR_ICONS_DIR / "dri_output_gemlogo.png"),
+    ('dri_output_gemword', 'Output GEMWORD', _DR_ICONS_DIR / "dri_output_gemword.png"),
+    ('dri_output_plotter', 'Output PLOTTER', _DR_ICONS_DIR / "dri_output_plotter.png"),
+    ('dri_output_printer', 'Output PRINTER', _DR_ICONS_DIR / "dri_output_printer.png"),
+    ('dri_output_screen', 'Output SCREEN', _DR_ICONS_DIR / "dri_output_screen.png"),
+    ('dri_output_start', 'Output START', _DR_ICONS_DIR / "dri_output_start.png"),
+    ('freegem_01_floppy_disk_5_25', 'FreeGEM Floppy 5.25"', _DR_ICONS_DIR / "freegem_01_floppy_disk_5_25.png"),
+    ('freegem_06_cd_rom', 'FreeGEM CD-ROM', _DR_ICONS_DIR / "freegem_06_cd_rom.png"),
+    ('freegem_07_printer', 'FreeGEM Printer', _DR_ICONS_DIR / "freegem_07_printer.png"),
+    ('freegem_28_basic_2', 'FreeGEM BASIC 2', _DR_ICONS_DIR / "freegem_28_basic_2.png"),
+    ('freegem_29_compress', 'FreeGEM Compress', _DR_ICONS_DIR / "freegem_29_compress.png"),
+    ('freegem_30_internet', 'FreeGEM Internet', _DR_ICONS_DIR / "freegem_30_internet.png"),
+    ('freegem_31_icon_editor', 'FreeGEM Icon Editor', _DR_ICONS_DIR / "freegem_31_icon_editor.png"),
+    ('freegem_32_font_editor', 'FreeGEM Font editor', _DR_ICONS_DIR / "freegem_32_font_editor.png"),
+    ('freegem_33_disc_utility', 'FreeGEM Disc utility', _DR_ICONS_DIR / "freegem_33_disc_utility.png"),
+    ('freegem_34_multimedia', 'FreeGEM Multimedia', _DR_ICONS_DIR / "freegem_34_multimedia.png"),
+    ('freegem_35_dr_dos', 'FreeGEM DR DOS', _DR_ICONS_DIR / "freegem_35_dr_dos.png"),
+    ('freegem_36_system_font', 'FreeGEM System font', _DR_ICONS_DIR / "freegem_36_system_font.png"),
+    ('freegem_37_arcade_game', 'FreeGEM Arcade Game', _DR_ICONS_DIR / "freegem_37_arcade_game.png"),
+    ('freegem_38_strategy_game', 'FreeGEM Strategy Game', _DR_ICONS_DIR / "freegem_38_strategy_game.png"),
+    ('freegem_39_rpg', 'FreeGEM RPG', _DR_ICONS_DIR / "freegem_39_rpg.png"),
+    ('balj_01_floppy_disk_5_25', 'BaljDesk Floppy 5.25"', _DR_ICONS_DIR / "balj_01_floppy_disk_5_25.png"),
+    ('balj_03_floppy_3_5_trash', 'BaljDesk Trash Can', _DR_ICONS_DIR / "balj_03_floppy_3_5_trash.png"),
+    ('balj_10_word_processor', 'BaljDesk Word Processor', _DR_ICONS_DIR / "balj_10_word_processor.png"),
+    ('balj_21_programmer_s_tool', "BaljDesk Programmer's tool", _DR_ICONS_DIR / "balj_21_programmer_s_tool.png"),
+    ('balj_31_font_editor', 'BaljDesk Font editor', _DR_ICONS_DIR / "balj_31_font_editor.png"),
+    ('balj_37_gem', 'BaljDesk GEM', _DR_ICONS_DIR / "balj_37_gem.png"),
+    ('opengem_00_hard_disk', 'OpenGEM Hard Disk', _DR_ICONS_DIR / "opengem_00_hard_disk.png"),
+    ('opengem_01_floppy_disk_5_25', 'OpenGEM Floppy 5.25"', _DR_ICONS_DIR / "opengem_01_floppy_disk_5_25.png"),
+    ('opengem_02_folder', 'OpenGEM Folder', _DR_ICONS_DIR / "opengem_02_folder.png"),
+    ('opengem_03_floppy_3_5_trash', 'OpenGEM Trash Can', _DR_ICONS_DIR / "opengem_03_floppy_3_5_trash.png"),
+    ('opengem_05_removable_drive', 'OpenGEM Removable Drive', _DR_ICONS_DIR / "opengem_05_removable_drive.png"),
+    ('opengem_06_cd_rom', 'OpenGEM CD-ROM', _DR_ICONS_DIR / "opengem_06_cd_rom.png"),
+    ('opengem_17_accounting', 'OpenGEM Accounting', _DR_ICONS_DIR / "opengem_17_accounting.png"),
+    ('desk303_01_floppy_disk_5_25', 'Desk303 Floppy 5.25"', _DR_ICONS_DIR / "desk303_01_floppy_disk_5_25.png"),
+    ('desk303_03_floppy_3_5_35', 'Desk303 Floppy 3.5"', _DR_ICONS_DIR / "desk303_03_floppy_3_5_35.png"),
+    ('desk303_29_compress', 'Desk303 Compress', _DR_ICONS_DIR / "desk303_29_compress.png"),
+    ('desk303_30_dr_dos', 'Desk303 DR DOS', _DR_ICONS_DIR / "desk303_30_dr_dos.png"),
+    ('seasip_ico_sysfont', 'SYSFONT.ICO', _DR_ICONS_DIR / "seasip_ico_sysfont.png"),
+    ('seasip_ico_sysfdoc', 'SYSFDOC.ICO', _DR_ICONS_DIR / "seasip_ico_sysfdoc.png"),
+    ('atari_emuicon0_ib04_printer', 'Atari printer', _DR_ICONS_DIR / "atari_emuicon0_ib04_printer.png"),
+    ('atari_emuicon0_ib05_removable', 'Atari removable', _DR_ICONS_DIR / "atari_emuicon0_ib05_removable.png"),
+    ('atari_emuicon0_ib07_generic_doc', 'Atari generic doc', _DR_ICONS_DIR / "atari_emuicon0_ib07_generic_doc.png"),
+    ('atari_emuicon0_ib09_spreadsh_doc', 'Atari spreadsh doc', _DR_ICONS_DIR / "atari_emuicon0_ib09_spreadsh_doc.png"),
+    ('atari_emuicon0_ib11_wordproc_doc', 'Atari wordproc doc', _DR_ICONS_DIR / "atari_emuicon0_ib11_wordproc_doc.png"),
+    ('atari_emuicon0_ib13_database', 'Atari database', _DR_ICONS_DIR / "atari_emuicon0_ib13_database.png"),
+    ('atari_emuicon0_ib15_drawing', 'Atari drawing', _DR_ICONS_DIR / "atari_emuicon0_ib15_drawing.png"),
+    ('atari_emuicon0_ib17_painting', 'Atari painting', _DR_ICONS_DIR / "atari_emuicon0_ib17_painting.png"),
+    ('atari_emuicon0_ib19_project_doc', 'Atari project doc', _DR_ICONS_DIR / "atari_emuicon0_ib19_project_doc.png"),
+    ('atari_emuicon0_ib21_graph', 'Atari graph', _DR_ICONS_DIR / "atari_emuicon0_ib21_graph.png"),
+    ('atari_emuicon0_ib23_outline_doc', 'Atari outline doc', _DR_ICONS_DIR / "atari_emuicon0_ib23_outline_doc.png"),
+    ('atari_emuicon0_ib25_account_doc', 'Atari account doc', _DR_ICONS_DIR / "atari_emuicon0_ib25_account_doc.png"),
+    ('atari_emuicon0_ib27_multi_fn_doc', 'Atari multi-fn doc', _DR_ICONS_DIR / "atari_emuicon0_ib27_multi_fn_doc.png"),
+    ('atari_emuicon0_ib29_educ_doc', 'Atari educ doc', _DR_ICONS_DIR / "atari_emuicon0_ib29_educ_doc.png"),
+    ('atari_emuicon0_ib31_telecomm_doc', 'Atari telecomm doc', _DR_ICONS_DIR / "atari_emuicon0_ib31_telecomm_doc.png"),
+    ('atari_emuicon0_ib33_tool_file', 'Atari tool file', _DR_ICONS_DIR / "atari_emuicon0_ib33_tool_file.png"),
+    ('atari_emuicon0_ib35_game_file', 'Atari game file', _DR_ICONS_DIR / "atari_emuicon0_ib35_game_file.png"),
+    ('atari_emuicon0_ib37_output_doc', 'Atari output doc', _DR_ICONS_DIR / "atari_emuicon0_ib37_output_doc.png"),
+    ('atari_emuicon0_ib39_scanner_app', 'Atari scanner app', _DR_ICONS_DIR / "atari_emuicon0_ib39_scanner_app.png"),
+    ('atari_emuicon1_ib00_hard_disk', 'Atari hard disk', _DR_ICONS_DIR / "atari_emuicon1_ib00_hard_disk.png"),
+    ('atari_emuicon1_ib01_floppy_disk', 'Atari floppy disk', _DR_ICONS_DIR / "atari_emuicon1_ib01_floppy_disk.png"),
+    ('atari_emuicon1_ib02_folder', 'Atari folder', _DR_ICONS_DIR / "atari_emuicon1_ib02_folder.png"),
+    ('atari_emuicon1_ib03_trash', 'Atari trash', _DR_ICONS_DIR / "atari_emuicon1_ib03_trash.png"),
+    ('atari_emuicon1_ib04_printer', 'Atari printer', _DR_ICONS_DIR / "atari_emuicon1_ib04_printer.png"),
+    ('atari_emuicon1_ib05_removable', 'Atari removable', _DR_ICONS_DIR / "atari_emuicon1_ib05_removable.png"),
+    ('atari_emuicon1_ib06_generic_app', 'Atari generic app', _DR_ICONS_DIR / "atari_emuicon1_ib06_generic_app.png"),
+    ('atari_emuicon1_ib07_generic_doc', 'Atari generic doc', _DR_ICONS_DIR / "atari_emuicon1_ib07_generic_doc.png"),
+    ('atari_emuicon1_ib08_cd_rom', 'Atari cd rom', _DR_ICONS_DIR / "atari_emuicon1_ib08_cd_rom.png"),
+    ('atari_emuicon1_ib09_ram_rom_drv', 'Atari ram rom drv', _DR_ICONS_DIR / "atari_emuicon1_ib09_ram_rom_drv.png"),
+    ('atari_emuicon1_ib10_network', 'Atari network', _DR_ICONS_DIR / "atari_emuicon1_ib10_network.png"),
+    ('atari_emuicon1_ib11_usb_drive', 'Atari usb drive', _DR_ICONS_DIR / "atari_emuicon1_ib11_usb_drive.png"),
+    ('atari_emuicon1_ib12_sd_card', 'Atari sd card', _DR_ICONS_DIR / "atari_emuicon1_ib12_sd_card.png"),
+    ('atari_emuicon1_ib13_system', 'Atari system', _DR_ICONS_DIR / "atari_emuicon1_ib13_system.png"),
+    ('atari_emuicon2_ib00_megafile', 'Atari megafile', _DR_ICONS_DIR / "atari_emuicon2_ib00_megafile.png"),
+    ('atari_emuicon2_ib01_fdd', 'Atari fdd', _DR_ICONS_DIR / "atari_emuicon2_ib01_fdd.png"),
+    ('atari_emuicon2_ib02_folder', 'Atari folder', _DR_ICONS_DIR / "atari_emuicon2_ib02_folder.png"),
+    ('atari_emuicon2_ib03_trash', 'Atari trash', _DR_ICONS_DIR / "atari_emuicon2_ib03_trash.png"),
+    ('atari_emuicon2_ib04_printer', 'Atari printer', _DR_ICONS_DIR / "atari_emuicon2_ib04_printer.png"),
+    ('atari_emuicon2_ib05_cdrom', 'Atari cdrom', _DR_ICONS_DIR / "atari_emuicon2_ib05_cdrom.png"),
+    ('atari_emuicon2_ib06_generic_app', 'Atari generic app', _DR_ICONS_DIR / "atari_emuicon2_ib06_generic_app.png"),
+    ('atari_emuicon2_ib07_generic_doc', 'Atari generic doc', _DR_ICONS_DIR / "atari_emuicon2_ib07_generic_doc.png"),
+    ('atari_emuicon2_ib08_drawer', 'Atari drawer', _DR_ICONS_DIR / "atari_emuicon2_ib08_drawer.png"),
+    ('atari_emuicon2_ib09_ramdrive', 'Atari ramdrive', _DR_ICONS_DIR / "atari_emuicon2_ib09_ramdrive.png"),
+    ('atari_emuicon2_ib10_sdcard', 'Atari sdcard', _DR_ICONS_DIR / "atari_emuicon2_ib10_sdcard.png"),
+    ('atari_emuicon2_ib11_nas', 'Atari nas', _DR_ICONS_DIR / "atari_emuicon2_ib11_nas.png"),
+    ('atari_emuicon2_ib12_files', 'Atari files', _DR_ICONS_DIR / "atari_emuicon2_ib12_files.png"),
+    ('atari_emuicon2_ib13_pendrive', 'Atari pendrive', _DR_ICONS_DIR / "atari_emuicon2_ib13_pendrive.png"),
+    ('atari_icon_ib00_hard_disk', 'Atari hard disk', _DR_ICONS_DIR / "atari_icon_ib00_hard_disk.png"),
+    ('atari_icon_ib01_floppy_disk', 'Atari floppy disk', _DR_ICONS_DIR / "atari_icon_ib01_floppy_disk.png"),
+    ('atari_icon_ib02_folder', 'Atari folder', _DR_ICONS_DIR / "atari_icon_ib02_folder.png"),
+    ('atari_icon_ib05_removable', 'Atari removable', _DR_ICONS_DIR / "atari_icon_ib05_removable.png"),
+    ('atari_icon_ib06_generic_app', 'Atari generic app', _DR_ICONS_DIR / "atari_icon_ib06_generic_app.png"),
+    ('atari_icon_ib07_generic_doc', 'Atari generic doc', _DR_ICONS_DIR / "atari_icon_ib07_generic_doc.png"),
+    ('atari_icon_ib08_cd_rom', 'Atari cd rom', _DR_ICONS_DIR / "atari_icon_ib08_cd_rom.png"),
+    ('atari_icon_ib09_chip_drive', 'Atari chip drive', _DR_ICONS_DIR / "atari_icon_ib09_chip_drive.png"),
+    ('atari_icon_ib10_network', 'Atari network', _DR_ICONS_DIR / "atari_icon_ib10_network.png"),
+    ('atari_icon_ib12_sd_card', 'Atari sd card', _DR_ICONS_DIR / "atari_icon_ib12_sd_card.png"),
+    ('zoe', 'Zoe Portrait', _ICONS_DIR / "zoe-app-icon.png"),
+    ('lume', 'Lume Ruby', _ICONS_DIR / "lume-app-icon.png"),
+    ('rome_os', 'GEM Rome OS', _ICONS_DIR / "rome-os-app-icon.png"),
+)
+DR_ICON_GROUP_BY_SLUG: dict[str, str] = {
+    'gem2ico': 'Seasip',
+    'gem2red': 'Seasip',
+    'gem3ico': 'Seasip',
+    'gem3red': 'Seasip',
+    'pc': 'Seasip',
+    'tarfile': 'Seasip',
+    'viewmax2': 'Seasip',
+    'zipfile': 'Seasip',
+    'rcs': 'Seasip',
+    'palette': 'Seasip',
+    'monitor': 'Seasip',
+    'sysfont': 'Seasip',
+    'edicon': 'Seasip',
+    'gem3warn': 'Seasip',
+    'growbox': 'Seasip',
+    'screendr': 'Seasip',
+    'screendr256': 'Seasip',
+    'uitest': 'Seasip',
+    'vgapatch': 'Seasip',
+    'vtest': 'Seasip',
+    '2048icon': 'Seasip',
+    'dri_sys_00_hard_disk': 'GEM/3.1',
+    'dri_sys_01_floppy_disk_5_25': 'GEM/3.1',
+    'dri_sys_02_folder': 'GEM/3.1',
+    'dri_sys_03_floppy_3_5_35': 'GEM/3.1',
+    'dri_app_00_generic': 'GEM/3.1',
+    'dri_app_01_spreadsheet': 'GEM/3.1',
+    'dri_app_02_word_processor': 'GEM/3.1',
+    'dri_app_03_database': 'GEM/3.1',
+    'dri_app_04_draw': 'GEM/3.1',
+    'dri_app_05_paint': 'GEM/3.1',
+    'dri_app_06_project': 'GEM/3.1',
+    'dri_app_07_graph': 'GEM/3.1',
+    'dri_app_08_outline': 'GEM/3.1',
+    'dri_app_09_accounting': 'GEM/3.1',
+    'dri_app_10_multi_function': 'GEM/3.1',
+    'dri_app_11_education': 'GEM/3.1',
+    'dri_app_12_communications': 'GEM/3.1',
+    'dri_app_13_programmer_s_tool': 'GEM/3.1',
+    'dri_app_14_game': 'GEM/3.1',
+    'dri_app_15_output': 'GEM/3.1',
+    'dri_app_16_desktop_publisher': 'GEM/3.1',
+    'dri_app_17_scan': 'GEM/3.1',
+    'dri_app_18_mail': 'GEM/3.1',
+    'dri_app_19_artline': 'GEM/3.1',
+    'dri_src_alert1': 'DRI Source',
+    'dri_src_alert2': 'DRI Source',
+    'dri_src_alert3': 'DRI Source',
+    'dri_src_iagemrdh': 'DRI Source',
+    'dri_src_igflop3h': 'DRI Source',
+    'dri_src_igfold3h': 'DRI Source',
+    'dri_src_igtrshdh': 'DRI Source',
+    'dri_src_logoicon': 'DRI Source',
+    'dri_output_camera': 'DRI Source',
+    'dri_output_gemlogo': 'DRI Source',
+    'dri_output_gemword': 'DRI Source',
+    'dri_output_plotter': 'DRI Source',
+    'dri_output_printer': 'DRI Source',
+    'dri_output_screen': 'DRI Source',
+    'dri_output_start': 'DRI Source',
+    'freegem_01_floppy_disk_5_25': 'FreeGEM',
+    'freegem_06_cd_rom': 'FreeGEM',
+    'freegem_07_printer': 'FreeGEM',
+    'freegem_28_basic_2': 'FreeGEM',
+    'freegem_29_compress': 'FreeGEM',
+    'freegem_30_internet': 'FreeGEM',
+    'freegem_31_icon_editor': 'FreeGEM',
+    'freegem_32_font_editor': 'FreeGEM',
+    'freegem_33_disc_utility': 'FreeGEM',
+    'freegem_34_multimedia': 'FreeGEM',
+    'freegem_35_dr_dos': 'FreeGEM',
+    'freegem_36_system_font': 'FreeGEM',
+    'freegem_37_arcade_game': 'FreeGEM',
+    'freegem_38_strategy_game': 'FreeGEM',
+    'freegem_39_rpg': 'FreeGEM',
+    'balj_01_floppy_disk_5_25': 'FreeGEM',
+    'balj_03_floppy_3_5_trash': 'FreeGEM',
+    'balj_10_word_processor': 'FreeGEM',
+    'balj_21_programmer_s_tool': 'FreeGEM',
+    'balj_31_font_editor': 'FreeGEM',
+    'balj_37_gem': 'FreeGEM',
+    'opengem_00_hard_disk': 'OpenGEM',
+    'opengem_01_floppy_disk_5_25': 'OpenGEM',
+    'opengem_02_folder': 'OpenGEM',
+    'opengem_03_floppy_3_5_trash': 'OpenGEM',
+    'opengem_05_removable_drive': 'OpenGEM',
+    'opengem_06_cd_rom': 'OpenGEM',
+    'opengem_17_accounting': 'OpenGEM',
+    'desk303_01_floppy_disk_5_25': 'FreeGEM',
+    'desk303_03_floppy_3_5_35': 'FreeGEM',
+    'desk303_29_compress': 'FreeGEM',
+    'desk303_30_dr_dos': 'FreeGEM',
+    'seasip_ico_sysfont': 'FreeGEM',
+    'seasip_ico_sysfdoc': 'FreeGEM',
+    'atari_emuicon0_ib04_printer': 'Atari / EmuTOS',
+    'atari_emuicon0_ib05_removable': 'Atari / EmuTOS',
+    'atari_emuicon0_ib07_generic_doc': 'Atari / EmuTOS',
+    'atari_emuicon0_ib09_spreadsh_doc': 'Atari / EmuTOS',
+    'atari_emuicon0_ib11_wordproc_doc': 'Atari / EmuTOS',
+    'atari_emuicon0_ib13_database': 'Atari / EmuTOS',
+    'atari_emuicon0_ib15_drawing': 'Atari / EmuTOS',
+    'atari_emuicon0_ib17_painting': 'Atari / EmuTOS',
+    'atari_emuicon0_ib19_project_doc': 'Atari / EmuTOS',
+    'atari_emuicon0_ib21_graph': 'Atari / EmuTOS',
+    'atari_emuicon0_ib23_outline_doc': 'Atari / EmuTOS',
+    'atari_emuicon0_ib25_account_doc': 'Atari / EmuTOS',
+    'atari_emuicon0_ib27_multi_fn_doc': 'Atari / EmuTOS',
+    'atari_emuicon0_ib29_educ_doc': 'Atari / EmuTOS',
+    'atari_emuicon0_ib31_telecomm_doc': 'Atari / EmuTOS',
+    'atari_emuicon0_ib33_tool_file': 'Atari / EmuTOS',
+    'atari_emuicon0_ib35_game_file': 'Atari / EmuTOS',
+    'atari_emuicon0_ib37_output_doc': 'Atari / EmuTOS',
+    'atari_emuicon0_ib39_scanner_app': 'Atari / EmuTOS',
+    'atari_emuicon1_ib00_hard_disk': 'Atari / EmuTOS',
+    'atari_emuicon1_ib01_floppy_disk': 'Atari / EmuTOS',
+    'atari_emuicon1_ib02_folder': 'Atari / EmuTOS',
+    'atari_emuicon1_ib03_trash': 'Atari / EmuTOS',
+    'atari_emuicon1_ib04_printer': 'Atari / EmuTOS',
+    'atari_emuicon1_ib05_removable': 'Atari / EmuTOS',
+    'atari_emuicon1_ib06_generic_app': 'Atari / EmuTOS',
+    'atari_emuicon1_ib07_generic_doc': 'Atari / EmuTOS',
+    'atari_emuicon1_ib08_cd_rom': 'Atari / EmuTOS',
+    'atari_emuicon1_ib09_ram_rom_drv': 'Atari / EmuTOS',
+    'atari_emuicon1_ib10_network': 'Atari / EmuTOS',
+    'atari_emuicon1_ib11_usb_drive': 'Atari / EmuTOS',
+    'atari_emuicon1_ib12_sd_card': 'Atari / EmuTOS',
+    'atari_emuicon1_ib13_system': 'Atari / EmuTOS',
+    'atari_emuicon2_ib00_megafile': 'Atari / EmuTOS',
+    'atari_emuicon2_ib01_fdd': 'Atari / EmuTOS',
+    'atari_emuicon2_ib02_folder': 'Atari / EmuTOS',
+    'atari_emuicon2_ib03_trash': 'Atari / EmuTOS',
+    'atari_emuicon2_ib04_printer': 'Atari / EmuTOS',
+    'atari_emuicon2_ib05_cdrom': 'Atari / EmuTOS',
+    'atari_emuicon2_ib06_generic_app': 'Atari / EmuTOS',
+    'atari_emuicon2_ib07_generic_doc': 'Atari / EmuTOS',
+    'atari_emuicon2_ib08_drawer': 'Atari / EmuTOS',
+    'atari_emuicon2_ib09_ramdrive': 'Atari / EmuTOS',
+    'atari_emuicon2_ib10_sdcard': 'Atari / EmuTOS',
+    'atari_emuicon2_ib11_nas': 'Atari / EmuTOS',
+    'atari_emuicon2_ib12_files': 'Atari / EmuTOS',
+    'atari_emuicon2_ib13_pendrive': 'Atari / EmuTOS',
+    'atari_icon_ib00_hard_disk': 'Atari / EmuTOS',
+    'atari_icon_ib01_floppy_disk': 'Atari / EmuTOS',
+    'atari_icon_ib02_folder': 'Atari / EmuTOS',
+    'atari_icon_ib05_removable': 'Atari / EmuTOS',
+    'atari_icon_ib06_generic_app': 'Atari / EmuTOS',
+    'atari_icon_ib07_generic_doc': 'Atari / EmuTOS',
+    'atari_icon_ib08_cd_rom': 'Atari / EmuTOS',
+    'atari_icon_ib09_chip_drive': 'Atari / EmuTOS',
+    'atari_icon_ib10_network': 'Atari / EmuTOS',
+    'atari_icon_ib12_sd_card': 'Atari / EmuTOS',
+    'zoe': 'Nuclide',
+    'lume': 'Nuclide',
+    'rome_os': 'Nuclide',
+}
+DR_ICON_GROUPS: tuple[str, ...] = (
+    "All",
+    "GEM/3.1",
+    "DRI Source",
+    "FreeGEM",
+    "OpenGEM",
+    "Seasip",
+    "Atari / EmuTOS",
+    "Nuclide",
 )
 DR_ICON_BY_SLUG: dict[str, Path] = {slug: p for slug, _lbl, p in DR_ICON_CATALOG}
 
 # Bounded LRU cache for rendered Cairo surfaces & wallpaper pixbufs
 _ICON_CACHE: "OrderedDict[tuple[Any, ...], cairo.ImageSurface]" = OrderedDict()
-_ICON_CACHE_MAX = 256
+_ICON_CACHE_MAX = 512
 _BG_IMG_CACHE: "OrderedDict[tuple[str, int, int, int], Any]" = OrderedDict()
 _BG_IMG_CACHE_MAX = 8
 
@@ -2124,20 +2423,78 @@ def _draw_presentation_glyph(
         cr.stroke()
 
     elif app_id == "oreilly_learn":
-        # Open technical monograph / learning book
-        cr.set_line_width(max(1.5, s * 0.045))
+        # Official GEM O'Reilly Dojo emblem: bold O ring + pink Dojo spark + blue Folio bookmark bar
+        cr.set_line_width(max(2.0, s * 0.088))
         cr.set_source_rgb(*ink)
-        cr.move_to(cx, p + w * 0.24)
-        cr.line_to(p + w * 0.14, p + w * 0.18)
-        cr.line_to(p + w * 0.14, p + w * 0.78)
-        cr.line_to(cx, p + w * 0.84)
-        cr.line_to(p + w * 0.86, p + w * 0.78)
-        cr.line_to(p + w * 0.86, p + w * 0.18)
+        cr.arc(cx, cy + w * 0.03, w * 0.27, 0, math.tau)
+        cr.stroke()
+        # Pink Dojo spark at upper-right shoulder
+        cr.set_source_rgb(*acc)
+        cr.arc(cx + w * 0.22, cy - w * 0.21, max(1.6, w * 0.065), 0, math.tau)
+        cr.fill()
+        # Blue Folio bookmark core inside the O
+        cr.set_source_rgb(0.23, 0.51, 0.96)
+        _rounded_rect(cr, cx - w * 0.11, cy - w * 0.03, w * 0.22, w * 0.12, max(1.0, s * 0.03))
+        cr.fill()
+
+    elif app_id == "huggingface":
+        # Geometric Hugging Face emblem (smiling ring + welcoming hands)
+        cr.set_line_width(max(1.5, s * 0.046))
+        cr.set_source_rgb(*acc)
+        cr.arc(cx, p + w * 0.44, w * 0.28, 0, math.tau)
+        cr.stroke()
+        cr.set_source_rgb(*ink)
+        cr.arc(cx - w * 0.09, p + w * 0.39, w * 0.036, 0, math.tau)
+        cr.fill()
+        cr.arc(cx + w * 0.09, p + w * 0.39, w * 0.036, 0, math.tau)
+        cr.fill()
+        cr.arc(cx, p + w * 0.45, w * 0.12, math.pi * 0.18, math.pi * 0.82)
+        cr.stroke()
+        # Left & right welcoming hands arcs below ring
+        cr.set_source_rgb(*acc)
+        cr.arc(p + w * 0.24, p + w * 0.74, w * 0.13, -math.pi * 0.75, math.pi * 0.25)
+        cr.stroke()
+        cr.arc(p + w * 0.76, p + w * 0.74, w * 0.13, math.pi * 0.75, math.pi * 1.75)
+        cr.stroke()
+
+    elif app_id == "github":
+        # Geometric GitHub branch & commit-node crest inside outer ring
+        cr.set_line_width(max(1.5, s * 0.046))
+        cr.set_source_rgb(*ink)
+        cr.arc(cx, cy, w * 0.38, 0, math.tau)
+        cr.stroke()
+        cr.set_source_rgb(*acc)
+        # Main vertical trunk + forked branch
+        cr.move_to(cx - w * 0.11, p + w * 0.30)
+        cr.line_to(cx - w * 0.11, p + w * 0.70)
+        cr.move_to(cx - w * 0.11, p + w * 0.52)
+        cr.curve_to(cx - w * 0.11, p + w * 0.42, cx + w * 0.12, p + w * 0.48, cx + w * 0.12, p + w * 0.36)
+        cr.stroke()
+        cr.set_source_rgb(*ink)
+        for nx, ny in (
+            (cx - w * 0.11, p + w * 0.30),
+            (cx - w * 0.11, p + w * 0.70),
+            (cx + w * 0.12, p + w * 0.36),
+        ):
+            cr.arc(nx, ny, w * 0.062, 0, math.tau)
+            cr.fill()
+
+    elif app_id == "model_safety":
+        # Security shield + verified check emblem for downloaded model vetting
+        cr.set_line_width(max(1.5, s * 0.046))
+        cr.set_source_rgb(*ink)
+        cr.move_to(cx, p + w * 0.12)
+        cr.line_to(p + w * 0.84, p + w * 0.24)
+        cr.line_to(p + w * 0.84, p + w * 0.54)
+        cr.curve_to(p + w * 0.84, p + w * 0.76, cx + w * 0.14, p + w * 0.84, cx, p + w * 0.90)
+        cr.curve_to(cx - w * 0.14, p + w * 0.84, p + w * 0.16, p + w * 0.76, p + w * 0.16, p + w * 0.54)
+        cr.line_to(p + w * 0.16, p + w * 0.24)
         cr.close_path()
         cr.stroke()
         cr.set_source_rgb(*acc)
-        cr.move_to(cx, p + w * 0.24)
-        cr.line_to(cx, p + w * 0.84)
+        cr.move_to(p + w * 0.34, p + w * 0.52)
+        cr.line_to(cx - w * 0.02, p + w * 0.66)
+        cr.line_to(p + w * 0.68, p + w * 0.38)
         cr.stroke()
 
     elif app_id in ("logs", "doc_viewer", "fonts", "characters", "vim", "htop", "resources", "firmware_drivers", "scrcpy", "dosbox_x", "security_center", "camera", "vlc", "shotwell", "brave", "tor_browser", "mullvad_vpn", "transmission"):
@@ -2836,7 +3193,57 @@ def _draw_optical_glyph(
         cr.move_to(p + w * 0.12, cy)
         cr.line_to(p + w * 0.88, cy)
         cr.stroke()
-    elif app_id in ("apple_app_store", "graphene_app_store", "tiktok", "x_com", "instagram", "doordash", "ebay", "white_house", "profiles", "oreilly_learn"):
+    elif app_id == "huggingface":
+        cr.set_source_rgb(*rim)
+        cr.arc(cx, cy - w * 0.04, w * 0.30, 0, math.tau)
+        cr.stroke()
+        cr.set_source_rgb(*fg)
+        cr.arc(cx, cy - w * 0.02, w * 0.13, math.pi * 0.18, math.pi * 0.82)
+        cr.stroke()
+        cr.arc(cx - w * 0.10, cy - w * 0.10, w * 0.04, 0, math.tau)
+        cr.fill()
+        cr.arc(cx + w * 0.10, cy - w * 0.10, w * 0.04, 0, math.tau)
+        cr.fill()
+    elif app_id == "github":
+        cr.set_source_rgb(*rim)
+        cr.arc(cx, cy, w * 0.34, 0, math.tau)
+        cr.stroke()
+        cr.set_source_rgb(*fg)
+        cr.move_to(cx - w * 0.10, cy - w * 0.16)
+        cr.line_to(cx - w * 0.10, cy + w * 0.16)
+        cr.move_to(cx - w * 0.10, cy + w * 0.02)
+        cr.line_to(cx + w * 0.11, cy - w * 0.12)
+        cr.stroke()
+        cr.arc(cx - w * 0.10, cy - w * 0.16, w * 0.05, 0, math.tau)
+        cr.fill()
+        cr.arc(cx + w * 0.11, cy - w * 0.12, w * 0.05, 0, math.tau)
+        cr.fill()
+    elif app_id == "model_safety":
+        cr.set_source_rgb(*rim)
+        cr.move_to(cx, p + w * 0.14)
+        cr.line_to(p + w * 0.82, p + w * 0.26)
+        cr.line_to(p + w * 0.82, p + w * 0.56)
+        cr.line_to(cx, p + w * 0.86)
+        cr.line_to(p + w * 0.18, p + w * 0.56)
+        cr.line_to(p + w * 0.18, p + w * 0.26)
+        cr.close_path()
+        cr.stroke()
+        cr.set_source_rgb(*fg)
+        cr.move_to(p + w * 0.34, cy + w * 0.02)
+        cr.line_to(cx - w * 0.02, cy + w * 0.14)
+        cr.line_to(p + w * 0.66, cy - w * 0.10)
+        cr.stroke()
+    elif app_id == "oreilly_learn":
+        cr.set_line_width(max(1.8, s * 0.075))
+        cr.set_source_rgb(*fg)
+        cr.arc(cx, cy + w * 0.02, w * 0.27, 0, math.tau)
+        cr.stroke()
+        cr.set_source_rgb(*rim)
+        cr.arc(cx + w * 0.22, cy - w * 0.20, max(1.5, w * 0.065), 0, math.tau)
+        cr.fill()
+        _rounded_rect(cr, cx - w * 0.11, cy - w * 0.04, w * 0.22, w * 0.12, max(1.0, s * 0.03))
+        cr.fill()
+    elif app_id in ("apple_app_store", "graphene_app_store", "tiktok", "x_com", "instagram", "doordash", "ebay", "white_house", "profiles"):
         cr.set_source_rgb(*rim)
         cr.arc(cx, cy, w * 0.34, 0, math.tau)
         cr.stroke()
@@ -2987,6 +3394,8 @@ BUILTIN_APP_ICON_FILES: dict[str, Path] = {
     "safeconvert": _ICONS_DIR / "safeconvert-app-icon.png",
     "ablation": _ICONS_DIR / "ablation-app-icon.png",
     "everyome": _ICONS_DIR / "everyome-app-icon.png",
+    "oreilly_learn": _ICONS_DIR / "gem-oreilly-app-icon.png",
+    "gem_oreilly": _ICONS_DIR / "gem-oreilly-app-icon.png",
 }
 
 

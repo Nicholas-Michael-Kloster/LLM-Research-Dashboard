@@ -189,11 +189,11 @@ GEM_WEB_APP_SPECS: tuple[GemWebAppSpec, ...] = (
     ),
     GemWebAppSpec(
         app_id="oreilly_learn",
-        label="O'Reilly Learn",
+        label="GEM O'Reilly",
         url="https://learning.oreilly.com/",
-        role_cue="O'Reilly Library",
+        role_cue="AI Courses & Verify",
         accent="pink",
-        description="O'Reilly Learning library, sandboxes, and certification practice via GEM O'Reilly or isolated WebKit2GTK Browser.",
+        description="Connect O'Reilly Learning so your AI assistant can take courses, run live xterm.js labs, pass practice exams, and seal SHA-384 verification receipts.",
     ),
 )
 

@@ -328,17 +328,26 @@ def cmd_browser_window(args: argparse.Namespace) -> int:
     session = resolve_active_session(getattr(args, "session", None))
     raw_url = (getattr(args, "url", None) or "").strip()
     url = normalize_browser_input(raw_url) if raw_url else GEM_HOME_URI
+    tier_arg = getattr(args, "privacy_tier", "hardened") or "hardened"
+    proxy_arg = (getattr(args, "proxy", "") or "").strip() or None
+    https_only_arg = getattr(args, "https_only", None)
+    vault_env_arg = (getattr(args, "vault_passphrase_env", "") or "").strip() or None
+    is_ephemeral = bool(getattr(args, "ephemeral", False)) or str(tier_arg).lower() in ("zero-trace", "zero_trace_ram")
     return launch_standalone_browser_app(
         session,
         initial_url=url,
-        persistent_profile=not bool(getattr(args, "ephemeral", False)),
+        persistent_profile=not is_ephemeral,
         agent_handoff=not bool(getattr(args, "no_handoff", False)),
         control_port=int(getattr(args, "control_port", 0) or 0),
+        privacy_tier=tier_arg,
+        proxy_uri=proxy_arg,
+        https_only=https_only_arg,
+        vault_passphrase_env=vault_env_arg,
     )
 
 
 def cmd_ai_arch(args: argparse.Namespace) -> int:
-    """Nuclide Research ||| GEM Core-47 AI: AI Intuitive Architecture & Universal Star-Edge CLI."""
+    """GEM Core-47 AI: AI Intuitive Architecture & Universal Star-Edge CLI."""
     from .ai_intuitive_fabric import run_taint_firewall_demo
     from .gem_star_edge import GemStarEdgeController
     from .gem_star_universal_adapters import run_test3_everything_matrix
@@ -925,6 +934,311 @@ def cmd_oreilly(args: argparse.Namespace) -> int:
         return _emit_out({"ok": False, "error": f"Unknown exam action {sub_act!r}; use list, open, question, or answer."})
 
     return _emit_out({"ok": False, "error": f"Unsupported oreilly action: {act!r}"})
+
+
+def cmd_hf(args: argparse.Namespace) -> int:
+    """Hugging Face Hub & GEM Profile Account Linking CLI (strictly redacts tokens)."""
+    from pathlib import Path
+
+    from .gem_huggingface_app import (
+        fetch_hf_profile_repos,
+        get_hf_link_status,
+        link_profile_by_handle,
+        link_profile_from_local_cli,
+        link_profile_with_token,
+        resolve_active_hf_token,
+        scan_local_hf_cache,
+        search_hf_hub,
+        unlink_profile_huggingface,
+        verify_hf_token_whoami,
+    )
+    from .gem_profiles_app import GemProfileManager
+
+    def _emit(payload: dict[str, Any], lines: list[str] | None = None) -> int:
+        if getattr(args, "json", False):
+            print(json.dumps(payload, indent=2))
+        else:
+            for ln in (lines or []):
+                print(ln)
+            if not lines:
+                print(payload.get("message") or payload.get("error") or json.dumps(payload))
+        return 0 if payload.get("ok", True) else 2
+
+    store_p = Path(args.profiles_store) if getattr(args, "profiles_store", "") else None
+    tok_p = Path(args.token_store) if getattr(args, "token_store", "") else None
+    cli_p = Path(args.cli_token_path) if getattr(args, "cli_token_path", "") else None
+    mgr = GemProfileManager(store_path=store_p)
+    pid = str(getattr(args, "profile", "") or "").strip() or None
+    act = args.hf_action
+
+    if act == "status":
+        st = get_hf_link_status(manager=mgr, profile_id=pid, token_store_path=tok_p, cli_token_path=cli_p)
+        st["ok"] = True
+        hf = st["hf_profile"]
+        lines = [
+            f"GEM Profile : {st['profile_display_name']} ({st['profile_id']})",
+            f"HF Linked   : {'YES (@' + hf['username'] + ')' if st['linked'] else 'NO'}",
+        ]
+        if st["linked"]:
+            lines.append(f"Profile URL : {hf['profile_url']}")
+            if hf.get("orgs"):
+                lines.append(f"Orgs        : {', '.join(hf['orgs'])}")
+            lines.append(f"Auth Mode   : {hf.get('auth_source') or 'linked'} (verified={hf.get('verified')})")
+        if st["has_vault_token"]:
+            lines.append(f"Vault Token : {st['token_masked']}")
+        lines.append(f"Local CLI   : {'detected (' + st['local_cli_source'] + ')' if st['local_cli_detected'] else 'not detected'}")
+        return _emit(st, lines)
+
+    if act == "link":
+        if getattr(args, "from_cli", False):
+            res = link_profile_from_local_cli(mgr, profile_id=pid, token_store_path=tok_p, cli_token_path=cli_p)
+            return _emit(res)
+        tok = str(getattr(args, "token", "") or "").strip()
+        if tok:
+            res = link_profile_with_token(
+                mgr,
+                tok,
+                profile_id=pid,
+                sync_cli_cache=bool(getattr(args, "sync_cli", False)),
+                token_store_path=tok_p,
+                cli_token_path=cli_p,
+            )
+            return _emit(res)
+        handle = str(getattr(args, "handle", "") or "").strip()
+        if handle:
+            res = link_profile_by_handle(mgr, handle, profile_id=pid)
+            return _emit(res)
+        return _emit({"ok": False, "error": "Specify --from-cli, --token <hf_...>, or --handle <username_or_url>."})
+
+    if act == "unlink":
+        res = unlink_profile_huggingface(mgr, profile_id=pid, token_store_path=tok_p)
+        return _emit(res)
+
+    if act == "whoami":
+        tok, src = resolve_active_hf_token(manager=mgr, profile_id=pid, token_store_path=tok_p, cli_token_path=cli_p)
+        if not tok:
+            return _emit({"ok": False, "error": "No Hugging Face access token configured for this GEM profile or local CLI."})
+        who = verify_hf_token_whoami(tok)
+        who["source"] = src
+        lines = [f"@{who.get('username')} ({who.get('fullname')}) · orgs={who.get('orgs')} · role={who.get('token_role')}"] if who.get("ok") else [str(who.get("error"))]
+        return _emit(who, lines)
+
+    if act == "repos":
+        st = get_hf_link_status(manager=mgr, profile_id=pid, token_store_path=tok_p, cli_token_path=cli_p)
+        owner = str(getattr(args, "owner", "") or "").strip() or str((st.get("hf_profile") or {}).get("username") or "")
+        if not owner:
+            return _emit({"ok": False, "error": "Link a Hugging Face profile first or pass --owner <username>."})
+        tok, _ = resolve_active_hf_token(manager=mgr, profile_id=pid, token_store_path=tok_p, cli_token_path=cli_p, allow_global_fallback=False)
+        rows = fetch_hf_profile_repos(owner, kind=args.kind, token=tok, limit=int(args.limit))
+        lines = [f"{r['id']}  (dl={r['downloads']}, likes={r['likes']}, lic={r['license']}, priv={r['private']})" for r in rows] or [f"No {args.kind} found for @{owner}."]
+        return _emit({"ok": True, "owner": owner, "kind": args.kind, "count": len(rows), "repos": rows}, lines)
+
+    if act == "search":
+        q = " ".join(args.targets or []).strip()
+        if not q:
+            return _emit({"ok": False, "error": "Provide a search query, e.g. `gem-dashboard hf search qwen gguf`."})
+        tok, _ = resolve_active_hf_token(manager=mgr, profile_id=pid, token_store_path=tok_p, cli_token_path=cli_p, allow_global_fallback=True)
+        rows = search_hf_hub(q, kind=args.kind, token=tok, gguf_only=bool(getattr(args, "gguf", False)), limit=int(args.limit))
+        lines = [f"{r['id']}  (dl={r['downloads']}, likes={r['likes']}, ram={r['ram_fit']})" for r in rows] or [f"No {args.kind} matched '{q}'."]
+        return _emit({"ok": True, "query": q, "kind": args.kind, "count": len(rows), "results": rows}, lines)
+
+    if act == "cache":
+        inv = scan_local_hf_cache()
+        inv["ok"] = True
+        lines = [f"GEM GGUF models: {inv['gem_models_count']} ({inv['gem_models_gb']} GB) | HF Hub cache repos: {inv['hub_repos_count']}"]
+        return _emit(inv, lines)
+
+    return _emit({"ok": False, "error": f"Unsupported hf action: {act!r}"})
+
+
+def cmd_github(args: argparse.Namespace) -> int:
+    """GitHub Studio & GEM Profile Account Linking CLI (strictly redacts tokens)."""
+    from pathlib import Path
+
+    from .gem_github_app import (
+        fetch_github_repos,
+        get_github_link_status,
+        link_github_by_handle,
+        link_github_from_local_cli,
+        link_github_with_token,
+        resolve_active_github_token,
+        scan_local_git_repos,
+        search_github_repos,
+        unlink_profile_github,
+        verify_github_token_whoami,
+    )
+    from .gem_profiles_app import GemProfileManager
+
+    def _emit(payload: dict[str, Any], lines: list[str] | None = None) -> int:
+        if getattr(args, "json", False):
+            print(json.dumps(payload, indent=2))
+        else:
+            for ln in (lines or []):
+                print(ln)
+            if not lines:
+                print(payload.get("message") or payload.get("error") or json.dumps(payload))
+        return 0 if payload.get("ok", True) else 2
+
+    store_p = Path(args.profiles_store) if getattr(args, "profiles_store", "") else None
+    tok_p = Path(args.token_store) if getattr(args, "token_store", "") else None
+    mgr = GemProfileManager(store_path=store_p)
+    pid = str(getattr(args, "profile", "") or "").strip() or None
+    act = args.github_action
+
+    if act == "status":
+        st = get_github_link_status(manager=mgr, profile_id=pid, token_store_path=tok_p)
+        st["ok"] = True
+        gh = st["github_profile"]
+        lines = [
+            f"GEM Profile : {st['profile_display_name']} ({st['profile_id']})",
+            f"GH Linked   : {'YES (@' + gh['username'] + ')' if st['linked'] else 'NO'}",
+        ]
+        if st["linked"]:
+            lines.append(f"Profile URL : {gh['profile_url']}")
+            if gh.get("orgs"):
+                lines.append(f"Orgs        : {', '.join(gh['orgs'])}")
+            lines.append(f"Auth Mode   : {gh.get('auth_source') or 'linked'} (verified={gh.get('verified')})")
+        if st["has_vault_token"]:
+            lines.append(f"Vault Token : {st['token_masked']}")
+        lines.append(f"Local gh    : {'detected (' + st['local_cli_source'] + ')' if st['local_cli_detected'] else 'not detected'}")
+        return _emit(st, lines)
+
+    if act == "link":
+        if getattr(args, "from_cli", False):
+            res = link_github_from_local_cli(mgr, profile_id=pid, token_store_path=tok_p)
+            return _emit(res)
+        tok = str(getattr(args, "token", "") or "").strip()
+        if tok:
+            res = link_github_with_token(mgr, tok, profile_id=pid, token_store_path=tok_p)
+            return _emit(res)
+        handle = str(getattr(args, "handle", "") or "").strip()
+        if handle:
+            res = link_github_by_handle(mgr, handle, profile_id=pid, fetch_public=not bool(getattr(args, "offline", False)))
+            return _emit(res)
+        return _emit({"ok": False, "error": "Specify --from-cli, --token <ghp_.../github_pat_...>, or --handle <username_or_url>."})
+
+    if act == "unlink":
+        res = unlink_profile_github(mgr, profile_id=pid, token_store_path=tok_p)
+        return _emit(res)
+
+    if act == "whoami":
+        tok, src = resolve_active_github_token(manager=mgr, profile_id=pid, token_store_path=tok_p)
+        if not tok:
+            return _emit({"ok": False, "error": "No GitHub access token configured for this GEM profile or local gh CLI."})
+        who = verify_github_token_whoami(tok)
+        who["source"] = src
+        lines = [f"@{who.get('username')} ({who.get('fullname')}) · orgs={who.get('orgs')} · repos={who.get('public_repos')}"] if who.get("ok") else [str(who.get("error"))]
+        return _emit(who, lines)
+
+    if act == "repos":
+        st = get_github_link_status(manager=mgr, profile_id=pid, token_store_path=tok_p)
+        gh = st.get("github_profile") or {}
+        owner = str(getattr(args, "owner", "") or "").strip() or str(gh.get("username") or "")
+        if not owner:
+            return _emit({"ok": False, "error": "Link a GitHub profile first or pass --owner <username>."})
+        tok, _ = resolve_active_github_token(manager=mgr, profile_id=pid, token_store_path=tok_p, allow_global_fallback=False)
+        auth_user = str(gh.get("username") or "") if gh.get("verified") else ""
+        rows = fetch_github_repos(owner, token=tok, authenticated_user=auth_user, limit=int(args.limit))
+        lines = [f"{r['full_name']}  (stars={r['stars']}, lang={r['language'] or '-'}, priv={r['private']})" for r in rows] or [f"No repositories found for @{owner}."]
+        return _emit({"ok": True, "owner": owner, "count": len(rows), "repos": rows}, lines)
+
+    if act == "search":
+        q = " ".join(args.targets or []).strip()
+        if not q:
+            return _emit({"ok": False, "error": "Provide a search query, e.g. `gem-dashboard github search llama.cpp`."})
+        tok, _ = resolve_active_github_token(manager=mgr, profile_id=pid, token_store_path=tok_p, allow_global_fallback=True)
+        rows = search_github_repos(q, token=tok, language=str(getattr(args, "language", "") or ""), limit=int(args.limit))
+        lines = [f"{r['full_name']}  (stars={r['stars']}, lang={r['language'] or '-'})" for r in rows] or [f"No repositories matched '{q}'."]
+        return _emit({"ok": True, "query": q, "count": len(rows), "results": rows}, lines)
+
+    if act == "local":
+        repos = scan_local_git_repos(limit=int(args.limit))
+        lines = [f"{r['name']} ({r['branch']}) -> {r['remote'] or r['path']}" for r in repos] or ["No local git repos found."]
+        return _emit({"ok": True, "count": len(repos), "repos": repos}, lines)
+
+    return _emit({"ok": False, "error": f"Unsupported github action: {act!r}"})
+
+
+def cmd_model_safety(args: argparse.Namespace) -> int:
+    """5-Layer Downloaded Model Safety & Supply-Chain Scanner CLI."""
+    from pathlib import Path
+
+    from .gem_model_safety_app import (
+        ModelSafetyStore,
+        discover_scannable_local_models,
+        scan_downloaded_model_safety,
+        summarize_vet_report,
+    )
+    from .supply_chain_vet import demo_supply_chain_vet
+
+    def _emit(payload: dict[str, Any], lines: list[str] | None = None) -> int:
+        if getattr(args, "json", False):
+            print(json.dumps(payload, indent=2))
+        else:
+            for ln in (lines or []):
+                print(ln)
+            if not lines:
+                print(payload.get("verdict") or payload.get("error") or json.dumps(payload))
+        return 0 if payload.get("ok", True) else 2
+
+    store_p = Path(args.store) if getattr(args, "store", "") else None
+    act = args.safety_action
+
+    if act == "scan":
+        target_arg = " ".join(args.targets or []).strip()
+        mpath = str(getattr(args, "path", "") or "").strip()
+        gguf = str(getattr(args, "gguf", "") or "").strip()
+        model = str(getattr(args, "model", "") or "").strip()
+        if target_arg and not (mpath or gguf or model):
+            if target_arg.startswith("ollama/"):
+                model = target_arg
+            elif Path(target_arg).expanduser().exists():
+                mpath = target_arg
+            else:
+                model = target_arg
+        res = scan_downloaded_model_safety(
+            model_path=mpath or None,
+            candidate_gguf=gguf or None,
+            candidate_model=model,
+            base_gguf=str(getattr(args, "base_gguf", "") or "").strip() or None,
+            skip_live=not bool(getattr(args, "deep", False)),
+            hash_weights=bool(getattr(args, "hash_weights", False)),
+            store_path=store_p,
+        )
+        lines = [
+            f"[{res.get('badge', 'ERR')}] {res.get('verdict', '')}  target={res.get('target_key', '')}",
+            f"  L0 crit/warn={res.get('l0_critical', 0)}/{res.get('l0_warning', 0)}  L1 crit/warn={res.get('l1_critical', 0)}/{res.get('l1_warning', 0)}  risk={res.get('risk_score', 0)}",
+            f"  SHA-384: {str(res.get('receipt_sha384', ''))[:32]}...",
+        ] if res.get("ok") else [str(res.get("error"))]
+        return _emit(res, lines)
+
+    if act == "list":
+        items = discover_scannable_local_models(store_path=store_p, include_ollama=not bool(getattr(args, "no_ollama", False)))
+        lines = [f"[{it['badge']}] {it['name']} ({it['source']})" for it in items] or ["No downloaded local models found."]
+        return _emit({"ok": True, "count": len(items), "models": items}, lines)
+
+    if act == "receipts":
+        recs = ModelSafetyStore(store_path=store_p).list_history(limit=int(args.limit))
+        lines = [f"[{r.get('badge')}] {r.get('candidate_model') or r.get('target_key')}  {r.get('verdict')}  sha384={str(r.get('receipt_sha384', ''))[:16]}..." for r in recs] or ["No safety receipts recorded."]
+        return _emit({"ok": True, "count": len(recs), "receipts": recs}, lines)
+
+    if act == "policy":
+        st = ModelSafetyStore(store_path=store_p)
+        val = str(getattr(args, "auto_scan", "") or "").strip().lower()
+        if val in ("on", "true", "1"):
+            st.set_auto_scan_downloads(True)
+        elif val in ("off", "false", "0"):
+            st.set_auto_scan_downloads(False)
+        out = {"ok": True, "auto_scan_downloads": st.auto_scan_downloads, "store_path": str(st.store_path)}
+        return _emit(out, [f"auto_scan_downloads = {st.auto_scan_downloads}"])
+
+    if act == "demo":
+        rep = demo_supply_chain_vet()
+        summary = summarize_vet_report(rep, target_key="demo/sleeper-finetune:latest", spec="demo/sleeper-finetune:latest", mode="demo_l0_l4")
+        summary["ok"] = True
+        return _emit(summary, [f"[{summary['badge']}] {summary['verdict']} (risk={summary['risk_score']}, L2 triggers={summary['l2_triggers']}, L4 containment={summary['l4_containment_rate']})"])
+
+    return _emit({"ok": False, "error": f"Unsupported model-safety action: {act!r}"})
 
 
 def cmd_web(args: argparse.Namespace) -> int:
@@ -2304,6 +2618,42 @@ def cmd_browser(args: argparse.Namespace) -> int:
     engine_req = getattr(args, "engine", "auto") or "auto"
     cdp_port = int(getattr(args, "cdp_port", 9222) or 9222)
 
+    if act == "privacy-audit":
+        from .browser_privacy import BrowserPrivacyPolicy, evaluate_privacy_posture
+        from .browser_ux import BrowserPrefs
+        from .gem_browser_control import default_webkit_profile_dir
+
+        prof_dir = (
+            Path(str(args.profile_dir))
+            if getattr(args, "profile_dir", "")
+            else default_webkit_profile_dir()
+        )
+        saved_prefs = BrowserPrefs(prof_dir / "browser_prefs.json", persistent=False)
+        req_tier = getattr(args, "privacy_tier", None) or saved_prefs.privacy_tier or "hardened"
+        req_proxy = (getattr(args, "proxy", "") or "").strip() or (saved_prefs.proxy_uri or None)
+        req_https_only = getattr(args, "https_only", None)
+        pol = BrowserPrivacyPolicy.for_tier(
+            req_tier,
+            proxy_uri=req_proxy,
+            https_only=req_https_only,
+        )
+        res = evaluate_privacy_posture(
+            pol,
+            profile_dir=prof_dir,
+            probe_network=not bool(getattr(args, "no_probe", False)),
+        )
+        if args.json:
+            print(json.dumps(res, indent=2, ensure_ascii=True, default=str))
+        else:
+            print(
+                f"GEM Browser Privacy Audit | tier={res['tier']} ({res['badge_label']}) | "
+                f"posture={res['posture_level']} | protected={res['protected_layers']}/{res['total_layers']}"
+            )
+            for lyr in res["layers"].values():
+                print(f"  L{lyr['layer']} {lyr['name']}: [{lyr['status']}] {lyr['summary']}")
+            print(f"  Receipt SHA-384: {res['receipt_sha384']}")
+        return 0 if res.get("ok") else 1
+
     if act == "detect-default":
         res = detect_default_browser()
         if args.json:
@@ -2660,7 +3010,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     ap = argparse.ArgumentParser(
         prog="gem-dashboard",
-        description="Nuclide Research ||| GEM (Graphics Environment Manager): LLM security auditor, quantization-cliff detector, and live optical bench.",
+        description="GEM (Graphics Environment Manager): LLM security auditor, quantization-cliff detector, and live optical bench.",
         epilog=epilog,
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
@@ -2729,6 +3079,37 @@ def build_parser() -> argparse.ArgumentParser:
     bw.add_argument("--ephemeral", action="store_true", help="Launch in 0-cookie throwaway profile.")
     bw.add_argument("--no-handoff", action="store_true", help="Start with Agent Handoff paused.")
     bw.add_argument("--control-port", type=int, default=0, help="Optional loopback control server port.")
+    bw.add_argument(
+        "--privacy-tier",
+        choices=["standard", "hardened", "encrypted-tor", "zero-trace"],
+        default="hardened",
+        help="5-Layer Privacy Tier on launch (default: hardened).",
+    )
+    bw.add_argument(
+        "--proxy",
+        default="",
+        help="Optional SOCKS5h/HTTP proxy URI (e.g. socks5h://127.0.0.1:9050).",
+    )
+    bw_https = bw.add_mutually_exclusive_group()
+    bw_https.add_argument(
+        "--https-only",
+        dest="https_only",
+        action="store_true",
+        default=None,
+        help="Force HTTPS-Only upgrade for non-loopback hosts.",
+    )
+    bw_https.add_argument(
+        "--no-https-only",
+        dest="https_only",
+        action="store_false",
+        default=None,
+        help="Disable automatic HTTPS-Only upgrade.",
+    )
+    bw.add_argument(
+        "--vault-passphrase-env",
+        default="",
+        help="Environment variable holding .nuclide.seal vault passphrase (never pass secret on argv).",
+    )
 
     ow = sub.add_parser("oreilly-window", help="Open standalone GEM O'Reilly Dojo app (com.nuclide.gem.oreilly) or focus gem://oreilly.")
     ow.add_argument("--url", default="", help="Initial URL to load (default: gem://oreilly).")
@@ -2796,7 +3177,7 @@ def build_parser() -> argparse.ArgumentParser:
     cap.add_argument("--limit", type=int, default=15, help="Max entries for `list`.")
     cap.add_argument("--json", action="store_true", help="Emit JSON output.")
 
-    aia = sub.add_parser("ai-arch", help="Nuclide Research ||| GEM Core-47 AI & Universal Star-Edge Infrastructure.")
+    aia = sub.add_parser("ai-arch", help="GEM Core-47 AI & Universal Star-Edge Infrastructure.")
     aia.add_argument(
         "ai_action",
         choices=["probe", "star-edge", "pixel-adopt", "test-anything", "taint-demo", "semantic-bus"],
@@ -2823,6 +3204,53 @@ def build_parser() -> argparse.ArgumentParser:
     orl.add_argument("--no-auto-launch", action="store_true", help="Do not auto-spawn GEM O'Reilly window if closed.")
     orl.add_argument("--session", help="Optional $GEM_SESSION directory or name.")
     orl.add_argument("--json", action="store_true")
+
+    hfp = sub.add_parser("hf", help="Hugging Face Hub & GEM Profile Account Linking (status, link, unlink, whoami, repos, search, cache).")
+    hfp.add_argument("hf_action", choices=["status", "link", "unlink", "whoami", "repos", "search", "cache"], help="Hugging Face action.")
+    hfp.add_argument("targets", nargs="*", help="Search query terms for `search`.")
+    hfp.add_argument("--profile", default="", help="Optional GEM Team Profile ID (defaults to active profile).")
+    hfp.add_argument("--from-cli", action="store_true", help="Import and verify local $HF_TOKEN or ~/.cache/huggingface/token.")
+    hfp.add_argument("--token", default="", help="Hugging Face access token (hf_...) to verify and store in 0600 vault.")
+    hfp.add_argument("--sync-cli", action="store_true", help="Also write verified token to ~/.cache/huggingface/token (0600).")
+    hfp.add_argument("--handle", default="", help="Public Hugging Face username or https://huggingface.co/<user> URL (no token needed).")
+    hfp.add_argument("--owner", default="", help="Hugging Face username or organization for `repos`.")
+    hfp.add_argument("--kind", choices=["models", "datasets", "spaces"], default="models", help="Hub asset type (default: models).")
+    hfp.add_argument("--gguf", action="store_true", help="Filter model searches to GGUF checkpoints.")
+    hfp.add_argument("--limit", type=int, default=20, help="Maximum rows returned (default: 20).")
+    hfp.add_argument("--profiles-store", default="", help="Optional custom team_profiles.json path.")
+    hfp.add_argument("--token-store", default="", help="Optional custom 0600 hf_tokens.json vault path.")
+    hfp.add_argument("--cli-token-path", default="", help="Optional custom local HF CLI token path.")
+    hfp.add_argument("--json", action="store_true")
+
+    ghp = sub.add_parser("github", help="GitHub Studio & GEM Profile Account Linking (status, link, unlink, whoami, repos, search, local).")
+    ghp.add_argument("github_action", choices=["status", "link", "unlink", "whoami", "repos", "search", "local"], help="GitHub action.")
+    ghp.add_argument("targets", nargs="*", help="Search query terms for `search`.")
+    ghp.add_argument("--profile", default="", help="Optional GEM Team Profile ID (defaults to active profile).")
+    ghp.add_argument("--from-cli", action="store_true", help="Import and verify local $GH_TOKEN, $GITHUB_TOKEN, or active `gh auth token`.")
+    ghp.add_argument("--token", default="", help="GitHub personal access token to verify and store in 0600 vault.")
+    ghp.add_argument("--handle", default="", help="Public GitHub username or https://github.com/<user> URL (no token needed).")
+    ghp.add_argument("--offline", action="store_true", help="Skip optional public metadata lookup when linking by handle.")
+    ghp.add_argument("--owner", default="", help="GitHub username or organization for `repos`.")
+    ghp.add_argument("--language", default="", help="Optional language filter for `search`.")
+    ghp.add_argument("--limit", type=int, default=20, help="Maximum rows returned (default: 20).")
+    ghp.add_argument("--profiles-store", default="", help="Optional custom team_profiles.json path.")
+    ghp.add_argument("--token-store", default="", help="Optional custom 0600 github_tokens.json vault path.")
+    ghp.add_argument("--json", action="store_true")
+
+    msp = sub.add_parser("model-safety", help="5-Layer Downloaded Model Safety Scanner (scan, list, receipts, policy, demo).")
+    msp.add_argument("safety_action", choices=["scan", "list", "receipts", "policy", "demo"], help="Model Safety action.")
+    msp.add_argument("targets", nargs="*", help="Local path, GGUF file, directory, or ollama/<tag> to scan.")
+    msp.add_argument("--path", default="", help="Explicit local model directory or file path.")
+    msp.add_argument("--gguf", default="", help="Explicit candidate GGUF file path.")
+    msp.add_argument("--base-gguf", default="", help="Optional trusted base GGUF for Layer-1 SVD weight diff.")
+    msp.add_argument("--model", default="", help="Optional Ollama model tag.")
+    msp.add_argument("--deep", action="store_true", help="Run live Layers 2-4 sleeper/VPIN/firewall audit (requires local Ollama).")
+    msp.add_argument("--hash-weights", action="store_true", help="Compute full SHA-384 hashes on large >64 MB weight files.")
+    msp.add_argument("--no-ollama", action="store_true", help="Skip probing local Ollama tags in `list`.")
+    msp.add_argument("--auto-scan", choices=["", "on", "off"], default="", help="Enable or disable automatic post-download scanning in `policy`.")
+    msp.add_argument("--limit", type=int, default=30, help="Maximum receipts to list (default: 30).")
+    msp.add_argument("--store", default="", help="Optional custom 0600 model_safety_receipts.json ledger path.")
+    msp.add_argument("--json", action="store_true")
 
     wb = sub.add_parser("web", help="Machine-Native Web Engine (compile, wavefront, diff, merkle, petals, roundtable, macro).")
     wb.add_argument("web_action", choices=["compile", "wavefront", "diff", "merkle", "petals", "roundtable", "macro"], help="Headless web engine action.")
@@ -3226,6 +3654,7 @@ def build_parser() -> argparse.ArgumentParser:
             "launch-chromium",
             "detect-default",
             "import-bookmarks",
+            "privacy-audit",
         ],
         help="Browser handoff action.",
     )
@@ -3260,6 +3689,18 @@ def build_parser() -> argparse.ArgumentParser:
     br.add_argument("--no-import-bookmarks", action="store_true", help="Skip auto-importing non-secret Bookmarks in isolated mode.")
     br.add_argument("--ephemeral", action="store_true", help="Launch Managed Chromium with a 0-cookie throwaway profile.")
     br.add_argument("--url-base", default="", help="Explicit loopback control/CDP/pilot base URL.")
+    br.add_argument(
+        "--privacy-tier",
+        choices=["standard", "hardened", "encrypted-tor", "zero-trace"],
+        default=None,
+        help="Optional privacy tier override for `browser privacy-audit`.",
+    )
+    br.add_argument("--proxy", default="", help="Optional proxy URI override for `browser privacy-audit`.")
+    br_https = br.add_mutually_exclusive_group()
+    br_https.add_argument("--https-only", dest="https_only", action="store_true", default=None)
+    br_https.add_argument("--no-https-only", dest="https_only", action="store_false", default=None)
+    br.add_argument("--profile-dir", default="", help="Optional profile directory for `browser privacy-audit`.")
+    br.add_argument("--no-probe", action="store_true", help="Skip TCP socket probes during `browser privacy-audit`.")
     br.add_argument("--session")
     br.add_argument("--json", action="store_true")
 
@@ -3914,6 +4355,33 @@ def build_parser() -> argparse.ArgumentParser:
     fs_p.add_argument("--skip-register", action="store_true", help="Skip Ollama model creation.")
     fs_p.add_argument("--registry", default="", help="Optional custom Lab Partners registry.json path.")
     fs_p.add_argument("--json", action="store_true")
+
+    st_store = sub.add_parser(
+        "store",
+        help="Native GEM App Center registry: list, install, offload, restore, publish, sync, and verify SHA-384 apps.",
+    )
+    st_store.add_argument(
+        "store_action",
+        nargs="?",
+        default="list",
+        choices=["list", "install", "offload", "restore", "purge-data", "publish", "sync", "verify"],
+        help="Action: list, install, offload, restore, purge-data, publish, sync, or verify.",
+    )
+    st_store.add_argument("target", nargs="?", default="", help="Target app_id (for install, offload, restore, purge-data).")
+    st_store.add_argument("--state", default="all", choices=["all", "available", "installed", "offloaded"], help="Filter for `store list`.")
+    st_store.add_argument("--id", dest="app_id", default="", help="App ID for `store publish`.")
+    st_store.add_argument("--title", default="", help="Display title for `store publish`.")
+    st_store.add_argument("--version", default="1.0.0", help="Semantic version for `store publish`.")
+    st_store.add_argument("--category", default="Productivity", help="Store category for `store publish`.")
+    st_store.add_argument("--description", default="", help="Short description for `store publish`.")
+    st_store.add_argument("--accent", default="blue", choices=["blue", "pink", "slate"], help="Accent color for `store publish`.")
+    st_store.add_argument("--publisher", default="Nuclide Research", help="Publisher name for `store publish`.")
+    st_store.add_argument("--source-dir", default="", help="Local directory to package as a SHA-384 .gemss.zip bundle.")
+    st_store.add_argument("--url", default="", help="Launch HTTPS/loopback URL (publish) or remote catalog feed URL (sync).")
+    st_store.add_argument("--keywords", default="", help="Comma-separated search keywords for `store publish`.")
+    st_store.add_argument("--catalog-out", default="", help="Optional target catalog JSON path (e.g., src/caustic/data/store_catalog.json).")
+    st_store.add_argument("--store-root", default="", help="Optional custom local store root directory.")
+    st_store.add_argument("--json", action="store_true")
     return ap
 
 
@@ -5693,8 +6161,8 @@ def cmd_unify(args: argparse.Namespace) -> int:
     elif action == "ebpf-lease":
         out = verify_ebpf_lsm_policy_lease(spine=spine)
     elif action == "notify":
-        msg = str(getattr(args, "target", "") or "Nuclide Research ||| GEM Symbiotic Desktop Online")
-        out = send_desktop_notification("Nuclide Research ||| GEM OS", msg)
+        msg = str(getattr(args, "target", "") or "GEM Symbiotic Desktop Online")
+        out = send_desktop_notification("GEM OS", msg)
     elif action == "windows":
         out = list_open_toplevel_windows()
     elif action == "bar0-ring":
@@ -6604,6 +7072,109 @@ def cmd_fuse(args: argparse.Namespace) -> int:
     return 2
 
 
+def cmd_store(args: argparse.Namespace) -> int:
+    from .gem_app_store_registry import GemAppStoreRegistry
+    from .gem_os_shell import GEM_APP_CATALOG
+
+    root = Path(args.store_root).expanduser() if getattr(args, "store_root", "") else None
+    reg = GemAppStoreRegistry(store_root=root)
+    act = str(args.store_action or "list")
+    builtin_apps = [s for s in GEM_APP_CATALOG if s.category == "app"]
+
+    if act == "list":
+        rows = reg.list_inventory(builtin_specs=builtin_apps, state_filter=str(args.state or "all"))
+        if args.json:
+            print(json.dumps(rows, indent=2, ensure_ascii=True))
+        else:
+            for r in rows:
+                print(f"  [{r['state']:9s}] {r['app_id']:22s} | {r['title']} ({r['source']})")
+        return 0
+    if act == "install":
+        aid = str(args.target or args.app_id or "").strip()
+        if not aid:
+            print("error: provide app_id for `store install`", file=sys.stderr)
+            return 2
+        res = reg.install_store_app(aid)
+        if args.json:
+            print(json.dumps(res, indent=2, ensure_ascii=True))
+        else:
+            print(f"[store install] ok={res['ok']} app_id={aid} state={res.get('state', res.get('error'))}")
+        return 0 if res.get("ok") else 2
+    if act == "offload":
+        aid = str(args.target or args.app_id or "").strip()
+        if not aid:
+            print("error: provide app_id for `store offload`", file=sys.stderr)
+            return 2
+        res = reg.offload_app(aid)
+        if args.json:
+            print(json.dumps(res, indent=2, ensure_ascii=True))
+        else:
+            print(f"[store offload] ok={res['ok']} app_id={aid} reclaimed_bytes={res.get('reclaimed_bytes', 0)} data_preserved={res.get('user_data_preserved', True)}")
+        return 0 if res.get("ok") else 2
+    if act == "restore":
+        aid = str(args.target or args.app_id or "").strip()
+        if not aid:
+            print("error: provide app_id for `store restore`", file=sys.stderr)
+            return 2
+        res = reg.restore_app(aid)
+        if args.json:
+            print(json.dumps(res, indent=2, ensure_ascii=True))
+        else:
+            print(f"[store restore] ok={res['ok']} app_id={aid} state={res.get('state', res.get('error'))}")
+        return 0 if res.get("ok") else 2
+    if act == "purge-data":
+        aid = str(args.target or args.app_id or "").strip()
+        if not aid:
+            print("error: provide app_id for `store purge-data`", file=sys.stderr)
+            return 2
+        res = reg.purge_app_data(aid)
+        if args.json:
+            print(json.dumps(res, indent=2, ensure_ascii=True))
+        else:
+            print(f"[store purge-data] ok={res['ok']} app_id={aid} purged={res.get('purged')}")
+        return 0 if res.get("ok") else 2
+    if act == "publish":
+        aid = str(args.app_id or args.target or "").strip()
+        title = str(args.title or "").strip()
+        if not aid or not title:
+            print("error: --id and --title are required for `store publish`", file=sys.stderr)
+            return 2
+        kws = [k.strip() for k in str(args.keywords or "").split(",") if k.strip()]
+        res = reg.publish_app(
+            app_id=aid,
+            title=title,
+            category=str(args.category or "Productivity"),
+            description=str(args.description or f"Optional GEM app: {title}"),
+            version=str(args.version or "1.0.0"),
+            accent=str(args.accent or "blue"),
+            publisher=str(args.publisher or "Nuclide Research"),
+            keywords=kws,
+            source_dir=args.source_dir or None,
+            launch_url=str(args.url or ""),
+            catalog_out=Path(args.catalog_out).expanduser() if args.catalog_out else None,
+        )
+        if args.json:
+            print(json.dumps(res, indent=2, ensure_ascii=True))
+        else:
+            print(f"[store publish] ok={res['ok']} app_id={aid} catalog={res.get('catalog_path', res.get('error'))}")
+        return 0 if res.get("ok") else 2
+    if act == "sync":
+        res = reg.sync_catalog(feed_url=str(args.url or "") or None)
+        if args.json:
+            print(json.dumps(res, indent=2, ensure_ascii=True))
+        else:
+            print(f"[store sync] ok={res['ok']} epoch={res.get('epoch')} apps={res.get('app_count', 0)}")
+        return 0 if res.get("ok") else 2
+    if act == "verify":
+        res = reg.verify_integrity()
+        if args.json:
+            print(json.dumps(res, indent=2, ensure_ascii=True))
+        else:
+            print(f"[store verify] ok={res['ok']} installed_store={res['installed_store_count']} offloaded={res['offloaded_count']}")
+        return 0 if res.get("ok") else 2
+    return 2
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(list(argv) if argv is not None else None)
     if args.cmd in (None, "gui"):
@@ -6693,6 +7264,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         "browser-window": cmd_browser_window,
         "oreilly-window": cmd_oreilly_window,
         "oreilly": cmd_oreilly,
+        "hf": cmd_hf,
+        "github": cmd_github,
+        "model-safety": cmd_model_safety,
         "capture-window": cmd_capture_window,
         "capture": cmd_capture,
         "help-window": cmd_help_window,
@@ -6750,6 +7324,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "storage": cmd_storage,
         "partners": cmd_partners,
         "fuse": cmd_fuse,
+        "store": cmd_store,
     }[args.cmd](args)
 
 

@@ -1095,6 +1095,22 @@ class CausticWindow(Gtk.ApplicationWindow):
         return self._ensure_bp_panel("everyome")
 
     @property
+    def gem_oreilly_view(self) -> Any:
+        return self._ensure_bp_panel("oreilly_learn")
+
+    @property
+    def gem_huggingface_view(self) -> Any:
+        return self._ensure_bp_panel("huggingface")
+
+    @property
+    def gem_github_view(self) -> Any:
+        return self._ensure_bp_panel("github")
+
+    @property
+    def gem_model_safety_view(self) -> Any:
+        return self._ensure_bp_panel("model_safety")
+
+    @property
     def gem_app_store_view(self) -> Any:
         return self._ensure_bp_panel("app_store")
 
@@ -1378,12 +1394,24 @@ class CausticWindow(Gtk.ApplicationWindow):
         hb.set_custom_title(self.header_center_box)
 
         try:
-            from .gem_clock_calendar_app import CLOCK_CALENDAR_CSS
+            from .gem_clock_calendar_app import CLOCK_CALENDAR_CSS, SystemClockJumpWatcher
             _ensure_lazy_css("topbar_clock", CLOCK_CALENDAR_CSS)
         except Exception:
-            pass
-        self._update_topbar_clock()
-        self._topbar_clock_timer_id = GLib.timeout_add_seconds(15, self._update_topbar_clock)
+            SystemClockJumpWatcher = None  # type: ignore[assignment]
+        self._last_topbar_clock_label: str = ""
+        self._topbar_clock_watcher: Any = None
+        self._apply_topbar_clock_visibility()
+        self._update_topbar_clock(force=True)
+        self._topbar_clock_timer_id = GLib.timeout_add_seconds(1, self._update_topbar_clock)
+        if SystemClockJumpWatcher is not None:
+            try:
+                self._topbar_clock_watcher = SystemClockJumpWatcher(
+                    lambda: self._update_topbar_clock(force=True, force_tz_sync=True)
+                )
+            except Exception:
+                self._topbar_clock_watcher = None
+        self.connect("focus-in-event", lambda *_: (self._update_topbar_clock(force=True, force_tz_sync=True), False)[1])
+        self.connect("notify::is-active", lambda *_: self._update_topbar_clock(force=True, force_tz_sync=True))
         self.connect("destroy", self._stop_topbar_clock)
 
         icons = [render_gem_logo_pixbuf(PANEL_ORDERS[0], s) for s in (24, 32, 48, 64, 128)]
@@ -1411,20 +1439,75 @@ class CausticWindow(Gtk.ApplicationWindow):
 
         pop.connect("closed", _on_closed)
 
-    def _update_topbar_clock(self) -> bool:
+    def get_topbar_clock_visible(self) -> bool:
+        """Return whether the Top Bar clock pill is visible (hidden by default, never removed)."""
+        return bool(self._get_shell_prefs().get("shell_show_topbar_clock", False))
+
+    def _apply_topbar_clock_visibility(self) -> bool:
+        show = self.get_topbar_clock_visible()
+        for w in (getattr(self, "hdr_clock_btn", None), getattr(self, "_hdr_clock_spacer", None)):
+            if w is not None:
+                w.set_no_show_all(not show)
+                w.set_visible(show)
+        return show
+
+    def set_topbar_clock_visible(self, visible: bool, *, persist: bool = True) -> bool:
+        """Show or hide the Top Bar clock pill without removing it or resetting sync preferences."""
+        val = bool(visible)
+        self.prefs["shell_dock_schema"] = SHELL_PREFS_SCHEMA
+        self.prefs["shell_show_topbar_clock"] = val
+        self._apply_topbar_clock_visibility()
+        if val:
+            self._update_topbar_clock(force=True, force_tz_sync=True)
+        if persist:
+            save_prefs(self.prefs)
+        if self._is_panel_loaded("settings"):
+            self.gem_settings_view.sync()
+        return val
+
+    def set_topbar_clock_format(self, fmt: str, *, persist: bool = True) -> str:
+        """Set Top Bar clock format ('auto', '24h', or '12h') synced to live host time."""
+        clean = str(fmt or "auto").strip().lower()
+        if clean not in ("auto", "24h", "12h"):
+            clean = "auto"
+        self.prefs["shell_dock_schema"] = SHELL_PREFS_SCHEMA
+        self.prefs["shell_clock_format"] = clean
+        self._update_topbar_clock(force=True, force_tz_sync=True)
+        if persist:
+            save_prefs(self.prefs)
+        if self._is_panel_loaded("settings"):
+            self.gem_settings_view.sync()
+        return clean
+
+    def _update_topbar_clock(self, *, force: bool = False, force_tz_sync: bool = False) -> bool:
         if getattr(self, "_closing_main", False) or getattr(self, "_topbar_clock_stopped", False):
             self._topbar_clock_timer_id = 0
             return False
         try:
-            from datetime import datetime as _dt
-            now = _dt.now()
-            self.hdr_clock_btn.set_label(now.strftime("%a %b %d \u00b7 %H:%M"))
+            from .gem_clock_calendar_app import format_topbar_clock, get_live_local_datetime
+            now = get_live_local_datetime(force_tz_sync=force_tz_sync)
+            clk_fmt = str(self._get_shell_prefs().get("shell_clock_format") or "auto")
+            lbl = format_topbar_clock(now, clock_format=clk_fmt)
+            if force or lbl != getattr(self, "_last_topbar_clock_label", ""):
+                self._last_topbar_clock_label = lbl
+                self.hdr_clock_btn.set_label(lbl)
+                tz_abbr = now.tzname() or "LOCAL"
+                self.hdr_clock_btn.set_tooltip_text(
+                    f"Live System Clock ({tz_abbr}) · Click for Quick Calendar or Clock / Calendar"
+                )
         except Exception:
             pass
         return True
 
     def _stop_topbar_clock(self, *_args: Any) -> None:
         self._topbar_clock_stopped = True
+        watcher = getattr(self, "_topbar_clock_watcher", None)
+        if watcher is not None:
+            try:
+                watcher.stop()
+            except Exception:
+                pass
+            self._topbar_clock_watcher = None
         tid = getattr(self, "_topbar_clock_timer_id", 0)
         if tid:
             try:
@@ -1434,15 +1517,20 @@ class CausticWindow(Gtk.ApplicationWindow):
             self._topbar_clock_timer_id = 0
 
     def _on_hdr_clock_clicked(self, widget: Gtk.Widget) -> None:
-        from datetime import datetime as _dt
-        pop = Gtk.Popover.new(widget)
+        from .gem_clock_calendar_app import get_live_local_datetime
+        anchor = widget if (widget is not None and widget.get_visible()) else self.logo_shuffle_btn
+        pop = Gtk.Popover.new(anchor)
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         box.set_border_width(12)
-        now = _dt.now()
-        t_lbl = Gtk.Label(label=now.strftime("%A, %B %d, %Y  \u00b7  %H:%M:%S"), xalign=0.5)
+        now = get_live_local_datetime(force_tz_sync=True)
+        tz_abbr = now.tzname() or ""
+        date_str = now.strftime("%A, %B %d, %Y  \u00b7  %H:%M:%S")
+        t_lbl = Gtk.Label(label=f"{date_str} {tz_abbr}".strip(), xalign=0.5)
         t_lbl.get_style_context().add_class("gem-os-app-label")
         box.pack_start(t_lbl, False, False, 0)
         cal = Gtk.Calendar()
+        cal.select_month(now.month - 1, now.year)
+        cal.select_day(now.day)
         box.pack_start(cal, False, False, 0)
         brow = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         brow.set_halign(Gtk.Align.CENTER)
@@ -1458,14 +1546,14 @@ class CausticWindow(Gtk.ApplicationWindow):
         b_prof.set_can_focus(False)
         b_prof.get_style_context().add_class("gem-os-seg-btn")
         b_prof.connect("clicked", lambda *_: (pop.popdown(), self.activate_shell_app("profiles")))
-        b_ws = Gtk.Button(label="+ Workspace")
-        b_ws.set_can_focus(False)
-        b_ws.get_style_context().add_class("gem-os-seg-btn")
-        b_ws.connect("clicked", lambda *_: (pop.popdown(), self.create_new_workspace()))
+        b_hide = Gtk.Button(label="Hide from Top Bar")
+        b_hide.set_can_focus(False)
+        b_hide.get_style_context().add_class("gem-os-seg-btn")
+        b_hide.connect("clicked", lambda *_: (pop.popdown(), self.set_topbar_clock_visible(False, persist=True)))
         brow.pack_start(b_clk, False, False, 0)
         brow.pack_start(b_cal, False, False, 0)
         brow.pack_start(b_prof, False, False, 0)
-        brow.pack_start(b_ws, False, False, 0)
+        brow.pack_start(b_hide, False, False, 0)
         box.pack_start(brow, False, False, 0)
         box.show_all()
         pop.add(box)
@@ -1487,18 +1575,86 @@ class CausticWindow(Gtk.ApplicationWindow):
             self.gem_settings_view.sync()
         return self.get_canvas_wallpaper()
 
+    def _get_store_registry(self) -> Any:
+        from .gem_app_store_registry import GemAppStoreRegistry
+        from .gem_app_store_view import OFFLOADED_STORE_PATH
+        reg = getattr(self, "_shared_store_registry", None)
+        if reg is None or Path(reg.legacy_offloaded_path) != Path(OFFLOADED_STORE_PATH):
+            store_root = Path(OFFLOADED_STORE_PATH).parent / "store"
+            reg = GemAppStoreRegistry(
+                store_root=store_root,
+                legacy_offloaded_path=OFFLOADED_STORE_PATH,
+            )
+            self._shared_store_registry = reg
+        return reg
+
+    def _register_installed_store_spec(self, rec: Mapping[str, Any]) -> bool:
+        aid = str(rec.get("app_id") or "").strip().lower()
+        if not aid:
+            return False
+        spec = GemAppSpec(
+            id=aid,
+            label=str(rec.get("title") or aid.title()),
+            page=2,
+            accent=str(rec.get("accent") or "blue"),
+            category="app",
+            keywords=tuple(str(k).lower() for k in (rec.get("keywords") or (aid,))),
+            cli_hint=str(rec.get("launch_url") or f"store:{aid}"),
+            description=str(rec.get("description") or f"Installed GEM App Center app ({aid})."),
+            supports_popout=True,
+        )
+        return register_dynamic_app_spec(spec)
+
+    def _sync_installed_store_apps(self) -> int:
+        """Hot-register previously installed optional Store apps into Show Apps without touching Canvas."""
+        reg = self._get_store_registry()
+        installed = reg.get_installed_store_apps()
+        offloaded = reg.get_offloaded_ids()
+        count = 0
+        for aid, rec in installed.items():
+            if aid in offloaded:
+                continue
+            self._register_installed_store_spec(rec)
+            count += 1
+        return count
+
+    def install_store_app(self, app_id: str, *, registry: Any = None) -> dict[str, Any]:
+        """Verify SHA-384, install an optional Store Catalog app, and hot-register it (never auto-adds to Canvas)."""
+        reg = registry or self._get_store_registry()
+        res = reg.install_store_app(app_id)
+        if res.get("ok"):
+            rec = reg.get_installed_store_apps().get(str(app_id).strip().lower())
+            if rec:
+                self._register_installed_store_spec(rec)
+            if hasattr(self, "show_apps_overlay") and self.show_apps_overlay is not None:
+                self.show_apps_overlay.refresh_grid()
+            if hasattr(self, "gem_canvas_view"):
+                self.gem_canvas_view.refresh()
+            if hasattr(self, "rebuild_header_dock"):
+                self.rebuild_header_dock()
+            self._set_research_status(
+                f"Installed {res.get('title', app_id)} from App Center (not added to Canvas automatically)."
+            )
+        return res
+
     def get_offloaded_apps(self, *, store_path: Path | None = None) -> set[str]:
         from .gem_app_store_view import load_offloaded_apps
-        return load_offloaded_apps(store_path)
+        if store_path is not None:
+            return load_offloaded_apps(store_path)
+        return load_offloaded_apps(None) | self._get_store_registry().get_offloaded_ids()
 
     def offload_shell_app(self, app_id: str, *, store_path: Path | None = None) -> bool:
-        """Offload an app to release live GTK panel memory while preserving all local user data."""
+        """Offload an app: free live GTK panel RAM, reclaim store code payload, preserve user data, and hide from Canvas/Dock/Show Apps."""
         from .gem_app_store_view import CORE_PROTECTED_APP_IDS, load_offloaded_apps, save_offloaded_apps
         aid = str(app_id or "").strip()
         if not aid or aid in CORE_PROTECTED_APP_IDS:
             return False
-        if aid not in GEM_APP_BY_ID and aid not in getattr(self, "_lazy_panels", {}):
+        reg = self._get_store_registry()
+        in_store = aid in reg.get_installed_store_apps() or aid in reg.load_store_catalog()
+        if aid not in GEM_APP_BY_ID and aid not in getattr(self, "_lazy_panels", {}) and not in_store:
             return False
+        if store_path is None:
+            reg.offload_app(aid)
         cur = load_offloaded_apps(store_path)
         cur.add(aid)
         save_offloaded_apps(cur, store_path)
@@ -1521,30 +1677,110 @@ class CausticWindow(Gtk.ApplicationWindow):
             self.bp_tabs.set_active("canvas")
         if hasattr(self, "gem_canvas_view"):
             self.gem_canvas_view.refresh()
+        if hasattr(self, "show_apps_overlay") and self.show_apps_overlay is not None:
+            self.show_apps_overlay.refresh_grid()
+        if hasattr(self, "rebuild_header_dock"):
+            self.rebuild_header_dock()
+        if self._is_panel_loaded("app_store"):
+            self.gem_app_store_view.refresh()
         return True
 
     def restore_shell_app(self, app_id: str, *, store_path: Path | None = None) -> bool:
-        """Restore a previously offloaded app with zero data loss."""
+        """Restore a previously offloaded app (re-downloading & verifying store bundles with zero data loss)."""
         from .gem_app_store_view import load_offloaded_apps, save_offloaded_apps
         aid = str(app_id or "").strip()
         if not aid:
             return False
+        if store_path is None:
+            reg = self._get_store_registry()
+            res = reg.restore_app(aid)
+            if res.get("ok"):
+                rec = reg.get_installed_store_apps().get(aid.lower())
+                if rec:
+                    self._register_installed_store_spec(rec)
         cur = load_offloaded_apps(store_path)
         cur.discard(aid)
         save_offloaded_apps(cur, store_path)
         if hasattr(self, "gem_canvas_view"):
             self.gem_canvas_view.refresh()
+        if hasattr(self, "show_apps_overlay") and self.show_apps_overlay is not None:
+            self.show_apps_overlay.refresh_grid()
+        if hasattr(self, "rebuild_header_dock"):
+            self.rebuild_header_dock()
+        if self._is_panel_loaded("app_store"):
+            self.gem_app_store_view.refresh()
         return True
 
+    def _get_profile_manager(self) -> Any:
+        mgr = getattr(self, "_shared_profile_manager", None)
+        if mgr is None:
+            from .gem_profiles_app import GemProfileManager
+            mgr = GemProfileManager()
+            self._shared_profile_manager = mgr
+        return mgr
+
+    def _get_hf_link_status(self) -> dict[str, Any]:
+        from .gem_huggingface_app import get_hf_link_status
+        return get_hf_link_status(manager=self._get_profile_manager())
+
+    def _get_github_link_status(self) -> dict[str, Any]:
+        from .gem_github_app import get_github_link_status
+        return get_github_link_status(manager=self._get_profile_manager())
+
+    def _on_hf_profile_changed(self) -> None:
+        if self._is_panel_loaded("profiles"):
+            self.gem_profiles_view.refresh()
+        if self._is_panel_loaded("huggingface"):
+            self.gem_huggingface_view.refresh()
+        if self._is_panel_loaded("github"):
+            self.gem_github_view.refresh()
+        if self._is_panel_loaded("settings"):
+            self.gem_settings_view.sync()
+
+    def _on_model_safety_changed(self, _res: dict[str, Any] | None = None) -> None:
+        if hasattr(self, "rack_flow"):
+            self._rebuild_rack_cards()
+        if self._is_panel_loaded("huggingface"):
+            self.gem_huggingface_view.refresh_local_cache()
+
+    def open_model_safety_for_target(
+        self,
+        *,
+        model_path: str | Path | None = None,
+        candidate_model: str = "",
+        spec: str = "",
+        repo_id: str = "",
+        skip_live: bool = True,
+    ) -> dict[str, Any] | None:
+        """Open GEM's Model Safety app and immediately run a supply-chain safety scan on a model."""
+        self.activate_shell_app("model_safety")
+        return self.gem_model_safety_view.scan_target(
+            model_path=model_path,
+            candidate_model=candidate_model,
+            spec=spec,
+            repo_id=repo_id,
+            skip_live=skip_live,
+        )
+
     def _apply_activated_profile(self, profile: dict[str, Any]) -> None:
-        """Apply a switched team profile's saved wallpaper and icon pack cleanly."""
+        """Apply a switched team profile's saved wallpaper, icon pack, and linked accounts cleanly."""
         wp = str(profile.get("wallpaper") or "")
         self.set_canvas_wallpaper(wp, persist=False)
         pk = str(profile.get("icon_pack") or "").strip()
         if pk:
             self.set_icon_pack(pk, persist=False)
+        if self._is_panel_loaded("huggingface"):
+            self.gem_huggingface_view.refresh()
+        if self._is_panel_loaded("github"):
+            self.gem_github_view.refresh()
+        if self._is_panel_loaded("settings"):
+            self.gem_settings_view.sync()
+        hf_u = str(((profile.get("hf_profile") or {}) if isinstance(profile, dict) else {}).get("username") or "")
+        gh_u = str(((profile.get("github_profile") or {}) if isinstance(profile, dict) else {}).get("username") or "")
+        tails = [t for t in (f"HF @{hf_u}" if hf_u else "", f"GH @{gh_u}" if gh_u else "") if t]
+        tail_str = (" · " + " · ".join(tails)) if tails else ""
         self._set_research_status(
-            f"Active profile: {profile.get('display_name', 'User')} ({str(profile.get('role', 'member')).title()})"
+            f"Active profile: {profile.get('display_name', 'User')} ({str(profile.get('role', 'member')).title()}){tail_str}"
         )
 
     # ------------------------------------------------------------ GNOME-Structured OS Shell
@@ -1574,6 +1810,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         """Wire the Top Bar pin engine, Canvas desktop, Dynamic Workspaces, and Show Apps Overview."""
         cfg = self._get_shell_prefs()
         self.prefs.update(cfg)
+        self._sync_installed_store_apps()
 
         self.show_apps_overlay = GemShowAppsOverlay(
             get_pins=lambda: list(self._get_shell_prefs()["shell_dock_pins"]),
@@ -1597,10 +1834,13 @@ class CausticWindow(Gtk.ApplicationWindow):
             on_open_look_settings=self.open_app_look_settings,
             on_open_rome_workspace=self.open_rome_os_workspace,
             on_open_aes_vdi_pt=self.open_app_aes_vdi_window,
+            get_hidden_apps=self.get_offloaded_apps,
+            on_offload_app=self.offload_shell_app,
         )
         self.show_apps_overlay.set_show_workspace_strip(bool(cfg["shell_show_workspace_strip"]))
         self.shell_overlay.add_overlay(self.show_apps_overlay.root)
 
+        self._apply_topbar_clock_visibility()
         self.rebuild_header_dock()
         if not getattr(self, "_initializing", False) and hasattr(self, "gem_canvas_view"):
             self.gem_canvas_view.refresh()
@@ -1716,6 +1956,16 @@ class CausticWindow(Gtk.ApplicationWindow):
             0,
         )
         box.pack_start(_item("App Look & Icon Packs...", self.open_app_look_settings), False, False, 0)
+        clk_on = self.get_topbar_clock_visible()
+        box.pack_start(
+            _item(
+                "Hide Clock in Top Bar" if clk_on else "Show Clock in Top Bar",
+                lambda: self.set_topbar_clock_visible(not clk_on, persist=True),
+            ),
+            False,
+            False,
+            0,
+        )
         if cfg["shell_dock_pins"]:
             vis_lbl = "Hide Pinned Items" if cfg["shell_dock_visible"] else "Show Pinned Items"
             box.pack_start(_item(vis_lbl, lambda: self.set_dock_visible(not cfg["shell_dock_visible"], persist=True)), False, False, 0)
@@ -1730,7 +1980,9 @@ class CausticWindow(Gtk.ApplicationWindow):
     def rebuild_header_dock(self) -> None:
         """Render pinned apps & settings cleanly onto the existing Left (Blue) and Right (Pink/Settings) HeaderBar wings."""
         cfg = self._get_shell_prefs()
-        left_pins, right_pins = split_toolbar_pins(cfg["shell_dock_pins"])
+        offloaded = self.get_offloaded_apps()
+        active_pins = [aid for aid in cfg["shell_dock_pins"] if aid not in offloaded]
+        left_pins, right_pins = split_toolbar_pins(active_pins)
         vis = bool(cfg["shell_dock_visible"])
 
         for wing in (self.gem_blue_wing, self.gem_pink_wing):
@@ -2578,7 +2830,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             return ("canvas", "overview", "dock")
         if aid in getattr(self, "_dynamic_plugin_views", {}):
             return (aid, "overview", "dock")
-        if aid in ("live", "dashboard", "graphs", "wordchart", "decks", "systat", "publisher", "artline", "draw", "vdi", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "help", "live_monitor", "presentation_team", "cern_hci", "storage", "terminal", "zoe", "lume", "dr_suite", "antigravity", "claude", "codex", "safeconvert", "ablation", "everyome", "app_store", "profiles", "files", "clock", "calendar", "excel", "os_apps", "logs", "characters", "fonts", "optics", "automaton", "sunburst", "discordance", "evaluate", "intercept", "repeater", "comms", "tracking"):
+        if aid in ("live", "dashboard", "graphs", "wordchart", "decks", "systat", "publisher", "artline", "draw", "vdi", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "help", "live_monitor", "presentation_team", "cern_hci", "storage", "terminal", "zoe", "lume", "dr_suite", "antigravity", "claude", "codex", "safeconvert", "ablation", "everyome", "oreilly_learn", "huggingface", "github", "model_safety", "app_store", "profiles", "files", "clock", "calendar", "excel", "os_apps", "logs", "characters", "fonts", "optics", "automaton", "sunburst", "discordance", "evaluate", "intercept", "repeater", "comms", "tracking"):
             return (aid, "overview", "dock")
         if aid in ("action:gemz_os", "rome_os"):
             return ("rome_os", "overview", "dock")
@@ -2936,21 +3188,30 @@ class CausticWindow(Gtk.ApplicationWindow):
             return
         from .gem_external_apps_view import GEM_WEB_APP_BY_ID
         web_spec = GEM_WEB_APP_BY_ID.get(aid)
-        if web_spec is not None:
+        if web_spec is not None and aid != "oreilly_learn":
             if self.is_show_apps_open():
                 self.toggle_show_apps(False)
             if os.environ.get("PYTEST_CURRENT_TEST") or os.environ.get("GEM_NO_EXTERNAL_LAUNCH") == "1":
                 self._set_research_status(f"Web app ready: {web_spec.label} ({web_spec.url})")
             else:
-                oreilly_bin = Path.home() / "bin" / "gem-oreilly"
-                if aid == "oreilly_learn" and oreilly_bin.is_file() and os.access(oreilly_bin, os.X_OK):
-                    try:
-                        subprocess.Popen([str(oreilly_bin)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
-                        self._set_research_status("Launched GEM O'Reilly Learning studio.")
-                    except Exception:
-                        self.open_browser_window(initial_url=web_spec.url, isolated_process=True)
+                self.open_browser_window(initial_url=web_spec.url, isolated_process=True)
+            if hasattr(self, "gem_canvas_view"):
+                self.gem_canvas_view.refresh()
+            return
+        store_rec = self._get_store_registry().get_installed_store_apps().get(aid.lower())
+        if store_rec is not None:
+            if self.is_show_apps_open():
+                self.toggle_show_apps(False)
+            launch_url = str(store_rec.get("launch_url") or "").strip()
+            if launch_url:
+                if os.environ.get("PYTEST_CURRENT_TEST") or os.environ.get("GEM_NO_EXTERNAL_LAUNCH") == "1":
+                    self._set_research_status(f"Store app ready: {store_rec.get('title', aid)} ({launch_url})")
                 else:
-                    self.open_browser_window(initial_url=web_spec.url, isolated_process=True)
+                    self.open_browser_window(initial_url=launch_url, isolated_process=True)
+            else:
+                self._set_research_status(
+                    f"Store bundle active: {store_rec.get('title', aid)} (v{store_rec.get('version', '1.0.0')}) · data={store_rec.get('data_dir', '')}"
+                )
             if hasattr(self, "gem_canvas_view"):
                 self.gem_canvas_view.refresh()
             return
@@ -2979,7 +3240,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             aid in getattr(self, "_dynamic_plugin_views", {})
             or aid in (
                 "canvas", "live", "dashboard", "graphs", "wordchart", "decks", "systat",
-                "publisher", "artline", "draw", "vdi", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "help", "live_monitor", "presentation_team", "cern_hci", "storage", "terminal", "zoe", "lume", "dr_suite", "antigravity", "claude", "codex", "safeconvert", "ablation", "everyome", "app_store", "profiles", "files", "clock", "calendar", "excel", "os_apps", "logs", "characters", "fonts",
+                "publisher", "artline", "draw", "vdi", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "help", "live_monitor", "presentation_team", "cern_hci", "storage", "terminal", "zoe", "lume", "dr_suite", "antigravity", "claude", "codex", "safeconvert", "ablation", "everyome", "oreilly_learn", "huggingface", "github", "model_safety", "app_store", "profiles", "files", "clock", "calendar", "excel", "os_apps", "logs", "characters", "fonts",
                 "optics", "automaton", "sunburst", "rome_os", "action:gemz_os", "comms", "tracking",
                 "discordance", "evaluate", "intercept",
                 "evals", "models", "repeater", "fuzzer", "attest", "ptq_audit", "settings",
@@ -3006,7 +3267,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         elif aid in getattr(self, "_dynamic_plugin_views", {}):
             self.bp_tabs.set_active(aid)
             self._dynamic_plugin_views[aid].refresh()
-        elif aid in ("live", "dashboard", "optics", "automaton", "sunburst", "discordance", "repeater", "publisher", "artline", "draw", "vdi", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "help", "live_monitor", "presentation_team", "cern_hci", "storage", "terminal", "zoe", "lume", "dr_suite", "antigravity", "claude", "codex", "safeconvert", "ablation", "everyome", "app_store", "profiles", "files", "clock", "calendar", "excel", "os_apps", "logs", "characters", "fonts", "tracking"):
+        elif aid in ("live", "dashboard", "optics", "automaton", "sunburst", "discordance", "repeater", "publisher", "artline", "draw", "vdi", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "help", "live_monitor", "presentation_team", "cern_hci", "storage", "terminal", "zoe", "lume", "dr_suite", "antigravity", "claude", "codex", "safeconvert", "ablation", "everyome", "oreilly_learn", "huggingface", "github", "model_safety", "app_store", "profiles", "files", "clock", "calendar", "excel", "os_apps", "logs", "characters", "fonts", "tracking"):
             self.bp_tabs.set_active(aid)
             if aid == "tracking" and hasattr(self, "gem_tracking_view"):
                 self.gem_tracking_view.refresh()
@@ -3044,6 +3305,14 @@ class CausticWindow(Gtk.ApplicationWindow):
                 self.gem_ablation_view.refresh()
             elif aid == "everyome" and hasattr(self, "gem_everyome_view"):
                 self.gem_everyome_view.refresh()
+            elif aid == "oreilly_learn" and hasattr(self, "gem_oreilly_view"):
+                self.gem_oreilly_view.refresh()
+            elif aid == "huggingface" and hasattr(self, "gem_huggingface_view"):
+                self.gem_huggingface_view.refresh()
+            elif aid == "github" and hasattr(self, "gem_github_view"):
+                self.gem_github_view.refresh()
+            elif aid == "model_safety" and hasattr(self, "gem_model_safety_view"):
+                self.gem_model_safety_view.refresh()
             elif aid == "app_store" and hasattr(self, "gem_app_store_view"):
                 self.gem_app_store_view.refresh()
             elif aid == "profiles" and hasattr(self, "gem_profiles_view"):
@@ -3242,6 +3511,14 @@ class CausticWindow(Gtk.ApplicationWindow):
                 self._set_research_status(f"Everyome loopback target: {DEFAULT_EVERYOME_URL}")
             else:
                 self.open_browser_window(initial_url=DEFAULT_EVERYOME_URL, isolated_process=True)
+        elif aid == "oreilly_learn":
+            from .gem_oreilly import GEM_OREILLY_URI
+            from .gem_oreilly_app_view import launch_standalone_oreilly
+
+            ok, msg = launch_standalone_oreilly(GEM_OREILLY_URI)
+            self._set_research_status(msg)
+            if not ok and not (os.environ.get("PYTEST_CURRENT_TEST") or os.environ.get("GEM_NO_EXTERNAL_LAUNCH") == "1"):
+                self.open_browser_window(initial_url=GEM_OREILLY_URI, isolated_process=True)
         elif aid == "app_store":
             from .gem_app_store_view import GemAppStoreView
             win = Gtk.Window(title="GEM App Center")
@@ -3251,7 +3528,11 @@ class CausticWindow(Gtk.ApplicationWindow):
                 on_open_url=lambda u: self.open_browser_window(initial_url=u, isolated_process=True),
                 on_offload_app=self.offload_shell_app,
                 on_restore_app=self.restore_shell_app,
+                on_install_store_app=self.install_store_app,
+                on_toggle_canvas_app=lambda k: self.toggle_canvas_shell_app(k, persist=True),
+                get_canvas_icons=lambda: list(self._get_shell_prefs()["shell_canvas_icons"]),
                 get_offloaded_apps=self.get_offloaded_apps,
+                registry=self._get_store_registry(),
             )
             win.add(sv.widget)
             win.show_all()
@@ -3261,11 +3542,60 @@ class CausticWindow(Gtk.ApplicationWindow):
             win = Gtk.Window(title="GEM Team Profiles")
             win.set_default_size(840, 620)
             pv = GemProfilesAppView(
+                manager=self._get_profile_manager(),
                 on_profile_activated=self._apply_activated_profile,
                 get_current_wallpaper=self.get_canvas_wallpaper,
                 get_current_icon_pack=lambda: str(self._get_shell_prefs().get("shell_icon_pack") or "presentation_obsidian"),
+                on_open_huggingface=lambda: self.activate_shell_app("huggingface"),
+                on_hf_link_changed=self._on_hf_profile_changed,
+                on_open_github=lambda: self.activate_shell_app("github"),
+                on_github_link_changed=self._on_hf_profile_changed,
             )
             win.add(pv.widget)
+            win.show_all()
+            win.present()
+        elif aid == "huggingface":
+            from .gem_huggingface_app import GemHuggingFaceAppView
+            win = Gtk.Window(title="GEM Hugging Face")
+            win.set_default_size(1020, 700)
+            hfv = GemHuggingFaceAppView(
+                profile_manager=self._get_profile_manager(),
+                on_open_url=lambda u: self.open_browser_window(initial_url=u, isolated_process=True),
+                on_open_app=self.activate_shell_app,
+                on_scan_model_safety=self.open_model_safety_for_target,
+                on_models_changed=self.refresh_model_rack,
+                on_profile_link_changed=lambda _st: self._on_hf_profile_changed(),
+                on_status=self._set_research_status,
+            )
+            win.add(hfv.widget)
+            win.show_all()
+            win.present()
+        elif aid == "github":
+            from .gem_github_app import GemGitHubAppView
+            win = Gtk.Window(title="GEM GitHub")
+            win.set_default_size(1020, 700)
+            ghv = GemGitHubAppView(
+                profile_manager=self._get_profile_manager(),
+                on_open_url=lambda u: self.open_browser_window(initial_url=u, isolated_process=True),
+                on_open_app=self.activate_shell_app,
+                on_run_in_terminal=self.run_in_cli,
+                on_profile_link_changed=lambda _st: self._on_hf_profile_changed(),
+                on_status=self._set_research_status,
+            )
+            win.add(ghv.widget)
+            win.show_all()
+            win.present()
+        elif aid == "model_safety":
+            from .gem_model_safety_app import GemModelSafetyAppView
+            win = Gtk.Window(title="GEM Model Safety")
+            win.set_default_size(1020, 700)
+            msv = GemModelSafetyAppView(
+                session=self.session,
+                on_open_app=self.activate_shell_app,
+                on_safety_changed=self._on_model_safety_changed,
+                on_status=self._set_research_status,
+            )
+            win.add(msv.widget)
             win.show_all()
             win.present()
         elif aid == "files":
@@ -3390,6 +3720,10 @@ class CausticWindow(Gtk.ApplicationWindow):
             "safeconvert": ("SafeConvert", "slate"),
             "ablation": ("ABLATION", "pink"),
             "everyome": ("Everyome", "pink"),
+            "oreilly_learn": ("GEM O'Reilly", "pink"),
+            "huggingface": ("Hugging Face", "pink"),
+            "github": ("GitHub", "blue"),
+            "model_safety": ("Model Safety", "pink"),
             "app_store": ("App Center", "pink"),
             "profiles": ("Team Profiles", "blue"),
             "files": ("Files", "pink"),
@@ -3448,6 +3782,10 @@ class CausticWindow(Gtk.ApplicationWindow):
             "safeconvert": "safeconvert",
             "ablation": "ablation",
             "everyome": "everyome",
+            "oreilly_learn": "oreilly_learn",
+            "huggingface": "huggingface",
+            "github": "github",
+            "model_safety": "model_safety",
             "app_store": "app_store",
             "profiles": "profiles",
             "files": "files",
@@ -3896,6 +4234,8 @@ class CausticWindow(Gtk.ApplicationWindow):
             on_mutate_canvas_layout=lambda fn: self.mutate_canvas_layout(fn, persist=True),
             on_add_to_canvas=lambda aid: self.add_canvas_shell_app(aid, persist=True),
             on_reorder_canvas_icon=lambda aid, idx: self.reorder_canvas_shell_app(aid, idx, persist=True),
+            get_hidden_apps=self.get_offloaded_apps,
+            on_offload_app=self.offload_shell_app,
         )
         self._page_bp_canvas = self.gem_canvas_view.widget
 
@@ -4591,6 +4931,51 @@ class CausticWindow(Gtk.ApplicationWindow):
             )
             return v, v.widget, EVERYOME_APP_CSS
 
+        def _build_oreilly_panel() -> tuple[Any, Gtk.Widget, str]:
+            from .gem_oreilly_app_view import OREILLY_APP_CSS, GemOReillyAppView
+            v = GemOReillyAppView(
+                session_id=self.session.session_id,
+                on_open_external_url=lambda u: self.open_browser_window(initial_url=u, isolated_process=True),
+                on_run_in_terminal=self.run_in_cli,
+                on_status=self._set_research_status,
+            )
+            return v, v.widget, OREILLY_APP_CSS
+
+        def _build_huggingface_panel() -> tuple[Any, Gtk.Widget, str]:
+            from .gem_huggingface_app import HUGGINGFACE_APP_CSS, GemHuggingFaceAppView
+            v = GemHuggingFaceAppView(
+                profile_manager=self._get_profile_manager(),
+                on_open_url=lambda u: self.open_browser_window(initial_url=u, isolated_process=True),
+                on_open_app=self.activate_shell_app,
+                on_scan_model_safety=self.open_model_safety_for_target,
+                on_models_changed=self.refresh_model_rack,
+                on_profile_link_changed=lambda _st: self._on_hf_profile_changed(),
+                on_status=self._set_research_status,
+            )
+            return v, v.widget, HUGGINGFACE_APP_CSS
+
+        def _build_github_panel() -> tuple[Any, Gtk.Widget, str]:
+            from .gem_github_app import GITHUB_APP_CSS, GemGitHubAppView
+            v = GemGitHubAppView(
+                profile_manager=self._get_profile_manager(),
+                on_open_url=lambda u: self.open_browser_window(initial_url=u, isolated_process=True),
+                on_open_app=self.activate_shell_app,
+                on_run_in_terminal=self.run_in_cli,
+                on_profile_link_changed=lambda _st: self._on_hf_profile_changed(),
+                on_status=self._set_research_status,
+            )
+            return v, v.widget, GITHUB_APP_CSS
+
+        def _build_model_safety_panel() -> tuple[Any, Gtk.Widget, str]:
+            from .gem_model_safety_app import MODEL_SAFETY_CSS, GemModelSafetyAppView
+            v = GemModelSafetyAppView(
+                session=self.session,
+                on_open_app=self.activate_shell_app,
+                on_safety_changed=self._on_model_safety_changed,
+                on_status=self._set_research_status,
+            )
+            return v, v.widget, MODEL_SAFETY_CSS
+
         def _build_app_store_panel() -> tuple[Any, Gtk.Widget, str]:
             from .gem_app_store_view import APP_STORE_CSS, GemAppStoreView
             v = GemAppStoreView(
@@ -4598,18 +4983,27 @@ class CausticWindow(Gtk.ApplicationWindow):
                 on_open_url=lambda u: self.open_browser_window(initial_url=u, isolated_process=True),
                 on_offload_app=self.offload_shell_app,
                 on_restore_app=self.restore_shell_app,
+                on_install_store_app=self.install_store_app,
+                on_toggle_canvas_app=lambda k: self.toggle_canvas_shell_app(k, persist=True),
+                get_canvas_icons=lambda: list(self._get_shell_prefs()["shell_canvas_icons"]),
                 get_offloaded_apps=self.get_offloaded_apps,
                 get_icon_pack=lambda: str(self._get_shell_prefs().get("shell_icon_pack") or "presentation_obsidian"),
                 get_app_looks=lambda: dict(self._get_shell_prefs().get("shell_app_looks") or {}),
+                registry=self._get_store_registry(),
             )
             return v, v.widget, APP_STORE_CSS
 
         def _build_profiles_panel() -> tuple[Any, Gtk.Widget, str]:
             from .gem_profiles_app import PROFILES_CSS, GemProfilesAppView
             v = GemProfilesAppView(
+                manager=self._get_profile_manager(),
                 on_profile_activated=self._apply_activated_profile,
                 get_current_wallpaper=self.get_canvas_wallpaper,
                 get_current_icon_pack=lambda: str(self._get_shell_prefs().get("shell_icon_pack") or "presentation_obsidian"),
+                on_open_huggingface=lambda: self.activate_shell_app("huggingface"),
+                on_hf_link_changed=self._on_hf_profile_changed,
+                on_open_github=lambda: self.activate_shell_app("github"),
+                on_github_link_changed=self._on_hf_profile_changed,
             )
             return v, v.widget, PROFILES_CSS
 
@@ -4679,6 +5073,10 @@ class CausticWindow(Gtk.ApplicationWindow):
         self._page_bp_safeconvert = _make_lazy_host("safeconvert", _build_safeconvert_panel)
         self._page_bp_ablation = _make_lazy_host("ablation", _build_ablation_panel)
         self._page_bp_everyome = _make_lazy_host("everyome", _build_everyome_panel)
+        self._page_bp_oreilly = _make_lazy_host("oreilly_learn", _build_oreilly_panel)
+        self._page_bp_huggingface = _make_lazy_host("huggingface", _build_huggingface_panel)
+        self._page_bp_github = _make_lazy_host("github", _build_github_panel)
+        self._page_bp_model_safety = _make_lazy_host("model_safety", _build_model_safety_panel)
         self._page_bp_app_store = _make_lazy_host("app_store", _build_app_store_panel)
         self._page_bp_profiles = _make_lazy_host("profiles", _build_profiles_panel)
         self._page_bp_files = _make_lazy_host("files", _build_files_panel)
@@ -4719,6 +5117,10 @@ class CausticWindow(Gtk.ApplicationWindow):
                 get_current_wallpaper=self.get_canvas_wallpaper,
                 on_clear_wallpaper=lambda: self.set_canvas_wallpaper("", persist=True),
                 on_open_app=self.activate_shell_app,
+                get_hf_status=self._get_hf_link_status,
+                get_github_status=self._get_github_link_status,
+                on_set_topbar_clock_visible=lambda vis: self.set_topbar_clock_visible(vis, persist=True),
+                on_set_clock_format=lambda fmt: self.set_topbar_clock_format(fmt, persist=True),
             )
             return v, v.widget, OS_SETTINGS_CSS
 
@@ -4769,6 +5171,10 @@ class CausticWindow(Gtk.ApplicationWindow):
             ("safeconvert", "SafeConvert", self._page_bp_safeconvert, "blue"),
             ("ablation", "ABLATION", self._page_bp_ablation, "pink"),
             ("everyome", "Everyome", self._page_bp_everyome, "pink"),
+            ("oreilly_learn", "GEM O'Reilly", self._page_bp_oreilly, "pink"),
+            ("huggingface", "Hugging Face", self._page_bp_huggingface, "pink"),
+            ("github", "GitHub", self._page_bp_github, "blue"),
+            ("model_safety", "Model Safety", self._page_bp_model_safety, "pink"),
             ("app_store", "App Center", self._page_bp_app_store, "pink"),
             ("profiles", "Team Profiles", self._page_bp_profiles, "blue"),
             ("files", "Files", self._page_bp_files, "pink"),
@@ -8634,6 +9040,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             ("Target", "gem-models:target", "Set selected model as primary target", self.rack_set_target, False),
             ("Peer", "gem-models:peer", "Toggle selected model as cross-family reference peer", self.rack_toggle_scout, False),
             ("Probe", "gem-models:probe", "Run a quick liveness probe on selected model", self.rack_probe, False),
+            ("Scan Safety", "gem-models:scan-safety", "Run GEM 5-layer supply-chain safety scan on selected model", self.rack_scan_safety, False),
             ("Cancel", "gem-models:cancel", "Cancel active download", self.rack_cancel, True),
             ("Pull", "gem-models:pull", "Download selected model via Ollama or Hugging Face", self.rack_download, True),
             ("+ Add", "gem-models:add", "Add a local or cloud model", self.open_setup_dialog, True),
@@ -8775,6 +9182,9 @@ class CausticWindow(Gtk.ApplicationWindow):
     def _rebuild_rack_cards(self) -> None:
         if not hasattr(self, "rack_flow"):
             return
+        from .gem_model_safety_app import ModelSafetyStore
+        safety_store = ModelSafetyStore()
+        cache_by_spec = {str(x.get("spec") or ""): x for x in getattr(self, "_rack_rows_cache", []) if isinstance(x, Mapping)}
         for ch in list(self.rack_flow.get_children()):
             self.rack_flow.remove(ch)
         it = self.rack_filter.get_iter_first()
@@ -8809,6 +9219,18 @@ class CausticWindow(Gtk.ApplicationWindow):
                     "burp-verdict-danger" if "TARGET" in st_up else ("burp-verdict-info" if ("SCOUT" in st_up or "PEER" in st_up) else "burp-verdict-ok")
                 )
                 top_l.pack_end(pill, False, False, 0)
+
+            meta_row = cache_by_spec.get(spec) or {}
+            s_rec = safety_store.lookup(spec, str(meta_row.get("path") or ""), name, str(meta_row.get("hf_repo") or ""))
+            if s_rec and s_rec.get("badge"):
+                sb = str(s_rec["badge"])
+                spill = Gtk.Label(label=sb, xalign=0.5)
+                spill.get_style_context().add_class("ubuntu-role-pill")
+                spill.get_style_context().add_class(
+                    "burp-verdict-ok" if sb == "SAFE" else ("burp-verdict-danger" if sb == "QUARANTINE" else "burp-verdict-info")
+                )
+                spill.set_tooltip_text(f"Model Safety: {s_rec.get('verdict', sb)} · SHA-384 {str(s_rec.get('receipt_sha384', ''))[:16]}...")
+                top_l.pack_end(spill, False, False, 0)
             mid.pack_start(top_l, False, False, 0)
 
             sub_parts = [p for p in (family, ram_fit, source) if p]
@@ -10130,6 +10552,25 @@ class CausticWindow(Gtk.ApplicationWindow):
             self._refresh_roles()
             self.run_turn("Reply with the single word READY.")
 
+    def rack_scan_safety(self) -> dict[str, Any] | None:
+        """Run GEM's 5-layer Model Safety scan on the selected Model Rack entry."""
+        r = self._rack_selected()
+        if not r:
+            self.activate_shell_app("model_safety")
+            return None
+        spec = str(r[0] or "").strip()
+        cache_row = next((x for x in getattr(self, "_rack_rows_cache", []) if isinstance(x, Mapping) and str(x.get("spec") or "") == spec), {})
+        mpath = str(cache_row.get("path") or "").strip()
+        hf_repo = str(cache_row.get("hf_repo") or (spec[3:] if spec.startswith("hf/") else "")).strip()
+        if mpath:
+            return self.open_model_safety_for_target(model_path=mpath, spec=spec, repo_id=hf_repo, skip_live=True)
+        if spec.startswith("ollama/"):
+            return self.open_model_safety_for_target(candidate_model=spec, spec=spec, skip_live=True)
+        self.activate_shell_app("model_safety")
+        self.gem_model_safety_view.target_entry.set_text(spec)
+        self.gem_model_safety_view._emit_status(f"Download '{spec}' locally first, or pick a local GGUF/Ollama model to scan.")
+        return None
+
     def _set_target_spec(self, spec: str) -> None:
         self.target_spec = spec
         self._refresh_roles()
@@ -10200,10 +10641,25 @@ class CausticWindow(Gtk.ApplicationWindow):
                     res = download_huggingface_model(spec[3:], on_progress=prog, cancel_event=self._dl_cancel)
                 elif spec.startswith("ollama/"):
                     res = download_ollama_model(spec.split("/", 1)[1], on_progress=prog, cancel_event=self._dl_cancel)
+                    if res.get("ok"):
+                        try:
+                            from .gem_model_safety_app import ModelSafetyStore, scan_downloaded_model_safety
+                            if ModelSafetyStore().auto_scan_downloads:
+                                GLib.idle_add(self._set_progress, 0.94, f"Scanning {spec} for supply-chain safety...")
+                                res["safety_scan"] = scan_downloaded_model_safety(
+                                    candidate_model=spec,
+                                    spec=spec,
+                                    skip_live=True,
+                                    session=self.session,
+                                )
+                        except Exception:
+                            pass
                 else:
                     GLib.idle_add(self._set_progress, 0.0, "nothing to download for this entry")
                     return
-                GLib.idle_add(self._set_progress, 1.0 if res.get("ok") else 0.0, "done" if res.get("ok") else _short(res, 60))
+                sc_info = res.get("safety_scan") if isinstance(res.get("safety_scan"), dict) else None
+                badge_tail = f" · Safety: {sc_info.get('badge')}" if (sc_info and sc_info.get("badge")) else ""
+                GLib.idle_add(self._set_progress, 1.0 if res.get("ok") else 0.0, (f"done{badge_tail}") if res.get("ok") else _short(res, 60))
                 GLib.idle_add(self.refresh_model_rack)
             except Exception as exc:
                 GLib.idle_add(self._set_progress, 0.0, _short(exc, 60))

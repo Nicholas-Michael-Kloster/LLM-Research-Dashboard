@@ -65,18 +65,27 @@ def test_zero_background_color_and_zero_em_dashes_across_v290_modules() -> None:
 
 def test_curated_wallpapers_gallery_exists_and_renders() -> None:
     import cairo
+    from caustic.gem_icon_packs import DEFAULT_CANVAS_WALLPAPER
+    from caustic.gem_os_shell import default_canvas_layout, normalize_canvas_layout
 
-    assert len(BUILT_IN_WALLPAPERS) == 11
+    assert len(BUILT_IN_WALLPAPERS) == 12
+    assert BUILT_IN_WALLPAPERS[0].id == "00_optical_corridor"
+    assert DEFAULT_CANVAS_WALLPAPER == "builtin:00_optical_corridor"
+    assert default_canvas_layout()["bg_image"] == DEFAULT_CANVAS_WALLPAPER
+    assert normalize_canvas_layout(None)["bg_image"] == DEFAULT_CANVAS_WALLPAPER
+    assert normalize_canvas_layout({"bg_image": ""})["bg_image"] == ""
+
     for wp in BUILT_IN_WALLPAPERS:
         assert wp.path.is_file(), f"Missing wallpaper {wp.path}"
         assert wp.path.stat().st_size > 15_000
         resolved = resolve_wallpaper_path(f"builtin:{wp.id}")
         assert resolved == str(wp.path)
+    assert resolve_wallpaper_path("builtin:00_optical_corridor").endswith("00_optical_corridor.jpg")
     assert resolve_wallpaper_path("builtin:11_american_flag").endswith("11_american_flag.jpg")
 
     surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 320, 180)
     cr = cairo.Context(surf)
-    draw_canvas_backdrop(cr, 320.0, 180.0, "clean", bg_image="builtin:11_american_flag", bg_dim=0.25)
+    draw_canvas_backdrop(cr, 320.0, 180.0, "clean", bg_image=DEFAULT_CANVAS_WALLPAPER, bg_dim=0.15)
     assert any(b != 0 for b in bytes(surf.get_data()))
 
 
