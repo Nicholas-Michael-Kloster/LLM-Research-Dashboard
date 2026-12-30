@@ -1423,6 +1423,12 @@ class CausticWindow(Gtk.ApplicationWindow):
             return b
 
         box.pack_start(_item("Close Overview" if self.is_show_apps_open() else "Show Apps", lambda: self.toggle_show_apps()), False, False, 0)
+        box.pack_start(
+            _item("Antigravity Presentation Team (VDI+AES Window)", self.open_antigravity_aes_vdi_window),
+            False,
+            False,
+            0,
+        )
         box.pack_start(_item("App Look & Icon Packs...", self.open_app_look_settings), False, False, 0)
         if cfg["shell_dock_pins"]:
             vis_lbl = "Hide Pinned Items" if cfg["shell_dock_visible"] else "Show Pinned Items"
@@ -1677,6 +1683,10 @@ class CausticWindow(Gtk.ApplicationWindow):
             )
             self._aes_vdi_wm = wm
         return wm
+
+    def open_antigravity_aes_vdi_window(self) -> Gtk.Window:
+        """Open (or focus & live-sync) Antigravity's own AF_UNIX RPC Presentation Team VDI+AES Window."""
+        return self.open_app_aes_vdi_window("antigravity")
 
     def open_app_aes_vdi_window(self, app_id: str | None = None) -> Gtk.Window:
         """Open (or focus & live-sync) a specific GEM app's own Presentation Team VDI+AES Window."""

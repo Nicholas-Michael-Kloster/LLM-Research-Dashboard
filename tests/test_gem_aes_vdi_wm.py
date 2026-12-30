@@ -312,6 +312,11 @@ def test_gtk_multi_app_aes_vdi_window_manager_and_shell_wiring(tmp_path: Path) -
         w_opt_again = win.open_app_aes_vdi_window("optics")
         assert w_opt_again is w_opt
         assert len(win._aes_vdi_wm.open_app_ids()) == 4
+
+        # Open Antigravity's own Presentation Team VDI+AES Window (starts 0o600 AF_UNIX RPC)
+        w_agy = win.open_antigravity_aes_vdi_window()
+        assert w_agy is not None and "Antigravity" in w_agy.get_title()
+        assert "antigravity" in win._aes_vdi_wm.open_app_ids()
     finally:
         win.destroy()
         pump(until=lambda: False, timeout=0.05)
@@ -319,3 +324,77 @@ def test_gtk_multi_app_aes_vdi_window_manager_and_shell_wiring(tmp_path: Path) -
             os.environ.pop("CAUSTIC_CONFIG_DIR", None)
         else:
             os.environ["CAUSTIC_CONFIG_DIR"] = old_cfg
+
+
+def test_antigravity_aes_vdi_window_af_unix_rpc_and_verbs(tmp_path: Path) -> None:
+    import stat
+
+    from caustic.gem_aes_vdi_wm import AgyAesVdiRpcServer, send_agy_aes_vdi_rpc
+    from caustic.gem_panel_pt import extract_panel_pt_bundle, normalize_panel_id
+
+    assert normalize_panel_id("antigravity") == "antigravity"
+    assert normalize_panel_id("agy") == "antigravity"
+    assert normalize_panel_id("agent") == "antigravity"
+
+    bundle = extract_panel_pt_bundle(
+        "antigravity",
+        events=[{"seq": 1, "phase": "AGY_THINKING_TURN", "model": "agy/gemini-4-neon-xhigh", "item_id": "AGY-1"}],
+        session_id="agy_rpc_test",
+        probe_network=False,
+    )
+    assert bundle["panel_id"] == "antigravity"
+    assert bundle["dos_name"] == "AGYPT"
+    desk = GemAesVdiDesktop(width=1200, height=740, app_id="antigravity", bundle=bundle, base_workspace=tmp_path / "ws")
+
+    sock_path = tmp_path / "agy_aes_vdi.sock"
+    srv = AgyAesVdiRpcServer(desk.execute_agent_verb, socket_path=sock_path)
+    srv.start()
+    try:
+        # Owner-only 0o600 permissions on AF_UNIX socket
+        assert stat.S_IMODE(sock_path.stat().st_mode) == 0o600
+
+        r_ping = send_agy_aes_vdi_rpc("ping", {}, socket_path=sock_path)
+        assert r_ping["ok"] is True and r_ping["app_id"] == "antigravity" and r_ping["dos_name"] == "AGYPT"
+
+        r_note = send_agy_aes_vdi_rpc("note", {"text": "Antigravity driving C99 AES+VDI live"}, socket_path=sock_path)
+        assert r_note["ok"] is True and "Antigravity" in r_note["agent_note"]
+
+        r_add = send_agy_aes_vdi_rpc(
+            "slide_add",
+            {
+                "layout": "compare",
+                "title": "ANTIGRAVITY LIVE COMPARISON",
+                "left_title": "C99 AES+VDI",
+                "left_lines": ["Zero heap", "Exact ORECT clip"],
+                "right_title": "Legacy Canvas",
+                "right_lines": ["Single pane", "No window manager"],
+            },
+            socket_path=sock_path,
+        )
+        assert r_add["ok"] is True and r_add["state"]["slide_count"] == len(desk.slides)
+
+        r_ann = send_agy_aes_vdi_rpc(
+            "annotate",
+            {"kind": "rfbox", "x": 0.12, "y": 0.22, "w": 0.30, "h": 0.18, "color": "pink", "label": "AGY CALLOUT"},
+            socket_path=sock_path,
+        )
+        assert r_ann["ok"] is True and r_ann["annotation_count"] >= 1
+
+        r_win = send_agy_aes_vdi_rpc("window", {"op": "cascade"}, socket_path=sock_path)
+        assert r_win["ok"] is True
+        r_vdi = send_agy_aes_vdi_rpc("vdi", {"driver": "mono"}, socket_path=sock_path)
+        assert r_vdi["ok"] is True and r_vdi["state"]["desktop"]["driver"] == "mono"
+        send_agy_aes_vdi_rpc("vdi", {"driver": "screen"}, socket_path=sock_path)
+
+        r_exp = send_agy_aes_vdi_rpc("export", {"format": "gem", "out_path": str(tmp_path / "agy.gem")}, socket_path=sock_path)
+        assert r_exp["ok"] is True and Path(tmp_path / "agy.gem").read_bytes()[:2] == b"\xff\xff"
+
+        r_save = send_agy_aes_vdi_rpc("save", {}, socket_path=sock_path)
+        assert r_save["ok"] is True and len(r_save["state_sha384"]) == 96
+
+        # Unknown verbs rejected cleanly
+        r_bad = send_agy_aes_vdi_rpc("shell_exec", {}, socket_path=sock_path)
+        assert r_bad["ok"] is False
+    finally:
+        srv.stop()
+        assert not sock_path.exists()

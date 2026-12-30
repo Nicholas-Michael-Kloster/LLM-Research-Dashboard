@@ -25,8 +25,11 @@ from dataclasses import asdict, dataclass, field
 import hashlib
 import json
 import math
+import os
 from pathlib import Path
+import socket
 import subprocess
+import threading
 import time
 from typing import Any, Callable, Mapping, Sequence
 
@@ -60,6 +63,36 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 C99_DIR = REPO_ROOT / "native" / "c99"
 DEFAULT_DRI_AES_SO = C99_DIR / "libdri_gem_aes.so"
 DEFAULT_EXPORT_DIR = Path.home() / ".local" / "share" / "gem-aes-vdi" / "exports"
+AGY_AES_VDI_MAX_RPC_BYTES = 262_144
+AGY_AES_VDI_VERBS: frozenset[str] = frozenset(
+    {
+        "ping",
+        "state",
+        "goto",
+        "compose",
+        "slide_add",
+        "annotate",
+        "undo",
+        "clear_annotations",
+        "note",
+        "window",
+        "vdi",
+        "export",
+        "save",
+        "load",
+        "load_gem",
+        "load_ptp",
+        "reset",
+    }
+)
+
+
+def default_agy_aes_vdi_socket_path() -> Path:
+    """Return owner-only local AF_UNIX socket path for Antigravity's VDI+AES Window."""
+    rt = os.environ.get("XDG_RUNTIME_DIR", "").strip()
+    if rt and Path(rt).is_dir():
+        return Path(rt) / "gem_agy_aes_vdi.sock"
+    return Path("/tmp") / f"gem_agy_aes_vdi_{os.getuid()}.sock"
 
 # Canonical AES Window Element Flags (must match native/c99/dri_gem_aes.h)
 DRI_WK_NAME = 0x0001
@@ -967,6 +1000,7 @@ class GemAesVdiDesktop:
         self._drag_orig_rect: tuple[int, int, int, int] = (0, 0, 0, 0)
         self._draw_cur_xy: tuple[int, int] = (0, 0)
         self._ipc_log: list[str] = [f"INIT: {self.app_label} AES+VDI ready"]
+        self._agent_note: str = ""
         self._last_orect_counts: dict[int, int] = {}
         self._last_stats: dict[str, int] = {}
         self._last_status: str = f"{self.app_label} Presentation Team (C99 AES + VDI 3.1) ready."
@@ -2369,10 +2403,15 @@ class GemAesVdiDesktop:
             y = wy + 16
             max_ch = max(10, (ww - 16) // 8)
             slide = self.slides[self.slide_idx]
+            note_row = (
+                (f"NOTE: {_clean_vdi_ascii(self._agent_note, max(12, max_ch - 6))}", 5, False)
+                if self._agent_note
+                else (f"SLIDE: {slide.slide_id}/{len(self.slides)}  ANN: {len(slide.annotations)}", 1, False)
+            )
             rows = [
                 (f"GEMOBS.ACC  ({self.dos_name}.PTP)", 7, True),
                 (f"APP: {self.app_label.upper()[:18]} [{self.app_zone.upper()}]", 4, False),
-                (f"SLIDE: {slide.slide_id}/{len(self.slides)}  ANN: {len(slide.annotations)}", 1, False),
+                note_row,
                 ("advisory_only=True  cure_claim=False", 3, False),
                 ("clinical_action=False  wet_lab=True", 3, False),
             ]
@@ -2585,9 +2624,358 @@ class GemAesVdiDesktop:
             "show_orects": self.show_orects,
             "windows": windows,
             "vdi_stats": dict(self._last_stats),
+            "agent_note": self._agent_note,
             "framebuffer_sha384": self.vdi.framebuffer_sha384(self._wk_handle),
             "status": self._last_status,
         }
+
+    # -----------------------------------------------------------------------
+    # Antigravity Programmatic Verb Control (Headless & AF_UNIX 0o600 RPC)
+    # -----------------------------------------------------------------------
+
+    def execute_agent_verb(self, verb: str, params: Mapping[str, Any] | None = None) -> dict[str, Any]:
+        """Execute an allowlisted Antigravity control verb directly on this C99 AES+VDI desktop."""
+        v = str(verb or "").strip().lower()
+        p = dict(params or {})
+        if v not in AGY_AES_VDI_VERBS:
+            return {"ok": False, "error": f"Unknown verb: {v}", "allowed_verbs": sorted(AGY_AES_VDI_VERBS)}
+
+        if v == "ping":
+            return {
+                "ok": True,
+                "contract": AES_VDI_WM_CONTRACT,
+                "app_id": self.app_id,
+                "app_label": self.app_label,
+                "dos_name": self.dos_name,
+                "aes_ctx_bytes": self.aes.ctx_bytes,
+                "vdi_ctx_bytes": self.vdi.ctx_bytes,
+                "slide_count": len(self.slides),
+                "active_slide": self.slides[self.slide_idx].slide_id if self.slides else "",
+                "constitutional": dict(CONSTITUTIONAL_FLAGS),
+            }
+
+        if v == "state":
+            return {"ok": True, "state": self.snapshot_state()}
+
+        if v == "note":
+            txt = _clean_vdi_ascii(p.get("text") or p.get("note") or "", 96)
+            self._agent_note = txt
+            self._log_ipc(f"AGY_NOTE {txt[:30]}")
+            self._last_status = f"Antigravity Note: {txt}" if txt else "Cleared Antigravity note."
+            st = self.render()
+            return {"ok": True, "agent_note": self._agent_note, "state": st}
+
+        if v == "goto":
+            target = p.get("slide", p.get("index", 1))
+            s_raw = str(target).strip().lower()
+            if s_raw == "next":
+                self.slide_idx = (self.slide_idx + 1) % max(1, len(self.slides))
+            elif s_raw == "prev":
+                self.slide_idx = (self.slide_idx - 1) % max(1, len(self.slides))
+            elif s_raw.isdigit():
+                idx = int(s_raw) - 1
+                self.slide_idx = max(0, min(idx, len(self.slides) - 1))
+            else:
+                for i, sl in enumerate(self.slides):
+                    if sl.slide_id.lower() == s_raw:
+                        self.slide_idx = i
+                        break
+            if p.get("note"):
+                self._agent_note = _clean_vdi_ascii(p["note"], 96)
+            self._log_ipc(f"AGY_GOTO {self.slides[self.slide_idx].slide_id}")
+            st = self.render()
+            return {"ok": True, "active_slide": st["active_slide"], "state": st}
+
+        if v in ("compose", "slide_add"):
+            layout = str(p.get("layout") or "brief").strip().lower()
+            if v == "slide_add":
+                n = len(self.slides) + 1
+                slide = AesPtSlide(
+                    slide_id=f"S{n:02d}",
+                    title=_clean_vdi_ascii(p.get("title") or f"ANTIGRAVITY SLIDE {n}", 64),
+                    subtitle=_clean_vdi_ascii(p.get("subtitle") or "Composed live via Antigravity AF_UNIX RPC", 84),
+                    kind="diagram" if layout == "diagram" else ("compare" if layout == "compare" else "title"),
+                    source_name=f"{self.dos_name}.AGY",
+                    is_custom=True,
+                )
+                self.slides.append(slide)
+                self.slide_idx = len(self.slides) - 1
+            else:
+                slide = self.slides[self.slide_idx]
+                if "layout" in p:
+                    slide.kind = "diagram" if layout == "diagram" else ("compare" if layout == "compare" else "title")
+            if p.get("title"):
+                slide.title = _clean_vdi_ascii(p["title"], 64)
+            if p.get("subtitle"):
+                slide.subtitle = _clean_vdi_ascii(p["subtitle"], 84)
+            if isinstance(p.get("bullets"), list):
+                slide.bullets = [_clean_vdi_ascii(b, 84) for b in p["bullets"] if str(b).strip()]
+            if isinstance(p.get("bars"), list):
+                slide.bars = [
+                    (
+                        _clean_vdi_ascii(b.get("label") or "ITEM", 12),
+                        max(0.0, min(1.0, float(b.get("value", 0.5) or 0.0))),
+                        _COLOR_NAME_TO_VDI_IDX.get(str(b.get("color") or "blue").lower(), 4),
+                    )
+                    for b in p["bars"][:6]
+                    if isinstance(b, Mapping)
+                ]
+            if slide.kind == "diagram":
+                slide.diagram = {
+                    "wrapper": dict(p.get("wrapper") or {"label": "P' ANTIGRAVITY SYNCHRONOUS WRAPPER", "x": 0.04, "y": 0.06, "w": 0.92, "h": 0.72}),
+                    "nodes": [dict(nd) for nd in (p.get("nodes") or ()) if isinstance(nd, Mapping)],
+                    "edges": [dict(ed) for ed in (p.get("edges") or ()) if isinstance(ed, Mapping)],
+                    "invariant": _clean_vdi_ascii(p.get("invariant") or "measurement != evidence != belief update != action", 84),
+                }
+            elif slide.kind == "compare":
+                slide.compare = {
+                    "left_title": _clean_vdi_ascii(p.get("left_title") or "Option (a)", 32),
+                    "left_badge": _clean_vdi_ascii(p.get("left_badge") or "(a)", 6),
+                    "left_accent": _COLOR_NAME_TO_VDI_IDX.get(str(p.get("left_accent") or "blue").lower(), 4),
+                    "left_lines": [_clean_vdi_ascii(ln, 44) for ln in (p.get("left_lines") or ())],
+                    "right_title": _clean_vdi_ascii(p.get("right_title") or "Option (b)", 32),
+                    "right_badge": _clean_vdi_ascii(p.get("right_badge") or "(b)", 6),
+                    "right_accent": _COLOR_NAME_TO_VDI_IDX.get(str(p.get("right_accent") or "pink").lower(), 7),
+                    "right_lines": [_clean_vdi_ascii(ln, 44) for ln in (p.get("right_lines") or ())],
+                    "invariant": _clean_vdi_ascii(p.get("invariant") or "", 84),
+                }
+            self._log_ipc(f"AGY_{v.upper()} {slide.slide_id}")
+            self._last_status = f"Antigravity composed {slide.slide_id}: {slide.title[:36]}"
+            st = self.render()
+            return {"ok": True, "slide_id": slide.slide_id, "state": st}
+
+        if v == "annotate":
+            kind = str(p.get("kind") or "rfbox").strip().lower()
+            if kind == "box":
+                kind = "rfbox"
+            if kind not in ("bar", "rfbox", "circle", "pline", "arrow", "text"):
+                kind = "rfbox"
+            x0 = max(0.0, min(1.0, float(p.get("x0", p.get("x", 0.15)))))
+            y0 = max(0.0, min(1.0, float(p.get("y0", p.get("y", 0.25)))))
+            x1 = max(0.0, min(1.0, float(p.get("x1", x0 + float(p.get("w", 0.25))))))
+            y1 = max(0.0, min(1.0, float(p.get("y1", y0 + float(p.get("h", 0.15))))))
+            c_raw = p.get("color", 7)
+            cidx = int(c_raw) if isinstance(c_raw, int) else _COLOR_NAME_TO_VDI_IDX.get(str(c_raw).lower(), 7)
+            label = _clean_vdi_ascii(p.get("label") or p.get("text") or "AGY", 42)
+            s = self.slides[self.slide_idx]
+            self._ann_undo.append((self.slide_idx, list(s.annotations)))
+            s.annotations.append(VdiSlideAnnotation(kind, x0, y0, x1, y1, max(0, min(15, cidx)), VDI_FIS_HOLLOW, label))
+            if label and kind != "text":
+                s.annotations.append(VdiSlideAnnotation("text", x0 + 0.01, max(0.04, y0 - 0.02), x0, y0, max(0, min(15, cidx)), VDI_FIS_SOLID, label))
+            self._log_ipc(f"AGY_ANN {kind} on {s.slide_id}")
+            st = self.render()
+            return {"ok": True, "annotation_count": len(s.annotations), "state": st}
+
+        if v == "undo":
+            self.execute_action("ann:undo")
+            return {"ok": True, "state": self.snapshot_state()}
+
+        if v == "clear_annotations":
+            self.execute_action("ann:clear")
+            return {"ok": True, "state": self.snapshot_state()}
+
+        if v == "window":
+            op = str(p.get("op") or "cascade").strip().lower()
+            role = str(p.get("role") or "pt_stage").strip()
+            if op == "cascade":
+                self.layout_cascade()
+            elif op == "tile":
+                self.layout_tile()
+            elif op == "orect":
+                self.show_orects = bool(p["enabled"]) if "enabled" in p else (not self.show_orects)
+                self.render()
+            elif role in self.win_ids:
+                wh = self.win_ids[role]
+                if op == "open":
+                    self._ensure_window_open(role)
+                elif op == "close":
+                    self.aes.wind_close(wh)
+                elif op == "top":
+                    self.aes.wind_top(wh)
+                elif op == "full":
+                    self.aes.wind_full(wh)
+                elif op in ("move", "size"):
+                    cx, cy, cw, ch = self.aes.wind_get_rect(wh, DRI_WF_CURRXYWH)
+                    nx = int(p.get("x", cx))
+                    ny = int(p.get("y", cy))
+                    nw = int(p.get("w", cw))
+                    nh = int(p.get("h", ch))
+                    self.aes.wind_set_curr(wh, (nx, ny, nw, nh))
+                self.render()
+            self._log_ipc(f"AGY_WIN {op} {role}")
+            return {"ok": True, "state": self.snapshot_state()}
+
+        if v == "vdi":
+            if "driver" in p:
+                drv = str(p["driver"]).strip().lower()
+                self.execute_action("vdi:mono" if drv == "mono" else "vdi:screen")
+            if "theme" in p:
+                want_t = "classic" if str(p["theme"]).strip().lower() == "classic" else "obsidian"
+                if want_t != self.theme:
+                    self.execute_action("vdi:theme")
+            if "alert" in p:
+                self.show_alert(str(p["alert"]))
+            return {"ok": True, "state": self.snapshot_state()}
+
+        if v == "export":
+            fmt = str(p.get("format") or "png").strip().lower()
+            out_p = Path(p["out_path"]).expanduser() if p.get("out_path") else None
+            if fmt == "ptp":
+                res = self.export_app_pt2(pt2_root=out_p)
+                return {"ok": True, "export": res}
+            res = self.export_active_slide(fmt, out_p)
+            return {"ok": True, "export": res}
+
+        if v == "save":
+            out_p = Path(p["path"]).expanduser() if p.get("path") else None
+            return self.save_app_state(out_p)
+
+        if v == "load":
+            in_p = Path(p["path"]).expanduser() if p.get("path") else None
+            res = self.load_app_state(in_p)
+            self.render()
+            return res
+
+        if v == "load_gem":
+            self.load_gem_metafile(Path(str(p["path"])).expanduser())
+            return {"ok": True, "state": self.snapshot_state()}
+
+        if v == "load_ptp":
+            cnt = self.load_ptp_deck(Path(str(p["path"])).expanduser())
+            return {"ok": True, "loaded": cnt, "state": self.snapshot_state()}
+
+        if v == "reset":
+            self.execute_action("slides:reset")
+            return {"ok": True, "state": self.snapshot_state()}
+
+        return {"ok": False, "error": f"Unhandled verb: {v}"}
+
+
+class AgyAesVdiRpcServer:
+    """Owner-only (`0o600`) local AF_UNIX NDJSON RPC server for Antigravity's VDI+AES Window."""
+
+    def __init__(
+        self,
+        handler: Callable[[str, Mapping[str, Any]], dict[str, Any]],
+        *,
+        socket_path: Path | None = None,
+    ) -> None:
+        self._handler = handler
+        self.socket_path = Path(socket_path) if socket_path is not None else default_agy_aes_vdi_socket_path()
+        self._sock: socket.socket | None = None
+        self._thread: threading.Thread | None = None
+        self._stop = threading.Event()
+
+    def start(self) -> Path:
+        self.socket_path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            if self.socket_path.exists():
+                self.socket_path.unlink()
+        except OSError:
+            pass
+        sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        sock.bind(str(self.socket_path))
+        try:
+            os.chmod(self.socket_path, 0o600)
+        except OSError:
+            pass
+        sock.listen(8)
+        sock.settimeout(0.25)
+        self._sock = sock
+        self._stop.clear()
+        self._thread = threading.Thread(target=self._serve_loop, name="agy-aes-vdi-rpc", daemon=True)
+        self._thread.start()
+        return self.socket_path
+
+    def stop(self) -> None:
+        self._stop.set()
+        if self._sock is not None:
+            try:
+                self._sock.close()
+            except OSError:
+                pass
+            self._sock = None
+        if self._thread is not None:
+            self._thread.join(timeout=1.0)
+            self._thread = None
+        try:
+            if self.socket_path.exists():
+                self.socket_path.unlink()
+        except OSError:
+            pass
+
+    def _serve_loop(self) -> None:
+        while not self._stop.is_set() and self._sock is not None:
+            try:
+                conn, _ = self._sock.accept()
+            except socket.timeout:
+                continue
+            except OSError:
+                break
+            with conn:
+                conn.settimeout(3.0)
+                chunks: list[bytes] = []
+                total = 0
+                while total < AGY_AES_VDI_MAX_RPC_BYTES:
+                    try:
+                        data = conn.recv(4096)
+                    except OSError:
+                        break
+                    if not data:
+                        break
+                    chunks.append(data)
+                    total += len(data)
+                    if b"\n" in data:
+                        break
+                raw = b"".join(chunks).split(b"\n", 1)[0]
+                try:
+                    req = json.loads(raw.decode("utf-8"))
+                    verb = str(req.get("verb", ""))
+                    params = req.get("params") if isinstance(req.get("params"), Mapping) else {}
+                    resp = self._handler(verb, params)
+                except Exception as exc:
+                    resp = {"ok": False, "error": f"RPC error: {exc}"}
+                try:
+                    conn.sendall((json.dumps(resp, separators=(",", ":")) + "\n").encode("utf-8"))
+                except OSError:
+                    pass
+
+
+def send_agy_aes_vdi_rpc(
+    verb: str,
+    params: Mapping[str, Any] | None = None,
+    *,
+    socket_path: Path | None = None,
+    timeout: float = 5.0,
+) -> dict[str, Any]:
+    """Send one NDJSON verb to Antigravity's live Presentation Team VDI+AES Window."""
+    spath = Path(socket_path) if socket_path is not None else default_agy_aes_vdi_socket_path()
+    if not spath.exists():
+        return {
+            "ok": False,
+            "error": f"Antigravity VDI+AES socket not found at {spath}. Launch with `antigravity-aes-vdi` or `gem-agent-pt aes-vdi launch`.",
+        }
+    payload = (json.dumps({"verb": str(verb), "params": dict(params or {})}, separators=(",", ":")) + "\n").encode("utf-8")
+    if len(payload) > AGY_AES_VDI_MAX_RPC_BYTES:
+        return {"ok": False, "error": "RPC payload exceeds 256 KiB cap."}
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+            s.settimeout(timeout)
+            s.connect(str(spath))
+            s.sendall(payload)
+            s.shutdown(socket.SHUT_WR)
+            buf = bytearray()
+            while len(buf) < AGY_AES_VDI_MAX_RPC_BYTES:
+                part = s.recv(8192)
+                if not part:
+                    break
+                buf.extend(part)
+                if b"\n" in part:
+                    break
+        line = bytes(buf).split(b"\n", 1)[0].decode("utf-8", "replace")
+        return json.loads(line) if line else {"ok": False, "error": "Empty RPC response."}
+    except Exception as exc:
+        return {"ok": False, "error": f"RPC call failed: {exc}"}
 
 
 # ---------------------------------------------------------------------------
@@ -2759,7 +3147,40 @@ class GemAesVdiPresentationView:
         self._status_lbl.get_style_context().add_class("gem-aeswm-status")
         root.pack_start(self._status_lbl, False, False, 0)
 
+        self._rpc_server: AgyAesVdiRpcServer | None = None
         self.widget = root
+
+    def handle_rpc_from_thread(self, verb: str, params: Mapping[str, Any]) -> dict[str, Any]:
+        """Marshal incoming AF_UNIX RPC agent verb safely onto the GTK main thread."""
+        from gi.repository import GLib  # type: ignore
+
+        done = threading.Event()
+        box: dict[str, Any] = {"resp": {"ok": False, "error": "GTK dispatch timeout"}}
+
+        def _run() -> bool:
+            try:
+                box["resp"] = self.desktop.execute_agent_verb(verb, params)
+                self._refresh_surface()
+            except Exception as exc:
+                box["resp"] = {"ok": False, "error": f"Dispatch error: {exc}"}
+            finally:
+                done.set()
+            return False
+
+        GLib.idle_add(_run)
+        done.wait(timeout=4.0)
+        return box["resp"]
+
+    def start_rpc_server(self, socket_path: Path | None = None) -> Path:
+        if self._rpc_server is None:
+            self._rpc_server = AgyAesVdiRpcServer(self.handle_rpc_from_thread, socket_path=socket_path)
+            self._rpc_server.start()
+        return self._rpc_server.socket_path
+
+    def stop_rpc_server(self) -> None:
+        if self._rpc_server is not None:
+            self._rpc_server.stop()
+            self._rpc_server = None
 
     def _refresh_surface(self) -> None:
         self._last_surface = self.desktop.to_cairo_surface()
@@ -2900,13 +3321,15 @@ def open_aes_vdi_presentation_window(
     telemetry: Mapping[str, Any] | None = None,
     base_workspace: Path | None = None,
     restore_state: bool = True,
+    start_rpc: bool | None = None,
+    socket_path: Path | None = None,
     get_app_bundle: Callable[[str], Mapping[str, Any]] | None = None,
     on_return_to_app: Callable[[str], None] | None = None,
     on_status: Callable[[str], None] | None = None,
     on_launch_1990_pt2: Callable[[], None] | None = None,
     standalone_main: bool = False,
 ) -> Any:
-    """Open any GEM app's dedicated Presentation Team inside a native GTK3 C99 AES + VDI 3.1 window."""
+    """Open any GEM app's (or Antigravity's) dedicated Presentation Team C99 AES + VDI 3.1 window."""
     import gi
 
     gi.require_version("Gtk", "3.0")
@@ -2934,6 +3357,12 @@ def open_aes_vdi_presentation_window(
     if telemetry and bundle is None and app_id is None:
         view.set_telemetry(telemetry)
 
+    enable_rpc = (view.desktop.app_id == "antigravity") if start_rpc is None else bool(start_rpc)
+    if enable_rpc:
+        spath = view.start_rpc_server(socket_path=socket_path)
+        view.desktop._log_ipc(f"RPC 0600: {spath.name}")
+        view._refresh_surface()
+
     win_title = (
         f"Nuclide Research ||| {view.desktop.app_label} Presentation Team (C99 AES + VDI 3.1)"
         if view.desktop._app_scoped
@@ -2953,7 +3382,14 @@ def open_aes_vdi_presentation_window(
                 pass
         return False
 
+    def _on_destroy_cleanup(*_a: Any) -> None:
+        try:
+            view.stop_rpc_server()
+        except Exception:
+            pass
+
     win.connect("delete-event", _on_close_save)
+    win.connect("destroy", _on_destroy_cleanup)
     if standalone_main:
         win.connect("destroy", Gtk.main_quit)
     win.show_all()

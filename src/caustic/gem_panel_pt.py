@@ -85,7 +85,8 @@ PANEL_PT_SPECS: tuple[PanelPtSpec, ...] = (
     PanelPtSpec("capture", "Capture", "studio", "CAPTRPT", "pink", "agent_deck", "Wayland + PipeWire capture devices & SHA-384 recording ledger."),
     PanelPtSpec("help", "Help", "operate", "HELPPT", "blue", "agent_deck", "GEM Desktop Guide searchable local docs, F1 context map & SHA-384 corpus audit."),
     PanelPtSpec("live_monitor", "Live Monitor", "operate", "MONITPT", "blue", "agent_deck", "CPU/RAM/thermal/power, 8/8 DRI Floppy Vault, Tri-Stack & 4-OS Fleet."),
-    PanelPtSpec("presentation_team", "Presentation Team", "studio", "PTMAIN", "pink", "agent_deck", "Master Presentation Team hub across all 39 GEM apps."),
+    PanelPtSpec("presentation_team", "Presentation Team", "studio", "PTMAIN", "pink", "agent_deck", "Master Presentation Team hub across all 40 GEM apps & Antigravity."),
+    PanelPtSpec("antigravity", "Antigravity", "operate", "AGYPT", "pink", "agent_deck", "Antigravity's dedicated C99 AES+VDI Presentation Team workspace, AF_UNIX RPC, thinking turns, /btw merges & live desk."),
     PanelPtSpec("vdi", "GEM VDI", "studio", "VDISTDPT", "blue", "agent_deck", "Freestanding C99 GEM VDI 3.1 engine, 4 pluggable drivers & GDOS fonts."),
     PanelPtSpec("browser", "Browser", "operate", "BROWSEPT", "blue", "trace_merge", "Isolated WebKit2GTK Browser tabs, Co-Pilot Glass, DOM taint & Wavefront."),
     PanelPtSpec("optics", "Optics", "inspect", "OPTICSPT", "blue", "optics", "Distributional geometry: A_tau(p), Phi_4(p) & token simplex."),
@@ -130,6 +131,10 @@ def normalize_panel_id(panel_id: str | None) -> str:
         "cern": "cern_hci",
         "gem_vdi": "vdi",
         "ptq": "ptq_audit",
+        "agy": "antigravity",
+        "agent": "antigravity",
+        "antigravity_pt": "antigravity",
+        "antigravity_space": "antigravity",
     }
     raw = aliases.get(raw, raw)
     return raw if raw in PANEL_PT_BY_ID else "live"
@@ -223,6 +228,13 @@ def _filter_events_for_panel(
             if "PTQ" in str(r.get("phase") or "").upper()
             or "QUANT" in str(r.get("phase") or "").upper()
             or extract_event_metric(r, "ece", "brier") is not None
+        ]
+    if panel_id == "antigravity":
+        return [
+            r for r in all_rows
+            if "agy_turns" in classify_event_slices(r, bookmarked_seqs=bookmarked_seqs)
+            or str(r.get("phase") or "").startswith(("AGY_", "BTW_MERGE_", "AGENT_", "PROOF_VERIFIED"))
+            or "agy/" in str(r.get("model") or "").lower()
         ]
     if panel_id == "terminal":
         return [
@@ -680,7 +692,7 @@ def extract_panel_pt_bundle(
     app: Any = None,
     probe_network: bool = False,
 ) -> dict[str, Any]:
-    """Extract a complete, grounded Presentation Team data bundle for ANY of the 39 GEM apps."""
+    """Extract a complete, grounded Presentation Team data bundle for ANY of the 40 GEM apps (incl. Antigravity)."""
     pid = normalize_panel_id(panel_id)
     spec = PANEL_PT_BY_ID[pid]
     bmarks: set[int] = {int(s) for s in (bookmarked_seqs or ()) if isinstance(s, int)}
@@ -803,6 +815,77 @@ def extract_panel_pt_bundle(
         storyboard = _extract_generic_panel_storyboard(
             spec, panel_events, summary, session_id=session_id, extra_bullets=extra_bullets, hud_line=hud_line
         )
+    elif pid == "antigravity":
+        panel_events = _filter_events_for_panel(pid, events, bookmarked_seqs=bmarks)
+        desk_slides = 0
+        desk_note = "AF_UNIX 0o600 RPC ready (gem-agent-pt aes-vdi)"
+        desk_sha = ""
+        try:
+            root_desk = default_workspace_dir() / "desk_state.json"
+            if root_desk.is_file():
+                loaded_d = load_agent_desk_state(root_desk)
+                if loaded_d.get("ok"):
+                    pl = loaded_d.get("payload") or {}
+                    desk_slides = len(pl.get("deck") or ())
+                    desk_note = _clean_ascii(pl.get("agent_note") or desk_note, 72)
+                    desk_sha = str(loaded_d.get("sha384") or "")[:16]
+        except Exception:
+            pass
+        vault_open, vault_total = 0, 0
+        try:
+            from .gem_agent_pt_protocol import load_gem_idea_vault
+
+            _, vmeta = load_gem_idea_vault(limit=5)
+            vault_open = int(vmeta.get("open_count", 0))
+            vault_total = int(vmeta.get("total_ideas", 0))
+        except Exception:
+            pass
+        summary = summarize_live_gem_events(panel_events, session_id=f"{session_id}:antigravity", bookmarked_seqs=bmarks)
+        n_ev = int(summary.get("n_events", len(panel_events)))
+        gate = str(summary.get("active_gate", "C0_READY"))
+        storyboard = [
+            {
+                "layout": "brief",
+                "kicker": f"ANTIGRAVITY PRESENTATION TEAM  |  AF_UNIX 0o600 RPC  |  {spec.dos_name}.PTP",
+                "title": f"ANTIGRAVITY AGENT DESK ({n_ev:,} TURNS / {vault_total} VAULT IDEAS)",
+                "subtitle": _clean_ascii(
+                    hud_line or f"Session {session_id} | Desk Slides={desk_slides} | Vault Open={vault_open}/{vault_total} | Gate={gate}",
+                    82,
+                ),
+                "bullets": [
+                    f"Owner-only AF_UNIX RPC: gem-agent-pt aes-vdi <goto|compose|annotate|window|export>",
+                    f"Live Agent Note: {desk_note}",
+                    f"Persisted Desk: ~/presentation-team/panels/antigravity/aes_vdi_state.json ({desk_sha or 'ready'})",
+                    f"Idea Vault: {vault_open} open / {vault_total} total | 9-Sister Council: Lead Gemma / Support Zoe / Verifier Mono",
+                    "Constitutional Floor: advisory_only=True | clinical_action_authorized=False",
+                ],
+                "bars": [
+                    {"label": "C99 AES", "value": 1.0, "color": "blue"},
+                    {"label": "VDI 3.1", "value": 1.0, "color": "cyan"},
+                    {"label": "RPC 0600", "value": 1.0, "color": "pink"},
+                    {"label": f"VAULT ({vault_total - vault_open}/{max(1, vault_total)})", "value": round(max(0.05, (vault_total - vault_open) / max(1, vault_total)), 2), "color": "green"},
+                ],
+                "footer": "Nuclide Research ||| Antigravity Presentation Team (C99 AES + VDI 3.1)",
+            },
+            {
+                "layout": "diagram",
+                "kicker": "HALBWACHS SYNCHRONOUS AGENT CONTROL  |  ANTIGRAVITY -> C99 AES+VDI",
+                "title": "ANTIGRAVITY AGENT-DRIVEN VDI+AES COMPOSITOR P'",
+                "subtitle": "Zero-TCP 0o600 AF_UNIX NDJSON verbs marshaled into C99 AES + VDI 3.1",
+                "invariant": "measurement != evidence != belief update != action",
+                "wrapper": {"label": "P' ANTIGRAVITY 0o600 RPC -> C99 AES+VDI", "x": 0.04, "y": 0.06, "w": 0.92, "h": 0.72},
+                "nodes": [
+                    {"id": "agy", "label": "ANTIGRAVITY CLI", "sublabel": "gem-agent-pt", "x": 0.18, "y": 0.44, "accent": "pink"},
+                    {"id": "rpc", "label": "AF_UNIX 0600", "sublabel": "Allowlisted Verbs", "x": 0.50, "y": 0.44, "accent": "blue"},
+                    {"id": "vdi", "label": "C99 AES + VDI", "sublabel": "ORECT + AGYPT.PTP", "x": 0.82, "y": 0.44, "accent": "cyan"},
+                ],
+                "edges": [
+                    {"src": "agy", "dst": "rpc", "label": "VERB? / SEAL!"},
+                    {"src": "rpc", "dst": "vdi", "label": "RENDER! / SHA384!"},
+                    {"src": "vdi", "dst": "agy", "label": "pre(state) SHA-384 receipt", "style": "feedback"},
+                ],
+            },
+        ]
     elif pid == "vdi":
         panel_events = _filter_events_for_panel(pid, events, bookmarked_seqs=bmarks)
         vdi_ctx = 0

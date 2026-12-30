@@ -481,6 +481,13 @@ class AgentGemPtShell:
         )
 
         # Far-Right GEM v2 Desk Menu (Balma Ch. 6 p. 347)
+        self.btn_aes_vdi = self._btn(
+            "VDI+AES Window",
+            tooltip="Open Antigravity's own C99 AES + VDI 3.1 Presentation Team window (AF_UNIX 0o600 RPC)",
+            cb=lambda *_: self._open_antigravity_aes_vdi_window(),
+        )
+        mbar.pack_end(self.btn_aes_vdi, False, False, 0)
+
         self.btn_desk_da = self._btn(
             "Desk: Agent DA",
             css="gem-pts-btn-pink",
@@ -1731,6 +1738,31 @@ class AgentGemPtShell:
         )
         self._trace_table_sig = None
         self.refresh_ui()
+
+    def _open_antigravity_aes_vdi_window(self) -> Any:
+        from .gem_aes_vdi_wm import open_aes_vdi_presentation_window
+        from .gem_panel_pt import extract_panel_pt_bundle
+
+        existing = getattr(self, "_agy_aes_vdi_win", None)
+        if existing is not None and existing.get_visible():
+            try:
+                existing.present()
+                return existing
+            except Exception:
+                pass
+        bundle = extract_panel_pt_bundle(
+            "antigravity",
+            events=list(self.kernel.events),
+            session_id=str(self.kernel.session_id or "antigravity"),
+        )
+        win = open_aes_vdi_presentation_window(
+            app_id="antigravity",
+            bundle=bundle,
+            start_rpc=True,
+            on_status=self._on_status,
+        )
+        self._agy_aes_vdi_win = win
+        return win
 
     def start_rpc_server(self, socket_path: Path | None = None) -> Path:
         if self._rpc_server is None:

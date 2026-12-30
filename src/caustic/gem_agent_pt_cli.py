@@ -217,6 +217,35 @@ def build_parser() -> argparse.ArgumentParser:
     s_exp.add_argument("--pt2-root", default="", help="Optional custom PT2 root directory")
 
     sub.add_parser("reset", help="Reset Agent GEM+PT Navigator to clean defaults")
+
+    s_av = sub.add_parser(
+        "aes-vdi",
+        help="Launch or live-control Antigravity's own C99 AES + VDI 3.1 Presentation Team Window over 0o600 AF_UNIX RPC",
+    )
+    s_av.add_argument(
+        "av_action",
+        choices=["launch", "ping", "state", "goto", "compose", "slide-add", "annotate", "undo", "clear-ann", "note", "window", "vdi", "export", "save", "load", "verify"],
+        help="Action on Antigravity's dedicated C99 AES + VDI 3.1 Presentation Team window",
+    )
+    s_av.add_argument("av_arg", nargs="?", default="", help="Slide/note/op/format argument")
+    s_av.add_argument("--title", default=None)
+    s_av.add_argument("--subtitle", default=None)
+    s_av.add_argument("--layout", choices=["brief", "diagram", "compare"], default=None)
+    s_av.add_argument("--bullets", default=None, help="Pipe-delimited bullets")
+    s_av.add_argument("--bars", default=None, help="Comma-delimited bars Label:0.9:blue")
+    s_av.add_argument("--kind", default="rfbox", help="Annotation kind: bar|rfbox|circle|pline|arrow|text")
+    s_av.add_argument("--x", type=float, default=0.15)
+    s_av.add_argument("--y", type=float, default=0.25)
+    s_av.add_argument("--w", type=float, default=0.28)
+    s_av.add_argument("--h", type=float, default=0.16)
+    s_av.add_argument("--color", default="pink")
+    s_av.add_argument("--label", default="AGY")
+    s_av.add_argument("--role", default="pt_stage", help="AES window role: pt_stage|vdi_insp|desk_acc|sorter")
+    s_av.add_argument("--driver", default=None, choices=["screen", "mono"])
+    s_av.add_argument("--theme", default=None, choices=["obsidian", "classic"])
+    s_av.add_argument("--out", default="", help="Output file or directory path")
+    s_av.add_argument("--session", default="antigravity", help="Optional session ID on launch")
+    s_av.add_argument("--spec-json", default="", help="Full JSON payload for compose/slide-add")
     return p
 
 
@@ -230,6 +259,69 @@ def main(argv: Sequence[str] | None = None) -> int:
 
         launch_agent_gem_pt_window(session_id=args.session, socket_path=spath, auto_load_desk=bool(args.restore))
         return 0
+
+    if args.cmd == "aes-vdi":
+        from .gem_aes_vdi_wm import (
+            GemAesVdiDesktop,
+            default_agy_aes_vdi_socket_path,
+            open_aes_vdi_presentation_window,
+            send_agy_aes_vdi_rpc,
+        )
+        from .gem_panel_pt import extract_panel_pt_bundle
+
+        av_sock = Path(args.socket) if args.socket else default_agy_aes_vdi_socket_path()
+        act = str(args.av_action)
+        if act == "launch":
+            b = extract_panel_pt_bundle("antigravity", events=[], session_id=args.session or "antigravity")
+            open_aes_vdi_presentation_window(
+                app_id="antigravity",
+                bundle=b,
+                start_rpc=True,
+                socket_path=av_sock,
+                standalone_main=True,
+            )
+            return 0
+        if act == "verify":
+            b = extract_panel_pt_bundle("antigravity", events=[], session_id=args.session or "antigravity")
+            desk = GemAesVdiDesktop(width=1200, height=740, app_id="antigravity", bundle=b)
+            r1 = desk.execute_agent_verb("note", {"text": "Antigravity C99 AES+VDI self-check OK"})
+            r2 = desk.execute_agent_verb("annotate", {"kind": "rfbox", "x": 0.14, "y": 0.24, "w": 0.30, "h": 0.18, "color": "pink", "label": "AGY VERIFIED"})
+            r3 = desk.execute_agent_verb("window", {"op": "cascade"})
+            res = {"ok": bool(r1.get("ok") and r2.get("ok") and r3.get("ok")), "state": r3.get("state")}
+            print(json.dumps(res, indent=2) if args.as_json else f"PASS Antigravity AES+VDI Window: slides={res['state']['slide_count']} sha384={res['state']['framebuffer_sha384'][:16]}")
+            return 0 if res["ok"] else 1
+
+        av_verb = act.replace("-", "_")
+        av_params: dict[str, Any] = {}
+        if av_verb == "clear_ann":
+            av_verb = "clear_annotations"
+        elif av_verb == "goto":
+            av_params = {"slide": args.av_arg or "next"}
+        elif av_verb == "note":
+            av_params = {"text": args.av_arg}
+        elif av_verb in ("compose", "slide_add"):
+            av_params = _load_spec_patch(args)
+        elif av_verb == "annotate":
+            av_params = {"kind": args.kind, "x": args.x, "y": args.y, "w": args.w, "h": args.h, "color": args.color, "label": args.label}
+        elif av_verb == "window":
+            av_params = {"op": args.av_arg or "cascade", "role": args.role}
+        elif av_verb == "vdi":
+            if args.driver:
+                av_params["driver"] = args.driver
+            if args.theme:
+                av_params["theme"] = args.theme
+            if args.av_arg in ("const", "about"):
+                av_params["alert"] = args.av_arg
+        elif av_verb == "export":
+            av_params = {"format": args.av_arg or "png"}
+            if args.out:
+                av_params["out_path"] = args.out
+        elif av_verb in ("save", "load") and args.out:
+            av_params = {"path": args.out}
+
+        resp = send_agy_aes_vdi_rpc(av_verb, av_params, socket_path=av_sock)
+        print(json.dumps(resp, indent=2) if args.as_json else (f"OK [{av_verb}] app=antigravity" if resp.get("ok") else f"ERROR: {resp.get('error')}"))
+        return 0 if resp.get("ok") else 1
 
     verb = ""
     params: dict[str, Any] = {}
