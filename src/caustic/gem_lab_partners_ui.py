@@ -1312,6 +1312,7 @@ class GemIsotopeFusionStudioView:
         btn_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         btn_row.pack_start(_action_btn("+ New Partner", "Open the 5-stage Isotope Fusion wizard for a new Lab Partner", self._on_new_partner_clicked, variant="primary"), False, False, 0)
         btn_row.pack_start(_action_btn("Pair Cross-Family Duo", "Auto-assign two different-lineage Lab Partners as GEM Target and Reference Peer (gamma_ID=0)", self._on_pair_cross_family_duo, variant="pink"), False, False, 0)
+        btn_row.pack_start(_action_btn("Self-Play", "Zero-label cross-family self-play harvest (gamma_ID=0) generating verified Gen N+1 JSONL exemplars", self._on_run_cross_family_selfplay), False, False, 0)
         btn_row.pack_start(_action_btn("Import Crew", "Read-only import of existing fused Isotope Fusion staff from disk", self._on_import_existing_crew), False, False, 0)
         banner.pack_start(btn_row, False, False, 0)
 
@@ -2463,6 +2464,50 @@ class GemIsotopeFusionStudioView:
             f"Paired Cross-Family Duo (gamma_ID=0): Target={pair['target']['name']} ({pair['target_lineage']}) "
             f"+ Reference Peer={pair['peer']['name']} ({pair['peer_lineage']})."
         )
+
+    def _on_run_cross_family_selfplay(self) -> None:
+        from .bandpass_selfplay import run_cross_family_selfplay_round
+
+        preferred = next(iter(self._bench_selected_ids), None)
+        pair = self.registry.suggest_cross_family_pair(preferred_target_id=preferred)
+        if not pair.get("ok"):
+            self._emit_status(str(pair.get("error") or "Need 2 distinct-lineage Lab Partners for gamma_ID=0 self-play."))
+            return
+        pa = pair["target"]["partner_id"]
+        pb = pair["peer"]["partner_id"]
+        self._txt_bench_out.get_buffer().set_text(
+            f"[SELF-PLAY] Starting gamma_ID=0 round: {pair['target']['name']} ({pair['target_lineage']}) "
+            f"<-> {pair['peer']['name']} ({pair['peer_lineage']})...\n"
+        )
+        self._emit_status(f"Running cross-family self-play ({pa} <-> {pb})...")
+
+        def on_prog(ev: dict[str, Any]) -> None:
+            msg = str(ev.get("message") or "")
+            if msg:
+                GLib.idle_add(self._append_bench_text, f"[{ev.get('stage', '')}] {msg}\n")
+
+        def work() -> None:
+            try:
+                res = run_cross_family_selfplay_round(
+                    pa,
+                    pb,
+                    registry=self.registry,
+                    on_progress=on_prog,
+                )
+                GLib.idle_add(
+                    self._append_bench_text,
+                    f"\n[DONE] Harvested {res['harvested_count']}/{res['n_prompts']} verified exemplars "
+                    f"(repaired={res['cross_family_repaired_wins']}) -> {res['dataset_jsonl']}\n"
+                    f"Receipt SHA-384: {res['receipt_sha384'][:24]}...\n",
+                )
+                GLib.idle_add(
+                    self._emit_status,
+                    f"Self-play harvested {res['harvested_count']}/{res['n_prompts']} exemplars -> {Path(res['dataset_jsonl']).name}",
+                )
+            except Exception as exc:
+                GLib.idle_add(self._append_bench_text, f"\n[ERROR] {exc}\n")
+
+        threading.Thread(target=work, daemon=True).start()
 
     def _on_evolve_partner(self, partner: Mapping[str, Any]) -> None:
         aid = str(partner.get("archetype_id") or "custom_blank")

@@ -4505,12 +4505,14 @@ def build_parser() -> argparse.ArgumentParser:
         "partner_action",
         nargs="?",
         default="list",
-        choices=["list", "import", "diversity", "pair", "archetypes", "promote", "ask", "publish"],
-        help="Action: list, import, diversity, pair, archetypes, promote, ask, or publish.",
+        choices=["list", "import", "diversity", "pair", "archetypes", "promote", "ask", "publish", "self-play"],
+        help="Action: list, import, diversity, pair, archetypes, promote, ask, publish, or self-play.",
     )
     lp_p.add_argument("target", nargs="?", default="", help="Partner ID (for promote/publish) or prompt (for ask).")
     lp_p.add_argument("--target", dest="pair_target", default="", help="Optional preferred target partner ID for `pair`.")
-    lp_p.add_argument("--ids", default="", help="Comma-separated partner IDs for `ask`.")
+    lp_p.add_argument("--ids", default="", help="Comma-separated partner IDs for `ask` or `self-play` (2 distinct lineages).")
+    lp_p.add_argument("--out", default="", help="Optional output JSONL path for `self-play` harvested exemplars.")
+    lp_p.add_argument("--max-prompts", type=int, default=4, help="Maximum seed prompts for `self-play`.")
     lp_p.add_argument("--reason", default="", help="Audit reason for manual `promote` override.")
     lp_p.add_argument("--repo", default="", help="Target Hugging Face repo ID (<owner>/<name>) for `publish`.")
     lp_p.add_argument("--confirm", action="store_true", help="Actually upload to Hugging Face (default is safe dry-run preview).")
@@ -4549,6 +4551,26 @@ def build_parser() -> argparse.ArgumentParser:
     fs_p.add_argument("--skip-register", action="store_true", help="Skip Ollama model creation.")
     fs_p.add_argument("--registry", default="", help="Optional custom Lab Partners registry.json path.")
     fs_p.add_argument("--json", action="store_true")
+
+    bp_p = sub.add_parser(
+        "bandpass",
+        help="Creativity Bandpass Sampler (Vault #9): Capped-Tsallis K_band [tau_min, tau_max] vs top-p / min-p.",
+    )
+    bp_p.add_argument(
+        "bandpass_action",
+        nargs="?",
+        default="bench",
+        choices=["bench", "sample"],
+        help="Action: bench (paired K_band vs top-p/min-p shootout) or sample (solve Capped-Tsallis on logits).",
+    )
+    bp_p.add_argument("--logits", default="", help="Comma-separated logits for `sample`, e.g. 5.0,2.8,2.6,2.4,0.2,-1.0")
+    bp_p.add_argument("--tau-min", type=float, default=0.04, help="Craft noise floor tau_min.")
+    bp_p.add_argument("--tau-max", type=float, default=0.25, help="Cliche cap tau_max.")
+    bp_p.add_argument("--alpha", type=float, default=1.75, help="Tsallis exponent alpha > 1.")
+    bp_p.add_argument("--lam", type=float, default=0.35, help="Bandpass regularization weight lambda >= 0.")
+    bp_p.add_argument("--top-p", type=float, default=0.90, help="Baseline top-p threshold for `bench`.")
+    bp_p.add_argument("--min-p", type=float, default=0.05, help="Baseline min-p threshold for `bench`.")
+    bp_p.add_argument("--json", action="store_true")
 
     lr_p = sub.add_parser(
         "lora",
@@ -7142,6 +7164,58 @@ def cmd_storage(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_bandpass(args: argparse.Namespace) -> int:
+    from .bandpass_selfplay import (
+        compare_bandpass_vs_top_p_min_p,
+        solve_capped_tsallis_bandpass,
+    )
+
+    act = str(getattr(args, "bandpass_action", "bench") or "bench")
+    if act == "sample":
+        raw = str(getattr(args, "logits", "") or "").strip()
+        if not raw:
+            print("error: pass --logits v1,v2,... for `bandpass sample`", file=sys.stderr)
+            return 2
+        logits = [float(x.strip()) for x in raw.split(",") if x.strip()]
+        res = solve_capped_tsallis_bandpass(
+            logits,
+            alpha=float(args.alpha),
+            lam=float(args.lam),
+            tau_min=float(args.tau_min),
+            tau_max=float(args.tau_max),
+        )
+        if args.json:
+            print(json.dumps(res, indent=2, ensure_ascii=True))
+        else:
+            print(
+                f"[bandpass sample] action={res['abstain_gate']['action']} K_band={res['k_band']:.4f} "
+                f"tail_leak={res['tail_leak']:.6f} max_p={res['max_prob']:.4f} support={res['support_size']} "
+                f"Phi4={res['phi4']:.4f}"
+            )
+        return 0
+
+    rep = compare_bandpass_vs_top_p_min_p(
+        tau_min=float(args.tau_min),
+        tau_max=float(args.tau_max),
+        alpha=float(args.alpha),
+        lam=float(args.lam),
+        top_p=float(args.top_p),
+        min_p=float(args.min_p),
+    )
+    if args.json:
+        print(json.dumps(rep, indent=2, ensure_ascii=True))
+    else:
+        sm = rep["summary"]
+        print(
+            f"[bandpass bench] regimes={sm['n_regimes']} sampled={sm['n_sampled_regimes']} "
+            f"abstain={sm['n_abstain_regimes']} SHA-384={rep['receipt_sha384'][:16]}"
+        )
+        print(f"  Mean K_band    : top-p={sm['mean_k_band']['top_p']:.4f} | min-p={sm['mean_k_band']['min_p']:.4f} | K_band={sm['mean_k_band']['k_band_capped_tsallis']:.4f}")
+        print(f"  Mean Tail Leak : top-p={sm['mean_tail_leak']['top_p']:.4f} | min-p={sm['mean_tail_leak']['min_p']:.4f} | K_band={sm['mean_tail_leak']['k_band_capped_tsallis']:.6f}")
+        print(f"  Max Cliche p1  : top-p={sm['max_cliche_prob']['top_p']:.4f} | min-p={sm['max_cliche_prob']['min_p']:.4f} | K_band={sm['max_cliche_prob']['k_band_capped_tsallis']:.4f}")
+    return 0
+
+
 def cmd_partners(args: argparse.Namespace) -> int:
     from .isotope_fusion_studio import (
         LAB_PARTNER_ARCHETYPES,
@@ -7223,6 +7297,39 @@ def cmd_partners(args: argparse.Namespace) -> int:
         else:
             print(f"[partners publish] BLOCKED/ERROR: {res.get('error')}", file=sys.stderr)
         return 0 if res.get("ok") else 2
+    if act == "self-play":
+        from .bandpass_selfplay import DEFAULT_SELFPLAY_SEEDS, run_cross_family_selfplay_round
+
+        ids = [x.strip() for x in str(args.ids or "").split(",") if x.strip()]
+        if len(ids) < 2:
+            pair = reg.suggest_cross_family_pair()
+            if not pair.get("ok"):
+                print(f"error: {pair.get('error')}", file=sys.stderr)
+                return 2
+            ids = [pair["target"]["partner_id"], pair["peer"]["partner_id"]]
+        max_p = max(1, int(getattr(args, "max_prompts", 4) or 4))
+        out_p = str(getattr(args, "out", "") or "").strip() or None
+        try:
+            res = run_cross_family_selfplay_round(
+                ids[0],
+                ids[1],
+                registry=reg,
+                prompts=DEFAULT_SELFPLAY_SEEDS[:max_p],
+                out_jsonl=out_p,
+            )
+        except Exception as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
+        if args.json:
+            print(json.dumps(res, indent=2, ensure_ascii=True))
+        else:
+            print(
+                f"[partners self-play] {res['partner_a']['name']} ({res['partner_a']['lineage']}) <-> "
+                f"{res['partner_b']['name']} ({res['partner_b']['lineage']}) | "
+                f"harvested={res['harvested_count']}/{res['n_prompts']} (repaired={res['cross_family_repaired_wins']}) "
+                f"-> {res['dataset_jsonl']}"
+            )
+        return 0
     if act == "ask":
         prompt = str(args.target or "").strip()
         ids = [x.strip() for x in str(args.ids or "").split(",") if x.strip()]
@@ -7991,6 +8098,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "bug-radar": cmd_bug_radar,
         "storage": cmd_storage,
         "partners": cmd_partners,
+        "bandpass": cmd_bandpass,
         "fuse": cmd_fuse,
         "lora": cmd_lora,
         "mcp": cmd_mcp,

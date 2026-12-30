@@ -395,6 +395,46 @@ class CausticGatewayServer:
                     self._send_json(404, {"error": "not found"})
 
             def do_POST(self) -> None:
+                if self.path == "/v1/bandpass/sample":
+                    try:
+                        n = int(self.headers.get("Content-Length") or 0)
+                        req = json.loads(self.rfile.read(n).decode("utf-8") or "{}")
+                    except ValueError:
+                        self._send_json(400, {"error": "invalid json"})
+                        return
+                    from .bandpass_selfplay import bandpass_sample_token, solve_capped_tsallis_bandpass
+
+                    alpha = float(req.get("alpha", 1.75))
+                    lam = float(req.get("lam", 0.35))
+                    tau_min = float(req.get("tau_min", 0.04))
+                    tau_max = float(req.get("tau_max", 0.25))
+                    seed = req.get("rng_seed")
+                    try:
+                        if isinstance(req.get("token_logprobs"), dict) and req["token_logprobs"]:
+                            res = bandpass_sample_token(
+                                req["token_logprobs"],
+                                alpha=alpha,
+                                lam=lam,
+                                tau_min=tau_min,
+                                tau_max=tau_max,
+                                rng_seed=int(seed) if seed is not None else None,
+                            )
+                        elif isinstance(req.get("logits"), list) and req["logits"]:
+                            res = solve_capped_tsallis_bandpass(
+                                req["logits"],
+                                alpha=alpha,
+                                lam=lam,
+                                tau_min=tau_min,
+                                tau_max=tau_max,
+                            )
+                        else:
+                            self._send_json(400, {"error": "provide non-empty 'token_logprobs' object or 'logits' list"})
+                            return
+                    except ValueError as exc:
+                        self._send_json(400, {"error": str(exc)})
+                        return
+                    self._send_json(200, res)
+                    return
                 if self.path != "/v1/chat/completions":
                     self._send_json(404, {"error": "not found"})
                     return
