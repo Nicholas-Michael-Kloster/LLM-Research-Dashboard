@@ -658,7 +658,12 @@ class GemInsidePresentationTeamShell:
 
     def select_slide(self, slide_id: str) -> None:
         self._active_slide = slide_id
-        self.slide_stack.set_visible_child_name(slide_id)
+        target_child = self.slide_stack.get_child_by_name(slide_id)
+        if target_child is not None:
+            target_child.show_all()
+            self.slide_stack.set_visible_child(target_child)
+        else:
+            self.slide_stack.set_visible_child_name(slide_id)
         for sid, btn in self._slide_buttons.items():
             sc = btn.get_style_context()
             sc.add_class("gem-ipt-slide-btn-active") if sid == slide_id else sc.remove_class("gem-ipt-slide-btn-active")

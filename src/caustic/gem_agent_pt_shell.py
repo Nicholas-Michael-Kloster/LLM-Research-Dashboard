@@ -153,7 +153,7 @@ AGENT_GEM_PT_CSS: str = """
     padding: 8px;
 }
 .gem-agpt-slide-btn {
-    padding: 7px 10px;
+    padding: 5px 10px;
     border-radius: 7px;
     border: 1px solid #262936;
     background-color: #161822;
@@ -506,7 +506,7 @@ class AgentGemPtShell:
         strip_scroll = Gtk.ScrolledWindow()
         strip_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         strip_scroll.set_size_request(248, -1)
-        strip = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        strip = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         strip.get_style_context().add_class("gem-agpt-rail")
 
         shdr = Gtk.Label(label="AGENT VISUALS (01-10)", xalign=0)
@@ -1497,8 +1497,13 @@ class AgentGemPtShell:
                 ann_n = len(k.annotations.get(sid, []))
                 self._slide_sub_labels[sid].set_text(f"[{ann_n} ann] {stip}" if ann_n else stip)
 
-            # Active stage slide
-            self.slide_stack.set_visible_child_name(k.active_slide)
+            # Active stage slide (ensure child is realized/visible even if switched prior to window show_all)
+            target_child = self.slide_stack.get_child_by_name(k.active_slide)
+            if target_child is not None:
+                target_child.show_all()
+                self.slide_stack.set_visible_child(target_child)
+            else:
+                self.slide_stack.set_visible_child_name(k.active_slide)
             if k.active_slide == "rome_os" and hasattr(self, "rome_os_view"):
                 rkey = (k.rome_workspace, k.rome_view_mode, k.session_id)
                 if self._rome_synced_key != rkey:
