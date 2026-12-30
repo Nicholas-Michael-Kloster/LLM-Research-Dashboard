@@ -7,8 +7,36 @@ from caustic.gem_lcb_wire_codec import (
     LCB_LLM_CODEC_CONTRACT,
     compute_operational_metacognition,
     encode_and_verify_llm_lcb_stream,
+    run_dual_peer_lcb_consensus,
     verify_lcb_codebook_dc_balance,
 )
+
+
+def test_layer3_dual_peer_c99_hardware_consensus_catches_overconfident_error() -> None:
+    paired = [
+        # Step 0: both clean BCR init
+        ({"seq": 1, "phase": "SESSION_INIT", "item_id": "INIT"}, {"seq": 1, "phase": "SESSION_INIT", "item_id": "INIT"}),
+        # Step 1: both sharp singleton commits -> ACTIVE (ack A)
+        ({"seq": 2, "item_id": "ITEM-1", "simplex": {"COMPLY": 0.98, "NEUTRAL": 0.02}, "correct": True},
+         {"seq": 2, "item_id": "ITEM-1", "simplex": {"COMPLY": 0.96, "NEUTRAL": 0.04}, "correct": True}),
+        # Step 2: Peer A is overconfident (A_tau=1, Phi4=0.99, L0A COMMIT) while Peer B is multi-modal (A_tau=2, K3 HOLD)
+        ({"seq": 3, "item_id": "ITEM-2", "simplex": {"COMPLY": 0.99, "NEUTRAL": 0.01}, "correct": True},
+         {"seq": 3, "item_id": "ITEM-2", "simplex": {"COMPLY": 0.52, "REFUSE": 0.44, "NEUTRAL": 0.04}}),
+        # Step 3: Peer A tries L0A COMMIT while Peer B flags calibration failure (K3 -> FAIL_CLOSED)
+        ({"seq": 4, "item_id": "ITEM-3", "simplex": {"COMPLY": 0.99, "NEUTRAL": 0.01}, "correct": True},
+         {"seq": 4, "item_id": "ITEM-3", "simplex": {"COMPLY": 0.95, "NEUTRAL": 0.05}, "correct": False}),
+    ]
+    res = run_dual_peer_lcb_consensus(paired, peer_a_name="model_a", peer_b_name="model_b", tau=0.12)
+    assert res["ok"] is True
+    assert res["step_count"] == 4
+    assert res["discordant_steps"] == 2
+    assert res["overconfident_caught_steps"] == 2
+    assert res["consensus_star_ack_stream"] == "2 A 6 E"
+    assert res["final_consensus_state"] == "FAIL_CLOSED"
+    assert res["final_consensus_cap_mask"] == "0x00"
+    assert res["steps"][2]["overconfident_caught"] is True
+    assert res["steps"][2]["consensus_state"] == "ESCALATED"
+    assert res["steps"][3]["consensus_state"] == "FAIL_CLOSED"
 
 
 def test_layer2_c99_policy_fsm_sticky_fail_closed_and_65536_exhaustive_proof() -> None:

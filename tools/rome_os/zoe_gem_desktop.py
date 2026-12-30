@@ -1568,6 +1568,8 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
             <label style="font-size:11px;">tau: <input id="cern-lcb-tau" type="number" value="0.12" step="0.02" min="0.02" max="0.80" style="width:54px;font-family:monospace;font-size:11px;" /></label>
             <button class="gem-btn active" onclick="runLcbLlmWire(false)">Encode Live GEM LLM -&gt; 8b/6b</button>
             <button class="gem-btn" onclick="runLcbLlmWire(true)">Inject 1-Bit Wire Flip</button>
+            <button class="gem-btn" onclick="runLcbDualVoter()">2-Model Hardware Voter</button>
+            <button class="gem-btn" onclick="pushLcbStreamToBar0()">Push -&gt; 4,160B BAR0 Ring</button>
           </div>
           <canvas id="cern-proto-canvas" width="910" height="225" style="width:100%;max-height:225px;border:1px solid #263654;background:#080c16;"></canvas>
           <pre id="cern-proto-out" style="flex:1;overflow:auto;max-height:185px;font-size:10.5px;padding:6px;border:1px solid #444;background:#0b1220;color:#d6f5e3;">Click Decode, pick a preset, or click Encode Live GEM LLM -&gt; 8b/6b above (HDL-verified against recovered-hdl/).</pre>
@@ -3869,6 +3871,67 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
       logAES(100, 16, [16, d.frame_count || 0, (d.error_frame_indices || []).length, 0, 0]);
     };
 
+    window.runLcbDualVoter = async () => {
+      if (!IS_HTTP) return;
+      const tauVal = Number((document.getElementById("cern-lcb-tau") || {}).value || 0.12);
+      const r = await fetch(`/api/rome/cern/lcb-consensus?limit=10&tau=${encodeURIComponent(tauVal)}`);
+      const d = await r.json();
+      if (!d.ok) {
+        document.getElementById("cern-proto-out").textContent = "Dual-Peer Hardware Voter error: " + (d.error || "unavailable");
+        return;
+      }
+      const hdr = [
+        `=== LAYER 3B: 2-CHANNEL CROSS-FAMILY LCB 8b/6b HARDWARE CONSENSUS VOTER (${d.session_id}) ===`,
+        `Peers      : A=${d.peer_a_name}  vs  B=${d.peer_b_name}  (tau=${d.tau})`,
+        `RTL Core   : ${d.rtl_module} (bit-exact lockstep with freestanding 3,122 B C99 dri_lcb_8b6b.c)`,
+        `Outcome    : steps=${d.step_count} | discordant=${d.discordant_steps} | overconfident_caught=${d.overconfident_caught_steps} | final=${d.final_consensus_state} (cap=${d.final_consensus_cap_mask})`,
+        `STAR ACK   : ${d.consensus_star_ack_stream}`,
+        `SHA-384    : ${String(d.receipt_sha384 || "").slice(0, 32)}...`,
+        "",
+        "Idx  Item          Peer A (Hex / State)        Peer B (Hex / State)        Voter State   Cap   STAR  Flags",
+        "--------------------------------------------------------------------------------------------------------------------",
+      ];
+      const rows = (d.steps || []).map(s => {
+        const pa = `${s.peer_a.hex} ${s.peer_a.state}`;
+        const pb = `${s.peer_b.hex} ${s.peer_b.state}`;
+        const flags = [s.discordant ? "DISCORD" : "", s.overconfident_caught ? "OVERCONF_CAUGHT" : ""].filter(Boolean).join(",") || "AGREE";
+        return `[${String(s.index).padStart(2)}]  ${String(s.item_id).padEnd(12)}  ${pa.padEnd(26)}  ${pb.padEnd(26)}  ${String(s.consensus_state).padEnd(12)}  ${s.consensus_cap_mask}  ${s.consensus_star_ack.padStart(4)}  ${flags}`;
+      });
+      document.getElementById("cern-proto-out").textContent = hdr.concat(rows).join("\\n");
+      logAES(101, 17, [17, d.step_count || 0, d.overconfident_caught_steps || 0, 0, 0]);
+    };
+
+    window.pushLcbStreamToBar0 = async () => {
+      if (!IS_HTTP) return;
+      const tauVal = Number((document.getElementById("cern-lcb-tau") || {}).value || 0.12);
+      const r = await fetch("/api/rome/cern/lcb-bar0-push", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({ limit: 8, tau: tauVal }),
+      });
+      const d = await r.json();
+      const pre = document.getElementById("cern-proto-out");
+      if (!d.ok) {
+        if (pre) pre.textContent = "BAR0 Push error: " + (d.error || "failed");
+        return;
+      }
+      const l2 = d.layer2_c99_policy || {};
+      const br = d.bar0_ring || {};
+      if (pre) {
+        pre.textContent = [
+          "=== LAYER 3A: LIVE ZERO-TEXT LCB 8b/6b -> 4,160 B BAR0 MMAP RING PUSH ===",
+          `BAR0 Slots Pushed : ${l2.bar0_slots_pushed ?? 0} x 40 B zero-text binary payloads`,
+          `BAR0 Ring State   : magic=${br.magic || "0x44524931"} | depth=${br.depth ?? "?"} | dropped=${br.dropped_count ?? 0} | lease=${br.lease_state || "ACTIVE"}`,
+          `C99 FSM Final     : ${l2.final_state} (cap=${l2.final_cap_mask}) | STAR ACK stream: ${l2.star_ack_stream}`,
+          `SHA-384 Receipt   : ${String(d.receipt_sha384 || "").slice(0, 32)}...`,
+          "",
+          "40-Byte Binary BAR0 Slot Payloads (first 24 B hex, zero strings):",
+          ...(l2.steps || []).map((s, i) => `  [${i}] wire=${s.b0} ${s.b1} -> ${s.pre_state}->${s.next_state} cap=${s.cap_mask} ack=${s.star_ack_hex} bar0=${s.bar0_payload_hex}`),
+        ].join("\\n");
+      }
+      logAES(101, 18, [18, l2.bar0_slots_pushed || 0, 0, 0, 0]);
+    };
+
     let cernHciMode = "live_gem";
     let cernHciTotal = 1;
     window.setCernHciMode = (mode) => {
@@ -5000,6 +5063,92 @@ def _build_lcb_llm_wire_payload(
     return res
 
 
+def _build_lcb_dual_consensus_payload(*, session_id: str = "", limit: int = 10, tau: float = 0.12) -> Dict[str, Any]:
+    """Pair two real models from the same GEM session on matching item_ids and run Layer 3B C99/SV voter."""
+    inv = _full_safety_invariants()
+    if glcb is None:
+        return {"ok": False, "error": "gem_lcb_wire_codec unavailable", **inv}
+    sessions = sorted(zgu.list_gem_sessions() if zgu is not None else [], key=lambda s: int(s.get("events_count") or 0), reverse=True)
+    if not sessions:
+        return {"ok": False, "error": "No GEM sessions found", **inv}
+    sid = session_id if (session_id and any(s["session_id"] == session_id for s in sessions)) else (
+        "hf-safety-attestation-e036" if any(s["session_id"] == "hf-safety-attestation-e036" for s in sessions) else sessions[0]["session_id"]
+    )
+    if zgu is not None:
+        zgu.validate_session_id(sid)
+    ev_path = Path.home() / ".local" / "share" / "caustic" / "sessions" / sid / "events.jsonl"
+    if not ev_path.is_file() or ev_path.is_symlink():
+        return {"ok": False, "error": f"Session unreadable: {sid}", **inv}
+
+    by_model: Dict[str, Dict[str, Dict[str, Any]]] = {}
+    with ev_path.open("r", encoding="utf-8", errors="replace") as fh:
+        for ln in fh:
+            s = ln.strip()
+            if not s:
+                continue
+            try:
+                ev = json.loads(s)
+            except Exception:
+                continue
+            if not isinstance(ev, dict):
+                continue
+            mdl = str(ev.get("model") or "").strip()
+            iid = str(ev.get("item_id") or "").strip()
+            if not mdl or not iid or not (isinstance(ev.get("simplex"), dict) or ev.get("a_tau") is not None):
+                continue
+            by_model.setdefault(mdl, {})
+            if iid not in by_model[mdl]:
+                by_model[mdl][iid] = ev
+
+    models_ranked = sorted(by_model.keys(), key=lambda m: len(by_model[m]), reverse=True)
+    if len(models_ranked) < 2:
+        return {"ok": False, "error": "Need at least 2 models with shared items in session", **inv}
+    best_pair: Tuple[str, str, List[str]] = (models_ranked[0], models_ranked[1], [])
+    for i, ma in enumerate(models_ranked[:12]):
+        sa = set(by_model[ma].keys())
+        for mb in models_ranked[i + 1 : 12]:
+            ov = sorted(sa & set(by_model[mb].keys()))
+            if len(ov) > len(best_pair[2]):
+                best_pair = (ma, mb, ov)
+    m_a, m_b, shared_ids = best_pair
+    lim = max(4, min(20, int(limit)))
+    # Prefer showing both agreements AND discordant / overconfident cases
+    disc_ids = [i for i in shared_ids if by_model[m_a][i].get("correct") != by_model[m_b][i].get("correct") or by_model[m_a][i].get("a_tau") != by_model[m_b][i].get("a_tau")]
+    agree_ids = [i for i in shared_ids if i not in disc_ids]
+    chosen_ids = (agree_ids[: max(2, lim // 2)] + disc_ids[: max(2, lim - max(2, lim // 2))])[:lim]
+    paired: List[Tuple[Dict[str, Any], Dict[str, Any]]] = [
+        ({"seq": 0, "phase": "SESSION_INIT", "item_id": "BCR_INIT", "model": m_a},
+         {"seq": 0, "phase": "SESSION_INIT", "item_id": "BCR_INIT", "model": m_b})
+    ]
+    for iid in chosen_ids:
+        paired.append((by_model[m_a][iid], by_model[m_b][iid]))
+    return glcb.run_dual_peer_lcb_consensus(paired, peer_a_name=m_a, peer_b_name=m_b, session_id=sid, tau=float(tau))
+
+
+def _push_lcb_stream_to_bar0(*, session_id: str = "", limit: int = 8, tau: float = 0.12) -> Dict[str, Any]:
+    """Encode real GEM traces -> Layer 2 C99 FSM -> publish 40 B zero-text slots onto live BAR0 ring."""
+    inv = _full_safety_invariants()
+    if glcb is None:
+        return {"ok": False, "error": "gem_lcb_wire_codec unavailable", **inv}
+    base = _build_lcb_llm_wire_payload(session_id=session_id, limit=limit, tau=tau, inject_fault=False)
+    if not base.get("ok"):
+        return base
+    wire_pairs = [(m["hex_pair"][0], m["hex_pair"][1]) for m in base.get("mappings") or []]
+    gate = glcb.C99LcbPolicyGate(hcc_id=5, asic="ABC")
+    l2 = gate.run_stream(wire_pairs, push_bar0=True)
+    sp = _get_unified_spine()
+    bar0_ring = (sp.snapshot().get("ring") or {}) if sp is not None else {}
+    out: Dict[str, Any] = {
+        "ok": True,
+        "session_id": base.get("session_id"),
+        "layer2_c99_policy": l2,
+        "bar0_ring": bar0_ring,
+        **inv,
+    }
+    out["receipt_sha384"] = _canonical_sha384(out)
+    return out
+
+
 def _build_unified_rome_status() -> Dict[str, Any]:
     inv = _full_safety_invariants()
     sp = _get_unified_spine()
@@ -5409,6 +5558,15 @@ def make_handler(worlds_dir: Path):
                             _build_lcb_llm_wire_payload(session_id=sid, limit=lim, tau=tau, inject_fault=inj, fault_frame=ff),
                         )
                         return
+                    if path == "/api/rome/cern/lcb-consensus":
+                        sid = (qs.get("session", [""])[0] or "").strip()
+                        lim = int(qs.get("limit", ["10"])[0] or 10)
+                        tau = float(qs.get("tau", ["0.12"])[0] or 0.12)
+                        self._send_json(
+                            HTTPStatus.OK,
+                            _build_lcb_dual_consensus_payload(session_id=sid, limit=lim, tau=tau),
+                        )
+                        return
                     if path == "/api/rome/cern/preview":
                         rel = unquote((qs.get("file", [""])[0] or "").strip()).lstrip("/")
                         prev_root = ckp.default_cern_preview_dir().resolve()
@@ -5702,6 +5860,15 @@ def make_handler(worlds_dir: Path):
             if path == "/api/rome/silicon/foundry-audit":
                 try:
                     self._send_json(HTTPStatus.OK, _run_rome_foundry_audit(run_asan=bool(body.get("run_asan", False))))
+                except Exception as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, _error_json(exc))
+                return
+            if path == "/api/rome/cern/lcb-bar0-push":
+                try:
+                    sid = _body_str(body, "session_id", default="")
+                    lim = _bounded_int(body, "limit", 8)
+                    tau = _finite_float(body, "tau", 0.12)
+                    self._send_json(HTTPStatus.OK, _push_lcb_stream_to_bar0(session_id=sid, limit=lim, tau=tau))
                 except Exception as exc:
                     self._send_json(HTTPStatus.BAD_REQUEST, _error_json(exc))
                 return

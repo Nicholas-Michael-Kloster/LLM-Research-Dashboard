@@ -107,11 +107,27 @@ typedef struct {
     uint8_t  bar0_payload[40];
 } dri_lcb_step_out_t;
 
+typedef struct {
+    dri_lcb_step_out_t peer_a;
+    dri_lcb_step_out_t peer_b;
+    uint8_t  consensus_state;    /* 0=ACTIVE, 1=ESCALATED, 2=FAIL_CLOSED */
+    uint8_t  consensus_cap_mask; /* 0x03, 0x01, or 0x00 */
+    uint8_t  consensus_star_ack; /* 4-bit STAR feedback */
+    uint8_t  discordant;         /* 1 if Peer A and Peer B disagreed on state/kind */
+    uint8_t  overconfident_caught; /* 1 if one peer tried L0A COMMIT while peer held/vetoed */
+    uint8_t  constitutional_mask;
+    uint16_t reserved0;
+} dri_lcb_consensus_out_t;
+
 uint8_t  dri_lcb_lookup_symbol(uint8_t raw_byte);
 uint8_t  dri_lcb_popcount8(uint8_t raw_byte);
 void     dri_lcb_decode_frame(uint8_t b0, uint8_t b1, uint8_t hcc_id, uint8_t asic_is_hcc, dri_lcb_frame_t *out);
 void     dri_lcb_fsm_init(dri_lcb_fsm_t *ctx, uint8_t hcc_id, uint8_t asic_is_hcc);
 void     dri_lcb_fsm_step(dri_lcb_fsm_t *ctx, uint8_t b0, uint8_t b1, dri_lcb_step_out_t *out);
+void     dri_lcb_consensus_step(
+             dri_lcb_fsm_t *ctx_a, uint8_t a0, uint8_t a1,
+             dri_lcb_fsm_t *ctx_b, uint8_t b0, uint8_t b1,
+             dri_lcb_consensus_out_t *out);
 uint32_t dri_lcb_exhaustive_65536_digest(uint8_t hcc_id, uint8_t asic_is_hcc, uint32_t *valid_out, uint32_t *err_out);
 
 #ifdef __cplusplus

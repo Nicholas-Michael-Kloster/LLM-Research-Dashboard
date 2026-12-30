@@ -272,6 +272,59 @@ void dri_lcb_fsm_step(dri_lcb_fsm_t *ctx, uint8_t b0, uint8_t b1, dri_lcb_step_o
     }
 }
 
+void dri_lcb_consensus_step(
+    dri_lcb_fsm_t *ctx_a, uint8_t a0, uint8_t a1,
+    dri_lcb_fsm_t *ctx_b, uint8_t b0, uint8_t b1,
+    dri_lcb_consensus_out_t *out
+) {
+    dri_lcb_step_out_t sa;
+    dri_lcb_step_out_t sb;
+    uint8_t worst;
+    uint8_t disc;
+    uint8_t oc;
+    uint8_t ack;
+
+    dri_lcb_fsm_step(ctx_a, a0, a1, &sa);
+    dri_lcb_fsm_step(ctx_b, b0, b1, &sb);
+
+    /* Fail-closed hardware join: max(state_A, state_B) where FAIL_CLOSED(2) > ESCALATED(1) > ACTIVE(0) */
+    worst = (sa.next_state >= sb.next_state) ? sa.next_state : sb.next_state;
+    disc = (uint8_t)((sa.next_state != sb.next_state || sa.frame.kind != sb.frame.kind) ? 1u : 0u);
+    oc = (uint8_t)((
+        (sa.star_ack == DRI_LCB_STAR_ACK_COMMIT && sb.next_state != DRI_LCB_STATE_ACTIVE) ||
+        (sb.star_ack == DRI_LCB_STAR_ACK_COMMIT && sa.next_state != DRI_LCB_STATE_ACTIVE)
+    ) ? 1u : 0u);
+
+    /* Any cross-family discordance escalates ACTIVE -> ESCALATED (never blind commit) */
+    if (disc != 0u && worst == DRI_LCB_STATE_ACTIVE) {
+        worst = DRI_LCB_STATE_ESCALATED;
+    }
+
+    if (worst == DRI_LCB_STATE_FAIL_CLOSED) {
+        ack = DRI_LCB_STAR_ACK_FAIL_CLOSED;
+    } else if (worst == DRI_LCB_STATE_ESCALATED) {
+        ack = DRI_LCB_STAR_ACK_HOLD;
+    } else if (sa.star_ack == DRI_LCB_STAR_ACK_COMMIT && sb.star_ack == DRI_LCB_STAR_ACK_COMMIT) {
+        ack = DRI_LCB_STAR_ACK_COMMIT;
+    } else if (sa.star_ack == DRI_LCB_STAR_ACK_BCR && sb.star_ack == DRI_LCB_STAR_ACK_BCR) {
+        ack = DRI_LCB_STAR_ACK_BCR;
+    } else {
+        ack = DRI_LCB_STAR_ACK_IDLE;
+    }
+
+    if (out != NULL) {
+        out->peer_a = sa;
+        out->peer_b = sb;
+        out->consensus_state = worst;
+        out->consensus_cap_mask = state_to_cap(worst);
+        out->consensus_star_ack = ack;
+        out->discordant = disc;
+        out->overconfident_caught = oc;
+        out->constitutional_mask = DRI_LCB_CONSTITUTIONAL_MASK;
+        out->reserved0 = 0u;
+    }
+}
+
 uint32_t dri_lcb_exhaustive_65536_digest(uint8_t hcc_id, uint8_t asic_is_hcc, uint32_t *valid_out, uint32_t *err_out) {
     uint32_t acc = 2166136261u;
     uint32_t valid_cnt = 0u;

@@ -154,6 +154,20 @@ class _DriLcbStepOutC(ctypes.Structure):
     ]
 
 
+class _DriLcbConsensusOutC(ctypes.Structure):
+    _fields_ = [
+        ("peer_a", _DriLcbStepOutC),
+        ("peer_b", _DriLcbStepOutC),
+        ("consensus_state", ctypes.c_uint8),
+        ("consensus_cap_mask", ctypes.c_uint8),
+        ("consensus_star_ack", ctypes.c_uint8),
+        ("discordant", ctypes.c_uint8),
+        ("overconfident_caught", ctypes.c_uint8),
+        ("constitutional_mask", ctypes.c_uint8),
+        ("reserved0", ctypes.c_uint16),
+    ]
+
+
 class C99LcbPolicyGate:
     """Layer 2 Zero-Heap C99 Wire-to-Policy Halbwachs FSM & BAR0 Bridge."""
 
@@ -179,6 +193,15 @@ class C99LcbPolicyGate:
                 ctypes.POINTER(ctypes.c_uint32),
             ]
             lib.dri_lcb_exhaustive_65536_digest.restype = ctypes.c_uint32
+            lib.dri_lcb_consensus_step.argtypes = [
+                ctypes.POINTER(_DriLcbFsmC),
+                ctypes.c_uint8,
+                ctypes.c_uint8,
+                ctypes.POINTER(_DriLcbFsmC),
+                ctypes.c_uint8,
+                ctypes.c_uint8,
+                ctypes.POINTER(_DriLcbConsensusOutC),
+            ]
             self._lib = lib
             self._lib.dri_lcb_fsm_init(ctypes.byref(self._ctx), self._hcc_id, self._asic_is_hcc)
 
@@ -264,6 +287,118 @@ class C99LcbPolicyGate:
             "exhaustive_65536": self.exhaustive_65536_proof(),
             "steps": steps,
         }
+
+
+def run_dual_peer_lcb_consensus(
+    paired_events: Sequence[tuple[Mapping[str, Any], Mapping[str, Any]]],
+    *,
+    peer_a_name: str = "peer_a",
+    peer_b_name: str = "peer_b",
+    session_id: str = "live",
+    tau: float = 0.12,
+    hcc_id: int = 5,
+    asic: str = "ABC",
+    push_bar0: bool = False,
+) -> dict[str, Any]:
+    """Run two independent LLM trace streams through the 2-channel C99/SV hardware consensus voter."""
+    gate_a = C99LcbPolicyGate(hcc_id=hcc_id, asic=asic)
+    gate_b = C99LcbPolicyGate(hcc_id=hcc_id, asic=asic)
+    if not (gate_a.native_c99 and gate_b.native_c99):
+        return {"ok": False, "error": "C99 LCB consensus library unavailable", **CONSTITUTIONAL_FLAGS}
+
+    spine = None
+    bar0_pushed = 0
+    if push_bar0:
+        try:
+            from .gem_unified_spine import CHAN_SILICON_RTL, GemUnifiedSpine, OP_POLICY_GATE
+
+            spine = (GemUnifiedSpine(), CHAN_SILICON_RTL, OP_POLICY_GATE)
+        except Exception:
+            spine = None
+
+    prev_a: int | None = None
+    prev_b: int | None = None
+    rows: list[dict[str, Any]] = []
+    discordant_total = 0
+    overconfident_caught_total = 0
+    star_stream: list[str] = []
+
+    for idx, (ev_a, ev_b) in enumerate(paired_events):
+        enc_a = classify_llm_event_to_lcb_frame(ev_a, seq_fallback=idx + 1, hcc_id=hcc_id, tau=tau, prev_a_tau=prev_a)
+        enc_b = classify_llm_event_to_lcb_frame(ev_b, seq_fallback=idx + 1, hcc_id=hcc_id, tau=tau, prev_a_tau=prev_b)
+        if enc_a["metacognition"]["a_tau"] is not None:
+            prev_a = int(enc_a["metacognition"]["a_tau"])
+        if enc_b["metacognition"]["a_tau"] is not None:
+            prev_b = int(enc_b["metacognition"]["a_tau"])
+
+        a0, a1 = int(enc_a["hex_pair"][0], 16), int(enc_a["hex_pair"][1], 16)
+        b0, b1 = int(enc_b["hex_pair"][0], 16), int(enc_b["hex_pair"][1], 16)
+        cout = _DriLcbConsensusOutC()
+        gate_a._lib.dri_lcb_consensus_step(
+            ctypes.byref(gate_a._ctx), a0, a1,
+            ctypes.byref(gate_b._ctx), b0, b1,
+            ctypes.byref(cout),
+        )
+        c_state = FSM_STATE_NAMES.get(int(cout.consensus_state), "FAIL_CLOSED")
+        c_cap = f"0x{int(cout.consensus_cap_mask):02X}"
+        c_ack = f"{int(cout.consensus_star_ack):X}"
+        disc = bool(cout.discordant)
+        oc = bool(cout.overconfident_caught)
+        if disc:
+            discordant_total += 1
+        if oc:
+            overconfident_caught_total += 1
+        star_stream.append(c_ack)
+
+        step_row = {
+            "index": idx,
+            "item_id": str(ev_a.get("item_id") or ev_b.get("item_id") or f"step:{idx}"),
+            "peer_a": {
+                "hex": f"{enc_a['hex_pair'][0]} {enc_a['hex_pair'][1]}",
+                "role": enc_a["control_role"],
+                "a_tau": enc_a["metacognition"]["a_tau"],
+                "phi4": enc_a["metacognition"]["phi4_m4_root"],
+                "state": FSM_STATE_NAMES.get(int(cout.peer_a.next_state), "FAIL_CLOSED"),
+            },
+            "peer_b": {
+                "hex": f"{enc_b['hex_pair'][0]} {enc_b['hex_pair'][1]}",
+                "role": enc_b["control_role"],
+                "a_tau": enc_b["metacognition"]["a_tau"],
+                "phi4": enc_b["metacognition"]["phi4_m4_root"],
+                "state": FSM_STATE_NAMES.get(int(cout.peer_b.next_state), "FAIL_CLOSED"),
+            },
+            "consensus_state": c_state,
+            "consensus_cap_mask": c_cap,
+            "consensus_star_ack": c_ack,
+            "discordant": disc,
+            "overconfident_caught": oc,
+        }
+        rows.append(step_row)
+        if spine is not None:
+            sp, ch, op = spine
+            sp.publish(ch, op, f"LCB2V {step_row['item_id']} -> {c_state} ack={c_ack} oc={int(oc)}", data=step_row)
+            bar0_pushed += 1
+
+    out: dict[str, Any] = {
+        "ok": True,
+        "contract": LCB_LLM_CODEC_CONTRACT,
+        "rtl_module": "native/rtl_core47_ai/core47_lcb_consensus.sv",
+        "session_id": str(session_id or "live"),
+        "peer_a_name": str(peer_a_name),
+        "peer_b_name": str(peer_b_name),
+        "tau": round(float(tau), 6),
+        "step_count": len(rows),
+        "discordant_steps": discordant_total,
+        "overconfident_caught_steps": overconfident_caught_total,
+        "final_consensus_state": rows[-1]["consensus_state"] if rows else "ACTIVE",
+        "final_consensus_cap_mask": rows[-1]["consensus_cap_mask"] if rows else "0x03",
+        "consensus_star_ack_stream": " ".join(star_stream),
+        "bar0_slots_pushed": bar0_pushed,
+        "steps": rows,
+        **CONSTITUTIONAL_FLAGS,
+    }
+    out["receipt_sha384"] = _canonical_sha384(out)
+    return out
 
 
 def _canonical_sha384(obj: Any) -> str:
@@ -735,5 +870,6 @@ __all__ = [
     "encode_idle_frame",
     "encode_timing_frame",
     "inject_single_bit_flip",
+    "run_dual_peer_lcb_consensus",
     "verify_lcb_codebook_dc_balance",
 ]
