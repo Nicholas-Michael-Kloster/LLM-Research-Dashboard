@@ -950,7 +950,7 @@ class GemHelpView:
         about_btn = Gtk.Button(label="About")
         about_btn.set_relief(Gtk.ReliefStyle.NONE)
         about_btn.get_style_context().add_class("gem-help-about-btn")
-        about_btn.set_tooltip_text("About GEM Desktop Guide, Nuclide Research |||, and constitutional invariants")
+        about_btn.set_tooltip_text("About GEM Desktop Guide, GEM, and constitutional invariants")
         about_btn.connect("clicked", lambda *_: self.navigate("topic", "about-gem"))
         bar.set_center_widget(about_btn)
         self.widget.pack_end(bar, False, False, 0)

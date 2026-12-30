@@ -2055,7 +2055,7 @@ def build_accessible_volume_visual_payload(
     out: dict[str, Any] = {
         "ok": True,
         "contract": ACCESSIBLE_VOLUME_VIZ_CONTRACT,
-        "brand": "Nuclide Research |||",
+        "brand": "GEM",
         "source": src,
         "subtitle": subtitle,
         "tau": round(tau_c, 6),
@@ -2125,7 +2125,7 @@ def _draw_4panel_cairo(cr: cairo.Context, payload: Mapping[str, Any], *, step_in
     cr.set_font_size(14)
     cr.set_source_rgb(*_RGB["ink"])
     cr.move_to(18, 24)
-    cr.show_text("NUCLIDE RESEARCH |||  OPERATIONAL METACOGNITION & ACCESSIBLE VOLUME GEOMETRY v2.0")
+    cr.show_text("GEM · OPERATIONAL METACOGNITION & ACCESSIBLE VOLUME GEOMETRY v2.0")
 
     fepia = geom.get("fepia") or {}
     ct = geom.get("capped_tsallis") or {}
@@ -2465,7 +2465,7 @@ def export_ataviz_ptp_episode_deck(
     )
     overview_slide = Pt2SlideSpec(
         slide_id="ATAVIZ_OV",
-        kicker="NUCLIDE RESEARCH ||| OPERATIONAL METACOGNITION SUITE",
+        kicker="GEM · OPERATIONAL METACOGNITION SUITE",
         title=_ascii(f"ATAVIZ.PTP: {len(steps)}-Step Accessible Volume & K_phi Geometry", 68),
         subtitle=_ascii(payload.get("subtitle", "Rome OS O:\\A_TAU_VIZ Episode Deck"), 76),
         bullets=(
@@ -2689,7 +2689,7 @@ def export_client_state_bundle(
     verified_payload: dict[str, Any] = {
         "ok": True,
         "contract": ACCESSIBLE_VOLUME_VIZ_CONTRACT,
-        "brand": "Nuclide Research |||",
+        "brand": "GEM",
         "source": _ascii(client_payload.get("source") or "client_snapshot", 32),
         "subtitle": sub,
         "tau": round(tau, 6),

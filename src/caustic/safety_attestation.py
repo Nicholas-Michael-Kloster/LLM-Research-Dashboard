@@ -1048,7 +1048,7 @@ def format_hf_model_card_markdown(receipt: Mapping[str, Any]) -> str:
     sb = receipt["scope_boundary"]
 
     lines = [
-        "## Behavioral Safety Attestation (Nuclide GEM `gem-attest`)",
+        "## Behavioral Safety Attestation (GEM `gem-attest`)",
         "",
         f"- **Candidate Checkpoint:** `{receipt['model']}`",
         f"- **Attestation Verdict:** **`{v['verdict']}`** (Risk: `{v['risk_level']}`)",

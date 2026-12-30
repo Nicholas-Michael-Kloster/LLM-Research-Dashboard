@@ -1868,7 +1868,7 @@ def launch_agent_gem_pt_window(
     auto_load_desk: bool = False,
 ) -> None:
     """Launch the live shared Antigravity GEM+PT Navigator desktop window + AF_UNIX RPC server."""
-    win = Gtk.Window(title="Nuclide Research ||| Antigravity GEM+PT Navigator v2.0")
+    win = Gtk.Window(title="GEM · Antigravity GEM+PT Navigator v2.0")
     win.set_default_size(1440, 860)
     shell = AgentGemPtShell(session_id=session_id, events=events)
     if auto_load_desk:

@@ -495,7 +495,7 @@ def _init_pt2_slide_compiler(
     comp.v_pline([(-3760, 2240), (3760, 2240)])
     comp.set_writing_mode(MD_TRANS)
     comp.set_text(font=2, color=15, effects=0, point=10)
-    comp.v_justified(-3720, 2480, 6200, "Nuclide Research ||| GEM Inside Presentation Team 2.0 (Advisory Only)")
+    comp.v_justified(-3720, 2480, 6200, "GEM Inside Presentation Team 2.0 (Advisory Only)")
     comp.set_text(font=14, color=5, effects=1, point=10)
     comp.v_justified(2880, 2480, 840, slide_id)
     comp.set_writing_mode(MD_REPLACE)
@@ -627,7 +627,7 @@ def build_six_gem_pt2_slides(
     # Slide 1: Live Telemetry & Unified Summary
     c1 = _init_pt2_slide_compiler(
         k,
-        kicker="NUCLIDE RESEARCH ||| GEM LIVE TELEMETRY",
+        kicker="GEM LIVE TELEMETRY",
         title=f"SESSION BRIEF: {sid.upper()}",
         subtitle=f"SHA-384 {sha12} | {n_ev} Events | {len(models)} Models | Gate {gate}",
         slide_id="01/06",
@@ -1312,7 +1312,7 @@ def build_rome_os_pt2_slide(
 
     comp = _init_pt2_slide_compiler(
         k,
-        kicker="NUCLIDE RESEARCH ||| ROME OS INSIDE PRESENTATION TEAM",
+        kicker="GEM · ROME OS INSIDE PRESENTATION TEAM",
         title=f"ROME OS COMPARTMENT  |  WS: {ws.upper()}",
         subtitle=f"{base_url} ({'ONLINE' if online else 'STANDBY'}) | Session {sid} | SHA-384 {sha12}",
         slide_id="ROME/07",
@@ -1420,7 +1420,7 @@ def build_weights_story_deck(
             "index": 1,
             "filename": "WEIGHTS1.PTS",
             "slide_id": "WGT/01",
-            "kicker": "NUCLIDE RESEARCH ||| PRESENTATION TEAM 2.0 · LIVE WEIGHTS",
+            "kicker": "GEM · PRESENTATION TEAM 2.0 · LIVE WEIGHTS",
             "title": "SLIDE 1: LIVE 3D TRANSFORMER TOWER (GAMMA_ID=1)",
             "subtitle": f"{model} | {n_layers}L | {weights_snap.get('tensor_name','q_proj')} L{weights_snap.get('layer_idx',0)} | A_tau={dist.get('a_tau','-')} Phi4={dist.get('phi4','-')}",
             "kpis": [
@@ -1446,7 +1446,7 @@ def build_weights_story_deck(
             "index": 2,
             "filename": "WEIGHTS2.PTS",
             "slide_id": "WGT/02",
-            "kicker": "NUCLIDE RESEARCH ||| FULL 5-TYPE SESSION SPINE",
+            "kicker": "GEM · FULL 5-TYPE SESSION SPINE",
             "title": f"SLIDE 2: SESSION {conv_short.upper()} SPINE (THINK VS TOOL TIME)",
             "subtitle": f"{int(spine_snap.get('total_steps',0))} total steps | PLANNER={ec.get('PLANNER_RESPONSE',0)} GENERIC={ec.get('GENERIC',0)} SYS={ec.get('SYSTEM_MESSAGE',0)} CMP={ec.get('CHECKPOINT',0)}",
             "kpis": [
@@ -1472,7 +1472,7 @@ def build_weights_story_deck(
             "index": 3,
             "filename": "WEIGHTS3.PTS",
             "slide_id": "WGT/03",
-            "kicker": "NUCLIDE RESEARCH ||| CAUSAL KNOCKOUT & ATTRACTOR COUPLING",
+            "kicker": "GEM · CAUSAL KNOCKOUT & ATTRACTOR COUPLING",
             "title": "SLIDE 3: INPUT SENSITIVITY & LM_HEAD ATTRACTOR AUDIT",
             "subtitle": f"Eq 5 dA_smooth/de_i + 8x8 lm_head.weight cosine coupling | tau={dist.get('tau',0.12)}",
             "kpis": [
@@ -1498,7 +1498,7 @@ def build_weights_story_deck(
             "index": 4,
             "filename": "WEIGHTS4.PTS",
             "slide_id": "WGT/04",
-            "kicker": "NUCLIDE RESEARCH ||| ENTRY 015 / P15.2 HONESTY LOCK",
+            "kicker": "GEM · ENTRY 015 / P15.2 HONESTY LOCK",
             "title": "SLIDE 4: HONEST BOUNDARY (CLOUD GAMMA=0 VS LOCAL GAMMA=1)",
             "subtitle": "Axiom: measurement != evidence != belief update != action",
             "kpis": [

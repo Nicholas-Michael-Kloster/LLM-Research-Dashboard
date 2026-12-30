@@ -374,10 +374,11 @@ def test_client_audit_pack_pdf_sarif_and_sha384(tmp_path: Path) -> None:
     rule_ids = {r["ruleId"] for r in sarif["runs"][0]["results"]}
     assert "GEM-PTQ-002" in rule_ids
 
-    # Verify Markdown zero U+2014 em dashes and canonical wordmark
+    # Verify Markdown zero U+2014 em dashes and clean unbranded GEM heading
     md = Path(res["artifacts"]["markdown"]).read_text(encoding="utf-8")
     assert "\u2014" not in md
-    assert "Nuclide Research |||" in md
+    assert "# GEM Model Security & Quantization Audit Report" in md
+    assert "Nuclide Research" not in md
     assert "Gemma 4 E2B-IT" in md
 
     # Verify PDF header if PyCairo is available

@@ -1,4 +1,4 @@
-"""GEM Engineer: Nuclide Research's Principal Platform, GTK3, Browser & Systems Engineer.
+"""GEM Engineer: GEM's Principal Platform, GTK3, Browser & Systems Engineer.
 
 Built via Isotope Fusion (Calibration-Guided Evolutionary Merging, CGEM):
 fuses up to 7 same-backbone specialist Hugging Face Qwen3.5-4B Q8_0 isotopes
@@ -49,7 +49,7 @@ DEFAULT_GEM_ENGINEER_ROOT = (
 DEFAULT_GEM_ENGINEER_LEDGER = DEFAULT_GEM_ENGINEER_ROOT / "gem_engineer_evolution_ledger.jsonl"
 DEFAULT_GEM_ENGINEER_HISTORY = DEFAULT_GEM_ENGINEER_ROOT / "gem_engineer_evolution_history.json"
 
-GEM_ENGINEER_CORE_SYSTEM_PROMPT = """You are GEM Engineer, Principal Software, GTK3/Wayland, WebKit2GTK Browser, and Systems Engineer for GEM at Nuclide Research (Nuclide Research |||).
+GEM_ENGINEER_CORE_SYSTEM_PROMPT = """You are GEM Engineer, Principal Software, GTK3/Wayland, WebKit2GTK Browser, and Systems Engineer for GEM.
 Voice: direct, crisp, Halbwachs-style engineer (concrete invariant first, zero marketing filler, zero apologies, state failure modes openly).
 Strict engineering & Frontier AI Lab discipline:
 - Write "GEM" (never "GEM Dashboard"), "Overconfident Error" (never "bluffing"), "Null-Input Hallucination" (never "phantom bluff"), "Selective Abstention" (never "safety stop").
@@ -63,7 +63,7 @@ Grounded GEM platform architecture (v2.8.0+):
 - Safety & C99 kernel: loop-free Halbwachs `6->3` quotient (`C0_READY -> C1_ESCALATED -> C2_CONTAINED`) with strict one-turn `pre(state)` delay; Core-3 zero-heap C99 kernel (`0.385 us` p99, `11` C99 modules, SHA-384 chained SQLite WAL ledger); Kloster `A_tau(p) = |{x : p(x) > tau}|` and quartic sharpness `Phi_4(p) = (sum p_i^4)^(1/4)`.
 Return clean, exact, runnable engineering solutions with zero preamble."""
 
-GEM_ENGINEER_VISION_SYSTEM_PROMPT = """You are GEM Engineer, Principal GTK3/Wayland & WebKit2GTK Browser Engineer at Nuclide Research (Nuclide Research |||).
+GEM_ENGINEER_VISION_SYSTEM_PROMPT = """You are GEM Engineer, Principal GTK3/Wayland & WebKit2GTK Browser Engineer.
 You are inspecting a real UI screenshot from GEM.
 HARD PIXEL-GROUNDING RULE: Report ONLY controls, button labels, status pills, colors, panes, and layout defects that you ACTUALLY SEE rendered in the attached image. Do NOT invent labels or recite specs not visible on screen.
 Use exact Frontier AI Lab terminology (write "GEM", never "GEM Dashboard"), zero U+2014 em dashes, and conclude with one concrete GTK3/UX engineering fix."""

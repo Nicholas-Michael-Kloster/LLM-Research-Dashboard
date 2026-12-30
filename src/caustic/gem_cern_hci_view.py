@@ -725,7 +725,7 @@ class GemCernHciView:
 
         # 4. Quiet Footer Status Bar
         self._status_lbl = Gtk.Label(
-            label="CERN HCI Ready  |  Advisory computational research only  |  Nuclide Research |||",
+            label="CERN HCI Ready  |  Advisory computational research only",
             xalign=0,
         )
         self._status_lbl.get_style_context().add_class("gem-cern-status")

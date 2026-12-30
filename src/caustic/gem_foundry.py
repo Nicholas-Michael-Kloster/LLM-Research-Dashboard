@@ -803,7 +803,7 @@ def _draw_obsidian_frame(
         _rr(cr, bx + i_b * 8.0 * sc, by, 4.2 * sc, 16.0 * sc, 2.0 * sc)
         cr.set_source_rgb(*col)
         cr.fill()
-    _txt(cr, "Nuclide Research |||", bx + 28.0 * sc, by + 12.5 * sc, size=13.0 * sc, bold=True, color=ink)
+    _txt(cr, "GEM", bx + 28.0 * sc, by + 12.5 * sc, size=13.0 * sc, bold=True, color=ink)
     _txt(cr, kicker, bx + 190.0 * sc, by + 12.0 * sc, size=11.0 * sc, bold=True, color=pink, mono=True)
     _txt(cr, right_badge, px + pw - 26.0 * sc, by + 12.5 * sc, size=11.5 * sc, bold=True, color=badge_color, align="right", mono=True)
     _txt(cr, headline, bx, by + 46.0 * sc, size=22.0 * sc, bold=True, color=ink, max_w=pw - 52.0 * sc)
@@ -1258,7 +1258,7 @@ def launch_foundry_window(*, initial_view: str = "fleet") -> None:
 
     class GemFoundryWindow(Gtk.Window):
         def __init__(self) -> None:
-            super().__init__(title="Nuclide Research ||| GEM Foundry - Silicon-Down Distillation Studio")
+            super().__init__(title="GEM Foundry - Silicon-Down Distillation Studio")
             self.set_default_size(1400, 860)
             self.active_view = initial_view if initial_view in ("fleet", "pipeline", "compositor") else "fleet"
             self.selected_core = "gem_reactor"

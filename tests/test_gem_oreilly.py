@@ -110,7 +110,8 @@ def test_build_js_type_includes_xterm_clipboard_paste_and_password_guard() -> No
 
 def test_portal_html_and_icon_hygiene(tmp_path: Path) -> None:
     html = build_gem_oreilly_html("session-test")
-    assert "Nuclide Research |||" in html
+    assert "GEM O'Reilly Dojo" in html
+    assert "Nuclide Research" not in html
     assert "\u2014" not in html
     for slug in ("kali", "kubernetes", "pytorch"):
         assert SANDBOX_PRESETS[slug]["url"] in html

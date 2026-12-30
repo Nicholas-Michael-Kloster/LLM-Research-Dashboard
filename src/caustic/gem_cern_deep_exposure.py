@@ -1908,7 +1908,7 @@ def render_deep_exposure_cairo(
     cr.set_font_size(11.0 if compact else 17.5)
     cr.set_source_rgb(*_RGB["ink"])
     cr.move_to(pad, 20.0 if compact else 28.0)
-    cr.show_text(_ascii(f"NUCLIDE RESEARCH ||| DEEP EXPOSURE X-RAY  [{bundle.get('frame_id', 'HEL')}]", 84))
+    cr.show_text(_ascii(f"GEM · DEEP EXPOSURE X-RAY  [{bundle.get('frame_id', 'HEL')}]", 84))
 
     cr.select_font_face("Monospace", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
     cr.set_font_size(8.2 if compact else 10.8)
@@ -2269,7 +2269,7 @@ def render_deep_exposure_cairo(
     cr.move_to(pad, h - (5.0 if compact else 8.0))
     cr.show_text(
         _ascii(
-            f"Nuclide Research ||| {CERN_DEEP_EXPOSURE_CONTRACT} | SHA-384 {receipt[:24]} | Advisory Computational Research Only",
+            f"GEM · {CERN_DEEP_EXPOSURE_CONTRACT} | SHA-384 {receipt[:24]} | Advisory Computational Research Only",
             128,
         )
     )
@@ -2337,7 +2337,7 @@ def build_deep_exposure_vdi_commands(
         {"op": "vst_color", "color": 1},
         {"op": "vst_height", "height": 16},
         {"op": "vst_effects", "effects": VDI_TF_THICKENED},
-        {"op": "v_gtext", "x": 14, "y": 24, "text": _ascii(f"NUCLIDE RESEARCH ||| DEEP EXPOSURE X-RAY [{bundle.get('frame_id', 'HEL')}]", 72)},
+        {"op": "v_gtext", "x": 14, "y": 24, "text": _ascii(f"GEM · DEEP EXPOSURE X-RAY [{bundle.get('frame_id', 'HEL')}]", 72)},
         {"op": "vst_effects", "effects": 0},
         {"op": "vst_height", "height": 8},
         {"op": "vst_color", "color": 5},
@@ -2546,7 +2546,7 @@ def _build_pt2_deep_exposure_slides(bundle: Mapping[str, Any]) -> list[Pt2SlideS
     return [
         Pt2SlideSpec(
             slide_id="01/04",
-            kicker=f"NUCLIDE RESEARCH ||| DEEP EXPOSURE X-RAY ({fid})",
+            kicker=f"GEM · DEEP EXPOSURE X-RAY ({fid})",
             title="A_TAU(T) LAYER-CAKE & FEPIA RADII",
             subtitle="Exact Sorted-Knot Lebesgue Quadrature & Threshold-Crossing Stability",
             metrics=(
@@ -2564,11 +2564,11 @@ def _build_pt2_deep_exposure_slides(bundle: Mapping[str, Any]) -> list[Pt2SlideS
             bars=fepia_bars,
             accent_color=4,
             bg_color=11,
-            footer=f"Nuclide Research ||| EXPOXRAY Slide 1/4 | SHA-384 {receipt} (Advisory Only)",
+            footer=f"GEM · EXPOXRAY Slide 1/4 | SHA-384 {receipt} (Advisory Only)",
         ),
         Pt2SlideSpec(
             slide_id="02/04",
-            kicker=f"NUCLIDE RESEARCH ||| DEEP EXPOSURE X-RAY ({fid})",
+            kicker=f"GEM · DEEP EXPOSURE X-RAY ({fid})",
             title="MULTI-CROSSING PERSISTENCE & Eq.3 h_T",
             subtitle="8x32 Polar Detector Ring Exposure & L1-to-L8 State Trajectory",
             metrics=(
@@ -2586,11 +2586,11 @@ def _build_pt2_deep_exposure_slides(bundle: Mapping[str, Any]) -> list[Pt2SlideS
             bars=layer_bars,
             accent_color=5,
             bg_color=11,
-            footer=f"Nuclide Research ||| EXPOXRAY Slide 2/4 | SHA-384 {receipt} (Advisory Only)",
+            footer=f"GEM · EXPOXRAY Slide 2/4 | SHA-384 {receipt} (Advisory Only)",
         ),
         Pt2SlideSpec(
             slide_id="03/04",
-            kicker=f"NUCLIDE RESEARCH ||| SILICON RTL ({bundle.get('lcb_revision')}/{bundle.get('asic')})",
+            kicker=f"GEM · SILICON RTL ({bundle.get('lcb_revision')}/{bundle.get('asic')})",
             title="40MHz par4 FSM & 2-BIT SILENT ALIASES",
             subtitle="Cycle-Accurate lcb_decoder.vhd Trace, Codebook Audit & prc_k3 Witness",
             metrics=(
@@ -2613,11 +2613,11 @@ def _build_pt2_deep_exposure_slides(bundle: Mapping[str, Any]) -> list[Pt2SlideS
             ),
             accent_color=7,
             bg_color=11,
-            footer=f"Nuclide Research ||| EXPOXRAY Slide 3/4 | SHA-384 {receipt} (Advisory Only)",
+            footer=f"GEM · EXPOXRAY Slide 3/4 | SHA-384 {receipt} (Advisory Only)",
         ),
         Pt2SlideSpec(
             slide_id="04/04",
-            kicker=f"NUCLIDE RESEARCH ||| DEEP EXPOSURE X-RAY ({fid})",
+            kicker=f"GEM · DEEP EXPOSURE X-RAY ({fid})",
             title="Eq.7 BIPARTITE NMK & THM.15 D_K",
             subtitle="Rival-Attractor Conflict Detection & Exact Kloster-Jensen Consensus",
             metrics=(
@@ -2639,7 +2639,7 @@ def _build_pt2_deep_exposure_slides(bundle: Mapping[str, Any]) -> list[Pt2SlideS
             ),
             accent_color=2 if eq7.get("conflict_alert") else 3,
             bg_color=11,
-            footer=f"Nuclide Research ||| EXPOXRAY Slide 4/4 | SHA-384 {receipt} (Advisory Only)",
+            footer=f"GEM · EXPOXRAY Slide 4/4 | SHA-384 {receipt} (Advisory Only)",
         ),
     ]
 

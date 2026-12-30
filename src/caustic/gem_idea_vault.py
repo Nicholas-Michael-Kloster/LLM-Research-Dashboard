@@ -1834,7 +1834,7 @@ def launch_standalone_vault_window(
         settings.set_property("gtk-application-prefer-dark-theme", True)
 
     store = IdeaVaultStore(path=vault_path, omr_root=omr_root)
-    win = Gtk.Window(title="GEM Idea Vault  |  Nuclide Research |||")
+    win = Gtk.Window(title="GEM Idea Vault")
     win.set_default_size(1060, 720)
     win.set_border_width(4)
     view = GemIdeaVaultView(store)

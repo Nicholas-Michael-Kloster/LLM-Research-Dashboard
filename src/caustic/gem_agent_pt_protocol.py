@@ -318,7 +318,7 @@ def default_custom_slide_spec() -> dict[str, Any]:
             {"label": "C99 VDI Dedup (-23.5%)", "value": 0.78, "color": "cyan"},
             {"label": "S_XOR_D Verify (<1ms)", "value": 0.92, "color": "pink"},
         ],
-        "footer": "Nuclide Research ||| Agent VDI Storyboard (Advisory Only)",
+        "footer": "GEM · Agent VDI Storyboard (Advisory Only)",
     }
 
 
@@ -757,7 +757,7 @@ def _vdi_chrome(
     subtitle: str,
     page_tag: str,
     accent: int = 4,
-    footer: str = "Nuclide Research ||| Antigravity GEM+PT (Advisory Only)",
+    footer: str = "GEM · Antigravity GEM+PT (Advisory Only)",
 ) -> AppendixFMetafileCompiler:
     """Initialize canonical Obsidian/Blue/Black/Pink Appendix-F VDI v400 slide chrome."""
     comp = AppendixFMetafileCompiler(world_bounds=(-4000, -2668, 4000, 2668), page_size_tmm=(2540, 1694), kernel=k)
@@ -955,7 +955,7 @@ def build_custom_agent_vdi_slide(
     if layout == "compare":
         return build_compare_vdi_slide(spec, page_tag=page_tag, kernel=k)
 
-    footer = str(spec.get("footer") or "Nuclide Research ||| Agent VDI Storyboard (Advisory Only)")
+    footer = str(spec.get("footer") or "GEM · Agent VDI Storyboard (Advisory Only)")
     c = _vdi_chrome(
         k,
         kicker=str(spec.get("kicker", "AGENT VDI STORYBOARD")),

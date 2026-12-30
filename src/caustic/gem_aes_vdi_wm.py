@@ -656,7 +656,7 @@ def _compile_app_metafile_plate(
         meta_eng.v_gtext(mh, 48, 248, f"A_tau={a_tau:.2f} Phi4={phi4:.2f}")
         meta_eng.v_gtext(mh, 412, 186, gate[:14])
         meta_eng.v_gtext(mh, 412, 210, f"{dos_name}.PTP")
-    meta_eng.v_gtext(mh, 38, 344, f"C99 gem_vdi_replay_metafile()  |  Nuclide Research ||| ({app_id})")
+    meta_eng.v_gtext(mh, 38, 344, f"C99 gem_vdi_replay_metafile() ({app_id})")
     return meta_eng.close_workstation(mh)
 
 
@@ -677,7 +677,7 @@ def slides_from_panel_bundle(bundle: Mapping[str, Any], *, theme: str = "obsidia
         title = _clean_vdi_ascii(sb.get("title") or f"{label.upper()} SLIDE {idx}", 64)
         subtitle = _clean_vdi_ascii(sb.get("subtitle") or f"{label} ({zone})  |  Session: {session_id}", 84)
         kicker = _clean_vdi_ascii(sb.get("kicker") or f"{label.upper()} PRESENTATION TEAM", 68)
-        footer = _clean_vdi_ascii(sb.get("footer") or f"Nuclide Research ||| {label} AES+VDI", 72)
+        footer = _clean_vdi_ascii(sb.get("footer") or f"GEM · {label} AES+VDI", 72)
 
         if layout == "diagram":
             slides.append(
@@ -817,7 +817,7 @@ def default_presentation_slides(telemetry: Mapping[str, Any] | None = None) -> l
     return [
         AesPtSlide(
             slide_id="S01",
-            title="NUCLIDE RESEARCH ||| PRESENTATION TEAM 2.0",
+            title="GEM · PRESENTATION TEAM 2.0",
             subtitle=f"Native C99 GEM AES + VDI 3.1 Windowed Engine  |  Session: {session_id}",
             kind="title",
             bullets=[
@@ -1650,7 +1650,7 @@ class GemAesVdiDesktop:
             spec = "[1][Constitutional Protection Floor|advisory_only=True|clinical_action_authorized=False|wet_lab_validation_required=True][Acknowledge|Close]"
         else:
             app_hdr = _clean_vdi_ascii(f"{self.app_label} ({self.dos_name}.PTP)", 38)
-            spec = f"[1][Nuclide Research GEM AES + VDI 3.1|{app_hdr}|Zero-Heap C99 ORECT Compositor][OK]"
+            spec = f"[1][GEM AES + VDI 3.1|{app_hdr}|Zero-Heap C99 ORECT Compositor][OK]"
         self._alert_modal = self.aes.parse_form_alert(1, spec)
         self._last_status = f"Opened C99 AES form_alert ({kind})."
         self.render()
@@ -2678,9 +2678,9 @@ class GemAesVdiDesktop:
 
         # Right-aligned canonical wordmark + app identity badge (9px/char accounts for thickened bold glyphs)
         tag = (
-            f"Nuclide Research ||| {self.app_label.upper()[:12]} AES+VDI"
+            f"GEM · {self.app_label.upper()[:12]} AES+VDI"
             if self._app_scoped
-            else "Nuclide Research |||  AES+VDI 3.1"
+            else "GEM · AES+VDI 3.1"
         )
         tx = max(x + 12, self.width - len(tag) * 9 - 20)
         self._vdi_text(h, tx, 16, tag, 4, bold=True)
@@ -3594,9 +3594,9 @@ def open_aes_vdi_presentation_window(
         view._refresh_surface()
 
     win_title = (
-        f"Nuclide Research ||| {view.desktop.app_label} Presentation Team (C99 AES + VDI 3.1)"
+        f"GEM · {view.desktop.app_label} Presentation Team (C99 AES + VDI 3.1)"
         if view.desktop._app_scoped
-        else "Nuclide Research ||| Presentation Team 2.0 (C99 GEM AES + VDI 3.1)"
+        else "GEM · Presentation Team 2.0 (C99 GEM AES + VDI 3.1)"
     )
     win = Gtk.Window(title=win_title)
     win.set_default_size(width + 16, height + 72)

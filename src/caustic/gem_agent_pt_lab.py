@@ -342,7 +342,7 @@ def _vdi_slide_chrome(
     subtitle: str,
     page_tag: str,
     accent: int = 4,
-    footer: str = "Nuclide Research ||| Antigravity GEM+PT v2.0 (Advisory Only)",
+    footer: str = "GEM · Antigravity GEM+PT v2.0 (Advisory Only)",
 ) -> AppendixFMetafileCompiler:
     comp = AppendixFMetafileCompiler(world_bounds=(-4000, -2668, 4000, 2668), page_size_tmm=(2540, 1694), kernel=k)
     comp.set_writing_mode(MD_REPLACE)
@@ -396,7 +396,7 @@ def build_halbwachs_diagram_vdi_slide(
         subtitle=str(spec.get("subtitle", "Loop-free kernel with explicit pre(state) causal delay")),
         page_tag=page_tag,
         accent=4,
-        footer=str(spec.get("footer") or "Nuclide Research ||| Halbwachs VDI Diagram (Advisory Only)"),
+        footer=str(spec.get("footer") or "GEM · Halbwachs VDI Diagram (Advisory Only)"),
     )
 
     # Stage coordinate box: x in [-3640, 3640], y in [-1240, 1780]
@@ -539,7 +539,7 @@ def build_compare_vdi_slide(
         subtitle=str(spec.get("subtitle", "Assert-C structural comparison with ground-truth invariant")),
         page_tag=page_tag,
         accent=7,
-        footer=str(spec.get("footer") or "Nuclide Research ||| Side-by-Side Comparison (Advisory Only)"),
+        footer=str(spec.get("footer") or "GEM · Side-by-Side Comparison (Advisory Only)"),
     )
 
     panels = [

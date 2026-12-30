@@ -1024,7 +1024,7 @@ def launch_gem_in_pt_window(
     session_id: str = "gem_in_pt",
 ) -> None:
     """Launch GEM Inside Presentation Team as a standalone desktop window."""
-    win = Gtk.Window(title="Nuclide Research ||| GEM Inside Presentation Team")
+    win = Gtk.Window(title="GEM Inside Presentation Team")
     win.set_default_size(1380, 820)
     shell = GemInsidePresentationTeamShell(events=events, session_id=session_id)
     win.add(shell.widget)

@@ -120,6 +120,7 @@ from .gem_os_shell import (  # noqa: E402
     normalize_shell_prefs,
     pin_app_to_dock,
     remove_app_from_canvas,
+    reorder_canvas_icon,
     render_app_icon_surface,
     set_app_look_override,
     set_canvas_backdrop,
@@ -1146,7 +1147,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         self._update_logo()
         self._open_toolbar_popovers: list[Gtk.Popover] = []
 
-        # Pure Centered Top Bar: only [ ||| ] GEM Logo visible by default; user-pinned items flank it cleanly
+        # Pure Centered Top Bar: only GEM emblem GEM Logo visible by default; user-pinned items flank it cleanly
         self.header_center_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         self.header_center_box.set_halign(Gtk.Align.CENTER)
         self.header_center_box.set_valign(Gtk.Align.CENTER)
@@ -1195,7 +1196,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         )
         self.hdr_dashboard_btn.connect("clicked", lambda *_: self._activate_header_page("dashboard"))
 
-        # Center Borderless GEM Logo Toggle = Show Apps Overview
+        # Center Borderless 3-Bar GEM Toggle = Show Apps Overview
         self.logo_shuffle_btn = Gtk.ToggleButton()
         self.logo_menu_btn = self.logo_shuffle_btn
         self.logo_shuffle_btn.set_relief(Gtk.ReliefStyle.NONE)
@@ -1272,7 +1273,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             "fuzzer": self.hdr_fuzzer_btn,
         }
 
-        # Keep Left & Right wings symmetric around [ ||| ] so the GEM Logo stays dead-center
+        # Keep Left & Right wings symmetric around GEM emblem so the GEM Logo stays dead-center
         self._hdr_wing_size_group = Gtk.SizeGroup(mode=Gtk.SizeGroupMode.HORIZONTAL)
         self._hdr_wing_size_group.add_widget(self.gem_blue_revealer)
         self._hdr_wing_size_group.add_widget(self.gem_pink_revealer)
@@ -1595,6 +1596,40 @@ class CausticWindow(Gtk.ApplicationWindow):
             save_prefs(self.prefs)
         return new_icons
 
+    def add_canvas_shell_app(self, app_id: str, *, persist: bool = True) -> list[str]:
+        new_icons = add_app_to_canvas(self.prefs, app_id)
+        if not getattr(self, "_initializing", False) and hasattr(self, "gem_canvas_view"):
+            self.gem_canvas_view.refresh()
+        if self._is_panel_loaded("settings"):
+            self.gem_settings_view.sync()
+        self._sync_bp_page_chrome()
+        if persist:
+            save_prefs(self.prefs)
+        return new_icons
+
+    def reorder_canvas_shell_app(self, app_id: str, target_index: int, *, persist: bool = True) -> list[str]:
+        new_icons = reorder_canvas_icon(self.prefs, app_id, target_index=target_index)
+        if not getattr(self, "_initializing", False) and hasattr(self, "gem_canvas_view"):
+            self.gem_canvas_view.refresh()
+        if self._is_panel_loaded("settings"):
+            self.gem_settings_view.sync()
+        if persist:
+            save_prefs(self.prefs)
+        return new_icons
+
+    def mutate_canvas_layout(self, mutator: Callable[[dict[str, Any]], Any], *, persist: bool = True) -> dict[str, Any]:
+        mutator(self.prefs)
+        lay = dict(self._get_shell_prefs()["shell_canvas_layout"])
+        if not getattr(self, "_initializing", False) and hasattr(self, "gem_canvas_view"):
+            self.gem_canvas_view.refresh()
+            self.gem_canvas_view.widget.queue_draw()
+        if self._is_panel_loaded("settings"):
+            self.gem_settings_view.sync()
+        self._sync_bp_page_chrome()
+        if persist:
+            save_prefs(self.prefs)
+        return lay
+
     def clear_canvas_icons(self, *, persist: bool = True) -> list[str]:
         new_icons = list(DEFAULT_CANVAS_ICONS)
         self.prefs["shell_dock_schema"] = SHELL_PREFS_SCHEMA
@@ -1760,7 +1795,7 @@ class CausticWindow(Gtk.ApplicationWindow):
 
         pid = normalize_panel_id(panel_id or getattr(self, "_pt_active_panel_id", "live"))
         sp = PANEL_PT_BY_ID[pid]
-        win = Gtk.Window(title=f"Nuclide Research ||| {sp.label} Presentation Team")
+        win = Gtk.Window(title=f"GEM · {sp.label} Presentation Team")
         win.set_default_size(1400, 860)
         view = GemPresentationTeamView(
             on_status=self._set_research_status,
@@ -2704,7 +2739,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         elif aid == "storage":
             from .gem_storage_ui import GemStorageView
 
-            win = Gtk.Window(title="Nuclide Research ||| GEM Storage")
+            win = Gtk.Window(title="GEM Storage")
             win.set_default_size(1240, 780)
             sv = GemStorageView(
                 on_status=self._set_research_status,
@@ -3259,6 +3294,10 @@ class CausticWindow(Gtk.ApplicationWindow):
             on_set_canvas_backdrop=lambda bid: self.set_canvas_backdrop(bid, persist=True),
             on_open_look_settings=self.open_app_look_settings,
             on_open_aes_vdi_pt=self.open_app_aes_vdi_window,
+            get_canvas_layout=lambda: dict(self._get_shell_prefs()["shell_canvas_layout"]),
+            on_mutate_canvas_layout=lambda fn: self.mutate_canvas_layout(fn, persist=True),
+            on_add_to_canvas=lambda aid: self.add_canvas_shell_app(aid, persist=True),
+            on_reorder_canvas_icon=lambda aid, idx: self.reorder_canvas_shell_app(aid, idx, persist=True),
         )
         self._page_bp_canvas = self.gem_canvas_view.widget
 

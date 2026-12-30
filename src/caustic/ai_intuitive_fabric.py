@@ -1,4 +1,4 @@
-"""AI-Intuitive Silicon Fabric & C99 Pillar 17 Lockstep Bridge (Nuclide Research ||| GEM Core-47 AI).
+"""AI-Intuitive Silicon Fabric & C99 Pillar 17 Lockstep Bridge (GEM Core-47 AI).
 
 Provides zero-divergence ctypes bindings to freestanding C99 `libdri_ai_intuitive.so`
 (ABI v2.0.0), a typed 0-token AI Semantic Object Bus (`star://<port>/<class>/<id>`),

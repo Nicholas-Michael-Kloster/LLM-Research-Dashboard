@@ -373,7 +373,7 @@ class GemLiveMonitorView:
             try:
                 from .gem_linux_symbiote import send_desktop_notification
 
-                res = send_desktop_notification("Nuclide Research ||| GEM OS", self._sym_lbl.get_text())
+                res = send_desktop_notification("GEM OS", self._sym_lbl.get_text())
                 if self._on_status:
                     GLib.idle_add(self._on_status, f"Desktop notification emitted via {res.get('backend', 'dbus')}.")
             except Exception:

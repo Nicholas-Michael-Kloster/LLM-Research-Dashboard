@@ -1184,7 +1184,7 @@ def build_cern_gem_pt2_slides(
     return [
         Pt2SlideSpec(
             slide_id="01/12",
-            kicker="NUCLIDE RESEARCH ||| UNIFIED DIGESTION BRIEF",
+            kicker="GEM · UNIFIED DIGESTION BRIEF",
             title="GEM + CERN + ROME OS + PT 2.0",
             subtitle="Read-Only Archive Digestion Into Native GEM, Rome OS, and 1990 VGA Presentation Team",
             metrics=(
@@ -1435,7 +1435,7 @@ def export_cern_gem_merged_decks(
     nd_path.parent.mkdir(parents=True, exist_ok=True)
     native_payload = {
         "schema": "gem-presentation-deck/v1.0",
-        "title": "Nuclide Research ||| GEM + CERN + Rome OS + PT 2.0 Master Brief",
+        "title": "GEM + CERN + Rome OS + PT 2.0 Master Brief",
         "deck_name": "CERNGEM",
         "pt2_dos_open_path": pt2_manifest["dos_open_path"],
         "pt2_receipt_sha384": pt2_manifest["receipt_sha384"],

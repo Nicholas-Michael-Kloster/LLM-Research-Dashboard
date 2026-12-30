@@ -2,7 +2,7 @@
 
 Harvests, normalizes, deduplicates, and SHA-384 seals every formula, mathematical
 operator, SymPy-verified theorem, C99 kernel invariant, and LaTeX display equation
-produced across the Nuclide Research ||| ecosystem:
+produced across the GEM · ecosystem:
 
   1. Core Kloster Accessible Volume & Layer-Cake Calculus (EQ-01..EQ-07)
   2. Creative Intelligence, Swellmark Bandpass & Forge Lyapunov (SW-01..SW-06)
@@ -82,7 +82,7 @@ def format_vdi_symbol_expr(ascii_expr: str) -> str:
 
 
 def default_research_root() -> Path:
-    """Resolve the active Nuclide Research workspace root without hardcoded usernames."""
+    """Resolve the active GEM workspace root without hardcoded usernames."""
     here = Path(__file__).resolve()
     cand = here.parents[3]
     if (cand / "LLM-Research-Dashboard").is_dir():
@@ -1209,7 +1209,7 @@ def build_formula_presentation_storyboard(gathered: Mapping[str, Any]) -> list[d
     slides: list[dict[str, Any]] = [
         {
             "layout": "brief",
-            "kicker": f"NUCLIDE RESEARCH |||  ALL ECOSYSTEM FORMULAS  |  SHA-384 {sha12}",
+            "kicker": f"GEM · ALL ECOSYSTEM FORMULAS  |  SHA-384 {sha12}",
             "title": f"FORMULA COMPENDIUM: {n_canon} CORE + {n_omr} PROOFS + {n_disp} LATEX",
             "bars": [
                 {"label": "LaTeX", "value": round(min(1.0, n_disp / max_bar), 3), "color": "blue"},
@@ -1326,7 +1326,7 @@ def render_formulas_markdown(gathered: Mapping[str, Any]) -> str:
     """Render a clean, Halbwachs-style Markdown compendium (zero U+2014 em dashes)."""
     sm = dict(gathered.get("summary") or {})
     lines: list[str] = [
-        "# Nuclide Research ||| Master Formula & Equation Compendium",
+        "# GEM · Master Formula & Equation Compendium",
         "",
         f"- **Contract:** `{gathered.get('contract')}`",
         f"- **Ledger SHA-384:** `{gathered.get('ledger_sha384')}`",
@@ -1403,7 +1403,7 @@ def render_formulas_latex(gathered: Mapping[str, Any]) -> str:
         r"\usepackage{lmodern}",
         r"\usepackage[margin=0.85in]{geometry}",
         r"\usepackage{amsmath,amssymb,bm}",
-        r"\title{\textbf{Nuclide Research ||| Master Formula \& Equation Compendium}}",
+        r"\title{\textbf{GEM · Master Formula \& Equation Compendium}}",
         r"\author{Deterministic 0-Token Harvest via GEM Presentation Team VDI+AES}",
         r"\date{Ledger SHA-384: \texttt{" + str(gathered.get("ledger_sha384", ""))[:24] + r"}}",
         r"\begin{document}",

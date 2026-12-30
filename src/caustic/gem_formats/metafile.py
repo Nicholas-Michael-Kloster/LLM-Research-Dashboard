@@ -266,7 +266,7 @@ def postscript(document: dict[str, Any], encapsulated: bool = False) -> str:
     )
     lines = [
         "%!PS-Adobe-3.0" + (" EPSF-3.0" if encapsulated else ""),
-        "%%Creator: Nuclide Research ||| GEM Formats Studio",
+        "%%Creator: GEM Formats Studio",
         f"%%Title: {ps_text(document.get('title', 'GEM Vector Plate'))}",
         "%%DocumentData: Clean7Bit",
         "%%LanguageLevel: 2",
@@ -1200,7 +1200,7 @@ def spatial_scene_to_gem_metafile(scene_graph: dict[str, Any]) -> bytes:
     active_page = str(scene_graph.get("active_page") or "canvas")
     objects.append({
         "id": "M_TITLE", "layer": 1, "kind": "text",
-        "x": 42, "y": 48, "text": f"Nuclide Research ||| GEM Spatial Scene [{active_page}] ({session_id})",
+        "x": 42, "y": 48, "text": f"GEM Spatial Scene [{active_page}] ({session_id})",
         "stroke": "#ffffff", "fill": "#ffffff", "fontSize": 14,
     })
 

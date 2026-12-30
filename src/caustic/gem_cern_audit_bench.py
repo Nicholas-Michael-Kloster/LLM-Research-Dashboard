@@ -514,7 +514,7 @@ def _render_scorecard_cairo(report: dict[str, Any], out_png: Path, out_pdf: Path
         cr.set_font_size(20)
         cr.set_source_rgb(0.94, 0.96, 0.99)
         cr.move_to(24, 34)
-        cr.show_text("NUCLIDE RESEARCH |||  CERN ATLAS ITk / FELIX VERIFICATION & DIAGNOSTICS BENCH")
+        cr.show_text("GEM · CERN ATLAS ITk / FELIX VERIFICATION & DIAGNOSTICS BENCH")
         cr.select_font_face("Monospace", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
         cr.set_font_size(11.5)
         cr.set_source_rgb(0.64, 0.73, 0.84)
@@ -644,7 +644,7 @@ def _render_scorecard_cairo(report: dict[str, Any], out_png: Path, out_pdf: Path
         cr.set_source_rgb(0.64, 0.73, 0.84)
         cr.move_to(24, h - 18)
         cr.show_text(
-            f"Nuclide Research ||| Offline Reproducible CERN Verification Pack  |  SHA-384 {report['receipt_sha384'][:28]}  |  advisory_only=True"
+            f"GEM · Offline Reproducible CERN Verification Pack  |  SHA-384 {report['receipt_sha384'][:28]}  |  advisory_only=True"
         )
         if is_pdf:
             surf.show_page()
@@ -660,7 +660,7 @@ def _format_markdown_report(report: dict[str, Any]) -> str:
     p4 = report["pillar_4_real_itk_and_self_telemetry"]
     pm = report["operational_metacognition_a_tau"]
     lines = [
-        "# Nuclide Research ||| CERN ATLAS ITk / FELIX Reproducible Verification Bench",
+        "# GEM · CERN ATLAS ITk / FELIX Reproducible Verification Bench",
         "",
         f"- **Contract:** `{report['contract']}`",
         f"- **Overall Verdict:** `{'PASS' if report['ok'] else 'CHECK_REQUIRED'}`",

@@ -2,11 +2,11 @@
 
 Keeps GEM Workbench's existing colors, borderless Top Bar (`Gtk.HeaderBar`), and Blue / Black / Pink
 identity untouched:
-  1. Pure Top Bar by default: only the centered borderless `[ ||| ]` GEM Logo sits in the Top Bar.
-  2. Click `[ ||| ]` (or press `Ctrl+Space`) to open the 100% opaque Show Apps & Dynamic Workspaces
+  1. Pure Top Bar by default: only the centered borderless `GEM emblem` GEM Logo sits in the Top Bar.
+  2. Click `GEM emblem` (or press `Ctrl+Space`) to open the 100% opaque Show Apps & Dynamic Workspaces
      Overview (`Type to search`, live 16:9 workspace miniatures, 5x3 app grid, Page 2 settings).
   3. Right-click any app or setting to `Pin to Bar` / `Unpin from Bar` so only the items you pick
-     appear cleanly flanking `[ ||| ]` (Blue left, Pink & Settings right), persisted in `preferences.json`.
+     appear cleanly flanking `GEM emblem` (Blue left, Pink & Settings right), persisted in `preferences.json`.
 
 Constitutional Axiom:
   measurement != evidence != belief update != action
@@ -104,8 +104,10 @@ def render_gallery_icon_surface(*args: Any, **kwargs: Any) -> Any:
     from .gem_graph_gallery import render_gallery_icon_surface as _render
     return _render(*args, **kwargs)
 from .gem_icon_packs import (
+    ALL_CANVAS_PATTERN_IDS,
     DEFAULT_CANVAS_BACKDROP,
     DEFAULT_ICON_PACK,
+    EXTRA_CANVAS_PATTERNS,
     GEM_CANVAS_BACKDROPS,
     GEM_CANVAS_BACKDROP_BY_ID,
     GEM_ICON_PACKS,
@@ -444,6 +446,56 @@ headerbar.gem-slim-header .gem-hdr-wing-slate:checked {
 }
 .gem-os-zone-pink {
     border-top-color: alpha(#F472B6, 0.82);
+}
+.gem-os-zone-cyan {
+    border-top-color: alpha(#22D3EE, 0.82);
+}
+.gem-os-zone-emerald {
+    border-top-color: alpha(#34D399, 0.82);
+}
+.gem-os-zone-amber {
+    border-top-color: alpha(#FBBF24, 0.82);
+}
+.gem-os-edit-bar {
+    border-radius: 14px;
+    padding: 6px 10px;
+    border: 1px solid alpha(#60A5FA, 0.34);
+    background: alpha(@theme_fg_color, 0.055);
+}
+.gem-os-edit-pill {
+    padding: 3px 7px;
+    min-height: 24px;
+    border-radius: 7px;
+    border: 1px solid alpha(@theme_fg_color, 0.14);
+    background: alpha(@theme_fg_color, 0.045);
+    background-image: none;
+    box-shadow: none;
+    font-size: 11px;
+    font-weight: 600;
+}
+.gem-os-edit-pill:hover {
+    background: alpha(#60A5FA, 0.18);
+    border-color: alpha(#60A5FA, 0.55);
+}
+.gem-os-card-mini-btn {
+    padding: 2px 6px;
+    min-height: 22px;
+    min-width: 22px;
+    border-radius: 6px;
+    border: 1px solid alpha(@theme_fg_color, 0.12);
+    background: transparent;
+    background-image: none;
+    box-shadow: none;
+    font-size: 11px;
+    opacity: 0.78;
+}
+.gem-os-card-mini-btn:hover {
+    opacity: 1.0;
+    background: alpha(@theme_fg_color, 0.11);
+}
+.gem-os-drop-target {
+    border-color: alpha(#60A5FA, 0.85);
+    background: alpha(#3B82F6, 0.10);
 }
 .gem-os-zone-title {
     font-size: 11px;
@@ -1045,8 +1097,365 @@ def register_dynamic_app_spec(spec: GemAppSpec) -> bool:
         DYNAMIC_APP_IDS.append(spec.id)
     return is_new
 
-# Schema v4: pure centered [ ||| ] Top Bar + blank Canvas desktop by default.
+# Schema v4: pure centered 3-bar Top Bar + blank Canvas desktop by default.
 SHELL_PREFS_SCHEMA: int = 4
+
+CANVAS_MODES: tuple[str, ...] = ("cards", "grid", "freeform", "blank")
+CANVAS_CARD_ACCENTS: tuple[str, ...] = ("blue", "slate", "pink", "cyan", "emerald", "amber")
+
+
+def default_canvas_layout() -> dict[str, Any]:
+    """Return a fresh copy of the default fully editable Canvas & Quick Dock layout."""
+    return {
+        "mode": "cards",
+        "zones": [
+            {
+                "id": z.id,
+                "title": z.title,
+                "accent": z.accent,
+                "app_ids": list(z.canvas_quick_ids),
+            }
+            for z in SPATIAL_ZONES
+        ],
+        "quick_dock_ids": list(ENTERPRISE_DOCK_APP_IDS),
+        "show_quick_dock": True,
+        "bg_color": "",
+        "bg_image": "",
+        "bg_dim": 0.45,
+        "pattern": "",
+        "icon_size": 36,
+        "snap_grid": 24,
+        "tile_positions": {},
+        "app_labels": {},
+    }
+
+
+def normalize_canvas_layout(raw: Mapping[str, Any] | None) -> dict[str, Any]:
+    """Validate and normalize the user's editable Canvas & Quick Dock layout."""
+    base = default_canvas_layout()
+    if not isinstance(raw, Mapping):
+        return base
+
+    mode = str(raw.get("mode") or "cards").strip().lower()
+    if mode not in CANVAS_MODES:
+        mode = "cards"
+
+    zones_out: list[dict[str, Any]] = []
+    raw_zones = raw.get("zones")
+    if isinstance(raw_zones, (list, tuple)) and len(raw_zones) > 0:
+        seen_zids: set[str] = set()
+        for idx, z in enumerate(raw_zones):
+            if not isinstance(z, Mapping):
+                continue
+            zid = str(z.get("id") or f"zone_{idx + 1}").strip()[:32] or f"zone_{idx + 1}"
+            if zid in seen_zids:
+                zid = f"{zid}_{idx + 1}"
+            seen_zids.add(zid)
+            title = str(z.get("title") or zid.title()).strip()[:28] or f"Group {idx + 1}"
+            accent = str(z.get("accent") or "blue").strip().lower()
+            if accent not in CANVAS_CARD_ACCENTS:
+                accent = "blue"
+            apps: list[str] = []
+            for a in (z.get("app_ids") or ()):
+                sid = str(a or "").strip()
+                if sid in GEM_APP_BY_ID and sid not in apps:
+                    apps.append(sid)
+            zones_out.append({"id": zid, "title": title, "accent": accent, "app_ids": apps})
+    if not zones_out:
+        zones_out = base["zones"]
+
+    raw_dock = raw.get("quick_dock_ids")
+    dock_ids: list[str] = []
+    if isinstance(raw_dock, (list, tuple)):
+        for a in raw_dock:
+            sid = str(a or "").strip()
+            if sid in GEM_APP_BY_ID and sid not in dock_ids:
+                dock_ids.append(sid)
+    else:
+        dock_ids = list(base["quick_dock_ids"])
+
+    bg_color = str(raw.get("bg_color") or "").strip()
+    if not (len(bg_color) == 7 and bg_color.startswith("#") and all(c in "0123456789abcdefABCDEF" for c in bg_color[1:])):
+        bg_color = ""
+
+    bg_image = str(raw.get("bg_image") or "").strip()
+    try:
+        bg_dim = max(0.0, min(0.90, float(raw.get("bg_dim", 0.45))))
+    except (TypeError, ValueError):
+        bg_dim = 0.45
+
+    pattern = str(raw.get("pattern") or "").strip()
+    if pattern and pattern not in ALL_CANVAS_PATTERN_IDS:
+        pattern = ""
+
+    try:
+        icon_size = max(24, min(64, int(raw.get("icon_size", 36))))
+    except (TypeError, ValueError):
+        icon_size = 36
+
+    try:
+        snap_grid = max(1, min(64, int(raw.get("snap_grid", 24))))
+    except (TypeError, ValueError):
+        snap_grid = 24
+
+    tile_positions: dict[str, list[int]] = {}
+    raw_pos = raw.get("tile_positions")
+    if isinstance(raw_pos, Mapping):
+        for k, v in raw_pos.items():
+            sid = str(k or "").strip()
+            if sid in GEM_APP_BY_ID and isinstance(v, (list, tuple)) and len(v) == 2:
+                try:
+                    tile_positions[sid] = [max(0, min(4000, int(v[0]))), max(0, min(3000, int(v[1])))]
+                except (TypeError, ValueError):
+                    pass
+
+    app_labels: dict[str, str] = {}
+    raw_lbls = raw.get("app_labels")
+    if isinstance(raw_lbls, Mapping):
+        for k, v in raw_lbls.items():
+            sid = str(k or "").strip()
+            lbl = str(v or "").strip()[:28]
+            if sid in GEM_APP_BY_ID and lbl:
+                app_labels[sid] = lbl
+
+    return {
+        "mode": mode,
+        "zones": zones_out,
+        "quick_dock_ids": dock_ids,
+        "show_quick_dock": bool(raw.get("show_quick_dock", True)),
+        "bg_color": bg_color,
+        "bg_image": bg_image,
+        "bg_dim": round(bg_dim, 3),
+        "pattern": pattern,
+        "icon_size": icon_size,
+        "snap_grid": snap_grid,
+        "tile_positions": tile_positions,
+        "app_labels": app_labels,
+    }
+
+
+def _save_canvas_layout(prefs: dict[str, Any], layout: dict[str, Any]) -> dict[str, Any]:
+    clean = normalize_canvas_layout(layout)
+    prefs["shell_dock_schema"] = SHELL_PREFS_SCHEMA
+    prefs["shell_canvas_layout"] = clean
+    return clean
+
+
+def move_zone_app(
+    prefs: dict[str, Any],
+    app_id: str,
+    target_zone_id: str,
+    target_index: int | None = None,
+    *,
+    source_zone_id: str | None = None,
+) -> dict[str, Any]:
+    """Move or insert `app_id` into `target_zone_id` at `target_index`, removing from `source_zone_id` if given."""
+    cfg = normalize_shell_prefs(prefs)
+    lay = dict(cfg["shell_canvas_layout"])
+    zones = [dict(z, app_ids=list(z["app_ids"])) for z in lay["zones"]]
+    if app_id not in GEM_APP_BY_ID:
+        return lay
+    # Remove from source zone (or target zone for intra-zone reorder)
+    for z in zones:
+        if source_zone_id and z["id"] == source_zone_id and app_id in z["app_ids"]:
+            z["app_ids"].remove(app_id)
+        elif z["id"] == target_zone_id and app_id in z["app_ids"]:
+            z["app_ids"].remove(app_id)
+    for z in zones:
+        if z["id"] == target_zone_id:
+            idx = len(z["app_ids"]) if target_index is None else max(0, min(len(z["app_ids"]), int(target_index)))
+            z["app_ids"].insert(idx, app_id)
+            break
+    lay["zones"] = zones
+    return _save_canvas_layout(prefs, lay)
+
+
+def remove_zone_app(prefs: dict[str, Any], zone_id: str, app_id: str) -> dict[str, Any]:
+    """Remove an app from a specific Canvas zone card."""
+    cfg = normalize_shell_prefs(prefs)
+    lay = dict(cfg["shell_canvas_layout"])
+    lay["zones"] = [
+        dict(z, app_ids=[a for a in z["app_ids"] if not (z["id"] == zone_id and a == app_id)])
+        for z in lay["zones"]
+    ]
+    return _save_canvas_layout(prefs, lay)
+
+
+def add_zone_card(
+    prefs: dict[str, Any],
+    title: str = "Workspace",
+    accent: str = "blue",
+    app_ids: Sequence[str] = (),
+) -> dict[str, Any]:
+    """Add a new customizable card to the Canvas Home."""
+    cfg = normalize_shell_prefs(prefs)
+    lay = dict(cfg["shell_canvas_layout"])
+    zones = [dict(z, app_ids=list(z["app_ids"])) for z in lay["zones"]]
+    existing = {z["id"] for z in zones}
+    n = len(zones) + 1
+    while f"custom_{n}" in existing:
+        n += 1
+    acc = accent if accent in CANVAS_CARD_ACCENTS else "blue"
+    clean_apps = [a for a in app_ids if a in GEM_APP_BY_ID]
+    zones.append({"id": f"custom_{n}", "title": str(title or f"Group {n}").strip()[:28], "accent": acc, "app_ids": clean_apps})
+    lay["zones"] = zones
+    return _save_canvas_layout(prefs, lay)
+
+
+def update_zone_card(
+    prefs: dict[str, Any],
+    zone_id: str,
+    *,
+    title: str | None = None,
+    accent: str | None = None,
+) -> dict[str, Any]:
+    """Rename or recolor a Canvas zone card."""
+    cfg = normalize_shell_prefs(prefs)
+    lay = dict(cfg["shell_canvas_layout"])
+    zones = []
+    for z in lay["zones"]:
+        nz = dict(z, app_ids=list(z["app_ids"]))
+        if nz["id"] == zone_id:
+            if title is not None and str(title).strip():
+                nz["title"] = str(title).strip()[:28]
+            if accent is not None and accent in CANVAS_CARD_ACCENTS:
+                nz["accent"] = accent
+        zones.append(nz)
+    lay["zones"] = zones
+    return _save_canvas_layout(prefs, lay)
+
+
+def remove_zone_card(prefs: dict[str, Any], zone_id: str) -> dict[str, Any]:
+    """Delete a Canvas zone card (retaining at least 1 card if all would be deleted)."""
+    cfg = normalize_shell_prefs(prefs)
+    lay = dict(cfg["shell_canvas_layout"])
+    kept = [dict(z, app_ids=list(z["app_ids"])) for z in lay["zones"] if z["id"] != zone_id]
+    if kept:
+        lay["zones"] = kept
+    return _save_canvas_layout(prefs, lay)
+
+
+def reorder_zone_card(prefs: dict[str, Any], zone_id: str, delta: int | None = None, *, target_index: int | None = None) -> dict[str, Any]:
+    """Move a Canvas zone card left/right or directly to `target_index`."""
+    cfg = normalize_shell_prefs(prefs)
+    lay = dict(cfg["shell_canvas_layout"])
+    zones = [dict(z, app_ids=list(z["app_ids"])) for z in lay["zones"]]
+    ids = [z["id"] for z in zones]
+    if zone_id not in ids:
+        return lay
+    cur = ids.index(zone_id)
+    item = zones.pop(cur)
+    if target_index is not None:
+        nxt = max(0, min(len(zones), int(target_index)))
+    else:
+        nxt = max(0, min(len(zones), cur + int(delta or 0)))
+    zones.insert(nxt, item)
+    lay["zones"] = zones
+    return _save_canvas_layout(prefs, lay)
+
+
+def reorder_quick_dock_app(
+    prefs: dict[str, Any],
+    app_id: str,
+    target_index: int | None = None,
+    *,
+    delta: int | None = None,
+) -> dict[str, Any]:
+    """Move or insert an app inside the bottom Quick Dock."""
+    cfg = normalize_shell_prefs(prefs)
+    lay = dict(cfg["shell_canvas_layout"])
+    dock = list(lay["quick_dock_ids"])
+    if app_id not in GEM_APP_BY_ID:
+        return lay
+    if app_id in dock:
+        cur = dock.index(app_id)
+        dock.pop(cur)
+        if target_index is not None:
+            nxt = max(0, min(len(dock), int(target_index)))
+        else:
+            nxt = max(0, min(len(dock), cur + int(delta or 0)))
+        dock.insert(nxt, app_id)
+    else:
+        nxt = len(dock) if target_index is None else max(0, min(len(dock), int(target_index)))
+        dock.insert(nxt, app_id)
+    lay["quick_dock_ids"] = dock
+    return _save_canvas_layout(prefs, lay)
+
+
+def toggle_quick_dock_app(prefs: dict[str, Any], app_id: str) -> dict[str, Any]:
+    """Add or remove an app from the bottom Quick Dock."""
+    cfg = normalize_shell_prefs(prefs)
+    lay = dict(cfg["shell_canvas_layout"])
+    dock = list(lay["quick_dock_ids"])
+    if app_id in dock:
+        dock.remove(app_id)
+    elif app_id in GEM_APP_BY_ID:
+        dock.append(app_id)
+    lay["quick_dock_ids"] = dock
+    return _save_canvas_layout(prefs, lay)
+
+
+def reorder_canvas_icon(prefs: dict[str, Any], app_id: str, target_index: int | None = None, *, delta: int | None = None) -> list[str]:
+    """Reorder an app tile on the Icon Grid Canvas."""
+    cfg = normalize_shell_prefs(prefs)
+    icons = list(cfg["shell_canvas_icons"])
+    if app_id not in icons:
+        return icons
+    cur = icons.index(app_id)
+    icons.pop(cur)
+    if target_index is not None:
+        nxt = max(0, min(len(icons), int(target_index)))
+    else:
+        nxt = max(0, min(len(icons), cur + int(delta or 0)))
+    icons.insert(nxt, app_id)
+    prefs["shell_dock_schema"] = SHELL_PREFS_SCHEMA
+    prefs["shell_canvas_icons"] = icons
+    return icons
+
+
+def set_canvas_tile_position(prefs: dict[str, Any], app_id: str, x: int, y: int, *, snap: int | None = None) -> dict[str, Any]:
+    """Persist a freeform (x, y) position for a Canvas tile (optional grid snap)."""
+    cfg = normalize_shell_prefs(prefs)
+    lay = dict(cfg["shell_canvas_layout"])
+    pos = dict(lay["tile_positions"])
+    if app_id in GEM_APP_BY_ID:
+        grid = int(lay["snap_grid"]) if snap is None else max(1, int(snap))
+        sx = max(0, int(round(x / float(grid)) * grid)) if grid > 1 else max(0, int(x))
+        sy = max(0, int(round(y / float(grid)) * grid)) if grid > 1 else max(0, int(y))
+        pos[app_id] = [sx, sy]
+    lay["tile_positions"] = pos
+    return _save_canvas_layout(prefs, lay)
+
+
+def set_app_custom_label(prefs: dict[str, Any], app_id: str, label: str | None) -> dict[str, Any]:
+    """Set or clear a custom display label for any app on the Canvas and Quick Dock."""
+    cfg = normalize_shell_prefs(prefs)
+    lay = dict(cfg["shell_canvas_layout"])
+    lbls = dict(lay["app_labels"])
+    clean = str(label or "").strip()[:28]
+    if app_id in GEM_APP_BY_ID:
+        if clean:
+            lbls[app_id] = clean
+        else:
+            lbls.pop(app_id, None)
+    lay["app_labels"] = lbls
+    return _save_canvas_layout(prefs, lay)
+
+
+def set_canvas_style(prefs: dict[str, Any], **kwargs: Any) -> dict[str, Any]:
+    """Update mode, bg_color, bg_image, bg_dim, pattern, icon_size, show_quick_dock, or snap_grid."""
+    cfg = normalize_shell_prefs(prefs)
+    lay = dict(cfg["shell_canvas_layout"])
+    for key in ("mode", "bg_color", "bg_image", "bg_dim", "pattern", "icon_size", "show_quick_dock", "snap_grid"):
+        if key in kwargs and kwargs[key] is not None:
+            lay[key] = kwargs[key]
+    return _save_canvas_layout(prefs, lay)
+
+
+def reset_canvas_layout(prefs: dict[str, Any]) -> dict[str, Any]:
+    """Restore the editable Canvas & Quick Dock layout back to clean defaults."""
+    prefs["shell_canvas_backdrop"] = DEFAULT_CANVAS_BACKDROP
+    return _save_canvas_layout(prefs, default_canvas_layout())
 
 
 def normalize_shell_prefs(prefs: Mapping[str, Any] | None) -> dict[str, Any]:
@@ -1090,6 +1499,7 @@ def normalize_shell_prefs(prefs: Mapping[str, Any] | None) -> dict[str, Any]:
     graph_prefs = normalize_graph_prefs(raw.get("shell_graph_prefs"))
     wordchart_prefs = normalize_wordchart_prefs(raw.get("shell_wordchart_prefs"))
     deck_prefs = normalize_deck_prefs(raw.get("shell_deck_prefs"))
+    canvas_layout = normalize_canvas_layout(raw.get("shell_canvas_layout"))
     return {
         "shell_dock_schema": SHELL_PREFS_SCHEMA,
         "shell_dock_pins": pins,
@@ -1099,6 +1509,7 @@ def normalize_shell_prefs(prefs: Mapping[str, Any] | None) -> dict[str, Any]:
         "shell_icon_pack": icon_pack,
         "shell_app_looks": app_looks,
         "shell_canvas_backdrop": canvas_backdrop,
+        "shell_canvas_layout": canvas_layout,
         "shell_graph_prefs": graph_prefs,
         "shell_wordchart_prefs": wordchart_prefs,
         "shell_deck_prefs": deck_prefs,
@@ -1638,7 +2049,7 @@ def _open_app_look_popover(
 
 
 class GemCanvasView:
-    """Default right-pane Desktop Canvas: blank by default, holding only user-added app icons."""
+    """Fully Editable Right-Pane Desktop Canvas: drag-and-drop apps, cards, Quick Dock, freeform XY, & custom backdrops."""
 
     def __init__(
         self,
@@ -1662,9 +2073,14 @@ class GemCanvasView:
         on_set_canvas_backdrop: Callable[[str], None] | None = None,
         on_open_look_settings: Callable[[], None] | None = None,
         on_open_aes_vdi_pt: Callable[[str], None] | None = None,
+        get_canvas_layout: Callable[[], dict[str, Any]] | None = None,
+        on_mutate_canvas_layout: Callable[[Callable[[dict[str, Any]], Any]], Any] | None = None,
+        on_add_to_canvas: Callable[[str], list[str]] | None = None,
+        on_reorder_canvas_icon: Callable[[str, int], list[str]] | None = None,
     ) -> None:
-        Gtk, _, _, Pango = _import_gtk()
+        Gtk, Gdk, _, Pango = _import_gtk()
         self._Gtk = Gtk
+        self._Gdk = Gdk
         self._Pango = Pango
         self._get_canvas_icons = get_canvas_icons
         self._get_pins = get_pins
@@ -1685,11 +2101,21 @@ class GemCanvasView:
         self._on_set_canvas_backdrop = on_set_canvas_backdrop
         self._on_open_look_settings = on_open_look_settings
         self._on_open_aes_vdi_pt = on_open_aes_vdi_pt
+        self._local_prefs_fallback: dict[str, Any] = {}
+        self._get_canvas_layout_cb = get_canvas_layout
+        self._on_mutate_canvas_layout_cb = on_mutate_canvas_layout
+        self._on_add_to_canvas = on_add_to_canvas
+        self._on_reorder_canvas_icon = on_reorder_canvas_icon
+
         self._theme: dict[str, Any] = {"ink": (0.93, 0.95, 0.98)}
+        self._edit_mode: bool = False
         self._tile_widgets: dict[str, Any] = {}
         self._dock_widgets: dict[str, Any] = {}
         self._home_quick_widgets: dict[str, Any] = {}
+        self._freeform_widgets: dict[str, Any] = {}
         self._open_popovers: list[Any] = []
+        self._dnd_targets = [Gtk.TargetEntry.new("text/plain", Gtk.TargetFlags.SAME_APP, 0)]
+        self._freeform_drag_state: dict[str, Any] = {}
 
         self.widget = Gtk.EventBox()
         self.widget.set_visible_window(False)
@@ -1699,54 +2125,30 @@ class GemCanvasView:
 
         canvas_vbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
 
+        # ---- Floating Edit Canvas Bar (100% hidden in normal mode; zero visual clutter) ----
+        self._edit_bar_wrap = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
+        self._edit_bar_wrap.set_halign(Gtk.Align.CENTER)
+        self._edit_bar_wrap.set_margin_top(8)
+        self._edit_bar_wrap.set_margin_bottom(2)
+        self._edit_bar_wrap.set_no_show_all(True)
+        self._edit_bar_wrap.set_visible(False)
+        self._edit_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        self._edit_bar.get_style_context().add_class("gem-os-edit-bar")
+        self._build_edit_bar_controls()
+        self._edit_bar_wrap.pack_start(self._edit_bar, False, False, 0)
+        canvas_vbox.pack_start(self._edit_bar_wrap, False, False, 0)
+
         self._stack = Gtk.Stack()
         self._stack.set_transition_type(Gtk.StackTransitionType.NONE)
 
-        # ---- Enterprise Spatial Home (Presentation Team '87 x Modern Spatial OS) ----
+        # ---- Mode 1: Editable Zone Cards Home ----
         home_scroll = Gtk.ScrolledWindow()
-        home_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
-        self._home_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=22)
-        self._home_box.set_border_width(24)
+        home_scroll.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
+        self._home_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=20)
+        self._home_box.set_border_width(22)
         self._home_box.set_halign(Gtk.Align.CENTER)
         self._home_box.set_valign(Gtk.Align.CENTER)
 
-        # Architectural Nuclide Research ||| Masthead (Rule of 3 optical identity)
-        masthead = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=5)
-        masthead.set_halign(Gtk.Align.CENTER)
-        m_title = Gtk.Label()
-        m_title.set_markup(
-            'Nuclide Research  <span foreground="#60A5FA">|</span>'
-            '<span alpha="45%">|</span>'
-            '<span foreground="#F472B6">|</span>'
-        )
-        m_title.get_style_context().add_class("gem-os-masthead-title")
-        m_sub = Gtk.Label(label="INSPECT  ·  OPERATE  ·  SECURE")
-        m_sub.get_style_context().add_class("gem-os-masthead-sub")
-        masthead.pack_start(m_title, False, False, 0)
-        masthead.pack_start(m_sub, False, False, 0)
-        self._home_box.pack_start(masthead, False, False, 2)
-
-        # Centered Spotlight / Command Palette trigger (aligned with 3-Zone Grid)
-        self.home_search_btn = Gtk.Button()
-        self.home_search_btn.set_relief(Gtk.ReliefStyle.NONE)
-        self.home_search_btn.set_can_focus(False)
-        self.home_search_btn.set_halign(Gtk.Align.CENTER)
-        self.home_search_btn.get_style_context().add_class("gem-os-spatial-search-pill")
-        s_inner = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
-        s_icon = _symbolic_icon("system-search-symbolic", 15)
-        s_lbl = Gtk.Label(label="Jump to any app, Rome OS workspace, or 4-Pillar syscall...", xalign=0)
-        s_lbl.get_style_context().add_class("gem-os-canvas-hint")
-        s_kbd = Gtk.Label(label="Ctrl+K")
-        s_kbd.get_style_context().add_class("gem-os-shortcut-badge")
-        s_inner.pack_start(s_icon, False, False, 0)
-        s_inner.pack_start(s_lbl, True, True, 0)
-        s_inner.pack_end(s_kbd, False, False, 0)
-        self.home_search_btn.add(s_inner)
-        self.home_search_btn.connect("clicked", lambda *_: self._on_open_show_apps())
-        self._set_a11y(self.home_search_btn, "gem-command-palette", "Open GEM Command Palette and Applications (Ctrl+K)")
-        self._home_box.pack_start(self.home_search_btn, False, False, 0)
-
-        # 3-Zone Enterprise Quick-Launch Grid (Gestalt Gamma = 36 / 12 = 3.0 > phi)
         self._home_zones_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=int(DEFAULT_INTER_GAP_PX))
         self._home_zones_row.set_homogeneous(True)
         self._home_zones_row.set_halign(Gtk.Align.CENTER)
@@ -1754,7 +2156,7 @@ class GemCanvasView:
         home_scroll.add(self._home_box)
         self._stack.add_named(home_scroll, "empty")
 
-        # ---- Populated User-Pinned Desktop Icon Canvas ----
+        # ---- Mode 2: Reorderable Desktop Icon Grid ----
         sw = Gtk.ScrolledWindow()
         sw.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         self.flow = Gtk.FlowBox()
@@ -1770,19 +2172,496 @@ class GemCanvasView:
         sw.add(self.flow)
         self._stack.add_named(sw, "icons")
 
-        # ---- Floating Bottom-Edge macOS-Style Enterprise Quick Dock ----
-        dock_wrap = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
-        dock_wrap.set_halign(Gtk.Align.CENTER)
-        dock_wrap.set_margin_top(6)
-        dock_wrap.set_margin_bottom(14)
+        # ---- Mode 3: Freeform XY Drag-Anywhere Desktop Canvas ----
+        ff_sw = Gtk.ScrolledWindow()
+        ff_sw.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
+        self._freeform_fixed = Gtk.Fixed()
+        ff_sw.add(self._freeform_fixed)
+        self._stack.add_named(ff_sw, "freeform")
+
+        # ---- Mode 4: Blank Zen Canvas (Pure backdrop + optional Dock) ----
+        blank_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        self._stack.add_named(blank_box, "blank")
+
+        # ---- Floating Bottom-Edge Reorderable Quick Dock ----
+        self._dock_wrap = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
+        self._dock_wrap.set_halign(Gtk.Align.CENTER)
+        self._dock_wrap.set_margin_top(6)
+        self._dock_wrap.set_margin_bottom(14)
         self.quick_dock = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         self.quick_dock.get_style_context().add_class("gem-os-dock-pill")
-        dock_wrap.pack_start(self.quick_dock, False, False, 0)
+        self._setup_drop_target(self.quick_dock, self._on_dock_drop_append)
+        self._dock_wrap.pack_start(self.quick_dock, False, False, 0)
 
         canvas_vbox.pack_start(self._stack, True, True, 0)
-        canvas_vbox.pack_end(dock_wrap, False, False, 0)
+        canvas_vbox.pack_end(self._dock_wrap, False, False, 0)
         self.widget.add(canvas_vbox)
         self.refresh()
+
+    def _layout(self) -> dict[str, Any]:
+        if self._get_canvas_layout_cb is not None:
+            try:
+                return normalize_canvas_layout(self._get_canvas_layout_cb())
+            except Exception:
+                pass
+        return normalize_shell_prefs(self._local_prefs_fallback)["shell_canvas_layout"]
+
+    def _mutate_layout(self, mutator: Callable[[dict[str, Any]], Any]) -> None:
+        if self._on_mutate_canvas_layout_cb is not None:
+            self._on_mutate_canvas_layout_cb(mutator)
+        else:
+            mutator(self._local_prefs_fallback)
+            self.refresh()
+
+    def _app_label(self, spec: GemAppSpec, lay: Mapping[str, Any] | None = None) -> str:
+        cur = lay if lay is not None else self._layout()
+        custom = str((cur.get("app_labels") or {}).get(spec.id) or "").strip()
+        return custom or spec.label
+
+    def is_edit_mode(self) -> bool:
+        return bool(self._edit_mode)
+
+    def set_edit_mode(self, enabled: bool) -> bool:
+        want = bool(enabled)
+        self._edit_mode = want
+        self._edit_bar_wrap.set_no_show_all(not want)
+        self._edit_bar_wrap.set_visible(want)
+        if want:
+            self._edit_bar_wrap.show_all()
+        self.refresh()
+        return self._edit_mode
+
+    def _build_edit_bar_controls(self) -> None:
+        Gtk = self._Gtk
+
+        def _pill(label: str, cb: Callable[[], None], tip: str = "") -> Any:
+            b = Gtk.Button(label=label)
+            b.set_relief(Gtk.ReliefStyle.NONE)
+            b.set_can_focus(False)
+            b.get_style_context().add_class("gem-os-edit-pill")
+            if tip:
+                b.set_tooltip_text(tip)
+            b.connect("clicked", lambda *_: cb())
+            self._edit_bar.pack_start(b, False, False, 0)
+            return b
+
+        self._mode_btns: dict[str, Any] = {}
+        for mid, mlabel in (("cards", "Cards"), ("grid", "Grid"), ("freeform", "Freeform"), ("blank", "Blank")):
+            btn = _pill(mlabel, lambda m=mid: self._switch_canvas_mode(m), f"Switch Canvas to {mlabel} mode")
+            self._mode_btns[mid] = btn
+
+        self._edit_bar.pack_start(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL), False, False, 2)
+        _pill("+ Card", lambda: self._open_add_card_popover(self._edit_bar), "Add a new custom app card")
+        _pill("+ App", lambda: self._open_app_picker_popover(self._edit_bar, target="auto"), "Add any app to Canvas or Dock")
+        self._bg_studio_btn = _pill("Bg...", lambda: self._open_background_studio_popover(self._bg_studio_btn), "Change Canvas pattern, solid color, or wallpaper image")
+        _pill("A-", lambda: self._step_icon_size(-4), "Smaller icons")
+        _pill("A+", lambda: self._step_icon_size(4), "Larger icons")
+        self._dock_toggle_btn = _pill("Dock", self._toggle_quick_dock_visible, "Show or hide bottom Quick Dock")
+        _pill("Reset", self._reset_all_canvas_edits, "Reset Canvas layout, colors, and labels to default")
+        _pill("Done", lambda: self.set_edit_mode(False), "Finish editing Canvas")
+
+    def _sync_edit_bar_state(self, lay: Mapping[str, Any]) -> None:
+        mode = str(lay.get("mode") or "cards")
+        for mid, btn in self._mode_btns.items():
+            sc = btn.get_style_context()
+            if mid == mode:
+                sc.add_class("gem-os-seg-btn-active")
+            else:
+                sc.remove_class("gem-os-seg-btn-active")
+        if hasattr(self, "_dock_toggle_btn"):
+            sc_d = self._dock_toggle_btn.get_style_context()
+            if lay.get("show_quick_dock", True):
+                sc_d.add_class("gem-os-seg-btn-active")
+            else:
+                sc_d.remove_class("gem-os-seg-btn-active")
+
+    def _switch_canvas_mode(self, mode: str) -> None:
+        if mode in ("grid", "freeform") and not self._get_canvas_icons() and self._on_add_to_canvas is not None:
+            # Seed Grid / Freeform from the current Zone Cards so user immediately sees movable apps
+            lay = self._layout()
+            seen: list[str] = []
+            for z in lay["zones"]:
+                for aid in z["app_ids"]:
+                    if aid not in seen:
+                        seen.append(aid)
+            for aid in seen[:12]:
+                self._on_add_to_canvas(aid)
+        self._mutate_layout(lambda p: set_canvas_style(p, mode=mode))
+
+    def _step_icon_size(self, delta: int) -> None:
+        cur = int(self._layout().get("icon_size", 36))
+        self._mutate_layout(lambda p: set_canvas_style(p, icon_size=max(24, min(64, cur + int(delta)))))
+
+    def _toggle_quick_dock_visible(self) -> None:
+        cur = bool(self._layout().get("show_quick_dock", True))
+        self._mutate_layout(lambda p: set_canvas_style(p, show_quick_dock=(not cur)))
+
+    def _reset_all_canvas_edits(self) -> None:
+        self._on_clear_canvas()
+        self._mutate_layout(reset_canvas_layout)
+
+    def _setup_drag_source(self, widget: Any, payload: str) -> None:
+        Gdk = self._Gdk
+        widget.drag_source_set(Gdk.ModifierType.BUTTON1_MASK, self._dnd_targets, Gdk.DragAction.MOVE)
+        widget.connect("drag-data-get", lambda _w, _ctx, sel, _info, _t, data=payload: sel.set_text(data, -1))
+
+    def _setup_drop_target(self, widget: Any, handler: Callable[[str], None]) -> None:
+        Gtk, Gdk = self._Gtk, self._Gdk
+        widget.drag_dest_set(Gtk.DestDefaults.ALL, self._dnd_targets, Gdk.DragAction.MOVE)
+
+        def _on_recv(_w: Any, _ctx: Any, _x: int, _y: int, sel: Any, _info: int, _t: int) -> None:
+            txt = (sel.get_text() or "").strip()
+            if txt:
+                handler(txt)
+
+        widget.connect("drag-data-received", _on_recv)
+
+    def _parse_drag_payload(self, payload: str) -> tuple[str, str, str]:
+        parts = str(payload or "").split(":", 2)
+        kind = parts[0] if parts else ""
+        if kind == "zone" and len(parts) == 3:
+            return ("zone", parts[1], parts[2])
+        if kind in ("dock", "grid", "card") and len(parts) >= 2:
+            return (kind, "", ":".join(parts[1:]))
+        return ("", "", "")
+
+    def _on_dock_drop_append(self, payload: str) -> None:
+        kind, _src_z, aid = self._parse_drag_payload(payload)
+        if kind in ("zone", "dock", "grid") and aid in GEM_APP_BY_ID:
+            self._mutate_layout(lambda p: reorder_quick_dock_app(p, aid))
+
+    def _on_dock_drop_at(self, target_idx: int, payload: str) -> None:
+        kind, _src_z, aid = self._parse_drag_payload(payload)
+        if kind in ("zone", "dock", "grid") and aid in GEM_APP_BY_ID:
+            self._mutate_layout(lambda p: reorder_quick_dock_app(p, aid, target_index=target_idx))
+
+    def _on_zone_drop(self, target_zone_id: str, target_idx: int | None, payload: str) -> None:
+        kind, src_z, item_id = self._parse_drag_payload(payload)
+        if kind == "card" and item_id:
+            lay = self._layout()
+            zids = [z["id"] for z in lay["zones"]]
+            if target_zone_id in zids:
+                t_idx = zids.index(target_zone_id)
+                self._mutate_layout(lambda p: reorder_zone_card(p, item_id, target_index=t_idx))
+            return
+        if kind in ("zone", "dock", "grid") and item_id in GEM_APP_BY_ID:
+            self._mutate_layout(
+                lambda p: move_zone_app(
+                    p,
+                    item_id,
+                    target_zone_id,
+                    target_index=target_idx,
+                    source_zone_id=(src_z if kind == "zone" else None),
+                )
+            )
+
+    def _on_grid_drop_at(self, target_idx: int, payload: str) -> None:
+        kind, _src_z, aid = self._parse_drag_payload(payload)
+        if aid not in GEM_APP_BY_ID:
+            return
+        if kind != "grid" and self._on_add_to_canvas is not None:
+            self._on_add_to_canvas(aid)
+        if self._on_reorder_canvas_icon is not None:
+            self._on_reorder_canvas_icon(aid, target_idx)
+        else:
+            self._mutate_layout(lambda p: reorder_canvas_icon(p, aid, target_index=target_idx))
+
+    def _open_inline_text_popover(
+        self,
+        anchor: Any,
+        *,
+        title: str,
+        initial: str,
+        placeholder: str,
+        on_submit: Callable[[str], None],
+    ) -> None:
+        Gtk = self._Gtk
+        pop = Gtk.Popover.new(anchor)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        box.set_border_width(10)
+        lbl = Gtk.Label(label=title, xalign=0)
+        lbl.get_style_context().add_class("gem-os-app-label")
+        entry = Gtk.Entry()
+        entry.set_text(initial)
+        entry.set_placeholder_text(placeholder)
+        entry.set_width_chars(22)
+
+        def _commit(*_args: Any) -> None:
+            val = entry.get_text().strip()
+            pop.popdown()
+            on_submit(val)
+
+        entry.connect("activate", _commit)
+        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        ok_b = Gtk.Button(label="Apply")
+        ok_b.get_style_context().add_class("gem-os-edit-pill")
+        ok_b.connect("clicked", _commit)
+        row.pack_end(ok_b, False, False, 0)
+        box.pack_start(lbl, False, False, 0)
+        box.pack_start(entry, False, False, 0)
+        box.pack_start(row, False, False, 0)
+        box.show_all()
+        pop.add(box)
+        pop.popup()
+        entry.grab_focus()
+        self._open_popovers.append(pop)
+
+    def _open_add_card_popover(self, anchor: Any) -> None:
+        self._open_inline_text_popover(
+            anchor,
+            title="New Card Title",
+            initial="",
+            placeholder="e.g. Lab, Audio, Agents...",
+            on_submit=lambda val: self._mutate_layout(lambda p: add_zone_card(p, title=(val or "Custom"), accent="cyan")),
+        )
+
+    def _open_app_picker_popover(self, anchor: Any, *, target: str = "auto", zone_id: str | None = None) -> None:
+        Gtk = self._Gtk
+        pop = Gtk.Popover.new(anchor)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        box.set_border_width(8)
+        entry = Gtk.SearchEntry()
+        entry.set_placeholder_text("Filter apps...")
+        entry.set_width_chars(24)
+        sw = Gtk.ScrolledWindow()
+        sw.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        sw.set_min_content_height(220)
+        sw.set_max_content_height(280)
+        list_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        sw.add(list_box)
+
+        def _pick(aid: str) -> None:
+            pop.popdown()
+            if target == "dock":
+                self._mutate_layout(lambda p: reorder_quick_dock_app(p, aid))
+            elif target == "zone" and zone_id:
+                self._mutate_layout(lambda p: move_zone_app(p, aid, zone_id))
+            else:
+                lay = self._layout()
+                if lay["mode"] in ("grid", "freeform"):
+                    if self._on_add_to_canvas is not None:
+                        self._on_add_to_canvas(aid)
+                elif lay["zones"]:
+                    self._mutate_layout(lambda p: move_zone_app(p, aid, lay["zones"][0]["id"]))
+
+        def _populate(*_args: Any) -> None:
+            for ch in list(list_box.get_children()):
+                list_box.remove(ch)
+            q = entry.get_text().strip()
+            specs = [s for s in filter_app_catalog(q) if s.category == "app"][:32]
+            for sp in specs:
+                list_box.pack_start(_make_popover_menu_btn(sp.label, lambda k=sp.id: _pick(k)), False, False, 0)
+            list_box.show_all()
+
+        entry.connect("changed", _populate)
+        _populate()
+        box.pack_start(entry, False, False, 0)
+        box.pack_start(sw, True, True, 0)
+        box.show_all()
+        pop.add(box)
+        pop.popup()
+        entry.grab_focus()
+        self._open_popovers.append(pop)
+
+    def _open_background_studio_popover(self, anchor: Any) -> None:
+        Gtk, Gdk = self._Gtk, self._Gdk
+        lay = self._layout()
+        pop = Gtk.Popover.new(anchor)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        box.set_border_width(10)
+
+        hdr = Gtk.Label(label="Canvas Background & Pattern", xalign=0)
+        hdr.get_style_context().add_class("gem-os-app-label")
+        box.pack_start(hdr, False, False, 0)
+
+        # 1. All 6 Patterns (3 classic + 3 architectural)
+        pat_grid = Gtk.Grid()
+        pat_grid.set_row_spacing(4)
+        pat_grid.set_column_spacing(4)
+        cur_pat = str(lay.get("pattern") or self._get_canvas_backdrop() or "clean")
+        all_pats = (*GEM_CANVAS_BACKDROPS, *EXTRA_CANVAS_PATTERNS)
+        for idx, bd in enumerate(all_pats):
+            b = Gtk.Button(label=bd.label)
+            b.set_can_focus(False)
+            b.get_style_context().add_class("gem-os-edit-pill")
+            if bd.id == cur_pat:
+                b.get_style_context().add_class("gem-os-seg-btn-active")
+
+            def _set_p(_w: Any, pid: str = bd.id) -> None:
+                if pid in GEM_CANVAS_BACKDROP_BY_ID and self._on_set_canvas_backdrop is not None:
+                    self._on_set_canvas_backdrop(pid)
+                self._mutate_layout(lambda p: set_canvas_style(p, pattern=pid))
+                pop.popdown()
+
+            b.connect("clicked", _set_p)
+            pat_grid.attach(b, idx % 3, idx // 3, 1, 1)
+        box.pack_start(pat_grid, False, False, 0)
+
+        # 2. Solid Color Swatches + Native Color Picker
+        box.pack_start(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL), False, False, 0)
+        c_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        for cname, chex in (
+            ("Theme", ""),
+            ("Obsidian", "#0B0B0D"),
+            ("Midnight", "#0D1321"),
+            ("Slate", "#181B22"),
+            ("Forest", "#0E1A16"),
+            ("Plum", "#19101E"),
+        ):
+            cb = Gtk.Button(label=cname)
+            cb.set_can_focus(False)
+            cb.get_style_context().add_class("gem-os-edit-pill")
+            if lay.get("bg_color", "") == chex:
+                cb.get_style_context().add_class("gem-os-seg-btn-active")
+            cb.connect("clicked", lambda _w, hx=chex: (self._mutate_layout(lambda p: set_canvas_style(p, bg_color=hx)), pop.popdown()))
+            c_row.pack_start(cb, False, False, 0)
+        box.pack_start(c_row, False, False, 0)
+
+        pick_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        btn_color = Gtk.Button(label="Pick Custom Color...")
+        btn_color.get_style_context().add_class("gem-os-edit-pill")
+
+        def _pick_color(*_args: Any) -> None:
+            pop.popdown()
+            parent = self.widget.get_toplevel()
+            dlg = Gtk.ColorChooserDialog(title="Choose Canvas Color", parent=parent if isinstance(parent, Gtk.Window) else None)
+            rgba = Gdk.RGBA()
+            if lay.get("bg_color") and rgba.parse(lay["bg_color"]):
+                dlg.set_rgba(rgba)
+            if dlg.run() == Gtk.ResponseType.OK:
+                c = dlg.get_rgba()
+                hx = "#{:02X}{:02X}{:02X}".format(int(round(c.red * 255)), int(round(c.green * 255)), int(round(c.blue * 255)))
+                self._mutate_layout(lambda p: set_canvas_style(p, bg_color=hx))
+            dlg.destroy()
+
+        btn_color.connect("clicked", _pick_color)
+        pick_row.pack_start(btn_color, True, True, 0)
+
+        btn_img = Gtk.Button(label="Choose Wallpaper Image...")
+        btn_img.get_style_context().add_class("gem-os-edit-pill")
+
+        def _pick_image(*_args: Any) -> None:
+            pop.popdown()
+            parent = self.widget.get_toplevel()
+            dlg = Gtk.FileChooserDialog(
+                title="Choose Canvas Wallpaper Image",
+                parent=parent if isinstance(parent, Gtk.Window) else None,
+                action=Gtk.FileChooserAction.OPEN,
+            )
+            dlg.add_buttons(Gtk.STOCK_CANCEL, Gtk.ResponseType.CANCEL, Gtk.STOCK_OPEN, Gtk.ResponseType.OK)
+            flt = Gtk.FileFilter()
+            flt.set_name("Images (PNG, JPEG, WebP, SVG)")
+            for pat_s in ("*.png", "*.jpg", "*.jpeg", "*.webp", "*.svg"):
+                flt.add_pattern(pat_s)
+            dlg.add_filter(flt)
+            if dlg.run() == Gtk.ResponseType.OK:
+                fname = dlg.get_filename() or ""
+                if fname:
+                    self._mutate_layout(lambda p: set_canvas_style(p, bg_image=fname))
+            dlg.destroy()
+
+        btn_img.connect("clicked", _pick_image)
+        pick_row.pack_start(btn_img, True, True, 0)
+        box.pack_start(pick_row, False, False, 0)
+
+        if lay.get("bg_image"):
+            dim_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+            dim_lbl = Gtk.Label(label="Wallpaper Dim:", xalign=0)
+            dim_scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0.0, 0.85, 0.05)
+            dim_scale.set_value(float(lay.get("bg_dim", 0.45)))
+            dim_scale.set_draw_value(False)
+            dim_scale.set_size_request(140, -1)
+            dim_scale.connect("value-changed", lambda sc: self._mutate_layout(lambda p: set_canvas_style(p, bg_dim=round(sc.get_value(), 2))))
+            clr_img = Gtk.Button(label="Remove Image")
+            clr_img.get_style_context().add_class("gem-os-edit-pill")
+            clr_img.connect("clicked", lambda *_: (self._mutate_layout(lambda p: set_canvas_style(p, bg_image="")), pop.popdown()))
+            dim_row.pack_start(dim_lbl, False, False, 0)
+            dim_row.pack_start(dim_scale, True, True, 0)
+            dim_row.pack_end(clr_img, False, False, 0)
+            box.pack_start(dim_row, False, False, 0)
+
+        box.show_all()
+        pop.add(box)
+        pop.popup()
+        self._open_popovers.append(pop)
+
+    def _open_card_menu(self, anchor: Any, zone: Mapping[str, Any], zone_idx: int, total_zones: int) -> None:
+        Gtk = self._Gtk
+        zid = str(zone["id"])
+        pop = Gtk.Popover.new(anchor)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        box.set_border_width(6)
+
+        def _act(fn: Callable[[], None]) -> Callable[[], None]:
+            def _run() -> None:
+                pop.popdown()
+                fn()
+            return _run
+
+        box.pack_start(
+            _make_popover_menu_btn(
+                "Rename Card...",
+                _act(
+                    lambda: self._open_inline_text_popover(
+                        anchor,
+                        title="Rename Card",
+                        initial=str(zone["title"]),
+                        placeholder="Card name",
+                        on_submit=lambda val: self._mutate_layout(lambda p: update_zone_card(p, zid, title=val)),
+                    )
+                ),
+            ),
+            False,
+            False,
+            0,
+        )
+        box.pack_start(
+            _make_popover_menu_btn(
+                "Add App to This Card...",
+                _act(lambda: self._open_app_picker_popover(anchor, target="zone", zone_id=zid)),
+            ),
+            False,
+            False,
+            0,
+        )
+        box.pack_start(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL), False, False, 2)
+        for acc in CANVAS_CARD_ACCENTS:
+            mark = "✓ " if zone.get("accent") == acc else "   "
+            box.pack_start(
+                _make_popover_menu_btn(
+                    f"{mark}Color: {acc.title()}",
+                    _act(lambda a=acc: self._mutate_layout(lambda p: update_zone_card(p, zid, accent=a))),
+                ),
+                False,
+                False,
+                0,
+            )
+        box.pack_start(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL), False, False, 2)
+        if zone_idx > 0:
+            box.pack_start(
+                _make_popover_menu_btn("Move Card Left", _act(lambda: self._mutate_layout(lambda p: reorder_zone_card(p, zid, -1)))),
+                False,
+                False,
+                0,
+            )
+        if zone_idx < total_zones - 1:
+            box.pack_start(
+                _make_popover_menu_btn("Move Card Right", _act(lambda: self._mutate_layout(lambda p: reorder_zone_card(p, zid, 1)))),
+                False,
+                False,
+                0,
+            )
+        if total_zones > 1:
+            box.pack_start(
+                _make_popover_menu_btn("Delete Card", _act(lambda: self._mutate_layout(lambda p: remove_zone_card(p, zid)))),
+                False,
+                False,
+                0,
+            )
+        box.show_all()
+        pop.add(box)
+        pop.popup()
+        self._open_popovers.append(pop)
 
     @staticmethod
     def _set_a11y(widget: Any, name: str, desc: str) -> None:
@@ -1794,44 +2673,80 @@ class GemCanvasView:
         except Exception:
             pass
 
-    def _rebuild_spatial_home(self, *, scale: int, pack_id: str, app_looks: dict[str, str], open_apps: set[str]) -> None:
+    def _rebuild_spatial_home(self, *, scale: int, pack_id: str, app_looks: dict[str, str], open_apps: set[str], lay: dict[str, Any]) -> None:
         Gtk, Pango = self._Gtk, self._Pango
         for child in list(self._home_zones_row.get_children()):
             self._home_zones_row.remove(child)
         self._home_quick_widgets.clear()
 
-        for zone in SPATIAL_ZONES:
-            card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
-            card.set_size_request(246, -1)
+        zones = lay["zones"]
+        icon_sz = int(lay.get("icon_size", 36))
+        total_z = len(zones)
+        for z_idx, zone in enumerate(zones):
+            zid = str(zone["id"])
+            card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+            card.set_size_request(238, -1)
             sc = card.get_style_context()
             sc.add_class("gem-os-zone-card")
-            sc.add_class(f"gem-os-zone-{zone.accent}")
+            sc.add_class(f"gem-os-zone-{zone['accent']}")
+            self._setup_drop_target(card, lambda payload, tz=zid: self._on_zone_drop(tz, None, payload))
 
-            hdr = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
-            t_lbl = Gtk.Label(label=zone.title.upper(), xalign=0)
+            hdr_ev = Gtk.EventBox()
+            hdr_ev.set_visible_window(False)
+            self._setup_drag_source(hdr_ev, f"card:{zid}")
+            self._setup_drop_target(hdr_ev, lambda payload, tz=zid: self._on_zone_drop(tz, 0, payload))
+            hdr_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+            t_lbl = Gtk.Label(label=str(zone["title"]).upper(), xalign=0)
             t_lbl.get_style_context().add_class("gem-os-zone-title")
-            s_lbl = Gtk.Label(label=zone.subtitle, xalign=0)
-            s_lbl.get_style_context().add_class("gem-os-zone-sub")
-            hdr.pack_start(t_lbl, False, False, 0)
-            hdr.pack_start(s_lbl, False, False, 0)
-            card.pack_start(hdr, False, False, 2)
+            hdr_row.pack_start(t_lbl, True, True, 0)
 
-            for aid in zone.canvas_quick_ids:
+            if self._edit_mode:
+                btn_add = Gtk.Button(label="+")
+                btn_add.set_relief(Gtk.ReliefStyle.NONE)
+                btn_add.set_can_focus(False)
+                btn_add.set_tooltip_text("Add app to this card")
+                btn_add.get_style_context().add_class("gem-os-card-mini-btn")
+                btn_add.connect("clicked", lambda w, tz=zid: self._open_app_picker_popover(w, target="zone", zone_id=tz))
+                hdr_row.pack_end(btn_add, False, False, 0)
+
+                btn_cfg = Gtk.Button(label="...")
+                btn_cfg.set_relief(Gtk.ReliefStyle.NONE)
+                btn_cfg.set_can_focus(False)
+                btn_cfg.set_tooltip_text("Rename, recolor, move, or delete card")
+                btn_cfg.get_style_context().add_class("gem-os-card-mini-btn")
+                btn_cfg.connect("clicked", lambda w, zz=zone, zi=z_idx, tz_n=total_z: self._open_card_menu(w, zz, zi, tz_n))
+                hdr_row.pack_end(btn_cfg, False, False, 0)
+
+            hdr_ev.add(hdr_row)
+
+            def _on_hdr_press(w: Any, ev: Any, zz: dict[str, Any] = zone, zi: int = z_idx, tz_n: int = total_z) -> bool:
+                if ev.button == 3 or (self._edit_mode and ev.button == 1 and ev.type == self._Gdk.EventType._2BUTTON_PRESS):
+                    self._open_card_menu(w, zz, zi, tz_n)
+                    return True
+                return False
+
+            hdr_ev.connect("button-press-event", _on_hdr_press)
+            card.pack_start(hdr_ev, False, False, 2)
+
+            for r_idx, aid in enumerate(zone["app_ids"]):
                 spec = GEM_APP_BY_ID.get(aid)
                 if spec is None:
                     continue
+                disp_lbl = self._app_label(spec, lay)
                 role = app_role_cue(spec.id, spec.description)
                 btn = Gtk.Button()
                 btn.set_relief(Gtk.ReliefStyle.NONE)
                 btn.set_can_focus(False)
                 btn.get_style_context().add_class("gem-os-home-row-btn")
-                self._set_a11y(btn, f"gem-home:{spec.id}", f"{spec.label} ({zone.title}): {role}")
+                self._set_a11y(btn, f"gem-home:{spec.id}", f"{disp_lbl} ({zone['title']}): {role}")
+                self._setup_drag_source(btn, f"zone:{zid}:{spec.id}")
+                self._setup_drop_target(btn, lambda payload, tz=zid, ti=r_idx: self._on_zone_drop(tz, ti, payload))
 
                 row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
                 img = Gtk.Image.new_from_surface(
-                    render_app_icon_surface(spec.id, spec.accent, size=36, scale=scale, pack_id=pack_id, app_looks=app_looks)
+                    render_app_icon_surface(spec.id, spec.accent, size=icon_sz, scale=scale, pack_id=pack_id, app_looks=app_looks)
                 )
-                n_lbl = Gtk.Label(label=spec.label, xalign=0)
+                n_lbl = Gtk.Label(label=disp_lbl, xalign=0)
                 n_lbl.set_valign(Gtk.Align.CENTER)
                 n_lbl.set_ellipsize(Pango.EllipsizeMode.END)
                 n_lbl.get_style_context().add_class("gem-os-app-label")
@@ -1847,9 +2762,9 @@ class GemCanvasView:
                 btn.add(row)
                 btn.connect("clicked", lambda _b, k=spec.id: self._on_activate(k))
 
-                def _on_press(w: Any, ev: Any, sp: GemAppSpec = spec) -> bool:
+                def _on_press(w: Any, ev: Any, sp: GemAppSpec = spec, tz: str = zid, ri: int = r_idx) -> bool:
                     if ev.button == 3:
-                        self._open_icon_menu(w, sp)
+                        self._open_icon_menu(w, sp, context="zone", zone_id=tz, item_idx=ri)
                         return True
                     return False
 
@@ -1860,31 +2775,42 @@ class GemCanvasView:
             self._home_zones_row.pack_start(card, True, True, 0)
         self._home_zones_row.show_all()
 
-    def _rebuild_quick_dock(self, *, scale: int, pack_id: str, app_looks: dict[str, str], open_apps: set[str]) -> None:
+    def _rebuild_quick_dock(self, *, scale: int, pack_id: str, app_looks: dict[str, str], open_apps: set[str], lay: dict[str, Any]) -> None:
         Gtk = self._Gtk
+        show_dock = bool(lay.get("show_quick_dock", True))
+        self._dock_wrap.set_no_show_all(not show_dock)
+        self._dock_wrap.set_visible(show_dock)
+        if not show_dock:
+            return
+
         for child in list(self.quick_dock.get_children()):
             self.quick_dock.remove(child)
         self._dock_widgets.clear()
 
-        for aid in ENTERPRISE_DOCK_APP_IDS:
+        dock_ids = list(lay.get("quick_dock_ids") or ())
+        dock_icon_sz = max(24, min(48, int(lay.get("icon_size", 36))))
+        for d_idx, aid in enumerate(dock_ids):
             spec = GEM_APP_BY_ID.get(aid)
             if spec is None:
                 continue
+            disp_lbl = self._app_label(spec, lay)
             role = app_role_cue(spec.id, spec.description)
-            tip_head = f"{spec.label} ({role})" if (role and role.lower() != spec.label.lower()) else spec.label
+            tip_head = f"{disp_lbl} ({role})" if (role and role.lower() != disp_lbl.lower()) else disp_lbl
             btn = Gtk.Button()
             btn.set_relief(Gtk.ReliefStyle.NONE)
             btn.set_can_focus(False)
             btn.get_style_context().add_class("gem-os-dock-btn")
             self._set_a11y(btn, f"gem-dock:{spec.id}", f"Dock: {tip_head}")
+            self._setup_drag_source(btn, f"dock:{spec.id}")
+            self._setup_drop_target(btn, lambda payload, ti=d_idx: self._on_dock_drop_at(ti, payload))
 
             inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
             inner.set_halign(Gtk.Align.CENTER)
             inner.set_valign(Gtk.Align.CENTER)
             img = Gtk.Image.new_from_surface(
-                render_app_icon_surface(spec.id, spec.accent, size=36, scale=scale, pack_id=pack_id, app_looks=app_looks)
+                render_app_icon_surface(spec.id, spec.accent, size=dock_icon_sz, scale=scale, pack_id=pack_id, app_looks=app_looks)
             )
-            dlbl = Gtk.Label(label=spec.label)
+            dlbl = Gtk.Label(label=disp_lbl)
             dlbl.get_style_context().add_class("gem-os-dock-label")
             dot = Gtk.DrawingArea()
             dot.set_size_request(8, 5)
@@ -1895,15 +2821,24 @@ class GemCanvasView:
             btn.add(inner)
             btn.connect("clicked", lambda _b, k=spec.id: self._on_activate(k))
 
-            def _on_dock_press(w: Any, ev: Any, sp: GemAppSpec = spec) -> bool:
+            def _on_dock_press(w: Any, ev: Any, sp: GemAppSpec = spec, di: int = d_idx) -> bool:
                 if ev.button == 3:
-                    self._open_icon_menu(w, sp)
+                    self._open_icon_menu(w, sp, context="dock", item_idx=di)
                     return True
                 return False
 
             btn.connect("button-press-event", _on_dock_press)
             self.quick_dock.pack_start(btn, False, False, 0)
             self._dock_widgets[spec.id] = btn
+
+        if self._edit_mode:
+            add_dock_btn = Gtk.Button(label="+")
+            add_dock_btn.set_relief(Gtk.ReliefStyle.NONE)
+            add_dock_btn.set_can_focus(False)
+            add_dock_btn.set_tooltip_text("Add app to Quick Dock")
+            add_dock_btn.get_style_context().add_class("gem-os-dock-btn")
+            add_dock_btn.connect("clicked", lambda w: self._open_app_picker_popover(w, target="dock"))
+            self.quick_dock.pack_start(add_dock_btn, False, False, 0)
 
         self.quick_dock.pack_start(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL), False, False, 4)
 
@@ -1925,6 +2860,102 @@ class GemCanvasView:
         self._dock_widgets["all_apps"] = all_btn
         self.quick_dock.show_all()
 
+    def _rebuild_freeform_canvas(
+        self,
+        icons: list[str],
+        *,
+        scale: int,
+        pack_id: str,
+        app_looks: dict[str, str],
+        open_apps: set[str],
+        lay: dict[str, Any],
+    ) -> None:
+        Gtk, Gdk, Pango = self._Gtk, self._Gdk, self._Pango
+        for child in list(self._freeform_fixed.get_children()):
+            self._freeform_fixed.remove(child)
+        self._freeform_widgets.clear()
+
+        pos_map = lay.get("tile_positions") or {}
+        tile_icon_sz = max(36, min(64, int(lay.get("icon_size", 36)) + 16))
+        for idx, aid in enumerate(icons):
+            spec = GEM_APP_BY_ID.get(aid)
+            if spec is None:
+                continue
+            disp_lbl = self._app_label(spec, lay)
+            xy = pos_map.get(aid)
+            x0 = int(xy[0]) if (isinstance(xy, (list, tuple)) and len(xy) == 2) else (36 + (idx % 5) * 136)
+            y0 = int(xy[1]) if (isinstance(xy, (list, tuple)) and len(xy) == 2) else (36 + (idx // 5) * 124)
+
+            evb = Gtk.EventBox()
+            evb.set_visible_window(False)
+            evb.set_size_request(104, 88)
+            evb.add_events(Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.BUTTON_RELEASE_MASK | Gdk.EventMask.POINTER_MOTION_MASK)
+            evb.get_style_context().add_class("gem-os-app-tile")
+
+            inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+            inner.set_halign(Gtk.Align.CENTER)
+            inner.set_valign(Gtk.Align.CENTER)
+            img = Gtk.Image.new_from_surface(
+                render_app_icon_surface(spec.id, spec.accent, size=tile_icon_sz, scale=scale, pack_id=pack_id, app_looks=app_looks)
+            )
+            lbl = Gtk.Label(label=disp_lbl)
+            lbl.set_ellipsize(Pango.EllipsizeMode.END)
+            lbl.set_max_width_chars(13)
+            lbl.get_style_context().add_class("gem-os-app-label")
+            dot = Gtk.DrawingArea()
+            dot.set_size_request(8, 6)
+            dot.connect("draw", self._on_draw_running_dot, spec.id in open_apps)
+            inner.pack_start(img, False, False, 0)
+            inner.pack_start(lbl, False, False, 0)
+            inner.pack_start(dot, False, False, 0)
+            evb.add(inner)
+
+            st = {"aid": spec.id, "dragging": False, "moved": False, "rx": 0.0, "ry": 0.0, "ox": x0, "oy": y0, "cx": x0, "cy": y0}
+
+            def _ff_press(w: Any, ev: Any, s: dict[str, Any] = st, sp: GemAppSpec = spec) -> bool:
+                if ev.button == 3:
+                    self._open_icon_menu(w, sp, context="freeform")
+                    return True
+                if ev.button == 1:
+                    s["dragging"] = True
+                    s["moved"] = False
+                    s["rx"] = float(ev.x_root)
+                    s["ry"] = float(ev.y_root)
+                    s["ox"] = int(s["cx"])
+                    s["oy"] = int(s["cy"])
+                    return True
+                return False
+
+            def _ff_motion(w: Any, ev: Any, s: dict[str, Any] = st) -> bool:
+                if not s["dragging"]:
+                    return False
+                dx = float(ev.x_root) - s["rx"]
+                dy = float(ev.y_root) - s["ry"]
+                if abs(dx) > 4 or abs(dy) > 4:
+                    s["moved"] = True
+                nx = max(0, int(round(s["ox"] + dx)))
+                ny = max(0, int(round(s["oy"] + dy)))
+                s["cx"], s["cy"] = nx, ny
+                self._freeform_fixed.move(w, nx, ny)
+                return True
+
+            def _ff_release(_w: Any, ev: Any, s: dict[str, Any] = st, sp: GemAppSpec = spec) -> bool:
+                if ev.button != 1 or not s["dragging"]:
+                    return False
+                s["dragging"] = False
+                if s["moved"]:
+                    self._mutate_layout(lambda p, k=sp.id, fx=s["cx"], fy=s["cy"]: set_canvas_tile_position(p, k, fx, fy))
+                else:
+                    self._on_activate(sp.id)
+                return True
+
+            evb.connect("button-press-event", _ff_press)
+            evb.connect("motion-notify-event", _ff_motion)
+            evb.connect("button-release-event", _ff_release)
+            self._freeform_fixed.put(evb, x0, y0)
+            self._freeform_widgets[spec.id] = evb
+        self._freeform_fixed.show_all()
+
     def set_theme(self, theme: Mapping[str, Any]) -> None:
         self._theme = dict(theme)
         self.widget.queue_draw()
@@ -1932,17 +2963,42 @@ class GemCanvasView:
     def _on_draw_canvas_backdrop(self, widget: Any, cr: cairo.Context) -> bool:
         alloc = widget.get_allocation()
         ink = self._theme.get("ink", (0.93, 0.95, 0.98))
-        draw_canvas_backdrop(cr, float(alloc.width), float(alloc.height), self._get_canvas_backdrop(), ink=ink)
+        lay = self._layout()
+        draw_canvas_backdrop(
+            cr,
+            float(alloc.width),
+            float(alloc.height),
+            self._get_canvas_backdrop(),
+            ink=ink,
+            bg_color=str(lay.get("bg_color") or ""),
+            bg_image=str(lay.get("bg_image") or ""),
+            bg_dim=float(lay.get("bg_dim", 0.45)),
+            pattern=str(lay.get("pattern") or ""),
+        )
         return False
 
     def _on_canvas_bg_press(self, widget: Any, ev: Any) -> bool:
         if ev.button != 3:
             return False
         Gtk = self._Gtk
+        lay = self._layout()
         pop = Gtk.Popover.new(widget)
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
         box.set_border_width(6)
+
+        edit_lbl = "Exit Edit Canvas Mode" if self._edit_mode else "Edit Canvas & Layout..."
+        box.pack_start(_make_popover_menu_btn(edit_lbl, lambda: (pop.popdown(), self.set_edit_mode(not self._edit_mode))), False, False, 0)
+        box.pack_start(_make_popover_menu_btn("Change Canvas Background / Image...", lambda: (pop.popdown(), self._open_background_studio_popover(widget))), False, False, 0)
+        box.pack_start(_make_popover_menu_btn("Add App to Canvas...", lambda: (pop.popdown(), self._open_app_picker_popover(widget, target="auto"))), False, False, 0)
+        box.pack_start(_make_popover_menu_btn("New Card...", lambda: (pop.popdown(), self._open_add_card_popover(widget))), False, False, 0)
         box.pack_start(_make_popover_menu_btn("Open Apps...", lambda: (pop.popdown(), self._on_open_show_apps())), False, False, 0)
+
+        box.pack_start(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL), False, False, 2)
+        cur_mode = str(lay.get("mode") or "cards")
+        for mid, mlabel in (("cards", "Zone Cards"), ("grid", "Icon Grid"), ("freeform", "Freeform XY"), ("blank", "Blank Zen")):
+            mark = "✓ " if cur_mode == mid else "   "
+            box.pack_start(_make_popover_menu_btn(f"{mark}Layout: {mlabel}", lambda m=mid: (pop.popdown(), self._switch_canvas_mode(m))), False, False, 0)
+
         if self._on_set_icon_pack is not None:
             box.pack_start(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL), False, False, 2)
             cur_pack = normalize_icon_pack_id(self._get_icon_pack())
@@ -1959,21 +3015,22 @@ class GemCanvasView:
                 )
         if self._on_set_canvas_backdrop is not None:
             box.pack_start(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL), False, False, 2)
-            cur_bd = normalize_canvas_backdrop_id(self._get_canvas_backdrop())
-            for bd in GEM_CANVAS_BACKDROPS:
+            cur_bd = str(lay.get("pattern") or normalize_canvas_backdrop_id(self._get_canvas_backdrop()))
+            for bd in (*GEM_CANVAS_BACKDROPS, *EXTRA_CANVAS_PATTERNS):
                 mark = "✓ " if bd.id == cur_bd else "   "
-                box.pack_start(
-                    _make_popover_menu_btn(
-                        f"{mark}Canvas: {bd.label}",
-                        lambda bid=bd.id: (pop.popdown(), self._on_set_canvas_backdrop(bid)),
-                    ),
-                    False,
-                    False,
-                    0,
-                )
+                def _pick_bd(bid: str = bd.id) -> None:
+                    pop.popdown()
+                    if bid in GEM_CANVAS_BACKDROP_BY_ID and self._on_set_canvas_backdrop is not None:
+                        self._on_set_canvas_backdrop(bid)
+                    self._mutate_layout(lambda p: set_canvas_style(p, pattern=bid))
+                box.pack_start(_make_popover_menu_btn(f"{mark}Canvas: {bd.label}", _pick_bd), False, False, 0)
+
         box.pack_start(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL), False, False, 2)
+        dock_lbl = "Hide Bottom Quick Dock" if lay.get("show_quick_dock", True) else "Show Bottom Quick Dock"
+        box.pack_start(_make_popover_menu_btn(dock_lbl, lambda: (pop.popdown(), self._toggle_quick_dock_visible())), False, False, 0)
         if self._get_canvas_icons():
             box.pack_start(_make_popover_menu_btn("Clear Canvas", lambda: (pop.popdown(), self._on_clear_canvas())), False, False, 0)
+        box.pack_start(_make_popover_menu_btn("Reset Canvas to Default", lambda: (pop.popdown(), self._reset_all_canvas_edits())), False, False, 0)
         if self._on_open_look_settings is not None:
             box.pack_start(_make_popover_menu_btn("App Look Settings...", lambda: (pop.popdown(), self._on_open_look_settings())), False, False, 0)
         box.pack_start(_make_popover_menu_btn("Canvas & Bar Settings...", lambda: (pop.popdown(), self._on_activate("settings:dock"))), False, False, 0)
@@ -1983,9 +3040,20 @@ class GemCanvasView:
         self._open_popovers.append(pop)
         return True
 
-    def _open_icon_menu(self, widget: Any, spec: GemAppSpec) -> None:
+    def _open_icon_menu(
+        self,
+        widget: Any,
+        spec: GemAppSpec,
+        *,
+        context: str = "grid",
+        zone_id: str | None = None,
+        item_idx: int = 0,
+    ) -> None:
         Gtk = self._Gtk
+        lay = self._layout()
+        disp_lbl = self._app_label(spec, lay)
         is_pinned = spec.id in self._get_pins()
+        in_dock = spec.id in (lay.get("quick_dock_ids") or ())
         pop = Gtk.Popover.new(widget)
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
         box.set_border_width(6)
@@ -1996,20 +3064,83 @@ class GemCanvasView:
                 fn()
             return _run
 
-        box.pack_start(_make_popover_menu_btn(f"Open {spec.label}", _act(lambda: self._on_activate(spec.id))), False, False, 0)
+        box.pack_start(_make_popover_menu_btn(f"Open {disp_lbl}", _act(lambda: self._on_activate(spec.id))), False, False, 0)
         box.pack_start(_make_popover_menu_btn("Open on New Workspace", _act(lambda: self._on_open_new_workspace(spec.id))), False, False, 0)
         if spec.supports_popout:
             box.pack_start(_make_popover_menu_btn("Open in New Window", _act(lambda: self._on_popout(spec.id))), False, False, 0)
         if self._on_open_aes_vdi_pt is not None:
             box.pack_start(
                 _make_popover_menu_btn(
-                    f"{spec.label} Presentation Team (VDI+AES Window)",
+                    f"{disp_lbl} Presentation Team (VDI+AES Window)",
                     _act(lambda: self._on_open_aes_vdi_pt(spec.id)),
                 ),
                 False,
                 False,
                 0,
             )
+        box.pack_start(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL), False, False, 2)
+        box.pack_start(
+            _make_popover_menu_btn(
+                "Rename Label...",
+                _act(
+                    lambda: self._open_inline_text_popover(
+                        widget,
+                        title=f"Rename {spec.label}",
+                        initial=disp_lbl,
+                        placeholder="Leave blank to restore default",
+                        on_submit=lambda val: self._mutate_layout(lambda p: set_app_custom_label(p, spec.id, val)),
+                    )
+                ),
+            ),
+            False,
+            False,
+            0,
+        )
+
+        # Contextual movement controls (mirrors drag-and-drop for keyboard / right-click users)
+        if context == "zone" and zone_id:
+            if item_idx > 0:
+                box.pack_start(
+                    _make_popover_menu_btn("Move Up", _act(lambda: self._mutate_layout(lambda p: move_zone_app(p, spec.id, zone_id, item_idx - 1, source_zone_id=zone_id)))),
+                    False, False, 0,
+                )
+            box.pack_start(
+                _make_popover_menu_btn("Move Down", _act(lambda: self._mutate_layout(lambda p: move_zone_app(p, spec.id, zone_id, item_idx + 1, source_zone_id=zone_id)))),
+                False, False, 0,
+            )
+            for z in lay["zones"]:
+                if z["id"] != zone_id:
+                    box.pack_start(
+                        _make_popover_menu_btn(
+                            f"Move to {z['title']}",
+                            _act(lambda tz=z["id"]: self._mutate_layout(lambda p: move_zone_app(p, spec.id, tz, source_zone_id=zone_id))),
+                        ),
+                        False, False, 0,
+                    )
+        elif context == "dock":
+            if item_idx > 0:
+                box.pack_start(
+                    _make_popover_menu_btn("Move Left in Dock", _act(lambda: self._mutate_layout(lambda p: reorder_quick_dock_app(p, spec.id, delta=-1)))),
+                    False, False, 0,
+                )
+            box.pack_start(
+                _make_popover_menu_btn("Move Right in Dock", _act(lambda: self._mutate_layout(lambda p: reorder_quick_dock_app(p, spec.id, delta=1)))),
+                False, False, 0,
+            )
+        elif context == "grid":
+            if item_idx > 0:
+                box.pack_start(
+                    _make_popover_menu_btn("Move Earlier", _act(lambda: self._on_grid_drop_at(item_idx - 1, f"grid:{spec.id}"))),
+                    False, False, 0,
+                )
+            box.pack_start(
+                _make_popover_menu_btn("Move Later", _act(lambda: self._on_grid_drop_at(item_idx + 1, f"grid:{spec.id}"))),
+                False, False, 0,
+            )
+
+        box.pack_start(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL), False, False, 2)
+        dock_act = "Remove from Quick Dock" if in_dock else "Add to Quick Dock"
+        box.pack_start(_make_popover_menu_btn(dock_act, _act(lambda: self._mutate_layout(lambda p: toggle_quick_dock_app(p, spec.id)))), False, False, 0)
         pin_lbl = "Unpin from Bar" if is_pinned else "Pin to Bar"
         box.pack_start(_make_popover_menu_btn(pin_lbl, _act(lambda: self._on_toggle_pin(spec.id))), False, False, 0)
         if self._on_set_app_look is not None:
@@ -2034,7 +3165,13 @@ class GemCanvasView:
                 0,
             )
         box.pack_start(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL), False, False, 2)
-        box.pack_start(_make_popover_menu_btn("Remove from Canvas", _act(lambda: self._on_remove_from_canvas(spec.id))), False, False, 0)
+        if context == "zone" and zone_id:
+            box.pack_start(
+                _make_popover_menu_btn("Remove from Card", _act(lambda: self._mutate_layout(lambda p: remove_zone_app(p, zone_id, spec.id)))),
+                False, False, 0,
+            )
+        elif context != "dock":
+            box.pack_start(_make_popover_menu_btn("Remove from Canvas", _act(lambda: self._on_remove_from_canvas(spec.id))), False, False, 0)
         box.show_all()
         pop.add(box)
         pop.popup()
@@ -2058,7 +3195,9 @@ class GemCanvasView:
         scale = max(1, int(self.widget.get_scale_factor() or 1))
         pack_id = self._get_icon_pack()
         app_looks = self._get_app_looks()
+        lay = self._layout()
         look_sig = tuple(sorted((str(k), str(v)) for k, v in app_looks.items()))
+        lbl_sig = tuple(sorted((str(k), str(v)) for k, v in (lay.get("app_labels") or {}).items()))
 
         if not hasattr(self, "_tile_state_key"):
             self._tile_state_key = None
@@ -2067,9 +3206,30 @@ class GemCanvasView:
             self._tile_full_rebuilds: int = 0
             self._tile_in_place_updates: int = 0
 
-        self._rebuild_quick_dock(scale=scale, pack_id=pack_id, app_looks=app_looks, open_apps=open_apps)
+        self._sync_edit_bar_state(lay)
+        self._rebuild_quick_dock(scale=scale, pack_id=pack_id, app_looks=app_looks, open_apps=open_apps, lay=lay)
 
-        if not icons:
+        mode = str(lay.get("mode") or "cards")
+        if mode == "blank":
+            self._stack.set_visible_child_name("blank")
+            self.widget.queue_draw()
+            return
+
+        if mode == "freeform":
+            ff_icons = icons if icons else [a for z in lay["zones"] for a in z["app_ids"]]
+            self._rebuild_freeform_canvas(
+                list(dict.fromkeys(ff_icons)),
+                scale=scale,
+                pack_id=pack_id,
+                app_looks=app_looks,
+                open_apps=open_apps,
+                lay=lay,
+            )
+            self._stack.set_visible_child_name("freeform")
+            self.widget.queue_draw()
+            return
+
+        if not icons and mode == "cards":
             if self._tile_widgets:
                 for child in list(self.flow.get_children()):
                     self.flow.remove(child)
@@ -2077,15 +3237,18 @@ class GemCanvasView:
                 self._tile_dots.clear()
                 self._tile_open_state.clear()
                 self._tile_state_key = None
-            self._rebuild_spatial_home(scale=scale, pack_id=pack_id, app_looks=app_looks, open_apps=open_apps)
+            self._rebuild_spatial_home(scale=scale, pack_id=pack_id, app_looks=app_looks, open_apps=open_apps, lay=lay)
             self._stack.set_visible_child_name("empty")
             self.widget.queue_draw()
             return
 
+        grid_icons = icons if icons else list(dict.fromkeys(a for z in lay["zones"] for a in z["app_ids"]))
+        tile_icon_sz = max(36, min(64, int(lay.get("icon_size", 36)) + 18))
+
         # Balma & Fitler retained OBJECT[] discipline: mutate state flags in-place when icon set/look unchanged
-        new_key = (tuple(icons), scale, pack_id, look_sig)
-        if self._tile_state_key == new_key and len(self._tile_widgets) == len(icons):
-            for aid in icons:
+        new_key = (tuple(grid_icons), scale, pack_id, look_sig, lbl_sig, tile_icon_sz)
+        if self._tile_state_key == new_key and len(self._tile_widgets) == len(grid_icons):
+            for aid in grid_icons:
                 now_open = aid in open_apps
                 if self._tile_open_state.get(aid) != now_open:
                     self._tile_open_state[aid] = now_open
@@ -2102,23 +3265,25 @@ class GemCanvasView:
         self._tile_dots.clear()
         self._tile_open_state.clear()
 
-        for aid in icons:
+        for g_idx, aid in enumerate(grid_icons):
             spec = GEM_APP_BY_ID[aid]
+            disp_lbl = self._app_label(spec, lay)
             role = app_role_cue(spec.id, spec.description)
-            tip_head = f"{spec.label} ({role})" if (role and role.lower() != spec.label.lower()) else spec.label
             btn = Gtk.Button()
             btn.set_relief(Gtk.ReliefStyle.NONE)
             btn.set_can_focus(False)
             btn.get_style_context().add_class("gem-os-app-tile")
-            self._set_a11y(btn, f"gem-app:{spec.id}", f"{spec.label} ({app_spatial_zone(spec.id)}): {role}")
+            self._set_a11y(btn, f"gem-app:{spec.id}", f"{disp_lbl} ({app_spatial_zone(spec.id)}): {role}")
+            self._setup_drag_source(btn, f"grid:{spec.id}")
+            self._setup_drop_target(btn, lambda payload, ti=g_idx: self._on_grid_drop_at(ti, payload))
 
             inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
             inner.set_halign(Gtk.Align.CENTER)
             inner.set_valign(Gtk.Align.CENTER)
             img = Gtk.Image.new_from_surface(
-                render_app_icon_surface(spec.id, spec.accent, size=54, scale=scale, pack_id=pack_id, app_looks=app_looks)
+                render_app_icon_surface(spec.id, spec.accent, size=tile_icon_sz, scale=scale, pack_id=pack_id, app_looks=app_looks)
             )
-            lbl = Gtk.Label(label=spec.label)
+            lbl = Gtk.Label(label=disp_lbl)
             lbl.set_ellipsize(Pango.EllipsizeMode.END)
             lbl.set_max_width_chars(13)
             lbl.get_style_context().add_class("gem-os-app-label")
@@ -2135,9 +3300,9 @@ class GemCanvasView:
             btn.add(inner)
             btn.connect("clicked", lambda _b, k=spec.id: self._on_activate(k))
 
-            def _on_press(w: Any, ev: Any, sp: GemAppSpec = spec) -> bool:
+            def _on_press(w: Any, ev: Any, sp: GemAppSpec = spec, gi: int = g_idx) -> bool:
                 if ev.button == 3:
-                    self._open_icon_menu(w, sp)
+                    self._open_icon_menu(w, sp, context="grid", item_idx=gi)
                     return True
                 return False
 
@@ -2816,10 +3981,7 @@ class GemShowAppsOverlay:
 
                 t_lbl = Gtk.Label(label=zone.title.upper(), xalign=0)
                 t_lbl.get_style_context().add_class("gem-os-zone-title")
-                s_lbl = Gtk.Label(label=zone.subtitle, xalign=0)
-                s_lbl.get_style_context().add_class("gem-os-zone-sub")
                 lane.pack_start(t_lbl, False, False, 0)
-                lane.pack_start(s_lbl, False, False, 0)
 
                 subgrid = Gtk.Grid()
                 subgrid.set_row_spacing(int(DEFAULT_INTRA_GAP_PX))
@@ -3521,7 +4683,7 @@ class GemSettingsView:
         )
         keys.set_line_wrap(True)
         keys.get_style_context().add_class("gem-os-settings-sub")
-        ver = Gtk.Label(label="Nuclide Research ||| · GEM OS Shell (GTK3 + Cairo)", xalign=1)
+        ver = Gtk.Label(label="GEM OS Shell (GTK3 + Cairo)", xalign=1)
         ver.get_style_context().add_class("gem-os-settings-sub")
         return self._wrap_page(
             "About GEM",

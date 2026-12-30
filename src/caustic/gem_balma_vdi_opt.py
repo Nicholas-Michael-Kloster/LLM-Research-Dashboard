@@ -2306,7 +2306,7 @@ def compile_deck_to_pt2_optimized(
 
         comp.set_writing_mode(MD_TRANS)
         comp.set_text(font=14, color=5, effects=1, point=12)
-        comp.v_justified(-3560, -2140, 7120, f"NUCLIDE RESEARCH |||  {str(sl.name).upper()} ({sl.kind.upper()})")
+        comp.v_justified(-3560, -2140, 7120, f"GEM · {str(sl.name).upper()} ({sl.kind.upper()})")
         comp.set_text(font=14, color=0, effects=1, point=26)
         comp.v_justified(-3560, -1820, 7120, str(sl.title or sl.name))
         comp.set_text(font=2, color=15, effects=0, point=13)
@@ -2364,7 +2364,7 @@ def compile_deck_to_pt2_optimized(
         comp.v_pline([(-3760, 2240), (3760, 2240)])
         comp.set_writing_mode(MD_TRANS)
         comp.set_text(font=2, color=15, effects=0, point=10)
-        comp.v_justified(-3720, 2480, 6200, "Nuclide Research ||| Balma-Fitler VDI Optimized PT 2.0 (Advisory Only)")
+        comp.v_justified(-3720, 2480, 6200, "GEM · Balma-Fitler VDI Optimized PT 2.0 (Advisory Only)")
         comp.set_text(font=14, color=5, effects=1, point=10)
         comp.v_justified(2880, 2480, 840, slide_key)
 

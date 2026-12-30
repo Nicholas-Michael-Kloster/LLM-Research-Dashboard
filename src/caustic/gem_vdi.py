@@ -2426,7 +2426,7 @@ def build_preset_commands(name: str = "dri_showcase") -> list[dict[str, Any]]:
             {"op": "vst_height", "height": 8},
             {"op": "v_gtext", "x": 24, "y": 102, "text": "8x8 GEM SYSTEM: The quick brown fox jumps over 1985 VDI."},
             {"op": "vst_height", "height": 16},
-            {"op": "v_gtext", "x": 24, "y": 138, "text": "8x16 GEM HIGH-RES: Nuclide Research |||"},
+            {"op": "v_gtext", "x": 24, "y": 138, "text": "8x16 GEM HIGH-RES: GEM"},
             {"op": "vst_effects", "effects": VDI_TF_THICKENED},
             {"op": "v_gtext", "x": 24, "y": 172, "text": "THICKENED (BOLD 0x01)"},
             {"op": "vst_effects", "effects": VDI_TF_LIGHT},
@@ -2525,7 +2525,7 @@ def build_preset_commands(name: str = "dri_showcase") -> list[dict[str, Any]]:
         {"op": "vst_color", "color": 1},
         {"op": "vst_height", "height": 16},
         {"op": "vst_effects", "effects": VDI_TF_THICKENED},
-        {"op": "v_gtext", "x": 18, "y": 28, "text": "NUCLIDE RESEARCH |||  GEM VDI 3.1 ENGINE"},
+        {"op": "v_gtext", "x": 18, "y": 28, "text": "GEM VDI 3.1 ENGINE"},
         {"op": "vst_effects", "effects": 0},
         # Three optical accent bars
         {"op": "vsf_color", "color": 4},

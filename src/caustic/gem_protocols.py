@@ -2,7 +2,7 @@
 
 Pure Python stdlib clean-room implementation of the canonical GEM / MultiTOS /
 Atari Compendium / TOS_HYP / Digital Research inter-application protocol suite
-for Nuclide Research ||| GEM OS and Rome OS (`/api/rome/protocols/*`):
+for GEM OS and Rome OS (`/api/rome/protocols/*`):
 
   1. OLGA (Object Linking for GEM Applications - TOS_HYP 15.8):
      Reactive SHA-384 artifact hot-linking (`OLE_*` / `OLGA_*`) dispatching

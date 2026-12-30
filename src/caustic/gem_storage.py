@@ -1434,7 +1434,7 @@ def run_pt_storage_experiment(
         cur_rand = ptp_b
 
     # Same recursive nesting on structured text (shrinks sharply at d=1, then hits Shannon wall at d>=2!)
-    text_raw = (b"Nuclide Research ||| GEM Presentation Team 2.0 VDI Storage Experiment\n" * 480)
+    text_raw = (b"GEM Presentation Team 2.0 VDI Storage Experiment\n" * 480)
     text_stats = k.analyze_bytes(text_raw)
     text_curve: list[dict[str, Any]] = []
     cur_txt = text_raw
@@ -1607,7 +1607,7 @@ def build_storage_pt2_slide(
 
     comp = _init_pt2_slide_compiler(
         k,
-        kicker="NUCLIDE RESEARCH ||| GEM STORAGE INSIDE PRESENTATION TEAM",
+        kicker="GEM STORAGE INSIDE PRESENTATION TEAM",
         title=f"UNIFIED POOL  |  {pools.get('persistent_free_human', '0 B')} FREE",
         subtitle=(
             f"Total {pools.get('persistent_total_human', '0 B')} | "

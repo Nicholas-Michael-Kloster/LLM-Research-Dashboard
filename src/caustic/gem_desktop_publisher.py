@@ -1438,7 +1438,7 @@ class PublisherDocument:
 
     title: str = "GEM Research Publication"
     subtitle: str = "Operational Metacognition Technical Brief"
-    author: str = "Nuclide Research"
+    author: str = "GEM"
     body_text: str = ""
     columns: int = 3
     style: StyleSheet = field(default_factory=lambda: get_style_preset("dri_brochure_3col"))
@@ -1597,7 +1597,7 @@ def import_plain_text(
     fmt: str = "auto",
     title: str = "",
     subtitle: str = "",
-    author: str = "Nuclide Research",
+    author: str = "GEM",
     style_preset: str = "dri_brochure_3col",
     columns: int | None = None,
 ) -> PublisherDocument:
@@ -2863,7 +2863,7 @@ def export_pdf(
 
     pdf_surf = cairo.PDFSurface(str(out), page_w, page_h)
     pdf_surf.set_metadata(cairo.PDFMetadata.TITLE, doc.title)
-    pdf_surf.set_metadata(cairo.PDFMetadata.AUTHOR, doc.author or "Nuclide Research")
+    pdf_surf.set_metadata(cairo.PDFMetadata.AUTHOR, doc.author or "GEM")
     pdf_surf.set_metadata(cairo.PDFMetadata.CREATOR, "GEM Desktop Publisher Studio")
     cr = cairo.Context(pdf_surf)
     for pidx in range(len(pages)):

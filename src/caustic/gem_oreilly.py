@@ -411,7 +411,7 @@ def build_gem_oreilly_html(session_id: str = "default") -> str:
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>GEM O'Reilly Dojo &middot; Nuclide Research |||</title>
+<title>GEM O'Reilly Dojo</title>
 <style>
   :root {{
     --bg: #0B0B0D;
@@ -563,7 +563,7 @@ def build_gem_oreilly_html(session_id: str = "default") -> str:
   <div class="top-row">
     <div>
       <h1>GEM O'Reilly Dojo</h1>
-      <div class="sub">Nuclide Research ||| &middot; Zero-CDP Folio Books, Live Container Sandboxes, and Practice Exam Arena &middot; Session <code>{esc_sid}</code></div>
+      <div class="sub">Zero-CDP Folio Books, Live Container Sandboxes, and Practice Exam Arena &middot; Session <code>{esc_sid}</code></div>
     </div>
     <div class="quick-links">
       <a class="pill pill-primary" href="https://learning.oreilly.com/home2/">O'Reilly Home</a>

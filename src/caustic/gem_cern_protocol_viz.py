@@ -429,7 +429,7 @@ def _render_star_cairo(
     cr.set_font_size(11.5 if compact else 18.0)
     cr.set_source_rgb(*_RGB["ink"])
     cr.move_to(pad, 20.0 if compact else 30.0)
-    title = "STAR/Flink LOGIC ANALYZER" if compact else "NUCLIDE RESEARCH |||  STAR/Flink PROTOCOL LOGIC ANALYZER"
+    title = "STAR/Flink LOGIC ANALYZER" if compact else "GEM · STAR/Flink PROTOCOL LOGIC ANALYZER"
     cr.show_text(title)
 
     cr.select_font_face("Monospace", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
@@ -726,7 +726,7 @@ def _render_star_cairo(
     foot = (
         f"STAR/Flink HDL-verified | SHA-384 {receipt[:14]} | Advisory computational research"
         if compact
-        else f"Nuclide Research ||| GEM CERN HCI Protocol Visualizer  |  HDL-Verified STAR/Flink  |  SHA-384 {receipt[:24]}  |  Advisory Only"
+        else f"GEM CERN HCI Protocol Visualizer  |  HDL-Verified STAR/Flink  |  SHA-384 {receipt[:24]}  |  Advisory Only"
     )
     cr.move_to(pad, h - (4.5 if compact else 9.0))
     cr.show_text(foot)
@@ -887,7 +887,7 @@ def _render_lcb_cairo(
     title = (
         f"LCB 8b/6b ({asic}) LOGIC ANALYZER + A_tau"
         if compact
-        else f"NUCLIDE RESEARCH |||  LCB 8b/6b ({asic} / {rev}) LOGIC ANALYZER & METACOG GATE"
+        else f"GEM · LCB 8b/6b ({asic} / {rev}) LOGIC ANALYZER & METACOG GATE"
     )
     cr.show_text(title)
 
@@ -1180,7 +1180,7 @@ def _render_lcb_cairo(
     cr.set_font_size(8.0 if compact else 10.0)
     cr.set_source_rgba(*_RGB["muted"], 0.85)
     cr.move_to(pad, h - (4.5 if compact else 9.0))
-    cr.show_text(f"Nuclide Research ||| LCB 8b/6b ({asic}/{rev}) + Operational Metacognition  |  SHA-384 {receipt[:20]}  |  Advisory Only")
+    cr.show_text(f"GEM · LCB 8b/6b ({asic}/{rev}) + Operational Metacognition  |  SHA-384 {receipt[:20]}  |  Advisory Only")
 
     return {
         "protocol": "LCB 8b/6b",
@@ -1240,7 +1240,7 @@ def build_protocol_vdi_commands(
         records = list(payload.get("records") or [])
         n = max(1, len(records))
         frames = extract_star_frames(records)
-        cmds.append({"op": "v_gtext", "x": 16, "y": 26, "text": "NUCLIDE RESEARCH |||  STAR/Flink GEM VDI 3.1 LOGIC ANALYZER"})
+        cmds.append({"op": "v_gtext", "x": 16, "y": 26, "text": "GEM · STAR/Flink GEM VDI 3.1 LOGIC ANALYZER"})
         cmds.append({"op": "vst_effects", "effects": 0})
         cmds.append({"op": "vst_height", "height": 8})
         cmds.append({"op": "vst_color", "color": 5})
@@ -1427,7 +1427,7 @@ def build_protocol_vdi_commands(
         rows = summarize_lcb_frames(frames_lcb, asic=asic, revision=rev)
         n = max(1, len(rows))
         commit_cnt = sum(1 for r in rows if r["mc"]["decision_gate"] == "COMMIT")
-        cmds.append({"op": "v_gtext", "x": 16, "y": 26, "text": f"NUCLIDE RESEARCH |||  LCB 8b/6b ({asic}/{rev}) GEM VDI 3.1 LOGIC ANALYZER"})
+        cmds.append({"op": "v_gtext", "x": 16, "y": 26, "text": f"GEM · LCB 8b/6b ({asic}/{rev}) GEM VDI 3.1 LOGIC ANALYZER"})
         cmds.append({"op": "vst_effects", "effects": 0})
         cmds.append({"op": "vst_height", "height": 8})
         cmds.append({"op": "vst_color", "color": 5})
@@ -1685,7 +1685,7 @@ def encode_protocol_to_pts(payload: Mapping[str, Any]) -> bytes:
         records = list(payload.get("records") or [])
         n = max(1, len(records))
         frames = extract_star_frames(records)
-        _text(-3620, -2200, 7240, "NUCLIDE RESEARCH |||  GEM PRESENTATION TEAM 2.0", 11, 5, bold=True)
+        _text(-3620, -2200, 7240, "GEM PRESENTATION TEAM 2.0", 11, 5, bold=True)
         _text(-3620, -1930, 7240, "STAR/FLINK PROTOCOL LOGIC ANALYZER WAVEFORM", 22, 0, bold=True)
         _text(-3620, -1765, 7240, f"{len(records)} CYCLES | {len(frames)} L0ID FRAMES | SHA-384 {receipt[:16]}", 10, 15, bold=False)
 
@@ -1772,7 +1772,7 @@ def encode_protocol_to_pts(payload: Mapping[str, Any]) -> bytes:
         rows = summarize_lcb_frames(frames_lcb, asic=asic, revision=rev)
         n = max(1, len(rows))
         commit_cnt = sum(1 for r in rows if r["mc"]["decision_gate"] == "COMMIT")
-        _text(-3620, -2200, 7240, "NUCLIDE RESEARCH |||  GEM PRESENTATION TEAM 2.0", 11, 5, bold=True)
+        _text(-3620, -2200, 7240, "GEM PRESENTATION TEAM 2.0", 11, 5, bold=True)
         _text(-3620, -1930, 7240, f"LCB 8b/6b ({asic}/{rev}) LOGIC ANALYZER + A_TAU GATE", 20, 0, bold=True)
         _text(-3620, -1765, 7240, f"{len(rows)} FRAMES | COMMIT:{commit_cnt} HOLD/ABST:{len(rows)-commit_cnt} | SHA-384 {receipt[:16]}", 10, 15, bold=False)
 
@@ -1853,7 +1853,7 @@ def encode_protocol_to_pts(payload: Mapping[str, Any]) -> bytes:
 
     # Footer
     _pline(((-3780, 2260), (3780, 2260)), 8)
-    _text(-3740, 2490, 6200, f"Nuclide Research ||| GEM CERN HCI | SHA-384 {receipt[:16]} (Advisory Only)", 9, 15, bold=False)
+    _text(-3740, 2490, 6200, f"GEM CERN HCI | SHA-384 {receipt[:16]} (Advisory Only)", 9, 15, bold=False)
     _text(2860, 2490, 880, "PT 2.0 VDI", 9, 5, bold=True)
     body.extend(meta_record(32, integers=(1,)))
     body.extend(meta_record(11, subcommand=13))
@@ -2150,7 +2150,7 @@ def render_cern_7pillar_scorecard_cairo(
     cr.show_text(
         "7-PILLAR CERN OPERATIONAL METACOGNITION (tau=0.12)"
         if compact
-        else "NUCLIDE RESEARCH |||  7-PILLAR CERN OPERATIONAL METACOGNITION SCORECARD"
+        else "GEM · 7-PILLAR CERN OPERATIONAL METACOGNITION SCORECARD"
     )
     cr.select_font_face("Monospace", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
     cr.set_font_size(8.0 if compact else 11.2)
@@ -2314,7 +2314,7 @@ def render_cern_7pillar_scorecard_cairo(
     cr.set_font_size(7.8 if compact else 10.0)
     cr.set_source_rgba(*_RGB["muted"], 0.85)
     cr.move_to(pad, h - (4.0 if compact else 9.0))
-    cr.show_text(f"Nuclide Research ||| 7-Pillar CERN Operational Metacognition  |  SHA-384 {receipt[:20]}  |  Advisory Only")
+    cr.show_text(f"GEM · 7-Pillar CERN Operational Metacognition  |  SHA-384 {receipt[:20]}  |  Advisory Only")
     return {"protocol": "CERN 7-Pillar Metacognition", "pillars": 7, "receipt_sha384": receipt}
 
 
@@ -2352,7 +2352,7 @@ def build_cern_7pillar_vdi_commands(
         {"op": "vst_color", "color": 1},
         {"op": "vst_height", "height": 16},
         {"op": "vst_effects", "effects": VDI_TF_THICKENED},
-        {"op": "v_gtext", "x": 16, "y": 26, "text": "NUCLIDE RESEARCH |||  7-PILLAR CERN METACOGNITION VDI 3.1"},
+        {"op": "v_gtext", "x": 16, "y": 26, "text": "GEM · 7-PILLAR CERN METACOGNITION VDI 3.1"},
         {"op": "vst_effects", "effects": 0},
         {"op": "vst_height", "height": 8},
         {"op": "vst_color", "color": 5},
@@ -2520,7 +2520,7 @@ def encode_cern_7pillar_to_pts(report: Mapping[str, Any]) -> bytes:
     _bar(-3780, -2410, 3780, -1720, 12, (52, 85, 168))
     _pline(((-3780, -2410), (3780, -2410), (3780, -1720), (-3780, -1720), (-3780, -2410)), 4)
 
-    _text(-3620, -2200, 7240, "NUCLIDE RESEARCH |||  GEM PRESENTATION TEAM 2.0", 11, 5, bold=True)
+    _text(-3620, -2200, 7240, "GEM PRESENTATION TEAM 2.0", 11, 5, bold=True)
     _text(-3620, -1930, 7240, "7-PILLAR CERN OPERATIONAL METACOGNITION", 21, 0, bold=True)
     _text(-3620, -1765, 7240, f"TAU=0.12 | 53,760 STRIPS | 84 TH2F | 212K STROBE | SHA-384 {receipt[:14]}", 10, 15, bold=False)
 
@@ -2587,7 +2587,7 @@ def encode_cern_7pillar_to_pts(report: Mapping[str, Any]) -> bytes:
             _text(cx0 + 120, 1550 + ri * 185, 3480, ln, 9, 5 if ri % 2 == 0 else 15, bold=False)
 
     _pline(((-3780, 2260), (3780, 2260)), 8)
-    _text(-3740, 2490, 6200, f"Nuclide Research ||| 7-Pillar CERN Metacognition | SHA-384 {receipt[:16]}", 9, 15, bold=False)
+    _text(-3740, 2490, 6200, f"GEM · 7-Pillar CERN Metacognition | SHA-384 {receipt[:16]}", 9, 15, bold=False)
     _text(2860, 2490, 880, "PT 2.0 VDI", 9, 5, bold=True)
     body.extend(meta_record(32, integers=(1,)))
     body.extend(meta_record(11, subcommand=13))
@@ -2884,7 +2884,7 @@ def render_cern_9pillar_wave_scorecard_cairo(
     cr.show_text(
         "9-PILLAR + WAVE 2-5 CERN FRONTIER (THM 83-93)"
         if compact
-        else "NUCLIDE RESEARCH |||  CERN PILLARS 8-9 & WAVE 2-5 FRONTIER SCORECARD"
+        else "GEM · CERN PILLARS 8-9 & WAVE 2-5 FRONTIER SCORECARD"
     )
     cr.select_font_face("Monospace", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
     cr.set_font_size(7.8 if compact else 10.8)
@@ -3044,7 +3044,7 @@ def render_cern_9pillar_wave_scorecard_cairo(
     cr.set_font_size(7.6 if compact else 10.0)
     cr.set_source_rgba(*_RGB["muted"], 0.85)
     cr.move_to(pad, h - (4.0 if compact else 9.0))
-    cr.show_text(f"Nuclide Research ||| CERN 9-Pillar + Wave 2-5 Frontier  |  SHA-384 {receipt[:20]}  |  Advisory Only")
+    cr.show_text(f"GEM · CERN 9-Pillar + Wave 2-5 Frontier  |  SHA-384 {receipt[:20]}  |  Advisory Only")
     return {"protocol": "CERN 9-Pillar + Wave 2-5 Frontier", "rows": len(rows), "receipt_sha384": receipt}
 
 
@@ -3085,7 +3085,7 @@ def build_cern_9pillar_wave_vdi_commands(
         {"op": "vst_color", "color": 1},
         {"op": "vst_height", "height": 16},
         {"op": "vst_effects", "effects": VDI_TF_THICKENED},
-        {"op": "v_gtext", "x": 16, "y": 26, "text": "NUCLIDE RESEARCH |||  CERN 9-PILLAR + WAVE 2-5 VDI 3.1"},
+        {"op": "v_gtext", "x": 16, "y": 26, "text": "GEM · CERN 9-PILLAR + WAVE 2-5 VDI 3.1"},
         {"op": "vst_effects", "effects": 0},
         {"op": "vst_height", "height": 8},
         {"op": "vst_color", "color": 5},
@@ -3255,7 +3255,7 @@ def encode_cern_9pillar_wave_to_pts(
     _bar(-3780, -2410, 3780, -1720, 12, (52, 85, 168))
     _pline(((-3780, -2410), (3780, -2410), (3780, -1720), (-3780, -1720), (-3780, -2410)), 4)
 
-    _text(-3620, -2200, 7240, "NUCLIDE RESEARCH |||  GEM PRESENTATION TEAM 2.0", 11, 5, bold=True)
+    _text(-3620, -2200, 7240, "GEM PRESENTATION TEAM 2.0", 11, 5, bold=True)
     _text(-3620, -1930, 7240, "CERN 9-PILLAR & WAVE 2-5 FRONTIER", 21, 0, bold=True)
     _text(-3620, -1765, 7240, f"E041+E045 THM 83-93 | 19 SUBSYS | 1,134 RTL | 9,965 FILES | SHA {receipt[:12]}", 10, 15, bold=False)
 
@@ -3309,7 +3309,7 @@ def encode_cern_9pillar_wave_to_pts(
             _text(cx0 + 120, 1550 + ri * 185, 3480, ln, 9, 5 if ri % 2 == 0 else 15, bold=False)
 
     _pline(((-3780, 2260), (3780, 2260)), 8)
-    _text(-3740, 2490, 6200, f"Nuclide Research ||| CERN 9-Pillar + Wave 2-5 | SHA-384 {receipt[:16]}", 9, 15, bold=False)
+    _text(-3740, 2490, 6200, f"GEM · CERN 9-Pillar + Wave 2-5 | SHA-384 {receipt[:16]}", 9, 15, bold=False)
     _text(2860, 2490, 880, "PT 2.0 VDI", 9, 5, bold=True)
     body.extend(meta_record(32, integers=(1,)))
     body.extend(meta_record(11, subcommand=13))

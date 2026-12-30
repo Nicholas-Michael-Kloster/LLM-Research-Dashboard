@@ -87,7 +87,7 @@ def _interactive_config_menu(eng: LumeAccessibilityEngine) -> int:
     """Plain-ASCII, screen-reader-friendly interactive terminal `/config` menu."""
     while True:
         snap = eng.status_snapshot()
-        print("\n=== GEM Lume Accessibility /config (Nuclide Research |||) ===")
+        print("\n=== GEM Lume Accessibility /config ===")
         print(f"  Master Lume:   {'ON' if snap['enabled'] else 'OFF'}")
         print(f"  Zoe Special:   {'ACTIVE' if snap['zoe_special_active'] else 'off'} (Active Voice: {snap['voice_id']})")
         print(f"  FX / EQ:       fx={snap['effect']} | curve={snap['eq_curve']} | 3D={snap['spatial_3d']} | bands={snap['eq_bands']}")

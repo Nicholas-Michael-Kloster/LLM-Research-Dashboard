@@ -4,7 +4,7 @@ Unifies three production Presentation Team workflows backed strictly by verified
 telemetry and zero fabricated metrics:
 
   - Track A (Flagship Pitch Deck Suite):
-      Compiles an 8-slide Nuclide Research ||| / GEM + Core-47 + Visual Telemetry
+      Compiles an 8-slide GEM + Core-47 + Visual Telemetry
       executive deck into:
         1. 1920x1080 2x HiDPI Obsidian/Blue/White/Pink PNG plates (VISUAL01..VISUAL08)
         2. Vector Full-Bleed Slides PDF + 4-Up Handout Imposition PDF (SHA-384 footer)
@@ -145,7 +145,7 @@ class PitchSlideSpec:
     bars: tuple[PitchBarItem, ...] = ()
     accent: str = "blue"
     speaker_notes: str = ""
-    footer: str = "Nuclide Research ||| Computational Research & Local Tooling (Advisory Only)"
+    footer: str = "GEM · Computational Research & Local Tooling (Advisory Only)"
 
     def to_pt2_slide_spec(self) -> Pt2SlideSpec:
         color_map = {"blue": 4, "pink": 7, "emerald": 3, "amber": 6}
@@ -167,7 +167,7 @@ class PitchSlideSpec:
             ),
             accent_color=color_map.get(self.accent, 4),
             bg_color=11,
-            footer="Nuclide Research ||| GEM Core-47 + Visual Telemetry (Advisory Only)",
+            footer="GEM Core-47 + Visual Telemetry (Advisory Only)",
         )
 
 
@@ -179,7 +179,7 @@ def build_nuclide_pitch_slides(
     live_wikirace_hops: int = 3,
     live_wikirace_speedup: float = 2_000_000.0,
 ) -> tuple[PitchSlideSpec, ...]:
-    """Build the 8-slide flagship Nuclide Research ||| Pitch Deck with 100% grounded metrics."""
+    """Build the 8-slide flagship GEM · Pitch Deck with 100% grounded metrics."""
     return (
         PitchSlideSpec(
             slide_id="S01",
@@ -507,7 +507,7 @@ def render_pitch_slide_cairo(
         _rounded_rect(cr, bx + i_b * (bar_w + bar_g), by, bar_w, bar_h, 2.0 * sc)
         cr.set_source_rgb(*bcol)
         cr.fill()
-    _draw_text(cr, "Nuclide Research |||", bx + 30.0 * sc, by + 13.5 * sc, size=14.0 * sc, bold=True, color=ink)
+    _draw_text(cr, "GEM", bx + 30.0 * sc, by + 13.5 * sc, size=14.0 * sc, bold=True, color=ink)
     _draw_text(cr, slide.kicker, bx + 205.0 * sc, by + 13.0 * sc, size=11.5 * sc, bold=True, color=acc, mono=True)
     _draw_text(
         cr,
@@ -707,7 +707,7 @@ def export_flagship_pitch_suite(
         ho_cr.set_source_rgb(0.965, 0.968, 0.975)
         ho_cr.rectangle(0, 0, 792.0, 612.0)
         ho_cr.fill()
-        _draw_text(ho_cr, "Nuclide Research |||  4-Up Presentation Handout", 28.0, 26.0, size=11.0, bold=True, color=(0.10, 0.12, 0.16))
+        _draw_text(ho_cr, "GEM · 4-Up Presentation Handout", 28.0, 26.0, size=11.0, bold=True, color=(0.10, 0.12, 0.16))
         _draw_text(ho_cr, f"SHA-384: {deck_sha[:24]}  |  Advisory Only", 764.0, 26.0, size=9.0, color=(0.38, 0.42, 0.48), align="right", mono=True)
         for slot in range(4):
             si = page_start + slot
@@ -732,7 +732,7 @@ def export_flagship_pitch_suite(
     # 4. Markdown Speaker Notes & Verified Metrics Handout
     notes_md = out_p / "Nuclide_GEM_Pitch_Speaker_Notes.md"
     md_lines = [
-        "# Nuclide Research ||| Flagship Presentation Handout",
+        "# GEM · Flagship Presentation Handout",
         "",
         f"- **Generated (UTC):** `{_now_utc()}`",
         f"- **Deck Digest (`SHA-384`):** `{deck_sha}`",
@@ -771,7 +771,7 @@ def export_flagship_pitch_suite(
             start_color="obsidian",
             end_color="midnight_blue",
             angle_deg=35,
-            masthead_title="Nuclide Research |||",
+            masthead_title="GEM",
             masthead_subtitle="Hardware Silicon + OS + Visual Telemetry",
         ),
         slides=[
@@ -1024,7 +1024,7 @@ def build_kiosk_lab_showcase(
     queue_doc = {
         "contract": KIOSK_QUEUE_CONTRACT,
         "generated_at": _now_utc(),
-        "title": "Nuclide Research ||| Lab Showcase Kiosk",
+        "title": "GEM · Lab Showcase Kiosk",
         "device": "screen",
         "screen_advance": "time",
         "screen_pause_sec": max(1, min(99, int(pause_sec))),
@@ -1127,7 +1127,7 @@ class KioskSlideShowRunner:
         self.elapsed_ticks = 0
         self._timer_id: int | None = None
 
-        self.window = Gtk.Window(title=str(self.queue.get("title") or "Nuclide Research ||| Kiosk"))
+        self.window = Gtk.Window(title=str(self.queue.get("title") or "GEM · Kiosk"))
         self.window.set_default_size(1280, 720)
         self.window.set_decorated(not fullscreen)
         self.canvas = Gtk.DrawingArea()

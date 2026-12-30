@@ -67,7 +67,7 @@ TERMINAL_SCHEMES: dict[str, tuple[str, str, tuple[str, ...]] | None] = {
         "#000000",
         _DEFAULT_ANSI_16,
     ),
-    "Nuclide Obsidian": (
+    "GEM Obsidian": (
         "#e6edf3",
         "#0b0b0d",
         (

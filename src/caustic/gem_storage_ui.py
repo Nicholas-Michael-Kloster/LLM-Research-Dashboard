@@ -796,7 +796,7 @@ class GemStorageView:
 
 
 def launch_gem_storage_window(*, vault_root: Path | None = None) -> None:
-    win = Gtk.Window(title="Nuclide Research ||| GEM Storage")
+    win = Gtk.Window(title="GEM Storage")
     win.set_default_size(1240, 780)
     view = GemStorageView(vault_root=vault_root)
     win.add(view.widget)

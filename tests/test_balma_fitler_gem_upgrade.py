@@ -122,7 +122,7 @@ def test_track1_appendix_f_metafile_scaling_gdps_renderer_and_draw_roundtrip(tmp
     scene_gem = spatial_scene_to_gem_metafile(sg)
     scene_meta = decode_gem_metafile(scene_gem)
     assert scene_meta["eof_marker"] is True
-    assert any("Nuclide Research |||" in s for s in scene_meta["text_samples"])
+    assert any("GEM Spatial Scene" in s for s in scene_meta["text_samples"])
 
 
 def test_track2_c99_gem_vdi_aes_asan_mirror_and_ring0_kvm_meta(tmp_path: Path) -> None:

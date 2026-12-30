@@ -560,7 +560,7 @@ def _render_deep_hw_plate(report: dict[str, Any], out_png: Path, out_pdf: Path) 
 
         cr.select_font_face("Sans", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD); cr.set_font_size(19.5)
         cr.set_source_rgb(0.94, 0.96, 0.99); cr.move_to(24, 34)
-        cr.show_text("NUCLIDE RESEARCH |||  REAL CERN HARDWARE OPERATIONAL METACOGNITION A_tau(p) & LIVE RTL PROOF")
+        cr.show_text("GEM · REAL CERN HARDWARE OPERATIONAL METACOGNITION A_tau(p) & LIVE RTL PROOF")
         cr.select_font_face("Monospace", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL); cr.set_font_size(11.0)
         cr.set_source_rgb(0.64, 0.73, 0.84); cr.move_to(24, 54)
         cr.show_text(f"21 STFC RAL ABCN Captures + 2,001 HSIO 0x8765 PCAP Packets + 22 CERN HDL Modules + Icarus Verilog  |  SHA-384 {report['receipt_sha384'][:18]}")
@@ -698,7 +698,7 @@ def _render_deep_hw_plate(report: dict[str, Any], out_png: Path, out_pdf: Path) 
 
         cr.select_font_face("Monospace", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL); cr.set_font_size(10.5)
         cr.set_source_rgb(0.64, 0.73, 0.84); cr.move_to(24, h - 18)
-        cr.show_text(f"Nuclide Research ||| Real CERN Hardware Operational Metacognition & Icarus Verilog Proof  |  SHA-384 {report['receipt_sha384'][:24]}")
+        cr.show_text(f"GEM · Real CERN Hardware Operational Metacognition & Icarus Verilog Proof  |  SHA-384 {report['receipt_sha384'][:24]}")
 
         if is_pdf:
             surf.show_page()
@@ -772,7 +772,7 @@ def export_cern_hci_pt2_deck(
     specs: list[Pt2SlideSpec] = [
         Pt2SlideSpec(
             slide_id="01/06",
-            kicker="NUCLIDE RESEARCH ||| CERN HCI + OPERATIONAL METACOGNITION",
+            kicker="GEM · CERN HCI + OPERATIONAL METACOGNITION",
             title="CERN ATLAS ITk & FELIX DIAGNOSTICS",
             subtitle="A_tau(p) = sum 1[p(x) > tau] | K_phi(p) = int phi'(t) A_t(p) dt | Phi_4 = M_4^(1/4)",
             metrics=(
@@ -797,7 +797,7 @@ def export_cern_hci_pt2_deck(
         ),
         Pt2SlideSpec(
             slide_id="02/06",
-            kicker="PILLAR 1 ||| EXACT ANALYTIC HELIOS 13.6 TeV TWIN",
+            kicker="PILLAR 1 | EXACT ANALYTIC HELIOS 13.6 TeV TWIN",
             title="CLOSED-FORM LARMOR PHYSICS & A_tau",
             subtitle="s* = 2 * R_L * arcsin(r / 2*R_L) across B = 1, 2, 4, 8 T + ITk Fault Stress",
             metrics=(
@@ -821,7 +821,7 @@ def export_cern_hci_pt2_deck(
         ),
         Pt2SlideSpec(
             slide_id="03/06",
-            kicker="PILLAR 2 ||| REAL STFC RAL ATLAS ITk SILICON STRIPS",
+            kicker="PILLAR 2 | REAL STFC RAL ATLAS ITk SILICON STRIPS",
             title="420 REAL ABCN ASIC CHIPS VIA A_tau",
             subtitle=f"{ab.get('files_scanned', 0)} testbeam RC captures | {ab.get('total_channels', 0):,} silicon channels | 4-regime empirical simplex",
             metrics=(
@@ -844,7 +844,7 @@ def export_cern_hci_pt2_deck(
         ),
         Pt2SlideSpec(
             slide_id="04/06",
-            kicker="PILLAR 3 ||| REAL HSIO 0x8765 PCAP FORENSICS",
+            kicker="PILLAR 3 | REAL HSIO 0x8765 PCAP FORENSICS",
             title="BIDIRECTIONAL DEMUX: 300 -> 0 GAPS",
             subtitle=f"{pc.get('file', 'wireshark_funny_packet_5740.pcap')} | {pc.get('packet_count', 0):,} real Ethernet 0x8765 packets",
             metrics=(
@@ -868,7 +868,7 @@ def export_cern_hci_pt2_deck(
         ),
         Pt2SlideSpec(
             slide_id="05/06",
-            kicker="PILLAR 4 ||| 22-HDL SWEEP & LIVE ICARUS VERILOG",
+            kicker="PILLAR 4 | 22-HDL SWEEP & LIVE ICARUS VERILOG",
             title="LCB_DECODER.VHD K3 DEAD-BRANCH PROOF",
             subtitle=f"{hd.get('total_hdl_modules', 0)} recovered CERN HDL modules ({hd.get('std_logic_signals_checked', 0)} std_logic signals) + live iverilog/vvp",
             metrics=(

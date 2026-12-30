@@ -79,7 +79,7 @@ class Pt2SlideSpec:
     bars: tuple[Pt2BarChartItem, ...] = ()
     accent_color: int = 4
     bg_color: int = 11
-    footer: str = "Nuclide Research ||| GEM + CERN + Rome OS + PT 2.0 (Advisory Only)"
+    footer: str = "GEM + CERN + Rome OS + PT 2.0 (Advisory Only)"
 
 
 def _clean_pt2_text(text: str, max_len: int = 84) -> str:

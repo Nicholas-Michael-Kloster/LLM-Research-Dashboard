@@ -904,7 +904,7 @@ def launch_standalone_capture_window(*, auto_record: bool = False) -> int:
             Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION,
         )
 
-    win = Gtk.Window(title="GEM Capture  ·  Nuclide Research |||")
+    win = Gtk.Window(title="GEM Capture")
     win.set_default_size(820, 560)
     win.set_wmclass(CAPTURE_APP_ID, CAPTURE_APP_ID)
     win.set_role(CAPTURE_APP_ID)

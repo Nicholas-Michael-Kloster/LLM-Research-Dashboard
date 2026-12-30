@@ -419,3 +419,141 @@ def test_gtk_blank_canvas_desktop_add_to_canvas_pin_to_bar_and_dedicated_full_pa
             os.environ.pop("CAUSTIC_CONFIG_DIR", None)
         else:
             os.environ["CAUSTIC_CONFIG_DIR"] = old_cfg
+
+
+def test_editable_canvas_move_apps_custom_cards_freeform_and_backdrops(tmp_path: Path) -> None:
+    import cairo
+
+    from caustic.events import CausticSession
+    from caustic.gem_icon_packs import ALL_CANVAS_PATTERN_IDS, draw_canvas_backdrop
+    from caustic.gem_os_shell import (
+        add_zone_card,
+        move_zone_app,
+        remove_zone_app,
+        remove_zone_card,
+        reorder_canvas_icon,
+        reorder_quick_dock_app,
+        reorder_zone_card,
+        reset_canvas_layout,
+        set_app_custom_label,
+        set_canvas_style,
+        set_canvas_tile_position,
+        toggle_quick_dock_app,
+        update_zone_card,
+    )
+    from caustic.gtk_app import CausticWindow, pump
+
+    # 1. Pure-Python layout & drag-and-drop mutators
+    prefs: dict = {}
+    lay = move_zone_app(prefs, "live", "secure", target_index=0, source_zone_id="inspect")
+    zones_by_id = {z["id"]: z for z in lay["zones"]}
+    assert "live" not in zones_by_id["inspect"]["app_ids"]
+    assert zones_by_id["secure"]["app_ids"][0] == "live"
+
+    lay = add_zone_card(prefs, title="Audio & VDI", accent="emerald", app_ids=("comms", "vdi"))
+    custom_id = lay["zones"][-1]["id"]
+    assert lay["zones"][-1]["title"] == "Audio & VDI"
+    assert lay["zones"][-1]["accent"] == "emerald"
+
+    lay = update_zone_card(prefs, custom_id, title="Creative Bench", accent="cyan")
+    assert lay["zones"][-1]["title"] == "Creative Bench"
+    assert lay["zones"][-1]["accent"] == "cyan"
+
+    lay = reorder_zone_card(prefs, custom_id, target_index=0)
+    assert lay["zones"][0]["id"] == custom_id
+
+    lay = remove_zone_app(prefs, custom_id, "comms")
+    assert lay["zones"][0]["app_ids"] == ["vdi"]
+
+    lay = reorder_quick_dock_app(prefs, "settings", target_index=0)
+    assert lay["quick_dock_ids"][0] == "settings"
+    lay = toggle_quick_dock_app(prefs, "graphs")
+    assert "graphs" in lay["quick_dock_ids"]
+
+    add_app_to_canvas(prefs, "live")
+    add_app_to_canvas(prefs, "models")
+    add_app_to_canvas(prefs, "vdi")
+    assert reorder_canvas_icon(prefs, "vdi", target_index=0) == ["vdi", "live", "models"]
+
+    lay = set_canvas_tile_position(prefs, "vdi", 145, 97, snap=24)
+    assert lay["tile_positions"]["vdi"] == [144, 96]
+
+    lay = set_app_custom_label(prefs, "live", "Trace Lab")
+    assert lay["app_labels"]["live"] == "Trace Lab"
+
+    lay = set_canvas_style(prefs, mode="freeform", bg_color="#0D1321", pattern="dots", icon_size=44, show_quick_dock=False)
+    assert lay["mode"] == "freeform"
+    assert lay["bg_color"] == "#0D1321"
+    assert lay["pattern"] == "dots"
+    assert lay["icon_size"] == 44
+    assert lay["show_quick_dock"] is False
+
+    # 2. All 6 architectural patterns + custom color + wallpaper image render cleanly via PyCairo
+    wp_path = tmp_path / "wallpaper.png"
+    wp_surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 64, 64)
+    wp_cr = cairo.Context(wp_surf)
+    wp_cr.set_source_rgb(0.2, 0.4, 0.8)
+    wp_cr.paint()
+    wp_surf.write_to_png(str(wp_path))
+
+    for pat_id in ALL_CANVAS_PATTERN_IDS:
+        bs = cairo.ImageSurface(cairo.FORMAT_ARGB32, 320, 200)
+        draw_canvas_backdrop(
+            cairo.Context(bs), 320.0, 200.0, "clean",
+            bg_color="#0D1321", bg_image=str(wp_path), bg_dim=0.4, pattern=pat_id,
+        )
+        assert any(b != 0 for b in bytes(bs.get_data()))
+
+    lay = remove_zone_card(prefs, custom_id)
+    assert all(z["id"] != custom_id for z in lay["zones"])
+    lay = reset_canvas_layout(prefs)
+    assert lay["mode"] == "cards" and lay["bg_color"] == "" and lay["app_labels"] == {}
+
+    # 3. Live GTK3 CausticWindow edit mode, drag payload dispatch, freeform mode, & preferences.json persistence
+    cfg_dir = tmp_path / "cfg_edit"
+    cfg_dir.mkdir()
+    old_cfg = os.environ.get("CAUSTIC_CONFIG_DIR")
+    os.environ["CAUSTIC_CONFIG_DIR"] = str(cfg_dir)
+    sess = CausticSession(session_dir=tmp_path / "sess_edit")
+    win = CausticWindow(sess, embed_terminal=False)
+    try:
+        win.show_all()
+        pump(until=lambda: win.bp_panel.get_allocated_width() > 20, timeout=2.0)
+
+        cv = win.gem_canvas_view
+        assert cv.is_edit_mode() is False
+        assert cv._edit_bar_wrap.get_visible() is False
+
+        assert cv.set_edit_mode(True) is True
+        assert cv._edit_bar_wrap.get_visible() is True
+
+        # Simulated drag-and-drop: move 'live' from inspect -> secure and reorder dock
+        cv._on_zone_drop("secure", 0, "zone:inspect:live")
+        cv._on_dock_drop_at(0, "dock:settings")
+        cv._mutate_layout(lambda p: update_zone_card(p, "inspect", title="Observe", accent="cyan"))
+        cv._mutate_layout(lambda p: set_app_custom_label(p, "live", "Traces"))
+        cv._mutate_layout(lambda p: set_canvas_style(p, bg_color="#0D1321", pattern="dots"))
+
+        saved = json.loads((cfg_dir / "preferences.json").read_text(encoding="utf-8"))
+        slay = saved["shell_canvas_layout"]
+        assert slay["zones"][0]["title"] == "Observe"
+        assert slay["zones"][0]["accent"] == "cyan"
+        assert slay["quick_dock_ids"][0] == "settings"
+        assert slay["app_labels"]["live"] == "Traces"
+        assert slay["bg_color"] == "#0D1321" and slay["pattern"] == "dots"
+
+        # Switch to Freeform XY & Blank modes cleanly
+        cv._switch_canvas_mode("freeform")
+        assert cv._stack.get_visible_child_name() == "freeform"
+        assert len(cv._freeform_widgets) >= 6
+        cv._switch_canvas_mode("blank")
+        assert cv._stack.get_visible_child_name() == "blank"
+        assert cv.set_edit_mode(False) is False
+        assert cv._edit_bar_wrap.get_visible() is False
+    finally:
+        win.destroy()
+        pump(until=lambda: False, timeout=0.05)
+        if old_cfg is None:
+            os.environ.pop("CAUSTIC_CONFIG_DIR", None)
+        else:
+            os.environ["CAUSTIC_CONFIG_DIR"] = old_cfg

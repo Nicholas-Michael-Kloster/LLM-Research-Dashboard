@@ -964,10 +964,10 @@ class LumeAccessibilityPanel(Gtk.Box):
     def _on_test_voice(self, _b: Gtk.Button) -> None:
         eff = self.engine.active_voice_settings()
         sample = (
-            "Hello from Zoe Signature Studio inside Nuclide Research GEM. "
+            "Hello from Zoe Signature Studio inside GEM. "
             "Your local zero-heap C99 equalizer and accessibility reader are online."
             if eff["zoe_special_active"] else
-            f"Testing Lume accessibility voice {eff['voice_id']} inside Nuclide Research GEM."
+            f"Testing Lume accessibility voice {eff['voice_id']} inside GEM."
         )
         self.engine.speak(sample, source="settings_test", force=True)
 

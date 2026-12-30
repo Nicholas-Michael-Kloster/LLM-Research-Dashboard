@@ -455,7 +455,7 @@ def run_cern_bucket2_suite(
 
     spec = Pt2SlideSpec(
         slide_id="B2/01",
-        kicker="NUCLIDE RESEARCH ||| DEEP CERN BUCKET-2 FORENSICS (13/13 RTL)",
+        kicker="GEM · DEEP CERN BUCKET-2 FORENSICS (13/13 RTL)",
         title="11 VHDL SIGNALS TRIAGED + 776K ROOT + CAD",
         subtitle="6 TRUE Dead-Branch Bugs (5 Honest FPs) | 13/13 Live iverilog Proofs | 746 Mech Files",
         metrics=(

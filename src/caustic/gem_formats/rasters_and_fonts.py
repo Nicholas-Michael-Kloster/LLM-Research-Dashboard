@@ -892,7 +892,7 @@ def render_bar_chart_img(
         draw_text(bar_x0 + bw + 4, y_cur + 4, disp[:8], 0)
         y_cur += 23
 
-    draw_text(10, height - 15, "NUCLIDE RESEARCH ||| GEM .IMG RLE (ADVISORY)", 8)
+    draw_text(10, height - 15, "GEM .IMG RLE (ADVISORY)", 8)
     return encode_gem_img_rle(width, height, grid, planes=planes)
 
 

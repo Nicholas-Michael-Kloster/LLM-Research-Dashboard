@@ -258,7 +258,7 @@ def open_vdi_viewer_window(
     on_status: Optional[Callable[[str], None]] = None,
     run_main_loop: bool = False,
 ) -> Gtk.Window:
-    win = Gtk.Window(title="Nuclide Research ||| GEM VDI Native Vector Viewer")
+    win = Gtk.Window(title="GEM VDI Native Vector Viewer")
     win.set_default_size(920, 640)
     if parent is not None:
         win.set_transient_for(parent)

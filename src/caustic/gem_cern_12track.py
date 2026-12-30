@@ -628,7 +628,7 @@ def run_specs_alice_iverilog_proofs(out_dir: Path | str) -> dict[str, Any]:
     patch_md.write_text(
         "\n".join(
             [
-                "# Nuclide Research ||| Minimal Defensive RTL Patches (SPECS + ALICE)",
+                "# GEM · Minimal Defensive RTL Patches (SPECS + ALICE)",
                 "",
                 "Strictly offline formal RTL proofs verified live under Icarus Verilog (`iverilog -g2005` + `vvp`).",
                 "",
@@ -650,7 +650,7 @@ def run_specs_alice_iverilog_proofs(out_dir: Path | str) -> dict[str, Any]:
     # Emit an authentic 1990 PT 2.0 slide for these 7 live proofs
     pts_spec = Pt2SlideSpec(
         slide_id="RTL/7",
-        kicker="NUCLIDE RESEARCH ||| LIVE ICARUS VERILOG RTL PROOF SUITE",
+        kicker="GEM · LIVE ICARUS VERILOG RTL PROOF SUITE",
         title="6 SPECS + ALICE DDL RESET: 7/7 PROVEN",
         subtitle="iverilog -g2005 + vvp | Original defect reproduced & minimal patch verified",
         metrics=(
@@ -859,7 +859,7 @@ def analyze_gmii_strobe_212k(
     # Also emit an authentic 1990 PT 2.0 slide
     pts_spec = Pt2SlideSpec(
         slide_id="GMII/1",
-        kicker="NUCLIDE RESEARCH ||| REAL 212K HSIO GMII STROBE STORM",
+        kicker="GEM · REAL 212K HSIO GMII STROBE STORM",
         title="212K GMII FRAMES: SLIDING A_tau & Phi_4",
         subtitle=f"wireshark_strobe_delay.txt.gz | {total_frames:,} Ethernet frames | {w_count} windows",
         metrics=(
@@ -945,7 +945,7 @@ def _render_gmii_strobe_plate(
         cr.set_source_rgb(0.38, 0.65, 0.98)
         cr.set_font_size(14)
         cr.move_to(40, 44)
-        cr.show_text("NUCLIDE RESEARCH ||| REAL CERN HSIO 0x8765 GMII BYTE-SLIP TIMELINE")
+        cr.show_text("GEM · REAL CERN HSIO 0x8765 GMII BYTE-SLIP TIMELINE")
         cr.set_source_rgb(0.97, 0.98, 0.99)
         cr.set_font_size(28)
         cr.move_to(40, 80)
@@ -1066,7 +1066,7 @@ def _render_gmii_strobe_plate(
         cr.set_source_rgb(0.55, 0.60, 0.68)
         cr.set_font_size(11)
         cr.move_to(40, h - 22)
-        cr.show_text("Nuclide Research ||| GEM + CERN Operational Metacognition (212k GMII Strobe Audit)")
+        cr.show_text("GEM + CERN Operational Metacognition (212k GMII Strobe Audit)")
         if fmt == "png":
             surf.write_to_png(str(out_p))
         else:
@@ -1243,7 +1243,7 @@ def _render_fleet_tomography_plate(
 
         cr.select_font_face("Sans", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
         cr.set_source_rgb(0.38, 0.65, 0.98); cr.set_font_size(14); cr.move_to(40, 44)
-        cr.show_text("NUCLIDE RESEARCH ||| 18-YEAR FPGA BITSTREAM FLEET & FELIX TIMING TOMOGRAPHY")
+        cr.show_text("GEM · 18-YEAR FPGA BITSTREAM FLEET & FELIX TIMING TOMOGRAPHY")
         cr.set_source_rgb(0.97, 0.98, 0.99); cr.set_font_size(27); cr.move_to(40, 80)
         cr.show_text("1,294 ITSDAQ .bit (2008-2026) | 41 LTX Hubs | 32 FELIX Builds")
 
@@ -1312,7 +1312,7 @@ def _render_fleet_tomography_plate(
         cr.show_text("Offline read-only archive audit; zero live FPGA hardware interaction.")
 
         cr.set_source_rgb(0.55, 0.60, 0.68); cr.set_font_size(11); cr.move_to(40, h - 22)
-        cr.show_text("Nuclide Research ||| Operational Metacognition FPGA & FELIX Fleet Tomography")
+        cr.show_text("GEM · Operational Metacognition FPGA & FELIX Fleet Tomography")
         if fmt == "png":
             surf.write_to_png(str(out_p))
         else:
@@ -1399,7 +1399,7 @@ def build_wupper_vpk180_defense_blueprint(
     md_p = target / "wupper_vpk180_defense_blueprint.md"
     json_p.write_text(json.dumps(blueprint, indent=2) + "\n", encoding="utf-8")
     md_lines = [
-        "# Nuclide Research ||| Wupper PCIe DMA & Versal VPK180 Offline Defensive Blueprint",
+        "# GEM · Wupper PCIe DMA & Versal VPK180 Offline Defensive Blueprint",
         "",
         "Strictly offline read-only defensive engineering specification (zero live LHC or FPGA interaction).",
         "",
@@ -1621,7 +1621,7 @@ def export_cernall_16slide_pt2_deck(
     specs: list[Pt2SlideSpec] = [
         Pt2SlideSpec(
             slide_id="01/16",
-            kicker="NUCLIDE RESEARCH ||| CERN MASTER DIAGNOSTIC DECK (16 SLIDES)",
+            kicker="GEM · CERN MASTER DIAGNOSTIC DECK (16 SLIDES)",
             title="15 VERIFIED CERN FINDINGS VIA A_tau",
             subtitle="9,965 Archive Files (33.09 GiB) | 100.0% SHA-256 Reconciled | Offline Advisory",
             metrics=(
@@ -1645,7 +1645,7 @@ def export_cernall_16slide_pt2_deck(
         ),
         Pt2SlideSpec(
             slide_id="02/16",
-            kicker="FINDING 01 ||| CERN-T1-VPK180-001 (CRITICAL)",
+            kicker="FINDING 01 | CERN-T1-VPK180-001 (CRITICAL)",
             title="VERSAL VPK180: 29/29 UNAUTH BIF",
             subtitle="xcvp1802 4-SLR SSI | Vivado 2023.2.2 | 6.49 MB PDI + 5 CDO v2.0",
             metrics=(
@@ -1669,7 +1669,7 @@ def export_cernall_16slide_pt2_deck(
         ),
         Pt2SlideSpec(
             slide_id="03/16",
-            kicker="FINDING 02 ||| CERN-T1-PLM-002 & TRACK 12 CORE47 BRIDGE",
+            kicker="FINDING 02 | CERN-T1-PLM-002 & TRACK 12 CORE47 BRIDGE",
             title="MICROBLAZE PLM/PSM & 422 ELF BRIDGE",
             subtitle="Real plm.elf (2.70 MB), psm_fw.elf (496 KB) & a1676_3_02.elf via A_tau",
             metrics=(
@@ -1693,7 +1693,7 @@ def export_cernall_16slide_pt2_deck(
         ),
         Pt2SlideSpec(
             slide_id="04/16",
-            kicker="FINDING 03 ||| CERN-T2-ISOLDE-001 (MEDIUM)",
+            kicker="FINDING 03 | CERN-T2-ISOLDE-001 (MEDIUM)",
             title="ISOLDE S7-300 MC7 & LABVIEW 8.2",
             subtitle="RFC 1006 TCP/102 S5 FETCH/WRITE | 18 LabVIEW VIs | TP177A WinCC HMI",
             metrics=(
@@ -1717,7 +1717,7 @@ def export_cernall_16slide_pt2_deck(
         ),
         Pt2SlideSpec(
             slide_id="05/16",
-            kicker="FINDING 04 ||| CERN-T3-EMP-UIO-001 (HIGH)",
+            kicker="FINDING 04 | CERN-T3-EMP-UIO-001 (HIGH)",
             title="ZYNQMP EMP: 13 GENERIC-UIO NODES",
             subtitle="xczu4eg TE0807 | 0xA0000000..0xA00CFFFF | 5 IP-XACT + 3 airhdl Maps",
             metrics=(
@@ -1741,7 +1741,7 @@ def export_cernall_16slide_pt2_deck(
         ),
         Pt2SlideSpec(
             slide_id="06/16",
-            kicker="FINDING 05 ||| CERN-T4-LTX-VIO-001 & TRACK 7 FLEET",
+            kicker="FINDING 05 | CERN-T4-LTX-VIO-001 & TRACK 7 FLEET",
             title="1,294 ITSDAQ .BIT & 41 LTX HUBS",
             subtitle="18-Year FPGA Lineage (2008-2026) | 1,407 Probes | 40 Writable VIO Nets",
             metrics=(
@@ -1765,7 +1765,7 @@ def export_cernall_16slide_pt2_deck(
         ),
         Pt2SlideSpec(
             slide_id="07/16",
-            kicker="FINDING 06 ||| CERN-T5-HSIO-5740 & TRACK 4 212K GMII",
+            kicker="FINDING 06 | CERN-T5-HSIO-5740 & TRACK 4 212K GMII",
             title="HSIO 0x8765: PCAP DEMUX & 212K GMII",
             subtitle="funny_packet_5740 (2,001 pkts) + wireshark_strobe_delay (212,418 frames)",
             metrics=(
@@ -1789,7 +1789,7 @@ def export_cernall_16slide_pt2_deck(
         ),
         Pt2SlideSpec(
             slide_id="08/16",
-            kicker="FINDING 07 ||| CERN-T5-WUPPER-DMA & TRACK 8 DEFENSE",
+            kicker="FINDING 07 | CERN-T5-WUPPER-DMA & TRACK 8 DEFENSE",
             title="WUPPER PCIE DMA & 420 ABCN CHIPS",
             subtitle="32 ioctls, 3 mmaps (22 findings) | 1,412 Regmap v5.5 regs | 53,760 strips",
             metrics=(
@@ -1813,7 +1813,7 @@ def export_cernall_16slide_pt2_deck(
         ),
         Pt2SlideSpec(
             slide_id="09/16",
-            kicker="FINDING 08 ||| CERN-TIM-V20-V5D & 1,464-HDL SWEEP",
+            kicker="FINDING 08 | CERN-TIM-V20-V5D & 1,464-HDL SWEEP",
             title="TIM3 139 VHDL & FULL 1,464-HDL SWEEP",
             subtitle="ATLAS SCT TIM 2s600efg456 (reg 78 bit 12 veto) + Corpus Driver Sweep",
             metrics=(
@@ -1837,7 +1837,7 @@ def export_cernall_16slide_pt2_deck(
         ),
         Pt2SlideSpec(
             slide_id="10/16",
-            kicker="FINDING 09 ||| CERN-LCB-K3-BUG (HIGH)",
+            kicker="FINDING 09 | CERN-LCB-K3-BUG (HIGH)",
             title="LCB_DECODER.VHD K3 DEAD BRANCH",
             subtitle="Recovered ITk 8b/6b Downlink Decoder | Live iverilog Proof: 1/4 -> 4/4",
             metrics=(
@@ -1859,7 +1859,7 @@ def export_cernall_16slide_pt2_deck(
         ),
         Pt2SlideSpec(
             slide_id="11/16",
-            kicker="FINDING 10 ||| CERN-ALICE-RTL-001 (HIGH) & TRACK 6",
+            kicker="FINDING 10 | CERN-ALICE-RTL-001 (HIGH) & TRACK 6",
             title="ALICE DDL UNGUARDED RESET GUARD",
             subtitle="FECTRL 0xC4 / STBWR 0xD4 -> 0xA0/0xE0/0xFF | Live iverilog Guard Proof",
             metrics=(
@@ -1882,7 +1882,7 @@ def export_cernall_16slide_pt2_deck(
         ),
         Pt2SlideSpec(
             slide_id="12/16",
-            kicker="FINDING 11 ||| CERN-SPECS-IV-001 (MEDIUM) & TRACK 6",
+            kicker="FINDING 11 | CERN-SPECS-IV-001 (MEDIUM) & TRACK 6",
             title="SPECS PROTOCOL: 6/6 LIVE RTL FIXES",
             subtitle="Live iverilog -g2005 Reproduction & Verification of All 6 SPECS Defects",
             metrics=(
@@ -1904,7 +1904,7 @@ def export_cernall_16slide_pt2_deck(
         ),
         Pt2SlideSpec(
             slide_id="13/16",
-            kicker="FINDINGS 12 & 13 ||| CAEN C166 & WAVE 1 GEP SHIM",
+            kicker="FINDINGS 12 & 13 | CAEN C166 & WAVE 1 GEP SHIM",
             title="CAEN HV C166 & GEP SHIM HARDENING",
             subtitle="14 C166 Images + ARM32 a1676 + GEP versalTcpIpbusShim Stack/Mem Audit",
             metrics=(
@@ -1927,7 +1927,7 @@ def export_cernall_16slide_pt2_deck(
         ),
         Pt2SlideSpec(
             slide_id="14/16",
-            kicker="FINDING 14 ||| CERN-WAVE3-FELIX-FLEET & TRACK 7",
+            kicker="FINDING 14 | CERN-WAVE3-FELIX-FLEET & TRACK 7",
             title="FELIX 32-BUILD TIMING CLOSURE AUDIT",
             subtitle="26/32 Timing Failed | 6/32 Timing Met | 29/32 Uncommitted Git Diffs",
             metrics=(
@@ -1950,7 +1950,7 @@ def export_cernall_16slide_pt2_deck(
         ),
         Pt2SlideSpec(
             slide_id="15/16",
-            kicker="FINDING 15 ||| CERN-WAVE5-100PCT RECONCILIATION",
+            kicker="FINDING 15 | CERN-WAVE5-100PCT RECONCILIATION",
             title="100.0% CORPUS SEAL & UPSTREAM KIT",
             subtitle="9,965 Files Reconciled (0 Unaccounted) | Lattice + EDMS + ROOT 5.34",
             metrics=(
@@ -2125,7 +2125,7 @@ def render_pt2_walkthrough_media(
 # ---------------------------------------------------------------------------
 
 _STANDALONE_DIAG_CLI: str = '''#!/usr/bin/env python3
-"""Nuclide Research ||| Standalone CERN Offline Diagnostic & Operational Metacognition CLI.
+"""GEM · Standalone CERN Offline Diagnostic & Operational Metacognition CLI.
 
 Zero external dependencies beyond Python 3 stdlib.
 Advisory computational research only; zero live LHC or hardware interaction.
@@ -2237,7 +2237,7 @@ def demux_hsio_pcap(pcap_path: Path) -> dict:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="Nuclide Research ||| CERN Offline Diagnostic CLI")
+    ap = argparse.ArgumentParser(description="GEM · CERN Offline Diagnostic CLI")
     sub = ap.add_subparsers(dest="cmd", required=True)
     p_s = sub.add_parser("star-demo", help="Decode canonical 13-cycle STAR/Flink stream")
     p_m = sub.add_parser("self-test", help="Run deterministic self-verification suite")
@@ -2336,7 +2336,7 @@ def package_standalone_cern_kit(
     readme_p.write_text(
         "\n".join(
             [
-                "# Nuclide Research ||| CERN Offline Hardware Diagnostics Kit (v1.0)",
+                "# GEM · CERN Offline Hardware Diagnostics Kit (v1.0)",
                 "",
                 "Reproducible, zero-PII offline diagnostic toolkit verifying 8 CERN RTL defects under live Icarus Verilog, STAR/Flink L0ID decoding, bidirectional Ethernet PCAP demultiplexing, and exact Operational Metacognition (`A_tau`, `Phi_4`).",
                 "",

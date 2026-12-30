@@ -280,7 +280,7 @@ def compile_gem_cern_bridge_plate() -> dict[str, Any]:
     """Build the GEM <-> CERN 8-Bridge Unified Architecture VDI Plate (`GEM_CERN.GEM`)."""
     objs: list[dict[str, Any]] = [
         {"id": "BG", "layer": 1, "kind": "rectangle", "x": 16, "y": 16, "w": 928, "h": 608, "stroke": "#0000ff", "fill": "#000080", "hollow": False, "width": 2},
-        {"id": "H1", "layer": 1, "kind": "text", "x": 38, "y": 56, "text": "NUCLIDE RESEARCH ||| UNIFIED GEM + CERN MERGER (8 BRIDGES)", "stroke": "#ffffff", "fill": "#ffffff", "fontSize": 19},
+        {"id": "H1", "layer": 1, "kind": "text", "x": 38, "y": 56, "text": "GEM · UNIFIED GEM + CERN MERGER (8 BRIDGES)", "stroke": "#ffffff", "fill": "#ffffff", "fontSize": 19},
         {"id": "H2", "layer": 1, "kind": "text", "x": 38, "y": 86, "text": "19,610 Files Indexed (41.78 GiB RO) | FTS5 Oracle + Rome OS + 1990 PT 2.0", "stroke": "#00ffff", "fill": "#00ffff", "fontSize": 12},
         {"id": "GL", "layer": 1, "kind": "rectangle", "x": 40, "y": 120, "w": 270, "h": 450, "stroke": "#0000ff", "fill": "#000000", "hollow": False, "width": 2},
         {"id": "GT", "layer": 1, "kind": "text", "x": 54, "y": 152, "text": "GEM ARCHIVE (9,642)", "stroke": "#00ffff", "fill": "#ffffff", "fontSize": 14},

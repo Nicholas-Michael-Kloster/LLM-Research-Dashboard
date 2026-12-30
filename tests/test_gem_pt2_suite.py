@@ -50,8 +50,10 @@ def test_track_a_flagship_pitch_suite_all_artifacts_and_lineage_firewall(tmp_pat
     notes_md = Path(res["speaker_notes_md"])
     assert slides_pdf.read_bytes().startswith(b"%PDF-")
     assert handout_pdf.read_bytes().startswith(b"%PDF-")
-    assert "Nuclide Research |||" in notes_md.read_text(encoding="utf-8")
-    assert "\u2014" not in notes_md.read_text(encoding="utf-8")
+    notes_txt = notes_md.read_text(encoding="utf-8")
+    assert "GEM" in notes_txt
+    assert "Nuclide Research" not in notes_txt
+    assert "\u2014" not in notes_txt
 
     # Verify Authentic 1990 PT 2.0 .PTP TLV manifest round-trip
     ptp_path = Path(res["pt2_binary"]["ptp_path"])

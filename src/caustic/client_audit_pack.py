@@ -268,7 +268,7 @@ def build_sarif_2_1_0(evidence: Mapping[str, Any]) -> dict[str, Any]:
             {
                 "tool": {
                     "driver": {
-                        "name": "GEM Audit Pack (Nuclide Research)",
+                        "name": "GEM Audit Pack",
                         "version": "2.8.0",
                         "informationUri": "https://www.nuclide-research.com/gem/",
                         "rules": list(SARIF_RULES),
@@ -290,7 +290,7 @@ def render_executive_markdown(evidence: Mapping[str, Any]) -> str:
     """Render a zero-em-dash Markdown Executive Audit Report."""
     s = evidence["summary"]
     lines = [
-        "# Nuclide Research ||| · GEM Model Security & Quantization Audit Report",
+        "# GEM Model Security & Quantization Audit Report",
         "",
         f"- **Engagement:** {evidence.get('engagement_title')}",
         f"- **Client / Target Scope:** {evidence.get('client_name')}",
@@ -440,7 +440,7 @@ def render_executive_pdf(evidence: Mapping[str, Any], out_pdf: Path) -> dict[str
         ctx.set_font_size(12.2)
         ctx.set_source_rgb(0.973, 0.976, 0.980)
         ctx.move_to(68, 35)
-        ctx.show_text("Nuclide Research |||  ·  GEM Security & Quantization Audit")
+        ctx.show_text("GEM Security & Quantization Audit")
 
         ctx.select_font_face("Sans", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
         ctx.set_font_size(8.2)

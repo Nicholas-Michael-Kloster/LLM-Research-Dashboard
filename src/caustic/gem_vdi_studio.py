@@ -981,7 +981,7 @@ def launch_gem_vdi_studio(*, initial_preset: str = "dri_showcase") -> int:
         Gtk.StyleContext.add_provider_for_screen(
             screen, provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
         )
-    win = Gtk.Window(title="Nuclide Research ||| GEM VDI 3.1 Studio")
+    win = Gtk.Window(title="GEM VDI 3.1 Studio")
     win.set_default_size(1160, 680)
     view = GemVdiStudioView(initial_preset=initial_preset)
     win.add(view.widget)

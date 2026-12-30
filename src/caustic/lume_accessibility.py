@@ -2328,7 +2328,7 @@ def audit_lume_voices(
                 seen_p.add(spec.id)
                 probe_list.append(spec)
 
-    sample_text = "Nuclide Research GEM accessibility voice diagnostic check."
+    sample_text = "GEM accessibility voice diagnostic check."
     results: list[dict[str, Any]] = []
     bugs: list[dict[str, Any]] = []
 

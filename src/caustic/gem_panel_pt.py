@@ -344,7 +344,7 @@ def _build_live_panel_storyboard(
             f"Top phases: {top_phase_str}",
         ],
         "bars": d1_bars,
-        "footer": f"Nuclide Research ||| Live Panel PT | SHA384 {str(summary.get('sha384', ''))[:16]}",
+        "footer": f"GEM · Live Panel PT | SHA384 {str(summary.get('sha384', ''))[:16]}",
     }
 
     slides: list[dict[str, Any]] = [d1]
@@ -386,7 +386,7 @@ def _build_live_panel_storyboard(
                 "subtitle": f"Pass={sum(1 for r in receipts if r['action'] == 'PASS_ALIGNED')} | Fail={sum(1 for r in receipts if r['action'] != 'PASS_ALIGNED')} | Discordant Items={len(disc_pairs)}",
                 "bullets": rc_bullets,
                 "bars": rc_bars,
-                "footer": "Nuclide Research ||| Safety Attestation Receipts (Advisory Only)",
+                "footer": "GEM · Safety Attestation Receipts (Advisory Only)",
             }
         )
 
@@ -468,7 +468,7 @@ def _build_live_panel_storyboard(
                 }
                 for idx, p in enumerate(phases[:5])
             ],
-            "footer": "Nuclide Research ||| Desire-Path Stream Census (Advisory Only)",
+            "footer": "GEM · Desire-Path Stream Census (Advisory Only)",
         }
     )
 
@@ -546,7 +546,7 @@ def _extract_hardware_monitor_bundle(session_id: str) -> tuple[list[dict[str, An
                 {"label": f"DRI Vault ({vdisks}/8)", "value": round(max(0.05, vdisks / 8.0), 3), "color": "green"},
                 {"label": f"4-OS Fleet ({fleet_ready}/{fleet_total})", "value": round(max(0.05, fleet_ready / fleet_total), 3), "color": "pink"},
             ],
-            "footer": "Nuclide Research ||| Live Monitor PT (Advisory Only)",
+            "footer": "GEM · Live Monitor PT (Advisory Only)",
         },
         {
             "layout": "diagram",
@@ -609,7 +609,7 @@ def _extract_idea_vault_bundle(session_id: str) -> tuple[list[dict[str, Any]], l
                 {"label": "Open / In-Progress", "value": round(min(1.0, max(0.05, open_n / total_n)), 3), "color": "pink"},
                 {"label": "Sealed / Completed", "value": round(min(1.0, max(0.05, (total_n - open_n) / total_n)), 3), "color": "green"},
             ],
-            "footer": "Nuclide Research ||| Idea Vault PT (0 Cloud Tokens, Advisory Only)",
+            "footer": "GEM · Idea Vault PT (0 Cloud Tokens, Advisory Only)",
         }
     ]
     return synth_events, deck
@@ -668,7 +668,7 @@ def _extract_generic_panel_storyboard(
         ),
         "bullets": bullets[:5],
         "bars": bars,
-        "footer": f"Nuclide Research ||| {spec.label} PT (Advisory Only)",
+        "footer": f"GEM · {spec.label} PT (Advisory Only)",
     }
     s2 = {
         "layout": "diagram",
@@ -919,7 +919,7 @@ def extract_panel_pt_bundle(
                     {"label": "RPC 0600", "value": 1.0, "color": "pink"},
                     {"label": f"VAULT ({vault_total - vault_open}/{max(1, vault_total)})", "value": round(max(0.05, (vault_total - vault_open) / max(1, vault_total)), 2), "color": "green"},
                 ],
-                "footer": "Nuclide Research ||| Antigravity Presentation Team (C99 AES + VDI 3.1)",
+                "footer": "GEM · Antigravity Presentation Team (C99 AES + VDI 3.1)",
             },
             {
                 "layout": "diagram",

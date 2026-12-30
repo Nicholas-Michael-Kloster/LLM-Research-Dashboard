@@ -278,7 +278,7 @@ def generate_wayland_session_kit(out_dir: str | Path) -> dict[str, Any]:
     desktop_entry = (
         "[Desktop Entry]\n"
         "Name=GEM OS (Symbiotic Linux Wayland)\n"
-        "Comment=Nuclide Research ||| GEM Desktop Session powered by Linux Wayland (Ubuntu fallback preserved)\n"
+        "Comment=GEM Desktop Session powered by Linux Wayland (Ubuntu fallback preserved)\n"
         "Exec=/usr/bin/labwc -C %h/.config/gem-wayland/labwc\n"
         "Type=Application\n"
         "DesktopNames=GEM;wlroots\n"
@@ -319,7 +319,7 @@ def generate_wayland_session_kit(out_dir: str | Path) -> dict[str, Any]:
 
     watchdog_unit = (
         "[Unit]\n"
-        "Description=Nuclide Research ||| GEM-Linux Symbiotic Mutual Liveness Watchdog\n"
+        "Description=GEM-Linux Symbiotic Mutual Liveness Watchdog\n"
         "After=graphical-session.target\n\n"
         "[Service]\n"
         "Type=notify\n"
@@ -392,7 +392,7 @@ def send_desktop_notification(title: str, body: str, *, urgency: str = "normal")
     ns = shutil.which("notify-send")
     if ns:
         res = subprocess.run(
-            [ns, "-a", "Nuclide Research ||| GEM OS", "-u", urg, clean_t, clean_b],
+            [ns, "-a", "GEM OS", "-u", urg, clean_t, clean_b],
             capture_output=True, text=True, timeout=3.0, check=False,
         )
         return {"ok": res.returncode == 0, "backend": "notify-send", "title": clean_t}
@@ -589,7 +589,7 @@ def launch_nested_gem_session(
             xephyr_bin,
             disp_str,
             "-screen", str(resolution),
-            "-title", "Nuclide Research ||| GEM OS Nested Session",
+            "-title", "GEM OS Nested Session",
             "-ac",
         ]
     else:

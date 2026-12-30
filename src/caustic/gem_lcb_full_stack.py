@@ -1147,7 +1147,7 @@ def render_vdi_wire_oscilloscope(
         vdi.v_pline(h, [(10, 182), (width - 10, 182)])
 
         vdi.vst_color(h, 1)
-        vdi.v_gtext(h, 14, 18, "NUCLIDE RESEARCH |||  LCB 8B/6B NATIVE C99 VDI OSCILLOSCOPE")
+        vdi.v_gtext(h, 14, 18, "GEM · LCB 8B/6B NATIVE C99 VDI OSCILLOSCOPE")
         vdi.vst_color(h, 2)
         vdi.v_gtext(h, 14, 40, "TX 16-BIT DC-BALANCED NRZ (POPCOUNT==4)")
         vdi.vst_color(h, 4)

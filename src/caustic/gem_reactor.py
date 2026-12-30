@@ -1023,7 +1023,7 @@ def render_gem_reactor_plate_cairo(
         _rr(cr, bx + i_b * 8.5 * sc, by, 4.5 * sc, 18.0 * sc, 2.0 * sc)
         cr.set_source_rgb(*col)
         cr.fill()
-    _txt(cr, "Nuclide Research |||", bx + 30.0 * sc, by + 13.5 * sc, size=14.0 * sc, bold=True, color=ink)
+    _txt(cr, "GEM", bx + 30.0 * sc, by + 13.5 * sc, size=14.0 * sc, bold=True, color=ink)
     _txt(cr, "GEM REACTOR  |  6-PILLAR UNIFIED EVENT RUNTIME PROOF", bx + 205.0 * sc, by + 13.0 * sc, size=11.5 * sc, bold=True, color=pink, mono=True)
     badge = "6 / 6 PILLARS PASS" if report.get("all_6_pillars_pass") else "VERIFY FAIL"
     _txt(cr, badge, px + pw - 34.0 * sc, by + 13.5 * sc, size=12.0 * sc, bold=True, color=emerald if report.get("all_6_pillars_pass") else pink, align="right", mono=True)
@@ -1179,7 +1179,7 @@ def render_gem_reactor_plate_cairo(
 
     # Footer
     fy = py + ph - 18.0 * sc
-    _txt(cr, "Nuclide Research ||| GEM Reactor (Zero-Heap Freestanding C99 + Linux epoll) | Advisory Only", bx, fy, size=10.0 * sc, color=muted)
+    _txt(cr, "GEM Reactor (Zero-Heap Freestanding C99 + Linux epoll) | Advisory Only", bx, fy, size=10.0 * sc, color=muted)
     _txt(cr, f"SHA-384: {str(report.get('receipt_sha384') or '')[:24]}", px + pw - 34.0 * sc, fy, size=10.0 * sc, color=muted, align="right", mono=True)
 
     out_p = Path(out_png)

@@ -128,11 +128,35 @@ GEM_CANVAS_BACKDROPS: tuple[GemCanvasBackdropSpec, ...] = (
 
 GEM_CANVAS_BACKDROP_BY_ID: dict[str, GemCanvasBackdropSpec] = {b.id: b for b in GEM_CANVAS_BACKDROPS}
 
+EXTRA_CANVAS_PATTERNS: tuple[GemCanvasBackdropSpec, ...] = (
+    GemCanvasBackdropSpec(
+        id="dots",
+        label="Dot Matrix",
+        description="Minimal architectural 24px micro-dot coordinate field.",
+    ),
+    GemCanvasBackdropSpec(
+        id="iso",
+        label="Isometric Lattice",
+        description="Low-opacity 30-degree drafting grid across the Canvas.",
+    ),
+    GemCanvasBackdropSpec(
+        id="vignette",
+        label="Studio Glow",
+        description="Subtle dual-accent optical ambient vignette.",
+    ),
+)
+
+ALL_CANVAS_PATTERN_IDS: tuple[str, ...] = tuple(
+    [b.id for b in GEM_CANVAS_BACKDROPS] + [b.id for b in EXTRA_CANVAS_PATTERNS]
+)
+
 CUSTOM_FILE_PREFIX: str = "file:"
 
-# Bounded LRU cache for rendered Cairo surfaces
+# Bounded LRU cache for rendered Cairo surfaces & wallpaper pixbufs
 _ICON_CACHE: "OrderedDict[tuple[Any, ...], cairo.ImageSurface]" = OrderedDict()
 _ICON_CACHE_MAX = 256
+_BG_IMG_CACHE: "OrderedDict[tuple[str, int, int, int], Any]" = OrderedDict()
+_BG_IMG_CACHE_MAX = 8
 
 
 def clear_icon_cache() -> None:
@@ -2336,6 +2360,52 @@ def render_packed_app_icon(
     return surf
 
 
+def _parse_hex_rgb(raw: str | None) -> tuple[float, float, float] | None:
+    s = str(raw or "").strip()
+    if len(s) == 7 and s.startswith("#"):
+        try:
+            return (int(s[1:3], 16) / 255.0, int(s[3:5], 16) / 255.0, int(s[5:7], 16) / 255.0)
+        except ValueError:
+            return None
+    return None
+
+
+def _load_cover_wallpaper_pixbuf(img_path: str, w: int, h: int) -> Any:
+    p = Path(img_path).expanduser()
+    if not p.is_file():
+        return None
+    try:
+        mtime = int(p.stat().st_mtime)
+    except OSError:
+        return None
+    key = (str(p), int(w), int(h), mtime)
+    if key in _BG_IMG_CACHE:
+        _BG_IMG_CACHE.move_to_end(key)
+        return _BG_IMG_CACHE[key]
+    try:
+        import gi
+
+        gi.require_version("GdkPixbuf", "2.0")
+        from gi.repository import GdkPixbuf
+
+        pb = GdkPixbuf.Pixbuf.new_from_file(str(p))
+        pw, ph = max(1, pb.get_width()), max(1, pb.get_height())
+        scale = max(w / float(pw), h / float(ph))
+        sw, sh = max(1, int(round(pw * scale))), max(1, int(round(ph * scale)))
+        scaled = pb.scale_simple(sw, sh, GdkPixbuf.InterpType.BILINEAR)
+        if scaled is None:
+            return None
+        ox = max(0, (sw - w) // 2)
+        oy = max(0, (sh - h) // 2)
+        cropped = scaled.new_subpixbuf(ox, oy, min(w, sw - ox), min(h, sh - oy))
+        _BG_IMG_CACHE[key] = cropped
+        while len(_BG_IMG_CACHE) > _BG_IMG_CACHE_MAX:
+            _BG_IMG_CACHE.popitem(last=False)
+        return cropped
+    except Exception:
+        return None
+
+
 def draw_canvas_backdrop(
     cr: cairo.Context,
     width: float,
@@ -2343,13 +2413,51 @@ def draw_canvas_backdrop(
     backdrop_id: str,
     *,
     ink: tuple[float, float, float] = (0.93, 0.95, 0.98),
+    bg_color: str = "",
+    bg_image: str = "",
+    bg_dim: float = 0.45,
+    pattern: str = "",
 ) -> None:
-    """Draw an optional low-opacity 1987 architectural drafting backdrop on the Canvas."""
-    bid = normalize_canvas_backdrop_id(backdrop_id)
-    if bid == "clean" or width < 24 or height < 24:
+    """Draw optional custom solid color, cover wallpaper image, and architectural Canvas pattern."""
+    if width < 24 or height < 24:
         return
 
     cr.save()
+    # 1. Optional custom solid Canvas background color
+    rgb = _parse_hex_rgb(bg_color)
+    if rgb is not None:
+        cr.set_source_rgb(rgb[0], rgb[1], rgb[2])
+        cr.rectangle(0.0, 0.0, width, height)
+        cr.fill()
+
+    # 2. Optional custom local wallpaper image (aspect-fill cover + dim scrim)
+    img_s = str(bg_image or "").strip()
+    if img_s:
+        pb = _load_cover_wallpaper_pixbuf(img_s, int(width), int(height))
+        if pb is not None:
+            try:
+                import gi
+
+                gi.require_version("Gdk", "3.0")
+                from gi.repository import Gdk
+
+                Gdk.cairo_set_source_pixbuf(cr, pb, 0.0, 0.0)
+                cr.paint()
+                dim_a = max(0.0, min(0.90, float(bg_dim)))
+                if dim_a > 0.005:
+                    cr.set_source_rgba(0.04, 0.045, 0.06, dim_a)
+                    cr.rectangle(0.0, 0.0, width, height)
+                    cr.fill()
+            except Exception:
+                pass
+
+    # 3. Optional architectural drafting pattern
+    raw_pat = str(pattern or "").strip()
+    bid = raw_pat if raw_pat in ALL_CANVAS_PATTERN_IDS else normalize_canvas_backdrop_id(backdrop_id)
+    if bid == "clean":
+        cr.restore()
+        return
+
     if bid == "grid_87":
         # Subtle GRID_P.PTG-inspired perspective vanishing-point horizon grid across bottom 45%
         horizon_y = height * 0.56
@@ -2373,7 +2481,6 @@ def draw_canvas_backdrop(
         cr.set_source_rgba(ink[0], ink[1], ink[2], 0.065)
         for k in range(-7, 8):
             bx = vx + k * (width * 0.14)
-            # Intersect segment (vx, vy) -> (bx, height) with y = horizon_y
             ratio = (horizon_y - vy) / max(1.0, height - vy)
             hx = vx + (bx - vx) * ratio
             cr.move_to(hx, horizon_y)
@@ -2395,7 +2502,6 @@ def draw_canvas_backdrop(
         cr.set_source_rgba(ink[0], ink[1], ink[2], 0.065)
         cr.stroke()
 
-        # Subtle corner registration squares (Blue top-left/bottom-left, Pink top-right/bottom-right)
         pip = 4.0
         for px0, py0, col in (
             (m + 9.0, m + 9.0, (0.23, 0.51, 0.96)),
@@ -2406,5 +2512,47 @@ def draw_canvas_backdrop(
             cr.set_source_rgba(col[0], col[1], col[2], 0.34)
             cr.rectangle(px0, py0, pip, pip)
             cr.fill()
+
+    elif bid == "dots":
+        step = 24.0
+        cr.set_source_rgba(ink[0], ink[1], ink[2], 0.11)
+        y = 18.0
+        while y < height - 10.0:
+            x = 18.0
+            while x < width - 10.0:
+                cr.arc(x, y, 1.05, 0.0, 2.0 * math.pi)
+                cr.fill()
+                x += step
+            y += step
+
+    elif bid == "iso":
+        cr.set_line_width(0.75)
+        cr.set_source_rgba(ink[0], ink[1], ink[2], 0.055)
+        step = 42.0
+        slope = math.tan(math.radians(30.0))
+        span = width + height * 2.0
+        x = -height * 1.5
+        while x < span:
+            cr.move_to(x, 0.0)
+            cr.line_to(x + height / slope, height)
+            cr.move_to(x, 0.0)
+            cr.line_to(x - height / slope, height)
+            x += step
+        cr.stroke()
+
+    elif bid == "vignette":
+        g1 = cairo.RadialGradient(width * 0.22, height * 0.22, 10.0, width * 0.22, height * 0.22, max(width, height) * 0.65)
+        g1.add_color_stop_rgba(0.0, 0.23, 0.51, 0.96, 0.10)
+        g1.add_color_stop_rgba(1.0, 0.23, 0.51, 0.96, 0.0)
+        cr.set_source(g1)
+        cr.rectangle(0.0, 0.0, width, height)
+        cr.fill()
+
+        g2 = cairo.RadialGradient(width * 0.78, height * 0.76, 10.0, width * 0.78, height * 0.76, max(width, height) * 0.65)
+        g2.add_color_stop_rgba(0.0, 0.93, 0.28, 0.60, 0.10)
+        g2.add_color_stop_rgba(1.0, 0.93, 0.28, 0.60, 0.0)
+        cr.set_source(g2)
+        cr.rectangle(0.0, 0.0, width, height)
+        cr.fill()
 
     cr.restore()
