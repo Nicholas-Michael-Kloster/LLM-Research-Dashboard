@@ -1055,6 +1055,10 @@ class CausticWindow(Gtk.ApplicationWindow):
         return self._ensure_bp_panel("storage")
 
     @property
+    def gem_terminal_app_view(self) -> Any:
+        return self._ensure_bp_panel("terminal")
+
+    @property
     def gem_settings_view(self) -> Any:
         return self._ensure_bp_panel("settings")
 
@@ -2320,7 +2324,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             return ("canvas", "overview", "dock")
         if aid in getattr(self, "_dynamic_plugin_views", {}):
             return (aid, "overview", "dock")
-        if aid in ("live", "dashboard", "graphs", "wordchart", "decks", "systat", "publisher", "artline", "draw", "vdi", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "help", "live_monitor", "presentation_team", "cern_hci", "storage", "optics", "automaton", "sunburst", "discordance", "evaluate", "intercept", "repeater", "comms", "tracking"):
+        if aid in ("live", "dashboard", "graphs", "wordchart", "decks", "systat", "publisher", "artline", "draw", "vdi", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "help", "live_monitor", "presentation_team", "cern_hci", "storage", "terminal", "optics", "automaton", "sunburst", "discordance", "evaluate", "intercept", "repeater", "comms", "tracking"):
             return (aid, "overview", "dock")
         if aid in ("action:gemz_os", "rome_os"):
             return ("rome_os", "overview", "dock")
@@ -2634,7 +2638,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             aid in getattr(self, "_dynamic_plugin_views", {})
             or aid in (
                 "canvas", "live", "dashboard", "graphs", "wordchart", "decks", "systat",
-                "publisher", "artline", "draw", "vdi", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "help", "live_monitor", "presentation_team", "cern_hci", "storage",
+                "publisher", "artline", "draw", "vdi", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "help", "live_monitor", "presentation_team", "cern_hci", "storage", "terminal",
                 "optics", "automaton", "sunburst", "rome_os", "action:gemz_os", "comms", "tracking",
                 "discordance", "evaluate", "intercept",
                 "evals", "models", "repeater", "fuzzer", "attest", "ptq_audit", "settings",
@@ -2661,7 +2665,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         elif aid in getattr(self, "_dynamic_plugin_views", {}):
             self.bp_tabs.set_active(aid)
             self._dynamic_plugin_views[aid].refresh()
-        elif aid in ("live", "dashboard", "optics", "automaton", "sunburst", "discordance", "repeater", "publisher", "artline", "draw", "vdi", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "help", "live_monitor", "presentation_team", "cern_hci", "storage", "tracking"):
+        elif aid in ("live", "dashboard", "optics", "automaton", "sunburst", "discordance", "repeater", "publisher", "artline", "draw", "vdi", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "help", "live_monitor", "presentation_team", "cern_hci", "storage", "terminal", "tracking"):
             self.bp_tabs.set_active(aid)
             if aid == "tracking" and hasattr(self, "gem_tracking_view"):
                 self.gem_tracking_view.refresh()
@@ -2679,6 +2683,17 @@ class CausticWindow(Gtk.ApplicationWindow):
                 self.gem_cern_hci_view.refresh()
             elif aid == "storage" and hasattr(self, "gem_storage_view"):
                 self.gem_storage_view.refresh_all()
+            elif aid == "terminal":
+                tp = self.gem_terminal_app_view
+                if tp is not None:
+                    if not getattr(tp, "tabs", None):
+                        tp.new_tab("shell", title="Terminal")
+                    act = getattr(tp, "active_tab", None)
+                    if callable(act):
+                        act = act()
+                    vte_w = getattr(act, "vte", None) or getattr(act, "terminal", None)
+                    if vte_w is not None:
+                        vte_w.grab_focus()
         elif aid == "evaluate":
             self.bp_tabs.set_active("evaluate")
             self._refresh_evaluate_page()
@@ -2746,6 +2761,33 @@ class CausticWindow(Gtk.ApplicationWindow):
                 on_open_aes_vdi=self.open_app_aes_vdi_window,
             )
             win.add(sv.widget)
+            win.show_all()
+            win.present()
+        elif aid == "terminal":
+            win = Gtk.Window(title="GEM Terminal")
+            win.set_default_size(960, 620)
+            pane = TerminalPane(
+                env_provider=self._agent_env,
+                agents_provider=detect_agents,
+                bridge_prompt=BRIDGE_PROMPT,
+                cwd=self.agent_cwd,
+                mono_font=self._mono_font,
+                prefs=self.prefs.get("terminal") or {},
+                on_save_prefs=self._save_terminal_prefs,
+                on_new_session=self.new_session,
+                on_apply_layout=self._apply_layout,
+                on_reset_order=lambda: self.apply_panel_order(PANEL_ORDERS[0], persist=True),
+                on_scale_delta=self._scale_from_menu,
+                on_toggle_proprioception=lambda on: setattr(self, "proprioception", on),
+                on_open_setup=self.open_setup_dialog,
+                on_absorb_cli=None,
+                on_active_changed=None,
+                on_toggle_detach=None,
+                on_merge_btw=self.trigger_merge_btw,
+                lume_engine=self.lume_engine,
+            )
+            pane.new_tab("shell", title="Terminal")
+            win.add(pane)
             win.show_all()
             win.present()
         elif aid == "help":
@@ -2822,6 +2864,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             "vdi": ("GEM VDI", "blue"),
             "cern_hci": ("CERN HCI", "pink"),
             "storage": ("Storage", "blue"),
+            "terminal": ("Terminal", "blue"),
             "optics": ("Optics", "blue"),
             "automaton": ("Automaton", "blue"),
             "sunburst": ("Sunburst", "blue"),
@@ -2860,6 +2903,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             "vdi": "vdi",
             "cern_hci": "cern_hci",
             "storage": "storage",
+            "terminal": "terminal",
             "optics": "optics",
             "automaton": "automaton",
             "sunburst": "sunburst",
@@ -3836,6 +3880,30 @@ class CausticWindow(Gtk.ApplicationWindow):
             )
             return v, v.widget, STORAGE_CSS
 
+        def _build_terminal_panel() -> tuple[Any, Gtk.Widget, str]:
+            pane = TerminalPane(
+                env_provider=self._agent_env,
+                agents_provider=detect_agents,
+                bridge_prompt=BRIDGE_PROMPT,
+                cwd=self.agent_cwd,
+                mono_font=self._mono_font,
+                prefs=self.prefs.get("terminal") or {},
+                on_save_prefs=self._save_terminal_prefs,
+                on_new_session=self.new_session,
+                on_apply_layout=self._apply_layout,
+                on_reset_order=lambda: self.apply_panel_order(PANEL_ORDERS[0], persist=True),
+                on_scale_delta=self._scale_from_menu,
+                on_toggle_proprioception=lambda on: setattr(self, "proprioception", on),
+                on_open_setup=self.open_setup_dialog,
+                on_absorb_cli=None,
+                on_active_changed=None,
+                on_toggle_detach=lambda: self.popout_shell_app("terminal"),
+                on_merge_btw=self.trigger_merge_btw,
+                lume_engine=self.lume_engine,
+            )
+            pane.new_tab("shell", title="Terminal")
+            return pane, pane, ""
+
         self._page_bp_repeater = _make_lazy_host("repeater", _build_repeater_panel)
         self._page_bp_fuzzer = _make_lazy_host("fuzzer", _build_fuzzer_panel)
         self._page_bp_comms = _make_lazy_host("comms", _build_comms_panel)
@@ -3843,6 +3911,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         self._page_bp_rome_os = _make_lazy_host("rome_os", _build_rome_os_panel)
         self._page_bp_cern_hci = _make_lazy_host("cern_hci", _build_cern_hci_panel)
         self._page_bp_storage = _make_lazy_host("storage", _build_storage_panel)
+        self._page_bp_terminal = _make_lazy_host("terminal", _build_terminal_panel)
 
         # ---- Lazy Dedicated Full-Panel App: Two-Column Settings ----
         def _build_settings_panel() -> tuple[Any, Gtk.Widget, str]:
@@ -3908,6 +3977,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             ("rome_os", "Rome OS", self._page_bp_rome_os, "pink"),
             ("cern_hci", "CERN HCI", self._page_bp_cern_hci, "pink"),
             ("storage", "Storage", self._page_bp_storage, "blue"),
+            ("terminal", "Terminal", self._page_bp_terminal, "blue"),
             ("comms", "Comms", self._page_bp_comms, "blue"),
             ("tracking", "Tracking", self._page_bp_tracking, "pink"),
             ("settings", "Settings", self._page_bp_settings, "blue"),

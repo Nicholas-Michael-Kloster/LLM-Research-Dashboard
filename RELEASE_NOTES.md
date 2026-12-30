@@ -1,3 +1,34 @@
+# GEM (LLM Research Dashboard) v2.8.1 (Editable Drag-and-Drop Canvas, Unbranded Open Workspace & Full GPL v3.0 Unlock)
+
+100% free GNU GPL v3.0 release featuring a fully editable, drag-and-drop GEM Canvas & Quick Dock, Freeform XY desktop mode, custom solid colors and local cover wallpapers, an unbranded open workspace, and GEM Storage with freestanding C99 FastCDC/Shannon packing.
+
+## What Is New in `v2.8.1`
+
+- **Fully Editable GEM Canvas & Quick Dock (`src/caustic/gem_os_shell.py`, `src/caustic/gem_icon_packs.py`, `src/caustic/gtk_app.py`):**
+  - Right-click anywhere on Canvas -> **Edit Canvas & Layout...** to unlock the zero-clutter floating Edit Bar (hidden in normal view).
+  - Drag and drop apps natively across Zone Cards, Card Headers, the Quick Dock, and the Icon Grid, or switch among 4 persisted layout modes (`cards`, `grid`, `freeform`, `blank`).
+  - **Freeform XY Mode:** Drag app tiles directly across the Canvas with optional `24px` lattice snapping.
+  - **Full Customization:** Create, rename, recolor (`blue`, `slate`, `pink`, `cyan`, `emerald`, `amber`), reorder, or delete custom Zone Cards; rename any app label; pick custom solid Canvas background colors, local cover wallpapers with dim slider, or 6 architectural patterns (`clean`, `grid_87`, `frame_87`, `dots`, `iso`, `vignette`), all persisted to `preferences.json`.
+- **Dedicated Native Terminal App (`terminal`, `src/caustic/gtk_app.py`, `src/caustic/gem_os_shell.py`, `src/caustic/gem_icon_packs.py`):** First-class multi-tab Linux VTE 2.91 **Terminal** app wired directly into the Canvas Operate zone, Show Apps, Quick Dock, Edit Canvas picker, and standalone pop-out window (`GEM Terminal`), spawning an interactive `$GEM_SESSION`-wired shell immediately on launch with custom `>_` vector icons across all icon packs.
+- **Unbranded Open Workspace:** Removed user-visible `Nuclide Research` / `|||` branding, Canvas masthead, centered search pill, and 3-Zone subtitle text across GEM so the desktop feels open and unowned, while preserving the classic centered 3-bar Top Bar and desktop icon.
+- **Permanent GNU GPL v3.0 Full Unlock (`651ef4a`):** Unlocked all GEM features natively with zero paywall and zero license keys.
+- **GEM Storage & Presentation Team v2.0 Packing (`c8f74ae`):** Added the native GEM Storage app, freestanding C99 FastCDC + Shannon kernel, Presentation Team Slide 08/11 `.PTP` packing lab, Studio 2x PyCairo weight plates, and clean-room Artline `.AF4/.SYF` C99 outline math.
+
+## Native Downloads (`v2.8.1`)
+
+| Platform | Native Stack | Direct Download / Install |
+| :--- | :--- | :--- |
+| **Linux (Ubuntu / Debian)** | **GTK3 + VTE 2.91 + Cairo** | `llm-research-dashboard_2.8.1_all.deb` (`sudo apt install ./llm-research-dashboard_2.8.1_all.deb && gem-dashboard install-desktop && gem-dashboard gui`) |
+| **Apple macOS (Universal `arm64 + x86_64`)** | **Swift + SwiftUI + AppKit + Darwin `forkpty`** | `GEM-LLM-Research-Dashboard-macOS-Universal.dmg` |
+| **Microsoft Windows x64** | **C# .NET 8 WPF + Win32 ConPTY** | `GEM-Setup-Windows-x64.exe` or portable `GEM-LLM-Research-Dashboard-Windows-x64.zip` |
+| **Python CLI & Proof Suite (All OS)** | Pure Python stdlib + bundled `.npz` LoRA | `llm_research_dashboard-2.8.1-py3-none-any.whl` / `llm_research_dashboard-2.8.1.tar.gz` |
+| **Direct Source Mirror** | GNU GPL v3.0 + SHA-384 | `https://www.nuclide-research.com/downloads/llm_research_dashboard-source.tar.gz` |
+
+## Constitutional Scope
+- Non-clinical computational research tooling only (`advisory_only=True`, `clinical_action_authorized=False`, `cure_claim=False`, `wet_lab_validation_required=True`, `sentience_claimed=False`, `zoe_clone_claimed=False`, `l5_agi_qualified=False`).
+
+---
+
 # GEM (LLM Research Dashboard) v2.8.0 (Commercial Model Security & Base-Free Quantization Audit Suite)
 
 Zero-dependency fresh-install hardening, Entry 038 base-free quantization cliff detection, Joint Refusal-Utility Pareto gating, unified client-ready Executive PDF + SARIF 2.1.0 audit packaging, and offline Ed25519 commercial licensing (`Nuclide Research |||`).

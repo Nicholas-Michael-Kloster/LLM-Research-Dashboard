@@ -1656,7 +1656,7 @@ def _draw_presentation_glyph(
         cr.rectangle(p + w * 0.02, p + w * 0.88, w * 0.96, w * 0.08)
         _fill_or_stroke(ink)
 
-    elif app_id == "settings:terminal":
+    elif app_id in ("terminal", "settings:terminal"):
         # Chunky 1987 CRT Terminal Monitor with Crisp `>_` Prompt
         _rounded_rect(cr, p + w * 0.04, p + w * 0.08, w * 0.92, w * 0.74, w * 0.08)
         _fill_or_stroke(ink)
@@ -2162,6 +2162,20 @@ def _draw_optical_glyph(
         cr.move_to(p + w * 0.24, cy)
         cr.line_to(p, cy + w * 0.18)
         cr.line_to(p + w * 0.24, cy + w * 0.36)
+        cr.stroke()
+    elif app_id == "terminal":
+        # Optical rounded terminal bezel with bright blue/pink `>_` prompt
+        cr.set_source_rgb(*fg)
+        _rounded_rect(cr, p + w * 0.06, p + w * 0.12, w * 0.88, w * 0.76, s * 0.10)
+        cr.stroke()
+        cr.set_source_rgb(*rim)
+        cr.move_to(p + w * 0.22, cy - w * 0.15)
+        cr.line_to(p + w * 0.45, cy)
+        cr.line_to(p + w * 0.22, cy + w * 0.15)
+        cr.stroke()
+        cr.set_source_rgb(*fg)
+        cr.move_to(p + w * 0.52, cy + w * 0.15)
+        cr.line_to(p + w * 0.78, cy + w * 0.15)
         cr.stroke()
     elif app_id == "settings:terminal":
         cr.move_to(p + w * 0.08, cy - w * 0.22)

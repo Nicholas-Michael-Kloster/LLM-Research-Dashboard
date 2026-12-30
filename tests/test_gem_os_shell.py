@@ -43,18 +43,18 @@ from caustic.gem_os_shell import (
 
 
 def test_catalog_integrity_and_zero_em_dashes() -> None:
-    assert len(GEM_APP_CATALOG) == 43
+    assert len(GEM_APP_CATALOG) == 44
     ids = [s.id for s in GEM_APP_CATALOG]
     assert len(ids) == len(set(ids))
-    # Page 0 = 15 dedicated telemetry/presentation apps (5x3); Page 1 = 15 Security, SYSTAT, Comms, Tracking, Settings (5x3); Page 2 = 13 1989 GEM Suite, Systems tools, Idea Vault, Capture, Live Monitor, Presentation Team, GEM VDI & Help
+    # Page 0 = 15 dedicated telemetry/presentation apps (5x3); Page 1 = 15 Security, SYSTAT, Comms, Tracking, Settings (5x3); Page 2 = 14 1989 GEM Suite, Systems tools, Idea Vault, Capture, Live Monitor, Presentation Team, GEM VDI, Help & Terminal
     assert len([s for s in GEM_APP_CATALOG if s.page == 0]) == 15
     assert len([s for s in GEM_APP_CATALOG if s.page == 1]) == 15
-    assert len([s for s in GEM_APP_CATALOG if s.page == 2]) == 13
+    assert len([s for s in GEM_APP_CATALOG if s.page == 2]) == 14
     for s in GEM_APP_CATALOG:
         assert s.accent in ("blue", "pink", "slate")
         assert "\u2014" not in s.description
         assert "\u2014" not in s.label
-    for req in ("live", "graphs", "wordchart", "decks", "systat", "comms", "tracking", "publisher", "artline", "draw", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "live_monitor", "presentation_team", "vdi", "help", "optics", "automaton", "sunburst", "discordance", "intercept", "browser", "evaluate", "ptq_audit", "attest", "settings:dock", "settings:safety"):
+    for req in ("live", "graphs", "wordchart", "decks", "systat", "comms", "tracking", "publisher", "artline", "draw", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "live_monitor", "presentation_team", "vdi", "help", "terminal", "optics", "automaton", "sunburst", "discordance", "intercept", "browser", "evaluate", "ptq_audit", "attest", "settings:dock", "settings:safety"):
         assert req in GEM_APP_BY_ID
 
 
@@ -275,7 +275,7 @@ def test_gtk_blank_canvas_desktop_add_to_canvas_pin_to_bar_and_dedicated_full_pa
 
         # 1b. Enterprise Spatial Home + Floating Dock + 3-Zone Overview + AI Scene Graph
         assert set(win.gem_canvas_view._dock_widgets.keys()) >= {"live", "browser", "models", "evals", "intercept", "settings", "all_apps"}
-        assert set(win.gem_canvas_view._home_quick_widgets.keys()) == {"live", "dashboard", "optics", "browser", "models", "systat", "evals", "intercept", "fuzzer"}
+        assert set(win.gem_canvas_view._home_quick_widgets.keys()) == {"live", "dashboard", "optics", "browser", "terminal", "models", "evals", "intercept", "fuzzer"}
         sg = win.export_spatial_scene_graph()
         assert sg["spatial_audit"]["all_invariants_passed"] is True
         assert sg["spatial_audit"]["gestalt"]["gamma_gestalt"] > 1.618
@@ -550,6 +550,46 @@ def test_editable_canvas_move_apps_custom_cards_freeform_and_backdrops(tmp_path:
         assert cv._stack.get_visible_child_name() == "blank"
         assert cv.set_edit_mode(False) is False
         assert cv._edit_bar_wrap.get_visible() is False
+    finally:
+        win.destroy()
+        pump(until=lambda: False, timeout=0.05)
+        if old_cfg is None:
+            os.environ.pop("CAUSTIC_CONFIG_DIR", None)
+        else:
+            os.environ["CAUSTIC_CONFIG_DIR"] = old_cfg
+
+
+def test_terminal_app_launches_shell_and_renders_icons(tmp_path: Path) -> None:
+    """Dedicated native Terminal app opens with a live VTE shell tab and renders crisp icons across packs."""
+    from caustic.events import CausticSession
+    from caustic.gem_icon_packs import GEM_ICON_PACKS, render_packed_app_icon
+    from caustic.gtk_app import CausticWindow, pump
+
+    for pack in GEM_ICON_PACKS:
+        for sc in (1, 2):
+            surf = render_packed_app_icon("terminal", "blue", size=56, scale=sc, pack_id=pack.id)
+            assert surf.get_width() == 56 * sc
+            assert surf.get_height() == 56 * sc
+
+    cfg_dir = tmp_path / "cfg_term_app"
+    cfg_dir.mkdir()
+    old_cfg = os.environ.get("CAUSTIC_CONFIG_DIR")
+    os.environ["CAUSTIC_CONFIG_DIR"] = str(cfg_dir)
+    sess = CausticSession(session_dir=tmp_path / "sess_term_app")
+    win = CausticWindow(sess, embed_terminal=False)
+    try:
+        win.show_all()
+        pump(until=lambda: win.bp_panel.get_allocated_width() > 20, timeout=2.0)
+
+        assert "terminal" in win.gem_canvas_view._home_quick_widgets
+        win.activate_shell_app("terminal")
+        pump(until=lambda: win.bp_stack.get_visible_child_name() == "terminal", timeout=2.0)
+
+        assert win.bp_stack.get_visible_child_name() == "terminal"
+        assert win.bp_page_title_lbl.get_text() == "Terminal"
+        pane = win.gem_terminal_app_view
+        assert len(pane.tabs) >= 1
+        assert pane.active_tab is not None
     finally:
         win.destroy()
         pump(until=lambda: False, timeout=0.05)

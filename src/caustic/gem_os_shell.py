@@ -853,7 +853,7 @@ GEM_APP_CATALOG: tuple[GemAppSpec, ...] = (
     ),
     GemAppSpec(
         id="settings:terminal",
-        label="Terminal",
+        label="CLI & Lume",
         page=1,
         accent="slate",
         category="setting",
@@ -1081,6 +1081,20 @@ GEM_APP_CATALOG: tuple[GemAppSpec, ...] = (
         ),
         cli_hint="gem-help",
         description="GEM Desktop Guide: native searchable local documentation, quick-start cards, CLI reference, and F1 context help.",
+        supports_popout=True,
+    ),
+    GemAppSpec(
+        id="terminal",
+        label="Terminal",
+        page=2,
+        accent="blue",
+        category="app",
+        keywords=(
+            "terminal", "shell", "bash", "zsh", "console", "cli", "pty", "vte",
+            "command", "prompt", "agy", "claude", "codex",
+        ),
+        cli_hint="gem-dashboard gui",
+        description="Native multi-tab Linux VTE 2.91 terminal wired to $GEM_SESSION with shell tabs, search, themes, and pop-out.",
         supports_popout=True,
     ),
 )
