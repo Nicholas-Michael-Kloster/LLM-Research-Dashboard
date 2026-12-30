@@ -82,6 +82,7 @@ AGY_AES_VDI_VERBS: frozenset[str] = frozenset(
         "load",
         "load_gem",
         "load_ptp",
+        "gather_formulas",
         "reset",
     }
 )
@@ -567,12 +568,26 @@ def _compile_app_metafile_plate(
     meta_eng.v_pline(mh, [(300, 194), (376, 194)])
 
     meta_eng.vst_color(mh, 1)
-    meta_eng.v_gtext(mh, 48, 152, _clean_vdi_ascii(f"APP:  {app_id.upper()}", 28))
-    meta_eng.v_gtext(mh, 48, 184, _clean_vdi_ascii(f"ZONE: {zone.upper()}", 28))
-    meta_eng.v_gtext(mh, 48, 216, f"EV: {n_ev}  MOD: {len(models)}")
-    meta_eng.v_gtext(mh, 48, 248, f"A_tau={a_tau:.2f} Phi4={phi4:.2f}")
-    meta_eng.v_gtext(mh, 412, 186, gate[:14])
-    meta_eng.v_gtext(mh, 412, 210, f"{dos_name}.PTP")
+    if app_id == "formulas":
+        fh = dict(summary.get("formula_harvest") or {})
+        n_core = int(fh.get("canonical_formula_count", 37))
+        n_omr = int(fh.get("omr_verified_theorems", 0))
+        n_tex = int(fh.get("latex_display_equations", 0))
+        meta_eng.v_gtext(mh, 44, 134, "A_tau(p) = sum 1[p(x)>tau]")
+        meta_eng.v_gtext(mh, 44, 162, "Phi_4(p) = (sum p^4)^(1/4)")
+        meta_eng.v_gtext(mh, 44, 190, "K_band = int A_tau d(tau)")
+        meta_eng.v_gtext(mh, 44, 218, "VPIN = 0.5*||p_c - q_c||_1")
+        meta_eng.v_gtext(mh, 44, 246, "|C_68|=68  K_NMK  ORECT")
+        meta_eng.v_gtext(mh, 408, 174, f"{n_core} CORE")
+        meta_eng.v_gtext(mh, 404, 198, f"{n_omr} PROOFS")
+        meta_eng.v_gtext(mh, 404, 222, f"{n_tex} LATEX")
+    else:
+        meta_eng.v_gtext(mh, 48, 152, _clean_vdi_ascii(f"APP:  {app_id.upper()}", 28))
+        meta_eng.v_gtext(mh, 48, 184, _clean_vdi_ascii(f"ZONE: {zone.upper()}", 28))
+        meta_eng.v_gtext(mh, 48, 216, f"EV: {n_ev}  MOD: {len(models)}")
+        meta_eng.v_gtext(mh, 48, 248, f"A_tau={a_tau:.2f} Phi4={phi4:.2f}")
+        meta_eng.v_gtext(mh, 412, 186, gate[:14])
+        meta_eng.v_gtext(mh, 412, 210, f"{dos_name}.PTP")
     meta_eng.v_gtext(mh, 38, 344, f"C99 gem_vdi_replay_metafile()  |  Nuclide Research ||| ({app_id})")
     return meta_eng.close_workstation(mh)
 
@@ -877,6 +892,7 @@ MENU_ITEMS: tuple[tuple[str, list[tuple[str, str]]], ...] = (
         ("Previous Slide", "slide:prev"),
         ("Next Slide", "slide:next"),
         ("Add Blank Vector Slide", "slide:add"),
+        ("Gather All Formulas", "slides:formulas"),
         ("Undo Annotation", "ann:undo"),
         ("Clear Slide Annotations", "ann:clear"),
     ]),
@@ -1584,6 +1600,18 @@ class GemAesVdiDesktop:
             )
             self.slide_idx = len(self.slides) - 1
             self._last_status = f"Added blank VDI slide S{n:02d} to {self.app_label}."
+        elif action == "slides:formulas":
+            from .gem_panel_pt import extract_panel_pt_bundle
+
+            fb = extract_panel_pt_bundle("formulas", events=[], session_id="formulas_compendium", probe_network=False)
+            self.slides = slides_from_panel_bundle(fb, theme=self.theme)
+            self.slide_idx = 0
+            self._meta_cache_key = None
+            fh = dict((fb.get("summary") or {}).get("formula_harvest") or {})
+            self._last_status = (
+                f"Gathered {fh.get('canonical_formula_count', 37)} core + {fh.get('omr_verified_theorems', 0)} proofs "
+                f"+ {fh.get('latex_display_equations', 0)} LaTeX eqs into {len(self.slides)} VDI slides."
+            )
         elif action == "slides:reset":
             if self._app_scoped and self._bundle is not None:
                 self.slides = slides_from_panel_bundle(self._bundle, theme=self.theme)
@@ -2445,8 +2473,15 @@ class GemAesVdiDesktop:
             cw = max(78, min(124, (ww - pad * (visible_slots + 1)) // visible_slots))
             ch = max(56, min(wh_px - 16, 86))
             cy = wy + max(6, (wh_px - ch) // 2)
+            # Keep active slide centered/visible when deck exceeds visible slots
+            max_fit = max(1, (ww - pad) // (cw + pad))
+            if n > max_fit:
+                start_idx = max(0, min(self.slide_idx - max_fit // 2, n - max_fit))
+            else:
+                start_idx = 0
             cx = wx + pad
-            for idx, sl in enumerate(self.slides):
+            for idx in range(start_idx, n):
+                sl = self.slides[idx]
                 if cx + cw > wx + ww - 4:
                     break
                 sel = (idx == self.slide_idx)
@@ -2843,6 +2878,34 @@ class GemAesVdiDesktop:
         if v == "load_ptp":
             cnt = self.load_ptp_deck(Path(str(p["path"])).expanduser())
             return {"ok": True, "loaded": cnt, "state": self.snapshot_state()}
+
+        if v == "gather_formulas":
+            from .gem_formula_gatherer import export_formulas_ledger, gather_all_ecosystem_formulas
+            from .gem_panel_pt import extract_panel_pt_bundle
+
+            gathered = gather_all_ecosystem_formulas(include_disk_harvest=True)
+            fb = extract_panel_pt_bundle("formulas", events=[], session_id="formulas_compendium", probe_network=False)
+            self.slides = slides_from_panel_bundle(fb, theme=self.theme)
+            self.slide_idx = 0
+            self._meta_cache_key = None
+            sm = gathered["summary"]
+            self._agent_note = _clean_vdi_ascii(
+                f"Formulas: {sm['canonical_formula_count']} core + {sm['omr_verified_theorems']} proofs + {sm['latex_display_equations']} LaTeX",
+                96,
+            )
+            self._log_ipc(f"AGY_FORMULAS {len(self.slides)} slides")
+            exp_info = None
+            if bool(p.get("export", False)) or p.get("out_path"):
+                out_dir = Path(str(p["out_path"])).expanduser() if p.get("out_path") else None
+                exp_info = export_formulas_ledger(gathered, out_dir=out_dir)
+            st = self.render()
+            return {
+                "ok": True,
+                "summary": sm,
+                "ledger_sha384": gathered["ledger_sha384"],
+                "export": exp_info,
+                "state": st,
+            }
 
         if v == "reset":
             self.execute_action("slides:reset")

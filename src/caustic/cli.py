@@ -3818,8 +3818,8 @@ def build_parser() -> argparse.ArgumentParser:
         "action",
         nargs="?",
         default="verify",
-        choices=["studio", "pt-window", "pt-verify", "verify", "export", "replay", "fonts", "status"],
-        help="Action: studio (GTK3 VDI Studio), pt-window (Presentation Team in C99 AES+VDI window), pt-verify (headless AES+VDI ORECT proof), verify (4-backend parity), export, replay, fonts, status.",
+        choices=["studio", "pt-window", "pt-verify", "pt-formulas", "verify", "export", "replay", "fonts", "status"],
+        help="Action: studio (GTK3 VDI Studio), pt-window (Presentation Team in C99 AES+VDI window), pt-verify (headless AES+VDI ORECT proof), pt-formulas (gather all ecosystem formulas into Presentation Team deck + SHA-384 ledger), verify (4-backend parity), export, replay, fonts, status.",
     )
     vdi_p.add_argument("--preset", default="dri_showcase", help="Preset name (dri_showcase, halbwachs_schematic, font_and_effects, contour_and_bezier, or all for verify).")
     vdi_p.add_argument("--app", default="", help="GEM app ID for per-app Presentation Team VDI+AES window (e.g. live, optics, browser, vdi, cern_hci, rome_os).")
@@ -5858,6 +5858,28 @@ def cmd_vdi(args: argparse.Namespace) -> int:
             standalone_main=True,
         )
         return 0
+
+    if action == "pt-formulas":
+        from .gem_formula_gatherer import compile_formulas_presentation_deck
+
+        out_dir = Path(args.out).expanduser() if args.out else None
+        res_f = compile_formulas_presentation_deck(
+            out_dir=out_dir,
+            export_ptp=True,
+            width=max(960, w if w != 640 else 1200),
+            height=max(600, h if h != 440 else 740),
+        )
+        if args.json:
+            print(json.dumps(res_f, indent=2))
+        else:
+            sm = res_f["summary"]
+            print(
+                f"PASS Presentation Team Formula Compendium: {sm['canonical_formula_count']} core + "
+                f"{sm['omr_verified_theorems']} proofs + {sm['zoe_kloster_reports']} Zoe reports + "
+                f"{sm['latex_display_equations']} LaTeX eqs ({sm['latex_tex_files']} .tex) -> "
+                f"{res_f['slide_count']} C99 VDI slides | out={res_f['out_dir']} | sha384={res_f['ledger_sha384'][:16]}"
+            )
+        return 0 if res_f.get("ok") else 1
 
     if action == "pt-verify":
         from .gem_aes_vdi_wm import GemAesVdiDesktop

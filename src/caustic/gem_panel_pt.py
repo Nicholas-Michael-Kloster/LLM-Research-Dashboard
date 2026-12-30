@@ -85,8 +85,9 @@ PANEL_PT_SPECS: tuple[PanelPtSpec, ...] = (
     PanelPtSpec("capture", "Capture", "studio", "CAPTRPT", "pink", "agent_deck", "Wayland + PipeWire capture devices & SHA-384 recording ledger."),
     PanelPtSpec("help", "Help", "operate", "HELPPT", "blue", "agent_deck", "GEM Desktop Guide searchable local docs, F1 context map & SHA-384 corpus audit."),
     PanelPtSpec("live_monitor", "Live Monitor", "operate", "MONITPT", "blue", "agent_deck", "CPU/RAM/thermal/power, 8/8 DRI Floppy Vault, Tri-Stack & 4-OS Fleet."),
-    PanelPtSpec("presentation_team", "Presentation Team", "studio", "PTMAIN", "pink", "agent_deck", "Master Presentation Team hub across all 40 GEM apps & Antigravity."),
+    PanelPtSpec("presentation_team", "Presentation Team", "studio", "PTMAIN", "pink", "agent_deck", "Master Presentation Team hub across all 41 GEM spaces, Formulas & Antigravity."),
     PanelPtSpec("antigravity", "Antigravity", "operate", "AGYPT", "pink", "agent_deck", "Antigravity's dedicated C99 AES+VDI Presentation Team workspace, AF_UNIX RPC, thinking turns, /btw merges & live desk."),
+    PanelPtSpec("formulas", "Formulas", "inspect", "FORMULAS", "pink", "agent_deck", "Master Formula & Equation Compendium gathered across OMR (96+ proofs), Zoe, 50 LaTeX papers & 40 GEM apps."),
     PanelPtSpec("vdi", "GEM VDI", "studio", "VDISTDPT", "blue", "agent_deck", "Freestanding C99 GEM VDI 3.1 engine, 4 pluggable drivers & GDOS fonts."),
     PanelPtSpec("browser", "Browser", "operate", "BROWSEPT", "blue", "trace_merge", "Isolated WebKit2GTK Browser tabs, Co-Pilot Glass, DOM taint & Wavefront."),
     PanelPtSpec("optics", "Optics", "inspect", "OPTICSPT", "blue", "optics", "Distributional geometry: A_tau(p), Phi_4(p) & token simplex."),
@@ -135,6 +136,11 @@ def normalize_panel_id(panel_id: str | None) -> str:
         "agent": "antigravity",
         "antigravity_pt": "antigravity",
         "antigravity_space": "antigravity",
+        "equations": "formulas",
+        "formula": "formulas",
+        "math": "formulas",
+        "theorems": "formulas",
+        "compendium": "formulas",
     }
     raw = aliases.get(raw, raw)
     return raw if raw in PANEL_PT_BY_ID else "live"
@@ -886,6 +892,32 @@ def extract_panel_pt_bundle(
                 ],
             },
         ]
+    elif pid == "formulas":
+        from .gem_formula_gatherer import (
+            build_formula_presentation_storyboard,
+            gather_all_ecosystem_formulas,
+        )
+
+        gathered = gather_all_ecosystem_formulas(include_disk_harvest=True)
+        for idx, cf in enumerate(gathered.get("canonical_formulas") or (), start=1):
+            panel_events.append(
+                {
+                    "seq": idx,
+                    "phase": "PROOF_VERIFIED",
+                    "model": _clean_ascii(cf.get("domain") or "formulas", 28),
+                    "item_id": _clean_ascii(cf.get("formula_id") or f"EQ-{idx:02d}", 16),
+                    "is_correct": True,
+                    "outcome": "VERIFIED",
+                    "a_tau": 1,
+                    "phi4": 1.0,
+                    "gate_state": "C0_READY",
+                    "message": _clean_ascii(f"{cf.get('name', '')}: {cf.get('vdi_line', '')}", 110),
+                }
+            )
+        summary = summarize_live_gem_events(panel_events, session_id=f"{session_id}:formulas", bookmarked_seqs=bmarks)
+        summary["formula_harvest"] = dict(gathered.get("summary") or {})
+        summary["formula_ledger_sha384"] = str(gathered.get("ledger_sha384") or "")
+        storyboard = build_formula_presentation_storyboard(gathered)
     elif pid == "vdi":
         panel_events = _filter_events_for_panel(pid, events, bookmarked_seqs=bmarks)
         vdi_ctx = 0

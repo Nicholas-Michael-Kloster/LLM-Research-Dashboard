@@ -395,6 +395,66 @@ def test_antigravity_aes_vdi_window_af_unix_rpc_and_verbs(tmp_path: Path) -> Non
         # Unknown verbs rejected cleanly
         r_bad = send_agy_aes_vdi_rpc("shell_exec", {}, socket_path=sock_path)
         assert r_bad["ok"] is False
+
+        # Antigravity can gather all ecosystem formulas directly into its VDI+AES window
+        r_form = send_agy_aes_vdi_rpc(
+            "gather_formulas",
+            {"export": True, "out_path": str(tmp_path / "agy_formulas")},
+            socket_path=sock_path,
+        )
+        assert r_form["ok"] is True
+        assert r_form["summary"]["canonical_formula_count"] >= 35
+        assert r_form["state"]["slide_count"] == 11
+        assert Path(r_form["export"]["files"]["json"]["path"]).is_file()
+        assert Path(r_form["export"]["files"]["markdown"]["path"]).is_file()
+        assert Path(r_form["export"]["files"]["latex"]["path"]).is_file()
     finally:
         srv.stop()
         assert not sock_path.exists()
+
+
+def test_formula_gatherer_compendium_presentation_team_deck_and_hygiene(tmp_path: Path) -> None:
+    from caustic import gem_formula_gatherer as gfg
+    from caustic.gem_panel_pt import PANEL_PT_SPECS, normalize_panel_id
+
+    # 1. Source hygiene: zero U+2014 em dashes, zero hardcoded user paths
+    src = Path(gfg.__file__).read_text(encoding="utf-8")
+    assert "\u2014" not in src
+    assert "/home/cowboy" not in src
+
+    # 2. 41st canonical Presentation Team space & aliases
+    assert len(PANEL_PT_SPECS) >= 41
+    for alias in ("formulas", "equations", "formula", "math", "theorems", "compendium"):
+        assert normalize_panel_id(alias) == "formulas"
+
+    # 3. Compile full Presentation Team VDI+AES Formula Compendium deck
+    res = gfg.compile_formulas_presentation_deck(
+        out_dir=tmp_path / "formulas_out",
+        export_ptp=True,
+        pt2_root=tmp_path / "PT",
+    )
+    assert res["ok"] is True
+    assert res["constitutional"] == CONSTITUTIONAL_FLAGS
+    assert len(res["ledger_sha384"]) == 96
+    assert res["slide_count"] == 11
+
+    # All 11 slides produce distinct SHA-384 framebuffers, valid 0xFFFF .GEM & SVG plates
+    seen_fb = {s["framebuffer_sha384"] for s in res["slides"]}
+    assert len(seen_fb) == 11
+    for s in res["slides"]:
+        gem_bytes = Path(s["gem"]["path"]).read_bytes()
+        svg_bytes = Path(s["svg"]["path"]).read_bytes()
+        assert gem_bytes[:2] == b"\xff\xff"
+        assert b"<svg" in svg_bytes
+        if s["png"] is not None:
+            assert Path(s["png"]["path"]).read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
+
+    # Markdown & LaTeX compendiums exist with zero U+2014 em dashes
+    md_text = Path(res["ledger_files"]["markdown"]["path"]).read_text(encoding="utf-8")
+    tex_text = Path(res["ledger_files"]["latex"]["path"]).read_text(encoding="utf-8")
+    assert "\u2014" not in md_text and "\u2014" not in tex_text
+    assert "A_tau(p)" in md_text and r"\begin{document}" in tex_text
+
+    # Authentic 1990 Presentation Team .PTP deck created
+    assert res["ptp_export"]["ok"] is True and res["ptp_export"]["dos_name"] == "FORMULAS"
+

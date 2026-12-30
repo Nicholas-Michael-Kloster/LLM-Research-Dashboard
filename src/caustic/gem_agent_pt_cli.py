@@ -224,7 +224,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     s_av.add_argument(
         "av_action",
-        choices=["launch", "ping", "state", "goto", "compose", "slide-add", "annotate", "undo", "clear-ann", "note", "window", "vdi", "export", "save", "load", "verify"],
+        choices=["launch", "ping", "state", "goto", "compose", "slide-add", "annotate", "undo", "clear-ann", "note", "window", "vdi", "export", "save", "load", "gather-formulas", "verify"],
         help="Action on Antigravity's dedicated C99 AES + VDI 3.1 Presentation Team window",
     )
     s_av.add_argument("av_arg", nargs="?", default="", help="Slide/note/op/format argument")
@@ -318,6 +318,10 @@ def main(argv: Sequence[str] | None = None) -> int:
                 av_params["out_path"] = args.out
         elif av_verb in ("save", "load") and args.out:
             av_params = {"path": args.out}
+        elif av_verb == "gather_formulas":
+            av_params = {"export": bool(args.out or args.av_arg == "export")}
+            if args.out:
+                av_params["out_path"] = args.out
 
         resp = send_agy_aes_vdi_rpc(av_verb, av_params, socket_path=av_sock)
         print(json.dumps(resp, indent=2) if args.as_json else (f"OK [{av_verb}] app=antigravity" if resp.get("ok") else f"ERROR: {resp.get('error')}"))

@@ -1429,6 +1429,12 @@ class CausticWindow(Gtk.ApplicationWindow):
             False,
             0,
         )
+        box.pack_start(
+            _item("Formula & Equation Compendium (VDI+AES Window)", self.open_formulas_aes_vdi_window),
+            False,
+            False,
+            0,
+        )
         box.pack_start(_item("App Look & Icon Packs...", self.open_app_look_settings), False, False, 0)
         if cfg["shell_dock_pins"]:
             vis_lbl = "Hide Pinned Items" if cfg["shell_dock_visible"] else "Show Pinned Items"
@@ -1687,6 +1693,10 @@ class CausticWindow(Gtk.ApplicationWindow):
     def open_antigravity_aes_vdi_window(self) -> Gtk.Window:
         """Open (or focus & live-sync) Antigravity's own AF_UNIX RPC Presentation Team VDI+AES Window."""
         return self.open_app_aes_vdi_window("antigravity")
+
+    def open_formulas_aes_vdi_window(self) -> Gtk.Window:
+        """Open (or focus & live-sync) the Ecosystem Formula & Equation Compendium Presentation Team Window."""
+        return self.open_app_aes_vdi_window("formulas")
 
     def open_app_aes_vdi_window(self, app_id: str | None = None) -> Gtk.Window:
         """Open (or focus & live-sync) a specific GEM app's own Presentation Team VDI+AES Window."""
