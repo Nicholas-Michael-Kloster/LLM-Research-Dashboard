@@ -1,0 +1,4287 @@
+/*
+ * Nuclide Research ||| - Unified Freestanding C99 Digital Research GEM VDI Engine
+ *
+ * Strictly freestanding C99: zero libc (nm -u == 0), zero libm, zero malloc/free,
+ * zero global mutable state. Compiles cleanly under:
+ *   gcc -std=c99 -O2 -ffreestanding -nostdlib -fno-tree-loop-distribute-patterns \
+ *       -Wall -Wextra -Werror -Wpedantic
+ */
+
+#include "gem_vdi.h"
+#include "gem_vdi_tables.h"
+
+/* =========================================================================
+ * Freestanding Zero-Libc Memory, String & Integer Helpers
+ * ========================================================================= */
+
+static void vdi_memzero(void *dst, size_t n) {
+    volatile uint8_t *p = (volatile uint8_t *)dst;
+    size_t i;
+    for (i = 0u; i < n; ++i) {
+        p[i] = 0u;
+    }
+}
+
+static void vdi_memcpy(void *dst, const void *src, size_t n) {
+    uint8_t *d = (uint8_t *)dst;
+    const uint8_t *s = (const uint8_t *)src;
+    size_t i;
+    for (i = 0u; i < n; ++i) {
+        d[i] = s[i];
+    }
+}
+
+static size_t vdi_strlen(const char *s) {
+    size_t n = 0u;
+    if (!s) {
+        return 0u;
+    }
+    while (s[n] != '\0') {
+        n++;
+    }
+    return n;
+}
+
+static uint16_t vdi_get_le16(const uint8_t *p) {
+    return (uint16_t)((uint16_t)p[0] | ((uint16_t)p[1] << 8));
+}
+
+static uint16_t vdi_get_be16(const uint8_t *p) {
+    return (uint16_t)(((uint16_t)p[0] << 8) | (uint16_t)p[1]);
+}
+
+static uint32_t vdi_get_le32(const uint8_t *p) {
+    return (uint32_t)p[0] |
+           ((uint32_t)p[1] << 8) |
+           ((uint32_t)p[2] << 16) |
+           ((uint32_t)p[3] << 24);
+}
+
+static uint32_t vdi_get_be32(const uint8_t *p) {
+    return ((uint32_t)p[0] << 24) |
+           ((uint32_t)p[1] << 16) |
+           ((uint32_t)p[2] << 8) |
+           (uint32_t)p[3];
+}
+
+static int16_t vdi_clamp_i16(int32_t v) {
+    if (v < -32768) return -32768;
+    if (v > 32767) return 32767;
+    return (int16_t)v;
+}
+
+static int32_t vdi_abs32(int32_t v) {
+    int64_t x = (int64_t)v;
+    return (int32_t)(x < 0 ? -x : x);
+}
+
+static uint32_t vdi_isqrt64(uint64_t n) {
+    uint64_t res = 0u;
+    uint64_t bit = (uint64_t)1u << 62;
+    while (bit > n) {
+        bit >>= 2;
+    }
+    while (bit != 0u) {
+        if (n >= res + bit) {
+            n -= res + bit;
+            res = (res >> 1) + bit;
+        } else {
+            res >>= 1;
+        }
+        bit >>= 2;
+    }
+    return (uint32_t)res;
+}
+
+/* Quarter-wave Q1.15 integer sine/cosine for tenths of a degree (0..3600) */
+static int32_t vdi_norm_angle(int32_t a) {
+    int32_t m = a % 3600;
+    return (m < 0) ? (m + 3600) : m;
+}
+
+static int32_t vdi_sin_q15(int32_t tenth_deg) {
+    int32_t a = vdi_norm_angle(tenth_deg);
+    if (a <= 900)  return (int32_t)k_gem_vdi_sin_q15[a];
+    if (a <= 1800) return (int32_t)k_gem_vdi_sin_q15[1800 - a];
+    if (a <= 2700) return -(int32_t)k_gem_vdi_sin_q15[a - 1800];
+    return -(int32_t)k_gem_vdi_sin_q15[3600 - a];
+}
+
+static int32_t vdi_cos_q15(int32_t tenth_deg) {
+    return vdi_sin_q15(tenth_deg + 900);
+}
+
+static int32_t vdi_scale_q15(int32_t rad, int32_t q15) {
+    int64_t prod = (int64_t)rad * (int64_t)q15;
+    if (prod >= 0) {
+        return (int32_t)((prod + 16383) / 32767);
+    }
+    return (int32_t)((prod - 16383) / 32767);
+}
+
+/* Exact 0..1000 RGB <-> 8-bit ARGB32 conversion (zero floating-point drift) */
+static uint32_t vdi_rgb1000_to_argb(uint16_t r1000, uint16_t g1000, uint16_t b1000) {
+    uint32_t r = ((uint32_t)(r1000 > 1000u ? 1000u : r1000) * 255u + 500u) / 1000u;
+    uint32_t g = ((uint32_t)(g1000 > 1000u ? 1000u : g1000) * 255u + 500u) / 1000u;
+    uint32_t b = ((uint32_t)(b1000 > 1000u ? 1000u : b1000) * 255u + 500u) / 1000u;
+    return 0xFF000000u | (r << 16) | (g << 8) | b;
+}
+
+static uint16_t vdi_clamp_color(const gem_vdi_wk_t *wk, int16_t col) {
+    (void)wk;
+    if (col < 0) return 0u;
+    if ((uint16_t)col >= GEM_VDI_MAX_COLORS) return (uint16_t)(GEM_VDI_MAX_COLORS - 1u);
+    return (uint16_t)col;
+}
+
+/* =========================================================================
+ * Stream Output Sink Helpers (Metafile / SVG)
+ * ========================================================================= */
+
+static void vdi_stream_write(gem_vdi_wk_t *wk, const uint8_t *data, size_t len) {
+    if (!wk || !data || len == 0u || wk->stream_overflow) {
+        return;
+    }
+    if (wk->write_fn != NULL) {
+        if (wk->write_fn(wk->write_user, data, len) != 0) {
+            wk->stream_overflow = 1u;
+            return;
+        }
+    }
+    if (wk->stream_buf != NULL) {
+        if (wk->stream_len + len > wk->stream_cap) {
+            wk->stream_overflow = 1u;
+            return;
+        }
+        vdi_memcpy(wk->stream_buf + wk->stream_len, data, len);
+    }
+    wk->stream_len += len;
+}
+
+static void vdi_stream_puts(gem_vdi_wk_t *wk, const char *s) {
+    vdi_stream_write(wk, (const uint8_t *)s, vdi_strlen(s));
+}
+
+static void vdi_stream_put_i32(gem_vdi_wk_t *wk, int32_t v) {
+    char tmp[16];
+    char out[16];
+    size_t n = 0u;
+    size_t pos = 0u;
+    uint64_t u;
+    if (v < 0) {
+        out[pos++] = '-';
+        u = (uint64_t)(-(int64_t)v);
+    } else {
+        u = (uint64_t)v;
+    }
+    if (u == 0u) {
+        tmp[n++] = '0';
+    } else {
+        while (u > 0u && n < sizeof(tmp)) {
+            tmp[n++] = (char)('0' + (u % 10u));
+            u /= 10u;
+        }
+    }
+    while (n > 0u) {
+        out[pos++] = tmp[--n];
+    }
+    vdi_stream_write(wk, (const uint8_t *)out, pos);
+}
+
+static void vdi_stream_put_hex_rgb(gem_vdi_wk_t *wk, uint32_t argb) {
+    static const char k_hex[17] = "0123456789abcdef";
+    char s[7];
+    s[0] = '#';
+    s[1] = k_hex[(argb >> 20) & 0xFu];
+    s[2] = k_hex[(argb >> 16) & 0xFu];
+    s[3] = k_hex[(argb >> 12) & 0xFu];
+    s[4] = k_hex[(argb >> 8) & 0xFu];
+    s[5] = k_hex[(argb >> 4) & 0xFu];
+    s[6] = k_hex[argb & 0xFu];
+    vdi_stream_write(wk, (const uint8_t *)s, 7u);
+}
+
+static void vdi_stream_put_le16(gem_vdi_wk_t *wk, int16_t v) {
+    uint16_t u = (uint16_t)v;
+    uint8_t b[2];
+    b[0] = (uint8_t)(u & 0xFFu);
+    b[1] = (uint8_t)((u >> 8) & 0xFFu);
+    vdi_stream_write(wk, b, 2u);
+}
+
+/* =========================================================================
+ * Workstation Lookup, Clipping & Coordinate Normalization
+ * ========================================================================= */
+
+static gem_vdi_wk_t *vdi_get_wk(gem_vdi_ctx_t *ctx, int16_t handle) {
+    if (!ctx || ctx->magic != GEM_VDI_ABI_MAGIC) {
+        return NULL;
+    }
+    if (handle < 1 || (uint32_t)handle > GEM_VDI_MAX_WORKSTATIONS) {
+        return NULL;
+    }
+    if (!ctx->wks[handle - 1].active) {
+        return NULL;
+    }
+    return &ctx->wks[handle - 1];
+}
+
+static const gem_vdi_wk_t *vdi_get_wk_const(const gem_vdi_ctx_t *ctx, int16_t handle) {
+    if (!ctx || ctx->magic != GEM_VDI_ABI_MAGIC) {
+        return NULL;
+    }
+    if (handle < 1 || (uint32_t)handle > GEM_VDI_MAX_WORKSTATIONS) {
+        return NULL;
+    }
+    if (!ctx->wks[handle - 1].active) {
+        return NULL;
+    }
+    return &ctx->wks[handle - 1];
+}
+
+static void vdi_recompute_clip_eff(gem_vdi_wk_t *wk) {
+    int32_t max_x = (wk->width > 0u) ? (int32_t)wk->width - 1 : 0;
+    int32_t max_y = (wk->height > 0u) ? (int32_t)wk->height - 1 : 0;
+    if (!wk->clip_on) {
+        wk->clip_eff.x0 = 0;
+        wk->clip_eff.y0 = 0;
+        wk->clip_eff.x1 = max_x;
+        wk->clip_eff.y1 = max_y;
+        return;
+    }
+    {
+        int32_t x0 = wk->clip_user.x0 < wk->clip_user.x1 ? wk->clip_user.x0 : wk->clip_user.x1;
+        int32_t x1 = wk->clip_user.x0 < wk->clip_user.x1 ? wk->clip_user.x1 : wk->clip_user.x0;
+        int32_t y0 = wk->clip_user.y0 < wk->clip_user.y1 ? wk->clip_user.y0 : wk->clip_user.y1;
+        int32_t y1 = wk->clip_user.y0 < wk->clip_user.y1 ? wk->clip_user.y1 : wk->clip_user.y0;
+        if (x0 < 0) x0 = 0;
+        if (y0 < 0) y0 = 0;
+        if (x1 > max_x) x1 = max_x;
+        if (y1 > max_y) y1 = max_y;
+        wk->clip_eff.x0 = x0;
+        wk->clip_eff.y0 = y0;
+        wk->clip_eff.x1 = x1;
+        wk->clip_eff.y1 = y1;
+    }
+}
+
+static void vdi_coord_to_rc(const gem_vdi_wk_t *wk, int16_t ix, int16_t iy,
+                            int32_t *ox, int32_t *oy) {
+    if (wk->coord_mode == VDI_COORD_NDC) {
+        int32_t w1 = (wk->width > 1u) ? (int32_t)(wk->width - 1u) : 1;
+        int32_t h1 = (wk->height > 1u) ? (int32_t)(wk->height - 1u) : 1;
+        int64_t nx = (int64_t)ix * (int64_t)w1;
+        int64_t ny = (int64_t)iy * (int64_t)h1;
+        *ox = (int32_t)((nx >= 0 ? (nx + 16383) : (nx - 16383)) / 32767);
+        *oy = h1 - (int32_t)((ny >= 0 ? (ny + 16383) : (ny - 16383)) / 32767);
+    } else {
+        *ox = (int32_t)ix;
+        *oy = (int32_t)iy;
+    }
+}
+
+static int32_t vdi_radius_x_to_rc(const gem_vdi_wk_t *wk, int16_t r) {
+    if (wk->coord_mode == VDI_COORD_NDC) {
+        int32_t w1 = (wk->width > 1u) ? (int32_t)(wk->width - 1u) : 1;
+        return (int32_t)(((int64_t)vdi_abs32(r) * (int64_t)w1 + 16383) / 32767);
+    }
+    return vdi_abs32(r);
+}
+
+static int32_t vdi_radius_y_to_rc(const gem_vdi_wk_t *wk, int16_t r) {
+    if (wk->coord_mode == VDI_COORD_NDC) {
+        int32_t h1 = (wk->height > 1u) ? (int32_t)(wk->height - 1u) : 1;
+        return (int32_t)(((int64_t)vdi_abs32(r) * (int64_t)h1 + 16383) / 32767);
+    }
+    return vdi_abs32(r);
+}
+
+static uint16_t vdi_pattern_row(const gem_vdi_wk_t *wk, int32_t y) {
+    uint32_t row = (uint32_t)y & 15u; /* Euclidean modulo 16 */
+    if (wk->fill_interior == VDI_FIS_SOLID) {
+        return 0xFFFFu;
+    }
+    if (wk->fill_interior == VDI_FIS_PATTERN) {
+        int32_t idx = wk->fill_style - 1;
+        if (idx < 0) idx = 0;
+        if (idx > 23) idx = 23;
+        return k_gem_vdi_patterns[idx][row];
+    }
+    if (wk->fill_interior == VDI_FIS_HATCH) {
+        int32_t idx = wk->fill_style - 1;
+        if (idx < 0) idx = 0;
+        if (idx > 11) idx = 11;
+        return k_gem_vdi_hatches[idx][row];
+    }
+    if (wk->fill_interior == VDI_FIS_USER) {
+        return wk->fill_udpat[row];
+    }
+    return 0x0000u;
+}
+
+static uint16_t vdi_line_mask(const gem_vdi_wk_t *wk) {
+    if (wk->line_type == 7) {
+        return wk->line_udsty;
+    }
+    if (wk->line_type >= 1 && wk->line_type <= 6) {
+        return k_gem_vdi_line_styles[wk->line_type - 1];
+    }
+    return 0xFFFFu;
+}
+
+/* =========================================================================
+ * Built-In Driver 1: ARGB32 Screen Framebuffer (Device 1..9)
+ * ========================================================================= */
+
+static void fb_argb32_put_px_raw(gem_vdi_wk_t *wk, int32_t x, int32_t y,
+                                 uint32_t fg, uint32_t bg, int bit_set) {
+    uint32_t *fb = (uint32_t *)wk->surface.fd_addr;
+    size_t idx = (size_t)y * (size_t)wk->surface.fd_w + (size_t)x;
+    uint32_t xor_mask = ((fg & 0x00FFFFFFu) == 0u) ? 0x00FFFFFFu : (fg & 0x00FFFFFFu);
+    switch (wk->wr_mode) {
+        case VDI_MD_REPLACE:
+            fb[idx] = bit_set ? fg : bg;
+            break;
+        case VDI_MD_TRANS:
+            if (bit_set) fb[idx] = fg;
+            break;
+        case VDI_MD_XOR:
+            if (bit_set) fb[idx] = 0xFF000000u | ((fb[idx] ^ xor_mask) & 0x00FFFFFFu);
+            break;
+        case VDI_MD_ERASE:
+            if (!bit_set) fb[idx] = fg;
+            break;
+        default:
+            if (bit_set) fb[idx] = fg;
+            break;
+    }
+}
+
+static void fb_argb32_clear(gem_vdi_wk_t *wk) {
+    uint32_t *fb = (uint32_t *)wk->surface.fd_addr;
+    uint32_t bg = wk->palette_argb[0];
+    size_t total;
+    size_t i;
+    if (!fb || wk->surface.fd_nplanes != 32u) {
+        return;
+    }
+    total = (size_t)wk->surface.fd_w * (size_t)wk->surface.fd_h;
+    for (i = 0u; i < total; ++i) {
+        fb[i] = bg;
+    }
+}
+
+static void fb_argb32_hline(gem_vdi_wk_t *wk, int32_t y, int32_t x0, int32_t x1,
+                            uint16_t color_idx, uint16_t pattern_row) {
+    uint32_t *fb = (uint32_t *)wk->surface.fd_addr;
+    uint32_t fg;
+    uint32_t bg;
+    int32_t x;
+    if (!fb || wk->surface.fd_nplanes != 32u) {
+        return;
+    }
+    if (x0 > x1) {
+        int32_t t = x0; x0 = x1; x1 = t;
+    }
+    if (y < wk->clip_eff.y0 || y > wk->clip_eff.y1 ||
+        x1 < wk->clip_eff.x0 || x0 > wk->clip_eff.x1) {
+        wk->clipped_rejects++;
+        return;
+    }
+    if (x0 < wk->clip_eff.x0) { wk->clipped_rejects += (uint64_t)(wk->clip_eff.x0 - x0); x0 = wk->clip_eff.x0; }
+    if (x1 > wk->clip_eff.x1) { wk->clipped_rejects += (uint64_t)(x1 - wk->clip_eff.x1); x1 = wk->clip_eff.x1; }
+
+    fg = wk->palette_argb[color_idx & 0xFFu];
+    bg = wk->palette_argb[0];
+    wk->spans_drawn++;
+    wk->pixels_drawn += (uint64_t)(x1 - x0 + 1);
+
+    /* Fast path: solid REPLACE / TRANS */
+    if (pattern_row == 0xFFFFu && (wk->wr_mode == VDI_MD_REPLACE || wk->wr_mode == VDI_MD_TRANS)) {
+        uint32_t *row = fb + (size_t)y * (size_t)wk->surface.fd_w;
+        for (x = x0; x <= x1; ++x) {
+            row[x] = fg;
+        }
+        return;
+    }
+    if (pattern_row == 0xFFFFu && wk->wr_mode == VDI_MD_XOR) {
+        uint32_t *row = fb + (size_t)y * (size_t)wk->surface.fd_w;
+        uint32_t xm = ((fg & 0x00FFFFFFu) == 0u) ? 0x00FFFFFFu : (fg & 0x00FFFFFFu);
+        for (x = x0; x <= x1; ++x) {
+            row[x] = 0xFF000000u | ((row[x] ^ xm) & 0x00FFFFFFu);
+        }
+        return;
+    }
+    for (x = x0; x <= x1; ++x) {
+        uint32_t bit = (uint32_t)((pattern_row >> (15u - ((uint32_t)x & 15u))) & 1u);
+        fb_argb32_put_px_raw(wk, x, y, fg, bg, (int)bit);
+    }
+}
+
+static void fb_argb32_put_pixel(gem_vdi_wk_t *wk, int32_t x, int32_t y, uint16_t color_idx) {
+    uint32_t fg;
+    uint32_t bg;
+    if (!wk->surface.fd_addr || wk->surface.fd_nplanes != 32u) {
+        return;
+    }
+    if (x < wk->clip_eff.x0 || x > wk->clip_eff.x1 ||
+        y < wk->clip_eff.y0 || y > wk->clip_eff.y1) {
+        wk->clipped_rejects++;
+        return;
+    }
+    fg = wk->palette_argb[color_idx & 0xFFu];
+    bg = wk->palette_argb[0];
+    fb_argb32_put_px_raw(wk, x, y, fg, bg, 1);
+    wk->pixels_drawn++;
+}
+
+static int32_t fb_argb32_get_pixel(const gem_vdi_wk_t *wk, int32_t x, int32_t y,
+                                   uint32_t *out_pel, uint16_t *out_idx) {
+    const uint32_t *fb = (const uint32_t *)wk->surface.fd_addr;
+    uint32_t px;
+    uint16_t i;
+    if (!fb || wk->surface.fd_nplanes != 32u ||
+        x < 0 || y < 0 || x >= (int32_t)wk->surface.fd_w || y >= (int32_t)wk->surface.fd_h) {
+        return GEM_VDI_ERR_BOUNDS;
+    }
+    px = fb[(size_t)y * (size_t)wk->surface.fd_w + (size_t)x];
+    if (out_pel) *out_pel = px;
+    if (out_idx) {
+        uint16_t best = 0u;
+        uint32_t best_dist = 0xFFFFFFFFu;
+        int32_t pr = (int32_t)((px >> 16) & 0xFFu);
+        int32_t pg = (int32_t)((px >> 8) & 0xFFu);
+        int32_t pb = (int32_t)(px & 0xFFu);
+        for (i = 0u; i < 16u; ++i) {
+            uint32_t c = wk->palette_argb[i];
+            int32_t dr = pr - (int32_t)((c >> 16) & 0xFFu);
+            int32_t dg = pg - (int32_t)((c >> 8) & 0xFFu);
+            int32_t db = pb - (int32_t)(c & 0xFFu);
+            uint32_t d = (uint32_t)(dr * dr + dg * dg + db * db);
+            if (d < best_dist) {
+                best_dist = d;
+                best = i;
+                if (d == 0u) break;
+            }
+        }
+        *out_idx = best;
+    }
+    return GEM_VDI_OK;
+}
+
+static const gem_vdi_driver_ops_t k_drv_fb_argb32 = {
+    "GEM_FB_ARGB32",
+    1, 9, 2,
+    NULL, NULL, fb_argb32_clear, NULL,
+    NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
+    fb_argb32_hline, fb_argb32_put_pixel, fb_argb32_get_pixel
+};
+
+/* =========================================================================
+ * Built-In Driver 2: 1-Bit Monochrome / Printer Raster (Device 21..29)
+ * ========================================================================= */
+
+static void mono1_put_px_raw(gem_vdi_wk_t *wk, int32_t x, int32_t y,
+                             uint16_t color_idx, int bit_set) {
+    uint16_t *fb = (uint16_t *)wk->surface.fd_addr;
+    uint32_t wd = wk->surface.fd_wdwidth ? (uint32_t)wk->surface.fd_wdwidth
+                                         : (((uint32_t)wk->surface.fd_w + 15u) >> 4);
+    size_t idx = (size_t)y * (size_t)wd + (size_t)((uint32_t)x >> 4);
+    uint16_t mask = (uint16_t)(1u << (15u - ((uint32_t)x & 15u)));
+    int ink = (color_idx != 0u) ? 1 : 0;
+    switch (wk->wr_mode) {
+        case VDI_MD_REPLACE:
+            if (bit_set && ink) fb[idx] |= mask;
+            else fb[idx] &= (uint16_t)(~mask);
+            break;
+        case VDI_MD_TRANS:
+            if (bit_set) {
+                if (ink) fb[idx] |= mask;
+                else fb[idx] &= (uint16_t)(~mask);
+            }
+            break;
+        case VDI_MD_XOR:
+            if (bit_set) fb[idx] ^= mask;
+            break;
+        case VDI_MD_ERASE:
+            if (!bit_set) {
+                if (ink) fb[idx] |= mask;
+                else fb[idx] &= (uint16_t)(~mask);
+            }
+            break;
+        default:
+            if (bit_set && ink) fb[idx] |= mask;
+            break;
+    }
+}
+
+static void mono1_clear(gem_vdi_wk_t *wk) {
+    uint32_t wd;
+    if (!wk->surface.fd_addr) return;
+    wd = wk->surface.fd_wdwidth ? (uint32_t)wk->surface.fd_wdwidth
+                                : (((uint32_t)wk->surface.fd_w + 15u) >> 4);
+    vdi_memzero(wk->surface.fd_addr, (size_t)wd * (size_t)wk->surface.fd_h * 2u);
+}
+
+static void mono1_hline(gem_vdi_wk_t *wk, int32_t y, int32_t x0, int32_t x1,
+                        uint16_t color_idx, uint16_t pattern_row) {
+    int32_t x;
+    if (!wk->surface.fd_addr) return;
+    if (x0 > x1) { int32_t t = x0; x0 = x1; x1 = t; }
+    if (y < wk->clip_eff.y0 || y > wk->clip_eff.y1 ||
+        x1 < wk->clip_eff.x0 || x0 > wk->clip_eff.x1) {
+        wk->clipped_rejects++;
+        return;
+    }
+    if (x0 < wk->clip_eff.x0) x0 = wk->clip_eff.x0;
+    if (x1 > wk->clip_eff.x1) x1 = wk->clip_eff.x1;
+    wk->spans_drawn++;
+    wk->pixels_drawn += (uint64_t)(x1 - x0 + 1);
+    for (x = x0; x <= x1; ++x) {
+        uint32_t bit = (uint32_t)((pattern_row >> (15u - ((uint32_t)x & 15u))) & 1u);
+        mono1_put_px_raw(wk, x, y, color_idx, (int)bit);
+    }
+}
+
+static void mono1_put_pixel(gem_vdi_wk_t *wk, int32_t x, int32_t y, uint16_t color_idx) {
+    if (!wk->surface.fd_addr) return;
+    if (x < wk->clip_eff.x0 || x > wk->clip_eff.x1 ||
+        y < wk->clip_eff.y0 || y > wk->clip_eff.y1) {
+        wk->clipped_rejects++;
+        return;
+    }
+    mono1_put_px_raw(wk, x, y, color_idx, 1);
+    wk->pixels_drawn++;
+}
+
+static int32_t mono1_get_pixel(const gem_vdi_wk_t *wk, int32_t x, int32_t y,
+                               uint32_t *out_pel, uint16_t *out_idx) {
+    const uint16_t *fb = (const uint16_t *)wk->surface.fd_addr;
+    uint32_t wd;
+    uint16_t b;
+    if (!fb || x < 0 || y < 0 || x >= (int32_t)wk->surface.fd_w || y >= (int32_t)wk->surface.fd_h) {
+        return GEM_VDI_ERR_BOUNDS;
+    }
+    wd = wk->surface.fd_wdwidth ? (uint32_t)wk->surface.fd_wdwidth
+                                : (((uint32_t)wk->surface.fd_w + 15u) >> 4);
+    b = (uint16_t)((fb[(size_t)y * (size_t)wd + (size_t)((uint32_t)x >> 4)] >>
+                    (15u - ((uint32_t)x & 15u))) & 1u);
+    if (out_pel) *out_pel = (uint32_t)b;
+    if (out_idx) *out_idx = b;
+    return GEM_VDI_OK;
+}
+
+static const gem_vdi_driver_ops_t k_drv_printer_mono1 = {
+    "GEM_PRINTER_MONO1",
+    21, 29, 0,
+    NULL, NULL, mono1_clear, NULL,
+    NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
+    mono1_hline, mono1_put_pixel, mono1_get_pixel
+};
+
+/* =========================================================================
+ * Software Rasterizer Core (Bresenham, Clipping, AET Fill, Ellipse, Bezier,
+ * Contour Fill, GDOS Bitmap Text & Effects)
+ * ========================================================================= */
+
+static void vdi_hline_emit(gem_vdi_wk_t *wk, int32_t y, int32_t x0, int32_t x1,
+                           uint16_t color_idx, uint16_t pat_row) {
+    if (wk->ops && wk->ops->hline) {
+        wk->ops->hline(wk, y, x0, x1, color_idx, pat_row);
+    }
+}
+
+static void vdi_pixel_emit(gem_vdi_wk_t *wk, int32_t x, int32_t y, uint16_t color_idx) {
+    if (wk->ops && wk->ops->put_pixel) {
+        wk->ops->put_pixel(wk, x, y, color_idx);
+    }
+}
+
+/* Cohen-Sutherland outcode + int64 Liang-Barsky exact integer line clip */
+static uint8_t vdi_outcode(const gem_vdi_rect_t *r, int32_t x, int32_t y) {
+    uint8_t c = 0u;
+    if (x < r->x0) c |= 1u;
+    else if (x > r->x1) c |= 2u;
+    if (y < r->y0) c |= 4u;
+    else if (y > r->y1) c |= 8u;
+    return c;
+}
+
+static int vdi_clip_segment(gem_vdi_wk_t *wk, int32_t *x0, int32_t *y0, int32_t *x1, int32_t *y1) {
+    const gem_vdi_rect_t *r = &wk->clip_eff;
+    int32_t ax = *x0, ay = *y0, bx = *x1, by = *y1;
+    uint8_t c0 = vdi_outcode(r, ax, ay);
+    uint8_t c1 = vdi_outcode(r, bx, by);
+    int iter;
+    for (iter = 0; iter < 8; ++iter) {
+        if ((c0 | c1) == 0u) {
+            *x0 = ax; *y0 = ay; *x1 = bx; *y1 = by;
+            return 1;
+        }
+        if ((c0 & c1) != 0u) {
+            wk->clipped_rejects++;
+            return 0;
+        }
+        {
+            uint8_t co = c0 ? c0 : c1;
+            int64_t dx = (int64_t)bx - (int64_t)ax;
+            int64_t dy = (int64_t)by - (int64_t)ay;
+            int32_t nx = ax, ny = ay;
+            if (co & 8u) {
+                nx = (dy != 0) ? (int32_t)(ax + (dx * ((int64_t)r->y1 - ay)) / dy) : ax;
+                ny = r->y1;
+            } else if (co & 4u) {
+                nx = (dy != 0) ? (int32_t)(ax + (dx * ((int64_t)r->y0 - ay)) / dy) : ax;
+                ny = r->y0;
+            } else if (co & 2u) {
+                ny = (dx != 0) ? (int32_t)(ay + (dy * ((int64_t)r->x1 - ax)) / dx) : ay;
+                nx = r->x1;
+            } else {
+                ny = (dx != 0) ? (int32_t)(ay + (dy * ((int64_t)r->x0 - ax)) / dx) : ay;
+                nx = r->x0;
+            }
+            if (co == c0) { ax = nx; ay = ny; c0 = vdi_outcode(r, ax, ay); }
+            else          { bx = nx; by = ny; c1 = vdi_outcode(r, bx, by); }
+        }
+    }
+    return 0;
+}
+
+static void vdi_raster_disc(gem_vdi_wk_t *wk, int32_t cx, int32_t cy, int32_t rad, uint16_t col) {
+    int32_t dy;
+    if (rad <= 0) {
+        vdi_pixel_emit(wk, cx, cy, col);
+        return;
+    }
+    for (dy = -rad; dy <= rad; ++dy) {
+        int64_t rem = (int64_t)rad * (int64_t)rad - (int64_t)dy * (int64_t)dy;
+        int32_t dx = (rem > 0) ? (int32_t)vdi_isqrt64((uint64_t)rem) : 0;
+        vdi_hline_emit(wk, cy + dy, cx - dx, cx + dx, col, 0xFFFFu);
+    }
+}
+
+static void vdi_raster_line_seg(gem_vdi_wk_t *wk, int32_t x0, int32_t y0,
+                                int32_t x1, int32_t y1, uint16_t col,
+                                uint16_t mask, int32_t width) {
+    int32_t cx0 = x0, cy0 = y0, cx1 = x1, cy1 = y1;
+    int32_t dx, dy, sx, sy, err;
+    uint32_t step = 0u;
+    int32_t half_w = (width > 1) ? (width / 2) : 0;
+    if (!vdi_clip_segment(wk, &cx0, &cy0, &cx1, &cy1)) {
+        return;
+    }
+    /* Fast horizontal solid line */
+    if (cy0 == cy1 && mask == 0xFFFFu && half_w == 0) {
+        vdi_hline_emit(wk, cy0, cx0, cx1, col, 0xFFFFu);
+        return;
+    }
+    dx = vdi_abs32(cx1 - cx0);
+    dy = vdi_abs32(cy1 - cy0);
+    sx = (cx0 < cx1) ? 1 : -1;
+    sy = (cy0 < cy1) ? 1 : -1;
+    err = dx - dy;
+    for (;;) {
+        uint32_t bit = (uint32_t)((mask >> (15u - (step & 15u))) & 1u);
+        if (bit) {
+            if (half_w <= 0) {
+                vdi_pixel_emit(wk, cx0, cy0, col);
+            } else {
+                vdi_raster_disc(wk, cx0, cy0, half_w, col);
+            }
+        }
+        if (cx0 == cx1 && cy0 == cy1) break;
+        {
+            int32_t e2 = err * 2;
+            if (e2 > -dy) { err -= dy; cx0 += sx; }
+            if (e2 < dx)  { err += dx; cy0 += sy; }
+        }
+        step++;
+        if (step > 65535u) break;
+    }
+}
+
+static void vdi_raster_fillarea(gem_vdi_wk_t *wk, const int32_t *xy, uint16_t count);
+
+static void vdi_raster_arrow_end(gem_vdi_wk_t *wk, int32_t x_from, int32_t y_from,
+                                 int32_t x_tip, int32_t y_tip, uint16_t col) {
+    int64_t dx = (int64_t)x_tip - (int64_t)x_from;
+    int64_t dy = (int64_t)y_tip - (int64_t)y_from;
+    uint32_t len = vdi_isqrt64((uint64_t)(dx * dx + dy * dy));
+    int32_t alen = 6 + wk->line_width * 2;
+    int32_t awid = 3 + wk->line_width;
+    int32_t bx, by, px, py;
+    int32_t tri[6];
+    int16_t saved_interior = wk->fill_interior;
+    int16_t saved_color = wk->fill_color;
+    int16_t saved_perim = wk->fill_perimeter;
+    if (len == 0u) return;
+    bx = x_tip - (int32_t)((dx * (int64_t)alen) / (int64_t)len);
+    by = y_tip - (int32_t)((dy * (int64_t)alen) / (int64_t)len);
+    px = (int32_t)((-dy * (int64_t)awid) / (int64_t)len);
+    py = (int32_t)((dx * (int64_t)awid) / (int64_t)len);
+    tri[0] = x_tip; tri[1] = y_tip;
+    tri[2] = bx + px; tri[3] = by + py;
+    tri[4] = bx - px; tri[5] = by - py;
+    wk->fill_interior = VDI_FIS_SOLID;
+    wk->fill_color = (int16_t)col;
+    wk->fill_perimeter = 0;
+    vdi_raster_fillarea(wk, tri, 3u);
+    wk->fill_interior = saved_interior;
+    wk->fill_color = saved_color;
+    wk->fill_perimeter = saved_perim;
+}
+
+static void vdi_raster_polyline(gem_vdi_wk_t *wk, const int32_t *xy, uint16_t count,
+                                int apply_ends) {
+    uint16_t col = vdi_clamp_color(wk, wk->line_color);
+    uint16_t mask = vdi_line_mask(wk);
+    int32_t w = (wk->line_width > 0) ? wk->line_width : 1;
+    uint16_t i;
+    if (count < 2u || !xy) return;
+    for (i = 0u; i + 1u < count; ++i) {
+        vdi_raster_line_seg(wk, xy[i * 2u], xy[i * 2u + 1u],
+                            xy[(i + 1u) * 2u], xy[(i + 1u) * 2u + 1u],
+                            col, mask, w);
+    }
+    if (apply_ends) {
+        if (wk->line_beg_end == VDI_LE_ARROWED) {
+            vdi_raster_arrow_end(wk, xy[2], xy[3], xy[0], xy[1], col);
+        } else if (wk->line_beg_end == VDI_LE_ROUNDED && w > 1) {
+            vdi_raster_disc(wk, xy[0], xy[1], w / 2, col);
+        }
+        if (wk->line_end_end == VDI_LE_ARROWED) {
+            uint16_t last = (uint16_t)(count - 1u);
+            vdi_raster_arrow_end(wk, xy[(last - 1u) * 2u], xy[(last - 1u) * 2u + 1u],
+                                 xy[last * 2u], xy[last * 2u + 1u], col);
+        } else if (wk->line_end_end == VDI_LE_ROUNDED && w > 1) {
+            uint16_t last = (uint16_t)(count - 1u);
+            vdi_raster_disc(wk, xy[last * 2u], xy[last * 2u + 1u], w / 2, col);
+        }
+    }
+}
+
+static void vdi_raster_pmarker(gem_vdi_wk_t *wk, const int32_t *xy, uint16_t count) {
+    uint16_t col = vdi_clamp_color(wk, wk->marker_color);
+    int32_t r = (wk->marker_height > 2) ? (wk->marker_height / 2) : 2;
+    uint16_t i;
+    for (i = 0u; i < count; ++i) {
+        int32_t cx = xy[i * 2u];
+        int32_t cy = xy[i * 2u + 1u];
+        switch (wk->marker_type) {
+            case 1: /* Dot */
+                vdi_pixel_emit(wk, cx, cy, col);
+                break;
+            case 2: /* Plus */
+                vdi_raster_line_seg(wk, cx - r, cy, cx + r, cy, col, 0xFFFFu, 1);
+                vdi_raster_line_seg(wk, cx, cy - r, cx, cy + r, col, 0xFFFFu, 1);
+                break;
+            case 3: /* Asterisk */
+                vdi_raster_line_seg(wk, cx - r, cy, cx + r, cy, col, 0xFFFFu, 1);
+                vdi_raster_line_seg(wk, cx, cy - r, cx, cy + r, col, 0xFFFFu, 1);
+                vdi_raster_line_seg(wk, cx - r, cy - r, cx + r, cy + r, col, 0xFFFFu, 1);
+                vdi_raster_line_seg(wk, cx - r, cy + r, cx + r, cy - r, col, 0xFFFFu, 1);
+                break;
+            case 4: /* Square */
+                vdi_raster_line_seg(wk, cx - r, cy - r, cx + r, cy - r, col, 0xFFFFu, 1);
+                vdi_raster_line_seg(wk, cx + r, cy - r, cx + r, cy + r, col, 0xFFFFu, 1);
+                vdi_raster_line_seg(wk, cx + r, cy + r, cx - r, cy + r, col, 0xFFFFu, 1);
+                vdi_raster_line_seg(wk, cx - r, cy + r, cx - r, cy - r, col, 0xFFFFu, 1);
+                break;
+            case 5: /* Diagonal cross */
+                vdi_raster_line_seg(wk, cx - r, cy - r, cx + r, cy + r, col, 0xFFFFu, 1);
+                vdi_raster_line_seg(wk, cx - r, cy + r, cx + r, cy - r, col, 0xFFFFu, 1);
+                break;
+            case 6: /* Diamond */
+            default:
+                vdi_raster_line_seg(wk, cx, cy - r, cx + r, cy, col, 0xFFFFu, 1);
+                vdi_raster_line_seg(wk, cx + r, cy, cx, cy + r, col, 0xFFFFu, 1);
+                vdi_raster_line_seg(wk, cx, cy + r, cx - r, cy, col, 0xFFFFu, 1);
+                vdi_raster_line_seg(wk, cx - r, cy, cx, cy - r, col, 0xFFFFu, 1);
+                break;
+        }
+    }
+}
+
+/* Sutherland-Hodgman single-edge polygon clip (int64 intersection) */
+static uint16_t vdi_sh_clip_edge(const int32_t *in_xy, uint16_t in_n,
+                                 int32_t *out_xy, uint16_t max_out,
+                                 int edge, const gem_vdi_rect_t *r) {
+    uint16_t out_n = 0u;
+    uint16_t i;
+    if (in_n == 0u) return 0u;
+    for (i = 0u; i < in_n; ++i) {
+        uint16_t prev = (i == 0u) ? (uint16_t)(in_n - 1u) : (uint16_t)(i - 1u);
+        int32_t sx = in_xy[prev * 2u], sy = in_xy[prev * 2u + 1u];
+        int32_t ex = in_xy[i * 2u], ey = in_xy[i * 2u + 1u];
+        int s_in = 0, e_in = 0;
+        switch (edge) {
+            case 0: s_in = (sx >= r->x0); e_in = (ex >= r->x0); break;
+            case 1: s_in = (sx <= r->x1); e_in = (ex <= r->x1); break;
+            case 2: s_in = (sy >= r->y0); e_in = (ey >= r->y0); break;
+            default: s_in = (sy <= r->y1); e_in = (ey <= r->y1); break;
+        }
+        if (s_in != e_in) {
+            int64_t dx = (int64_t)ex - (int64_t)sx;
+            int64_t dy = (int64_t)ey - (int64_t)sy;
+            int32_t ix = sx, iy = sy;
+            if (edge == 0 && dx != 0) {
+                ix = r->x0;
+                iy = (int32_t)(sy + (dy * ((int64_t)r->x0 - sx)) / dx);
+            } else if (edge == 1 && dx != 0) {
+                ix = r->x1;
+                iy = (int32_t)(sy + (dy * ((int64_t)r->x1 - sx)) / dx);
+            } else if (edge == 2 && dy != 0) {
+                iy = r->y0;
+                ix = (int32_t)(sx + (dx * ((int64_t)r->y0 - sy)) / dy);
+            } else if (edge == 3 && dy != 0) {
+                iy = r->y1;
+                ix = (int32_t)(sx + (dx * ((int64_t)r->y1 - sy)) / dy);
+            }
+            if (out_n < max_out) {
+                out_xy[out_n * 2u] = ix;
+                out_xy[out_n * 2u + 1u] = iy;
+                out_n++;
+            }
+        }
+        if (e_in && out_n < max_out) {
+            out_xy[out_n * 2u] = ex;
+            out_xy[out_n * 2u + 1u] = ey;
+            out_n++;
+        }
+    }
+    return out_n;
+}
+
+/* Arena-backed half-open [y_min, y_max) scanline polygon fill (zero MD_XOR double-toggle) */
+static void vdi_raster_fillarea(gem_vdi_wk_t *wk, const int32_t *xy, uint16_t count) {
+    gem_vdi_ctx_t *ctx = wk->ctx;
+    uint16_t col = vdi_clamp_color(wk, wk->fill_color);
+    uint16_t n = count;
+    int32_t min_y, max_y, min_x, max_x, y;
+    uint16_t i;
+    if (!xy || count < 3u || !ctx) return;
+    if (n > GEM_VDI_MAX_POLY_VERTS) n = GEM_VDI_MAX_POLY_VERTS;
+
+    /* Stage 1: bbox trivial reject */
+    min_x = max_x = xy[0];
+    min_y = max_y = xy[1];
+    for (i = 1u; i < n; ++i) {
+        if (xy[i * 2u] < min_x) min_x = xy[i * 2u];
+        if (xy[i * 2u] > max_x) max_x = xy[i * 2u];
+        if (xy[i * 2u + 1u] < min_y) min_y = xy[i * 2u + 1u];
+        if (xy[i * 2u + 1u] > max_y) max_y = xy[i * 2u + 1u];
+    }
+    if (max_x < wk->clip_eff.x0 || min_x > wk->clip_eff.x1 ||
+        max_y < wk->clip_eff.y0 || min_y > wk->clip_eff.y1) {
+        wk->clipped_rejects++;
+        return;
+    }
+
+    /* Hollow interior: outline only */
+    if (wk->fill_interior != VDI_FIS_HOLLOW) {
+        const int32_t *pts = xy;
+        uint16_t pn = n;
+        if (min_x < wk->clip_eff.x0 || max_x > wk->clip_eff.x1 ||
+            min_y < wk->clip_eff.y0 || max_y > wk->clip_eff.y1) {
+            uint16_t cn = vdi_sh_clip_edge(xy, n, ctx->poly_clip_b, GEM_VDI_MAX_POLY_VERTS, 0, &wk->clip_eff);
+            cn = vdi_sh_clip_edge(ctx->poly_clip_b, cn, ctx->poly_clip_a, GEM_VDI_MAX_POLY_VERTS, 1, &wk->clip_eff);
+            cn = vdi_sh_clip_edge(ctx->poly_clip_a, cn, ctx->poly_clip_b, GEM_VDI_MAX_POLY_VERTS, 2, &wk->clip_eff);
+            cn = vdi_sh_clip_edge(ctx->poly_clip_b, cn, ctx->poly_clip_a, GEM_VDI_MAX_POLY_VERTS, 3, &wk->clip_eff);
+            pts = ctx->poly_clip_a;
+            pn = cn;
+        }
+        if (pn >= 3u) {
+            int32_t sy0 = pts[1], sy1 = pts[1];
+            for (i = 1u; i < pn; ++i) {
+                if (pts[i * 2u + 1u] < sy0) sy0 = pts[i * 2u + 1u];
+                if (pts[i * 2u + 1u] > sy1) sy1 = pts[i * 2u + 1u];
+            }
+            if (sy0 < wk->clip_eff.y0) sy0 = wk->clip_eff.y0;
+            if (sy1 > wk->clip_eff.y1) sy1 = wk->clip_eff.y1;
+            for (y = sy0; y <= sy1; ++y) {
+                uint16_t nx = 0u;
+                uint16_t pat = vdi_pattern_row(wk, y);
+                for (i = 0u; i < pn; ++i) {
+                    uint16_t j = (uint16_t)((i + 1u) % pn);
+                    int32_t x0 = pts[i * 2u], y0 = pts[i * 2u + 1u];
+                    int32_t x1 = pts[j * 2u], y1 = pts[j * 2u + 1u];
+                    /* Half-open [y_min, y_max) rule prevents shared-vertex double-counting */
+                    if ((y0 <= y && y < y1) || (y1 <= y && y < y0)) {
+                        int64_t dy = (int64_t)y1 - (int64_t)y0;
+                        int64_t dx = (int64_t)x1 - (int64_t)x0;
+                        int32_t xi = (int32_t)(x0 + (dx * ((int64_t)y - y0)) / dy);
+                        if (nx < GEM_VDI_MAX_POLY_VERTS) {
+                            ctx->scan_xs[nx++] = xi;
+                        }
+                    }
+                }
+                /* Insertion sort active crossings */
+                for (i = 1u; i < nx; ++i) {
+                    int32_t key = ctx->scan_xs[i];
+                    int32_t k = (int32_t)i - 1;
+                    while (k >= 0 && ctx->scan_xs[k] > key) {
+                        ctx->scan_xs[k + 1] = ctx->scan_xs[k];
+                        k--;
+                    }
+                    ctx->scan_xs[k + 1] = key;
+                }
+                for (i = 0u; i + 1u < nx; i = (uint16_t)(i + 2u)) {
+                    vdi_hline_emit(wk, y, ctx->scan_xs[i], ctx->scan_xs[i + 1u], col, pat);
+                }
+            }
+        }
+    }
+
+    if (wk->fill_interior == VDI_FIS_HOLLOW || wk->fill_perimeter != 0) {
+        for (i = 0u; i < n; ++i) {
+            uint16_t j = (uint16_t)((i + 1u) % n);
+            vdi_raster_line_seg(wk, xy[i * 2u], xy[i * 2u + 1u],
+                                xy[j * 2u], xy[j * 2u + 1u], col, 0xFFFFu, 1);
+        }
+    }
+}
+
+static void vdi_raster_rect(gem_vdi_wk_t *wk, int32_t x0, int32_t y0,
+                            int32_t x1, int32_t y1, int draw_perim) {
+    uint16_t col = vdi_clamp_color(wk, wk->fill_color);
+    int32_t y;
+    if (x0 > x1) { int32_t t = x0; x0 = x1; x1 = t; }
+    if (y0 > y1) { int32_t t = y0; y0 = y1; y1 = t; }
+    if (x1 < wk->clip_eff.x0 || x0 > wk->clip_eff.x1 ||
+        y1 < wk->clip_eff.y0 || y0 > wk->clip_eff.y1) {
+        wk->clipped_rejects++;
+        return;
+    }
+    if (wk->fill_interior != VDI_FIS_HOLLOW) {
+        int32_t ry0 = y0 < wk->clip_eff.y0 ? wk->clip_eff.y0 : y0;
+        int32_t ry1 = y1 > wk->clip_eff.y1 ? wk->clip_eff.y1 : y1;
+        for (y = ry0; y <= ry1; ++y) {
+            vdi_hline_emit(wk, y, x0, x1, col, vdi_pattern_row(wk, y));
+        }
+    }
+    if (draw_perim && (wk->fill_interior == VDI_FIS_HOLLOW || wk->fill_perimeter != 0)) {
+        vdi_raster_line_seg(wk, x0, y0, x1, y0, col, 0xFFFFu, 1);
+        vdi_raster_line_seg(wk, x1, y0, x1, y1, col, 0xFFFFu, 1);
+        vdi_raster_line_seg(wk, x1, y1, x0, y1, col, 0xFFFFu, 1);
+        vdi_raster_line_seg(wk, x0, y1, x0, y0, col, 0xFFFFu, 1);
+    }
+}
+
+/* 64-bit integer two-region zero-overdraw midpoint ellipse rasterizer */
+static void vdi_raster_ellipse(gem_vdi_wk_t *wk, int32_t cx, int32_t cy,
+                               int32_t rx, int32_t ry) {
+    uint16_t col = vdi_clamp_color(wk, wk->fill_color);
+    int64_t rx2, ry2, two_rx2, two_ry2;
+    int64_t x, y, px, py, p;
+    int32_t last_y = -1;
+    if (rx < 0) rx = -rx;
+    if (ry < 0) ry = -ry;
+    if (cx + rx < wk->clip_eff.x0 || cx - rx > wk->clip_eff.x1 ||
+        cy + ry < wk->clip_eff.y0 || cy - ry > wk->clip_eff.y1) {
+        wk->clipped_rejects++;
+        return;
+    }
+    if (rx == 0 && ry == 0) {
+        vdi_pixel_emit(wk, cx, cy, col);
+        return;
+    }
+    if (ry == 0) {
+        vdi_hline_emit(wk, cy, cx - rx, cx + rx, col, vdi_pattern_row(wk, cy));
+        return;
+    }
+    if (rx == 0) {
+        vdi_raster_line_seg(wk, cx, cy - ry, cx, cy + ry, col, 0xFFFFu, 1);
+        return;
+    }
+    rx2 = (int64_t)rx * (int64_t)rx;
+    ry2 = (int64_t)ry * (int64_t)ry;
+    two_rx2 = 2 * rx2;
+    two_ry2 = 2 * ry2;
+
+    if (wk->fill_interior != VDI_FIS_HOLLOW) {
+        x = 0;
+        y = ry;
+        px = 0;
+        py = two_rx2 * y;
+        p = ry2 - rx2 * ry + (rx2 / 4);
+        /* Region 1: step x, emit row only when y decrements (keeps outermost x per row) */
+        while (px < py) {
+            int64_t cur_x = x;
+            int64_t cur_y = y;
+            x++;
+            px += two_ry2;
+            if (p < 0) {
+                p += ry2 + px;
+            } else {
+                /* Leaving row cur_y: emit span once with outermost cur_x */
+                vdi_hline_emit(wk, cy - (int32_t)cur_y, cx - (int32_t)cur_x, cx + (int32_t)cur_x,
+                               col, vdi_pattern_row(wk, cy - (int32_t)cur_y));
+                if (cur_y > 0) {
+                    vdi_hline_emit(wk, cy + (int32_t)cur_y, cx - (int32_t)cur_x, cx + (int32_t)cur_x,
+                                   col, vdi_pattern_row(wk, cy + (int32_t)cur_y));
+                }
+                last_y = (int32_t)cur_y;
+                y--;
+                py -= two_rx2;
+                p += ry2 + px - py;
+            }
+        }
+        /* Region 2: step y down to 0, emitting each row exactly once */
+        p = ry2 * (x * x + x) + (ry2 / 4) + rx2 * ((y - 1) * (y - 1)) - rx2 * ry2;
+        while (y >= 0) {
+            if ((int32_t)y != last_y) {
+                vdi_hline_emit(wk, cy - (int32_t)y, cx - (int32_t)x, cx + (int32_t)x,
+                               col, vdi_pattern_row(wk, cy - (int32_t)y));
+                if (y > 0) {
+                    vdi_hline_emit(wk, cy + (int32_t)y, cx - (int32_t)x, cx + (int32_t)x,
+                                   col, vdi_pattern_row(wk, cy + (int32_t)y));
+                }
+                last_y = (int32_t)y;
+            }
+            y--;
+            py -= two_rx2;
+            if (p > 0) {
+                p += rx2 - py;
+            } else {
+                x++;
+                px += two_ry2;
+                p += rx2 - py + px;
+            }
+        }
+    }
+
+    if (wk->fill_interior == VDI_FIS_HOLLOW || wk->fill_perimeter != 0) {
+        /* 64-step Q1.15 perimeter polyline for crisp outline */
+        int32_t pts[130];
+        int s;
+        for (s = 0; s <= 64; ++s) {
+            int32_t a = (s * 3600) / 64;
+            pts[s * 2]     = cx + vdi_scale_q15(rx, vdi_cos_q15(a));
+            pts[s * 2 + 1] = cy - vdi_scale_q15(ry, vdi_sin_q15(a));
+        }
+        for (s = 0; s < 64; ++s) {
+            vdi_raster_line_seg(wk, pts[s * 2], pts[s * 2 + 1],
+                                pts[(s + 1) * 2], pts[(s + 1) * 2 + 1], col, 0xFFFFu, 1);
+        }
+    }
+}
+
+static uint16_t vdi_sample_ellarc_pts(int32_t cx, int32_t cy, int32_t rx, int32_t ry,
+                                      int32_t sang, int32_t eang, int32_t *out_xy, uint16_t max_pts) {
+    int32_t a0 = vdi_norm_angle(sang);
+    int32_t a1 = vdi_norm_angle(eang);
+    int32_t sweep = a1 - a0;
+    uint16_t steps;
+    uint16_t i;
+    if (sweep <= 0) sweep += 3600;
+    steps = (uint16_t)((sweep + 49) / 50);
+    if (steps < 8u) steps = 8u;
+    if (steps + 1u > max_pts) steps = (uint16_t)(max_pts - 1u);
+    for (i = 0u; i <= steps; ++i) {
+        int32_t a = a0 + (int32_t)(((int64_t)sweep * (int64_t)i) / (int64_t)steps);
+        out_xy[i * 2u]     = cx + vdi_scale_q15(rx, vdi_cos_q15(a));
+        out_xy[i * 2u + 1u] = cy - vdi_scale_q15(ry, vdi_sin_q15(a));
+    }
+    return (uint16_t)(steps + 1u);
+}
+
+static void vdi_raster_arc_or_pie(gem_vdi_wk_t *wk, int32_t cx, int32_t cy,
+                                  int32_t rx, int32_t ry, int32_t sang, int32_t eang,
+                                  int is_pie) {
+    int32_t pts[160];
+    uint16_t n;
+    if (is_pie) {
+        pts[0] = cx;
+        pts[1] = cy;
+        n = vdi_sample_ellarc_pts(cx, cy, rx, ry, sang, eang, pts + 2, 78u);
+        vdi_raster_fillarea(wk, pts, (uint16_t)(n + 1u));
+    } else {
+        n = vdi_sample_ellarc_pts(cx, cy, rx, ry, sang, eang, pts, 79u);
+        vdi_raster_polyline(wk, pts, n, 1);
+    }
+}
+
+static void vdi_raster_rbox(gem_vdi_wk_t *wk, int32_t x0, int32_t y0,
+                            int32_t x1, int32_t y1, int filled) {
+    int32_t pts[80];
+    uint16_t n = 0u;
+    int32_t w, h, rx, ry;
+    int c, s;
+    if (x0 > x1) { int32_t t = x0; x0 = x1; x1 = t; }
+    if (y0 > y1) { int32_t t = y0; y0 = y1; y1 = t; }
+    w = x1 - x0;
+    h = y1 - y0;
+    rx = w / 6; if (rx > 20) rx = 20; if (rx > w / 2) rx = w / 2;
+    ry = h / 6; if (ry > 20) ry = 20; if (ry > h / 2) ry = h / 2;
+    if (rx < 2 || ry < 2) {
+        if (filled) {
+            vdi_raster_rect(wk, x0, y0, x1, y1, 1);
+        } else {
+            int32_t box[10];
+            box[0]=x0; box[1]=y0; box[2]=x1; box[3]=y0;
+            box[4]=x1; box[5]=y1; box[6]=x0; box[7]=y1;
+            box[8]=x0; box[9]=y0;
+            vdi_raster_polyline(wk, box, 5u, 0);
+        }
+        return;
+    }
+    /* 4 quarter-ellipse corners (TR, TL, BL, BR in VDI CCW angle order) */
+    {
+        int32_t ccx[4] = { x1 - rx, x0 + rx, x0 + rx, x1 - rx };
+        int32_t ccy[4] = { y0 + ry, y0 + ry, y1 - ry, y1 - ry };
+        int32_t a0[4]  = { 0, 900, 1800, 2700 };
+        for (c = 0; c < 4; ++c) {
+            for (s = 0; s <= 6; ++s) {
+                int32_t a = a0[c] + (s * 900) / 6;
+                if (n < 38u) {
+                    pts[n * 2u]     = ccx[c] + vdi_scale_q15(rx, vdi_cos_q15(a));
+                    pts[n * 2u + 1u] = ccy[c] - vdi_scale_q15(ry, vdi_sin_q15(a));
+                    n++;
+                }
+            }
+        }
+    }
+    if (filled) {
+        vdi_raster_fillarea(wk, pts, n);
+    } else {
+        pts[n * 2u] = pts[0];
+        pts[n * 2u + 1u] = pts[1];
+        vdi_raster_polyline(wk, pts, (uint16_t)(n + 1u), 0);
+    }
+}
+
+/* Bounded iterative scanline span-stack contour fill (zero recursion) */
+static void vdi_raster_contourfill(gem_vdi_wk_t *wk, int32_t sx, int32_t sy, int16_t stop_idx) {
+    gem_vdi_ctx_t *ctx = wk->ctx;
+    uint32_t seed_pel = 0u, stop_pel = 0u;
+    uint16_t seed_idx = 0u;
+    uint16_t fill_col = vdi_clamp_color(wk, wk->fill_color);
+    uint32_t fill_pel = (wk->surface.fd_nplanes == 32u) ? wk->palette_argb[fill_col] : (uint32_t)(fill_col != 0u);
+    int32_t sp = 0;
+    uint32_t iters = 0u;
+    if (!ctx || !wk->ops || !wk->ops->get_pixel) return;
+    if (sx < wk->clip_eff.x0 || sx > wk->clip_eff.x1 ||
+        sy < wk->clip_eff.y0 || sy > wk->clip_eff.y1) {
+        wk->clipped_rejects++;
+        return;
+    }
+    if (wk->ops->get_pixel(wk, sx, sy, &seed_pel, &seed_idx) != GEM_VDI_OK) return;
+    if (stop_idx >= 0) {
+        uint16_t si = vdi_clamp_color(wk, stop_idx);
+        stop_pel = (wk->surface.fd_nplanes == 32u) ? wk->palette_argb[si] : (uint32_t)(si != 0u);
+        if (seed_pel == stop_pel) return;
+    } else {
+        if (seed_pel == fill_pel && wk->fill_interior == VDI_FIS_SOLID && wk->wr_mode == VDI_MD_REPLACE) {
+            return;
+        }
+    }
+
+    ctx->contour_x0[sp] = sx; ctx->contour_x1[sp] = sx;
+    ctx->contour_y[sp] = sy;  ctx->contour_dir[sp] = 1;
+    sp++;
+    if (sy > wk->clip_eff.y0 && sp < (int32_t)GEM_VDI_CONTOUR_STACK_CAP) {
+        ctx->contour_x0[sp] = sx; ctx->contour_x1[sp] = sx;
+        ctx->contour_y[sp] = sy - 1; ctx->contour_dir[sp] = -1;
+        sp++;
+    }
+
+    while (sp > 0 && iters < 65536u) {
+        int32_t x1, x2, y, dy, lx, rx;
+        uint16_t pat;
+        sp--;
+        x1 = ctx->contour_x0[sp];
+        x2 = ctx->contour_x1[sp];
+        y  = ctx->contour_y[sp];
+        dy = (int32_t)ctx->contour_dir[sp];
+        iters++;
+        if (y < wk->clip_eff.y0 || y > wk->clip_eff.y1) continue;
+        pat = vdi_pattern_row(wk, y);
+
+        /* Scan left from x1 */
+        lx = x1;
+        while (lx >= wk->clip_eff.x0) {
+            uint32_t p = 0u;
+            wk->ops->get_pixel(wk, lx, y, &p, NULL);
+            if ((stop_idx >= 0 && (p == stop_pel || p == fill_pel)) ||
+                (stop_idx < 0 && p != seed_pel)) {
+                break;
+            }
+            lx--;
+        }
+        lx++;
+
+        rx = lx;
+        while (rx <= x2) {
+            int32_t span_start;
+            while (rx <= x2) {
+                uint32_t p = 0u;
+                wk->ops->get_pixel(wk, rx, y, &p, NULL);
+                if (!((stop_idx >= 0 && (p == stop_pel || p == fill_pel)) ||
+                      (stop_idx < 0 && p != seed_pel))) {
+                    break;
+                }
+                rx++;
+            }
+            if (rx > x2 && rx > lx) break;
+            span_start = rx;
+            while (rx <= wk->clip_eff.x1) {
+                uint32_t p = 0u;
+                wk->ops->get_pixel(wk, rx, y, &p, NULL);
+                if ((stop_idx >= 0 && (p == stop_pel || p == fill_pel)) ||
+                    (stop_idx < 0 && p != seed_pel)) {
+                    break;
+                }
+                rx++;
+            }
+            if (rx > span_start) {
+                int32_t span_end = rx - 1;
+                vdi_hline_emit(wk, y, span_start, span_end, fill_col, pat);
+                if (sp < (int32_t)GEM_VDI_CONTOUR_STACK_CAP &&
+                    y + dy >= wk->clip_eff.y0 && y + dy <= wk->clip_eff.y1) {
+                    ctx->contour_x0[sp] = span_start;
+                    ctx->contour_x1[sp] = span_end;
+                    ctx->contour_y[sp] = y + dy;
+                    ctx->contour_dir[sp] = (int8_t)dy;
+                    sp++;
+                }
+                if (span_start < x1 - 1 && sp < (int32_t)GEM_VDI_CONTOUR_STACK_CAP &&
+                    y - dy >= wk->clip_eff.y0 && y - dy <= wk->clip_eff.y1) {
+                    ctx->contour_x0[sp] = span_start;
+                    ctx->contour_x1[sp] = x1 - 1;
+                    ctx->contour_y[sp] = y - dy;
+                    ctx->contour_dir[sp] = (int8_t)(-dy);
+                    sp++;
+                }
+                if (span_end > x2 + 1 && sp < (int32_t)GEM_VDI_CONTOUR_STACK_CAP &&
+                    y - dy >= wk->clip_eff.y0 && y - dy <= wk->clip_eff.y1) {
+                    ctx->contour_x0[sp] = x2 + 1;
+                    ctx->contour_x1[sp] = span_end;
+                    ctx->contour_y[sp] = y - dy;
+                    ctx->contour_dir[sp] = (int8_t)(-dy);
+                    sp++;
+                }
+            }
+            rx++;
+        }
+    }
+}
+
+/* Fixed-point Q24.8 iterative de Casteljau cubic Bezier flattener (max depth 10) */
+typedef struct {
+    int32_t x0, y0, x1, y1, x2, y2, x3, y3;
+    uint8_t depth;
+} vdi_bez_seg_t;
+
+static void vdi_flatten_cubic(gem_vdi_ctx_t *ctx, int32_t x0, int32_t y0,
+                              int32_t x1, int32_t y1, int32_t x2, int32_t y2,
+                              int32_t x3, int32_t y3, uint16_t qual,
+                              uint16_t *out_n) {
+    vdi_bez_seg_t stack[16];
+    int sp = 0;
+    /* Flatness threshold in Q24.8 pixels (higher qual => tighter tolerance) */
+    int32_t tol = (qual >= 5u) ? 64 : (qual >= 3u ? 128 : 256);
+    uint8_t max_depth = (qual >= 5u) ? 8u : (qual >= 3u ? 6u : 5u);
+    stack[sp].x0 = x0 << 8; stack[sp].y0 = y0 << 8;
+    stack[sp].x1 = x1 << 8; stack[sp].y1 = y1 << 8;
+    stack[sp].x2 = x2 << 8; stack[sp].y2 = y2 << 8;
+    stack[sp].x3 = x3 << 8; stack[sp].y3 = y3 << 8;
+    stack[sp].depth = 0u;
+    sp++;
+    while (sp > 0) {
+        vdi_bez_seg_t c = stack[--sp];
+        int32_t d1x = vdi_abs32(c.x0 - 2 * c.x1 + c.x2);
+        int32_t d1y = vdi_abs32(c.y0 - 2 * c.y1 + c.y2);
+        int32_t d2x = vdi_abs32(c.x1 - 2 * c.x2 + c.x3);
+        int32_t d2y = vdi_abs32(c.y1 - 2 * c.y2 + c.y3);
+        int32_t flat = d1x;
+        if (d1y > flat) flat = d1y;
+        if (d2x > flat) flat = d2x;
+        if (d2y > flat) flat = d2y;
+        if (flat <= tol || c.depth >= max_depth || sp + 2 >= 16) {
+            if (*out_n < GEM_VDI_MAX_BEZ_OUT) {
+                ctx->bez_pts[(*out_n) * 2u]     = (c.x3 + 128) >> 8;
+                ctx->bez_pts[(*out_n) * 2u + 1u] = (c.y3 + 128) >> 8;
+                (*out_n)++;
+            }
+        } else {
+            int32_t x01  = (c.x0 + c.x1) >> 1, y01  = (c.y0 + c.y1) >> 1;
+            int32_t x12  = (c.x1 + c.x2) >> 1, y12  = (c.y1 + c.y2) >> 1;
+            int32_t x23  = (c.x2 + c.x3) >> 1, y23  = (c.y2 + c.y3) >> 1;
+            int32_t x012 = (x01 + x12) >> 1,   y012 = (y01 + y12) >> 1;
+            int32_t x123 = (x12 + x23) >> 1,   y123 = (y12 + y23) >> 1;
+            int32_t xm   = (x012 + x123) >> 1, ym   = (y012 + y123) >> 1;
+            /* Push right half first so left half pops first (preserves vertex order) */
+            stack[sp].x0 = xm;   stack[sp].y0 = ym;
+            stack[sp].x1 = x123; stack[sp].y1 = y123;
+            stack[sp].x2 = x23;  stack[sp].y2 = y23;
+            stack[sp].x3 = c.x3; stack[sp].y3 = c.y3;
+            stack[sp].depth = (uint8_t)(c.depth + 1u);
+            sp++;
+            stack[sp].x0 = c.x0; stack[sp].y0 = c.y0;
+            stack[sp].x1 = x01;  stack[sp].y1 = y01;
+            stack[sp].x2 = x012; stack[sp].y2 = y012;
+            stack[sp].x3 = xm;   stack[sp].y3 = ym;
+            stack[sp].depth = (uint8_t)(c.depth + 1u);
+            sp++;
+        }
+    }
+}
+
+static void vdi_raster_bez(gem_vdi_wk_t *wk, int is_fill, const int32_t *xy,
+                           const uint8_t *bezarr, uint16_t count,
+                           int16_t extent[4], int16_t *totpts, int16_t *totmoves) {
+    gem_vdi_ctx_t *ctx = wk->ctx;
+    uint16_t i = 0u;
+    uint16_t out_n = 0u;
+    int16_t moves = 0;
+    int32_t min_x = 32767, min_y = 32767, max_x = -32768, max_y = -32768;
+    if (!ctx || !xy || count < 2u) return;
+
+    while (i < count) {
+        uint8_t flag = bezarr ? bezarr[i] : 0u;
+        if (out_n == 0u || (flag & 0x02u)) {
+            if (out_n >= 2u) {
+                if (is_fill) vdi_raster_fillarea(wk, ctx->bez_pts, out_n);
+                else         vdi_raster_polyline(wk, ctx->bez_pts, out_n, 1);
+            }
+            out_n = 0u;
+            moves++;
+            if (out_n < GEM_VDI_MAX_BEZ_OUT) {
+                ctx->bez_pts[0] = xy[i * 2u];
+                ctx->bez_pts[1] = xy[i * 2u + 1u];
+                out_n = 1u;
+            }
+        }
+        if ((flag & 0x01u) && (uint32_t)i + 3u < (uint32_t)count) {
+            vdi_flatten_cubic(ctx,
+                              xy[i * 2u], xy[i * 2u + 1u],
+                              xy[(i + 1u) * 2u], xy[(i + 1u) * 2u + 1u],
+                              xy[(i + 2u) * 2u], xy[(i + 2u) * 2u + 1u],
+                              xy[(i + 3u) * 2u], xy[(i + 3u) * 2u + 1u],
+                              wk->bez_qual, &out_n);
+            i = (uint16_t)(i + 3u);
+        } else {
+            if (i + 1u < count && out_n < GEM_VDI_MAX_BEZ_OUT) {
+                uint8_t next_flag = bezarr ? bezarr[i + 1u] : 0u;
+                if (!(next_flag & 0x02u)) {
+                    ctx->bez_pts[out_n * 2u]     = xy[(i + 1u) * 2u];
+                    ctx->bez_pts[out_n * 2u + 1u] = xy[(i + 1u) * 2u + 1u];
+                    out_n++;
+                }
+            }
+            i++;
+        }
+    }
+    if (out_n >= 2u) {
+        uint16_t k;
+        for (k = 0u; k < out_n; ++k) {
+            int32_t px = ctx->bez_pts[k * 2u];
+            int32_t py = ctx->bez_pts[k * 2u + 1u];
+            if (px < min_x) min_x = px;
+            if (px > max_x) max_x = px;
+            if (py < min_y) min_y = py;
+            if (py > max_y) max_y = py;
+        }
+        if (is_fill) vdi_raster_fillarea(wk, ctx->bez_pts, out_n);
+        else         vdi_raster_polyline(wk, ctx->bez_pts, out_n, 1);
+    }
+    if (extent) {
+        extent[0] = vdi_clamp_i16(min_x);
+        extent[1] = vdi_clamp_i16(min_y);
+        extent[2] = vdi_clamp_i16(max_x);
+        extent[3] = vdi_clamp_i16(max_y);
+    }
+    if (totpts) *totpts = (int16_t)out_n;
+    if (totmoves) *totmoves = moves;
+}
+
+/* =========================================================================
+ * GDOS Bitmap Font Selection, Metrics & Deterministic Bit-Op Text Engine
+ * ========================================================================= */
+
+static const gem_vdi_font_t *vdi_active_font(const gem_vdi_wk_t *wk) {
+    const gem_vdi_ctx_t *ctx = wk->ctx;
+    const gem_vdi_font_t *best = NULL;
+    int32_t best_diff = 0x7FFFFFFF;
+    uint16_t i;
+    if (!ctx || ctx->font_count == 0u) return NULL;
+    for (i = 0u; i < ctx->font_count; ++i) {
+        const gem_vdi_font_t *f = &ctx->fonts[i];
+        if (!f->loaded) continue;
+        if ((int16_t)f->font_id == wk->text_font) {
+            int32_t diff = vdi_abs32((int32_t)f->top - (int32_t)wk->text_height);
+            if (diff < best_diff) {
+                best_diff = diff;
+                best = f;
+            }
+        }
+    }
+    if (!best) {
+        /* Fallback to system font closest in height */
+        for (i = 0u; i < ctx->font_count; ++i) {
+            const gem_vdi_font_t *f = &ctx->fonts[i];
+            if (!f->loaded) continue;
+            {
+                int32_t diff = vdi_abs32((int32_t)f->top - (int32_t)wk->text_height);
+                if (diff < best_diff) {
+                    best_diff = diff;
+                    best = f;
+                }
+            }
+        }
+    }
+    return best ? best : &ctx->fonts[0];
+}
+
+static uint16_t vdi_font_glyph_span(const gem_vdi_font_t *f, uint8_t ch,
+                                    uint16_t *out_bit_x0, uint16_t *out_w) {
+    uint16_t code = (uint16_t)ch;
+    if (code < f->first_ade || code > f->last_ade) {
+        code = (f->first_ade <= 63u && 63u <= f->last_ade) ? 63u : f->first_ade; /* '?' fallback */
+    }
+    if (f->is_builtin) {
+        uint16_t idx = (uint16_t)(code - 32u);
+        uint16_t w = (f->builtin_kind == 0u) ? 6u : 8u;
+        if (out_bit_x0) *out_bit_x0 = idx;
+        if (out_w) *out_w = w;
+        return w;
+    }
+    if (f->raw_buf && f->char_off_pos + (uint32_t)((code - f->first_ade + 2u) * 2u) <= f->raw_len) {
+        uint32_t pos = f->char_off_pos + (uint32_t)(code - f->first_ade) * 2u;
+        uint16_t x0 = f->is_big_endian ? vdi_get_be16(f->raw_buf + pos)
+                                       : vdi_get_le16(f->raw_buf + pos);
+        uint16_t x1 = f->is_big_endian ? vdi_get_be16(f->raw_buf + pos + 2u)
+                                       : vdi_get_le16(f->raw_buf + pos + 2u);
+        uint16_t w = (x1 >= x0) ? (uint16_t)(x1 - x0) : 0u;
+        if (out_bit_x0) *out_bit_x0 = x0;
+        if (out_w) *out_w = w;
+        return w;
+    }
+    if (out_bit_x0) *out_bit_x0 = 0u;
+    if (out_w) *out_w = f->max_cell_w;
+    return f->max_cell_w;
+}
+
+static int vdi_font_glyph_pixel(const gem_vdi_font_t *f, uint16_t bit_x0,
+                                uint16_t gx, uint16_t gy) {
+    if (gy >= f->form_height) return 0;
+    if (f->is_builtin) {
+        uint8_t row = 0u;
+        if (bit_x0 >= 95u || gx >= 8u) return 0;
+        if (f->builtin_kind == 0u)      row = k_gem_vdi_font_6x6[bit_x0][gy];
+        else if (f->builtin_kind == 1u) row = k_gem_vdi_font_8x8[bit_x0][gy];
+        else                            row = k_gem_vdi_font_8x16[bit_x0][gy];
+        return (int)((row >> (7u - gx)) & 1u);
+    }
+    if (f->raw_buf) {
+        uint32_t bx = (uint32_t)bit_x0 + (uint32_t)gx;
+        uint32_t off = f->bitmap_pos + (uint32_t)gy * (uint32_t)f->form_width + (bx >> 3);
+        if (off < f->raw_len) {
+            return (int)((f->raw_buf[off] >> (7u - (bx & 7u))) & 1u);
+        }
+    }
+    return 0;
+}
+
+static void vdi_measure_text(const gem_vdi_wk_t *wk, const uint8_t *text, uint16_t len,
+                             int32_t *out_w, int32_t *out_h) {
+    const gem_vdi_font_t *f = vdi_active_font(wk);
+    int32_t total_w = 0;
+    int32_t extra = 0;
+    uint16_t i;
+    if (!f) {
+        if (out_w) *out_w = 0;
+        if (out_h) *out_h = 0;
+        return;
+    }
+    if (wk->text_effects & VDI_TF_THICKENED) extra += (int32_t)(f->thicken ? f->thicken : 1u);
+    if (wk->text_effects & VDI_TF_OUTLINED)  extra += 2;
+    for (i = 0u; i < len; ++i) {
+        uint16_t gw = vdi_font_glyph_span(f, text[i], NULL, NULL);
+        total_w += (int32_t)gw + extra;
+    }
+    if (wk->text_effects & VDI_TF_SKEWED) {
+        total_w += (int32_t)(f->form_height / 4u);
+    }
+    if (out_w) *out_w = total_w;
+    if (out_h) *out_h = (int32_t)f->form_height + ((wk->text_effects & VDI_TF_OUTLINED) ? 2 : 0);
+}
+
+static int32_t vdi_text_valign_offset(const gem_vdi_font_t *f, int16_t valign) {
+    /* Distance from top of glyph cell (row 0) to the anchor line */
+    switch (valign) {
+        case VDI_TA_TOP:     return 0;
+        case VDI_TA_ASCENT:  return (f->top > f->ascent) ? (int32_t)(f->top - f->ascent) : 0;
+        case VDI_TA_HALF:    return (f->top > f->half)   ? (int32_t)(f->top - f->half)   : 0;
+        case VDI_TA_BASE:    return (int32_t)f->top;
+        case VDI_TA_DESCENT: return (int32_t)(f->top + f->descent);
+        case VDI_TA_BOTTOM:  return (int32_t)(f->top + f->bottom);
+        default:             return (int32_t)f->top;
+    }
+}
+
+static void vdi_raster_gtext_ex(gem_vdi_wk_t *wk, int32_t x, int32_t y,
+                                const uint8_t *text, uint16_t len,
+                                int32_t extra_char_px, int32_t extra_word_px,
+                                int32_t word_rem_px) {
+    const gem_vdi_font_t *f = vdi_active_font(wk);
+    uint16_t col = vdi_clamp_color(wk, wk->text_color);
+    int32_t total_w = 0, total_h = 0;
+    int32_t start_x = 0, start_y;
+    int32_t pen_x = 0;
+    int32_t rot = vdi_norm_angle(wk->text_rotation);
+    int32_t thicken = (wk->text_effects & VDI_TF_THICKENED) ? (int32_t)(f && f->thicken ? f->thicken : 1u) : 0;
+    int is_light = (wk->text_effects & VDI_TF_LIGHT) != 0u;
+    int is_skew  = (wk->text_effects & VDI_TF_SKEWED) != 0u;
+    int is_ul    = (wk->text_effects & VDI_TF_UNDERLINED) != 0u;
+    int is_outl  = (wk->text_effects & VDI_TF_OUTLINED) != 0u;
+    uint16_t i;
+    if (!f || !text || len == 0u) return;
+
+    vdi_measure_text(wk, text, len, &total_w, &total_h);
+    if (wk->text_halign == VDI_TA_CENTER)      start_x = -(total_w / 2);
+    else if (wk->text_halign == VDI_TA_RIGHT)  start_x = -total_w;
+    else                                       start_x = 0;
+    start_y = -vdi_text_valign_offset(f, wk->text_valign);
+
+    for (i = 0u; i < len; ++i) {
+        uint16_t bit_x0 = 0u, gw = 0u;
+        uint16_t gx, gy;
+        vdi_font_glyph_span(f, text[i], &bit_x0, &gw);
+
+        for (gy = 0u; gy < f->form_height; ++gy) {
+            int32_t skew_dx = is_skew ? (int32_t)((f->form_height - 1u - gy) / 4u) : 0;
+            for (gx = 0u; gx < gw + (uint16_t)thicken; ++gx) {
+                int on = 0;
+                if (gx < gw && vdi_font_glyph_pixel(f, bit_x0, gx, gy)) on = 1;
+                if (!on && thicken > 0 && gx >= (uint16_t)thicken && (gx - (uint16_t)thicken) < gw) {
+                    if (vdi_font_glyph_pixel(f, bit_x0, (uint16_t)(gx - (uint16_t)thicken), gy)) on = 1;
+                }
+                if (is_outl) {
+                    /* 4-neighbor dilated outline minus interior */
+                    int n_on = 0;
+                    if (!on) {
+                        if (gx > 0u && gx - 1u < gw && vdi_font_glyph_pixel(f, bit_x0, (uint16_t)(gx - 1u), gy)) n_on = 1;
+                        if (gx + 1u < gw && vdi_font_glyph_pixel(f, bit_x0, (uint16_t)(gx + 1u), gy)) n_on = 1;
+                        if (gy > 0u && gx < gw && vdi_font_glyph_pixel(f, bit_x0, gx, (uint16_t)(gy - 1u))) n_on = 1;
+                        if (gy + 1u < f->form_height && gx < gw && vdi_font_glyph_pixel(f, bit_x0, gx, (uint16_t)(gy + 1u))) n_on = 1;
+                    }
+                    on = n_on;
+                }
+                if (on) {
+                    int32_t lx = start_x + pen_x + (int32_t)gx + skew_dx;
+                    int32_t ly = start_y + (int32_t)gy;
+                    int32_t dx_px, dy_px;
+                    if (rot >= 450 && rot < 1350) {        /* 90 deg CCW */
+                        dx_px = x + ly;
+                        dy_px = y - lx;
+                    } else if (rot >= 1350 && rot < 2250) { /* 180 deg */
+                        dx_px = x - lx;
+                        dy_px = y - ly;
+                    } else if (rot >= 2250 && rot < 3150) { /* 270 deg */
+                        dx_px = x - ly;
+                        dy_px = y + lx;
+                    } else {
+                        dx_px = x + lx;
+                        dy_px = y + ly;
+                    }
+                    if (!is_light || (((uint32_t)(dx_px + dy_px) & 1u) == 0u)) {
+                        vdi_pixel_emit(wk, dx_px, dy_px, col);
+                    }
+                }
+            }
+        }
+        pen_x += (int32_t)gw + thicken + (is_outl ? 2 : 0) + extra_char_px;
+        if (text[i] == (uint8_t)' ') {
+            pen_x += extra_word_px;
+            if (word_rem_px > 0) {
+                pen_x += 1;
+                word_rem_px--;
+            }
+        }
+    }
+
+    if (is_ul && pen_x > 0) {
+        int32_t ul_y = start_y + (int32_t)f->top + 1;
+        if (rot < 450 || rot >= 3150) {
+            vdi_hline_emit(wk, y + ul_y, x + start_x, x + start_x + pen_x - 1, col, 0xFFFFu);
+        } else {
+            vdi_raster_line_seg(wk, x, y, x, y - pen_x, col, 0xFFFFu, 1);
+        }
+    }
+}
+
+static void vdi_raster_gtext(gem_vdi_wk_t *wk, int32_t x, int32_t y,
+                             const uint8_t *text, uint16_t len) {
+    vdi_raster_gtext_ex(wk, x, y, text, len, 0, 0, 0);
+}
+
+static void vdi_raster_justified(gem_vdi_wk_t *wk, int32_t x, int32_t y,
+                                 const uint8_t *text, uint16_t len,
+                                 int32_t target_len, int16_t word_space, int16_t char_space) {
+    int32_t cur_w = 0, cur_h = 0;
+    int32_t diff, extra_c = 0, extra_w = 0, rem_w = 0;
+    uint16_t spaces = 0u, i;
+    vdi_measure_text(wk, text, len, &cur_w, &cur_h);
+    diff = target_len - cur_w;
+    if (diff > 0 && len > 1u) {
+        for (i = 0u; i < len; ++i) {
+            if (text[i] == (uint8_t)' ') spaces++;
+        }
+        if (word_space && spaces > 0u) {
+            extra_w = diff / (int32_t)spaces;
+            rem_w = diff % (int32_t)spaces;
+        } else if (char_space) {
+            extra_c = diff / (int32_t)(len - 1u);
+        }
+    }
+    vdi_raster_gtext_ex(wk, x, y, text, len, extra_c, extra_w, rem_w);
+}
+
+/* =========================================================================
+ * Built-In Driver 3: Binary 0xFFFF v400 .GEM Metafile Driver (Device 31..39)
+ * ========================================================================= */
+
+static void meta_write_record(gem_vdi_wk_t *wk, int16_t op, int16_t sub_id,
+                              const int32_t *pts, uint16_t n_pts,
+                              const int16_t *intin, uint16_t n_intin) {
+    uint16_t i;
+    vdi_stream_put_le16(wk, op);
+    vdi_stream_put_le16(wk, (int16_t)n_pts);
+    vdi_stream_put_le16(wk, (int16_t)n_intin);
+    vdi_stream_put_le16(wk, sub_id);
+    for (i = 0u; i < n_pts; ++i) {
+        vdi_stream_put_le16(wk, vdi_clamp_i16(pts[i * 2u]));
+        vdi_stream_put_le16(wk, vdi_clamp_i16(pts[i * 2u + 1u]));
+    }
+    for (i = 0u; i < n_intin; ++i) {
+        vdi_stream_put_le16(wk, intin[i]);
+    }
+}
+
+static void meta_ensure_header(gem_vdi_wk_t *wk) {
+    int16_t hdr[14];
+    int i;
+    if (wk->meta_header_written) return;
+    wk->meta_header_written = 1u;
+    hdr[0]  = (int16_t)0xFFFF; /* Magic 0xFFFF */
+    hdr[1]  = 14;              /* Header length in words */
+    hdr[2]  = 400;             /* GEM VDI v400 */
+    hdr[3]  = 2;               /* RC coordinates (2 = Raster, 0 = NDC) */
+    hdr[4]  = 0;               /* xmin */
+    hdr[5]  = 0;               /* ymin */
+    hdr[6]  = (int16_t)(wk->width > 0u ? wk->width - 1u : 639u);
+    hdr[7]  = (int16_t)(wk->height > 0u ? wk->height - 1u : 479u);
+    hdr[8]  = wk->meta_page_w_mm10 > 0 ? wk->meta_page_w_mm10 : 2100;
+    hdr[9]  = wk->meta_page_h_mm10 > 0 ? wk->meta_page_h_mm10 : 1480;
+    hdr[10] = 0;               /* llx */
+    hdr[11] = (int16_t)(wk->height > 0u ? wk->height - 1u : 479u);
+    hdr[12] = (int16_t)(wk->width > 0u ? wk->width - 1u : 639u);
+    hdr[13] = 0;               /* ury */
+    for (i = 0; i < 14; ++i) {
+        vdi_stream_put_le16(wk, hdr[i]);
+    }
+}
+
+static void meta_sync_wr_mode(gem_vdi_wk_t *wk) {
+    if (wk->meta_last_wr_mode != wk->wr_mode) {
+        int16_t v = wk->wr_mode;
+        meta_write_record(wk, VDI_OP_VSWR_MODE, 0, NULL, 0u, &v, 1u);
+        wk->meta_last_wr_mode = wk->wr_mode;
+    } else {
+        wk->meta_dedup_skips++;
+    }
+}
+
+static void meta_sync_line_attrs(gem_vdi_wk_t *wk) {
+    meta_ensure_header(wk);
+    meta_sync_wr_mode(wk);
+    if (wk->meta_last_ltype != wk->line_type) {
+        int16_t v = wk->line_type;
+        meta_write_record(wk, VDI_OP_VSL_TYPE, 0, NULL, 0u, &v, 1u);
+        wk->meta_last_ltype = wk->line_type;
+    } else { wk->meta_dedup_skips++; }
+    if (wk->meta_last_lwidth != wk->line_width) {
+        int32_t pt[2] = { wk->line_width, 0 };
+        meta_write_record(wk, VDI_OP_VSL_WIDTH, 0, pt, 1u, NULL, 0u);
+        wk->meta_last_lwidth = wk->line_width;
+    } else { wk->meta_dedup_skips++; }
+    if (wk->meta_last_lcolor != wk->line_color) {
+        int16_t v = wk->line_color;
+        meta_write_record(wk, VDI_OP_VSL_COLOR, 0, NULL, 0u, &v, 1u);
+        wk->meta_last_lcolor = wk->line_color;
+    } else { wk->meta_dedup_skips++; }
+    if (wk->meta_last_lbeg != wk->line_beg_end || wk->meta_last_lend != wk->line_end_end) {
+        int16_t vals[2] = { wk->line_beg_end, wk->line_end_end };
+        meta_write_record(wk, VDI_OP_VSL_ENDS, 0, NULL, 0u, vals, 2u);
+        wk->meta_last_lbeg = wk->line_beg_end;
+        wk->meta_last_lend = wk->line_end_end;
+    } else { wk->meta_dedup_skips++; }
+}
+
+static void meta_sync_fill_attrs(gem_vdi_wk_t *wk) {
+    meta_ensure_header(wk);
+    meta_sync_wr_mode(wk);
+    if (wk->meta_last_finterior != wk->fill_interior) {
+        int16_t v = wk->fill_interior;
+        meta_write_record(wk, VDI_OP_VSF_INTERIOR, 0, NULL, 0u, &v, 1u);
+        wk->meta_last_finterior = wk->fill_interior;
+    } else { wk->meta_dedup_skips++; }
+    if (wk->meta_last_fstyle != wk->fill_style) {
+        int16_t v = wk->fill_style;
+        meta_write_record(wk, VDI_OP_VSF_STYLE, 0, NULL, 0u, &v, 1u);
+        wk->meta_last_fstyle = wk->fill_style;
+    } else { wk->meta_dedup_skips++; }
+    if (wk->meta_last_fcolor != wk->fill_color) {
+        int16_t v = wk->fill_color;
+        meta_write_record(wk, VDI_OP_VSF_COLOR, 0, NULL, 0u, &v, 1u);
+        wk->meta_last_fcolor = wk->fill_color;
+    } else { wk->meta_dedup_skips++; }
+    if (wk->meta_last_fperim != wk->fill_perimeter) {
+        int16_t v = wk->fill_perimeter;
+        meta_write_record(wk, VDI_OP_VSF_PERIMETER, 0, NULL, 0u, &v, 1u);
+        wk->meta_last_fperim = wk->fill_perimeter;
+    } else { wk->meta_dedup_skips++; }
+}
+
+static void meta_sync_text_attrs(gem_vdi_wk_t *wk) {
+    meta_ensure_header(wk);
+    meta_sync_wr_mode(wk);
+    if (wk->meta_last_tfont != wk->text_font) {
+        int16_t v = wk->text_font;
+        meta_write_record(wk, VDI_OP_VST_FONT, 0, NULL, 0u, &v, 1u);
+        wk->meta_last_tfont = wk->text_font;
+    } else { wk->meta_dedup_skips++; }
+    if (wk->meta_last_tcolor != wk->text_color) {
+        int16_t v = wk->text_color;
+        meta_write_record(wk, VDI_OP_VST_COLOR, 0, NULL, 0u, &v, 1u);
+        wk->meta_last_tcolor = wk->text_color;
+    } else { wk->meta_dedup_skips++; }
+    if (wk->meta_last_theight != wk->text_height) {
+        int32_t pt[2] = { 0, wk->text_height };
+        meta_write_record(wk, VDI_OP_VST_HEIGHT, 0, pt, 1u, NULL, 0u);
+        wk->meta_last_theight = wk->text_height;
+    } else { wk->meta_dedup_skips++; }
+    if (wk->meta_last_trot != wk->text_rotation) {
+        int16_t v = wk->text_rotation;
+        meta_write_record(wk, VDI_OP_VST_ROTATION, 0, NULL, 0u, &v, 1u);
+        wk->meta_last_trot = wk->text_rotation;
+    } else { wk->meta_dedup_skips++; }
+    if (wk->meta_last_thalign != wk->text_halign || wk->meta_last_tvalign != wk->text_valign) {
+        int16_t vals[2] = { wk->text_halign, wk->text_valign };
+        meta_write_record(wk, VDI_OP_VST_ALIGNMENT, 0, NULL, 0u, vals, 2u);
+        wk->meta_last_thalign = wk->text_halign;
+        wk->meta_last_tvalign = wk->text_valign;
+    } else { wk->meta_dedup_skips++; }
+    if (wk->meta_last_teffects != (int16_t)wk->text_effects) {
+        int16_t v = (int16_t)wk->text_effects;
+        meta_write_record(wk, VDI_OP_VST_EFFECTS, 0, NULL, 0u, &v, 1u);
+        wk->meta_last_teffects = (int16_t)wk->text_effects;
+    } else { wk->meta_dedup_skips++; }
+}
+
+static void meta_drv_close(gem_vdi_wk_t *wk) {
+    meta_ensure_header(wk);
+    /* Canonical 0xFFFF EOF sentinel record */
+    vdi_stream_put_le16(wk, (int16_t)0xFFFF);
+}
+
+static void meta_drv_clear(gem_vdi_wk_t *wk) {
+    meta_ensure_header(wk);
+    meta_write_record(wk, VDI_OP_CLRWK, 0, NULL, 0u, NULL, 0u);
+}
+
+static void meta_drv_pline(gem_vdi_wk_t *wk, const int32_t *xy, uint16_t count) {
+    meta_sync_line_attrs(wk);
+    meta_write_record(wk, VDI_OP_PLINE, 0, xy, count, NULL, 0u);
+}
+
+static void meta_drv_pmarker(gem_vdi_wk_t *wk, const int32_t *xy, uint16_t count) {
+    int16_t mt = wk->marker_type, mc = wk->marker_color;
+    int32_t mh[2] = { 0, wk->marker_height };
+    meta_ensure_header(wk);
+    meta_write_record(wk, VDI_OP_VSM_TYPE, 0, NULL, 0u, &mt, 1u);
+    meta_write_record(wk, VDI_OP_VSM_HEIGHT, 0, mh, 1u, NULL, 0u);
+    meta_write_record(wk, VDI_OP_VSM_COLOR, 0, NULL, 0u, &mc, 1u);
+    meta_write_record(wk, VDI_OP_PMARKER, 0, xy, count, NULL, 0u);
+}
+
+static void meta_drv_fillarea(gem_vdi_wk_t *wk, const int32_t *xy, uint16_t count) {
+    meta_sync_fill_attrs(wk);
+    meta_write_record(wk, VDI_OP_FILLAREA, 0, xy, count, NULL, 0u);
+}
+
+static void meta_drv_gdp(gem_vdi_wk_t *wk, int16_t sub_id, const int32_t *xy, uint16_t n_pts,
+                         const int16_t *intin, uint16_t n_intin) {
+    if (sub_id == VDI_GDP_ARC || sub_id == VDI_GDP_ELLARC || sub_id == VDI_GDP_RBOX) {
+        meta_sync_line_attrs(wk);
+    } else if (sub_id == VDI_GDP_JUSTIFIED) {
+        meta_sync_text_attrs(wk);
+    } else {
+        meta_sync_fill_attrs(wk);
+    }
+    meta_write_record(wk, VDI_OP_GDP, sub_id, xy, n_pts, intin, n_intin);
+}
+
+static void meta_drv_gtext(gem_vdi_wk_t *wk, int32_t x, int32_t y, const uint8_t *text, uint16_t len) {
+    int32_t pt[2] = { x, y };
+    int16_t words[256];
+    uint16_t n = len > 256u ? 256u : len;
+    uint16_t i;
+    meta_sync_text_attrs(wk);
+    for (i = 0u; i < n; ++i) words[i] = (int16_t)text[i];
+    meta_write_record(wk, VDI_OP_GTEXT, 0, pt, 1u, words, n);
+}
+
+static void meta_drv_bez(gem_vdi_wk_t *wk, int is_fill, const int32_t *xy,
+                         const uint8_t *bezarr, uint16_t count) {
+    int16_t barr[GEM_VDI_MAX_POLY_VERTS];
+    uint16_t n = count > GEM_VDI_MAX_POLY_VERTS ? GEM_VDI_MAX_POLY_VERTS : count;
+    uint16_t i;
+    if (n < 2u) return;
+    if (is_fill) meta_sync_fill_attrs(wk);
+    else         meta_sync_line_attrs(wk);
+    for (i = 0u; i < n; ++i) barr[i] = bezarr ? (int16_t)bezarr[i] : 0;
+    meta_write_record(wk, is_fill ? VDI_OP_FILLAREA : VDI_OP_PLINE, 13, xy, n, barr, n);
+}
+
+static void meta_drv_set_clip(gem_vdi_wk_t *wk) {
+    int32_t pts[4] = { wk->clip_user.x0, wk->clip_user.y0, wk->clip_user.x1, wk->clip_user.y1 };
+    int16_t fl = (int16_t)wk->clip_on;
+    meta_ensure_header(wk);
+    meta_write_record(wk, VDI_OP_VS_CLIP, 0, pts, 2u, &fl, 1u);
+}
+
+static void meta_drv_set_color(gem_vdi_wk_t *wk, uint16_t idx, uint16_t r, uint16_t g, uint16_t b) {
+    int16_t vals[4] = { (int16_t)idx, (int16_t)r, (int16_t)g, (int16_t)b };
+    meta_ensure_header(wk);
+    meta_write_record(wk, VDI_OP_VS_COLOR, 0, NULL, 0u, vals, 4u);
+}
+
+static const gem_vdi_driver_ops_t k_drv_metafile_gem = {
+    "GEM_METAFILE_V400",
+    31, 39, 4,
+    NULL, meta_drv_close, meta_drv_clear, NULL,
+    meta_drv_pline, meta_drv_pmarker, meta_drv_fillarea, meta_drv_gdp,
+    meta_drv_gtext, meta_drv_bez, meta_drv_set_clip, meta_drv_set_color,
+    NULL, NULL, NULL
+};
+
+/* =========================================================================
+ * Built-In Driver 4: Lossless SVG 1.1 Vector Stream Driver (Device 41..49)
+ * ========================================================================= */
+
+static void svg_ensure_header(gem_vdi_wk_t *wk) {
+    if (wk->svg_header_written) return;
+    wk->svg_header_written = 1u;
+    vdi_stream_puts(wk, "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"");
+    vdi_stream_put_i32(wk, (int32_t)wk->width);
+    vdi_stream_puts(wk, "\" height=\"");
+    vdi_stream_put_i32(wk, (int32_t)wk->height);
+    vdi_stream_puts(wk, "\" viewBox=\"0 0 ");
+    vdi_stream_put_i32(wk, (int32_t)wk->width);
+    vdi_stream_puts(wk, " ");
+    vdi_stream_put_i32(wk, (int32_t)wk->height);
+    vdi_stream_puts(wk, "\">\n");
+}
+
+static void svg_emit_clip_attr(gem_vdi_wk_t *wk) {
+    if (wk->clip_on && wk->svg_clip_id > 0u) {
+        vdi_stream_puts(wk, " clip-path=\"url(#vdi-clip-");
+        vdi_stream_put_i32(wk, (int32_t)wk->svg_clip_id);
+        vdi_stream_puts(wk, ")\"");
+    }
+}
+
+static uint32_t svg_emit_pattern_def(gem_vdi_wk_t *wk, uint16_t col_idx) {
+    uint32_t pid = ++wk->svg_pat_id;
+    uint32_t col = wk->palette_argb[col_idx & 0xFFu];
+    int32_t row, bit;
+    vdi_stream_puts(wk, "<defs><pattern id=\"vdi-pat-");
+    vdi_stream_put_i32(wk, (int32_t)pid);
+    vdi_stream_puts(wk, "\" width=\"16\" height=\"16\" patternUnits=\"userSpaceOnUse\">");
+    for (row = 0; row < 16; ++row) {
+        uint16_t bits = vdi_pattern_row(wk, row);
+        if (bits == 0u) continue;
+        for (bit = 0; bit < 16; ++bit) {
+            if ((bits >> (15 - bit)) & 1u) {
+                vdi_stream_puts(wk, "<rect x=\"");
+                vdi_stream_put_i32(wk, bit);
+                vdi_stream_puts(wk, "\" y=\"");
+                vdi_stream_put_i32(wk, row);
+                vdi_stream_puts(wk, "\" width=\"1\" height=\"1\" fill=\"");
+                vdi_stream_put_hex_rgb(wk, col);
+                vdi_stream_puts(wk, "\"/>");
+            }
+        }
+    }
+    vdi_stream_puts(wk, "</pattern></defs>\n");
+    return pid;
+}
+
+static void svg_emit_fill_stroke_attrs(gem_vdi_wk_t *wk, uint16_t col_idx, uint32_t pat_id) {
+    uint32_t col = wk->palette_argb[col_idx & 0xFFu];
+    if (wk->fill_interior == VDI_FIS_HOLLOW) {
+        vdi_stream_puts(wk, " fill=\"none\" stroke=\"");
+        vdi_stream_put_hex_rgb(wk, col);
+        vdi_stream_puts(wk, "\" stroke-width=\"1\"");
+    } else {
+        if (pat_id > 0u) {
+            vdi_stream_puts(wk, " fill=\"url(#vdi-pat-");
+            vdi_stream_put_i32(wk, (int32_t)pat_id);
+            vdi_stream_puts(wk, ")\"");
+        } else {
+            vdi_stream_puts(wk, " fill=\"");
+            vdi_stream_put_hex_rgb(wk, col);
+            vdi_stream_puts(wk, "\"");
+        }
+        if (wk->fill_perimeter) {
+            vdi_stream_puts(wk, " stroke=\"");
+            vdi_stream_put_hex_rgb(wk, col);
+            vdi_stream_puts(wk, "\" stroke-width=\"1\"");
+        } else {
+            vdi_stream_puts(wk, " stroke=\"none\"");
+        }
+    }
+}
+
+static void svg_drv_close(gem_vdi_wk_t *wk) {
+    svg_ensure_header(wk);
+    vdi_stream_puts(wk, "</svg>\n");
+}
+
+static void svg_drv_clear(gem_vdi_wk_t *wk) {
+    svg_ensure_header(wk);
+    vdi_stream_puts(wk, "<rect x=\"0\" y=\"0\" width=\"");
+    vdi_stream_put_i32(wk, (int32_t)wk->width);
+    vdi_stream_puts(wk, "\" height=\"");
+    vdi_stream_put_i32(wk, (int32_t)wk->height);
+    vdi_stream_puts(wk, "\" fill=\"");
+    vdi_stream_put_hex_rgb(wk, wk->palette_argb[0]);
+    vdi_stream_puts(wk, "\"/>\n");
+}
+
+static void svg_drv_set_clip(gem_vdi_wk_t *wk) {
+    svg_ensure_header(wk);
+    if (!wk->clip_on) return;
+    wk->svg_clip_id++;
+    vdi_stream_puts(wk, "<defs><clipPath id=\"vdi-clip-");
+    vdi_stream_put_i32(wk, (int32_t)wk->svg_clip_id);
+    vdi_stream_puts(wk, "\"><rect x=\"");
+    vdi_stream_put_i32(wk, wk->clip_eff.x0);
+    vdi_stream_puts(wk, "\" y=\"");
+    vdi_stream_put_i32(wk, wk->clip_eff.y0);
+    vdi_stream_puts(wk, "\" width=\"");
+    vdi_stream_put_i32(wk, wk->clip_eff.x1 - wk->clip_eff.x0 + 1);
+    vdi_stream_puts(wk, "\" height=\"");
+    vdi_stream_put_i32(wk, wk->clip_eff.y1 - wk->clip_eff.y0 + 1);
+    vdi_stream_puts(wk, "\"/></clipPath></defs>\n");
+}
+
+static void svg_drv_pline(gem_vdi_wk_t *wk, const int32_t *xy, uint16_t count) {
+    uint16_t col = vdi_clamp_color(wk, wk->line_color);
+    uint16_t i;
+    svg_ensure_header(wk);
+    vdi_stream_puts(wk, "<polyline fill=\"none\" stroke=\"");
+    vdi_stream_put_hex_rgb(wk, wk->palette_argb[col]);
+    vdi_stream_puts(wk, "\" stroke-width=\"");
+    vdi_stream_put_i32(wk, wk->line_width > 0 ? wk->line_width : 1);
+    vdi_stream_puts(wk, "\"");
+    if (wk->line_type == 2)      vdi_stream_puts(wk, " stroke-dasharray=\"12,4\"");
+    else if (wk->line_type == 3) vdi_stream_puts(wk, " stroke-dasharray=\"2,2\"");
+    else if (wk->line_type == 4) vdi_stream_puts(wk, " stroke-dasharray=\"7,3,2,3\"");
+    else if (wk->line_type == 5) vdi_stream_puts(wk, " stroke-dasharray=\"8,8\"");
+    else if (wk->line_type == 6) vdi_stream_puts(wk, " stroke-dasharray=\"6,2,2,2,2,2\"");
+    svg_emit_clip_attr(wk);
+    vdi_stream_puts(wk, " points=\"");
+    for (i = 0u; i < count; ++i) {
+        if (i > 0u) vdi_stream_puts(wk, " ");
+        vdi_stream_put_i32(wk, xy[i * 2u]);
+        vdi_stream_puts(wk, ",");
+        vdi_stream_put_i32(wk, xy[i * 2u + 1u]);
+    }
+    vdi_stream_puts(wk, "\"/>\n");
+}
+
+static void svg_drv_pmarker(gem_vdi_wk_t *wk, const int32_t *xy, uint16_t count) {
+    uint16_t col = vdi_clamp_color(wk, wk->marker_color);
+    int32_t r = (wk->marker_height > 2) ? (wk->marker_height / 2) : 2;
+    uint16_t i;
+    svg_ensure_header(wk);
+    for (i = 0u; i < count; ++i) {
+        int32_t cx = xy[i * 2u], cy = xy[i * 2u + 1u];
+        vdi_stream_puts(wk, "<path fill=\"none\" stroke=\"");
+        vdi_stream_put_hex_rgb(wk, wk->palette_argb[col]);
+        vdi_stream_puts(wk, "\" stroke-width=\"1\"");
+        svg_emit_clip_attr(wk);
+        vdi_stream_puts(wk, " d=\"M ");
+        vdi_stream_put_i32(wk, cx - r); vdi_stream_puts(wk, " "); vdi_stream_put_i32(wk, cy);
+        vdi_stream_puts(wk, " L ");
+        vdi_stream_put_i32(wk, cx + r); vdi_stream_puts(wk, " "); vdi_stream_put_i32(wk, cy);
+        vdi_stream_puts(wk, " M ");
+        vdi_stream_put_i32(wk, cx); vdi_stream_puts(wk, " "); vdi_stream_put_i32(wk, cy - r);
+        vdi_stream_puts(wk, " L ");
+        vdi_stream_put_i32(wk, cx); vdi_stream_puts(wk, " "); vdi_stream_put_i32(wk, cy + r);
+        vdi_stream_puts(wk, "\"/>\n");
+    }
+}
+
+static void svg_drv_fillarea(gem_vdi_wk_t *wk, const int32_t *xy, uint16_t count) {
+    uint16_t col = vdi_clamp_color(wk, wk->fill_color);
+    uint32_t pid = 0u;
+    uint16_t i;
+    svg_ensure_header(wk);
+    if (wk->fill_interior == VDI_FIS_PATTERN || wk->fill_interior == VDI_FIS_HATCH ||
+        wk->fill_interior == VDI_FIS_USER) {
+        pid = svg_emit_pattern_def(wk, col);
+    }
+    vdi_stream_puts(wk, "<polygon");
+    svg_emit_fill_stroke_attrs(wk, col, pid);
+    svg_emit_clip_attr(wk);
+    vdi_stream_puts(wk, " points=\"");
+    for (i = 0u; i < count; ++i) {
+        if (i > 0u) vdi_stream_puts(wk, " ");
+        vdi_stream_put_i32(wk, xy[i * 2u]);
+        vdi_stream_puts(wk, ",");
+        vdi_stream_put_i32(wk, xy[i * 2u + 1u]);
+    }
+    vdi_stream_puts(wk, "\"/>\n");
+}
+
+static void svg_emit_arc_path(gem_vdi_wk_t *wk, int32_t cx, int32_t cy,
+                              int32_t rx, int32_t ry, int32_t sang, int32_t eang,
+                              int is_pie) {
+    int32_t a0 = vdi_norm_angle(sang);
+    int32_t a1 = vdi_norm_angle(eang);
+    int32_t sweep = a1 - a0;
+    uint16_t col = vdi_clamp_color(wk, is_pie ? wk->fill_color : wk->line_color);
+    uint32_t pid = 0u;
+    int32_t sx, sy, ex, ey;
+    if (sweep <= 0) sweep += 3600;
+    svg_ensure_header(wk);
+    if (is_pie && (wk->fill_interior == VDI_FIS_PATTERN || wk->fill_interior == VDI_FIS_HATCH ||
+                   wk->fill_interior == VDI_FIS_USER)) {
+        pid = svg_emit_pattern_def(wk, col);
+    }
+    sx = cx + vdi_scale_q15(rx, vdi_cos_q15(a0));
+    sy = cy - vdi_scale_q15(ry, vdi_sin_q15(a0));
+    ex = cx + vdi_scale_q15(rx, vdi_cos_q15(a1));
+    ey = cy - vdi_scale_q15(ry, vdi_sin_q15(a1));
+
+    vdi_stream_puts(wk, "<path");
+    if (is_pie) {
+        svg_emit_fill_stroke_attrs(wk, col, pid);
+    } else {
+        vdi_stream_puts(wk, " fill=\"none\" stroke=\"");
+        vdi_stream_put_hex_rgb(wk, wk->palette_argb[col]);
+        vdi_stream_puts(wk, "\" stroke-width=\"");
+        vdi_stream_put_i32(wk, wk->line_width > 0 ? wk->line_width : 1);
+        vdi_stream_puts(wk, "\"");
+    }
+    svg_emit_clip_attr(wk);
+    vdi_stream_puts(wk, " d=\"");
+    if (is_pie) {
+        vdi_stream_puts(wk, "M "); vdi_stream_put_i32(wk, cx);
+        vdi_stream_puts(wk, " ");  vdi_stream_put_i32(wk, cy);
+        vdi_stream_puts(wk, " L ");
+    } else {
+        vdi_stream_puts(wk, "M ");
+    }
+    vdi_stream_put_i32(wk, sx); vdi_stream_puts(wk, " "); vdi_stream_put_i32(wk, sy);
+
+    /* SVG Essentials App. F: split >=3600 full ellipses into two 180-deg arcs; CCW on Y-down => sweep=0 */
+    if (sweep >= 3600) {
+        int32_t mid_a = vdi_norm_angle(a0 + 1800);
+        int32_t mx = cx + vdi_scale_q15(rx, vdi_cos_q15(mid_a));
+        int32_t my = cy - vdi_scale_q15(ry, vdi_sin_q15(mid_a));
+        vdi_stream_puts(wk, " A "); vdi_stream_put_i32(wk, rx); vdi_stream_puts(wk, " "); vdi_stream_put_i32(wk, ry);
+        vdi_stream_puts(wk, " 0 0 0 "); vdi_stream_put_i32(wk, mx); vdi_stream_puts(wk, " "); vdi_stream_put_i32(wk, my);
+        vdi_stream_puts(wk, " A "); vdi_stream_put_i32(wk, rx); vdi_stream_puts(wk, " "); vdi_stream_put_i32(wk, ry);
+        vdi_stream_puts(wk, " 0 0 0 "); vdi_stream_put_i32(wk, sx); vdi_stream_puts(wk, " "); vdi_stream_put_i32(wk, sy);
+    } else {
+        int large_arc = (sweep > 1800) ? 1 : 0;
+        vdi_stream_puts(wk, " A "); vdi_stream_put_i32(wk, rx); vdi_stream_puts(wk, " "); vdi_stream_put_i32(wk, ry);
+        vdi_stream_puts(wk, " 0 "); vdi_stream_put_i32(wk, large_arc);
+        vdi_stream_puts(wk, " 0 "); vdi_stream_put_i32(wk, ex); vdi_stream_puts(wk, " "); vdi_stream_put_i32(wk, ey);
+    }
+    if (is_pie) vdi_stream_puts(wk, " Z");
+    vdi_stream_puts(wk, "\"/>\n");
+}
+
+static void svg_drv_gtext(gem_vdi_wk_t *wk, int32_t x, int32_t y, const uint8_t *text, uint16_t len) {
+    uint16_t col = vdi_clamp_color(wk, wk->text_color);
+    uint16_t i;
+    svg_ensure_header(wk);
+    vdi_stream_puts(wk, "<text x=\"");
+    vdi_stream_put_i32(wk, x);
+    vdi_stream_puts(wk, "\" y=\"");
+    vdi_stream_put_i32(wk, y);
+    vdi_stream_puts(wk, "\" fill=\"");
+    vdi_stream_put_hex_rgb(wk, wk->palette_argb[col]);
+    vdi_stream_puts(wk, "\" font-family=\"monospace\" font-size=\"");
+    vdi_stream_put_i32(wk, wk->text_height > 0 ? wk->text_height : 12);
+    vdi_stream_puts(wk, "\"");
+    if (wk->text_halign == VDI_TA_CENTER)      vdi_stream_puts(wk, " text-anchor=\"middle\"");
+    else if (wk->text_halign == VDI_TA_RIGHT)  vdi_stream_puts(wk, " text-anchor=\"end\"");
+    else                                       vdi_stream_puts(wk, " text-anchor=\"start\"");
+    if (wk->text_effects & VDI_TF_THICKENED)   vdi_stream_puts(wk, " font-weight=\"bold\"");
+    if (wk->text_effects & VDI_TF_SKEWED)      vdi_stream_puts(wk, " font-style=\"italic\"");
+    if (wk->text_effects & VDI_TF_UNDERLINED)  vdi_stream_puts(wk, " text-decoration=\"underline\"");
+    svg_emit_clip_attr(wk);
+    vdi_stream_puts(wk, ">");
+    for (i = 0u; i < len; ++i) {
+        uint8_t c = text[i];
+        if (c == '<') vdi_stream_puts(wk, "&lt;");
+        else if (c == '>') vdi_stream_puts(wk, "&gt;");
+        else if (c == '&') vdi_stream_puts(wk, "&amp;");
+        else if (c >= 32u && c < 127u) vdi_stream_write(wk, &c, 1u);
+    }
+    vdi_stream_puts(wk, "</text>\n");
+}
+
+static void svg_drv_gdp(gem_vdi_wk_t *wk, int16_t sub_id, const int32_t *xy, uint16_t n_pts,
+                        const int16_t *intin, uint16_t n_intin) {
+    uint16_t col = vdi_clamp_color(wk, wk->fill_color);
+    uint32_t pid = 0u;
+    svg_ensure_header(wk);
+    if (sub_id == VDI_GDP_BAR || sub_id == VDI_GDP_RFBOX || sub_id == VDI_GDP_RBOX) {
+        int32_t x0, y0, x1, y1, rx = 0;
+        if (n_pts < 2u) return;
+        x0 = xy[0] < xy[2] ? xy[0] : xy[2];
+        x1 = xy[0] < xy[2] ? xy[2] : xy[0];
+        y0 = xy[1] < xy[3] ? xy[1] : xy[3];
+        y1 = xy[1] < xy[3] ? xy[3] : xy[1];
+        if (sub_id == VDI_GDP_RBOX || sub_id == VDI_GDP_RFBOX) {
+            rx = (x1 - x0) / 6;
+            if (rx > 20) rx = 20;
+        }
+        if (sub_id != VDI_GDP_RBOX &&
+            (wk->fill_interior == VDI_FIS_PATTERN || wk->fill_interior == VDI_FIS_HATCH ||
+             wk->fill_interior == VDI_FIS_USER)) {
+            pid = svg_emit_pattern_def(wk, col);
+        }
+        vdi_stream_puts(wk, "<rect x=\""); vdi_stream_put_i32(wk, x0);
+        vdi_stream_puts(wk, "\" y=\"");    vdi_stream_put_i32(wk, y0);
+        vdi_stream_puts(wk, "\" width=\""); vdi_stream_put_i32(wk, x1 - x0);
+        vdi_stream_puts(wk, "\" height=\""); vdi_stream_put_i32(wk, y1 - y0);
+        vdi_stream_puts(wk, "\"");
+        if (rx > 0) {
+            vdi_stream_puts(wk, " rx=\""); vdi_stream_put_i32(wk, rx);
+            vdi_stream_puts(wk, "\" ry=\""); vdi_stream_put_i32(wk, rx);
+            vdi_stream_puts(wk, "\"");
+        }
+        if (sub_id == VDI_GDP_RBOX) {
+            uint16_t lc = vdi_clamp_color(wk, wk->line_color);
+            vdi_stream_puts(wk, " fill=\"none\" stroke=\"");
+            vdi_stream_put_hex_rgb(wk, wk->palette_argb[lc]);
+            vdi_stream_puts(wk, "\" stroke-width=\"");
+            vdi_stream_put_i32(wk, wk->line_width > 0 ? wk->line_width : 1);
+            vdi_stream_puts(wk, "\"");
+        } else {
+            svg_emit_fill_stroke_attrs(wk, col, pid);
+        }
+        svg_emit_clip_attr(wk);
+        vdi_stream_puts(wk, "/>\n");
+    } else if (sub_id == VDI_GDP_CIRCLE && n_pts >= 3u) {
+        if (wk->fill_interior == VDI_FIS_PATTERN || wk->fill_interior == VDI_FIS_HATCH ||
+            wk->fill_interior == VDI_FIS_USER) {
+            pid = svg_emit_pattern_def(wk, col);
+        }
+        vdi_stream_puts(wk, "<circle cx=\""); vdi_stream_put_i32(wk, xy[0]);
+        vdi_stream_puts(wk, "\" cy=\"");     vdi_stream_put_i32(wk, xy[1]);
+        vdi_stream_puts(wk, "\" r=\"");      vdi_stream_put_i32(wk, vdi_abs32(xy[4]));
+        vdi_stream_puts(wk, "\"");
+        svg_emit_fill_stroke_attrs(wk, col, pid);
+        svg_emit_clip_attr(wk);
+        vdi_stream_puts(wk, "/>\n");
+    } else if (sub_id == VDI_GDP_ELLIPSE && n_pts >= 2u) {
+        /* Split full ellipse into pure SVG <path> with two 180-deg arcs (zero <ellipse> tags) */
+        svg_emit_arc_path(wk, xy[0], xy[1], vdi_abs32(xy[2]), vdi_abs32(xy[3]), 0, 3600, 1);
+    } else if ((sub_id == VDI_GDP_ARC || sub_id == VDI_GDP_PIESLICE) && n_pts >= 4u && n_intin >= 2u) {
+        svg_emit_arc_path(wk, xy[0], xy[1], vdi_abs32(xy[6]), vdi_abs32(xy[6]),
+                          intin[0], intin[1], sub_id == VDI_GDP_PIESLICE);
+    } else if ((sub_id == VDI_GDP_ELLARC || sub_id == VDI_GDP_ELLPIE) && n_pts >= 2u && n_intin >= 2u) {
+        svg_emit_arc_path(wk, xy[0], xy[1], vdi_abs32(xy[2]), vdi_abs32(xy[3]),
+                          intin[0], intin[1], sub_id == VDI_GDP_ELLPIE);
+    } else if (sub_id == VDI_GDP_JUSTIFIED && n_pts >= 2u && n_intin >= 2u) {
+        uint8_t txt[256];
+        uint16_t k, tlen = (uint16_t)(n_intin - 2u);
+        if (tlen > 256u) tlen = 256u;
+        for (k = 0u; k < tlen; ++k) txt[k] = (uint8_t)(intin[2u + k] & 0xFF);
+        svg_drv_gtext(wk, xy[0], xy[1], txt, tlen);
+    }
+}
+
+static void svg_drv_bez(gem_vdi_wk_t *wk, int is_fill, const int32_t *xy,
+                        const uint8_t *bezarr, uint16_t count) {
+    uint16_t col = vdi_clamp_color(wk, is_fill ? wk->fill_color : wk->line_color);
+    uint32_t pid = 0u;
+    uint16_t i = 0u;
+    if (count < 2u) return;
+    svg_ensure_header(wk);
+    if (is_fill && (wk->fill_interior == VDI_FIS_PATTERN || wk->fill_interior == VDI_FIS_HATCH ||
+                    wk->fill_interior == VDI_FIS_USER)) {
+        pid = svg_emit_pattern_def(wk, col);
+    }
+    vdi_stream_puts(wk, "<path");
+    if (is_fill) {
+        svg_emit_fill_stroke_attrs(wk, col, pid);
+    } else {
+        vdi_stream_puts(wk, " fill=\"none\" stroke=\"");
+        vdi_stream_put_hex_rgb(wk, wk->palette_argb[col]);
+        vdi_stream_puts(wk, "\" stroke-width=\"");
+        vdi_stream_put_i32(wk, wk->line_width > 0 ? wk->line_width : 1);
+        vdi_stream_puts(wk, "\"");
+    }
+    svg_emit_clip_attr(wk);
+    vdi_stream_puts(wk, " d=\"");
+    while (i < count) {
+        uint8_t fl = bezarr ? bezarr[i] : 0u;
+        if (i == 0u || (fl & 0x02u)) {
+            vdi_stream_puts(wk, i == 0u ? "M " : " M ");
+            vdi_stream_put_i32(wk, xy[i * 2u]); vdi_stream_puts(wk, " ");
+            vdi_stream_put_i32(wk, xy[i * 2u + 1u]);
+        }
+        if ((fl & 0x01u) && (uint32_t)i + 3u < (uint32_t)count) {
+            vdi_stream_puts(wk, " C ");
+            vdi_stream_put_i32(wk, xy[(i + 1u) * 2u]); vdi_stream_puts(wk, " ");
+            vdi_stream_put_i32(wk, xy[(i + 1u) * 2u + 1u]); vdi_stream_puts(wk, " ");
+            vdi_stream_put_i32(wk, xy[(i + 2u) * 2u]); vdi_stream_puts(wk, " ");
+            vdi_stream_put_i32(wk, xy[(i + 2u) * 2u + 1u]); vdi_stream_puts(wk, " ");
+            vdi_stream_put_i32(wk, xy[(i + 3u) * 2u]); vdi_stream_puts(wk, " ");
+            vdi_stream_put_i32(wk, xy[(i + 3u) * 2u + 1u]);
+            i = (uint16_t)(i + 3u);
+        } else {
+            if (i + 1u < count) {
+                uint8_t nf = bezarr ? bezarr[i + 1u] : 0u;
+                if (!(nf & 0x02u)) {
+                    vdi_stream_puts(wk, " L ");
+                    vdi_stream_put_i32(wk, xy[(i + 1u) * 2u]); vdi_stream_puts(wk, " ");
+                    vdi_stream_put_i32(wk, xy[(i + 1u) * 2u + 1u]);
+                }
+            }
+            i++;
+        }
+    }
+    if (is_fill) vdi_stream_puts(wk, " Z");
+    vdi_stream_puts(wk, "\"/>\n");
+}
+
+static const gem_vdi_driver_ops_t k_drv_svg_vector = {
+    "GEM_SVG_VECTOR_1_1",
+    41, 49, 0,
+    NULL, svg_drv_close, svg_drv_clear, NULL,
+    svg_drv_pline, svg_drv_pmarker, svg_drv_fillarea, svg_drv_gdp,
+    svg_drv_gtext, svg_drv_bez, svg_drv_set_clip, NULL,
+    NULL, NULL, NULL
+};
+
+/* =========================================================================
+ * Raster Ops: vro_cpyfm (16 ops), vrt_cpyfm (4 modes), vr_trnfm
+ * ========================================================================= */
+
+static uint32_t mfdb_read_px(const gem_vdi_mfdb_t *m, int32_t x, int32_t y) {
+    if (!m || !m->fd_addr || x < 0 || y < 0 || x >= (int32_t)m->fd_w || y >= (int32_t)m->fd_h) {
+        return 0u;
+    }
+    if (m->fd_nplanes == 32u) {
+        return ((const uint32_t *)m->fd_addr)[(size_t)y * (size_t)m->fd_w + (size_t)x];
+    }
+    if (m->fd_nplanes == 8u) {
+        return (uint32_t)((const uint8_t *)m->fd_addr)[(size_t)y * (size_t)m->fd_w + (size_t)x];
+    }
+    {
+        uint32_t wd = m->fd_wdwidth ? (uint32_t)m->fd_wdwidth : (((uint32_t)m->fd_w + 15u) >> 4);
+        uint16_t word = ((const uint16_t *)m->fd_addr)[(size_t)y * (size_t)wd + (size_t)((uint32_t)x >> 4)];
+        return (uint32_t)((word >> (15u - ((uint32_t)x & 15u))) & 1u);
+    }
+}
+
+static void mfdb_write_px(gem_vdi_mfdb_t *m, int32_t x, int32_t y, uint32_t v) {
+    if (!m || !m->fd_addr || x < 0 || y < 0 || x >= (int32_t)m->fd_w || y >= (int32_t)m->fd_h) {
+        return;
+    }
+    if (m->fd_nplanes == 32u) {
+        ((uint32_t *)m->fd_addr)[(size_t)y * (size_t)m->fd_w + (size_t)x] = v;
+        return;
+    }
+    if (m->fd_nplanes == 8u) {
+        ((uint8_t *)m->fd_addr)[(size_t)y * (size_t)m->fd_w + (size_t)x] = (uint8_t)(v & 0xFFu);
+        return;
+    }
+    {
+        uint32_t wd = m->fd_wdwidth ? (uint32_t)m->fd_wdwidth : (((uint32_t)m->fd_w + 15u) >> 4);
+        uint16_t *p = (uint16_t *)m->fd_addr;
+        uint16_t bit = (uint16_t)(1u << (15u - ((uint32_t)x & 15u)));
+        size_t idx = (size_t)y * (size_t)wd + (size_t)((uint32_t)x >> 4);
+        if (v & 1u) p[idx] |= bit;
+        else        p[idx] &= (uint16_t)(~bit);
+    }
+}
+
+static uint32_t vdi_raster_logic(int32_t op, uint32_t s, uint32_t d, uint32_t mask) {
+    uint32_t r = d;
+    switch (op & 15) {
+        case VDI_ALL_WHITE:  r = 0u; break;
+        case VDI_S_AND_D:    r = s & d; break;
+        case VDI_S_AND_NOTD: r = s & (~d); break;
+        case VDI_S_ONLY:     r = s; break;
+        case VDI_NOTS_AND_D: r = (~s) & d; break;
+        case VDI_D_ONLY:     r = d; break;
+        case VDI_S_XOR_D:    r = s ^ d; break;
+        case VDI_S_OR_D:     r = s | d; break;
+        case VDI_NOT_SORD:   r = ~(s | d); break;
+        case VDI_NOT_SXORD:  r = ~(s ^ d); break;
+        case VDI_D_INVERT:   r = ~d; break;
+        case VDI_S_OR_NOTD:  r = s | (~d); break;
+        case VDI_NOT_S:      r = ~s; break;
+        case VDI_NOTS_OR_D:  r = (~s) | d; break;
+        case VDI_NOT_SANDD:  r = ~(s & d); break;
+        case VDI_ALL_BLACK:  r = mask; break;
+        default:             r = d; break;
+    }
+    return r & mask;
+}
+
+/* =========================================================================
+ * Driver Lookup & Workstation Init
+ * ========================================================================= */
+
+static const gem_vdi_driver_ops_t *vdi_find_driver(const gem_vdi_ctx_t *ctx, int16_t dev_id) {
+    uint16_t i;
+    for (i = 0u; i < ctx->custom_driver_count; ++i) {
+        const gem_vdi_driver_ops_t *d = ctx->custom_drivers[i];
+        if (d && dev_id >= d->dev_id_min && dev_id <= d->dev_id_max) {
+            return d;
+        }
+    }
+    if (dev_id >= k_drv_fb_argb32.dev_id_min && dev_id <= k_drv_fb_argb32.dev_id_max) {
+        return &k_drv_fb_argb32;
+    }
+    if (dev_id >= k_drv_printer_mono1.dev_id_min && dev_id <= k_drv_printer_mono1.dev_id_max) {
+        return &k_drv_printer_mono1;
+    }
+    if (dev_id >= k_drv_metafile_gem.dev_id_min && dev_id <= k_drv_metafile_gem.dev_id_max) {
+        return &k_drv_metafile_gem;
+    }
+    if (dev_id >= k_drv_svg_vector.dev_id_min && dev_id <= k_drv_svg_vector.dev_id_max) {
+        return &k_drv_svg_vector;
+    }
+    return &k_drv_fb_argb32;
+}
+
+static void vdi_init_wk_defaults(gem_vdi_wk_t *wk, const int16_t work_in[11]) {
+    uint16_t i;
+    wk->wr_mode       = VDI_MD_REPLACE;
+    wk->line_type     = (work_in && work_in[1] >= 1 && work_in[1] <= 7) ? work_in[1] : 1;
+    wk->line_udsty    = 0xFFFFu;
+    wk->line_width    = 1;
+    wk->line_color    = (work_in && work_in[2] >= 0) ? work_in[2] : 1;
+    wk->line_beg_end  = VDI_LE_SQUARED;
+    wk->line_end_end  = VDI_LE_SQUARED;
+    wk->marker_type   = (work_in && work_in[3] >= 1 && work_in[3] <= 6) ? work_in[3] : 3;
+    wk->marker_height = 8;
+    wk->marker_color  = (work_in && work_in[4] >= 0) ? work_in[4] : 1;
+    wk->text_font     = (work_in && work_in[5] >= 1) ? work_in[5] : 1;
+    wk->text_color    = (work_in && work_in[6] >= 0) ? work_in[6] : 1;
+    wk->text_height   = 8;
+    wk->text_point    = 8;
+    wk->text_rotation = 0;
+    wk->text_halign   = VDI_TA_LEFT;
+    wk->text_valign   = VDI_TA_BASE;
+    wk->text_effects  = 0u;
+    wk->fill_interior = (work_in && work_in[7] >= 0 && work_in[7] <= 4) ? work_in[7] : VDI_FIS_SOLID;
+    wk->fill_style    = (work_in && work_in[8] >= 1) ? work_in[8] : 1;
+    wk->fill_color    = (work_in && work_in[9] >= 0) ? work_in[9] : 1;
+    wk->fill_perimeter = 1;
+    for (i = 0u; i < 16u; ++i) wk->fill_udpat[i] = 0xAA55u;
+    wk->coord_mode    = (work_in && work_in[10] == VDI_COORD_NDC) ? VDI_COORD_NDC : VDI_COORD_RC;
+    wk->bez_enabled   = 1u;
+    wk->bez_qual      = 5u;
+    for (i = 0u; i < 4u; ++i) wk->input_modes[i] = 1;
+    wk->meta_last_wr_mode   = -1;
+    wk->meta_last_ltype     = -1;
+    wk->meta_last_lwidth    = -1;
+    wk->meta_last_lcolor    = -1;
+    wk->meta_last_lbeg      = -1;
+    wk->meta_last_lend      = -1;
+    wk->meta_last_finterior = -1;
+    wk->meta_last_fstyle    = -1;
+    wk->meta_last_fcolor    = -1;
+    wk->meta_last_fperim    = -1;
+    wk->meta_last_tfont     = -1;
+    wk->meta_last_tcolor    = -1;
+    wk->meta_last_theight   = -1;
+    wk->meta_last_trot      = -1;
+    wk->meta_last_thalign   = -1;
+    wk->meta_last_tvalign   = -1;
+    wk->meta_last_teffects  = -1;
+    wk->meta_page_w_mm10    = 2100;
+    wk->meta_page_h_mm10    = 1480;
+
+    for (i = 0u; i < GEM_VDI_MAX_COLORS; ++i) {
+        uint16_t k = (uint16_t)(i & 15u);
+        wk->rgb1000[i][0] = k_gem_vdi_default_rgb1000[k][0];
+        wk->rgb1000[i][1] = k_gem_vdi_default_rgb1000[k][1];
+        wk->rgb1000[i][2] = k_gem_vdi_default_rgb1000[k][2];
+        wk->palette_argb[i] = vdi_rgb1000_to_argb(wk->rgb1000[i][0], wk->rgb1000[i][1], wk->rgb1000[i][2]);
+    }
+}
+
+static void vdi_fill_work_out(const gem_vdi_wk_t *wk, int16_t owflag, int16_t out[57]) {
+    int i;
+    for (i = 0; i < 57; ++i) out[i] = 0;
+    if (owflag == 0) {
+        out[0]  = (int16_t)(wk->width > 0u ? wk->width - 1u : 639u);
+        out[1]  = (int16_t)(wk->height > 0u ? wk->height - 1u : 479u);
+        out[2]  = 0; /* precise scaling */
+        out[3]  = (int16_t)wk->pixel_w_um;
+        out[4]  = (int16_t)wk->pixel_h_um;
+        out[5]  = 3; /* character heights (6, 8, 16) */
+        out[6]  = 6; /* line styles */
+        out[7]  = 0; /* continuous line widths */
+        out[8]  = 6; /* marker styles */
+        out[9]  = 0; /* continuous marker sizes */
+        out[10] = (int16_t)(wk->ctx ? wk->ctx->font_count : 3u);
+        out[11] = 24; /* patterns */
+        out[12] = 12; /* hatches */
+        out[13] = (wk->nplanes == 1u) ? 2 : 256;
+        out[14] = 10; /* 10 standard GDPs */
+        for (i = 0; i < 10; ++i) out[15 + i] = (int16_t)(i + 1);
+        out[25] = 3; out[26] = 0; out[27] = 3; out[28] = 3; out[29] = 3;
+        out[30] = 0; out[31] = 3; out[32] = 0; out[33] = 3; out[34] = 2;
+        out[35] = (wk->nplanes == 1u) ? 0 : 1; /* color capability */
+        out[36] = 1; /* text rotation */
+        out[37] = 1; /* fill areas */
+        out[38] = 1; /* cell array */
+        out[39] = (wk->nplanes == 1u) ? 2 : 0; /* 0 => >32767 RGB colors */
+        out[40] = 1; out[41] = 1; out[42] = 1; out[43] = 1;
+        out[44] = wk->ops ? wk->ops->ws_type : 2;
+        /* PTSOUT (indices 45..56) */
+        out[45] = 6;  out[46] = 6;
+        out[47] = 8;  out[48] = 16;
+        out[49] = 1;  out[50] = 0;
+        out[51] = 31; out[52] = 0;
+        out[53] = 4;  out[54] = 4;
+        out[55] = 64; out[56] = 64;
+    } else {
+        /* Extended vq_extnd(owflag=1) */
+        out[0]  = 4; /* single screen buffer */
+        out[1]  = 1;
+        out[2]  = 0x001F; /* Bold, Light, Skew, Underline, Outline */
+        out[3]  = 1; /* raster scaling */
+        out[4]  = (int16_t)wk->nplanes;
+        out[5]  = 1; /* palette table active */
+        out[6]  = 5000; /* 16x16 raster ops/sec */
+        out[7]  = 1; /* v_contourfill supported */
+        out[8]  = 1; /* 90-deg text rotation */
+        out[9]  = 4; /* 4 writing modes */
+        out[10] = 2; /* Request & Sample input */
+        out[11] = 1; /* text alignment */
+        out[12] = 1; /* inking */
+        out[13] = 2; /* rubberbanding lines & rects */
+        out[14] = (int16_t)GEM_VDI_MAX_POLY_VERTS;
+        out[15] = 256;
+        out[16] = 3; /* 3-button mouse */
+        out[17] = 1; /* styles on wide lines */
+        out[18] = 1; /* writing modes on wide lines */
+        out[19] = (int16_t)wk->clip_on;
+        out[28] = 1; /* Bezier capability bit (GEM/3+ VDI 5) */
+        out[45] = vdi_clamp_i16(wk->clip_eff.x0);
+        out[46] = vdi_clamp_i16(wk->clip_eff.y0);
+        out[47] = vdi_clamp_i16(wk->clip_eff.x1);
+        out[48] = vdi_clamp_i16(wk->clip_eff.y1);
+    }
+}
+
+/* =========================================================================
+ * Public Context Lifecycle, Attachment & GDOS Font Registration
+ * ========================================================================= */
+
+size_t gem_vdi_ctx_size(void) {
+    return sizeof(gem_vdi_ctx_t);
+}
+
+uint32_t gem_vdi_constitutional_mask(void) {
+    return GEM_VDI_CONSTITUTIONAL_MASK;
+}
+
+static void vdi_register_builtin_font(gem_vdi_ctx_t *ctx, uint16_t pt, const char *name,
+                                      uint8_t kind, uint16_t cw, uint16_t ch,
+                                      uint16_t top, uint16_t asc, uint16_t half,
+                                      uint16_t desc, uint16_t bot) {
+    gem_vdi_font_t *f;
+    size_t i, nlen;
+    if (ctx->font_count >= GEM_VDI_MAX_FONTS) return;
+    f = &ctx->fonts[ctx->font_count++];
+    vdi_memzero(f, sizeof(*f));
+    f->loaded       = 1u;
+    f->is_builtin   = 1u;
+    f->is_monospace = 1u;
+    f->font_id      = 1u;
+    f->point_size   = pt;
+    nlen = vdi_strlen(name);
+    if (nlen > 32u) nlen = 32u;
+    for (i = 0u; i < nlen; ++i) f->face_name[i] = name[i];
+    f->face_name[nlen] = '\0';
+    f->first_ade    = 32u;
+    f->last_ade     = 126u;
+    f->top          = top;
+    f->ascent       = asc;
+    f->half         = half;
+    f->descent      = desc;
+    f->bottom       = bot;
+    f->max_char_w   = cw;
+    f->max_cell_w   = cw;
+    f->thicken      = 1u;
+    f->ul_size      = 1u;
+    f->lighten      = 0x5555u;
+    f->skew         = 0x5555u;
+    f->flags        = 0x09u; /* SYSTEM_FONT | MONOSPACE */
+    f->form_width   = 1u;
+    f->form_height  = ch;
+    f->builtin_kind = kind;
+}
+
+int32_t gem_vdi_ctx_init(gem_vdi_ctx_t *ctx) {
+    if (!ctx) return GEM_VDI_ERR_INVAL;
+    vdi_memzero(ctx, sizeof(*ctx));
+    ctx->magic               = GEM_VDI_ABI_MAGIC;
+    ctx->abi_version         = GEM_VDI_ABI_VERSION;
+    ctx->constitutional_mask = GEM_VDI_CONSTITUTIONAL_MASK;
+    /* Register the 3 canonical built-in GEM System strikes */
+    vdi_register_builtin_font(ctx, 6u,  "GEM System 6x6",  0u, 6u, 6u,  5u, 4u, 3u, 1u, 1u);
+    vdi_register_builtin_font(ctx, 8u,  "GEM System 8x8",  1u, 8u, 8u,  6u, 5u, 4u, 1u, 1u);
+    vdi_register_builtin_font(ctx, 16u, "GEM System 8x16", 2u, 8u, 16u, 13u, 11u, 8u, 2u, 2u);
+    return GEM_VDI_OK;
+}
+
+int32_t gem_vdi_register_driver(gem_vdi_ctx_t *ctx, const gem_vdi_driver_ops_t *ops) {
+    if (!ctx || ctx->magic != GEM_VDI_ABI_MAGIC || !ops) return GEM_VDI_ERR_INVAL;
+    if (ctx->custom_driver_count >= GEM_VDI_MAX_DRIVERS) return GEM_VDI_ERR_FULL;
+    ctx->custom_drivers[ctx->custom_driver_count++] = ops;
+    return GEM_VDI_OK;
+}
+
+int32_t gem_vdi_attach_framebuffer(gem_vdi_ctx_t *ctx, int16_t handle,
+                                   void *pixels, uint16_t width, uint16_t height,
+                                   uint16_t nplanes) {
+    gem_vdi_wk_t *wk = vdi_get_wk(ctx, handle);
+    if (!wk || !pixels || width == 0u || height == 0u) return GEM_VDI_ERR_INVAL;
+    if (nplanes != 32u && nplanes != 8u && nplanes != 1u) return GEM_VDI_ERR_INVAL;
+    wk->width              = width;
+    wk->height             = height;
+    wk->nplanes            = nplanes;
+    wk->surface.fd_addr    = pixels;
+    wk->surface.fd_w       = width;
+    wk->surface.fd_h       = height;
+    wk->surface.fd_wdwidth = (uint16_t)((width + 15u) >> 4);
+    wk->surface.fd_stand   = 0u;
+    wk->surface.fd_nplanes = nplanes;
+    vdi_recompute_clip_eff(wk);
+    return GEM_VDI_OK;
+}
+
+int32_t gem_vdi_attach_stream(gem_vdi_ctx_t *ctx, int16_t handle,
+                              uint8_t *buf, size_t cap,
+                              gem_vdi_write_fn write_fn, void *write_user,
+                              uint16_t width, uint16_t height) {
+    gem_vdi_wk_t *wk = vdi_get_wk(ctx, handle);
+    if (!wk || (!buf && !write_fn) || width == 0u || height == 0u) return GEM_VDI_ERR_INVAL;
+    wk->width               = width;
+    wk->height              = height;
+    wk->stream_buf          = buf;
+    wk->stream_cap          = cap;
+    wk->stream_len          = 0u;
+    wk->stream_overflow     = 0u;
+    wk->write_fn            = write_fn;
+    wk->write_user          = write_user;
+    wk->svg_header_written  = 0u;
+    wk->meta_header_written = 0u;
+    vdi_recompute_clip_eff(wk);
+    return GEM_VDI_OK;
+}
+
+int32_t gem_vdi_load_gdos_font(gem_vdi_ctx_t *ctx, const uint8_t *data, size_t len,
+                               uint16_t *out_font_id) {
+    uint16_t le_f0, le_f1, be_f0, be_f1;
+    int is_be = 0;
+    uint16_t fid, pt, f0, f1, flags, fw, fh;
+    uint32_t coff, foff, gcount;
+    gem_vdi_font_t *f;
+    size_t i;
+    if (!ctx || ctx->magic != GEM_VDI_ABI_MAGIC || !data || len < 88u) return GEM_VDI_ERR_INVAL;
+    if (ctx->font_count >= GEM_VDI_MAX_FONTS) return GEM_VDI_ERR_FULL;
+
+    le_f0 = vdi_get_le16(data + 36u);
+    le_f1 = vdi_get_le16(data + 38u);
+    be_f0 = vdi_get_be16(data + 36u);
+    be_f1 = vdi_get_be16(data + 38u);
+    if (le_f0 <= le_f1 && le_f1 <= 512u) {
+        is_be = 0;
+    } else if (be_f0 <= be_f1 && be_f1 <= 512u) {
+        is_be = 1;
+    } else {
+        return GEM_VDI_ERR_INVAL;
+    }
+
+    fid   = is_be ? vdi_get_be16(data + 0u)  : vdi_get_le16(data + 0u);
+    pt    = is_be ? vdi_get_be16(data + 2u)  : vdi_get_le16(data + 2u);
+    f0    = is_be ? be_f0 : le_f0;
+    f1    = is_be ? be_f1 : le_f1;
+    flags = is_be ? vdi_get_be16(data + 66u) : vdi_get_le16(data + 66u);
+    coff  = is_be ? vdi_get_be32(data + 72u) : vdi_get_le32(data + 72u);
+    foff  = is_be ? vdi_get_be32(data + 76u) : vdi_get_le32(data + 76u);
+    fw    = is_be ? vdi_get_be16(data + 80u) : vdi_get_le16(data + 80u);
+    fh    = is_be ? vdi_get_be16(data + 82u) : vdi_get_le16(data + 82u);
+
+    if (flags & 0x20u) return GEM_VDI_ERR_UNSUPPORTED; /* GEM/3 compressed bitmap */
+    gcount = (uint32_t)(f1 - f0 + 1u);
+    if ((uint64_t)coff + (uint64_t)(gcount + 1u) * 2u > (uint64_t)len) return GEM_VDI_ERR_BOUNDS;
+    if ((uint64_t)foff + (uint64_t)fw * (uint64_t)fh > (uint64_t)len)  return GEM_VDI_ERR_BOUNDS;
+
+    f = &ctx->fonts[ctx->font_count++];
+    vdi_memzero(f, sizeof(*f));
+    f->loaded        = 1u;
+    f->is_builtin    = 0u;
+    f->is_big_endian = (uint8_t)is_be;
+    f->is_monospace  = (uint8_t)((flags & 0x08u) ? 1u : 0u);
+    f->font_id       = fid ? fid : 2u;
+    f->point_size    = pt;
+    for (i = 0u; i < 32u && data[4u + i] != 0u; ++i) {
+        f->face_name[i] = (char)data[4u + i];
+    }
+    f->face_name[i] = '\0';
+    f->first_ade    = f0;
+    f->last_ade     = f1;
+    f->top          = is_be ? vdi_get_be16(data + 40u) : vdi_get_le16(data + 40u);
+    f->ascent       = is_be ? vdi_get_be16(data + 42u) : vdi_get_le16(data + 42u);
+    f->half         = is_be ? vdi_get_be16(data + 44u) : vdi_get_le16(data + 44u);
+    f->descent      = is_be ? vdi_get_be16(data + 46u) : vdi_get_le16(data + 46u);
+    f->bottom       = is_be ? vdi_get_be16(data + 48u) : vdi_get_le16(data + 48u);
+    f->max_char_w   = is_be ? vdi_get_be16(data + 50u) : vdi_get_le16(data + 50u);
+    f->max_cell_w   = is_be ? vdi_get_be16(data + 52u) : vdi_get_le16(data + 52u);
+    f->left_off     = is_be ? vdi_get_be16(data + 54u) : vdi_get_le16(data + 54u);
+    f->right_off    = is_be ? vdi_get_be16(data + 56u) : vdi_get_le16(data + 56u);
+    f->thicken      = is_be ? vdi_get_be16(data + 58u) : vdi_get_le16(data + 58u);
+    f->ul_size      = is_be ? vdi_get_be16(data + 60u) : vdi_get_le16(data + 60u);
+    f->lighten      = is_be ? vdi_get_be16(data + 62u) : vdi_get_le16(data + 62u);
+    f->skew         = is_be ? vdi_get_be16(data + 64u) : vdi_get_le16(data + 64u);
+    f->flags        = flags;
+    f->form_width   = fw;
+    f->form_height  = fh;
+    f->char_off_pos = coff;
+    f->bitmap_pos   = foff;
+    f->raw_buf      = data;
+    f->raw_len      = len;
+    if (out_font_id) *out_font_id = f->font_id;
+    return GEM_VDI_OK;
+}
+
+int32_t gem_vdi_get_stream_len(const gem_vdi_ctx_t *ctx, int16_t handle, size_t *out_len) {
+    const gem_vdi_wk_t *wk = vdi_get_wk_const(ctx, handle);
+    if (!wk || !out_len) return GEM_VDI_ERR_HANDLE;
+    *out_len = wk->stream_len;
+    return wk->stream_overflow ? GEM_VDI_ERR_OVERFLOW : GEM_VDI_OK;
+}
+
+int32_t gem_vdi_get_stats(const gem_vdi_ctx_t *ctx, int16_t handle,
+                          uint64_t *out_opcodes, uint64_t *out_spans,
+                          uint64_t *out_pixels, uint64_t *out_clipped) {
+    const gem_vdi_wk_t *wk = vdi_get_wk_const(ctx, handle);
+    if (!wk) return GEM_VDI_ERR_HANDLE;
+    if (out_opcodes) *out_opcodes = wk->opcodes_executed;
+    if (out_spans)   *out_spans   = wk->spans_drawn;
+    if (out_pixels)  *out_pixels  = wk->pixels_drawn;
+    if (out_clipped) *out_clipped = wk->clipped_rejects;
+    return GEM_VDI_OK;
+}
+
+int32_t gem_vdi_set_input_state(gem_vdi_ctx_t *ctx, int16_t handle,
+                                int16_t mx, int16_t my, int16_t buttons, int16_t key_shift) {
+    gem_vdi_wk_t *wk = vdi_get_wk(ctx, handle);
+    if (!wk) return GEM_VDI_ERR_HANDLE;
+    wk->mouse_x = mx;
+    wk->mouse_y = my;
+    wk->mouse_buttons = buttons;
+    wk->key_shift = key_shift;
+    return GEM_VDI_OK;
+}
+
+/* =========================================================================
+ * Canonical VDIPB Parameter-Block Dispatcher (ALL Standard VDI Opcodes)
+ * ========================================================================= */
+
+int32_t gem_vdi_dispatch(gem_vdi_ctx_t *ctx, gem_vdi_pb_t *pb) {
+    int16_t op, n_ptsin, n_intin, sub_id, handle;
+    gem_vdi_wk_t *wk;
+    if (!ctx || ctx->magic != GEM_VDI_ABI_MAGIC || !pb || !pb->contrl) {
+        return GEM_VDI_ERR_INVAL;
+    }
+    op      = pb->contrl[0];
+    n_ptsin = pb->contrl[1];
+    n_intin = pb->contrl[3];
+    sub_id  = pb->contrl[5];
+    handle  = pb->contrl[6];
+    pb->contrl[2] = 0; /* #ptsout */
+    pb->contrl[4] = 0; /* #intout */
+
+    /* Opcode 1: v_opnwk (Physical Workstation) */
+    if (op == VDI_OP_OPNWK) {
+        uint32_t slot;
+        int16_t dev_id = (pb->intin && n_intin >= 1) ? pb->intin[0] : VDI_DEV_SCREEN_ARGB32;
+        int16_t work_out[57];
+        for (slot = 0u; slot < GEM_VDI_MAX_WORKSTATIONS; ++slot) {
+            if (!ctx->wks[slot].active) break;
+        }
+        if (slot >= GEM_VDI_MAX_WORKSTATIONS) {
+            pb->contrl[6] = 0;
+            return GEM_VDI_ERR_FULL;
+        }
+        wk = &ctx->wks[slot];
+        vdi_memzero(wk, sizeof(*wk));
+        wk->active        = 1u;
+        wk->is_virtual    = 0u;
+        wk->handle        = (int16_t)(slot + 1u);
+        wk->parent_handle = wk->handle;
+        wk->device_id     = dev_id;
+        wk->width         = 640u;
+        wk->height        = 480u;
+        wk->nplanes       = (dev_id >= 21 && dev_id <= 29) ? 1u : 32u;
+        wk->pixel_w_um    = 264u;
+        wk->pixel_h_um    = 264u;
+        wk->ctx           = ctx;
+        wk->ops           = vdi_find_driver(ctx, dev_id);
+        vdi_init_wk_defaults(wk, (n_intin >= 11 && pb->intin) ? pb->intin : NULL);
+        vdi_recompute_clip_eff(wk);
+        if (wk->ops && wk->ops->open) {
+            int32_t rc = wk->ops->open(wk);
+            if (rc != GEM_VDI_OK) {
+                wk->active = 0u;
+                pb->contrl[6] = 0;
+                return rc;
+            }
+        }
+        wk->opcodes_executed++;
+        pb->contrl[6] = wk->handle;
+        vdi_fill_work_out(wk, 0, work_out);
+        if (pb->intout) {
+            int i;
+            for (i = 0; i < 45; ++i) pb->intout[i] = work_out[i];
+            pb->contrl[4] = 45;
+        }
+        if (pb->ptsout) {
+            int i;
+            for (i = 0; i < 12; ++i) pb->ptsout[i] = work_out[45 + i];
+            pb->contrl[2] = 6;
+        }
+        return GEM_VDI_OK;
+    }
+
+    /* Opcode 100: v_opnvwk (Virtual Workstation sharing parent surface/driver) */
+    if (op == VDI_OP_OPNVWK) {
+        gem_vdi_wk_t *parent = vdi_get_wk(ctx, handle);
+        uint32_t slot;
+        int16_t work_out[57];
+        if (!parent) {
+            pb->contrl[6] = 0;
+            return GEM_VDI_ERR_HANDLE;
+        }
+        for (slot = 0u; slot < GEM_VDI_MAX_WORKSTATIONS; ++slot) {
+            if (!ctx->wks[slot].active) break;
+        }
+        if (slot >= GEM_VDI_MAX_WORKSTATIONS) {
+            pb->contrl[6] = 0;
+            return GEM_VDI_ERR_FULL;
+        }
+        wk = &ctx->wks[slot];
+        vdi_memzero(wk, sizeof(*wk));
+        wk->active        = 1u;
+        wk->is_virtual    = 1u;
+        wk->handle        = (int16_t)(slot + 1u);
+        wk->parent_handle = parent->handle;
+        wk->device_id     = parent->device_id;
+        wk->width         = parent->width;
+        wk->height        = parent->height;
+        wk->nplanes       = parent->nplanes;
+        wk->pixel_w_um    = parent->pixel_w_um;
+        wk->pixel_h_um    = parent->pixel_h_um;
+        wk->surface       = parent->surface;
+        wk->stream_buf    = parent->stream_buf;
+        wk->stream_cap    = parent->stream_cap;
+        wk->write_fn      = parent->write_fn;
+        wk->write_user    = parent->write_user;
+        wk->ops           = parent->ops;
+        wk->drv_priv      = parent->drv_priv;
+        wk->ctx           = ctx;
+        vdi_init_wk_defaults(wk, (n_intin >= 11 && pb->intin) ? pb->intin : NULL);
+        vdi_recompute_clip_eff(wk);
+        wk->opcodes_executed++;
+        pb->contrl[6] = wk->handle;
+        vdi_fill_work_out(wk, 0, work_out);
+        if (pb->intout) {
+            int i;
+            for (i = 0; i < 45; ++i) pb->intout[i] = work_out[i];
+            pb->contrl[4] = 45;
+        }
+        if (pb->ptsout) {
+            int i;
+            for (i = 0; i < 12; ++i) pb->ptsout[i] = work_out[45 + i];
+            pb->contrl[2] = 6;
+        }
+        return GEM_VDI_OK;
+    }
+
+    /* Opcode -1: GDOS Escape (handle not required) */
+    if (op == VDI_OP_GDOS_ESCAPE) {
+        if (pb->intout) {
+            pb->intout[0] = (int16_t)ctx->font_count;
+            pb->contrl[4] = 1;
+        }
+        return GEM_VDI_OK;
+    }
+
+    wk = vdi_get_wk(ctx, handle);
+    if (!wk) return GEM_VDI_ERR_HANDLE;
+    wk->opcodes_executed++;
+
+    switch (op) {
+        case VDI_OP_CLSWK:
+        case VDI_OP_CLSVWK:
+            if (op == VDI_OP_CLSWK && wk->ops && wk->ops->close) {
+                wk->ops->close(wk);
+            }
+            /* Keep stream_len queryable after v_clswk by leaving metadata intact */
+            wk->active = 0u;
+            return GEM_VDI_OK;
+
+        case VDI_OP_CLRWK:
+            if (wk->ops && wk->ops->clear) wk->ops->clear(wk);
+            return GEM_VDI_OK;
+
+        case VDI_OP_UPDWK:
+            if (wk->ops && wk->ops->update) wk->ops->update(wk);
+            return GEM_VDI_OK;
+
+        case VDI_OP_ESCAPE:
+            if (sub_id == VDI_ESC_CHCELLS && pb->intout) {
+                pb->intout[0] = (int16_t)(wk->height / 16u);
+                pb->intout[1] = (int16_t)(wk->width / 8u);
+                pb->contrl[4] = 2;
+            } else if (sub_id == VDI_ESC_WRITE_META && pb->intin && n_intin >= 3) {
+                if (pb->intin[0] == 0) {
+                    wk->meta_page_w_mm10 = pb->intin[1];
+                    wk->meta_page_h_mm10 = pb->intin[2];
+                }
+            }
+            return GEM_VDI_OK;
+
+        case VDI_OP_PLINE: {
+            int32_t pts[GEM_VDI_MAX_POLY_VERTS * 2];
+            uint16_t n = (n_ptsin > 0) ? (uint16_t)n_ptsin : 0u;
+            uint16_t i;
+            if (!pb->ptsin || n < 2u) return GEM_VDI_OK;
+            if (n > GEM_VDI_MAX_POLY_VERTS) n = GEM_VDI_MAX_POLY_VERTS;
+            for (i = 0u; i < n; ++i) {
+                vdi_coord_to_rc(wk, pb->ptsin[i * 2u], pb->ptsin[i * 2u + 1u],
+                                &pts[i * 2u], &pts[i * 2u + 1u]);
+            }
+            if (sub_id == 13 && wk->bez_enabled && pb->intin) {
+                uint8_t barr[GEM_VDI_MAX_POLY_VERTS];
+                for (i = 0u; i < n; ++i) {
+                    barr[i] = (i < (uint16_t)n_intin) ? (uint8_t)(pb->intin[i] & 0xFF) : 0u;
+                }
+                if (wk->ops && wk->ops->bez) {
+                    wk->ops->bez(wk, 0, pts, barr, n);
+                } else {
+                    int16_t ext[4] = {0, 0, 0, 0};
+                    int16_t tp = 0, tm = 0;
+                    vdi_raster_bez(wk, 0, pts, barr, n, ext, &tp, &tm);
+                    if (pb->ptsout) {
+                        pb->ptsout[0] = ext[0]; pb->ptsout[1] = ext[1];
+                        pb->ptsout[2] = ext[2]; pb->ptsout[3] = ext[3];
+                        pb->contrl[2] = 2;
+                    }
+                    if (pb->intout) {
+                        pb->intout[0] = tp; pb->intout[1] = tm;
+                        pb->contrl[4] = 2;
+                    }
+                }
+            } else {
+                if (wk->ops && wk->ops->pline) wk->ops->pline(wk, pts, n);
+                else vdi_raster_polyline(wk, pts, n, 1);
+            }
+            return GEM_VDI_OK;
+        }
+
+        case VDI_OP_PMARKER: {
+            int32_t pts[GEM_VDI_MAX_POLY_VERTS * 2];
+            uint16_t n = (n_ptsin > 0) ? (uint16_t)n_ptsin : 0u;
+            uint16_t i;
+            if (!pb->ptsin || n == 0u) return GEM_VDI_OK;
+            if (n > GEM_VDI_MAX_POLY_VERTS) n = GEM_VDI_MAX_POLY_VERTS;
+            for (i = 0u; i < n; ++i) {
+                vdi_coord_to_rc(wk, pb->ptsin[i * 2u], pb->ptsin[i * 2u + 1u],
+                                &pts[i * 2u], &pts[i * 2u + 1u]);
+            }
+            if (wk->ops && wk->ops->pmarker) wk->ops->pmarker(wk, pts, n);
+            else vdi_raster_pmarker(wk, pts, n);
+            return GEM_VDI_OK;
+        }
+
+        case VDI_OP_GTEXT: {
+            int32_t x, y;
+            uint8_t buf[256];
+            uint16_t n = (n_intin > 0) ? (uint16_t)n_intin : 0u;
+            uint16_t i;
+            if (!pb->ptsin || !pb->intin || n == 0u) return GEM_VDI_OK;
+            if (n > 256u) n = 256u;
+            vdi_coord_to_rc(wk, pb->ptsin[0], pb->ptsin[1], &x, &y);
+            for (i = 0u; i < n; ++i) buf[i] = (uint8_t)(pb->intin[i] & 0xFF);
+            if (wk->ops && wk->ops->gtext) wk->ops->gtext(wk, x, y, buf, n);
+            else vdi_raster_gtext(wk, x, y, buf, n);
+            return GEM_VDI_OK;
+        }
+
+        case VDI_OP_FILLAREA: {
+            int32_t pts[GEM_VDI_MAX_POLY_VERTS * 2];
+            uint16_t n = (n_ptsin > 0) ? (uint16_t)n_ptsin : 0u;
+            uint16_t i;
+            if (!pb->ptsin || n < 3u) return GEM_VDI_OK;
+            if (n > GEM_VDI_MAX_POLY_VERTS) n = GEM_VDI_MAX_POLY_VERTS;
+            for (i = 0u; i < n; ++i) {
+                vdi_coord_to_rc(wk, pb->ptsin[i * 2u], pb->ptsin[i * 2u + 1u],
+                                &pts[i * 2u], &pts[i * 2u + 1u]);
+            }
+            if (sub_id == 13 && wk->bez_enabled && pb->intin) {
+                uint8_t barr[GEM_VDI_MAX_POLY_VERTS];
+                for (i = 0u; i < n; ++i) {
+                    barr[i] = (i < (uint16_t)n_intin) ? (uint8_t)(pb->intin[i] & 0xFF) : 0u;
+                }
+                if (wk->ops && wk->ops->bez) {
+                    wk->ops->bez(wk, 1, pts, barr, n);
+                } else {
+                    int16_t ext[4] = {0, 0, 0, 0};
+                    int16_t tp = 0, tm = 0;
+                    vdi_raster_bez(wk, 1, pts, barr, n, ext, &tp, &tm);
+                    if (pb->ptsout) {
+                        pb->ptsout[0] = ext[0]; pb->ptsout[1] = ext[1];
+                        pb->ptsout[2] = ext[2]; pb->ptsout[3] = ext[3];
+                        pb->contrl[2] = 2;
+                    }
+                    if (pb->intout) {
+                        pb->intout[0] = tp; pb->intout[1] = tm;
+                        pb->contrl[4] = 2;
+                    }
+                }
+            } else {
+                if (wk->ops && wk->ops->fillarea) wk->ops->fillarea(wk, pts, n);
+                else vdi_raster_fillarea(wk, pts, n);
+            }
+            return GEM_VDI_OK;
+        }
+
+        case VDI_OP_GDP: {
+            int32_t pts[16];
+            uint16_t np = (n_ptsin > 0) ? (uint16_t)n_ptsin : 0u;
+            uint16_t ni = (n_intin > 0) ? (uint16_t)n_intin : 0u;
+            if (sub_id == VDI_GDP_BEZ_CTRL) {
+                wk->bez_enabled = (np > 0u) ? 1u : 0u;
+                if (pb->intout) {
+                    pb->intout[0] = wk->bez_enabled ? 5 : 0;
+                    pb->contrl[4] = 1;
+                }
+                return GEM_VDI_OK;
+            }
+            if (np > 8u) np = 8u;
+            if (!pb->ptsin || np < 2u) return GEM_VDI_OK;
+            if (sub_id == VDI_GDP_CIRCLE && np >= 3u) {
+                vdi_coord_to_rc(wk, pb->ptsin[0], pb->ptsin[1], &pts[0], &pts[1]);
+                pts[2] = 0; pts[3] = 0;
+                pts[4] = vdi_radius_x_to_rc(wk, pb->ptsin[4]);
+                pts[5] = 0;
+            } else if ((sub_id == VDI_GDP_ARC || sub_id == VDI_GDP_PIESLICE) && np >= 4u) {
+                vdi_coord_to_rc(wk, pb->ptsin[0], pb->ptsin[1], &pts[0], &pts[1]);
+                pts[2] = 0; pts[3] = 0; pts[4] = 0; pts[5] = 0;
+                pts[6] = vdi_radius_x_to_rc(wk, pb->ptsin[6]);
+                pts[7] = 0;
+            } else if ((sub_id == VDI_GDP_ELLIPSE || sub_id == VDI_GDP_ELLARC || sub_id == VDI_GDP_ELLPIE) && np >= 2u) {
+                vdi_coord_to_rc(wk, pb->ptsin[0], pb->ptsin[1], &pts[0], &pts[1]);
+                pts[2] = vdi_radius_x_to_rc(wk, pb->ptsin[2]);
+                pts[3] = vdi_radius_y_to_rc(wk, pb->ptsin[3]);
+            } else if (sub_id == VDI_GDP_JUSTIFIED && np >= 2u) {
+                vdi_coord_to_rc(wk, pb->ptsin[0], pb->ptsin[1], &pts[0], &pts[1]);
+                pts[2] = vdi_radius_x_to_rc(wk, pb->ptsin[2]);
+                pts[3] = 0;
+            } else {
+                uint16_t k;
+                for (k = 0u; k < np; ++k) {
+                    vdi_coord_to_rc(wk, pb->ptsin[k * 2u], pb->ptsin[k * 2u + 1u],
+                                    &pts[k * 2u], &pts[k * 2u + 1u]);
+                }
+            }
+            if (wk->ops && wk->ops->gdp) {
+                wk->ops->gdp(wk, sub_id, pts, np, pb->intin, ni);
+                return GEM_VDI_OK;
+            }
+            switch (sub_id) {
+                case VDI_GDP_BAR:
+                    vdi_raster_rect(wk, pts[0], pts[1], pts[2], pts[3], 1);
+                    break;
+                case VDI_GDP_ARC:
+                    if (np >= 4u && ni >= 2u && pb->intin)
+                        vdi_raster_arc_or_pie(wk, pts[0], pts[1], pts[6], pts[6], pb->intin[0], pb->intin[1], 0);
+                    break;
+                case VDI_GDP_PIESLICE:
+                    if (np >= 4u && ni >= 2u && pb->intin)
+                        vdi_raster_arc_or_pie(wk, pts[0], pts[1], pts[6], pts[6], pb->intin[0], pb->intin[1], 1);
+                    break;
+                case VDI_GDP_CIRCLE:
+                    if (np >= 3u) vdi_raster_ellipse(wk, pts[0], pts[1], pts[4], pts[4]);
+                    break;
+                case VDI_GDP_ELLIPSE:
+                    vdi_raster_ellipse(wk, pts[0], pts[1], pts[2], pts[3]);
+                    break;
+                case VDI_GDP_ELLARC:
+                    if (ni >= 2u && pb->intin)
+                        vdi_raster_arc_or_pie(wk, pts[0], pts[1], pts[2], pts[3], pb->intin[0], pb->intin[1], 0);
+                    break;
+                case VDI_GDP_ELLPIE:
+                    if (ni >= 2u && pb->intin)
+                        vdi_raster_arc_or_pie(wk, pts[0], pts[1], pts[2], pts[3], pb->intin[0], pb->intin[1], 1);
+                    break;
+                case VDI_GDP_RBOX:
+                    vdi_raster_rbox(wk, pts[0], pts[1], pts[2], pts[3], 0);
+                    break;
+                case VDI_GDP_RFBOX:
+                    vdi_raster_rbox(wk, pts[0], pts[1], pts[2], pts[3], 1);
+                    break;
+                case VDI_GDP_JUSTIFIED:
+                    if (ni >= 2u && pb->intin) {
+                        uint8_t tbuf[256];
+                        uint16_t k, tlen = (uint16_t)(ni - 2u);
+                        if (tlen > 256u) tlen = 256u;
+                        for (k = 0u; k < tlen; ++k) tbuf[k] = (uint8_t)(pb->intin[2u + k] & 0xFF);
+                        vdi_raster_justified(wk, pts[0], pts[1], tbuf, tlen, pts[2], pb->intin[0], pb->intin[1]);
+                    }
+                    break;
+                default:
+                    break;
+            }
+            return GEM_VDI_OK;
+        }
+
+        case VDI_OP_VR_RECFL: {
+            int32_t x0, y0, x1, y1;
+            if (!pb->ptsin || n_ptsin < 2) return GEM_VDI_OK;
+            vdi_coord_to_rc(wk, pb->ptsin[0], pb->ptsin[1], &x0, &y0);
+            vdi_coord_to_rc(wk, pb->ptsin[2], pb->ptsin[3], &x1, &y1);
+            if (wk->ops == &k_drv_metafile_gem) {
+                int32_t pts[4] = { x0, y0, x1, y1 };
+                meta_sync_fill_attrs(wk);
+                meta_write_record(wk, VDI_OP_VR_RECFL, 0, pts, 2u, NULL, 0u);
+            } else if (wk->ops && wk->ops->gdp) {
+                int16_t saved = wk->fill_perimeter;
+                int32_t pts[4] = { x0, y0, x1, y1 };
+                wk->fill_perimeter = 0;
+                wk->ops->gdp(wk, VDI_GDP_BAR, pts, 2u, NULL, 0u);
+                wk->fill_perimeter = saved;
+            } else {
+                vdi_raster_rect(wk, x0, y0, x1, y1, 0);
+            }
+            return GEM_VDI_OK;
+        }
+
+        case VDI_OP_CONTOURFILL: {
+            int32_t x, y;
+            int16_t idx = (pb->intin && n_intin >= 1) ? pb->intin[0] : -1;
+            if (!pb->ptsin || n_ptsin < 1) return GEM_VDI_OK;
+            vdi_coord_to_rc(wk, pb->ptsin[0], pb->ptsin[1], &x, &y);
+            if (wk->ops == &k_drv_metafile_gem) {
+                int32_t pt[2] = { x, y };
+                meta_sync_fill_attrs(wk);
+                meta_write_record(wk, VDI_OP_CONTOURFILL, 0, pt, 1u, &idx, 1u);
+            } else {
+                vdi_raster_contourfill(wk, x, y, idx);
+            }
+            return GEM_VDI_OK;
+        }
+
+        case VDI_OP_VST_HEIGHT: {
+            const gem_vdi_font_t *f;
+            if (pb->ptsin && n_ptsin >= 1) {
+                int32_t h = vdi_abs32(pb->ptsin[1]);
+                wk->text_height = (int16_t)(h > 0 ? h : 8);
+            }
+            f = vdi_active_font(wk);
+            if (pb->ptsout && f) {
+                pb->ptsout[0] = (int16_t)f->max_char_w;
+                pb->ptsout[1] = (int16_t)f->top;
+                pb->ptsout[2] = (int16_t)f->max_cell_w;
+                pb->ptsout[3] = (int16_t)f->form_height;
+                pb->contrl[2] = 2;
+            }
+            return GEM_VDI_OK;
+        }
+
+        case VDI_OP_VST_POINT: {
+            const gem_vdi_font_t *f;
+            if (pb->intin && n_intin >= 1) {
+                wk->text_point = pb->intin[0] > 0 ? pb->intin[0] : 8;
+                wk->text_height = wk->text_point;
+            }
+            f = vdi_active_font(wk);
+            if (pb->intout && f) { pb->intout[0] = (int16_t)f->point_size; pb->contrl[4] = 1; }
+            if (pb->ptsout && f) {
+                pb->ptsout[0] = (int16_t)f->max_char_w;
+                pb->ptsout[1] = (int16_t)f->top;
+                pb->ptsout[2] = (int16_t)f->max_cell_w;
+                pb->ptsout[3] = (int16_t)f->form_height;
+                pb->contrl[2] = 2;
+            }
+            return GEM_VDI_OK;
+        }
+
+        case VDI_OP_VST_ROTATION:
+            if (pb->intin && n_intin >= 1) {
+                int32_t a = vdi_norm_angle(pb->intin[0]);
+                wk->text_rotation = (int16_t)(((a + 450) / 900) * 900 % 3600);
+            }
+            if (pb->intout) { pb->intout[0] = wk->text_rotation; pb->contrl[4] = 1; }
+            return GEM_VDI_OK;
+
+        case VDI_OP_VS_COLOR:
+            if (pb->intin && n_intin >= 4) {
+                uint16_t ci = vdi_clamp_color(wk, pb->intin[0]);
+                uint16_t r = (uint16_t)(pb->intin[1] < 0 ? 0 : (pb->intin[1] > 1000 ? 1000 : pb->intin[1]));
+                uint16_t g = (uint16_t)(pb->intin[2] < 0 ? 0 : (pb->intin[2] > 1000 ? 1000 : pb->intin[2]));
+                uint16_t b = (uint16_t)(pb->intin[3] < 0 ? 0 : (pb->intin[3] > 1000 ? 1000 : pb->intin[3]));
+                wk->rgb1000[ci][0] = r;
+                wk->rgb1000[ci][1] = g;
+                wk->rgb1000[ci][2] = b;
+                wk->palette_argb[ci] = vdi_rgb1000_to_argb(r, g, b);
+                if (wk->ops && wk->ops->set_color) wk->ops->set_color(wk, ci, r, g, b);
+            }
+            return GEM_VDI_OK;
+
+        case VDI_OP_VQ_COLOR:
+            if (pb->intin && n_intin >= 2 && pb->intout) {
+                int16_t idx = pb->intin[0];
+                if (idx < 0 || (uint16_t)idx >= GEM_VDI_MAX_COLORS) {
+                    pb->intout[0] = -1;
+                    pb->contrl[4] = 1;
+                } else {
+                    pb->intout[0] = idx;
+                    pb->intout[1] = (int16_t)wk->rgb1000[idx][0];
+                    pb->intout[2] = (int16_t)wk->rgb1000[idx][1];
+                    pb->intout[3] = (int16_t)wk->rgb1000[idx][2];
+                    pb->contrl[4] = 4;
+                }
+            }
+            return GEM_VDI_OK;
+
+        case VDI_OP_VSL_TYPE:
+            if (pb->intin && n_intin >= 1) {
+                int16_t st = pb->intin[0];
+                wk->line_type = (st >= 1 && st <= 7) ? st : 1;
+            }
+            if (pb->intout) { pb->intout[0] = wk->line_type; pb->contrl[4] = 1; }
+            return GEM_VDI_OK;
+
+        case VDI_OP_VSL_UDSTY:
+            if (pb->intin && n_intin >= 1) wk->line_udsty = (uint16_t)pb->intin[0];
+            return GEM_VDI_OK;
+
+        case VDI_OP_VSL_WIDTH:
+            if (pb->ptsin && n_ptsin >= 1) {
+                int16_t w = pb->ptsin[0];
+                if (w < 1) w = 1;
+                if (w > 31) w = 31;
+                if ((w & 1) == 0) w--; /* GEM convention: odd line widths */
+                wk->line_width = w;
+            }
+            if (pb->ptsout) { pb->ptsout[0] = wk->line_width; pb->ptsout[1] = 0; pb->contrl[2] = 1; }
+            return GEM_VDI_OK;
+
+        case VDI_OP_VSL_COLOR:
+            if (pb->intin && n_intin >= 1) wk->line_color = (int16_t)vdi_clamp_color(wk, pb->intin[0]);
+            if (pb->intout) { pb->intout[0] = wk->line_color; pb->contrl[4] = 1; }
+            return GEM_VDI_OK;
+
+        case VDI_OP_VSL_ENDS:
+            if (pb->intin && n_intin >= 2) {
+                wk->line_beg_end = (pb->intin[0] >= 0 && pb->intin[0] <= 2) ? pb->intin[0] : 0;
+                wk->line_end_end = (pb->intin[1] >= 0 && pb->intin[1] <= 2) ? pb->intin[1] : 0;
+            }
+            if (pb->intout) {
+                pb->intout[0] = wk->line_beg_end;
+                pb->intout[1] = wk->line_end_end;
+                pb->contrl[4] = 2;
+            }
+            return GEM_VDI_OK;
+
+        case VDI_OP_VSM_TYPE:
+            if (pb->intin && n_intin >= 1) {
+                int16_t t = pb->intin[0];
+                wk->marker_type = (t >= 1 && t <= 6) ? t : 3;
+            }
+            if (pb->intout) { pb->intout[0] = wk->marker_type; pb->contrl[4] = 1; }
+            return GEM_VDI_OK;
+
+        case VDI_OP_VSM_HEIGHT:
+            if (pb->ptsin && n_ptsin >= 1) {
+                int16_t h = pb->ptsin[1];
+                if (h < 2) h = 2;
+                if (h > 64) h = 64;
+                wk->marker_height = h;
+            }
+            if (pb->ptsout) { pb->ptsout[0] = 0; pb->ptsout[1] = wk->marker_height; pb->contrl[2] = 1; }
+            return GEM_VDI_OK;
+
+        case VDI_OP_VSM_COLOR:
+            if (pb->intin && n_intin >= 1) wk->marker_color = (int16_t)vdi_clamp_color(wk, pb->intin[0]);
+            if (pb->intout) { pb->intout[0] = wk->marker_color; pb->contrl[4] = 1; }
+            return GEM_VDI_OK;
+
+        case VDI_OP_VST_FONT:
+            if (pb->intin && n_intin >= 1) wk->text_font = pb->intin[0] > 0 ? pb->intin[0] : 1;
+            if (pb->intout) {
+                const gem_vdi_font_t *f = vdi_active_font(wk);
+                pb->intout[0] = f ? (int16_t)f->font_id : 1;
+                pb->contrl[4] = 1;
+            }
+            return GEM_VDI_OK;
+
+        case VDI_OP_VST_COLOR:
+            if (pb->intin && n_intin >= 1) wk->text_color = (int16_t)vdi_clamp_color(wk, pb->intin[0]);
+            if (pb->intout) { pb->intout[0] = wk->text_color; pb->contrl[4] = 1; }
+            return GEM_VDI_OK;
+
+        case VDI_OP_VST_EFFECTS:
+            if (pb->intin && n_intin >= 1) wk->text_effects = (uint16_t)(pb->intin[0] & 0x001F);
+            if (pb->intout) { pb->intout[0] = (int16_t)wk->text_effects; pb->contrl[4] = 1; }
+            return GEM_VDI_OK;
+
+        case VDI_OP_VST_ALIGNMENT:
+            if (pb->intin && n_intin >= 2) {
+                wk->text_halign = (pb->intin[0] >= 0 && pb->intin[0] <= 2) ? pb->intin[0] : 0;
+                wk->text_valign = (pb->intin[1] >= 0 && pb->intin[1] <= 5) ? pb->intin[1] : 0;
+            }
+            if (pb->intout) {
+                pb->intout[0] = wk->text_halign;
+                pb->intout[1] = wk->text_valign;
+                pb->contrl[4] = 2;
+            }
+            return GEM_VDI_OK;
+
+        case VDI_OP_VSF_INTERIOR:
+            if (pb->intin && n_intin >= 1) {
+                int16_t s = pb->intin[0];
+                wk->fill_interior = (s >= 0 && s <= 4) ? s : VDI_FIS_HOLLOW;
+            }
+            if (pb->intout) { pb->intout[0] = wk->fill_interior; pb->contrl[4] = 1; }
+            return GEM_VDI_OK;
+
+        case VDI_OP_VSF_STYLE:
+            if (pb->intin && n_intin >= 1) {
+                int16_t s = pb->intin[0];
+                if (s < 1) s = 1;
+                if (wk->fill_interior == VDI_FIS_HATCH && s > 12) s = 12;
+                if (s > 24) s = 24;
+                wk->fill_style = s;
+            }
+            if (pb->intout) { pb->intout[0] = wk->fill_style; pb->contrl[4] = 1; }
+            return GEM_VDI_OK;
+
+        case VDI_OP_VSF_COLOR:
+            if (pb->intin && n_intin >= 1) wk->fill_color = (int16_t)vdi_clamp_color(wk, pb->intin[0]);
+            if (pb->intout) { pb->intout[0] = wk->fill_color; pb->contrl[4] = 1; }
+            return GEM_VDI_OK;
+
+        case VDI_OP_VSF_PERIMETER:
+            if (pb->intin && n_intin >= 1) wk->fill_perimeter = pb->intin[0] ? 1 : 0;
+            if (pb->intout) { pb->intout[0] = wk->fill_perimeter; pb->contrl[4] = 1; }
+            return GEM_VDI_OK;
+
+        case VDI_OP_VSF_UDPAT:
+            if (pb->intin && n_intin >= 16) {
+                int i;
+                for (i = 0; i < 16; ++i) wk->fill_udpat[i] = (uint16_t)pb->intin[i];
+            }
+            return GEM_VDI_OK;
+
+        case VDI_OP_VSWR_MODE: {
+            int16_t prev = wk->wr_mode;
+            if (pb->intin && n_intin >= 1 && pb->intin[0] >= 1 && pb->intin[0] <= 4) {
+                wk->wr_mode = pb->intin[0];
+            }
+            if (pb->intout) { pb->intout[0] = prev; pb->contrl[4] = 1; }
+            return GEM_VDI_OK;
+        }
+
+        case VDI_OP_VSIN_MODE:
+            if (pb->intin && n_intin >= 2 && pb->intin[0] >= 1 && pb->intin[0] <= 4) {
+                wk->input_modes[pb->intin[0] - 1] = (pb->intin[1] == 2) ? 2 : 1;
+                if (pb->intout) { pb->intout[0] = wk->input_modes[pb->intin[0] - 1]; pb->contrl[4] = 1; }
+            }
+            return GEM_VDI_OK;
+
+        case VDI_OP_VQIN_MODE:
+            if (pb->intin && n_intin >= 1 && pb->intin[0] >= 1 && pb->intin[0] <= 4 && pb->intout) {
+                pb->intout[0] = wk->input_modes[pb->intin[0] - 1];
+                pb->contrl[4] = 1;
+            }
+            return GEM_VDI_OK;
+
+        case VDI_OP_VS_CLIP:
+            if (pb->intin && n_intin >= 1) {
+                wk->clip_on = pb->intin[0] ? 1u : 0u;
+                if (wk->clip_on && pb->ptsin && n_ptsin >= 2) {
+                    vdi_coord_to_rc(wk, pb->ptsin[0], pb->ptsin[1], &wk->clip_user.x0, &wk->clip_user.y0);
+                    vdi_coord_to_rc(wk, pb->ptsin[2], pb->ptsin[3], &wk->clip_user.x1, &wk->clip_user.y1);
+                }
+                vdi_recompute_clip_eff(wk);
+                if (wk->ops && wk->ops->set_clip) wk->ops->set_clip(wk);
+            }
+            return GEM_VDI_OK;
+
+        case VDI_OP_VQ_EXTND: {
+            int16_t owflag = (pb->intin && n_intin >= 1) ? pb->intin[0] : 0;
+            int16_t work_out[57];
+            int i;
+            vdi_fill_work_out(wk, owflag, work_out);
+            if (pb->intout) {
+                for (i = 0; i < 45; ++i) pb->intout[i] = work_out[i];
+                pb->contrl[4] = 45;
+            }
+            if (pb->ptsout) {
+                for (i = 0; i < 12; ++i) pb->ptsout[i] = work_out[45 + i];
+                pb->contrl[2] = 6;
+            }
+            return GEM_VDI_OK;
+        }
+
+        case VDI_OP_VQL_ATTRIBUTES:
+            if (pb->intout) {
+                pb->intout[0] = wk->line_type;
+                pb->intout[1] = wk->line_color;
+                pb->intout[2] = wk->wr_mode;
+                pb->intout[3] = wk->line_beg_end;
+                pb->intout[4] = wk->line_end_end;
+                pb->contrl[4] = 5;
+            }
+            if (pb->ptsout) { pb->ptsout[0] = wk->line_width; pb->ptsout[1] = 0; pb->contrl[2] = 1; }
+            return GEM_VDI_OK;
+
+        case VDI_OP_VQM_ATTRIBUTES:
+            if (pb->intout) {
+                pb->intout[0] = wk->marker_type;
+                pb->intout[1] = wk->marker_color;
+                pb->intout[2] = wk->wr_mode;
+                pb->contrl[4] = 3;
+            }
+            if (pb->ptsout) { pb->ptsout[0] = 0; pb->ptsout[1] = wk->marker_height; pb->contrl[2] = 1; }
+            return GEM_VDI_OK;
+
+        case VDI_OP_VQF_ATTRIBUTES:
+            if (pb->intout) {
+                pb->intout[0] = wk->fill_interior;
+                pb->intout[1] = wk->fill_color;
+                pb->intout[2] = wk->fill_style;
+                pb->intout[3] = wk->wr_mode;
+                pb->intout[4] = wk->fill_perimeter;
+                pb->contrl[4] = 5;
+            }
+            return GEM_VDI_OK;
+
+        case VDI_OP_VQT_ATTRIBUTES: {
+            const gem_vdi_font_t *f = vdi_active_font(wk);
+            if (pb->intout) {
+                pb->intout[0] = f ? (int16_t)f->font_id : 1;
+                pb->intout[1] = wk->text_color;
+                pb->intout[2] = wk->text_rotation;
+                pb->intout[3] = wk->text_halign;
+                pb->intout[4] = wk->text_valign;
+                pb->intout[5] = wk->wr_mode;
+                pb->contrl[4] = 6;
+            }
+            if (pb->ptsout && f) {
+                pb->ptsout[0] = (int16_t)f->max_char_w;
+                pb->ptsout[1] = (int16_t)f->top;
+                pb->ptsout[2] = (int16_t)f->max_cell_w;
+                pb->ptsout[3] = (int16_t)f->form_height;
+                pb->contrl[2] = 2;
+            }
+            return GEM_VDI_OK;
+        }
+
+        case VDI_OP_VQT_EXTENT: {
+            uint8_t buf[256];
+            uint16_t i, n = (n_intin > 0) ? (uint16_t)n_intin : 0u;
+            int32_t tw = 0, th = 0;
+            if (n > 256u) n = 256u;
+            for (i = 0u; i < n; ++i) buf[i] = pb->intin ? (uint8_t)(pb->intin[i] & 0xFF) : 32u;
+            vdi_measure_text(wk, buf, n, &tw, &th);
+            if (pb->ptsout) {
+                pb->ptsout[0] = 0;                 pb->ptsout[1] = 0;
+                pb->ptsout[2] = vdi_clamp_i16(tw); pb->ptsout[3] = 0;
+                pb->ptsout[4] = vdi_clamp_i16(tw); pb->ptsout[5] = vdi_clamp_i16(th);
+                pb->ptsout[6] = 0;                 pb->ptsout[7] = vdi_clamp_i16(th);
+                pb->contrl[2] = 4;
+            }
+            return GEM_VDI_OK;
+        }
+
+        case VDI_OP_VQT_WIDTH: {
+            const gem_vdi_font_t *f = vdi_active_font(wk);
+            uint8_t ch = (pb->intin && n_intin >= 1) ? (uint8_t)(pb->intin[0] & 0xFF) : 32u;
+            if (!f) return GEM_VDI_ERR_INVAL;
+            if (ch < f->first_ade || ch > f->last_ade) {
+                if (pb->intout) { pb->intout[0] = -1; pb->contrl[4] = 1; }
+            } else {
+                uint16_t w = vdi_font_glyph_span(f, ch, NULL, NULL);
+                if (pb->intout) { pb->intout[0] = (int16_t)ch; pb->contrl[4] = 1; }
+                if (pb->ptsout) {
+                    pb->ptsout[0] = (int16_t)w; pb->ptsout[1] = 0;
+                    pb->ptsout[2] = 0;          pb->ptsout[3] = 0;
+                    pb->ptsout[4] = 0;          pb->ptsout[5] = 0;
+                    pb->contrl[2] = 3;
+                }
+            }
+            return GEM_VDI_OK;
+        }
+
+        case VDI_OP_VQT_NAME: {
+            int16_t idx = (pb->intin && n_intin >= 1) ? pb->intin[0] : 1;
+            if (idx >= 1 && (uint16_t)idx <= ctx->font_count && pb->intout) {
+                const gem_vdi_font_t *f = &ctx->fonts[idx - 1];
+                int i;
+                pb->intout[0] = (int16_t)f->font_id;
+                for (i = 0; i < 32; ++i) pb->intout[1 + i] = (int16_t)(uint8_t)f->face_name[i];
+                pb->contrl[4] = 33;
+            }
+            return GEM_VDI_OK;
+        }
+
+        case VDI_OP_VQT_FONTINFO: {
+            const gem_vdi_font_t *f = vdi_active_font(wk);
+            if (f && pb->intout && pb->ptsout) {
+                pb->intout[0] = (int16_t)f->first_ade;
+                pb->intout[1] = (int16_t)f->last_ade;
+                pb->contrl[4] = 2;
+                pb->ptsout[0] = (int16_t)f->max_cell_w; pb->ptsout[1] = (int16_t)f->bottom;
+                pb->ptsout[2] = (int16_t)f->thicken;    pb->ptsout[3] = (int16_t)f->descent;
+                pb->ptsout[4] = (int16_t)f->left_off;   pb->ptsout[5] = (int16_t)f->half;
+                pb->ptsout[6] = (int16_t)f->right_off;  pb->ptsout[7] = (int16_t)f->ascent;
+                pb->ptsout[8] = 0;                      pb->ptsout[9] = (int16_t)f->top;
+                pb->contrl[2] = 5;
+            }
+            return GEM_VDI_OK;
+        }
+
+        case VDI_OP_V_GET_PIXEL: {
+            int32_t x, y;
+            uint32_t pel = 0u;
+            uint16_t idx = 0u;
+            if (!pb->ptsin || n_ptsin < 1 || !wk->ops || !wk->ops->get_pixel) return GEM_VDI_OK;
+            vdi_coord_to_rc(wk, pb->ptsin[0], pb->ptsin[1], &x, &y);
+            if (wk->ops->get_pixel(wk, x, y, &pel, &idx) == GEM_VDI_OK && pb->intout) {
+                pb->intout[0] = (int16_t)(pel & 0x7FFFu);
+                pb->intout[1] = (int16_t)idx;
+                pb->contrl[4] = 2;
+            }
+            return GEM_VDI_OK;
+        }
+
+        case VDI_OP_VRO_CPYFM: {
+            const gem_vdi_mfdb_t *src = (const gem_vdi_mfdb_t *)pb->ptr1;
+            gem_vdi_mfdb_t *dst = (gem_vdi_mfdb_t *)pb->ptr2;
+            int16_t lop = (pb->intin && n_intin >= 1) ? pb->intin[0] : VDI_S_ONLY;
+            int32_t sx0, sy0, sx1, sy1, dx0, dy0, dx1, dy1, w, h, rx, ry;
+            uint32_t mask;
+            int rev_x, rev_y;
+            if (!pb->ptsin || n_ptsin < 4) return GEM_VDI_ERR_INVAL;
+            if (!src || !src->fd_addr) src = &wk->surface;
+            if (!dst || !dst->fd_addr) dst = &wk->surface;
+            if (!src->fd_addr || !dst->fd_addr) return GEM_VDI_ERR_INVAL;
+            sx0 = pb->ptsin[0]; sy0 = pb->ptsin[1]; sx1 = pb->ptsin[2]; sy1 = pb->ptsin[3];
+            dx0 = pb->ptsin[4]; dy0 = pb->ptsin[5]; dx1 = pb->ptsin[6]; dy1 = pb->ptsin[7];
+            if (sx0 > sx1) { int32_t t = sx0; sx0 = sx1; sx1 = t; }
+            if (sy0 > sy1) { int32_t t = sy0; sy0 = sy1; sy1 = t; }
+            if (dx0 > dx1) { int32_t t = dx0; dx0 = dx1; dx1 = t; }
+            if (dy0 > dy1) { int32_t t = dy0; dy0 = dy1; dy1 = t; }
+            w = (sx1 - sx0 + 1 < dx1 - dx0 + 1) ? (sx1 - sx0 + 1) : (dx1 - dx0 + 1);
+            h = (sy1 - sy0 + 1 < dy1 - dy0 + 1) ? (sy1 - sy0 + 1) : (dy1 - dy0 + 1);
+            mask = (dst->fd_nplanes == 32u) ? 0xFFFFFFFFu : ((dst->fd_nplanes == 8u) ? 0xFFu : 1u);
+            rev_y = (src->fd_addr == dst->fd_addr && dy0 > sy0);
+            rev_x = (src->fd_addr == dst->fd_addr && dy0 == sy0 && dx0 > sx0);
+            for (ry = 0; ry < h; ++ry) {
+                int32_t iy = rev_y ? (h - 1 - ry) : ry;
+                int32_t ty = dy0 + iy;
+                if (dst == &wk->surface && (ty < wk->clip_eff.y0 || ty > wk->clip_eff.y1)) continue;
+                for (rx = 0; rx < w; ++rx) {
+                    int32_t ix = rev_x ? (w - 1 - rx) : rx;
+                    int32_t tx = dx0 + ix;
+                    uint32_t sp, dp, outp;
+                    if (dst == &wk->surface && (tx < wk->clip_eff.x0 || tx > wk->clip_eff.x1)) continue;
+                    sp = mfdb_read_px(src, sx0 + ix, sy0 + iy);
+                    dp = mfdb_read_px(dst, tx, ty);
+                    outp = vdi_raster_logic(lop, sp, dp, mask);
+                    if (dst->fd_nplanes == 32u) outp |= 0xFF000000u;
+                    mfdb_write_px(dst, tx, ty, outp);
+                    wk->pixels_drawn++;
+                }
+            }
+            return GEM_VDI_OK;
+        }
+
+        case VDI_OP_VRT_CPYFM: {
+            const gem_vdi_mfdb_t *src = (const gem_vdi_mfdb_t *)pb->ptr1;
+            gem_vdi_mfdb_t *dst = (gem_vdi_mfdb_t *)pb->ptr2;
+            int16_t mode = (pb->intin && n_intin >= 1) ? pb->intin[0] : VDI_MD_REPLACE;
+            uint16_t fg_i = (pb->intin && n_intin >= 2) ? vdi_clamp_color(wk, pb->intin[1]) : 1u;
+            uint16_t bg_i = (pb->intin && n_intin >= 3) ? vdi_clamp_color(wk, pb->intin[2]) : 0u;
+            int32_t sx0, sy0, sx1, sy1, dx0, dy0, dx1, dy1, w, h, rx, ry;
+            int16_t saved_wr = wk->wr_mode;
+            if (!pb->ptsin || n_ptsin < 4) return GEM_VDI_ERR_INVAL;
+            if (!src || !src->fd_addr) src = &wk->surface;
+            if (!dst || !dst->fd_addr) dst = &wk->surface;
+            if (!src->fd_addr || !dst->fd_addr) return GEM_VDI_ERR_INVAL;
+            sx0 = pb->ptsin[0]; sy0 = pb->ptsin[1]; sx1 = pb->ptsin[2]; sy1 = pb->ptsin[3];
+            dx0 = pb->ptsin[4]; dy0 = pb->ptsin[5]; dx1 = pb->ptsin[6]; dy1 = pb->ptsin[7];
+            if (sx0 > sx1) { int32_t t = sx0; sx0 = sx1; sx1 = t; }
+            if (sy0 > sy1) { int32_t t = sy0; sy0 = sy1; sy1 = t; }
+            if (dx0 > dx1) { int32_t t = dx0; dx0 = dx1; dx1 = t; }
+            if (dy0 > dy1) { int32_t t = dy0; dy0 = dy1; dy1 = t; }
+            w = (sx1 - sx0 + 1 < dx1 - dx0 + 1) ? (sx1 - sx0 + 1) : (dx1 - dx0 + 1);
+            h = (sy1 - sy0 + 1 < dy1 - dy0 + 1) ? (sy1 - sy0 + 1) : (dy1 - dy0 + 1);
+            wk->wr_mode = (mode >= 1 && mode <= 4) ? mode : VDI_MD_REPLACE;
+            for (ry = 0; ry < h; ++ry) {
+                int32_t ty = dy0 + ry;
+                if (dst == &wk->surface && (ty < wk->clip_eff.y0 || ty > wk->clip_eff.y1)) continue;
+                for (rx = 0; rx < w; ++rx) {
+                    int32_t tx = dx0 + rx;
+                    uint32_t bit = mfdb_read_px(src, sx0 + rx, sy0 + ry) & 1u;
+                    if (dst == &wk->surface && (tx < wk->clip_eff.x0 || tx > wk->clip_eff.x1)) continue;
+                    if (dst->fd_nplanes == 32u) {
+                        uint32_t fg = wk->palette_argb[fg_i];
+                        uint32_t bg = wk->palette_argb[bg_i];
+                        uint32_t dp = mfdb_read_px(dst, tx, ty);
+                        uint32_t xm = ((fg & 0x00FFFFFFu) == 0u) ? 0x00FFFFFFu : (fg & 0x00FFFFFFu);
+                        if (wk->wr_mode == VDI_MD_REPLACE) mfdb_write_px(dst, tx, ty, bit ? fg : bg);
+                        else if (wk->wr_mode == VDI_MD_TRANS && bit) mfdb_write_px(dst, tx, ty, fg);
+                        else if (wk->wr_mode == VDI_MD_XOR && bit) mfdb_write_px(dst, tx, ty, 0xFF000000u | ((dp ^ xm) & 0x00FFFFFFu));
+                        else if (wk->wr_mode == VDI_MD_ERASE && !bit) mfdb_write_px(dst, tx, ty, fg);
+                    } else {
+                        if (wk->wr_mode == VDI_MD_REPLACE) mfdb_write_px(dst, tx, ty, bit ? fg_i : bg_i);
+                        else if (wk->wr_mode == VDI_MD_TRANS && bit) mfdb_write_px(dst, tx, ty, fg_i);
+                        else if (wk->wr_mode == VDI_MD_XOR && bit) mfdb_write_px(dst, tx, ty, mfdb_read_px(dst, tx, ty) ^ 1u);
+                        else if (wk->wr_mode == VDI_MD_ERASE && !bit) mfdb_write_px(dst, tx, ty, fg_i);
+                    }
+                    wk->pixels_drawn++;
+                }
+            }
+            wk->wr_mode = saved_wr;
+            return GEM_VDI_OK;
+        }
+
+        case VDI_OP_VR_TRNFM: {
+            const gem_vdi_mfdb_t *src = (const gem_vdi_mfdb_t *)pb->ptr1;
+            gem_vdi_mfdb_t *dst = (gem_vdi_mfdb_t *)pb->ptr2;
+            uint32_t wd, plane_words, y, x, p;
+            if (!src || !dst || !src->fd_addr || !dst->fd_addr) return GEM_VDI_ERR_INVAL;
+            wd = src->fd_wdwidth ? (uint32_t)src->fd_wdwidth : (((uint32_t)src->fd_w + 15u) >> 4);
+            plane_words = wd * (uint32_t)src->fd_h;
+            if (src->fd_stand == 1u && dst->fd_stand == 0u && dst->fd_nplanes == 8u) {
+                /* Planar standard format -> 8-bit chunky pixels */
+                const uint16_t *sp = (const uint16_t *)src->fd_addr;
+                uint8_t *dp = (uint8_t *)dst->fd_addr;
+                for (y = 0u; y < (uint32_t)src->fd_h; ++y) {
+                    for (x = 0u; x < (uint32_t)src->fd_w; ++x) {
+                        uint8_t val = 0u;
+                        for (p = 0u; p < (uint32_t)src->fd_nplanes && p < 8u; ++p) {
+                            uint16_t word = sp[p * plane_words + y * wd + (x >> 4)];
+                            if ((word >> (15u - (x & 15u))) & 1u) val |= (uint8_t)(1u << p);
+                        }
+                        dp[y * (uint32_t)dst->fd_w + x] = val;
+                    }
+                }
+            } else if (src->fd_stand == 0u && dst->fd_stand == 1u && src->fd_nplanes == 8u) {
+                /* 8-bit chunky pixels -> Planar standard format */
+                const uint8_t *sp = (const uint8_t *)src->fd_addr;
+                uint16_t *dp = (uint16_t *)dst->fd_addr;
+                uint32_t np = dst->fd_nplanes > 0u ? (uint32_t)dst->fd_nplanes : 4u;
+                vdi_memzero(dp, (size_t)plane_words * (size_t)np * 2u);
+                for (y = 0u; y < (uint32_t)src->fd_h; ++y) {
+                    for (x = 0u; x < (uint32_t)src->fd_w; ++x) {
+                        uint8_t val = sp[y * (uint32_t)src->fd_w + x];
+                        for (p = 0u; p < np && p < 8u; ++p) {
+                            if ((val >> p) & 1u) {
+                                dp[p * plane_words + y * wd + (x >> 4)] |= (uint16_t)(1u << (15u - (x & 15u)));
+                            }
+                        }
+                    }
+                }
+            } else {
+                /* 1-plane direct copy */
+                vdi_memcpy(dst->fd_addr, src->fd_addr, (size_t)plane_words * 2u);
+            }
+            return GEM_VDI_OK;
+        }
+
+        case VDI_OP_VSC_FORM:
+            if (pb->intin && n_intin >= 37) {
+                int i;
+                for (i = 0; i < 37; ++i) wk->cursor_form[i] = pb->intin[i];
+            }
+            return GEM_VDI_OK;
+
+        case VDI_OP_V_SHOW_C:
+            if (pb->intin && n_intin >= 1 && pb->intin[0] != 0) wk->cursor_hide_depth = 0u;
+            else if (wk->cursor_hide_depth > 0u) wk->cursor_hide_depth--;
+            return GEM_VDI_OK;
+
+        case VDI_OP_V_HIDE_C:
+            wk->cursor_hide_depth++;
+            return GEM_VDI_OK;
+
+        case VDI_OP_VQ_MOUSE:
+            if (pb->intout) { pb->intout[0] = wk->mouse_buttons; pb->contrl[4] = 1; }
+            if (pb->ptsout) { pb->ptsout[0] = wk->mouse_x; pb->ptsout[1] = wk->mouse_y; pb->contrl[2] = 1; }
+            return GEM_VDI_OK;
+
+        case VDI_OP_VQ_KEY_S:
+            if (pb->intout) { pb->intout[0] = wk->key_shift; pb->contrl[4] = 1; }
+            return GEM_VDI_OK;
+
+        case VDI_OP_LOCATOR:
+            if (pb->ptsout) { pb->ptsout[0] = wk->mouse_x; pb->ptsout[1] = wk->mouse_y; pb->contrl[2] = 1; }
+            if (pb->intout) { pb->intout[0] = (int16_t)(wk->mouse_buttons ? (0x20 + wk->mouse_buttons) : 0); pb->contrl[4] = 1; }
+            return GEM_VDI_OK;
+
+        case VDI_OP_VST_LOAD_FONTS:
+            if (pb->intout) { pb->intout[0] = (int16_t)ctx->font_count; pb->contrl[4] = 1; }
+            return GEM_VDI_OK;
+
+        case VDI_OP_VST_UNLOAD_FONTS:
+            return GEM_VDI_OK;
+
+        default:
+            return GEM_VDI_ERR_UNSUPPORTED;
+    }
+}
+
+/* =========================================================================
+ * Binary 0xFFFF .GEM Metafile Player (Replays into ANY Open Workstation)
+ * ========================================================================= */
+
+int32_t gem_vdi_replay_metafile(gem_vdi_ctx_t *ctx, int16_t handle,
+                                const uint8_t *meta_bytes, size_t meta_len,
+                                uint32_t *out_records_replayed) {
+    gem_vdi_wk_t *wk = vdi_get_wk(ctx, handle);
+    uint16_t magic, hdr_words;
+    int is_be = 0;
+    size_t pos;
+    uint32_t recs = 0u;
+    int16_t contrl[12];
+    int16_t ptsin[GEM_VDI_MAX_POLY_VERTS * 2];
+    int16_t intin[256];
+    int16_t intout[64];
+    int16_t ptsout[32];
+    gem_vdi_pb_t pb;
+    if (!wk || !meta_bytes || meta_len < 6u) return GEM_VDI_ERR_INVAL;
+
+    magic = vdi_get_le16(meta_bytes);
+    if (magic != 0xFFFFu) return GEM_VDI_ERR_INVAL;
+    hdr_words = vdi_get_le16(meta_bytes + 2u);
+    if (hdr_words < 2u || hdr_words > 256u) {
+        hdr_words = vdi_get_be16(meta_bytes + 2u);
+        if (hdr_words < 2u || hdr_words > 256u) return GEM_VDI_ERR_INVAL;
+        is_be = 1;
+    }
+    pos = (size_t)hdr_words * 2u;
+    if (pos > meta_len) return GEM_VDI_ERR_BOUNDS;
+
+    pb.contrl = contrl;
+    pb.intin  = intin;
+    pb.ptsin  = ptsin;
+    pb.intout = intout;
+    pb.ptsout = ptsout;
+    pb.ptr1   = NULL;
+    pb.ptr2   = NULL;
+
+    while (pos + 2u <= meta_len) {
+        uint16_t op_u = is_be ? vdi_get_be16(meta_bytes + pos) : vdi_get_le16(meta_bytes + pos);
+        int16_t op = (int16_t)op_u;
+        uint16_t n_pts, n_int, sub_id, i;
+        if (op_u == 0xFFFFu) break; /* EOF sentinel */
+        if (pos + 8u > meta_len) return GEM_VDI_ERR_BOUNDS;
+        n_pts  = is_be ? vdi_get_be16(meta_bytes + pos + 2u) : vdi_get_le16(meta_bytes + pos + 2u);
+        n_int  = is_be ? vdi_get_be16(meta_bytes + pos + 4u) : vdi_get_le16(meta_bytes + pos + 4u);
+        sub_id = is_be ? vdi_get_be16(meta_bytes + pos + 6u) : vdi_get_le16(meta_bytes + pos + 6u);
+        pos += 8u;
+        if (pos + ((size_t)n_pts * 2u + (size_t)n_int) * 2u > meta_len) return GEM_VDI_ERR_BOUNDS;
+
+        for (i = 0u; i < n_pts; ++i) {
+            int16_t x = (int16_t)(is_be ? vdi_get_be16(meta_bytes + pos) : vdi_get_le16(meta_bytes + pos));
+            int16_t y = (int16_t)(is_be ? vdi_get_be16(meta_bytes + pos + 2u) : vdi_get_le16(meta_bytes + pos + 2u));
+            pos += 4u;
+            if (i < GEM_VDI_MAX_POLY_VERTS) {
+                ptsin[i * 2u]     = x;
+                ptsin[i * 2u + 1u] = y;
+            }
+        }
+        for (i = 0u; i < n_int; ++i) {
+            int16_t v = (int16_t)(is_be ? vdi_get_be16(meta_bytes + pos) : vdi_get_le16(meta_bytes + pos));
+            pos += 2u;
+            if (i < 256u) intin[i] = v;
+        }
+        if (n_pts > GEM_VDI_MAX_POLY_VERTS) n_pts = GEM_VDI_MAX_POLY_VERTS;
+        if (n_int > 256u) n_int = 256u;
+
+        vdi_memzero(contrl, sizeof(contrl));
+        contrl[0] = op;
+        contrl[1] = (int16_t)n_pts;
+        contrl[3] = (int16_t)n_int;
+        contrl[5] = (int16_t)sub_id;
+        contrl[6] = handle;
+        (void)gem_vdi_dispatch(ctx, &pb);
+        recs++;
+    }
+    if (out_records_replayed) *out_records_replayed = recs;
+    return GEM_VDI_OK;
+}
+
+/* =========================================================================
+ * Direct C Bindings (Thin Wrappers over Canonical gem_vdi_dispatch)
+ * ========================================================================= */
+
+static void vdi_call_simple(gem_vdi_ctx_t *ctx, int16_t op, int16_t sub_id, int16_t handle,
+                            const int16_t *ptsin, int16_t n_pts,
+                            const int16_t *intin, int16_t n_int,
+                            int16_t *intout, int16_t *ptsout) {
+    int16_t contrl[12] = {0};
+    gem_vdi_pb_t pb;
+    contrl[0] = op;
+    contrl[1] = n_pts;
+    contrl[3] = n_int;
+    contrl[5] = sub_id;
+    contrl[6] = handle;
+    pb.contrl = contrl;
+    pb.ptsin  = (int16_t *)ptsin;
+    pb.intin  = (int16_t *)intin;
+    pb.intout = intout;
+    pb.ptsout = ptsout;
+    pb.ptr1   = NULL;
+    pb.ptr2   = NULL;
+    (void)gem_vdi_dispatch(ctx, &pb);
+}
+
+int16_t gem_v_opnwk(gem_vdi_ctx_t *ctx, const int16_t work_in[11], int16_t *handle, int16_t work_out[57]) {
+    int16_t contrl[12] = {0};
+    int16_t io[45] = {0}, po[12] = {0};
+    gem_vdi_pb_t pb;
+    int i;
+    contrl[0] = VDI_OP_OPNWK;
+    contrl[3] = 11;
+    pb.contrl = contrl;
+    pb.intin  = (int16_t *)work_in;
+    pb.ptsin  = NULL;
+    pb.intout = io;
+    pb.ptsout = po;
+    pb.ptr1   = NULL;
+    pb.ptr2   = NULL;
+    if (gem_vdi_dispatch(ctx, &pb) != GEM_VDI_OK) {
+        if (handle) *handle = 0;
+        return 0;
+    }
+    if (handle) *handle = contrl[6];
+    if (work_out) {
+        for (i = 0; i < 45; ++i) work_out[i] = io[i];
+        for (i = 0; i < 12; ++i) work_out[45 + i] = po[i];
+    }
+    return contrl[6];
+}
+
+void gem_v_clswk(gem_vdi_ctx_t *ctx, int16_t handle) {
+    vdi_call_simple(ctx, VDI_OP_CLSWK, 0, handle, NULL, 0, NULL, 0, NULL, NULL);
+}
+
+int16_t gem_v_opnvwk(gem_vdi_ctx_t *ctx, const int16_t work_in[11], int16_t *handle, int16_t work_out[57]) {
+    int16_t contrl[12] = {0};
+    int16_t io[45] = {0}, po[12] = {0};
+    gem_vdi_pb_t pb;
+    int i;
+    if (!handle) return 0;
+    contrl[0] = VDI_OP_OPNVWK;
+    contrl[3] = 11;
+    contrl[6] = *handle;
+    pb.contrl = contrl;
+    pb.intin  = (int16_t *)work_in;
+    pb.ptsin  = NULL;
+    pb.intout = io;
+    pb.ptsout = po;
+    pb.ptr1   = NULL;
+    pb.ptr2   = NULL;
+    if (gem_vdi_dispatch(ctx, &pb) != GEM_VDI_OK) {
+        *handle = 0;
+        return 0;
+    }
+    *handle = contrl[6];
+    if (work_out) {
+        for (i = 0; i < 45; ++i) work_out[i] = io[i];
+        for (i = 0; i < 12; ++i) work_out[45 + i] = po[i];
+    }
+    return contrl[6];
+}
+
+void gem_v_clsvwk(gem_vdi_ctx_t *ctx, int16_t handle) {
+    vdi_call_simple(ctx, VDI_OP_CLSVWK, 0, handle, NULL, 0, NULL, 0, NULL, NULL);
+}
+
+void gem_v_clrwk(gem_vdi_ctx_t *ctx, int16_t handle) {
+    vdi_call_simple(ctx, VDI_OP_CLRWK, 0, handle, NULL, 0, NULL, 0, NULL, NULL);
+}
+
+void gem_v_updwk(gem_vdi_ctx_t *ctx, int16_t handle) {
+    vdi_call_simple(ctx, VDI_OP_UPDWK, 0, handle, NULL, 0, NULL, 0, NULL, NULL);
+}
+
+void gem_vq_extnd(gem_vdi_ctx_t *ctx, int16_t handle, int16_t owflag, int16_t work_out[57]) {
+    int16_t io[45] = {0}, po[12] = {0};
+    int i;
+    vdi_call_simple(ctx, VDI_OP_VQ_EXTND, 0, handle, NULL, 0, &owflag, 1, io, po);
+    if (work_out) {
+        for (i = 0; i < 45; ++i) work_out[i] = io[i];
+        for (i = 0; i < 12; ++i) work_out[45 + i] = po[i];
+    }
+}
+
+void gem_v_pline(gem_vdi_ctx_t *ctx, int16_t handle, int16_t count, const int16_t *xy) {
+    vdi_call_simple(ctx, VDI_OP_PLINE, 0, handle, xy, count, NULL, 0, NULL, NULL);
+}
+
+void gem_v_pmarker(gem_vdi_ctx_t *ctx, int16_t handle, int16_t count, const int16_t *xy) {
+    vdi_call_simple(ctx, VDI_OP_PMARKER, 0, handle, xy, count, NULL, 0, NULL, NULL);
+}
+
+void gem_v_gtext(gem_vdi_ctx_t *ctx, int16_t handle, int16_t x, int16_t y, const char *str) {
+    int16_t pt[2] = { x, y };
+    int16_t ii[256];
+    size_t n = vdi_strlen(str), i;
+    if (n > 256u) n = 256u;
+    for (i = 0u; i < n; ++i) ii[i] = (int16_t)(uint8_t)str[i];
+    vdi_call_simple(ctx, VDI_OP_GTEXT, 0, handle, pt, 1, ii, (int16_t)n, NULL, NULL);
+}
+
+void gem_v_fillarea(gem_vdi_ctx_t *ctx, int16_t handle, int16_t count, const int16_t *xy) {
+    vdi_call_simple(ctx, VDI_OP_FILLAREA, 0, handle, xy, count, NULL, 0, NULL, NULL);
+}
+
+void gem_vr_recfl(gem_vdi_ctx_t *ctx, int16_t handle, const int16_t xy[4]) {
+    vdi_call_simple(ctx, VDI_OP_VR_RECFL, 0, handle, xy, 2, NULL, 0, NULL, NULL);
+}
+
+void gem_v_bar(gem_vdi_ctx_t *ctx, int16_t handle, const int16_t xy[4]) {
+    vdi_call_simple(ctx, VDI_OP_GDP, VDI_GDP_BAR, handle, xy, 2, NULL, 0, NULL, NULL);
+}
+
+void gem_v_arc(gem_vdi_ctx_t *ctx, int16_t handle, int16_t xc, int16_t yc, int16_t r, int16_t sang, int16_t eang) {
+    int16_t pts[8] = { xc, yc, 0, 0, 0, 0, r, 0 };
+    int16_t ii[2] = { sang, eang };
+    vdi_call_simple(ctx, VDI_OP_GDP, VDI_GDP_ARC, handle, pts, 4, ii, 2, NULL, NULL);
+}
+
+void gem_v_pieslice(gem_vdi_ctx_t *ctx, int16_t handle, int16_t xc, int16_t yc, int16_t r, int16_t sang, int16_t eang) {
+    int16_t pts[8] = { xc, yc, 0, 0, 0, 0, r, 0 };
+    int16_t ii[2] = { sang, eang };
+    vdi_call_simple(ctx, VDI_OP_GDP, VDI_GDP_PIESLICE, handle, pts, 4, ii, 2, NULL, NULL);
+}
+
+void gem_v_circle(gem_vdi_ctx_t *ctx, int16_t handle, int16_t xc, int16_t yc, int16_t r) {
+    int16_t pts[6] = { xc, yc, 0, 0, r, 0 };
+    vdi_call_simple(ctx, VDI_OP_GDP, VDI_GDP_CIRCLE, handle, pts, 3, NULL, 0, NULL, NULL);
+}
+
+void gem_v_ellipse(gem_vdi_ctx_t *ctx, int16_t handle, int16_t xc, int16_t yc, int16_t xrad, int16_t yrad) {
+    int16_t pts[4] = { xc, yc, xrad, yrad };
+    vdi_call_simple(ctx, VDI_OP_GDP, VDI_GDP_ELLIPSE, handle, pts, 2, NULL, 0, NULL, NULL);
+}
+
+void gem_v_ellarc(gem_vdi_ctx_t *ctx, int16_t handle, int16_t xc, int16_t yc, int16_t xrad, int16_t yrad, int16_t sang, int16_t eang) {
+    int16_t pts[4] = { xc, yc, xrad, yrad };
+    int16_t ii[2] = { sang, eang };
+    vdi_call_simple(ctx, VDI_OP_GDP, VDI_GDP_ELLARC, handle, pts, 2, ii, 2, NULL, NULL);
+}
+
+void gem_v_ellpie(gem_vdi_ctx_t *ctx, int16_t handle, int16_t xc, int16_t yc, int16_t xrad, int16_t yrad, int16_t sang, int16_t eang) {
+    int16_t pts[4] = { xc, yc, xrad, yrad };
+    int16_t ii[2] = { sang, eang };
+    vdi_call_simple(ctx, VDI_OP_GDP, VDI_GDP_ELLPIE, handle, pts, 2, ii, 2, NULL, NULL);
+}
+
+void gem_v_rbox(gem_vdi_ctx_t *ctx, int16_t handle, const int16_t xy[4]) {
+    vdi_call_simple(ctx, VDI_OP_GDP, VDI_GDP_RBOX, handle, xy, 2, NULL, 0, NULL, NULL);
+}
+
+void gem_v_rfbox(gem_vdi_ctx_t *ctx, int16_t handle, const int16_t xy[4]) {
+    vdi_call_simple(ctx, VDI_OP_GDP, VDI_GDP_RFBOX, handle, xy, 2, NULL, 0, NULL, NULL);
+}
+
+void gem_v_justified(gem_vdi_ctx_t *ctx, int16_t handle, int16_t x, int16_t y, const char *str,
+                     int16_t length, int16_t word_space, int16_t char_space) {
+    int16_t pts[4] = { x, y, length, 0 };
+    int16_t ii[258];
+    size_t n = vdi_strlen(str), i;
+    if (n > 256u) n = 256u;
+    ii[0] = word_space;
+    ii[1] = char_space;
+    for (i = 0u; i < n; ++i) ii[2u + i] = (int16_t)(uint8_t)str[i];
+    vdi_call_simple(ctx, VDI_OP_GDP, VDI_GDP_JUSTIFIED, handle, pts, 2, ii, (int16_t)(2u + n), NULL, NULL);
+}
+
+void gem_v_contourfill(gem_vdi_ctx_t *ctx, int16_t handle, int16_t x, int16_t y, int16_t index) {
+    int16_t pt[2] = { x, y };
+    vdi_call_simple(ctx, VDI_OP_CONTOURFILL, 0, handle, pt, 1, &index, 1, NULL, NULL);
+}
+
+void gem_v_bez(gem_vdi_ctx_t *ctx, int16_t handle, int16_t count, const int16_t *xy,
+               const uint8_t *bezarr, int16_t extent[4], int16_t *totpts, int16_t *totmoves) {
+    int16_t ii[GEM_VDI_MAX_POLY_VERTS];
+    int16_t io[2] = {0}, po[4] = {0};
+    int16_t n = count > (int16_t)GEM_VDI_MAX_POLY_VERTS ? (int16_t)GEM_VDI_MAX_POLY_VERTS : count;
+    int16_t i;
+    for (i = 0; i < n; ++i) ii[i] = bezarr ? (int16_t)bezarr[i] : 0;
+    vdi_call_simple(ctx, VDI_OP_PLINE, 13, handle, xy, n, ii, n, io, po);
+    if (extent) { extent[0] = po[0]; extent[1] = po[1]; extent[2] = po[2]; extent[3] = po[3]; }
+    if (totpts) *totpts = io[0];
+    if (totmoves) *totmoves = io[1];
+}
+
+void gem_v_bez_fill(gem_vdi_ctx_t *ctx, int16_t handle, int16_t count, const int16_t *xy,
+                    const uint8_t *bezarr, int16_t extent[4], int16_t *totpts, int16_t *totmoves) {
+    int16_t ii[GEM_VDI_MAX_POLY_VERTS];
+    int16_t io[2] = {0}, po[4] = {0};
+    int16_t n = count > (int16_t)GEM_VDI_MAX_POLY_VERTS ? (int16_t)GEM_VDI_MAX_POLY_VERTS : count;
+    int16_t i;
+    for (i = 0; i < n; ++i) ii[i] = bezarr ? (int16_t)bezarr[i] : 0;
+    vdi_call_simple(ctx, VDI_OP_FILLAREA, 13, handle, xy, n, ii, n, io, po);
+    if (extent) { extent[0] = po[0]; extent[1] = po[1]; extent[2] = po[2]; extent[3] = po[3]; }
+    if (totpts) *totpts = io[0];
+    if (totmoves) *totmoves = io[1];
+}
+
+int16_t gem_v_bez_on(gem_vdi_ctx_t *ctx, int16_t handle) {
+    int16_t pt[2] = {0, 0}, io[1] = {0};
+    vdi_call_simple(ctx, VDI_OP_GDP, VDI_GDP_BEZ_CTRL, handle, pt, 1, NULL, 0, io, NULL);
+    return io[0];
+}
+
+void gem_v_bez_off(gem_vdi_ctx_t *ctx, int16_t handle) {
+    vdi_call_simple(ctx, VDI_OP_GDP, VDI_GDP_BEZ_CTRL, handle, NULL, 0, NULL, 0, NULL, NULL);
+}
+
+void gem_vs_clip(gem_vdi_ctx_t *ctx, int16_t handle, int16_t clip_flag, const int16_t xy[4]) {
+    vdi_call_simple(ctx, VDI_OP_VS_CLIP, 0, handle, xy, 2, &clip_flag, 1, NULL, NULL);
+}
+
+int16_t gem_vswr_mode(gem_vdi_ctx_t *ctx, int16_t handle, int16_t mode) {
+    int16_t io[1] = {0};
+    vdi_call_simple(ctx, VDI_OP_VSWR_MODE, 0, handle, NULL, 0, &mode, 1, io, NULL);
+    return io[0];
+}
+
+void gem_vs_color(gem_vdi_ctx_t *ctx, int16_t handle, int16_t index, const int16_t rgb[3]) {
+    int16_t ii[4] = { index, rgb[0], rgb[1], rgb[2] };
+    vdi_call_simple(ctx, VDI_OP_VS_COLOR, 0, handle, NULL, 0, ii, 4, NULL, NULL);
+}
+
+int16_t gem_vq_color(gem_vdi_ctx_t *ctx, int16_t handle, int16_t index, int16_t set_flag, int16_t rgb[3]) {
+    int16_t ii[2] = { index, set_flag };
+    int16_t io[4] = { -1, 0, 0, 0 };
+    vdi_call_simple(ctx, VDI_OP_VQ_COLOR, 0, handle, NULL, 0, ii, 2, io, NULL);
+    if (rgb && io[0] >= 0) { rgb[0] = io[1]; rgb[1] = io[2]; rgb[2] = io[3]; }
+    return io[0];
+}
+
+int16_t gem_vsl_type(gem_vdi_ctx_t *ctx, int16_t handle, int16_t style) {
+    int16_t io[1] = {0};
+    vdi_call_simple(ctx, VDI_OP_VSL_TYPE, 0, handle, NULL, 0, &style, 1, io, NULL);
+    return io[0];
+}
+
+void gem_vsl_udsty(gem_vdi_ctx_t *ctx, int16_t handle, uint16_t pattern) {
+    int16_t p = (int16_t)pattern;
+    vdi_call_simple(ctx, VDI_OP_VSL_UDSTY, 0, handle, NULL, 0, &p, 1, NULL, NULL);
+}
+
+int16_t gem_vsl_width(gem_vdi_ctx_t *ctx, int16_t handle, int16_t width) {
+    int16_t pt[2] = { width, 0 }, po[2] = {0};
+    vdi_call_simple(ctx, VDI_OP_VSL_WIDTH, 0, handle, pt, 1, NULL, 0, NULL, po);
+    return po[0];
+}
+
+int16_t gem_vsl_color(gem_vdi_ctx_t *ctx, int16_t handle, int16_t color) {
+    int16_t io[1] = {0};
+    vdi_call_simple(ctx, VDI_OP_VSL_COLOR, 0, handle, NULL, 0, &color, 1, io, NULL);
+    return io[0];
+}
+
+void gem_vsl_ends(gem_vdi_ctx_t *ctx, int16_t handle, int16_t beg_style, int16_t end_style) {
+    int16_t ii[2] = { beg_style, end_style };
+    vdi_call_simple(ctx, VDI_OP_VSL_ENDS, 0, handle, NULL, 0, ii, 2, NULL, NULL);
+}
+
+int16_t gem_vsm_type(gem_vdi_ctx_t *ctx, int16_t handle, int16_t type) {
+    int16_t io[1] = {0};
+    vdi_call_simple(ctx, VDI_OP_VSM_TYPE, 0, handle, NULL, 0, &type, 1, io, NULL);
+    return io[0];
+}
+
+int16_t gem_vsm_height(gem_vdi_ctx_t *ctx, int16_t handle, int16_t height) {
+    int16_t pt[2] = { 0, height }, po[2] = {0};
+    vdi_call_simple(ctx, VDI_OP_VSM_HEIGHT, 0, handle, pt, 1, NULL, 0, NULL, po);
+    return po[1];
+}
+
+int16_t gem_vsm_color(gem_vdi_ctx_t *ctx, int16_t handle, int16_t color) {
+    int16_t io[1] = {0};
+    vdi_call_simple(ctx, VDI_OP_VSM_COLOR, 0, handle, NULL, 0, &color, 1, io, NULL);
+    return io[0];
+}
+
+int16_t gem_vsf_interior(gem_vdi_ctx_t *ctx, int16_t handle, int16_t style) {
+    int16_t io[1] = {0};
+    vdi_call_simple(ctx, VDI_OP_VSF_INTERIOR, 0, handle, NULL, 0, &style, 1, io, NULL);
+    return io[0];
+}
+
+int16_t gem_vsf_style(gem_vdi_ctx_t *ctx, int16_t handle, int16_t index) {
+    int16_t io[1] = {0};
+    vdi_call_simple(ctx, VDI_OP_VSF_STYLE, 0, handle, NULL, 0, &index, 1, io, NULL);
+    return io[0];
+}
+
+int16_t gem_vsf_color(gem_vdi_ctx_t *ctx, int16_t handle, int16_t color) {
+    int16_t io[1] = {0};
+    vdi_call_simple(ctx, VDI_OP_VSF_COLOR, 0, handle, NULL, 0, &color, 1, io, NULL);
+    return io[0];
+}
+
+int16_t gem_vsf_perimeter(gem_vdi_ctx_t *ctx, int16_t handle, int16_t per_vis) {
+    int16_t io[1] = {0};
+    vdi_call_simple(ctx, VDI_OP_VSF_PERIMETER, 0, handle, NULL, 0, &per_vis, 1, io, NULL);
+    return io[0];
+}
+
+void gem_vsf_udpat(gem_vdi_ctx_t *ctx, int16_t handle, const uint16_t pattern[16]) {
+    int16_t ii[16];
+    int i;
+    for (i = 0; i < 16; ++i) ii[i] = (int16_t)pattern[i];
+    vdi_call_simple(ctx, VDI_OP_VSF_UDPAT, 0, handle, NULL, 0, ii, 16, NULL, NULL);
+}
+
+int16_t gem_vst_font(gem_vdi_ctx_t *ctx, int16_t handle, int16_t font) {
+    int16_t io[1] = {0};
+    vdi_call_simple(ctx, VDI_OP_VST_FONT, 0, handle, NULL, 0, &font, 1, io, NULL);
+    return io[0];
+}
+
+int16_t gem_vst_color(gem_vdi_ctx_t *ctx, int16_t handle, int16_t color) {
+    int16_t io[1] = {0};
+    vdi_call_simple(ctx, VDI_OP_VST_COLOR, 0, handle, NULL, 0, &color, 1, io, NULL);
+    return io[0];
+}
+
+void gem_vst_height(gem_vdi_ctx_t *ctx, int16_t handle, int16_t height,
+                    int16_t *char_w, int16_t *char_h, int16_t *cell_w, int16_t *cell_h) {
+    int16_t pt[2] = { 0, height }, po[4] = {0};
+    vdi_call_simple(ctx, VDI_OP_VST_HEIGHT, 0, handle, pt, 1, NULL, 0, NULL, po);
+    if (char_w) *char_w = po[0];
+    if (char_h) *char_h = po[1];
+    if (cell_w) *cell_w = po[2];
+    if (cell_h) *cell_h = po[3];
+}
+
+int16_t gem_vst_point(gem_vdi_ctx_t *ctx, int16_t handle, int16_t point,
+                      int16_t *char_w, int16_t *char_h, int16_t *cell_w, int16_t *cell_h) {
+    int16_t io[1] = {0}, po[4] = {0};
+    vdi_call_simple(ctx, VDI_OP_VST_POINT, 0, handle, NULL, 0, &point, 1, io, po);
+    if (char_w) *char_w = po[0];
+    if (char_h) *char_h = po[1];
+    if (cell_w) *cell_w = po[2];
+    if (cell_h) *cell_h = po[3];
+    return io[0];
+}
+
+int16_t gem_vst_rotation(gem_vdi_ctx_t *ctx, int16_t handle, int16_t angle) {
+    int16_t io[1] = {0};
+    vdi_call_simple(ctx, VDI_OP_VST_ROTATION, 0, handle, NULL, 0, &angle, 1, io, NULL);
+    return io[0];
+}
+
+uint16_t gem_vst_effects(gem_vdi_ctx_t *ctx, int16_t handle, uint16_t effect) {
+    int16_t e = (int16_t)effect, io[1] = {0};
+    vdi_call_simple(ctx, VDI_OP_VST_EFFECTS, 0, handle, NULL, 0, &e, 1, io, NULL);
+    return (uint16_t)io[0];
+}
+
+void gem_vst_alignment(gem_vdi_ctx_t *ctx, int16_t handle, int16_t hor_in, int16_t vert_in,
+                       int16_t *hor_out, int16_t *vert_out) {
+    int16_t ii[2] = { hor_in, vert_in }, io[2] = {0};
+    vdi_call_simple(ctx, VDI_OP_VST_ALIGNMENT, 0, handle, NULL, 0, ii, 2, io, NULL);
+    if (hor_out) *hor_out = io[0];
+    if (vert_out) *vert_out = io[1];
+}
+
+void gem_vro_cpyfm(gem_vdi_ctx_t *ctx, int16_t handle, int16_t wr_mode, const int16_t xy[8],
+                   const gem_vdi_mfdb_t *src_mfdb, gem_vdi_mfdb_t *dst_mfdb) {
+    int16_t contrl[12] = {0};
+    gem_vdi_pb_t pb;
+    contrl[0] = VDI_OP_VRO_CPYFM;
+    contrl[1] = 4;
+    contrl[3] = 1;
+    contrl[6] = handle;
+    pb.contrl = contrl;
+    pb.ptsin  = (int16_t *)xy;
+    pb.intin  = &wr_mode;
+    pb.intout = NULL;
+    pb.ptsout = NULL;
+    pb.ptr1   = (void *)src_mfdb;
+    pb.ptr2   = (void *)dst_mfdb;
+    (void)gem_vdi_dispatch(ctx, &pb);
+}
+
+void gem_vrt_cpyfm(gem_vdi_ctx_t *ctx, int16_t handle, int16_t wr_mode, const int16_t xy[8],
+                   const gem_vdi_mfdb_t *src_mfdb, gem_vdi_mfdb_t *dst_mfdb,
+                   int16_t fg_col, int16_t bg_col) {
+    int16_t contrl[12] = {0};
+    int16_t ii[3] = { wr_mode, fg_col, bg_col };
+    gem_vdi_pb_t pb;
+    contrl[0] = VDI_OP_VRT_CPYFM;
+    contrl[1] = 4;
+    contrl[3] = 3;
+    contrl[6] = handle;
+    pb.contrl = contrl;
+    pb.ptsin  = (int16_t *)xy;
+    pb.intin  = ii;
+    pb.intout = NULL;
+    pb.ptsout = NULL;
+    pb.ptr1   = (void *)src_mfdb;
+    pb.ptr2   = (void *)dst_mfdb;
+    (void)gem_vdi_dispatch(ctx, &pb);
+}
+
+void gem_vr_trnfm(gem_vdi_ctx_t *ctx, int16_t handle,
+                  const gem_vdi_mfdb_t *src_mfdb, gem_vdi_mfdb_t *dst_mfdb) {
+    int16_t contrl[12] = {0};
+    gem_vdi_pb_t pb;
+    contrl[0] = VDI_OP_VR_TRNFM;
+    contrl[6] = handle;
+    pb.contrl = contrl;
+    pb.ptsin  = NULL;
+    pb.intin  = NULL;
+    pb.intout = NULL;
+    pb.ptsout = NULL;
+    pb.ptr1   = (void *)src_mfdb;
+    pb.ptr2   = (void *)dst_mfdb;
+    (void)gem_vdi_dispatch(ctx, &pb);
+}
+
+void gem_vql_attributes(gem_vdi_ctx_t *ctx, int16_t handle, int16_t attr[5]) {
+    int16_t io[5] = {0}, po[2] = {0};
+    vdi_call_simple(ctx, VDI_OP_VQL_ATTRIBUTES, 0, handle, NULL, 0, NULL, 0, io, po);
+    if (attr) { attr[0] = io[0]; attr[1] = io[1]; attr[2] = io[2]; attr[3] = po[0]; attr[4] = io[4]; }
+}
+
+void gem_vqm_attributes(gem_vdi_ctx_t *ctx, int16_t handle, int16_t attr[5]) {
+    int16_t io[3] = {0}, po[2] = {0};
+    vdi_call_simple(ctx, VDI_OP_VQM_ATTRIBUTES, 0, handle, NULL, 0, NULL, 0, io, po);
+    if (attr) { attr[0] = io[0]; attr[1] = io[1]; attr[2] = io[2]; attr[3] = po[1]; attr[4] = 0; }
+}
+
+void gem_vqf_attributes(gem_vdi_ctx_t *ctx, int16_t handle, int16_t attr[5]) {
+    int16_t io[5] = {0};
+    vdi_call_simple(ctx, VDI_OP_VQF_ATTRIBUTES, 0, handle, NULL, 0, NULL, 0, io, NULL);
+    if (attr) { int i; for (i = 0; i < 5; ++i) attr[i] = io[i]; }
+}
+
+void gem_vqt_attributes(gem_vdi_ctx_t *ctx, int16_t handle, int16_t attr[10]) {
+    int16_t io[6] = {0}, po[4] = {0};
+    vdi_call_simple(ctx, VDI_OP_VQT_ATTRIBUTES, 0, handle, NULL, 0, NULL, 0, io, po);
+    if (attr) {
+        int i;
+        for (i = 0; i < 6; ++i) attr[i] = io[i];
+        for (i = 0; i < 4; ++i) attr[6 + i] = po[i];
+    }
+}
+
+void gem_vqt_extent(gem_vdi_ctx_t *ctx, int16_t handle, const char *str, int16_t extent[8]) {
+    int16_t ii[256];
+    size_t n = vdi_strlen(str), i;
+    if (n > 256u) n = 256u;
+    for (i = 0u; i < n; ++i) ii[i] = (int16_t)(uint8_t)str[i];
+    vdi_call_simple(ctx, VDI_OP_VQT_EXTENT, 0, handle, NULL, 0, ii, (int16_t)n, NULL, extent);
+}
+
+int16_t gem_vqt_width(gem_vdi_ctx_t *ctx, int16_t handle, uint8_t ch,
+                      int16_t *cell_w, int16_t *left_delta, int16_t *right_delta) {
+    int16_t ii = (int16_t)ch, io[1] = {-1}, po[6] = {0};
+    vdi_call_simple(ctx, VDI_OP_VQT_WIDTH, 0, handle, NULL, 0, &ii, 1, io, po);
+    if (cell_w) *cell_w = po[0];
+    if (left_delta) *left_delta = po[2];
+    if (right_delta) *right_delta = po[4];
+    return io[0];
+}
+
+int16_t gem_vqt_name(gem_vdi_ctx_t *ctx, int16_t handle, int16_t element_num, char name[33]) {
+    int16_t io[33] = {0};
+    int i;
+    vdi_call_simple(ctx, VDI_OP_VQT_NAME, 0, handle, NULL, 0, &element_num, 1, io, NULL);
+    if (name) {
+        for (i = 0; i < 32; ++i) name[i] = (char)(io[1 + i] & 0xFF);
+        name[32] = '\0';
+    }
+    return io[0];
+}
+
+int16_t gem_vqt_fontinfo(gem_vdi_ctx_t *ctx, int16_t handle, int16_t *min_ade, int16_t *max_ade,
+                         int16_t distances[5], int16_t *max_width, int16_t effects[3]) {
+    int16_t io[2] = {0}, po[10] = {0};
+    vdi_call_simple(ctx, VDI_OP_VQT_FONTINFO, 0, handle, NULL, 0, NULL, 0, io, po);
+    if (min_ade) *min_ade = io[0];
+    if (max_ade) *max_ade = io[1];
+    if (max_width) *max_width = po[0];
+    if (distances) {
+        distances[0] = po[1]; distances[1] = po[3]; distances[2] = po[5];
+        distances[3] = po[7]; distances[4] = po[9];
+    }
+    if (effects) {
+        effects[0] = po[2]; effects[1] = po[4]; effects[2] = po[6];
+    }
+    return (io[1] >= io[0]) ? 1 : 0;
+}
+
+int16_t gem_v_get_pixel(gem_vdi_ctx_t *ctx, int16_t handle, int16_t x, int16_t y,
+                        int16_t *pel, int16_t *index) {
+    int16_t pt[2] = { x, y }, io[2] = {0};
+    int16_t contrl[12] = {0};
+    gem_vdi_pb_t pb;
+    contrl[0] = VDI_OP_V_GET_PIXEL;
+    contrl[1] = 1;
+    contrl[6] = handle;
+    pb.contrl = contrl;
+    pb.ptsin  = pt;
+    pb.intin  = NULL;
+    pb.intout = io;
+    pb.ptsout = NULL;
+    pb.ptr1   = NULL;
+    pb.ptr2   = NULL;
+    (void)gem_vdi_dispatch(ctx, &pb);
+    if (contrl[4] == 2) {
+        if (pel) *pel = io[0];
+        if (index) *index = io[1];
+        return 1;
+    }
+    return 0;
+}

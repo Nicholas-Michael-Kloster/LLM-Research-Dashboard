@@ -16,13 +16,14 @@ SHARED_FLAGS := $(C99_STD) -fPIC -shared
 BUILD_DIR := /tmp/gem_foundry_build
 
 # Strict zero-libc freestanding cores (nm -u MUST equal 0) and their .text ceilings (bytes)
-STRICT_CORES := gem_reactor dri_unified_ring dri_cb80_bcd dri_gem_vdi_opt
+STRICT_CORES := gem_reactor dri_unified_ring dri_cb80_bcd dri_gem_vdi_opt gem_vdi
 CEIL_gem_reactor      := 10240
 CEIL_dri_unified_ring := 4096
 CEIL_dri_cb80_bcd     := 8192
 CEIL_dri_gem_vdi_opt  := 12288
+CEIL_gem_vdi          := 81920
 
-.PHONY: all verify verify-reactor verify-strict shared clean list-cores
+.PHONY: all verify verify-reactor verify-vdi verify-strict shared clean list-cores
 
 all: verify
 
@@ -55,11 +56,23 @@ verify-strict: $(BUILD_DIR)
 	    test "$${sz}" -le "$(CEIL_$(core))" || { echo "FAIL: $(core) .text $${sz}B exceeds $(CEIL_$(core))B"; exit 1; }; \
 	  fi; )
 
+verify-vdi: $(BUILD_DIR)
+	@echo "[GATE] gem_vdi.c (freestanding + nm -u == 0 + ceiling <= $(CEIL_gem_vdi) B + ASan/UBSan)"
+	@$(CC) $(FREESTANDING_FLAGS) -Wpedantic -c gem_vdi.c -o $(BUILD_DIR)/gem_vdi.o
+	@sz=$$(size $(BUILD_DIR)/gem_vdi.o | awk 'NR==2{print $$1}'); \
+	 un=$$(nm -u $(BUILD_DIR)/gem_vdi.o | wc -l); \
+	 echo "  text=$${sz}B / $(CEIL_gem_vdi)B | undef=$${un}"; \
+	 test "$${un}" -eq 0 || { echo "FAIL: gem_vdi has $${un} undefined symbols"; nm -u $(BUILD_DIR)/gem_vdi.o; exit 1; }; \
+	 test "$${sz}" -le "$(CEIL_gem_vdi)" || { echo "FAIL: gem_vdi .text $${sz}B exceeds $(CEIL_gem_vdi)B"; exit 1; }
+	@$(CC) $(ASAN_FLAGS) -Wpedantic gem_vdi.c test_gem_vdi.c -o $(BUILD_DIR)/test_gem_vdi
+	@$(BUILD_DIR)/test_gem_vdi
+
 shared:
 	@$(CC) $(SHARED_FLAGS) gem_reactor.c -o libgem_reactor.so
-	@echo "[OK] Built libgem_reactor.so"
+	@$(CC) $(SHARED_FLAGS) gem_vdi.c -o libgem_vdi.so
+	@echo "[OK] Built libgem_reactor.so and libgem_vdi.so"
 
-verify: verify-strict verify-reactor shared
+verify: verify-strict verify-reactor verify-vdi shared
 	@echo "[PASS] All Silicon-Down Distillation C99 gates succeeded."
 
 clean:

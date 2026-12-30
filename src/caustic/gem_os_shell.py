@@ -933,6 +933,20 @@ GEM_APP_CATALOG: tuple[GemAppSpec, ...] = (
         description="1990 Digital Research GEM Presentation Team 2.0 (8/8 verified floppy archive, decoded HRESICON icons, & live VGA launcher).",
         supports_popout=True,
     ),
+    GemAppSpec(
+        id="vdi",
+        label="GEM VDI",
+        page=2,
+        accent="blue",
+        category="app",
+        keywords=(
+            "vdi", "virtual", "device", "interface", "gdos", "metafile", "gem",
+            "svg", "bezier", "gdp", "raster", "c99", "balma", "fitler", "fonts",
+        ),
+        cli_hint="gem-vdi",
+        description="Freestanding C99 Digital Research GEM VDI 3.1 engine & Studio (all 10 GDPs, VDI 5 Beziers, GDOS fonts, .GEM/SVG/Printer drivers).",
+        supports_popout=True,
+    ),
 )
 
 GEM_APP_BY_ID: dict[str, GemAppSpec] = {spec.id: spec for spec in GEM_APP_CATALOG}
@@ -2715,9 +2729,28 @@ class GemShowAppsOverlay:
             self._sync_pager_visibility()
             return
 
-        # View 1 (Studio & Kernel), View 2 (Settings), or Instant Search across all 35 apps
+        # Instant Search across GEM apps + Linux XDG .desktop apps + Kildall KnowledgeSet (`?query`)
+        linux_matches: list[Any] = []
+        ks_matches: list[dict[str, Any]] = []
         if query:
-            items = filter_app_catalog(query, page=None)
+            if query.startswith("?"):
+                ks_q = query[1:].strip()
+                items = []
+                if ks_q:
+                    try:
+                        from .gem_unified_spine import GemUnifiedSpine
+
+                        ks_matches = GemUnifiedSpine().knowledge.search(ks_q, limit=5)
+                    except Exception:
+                        ks_matches = []
+            else:
+                items = filter_app_catalog(query, page=None)
+                try:
+                    from .gem_linux_symbiote import discover_linux_desktop_apps
+
+                    linux_matches = discover_linux_desktop_apps(query=query, limit=6)
+                except Exception:
+                    linux_matches = []
         elif self._page == 1:
             items = [
                 GEM_APP_BY_ID[aid]
@@ -2749,7 +2782,51 @@ class GemShowAppsOverlay:
                 spacer.set_size_request(112, 1)
                 self.grid.attach(spacer, c, 0, 1, 1)
 
-        if not shown:
+        if linux_matches:
+            import shlex
+            import subprocess as _subp
+
+            row_base = (len(shown) + cols - 1) // cols if shown else 0
+            hdr = Gtk.Label(label=f"LINUX HOST APPS ({len(linux_matches)} matching)", xalign=0)
+            hdr.get_style_context().add_class("gem-os-settings-sub")
+            self.grid.attach(hdr, 0, row_base, cols, 1)
+            for l_idx, lapp in enumerate(linux_matches[:cols]):
+                lbtn = Gtk.Button(label=f"Linux · {lapp.name[:20]}")
+                lbtn.get_style_context().add_class("gem-os-seg-btn")
+                cmd_str = lapp.exec_cmd
+
+                def _launch_linux(_b: Any, c: str = cmd_str) -> None:
+                    try:
+                        argv = shlex.split(c)
+                        if argv:
+                            _subp.Popen(
+                                argv,
+                                stdout=_subp.DEVNULL,
+                                stderr=_subp.DEVNULL,
+                                start_new_session=True,
+                            )
+                    except Exception:
+                        pass
+                    self._on_close()
+
+                lbtn.connect("clicked", _launch_linux)
+                self.grid.attach(lbtn, l_idx, row_base + 1, 1, 1)
+
+        if ks_matches:
+            row_base = ((len(shown) + cols - 1) // cols if shown else 0) + (2 if linux_matches else 0)
+            khdr = Gtk.Label(label=f"KNOWLEDGESET LOCAL INDEX ({len(ks_matches)} hits, 0 tokens)", xalign=0)
+            khdr.get_style_context().add_class("gem-os-settings-sub")
+            self.grid.attach(khdr, 0, row_base, cols, 1)
+            for k_idx, hit in enumerate(ks_matches[:5]):
+                klbl = Gtk.Label(
+                    label=f"[{hit.get('source', 'ks')}] {hit.get('title', '')}  ·  {hit.get('snippet', '')[:88]}",
+                    xalign=0,
+                )
+                klbl.set_selectable(True)
+                klbl.get_style_context().add_class("gem-os-settings-sub")
+                self.grid.attach(klbl, 0, row_base + 1 + k_idx, cols, 1)
+
+        if not shown and not linux_matches and not ks_matches:
             tgt = (self._last_intent or {}).get("target") or {}
             if tgt.get("kind") == "rome_workspace" and self._on_open_rome_workspace is not None:
                 ws_id = str(tgt.get("rome_workspace") or "desktop")

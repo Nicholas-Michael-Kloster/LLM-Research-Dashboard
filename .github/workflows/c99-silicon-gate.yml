@@ -7,16 +7,22 @@ on:
       - "native/c99/**"
       - "src/caustic/gem_reactor.py"
       - "src/caustic/gem_foundry.py"
+      - "src/caustic/gem_vdi.py"
+      - "src/caustic/gem_vdi_studio.py"
       - "tests/test_gem_reactor.py"
       - "tests/test_gem_foundry.py"
+      - "tests/test_gem_vdi.py"
       - ".github/workflows/c99-silicon-gate.yml"
   pull_request:
     paths:
       - "native/c99/**"
       - "src/caustic/gem_reactor.py"
       - "src/caustic/gem_foundry.py"
+      - "src/caustic/gem_vdi.py"
+      - "src/caustic/gem_vdi_studio.py"
       - "tests/test_gem_reactor.py"
       - "tests/test_gem_foundry.py"
+      - "tests/test_gem_vdi.py"
 
 jobs:
   silicon-distillation-gate:
@@ -40,10 +46,10 @@ jobs:
         run: |
           make -C native/c99 verify
 
-      - name: Verify Python ABI Parity, Linux epoll Reactor & GEM Foundry Suite
+      - name: Verify Python ABI Parity, Linux epoll Reactor, GEM VDI & GEM Foundry Suite
         run: |
-          PYTHONPATH=src python3 -m pytest -q tests/test_gem_reactor.py tests/test_gem_foundry.py
+          PYTHONPATH=src python3 -m pytest -q tests/test_gem_reactor.py tests/test_gem_foundry.py tests/test_gem_vdi.py
 
       - name: Verify SHA-384 Seals for Silicon-Down Distillation Artifacts
         run: |
-          grep -E " (native/c99/gem_reactor\.[ch]|native/c99/test_gem_reactor\.c|native/c99/Makefile|src/caustic/gem_reactor\.py|src/caustic/gem_foundry\.py|tests/test_gem_reactor\.py|tests/test_gem_foundry\.py)$" SHA384SUMS.txt | sha384sum -c -
+          grep -E " (native/c99/gem_reactor\.[ch]|native/c99/test_gem_reactor\.c|native/c99/gem_vdi\.[ch]|native/c99/gem_vdi_tables\.h|native/c99/test_gem_vdi\.c|native/c99/Makefile|src/caustic/gem_reactor\.py|src/caustic/gem_foundry\.py|src/caustic/gem_vdi\.py|src/caustic/gem_vdi_studio\.py|tests/test_gem_reactor\.py|tests/test_gem_foundry\.py|tests/test_gem_vdi\.py)$" SHA384SUMS.txt | sha384sum -c -

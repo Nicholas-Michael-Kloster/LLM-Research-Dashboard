@@ -179,6 +179,7 @@ from .gem_systat_view import SYSTAT_CSS, GemSystatView  # noqa: E402
 from .gem_desktop_publisher import DESKTOP_PUBLISHER_CSS, GemDesktopPublisherView  # noqa: E402
 from .gem_artline_studio import ARTLINE_STUDIO_CSS, GemArtlineStudioView  # noqa: E402
 from .gem_draw_studio import DRAW_STUDIO_CSS, GemDrawStudioView  # noqa: E402
+from .gem_vdi_studio import VDI_STUDIO_CSS, GemVdiStudioView  # noqa: E402
 from .gem_scan_studio import SCAN_STUDIO_CSS, GemScanStudioView  # noqa: E402
 from .gem_first_word import FIRST_WORD_CSS, GemFirstWordView  # noqa: E402
 from .dri_sid_debugger import SID_DEBUG_CSS, GemSidDebugView  # noqa: E402
@@ -264,7 +265,7 @@ CSS = """
 .gem-highlight-btn { padding: 2px 9px; font-weight: 600; min-height: 26px; }
 .gem-tour-spotlight { border: 2px solid #EC4899; box-shadow: 0 0 0 2px rgba(236, 72, 153, 0.35); border-radius: 6px; }
 .gem-tour-step-badge { font-weight: 700; color: #38BDF8; }
-""" + BURP_CSS + SHELL_CSS + GRAPH_GALLERY_CSS + WORDCHART_CSS + DECK_STUDIO_CSS + SYSTAT_CSS + DESKTOP_PUBLISHER_CSS + ARTLINE_STUDIO_CSS + DRAW_STUDIO_CSS + SCAN_STUDIO_CSS + FIRST_WORD_CSS + SID_DEBUG_CSS + DISPLAY_MANAGER_CSS + APP_LIBRARY_CSS + IDEA_VAULT_CSS + GEM_CAPTURE_CSS + ROME_OS_CSS + COMMS_CSS
+""" + BURP_CSS + SHELL_CSS + GRAPH_GALLERY_CSS + WORDCHART_CSS + DECK_STUDIO_CSS + SYSTAT_CSS + DESKTOP_PUBLISHER_CSS + ARTLINE_STUDIO_CSS + DRAW_STUDIO_CSS + VDI_STUDIO_CSS + SCAN_STUDIO_CSS + FIRST_WORD_CSS + SID_DEBUG_CSS + DISPLAY_MANAGER_CSS + APP_LIBRARY_CSS + IDEA_VAULT_CSS + GEM_CAPTURE_CSS + ROME_OS_CSS + COMMS_CSS
 
 GNOME_ACCENTS: dict[str, str] = {
     "blue": "#3584e4", "teal": "#2190a4", "green": "#3a944a", "yellow": "#c88800",
@@ -3003,6 +3004,8 @@ class CausticWindow(Gtk.ApplicationWindow):
         self._page_bp_artline = self.gem_artline_view.widget
         self.gem_draw_view = GemDrawStudioView()
         self._page_bp_draw = self.gem_draw_view.widget
+        self.gem_vdi_view = GemVdiStudioView(on_status=self._set_research_status)
+        self._page_bp_vdi = self.gem_vdi_view.widget
         self.gem_scan_view = GemScanStudioView()
         self._page_bp_scan = self.gem_scan_view.widget
         self.gem_first_word_view = GemFirstWordView()
@@ -3373,6 +3376,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             ("capture", "Capture", self._page_bp_capture, "pink"),
             ("live_monitor", "Live Monitor", self._page_bp_live_monitor, "blue"),
             ("presentation_team", "Presentation Team", self._page_bp_presentation_team, "pink"),
+            ("vdi", "GEM VDI", self._page_bp_vdi, "blue"),
             ("optics", "Optics", self._page_bp_optics, "blue"),
             ("automaton", "Automaton", self._page_bp_automaton, "blue"),
             ("sunburst", "Sunburst", self._page_bp_sunburst, "blue"),

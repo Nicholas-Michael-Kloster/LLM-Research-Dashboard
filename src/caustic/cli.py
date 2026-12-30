@@ -3558,6 +3558,24 @@ def build_parser() -> argparse.ArgumentParser:
     fnd.add_argument("--render-previews", default="", help="Render headless 1600x960 PNG previews of all 3 Foundry views into DIR.")
     fnd.add_argument("--out", default="", help="Optional output directory for scaffolding or reports.")
     fnd.add_argument("--json", action="store_true")
+
+    vdi_p = sub.add_parser(
+        "vdi",
+        help="Freestanding C99 Digital Research GEM VDI 3.1 engine & interactive GTK3 VDI Studio.",
+    )
+    vdi_p.add_argument(
+        "action",
+        nargs="?",
+        default="verify",
+        choices=["studio", "verify", "export", "replay", "fonts", "status"],
+        help="Action: studio (launch GTK3 VDI Studio), verify (4-backend bit-exact parity), export (.GEM/.SVG/.PNG), replay (.GEM->PNG), fonts, status.",
+    )
+    vdi_p.add_argument("--preset", default="dri_showcase", help="Preset name (dri_showcase, halbwachs_schematic, font_and_effects, contour_and_bezier, or all for verify).")
+    vdi_p.add_argument("--input", default="", help="Input .GEM metafile path for replay.")
+    vdi_p.add_argument("--out", default="", help="Output directory for exported .GEM, .SVG, and .PNG artifacts.")
+    vdi_p.add_argument("--width", type=int, default=640, help="Workstation width in RC pixels.")
+    vdi_p.add_argument("--height", type=int, default=440, help="Workstation height in RC pixels.")
+    vdi_p.add_argument("--json", action="store_true")
     return ap
 
 
@@ -5370,6 +5388,138 @@ def cmd_foundry(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_vdi(args: argparse.Namespace) -> int:
+    import tempfile
+    from .gem_vdi import (
+        GEM_VDI_CONSTITUTIONAL,
+        GEM_VDI_CONTRACT,
+        GemVdiEngine,
+        VDI_DEV_SCREEN_ARGB32,
+        VDI_STUDIO_PRESETS,
+        VdiCommandList,
+        build_preset_commands,
+        discover_uncompressed_gdos_fonts,
+    )
+
+    action = str(getattr(args, "action", "verify") or "verify")
+    preset = str(getattr(args, "preset", "dri_showcase") or "dri_showcase")
+    w = max(64, int(getattr(args, "width", 640) or 640))
+    h = max(64, int(getattr(args, "height", 440) or 440))
+
+    if action == "studio":
+        from .gem_vdi_studio import launch_gem_vdi_studio
+        return launch_gem_vdi_studio(initial_preset=preset)
+
+    if action == "fonts":
+        eng = GemVdiEngine()
+        wk = eng.open_workstation(VDI_DEV_SCREEN_ARGB32, w, h)
+        discovered = discover_uncompressed_gdos_fonts()
+        loaded: list[dict[str, Any]] = []
+        for fp in discovered[:8]:
+            try:
+                fid = eng.load_gdos_font(fp)
+                loaded.append({"path": str(fp), "font_id": fid})
+            except ValueError:
+                pass
+        fonts = eng.list_fonts(wk.handle)
+        eng.close_workstation(wk.handle)
+        out = {"contract": GEM_VDI_CONTRACT, "builtin_and_loaded_fonts": fonts, "external_loaded": loaded}
+        print(json.dumps(out, indent=2) if args.json else f"GEM VDI fonts ({len(fonts)}): " + ", ".join(f["name"] for f in fonts))
+        return 0
+
+    if action == "replay":
+        if not args.input:
+            print("Error: --input <file.gem> is required for vdi replay", file=sys.stderr)
+            return 2
+        src = Path(args.input).expanduser()
+        eng = GemVdiEngine()
+        wk = eng.open_workstation(VDI_DEV_SCREEN_ARGB32, w, h)
+        eng.v_clrwk(wk.handle)
+        recs = eng.replay_metafile(wk.handle, src.read_bytes())
+        sha = eng.framebuffer_sha384(wk.handle)
+        surf = eng.to_cairo_surface(wk.handle)
+        eng.close_workstation(wk.handle)
+        out_dir = Path(args.out).expanduser() if args.out else Path(tempfile.gettempdir()) / "gem_vdi_replay"
+        out_dir.mkdir(parents=True, exist_ok=True)
+        out_png = out_dir / f"{src.stem}_vdi_replay.png"
+        surf.write_to_png(str(out_png))
+        res = {"ok": True, "input": str(src), "records_replayed": recs, "fb_sha384": sha, "png": str(out_png)}
+        print(json.dumps(res, indent=2) if args.json else f"Replayed {src.name} ({recs} recs) -> {out_png} sha384={sha[:16]}")
+        return 0
+
+    if action == "status":
+        eng = GemVdiEngine()
+        wk = eng.open_workstation(VDI_DEV_SCREEN_ARGB32, w, h)
+        wo0 = eng.vq_extnd(wk.handle, 0)
+        wo1 = eng.vq_extnd(wk.handle, 1)
+        eng.close_workstation(wk.handle)
+        res = {
+            "contract": GEM_VDI_CONTRACT,
+            "so_path": str(eng.so_path),
+            "ctx_bytes": eng.ctx_bytes,
+            "constitutional_mask": hex(eng.constitutional_mask),
+            "constitutional": dict(GEM_VDI_CONSTITUTIONAL),
+            "gdps": wo0[14],
+            "patterns": wo0[11],
+            "hatches": wo0[12],
+            "bezier_supported": bool(wo1[28]),
+            "contourfill_supported": bool(wo1[7]),
+            "presets": list(VDI_STUDIO_PRESETS.keys()),
+        }
+        print(json.dumps(res, indent=2) if args.json else f"GEM VDI OK | so={eng.so_path} | ctx={eng.ctx_bytes}B | GDPs={wo0[14]} | patterns={wo0[11]} | hatches={wo0[12]}")
+        return 0
+
+    presets_to_run = list(VDI_STUDIO_PRESETS.keys()) if (action == "verify" and preset == "all") else [preset]
+    out_dir = Path(args.out).expanduser() if args.out else Path(tempfile.gettempdir()) / "gem_vdi_exports"
+    if action == "export":
+        out_dir.mkdir(parents=True, exist_ok=True)
+    results: list[dict[str, Any]] = []
+    all_ok = True
+    for pname in presets_to_run:
+        cl = VdiCommandList(build_preset_commands(pname))
+        b = cl.render_all_backends(w, h)
+        item: dict[str, Any] = {
+            "preset": pname,
+            "width": w,
+            "height": h,
+            "opcodes_executed": b["fb_stats"]["opcodes_executed"],
+            "spans_drawn": b["fb_stats"]["spans_drawn"],
+            "pixels_drawn": b["fb_stats"]["pixels_drawn"],
+            "meta_bytes": len(b["meta_bytes"]),
+            "meta_replayed_records": b["meta_replayed_records"],
+            "meta_replay_bit_exact": b["meta_replay_bit_exact"],
+            "svg_bytes": len(b["svg_text"]),
+            "fb_sha384": b["fb_sha384"],
+            "meta_sha384": b["meta_sha384"],
+            "svg_sha384": b["svg_sha384"],
+            "prn_sha384": b["prn_sha384"],
+        }
+        if not b["meta_replay_bit_exact"]:
+            all_ok = False
+        if action == "export":
+            p_png = out_dir / f"{pname}.png"
+            p_prn = out_dir / f"{pname}_mono1.png"
+            p_gem = out_dir / f"{pname}.gem"
+            p_svg = out_dir / f"{pname}.svg"
+            b["fb_surface"].write_to_png(str(p_png))
+            b["prn_surface"].write_to_png(str(p_prn))
+            p_gem.write_bytes(b["meta_bytes"])
+            p_svg.write_text(b["svg_text"], encoding="utf-8")
+            item["files"] = {"png": str(p_png), "mono1_png": str(p_prn), "gem": str(p_gem), "svg": str(p_svg)}
+        results.append(item)
+    payload = {"ok": all_ok, "contract": GEM_VDI_CONTRACT, "constitutional": dict(GEM_VDI_CONSTITUTIONAL), "results": results}
+    if args.json:
+        print(json.dumps(payload, indent=2))
+    else:
+        for r in results:
+            print(
+                f"GEM VDI [{r['preset']}] bit_exact={r['meta_replay_bit_exact']} "
+                f"ops={r['opcodes_executed']} px={r['pixels_drawn']} "
+                f".GEM={r['meta_bytes']}B SVG={r['svg_bytes']}B sha384={r['fb_sha384'][:16]}"
+            )
+    return 0 if all_ok else 1
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(list(argv) if argv is not None else None)
     if args.cmd in (None, "gui"):
@@ -5509,6 +5659,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "pt2-suite": cmd_pt2_suite,
         "reactor": cmd_reactor,
         "foundry": cmd_foundry,
+        "vdi": cmd_vdi,
     }[args.cmd](args)
 
 

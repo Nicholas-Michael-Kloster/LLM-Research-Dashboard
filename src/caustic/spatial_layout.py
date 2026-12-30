@@ -181,6 +181,7 @@ SPATIAL_ZONE_BY_ID: dict[str, SpatialZoneSpec] = {z.id: z for z in SPATIAL_ZONES
 STUDIO_AND_KERNEL_APP_IDS: tuple[str, ...] = (
     "live_monitor",
     "presentation_team",
+    "vdi",
     "action:gemz_os",
     "comms",
     "tracking",
@@ -235,6 +236,7 @@ APP_ROLE_CUES: dict[str, str] = {
     "systat": "Kernel Monitor",
     "live_monitor": "Live Telemetry",
     "presentation_team": "1990 DRI VGA",
+    "vdi": "C99 VDI 3.1",
     "settings": "System & Shell",
     "evals": "Benchmarks",
     "intercept": "Proxy :8790",

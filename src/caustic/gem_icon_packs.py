@@ -816,6 +816,29 @@ def _draw_presentation_glyph(
         cr.close_path()
         cr.stroke()
 
+    elif app_id == "vdi":
+        # Digital Research GEM VDI 3.1 viewport frame + coordinate axes + Bezier arc + GDP wedge
+        cr.set_line_width(max(1.4, s * 0.042))
+        cr.set_source_rgb(*ink)
+        cr.rectangle(p + w * 0.08, p + w * 0.10, w * 0.84, w * 0.80)
+        cr.stroke()
+        cr.set_line_width(thin)
+        cr.set_source_rgb(*mid)
+        cr.move_to(p + w * 0.18, p + w * 0.78)
+        cr.line_to(p + w * 0.84, p + w * 0.78)
+        cr.move_to(p + w * 0.18, p + w * 0.78)
+        cr.line_to(p + w * 0.18, p + w * 0.20)
+        cr.stroke()
+        cr.set_line_width(max(1.6, s * 0.048))
+        cr.set_source_rgb(*acc)
+        cr.move_to(p + w * 0.22, p + w * 0.70)
+        cr.curve_to(p + w * 0.36, p + w * 0.18, p + w * 0.64, p + w * 0.76, p + w * 0.82, p + w * 0.28)
+        cr.stroke()
+        cr.arc(p + w * 0.34, p + w * 0.36, w * 0.12, 0.0, 1.5 * math.pi)
+        cr.line_to(p + w * 0.34, p + w * 0.36)
+        cr.close_path()
+        _fill_or_stroke(ink)
+
     elif app_id == "scan":
         # 1989 GEM Scan 4x4 pixel grid + magnifier loupe
         cr.set_line_width(thin)
@@ -1828,6 +1851,14 @@ def _draw_optical_glyph(
         cr.set_source_rgb(*rim)
         cr.arc(p + w * 0.64, p + w * 0.34, w * 0.24, 0.0, 2.0 * math.pi)
         cr.fill()
+    elif app_id == "vdi":
+        cr.set_source_rgb(*fg)
+        _rounded_rect(cr, p + w * 0.08, p + w * 0.12, w * 0.84, w * 0.76, s * 0.05)
+        cr.stroke()
+        cr.set_source_rgb(*rim)
+        cr.move_to(p + w * 0.18, p + w * 0.70)
+        cr.curve_to(p + w * 0.36, p + w * 0.18, p + w * 0.64, p + w * 0.78, p + w * 0.82, p + w * 0.28)
+        cr.stroke()
     elif app_id == "scan":
         cr.set_source_rgb(*fg)
         for r_i in range(3):
