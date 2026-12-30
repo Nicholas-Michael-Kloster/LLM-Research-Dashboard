@@ -77,19 +77,24 @@ PROFILES_CSS = """
 """
 
 VALID_ROLES: tuple[str, ...] = ("admin", "member", "guest")
+MAX_PASSWORD_CHARS: int = 256
 
 
 def hash_password(password: str, *, salt_hex: str | None = None) -> tuple[str, str]:
     """Derive a salted scrypt digest (returns (salt_hex, hash_hex))."""
+    if len(password) > MAX_PASSWORD_CHARS:
+        raise ValueError(f"Password exceeds {MAX_PASSWORD_CHARS} character limit.")
     salt = bytes.fromhex(salt_hex) if salt_hex else secrets.token_bytes(16)
+    if len(salt) < 8:
+        raise ValueError("Invalid password salt.")
     dk = hashlib.scrypt(password.encode("utf-8"), salt=salt, n=16384, r=8, p=1, dklen=32)
     return salt.hex(), dk.hex()
 
 
 def verify_password(password: str, salt_hex: str, hash_hex: str) -> bool:
-    """Verify a password against a stored scrypt salt/hash in constant time."""
-    if not salt_hex or not hash_hex:
-        return password == ""
+    """Verify a password against a stored scrypt salt/hash in constant time (always fail-closed)."""
+    if not salt_hex or not hash_hex or len(password) > MAX_PASSWORD_CHARS:
+        return False
     try:
         _, cand = hash_password(password, salt_hex=salt_hex)
         return hmac.compare_digest(cand, hash_hex)
@@ -133,8 +138,40 @@ class GemProfileManager:
         try:
             if self.store_path.is_file():
                 raw = json.loads(self.store_path.read_text(encoding="utf-8"))
-                if isinstance(raw, dict) and isinstance(raw.get("profiles"), list) and raw["profiles"]:
-                    return raw
+                if isinstance(raw, dict) and isinstance(raw.get("profiles"), list):
+                    clean_profs: list[dict[str, Any]] = []
+                    seen_ids: set[str] = set()
+                    for item in raw["profiles"]:
+                        if not isinstance(item, dict):
+                            continue
+                        pid = str(item.get("id") or "").strip()[:48]
+                        if not pid or pid in seen_ids:
+                            continue
+                        seen_ids.add(pid)
+                        role = str(item.get("role") or "member").strip().lower()
+                        if role not in VALID_ROLES:
+                            role = "member"
+                        clean_profs.append({
+                            "id": pid,
+                            "display_name": str(item.get("display_name") or pid).strip()[:40] or pid,
+                            "role": role,
+                            "has_password": bool(item.get("has_password", False)),
+                            "pw_salt": str(item.get("pw_salt") or ""),
+                            "pw_hash": str(item.get("pw_hash") or ""),
+                            "wallpaper": str(item.get("wallpaper") or ""),
+                            "icon_pack": str(item.get("icon_pack") or "presentation_obsidian"),
+                            "created_at": str(item.get("created_at") or _now_iso()),
+                        })
+                    if clean_profs and any(p["role"] == "admin" for p in clean_profs):
+                        active_id = str(raw.get("active_profile_id") or clean_profs[0]["id"])
+                        if active_id not in seen_ids:
+                            active_id = clean_profs[0]["id"]
+                        return {
+                            "schema": 1,
+                            "active_profile_id": active_id,
+                            "locked": bool(raw.get("locked", False)),
+                            "profiles": clean_profs,
+                        }
         except Exception:
             pass
         return _default_store()
@@ -221,6 +258,8 @@ class GemProfileManager:
         while self.get_profile(pid) is not None:
             pid = f"{slug_base}_{n}"
             n += 1
+        if len(password) > MAX_PASSWORD_CHARS:
+            return False, f"Password must be {MAX_PASSWORD_CHARS} characters or fewer."
         salt_h, pw_h = ("", "")
         has_pw = bool(password)
         if has_pw:
@@ -247,6 +286,10 @@ class GemProfileManager:
         *,
         current_password: str = "",
     ) -> tuple[bool, str]:
+        if self.locked:
+            return False, "Unlock the workspace before changing passwords."
+        if len(new_password) > MAX_PASSWORD_CHARS:
+            return False, f"Password must be {MAX_PASSWORD_CHARS} characters or fewer."
         prof = self.get_profile(profile_id)
         if prof is None:
             return False, "Profile not found."
@@ -301,6 +344,8 @@ class GemProfileManager:
         return True, f"Removed profile '{prof.get('display_name')}'."
 
     def update_profile_workspace(self, profile_id: str, *, wallpaper: str | None = None, icon_pack: str | None = None) -> None:
+        if self.locked:
+            return
         prof = self.get_profile(profile_id)
         if prof is None:
             return

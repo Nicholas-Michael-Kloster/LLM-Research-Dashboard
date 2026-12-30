@@ -67,7 +67,7 @@ def _safe_run_text(argv: list[str], *, timeout: float = 1.5, default: str = "") 
     if not exe:
         return default
     try:
-        proc = subprocess.run([exe, *argv[1:]], capture_output=True, text=True, timeout=timeout, check=False)
+        proc = subprocess.run([exe, *argv[1:]], capture_output=True, text=True, errors="replace", timeout=timeout, check=False)
         out = (proc.stdout or "").strip()
         return out if out else default
     except Exception:

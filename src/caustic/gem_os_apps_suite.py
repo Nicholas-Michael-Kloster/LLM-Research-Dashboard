@@ -444,7 +444,7 @@ class GemLogsAppView:
             elif self._mode == "kernel":
                 cmd += ["-k"]
             try:
-                proc = subprocess.run(cmd, capture_output=True, text=True, timeout=3.0, check=False)
+                proc = subprocess.run(cmd, capture_output=True, text=True, errors="replace", timeout=3.0, check=False)
                 out = (proc.stdout or proc.stderr or "").strip()
                 lines = out.splitlines() if out else ["(No matching log entries in current user journal scope.)"]
             except Exception as exc:
@@ -584,7 +584,9 @@ class GemFontsAppView:
             sl = Gtk.Label(label=sample, xalign=0)
             sl.set_ellipsize(Pango.EllipsizeMode.END)
             try:
-                sl.override_font(Pango.FontDescription(f"{fam} 14"))
+                attrs = Pango.AttrList()
+                attrs.insert(Pango.attr_font_desc_new(Pango.FontDescription(f"{fam} 14")))
+                sl.set_attributes(attrs)
             except Exception:
                 pass
             card.pack_start(nl, False, False, 0)

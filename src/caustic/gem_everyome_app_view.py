@@ -264,10 +264,12 @@ class GemEveryomeAppView:
         self._webview: Any = None
         self._webkit_loaded: bool = False
         self._server_proc: Any = None
+        self._destroyed: bool = False
 
         root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         root.set_hexpand(True)
         root.set_vexpand(True)
+        root.connect("destroy", lambda *_: self.stop())
         self.widget = root
 
         rt = find_everyome_runtime()
@@ -480,6 +482,9 @@ class GemEveryomeAppView:
         except Exception:
             return None
 
+    def stop(self) -> None:
+        self._destroyed = True
+
     def start_and_connect(self) -> None:
         self._emit_status(f"Starting Everyome on :{self.port}...")
 
@@ -489,6 +494,8 @@ class GemEveryomeAppView:
                 self._server_proc = proc
 
             def _apply() -> bool:
+                if self._destroyed:
+                    return False
                 self._emit_status(msg)
                 if ok:
                     wv = self._ensure_webview()
@@ -507,6 +514,8 @@ class GemEveryomeAppView:
             _ok, msg = stop_local_everyome_server(self.base_url)
 
             def _apply() -> bool:
+                if self._destroyed:
+                    return False
                 self._stack.set_visible_child_name("overview")
                 self._webkit_loaded = False
                 self._emit_status(msg)
@@ -521,6 +530,8 @@ class GemEveryomeAppView:
             st = probe_everyome_health(self.base_url)
 
             def _apply() -> bool:
+                if self._destroyed:
+                    return False
                 if st.get("ok"):
                     wv = self._ensure_webview()
                     if wv is not None:

@@ -17,6 +17,7 @@ from datetime import date, datetime
 import json
 import math
 from pathlib import Path
+import re
 import time
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -78,13 +79,47 @@ WORLD_CLOCK_CITIES: tuple[tuple[str, str], ...] = (
 )
 
 
+_ALARM_HHMM_RE = re.compile(r"^(\d{1,2}):(\d{2})$")
+
+
+def _parse_iso_date(raw: str) -> str | None:
+    s = str(raw or "").strip()
+    try:
+        dt = datetime.strptime(s, "%Y-%m-%d")
+        return dt.strftime("%Y-%m-%d")
+    except Exception:
+        return None
+
+
+def _parse_hhmm(raw: str) -> str | None:
+    m = _ALARM_HHMM_RE.fullmatch(str(raw or "").strip())
+    if not m:
+        return None
+    h, mn = int(m.group(1)), int(m.group(2))
+    if not (0 <= h <= 23 and 0 <= mn <= 59):
+        return None
+    return f"{h:02d}:{mn:02d}"
+
+
 def load_calendar_events(store_path: Path | None = None) -> list[dict[str, str]]:
     p = store_path or CALENDAR_STORE_PATH
     try:
         if p.is_file():
             raw = json.loads(p.read_text(encoding="utf-8"))
             if isinstance(raw, list):
-                return [dict(item) for item in raw if isinstance(item, dict) and item.get("date") and item.get("title")]
+                out: list[dict[str, str]] = []
+                for item in raw:
+                    if not isinstance(item, dict):
+                        continue
+                    d = _parse_iso_date(str(item.get("date") or ""))
+                    title = str(item.get("title") or "").strip()
+                    if d and title:
+                        out.append({
+                            "date": d,
+                            "time": str(item.get("time") or "All day").strip() or "All day",
+                            "title": title,
+                        })
+                return out
     except Exception:
         pass
     return []
@@ -105,7 +140,18 @@ def load_alarms(store_path: Path | None = None) -> list[dict[str, Any]]:
         if p.is_file():
             raw = json.loads(p.read_text(encoding="utf-8"))
             if isinstance(raw, list):
-                return [dict(a) for a in raw if isinstance(a, dict) and a.get("time")]
+                out: list[dict[str, Any]] = []
+                for a in raw:
+                    if not isinstance(a, dict):
+                        continue
+                    hhmm = _parse_hhmm(str(a.get("time") or ""))
+                    if hhmm:
+                        out.append({
+                            "time": hhmm,
+                            "label": str(a.get("label") or "Alarm").strip() or "Alarm",
+                            "enabled": bool(a.get("enabled", True)),
+                        })
+                return out
     except Exception:
         pass
     return []
@@ -121,7 +167,12 @@ def save_alarms(alarms: list[dict[str, Any]], store_path: Path | None = None) ->
 
 
 def format_duration_hms(seconds: float, *, include_centis: bool = False) -> str:
-    sec = max(0.0, float(seconds))
+    try:
+        sec = float(seconds)
+    except Exception:
+        sec = 0.0
+    if not math.isfinite(sec) or sec < 0.0:
+        sec = 0.0
     total_int = int(sec)
     hrs = total_int // 3600
     mins = (total_int % 3600) // 60
@@ -146,12 +197,15 @@ class GemClockAppView:
         self._alarms_store = alarms_store or ALARMS_STORE_PATH
         self._alarms: list[dict[str, Any]] = load_alarms(self._alarms_store)
         self._last_alarm_fired = ""
+        self._destroyed = False
+        self._timer_id = 0
 
         # Stopwatch state
         self._sw_running = False
         self._sw_start_mono = 0.0
         self._sw_accum = 0.0
         self._sw_laps: list[str] = []
+        self._sw_lap_count = 0
 
         # Timer state
         self._tm_running = False
@@ -195,13 +249,18 @@ class GemClockAppView:
         self._timer_id = GLib.timeout_add(250, self._tick)
         self.widget.connect("destroy", self._on_destroy)
 
-    def _on_destroy(self, *_args: Any) -> None:
-        if getattr(self, "_timer_id", 0):
+    def stop(self) -> None:
+        self._destroyed = True
+        tid = getattr(self, "_timer_id", 0)
+        if tid:
             try:
-                self._GLib.source_remove(self._timer_id)
+                self._GLib.source_remove(tid)
             except Exception:
                 pass
             self._timer_id = 0
+
+    def _on_destroy(self, *_args: Any) -> None:
+        self.stop()
 
     def select_tab(self, key: str) -> None:
         self.stack.set_visible_child_name(key)
@@ -333,16 +392,10 @@ class GemClockAppView:
         return box
 
     def add_alarm(self, hhmm: str, label: str = "") -> bool:
-        raw = hhmm.strip()
-        if len(raw) != 5 or raw[2] != ":":
+        parsed = _parse_hhmm(hhmm)
+        if not parsed:
             return False
-        try:
-            h, m = int(raw[:2]), int(raw[3:])
-            if not (0 <= h <= 23 and 0 <= m <= 59):
-                return False
-        except Exception:
-            return False
-        self._alarms.append({"time": f"{h:02d}:{m:02d}", "label": label.strip() or "Alarm", "enabled": True})
+        self._alarms.append({"time": parsed, "label": label.strip() or "Alarm", "enabled": True})
         save_alarms(self._alarms, self._alarms_store)
         self.alarm_time_entry.set_text("")
         self.alarm_lbl_entry.set_text("")
@@ -431,7 +484,10 @@ class GemClockAppView:
     def record_lap(self) -> str:
         elapsed = self._sw_accum + ((time.monotonic() - self._sw_start_mono) if self._sw_running else 0.0)
         s = format_duration_hms(elapsed, include_centis=True)
-        self._sw_laps.insert(0, f"Lap {len(self._sw_laps) + 1}: {s}")
+        self._sw_lap_count += 1
+        self._sw_laps.insert(0, f"Lap {self._sw_lap_count}: {s}")
+        if len(self._sw_laps) > 200:
+            self._sw_laps = self._sw_laps[:200]
         self.sw_laps_lbl.set_text("\n".join(self._sw_laps[:8]))
         return s
 
@@ -439,6 +495,7 @@ class GemClockAppView:
         self._sw_running = False
         self._sw_accum = 0.0
         self._sw_laps.clear()
+        self._sw_lap_count = 0
         self.sw_toggle_btn.set_label("Start")
         self.sw_lbl.set_text("00:00:00.00")
         self.sw_laps_lbl.set_text("")
@@ -500,6 +557,9 @@ class GemClockAppView:
         return self._tm_running
 
     def _tick(self) -> bool:
+        if getattr(self, "_destroyed", False):
+            self._timer_id = 0
+            return False
         now = datetime.now()
         self.hero_time_lbl.set_text(now.strftime("%H:%M:%S"))
         self.hero_date_lbl.set_text(now.strftime("%A, %B %d, %Y"))
@@ -625,10 +685,11 @@ class GemCalendarAppView:
         self._refresh_day_agenda()
 
     def add_event(self, iso_date: str, title: str, time_str: str = "") -> bool:
-        t = title.strip()
-        if not t:
+        d = _parse_iso_date(iso_date)
+        t = str(title or "").strip()
+        if not d or not t:
             return False
-        self._events.append({"date": iso_date.strip(), "time": time_str.strip() or "All day", "title": t})
+        self._events.append({"date": d, "time": str(time_str or "").strip() or "All day", "title": t})
         self._events.sort(key=lambda e: (e.get("date", ""), e.get("time", "")))
         save_calendar_events(self._events, self._events_store)
         self._mark_calendar_days()

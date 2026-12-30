@@ -4086,8 +4086,16 @@ class GemShowAppsOverlay:
         right_slot.set_valign(Gtk.Align.CENTER)
         right_slot.pack_start(self.next_btn, False, False, 0)
 
+        grid_sw = Gtk.ScrolledWindow()
+        grid_sw.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        grid_sw.set_overlay_scrolling(True)
+        grid_sw.set_propagate_natural_height(False)
+        grid_sw.set_hexpand(True)
+        grid_sw.set_vexpand(True)
+        grid_sw.add(self.grid)
+
         grid_row.pack_start(left_slot, False, False, 0)
-        grid_row.pack_start(self.grid, True, True, 0)
+        grid_row.pack_start(grid_sw, True, True, 0)
         grid_row.pack_end(right_slot, False, False, 0)
         outer.pack_start(grid_row, True, True, 0)
 
@@ -4676,8 +4684,14 @@ class GemShowAppsOverlay:
                 cmd_str = lapp.exec_cmd
 
                 def _launch_linux(_b: Any, c: str = cmd_str) -> None:
+                    if os.environ.get("PYTEST_CURRENT_TEST") or os.environ.get("GEM_NO_EXTERNAL_LAUNCH") == "1":
+                        self._on_close()
+                        return
                     try:
-                        argv = shlex.split(c)
+                        argv = [
+                            tok for tok in shlex.split(c)
+                            if not (len(tok) == 2 and tok.startswith("%") and tok[1] in "fFuUdDnNickvm")
+                        ]
                         if argv:
                             _subp.Popen(
                                 argv,

@@ -456,12 +456,14 @@ class GemSiliconControlsView:
         self._GLib = GLib
         self._on_status = on_status
         self._busy: bool = False
+        self._destroyed: bool = False
         self.last_result: dict[str, Any] | None = None
 
         root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
         root.set_border_width(12)
         root.set_hexpand(True)
         root.set_vexpand(True)
+        root.connect("destroy", lambda *_: self.stop())
         self.widget = root
 
         # Two side-by-side transparent engineering cards
@@ -574,9 +576,13 @@ class GemSiliconControlsView:
     def _set_log(self, text: str) -> None:
         self._tv.get_buffer().set_text(text)
 
+    def stop(self) -> None:
+        self._destroyed = True
+
     def _run_async(self, label: str, fn: Callable[[], dict[str, Any]]) -> None:
-        if self._busy:
-            self._emit_status("A silicon/hardware task is already running...")
+        if self._busy or self._destroyed:
+            if self._busy:
+                self._emit_status("A silicon/hardware task is already running...")
             return
         self._busy = True
         self._emit_status(f"Running {label}...")
@@ -596,6 +602,8 @@ class GemSiliconControlsView:
 
             def _apply() -> bool:
                 self._busy = False
+                if self._destroyed:
+                    return False
                 self.last_result = res
                 self._set_log(format_silicon_result_text(res))
                 ok_str = "PASS" if res.get("ok") else "CHECK LOG"
@@ -618,7 +626,7 @@ class GemSiliconControlsView:
 
     def trigger_abliterate_hardware(self, *, save_ini: bool = False) -> None:
         prof = str(self._profile_combo.get_active_id() or "quorum-5")
-        out_p = Path("/tmp/gem_silicon_pack_preset.ini") if save_ini else None
+        out_p = (Path.home() / ".local" / "share" / "caustic" / "silicon_pack_preset.ini") if save_ini else None
         probe_usb = not bool(os.environ.get("PYTEST_CURRENT_TEST"))
         self._run_async(
             f"Abliterate Hardware Restrictions ({prof})",

@@ -178,10 +178,12 @@ class GemZoeAppView:
         self._active_mode: str = "zoe"
         self._creative_studio_view: Any = None
         self._silicon_view: Any = None
+        self._destroyed: bool = False
 
         root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         root.set_hexpand(True)
         root.set_vexpand(True)
+        root.connect("destroy", lambda *_: self.stop())
         self.widget = root
 
         # Unified top navigation toolbar: Zoe + Creative Intelligence + Full GEM Access + Silicon
@@ -530,11 +532,21 @@ class GemZoeAppView:
         else:
             self._emit_status(f"Zoe ready ({self._active_workspace})")
 
+    def stop(self) -> None:
+        self._destroyed = True
+        if self._silicon_view is not None and hasattr(self._silicon_view, "stop"):
+            try:
+                self._silicon_view.stop()
+            except Exception:
+                pass
+
     def refresh(self, *, force_reload: bool = False) -> None:
         def _worker() -> None:
             st = probe_zoe_health(self.base_url)
 
             def _apply() -> bool:
+                if self._destroyed:
+                    return False
                 if st.get("ok"):
                     wv = self._ensure_webview()
                     if wv is not None:

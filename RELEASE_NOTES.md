@@ -1,3 +1,39 @@
+# GEM (LLM Research Dashboard) v2.9.1 (Security Audit, DoS & Leak Hardening, Stress-Tested OS Suite)
+
+100% free GNU GPL v3.0 maintenance & hardening release following a comprehensive security audit, resource/timer leak sweep, and high-iteration stress test across all **91 integrated GEM OS apps** and **56 full-panel workspaces**.
+
+## Hardening & Bug Fixes in `v2.9.1`
+
+- **Excel Formula Engine & `.xlsx` Security Hardening (`src/caustic/gem_excel_app.py`):**
+  - Eliminated two DoS vectors: capped exponentiation (`_safe_pow` rejecting `|b| > 100` / overflow -> `#OVERFLOW!`, max formula length 512 chars, max AST nodes 128) and clamped range iterators (`=SUM(A1:Z99999999)`) strictly to grid bounds.
+  - Added exact cell-visit cycle detection (`_visiting` set -> `#CYCLE!`), explicit `#DIV/0!` propagation, case-insensitive cell/range references (`=sum(b2:b4)`), bounds guards on `set_cell`, and a strict `16 MiB` decompressed XML ceiling (`_read_zip_member_bounded`) protecting against `.xlsx` zip bombs.
+- **Team Profiles Authentication & RBAC Security Hardening (`src/caustic/gem_profiles_app.py`):**
+  - Hardened `verify_password` to strictly fail closed whenever salt or digest fields are empty/corrupted (eliminating fail-open auth edge cases).
+  - Enforced locked-workspace denial across `set_password`, `update_profile_workspace`, `create_profile`, `set_role`, and `delete_profile`, added 256-character password length ceiling against `scrypt` DoS, and hardened `_load()` schema sanitization against corrupted JSON files while maintaining `0600` permissions.
+- **Files Manager Precision, Symlink & Large-Directory Fixes (`src/caustic/gem_files_app.py`):**
+  - Fixed float truncation in `format_file_size` (exact float scaling up to `PB`), moved directory search filtering BEFORE display caps (up to 5,000 entries searchable), added symlink-loop / broken-symlink / `PermissionError` resilience, hardened New Folder name validation + popover cleanup, and bounded navigation history stacks (`<= 100`).
+- **App Offloading, GLib Timer & Popover Lifecycle Cleanup (`src/caustic/gtk_app.py`, `src/caustic/gem_clock_calendar_app.py`, `gem_everyome_app_view.py`, `gem_zoe_app_view.py`, `gem_silicon_controls.py`, `gem_dr_suite_view.py`):**
+  - `offload_shell_app` now validates catalog IDs and invokes `panel.stop()` before widget teardown (immediately halting live GLib timers like Clock); `activate_shell_app` automatically clears offloaded status on direct launch so App Center stays 100% synchronized.
+  - Added `_track_toolbar_popover` automatic `"closed"` cleanup and `_on_destroy` popover & universal lazy-panel `stop()` teardown, plus `_destroyed` guards on every background-thread `GLib.idle_add` callback and CWE-377 hardening (user-private `~/.local/share/caustic/silicon_pack_preset.ini`).
+  - Added `H:MM` single-digit alarm parsing, strict calendar date validation (rejecting invalid leap dates), non-finite `format_duration_hms` guards, and bounded stopwatch lap history (`<= 200`).
+- **GTK3 Polish, Show Apps Scroll & 56-Page Scene Graph Harmony (`src/caustic/gem_os_apps_suite.py`, `src/caustic/gem_os_shell.py`, `src/caustic/spatial_layout.py`):**
+  - Replaced deprecated `Gtk.Widget.override_font` in `GemFontsAppView` with `Pango.AttrList`, added `errors="replace"` to read-only OS subprocesses, wrapped `GemShowAppsOverlay.grid` in an overlay `Gtk.ScrolledWindow` for clean `960x640` rendering, stripped freedesktop `%U/%F` exec codes + added test guards in Linux host launches, and registered all **56 full-panel GEM pages** in `ALL_GEM_PAGE_IDS` (zero blind pages).
+
+## Native Downloads (`v2.9.1`)
+
+| Platform | Native Stack | Direct Download / Install |
+| :--- | :--- | :--- |
+| **Linux (Ubuntu / Debian)** | **GTK3 + VTE 2.91 + Cairo** | `llm-research-dashboard_2.9.1_all.deb` (`sudo apt install ./llm-research-dashboard_2.9.1_all.deb && gem-dashboard install-desktop && gem-dashboard gui`) |
+| **Apple macOS (Universal `arm64 + x86_64`)** | **Swift + SwiftUI + AppKit + Darwin `forkpty`** | `GEM-LLM-Research-Dashboard-macOS-Universal.dmg` |
+| **Microsoft Windows x64** | **C# .NET 8 WPF + Win32 ConPTY** | `GEM-Setup-Windows-x64.exe` or portable `GEM-LLM-Research-Dashboard-Windows-x64.zip` |
+| **Python CLI & Proof Suite (All OS)** | Pure Python stdlib + bundled `.npz` LoRA | `llm_research_dashboard-2.9.1-py3-none-any.whl` / `llm_research_dashboard-2.9.1.tar.gz` |
+| **Direct Source Mirror** | GNU GPL v3.0 + SHA-384 | `https://www.nuclide-research.com/downloads/llm_research_dashboard-source.tar.gz` |
+
+## Constitutional Scope
+- Non-clinical computational research tooling only (`advisory_only=True`, `clinical_action_authorized=False`, `cure_claim=False`, `wet_lab_validation_required=True`, `sentience_claimed=False`, `zoe_clone_claimed=False`, `l5_agi_qualified=False`).
+
+---
+
 # GEM (LLM Research Dashboard) v2.9.0 (Full Desktop OS Suite, Ubuntu-Style App Center with Offloading, Team Profiles & Admin Passwords, 11 Wallpapers incl. American Flag, White House & Social/Shop Apps)
 
 100% free GNU GPL v3.0 release expanding GEM to **91 integrated catalog apps** across 5 clean Show Apps views (plus a 40-app **OS Apps** desktop hub), introducing an **Ubuntu-Software-inspired native App Center** with **1-click App Offloading / Restore** and **Apple App Store / GrapheneOS Apps / Google Play** storefront bridges, **Team Profiles & Access Control** (salted `scrypt` passwords, Admin / Member / Guest roles, workspace lock/switch), **O'Reilly Learn**, **White House**, **TikTok**, **X**, **Instagram**, **DoorDash**, and **eBay**, plus a live **Top Bar Clock & Quick Calendar**, native **Files**, **Clock**, **Calendar**, **Microsoft Excel**, **System Logs**, **Characters**, and **Fonts** apps, **11 curated unbranded 1920x1080 wallpapers** (including the 50-star **American Flag**), and a complete **22-category OS Settings** sidebar.

@@ -1394,7 +1394,27 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.set_titlebar(hb)
         self.set_title("GEM: LLM Research Dashboard")
 
+    def _track_toolbar_popover(self, pop: Gtk.Popover) -> None:
+        """Track an open toolbar popover and destroy/prune it immediately on close."""
+        self._open_toolbar_popovers.append(pop)
+
+        def _on_closed(p: Gtk.Popover) -> None:
+            try:
+                if p in self._open_toolbar_popovers:
+                    self._open_toolbar_popovers.remove(p)
+            except Exception:
+                pass
+            try:
+                p.destroy()
+            except Exception:
+                pass
+
+        pop.connect("closed", _on_closed)
+
     def _update_topbar_clock(self) -> bool:
+        if getattr(self, "_closing_main", False) or getattr(self, "_topbar_clock_stopped", False):
+            self._topbar_clock_timer_id = 0
+            return False
         try:
             from datetime import datetime as _dt
             now = _dt.now()
@@ -1404,6 +1424,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         return True
 
     def _stop_topbar_clock(self, *_args: Any) -> None:
+        self._topbar_clock_stopped = True
         tid = getattr(self, "_topbar_clock_timer_id", 0)
         if tid:
             try:
@@ -1443,8 +1464,8 @@ class CausticWindow(Gtk.ApplicationWindow):
         box.pack_start(brow, False, False, 0)
         box.show_all()
         pop.add(box)
+        self._track_toolbar_popover(pop)
         pop.popup()
-        self._open_toolbar_popovers.append(pop)
 
     def get_canvas_wallpaper(self) -> str:
         from .gem_os_shell import normalize_canvas_layout
@@ -1471,10 +1492,18 @@ class CausticWindow(Gtk.ApplicationWindow):
         aid = str(app_id or "").strip()
         if not aid or aid in CORE_PROTECTED_APP_IDS:
             return False
+        if aid not in GEM_APP_BY_ID and aid not in getattr(self, "_lazy_panels", {}):
+            return False
         cur = load_offloaded_apps(store_path)
         cur.add(aid)
         save_offloaded_apps(cur, store_path)
         if aid in getattr(self, "_lazy_panels", {}):
+            panel_obj = self._lazy_panels.pop(aid, None)
+            if panel_obj is not None and hasattr(panel_obj, "stop"):
+                try:
+                    panel_obj.stop()
+                except Exception:
+                    pass
             host = self._lazy_panel_hosts.get(aid)
             if host is not None:
                 for ch in list(host.get_children()):
@@ -1483,7 +1512,6 @@ class CausticWindow(Gtk.ApplicationWindow):
                         ch.destroy()
                     except Exception:
                         pass
-            self._lazy_panels.pop(aid, None)
         if hasattr(self, "bp_stack") and str(self.bp_stack.get_visible_child_name() or "") == aid:
             self.bp_tabs.set_active("canvas")
         if hasattr(self, "gem_canvas_view"):
@@ -1644,8 +1672,8 @@ class CausticWindow(Gtk.ApplicationWindow):
         box.pack_start(_item("Top Bar Settings...", lambda: self.activate_shell_app("settings:dock")), False, False, 0)
         box.show_all()
         pop.add(box)
+        self._track_toolbar_popover(pop)
         pop.popup()
-        self._open_toolbar_popovers.append(pop)
         return True
 
     def _on_logo_right_click(self, widget: Gtk.Widget, ev: Gdk.EventButton) -> bool:
@@ -1688,8 +1716,8 @@ class CausticWindow(Gtk.ApplicationWindow):
         box.pack_start(_item("Top Bar Settings...", lambda: self.activate_shell_app("settings:dock")), False, False, 0)
         box.show_all()
         pop.add(box)
+        self._track_toolbar_popover(pop)
         pop.popup()
-        self._open_toolbar_popovers.append(pop)
         return True
 
     def rebuild_header_dock(self) -> None:
@@ -2840,6 +2868,12 @@ class CausticWindow(Gtk.ApplicationWindow):
     def activate_shell_app(self, app_id: str) -> None:
         """Open any dedicated full-panel app or launch Browser directly in its own native window."""
         aid = str(app_id or "canvas").strip()
+        # Auto-restore if the user launches a previously offloaded app directly
+        try:
+            if aid and aid in self.get_offloaded_apps():
+                self.restore_shell_app(aid)
+        except Exception:
+            pass
         if aid == "browser":
             if self.is_show_apps_open():
                 self.toggle_show_apps(False)
@@ -10599,6 +10633,14 @@ class CausticWindow(Gtk.ApplicationWindow):
             self._pink_rebuild_id = 0
         self.clear_tour_spotlight()
         self._dismiss_explain_popovers()
+        for pop in list(getattr(self, "_open_toolbar_popovers", []) or []):
+            try:
+                pop.popdown()
+                pop.destroy()
+            except Exception:
+                pass
+        if hasattr(self, "_open_toolbar_popovers"):
+            self._open_toolbar_popovers.clear()
         if getattr(self, "_aes_vdi_wm", None) is not None:
             try:
                 self._aes_vdi_wm.close_all()
@@ -10635,11 +10677,10 @@ class CausticWindow(Gtk.ApplicationWindow):
                 except Exception:
                     pass
                 setattr(self, tid_attr, 0)
-        if self._is_panel_loaded("tracking"):
-            tv = self._lazy_panels.get("tracking")
-            if tv is not None and hasattr(tv, "stop"):
+        for panel_obj in list(getattr(self, "_lazy_panels", {}).values()):
+            if panel_obj is not None and hasattr(panel_obj, "stop"):
                 try:
-                    tv.stop()
+                    panel_obj.stop()
                 except Exception:
                     pass
         self.stop_agent()

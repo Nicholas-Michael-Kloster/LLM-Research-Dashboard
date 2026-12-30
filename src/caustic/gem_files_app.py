@@ -124,15 +124,28 @@ def discover_mounted_volumes() -> list[tuple[str, Path]]:
 
 
 def format_file_size(num_bytes: int) -> str:
-    n = max(0, int(num_bytes))
-    if n < 1024:
-        return f"{n} B"
-    for unit in ("KB", "MB", "GB", "TB"):
-        n_f = n / 1024.0
-        if n_f < 1024.0 or unit == "TB":
-            return f"{n_f:.1f} {unit}"
-        n = int(n_f)
-    return f"{num_bytes} B"
+    val = float(max(0, int(num_bytes)))
+    if val < 1024.0:
+        return f"{int(val)} B"
+    for unit in ("KB", "MB", "GB", "TB", "PB"):
+        val /= 1024.0
+        if val < 1024.0 or unit == "PB":
+            return f"{val:.1f} {unit}"
+    return f"{int(num_bytes)} B"
+
+
+def _safe_is_dir(path: Path) -> bool:
+    try:
+        return path.is_dir()
+    except OSError:
+        return False
+
+
+def _safe_resolve(path: Path) -> Path:
+    try:
+        return path.resolve()
+    except Exception:
+        return path
 
 
 def _draw_folder_or_file_surface(is_dir: bool, ext: str, *, size: int = 44, scale: int = 1) -> Any:
@@ -423,14 +436,14 @@ class GemFilesAppView:
         if self._virtual_mode:
             active_key = self._virtual_mode
         else:
-            cur = self.current_path.resolve()
-            if cur == home.resolve():
+            cur = _safe_resolve(self.current_path)
+            if cur == _safe_resolve(home):
                 active_key = "home"
-            elif cur == (home / ".local" / "share" / "Trash" / "files").resolve():
+            elif cur == _safe_resolve(home / ".local" / "share" / "Trash" / "files"):
                 active_key = "trash"
             else:
                 for slug in ("documents", "music", "videos", "pictures", "downloads"):
-                    if cur == (home / slug.title()).resolve():
+                    if cur == _safe_resolve(home / slug.title()):
                         active_key = slug
                         break
         for k, btn in self._nav_buttons.items():
@@ -442,7 +455,7 @@ class GemFilesAppView:
 
     def navigate_to(self, path: Path, *, record_history: bool = True, allow_missing: bool = False) -> None:
         target = Path(path).expanduser()
-        if not target.is_dir():
+        if not _safe_is_dir(target):
             if allow_missing:
                 self._virtual_mode = None
                 self.current_path = target
@@ -452,9 +465,12 @@ class GemFilesAppView:
                 self._render_current_entries()
                 self.status_lbl.set_text(f"{target} (folder empty or not created yet)")
                 return
+            self.status_lbl.set_text(f"Cannot open directory: {target}")
             return
         if record_history and (self._virtual_mode is not None or self.current_path != target):
             self._history.append((self._virtual_mode, self.current_path))
+            if len(self._history) > 100:
+                self._history = self._history[-100:]
             self._forward.clear()
         self._virtual_mode = None
         self.current_path = target
@@ -464,6 +480,8 @@ class GemFilesAppView:
     def open_virtual(self, mode: str, *, record_history: bool = True) -> None:
         if record_history and self._virtual_mode != mode:
             self._history.append((self._virtual_mode, self.current_path))
+            if len(self._history) > 100:
+                self._history = self._history[-100:]
             self._forward.clear()
         self._virtual_mode = mode
         self._selected_path = None
@@ -473,6 +491,8 @@ class GemFilesAppView:
         if not self._history:
             return
         self._forward.append((self._virtual_mode, self.current_path))
+        if len(self._forward) > 100:
+            self._forward = self._forward[-100:]
         vmode, prev_p = self._history.pop()
         self._virtual_mode = vmode
         self.current_path = prev_p
@@ -482,6 +502,8 @@ class GemFilesAppView:
         if not self._forward:
             return
         self._history.append((self._virtual_mode, self.current_path))
+        if len(self._history) > 100:
+            self._history = self._history[-100:]
         vmode, next_p = self._forward.pop()
         self._virtual_mode = vmode
         self.current_path = next_p
@@ -529,12 +551,23 @@ class GemFilesAppView:
 
         def _do_create(*_a: Any) -> None:
             name = ent.get_text().strip()
-            if name and "/" not in name and name not in (".", ".."):
+            bad = (
+                not name
+                or "/" in name
+                or "\\" in name
+                or "\x00" in name
+                or "\n" in name
+                or "\r" in name
+                or name in (".", "..")
+            )
+            if bad:
+                self.status_lbl.set_text("Invalid folder name (no slashes, control characters, or '..').")
+            else:
                 try:
                     (self.current_path / name).mkdir(exist_ok=True)
-                except Exception:
-                    pass
-                self.refresh()
+                    self.refresh()
+                except Exception as exc:
+                    self.status_lbl.set_text(f"Could not create folder '{name}': {exc}")
             pop.popdown()
 
         ent.connect("activate", _do_create)
@@ -544,6 +577,7 @@ class GemFilesAppView:
         box.pack_start(create_btn, False, False, 0)
         box.show_all()
         pop.add(box)
+        pop.connect("closed", lambda w: w.destroy())
         pop.popup()
         ent.grab_focus()
 
@@ -579,9 +613,16 @@ class GemFilesAppView:
             self.refresh()
 
     def open_item(self, path: Path) -> str:
-        if path.is_dir():
+        if _safe_is_dir(path):
             self.navigate_to(path)
             return "dir"
+        try:
+            exists = path.exists()
+        except OSError:
+            exists = False
+        if not exists:
+            self.status_lbl.set_text(f"Broken symlink or missing file: {path.name}")
+            return "broken_symlink"
         if path.suffix.lower() in (".csv", ".tsv", ".xlsx") and self._on_open_in_excel is not None:
             self._on_open_in_excel(path)
             return "excel"
@@ -606,16 +647,20 @@ class GemFilesAppView:
     def refresh(self) -> None:
         self._sync_sidebar_highlight()
         entries: list[Path] = []
+        read_error = ""
         if self._virtual_mode == "starred":
             self.path_entry.set_text("starred:///")
             for raw in load_starred_paths(self._starred_store):
                 p = Path(raw)
-                if p.exists():
-                    entries.append(p)
+                try:
+                    if p.exists():
+                        entries.append(p)
+                except OSError:
+                    continue
         elif self._virtual_mode == "network":
             self.path_entry.set_text("network:///")
             gvfs = Path(f"/run/user/{os.getuid()}/gvfs")
-            if gvfs.is_dir():
+            if _safe_is_dir(gvfs):
                 try:
                     entries = sorted(gvfs.iterdir(), key=lambda x: x.name.lower())
                 except Exception:
@@ -623,18 +668,18 @@ class GemFilesAppView:
         else:
             self.path_entry.set_text(str(self.current_path))
             try:
-                if self.current_path.is_dir():
+                if _safe_is_dir(self.current_path):
                     raw_items = list(self.current_path.iterdir())
                     if not self._show_hidden:
                         raw_items = [x for x in raw_items if not x.name.startswith(".")]
-                    raw_items.sort(key=lambda x: (0 if x.is_dir() else 1, x.name.lower()))
-                    entries = raw_items[:240]
+                    raw_items.sort(key=lambda x: (0 if _safe_is_dir(x) else 1, x.name.lower()))
+                    entries = raw_items[:5000]
             except Exception as exc:
-                self.status_lbl.set_text(f"Permission or read error: {exc}")
+                read_error = f"Permission or read error: {exc}"
         self._entries = entries
-        self._render_current_entries()
+        self._render_current_entries(read_error=read_error)
 
-    def _render_current_entries(self) -> None:
+    def _render_current_entries(self, *, read_error: str = "") -> None:
         Gtk, Pango = self._Gtk, self._Pango
         q = self.search_entry.get_text().strip().lower()
         shown = [p for p in self._entries if not q or q in p.name.lower()]
@@ -644,9 +689,11 @@ class GemFilesAppView:
         for ch in list(self.flowbox.get_children()):
             self.flowbox.remove(ch)
 
+        grid_cap = 160
+        list_cap = 500
         if self._view_mode == "grid":
-            for item in shown[:160]:
-                is_dir = item.is_dir()
+            for item in shown[:grid_cap]:
+                is_dir = _safe_is_dir(item)
                 btn = Gtk.Button()
                 btn.set_relief(Gtk.ReliefStyle.NONE)
                 btn.set_can_focus(False)
@@ -668,9 +715,13 @@ class GemFilesAppView:
                 self.flowbox.add(btn)
             if not shown:
                 empty_txt = (
-                    "No mounted GVFS network shares detected (connect via Settings -> Sharing or Online Accounts)."
-                    if self._virtual_mode == "network"
-                    else ("No starred files yet. Select any file or folder and click Star." if self._virtual_mode == "starred" else "This folder is empty.")
+                    read_error
+                    if read_error
+                    else (
+                        "No mounted GVFS network shares detected (connect via Settings -> Sharing or Online Accounts)."
+                        if self._virtual_mode == "network"
+                        else ("No starred files yet. Select any file or folder and click Star." if self._virtual_mode == "starred" else "This folder is empty.")
+                    )
                 )
                 elbl = Gtk.Label(label=empty_txt)
                 elbl.get_style_context().add_class("gem-os-settings-sub")
@@ -679,8 +730,8 @@ class GemFilesAppView:
 
         # Populate ListStore
         self.list_store.clear()
-        for item in shown:
-            is_dir = item.is_dir()
+        for item in shown[:list_cap]:
+            is_dir = _safe_is_dir(item)
             kind = "Folder" if is_dir else (item.suffix.upper().lstrip(".") or "File")
             try:
                 st = item.stat()
@@ -692,9 +743,16 @@ class GemFilesAppView:
             self.list_store.append([item.name, kind, sz, mtime, str(item)])
 
         self.content_stack.set_visible_child_name(self._view_mode)
-        dirs_n = sum(1 for p in shown if p.is_dir())
+        if read_error:
+            self.status_lbl.set_text(read_error)
+            return
+        dirs_n = sum(1 for p in shown if _safe_is_dir(p))
         files_n = len(shown) - dirs_n
-        self.status_lbl.set_text(f"{len(shown)} items ({dirs_n} folders, {files_n} files) · {self.path_entry.get_text()}")
+        cap_used = grid_cap if self._view_mode == "grid" else list_cap
+        trunc_note = f" (showing first {cap_used})" if len(shown) > cap_used else ""
+        self.status_lbl.set_text(
+            f"{len(shown)} items{trunc_note} ({dirs_n} folders, {files_n} files) · {self.path_entry.get_text()}"
+        )
 
     def _on_tile_clicked(self, path: Path) -> None:
         if self._selected_path == path:

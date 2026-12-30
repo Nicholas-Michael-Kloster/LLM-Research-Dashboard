@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import ast
 import csv
+import math
 import operator
 import os
 from pathlib import Path
@@ -46,15 +47,53 @@ EXCEL_APP_CSS = """
 """
 
 _COL_LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
-_CELL_REF_RE = re.compile(r"\b([A-Z])(\d+)\b")
-_FUNC_RANGE_RE = re.compile(r"\b(SUM|AVG|AVERAGE|MIN|MAX|COUNT)\s*\(\s*([A-Z]\d+)\s*:\s*([A-Z]\d+)\s*\)", re.IGNORECASE)
+_CELL_REF_RE = re.compile(r"\b([A-Z]{1,3})(\d+)\b", re.IGNORECASE)
+_FUNC_RANGE_RE = re.compile(
+    r"\b(SUM|AVG|AVERAGE|MIN|MAX|COUNT)\s*\(\s*([A-Z]{1,3}\d+)\s*:\s*([A-Z]{1,3}\d+)\s*\)",
+    re.IGNORECASE,
+)
+_MAX_FORMULA_LEN = 512
+_MAX_AST_NODES = 128
+_MAX_XLSX_XML_BYTES = 16 * 1024 * 1024
+
+
+class _FormulaError(Exception):
+    """Structured spreadsheet error code (#DIV/0!, #CYCLE!, #OVERFLOW!, #ERR!)."""
+
+    def __init__(self, code: str) -> None:
+        super().__init__(code)
+        self.code = code
+
+
+def _safe_div(a: float, b: float) -> float:
+    if b == 0.0:
+        raise _FormulaError("#DIV/0!")
+    res = a / b
+    if not math.isfinite(res):
+        raise _FormulaError("#OVERFLOW!")
+    return res
+
+
+def _safe_pow(a: float, b: float) -> float:
+    if not (math.isfinite(a) and math.isfinite(b)):
+        raise _FormulaError("#OVERFLOW!")
+    if abs(b) > 100.0 or (abs(a) > 1e6 and b > 10.0) or (a == 0.0 and b < 0.0):
+        raise _FormulaError("#DIV/0!" if (a == 0.0 and b < 0.0) else "#OVERFLOW!")
+    try:
+        res = a ** b
+    except OverflowError as exc:
+        raise _FormulaError("#OVERFLOW!") from exc
+    if isinstance(res, complex) or not math.isfinite(res):
+        raise _FormulaError("#OVERFLOW!")
+    return float(res)
+
 
 _SAFE_BINOPS: dict[type, Callable[[float, float], float]] = {
     ast.Add: operator.add,
     ast.Sub: operator.sub,
     ast.Mult: operator.mul,
-    ast.Div: lambda a, b: a / b if b != 0 else float("nan"),
-    ast.Pow: operator.pow,
+    ast.Div: _safe_div,
+    ast.Pow: _safe_pow,
 }
 _SAFE_UNARY: dict[type, Callable[[float], float]] = {
     ast.UAdd: operator.pos,
@@ -67,66 +106,121 @@ def _in_test_runner() -> bool:
 
 
 def _safe_eval_arith(expr: str) -> float:
-    node = ast.parse(expr, mode="eval").body
+    if len(expr) > _MAX_FORMULA_LEN:
+        raise _FormulaError("#ERR!")
+    tree = ast.parse(expr, mode="eval")
+    if sum(1 for _ in ast.walk(tree)) > _MAX_AST_NODES:
+        raise _FormulaError("#ERR!")
+    node = tree.body
 
     def _ev(n: ast.AST) -> float:
-        if isinstance(n, ast.Constant) and isinstance(n.value, (int, float)):
-            return float(n.value)
+        if isinstance(n, ast.Constant) and isinstance(n.value, (int, float)) and not isinstance(n.value, bool):
+            val = float(n.value)
+            if not math.isfinite(val):
+                raise _FormulaError("#OVERFLOW!")
+            return val
         if isinstance(n, ast.UnaryOp) and type(n.op) in _SAFE_UNARY:
-            return _SAFE_UNARY[type(n.op)](_ev(n.operand))
+            val = _SAFE_UNARY[type(n.op)](_ev(n.operand))
+            if not math.isfinite(val):
+                raise _FormulaError("#OVERFLOW!")
+            return val
         if isinstance(n, ast.BinOp) and type(n.op) in _SAFE_BINOPS:
-            return _SAFE_BINOPS[type(n.op)](_ev(n.left), _ev(n.right))
-        raise ValueError("Unsupported expression")
+            val = _SAFE_BINOPS[type(n.op)](_ev(n.left), _ev(n.right))
+            if not math.isfinite(val):
+                raise _FormulaError("#OVERFLOW!")
+            return val
+        raise _FormulaError("#ERR!")
 
     return _ev(node)
 
 
 def parse_cell_coord(ref: str) -> tuple[int, int] | None:
-    m = re.fullmatch(r"([A-Z]+)(\d+)", ref.strip().upper())
+    m = re.fullmatch(r"([A-Z]{1,3})(\d+)", ref.strip().upper())
     if not m:
         return None
     col_s, row_s = m.group(1), m.group(2)
+    row_i = int(row_s)
+    if row_i < 1:
+        return None
     col = 0
     for ch in col_s:
         col = col * 26 + (ord(ch) - ord("A") + 1)
-    return int(row_s) - 1, col - 1
+    return row_i - 1, col - 1
 
 
-def evaluate_formula(raw_text: str, raw_grid: list[list[str]], _depth: int = 0) -> str:
+def evaluate_formula(
+    raw_text: str,
+    raw_grid: list[list[str]],
+    _depth: int = 0,
+    _visiting: frozenset[tuple[int, int]] = frozenset(),
+    _origin: tuple[int, int] | None = None,
+) -> str:
     """Evaluate a spreadsheet cell value or '=' formula safely without eval()."""
     txt = str(raw_text or "").strip()
     if not txt.startswith("="):
         return txt
-    if _depth > 8:
+    if len(txt) > _MAX_FORMULA_LEN:
+        return "#ERR!"
+    if _depth > 16:
         return "#CYCLE!"
+    visiting = _visiting | ({_origin} if _origin is not None else frozenset())
     expr = txt[1:].strip()
+    if not expr:
+        return ""
+
+    def _eval_cell(r: int, c: int) -> str:
+        if (r, c) in visiting:
+            raise _FormulaError("#CYCLE!")
+        if 0 <= r < len(raw_grid) and 0 <= c < len(raw_grid[r]):
+            val = evaluate_formula(
+                raw_grid[r][c],
+                raw_grid,
+                _depth=_depth + 1,
+                _visiting=visiting,
+                _origin=(r, c),
+            )
+            if val.startswith("#") and val.endswith("!"):
+                raise _FormulaError(val)
+            return val
+        return ""
 
     def _num_at(r: int, c: int) -> float:
-        if 0 <= r < len(raw_grid) and 0 <= c < len(raw_grid[r]):
-            val = evaluate_formula(raw_grid[r][c], raw_grid, _depth + 1)
-            try:
-                return float(val)
-            except Exception:
-                return 0.0
-        return 0.0
+        val = _eval_cell(r, c)
+        if not val:
+            return 0.0
+        try:
+            f = float(val)
+            return f if math.isfinite(f) else 0.0
+        except Exception:
+            return 0.0
 
     def _repl_range(m: re.Match[str]) -> str:
         fn = m.group(1).upper()
         p1 = parse_cell_coord(m.group(2))
         p2 = parse_cell_coord(m.group(3))
-        if not p1 or not p2:
+        if not p1 or not p2 or not raw_grid:
             return "0"
-        r0, r1 = min(p1[0], p2[0]), max(p1[0], p2[0])
-        c0, c1 = min(p1[1], p2[1]), max(p1[1], p2[1])
+        r0 = max(0, min(p1[0], p2[0]))
+        r1 = min(len(raw_grid) - 1, max(p1[0], p2[0]))
+        if r0 > r1:
+            return "0"
+        c_min = max(0, min(p1[1], p2[1]))
+        c_max = max(p1[1], p2[1])
         vals: list[float] = []
         for rr in range(r0, r1 + 1):
-            for cc in range(c0, c1 + 1):
-                if 0 <= rr < len(raw_grid) and 0 <= cc < len(raw_grid[rr]):
-                    v_str = evaluate_formula(raw_grid[rr][cc], raw_grid, _depth + 1)
-                    try:
-                        vals.append(float(v_str))
-                    except Exception:
-                        pass
+            row_len = len(raw_grid[rr])
+            if row_len == 0 or c_min >= row_len:
+                continue
+            for cc in range(c_min, min(row_len - 1, c_max) + 1):
+                v_str = _eval_cell(rr, cc)
+                if not v_str:
+                    continue
+                try:
+                    f = float(v_str)
+                    if math.isfinite(f):
+                        vals.append(f)
+                except Exception:
+                    pass
         if not vals:
             return "0"
         if fn == "SUM":
@@ -143,30 +237,53 @@ def evaluate_formula(raw_text: str, raw_grid: list[list[str]], _depth: int = 0) 
             res = 0.0
         return repr(res)
 
-    expr = _FUNC_RANGE_RE.sub(_repl_range, expr)
-
     def _repl_cell(m: re.Match[str]) -> str:
         coord = parse_cell_coord(m.group(0))
         if not coord:
             return "0"
         return repr(_num_at(coord[0], coord[1]))
 
-    expr = _CELL_REF_RE.sub(_repl_cell, expr)
     try:
+        expr = _FUNC_RANGE_RE.sub(_repl_range, expr)
+        expr = _CELL_REF_RE.sub(_repl_cell, expr)
         ans = _safe_eval_arith(expr)
+        if not math.isfinite(ans):
+            return "#OVERFLOW!"
         if abs(ans - round(ans)) < 1e-9:
             return str(int(round(ans)))
         return f"{ans:.4f}".rstrip("0").rstrip(".")
+    except _FormulaError as fe:
+        return fe.code
+    except ZeroDivisionError:
+        return "#DIV/0!"
+    except OverflowError:
+        return "#OVERFLOW!"
     except Exception:
         return "#ERR!"
 
 
+def _read_zip_member_bounded(zf: zipfile.ZipFile, member_name: str, *, max_bytes: int = _MAX_XLSX_XML_BYTES) -> bytes:
+    """Read a zip entry with a strict decompressed byte ceiling to prevent zip-bomb OOM."""
+    chunks: list[bytes] = []
+    total = 0
+    with zf.open(member_name, "r") as stream:
+        while True:
+            blk = stream.read(65536)
+            if not blk:
+                break
+            total += len(blk)
+            if total > max_bytes:
+                raise ValueError(f"XLSX member '{member_name}' exceeds {max_bytes} byte safety cap")
+            chunks.append(blk)
+    return b"".join(chunks)
+
+
 def read_xlsx_rows(path: Path, *, max_rows: int = 200, max_cols: int = 26) -> list[list[str]]:
-    """Pure-stdlib reader for first worksheet of a .xlsx file."""
+    """Pure-stdlib bounded reader for first worksheet of a .xlsx file."""
     with zipfile.ZipFile(path, "r") as zf:
         shared: list[str] = []
         if "xl/sharedStrings.xml" in zf.namelist():
-            root = ET.fromstring(zf.read("xl/sharedStrings.xml"))
+            root = ET.fromstring(_read_zip_member_bounded(zf, "xl/sharedStrings.xml"))
             for si in root.iter():
                 if si.tag.endswith("}si") or si.tag == "si":
                     parts = [el.text or "" for el in si.iter() if el.tag.endswith("}t") or el.tag == "t"]
@@ -177,7 +294,7 @@ def read_xlsx_rows(path: Path, *, max_rows: int = 200, max_cols: int = 26) -> li
             if not sheets:
                 return []
             sheet_name = sheets[0]
-        sroot = ET.fromstring(zf.read(sheet_name))
+        sroot = ET.fromstring(_read_zip_member_bounded(zf, sheet_name))
         rows_map: dict[int, dict[int, str]] = {}
         max_r = 0
         max_c = 0
@@ -348,17 +465,17 @@ class GemExcelAppView:
             vals = [str(r_idx + 1)]
             for c_idx in range(self._cols):
                 raw = row[c_idx] if c_idx < len(row) else ""
-                vals.append(evaluate_formula(raw, self.raw_grid))
+                vals.append(evaluate_formula(raw, self.raw_grid, _origin=(r_idx, c_idx)))
             self.store.append(vals)
 
     def set_cell(self, row: int, col: int, raw_value: str) -> str:
+        if row < 0 or row > 2000 or col < 0 or col >= self._cols:
+            return ""
         while row >= len(self.raw_grid):
             self.raw_grid.append(["" for _ in range(self._cols)])
-        if 0 <= col < self._cols:
-            self.raw_grid[row][col] = str(raw_value)
-            self.recalculate()
-            return evaluate_formula(self.raw_grid[row][col], self.raw_grid)
-        return ""
+        self.raw_grid[row][col] = str(raw_value)
+        self.recalculate()
+        return evaluate_formula(self.raw_grid[row][col], self.raw_grid, _origin=(row, col))
 
     def _on_cell_edited(self, _ren: Any, path_str: str, new_text: str, col_idx: int) -> None:
         r_idx = int(path_str)
@@ -403,15 +520,20 @@ class GemExcelAppView:
     def load_file(self, path: Path) -> bool:
         p = Path(path)
         if not p.is_file():
+            self.status_lbl.set_text(f"File not found: {p.name}")
             return False
         ext = p.suffix.lower()
         rows: list[list[str]] = []
-        if ext == ".xlsx":
-            rows = read_xlsx_rows(p, max_rows=200, max_cols=self._cols)
-        else:
-            delim = "\t" if ext == ".tsv" else ","
-            with p.open("r", encoding="utf-8", errors="replace", newline="") as fh:
-                rows = [list(r) for r in csv.reader(fh, delimiter=delim)][:200]
+        try:
+            if ext == ".xlsx":
+                rows = read_xlsx_rows(p, max_rows=200, max_cols=self._cols)
+            else:
+                delim = "\t" if ext == ".tsv" else ","
+                with p.open("r", encoding="utf-8", errors="replace", newline="") as fh:
+                    rows = [list(r) for r in csv.reader(fh, delimiter=delim)][:200]
+        except Exception as exc:
+            self.status_lbl.set_text(f"Could not read {p.name}: {exc}")
+            return False
         target_rows = max(self._rows, len(rows))
         self.raw_grid = [["" for _ in range(self._cols)] for _ in range(target_rows)]
         for r_i, r_vals in enumerate(rows):
@@ -427,9 +549,9 @@ class GemExcelAppView:
         p = Path(path)
         with p.open("w", encoding="utf-8", newline="") as fh:
             w = csv.writer(fh)
-            for row in self.raw_grid:
+            for r_idx, row in enumerate(self.raw_grid):
                 if any(str(x).strip() for x in row):
-                    w.writerow([evaluate_formula(c, self.raw_grid) for c in row])
+                    w.writerow([evaluate_formula(c, self.raw_grid, _origin=(r_idx, c_idx)) for c_idx, c in enumerate(row)])
         self.current_file = p
         self.status_lbl.set_text(f"Saved CSV to {p}")
         return True

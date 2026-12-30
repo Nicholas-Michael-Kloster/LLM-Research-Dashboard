@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import threading
@@ -138,10 +139,13 @@ class GemDrSuiteView:
         self._on_status = on_status
         self._formulas: list[dict[str, Any]] = load_artline_formulas()
         self._source_files: list[Path] = list_bundled_source_files()
+        self._destroyed: bool = False
+        self._silicon_controls: Any = None
 
         root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         root.set_hexpand(True)
         root.set_vexpand(True)
+        root.connect("destroy", lambda *_: self.stop())
         self.widget = root
 
         # Header strip
@@ -169,6 +173,14 @@ class GemDrSuiteView:
         self.notebook.append_page(self._build_local_archive_tab(), Gtk.Label(label="Books & Local Models"))
         self.notebook.append_page(self._build_silicon_controls_tab(), Gtk.Label(label="Silicon & Hardware"))
         root.pack_start(self.notebook, True, True, 0)
+
+    def stop(self) -> None:
+        self._destroyed = True
+        if self._silicon_controls is not None and hasattr(self._silicon_controls, "stop"):
+            try:
+                self._silicon_controls.stop()
+            except Exception:
+                pass
 
     def _emit_status(self, msg: str) -> None:
         if self._on_status is not None:
@@ -259,7 +271,14 @@ class GemDrSuiteView:
                     msg = f"PASS: {line}" if ok else f"FAIL ({res.returncode}): {line}"
                 except Exception as exc:
                     msg = f"Verifier error: {exc}"
-                self._GLib.idle_add(lambda: (verify_lbl.set_text(msg), self._emit_status(msg), False)[-1])
+                def _apply_verify() -> bool:
+                    if self._destroyed:
+                        return False
+                    verify_lbl.set_text(msg)
+                    self._emit_status(msg)
+                    return False
+
+                self._GLib.idle_add(_apply_verify)
 
             threading.Thread(target=_work, daemon=True).start()
 
@@ -448,7 +467,10 @@ class GemDrSuiteView:
             for sec_name, sec_dir, exts in sections:
                 if not sec_dir.is_dir():
                     continue
-                files = sorted(p for p in sec_dir.rglob("*") if p.is_file() and p.suffix.lower() in exts)
+                try:
+                    files = sorted(p for p in sec_dir.rglob("*") if p.is_file() and p.suffix.lower() in exts)
+                except Exception:
+                    files = []
                 for fp in files[:80]:
                     row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
                     row.set_border_width(4)
@@ -459,15 +481,26 @@ class GemDrSuiteView:
                     if fp.suffix.lower() in (".pdf", ".html"):
                         b_open = Gtk.Button(label="Open")
                         b_open.get_style_context().add_class("gem-dr-btn")
-                        b_open.connect(
-                            "clicked",
-                            lambda _b, target=str(fp): subprocess.Popen(
-                                ["xdg-open", target],
-                                stdout=subprocess.DEVNULL,
-                                stderr=subprocess.DEVNULL,
-                                start_new_session=True,
-                            ),
-                        )
+
+                        def _open_archive_file(_b: Any, target: str = str(fp)) -> None:
+                            if os.environ.get("PYTEST_CURRENT_TEST") or os.environ.get("GEM_NO_EXTERNAL_LAUNCH") == "1":
+                                self._emit_status(f"Test guard: skipped opening {Path(target).name}")
+                                return
+                            opener = shutil.which("xdg-open")
+                            if not opener:
+                                self._emit_status("xdg-open not available on PATH.")
+                                return
+                            try:
+                                subprocess.Popen(
+                                    [opener, target],
+                                    stdout=subprocess.DEVNULL,
+                                    stderr=subprocess.DEVNULL,
+                                    start_new_session=True,
+                                )
+                            except Exception as exc:
+                                self._emit_status(f"Could not open file: {exc}")
+
+                        b_open.connect("clicked", _open_archive_file)
                         row.pack_end(b_open, False, False, 0)
                     lb.add(row)
         sc.add(lb)
