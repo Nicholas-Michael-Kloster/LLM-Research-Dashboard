@@ -29,6 +29,7 @@ from typing import Any, Mapping, Sequence
 
 import cairo
 
+from .cern_metacognition import evaluate_lcb_frame_metacog
 from .gem_balma_vdi_opt import render_vdi_metafile_full
 from .gem_formats.metafile import decode_gem_metafile, meta_record, read_gem
 from .gem_formats.pt2_compiler import (
@@ -738,6 +739,113 @@ def _render_star_cairo(
     }
 
 
+def _lcb_gate_color(gate: str) -> tuple[float, float, float]:
+    g = str(gate or "").upper()
+    if g == "ABSTAIN":
+        return _RGB["red"]
+    if g == "GATHER_MORE":
+        return _RGB["amber"]
+    return _RGB["green"]
+
+
+def summarize_lcb_frames(
+    frames: Sequence[Mapping[str, Any]],
+    *,
+    asic: str = "ABC",
+    revision: str = "2016",
+) -> list[dict[str, Any]]:
+    """Enrich decoded LCB 8b/6b frames with Hamming weights, bit-slices, and A_tau/Phi_4 metacognition."""
+    out: list[dict[str, Any]] = []
+    for idx, fr in enumerate(frames):
+        syms = list(fr.get("symbols") or [{}, {}])
+        left = dict(syms[0]) if len(syms) > 0 else {}
+        right = dict(syms[1]) if len(syms) > 1 else {}
+        r0 = int(left.get("raw", 0) or 0) & 0xFF
+        r1 = int(right.get("raw", 0) or 0) & 0xFF
+        hw0 = r0.bit_count()
+        hw1 = r1.bit_count()
+        rev = str(fr.get("revision") or revision or "2016")
+        hcc_id = int(fr.get("hcc_id", 5) or 5)
+        fr_asic = str(fr.get("asic") or asic or "ABC")
+        mc = evaluate_lcb_frame_metacog(r0, r1, hcc_id=hcc_id, asic=fr_asic, revision=rev)
+        st = str(fr.get("status") or "obs")
+        tag = fr.get("tag")
+        l0a = int(fr.get("l0a_map", 0) or 0)
+        bcr = bool(fr.get("bcr", False))
+        fc = dict(fr.get("fast_command") or {})
+        cmd = dict(fr.get("command") or {})
+
+        if mc["decision_gate"] == "ABSTAIN":
+            bracket = f"ABST A={mc['a_tau']}"
+        elif mc["decision_gate"] == "GATHER_MORE":
+            bracket = f"SEU A={mc['a_tau']}"
+        elif st == "idle":
+            bracket = "IDLE SYNC"
+        elif st == "command-start":
+            bracket = "K2 CMD"
+        elif st == "command-stop":
+            bracket = "K2 STOP"
+        elif st == "command-ignored":
+            bracket = "K2 IGN"
+        elif st == "fast-command":
+            bracket = f"K3 FC={int(fc.get('data', 0)):X}"
+        elif bcr and l0a:
+            bracket = f"BCR+L0A {l0a:04b}"
+        elif bcr:
+            bracket = f"BCR T={tag}"
+        elif l0a:
+            bracket = f"L0A {l0a:04b}"
+        else:
+            bracket = st.upper()[:10]
+
+        if st == "idle":
+            payload_tag = "sync"
+            slice_desc = f"K0({r0:02X})||K1({r1:02X}) hw={hw0}+{hw1} frame-sync"
+        elif st.startswith("command"):
+            v1 = right.get("value")
+            b1 = f"{int(v1):06b}" if v1 is not None else "------"
+            acc = "ACC" if cmd.get("accepted") else "IGN"
+            payload_tag = f"K2:{acc}"
+            slice_desc = f"K2+D{int(v1 or 0):02d}({b1}) {acc} ign={int(bool(cmd.get('ignore_field')))}"
+        elif st == "fast-command":
+            v1 = right.get("value")
+            b1 = f"{int(v1):06b}" if v1 is not None else "------"
+            payload_tag = f"FC={int(fc.get('data', 0)):X} BC={int(fc.get('bunch_counter', 0))}"
+            slice_desc = f"K3+D{int(v1 or 0):02d}({b1}) BC={int(fc.get('bunch_counter', 0))} FC=0x{int(fc.get('data', 0)):X}"
+        elif st == "timing" and left.get("value") is not None and right.get("value") is not None:
+            v0 = int(left["value"])
+            v1 = int(right["value"])
+            b0 = f"{v0:06b}"
+            b1 = f"{v1:06b}"
+            payload_tag = f"t={tag}" if not l0a else f"m={l0a:04b} t={tag}"
+            slice_desc = f"S0={b0[0]}|{b0[1:5]}|{b0[5]} S1={b1} -> tag={tag}(0x{int(tag or 0):02X})"
+        else:
+            payload_tag = f"hw={hw0}/{hw1}"
+            slice_desc = f"rx={r0:02X} {r1:02X} hw={hw0}/{hw1} -> {mc['decision_gate']} (A={mc['a_tau']})"
+
+        out.append({
+            "index": int(fr.get("index", idx)),
+            "left": left,
+            "right": right,
+            "r0": r0,
+            "r1": r1,
+            "hw0": hw0,
+            "hw1": hw1,
+            "status": st,
+            "bcr": bcr,
+            "l0a_map": l0a,
+            "tag": tag,
+            "is_idle": st == "idle",
+            "is_cmd": st.startswith(("command", "fast")),
+            "has_error": bool(fr.get("errors")) or ("error" in st),
+            "bracket": bracket,
+            "payload_tag": payload_tag,
+            "slice_desc": slice_desc,
+            "mc": mc,
+        })
+    return out
+
+
 def _render_lcb_cairo(
     cr: cairo.Context,
     frames: Sequence[Mapping[str, Any]],
@@ -755,30 +863,46 @@ def _render_lcb_cairo(
         cr.set_font_size(12.0)
         cr.set_source_rgb(*_RGB["muted"])
         cr.move_to(pad, h * 0.5)
-        cr.show_text("No LCB 8b/6b frames decoded yet. Click LCB Nominal or Decode.")
+        cr.show_text("No LCB 8b/6b frames decoded yet. Click LCB 2016 or Decode.")
         return {"protocol": "LCB 8b/6b", "cycles": 0, "receipt_sha384": receipt}
 
-    err_count = sum(1 for f in frames if f.get("errors") or "error" in str(f.get("status", "")))
+    rev = str(frames[0].get("revision") or "2016")
+    rows = summarize_lcb_frames(frames, asic=asic, revision=rev)
+    err_count = sum(1 for r in rows if r["has_error"])
+    commit_cnt = sum(1 for r in rows if r["mc"]["decision_gate"] == "COMMIT")
+    hold_cnt = n - commit_cnt
+
     hdr_h = 34.0 if compact else 56.0
     cr.select_font_face("Sans", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
     cr.set_font_size(11.5 if compact else 18.0)
     cr.set_source_rgb(*_RGB["ink"])
     cr.move_to(pad, 20.0 if compact else 30.0)
-    cr.show_text(f"LCB 8b/6b ({asic}) LOGIC ANALYZER" if compact else f"NUCLIDE RESEARCH |||  LCB 8b/6b ({asic}) PROTOCOL LOGIC ANALYZER")
+    title = (
+        f"LCB 8b/6b ({asic}) LOGIC ANALYZER + A_tau"
+        if compact
+        else f"NUCLIDE RESEARCH |||  LCB 8b/6b ({asic} / {rev}) LOGIC ANALYZER & METACOG GATE"
+    )
+    cr.show_text(title)
 
     cr.select_font_face("Monospace", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
     cr.set_font_size(9.0 if compact else 11.5)
     cr.set_source_rgb(*_RGB["muted"])
+    sub = (
+        f"{n} frames | COMMIT:{commit_cnt} HOLD/ABST:{hold_cnt} | tau=0.12"
+        if compact
+        else f"ATLAS ITk 4-of-8 Codebook (C_68, d_min=2)  |  {n} Frames  |  COMMIT: {commit_cnt}  |  GATHER/ABSTAIN: {hold_cnt}  |  SHA-384 {receipt[:16]}"
+    )
     cr.move_to(pad, 31.0 if compact else 49.0)
-    cr.show_text(f"{n} 16-bit frames | Errors: {err_count} | SHA-384 {receipt[:16]}")
+    cr.show_text(sub)
 
-    label_w = 62.0 if compact else 108.0
+    label_w = 64.0 if compact else 112.0
     grid_x = pad + label_w
     grid_w = max(120.0, w - grid_x - pad)
     cell_w = grid_w / float(n)
     footer_h = 16.0 if compact else 28.0
+    cards_h = 0.0 if compact else min(232.0, max(192.0, h * 0.305))
     stage_top = hdr_h + (8.0 if compact else 14.0)
-    stage_bot = h - footer_h - (6.0 if compact else 14.0)
+    stage_bot = h - footer_h - cards_h - (6.0 if compact else 14.0)
     stage_h = max(100.0, stage_bot - stage_top)
 
     _round_rect(cr, pad, stage_top, w - 2.0 * pad, stage_h, 8.0)
@@ -788,88 +912,253 @@ def _render_lcb_cairo(
     cr.set_line_width(1.0)
     cr.stroke()
 
-    cur_y = stage_top + (8.0 if compact else 14.0)
-    sym_h = 30.0 if compact else 54.0
+    # Vertical grid & subtle gate tint
+    for i, r in enumerate(rows):
+        cx0 = grid_x + i * cell_w
+        g = r["mc"]["decision_gate"]
+        if g == "ABSTAIN":
+            cr.set_source_rgba(*_RGB["red"], 0.11)
+            cr.rectangle(cx0, stage_top + 2.0, cell_w, stage_h - 4.0)
+            cr.fill()
+        elif g == "GATHER_MORE":
+            cr.set_source_rgba(*_RGB["amber"], 0.10)
+            cr.rectangle(cx0, stage_top + 2.0, cell_w, stage_h - 4.0)
+            cr.fill()
+        cr.set_source_rgba(*_RGB["grid"], 0.55)
+        cr.set_line_width(0.8)
+        cr.move_to(cx0, stage_top + 4.0)
+        cr.line_to(cx0, stage_bot - 4.0)
+        cr.stroke()
+    cr.move_to(grid_x + grid_w, stage_top + 4.0)
+    cr.line_to(grid_x + grid_w, stage_bot - 4.0)
+    cr.stroke()
+
+    cur_y = stage_top + (5.0 if compact else 10.0)
+
+    # 1) Frame role brackets
+    bracket_h = 14.0 if compact else 22.0
     cr.select_font_face("Monospace", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
+    cr.set_font_size(8.0 if compact else 10.0)
+    for i, r in enumerate(rows):
+        bx0 = grid_x + i * cell_w + 3.0
+        bw = max(10.0, cell_w - 6.0)
+        bcol = _lcb_gate_color(r["mc"]["decision_gate"]) if r["mc"]["decision_gate"] != "COMMIT" else _lcb_status_color(r["status"], r["has_error"])
+        _round_rect(cr, bx0, cur_y, bw, bracket_h - 2.0, 4.0)
+        cr.set_source_rgba(bcol[0], bcol[1], bcol[2], 0.24)
+        cr.fill_preserve()
+        cr.set_source_rgba(bcol[0], bcol[1], bcol[2], 0.92)
+        cr.set_line_width(1.1)
+        cr.stroke()
+        blbl = r["bracket"]
+        te = cr.text_extents(blbl)
+        if te.width <= bw - 4.0:
+            cr.set_source_rgb(*_RGB["ink"])
+            cr.move_to(bx0 + (bw - te.width) * 0.5 - te.x_bearing, cur_y + (bracket_h - 2.0 + te.height) * 0.5 - 1.0)
+            cr.show_text(blbl)
+    cur_y += bracket_h + 2.0
+
+    # 2) Cycle index row (full mode)
+    if not compact:
+        idx_h = 17.0
+        cr.set_font_size(10.0)
+        cr.set_source_rgb(*_RGB["muted"])
+        cr.move_to(pad + 8.0, cur_y + idx_h * 0.72)
+        cr.show_text("FRAME")
+        for i, r in enumerate(rows):
+            txt = f"F{r['index']}"
+            te = cr.text_extents(txt)
+            cr.set_source_rgb(*(_RGB["red"] if r["has_error"] else _RGB["muted"]))
+            cr.move_to(grid_x + i * cell_w + (cell_w - te.width) * 0.5 - te.x_bearing, cur_y + idx_h * 0.72)
+            cr.show_text(txt)
+        cur_y += idx_h + 2.0
+
+    # 3) Dual-symbol cards (Sym0+Sym1, Hex, Hamming Weight & Gate)
+    sym_h = 26.0 if compact else 48.0
     cr.set_font_size(8.5 if compact else 10.5)
     cr.set_source_rgb(*_RGB["muted"])
-    cr.move_to(pad + 8.0, cur_y + sym_h * 0.52)
-    cr.show_text("FRAME")
+    cr.move_to(pad + 8.0, cur_y + sym_h * 0.55)
+    cr.show_text("SYMBOLS")
 
-    for i, fr in enumerate(frames):
-        syms = list(fr.get("symbols") or [{}, {}])
-        left = syms[0] if len(syms) > 0 else {}
-        right = syms[1] if len(syms) > 1 else {}
-        st = str(fr.get("status") or "obs")
-        has_err = bool(fr.get("errors")) or ("error" in st)
-        col = _lcb_status_color(st, has_err)
+    for i, r in enumerate(rows):
+        col = _lcb_status_color(r["status"], r["has_error"])
         sx = grid_x + i * cell_w + 3.0
         sw = max(10.0, cell_w - 6.0)
-        _round_rect(cr, sx, cur_y, sw, sym_h, 5.0)
-        cr.set_source_rgba(col[0], col[1], col[2], 0.25)
+        _round_rect(cr, sx, cur_y, sw, sym_h, 4.5)
+        cr.set_source_rgba(col[0], col[1], col[2], 0.25 if not r["has_error"] else 0.34)
         cr.fill_preserve()
-        cr.set_source_rgba(col[0], col[1], col[2], 0.92)
+        cr.set_source_rgba(col[0], col[1], col[2], 0.94)
         cr.set_line_width(1.3)
         cr.stroke()
 
-        pair_lbl = f"{left.get('label', '?')}+{right.get('label', '?')}"
-        hex_lbl = f"{left.get('hex', '??')} {right.get('hex', '??')}"
-        cr.set_font_size(8.5 if compact else 11.5)
-        cr.set_source_rgb(*_RGB["ink"])
+        pair_lbl = f"{r['left'].get('label', '?')}+{r['right'].get('label', '?')}"
+        hex_lbl = f"0x{r['r0']:02X} 0x{r['r1']:02X}"
+        cr.select_font_face("Monospace", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
+        cr.set_font_size(8.2 if compact else 11.0)
         te = cr.text_extents(pair_lbl)
-        cr.move_to(sx + (sw - te.width) * 0.5 - te.x_bearing, cur_y + (13.0 if compact else 22.0))
+        cr.set_source_rgb(*_RGB["ink"])
+        cr.move_to(sx + (sw - te.width) * 0.5 - te.x_bearing, cur_y + (11.5 if compact else 16.5))
         cr.show_text(pair_lbl)
 
-        cr.set_font_size(7.5 if compact else 10.0)
-        cr.set_source_rgba(*_RGB["ink"], 0.80)
+        cr.select_font_face("Monospace", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
+        cr.set_font_size(7.2 if compact else 9.5)
         te2 = cr.text_extents(hex_lbl)
-        cr.move_to(sx + (sw - te2.width) * 0.5 - te2.x_bearing, cur_y + (24.0 if compact else 41.0))
-        cr.show_text(hex_lbl)
+        if te2.width <= sw - 4.0:
+            cr.set_source_rgba(*_RGB["ink"], 0.84)
+            cr.move_to(sx + (sw - te2.width) * 0.5 - te2.x_bearing, cur_y + (22.0 if compact else 31.0))
+            cr.show_text(hex_lbl)
+        if not compact:
+            g_short = "COMMIT" if r["mc"]["decision_gate"] == "COMMIT" else ("GATHER" if r["mc"]["decision_gate"] == "GATHER_MORE" else "ABSTAIN")
+            hw_lbl = f"hw={r['hw0']}/{r['hw1']}  {g_short}"
+            te3 = cr.text_extents(hw_lbl)
+            if te3.width <= sw - 4.0:
+                cr.set_source_rgb(*_lcb_gate_color(r["mc"]["decision_gate"]))
+                cr.move_to(sx + (sw - te3.width) * 0.5 - te3.x_bearing, cur_y + 43.5)
+                cr.show_text(hw_lbl)
 
-    cur_y += sym_h + (8.0 if compact else 14.0)
-    bus_h = 18.0 if compact else 28.0
-    bus_gap = 4.0 if compact else 8.0
-    statuses = [str(f.get("status") or "-") for f in frames]
-    tags = ["-" if f.get("tag") is None else f"tag={f['tag']}" for f in frames]
-    l0as = ["-" if not f.get("l0a_map") else f"{int(f['l0a_map']):04b}" for f in frames]
+    cur_y += sym_h + (5.0 if compact else 9.0)
 
-    for blbl, bvals, fn in [
+    # 4) 4 Bus Bands: status, tag/cmd, A_tau(0.12), Phi_4
+    bus_h = 15.0 if compact else 22.0
+    bus_gap = 2.5 if compact else 5.0
+    statuses = [r["status"] for r in rows]
+    payloads = [r["payload_tag"] for r in rows]
+    a_taus = [f"A={r['mc']['a_tau']} ({r['mc']['sym0']['a_tau']},{r['mc']['sym1']['a_tau']})" if not compact else f"A={r['mc']['a_tau']}" for r in rows]
+    phi4s = [f"{r['mc']['phi4']:.3f} [{r['mc']['decision_gate'][:4]}]" if not compact else f"{r['mc']['phi4']:.2f}" for r in rows]
+
+    bus_specs = [
         ("status", statuses, lambda v: _lcb_status_color(v, "error" in v)),
-        ("tag", tags, lambda v: _RGB["cyan"] if v != "-" else _RGB["slate"]),
-        ("l0a_map", l0as, lambda v: _RGB["blue"] if v != "-" else _RGB["slate"]),
-    ]:
-        cr.set_font_size(8.5 if compact else 10.5)
+        ("tag/cmd", payloads, lambda v: _RGB["cyan"] if v != "sync" else _RGB["slate"]),
+        ("A_tau", a_taus, lambda v: _RGB["green"] if v.startswith("A=1") else (_RGB["red"] if v.startswith("A=0") else _RGB["amber"])),
+        ("Phi_4", phi4s, lambda v: _RGB["green"] if "COMM" in v or v.startswith("1.0") else (_RGB["red"] if "ABST" in v else _RGB["amber"])),
+    ]
+    if compact:
+        bus_specs = bus_specs[:3]
+    for blbl, bvals, fn in bus_specs:
+        cr.select_font_face("Monospace", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
+        cr.set_font_size(8.2 if compact else 10.0)
         cr.set_source_rgb(*_RGB["muted"])
-        cr.move_to(pad + 8.0, cur_y + bus_h * 0.66)
+        cr.move_to(pad + 8.0, cur_y + bus_h * 0.68)
         cr.show_text(blbl)
-        _draw_bus_band(cr, grid_x, cur_y, cell_w, bus_h, bvals, fn, 8.2 if compact else 10.5)
+        _draw_bus_band(cr, grid_x, cur_y, cell_w, bus_h, bvals, fn, 7.8 if compact else 9.8)
         cur_y += bus_h + bus_gap
 
-    cur_y += 4.0 if compact else 10.0
+    cur_y += 2.0 if compact else 5.0
+
+    # 5) 5 Digital Logic Waveforms: idle, bcr, l0a, cmd, hold/err
     sig_specs = [
-        ("bcr", [bool(f.get("bcr")) for f in frames], _RGB["cyan"]),
-        ("l0a", [bool(f.get("l0a_map")) for f in frames], _RGB["blue"]),
-        ("cmd", [str(f.get("status", "")).startswith(("command", "fast")) for f in frames], _RGB["pink"]),
-        ("error", [bool(f.get("errors")) or "error" in str(f.get("status", "")) for f in frames], _RGB["red"]),
+        ("idle", [r["is_idle"] for r in rows], _RGB["slate"]),
+        ("bcr", [r["bcr"] for r in rows], _RGB["cyan"]),
+        ("l0a", [bool(r["l0a_map"]) for r in rows], _RGB["blue"]),
+        ("cmd", [r["is_cmd"] for r in rows], _RGB["pink"]),
+        ("hold/err", [r["mc"]["decision_gate"] != "COMMIT" or r["has_error"] for r in rows], _RGB["red"]),
     ]
-    rem_h = max(44.0, stage_bot - cur_y - 8.0)
+    rem_h = max(42.0, stage_bot - cur_y - (4.0 if compact else 6.0))
     wstep = rem_h / float(len(sig_specs))
-    wh = max(10.0, wstep - 5.0)
+    wh = max(7.5, wstep - (2.5 if compact else 5.0))
     for slbl, sbits, scol in sig_specs:
-        cr.set_font_size(8.5 if compact else 10.5)
+        cr.select_font_face("Monospace", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
+        cr.set_font_size(8.0 if compact else 10.0)
         cr.set_source_rgb(*(scol if any(sbits) else _RGB["muted"]))
-        cr.move_to(pad + 8.0, cur_y + wh * 0.68)
+        cr.move_to(pad + 8.0, cur_y + wh * 0.70)
         cr.show_text(slbl)
-        _draw_digital_waveform(cr, grid_x, cur_y, cell_w, wh, sbits, scol, stroke_w=1.8 if compact else 2.4)
+        _draw_digital_waveform(cr, grid_x, cur_y, cell_w, wh, sbits, scol, stroke_w=1.6 if compact else 2.2)
         cur_y += wstep
+
+    # 6) Full-mode Bottom Deck: 2 Side-by-Side Dissection Cards
+    if not compact:
+        cards_top = stage_bot + 12.0
+        card_gap = 18.0
+        card_w = (w - 2.0 * pad - card_gap) * 0.5
+
+        # Left Card: 16-Bit LCB Bit-Slice Assembly
+        lx = pad
+        _round_rect(cr, lx, cards_top, card_w, cards_h, 8.0)
+        cr.set_source_rgb(*_RGB["panel"])
+        cr.fill_preserve()
+        cr.set_source_rgba(*_RGB["blue"], 0.85)
+        cr.set_line_width(1.3)
+        cr.stroke()
+
+        cr.select_font_face("Sans", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
+        cr.set_font_size(12.5)
+        cr.set_source_rgb(*_RGB["ink"])
+        cr.move_to(lx + 14.0, cards_top + 22.0)
+        cr.show_text("16-BIT LCB BIT-SLICE ASSEMBLY (Sym0 || Sym1)")
+
+        cr.select_font_face("Monospace", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
+        cr.set_font_size(9.8)
+        cr.set_source_rgb(*_RGB["cyan"])
+        cr.move_to(lx + 14.0, cards_top + 40.0)
+        cr.show_text("Data||Data: S0[5]=BCR | S0[4:1]=L0A[3:0] | S0[0]=TAG[6] || S1[5:0]=TAG[5:0]")
+
+        ry = cards_top + 62.0
+        for r in rows[:6]:
+            rcol = _lcb_status_color(r["status"], r["has_error"])
+            cr.set_source_rgb(*rcol)
+            cr.move_to(lx + 14.0, ry)
+            cr.show_text(_ascii(f"F{r['index']} [{r['r0']:02X} {r['r1']:02X}] {r['slice_desc']}", 76))
+            ry += 22.0
+
+        cr.set_font_size(9.4)
+        cr.set_source_rgb(*_RGB["muted"])
+        cr.move_to(lx + 14.0, cards_top + cards_h - 11.0)
+        cr.show_text("DC-balanced 4-of-8 codebook: 64 data + 4 K-symbols (0x0F, 0xF0 excluded for clock).")
+
+        # Right Card: Operational Metacognition SEU Gate
+        rx = pad + card_w + card_gap
+        _round_rect(cr, rx, cards_top, card_w, cards_h, 8.0)
+        cr.set_source_rgb(*_RGB["panel"])
+        cr.fill_preserve()
+        cr.set_source_rgba(*_RGB["pink"], 0.85)
+        cr.set_line_width(1.3)
+        cr.stroke()
+
+        cr.select_font_face("Sans", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
+        cr.set_font_size(12.5)
+        cr.set_source_rgb(*_RGB["ink"])
+        cr.move_to(rx + 14.0, cards_top + 22.0)
+        cr.show_text("OPERATIONAL METACOGNITION GATE (tau = 0.12, C_68 Posterior)")
+
+        cr.select_font_face("Monospace", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
+        cr.set_font_size(9.8)
+        cr.set_source_rgb(*_RGB["gold"])
+        cr.move_to(rx + 14.0, cards_top + 40.0)
+        cr.show_text("Frame | A_0.12 | Phi_4  | K_band | S/T/C | Advisory Gate")
+
+        ry = cards_top + 62.0
+        for r in rows[:6]:
+            mc = r["mc"]
+            sp = mc["semantic_split"]
+            gcol = _lcb_gate_color(mc["decision_gate"])
+            cr.set_source_rgb(*gcol)
+            cr.move_to(rx + 14.0, ry)
+            line = (
+                f"F{r['index']}    |  {mc['a_tau']:2d}    | {mc['phi4']:.4f} | {mc['k_band']:.4f} | "
+                f"{sp['a_safe']}/{sp['a_trig']}/{sp['a_cmd']} | {mc['decision_gate']}"
+            )
+            cr.show_text(line[:76])
+            ry += 22.0
+
+        cr.set_font_size(9.4)
+        cr.set_source_rgb(*_RGB["muted"])
+        cr.move_to(rx + 14.0, cards_top + cards_h - 11.0)
+        cr.show_text("d_min=2: 68 valid->A=1 | 112 1-bit SEU->A in {4,5} | 0x0F/0xFF->A=0 ABSTAIN.")
 
     cr.select_font_face("Monospace", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
     cr.set_font_size(8.0 if compact else 10.0)
     cr.set_source_rgba(*_RGB["muted"], 0.85)
     cr.move_to(pad, h - (4.5 if compact else 9.0))
-    cr.show_text(f"Nuclide Research ||| LCB 8b/6b ({asic}) HDL-Verified  |  SHA-384 {receipt[:20]}  |  Advisory Only")
+    cr.show_text(f"Nuclide Research ||| LCB 8b/6b ({asic}/{rev}) + Operational Metacognition  |  SHA-384 {receipt[:20]}  |  Advisory Only")
 
-    return {"protocol": "LCB 8b/6b", "cycles": n, "error_count": err_count, "receipt_sha384": receipt}
+    return {
+        "protocol": "LCB 8b/6b",
+        "revision": rev,
+        "cycles": n,
+        "commit_count": commit_cnt,
+        "hold_or_abstain_count": hold_cnt,
+        "error_count": err_count,
+        "receipt_sha384": receipt,
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -1101,30 +1390,179 @@ def build_protocol_vdi_commands(
                 })
     else:
         frames_lcb = list(payload.get("frames") or [])
-        n = max(1, len(frames_lcb))
-        cmds.append({"op": "v_gtext", "x": 16, "y": 26, "text": f"NUCLIDE RESEARCH |||  LCB 8b/6b ({payload.get('asic', 'ABC')}) GEM VDI 3.1 TRACE"})
+        asic = str(payload.get("asic") or "ABC")
+        rev = str((frames_lcb[0].get("revision") if frames_lcb else None) or payload.get("revision") or "2016")
+        rows = summarize_lcb_frames(frames_lcb, asic=asic, revision=rev)
+        n = max(1, len(rows))
+        commit_cnt = sum(1 for r in rows if r["mc"]["decision_gate"] == "COMMIT")
+        cmds.append({"op": "v_gtext", "x": 16, "y": 26, "text": f"NUCLIDE RESEARCH |||  LCB 8b/6b ({asic}/{rev}) GEM VDI 3.1 LOGIC ANALYZER"})
         cmds.append({"op": "vst_effects", "effects": 0})
         cmds.append({"op": "vst_height", "height": 8})
         cmds.append({"op": "vst_color", "color": 5})
-        cmds.append({"op": "v_gtext", "x": 16, "y": 44, "text": f"{len(frames_lcb)} 16-BIT FRAMES | SHA-384 {receipt[:16]}"})
+        cmds.append({
+            "op": "v_gtext",
+            "x": 16,
+            "y": 44,
+            "text": _ascii(f"4-OF-8 CODEBOOK (C_68) | {len(rows)} FRAMES | COMMIT:{commit_cnt} HOLD/ABST:{len(rows)-commit_cnt} | SHA-384 {receipt[:16]}", 110),
+        })
+
+        # Main waveform container box
         x0, x1 = 96, width - 18
         cell_w = (x1 - x0) / float(n)
-        for i, fr in enumerate(frames_lcb):
-            syms = list(fr.get("symbols") or [{}, {}])
-            l_s = syms[0] if len(syms) > 0 else {}
-            r_s = syms[1] if len(syms) > 1 else {}
-            st = str(fr.get("status") or "-")
-            col = 2 if (fr.get("errors") or "error" in st) else (7 if "command" in st else (4 if st == "timing" else 8))
-            sx0 = int(round(x0 + i * cell_w)) + 4
-            sx1 = int(round(x0 + (i + 1) * cell_w)) - 4
-            cmds.append({"op": "vswr_mode", "mode": VDI_MD_REPLACE})
-            cmds.append({"op": "vsf_interior", "interior": VDI_FIS_SOLID})
+        cmds.append({"op": "vswr_mode", "mode": VDI_MD_REPLACE})
+        cmds.append({"op": "vsl_color", "color": 8})
+        cmds.append({"op": "vsl_width", "width": 1})
+        cmds.append({"op": "v_rbox", "x0": 14, "y0": 58, "x1": width - 14, "y1": 392})
+
+        # Vertical cycle ticks
+        for i in range(n + 1):
+            gx = int(round(x0 + i * cell_w))
+            cmds.append({"op": "vsl_type", "style": 3})
+            cmds.append({"op": "v_pline", "points": [[gx, 66], [gx, 386]]})
+        cmds.append({"op": "vsl_type", "style": 1})
+
+        # Frame header brackets
+        for i, r in enumerate(rows):
+            fx0 = int(round(x0 + i * cell_w)) + 3
+            fx1 = int(round(x0 + (i + 1) * cell_w)) - 3
+            g = r["mc"]["decision_gate"]
+            col = 2 if g == "ABSTAIN" else (6 if g == "GATHER_MORE" else (7 if r["is_cmd"] else (4 if r["status"] == "timing" else 8)))
+            is_hollow_hdr = (col == 8)
+            cmds.append({"op": "vsf_interior", "interior": VDI_FIS_HOLLOW if is_hollow_hdr else VDI_FIS_SOLID})
             cmds.append({"op": "vsf_color", "color": col})
-            cmds.append({"op": "v_bar", "x0": sx0, "y0": 90, "x1": sx1, "y1": 156})
+            cmds.append({"op": "vsf_perimeter", "vis": 1 if is_hollow_hdr else 0})
+            cmds.append({"op": "vsl_color", "color": col})
+            cmds.append({"op": "v_bar", "x0": fx0, "y0": 64, "x1": fx1, "y1": 80})
+            cmds.append({"op": "vswr_mode", "mode": VDI_MD_TRANS})
+            cmds.append({"op": "vst_color", "color": 1 if is_hollow_hdr else 0})
+            cmds.append({"op": "v_gtext", "x": fx0 + 6, "y": 76, "text": _ascii(r["bracket"], 15)})
+            cmds.append({"op": "vswr_mode", "mode": VDI_MD_REPLACE})
+
+        # Index & dual-symbol cards (hollow boxes for idle/neutral so 1-bit Device 21 mono stays crisp)
+        cmds.append({"op": "vswr_mode", "mode": VDI_MD_TRANS})
+        cmds.append({"op": "vst_color", "color": 1})
+        cmds.append({"op": "v_gtext", "x": 22, "y": 95, "text": "FRAME"})
+        cmds.append({"op": "v_gtext", "x": 22, "y": 118, "text": "SYM0+1"})
+        cmds.append({"op": "v_gtext", "x": 22, "y": 134, "text": "HEX/HW"})
+
+        for i, r in enumerate(rows):
+            sx0 = int(round(x0 + i * cell_w)) + 3
+            sx1 = int(round(x0 + (i + 1) * cell_w)) - 3
+            st = r["status"]
+            g = r["mc"]["decision_gate"]
+            scol = 2 if (r["has_error"] or g == "ABSTAIN") else (6 if g == "GATHER_MORE" else (7 if r["is_cmd"] else (4 if st == "timing" else 8)))
+            cmds.append({"op": "vswr_mode", "mode": VDI_MD_TRANS})
+            cmds.append({"op": "vst_color", "color": 2 if r["has_error"] else 1})
+            cmds.append({"op": "v_gtext", "x": sx0 + 18, "y": 95, "text": f"F{r['index']}"})
+            cmds.append({"op": "vswr_mode", "mode": VDI_MD_REPLACE})
+            is_hollow = (st == "idle")
+            cmds.append({"op": "vsf_interior", "interior": VDI_FIS_HOLLOW if is_hollow else VDI_FIS_SOLID})
+            cmds.append({"op": "vsf_color", "color": scol})
+            cmds.append({"op": "vsf_perimeter", "vis": 1})
+            cmds.append({"op": "vsl_color", "color": scol if is_hollow else 1})
+            cmds.append({"op": "v_bar", "x0": sx0, "y0": 102, "x1": sx1, "y1": 142})
+            if r["has_error"]:
+                cmds.append({"op": "vsl_color", "color": 1})
+                cmds.append({"op": "v_rbox", "x0": sx0 + 2, "y0": 104, "x1": sx1 - 2, "y1": 140})
+            cmds.append({"op": "vswr_mode", "mode": VDI_MD_TRANS})
+            cmds.append({"op": "vst_color", "color": 1 if is_hollow else 0})
+            cmds.append({"op": "v_gtext", "x": sx0 + 6, "y": 118, "text": _ascii(f"{r['left'].get('label','?')}+{r['right'].get('label','?')}", 14)})
+            cmds.append({"op": "v_gtext", "x": sx0 + 6, "y": 134, "text": _ascii(f"{r['r0']:02X} {r['r1']:02X} w{r['hw0']}/{r['hw1']}", 14)})
+
+        # 3 Bus Bands: STATUS, TAG/CMD, A_TAU/PHI4
+        bus_rows = [
+            ("STATUS", 154, [r["status"][:14] for r in rows], lambda v: 2 if "err" in v else (7 if "com" in v or "fast" in v else (4 if v == "timing" else 8))),
+            ("TAG/CMD", 184, [r["payload_tag"][:13] for r in rows], lambda v: 8 if v == "sync" else 5),
+            ("A_TAU", 214, [f"A={r['mc']['a_tau']} P4={r['mc']['phi4']:.2f}" for r in rows], lambda v: 3 if v.startswith("A=1") else (2 if v.startswith("A=0") else 6)),
+        ]
+        for blbl, by, bvals, col_fn in bus_rows:
             cmds.append({"op": "vswr_mode", "mode": VDI_MD_TRANS})
             cmds.append({"op": "vst_color", "color": 1})
-            cmds.append({"op": "v_gtext", "x": sx0 + 8, "y": 116, "text": f"{l_s.get('label', '?')}+{r_s.get('label', '?')}"})
-            cmds.append({"op": "v_gtext", "x": sx0 + 8, "y": 138, "text": st[:14]})
+            cmds.append({"op": "v_gtext", "x": 22, "y": by + 15, "text": blbl})
+            for st_i, en_i, val in _group_runs(bvals):
+                bx0 = int(round(x0 + st_i * cell_w)) + 2
+                bx1 = int(round(x0 + en_i * cell_w)) - 2
+                col = col_fn(val)
+                cmds.append({"op": "vswr_mode", "mode": VDI_MD_REPLACE})
+                cmds.append({"op": "vsf_interior", "interior": VDI_FIS_HOLLOW})
+                cmds.append({"op": "vsf_color", "color": col})
+                cmds.append({"op": "vsl_color", "color": col})
+                cmds.append({"op": "v_bar", "x0": bx0, "y0": by, "x1": bx1, "y1": by + 22})
+                cmds.append({"op": "vswr_mode", "mode": VDI_MD_TRANS})
+                cmds.append({"op": "vst_color", "color": 1})
+                disp = val if (bx1 - bx0) >= len(val) * 8 + 6 else val.split(" ")[0]
+                cmds.append({"op": "v_gtext", "x": bx0 + 5, "y": by + 15, "text": _ascii(disp, 16)})
+
+        # 5 Digital Logic Waveforms
+        wave_rows = [
+            ("IDLE", 252, [r["is_idle"] for r in rows], 8),
+            ("BCR", 280, [r["bcr"] for r in rows], 5),
+            ("L0A", 308, [bool(r["l0a_map"]) for r in rows], 4),
+            ("CMD", 336, [r["is_cmd"] for r in rows], 7),
+            ("HOLD", 364, [r["mc"]["decision_gate"] != "COMMIT" or r["has_error"] for r in rows], 2),
+        ]
+        for wlbl, wy, bits, wcol in wave_rows:
+            cmds.append({"op": "vswr_mode", "mode": VDI_MD_TRANS})
+            cmds.append({"op": "vst_color", "color": wcol if any(bits) else 8})
+            cmds.append({"op": "v_gtext", "x": 22, "y": wy + 16, "text": wlbl})
+            y_hi, y_lo = wy + 2, wy + 20
+            pts: list[list[int]] = []
+            for i, bit in enumerate(bits):
+                px0 = int(round(x0 + i * cell_w))
+                px1 = int(round(x0 + (i + 1) * cell_w))
+                yy = y_hi if bit else y_lo
+                if i == 0:
+                    pts.append([px0, y_lo])
+                    if bit:
+                        pts.append([px0, y_hi])
+                elif bits[i - 1] != bit:
+                    pts.append([px0, yy])
+                pts.append([px1, yy])
+                if bit:
+                    cmds.append({"op": "vswr_mode", "mode": VDI_MD_REPLACE})
+                    cmds.append({"op": "vsf_interior", "interior": VDI_FIS_PATTERN})
+                    cmds.append({"op": "vsf_style", "style": 2})
+                    cmds.append({"op": "vsf_color", "color": wcol})
+                    cmds.append({"op": "vsf_perimeter", "vis": 0})
+                    cmds.append({"op": "vr_recfl", "x0": px0 + 1, "y0": y_hi + 1, "x1": px1 - 1, "y1": y_lo - 1})
+            if bits and bits[-1]:
+                pts.append([int(round(x0 + len(bits) * cell_w)), y_lo])
+            cmds.append({"op": "vswr_mode", "mode": VDI_MD_REPLACE})
+            cmds.append({"op": "vsl_color", "color": wcol})
+            cmds.append({"op": "vsl_width", "width": 2})
+            if len(pts) >= 2:
+                cmds.append({"op": "v_pline", "points": pts})
+            cmds.append({"op": "vsl_width", "width": 1})
+
+        # 2 Hollow-Bordered Bottom Dissection Cards (ARGB32 + 1-Bit Monochrome Legible)
+        for ci, (accent, heading) in enumerate([(4, "16-BIT LCB BIT-SLICE ASSEMBLY"), (7, "OPERATIONAL METACOGNITION GATE (tau=0.12)")]):
+            cx0 = 14 + ci * 470
+            cx1 = cx0 + 462
+            cmds.append({"op": "vswr_mode", "mode": VDI_MD_REPLACE})
+            cmds.append({"op": "vsf_interior", "interior": VDI_FIS_HOLLOW})
+            cmds.append({"op": "vsf_color", "color": accent})
+            cmds.append({"op": "vsf_perimeter", "vis": 1})
+            cmds.append({"op": "vsl_color", "color": accent})
+            cmds.append({"op": "v_bar", "x0": cx0, "y0": 402, "x1": cx1, "y1": 548})
+            cmds.append({"op": "vswr_mode", "mode": VDI_MD_TRANS})
+            cmds.append({"op": "vst_color", "color": 1})
+            cmds.append({"op": "v_gtext", "x": cx0 + 10, "y": 420, "text": heading})
+            for ri, r in enumerate(rows[:6]):
+                yy = 438 + ri * 18
+                if ci == 0:
+                    cmds.append({"op": "vst_color", "color": 5 if ri % 2 == 0 else 1})
+                    cmds.append({"op": "v_gtext", "x": cx0 + 10, "y": yy, "text": _ascii(f"F{r['index']} {r['r0']:02X} {r['r1']:02X} {r['slice_desc']}", 54)})
+                else:
+                    mc = r["mc"]
+                    sp = mc["semantic_split"]
+                    gcol = 3 if mc["decision_gate"] == "COMMIT" else (2 if mc["decision_gate"] == "ABSTAIN" else 6)
+                    cmds.append({"op": "vst_color", "color": gcol})
+                    cmds.append({
+                        "op": "v_gtext",
+                        "x": cx0 + 10,
+                        "y": yy,
+                        "text": _ascii(f"F{r['index']} A={mc['a_tau']} P4={mc['phi4']:.3f} Kb={mc['k_band']:.2f} {sp['a_safe']}/{sp['a_trig']}/{sp['a_cmd']} {mc['decision_gate']}", 54),
+                    })
 
     # Footer
     cmds.append({"op": "vswr_mode", "mode": VDI_MD_TRANS})
@@ -1297,14 +1735,89 @@ def encode_protocol_to_pts(payload: Mapping[str, Any]) -> bytes:
                 )
     else:
         frames_lcb = list(payload.get("frames") or [])
+        asic = str(payload.get("asic") or "ABC")
+        rev = str((frames_lcb[0].get("revision") if frames_lcb else None) or payload.get("revision") or "2016")
+        rows = summarize_lcb_frames(frames_lcb, asic=asic, revision=rev)
+        n = max(1, len(rows))
+        commit_cnt = sum(1 for r in rows if r["mc"]["decision_gate"] == "COMMIT")
         _text(-3620, -2200, 7240, "NUCLIDE RESEARCH |||  GEM PRESENTATION TEAM 2.0", 11, 5, bold=True)
-        _text(-3620, -1930, 7240, f"LCB 8b/6b ({payload.get('asic', 'ABC')}) PROTOCOL WAVEFORM", 22, 0, bold=True)
-        _text(-3620, -1765, 7240, f"{len(frames_lcb)} FRAMES | SHA-384 {receipt[:16]}", 10, 15, bold=False)
-        for i, fr in enumerate(frames_lcb[:6]):
-            syms = list(fr.get("symbols") or [{}, {}])
-            y_row = -1340 + i * 520
-            _bar(-3720, y_row, 3720, y_row + 380, 1, (22, 34, 62))
-            _text(-3560, y_row + 250, 7000, f"[{i}] {syms[0].get('label', '?')}+{syms[1].get('label', '?')}  status={fr.get('status')}  tag={fr.get('tag')}", 11, 0, bold=False)
+        _text(-3620, -1930, 7240, f"LCB 8b/6b ({asic}/{rev}) LOGIC ANALYZER + A_TAU GATE", 20, 0, bold=True)
+        _text(-3620, -1765, 7240, f"{len(rows)} FRAMES | COMMIT:{commit_cnt} HOLD/ABST:{len(rows)-commit_cnt} | SHA-384 {receipt[:16]}", 10, 15, bold=False)
+
+        # Waveform container
+        gx0, gx1 = -2880, 3740
+        cell_w = (gx1 - gx0) / float(n)
+        _bar(-3780, -1620, 3780, 980, 1, (18, 28, 54))
+        _pline(((-3780, -1620), (3780, -1620), (3780, 980), (-3780, 980), (-3780, -1620)), 8)
+
+        # Symbol bar row
+        _text(-3680, -1240, 740, "SYM0+1", 10, 15, bold=True)
+        for i, r in enumerate(rows):
+            sx0 = int(round(gx0 + i * cell_w)) + 30
+            sx1 = int(round(gx0 + (i + 1) * cell_w)) - 30
+            g = r["mc"]["decision_gate"]
+            scol = 2 if (r["has_error"] or g == "ABSTAIN") else (6 if g == "GATHER_MORE" else (7 if r["is_cmd"] else (4 if r["status"] == "timing" else 8)))
+            _bar(sx0, -1500, sx1, -1080, scol)
+            _pline(((sx0, -1500), (sx1, -1500), (sx1, -1080), (sx0, -1080), (sx0, -1500)), 0)
+            _text(sx0 + 35, -1320, max(160, sx1 - sx0 - 60), f"{r['left'].get('label','?')}+{r['right'].get('label','?')}", 9, 0, bold=True)
+            _text(sx0 + 35, -1140, max(160, sx1 - sx0 - 60), f"{r['r0']:02X} {r['r1']:02X} w{r['hw0']}/{r['hw1']}", 8, 15, bold=False)
+
+        # Bus rows: STATUS & A_TAU / TAG
+        for lbl, y_top, y_bot, vals, col_fn in [
+            ("STATUS", -960, -680, [r["status"] for r in rows], lambda v: 2 if "err" in v else (7 if "com" in v or "fast" in v else (4 if v == "timing" else 8))),
+            ("A_TAU", -580, -300, [f"A={r['mc']['a_tau']} P4={r['mc']['phi4']:.2f}" for r in rows], lambda v: 3 if v.startswith("A=1") else (2 if v.startswith("A=0") else 6)),
+        ]:
+            _text(-3680, (y_top + y_bot) // 2 + 40, 740, lbl, 10, 15, bold=True)
+            for s_i, e_i, val in _group_runs(vals):
+                bx0 = int(round(gx0 + s_i * cell_w)) + 25
+                bx1 = int(round(gx0 + e_i * cell_w)) - 25
+                col = col_fn(val)
+                _bar(bx0, y_top, bx1, y_bot, 1, (26, 40, 76))
+                _pline(((bx0, y_top), (bx1, y_top), (bx1, y_bot), (bx0, y_bot), (bx0, y_top)), col)
+                short_v = val if (bx1 - bx0) >= 820 else val.split(" ")[0]
+                _text(bx0 + 45, (y_top + y_bot) // 2 + 45, max(120, bx1 - bx0 - 80), short_v, 9, 0, bold=True)
+
+        # 4 Digital logic waveforms in 15-bit VDI coordinates
+        for wlbl, y_hi, y_lo, bits, wcol in [
+            ("IDLE", -150, 60, [r["is_idle"] for r in rows], 8),
+            ("L0A/BCR", 130, 340, [bool(r["l0a_map"]) or r["bcr"] for r in rows], 4),
+            ("CMD", 410, 620, [r["is_cmd"] for r in rows], 7),
+            ("HOLD", 690, 880, [r["mc"]["decision_gate"] != "COMMIT" or r["has_error"] for r in rows], 2),
+        ]:
+            _text(-3680, y_lo - 20, 740, wlbl, 10, wcol if any(bits) else 8, bold=True)
+            pts: list[tuple[int, int]] = []
+            for i, bit in enumerate(bits):
+                px0 = int(round(gx0 + i * cell_w))
+                px1 = int(round(gx0 + (i + 1) * cell_w))
+                yy = y_hi if bit else y_lo
+                if i == 0:
+                    pts.append((px0, y_lo))
+                    if bit:
+                        pts.append((px0, y_hi))
+                elif bits[i - 1] != bit:
+                    pts.append((px0, yy))
+                pts.append((px1, yy))
+            if bits and bits[-1]:
+                pts.append((int(round(gx0 + len(bits) * cell_w)), y_lo))
+            _pline(pts, wcol)
+
+        # 2 Side-by-Side Bottom Dissection Cards
+        for ci, (col, heading) in enumerate([(4, "16-BIT LCB BIT-SLICE"), (7, "METACOG GATE (tau=0.12)")]):
+            cx0 = -3780 + ci * 3840
+            cx1 = cx0 + 3720
+            _bar(cx0, 1060, cx1, 2140, 1, (22, 34, 62))
+            _pline(((cx0, 1060), (cx1, 1060), (cx1, 2140), (cx0, 2140), (cx0, 1060)), col)
+            _text(cx0 + 120, 1280, 3480, heading, 12, 0, bold=True)
+            for ri, r in enumerate(rows[:4]):
+                if ci == 0:
+                    txt = f"F{r['index']} {r['r0']:02X} {r['r1']:02X}: {r['slice_desc']}"
+                    tcol = 5 if ri % 2 == 0 else 0
+                else:
+                    mc = r["mc"]
+                    sp = mc["semantic_split"]
+                    txt = f"F{r['index']} A={mc['a_tau']} P4={mc['phi4']:.3f} Kb={mc['k_band']:.2f} {sp['a_safe']}/{sp['a_trig']}/{sp['a_cmd']} {mc['decision_gate']}"
+                    tcol = 3 if mc["decision_gate"] == "COMMIT" else (2 if mc["decision_gate"] == "ABSTAIN" else 6)
+                _text(cx0 + 120, 1500 + ri * 160, 3480, _ascii(txt, 56), 9, tcol, bold=False)
 
     # Footer
     _pline(((-3780, 2260), (3780, 2260)), 8)
@@ -1459,4 +1972,5 @@ __all__ = [
     "extract_star_frames",
     "is_star_payload",
     "render_protocol_cairo",
+    "summarize_lcb_frames",
 ]

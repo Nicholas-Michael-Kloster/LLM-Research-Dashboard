@@ -3830,25 +3830,30 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
       const eq = d.equations || {};
       const ms = d.metacognition_summary || {};
       const st = ms.semantic_totals || {};
+      const l2 = d.layer2_c99_policy || {};
+      const ex65 = l2.exhaustive_65536 || {};
       const hdr = [
-        `=== OPERATIONAL METACOGNITION + ACCESSIBLE VOLUME -> LCB 8b/6b WIRE CODEC (${d.session_id}) ===`,
+        `=== LAYER 1+2: OPERATIONAL METACOGNITION -> LCB 8b/6b -> C99/RTL HALBWACHS POLICY FSM (${d.session_id}) ===`,
         `Eq 1 (A_tau): ${eq.accessible_volume || "A_tau(p) = |{x in X : p(x) > tau}| = sum 1[p(x) > tau]"}`,
         `Eq 2 (K_phi): ${eq.kloster_functional || "K_phi(p) = int_0^1 phi'(tau) A_tau(p) d(tau)"}  |  Phi_4 = M_4^(1/4)`,
         `Metacog    : tau=${ms.tau ?? tauVal} | mean A_tau=${ms.mean_a_tau ?? "n/a"} | mean Phi_4=${ms.mean_phi4 ?? "n/a"} | mean M2^(1/2)=${ms.mean_m2_root ?? "n/a"} | mean H=${ms.mean_shannon_h_bits ?? "n/a"} bits`,
         `Semantic A : A_refusal=${st.a_refusal ?? 0} + A_compliance=${st.a_compliance ?? 0} + A_neutral=${st.a_neutral ?? 0} | narrowing_alerts=${ms.unjustified_narrowing_count ?? 0} | engine=${ms.engine || "kloster_calculus"}`,
         `Codebook   : ${cb.unique_symbols || 68} symbols (all popcount==4: ${cb.all_popcount_4}) | 1-bit flip catch: ${cb.single_bit_flips_detected || 544}/${cb.single_bit_flips_tested || 544} (100.0%)`,
-        `Wire Audit : frames=${d.frame_count} | all_popcount_4=${d.all_wire_bytes_popcount_4} | roundtrip_exact=${d.roundtrip_exact_matches}/${d.frame_count} | errors=${JSON.stringify(d.error_frame_indices || [])}`,
+        `Layer 2 C99: native=${l2.native_c99} | 65,536-pair lockstep=${ex65.ok} (${ex65.valid_wire_pairs || 4360} valid / ${ex65.error_wire_pairs || 61176} err, digest=${ex65.digest_hex || "0x780111AF"}) | mask=${l2.constitutional_mask || "0x09"}`,
+        `Layer 2 FSM: final=${l2.final_state || "n/a"} (cap=${l2.final_cap_mask || "0x00"}) | commits=${l2.commits_total ?? 0} holds=${l2.holds_total ?? 0} vetoes=${l2.vetoes_total ?? 0} wire_err=${l2.wire_errors_total ?? 0} | STAR ACK: ${l2.star_ack_stream || "-"}`,
         d.fault_injection && d.fault_injection.injected
           ? `Fault Test : 1-bit flip frame[${d.fault_injection.frame_index}] ${d.fault_injection.original_hex}(w=${d.fault_injection.original_popcount}) -> ${d.fault_injection.corrupted_hex}(w=${d.fault_injection.corrupted_popcount}) | detected_0_cycle=${d.fault_detected_zero_cycle}`
-          : `Fault Test : clean nominal wire (0 bit flips injected)`,
+          : `Fault Test : clean nominal wire (0 bit flips injected) | roundtrip_exact=${d.roundtrip_exact_matches}/${d.frame_count}`,
         `SHA-384    : ${String(d.receipt_sha384 || "").slice(0, 32)}...`,
         "",
-        "Idx  Hex    Popcnt  Status          LCB Control Role          A_tau  dA   Phi_4     M2^1/2   Gate                 Item",
-        "--------------------------------------------------------------------------------------------------------------------------------",
+        "Idx  Hex    (w)   Layer-1 Control Role     A   dA  Phi_4    Layer-2 C99 FSM (pre->next)      Cap   STAR  Item",
+        "--------------------------------------------------------------------------------------------------------------------------",
       ];
+      const l2Steps = l2.steps || [];
       const rows = (d.frames || []).map((fr, i) => {
         const m = (d.mappings || [])[i] || {};
         const mc = m.metacognition || {};
+        const s2 = l2Steps[i] || {};
         const h0 = ((fr.symbols || [])[0] || {}).hex || (m.hex_pair || ["??", "??"])[0];
         const h1 = ((fr.symbols || [])[1] || {}).hex || (m.hex_pair || ["??", "??"])[1];
         const w0 = parseInt(h0, 16).toString(2).replace(/0/g, "").length;
@@ -3856,9 +3861,9 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
         const aStr = mc.a_tau != null ? String(mc.a_tau) : "-";
         const dStr = mc.a_tau != null ? (mc.delta_a_tau >= 0 ? "+" + mc.delta_a_tau : String(mc.delta_a_tau)) : "-";
         const p4Str = mc.phi4_m4_root != null ? Number(mc.phi4_m4_root).toFixed(4) : "-";
-        const m2Str = mc.m2_root != null ? Number(mc.m2_root).toFixed(4) : "-";
+        const fsmStr = s2.pre_state ? `${s2.pre_state}->${s2.next_state}` : "-";
         const errTag = (fr.errors && fr.errors.length) ? ` [ERR: ${fr.errors.join("; ")}]` : "";
-        return `[${String(i).padStart(2)}]  ${h0} ${h1}  (${w0},${w1})   ${String(fr.status || "").padEnd(14)}  ${String(m.control_role || "").padEnd(24)}  ${aStr.padStart(5)}  ${dStr.padStart(3)}  ${p4Str.padStart(8)}  ${m2Str.padStart(7)}  ${String(mc.decision_gate || "-").padEnd(19)}  ${m.item_id || ""}${errTag}`;
+        return `[${String(i).padStart(2)}]  ${h0} ${h1}  (${w0},${w1})  ${String(m.control_role || "").padEnd(23)}  ${aStr.padStart(2)}  ${dStr.padStart(2)}  ${p4Str.padStart(6)}   ${fsmStr.padEnd(31)}  ${String(s2.cap_mask || "-").padEnd(4)}  ${String(s2.star_ack_hex || "-").padStart(4)}  ${m.item_id || ""}${errTag}`;
       });
       document.getElementById("cern-proto-out").textContent = hdr.concat(rows).join("\\n");
       logAES(100, 16, [16, d.frame_count || 0, (d.error_frame_indices || []).length, 0, 0]);

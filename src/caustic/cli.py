@@ -3481,7 +3481,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     crn.add_argument(
         "cern_action",
-        choices=["status", "findings", "docs", "decode-lcb", "decode-star", "helios", "decks", "export-pt2", "audit-bench"],
+        choices=["status", "findings", "docs", "decode-lcb", "decode-star", "helios", "decks", "export-pt2", "audit-bench", "metacog"],
         default="status",
         nargs="?",
     )
@@ -4894,7 +4894,7 @@ def cmd_cern(args: argparse.Namespace) -> int:
                 if len(toks) == 2:
                     pairs.append((toks[0], toks[1]))
         out = {
-            "protocol": "LCB",
+            "protocol": "LCB 8b/6b",
             "revision": rev,
             "asic": args.asic,
             "frames": decode_lcb_stream(pairs, asic=args.asic, revision=rev),
@@ -4959,6 +4959,28 @@ def cmd_cern(args: argparse.Namespace) -> int:
             field_t=float(args.field),
             sync_pt2_dos_dir=dos_dir,
         )
+    elif act == "metacog":
+        from .cern_metacognition import evaluate_all_cern_metacognition
+
+        out = evaluate_all_cern_metacognition()
+        if getattr(args, "render", ""):
+            from .gem_cern_protocol_viz import export_protocol_visual_bundle
+
+            target_dir = Path(args.render)
+            dos_dir = (
+                Path.home() / "proprietary" / "nuclide-gem-core47-ai" / "floppy_vault" / "pt2_dos_drive" / "PT"
+                if getattr(args, "sync_pt2", False)
+                else None
+            )
+            demos = protocol_demonstrations()
+            lcb_nom = {"protocol": "LCB 8b/6b", "revision": "2016", "asic": "ABC", "frames": decode_lcb_stream([tuple(p) for p in demos["lcb-nominal"]["pairs"]], asic="ABC")}
+            lcb_seu = {"protocol": "LCB 8b/6b", "revision": "2016", "asic": "ABC", "frames": decode_lcb_stream([tuple(p) for p in demos["lcb-seu-metacog"]["pairs"]], asic="ABC")}
+            star_demo = {"protocol": "STAR/Flink", "records": decode_star_stream(demos["star-identifiers"]["symbols"])}
+            out["visual_bundles"] = {
+                "LCBWAV": export_protocol_visual_bundle(lcb_nom, target_dir, stem="lcb_8b6b_waveform", deck_name="LCBWAV", sync_pt2_dos_dir=dos_dir),
+                "LCBSEU": export_protocol_visual_bundle(lcb_seu, target_dir, stem="lcb_seu_metacog", deck_name="LCBSEU", sync_pt2_dos_dir=dos_dir),
+                "STARWAV": export_protocol_visual_bundle(star_demo, target_dir, stem="star_flink_waveform", deck_name="STARWAV", sync_pt2_dos_dir=dos_dir),
+            }
     else:
         raise ValueError(f"unknown cern action: {act}")
     print(json.dumps(out, indent=2))

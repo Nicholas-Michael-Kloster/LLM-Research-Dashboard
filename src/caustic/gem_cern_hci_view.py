@@ -471,6 +471,7 @@ class GemCernHciView:
         for pid, plbl in (
             ("lcb-nominal", "LCB 2016"),
             ("lcb-felix-nominal", "LCB FELIX"),
+            ("lcb-seu-metacog", "LCB SEU Gate"),
             ("lcb-recovery", "LCB Faults"),
             ("star-identifiers", "STAR L0ID"),
         ):
@@ -641,6 +642,10 @@ class GemCernHciView:
         elif preset_key == "lcb-felix-nominal":
             self._proto_combo.set_active_id("lcb_felix")
             pairs = demos["lcb-felix-nominal"]["pairs"]
+            self._proto_entry.set_text(", ".join(f"{a} {b}" for a, b in pairs))
+        elif preset_key == "lcb-seu-metacog":
+            self._proto_combo.set_active_id("lcb")
+            pairs = demos["lcb-seu-metacog"]["pairs"]
             self._proto_entry.set_text(", ".join(f"{a} {b}" for a, b in pairs))
         elif preset_key == "lcb-recovery":
             self._proto_combo.set_active_id("lcb")

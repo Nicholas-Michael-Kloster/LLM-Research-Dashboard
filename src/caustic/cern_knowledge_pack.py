@@ -407,6 +407,21 @@ def protocol_demonstrations() -> dict[str, Any]:
             "hcc_id": 5,
             "asic": "ABC",
         },
+        "lcb-seu-metacog": {
+            "title": "LCB 4-regime SEU & Operational Metacognition gate (COMMIT, 1-bit SEU A=5, 0x0F trap A=0, 0xFF burst A=0)",
+            "protocol": "LCB",
+            "revision": "2016",
+            "pairs": [
+                ["47", "55"],
+                ["72", "AA"],
+                ["78", "C5"],
+                ["79", "C5"],
+                ["0F", "AA"],
+                ["FF", "00"],
+            ],
+            "hcc_id": 5,
+            "asic": "ABC",
+        },
         "star-identifiers": {
             "title": "STAR/Flink PR and LP identifier assembly",
             "protocol": "STAR",
@@ -1461,6 +1476,7 @@ def list_pt2_decks(pt2_root_dir: Path | None = None) -> dict[str, Any]:
         ("cerngem", "CERNGEM.PTP (Merged GEM + CERN Brief)", pt_root / "CERNDECK" / "CERNGEM.PTP"),
         ("starwav", "STARWAV.PTP (STAR/Flink Logic-Analyzer Waveform)", pt_root / "STARWAV" / "STARWAV.PTP"),
         ("lcbwav", "LCBWAV.PTP (LCB 8b/6b Logic-Analyzer Waveform)", pt_root / "LCBWAV" / "LCBWAV.PTP"),
+        ("lcbseu", "LCBSEU.PTP (LCB 8b/6b SEU & A_tau Gate Waveform)", pt_root / "LCBSEU" / "LCBSEU.PTP"),
         ("sample01", "SAMPLE01.PTP (1990 Digital Research Original Demo)", pt_root / "SAMPLES" / "sample01.ptp" / "sample01.ptp"),
     ]
     for deck_id, label, ptp_file in candidates:
@@ -1529,6 +1545,8 @@ def decode_pt2_slide_for_rome(deck_id: str, filename: str, *, pt2_root_dir: Path
         base = pt_root / "STARWAV"
     elif deck_id == "lcbwav":
         base = pt_root / "LCBWAV"
+    elif deck_id == "lcbseu":
+        base = pt_root / "LCBSEU"
     elif deck_id == "sample01":
         base = pt_root / "SAMPLES" / "sample01.ptp"
     elif deck_id == "cern_plates":
