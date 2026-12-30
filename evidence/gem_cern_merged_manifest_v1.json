@@ -101,7 +101,7 @@
     "raw_firmware_binaries_copied": 0,
     "third_party_pdfs_copied_to_git": 0
   },
-  "generated_utc": "2026-12-30T04:01:46Z",
+  "generated_utc": "2026-12-30T05:32:40Z",
   "pt2_merged_pack": {
     "dos_open_path": "C:\\PT\\CERNDECK\\CERNGEM.PTP",
     "plate_count": 9,
@@ -116,16 +116,16 @@
       "GEM_CERN.GEM",
       "ZOE_FLX.GEM"
     ],
-    "receipt_sha384": "c5f2ab427f4781bda6e0eb5c1f799d4884af715371dbff09c47d63d4365d69c13d672a3c67548b8848fa04f8a4d6d2c6",
+    "receipt_sha384": "f5ce31a9049dcb5b0dd0a84f4a1a0d06ad59cb5cecd5e1c3c60bec32792a23713cca13a3813957b6b25543e1a7593666",
     "slide_count": 16
   },
   "read_only_verified": true,
-  "receipt_sha384": "044f9a3027c66c76483ad4dc5302ebec83fa336af568db5840affc4827dc7f04d03fe3636b982fdbc70c6d044e828556",
+  "receipt_sha384": "248fb0237d2cf8541340e31599c7b45239e78511e4cc29dd60cf3e8e61f2790759b7ebf03eed7d5a9eb01639a4cc9f98",
   "summary": {
     "bridges_count": 8,
-    "db_sha256": "8c760514fdc2347e2a1e6a238e261f1bcb7fe96a0fc73176958a687cfbac54ca",
-    "db_size_bytes": 16019456,
-    "db_size_mib": 15.28,
+    "db_sha256": "559bb196437cae0c2a5fa76b1296a1ed64afaad71987a04483c82870d50715fb",
+    "db_size_bytes": 16048128,
+    "db_size_mib": 15.3,
     "documents_by_kind": {
       "cern_c1c4_doc": 226,
       "cern_finding": 15,
@@ -133,12 +133,13 @@
       "cern_pdf_text": 223,
       "cern_report": 27,
       "gem_dossier": 26,
+      "gem_dri_oem_audit": 7,
       "gem_highlight": 6,
       "gem_seasip_spec": 32,
       "gem_spec_json": 10,
       "gem_vision": 1
     },
-    "fts_documents": 588,
+    "fts_documents": 595,
     "hdl_files": 22,
     "inventory_by_archive": {
       "CERN": 9968,

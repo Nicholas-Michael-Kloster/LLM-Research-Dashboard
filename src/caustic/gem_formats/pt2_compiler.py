@@ -28,6 +28,7 @@ import struct
 from typing import Any, Sequence
 
 from .metafile import decode_gem_metafile, meta_record, postscript, read_gem, write_gem
+from .rasters_and_fonts import decode_gem_img, render_bar_chart_img
 
 PT2_HEADER_SIGNATURE = b"PRESENTATION TEAM VERSION 2.0\x00"
 PT2_DEFAULT_EXTENTS_16B = struct.pack("<HHhhhhHH", 15, 4, -8000, 5336, 8000, -5336, 2540, 1694)
@@ -509,3 +510,67 @@ def build_cern_architecture_vector_plates() -> dict[str, dict[str, Any]]:
             [(320, 237, 355, 237), (615, 237, 650, 237), (485, 300, 480, 380)],
         ),
     }
+
+
+def compile_cern_img_charts(out_dir: Path) -> list[dict[str, Any]]:
+    """Compile 3 authentic 4-plane GEM `.IMG` RLE raster metric charts and verify round-trip."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    specs = [
+        (
+            "CERN_SEC.IMG",
+            "CERN BOUTIQUE TOP SECTIONS",
+            "9,968 FILES | 100% SHA-256 RECONCILED",
+            [
+                ("03-HDL-SOURCE", 2786, "2786", 4),
+                ("07-ANALYSIS", 1881, "1881", 7),
+                ("02-FIRMWARE", 1794, "1794", 5),
+                ("01-DOCS", 1525, "1525", 3),
+                ("06-HARDWARE", 746, "746", 6),
+                ("04-SOFTWARE", 684, "684", 2),
+            ],
+        ),
+        (
+            "WUP_DMA.IMG",
+            "FELIX / WUPPER KERNEL DMA AUDIT",
+            "22 STATIC FINDINGS (32 IOCTLS, 3 MMAP)",
+            [
+                ("CRITICAL", 14, "14", 2),
+                ("HIGH", 6, "6", 6),
+                ("MEDIUM", 2, "2", 4),
+                ("REGS V5.5 /100", 14.1, "1412", 5),
+                ("FIELDS /400", 12.3, "4924", 7),
+            ],
+        ),
+        (
+            "GEM_ABI.IMG",
+            "DRI PTK 1.1 VS PTK 3.1 ABI",
+            "OFFICIAL 1985 -> 1989 OPCODE GROWTH",
+            [
+                ("PTK 1.1 AES", 66, "66", 4),
+                ("PTK 3.1 AES", 75, "75", 7),
+                ("PTK 1.1 VDI", 117, "117", 5),
+                ("PTK 3.1 VDI", 139, "139", 3),
+                ("VDI DRIVERS", 32, "32", 6),
+                ("GEM FORMATS", 15, "15", 2),
+            ],
+        ),
+    ]
+    receipts: list[dict[str, Any]] = []
+    for fname, title, sub, bars in specs:
+        raw = render_bar_chart_img(title, sub, bars, width=320, height=200, planes=4)
+        dec = decode_gem_img(raw)
+        if not dec["rle"]["complete"] or dec["rle"]["rle_errors"] != 0:
+            raise ValueError(f"IMG RLE round-trip failed for {fname}")
+        path = out_dir / fname
+        path.write_bytes(raw)
+        receipts.append({
+            "name": fname,
+            "path": str(path),
+            "size_bytes": len(raw),
+            "dimensions": dec["dimensions"],
+            "planes": dec["planes"],
+            "rle_complete": dec["rle"]["complete"],
+            "sha256": hashlib.sha256(raw).hexdigest(),
+        })
+    return receipts
+

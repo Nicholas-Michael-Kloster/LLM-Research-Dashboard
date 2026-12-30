@@ -29,6 +29,7 @@ from .cern_knowledge_pack import (
 from .gem_formats import (
     Pt2BarChartItem,
     Pt2SlideSpec,
+    compile_cern_img_charts,
     compile_pt2_deck,
     decode_gem_metafile,
     postscript,
@@ -455,14 +456,22 @@ def export_fully_merged_pt2_pack(
             "sha256": hashlib.sha256(gbytes).hexdigest(),
         })
 
+    manifest["img_charts"] = compile_cern_img_charts(plates_dir)
     manifest["plate_count"] = len(manifest["gem_vector_plates"])
+    manifest["img_count"] = len(manifest["img_charts"])
     manifest["receipt_sha384"] = hashlib.sha384(
         json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode("utf-8")
     ).hexdigest()
     (Path(manifest["deck_dir"]) / "DECK_RECEIPT.json").write_text(
         json.dumps(manifest, indent=2) + "\n", encoding="utf-8"
     )
-    return {"ok": True, "pt2_manifest": manifest, "slide_count": len(slides), "plate_count": manifest["plate_count"]}
+    return {
+        "ok": True,
+        "pt2_manifest": manifest,
+        "slide_count": len(slides),
+        "plate_count": manifest["plate_count"],
+        "img_count": manifest["img_count"],
+    }
 
 
 # ---------------------------------------------------------------------------

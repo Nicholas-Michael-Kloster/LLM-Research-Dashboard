@@ -336,6 +336,40 @@ def build_merged_database(
         for h in gem_cat.get("verified_highlights", []):
             _add_doc("GEM", "gem_highlight", str(h.get("id")), f"{h.get('id')} {h.get('domain')}", str(h.get("finding") or ""))
 
+        # 3i. Virgin DRI OEM 7-ZIP forensic audit (35 .IMD floppies + 444 C/ASM header symbol counts)
+        dri_oem_audit_path = REPO_ROOT / "evidence" / "dri_oem_virgin_audit_v1.json"
+        if dri_oem_audit_path.is_file():
+            try:
+                dri_audit = json.loads(dri_oem_audit_path.read_text(encoding="utf-8"))
+                for arc in dri_audit.get("archives", []):
+                    zname = str(arc.get("filename") or arc.get("rel_path") or "dri_oem.zip")
+                    family = str(arc.get("family") or "DRI OEM")
+                    imds = arc.get("imd_images", []) or []
+                    lines: list[str] = [
+                        f"Virgin DRI OEM Archive: {zname} ({family})",
+                        f"Size: {arc.get('size_bytes', 0)} B | Pre/Post SHA-256: {arc.get('pre_sha256', '')} (invariant={arc.get('sha256_invariant')})",
+                        f"Direct members: {arc.get('member_count', 0)} | Nested ZIPs: {arc.get('nested_zip_count', 0)} | IMD images: {len(imds)} | Toolkit headers: {arc.get('header_file_count', 0)}",
+                    ]
+                    for imd in imds:
+                        imd_name = str(imd.get("member_path") or "")
+                        fs = str(imd.get("filesystem") or "")
+                        oem = str(imd.get("oem_id") or "")
+                        vol = str(imd.get("volume_label") or "")
+                        entries = imd.get("root_entries") or []
+                        entry_names = ", ".join(str(e.get("name") or e) for e in entries[:40])
+                        lines.append(
+                            f"IMD {imd_name} [fs={fs} oem={oem} vol={vol} boot={imd.get('boot_sig_hex')}] ({len(entries)} entries): {entry_names}"
+                        )
+                    for hdr in arc.get("header_symbol_counts", []) or []:
+                        hpath = str(hdr.get("member_path") or "")
+                        prefixes = ", ".join(f"{k}:{v}" for k, v in (hdr.get("symbol_prefix_counts") or {}).items())
+                        lines.append(
+                            f"HEADER {hpath} (define={hdr.get('define_count', 0)}, equ={hdr.get('equ_count', 0)}, total={hdr.get('total_symbol_count', 0)}) prefixes=[{prefixes}]"
+                        )
+                    _add_doc("GEM", "gem_dri_oem_audit", f"dri-oem/{zname}", f"DRI OEM Virgin Audit: {zname}", "\n".join(lines))
+            except (OSError, json.JSONDecodeError):
+                pass
+
         con.executemany(
             "INSERT INTO documents(archive, kind, rel_path, title, byte_size, sha256, content) VALUES (?,?,?,?,?,?,?)",
             doc_rows,

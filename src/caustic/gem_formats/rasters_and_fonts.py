@@ -392,6 +392,187 @@ def decode_gem_rsc(data: bytes) -> dict[str, Any]:
     }
 
 
+# ---------------------------------------------------------------------------
+# Authentic Big-Endian GEM .IMG RLE Raster Encoder & 4-Plane Chart Renderer
+# ---------------------------------------------------------------------------
+
+_MINI_5X7_FONT: dict[str, tuple[str, ...]] = {
+    " ": ("00000", "00000", "00000", "00000", "00000", "00000", "00000"),
+    "-": ("00000", "00000", "00000", "11111", "00000", "00000", "00000"),
+    ".": ("00000", "00000", "00000", "00000", "00000", "01100", "01100"),
+    ":": ("00000", "01100", "01100", "00000", "01100", "01100", "00000"),
+    "/": ("00001", "00010", "00100", "01000", "10000", "00000", "00000"),
+    "%": ("11001", "11010", "00100", "01000", "10110", "00110", "00000"),
+    "+": ("00000", "00100", "00100", "11111", "00100", "00100", "00000"),
+    "|": ("00100", "00100", "00100", "00100", "00100", "00100", "00100"),
+    ",": ("00000", "00000", "00000", "00000", "00110", "00100", "01000"),
+    "(": ("00010", "00100", "01000", "01000", "01000", "00100", "00010"),
+    ")": ("01000", "00100", "00010", "00010", "00010", "00100", "01000"),
+    "0": ("01110", "10001", "10011", "10101", "11001", "10001", "01110"),
+    "1": ("00100", "01100", "00100", "00100", "00100", "00100", "01110"),
+    "2": ("01110", "10001", "00001", "00110", "01000", "10000", "11111"),
+    "3": ("11110", "00001", "00001", "01110", "00001", "00001", "11110"),
+    "4": ("00010", "00110", "01010", "10010", "11111", "00010", "00010"),
+    "5": ("11111", "10000", "11110", "00001", "00001", "10001", "01110"),
+    "6": ("01110", "10000", "11110", "10001", "10001", "10001", "01110"),
+    "7": ("11111", "00001", "00010", "00100", "01000", "01000", "01000"),
+    "8": ("01110", "10001", "10001", "01110", "10001", "10001", "01110"),
+    "9": ("01110", "10001", "10001", "01111", "00001", "00010", "01100"),
+    "A": ("01110", "10001", "10001", "11111", "10001", "10001", "10001"),
+    "B": ("11110", "10001", "10001", "11110", "10001", "10001", "11110"),
+    "C": ("01110", "10001", "10000", "10000", "10000", "10001", "01110"),
+    "D": ("11100", "10010", "10001", "10001", "10001", "10010", "11100"),
+    "E": ("11111", "10000", "10000", "11110", "10000", "10000", "11111"),
+    "F": ("11111", "10000", "10000", "11110", "10000", "10000", "10000"),
+    "G": ("01110", "10001", "10000", "10111", "10001", "10001", "01110"),
+    "H": ("10001", "10001", "10001", "11111", "10001", "10001", "10001"),
+    "I": ("01110", "00100", "00100", "00100", "00100", "00100", "01110"),
+    "J": ("00111", "00010", "00010", "00010", "10010", "10010", "01100"),
+    "K": ("10001", "10010", "10100", "11000", "10100", "10010", "10001"),
+    "L": ("10000", "10000", "10000", "10000", "10000", "10000", "11111"),
+    "M": ("10001", "11011", "10101", "10101", "10001", "10001", "10001"),
+    "N": ("10001", "11001", "10101", "10011", "10001", "10001", "10001"),
+    "O": ("01110", "10001", "10001", "10001", "10001", "10001", "01110"),
+    "P": ("11110", "10001", "10001", "11110", "10000", "10000", "10000"),
+    "Q": ("01110", "10001", "10001", "10001", "10101", "10010", "01101"),
+    "R": ("11110", "10001", "10001", "11110", "10100", "10010", "10001"),
+    "S": ("01111", "10000", "10000", "01110", "00001", "00001", "11110"),
+    "T": ("11111", "00100", "00100", "00100", "00100", "00100", "00100"),
+    "U": ("10001", "10001", "10001", "10001", "10001", "10001", "01110"),
+    "V": ("10001", "10001", "10001", "10001", "10001", "01010", "00100"),
+    "W": ("10001", "10001", "10001", "10101", "10101", "11011", "10001"),
+    "X": ("10001", "10001", "01010", "00100", "01010", "10001", "10001"),
+    "Y": ("10001", "10001", "01010", "00100", "00100", "00100", "00100"),
+    "Z": ("11111", "00001", "00010", "00100", "01000", "10000", "11111"),
+}
+
+
+def _rle_encode_plane_row(row_bytes: bytes) -> bytes:
+    out = bytearray()
+    i = 0
+    n = len(row_bytes)
+    while i < n:
+        b = row_bytes[i]
+        if b in (0x00, 0xFF):
+            j = i + 1
+            while j < n and row_bytes[j] == b and (j - i) < 127:
+                j += 1
+            cnt = j - i
+            out.append((0x80 if b == 0xFF else 0x00) | cnt)
+            i = j
+        else:
+            j = i + 1
+            while j < n and (j - i) < 127:
+                if row_bytes[j] in (0x00, 0xFF) and j + 1 < n and row_bytes[j + 1] == row_bytes[j]:
+                    break
+                j += 1
+            lit = row_bytes[i:j]
+            out.append(0x80)
+            out.append(len(lit))
+            out.extend(lit)
+            i = j
+    return bytes(out)
+
+
+def encode_gem_img_rle(width: int, height: int, pixels: list[list[int]], *, planes: int = 4) -> bytes:
+    """Encode an indexed pixel grid (`height x width`, values 0..(2^planes-1)) to big-endian GEM `.IMG` RLE."""
+    if width <= 0 or height <= 0 or len(pixels) != height:
+        raise ValueError("invalid pixel grid dimensions for GEM .IMG")
+    if planes not in (1, 4, 8):
+        raise ValueError("GEM .IMG planes must be 1, 4, or 8")
+    row_bytes_len = (width + 7) // 8
+    header = struct.pack(">8H", 1, 8, planes, 2, 85, 85, width, height)
+
+    # Pre-pack each scanline's bitplanes so identical rows can use vertical repeat (00 00 FF cnt)
+    packed_rows: list[bytes] = []
+    for y in range(height):
+        row = pixels[y]
+        planes_buf = bytearray()
+        for pl in range(planes):
+            bit = 1 << pl
+            prow = bytearray(row_bytes_len)
+            for x in range(min(width, len(row))):
+                if row[x] & bit:
+                    prow[x >> 3] |= 0x80 >> (x & 7)
+            planes_buf.extend(_rle_encode_plane_row(bytes(prow)))
+        packed_rows.append(bytes(planes_buf))
+
+    body = bytearray()
+    y = 0
+    while y < height:
+        run = 1
+        while y + run < height and run < 255 and packed_rows[y + run] == packed_rows[y]:
+            run += 1
+        if run > 1:
+            body.extend(bytes((0x00, 0x00, 0xFF, run)))
+        body.extend(packed_rows[y])
+        y += run
+    return header + bytes(body)
+
+
+def render_bar_chart_img(
+    title: str,
+    subtitle: str,
+    bars: list[tuple[str, float, str, int]],
+    *,
+    width: int = 320,
+    height: int = 200,
+    planes: int = 4,
+) -> bytes:
+    """Render a crisp 4-plane GEM `.IMG` RLE horizontal bar chart (verified by `decode_gem_img`)."""
+    # Palette indices: 1=black bg, 0=white text, 4=blue, 7=pink, 5=cyan, 3=green, 6=amber, 2=red
+    grid = [[1] * width for _ in range(height)]
+
+    def fill_rect(x0: int, y0: int, x1: int, y1: int, col: int) -> None:
+        for yy in range(max(0, y0), min(height, y1)):
+            row = grid[yy]
+            for xx in range(max(0, x0), min(width, x1)):
+                row[xx] = col
+
+    def draw_text(x: int, y: int, text: str, col: int) -> None:
+        cx = x
+        for ch in text.upper():
+            glyph = _MINI_5X7_FONT.get(ch, _MINI_5X7_FONT[" "])
+            for gy, line in enumerate(glyph):
+                yy = y + gy
+                if 0 <= yy < height:
+                    for gx, bit in enumerate(line):
+                        xx = cx + gx
+                        if bit == "1" and 0 <= xx < width:
+                            grid[yy][xx] = col
+            cx += 6
+
+    # Top Rule-of-3 stripe (Blue | Black | Pink)
+    third = width // 3
+    fill_rect(0, 0, third, 4, 4)
+    fill_rect(third, 0, 2 * third, 4, 8)
+    fill_rect(2 * third, 0, width, 4, 7)
+    # Border box
+    fill_rect(4, 8, width - 4, 9, 4)
+    fill_rect(4, height - 5, width - 4, height - 4, 4)
+    fill_rect(4, 8, 5, height - 4, 4)
+    fill_rect(width - 5, 8, width - 4, height - 4, 4)
+
+    draw_text(10, 14, title[:48], 0)
+    draw_text(10, 25, subtitle[:48], 5)
+    fill_rect(10, 35, width - 10, 36, 8)
+
+    max_v = max((max(0.0, v) for _l, v, _d, _c in bars), default=1.0) or 1.0
+    y_cur = 44
+    bar_x0 = 112
+    bar_max_w = max(40, width - bar_x0 - 60)
+    for label, val, disp, col_idx in bars[:6]:
+        draw_text(10, y_cur + 4, label[:16], 15)
+        bw = max(4, int(round(bar_max_w * (max(0.0, val) / max_v))))
+        fill_rect(bar_x0, y_cur, bar_x0 + bw, y_cur + 14, col_idx & 15)
+        draw_text(bar_x0 + bw + 4, y_cur + 4, disp[:8], 0)
+        y_cur += 23
+
+    draw_text(10, height - 15, "NUCLIDE RESEARCH ||| GEM .IMG RLE (ADVISORY)", 8)
+    return encode_gem_img_rle(width, height, grid, planes=planes)
+
+
+
 _GTYPE_TO_CODE: dict[str, int] = {name: code for code, name in RSC_GTYPES.items()}
 _FLAG_TO_BIT: dict[str, int] = {name: bit for bit, name in RSC_FLAGS.items()}
 _STATE_TO_BIT: dict[str, int] = {name: bit for bit, name in RSC_STATES.items()}

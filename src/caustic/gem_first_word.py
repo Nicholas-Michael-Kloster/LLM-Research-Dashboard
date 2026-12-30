@@ -935,6 +935,12 @@ class GemFirstWordView:
         self.merge_btn.connect("clicked", lambda *_: self._trigger_mail_merge())
         bar.pack_start(self.merge_btn, False, False, 0)
 
+        self.export_1stdoc_btn = Gtk.Button(label="Export .DOC (1stWord)")
+        self.export_1stdoc_btn.get_style_context().add_class("gem-fw-btn")
+        self.export_1stdoc_btn.set_tooltip_text("Export authentic 0x1F ruler GEM 1st Word Plus .DOC via caustic.gem_formats")
+        self.export_1stdoc_btn.connect("clicked", lambda *_: self.export_active_1stword_doc())
+        bar.pack_end(self.export_1stdoc_btn, False, False, 0)
+
         self.paint_toggle = Gtk.ToggleButton(label="MiniPaint Drawer")
         self.paint_toggle.get_style_context().add_class("gem-fw-btn")
         self.paint_toggle.connect("toggled", self._on_paint_drawer_toggled)
@@ -1082,6 +1088,13 @@ class GemFirstWordView:
         cur = self._workspace.active_window()
         if cur is not None and self._on_mail_merge is not None:
             self._on_mail_merge(cur)
+
+    def export_active_1stword_doc(self, out_path: Path | None = None) -> dict[str, Any]:
+        from .gem_formats import export_firstword_1stdoc
+
+        buf = self._ws.active_buffer()
+        dest = out_path or (Path.home() / ".local" / "share" / "gem-exports" / "first_word" / f"{buf.title.replace(' ', '_')[:24]}.DOC")
+        return export_firstword_1stdoc(buf, dest)
 
     def _on_paint_drawer_toggled(self, btn: Any) -> None:
         if btn.get_active():

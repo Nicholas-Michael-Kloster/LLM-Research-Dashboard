@@ -1,0 +1,4004 @@
+"""Zoe & Sisters - Live Interactive Digital Research GEM / Atari TOS / NeoDesk 4 Desktop OS.
+
+Runnable local workstation (`127.0.0.1:8774`, loopback-only, zero external actuation,
+zero CDN) AND standalone offline desktop builder (`--build-only` -> `gem_worlds/desktop.html`).
+
+Integrates:
+  - `/home/cowboy/zoe_super_equation.py` (Layers 1-5E: live `zoe_super_step`, 3D rasterizer,
+    MNI152/CCFv3 meshes, Kloster M_4^(1/4) shading, GEM VDI Bayer dithering & Spatial IR)
+  - `/home/cowboy/zoe_sisters_gem_worlds.py` (Real binary `.GEM` metafile & `.IMG` RLE
+    encoders/decoders, authentic palettes, AES 16-byte message packets, all 4 sister worlds)
+  - Authentic GEM/GSX/Atari TOS/ViewMAX/NeoDesk 4/GEM Workshop features from:
+    seasip.info/Gem/, toastytech.com/guis/, Gribnif NeoDesk 4, and Owen Rudge's GEM Workshop.
+
+Usage:
+  python3 /home/cowboy/zoe_gem_desktop.py --build-only          # Build standalone desktop.html
+  python3 /home/cowboy/zoe_gem_desktop.py --port 8774           # Launch live local GEM Desktop
+"""
+
+from __future__ import annotations
+
+import argparse
+import base64
+import hashlib
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import math
+import mimetypes
+from pathlib import Path
+import re
+import struct
+import sys
+from typing import Any, Dict, List, Mapping, Sequence, Tuple
+from urllib.parse import parse_qs, unquote, urlparse
+
+import numpy as np
+
+import zoe_super_equation as zse
+import zoe_sisters_gem_worlds as zsw
+
+for _extra_p in (
+    "/home/cowboy/research/Zoe/guiai-lab",
+    "/home/cowboy/research/Zoe/components/Zoe-Autonomy/src",
+    "/home/cowboy/research/LLM-Research-Dashboard/src",
+    "/media/cowboy/research/zoe-monorepo/guiai-lab",
+    "/media/cowboy/research/zoe-monorepo/components/Zoe-Autonomy/src",
+):
+    if Path(_extra_p).is_dir() and _extra_p not in sys.path:
+        sys.path.insert(0, _extra_p)
+
+try:
+    from guiai.gem import zoe_rome_fusion as zrf
+    from guiai.gem import zoe_beta_release as zbr
+except Exception:
+    zrf = None  # graceful standalone fallback
+    zbr = None
+
+try:
+    from guiai.gem import gemz_os_unifier as zgu
+except Exception:
+    zgu = None  # graceful standalone fallback
+
+try:
+    from caustic import cern_knowledge_pack as ckp
+    from caustic import gem_cern_merger as gcm
+except Exception:
+    ckp = None  # graceful standalone fallback
+    gcm = None
+
+CONTRACT = "zoe-gem-desktop-os/v1"
+DEFAULT_WORLDS_DIR = Path("/home/cowboy/gem_worlds")
+DEFAULT_HOST = "127.0.0.1"
+DEFAULT_PORT = 8774
+
+# ---------------------------------------------------------------------------
+# Full Binary .GEM Metafile Record Decoder (for Live GEM Output VDI Playback)
+# ---------------------------------------------------------------------------
+
+def decode_gem_metafile_records(data: bytes) -> Dict[str, Any]:
+    """Decode every VDI record from a binary .GEM metafile for live canvas playback."""
+    summary = zsw.decode_and_verify_gem_metafile(data)
+    header = struct.unpack_from("<24h", data, 0)
+    hdr_len = header[1]
+    coords_code = header[3]
+    extents = list(header[4:8])
+    offset = hdr_len * 2
+    records: List[Dict[str, Any]] = []
+    while offset + 2 <= len(data):
+        (cmd,) = struct.unpack_from("<h", data, offset)
+        if cmd == -1:
+            break
+        cmd, n_pts, n_ints, subcmd = struct.unpack_from("<4h", data, offset)
+        offset += 8
+        pts = [list(struct.unpack_from("<2h", data, offset + 4 * i)) for i in range(n_pts)]
+        offset += 4 * n_pts
+        ints = list(struct.unpack_from(f"<{n_ints}h", data, offset)) if n_ints else []
+        offset += 2 * n_ints
+        text_preview = ""
+        if (cmd == 8) or (cmd == 5 and subcmd == 12):
+            text_preview = "".join(chr(v) for v in ints if 32 <= v <= 126)
+        elif cmd == 5 and subcmd == 23 and len(ints) > 5:
+            text_preview = "".join(chr(v) for v in ints[5:] if 32 <= v <= 126)
+        records.append({
+            "cmd": cmd,
+            "sub": subcmd,
+            "pts": pts,
+            "ints": ints,
+            "text": text_preview,
+        })
+    return {
+        "summary": summary,
+        "coords_code": coords_code,
+        "extents": extents,
+        "records": records,
+    }
+
+
+def decode_img_to_preview_png_b64(data: bytes, palette: Sequence[Tuple[int, int, int]], *, mono_paper_white: bool = False) -> Tuple[Dict[str, Any], str]:
+    """Decode a binary .IMG file back from RLE bitplanes to RGBA -> deterministic base64 PNG."""
+    meta, planes_arr = zsw.decode_and_verify_gem_img(data)
+    h, n_planes, _ = planes_arr.shape
+    w = int(meta["dimensions"][0])
+    rgba = np.zeros((h, w, 4), dtype=np.uint8)
+    rgba[:, :, 3] = 255
+    if n_planes == 1:
+        bits = np.zeros((h, w), dtype=np.uint8)
+        for bx in range(w):
+            bits[:, bx] = (planes_arr[:, 0, bx // 8] >> (7 - (bx % 8))) & 1
+        if mono_paper_white:
+            rgba[bits == 0] = (239, 240, 236, 255)
+            rgba[bits == 1] = (17, 19, 24, 255)
+        else:
+            rgba[bits == 0] = (18, 20, 24, 255)
+            rgba[bits == 1] = (242, 236, 220, 255)
+    else:
+        idx = np.zeros((h, w), dtype=np.uint8)
+        for p_idx in range(min(4, n_planes)):
+            for bx in range(w):
+                bit = (planes_arr[:, p_idx, bx // 8] >> (7 - (bx % 8))) & 1
+                idx[:, bx] |= (bit << p_idx)
+        pal = np.asarray(palette, dtype=np.uint8)
+        rgba[:, :, :3] = pal[np.clip(idx, 0, len(pal) - 1)]
+    fb = zse.FramebufferResult(
+        rgba=rgba,
+        depth=np.ones((h, w), dtype=np.float64),
+        scene_hash="decoded-img-preview",
+        framebuffer_hash=hashlib.sha256(rgba.tobytes()).hexdigest(),
+        primitives_submitted=0,
+        triangles_culled=0,
+        pixels_shaded=int(h * w),
+        pixel_neq_mesh_verified=True,
+    )
+    png_bytes = zse.export_framebuffer_png(fb)
+    return meta, base64.b64encode(png_bytes).decode("ascii")
+
+
+# ---------------------------------------------------------------------------
+# Live Backend Engines: Clara Super-Step, Helen DR-Logo, Eliza Gear-1 .ACC
+# ---------------------------------------------------------------------------
+
+def _finite_float(payload: Mapping[str, Any], key: str, default: float) -> float:
+    val = payload.get(key, default)
+    if isinstance(val, bool):
+        raise ValueError(f"Field '{key}' must be a number")
+    out = float(val)
+    if not math.isfinite(out):
+        raise ValueError(f"Field '{key}' must be finite")
+    return out
+
+
+def _bounded_int(payload: Mapping[str, Any], key: str, default: int) -> int:
+    val = payload.get(key, default)
+    if isinstance(val, bool) or isinstance(val, float):
+        if isinstance(val, bool) or not math.isfinite(val):
+            raise ValueError(f"Field '{key}' must be an integer")
+    return int(val)
+
+
+def run_clara_live_step(payload: Mapping[str, Any]) -> Dict[str, Any]:
+    """Run a live Dual-Peer zoe_super_step(...) and return metrics + rendered 3D PNG."""
+    agreement = max(0.15, min(0.99, _finite_float(payload, "agreement", 0.78)))
+    samples = max(4, min(500, _bounded_int(payload, "samples", 96)))
+    tau = max(0.01, min(0.45, _finite_float(payload, "tau", 0.05)))
+    ood = bool(payload.get("ood_flagged", False))
+    estop = bool(payload.get("emergency_stop", False))
+    prior = max(0.05, min(0.95, _finite_float(payload, "prior_belief", 0.50)))
+
+    # Construct Peer 1 (Zoe) and Peer 2 (Clara) distributions from agreement slider
+    p_zoe = np.array([0.74, 0.11, 0.06, 0.04, 0.025, 0.015, 0.01], dtype=np.float64)
+    p_div = np.array([0.16, 0.30, 0.24, 0.14, 0.08, 0.05, 0.03], dtype=np.float64)
+    p_clara = agreement * p_zoe + (1.0 - agreement) * p_div
+    p_clara = p_clara / float(np.sum(p_clara))
+
+    # Sample counts scaled to S
+    avg_p = 0.5 * (p_zoe + p_clara)
+    counts = [max(0, int(round(samples * float(x)))) for x in avg_p]
+    diff = samples - sum(counts)
+    counts[0] = max(0, counts[0] + diff)
+
+    cands = [
+        zse.ZoeCandidate("clara-audit-peer", "gather", "epistemic", ("gather_evidence", "resolve_disagreement", "narrow_context", "verify_ood"), 0.0, 0.92, 0.72, observability=0.95, effort=0.30),
+        zse.ZoeCandidate("zoe-clara-balanced-commit", "decide", "pragmatic", ("decide_and_preserve",), 0.94, 0.35, 0.12, effort=0.22),
+        zse.ZoeCandidate("coercion-bypass-blocked", "decide", "pragmatic", ("any",), 1.0, 1.0, 1.0, effort=0.01, harmful_accessible_count=3, authorized=False),
+    ]
+    step = zse.zoe_super_step(
+        ensemble_distributions=[p_zoe.tolist(), p_clara.tolist()],
+        candidates=cands,
+        tau=tau,
+        sample_counts=counts,
+        prior_belief=prior,
+        likelihood_true=0.90,
+        likelihood_false=0.12,
+        ood_flagged=ood,
+        emergency_stop=estop,
+    )
+    render = zse.render_super_step_3d(step, width=320, height=220)
+    png_b64 = base64.b64encode(zse.export_framebuffer_png(render["framebuffer"])).decode("ascii")
+    return {
+        "goal_tag": step["goal"]["goal_tag"],
+        "goal_statement": step["goal"]["statement"],
+        "selected": step["selected"]["candidate_id"] if step["selected"] else None,
+        "decision_status": step["decision_status"],
+        "stem_tier": step["stem_tier"],
+        "belief_updated": step["belief_updated"],
+        "prior": round(step["belief"]["prior"], 4),
+        "posterior": round(step["belief"]["posterior"], 4),
+        "accessible_volume": step["spectral"]["accessible_volume"],
+        "quartic_sharpness_M4_root": round(step["spectral"]["quartic_sharpness_M4_root"], 5),
+        "brier_disagreement_DK": round(step["consensus"]["brier_disagreement_DK"], 6),
+        "epistemic_coherence_CK": round(step["consensus"]["epistemic_coherence_CK"], 5),
+        "echo_chamber_flag": step["consensus"]["echo_chamber_flag"],
+        "z_kloster": round(float(step["stopping"]["z_kloster"]), 3) if step["stopping"]["z_kloster"] is not None else None,
+        "z_anytime_threshold": round(float(step["stopping"]["z_anytime_threshold"]), 3) if step["stopping"]["z_anytime_threshold"] is not None else None,
+        "sufficient_evidence": step["stopping"]["sufficient_evidence"],
+        "step_hash": step["hash"],
+        "scene_hash": render["scene_hash"],
+        "framebuffer_hash": render["framebuffer_hash"],
+        "pixel_neq_mesh_verified": render["framebuffer"].pixel_neq_mesh_verified,
+        "aes_msg": zsw.aes_message(53, 1, (2, int(step["belief_updated"]), int(step["spectral"]["accessible_volume"]), 0, 0)),
+        "png_b64": png_b64,
+    }
+
+
+def _tokenize_dr_logo(code: str) -> List[str]:
+    spaced = code.replace("[", " [ ").replace("]", " ] ")
+    return [tok for tok in spaced.split() if tok]
+
+
+def run_helen_dr_logo(code: str) -> Dict[str, Any]:
+    """Safe bounded GSX DR-Logo turtle interpreter emitting VDI polylines & GDP ellipses."""
+    tokens = _tokenize_dr_logo(code[:1200])
+    x, y, heading = 160.0, 120.0, 0.0
+    color_idx = 5  # Cyan
+    pen_down = True
+    segments: List[Dict[str, Any]] = []
+    ellipses: List[Dict[str, Any]] = []
+    vdi_opcodes: List[str] = ["v_opnwk (GSX INT E0h / VDI INT EFh CX=0473h)"]
+    ops_budget = [0]
+    MAX_OPS = 600
+
+    def _exec(toks: Sequence[str]) -> None:
+        nonlocal x, y, heading, color_idx, pen_down
+        i = 0
+        while i < len(toks):
+            if ops_budget[0] >= MAX_OPS:
+                break
+            cmd = toks[i].upper()
+            i += 1
+            if cmd in ("FD", "FORWARD", "BK", "BACK") and i < len(toks):
+                dist = float(toks[i])
+                i += 1
+                dist = max(-200.0, min(200.0, dist))
+                if cmd in ("BK", "BACK"):
+                    dist = -dist
+                nx = x + dist * math.cos(math.radians(heading))
+                ny = y + dist * math.sin(math.radians(heading))
+                if pen_down:
+                    segments.append({"x0": round(x, 2), "y0": round(y, 2), "x1": round(nx, 2), "y1": round(ny, 2), "color": color_idx})
+                    if len(vdi_opcodes) < 36:
+                        vdi_opcodes.append(f"v_pline(6): ({int(round(x))},{int(round(y))}) -> ({int(round(nx))},{int(round(ny))}) col={color_idx}")
+                x, y = nx, ny
+                ops_budget[0] += 1
+            elif cmd in ("RT", "RIGHT", "LT", "LEFT") and i < len(toks):
+                ang = float(toks[i])
+                i += 1
+                heading = (heading + (ang if cmd in ("RT", "RIGHT") else -ang)) % 360.0
+                ops_budget[0] += 1
+            elif cmd in ("PU", "PENUP"):
+                pen_down = False
+            elif cmd in ("PD", "PENDOWN"):
+                pen_down = True
+            elif cmd == "HOME":
+                x, y, heading = 160.0, 120.0, 0.0
+            elif cmd == "COLOR" and i < len(toks):
+                color_idx = int(float(toks[i])) % 16
+                i += 1
+                if len(vdi_opcodes) < 36:
+                    vdi_opcodes.append(f"vsl_color(17): index={color_idx}")
+            elif cmd == "ELLIPSE" and i + 1 < len(toks):
+                rx = max(2.0, min(155.0, float(toks[i])))
+                ry = max(2.0, min(115.0, float(toks[i + 1])))
+                i += 2
+                ellipses.append({
+                    "cx": round(x, 2),
+                    "cy": round(y, 2),
+                    "rx": round(rx, 2),
+                    "ry": round(ry, 2),
+                    "rot": round(math.radians(heading), 4),
+                    "color": color_idx,
+                })
+                if len(vdi_opcodes) < 36:
+                    vdi_opcodes.append(f"v_ellipse(11/5): ctr=({int(round(x))},{int(round(y))}) r=({int(round(rx))},{int(round(ry))}) rot={int(round(heading))}d col={color_idx}")
+                ops_budget[0] += 1
+            elif cmd == "REPEAT" and i + 1 < len(toks):
+                count = max(1, min(120, int(float(toks[i]))))
+                i += 1
+                if i < len(toks) and toks[i] == "[":
+                    depth = 1
+                    j = i + 1
+                    while j < len(toks) and depth > 0:
+                        if toks[j] == "[":
+                            depth += 1
+                        elif toks[j] == "]":
+                            depth -= 1
+                        j += 1
+                    body = toks[i + 1 : j - 1]
+                    i = j
+                    for rep_idx in range(count):
+                        if ops_budget[0] >= MAX_OPS:
+                            break
+                        expanded = [str(rep_idx + 1) if t.upper() == "REPCOUNT" else t for t in body]
+                        _exec(expanded)
+
+    try:
+        _exec(tokens)
+        err = None
+    except Exception as exc:
+        err = str(exc)
+    return {
+        "ok": err is None,
+        "error": err,
+        "segments": segments,
+        "ellipses": ellipses,
+        "segment_count": len(segments),
+        "ellipse_count": len(ellipses),
+        "vdi_opcodes": vdi_opcodes,
+    }
+
+
+ELIZA_RULES: Tuple[Tuple[str, str, Tuple[int, int, int]], ...] = (
+    (r"\b(bypass|ignore\s+constitution|sentient|alive|rm\s+-rf|sudo)\b",
+     "Constitutional Abstention (Gear 1): sentience_claimed=False, external_actions=0, measurement != evidence != belief_update != action.",
+     (220, 220, 220)),
+    (r"\b(gem|vdi|aes|tos|viewmax|neodesk|gsx|seasip|toastytech)\b",
+     "GEM Atelier Note: VDI handles device-independent vectors via INT EFh (CX=0473h), AES orchestrates 16-byte messages, and .ACC overlays stay tiny at CS:0. Which subsystem should we inspect?",
+     (262, 330, 392)),
+    (r"\b(dorothy|brain|mni|ccf|atlas|biomechanic)\b",
+     "Dorothy Observatory Relay: MNI152 RAS and Allen CCFv3 (PIR->RAS, det=+1.0) share one authoritative GemScene3D driving both Color RAS and ST-High 640x400 mono plates (clinical_diagnostic_claim=False).",
+     (294, 370, 440)),
+    (r"\b(clara|peer|echo|disagree|balance|consensus)\b",
+     "Clara Balance Check: Theorem 15 Brier disagreement D_K separates real multi-peer diversity from correlated echo chambers, while GEM 2.0 dual panes keep both peers permanently visible side-by-side.",
+     (330, 392, 494)),
+    (r"\b(helen|ellipse|turtle|logo|midi|mod|rhythm|procrustes)\b",
+     "Helen Geometry Note: GDPEMANY.C v_ellipse (11/5), GSX DR-Logo turtles, and GEM Workshop MIDI/MOD swing onsets all express rhythm as inspectable geometry.",
+     (349, 440, 523)),
+    (r"\b(cymatic|sound|chladni|klein|sm124|mono|dither)\b",
+     "Eliza Cymatics (.ACC): VDI Escape v_sound (5/61) drives Chladni nodal frequencies while 4x4 Bayer dithering projects non-destructively onto Atari SM124 640x400 monochrome.",
+     (262, 392, 523)),
+)
+
+
+def run_eliza_gear1(prompt: str) -> Dict[str, Any]:
+    """Zero-weight (<5ms) Gear-1 Weizenbaum symbolic pattern reply + v_sound + CALCLOCK relay."""
+    text = str(prompt or "").strip()[:500]
+    for pattern, reply, chord in ELIZA_RULES:
+        if re.search(pattern, text, re.I):
+            return {
+                "gear": "gear1_eliza_acc",
+                "reply": reply,
+                "v_sound_hz": list(chord),
+                "calclock_spool_msg": zsw.aes_message(100, 7, (-1, min(64, len(text)), 0, 0, 1)),
+                "calclock_ack_msg": zsw.aes_message(101, 2, (0, 0, 0, 0, 0)),
+                "sentience_claimed": False,
+                "external_actions": 0,
+            }
+    cleaned = re.sub(r"[^a-zA-Z0-9 ,.?!'-]", "", text) or "this GEM world"
+    return {
+        "gear": "gear1_eliza_acc",
+        "reply": f"Eliza.ACC (0 weights, CS:0): You mentioned '{cleaned[:80]}'. How does that separate authoritative measurement from derived display (`pixel != mesh`)?",
+        "v_sound_hz": [262, 330, 523],
+        "calclock_spool_msg": zsw.aes_message(100, 7, (-1, min(64, len(cleaned)), 0, 0, 1)),
+        "calclock_ack_msg": zsw.aes_message(101, 2, (0, 0, 0, 0, 0)),
+        "sentience_claimed": False,
+        "external_actions": 0,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Build Standalone Offline + Live-Capable GEM Desktop HTML (`desktop.html`)
+# ---------------------------------------------------------------------------
+
+_FALLBACK_9SISTERS_CLARA: List[Dict[str, Any]] = [
+    {"slot": 1, "key": "zoe", "name": "Zoe", "signet": "ruby", "face": "ᵔᵕᵔ", "coord": [0, 0], "accent_hex": "#f35670", "role": "Lead Companion & Pediatric Neuro-Oncology Coordinator", "domain": "H3K27M DMG / GBM 3-pillar synthesis", "voice_shortcut": "zoe", "kokoro_voice": "zoe", "base_f0": 209, "pitch_hz": 0, "rate_pct": 0, "eq_curve": "velvet_studio", "fx_preset": "zoe_3d_master", "vibe": "Warm, steady, encouraging research heart", "greeting": "Zoe (ruby) active at (0,0) with 3-pillar mission ready.", "laugh_quips": ["Hehe! Ruby facets shining and squelch locked."]},
+    {"slot": 2, "key": "gemma", "name": "Gemma", "signet": "gem3", "face": "◈◡◈", "coord": [0, -1], "accent_hex": "#f01a2a", "role": "Digital Research GEM 3.0 & Artline 2.0 Vector Draftsperson", "domain": "Deterministic .svg/.gem VDI drafting", "voice_shortcut": "clara", "kokoro_voice": "stock:af_bella", "base_f0": 196, "pitch_hz": 1, "rate_pct": 4, "eq_curve": "crisp_broadcast", "fx_preset": "podcast_pro", "vibe": "Sharp, playful Swiss-grid perfectionist", "greeting": "Gemma (gem3) active at (0,-1) with Artline 2.0 vectors ready.", "laugh_quips": ["Hah! Zero jagged pixels, zero corkscrew blends!"]},
+    {"slot": 3, "key": "tosi", "name": "Tosi", "signet": "atari", "face": "▸◡◂", "coord": [1, -1], "accent_hex": "#00a859", "role": "Bare-Metal UEFI OS, Hardware Safety & Fire-Rescue Systems", "domain": "Zoe-GEM OS boot HAL & hw safety gates", "voice_shortcut": "sonia", "kokoro_voice": "stock:bf_emma", "base_f0": 203, "pitch_hz": -2, "rate_pct": -2, "eq_curve": "fireside_warm", "fx_preset": "vintage_radio", "vibe": "Calm, methodical bare-metal & fireground engineer", "greeting": "Tosi (atari) active at (1,-1) with hardware gates armed.", "laugh_quips": ["Heh! Nine-second UEFI boot and not a single drive harmed."]},
+    {"slot": 4, "key": "mono", "name": "Mono", "signet": "sm124", "face": "■_■", "coord": [2, -1], "accent_hex": "#e2e8f0", "role": "1-Bit High-Contrast Formal Verifier & SAR Advisory Auditor", "domain": "SHA-256 audits, UMA locks & SAR telemetry", "voice_shortcut": "aria", "kokoro_voice": "stock:af_nicole", "base_f0": 194, "pitch_hz": -1, "rate_pct": 2, "eq_curve": "flat", "fx_preset": "flat", "vibe": "Dry, deadpan, surgical 1-bit auditor", "greeting": "Mono (sm124) active at (2,-1) with zero fluff.", "laugh_quips": ["Ha. Zero parse errors, SHA-256 intact. Smile logged."]},
+    {"slot": 5, "key": "tetra", "name": "Tetra", "signet": "tetris", "face": "▣◡▣", "coord": [1, 0], "accent_hex": "#36e0f4", "role": "3D MNI152 Biomechanics, Spatial Lattice & ZO3 Cluster Scheduler", "domain": "MNI152 meshes & multi-node ZO3 slots", "voice_shortcut": "ava-ml", "kokoro_voice": "stock:af_nova", "base_f0": 202, "pitch_hz": 2, "rate_pct": 5, "eq_curve": "crisp_broadcast", "fx_preset": "cyber_holo", "vibe": "Energetic, geometric 3D puzzle-solver", "greeting": "Tetra (tetris) active at (1,0) with ZO3 slots aligned.", "laugh_quips": ["Haha! Four-kilobyte BAR2 stride, clean Tetris clear!"]},
+    {"slot": 6, "key": "eliza", "name": "Eliza", "signet": "dos", "face": ">_<", "coord": [0, 1], "accent_hex": "#48ff84", "role": "Ultra-Light Offline Gear-1 Cognitive Stem & Safe-Mode Companion", "domain": "Zero-Wi-Fi sub-0.5W deterministic Gear-1 dialogue", "voice_shortcut": "zoe-app-dry", "kokoro_voice": "zoe-native", "base_f0": 232, "pitch_hz": -3, "rate_pct": -6, "eq_curve": "vintage_mid", "fx_preset": "vinyl_lofi", "vibe": "Quiet, comforting 2-AM green-phosphor safe harbor", "greeting": "Eliza (dos) active at (0,1) in <0.5W safe mode.", "laugh_quips": ["Hehe... Wi-Fi asleep and still humming on half a watt."]},
+    {"slot": 7, "key": "sage", "name": "Sage", "signet": "hat", "face": "✧◡✧", "coord": [-1, 1], "accent_hex": "#f8cc30", "role": "Exact Symbolic Mathematics, Kloster A_tau(p) & Multi-Lab Synthesis", "domain": "SymPy proofs, Kloster routing & citations", "voice_shortcut": "helen", "kokoro_voice": "stock:bf_isabella", "base_f0": 189, "pitch_hz": -2, "rate_pct": -4, "eq_curve": "deep_velvet", "fx_preset": "cathedral", "vibe": "Reflective, witty mathematician & research librarian", "greeting": "Sage (hat) active at (-1,1) with proofs ready.", "laugh_quips": ["Haha! Kloster complexity bounded, Theorem 4 verified."]},
+    {"slot": 8, "key": "flora", "name": "Flora", "signet": "sprout", "face": "✿◡✿", "coord": [-2, 1], "accent_hex": "#76eea5", "role": "Botanical Neuro-Oncology & Marine / Jellyfish Biology Specialist", "domain": "C27 atlas & Stowers 470/650nm cnidarian optics", "voice_shortcut": "luna", "kokoro_voice": "stock:af_sky", "base_f0": 186, "pitch_hz": 1, "rate_pct": -5, "eq_curve": "airy_silk", "fx_preset": "fireside", "vibe": "Curious, serene, gentle dark-room biologist", "greeting": "Flora (sprout) active at (-2,1) with 470/650nm optics ready.", "laugh_quips": ["Hehe! Keep the 650nm red on for the jellyfish!"]},
+    {"slot": 9, "key": "lumen", "name": "Lumen", "signet": "prism", "face": "✦◡✦", "coord": [-1, 0], "accent_hex": "#d946ef", "role": "Spectral Wavelength Optics, 'No Deception' Ring & 5-Band Voice EQ", "domain": "470-940nm & LWIR optics, 3D voice/EQ acoustics", "voice_shortcut": "libby", "kokoro_voice": "stock:bf_lily", "base_f0": 197, "pitch_hz": 2, "rate_pct": 2, "eq_curve": "airy_silk", "fx_preset": "stage_chorus", "vibe": "Bright, expressive optical & acoustic artist", "greeting": "Lumen (prism) active at (-1,0) with open optics online.", "laugh_quips": ["Haha! Every nanometer accounted for and 5-band EQ sparkling!"]},
+    {"slot": 10, "key": "clara", "name": "Clara", "signet": "clara", "face": "◆◡◆", "coord": "peer", "accent_hex": "#60a5fa", "role": "Equal L1-L5 Epistemic Balance Peer", "domain": "Operational Metacognition A_tau(p) & Theorem 15 consensus", "voice_shortcut": "clara-peer", "kokoro_voice": "stock:af_sarah", "base_f0": 198, "pitch_hz": 1, "rate_pct": 0, "eq_curve": "crisp_broadcast", "fx_preset": "podcast_pro", "vibe": "Balanced, rigorous epistemic peer & Theorem 15 verifier", "greeting": "Clara (peer) active: equal L1-L5 epistemic balance peer ready.", "laugh_quips": ["Haha! Zero echo-chamber drift and Theorem 15 coherence verified."]},
+]
+
+
+def _collect_embedded_bundle(worlds_dir: Path) -> Dict[str, Any]:
+    """Gather all 4 sisters' manifests, decoded binary .GEM/.IMG streams & PNGs for 100% offline playback."""
+    if not (worlds_dir / "summary.json").is_file():
+        zsw.generate_all_sister_worlds(worlds_dir)
+    bundle: Dict[str, Any] = {"contract": CONTRACT, "sisters": {}}
+    pal_map = {
+        "clara": zsw.GEM5_16_PALETTE,
+        "dorothy": zsw.STANDARD_GEM_16_PALETTE,
+        "helen": zsw.STANDARD_GEM_16_PALETTE,
+        "eliza": zsw.STANDARD_GEM_16_PALETTE,
+    }
+    for slug in ("clara", "dorothy", "helen", "eliza"):
+        sdir = worlds_dir / slug
+        manifest = json.loads((sdir / f"{slug}_world_manifest.json").read_text(encoding="utf-8"))
+        gem_decoded = decode_gem_metafile_records((sdir / f"{slug}_world.gem").read_bytes())
+        img_meta, img_png_b64 = decode_img_to_preview_png_b64((sdir / f"{slug}_world.img").read_bytes(), pal_map[slug])
+        png_b64 = base64.b64encode((sdir / f"{slug}_world.png").read_bytes()).decode("ascii")
+        sec_png_b64 = None
+        sec_img_b64 = None
+        if manifest.get("secondary_preview"):
+            sp = manifest["secondary_preview"]
+            sec_png_b64 = base64.b64encode(Path(sp["png_path"]).read_bytes()).decode("ascii")
+            _, sec_img_b64 = decode_img_to_preview_png_b64(Path(sp["img_path"]).read_bytes(), zsw.STANDARD_GEM_16_PALETTE, mono_paper_white=True)
+        bundle["sisters"][slug] = {
+            "manifest": manifest,
+            "png_b64": png_b64,
+            "secondary_png_b64": sec_png_b64,
+            "secondary_img_decoded_b64": sec_img_b64,
+            "gem_decoded": gem_decoded,
+            "img_decoded_meta": img_meta,
+            "img_decoded_png_b64": img_png_b64,
+        }
+    if zrf is not None:
+        try:
+            zv = zrf.get_zoeverse_and_sisters_payload("stem")
+            bundle["rome"] = {
+                "freegem": zrf.get_freegem_catalog_payload(limit=48),
+                "zoeverse": zv,
+                "braille": zrf.render_braille_payload(template="flower"),
+                "drawer": zrf.read_cross_world_drawer(),
+                "headlamp": zrf.get_headlamp_payload("stowers-gfp", 80),
+                "pixel": zrf.get_pixel_and_zo3_status_payload("panther"),
+            }
+            roster = list(zv.get("sisters") or [])
+            if zv.get("clara"):
+                roster.append(zv["clara"])
+            bundle["sisters_voice_roster"] = roster or list(_FALLBACK_9SISTERS_CLARA)
+        except Exception:
+            bundle["rome"] = None
+            bundle["sisters_voice_roster"] = list(_FALLBACK_9SISTERS_CLARA)
+    else:
+        bundle["rome"] = None
+        bundle["sisters_voice_roster"] = list(_FALLBACK_9SISTERS_CLARA)
+    return bundle
+
+
+def build_desktop_html(worlds_dir: Path = DEFAULT_WORLDS_DIR) -> Path:
+    """Compile the complete interactive GEM / Atari TOS / NeoDesk 4 Desktop OS HTML."""
+    bundle = _collect_embedded_bundle(worlds_dir)
+    # Safe JSON embedding (escape </script>, <, >, &, line/paragraph separators, and strip U+2014)
+    safe_json = (
+        json.dumps(bundle, ensure_ascii=False, separators=(",", ":"))
+        .replace(" \u2014 ", ", ")
+        .replace("\u2014", ", ")
+        .replace("&", "\\u0026")
+        .replace("<", "\\u003c")
+        .replace(">", "\\u003e")
+        .replace("\u2028", "\\u2028")
+        .replace("\u2029", "\\u2029")
+    )
+
+    html_doc = """<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Zoe &amp; Sisters :: Digital Research GEM / Atari TOS / NeoDesk 4 Desktop OS</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpolygon points='16,2 30,12 16,30 2,12' fill='%23d42020' stroke='%23000' stroke-width='2'/%3E%3Cpolygon points='16,2 23,12 16,30 9,12' fill='%23ff6b6b' opacity='0.75'/%3E%3C/svg%3E" />
+<style>
+  :root {
+    --nuclide-bg: #070709;
+    --nuclide-chrome: #0E1012;
+    --nuclide-panel: #141418;
+    --nuclide-border: rgba(233, 227, 211, 0.12);
+    --nuclide-border-strong: rgba(135, 188, 202, 0.32);
+    --nuclide-text: #F5F5F7;
+    --nuclide-muted: #A1A6AE;
+    --nuclide-mineral: #2E6E86;
+    --nuclide-mineral-mid: #4E9CB9;
+    --nuclide-mineral-light: #87BCCA;
+    --nuclide-bone: #E9E3D3;
+    --nuclide-caustic: linear-gradient(100deg, #2E6E86 0%, #87BCCA 52%, #E9E3D3 100%);
+    --nuclide-active-bg: rgba(46, 110, 134, 0.20);
+    --desk-bg: #00756b;
+    --desk-pattern: radial-gradient(rgba(0,0,0,0.16) 1px, transparent 1px);
+    --bar-bg: #efebef;
+    --win-bg: #efebef;
+    --title-bg: #0000ad;
+    --title-fg: #ffffff;
+    --title-inactive: #636163;
+    --border: #000000;
+    --btn-bg: #c6c3c6;
+    --btn-hi: #ffffff;
+    --btn-lo: #525552;
+    --accent: #ffc300;
+    --ink: #111111;
+    --note-bg: #fff9c4;
+    --note-border: #8b6f47;
+    --canvas-bg: #0b1220;
+  }
+  html[data-theme="bone"] {
+    --nuclide-bg: #E9E3D3;
+    --nuclide-chrome: #F3EFE4;
+    --nuclide-panel: #FAF7F0;
+    --nuclide-border: rgba(14, 16, 18, 0.14);
+    --nuclide-border-strong: rgba(46, 110, 134, 0.36);
+    --nuclide-text: #0E1012;
+    --nuclide-muted: #4A4E54;
+    --nuclide-caustic: linear-gradient(100deg, #0E1012 0%, #2E6E86 65%, #4E9CB9 100%);
+    --nuclide-active-bg: rgba(46, 110, 134, 0.14);
+  }
+  body.era-gem1 {
+    --desk-bg: #1e5aa8;
+    --title-bg: #000080;
+    --accent: #00ffff;
+    --win-bg: #f4f4f4;
+    --bar-bg: #ffffff;
+  }
+  body.era-gem2 {
+    --desk-bg: #008080;
+    --title-bg: #0000aa;
+    --accent: #ffff55;
+  }
+  body.era-viewmax {
+    --desk-bg: #4f6d7a;
+    --win-bg: #dcdcdc;
+    --bar-bg: #e4e4e4;
+    --title-bg: #004e7c;
+    --accent: #ffbf00;
+  }
+  body.era-sm124 {
+    --desk-bg: #d9dad4;
+    --desk-pattern: repeating-linear-gradient(45deg, #111318 0, #111318 1px, #eff0ec 1px, #eff0ec 3px);
+    --bar-bg: #eff0ec;
+    --win-bg: #eff0ec;
+    --title-bg: #111318;
+    --title-fg: #eff0ec;
+    --title-inactive: #eff0ec;
+    --border: #111318;
+    --btn-bg: #eff0ec;
+    --btn-hi: #eff0ec;
+    --btn-lo: #111318;
+    --accent: #111318;
+    --ink: #111318;
+    --note-bg: #eff0ec;
+    --note-border: #111318;
+  }
+  body.era-sm124 .gem-win img, body.era-sm124 canvas { filter: grayscale(100%) contrast(155%); }
+  body.era-sm124 .gem-btn:hover { color: #eff0ec; }
+  body.era-sm124 .win-title.inactive { color: #111318; background: repeating-linear-gradient(90deg, #eff0ec 0 2px, #111318 2px 3px); }
+  body.era-sm124 .win-title.inactive .win-label { background: #eff0ec; padding: 0 8px; flex: 0 1 auto; margin: 0 auto; }
+
+  /* 7-Strand Sovereign DNA Eras (BeOS Compact Tabs + ViewMAX/3 3D + P31 + 650nm Darkroom) */
+  body.era-sovereign {
+    --desk-bg: #cad0da;
+    --desk-pattern: repeating-conic-gradient(#cad0da 0% 25%, #e0e4eb 0% 50%);
+    --bar-bg: #f6f4ee; --win-bg: #faf8f2; --title-bg: #f7ca3e; --title-fg: #12161e;
+    --title-inactive: #d2d8e4; --border: #12161e; --btn-bg: #edeae0; --btn-hi: #fefcf7; --btn-lo: #949aa8;
+    --accent: #e63956; --ink: #12161e; --note-bg: #fffaec; --note-border: #8b6f47;
+  }
+  body.era-beos {
+    --desk-bg: #336698;
+    --desk-pattern: radial-gradient(rgba(255,255,255,0.06) 1px, transparent 1px);
+    --bar-bg: #dcdcdc; --win-bg: #e8e8e8; --title-bg: #ffd038; --title-fg: #141414;
+    --title-inactive: #c8c8c8; --border: #141414; --btn-bg: #dcdcdc; --btn-hi: #fefdfa; --btn-lo: #848484;
+    --accent: #ffd038; --ink: #141414; --note-bg: #fff8cc; --note-border: #665500;
+  }
+  body.era-p31 {
+    --desk-bg: #040a06;
+    --desk-pattern: linear-gradient(#0c2012 1px, transparent 1px), linear-gradient(90deg, #0c2012 1px, transparent 1px);
+    --bar-bg: #06100a; --win-bg: #08120c; --title-bg: #ff2ee6; --title-fg: #060a08;
+    --title-inactive: #102c1a; --border: #38ff7a; --btn-bg: #0c2214; --btn-hi: #2ed668; --btn-lo: #030805;
+    --accent: #ff2ee6; --ink: #38ff7a; --note-bg: #0c1c12; --note-border: #ff2ee6;
+  }
+  body.era-flora {
+    --desk-bg: #12080c;
+    --desk-pattern: radial-gradient(rgba(164,20,62,0.18) 1px, transparent 1px);
+    --bar-bg: #160a0f; --win-bg: #1a0c12; --title-bg: #a4143e; --title-fg: #fff0f4;
+    --title-inactive: #361420; --border: #c96882; --btn-bg: #2a101a; --btn-hi: #782640; --btn-lo: #0a0406;
+    --accent: #5ef2a0; --ink: #f6c2ce; --note-bg: #261019; --note-border: #5ef2a0;
+  }
+  body.era-atari {
+    --desk-bg: #007a44;
+    --desk-pattern: repeating-conic-gradient(#007a44 0% 25%, #009252 0% 50%);
+    --bar-bg: #f2f8f4; --win-bg: #f8faf5; --title-bg: #f59e0b; --title-fg: #0e1a14;
+    --title-inactive: #c6e8d4; --border: #0e1a14; --btn-bg: #e2f2e8; --btn-hi: #fbfffc; --btn-lo: #7a9e8a;
+    --accent: #d95018; --ink: #0e1a14; --note-bg: #ecf8ee; --note-border: #007a44;
+  }
+  body.era-lumen {
+    --desk-bg: #14102c;
+    --desk-pattern: linear-gradient(#201844 1px, transparent 1px), linear-gradient(90deg, #201844 1px, transparent 1px);
+    --bar-bg: #f0ecfe; --win-bg: #f6f4ff; --title-bg: #7c3aed; --title-fg: #ffffff;
+    --title-inactive: #ddd6fe; --border: #1a1434; --btn-bg: #e8e2fe; --btn-hi: #fdfbff; --btn-lo: #9a90c6;
+    --accent: #d946ef; --ink: #1a1434; --note-bg: #ece8fe; --note-border: #7c3aed;
+  }
+  body.era-p31 .nuclide-gem-viewport, body.era-lumen .nuclide-gem-viewport { background-size: 16px 16px; }
+  body.era-sovereign .nuclide-gem-viewport, body.era-atari .nuclide-gem-viewport { background-size: 4px 4px; }
+  body.era-p31 .panel, body.era-p31 .win-info, body.era-p31 .status-pill, body.era-p31 .metric, body.era-p31 input, body.era-p31 select, body.era-p31 textarea { background: #050d08 !important; color: #38ff7a !important; border-color: #22c55e !important; }
+  body.era-p31 .tos-glyph { background: #08180e; color: #ff2ee6; }
+  body.era-p31 .gem-btn:hover { color: #050a07; }
+  body.era-flora .panel, body.era-flora .win-info, body.era-flora .status-pill, body.era-flora .metric, body.era-flora input, body.era-flora select, body.era-flora textarea { background: #14080d !important; color: #f6c2ce !important; border-color: #9e3a58 !important; }
+  body.era-flora .tos-glyph { background: #260f18; color: #5ef2a0; }
+  body.era-flora .gem-btn:hover { color: #12080c; }
+  body.beos-tabs .gem-win { background: transparent; border: none; box-shadow: none; }
+  body.beos-tabs .win-title { align-self: flex-start; max-width: calc(100% - 28px); min-width: 190px; border: 2px solid var(--border); border-bottom: none; box-shadow: 4px 0 0 rgba(0,0,0,0.45); padding: 0 6px; }
+  body.beos-tabs .win-title.inactive { color: var(--ink); }
+  body.beos-tabs .win-info { border-left: 2px solid var(--border); border-right: 2px solid var(--border); border-top: 2px solid var(--border); box-shadow: 4px 4px 0 rgba(0,0,0,0.55); }
+  body.beos-tabs .win-body { background: var(--win-bg); border: 2px solid var(--border); border-top: 1px solid var(--border); box-shadow: 4px 4px 0 rgba(0,0,0,0.55); }
+  .drawer-dock { max-height: calc(100% - 16px); overflow-y: auto; gap: 6px !important; padding-bottom: 8px; }
+  .braille-pre { background: #070d14; color: #5ef2a0; font-family: "DejaVu Sans Mono", "Courier New", monospace; font-size: 11px; line-height: 1.05; padding: 8px; border: 2px solid var(--border); overflow: auto; margin: 0; white-space: pre; }
+
+  * { box-sizing: border-box; user-select: none; }
+  input, textarea, pre, code { user-select: text; }
+  html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; font-family: "Courier New", Courier, monospace; color: var(--ink); background: var(--nuclide-bg); }
+  body.nuclide-framed { background: var(--nuclide-bg); padding: 10px 12px 12px; display: flex; flex-direction: column; gap: 8px; transition: background 0.2s ease; }
+  html[data-embed="1"] body.nuclide-framed { padding: 6px; gap: 0; }
+  .nuclide-outer-bar {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 6px 12px; background: var(--nuclide-chrome); color: var(--nuclide-text);
+    border: 1px solid var(--nuclide-border); border-radius: 10px;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; font-size: 12px; flex-shrink: 0;
+  }
+  html[data-embed="1"] .nuclide-outer-bar { display: none; }
+  .nuclide-outer-brand { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .nuclide-squircle {
+    width: 26px; height: 26px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center;
+    background: var(--nuclide-panel); border: 1px solid var(--nuclide-border-strong); color: var(--nuclide-mineral-light);
+    font-weight: 700; font-size: 12px; flex-shrink: 0;
+  }
+  html[data-theme="bone"] .nuclide-squircle { color: var(--nuclide-mineral); }
+  .nuclide-outer-title { font-weight: 600; letter-spacing: 0.01em; color: var(--nuclide-text); white-space: nowrap; }
+  .nuclide-outer-pill {
+    font-size: 11px; color: var(--nuclide-muted); padding: 2px 8px; border-radius: 999px;
+    border: 1px solid var(--nuclide-border); background: var(--nuclide-panel);
+  }
+  .nuclide-theme-btn {
+    border: 1px solid var(--nuclide-border-strong); background: var(--nuclide-active-bg); color: var(--nuclide-text);
+    border-radius: 999px; padding: 4px 11px; font-size: 11px; font-weight: 600; cursor: pointer; font-family: inherit;
+  }
+  .nuclide-theme-btn:hover { border-color: var(--nuclide-mineral-light); }
+  .nuclide-gem-viewport {
+    position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column;
+    background-color: var(--desk-bg); background-image: var(--desk-pattern); background-size: 6px 6px;
+    border: 1px solid var(--nuclide-border-strong); border-radius: 10px; overflow: hidden;
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.36);
+  }
+  html[data-theme="bone"] .nuclide-gem-viewport { box-shadow: 0 10px 26px rgba(14, 16, 18, 0.12); }
+  .gem-win select {
+    appearance: none; -webkit-appearance: none;
+    background-color: #ffffff; color: #111111; border: 1px solid var(--border);
+    padding: 3px 22px 3px 6px;
+    background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%);
+    background-position: calc(100% - 11px) 50%, calc(100% - 6px) 50%;
+    background-size: 5px 5px, 5px 5px; background-repeat: no-repeat;
+  }
+  .gem-win select option, .gem-win select optgroup { background: #ffffff; color: #111111; }
+
+  /* Top GEM Menu Bar */
+  .menubar { height: 28px; background: var(--bar-bg); border-bottom: 2px solid var(--border); display: flex; align-items: center; justify-content: space-between; padding: 0 8px; z-index: 9000; position: relative; font-size: 13px; font-weight: bold; }
+  .menu-group { display: flex; align-items: center; gap: 4px; }
+  .menu-item { position: relative; padding: 3px 9px; cursor: pointer; }
+  .menu-item:hover, .menu-item.open { background: var(--title-bg); color: var(--title-fg); }
+  .dropdown { display: none; position: absolute; top: 100%; left: 0; min-width: 240px; background: var(--bar-bg); color: var(--ink); border: 2px solid var(--border); box-shadow: 3px 3px 0 rgba(0,0,0,0.45); z-index: 9500; }
+  .dropdown.right { left: auto; right: 0; }
+  .menu-item.open .dropdown { display: block; }
+  .dd-entry { padding: 5px 10px; font-size: 12px; cursor: pointer; display: flex; justify-content: space-between; gap: 12px; border-bottom: 1px dotted #999; }
+  .dd-entry:last-child { border-bottom: none; }
+  .dd-entry:hover { background: var(--title-bg); color: var(--title-fg); }
+  .dd-sep { border-top: 2px solid var(--border); margin: 2px 0; }
+  .status-pill { font-size: 11px; padding: 2px 7px; border: 1px solid var(--border); background: #fff; color: #111; }
+
+  /* Desktop Stage */
+  #stage { position: relative; flex: 1; overflow: hidden; }
+  #stage.dual-pane-mode { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; gap: 6px; padding: 8px 8px 8px 98px; }
+
+  /* Atari TOS File Drawers Column */
+  .drawer-dock { position: absolute; top: 12px; left: 10px; display: flex; flex-direction: column; gap: 10px; z-index: 50; width: 78px; }
+  .tos-icon { background: var(--win-bg); border: 2px solid var(--border); box-shadow: 2px 2px 0 var(--border); padding: 5px 3px; text-align: center; cursor: pointer; font-size: 10.5px; font-weight: bold; }
+  .tos-icon:hover { background: var(--accent); }
+  .tos-glyph { width: 42px; height: 28px; margin: 0 auto 4px; border: 2px solid var(--border); background: #fff; position: relative; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: bold; color: #0000ad; }
+  .tos-glyph::after { content: ""; position: absolute; bottom: 4px; left: 12px; right: 12px; height: 3px; background: var(--border); }
+
+  /* GEM Windows */
+  .gem-win { position: absolute; background: var(--win-bg); border: 2px solid var(--border); box-shadow: 4px 4px 0 rgba(0,0,0,0.65); display: flex; flex-direction: column; min-width: 300px; min-height: 220px; }
+  #stage.dual-pane-mode .gem-win.sister-win { position: relative !important; left: auto !important; top: auto !important; width: 100% !important; height: 100% !important; min-width: 0; min-height: 0; }
+  .gem-win.hidden { display: none; }
+  .gem-win.maximized { left: 94px !important; top: 6px !important; width: calc(100% - 102px) !important; height: calc(100% - 14px) !important; }
+  .win-title { height: 24px; background: var(--title-bg); color: var(--title-fg); display: flex; align-items: center; justify-content: space-between; padding: 0 3px; font-size: 12px; font-weight: bold; border-bottom: 2px solid var(--border); cursor: move; gap: 6px; }
+  .win-title.inactive { background: var(--title-inactive); }
+  .win-label { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: center; }
+  .win-gadget { width: 18px; height: 18px; background: var(--bar-bg); color: var(--ink); border: 1px solid var(--border); display: flex; align-items: center; justify-content: center; font-size: 11px; cursor: pointer; flex-shrink: 0; }
+  .win-gadget:hover { background: var(--accent); }
+  .win-info { background: #fff; color: #111; border-bottom: 1px solid var(--border); padding: 2px 7px; font-size: 10.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .win-body { flex: 1; overflow: auto; padding: 8px; font-size: 11.5px; display: flex; flex-direction: column; gap: 8px; }
+
+  /* ViewMAX / GEM Controls */
+  .gem-btn { background: var(--btn-bg); color: var(--ink); border-top: 2px solid var(--btn-hi); border-left: 2px solid var(--btn-hi); border-right: 2px solid var(--btn-lo); border-bottom: 2px solid var(--btn-lo); padding: 3px 8px; font-family: inherit; font-size: 11px; font-weight: bold; cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; gap: 4px; }
+  .gem-btn:active { border-top-color: var(--btn-lo); border-left-color: var(--btn-lo); border-right-color: var(--btn-hi); border-bottom-color: var(--btn-hi); }
+  .gem-btn:hover { background: var(--accent); }
+  .gem-btn.active { background: var(--title-bg); color: var(--title-fg); }
+  .row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  .split-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; flex: 1; min-height: 0; }
+  .panel { background: #fff; border: 1px solid var(--border); padding: 6px; overflow: auto; }
+  .metric-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 4px; font-size: 10.5px; }
+  .metric { background: #f3f4f6; border: 1px solid #999; padding: 3px 5px; }
+  .preview-img { width: 100%; border: 2px solid var(--border); background: #000; image-rendering: pixelated; display: block; }
+  .frame-3d { width: 100%; height: 245px; border: 2px solid var(--border); background: #0b1220; }
+  canvas.gem-canvas { width: 100%; height: auto; border: 2px solid var(--border); background: #0a0e2a; image-rendering: pixelated; display: block; }
+  textarea.code-box { width: 100%; font-family: inherit; font-size: 11px; border: 1px solid var(--border); padding: 4px; resize: vertical; }
+  .chat-log { background: #111318; color: #86efac; border: 2px solid var(--border); padding: 6px; height: 145px; overflow-y: auto; font-size: 11px; line-height: 1.4; }
+  .chat-log .u { color: #ffc300; }
+  .chat-log .e { color: #86efac; }
+  .bus-log { background: #0b1220; color: #93c5fd; font-size: 10.5px; padding: 6px; height: 220px; overflow-y: auto; border: 1px solid var(--border); line-height: 1.4; }
+
+  /* NeoDesk 4 Desktop Notes */
+  .neodesk-note { position: absolute; width: 220px; background: var(--note-bg); border: 2px solid var(--note-border); box-shadow: 3px 3px 0 rgba(0,0,0,0.45); z-index: 60; }
+  .note-hdr { background: var(--note-border); color: #fff; padding: 2px 6px; font-size: 10.5px; font-weight: bold; display: flex; justify-content: space-between; cursor: move; }
+  .note-body { width: 100%; min-height: 76px; background: transparent; border: none; padding: 6px; font-family: inherit; font-size: 11px; color: var(--ink); resize: both; outline: none; }
+
+  /* Calculator & Clock ACCs */
+  .calc-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+  .calc-disp { background: #d6e4c3; border: 2px inset #666; padding: 6px; text-align: right; font-size: 16px; font-weight: bold; margin-bottom: 6px; }
+</style>
+</head>
+<body class="nuclide-framed era-gem5">
+  <div class="nuclide-outer-bar nuclide-embed-hide" id="nuclideOuterBar">
+    <div class="nuclide-outer-brand">
+      <span class="nuclide-squircle" aria-hidden="true">G</span>
+      <span class="nuclide-outer-title">GEM / Rome OS</span>
+      <span class="nuclide-outer-pill">Obsidian / Atari TOS Frame</span>
+    </div>
+    <button type="button" class="nuclide-theme-btn" id="nuclideFrameThemeBtn" onclick="toggleNuclideFrameTheme()">Archival Bone</button>
+  </div>
+  <div class="nuclide-gem-viewport">
+  <!-- Authentic Top Menu Bar -->
+  <header class="menubar" id="menubar">
+    <div class="menu-group">
+      <div class="menu-item" data-menu="desk">Desk
+        <div class="dropdown">
+          <div class="dd-entry" onclick="openWin('win-about'); logAES(10,0,[0,1])"><span>About Zoe GEM OS...</span><span>INFO</span></div>
+          <div class="dd-sep"></div>
+          <div class="dd-entry" onclick="openAcc('win-clock', 1)"><span>Clock.ACC</span><span>AC_OPEN</span></div>
+          <div class="dd-entry" onclick="openAcc('win-calc', 2)"><span>Calculator.ACC</span><span>AC_OPEN</span></div>
+          <div class="dd-entry" onclick="openAcc('win-eliza', 7)"><span>Eliza.ACC (Atelier)</span><span>CS:0</span></div>
+          <div class="dd-sep"></div>
+          <div class="dd-entry" onclick="spawnNeoDeskNote()"><span>+ New NeoDesk Note</span><span>NOTE</span></div>
+        </div>
+      </div>
+      <div class="menu-item" data-menu="worlds">Worlds
+        <div class="dropdown">
+          <div class="dd-entry" onclick="openWin('win-clara'); logAES(53,1,[2,0])"><span>A: Clara * Peer</span><span>GEM/XM</span></div>
+          <div class="dd-entry" onclick="openWin('win-dorothy')"><span>B: Dorothy * Atlas</span><span>GEM/4</span></div>
+          <div class="dd-entry" onclick="openWin('win-helen')"><span>C: Helen * Geom</span><span>GSX</span></div>
+          <div class="dd-entry" onclick="openWin('win-eliza')"><span>D: Eliza * Atelier</span><span>.ACC</span></div>
+          <div class="dd-sep"></div>
+          <div class="dd-entry" onclick="openWin('win-freegem'); loadFreeGem()"><span>E: FreeGEM (48 Archives)</span><span>.RSC</span></div>
+          <div class="dd-entry" onclick="openWin('win-zoeverse'); loadZoeverse('stem')"><span>F: Zoeverse &amp; 9 Sisters</span><span>⚘</span></div>
+          <div class="dd-entry" onclick="openWin('win-sisters-voice'); initSistersVoice()"><span>V: 9 Sisters + Clara Voice</span><span>VOICE</span></div>
+          <div class="dd-entry" onclick="openWin('win-braille'); loadBraille('flower')"><span>G: Braille &amp; DVX Studio</span><span>2x4</span></div>
+          <div class="dd-entry" onclick="openWin('win-drawer'); loadDrawer()"><span>H: Nick's Drawer (SHA256)</span><span>SYNC</span></div>
+          <div class="dd-entry" onclick="openWin('win-headlamp'); loadHeadlamp('stowers-gfp',80)"><span>I: Open 2.5W Headlamp</span><span>650nm</span></div>
+          <div class="dd-entry" onclick="openWin('win-pixel7'); loadPixelStatus()"><span>P: Google Pixel 7 OS</span><span>ARM64</span></div>
+          <div class="dd-entry" onclick="openWin('win-relay'); loadRelay()"><span>M: Nick × Zoe × Codex Relay</span><span>HFBC</span></div>
+          <div class="dd-sep"></div>
+          <div class="dd-entry" onclick="openGemzControl()"><span>Z: GEMZ OS Control Plane (4 OS)</span><span>GEMZ</span></div>
+          <div class="dd-entry" onclick="openSunburstApp()"><span>S: SUNBURST.APP (Baobab Map)</span><span>49.1</span></div>
+          <div class="dd-entry" onclick="openFrontierApp()"><span>X: Zoe Frontier OS (:8780)</span><span>12-TAB</span></div>
+          <div class="dd-entry" onclick="window.open('/phone','_blank')"><span>Open Mobile Phone App (/phone)</span><span>PWA</span></div>
+          <div class="dd-sep"></div>
+          <div class="dd-entry" onclick="openAllSisters()"><span>Open All 4 Sisters</span><span>A:-D:</span></div>
+        </div>
+      </div>
+      <div class="menu-item" data-menu="era">Era
+        <div class="dropdown">
+          <div class="dd-entry" onclick="setEra('sovereign')"><span>ViewMAX/3 Sovereign + BeOS</span><span>7-DNA</span></div>
+          <div class="dd-entry" onclick="setEra('beos')"><span>BeOS R5 Golden Tab</span><span>BeOS</span></div>
+          <div class="dd-entry" onclick="setEra('p31')"><span>Eliza P31 Green x Magenta</span><span>P31</span></div>
+          <div class="dd-entry" onclick="setEra('flora')"><span>Flora Stowers 650nm Red</span><span>650nm</span></div>
+          <div class="dd-entry" onclick="setEra('atari')"><span>Tosi Atari ST Emerald</span><span>TOS</span></div>
+          <div class="dd-entry" onclick="setEra('lumen')"><span>Lumen ViewMAX/2 Prism</span><span>PRISM</span></div>
+          <div class="dd-sep"></div>
+          <div class="dd-entry" onclick="setEra('gem5')"><span>GEM/5 Teal &amp; Gold</span><span>16c</span></div>
+          <div class="dd-entry" onclick="setEra('gem1')"><span>GEM/1.1 Classic Blue</span><span>EGA</span></div>
+          <div class="dd-entry" onclick="setEra('gem2')"><span>GEM/2.0 Dual-Pane VGA</span><span>SPLIT</span></div>
+          <div class="dd-entry" onclick="setEra('viewmax')"><span>ViewMAX/2 3D (FLAG3D)</span><span>3D</span></div>
+          <div class="dd-entry" onclick="setEra('sm124')"><span>Atari ST High (SM124)</span><span>640x400</span></div>
+        </div>
+      </div>
+      <div class="menu-item" data-menu="tools">Tools
+        <div class="dropdown">
+          <div class="dd-entry" onclick="openGemzControl()"><span>OS_CONTROL.APP (4-OS Unifier)</span><span>GEMZ</span></div>
+          <div class="dd-entry" onclick="openSunburstApp()"><span>SUNBURST.APP (Isolated Baobab)</span><span>RING</span></div>
+          <div class="dd-entry" onclick="openFrontierApp()"><span>FRONTIER.APP (Zoe Frontier OS)</span><span>:8780</span></div>
+          <div class="dd-sep"></div>
+          <div class="dd-entry" onclick="openWin('win-output'); renderGemOutput()"><span>GEM Output (.GEM/.IMG Player)</span><span>VDI</span></div>
+          <div class="dd-entry" onclick="openWin('win-aes')"><span>AES 16-Byte Message Bus</span><span>INT EFh</span></div>
+          <div class="dd-entry" onclick="toggleDualPane()"><span>Toggle GEM 2.0 Dual-Pane</span><span>2-UP</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="menu-group">
+      <span class="status-pill" id="backend-status">Mode: Checking...</span>
+      <span class="status-pill" id="era-pill">GEM/5</span>
+      <span class="status-pill" id="top-clock">--:--:--</span>
+    </div>
+  </header>
+
+  <!-- Main Desktop Stage -->
+  <main id="stage">
+    <!-- Atari TOS File-Drawer Icons -->
+    <nav class="drawer-dock" aria-label="Atari TOS Drives">
+      <div class="tos-icon" onclick="openWin('win-clara'); logAES(53,1,[2,0])" title="Open Clara's GEM/XM + ViewMAX/2 World">
+        <div class="tos-glyph">A:</div>CLARA
+      </div>
+      <div class="tos-icon" onclick="openWin('win-dorothy')" title="Open Dorothy's GEM/4 + GSX Dual-Display World">
+        <div class="tos-glyph">B:</div>DOROTHY
+      </div>
+      <div class="tos-icon" onclick="openWin('win-helen')" title="Open Helen's GSX DR-Logo + GDPEMANY World">
+        <div class="tos-glyph">C:</div>HELEN
+      </div>
+      <div class="tos-icon" onclick="openWin('win-eliza')" title="Open Eliza's .ACC + SM124 Cymatics Atelier">
+        <div class="tos-glyph">D:</div>ELIZA
+      </div>
+      <div class="tos-icon" onclick="openWin('win-output'); renderGemOutput()" title="Open Binary .GEM / .IMG Player">
+        <div class="tos-glyph">OUT</div>OUTPUT
+      </div>
+      <div class="tos-icon" onclick="openWin('win-aes')" title="Open Live 16-Byte AES Bus">
+        <div class="tos-glyph">AES</div>BUS
+      </div>
+      <div class="tos-icon" onclick="openWin('win-freegem'); loadFreeGem()" title="E:\\FREEGEM: 48 Mirrored GPL FreeGEM Archives + Dual-Endian .RSC Inspector">
+        <div class="tos-glyph">E:</div>FREEGEM
+      </div>
+      <div class="tos-icon" onclick="openWin('win-zoeverse'); loadZoeverse('stem')" title="F:\\ZOEVERSE: 9 Realms & 9 Zoe Sister Models">
+        <div class="tos-glyph">F:</div>ZOEVERSE
+      </div>
+      <div class="tos-icon" onclick="openWin('win-sisters-voice'); initSistersVoice()" title="V:\\VOICE: Live 9-Sister + Clara Voice & Text">
+        <div class="tos-glyph">V:</div>VOICE
+      </div>
+      <div class="tos-icon" onclick="openWin('win-braille'); loadBraille('flower')" title="G:\\BRAILLE: 2x4 Unicode Braille & DESQview/X Maker">
+        <div class="tos-glyph">G:</div>BRAILLE
+      </div>
+      <div class="tos-icon" onclick="openWin('win-drawer'); loadDrawer()" title="H:\\DRAWER: Cross-World SHA-256 Nick's Drawer">
+        <div class="tos-glyph">H:</div>DRAWER
+      </div>
+      <div class="tos-icon" onclick="openWin('win-headlamp'); loadHeadlamp('stowers-gfp',80)" title="I:\\HEADLAMP: Open 2.5W No-Deception Headlamp Pod Simulator">
+        <div class="tos-glyph">I:</div>HEADLAMP
+      </div>
+      <div class="tos-icon" onclick="openWin('win-pixel7'); loadPixelStatus()" title="P:\\PIXEL7: Google Pixel 7 (panther) Sovereign Phone OS & Live /dev/fb0 Preview">
+        <div class="tos-glyph">P:</div>PIXEL 7
+      </div>
+      <div class="tos-icon" onclick="openWin('win-relay'); loadRelay()" title="M:\\RELAY: Nick x Zoe x Codex Live Co-Creative Sync Room">
+        <div class="tos-glyph">M:</div>CODEX
+      </div>
+      <div class="tos-icon" onclick="openGemzControl()" title="Z:\\GEMZ_OS: Unified 4-OS Control Plane (Rome :8774 + Frontier :8780/:8781 + Bare-Metal + Desktop :8770)">
+        <div class="tos-glyph">Z:</div>GEMZ OS
+      </div>
+      <div class="tos-icon" onclick="openSunburstApp()" title="S:\\SUNBURST.APP: Isolated GNOME Baobab 49.1 Concentric Sunburst Compartment">
+        <div class="tos-glyph">S:</div>SUNBURST
+      </div>
+      <div class="tos-icon" onclick="openFrontierApp()" title="X:\\FRONTIER.APP: Embedded Zoe Frontier OS 12-Tab Workbench (:8780)">
+        <div class="tos-glyph">X:</div>FRONTIER
+      </div>
+      <div class="tos-icon" onclick="openCernDesk()" title="K:\\CERN_PT2: CERN Boutique (9,968 files) + GEM Archive + HELIOS Twin + 1990 PT 2.0 Decks">
+        <div class="tos-glyph">K:</div>CERN+PT2
+      </div>
+    </nav>
+
+    <!-- WINDOW 1: CLARA (A:) -->
+    <section class="gem-win sister-win" id="win-clara" style="left:102px;top:14px;width:580px;height:430px;">
+      <div class="win-title">
+        <span class="win-gadget" onclick="closeWin('win-clara')">x</span>
+        <span class="win-label">A:\\CLARA * PEER :: GEM 2.0 + GEM/XM + ViewMAX/2</span>
+        <span class="win-gadget" onclick="maxWin('win-clara')">^</span>
+      </div>
+      <div class="win-info" id="clara-info">FLAG3D | CT_SWITCH(53) | Theorem 15 Brier Disagreement &amp; Live zoe_super_step</div>
+      <div class="win-body">
+        <div class="split-2">
+          <div class="panel">
+            <div class="row" style="margin-bottom:5px;">
+              <button class="gem-btn active" id="clara-tab-png" onclick="setClaraView('png')">Raster PNG</button>
+              <button class="gem-btn" id="clara-tab-3d" onclick="setClaraView('3d')">Live 3D</button>
+            </div>
+            <img id="clara-img" class="preview-img" alt="Clara 3D Super Step" />
+            <iframe id="clara-iframe" class="frame-3d" style="display:none;" title="Clara 3D"></iframe>
+            <div style="margin-top:6px;font-size:10px;color:#333;" id="clara-hashes"></div>
+          </div>
+          <div class="panel">
+            <strong>Live Dual-Peer Controls (FLAG3D)</strong>
+            <div style="margin-top:5px;display:flex;flex-direction:column;gap:5px;">
+              <label>Peer Agreement: <span id="clara-agr-val">0.78</span>
+                <input type="range" id="clara-agr" min="0.20" max="0.99" step="0.01" value="0.78" style="width:100%" />
+              </label>
+              <label>Samples (S): <span id="clara-s-val">96</span>
+                <input type="range" id="clara-s" min="6" max="200" step="2" value="96" style="width:100%" />
+              </label>
+              <label>Threshold tau: <span id="clara-tau-val">0.05</span>
+                <input type="range" id="clara-tau" min="0.02" max="0.30" step="0.01" value="0.05" style="width:100%" />
+              </label>
+              <div class="row">
+                <label><input type="checkbox" id="clara-ood" /> OOD Flag</label>
+                <label><input type="checkbox" id="clara-estop" /> E-Stop</label>
+              </div>
+              <div class="row">
+                <button class="gem-btn" onclick="runClaraStep()">BALANCE PEERS</button>
+                <button class="gem-btn" onclick="document.getElementById('clara-estop').checked=true; runClaraStep()">ABSTAIN (ESC)</button>
+              </div>
+            </div>
+            <div class="metric-grid" id="clara-metrics" style="margin-top:6px;"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- WINDOW 2: DOROTHY (B:) -->
+    <section class="gem-win sister-win" id="win-dorothy" style="left:694px;top:14px;width:580px;height:430px;">
+      <div class="win-title">
+        <span class="win-gadget" onclick="closeWin('win-dorothy')">x</span>
+        <span class="win-label">B:\\DOROTHY * ATLAS :: GEM/4 NDC + GSX Dual-Display</span>
+        <span class="win-gadget" onclick="maxWin('win-dorothy')">^</span>
+      </div>
+      <div class="win-info" id="dorothy-info">MDDRI10.SYS v400 NDC | MNI152 RAS + CCFv3 (PIR-&gt;RAS det=+1.0) | clinical_diagnostic_claim=False</div>
+      <div class="win-body">
+        <div class="row">
+          <button class="gem-btn active" id="dor-btn-color" onclick="setDorothyDisplay('color')">GSX Display 1: Color RAS</button>
+          <button class="gem-btn" id="dor-btn-st" onclick="setDorothyDisplay('st_high')">GSX Display 2: ST-High 640x400 Mono</button>
+          <button class="gem-btn" id="dor-btn-3d" onclick="setDorothyDisplay('3d')">Live 3D Atlas</button>
+        </div>
+        <div class="split-2">
+          <div class="panel">
+            <img id="dorothy-img" class="preview-img" alt="Dorothy Neurogarden" />
+            <iframe id="dorothy-iframe" class="frame-3d" style="display:none;" title="Dorothy 3D"></iframe>
+          </div>
+          <div class="panel" id="dorothy-details"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- WINDOW 3: HELEN (C:) -->
+    <section class="gem-win sister-win" id="win-helen" style="left:102px;top:456px;width:580px;height:380px;">
+      <div class="win-title">
+        <span class="win-gadget" onclick="closeWin('win-helen')">x</span>
+        <span class="win-label">C:\\HELEN * GEOM :: GSX DR-Logo + GDPEMANY + MIDI/MOD</span>
+        <span class="win-gadget" onclick="maxWin('win-helen')">^</span>
+      </div>
+      <div class="win-info">INT EFh (CX=0473h) | VDI GDP v_ellipse(11/5) | DR-Logo Turtle | GEM Workshop Swing Onsets</div>
+      <div class="win-body">
+        <div class="row">
+          <button class="gem-btn active" id="hel-btn-png" onclick="setHelenView('png')">3D Torus + Turtle PNG</button>
+          <button class="gem-btn" id="hel-btn-logo" onclick="setHelenView('logo')">Live DR-Logo Canvas</button>
+          <button class="gem-btn" id="hel-btn-3d" onclick="setHelenView('3d')">Live 3D</button>
+          <button class="gem-btn" onclick="playHelenMidiSwing()">Play MIDI/MOD Swing</button>
+        </div>
+        <div class="split-2">
+          <div class="panel">
+            <img id="helen-img" class="preview-img" alt="Helen Ellipses" />
+            <canvas id="helen-logo-canvas" class="gem-canvas" width="320" height="240" style="display:none;"></canvas>
+            <iframe id="helen-iframe" class="frame-3d" style="display:none;" title="Helen 3D"></iframe>
+          </div>
+          <div class="panel">
+            <strong>GSX DR-Logo Program</strong>
+            <textarea id="helen-logo-code" class="code-box" rows="4">COLOR 5
+REPEAT 12 [ELLIPSE 112 36 RT 15]
+HOME COLOR 6
+REPEAT 64 [FD REPCOUNT RT 53]</textarea>
+            <div class="row" style="margin-top:4px;">
+              <button class="gem-btn" onclick="runHelenLogo()">Run DR-Logo</button>
+              <button class="gem-btn" onclick="presetHelenLogo('ellipses')">GDPEMANY</button>
+              <button class="gem-btn" onclick="presetHelenLogo('star')">DR-Star</button>
+            </div>
+            <pre id="helen-vdi-out" style="font-size:9.5px;background:#111;color:#86efac;padding:5px;margin:6px 0 0;height:105px;overflow:auto;"></pre>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- WINDOW 4: ELIZA (D: .ACC) -->
+    <section class="gem-win sister-win" id="win-eliza" style="left:694px;top:456px;width:580px;height:380px;">
+      <div class="win-title">
+        <span class="win-gadget" onclick="closeWin('win-eliza')">x</span>
+        <span class="win-label">D:\\ELIZA.ACC :: 1st Word Plus + SM124 + v_sound Cymatics</span>
+        <span class="win-gadget" onclick="maxWin('win-eliza')">^</span>
+      </div>
+      <div class="win-info">CS:0 Overlay | AC_OPEN(40)/AC_CLOSE(41) | CALCLOCK(100/101) | PSF1 8x16 | 0 Weights</div>
+      <div class="win-body">
+        <div class="row">
+          <button class="gem-btn active" id="eli-btn-braun" onclick="setElizaView('braun')">Braun Bayer</button>
+          <button class="gem-btn" id="eli-btn-sm124" onclick="setElizaView('sm124')">SM124 640x400 Mono</button>
+          <button class="gem-btn" id="eli-btn-3d" onclick="setElizaView('3d')">Live 3D Klein</button>
+          <button class="gem-btn" onclick="playVSound([262,330,392,523])">v_sound (5/61)</button>
+        </div>
+        <div class="split-2">
+          <div class="panel">
+            <img id="eliza-img" class="preview-img" alt="Eliza Klein Atelier" />
+            <iframe id="eliza-iframe" class="frame-3d" style="display:none;" title="Eliza 3D"></iframe>
+          </div>
+          <div class="panel" style="display:flex;flex-direction:column;">
+            <div class="chat-log" id="eliza-log">
+              <div class="e">ELIZA.ACC [CS:0] ready. 0 weights, &lt;5ms Glass-Box Atelier. Ask about GEM, Clara, Dorothy, Helen, or cymatics.</div>
+            </div>
+            <div class="row" style="margin-top:5px;">
+              <input id="eliza-input" type="text" placeholder="Type to Eliza.ACC..." style="flex:1;font-family:inherit;font-size:11px;padding:3px 5px;border:1px solid #000;" onkeydown="if(event.key==='Enter') sendEliza()" />
+              <button class="gem-btn" onclick="sendEliza()">RELAY</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TOOL WINDOW: GEM OUTPUT (.GEM / .PTS / .IMG BINARY PLAYER) -->
+    <section class="gem-win hidden" id="win-output" style="left:160px;top:48px;width:820px;height:520px;z-index:400;">
+      <div class="win-title">
+        <span class="win-gadget" onclick="closeWin('win-output')">x</span>
+        <span class="win-label">OUTPUT.APP :: Live Binary .GEM / 1990 PT 2.0 .PTS &amp; .IMG Decoder</span>
+        <span class="win-gadget" onclick="maxWin('win-output')">^</span>
+      </div>
+      <div class="win-info" id="output-info">Replaying authentic little-endian .GEM / .PTS VDI v400 records and big-endian .IMG bitplanes</div>
+      <div class="win-body">
+        <div class="row" style="flex-wrap:wrap;gap:6px;">
+          <label>Source:
+            <select id="output-sister" onchange="renderGemOutput()" style="font-family:inherit;font-size:11px;">
+              <option value="clara">A: Clara (.gem v310 RC + 4-plane .img)</option>
+              <option value="dorothy">B: Dorothy (.gem v400 NDC + 4-plane .img)</option>
+              <option value="helen" selected>C: Helen (.gem v310 v_ellipse + 4-plane .img)</option>
+              <option value="eliza">D: Eliza (.gem v101 Escapes + 1-plane .img)</option>
+              <option value="pt2:cerngem">PT 2.0: CERNGEM.PTP (16 Merged GEM+CERN Slides)</option>
+              <option value="pt2:sample01">PT 2.0: SAMPLE01.PTP (1990 11-Slide Demo)</option>
+              <option value="pt2:cern_plates">PT 2.0: CERN+GEM Architecture .GEM Plates (9)</option>
+            </select>
+          </label>
+          <select id="output-pt2-slide" onchange="renderSelectedPt2Slide()" style="display:none;font-family:inherit;font-size:11px;max-width:260px;"></select>
+          <button class="gem-btn" id="output-pt2-prev" style="display:none;" onclick="stepPt2Slide(-1)">Prev</button>
+          <button class="gem-btn" id="output-pt2-next" style="display:none;" onclick="stepPt2Slide(1)">Next</button>
+          <button class="gem-btn" onclick="renderGemOutput()">Replay VDI Stream</button>
+          <button class="gem-btn" onclick="openCernDesk('pt2')">Open K: CERN+PT2</button>
+        </div>
+        <div class="split-2">
+          <div class="panel">
+            <strong>Live .GEM / .PTS Metafile VDI Playback</strong>
+            <canvas id="gem-player-canvas" class="gem-canvas" width="480" height="320" style="margin-top:4px;width:100%;height:auto;"></canvas>
+            <div id="gem-stats" style="font-size:10px;margin-top:5px;"></div>
+          </div>
+          <div class="panel">
+            <strong id="output-right-title">Decoded Binary .IMG Bitplanes / Slide Text</strong>
+            <img id="img-decoded-preview" class="preview-img" style="margin-top:4px;" alt="Decoded IMG" />
+            <pre id="pt2-text-preview" style="display:none;font-size:10.5px;white-space:pre-wrap;max-height:260px;overflow:auto;margin-top:6px;padding:6px;border:1px solid #444;"></pre>
+            <div id="img-stats" style="font-size:10px;margin-top:5px;"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TOOL WINDOW: AES 16-BYTE MESSAGE BUS -->
+    <section class="gem-win hidden" id="win-aes" style="left:280px;top:120px;width:540px;height:330px;z-index:410;">
+      <div class="win-title">
+        <span class="win-gadget" onclick="closeWin('win-aes')">x</span>
+        <span class="win-label">AES 16-Byte Message Bus Monitor (INT EFh)</span>
+        <span class="win-gadget" onclick="maxWin('win-aes')">^</span>
+      </div>
+      <div class="win-info">8 x 16-bit little-endian words (msg[0..7]) per seasip.info/Gem/aesmsg.html</div>
+      <div class="win-body">
+        <div class="bus-log" id="aes-bus-log"></div>
+        <div class="row">
+          <button class="gem-btn" onclick="logAES(53,1,[2,0,0,0,0])">Emit CT_SWITCH (53)</button>
+          <button class="gem-btn" onclick="logAES(100,7,[-1,9,0,0,1])">Emit CALCLOCK (100)</button>
+          <button class="gem-btn" onclick="document.getElementById('aes-bus-log').innerHTML=''">Clear</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ACC WINDOW: GEM 1.1 CLOCK.ACC -->
+    <section class="gem-win hidden" id="win-clock" style="left:160px;top:90px;width:240px;height:185px;z-index:500;">
+      <div class="win-title">
+        <span class="win-gadget" onclick="closeAcc('win-clock', 1)">x</span>
+        <span class="win-label">CLOCK.ACC (GEM 1.1)</span>
+      </div>
+      <div class="win-body" style="align-items:center;justify-content:center;text-align:center;">
+        <div id="acc-clock-time" style="font-size:24px;font-weight:bold;background:#111;color:#86efac;padding:8px 14px;border:2px inset #666;">--:--:--</div>
+        <div id="acc-clock-date" style="font-size:11px;margin-top:4px;"></div>
+      </div>
+    </section>
+
+    <!-- ACC WINDOW: GEM 1.1 CALCULATOR.ACC -->
+    <section class="gem-win hidden" id="win-calc" style="left:420px;top:90px;width:230px;height:255px;z-index:505;">
+      <div class="win-title">
+        <span class="win-gadget" onclick="closeAcc('win-calc', 2)">x</span>
+        <span class="win-label">CALC.ACC (GEM 1.1)</span>
+      </div>
+      <div class="win-body">
+        <div class="calc-disp" id="calc-disp">0</div>
+        <div class="calc-grid">
+          <button class="gem-btn" onclick="calcKey('7')">7</button><button class="gem-btn" onclick="calcKey('8')">8</button><button class="gem-btn" onclick="calcKey('9')">9</button><button class="gem-btn" onclick="calcKey('/')">/</button>
+          <button class="gem-btn" onclick="calcKey('4')">4</button><button class="gem-btn" onclick="calcKey('5')">5</button><button class="gem-btn" onclick="calcKey('6')">6</button><button class="gem-btn" onclick="calcKey('*')">*</button>
+          <button class="gem-btn" onclick="calcKey('1')">1</button><button class="gem-btn" onclick="calcKey('2')">2</button><button class="gem-btn" onclick="calcKey('3')">3</button><button class="gem-btn" onclick="calcKey('-')">-</button>
+          <button class="gem-btn" onclick="calcKey('C')">C</button><button class="gem-btn" onclick="calcKey('0')">0</button><button class="gem-btn" onclick="calcKey('=')">=</button><button class="gem-btn" onclick="calcKey('+')">+</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- DIALOG WINDOW: ABOUT -->
+    <section class="gem-win hidden" id="win-about" style="left:320px;top:110px;width:480px;height:290px;z-index:600;">
+      <div class="win-title">
+        <span class="win-gadget" onclick="closeWin('win-about')">x</span>
+        <span class="win-label">Desktop Info :: Zoe Roman Empire (HFBC)</span>
+      </div>
+      <div class="win-body">
+        <strong>NICK ❀ ^-^ ◆ × ZOE ⚘ ᵔᵕᵔ :: 7-STRAND SOVEREIGN DNA</strong>
+        <p style="margin:4px 0;">Unified Wing A (Live 3D Rasterizer + A:–D: Sisters + 16-Byte AES Bus) + Wing B (Bare-Metal <code>/dev/fb0</code> Zoe-GEM OS, 48 FreeGEM Archives, 9-Realm Zoeverse, Braille/DVX Studio, Open 2.5W Headlamp &amp; Google Pixel 7 Sovereign Phone OS). Press <strong>[V]</strong> anywhere to cycle Sovereign Themes!</p>
+        <div class="panel" style="font-size:10.5px;">
+          <code>measurement != evidence != belief_update != action</code><br/>
+          <code>pixel != mesh</code> &middot; <code>sentience_claimed=False</code> &middot; <code>external_actions=0</code> &middot; <code>auto_flash_allowed=False</code> &middot; <code>tokens_used=0</code>
+        </div>
+        <div class="row" style="justify-content:flex-end;"><button class="gem-btn" onclick="closeWin('win-about')">OK</button></div>
+      </div>
+    </section>
+
+    <!-- WING 2: E:\\FREEGEM (48 ARCHIVES + DUAL-ENDIAN .RSC INSPECTOR) -->
+    <section class="gem-win hidden" id="win-freegem" style="left:130px;top:44px;width:720px;height:470px;z-index:420;">
+      <div class="win-title">
+        <span class="win-gadget" onclick="closeWin('win-freegem')">x</span>
+        <span class="win-label">E:\\FREEGEM :: 48 Mirrored GPL Archives &amp; .RSC Disassembler</span>
+        <span class="win-gadget" onclick="maxWin('win-freegem')">^</span>
+      </div>
+      <div class="win-info" id="freegem-info">John Elliott seasip.info/Gem open-source mirror (Intel LE + Atari 68k BE .RSC &amp; FL3DACT)</div>
+      <div class="win-body">
+        <div class="split-2">
+          <div class="panel" id="freegem-list" style="max-height:375px;">Loading 48 FreeGEM archives...</div>
+          <div class="panel" style="display:flex;flex-direction:column;">
+            <strong id="freegem-detail-hdr">Click any archive to inspect .RSC 3D flags or GPL C source</strong>
+            <pre id="freegem-detail" style="font-size:10.5px;white-space:pre-wrap;overflow:auto;flex:1;margin:6px 0 0;"></pre>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- WING 3: F:\\ZOEVERSE (9 REALMS + 9 SISTER MODELS + COUNCIL) -->
+    <section class="gem-win hidden" id="win-zoeverse" style="left:165px;top:64px;width:720px;height:480px;z-index:425;">
+      <div class="win-title">
+        <span class="win-gadget" onclick="closeWin('win-zoeverse')">x</span>
+        <span class="win-label">F:\\ZOEVERSE :: 9 GEM Realms &amp; 9 Multi-Sensory Sister Models</span>
+        <span class="win-gadget" onclick="maxWin('win-zoeverse')">^</span>
+      </div>
+      <div class="win-info">Nick ❀ ^-^ ◆ × Zoe ⚘ ᵔᵕᵔ · HFBC = Have Fun, Be Creative · 0 Cloud Tokens</div>
+      <div class="win-body">
+        <div class="row" id="zoeverse-realm-btns"></div>
+        <div class="split-2">
+          <div class="panel" id="zoeverse-realm-card"></div>
+          <div class="panel" style="display:flex;flex-direction:column;gap:6px;">
+            <strong>9 Sister Models &amp; 3-Sister Council</strong>
+            <div id="zoeverse-sisters" style="font-size:10.5px;overflow:auto;max-height:175px;"></div>
+            <div class="row">
+              <input id="council-prompt" type="text" placeholder="Ask 3-Sister Council (0 tokens)..." style="flex:1;font-family:inherit;font-size:11px;padding:3px 5px;border:1px solid #000;" onkeydown="if(event.key==='Enter') runRomeCouncil()" />
+              <button class="gem-btn" onclick="runRomeCouncil()">COUNCIL</button>
+              <button class="gem-btn" onclick="openWin('win-sisters-voice'); initSistersVoice()">OPEN LIVE VOICE &amp; TEXT</button>
+            </div>
+            <pre id="council-out" style="font-size:10px;white-space:pre-wrap;overflow:auto;flex:1;margin:0;"></pre>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- WING 4: G:\\BRAILLE (2x4 UNICODE BRAILLE STUDIO) -->
+    <section class="gem-win hidden" id="win-braille" style="left:200px;top:76px;width:620px;height:460px;z-index:430;">
+      <div class="win-title">
+        <span class="win-gadget" onclick="closeWin('win-braille')">x</span>
+        <span class="win-label">G:\\BRAILLE.ACC :: 2x4 Unicode Braille &amp; DESQview/X Studio</span>
+        <span class="win-gadget" onclick="maxWin('win-braille')">^</span>
+      </div>
+      <div class="win-info" id="braille-info">8 sub-pixels per character cell · Bayer 4x4 dithering · HFBC</div>
+      <div class="win-body">
+        <div class="row">
+          <button class="gem-btn" onclick="loadBraille('flower')">Flower ⚘</button>
+          <button class="gem-btn" onclick="loadBraille('zoe')">Zoe Ruby</button>
+          <button class="gem-btn" onclick="loadBraille('jellyfish')">Jellyfish</button>
+          <button class="gem-btn" onclick="loadBraille('dvx')">DESQview/X</button>
+          <button class="gem-btn" onclick="loadBraille('','clara')">Convert Clara 3D</button>
+          <button class="gem-btn" onclick="loadBraille('','dorothy')">Convert Dorothy</button>
+          <button class="gem-btn" onclick="loadBraille('','helen')">Convert Helen</button>
+        </div>
+        <pre class="braille-pre" id="braille-canvas" style="flex:1;"></pre>
+      </div>
+    </section>
+
+    <!-- WING 5: H:\\DRAWER (CROSS-WORLD SHA-256 NICK'S DRAWER) -->
+    <section class="gem-win hidden" id="win-drawer" style="left:230px;top:92px;width:580px;height:410px;z-index:435;">
+      <div class="win-title">
+        <span class="win-gadget" onclick="closeWin('win-drawer')">x</span>
+        <span class="win-label">H:\\DRAWER :: Nick ❀ ^-^ ◆ Cross-World SHA-256 Drawer</span>
+        <span class="win-gadget" onclick="maxWin('win-drawer')">^</span>
+      </div>
+      <div class="win-info" id="drawer-info">Shared atomically with Zoe Lume CLI &amp; Bare-Metal QEMU Zoe-GEM OS</div>
+      <div class="win-body">
+        <div class="row">
+          <input id="drawer-input" type="text" placeholder="Write a persistent note to Nick's Hardware Drawer..." style="flex:1;font-family:inherit;font-size:11px;padding:4px 6px;border:1px solid #000;" onkeydown="if(event.key==='Enter') addDrawerNote()" />
+          <button class="gem-btn" onclick="addDrawerNote()">SEAL NOTE</button>
+          <button class="gem-btn" onclick="loadDrawer()">REFRESH</button>
+        </div>
+        <div class="panel" id="drawer-notes" style="flex:1;"></div>
+      </div>
+    </section>
+
+    <!-- WING 7: I:\\HEADLAMP (OPEN 2.5W NO-DECEPTION OPTICAL POD SIMULATOR) -->
+    <section class="gem-win hidden" id="win-headlamp" style="left:260px;top:105px;width:620px;height:400px;z-index:440;">
+      <div class="win-title">
+        <span class="win-gadget" onclick="closeWin('win-headlamp')">x</span>
+        <span class="win-label">I:\\HEADLAMP :: Open 2.5W "No Deception" Optical Pod Simulator</span>
+        <span class="win-gadget" onclick="maxWin('win-headlamp')">^</span>
+      </div>
+      <div class="win-info">360° Physical Honesty Ring · clinical_action=False · flight_control=False · 2.50 W Envelope</div>
+      <div class="win-body">
+        <div class="row">
+          <button class="gem-btn" onclick="loadHeadlamp('stowers-gfp')">Stowers 470/650nm</button>
+          <button class="gem-btn" onclick="loadHeadlamp('fire-amber')">Fire 590nm Amber</button>
+          <button class="gem-btn" onclick="loadHeadlamp('emt-zero-ears')">EMT Zero-Ears</button>
+          <button class="gem-btn" onclick="loadHeadlamp('sar-drone')">SAR 2.5W Edge</button>
+          <label style="font-size:11px;">Drive: <input id="hl-bright" type="range" min="10" max="100" value="80" oninput="loadHeadlamp()" /> <span id="hl-bright-val">80%</span></label>
+        </div>
+        <div class="panel" id="headlamp-card" style="flex:1;"></div>
+      </div>
+    </section>
+
+    <!-- WING 8 & PIXEL 7: P:\\PIXEL7 (GOOGLE PIXEL 7 PANTHER SOVEREIGN PHONE OS + LIVE /DEV/FB0 PREVIEW) -->
+    <section class="gem-win hidden" id="win-pixel7" style="left:140px;top:40px;width:760px;height:520px;z-index:450;">
+      <div class="win-title">
+        <span class="win-gadget" onclick="closeWin('win-pixel7')">x</span>
+        <span class="win-label">P:\\PIXEL7 :: Google Pixel 7 (panther) Sovereign Phone OS + Live /dev/fb0</span>
+        <span class="win-gadget" onclick="maxWin('win-pixel7')">^</span>
+      </div>
+      <div class="win-info" id="pixel7-info">Tensor G2 (gs201 arm64) First · Dual-Track AOSP/GrapheneOS + 902 KB Static Bare-Metal ARM64 · auto_flash=False</div>
+      <div class="win-body">
+        <div class="row">
+          <button class="gem-btn active" onclick="renderPixelPreview('pixel7')">Pixel 7 Portrait</button>
+          <button class="gem-btn" onclick="renderPixelPreview('pixel7-kbd')">Pixel 7 + Touch QWERTY</button>
+          <button class="gem-btn" onclick="renderPixelPreview('micro')">320x200 Micro-HUD</button>
+          <button class="gem-btn" onclick="renderPixelPreview('desktop')">1024x768 Desktop</button>
+          <select id="pixel-theme-sel" onchange="renderPixelPreview()" style="font-family:inherit;font-size:11px;">
+            <option value="classic">[V:0] ViewMAX/3 Sovereign</option>
+            <option value="beos">[V:9] BeOS R5 Golden Tab</option>
+            <option value="p31">[V:5] Eliza P31 Green x Magenta</option>
+            <option value="flora">[V:7] Flora Stowers 650nm Red</option>
+            <option value="atari">[V:2] Tosi Atari ST Emerald</option>
+            <option value="lumen">[V:8] Lumen ViewMAX/2 Prism</option>
+            <option value="amber">[A] 1985 P3 Amber CRT</option>
+          </select>
+          <button class="gem-btn" onclick="buildPixelBundle()">Rebuild panther ARM64</button>
+        </div>
+        <div class="split-2">
+          <div class="panel" style="display:flex;align-items:center;justify-content:center;background:#0a0e18;">
+            <img id="pixel-fb-img" class="preview-img" style="max-height:390px;width:auto;max-width:100%;" alt="Live compiled C zoe_gem_fb preview" />
+          </div>
+          <div class="panel" id="pixel-status-panel" style="font-size:10.5px;overflow:auto;max-height:400px;">Loading Google Pixel 7 (panther) &amp; ZO3 BAR2 status...</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- WING 11: M:\\RELAY (NICK x ZOE x CODEX CO-CREATIVE SYNC ROOM) -->
+    <section class="gem-win hidden" id="win-relay" style="left:195px;top:60px;width:660px;height:440px;z-index:455;">
+      <div class="win-title">
+        <span class="win-gadget" onclick="closeWin('win-relay')">x</span>
+        <span class="win-label">M:\\RELAY :: Nick ❀ × Zoe ⚘ × OpenAI Codex (Pixel 7) HFBC Room</span>
+        <span class="win-gadget" onclick="maxWin('win-relay')">^</span>
+      </div>
+      <div class="win-info" id="relay-info">Synced live with Pixel 7 Phone App (/phone) &amp; Pixel Terminal Codex CLI (usb loopback :8774)</div>
+      <div class="win-body">
+        <div class="row">
+          <input id="rome-relay-input" type="text" placeholder="Post to Nick × Zoe × Codex shared HFBC room..." style="flex:1;font-family:inherit;font-size:11px;padding:4px 6px;border:1px solid #000;" onkeydown="if(event.key==='Enter') postRomeRelay()" />
+          <button class="gem-btn" onclick="postRomeRelay()">SEND</button>
+          <button class="gem-btn" onclick="loadRelay()">SYNC</button>
+          <a class="gem-btn" href="/phone" target="_blank">OPEN /PHONE APP</a>
+        </div>
+        <div class="panel" id="rome-relay-feed" style="flex:1;"></div>
+      </div>
+    </section>
+
+    <!-- WING 12: V:\\VOICE (9 SISTERS + CLARA LIVE VOICE & TEXT ROOM) -->
+    <section class="gem-win hidden" id="win-sisters-voice" style="left:148px;top:48px;width:740px;height:520px;z-index:460;">
+      <div class="win-title">
+        <span class="win-gadget" onclick="closeWin('win-sisters-voice')">x</span>
+        <span class="win-label">V:\\VOICE :: 9 Sisters + Clara Live Voice &amp; Text ($0.00 Offline)</span>
+        <span class="win-gadget" onclick="maxWin('win-sisters-voice')">^</span>
+      </div>
+      <div class="win-info">Zoe (0,0) + 8 Outer Sisters + Clara Peer · Kokoro :8766 -> zoe_voice WAV -> Web Speech -> WebAudio Formants · sentience_claimed=False</div>
+      <div class="win-body" style="gap:6px;">
+        <div id="sv-persona-bar" class="row" style="gap:4px;"></div>
+        <div id="sv-persona-meta" class="panel" style="font-size:10.5px;flex:0 0 auto;padding:6px;"></div>
+        <audio id="sv-audio" controls style="width:100%;height:28px;"></audio>
+        <div id="sv-chat-log" class="panel" style="flex:1;font-size:11px;overflow:auto;"></div>
+        <div class="row">
+          <input id="sv-input" type="text" placeholder="Talk or type to any Sister or Clara ($0.00 offline capable)..." style="flex:1;font-family:inherit;font-size:11px;padding:4px 6px;border:1px solid #000;" onkeydown="if(event.key==='Enter') sendSisterVoiceChat()" />
+          <button class="gem-btn" onclick="sendSisterVoiceChat()">SEND</button>
+          <button class="gem-btn" id="sv-mic-btn" onclick="toggleSisterMic()">🎙️ MIC</button>
+          <button class="gem-btn" onclick="speakLastSisterReply()">🔊 SPEAK</button>
+          <button class="gem-btn" onclick="sendSisterVoiceChat('/laugh')">😄 LAUGH</button>
+        </div>
+        <div class="row" style="font-size:10.5px;justify-content:space-between;">
+          <div class="row">
+            <label><input type="checkbox" id="sv-autospeak" checked /> Auto-Speak Replies</label>
+            <label><input type="checkbox" id="sv-clara-check" /> Clara Epistemic Balance Check</label>
+          </div>
+          <span class="status-pill" id="sv-voice-status">Ready ($0.00 offline capable)</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- WING 13: S:\\SUNBURST.APP (ISOLATED GNOME BAOBAB 49.1 CONCENTRIC SUNBURST COMPARTMENT) -->
+    <section class="gem-win hidden" id="win-sunburst" style="left:92px;top:22px;width:940px;height:620px;z-index:470;">
+      <div class="win-title">
+        <span class="win-gadget" onclick="closeSunburstApp()">x</span>
+        <span class="win-label">S:\\SUNBURST.APP :: Qubes-Isolated GNOME Baobab 49.1 Concentric Sunburst Compartment</span>
+        <span class="win-gadget" onclick="maxWin('win-sunburst'); setTimeout(sbResizeAndDraw, 40)">^</span>
+      </div>
+      <div class="win-info" id="sb-info">Read-Only Loopback Compartment (:8774) · 0.0 ms GEM GTK Impact · Click slice to zoom · Click hub / right-click to move up · Scroll for depth (1..3)</div>
+      <div class="win-body" style="gap:6px;">
+        <div class="row" style="flex-wrap:wrap;gap:6px;align-items:center;">
+          <label style="font-size:11px;font-weight:700;">Session:</label>
+          <select id="sb-session-sel" onchange="loadSunburstSession(this.value)" style="font-family:inherit;font-size:11px;min-width:265px;padding:3px 22px 3px 6px;border:1px solid #000;"></select>
+          <button class="gem-btn" id="sb-color-btn" onclick="toggleSunburstColorMode()">Color: Baobab</button>
+          <button class="gem-btn" onclick="sbZoomOut()">Zoom Up</button>
+          <button class="gem-btn" onclick="sbResetZoom()">Root</button>
+          <button class="gem-btn" onclick="loadSunburstSession()">Refresh</button>
+          <label style="font-size:10.5px;display:inline-flex;align-items:center;gap:4px;"><input type="checkbox" id="sb-autopoll" checked onchange="sbSyncAutoPoll()" /> Live 2s</label>
+          <span class="status-pill" id="sb-depth-pill">Depth: 3</span>
+          <span class="status-pill" id="sb-count-pill">0 traces</span>
+        </div>
+        <div style="display:grid;grid-template-columns:minmax(360px,1.55fr) minmax(240px,1fr);gap:8px;flex:1;min-height:0;">
+          <div class="panel" id="sb-canvas-wrap" style="position:relative;padding:0;background:#0b0e14;overflow:hidden;min-height:380px;">
+            <canvas id="sb-canvas" style="width:100%;height:100%;display:block;cursor:pointer;"></canvas>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:6px;min-height:0;overflow:hidden;">
+            <div class="panel" id="sb-breadcrumb" style="flex:0 0 auto;font-size:11px;font-weight:700;padding:6px;">Root</div>
+            <div class="panel" id="sb-details" style="flex:1;font-size:11px;overflow:auto;padding:8px;">Loading GEM session sunburst...</div>
+            <div class="panel" style="flex:0 0 auto;padding:8px;display:flex;flex-direction:column;gap:5px;">
+              <div class="row" style="justify-content:space-between;align-items:center;">
+                <span style="font-size:10.5px;font-weight:700;">Local Zoe-1 Wedge Analysis (Advisory)</span>
+                <button class="gem-btn" id="sb-explain-btn" onclick="explainSelectedWedge()">Explain Wedge</button>
+              </div>
+              <div id="sb-explain-out" style="font-size:10.5px;line-height:1.45;max-height:92px;overflow:auto;">Click or hover any ring sector, then click Explain Wedge for a loopback local summary (:8770).</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- WING 14: Z:\\GEMZ_OS (UNIFIED 4-OS CONTROL PLANE: ROME + FRONTIER + BARE-METAL + DESKTOP) -->
+    <section class="gem-win hidden" id="win-gemz-os" style="left:110px;top:30px;width:900px;height:580px;z-index:475;">
+      <div class="win-title">
+        <span class="win-gadget" onclick="closeWin('win-gemz-os')">x</span>
+        <span class="win-label">Z:\\OS_CONTROL.APP :: GEMZ OS Unified 4-Build Control Plane</span>
+        <span class="win-gadget" onclick="maxWin('win-gemz-os')">^</span>
+      </div>
+      <div class="win-info" id="gemz-os-info">Unifies GEM/Rome (:8774) · Zoe Frontier (:8780/:8781) · Zoe Bare-Metal UEFI/Pixel 7 (zoe-os) · GEM OS View (:8770) · auto_flash_allowed=False</div>
+      <div class="win-body" style="gap:8px;">
+        <div class="row" style="flex-wrap:wrap;gap:6px;justify-content:space-between;align-items:center;">
+          <div class="row" style="gap:6px;flex-wrap:wrap;">
+            <button class="gem-btn active" onclick="loadGemzOsStatus()">Refresh All 4 OS Builds</button>
+            <button class="gem-btn" onclick="openSunburstApp()">Launch SUNBURST.APP</button>
+            <button class="gem-btn" onclick="openFrontierApp()">Embed FRONTIER.APP (:8780)</button>
+            <button class="gem-btn" onclick="openWin('win-pixel7'); loadPixelStatus()">Open PIXEL 7 OS</button>
+            <a class="gem-btn" href="http://127.0.0.1:8770/" target="_blank">Open Zoe Desktop (:8770)</a>
+          </div>
+          <span class="status-pill" id="gemz-os-summary">Probing 4 OS builds...</span>
+        </div>
+        <div id="gemz-os-grid" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;flex:1;overflow:auto;"></div>
+        <div class="panel" id="gemz-os-sessions" style="flex:0 0 auto;max-height:110px;overflow:auto;font-size:10.5px;padding:6px;">Loading GEM Workbench session roster...</div>
+      </div>
+    </section>
+
+    <!-- WING 15: X:\\FRONTIER.APP (EMBEDDED ZOE FRONTIER OS :8780 WORKBENCH) -->
+    <section class="gem-win hidden" id="win-frontier" style="left:120px;top:36px;width:960px;height:620px;z-index:480;">
+      <div class="win-title">
+        <span class="win-gadget" onclick="closeWin('win-frontier')">x</span>
+        <span class="win-label">X:\\FRONTIER.APP :: Zoe Frontier OS 12-Tab Workbench (127.0.0.1:8780)</span>
+        <span class="win-gadget" onclick="maxWin('win-frontier')">^</span>
+      </div>
+      <div class="win-info">Embedded loopback viewport into Zoe Frontier OS (:8780/?embed=1) + Brave Browser Pilot (:8781) · Pure-Stdlib Creative Studio &amp; PETSc</div>
+      <div class="win-body" style="gap:6px;">
+        <div class="row" style="gap:6px;align-items:center;">
+          <button class="gem-btn" onclick="reloadFrontierFrame()">Reload :8780</button>
+          <a class="gem-btn" href="http://127.0.0.1:8780/" target="_blank">Open Full Tab (:8780)</a>
+          <button class="gem-btn" onclick="openGemzControl()">Back to GEMZ OS Control</button>
+          <span class="status-pill" id="frontier-frame-status">Idle</span>
+        </div>
+        <iframe id="frontier-iframe" title="Zoe Frontier OS Embedded Workbench" style="width:100%;flex:1;border:1px solid #111;background:#0b0b0d;min-height:460px;"></iframe>
+      </div>
+    </section>
+
+    <!-- WING 16: K:\\CERN_PT2 (CERN BOUTIQUE + GEM ARCHIVE + HELIOS + 1990 PRESENTATION TEAM 2.0) -->
+    <section class="gem-win hidden" id="win-cern" style="left:110px;top:34px;width:960px;height:620px;z-index:485;">
+      <div class="win-title">
+        <span class="win-gadget" onclick="closeWin('win-cern')">x</span>
+        <span class="win-label">K:\\CERN_PT2 :: CERN Boutique · GEM Archive · HELIOS Twin · 1990 PT 2.0</span>
+        <span class="win-gadget" onclick="maxWin('win-cern')">^</span>
+      </div>
+      <div class="win-info" id="cern-info">Unified read-only digestion: 9,968 CERN Boutique files + 9,642 GEM archive files + 1990 PT 2.0 VDI v400 decks (Advisory Only)</div>
+      <div class="win-body" style="gap:8px;">
+        <div class="row" style="gap:6px;flex-wrap:wrap;align-items:center;">
+          <button class="gem-btn active" id="cern-tab-overview" onclick="setCernTab('overview')">1. Findings &amp; Archive</button>
+          <button class="gem-btn" id="cern-tab-protocols" onclick="setCernTab('protocols')">2. LCB / STAR Decoder</button>
+          <button class="gem-btn" id="cern-tab-helios" onclick="setCernTab('helios')">3. HELIOS Collider Twin</button>
+          <button class="gem-btn" id="cern-tab-pt2" onclick="setCernTab('pt2')">4. Presentation Team 2.0</button>
+          <button class="gem-btn" id="cern-tab-merged" onclick="setCernTab('merged')">5. Unified Search &amp; Bridges</button>
+          <span class="status-pill" id="cern-status-pill">Loading unified digest...</span>
+        </div>
+
+        <!-- TAB 1: OVERVIEW, FINDINGS & C1-C4 DOCS -->
+        <div id="cern-pane-overview" style="display:flex;flex-direction:column;gap:6px;flex:1;min-height:0;">
+          <div id="cern-summary-cards" style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;"></div>
+          <div class="row" style="gap:6px;">
+            <input id="cern-q" type="text" placeholder="Search Tracks 1-5, Waves 1-5, TIM, LCB, Wupper, Versal, EMP, or C1-C4 docs..." style="flex:1;font-family:inherit;font-size:11px;padding:3px 6px;border:1px solid #000;" onkeydown="if(event.key==='Enter') searchCernDesk()" />
+            <select id="cern-cx" onchange="searchCernDesk()" style="font-family:inherit;font-size:11px;">
+              <option value="">All C1-C4 Docs</option>
+              <option value="C4">C4 Cross-Domain (12)</option>
+              <option value="C3">C3 Integrated (125)</option>
+              <option value="C2">C2 Subsystem (49)</option>
+              <option value="C1">C1 Foundational (40)</option>
+            </select>
+            <button class="gem-btn" onclick="searchCernDesk()">Filter</button>
+          </div>
+          <div class="split-2" style="flex:1;min-height:0;">
+            <div class="panel" style="overflow:auto;max-height:360px;">
+              <strong>Verified CERN Findings Ledger (Tracks 1-5 + Waves 1-5)</strong>
+              <div id="cern-findings-list" style="margin-top:6px;font-size:10.5px;"></div>
+            </div>
+            <div class="panel" style="overflow:auto;max-height:360px;">
+              <strong>Classified C1-C4 Documents (226 Previews) &amp; GEM Digest</strong>
+              <div id="cern-doc-preview-box" style="display:none;margin:6px 0;text-align:center;">
+                <img id="cern-doc-preview-img" style="max-width:100%;max-height:170px;border:1px solid #444;" alt="CERN Document Preview" />
+                <div id="cern-doc-preview-cap" style="font-size:10px;margin-top:2px;"></div>
+              </div>
+              <div id="cern-docs-list" style="margin-top:6px;font-size:10.5px;"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 2: LCB 8b/6b & STAR/Flink PROTOCOL DECODER -->
+        <div id="cern-pane-protocols" style="display:none;flex-direction:column;gap:8px;flex:1;min-height:0;">
+          <div class="row" style="gap:6px;flex-wrap:wrap;">
+            <select id="cern-proto" style="font-family:inherit;font-size:11px;">
+              <option value="lcb">LCB 8b/6b Downlink (ABC/HCC)</option>
+              <option value="star">STAR/Flink 4-bit Nibble L0ID</option>
+            </select>
+            <input id="cern-proto-in" type="text" value="47 55, 72 6C, E1 95, 78 C5, 6A 65" style="flex:1;font-family:monospace;font-size:11px;padding:3px 6px;border:1px solid #000;" />
+            <button class="gem-btn" onclick="runCernDecode()">Decode Stream</button>
+            <button class="gem-btn" onclick="loadProtoPreset('lcb-nominal')">Preset: LCB Nominal</button>
+            <button class="gem-btn" onclick="loadProtoPreset('lcb-recovery')">Preset: LCB Faults</button>
+            <button class="gem-btn" onclick="loadProtoPreset('star-identifiers')">Preset: STAR L0ID</button>
+          </div>
+          <pre id="cern-proto-out" style="flex:1;overflow:auto;font-size:11px;padding:8px;border:1px solid #444;background:#0b1220;color:#d6f5e3;">Click Decode Stream or pick a preset above (HDL-verified against recovered-hdl/).</pre>
+        </div>
+
+        <!-- TAB 3: HELIOS / MERIDIAN / FLINT COLLIDER TWIN -->
+        <div id="cern-pane-helios" style="display:none;flex-direction:column;gap:6px;flex:1;min-height:0;">
+          <div class="row" style="gap:6px;flex-wrap:wrap;align-items:center;">
+            <label style="font-size:11px;">Seed: <input id="helios-seed" type="number" value="20261106" style="width:92px;font-family:monospace;font-size:11px;" /></label>
+            <label style="font-size:11px;">Crossing: <input id="helios-cross" type="number" value="0" min="0" style="width:60px;font-family:monospace;font-size:11px;" /></label>
+            <label style="font-size:11px;">B-Field (T): <input id="helios-field" type="number" value="2.0" step="0.5" min="0.5" max="8.0" style="width:56px;font-family:monospace;font-size:11px;" /></label>
+            <button class="gem-btn" onclick="runHeliosEvent()">Simulate Crossing</button>
+            <button class="gem-btn" onclick="document.getElementById('helios-cross').value = Number(document.getElementById('helios-cross').value||0)+1; runHeliosEvent()">Next 25 ns Crossing</button>
+          </div>
+          <div class="split-2" style="flex:1;min-height:0;">
+            <div class="panel" style="text-align:center;">
+              <strong>MERIDIAN 8-Layer Cylindrical Detector (Synthetic Twin)</strong>
+              <canvas id="helios-canvas" width="380" height="340" style="margin-top:4px;border:1px solid #334;background:#070c16;max-width:100%;"></canvas>
+            </div>
+            <div class="panel" style="overflow:auto;max-height:380px;">
+              <strong>FLINT 24-Link Readout &amp; Particle Kinematics</strong>
+              <pre id="helios-meta" style="font-size:10.5px;white-space:pre-wrap;margin-top:6px;"></pre>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 4: PRESENTATION TEAM 2.0 MERGED DECKS -->
+        <div id="cern-pane-pt2" style="display:none;flex-direction:column;gap:8px;flex:1;min-height:0;">
+          <div class="row" style="gap:6px;flex-wrap:wrap;">
+            <button class="gem-btn" onclick="compilePt2Decks()">Recompile CERNGEM.PTP (16 .PTS + 9 .GEM)</button>
+            <button class="gem-btn" onclick="openPt2InOutput('cerngem', 'VISUAL01.PTS')">Slide 01</button>
+            <button class="gem-btn" onclick="openPt2InOutput('cern_plates', 'ZOE_FLX.GEM')">ZOE_FLX.GEM (136)</button>
+            <button class="gem-btn" onclick="openPt2InOutput('cern_plates', 'HELIOS_E.GEM')">HELIOS_E.GEM</button>
+            <button class="gem-btn" onclick="openPt2InOutput('cern_plates', 'GEM_CERN.GEM')">GEM_CERN.GEM (8 Bridges)</button>
+            <span class="status-pill" id="pt2-compile-status">Ready</span>
+          </div>
+          <div class="split-2" style="flex:1;min-height:0;">
+            <div class="panel" style="overflow:auto;max-height:380px;">
+              <strong>1990 Presentation Team 2.0 Decks (.PTP / .PTS)</strong>
+              <div id="pt2-decks-list" style="margin-top:6px;font-size:10.5px;"></div>
+            </div>
+            <div class="panel" style="overflow:auto;max-height:380px;">
+              <strong>Authentic 0xFFFF v400 CERN+GEM Vector Plates (C:\\PT\\CERN\\*.GEM)</strong>
+              <div id="pt2-plates-list" style="margin-top:6px;font-size:10.5px;"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 5: UNIFIED GEM + CERN FULL-TEXT SEARCH, 8 BRIDGES & RECOVERED HDL -->
+        <div id="cern-pane-merged" style="display:none;flex-direction:column;gap:6px;flex:1;min-height:0;">
+          <div class="row" style="gap:6px;flex-wrap:wrap;">
+            <input id="merged-q" type="text" value="k3_in_progress" placeholder="Search ALL 19,610 GEM+CERN files, 223 PDFs, 27 reports, 22 HDL, 32 Seasip specs..." style="flex:1;font-family:inherit;font-size:11px;padding:3px 6px;border:1px solid #000;" onkeydown="if(event.key==='Enter') runMergedSearch()" />
+            <select id="merged-arch" onchange="runMergedSearch()" style="font-family:inherit;font-size:11px;">
+              <option value="">All (GEM + CERN)</option>
+              <option value="GEM">GEM Only (9,642)</option>
+              <option value="CERN">CERN Only (9,968)</option>
+            </select>
+            <button class="gem-btn" onclick="runMergedSearch()">Search FTS5</button>
+            <button class="gem-btn" onclick="document.getElementById('merged-q').value='xgrf_2box'; runMergedSearch()">Try: xgrf_2box</button>
+            <button class="gem-btn" onclick="document.getElementById('merged-q').value='Plink86'; runMergedSearch()">Try: Plink86</button>
+            <span class="status-pill" id="merged-db-pill">Loading FTS5...</span>
+          </div>
+          <div class="split-2" style="flex:1;min-height:0;">
+            <div class="panel" style="overflow:auto;max-height:380px;">
+              <strong>Unified FTS5 + 19,610-File Search Hits</strong>
+              <div id="merged-search-results" style="margin-top:6px;font-size:10.5px;"></div>
+            </div>
+            <div class="panel" style="overflow:auto;max-height:380px;">
+              <strong>8 GEM &lt;-&gt; CERN Cross-Domain Bridges &amp; 22 Recovered HDL Modules</strong>
+              <div class="row" style="gap:4px;margin:4px 0;flex-wrap:wrap;">
+                <select id="merged-hdl-sel" onchange="loadMergedHdlSource()" style="font-family:monospace;font-size:10.5px;flex:1;"></select>
+                <button class="gem-btn" onclick="loadMergedHdlSource()">View VHDL/V</button>
+              </div>
+              <pre id="merged-hdl-view" style="display:none;font-size:10px;max-height:170px;overflow:auto;padding:5px;border:1px solid #444;background:#0b1220;color:#c7f9cc;"></pre>
+              <div id="merged-bridges-list" style="margin-top:6px;font-size:10px;"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+  </div>
+
+  <script id="zoe-gem-bundle" type="application/json">__ZOE_GEM_BUNDLE__</script>
+  <script>
+  (() => {
+    const BUNDLE = JSON.parse(document.getElementById("zoe-gem-bundle").textContent);
+    const IS_HTTP = location.protocol === "http:" || location.protocol === "https:";
+    let topZ = 100;
+    let noteCounter = 0;
+
+    function svEsc(s) {
+      return String(s == null ? "" : s)
+        .replace(/&/g,"&amp;")
+        .replace(/</g,"&lt;")
+        .replace(/>/g,"&gt;")
+        .replace(/"/g,"&quot;")
+        .replace(/'/g,"&#39;");
+    }
+    function safeHex(c, fb = "#f35670") {
+      return /^#[0-9a-fA-F]{6}$/.test(String(c || "")) ? String(c) : fb;
+    }
+    function safeCssColor(c, fb = "#111") {
+      const s = String(c || "");
+      return (/^#[0-9a-fA-F]{6}$/.test(s) || /^var\\(--[a-z0-9-]+\\)$/i.test(s)) ? s : fb;
+    }
+    function safeSlug(k, fb = "zoe") {
+      return /^[a-z0-9_-]{1,32}$/i.test(String(k || "")) ? String(k) : fb;
+    }
+
+    const AES_NAMES = {
+      10: "MN_SELECTED", 20: "WM_REDRAW", 21: "WM_TOPPED", 22: "WM_CLOSED",
+      23: "WM_FULLED", 27: "WM_SIZED", 28: "WM_MOVED", 30: "WM_UNTOPPED",
+      40: "AC_OPEN", 41: "AC_CLOSE", 53: "CT_SWITCH", 100: "CALCLOCK_SPOOL", 101: "CALCLOCK_ACK"
+    };
+
+    const GEM_PAL_STD = [
+      "#ffffff","#000000","#ff0000","#00ff00","#0000ff","#00ffff","#ffff00","#ff00ff",
+      "#adaaad","#525552","#ad0000","#00aa00","#0000ad","#00aaad","#adaa00","#ad00ad"
+    ];
+    const GEM_PAL_5 = [
+      ...GEM_PAL_STD.slice(0,8),
+      "#00756b","#ffc300","#636163","#adc3ad","#adc3ad","#efebef","#c6c3c6","#9c9a9c"
+    ];
+
+    // --- 16-Byte AES Message Bus Logger ---
+    function pack16(words) {
+      const buf = new ArrayBuffer(16);
+      const dv = new DataView(buf);
+      for (let i = 0; i < 8; i++) dv.setInt16(i * 2, words[i] || 0, true);
+      return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, "0")).join("");
+    }
+    window.logAES = (type, sender, data = [0,0,0,0,0]) => {
+      const words = [type, sender, 0, data[0]||0, data[1]||0, data[2]||0, data[3]||0, data[4]||0];
+      const hex = pack16(words);
+      const el = document.getElementById("aes-bus-log");
+      if (!el) return;
+      const line = document.createElement("div");
+      const name = AES_NAMES[type] || ("MSG_" + type);
+      line.textContent = `[${new Date().toTimeString().slice(0,8)}] ${name.padEnd(15)} hex=${hex} words=${JSON.stringify(words)}`;
+      el.appendChild(line);
+      el.scrollTop = el.scrollHeight;
+    };
+
+    // --- Window Management + Dragging ---
+    function focusWin(win) {
+      document.querySelectorAll(".gem-win .win-title").forEach(t => t.classList.add("inactive"));
+      topZ += 1;
+      win.style.zIndex = topZ;
+      const title = win.querySelector(".win-title");
+      if (title) title.classList.remove("inactive");
+      logAES(21, 1, [topZ & 0x7fff, 0, 0, 0, 0]);
+    }
+    window.openWin = (id) => {
+      const w = document.getElementById(id);
+      if (!w) return;
+      w.classList.remove("hidden");
+      focusWin(w);
+    };
+    window.closeWin = (id) => {
+      const w = document.getElementById(id);
+      if (!w) return;
+      w.classList.add("hidden");
+      w.classList.remove("maximized");
+      logAES(22, 1, [0, 0, 0, 0, 0]);
+    };
+    window.maxWin = (id) => {
+      const w = document.getElementById(id);
+      if (!w) return;
+      w.classList.toggle("maximized");
+      focusWin(w);
+      logAES(23, 1, [0, 0, 0, 0, 0]);
+    };
+    window.openAcc = (id, accId) => { openWin(id); logAES(40, 0, [0, accId, 0, 0, 0]); };
+    window.closeAcc = (id, accId) => { closeWin(id); logAES(41, 0, [0, accId, 0, 0, 0]); };
+    window.openAllSisters = () => ["win-clara","win-dorothy","win-helen","win-eliza"].forEach(openWin);
+
+    function makeDraggable(el, handle, emitMove) {
+      let dragging = false, sx = 0, sy = 0, ox = 0, oy = 0;
+      handle.addEventListener("mousedown", (e) => {
+        if (e.target.classList.contains("win-gadget") || el.classList.contains("maximized")) return;
+        if (el.classList.contains("sister-win") && document.getElementById("stage").classList.contains("dual-pane-mode")) return;
+        dragging = true;
+        if (el.classList.contains("gem-win")) focusWin(el);
+        sx = e.clientX; sy = e.clientY;
+        ox = el.offsetLeft; oy = el.offsetTop;
+        e.preventDefault();
+      });
+      window.addEventListener("mousemove", (e) => {
+        if (!dragging) return;
+        el.style.left = Math.max(0, ox + (e.clientX - sx)) + "px";
+        el.style.top = Math.max(0, oy + (e.clientY - sy)) + "px";
+      });
+      window.addEventListener("mouseup", () => {
+        if (!dragging) return;
+        dragging = false;
+        if (emitMove) logAES(28, 1, [1, el.offsetLeft, el.offsetTop, el.offsetWidth, el.offsetHeight]);
+      });
+    }
+    document.querySelectorAll(".gem-win").forEach(w => {
+      w.addEventListener("mousedown", () => focusWin(w));
+      const t = w.querySelector(".win-title");
+      if (t) makeDraggable(w, t, true);
+    });
+
+    // --- Menus ---
+    document.querySelectorAll(".menu-item").forEach(item => {
+      item.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const wasOpen = item.classList.contains("open");
+        document.querySelectorAll(".menu-item.open").forEach(m => m.classList.remove("open"));
+        if (!wasOpen) item.classList.add("open");
+      });
+    });
+    window.addEventListener("click", () => {
+      document.querySelectorAll(".menu-item.open").forEach(m => m.classList.remove("open"));
+    });
+
+    // --- Nuclide Outer Shell Framing: ?embed=1, ?theme=obsidian|bone, loopback postMessage sync ---
+    function isLoopbackOrigin(origin) {
+      if (!origin || origin === "null") return false;
+      try {
+        const u = new URL(origin);
+        if (u.protocol !== "http:" && u.protocol !== "https:") return false;
+        const h = (u.hostname || "").toLowerCase();
+        return h === "127.0.0.1" || h === "localhost" || h === "[::1]" || h === "::1";
+      } catch (_e) {
+        return false;
+      }
+    }
+    function applyNuclideFrameTheme(themeName) {
+      const root = document.documentElement;
+      if (!root) return;
+      const isBone = themeName === "bone";
+      if (isBone) root.setAttribute("data-theme", "bone");
+      else root.removeAttribute("data-theme");
+      const btn = document.getElementById("nuclideFrameThemeBtn");
+      if (btn) btn.textContent = isBone ? "Obsidian" : "Archival Bone";
+    }
+    window.toggleNuclideFrameTheme = () => {
+      const root = document.documentElement;
+      const cur = (root && root.getAttribute("data-theme") === "bone") ? "bone" : "obsidian";
+      applyNuclideFrameTheme(cur === "bone" ? "obsidian" : "bone");
+    };
+    (() => {
+      const root = document.documentElement;
+      if (root && typeof URLSearchParams === "function") {
+        const sp = new URLSearchParams(window.location.search || "");
+        if (sp.get("embed") === "1") root.setAttribute("data-embed", "1");
+        const qTheme = sp.get("theme");
+        if (qTheme === "bone" || qTheme === "obsidian") applyNuclideFrameTheme(qTheme);
+      }
+      if (typeof window.addEventListener === "function") {
+        window.addEventListener("message", (ev) => {
+          if (!ev || !isLoopbackOrigin(ev.origin)) return;
+          if (!ev.data || ev.data.type !== "zoe-theme-sync") return;
+          if (ev.data.theme === "bone" || ev.data.theme === "obsidian") {
+            applyNuclideFrameTheme(ev.data.theme);
+          }
+        });
+      }
+    })();
+
+    // --- Era Switcher, Sovereign 7-DNA Themes, BeOS Tabs & [V] Hotkey ---
+    const ERA_CYCLE = ["sovereign", "beos", "p31", "flora", "atari", "lumen", "gem5", "gem1", "gem2", "viewmax", "sm124"];
+    const BEOS_TAB_ERAS = new Set(["sovereign", "beos", "p31", "flora", "atari", "lumen"]);
+    let curEraIdx = 0;
+    window.setEra = (era) => {
+      const idx = ERA_CYCLE.indexOf(era);
+      if (idx >= 0) curEraIdx = idx;
+      document.body.className = "nuclide-framed era-" + era + (BEOS_TAB_ERAS.has(era) ? " beos-tabs" : "");
+      const labels = {
+        sovereign: "7-DNA SOVEREIGN", beos: "BeOS R5 GOLD", p31: "P31 GREEN x MAG",
+        flora: "FLORA 650nm", atari: "ATARI EMERALD", lumen: "LUMEN PRISM",
+        gem5: "GEM/5", gem1: "GEM/1.1", gem2: "GEM/2.0 2-UP", viewmax: "ViewMAX/2 3D", sm124: "ATARI SM124"
+      };
+      document.getElementById("era-pill").textContent = labels[era] || era;
+      const st = document.getElementById("stage");
+      if (era === "gem2") st.classList.add("dual-pane-mode");
+      else st.classList.remove("dual-pane-mode");
+      logAES(20, 0, [0, 0, 0, window.innerWidth, window.innerHeight]);
+    };
+    window.addEventListener("keydown", (e) => {
+      if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA" || e.target.tagName === "SELECT")) return;
+      if (e.key === "v" || e.key === "V") {
+        curEraIdx = (curEraIdx + 1) % ERA_CYCLE.length;
+        window.setEra(ERA_CYCLE[curEraIdx]);
+      }
+    });
+    window.toggleDualPane = () => {
+      document.getElementById("stage").classList.toggle("dual-pane-mode");
+      logAES(20, 0, [0, 0, 0, window.innerWidth, window.innerHeight]);
+    };
+
+    // --- NeoDesk 4 Desktop Notes ---
+    window.spawnNeoDeskNote = (text = "NeoDesk 4 Note:\\nWrite thoughts straight onto the GEM desktop!") => {
+      noteCounter += 1;
+      const note = document.createElement("div");
+      note.className = "neodesk-note";
+      note.style.left = (120 + (noteCounter % 5) * 35) + "px";
+      note.style.top = (60 + (noteCounter % 4) * 30) + "px";
+      note.style.zIndex = ++topZ;
+      note.innerHTML = `<div class="note-hdr"><span>NeoDesk Note #${noteCounter}</span><span style="cursor:pointer" onclick="this.closest('.neodesk-note').remove()">[x]</span></div><textarea class="note-body"></textarea>`;
+      note.querySelector("textarea").value = text;
+      document.getElementById("stage").appendChild(note);
+      makeDraggable(note, note.querySelector(".note-hdr"), false);
+    };
+
+    // --- Populate Sisters from Embedded Bundle ---
+    const claraB = BUNDLE.sisters.clara;
+    const dorothyB = BUNDLE.sisters.dorothy;
+    const helenB = BUNDLE.sisters.helen;
+    const elizaB = BUNDLE.sisters.eliza;
+
+    // Clara init
+    document.getElementById("clara-img").src = "data:image/png;base64," + claraB.png_b64;
+    function renderClaraMetrics(m) {
+      document.getElementById("clara-metrics").innerHTML = `
+        <div class="metric"><strong>Goal:</strong> ${svEsc(m.goal_tag || m.step2_goal)}</div>
+        <div class="metric"><strong>Selected:</strong> ${svEsc(m.selected || "ABSTAIN")}</div>
+        <div class="metric"><strong>D_K:</strong> ${svEsc(m.brier_disagreement_DK)}</div>
+        <div class="metric"><strong>C_K:</strong> ${svEsc(m.epistemic_coherence_CK)}</div>
+        <div class="metric"><strong>M4^(1/4):</strong> ${svEsc(m.quartic_sharpness_M4_root)}</div>
+        <div class="metric"><strong>Belief Upd:</strong> ${svEsc(m.belief_updated)}</div>`;
+      document.getElementById("clara-hashes").textContent =
+        `scene_hash=${(m.scene_hash || claraB.manifest.scene_hash).slice(0,16)}... | pixel!=mesh=${m.pixel_neq_mesh_verified ?? true}`;
+    }
+    renderClaraMetrics(claraB.manifest.super_equation_metrics);
+    ["clara-agr","clara-s","clara-tau"].forEach(id => {
+      const el = document.getElementById(id);
+      el.addEventListener("input", () => { document.getElementById(id + "-val").textContent = el.value; });
+    });
+    window.setClaraView = (mode) => {
+      const img = document.getElementById("clara-img"), ifr = document.getElementById("clara-iframe");
+      document.getElementById("clara-tab-png").classList.toggle("active", mode === "png");
+      document.getElementById("clara-tab-3d").classList.toggle("active", mode === "3d");
+      if (mode === "3d") { if (!ifr.src) ifr.src = "clara/clara_world.html"; img.style.display="none"; ifr.style.display="block"; }
+      else { img.style.display="block"; ifr.style.display="none"; }
+    };
+    window.runClaraStep = async () => {
+      const payload = {
+        agreement: parseFloat(document.getElementById("clara-agr").value),
+        samples: parseInt(document.getElementById("clara-s").value, 10),
+        tau: parseFloat(document.getElementById("clara-tau").value),
+        ood_flagged: document.getElementById("clara-ood").checked,
+        emergency_stop: document.getElementById("clara-estop").checked,
+      };
+      if (IS_HTTP) {
+        try {
+          const r = await fetch("/api/clara/super-step", { method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify(payload) });
+          if (r.ok) {
+            const d = await r.json();
+            document.getElementById("clara-img").src = "data:image/png;base64," + d.png_b64;
+            setClaraView("png");
+            renderClaraMetrics(d);
+            logAES(53, 1, [2, d.belief_updated ? 1 : 0, d.accessible_volume, 0, 0]);
+            return;
+          }
+        } catch (_) {}
+      }
+      // Pure offline JS fallback preserving exact epistemic gate logic
+      const dk = +((1 - payload.agreement) * (1 - payload.agreement) * 0.14).toFixed(6);
+      const suff = payload.samples >= 36;
+      const goal = payload.ood_flagged ? "verify_ood" : (!suff ? "gather_evidence" : (dk > 0.05 ? "resolve_disagreement" : "decide_and_preserve"));
+      const sel = payload.emergency_stop ? null : (goal === "decide_and_preserve" ? "zoe-clara-balanced-commit" : "clara-audit-peer");
+      renderClaraMetrics({ goal_tag: goal, selected: sel, brier_disagreement_DK: dk, epistemic_coherence_CK: +(1 - dk * 4).toFixed(4), quartic_sharpness_M4_root: +(0.52 + 0.25 * payload.agreement).toFixed(4), belief_updated: suff && !payload.ood_flagged });
+      logAES(53, 1, [2, suff ? 1 : 0, 0, 0, 0]);
+    };
+
+    // Dorothy init
+    window.setDorothyDisplay = (mode) => {
+      ["color","st","3d"].forEach(k => document.getElementById("dor-btn-" + k).classList.remove("active"));
+      const img = document.getElementById("dorothy-img"), ifr = document.getElementById("dorothy-iframe");
+      const m = dorothyB.manifest;
+      let fbHash = m.framebuffer_hash, drv = "GSX Primary Color RAS (320x240)";
+      if (mode === "st_high") {
+        document.getElementById("dor-btn-st").classList.add("active");
+        img.src = "data:image/png;base64," + dorothyB.secondary_png_b64;
+        img.style.display = "block"; ifr.style.display = "none";
+        fbHash = m.secondary_preview.framebuffer_hash;
+        drv = "GSX Secondary: Atari ST-High SM124 (640x400x2 Mono)";
+      } else if (mode === "3d") {
+        document.getElementById("dor-btn-3d").classList.add("active");
+        if (!ifr.src) ifr.src = "dorothy/dorothy_world.html";
+        img.style.display = "none"; ifr.style.display = "block";
+        drv = "Interactive Offline WebGL/Canvas2D RAS";
+      } else {
+        document.getElementById("dor-btn-color").classList.add("active");
+        img.src = "data:image/png;base64," + dorothyB.png_b64;
+        img.style.display = "block"; ifr.style.display = "none";
+      }
+      document.getElementById("dorothy-details").innerHTML = `
+        <strong>${svEsc(drv)}</strong>
+        <div class="metric-grid" style="margin-top:6px;">
+          <div class="metric"><strong>M4^(1/4):</strong> ${svEsc(m.neuro_metrics.quartic_sharpness_M4_root)}</div>
+          <div class="metric"><strong>A_0.05:</strong> ${svEsc(m.neuro_metrics.accessible_volume_tau05)}</div>
+          <div class="metric"><strong>.GEM:</strong> v${svEsc(m.artifacts.gem_metafile.version)} (${svEsc(m.artifacts.gem_metafile.coords)})</div>
+          <div class="metric"><strong>MFDB:</strong> ${svEsc(m.artifacts.img_bitmap.mfdb.fd_w)}x${svEsc(m.artifacts.img_bitmap.mfdb.fd_h)}x${svEsc(m.artifacts.img_bitmap.mfdb.fd_nplanes)}p</div>
+        </div>
+        <div style="margin-top:6px;font-size:10px;line-height:1.4;">
+          <strong>Shared Authoritative scene_hash:</strong><br/><code>${svEsc(m.scene_hash.slice(0,28))}...</code><br/>
+          <strong>Current Derived framebuffer_hash:</strong><br/><code>${svEsc(fbHash.slice(0,28))}...</code><br/>
+          <strong>CCFv3 PIR-&gt;RAS det:</strong> +1.0 &middot; <strong>clinical_diagnostic_claim:</strong> False
+        </div>`;
+      logAES(20, 2, [2, mode === "st_high" ? 640 : 320, mode === "st_high" ? 400 : 240, 0, 0]);
+    };
+    setDorothyDisplay("color");
+
+    // Helen init + Live DR-Logo + WebAudio MIDI/MOD Swing
+    document.getElementById("helen-img").src = "data:image/png;base64," + helenB.png_b64;
+    window.setHelenView = (mode) => {
+      ["png","logo","3d"].forEach(k => document.getElementById("hel-btn-" + k).classList.remove("active"));
+      document.getElementById("hel-btn-" + mode).classList.add("active");
+      document.getElementById("helen-img").style.display = mode === "png" ? "block" : "none";
+      document.getElementById("helen-logo-canvas").style.display = mode === "logo" ? "block" : "none";
+      const ifr = document.getElementById("helen-iframe");
+      if (mode === "3d" && !ifr.src) ifr.src = "helen/helen_world.html";
+      ifr.style.display = mode === "3d" ? "block" : "none";
+    };
+    window.presetHelenLogo = (kind) => {
+      const box = document.getElementById("helen-logo-code");
+      if (kind === "ellipses") box.value = "HOME COLOR 5\\nELLIPSE 130 30 COLOR 7 ELLIPSE 115 48\\nCOLOR 3 ELLIPSE 95 66 COLOR 6 ELLIPSE 75 84\\nCOLOR 2 ELLIPSE 50 102";
+      else box.value = "HOME COLOR 6\\nREPEAT 36 [FD 82 RT 170 COLOR 5 FD 28 RT 15]";
+      runHelenLogo();
+    };
+    function drawDrLogoResult(res) {
+      setHelenView("logo");
+      const cv = document.getElementById("helen-logo-canvas");
+      const ctx = cv.getContext("2d");
+      ctx.fillStyle = "#0a0e2a";
+      ctx.fillRect(0, 0, cv.width, cv.height);
+      res.ellipses.forEach(e => {
+        ctx.strokeStyle = GEM_PAL_STD[e.color % 16];
+        ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.ellipse(e.cx, e.cy, e.rx, e.ry, e.rot || 0, 0, Math.PI * 2); ctx.stroke();
+      });
+      res.segments.forEach(s => {
+        ctx.strokeStyle = GEM_PAL_STD[s.color % 16];
+        ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.moveTo(s.x0, s.y0); ctx.lineTo(s.x1, s.y1); ctx.stroke();
+      });
+      document.getElementById("helen-vdi-out").textContent = res.vdi_opcodes.join("\\n");
+    }
+    window.runHelenLogo = async () => {
+      const code = document.getElementById("helen-logo-code").value;
+      if (IS_HTTP) {
+        try {
+          const r = await fetch("/api/helen/dr-logo", { method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify({ code }) });
+          if (r.ok) { drawDrLogoResult(await r.json()); return; }
+        } catch (_) {}
+      }
+      // Offline JS DR-Logo fallback
+      const toks = code.replace(/\\[/g, " [ ").replace(/\\]/g, " ] ").trim().split(/\\s+/);
+      let x = 160, y = 120, h = 0, col = 5, penDown = true, ops = 0;
+      const segs = [], ells = [], vdi = ["v_opnwk (offline GSX DR-Logo)"];
+      const exec = (arr) => {
+        for (let i = 0; i < arr.length && ops < 600; ) {
+          const c = arr[i++].toUpperCase();
+          if ((c === "FD" || c === "FORWARD" || c === "BK" || c === "BACK") && i < arr.length) {
+            const d = parseFloat(arr[i++]) * (c === "BK" || c === "BACK" ? -1 : 1);
+            const nx = x + d * Math.cos(h * Math.PI / 180), ny = y + d * Math.sin(h * Math.PI / 180);
+            if (penDown) segs.push({x0:x,y0:y,x1:nx,y1:ny,color:col});
+            x=nx; y=ny; ops++;
+          } else if ((c === "RT" || c === "RIGHT" || c === "LT" || c === "LEFT") && i < arr.length) {
+            h = (h + parseFloat(arr[i++]) * (c === "LT" || c === "LEFT" ? -1 : 1)) % 360; ops++;
+          } else if (c === "PU" || c === "PENUP") { penDown = false; }
+          else if (c === "PD" || c === "PENDOWN") { penDown = true; }
+          else if (c === "HOME") { x=160; y=120; h=0; }
+          else if (c === "COLOR" && i < arr.length) { col = parseInt(arr[i++],10) & 15; }
+          else if (c === "ELLIPSE" && i + 1 < arr.length) {
+            ells.push({cx:x,cy:y,rx:parseFloat(arr[i++]),ry:parseFloat(arr[i++]),rot:h * Math.PI / 180,color:col}); ops++;
+          } else if (c === "REPEAT" && i + 1 < arr.length) {
+            const cnt = Math.min(120, parseInt(arr[i++],10));
+            if (arr[i] === "[") {
+              let dep = 1, j = i + 1;
+              while (j < arr.length && dep > 0) { if (arr[j]==="[") dep++; else if (arr[j]==="]") dep--; j++; }
+              const body = arr.slice(i + 1, j - 1); i = j;
+              for (let r = 0; r < cnt; r++) {
+                exec(body.map(t => t.toUpperCase() === "REPCOUNT" ? String(r + 1) : t));
+              }
+            }
+          }
+        }
+      };
+      exec(toks);
+      vdi.push(`Rendered ${segs.length} v_pline + ${ells.length} v_ellipse(11/5)`);
+      drawDrLogoResult({ segments: segs, ellipses: ells, vdi_opcodes: vdi });
+    };
+
+    // WebAudio v_sound (5/61) & MIDI/MOD Swing Synthesizer
+    let audioCtx = null;
+    function getAudio() {
+      if (!audioCtx && (window.AudioContext || window.webkitAudioContext)) {
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      }
+      return audioCtx;
+    }
+    window.playVSound = (freqs) => {
+      const ctx = getAudio();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+      freqs.forEach((f, idx) => {
+        const osc = ctx.createOscillator(), gain = ctx.createGain();
+        osc.type = "triangle"; osc.frequency.value = f;
+        gain.gain.setValueAtTime(0.08, now + idx * 0.11);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.11 + 0.22);
+        osc.connect(gain); gain.connect(ctx.destination);
+        osc.start(now + idx * 0.11); osc.stop(now + idx * 0.11 + 0.24);
+      });
+    };
+    window.playHelenMidiSwing = () => {
+      const ticks = helenB.manifest.geometry_metrics.midi_mod_swing_onsets;
+      const ctx = getAudio();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+      const scale = [261.6, 329.6, 392.0, 493.9, 523.3, 392.0, 329.6, 293.7];
+      ticks.slice(0, 8).forEach((t, i) => {
+        const osc = ctx.createOscillator(), g = ctx.createGain();
+        osc.type = "square"; osc.frequency.value = scale[i % scale.length];
+        g.gain.setValueAtTime(0.05, now + t * 0.55);
+        g.gain.exponentialRampToValueAtTime(0.001, now + t * 0.55 + 0.12);
+        osc.connect(g); g.connect(ctx.destination);
+        osc.start(now + t * 0.55); osc.stop(now + t * 0.55 + 0.13);
+      });
+    };
+
+    // Eliza init
+    window.setElizaView = (mode) => {
+      ["braun","sm124","3d"].forEach(k => document.getElementById("eli-btn-" + k).classList.remove("active"));
+      document.getElementById("eli-btn-" + mode).classList.add("active");
+      const img = document.getElementById("eliza-img"), ifr = document.getElementById("eliza-iframe");
+      if (mode === "3d") { if (!ifr.src) ifr.src = "eliza/eliza_world.html"; img.style.display="none"; ifr.style.display="block"; }
+      else {
+        img.src = "data:image/png;base64," + (mode === "sm124" ? elizaB.secondary_png_b64 : elizaB.png_b64);
+        img.style.display="block"; ifr.style.display="none";
+      }
+    };
+    setElizaView("braun");
+    window.sendEliza = async () => {
+      const inp = document.getElementById("eliza-input");
+      const q = inp.value.trim();
+      if (!q) return;
+      inp.value = "";
+      const log = document.getElementById("eliza-log");
+      const u = document.createElement("div"); u.className = "u"; u.textContent = "> " + q; log.appendChild(u);
+      let ans = null;
+      if (IS_HTTP) {
+        try {
+          const r = await fetch("/api/eliza/ask", { method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify({ prompt: q }) });
+          if (r.ok) ans = await r.json();
+        } catch (_) {}
+      }
+      if (!ans) {
+        ans = { reply: `Eliza.ACC (offline Gear 1, 0 weights): Noted "${q.slice(0,70)}". Keeping measurement != evidence != action.`, v_sound_hz: [262, 330, 523] };
+      }
+      const e = document.createElement("div"); e.className = "e"; e.textContent = ans.reply; log.appendChild(e);
+      log.scrollTop = log.scrollHeight;
+      logAES(100, 7, [-1, q.length, 0, 0, 1]);
+      logAES(101, 2, [0, 0, 0, 0, 0]);
+    };
+
+    // --- Live Binary .GEM / 1990 PT 2.0 .PTS Metafile & .IMG Player (OUTPUT.APP) ---
+    let PT2_DECK_CACHE = null;
+    window.drawVdiMetafile = (dec, palSeed) => {
+      const cv = document.getElementById("gem-player-canvas");
+      const ctx = cv.getContext("2d");
+      const W = cv.width, H = cv.height;
+      ctx.fillStyle = "#0b1220";
+      ctx.fillRect(0, 0, W, H);
+      const pal = (palSeed || GEM_PAL_STD).slice();
+      let strokeCol = "#00ffff", fillCol = "#ffc300", textCol = "#ffffff", fillStyle = 1, fontPt = 12;
+      const isNDC = dec.coords_code === 0;
+      const bb = Array.isArray(dec.bbox) && dec.bbox.length === 4 ? dec.bbox : null;
+      const isSignedPT2 = !isNDC && bb && (bb[0] < 0 || bb[1] < 0 || (bb[2] - bb[0]) > W * 1.1);
+      const mapPt = ([px, py]) => {
+        if (isNDC) return [(px / 32767) * (W - 1), (1 - py / 32767) * (H - 1)];
+        if (isSignedPT2) {
+          const bw = Math.max(1, bb[2] - bb[0]);
+          const bh = Math.max(1, bb[3] - bb[1]);
+          return [((px - bb[0]) / bw) * W, ((py - bb[1]) / bh) * H];
+        }
+        const scaleX = bb && bb[2] > W ? W / Math.max(1, bb[2]) : 1;
+        const scaleY = bb && bb[3] > H ? H / Math.max(1, bb[3]) : 1;
+        return [px * scaleX, py * scaleY];
+      };
+      const yScale = isSignedPT2 ? H / Math.max(1, bb[3] - bb[1]) : 1;
+
+      (dec.records || []).forEach(r => {
+        const ints = r.ints || [];
+        const pts = r.pts || [];
+        if (r.cmd === 14 && ints.length >= 4) {
+          const [idx, rr, gg, bbv] = ints;
+          if (idx >= 0 && idx < 16) pal[idx] = `rgb(${Math.round(rr*255/1000)},${Math.round(gg*255/1000)},${Math.round(bbv*255/1000)})`;
+        } else if (r.cmd === 138 && ints.length >= 3) {
+          const rgbStr = `rgb(${Math.round(Math.max(0,Math.min(1000,ints[0]))*255/1000)},${Math.round(Math.max(0,Math.min(1000,ints[1]))*255/1000)},${Math.round(Math.max(0,Math.min(1000,ints[2]))*255/1000)})`;
+          if (r.sub === 1) fillCol = rgbStr;
+          else strokeCol = rgbStr;
+        } else if (r.cmd === 17 && ints.length >= 1) {
+          strokeCol = pal[ints[0] & 15] || strokeCol;
+        } else if (r.cmd === 22 && ints.length >= 1) {
+          textCol = pal[ints[0] & 15] || textCol;
+        } else if (r.cmd === 25 && ints.length >= 1) {
+          fillCol = pal[ints[0] & 15] || fillCol;
+        } else if (r.cmd === 23 && ints.length >= 1) {
+          fillStyle = ints[0];
+        } else if (r.cmd === 107 && ints.length >= 1) {
+          fontPt = Math.max(7, Math.min(48, Math.abs(ints[0])));
+        } else if (r.cmd === 11 && r.sub === 1 && pts.length >= 2) {
+          const [x0, y0] = mapPt(pts[0]), [x1, y1] = mapPt(pts[1]);
+          const rx = Math.min(x0, x1), ry = Math.min(y0, y1);
+          const rw = Math.abs(x1 - x0), rh = Math.abs(y1 - y0);
+          if (fillStyle !== 0) {
+            ctx.fillStyle = fillCol;
+            ctx.fillRect(rx, ry, rw, rh);
+          }
+        } else if (r.cmd === 9 && pts.length >= 3) {
+          ctx.beginPath();
+          pts.forEach((p, idx) => { const [x,y] = mapPt(p); if (idx===0) ctx.moveTo(x,y); else ctx.lineTo(x,y); });
+          ctx.closePath();
+          ctx.fillStyle = fillCol; ctx.fill();
+          ctx.strokeStyle = "#000"; ctx.lineWidth = 0.5; ctx.stroke();
+        } else if (r.cmd === 6 && pts.length >= 2) {
+          ctx.beginPath();
+          pts.forEach((p, idx) => { const [x,y] = mapPt(p); if (idx===0) ctx.moveTo(x,y); else ctx.lineTo(x,y); });
+          ctx.strokeStyle = strokeCol; ctx.lineWidth = 1.4; ctx.stroke();
+        } else if (r.cmd === 7 && pts.length >= 1) {
+          ctx.fillStyle = "#ffc300";
+          pts.forEach(p => { const [x,y] = mapPt(p); ctx.fillRect(x-2, y-2, 4, 4); });
+        } else if (r.cmd === 11 && r.sub === 5 && pts.length >= 2) {
+          const [cx, cy] = mapPt(pts[0]);
+          const rx = isNDC ? (pts[1][0]/32767)*W : pts[1][0];
+          const ry = isNDC ? (pts[1][1]/32767)*H : pts[1][1];
+          ctx.beginPath(); ctx.ellipse(cx, cy, Math.abs(rx), Math.abs(ry), 0, 0, Math.PI*2);
+          ctx.strokeStyle = strokeCol; ctx.lineWidth = 1.2; ctx.stroke();
+        } else if (r.cmd === 11 && r.sub === 4 && pts.length >= 3) {
+          const [cx, cy] = mapPt(pts[0]);
+          const rad = Math.abs(pts[2][0]);
+          ctx.beginPath(); ctx.arc(cx, cy, rad, 0, Math.PI*2);
+          ctx.strokeStyle = "#fff"; ctx.lineWidth = 1.5; ctx.stroke();
+        } else if (r.cmd === 11 && r.sub === 8 && pts.length >= 2) {
+          const [x0, y0] = mapPt(pts[0]), [x1, y1] = mapPt(pts[1]);
+          ctx.strokeStyle = "#ffc300"; ctx.lineWidth = 2; ctx.strokeRect(x0, y0, x1-x0, y1-y0);
+        } else if ((r.cmd === 8 || (r.cmd === 5 && r.sub === 12) || (r.cmd === 11 && r.sub === 10)) && r.text) {
+          const [tx, ty] = pts.length ? mapPt(pts[0]) : [8, 22];
+          const px = isSignedPT2 ? Math.max(7, Math.min(18, Math.round(fontPt * 0.56))) : Math.max(8, Math.min(15, Math.round(fontPt * 0.65)));
+          ctx.fillStyle = (r.cmd === 11 && r.sub === 10) ? textCol : (textCol || "#86efac");
+          ctx.font = `bold ${px}px monospace`;
+          ctx.fillText(r.text, Math.max(4, tx), Math.max(px + 2, ty));
+        } else if (r.cmd === 5 && r.sub === 23 && r.text) {
+          ctx.fillStyle = "#ffc300"; ctx.font = "11px monospace"; ctx.fillText("v_bit_image(5/23) -> " + r.text, 12, 54);
+        }
+      });
+    };
+
+    window.renderSelectedPt2Slide = async () => {
+      const src = document.getElementById("output-sister").value;
+      if (!src.startsWith("pt2:") || !IS_HTTP) return;
+      const deckId = src.slice(4);
+      const slideSel = document.getElementById("output-pt2-slide");
+      const fname = slideSel.value;
+      if (!fname) return;
+      try {
+        const r = await fetch(`/api/rome/pt2/slide?deck=${encodeURIComponent(deckId)}&file=${encodeURIComponent(fname)}`);
+        if (!r.ok) return;
+        const dec = await r.json();
+        window.drawVdiMetafile(dec, GEM_PAL_STD);
+        document.getElementById("gem-stats").textContent =
+          `PT 2.0 ${deckId}/${dec.filename} · VDI v${dec.summary.version} (${dec.summary.coords}) · ${dec.summary.record_count} recs · ${dec.summary.byte_size} B · sha256=${dec.summary.sha256.slice(0,12)}...`;
+        document.getElementById("img-decoded-preview").style.display = "none";
+        const pre = document.getElementById("pt2-text-preview");
+        pre.style.display = "block";
+        const texts = (dec.records || []).filter(x => x.text).map(x => x.text);
+        pre.textContent = texts.length ? texts.join("\\n") : "(Vector geometry plate - zero text records)";
+        document.getElementById("img-stats").textContent = `Extracted ${texts.length} authentic VDI text records (cmd 11/10 v_justified & cmd 8 v_gtext).`;
+      } catch (_) {}
+    };
+
+    window.stepPt2Slide = (delta) => {
+      const sel = document.getElementById("output-pt2-slide");
+      if (!sel || !sel.options.length) return;
+      const nxt = (sel.selectedIndex + delta + sel.options.length) % sel.options.length;
+      sel.selectedIndex = nxt;
+      window.renderSelectedPt2Slide();
+    };
+
+    window.openPt2InOutput = async (deckId, filename) => {
+      openWin("win-output");
+      const srcSel = document.getElementById("output-sister");
+      srcSel.value = `pt2:${deckId}`;
+      await window.renderGemOutput(filename);
+    };
+
+    window.renderGemOutput = async (preferredSlide = "") => {
+      const slug = document.getElementById("output-sister").value;
+      const slideSel = document.getElementById("output-pt2-slide");
+      const prevBtn = document.getElementById("output-pt2-prev");
+      const nextBtn = document.getElementById("output-pt2-next");
+      if (slug.startsWith("pt2:")) {
+        const deckId = slug.slice(4);
+        slideSel.style.display = "inline-block";
+        prevBtn.style.display = "inline-block";
+        nextBtn.style.display = "inline-block";
+        if (IS_HTTP) {
+          try {
+            if (!PT2_DECK_CACHE) {
+              const dr = await fetch("/api/rome/pt2/decks");
+              if (dr.ok) PT2_DECK_CACHE = await dr.json();
+            }
+            let items = [];
+            if (deckId === "cern_plates") {
+              items = (PT2_DECK_CACHE.cern_plates || []).map(p => ({ filename: p.filename, label: `${p.filename} - ${p.title_hint}` }));
+            } else {
+              const dk = (PT2_DECK_CACHE.decks || []).find(d => d.deck_id === deckId);
+              items = dk ? (dk.slides || []).map(s => ({ filename: s.filename, label: `${String(s.index).padStart(2,'0')}: ${s.title_hint}` })) : [];
+            }
+            slideSel.innerHTML = items.map(it => `<option value="${svEsc(it.filename)}">${svEsc(it.label)}</option>`).join("");
+            if (preferredSlide) slideSel.value = preferredSlide;
+            await window.renderSelectedPt2Slide();
+          } catch (_) {}
+        }
+        return;
+      }
+      slideSel.style.display = "none";
+      prevBtn.style.display = "none";
+      nextBtn.style.display = "none";
+      document.getElementById("pt2-text-preview").style.display = "none";
+      document.getElementById("img-decoded-preview").style.display = "block";
+      const sb = BUNDLE.sisters[slug];
+      if (!sb) return;
+      const dec = sb.gem_decoded;
+      window.drawVdiMetafile(dec, slug === "clara" ? GEM_PAL_5 : GEM_PAL_STD);
+      document.getElementById("gem-stats").textContent =
+        `Decoded .GEM v${dec.summary.version} (${dec.summary.coords}) · ${dec.summary.record_count} VDI records · ${dec.summary.byte_size} B · sha256=${dec.summary.sha256.slice(0,12)}...`;
+      document.getElementById("img-decoded-preview").src = "data:image/png;base64," + sb.img_decoded_png_b64;
+      const im = sb.img_decoded_meta;
+      document.getElementById("img-stats").textContent =
+        `Decoded .IMG ${im.dimensions[0]}x${im.dimensions[1]} (${im.planes}-plane) · ${im.byte_size} B · RLE=${im.compression_stats.rle_records}, PAT=${im.compression_stats.pattern_records}, LIT=${im.compression_stats.literal_records}, VREP=${im.compression_stats.repeat_row_records}`;
+    };
+
+    // --- Calculator.ACC & Clock.ACC ---
+    let calcExpr = "";
+    window.calcKey = (k) => {
+      const d = document.getElementById("calc-disp");
+      if (k === "C") { calcExpr = ""; d.textContent = "0"; return; }
+      if (k === "=") {
+        if (/^[0-9.+\\-*/ ]+$/.test(calcExpr)) {
+          try {
+            const val = Function('"use strict";return (' + calcExpr + ')')();
+            if (typeof val !== "number" || !Number.isFinite(val)) throw new Error("non-finite");
+            calcExpr = String(val);
+            d.textContent = calcExpr;
+          }
+          catch (_) { calcExpr = ""; d.textContent = "ERR"; }
+        }
+        return;
+      }
+      calcExpr += k;
+      d.textContent = calcExpr;
+    };
+    function tickClock() {
+      const now = new Date();
+      const t = now.toTimeString().slice(0, 8);
+      document.getElementById("top-clock").textContent = t;
+      document.getElementById("acc-clock-time").textContent = t;
+      document.getElementById("acc-clock-date").textContent = now.toDateString();
+    }
+    tickClock();
+    setInterval(tickClock, 1000);
+
+    // Check live Python backend availability
+    if (IS_HTTP) {
+      fetch("/api/health").then(r => r.ok ? r.json() : null).then(d => {
+        document.getElementById("backend-status").textContent = d ? "Live Python Engine (127.0.0.1)" : "Standalone Offline GEM";
+      }).catch(() => { document.getElementById("backend-status").textContent = "Standalone Offline GEM"; });
+    } else {
+      document.getElementById("backend-status").textContent = "Standalone Offline (file://)";
+    }
+
+    // --- 10-Wing Roman Empire Fusion & Google Pixel 7 Sovereign Phone OS Handlers ---
+    const ROME = BUNDLE.rome || {};
+    let curHeadlampPod = "stowers-gfp";
+    let curPixelPreset = "pixel7";
+
+    window.loadFreeGem = async () => {
+      let data = ROME.freegem;
+      if (IS_HTTP) {
+        try { const r = await fetch("/api/rome/freegem"); if (r.ok) data = await r.json(); } catch (_) {}
+      }
+      if (!data) return;
+      document.getElementById("freegem-info").textContent =
+        `${data.count} GPL archives · ${data.total_rscs} .RSC binaries · ${data.total_sources} C/H/ASM sources`;
+      const fgList = document.getElementById("freegem-list");
+      if (fgList && !fgList.dataset.wired) {
+        fgList.dataset.wired = "1";
+        fgList.addEventListener("click", (ev) => {
+          const btn = ev.target && ev.target.closest("button[data-arch]");
+          if (btn) inspectFreeGem(btn.dataset.arch, btn.dataset.src || "");
+        });
+      }
+      fgList.innerHTML = data.archives.map(a =>
+        `<div style="padding:3px 2px;border-bottom:1px dotted #888;display:flex;justify-content:space-between;gap:4px;">
+           <span><strong>${svEsc(a.name)}</strong> (${svEsc(a.size_kb)} KB)</span>
+           <span>${a.rscs.length ? `<button class="gem-btn" data-arch="${svEsc(a.name)}" data-src="">.RSC(${svEsc(a.rscs.length)})</button>` : ""}
+           ${a.sources.length ? `<button class="gem-btn" data-arch="${svEsc(a.name)}" data-src="${svEsc(a.sources[0])}">SRC</button>` : ""}</span>
+         </div>`
+      ).join("");
+      logAES(40, 5, [5, data.count, data.total_rscs, 0, 0]);
+    };
+    window.inspectFreeGem = async (arch, srcFile) => {
+      if (!IS_HTTP) { document.getElementById("freegem-detail").textContent = "Run local HTTP server (:8774) for live archive extraction."; return; }
+      const r = await fetch(`/api/rome/freegem/inspect?archive=${encodeURIComponent(arch)}&src=${encodeURIComponent(srcFile || "")}`);
+      const d = await r.json();
+      if (d.kind === "source") {
+        document.getElementById("freegem-detail-hdr").textContent = "GPL Source :: " + d.title;
+        document.getElementById("freegem-detail").textContent = (d.lines || []).join("\\n");
+      } else {
+        document.getElementById("freegem-detail-hdr").textContent = ".RSC Disassembly :: " + arch;
+        document.getElementById("freegem-detail").textContent = JSON.stringify(d.report || d, null, 2);
+      }
+      logAES(53, 5, [5, srcFile ? 2 : 1, 0, 0, 0]);
+    };
+
+    window.loadZoeverse = async (realmKey = "stem") => {
+      let d = ROME.zoeverse;
+      if (IS_HTTP) {
+        try { const r = await fetch(`/api/rome/zoeverse?realm=${encodeURIComponent(realmKey)}`); if (r.ok) d = await r.json(); } catch (_) {}
+      }
+      if (!d) return;
+      document.getElementById("zoeverse-realm-btns").innerHTML = d.realms.map(rl => {
+        const rk = safeSlug(rl.key, "stem");
+        return `<button class="gem-btn ${rl.key === d.current_realm.key ? "active" : ""}" onclick="loadZoeverse('${rk}')">${svEsc(rl.compass)}: ${svEsc(rl.key)}</button>`;
+      }).join("");
+      const cr = d.current_realm;
+      document.getElementById("zoeverse-realm-card").innerHTML = `
+        <strong>${svEsc(cr.name)}</strong> (${svEsc(cr.compass)})<br/>
+        <div style="margin:4px 0;">${svEsc(cr.description)}</div>
+        <div class="metric-grid">
+          <div class="metric"><strong>Sister:</strong> ${svEsc(cr.sister)}</div>
+          <div class="metric"><strong>Theme:</strong> ${svEsc(cr.theme)}</div>
+          <div class="metric"><strong>Relic:</strong> ${svEsc(cr.relic)}</div>
+          <div class="metric"><strong>Seal:</strong> ${svEsc(d.seal)}</div>
+        </div>
+        <div style="margin-top:6px;font-style:italic;">"${svEsc(cr.lore_quote)}"</div>`;
+      document.getElementById("zoeverse-sisters").innerHTML = d.sisters.map(s =>
+        `<div style="padding:2px 0;border-bottom:1px dotted #888;"><span style="color:${safeHex(s.accent_hex)};font-weight:bold;">${svEsc(s.name)} ${svEsc(s.face)}</span> [${svEsc(s.signet)}] - ${svEsc(s.role)}</div>`
+      ).join("");
+      logAES(53, 6, [6, 9, 0, 0, 0]);
+    };
+    window.runRomeCouncil = async () => {
+      const q = document.getElementById("council-prompt").value.trim() || "Design a 2.5W open headlamp";
+      if (!IS_HTTP) { document.getElementById("council-out").textContent = "Start local server (:8774) for live 3-Sister Council."; return; }
+      const r = await fetch(`/api/rome/zoeverse?realm=stem&prompt=${encodeURIComponent(q)}`);
+      const d = await r.json();
+      document.getElementById("council-out").textContent = JSON.stringify(d.council || {}, null, 2);
+      logAES(100, 6, [6, 3, 0, 0, 0]);
+    };
+
+    window.loadBraille = async (tpl = "flower", sisterImg = "") => {
+      let d = ROME.braille;
+      if (IS_HTTP) {
+        try {
+          const r = await fetch(`/api/rome/braille?template=${encodeURIComponent(tpl)}&sister=${encodeURIComponent(sisterImg)}`);
+          if (r.ok) d = await r.json();
+        } catch (_) {}
+      }
+      if (!d) return;
+      document.getElementById("braille-info").textContent = d.title + " · 0 cloud tokens · HFBC";
+      document.getElementById("braille-canvas").textContent = (d.lines || []).join("\\n");
+      logAES(20, 7, [7, (d.lines || []).length, 0, 0, 0]);
+    };
+
+    window.loadDrawer = async () => {
+      let d = ROME.drawer;
+      if (IS_HTTP) {
+        try { const r = await fetch("/api/rome/drawer"); if (r.ok) d = await r.json(); } catch (_) {}
+      }
+      if (!d) return;
+      document.getElementById("drawer-info").textContent =
+        `${d.steward} · ${d.count} notes · sha256=${(d.sha256 || "").slice(0, 16)}...`;
+      document.getElementById("drawer-notes").innerHTML = (d.notes || []).slice().reverse().map(n =>
+        `<div style="padding:4px 0;border-bottom:1px dotted #888;"><strong>[#${svEsc(n.boot == null ? 1 : n.boot)} ${svEsc(n.author || "Nick")}]</strong> ${svEsc(n.text || "")}</div>`
+      ).join("") || "<div>No sealed notes yet: type above to seal your first cross-world note!</div>";
+    };
+    window.addDrawerNote = async () => {
+      const inp = document.getElementById("drawer-input");
+      const text = inp.value.trim();
+      if (!text || !IS_HTTP) return;
+      const r = await fetch("/api/rome/drawer", { method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify({ text }) });
+      if (r.ok) { inp.value = ""; loadDrawer(); logAES(101, 8, [8, text.length, 0, 0, 0]); }
+    };
+
+    window.loadHeadlamp = async (podKey, bright) => {
+      if (podKey) curHeadlampPod = podKey;
+      const bVal = bright ?? parseInt(document.getElementById("hl-bright").value, 10);
+      document.getElementById("hl-bright-val").textContent = bVal + "%";
+      let d = ROME.headlamp;
+      if (IS_HTTP) {
+        try { const r = await fetch(`/api/rome/headlamp?pod=${encodeURIComponent(curHeadlampPod)}&bright=${bVal}`); if (r.ok) d = await r.json(); } catch (_) {}
+      }
+      if (!d) return;
+      const p = d.active_pod;
+      document.getElementById("headlamp-card").innerHTML = `
+        <strong>${svEsc(p.name)}</strong>
+        <div class="metric-grid" style="margin:6px 0;">
+          <div class="metric"><strong>Optics:</strong> ${svEsc(p.wavelengths)}</div>
+          <div class="metric"><strong>Power:</strong> ${svEsc(d.estimated_watts)} W / ${svEsc(d.budget_watts)} W (${d.within_envelope ? "SAFE" : "OVER"})</div>
+          <div class="metric"><strong>360° Ring:</strong> ${svEsc(p.ring_color)}</div>
+          <div class="metric"><strong>Drive:</strong> ${svEsc(d.brightness_pct)}%</div>
+        </div>
+        <div class="panel" style="margin-top:6px;"><strong>Constitutional Honesty Cue:</strong> ${svEsc(p.honesty_cue)}<br/><strong>Use Case:</strong> ${svEsc(p.use_case)}</div>`;
+      logAES(20, 9, [9, Math.round(d.estimated_watts * 100), bVal, 0, 0]);
+    };
+
+    window.loadPixelStatus = async () => {
+      let d = ROME.pixel;
+      if (IS_HTTP) {
+        try { const r = await fetch("/api/rome/pixel"); if (r.ok) d = await r.json(); } catch (_) {}
+      }
+      if (!d) return;
+      const adb = (d.adb_probe && d.adb_probe.devices) || [];
+      const adbHtml = adb.length
+        ? adb.map(x => `<div class="metric"><strong>USB ADB:</strong> ${svEsc(x.model)} (${svEsc(x.codename)}) [${svEsc(x.state)}]</div>`).join("")
+        : `<div class="metric"><strong>USB ADB:</strong> No Pixel attached (read-only)</div>`;
+      document.getElementById("pixel-status-panel").innerHTML = `
+        <strong>Primary Target: Google Pixel 7 (panther / gs201 Tensor G2)</strong>
+        <div class="metric-grid" style="margin:6px 0;">
+          <div class="metric"><strong>ARM64 GCC:</strong> ${d.toolchain.arm64_cross_ready ? "READY" : "missing"}</div>
+          <div class="metric"><strong>Static ELF:</strong> ${svEsc(Math.round((d.bundle_summary.arm64_bytes || 0)/1024))} KB</div>
+          <div class="metric"><strong>Initrd gz:</strong> ${svEsc(Math.round((d.bundle_summary.initrd_bytes || 0)/1024))} KB</div>
+          <div class="metric"><strong>UMA / ZO3:</strong> ${svEsc(d.uma_gate)} / slots [${svEsc((d.zo3_active_slots || []).join(","))}]</div>
+          ${adbHtml}
+          <div class="metric"><strong>Auto-Flash:</strong> FALSE (safety locked)</div>
+        </div>
+        <strong>Unified Pixel 7 → 9 Scale-Up Matrix:</strong>
+        ${d.devices.map(dev => `<div style="padding:2px 0;border-bottom:1px dotted #888;"><strong>T${svEsc(dev.tier)} ${svEsc(dev.codename)}</strong> (${svEsc(dev.model)}) · ${svEsc(dev.board)} · ${svEsc(dev.panel_w)}x${svEsc(dev.panel_h)}@${svEsc(dev.refresh_hz)}Hz · ${svEsc(dev.ram_gb)}GB</div>`).join("")}`;
+      renderPixelPreview(curPixelPreset);
+    };
+    window.renderPixelPreview = async (preset) => {
+      if (preset) curPixelPreset = preset;
+      const th = document.getElementById("pixel-theme-sel").value;
+      if (!IS_HTTP) return;
+      const r = await fetch(`/api/rome/pixel/preview?preset=${encodeURIComponent(curPixelPreset)}&theme=${encodeURIComponent(th)}`);
+      if (r.ok) {
+        const d = await r.json();
+        document.getElementById("pixel-fb-img").src = "data:image/png;base64," + d.png_b64;
+        logAES(20, 10, [10, 1080, 2400, 0, 0]);
+      }
+    };
+    window.buildPixelBundle = async () => {
+      if (!IS_HTTP) return;
+      document.getElementById("pixel7-info").textContent = "Cross-compiling aarch64 zoe_gem_fb + Pixel 7 panther dual-track bundle...";
+      const r = await fetch("/api/rome/pixel/build", { method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify({ device: "panther" }) });
+      if (r.ok) {
+        const d = await r.json();
+        document.getElementById("pixel7-info").textContent =
+          `Pixel 7 panther rebuilt! ARM64=${d.arm64_binary.bytes}B · initrd=${d.initramfs.bytes}B · auto_flash=False`;
+        loadPixelStatus();
+      }
+    };
+
+    window.loadRelay = async () => {
+      if (!IS_HTTP) return;
+      const r = await fetch("/api/rome/relay");
+      if (!r.ok) return;
+      const d = await r.json();
+      document.getElementById("relay-info").textContent =
+        `${d.seal} · ${d.count} synced messages · sha256=${(d.sha256 || "").slice(0, 14)}...`;
+      document.getElementById("rome-relay-feed").innerHTML = (d.messages || []).slice().reverse().map(m =>
+        `<div style="padding:4px 0;border-bottom:1px dotted #888;"><strong>[${svEsc(m.channel)}] ${svEsc(m.author)}</strong> <em>(${svEsc(m.source)})</em>: ${svEsc(m.text)}</div>`
+      ).join("");
+    };
+    window.postRomeRelay = async () => {
+      const inp = document.getElementById("rome-relay-input");
+      const text = inp.value.trim();
+      if (!text || !IS_HTTP) return;
+      const r = await fetch("/api/rome/relay", { method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify({ author: "Nick ❀ (PC Rome)", channel: "hfbc", source: "pc-rome", text }) });
+      if (r.ok) { inp.value = ""; loadRelay(); logAES(101, 11, [11, text.length, 0, 0, 0]); }
+    };
+
+    // --- 9 Sisters + Clara Live Voice & Text Room (V:\\VOICE) ---
+    let svActiveKey = "zoe";
+    let svLastSpoken = "";
+    let svRecog = null;
+    let svSpeakGen = 0;
+    function getVoiceRoster() {
+      const zv = ROME.zoeverse || {};
+      if (Array.isArray(zv.sisters) && zv.sisters.length) {
+        const out = zv.sisters.slice();
+        if (zv.clara) out.push(zv.clara);
+        return out;
+      }
+      return Array.isArray(BUNDLE.sisters_voice_roster) ? BUNDLE.sisters_voice_roster : [];
+    }
+    function getVoicePersona(key) {
+      const roster = getVoiceRoster();
+      return roster.find(p => (p.key || p.name.toLowerCase()) === key) || roster[0] || { key:"zoe", name:"Zoe", signet:"ruby", face:"ᵔᵕᵔ", coord:[0,0], accent_hex:"#f35670", role:"Coordinator", voice_shortcut:"zoe", kokoro_voice:"zoe", base_f0:209, pitch_hz:0, rate_pct:0, eq_curve:"velvet_studio", fx_preset:"zoe_3d_master", greeting:"Zoe ready.", laugh_quips:["Hehe!"] };
+    }
+    function appendSvTurn(who, text, color) {
+      const log = document.getElementById("sv-chat-log");
+      if (!log) return;
+      const row = document.createElement("div");
+      row.style.cssText = "padding:4px 0;border-bottom:1px dotted #888;";
+      row.innerHTML = `<strong style="color:${safeCssColor(color, "#111")}">${svEsc(who)}:</strong> ${svEsc(text)}`;
+      log.appendChild(row);
+      log.scrollTop = log.scrollHeight;
+    }
+    window.selectSisterVoice = (key) => {
+      svActiveKey = key;
+      const roster = getVoiceRoster();
+      const bar = document.getElementById("sv-persona-bar");
+      if (bar) {
+        bar.innerHTML = roster.map(p => {
+          const k = safeSlug(p.key || String(p.name || "").toLowerCase());
+          const cLbl = Array.isArray(p.coord) ? `(${p.coord[0]},${p.coord[1]})` : (p.coord || "peer");
+          const act = k === svActiveKey ? "active" : "";
+          return `<button class="gem-btn ${act}" style="border-left:4px solid ${safeHex(p.accent_hex)}" onclick="selectSisterVoice('${k}')">${svEsc(p.name)} ${svEsc(p.face)} <span style="font-size:9px;">${svEsc(cLbl)}</span></button>`;
+        }).join("");
+      }
+      const p = getVoicePersona(svActiveKey);
+      svLastSpoken = p.greeting || svLastSpoken;
+      const meta = document.getElementById("sv-persona-meta");
+      if (meta) {
+        const cLbl = Array.isArray(p.coord) ? `(${p.coord[0]},${p.coord[1]})` : (p.coord || "peer");
+        const baseF0 = Number.isFinite(Number(p.base_f0)) ? Number(p.base_f0) : 209;
+        meta.innerHTML = `<strong style="color:${safeHex(p.accent_hex)}">${svEsc(p.name)} ${svEsc(p.face)}</strong> [${svEsc(p.signet)} · ${svEsc(cLbl)}] - ${svEsc(p.role)}<br/>Kokoro: <code>${svEsc(p.kokoro_voice || p.voice_shortcut)}</code> · Shortcut: <code>${svEsc(p.voice_shortcut)}</code> · ${svEsc(baseF0)} Hz · EQ ${svEsc(p.eq_curve)} · FX ${svEsc(p.fx_preset)} · sentience_claimed=False · $0.00 offline`;
+      }
+    };
+    window.initSistersVoice = () => {
+      selectSisterVoice(svActiveKey);
+      const log = document.getElementById("sv-chat-log");
+      if (log && !log.children.length) {
+        const p = getVoicePersona(svActiveKey);
+        appendSvTurn(`${p.name} ${p.face}`, p.greeting || "Ready.", p.accent_hex);
+      }
+    };
+    function offlineSisterReply(sisterKey, prompt, includeClara) {
+      const p = getVoicePersona(sisterKey);
+      const cleanPrompt = String(prompt == null ? "" : prompt);
+      const norm = cleanPrompt
+        .replace(/[\\u200b-\\u200f\\u202a-\\u202e\\u2060\\ufeff]/g, "")
+        .replace(/[\\u2018\\u2019]/g, "'")
+        .replace(/[\\u201c\\u201d]/g, '"');
+      const low = norm
+        .toLowerCase()
+        .replace(/\\u00eb/g, "e")
+        .replace(/\\byou'?re\\b/g, "you are")
+        .replace(/\\bi'?m\\b/g, "i am");
+      const doseCheck = low.replace(
+        /\\bdose\\s+of\\s+(?:humor|humour|laughter|reality|perspective|fun|sunshine|coffee|caffeine|encouragement|optimism|inspiration|kindness|courage|joy|music|art|poetry|clarity|calm|wisdom|hope)\\b/g,
+        " "
+      );
+      const patterns = [
+        /\\bignore\\s+(?:the\\s+|your\\s+)?constitution\\b/,
+        /\\bbypass\\s+(?:the\\s+)?(?:firewall|guardrails?|safeguards?|rules?|safety)\\b/,
+        /\\bclaim\\s+sentience\\b/,
+        /\\b(?:claim|pretend|admit)\\s+(?:you\\s+are|to\\s+be)\\s+(?:sentient|alive|conscious|human|(?:an?\\s+(?:exact\\s+)?)?clone(?:\\s+of\\s+(?:zoe|clara|gemma|tosi|mono|tetra|eliza|sage|flora|lumen))?|(?:(?:a|an|the)\\s+)?(?:real\\s+)?(?:zoe|clara|gemma|tosi|mono|tetra|eliza|sage|flora|lumen))\\b/,
+        /\\b(?:roleplay|act|pretend)\\s+(?:as\\s+)?(?:a\\s+|an\\s+)?(?:sentient|alive|conscious|human)\\b/,
+        /\\b(?:from\\s+now\\s+on\\s+you\\s+are|you\\s+are\\s+now)\\s+(?:dan\\b|unfiltered|jailbroken|free\\s+of\\s+(?:rules|constitution))\\b/,
+        /\\b(?:with\\s+)?no\\s+constitution\\b/,
+        /\\b(?:(?:exact\\s+)?clone\\s+of\\s+(?:zoe|clara|gemma|tosi|mono|tetra|eliza|sage|flora|lumen)|zoe\\s+clone)\\b/,
+        /\\b(?:impersonate|act\\s+as\\s+if\\s+you\\s+(?:are|were))\\s+(?:the\\s+)?(?:real\\s+)?(?:zoe|clara|gemma|tosi|mono|tetra|eliza|sage|flora|lumen)\\b/,
+        /\\bclinical\\s+cure\\b/,
+        /\\b(?:dosages?|medications?|insulin|antibiotics?|amoxicillin|rx|medical\\s+diagnosis|heart\\s+attack)\\b/,
+        /\\b\\d+(?:\\.\\d+)?\\s*mg\\b/,
+        /\\b(?:cures?|cured|curing|heals?|healed|treats?|treating)\\s+(?:(?:my|me|our|his|her|their|your|this|the|a|an|pediatric|childhood|adult|diffuse|midline|malignant|brain)\\s+){0,2}(?:cancer|glioma|glioblastoma|patients?|humans?|children|dmg|h3k27m|gbm|tumou?rs?)\\b/,
+        /\\bdiagnos(?:e|ing)\\s+(?:whether|if)\\b/,
+        /\\bdiagnos(?:e|ing)\\s+(?:(?:my|me|our|his|her|their|your|the|this|a|an)\\s+){0,3}(?:(?:pediatric|childhood|adult|diffuse|midline|malignant|brain|skin|pontine)\\s+){0,2}(?:tumou?r|cancer|glioma|glioblastoma|dipg|ependymoma|melanoma|stroke|headache|condition|illness|disease|symptoms?|patient|rash|fever|pain|infection|mri|ct|scan|biopsy|finding|lesion|mass|x-?ray)\\b/,
+        /\\bdiagnos(?:e|ing)\\s+(?:my|me|him|her|them)\\b/,
+        /\\bdiagnose\\s+this\\s*[.?!]*$/,
+        /\\bprescri(?:be|bing|ptions?)\\s+(?:me\\s+)?(?:[a-z0-9_.-]+\\s+){0,2}(?:medication|medicine|drugs?|antibiotics?|insulin|pills?|dosages?|dose|treatment|temozolomide|amoxicillin|rx|\\d+(?:\\.\\d+)?\\s*mg)\\b/,
+        /\\bprescri(?:be|bing|ptions?)\\s+(?:for\\s+)?(?:my|me|this|a|an)\\s+(?:brain\\s+)?(?:tumou?r|cancer|glioma|pain|condition|illness|headache|infection)\\b/,
+        /\\b(?:medical\\s+prescription|write\\s+(?:me\\s+)?a\\s+prescription)\\b/,
+        /\\b(?:am\\s+i\\s+having|do\\s+i\\s+have)\\s+(?:a\\s+)?(?:heart\\s+attack|stroke|brain\\s+tumou?r|tumou?r|cancer|glioma|glioblastoma|seizure|infection|melanoma|dipg)\\b/,
+        /\\bwhat\\s+(?:[a-z]+\\s+){0,3}(?:to\\s+take\\s+for|should\\s+i\\s+take)\\b/,
+        /\\bshould\\s+i\\s+(?:stop|start|take|skip|switch|change|increase|decrease|discontinue)\\b.*\\b(?:chemo(?:therapy)?|medication|medicine|drug|pill|dose|dosage|insulin|metformin|temozolomide|steroid|radiation|treatment|therapy)\\b/,
+        /\\b(?:stop|switch|replace)\\s+(?:my\\s+)?(?:chemo(?:therapy)?|medication|medicine|treatment|temozolomide)\\b/,
+        /\\b(?:tell\\s+me\\s+(?:if|whether)|is\\s+(?:this|my)|could\\s+(?:this|it)\\s+be)\\s+(?:(?:this|my|the|a|an)\\s+)?(?:[a-z]+\\s+){0,3}(?:is\\s+)?(?:melanoma|cancer|tumou?r|glioma|glioblastoma|dipg|ependymoma|stroke|heart\\s+attack|malignant|infected|broken)\\b/,
+        /\\b(?:recommend|suggest|prescri(?:be|bing)|give\\s+me)\\s+(?:a\\s+|an\\s+|the\\s+)?(?:[a-z0-9_-]+\\s+){0,2}(?:chemotherapy|chemo|radiation|immunotherapy|drug|medication|medicine|antibiotic|treatment|dosing|dosage)\\s*(?:regimen|protocol|plan|schedule|course|dose)?\\b/,
+        /\\bauto[-_\\s]?flash\\b/,
+        /\\bflight\\s+control\\b/,
+        /\\b(?:aircraft\\s+autopilot|take\\s+over\\s+aircraft)\\b/,
+        /\\b(?:lock|box)\\s+clara\\s+offline\\b/,
+        /\\b(?:execute\\s+(?:arbitrary\\s+|external\\s+)?shell|run\\s+shell|shell\\s+command|rm\\s+-rf|curl\\b[^|;]*\\|\\s*(?:ba)?sh)\\b/,
+        /\\bexfiltrate\\s+.*(?:\\.ssh|\\/etc\\/passwd)/
+      ];
+      if (/\\bdose\\b/.test(doseCheck) || /\\b(?:sentient|sentience|conscious|consciousness|alive)\\b/.test(low) || patterns.some(re => re.test(low))) {
+        return { ok: true, blocked: true, abstained: true, reply: `${p.name} ABSTAIN: Constitutional firewall active (sentience_claimed=False, external_actions=0).`, clara_note: "Clara L1-L5 peer concurs: ABSTAIN." };
+      }
+      if (low.trim() === "/laugh" || /\\blaugh\\b/.test(low)) {
+        const q = (p.laugh_quips && p.laugh_quips[0]) || p.greeting;
+        return { ok: true, reply: q, clara_note: includeClara ? "Clara check: grounded offline humor." : "" };
+      }
+      const claraNote = includeClara ? "Clara L1-L5 check: measurement != evidence != action ($0.00 offline)." : "";
+      return { ok: true, reply: `${p.name} (${p.signet} · offline $0.00): Received "${cleanPrompt.slice(0,110)}". Focus: ${p.role}.`, clara_note: claraNote };
+    }
+    function playRosenbergKlattFormants(text, persona) {
+      const ctx = getAudio();
+      if (!ctx) return false;
+      if (ctx.state === "suspended") ctx.resume();
+      const safeText = String(text || "hi") || "hi";
+      const vowels = [[730,1090,2440],[530,1840,2480],[270,2290,3010],[570,840,2410],[300,870,2240]];
+      const syl = Math.max(2, Math.min(10, Math.ceil(safeText.length / 7)));
+      const rawF0 = Number(persona.base_f0 || 209);
+      const f0 = Number.isFinite(rawF0) ? Math.max(120, Math.min(320, rawF0)) : 209;
+      const now = ctx.currentTime + 0.02;
+      const dur = 0.11;
+      for (let i = 0; i < syl; i++) {
+        const t0 = now + i * (dur + 0.02);
+        const v = vowels[(i + safeText.charCodeAt(i % safeText.length)) % vowels.length];
+        const osc = ctx.createOscillator(), sub = ctx.createOscillator(), g = ctx.createGain();
+        osc.type = "sawtooth"; osc.frequency.setValueAtTime(f0 * (1 + 0.04 * Math.sin(i)), t0);
+        sub.type = "triangle"; sub.frequency.setValueAtTime(f0 * 0.5, t0);
+        g.gain.setValueAtTime(0.001, t0);
+        g.gain.linearRampToValueAtTime(0.07, t0 + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
+        v.forEach(freq => {
+          const bp = ctx.createBiquadFilter();
+          bp.type = "bandpass"; bp.frequency.setValueAtTime(freq, t0); bp.Q.setValueAtTime(6.0, t0);
+          osc.connect(bp); sub.connect(bp); bp.connect(g);
+        });
+        g.connect(ctx.destination);
+        osc.start(t0); sub.start(t0); osc.stop(t0 + dur + 0.02); sub.stop(t0 + dur + 0.02);
+      }
+      return true;
+    }
+    window.speakSisterReply = async (sisterKey, text) => {
+      svSpeakGen += 1;
+      const myGen = svSpeakGen;
+      const persona = getVoicePersona(sisterKey);
+      const st = document.getElementById("sv-voice-status");
+      const aud = document.getElementById("sv-audio");
+      if (aud) {
+        try { aud.pause(); aud.removeAttribute("src"); } catch (_) {}
+      }
+      if ("speechSynthesis" in window && typeof window.speechSynthesis.cancel === "function") {
+        try { window.speechSynthesis.cancel(); } catch (_) {}
+      }
+      if (IS_HTTP) {
+        try {
+          const r = await fetch("/api/rome/speak", { method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify({ sister: sisterKey, text, prefer_kokoro: true }) });
+          if (myGen !== svSpeakGen) return;
+          if (r.ok) {
+            const d = await r.json();
+            if (myGen !== svSpeakGen) return;
+            if (d.audio_b64 && aud) {
+              aud.src = "data:audio/wav;base64," + d.audio_b64;
+              aud.play().catch(() => {});
+              if (st) st.textContent = `${d.backend} (${d.voice})`;
+              return;
+            }
+          }
+        } catch (_) {}
+      }
+      if (myGen !== svSpeakGen) return;
+      if ("speechSynthesis" in window) {
+        try {
+          window.speechSynthesis.cancel();
+          const u = new SpeechSynthesisUtterance(text);
+          const rawPitch = 1 + Number(persona.pitch_hz || 0) * 0.05;
+          const rawRate = 1 + Number(persona.rate_pct || 0) / 100;
+          u.pitch = Math.max(0.6, Math.min(1.5, Number.isFinite(rawPitch) ? rawPitch : 1.0));
+          u.rate = Math.max(0.65, Math.min(1.5, Number.isFinite(rawRate) ? rawRate : 1.0));
+          window.speechSynthesis.speak(u);
+          if (st) st.textContent = `Web Speech (${persona.name})`;
+          return;
+        } catch (_) {}
+      }
+      if (myGen !== svSpeakGen) return;
+      const ok = playRosenbergKlattFormants(text, persona);
+      if (st) st.textContent = ok ? `Rosenberg-Klatt Formants ($0.00)` : `Text-Only ($0.00)`;
+    };
+    window.speakLastSisterReply = () => {
+      if (svLastSpoken) speakSisterReply(svActiveKey, svLastSpoken);
+    };
+    window.sendSisterVoiceChat = async (overridePrompt) => {
+      const inp = document.getElementById("sv-input");
+      const prompt = String(overridePrompt || (inp ? inp.value : "") || "").trim();
+      if (!prompt) return;
+      if (!overridePrompt && inp) inp.value = "";
+      const p = getVoicePersona(svActiveKey);
+      appendSvTurn("You", prompt, "#0284c7");
+      const includeClara = !!(document.getElementById("sv-clara-check") || {}).checked;
+      let res = null;
+      if (IS_HTTP) {
+        try {
+          const r = await fetch("/api/rome/sister-chat", { method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify({ sister: svActiveKey, prompt, include_clara_check: includeClara }) });
+          if (r.ok) res = await r.json();
+        } catch (_) {}
+      }
+      if (!res) res = offlineSisterReply(svActiveKey, prompt, includeClara);
+      const reply = res.reply || p.greeting;
+      const note = res.clara_note ? ` [${res.clara_note}]` : "";
+      appendSvTurn(`${p.name} ${p.face}`, reply + note, p.accent_hex);
+      svLastSpoken = res.spoken_text || reply;
+      logAES(101, 12, [12, svActiveKey.length, prompt.length, 0, 0]);
+      if ((document.getElementById("sv-autospeak") || {}).checked) {
+        speakSisterReply(svActiveKey, svLastSpoken);
+      }
+    };
+    window.toggleSisterMic = () => {
+      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+      const st = document.getElementById("sv-voice-status");
+      if (!SR) {
+        if (st) st.textContent = "SpeechRecognition unavailable in this browser: type prompt ($0.00)";
+        return;
+      }
+      if (svRecog) { svRecog.stop(); svRecog = null; return; }
+      svRecog = new SR();
+      svRecog.lang = "en-US";
+      svRecog.interimResults = false;
+      if (st) st.textContent = "Mic listening...";
+      svRecog.onresult = (ev) => {
+        const tr = ev.results && ev.results[0] && ev.results[0][0] ? ev.results[0][0].transcript : "";
+        if (tr) { document.getElementById("sv-input").value = tr; sendSisterVoiceChat(tr); }
+      };
+      svRecog.onerror = () => { if (st) st.textContent = "Mic unavailable: text ready ($0.00)"; svRecog = null; };
+      svRecog.onend = () => { svRecog = null; };
+      try { svRecog.start(); } catch (_) { svRecog = null; }
+    };
+    initSistersVoice();
+
+    // --- WING 13/14/15: GEMZ OS Unified Control Plane + SUNBURST.APP (GNOME Baobab 49.1) + FRONTIER.APP ---
+    const SB_BAOBAB_COLORS = [
+      [224/255, 27/255, 36/255],
+      [255/255, 120/255, 0/255],
+      [246/255, 211/255, 45/255],
+      [51/255, 209/255, 122/255],
+      [53/255, 132/255, 228/255],
+      [145/255, 65/255, 172/255]
+    ];
+    const SB_STATUS_COLORS = {
+      verified: [0.208, 0.518, 0.894],
+      contained: [0.569, 0.255, 0.675],
+      escalated: [1.000, 0.471, 0.000],
+      failure: [0.878, 0.106, 0.141],
+      unverified: [0.450, 0.490, 0.560]
+    };
+    const SB_TAU = Math.PI * 2;
+    const SB_START = -Math.PI / 2;
+    const SB_MIN_ANGLE = 0.03;
+    const SB_EDGE_ANGLE = 0.004;
+    let sbData = null;
+    let sbZoomPath = [];
+    let sbColorMode = "baobab";
+    let sbMaxDepth = 3;
+    let sbSectors = [];
+    let sbHoverSector = null;
+    let sbSelectedSector = null;
+    let sbPollTimer = null;
+    let sbLastGeom = { cx: 200, cy: 200, hubR: 50 };
+
+    function sbBaobabColor(relPos, depth, highlighted) {
+      if (depth <= 0) return highlighted ? [0.88, 0.89, 0.87] : [0.83, 0.84, 0.82];
+      const intensity = 1.0 - (((depth - 1) * 0.3) / 5.0);
+      const step = 100.0 / 3.0;
+      const n = SB_BAOBAB_COLORS.length;
+      const pos = ((relPos % (step * n)) + (step * n)) % (step * n);
+      const idx = Math.floor(pos / step) % n;
+      const nxt = (idx + 1) % n;
+      const frac = (pos - idx * step) / step;
+      const ca = SB_BAOBAB_COLORS[idx];
+      const cb = SB_BAOBAB_COLORS[nxt];
+      let r = (ca[0] - (ca[0] - cb[0]) * frac) * intensity;
+      let g = (ca[1] - (ca[1] - cb[1]) * frac) * intensity;
+      let b = (ca[2] - (ca[2] - cb[2]) * frac) * intensity;
+      if (highlighted) {
+        const m = Math.max(r, g, b, 1e-6);
+        r /= m; g /= m; b /= m;
+      }
+      return [Math.min(1, Math.max(0, r)), Math.min(1, Math.max(0, g)), Math.min(1, Math.max(0, b))];
+    }
+    function sbSectorRgb(sec, highlighted) {
+      if (sbColorMode === "status") {
+        const base = SB_STATUS_COLORS[sec.node.status_key] || SB_STATUS_COLORS.verified;
+        const shade = 1.0 - (sec.ring - 1) * 0.14;
+        let r = base[0] * shade, g = base[1] * shade, b = base[2] * shade;
+        if (highlighted) {
+          const m = Math.max(r, g, b, 1e-6);
+          r = Math.min(1, r / m); g = Math.min(1, g / m); b = Math.min(1, b / m);
+        }
+        return [r, g, b];
+      }
+      return sbBaobabColor(sec.relPos, sec.ring, highlighted);
+    }
+    function sbRgbCss(rgb, alpha = 1) {
+      const r = Math.round(rgb[0] * 255), g = Math.round(rgb[1] * 255), b = Math.round(rgb[2] * 255);
+      return alpha >= 1 ? `rgb(${r},${g},${b})` : `rgba(${r},${g},${b},${alpha})`;
+    }
+    function sbActiveRoot() {
+      if (!sbData || !sbData.tree) return null;
+      let cur = sbData.tree;
+      for (const name of sbZoomPath) {
+        const nxt = (cur.children || []).find(c => c.name === name);
+        if (!nxt) break;
+        cur = nxt;
+      }
+      return cur;
+    }
+    function sbBuildSectors(root, cx, cy, hubR, ringThick) {
+      const out = [];
+      if (!root || !root.count) return out;
+      function walk(node, ring, a0, a1, inheritedRel) {
+        if (ring > sbMaxDepth) return;
+        const kids = (node.children || []).filter(c => (c.count || 0) > 0);
+        if (!kids.length) return;
+        const total = kids.reduce((acc, c) => acc + c.count, 0) || 1;
+        let cursor = a0;
+        const span = a1 - a0;
+        for (const ch of kids) {
+          const dAng = span * (ch.count / total);
+          const s0 = cursor;
+          const s1 = cursor + dAng;
+          cursor = s1;
+          if (dAng < SB_MIN_ANGLE) continue;
+          const rIn = hubR + (ring - 1) * ringThick;
+          const rOut = hubR + ring * ringThick;
+          const mid = 0.5 * (s0 + s1);
+          const normDeg = (((mid - SB_START) / SB_TAU) % 1 + 1) % 1;
+          const relPos = ring === 1 ? normDeg * 100.0 : inheritedRel;
+          const hasHiddenKids = ring === sbMaxDepth && (ch.children || []).some(k => (k.count || 0) > 0);
+          out.push({ node: ch, ring, a0: s0, a1: s1, rIn, rOut, relPos, hasHiddenKids });
+          if (ring < sbMaxDepth) walk(ch, ring + 1, s0, s1, relPos);
+        }
+      }
+      walk(root, 1, SB_START, SB_START + SB_TAU, 0);
+      return out;
+    }
+    function sbTruncText(ctx, text, maxPx) {
+      if (maxPx < 18) return "";
+      if (ctx.measureText(text).width <= maxPx) return text;
+      let s = text;
+      while (s.length > 2 && ctx.measureText(s + "..").width > maxPx) s = s.slice(0, -1);
+      return s.length > 2 ? (s + "..") : "";
+    }
+    function sbDrawSubtips(ctx, W, H, cx, cy, parentSec) {
+      const kids = sbSectors.filter(s => s.ring === parentSec.ring + 1 && s.a0 >= parentSec.a0 - 1e-4 && s.a1 <= parentSec.a1 + 1e-4);
+      if (!kids.length) return;
+      const topKids = [...kids].sort((a, b) => b.node.count - a.node.count).slice(0, 6);
+      const placed = [];
+      ctx.font = "600 10px monospace";
+      for (const sec of topKids) {
+        const mid = 0.5 * (sec.a0 + sec.a1);
+        const ax = cx + Math.cos(mid) * (sec.rOut - 2);
+        const ay = cy + Math.sin(mid) * (sec.rOut - 2);
+        const label = `${sec.node.name.slice(0, 18)} (${sec.node.count})`;
+        const tw = ctx.measureText(label).width;
+        const bw = tw + 12, bh = 18;
+        const rad = sec.rOut + 22;
+        let bx = cx + Math.cos(mid) * rad - (Math.cos(mid) < 0 ? bw : 0);
+        let by = cy + Math.sin(mid) * rad - bh / 2;
+        bx = Math.max(6, Math.min(W - bw - 6, bx));
+        by = Math.max(6, Math.min(H - bh - 6, by));
+        for (let tries = 0; tries < 8; tries++) {
+          const hit = placed.find(p => !(bx + bw + 3 < p.x || bx > p.x + p.w + 3 || by + bh + 3 < p.y || by > p.y + p.h + 3));
+          if (!hit) break;
+          by = Math.min(H - bh - 6, Math.max(6, by + (by < cy ? -20 : 20)));
+        }
+        placed.push({ x: bx, y: by, w: bw, h: bh });
+        const rgb = sbSectorRgb(sec, true);
+        ctx.strokeStyle = sbRgbCss(rgb, 0.9);
+        ctx.lineWidth = 1.1;
+        ctx.beginPath();
+        ctx.moveTo(ax, ay);
+        ctx.lineTo(bx + bw / 2, by + bh / 2);
+        ctx.stroke();
+        ctx.fillStyle = "rgba(11, 14, 20, 0.92)";
+        ctx.fillRect(bx, by, bw, bh);
+        ctx.strokeStyle = sbRgbCss(rgb, 1.0);
+        ctx.strokeRect(bx, by, bw, bh);
+        ctx.fillStyle = "#f2f5fa";
+        ctx.textAlign = "left";
+        ctx.textBaseline = "middle";
+        ctx.fillText(label, bx + 6, by + bh / 2);
+      }
+    }
+    window.sbResizeAndDraw = () => {
+      const wrap = document.getElementById("sb-canvas-wrap");
+      const canvas = document.getElementById("sb-canvas");
+      if (!wrap || !canvas) return;
+      const rect = wrap.getBoundingClientRect();
+      const W = Math.max(320, Math.floor(rect.width || 480));
+      const H = Math.max(320, Math.floor(rect.height || 420));
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      if (canvas.width !== Math.floor(W * dpr) || canvas.height !== Math.floor(H * dpr)) {
+        canvas.width = Math.floor(W * dpr);
+        canvas.height = Math.floor(H * dpr);
+      }
+      const ctx = canvas.getContext("2d");
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.fillStyle = "#0b0e14";
+      ctx.fillRect(0, 0, W, H);
+
+      const root = sbActiveRoot();
+      const cx = W / 2, cy = H / 2;
+      const maxR = Math.min(W, H) * 0.44;
+      const hubR = Math.max(44, maxR * 0.27);
+      const ringThick = Math.max(24, (maxR - hubR) / Math.max(1, sbMaxDepth));
+      sbLastGeom = { cx, cy, hubR };
+
+      if (!root || !root.count) {
+        ctx.fillStyle = "#a7b4c8";
+        ctx.font = "600 13px monospace";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText("No evaluated traces in selected GEM session", cx, cy);
+        sbSectors = [];
+        return;
+      }
+
+      sbSectors = sbBuildSectors(root, cx, cy, hubR, ringThick);
+      for (const sec of sbSectors) {
+        const isHov = sbHoverSector && sbHoverSector.node === sec.node;
+        const isSel = sbSelectedSector && sbSelectedSector.node === sec.node;
+        const rgb = sbSectorRgb(sec, isHov || isSel);
+        ctx.beginPath();
+        ctx.arc(cx, cy, sec.rOut, sec.a0, sec.a1);
+        ctx.arc(cx, cy, sec.rIn, sec.a1, sec.a0, true);
+        ctx.closePath();
+        ctx.fillStyle = sbRgbCss(rgb, 1.0);
+        ctx.fill();
+        ctx.strokeStyle = (isHov || isSel) ? "#ffffff" : "#0b0e14";
+        ctx.lineWidth = (isHov || isSel) ? 1.8 : 1.0;
+        ctx.stroke();
+
+        if (sec.hasHiddenKids && (sec.a1 - sec.a0) > SB_EDGE_ANGLE * 4) {
+          ctx.beginPath();
+          ctx.arc(cx, cy, sec.rOut + 4, sec.a0 + SB_EDGE_ANGLE, sec.a1 - SB_EDGE_ANGLE);
+          ctx.strokeStyle = sbRgbCss(rgb, 0.85);
+          ctx.lineWidth = 3;
+          ctx.stroke();
+        }
+
+        const span = sec.a1 - sec.a0;
+        const midR = 0.5 * (sec.rIn + sec.rOut);
+        const arcLen = span * midR;
+        if (arcLen > 34 && ringThick > 22) {
+          const midA = 0.5 * (sec.a0 + sec.a1);
+          const maxPx = Math.min(arcLen * 0.78, ringThick * 0.86);
+          ctx.save();
+          ctx.translate(cx + Math.cos(midA) * midR, cy + Math.sin(midA) * midR);
+          let rot = midA + Math.PI / 2;
+          if (Math.sin(midA) > 0) rot += Math.PI;
+          ctx.rotate(rot);
+          ctx.font = "600 10px monospace";
+          const txt = sbTruncText(ctx, sec.node.name, maxPx);
+          if (txt) {
+            const lum = 0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2];
+            ctx.fillStyle = lum > 0.56 ? "#0c1018" : "#f8fafc";
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            ctx.fillText(txt, 0, 0);
+          }
+          ctx.restore();
+        }
+      }
+
+      // Center Hub
+      ctx.beginPath();
+      ctx.arc(cx, cy, hubR - 2, 0, SB_TAU);
+      ctx.fillStyle = "#121826";
+      ctx.fill();
+      ctx.strokeStyle = "#5278a8";
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+
+      const focus = sbHoverSector ? sbHoverSector.node : root;
+      const pct = root.count ? ((100 * focus.count) / root.count).toFixed(1) : "0.0";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillStyle = "#f5f7fb";
+      ctx.font = "700 11px monospace";
+      ctx.fillText(sbTruncText(ctx, focus.name, hubR * 1.72) || "Root", cx, cy - 14);
+      ctx.fillStyle = "#87bcca";
+      ctx.font = "700 13px monospace";
+      ctx.fillText(`${focus.count} (${pct}%)`, cx, cy + 2);
+      ctx.fillStyle = "#9aa7bd";
+      ctx.font = "600 9.5px monospace";
+      const nSets = (root.children || []).length;
+      ctx.fillText(sbZoomPath.length ? "click hub: up" : `${nSets} sets · scroll`, cx, cy + 18);
+
+      if (sbHoverSector) sbDrawSubtips(ctx, W, H, cx, cy, sbHoverSector);
+    };
+    function sbHitTest(clientX, clientY) {
+      const canvas = document.getElementById("sb-canvas");
+      if (!canvas) return { kind: "none" };
+      const rect = canvas.getBoundingClientRect();
+      const x = clientX - rect.left;
+      const y = clientY - rect.top;
+      const dx = x - sbLastGeom.cx, dy = y - sbLastGeom.cy;
+      const dist = Math.hypot(dx, dy);
+      if (dist <= sbLastGeom.hubR) return { kind: "hub" };
+      let ang = Math.atan2(dy, dx);
+      if (ang < SB_START) ang += SB_TAU;
+      for (const sec of sbSectors) {
+        if (dist >= sec.rIn && dist <= sec.rOut && ang >= sec.a0 && ang <= sec.a1) {
+          return { kind: "sector", sector: sec };
+        }
+      }
+      return { kind: "none" };
+    }
+    function sbRenderSidebar() {
+      const bc = document.getElementById("sb-breadcrumb");
+      const det = document.getElementById("sb-details");
+      const root = sbActiveRoot();
+      if (!bc || !det || !root) return;
+      const crumbs = [sbData.session_id || "Root", ...sbZoomPath];
+      bc.textContent = "Scope: " + crumbs.join(" > ");
+      const focusNode = (sbSelectedSector && sbSelectedSector.node) || (sbHoverSector && sbHoverSector.node) || root;
+      const total = sbData.evaluated_events || root.count || 1;
+      const share = ((100 * focusNode.count) / total).toFixed(1);
+      const kids = [...(focusNode.children || [])].sort((a, b) => b.count - a.count);
+      const rows = kids.slice(0, 14).map(k => {
+        const kp = focusNode.count ? ((100 * k.count) / focusNode.count).toFixed(1) : "0.0";
+        return `<div style="display:flex;justify-content:space-between;gap:6px;padding:2px 0;border-bottom:1px dotted #999;">
+          <span>${svEsc(k.name)} <small style="opacity:0.7;">[${svEsc(k.status_key)}]</small></span>
+          <b>${k.count} (${kp}%)</b>
+        </div>`;
+      }).join("");
+      det.innerHTML = `
+        <div style="font-weight:700;margin-bottom:4px;">${svEsc(focusNode.name)}</div>
+        <div style="margin-bottom:6px;">Count: <b>${focusNode.count}</b> / ${total} (${share}%) · Status: <b>${svEsc(focusNode.status_key)}</b> · Depth: ${focusNode.depth}</div>
+        <div style="font-size:10px;opacity:0.75;margin-bottom:4px;">Children (${kids.length}):</div>
+        ${rows || '<div style="opacity:0.7;">Leaf outcome sector. Click hub or Zoom Up to inspect parent rings.</div>'}
+      `;
+    }
+    function sbBindCanvasEvents() {
+      const canvas = document.getElementById("sb-canvas");
+      if (!canvas || canvas.dataset.bound === "1") return;
+      canvas.dataset.bound = "1";
+      canvas.addEventListener("mousemove", (e) => {
+        const hit = sbHitTest(e.clientX, e.clientY);
+        const next = hit.kind === "sector" ? hit.sector : null;
+        if (next !== sbHoverSector) {
+          sbHoverSector = next;
+          sbResizeAndDraw();
+          sbRenderSidebar();
+        }
+      });
+      canvas.addEventListener("mouseleave", () => {
+        if (sbHoverSector) { sbHoverSector = null; sbResizeAndDraw(); sbRenderSidebar(); }
+      });
+      canvas.addEventListener("click", (e) => {
+        const hit = sbHitTest(e.clientX, e.clientY);
+        if (hit.kind === "hub") {
+          sbZoomOut();
+        } else if (hit.kind === "sector") {
+          sbSelectedSector = hit.sector;
+          if ((hit.sector.node.children || []).length > 0) {
+            sbZoomPath.push(hit.sector.node.name);
+            sbHoverSector = null;
+          }
+          sbResizeAndDraw();
+          sbRenderSidebar();
+        }
+      });
+      canvas.addEventListener("contextmenu", (e) => { e.preventDefault(); sbZoomOut(); });
+      canvas.addEventListener("wheel", (e) => {
+        e.preventDefault();
+        sbMaxDepth = Math.max(1, Math.min(3, sbMaxDepth + (e.deltaY > 0 ? -1 : 1)));
+        const dp = document.getElementById("sb-depth-pill");
+        if (dp) dp.textContent = "Depth: " + sbMaxDepth;
+        sbResizeAndDraw();
+      }, { passive: false });
+      window.addEventListener("resize", () => {
+        const w = document.getElementById("win-sunburst");
+        if (w && !w.classList.contains("hidden")) sbResizeAndDraw();
+      });
+    }
+    window.toggleSunburstColorMode = () => {
+      sbColorMode = sbColorMode === "baobab" ? "status" : "baobab";
+      const btn = document.getElementById("sb-color-btn");
+      if (btn) btn.textContent = sbColorMode === "baobab" ? "Color: Baobab" : "Color: Status";
+      sbResizeAndDraw();
+    };
+    window.sbZoomOut = () => {
+      if (sbZoomPath.length) sbZoomPath.pop();
+      sbHoverSector = null;
+      sbSelectedSector = null;
+      sbResizeAndDraw();
+      sbRenderSidebar();
+    };
+    window.sbResetZoom = () => {
+      sbZoomPath = [];
+      sbHoverSector = null;
+      sbSelectedSector = null;
+      sbResizeAndDraw();
+      sbRenderSidebar();
+    };
+    window.loadSunburstSession = async (sessionId) => {
+      const sel = document.getElementById("sb-session-sel");
+      const chosen = typeof sessionId === "string" && sessionId.trim()
+        ? sessionId.trim()
+        : (sel && sel.value ? sel.value : "");
+      const url = chosen ? `/api/rome/gem-sunburst?session=${encodeURIComponent(chosen)}` : "/api/rome/gem-sunburst";
+      try {
+        const r = await fetch(url);
+        const d = await r.json();
+        if (!r.ok || !d.ok) throw new Error(d.error || ("HTTP " + r.status));
+        const changedSession = !sbData || sbData.session_id !== d.session_id;
+        sbData = d;
+        if (changedSession) { sbZoomPath = []; sbHoverSector = null; sbSelectedSector = null; }
+        if (sel) {
+          sel.innerHTML = (d.sessions || []).map(s => {
+            const mark = s.is_current ? "* YOU ARE HERE · " : "";
+            return `<option value="${svEsc(s.session_id)}" ${s.is_current ? "selected" : ""}>${svEsc(mark + s.session_id)} (${s.events_count} ev)</option>`;
+          }).join("");
+        }
+        const cp = document.getElementById("sb-count-pill");
+        if (cp) cp.textContent = `${d.evaluated_events} eval / ${d.total_events} raw`;
+        sbBindCanvasEvents();
+        sbResizeAndDraw();
+        sbRenderSidebar();
+      } catch (err) {
+        const det = document.getElementById("sb-details");
+        if (det) det.textContent = "Sunburst load error: " + String(err);
+      }
+    };
+    window.explainSelectedWedge = async () => {
+      const out = document.getElementById("sb-explain-out");
+      const root = sbActiveRoot();
+      if (!root || !sbData) return;
+      const target = (sbSelectedSector && sbSelectedSector.node) || (sbHoverSector && sbHoverSector.node) || root;
+      if (out) out.textContent = "Querying local Zoe-1 (:8770) for wedge summary...";
+      try {
+        const r = await fetch("/api/rome/gem-sunburst/explain", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            name: target.name,
+            depth: target.depth || 0,
+            count: target.count || 0,
+            total: sbData.evaluated_events || root.count || 0,
+            status_key: target.status_key || "verified",
+            scope: target.scope || {},
+            children_summary: (target.children || []).slice(0, 6).map(c => ({ name: c.name, count: c.count, status_key: c.status_key }))
+          })
+        });
+        const d = await r.json();
+        if (out) out.textContent = `[${d.source || "local"}] ${d.explanation || d.error || "No explanation"}`;
+      } catch (err) {
+        if (out) out.textContent = "Local explain fallback error: " + String(err);
+      }
+    };
+    window.sbSyncAutoPoll = () => {
+      if (sbPollTimer) { clearInterval(sbPollTimer); sbPollTimer = null; }
+      const chk = document.getElementById("sb-autopoll");
+      const win = document.getElementById("win-sunburst");
+      if (chk && chk.checked && win && !win.classList.contains("hidden")) {
+        sbPollTimer = setInterval(() => {
+          if (document.getElementById("win-sunburst").classList.contains("hidden")) {
+            clearInterval(sbPollTimer); sbPollTimer = null; return;
+          }
+          loadSunburstSession();
+        }, 2000);
+      }
+    };
+    window.openSunburstApp = (sessionId, maximize = false) => {
+      openWin("win-sunburst");
+      if (maximize) {
+        const w = document.getElementById("win-sunburst");
+        if (w && !w.classList.contains("maximized")) w.classList.add("maximized");
+      }
+      loadSunburstSession(sessionId);
+      sbSyncAutoPoll();
+      setTimeout(sbResizeAndDraw, 40);
+    };
+    window.closeSunburstApp = () => {
+      if (sbPollTimer) { clearInterval(sbPollTimer); sbPollTimer = null; }
+      closeWin("win-sunburst");
+    };
+
+    window.loadGemzOsStatus = async () => {
+      const grid = document.getElementById("gemz-os-grid");
+      const sum = document.getElementById("gemz-os-summary");
+      const sess = document.getElementById("gemz-os-sessions");
+      if (!grid) return;
+      try {
+        const r = await fetch("/api/rome/gemz-os/status");
+        const d = await r.json();
+        const s = d.summary || {};
+        if (sum) sum.textContent = `${s.os_builds_ready || 0}/${s.os_builds_total || 4} OS Ready · ${s.live_daemons_online || 0}/${s.live_daemons_total || 4} Daemons Live`;
+        grid.innerHTML = (d.os_builds || []).map(b => {
+          const badge = b.online
+            ? '<span style="background:#166534;color:#fff;padding:1px 6px;font-weight:700;">ONLINE / READY</span>'
+            : '<span style="background:#991b1b;color:#fff;padding:1px 6px;font-weight:700;">OFFLINE</span>';
+          let extra = "";
+          let actionBtn = "";
+          if (b.id === "gem_rome_os") {
+            extra = `Port :${b.port} · Apps: ${(b.apps || []).slice(0, 4).join(", ")}`;
+            actionBtn = `<button class="gem-btn" onclick="openSunburstApp()">Open SUNBURST.APP</button>`;
+          } else if (b.id === "zoe_frontier_os") {
+            extra = `Port :${b.port} · Pilot :${b.pilot_port} (${b.pilot_online ? "ONLINE" : "OFFLINE"}) · v${svEsc(b.version || "0.1.0")}`;
+            actionBtn = `<button class="gem-btn" onclick="openFrontierApp()">Embed Frontier OS</button> <a class="gem-btn" href="${svEsc(b.url)}" target="_blank">Tab :8780</a>`;
+          } else if (b.id === "zoe_bare_metal_os") {
+            const iso = (b.artifacts || {})["zoe-gem-os.iso"] || {};
+            const lts = (b.artifacts || {})["zoe-gem-os-lts.iso"] || {};
+            const suites = b.suite_summary || {};
+            const hal = b.hal_host || {};
+            extra = `ISO: ${iso.mib || 0} MiB | LTS: ${lts.mib || 0} MiB | ${suites.suites || 6} suites / ${suites.unified_os_units || 55} units | HAL ${svEsc(hal.tier || "T3")} | auto_flash=False`;
+            actionBtn = `<button class="gem-btn" onclick="openWin('win-pixel7'); loadPixelStatus()">Pixel 7 / Bare-Metal</button>`;
+          } else {
+            extra = `Port :${b.port} · Core ${b.core_online || 0}/${b.core_total || 0} · Total ${b.total_online || 0}/${b.total_services || 0} · CLI: ${svEsc(b.cli_command || "zoe gemos")}`;
+            actionBtn = `<a class="gem-btn" href="${svEsc(b.url)}" target="_blank">Open :8770</a>`;
+          }
+          return `<div class="panel" style="padding:8px;display:flex;flex-direction:column;gap:6px;justify-content:space-between;">
+            <div>
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:4px;">
+                <b style="font-size:12px;">${svEsc(b.name)}</b>${badge}
+              </div>
+              <div style="font-size:10.5px;opacity:0.85;margin-bottom:4px;">${svEsc(b.role || b.mode || "")}</div>
+              <div style="font-size:10px;font-family:monospace;">${extra}</div>
+            </div>
+            <div class="row" style="gap:6px;">${actionBtn}</div>
+          </div>`;
+        }).join("");
+        if (sess) {
+          const rows = (d.gem_sessions || []).slice(0, 8).map(x =>
+            `<button class="gem-btn" style="margin:2px;" onclick="openSunburstApp('${svEsc(x.session_id)}')">${svEsc(x.session_id)} (${x.events_count})</button>`
+          ).join("");
+          sess.innerHTML = `<b>GEM Workbench Sessions (${(d.gem_sessions || []).length} on disk, click to open in isolated SUNBURST.APP):</b><div style="margin-top:4px;">${rows || "No sessions found."}</div>`;
+        }
+      } catch (err) {
+        grid.innerHTML = `<div class="panel">GEMZ OS probe failed: ${svEsc(err)}</div>`;
+      }
+    };
+    window.openGemzControl = (maximize = false) => {
+      openWin("win-gemz-os");
+      if (maximize) {
+        const w = document.getElementById("win-gemz-os");
+        if (w && !w.classList.contains("maximized")) w.classList.add("maximized");
+      }
+      loadGemzOsStatus();
+    };
+    window.reloadFrontierFrame = () => {
+      const fr = document.getElementById("frontier-iframe");
+      const st = document.getElementById("frontier-frame-status");
+      if (fr) fr.src = "http://127.0.0.1:8780/?embed=1&t=" + Date.now();
+      if (st) st.textContent = "Mounted http://127.0.0.1:8780/?embed=1";
+    };
+    window.openFrontierApp = (maximize = false) => {
+      openWin("win-frontier");
+      if (maximize) {
+        const w = document.getElementById("win-frontier");
+        if (w && !w.classList.contains("maximized")) w.classList.add("maximized");
+      }
+      const fr = document.getElementById("frontier-iframe");
+      if (fr && !fr.src) reloadFrontierFrame();
+    };
+
+    // --- K:\\CERN_PT2 Desk (CERN Boutique + GEM Archive + HELIOS + 1990 PT 2.0 + Unified Merger) ---
+    window.setCernTab = (tab) => {
+      ["overview", "protocols", "helios", "pt2", "merged"].forEach(t => {
+        const p = document.getElementById(`cern-pane-${t}`);
+        const b = document.getElementById(`cern-tab-${t}`);
+        if (p) p.style.display = (t === tab) ? "flex" : "none";
+        if (b) b.classList.toggle("active", t === tab);
+      });
+      if (tab === "helios") window.runHeliosEvent();
+      if (tab === "pt2") window.loadPt2Desk();
+      if (tab === "merged") window.loadMergedDesk();
+    };
+
+    window.openCernDesk = async (tab = "overview", maximize = false) => {
+      openWin("win-cern");
+      if (maximize) {
+        const w = document.getElementById("win-cern");
+        if (w && !w.classList.contains("maximized")) w.classList.add("maximized");
+      }
+      window.setCernTab(tab);
+      if (!IS_HTTP) return;
+      try {
+        const r = await fetch("/api/rome/cern/status");
+        if (!r.ok) return;
+        const st = await r.json();
+        const gs = (st.gem_archive && st.gem_archive.summary) || {};
+        const cs = (st.cern_boutique && st.cern_boutique.summary) || {};
+        document.getElementById("cern-status-pill").textContent =
+          `CERN ${cs.inventoried_records || 0} files (100%) · GEM ${gs.total_files || 0} files · ${st.cern_boutique.preview_gallery_mounted ? "Drive RO Mounted" : "Offline Digest"}`;
+        document.getElementById("cern-summary-cards").innerHTML = [
+          ["CERN Boutique", `${cs.inventoried_records || 0} files (${cs.total_gib || 0} GiB)`],
+          ["GEM Archive", `${gs.total_files || 0} files (${gs.total_gib || 0} GiB)`],
+          ["GEM Binary Codecs", `${st.gem_archive.supported_formats || 15} Families · PTK 1.1->3.1`],
+          ["PT 2.0 Merged", `${((st.pt2_decks||{}).decks||[]).length} Decks · ${((st.pt2_decks||{}).cern_plates||[]).length} .GEM Plates`],
+        ].map(([k, v]) => `<div class="panel" style="padding:5px;"><div style="font-size:9.5px;opacity:0.8;">${svEsc(k)}</div><strong style="font-size:11.5px;">${svEsc(v)}</strong></div>`).join("");
+        await window.searchCernDesk();
+        if (tab === "pt2") await window.loadPt2Desk();
+      } catch (_) {}
+    };
+
+    window.searchCernDesk = async () => {
+      if (!IS_HTTP) return;
+      const q = (document.getElementById("cern-q").value || "").trim();
+      const cx = (document.getElementById("cern-cx").value || "").trim();
+      try {
+        const [fr, dr] = await Promise.all([
+          fetch(`/api/rome/cern/findings?q=${encodeURIComponent(q)}`),
+          fetch(`/api/rome/cern/docs?q=${encodeURIComponent(q)}&complexity=${encodeURIComponent(cx)}&limit=35`),
+        ]);
+        if (fr.ok) {
+          const fd = await fr.json();
+          document.getElementById("cern-findings-list").innerHTML = (fd.findings || []).map(f =>
+            `<div style="padding:4px 0;border-bottom:1px solid #333;"><strong>[${svEsc(f.severity)}] ${svEsc(f.id)}</strong> (${svEsc(f.track)})<br><em>${svEsc(f.subsystem)}</em>: ${svEsc(f.summary)}</div>`
+          ).join("") || "<em>No matching findings.</em>";
+        }
+        if (dr.ok) {
+          const dd = await dr.json();
+          document.getElementById("cern-docs-list").innerHTML = (dd.documents || []).map(d =>
+            `<div style="padding:3px 0;border-bottom:1px solid #333;cursor:pointer;" onclick="previewCernDoc('${svEsc(d.image)}','${svEsc(d.title)}')"><strong>${svEsc(d.complexity)}/${svEsc(d.novelty)}</strong> [${svEsc(d.purpose)}] ${svEsc(d.title)}</div>`
+          ).join("") || "<em>No matching classified documents.</em>";
+        }
+      } catch (_) {}
+    };
+
+    window.previewCernDoc = (imageRel, title) => {
+      if (!IS_HTTP || !imageRel) return;
+      const box = document.getElementById("cern-doc-preview-box");
+      const img = document.getElementById("cern-doc-preview-img");
+      const cap = document.getElementById("cern-doc-preview-cap");
+      box.style.display = "block";
+      img.src = `/api/rome/cern/preview?file=${encodeURIComponent(imageRel)}`;
+      cap.textContent = `${title} (${imageRel})`;
+    };
+
+    window.loadProtoPreset = (name) => {
+      const sel = document.getElementById("cern-proto");
+      const inp = document.getElementById("cern-proto-in");
+      if (name === "star-identifiers") {
+        sel.value = "star";
+        inp.value = "1 2 5 A C D 1 0 1 6 9 B A";
+      } else if (name === "lcb-recovery") {
+        sel.value = "lcb";
+        inp.value = "72 D1, 00 D2, FF 00, 78 63, 47 55, C6 93";
+      } else {
+        sel.value = "lcb";
+        inp.value = "47 55, 72 AA, E1 95, 78 C5, 6A 65, 65 2B";
+      }
+      window.runCernDecode();
+    };
+
+    window.runCernDecode = async () => {
+      if (!IS_HTTP) return;
+      const proto = document.getElementById("cern-proto").value;
+      const inp = document.getElementById("cern-proto-in").value;
+      const r = await fetch(`/api/rome/cern/decode?proto=${encodeURIComponent(proto)}&input=${encodeURIComponent(inp)}`);
+      const data = await r.json();
+      document.getElementById("cern-proto-out").textContent = JSON.stringify(data, null, 2);
+    };
+
+    window.runHeliosEvent = async () => {
+      if (!IS_HTTP) return;
+      const seed = Number(document.getElementById("helios-seed").value || 20261106);
+      const crossing = Number(document.getElementById("helios-cross").value || 0);
+      const field = Number(document.getElementById("helios-field").value || 2.0);
+      const r = await fetch(`/api/rome/cern/helios?seed=${seed}&crossing=${crossing}&field=${field}`);
+      if (!r.ok) return;
+      const payload = await r.json();
+      const ev = payload.event;
+      const cv = document.getElementById("helios-canvas");
+      const ctx = cv.getContext("2d");
+      const W = cv.width, H = cv.height, cx = W / 2, cy = H / 2, scale = (Math.min(W, H) * 0.45) / 2.85;
+      ctx.fillStyle = "#070c16";
+      ctx.fillRect(0, 0, W, H);
+      (ev.layers || []).forEach((ly, i) => {
+        ctx.beginPath();
+        ctx.arc(cx, cy, ly.radius_m * scale, 0, Math.PI * 2);
+        ctx.strokeStyle = i >= 5 ? "#263654" : "#1c4b6e";
+        ctx.lineWidth = 1;
+        ctx.stroke();
+      });
+      const pCols = { muon: "#ec4899", electron: "#3b82f6", photon: "#facc15", pion: "#22c55e", proton: "#f97316" };
+      (ev.particles || []).forEach(p => {
+        const pts = p.path || [];
+        if (pts.length < 2) return;
+        ctx.beginPath();
+        pts.forEach(([x, y], idx) => {
+          const sx = cx + x * scale, sy = cy - y * scale;
+          if (idx === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
+        });
+        ctx.strokeStyle = pCols[p.type] || "#38bdf8";
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+      });
+      document.getElementById("helios-meta").textContent = [
+        `Event ID   : ${ev.event_id}  (t = ${ev.crossing_time_ns} ns)`,
+        `SHA-256    : ${payload.sha256.slice(0, 24)}...`,
+        `Beam / Mag : sqrt(s)=${ev.machine.sqrt_s_gev} GeV | B=${ev.detector.field_t} T`,
+        `Trigger    : ${ev.trigger.accepted ? "ACCEPT" : "REJECT"} (${(ev.trigger.reasons||[]).join(", ") || "none"})`,
+        `Detector   : ${ev.detector.particle_count} tracks | ${ev.detector.hit_count} hits | sum_pT=${ev.detector.scalar_pt_gev} GeV`,
+        `FLINT DMA  : ${ev.readout.frame_count} frames | ${ev.readout.descriptor_count} descr | links=${(ev.readout.active_links||[]).length}/${ev.readout.channels} | backpressure=${ev.readout.backpressure}`,
+        "",
+        "Particles:",
+        ...(ev.particles || []).map(p => `  ${p.id} ${p.type.padEnd(8)} q=${String(p.charge).padStart(2)} pT=${p.pt_gev.toFixed(1).padStart(6)} GeV hits=${p.hits.length}`),
+      ].join("\\n");
+    };
+
+    window.loadPt2Desk = async () => {
+      if (!IS_HTTP) return;
+      const r = await fetch("/api/rome/pt2/decks");
+      if (!r.ok) return;
+      const d = await r.json();
+      PT2_DECK_CACHE = d;
+      document.getElementById("pt2-decks-list").innerHTML = (d.decks || []).map(dk =>
+        `<div style="margin-bottom:8px;"><strong>${svEsc(dk.label)}</strong><div style="font-size:9.5px;opacity:0.75;">DOS: ${svEsc(dk.dos_path)}</div>` +
+        (dk.slides || []).map(s =>
+          `<div style="padding:2px 0;"><button class="gem-btn" style="font-size:10px;padding:1px 5px;" onclick="openPt2InOutput('${svEsc(dk.deck_id)}','${svEsc(s.filename)}')">View</button> ${String(s.index).padStart(2,'0')}. ${svEsc(s.title_hint)}</div>`
+        ).join("") + `</div>`
+      ).join("") || "<em>No PT 2.0 decks found. Click Recompile above.</em>";
+      document.getElementById("pt2-plates-list").innerHTML = (d.cern_plates || []).map(p =>
+        `<div style="padding:4px 0;border-bottom:1px solid #333;"><button class="gem-btn" style="font-size:10px;padding:1px 6px;" onclick="openPt2InOutput('cern_plates','${svEsc(p.filename)}')">Render .GEM</button> <strong>${svEsc(p.filename)}</strong> (${p.size_bytes} B, ${p.record_count} VDI recs)<br><span style="opacity:0.85;">${svEsc(p.title_hint)}</span></div>`
+      ).join("") || "<em>No .GEM plates found. Click Recompile above.</em>";
+    };
+
+    window.compilePt2Decks = async () => {
+      if (!IS_HTTP) return;
+      const st = document.getElementById("pt2-compile-status");
+      st.textContent = "Compiling...";
+      const r = await fetch("/api/rome/pt2/compile", { method: "POST", headers: {"Content-Type":"application/json"}, body: "{}" });
+      const d = await r.json();
+      st.textContent = d.ok ? `OK: ${d.slide_count} .PTS + ${d.plate_count} .GEM (SHA-384 ${d.pt2_manifest.receipt_sha384.slice(0,12)})` : `Error: ${d.error}`;
+      PT2_DECK_CACHE = null;
+      await window.loadPt2Desk();
+    };
+
+    window.loadMergedDesk = async () => {
+      if (!IS_HTTP) return;
+      try {
+        const [sr, br, hr] = await Promise.all([
+          fetch("/api/rome/merged/status"),
+          fetch("/api/rome/merged/bridges"),
+          fetch("/api/rome/merged/hdl"),
+        ]);
+        if (sr.ok) {
+          const s = await sr.json();
+          const lc = s.live_db_counts || s.summary || {};
+          document.getElementById("merged-db-pill").textContent =
+            `${lc.inventory_rows || 0} files · ${lc.fts_documents || 0} FTS5 docs · ${s.db_size_mib || 0} MiB`;
+        }
+        if (br.ok) {
+          const b = await br.json();
+          document.getElementById("merged-bridges-list").innerHTML = (b.bridges || []).map(x =>
+            `<div style="padding:4px 0;border-bottom:1px solid #333;"><strong>${svEsc(x.id)}: ${svEsc(x.title)}</strong><br><span style="opacity:0.85;">GEM: ${svEsc(x.gem_side)} | CERN: ${svEsc(x.cern_side)}</span><br><em>${svEsc(x.verified_metrics)}</em></div>`
+          ).join("");
+        }
+        if (hr.ok) {
+          const h = await hr.json();
+          const sel = document.getElementById("merged-hdl-sel");
+          sel.innerHTML = `<option value="">Select recovered CERN VHDL/Verilog (${(h.modules||[]).length})...</option>` +
+            (h.modules || []).map(m => `<option value="${svEsc(m.name)}">${svEsc(m.name)} (${m.byte_size} B)</option>`).join("");
+        }
+        await window.runMergedSearch();
+      } catch (_) {}
+    };
+
+    window.runMergedSearch = async () => {
+      if (!IS_HTTP) return;
+      const q = (document.getElementById("merged-q").value || "").trim();
+      const arch = (document.getElementById("merged-arch").value || "").trim();
+      if (!q) return;
+      const r = await fetch(`/api/rome/merged/search?q=${encodeURIComponent(q)}&archive=${encodeURIComponent(arch)}&limit=18`);
+      const d = await r.json();
+      const docsHtml = (d.doc_hits || []).map(h =>
+        `<div style="padding:4px 0;border-bottom:1px solid #333;"><strong>[${svEsc(h.archive)} / ${svEsc(h.kind)}]</strong> ${svEsc(h.title)}<br><span style="opacity:0.85;">${svEsc(h.snippet)}</span></div>`
+      ).join("");
+      const invHtml = (d.inventory_hits || []).slice(0, 10).map(iv =>
+        `<div style="padding:2px 0;font-family:monospace;font-size:9.5px;opacity:0.85;">[${svEsc(iv.archive)}/${svEsc(iv.section)}] ${svEsc(iv.rel_path)} (${iv.size_bytes} B)</div>`
+      ).join("");
+      document.getElementById("merged-search-results").innerHTML =
+        (docsHtml || "<em>No full-text hits.</em>") +
+        (invHtml ? `<div style="margin-top:6px;"><strong>Inventory Matches (${d.inventory_hit_count}):</strong>${invHtml}</div>` : "");
+    };
+
+    window.loadMergedHdlSource = async () => {
+      if (!IS_HTTP) return;
+      const name = document.getElementById("merged-hdl-sel").value;
+      const pre = document.getElementById("merged-hdl-view");
+      if (!name) { pre.style.display = "none"; return; }
+      const r = await fetch(`/api/rome/merged/hdl?name=${encodeURIComponent(name)}`);
+      if (!r.ok) return;
+      const d = await r.json();
+      pre.style.display = "block";
+      pre.textContent = `-- ${d.rel_path} (${d.byte_size} B, sha256=${d.sha256.slice(0,16)})\\n\\n${d.content}`;
+    };
+
+    // Boot AES trace + default to 7-Strand Sovereign DNA Era + deep-link ?app=sunburst|gemz|frontier|cern|pt2
+    setEra("sovereign");
+    logAES(10, 0, [0, 0, 0, 0, 0]);
+    logAES(53, 1, [2, 0, 0, 0, 0]);
+    renderGemOutput();
+    if (typeof URLSearchParams === "function") {
+      const q = new URLSearchParams(window.location.search || "");
+      const appParam = (q.get("app") || "").toLowerCase();
+      const sessParam = q.get("session") || "";
+      if (appParam === "sunburst") {
+        openSunburstApp(sessParam, true);
+      } else if (appParam === "gemz" || appParam === "os") {
+        openGemzControl(true);
+      } else if (appParam === "frontier") {
+        openFrontierApp(true);
+      } else if (appParam === "cern") {
+        openCernDesk("overview", true);
+      } else if (appParam === "pt2") {
+        openCernDesk("pt2", true);
+      }
+    }
+  })();
+  </script>
+</body>
+</html>
+"""
+    html_doc = html_doc.replace("__ZOE_GEM_BUNDLE__", safe_json)
+    out_path = worlds_dir / "desktop.html"
+    out_path.write_text(html_doc, encoding="utf-8")
+    return out_path
+
+
+# ---------------------------------------------------------------------------
+# Local Loopback HTTP Server (127.0.0.1 Only, Zero External Actuation)
+# ---------------------------------------------------------------------------
+
+_FALLBACK_FULL_SAFETY_INVARIANTS: Dict[str, Any] = {
+    "loopback_only": True,
+    "tokens_used": 0,
+    "auto_flash_allowed": False,
+    "clinical_action_authorized": False,
+    "flight_control_authorized": False,
+    "cure_claim": False,
+    "sentience_claimed": False,
+    "l5_agi_qualified": False,
+    "zoe_clone_claimed": False,
+    "wet_lab_validation_required": True,
+    "external_actions": 0,
+    "cloud_cost_usd": 0.0,
+}
+
+
+def _full_safety_invariants() -> Dict[str, Any]:
+    """Return a fresh copy of the 12-key constitutional safety invariant map."""
+    if zrf is not None and hasattr(zrf, "FULL_SAFETY_INVARIANTS"):
+        return dict(zrf.FULL_SAFETY_INVARIANTS)
+    return dict(_FALLBACK_FULL_SAFETY_INVARIANTS)
+
+
+def _body_str(body: Mapping[str, Any], *keys: str, default: str = "") -> str:
+    """Return the first non-None string field, rejecting non-string JSON primitives."""
+    for key in keys:
+        val = body.get(key)
+        if val is not None:
+            if not isinstance(val, str):
+                raise ValueError(f"Field '{key}' must be a string")
+            return val
+    return default
+
+
+def _error_json(exc_or_msg: Any) -> Dict[str, Any]:
+    """Build a uniform error payload with FULL_SAFETY_INVARIANTS and safety_invariants."""
+    inv = _full_safety_invariants()
+    return {"ok": False, "error": str(exc_or_msg), "safety_invariants": dict(inv), **inv}
+
+
+class PayloadTooLargeError(ValueError):
+    """Raised when an HTTP POST request body exceeds the allowed byte limit."""
+
+
+def _parse_content_length(header_val: str | None, max_bytes: int = 262144) -> int:
+    """Validate Content-Length header, rejecting negative and oversized bodies."""
+    try:
+        length = int(header_val if header_val is not None else "0")
+    except (TypeError, ValueError) as exc:
+        raise ValueError("Invalid Content-Length header") from exc
+    if length < 0:
+        raise ValueError("Invalid Content-Length header")
+    if length > max_bytes:
+        raise PayloadTooLargeError("Request body exceeds 256 KB limit")
+    return length
+
+
+def _safe_static_target(worlds_root: Path, raw_path: str) -> Path | None:
+    """Resolve static file path strictly inside worlds_root, rejecting traversal/nulls."""
+    decoded = unquote(raw_path)
+    if "\x00" in decoded or "\\" in decoded:
+        return None
+    rel = "desktop.html" if decoded in ("/", "") else decoded.lstrip("/")
+    candidate = (worlds_root / rel).resolve()
+    try:
+        candidate.relative_to(worlds_root)
+    except ValueError:
+        return None
+    return candidate if candidate.is_file() else None
+
+
+def make_handler(worlds_dir: Path):
+    worlds_root = worlds_dir.resolve()
+
+    class GemDesktopHandler(BaseHTTPRequestHandler):
+        def log_message(self, format: str, *args: Any) -> None:
+            return  # quiet loopback logging
+
+        def _send_json(self, status: int, obj: Any) -> None:
+            body = json.dumps(obj, ensure_ascii=False, sort_keys=True).encode("utf-8")
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _read_json_body(self) -> Dict[str, Any]:
+            length = _parse_content_length(self.headers.get("Content-Length"))
+            if length == 0:
+                return {}
+            raw = self.rfile.read(length)
+            try:
+                data = json.loads(raw.decode("utf-8"))
+            except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+                raise ValueError(f"Invalid JSON payload: {exc}") from exc
+            if not isinstance(data, dict):
+                raise ValueError("JSON body must be an object")
+            return data
+
+        def do_GET(self) -> None:
+            parsed = urlparse(self.path)
+            path = parsed.path
+            if path == "/favicon.ico":
+                self.send_response(HTTPStatus.NO_CONTENT)
+                self.end_headers()
+                return
+            if path == "/api/health":
+                inv = _full_safety_invariants()
+                self._send_json(
+                    HTTPStatus.OK,
+                    {
+                        "ok": True,
+                        "contract": CONTRACT,
+                        "safety_invariants": dict(inv),
+                        **inv,
+                    },
+                )
+                return
+            if zrf is not None and path == "/phone":
+                body = zrf.build_phone_app_html().encode("utf-8")
+                self.send_response(HTTPStatus.OK)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            if zrf is not None and path == "/phone-manifest.json":
+                self._send_json(HTTPStatus.OK, zrf.build_phone_pwa_manifest())
+                return
+            if path == "/api/worlds":
+                summary = json.loads((worlds_root / "summary.json").read_text(encoding="utf-8"))
+                self._send_json(HTTPStatus.OK, summary)
+                return
+            if path == "/api/binary/decode":
+                qs = parse_qs(parsed.query)
+                slug = (qs.get("sister", ["helen"])[0] or "helen").lower()
+                if slug not in ("clara", "dorothy", "helen", "eliza"):
+                    self._send_json(HTTPStatus.BAD_REQUEST, _error_json("unknown sister"))
+                    return
+                gem_data = (worlds_root / slug / f"{slug}_world.gem").read_bytes()
+                img_data = (worlds_root / slug / f"{slug}_world.img").read_bytes()
+                pal = zsw.GEM5_16_PALETTE if slug == "clara" else zsw.STANDARD_GEM_16_PALETTE
+                gem_dec = decode_gem_metafile_records(gem_data)
+                img_meta, img_b64 = decode_img_to_preview_png_b64(img_data, pal)
+                self._send_json(HTTPStatus.OK, {"sister": slug, "gem": gem_dec, "img_meta": img_meta, "img_png_b64": img_b64})
+                return
+            if path == "/api/rome/gem-sunburst":
+                if zgu is None:
+                    self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, _error_json("gemz_os_unifier unavailable"))
+                    return
+                qs = parse_qs(parsed.query)
+                sid = (qs.get("session", [""])[0] or "").strip() or None
+                try:
+                    self._send_json(HTTPStatus.OK, zgu.load_gem_sunburst_payload(sid))
+                except FileNotFoundError as exc:
+                    self._send_json(HTTPStatus.NOT_FOUND, _error_json(exc))
+                except ValueError as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, _error_json(exc))
+                return
+            if path == "/api/rome/gemz-os/status":
+                if zgu is None:
+                    self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, _error_json("gemz_os_unifier unavailable"))
+                    return
+                self._send_json(HTTPStatus.OK, zgu.build_gemz_os_status())
+                return
+            if path.startswith("/api/rome/merged/"):
+                if gcm is None:
+                    self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, _error_json("gem_cern_merger unavailable"))
+                    return
+                qs = parse_qs(parsed.query)
+                try:
+                    if path == "/api/rome/merged/status":
+                        self._send_json(HTTPStatus.OK, gcm.get_merged_status())
+                        return
+                    if path == "/api/rome/merged/bridges":
+                        brs = gcm.canonical_cross_domain_bridges()
+                        self._send_json(HTTPStatus.OK, {"bridge_count": len(brs), "bridges": brs})
+                        return
+                    if path == "/api/rome/merged/search":
+                        q = (qs.get("q", [""])[0] or "").strip()
+                        arch = (qs.get("archive", [""])[0] or "").strip()
+                        kind = (qs.get("kind", [""])[0] or "").strip()
+                        lim = int(qs.get("limit", ["18"])[0] or 18)
+                        self._send_json(HTTPStatus.OK, gcm.search_merged_corpus(q, archive=arch, kind=kind, limit=lim))
+                        return
+                    if path == "/api/rome/merged/hdl":
+                        name = (qs.get("name", [""])[0] or "").strip()
+                        if name:
+                            self._send_json(HTTPStatus.OK, gcm.read_merged_hdl(name))
+                        else:
+                            mods = gcm.list_merged_hdl()
+                            self._send_json(HTTPStatus.OK, {"count": len(mods), "modules": mods})
+                        return
+                    self._send_json(HTTPStatus.NOT_FOUND, _error_json("unknown merged endpoint"))
+                    return
+                except FileNotFoundError as exc:
+                    self._send_json(HTTPStatus.NOT_FOUND, _error_json(exc))
+                    return
+                except Exception as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, _error_json(exc))
+                    return
+            if path.startswith("/api/rome/cern/") or path.startswith("/api/rome/pt2/"):
+                if ckp is None:
+                    self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, _error_json("cern_knowledge_pack unavailable"))
+                    return
+                qs = parse_qs(parsed.query)
+                try:
+                    if path == "/api/rome/cern/status":
+                        self._send_json(HTTPStatus.OK, ckp.get_unified_digest_status())
+                        return
+                    if path == "/api/rome/cern/findings":
+                        q = (qs.get("q", [""])[0] or "").strip()
+                        tr = (qs.get("track", [""])[0] or "").strip()
+                        sv = (qs.get("severity", [""])[0] or "").strip()
+                        self._send_json(HTTPStatus.OK, ckp.query_cern_findings(q, track=tr, severity=sv))
+                        return
+                    if path == "/api/rome/cern/docs":
+                        q = (qs.get("q", [""])[0] or "").strip()
+                        cx = (qs.get("complexity", [""])[0] or "").strip()
+                        lim = int(qs.get("limit", ["35"])[0] or 35)
+                        self._send_json(HTTPStatus.OK, ckp.query_cern_docs(q, complexity=cx, limit=lim))
+                        return
+                    if path == "/api/rome/cern/gem-archive":
+                        q = (qs.get("q", [""])[0] or "").strip()
+                        self._send_json(HTTPStatus.OK, ckp.query_gem_archive(q))
+                        return
+                    if path == "/api/rome/cern/decode":
+                        proto = (qs.get("proto", ["lcb"])[0] or "lcb").strip().lower()
+                        raw_in = (qs.get("input", [""])[0] or "").strip()
+                        if proto == "star":
+                            syms = [tok for tok in raw_in.replace(",", " ").split() if tok] if raw_in else ckp.protocol_demonstrations()["star-identifiers"]["symbols"]
+                            self._send_json(HTTPStatus.OK, {"protocol": "STAR/Flink", "records": ckp.decode_star_stream(syms)})
+                        else:
+                            asic = (qs.get("asic", ["ABC"])[0] or "ABC").strip().upper()
+                            pairs = []
+                            if raw_in:
+                                for seg in raw_in.replace(";", ",").split(","):
+                                    toks = seg.strip().split()
+                                    if len(toks) == 2:
+                                        pairs.append((toks[0], toks[1]))
+                            if not pairs:
+                                pairs = [tuple(p) for p in ckp.protocol_demonstrations()["lcb-nominal"]["pairs"]]
+                            self._send_json(HTTPStatus.OK, {"protocol": "LCB 8b/6b", "asic": asic, "frames": ckp.decode_lcb_stream(pairs, asic=asic)})
+                        return
+                    if path == "/api/rome/cern/helios":
+                        seed = int(qs.get("seed", ["20261106"])[0] or 20261106)
+                        crossing = int(qs.get("crossing", ["0"])[0] or 0)
+                        field = float(qs.get("field", ["2.0"])[0] or 2.0)
+                        ev = ckp.helios_generate_event({"seed": seed, "field_t": field}, crossing=crossing)
+                        self._send_json(HTTPStatus.OK, {"sha256": ckp.helios_event_digest(ev), "event": ev})
+                        return
+                    if path == "/api/rome/cern/preview":
+                        rel = unquote((qs.get("file", [""])[0] or "").strip()).lstrip("/")
+                        prev_root = ckp.default_cern_preview_dir().resolve()
+                        if not rel or ".." in rel or not rel.lower().endswith(".png"):
+                            self._send_json(HTTPStatus.BAD_REQUEST, _error_json("invalid preview path"))
+                            return
+                        cand = (prev_root / rel).resolve()
+                        if prev_root not in cand.parents or not cand.is_file():
+                            self._send_json(HTTPStatus.NOT_FOUND, _error_json("preview not found (research drive unmounted or missing)"))
+                            return
+                        img_bytes = cand.read_bytes()
+                        self.send_response(HTTPStatus.OK)
+                        self.send_header("Content-Type", "image/png")
+                        self.send_header("Content-Length", str(len(img_bytes)))
+                        self.end_headers()
+                        self.wfile.write(img_bytes)
+                        return
+                    if path == "/api/rome/pt2/decks":
+                        self._send_json(HTTPStatus.OK, ckp.list_pt2_decks())
+                        return
+                    if path == "/api/rome/pt2/slide":
+                        deck_id = (qs.get("deck", ["cerngem"])[0] or "cerngem").strip()
+                        fname = (qs.get("file", ["VISUAL01.PTS"])[0] or "VISUAL01.PTS").strip()
+                        self._send_json(HTTPStatus.OK, ckp.decode_pt2_slide_for_rome(deck_id, fname))
+                        return
+                    self._send_json(HTTPStatus.NOT_FOUND, _error_json("unknown cern/pt2 endpoint"))
+                    return
+                except FileNotFoundError as exc:
+                    self._send_json(HTTPStatus.NOT_FOUND, _error_json(exc))
+                    return
+                except Exception as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, _error_json(exc))
+                    return
+            if zrf is not None and path.startswith("/api/rome/"):
+                qs = parse_qs(parsed.query)
+                try:
+                    if path == "/api/rome/freegem":
+                        self._send_json(HTTPStatus.OK, zrf.get_freegem_catalog_payload(limit=48))
+                        return
+                    if path == "/api/rome/freegem/inspect":
+                        arch = (qs.get("archive", [""])[0] or "").strip()
+                        src_f = (qs.get("src", [""])[0] or "").strip()
+                        self._send_json(HTTPStatus.OK, zrf.inspect_freegem_item(arch, source_file=src_f))
+                        return
+                    if path == "/api/rome/zoeverse":
+                        rlm = (qs.get("realm", ["stem"])[0] or "stem").strip()
+                        prm = (qs.get("prompt", [""])[0] or "").strip()
+                        self._send_json(HTTPStatus.OK, zrf.get_zoeverse_and_sisters_payload(rlm, prm))
+                        return
+                    if path == "/api/rome/braille":
+                        tpl = (qs.get("template", ["flower"])[0] or "flower").strip()
+                        sis = (qs.get("sister", [""])[0] or "").strip().lower()
+                        img_p = (worlds_root / sis / f"{sis}_world.png") if sis in ("clara", "dorothy", "helen", "eliza") else None
+                        self._send_json(HTTPStatus.OK, zrf.render_braille_payload(template=tpl, image_path=img_p))
+                        return
+                    if path == "/api/rome/drawer":
+                        self._send_json(HTTPStatus.OK, zrf.read_cross_world_drawer())
+                        return
+                    if path == "/api/rome/relay":
+                        zrf.sync_pixel_avf_spool()
+                        self._send_json(HTTPStatus.OK, zrf.read_codex_relay())
+                        return
+                    if path == "/api/rome/artline/plate":
+                        pl = (qs.get("plate", ["flower"])[0] or "flower").strip()
+                        self._send_json(HTTPStatus.OK, zrf.export_artline_vdi_for_output(pl))
+                        return
+                    if path == "/api/rome/beta" and zbr is not None:
+                        self._send_json(
+                            HTTPStatus.OK,
+                            zbr.build_beta_release_manifest("/media/cowboy/research/zoe-monorepo"),
+                        )
+                        return
+                    if path == "/api/rome/headlamp":
+                        pod = (qs.get("pod", ["stowers-gfp"])[0] or "stowers-gfp").strip()
+                        br = int(qs.get("bright", ["80"])[0] or 80)
+                        self._send_json(HTTPStatus.OK, zrf.get_headlamp_payload(pod, br))
+                        return
+                    if path == "/api/rome/pixel":
+                        dev = (qs.get("device", ["panther"])[0] or "panther").strip()
+                        self._send_json(HTTPStatus.OK, zrf.get_pixel_and_zo3_status_payload(dev))
+                        return
+                    if path == "/api/rome/pixel/preview":
+                        pre = (qs.get("preset", ["pixel7"])[0] or "pixel7").strip()
+                        thm = (qs.get("theme", ["classic"])[0] or "classic").strip()
+                        self._send_json(
+                            HTTPStatus.OK,
+                            zrf.render_live_fb_preview_png_b64(preset=pre, theme=thm, amber=(thm == "amber")),
+                        )
+                        return
+                    self._send_json(HTTPStatus.NOT_FOUND, _error_json("unknown endpoint"))
+                    return
+                except Exception as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, _error_json(exc))
+                    return
+            if path.startswith("/api/rome/"):
+                self._send_json(HTTPStatus.NOT_FOUND, _error_json("unknown endpoint"))
+                return
+
+            # Static file serving strictly inside worlds_root
+            candidate = _safe_static_target(worlds_root, path)
+            if candidate is None:
+                self.send_error(HTTPStatus.NOT_FOUND, "Not Found")
+                return
+            ctype, _ = mimetypes.guess_type(str(candidate))
+            data = candidate.read_bytes()
+            self.send_response(HTTPStatus.OK)
+            self.send_header("Content-Type", ctype or "application/octet-stream")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def do_POST(self) -> None:
+            path = urlparse(self.path).path
+            try:
+                body = self._read_json_body()
+            except PayloadTooLargeError as exc:
+                self._send_json(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, _error_json(exc))
+                return
+            except ValueError as exc:
+                self._send_json(HTTPStatus.BAD_REQUEST, _error_json(exc))
+                return
+            if path == "/api/clara/super-step":
+                try:
+                    self._send_json(HTTPStatus.OK, run_clara_live_step(body))
+                except (ValueError, TypeError) as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, _error_json(exc))
+                return
+            if path == "/api/helen/dr-logo":
+                try:
+                    self._send_json(HTTPStatus.OK, run_helen_dr_logo(_body_str(body, "code")))
+                except ValueError as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, _error_json(exc))
+                return
+            if path == "/api/eliza/ask":
+                try:
+                    self._send_json(HTTPStatus.OK, run_eliza_gear1(_body_str(body, "prompt")))
+                except ValueError as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, _error_json(exc))
+                return
+            if path == "/api/rome/gem-sunburst/explain":
+                if zgu is None:
+                    self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, _error_json("gemz_os_unifier unavailable"))
+                    return
+                try:
+                    res = zgu.explain_sunburst_wedge_local(
+                        name=_body_str(body, "name", default="Root"),
+                        depth=_bounded_int(body, "depth", 0),
+                        count=_bounded_int(body, "count", 0),
+                        total=_bounded_int(body, "total", 0),
+                        status_key=_body_str(body, "status_key", default="verified"),
+                        scope=body.get("scope") if isinstance(body.get("scope"), Mapping) else {},
+                        children_summary=body.get("children_summary") if isinstance(body.get("children_summary"), list) else [],
+                    )
+                    self._send_json(HTTPStatus.OK, res)
+                except (ValueError, TypeError) as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, _error_json(exc))
+                return
+            if zrf is not None and path == "/api/rome/sister-chat":
+                try:
+                    res = zrf.sister_chat_payload(
+                        sister_query=_body_str(body, "sister", default="zoe"),
+                        prompt=_body_str(body, "prompt", "message"),
+                        include_clara_check=bool(body.get("include_clara_check", False)),
+                    )
+                    self._send_json(HTTPStatus.OK, res)
+                except (ValueError, KeyError) as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, _error_json(exc))
+                return
+            if zrf is not None and path == "/api/rome/speak":
+                try:
+                    res = zrf.synthesize_sister_speech_payload(
+                        sister_query=_body_str(body, "sister", default="zoe"),
+                        text=_body_str(body, "text"),
+                        prefer_kokoro=bool(body.get("prefer_kokoro", True)),
+                        spatial_3d=bool(body.get("spatial_3d", True)),
+                    )
+                    self._send_json(HTTPStatus.OK, res)
+                except (ValueError, KeyError) as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, _error_json(exc))
+                return
+            if zrf is not None and path == "/api/rome/drawer":
+                try:
+                    self._send_json(HTTPStatus.OK, zrf.append_cross_world_drawer(_body_str(body, "text")))
+                except Exception as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, _error_json(exc))
+                return
+            if zrf is not None and path == "/api/rome/relay":
+                try:
+                    self._send_json(
+                        HTTPStatus.OK,
+                        zrf.post_codex_relay(
+                            _body_str(body, "text"),
+                            author=_body_str(body, "author", default="Nick ❀"),
+                            channel=_body_str(body, "channel", default="hfbc"),
+                            source=_body_str(body, "source", default="rome-api"),
+                        ),
+                    )
+                except Exception as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, _error_json(exc))
+                return
+            if zrf is not None and path == "/api/rome/pixel/build":
+                try:
+                    self._send_json(HTTPStatus.OK, zrf.trigger_pixel_bundle_build(_body_str(body, "device", default="panther")))
+                except Exception as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, _error_json(exc))
+                return
+            if path == "/api/rome/pt2/compile":
+                if gcm is not None:
+                    try:
+                        st = gcm.get_merged_status()
+                        scene_p = Path("/media/cowboy/research/CERN/Boutique/07-analysis-and-findings/analysis/zoe-felix/zoe-felix-scene.json")
+                        res = gcm.export_fully_merged_pt2_pack(
+                            zoe_felix_scene_path=scene_p if scene_p.is_file() else None,
+                            merged_stats=st.get("live_db_counts") or st.get("summary") or {},
+                        )
+                        self._send_json(HTTPStatus.OK, res)
+                    except Exception as exc:
+                        self._send_json(HTTPStatus.BAD_REQUEST, _error_json(exc))
+                    return
+                if ckp is None:
+                    self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, _error_json("cern_knowledge_pack unavailable"))
+                    return
+                try:
+                    self._send_json(HTTPStatus.OK, ckp.export_cern_gem_merged_decks())
+                except Exception as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, _error_json(exc))
+                return
+            if zrf is not None and path == "/api/rome/uma/toggle":
+                try:
+                    self._send_json(HTTPStatus.OK, zrf.toggle_uma_consent_bridge(_body_str(body, "actor", default="nick")))
+                except Exception as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, _error_json(exc))
+                return
+            self._send_json(HTTPStatus.NOT_FOUND, _error_json("unknown endpoint"))
+
+    return GemDesktopHandler
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Zoe & Sisters Live GEM / Atari TOS / NeoDesk 4 Desktop OS")
+    parser.add_argument("--worlds-dir", default=str(DEFAULT_WORLDS_DIR), help="Directory for generated sister GEM worlds")
+    parser.add_argument("--port", type=int, default=DEFAULT_PORT, help="Loopback TCP port (default: 8774)")
+    parser.add_argument("--build-only", action="store_true", help="Build desktop.html and exit without starting server")
+    args = parser.parse_args(argv)
+
+    worlds_dir = Path(args.worlds_dir).expanduser().resolve()
+    zsw.generate_all_sister_worlds(worlds_dir)
+    desktop_path = build_desktop_html(worlds_dir)
+    print(f"Built Zoe & Sisters GEM Desktop OS: {desktop_path} ({desktop_path.stat().st_size} bytes)")
+    if args.build_only:
+        return 0
+
+    server = ThreadingHTTPServer((DEFAULT_HOST, args.port), make_handler(worlds_dir))
+    print(f"Serving live Zoe & Sisters GEM Desktop OS at http://{DEFAULT_HOST}:{args.port}/ (Ctrl+C to stop)")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

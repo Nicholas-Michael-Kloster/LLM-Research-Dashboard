@@ -1,0 +1,6311 @@
+{
+  "contract": "gem-dri-oem-virgin-audit/v1.0",
+  "generated_utc": "2026-12-30T05:26:57Z",
+  "archive_namespace": "DigitalResearch",
+  "read_only_verified": true,
+  "source_invariance_ok": true,
+  "copyright_hygiene": {
+    "disk_extraction_performed": false,
+    "verbatim_source_blocks_copied": 0,
+    "copyrighted_prose_copied": 0,
+    "cleanroom_metadata_and_symbol_counts_only": true,
+    "hardcoded_local_user_paths": 0
+  },
+  "summary": {
+    "archive_count": 7,
+    "total_zip_bytes": 23774257,
+    "total_direct_members": 131,
+    "total_nested_zips": 27,
+    "total_nested_zip_members": 1118,
+    "total_imd_images": 35,
+    "imd_fat12_count": 33,
+    "imd_cpm86_count": 2,
+    "imd_other_fs_count": 0,
+    "imd_boot_sig_55aa_count": 16,
+    "imd_boot_sig_0000_count": 17,
+    "imd_other_boot_sig_count": 2,
+    "imd_total_root_entries": 627,
+    "toolkit_header_files_scanned": 7,
+    "toolkit_header_define_count": 246,
+    "toolkit_header_equ_count": 198,
+    "toolkit_header_total_symbol_count": 444,
+    "all_archives_invariant": true
+  },
+  "archives": [
+    {
+      "rel_path": "Concurrent_DOS/5inch/Concurrent_DOS_86_OEM_Source_CPM86.zip",
+      "family": "Concurrent_DOS",
+      "filename": "Concurrent_DOS_86_OEM_Source_CPM86.zip",
+      "size_bytes": 3770703,
+      "pre_sha256": "5aa48678046a4cdf11080d7f86e128b9378c59f10adfe8c1f8cd420ce3718a85",
+      "post_sha256": "5aa48678046a4cdf11080d7f86e128b9378c59f10adfe8c1f8cd420ce3718a85",
+      "sha256_invariant": true,
+      "member_count": 12,
+      "imd_count": 11,
+      "nested_zip_count": 0,
+      "header_file_count": 0,
+      "extension_counts": {
+        ".imd": 11,
+        "<none>": 1
+      },
+      "members": [
+        {
+          "path": "Concurrent_DOS_86_OEM_Source_CPM86/.DS_Store",
+          "size_bytes": 6148,
+          "compressed_size_bytes": 6148,
+          "extension": "<none>",
+          "sha256": "d65165279105ca6773180500688df4bdc69a2c7b771752f0a46ef120b7fd8ec3"
+        },
+        {
+          "path": "Concurrent_DOS_86_OEM_Source_CPM86/41SRC_01.IMD",
+          "size_bytes": 339947,
+          "compressed_size_bytes": 339947,
+          "extension": ".imd",
+          "sha256": "f7f0a1310efb9f19b7fbcc76cf991cb824e206753824b9bb9f81223da4b529ca"
+        },
+        {
+          "path": "Concurrent_DOS_86_OEM_Source_CPM86/41SRC_02.IMD",
+          "size_bytes": 360848,
+          "compressed_size_bytes": 360848,
+          "extension": ".imd",
+          "sha256": "ca23d7a03898fd1daf14c7d6c0b991cad63ac40dc9177cc90a679d656cd4b17f"
+        },
+        {
+          "path": "Concurrent_DOS_86_OEM_Source_CPM86/41SRC_03.IMD",
+          "size_bytes": 365448,
+          "compressed_size_bytes": 365448,
+          "extension": ".imd",
+          "sha256": "c5b1c30514c07581390958d538e1893ebcf64d4ea07d2f7e9bf5353c361b4d44"
+        },
+        {
+          "path": "Concurrent_DOS_86_OEM_Source_CPM86/41SRC_04.IMD",
+          "size_bytes": 275511,
+          "compressed_size_bytes": 275511,
+          "extension": ".imd",
+          "sha256": "980c47c5126ba718c2356e98cc6e3626fe30617562cbf59ad8eac58833481a06"
+        },
+        {
+          "path": "Concurrent_DOS_86_OEM_Source_CPM86/41SRC_05.IMD",
+          "size_bytes": 360336,
+          "compressed_size_bytes": 360336,
+          "extension": ".imd",
+          "sha256": "d4e8d2cf58b60fbeff8074d204b0ca4311a12a7ec35ca069daaa335a4fd35625"
+        },
+        {
+          "path": "Concurrent_DOS_86_OEM_Source_CPM86/41SRC_06.IMD",
+          "size_bytes": 296973,
+          "compressed_size_bytes": 296973,
+          "extension": ".imd",
+          "sha256": "fa5a47326e7892c68a56b9614c51dcf93cc6200e983795cbfe84e9467a8bab34"
+        },
+        {
+          "path": "Concurrent_DOS_86_OEM_Source_CPM86/41SRC_07.IMD",
+          "size_bytes": 355227,
+          "compressed_size_bytes": 355227,
+          "extension": ".imd",
+          "sha256": "5ef673a542c8cd1a1e8307ea8443d0faee61357dce1ef6d8b741e1fff8813c03"
+        },
+        {
+          "path": "Concurrent_DOS_86_OEM_Source_CPM86/41SRC_08.IMD",
+          "size_bytes": 344495,
+          "compressed_size_bytes": 344495,
+          "extension": ".imd",
+          "sha256": "a40c1a4af2a013d3ca1159f0df8606b1f41ea230d09031e5e397c92f4be0740b"
+        },
+        {
+          "path": "Concurrent_DOS_86_OEM_Source_CPM86/41SRC_09.IMD",
+          "size_bytes": 351138,
+          "compressed_size_bytes": 351138,
+          "extension": ".imd",
+          "sha256": "456eba9e11c583f28f6a23ad8e934794022446280f7f6cce61d99b83905b0e6b"
+        },
+        {
+          "path": "Concurrent_DOS_86_OEM_Source_CPM86/41SRC_10.IMD",
+          "size_bytes": 354716,
+          "compressed_size_bytes": 354716,
+          "extension": ".imd",
+          "sha256": "ae174d3101bfc6e19250765076cbea8ee14c10a17fd14a0b3df16768851e9b29"
+        },
+        {
+          "path": "Concurrent_DOS_86_OEM_Source_CPM86/41SRC_11.IMD",
+          "size_bytes": 357272,
+          "compressed_size_bytes": 357272,
+          "extension": ".imd",
+          "sha256": "0027ddb40adda71daef9a775f6e421b39942245f2cb7ba994e57da2144e3d451"
+        }
+      ],
+      "nested_zips": [],
+      "imd_images": [
+        {
+          "member_path": "Concurrent_DOS_86_OEM_Source_CPM86/41SRC_01.IMD",
+          "imd_size_bytes": 339947,
+          "imd_sha256": "f7f0a1310efb9f19b7fbcc76cf991cb824e206753824b9bb9f81223da4b529ca",
+          "raw_sha256": "c0e86df3ae5a13afc2de062bebc0a1f02e7913cacfab73bfb6d72b9d90df35e1",
+          "imd_header": "IMD 1.17: 18/01/2011 10:25:39 | concurrent dos 86 | oem source code | version 4.1 | serial# 1042-0000-000000 | june 1985",
+          "geometry": {
+            "cylinders": 40,
+            "heads": 2,
+            "sectors_per_track": 9,
+            "sector_bytes": 512,
+            "raw_bytes": 368640,
+            "pc_profile": "360KB_5.25_DS_9SEC",
+            "pc_bios_bootable": true
+          },
+          "boot_sig_hex": "0000",
+          "requires_ephemeral_55aa": true,
+          "oem_id": "DRI     ",
+          "filesystem": "fat12",
+          "volume_label": "",
+          "fs_details": {
+            "bytes_per_sector": 512,
+            "sectors_per_cluster": 2,
+            "reserved_sectors": 1,
+            "num_fats": 2,
+            "root_entry_slots": 112,
+            "sectors_per_fat": 2,
+            "media_descriptor": "0xfd",
+            "total_sectors": 720
+          },
+          "root_entry_count": 85,
+          "root_entries": [
+            {
+              "name": "ACB.DEF",
+              "is_dir": false,
+              "size_bytes": 512
+            },
+            {
+              "name": "BASEP.FMT",
+              "is_dir": false,
+              "size_bytes": 1024
+            },
+            {
+              "name": "CHAR.DEF",
+              "is_dir": false,
+              "size_bytes": 1024
+            },
+            {
+              "name": "CLICB.DEF",
+              "is_dir": false,
+              "size_bytes": 512
+            },
+            {
+              "name": "CMDH.DEF",
+              "is_dir": false,
+              "size_bytes": 1536
+            },
+            {
+              "name": "COMMAND.SUP",
+              "is_dir": false,
+              "size_bytes": 17408
+            },
+            {
+              "name": "CPYRIGHT.DEF",
+              "is_dir": false,
+              "size_bytes": 1536
+            },
+            {
+              "name": "DATA.BDO",
+              "is_dir": false,
+              "size_bytes": 11264
+            },
+            {
+              "name": "ENTTAB.DEF",
+              "is_dir": false,
+              "size_bytes": 512
+            },
+            {
+              "name": "ERR.DEF",
+              "is_dir": false,
+              "size_bytes": 2560
+            },
+            {
+              "name": "FCB.DEF",
+              "is_dir": false,
+              "size_bytes": 512
+            },
+            {
+              "name": "INIT.SUP",
+              "is_dir": false,
+              "size_bytes": 3072
+            },
+            {
+              "name": "LOAD.SUP",
+              "is_dir": false,
+              "size_bytes": 27136
+            },
+            {
+              "name": "LSTK.FMT",
+              "is_dir": false,
+              "size_bytes": 512
+            },
+            {
+              "name": "MEM.DEF",
+              "is_dir": false,
+              "size_bytes": 1024
+            },
+            {
+              "name": "MODFUNC.DEF",
+              "is_dir": false,
+              "size_bytes": 5632
+            },
+            {
+              "name": "MODTAB.DEF",
+              "is_dir": false,
+              "size_bytes": 512
+            },
+            {
+              "name": "MPB.DEF",
+              "is_dir": false,
+              "size_bytes": 1536
+            },
+            {
+              "name": "PARSE.SUP",
+              "is_dir": false,
+              "size_bytes": 5120
+            },
+            {
+              "name": "PATCH.COD",
+              "is_dir": false,
+              "size_bytes": 1536
+            },
+            {
+              "name": "PCB.DEF",
+              "is_dir": false,
+              "size_bytes": 512
+            },
+            {
+              "name": "PD.DEF",
+              "is_dir": false,
+              "size_bytes": 5632
+            },
+            {
+              "name": "POPF286.MAC",
+              "is_dir": false,
+              "size_bytes": 1024
+            },
+            {
+              "name": "QD.DEF",
+              "is_dir": false,
+              "size_bytes": 3072
+            },
+            {
+              "name": "RPL.SUP",
+              "is_dir": false,
+              "size_bytes": 2560
+            },
+            {
+              "name": "RSP.DEF",
+              "is_dir": false,
+              "size_bytes": 2048
+            },
+            {
+              "name": "START.COD",
+              "is_dir": false,
+              "size_bytes": 1024
+            },
+            {
+              "name": "SUP.A86",
+              "is_dir": false,
+              "size_bytes": 1536
+            },
+            {
+              "name": "SUP.SUB",
+              "is_dir": false,
+              "size_bytes": 512
+            },
+            {
+              "name": "SUPIF.SUP",
+              "is_dir": false,
+              "size_bytes": 11264
+            },
+            {
+              "name": "SYSDAT.DAT",
+              "is_dir": false,
+              "size_bytes": 17408
+            },
+            {
+              "name": "SYSFUNC.SUP",
+              "is_dir": false,
+              "size_bytes": 4608
+            },
+            {
+              "name": "SYSTEM.DEF",
+              "is_dir": false,
+              "size_bytes": 2048
+            },
+            {
+              "name": "UDA.DEF",
+              "is_dir": false,
+              "size_bytes": 1024
+            },
+            {
+              "name": "UDA.FMT",
+              "is_dir": false,
+              "size_bytes": 2560
+            },
+            {
+              "name": "VCCB.DEF",
+              "is_dir": false,
+              "size_bytes": 5120
+            },
+            {
+              "name": "VEC.FMT",
+              "is_dir": false,
+              "size_bytes": 1024
+            },
+            {
+              "name": "XIOSCB.DEF",
+              "is_dir": false,
+              "size_bytes": 1536
+            },
+            {
+              "name": "XIOSDAT.FMT",
+              "is_dir": false,
+              "size_bytes": 1024
+            },
+            {
+              "name": "AUX.CIO",
+              "is_dir": false,
+              "size_bytes": 3072
+            },
+            {
+              "name": "CB.DEF",
+              "is_dir": false,
+              "size_bytes": 512
+            },
+            {
+              "name": "CHARIO.CIO",
+              "is_dir": false,
+              "size_bytes": 20480
+            },
+            {
+              "name": "CIO.A86",
+              "is_dir": false,
+              "size_bytes": 1536
+            },
+            {
+              "name": "CIO.SUB",
+              "is_dir": false,
+              "size_bytes": 512
+            },
+            {
+              "name": "CIOIF.CIO",
+              "is_dir": false,
+              "size_bytes": 3072
+            },
+            {
+              "name": "CONSOLE.CIO",
+              "is_dir": false,
+              "size_bytes": 12288
+            },
+            {
+              "name": "APB.DEF",
+              "is_dir": false,
+              "size_bytes": 1024
+            },
+            {
+              "name": "DSPTCH.RTM",
+              "is_dir": false,
+              "size_bytes": 21504
+            },
+            {
+              "name": "FINDPD.RTM",
+              "is_dir": false,
+              "size_bytes": 1536
+            },
+            {
+              "name": "FLAG.RTM",
+              "is_dir": false,
+              "size_bytes": 5632
+            },
+            {
+              "name": "FLG.DEF",
+              "is_dir": false,
+              "size_bytes": 512
+            },
+            {
+              "name": "PROC.RTM",
+              "is_dir": false,
+              "size_bytes": 7168
+            },
+            {
+              "name": "QUE1.RTM",
+              "is_dir": false,
+              "size_bytes": 13824
+            },
+            {
+              "name": "QUE2.RTM",
+              "is_dir": false,
+              "size_bytes": 6656
+            },
+            {
+              "name": "RTM.A86",
+              "is_dir": false,
+              "size_bytes": 1536
+            },
+            {
+              "name": "RTM.SUB",
+              "is_dir": false,
+              "size_bytes": 512
+            },
+            {
+              "name": "RTMIF.RTM",
+              "is_dir": false,
+              "size_bytes": 2560
+            },
+            {
+              "name": "S8087.LIB",
+              "is_dir": false,
+              "size_bytes": 2048
+            },
+            {
+              "name": "SYNC.DEF",
+              "is_dir": false,
+              "size_bytes": 512
+            },
+            {
+              "name": "SYSENT.RTM",
+              "is_dir": false,
+              "size_bytes": 9216
+            },
+            {
+              "name": "CPMMEM.MEM",
+              "is_dir": false,
+              "size_bytes": 7168
+            },
+            {
+              "name": "MAU.MEM",
+              "is_dir": false,
+              "size_bytes": 8704
+            },
+            {
+              "name": "MEM.A86",
+              "is_dir": false,
+              "size_bytes": 1024
+            },
+            {
+              "name": "MEM.SUB",
+              "is_dir": false,
+              "size_bytes": 512
+            },
+            {
+              "name": "MEMIF.MEM",
+              "is_dir": false,
+              "size_bytes": 3584
+            },
+            {
+              "name": "MEMORY.MEM",
+              "is_dir": false,
+              "size_bytes": 11776
+            },
+            {
+              "name": "ML.MEM",
+              "is_dir": false,
+              "size_bytes": 6144
+            },
+            {
+              "name": "SHARE.MEM",
+              "is_dir": false,
+              "size_bytes": 2048
+            },
+            {
+              "name": "UTIL.MEM",
+              "is_dir": false,
+              "size_bytes": 1024
+            },
+            {
+              "name": "SYSDAT.A86",
+              "is_dir": false,
+              "size_bytes": 1024
+            },
+            {
+              "name": "SYSDAT.SUB",
+              "is_dir": false,
+              "size_bytes": 512
+            },
+            {
+              "name": "CLOCK.A86",
+              "is_dir": false,
+              "size_bytes": 5632
+            },
+            {
+              "name": "CLOCK.SUB",
+              "is_dir": false,
+              "size_bytes": 512
+            },
+            {
+              "name": "COMLIT.LIT",
+              "is_dir": false,
+              "size_bytes": 640
+            },
+            {
+              "name": "MFUNC.LIT",
+              "is_dir": false,
+              "size_bytes": 2176
+            },
+            {
+              "name": "MXFUNC.LIT",
+              "is_dir": false,
+              "size_bytes": 384
+            },
+            {
+              "name": "NETPIN.LIT",
+              "is_dir": false,
+              "size_bytes": 768
+            },
+            {
+              "name": "PIN.COM",
+              "is_dir": false,
+              "size_bytes": 1024
+            },
+            {
+              "name": "PROCES.LIT",
+              "is_dir": false,
+              "size_bytes": 2304
+            },
+            {
+              "name": "PXIOS.A86",
+              "is_dir": false,
+              "size_bytes": 1024
+            },
+            {
+              "name": "QD.LIT",
+              "is_dir": false,
+              "size_bytes": 896
+            },
+            {
+              "name": "RHPIN.A86",
+              "is_dir": false,
+              "size_bytes": 2304
+            },
+            {
+              "name": "SDPIN.LIT",
+              "is_dir": false,
+              "size_bytes": 1664
+            },
+            {
+              "name": "UDA.LIT",
+              "is_dir": false,
+              "size_bytes": 512
+            },
+            {
+              "name": "VCCB.LIT",
+              "is_dir": false,
+              "size_bytes": 3712
+            }
+          ]
+        },
+        {
+          "member_path": "Concurrent_DOS_86_OEM_Source_CPM86/41SRC_02.IMD",
+          "imd_size_bytes": 360848,
+          "imd_sha256": "ca23d7a03898fd1daf14c7d6c0b991cad63ac40dc9177cc90a679d656cd4b17f",
+          "raw_sha256": "936b93eb6bf508976d12de8f6e295755522a5a69cbe13b4fa5edc4fcc4f53c33",
+          "imd_header": "IMD 1.17: 18/01/2011 10:27:18 | concurrent dos 86 | oem source code | 2 of 16",
+          "geometry": {
+            "cylinders": 40,
+            "heads": 2,
+            "sectors_per_track": 9,
+            "sector_bytes": 512,
+            "raw_bytes": 368640,
+            "pc_profile": "360KB_5.25_DS_9SEC",
+            "pc_bios_bootable": true
+          },
+          "boot_sig_hex": "0000",
+          "requires_ephemeral_55aa": true,
+          "oem_id": "DRI     ",
+          "filesystem": "fat12",
+          "volume_label": "",
+          "fs_details": {
+            "bytes_per_sector": 512,
+            "sectors_per_cluster": 2,
+            "reserved_sectors": 1,
+            "num_fats": 2,
+            "root_entry_slots": 112,
+            "sectors_per_fat": 2,
+            "media_descriptor": "0xfd",
+            "total_sectors": 720
+          },
+          "root_entry_count": 22,
+          "root_entries": [
+            {
+              "name": "PIN.PLM",
+              "is_dir": false,
+              "size_bytes": 23808
+            },
+            {
+              "name": "BDOS.SUB",
+              "is_dir": false,
+              "size_bytes": 512
+            },
+            {
+              "name": "BDOSIF.BDO",
+              "is_dir": false,
+              "size_bytes": 17408
+            },
+            {
+              "name": "BLACK.A86",
+              "is_dir": false,
+              "size_bytes": 67584
+            },
+            {
+              "name": "CONST.BDO",
+              "is_dir": false,
+              "size_bytes": 1024
+            },
+            {
+              "name": "EQU.BDO",
+              "is_dir": false,
+              "size_bytes": 1536
+            },
+            {
+              "name": "FILE1.BDO",
+              "is_dir": false,
+              "size_bytes": 39424
+            },
+            {
+              "name": "FILE2.BDO",
+              "is_dir": false,
+              "size_bytes": 35840
+            },
+            {
+              "name": "FILE3.BDO",
+              "is_dir": false,
+              "size_bytes": 63488
+            },
+            {
+              "name": "FILE4.BDO",
+              "is_dir": false,
+              "size_bytes": 44032
+            },
+            {
+              "name": "FILE5.BDO",
+              "is_dir": false,
+              "size_bytes": 3584
+            },
+            {
+              "name": "PCBDOS.A86",
+              "is_dir": false,
+              "size_bytes": 1536
+            },
+            {
+              "name": "SYSDAT.BDO",
+              "is_dir": false,
+              "size_bytes": 2048
+            },
+            {
+              "name": "SYSTEM.DAT",
+              "is_dir": false,
+              "size_bytes": 1536
+            },
+            {
+              "name": "DISPMENU.A86",
+              "is_dir": false,
+              "size_bytes": 11776
+            },
+            {
+              "name": "DMSUBS.C",
+              "is_dir": false,
+              "size_bytes": 4096
+            },
+            {
+              "name": "PCTMP.INP",
+              "is_dir": false,
+              "size_bytes": 512
+            },
+            {
+              "name": "RMENUIO.A86",
+              "is_dir": false,
+              "size_bytes": 15360
+            },
+            {
+              "name": "TMPMENUE.LIB",
+              "is_dir": false,
+              "size_bytes": 1024
+            },
+            {
+              "name": "TMPPC.A86",
+              "is_dir": false,
+              "size_bytes": 1024
+            },
+            {
+              "name": "WWCALL.A86",
+              "is_dir": false,
+              "size_bytes": 5120
+            },
+            {
+              "name": "PCTMP.SUB",
+              "is_dir": false,
+              "size_bytes": 384
+            }
+          ]
+        },
+        {
+          "member_path": "Concurrent_DOS_86_OEM_Source_CPM86/41SRC_03.IMD",
+          "imd_size_bytes": 365448,
+          "imd_sha256": "c5b1c30514c07581390958d538e1893ebcf64d4ea07d2f7e9bf5353c361b4d44",
+          "raw_sha256": "f742127ba3fee3a93bf9f568b0b2a27b5dfac57a186d381b080ce4ab82b191c9",
+          "imd_header": "IMD 1.17: 18/01/2011 10:29:17 | concurrent dos 86 | oem source code  | 3 of 16",
+          "geometry": {
+            "cylinders": 40,
+            "heads": 2,
+            "sectors_per_track": 9,
+            "sector_bytes": 512,
+            "raw_bytes": 368640,
+            "pc_profile": "360KB_5.25_DS_9SEC",
+            "pc_bios_bootable": true
+          },
+          "boot_sig_hex": "0000",
+          "requires_ephemeral_55aa": true,
+          "oem_id": "DRI     ",
+          "filesystem": "fat12",
+          "volume_label": "",
+          "fs_details": {
+            "bytes_per_sector": 512,
+            "sectors_per_cluster": 2,
+            "reserved_sectors": 1,
+            "num_fats": 2,
+            "root_entry_slots": 112,
+            "sectors_per_fat": 2,
+            "media_descriptor": "0xfd",
+            "total_sectors": 720
+          },
+          "root_entry_count": 5,
+          "root_entries": [
+            {
+              "name": "MS1.A86",
+              "is_dir": false,
+              "size_bytes": 155648
+            },
+            {
+              "name": "MS2.A86",
+              "is_dir": false,
+              "size_bytes": 93184
+            },
+            {
+              "name": "RUNMENU.A86",
+              "is_dir": false,
+              "size_bytes": 39936
+            },
+            {
+              "name": "TMPDIR.LIB",
+              "is_dir": false,
+              "size_bytes": 41472
+            },
+            {
+              "name": "ABORT.RTM",
+              "is_dir": false,
+              "size_bytes": 14848
+            }
+          ]
+        },
+        {
+          "member_path": "Concurrent_DOS_86_OEM_Source_CPM86/41SRC_04.IMD",
+          "imd_size_bytes": 275511,
+          "imd_sha256": "980c47c5126ba718c2356e98cc6e3626fe30617562cbf59ad8eac58833481a06",
+          "raw_sha256": "66d1d58b0102ad98570b245adde6f63903f86b7768a252d4288682f5eddc0b15",
+          "imd_header": "IMD 1.17: 18/01/2011 10:30:56 | concurrent dos 86 | oem source code | 4 of 16",
+          "geometry": {
+            "cylinders": 40,
+            "heads": 2,
+            "sectors_per_track": 9,
+            "sector_bytes": 512,
+            "raw_bytes": 368640,
+            "pc_profile": "360KB_5.25_DS_9SEC",
+            "pc_bios_bootable": true
+          },
+          "boot_sig_hex": "0000",
+          "requires_ephemeral_55aa": true,
+          "oem_id": "DRI     ",
+          "filesystem": "fat12",
+          "volume_label": "",
+          "fs_details": {
+            "bytes_per_sector": 512,
+            "sectors_per_cluster": 2,
+            "reserved_sectors": 1,
+            "num_fats": 2,
+            "root_entry_slots": 112,
+            "sectors_per_fat": 2,
+            "media_descriptor": "0xfd",
+            "total_sectors": 720
+          },
+          "root_entry_count": 17,
+          "root_entries": [
+            {
+              "name": "TMPMENU.LIB",
+              "is_dir": false,
+              "size_bytes": 59904
+            },
+            {
+              "name": "CONFID.INP",
+              "is_dir": false,
+              "size_bytes": 512
+            },
+            {
+              "name": "CONFID.SUB",
+              "is_dir": false,
+              "size_bytes": 512
+            },
+            {
+              "name": "CONFIDD.EQU",
+              "is_dir": false,
+              "size_bytes": 9728
+            },
+            {
+              "name": "INITRSP.A86",
+              "is_dir": false,
+              "size_bytes": 43520
+            },
+            {
+              "name": "NTERFACE.A86",
+              "is_dir": false,
+              "size_bytes": 13824
+            },
+            {
+              "name": "RSPDAT.A86",
+              "is_dir": false,
+              "size_bytes": 1536
+            },
+            {
+              "name": "CPM.H",
+              "is_dir": false,
+              "size_bytes": 8192
+            },
+            {
+              "name": "GENC1.C",
+              "is_dir": false,
+              "size_bytes": 23040
+            },
+            {
+              "name": "GENC2.C",
+              "is_dir": false,
+              "size_bytes": 25600
+            },
+            {
+              "name": "GENC3.C",
+              "is_dir": false,
+              "size_bytes": 19968
+            },
+            {
+              "name": "GENC4.C",
+              "is_dir": false,
+              "size_bytes": 26112
+            },
+            {
+              "name": "GENC5.C",
+              "is_dir": false,
+              "size_bytes": 13312
+            },
+            {
+              "name": "GENC6.C",
+              "is_dir": false,
+              "size_bytes": 6656
+            },
+            {
+              "name": "GENCCPM.BAT",
+              "is_dir": false,
+              "size_bytes": 512
+            },
+            {
+              "name": "GENCCPM.H",
+              "is_dir": false,
+              "size_bytes": 18944
+            },
+            {
+              "name": "MACHINE.H",
+              "is_dir": false,
+              "size_bytes": 512
+            }
+          ]
+        },
+        {
+          "member_path": "Concurrent_DOS_86_OEM_Source_CPM86/41SRC_05.IMD",
+          "imd_size_bytes": 360336,
+          "imd_sha256": "d4e8d2cf58b60fbeff8074d204b0ca4311a12a7ec35ca069daaa335a4fd35625",
+          "raw_sha256": "2fccdc183895d88a43e443586bb6c6695ded9e21e76140a4929006571dd6bbef",
+          "imd_header": "IMD 1.17: 18/01/2011 10:32:37 | concurrent dos 86 | oem source kit | 5 of 16",
+          "geometry": {
+            "cylinders": 40,
+            "heads": 2,
+            "sectors_per_track": 9,
+            "sector_bytes": 512,
+            "raw_bytes": 368640,
+            "pc_profile": "360KB_5.25_DS_9SEC",
+            "pc_bios_bootable": true
+          },
+          "boot_sig_hex": "0000",
+          "requires_ephemeral_55aa": true,
+          "oem_id": "DRI     ",
+          "filesystem": "fat12",
+          "volume_label": "",
+          "fs_details": {
+            "bytes_per_sector": 512,
+            "sectors_per_cluster": 2,
+            "reserved_sectors": 1,
+            "num_fats": 2,
+            "root_entry_slots": 112,
+            "sectors_per_fat": 2,
+            "media_descriptor": "0xfd",
+            "total_sectors": 720
+          },
+          "root_entry_count": 10,
+          "root_entries": [
+            {
+              "name": "PCXIOS.SUB",
+              "is_dir": false,
+              "size_bytes": 512
+            },
+            {
+              "name": "SQUID.A86",
+              "is_dir": false,
+              "size_bytes": 2560
+            },
+            {
+              "name": "XAUX.LIB",
+              "is_dir": false,
+              "size_bytes": 25600
+            },
+            {
+              "name": "XBEGIN.LIB",
+              "is_dir": false,
+              "size_bytes": 54784
+            },
+            {
+              "name": "XCHAR.LIB",
+              "is_dir": false,
+              "size_bytes": 40960
+            },
+            {
+              "name": "XCON1.LIB",
+              "is_dir": false,
+              "size_bytes": 47104
+            },
+            {
+              "name": "XCON2.LIB",
+              "is_dir": false,
+              "size_bytes": 46080
+            },
+            {
+              "name": "XFLOPPY.LIB",
+              "is_dir": false,
+              "size_bytes": 58368
+            },
+            {
+              "name": "XHARD.LIB",
+              "is_dir": false,
+              "size_bytes": 45056
+            },
+            {
+              "name": "XINIT.LIB",
+              "is_dir": false,
+              "size_bytes": 35328
+            }
+          ]
+        },
+        {
+          "member_path": "Concurrent_DOS_86_OEM_Source_CPM86/41SRC_06.IMD",
+          "imd_size_bytes": 296973,
+          "imd_sha256": "fa5a47326e7892c68a56b9614c51dcf93cc6200e983795cbfe84e9467a8bab34",
+          "raw_sha256": "aa362c5f841d06086ba1f98e41335e1ba1b3c66802da39f9353104231b9bf8c2",
+          "imd_header": "IMD 1.17: 18/01/2011 10:34:12 | concurrent dos 86 | oem source code | 6 of 16",
+          "geometry": {
+            "cylinders": 40,
+            "heads": 2,
+            "sectors_per_track": 9,
+            "sector_bytes": 512,
+            "raw_bytes": 368640,
+            "pc_profile": "360KB_5.25_DS_9SEC",
+            "pc_bios_bootable": true
+          },
+          "boot_sig_hex": "0000",
+          "requires_ephemeral_55aa": true,
+          "oem_id": "DRI     ",
+          "filesystem": "fat12",
+          "volume_label": "",
+          "fs_details": {
+            "bytes_per_sector": 512,
+            "sectors_per_cluster": 2,
+            "reserved_sectors": 1,
+            "num_fats": 2,
+            "root_entry_slots": 112,
+            "sectors_per_fat": 2,
+            "media_descriptor": "0xfd",
+            "total_sectors": 720
+          },
+          "root_entry_count": 47,
+          "root_entries": [
+            {
+              "name": "AUXIO.A86",
+              "is_dir": false,
+              "size_bytes": 2560
+            },
+            {
+              "name": "CCB.EQU",
+              "is_dir": false,
+              "size_bytes": 1024
+            },
+            {
+              "name": "CHRCOMM.EQU",
+              "is_dir": false,
+              "size_bytes": 1024
+            },
+            {
+              "name": "CONIN.A86",
+              "is_dir": false,
+              "size_bytes": 4096
+            },
+            {
+              "name": "CONOUT.A86",
+              "is_dir": false,
+              "size_bytes": 2560
+            },
+            {
+              "name": "CTC.A86",
+              "is_dir": false,
+              "size_bytes": 3072
+            },
+            {
+              "name": "DENTRY.A86",
+              "is_dir": false,
+              "size_bytes": 6656
+            },
+            {
+              "name": "DISKHDR.EQU",
+              "is_dir": false,
+              "size_bytes": 3072
+            },
+            {
+              "name": "DPBS.A86",
+              "is_dir": false,
+              "size_bytes": 10240
+            },
+            {
+              "name": "DPBS.EQU",
+              "is_dir": false,
+              "size_bytes": 2048
+            },
+            {
+              "name": "DSKCOMN.EQU",
+              "is_dir": false,
+              "size_bytes": 512
+            },
+            {
+              "name": "EXERROR.EQU",
+              "is_dir": false,
+              "size_bytes": 512
+            },
+            {
+              "name": "FD.EQU",
+              "is_dir": false,
+              "size_bytes": 5120
+            },
+            {
+              "name": "FDFMT.A86",
+              "is_dir": false,
+              "size_bytes": 5632
+            },
+            {
+              "name": "FDRW.A86",
+              "is_dir": false,
+              "size_bytes": 35328
+            },
+            {
+              "name": "FDSEL.A86",
+              "is_dir": false,
+              "size_bytes": 22016
+            },
+            {
+              "name": "FLAGS.EQU",
+              "is_dir": false,
+              "size_bytes": 1536
+            },
+            {
+              "name": "HDISK.A86",
+              "is_dir": false,
+              "size_bytes": 18432
+            },
+            {
+              "name": "HEADENTR.A86",
+              "is_dir": false,
+              "size_bytes": 13312
+            },
+            {
+              "name": "I3BOARD.EQU",
+              "is_dir": false,
+              "size_bytes": 2560
+            },
+            {
+              "name": "I3INT.A86",
+              "is_dir": false,
+              "size_bytes": 6144
+            },
+            {
+              "name": "INTVEC.A86",
+              "is_dir": false,
+              "size_bytes": 7680
+            },
+            {
+              "name": "LIST.A86",
+              "is_dir": false,
+              "size_bytes": 1536
+            },
+            {
+              "name": "MDISK.A86",
+              "is_dir": false,
+              "size_bytes": 2560
+            },
+            {
+              "name": "NP8087.A86",
+              "is_dir": false,
+              "size_bytes": 3584
+            },
+            {
+              "name": "PCMODE.A86",
+              "is_dir": false,
+              "size_bytes": 4096
+            },
+            {
+              "name": "PIC.A86",
+              "is_dir": false,
+              "size_bytes": 8192
+            },
+            {
+              "name": "POPF.A86",
+              "is_dir": false,
+              "size_bytes": 512
+            },
+            {
+              "name": "RESKEW.A86",
+              "is_dir": false,
+              "size_bytes": 5120
+            },
+            {
+              "name": "SERDATA.A86",
+              "is_dir": false,
+              "size_bytes": 13312
+            },
+            {
+              "name": "SERDATA.EQU",
+              "is_dir": false,
+              "size_bytes": 6144
+            },
+            {
+              "name": "SERIN.A86",
+              "is_dir": false,
+              "size_bytes": 9728
+            },
+            {
+              "name": "SEROUT.A86",
+              "is_dir": false,
+              "size_bytes": 11776
+            },
+            {
+              "name": "SERVAR.A86",
+              "is_dir": false,
+              "size_bytes": 8192
+            },
+            {
+              "name": "SSBOARD.EQU",
+              "is_dir": false,
+              "size_bytes": 1536
+            },
+            {
+              "name": "SSINT.A86",
+              "is_dir": false,
+              "size_bytes": 3072
+            },
+            {
+              "name": "STATLINE.A86",
+              "is_dir": false,
+              "size_bytes": 15360
+            },
+            {
+              "name": "SWITCH.A86",
+              "is_dir": false,
+              "size_bytes": 2560
+            },
+            {
+              "name": "SYSDAT.LIB",
+              "is_dir": false,
+              "size_bytes": 1024
+            },
+            {
+              "name": "SYSTEM.LIB",
+              "is_dir": false,
+              "size_bytes": 2048
+            },
+            {
+              "name": "TICK.A86",
+              "is_dir": false,
+              "size_bytes": 3072
+            },
+            {
+              "name": "U2651.EQU",
+              "is_dir": false,
+              "size_bytes": 1024
+            },
+            {
+              "name": "VCCB.A86",
+              "is_dir": false,
+              "size_bytes": 4096
+            },
+            {
+              "name": "VSCREEN.A86",
+              "is_dir": false,
+              "size_bytes": 30720
+            },
+            {
+              "name": "VSCREEN.EQU",
+              "is_dir": false,
+              "size_bytes": 2048
+            },
+            {
+              "name": "CPXIOS.BAT",
+              "is_dir": false,
+              "size_bytes": 896
+            },
+            {
+              "name": "CPXIOS.INP",
+              "is_dir": false,
+              "size_bytes": 256
+            }
+          ]
+        },
+        {
+          "member_path": "Concurrent_DOS_86_OEM_Source_CPM86/41SRC_07.IMD",
+          "imd_size_bytes": 355227,
+          "imd_sha256": "5ef673a542c8cd1a1e8307ea8443d0faee61357dce1ef6d8b741e1fff8813c03",
+          "raw_sha256": "f7174de0439f6a8ff0020adae4cf9a5c187ec39e760e3d305c3ef45b074792d6",
+          "imd_header": "IMD 1.17: 18/01/2011 10:35:53 | concurrent dos 86 | oem source code | 7 of 16",
+          "geometry": {
+            "cylinders": 40,
+            "heads": 2,
+            "sectors_per_track": 9,
+            "sector_bytes": 512,
+            "raw_bytes": 368640,
+            "pc_profile": "360KB_5.25_DS_9SEC",
+            "pc_bios_bootable": true
+          },
+          "boot_sig_hex": "0000",
+          "requires_ephemeral_55aa": true,
+          "oem_id": "DRI     ",
+          "filesystem": "fat12",
+          "volume_label": "",
+          "fs_details": {
+            "bytes_per_sector": 512,
+            "sectors_per_cluster": 2,
+            "reserved_sectors": 1,
+            "num_fats": 2,
+            "root_entry_slots": 112,
+            "sectors_per_fat": 2,
+            "media_descriptor": "0xfd",
+            "total_sectors": 720
+          },
+          "root_entry_count": 38,
+          "root_entries": [
+            {
+              "name": "BATCH.A86",
+              "is_dir": false,
+              "size_bytes": 1024
+            },
+            {
+              "name": "BATCH.SUB",
+              "is_dir": false,
+              "size_bytes": 512
+            },
+            {
+              "name": "TMPDIR.LIB",
+              "is_dir": false,
+              "size_bytes": 41472
+            },
+            {
+              "name": "TMPMENU.LIB",
+              "is_dir": false,
+              "size_bytes": 59904
+            },
+            {
+              "name": "TMPMENUE.LIB",
+              "is_dir": false,
+              "size_bytes": 1024
+            },
+            {
+              "name": "AM86EXTR.BAS",
+              "is_dir": false,
+              "size_bytes": 5120
+            },
+            {
+              "name": "CARD905.BAS",
+              "is_dir": false,
+              "size_bytes": 36352
+            },
+            {
+              "name": "CARDFILE.SUB",
+              "is_dir": false,
+              "size_bytes": 1024
+            },
+            {
+              "name": "DMEXTR.BAS",
+              "is_dir": false,
+              "size_bytes": 1536
+            },
+            {
+              "name": "PRATTACH.A86",
+              "is_dir": false,
+              "size_bytes": 1536
+            },
+            {
+              "name": "ROLOE.A86",
+              "is_dir": false,
+              "size_bytes": 512
+            },
+            {
+              "name": "SETDM.A86",
+              "is_dir": false,
+              "size_bytes": 512
+            },
+            {
+              "name": "CHDIR.A86",
+              "is_dir": false,
+              "size_bytes": 512
+            },
+            {
+              "name": "CHDIR.SUB",
+              "is_dir": false,
+              "size_bytes": 512
+            },
+            {
+              "name": "D.A86",
+              "is_dir": false,
+              "size_bytes": 24576
+            },
+            {
+              "name": "DERROR.A86",
+              "is_dir": false,
+              "size_bytes": 4096
+            },
+            {
+              "name": "PATH.A86",
+              "is_dir": false,
+              "size_bytes": 10752
+            },
+            {
+              "name": "CHSET.C",
+              "is_dir": false,
+              "size_bytes": 23040
+            },
+            {
+              "name": "CHSET.SUB",
+              "is_dir": false,
+              "size_bytes": 512
+            },
+            {
+              "name": "CPMFUNC.H",
+              "is_dir": false,
+              "size_bytes": 8192
+            },
+            {
+              "name": "CPMIF.A86",
+              "is_dir": false,
+              "size_bytes": 1024
+            },
+            {
+              "name": "FUNCTION.C",
+              "is_dir": false,
+              "size_bytes": 10240
+            },
+            {
+              "name": "MAIN.C",
+              "is_dir": false,
+              "size_bytes": 512
+            },
+            {
+              "name": "COMPAQ.A86",
+              "is_dir": false,
+              "size_bytes": 4096
+            },
+            {
+              "name": "COMPAQ.SUB",
+              "is_dir": false,
+              "size_bytes": 512
+            },
+            {
+              "name": "COPY.BAT",
+              "is_dir": false,
+              "size_bytes": 512
+            },
+            {
+              "name": "PCCOPY.A86",
+              "is_dir": false,
+              "size_bytes": 31744
+            },
+            {
+              "name": "ATTR.H",
+              "is_dir": false,
+              "size_bytes": 1536
+            },
+            {
+              "name": "ATTRCLAS.H",
+              "is_dir": false,
+              "size_bytes": 1536
+            },
+            {
+              "name": "ATTRDEF.H",
+              "is_dir": false,
+              "size_bytes": 45568
+            },
+            {
+              "name": "CDUPMSGS.H",
+              "is_dir": false,
+              "size_bytes": 1536
+            },
+            {
+              "name": "CMEDFLD.C",
+              "is_dir": false,
+              "size_bytes": 2048
+            },
+            {
+              "name": "CMEDMAIN.C",
+              "is_dir": false,
+              "size_bytes": 13312
+            },
+            {
+              "name": "CMEDSCR.C",
+              "is_dir": false,
+              "size_bytes": 5632
+            },
+            {
+              "name": "COPYMENU.INP",
+              "is_dir": false,
+              "size_bytes": 512
+            },
+            {
+              "name": "COPYMENU.SUB",
+              "is_dir": false,
+              "size_bytes": 1024
+            },
+            {
+              "name": "FDRAW.A86",
+              "is_dir": false,
+              "size_bytes": 3584
+            },
+            {
+              "name": "FKEYS.H",
+              "is_dir": false,
+              "size_bytes": 2048
+            }
+          ]
+        },
+        {
+          "member_path": "Concurrent_DOS_86_OEM_Source_CPM86/41SRC_08.IMD",
+          "imd_size_bytes": 344495,
+          "imd_sha256": "a40c1a4af2a013d3ca1159f0df8606b1f41ea230d09031e5e397c92f4be0740b",
+          "raw_sha256": "d27b4d25998eb4c8fe68d219a3cd572a75103c94bc3840491d8ac9db3f985af3",
+          "imd_header": "IMD 1.17: 18/01/2011 10:37:27 | concurrent dos 86 | oem source kit | 8 of 16",
+          "geometry": {
+            "cylinders": 40,
+            "heads": 2,
+            "sectors_per_track": 9,
+            "sector_bytes": 512,
+            "raw_bytes": 368640,
+            "pc_profile": "360KB_5.25_DS_9SEC",
+            "pc_bios_bootable": true
+          },
+          "boot_sig_hex": "0000",
+          "requires_ephemeral_55aa": true,
+          "oem_id": "DRI     ",
+          "filesystem": "fat12",
+          "volume_label": "",
+          "fs_details": {
+            "bytes_per_sector": 512,
+            "sectors_per_cluster": 2,
+            "reserved_sectors": 1,
+            "num_fats": 2,
+            "root_entry_slots": 112,
+            "sectors_per_fat": 2,
+            "media_descriptor": "0xfd",
+            "total_sectors": 720
+          },
+          "root_entry_count": 61,
+          "root_entries": [
+            {
+              "name": "CMEDSCR1.C",
+              "is_dir": false,
+              "size_bytes": 13824
+            },
+            {
+              "name": "IOSUBS.C",
+              "is_dir": false,
+              "size_bytes": 20992
+            },
+            {
+              "name": "IOSUBS.H",
+              "is_dir": false,
+              "size_bytes": 2048
+            },
+            {
+              "name": "MEDATTR.C",
+              "is_dir": false,
+              "size_bytes": 2048
+            },
+            {
+              "name": "MEDATTR.H",
+              "is_dir": false,
+              "size_bytes": 6656
+            },
+            {
+              "name": "MENU.H",
+              "is_dir": false,
+              "size_bytes": 2048
+            },
+            {
+              "name": "MENUSUB.C",
+              "is_dir": false,
+              "size_bytes": 19968
+            },
+            {
+              "name": "SCRSUBS.C",
+              "is_dir": false,
+              "size_bytes": 3072
+            },
+            {
+              "name": "SCRSUBS.H",
+              "is_dir": false,
+              "size_bytes": 1536
+            },
+            {
+              "name": "WMSUBS.C",
+              "is_dir": false,
+              "size_bytes": 5120
+            },
+            {
+              "name": "WWCALL.A86",
+              "is_dir": false,
+              "size_bytes": 5120
+            },
+            {
+              "name": "DSKBOOT.A86",
+              "is_dir": false,
+              "size_bytes": 10752
+            },
+            {
+              "name": "LBDOS3.A86",
+              "is_dir": false,
+              "size_bytes": 40448
+            },
+            {
+              "name": "LBIOS.A86",
+              "is_dir": false,
+              "size_bytes": 41472
+            },
+            {
+              "name": "LPROG.A86",
+              "is_dir": false,
+              "size_bytes": 7168
+            },
+            {
+              "name": "TCOPY.A86",
+              "is_dir": false,
+              "size_bytes": 7168
+            },
+            {
+              "name": "DATE.BAT",
+              "is_dir": false,
+              "size_bytes": 512
+            },
+            {
+              "name": "PCDATE.A86",
+              "is_dir": false,
+              "size_bytes": 9728
+            },
+            {
+              "name": "CAPARM.H",
+              "is_dir": false,
+              "size_bytes": 512
+            },
+            {
+              "name": "COMMON.C",
+              "is_dir": false,
+              "size_bytes": 8192
+            },
+            {
+              "name": "COMMON.H",
+              "is_dir": false,
+              "size_bytes": 512
+            },
+            {
+              "name": "DREDIX.INP",
+              "is_dir": false,
+              "size_bytes": 512
+            },
+            {
+              "name": "DREDIX.SUB",
+              "is_dir": false,
+              "size_bytes": 1024
+            },
+            {
+              "name": "EBUF.C",
+              "is_dir": false,
+              "size_bytes": 15360
+            },
+            {
+              "name": "EBUF.H",
+              "is_dir": false,
+              "size_bytes": 1536
+            },
+            {
+              "name": "ECMDBLK.C",
+              "is_dir": false,
+              "size_bytes": 5632
+            },
+            {
+              "name": "ECMDBLK.H",
+              "is_dir": false,
+              "size_bytes": 512
+            },
+            {
+              "name": "ECMDGLB.C",
+              "is_dir": false,
+              "size_bytes": 7168
+            },
+            {
+              "name": "ECMDGLB.H",
+              "is_dir": false,
+              "size_bytes": 512
+            },
+            {
+              "name": "ECMDIO.C",
+              "is_dir": false,
+              "size_bytes": 9728
+            },
+            {
+              "name": "ECMDIO.H",
+              "is_dir": false,
+              "size_bytes": 512
+            },
+            {
+              "name": "ECMDSTA.C",
+              "is_dir": false,
+              "size_bytes": 2560
+            },
+            {
+              "name": "ECMDSTA.H",
+              "is_dir": false,
+              "size_bytes": 512
+            },
+            {
+              "name": "ECOMMON.H",
+              "is_dir": false,
+              "size_bytes": 512
+            },
+            {
+              "name": "ED.C",
+              "is_dir": false,
+              "size_bytes": 7168
+            },
+            {
+              "name": "EHELP.C",
+              "is_dir": false,
+              "size_bytes": 2048
+            },
+            {
+              "name": "EHELP.H",
+              "is_dir": false,
+              "size_bytes": 512
+            },
+            {
+              "name": "EKEY.C",
+              "is_dir": false,
+              "size_bytes": 3072
+            },
+            {
+              "name": "EKEY.H",
+              "is_dir": false,
+              "size_bytes": 2560
+            },
+            {
+              "name": "ELESSON.C",
+              "is_dir": false,
+              "size_bytes": 2560
+            },
+            {
+              "name": "ELESSON.H",
+              "is_dir": false,
+              "size_bytes": 512
+            },
+            {
+              "name": "EMEM.C",
+              "is_dir": false,
+              "size_bytes": 6656
+            },
+            {
+              "name": "EMEM.H",
+              "is_dir": false,
+              "size_bytes": 512
+            },
+            {
+              "name": "EPAT.C",
+              "is_dir": false,
+              "size_bytes": 5632
+            },
+            {
+              "name": "EPAT.H",
+              "is_dir": false,
+              "size_bytes": 512
+            },
+            {
+              "name": "EWDV.C",
+              "is_dir": false,
+              "size_bytes": 3584
+            },
+            {
+              "name": "EWIN.H",
+              "is_dir": false,
+              "size_bytes": 1024
+            },
+            {
+              "name": "EWINDEF.H",
+              "is_dir": false,
+              "size_bytes": 512
+            },
+            {
+              "name": "EWV.C",
+              "is_dir": false,
+              "size_bytes": 16384
+            },
+            {
+              "name": "UTIL.A86",
+              "is_dir": false,
+              "size_bytes": 1536
+            },
+            {
+              "name": "VD.C",
+              "is_dir": false,
+              "size_bytes": 13824
+            },
+            {
+              "name": "VD.H",
+              "is_dir": false,
+              "size_bytes": 3072
+            },
+            {
+              "name": "VK.C",
+              "is_dir": false,
+              "size_bytes": 2048
+            },
+            {
+              "name": "WMCA.A86",
+              "is_dir": false,
+              "size_bytes": 5632
+            },
+            {
+              "name": "BOXFRAME.DAT",
+              "is_dir": false,
+              "size_bytes": 2560
+            },
+            {
+              "name": "CHECKVER.A86",
+              "is_dir": false,
+              "size_bytes": 1024
+            },
+            {
+              "name": "COMMON.EQU",
+              "is_dir": false,
+              "size_bytes": 1024
+            },
+            {
+              "name": "COPYRITE.DAT",
+              "is_dir": false,
+              "size_bytes": 512
+            },
+            {
+              "name": "DATE.DAT",
+              "is_dir": false,
+              "size_bytes": 512
+            },
+            {
+              "name": "DOSBOOT.A86",
+              "is_dir": false,
+              "size_bytes": 1536
+            },
+            {
+              "name": "DSKMAINT.IN",
+              "is_dir": false,
+              "size_bytes": 512
+            }
+          ]
+        },
+        {
+          "member_path": "Concurrent_DOS_86_OEM_Source_CPM86/41SRC_09.IMD",
+          "imd_size_bytes": 351138,
+          "imd_sha256": "456eba9e11c583f28f6a23ad8e934794022446280f7f6cce61d99b83905b0e6b",
+          "raw_sha256": "a41d311bff26d531f7ac9f3d21c026eb485dcd94e545ffc7442270de91c76431",
+          "imd_header": "IMD 1.17: 18/01/2011 10:39:02 | concurrent dos 86 | oem source kit | 9 of 16",
+          "geometry": {
+            "cylinders": 40,
+            "heads": 2,
+            "sectors_per_track": 9,
+            "sector_bytes": 512,
+            "raw_bytes": 368640,
+            "pc_profile": "360KB_5.25_DS_9SEC",
+            "pc_bios_bootable": true
+          },
+          "boot_sig_hex": "0000",
+          "requires_ephemeral_55aa": true,
+          "oem_id": "DRI     ",
+          "filesystem": "fat12",
+          "volume_label": "",
+          "fs_details": {
+            "bytes_per_sector": 512,
+            "sectors_per_cluster": 2,
+            "reserved_sectors": 1,
+            "num_fats": 2,
+            "root_entry_slots": 112,
+            "sectors_per_fat": 2,
+            "media_descriptor": "0xfd",
+            "total_sectors": 720
+          },
+          "root_entry_count": 43,
+          "root_entries": [
+            {
+              "name": "DISPLAY.A86",
+              "is_dir": false,
+              "size_bytes": 19968
+            },
+            {
+              "name": "DSKMAINT.SUB",
+              "is_dir": false,
+              "size_bytes": 1536
+            },
+            {
+              "name": "FUNC10.A86",
+              "is_dir": false,
+              "size_bytes": 8704
+            },
+            {
+              "name": "HELP1.A86",
+              "is_dir": false,
+              "size_bytes": 2560
+            },
+            {
+              "name": "HELP2.PLM",
+              "is_dir": false,
+              "size_bytes": 27776
+            },
+            {
+              "name": "MAINMENU.DAT",
+              "is_dir": false,
+              "size_bytes": 1536
+            },
+            {
+              "name": "PCCRT.A86",
+              "is_dir": false,
+              "size_bytes": 3072
+            },
+            {
+              "name": "SCREEN.A86",
+              "is_dir": false,
+              "size_bytes": 8192
+            },
+            {
+              "name": "SERCHCK.A86",
+              "is_dir": false,
+              "size_bytes": 1024
+            },
+            {
+              "name": "SQUIDDM1.A86",
+              "is_dir": false,
+              "size_bytes": 6144
+            },
+            {
+              "name": "SQUIDDM2.A86",
+              "is_dir": false,
+              "size_bytes": 32256
+            },
+            {
+              "name": "SQUIDDM3.A86",
+              "is_dir": false,
+              "size_bytes": 26112
+            },
+            {
+              "name": "SYSTEM.A86",
+              "is_dir": false,
+              "size_bytes": 6144
+            },
+            {
+              "name": "CPMCALL.H",
+              "is_dir": false,
+              "size_bytes": 1536
+            },
+            {
+              "name": "DSP.C",
+              "is_dir": false,
+              "size_bytes": 12800
+            },
+            {
+              "name": "DSP.SUB",
+              "is_dir": false,
+              "size_bytes": 512
+            },
+            {
+              "name": "DSPM.C",
+              "is_dir": false,
+              "size_bytes": 2560
+            },
+            {
+              "name": "SPLDEF.H",
+              "is_dir": false,
+              "size_bytes": 5120
+            },
+            {
+              "name": "UTLASM.A86",
+              "is_dir": false,
+              "size_bytes": 3584
+            },
+            {
+              "name": "EDITMENU.INP",
+              "is_dir": false,
+              "size_bytes": 512
+            },
+            {
+              "name": "EDITMENU.SUB",
+              "is_dir": false,
+              "size_bytes": 1024
+            },
+            {
+              "name": "EDUPMSGS.H",
+              "is_dir": false,
+              "size_bytes": 6144
+            },
+            {
+              "name": "MEDFLD.C",
+              "is_dir": false,
+              "size_bytes": 5632
+            },
+            {
+              "name": "MEDMAIN.C",
+              "is_dir": false,
+              "size_bytes": 11776
+            },
+            {
+              "name": "MEDSCR.C",
+              "is_dir": false,
+              "size_bytes": 16896
+            },
+            {
+              "name": "MEDSCR1.C",
+              "is_dir": false,
+              "size_bytes": 19456
+            },
+            {
+              "name": "MEDSCR2.C",
+              "is_dir": false,
+              "size_bytes": 24064
+            },
+            {
+              "name": "MEDSCR3.C",
+              "is_dir": false,
+              "size_bytes": 10240
+            },
+            {
+              "name": "MEDSCR4.C",
+              "is_dir": false,
+              "size_bytes": 7168
+            },
+            {
+              "name": "MENUIO.A86",
+              "is_dir": false,
+              "size_bytes": 19968
+            },
+            {
+              "name": "WWCALLM.A86",
+              "is_dir": false,
+              "size_bytes": 5632
+            },
+            {
+              "name": "COPYRT.LIT",
+              "is_dir": false,
+              "size_bytes": 128
+            },
+            {
+              "name": "ERAQ.PLM",
+              "is_dir": false,
+              "size_bytes": 11008
+            },
+            {
+              "name": "ERAQ.SUB",
+              "is_dir": false,
+              "size_bytes": 512
+            },
+            {
+              "name": "SCD3.A86",
+              "is_dir": false,
+              "size_bytes": 2048
+            },
+            {
+              "name": "VAXCMD.LIT",
+              "is_dir": false,
+              "size_bytes": 768
+            },
+            {
+              "name": "VERMPM.LIT",
+              "is_dir": false,
+              "size_bytes": 512
+            },
+            {
+              "name": "ERASE.BAT",
+              "is_dir": false,
+              "size_bytes": 512
+            },
+            {
+              "name": "MEDIA.A86",
+              "is_dir": false,
+              "size_bytes": 2048
+            },
+            {
+              "name": "PCERASE.A86",
+              "is_dir": false,
+              "size_bytes": 6144
+            },
+            {
+              "name": "FUNC1.A86",
+              "is_dir": false,
+              "size_bytes": 5120
+            },
+            {
+              "name": "FUNC3.A86",
+              "is_dir": false,
+              "size_bytes": 17920
+            },
+            {
+              "name": "FUNCMEN1.DAT",
+              "is_dir": false,
+              "size_bytes": 1536
+            }
+          ]
+        },
+        {
+          "member_path": "Concurrent_DOS_86_OEM_Source_CPM86/41SRC_10.IMD",
+          "imd_size_bytes": 354716,
+          "imd_sha256": "ae174d3101bfc6e19250765076cbea8ee14c10a17fd14a0b3df16768851e9b29",
+          "raw_sha256": "9ed1d527837c043008cd127746a1fa88ccc29af4a7c1d77acb4cba5e72e77c82",
+          "imd_header": "IMD 1.17: 18/01/2011 10:40:41 | concurrent dos 86 | oem source kit | 10 of 16",
+          "geometry": {
+            "cylinders": 40,
+            "heads": 2,
+            "sectors_per_track": 9,
+            "sector_bytes": 512,
+            "raw_bytes": 368640,
+            "pc_profile": "360KB_5.25_DS_9SEC",
+            "pc_bios_bootable": true
+          },
+          "boot_sig_hex": "0000",
+          "requires_ephemeral_55aa": true,
+          "oem_id": "DRI     ",
+          "filesystem": "fat12",
+          "volume_label": "",
+          "fs_details": {
+            "bytes_per_sector": 512,
+            "sectors_per_cluster": 2,
+            "reserved_sectors": 1,
+            "num_fats": 2,
+            "root_entry_slots": 112,
+            "sectors_per_fat": 2,
+            "media_descriptor": "0xfd",
+            "total_sectors": 720
+          },
+          "root_entry_count": 42,
+          "root_entries": [
+            {
+              "name": "FUNCMEN2.DAT",
+              "is_dir": false,
+              "size_bytes": 2048
+            },
+            {
+              "name": "FUNCMEN3.DAT",
+              "is_dir": false,
+              "size_bytes": 2560
+            },
+            {
+              "name": "FUNCTION.SUB",
+              "is_dir": false,
+              "size_bytes": 1024
+            },
+            {
+              "name": "FUNC2.A86",
+              "is_dir": false,
+              "size_bytes": 36864
+            },
+            {
+              "name": "COMLIT.LIT",
+              "is_dir": false,
+              "size_bytes": 640
+            },
+            {
+              "name": "DPB.LIT",
+              "is_dir": false,
+              "size_bytes": 512
+            },
+            {
+              "name": "FCB.LIT",
+              "is_dir": false,
+              "size_bytes": 1408
+            },
+            {
+              "name": "FINFO.LIT",
+              "is_dir": false,
+              "size_bytes": 640
+            },
+            {
+              "name": "FORMAT.LIT",
+              "is_dir": false,
+              "size_bytes": 128
+            },
+            {
+              "name": "GENLDR.PLM",
+              "is_dir": false,
+              "size_bytes": 22016
+            },
+            {
+              "name": "GENLDR.SUB",
+              "is_dir": false,
+              "size_bytes": 512
+            },
+            {
+              "name": "GENMSG.A86",
+              "is_dir": false,
+              "size_bytes": 1024
+            },
+            {
+              "name": "LDRBUF.PLM",
+              "is_dir": false,
+              "size_bytes": 5504
+            },
+            {
+              "name": "SCAN.LIT",
+              "is_dir": false,
+              "size_bytes": 512
+            },
+            {
+              "name": "SEARCH.LIT",
+              "is_dir": false,
+              "size_bytes": 512
+            },
+            {
+              "name": "VERS.LIT",
+              "is_dir": false,
+              "size_bytes": 256
+            },
+            {
+              "name": "XFCB.LIT",
+              "is_dir": false,
+              "size_bytes": 1152
+            },
+            {
+              "name": "CPMBOOT2.A86",
+              "is_dir": false,
+              "size_bytes": 5632
+            },
+            {
+              "name": "CPMBOOT3.A86",
+              "is_dir": false,
+              "size_bytes": 27136
+            },
+            {
+              "name": "H70.A86",
+              "is_dir": false,
+              "size_bytes": 10240
+            },
+            {
+              "name": "HDBOOT.LIB",
+              "is_dir": false,
+              "size_bytes": 8704
+            },
+            {
+              "name": "HDBUFF.LIB",
+              "is_dir": false,
+              "size_bytes": 5632
+            },
+            {
+              "name": "HDCPMLIB.LIB",
+              "is_dir": false,
+              "size_bytes": 19456
+            },
+            {
+              "name": "HDDEF1.LIB",
+              "is_dir": false,
+              "size_bytes": 3584
+            },
+            {
+              "name": "HDDEF2.LIB",
+              "is_dir": false,
+              "size_bytes": 4096
+            },
+            {
+              "name": "HDDOSLIB.LIB",
+              "is_dir": false,
+              "size_bytes": 32768
+            },
+            {
+              "name": "HDDSEG1.LIB",
+              "is_dir": false,
+              "size_bytes": 3072
+            },
+            {
+              "name": "HDDSEG2.LIB",
+              "is_dir": false,
+              "size_bytes": 4096
+            },
+            {
+              "name": "HDESEG.LIB",
+              "is_dir": false,
+              "size_bytes": 2048
+            },
+            {
+              "name": "HDISKIO.LIB",
+              "is_dir": false,
+              "size_bytes": 15360
+            },
+            {
+              "name": "HDLOGIN.LIB",
+              "is_dir": false,
+              "size_bytes": 15360
+            },
+            {
+              "name": "HDMAIN.LIB",
+              "is_dir": false,
+              "size_bytes": 16896
+            },
+            {
+              "name": "HDMAINT.SUB",
+              "is_dir": false,
+              "size_bytes": 2048
+            },
+            {
+              "name": "HDOPTION.LIB",
+              "is_dir": false,
+              "size_bytes": 18432
+            },
+            {
+              "name": "HDPMAINT.LIB",
+              "is_dir": false,
+              "size_bytes": 28672
+            },
+            {
+              "name": "HDPTUTIL.LIB",
+              "is_dir": false,
+              "size_bytes": 7168
+            },
+            {
+              "name": "HDTEXT.LIB",
+              "is_dir": false,
+              "size_bytes": 13824
+            },
+            {
+              "name": "HDUTIL1.LIB",
+              "is_dir": false,
+              "size_bytes": 8192
+            },
+            {
+              "name": "HDVERIFY.LIB",
+              "is_dir": false,
+              "size_bytes": 11776
+            },
+            {
+              "name": "HDXTDEFS.LIB",
+              "is_dir": false,
+              "size_bytes": 4096
+            },
+            {
+              "name": "HSETUP.A86",
+              "is_dir": false,
+              "size_bytes": 512
+            },
+            {
+              "name": "LABEL.A86",
+              "is_dir": false,
+              "size_bytes": 512
+            }
+          ]
+        },
+        {
+          "member_path": "Concurrent_DOS_86_OEM_Source_CPM86/41SRC_11.IMD",
+          "imd_size_bytes": 357272,
+          "imd_sha256": "0027ddb40adda71daef9a775f6e421b39942245f2cb7ba994e57da2144e3d451",
+          "raw_sha256": "a8aa4c018296f1255dde5f4ec500efb92d66ef23dc46b23727a1993f823f7256",
+          "imd_header": "IMD 1.17: 18/01/2011 10:42:17 | concurrent dos 86 | oem source code | 11 of 16",
+          "geometry": {
+            "cylinders": 40,
+            "heads": 2,
+            "sectors_per_track": 9,
+            "sector_bytes": 512,
+            "raw_bytes": 368640,
+            "pc_profile": "360KB_5.25_DS_9SEC",
+            "pc_bios_bootable": true
+          },
+          "boot_sig_hex": "0000",
+          "requires_ephemeral_55aa": true,
+          "oem_id": "DRI     ",
+          "filesystem": "fat12",
+          "volume_label": "",
+          "fs_details": {
+            "bytes_per_sector": 512,
+            "sectors_per_cluster": 2,
+            "reserved_sectors": 1,
+            "num_fats": 2,
+            "root_entry_slots": 112,
+            "sectors_per_fat": 2,
+            "media_descriptor": "0xfd",
+            "total_sectors": 720
+          },
+          "root_entry_count": 29,
+          "root_entries": [
+            {
+              "name": "MENUBOL.DEF",
+              "is_dir": false,
+              "size_bytes": 10752
+            },
+            {
+              "name": "MENUBOL.LIB",
+              "is_dir": false,
+              "size_bytes": 25088
+            },
+            {
+              "name": "PCBOOT1.A86",
+              "is_dir": false,
+              "size_bytes": 5120
+            },
+            {
+              "name": "PCBOOT2.A86",
+              "is_dir": false,
+              "size_bytes": 8704
+            },
+            {
+              "name": "PCBOOT3.A86",
+              "is_dir": false,
+              "size_bytes": 26624
+            },
+            {
+              "name": "HELP.SUB",
+              "is_dir": false,
+              "size_bytes": 512
+            },
+            {
+              "name": "HELP3.PLM",
+              "is_dir": false,
+              "size_bytes": 35328
+            },
+            {
+              "name": "DIOMOD.A86",
+              "is_dir": false,
+              "size_bytes": 24576
+            },
+            {
+              "name": "DIOMOD.DCL",
+              "is_dir": false,
+              "size_bytes": 2560
+            },
+            {
+              "name": "INITDIR.PLI",
+              "is_dir": false,
+              "size_bytes": 44544
+            },
+            {
+              "name": "INITDIR.SUB",
+              "is_dir": false,
+              "size_bytes": 512
+            },
+            {
+              "name": "INITDIRA.A86",
+              "is_dir": false,
+              "size_bytes": 12288
+            },
+            {
+              "name": "INITDIRA.DCL",
+              "is_dir": false,
+              "size_bytes": 1024
+            },
+            {
+              "name": "LOAD6300.A86",
+              "is_dir": false,
+              "size_bytes": 21504
+            },
+            {
+              "name": "LOAD6300.SUB",
+              "is_dir": false,
+              "size_bytes": 512
+            },
+            {
+              "name": "LOADCCPM.A86",
+              "is_dir": false,
+              "size_bytes": 21504
+            },
+            {
+              "name": "LOADCCPM.SUB",
+              "is_dir": false,
+              "size_bytes": 512
+            },
+            {
+              "name": "MKDIR.A86",
+              "is_dir": false,
+              "size_bytes": 512
+            },
+            {
+              "name": "MKDIR.SUB",
+              "is_dir": false,
+              "size_bytes": 512
+            },
+            {
+              "name": "PATH.BAT",
+              "is_dir": false,
+              "size_bytes": 512
+            },
+            {
+              "name": "PATHX.A86",
+              "is_dir": false,
+              "size_bytes": 7680
+            },
+            {
+              "name": "INPOUT.A86",
+              "is_dir": false,
+              "size_bytes": 768
+            },
+            {
+              "name": "PIP.PLM",
+              "is_dir": false,
+              "size_bytes": 61696
+            },
+            {
+              "name": "PIP.SUB",
+              "is_dir": false,
+              "size_bytes": 512
+            },
+            {
+              "name": "PRINTMGR.SUB",
+              "is_dir": false,
+              "size_bytes": 512
+            },
+            {
+              "name": "SNCHECK.C",
+              "is_dir": false,
+              "size_bytes": 3584
+            },
+            {
+              "name": "SPOOL.C",
+              "is_dir": false,
+              "size_bytes": 25600
+            },
+            {
+              "name": "SPOOLM.C",
+              "is_dir": false,
+              "size_bytes": 7168
+            },
+            {
+              "name": "REDOS.SUB",
+              "is_dir": false,
+              "size_bytes": 512
+            }
+          ]
+        }
+      ],
+      "header_symbol_counts": []
+    },
+    {
+      "rel_path": "Concurrent_DOS/5inch/Concurrent_DOS_86_OEM_Kit_DOS.zip",
+      "family": "Concurrent_DOS",
+      "filename": "Concurrent_DOS_86_OEM_Kit_DOS.zip",
+      "size_bytes": 2672121,
+      "pre_sha256": "760019072353ce83a17b979ced8a68f6d890f7b7dcf943a33d71c26e18b64031",
+      "post_sha256": "760019072353ce83a17b979ced8a68f6d890f7b7dcf943a33d71c26e18b64031",
+      "sha256_invariant": true,
+      "member_count": 13,
+      "imd_count": 1,
+      "nested_zip_count": 11,
+      "header_file_count": 0,
+      "extension_counts": {
+        ".imd": 1,
+        ".txt": 1,
+        ".zip": 11
+      },
+      "members": [
+        {
+          "path": "Concurrent_DOS_86_OEM_Kit_DOS/41OEM.TXT",
+          "size_bytes": 307,
+          "compressed_size_bytes": 307,
+          "extension": ".txt",
+          "sha256": "4ea9985d48dcc0d430cac6b2f3f3372154f57d7b4607b073d796966796ce868c"
+        },
+        {
+          "path": "Concurrent_DOS_86_OEM_Kit_DOS/41OEM_01.IMD",
+          "size_bytes": 249746,
+          "compressed_size_bytes": 249746,
+          "extension": ".imd",
+          "sha256": "16e20a4ee09782baf02a150e8bb0cd4d32ed0bdb1120bf105cb526ecc38f7ec2"
+        },
+        {
+          "path": "Concurrent_DOS_86_OEM_Kit_DOS/41OEM_02.ZIP",
+          "size_bytes": 52450,
+          "compressed_size_bytes": 52450,
+          "extension": ".zip",
+          "sha256": "8a34b8e55af52da6f0ed8785bb817d89f4b4cd44dcead5add9beead26814e714"
+        },
+        {
+          "path": "Concurrent_DOS_86_OEM_Kit_DOS/41OEM_03.ZIP",
+          "size_bytes": 244648,
+          "compressed_size_bytes": 244648,
+          "extension": ".zip",
+          "sha256": "9025e6f052c38426dee2c24a855eb0e111005995e9559389d3460e5115e0c36b"
+        },
+        {
+          "path": "Concurrent_DOS_86_OEM_Kit_DOS/41OEM_04.ZIP",
+          "size_bytes": 20064,
+          "compressed_size_bytes": 20064,
+          "extension": ".zip",
+          "sha256": "2145ef5d1b819dc1f4356892d9c7307a6ca87cff961c2dbdf9d9d47313508cc3"
+        },
+        {
+          "path": "Concurrent_DOS_86_OEM_Kit_DOS/41OEM_05.ZIP",
+          "size_bytes": 205760,
+          "compressed_size_bytes": 205760,
+          "extension": ".zip",
+          "sha256": "a164e1385a44483379c732fbb732a7cde3e43b8fe05c64b49be1281be3d218ab"
+        },
+        {
+          "path": "Concurrent_DOS_86_OEM_Kit_DOS/41OEM_06.ZIP",
+          "size_bytes": 313858,
+          "compressed_size_bytes": 313858,
+          "extension": ".zip",
+          "sha256": "698649f3d660312a0d3b19db1e7d9f397d45680fe901eb92533ac84897945164"
+        },
+        {
+          "path": "Concurrent_DOS_86_OEM_Kit_DOS/41OEM_07.ZIP",
+          "size_bytes": 289456,
+          "compressed_size_bytes": 289456,
+          "extension": ".zip",
+          "sha256": "c21ac2c74e6b5f6e848c07749149af6cb6ac00ca36d49ed77d92f40a39333d6e"
+        },
+        {
+          "path": "Concurrent_DOS_86_OEM_Kit_DOS/41OEM_08.ZIP",
+          "size_bytes": 354758,
+          "compressed_size_bytes": 354758,
+          "extension": ".zip",
+          "sha256": "5a6a84bec857e196c337ef582e1cebba2dbdb1604b139085669b22a963efca6f"
+        },
+        {
+          "path": "Concurrent_DOS_86_OEM_Kit_DOS/41OEM_09.ZIP",
+          "size_bytes": 354536,
+          "compressed_size_bytes": 354536,
+          "extension": ".zip",
+          "sha256": "cdbebc09401874143a7ff251ba227c75685f3df6759c2a8bf9430ba0ea12d6f0"
+        },
+        {
+          "path": "Concurrent_DOS_86_OEM_Kit_DOS/41OEM_10.ZIP",
+          "size_bytes": 291324,
+          "compressed_size_bytes": 291324,
+          "extension": ".zip",
+          "sha256": "e3e9e1a210ce4c8ebda1f06cbb98c5f8381a14f8335cfdede152a44a72a8981f"
+        },
+        {
+          "path": "Concurrent_DOS_86_OEM_Kit_DOS/41OEM_11.ZIP",
+          "size_bytes": 154246,
+          "compressed_size_bytes": 154246,
+          "extension": ".zip",
+          "sha256": "12e7aaedbbe0b36ce41197bb94c30d9e951f39077a81940bf6104bf1013bef2d"
+        },
+        {
+          "path": "Concurrent_DOS_86_OEM_Kit_DOS/41OEM_12.ZIP",
+          "size_bytes": 138260,
+          "compressed_size_bytes": 138260,
+          "extension": ".zip",
+          "sha256": "91d798e9c5bab5e62da8e019bc562c030439d574e1dbc8e2128734deb8167f05"
+        }
+      ],
+      "nested_zips": [
+        {
+          "member_path": "Concurrent_DOS_86_OEM_Kit_DOS/41OEM_02.ZIP",
+          "zip_size_bytes": 52450,
+          "zip_sha256": "8a34b8e55af52da6f0ed8785bb817d89f4b4cd44dcead5add9beead26814e714",
+          "nested_member_count": 5,
+          "nested_uncompressed_bytes": 51968,
+          "nested_imd_count": 0,
+          "nested_extension_counts": {
+            ".br": 1,
+            ".cfg": 1,
+            ".edx": 1,
+            ".hlp": 1,
+            ".txt": 1
+          }
+        },
+        {
+          "member_path": "Concurrent_DOS_86_OEM_Kit_DOS/41OEM_03.ZIP",
+          "zip_size_bytes": 244648,
+          "zip_sha256": "9025e6f052c38426dee2c24a855eb0e111005995e9559389d3460e5115e0c36b",
+          "nested_member_count": 7,
+          "nested_uncompressed_bytes": 243968,
+          "nested_imd_count": 0,
+          "nested_extension_counts": {
+            ".bat": 1,
+            ".com": 1,
+            ".dat": 1,
+            ".doc": 1,
+            ".edx": 1,
+            ".hlp": 1,
+            "<none>": 1
+          }
+        },
+        {
+          "member_path": "Concurrent_DOS_86_OEM_Kit_DOS/41OEM_04.ZIP",
+          "zip_size_bytes": 20064,
+          "zip_sha256": "2145ef5d1b819dc1f4356892d9c7307a6ca87cff961c2dbdf9d9d47313508cc3",
+          "nested_member_count": 6,
+          "nested_uncompressed_bytes": 19456,
+          "nested_imd_count": 0,
+          "nested_extension_counts": {
+            ".bat": 2,
+            ".dat": 2,
+            ".dis": 1,
+            ".trm": 1
+          }
+        },
+        {
+          "member_path": "Concurrent_DOS_86_OEM_Kit_DOS/41OEM_05.ZIP",
+          "zip_size_bytes": 205760,
+          "zip_sha256": "a164e1385a44483379c732fbb732a7cde3e43b8fe05c64b49be1281be3d218ab",
+          "nested_member_count": 3,
+          "nested_uncompressed_bytes": 205440,
+          "nested_imd_count": 0,
+          "nested_extension_counts": {
+            ".com": 1,
+            ".doc": 1,
+            ".sys": 1
+          }
+        },
+        {
+          "member_path": "Concurrent_DOS_86_OEM_Kit_DOS/41OEM_06.ZIP",
+          "zip_size_bytes": 313858,
+          "zip_sha256": "698649f3d660312a0d3b19db1e7d9f397d45680fe901eb92533ac84897945164",
+          "nested_member_count": 23,
+          "nested_uncompressed_bytes": 311680,
+          "nested_imd_count": 0,
+          "nested_extension_counts": {
+            ".a86": 5,
+            ".cmd": 1,
+            ".con": 7,
+            ".doc": 1,
+            ".hlp": 1,
+            ".in": 2,
+            ".prn": 1,
+            ".rsp": 4,
+            ".sys": 1
+          }
+        },
+        {
+          "member_path": "Concurrent_DOS_86_OEM_Kit_DOS/41OEM_07.ZIP",
+          "zip_size_bytes": 289456,
+          "zip_sha256": "c21ac2c74e6b5f6e848c07749149af6cb6ac00ca36d49ed77d92f40a39333d6e",
+          "nested_member_count": 50,
+          "nested_uncompressed_bytes": 284672,
+          "nested_imd_count": 0,
+          "nested_extension_counts": {
+            ".a86": 30,
+            ".bat": 4,
+            ".equ": 13,
+            ".inp": 1,
+            ".lib": 2
+          }
+        },
+        {
+          "member_path": "Concurrent_DOS_86_OEM_Kit_DOS/41OEM_08.ZIP",
+          "zip_size_bytes": 354758,
+          "zip_sha256": "5a6a84bec857e196c337ef582e1cebba2dbdb1604b139085669b22a963efca6f",
+          "nested_member_count": 10,
+          "nested_uncompressed_bytes": 353792,
+          "nested_imd_count": 0,
+          "nested_extension_counts": {
+            ".a86": 1,
+            ".bat": 1,
+            ".lib": 8
+          }
+        },
+        {
+          "member_path": "Concurrent_DOS_86_OEM_Kit_DOS/41OEM_09.ZIP",
+          "zip_size_bytes": 354536,
+          "zip_sha256": "cdbebc09401874143a7ff251ba227c75685f3df6759c2a8bf9430ba0ea12d6f0",
+          "nested_member_count": 31,
+          "nested_uncompressed_bytes": 351488,
+          "nested_imd_count": 0,
+          "nested_extension_counts": {
+            ".a86": 8,
+            ".bat": 1,
+            ".def": 1,
+            ".h86": 1,
+            ".lib": 20
+          }
+        },
+        {
+          "member_path": "Concurrent_DOS_86_OEM_Kit_DOS/41OEM_10.ZIP",
+          "zip_size_bytes": 291324,
+          "zip_sha256": "e3e9e1a210ce4c8ebda1f06cbb98c5f8381a14f8335cfdede152a44a72a8981f",
+          "nested_member_count": 34,
+          "nested_uncompressed_bytes": 288000,
+          "nested_imd_count": 0,
+          "nested_extension_counts": {
+            ".a86": 17,
+            ".bat": 4,
+            ".dat": 8,
+            ".equ": 1,
+            ".in": 1,
+            ".obj": 3
+          }
+        },
+        {
+          "member_path": "Concurrent_DOS_86_OEM_Kit_DOS/41OEM_11.ZIP",
+          "zip_size_bytes": 154246,
+          "zip_sha256": "12e7aaedbbe0b36ce41197bb94c30d9e951f39077a81940bf6104bf1013bef2d",
+          "nested_member_count": 19,
+          "nested_uncompressed_bytes": 152448,
+          "nested_imd_count": 0,
+          "nested_extension_counts": {
+            ".a86": 3,
+            ".bat": 2,
+            ".c": 8,
+            ".doc": 1,
+            ".h": 3,
+            ".inp": 2
+          }
+        },
+        {
+          "member_path": "Concurrent_DOS_86_OEM_Kit_DOS/41OEM_12.ZIP",
+          "zip_size_bytes": 138260,
+          "zip_sha256": "91d798e9c5bab5e62da8e019bc562c030439d574e1dbc8e2128734deb8167f05",
+          "nested_member_count": 12,
+          "nested_uncompressed_bytes": 137088,
+          "nested_imd_count": 0,
+          "nested_extension_counts": {
+            ".a86": 1,
+            ".inp": 1,
+            ".lib": 3,
+            ".obj": 7
+          }
+        }
+      ],
+      "imd_images": [
+        {
+          "member_path": "Concurrent_DOS_86_OEM_Kit_DOS/41OEM_01.IMD",
+          "imd_size_bytes": 249746,
+          "imd_sha256": "16e20a4ee09782baf02a150e8bb0cd4d32ed0bdb1120bf105cb526ecc38f7ec2",
+          "raw_sha256": "b8d99d6066951fda5016196c5c9ff2789acddfd0c35afd6d488106de55ff786b",
+          "imd_header": "IMD 1.17: 18/01/2011 10:23:13 | concurrent dos | start up | 4.1 oem kit | 1042-0000 cp/m-86 format 1985",
+          "geometry": {
+            "cylinders": 40,
+            "heads": 2,
+            "sectors_per_track": 8,
+            "sector_bytes": 512,
+            "raw_bytes": 327680,
+            "pc_profile": "320KB_5.25_DS_8SEC",
+            "pc_bios_bootable": true
+          },
+          "boot_sig_hex": "e501",
+          "requires_ephemeral_55aa": false,
+          "oem_id": "",
+          "filesystem": "cpm86_pc",
+          "volume_label": "",
+          "fs_details": {
+            "track_layout": "serpentine_out_and_back",
+            "reserved_tracks": 1,
+            "dir_offset_bytes": 8192,
+            "block_bytes": 2048,
+            "max_blocks": 158,
+            "extent_mask": 1,
+            "extent_slots_used": 32,
+            "boot_entry_opcode_hex": "fa8cc88ed88ed0bc"
+          },
+          "root_entry_count": 28,
+          "root_entries": [
+            {
+              "name": "AUTOEXEC.NEW",
+              "is_dir": false,
+              "size_bytes": 128,
+              "user": 0,
+              "records": 1,
+              "blocks": 1,
+              "read_only": false,
+              "system": false
+            },
+            {
+              "name": "BATCH.CMD",
+              "is_dir": false,
+              "size_bytes": 10240,
+              "user": 0,
+              "records": 80,
+              "blocks": 5,
+              "read_only": true,
+              "system": true
+            },
+            {
+              "name": "CCPM.SYS",
+              "is_dir": false,
+              "size_bytes": 147968,
+              "user": 0,
+              "records": 1156,
+              "blocks": 73,
+              "read_only": false,
+              "system": false
+            },
+            {
+              "name": "CHDIR.CMD",
+              "is_dir": false,
+              "size_bytes": 2432,
+              "user": 0,
+              "records": 19,
+              "blocks": 2,
+              "read_only": true,
+              "system": true
+            },
+            {
+              "name": "COPY.EXE",
+              "is_dir": false,
+              "size_bytes": 29184,
+              "user": 0,
+              "records": 228,
+              "blocks": 15,
+              "read_only": true,
+              "system": true
+            },
+            {
+              "name": "DATE.EXE",
+              "is_dir": false,
+              "size_bytes": 2560,
+              "user": 0,
+              "records": 20,
+              "blocks": 2,
+              "read_only": true,
+              "system": true
+            },
+            {
+              "name": "DSKMAINT.CMD",
+              "is_dir": false,
+              "size_bytes": 21504,
+              "user": 0,
+              "records": 168,
+              "blocks": 11,
+              "read_only": true,
+              "system": true
+            },
+            {
+              "name": "ERASE.EXE",
+              "is_dir": false,
+              "size_bytes": 1536,
+              "user": 0,
+              "records": 12,
+              "blocks": 1,
+              "read_only": true,
+              "system": true
+            },
+            {
+              "name": "FDSTART.1",
+              "is_dir": false,
+              "size_bytes": 128,
+              "user": 0,
+              "records": 1,
+              "blocks": 1,
+              "read_only": false,
+              "system": false
+            },
+            {
+              "name": "HDAUTO.BAT",
+              "is_dir": false,
+              "size_bytes": 128,
+              "user": 0,
+              "records": 1,
+              "blocks": 1,
+              "read_only": false,
+              "system": false
+            },
+            {
+              "name": "HDDOSSUB.BAT",
+              "is_dir": false,
+              "size_bytes": 256,
+              "user": 0,
+              "records": 2,
+              "blocks": 1,
+              "read_only": false,
+              "system": false
+            },
+            {
+              "name": "HDINSTAL.BAT",
+              "is_dir": false,
+              "size_bytes": 1664,
+              "user": 0,
+              "records": 13,
+              "blocks": 1,
+              "read_only": false,
+              "system": false
+            },
+            {
+              "name": "LETTER.TXT",
+              "is_dir": false,
+              "size_bytes": 768,
+              "user": 0,
+              "records": 6,
+              "blocks": 1,
+              "read_only": false,
+              "system": false
+            },
+            {
+              "name": "LOADCCPM.COM",
+              "is_dir": false,
+              "size_bytes": 1408,
+              "user": 0,
+              "records": 11,
+              "blocks": 1,
+              "read_only": false,
+              "system": false
+            },
+            {
+              "name": "MENU.DAT",
+              "is_dir": false,
+              "size_bytes": 2304,
+              "user": 0,
+              "records": 18,
+              "blocks": 2,
+              "read_only": false,
+              "system": false
+            },
+            {
+              "name": "MKDIR.CMD",
+              "is_dir": false,
+              "size_bytes": 2304,
+              "user": 0,
+              "records": 18,
+              "blocks": 2,
+              "read_only": true,
+              "system": true
+            },
+            {
+              "name": "PIP.CMD",
+              "is_dir": false,
+              "size_bytes": 9344,
+              "user": 0,
+              "records": 73,
+              "blocks": 5,
+              "read_only": true,
+              "system": true
+            },
+            {
+              "name": "PREPMENU.DAT",
+              "is_dir": false,
+              "size_bytes": 20992,
+              "user": 0,
+              "records": 164,
+              "blocks": 11,
+              "read_only": false,
+              "system": false
+            },
+            {
+              "name": "REN.EXE",
+              "is_dir": false,
+              "size_bytes": 2048,
+              "user": 0,
+              "records": 16,
+              "blocks": 1,
+              "read_only": true,
+              "system": true
+            },
+            {
+              "name": "RMDIR.CMD",
+              "is_dir": false,
+              "size_bytes": 2048,
+              "user": 0,
+              "records": 16,
+              "blocks": 1,
+              "read_only": true,
+              "system": true
+            },
+            {
+              "name": "SET.CMD",
+              "is_dir": false,
+              "size_bytes": 7680,
+              "user": 0,
+              "records": 60,
+              "blocks": 4,
+              "read_only": true,
+              "system": true
+            },
+            {
+              "name": "START.HD1",
+              "is_dir": false,
+              "size_bytes": 128,
+              "user": 0,
+              "records": 1,
+              "blocks": 1,
+              "read_only": false,
+              "system": false
+            },
+            {
+              "name": "STARTSUB.HD",
+              "is_dir": false,
+              "size_bytes": 128,
+              "user": 0,
+              "records": 1,
+              "blocks": 1,
+              "read_only": false,
+              "system": false
+            },
+            {
+              "name": "STARTUP1.BAT",
+              "is_dir": false,
+              "size_bytes": 128,
+              "user": 0,
+              "records": 1,
+              "blocks": 1,
+              "read_only": false,
+              "system": false
+            },
+            {
+              "name": "SYSDISK.CMD",
+              "is_dir": false,
+              "size_bytes": 2304,
+              "user": 0,
+              "records": 18,
+              "blocks": 2,
+              "read_only": true,
+              "system": true
+            },
+            {
+              "name": "TIME.EXE",
+              "is_dir": false,
+              "size_bytes": 2048,
+              "user": 0,
+              "records": 16,
+              "blocks": 1,
+              "read_only": true,
+              "system": true
+            },
+            {
+              "name": "TYPE.CMD",
+              "is_dir": false,
+              "size_bytes": 2048,
+              "user": 0,
+              "records": 16,
+              "blocks": 1,
+              "read_only": true,
+              "system": true
+            },
+            {
+              "name": "WINDOW.CMD",
+              "is_dir": false,
+              "size_bytes": 13440,
+              "user": 0,
+              "records": 105,
+              "blocks": 7,
+              "read_only": true,
+              "system": true
+            }
+          ]
+        }
+      ],
+      "header_symbol_counts": []
+    },
+    {
+      "rel_path": "Concurrent_DOS/Concurrent_DOS_Programmers_Toolkit_Nov1988.zip",
+      "family": "Concurrent_DOS",
+      "filename": "Concurrent_DOS_Programmers_Toolkit_Nov1988.zip",
+      "size_bytes": 435911,
+      "pre_sha256": "6c1f97d8eea3c16856164c97255f8e68aae09d99706eaf22a81c66f5233f2656",
+      "post_sha256": "6c1f97d8eea3c16856164c97255f8e68aae09d99706eaf22a81c66f5233f2656",
+      "sha256_invariant": true,
+      "member_count": 32,
+      "imd_count": 1,
+      "nested_zip_count": 0,
+      "header_file_count": 7,
+      "extension_counts": {
+        ".a86": 2,
+        ".app": 1,
+        ".asm": 1,
+        ".c": 4,
+        ".cmd": 3,
+        ".doc": 3,
+        ".equ": 2,
+        ".exe": 5,
+        ".h": 5,
+        ".imd": 1,
+        ".jpg": 1,
+        ".lib": 2,
+        "<none>": 2
+      },
+      "members": [
+        {
+          "path": "Concurrent_DOS_Programmers_Toolkit_Nov1988/.DS_Store",
+          "size_bytes": 6148,
+          "compressed_size_bytes": 268,
+          "extension": "<none>",
+          "sha256": "42886ea8d876e44a2347756bd4b59001025f413620ec3d0c91a9a8d0cbfaf846"
+        },
+        {
+          "path": "Concurrent_DOS_Programmers_Toolkit_Nov1988/ptk.imd",
+          "size_bytes": 360111,
+          "compressed_size_bytes": 148868,
+          "extension": ".imd",
+          "sha256": "526045fec36e9484a3355f81dd5b0dfe2e6d179d2697651622d35da9824539fe"
+        },
+        {
+          "path": "Concurrent_DOS_Programmers_Toolkit_Nov1988/ptk1988.jpg",
+          "size_bytes": 122435,
+          "compressed_size_bytes": 119561,
+          "extension": ".jpg",
+          "sha256": "f63064ee7fbf201edac99b40e720c7909ab310c4336149b4512e5c1f48afc1bc"
+        },
+        {
+          "path": "Concurrent_DOS_Programmers_Toolkit_Nov1988/ptk1988/.DS_Store",
+          "size_bytes": 6148,
+          "compressed_size_bytes": 361,
+          "extension": "<none>",
+          "sha256": "efb72be91e2d1d79ae3c4000d90f7ac93c37ea8cbc54358b292563726281a276"
+        },
+        {
+          "path": "Concurrent_DOS_Programmers_Toolkit_Nov1988/ptk1988/INCLUDE/CCPM.EQU",
+          "size_bytes": 6244,
+          "compressed_size_bytes": 2236,
+          "extension": ".equ",
+          "sha256": "546a62e8b1dd3d70b4aa284caada660f635fc5c6bb16079681233d04658fa190"
+        },
+        {
+          "path": "Concurrent_DOS_Programmers_Toolkit_Nov1988/ptk1988/INCLUDE/CCPM.H",
+          "size_bytes": 8491,
+          "compressed_size_bytes": 2706,
+          "extension": ".h",
+          "sha256": "dd9247c6e9e2de581295a1f186991aee77da74bd3da2c2f7ae7ecf1b3740bd7e"
+        },
+        {
+          "path": "Concurrent_DOS_Programmers_Toolkit_Nov1988/ptk1988/INCLUDE/FDOSERR.EQU",
+          "size_bytes": 3140,
+          "compressed_size_bytes": 1439,
+          "extension": ".equ",
+          "sha256": "24e3596ba711085cd992a737b6b70e8b8150ef28d7768c465017e6f44c026b50"
+        },
+        {
+          "path": "Concurrent_DOS_Programmers_Toolkit_Nov1988/ptk1988/INCLUDE/FDOSERR.H",
+          "size_bytes": 2227,
+          "compressed_size_bytes": 854,
+          "extension": ".h",
+          "sha256": "56b49c6feafc9d558bd06c788394aa8e25afbe741f050656c87411284576a20d"
+        },
+        {
+          "path": "Concurrent_DOS_Programmers_Toolkit_Nov1988/ptk1988/QUELIB/PORTAB.H",
+          "size_bytes": 5132,
+          "compressed_size_bytes": 1702,
+          "extension": ".h",
+          "sha256": "85490c7052ea5c4a6c0510d38c89812dca17b508032a44d8b7bb8ba8b1272105"
+        },
+        {
+          "path": "Concurrent_DOS_Programmers_Toolkit_Nov1988/ptk1988/QUELIB/QUEASM.ASM",
+          "size_bytes": 3840,
+          "compressed_size_bytes": 1174,
+          "extension": ".asm",
+          "sha256": "cb14538eb2ca20ed1d21a7196f5f5e354f18ccaa245c29bed109eabe10da4788"
+        },
+        {
+          "path": "Concurrent_DOS_Programmers_Toolkit_Nov1988/ptk1988/QUELIB/QUEBIND.C",
+          "size_bytes": 12544,
+          "compressed_size_bytes": 2822,
+          "extension": ".c",
+          "sha256": "1de398944b24e80008cc64dda40d5b000b54af4f153d20b19f6c6e68ab61695b"
+        },
+        {
+          "path": "Concurrent_DOS_Programmers_Toolkit_Nov1988/ptk1988/QUELIB/QUEBIND.H",
+          "size_bytes": 1024,
+          "compressed_size_bytes": 364,
+          "extension": ".h",
+          "sha256": "5f252cd0405bfbea5dbced9f275b8898959502fcfffec56d3e1d959bdbe705ef"
+        },
+        {
+          "path": "Concurrent_DOS_Programmers_Toolkit_Nov1988/ptk1988/QUELIB/QUEDEL.C",
+          "size_bytes": 1024,
+          "compressed_size_bytes": 382,
+          "extension": ".c",
+          "sha256": "01b55a2fdf5bc384fce51ec0ce370d4c11be869f352fade6338f052ddeeb63ea"
+        },
+        {
+          "path": "Concurrent_DOS_Programmers_Toolkit_Nov1988/ptk1988/QUELIB/QUELIB.DOC",
+          "size_bytes": 10801,
+          "compressed_size_bytes": 3441,
+          "extension": ".doc",
+          "sha256": "260779c5e3340c85ac33f90e9e642fa99a58ad9b0431af6b3b444d518527a557"
+        },
+        {
+          "path": "Concurrent_DOS_Programmers_Toolkit_Nov1988/ptk1988/QUELIB/QUELIB.H",
+          "size_bytes": 384,
+          "compressed_size_bytes": 151,
+          "extension": ".h",
+          "sha256": "b2a367ded873709379a48935d3c432f269c61194e9217de8835e4ef5bea86539"
+        },
+        {
+          "path": "Concurrent_DOS_Programmers_Toolkit_Nov1988/ptk1988/QUELIB/QUELIBL.LIB",
+          "size_bytes": 3584,
+          "compressed_size_bytes": 1550,
+          "extension": ".lib",
+          "sha256": "01909028196d051999fd53dcfcf70eb49e33027df8dfb52a6ff5172861c6aeee"
+        },
+        {
+          "path": "Concurrent_DOS_Programmers_Toolkit_Nov1988/ptk1988/QUELIB/QUELIBS.LIB",
+          "size_bytes": 2560,
+          "compressed_size_bytes": 1108,
+          "extension": ".lib",
+          "sha256": "62902492219e779f9ba5a92e208686cb0b27a43d8aa30a4fbd417730371b9f64"
+        },
+        {
+          "path": "Concurrent_DOS_Programmers_Toolkit_Nov1988/ptk1988/QUELIB/QUESLAVE.C",
+          "size_bytes": 2048,
+          "compressed_size_bytes": 696,
+          "extension": ".c",
+          "sha256": "8edf17b3c4e6ec598b12da035867f61671385ce6b5cc3cff3c7c43478654be1b"
+        },
+        {
+          "path": "Concurrent_DOS_Programmers_Toolkit_Nov1988/ptk1988/QUELIB/QUETST.C",
+          "size_bytes": 3456,
+          "compressed_size_bytes": 1026,
+          "extension": ".c",
+          "sha256": "547ac79679104e8076b0ecc0b761355e030f4975318e8297079ca49485348791"
+        },
+        {
+          "path": "Concurrent_DOS_Programmers_Toolkit_Nov1988/ptk1988/TERM/65666701.APP",
+          "size_bytes": 18432,
+          "compressed_size_bytes": 6660,
+          "extension": ".app",
+          "sha256": "691bccc4fa3c500b952c54c38ec5e3e952eb07aa19165d96faed55d92cbc3b07"
+        },
+        {
+          "path": "Concurrent_DOS_Programmers_Toolkit_Nov1988/ptk1988/TERM/PCTERM.A86",
+          "size_bytes": 23499,
+          "compressed_size_bytes": 5090,
+          "extension": ".a86",
+          "sha256": "c399ec163c7bd0cd90feceebcb0546475b1fae547a1a983a77950348be8e32e3"
+        },
+        {
+          "path": "Concurrent_DOS_Programmers_Toolkit_Nov1988/ptk1988/TERM/TERM.DOC",
+          "size_bytes": 765,
+          "compressed_size_bytes": 425,
+          "extension": ".doc",
+          "sha256": "bbe94b68596ab6bc0a311099390f9d90781ee2e1e8ab62490f3dff07107e8973"
+        },
+        {
+          "path": "Concurrent_DOS_Programmers_Toolkit_Nov1988/ptk1988/TERM/Z29.A86",
+          "size_bytes": 23424,
+          "compressed_size_bytes": 4937,
+          "extension": ".a86",
+          "sha256": "44c762b0d13901a62ecccfb283a095792843fee22c8f04e5b461db50e383a207"
+        },
+        {
+          "path": "Concurrent_DOS_Programmers_Toolkit_Nov1988/ptk1988/TOOLS/LIB86.CMD",
+          "size_bytes": 13440,
+          "compressed_size_bytes": 7427,
+          "extension": ".cmd",
+          "sha256": "ba7030c1526d8f4208a1713fb36bd08f751deb7eee31c03b726002dee9de1954"
+        },
+        {
+          "path": "Concurrent_DOS_Programmers_Toolkit_Nov1988/ptk1988/TOOLS/LINKCMD.EXE",
+          "size_bytes": 46592,
+          "compressed_size_bytes": 21896,
+          "extension": ".exe",
+          "sha256": "04641a9b25a5cabf4d270c8c428eee375f833e43b75bf610b6c4b6f33f40dd42"
+        },
+        {
+          "path": "Concurrent_DOS_Programmers_Toolkit_Nov1988/ptk1988/TOOLS/LINKEXE.EXE",
+          "size_bytes": 45568,
+          "compressed_size_bytes": 21310,
+          "extension": ".exe",
+          "sha256": "69ddd8ff75329dfc38ef2f1e45093fc5c783199f22839d047335852344afe48c"
+        },
+        {
+          "path": "Concurrent_DOS_Programmers_Toolkit_Nov1988/ptk1988/TOOLS/RASM86.EXE",
+          "size_bytes": 49152,
+          "compressed_size_bytes": 23328,
+          "extension": ".exe",
+          "sha256": "6e389c46234d7a085f1a0cb60605a6be9158ed385c60319b75a982adf2fcb382"
+        },
+        {
+          "path": "Concurrent_DOS_Programmers_Toolkit_Nov1988/ptk1988/TOOLS/SID86.CMD",
+          "size_bytes": 24064,
+          "compressed_size_bytes": 14394,
+          "extension": ".cmd",
+          "sha256": "1470c79d7ff3ceba21018ce54a4a76a5ebca55f516a3e36c78ab2aeb9ed41249"
+        },
+        {
+          "path": "Concurrent_DOS_Programmers_Toolkit_Nov1988/ptk1988/TOOLS/SID86.EXE",
+          "size_bytes": 25088,
+          "compressed_size_bytes": 14786,
+          "extension": ".exe",
+          "sha256": "581d6916da2be2ee590652e0f498d339ab4a1607c751faefc5638183002aeb34"
+        },
+        {
+          "path": "Concurrent_DOS_Programmers_Toolkit_Nov1988/ptk1988/TOOLS/SYSTAT.CMD",
+          "size_bytes": 18816,
+          "compressed_size_bytes": 6642,
+          "extension": ".cmd",
+          "sha256": "ed32b770205a7087588621f83bf24239bf81d9d2191b7f089abebc8fbf58c940"
+        },
+        {
+          "path": "Concurrent_DOS_Programmers_Toolkit_Nov1988/ptk1988/TOOLS/TOOLS.DOC",
+          "size_bytes": 624,
+          "compressed_size_bytes": 263,
+          "extension": ".doc",
+          "sha256": "24316c2de67f978e28d72104723a8d8cb145439231ed6641b366738f214859fc"
+        },
+        {
+          "path": "Concurrent_DOS_Programmers_Toolkit_Nov1988/ptk1988/TOOLS/XREF86.EXE",
+          "size_bytes": 19456,
+          "compressed_size_bytes": 8334,
+          "extension": ".exe",
+          "sha256": "9c24ece869e94047547e4b11a81f97fcb99a472389f97cbdb0c6de324e26eec5"
+        }
+      ],
+      "nested_zips": [],
+      "imd_images": [
+        {
+          "member_path": "Concurrent_DOS_Programmers_Toolkit_Nov1988/ptk.imd",
+          "imd_size_bytes": 360111,
+          "imd_sha256": "526045fec36e9484a3355f81dd5b0dfe2e6d179d2697651622d35da9824539fe",
+          "raw_sha256": "cd39a39daea3bf362e8c81f5bd99bf58349bb6cb1f7c5561bb45a7500648c33a",
+          "imd_header": "IMD 1.18: 17/05/2022 13:45:25",
+          "geometry": {
+            "cylinders": 80,
+            "heads": 2,
+            "sectors_per_track": 15,
+            "sector_bytes": 512,
+            "raw_bytes": 1228800,
+            "pc_profile": "1.2MB_5.25_HD_15SEC",
+            "pc_bios_bootable": true
+          },
+          "boot_sig_hex": "0000",
+          "requires_ephemeral_55aa": true,
+          "oem_id": "DIGITAL ",
+          "filesystem": "fat12",
+          "volume_label": "",
+          "fs_details": {
+            "bytes_per_sector": 512,
+            "sectors_per_cluster": 1,
+            "reserved_sectors": 1,
+            "num_fats": 2,
+            "root_entry_slots": 224,
+            "sectors_per_fat": 7,
+            "media_descriptor": "0xf9",
+            "total_sectors": 2400
+          },
+          "root_entry_count": 4,
+          "root_entries": [
+            {
+              "name": "TOOLS",
+              "is_dir": true,
+              "size_bytes": 0
+            },
+            {
+              "name": "TERM",
+              "is_dir": true,
+              "size_bytes": 0
+            },
+            {
+              "name": "INCLUDE",
+              "is_dir": true,
+              "size_bytes": 0
+            },
+            {
+              "name": "QUELIB",
+              "is_dir": true,
+              "size_bytes": 0
+            }
+          ]
+        }
+      ],
+      "header_symbol_counts": [
+        {
+          "member_path": "Concurrent_DOS_Programmers_Toolkit_Nov1988/ptk1988/INCLUDE/CCPM.EQU",
+          "extension": ".equ",
+          "size_bytes": 6244,
+          "sha256": "546a62e8b1dd3d70b4aa284caada660f635fc5c6bb16079681233d04658fa190",
+          "line_count": 152,
+          "define_count": 0,
+          "equ_count": 130,
+          "total_symbol_count": 130,
+          "unique_symbol_count": 130,
+          "symbol_prefix_counts": {
+            "A_": 11,
+            "C_": 15,
+            "DEV_": 5,
+            "DRV_": 17,
+            "F_": 30,
+            "L_": 7,
+            "MC_": 6,
+            "M_": 2,
+            "P_": 15,
+            "Q_": 7,
+            "S_": 8,
+            "T_": 7
+          },
+          "symbol_names_sha256": "ec9024aa05a23be035c11d8e172ba24db27513e1eb35b3679203f9b4414d9a39"
+        },
+        {
+          "member_path": "Concurrent_DOS_Programmers_Toolkit_Nov1988/ptk1988/INCLUDE/CCPM.H",
+          "extension": ".h",
+          "size_bytes": 8491,
+          "sha256": "dd9247c6e9e2de581295a1f186991aee77da74bd3da2c2f7ae7ecf1b3740bd7e",
+          "line_count": 179,
+          "define_count": 141,
+          "equ_count": 0,
+          "total_symbol_count": 141,
+          "unique_symbol_count": 141,
+          "symbol_prefix_counts": {
+            "A_": 11,
+            "C_": 15,
+            "DEV_": 5,
+            "DRV_": 17,
+            "F_": 30,
+            "L_": 7,
+            "MC_": 6,
+            "M_": 2,
+            "N_": 10,
+            "P_": 15,
+            "Q_": 7,
+            "S_": 9,
+            "T_": 7
+          },
+          "symbol_names_sha256": "2b088193ceae551dfb548aedbf51e0dea0dbfb0d3fd423cfa980917a86c5aa6a"
+        },
+        {
+          "member_path": "Concurrent_DOS_Programmers_Toolkit_Nov1988/ptk1988/INCLUDE/FDOSERR.EQU",
+          "extension": ".equ",
+          "size_bytes": 3140,
+          "sha256": "24e3596ba711085cd992a737b6b70e8b8150ef28d7768c465017e6f44c026b50",
+          "line_count": 79,
+          "define_count": 0,
+          "equ_count": 68,
+          "total_symbol_count": 68,
+          "unique_symbol_count": 68,
+          "symbol_prefix_counts": {
+            "ACT_": 7,
+            "CLASS_": 13,
+            "ED_": 43,
+            "LOC_": 5
+          },
+          "symbol_names_sha256": "47f08853e3adc90860b150d47f1feccbf29c1504dc8298cf0baf241616de88a7"
+        },
+        {
+          "member_path": "Concurrent_DOS_Programmers_Toolkit_Nov1988/ptk1988/INCLUDE/FDOSERR.H",
+          "extension": ".h",
+          "size_bytes": 2227,
+          "sha256": "56b49c6feafc9d558bd06c788394aa8e25afbe741f050656c87411284576a20d",
+          "line_count": 44,
+          "define_count": 43,
+          "equ_count": 0,
+          "total_symbol_count": 43,
+          "unique_symbol_count": 43,
+          "symbol_prefix_counts": {
+            "ED_": 43
+          },
+          "symbol_names_sha256": "ff073b77a1ef39bdba125248aa1fc1ebe83d14fa09433651ca1eafdd5dfcbec2"
+        },
+        {
+          "member_path": "Concurrent_DOS_Programmers_Toolkit_Nov1988/ptk1988/QUELIB/PORTAB.H",
+          "extension": ".h",
+          "size_bytes": 5132,
+          "sha256": "85490c7052ea5c4a6c0510d38c89812dca17b508032a44d8b7bb8ba8b1272105",
+          "line_count": 115,
+          "define_count": 51,
+          "equ_count": 0,
+          "total_symbol_count": 51,
+          "unique_symbol_count": 38,
+          "symbol_prefix_counts": {
+            "<no_prefix>": 48,
+            "LINT_": 1,
+            "_": 2
+          },
+          "symbol_names_sha256": "0e6770836bbcf60705c8c3af15bdb0bb777f41783e55324e11bb6bc788097a3e"
+        },
+        {
+          "member_path": "Concurrent_DOS_Programmers_Toolkit_Nov1988/ptk1988/QUELIB/QUEBIND.H",
+          "extension": ".h",
+          "size_bytes": 1024,
+          "sha256": "5f252cd0405bfbea5dbced9f275b8898959502fcfffec56d3e1d959bdbe705ef",
+          "line_count": 35,
+          "define_count": 11,
+          "equ_count": 0,
+          "total_symbol_count": 11,
+          "unique_symbol_count": 11,
+          "symbol_prefix_counts": {
+            "<no_prefix>": 3,
+            "N_": 1,
+            "Q_": 7
+          },
+          "symbol_names_sha256": "23f4c44b12509c83198354342b7c6568e6ba7fbe587e2d841cfe22f5004f9889"
+        },
+        {
+          "member_path": "Concurrent_DOS_Programmers_Toolkit_Nov1988/ptk1988/QUELIB/QUELIB.H",
+          "extension": ".h",
+          "size_bytes": 384,
+          "sha256": "b2a367ded873709379a48935d3c432f269c61194e9217de8835e4ef5bea86539",
+          "line_count": 11,
+          "define_count": 0,
+          "equ_count": 0,
+          "total_symbol_count": 0,
+          "unique_symbol_count": 0,
+          "symbol_prefix_counts": {},
+          "symbol_names_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      ]
+    },
+    {
+      "rel_path": "Concurrent_DOS/Concurrent_PC_DOS_3.2_1984.zip",
+      "family": "Concurrent_DOS",
+      "filename": "Concurrent_PC_DOS_3.2_1984.zip",
+      "size_bytes": 1206645,
+      "pre_sha256": "7f7b26c5ce70e3b1ff9d8bcbc1dfadf2eb9fe51802826b08ecafc95af2d2bcc2",
+      "post_sha256": "7f7b26c5ce70e3b1ff9d8bcbc1dfadf2eb9fe51802826b08ecafc95af2d2bcc2",
+      "sha256_invariant": true,
+      "member_count": 10,
+      "imd_count": 5,
+      "nested_zip_count": 0,
+      "header_file_count": 0,
+      "extension_counts": {
+        ".imd": 5,
+        ".jpg": 5
+      },
+      "members": [
+        {
+          "path": "Concurrent_PC_DOS_3.2_1984/CDOS_3.2_1.IMD",
+          "size_bytes": 222593,
+          "compressed_size_bytes": 106318,
+          "extension": ".imd",
+          "sha256": "cb2993d75ab6ceadc4806a1f26d9a05afb7f7d52e21156456b2a6c77a6334fd2"
+        },
+        {
+          "path": "Concurrent_PC_DOS_3.2_1984/CDOS_3.2_1.jpg",
+          "size_bytes": 117459,
+          "compressed_size_bytes": 114969,
+          "extension": ".jpg",
+          "sha256": "875215bab6e36c769ad160ab8669aaa379ab41cf0c5c8c70a54398813b104e72"
+        },
+        {
+          "path": "Concurrent_PC_DOS_3.2_1984/CDOS_3.2_2.IMD",
+          "size_bytes": 336275,
+          "compressed_size_bytes": 160759,
+          "extension": ".imd",
+          "sha256": "7ee1d22bb97113fe59a44df47e7fc5b82575f1cbb9b77a7560bb5208b1f063f1"
+        },
+        {
+          "path": "Concurrent_PC_DOS_3.2_1984/CDOS_3.2_2.jpg",
+          "size_bytes": 104078,
+          "compressed_size_bytes": 101339,
+          "extension": ".jpg",
+          "sha256": "c1f5980e7879db48ba419d23a0a91815d06c5bf92ad6658b6d06e71b29e43eee"
+        },
+        {
+          "path": "Concurrent_PC_DOS_3.2_1984/CDOS_3.2_3.IMD",
+          "size_bytes": 324522,
+          "compressed_size_bytes": 102967,
+          "extension": ".imd",
+          "sha256": "052bf958a3738e78e7d36e95a60ff9eaa261e48e7be6ef6edaa58b587bfcf394"
+        },
+        {
+          "path": "Concurrent_PC_DOS_3.2_1984/CDOS_3.2_3.jpg",
+          "size_bytes": 120054,
+          "compressed_size_bytes": 117529,
+          "extension": ".jpg",
+          "sha256": "f32ab4c609dee071578d8c70de9d67ba9b9086dac90c949730e5f03cd343b7e5"
+        },
+        {
+          "path": "Concurrent_PC_DOS_3.2_1984/CDOS_3.2_4.IMD",
+          "size_bytes": 303060,
+          "compressed_size_bytes": 156014,
+          "extension": ".imd",
+          "sha256": "6da2d7b51174a8231d2667a5f22ea1adb786e62c817428c7531b6a50cfbccfa5"
+        },
+        {
+          "path": "Concurrent_PC_DOS_3.2_1984/CDOS_3.2_4.jpg",
+          "size_bytes": 102856,
+          "compressed_size_bytes": 100117,
+          "extension": ".jpg",
+          "sha256": "c2838094852ea436d497477a762cddfd57ed95799b2c1f10fdd09d99f12ec788"
+        },
+        {
+          "path": "Concurrent_PC_DOS_3.2_1984/CDOS_3.2_5.IMD",
+          "size_bytes": 286708,
+          "compressed_size_bytes": 128795,
+          "extension": ".imd",
+          "sha256": "c43f7bba4cc7900bdbf9ddd13265b6b08db4c8907c4b4675405612d1b5affa2a"
+        },
+        {
+          "path": "Concurrent_PC_DOS_3.2_1984/CDOS_3.2_5.jpg",
+          "size_bytes": 117486,
+          "compressed_size_bytes": 115534,
+          "extension": ".jpg",
+          "sha256": "7006da6b9c5e94a5386f882d76a4aac6edc5bef420dc530ca7423a726ab1c8ee"
+        }
+      ],
+      "nested_zips": [],
+      "imd_images": [
+        {
+          "member_path": "Concurrent_PC_DOS_3.2_1984/CDOS_3.2_1.IMD",
+          "imd_size_bytes": 222593,
+          "imd_sha256": "cb2993d75ab6ceadc4806a1f26d9a05afb7f7d52e21156456b2a6c77a6334fd2",
+          "raw_sha256": "398fe84eb5d57c504bca4dacb26cfb7aec10e42b194e3abf16dc1589f8aee630",
+          "imd_header": "IMD 1.18: 10/05/2022 20:20:45",
+          "geometry": {
+            "cylinders": 40,
+            "heads": 2,
+            "sectors_per_track": 8,
+            "sector_bytes": 512,
+            "raw_bytes": 327680,
+            "pc_profile": "320KB_5.25_DS_8SEC",
+            "pc_bios_bootable": true
+          },
+          "boot_sig_hex": "e501",
+          "requires_ephemeral_55aa": false,
+          "oem_id": "",
+          "filesystem": "cpm86_pc",
+          "volume_label": "",
+          "fs_details": {
+            "track_layout": "serpentine_out_and_back",
+            "reserved_tracks": 1,
+            "dir_offset_bytes": 8192,
+            "block_bytes": 2048,
+            "max_blocks": 158,
+            "extent_mask": 1,
+            "extent_slots_used": 31,
+            "boot_entry_opcode_hex": "fa8cc88ed88ed0bc"
+          },
+          "root_entry_count": 28,
+          "root_entries": [
+            {
+              "name": "AUTOEXEC.BAT",
+              "is_dir": false,
+              "size_bytes": 128,
+              "user": 0,
+              "records": 1,
+              "blocks": 1,
+              "read_only": false,
+              "system": false
+            },
+            {
+              "name": "BATCH.CMD",
+              "is_dir": false,
+              "size_bytes": 10240,
+              "user": 0,
+              "records": 80,
+              "blocks": 5,
+              "read_only": false,
+              "system": true
+            },
+            {
+              "name": "CARDDECK.BAT",
+              "is_dir": false,
+              "size_bytes": 256,
+              "user": 0,
+              "records": 2,
+              "blocks": 1,
+              "read_only": false,
+              "system": true
+            },
+            {
+              "name": "CCPM.SYS",
+              "is_dir": false,
+              "size_bytes": 129536,
+              "user": 0,
+              "records": 1012,
+              "blocks": 64,
+              "read_only": false,
+              "system": false
+            },
+            {
+              "name": "CHDIR.CMD",
+              "is_dir": false,
+              "size_bytes": 2304,
+              "user": 0,
+              "records": 18,
+              "blocks": 2,
+              "read_only": false,
+              "system": true
+            },
+            {
+              "name": "CLEAR.BAT",
+              "is_dir": false,
+              "size_bytes": 256,
+              "user": 0,
+              "records": 2,
+              "blocks": 1,
+              "read_only": false,
+              "system": true
+            },
+            {
+              "name": "COPY.EXE",
+              "is_dir": false,
+              "size_bytes": 29184,
+              "user": 0,
+              "records": 228,
+              "blocks": 15,
+              "read_only": false,
+              "system": true
+            },
+            {
+              "name": "DATE.EXE",
+              "is_dir": false,
+              "size_bytes": 2560,
+              "user": 0,
+              "records": 20,
+              "blocks": 2,
+              "read_only": false,
+              "system": true
+            },
+            {
+              "name": "DSKMAINT.CMD",
+              "is_dir": false,
+              "size_bytes": 22144,
+              "user": 0,
+              "records": 173,
+              "blocks": 11,
+              "read_only": false,
+              "system": true
+            },
+            {
+              "name": "ERASE.EXE",
+              "is_dir": false,
+              "size_bytes": 1536,
+              "user": 0,
+              "records": 12,
+              "blocks": 1,
+              "read_only": false,
+              "system": true
+            },
+            {
+              "name": "FDINSTAL.BAT",
+              "is_dir": false,
+              "size_bytes": 1152,
+              "user": 0,
+              "records": 9,
+              "blocks": 1,
+              "read_only": false,
+              "system": true
+            },
+            {
+              "name": "FDSTART.1",
+              "is_dir": false,
+              "size_bytes": 128,
+              "user": 0,
+              "records": 1,
+              "blocks": 1,
+              "read_only": false,
+              "system": false
+            },
+            {
+              "name": "HDINSTAL.BAT",
+              "is_dir": false,
+              "size_bytes": 3584,
+              "user": 0,
+              "records": 28,
+              "blocks": 2,
+              "read_only": false,
+              "system": false
+            },
+            {
+              "name": "HDSTART.1",
+              "is_dir": false,
+              "size_bytes": 128,
+              "user": 0,
+              "records": 1,
+              "blocks": 1,
+              "read_only": false,
+              "system": false
+            },
+            {
+              "name": "LETTER.TXT",
+              "is_dir": false,
+              "size_bytes": 768,
+              "user": 0,
+              "records": 6,
+              "blocks": 1,
+              "read_only": false,
+              "system": false
+            },
+            {
+              "name": "LOADCCPM.COM",
+              "is_dir": false,
+              "size_bytes": 1408,
+              "user": 0,
+              "records": 11,
+              "blocks": 1,
+              "read_only": false,
+              "system": false
+            },
+            {
+              "name": "MENU.DAT",
+              "is_dir": false,
+              "size_bytes": 1792,
+              "user": 0,
+              "records": 14,
+              "blocks": 1,
+              "read_only": false,
+              "system": false
+            },
+            {
+              "name": "MKDIR.CMD",
+              "is_dir": false,
+              "size_bytes": 2304,
+              "user": 0,
+              "records": 18,
+              "blocks": 2,
+              "read_only": false,
+              "system": true
+            },
+            {
+              "name": "PIP.CMD",
+              "is_dir": false,
+              "size_bytes": 9216,
+              "user": 0,
+              "records": 72,
+              "blocks": 5,
+              "read_only": false,
+              "system": true
+            },
+            {
+              "name": "PREPMENU.DAT",
+              "is_dir": false,
+              "size_bytes": 6656,
+              "user": 0,
+              "records": 52,
+              "blocks": 4,
+              "read_only": false,
+              "system": false
+            },
+            {
+              "name": "REN.EXE",
+              "is_dir": false,
+              "size_bytes": 2048,
+              "user": 0,
+              "records": 16,
+              "blocks": 1,
+              "read_only": false,
+              "system": true
+            },
+            {
+              "name": "RMDIR.CMD",
+              "is_dir": false,
+              "size_bytes": 2048,
+              "user": 0,
+              "records": 16,
+              "blocks": 1,
+              "read_only": false,
+              "system": true
+            },
+            {
+              "name": "SET.CMD",
+              "is_dir": false,
+              "size_bytes": 7680,
+              "user": 0,
+              "records": 60,
+              "blocks": 4,
+              "read_only": false,
+              "system": true
+            },
+            {
+              "name": "STARTUP1.BAT",
+              "is_dir": false,
+              "size_bytes": 128,
+              "user": 0,
+              "records": 1,
+              "blocks": 1,
+              "read_only": false,
+              "system": false
+            },
+            {
+              "name": "SYSDISK.CMD",
+              "is_dir": false,
+              "size_bytes": 2304,
+              "user": 0,
+              "records": 18,
+              "blocks": 2,
+              "read_only": false,
+              "system": true
+            },
+            {
+              "name": "TIME.EXE",
+              "is_dir": false,
+              "size_bytes": 2048,
+              "user": 0,
+              "records": 16,
+              "blocks": 1,
+              "read_only": false,
+              "system": true
+            },
+            {
+              "name": "TYPE.CMD",
+              "is_dir": false,
+              "size_bytes": 2048,
+              "user": 0,
+              "records": 16,
+              "blocks": 1,
+              "read_only": false,
+              "system": true
+            },
+            {
+              "name": "WINDOW.CMD",
+              "is_dir": false,
+              "size_bytes": 13440,
+              "user": 0,
+              "records": 105,
+              "blocks": 7,
+              "read_only": false,
+              "system": true
+            }
+          ]
+        },
+        {
+          "member_path": "Concurrent_PC_DOS_3.2_1984/CDOS_3.2_2.IMD",
+          "imd_size_bytes": 336275,
+          "imd_sha256": "7ee1d22bb97113fe59a44df47e7fc5b82575f1cbb9b77a7560bb5208b1f063f1",
+          "raw_sha256": "f150178f82861a3da85c34c30827a414f0bbb5b2aba2733d197e130391e0f648",
+          "imd_header": "IMD 1.18: 10/05/2022 20:22:17",
+          "geometry": {
+            "cylinders": 40,
+            "heads": 2,
+            "sectors_per_track": 9,
+            "sector_bytes": 512,
+            "raw_bytes": 368640,
+            "pc_profile": "360KB_5.25_DS_9SEC",
+            "pc_bios_bootable": true
+          },
+          "boot_sig_hex": "0000",
+          "requires_ephemeral_55aa": true,
+          "oem_id": "DRI     ",
+          "filesystem": "fat12",
+          "volume_label": "",
+          "fs_details": {
+            "bytes_per_sector": 512,
+            "sectors_per_cluster": 2,
+            "reserved_sectors": 1,
+            "num_fats": 2,
+            "root_entry_slots": 112,
+            "sectors_per_fat": 2,
+            "media_descriptor": "0xfd",
+            "total_sectors": 720
+          },
+          "root_entry_count": 17,
+          "root_entries": [
+            {
+              "name": "BACK.CMD",
+              "is_dir": false,
+              "size_bytes": 22016
+            },
+            {
+              "name": "REST.CMD",
+              "is_dir": false,
+              "size_bytes": 17920
+            },
+            {
+              "name": "CONTROL.BR",
+              "is_dir": false,
+              "size_bytes": 2944
+            },
+            {
+              "name": "DREDIX.CMD",
+              "is_dir": false,
+              "size_bytes": 53376
+            },
+            {
+              "name": "HELP.EDX",
+              "is_dir": false,
+              "size_bytes": 6400
+            },
+            {
+              "name": "FM.CMD",
+              "is_dir": false,
+              "size_bytes": 71296
+            },
+            {
+              "name": "FM.CFG",
+              "is_dir": false,
+              "size_bytes": 2432
+            },
+            {
+              "name": "USER.TXT",
+              "is_dir": false,
+              "size_bytes": 512
+            },
+            {
+              "name": "DSKMAINT.CMD",
+              "is_dir": false,
+              "size_bytes": 22144
+            },
+            {
+              "name": "FUNCTION.CMD",
+              "is_dir": false,
+              "size_bytes": 25856
+            },
+            {
+              "name": "HDMAINT.CMD",
+              "is_dir": false,
+              "size_bytes": 32768
+            },
+            {
+              "name": "HELP.CMD",
+              "is_dir": false,
+              "size_bytes": 8192
+            },
+            {
+              "name": "HELP.HLP",
+              "is_dir": false,
+              "size_bytes": 39680
+            },
+            {
+              "name": "SET.CMD",
+              "is_dir": false,
+              "size_bytes": 7680
+            },
+            {
+              "name": "SETPORT.CMD",
+              "is_dir": false,
+              "size_bytes": 18688
+            },
+            {
+              "name": "SETUP.CMD",
+              "is_dir": false,
+              "size_bytes": 16256
+            },
+            {
+              "name": "STOP.CMD",
+              "is_dir": false,
+              "size_bytes": 7168
+            }
+          ]
+        },
+        {
+          "member_path": "Concurrent_PC_DOS_3.2_1984/CDOS_3.2_3.IMD",
+          "imd_size_bytes": 324522,
+          "imd_sha256": "052bf958a3738e78e7d36e95a60ff9eaa261e48e7be6ef6edaa58b587bfcf394",
+          "raw_sha256": "a12b141ad6304d34da9a406830c17b320e212e657ae41d0a6772682fa44d85eb",
+          "imd_header": "IMD 1.18: 10/05/2022 20:24:06",
+          "geometry": {
+            "cylinders": 40,
+            "heads": 2,
+            "sectors_per_track": 9,
+            "sector_bytes": 512,
+            "raw_bytes": 368640,
+            "pc_profile": "360KB_5.25_DS_9SEC",
+            "pc_bios_bootable": true
+          },
+          "boot_sig_hex": "0000",
+          "requires_ephemeral_55aa": true,
+          "oem_id": "DRI     ",
+          "filesystem": "fat12",
+          "volume_label": "",
+          "fs_details": {
+            "bytes_per_sector": 512,
+            "sectors_per_cluster": 2,
+            "reserved_sectors": 1,
+            "num_fats": 2,
+            "root_entry_slots": 112,
+            "sectors_per_fat": 2,
+            "media_descriptor": "0xfd",
+            "total_sectors": 720
+          },
+          "root_entry_count": 12,
+          "root_entries": [
+            {
+              "name": "PRINTMGR.CMD",
+              "is_dir": false,
+              "size_bytes": 25216
+            },
+            {
+              "name": "DSP.CMD",
+              "is_dir": false,
+              "size_bytes": 12288
+            },
+            {
+              "name": "SPL.CMD",
+              "is_dir": false,
+              "size_bytes": 19840
+            },
+            {
+              "name": "ERAQ.CMD",
+              "is_dir": false,
+              "size_bytes": 3968
+            },
+            {
+              "name": "SDIR.CMD",
+              "is_dir": false,
+              "size_bytes": 13312
+            },
+            {
+              "name": "SHOW.CMD",
+              "is_dir": false,
+              "size_bytes": 7296
+            },
+            {
+              "name": "REDOS.COM",
+              "is_dir": false,
+              "size_bytes": 1664
+            },
+            {
+              "name": "BACKREST.DOC",
+              "is_dir": false,
+              "size_bytes": 90624
+            },
+            {
+              "name": "HELPLONG.HLP",
+              "is_dir": false,
+              "size_bytes": 133760
+            },
+            {
+              "name": "LSN.EDX",
+              "is_dir": false,
+              "size_bytes": 13824
+            },
+            {
+              "name": "STUDENT.BAT",
+              "is_dir": false,
+              "size_bytes": 128
+            },
+            {
+              "name": "TEXT",
+              "is_dir": false,
+              "size_bytes": 1792
+            }
+          ]
+        },
+        {
+          "member_path": "Concurrent_PC_DOS_3.2_1984/CDOS_3.2_4.IMD",
+          "imd_size_bytes": 303060,
+          "imd_sha256": "6da2d7b51174a8231d2667a5f22ea1adb786e62c817428c7531b6a50cfbccfa5",
+          "raw_sha256": "d95d5cfb0f99cf1d3ee620f513515b7b2a4c2715ff16c5f0a7441985d4748da1",
+          "imd_header": "IMD 1.18: 10/05/2022 20:25:47",
+          "geometry": {
+            "cylinders": 40,
+            "heads": 2,
+            "sectors_per_track": 9,
+            "sector_bytes": 512,
+            "raw_bytes": 368640,
+            "pc_profile": "360KB_5.25_DS_9SEC",
+            "pc_bios_bootable": true
+          },
+          "boot_sig_hex": "0000",
+          "requires_ephemeral_55aa": true,
+          "oem_id": "DRI     ",
+          "filesystem": "fat12",
+          "volume_label": "",
+          "fs_details": {
+            "bytes_per_sector": 512,
+            "sectors_per_cluster": 2,
+            "reserved_sectors": 1,
+            "num_fats": 2,
+            "root_entry_slots": 112,
+            "sectors_per_fat": 2,
+            "media_descriptor": "0xfd",
+            "total_sectors": 720
+          },
+          "root_entry_count": 14,
+          "root_entries": [
+            {
+              "name": "CARDFILE.CMD",
+              "is_dir": false,
+              "size_bytes": 52864
+            },
+            {
+              "name": "CARDFILE.DIS",
+              "is_dir": false,
+              "size_bytes": 3712
+            },
+            {
+              "name": "CARDFILE.TRM",
+              "is_dir": false,
+              "size_bytes": 384
+            },
+            {
+              "name": "DRTALK.EXE",
+              "is_dir": false,
+              "size_bytes": 79488
+            },
+            {
+              "name": "DRTALK.DIR",
+              "is_dir": false,
+              "size_bytes": 8192
+            },
+            {
+              "name": "DRTALK.DEF",
+              "is_dir": false,
+              "size_bytes": 640
+            },
+            {
+              "name": "DRTALK.KEY",
+              "is_dir": false,
+              "size_bytes": 5248
+            },
+            {
+              "name": "COPYMENU.CMD",
+              "is_dir": false,
+              "size_bytes": 34816
+            },
+            {
+              "name": "EDITMENU.CMD",
+              "is_dir": false,
+              "size_bytes": 52096
+            },
+            {
+              "name": "FDMENU.DAT",
+              "is_dir": false,
+              "size_bytes": 1792
+            },
+            {
+              "name": "HDMENU.DAT",
+              "is_dir": false,
+              "size_bytes": 11776
+            },
+            {
+              "name": "CHSET.CMD",
+              "is_dir": false,
+              "size_bytes": 21632
+            },
+            {
+              "name": "INITDIR.CMD",
+              "is_dir": false,
+              "size_bytes": 36992
+            },
+            {
+              "name": "WMENU.CMD",
+              "is_dir": false,
+              "size_bytes": 13184
+            }
+          ]
+        },
+        {
+          "member_path": "Concurrent_PC_DOS_3.2_1984/CDOS_3.2_5.IMD",
+          "imd_size_bytes": 286708,
+          "imd_sha256": "c43f7bba4cc7900bdbf9ddd13265b6b08db4c8907c4b4675405612d1b5affa2a",
+          "raw_sha256": "cc15369932a7a9fcb28aceffa7e7602d6441002ebbbee0110edf8f8d973d3c08",
+          "imd_header": "IMD 1.18: 10/05/2022 20:27:26",
+          "geometry": {
+            "cylinders": 40,
+            "heads": 2,
+            "sectors_per_track": 9,
+            "sector_bytes": 512,
+            "raw_bytes": 368640,
+            "pc_profile": "360KB_5.25_DS_9SEC",
+            "pc_bios_bootable": true
+          },
+          "boot_sig_hex": "0000",
+          "requires_ephemeral_55aa": true,
+          "oem_id": "DRI     ",
+          "filesystem": "fat12",
+          "volume_label": "",
+          "fs_details": {
+            "bytes_per_sector": 512,
+            "sectors_per_cluster": 2,
+            "reserved_sectors": 1,
+            "num_fats": 2,
+            "root_entry_slots": 112,
+            "sectors_per_fat": 2,
+            "media_descriptor": "0xfd",
+            "total_sectors": 720
+          },
+          "root_entry_count": 22,
+          "root_entries": [
+            {
+              "name": "CCPMFIDD.SYS",
+              "is_dir": false,
+              "size_bytes": 142080
+            },
+            {
+              "name": "HDMAINT.DOC",
+              "is_dir": false,
+              "size_bytes": 43264
+            },
+            {
+              "name": "ASSIGN.SYS",
+              "is_dir": false,
+              "size_bytes": 1408
+            },
+            {
+              "name": "BATCH.CMD",
+              "is_dir": false,
+              "size_bytes": 10240
+            },
+            {
+              "name": "COPY.EXE",
+              "is_dir": false,
+              "size_bytes": 29184
+            },
+            {
+              "name": "CURRENT.TRM",
+              "is_dir": false,
+              "size_bytes": 128
+            },
+            {
+              "name": "DRAW86.BAT",
+              "is_dir": false,
+              "size_bytes": 128
+            },
+            {
+              "name": "DRAW87.BAT",
+              "is_dir": false,
+              "size_bytes": 128
+            },
+            {
+              "name": "ERASE.EXE",
+              "is_dir": false,
+              "size_bytes": 1536
+            },
+            {
+              "name": "FIXGP128.BAT",
+              "is_dir": false,
+              "size_bytes": 2176
+            },
+            {
+              "name": "FIXGP192.BAT",
+              "is_dir": false,
+              "size_bytes": 2176
+            },
+            {
+              "name": "FIXGP87.BAT",
+              "is_dir": false,
+              "size_bytes": 2304
+            },
+            {
+              "name": "FXDRAW86.BAT",
+              "is_dir": false,
+              "size_bytes": 1664
+            },
+            {
+              "name": "FXDRAW87.BAT",
+              "is_dir": false,
+              "size_bytes": 1664
+            },
+            {
+              "name": "GINSTALL.CMD",
+              "is_dir": false,
+              "size_bytes": 54656
+            },
+            {
+              "name": "GINSTALL.DIS",
+              "is_dir": false,
+              "size_bytes": 11520
+            },
+            {
+              "name": "GRAPH128.BAT",
+              "is_dir": false,
+              "size_bytes": 128
+            },
+            {
+              "name": "GRAPH192.BAT",
+              "is_dir": false,
+              "size_bytes": 128
+            },
+            {
+              "name": "GRAPH87.BAT",
+              "is_dir": false,
+              "size_bytes": 128
+            },
+            {
+              "name": "GSX.CMD",
+              "is_dir": false,
+              "size_bytes": 7936
+            },
+            {
+              "name": "PIP.CMD",
+              "is_dir": false,
+              "size_bytes": 9216
+            },
+            {
+              "name": "READ.ME",
+              "is_dir": false,
+              "size_bytes": 2688
+            }
+          ]
+        }
+      ],
+      "header_symbol_counts": []
+    },
+    {
+      "rel_path": "FlexOS/HiC_FlexOS_286_1.3.zip",
+      "family": "FlexOS",
+      "filename": "HiC_FlexOS_286_1.3.zip",
+      "size_bytes": 4210896,
+      "pre_sha256": "a0a76b7700ba013744eabd92cfc00a2d2b2be85d83ee660110f0cecee26bec1b",
+      "post_sha256": "a0a76b7700ba013744eabd92cfc00a2d2b2be85d83ee660110f0cecee26bec1b",
+      "sha256_invariant": true,
+      "member_count": 9,
+      "imd_count": 3,
+      "nested_zip_count": 3,
+      "header_file_count": 0,
+      "extension_counts": {
+        ".imd": 3,
+        ".jpg": 3,
+        ".zip": 3
+      },
+      "members": [
+        {
+          "path": "HiC_FlexOS_286_1.3/HIC1.IMD",
+          "size_bytes": 1176689,
+          "compressed_size_bytes": 750334,
+          "extension": ".imd",
+          "sha256": "39dfeb6820a0070e10de9d3877bc1b9fcd2b56b70f11ee1eaa3b34ee59ee8f68"
+        },
+        {
+          "path": "HiC_FlexOS_286_1.3/HIC1.ZIP",
+          "size_bytes": 1171797,
+          "compressed_size_bytes": 741522,
+          "extension": ".zip",
+          "sha256": "e0228ce949d8e5f0f87fb1fb4feb15f4c2d1395efbb465a727f9a379f70b5579"
+        },
+        {
+          "path": "HiC_FlexOS_286_1.3/HIC1.jpg",
+          "size_bytes": 63193,
+          "compressed_size_bytes": 62393,
+          "extension": ".jpg",
+          "sha256": "69b3f835ea25abf33fc97ff539dfca66d0f7da22a211f09d7ffae20801eb6897"
+        },
+        {
+          "path": "HiC_FlexOS_286_1.3/HIC2.IMD",
+          "size_bytes": 1196107,
+          "compressed_size_bytes": 1108220,
+          "extension": ".imd",
+          "sha256": "bb015fa7665a1218664270a760c69fa67c9066d9e917d68894df765d5369b149"
+        },
+        {
+          "path": "HiC_FlexOS_286_1.3/HIC2.ZIP",
+          "size_bytes": 1174602,
+          "compressed_size_bytes": 1101118,
+          "extension": ".zip",
+          "sha256": "fbe538612af12c20d8c8c087062da51592229e7bec152ce86a10005b0520d572"
+        },
+        {
+          "path": "HiC_FlexOS_286_1.3/HIC2.jpg",
+          "size_bytes": 66412,
+          "compressed_size_bytes": 65314,
+          "extension": ".jpg",
+          "sha256": "809c7939c5534ce85a2d7efd1b4623f6efe429365fd09cc99a4a33fd98d1d072"
+        },
+        {
+          "path": "HiC_FlexOS_286_1.3/HIC3.IMD",
+          "size_bytes": 248383,
+          "compressed_size_bytes": 171612,
+          "extension": ".imd",
+          "sha256": "f55a14be8547311630e5dc44260bf07f0358d1e2494d88e675c14da561f1600b"
+        },
+        {
+          "path": "HiC_FlexOS_286_1.3/HIC3.ZIP",
+          "size_bytes": 183436,
+          "compressed_size_bytes": 139404,
+          "extension": ".zip",
+          "sha256": "ef92a37d0553be8eafe61bb2d63307a5deb4d942e0d9fd4115528fba8a1852d6"
+        },
+        {
+          "path": "HiC_FlexOS_286_1.3/HIC3.jpg",
+          "size_bytes": 69963,
+          "compressed_size_bytes": 69153,
+          "extension": ".jpg",
+          "sha256": "14b6ce5371e9116c1c27e2b68293129cc7eaae541580d7be1b5710ea871516e9"
+        }
+      ],
+      "nested_zips": [
+        {
+          "member_path": "HiC_FlexOS_286_1.3/HIC1.ZIP",
+          "zip_size_bytes": 1171797,
+          "zip_sha256": "e0228ce949d8e5f0f87fb1fb4feb15f4c2d1395efbb465a727f9a379f70b5579",
+          "nested_member_count": 11,
+          "nested_uncompressed_bytes": 1170753,
+          "nested_imd_count": 0,
+          "nested_extension_counts": {
+            ".286": 5,
+            ".bat": 3,
+            ".doc": 1,
+            ".tac": 1,
+            "<none>": 1
+          }
+        },
+        {
+          "member_path": "HiC_FlexOS_286_1.3/HIC2.ZIP",
+          "zip_size_bytes": 1174602,
+          "zip_sha256": "fbe538612af12c20d8c8c087062da51592229e7bec152ce86a10005b0520d572",
+          "nested_member_count": 6,
+          "nested_uncompressed_bytes": 1174008,
+          "nested_imd_count": 0,
+          "nested_extension_counts": {
+            ".tac": 6
+          }
+        },
+        {
+          "member_path": "HiC_FlexOS_286_1.3/HIC3.ZIP",
+          "zip_size_bytes": 183436,
+          "zip_sha256": "ef92a37d0553be8eafe61bb2d63307a5deb4d942e0d9fd4115528fba8a1852d6",
+          "nested_member_count": 5,
+          "nested_uncompressed_bytes": 182936,
+          "nested_imd_count": 0,
+          "nested_extension_counts": {
+            ".286": 3,
+            ".doc": 1,
+            ".tac": 1
+          }
+        }
+      ],
+      "imd_images": [
+        {
+          "member_path": "HiC_FlexOS_286_1.3/HIC1.IMD",
+          "imd_size_bytes": 1176689,
+          "imd_sha256": "39dfeb6820a0070e10de9d3877bc1b9fcd2b56b70f11ee1eaa3b34ee59ee8f68",
+          "raw_sha256": "1a999ad254e74104f5dcb662bdc5a1d7dd58fb585a373cd8fe99ae925150d2ea",
+          "imd_header": "IMD 1.18: 10/05/2022 22:07:01",
+          "geometry": {
+            "cylinders": 80,
+            "heads": 2,
+            "sectors_per_track": 15,
+            "sector_bytes": 512,
+            "raw_bytes": 1228800,
+            "pc_profile": "1.2MB_5.25_HD_15SEC",
+            "pc_bios_bootable": true
+          },
+          "boot_sig_hex": "55aa",
+          "requires_ephemeral_55aa": false,
+          "oem_id": "IBM  3.1",
+          "filesystem": "fat12",
+          "volume_label": "",
+          "fs_details": {
+            "bytes_per_sector": 512,
+            "sectors_per_cluster": 1,
+            "reserved_sectors": 1,
+            "num_fats": 2,
+            "root_entry_slots": 224,
+            "sectors_per_fat": 7,
+            "media_descriptor": "0xf9",
+            "total_sectors": 2400
+          },
+          "root_entry_count": 11,
+          "root_entries": [
+            {
+              "name": "FIND.286",
+              "is_dir": false,
+              "size_bytes": 43264
+            },
+            {
+              "name": "README",
+              "is_dir": false,
+              "size_bytes": 15720
+            },
+            {
+              "name": "INSTALL1.BAT",
+              "is_dir": false,
+              "size_bytes": 737
+            },
+            {
+              "name": "INSTALL.BAT",
+              "is_dir": false,
+              "size_bytes": 602
+            },
+            {
+              "name": "HC.286",
+              "is_dir": false,
+              "size_bytes": 521728
+            },
+            {
+              "name": "INSTALL.DOC",
+              "is_dir": false,
+              "size_bytes": 20731
+            },
+            {
+              "name": "HCOV.286",
+              "is_dir": false,
+              "size_bytes": 141520
+            },
+            {
+              "name": "1.TAC",
+              "is_dir": false,
+              "size_bytes": 340884
+            },
+            {
+              "name": "LINK.286",
+              "is_dir": false,
+              "size_bytes": 70768
+            },
+            {
+              "name": "CX.286",
+              "is_dir": false,
+              "size_bytes": 13824
+            },
+            {
+              "name": "INSTALL2.BAT",
+              "is_dir": false,
+              "size_bytes": 975
+            }
+          ]
+        },
+        {
+          "member_path": "HiC_FlexOS_286_1.3/HIC2.IMD",
+          "imd_size_bytes": 1196107,
+          "imd_sha256": "bb015fa7665a1218664270a760c69fa67c9066d9e917d68894df765d5369b149",
+          "raw_sha256": "a0b4af4616d4664fb5b3754e49aec3e2f799e1d3d86cf11f4974ff3151278d9b",
+          "imd_header": "IMD 1.18: 10/05/2022 22:10:10",
+          "geometry": {
+            "cylinders": 80,
+            "heads": 2,
+            "sectors_per_track": 15,
+            "sector_bytes": 512,
+            "raw_bytes": 1228800,
+            "pc_profile": "1.2MB_5.25_HD_15SEC",
+            "pc_bios_bootable": true
+          },
+          "boot_sig_hex": "55aa",
+          "requires_ephemeral_55aa": false,
+          "oem_id": "IBM  3.0",
+          "filesystem": "fat12",
+          "volume_label": "",
+          "fs_details": {
+            "bytes_per_sector": 512,
+            "sectors_per_cluster": 1,
+            "reserved_sectors": 1,
+            "num_fats": 2,
+            "root_entry_slots": 224,
+            "sectors_per_fat": 7,
+            "media_descriptor": "0xf9",
+            "total_sectors": 2400
+          },
+          "root_entry_count": 6,
+          "root_entries": [
+            {
+              "name": "SMALL.TAC",
+              "is_dir": false,
+              "size_bytes": 166434
+            },
+            {
+              "name": "MEDIUM.TAC",
+              "is_dir": false,
+              "size_bytes": 164022
+            },
+            {
+              "name": "COMPACT.TAC",
+              "is_dir": false,
+              "size_bytes": 169752
+            },
+            {
+              "name": "BIG.TAC",
+              "is_dir": false,
+              "size_bytes": 167274
+            },
+            {
+              "name": "LARGE.TAC",
+              "is_dir": false,
+              "size_bytes": 174318
+            },
+            {
+              "name": "OVERLAYS.TAC",
+              "is_dir": false,
+              "size_bytes": 332208
+            }
+          ]
+        },
+        {
+          "member_path": "HiC_FlexOS_286_1.3/HIC3.IMD",
+          "imd_size_bytes": 248383,
+          "imd_sha256": "f55a14be8547311630e5dc44260bf07f0358d1e2494d88e675c14da561f1600b",
+          "raw_sha256": "884da2f5e15d54dcb31a967653d7ede9551fd9da736b135c33a2b44d2ae587db",
+          "imd_header": "IMD 1.18: 10/05/2022 22:13:22",
+          "geometry": {
+            "cylinders": 40,
+            "heads": 2,
+            "sectors_per_track": 9,
+            "sector_bytes": 512,
+            "raw_bytes": 368640,
+            "pc_profile": "360KB_5.25_DS_9SEC",
+            "pc_bios_bootable": true
+          },
+          "boot_sig_hex": "55aa",
+          "requires_ephemeral_55aa": false,
+          "oem_id": "IBM  3.0",
+          "filesystem": "fat12",
+          "volume_label": "",
+          "fs_details": {
+            "bytes_per_sector": 512,
+            "sectors_per_cluster": 2,
+            "reserved_sectors": 1,
+            "num_fats": 2,
+            "root_entry_slots": 112,
+            "sectors_per_fat": 2,
+            "media_descriptor": "0xfd",
+            "total_sectors": 720
+          },
+          "root_entry_count": 5,
+          "root_entries": [
+            {
+              "name": "POSTLINK.286",
+              "is_dir": false,
+              "size_bytes": 29184
+            },
+            {
+              "name": "POSTLINK.DOC",
+              "is_dir": false,
+              "size_bytes": 718
+            },
+            {
+              "name": "CS.286",
+              "is_dir": false,
+              "size_bytes": 13824
+            },
+            {
+              "name": "CLNAME.286",
+              "is_dir": false,
+              "size_bytes": 18304
+            },
+            {
+              "name": "UTILS.TAC",
+              "is_dir": false,
+              "size_bytes": 120906
+            }
+          ]
+        }
+      ],
+      "header_symbol_counts": []
+    },
+    {
+      "rel_path": "FlexOS/FlexOS_286_1.3_Dev_Kit.zip",
+      "family": "FlexOS",
+      "filename": "FlexOS_286_1.3_Dev_Kit.zip",
+      "size_bytes": 4822211,
+      "pre_sha256": "dca47d72567339f6f787f0aea32ae89e58180e080bc6f2200090b98dbae8f1a9",
+      "post_sha256": "dca47d72567339f6f787f0aea32ae89e58180e080bc6f2200090b98dbae8f1a9",
+      "sha256_invariant": true,
+      "member_count": 20,
+      "imd_count": 6,
+      "nested_zip_count": 6,
+      "header_file_count": 0,
+      "extension_counts": {
+        ".imd": 6,
+        ".jpg": 8,
+        ".zip": 6
+      },
+      "members": [
+        {
+          "path": "FlexOS_286_1.3_Dev_Kit/1.3_DRV.IMD",
+          "size_bytes": 865490,
+          "compressed_size_bytes": 338966,
+          "extension": ".imd",
+          "sha256": "6d5de78e5fe18566bd8d6965e90a5ee9c4d0238af7d050b6ca10274517fd11aa"
+        },
+        {
+          "path": "FlexOS_286_1.3_Dev_Kit/1.3_DRV.jpg",
+          "size_bytes": 117447,
+          "compressed_size_bytes": 116286,
+          "extension": ".jpg",
+          "sha256": "428929a2aa47ba0dcce329ed4614b50cfcb4d8226c93dae71a4e784251d68a09"
+        },
+        {
+          "path": "FlexOS_286_1.3_Dev_Kit/1.3_DRV1.ZIP",
+          "size_bytes": 890352,
+          "compressed_size_bytes": 330051,
+          "extension": ".zip",
+          "sha256": "28444a26c1a6d9d1086fa87a2dc6644ba580fa5afe8b4aeef53e8957ed7d4ac8"
+        },
+        {
+          "path": "FlexOS_286_1.3_Dev_Kit/1.3_KIT.ZIP",
+          "size_bytes": 856081,
+          "compressed_size_bytes": 309557,
+          "extension": ".zip",
+          "sha256": "784bc01420ca101509be930a8ca9730c5fc491de77277dbda6f6722d7cc9aa83"
+        },
+        {
+          "path": "FlexOS_286_1.3_Dev_Kit/1.3_KIT1.IMD",
+          "size_bytes": 1058648,
+          "compressed_size_bytes": 436937,
+          "extension": ".imd",
+          "sha256": "6ead24c166c77e572c7249a7427eba2165c48597c1935bb24d81a620652ab540"
+        },
+        {
+          "path": "FlexOS_286_1.3_Dev_Kit/1.3_KIT1.ZIP",
+          "size_bytes": 835629,
+          "compressed_size_bytes": 296489,
+          "extension": ".zip",
+          "sha256": "ae5786084e3b1aea6ab6cf90a335ac79ac845421f35542b5606f96b0f8ac9326"
+        },
+        {
+          "path": "FlexOS_286_1.3_Dev_Kit/1.3_KIT1.jpg",
+          "size_bytes": 117576,
+          "compressed_size_bytes": 116665,
+          "extension": ".jpg",
+          "sha256": "367cab9c46254506cb421c34f632ed4a3d3e4cb8c6b95e8d74b0e2b2bb5b36dc"
+        },
+        {
+          "path": "FlexOS_286_1.3_Dev_Kit/1.3_KIT2.IMD",
+          "size_bytes": 1098506,
+          "compressed_size_bytes": 417713,
+          "extension": ".imd",
+          "sha256": "2ed1c5a41dbe5ec823d275d8505db9960af3655a3a888ddfe61af64a92c0e077"
+        },
+        {
+          "path": "FlexOS_286_1.3_Dev_Kit/1.3_KIT2.jpg",
+          "size_bytes": 137184,
+          "compressed_size_bytes": 136196,
+          "extension": ".jpg",
+          "sha256": "9ebef00ee21926236bb70c035df2401fe1813b719102e7d7388e11e10b72677a"
+        },
+        {
+          "path": "FlexOS_286_1.3_Dev_Kit/1.3_KIT3.IMD",
+          "size_bytes": 677442,
+          "compressed_size_bytes": 291939,
+          "extension": ".imd",
+          "sha256": "dd01aed9f868a56b016778e3cd6d07fcc792ba4e2ca9923920e405b82ba4f0af"
+        },
+        {
+          "path": "FlexOS_286_1.3_Dev_Kit/1.3_KIT3.ZIP",
+          "size_bytes": 754276,
+          "compressed_size_bytes": 287748,
+          "extension": ".zip",
+          "sha256": "1ec20b4e18b2b7285b62143d0d29e2a3b025529e82a92c02401669adb6446115"
+        },
+        {
+          "path": "FlexOS_286_1.3_Dev_Kit/1.3_KIT3.jpg",
+          "size_bytes": 113656,
+          "compressed_size_bytes": 112615,
+          "extension": ".jpg",
+          "sha256": "528aaddc957181dfb91371cfea1b5574886a3da46eda089b1d7e2abdc19ead65"
+        },
+        {
+          "path": "FlexOS_286_1.3_Dev_Kit/1.3_UPD1.IMD",
+          "size_bytes": 1127633,
+          "compressed_size_bytes": 412124,
+          "extension": ".imd",
+          "sha256": "02aa4b4dc09957f6fa53ac9e8ccff2d68f3bc418b40754d7b5a1d73aacba943c"
+        },
+        {
+          "path": "FlexOS_286_1.3_Dev_Kit/1.3_UPD1.ZIP",
+          "size_bytes": 1151673,
+          "compressed_size_bytes": 399487,
+          "extension": ".zip",
+          "sha256": "70ff363b6bd0f6becdb387da026ce9f11edf40ed160cb98f3f8daa326805629f"
+        },
+        {
+          "path": "FlexOS_286_1.3_Dev_Kit/1.3_UPD1.jpg",
+          "size_bytes": 105362,
+          "compressed_size_bytes": 102216,
+          "extension": ".jpg",
+          "sha256": "c0467f91975e9945cefadbe7894f719ec185008dde8b843a3aad55620e8d58d8"
+        },
+        {
+          "path": "FlexOS_286_1.3_Dev_Kit/1.3_UPD2.IMD",
+          "size_bytes": 189618,
+          "compressed_size_bytes": 53235,
+          "extension": ".imd",
+          "sha256": "54ff6bc98cb7c61d318e433487d7e90814568bcb5757df73f0218a0286919ded"
+        },
+        {
+          "path": "FlexOS_286_1.3_Dev_Kit/1.3_UPD2.ZIP",
+          "size_bytes": 182538,
+          "compressed_size_bytes": 51277,
+          "extension": ".zip",
+          "sha256": "557f3f78aaa1287540aba2c5236f32af3849fca15c442be9cbc35dcaebba979f"
+        },
+        {
+          "path": "FlexOS_286_1.3_Dev_Kit/1.3_UPD2.jpg",
+          "size_bytes": 107871,
+          "compressed_size_bytes": 106866,
+          "extension": ".jpg",
+          "sha256": "23508fb5173b7c59971386a353023e3c41aa2721274e1c59960d4ad3b61bfe46"
+        },
+        {
+          "path": "FlexOS_286_1.3_Dev_Kit/Box_1.jpg",
+          "size_bytes": 104030,
+          "compressed_size_bytes": 103582,
+          "extension": ".jpg",
+          "sha256": "d1e33ae3bc9a51f7447e42a78e00fe03dad0366b2330a179aedeedda9e1eb9de"
+        },
+        {
+          "path": "FlexOS_286_1.3_Dev_Kit/Box_2.jpg",
+          "size_bytes": 402010,
+          "compressed_size_bytes": 398124,
+          "extension": ".jpg",
+          "sha256": "2f0ea7f95c6749228b862db9e843d48e606c8297bd4d33175bd88d45ee9d1dfd"
+        }
+      ],
+      "nested_zips": [
+        {
+          "member_path": "FlexOS_286_1.3_Dev_Kit/1.3_DRV1.ZIP",
+          "zip_size_bytes": 890352,
+          "zip_sha256": "28444a26c1a6d9d1086fa87a2dc6644ba580fa5afe8b4aeef53e8957ed7d4ac8",
+          "nested_member_count": 64,
+          "nested_uncompressed_bytes": 882496,
+          "nested_imd_count": 0,
+          "nested_extension_counts": {
+            ".286": 1,
+            ".a86": 3,
+            ".bat": 7,
+            ".c": 12,
+            ".equ": 1,
+            ".h": 23,
+            ".inp": 5,
+            ".l86": 6,
+            ".obj": 5,
+            ".pro": 1
+          }
+        },
+        {
+          "member_path": "FlexOS_286_1.3_Dev_Kit/1.3_KIT.ZIP",
+          "zip_size_bytes": 856081,
+          "zip_sha256": "784bc01420ca101509be930a8ca9730c5fc491de77277dbda6f6722d7cc9aa83",
+          "nested_member_count": 61,
+          "nested_uncompressed_bytes": 848827,
+          "nested_imd_count": 0,
+          "nested_extension_counts": {
+            ".286": 3,
+            ".bat": 2,
+            ".big": 1,
+            ".c": 3,
+            ".fnt": 40,
+            ".h": 2,
+            ".l86": 2,
+            ".sml": 1,
+            ".sys": 7
+          }
+        },
+        {
+          "member_path": "FlexOS_286_1.3_Dev_Kit/1.3_KIT1.ZIP",
+          "zip_size_bytes": 835629,
+          "zip_sha256": "ae5786084e3b1aea6ab6cf90a335ac79ac845421f35542b5606f96b0f8ac9326",
+          "nested_member_count": 48,
+          "nested_uncompressed_bytes": 830491,
+          "nested_imd_count": 0,
+          "nested_extension_counts": {
+            ".286": 35,
+            ".bat": 4,
+            ".drv": 5,
+            ".edx": 2,
+            ".tab": 1,
+            "<none>": 1
+          }
+        },
+        {
+          "member_path": "FlexOS_286_1.3_Dev_Kit/1.3_KIT3.ZIP",
+          "zip_size_bytes": 754276,
+          "zip_sha256": "1ec20b4e18b2b7285b62143d0d29e2a3b025529e82a92c02401669adb6446115",
+          "nested_member_count": 25,
+          "nested_uncompressed_bytes": 751344,
+          "nested_imd_count": 0,
+          "nested_extension_counts": {
+            ".286": 24,
+            ".exe": 1
+          }
+        },
+        {
+          "member_path": "FlexOS_286_1.3_Dev_Kit/1.3_UPD1.ZIP",
+          "zip_size_bytes": 1151673,
+          "zip_sha256": "70ff363b6bd0f6becdb387da026ce9f11edf40ed160cb98f3f8daa326805629f",
+          "nested_member_count": 82,
+          "nested_uncompressed_bytes": 1141739,
+          "nested_imd_count": 0,
+          "nested_extension_counts": {
+            ".286": 3,
+            ".a86": 5,
+            ".bat": 7,
+            ".c": 20,
+            ".equ": 7,
+            ".h": 23,
+            ".inp": 5,
+            ".l86": 6,
+            ".obj": 5,
+            ".pro": 1
+          }
+        },
+        {
+          "member_path": "FlexOS_286_1.3_Dev_Kit/1.3_UPD2.ZIP",
+          "zip_size_bytes": 182538,
+          "zip_sha256": "557f3f78aaa1287540aba2c5236f32af3849fca15c442be9cbc35dcaebba979f",
+          "nested_member_count": 11,
+          "nested_uncompressed_bytes": 181198,
+          "nested_imd_count": 0,
+          "nested_extension_counts": {
+            ".a86": 2,
+            ".c": 6,
+            ".equ": 1,
+            ".h": 2
+          }
+        }
+      ],
+      "imd_images": [
+        {
+          "member_path": "FlexOS_286_1.3_Dev_Kit/1.3_DRV.IMD",
+          "imd_size_bytes": 865490,
+          "imd_sha256": "6d5de78e5fe18566bd8d6965e90a5ee9c4d0238af7d050b6ca10274517fd11aa",
+          "raw_sha256": "486c5e5ea22b45b76c81e7f8eacbf80145e64243cc963c77c8b8823b5cd8605b",
+          "imd_header": "IMD 1.18: 10/05/2022 19:33:44",
+          "geometry": {
+            "cylinders": 80,
+            "heads": 2,
+            "sectors_per_track": 15,
+            "sector_bytes": 512,
+            "raw_bytes": 1228800,
+            "pc_profile": "1.2MB_5.25_HD_15SEC",
+            "pc_bios_bootable": true
+          },
+          "boot_sig_hex": "55aa",
+          "requires_ephemeral_55aa": false,
+          "oem_id": "FLEX286 ",
+          "filesystem": "fat12",
+          "volume_label": "SUPLMENT",
+          "fs_details": {
+            "bytes_per_sector": 512,
+            "sectors_per_cluster": 1,
+            "reserved_sectors": 1,
+            "num_fats": 2,
+            "root_entry_slots": 224,
+            "sectors_per_fat": 7,
+            "media_descriptor": "0xf9",
+            "total_sectors": 2400
+          },
+          "root_entry_count": 8,
+          "root_entries": [
+            {
+              "name": "SYS_OBJS",
+              "is_dir": true,
+              "size_bytes": 0
+            },
+            {
+              "name": "SYS_LIBS",
+              "is_dir": true,
+              "size_bytes": 0
+            },
+            {
+              "name": "CNFG_SRC",
+              "is_dir": true,
+              "size_bytes": 0
+            },
+            {
+              "name": "HDRV_SRC",
+              "is_dir": true,
+              "size_bytes": 0
+            },
+            {
+              "name": "RDRV_SRC",
+              "is_dir": true,
+              "size_bytes": 0
+            },
+            {
+              "name": "PDRV_SRC",
+              "is_dir": true,
+              "size_bytes": 0
+            },
+            {
+              "name": "SDRV_SRC",
+              "is_dir": true,
+              "size_bytes": 0
+            },
+            {
+              "name": "TOOLS",
+              "is_dir": true,
+              "size_bytes": 0
+            }
+          ]
+        },
+        {
+          "member_path": "FlexOS_286_1.3_Dev_Kit/1.3_KIT1.IMD",
+          "imd_size_bytes": 1058648,
+          "imd_sha256": "6ead24c166c77e572c7249a7427eba2165c48597c1935bb24d81a620652ab540",
+          "raw_sha256": "b209ded2986fa54591e7e9c1b742bcb5a9cd581bee58c6841f58732f9a359f5b",
+          "imd_header": "IMD 1.18: 10/05/2022 19:41:00",
+          "geometry": {
+            "cylinders": 80,
+            "heads": 2,
+            "sectors_per_track": 15,
+            "sector_bytes": 512,
+            "raw_bytes": 1228800,
+            "pc_profile": "1.2MB_5.25_HD_15SEC",
+            "pc_bios_bootable": true
+          },
+          "boot_sig_hex": "55aa",
+          "requires_ephemeral_55aa": false,
+          "oem_id": "FLEX286 ",
+          "filesystem": "fat12",
+          "volume_label": "DEV_KIT_#1",
+          "fs_details": {
+            "bytes_per_sector": 512,
+            "sectors_per_cluster": 1,
+            "reserved_sectors": 1,
+            "num_fats": 2,
+            "root_entry_slots": 224,
+            "sectors_per_fat": 7,
+            "media_descriptor": "0xf9",
+            "total_sectors": 2400
+          },
+          "root_entry_count": 7,
+          "root_entries": [
+            {
+              "name": "BLOAD286.IMG",
+              "is_dir": false,
+              "size_bytes": 2048
+            },
+            {
+              "name": "FLEX286.SYS",
+              "is_dir": false,
+              "size_bytes": 297328
+            },
+            {
+              "name": "COMMAND.286",
+              "is_dir": false,
+              "size_bytes": 68816
+            },
+            {
+              "name": "CONFIG.BAT",
+              "is_dir": false,
+              "size_bytes": 2370
+            },
+            {
+              "name": "BIN",
+              "is_dir": true,
+              "size_bytes": 0
+            },
+            {
+              "name": "DRIVERS",
+              "is_dir": true,
+              "size_bytes": 0
+            },
+            {
+              "name": "AUTOEXEC.BAT",
+              "is_dir": false,
+              "size_bytes": 74
+            }
+          ]
+        },
+        {
+          "member_path": "FlexOS_286_1.3_Dev_Kit/1.3_KIT2.IMD",
+          "imd_size_bytes": 1098506,
+          "imd_sha256": "2ed1c5a41dbe5ec823d275d8505db9960af3655a3a888ddfe61af64a92c0e077",
+          "raw_sha256": "9aa0717a5846815736d92092605418ae985e84626f3b342bc86d6118393db18c",
+          "imd_header": "IMD 1.18: 10/05/2022 19:44:25",
+          "geometry": {
+            "cylinders": 80,
+            "heads": 2,
+            "sectors_per_track": 15,
+            "sector_bytes": 512,
+            "raw_bytes": 1228800,
+            "pc_profile": "1.2MB_5.25_HD_15SEC",
+            "pc_bios_bootable": true
+          },
+          "boot_sig_hex": "55aa",
+          "requires_ephemeral_55aa": false,
+          "oem_id": "FLEX286 ",
+          "filesystem": "fat12",
+          "volume_label": "DEV_KIT_#2",
+          "fs_details": {
+            "bytes_per_sector": 512,
+            "sectors_per_cluster": 1,
+            "reserved_sectors": 1,
+            "num_fats": 2,
+            "root_entry_slots": 224,
+            "sectors_per_fat": 7,
+            "media_descriptor": "0xf9",
+            "total_sectors": 2400
+          },
+          "root_entry_count": 5,
+          "root_entries": [
+            {
+              "name": "HD_SYS",
+              "is_dir": true,
+              "size_bytes": 0
+            },
+            {
+              "name": "VDI_DRVS",
+              "is_dir": true,
+              "size_bytes": 0
+            },
+            {
+              "name": "VDI_LIBS",
+              "is_dir": true,
+              "size_bytes": 0
+            },
+            {
+              "name": "VDI_SMPL",
+              "is_dir": true,
+              "size_bytes": 0
+            },
+            {
+              "name": "FNTS",
+              "is_dir": true,
+              "size_bytes": 0
+            }
+          ]
+        },
+        {
+          "member_path": "FlexOS_286_1.3_Dev_Kit/1.3_KIT3.IMD",
+          "imd_size_bytes": 677442,
+          "imd_sha256": "dd01aed9f868a56b016778e3cd6d07fcc792ba4e2ca9923920e405b82ba4f0af",
+          "raw_sha256": "8b9aa571f8096836d2990c11647a0954ef88c9eb8246518a813d91e012a0bb1c",
+          "imd_header": "IMD 1.18: 10/05/2022 19:50:57",
+          "geometry": {
+            "cylinders": 80,
+            "heads": 2,
+            "sectors_per_track": 15,
+            "sector_bytes": 512,
+            "raw_bytes": 1228800,
+            "pc_profile": "1.2MB_5.25_HD_15SEC",
+            "pc_bios_bootable": true
+          },
+          "boot_sig_hex": "55aa",
+          "requires_ephemeral_55aa": false,
+          "oem_id": "FLEX286 ",
+          "filesystem": "fat12",
+          "volume_label": "",
+          "fs_details": {
+            "bytes_per_sector": 512,
+            "sectors_per_cluster": 1,
+            "reserved_sectors": 1,
+            "num_fats": 2,
+            "root_entry_slots": 224,
+            "sectors_per_fat": 7,
+            "media_descriptor": "0xf9",
+            "total_sectors": 2400
+          },
+          "root_entry_count": 2,
+          "root_entries": [
+            {
+              "name": "UNIX_286",
+              "is_dir": true,
+              "size_bytes": 0
+            },
+            {
+              "name": "TOOLS",
+              "is_dir": true,
+              "size_bytes": 0
+            }
+          ]
+        },
+        {
+          "member_path": "FlexOS_286_1.3_Dev_Kit/1.3_UPD1.IMD",
+          "imd_size_bytes": 1127633,
+          "imd_sha256": "02aa4b4dc09957f6fa53ac9e8ccff2d68f3bc418b40754d7b5a1d73aacba943c",
+          "raw_sha256": "05e52c794ae3e07a938789f4a0980e40ee23ab6fe06c83d034a9fee9c3ef24ac",
+          "imd_header": "IMD 1.18: 10/05/2022 19:55:08",
+          "geometry": {
+            "cylinders": 80,
+            "heads": 2,
+            "sectors_per_track": 15,
+            "sector_bytes": 512,
+            "raw_bytes": 1228800,
+            "pc_profile": "1.2MB_5.25_HD_15SEC",
+            "pc_bios_bootable": true
+          },
+          "boot_sig_hex": "55aa",
+          "requires_ephemeral_55aa": false,
+          "oem_id": "FLEX286 ",
+          "filesystem": "fat12",
+          "volume_label": "SUP_UPD1",
+          "fs_details": {
+            "bytes_per_sector": 512,
+            "sectors_per_cluster": 1,
+            "reserved_sectors": 1,
+            "num_fats": 2,
+            "root_entry_slots": 224,
+            "sectors_per_fat": 7,
+            "media_descriptor": "0xf9",
+            "total_sectors": 2400
+          },
+          "root_entry_count": 9,
+          "root_entries": [
+            {
+              "name": "SYS_OBJS",
+              "is_dir": true,
+              "size_bytes": 0
+            },
+            {
+              "name": "SYS_LIBS",
+              "is_dir": true,
+              "size_bytes": 0
+            },
+            {
+              "name": "FDRV_SRC",
+              "is_dir": true,
+              "size_bytes": 0
+            },
+            {
+              "name": "CNFG_SRC",
+              "is_dir": true,
+              "size_bytes": 0
+            },
+            {
+              "name": "HDRV_SRC",
+              "is_dir": true,
+              "size_bytes": 0
+            },
+            {
+              "name": "RDRV_SRC",
+              "is_dir": true,
+              "size_bytes": 0
+            },
+            {
+              "name": "PDRV_SRC",
+              "is_dir": true,
+              "size_bytes": 0
+            },
+            {
+              "name": "SDRV_SRC",
+              "is_dir": true,
+              "size_bytes": 0
+            },
+            {
+              "name": "TOOLS",
+              "is_dir": true,
+              "size_bytes": 0
+            }
+          ]
+        },
+        {
+          "member_path": "FlexOS_286_1.3_Dev_Kit/1.3_UPD2.IMD",
+          "imd_size_bytes": 189618,
+          "imd_sha256": "54ff6bc98cb7c61d318e433487d7e90814568bcb5757df73f0218a0286919ded",
+          "raw_sha256": "849acf5e0afbe3d74a4a2508b2e13c79c9526e17479d78b3bad411522f33bd8e",
+          "imd_header": "IMD 1.18: 10/05/2022 19:58:32",
+          "geometry": {
+            "cylinders": 40,
+            "heads": 2,
+            "sectors_per_track": 9,
+            "sector_bytes": 512,
+            "raw_bytes": 368640,
+            "pc_profile": "360KB_5.25_DS_9SEC",
+            "pc_bios_bootable": true
+          },
+          "boot_sig_hex": "55aa",
+          "requires_ephemeral_55aa": false,
+          "oem_id": "FLEX286 ",
+          "filesystem": "fat12",
+          "volume_label": "SUP_UPD2",
+          "fs_details": {
+            "bytes_per_sector": 512,
+            "sectors_per_cluster": 2,
+            "reserved_sectors": 1,
+            "num_fats": 2,
+            "root_entry_slots": 112,
+            "sectors_per_fat": 2,
+            "media_descriptor": "0xfd",
+            "total_sectors": 720
+          },
+          "root_entry_count": 1,
+          "root_entries": [
+            {
+              "name": "CONS_SRC",
+              "is_dir": true,
+              "size_bytes": 0
+            }
+          ]
+        }
+      ],
+      "header_symbol_counts": []
+    },
+    {
+      "rel_path": "FlexOS/FlexOS_286_1.42_Dev_Kit.zip",
+      "family": "FlexOS",
+      "filename": "FlexOS_286_1.42_Dev_Kit.zip",
+      "size_bytes": 6655770,
+      "pre_sha256": "5b57088996850db08b573def752e534050f31f6026e82aca9b6983dee4e11ae3",
+      "post_sha256": "5b57088996850db08b573def752e534050f31f6026e82aca9b6983dee4e11ae3",
+      "sha256_invariant": true,
+      "member_count": 35,
+      "imd_count": 8,
+      "nested_zip_count": 7,
+      "header_file_count": 0,
+      "extension_counts": {
+        ".a86": 1,
+        ".bat": 1,
+        ".cmd": 4,
+        ".doc": 1,
+        ".imd": 8,
+        ".jpg": 9,
+        ".obj": 1,
+        ".sym": 2,
+        ".zip": 7,
+        "<none>": 1
+      },
+      "members": [
+        {
+          "path": "FlexOS_286_1.42_Dev_Kit/.DS_Store",
+          "size_bytes": 6148,
+          "compressed_size_bytes": 264,
+          "extension": "<none>",
+          "sha256": "88fb8515a5b9936790ca64101a180f195dde762cb5afbf1eb7b75474d256a2d5"
+        },
+        {
+          "path": "FlexOS_286_1.42_Dev_Kit/Box.jpg",
+          "size_bytes": 347684,
+          "compressed_size_bytes": 338125,
+          "extension": ".jpg",
+          "sha256": "6c066623417b3e4a4ce9b656ddc6a0c9a22b7ca47740a8e5645aa100854ba815"
+        },
+        {
+          "path": "FlexOS_286_1.42_Dev_Kit/PTK1.IMD",
+          "size_bytes": 1011636,
+          "compressed_size_bytes": 413688,
+          "extension": ".imd",
+          "sha256": "2fe21a439edb1971c605ab2a90808ec09d2138e2d8c36651fb3b68ec38909def"
+        },
+        {
+          "path": "FlexOS_286_1.42_Dev_Kit/PTK1.ZIP",
+          "size_bytes": 786191,
+          "compressed_size_bytes": 279229,
+          "extension": ".zip",
+          "sha256": "cf3a2d70dbe3f0c5716afafd611a635ad06f954db2bebf1124cce4795339e550"
+        },
+        {
+          "path": "FlexOS_286_1.42_Dev_Kit/PTK1.jpg",
+          "size_bytes": 143542,
+          "compressed_size_bytes": 142388,
+          "extension": ".jpg",
+          "sha256": "626ff3a956617a5ef98653af7ab820863abe75f470ba2e749d486b7bad5b3cbc"
+        },
+        {
+          "path": "FlexOS_286_1.42_Dev_Kit/PTK2.IMD",
+          "size_bytes": 980976,
+          "compressed_size_bytes": 428956,
+          "extension": ".imd",
+          "sha256": "4d07e94b90200797a6f5539a05ca0bbe5bc15c3f955751366ea373e7c29c507f"
+        },
+        {
+          "path": "FlexOS_286_1.42_Dev_Kit/PTK2.ZIP",
+          "size_bytes": 1143054,
+          "compressed_size_bytes": 424512,
+          "extension": ".zip",
+          "sha256": "61b2342edc105217f8c98dbe2d03929d40cea34be4b9f50bccf5670a3a889646"
+        },
+        {
+          "path": "FlexOS_286_1.42_Dev_Kit/PTK2.jpg",
+          "size_bytes": 141781,
+          "compressed_size_bytes": 140477,
+          "extension": ".jpg",
+          "sha256": "6fae12802a52f3224c936c7d638b140be4d90acb9f43077a50817ca67b7acff1"
+        },
+        {
+          "path": "FlexOS_286_1.42_Dev_Kit/PTK3.IMD",
+          "size_bytes": 817967,
+          "compressed_size_bytes": 335771,
+          "extension": ".imd",
+          "sha256": "a8d947401889a53c7790975a2df328c16c2c333309b15e6280d81993add8f80e"
+        },
+        {
+          "path": "FlexOS_286_1.42_Dev_Kit/PTK3.ZIP",
+          "size_bytes": 880200,
+          "compressed_size_bytes": 334765,
+          "extension": ".zip",
+          "sha256": "3ff2d11e30db160863e3558104fd3aa8c79630c456f6b788a49a74e2085473cc"
+        },
+        {
+          "path": "FlexOS_286_1.42_Dev_Kit/PTK3.jpg",
+          "size_bytes": 141993,
+          "compressed_size_bytes": 140233,
+          "extension": ".jpg",
+          "sha256": "b9cbc9b9a08d635c27654d1cb7a11de479a4fa1a1e5821f5a8f5c6eb12f1dba3"
+        },
+        {
+          "path": "FlexOS_286_1.42_Dev_Kit/SBK1.IMD",
+          "size_bytes": 1227789,
+          "compressed_size_bytes": 321707,
+          "extension": ".imd",
+          "sha256": "75833cc0ba122689b56f7d4f52f27f67d4a49374ec314b62f1309eda2e79abfa"
+        },
+        {
+          "path": "FlexOS_286_1.42_Dev_Kit/SBK1.ZIP",
+          "size_bytes": 1156177,
+          "compressed_size_bytes": 296961,
+          "extension": ".zip",
+          "sha256": "dfd1e26cd7bb38937ffb3738b80113961a76907870859ae15488ec95ed557f30"
+        },
+        {
+          "path": "FlexOS_286_1.42_Dev_Kit/SBK1.jpg",
+          "size_bytes": 123517,
+          "compressed_size_bytes": 122218,
+          "extension": ".jpg",
+          "sha256": "2eeacbeea84fe881848f82f798f3fac1f14b53f4ed28d36e47ad975a19ef1309"
+        },
+        {
+          "path": "FlexOS_286_1.42_Dev_Kit/SBK2.IMD",
+          "size_bytes": 1177711,
+          "compressed_size_bytes": 293755,
+          "extension": ".imd",
+          "sha256": "b268cafbbef570b92e64c9870b87c5dbfabff640672dd1f3e1d15cd72518a891"
+        },
+        {
+          "path": "FlexOS_286_1.42_Dev_Kit/SBK2.ZIP",
+          "size_bytes": 1146709,
+          "compressed_size_bytes": 270447,
+          "extension": ".zip",
+          "sha256": "38118647179a83c4cc4adb86b15ec3dd470f36baa7756269d7365e761d42863a"
+        },
+        {
+          "path": "FlexOS_286_1.42_Dev_Kit/SBK2.jpg",
+          "size_bytes": 128182,
+          "compressed_size_bytes": 126914,
+          "extension": ".jpg",
+          "sha256": "5c54c01121746d843baefa2cfe87508f91324e1214439871387ae322dce6b32d"
+        },
+        {
+          "path": "FlexOS_286_1.42_Dev_Kit/SBK3.IMD",
+          "size_bytes": 1225745,
+          "compressed_size_bytes": 640505,
+          "extension": ".imd",
+          "sha256": "c5c2333e1ced6a1a7b8be5beb72290d77402b11c9349077717118a426b7657c9"
+        },
+        {
+          "path": "FlexOS_286_1.42_Dev_Kit/SBK3.ZIP",
+          "size_bytes": 927161,
+          "compressed_size_bytes": 493605,
+          "extension": ".zip",
+          "sha256": "6eeffa210acfd9d29f9248e842223420197eb3ed4d2be39e8dc45757dccd4bce"
+        },
+        {
+          "path": "FlexOS_286_1.42_Dev_Kit/SBK3.jpg",
+          "size_bytes": 126864,
+          "compressed_size_bytes": 125348,
+          "extension": ".jpg",
+          "sha256": "bf69388e65370dd9c1561bfbb42954ef1b7ef0f74e8e176d16fa5ee7c5f0c869"
+        },
+        {
+          "path": "FlexOS_286_1.42_Dev_Kit/SBK4.IMD",
+          "size_bytes": 178706,
+          "compressed_size_bytes": 89113,
+          "extension": ".imd",
+          "sha256": "ab08ba2ff2e4a3e926ef99e9eadb30f17955b4d6a1378c2af4960ad81d8ba518"
+        },
+        {
+          "path": "FlexOS_286_1.42_Dev_Kit/SBK4.ZIP",
+          "size_bytes": 54134,
+          "compressed_size_bytes": 30406,
+          "extension": ".zip",
+          "sha256": "25cead05a76b62771d09165127df7b2fa13df844ff75f6a288d222f9a9fe3b1e"
+        },
+        {
+          "path": "FlexOS_286_1.42_Dev_Kit/SBK4.jpg",
+          "size_bytes": 131393,
+          "compressed_size_bytes": 129864,
+          "extension": ".jpg",
+          "sha256": "2a79532f2a0a95b88614f7bb88c92480fc1e78591f637b2e329a4e8e07438852"
+        },
+        {
+          "path": "FlexOS_286_1.42_Dev_Kit/SBK5.IMD",
+          "size_bytes": 816434,
+          "compressed_size_bytes": 424906,
+          "extension": ".imd",
+          "sha256": "921a54ed30a20e65837b04f2fafb57f58a1d702918cc99e2dcfa2efd73bb587e"
+        },
+        {
+          "path": "FlexOS_286_1.42_Dev_Kit/SBK5.jpg",
+          "size_bytes": 135745,
+          "compressed_size_bytes": 134074,
+          "extension": ".jpg",
+          "sha256": "348da19280b60432b2259914ec6c038f52327e32f5a41bbfee3379a0d3e0907d"
+        },
+        {
+          "path": "FlexOS_286_1.42_Dev_Kit/SBK5/AUTOEXEC.BAT",
+          "size_bytes": 202,
+          "compressed_size_bytes": 138,
+          "extension": ".bat",
+          "sha256": "d5cbd48700e54bbacf85a1086bfabb46dfd29a22fc40275cd273908d4576fc36"
+        },
+        {
+          "path": "FlexOS_286_1.42_Dev_Kit/SBK5/DEBUG.DOC",
+          "size_bytes": 4864,
+          "compressed_size_bytes": 2022,
+          "extension": ".doc",
+          "sha256": "434cdcc9f5aa6548f638a7a71e9e663503b459c429b343c258da7ac3b6d71907"
+        },
+        {
+          "path": "FlexOS_286_1.42_Dev_Kit/SBK5/FLEX286.CMD",
+          "size_bytes": 273664,
+          "compressed_size_bytes": 116643,
+          "extension": ".cmd",
+          "sha256": "def3542b658b46a9f1eddbff9b06bbd5c6954616ad4d32e2f1f7a4c15f58cb92"
+        },
+        {
+          "path": "FlexOS_286_1.42_Dev_Kit/SBK5/FLEX286.SYM",
+          "size_bytes": 31894,
+          "compressed_size_bytes": 14317,
+          "extension": ".sym",
+          "sha256": "5ea54dacb34e715e2d0bb21f2928df3cdd2e923223a737db70ce3195836a512b"
+        },
+        {
+          "path": "FlexOS_286_1.42_Dev_Kit/SBK5/LD286.CMD",
+          "size_bytes": 55296,
+          "compressed_size_bytes": 16303,
+          "extension": ".cmd",
+          "sha256": "54a21e55f5787af935ea8bba3d855b4284e39bb6770ecbc722b5990cc386868f"
+        },
+        {
+          "path": "FlexOS_286_1.42_Dev_Kit/SBK5/SASID286.CMD",
+          "size_bytes": 64000,
+          "compressed_size_bytes": 17831,
+          "extension": ".cmd",
+          "sha256": "f592b45f603049ca4bdb6511f333e4828d841c7ceee6349f09983914eb1f06d5"
+        },
+        {
+          "path": "FlexOS_286_1.42_Dev_Kit/SBK5/SIDTOOLS.A86",
+          "size_bytes": 7272,
+          "compressed_size_bytes": 2468,
+          "extension": ".a86",
+          "sha256": "9e51166cef799441d69e35000ffe3b36dd555993b548f0dafb5e042dbf25f562"
+        },
+        {
+          "path": "FlexOS_286_1.42_Dev_Kit/SBK5/SIDTOOLS.CMD",
+          "size_bytes": 768,
+          "compressed_size_bytes": 157,
+          "extension": ".cmd",
+          "sha256": "113a7b195db71403b79546d6e24de316d5e34e00acb1a924389b227702a2b59f"
+        },
+        {
+          "path": "FlexOS_286_1.42_Dev_Kit/SBK5/SIDTOOLS.OBJ",
+          "size_bytes": 512,
+          "compressed_size_bytes": 335,
+          "extension": ".obj",
+          "sha256": "9c079138272ed19ea8a22f750d1175aad43bbf32c9521ecbf304a5bc89f604b4"
+        },
+        {
+          "path": "FlexOS_286_1.42_Dev_Kit/SBK5/SIDTOOLS.SYM",
+          "size_bytes": 128,
+          "compressed_size_bytes": 57,
+          "extension": ".sym",
+          "sha256": "80538cd94a1b3406ff9722b5160b84a50cc2d59b3f55aa2e5f91ba4fe5814a26"
+        }
+      ],
+      "nested_zips": [
+        {
+          "member_path": "FlexOS_286_1.42_Dev_Kit/PTK1.ZIP",
+          "zip_size_bytes": 786191,
+          "zip_sha256": "cf3a2d70dbe3f0c5716afafd611a635ad06f954db2bebf1124cce4795339e550",
+          "nested_member_count": 49,
+          "nested_uncompressed_bytes": 780925,
+          "nested_imd_count": 0,
+          "nested_extension_counts": {
+            ".286": 29,
+            ".bat": 9,
+            ".drv": 7,
+            ".edx": 1,
+            ".ptk": 1,
+            ".tab": 1,
+            "<none>": 1
+          }
+        },
+        {
+          "member_path": "FlexOS_286_1.42_Dev_Kit/PTK2.ZIP",
+          "zip_size_bytes": 1143054,
+          "zip_sha256": "61b2342edc105217f8c98dbe2d03929d40cea34be4b9f50bccf5670a3a889646",
+          "nested_member_count": 38,
+          "nested_uncompressed_bytes": 1138672,
+          "nested_imd_count": 0,
+          "nested_extension_counts": {
+            ".286": 36,
+            ".exe": 2
+          }
+        },
+        {
+          "member_path": "FlexOS_286_1.42_Dev_Kit/PTK3.ZIP",
+          "zip_size_bytes": 880200,
+          "zip_sha256": "3ff2d11e30db160863e3558104fd3aa8c79630c456f6b788a49a74e2085473cc",
+          "nested_member_count": 63,
+          "nested_uncompressed_bytes": 872720,
+          "nested_imd_count": 0,
+          "nested_extension_counts": {
+            ".286": 3,
+            ".bat": 2,
+            ".c": 3,
+            ".exe": 1,
+            ".fnt": 40,
+            ".h": 2,
+            ".l86": 1,
+            ".pro": 1,
+            ".sys": 10
+          }
+        },
+        {
+          "member_path": "FlexOS_286_1.42_Dev_Kit/SBK1.ZIP",
+          "zip_size_bytes": 1156177,
+          "zip_sha256": "dfd1e26cd7bb38937ffb3738b80113961a76907870859ae15488ec95ed557f30",
+          "nested_member_count": 100,
+          "nested_uncompressed_bytes": 1144363,
+          "nested_imd_count": 0,
+          "nested_extension_counts": {
+            ".a86": 12,
+            ".bat": 2,
+            ".c": 28,
+            ".equ": 8,
+            ".h": 31,
+            ".inp": 9,
+            ".mak": 8,
+            ".pro": 1,
+            ".sbk": 1
+          }
+        },
+        {
+          "member_path": "FlexOS_286_1.42_Dev_Kit/SBK2.ZIP",
+          "zip_size_bytes": 1146709,
+          "zip_sha256": "38118647179a83c4cc4adb86b15ec3dd470f36baa7756269d7365e761d42863a",
+          "nested_member_count": 153,
+          "nested_uncompressed_bytes": 1129503,
+          "nested_imd_count": 0,
+          "nested_extension_counts": {
+            ".286": 1,
+            ".a86": 5,
+            ".bat": 1,
+            ".c": 72,
+            ".h": 13,
+            ".inp": 50,
+            ".l86": 5,
+            ".mak": 4,
+            ".pro": 2
+          }
+        },
+        {
+          "member_path": "FlexOS_286_1.42_Dev_Kit/SBK3.ZIP",
+          "zip_size_bytes": 927161,
+          "zip_sha256": "6eeffa210acfd9d29f9248e842223420197eb3ed4d2be39e8dc45757dccd4bce",
+          "nested_member_count": 201,
+          "nested_uncompressed_bytes": 903917,
+          "nested_imd_count": 0,
+          "nested_extension_counts": {
+            ".bat": 1,
+            ".l86": 8,
+            ".obj": 192
+          }
+        },
+        {
+          "member_path": "FlexOS_286_1.42_Dev_Kit/SBK4.ZIP",
+          "zip_size_bytes": 54134,
+          "zip_sha256": "25cead05a76b62771d09165127df7b2fa13df844ff75f6a288d222f9a9fe3b1e",
+          "nested_member_count": 1,
+          "nested_uncompressed_bytes": 54016,
+          "nested_imd_count": 0,
+          "nested_extension_counts": {
+            ".l86": 1
+          }
+        }
+      ],
+      "imd_images": [
+        {
+          "member_path": "FlexOS_286_1.42_Dev_Kit/PTK1.IMD",
+          "imd_size_bytes": 1011636,
+          "imd_sha256": "2fe21a439edb1971c605ab2a90808ec09d2138e2d8c36651fb3b68ec38909def",
+          "raw_sha256": "49b815f913fce728c02cc22f85e0d8c393eb67eb6de4902ad07ff2a1baaefd50",
+          "imd_header": "IMD 1.18: 10/05/2022 21:42:29",
+          "geometry": {
+            "cylinders": 80,
+            "heads": 2,
+            "sectors_per_track": 15,
+            "sector_bytes": 512,
+            "raw_bytes": 1228800,
+            "pc_profile": "1.2MB_5.25_HD_15SEC",
+            "pc_bios_bootable": true
+          },
+          "boot_sig_hex": "55aa",
+          "requires_ephemeral_55aa": false,
+          "oem_id": "FLEX286 ",
+          "filesystem": "fat12",
+          "volume_label": "PTK-1",
+          "fs_details": {
+            "bytes_per_sector": 512,
+            "sectors_per_cluster": 1,
+            "reserved_sectors": 1,
+            "num_fats": 2,
+            "root_entry_slots": 224,
+            "sectors_per_fat": 7,
+            "media_descriptor": "0xf9",
+            "total_sectors": 2400
+          },
+          "root_entry_count": 9,
+          "root_entries": [
+            {
+              "name": "BOOTLOAD.IMG",
+              "is_dir": false,
+              "size_bytes": 2048
+            },
+            {
+              "name": "FLEXOS.SYS",
+              "is_dir": false,
+              "size_bytes": 311216
+            },
+            {
+              "name": "COMMAND.286",
+              "is_dir": false,
+              "size_bytes": 74064
+            },
+            {
+              "name": "CONFIG.BAT",
+              "is_dir": false,
+              "size_bytes": 14056
+            },
+            {
+              "name": "BIN",
+              "is_dir": true,
+              "size_bytes": 0
+            },
+            {
+              "name": "DRIVERS",
+              "is_dir": true,
+              "size_bytes": 0
+            },
+            {
+              "name": "README.PTK",
+              "is_dir": false,
+              "size_bytes": 7610
+            },
+            {
+              "name": "INSTALL.BAT",
+              "is_dir": false,
+              "size_bytes": 1292
+            },
+            {
+              "name": "COPYPTK.BAT",
+              "is_dir": false,
+              "size_bytes": 3779
+            }
+          ]
+        },
+        {
+          "member_path": "FlexOS_286_1.42_Dev_Kit/PTK2.IMD",
+          "imd_size_bytes": 980976,
+          "imd_sha256": "4d07e94b90200797a6f5539a05ca0bbe5bc15c3f955751366ea373e7c29c507f",
+          "raw_sha256": "823471d35878a5463dec8f3bda7e48618780526e6c7185115226c4c6dea7a24f",
+          "imd_header": "IMD 1.18: 10/05/2022 21:45:48",
+          "geometry": {
+            "cylinders": 80,
+            "heads": 2,
+            "sectors_per_track": 15,
+            "sector_bytes": 512,
+            "raw_bytes": 1228800,
+            "pc_profile": "1.2MB_5.25_HD_15SEC",
+            "pc_bios_bootable": true
+          },
+          "boot_sig_hex": "55aa",
+          "requires_ephemeral_55aa": false,
+          "oem_id": "FLEX286 ",
+          "filesystem": "fat12",
+          "volume_label": "PTK-2",
+          "fs_details": {
+            "bytes_per_sector": 512,
+            "sectors_per_cluster": 1,
+            "reserved_sectors": 1,
+            "num_fats": 2,
+            "root_entry_slots": 224,
+            "sectors_per_fat": 7,
+            "media_descriptor": "0xf9",
+            "total_sectors": 2400
+          },
+          "root_entry_count": 3,
+          "root_entries": [
+            {
+              "name": "BIN",
+              "is_dir": true,
+              "size_bytes": 0
+            },
+            {
+              "name": "TOOLS",
+              "is_dir": true,
+              "size_bytes": 0
+            },
+            {
+              "name": "UNIX_UTL",
+              "is_dir": true,
+              "size_bytes": 0
+            }
+          ]
+        },
+        {
+          "member_path": "FlexOS_286_1.42_Dev_Kit/PTK3.IMD",
+          "imd_size_bytes": 817967,
+          "imd_sha256": "a8d947401889a53c7790975a2df328c16c2c333309b15e6280d81993add8f80e",
+          "raw_sha256": "c890f09d27e9eb1b925db2547336d16796179c2d22fbdbe16469d3866c05a452",
+          "imd_header": "IMD 1.18: 10/05/2022 21:49:10",
+          "geometry": {
+            "cylinders": 80,
+            "heads": 2,
+            "sectors_per_track": 15,
+            "sector_bytes": 512,
+            "raw_bytes": 1228800,
+            "pc_profile": "1.2MB_5.25_HD_15SEC",
+            "pc_bios_bootable": true
+          },
+          "boot_sig_hex": "55aa",
+          "requires_ephemeral_55aa": false,
+          "oem_id": "FLEX286 ",
+          "filesystem": "fat12",
+          "volume_label": "PTK-3",
+          "fs_details": {
+            "bytes_per_sector": 512,
+            "sectors_per_cluster": 1,
+            "reserved_sectors": 1,
+            "num_fats": 2,
+            "root_entry_slots": 224,
+            "sectors_per_fat": 7,
+            "media_descriptor": "0xf9",
+            "total_sectors": 2400
+          },
+          "root_entry_count": 5,
+          "root_entries": [
+            {
+              "name": "HD_SYS",
+              "is_dir": true,
+              "size_bytes": 0
+            },
+            {
+              "name": "VDI_DRVS",
+              "is_dir": true,
+              "size_bytes": 0
+            },
+            {
+              "name": "VDI_LIB",
+              "is_dir": true,
+              "size_bytes": 0
+            },
+            {
+              "name": "VDI_SMPL",
+              "is_dir": true,
+              "size_bytes": 0
+            },
+            {
+              "name": "FNTS",
+              "is_dir": true,
+              "size_bytes": 0
+            }
+          ]
+        },
+        {
+          "member_path": "FlexOS_286_1.42_Dev_Kit/SBK1.IMD",
+          "imd_size_bytes": 1227789,
+          "imd_sha256": "75833cc0ba122689b56f7d4f52f27f67d4a49374ec314b62f1309eda2e79abfa",
+          "raw_sha256": "834b9792183e3480813aff3a01325aa508ed684938a1256a141994bab8557bf1",
+          "imd_header": "IMD 1.18: 10/05/2022 21:51:56",
+          "geometry": {
+            "cylinders": 80,
+            "heads": 2,
+            "sectors_per_track": 15,
+            "sector_bytes": 512,
+            "raw_bytes": 1228800,
+            "pc_profile": "1.2MB_5.25_HD_15SEC",
+            "pc_bios_bootable": true
+          },
+          "boot_sig_hex": "55aa",
+          "requires_ephemeral_55aa": false,
+          "oem_id": "FLEX286 ",
+          "filesystem": "fat12",
+          "volume_label": "SBK-1",
+          "fs_details": {
+            "bytes_per_sector": 512,
+            "sectors_per_cluster": 1,
+            "reserved_sectors": 1,
+            "num_fats": 2,
+            "root_entry_slots": 224,
+            "sectors_per_fat": 7,
+            "media_descriptor": "0xf9",
+            "total_sectors": 2400
+          },
+          "root_entry_count": 11,
+          "root_entries": [
+            {
+              "name": "CNFG_SRC",
+              "is_dir": true,
+              "size_bytes": 0
+            },
+            {
+              "name": "FDRV_SRC",
+              "is_dir": true,
+              "size_bytes": 0
+            },
+            {
+              "name": "HDRV_SRC",
+              "is_dir": true,
+              "size_bytes": 0
+            },
+            {
+              "name": "MDRV_SRC",
+              "is_dir": true,
+              "size_bytes": 0
+            },
+            {
+              "name": "PDRV_SRC",
+              "is_dir": true,
+              "size_bytes": 0
+            },
+            {
+              "name": "RDRV_SRC",
+              "is_dir": true,
+              "size_bytes": 0
+            },
+            {
+              "name": "RNET_SRC",
+              "is_dir": true,
+              "size_bytes": 0
+            },
+            {
+              "name": "SDRV_SRC",
+              "is_dir": true,
+              "size_bytes": 0
+            },
+            {
+              "name": "README.SBK",
+              "is_dir": false,
+              "size_bytes": 14284
+            },
+            {
+              "name": "INSTALL.BAT",
+              "is_dir": false,
+              "size_bytes": 1038
+            },
+            {
+              "name": "COPYSBK.BAT",
+              "is_dir": false,
+              "size_bytes": 3652
+            }
+          ]
+        },
+        {
+          "member_path": "FlexOS_286_1.42_Dev_Kit/SBK2.IMD",
+          "imd_size_bytes": 1177711,
+          "imd_sha256": "b268cafbbef570b92e64c9870b87c5dbfabff640672dd1f3e1d15cd72518a891",
+          "raw_sha256": "ec3753b6c4bd81817866acf10476aeb11f8a1748a481a6148c47345d57fe59f1",
+          "imd_header": "IMD 1.18: 10/05/2022 21:55:22",
+          "geometry": {
+            "cylinders": 80,
+            "heads": 2,
+            "sectors_per_track": 15,
+            "sector_bytes": 512,
+            "raw_bytes": 1228800,
+            "pc_profile": "1.2MB_5.25_HD_15SEC",
+            "pc_bios_bootable": true
+          },
+          "boot_sig_hex": "55aa",
+          "requires_ephemeral_55aa": false,
+          "oem_id": "FLEX286 ",
+          "filesystem": "fat12",
+          "volume_label": "SBK-2",
+          "fs_details": {
+            "bytes_per_sector": 512,
+            "sectors_per_cluster": 1,
+            "reserved_sectors": 1,
+            "num_fats": 2,
+            "root_entry_slots": 224,
+            "sectors_per_fat": 7,
+            "media_descriptor": "0xf9",
+            "total_sectors": 2400
+          },
+          "root_entry_count": 5,
+          "root_entries": [
+            {
+              "name": "FIX.286",
+              "is_dir": false,
+              "size_bytes": 88560
+            },
+            {
+              "name": "UTL_SRC",
+              "is_dir": true,
+              "size_bytes": 0
+            },
+            {
+              "name": "SPL_SRC",
+              "is_dir": true,
+              "size_bytes": 0
+            },
+            {
+              "name": "UTL_LIBS",
+              "is_dir": true,
+              "size_bytes": 0
+            },
+            {
+              "name": "CCMSGS",
+              "is_dir": true,
+              "size_bytes": 0
+            }
+          ]
+        },
+        {
+          "member_path": "FlexOS_286_1.42_Dev_Kit/SBK3.IMD",
+          "imd_size_bytes": 1225745,
+          "imd_sha256": "c5c2333e1ced6a1a7b8be5beb72290d77402b11c9349077717118a426b7657c9",
+          "raw_sha256": "c9326c1cb8fc43a25bb755756da5ad6912c5e6cafcc975828da3b51db9cab2bb",
+          "imd_header": "IMD 1.18: 10/05/2022 21:58:52",
+          "geometry": {
+            "cylinders": 80,
+            "heads": 2,
+            "sectors_per_track": 15,
+            "sector_bytes": 512,
+            "raw_bytes": 1228800,
+            "pc_profile": "1.2MB_5.25_HD_15SEC",
+            "pc_bios_bootable": true
+          },
+          "boot_sig_hex": "55aa",
+          "requires_ephemeral_55aa": false,
+          "oem_id": "FLEX286 ",
+          "filesystem": "fat12",
+          "volume_label": "SBK-3",
+          "fs_details": {
+            "bytes_per_sector": 512,
+            "sectors_per_cluster": 1,
+            "reserved_sectors": 1,
+            "num_fats": 2,
+            "root_entry_slots": 224,
+            "sectors_per_fat": 7,
+            "media_descriptor": "0xf9",
+            "total_sectors": 2400
+          },
+          "root_entry_count": 3,
+          "root_entries": [
+            {
+              "name": "SYS_LIBS",
+              "is_dir": true,
+              "size_bytes": 0
+            },
+            {
+              "name": "SYS_OBJS",
+              "is_dir": true,
+              "size_bytes": 0
+            },
+            {
+              "name": "UTL_OBJS",
+              "is_dir": true,
+              "size_bytes": 0
+            }
+          ]
+        },
+        {
+          "member_path": "FlexOS_286_1.42_Dev_Kit/SBK4.IMD",
+          "imd_size_bytes": 178706,
+          "imd_sha256": "ab08ba2ff2e4a3e926ef99e9eadb30f17955b4d6a1378c2af4960ad81d8ba518",
+          "raw_sha256": "4760818ff8ead240b9b8c555151dbe132e3422a8f77012ff3166c81ddf4ae32b",
+          "imd_header": "IMD 1.18: 10/05/2022 22:02:17",
+          "geometry": {
+            "cylinders": 80,
+            "heads": 2,
+            "sectors_per_track": 15,
+            "sector_bytes": 512,
+            "raw_bytes": 1228800,
+            "pc_profile": "1.2MB_5.25_HD_15SEC",
+            "pc_bios_bootable": true
+          },
+          "boot_sig_hex": "55aa",
+          "requires_ephemeral_55aa": false,
+          "oem_id": "FLEX286 ",
+          "filesystem": "fat12",
+          "volume_label": "SBK-4",
+          "fs_details": {
+            "bytes_per_sector": 512,
+            "sectors_per_cluster": 1,
+            "reserved_sectors": 1,
+            "num_fats": 2,
+            "root_entry_slots": 224,
+            "sectors_per_fat": 7,
+            "media_descriptor": "0xf9",
+            "total_sectors": 2400
+          },
+          "root_entry_count": 1,
+          "root_entries": [
+            {
+              "name": "DAELIB.L86",
+              "is_dir": false,
+              "size_bytes": 54016
+            }
+          ]
+        },
+        {
+          "member_path": "FlexOS_286_1.42_Dev_Kit/SBK5.IMD",
+          "imd_size_bytes": 816434,
+          "imd_sha256": "921a54ed30a20e65837b04f2fafb57f58a1d702918cc99e2dcfa2efd73bb587e",
+          "raw_sha256": "d5d5578a7a92759018714edf67c31e781399623941e045abeac73498e5163dc7",
+          "imd_header": "IMD 1.18: 10/05/2022 22:04:11",
+          "geometry": {
+            "cylinders": 80,
+            "heads": 2,
+            "sectors_per_track": 15,
+            "sector_bytes": 512,
+            "raw_bytes": 1228800,
+            "pc_profile": "1.2MB_5.25_HD_15SEC",
+            "pc_bios_bootable": true
+          },
+          "boot_sig_hex": "0000",
+          "requires_ephemeral_55aa": true,
+          "oem_id": "DRI 5.0 ",
+          "filesystem": "fat12",
+          "volume_label": "SBK-5",
+          "fs_details": {
+            "bytes_per_sector": 512,
+            "sectors_per_cluster": 1,
+            "reserved_sectors": 1,
+            "num_fats": 2,
+            "root_entry_slots": 224,
+            "sectors_per_fat": 7,
+            "media_descriptor": "0xf9",
+            "total_sectors": 2400
+          },
+          "root_entry_count": 12,
+          "root_entries": [
+            {
+              "name": "FLEXDBUG",
+              "is_dir": false,
+              "size_bytes": 76672
+            },
+            {
+              "name": "COMMAND.COM",
+              "is_dir": false,
+              "size_bytes": 26496
+            },
+            {
+              "name": "SIDTOOLS.SYM",
+              "is_dir": false,
+              "size_bytes": 128
+            },
+            {
+              "name": "LD286.CMD",
+              "is_dir": false,
+              "size_bytes": 55296
+            },
+            {
+              "name": "FLEX286.CMD",
+              "is_dir": false,
+              "size_bytes": 273664
+            },
+            {
+              "name": "AUTOEXEC.BAT",
+              "is_dir": false,
+              "size_bytes": 202
+            },
+            {
+              "name": "FLEX286.SYM",
+              "is_dir": false,
+              "size_bytes": 31894
+            },
+            {
+              "name": "SIDTOOLS.CMD",
+              "is_dir": false,
+              "size_bytes": 768
+            },
+            {
+              "name": "DEBUG.DOC",
+              "is_dir": false,
+              "size_bytes": 4864
+            },
+            {
+              "name": "SASID286.CMD",
+              "is_dir": false,
+              "size_bytes": 64000
+            },
+            {
+              "name": "SIDTOOLS.OBJ",
+              "is_dir": false,
+              "size_bytes": 512
+            },
+            {
+              "name": "SIDTOOLS.A86",
+              "is_dir": false,
+              "size_bytes": 7272
+            }
+          ]
+        }
+      ],
+      "header_symbol_counts": []
+    }
+  ],
+  "constitutional": {
+    "advisory_only": true,
+    "clinical_action_authorized": false,
+    "cure_claim": false,
+    "wet_lab_validation_required": true,
+    "sentience_claimed": false,
+    "zoe_clone_claimed": false,
+    "l5_agi_qualified": false,
+    "auto_flash_allowed": false,
+    "host_disk_access": "BLOCKED",
+    "volatile_ram_only": true,
+    "loopback_only": true,
+    "tokens_used": 0
+  },
+  "receipt_sha384": "478ff567aaa5f7fcb26790ab839f7643b44f754c259e2d59be0f9c0b57d9a687beb9dcb7f2b94c351a40ea5177f3f065"
+}

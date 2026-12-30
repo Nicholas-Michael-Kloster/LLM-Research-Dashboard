@@ -1208,6 +1208,12 @@ class GemArtlineStudioView:
         self.plate_combo.connect("changed", self._on_plate_changed)
         bar.pack_start(self.plate_combo, False, False, 0)
 
+        self.export_gem_btn = Gtk.Button(label="Export .GEM/.EPS")
+        self.export_gem_btn.get_style_context().add_class("gem-art-btn")
+        self.export_gem_btn.set_tooltip_text("Export authentic 0xFFFF v400 GEM VDI (.GEM), .COO, and .EPS via caustic.gem_formats")
+        self.export_gem_btn.connect("clicked", lambda *_: self._trigger_gem_formats())
+        bar.pack_end(self.export_gem_btn, False, False, 0)
+
         self.export_pdf_btn = Gtk.Button(label="Export PDF")
         self.export_pdf_btn.get_style_context().add_class("gem-art-btn")
         self.export_pdf_btn.connect("clicked", lambda *_: self._trigger_pdf())
@@ -1261,6 +1267,16 @@ class GemArtlineStudioView:
             self._plate = pl
             self._update_readout()
             self.canvas.queue_draw()
+
+    def _trigger_gem_formats(self) -> dict[str, Any]:
+        from .gem_formats import export_artline_gem_formats
+
+        out_dir = Path.home() / ".local" / "share" / "gem-exports" / "artline"
+        res = export_artline_gem_formats(self._scene, out_dir)
+        self.readout_lbl.set_text(
+            f"Exported .GEM/.COO/.EPS -> {res['gem_path']} ({res['record_count']} VDI recs, SHA-384={res['sha384_gem'][:12]})"
+        )
+        return res
 
     def _update_readout(self) -> None:
         wm = self._scene.warps[0].mode if self._scene.warps else "none"

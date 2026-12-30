@@ -1413,6 +1413,12 @@ class GemDrawStudioView:
         redo_btn.connect("clicked", lambda *_: self.redo())
         bar.pack_start(redo_btn, False, False, 0)
 
+        self.import_gem_btn = Gtk.Button(label="Import .GEM")
+        self.import_gem_btn.get_style_context().add_class("gem-draw-btn")
+        self.import_gem_btn.set_tooltip_text("Import authentic .GEM / .PTS VDI records via caustic.gem_formats")
+        self.import_gem_btn.connect("clicked", lambda *_: self.import_gem_file())
+        bar.pack_end(self.import_gem_btn, False, False, 0)
+
         gem_btn = Gtk.Button(label="Export .GEM")
         gem_btn.get_style_context().add_class("gem-draw-btn")
         gem_btn.connect("clicked", lambda *_: self._on_export_gem and self._on_export_gem(self._doc))
@@ -1485,6 +1491,27 @@ class GemDrawStudioView:
         self._backing.invalidate()
         self._update_readout()
         self.canvas.queue_draw()
+
+    def import_gem_file(self, path: Path | None = None) -> dict[str, Any]:
+        from .gem_formats import import_gem_into_draw_shapes
+
+        target = path
+        if target is None:
+            cand = Path.home() / "proprietary" / "nuclide-gem-core47-ai" / "floppy_vault" / "pt2_dos_drive" / "PT" / "CERN" / "CERN_5TK.GEM"
+            if cand.is_file():
+                target = cand
+        if target is None or not Path(target).is_file():
+            return {"ok": False, "error": "no .GEM file provided"}
+        res = import_gem_into_draw_shapes(Path(target))
+        for item in res.get("shapes", [])[:24]:
+            k = item.get("kind")
+            if k == "rect":
+                self._doc.shapes.append(DrawShape(kind="rect", x=float(item["x"]), y=float(item["y"]), width=float(item["w"]), height=float(item["h"]), label="GEM"))
+            elif k == "text":
+                self._doc.shapes.append(DrawShape(kind="text", x=float(item["x"]), y=float(item["y"]), width=160.0, height=24.0, label=str(item.get("text", ""))[:40]))
+        if hasattr(self, "canvas"):
+            self.canvas.queue_draw()
+        return res
 
     def _set_tool(self, kind: str) -> None:
         self._active_tool = kind

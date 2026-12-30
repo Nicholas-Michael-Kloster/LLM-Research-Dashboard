@@ -2605,6 +2605,13 @@ class GemWordchartStudioView:
         self.editor_toggle_btn.connect("toggled", self._on_editor_toggled)
         bar.pack_end(self.editor_toggle_btn, False, False, 0)
 
+        self.export_pts_btn = Gtk.Button(label=".PTS")
+        self.export_pts_btn.set_can_focus(False)
+        self.export_pts_btn.get_style_context().add_class("gem-wc-btn")
+        self.export_pts_btn.set_tooltip_text("Export authentic 1990 Presentation Team 2.0 .PTS VDI v400 slide via caustic.gem_formats")
+        self.export_pts_btn.connect("clicked", lambda *_: self.export_pt2_slide())
+        bar.pack_end(self.export_pts_btn, False, False, 0)
+
         self.export_md_btn = Gtk.Button(label="MD")
         self.export_pdf_btn = Gtk.Button(label="PDF")
         self.export_png_btn = Gtk.Button(label="PNG")
@@ -2971,6 +2978,12 @@ class GemWordchartStudioView:
         if self._suppress or not btn.get_active():
             return
         self._update_opt(view_mode=mode)
+
+    def export_pt2_slide(self, out_dir: Path | None = None) -> dict[str, Any]:
+        from .gem_formats import export_wordchart_pts_and_gem
+
+        dest = out_dir or (Path.home() / ".local" / "share" / "gem-exports" / "wordchart")
+        return export_wordchart_pts_and_gem(self._doc, dest)
 
     def _on_editor_toggled(self, btn: Any) -> None:
         if self._suppress:

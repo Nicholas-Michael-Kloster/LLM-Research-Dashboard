@@ -1353,6 +1353,12 @@ class GemDesktopPublisherView:
         self.next_btn.connect("clicked", lambda *_: self.step_page(1))
         bar.pack_start(self.next_btn, False, False, 0)
 
+        self.export_gem_btn = Gtk.Button(label="Export .GEM/.EPS")
+        self.export_gem_btn.get_style_context().add_class("gem-pub-btn")
+        self.export_gem_btn.set_tooltip_text("Export authentic 0xFFFF v400 GEM VDI (.GEM) and .EPS plate via caustic.gem_formats")
+        self.export_gem_btn.connect("clicked", lambda *_: self.export_gem_plate())
+        bar.pack_end(self.export_gem_btn, False, False, 0)
+
         self.export_pdf_btn = Gtk.Button(label="Export PDF")
         self.export_pdf_btn.get_style_context().add_class("gem-pub-btn")
         self.export_pdf_btn.get_style_context().add_class("gem-pub-btn-active")
@@ -1489,6 +1495,12 @@ class GemDesktopPublisherView:
     def _on_guides_toggled(self, btn: Any) -> None:
         self._show_guides = bool(btn.get_active())
         self.canvas.queue_draw()
+
+    def export_gem_plate(self, out_dir: Path | None = None) -> dict[str, Any]:
+        from .gem_formats import export_publisher_gem_formats
+
+        dest = out_dir or (Path.home() / ".local" / "share" / "gem-exports" / "publisher")
+        return export_publisher_gem_formats(self._doc, dest)
 
     def _on_style_control_changed(self, *_args: Any) -> None:
         if self._syncing:
