@@ -178,7 +178,7 @@ _CATEGORY_RULES: tuple[tuple[str, frozenset[str]], ...] = (
     ),
     (
         "System & Privacy",
-        frozenset({"model_safety", "profiles", "safeconvert", "mullvad_vpn", "transmission", "security_center", "logs", "evals", "intercept", "fuzzer", "attest", "ptq_audit", "storage", "camera", "vlc", "shotwell"}),
+        frozenset({"model_safety", "software_updater", "profiles", "safeconvert", "mullvad_vpn", "transmission", "security_center", "logs", "evals", "intercept", "fuzzer", "attest", "ptq_audit", "storage", "camera", "vlc", "shotwell"}),
     ),
 )
 
@@ -187,6 +187,7 @@ FEATURED_APP_IDS: tuple[str, ...] = (
     "huggingface",
     "github",
     "model_safety",
+    "software_updater",
     "files",
     "excel",
     "everyome",

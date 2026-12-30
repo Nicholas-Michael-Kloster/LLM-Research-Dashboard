@@ -114,7 +114,7 @@ OS_DESKTOP_APPS: tuple[OsDesktopAppSpec, ...] = (
     OsDesktopAppSpec("xdot", "XDot", "Developer", "Interactive Graphviz DOT graph viewer.", (("xdot",),), ()),
     # ---- System & Maintenance ----
     OsDesktopAppSpec("software_center", "Software Center", "System", "Browse, install, and manage Linux desktop packages and snaps.", (("gnome-software",), ("snap-store",)), ("snap-store_snap-store.desktop",)),
-    OsDesktopAppSpec("software_updater", "Software Updater", "System", "Check for and apply OS security and package updates.", (("update-manager",),), ("update-manager.desktop",)),
+    OsDesktopAppSpec("software_updater", "Software Updater", "System", "Ubuntu-style signed Software Updater for GEM Core, App Center bundles, and host OS checks.", (("update-manager",),), ("update-manager.desktop",), native_page="software_updater"),
     OsDesktopAppSpec("startup_disk", "Startup Disk Creator", "System", "Write bootable Linux ISO images to USB flash drives.", (("usb-creator-gtk",),), ("usb-creator-gtk.desktop",)),
     OsDesktopAppSpec("firmware_drivers", "Firmware & Drivers", "System", "Inspect hardware drivers (Additional Drivers) and LVFS firmware status.", (("software-properties-gtk", "--open-tab=4"), ("gnome-firmware",)), ()),
     OsDesktopAppSpec("logs", "System Logs", "System", "Native systemd journalctl inspector with error/warning/kernel filtering.", (("gnome-logs",),), ("org.gnome.Logs.desktop",), native_page="logs"),

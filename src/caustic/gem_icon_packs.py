@@ -2530,6 +2530,32 @@ def _draw_presentation_glyph(
         cr.line_to(p + w * 0.68, p + w * 0.38)
         cr.stroke()
 
+    elif app_id == "software_updater":
+        # Ubuntu-style Software Updater: dual circular sync arcs + upward upgrade chevron
+        cr.set_line_width(max(1.6, s * 0.050))
+        cr.set_line_cap(cairo.LINE_CAP_ROUND)
+        cr.set_source_rgb(*acc)
+        cr.arc(cx, cy, w * 0.36, -math.pi * 0.85, -math.pi * 0.12)
+        cr.stroke()
+        cr.arc(cx, cy, w * 0.36, math.pi * 0.15, math.pi * 0.88)
+        cr.stroke()
+        # Arrowheads on sync ring
+        cr.move_to(cx + w * 0.30, cy - w * 0.22)
+        cr.line_to(cx + w * 0.36, cy - w * 0.09)
+        cr.line_to(cx + w * 0.22, cy - w * 0.11)
+        cr.move_to(cx - w * 0.30, cy + w * 0.22)
+        cr.line_to(cx - w * 0.36, cy + w * 0.09)
+        cr.line_to(cx - w * 0.22, cy + w * 0.11)
+        cr.stroke()
+        # Center upward release arrow
+        cr.set_source_rgb(*ink)
+        cr.move_to(cx, cy + w * 0.18)
+        cr.line_to(cx, cy - w * 0.16)
+        cr.move_to(cx - w * 0.13, cy - w * 0.04)
+        cr.line_to(cx, cy - w * 0.17)
+        cr.line_to(cx + w * 0.13, cy - w * 0.04)
+        cr.stroke()
+
     elif app_id in ("logs", "doc_viewer", "fonts", "characters", "vim", "htop", "resources", "firmware_drivers", "scrcpy", "dosbox_x", "security_center", "camera", "vlc", "shotwell", "brave", "tor_browser", "mullvad_vpn", "transmission"):
         # Distinct minimalist OS instrument glyphs grouped cleanly
         cr.set_line_width(max(1.5, s * 0.046))
@@ -3293,6 +3319,19 @@ def _draw_optical_glyph(
         cr.move_to(p + w * 0.34, cy + w * 0.02)
         cr.line_to(cx - w * 0.02, cy + w * 0.14)
         cr.line_to(p + w * 0.66, cy - w * 0.10)
+        cr.stroke()
+    elif app_id == "software_updater":
+        cr.set_source_rgb(*rim)
+        cr.arc(cx, cy, w * 0.34, -math.pi * 0.82, -math.pi * 0.15)
+        cr.stroke()
+        cr.arc(cx, cy, w * 0.34, math.pi * 0.18, math.pi * 0.85)
+        cr.stroke()
+        cr.set_source_rgb(*fg)
+        cr.move_to(cx, cy + w * 0.16)
+        cr.line_to(cx, cy - w * 0.15)
+        cr.move_to(cx - w * 0.12, cy - w * 0.04)
+        cr.line_to(cx, cy - w * 0.16)
+        cr.line_to(cx + w * 0.12, cy - w * 0.04)
         cr.stroke()
     elif app_id == "oreilly_learn":
         cr.set_line_width(max(1.8, s * 0.075))

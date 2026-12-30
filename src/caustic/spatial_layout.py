@@ -190,6 +190,7 @@ STUDIO_AND_KERNEL_APP_IDS: tuple[str, ...] = (
     "action:gemz_os",
     "comms",
     "tracking",
+    "cac_verifier",
     "evaluate",
     "repeater",
     "publisher",
@@ -237,6 +238,7 @@ AI_AND_WEB_APP_IDS: tuple[str, ...] = (
 # Full Desktop OS & Office Suite (Page 3 of Show Apps; all 40 OS apps reachable in OS Apps hub)
 OS_AND_OFFICE_APP_IDS: tuple[str, ...] = (
     "app_store",
+    "software_updater",
     "profiles",
     "files",
     "clock",
@@ -258,6 +260,7 @@ OS_AND_OFFICE_APP_IDS: tuple[str, ...] = (
     "vim",
     "htop",
     "security_center",
+    "software_updater",
 )
 
 # Settings sub-categories (kept inside Settings / Settings tab instead of duplicating top-level apps)
@@ -322,6 +325,8 @@ APP_ROLE_CUES: dict[str, str] = {
     "huggingface": "Hub & Profile",
     "github": "Repos & Profile",
     "model_safety": "Weight Security",
+    "software_updater": "Updates & Rollback",
+    "cac_verifier": "CAC & PDF Verify",
     "settings": "System & Shell",
     "evals": "Benchmarks",
     "intercept": "Proxy :8790",
@@ -1155,7 +1160,9 @@ ALL_GEM_PAGE_IDS: tuple[str, ...] = (
     "github",
     "model_safety",
     "app_store",
+    "software_updater",
     "profiles",
+    "cac_verifier",
     "files",
     "clock",
     "calendar",

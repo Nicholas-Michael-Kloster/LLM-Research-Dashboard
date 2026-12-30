@@ -66,7 +66,7 @@ DEFAULT_REMOTE_CATALOG_URL: str = (
 )
 
 # Protected system essentials that can never be offloaded so users cannot lock themselves out.
-CORE_PROTECTED_APP_IDS: frozenset[str] = frozenset({"app_store", "profiles", "settings", "canvas", "help"})
+CORE_PROTECTED_APP_IDS: frozenset[str] = frozenset({"app_store", "software_updater", "profiles", "settings", "canvas", "help"})
 
 STORE_CATEGORIES: tuple[str, ...] = (
     "Productivity",

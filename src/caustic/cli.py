@@ -1241,6 +1241,139 @@ def cmd_model_safety(args: argparse.Namespace) -> int:
     return _emit({"ok": False, "error": f"Unsupported model-safety action: {act!r}"})
 
 
+def cmd_update(args: argparse.Namespace) -> int:
+    """Ubuntu-style signed GEM Software Updater & 1-command release publisher CLI."""
+    from pathlib import Path
+
+    from .gem_software_updater import GemSoftwareUpdater, publish_gem_update
+
+    act = str(getattr(args, "update_action", "status") or "status").strip().lower()
+    as_json = bool(getattr(args, "json", False))
+    upd_root = Path(args.updater_root).expanduser() if getattr(args, "updater_root", "") else None
+    repo_root = Path(args.repo_root).expanduser() if getattr(args, "repo_root", "") else None
+    upd = GemSoftwareUpdater(updater_root=upd_root, repo_root=repo_root)
+
+    def _emit(payload: dict[str, Any], lines: list[str] | None = None) -> int:
+        if as_json:
+            print(json.dumps(payload, indent=2, default=str))
+        else:
+            for ln in (lines or [json.dumps(payload, indent=2, default=str)]):
+                print(ln)
+        return 0 if payload.get("ok", True) else 1
+
+    if act == "status":
+        st = upd.status(include_host_os=bool(getattr(args, "host_os", False)))
+        inst = st["installed"]
+        cfg = st["settings"]
+        return _emit(st, [
+            f"GEM Software Updater: v{inst['version']} ({inst['install_mode']})",
+            f"  Channel: {cfg['channel']} | Cadence: {cfg['cadence']} | Last Verified Epoch: {cfg['last_verified_epoch']}",
+            f"  Remote:  {cfg['remote_url']}",
+            f"  Rollbacks saved: {len(st['rollback_points'])} | Receipts: {st['history_count']}",
+        ])
+
+    if act == "check":
+        src = getattr(args, "manifest", "") or None
+        res = upd.check_for_updates(
+            manifest_source=src,
+            offline_fallback=not bool(getattr(args, "no_offline_fallback", False)),
+            include_host_os=bool(getattr(args, "host_os", False)),
+        )
+        if not res.get("ok"):
+            return _emit(res, [f"Update check failed: {res.get('error', '')}"])
+        inst = res["installed"]
+        m = res["manifest"]
+        status_str = (
+            f"UPDATE AVAILABLE: v{inst['version']} -> v{m['version']} (epoch {m['epoch']})"
+            if res.get("update_available")
+            else f"UP TO DATE: GEM v{inst['version']} (channel '{m['channel']}', epoch {m['epoch']})"
+        )
+        lines = [
+            status_str,
+            f"  SHA-384: {res['manifest_summary']['manifest_sha384']}",
+            f"  App Center pending updates: {res['store_updates'].get('count', 0)}",
+        ]
+        if res.get("host_os", {}).get("supported"):
+            lines.append(
+                f"  Host OS (apt): {res['host_os'].get('upgradable_count', 0)} upgradable "
+                f"({res['host_os'].get('security_count', 0)} security)"
+            )
+        return _emit(res, lines)
+
+    if act == "apply":
+        src = getattr(args, "manifest", "") or None
+        res = upd.apply_update(
+            manifest_source=src,
+            dry_run=bool(getattr(args, "dry_run", False)),
+            allow_dirty_git=bool(getattr(args, "allow_dirty", False)),
+            force=bool(getattr(args, "force", False)),
+        )
+        return _emit(res, [res.get("message") or res.get("error") or f"Updated GEM to v{res.get('to_version', '')}"])
+
+    if act == "rollback":
+        res = upd.rollback_last_update(allow_dirty_git=bool(getattr(args, "allow_dirty", False)))
+        return _emit(res, [
+            f"Rolled back to v{res.get('restored_version')} ({str(res.get('restored_git_sha') or '')[:10]})"
+            if res.get("ok")
+            else f"Rollback failed: {res.get('error', '')}"
+        ])
+
+    if act == "history":
+        hist = upd.get_history(limit=int(getattr(args, "limit", 20)))
+        lines = [
+            f"[{h.get('kind', '')}] {h.get('timestamp', '')} {h.get('from_version', '')} -> {h.get('to_version', '')} (SHA-384 {str(h.get('receipt_sha384', ''))[:16]}...)"
+            for h in hist
+        ] or ["No update history receipts recorded yet."]
+        return _emit({"ok": True, "count": len(hist), "history": hist}, lines)
+
+    if act == "channel":
+        kw: dict[str, Any] = {}
+        if getattr(args, "channel", ""):
+            kw["channel"] = args.channel
+        if getattr(args, "cadence", ""):
+            kw["cadence"] = args.cadence
+        if getattr(args, "remote_url", ""):
+            kw["remote_url"] = args.remote_url
+        if getattr(args, "pubkey", ""):
+            kw["trusted_pubkey_b64"] = args.pubkey
+        if getattr(args, "require_signature", False):
+            kw["require_signature"] = True
+        cfg = upd.update_settings(**kw) if kw else upd.get_settings()
+        return _emit({"ok": True, "settings": cfg}, [f"Channel: {cfg['channel']} | Cadence: {cfg['cadence']} | URL: {cfg['remote_url']}"])
+
+    if act == "publish":
+        notes = list(getattr(args, "note", None) or [])
+        arts: dict[str, str] = {}
+        for spec_s in (getattr(args, "artifact", None) or []):
+            if "=" in spec_s:
+                k, v = spec_s.split("=", 1)
+                arts[k.strip()] = v.strip()
+        try:
+            res = publish_gem_update(
+                version=getattr(args, "version", "") or "",
+                channel=getattr(args, "channel", "") or "stable",
+                release_notes=notes,
+                security_advisory=bool(getattr(args, "security", False)),
+                artifacts=arts or None,
+                artifact_base_url=getattr(args, "artifact_base_url", "") or "",
+                sign_key_path=getattr(args, "sign_key", "") or None,
+                key_id=getattr(args, "key_id", "") or "nuclide-release-v1",
+                repo_root=repo_root,
+                manifest_out=Path(args.manifest_out).expanduser() if getattr(args, "manifest_out", "") else None,
+                push_git=bool(getattr(args, "push", False)),
+            )
+            return _emit(res, [
+                f"Published GEM v{res['version']} (channel={res['channel']}, epoch={res['epoch']})",
+                f"  Manifest: {res['manifest_path']}",
+                f"  SHA-384:  {res['manifest_sha384']}",
+                f"  Signed:   {res['signed']} | Pushed: {res['pushed']}",
+            ])
+        except Exception as exc:
+            return _emit({"ok": False, "error": str(exc)}, [f"Publish failed: {exc}"])
+
+    return _emit({"ok": False, "error": f"Unsupported update action: {act!r}"})
+
+
 def cmd_web(args: argparse.Namespace) -> int:
     """Headless Machine-Native Web Compiler (0-cookie Read Plane, Merkle Diff, Parallel Wavefront)."""
     from pathlib import Path
@@ -3276,6 +3409,33 @@ def build_parser() -> argparse.ArgumentParser:
     msp.add_argument("--limit", type=int, default=30, help="Maximum receipts to list (default: 30).")
     msp.add_argument("--store", default="", help="Optional custom 0600 model_safety_receipts.json ledger path.")
     msp.add_argument("--json", action="store_true")
+
+    updp = sub.add_parser("update", help="Ubuntu-style signed GEM Software Updater (status, check, apply, rollback, history, channel, publish).")
+    updp.add_argument("update_action", choices=["status", "check", "apply", "rollback", "history", "channel", "publish"], help="Software Updater action.")
+    updp.add_argument("--manifest", default="", help="Custom channel manifest URL or local JSON path.")
+    updp.add_argument("--channel", default="", help="Release channel (stable, beta, nightly, local).")
+    updp.add_argument("--cadence", default="", help="Check cadence (daily, weekly, manual).")
+    updp.add_argument("--remote-url", default="", help="Custom remote channel manifest URL.")
+    updp.add_argument("--pubkey", default="", help="Base64 Ed25519 trusted publisher public key.")
+    updp.add_argument("--require-signature", action="store_true", help="Require valid Ed25519 signature.")
+    updp.add_argument("--host-os", action="store_true", help="Include read-only Ubuntu/Debian apt upgradable summary.")
+    updp.add_argument("--no-offline-fallback", action="store_true", help="Fail instead of falling back to bundled manifest if offline.")
+    updp.add_argument("--dry-run", action="store_true", help="Verify manifest and install plan without applying changes.")
+    updp.add_argument("--allow-dirty", action="store_true", help="Allow git apply/rollback on a dirty working tree.")
+    updp.add_argument("--force", action="store_true", help="Force apply even if installed version matches manifest.")
+    updp.add_argument("--version", default="", help="Release semver version for `publish`.")
+    updp.add_argument("--note", action="append", default=[], help="Release note bullet (repeatable) for `publish`.")
+    updp.add_argument("--security", action="store_true", help="Mark published release as a security advisory.")
+    updp.add_argument("--artifact", action="append", default=[], help="Artifact mapping kind=/path/to/file (e.g. wheel=dist/foo.whl) for `publish`.")
+    updp.add_argument("--artifact-base-url", default="", help="HTTPS base URL where release artifacts will be hosted.")
+    updp.add_argument("--sign-key", default="", help="Optional Ed25519 private key file (PEM or base64) for `publish`.")
+    updp.add_argument("--key-id", default="nuclide-release-v1", help="Ed25519 publisher key ID for `publish`.")
+    updp.add_argument("--manifest-out", default="", help="Output path for published update_channel.json.")
+    updp.add_argument("--push", action="store_true", help="Commit and push published update_channel.json to origin/main.")
+    updp.add_argument("--limit", type=int, default=20, help="Maximum history entries to display.")
+    updp.add_argument("--updater-root", default="", help="Optional custom updater state directory.")
+    updp.add_argument("--repo-root", default="", help="Optional custom git repository root.")
+    updp.add_argument("--json", action="store_true")
 
     wb = sub.add_parser("web", help="Machine-Native Web Engine (compile, wavefront, diff, merkle, petals, roundtable, macro).")
     wb.add_argument("web_action", choices=["compile", "wavefront", "diff", "merkle", "petals", "roundtable", "macro"], help="Headless web engine action.")
@@ -7774,6 +7934,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "hf": cmd_hf,
         "github": cmd_github,
         "model-safety": cmd_model_safety,
+        "update": cmd_update,
         "capture-window": cmd_capture_window,
         "capture": cmd_capture,
         "help-window": cmd_help_window,

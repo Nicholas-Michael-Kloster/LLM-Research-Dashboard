@@ -139,6 +139,7 @@ PANEL_PT_SPECS: tuple[PanelPtSpec, ...] = (
     PanelPtSpec("model_safety", "Model Safety", "secure", "MDLSFTPT", "pink", "agent_deck", "5-layer downloaded model supply-chain security scanner (GGUF/pickle/safetensors/sleeper VPIN)."),
     PanelPtSpec("app_store", "App Center", "operate", "APPCTRPT", "pink", "agent_deck", "Ubuntu-style native App Center with 1-click App Offloading, Restore & storefronts."),
     PanelPtSpec("profiles", "Profiles", "secure", "PROFLSPT", "blue", "agent_deck", "Multi-user team profile switcher with salted scrypt password locks & Admin RBAC."),
+    PanelPtSpec("cac_verifier", "CAC Verifier", "secure", "CACVERPT", "pink", "agent_deck", "Hardware CAC/PIV smartcard verifier, GEM profile lockdown shield, card-removal auto-lock & offline PDF signature auditing."),
     PanelPtSpec("files", "Files", "operate", "FILESPT", "pink", "agent_deck", "Native GEM Files manager for Home, Starred, Network, Trash & mounted drives."),
     PanelPtSpec("clock", "Clock", "operate", "CLOCKPT", "blue", "agent_deck", "Native World Clocks, analog dial, local alarms, stopwatch & countdown timer."),
     PanelPtSpec("calendar", "Calendar", "operate", "CALENDPT", "blue", "agent_deck", "Interactive monthly calendar with marked event days & persistent local agenda."),
@@ -159,6 +160,7 @@ PANEL_PT_SPECS: tuple[PanelPtSpec, ...] = (
     PanelPtSpec("vim", "Vim", "operate", "VIMPT", "blue", "agent_deck", "Vim modal text editor inside a native GEM VTE terminal tab."),
     PanelPtSpec("htop", "Htop", "inspect", "HTOPPT", "blue", "agent_deck", "Interactive htop CPU and process viewer inside a native GEM VTE tab."),
     PanelPtSpec("security_center", "Security Center", "secure", "SECCTRPT", "pink", "agent_deck", "Desktop Security Center for app permissions, encryption & host protection."),
+    PanelPtSpec("software_updater", "Software Updater", "secure", "SOFTUPPT", "blue", "agent_deck", "Ubuntu-style signed Software Updater for GEM Core, App Center bundles, publisher push & automatic rollback."),
 )
 
 PANEL_PT_BY_ID: dict[str, PanelPtSpec] = {sp.panel_id: sp for sp in PANEL_PT_SPECS}

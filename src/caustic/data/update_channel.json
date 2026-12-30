@@ -1,0 +1,31 @@
+{
+  "contract": "gem-software-updater/v1.0",
+  "publisher": "Nuclide Research",
+  "repository": "Nicholas-Michael-Kloster/LLM-Research-Dashboard",
+  "channel": "stable",
+  "epoch": 1,
+  "version": "2.9.2",
+  "git_sha": "3a628b7064e11bef84f26ce9328efbc624946f8e",
+  "released_at": "2026-12-30T23:30:15Z",
+  "min_python": "3.10",
+  "security_advisory": false,
+  "release_notes": [
+    "Ubuntu-style signed GEM Software Updater with SHA-384 + optional Ed25519 verification, staged apply, and automatic rollback",
+    "36 official company brand logos (Amazon, Grok, Claude, OpenAI Codex, Gemini, GitHub, Hugging Face, etc.)",
+    "Native Hugging Face, GitHub, and 5-layer Model Safety apps with 0600 per-profile vaults and automatic post-download vetting"
+  ],
+  "store_catalog_epoch": 1,
+  "store_catalog_sha384": "a19c418b74dfebac4e216e1c66828f998841ca1837faed2bc9df5604987de837f2aea278bc094f33bb1d268c00fb84fb",
+  "artifacts": {},
+  "constitutional": {
+    "advisory_only": true,
+    "clinical_action_authorized": false,
+    "cure_claim": false,
+    "wet_lab_validation_required": true,
+    "sentience_claimed": false,
+    "zoe_clone_claimed": false,
+    "l5_agi_qualified": false,
+    "tokens_used": 0
+  },
+  "manifest_sha384": "946212f0655f5a5d7d05670e5c12f1b4b14e284150377998c9640303b39e3b32e4e4bcf746894e9cf55bf41f823dd433"
+}

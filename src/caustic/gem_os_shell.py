@@ -1693,6 +1693,17 @@ GEM_APP_CATALOG: tuple[GemAppSpec, ...] = (
         description="Desktop Security Center for app permissions, disk encryption, and host protection.",
         supports_popout=False,
     ),
+    GemAppSpec(
+        id="software_updater",
+        label="Software Updater",
+        page=4,
+        accent="blue",
+        category="app",
+        keywords=("software updater", "update", "upgrade", "patch", "release", "channel", "rollback", "apt", "ubuntu", "sha384"),
+        cli_hint="gem-dashboard update check | apply | publish",
+        description="Ubuntu-style signed Software Updater for GEM Core, App Center bundles, and host OS checks with SHA-384 receipts, 1-command publisher push, and automatic rollback.",
+        supports_popout=True,
+    ),
 )
 
 GEM_APP_BY_ID: dict[str, GemAppSpec] = {spec.id: spec for spec in GEM_APP_CATALOG}

@@ -755,11 +755,17 @@ def build_os_settings_panel(
         ), lambda: probe_fn(False)
 
     if category == "privacy_security":
+        cac_btn = Gtk.Button(label="Open CAC Verifier & Profile Lockdown")
+        cac_btn.set_can_focus(False)
+        cac_btn.get_style_context().add_class("gem-os-seg-btn")
+        if on_open_app is not None:
+            cac_btn.connect("clicked", lambda *_: on_open_app("cac_verifier"))
         return wrap_page(
             "Privacy & Security",
-            "Local-first execution, offline SafeConvert compartment, SHA-384 tamper-evident session logs, and OS screen lock.",
+            "Local-first execution, hardware CAC/PIV profile lockdown, offline SafeConvert compartment, SHA-384 tamper-evident session logs, and OS screen lock.",
             "settings:safety",
             (
+                pref_card("Hardware CAC / PIV Profile Lock & PDF Verifier", "Bind your DoD CAC or PIV smartcard to lock GEM (Ctrl+Alt+L or card-removal auto-lock) and verify signed PDFs offline.", cac_btn, stacked=True),
                 pref_card("GEM Local-First Guarantee", "All inference diagnostics, files, calendar, and spreadsheets stay local on disk unless you explicitly open a web app.", _info_lbl("Loopback-only proxy (127.0.0.1:8790) · Offline SafeConvert · SHA-384 WAL chain")),
                 pref_card("OS Privacy, Screen Lock & Diagnostics", "Configure screen lock, camera/mic permissions, and location.", _gcc_btn("Open System Privacy...", "privacy")),
             ),
@@ -776,6 +782,18 @@ def build_os_settings_panel(
         f"Session: {hw['desktop']} ({hw['session_type']})\n"
         f"Local Date & Time: {hw['local_time']}"
     )
+    upd_btn = Gtk.Button(label="Open Software Updater")
+    upd_btn.set_can_focus(False)
+    upd_btn.get_style_context().add_class("gem-os-seg-btn")
+    if on_open_app is not None:
+        upd_btn.connect("clicked", lambda *_: on_open_app("software_updater"))
+    upd_desc = "Ubuntu-style signed Software Updater for GEM Core, App Center bundles, publisher push, and rollback."
+    try:
+        from .gem_software_updater import detect_gem_install_info
+        _uinfo = detect_gem_install_info()
+        upd_desc = f"Installed GEM v{_uinfo['version']} ({_uinfo['install_mode']}). Check signed SHA-384 channel updates, rollback, or publish releases."
+    except Exception:
+        pass
     act_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
     prof_btn = Gtk.Button(label="Team Profiles & Passwords")
     prof_btn.set_can_focus(False)
@@ -795,6 +813,7 @@ def build_os_settings_panel(
         "Hardware details, Date & Time, Region & Language, Users, and Software Updates.",
         "settings",
         (
+            pref_card("GEM Software Updater", upd_desc, upd_btn),
             pref_card("Hardware & OS Specification", "Live read-only host summary.", _info_lbl(sys_txt), stacked=True),
             pref_card("System Administration Panels", "Open standard OS panels for Date & Time, Locale, and Users.", act_row, stacked=True),
         ),

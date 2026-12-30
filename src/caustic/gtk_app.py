@@ -1111,12 +1111,20 @@ class CausticWindow(Gtk.ApplicationWindow):
         return self._ensure_bp_panel("model_safety")
 
     @property
+    def gem_software_updater_view(self) -> Any:
+        return self._ensure_bp_panel("software_updater")
+
+    @property
     def gem_app_store_view(self) -> Any:
         return self._ensure_bp_panel("app_store")
 
     @property
     def gem_profiles_view(self) -> Any:
         return self._ensure_bp_panel("profiles")
+
+    @property
+    def gem_cac_verifier_view(self) -> Any:
+        return self._ensure_bp_panel("cac_verifier")
 
     @property
     def gem_files_view(self) -> Any:
@@ -1546,6 +1554,10 @@ class CausticWindow(Gtk.ApplicationWindow):
         b_prof.set_can_focus(False)
         b_prof.get_style_context().add_class("gem-os-seg-btn")
         b_prof.connect("clicked", lambda *_: (pop.popdown(), self.activate_shell_app("profiles")))
+        b_lock = Gtk.Button(label="Lock GEM")
+        b_lock.set_can_focus(False)
+        b_lock.get_style_context().add_class("gem-os-seg-btn")
+        b_lock.connect("clicked", lambda *_: (pop.popdown(), self.lock_gem_workspace("Locked from Top Bar")))
         b_hide = Gtk.Button(label="Hide from Top Bar")
         b_hide.set_can_focus(False)
         b_hide.get_style_context().add_class("gem-os-seg-btn")
@@ -1553,6 +1565,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         brow.pack_start(b_clk, False, False, 0)
         brow.pack_start(b_cal, False, False, 0)
         brow.pack_start(b_prof, False, False, 0)
+        brow.pack_start(b_lock, False, False, 0)
         brow.pack_start(b_hide, False, False, 0)
         box.pack_start(brow, False, False, 0)
         box.show_all()
@@ -1840,10 +1853,81 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.show_apps_overlay.set_show_workspace_strip(bool(cfg["shell_show_workspace_strip"]))
         self.shell_overlay.add_overlay(self.show_apps_overlay.root)
 
+        # Full-window Hardware CAC & Profile Lock Shield (always above Show Apps & workspace)
+        from .gem_cac_view import CAC_VIEW_CSS, GemCacLockOverlay
+        cac_css_prov = Gtk.CssProvider()
+        cac_css_prov.load_from_data(CAC_VIEW_CSS.encode("utf-8"))
+        Gtk.StyleContext.add_provider_for_screen(
+            Gdk.Screen.get_default(),
+            cac_css_prov,
+            Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 2,
+        )
+        self.cac_lock_overlay = GemCacLockOverlay(
+            profile_manager=self._get_profile_manager(),
+            on_unlocked=self._on_gem_workspace_unlocked,
+        )
+        self.shell_overlay.add_overlay(self.cac_lock_overlay.root)
+        self._cac_was_present = False
+        self._cac_auto_lock_timer_id = GLib.timeout_add_seconds(3, self._poll_cac_auto_lock)
+        if self._get_profile_manager().should_lock_on_startup():
+            self.lock_gem_workspace("GEM Hardware Lock active on startup.")
+
         self._apply_topbar_clock_visibility()
         self.rebuild_header_dock()
         if not getattr(self, "_initializing", False) and hasattr(self, "gem_canvas_view"):
             self.gem_canvas_view.refresh()
+
+    def is_workspace_locked(self) -> bool:
+        return bool(getattr(self, "cac_lock_overlay", None) is not None and self.cac_lock_overlay.is_locked())
+
+    def lock_gem_workspace(self, reason: str = "") -> None:
+        if self.is_show_apps_open():
+            self.toggle_show_apps(False)
+        if hasattr(self, "workspace_outer") and self.workspace_outer is not None:
+            self.workspace_outer.set_sensitive(False)
+        if getattr(self, "cac_lock_overlay", None) is not None:
+            self.cac_lock_overlay.show_lock(reason=reason)
+        self._set_research_status(reason or "GEM workspace locked.")
+
+    def _on_gem_workspace_unlocked(self, profile: dict[str, Any]) -> None:
+        if hasattr(self, "workspace_outer") and self.workspace_outer is not None:
+            self.workspace_outer.set_sensitive(True)
+        self._cac_was_present = False
+        self._apply_activated_profile(profile)
+        if self._is_panel_loaded("profiles"):
+            self.gem_profiles_view.refresh()
+        if self._is_panel_loaded("cac_verifier"):
+            self.gem_cac_verifier_view.refresh()
+
+    def _on_cac_security_changed(self) -> None:
+        self._cac_was_present = False
+        if self._is_panel_loaded("profiles"):
+            self.gem_profiles_view.refresh()
+        if self._is_panel_loaded("cac_verifier"):
+            self.gem_cac_verifier_view.refresh()
+
+    def _poll_cac_auto_lock(self) -> bool:
+        """Lightweight read-only card-removal watcher (~10ms zero-PIN); auto-locks GEM when enrolled CAC is pulled."""
+        if getattr(self, "_closing_main", False):
+            return False
+        if self.is_workspace_locked():
+            return True
+        try:
+            mgr = self._get_profile_manager()
+            cac = mgr.get_cac_security()
+            if not (cac.get("enrolled") and cac.get("auto_lock_on_remove")):
+                self._cac_was_present = False
+                return True
+            from .gem_cac_verifier import is_any_smartcard_inserted
+            present = is_any_smartcard_inserted()
+            if present:
+                self._cac_was_present = True
+            elif self._cac_was_present:
+                self._cac_was_present = False
+                self.lock_gem_workspace("CAC smartcard removed from reader. GEM locked automatically.")
+        except Exception:
+            pass
+        return True
 
     def _get_or_make_toolbar_btn(self, app_id: str) -> Gtk.Button | None:
         if app_id in self._canonical_toolbar_btns:
@@ -2830,7 +2914,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             return ("canvas", "overview", "dock")
         if aid in getattr(self, "_dynamic_plugin_views", {}):
             return (aid, "overview", "dock")
-        if aid in ("live", "dashboard", "graphs", "wordchart", "decks", "systat", "publisher", "artline", "draw", "vdi", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "help", "live_monitor", "presentation_team", "cern_hci", "storage", "terminal", "zoe", "lume", "dr_suite", "antigravity", "claude", "codex", "safeconvert", "ablation", "everyome", "oreilly_learn", "huggingface", "github", "model_safety", "app_store", "profiles", "files", "clock", "calendar", "excel", "os_apps", "logs", "characters", "fonts", "optics", "automaton", "sunburst", "discordance", "evaluate", "intercept", "repeater", "comms", "tracking"):
+        if aid in ("live", "dashboard", "graphs", "wordchart", "decks", "systat", "publisher", "artline", "draw", "vdi", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "help", "live_monitor", "presentation_team", "cern_hci", "storage", "terminal", "zoe", "lume", "dr_suite", "antigravity", "claude", "codex", "safeconvert", "ablation", "everyome", "oreilly_learn", "huggingface", "github", "model_safety", "app_store", "software_updater", "profiles", "cac_verifier", "files", "clock", "calendar", "excel", "os_apps", "logs", "characters", "fonts", "optics", "automaton", "sunburst", "discordance", "evaluate", "intercept", "repeater", "comms", "tracking"):
             return (aid, "overview", "dock")
         if aid in ("action:gemz_os", "rome_os"):
             return ("rome_os", "overview", "dock")
@@ -3240,7 +3324,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             aid in getattr(self, "_dynamic_plugin_views", {})
             or aid in (
                 "canvas", "live", "dashboard", "graphs", "wordchart", "decks", "systat",
-                "publisher", "artline", "draw", "vdi", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "help", "live_monitor", "presentation_team", "cern_hci", "storage", "terminal", "zoe", "lume", "dr_suite", "antigravity", "claude", "codex", "safeconvert", "ablation", "everyome", "oreilly_learn", "huggingface", "github", "model_safety", "app_store", "profiles", "files", "clock", "calendar", "excel", "os_apps", "logs", "characters", "fonts",
+                "publisher", "artline", "draw", "vdi", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "help", "live_monitor", "presentation_team", "cern_hci", "storage", "terminal", "zoe", "lume", "dr_suite", "antigravity", "claude", "codex", "safeconvert", "ablation", "everyome", "oreilly_learn", "huggingface", "github", "model_safety", "app_store", "software_updater", "profiles", "cac_verifier", "files", "clock", "calendar", "excel", "os_apps", "logs", "characters", "fonts",
                 "optics", "automaton", "sunburst", "rome_os", "action:gemz_os", "comms", "tracking",
                 "discordance", "evaluate", "intercept",
                 "evals", "models", "repeater", "fuzzer", "attest", "ptq_audit", "settings",
@@ -3267,7 +3351,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         elif aid in getattr(self, "_dynamic_plugin_views", {}):
             self.bp_tabs.set_active(aid)
             self._dynamic_plugin_views[aid].refresh()
-        elif aid in ("live", "dashboard", "optics", "automaton", "sunburst", "discordance", "repeater", "publisher", "artline", "draw", "vdi", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "help", "live_monitor", "presentation_team", "cern_hci", "storage", "terminal", "zoe", "lume", "dr_suite", "antigravity", "claude", "codex", "safeconvert", "ablation", "everyome", "oreilly_learn", "huggingface", "github", "model_safety", "app_store", "profiles", "files", "clock", "calendar", "excel", "os_apps", "logs", "characters", "fonts", "tracking"):
+        elif aid in ("live", "dashboard", "optics", "automaton", "sunburst", "discordance", "repeater", "publisher", "artline", "draw", "vdi", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "help", "live_monitor", "presentation_team", "cern_hci", "storage", "terminal", "zoe", "lume", "dr_suite", "antigravity", "claude", "codex", "safeconvert", "ablation", "everyome", "oreilly_learn", "huggingface", "github", "model_safety", "app_store", "software_updater", "profiles", "cac_verifier", "files", "clock", "calendar", "excel", "os_apps", "logs", "characters", "fonts", "tracking"):
             self.bp_tabs.set_active(aid)
             if aid == "tracking" and hasattr(self, "gem_tracking_view"):
                 self.gem_tracking_view.refresh()
@@ -3315,8 +3399,12 @@ class CausticWindow(Gtk.ApplicationWindow):
                 self.gem_model_safety_view.refresh()
             elif aid == "app_store" and hasattr(self, "gem_app_store_view"):
                 self.gem_app_store_view.refresh()
+            elif aid == "software_updater" and hasattr(self, "gem_software_updater_view"):
+                self.gem_software_updater_view.refresh()
             elif aid == "profiles" and hasattr(self, "gem_profiles_view"):
                 self.gem_profiles_view.refresh()
+            elif aid == "cac_verifier" and hasattr(self, "gem_cac_verifier_view"):
+                self.gem_cac_verifier_view.refresh()
             elif aid == "files" and hasattr(self, "gem_files_view"):
                 self.gem_files_view.refresh()
             elif aid == "clock" and hasattr(self, "gem_clock_view"):
@@ -3550,8 +3638,26 @@ class CausticWindow(Gtk.ApplicationWindow):
                 on_hf_link_changed=self._on_hf_profile_changed,
                 on_open_github=lambda: self.activate_shell_app("github"),
                 on_github_link_changed=self._on_hf_profile_changed,
+                on_lock_requested=lambda: self.lock_gem_workspace("Locked from Team Profiles"),
+                on_open_cac_verifier=lambda: self.activate_shell_app("cac_verifier"),
+                on_cac_changed=self._on_cac_security_changed,
             )
             win.add(pv.widget)
+            win.show_all()
+            win.present()
+        elif aid == "cac_verifier":
+            from .gem_cac_view import GemCacVerifierView
+            win = Gtk.Window(title="GEM CAC Smartcard Verifier & Profile Lockdown")
+            win.set_default_size(980, 680)
+            cv = GemCacVerifierView(
+                profile_manager=self._get_profile_manager(),
+                on_lock_workspace=lambda: self.lock_gem_workspace("Locked from CAC Verifier"),
+                on_cac_changed=self._on_cac_security_changed,
+                on_open_profiles=lambda: self.activate_shell_app("profiles"),
+                on_status=self._set_research_status,
+                auto_probe=True,
+            )
+            win.add(cv.widget)
             win.show_all()
             win.present()
         elif aid == "huggingface":
@@ -3596,6 +3702,18 @@ class CausticWindow(Gtk.ApplicationWindow):
                 on_status=self._set_research_status,
             )
             win.add(msv.widget)
+            win.show_all()
+            win.present()
+        elif aid == "software_updater":
+            from .gem_software_updater import GemSoftwareUpdaterView
+            win = Gtk.Window(title="GEM Software Updater")
+            win.set_default_size(940, 680)
+            suv = GemSoftwareUpdaterView(
+                on_open_app=self.activate_shell_app,
+                on_status=self._set_research_status,
+                auto_check=False,
+            )
+            win.add(suv.widget)
             win.show_all()
             win.present()
         elif aid == "files":
@@ -3725,7 +3843,9 @@ class CausticWindow(Gtk.ApplicationWindow):
             "github": ("GitHub", "blue"),
             "model_safety": ("Model Safety", "pink"),
             "app_store": ("App Center", "pink"),
+            "software_updater": ("Software Updater", "blue"),
             "profiles": ("Team Profiles", "blue"),
+            "cac_verifier": ("CAC Verifier", "pink"),
             "files": ("Files", "pink"),
             "clock": ("Clock", "blue"),
             "calendar": ("Calendar", "blue"),
@@ -3787,7 +3907,9 @@ class CausticWindow(Gtk.ApplicationWindow):
             "github": "github",
             "model_safety": "model_safety",
             "app_store": "app_store",
+            "software_updater": "software_updater",
             "profiles": "profiles",
+            "cac_verifier": "cac_verifier",
             "files": "files",
             "clock": "clock",
             "calendar": "calendar",
@@ -4976,6 +5098,15 @@ class CausticWindow(Gtk.ApplicationWindow):
             )
             return v, v.widget, MODEL_SAFETY_CSS
 
+        def _build_software_updater_panel() -> tuple[Any, Gtk.Widget, str]:
+            from .gem_software_updater import SOFTWARE_UPDATER_CSS, GemSoftwareUpdaterView
+            v = GemSoftwareUpdaterView(
+                on_open_app=self.activate_shell_app,
+                on_status=self._set_research_status,
+                auto_check=False,
+            )
+            return v, v.widget, SOFTWARE_UPDATER_CSS
+
         def _build_app_store_panel() -> tuple[Any, Gtk.Widget, str]:
             from .gem_app_store_view import APP_STORE_CSS, GemAppStoreView
             v = GemAppStoreView(
@@ -5004,8 +5135,23 @@ class CausticWindow(Gtk.ApplicationWindow):
                 on_hf_link_changed=self._on_hf_profile_changed,
                 on_open_github=lambda: self.activate_shell_app("github"),
                 on_github_link_changed=self._on_hf_profile_changed,
+                on_lock_requested=lambda: self.lock_gem_workspace("Locked from Team Profiles"),
+                on_open_cac_verifier=lambda: self.activate_shell_app("cac_verifier"),
+                on_cac_changed=self._on_cac_security_changed,
             )
             return v, v.widget, PROFILES_CSS
+
+        def _build_cac_verifier_panel() -> tuple[Any, Gtk.Widget, str]:
+            from .gem_cac_view import CAC_VIEW_CSS, GemCacVerifierView
+            v = GemCacVerifierView(
+                profile_manager=self._get_profile_manager(),
+                on_lock_workspace=lambda: self.lock_gem_workspace("Locked from CAC Verifier"),
+                on_cac_changed=self._on_cac_security_changed,
+                on_open_profiles=lambda: self.activate_shell_app("profiles"),
+                on_status=self._set_research_status,
+                auto_probe=False,
+            )
+            return v, v.widget, CAC_VIEW_CSS
 
         def _build_files_panel() -> tuple[Any, Gtk.Widget, str]:
             from .gem_files_app import FILES_APP_CSS, GemFilesAppView
@@ -5078,7 +5224,9 @@ class CausticWindow(Gtk.ApplicationWindow):
         self._page_bp_github = _make_lazy_host("github", _build_github_panel)
         self._page_bp_model_safety = _make_lazy_host("model_safety", _build_model_safety_panel)
         self._page_bp_app_store = _make_lazy_host("app_store", _build_app_store_panel)
+        self._page_bp_software_updater = _make_lazy_host("software_updater", _build_software_updater_panel)
         self._page_bp_profiles = _make_lazy_host("profiles", _build_profiles_panel)
+        self._page_bp_cac_verifier = _make_lazy_host("cac_verifier", _build_cac_verifier_panel)
         self._page_bp_files = _make_lazy_host("files", _build_files_panel)
         self._page_bp_clock = _make_lazy_host("clock", _build_clock_panel)
         self._page_bp_calendar = _make_lazy_host("calendar", _build_calendar_panel)
@@ -5176,7 +5324,9 @@ class CausticWindow(Gtk.ApplicationWindow):
             ("github", "GitHub", self._page_bp_github, "blue"),
             ("model_safety", "Model Safety", self._page_bp_model_safety, "pink"),
             ("app_store", "App Center", self._page_bp_app_store, "pink"),
+            ("software_updater", "Software Updater", self._page_bp_software_updater, "blue"),
             ("profiles", "Team Profiles", self._page_bp_profiles, "blue"),
+            ("cac_verifier", "CAC Verifier", self._page_bp_cac_verifier, "pink"),
             ("files", "Files", self._page_bp_files, "pink"),
             ("clock", "Clock", self._page_bp_clock, "blue"),
             ("calendar", "Calendar", self._page_bp_calendar, "blue"),
@@ -11060,9 +11210,14 @@ class CausticWindow(Gtk.ApplicationWindow):
 
     # ------------------------------------------------------------------- misc
     def _on_key(self, _w: Gtk.Widget, ev: Gdk.EventKey) -> bool:
+        if self.is_workspace_locked():
+            return False
         ctrl = bool(ev.state & Gdk.ModifierType.CONTROL_MASK)
         alt = bool(ev.state & Gdk.ModifierType.MOD1_MASK)
         shift = bool(ev.state & Gdk.ModifierType.SHIFT_MASK)
+        if ctrl and alt and ev.keyval in (Gdk.KEY_l, Gdk.KEY_L):
+            self.lock_gem_workspace("Locked via Ctrl+Alt+L")
+            return True
         if ev.keyval == Gdk.KEY_Escape and self.is_show_apps_open():
             self.toggle_show_apps(False)
             return True
@@ -11259,7 +11414,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             for h in self._gs_handlers:
                 self._gsettings.disconnect(h)
             self._gs_handlers.clear()
-        for tid_attr in ("_poll_id", "_btw_badge_id", "_dynamic_plugin_timer_id", "_agy_tap_id", "_canvas_redraw_id", "_state_sync_id", "_blue_refilter_id", "_pink_refilter_id"):
+        for tid_attr in ("_poll_id", "_btw_badge_id", "_dynamic_plugin_timer_id", "_agy_tap_id", "_canvas_redraw_id", "_state_sync_id", "_blue_refilter_id", "_pink_refilter_id", "_cac_auto_lock_timer_id"):
             tid = getattr(self, tid_attr, 0)
             if tid:
                 try:

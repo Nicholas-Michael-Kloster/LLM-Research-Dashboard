@@ -43,21 +43,21 @@ from caustic.gem_os_shell import (
 
 
 def test_catalog_integrity_and_zero_em_dashes() -> None:
-    assert len(GEM_APP_CATALOG) == 94
+    assert len(GEM_APP_CATALOG) == 96
     ids = [s.id for s in GEM_APP_CATALOG]
     assert len(ids) == len(set(ids))
-    # Page 0 = 15 dedicated telemetry/presentation apps; Page 1 = 15 Security, SYSTAT, Comms, Tracking, Settings; Page 2 = 17 1989 GEM Suite & Studio apps; Page 3 = 25 AI, CLI, Storefronts, Social, Shopping, White House, O'Reilly Learn, Hugging Face, GitHub, Model Safety, SafeConvert & Everyome Apps; Page 4 = 22 Full Desktop OS, App Center, Profiles & Office Suite apps
+    # Page 0 = 15 dedicated telemetry/presentation apps; Page 1 = 16 Security, CAC Verifier, SYSTAT, Comms, Tracking, Settings; Page 2 = 17 1989 GEM Suite & Studio apps; Page 3 = 25 AI, CLI, Storefronts, Social, Shopping, White House, O'Reilly Learn, Hugging Face, GitHub, Model Safety, SafeConvert & Everyome Apps; Page 4 = 23 Full Desktop OS, App Center, Software Updater, Profiles & Office Suite apps
     assert len([s for s in GEM_APP_CATALOG if s.page == 0]) == 15
-    assert len([s for s in GEM_APP_CATALOG if s.page == 1]) == 15
+    assert len([s for s in GEM_APP_CATALOG if s.page == 1]) == 16
     assert len([s for s in GEM_APP_CATALOG if s.page == 2]) == 17
     assert len([s for s in GEM_APP_CATALOG if s.page == 3]) == 25
-    assert len([s for s in GEM_APP_CATALOG if s.page == 4]) == 22
+    assert len([s for s in GEM_APP_CATALOG if s.page == 4]) == 23
     for s in GEM_APP_CATALOG:
         assert s.accent in ("blue", "pink", "slate")
         assert "\u2014" not in s.description
         assert "\u2014" not in s.label
     for req in (
-        "live", "graphs", "wordchart", "decks", "systat", "comms", "tracking",
+        "live", "graphs", "wordchart", "decks", "systat", "comms", "tracking", "cac_verifier",
         "publisher", "artline", "draw", "scan", "first_word", "sid_debug",
         "app_library", "idea_vault", "capture", "live_monitor", "presentation_team",
         "vdi", "help", "terminal", "zoe", "lume", "dr_suite",
@@ -67,7 +67,7 @@ def test_catalog_integrity_and_zero_em_dashes() -> None:
         "oreilly_learn", "huggingface", "github", "model_safety", "safeconvert", "ablation", "everyome", "app_store", "profiles",
         "files", "clock", "calendar", "excel", "os_apps", "logs", "characters", "fonts",
         "libreoffice", "doc_viewer", "camera", "vlc", "shotwell", "brave", "tor_browser",
-        "mullvad_vpn", "transmission", "vim", "htop", "security_center",
+        "mullvad_vpn", "transmission", "vim", "htop", "security_center", "software_updater",
         "optics", "automaton", "sunburst", "discordance", "intercept", "browser",
         "evaluate", "ptq_audit", "attest", "settings:dock", "settings:safety",
     ):
@@ -154,7 +154,7 @@ def test_search_filter_across_dedicated_apps_and_settings() -> None:
     assert filter_app_catalog("capture")[0].id == "capture"
     assert filter_app_catalog("help")[0].id == "help"
     assert len(filter_app_catalog("", page=0)) == 15
-    assert len(filter_app_catalog("", page=1)) == 15
+    assert len(filter_app_catalog("", page=1)) == 16
     assert len(filter_app_catalog("", page=2)) >= 12
 
 

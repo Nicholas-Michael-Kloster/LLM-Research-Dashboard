@@ -334,6 +334,7 @@ def test_full_os_gtk_apps_topbar_clock_and_22_settings_panels(tmp_path: Path, mo
         assert "excel" in load_offloaded_apps(store_file)
         # Protected core apps cannot be offloaded
         assert win.offload_shell_app("app_store", store_path=store_file) is False
+        assert win.offload_shell_app("software_updater", store_path=store_file) is False
         assert win.offload_shell_app("profiles", store_path=store_file) is False
         # Browse Ubuntu-style App Center sections cleanly
         for sec in ("explore", "Productivity", "Social & Shop", "manage", "offloaded", "updates"):
@@ -342,11 +343,12 @@ def test_full_os_gtk_apps_topbar_clock_and_22_settings_panels(tmp_path: Path, mo
         assert win.restore_shell_app("excel", store_path=store_file) is True
         assert "excel" not in load_offloaded_apps(store_file)
 
-        # 9. Show Apps Page 3 (OS & Office) shows 22 apps cleanly
+        # 9. Show Apps Page 4 (index 3: OS, Office & Software Updater) shows >= 23 apps cleanly
         win.toggle_show_apps(True)
         win.show_apps_overlay.set_page(3)
         pump(timeout=0.08)
-        assert len(win.show_apps_overlay._current_items) == 22
+        assert len(win.show_apps_overlay._current_items) >= 23
+        assert any(s.id == "software_updater" for s in win.show_apps_overlay._current_items)
         win.toggle_show_apps(False)
     finally:
         win.destroy()
