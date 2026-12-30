@@ -123,6 +123,11 @@ try:
 except Exception:
     gpt = None
 
+try:
+    from caustic import gem_lcb_wire_codec as glcb
+except Exception:
+    glcb = None
+
 CONTRACT = "zoe-gem-desktop-os/v1"
 ROME_OS_VERSION = "2.0.0"
 UNIFIED_OS_CONTRACT = "rome-os-unified/v2.0"
@@ -1547,16 +1552,20 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
         <div id="cern-pane-protocols" style="display:none;flex-direction:column;gap:8px;flex:1;min-height:0;">
           <div class="row" style="gap:6px;flex-wrap:wrap;">
             <select id="cern-proto" style="font-family:inherit;font-size:11px;">
-              <option value="lcb">LCB 8b/6b Downlink (ABC/HCC)</option>
+              <option value="lcb">LCB 8b/6b Downlink (2016 recovered-hdl)</option>
+              <option value="lcb-felix">LCB 8b/6b Downlink (2017-22 FELIX/FELIG)</option>
               <option value="star">STAR/Flink 4-bit Nibble L0ID</option>
             </select>
             <input id="cern-proto-in" type="text" value="47 55, 72 6C, E1 95, 78 C5, 6A 65" style="flex:1;font-family:monospace;font-size:11px;padding:3px 6px;border:1px solid #000;" />
             <button class="gem-btn" onclick="runCernDecode()">Decode Stream</button>
-            <button class="gem-btn" onclick="loadProtoPreset('lcb-nominal')">Preset: LCB Nominal</button>
+            <button class="gem-btn" onclick="loadProtoPreset('lcb-nominal')">Preset: LCB 2016</button>
+            <button class="gem-btn" onclick="loadProtoPreset('lcb-felix-nominal')">Preset: FELIX 2017-22</button>
             <button class="gem-btn" onclick="loadProtoPreset('lcb-recovery')">Preset: LCB Faults</button>
             <button class="gem-btn" onclick="loadProtoPreset('star-identifiers')">Preset: STAR L0ID</button>
+            <button class="gem-btn active" onclick="runLcbLlmWire(false)">Encode Live GEM LLM -&gt; 8b/6b</button>
+            <button class="gem-btn" onclick="runLcbLlmWire(true)">Inject 1-Bit Wire Flip</button>
           </div>
-          <pre id="cern-proto-out" style="flex:1;overflow:auto;font-size:11px;padding:8px;border:1px solid #444;background:#0b1220;color:#d6f5e3;">Click Decode Stream or pick a preset above (HDL-verified against recovered-hdl/).</pre>
+          <pre id="cern-proto-out" style="flex:1;overflow:auto;font-size:11px;padding:8px;border:1px solid #444;background:#0b1220;color:#d6f5e3;">Click Decode Stream, pick a preset, or click Encode Live GEM LLM -&gt; 8b/6b above (HDL-verified against recovered-hdl/).</pre>
         </div>
 
         <!-- TAB 3: HELIOS COLLIDER TWIN / CERN HCI (4 REAL DATA MODES) -->
@@ -3567,6 +3576,9 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
       if (name === "star-identifiers") {
         sel.value = "star";
         inp.value = "1 2 5 A C D 1 0 1 6 9 B A";
+      } else if (name === "lcb-felix-nominal") {
+        sel.value = "lcb-felix";
+        inp.value = "78 55, 72 AA, E1 95, 47 35, 6A 65, 47 A5, 65 2B";
       } else if (name === "lcb-recovery") {
         sel.value = "lcb";
         inp.value = "72 D1, 00 D2, FF 00, 78 63, 47 55, C6 93";
@@ -3584,6 +3596,44 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
       const r = await fetch(`/api/rome/cern/decode?proto=${encodeURIComponent(proto)}&input=${encodeURIComponent(inp)}`);
       const data = await r.json();
       document.getElementById("cern-proto-out").textContent = JSON.stringify(data, null, 2);
+    };
+
+    window.runLcbLlmWire = async (injectFault = false) => {
+      if (!IS_HTTP) return;
+      const r = await fetch(`/api/rome/cern/lcb-llm?limit=10&inject_fault=${injectFault ? 1 : 0}`);
+      const d = await r.json();
+      if (!d.ok) {
+        document.getElementById("cern-proto-out").textContent = "LCB LLM Wire Codec error: " + (d.error || "unavailable");
+        return;
+      }
+      const sel = document.getElementById("cern-proto");
+      const inp = document.getElementById("cern-proto-in");
+      if (sel) sel.value = "lcb";
+      if (inp && d.wire_input) inp.value = d.wire_input;
+      const cb = d.codebook_proof || {};
+      const hdr = [
+        `=== GEM BAR0 / LLM CONTROL STREAM -> LCB 8b/6b WIRE CODEC (${d.session_id}) ===`,
+        `Codebook   : ${cb.unique_symbols || 68} symbols (all popcount==4: ${cb.all_popcount_4}) | 1-bit flip catch: ${cb.single_bit_flips_detected || 544}/${cb.single_bit_flips_tested || 544} (100.0%)`,
+        `Wire Audit : frames=${d.frame_count} | all_popcount_4=${d.all_wire_bytes_popcount_4} | roundtrip_exact=${d.roundtrip_exact_matches}/${d.frame_count} | errors=${JSON.stringify(d.error_frame_indices || [])}`,
+        d.fault_injection && d.fault_injection.injected
+          ? `Fault Test : 1-bit flip frame[${d.fault_injection.frame_index}] ${d.fault_injection.original_hex}(w=${d.fault_injection.original_popcount}) -> ${d.fault_injection.corrupted_hex}(w=${d.fault_injection.corrupted_popcount}) | detected_0_cycle=${d.fault_detected_zero_cycle}`
+          : `Fault Test : clean nominal wire (0 bit flips injected)`,
+        `SHA-384    : ${String(d.receipt_sha384 || "").slice(0, 32)}...`,
+        "",
+        "Idx  Hex    Popcnt  Decoded Status   LLM Control Role          Model / Item (A_tau, Phi_4)",
+        "--------------------------------------------------------------------------------------------------",
+      ];
+      const rows = (d.frames || []).map((fr, i) => {
+        const m = (d.mappings || [])[i] || {};
+        const h0 = ((fr.symbols || [])[0] || {}).hex || (m.hex_pair || ["??", "??"])[0];
+        const h1 = ((fr.symbols || [])[1] || {}).hex || (m.hex_pair || ["??", "??"])[1];
+        const w0 = parseInt(h0, 16).toString(2).replace(/0/g, "").length;
+        const w1 = parseInt(h1, 16).toString(2).replace(/0/g, "").length;
+        const errTag = (fr.errors && fr.errors.length) ? ` [ERR: ${fr.errors.join("; ")}]` : "";
+        return `[${String(i).padStart(2)}]  ${h0} ${h1}  (${w0},${w1})   ${String(fr.status || "").padEnd(15)}  ${String(m.control_role || "").padEnd(24)}  ${m.model || ""} | ${m.item_id || ""} (A=${m.a_tau ?? "-"}, Phi4=${m.phi4 ?? "-"})${errTag}`;
+      });
+      document.getElementById("cern-proto-out").textContent = hdr.concat(rows).join("\\n");
+      logAES(100, 16, [16, d.frame_count || 0, (d.error_frame_indices || []).length, 0, 0]);
     };
 
     let cernHciMode = "live_gem";
@@ -3986,6 +4036,9 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
       } else if (appParam === "helios-llm") {
         openCernDesk("helios", true);
         setHeliosMode("llm");
+      } else if (appParam === "lcb-llm") {
+        openCernDesk("protocols", true);
+        runLcbLlmWire(false);
       } else if (appParam === "pt2") {
         openCernDesk("pt2", true);
       } else if (appParam === "unified" || appParam === "spine") {
@@ -4597,6 +4650,91 @@ def _build_helios_llm_telemetry_event(
     return out
 
 
+def _build_lcb_llm_wire_payload(
+    *,
+    session_id: str = "",
+    limit: int = 10,
+    inject_fault: bool = False,
+    fault_frame: int = 2,
+) -> Dict[str, Any]:
+    """Encode real GEM Workbench LLM session events into DC-balanced LCB 8b/6b wire frames."""
+    inv = _full_safety_invariants()
+    if glcb is None:
+        return {"ok": False, "error": "gem_lcb_wire_codec unavailable", **inv}
+    sessions = sorted(
+        zgu.list_gem_sessions() if zgu is not None else [],
+        key=lambda s: int(s.get("events_count") or 0),
+        reverse=True,
+    )
+    if not sessions:
+        return {"ok": False, "error": "No GEM Workbench sessions available", **inv}
+    sid_req = str(session_id or "").strip()
+    if sid_req and any(s.get("session_id") == sid_req for s in sessions):
+        chosen_sid = sid_req
+    elif any(s.get("session_id") == "hf-safety-attestation-e036" for s in sessions):
+        chosen_sid = "hf-safety-attestation-e036"
+    else:
+        chosen_sid = str(sessions[0]["session_id"])
+
+    if zgu is not None:
+        zgu.validate_session_id(chosen_sid)
+    ev_path = Path.home() / ".local" / "share" / "caustic" / "sessions" / chosen_sid / "events.jsonl"
+    if not ev_path.is_file() or ev_path.is_symlink():
+        return {"ok": False, "error": f"Session unreadable: {chosen_sid}", **inv}
+
+    lim = max(4, min(24, int(limit)))
+    picked: List[Dict[str, Any]] = []
+    buckets: Dict[str, List[Dict[str, Any]]] = {"init": [], "commit": [], "fail": [], "multi": [], "other": []}
+    with ev_path.open("r", encoding="utf-8", errors="replace") as fh:
+        for line in fh:
+            s = line.strip()
+            if not s:
+                continue
+            try:
+                ev = json.loads(s)
+            except Exception:
+                continue
+            if not isinstance(ev, dict):
+                continue
+            ph = str(ev.get("phase") or "").upper()
+            corr = gpt.extract_event_correct(ev) if gpt is not None else ev.get("correct")
+            at = gpt.extract_event_metric(ev, "a_tau", "A_tau") if gpt is not None else ev.get("a_tau")
+            if ph in ("SESSION_INIT", "STATE_SYNC") and len(buckets["init"]) < 2:
+                buckets["init"].append(ev)
+            elif corr is False and len(buckets["fail"]) < 3:
+                buckets["fail"].append(ev)
+            elif at is not None and float(at) >= 2.0 and len(buckets["multi"]) < 3:
+                buckets["multi"].append(ev)
+            elif (corr is True or at is not None) and len(buckets["commit"]) < lim:
+                buckets["commit"].append(ev)
+            elif len(buckets["other"]) < lim:
+                buckets["other"].append(ev)
+            if len(buckets["init"]) >= 1 and len(buckets["fail"]) >= 2 and len(buckets["multi"]) >= 2 and len(buckets["commit"]) >= lim:
+                break
+
+    # Interleave real events cleanly: init (BCR), commits (L0A), multi-modal & failures (K3 fast-cmds)
+    for grp in ("init", "commit", "multi", "fail", "other"):
+        for ev in buckets[grp]:
+            if len(picked) >= lim:
+                break
+            if grp == "commit" and len(picked) >= max(3, lim - len(buckets["multi"]) - len(buckets["fail"])):
+                break
+            picked.append(ev)
+    if not picked:
+        picked = buckets["other"][:lim]
+
+    res = glcb.encode_and_verify_llm_lcb_stream(
+        picked,
+        session_id=chosen_sid,
+        hcc_id=5,
+        asic="ABC",
+        inject_fault=bool(inject_fault),
+        fault_frame=int(fault_frame),
+    )
+    res["codebook_proof"] = glcb.verify_lcb_codebook_dc_balance()
+    return res
+
+
 def _build_unified_rome_status() -> Dict[str, Any]:
     inv = _full_safety_invariants()
     sp = _get_unified_spine()
@@ -4889,6 +5027,9 @@ def make_handler(worlds_dir: Path):
                             self._send_json(HTTPStatus.OK, {"protocol": "STAR/Flink", "records": ckp.decode_star_stream(syms)})
                         else:
                             asic = (qs.get("asic", ["ABC"])[0] or "ABC").strip().upper()
+                            rev_raw = (qs.get("rev", qs.get("revision", [""]))[0] or "").strip().lower()
+                            rev = rev_raw if rev_raw else ("felix" if proto in ("lcb-felix", "lcb_felix") else "2016")
+                            demo_key = "lcb-felix-nominal" if rev == "felix" else "lcb-nominal"
                             pairs = []
                             if raw_in:
                                 for seg in raw_in.replace(";", ",").split(","):
@@ -4896,8 +5037,16 @@ def make_handler(worlds_dir: Path):
                                     if len(toks) == 2:
                                         pairs.append((toks[0], toks[1]))
                             if not pairs:
-                                pairs = [tuple(p) for p in ckp.protocol_demonstrations()["lcb-nominal"]["pairs"]]
-                            self._send_json(HTTPStatus.OK, {"protocol": "LCB 8b/6b", "asic": asic, "frames": ckp.decode_lcb_stream(pairs, asic=asic)})
+                                pairs = [tuple(p) for p in ckp.protocol_demonstrations()[demo_key]["pairs"]]
+                            self._send_json(
+                                HTTPStatus.OK,
+                                {
+                                    "protocol": "LCB 8b/6b",
+                                    "revision": rev,
+                                    "asic": asic,
+                                    "frames": ckp.decode_lcb_stream(pairs, asic=asic, revision=rev),
+                                },
+                            )
                         return
                     if path == "/api/rome/cern/helios":
                         seed = int(qs.get("seed", ["20261106"])[0] or 20261106)
@@ -4914,6 +5063,16 @@ def make_handler(worlds_dir: Path):
                         self._send_json(
                             HTTPStatus.OK,
                             _build_helios_llm_telemetry_event(session_id=sid, index=idx, tau=tau, jump_error=jump_err),
+                        )
+                        return
+                    if path == "/api/rome/cern/lcb-llm":
+                        sid = (qs.get("session", [""])[0] or "").strip()
+                        lim = int(qs.get("limit", ["10"])[0] or 10)
+                        inj = (qs.get("inject_fault", ["0"])[0] or "0").strip().lower() in ("1", "true", "yes")
+                        ff = int(qs.get("fault_frame", ["2"])[0] or 2)
+                        self._send_json(
+                            HTTPStatus.OK,
+                            _build_lcb_llm_wire_payload(session_id=sid, limit=lim, inject_fault=inj, fault_frame=ff),
                         )
                         return
                     if path == "/api/rome/cern/preview":

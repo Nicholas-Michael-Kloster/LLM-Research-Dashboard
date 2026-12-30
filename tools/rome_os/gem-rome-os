@@ -61,7 +61,7 @@ def _ensure_rome_daemon() -> bool:
 def _build_url(workspace: str, session_id: str, theme: str) -> str:
     ws = (workspace or "desktop").strip().lower()
     params = [f"theme={'bone' if theme == 'bone' else 'obsidian'}"]
-    if ws in ("gemz", "sunburst", "frontier", "zoeverse", "pixel7", "cern", "helios-llm", "pt2", "unified", "spine", "symbiote", "silicon", "foundry", "vault"):
+    if ws in ("gemz", "sunburst", "frontier", "zoeverse", "pixel7", "cern", "helios-llm", "lcb-llm", "pt2", "unified", "spine", "symbiote", "silicon", "foundry", "vault"):
         params.append(f"app={ws}")
     if ws == "sunburst" and session_id:
         params.append(f"session={quote(session_id, safe='._-')}")

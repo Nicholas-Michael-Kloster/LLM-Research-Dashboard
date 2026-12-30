@@ -109,6 +109,17 @@ def test_rome_os_v2_handlers_and_canonical_imports() -> None:
         assert len(h_llm["event"]["particles"]) >= 1
         assert h_llm["event"]["readout"]["ring_magic"] == "0x44524931"
 
+    lcb_clean = mod._build_lcb_llm_wire_payload(limit=8, inject_fault=False)
+    if lcb_clean.get("ok"):
+        assert lcb_clean["all_wire_bytes_popcount_4"] is True
+        assert lcb_clean["error_frame_indices"] == []
+        assert lcb_clean["codebook_proof"]["single_bit_detection_rate"] == 1.0
+
+    lcb_fault = mod._build_lcb_llm_wire_payload(limit=8, inject_fault=True, fault_frame=2)
+    if lcb_fault.get("ok"):
+        assert lcb_fault["fault_detected_zero_cycle"] is True
+        assert 2 in lcb_fault["error_frame_indices"]
+
 
 def test_four_plane_gem_img_rle_encoder_and_cern_charts(tmp_path: Path) -> None:
     grid = [[(x + y) % 16 for x in range(32)] for y in range(16)]
