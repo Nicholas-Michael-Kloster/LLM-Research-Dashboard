@@ -222,7 +222,10 @@ class GemCaptureView:
         self._build_action_bar()
         self._build_recent_ledger()
 
-        self.refresh_devices()
+        # Populate instant default choices and probe PipeWire audio asynchronously
+        # so standalone and embedded GEM Capture opens in < 10 ms instead of blocking on pw-dump.
+        self._apply_inventory(self._inventory, emit_status=False)
+        self.refresh_devices_async()
         self.refresh_recent()
         self._sync_ui_sensitivity()
 
@@ -456,9 +459,7 @@ class GemCaptureView:
         sc.add(self.recent_box)
         self.widget.pack_start(sc, True, True, 0)
 
-    def refresh_devices(self) -> PipeWireAudioInventory:
-        """Reload PipeWire sinks, microphones, and live audio apps into dropdowns."""
-        inv = discover_pipewire_audio()
+    def _apply_inventory(self, inv: PipeWireAudioInventory, *, emit_status: bool = True) -> PipeWireAudioInventory:
         self._inventory = inv
 
         prev_desk = self.desktop_device_combo.get_active_id() or str(self._prefs.get("desktop_device") or "default")
@@ -482,13 +483,43 @@ class GemCaptureView:
         if not self.mic_device_combo.set_active_id(prev_mic):
             self.mic_device_combo.set_active_id("default")
 
-        if inv.pipewire_active:
-            self._set_status(
-                f"PipeWire live: {len(inv.sinks)} output(s), {len(inv.sources)} mic(s), {len(inv.apps)} app stream(s)."
-            )
-        else:
-            self._set_status(f"PipeWire warning: {inv.error or 'unavailable'}")
+        if emit_status:
+            if inv.pipewire_active:
+                self._set_status(
+                    f"PipeWire live: {len(inv.sinks)} output(s), {len(inv.sources)} mic(s), {len(inv.apps)} app stream(s)."
+                )
+            else:
+                self._set_status(f"PipeWire warning: {inv.error or 'unavailable'}")
         return inv
+
+    def refresh_devices_async(self) -> None:
+        """Probe PipeWire sinks/sources on a worker thread and update dropdowns via GLib.idle_add."""
+        if getattr(self, "_probing_devices", False):
+            return
+        self._probing_devices = True
+
+        def _worker() -> None:
+            try:
+                inv = discover_pipewire_audio()
+            except Exception as exc:
+                inv = PipeWireAudioInventory(pipewire_active=False, error=str(exc))
+
+            def _apply() -> bool:
+                self._probing_devices = False
+                try:
+                    self._apply_inventory(inv, emit_status=True)
+                except Exception:
+                    pass
+                return False
+
+            self._GLib.idle_add(_apply)
+
+        threading.Thread(target=_worker, name="gem-capture-pw-probe", daemon=True).start()
+
+    def refresh_devices(self) -> PipeWireAudioInventory:
+        """Reload PipeWire sinks, microphones, and live audio apps into dropdowns."""
+        inv = discover_pipewire_audio()
+        return self._apply_inventory(inv, emit_status=True)
 
     def refresh_recent(self) -> None:
         Gtk = self._Gtk

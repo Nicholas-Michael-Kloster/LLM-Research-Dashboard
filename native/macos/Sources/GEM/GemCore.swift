@@ -431,14 +431,46 @@ public final class GemSessionStore {
         }
     }
 
+    private var syncFileOffset: UInt64 = 0
+    private var cachedEvents: [GemEvent] = []
+
     public func syncFromJSONL() -> [GemEvent] {
         lock.lock()
         defer { lock.unlock() }
-        guard let content = try? String(contentsOf: eventsURL, encoding: .utf8) else {
-            return []
+        guard let attrs = try? FileManager.default.attributesOfItem(atPath: eventsURL.path),
+              let fileSize = (attrs[.size] as? NSNumber)?.uint64Value else {
+            return cachedEvents
         }
-        var events: [GemEvent] = []
-        for rawLine in content.split(separator: "\n") {
+        if fileSize == syncFileOffset {
+            return cachedEvents
+        }
+        if fileSize < syncFileOffset {
+            syncFileOffset = 0
+            cachedEvents.removeAll(keepingCapacity: true)
+        }
+        guard let fh = try? FileHandle(forReadingFrom: eventsURL) else {
+            return cachedEvents
+        }
+        defer { try? fh.close() }
+        do {
+            try fh.seek(toOffset: syncFileOffset)
+        } catch {
+            return cachedEvents
+        }
+        let chunk = fh.readDataToEndOfFile()
+        guard !chunk.isEmpty,
+              let content = String(data: chunk, encoding: .utf8) else {
+            return cachedEvents
+        }
+        // Only consume complete newline-terminated lines so partial writes are never dropped
+        guard let lastNL = content.lastIndex(of: "\n") else {
+            return cachedEvents
+        }
+        let usable = String(content[...lastNL])
+        syncFileOffset += UInt64(usable.utf8.count)
+
+        var newEvents: [GemEvent] = []
+        for rawLine in usable.split(separator: "\n") {
             let trimmed = String(rawLine).trimmingCharacters(in: .whitespacesAndNewlines)
             guard !trimmed.isEmpty,
                   let data = trimmed.data(using: .utf8),
@@ -449,11 +481,18 @@ public final class GemSessionStore {
             if ev.seq > lastSeq {
                 lastSeq = ev.seq
                 lastHash = ev.eventSha384
+                newEvents.append(ev)
+            }
+            cachedEvents.append(ev)
+        }
+        if !newEvents.isEmpty, let db = db {
+            sqlite3_exec(db, "BEGIN IMMEDIATE;", nil, nil, nil)
+            for ev in newEvents {
                 insertIntoSQLite(ev)
             }
-            events.append(ev)
+            sqlite3_exec(db, "COMMIT;", nil, nil, nil)
         }
-        return events
+        return cachedEvents
     }
 
     public func verifyChain() -> (ok: Bool, count: Int) {

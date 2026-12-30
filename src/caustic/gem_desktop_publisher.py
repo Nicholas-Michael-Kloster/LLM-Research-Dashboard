@@ -1526,18 +1526,40 @@ class GemDesktopPublisherView:
 
     def _on_draw(self, widget: Any, cr: cairo.Context) -> bool:
         alloc = widget.get_allocation()
-        w = max(240.0, float(alloc.width))
-        h = max(180.0, float(alloc.height))
+        w = max(240, int(alloc.width))
+        h = max(180, int(alloc.height))
         pw = self._doc.style.page_width_pt
         ph = self._doc.style.page_height_pt
-        scale = min((w - 20.0) / pw, (h - 20.0) / ph)
-        ox = (w - pw * scale) * 0.5
-        oy = (h - ph * scale) * 0.5
-        cr.save()
-        cr.translate(ox, oy)
-        cr.scale(scale, scale)
-        render_page(cr, self._doc, page_idx=self._page_idx, width=pw, height=ph, show_guides=self._show_guides)
-        cr.restore()
+        cache_key = (
+            w,
+            h,
+            self._page_idx,
+            bool(self._show_guides),
+            self._doc.style.name,
+            self._doc.columns,
+            pw,
+            ph,
+            len(self._doc.paragraphs),
+            len(self._doc.figures),
+            self._doc.title,
+            self._doc.sha384() if hasattr(self._doc, "sha384") else id(self._doc),
+        )
+        if getattr(self, "_mfdb_cache_key", None) != cache_key or getattr(self, "_mfdb_surface", None) is None:
+            surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, w, h)
+            bcr = cairo.Context(surf)
+            scale = min((float(w) - 20.0) / pw, (float(h) - 20.0) / ph)
+            ox = (float(w) - pw * scale) * 0.5
+            oy = (float(h) - ph * scale) * 0.5
+            bcr.save()
+            bcr.translate(ox, oy)
+            bcr.scale(scale, scale)
+            render_page(bcr, self._doc, page_idx=self._page_idx, width=pw, height=ph, show_guides=self._show_guides)
+            bcr.restore()
+            surf.flush()
+            self._mfdb_surface = surf
+            self._mfdb_cache_key = cache_key
+        cr.set_source_surface(self._mfdb_surface, 0.0, 0.0)
+        cr.paint()
         return True
 
     def _trigger_export_pdf(self) -> None:

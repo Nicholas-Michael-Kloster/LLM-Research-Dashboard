@@ -167,53 +167,76 @@ def _decode_png_to_rgba(raw: bytes) -> tuple[int, int, bytearray, str]:
         elif ctype == b"IEND":
             break
 
-    # Handle standard 8-bit Gray(0), RGB(2), GrayAlpha(4), RGBA(6) in pure Python
+    # Handle standard 8-bit Gray(0), RGB(2), GrayAlpha(4), RGBA(6)
     bpp_map = {0: 1, 2: 3, 4: 2, 6: 4}
     if bit_depth == 8 and interlace == 0 and color_type in bpp_map:
         bpp = bpp_map[color_type]
         decompressed = zlib.decompress(b"".join(idat_parts))
         stride = width * bpp
         recon = bytearray(height * stride)
+        mv_src = memoryview(decompressed)
         src_off = 0
         for y in range(height):
             filt = decompressed[src_off]
             src_off += 1
             row_off = y * stride
-            for i in range(stride):
-                x_byte = decompressed[src_off + i]
-                a = recon[row_off + i - bpp] if i >= bpp else 0
-                b = recon[row_off - stride + i] if y > 0 else 0
-                c = recon[row_off - stride + i - bpp] if (y > 0 and i >= bpp) else 0
-                if filt == 0:
-                    val = x_byte
-                elif filt == 1:
-                    val = (x_byte + a) & 0xFF
-                elif filt == 2:
-                    val = (x_byte + b) & 0xFF
-                elif filt == 3:
-                    val = (x_byte + ((a + b) >> 1)) & 0xFF
-                elif filt == 4:
-                    val = (x_byte + _paeth_predictor(a, b, c)) & 0xFF
+            if filt == 0:
+                recon[row_off : row_off + stride] = mv_src[src_off : src_off + stride]
+            elif filt == 1:
+                recon[row_off : row_off + bpp] = mv_src[src_off : src_off + bpp]
+                for i in range(bpp, stride):
+                    recon[row_off + i] = (decompressed[src_off + i] + recon[row_off + i - bpp]) & 0xFF
+            elif filt == 2:
+                if y == 0:
+                    recon[row_off : row_off + stride] = mv_src[src_off : src_off + stride]
                 else:
-                    raise ValueError(f"Unsupported PNG filter {filt}")
-                recon[row_off + i] = val
+                    prev_off = row_off - stride
+                    for i in range(stride):
+                        recon[row_off + i] = (decompressed[src_off + i] + recon[prev_off + i]) & 0xFF
+            elif filt == 3:
+                prev_off = row_off - stride
+                for i in range(stride):
+                    a = recon[row_off + i - bpp] if i >= bpp else 0
+                    b = recon[prev_off + i] if y > 0 else 0
+                    recon[row_off + i] = (decompressed[src_off + i] + ((a + b) >> 1)) & 0xFF
+            elif filt == 4:
+                prev_off = row_off - stride
+                for i in range(stride):
+                    a = recon[row_off + i - bpp] if i >= bpp else 0
+                    b = recon[prev_off + i] if y > 0 else 0
+                    c = recon[prev_off + i - bpp] if (y > 0 and i >= bpp) else 0
+                    recon[row_off + i] = (decompressed[src_off + i] + _paeth_predictor(a, b, c)) & 0xFF
+            else:
+                raise ValueError(f"Unsupported PNG filter {filt}")
             src_off += stride
 
         if color_type == 6:
             return width, height, recon, "RGBA"
         rgba = bytearray(width * height * 4)
         mode = "GRAY" if color_type in (0, 4) else "RGBA"
-        for i in range(width * height):
-            dst = i * 4
-            if color_type == 0:
-                v = recon[i]
-                rgba[dst : dst + 4] = bytes((v, v, v, 255))
-            elif color_type == 4:
-                v, a = recon[i * 2], recon[i * 2 + 1]
-                rgba[dst : dst + 4] = bytes((v, v, v, a))
-            elif color_type == 2:
+        if color_type == 0:
+            for i, v in enumerate(recon):
+                dst = i * 4
+                rgba[dst] = v
+                rgba[dst + 1] = v
+                rgba[dst + 2] = v
+                rgba[dst + 3] = 255
+        elif color_type == 4:
+            for i in range(width * height):
+                dst = i * 4
+                v = recon[i * 2]
+                rgba[dst] = v
+                rgba[dst + 1] = v
+                rgba[dst + 2] = v
+                rgba[dst + 3] = recon[i * 2 + 1]
+        elif color_type == 2:
+            for i in range(width * height):
+                dst = i * 4
                 s = i * 3
-                rgba[dst : dst + 4] = bytes((recon[s], recon[s + 1], recon[s + 2], 255))
+                rgba[dst] = recon[s]
+                rgba[dst + 1] = recon[s + 1]
+                rgba[dst + 2] = recon[s + 2]
+                rgba[dst + 3] = 255
         return width, height, rgba, mode
 
     # Fallback to PyCairo for indexed/interlaced/16-bit PNGs
@@ -329,27 +352,61 @@ class ScanBuffer:
                 mode=self.mode,
                 metadata=dict(self.metadata),
             )
+        try:
+            import numpy as np  # lazy vectorized path
+
+            arr = np.frombuffer(self.pixels, dtype=np.uint8).reshape(self.height, self.width, 4)
+            rot = np.ascontiguousarray(np.rot90(arr, k=-k, axes=(0, 1)))
+            nh, nw = rot.shape[0], rot.shape[1]
+            return ScanBuffer(
+                width=nw,
+                height=nh,
+                pixels=bytearray(rot.tobytes()),
+                mode=self.mode,
+                metadata=dict(self.metadata),
+            )
+        except Exception:
+            pass
         cur = self
         for _ in range(k):
             nw, nh = cur.height, cur.width
             out = bytearray(nw * nh * 4)
-            for y in range(cur.height):
-                for x in range(cur.width):
-                    nx = cur.height - 1 - y
-                    ny = x
-                    so = (y * cur.width + x) * 4
-                    do = (ny * nw + nx) * 4
-                    out[do : do + 4] = cur.pixels[so : so + 4]
+            px = cur.pixels
+            cw, ch = cur.width, cur.height
+            for y in range(ch):
+                nx = ch - 1 - y
+                y_off = y * cw
+                for x in range(cw):
+                    so = (y_off + x) * 4
+                    do = (x * nw + nx) * 4
+                    out[do : do + 4] = px[so : so + 4]
             cur = ScanBuffer(width=nw, height=nh, pixels=out, mode=cur.mode, metadata=dict(cur.metadata))
         return cur
 
     def flip_horizontal(self) -> ScanBuffer:
+        try:
+            import numpy as np
+
+            arr = np.frombuffer(self.pixels, dtype=np.uint8).reshape(self.height, self.width, 4)
+            flipped = np.ascontiguousarray(arr[:, ::-1, :])
+            return ScanBuffer(
+                width=self.width,
+                height=self.height,
+                pixels=bytearray(flipped.tobytes()),
+                mode=self.mode,
+                metadata=dict(self.metadata),
+            )
+        except Exception:
+            pass
         out = bytearray(self.width * self.height * 4)
+        w = self.width
+        px = self.pixels
         for y in range(self.height):
-            for x in range(self.width):
-                so = (y * self.width + x) * 4
-                do = (y * self.width + (self.width - 1 - x)) * 4
-                out[do : do + 4] = self.pixels[so : so + 4]
+            row_base = y * w
+            for x in range(w):
+                so = (row_base + x) * 4
+                do = (row_base + (w - 1 - x)) * 4
+                out[do : do + 4] = px[so : so + 4]
         return ScanBuffer(
             width=self.width, height=self.height, pixels=out, mode=self.mode, metadata=dict(self.metadata)
         )
@@ -366,14 +423,39 @@ class ScanBuffer:
         )
 
     def to_grayscale(self) -> ScanBuffer:
-        out = bytearray(self.width * self.height * 4)
-        for i in range(self.width * self.height):
-            o = i * 4
-            lum = int(
-                round(0.299 * self.pixels[o] + 0.587 * self.pixels[o + 1] + 0.114 * self.pixels[o + 2])
+        try:
+            import numpy as np
+
+            arr = np.frombuffer(self.pixels, dtype=np.uint8).reshape(self.height, self.width, 4)
+            lum = np.rint(
+                0.299 * arr[:, :, 0] + 0.587 * arr[:, :, 1] + 0.114 * arr[:, :, 2]
+            ).clip(0, 255).astype(np.uint8)
+            out_arr = np.empty_like(arr)
+            out_arr[:, :, 0] = lum
+            out_arr[:, :, 1] = lum
+            out_arr[:, :, 2] = lum
+            out_arr[:, :, 3] = arr[:, :, 3]
+            return ScanBuffer(
+                width=self.width,
+                height=self.height,
+                pixels=bytearray(out_arr.tobytes()),
+                mode="GRAY",
+                metadata=dict(self.metadata),
             )
-            lum = max(0, min(255, lum))
-            out[o : o + 4] = bytes((lum, lum, lum, self.pixels[o + 3]))
+        except Exception:
+            pass
+        out = bytearray(self.width * self.height * 4)
+        px = self.pixels
+        for o in range(0, self.width * self.height * 4, 4):
+            lum = int(round(0.299 * px[o] + 0.587 * px[o + 1] + 0.114 * px[o + 2]))
+            if lum < 0:
+                lum = 0
+            elif lum > 255:
+                lum = 255
+            out[o] = lum
+            out[o + 1] = lum
+            out[o + 2] = lum
+            out[o + 3] = px[o + 3]
         return ScanBuffer(
             width=self.width, height=self.height, pixels=out, mode="GRAY", metadata=dict(self.metadata)
         )
@@ -385,68 +467,126 @@ class ScanBuffer:
                 f"Unknown dither method {method!r}; expected one of {VALID_DITHER_METHODS}"
             )
         w, h = self.width, self.height
-        luma = [
-            0.299 * self.pixels[i * 4]
-            + 0.587 * self.pixels[i * 4 + 1]
-            + 0.114 * self.pixels[i * 4 + 2]
-            for i in range(w * h)
-        ]
-        out = bytearray(w * h * 4)
-
-        if method == "threshold":
-            for i, val in enumerate(luma):
-                bit = 255 if val >= 128.0 else 0
-                o = i * 4
-                out[o : o + 4] = bytes((bit, bit, bit, 255))
-        elif method == "bayer4":
-            for y in range(h):
-                brow = _BAYER_4X4[y & 3]
-                for x in range(w):
-                    idx = y * w + x
-                    thresh = ((brow[x & 3] + 0.5) / 16.0) * 255.0
-                    bit = 255 if luma[idx] >= thresh else 0
-                    o = idx * 4
-                    out[o : o + 4] = bytes((bit, bit, bit, 255))
-        elif method == "floyd_steinberg":
-            buf = list(luma)
-            for y in range(h):
-                for x in range(w):
-                    idx = y * w + x
-                    old = buf[idx]
-                    new = 255.0 if old >= 128.0 else 0.0
-                    err = old - new
-                    bit = int(new)
-                    o = idx * 4
-                    out[o : o + 4] = bytes((bit, bit, bit, 255))
-                    if x + 1 < w:
-                        buf[idx + 1] += err * (7.0 / 16.0)
-                    if y + 1 < h:
-                        if x > 0:
-                            buf[idx + w - 1] += err * (3.0 / 16.0)
-                        buf[idx + w] += err * (5.0 / 16.0)
-                        if x + 1 < w:
-                            buf[idx + w + 1] += err * (1.0 / 16.0)
-
         meta = dict(self.metadata)
         meta["dither_method"] = method
         meta["bit_depth"] = 1
         meta["target_display"] = "Atari SM124 1-Bit"
+
+        if method in ("threshold", "bayer4"):
+            try:
+                import numpy as np
+
+                arr = np.frombuffer(self.pixels, dtype=np.uint8).reshape(h, w, 4)
+                luma = 0.299 * arr[:, :, 0] + 0.587 * arr[:, :, 1] + 0.114 * arr[:, :, 2]
+                if method == "threshold":
+                    bits = np.where(luma >= 128.0, np.uint8(255), np.uint8(0))
+                else:
+                    bmat = (np.asarray(_BAYER_4X4, dtype=np.float64) + 0.5) * (255.0 / 16.0)
+                    tiled = np.tile(bmat, ((h + 3) // 4, (w + 3) // 4))[:h, :w]
+                    bits = np.where(luma >= tiled, np.uint8(255), np.uint8(0))
+                out_arr = np.empty((h, w, 4), dtype=np.uint8)
+                out_arr[:, :, 0] = bits
+                out_arr[:, :, 1] = bits
+                out_arr[:, :, 2] = bits
+                out_arr[:, :, 3] = 255
+                return ScanBuffer(width=w, height=h, pixels=bytearray(out_arr.tobytes()), mode="1BIT", metadata=meta)
+            except Exception:
+                pass
+
+        px = self.pixels
+        luma = [
+            0.299 * px[o] + 0.587 * px[o + 1] + 0.114 * px[o + 2]
+            for o in range(0, w * h * 4, 4)
+        ]
+        out = bytearray(w * h * 4)
+        white_px = b"\xff\xff\xff\xff"
+        black_px = b"\x00\x00\x00\xff"
+
+        if method == "threshold":
+            for i, val in enumerate(luma):
+                o = i * 4
+                out[o : o + 4] = white_px if val >= 128.0 else black_px
+        elif method == "bayer4":
+            for y in range(h):
+                brow = _BAYER_4X4[y & 3]
+                y_off = y * w
+                for x in range(w):
+                    idx = y_off + x
+                    thresh = (brow[x & 3] + 0.5) * (255.0 / 16.0)
+                    o = idx * 4
+                    out[o : o + 4] = white_px if luma[idx] >= thresh else black_px
+        elif method == "floyd_steinberg":
+            buf = luma
+            w_m1 = w - 1
+            h_m1 = h - 1
+            k7 = 7.0 / 16.0
+            k3 = 3.0 / 16.0
+            k5 = 5.0 / 16.0
+            k1 = 1.0 / 16.0
+            for y in range(h):
+                y_off = y * w
+                has_next_y = y < h_m1
+                for x in range(w):
+                    idx = y_off + x
+                    old = buf[idx]
+                    o = idx * 4
+                    if old >= 128.0:
+                        err = old - 255.0
+                        out[o : o + 4] = white_px
+                    else:
+                        err = old
+                        out[o : o + 4] = black_px
+                    if x < w_m1:
+                        buf[idx + 1] += err * k7
+                    if has_next_y:
+                        nidx = idx + w
+                        if x > 0:
+                            buf[nidx - 1] += err * k3
+                        buf[nidx] += err * k5
+                        if x < w_m1:
+                            buf[nidx + 1] += err * k1
+
         return ScanBuffer(width=w, height=h, pixels=out, mode="1BIT", metadata=meta)
 
     def to_cairo_surface(self) -> cairo.ImageSurface:
         """Convert ScanBuffer into a PyCairo ARGB32 ImageSurface (premultiplied BGRA)."""
-        surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, self.width, self.height)
+        w, h = self.width, self.height
+        try:
+            import numpy as np
+
+            arr = np.frombuffer(self.pixels, dtype=np.uint8).reshape(h, w, 4)
+            bgra = np.empty_like(arr)
+            a = arr[:, :, 3]
+            if np.all(a == 255):
+                bgra[:, :, 0] = arr[:, :, 2]
+                bgra[:, :, 1] = arr[:, :, 1]
+                bgra[:, :, 2] = arr[:, :, 0]
+                bgra[:, :, 3] = 255
+            else:
+                a16 = a.astype(np.uint16)
+                bgra[:, :, 0] = ((arr[:, :, 2].astype(np.uint16) * a16 + 127) // 255).astype(np.uint8)
+                bgra[:, :, 1] = ((arr[:, :, 1].astype(np.uint16) * a16 + 127) // 255).astype(np.uint8)
+                bgra[:, :, 2] = ((arr[:, :, 0].astype(np.uint16) * a16 + 127) // 255).astype(np.uint8)
+                bgra[:, :, 3] = a
+            raw_bgra = bytearray(bgra.tobytes())
+            return cairo.ImageSurface.create_for_data(raw_bgra, cairo.FORMAT_ARGB32, w, h, w * 4)
+        except Exception:
+            pass
+        surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, w, h)
         stride = surf.get_stride()
         data = surf.get_data()
-        for y in range(self.height):
-            for x in range(self.width):
-                so = (y * self.width + x) * 4
-                r, g, b, a = self.pixels[so : so + 4]
+        px = self.pixels
+        for y in range(h):
+            y_src = y * w * 4
+            y_dst = y * stride
+            for x in range(w):
+                so = y_src + x * 4
+                r, g, b, a = px[so], px[so + 1], px[so + 2], px[so + 3]
                 if a < 255:
                     r = (r * a + 127) // 255
                     g = (g * a + 127) // 255
                     b = (b * a + 127) // 255
-                do = y * stride + x * 4
+                do = y_dst + x * 4
                 data[do] = b
                 data[do + 1] = g
                 data[do + 2] = r
@@ -730,6 +870,7 @@ class GemScanStudioView:
         if 0 <= sx < self._buf.width and 0 <= sy < self._buf.height:
             self._cx, self._cy = sx, sy
             self._buf.set_pixel(sx, sy, self._paint_rgba)
+            self._draw_rev = getattr(self, "_draw_rev", 0) + 1
             self._update_readout()
             self.canvas.queue_draw()
             return True
@@ -744,8 +885,11 @@ class GemScanStudioView:
     def _on_draw(self, widget: Any, cr: cairo.Context) -> bool:
         alloc = widget.get_allocation()
         view_px = max(96, min(alloc.width, alloc.height - 26))
-        surf = render_magnifier_surface(self._buf, self._cx, self._cy, zoom=self._zoom, view_px=view_px)
-        cr.set_source_surface(surf, 0.0, 0.0)
+        cache_key = (id(self._buf), self._buf.width, self._buf.height, self._buf.mode, self._cx, self._cy, self._zoom, view_px, getattr(self, "_draw_rev", 0))
+        if getattr(self, "_mfdb_cache_key", None) != cache_key or getattr(self, "_mfdb_surface", None) is None:
+            self._mfdb_surface = render_magnifier_surface(self._buf, self._cx, self._cy, zoom=self._zoom, view_px=view_px)
+            self._mfdb_cache_key = cache_key
+        cr.set_source_surface(self._mfdb_surface, 0.0, 0.0)
         cr.paint()
         return True
 

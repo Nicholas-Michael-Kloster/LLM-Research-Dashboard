@@ -1506,13 +1506,8 @@ def launch_foundry_window(*, initial_view: str = "fleet") -> None:
 
         def _on_draw(self, area: Any, cr: cairo.Context) -> bool:
             alloc = area.get_allocation()
-            w, h = max(320, alloc.width), max(240, alloc.height)
-            if self.active_view == "fleet":
-                self.hit_regions = render_foundry_fleet_cairo(cr, w, h, self.fleet, selected_core=self.selected_core, hover_id=self.hover_id)
-            elif self.active_view == "pipeline":
-                crec = next((c for c in self.fleet.get("cores", []) if c["core"] == self.selected_core), self.fleet["cores"][0])
-                self.hit_regions = render_foundry_pipeline_cairo(cr, w, h, crec, selected_stage=self.selected_stage, hover_id=self.hover_id)
-            else:
+            w, h = max(320, int(alloc.width)), max(240, int(alloc.height))
+            if self.active_view == "compositor":
                 self.hit_regions = []
                 self.comp_geom = render_foundry_compositor_cairo(
                     cr, w, h,
@@ -1521,6 +1516,29 @@ def launch_foundry_window(*, initial_view: str = "fleet") -> None:
                     reactor_report=self.reactor_report,
                     drag_surface_id=self.drag_sid,
                 )
+                return False
+            cache_key = (
+                self.active_view,
+                w,
+                h,
+                self.selected_core,
+                self.selected_stage,
+                self.hover_id,
+                id(self.fleet),
+            )
+            if getattr(self, "_mfdb_cache_key", None) != cache_key or getattr(self, "_mfdb_surface", None) is None:
+                surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, w, h)
+                bcr = cairo.Context(surf)
+                if self.active_view == "fleet":
+                    self.hit_regions = render_foundry_fleet_cairo(bcr, w, h, self.fleet, selected_core=self.selected_core, hover_id=self.hover_id)
+                else:
+                    crec = next((c for c in self.fleet.get("cores", []) if c["core"] == self.selected_core), self.fleet["cores"][0])
+                    self.hit_regions = render_foundry_pipeline_cairo(bcr, w, h, crec, selected_stage=self.selected_stage, hover_id=self.hover_id)
+                surf.flush()
+                self._mfdb_surface = surf
+                self._mfdb_cache_key = cache_key
+            cr.set_source_surface(self._mfdb_surface, 0.0, 0.0)
+            cr.paint()
             return False
 
         def _on_press(self, _area: Any, ev: Any) -> bool:

@@ -160,7 +160,7 @@ def discover_model_catalog(overrides: dict[str, Any] | None = None, *, offline: 
                 })
                 seen.add(spec)
     if not offline:
-        env = auto_detect_environment(overrides)
+        env = auto_detect_environment(overrides, ollama_models=ollama_models, skip_zoe_probe=True)
         for t in env.get("available_targets") or env.get("targets") or []:
             if t["spec"].startswith("ollama/") or t["spec"] in seen:
                 continue

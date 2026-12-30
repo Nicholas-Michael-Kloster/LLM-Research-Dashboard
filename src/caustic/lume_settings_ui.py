@@ -198,9 +198,11 @@ class LumeSpectrumEqCanvas(Gtk.DrawingArea):
             "Interactive 5-band parametric equalizer curve and live 32-band C99 audio spectrum",
         )
 
-    def _start_anim(self) -> None:
+    def _start_anim(self, interval_ms: int = 33) -> None:
         if self._timer_id == 0:
-            self._timer_id = GLib.timeout_add(33, self._tick)
+            self._timer_interval_ms = int(interval_ms)
+            self._idle_ticks = 0
+            self._timer_id = GLib.timeout_add(self._timer_interval_ms, self._tick)
 
     def _stop_anim(self) -> None:
         if self._timer_id:
@@ -215,9 +217,21 @@ class LumeSpectrumEqCanvas(Gtk.DrawingArea):
             self._timer_id = 0
             return False
         tel = self._engine.dsp.get_telemetry()
-        # Only redraw continuously while audio is active or user is dragging a node
-        if tel.get("state") != "S0_IDLE" or self._drag_band >= 0 or float(tel.get("rms_db", -60.0)) > -58.0:
+        active = tel.get("state") != "S0_IDLE" or self._drag_band >= 0 or float(tel.get("rms_db", -60.0)) > -58.0
+        cur_iv = int(getattr(self, "_timer_interval_ms", 33))
+        if active:
+            self._idle_ticks = 0
             self.queue_draw()
+            if cur_iv > 33:
+                self._timer_interval_ms = 33
+                self._timer_id = GLib.timeout_add(33, self._tick)
+                return False
+        else:
+            self._idle_ticks = int(getattr(self, "_idle_ticks", 0)) + 1
+            if self._idle_ticks >= 15 and cur_iv < 250:
+                self._timer_interval_ms = 250
+                self._timer_id = GLib.timeout_add(250, self._tick)
+                return False
         return True
 
     def _plot_rect(self) -> tuple[float, float, float, float]:

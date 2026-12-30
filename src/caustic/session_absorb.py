@@ -427,12 +427,11 @@ def poll_ipc_commands(
 ) -> tuple[list[dict[str, Any]], int]:
     """Non-blocking O(1) tail of `ipc.jsonl` starting from `offset`."""
     target_ipc = Path(ipc_path).expanduser() if ipc_path is not None else get_ipc_path(data_dir)
-    if not target_ipc.is_file():
-        return [], offset
     try:
-        size = target_ipc.stat().st_size
+        st = os.stat(target_ipc)
     except OSError:
         return [], offset
+    size = st.st_size
     if size < offset:
         offset = 0
     if size == offset:

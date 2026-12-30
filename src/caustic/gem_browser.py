@@ -1065,6 +1065,11 @@ def open_gem_browser(
     else:
         ctx = wk_mod.WebContext.new_ephemeral()
         profile_mode = "ephemeral-0cookie"
+    try:
+        if hasattr(wk_mod, "CacheModel") and hasattr(ctx, "set_cache_model"):
+            ctx.set_cache_model(wk_mod.CacheModel.WEB_BROWSER)
+    except Exception:
+        pass
 
     prefs = BrowserPrefs(
         (prof_dir / "browser_prefs.json") if prof_dir is not None else None,
@@ -2391,6 +2396,8 @@ def open_gem_browser(
             ("set_enable_webrtc", True),
             ("set_enable_html5_local_storage", True),
             ("set_enable_html5_database", True),
+            ("set_enable_page_cache", True),
+            ("set_enable_write_console_messages_to_stdout", False),
             ("set_enable_back_forward_navigation_gestures", True),
             ("set_javascript_can_access_clipboard", True),
             ("set_allow_modal_dialogs", True),
@@ -2401,6 +2408,11 @@ def open_gem_browser(
                     getattr(settings, setter)(val)
                 except Exception:
                     pass
+        try:
+            if hasattr(wk_mod, "HardwareAccelerationPolicy") and hasattr(settings, "set_hardware_acceleration_policy"):
+                settings.set_hardware_acceleration_policy(wk_mod.HardwareAccelerationPolicy.ON_DEMAND)
+        except Exception:
+            pass
 
     def _create_tab(
         target_url: str | None = GEM_HOME_URI,
@@ -3314,18 +3326,33 @@ def open_gem_browser(
         else:
             blue_panel.hide()
 
+    tail_timer_holder: list[int] = [0]
+
+    def _start_tail_timer() -> None:
+        if tail_timer_holder[0] == 0 and engine_state["alive"]:
+            tail_timer_holder[0] = GLib.timeout_add(1500, _refresh_session_tail)
+
+    def _stop_tail_timer() -> None:
+        if tail_timer_holder[0]:
+            try:
+                GLib.source_remove(tail_timer_holder[0])
+            except Exception:
+                pass
+            tail_timer_holder[0] = 0
+
     def _on_pink_toggled(btn: Any) -> None:
         if btn.get_active():
             pink_panel.show_all()
             _refresh_session_tail()
+            _start_tail_timer()
         else:
             pink_panel.hide()
+            _stop_tail_timer()
 
     def _refresh_session_tail() -> bool:
-        if not engine_state["alive"]:
+        if not engine_state["alive"] or not pink_panel.get_visible():
+            tail_timer_holder[0] = 0
             return False
-        if not pink_panel.get_visible():
-            return True
         try:
             rows, _total = session.store.query_window(limit=8, newest_first=True)
             top_seq = int(rows[0].get("seq", -1)) if rows else -1
@@ -5258,16 +5285,11 @@ def open_gem_browser(
     vbox.pack_start(dl_bar, False, False, 0)
     vbox.pack_start(status_lbl, False, False, 0)
 
-    tail_timer_id = GLib.timeout_add(1500, _refresh_session_tail)
-
     def _on_win_destroy(*_: Any) -> None:
         engine_state["alive"] = False
         _clear_permission_bar(deny=True)
         pulse_dispatcher.stop()
-        try:
-            GLib.source_remove(tail_timer_id)
-        except Exception:
-            pass
+        _stop_tail_timer()
 
     win.connect("destroy", _on_win_destroy)
 

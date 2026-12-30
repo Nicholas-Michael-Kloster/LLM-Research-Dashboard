@@ -57,10 +57,23 @@ import urllib.error
 import urllib.request
 import wave
 
-from .ccpm_kernel import constitutional_metadata
 from .events import CausticSession, resolve_active_session
 from .explain_anything import redact_text_for_explain
 from .platform_compat import get_os_config_dir
+
+
+def constitutional_metadata() -> dict[str, Any]:
+    """Canonical 7-invariant non-clinical metadata without eager kernel imports."""
+    return {
+        "advisory_only": True,
+        "clinical_action_authorized": False,
+        "cure_claim": False,
+        "wet_lab_validation_required": True,
+        "sentience_claimed": False,
+        "zoe_clone_claimed": False,
+        "l5_agi_qualified": False,
+        "tokens_used": 0,
+    }
 
 # ---------------------------------------------------------------------------
 # Constants, FX / EQ Tables, and Shared Defaults
@@ -356,18 +369,30 @@ def ensure_lume_dsp_so(cache_dir: Path | None = None) -> tuple[Path | None, str]
     if so_path.is_file():
         return so_path, digest
 
+    # Reuse Makefile-prebuilt shared library when it is at least as fresh as all sources.
+    if cache_dir is None:
+        prebuilt_so = c99_dir / "libdri_lume_dsp.so"
+        if prebuilt_so.is_file():
+            try:
+                so_mtime = prebuilt_so.stat().st_mtime_ns
+                if all(p.stat().st_mtime_ns <= so_mtime for p in (src_c, src_h, ops_h)):
+                    return prebuilt_so, digest
+            except OSError:
+                pass
+
     gcc = shutil.which("gcc") or shutil.which("cc")
     if not gcc:
         return None, digest
 
     tmp_so = out_dir / f".libdri_lume_dsp_{digest}.{os.getpid()}.tmp.so"
     cmd = [
-        gcc, "-O2", "-std=c99", "-Wall", "-Wextra", "-Werror",
+        gcc, "-O3", "-std=c99", "-Wall", "-Wextra", "-Werror",
+        "-fno-semantic-interposition", "-Wl,-Bsymbolic-functions",
         "-shared", "-fPIC", f"-I{c99_dir}",
     ]
     mach = platform.machine().lower()
     if mach in ("x86_64", "amd64"):
-        cmd.append("-msse4.2")
+        cmd.extend(["-msse4.2", "-mpopcnt", "-mbmi", "-mbmi2"])
     cmd += [str(src_c), "-lm", "-o", str(tmp_so)]
     try:
         rc = subprocess.run(cmd, capture_output=True, timeout=20)

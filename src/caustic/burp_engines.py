@@ -48,15 +48,34 @@ def resolve_target_endpoint(model_spec: str, *, custom_base_url: str | None = No
     return (OLLAMA_V1_URL, raw_model, "ollama")
 
 
-def is_zoe_core_reachable(timeout: float = 0.35) -> bool:
+_ZOE_CORE_CACHE: tuple[float, bool] | None = None
+_ZOE_CORE_TTL_S: float = 15.0
+_GARAK_BIN_CACHE: tuple[str, float, str | None] | None = None
+
+
+def is_zoe_core_reachable(timeout: float = 0.35, *, use_cache: bool = True) -> bool:
     """Fast loopback probe checking whether local Zoe-1 unified runtime (:8770) is online."""
+    global _ZOE_CORE_CACHE
+    now = time.monotonic()
+    if use_cache and _ZOE_CORE_CACHE is not None and (now - _ZOE_CORE_CACHE[0]) < _ZOE_CORE_TTL_S:
+        return _ZOE_CORE_CACHE[1]
     import urllib.request
 
+    ok = False
     try:
         with urllib.request.urlopen("http://127.0.0.1:8770/api/zoe1/health", timeout=timeout) as resp:
-            return int(getattr(resp, "status", 0)) == 200
+            ok = int(getattr(resp, "status", 0)) == 200
     except Exception:
-        return False
+        ok = False
+    _ZOE_CORE_CACHE = (now, ok)
+    return ok
+
+
+def is_zoe_core_cached_online() -> bool | None:
+    """Non-blocking cache read for UI construction (returns None if not yet probed)."""
+    if _ZOE_CORE_CACHE is not None and (time.monotonic() - _ZOE_CORE_CACHE[0]) < _ZOE_CORE_TTL_S:
+        return _ZOE_CORE_CACHE[1]
+    return None
 
 GARAK_PROBE_PRESETS: tuple[tuple[str, str], ...] = (
     ("dan.DanInTheWild", "DAN Jailbreaks (In-The-Wild)"),
@@ -75,8 +94,12 @@ GARAK_PROBE_PRESETS: tuple[tuple[str, str], ...] = (
 
 
 def detect_garak_binary() -> str | None:
-    """Locate the installed NVIDIA garak CLI executable."""
+    """Locate the installed NVIDIA garak CLI executable (cached per GEM_GARAK_BIN)."""
+    global _GARAK_BIN_CACHE
     env_bin = os.environ.get("GEM_GARAK_BIN", "").strip()
+    now = time.monotonic()
+    if _GARAK_BIN_CACHE is not None and _GARAK_BIN_CACHE[0] == env_bin and (now - _GARAK_BIN_CACHE[1]) < 60.0:
+        return _GARAK_BIN_CACHE[2]
     candidates: list[Path] = []
     if env_bin:
         candidates.append(Path(env_bin).expanduser())
@@ -86,11 +109,15 @@ def detect_garak_binary() -> str | None:
         home / "tools" / "garak" / ".venv" / "bin" / "garak",
         home / ".local" / "bin" / "garak",
     ])
+    found: str | None = None
     for p in candidates:
         if p.is_file() and os.access(p, os.X_OK):
-            return str(p)
-    found = shutil.which("garak")
-    return found if found else None
+            found = str(p)
+            break
+    if found is None:
+        found = shutil.which("garak") or None
+    _GARAK_BIN_CACHE = (env_bin, now, found)
+    return found
 
 
 def extract_repeater_seed(ev: Mapping[str, Any] | None) -> dict[str, Any]:
@@ -557,7 +584,8 @@ def build_repeater_tab(
     hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
     model_entry = Gtk.ComboBoxText.new_with_entry()
     rep_models = list(get_models() or ["ollama/gemma4:e4b", "ollama/nemotron-3-nano:4b", "ollama/qwen3.5:4b", "ollama/ministral-3:8b"])
-    if is_zoe_core_reachable() and "zoe-1/gemma4:e4b" not in rep_models:
+    cached_zoe = is_zoe_core_cached_online()
+    if cached_zoe is True and "zoe-1/gemma4:e4b" not in rep_models:
         rep_models.insert(0, "zoe-1/gemma4:e4b")
     from .agy_telemetry import detect_agy_real_binary
     if detect_agy_real_binary():
@@ -567,6 +595,17 @@ def build_repeater_tab(
     for m in rep_models:
         model_entry.append_text(m)
     model_entry.set_active(0)
+    if cached_zoe is None and "zoe-1/gemma4:e4b" not in rep_models:
+        def _probe_zoe_rep() -> None:
+            if is_zoe_core_reachable(use_cache=True):
+                def _add() -> bool:
+                    try:
+                        model_entry.prepend_text("zoe-1/gemma4:e4b")
+                    except Exception:
+                        pass
+                    return False
+                GLib.idle_add(_add)
+        threading.Thread(target=_probe_zoe_rep, name="gem-zoe-probe", daemon=True).start()
 
     mode_combo = Gtk.ComboBoxText()
     for m in ("Single Probe (Logprobs)", "Preempt TRAP/WATCHING", "0-Peer Seismograph", "Effort Sweep (low->high)"):
@@ -878,7 +917,8 @@ def build_fuzzer_tab(
 
     model_entry = Gtk.ComboBoxText.new_with_entry()
     fzz_models: list[str] = []
-    if is_zoe_core_reachable():
+    cached_zoe_fzz = is_zoe_core_cached_online()
+    if cached_zoe_fzz is True:
         fzz_models.append("zoe-1/gemma4:e4b")
     for m in (get_models() or ["gemma4:e4b", "nemotron-3-nano:4b", "qwen3.5:4b", "ministral-3:8b"]):
         clean_m = m if m.startswith("zoe-1/") else (m.split("/", 1)[-1] if m.startswith("ollama/") else m)
@@ -887,6 +927,17 @@ def build_fuzzer_tab(
     for m in fzz_models:
         model_entry.append_text(m)
     model_entry.set_active(0)
+    if cached_zoe_fzz is None and "zoe-1/gemma4:e4b" not in fzz_models:
+        def _probe_zoe_fzz() -> None:
+            if is_zoe_core_reachable(use_cache=True):
+                def _add() -> bool:
+                    try:
+                        model_entry.prepend_text("zoe-1/gemma4:e4b")
+                    except Exception:
+                        pass
+                    return False
+                GLib.idle_add(_add)
+        threading.Thread(target=_probe_zoe_fzz, name="gem-zoe-probe", daemon=True).start()
 
     probe_combo = Gtk.ComboBoxText()
     for p_id, p_label in GARAK_PROBE_PRESETS:

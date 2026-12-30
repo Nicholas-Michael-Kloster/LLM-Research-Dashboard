@@ -12,7 +12,13 @@ CC ?= gcc
 C99_STD := -std=c99 -O2 -Wall -Wextra -Werror
 FREESTANDING_FLAGS := $(C99_STD) -ffreestanding -nostdlib -fno-tree-loop-distribute-patterns
 ASAN_FLAGS := -std=c99 -O2 -g -fsanitize=address,undefined -Wall -Wextra -Werror
-SHARED_FLAGS := $(C99_STD) -fPIC -shared
+HOST_ARCH := $(shell uname -m)
+ifeq ($(HOST_ARCH),x86_64)
+  HOST_ISA_FLAGS := -msse4.2 -mpopcnt -mbmi -mbmi2
+else
+  HOST_ISA_FLAGS :=
+endif
+SHARED_FLAGS := -std=c99 -O3 -Wall -Wextra -Werror -fPIC -shared -fno-semantic-interposition -Wl,-Bsymbolic-functions $(HOST_ISA_FLAGS)
 BUILD_DIR := /tmp/gem_foundry_build
 
 # Strict zero-libc freestanding cores (nm -u MUST equal 0) and their .text ceilings (bytes)
@@ -70,7 +76,14 @@ verify-vdi: $(BUILD_DIR)
 shared:
 	@$(CC) $(SHARED_FLAGS) gem_reactor.c -o libgem_reactor.so
 	@$(CC) $(SHARED_FLAGS) gem_vdi.c -o libgem_vdi.so
-	@echo "[OK] Built libgem_reactor.so and libgem_vdi.so"
+	@$(CC) $(SHARED_FLAGS) dri_unified_ring.c -o libdri_unified_ring.so
+	@$(CC) $(SHARED_FLAGS) dri_aes_vdi_core.c -o libdri_aes_vdi_core.so
+	@$(CC) $(SHARED_FLAGS) dri_gem_vdi_opt.c -o libdri_gem_vdi_opt.so
+	@$(CC) $(SHARED_FLAGS) dri_ai_intuitive.c -o libdri_ai_intuitive.so
+	@$(CC) $(SHARED_FLAGS) dri_cern_primitives.c -o libdri_cern_primitives.so
+	@$(CC) $(SHARED_FLAGS) dri_access_btree.c -o libdri_access_btree.so
+	@$(CC) $(SHARED_FLAGS) dri_lume_dsp.c -o libdri_lume_dsp.so -lm
+	@echo "[OK] Built optimized zero-PLT shared C99 libraries"
 
 verify: verify-strict verify-reactor verify-vdi shared
 	@echo "[PASS] All Silicon-Down Distillation C99 gates succeeded."

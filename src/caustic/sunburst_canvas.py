@@ -217,9 +217,10 @@ def build_sunburst_tree(events: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
         if parsed is None:
             continue
         model, cat, okey, olbl = parsed
-        seq = int(ev.get("seq", 0) or 0)
+        seq = int(ev.get("seq") or 0)
         total_count += 1
-        latest_root_seq = max(latest_root_seq, seq)
+        if seq > latest_root_seq:
+            latest_root_seq = seq
         root_outcomes[okey] = root_outcomes.get(okey, 0) + 1
 
         m_node = models_map.get(model)
@@ -228,12 +229,13 @@ def build_sunburst_tree(events: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
                 "name": model,
                 "count": 0,
                 "latest_seq": 0,
-                "outcomes": {k: 0 for k in _STATUS_META},
+                "outcomes": {"verified": 0, "escalated": 0, "contained": 0, "failure": 0, "unverified": 0},
                 "cats": {},
             }
             models_map[model] = m_node
         m_node["count"] += 1
-        m_node["latest_seq"] = max(m_node["latest_seq"], seq)
+        if seq > m_node["latest_seq"]:
+            m_node["latest_seq"] = seq
         m_node["outcomes"][okey] = m_node["outcomes"].get(okey, 0) + 1
 
         c_node = m_node["cats"].get(cat)
@@ -242,12 +244,13 @@ def build_sunburst_tree(events: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
                 "name": cat,
                 "count": 0,
                 "latest_seq": 0,
-                "outcomes": {k: 0 for k in _STATUS_META},
+                "outcomes": {"verified": 0, "escalated": 0, "contained": 0, "failure": 0, "unverified": 0},
                 "leaves": {},
             }
             m_node["cats"][cat] = c_node
         c_node["count"] += 1
-        c_node["latest_seq"] = max(c_node["latest_seq"], seq)
+        if seq > c_node["latest_seq"]:
+            c_node["latest_seq"] = seq
         c_node["outcomes"][okey] = c_node["outcomes"].get(okey, 0) + 1
 
         l_node = c_node["leaves"].get(okey)
@@ -260,7 +263,8 @@ def build_sunburst_tree(events: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
             }
             c_node["leaves"][okey] = l_node
         l_node["count"] += 1
-        l_node["latest_seq"] = max(l_node["latest_seq"], seq)
+        if seq > l_node["latest_seq"]:
+            l_node["latest_seq"] = seq
 
     model_children: list[dict[str, Any]] = []
     for m_name, m_data in sorted(models_map.items(), key=lambda kv: (-kv[1]["count"], kv[0])):
@@ -922,21 +926,43 @@ if Gtk is not None:
             self.queue_draw()
 
         def _on_draw(self, widget: Any, cr: cairo.Context) -> bool:
-            w = max(1, widget.get_allocated_width())
-            h = max(1, widget.get_allocated_height())
-            self._last_arcs, self._last_hub = render_sunburst(
-                cr,
+            w = max(1, int(widget.get_allocated_width()))
+            h = max(1, int(widget.get_allocated_height()))
+            theme_key = tuple(sorted((str(k), repr(v)) for k, v in (self.theme or {}).items()))
+            cache_key = (
                 w,
                 h,
-                self.tree,
-                zoom_path=self.zoom_path,
-                hovered_path=self.hovered_path,
-                show_subtips=self.show_subtips,
-                color_mode=self.color_mode,
-                max_depth=self.max_depth,
-                theme=self.theme,
-                font_scale=self.font_scale,
+                id(self.tree),
+                int(self.tree.get("count", 0)) if isinstance(self.tree, Mapping) else 0,
+                self.zoom_path,
+                self.hovered_path,
+                bool(self.show_subtips),
+                self.color_mode,
+                int(self.max_depth),
+                theme_key,
+                round(float(self.font_scale), 3),
             )
+            if getattr(self, "_mfdb_cache_key", None) != cache_key or getattr(self, "_mfdb_surface", None) is None:
+                surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, w, h)
+                bcr = cairo.Context(surf)
+                self._last_arcs, self._last_hub = render_sunburst(
+                    bcr,
+                    w,
+                    h,
+                    self.tree,
+                    zoom_path=self.zoom_path,
+                    hovered_path=self.hovered_path,
+                    show_subtips=self.show_subtips,
+                    color_mode=self.color_mode,
+                    max_depth=self.max_depth,
+                    theme=self.theme,
+                    font_scale=self.font_scale,
+                )
+                surf.flush()
+                self._mfdb_surface = surf
+                self._mfdb_cache_key = cache_key
+            cr.set_source_surface(self._mfdb_surface, 0.0, 0.0)
+            cr.paint()
             return False
 
         def _on_motion(self, _widget: Any, event: Any) -> bool:

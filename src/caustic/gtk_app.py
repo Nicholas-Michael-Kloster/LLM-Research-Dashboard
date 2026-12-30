@@ -5,6 +5,7 @@ Axiom: measurement != evidence != belief update != action
 """
 from __future__ import annotations
 
+import importlib
 import json
 import math
 import os
@@ -18,7 +19,7 @@ import threading
 import time
 from collections import deque
 from pathlib import Path
-from typing import Any, Mapping, Sequence
+from typing import Any, Callable, Mapping, Sequence
 
 import gi
 
@@ -30,9 +31,6 @@ gi.require_version("Vte", "2.91")
 from gi.repository import Gio, GLib, Gdk, GdkPixbuf, Gtk, Pango, Vte  # noqa: E402
 
 import cairo  # noqa: E402
-
-from zoe_mode.providers import DEMO_PRESETS, parse_model_spec  # noqa: E402
-from zoe_mode.steer import BlackBoxSteerer  # noqa: E402
 
 from . import CAUSTIC_VERSION  # noqa: E402
 from .events import (  # noqa: E402
@@ -66,28 +64,6 @@ from .merge_workspace import (  # noqa: E402
     MergeDropWorkspace,
     attach_treeview_merge_drag_source,
 )
-from .burp_engines import (  # noqa: E402
-    build_fuzzer_tab,
-    build_intercept_drawer,
-    build_repeater_tab,
-)
-from .gem_browser import open_gem_browser, webkit2_available  # noqa: E402
-from .models_hub import (  # noqa: E402
-    discover_model_catalog,
-    download_huggingface_model,
-    download_ollama_model,
-    search_huggingface_models,
-)
-from .licensing import (  # noqa: E402
-    DEFAULT_STORE_URL,
-    LicenseEntitlementError,
-    install_license_file,
-    load_active_license,
-)
-from .pro_model_pack import (  # noqa: E402
-    install_pro_pack,
-    list_installed_pro_packs,
-)
 from .optics_canvas import (  # noqa: E402
     CausticOpticsCanvas,
     FlipRadarCanvas,
@@ -97,29 +73,6 @@ from .optics_canvas import (  # noqa: E402
     update_canvas_state,
 )
 from .sunburst_canvas import SunburstCanvas, build_sunburst_tree  # noqa: E402
-from .research_tools import (  # noqa: E402
-    BENCHMARK_ALIASES,
-    DEFAULT_PROOF_NAME,
-    TaintProxyHandle,
-    run_benchmark_suite,
-    run_claim_audit,
-    run_proof_suite,
-    run_zoe_observe,
-    start_taint_proxy,
-)
-from .setup_dialog import ModelSetupDialog  # noqa: E402
-from .frontier_lab import (  # noqa: E402
-    audit_cot_faithfulness,
-    audit_tool_trajectory,
-    demo_checkpoint_diff_pair,
-    demo_cot_traces,
-    demo_redteam_probes,
-    demo_tool_trajectory_attack,
-    demo_whitebox_layers,
-    diff_checkpoints,
-    ingest_whitebox_trace,
-    run_redteam_audit,
-)
 from .telemetry_stats import (  # noqa: E402
     FlowBackpressureController,
     export_session_analytics_csv,
@@ -138,11 +91,6 @@ from .session_absorb import (  # noqa: E402
     unregister_live_window,
 )
 from .agy_transcript_tap import AgyTranscriptTap  # noqa: E402
-from .coprocessor import (  # noqa: E402
-    GEM_COPROCESSOR_TOOLS,
-    dispatch_gem_coprocessor,
-    fix_coprocessor_live,
-)
 from .explain_anything import (  # noqa: E402
     build_explain_prompt,
     build_spoken_explanation,
@@ -153,51 +101,6 @@ from .explain_anything import (  # noqa: E402
     write_explain_capsule,
 )
 from .lume_accessibility import LumeAccessibilityEngine  # noqa: E402
-from .gem_graph_gallery import (  # noqa: E402
-    GRAPH_GALLERY_CSS,
-    GemGraphGalleryView,
-    export_graph_png,
-)
-from .gem_wordchart_studio import (  # noqa: E402
-    WORDCHART_CSS,
-    GemWordchartStudioView,
-    export_wordchart_markdown,
-    export_wordchart_pdf,
-    export_wordchart_png,
-)
-from .gem_presentation_deck import (  # noqa: E402
-    DECK_STUDIO_CSS,
-    GemPresentationDeckView,
-    GemSlideShowWindow,
-    export_deck_pdf,
-    export_deck_png_batch,
-    save_deck_archive,
-)
-from .ccpm_kernel import RTMKernel  # noqa: E402
-from .ccpm_math import BicameralVerifierWrapper  # noqa: E402
-from .gem_systat_view import SYSTAT_CSS, GemSystatView  # noqa: E402
-from .gem_desktop_publisher import DESKTOP_PUBLISHER_CSS, GemDesktopPublisherView  # noqa: E402
-from .gem_artline_studio import ARTLINE_STUDIO_CSS, GemArtlineStudioView  # noqa: E402
-from .gem_draw_studio import DRAW_STUDIO_CSS, GemDrawStudioView  # noqa: E402
-from .gem_vdi_studio import VDI_STUDIO_CSS, GemVdiStudioView  # noqa: E402
-from .gem_scan_studio import SCAN_STUDIO_CSS, GemScanStudioView  # noqa: E402
-from .gem_first_word import FIRST_WORD_CSS, GemFirstWordView  # noqa: E402
-from .dri_sid_debugger import SID_DEBUG_CSS, GemSidDebugView  # noqa: E402
-from .dri_display_manager import DISPLAY_MANAGER_CSS  # noqa: E402
-from .gem_app_library import APP_LIBRARY_CSS, AppLibraryModel, GemAppLibraryView  # noqa: E402
-from .gem_idea_vault import IDEA_VAULT_CSS, GemIdeaVaultView, IdeaVaultStore  # noqa: E402
-from .gem_capture_ui import GEM_CAPTURE_CSS, GemCaptureView  # noqa: E402
-from .gem_live_telemetry_view import (  # noqa: E402
-    GemDynamicPluginView,
-    GemLiveMonitorView,
-    GemPresentationTeamView,
-    load_dynamic_plugins,
-)
-from .gem_rome_os_view import ROME_OS_CSS, GemRomeOsView  # noqa: E402
-from .gem_cern_hci_view import CERN_HCI_CSS, GemCernHciView  # noqa: E402
-from .gem_comms_view import COMMS_CSS, GemCommsView  # noqa: E402
-from .gem_tracking import GemTrackingView  # noqa: E402
-from .ai_os_spine import GemAiOsSpine  # noqa: E402
 from .speedstart_bundle import SpeedStartBus  # noqa: E402
 from .gem_os_shell import (  # noqa: E402
     DEFAULT_CANVAS_ICONS,
@@ -227,6 +130,106 @@ from .gem_os_shell import (  # noqa: E402
     update_graph_prefs as _update_shell_graph_prefs,
     update_wordchart_prefs as _update_shell_wordchart_prefs,
 )
+
+# Lightweight constants avoiding heavy eager imports of numpy/urllib/research/coprocessor at startup.
+BENCHMARK_ALIASES: dict[str, str] = {
+    "bluffing": "open_weight_bluffing_suite_v1.jsonl",
+    "hard300": "hard_math_code_logic_300_v1.jsonl",
+    "code60": "hard_executable_code_60_v1.jsonl",
+    "snowball": "multiturn_snowball_suite_v1.jsonl",
+    "claims": "freeform_claim_stripping_suite_v1.jsonl",
+    "specialist": "specialist_vs_generalist_suite_v1.jsonl",
+}
+DEFAULT_PROOF_NAME: str = "verify_synchronous_observer_bisimulation_v1.py"
+DEFAULT_STORE_URL: str = "https://buy.nuclide-research.com/"
+
+_LAZY_GTK_IMPORTS: dict[str, tuple[str, str]] = {
+    "DEMO_PRESETS": ("zoe_mode.providers", "DEMO_PRESETS"),
+    "parse_model_spec": ("zoe_mode.providers", "parse_model_spec"),
+    "BlackBoxSteerer": ("zoe_mode.steer", "BlackBoxSteerer"),
+    "build_fuzzer_tab": (".burp_engines", "build_fuzzer_tab"),
+    "build_intercept_drawer": (".burp_engines", "build_intercept_drawer"),
+    "build_repeater_tab": (".burp_engines", "build_repeater_tab"),
+    "open_gem_browser": (".gem_browser", "open_gem_browser"),
+    "webkit2_available": (".gem_browser", "webkit2_available"),
+    "discover_model_catalog": (".models_hub", "discover_model_catalog"),
+    "download_huggingface_model": (".models_hub", "download_huggingface_model"),
+    "download_ollama_model": (".models_hub", "download_ollama_model"),
+    "search_huggingface_models": (".models_hub", "search_huggingface_models"),
+    "LicenseEntitlementError": (".licensing", "LicenseEntitlementError"),
+    "install_license_file": (".licensing", "install_license_file"),
+    "load_active_license": (".licensing", "load_active_license"),
+    "install_pro_pack": (".pro_model_pack", "install_pro_pack"),
+    "list_installed_pro_packs": (".pro_model_pack", "list_installed_pro_packs"),
+    "TaintProxyHandle": (".research_tools", "TaintProxyHandle"),
+    "run_benchmark_suite": (".research_tools", "run_benchmark_suite"),
+    "run_claim_audit": (".research_tools", "run_claim_audit"),
+    "run_proof_suite": (".research_tools", "run_proof_suite"),
+    "run_zoe_observe": (".research_tools", "run_zoe_observe"),
+    "start_taint_proxy": (".research_tools", "start_taint_proxy"),
+    "ModelSetupDialog": (".setup_dialog", "ModelSetupDialog"),
+    "audit_cot_faithfulness": (".frontier_lab", "audit_cot_faithfulness"),
+    "audit_tool_trajectory": (".frontier_lab", "audit_tool_trajectory"),
+    "demo_checkpoint_diff_pair": (".frontier_lab", "demo_checkpoint_diff_pair"),
+    "demo_cot_traces": (".frontier_lab", "demo_cot_traces"),
+    "demo_redteam_probes": (".frontier_lab", "demo_redteam_probes"),
+    "demo_tool_trajectory_attack": (".frontier_lab", "demo_tool_trajectory_attack"),
+    "demo_whitebox_layers": (".frontier_lab", "demo_whitebox_layers"),
+    "diff_checkpoints": (".frontier_lab", "diff_checkpoints"),
+    "ingest_whitebox_trace": (".frontier_lab", "ingest_whitebox_trace"),
+    "run_redteam_audit": (".frontier_lab", "run_redteam_audit"),
+    "GEM_COPROCESSOR_TOOLS": (".coprocessor", "GEM_COPROCESSOR_TOOLS"),
+    "dispatch_gem_coprocessor": (".coprocessor", "dispatch_gem_coprocessor"),
+    "fix_coprocessor_live": (".coprocessor", "fix_coprocessor_live"),
+    "export_graph_png": (".gem_graph_gallery", "export_graph_png"),
+    "export_wordchart_markdown": (".gem_wordchart_studio", "export_wordchart_markdown"),
+    "export_wordchart_pdf": (".gem_wordchart_studio", "export_wordchart_pdf"),
+    "export_wordchart_png": (".gem_wordchart_studio", "export_wordchart_png"),
+    "GemSlideShowWindow": (".gem_presentation_deck", "GemSlideShowWindow"),
+    "export_deck_pdf": (".gem_presentation_deck", "export_deck_pdf"),
+    "export_deck_png_batch": (".gem_presentation_deck", "export_deck_png_batch"),
+    "save_deck_archive": (".gem_presentation_deck", "save_deck_archive"),
+    "GemDynamicPluginView": (".gem_live_telemetry_view", "GemDynamicPluginView"),
+    "GemLiveMonitorView": (".gem_live_telemetry_view", "GemLiveMonitorView"),
+    "GemPresentationTeamView": (".gem_live_telemetry_view", "GemPresentationTeamView"),
+    "load_dynamic_plugins": (".gem_live_telemetry_view", "load_dynamic_plugins"),
+}
+
+
+def _resolve_gtk_lazy(name: str) -> Any:
+    mod_name, attr_name = _LAZY_GTK_IMPORTS[name]
+    mod = importlib.import_module(mod_name, package=__package__ if mod_name.startswith(".") else None)
+    val = getattr(mod, attr_name)
+    globals()[name] = val
+    return val
+
+
+def _make_gtk_lazy_callable(name: str) -> Any:
+    def _proxy(*args: Any, **kwargs: Any) -> Any:
+        return _resolve_gtk_lazy(name)(*args, **kwargs)
+    _proxy.__name__ = name
+    return _proxy
+
+
+for _gk in _LAZY_GTK_IMPORTS:
+    if _gk not in ("DEMO_PRESETS", "GEM_COPROCESSOR_TOOLS", "LicenseEntitlementError"):
+        globals()[_gk] = _make_gtk_lazy_callable(_gk)
+
+
+_LOADED_LAZY_CSS_KEYS: set[str] = set()
+
+
+def _ensure_lazy_css(key: str, css_text: str) -> None:
+    """Install a lazy studio's theme-neutral CSS once per screen."""
+    if not css_text or key in _LOADED_LAZY_CSS_KEYS:
+        return
+    screen = Gdk.Screen.get_default()
+    if screen is None:
+        return
+    prov = Gtk.CssProvider()
+    prov.load_from_data(css_text.encode("utf-8"))
+    Gtk.StyleContext.add_provider_for_screen(screen, prov, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+    _LOADED_LAZY_CSS_KEYS.add(key)
 
 register_dynamic_app_spec(
     GemAppSpec(
@@ -283,7 +286,7 @@ CSS = """
 .gem-highlight-btn { padding: 2px 9px; font-weight: 600; min-height: 26px; }
 .gem-tour-spotlight { border: 2px solid #EC4899; box-shadow: 0 0 0 2px rgba(236, 72, 153, 0.35); border-radius: 6px; }
 .gem-tour-step-badge { font-weight: 700; color: #38BDF8; }
-""" + BURP_CSS + SHELL_CSS + GRAPH_GALLERY_CSS + WORDCHART_CSS + DECK_STUDIO_CSS + SYSTAT_CSS + DESKTOP_PUBLISHER_CSS + ARTLINE_STUDIO_CSS + DRAW_STUDIO_CSS + VDI_STUDIO_CSS + SCAN_STUDIO_CSS + FIRST_WORD_CSS + SID_DEBUG_CSS + DISPLAY_MANAGER_CSS + APP_LIBRARY_CSS + IDEA_VAULT_CSS + GEM_CAPTURE_CSS + ROME_OS_CSS + CERN_HCI_CSS + COMMS_CSS
+""" + BURP_CSS + SHELL_CSS
 
 GNOME_ACCENTS: dict[str, str] = {
     "blue": "#3584e4", "teal": "#2190a4", "green": "#3a944a", "yellow": "#c88800",
@@ -676,7 +679,18 @@ class CausticWindow(Gtk.ApplicationWindow):
             start_control_socket=(tour_ipc is None),
             on_caption_changed=self._on_lume_caption_changed,
         )
-        self.steerer = BlackBoxSteerer({"demo_chunk_delay_s": demo_delay_s})
+        self._demo_delay_s = float(demo_delay_s)
+        self._steerer: Any = None
+        self._lazy_panels: dict[str, Any] = {}
+        self._lazy_panel_hosts: dict[str, Gtk.Box] = {}
+        self._lazy_panel_factories: dict[str, Callable[[], Any]] = {}
+        self._bicameral_kernel_inst: Any = None
+        self._bicameral_verifier_inst: Any = None
+        self._ai_os_spine_inst: Any = None
+        self._explain_hooks_installed: bool = False
+        self._sunburst_dirty: bool = False
+        self._idle_poll_ticks: int = 0
+        self._poll_interval_ms: int = 50
         self.prefs = load_prefs()
         self.events: list[dict[str, Any]] = []
         self.cancel_event = threading.Event()
@@ -816,20 +830,215 @@ class CausticWindow(Gtk.ApplicationWindow):
         self._poll_id = GLib.timeout_add(50, self._poll_events)
         self._btw_badge_id = GLib.timeout_add_seconds(2, self._poll_btw_badge)
         self._dynamic_plugins_mtime: float = 0.0
-        self._dynamic_plugin_views: dict[str, GemDynamicPluginView] = {}
-        self._dynamic_plugin_timer_id = GLib.timeout_add_seconds(2, self._poll_dynamic_plugins)
+        self._dynamic_plugin_views: dict[str, Any] = {}
+        self._dynamic_plugin_timer_id = GLib.timeout_add_seconds(3, self._poll_dynamic_plugins)
         GLib.idle_add(lambda: (self._poll_dynamic_plugins(), False)[1])
         self._agy_tap = AgyTranscriptTap()
         self._agy_tap_id = 0
         if self._tour_ipc_path is None and os.environ.get("CAUSTIC_DISABLE_AGY_TAP", "") != "1":
-            self._agy_tap_id = GLib.timeout_add_seconds(1, self._poll_agy_live_tap)
+            self._agy_tap_id = GLib.timeout_add_seconds(2, self._poll_agy_live_tap)
         GLib.idle_add(lambda: (self._poll_btw_badge(), False)[1])
         GLib.idle_add(self.refresh_model_rack)
+
+    @property
+    def steerer(self) -> Any:
+        if self._steerer is None:
+            self._steerer = BlackBoxSteerer({"demo_chunk_delay_s": self._demo_delay_s})
+        return self._steerer
+
+    @steerer.setter
+    def steerer(self, value: Any) -> None:
+        self._steerer = value
+
+    def _is_panel_loaded(self, key: str) -> bool:
+        return key in getattr(self, "_lazy_panels", {})
+
+    def _ensure_bp_panel(self, key: str) -> Any:
+        """Materialize a lazy dedicated GEM full-panel app once on first click or attribute access."""
+        loaded = self._lazy_panels.get(key)
+        if loaded is not None:
+            return loaded
+        factory = self._lazy_panel_factories.get(key)
+        if factory is None:
+            return None
+        res = factory()
+        if isinstance(res, tuple) and len(res) == 3:
+            obj, widget, css_text = res
+        elif isinstance(res, tuple) and len(res) == 2:
+            obj, widget = res
+            css_text = ""
+        else:
+            obj, widget, css_text = res, getattr(res, "widget", None), ""
+        if css_text:
+            _ensure_lazy_css(key, css_text)
+        self._lazy_panels[key] = obj
+        host = self._lazy_panel_hosts.get(key)
+        if host is not None and widget is not None and widget.get_parent() is None:
+            host.pack_start(widget, True, True, 0)
+            if self._theme is not None and hasattr(obj, "set_theme"):
+                try:
+                    obj.set_theme(self._theme)
+                except Exception:
+                    pass
+            if hasattr(obj, "set_font_scale"):
+                try:
+                    obj.set_font_scale(self._font_scale)
+                except Exception:
+                    pass
+            if self._explain_hooks_installed:
+                self._wire_explain_subtree(host)
+            host.show_all()
+        return obj
+
+    @property
+    def bicameral_kernel(self) -> Any:
+        if self._bicameral_kernel_inst is None:
+            from .ccpm_kernel import RTMKernel
+            self._bicameral_kernel_inst = RTMKernel(num_consoles=4)
+        return self._bicameral_kernel_inst
+
+    @bicameral_kernel.setter
+    def bicameral_kernel(self, value: Any) -> None:
+        self._bicameral_kernel_inst = value
+
+    @property
+    def bicameral_verifier(self) -> Any:
+        if self._bicameral_verifier_inst is None:
+            from .ccpm_math import BicameralVerifierWrapper
+            self._bicameral_verifier_inst = BicameralVerifierWrapper()
+        return self._bicameral_verifier_inst
+
+    @bicameral_verifier.setter
+    def bicameral_verifier(self, value: Any) -> None:
+        self._bicameral_verifier_inst = value
+
+    @property
+    def ai_os_spine(self) -> Any:
+        if self._ai_os_spine_inst is None:
+            from .ai_os_spine import GemAiOsSpine
+            self._ai_os_spine_inst = GemAiOsSpine(
+                rtm_kernel=self.bicameral_kernel,
+                get_scene_graph=self.export_spatial_scene_graph,
+                get_app_by_id=lambda: GEM_APP_BY_ID,
+                on_open_app=self.activate_shell_app,
+                on_open_rome_workspace=lambda ws, sid: self.open_rome_os_workspace(ws, session_id=sid),
+                on_log_event=lambda ev: self.session.append(ev),
+            )
+            if self._is_panel_loaded("systat"):
+                self._lazy_panels["systat"].set_ai_os_spine(self._ai_os_spine_inst)
+        return self._ai_os_spine_inst
+
+    @ai_os_spine.setter
+    def ai_os_spine(self, value: Any) -> None:
+        self._ai_os_spine_inst = value
+
+    @property
+    def gem_graph_gallery(self) -> Any:
+        return self._ensure_bp_panel("graphs")
+
+    @property
+    def gem_wordchart_studio(self) -> Any:
+        return self._ensure_bp_panel("wordchart")
+
+    @property
+    def gem_deck_studio(self) -> Any:
+        return self._ensure_bp_panel("decks")
+
+    @property
+    def gem_systat_view(self) -> Any:
+        return self._ensure_bp_panel("systat")
+
+    @property
+    def gem_publisher_view(self) -> Any:
+        return self._ensure_bp_panel("publisher")
+
+    @property
+    def gem_artline_view(self) -> Any:
+        return self._ensure_bp_panel("artline")
+
+    @property
+    def gem_draw_view(self) -> Any:
+        return self._ensure_bp_panel("draw")
+
+    @property
+    def gem_vdi_view(self) -> Any:
+        return self._ensure_bp_panel("vdi")
+
+    @property
+    def gem_scan_view(self) -> Any:
+        return self._ensure_bp_panel("scan")
+
+    @property
+    def gem_first_word_view(self) -> Any:
+        return self._ensure_bp_panel("first_word")
+
+    @property
+    def gem_sid_debug_view(self) -> Any:
+        return self._ensure_bp_panel("sid_debug")
+
+    @property
+    def gem_app_library_view(self) -> Any:
+        return self._ensure_bp_panel("app_library")
+
+    @property
+    def gem_idea_vault_view(self) -> Any:
+        return self._ensure_bp_panel("idea_vault")
+
+    @property
+    def gem_capture_view(self) -> Any:
+        return self._ensure_bp_panel("capture")
+
+    @property
+    def gem_live_monitor_view(self) -> Any:
+        return self._ensure_bp_panel("live_monitor")
+
+    @property
+    def gem_presentation_team_view(self) -> Any:
+        return self._ensure_bp_panel("presentation_team")
+
+    @property
+    def bp_intercept_drawer(self) -> Any:
+        return self._ensure_bp_panel("intercept")
+
+    @property
+    def bp_repeater(self) -> Any:
+        return self._ensure_bp_panel("repeater")
+
+    @property
+    def bp_fuzzer(self) -> Any:
+        return self._ensure_bp_panel("fuzzer")
+
+    @property
+    def gem_comms_view(self) -> Any:
+        return self._ensure_bp_panel("comms")
+
+    @property
+    def gem_tracking_view(self) -> Any:
+        return self._ensure_bp_panel("tracking")
+
+    @property
+    def gem_rome_os_view(self) -> Any:
+        return self._ensure_bp_panel("rome_os")
+
+    @property
+    def gem_cern_hci_view(self) -> Any:
+        return self._ensure_bp_panel("cern_hci")
+
+    @property
+    def gem_settings_view(self) -> Any:
+        return self._ensure_bp_panel("settings")
 
     # ------------------------------------------------------------------ header
     def _poll_dynamic_plugins(self) -> bool:
         """Hot-load new or updated user apps from ~/.local/share/gem-apps/plugins.json without restarting GEM."""
         try:
+            plugins_file = Path.home() / ".local" / "share" / "gem-apps" / "plugins.json"
+            try:
+                st = os.stat(plugins_file)
+            except OSError:
+                return True
+            if st.st_mtime <= 0.0 or st.st_mtime == getattr(self, "_dynamic_plugins_mtime", 0.0):
+                return True
             mtime, apps = load_dynamic_plugins()
             if mtime <= 0.0 or mtime == getattr(self, "_dynamic_plugins_mtime", 0.0):
                 return True
@@ -1133,7 +1342,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             return
         if app_id.startswith("settings:") and cur_page == "settings":
             cat = app_id.split(":", 1)[1]
-            if hasattr(self, "gem_settings_view") and self.gem_settings_view.stack.get_visible_child_name() == cat:
+            if self._is_panel_loaded("settings") and self.gem_settings_view.stack.get_visible_child_name() == cat:
                 self.bp_tabs.set_active("live")
                 return
         self.activate_shell_app(app_id)
@@ -1241,7 +1450,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.rebuild_header_dock()
         if persist:
             save_prefs(self.prefs)
-        if hasattr(self, "gem_settings_view"):
+        if self._is_panel_loaded("settings"):
             self.gem_settings_view.sync()
         if hasattr(self, "header_quick_btn"):
             self.header_quick_btn.sync()
@@ -1268,7 +1477,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.rebuild_header_dock()
         if hasattr(self, "show_apps_overlay"):
             self.show_apps_overlay.refresh_grid()
-        if hasattr(self, "gem_settings_view"):
+        if self._is_panel_loaded("settings"):
             self.gem_settings_view.sync()
         if persist:
             save_prefs(self.prefs)
@@ -1279,7 +1488,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.rebuild_header_dock()
         if hasattr(self, "show_apps_overlay"):
             self.show_apps_overlay.refresh_grid()
-        if hasattr(self, "gem_settings_view"):
+        if self._is_panel_loaded("settings"):
             self.gem_settings_view.sync()
         if persist:
             save_prefs(self.prefs)
@@ -1288,7 +1497,7 @@ class CausticWindow(Gtk.ApplicationWindow):
     def move_pin_shell_app(self, app_id: str, delta: int, *, persist: bool = True) -> list[str]:
         new_pins = move_dock_pin(self.prefs, app_id, delta)
         self.rebuild_header_dock()
-        if hasattr(self, "gem_settings_view"):
+        if self._is_panel_loaded("settings"):
             self.gem_settings_view.sync()
         if persist:
             save_prefs(self.prefs)
@@ -1301,7 +1510,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.rebuild_header_dock()
         if hasattr(self, "show_apps_overlay"):
             self.show_apps_overlay.refresh_grid()
-        if hasattr(self, "gem_settings_view"):
+        if self._is_panel_loaded("settings"):
             self.gem_settings_view.sync()
         if persist:
             save_prefs(self.prefs)
@@ -1317,7 +1526,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             on_canvas = True
         if hasattr(self, "gem_canvas_view"):
             self.gem_canvas_view.refresh()
-        if hasattr(self, "gem_settings_view"):
+        if self._is_panel_loaded("settings"):
             self.gem_settings_view.sync()
         self._sync_bp_page_chrome()
         if persist:
@@ -1328,7 +1537,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         new_icons = remove_app_from_canvas(self.prefs, app_id)
         if hasattr(self, "gem_canvas_view"):
             self.gem_canvas_view.refresh()
-        if hasattr(self, "gem_settings_view"):
+        if self._is_panel_loaded("settings"):
             self.gem_settings_view.sync()
         self._sync_bp_page_chrome()
         if persist:
@@ -1341,7 +1550,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.prefs["shell_canvas_icons"] = new_icons
         if hasattr(self, "gem_canvas_view"):
             self.gem_canvas_view.refresh()
-        if hasattr(self, "gem_settings_view"):
+        if self._is_panel_loaded("settings"):
             self.gem_settings_view.sync()
         self._sync_bp_page_chrome()
         if persist:
@@ -1354,30 +1563,31 @@ class CausticWindow(Gtk.ApplicationWindow):
             self.gem_canvas_view.widget.queue_draw()
         if hasattr(self, "show_apps_overlay") and getattr(self.show_apps_overlay, "_built_once", False):
             self.show_apps_overlay.refresh_grid()
-        if hasattr(self, "gem_graph_gallery"):
-            self.gem_graph_gallery.refresh_look()
-        if hasattr(self, "gem_wordchart_studio"):
-            self.gem_wordchart_studio.refresh_look()
-        if hasattr(self, "gem_deck_studio"):
-            self.gem_deck_studio.refresh_look()
-        if hasattr(self, "gem_settings_view"):
-            self.gem_settings_view.sync()
+        if self._is_panel_loaded("graphs"):
+            self._lazy_panels["graphs"].refresh_look()
+        if self._is_panel_loaded("wordchart"):
+            self._lazy_panels["wordchart"].refresh_look()
+        if self._is_panel_loaded("decks"):
+            self._lazy_panels["decks"].refresh_look()
+        if self._is_panel_loaded("settings"):
+            self._lazy_panels["settings"].sync()
         self._sync_bp_page_chrome()
 
     def update_deck_prefs(self, updates: Mapping[str, Any], *, persist: bool = True) -> dict[str, Any]:
         """Update and persist Presentation Deck & Output preferences."""
         clean = _update_shell_deck_prefs(self.prefs, **dict(updates or {}))
-        if hasattr(self, "gem_deck_studio"):
-            self.gem_deck_studio.refresh_look()
+        if self._is_panel_loaded("decks"):
+            self._lazy_panels["decks"].refresh_look()
         if persist:
             save_prefs(self.prefs)
         return clean
 
     def _sync_deck_studio(self, *, force: bool = False) -> None:
-        if not hasattr(self, "gem_deck_studio"):
-            return
         cur = str(self.bp_stack.get_visible_child_name() or "canvas") if hasattr(self, "bp_stack") else "canvas"
         if not force and cur != "decks":
+            self._decks_dirty = True
+            return
+        if not force and not self._is_panel_loaded("decks"):
             self._decks_dirty = True
             return
         self._decks_dirty = False
@@ -1411,10 +1621,11 @@ class CausticWindow(Gtk.ApplicationWindow):
         panel_id: str | None = None,
         switch_slide: bool = False,
     ) -> None:
-        if not hasattr(self, "gem_presentation_team_view"):
-            return
         cur = str(self.bp_stack.get_visible_child_name() or "canvas") if hasattr(self, "bp_stack") else "canvas"
         if not force and cur != "presentation_team":
+            self._pt_dirty = True
+            return
+        if not force and not self._is_panel_loaded("presentation_team"):
             self._pt_dirty = True
             return
         self._pt_dirty = False
@@ -1600,10 +1811,11 @@ class CausticWindow(Gtk.ApplicationWindow):
         return clean
 
     def _sync_wordchart_studio(self, *, force: bool = False) -> None:
-        if not hasattr(self, "gem_wordchart_studio"):
-            return
         cur = str(self.bp_stack.get_visible_child_name() or "canvas") if hasattr(self, "bp_stack") else "canvas"
         if not force and cur != "wordchart":
+            self._wordchart_dirty = True
+            return
+        if not force and not self._is_panel_loaded("wordchart"):
             self._wordchart_dirty = True
             return
         self._wordchart_dirty = False
@@ -1735,21 +1947,22 @@ class CausticWindow(Gtk.ApplicationWindow):
     def update_graph_prefs(self, updates: Mapping[str, Any], *, persist: bool = True) -> dict[str, Any]:
         """Update and persist Graph Gallery preferences (preferred type, palette, 2D/3D, options)."""
         clean = _update_shell_graph_prefs(self.prefs, **dict(updates or {}))
-        if hasattr(self, "gem_graph_gallery"):
+        if self._is_panel_loaded("graphs"):
             self.gem_graph_gallery.refresh_look()
             if "dataset" in (updates or {}):
                 self._sync_graph_gallery(force=True)
-        if hasattr(self, "gem_settings_view"):
+        if self._is_panel_loaded("settings"):
             self.gem_settings_view.sync()
         if persist:
             save_prefs(self.prefs)
         return clean
 
     def _sync_graph_gallery(self, *, force: bool = False) -> None:
-        if not hasattr(self, "gem_graph_gallery"):
-            return
         cur = str(self.bp_stack.get_visible_child_name() or "canvas") if hasattr(self, "bp_stack") else "canvas"
         if not force and cur != "graphs":
+            self._graphs_dirty = True
+            return
+        if not force and not self._is_panel_loaded("graphs"):
             self._graphs_dirty = True
             return
         self._graphs_dirty = False
@@ -1885,7 +2098,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             ws.page = str(self.bp_stack.get_visible_child_name() or "live")
         if hasattr(self, "bp_dash_stack"):
             ws.dash_subpage = str(self.bp_dash_stack.get_visible_child_name() or "overview")
-        if hasattr(self, "gem_settings_view"):
+        if self._is_panel_loaded("settings"):
             ws.settings_cat = str(self.gem_settings_view.stack.get_visible_child_name() or "dock")
         ws.chip_filter = str(getattr(self, "_bp_chip_filter", "by_model") or "by_model")
         ws.layout_mode = str(getattr(self, "layout_mode", "bp_right") or "bp_right")
@@ -2030,8 +2243,8 @@ class CausticWindow(Gtk.ApplicationWindow):
             for idx, ws in enumerate(self.workspace_mgr.workspaces)
         ]
         prefs = self._get_shell_prefs()
-        rome_state = self.gem_rome_os_view.snapshot().to_dict() if hasattr(self, "gem_rome_os_view") else None
-        comms_state = self.gem_comms_view.snapshot().to_dict() if hasattr(self, "gem_comms_view") else None
+        rome_state = self._lazy_panels["rome_os"].snapshot().to_dict() if self._is_panel_loaded("rome_os") else None
+        comms_state = self._lazy_panels["comms"].snapshot().to_dict() if self._is_panel_loaded("comms") else None
         sg = build_spatial_scene_graph(
             app_by_id=GEM_APP_BY_ID,
             open_apps=sorted(self.workspace_mgr.open_app_ids()),
@@ -2044,9 +2257,9 @@ class CausticWindow(Gtk.ApplicationWindow):
             session_id=str(getattr(self.session, "session_id", "") or ""),
         )
         # Layer 1 (Kildall CP/M · MP/M · FlexOS deterministic kernel & AI OS Spine snapshot)
-        if hasattr(self, "bicameral_kernel"):
+        if self._bicameral_kernel_inst is not None:
             try:
-                sysdat = self.bicameral_kernel.systat() if hasattr(self.bicameral_kernel, "systat") else {}
+                sysdat = self._bicameral_kernel_inst.systat() if hasattr(self._bicameral_kernel_inst, "systat") else {}
                 sg["kernel_state"] = {
                     "contract": "cpm-mpm-flexos-rtm/v1",
                     "processes_count": len(sysdat.get("processes") or []),
@@ -2057,9 +2270,18 @@ class CausticWindow(Gtk.ApplicationWindow):
                 }
             except Exception:
                 pass
-        if hasattr(self, "ai_os_spine"):
+        else:
+            sg["kernel_state"] = {
+                "contract": "cpm-mpm-flexos-rtm/v1",
+                "processes_count": 0,
+                "queues_count": 0,
+                "consoles_count": 4,
+                "open_locks": 0,
+                "tick": 0,
+            }
+        if self._ai_os_spine_inst is not None:
             try:
-                sp_snap = self.ai_os_spine.snapshot()
+                sp_snap = self._ai_os_spine_inst.snapshot()
                 sg["ai_os_spine"] = sp_snap
                 if isinstance(sp_snap.get("live_sync_guard"), Mapping):
                     sg["live_sync_guard"] = dict(sp_snap["live_sync_guard"])
@@ -2120,7 +2342,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             (getattr(self, "bp_intercept_copy_btn", None), "gem-intercept:copy-url", "Copy local proxy endpoint URL"),
         ):
             _tag(ctrl, atk_id, desc)
-        drawer = getattr(self, "bp_intercept_drawer", None)
+        drawer = self._lazy_panels.get("intercept")
         if isinstance(drawer, Mapping):
             _tag(drawer.get("widget"), "gem-intercept:drawer", "Intercepted HTTP payload inspector")
 
@@ -2133,10 +2355,12 @@ class CausticWindow(Gtk.ApplicationWindow):
         return self.ai_os_spine.snapshot() if hasattr(self, "ai_os_spine") else {}
 
     def _refresh_dashboard_spine_strip(self) -> None:
-        if not hasattr(self, "bp_dash_spine_strip") or not hasattr(self, "ai_os_spine"):
+        if not hasattr(self, "bp_dash_spine_strip"):
+            return
+        if self._ai_os_spine_inst is None:
             return
         try:
-            snap = self.ai_os_spine.snapshot()
+            snap = self._ai_os_spine_inst.snapshot()
             sync = snap.get("live_sync_guard") or {}
             quorum = snap.get("hacmp_quorum") or {}
             jobs_n = len(sync.get("active_training_jobs") or [])
@@ -2430,6 +2654,8 @@ class CausticWindow(Gtk.ApplicationWindow):
     def _sync_bp_page_chrome(self, *_args: Any) -> None:
         """Keep the quiet `<- Canvas` app header, Top Bar highlights, status bar, and Canvas icons in sync."""
         cur = str(self.bp_stack.get_visible_child_name() or "canvas") if hasattr(self, "bp_stack") else "canvas"
+        if cur in self._lazy_panel_factories and not self._is_panel_loaded(cur):
+            self._ensure_bp_panel(cur)
         titles = {
             "canvas": ("Canvas", "blue"),
             "live": ("Live", "blue"),
@@ -2509,8 +2735,8 @@ class CausticWindow(Gtk.ApplicationWindow):
         if not self.workspace_mgr.active.is_empty:
             self.workspace_mgr.active.page = cur
             self.workspace_mgr.active.active_app_id = app_id
-        if hasattr(self, "gem_settings_view") and cur == "settings":
-            self.gem_settings_view.sync()
+        if self._is_panel_loaded("settings") and cur == "settings":
+            self._lazy_panels["settings"].sync()
         if hasattr(self, "gem_canvas_view") and cur == "canvas":
             self.gem_canvas_view.refresh()
         if cur == "graphs" and getattr(self, "_graphs_dirty", True):
@@ -2527,6 +2753,10 @@ class CausticWindow(Gtk.ApplicationWindow):
             self.gem_systat_view.refresh(force=True)
         if cur == "dashboard":
             self._refresh_dashboard_spine_strip()
+        if cur in ("sunburst", "dashboard", "live") and getattr(self, "_sunburst_dirty", False):
+            self._sunburst_dirty = False
+            if len(self.events) <= 1500:
+                self._sync_sunburst_canvases(self.events)
 
         show_app_chrome = cur != "canvas"
         if hasattr(self, "bp_page_bar"):
@@ -2603,8 +2833,8 @@ class CausticWindow(Gtk.ApplicationWindow):
             else:
                 sc.remove_class("gem-hdr-wing-active")
         cur_set_cat = (
-            str(self.gem_settings_view.stack.get_visible_child_name() or "dock")
-            if hasattr(self, "gem_settings_view")
+            str(self._lazy_panels["settings"].stack.get_visible_child_name() or "dock")
+            if self._is_panel_loaded("settings")
             else "dock"
         )
         for aid, btn in getattr(self, "_custom_toolbar_btns", {}).items():
@@ -2968,114 +3198,179 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.bp_score_inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         self._page_bp_dashboard.pack_start(self.bp_score_inner, True, True, 0)
 
-        # ---- Dedicated Full-Panel App: Graphs (10-Type Interactive Graph Gallery) ----
-        self._graphs_dirty = True
-        self.gem_graph_gallery = GemGraphGalleryView(
-            get_graph_prefs=lambda: dict(self._get_shell_prefs()["shell_graph_prefs"]),
-            on_update_graph_prefs=lambda kw: self.update_graph_prefs(kw, persist=True),
-            get_app_look=lambda: str(self._get_shell_prefs()["shell_icon_pack"]),
-            on_export_png=self.export_active_graph_png,
-            on_open_in_wordchart=self.open_graph_in_wordchart,
-            on_open_in_decks=self.open_graph_in_decks,
-        )
-        self._page_bp_graphs = self.gem_graph_gallery.widget
-
-        # ---- Dedicated Full-Panel App: Wordchart (Clean-Room Chapter 7 & 8 Visual + Handout Studio) ----
-        self._wordchart_dirty = True
-        self.gem_wordchart_studio = GemWordchartStudioView(
-            get_wordchart_prefs=lambda: dict(self._get_shell_prefs()["shell_wordchart_prefs"]),
-            on_update_wordchart_prefs=lambda kw: self.update_wordchart_prefs(kw, persist=True),
-            get_graph_prefs=lambda: dict(self._get_shell_prefs()["shell_graph_prefs"]),
-            get_app_look=lambda: str(self._get_shell_prefs()["shell_icon_pack"]),
-            on_export_png=self.export_active_wordchart_png,
-            on_export_pdf=self.export_active_wordchart_pdf,
-            on_export_md=self.export_active_wordchart_md,
-            on_open_in_decks=self.open_wordchart_in_decks,
-        )
-        self._page_bp_wordchart = self.gem_wordchart_studio.widget
-
-        # ---- Dedicated Full-Panel App: Decks (Presentation Organizer, Master Fountain, Slide Show & Output 4.0) ----
-        self._decks_dirty = True
-        self.gem_deck_studio = GemPresentationDeckView(
-            get_deck_prefs=lambda: dict(self._get_shell_prefs()["shell_deck_prefs"]),
-            on_update_deck_prefs=lambda kw: self.update_deck_prefs(kw, persist=True),
-            get_graph_prefs=lambda: dict(self._get_shell_prefs()["shell_graph_prefs"]),
-            get_app_look=lambda: str(self._get_shell_prefs()["shell_icon_pack"]),
-            on_export_pdf=self.export_active_deck_pdf,
-            on_export_archive=self.export_active_deck_archive,
-            on_start_show=self.start_active_deck_slideshow,
-        )
-        self._page_bp_decks = self.gem_deck_studio.widget
-
-        # ---- Dedicated Full-Panel App: SYSTAT (Bicameral OS Kernel Monitor & OS LLM Copilot) ----
-        self.bicameral_kernel = RTMKernel(num_consoles=4)
-        self.bicameral_verifier = BicameralVerifierWrapper()
-        self.gem_systat_view = GemSystatView(
-            self.bicameral_kernel,
-            self.bicameral_verifier,
-            on_log_event=lambda ev: self.session.append(ev),
-            on_status=self._set_research_status,
-        )
-        self._page_bp_systat = self.gem_systat_view.widget
-
-        # ---- Pillar 11-14 Dedicated Full-Panel Apps (1989 GEM Suite, SID Debug, SpeedStart Library) ----
+        # ---- Lazy Dedicated Full-Panel Studios (Zero-Cost Startup, O(1) On-Demand Materialization) ----
         self.speedstart_bus = SpeedStartBus()
-        self.gem_publisher_view = GemDesktopPublisherView()
-        self._page_bp_publisher = self.gem_publisher_view.widget
-        self.gem_artline_view = GemArtlineStudioView()
-        self._page_bp_artline = self.gem_artline_view.widget
-        self.gem_draw_view = GemDrawStudioView()
-        self._page_bp_draw = self.gem_draw_view.widget
-        self.gem_vdi_view = GemVdiStudioView(on_status=self._set_research_status)
-        self._page_bp_vdi = self.gem_vdi_view.widget
-        self.gem_scan_view = GemScanStudioView()
-        self._page_bp_scan = self.gem_scan_view.widget
-        self.gem_first_word_view = GemFirstWordView()
-        self._page_bp_first_word = self.gem_first_word_view.widget
-        self.gem_sid_debug_view = GemSidDebugView(self.gem_systat_view.sid_debugger)
-        self._page_bp_sid_debug = self.gem_sid_debug_view.widget
-        self.gem_app_library_view = GemAppLibraryView(
-            AppLibraryModel(bus=self.speedstart_bus),
-            on_launch_app=self.activate_shell_app,
-            on_status=self._set_research_status,
-        )
-        self._page_bp_app_library = self.gem_app_library_view.widget
-        self.gem_idea_vault_view = GemIdeaVaultView(
-            IdeaVaultStore(),
-            on_send_to_terminal=lambda txt: self.terminal_pane and self.terminal_pane.send_escape_then_prompt(
-                txt, escape_sequence="", delay_ms=10, submit=False
-            ),
-            on_status=self._set_research_status,
-            on_log_event=lambda ev: self.session.append(ev),
-        )
-        self._page_bp_idea_vault = self.gem_idea_vault_view.widget
-        self.gem_capture_view = GemCaptureView(
-            on_status=self._set_research_status,
-            on_popout=self.open_capture_window,
-            on_log_event=lambda ev: self.session.append(ev),
-        )
-        self._page_bp_capture = self.gem_capture_view.widget
-        self.gem_live_monitor_view = GemLiveMonitorView(
-            on_status=self._set_research_status,
-            on_open_pt2=lambda: self.activate_shell_app("presentation_team"),
-        )
-        self._page_bp_live_monitor = self.gem_live_monitor_view.widget
+        self._graphs_dirty = True
+        self._wordchart_dirty = True
+        self._decks_dirty = True
         self._pt_dirty = True
         self._pt_active_panel_id = "live"
         self._pt_overlay_return_page = None
         self._suppress_pt_toggle = False
-        self.gem_presentation_team_view = GemPresentationTeamView(
-            on_status=self._set_research_status,
-            on_open_monitor=lambda: self.activate_shell_app("live_monitor"),
-            on_open_decks=lambda: self.activate_shell_app("decks"),
-            on_open_rome_cern=lambda: self._open_rome_cern_desk(),
-            on_open_studio=lambda aid: self.activate_shell_app(aid),
-            get_live_session_state=lambda: (list(self.events), self.live_hud, self.session.session_id),
-            get_panel_bundle=self.extract_panel_presentation_bundle,
-            on_return_to_panel=lambda pid: self.bp_tabs.set_active(pid if pid != "presentation_team" else "live"),
-            on_popout_panel_pt=lambda pid: self.open_popout_presentation_team_window(pid),
-        )
-        self._page_bp_presentation_team = self.gem_presentation_team_view.widget
+
+        def _make_lazy_host(page_key: str, factory: Callable[[], Any]) -> Gtk.Box:
+            host = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+            host.set_hexpand(True)
+            host.set_vexpand(True)
+            self._lazy_panel_hosts[page_key] = host
+            self._lazy_panel_factories[page_key] = factory
+            return host
+
+        def _build_graphs_panel() -> tuple[Any, Gtk.Widget, str]:
+            from .gem_graph_gallery import GRAPH_GALLERY_CSS, GemGraphGalleryView
+            v = GemGraphGalleryView(
+                get_graph_prefs=lambda: dict(self._get_shell_prefs()["shell_graph_prefs"]),
+                on_update_graph_prefs=lambda kw: self.update_graph_prefs(kw, persist=True),
+                get_app_look=lambda: str(self._get_shell_prefs()["shell_icon_pack"]),
+                on_export_png=self.export_active_graph_png,
+                on_open_in_wordchart=self.open_graph_in_wordchart,
+                on_open_in_decks=self.open_graph_in_decks,
+            )
+            return v, v.widget, GRAPH_GALLERY_CSS
+
+        def _build_wordchart_panel() -> tuple[Any, Gtk.Widget, str]:
+            from .gem_wordchart_studio import WORDCHART_CSS, GemWordchartStudioView
+            v = GemWordchartStudioView(
+                get_wordchart_prefs=lambda: dict(self._get_shell_prefs()["shell_wordchart_prefs"]),
+                on_update_wordchart_prefs=lambda kw: self.update_wordchart_prefs(kw, persist=True),
+                get_graph_prefs=lambda: dict(self._get_shell_prefs()["shell_graph_prefs"]),
+                get_app_look=lambda: str(self._get_shell_prefs()["shell_icon_pack"]),
+                on_export_png=self.export_active_wordchart_png,
+                on_export_pdf=self.export_active_wordchart_pdf,
+                on_export_md=self.export_active_wordchart_md,
+                on_open_in_decks=self.open_wordchart_in_decks,
+            )
+            return v, v.widget, WORDCHART_CSS
+
+        def _build_decks_panel() -> tuple[Any, Gtk.Widget, str]:
+            from .gem_presentation_deck import DECK_STUDIO_CSS, GemPresentationDeckView
+            v = GemPresentationDeckView(
+                get_deck_prefs=lambda: dict(self._get_shell_prefs()["shell_deck_prefs"]),
+                on_update_deck_prefs=lambda kw: self.update_deck_prefs(kw, persist=True),
+                get_graph_prefs=lambda: dict(self._get_shell_prefs()["shell_graph_prefs"]),
+                get_app_look=lambda: str(self._get_shell_prefs()["shell_icon_pack"]),
+                on_export_pdf=self.export_active_deck_pdf,
+                on_export_archive=self.export_active_deck_archive,
+                on_start_show=self.start_active_deck_slideshow,
+            )
+            return v, v.widget, DECK_STUDIO_CSS
+
+        def _build_systat_panel() -> tuple[Any, Gtk.Widget, str]:
+            from .dri_display_manager import DISPLAY_MANAGER_CSS
+            from .gem_systat_view import SYSTAT_CSS, GemSystatView
+            v = GemSystatView(
+                self.bicameral_kernel,
+                self.bicameral_verifier,
+                on_log_event=lambda ev: self.session.append(ev),
+                on_status=self._set_research_status,
+            )
+            v.set_ai_os_spine(self.ai_os_spine)
+            return v, v.widget, SYSTAT_CSS + DISPLAY_MANAGER_CSS
+
+        def _build_publisher_panel() -> tuple[Any, Gtk.Widget, str]:
+            from .gem_desktop_publisher import DESKTOP_PUBLISHER_CSS, GemDesktopPublisherView
+            v = GemDesktopPublisherView()
+            return v, v.widget, DESKTOP_PUBLISHER_CSS
+
+        def _build_artline_panel() -> tuple[Any, Gtk.Widget, str]:
+            from .gem_artline_studio import ARTLINE_STUDIO_CSS, GemArtlineStudioView
+            v = GemArtlineStudioView()
+            return v, v.widget, ARTLINE_STUDIO_CSS
+
+        def _build_draw_panel() -> tuple[Any, Gtk.Widget, str]:
+            from .gem_draw_studio import DRAW_STUDIO_CSS, GemDrawStudioView
+            v = GemDrawStudioView()
+            return v, v.widget, DRAW_STUDIO_CSS
+
+        def _build_vdi_panel() -> tuple[Any, Gtk.Widget, str]:
+            from .gem_vdi_studio import VDI_STUDIO_CSS, GemVdiStudioView
+            v = GemVdiStudioView(on_status=self._set_research_status)
+            return v, v.widget, VDI_STUDIO_CSS
+
+        def _build_scan_panel() -> tuple[Any, Gtk.Widget, str]:
+            from .gem_scan_studio import SCAN_STUDIO_CSS, GemScanStudioView
+            v = GemScanStudioView()
+            return v, v.widget, SCAN_STUDIO_CSS
+
+        def _build_first_word_panel() -> tuple[Any, Gtk.Widget, str]:
+            from .gem_first_word import FIRST_WORD_CSS, GemFirstWordView
+            v = GemFirstWordView()
+            return v, v.widget, FIRST_WORD_CSS
+
+        def _build_sid_debug_panel() -> tuple[Any, Gtk.Widget, str]:
+            from .dri_sid_debugger import SID_DEBUG_CSS, GemSidDebugView
+            v = GemSidDebugView(self.gem_systat_view.sid_debugger)
+            return v, v.widget, SID_DEBUG_CSS
+
+        def _build_app_library_panel() -> tuple[Any, Gtk.Widget, str]:
+            from .gem_app_library import APP_LIBRARY_CSS, AppLibraryModel, GemAppLibraryView
+            v = GemAppLibraryView(
+                AppLibraryModel(bus=self.speedstart_bus),
+                on_launch_app=self.activate_shell_app,
+                on_status=self._set_research_status,
+            )
+            return v, v.widget, APP_LIBRARY_CSS
+
+        def _build_idea_vault_panel() -> tuple[Any, Gtk.Widget, str]:
+            from .gem_idea_vault import IDEA_VAULT_CSS, GemIdeaVaultView, IdeaVaultStore
+            v = GemIdeaVaultView(
+                IdeaVaultStore(),
+                on_send_to_terminal=lambda txt: self.terminal_pane and self.terminal_pane.send_escape_then_prompt(
+                    txt, escape_sequence="", delay_ms=10, submit=False
+                ),
+                on_status=self._set_research_status,
+                on_log_event=lambda ev: self.session.append(ev),
+            )
+            return v, v.widget, IDEA_VAULT_CSS
+
+        def _build_capture_panel() -> tuple[Any, Gtk.Widget, str]:
+            from .gem_capture_ui import GEM_CAPTURE_CSS, GemCaptureView
+            v = GemCaptureView(
+                on_status=self._set_research_status,
+                on_popout=self.open_capture_window,
+                on_log_event=lambda ev: self.session.append(ev),
+            )
+            return v, v.widget, GEM_CAPTURE_CSS
+
+        def _build_live_monitor_panel() -> tuple[Any, Gtk.Widget, str]:
+            from .gem_live_telemetry_view import GemLiveMonitorView
+            v = GemLiveMonitorView(
+                on_status=self._set_research_status,
+                on_open_pt2=lambda: self.activate_shell_app("presentation_team"),
+            )
+            return v, v.widget, ""
+
+        def _build_presentation_team_panel() -> tuple[Any, Gtk.Widget, str]:
+            from .gem_live_telemetry_view import GemPresentationTeamView
+            v = GemPresentationTeamView(
+                on_status=self._set_research_status,
+                on_open_monitor=lambda: self.activate_shell_app("live_monitor"),
+                on_open_decks=lambda: self.activate_shell_app("decks"),
+                on_open_rome_cern=lambda: self._open_rome_cern_desk(),
+                on_open_studio=lambda aid: self.activate_shell_app(aid),
+                get_live_session_state=lambda: (list(self.events), self.live_hud, self.session.session_id),
+                get_panel_bundle=self.extract_panel_presentation_bundle,
+                on_return_to_panel=lambda pid: self.bp_tabs.set_active(pid if pid != "presentation_team" else "live"),
+                on_popout_panel_pt=lambda pid: self.open_popout_presentation_team_window(pid),
+            )
+            return v, v.widget, ""
+
+        self._page_bp_graphs = _make_lazy_host("graphs", _build_graphs_panel)
+        self._page_bp_wordchart = _make_lazy_host("wordchart", _build_wordchart_panel)
+        self._page_bp_decks = _make_lazy_host("decks", _build_decks_panel)
+        self._page_bp_systat = _make_lazy_host("systat", _build_systat_panel)
+        self._page_bp_publisher = _make_lazy_host("publisher", _build_publisher_panel)
+        self._page_bp_artline = _make_lazy_host("artline", _build_artline_panel)
+        self._page_bp_draw = _make_lazy_host("draw", _build_draw_panel)
+        self._page_bp_vdi = _make_lazy_host("vdi", _build_vdi_panel)
+        self._page_bp_scan = _make_lazy_host("scan", _build_scan_panel)
+        self._page_bp_first_word = _make_lazy_host("first_word", _build_first_word_panel)
+        self._page_bp_sid_debug = _make_lazy_host("sid_debug", _build_sid_debug_panel)
+        self._page_bp_app_library = _make_lazy_host("app_library", _build_app_library_panel)
+        self._page_bp_idea_vault = _make_lazy_host("idea_vault", _build_idea_vault_panel)
+        self._page_bp_capture = _make_lazy_host("capture", _build_capture_panel)
+        self._page_bp_live_monitor = _make_lazy_host("live_monitor", _build_live_monitor_panel)
+        self._page_bp_presentation_team = _make_lazy_host("presentation_team", _build_presentation_team_panel)
 
         # ---- Dedicated Full-Panel App: Optics (100% height Output Distribution Simplex & A_tau) ----
         self._page_bp_optics = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
@@ -3270,13 +3565,17 @@ class CausticWindow(Gtk.ApplicationWindow):
         self._intercept_standby_box.pack_start(pipe_row, False, False, 0)
         self._page_bp_intercept.pack_start(self._intercept_standby_box, False, False, 0)
 
-        self.bp_intercept_drawer = build_intercept_drawer(
-            self.session,
-            get_gateway=lambda: self.gateway,
-            ensure_gateway=self._ensure_bp_gateway,
-            on_status=self._set_research_status,
-        )
-        self._page_bp_intercept.pack_start(self.bp_intercept_drawer["widget"], True, True, 0)
+        def _build_intercept_drawer() -> tuple[Any, Gtk.Widget, str]:
+            d = build_intercept_drawer(
+                self.session,
+                get_gateway=lambda: self.gateway,
+                ensure_gateway=self._ensure_bp_gateway,
+                on_status=self._set_research_status,
+            )
+            return d, d["widget"], ""
+
+        self._intercept_drawer_host = _make_lazy_host("intercept", _build_intercept_drawer)
+        self._page_bp_intercept.pack_start(self._intercept_drawer_host, True, True, 0)
 
         # Compatibility shim so callers referencing `bp_dash_tabs.set_active("optics"|"sunburst"|"overview")` route cleanly
         class _DashCompatProxy:
@@ -3291,100 +3590,103 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.bp_dash_tabs = _DashCompatProxy(self)
         self.bp_dash_stack = self.bp_stack
 
-        # ---- Dedicated Full-Panel App: Repeater ----
-        self.bp_repeater = build_repeater_tab(
-            self.session,
-            get_models=self._available_model_specs,
-        )
-        self._page_bp_repeater = self.bp_repeater["widget"]
-
-        # ---- Dedicated Full-Panel App: Fuzzer ----
-        self.bp_fuzzer = build_fuzzer_tab(
-            self.session,
-            get_models=self._available_model_specs,
-            on_send_to_repeater=self.send_event_to_repeater,
-        )
-        self._page_bp_fuzzer = self.bp_fuzzer["widget"]
+        # ---- Lazy Dedicated Full-Panel Apps: Repeater, Fuzzer, Comms, Tracking, Rome OS, CERN HCI ----
         self._gem_browser_windows: list[Any] = []
 
-        # ---- Dedicated Full-Panel App: Grounded Loopback Voice & Video Room (:8767 / :8769 / :8766) ----
-        self.gem_comms_view = GemCommsView(
-            on_log_event=lambda ev: self.session.append(ev),
-            on_status=self._set_research_status,
-            on_open_external_url=lambda u: self.open_browser_window(initial_url=u, isolated_process=True),
-            on_popout_url=lambda u: self.open_browser_window(initial_url=u, force_new=False, persistent_profile=False, agent_handoff=False),
-            on_state_changed=self._publish_spatial_scene_graph,
-        )
-        self._page_bp_comms = self.gem_comms_view.widget
+        def _build_repeater_panel() -> tuple[Any, Gtk.Widget, str]:
+            d = build_repeater_tab(
+                self.session,
+                get_models=self._available_model_specs,
+            )
+            return d, d["widget"], ""
 
-        # ---- Dedicated Full-Panel App: Tracking Mode (Browser Antenna <-> AI 5-Layer Telemetry & Intercept) ----
-        self.gem_tracking_view = GemTrackingView(
-            session=self.session,
-            on_open_browser=lambda u: self.open_browser_window(initial_url=u or "gem://home", isolated_process=True),
-            on_open_live=lambda: self.activate_shell_app("live"),
-            on_activate_tracking=lambda: self.activate_shell_app("tracking"),
-            on_status=self._set_research_status,
-            start_rpc=True,
-        )
-        self._page_bp_tracking = self.gem_tracking_view.widget
+        def _build_fuzzer_panel() -> tuple[Any, Gtk.Widget, str]:
+            d = build_fuzzer_tab(
+                self.session,
+                get_models=self._available_model_specs,
+                on_send_to_repeater=self.send_event_to_repeater,
+            )
+            return d, d["widget"], ""
 
-        # ---- Dedicated Full-Panel App: Native GEM / Rome OS Compartment (:8774) ----
-        self.gem_rome_os_view = GemRomeOsView(
-            get_session_id=lambda: str(getattr(self.session, "session_id", "") or ""),
-            on_log_event=lambda ev: self.session.append(ev),
-            on_status=self._set_research_status,
-            on_open_external_url=lambda u: self.open_browser_window(initial_url=u, isolated_process=True),
-            on_popout_url=lambda u: self.open_browser_window(initial_url=u, isolated_process=True),
-            on_state_changed=self._publish_spatial_scene_graph,
-        )
-        self._page_bp_rome_os = self.gem_rome_os_view.widget
+        def _build_comms_panel() -> tuple[Any, Gtk.Widget, str]:
+            from .gem_comms_view import COMMS_CSS, GemCommsView
+            v = GemCommsView(
+                on_log_event=lambda ev: self.session.append(ev),
+                on_status=self._set_research_status,
+                on_open_external_url=lambda u: self.open_browser_window(initial_url=u, isolated_process=True),
+                on_popout_url=lambda u: self.open_browser_window(initial_url=u, force_new=False, persistent_profile=False, agent_handoff=False),
+                on_state_changed=self._publish_spatial_scene_graph,
+            )
+            return v, v.widget, COMMS_CSS
 
-        # ---- Dedicated Full-Panel App: Native Pure-GTK3 / PyCairo CERN HCI ----
-        self.gem_cern_hci_view = GemCernHciView(
-            get_live_events=lambda: (list(self.events), str(getattr(self.session, "session_id", "") or "")),
-            on_status=self._set_research_status,
-            on_log_event=lambda ev: self.session.append(ev),
-        )
-        self._page_bp_cern_hci = self.gem_cern_hci_view.widget
+        def _build_tracking_panel() -> tuple[Any, Gtk.Widget, str]:
+            from .gem_tracking import GemTrackingView
+            v = GemTrackingView(
+                session=self.session,
+                on_open_browser=lambda u: self.open_browser_window(initial_url=u or "gem://home", isolated_process=True),
+                on_open_live=lambda: self.activate_shell_app("live"),
+                on_activate_tracking=lambda: self.activate_shell_app("tracking"),
+                on_status=self._set_research_status,
+                start_rpc=True,
+            )
+            return v, v.widget, ""
 
-        # ---- AI-Native Kildall-FlexOS Unified OS Spine (RTM + FlexOS ASR/EVB/RWED/sm: + CERN + IBM TIMI + Sync Guard) ----
-        self.ai_os_spine = GemAiOsSpine(
-            rtm_kernel=self.bicameral_kernel,
-            get_scene_graph=self.export_spatial_scene_graph,
-            get_app_by_id=lambda: GEM_APP_BY_ID,
-            on_open_app=self.activate_shell_app,
-            on_open_rome_workspace=lambda ws, sid: self.open_rome_os_workspace(ws, session_id=sid),
-            on_log_event=lambda ev: self.session.append(ev),
-        )
-        if hasattr(self, "gem_systat_view"):
-            self.gem_systat_view.set_ai_os_spine(self.ai_os_spine)
-        self._refresh_dashboard_spine_strip()
+        def _build_rome_os_panel() -> tuple[Any, Gtk.Widget, str]:
+            from .gem_rome_os_view import ROME_OS_CSS, GemRomeOsView
+            v = GemRomeOsView(
+                get_session_id=lambda: str(getattr(self.session, "session_id", "") or ""),
+                on_log_event=lambda ev: self.session.append(ev),
+                on_status=self._set_research_status,
+                on_open_external_url=lambda u: self.open_browser_window(initial_url=u, isolated_process=True),
+                on_popout_url=lambda u: self.open_browser_window(initial_url=u, isolated_process=True),
+                on_state_changed=self._publish_spatial_scene_graph,
+            )
+            return v, v.widget, ROME_OS_CSS
 
-        # ---- Dedicated Full-Panel App: Two-Column Settings ----
-        self.gem_settings_view = GemSettingsView(
-            get_shell_prefs=self._get_shell_prefs,
-            get_runtime_info=self._get_shell_runtime_info,
-            on_set_dock_visible=lambda vis: self.set_dock_visible(vis, persist=True),
-            on_set_workspace_strip=lambda show: self.set_workspace_strip_visible(show, persist=True),
-            on_reset_dock_pins=lambda: self.reset_dock_pins(persist=True),
-            on_clear_canvas=lambda: self.clear_canvas_icons(persist=True),
-            on_toggle_pin=lambda aid: self.toggle_pin_shell_app(aid, persist=True),
-            on_set_layout=lambda lay: self._apply_layout(lay, persist=True),
-            on_toggle_detach_terminal=self.toggle_detach_terminal,
-            on_set_font_scale_abs=lambda sc: self._apply_font_scale(sc, persist=True),
-            on_evaluate_session=lambda: self.activate_shell_app("evaluate"),
-            on_toggle_intercept=lambda on: self.bp_intercept_toggle.set_active(on),
-            on_open_models=lambda: self.activate_shell_app("models"),
-            on_set_icon_pack=lambda pid: self.set_icon_pack(pid, persist=True),
-            on_set_canvas_backdrop=lambda bid: self.set_canvas_backdrop(bid, persist=True),
-            on_reset_app_looks=lambda: self.reset_app_looks(persist=True),
-            on_update_graph_prefs=lambda kw: self.update_graph_prefs(kw, persist=True),
-            get_scene_graph=self.export_spatial_scene_graph,
-            lume_engine=self.lume_engine,
-            on_open_terminal_settings=lambda page: self.terminal_pane and self.terminal_pane.open_preferences_dialog(initial_page=page),
-            on_dictated_text=lambda txt: self.terminal_pane and self.terminal_pane.send_escape_then_prompt(txt, escape_sequence="", delay_ms=10, submit=False),
-        )
-        self._page_bp_settings = self.gem_settings_view.widget
+        def _build_cern_hci_panel() -> tuple[Any, Gtk.Widget, str]:
+            from .gem_cern_hci_view import CERN_HCI_CSS, GemCernHciView
+            v = GemCernHciView(
+                get_live_events=lambda: (list(self.events), str(getattr(self.session, "session_id", "") or "")),
+                on_status=self._set_research_status,
+                on_log_event=lambda ev: self.session.append(ev),
+            )
+            return v, v.widget, CERN_HCI_CSS
+
+        self._page_bp_repeater = _make_lazy_host("repeater", _build_repeater_panel)
+        self._page_bp_fuzzer = _make_lazy_host("fuzzer", _build_fuzzer_panel)
+        self._page_bp_comms = _make_lazy_host("comms", _build_comms_panel)
+        self._page_bp_tracking = _make_lazy_host("tracking", _build_tracking_panel)
+        self._page_bp_rome_os = _make_lazy_host("rome_os", _build_rome_os_panel)
+        self._page_bp_cern_hci = _make_lazy_host("cern_hci", _build_cern_hci_panel)
+
+        # ---- Lazy Dedicated Full-Panel App: Two-Column Settings ----
+        def _build_settings_panel() -> tuple[Any, Gtk.Widget, str]:
+            v = GemSettingsView(
+                get_shell_prefs=self._get_shell_prefs,
+                get_runtime_info=self._get_shell_runtime_info,
+                on_set_dock_visible=lambda vis: self.set_dock_visible(vis, persist=True),
+                on_set_workspace_strip=lambda show: self.set_workspace_strip_visible(show, persist=True),
+                on_reset_dock_pins=lambda: self.reset_dock_pins(persist=True),
+                on_clear_canvas=lambda: self.clear_canvas_icons(persist=True),
+                on_toggle_pin=lambda aid: self.toggle_pin_shell_app(aid, persist=True),
+                on_set_layout=lambda lay: self._apply_layout(lay, persist=True),
+                on_toggle_detach_terminal=self.toggle_detach_terminal,
+                on_set_font_scale_abs=lambda sc: self._apply_font_scale(sc, persist=True),
+                on_evaluate_session=lambda: self.activate_shell_app("evaluate"),
+                on_toggle_intercept=lambda on: self.bp_intercept_toggle.set_active(on),
+                on_open_models=lambda: self.activate_shell_app("models"),
+                on_set_icon_pack=lambda pid: self.set_icon_pack(pid, persist=True),
+                on_set_canvas_backdrop=lambda bid: self.set_canvas_backdrop(bid, persist=True),
+                on_reset_app_looks=lambda: self.reset_app_looks(persist=True),
+                on_update_graph_prefs=lambda kw: self.update_graph_prefs(kw, persist=True),
+                get_scene_graph=self.export_spatial_scene_graph,
+                lume_engine=self.lume_engine,
+                on_open_terminal_settings=lambda page: self.terminal_pane and self.terminal_pane.open_preferences_dialog(initial_page=page),
+                on_dictated_text=lambda txt: self.terminal_pane and self.terminal_pane.send_escape_then_prompt(txt, escape_sequence="", delay_ms=10, submit=False),
+            )
+            return v, v.widget, ""
+
+        self._page_bp_settings = _make_lazy_host("settings", _build_settings_panel)
 
         # All Dedicated Full-Panel App Pages (Canvas Desktop default on launch)
         self._bp_page_specs: tuple[tuple[str, str, Gtk.Widget, str], ...] = (
@@ -3565,8 +3867,8 @@ class CausticWindow(Gtk.ApplicationWindow):
     def _available_model_specs(self) -> list[str]:
         specs: list[str] = []
         try:
-            from .burp_engines import is_zoe_core_reachable
-            if is_zoe_core_reachable():
+            from .burp_engines import is_zoe_core_cached_online
+            if is_zoe_core_cached_online() is True:
                 specs.append("zoe-1/gemma4:e4b")
         except Exception:
             pass
@@ -3894,6 +4196,7 @@ class CausticWindow(Gtk.ApplicationWindow):
     # ------------------------------------ Universal Right-Click & Highlight Explain Anything
     def _install_explain_anything_hooks(self) -> None:
         """Install universal right-click + O'Reilly-style highlight-to-ask hooks across GEM."""
+        self._explain_hooks_installed = True
         self.add_events(Gdk.EventMask.BUTTON_PRESS_MASK)
         self.connect("button-press-event", self._on_window_explain_button_press)
         for insp_name in ("bp_record_inspector", "blue_inspector", "pink_inspector"):
@@ -3904,12 +4207,13 @@ class CausticWindow(Gtk.ApplicationWindow):
 
     def _wire_explain_subtree(self, root: Gtk.Widget) -> None:
         """Recursively wire populate-popup + highlight-to-ask onto TextView/Entry/selectable Label."""
-        if root is None or is_descendant_of(root, self.terminal_pane):
+        term_pane = self.terminal_pane
+        if root is None or root is term_pane or (term_pane is not None and is_descendant_of(root, term_pane)):
             return
         stack: list[Gtk.Widget] = [root]
         while stack:
             w = stack.pop()
-            if w is None or is_descendant_of(w, self.terminal_pane):
+            if w is None or w is term_pane:
                 continue
             is_selectable_lbl = isinstance(w, Gtk.Label) and bool(w.get_selectable())
             if isinstance(w, (Gtk.TextView, Gtk.Entry)) or is_selectable_lbl:
@@ -4264,7 +4568,7 @@ class CausticWindow(Gtk.ApplicationWindow):
                 return False
             if self.terminal_pane is not None:
                 self.terminal_pane.set_lume_caption(text)
-            if hasattr(self, "gem_settings_view") and getattr(self.gem_settings_view, "_lume_panel", None) is not None:
+            if self._is_panel_loaded("settings") and getattr(self.gem_settings_view, "_lume_panel", None) is not None:
                 try:
                     self.gem_settings_view._lume_panel.update_caption(text)
                 except Exception:
@@ -6293,7 +6597,19 @@ class CausticWindow(Gtk.ApplicationWindow):
         if not self._pending_events:
             if self._pink_dom_dirty and self._pink_page_offset is None:
                 self._schedule_pink_rebuild()
+            self._idle_poll_ticks += 1
+            if self._idle_poll_ticks >= 30 and self._poll_interval_ms < 200:
+                self._poll_interval_ms = 200
+                self._poll_id = GLib.timeout_add(200, self._poll_events)
+                return False
             return True
+
+        self._idle_poll_ticks = 0
+        rescheduled = False
+        if self._poll_interval_ms > 50:
+            self._poll_interval_ms = 50
+            self._poll_id = GLib.timeout_add(50, self._poll_events)
+            rescheduled = True
 
         # Pace ingestion smoothly using the adaptive FlowBackpressureController.
         ctrl = self.flow_ctrl.observe_tick(
@@ -6329,7 +6645,7 @@ class CausticWindow(Gtk.ApplicationWindow):
                 self._scroll_end(self.blue_scroll)
             if self.pink_follow.get_active() and self._pink_page_offset is None:
                 self._scroll_end(self.pink_scroll)
-        return True
+        return not rescheduled
 
     def _trim_live_stores_if_needed(self) -> None:
         """Keep live GTK stores strictly bounded without triggering O(N) TreeModelFilter cascades."""
@@ -6956,7 +7272,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         cp_box.pack_start(self.coproc_prompt_entry, False, False, 0)
         cp_row = Gtk.Box(spacing=6)
         self.coproc_tool_combo = Gtk.ComboBoxText()
-        for t in GEM_COPROCESSOR_TOOLS:
+        for t in _resolve_gtk_lazy("GEM_COPROCESSOR_TOOLS"):
             self.coproc_tool_combo.append_text(t["function"]["name"])
         self.coproc_tool_combo.set_active(0)
         cp_row.pack_start(self.coproc_tool_combo, False, False, 0)
@@ -7944,8 +8260,13 @@ class CausticWindow(Gtk.ApplicationWindow):
                 self.flip_radar.set_cells(self.live_hud.radar_cells(), selected_item_id=self._selected_item_id)
         if not self._pending_events:
             self._refresh_flips_tab()
+            cur_bp = str(self.bp_stack.get_visible_child_name() or "canvas") if hasattr(self, "bp_stack") else "canvas"
             if len(self.events) <= 1500:
-                self._sync_sunburst_canvases(self.events)
+                if (not getattr(self, "_pages_in_bp", False)) or cur_bp in ("sunburst", "dashboard", "live") or len(self.events) <= 200:
+                    self._sunburst_dirty = False
+                    self._sync_sunburst_canvases(self.events)
+                else:
+                    self._sunburst_dirty = True
             self._graphs_dirty = True
             self._sync_graph_gallery(force=False)
             self._wordchart_dirty = True
@@ -7993,9 +8314,9 @@ class CausticWindow(Gtk.ApplicationWindow):
         # O(1) incremental canvas & live HUD update (eliminates O(N^2) replay on every token!)
         update_canvas_state(self._canvas_state, ev)
         self.live_hud.update(ev)
-        if hasattr(self, "gem_tracking_view"):
+        if self._is_panel_loaded("tracking"):
             try:
-                self.gem_tracking_view.engine.ingest_session_event(ev)
+                self._lazy_panels["tracking"].engine.ingest_session_event(ev)
             except Exception:
                 pass
 
@@ -8539,7 +8860,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             return
         try:
             res = install_pro_pack(chosen)
-        except LicenseEntitlementError as exc:
+        except _resolve_gtk_lazy("LicenseEntitlementError") as exc:
             self._set_progress(0.0, f"Pro license required: {exc.payload.get('store_url', DEFAULT_STORE_URL)}")
             return
         if res.get("installed"):
@@ -9138,9 +9459,9 @@ class CausticWindow(Gtk.ApplicationWindow):
             getattr(self, "automaton", None),
             getattr(self, "bp_sunburst_dashboard", None),
             getattr(self, "bp_sunburst_live", None),
-            getattr(self, "gem_graph_gallery", None),
-            getattr(self, "gem_wordchart_studio", None),
-            getattr(self, "gem_deck_studio", None),
+            self._lazy_panels.get("graphs"),
+            self._lazy_panels.get("wordchart"),
+            self._lazy_panels.get("decks"),
         ):
             if canvas is not None:
                 canvas.set_font_scale(self._font_scale)
@@ -9177,9 +9498,9 @@ class CausticWindow(Gtk.ApplicationWindow):
             getattr(self, "automaton", None),
             getattr(self, "bp_sunburst_dashboard", None),
             getattr(self, "bp_sunburst_live", None),
-            getattr(self, "gem_graph_gallery", None),
-            getattr(self, "gem_wordchart_studio", None),
-            getattr(self, "gem_deck_studio", None),
+            self._lazy_panels.get("graphs"),
+            self._lazy_panels.get("wordchart"),
+            self._lazy_panels.get("decks"),
             getattr(self, "gem_canvas_view", None),
             getattr(self, "show_apps_overlay", None),
         ):
@@ -9227,11 +9548,21 @@ class CausticWindow(Gtk.ApplicationWindow):
             for h in self._gs_handlers:
                 self._gsettings.disconnect(h)
             self._gs_handlers.clear()
-        for tid_attr in ("_poll_id", "_btw_badge_id", "_agy_tap_id", "_canvas_redraw_id", "_state_sync_id", "_blue_refilter_id", "_pink_refilter_id"):
+        for tid_attr in ("_poll_id", "_btw_badge_id", "_dynamic_plugin_timer_id", "_agy_tap_id", "_canvas_redraw_id", "_state_sync_id", "_blue_refilter_id", "_pink_refilter_id"):
             tid = getattr(self, tid_attr, 0)
             if tid:
-                GLib.source_remove(tid)
+                try:
+                    GLib.source_remove(tid)
+                except Exception:
+                    pass
                 setattr(self, tid_attr, 0)
+        if self._is_panel_loaded("tracking"):
+            tv = self._lazy_panels.get("tracking")
+            if tv is not None and hasattr(tv, "stop"):
+                try:
+                    tv.stop()
+                except Exception:
+                    pass
         self.stop_agent()
         if hasattr(self, "lume_engine") and self.lume_engine is not None:
             try:
@@ -9295,7 +9626,7 @@ def run_self_test() -> int:
     checks["terminal_is_vte_and_alive"] = isinstance(win.terminal, Vte.Terminal) and win.agent_pid is not None
     texts = " | ".join(all_label_texts(win.left_blue) + all_label_texts(win.right_pink))
     checks["removed_words_gone"] = not any(w in texts for w in ("BLUE  |", "PINK  |", "Pink Stream", "All Pink", "pink rows", "Pink /"))
-    preset = next(p for p in DEMO_PRESETS if p.get("id") == "f9_gemini_wakeup")
+    preset = next(p for p in _resolve_gtk_lazy("DEMO_PRESETS") if p.get("id") == "f9_gemini_wakeup")
     win.target_spec = preset["target"]
     win.run_turn(preset["prompt"], proprioception=True)
     checks["turn_sealed"] = pump(until=lambda: win.sealed_count >= 1, timeout=40.0)

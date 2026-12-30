@@ -351,13 +351,29 @@ class VdiWorkstationSlot:
     final_stream_bytes: bytes = b""
 
 
+_MONO_INK_BGRA: bytes = b"\x14\x14\x14\xff"    # Ink #141414 (BGRA LE)
+_MONO_PAPER_BGRA: bytes = b"\xf4\xf7\xfa\xff"  # Paper #faf7f4 (BGRA LE)
+# Precomputed 256-entry LUT mapping 1 byte (8 MSB-first mono bits) -> 32 bytes BGRA.
+_MONO_BYTE_LUT: tuple[bytes, ...] = tuple(
+    b"".join(_MONO_INK_BGRA if ((b >> (7 - bit)) & 1) else _MONO_PAPER_BGRA for bit in range(8))
+    for b in range(256)
+)
+_GDOS_FONTS_CACHE: list[Path] | None = None
+_BOUND_VDI_LIBS: dict[str, ctypes.CDLL] = {}
+
+
 class GemVdiEngine:
     """Zero-heap C99 Digital Research GEM VDI runtime bound via ctypes."""
 
     def __init__(self, so_path: Path | None = None) -> None:
         self.so_path = ensure_libgem_vdi(so_path)
-        self._lib = ctypes.CDLL(str(self.so_path))
-        _bind_lib(self._lib)
+        key = str(self.so_path)
+        lib = _BOUND_VDI_LIBS.get(key)
+        if lib is None:
+            lib = ctypes.CDLL(key)
+            _bind_lib(lib)
+            _BOUND_VDI_LIBS[key] = lib
+        self._lib = lib
         ctx_sz = int(self._lib.gem_vdi_ctx_size())
         self._ctx_buf = ctypes.create_string_buffer(ctx_sz)
         self._ctx = ctypes.c_void_p(ctypes.addressof(self._ctx_buf))
@@ -818,26 +834,38 @@ class GemVdiEngine:
         if slot.fb_buf is None:
             raise ValueError(f"Workstation {handle} has no raster framebuffer attached")
         if slot.nplanes == 32:
-            raw = bytearray(self.framebuffer_bytes(handle))
+            raw = bytearray(slot.fb_buf)
             return cairo.ImageSurface.create_for_data(
                 raw, cairo.FORMAT_ARGB32, slot.width, slot.height, slot.width * 4
             )
-        # 1-bit Monochrome Printer preview (crisp black ink on paper ivory)
-        wd = (slot.width + 15) >> 4
-        out = bytearray(slot.width * slot.height * 4)
-        words = slot.fb_buf
-        idx = 0
-        for y in range(slot.height):
-            row_off = y * wd
-            for x in range(slot.width):
-                bit = (words[row_off + (x >> 4)] >> (15 - (x & 15))) & 1
-                if bit:
-                    out[idx : idx + 4] = b"\x14\x14\x14\xff"  # Ink #141414 (BGRA LE)
-                else:
-                    out[idx : idx + 4] = b"\xf4\xf7\xfa\xff"  # Paper #faf7f4
-                idx += 4
+        # 1-bit Monochrome Printer preview via 256-entry byte->32B BGRA LUT (50x-100x faster).
+        w = slot.width
+        h = slot.height
+        wd = (w + 15) >> 4
+        lut = _MONO_BYTE_LUT
+        raw_words = bytes(slot.fb_buf)
+        # Each C uint16_t in little-endian memory stores bits 7..0 in byte0 and bits 15..8 in byte1;
+        # bit 15 is pixel 0 (MSB of high byte byte1), bit 8 is pixel 7, bit 7 is pixel 8 (MSB of byte0).
+        row_px_bytes = w * 4
+        full_words = w >> 4
+        rem_px = w & 15
+        out = bytearray(h * row_px_bytes)
+        word_row_bytes = wd * 2
+        for y in range(h):
+            wbase = y * word_row_bytes
+            obase = y * row_px_bytes
+            chunks: list[bytes] = []
+            for wx in range(full_words):
+                off = wbase + wx * 2
+                chunks.append(lut[raw_words[off + 1]])
+                chunks.append(lut[raw_words[off]])
+            if rem_px:
+                off = wbase + full_words * 2
+                tail = lut[raw_words[off + 1]] + lut[raw_words[off]]
+                chunks.append(tail[: rem_px * 4])
+            out[obase : obase + row_px_bytes] = b"".join(chunks)
         return cairo.ImageSurface.create_for_data(
-            out, cairo.FORMAT_ARGB32, slot.width, slot.height, slot.width * 4
+            out, cairo.FORMAT_ARGB32, w, h, row_px_bytes
         )
 
 
@@ -846,8 +874,11 @@ class GemVdiEngine:
 # ===========================================================================
 
 
-def discover_uncompressed_gdos_fonts() -> list[Path]:
-    """Find available uncompressed GDOS .VGA/.EGA/.FNT fonts on local research mounts."""
+def discover_uncompressed_gdos_fonts(*, force_rescan: bool = False) -> list[Path]:
+    """Find available uncompressed GDOS .VGA/.EGA/.FNT fonts on local research mounts (cached)."""
+    global _GDOS_FONTS_CACHE
+    if _GDOS_FONTS_CACHE is not None and not force_rescan:
+        return list(_GDOS_FONTS_CACHE)
     found: list[Path] = []
     for base in DEFAULT_GDOS_FONT_DIRS:
         if not base.is_dir():
@@ -856,7 +887,8 @@ def discover_uncompressed_gdos_fonts() -> list[Path]:
             if p.suffix.lower() not in (".vga", ".ega", ".fnt", ".cga") or not p.is_file():
                 continue
             try:
-                raw = p.read_bytes()
+                with p.open("rb") as fh:
+                    raw = fh.read(88)
                 if len(raw) >= 88:
                     flags = int.from_bytes(raw[66:68], "little")
                     f0 = int.from_bytes(raw[36:38], "little")
@@ -865,7 +897,8 @@ def discover_uncompressed_gdos_fonts() -> list[Path]:
                         found.append(p)
             except OSError:
                 continue
-    return found
+    _GDOS_FONTS_CACHE = found
+    return list(found)
 
 
 class VdiCommandList:

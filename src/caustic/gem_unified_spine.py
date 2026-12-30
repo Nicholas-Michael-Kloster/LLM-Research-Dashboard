@@ -22,12 +22,15 @@ from __future__ import annotations
 
 import ctypes
 from dataclasses import dataclass
+import fcntl
 import hashlib
 import json
+import mmap
 import os
 from pathlib import Path
 import sqlite3
 import subprocess
+import threading
 import time
 from typing import Any, Mapping, Sequence
 
@@ -249,10 +252,19 @@ class RingEvent:
 
 
 class UnifiedRingBackend:
-    """Zero-heap C99 SPSC ring + BAR0 lease controller (with Python fallback)."""
+    """Zero-heap C99 SPSC ring + BAR0 lease controller (with shared 4,160 B mmap & Python fallback)."""
 
-    def __init__(self, *, lease_ttl_us: int = 5_000_000, so_path: Path | None = None) -> None:
+    def __init__(
+        self,
+        *,
+        lease_ttl_us: int = 5_000_000,
+        so_path: Path | None = None,
+        shm_path: Path | None = None,
+    ) -> None:
         self._so_path = Path(so_path) if so_path is not None else DEFAULT_C99_SO
+        self._shm_path = Path(shm_path) if shm_path is not None else None
+        self._shm_fh: Any = None
+        self._shm_mm: mmap.mmap | None = None
         self._lib: Any = None
         self._bar0: _DriUnifiedBar0 | None = None
         self._py_queue: list[RingEvent] = []
@@ -300,13 +312,37 @@ class UnifiedRingBackend:
                 lib.dri_unified_constitutional_mask.argtypes = []
                 lib.dri_unified_constitutional_mask.restype = ctypes.c_uint32
 
-                bar0 = _DriUnifiedBar0()
-                lib.dri_unified_init(ctypes.byref(bar0), ctypes.c_uint64(self._lease_ttl_us))
+                bar0: _DriUnifiedBar0 | None = None
+                if self._shm_path is not None:
+                    try:
+                        bar0_sz = ctypes.sizeof(_DriUnifiedBar0)
+                        self._shm_path.parent.mkdir(parents=True, exist_ok=True)
+                        fh = self._shm_path.open("a+b")
+                        fh.seek(0, os.SEEK_END)
+                        if fh.tell() < bar0_sz:
+                            fh.truncate(bar0_sz)
+                        fh.flush()
+                        mm = mmap.mmap(fh.fileno(), bar0_sz, access=mmap.ACCESS_WRITE)
+                        mapped = _DriUnifiedBar0.from_buffer(mm)
+                        if int(mapped.magic) != DRI_UNIFIED_MAGIC:
+                            lib.dri_unified_init(ctypes.byref(mapped), ctypes.c_uint64(self._lease_ttl_us))
+                        self._shm_fh = fh
+                        self._shm_mm = mm
+                        bar0 = mapped
+                    except OSError:
+                        bar0 = None
+                if bar0 is None:
+                    bar0 = _DriUnifiedBar0()
+                    lib.dri_unified_init(ctypes.byref(bar0), ctypes.c_uint64(self._lease_ttl_us))
                 self._lib = lib
                 self._bar0 = bar0
             except OSError:
                 self._lib = None
                 self._bar0 = None
+
+    @property
+    def shared_mmap_active(self) -> bool:
+        return self._shm_mm is not None
 
     @property
     def backend_mode(self) -> str:
@@ -409,6 +445,8 @@ class UnifiedRingBackend:
                 "constitutional_mask": hex(int(b.constitutional_mask)),
                 "crc_accumulator": hex(int(b.crc_accumulator)),
                 "slot_bytes": ctypes.sizeof(_DriUnifiedSlot),
+                "bar0_bytes": ctypes.sizeof(_DriUnifiedBar0),
+                "shared_mmap": self.shared_mmap_active,
             }
         return {
             "backend": "python_lockstep",
@@ -428,30 +466,57 @@ class UnifiedRingBackend:
 
 
 class KnowledgeSetIndex:
-    """Clean-room Kildall KnowledgeSet (1985) local 0-token FTS5 inverted index."""
+    """Clean-room Kildall KnowledgeSet (1985) local 0-token FTS5 inverted index.
+
+    Maintains a persistent thread-safe WAL-mode SQLite connection with mmap & page cache
+    so upserts and searches run in sub-millisecond latency without per-call open/close churn.
+    """
 
     def __init__(self, db_path: Path) -> None:
         self.db_path = Path(db_path)
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        self._lock = threading.Lock()
+        self._conn = self._open_conn()
         self._init_schema()
 
+    def _open_conn(self) -> sqlite3.Connection:
+        con = sqlite3.connect(str(self.db_path), timeout=10.0, check_same_thread=False)
+        con.execute("PRAGMA journal_mode=WAL;")
+        con.execute("PRAGMA synchronous=NORMAL;")
+        con.execute("PRAGMA temp_store=MEMORY;")
+        con.execute("PRAGMA cache_size=-8192;")
+        return con
+
     def _init_schema(self) -> None:
-        with sqlite3.connect(str(self.db_path)) as con:
-            con.execute(
+        with self._lock:
+            self._conn.execute(
                 "CREATE VIRTUAL TABLE IF NOT EXISTS ks_docs "
                 "USING fts5(doc_id, source, title, body, sha384, tokenize='porter unicode61')"
             )
-            con.commit()
+            self._conn.commit()
+
+    def close(self) -> None:
+        with self._lock:
+            try:
+                self._conn.close()
+            except Exception:
+                pass
+
+    def __del__(self) -> None:
+        try:
+            self._conn.close()
+        except Exception:
+            pass
 
     def upsert_document(self, doc_id: str, source: str, title: str, body: str) -> str:
         digest = canonical_sha384_hex({"doc_id": doc_id, "source": source, "title": title, "body": body})
-        with sqlite3.connect(str(self.db_path)) as con:
-            con.execute("DELETE FROM ks_docs WHERE doc_id = ?", (doc_id,))
-            con.execute(
+        with self._lock:
+            self._conn.execute("DELETE FROM ks_docs WHERE doc_id = ?", (doc_id,))
+            self._conn.execute(
                 "INSERT INTO ks_docs(doc_id, source, title, body, sha384) VALUES (?, ?, ?, ?, ?)",
                 (doc_id, source, title, body, digest),
             )
-            con.commit()
+            self._conn.commit()
         return digest
 
     def search(self, query: str, *, limit: int = 8) -> list[dict[str, Any]]:
@@ -460,8 +525,8 @@ class KnowledgeSetIndex:
             return []
         fts_q = " AND ".join(f'"{t}"' for t in clean.split()[:8])
         lim = max(1, min(32, int(limit)))
-        with sqlite3.connect(str(self.db_path)) as con:
-            rows = con.execute(
+        with self._lock:
+            rows = self._conn.execute(
                 "SELECT doc_id, source, title, snippet(ks_docs, 3, '[', ']', '...', 18), sha384 "
                 "FROM ks_docs WHERE ks_docs MATCH ? ORDER BY bm25(ks_docs) LIMIT ?",
                 (fts_q, lim),
@@ -478,8 +543,8 @@ class KnowledgeSetIndex:
         ]
 
     def stats(self) -> dict[str, Any]:
-        with sqlite3.connect(str(self.db_path)) as con:
-            cnt = con.execute("SELECT COUNT(*) FROM ks_docs").fetchone()
+        with self._lock:
+            cnt = self._conn.execute("SELECT COUNT(*) FROM ks_docs").fetchone()
         return {
             "db_path": str(self.db_path),
             "documents": int(cnt[0] if cnt else 0),
@@ -494,30 +559,67 @@ class GemUnifiedSpine:
         self.spine_dir = Path(spine_dir) if spine_dir is not None else DEFAULT_SPINE_DIR
         self.spine_dir.mkdir(parents=True, exist_ok=True)
         self.wal_path = self.spine_dir / "spine.wal.jsonl"
-        self.ring = UnifiedRingBackend(so_path=so_path)
+        self._wal_lock_path = self.spine_dir / "spine.wal.lock"
+        self.ring = UnifiedRingBackend(so_path=so_path, shm_path=self.spine_dir / "bar0_4160.shm")
         self.aes_vdi = AesVdiC99Bridge()
         self.knowledge = KnowledgeSetIndex(self.spine_dir / "knowledgeset.sqlite")
         self._last_wal_hash = self._read_last_wal_hash()
 
     def _read_last_wal_hash(self) -> str:
-        if not self.wal_path.is_file():
+        """O(1) tail seek for the latest WAL entry hash without scanning the entire file."""
+        try:
+            st = os.stat(self.wal_path)
+        except OSError:
+            return "0" * 96
+        size = st.st_size
+        if size <= 0:
             return "0" * 96
         last = "0" * 96
+        window = 16384
         try:
-            with self.wal_path.open("r", encoding="utf-8", errors="replace") as fh:
-                for line in fh:
-                    raw = line.strip()
-                    if not raw:
-                        continue
-                    try:
-                        rec = json.loads(raw)
-                        if isinstance(rec, Mapping) and rec.get("entry_sha384"):
-                            last = str(rec["entry_sha384"])
-                    except json.JSONDecodeError:
-                        continue
+            with self.wal_path.open("rb") as fh:
+                while True:
+                    start = max(0, size - window)
+                    fh.seek(start)
+                    chunk = fh.read(size - start)
+                    lines = [ln.strip() for ln in chunk.splitlines() if ln.strip()]
+                    if start > 0 and lines:
+                        lines = lines[1:]
+                    for raw in reversed(lines):
+                        try:
+                            rec = json.loads(raw.decode("utf-8", errors="replace"))
+                            if isinstance(rec, Mapping) and rec.get("entry_sha384"):
+                                return str(rec["entry_sha384"])
+                        except json.JSONDecodeError:
+                            continue
+                    if start == 0 or window >= size:
+                        break
+                    window *= 4
         except OSError:
             pass
         return last
+
+    def rotate_if_broken(self) -> dict[str, Any]:
+        """Archive any pre-existing broken WAL cleanly under flock and begin a fresh verified chain."""
+        with self._wal_lock_path.open("a+", encoding="utf-8") as lfh:
+            fcntl.flock(lfh.fileno(), fcntl.LOCK_EX)
+            try:
+                status = self.verify_wal_chain()
+                if status.get("ok"):
+                    return {"rotated": False, "wal": status}
+                ts_tag = int(time.time())
+                archive_path = self.spine_dir / f"spine.wal.archived.{ts_tag}.jsonl"
+                if self.wal_path.is_file():
+                    self.wal_path.rename(archive_path)
+                self._last_wal_hash = "0" * 96
+                return {
+                    "rotated": True,
+                    "archived_path": str(archive_path),
+                    "previous_wal": status,
+                    "wal": self.verify_wal_chain(),
+                }
+            finally:
+                fcntl.flock(lfh.fileno(), fcntl.LOCK_UN)
 
     def publish(
         self,
@@ -530,25 +632,32 @@ class GemUnifiedSpine:
         emit_to_session: bool = False,
     ) -> dict[str, Any]:
         ts_us = int(time.time() * 1_000_000)
-        seq = self.ring.push(channel, opcode, summary[:DRI_UNIFIED_PAYLOAD_BYTES], timestamp_us=ts_us)
         ch_name = CHANNEL_NAMES.get(channel, f"ch_{channel}")
-        body = {
-            "contract": UNIFIED_SPINE_CONTRACT,
-            "seq": seq,
-            "timestamp_us": ts_us,
-            "channel": ch_name,
-            "opcode": opcode,
-            "summary": summary.replace("\u2014", " - "),
-            "data": dict(data or {}),
-            "prev_sha384": self._last_wal_hash,
-            "constitutional": dict(CONSTITUTIONAL_FLAGS),
-        }
-        entry_hash = canonical_sha384_hex(body)
-        record = dict(body)
-        record["entry_sha384"] = entry_hash
-        with self.wal_path.open("a", encoding="utf-8") as fh:
-            fh.write(json.dumps(record, sort_keys=True, ensure_ascii=True) + "\n")
-        self._last_wal_hash = entry_hash
+        with self._wal_lock_path.open("a+", encoding="utf-8") as lfh:
+            fcntl.flock(lfh.fileno(), fcntl.LOCK_EX)
+            try:
+                seq = self.ring.push(channel, opcode, summary[:DRI_UNIFIED_PAYLOAD_BYTES], timestamp_us=ts_us)
+                prev_hash = self._read_last_wal_hash()
+                body = {
+                    "contract": UNIFIED_SPINE_CONTRACT,
+                    "seq": seq,
+                    "timestamp_us": ts_us,
+                    "channel": ch_name,
+                    "opcode": opcode,
+                    "summary": summary.replace("\u2014", " - "),
+                    "data": dict(data or {}),
+                    "prev_sha384": prev_hash,
+                    "constitutional": dict(CONSTITUTIONAL_FLAGS),
+                }
+                entry_hash = canonical_sha384_hex(body)
+                record = dict(body)
+                record["entry_sha384"] = entry_hash
+                with self.wal_path.open("a", encoding="utf-8") as fh:
+                    fh.write(json.dumps(record, sort_keys=True, ensure_ascii=True) + "\n")
+                    fh.flush()
+                self._last_wal_hash = entry_hash
+            finally:
+                fcntl.flock(lfh.fileno(), fcntl.LOCK_UN)
 
         if index_in_knowledgeset:
             ks_body = summary + "\n" + json.dumps(data or {}, sort_keys=True, ensure_ascii=True)

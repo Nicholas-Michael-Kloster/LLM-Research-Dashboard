@@ -128,6 +128,10 @@ class SessionSQLiteStore:
         self._lock = threading.Lock()
         self._conn = self._open_connection()
         self._init_schema()
+        self._last_sync_path: str = ""
+        self._last_sync_mtime_ns: int = -1
+        self._last_sync_size: int = -1
+        self._last_sync_offset: int = 0
 
     def _open_connection(self) -> sqlite3.Connection:
         conn = sqlite3.connect(
@@ -139,6 +143,8 @@ class SessionSQLiteStore:
         conn.execute("PRAGMA synchronous=NORMAL;")
         conn.execute("PRAGMA busy_timeout=15000;")
         conn.execute("PRAGMA temp_store=MEMORY;")
+        conn.execute("PRAGMA cache_size=-16384;")
+        conn.execute("PRAGMA mmap_size=67108864;")
         return conn
 
     def _init_schema(self) -> None:
@@ -159,6 +165,7 @@ class SessionSQLiteStore:
                 );
                 CREATE INDEX IF NOT EXISTS idx_events_phase_seq ON events(phase, seq);
                 CREATE INDEX IF NOT EXISTS idx_events_turn_seq ON events(turn_id, seq);
+                CREATE INDEX IF NOT EXISTS idx_events_model_seq ON events(model, seq);
                 CREATE TABLE IF NOT EXISTS bookmarks (
                     seq INTEGER PRIMARY KEY,
                     note TEXT NOT NULL DEFAULT '',
@@ -181,17 +188,24 @@ class SessionSQLiteStore:
         except Exception:
             pass
 
-    def insert_events(self, events: Sequence[Mapping[str, Any]], *, default_turn_id: int = 0) -> int:
+    def insert_events(
+        self,
+        events: Sequence[Mapping[str, Any]],
+        *,
+        default_turn_id: int = 0,
+        pre_serialized: Sequence[str] | None = None,
+    ) -> int:
         if not events:
             return 0
         rows = []
-        for ev in events:
+        has_pre = pre_serialized is not None and len(pre_serialized) == len(events)
+        for idx, ev in enumerate(events):
             seq = int(ev.get("seq", 0))
             if seq <= 0:
                 continue
             model, metrics, status = _extract_index_fields(ev)
             turn_id = _coerce_turn_id(ev.get("turn_id"), default=default_turn_id)
-            payload = json.dumps(ev, ensure_ascii=True, sort_keys=True, default=str)
+            payload = pre_serialized[idx] if has_pre else json.dumps(ev, ensure_ascii=True, sort_keys=True, default=str)
             rows.append((
                 seq,
                 str(ev.get("ts", "")),
@@ -272,38 +286,76 @@ class SessionSQLiteStore:
             params.extend([like, like, like, like])
         clause = (" WHERE " + " AND ".join(where)) if where else ""
         order = "DESC" if newest_first else "ASC"
+        lim = int(limit)
+        off = int(offset)
         with self._lock:
-            total_row = self._conn.execute(f"SELECT COUNT(*) FROM events e{clause}", params).fetchone()
-            total = int(total_row[0]) if total_row else 0
             rows = self._conn.execute(
                 f"SELECT e.payload_json FROM events e{clause} ORDER BY e.seq {order} LIMIT ? OFFSET ?",
-                [*params, int(limit), int(offset)],
+                [*params, lim, off],
             ).fetchall()
+            if off == 0 and len(rows) < lim:
+                total = len(rows)
+            else:
+                total_row = self._conn.execute(f"SELECT COUNT(*) FROM events e{clause}", params).fetchone()
+                total = int(total_row[0]) if total_row else 0
         return [json.loads(r[0]) for r in rows], total
 
     def sync_from_jsonl(self, events_path: Path) -> int:
-        """Index any tail events present in `events.jsonl` that are not yet in SQLite."""
-        if not events_path.exists():
+        """Index any tail events present in `events.jsonl` that are not yet in SQLite (O(delta))."""
+        try:
+            st = os.stat(events_path)
+        except OSError:
             return 0
+        p_str = str(events_path)
+        if st.st_size == 0:
+            self._last_sync_path = p_str
+            self._last_sync_mtime_ns = st.st_mtime_ns
+            self._last_sync_size = 0
+            self._last_sync_offset = 0
+            return 0
+        if (
+            p_str == self._last_sync_path
+            and st.st_mtime_ns == self._last_sync_mtime_ns
+            and st.st_size == self._last_sync_size
+        ):
+            return 0
+
+        start_offset = 0
+        if p_str == self._last_sync_path and st.st_size >= self._last_sync_offset > 0:
+            start_offset = self._last_sync_offset
         have = self.max_seq()
         batch: list[dict[str, Any]] = []
+        raw_batch: list[str] = []
         inserted = 0
+        new_offset = start_offset
         with events_path.open("rb") as fh:
+            if start_offset > 0:
+                fh.seek(start_offset)
             for raw in fh:
+                if not raw.endswith(b"\n"):
+                    break
+                new_offset += len(raw)
                 line = raw.strip()
                 if not line:
                     continue
                 try:
-                    ev = json.loads(line.decode("utf-8"))
+                    decoded = line.decode("utf-8")
+                    ev = json.loads(decoded)
                 except Exception:
                     continue
                 if int(ev.get("seq", 0)) > have:
                     batch.append(ev)
+                    raw_batch.append(decoded)
                     if len(batch) >= 1000:
-                        inserted += self.insert_events(batch)
+                        inserted += self.insert_events(batch, pre_serialized=raw_batch)
                         batch.clear()
+                        raw_batch.clear()
         if batch:
-            inserted += self.insert_events(batch)
+            inserted += self.insert_events(batch, pre_serialized=raw_batch)
+        self._last_sync_path = p_str
+        self._last_sync_mtime_ns = st.st_mtime_ns
+        self._last_sync_size = st.st_size
+        self._last_sync_offset = new_offset
         return inserted
 
     # --------------------------------------------------------------- bookmarks

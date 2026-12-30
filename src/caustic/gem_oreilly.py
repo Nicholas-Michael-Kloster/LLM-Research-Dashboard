@@ -999,23 +999,41 @@ class GemOReillyClient:
                 manifest = {}
 
         if list_only:
-            chapters_meta = []
-            for idx, f in enumerate(files):
-                txt = extract_chapter_text(f)
-                first_heading = ""
-                for line in txt.splitlines():
-                    s = line.lstrip("# ").strip()
-                    if len(s) >= 3:
-                        first_heading = s[:90]
-                        break
-                chapters_meta.append(
-                    {
-                        "index": idx,
-                        "file": f.name,
-                        "chars": len(txt),
-                        "heading": first_heading,
-                    }
-                )
+            idx_path = bdir / ".chapter_index.json"
+            file_sig = [[f.name, f.stat().st_size, f.stat().st_mtime_ns] for f in files]
+            chapters_meta: list[dict[str, Any]] | None = None
+            if idx_path.is_file():
+                try:
+                    cached = json.loads(idx_path.read_text(encoding="utf-8"))
+                    if cached.get("sig") == file_sig and isinstance(cached.get("chapters"), list):
+                        chapters_meta = cached["chapters"]
+                except Exception:
+                    chapters_meta = None
+            if chapters_meta is None:
+                chapters_meta = []
+                for idx, f in enumerate(files):
+                    txt = extract_chapter_text(f)
+                    first_heading = ""
+                    for line in txt.splitlines():
+                        s = line.lstrip("# ").strip()
+                        if len(s) >= 3:
+                            first_heading = s[:90]
+                            break
+                    chapters_meta.append(
+                        {
+                            "index": idx,
+                            "file": f.name,
+                            "chars": len(txt),
+                            "heading": first_heading,
+                        }
+                    )
+                try:
+                    idx_path.write_text(
+                        json.dumps({"sig": file_sig, "chapters": chapters_meta}, ensure_ascii=True),
+                        encoding="utf-8",
+                    )
+                except OSError:
+                    pass
             return {
                 "ok": True,
                 "title": manifest.get("title") or bdir.name,

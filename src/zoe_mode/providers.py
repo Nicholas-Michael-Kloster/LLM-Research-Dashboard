@@ -163,14 +163,20 @@ def select_diverse_scouts(installed_ollama: Sequence[Mapping[str, Any]], max_sco
     return chosen
 
 
-def auto_detect_environment(overrides: Mapping[str, Any] | None = None) -> dict[str, Any]:
+def auto_detect_environment(
+    overrides: Mapping[str, Any] | None = None,
+    *,
+    ollama_models: list[dict[str, Any]] | None = None,
+    skip_zoe_probe: bool = False,
+) -> dict[str, Any]:
     """Auto-detect local Ollama models, cloud API keys, and recommended target + scout defaults."""
     ov = dict(overrides or {})
     ollama_host = str(ov.get("ollama_host") or os.environ.get("OLLAMA_HOST") or DEFAULT_OLLAMA_HOST).rstrip("/")
     if not ollama_host.startswith("http"):
         ollama_host = f"http://{ollama_host}"
 
-    ollama_models = list_ollama_models(ollama_host)
+    if ollama_models is None:
+        ollama_models = list_ollama_models(ollama_host)
     has_gemini_key = bool(ov.get("gemini_api_key") or os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY"))
     has_gemini_cli = bool(shutil.which("gemini"))
     has_deepseek_key = bool(ov.get("deepseek_api_key") or os.environ.get("DEEPSEEK_API_KEY"))
@@ -179,15 +185,16 @@ def auto_detect_environment(overrides: Mapping[str, Any] | None = None) -> dict[
     has_custom_url = bool(ov.get("custom_base_url") or os.environ.get("ZOE_CUSTOM_BASE_URL"))
     zoe_url = str(ov.get("zoe_llm_url") or os.environ.get("ZOE_LLM_URL") or "http://127.0.0.1:8088").rstrip("/")
     zoe_model_id = ""
-    try:
-        zreq = urllib.request.Request(f"{zoe_url}/v1/models", headers={"Accept": "application/json"})
-        with urllib.request.urlopen(zreq, timeout=0.6) as zresp:
-            zdoc = json.loads(zresp.read().decode("utf-8", errors="replace"))
-        zdata = zdoc.get("data") or []
-        if isinstance(zdata, list) and zdata and isinstance(zdata[0], dict):
-            zoe_model_id = str(zdata[0].get("id") or "Qwen/Qwen4-35B-A3B")
-    except Exception:
-        zoe_model_id = ""
+    if not skip_zoe_probe:
+        try:
+            zreq = urllib.request.Request(f"{zoe_url}/v1/models", headers={"Accept": "application/json"})
+            with urllib.request.urlopen(zreq, timeout=0.6) as zresp:
+                zdoc = json.loads(zresp.read().decode("utf-8", errors="replace"))
+            zdata = zdoc.get("data") or []
+            if isinstance(zdata, list) and zdata and isinstance(zdata[0], dict):
+                zoe_model_id = str(zdata[0].get("id") or "Qwen/Qwen4-35B-A3B")
+        except Exception:
+            zoe_model_id = ""
     has_zoe_llm = bool(zoe_model_id)
 
     targets: list[dict[str, str]] = []

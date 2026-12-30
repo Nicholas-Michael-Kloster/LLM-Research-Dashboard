@@ -870,11 +870,9 @@ class IdeaVaultStore:
         return list(self.ideas)
 
     def reload_if_changed(self) -> bool:
-        """Reload only if another process or AI room updated vault.json."""
-        if not self.path.exists():
-            return False
+        """Reload only if another process or AI room updated vault.json (single os.stat syscall)."""
         try:
-            mtime_ns = self.path.stat().st_mtime_ns
+            mtime_ns = os.stat(self.path).st_mtime_ns
         except OSError:
             return False
         if mtime_ns != self._last_mtime_ns:
@@ -1219,10 +1217,27 @@ class GemIdeaVaultView:
             self._selected_id = self.store.ideas[0].id
 
         self.refresh(reload_disk=False)
-        self._watch_timer_id = GLib.timeout_add(2000, self._poll_disk_changes)
+        self.widget.connect("map", self._on_widget_map)
+        self.widget.connect("unmap", self._on_widget_unmap)
         self.widget.connect("destroy", self._on_widget_destroy)
 
+    def _on_widget_map(self, *_args: Any) -> None:
+        self._poll_disk_changes()
+        if self._watch_timer_id == 0:
+            self._watch_timer_id = self._GLib.timeout_add(2000, self._poll_disk_changes)
+
+    def _on_widget_unmap(self, *_args: Any) -> None:
+        if self._watch_timer_id:
+            try:
+                self._GLib.source_remove(self._watch_timer_id)
+            except Exception:
+                pass
+            self._watch_timer_id = 0
+
     def _poll_disk_changes(self) -> bool:
+        if not self.widget.get_mapped():
+            self._watch_timer_id = 0
+            return False
         try:
             if not self._creating_new and self.store.reload_if_changed():
                 self.refresh(reload_disk=False)

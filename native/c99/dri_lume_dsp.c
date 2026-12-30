@@ -206,11 +206,52 @@ static void refresh_eq_coeffs(dri_lume_ctx_t *ctx, int snap_immediate) {
     for (uint32_t i = 0; i < DRI_LUME_EQ_BANDS; ++i) {
         if (snap_immediate) {
             ctx->smoothed_eq_db[i] = ctx->target_eq_db[i];
+            ctx->eq_filters[i].c = make_peaking_eq(
+                kEqFreqHz[i], kEqQ[i], (double)ctx->smoothed_eq_db[i], sr);
         } else {
-            ctx->smoothed_eq_db[i] += 0.30f * (ctx->target_eq_db[i] - ctx->smoothed_eq_db[i]);
+            float diff = ctx->target_eq_db[i] - ctx->smoothed_eq_db[i];
+            if (fabsf(diff) < 1e-4f) {
+                if (diff != 0.0f) {
+                    ctx->smoothed_eq_db[i] = ctx->target_eq_db[i];
+                    ctx->eq_filters[i].c = make_peaking_eq(
+                        kEqFreqHz[i], kEqQ[i], (double)ctx->smoothed_eq_db[i], sr);
+                }
+                continue;
+            }
+            ctx->smoothed_eq_db[i] += 0.30f * diff;
+            ctx->eq_filters[i].c = make_peaking_eq(
+                kEqFreqHz[i], kEqQ[i], (double)ctx->smoothed_eq_db[i], sr);
         }
-        ctx->eq_filters[i].c = make_peaking_eq(
-            kEqFreqHz[i], kEqQ[i], (double)ctx->smoothed_eq_db[i], sr);
+    }
+}
+
+static float s_hann_win[DRI_LUME_SPEC_WIN];
+static int s_hann_ready = 0;
+static double s_goertzel_sr = 0.0;
+static double s_goertzel_coeff[DRI_LUME_SPECTRUM_BINS];
+static uint8_t s_goertzel_valid[DRI_LUME_SPECTRUM_BINS];
+
+static void ensure_spectrum_tables(double sr) {
+    if (!s_hann_ready) {
+        const uint32_t N = DRI_LUME_SPEC_WIN;
+        const double scale = (2.0 * M_PI) / (double)(N - 1u);
+        for (uint32_t n = 0; n < N; ++n) {
+            s_hann_win[n] = (float)(0.5 * (1.0 - cos(scale * (double)n)));
+        }
+        s_hann_ready = 1;
+    }
+    if (s_goertzel_sr != sr) {
+        for (uint32_t b = 0; b < DRI_LUME_SPECTRUM_BINS; ++b) {
+            double f = kSpecFreqHz[b];
+            if (f >= sr * 0.48) {
+                s_goertzel_valid[b] = 0u;
+                s_goertzel_coeff[b] = 0.0;
+            } else {
+                s_goertzel_valid[b] = 1u;
+                s_goertzel_coeff[b] = 2.0 * cos((2.0 * M_PI * f) / sr);
+            }
+        }
+        s_goertzel_sr = sr;
     }
 }
 
@@ -238,23 +279,21 @@ static void update_spectrum_goertzel(dri_lume_ctx_t *ctx) {
     double sr = (double)(ctx->sample_rate > 0 ? ctx->sample_rate : DRI_LUME_SAMPLE_RATE_DEFAULT);
     const uint32_t N = DRI_LUME_SPEC_WIN;
     uint32_t start = ctx->spec_write;
+    ensure_spectrum_tables(sr);
 
-    /* Copy ring into a small stack buffer with Hann window (zero heap) */
+    /* Copy ring into a small stack buffer using precomputed Hann window (zero heap, zero cos()) */
     float win[DRI_LUME_SPEC_WIN];
     for (uint32_t n = 0; n < N; ++n) {
         uint32_t idx = (start + n) & (DRI_LUME_SPEC_WIN - 1u);
-        double hann = 0.5 * (1.0 - cos((2.0 * M_PI * (double)n) / (double)(N - 1u)));
-        win[n] = (float)((double)ctx->spec_ring[idx] * hann);
+        win[n] = ctx->spec_ring[idx] * s_hann_win[n];
     }
 
     for (uint32_t b = 0; b < DRI_LUME_SPECTRUM_BINS; ++b) {
-        double f = kSpecFreqHz[b];
-        if (f >= sr * 0.48) {
+        if (!s_goertzel_valid[b]) {
             ctx->spectrum_db[b] = -60.0f;
             continue;
         }
-        double w = 2.0 * M_PI * f / sr;
-        double coeff = 2.0 * cos(w);
+        double coeff = s_goertzel_coeff[b];
         double s1 = 0.0;
         double s2 = 0.0;
         for (uint32_t n = 0; n < N; ++n) {
@@ -568,22 +607,41 @@ int32_t dri_lume_process_stereo(dri_lume_ctx_t *ctx, float *interleaved_lr, size
     if (tap2_frames >= DRI_LUME_DELAY_CAP - 16u) tap2_frames = DRI_LUME_DELAY_CAP - 16u;
 
     const uint32_t itd_frames = (ctx->spatial_3d && sr >= 16000.0) ? (uint32_t)(sr * 0.00026) : 0u;
-    const double atk_coeff = exp(-1.0 / (sr * 0.012));
-    const double rel_coeff = exp(-1.0 / (sr * 0.130));
+    static double s_env_sr = 0.0;
+    static double s_atk_coeff = 0.0;
+    static double s_rel_coeff = 0.0;
+    if (s_env_sr != sr) {
+        s_atk_coeff = exp(-1.0 / (sr * 0.012));
+        s_rel_coeff = exp(-1.0 / (sr * 0.130));
+        s_env_sr = sr;
+    }
+    const double atk_coeff = s_atk_coeff;
+    const double rel_coeff = s_rel_coeff;
     const double lfo_inc = (mod_rate_hz > 0.0) ? (2.0 * M_PI * mod_rate_hz / sr) : 0.0;
+    const double lfo_cos_inc = (lfo_inc > 0.0) ? cos(lfo_inc) : 1.0;
+    const double lfo_sin_inc = (lfo_inc > 0.0) ? sin(lfo_inc) : 0.0;
+    const double comp_exp = (1.0 / comp_ratio) - 1.0;
 
     double sum_sq = 0.0;
     float max_abs = 0.0f;
-    float worst_gr_db = 0.0f;
+    double min_gr_lin = 1.0;
 
     size_t pos = 0u;
     while (pos < num_frames) {
         size_t chunk = num_frames - pos;
         if (chunk > 256u) chunk = 256u;
 
+        uint8_t eq_active_mask = 0u;
         if (!ctx->bypass_dsp) {
             refresh_eq_coeffs(ctx, 0);
+            for (uint32_t b = 0u; b < DRI_LUME_EQ_BANDS; ++b) {
+                if (fabsf(ctx->smoothed_eq_db[b]) >= 1e-3f) {
+                    eq_active_mask |= (uint8_t)(1u << b);
+                }
+            }
         }
+        double lfo_s = (mod_depth_frames > 0.0f) ? sin(ctx->lfo_phase) : 0.0;
+        double lfo_c = (mod_depth_frames > 0.0f) ? cos(ctx->lfo_phase) : 1.0;
 
         /* Block-level RMS auto-makeup loudness leveling (-20.0 dBFS target,
          * voiced gate > -48 dBFS so silence/noise floor is never amplified). */
@@ -623,9 +681,13 @@ int32_t dri_lume_process_stereo(dri_lume_ctx_t *ctx, float *interleaved_lr, size
                 if (ctx->use_hp) biquad_process_frame(&ctx->fx_hp, &l, &r);
                 if (ctx->use_lp) biquad_process_frame(&ctx->fx_lp, &l, &r);
 
-                /* 2. 5-band parametric peaking EQ */
-                for (uint32_t b = 0u; b < DRI_LUME_EQ_BANDS; ++b) {
-                    biquad_process_frame(&ctx->eq_filters[b], &l, &r);
+                /* 2. 5-band parametric peaking EQ (skip flat 0 dB bands) */
+                if (eq_active_mask != 0u) {
+                    for (uint32_t b = 0u; b < DRI_LUME_EQ_BANDS; ++b) {
+                        if (eq_active_mask & (uint8_t)(1u << b)) {
+                            biquad_process_frame(&ctx->eq_filters[b], &l, &r);
+                        }
+                    }
                 }
 
                 /* 3. Write clean pre-delay into fixed ring buffer */
@@ -642,15 +704,19 @@ int32_t dri_lume_process_stereo(dri_lume_ctx_t *ctx, float *interleaved_lr, size
                     r = 0.88f * (mid - 1.12f * side) + 0.12f * ctx->delay_r[r_itd];
                 }
 
-                /* 5. Room / cathedral / chorus / holo taps */
+                /* 5. Room / cathedral / chorus / holo taps (2-mul quadrature phasor LFO) */
                 if (tap1_frames > 0u) {
                     uint32_t off1 = tap1_frames;
                     if (mod_depth_frames > 0.0f) {
-                        int32_t m = (int32_t)(sin(ctx->lfo_phase) * (double)mod_depth_frames);
+                        int32_t m = (int32_t)(lfo_s * (double)mod_depth_frames);
                         int32_t cand = (int32_t)off1 + m;
                         if (cand < 8) cand = 8;
                         if (cand >= (int32_t)(DRI_LUME_DELAY_CAP - 4u)) cand = (int32_t)(DRI_LUME_DELAY_CAP - 4u);
                         off1 = (uint32_t)cand;
+                        double ns = lfo_s * lfo_cos_inc + lfo_c * lfo_sin_inc;
+                        double nc = lfo_c * lfo_cos_inc - lfo_s * lfo_sin_inc;
+                        lfo_s = ns;
+                        lfo_c = nc;
                         ctx->lfo_phase += lfo_inc;
                         if (ctx->lfo_phase > 2.0 * M_PI) ctx->lfo_phase -= 2.0 * M_PI;
                     }
@@ -677,10 +743,9 @@ int32_t dri_lume_process_stereo(dri_lume_ctx_t *ctx, float *interleaved_lr, size
                     double g = comp_makeup;
                     if (ctx->comp_env > comp_thresh) {
                         double over = ctx->comp_env / comp_thresh;
-                        double red = pow(over, (1.0 / comp_ratio) - 1.0);
+                        double red = pow(over, comp_exp);
                         g *= red;
-                        float gr_db = (float)(20.0 * log10(red > 1e-6 ? red : 1e-6));
-                        if (gr_db < worst_gr_db) worst_gr_db = gr_db;
+                        if (red < min_gr_lin) min_gr_lin = red;
                     }
                     l = (float)((double)l * g);
                     r = (float)((double)r * g);
@@ -697,8 +762,7 @@ int32_t dri_lume_process_stereo(dri_lume_ctx_t *ctx, float *interleaved_lr, size
                 float pre_pk = fabsf(l) > fabsf(r) ? fabsf(l) : fabsf(r);
                 if (pre_pk > DRI_LUME_PEAK_CEILING) {
                     float scale = DRI_LUME_PEAK_CEILING / pre_pk;
-                    float lim_gr = (float)(20.0 * log10((double)scale));
-                    if (lim_gr < worst_gr_db) worst_gr_db = lim_gr;
+                    if ((double)scale < min_gr_lin) min_gr_lin = (double)scale;
                     l *= scale;
                     r *= scale;
                 }
@@ -727,7 +791,9 @@ int32_t dri_lume_process_stereo(dri_lume_ctx_t *ctx, float *interleaved_lr, size
     double rms = sqrt(sum_sq / (double)num_frames);
     ctx->rms_db = (rms > 1e-6) ? (float)clamp_d(20.0 * log10(rms), -60.0, 0.0) : -60.0f;
     ctx->peak_db = (max_abs > 1e-6f) ? (float)clamp_d(20.0 * log10((double)max_abs), -60.0, 0.0) : -60.0f;
-    ctx->limiter_gr_db = worst_gr_db;
+    ctx->limiter_gr_db = (min_gr_lin < 0.999999)
+        ? (float)(20.0 * log10(min_gr_lin > 1e-6 ? min_gr_lin : 1e-6))
+        : 0.0f;
 
     if (ctx->frames_since_spec >= 256u) {
         update_spectrum_goertzel(ctx);

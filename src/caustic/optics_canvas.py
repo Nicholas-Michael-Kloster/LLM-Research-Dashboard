@@ -687,7 +687,30 @@ if Gtk is not None:
             self.queue_draw()
 
         def _on_draw(self, widget: Any, cr: cairo.Context) -> bool:
-            render_optics(cr, widget.get_allocated_width(), widget.get_allocated_height(), {**self.state, 'font_scale': self.font_scale, 'theme': self.theme})
+            w = max(1, int(widget.get_allocated_width()))
+            h = max(1, int(widget.get_allocated_height()))
+            st = self.state
+            key = (
+                w,
+                h,
+                round(float(self.font_scale), 3),
+                tuple(sorted((str(k), repr(v)) for k, v in (self.theme or {}).items())),
+                st.get("a_tau"),
+                st.get("phi4"),
+                st.get("vpin"),
+                st.get("halbwachs"),
+                len(st.get("history") or ()),
+                len(st.get("probs") or ()),
+                repr(st.get("probs")),
+            )
+            if getattr(self, "_mfdb_key", None) != key or getattr(self, "_mfdb_surf", None) is None:
+                surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, w, h)
+                render_optics(cairo.Context(surf), w, h, {**st, 'font_scale': self.font_scale, 'theme': self.theme})
+                surf.flush()
+                self._mfdb_surf = surf
+                self._mfdb_key = key
+            cr.set_source_surface(self._mfdb_surf, 0.0, 0.0)
+            cr.paint()
             return False
 
     class HalbwachsAutomatonCanvas(Gtk.DrawingArea):
@@ -712,7 +735,28 @@ if Gtk is not None:
             self.queue_draw()
 
         def _on_draw(self, widget: Any, cr: cairo.Context) -> bool:
-            render_halbwachs(cr, widget.get_allocated_width(), widget.get_allocated_height(), {**self.state, 'font_scale': self.font_scale, 'theme': self.theme})
+            w = max(1, int(widget.get_allocated_width()))
+            h = max(1, int(widget.get_allocated_height()))
+            st = self.state
+            key = (
+                w,
+                h,
+                round(float(self.font_scale), 3),
+                tuple(sorted((str(k), repr(v)) for k, v in (self.theme or {}).items())),
+                st.get("halbwachs"),
+                st.get("last_input"),
+                st.get("last_output"),
+                st.get("observers_passed"),
+                st.get("observers_total"),
+            )
+            if getattr(self, "_mfdb_key", None) != key or getattr(self, "_mfdb_surf", None) is None:
+                surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, w, h)
+                render_halbwachs(cairo.Context(surf), w, h, {**st, 'font_scale': self.font_scale, 'theme': self.theme})
+                surf.flush()
+                self._mfdb_surf = surf
+                self._mfdb_key = key
+            cr.set_source_surface(self._mfdb_surf, 0.0, 0.0)
+            cr.paint()
             return False
 
     class FlipRadarCanvas(Gtk.DrawingArea):

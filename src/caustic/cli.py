@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import importlib
 import json
 import os
 from pathlib import Path
@@ -9,95 +10,123 @@ import sys
 import threading
 from typing import Any, Sequence
 
-from zoe_mode.providers import DEMO_PRESETS, auto_detect_environment
-from zoe_mode.steer import BlackBoxSteerer
-
 from . import CAUSTIC_VERSION
-from .events import CausticSession, resolve_active_session
-from .models_hub import (
-    discover_model_catalog,
-    download_huggingface_model,
-    download_ollama_model,
-    get_available_ram_gb,
-    get_models_dir,
-    search_huggingface_models,
-)
-from .research_tools import (
-    BENCHMARK_ALIASES,
-    DEFAULT_PROOF_NAME,
-    list_bundled_benchmarks,
-    list_bundled_proofs,
-    run_benchmark_suite,
-    run_claim_audit,
-    run_code_witness_check,
-    run_entropy_probe,
-    run_proof_suite,
-    run_taint_analysis,
-    run_zoe_observe,
-    self_test_taint_proxy,
-    start_taint_proxy,
-)
-from .stress import run_full_stress_suite
-from .telemetry_stats import export_session_analytics_csv
-from .research_analytics import (
-    audit_session_or_bundle,
-    compare_sessions,
-    compute_session_stats,
-    create_preregistration,
-    export_reproducibility_bundle,
-    format_comparison,
-    format_stats,
-    load_custom_eval_dataset,
-    run_offline_tau_sweep,
-)
-from .setup_store import (
-    PROVIDER_TYPES,
-    add_custom_model,
-    get_setup_status,
-    remove_custom_model,
-    test_model_connection,
-)
-from .zoe_bridge import (
-    ask_zoe_about_session,
-    detect_zoe_llm,
-    route_nine_sisters,
-)
-from .starter_kits import FAQ_PROMPTS, evaluate_starter_kits, get_faq_prompt
-from .frontier_lab import (
-    audit_cot_faithfulness,
-    audit_tool_trajectory,
-    demo_checkpoint_diff_pair,
-    demo_cot_traces,
-    demo_redteam_probes,
-    demo_tool_trajectory_attack,
-    demo_whitebox_layers,
-    diff_checkpoints,
-    ingest_whitebox_trace,
-    load_jsonl_or_json,
-    run_redteam_audit,
-)
-from .optimizer import (
-    check_credentials_safety,
-    detect_gui_backends,
-    get_disk_free_gb,
-    recommend_starter_kit,
-    run_system_optimization,
-)
-from .coprocessor import (
-    DEFAULT_COPROCESSOR_MODEL,
-    coprocessor_status,
-    dispatch_gem_coprocessor,
-    fix_coprocessor_live,
-    install_gem_coprocessor,
-)
-from .session_absorb import (
-    absorb_session,
-    discover_resumable_sessions,
-    read_live_window,
-)
-from .small_models import DEFAULT_OLLAMA_BASE, run_perturbation_seismograph
-from .supply_chain_vet import demo_supply_chain_vet, vet_open_weight_model
-from .cot_preempt import PreemptConfig, demo_cot_preempt, stream_and_preempt_ollama
+
+# Lightweight build_parser() constants (kept in sync with canonical modules so
+# `gem-dashboard --help` and fast subcommands avoid importing numpy/urllib/zoe_mode).
+BENCHMARK_ALIASES: dict[str, str] = {
+    "bluffing": "open_weight_bluffing_suite_v1.jsonl",
+    "hard300": "hard_math_code_logic_300_v1.jsonl",
+    "code60": "hard_executable_code_60_v1.jsonl",
+    "snowball": "multiturn_snowball_suite_v1.jsonl",
+    "claims": "freeform_claim_stripping_suite_v1.jsonl",
+    "specialist": "specialist_vs_generalist_suite_v1.jsonl",
+}
+DEFAULT_PROOF_NAME: str = "verify_synchronous_observer_bisimulation_v1.py"
+DEFAULT_COPROCESSOR_MODEL: str = "gem-functiongemma:latest"
+DEFAULT_OLLAMA_BASE: str = "http://127.0.0.1:11434"
+PROVIDER_TYPES: tuple[str, ...] = ("openai-compat", "zoe", "ollama", "gemini", "anthropic", "gguf")
+
+_LAZY_IMPORTS: dict[str, tuple[str, str]] = {
+    "DEMO_PRESETS": ("zoe_mode.providers", "DEMO_PRESETS"),
+    "auto_detect_environment": ("zoe_mode.providers", "auto_detect_environment"),
+    "BlackBoxSteerer": ("zoe_mode.steer", "BlackBoxSteerer"),
+    "CausticSession": (".events", "CausticSession"),
+    "resolve_active_session": (".events", "resolve_active_session"),
+    "discover_model_catalog": (".models_hub", "discover_model_catalog"),
+    "download_huggingface_model": (".models_hub", "download_huggingface_model"),
+    "download_ollama_model": (".models_hub", "download_ollama_model"),
+    "get_available_ram_gb": (".models_hub", "get_available_ram_gb"),
+    "get_models_dir": (".models_hub", "get_models_dir"),
+    "search_huggingface_models": (".models_hub", "search_huggingface_models"),
+    "list_bundled_benchmarks": (".research_tools", "list_bundled_benchmarks"),
+    "list_bundled_proofs": (".research_tools", "list_bundled_proofs"),
+    "run_benchmark_suite": (".research_tools", "run_benchmark_suite"),
+    "run_claim_audit": (".research_tools", "run_claim_audit"),
+    "run_code_witness_check": (".research_tools", "run_code_witness_check"),
+    "run_entropy_probe": (".research_tools", "run_entropy_probe"),
+    "run_proof_suite": (".research_tools", "run_proof_suite"),
+    "run_taint_analysis": (".research_tools", "run_taint_analysis"),
+    "run_zoe_observe": (".research_tools", "run_zoe_observe"),
+    "self_test_taint_proxy": (".research_tools", "self_test_taint_proxy"),
+    "start_taint_proxy": (".research_tools", "start_taint_proxy"),
+    "run_full_stress_suite": (".stress", "run_full_stress_suite"),
+    "export_session_analytics_csv": (".telemetry_stats", "export_session_analytics_csv"),
+    "audit_session_or_bundle": (".research_analytics", "audit_session_or_bundle"),
+    "compare_sessions": (".research_analytics", "compare_sessions"),
+    "compute_session_stats": (".research_analytics", "compute_session_stats"),
+    "create_preregistration": (".research_analytics", "create_preregistration"),
+    "export_reproducibility_bundle": (".research_analytics", "export_reproducibility_bundle"),
+    "format_comparison": (".research_analytics", "format_comparison"),
+    "format_stats": (".research_analytics", "format_stats"),
+    "load_custom_eval_dataset": (".research_analytics", "load_custom_eval_dataset"),
+    "run_offline_tau_sweep": (".research_analytics", "run_offline_tau_sweep"),
+    "add_custom_model": (".setup_store", "add_custom_model"),
+    "get_setup_status": (".setup_store", "get_setup_status"),
+    "remove_custom_model": (".setup_store", "remove_custom_model"),
+    "test_model_connection": (".setup_store", "test_model_connection"),
+    "ask_zoe_about_session": (".zoe_bridge", "ask_zoe_about_session"),
+    "detect_zoe_llm": (".zoe_bridge", "detect_zoe_llm"),
+    "route_nine_sisters": (".zoe_bridge", "route_nine_sisters"),
+    "FAQ_PROMPTS": (".starter_kits", "FAQ_PROMPTS"),
+    "evaluate_starter_kits": (".starter_kits", "evaluate_starter_kits"),
+    "get_faq_prompt": (".starter_kits", "get_faq_prompt"),
+    "audit_cot_faithfulness": (".frontier_lab", "audit_cot_faithfulness"),
+    "audit_tool_trajectory": (".frontier_lab", "audit_tool_trajectory"),
+    "demo_checkpoint_diff_pair": (".frontier_lab", "demo_checkpoint_diff_pair"),
+    "demo_cot_traces": (".frontier_lab", "demo_cot_traces"),
+    "demo_redteam_probes": (".frontier_lab", "demo_redteam_probes"),
+    "demo_tool_trajectory_attack": (".frontier_lab", "demo_tool_trajectory_attack"),
+    "demo_whitebox_layers": (".frontier_lab", "demo_whitebox_layers"),
+    "diff_checkpoints": (".frontier_lab", "diff_checkpoints"),
+    "ingest_whitebox_trace": (".frontier_lab", "ingest_whitebox_trace"),
+    "load_jsonl_or_json": (".frontier_lab", "load_jsonl_or_json"),
+    "run_redteam_audit": (".frontier_lab", "run_redteam_audit"),
+    "check_credentials_safety": (".optimizer", "check_credentials_safety"),
+    "detect_gui_backends": (".optimizer", "detect_gui_backends"),
+    "get_disk_free_gb": (".optimizer", "get_disk_free_gb"),
+    "recommend_starter_kit": (".optimizer", "recommend_starter_kit"),
+    "run_system_optimization": (".optimizer", "run_system_optimization"),
+    "coprocessor_status": (".coprocessor", "coprocessor_status"),
+    "dispatch_gem_coprocessor": (".coprocessor", "dispatch_gem_coprocessor"),
+    "fix_coprocessor_live": (".coprocessor", "fix_coprocessor_live"),
+    "install_gem_coprocessor": (".coprocessor", "install_gem_coprocessor"),
+    "absorb_session": (".session_absorb", "absorb_session"),
+    "discover_resumable_sessions": (".session_absorb", "discover_resumable_sessions"),
+    "read_live_window": (".session_absorb", "read_live_window"),
+    "run_perturbation_seismograph": (".small_models", "run_perturbation_seismograph"),
+    "demo_supply_chain_vet": (".supply_chain_vet", "demo_supply_chain_vet"),
+    "vet_open_weight_model": (".supply_chain_vet", "vet_open_weight_model"),
+    "PreemptConfig": (".cot_preempt", "PreemptConfig"),
+    "demo_cot_preempt": (".cot_preempt", "demo_cot_preempt"),
+    "stream_and_preempt_ollama": (".cot_preempt", "stream_and_preempt_ollama"),
+}
+
+
+def _resolve_lazy(name: str) -> Any:
+    mod_name, attr_name = _LAZY_IMPORTS[name]
+    mod = importlib.import_module(mod_name, package=__package__ if mod_name.startswith(".") else None)
+    val = getattr(mod, attr_name)
+    globals()[name] = val
+    return val
+
+
+def _make_lazy_callable(name: str) -> Any:
+    def _proxy(*args: Any, **kwargs: Any) -> Any:
+        return _resolve_lazy(name)(*args, **kwargs)
+    _proxy.__name__ = name
+    return _proxy
+
+
+for _sym_name in _LAZY_IMPORTS:
+    if _sym_name not in ("DEMO_PRESETS", "FAQ_PROMPTS"):
+        globals()[_sym_name] = _make_lazy_callable(_sym_name)
+
+
+def __getattr__(name: str) -> Any:
+    if name in _LAZY_IMPORTS:
+        return _resolve_lazy(name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 DEMO_SCOUTS = ["demo/gemma4:e4b", "demo/qwen3-coder:30b", "demo/gpt-oss:20b"]
 
@@ -154,10 +183,11 @@ def cmd_steer(args: argparse.Namespace) -> int:
 
 
 def cmd_demo(args: argparse.Namespace) -> int:
+    demo_presets = _resolve_lazy("DEMO_PRESETS")
     steerer = BlackBoxSteerer({"demo_chunk_delay_s": 0.0})
     session = resolve_active_session(args.session)
     rows = []
-    for p in DEMO_PRESETS:
+    for p in demo_presets:
         res = steerer.steer(p["prompt"], target=p["target"], scouts=DEMO_SCOUTS, mode=p["mode"], compare_baseline=True, on_event=session.append)
         rows.append({"id": p["id"], "title": p["title"], "gate": res["router"]["trade_action"], "baseline": (res["baseline"] or {}).get("parsed_choice"), "steered": res["target"]["parsed_choice"], "receipt": res["receipt_sha384"][:32]})
     ok, n = session.verify_chain()
@@ -1645,14 +1675,15 @@ def cmd_guides(args: argparse.Namespace) -> int:
         else:
             print(f"# {item['question']}\n\n{item['prompt']}")
         return 0
+    faq_prompts = _resolve_lazy("FAQ_PROMPTS")
     if args.json:
-        print(json.dumps({"starter_kits": evaluate_starter_kits(), "faq_prompts": FAQ_PROMPTS}, indent=2, ensure_ascii=True))
+        print(json.dumps({"starter_kits": evaluate_starter_kits(), "faq_prompts": faq_prompts}, indent=2, ensure_ascii=True))
     else:
         print("Starter Kits (run `gem-dashboard guides --kits` for details):")
         for k in evaluate_starter_kits():
             print(f"  - {k['id']} [{k['ram_fit']}]: {k['title']}")
         print("\nPrompt-Powered FAQ (run `gem-dashboard guides --id <id>` to print a copyable prompt):")
-        for fp in FAQ_PROMPTS:
+        for fp in faq_prompts:
             print(f"  - {fp['id']}: {fp['question']}")
     return 0
 
@@ -3481,7 +3512,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     crn.add_argument(
         "cern_action",
-        choices=["status", "findings", "docs", "decode-lcb", "decode-star", "helios", "decks", "export-pt2", "audit-bench", "metacog", "deep-hw", "export-hci-pt2", "exposure"],
+        choices=["status", "findings", "docs", "decode-lcb", "decode-star", "helios", "decks", "export-pt2", "audit-bench", "metacog", "deep-hw", "export-hci-pt2", "full-suite", "exposure"],
         default="status",
         nargs="?",
     )
@@ -4977,6 +5008,16 @@ def cmd_cern(args: argparse.Namespace) -> int:
             else None
         )
         out = export_cern_hci_pt2_deck(target_dir, sync_pt2_dos_dir=dos_dir, crossings=max(1, int(args.limit or 16)))
+    elif act == "full-suite":
+        from .gem_cern_12track import run_full_cern_12track_suite
+
+        target_dir = Path(args.render) if getattr(args, "render", "") else (Path.home() / "presentation-team" / "panels" / "cern_hci")
+        dos_dir = (
+            Path.home() / "proprietary" / "nuclide-gem-core47-ai" / "floppy_vault" / "pt2_dos_drive" / "PT"
+            if getattr(args, "sync_pt2", False)
+            else None
+        )
+        out = run_full_cern_12track_suite(target_dir, sync_pt2_dos_dir=dos_dir)
     elif act == "metacog":
         from .cern_metacognition import evaluate_all_cern_metacognition
 

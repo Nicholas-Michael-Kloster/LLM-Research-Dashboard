@@ -1287,16 +1287,37 @@ class GemArtlineStudioView:
 
     def _on_draw(self, widget: Any, cr: cairo.Context) -> bool:
         alloc = widget.get_allocation()
-        w = max(160.0, float(alloc.width))
-        h = max(120.0, float(alloc.height))
-        scale = min((w - 16.0) / max(1.0, self._scene.width), (h - 16.0) / max(1.0, self._scene.height))
-        ox = (w - self._scene.width * scale) * 0.5
-        oy = (h - self._scene.height * scale) * 0.5
-        cr.save()
-        cr.translate(ox, oy)
-        cr.scale(scale, scale)
-        render_artline_context(cr, self._scene, plate=self._plate)
-        cr.restore()
+        w = max(160, int(alloc.width))
+        h = max(120, int(alloc.height))
+        wm = self._scene.warps[0].mode if self._scene.warps else "none"
+        cache_key = (
+            w,
+            h,
+            self._plate,
+            self._scene.title,
+            self._scene.width,
+            self._scene.height,
+            len(self._scene.paths),
+            len(self._scene.warps),
+            wm,
+            id(self._scene),
+        )
+        if getattr(self, "_mfdb_cache_key", None) != cache_key or getattr(self, "_mfdb_surface", None) is None:
+            surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, w, h)
+            bcr = cairo.Context(surf)
+            scale = min((float(w) - 16.0) / max(1.0, self._scene.width), (float(h) - 16.0) / max(1.0, self._scene.height))
+            ox = (float(w) - self._scene.width * scale) * 0.5
+            oy = (float(h) - self._scene.height * scale) * 0.5
+            bcr.save()
+            bcr.translate(ox, oy)
+            bcr.scale(scale, scale)
+            render_artline_context(bcr, self._scene, plate=self._plate)
+            bcr.restore()
+            surf.flush()
+            self._mfdb_surface = surf
+            self._mfdb_cache_key = cache_key
+        cr.set_source_surface(self._mfdb_surface, 0.0, 0.0)
+        cr.paint()
         return True
 
     def _trigger_svg(self) -> None:

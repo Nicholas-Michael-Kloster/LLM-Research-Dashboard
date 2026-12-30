@@ -183,7 +183,7 @@ int32_t dri_aes_msg_pop(dri_aes_vdi_ctx_t *ctx, int16_t out_msg[8]) {
 }
 
 /* Exact 16-op VDI vro_cpyfm bit-plane ALU (Balma & Fitler Table 3.16, mode 8 corrected) */
-uint32_t dri_vdi_raster_op_u32(uint8_t mode, uint32_t s, uint32_t d) {
+static inline uint32_t dri_vdi_raster_op_u32_inline(uint8_t mode, uint32_t s, uint32_t d) {
     switch (mode & 0x0Fu) {
         case 0u:  return 0u;               /* ALL_WHITE */
         case 1u:  return s & d;            /* S_AND_D */
@@ -205,10 +205,63 @@ uint32_t dri_vdi_raster_op_u32(uint8_t mode, uint32_t s, uint32_t d) {
     }
 }
 
+uint32_t dri_vdi_raster_op_u32(uint8_t mode, uint32_t s, uint32_t d) {
+    return dri_vdi_raster_op_u32_inline(mode, s, d);
+}
+
 int32_t dri_vdi_raster_blit_u32(uint8_t mode, const uint32_t *src, uint32_t *dst, size_t n_words) {
     if (src == NULL || dst == NULL) return -1;
-    for (size_t i = 0u; i < n_words; ++i) {
-        dst[i] = dri_vdi_raster_op_u32(mode, src[i], dst[i]);
+    switch (mode & 0x0Fu) {
+        case 0u:
+            for (size_t i = 0u; i < n_words; ++i) dst[i] = 0u;
+            break;
+        case 1u:
+            for (size_t i = 0u; i < n_words; ++i) dst[i] = src[i] & dst[i];
+            break;
+        case 2u:
+            for (size_t i = 0u; i < n_words; ++i) dst[i] = src[i] & ~dst[i];
+            break;
+        case 3u:
+            for (size_t i = 0u; i < n_words; ++i) dst[i] = src[i];
+            break;
+        case 4u:
+            for (size_t i = 0u; i < n_words; ++i) dst[i] = (~src[i]) & dst[i];
+            break;
+        case 5u:
+            break;
+        case 6u:
+            for (size_t i = 0u; i < n_words; ++i) dst[i] ^= src[i];
+            break;
+        case 7u:
+            for (size_t i = 0u; i < n_words; ++i) dst[i] |= src[i];
+            break;
+        case 8u:
+            for (size_t i = 0u; i < n_words; ++i) dst[i] = ~(src[i] | dst[i]);
+            break;
+        case 9u:
+            for (size_t i = 0u; i < n_words; ++i) dst[i] = ~(src[i] ^ dst[i]);
+            break;
+        case 10u:
+            for (size_t i = 0u; i < n_words; ++i) dst[i] = ~dst[i];
+            break;
+        case 11u:
+            for (size_t i = 0u; i < n_words; ++i) dst[i] = src[i] | ~dst[i];
+            break;
+        case 12u:
+            for (size_t i = 0u; i < n_words; ++i) dst[i] = ~src[i];
+            break;
+        case 13u:
+            for (size_t i = 0u; i < n_words; ++i) dst[i] = (~src[i]) | dst[i];
+            break;
+        case 14u:
+            for (size_t i = 0u; i < n_words; ++i) dst[i] = ~(src[i] & dst[i]);
+            break;
+        case 15u:
+            for (size_t i = 0u; i < n_words; ++i) dst[i] = 0xFFFFFFFFu;
+            break;
+        default:
+            for (size_t i = 0u; i < n_words; ++i) dst[i] = dri_vdi_raster_op_u32_inline(mode, src[i], dst[i]);
+            break;
     }
     return 0;
 }

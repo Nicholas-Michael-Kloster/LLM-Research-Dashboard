@@ -511,31 +511,62 @@ public sealed class GemSessionStore : IDisposable
         cmd.ExecuteNonQuery();
     }
 
+    private long _syncFileOffset = 0;
+    private readonly List<GemEvent> _cachedEvents = new();
+
     public List<GemEvent> SyncFromJsonl()
     {
         lock (_lock)
         {
-            var outList = new List<GemEvent>();
-            if (!File.Exists(EventsPath)) return outList;
-            foreach (string rawLine in File.ReadLines(EventsPath))
+            if (!File.Exists(EventsPath)) return new List<GemEvent>(_cachedEvents);
+            var fi = new FileInfo(EventsPath);
+            if (fi.Length == _syncFileOffset)
             {
-                string trimmed = rawLine.Trim();
-                if (string.IsNullOrEmpty(trimmed)) continue;
-                try
-                {
-                    using var doc = JsonDocument.Parse(trimmed);
-                    var ev = ParseEvent(doc.RootElement, trimmed);
-                    if (ev.Seq > _lastSeq)
-                    {
-                        _lastSeq = ev.Seq;
-                        _lastHash = ev.EventSha384;
-                        InsertIntoSqlite(ev);
-                    }
-                    outList.Add(ev);
-                }
-                catch { }
+                return new List<GemEvent>(_cachedEvents);
             }
-            return outList;
+            if (fi.Length < _syncFileOffset)
+            {
+                _syncFileOffset = 0;
+                _cachedEvents.Clear();
+            }
+
+            var newEvents = new List<GemEvent>();
+            using (var fs = new FileStream(EventsPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+            {
+                fs.Seek(_syncFileOffset, SeekOrigin.Begin);
+                using var sr = new StreamReader(fs, Encoding.UTF8, true, 16384, leaveOpen: true);
+                string? rawLine;
+                while ((rawLine = sr.ReadLine()) != null)
+                {
+                    string trimmed = rawLine.Trim();
+                    if (string.IsNullOrEmpty(trimmed)) continue;
+                    try
+                    {
+                        using var doc = JsonDocument.Parse(trimmed);
+                        var ev = ParseEvent(doc.RootElement, trimmed);
+                        if (ev.Seq > _lastSeq)
+                        {
+                            _lastSeq = ev.Seq;
+                            _lastHash = ev.EventSha384;
+                            newEvents.Add(ev);
+                        }
+                        _cachedEvents.Add(ev);
+                    }
+                    catch { }
+                }
+                _syncFileOffset = fs.Position;
+            }
+
+            if (newEvents.Count > 0)
+            {
+                using var tx = _conn.BeginTransaction();
+                foreach (var ev in newEvents)
+                {
+                    InsertIntoSqlite(ev);
+                }
+                tx.Commit();
+            }
+            return new List<GemEvent>(_cachedEvents);
         }
     }
 

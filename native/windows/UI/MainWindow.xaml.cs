@@ -176,14 +176,30 @@ public partial class MainWindow : Window
     public void RefreshEvents()
     {
         var loaded = Session.SyncFromJsonl();
-        if (loaded.Count == _allEvents.Count) return;
+        int prevCount = _allEvents.Count;
+        if (loaded.Count == prevCount) return;
+        bool appendedOnly = loaded.Count > prevCount;
         _allEvents = loaded;
         ApplyBlueFilter();
 
-        _pinkItems.Clear();
-        foreach (var ev in _allEvents.TakeLast(2000))
+        if (appendedOnly)
         {
-            _pinkItems.Add(ev);
+            for (int i = prevCount; i < _allEvents.Count; i++)
+            {
+                _pinkItems.Add(_allEvents[i]);
+            }
+            while (_pinkItems.Count > 2000)
+            {
+                _pinkItems.RemoveAt(0);
+            }
+        }
+        else
+        {
+            _pinkItems.Clear();
+            foreach (var ev in _allEvents.TakeLast(2000))
+            {
+                _pinkItems.Add(ev);
+            }
         }
 
         var ols = new OnlineOls(32);

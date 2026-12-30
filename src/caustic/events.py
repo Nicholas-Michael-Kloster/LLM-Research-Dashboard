@@ -151,6 +151,9 @@ class CausticSession:
         self._verified_offset = 0
         self._verified_seq = 0
         self._verified_sha384 = GENESIS_SHA384
+        self._tip_seq: int = 0
+        self._tip_sha384: str = GENESIS_SHA384
+        self._tip_size: int = -1
         self.store_sync_errors: int = 0
 
         self.recovery_info = recover_truncated_jsonl(self.events_path)
@@ -192,10 +195,16 @@ class CausticSession:
         if not events:
             return []
         stored: list[dict[str, Any]] = []
+        json_strs: list[str] = []
         with self._lock:
             with exclusive_file_lock(self.session_dir / ".events.lock"):
                 with self.events_path.open("ab+") as fh:
-                    seq, prev = _tip_of(self.events_path)
+                    fh.seek(0, os.SEEK_END)
+                    cur_size = fh.tell()
+                    if self._tip_size == cur_size and cur_size >= 0:
+                        seq, prev = self._tip_seq, self._tip_sha384
+                    else:
+                        seq, prev = _tip_of(self.events_path)
                     lines_out: list[bytes] = []
                     for ev in events:
                         seq += 1
@@ -208,14 +217,22 @@ class CausticSession:
                         )
                         prev = body["event_sha384"]
                         stored.append(body)
-                        lines_out.append(
-                            (json.dumps(body, ensure_ascii=True, sort_keys=True, default=str) + "\n").encode("utf-8")
-                        )
+                        encoded_str = json.dumps(body, ensure_ascii=True, sort_keys=True, default=str)
+                        json_strs.append(encoded_str)
+                        lines_out.append((encoded_str + "\n").encode("utf-8"))
+                    payload_bytes = b"".join(lines_out)
                     fh.seek(0, os.SEEK_END)
-                    fh.write(b"".join(lines_out))
+                    fh.write(payload_bytes)
                     fh.flush()
+                    self._tip_seq = seq
+                    self._tip_sha384 = prev
+                    self._tip_size = cur_size + len(payload_bytes)
             try:
-                self.store.insert_events(stored)
+                if hasattr(self.store, "insert_events"):
+                    try:
+                        self.store.insert_events(stored, pre_serialized=json_strs)
+                    except TypeError:
+                        self.store.insert_events(stored)
                 if self.am_store is not None and self.am_store is not self.store:
                     self.am_store.sync_from_jsonl(self.events_path)
             except Exception:
@@ -381,8 +398,16 @@ class CausticSession:
         return self.store.checkpoint_and_rotate_backup(max_backups=max_backups)
 
     def read_events_from_offset(self, offset: int, *, max_bytes: int = 65536) -> tuple[list[dict[str, Any]], int]:
-        """Return complete events written after byte `offset`, bounded to `max_bytes` per call."""
-        if not self.events_path.exists():
+        """Return complete events written after byte `offset`, bounded to `max_bytes` per call.
+
+        Fast O(1) idle path: uses a single `os.stat()` syscall and skips file open/seek/read
+        whenever no new bytes have been appended.
+        """
+        try:
+            st = os.stat(self.events_path)
+        except OSError:
+            return [], offset
+        if st.st_size <= offset:
             return [], offset
         with self.events_path.open("rb") as fh:
             fh.seek(offset)
@@ -526,23 +551,56 @@ def resolve_active_session(
     return CausticSession()
 
 
+_SESSION_LINE_COUNT_CACHE: dict[str, tuple[int, int, int]] = {}
+
+
+def _fast_count_lines(ep: Path, mtime_ns: int, size: int) -> int:
+    """Count JSONL records via binary C-level `bytes.count(b'\\n')` with mtime+size cache."""
+    if size <= 0:
+        return 0
+    key = str(ep)
+    cached = _SESSION_LINE_COUNT_CACHE.get(key)
+    if cached is not None and cached[0] == mtime_ns and cached[1] == size:
+        return cached[2]
+    n = 0
+    last_b = b""
+    try:
+        with ep.open("rb") as fh:
+            while True:
+                chunk = fh.read(262144)
+                if not chunk:
+                    break
+                n += chunk.count(b"\n")
+                last_b = chunk[-1:]
+        if last_b and last_b != b"\n":
+            n += 1
+    except OSError:
+        return 0
+    if len(_SESSION_LINE_COUNT_CACHE) > 2048:
+        _SESSION_LINE_COUNT_CACHE.clear()
+    _SESSION_LINE_COUNT_CACHE[key] = (mtime_ns, size, n)
+    return n
+
+
 def list_sessions(base_dir: Path | None = None) -> list[dict[str, Any]]:
     base = Path(base_dir) if base_dir else get_caustic_data_dir() / "sessions"
     out: list[dict[str, Any]] = []
     if not base.is_dir():
         return out
-    for d in base.iterdir():
-        if not d.is_dir():
-            continue
-        ep = d / "events.jsonl"
-        if ep.is_file():
-            try:
-                mtime_ns = int(ep.stat().st_mtime_ns)
-            except OSError:
-                mtime_ns = 0
-            with ep.open("r", encoding="utf-8") as fh:
-                n = sum(1 for _ in fh)
-            out.append({"session_id": d.name, "path": str(d), "events": n, "mtime_ns": mtime_ns})
+    try:
+        with os.scandir(base) as it:
+            for entry in it:
+                if not entry.is_dir():
+                    continue
+                ep = Path(entry.path) / "events.jsonl"
+                try:
+                    st = os.stat(ep)
+                except OSError:
+                    continue
+                n = _fast_count_lines(ep, st.st_mtime_ns, st.st_size)
+                out.append({"session_id": entry.name, "path": entry.path, "events": n, "mtime_ns": int(st.st_mtime_ns)})
+    except OSError:
+        return out
     out.sort(key=lambda item: (-int(item.get("mtime_ns", 0)), str(item.get("session_id", ""))))
     return out
 

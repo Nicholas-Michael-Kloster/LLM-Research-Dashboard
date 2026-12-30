@@ -2,11 +2,13 @@ import Darwin
 import Foundation
 import SwiftUI
 
+private let _ansiRegex: NSRegularExpression? = try? NSRegularExpression(
+    pattern: "\\x1B\\[[0-9;?]*[ -/]*[@-~]|\\x1B\\][^\\x07]*\\x07|\\r",
+    options: []
+)
+
 private func stripANSI(_ text: String) -> String {
-    guard let regex = try? NSRegularExpression(
-        pattern: "\\x1B\\[[0-9;?]*[ -/]*[@-~]|\\x1B\\][^\\x07]*\\x07|\\r",
-        options: []
-    ) else {
+    guard let regex = _ansiRegex else {
         return text
     }
     let range = NSRange(location: 0, length: (text as NSString).length)

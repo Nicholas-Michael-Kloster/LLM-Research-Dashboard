@@ -311,17 +311,21 @@ int32_t dri_am_insert(dri_am_store_t *s, const char *const *keys, uint32_t num_k
         }
     }
 
-    /* Atomic exact node-capacity pre-check across all indexes */
-    candidate_rid = s->free_rec_head;
-    for (idx = 0u; idx < s->num_indexes; ++idx) {
-        dri_bt_entry_t probe;
-        memset(&probe, 0, sizeof(probe));
-        memcpy(probe.key, norm_keys[idx], DRI_BTREE_KEY_LEN);
-        probe.rec_id = (uint16_t)candidate_rid;
-        total_nodes_needed += _predict_nodes_for_index(s, idx, &probe);
-    }
-    if (total_nodes_needed > s->free_node_count) {
-        return DRI_ERR_BTREE_FULL;
+    /* Atomic exact node-capacity pre-check across all indexes.
+     * Fast path: a B-tree of <= 4096 nodes has height <= 8, so 12 nodes/index is a strict
+     * upper bound on splits; skip double B-tree walk whenever free pool headroom exceeds it. */
+    if (s->free_node_count < (uint32_t)s->num_indexes * 12u) {
+        candidate_rid = s->free_rec_head;
+        for (idx = 0u; idx < s->num_indexes; ++idx) {
+            dri_bt_entry_t probe;
+            memset(&probe, 0, sizeof(probe));
+            memcpy(probe.key, norm_keys[idx], DRI_BTREE_KEY_LEN);
+            probe.rec_id = (uint16_t)candidate_rid;
+            total_nodes_needed += _predict_nodes_for_index(s, idx, &probe);
+        }
+        if (total_nodes_needed > s->free_node_count) {
+            return DRI_ERR_BTREE_FULL;
+        }
     }
 
     rid = _rec_alloc(s);

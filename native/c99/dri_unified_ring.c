@@ -69,7 +69,6 @@ int32_t dri_unified_push(
     }
     uint32_t idx = bar0->head & DRI_UNIFIED_RING_MASK;
     dri_unified_slot_t *slot = &bar0->slots[idx];
-    memset(slot, 0, sizeof(*slot));
     slot->magic = DRI_UNIFIED_MAGIC;
     bar0->seq_counter += 1u;
     slot->seq = bar0->seq_counter;
@@ -77,11 +76,15 @@ int32_t dri_unified_push(
     slot->opcode = opcode;
     slot->flags = flags;
     slot->timestamp_us = timestamp_us;
+    uint32_t copy_n = 0u;
     if (payload && payload_len > 0u) {
-        uint32_t copy_n = (payload_len > DRI_UNIFIED_PAYLOAD_BYTES)
-                              ? DRI_UNIFIED_PAYLOAD_BYTES
-                              : payload_len;
+        copy_n = (payload_len > DRI_UNIFIED_PAYLOAD_BYTES)
+                     ? DRI_UNIFIED_PAYLOAD_BYTES
+                     : payload_len;
         memcpy(slot->payload, payload, copy_n);
+    }
+    if (copy_n < DRI_UNIFIED_PAYLOAD_BYTES) {
+        memset(slot->payload + copy_n, 0, DRI_UNIFIED_PAYLOAD_BYTES - copy_n);
     }
     bar0->crc_accumulator = fnv1a_step(
         bar0->crc_accumulator,

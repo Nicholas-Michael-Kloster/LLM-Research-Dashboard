@@ -10,9 +10,19 @@
 
 static void gem_zero_bytes(void *dst, size_t n) {
     uint8_t *p = (uint8_t *)dst;
-    size_t i;
-    for (i = 0u; i < n; ++i) {
-        p[i] = 0u;
+    while (n > 0u && (((uintptr_t)p) & 7u) != 0u) {
+        *p++ = 0u;
+        n--;
+    }
+    uint64_t *w = (uint64_t *)p;
+    while (n >= 8u) {
+        *w++ = 0u;
+        n -= 8u;
+    }
+    p = (uint8_t *)w;
+    while (n > 0u) {
+        *p++ = 0u;
+        n--;
     }
 }
 
@@ -106,8 +116,15 @@ static int32_t gem_push_cqe(
 
 static gem_task_tcb_t *gem_find_task(gem_reactor_t *r, uint16_t task_id) {
     uint32_t i;
-    if (!r) {
+    if (!r || task_id == 0u) {
         return NULL;
+    }
+    /* O(1) direct slot probe (task_id is allocated as idx + 1) */
+    if ((uint32_t)(task_id - 1u) < GEM_REACTOR_MAX_TASKS) {
+        gem_task_tcb_t *cand = &r->tasks[task_id - 1u];
+        if (cand->active && cand->task_id == task_id) {
+            return cand;
+        }
     }
     for (i = 0u; i < GEM_REACTOR_MAX_TASKS; ++i) {
         if (r->tasks[i].active && r->tasks[i].task_id == task_id) {
@@ -667,7 +684,9 @@ uint32_t gem_compositor_compute_visible(
         r->last_clip_count = 0u;
         return 0u;
     }
-    buf_a[0] = target->dirty ? target->damage : target->bounds;
+    gem_rect_t *cur_buf = buf_a;
+    gem_rect_t *nxt_buf = buf_b;
+    cur_buf[0] = target->dirty ? target->damage : target->bounds;
     cur_count = 1u;
 
     /* Subtract every visible higher-z occluder (wind_update + WF_FIRSTXYWH exact geometry) */
@@ -683,13 +702,15 @@ uint32_t gem_compositor_compute_visible(
         }
         for (j = 0u; j < cur_count; ++j) {
             gem_rect_t pieces[4];
-            uint32_t np = gem_compositor_subtract_rect(&buf_a[j], &occ->bounds, pieces);
+            uint32_t np = gem_compositor_subtract_rect(&cur_buf[j], &occ->bounds, pieces);
             for (k = 0u; k < np && next_count < GEM_REACTOR_MAX_CLIP_RECTS; ++k) {
-                buf_b[next_count++] = pieces[k];
+                nxt_buf[next_count++] = pieces[k];
             }
         }
-        for (j = 0u; j < next_count; ++j) {
-            buf_a[j] = buf_b[j];
+        {
+            gem_rect_t *tmp = cur_buf;
+            cur_buf = nxt_buf;
+            nxt_buf = tmp;
         }
         cur_count = next_count;
         if (cur_count == 0u) {
@@ -699,9 +720,9 @@ uint32_t gem_compositor_compute_visible(
 
     r->last_clip_count = cur_count;
     for (i = 0u; i < cur_count; ++i) {
-        r->last_clips[i] = buf_a[i];
+        r->last_clips[i] = cur_buf[i];
         if (out_rects && i < max_rects) {
-            out_rects[i] = buf_a[i];
+            out_rects[i] = cur_buf[i];
         }
     }
     return cur_count;

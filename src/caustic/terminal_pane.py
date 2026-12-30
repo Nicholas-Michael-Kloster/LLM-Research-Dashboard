@@ -329,24 +329,55 @@ def _sanitize_btw_prompt(prompt_text: str) -> str:
     return re.sub(r"\s+", " ", cleaned).strip()
 
 
+_BTW_INBOX_CACHE: dict[str, tuple[tuple[int, tuple[tuple[str, int, int], ...]], dict[str, Any]]] = {}
+
+
 def scan_pending_btw_inbox(inbox_dir: str | Path | None = None) -> dict[str, Any]:
-    """Zero-subprocess read-only scan of pending `/btw` merge packets for live GEM badge updates."""
+    """Zero-subprocess read-only scan of pending `/btw` merge packets for live GEM badge updates.
+
+    Uses `os.scandir()` + mtime/size fingerprinting so steady-state 2s polling avoids
+    re-reading or re-parsing unchanged JSON inbox files.
+    """
     if inbox_dir is not None:
         root = Path(inbox_dir).expanduser()
     else:
         override = str(os.environ.get("AGY_BTW_MERGE_DIR") or "").strip()
         root = Path(override).expanduser() if override else (Path.home() / ".gemini" / "config" / "btw_merge_inbox")
-    if not root.is_dir():
-        return {"pending_count": 0, "titles": [], "merge_ids": []}
-    titles: list[str] = []
-    merge_ids: list[str] = []
     try:
-        files = sorted(root.glob("*.json"))
+        dir_st = os.stat(root)
     except OSError:
         return {"pending_count": 0, "titles": [], "merge_ids": []}
-    for qpath in files:
-        if qpath.name.startswith("."):
-            continue
+    file_sig_list: list[tuple[str, int, int]] = []
+    json_paths: list[Path] = []
+    try:
+        with os.scandir(root) as it:
+            for entry in it:
+                nm = entry.name
+                if nm.startswith(".") or not nm.endswith(".json"):
+                    continue
+                try:
+                    est = entry.stat()
+                except OSError:
+                    continue
+                file_sig_list.append((nm, est.st_mtime_ns, est.st_size))
+                json_paths.append(Path(entry.path))
+    except OSError:
+        return {"pending_count": 0, "titles": [], "merge_ids": []}
+    file_sig_list.sort()
+    sig = (dir_st.st_mtime_ns, tuple(file_sig_list))
+    cache_key = str(root)
+    cached = _BTW_INBOX_CACHE.get(cache_key)
+    if cached is not None and cached[0] == sig:
+        res = cached[1]
+        return {
+            "pending_count": res["pending_count"],
+            "titles": list(res["titles"]),
+            "merge_ids": list(res["merge_ids"]),
+        }
+    json_paths.sort(key=lambda p: p.name)
+    titles: list[str] = []
+    merge_ids: list[str] = []
+    for qpath in json_paths:
         try:
             raw = json.loads(qpath.read_text(encoding="utf-8"))
         except (OSError, ValueError):
@@ -360,10 +391,18 @@ def scan_pending_btw_inbox(inbox_dir: str | Path | None = None) -> dict[str, Any
                 if mid:
                     merge_ids.append(mid)
                 titles.append(ttl)
-    return {
+    result = {
         "pending_count": len(titles),
         "titles": titles,
         "merge_ids": merge_ids,
+    }
+    if len(_BTW_INBOX_CACHE) > 32:
+        _BTW_INBOX_CACHE.clear()
+    _BTW_INBOX_CACHE[cache_key] = (sig, result)
+    return {
+        "pending_count": result["pending_count"],
+        "titles": list(titles),
+        "merge_ids": list(merge_ids),
     }
 
 

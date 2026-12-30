@@ -19,8 +19,10 @@ from typing import Any, Callable
 
 try:
     from PySide6 import QtCore, QtGui, QtWidgets
+    _QT_SIGNAL = QtCore.Signal
 except ImportError:
     from PyQt6 import QtCore, QtGui, QtWidgets  # type: ignore[no-redef]
+    _QT_SIGNAL = QtCore.pyqtSignal  # type: ignore[attr-defined]
 
 from zoe_mode.providers import DEMO_PRESETS
 from zoe_mode.steer import BlackBoxSteerer
@@ -125,12 +127,18 @@ def render_gem_qicon(order: tuple[str, str, str] = ("blue", "black", "pink"), si
     return QtGui.QIcon(pm)
 
 
+_QT_NODE_ICON_CACHE: dict[str, QtGui.QIcon] = {}
+
+
 def _node_qicon(phase: str) -> QtGui.QIcon:
     name = PHASE_ICON_MAP.get(phase, "ct_node_bullet")
+    cached = _QT_NODE_ICON_CACHE.get(name)
+    if cached is not None:
+        return cached
     svg = NODE_ICONS_DIR / f"{name}.svg"
-    if svg.is_file():
-        return QtGui.QIcon(str(svg))
-    return QtGui.QIcon()
+    icon = QtGui.QIcon(str(svg)) if svg.is_file() else QtGui.QIcon()
+    _QT_NODE_ICON_CACHE[name] = icon
+    return icon
 
 
 class CollapsibleDrawer(QtWidgets.QWidget):
@@ -556,8 +564,11 @@ class QtModelSetupDialog(QtWidgets.QDialog):
 class GemQtWindow(QtWidgets.QMainWindow):
     """Cross-platform three-column GEM workbench in Qt6 (Windows, macOS, Linux)."""
 
+    _rack_rows_ready = _QT_SIGNAL(object)
+
     def __init__(self, session: CausticSession | None = None, *, cwd: str | None = None) -> None:
         super().__init__()
+        self._rack_rows_ready.connect(self._populate_rack_rows)
         self.setWindowTitle("GEM: LLM Research Dashboard")
         self.resize(1440, 860)
         self.panel_order: tuple[str, str, str] = PANEL_ORDERS[0]
@@ -826,41 +837,48 @@ class GemQtWindow(QtWidgets.QMainWindow):
             evs, self._events_offset = self.session.read_events_from_offset(self._events_offset, max_bytes=65536)
         except Exception:
             return
-        for ev in evs:
-            seq = int(ev.get("seq", 0))
-            if seq in self._seen_seqs:
-                continue
-            self._seen_seqs.add(seq)
-            update_canvas_state(self._canvas_state, ev)
-            self.live_hud.update(ev)
-            ph = str(ev.get("phase", ""))
-            if should_show_in_blue(ev):
-                model, metrics, status = _blue_summary(ev)
-                item = QtWidgets.QTreeWidgetItem([str(seq), ph, model, metrics, status])
-                item.setIcon(0, _node_qicon(ph))
-                if self._tree_mode and ph != "PROMPT_DISPATCHED" and self._current_turn_item is not None:
-                    self._current_turn_item.addChild(item)
-                else:
-                    if ph == "PROMPT_DISPATCHED":
-                        self._current_turn_item = item
-                    self.blue_tree.addTopLevelItem(item)
-                while self.blue_tree.topLevelItemCount() > MAX_BLUE_ROWS:
-                    self.blue_tree.takeTopLevelItem(0)
-            if should_show_in_pink(ev):
-                r = self.pink_table.rowCount()
-                if r >= MAX_PINK_ROWS:
-                    self.pink_table.removeRow(0)
+        if not evs:
+            return
+        self.blue_tree.setUpdatesEnabled(False)
+        self.pink_table.setUpdatesEnabled(False)
+        try:
+            for ev in evs:
+                seq = int(ev.get("seq", 0))
+                if seq in self._seen_seqs:
+                    continue
+                self._seen_seqs.add(seq)
+                update_canvas_state(self._canvas_state, ev)
+                self.live_hud.update(ev)
+                ph = str(ev.get("phase", ""))
+                if should_show_in_blue(ev):
+                    model, metrics, status = _blue_summary(ev)
+                    item = QtWidgets.QTreeWidgetItem([str(seq), ph, model, metrics, status])
+                    item.setIcon(0, _node_qicon(ph))
+                    if self._tree_mode and ph != "PROMPT_DISPATCHED" and self._current_turn_item is not None:
+                        self._current_turn_item.addChild(item)
+                    else:
+                        if ph == "PROMPT_DISPATCHED":
+                            self._current_turn_item = item
+                        self.blue_tree.addTopLevelItem(item)
+                    while self.blue_tree.topLevelItemCount() > MAX_BLUE_ROWS:
+                        self.blue_tree.takeTopLevelItem(0)
+                if should_show_in_pink(ev):
                     r = self.pink_table.rowCount()
-                self.pink_table.insertRow(r)
-                p_src, p_sig, p_mass = _pink_summary(ev)
-                vals = (str(seq), p_src, p_sig, p_mass)
-                for c, val in enumerate(vals):
-                    self.pink_table.setItem(r, c, QtWidgets.QTableWidgetItem(val))
-        if evs:
-            self.optics_widget.set_state(self._canvas_state)
-            self.blue_hud.setText(self.live_hud.one_line_hud())
-            self.blue_footer.setText(f"{len(self._seen_seqs)} events")
-            self.pink_footer.setText(f"{self.pink_table.rowCount()} rows")
+                    if r >= MAX_PINK_ROWS:
+                        self.pink_table.removeRow(0)
+                        r = self.pink_table.rowCount()
+                    self.pink_table.insertRow(r)
+                    p_src, p_sig, p_mass = _pink_summary(ev)
+                    vals = (str(seq), p_src, p_sig, p_mass)
+                    for c, val in enumerate(vals):
+                        self.pink_table.setItem(r, c, QtWidgets.QTableWidgetItem(val))
+        finally:
+            self.blue_tree.setUpdatesEnabled(True)
+            self.pink_table.setUpdatesEnabled(True)
+        self.optics_widget.set_state(self._canvas_state)
+        self.blue_hud.setText(self.live_hud.one_line_hud())
+        self.blue_footer.setText(f"{len(self._seen_seqs)} events")
+        self.pink_footer.setText(f"{self.pink_table.rowCount()} rows")
 
     def _format_qt_dual_layer(self, ev: dict[str, Any] | None, *, side: str) -> str:
         if not ev:
@@ -916,13 +934,35 @@ class GemQtWindow(QtWidgets.QMainWindow):
         if txt:
             QtWidgets.QApplication.clipboard().setText(txt)
 
-    def refresh_model_rack(self) -> None:
-        rows = discover_model_catalog(offline=False)
-        self.rack_table.setRowCount(len(rows))
-        for r, item in enumerate(rows):
-            vals = (str(item["spec"]), str(item["name"]), str(item.get("family", "")), str(item.get("ram_fit", "")), str(item.get("source", "")))
-            for c, val in enumerate(vals):
-                self.rack_table.setItem(r, c, QtWidgets.QTableWidgetItem(val))
+    def _populate_rack_rows(self, rows: list[dict[str, Any]]) -> None:
+        self.rack_table.setUpdatesEnabled(False)
+        try:
+            self.rack_table.setRowCount(len(rows))
+            for r, item in enumerate(rows):
+                vals = (str(item["spec"]), str(item["name"]), str(item.get("family", "")), str(item.get("ram_fit", "")), str(item.get("source", "")))
+                for c, val in enumerate(vals):
+                    self.rack_table.setItem(r, c, QtWidgets.QTableWidgetItem(val))
+        finally:
+            self.rack_table.setUpdatesEnabled(True)
+
+    def refresh_model_rack(self, *, sync: bool = False) -> None:
+        if sync:
+            self._populate_rack_rows(discover_model_catalog(offline=False))
+            return
+        # Paint offline curated/local catalog immediately, then probe Ollama/Zoe off-thread.
+        self._populate_rack_rows(discover_model_catalog(offline=True))
+
+        def _worker() -> None:
+            try:
+                rows = discover_model_catalog(offline=False)
+            except Exception:
+                return
+            try:
+                self._rack_rows_ready.emit(rows)
+            except RuntimeError:
+                pass
+
+        threading.Thread(target=_worker, name="gem-qt-rack-probe", daemon=True).start()
 
     def _rack_set_target(self) -> None:
         r = self.rack_table.currentRow()

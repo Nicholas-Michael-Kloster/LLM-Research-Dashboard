@@ -15,19 +15,39 @@
  * ========================================================================= */
 
 static void vdi_memzero(void *dst, size_t n) {
-    volatile uint8_t *p = (volatile uint8_t *)dst;
-    size_t i;
-    for (i = 0u; i < n; ++i) {
-        p[i] = 0u;
+    uint8_t *p = (uint8_t *)dst;
+    while (n > 0u && (((uintptr_t)p) & 7u) != 0u) {
+        *p++ = 0u;
+        n--;
+    }
+    uint64_t *w = (uint64_t *)p;
+    while (n >= 8u) {
+        *w++ = 0u;
+        n -= 8u;
+    }
+    p = (uint8_t *)w;
+    while (n > 0u) {
+        *p++ = 0u;
+        n--;
     }
 }
 
 static void vdi_memcpy(void *dst, const void *src, size_t n) {
     uint8_t *d = (uint8_t *)dst;
     const uint8_t *s = (const uint8_t *)src;
-    size_t i;
-    for (i = 0u; i < n; ++i) {
-        d[i] = s[i];
+    if ((((uintptr_t)d | (uintptr_t)s) & 7u) == 0u) {
+        uint64_t *dw = (uint64_t *)d;
+        const uint64_t *sw = (const uint64_t *)s;
+        while (n >= 8u) {
+            *dw++ = *sw++;
+            n -= 8u;
+        }
+        d = (uint8_t *)dw;
+        s = (const uint8_t *)sw;
+    }
+    while (n > 0u) {
+        *d++ = *s++;
+        n--;
     }
 }
 

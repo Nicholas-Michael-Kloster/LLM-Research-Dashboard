@@ -1392,13 +1392,32 @@ class AgentGemPtShell:
             return {"ok": False, "error": "GTK main thread RPC dispatch timed out"}
         return holder.get("resp", {"ok": False, "error": "Empty dispatch result"})
 
-    def _rebuild_vdi_cache(self) -> None:
+    def _vdi_state_signature(self) -> tuple[Any, ...]:
+        k = self.kernel
+        sb = getattr(k, "storyboard_slides", None)
+        if sb is None:
+            sb = getattr(k, "storyboard", getattr(k, "storyboard_deck", ()))
+        return (
+            len(getattr(k, "step_tape", ())),
+            getattr(k, "active_slide", ""),
+            bool(getattr(k, "mono_mode", False)),
+            bool(getattr(k, "xor_overlay", False)),
+            getattr(k, "active_model", ""),
+            len(sb) if hasattr(sb, "__len__") else 0,
+            getattr(k, "selected_storyboard_idx", getattr(k, "storyboard_index", 0)),
+        )
+
+    def _rebuild_vdi_cache(self, *, force: bool = False) -> None:
+        sig = self._vdi_state_signature()
+        if not force and getattr(self, "_vdi_cache_sig", None) == sig and self._vdi_cache:
+            return
         slides = self.kernel.build_all_vdi_slides(include_annotations=False, expand_storyboard=False)
         core_ids = [sid for sid in SLIDE_IDS if sid != "rome_os"]
         for sid, (_fname, vbytes, _st) in zip(core_ids, slides):
             self._vdi_cache[sid] = vbytes
         if self.kernel.active_slide == "rome_os":
             self._vdi_cache["rome_os"] = self.kernel.vdi_bytes_for_slide("rome_os")
+        self._vdi_cache_sig = sig
 
     def refresh_ui(self) -> None:
         """Synchronize all GTK3 views, canvases, AES OBJECT tree, Merge pane, and DA drawer."""

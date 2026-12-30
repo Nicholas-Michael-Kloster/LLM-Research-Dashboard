@@ -591,20 +591,21 @@ class _SemanticHTMLCompiler(HTMLParser):
 
     def handle_starttag(self, tag: str, attrs_list: list[tuple[str, str | None]]) -> None:
         t = tag.lower()
-        attrs = {k.lower(): ("" if v is None else str(v)) for k, v in attrs_list}
+        attrs = {k.lower(): ("" if v is None else str(v)) for k, v in attrs_list} if attrs_list else {}
 
         if t == "title":
             self._in_title = True
             return
         if t == "meta":
-            k = attrs.get("name") or attrs.get("property") or ""
-            v = attrs.get("content") or ""
-            if k and v and len(self.meta) < 60:
-                self.meta[k[:64]] = v[:400]
+            if attrs:
+                k = attrs.get("name") or attrs.get("property") or ""
+                v = attrs.get("content") or ""
+                if k and v and len(self.meta) < 60:
+                    self.meta[k[:64]] = v[:400]
             return
         if t == "script":
-            stype = attrs.get("type", "").lower()
-            sid = attrs.get("id", "")
+            stype = attrs.get("type", "").lower() if attrs else ""
+            sid = attrs.get("id", "") if attrs else ""
             if "ld+json" in stype or stype == "application/json" or sid in ("__NEXT_DATA__", "__NUXT_DATA__"):
                 self._script_mode = sid or stype or "json"
                 self._script_buf = []
@@ -617,9 +618,10 @@ class _SemanticHTMLCompiler(HTMLParser):
         if t in ("nav", "footer", "aside"):
             self._chrome_depth += 1
 
-        h_reason = _hidden_reason_from_attrs(attrs)
-        if h_reason:
-            self._hidden_stack.append((t, h_reason, []))
+        if attrs:
+            h_reason = _hidden_reason_from_attrs(attrs)
+            if h_reason:
+                self._hidden_stack.append((t, h_reason, []))
 
         if t in ("h1", "h2", "h3"):
             self._heading_tag = t
