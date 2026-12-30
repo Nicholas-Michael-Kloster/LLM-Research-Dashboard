@@ -1137,6 +1137,8 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
               <option value="helen" selected>C: Helen (.gem v310 v_ellipse + 4-plane .img)</option>
               <option value="eliza">D: Eliza (.gem v101 Escapes + 1-plane .img)</option>
               <option value="pt2:cerngem">PT 2.0: CERNGEM.PTP (16 Merged GEM+CERN Slides)</option>
+              <option value="pt2:starwav">PT 2.0: STARWAV.PTP (STAR/Flink Waveform Slide)</option>
+              <option value="pt2:lcbwav">PT 2.0: LCBWAV.PTP (LCB 8b/6b Faults Slide)</option>
               <option value="pt2:sample01">PT 2.0: SAMPLE01.PTP (1990 11-Slide Demo)</option>
               <option value="pt2:cern_plates">PT 2.0: CERN+GEM Architecture .GEM Plates (9)</option>
             </select>
@@ -1549,24 +1551,26 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
         </div>
 
         <!-- TAB 2: LCB 8b/6b & STAR/Flink PROTOCOL DECODER -->
-        <div id="cern-pane-protocols" style="display:none;flex-direction:column;gap:8px;flex:1;min-height:0;">
-          <div class="row" style="gap:6px;flex-wrap:wrap;">
+        <div id="cern-pane-protocols" style="display:none;flex-direction:column;gap:6px;flex:1;min-height:0;">
+          <div class="row" style="gap:6px;flex-wrap:wrap;align-items:center;">
             <select id="cern-proto" style="font-family:inherit;font-size:11px;">
               <option value="lcb">LCB 8b/6b Downlink (2016 recovered-hdl)</option>
               <option value="lcb-felix">LCB 8b/6b Downlink (2017-22 FELIX/FELIG)</option>
               <option value="star">STAR/Flink 4-bit Nibble L0ID</option>
             </select>
             <input id="cern-proto-in" type="text" value="47 55, 72 6C, E1 95, 78 C5, 6A 65" style="flex:1;font-family:monospace;font-size:11px;padding:3px 6px;border:1px solid #000;" />
-            <button class="gem-btn" onclick="runCernDecode()">Decode Stream</button>
-            <button class="gem-btn" onclick="loadProtoPreset('lcb-nominal')">Preset: LCB 2016</button>
-            <button class="gem-btn" onclick="loadProtoPreset('lcb-felix-nominal')">Preset: FELIX 2017-22</button>
-            <button class="gem-btn" onclick="loadProtoPreset('lcb-recovery')">Preset: LCB Faults</button>
-            <button class="gem-btn" onclick="loadProtoPreset('star-identifiers')">Preset: STAR L0ID</button>
+            <button class="gem-btn" onclick="runCernDecode()">Decode</button>
+            <button class="gem-btn" onclick="loadProtoPreset('lcb-nominal')">LCB 2016</button>
+            <button class="gem-btn" onclick="loadProtoPreset('lcb-felix-nominal')">FELIX 17-22</button>
+            <button class="gem-btn" onclick="loadProtoPreset('lcb-recovery')">LCB Faults</button>
+            <button class="gem-btn" onclick="loadProtoPreset('star-identifiers')">STAR L0ID</button>
+            <button class="gem-btn" onclick="exportCernProtocolVisual()">Export VDI/PT2</button>
             <label style="font-size:11px;">tau: <input id="cern-lcb-tau" type="number" value="0.12" step="0.02" min="0.02" max="0.80" style="width:54px;font-family:monospace;font-size:11px;" /></label>
             <button class="gem-btn active" onclick="runLcbLlmWire(false)">Encode Live GEM LLM -&gt; 8b/6b</button>
             <button class="gem-btn" onclick="runLcbLlmWire(true)">Inject 1-Bit Wire Flip</button>
           </div>
-          <pre id="cern-proto-out" style="flex:1;overflow:auto;font-size:11px;padding:8px;border:1px solid #444;background:#0b1220;color:#d6f5e3;">Click Decode Stream, pick a preset, or click Encode Live GEM LLM -&gt; 8b/6b above (HDL-verified against recovered-hdl/).</pre>
+          <canvas id="cern-proto-canvas" width="910" height="225" style="width:100%;max-height:225px;border:1px solid #263654;background:#080c16;"></canvas>
+          <pre id="cern-proto-out" style="flex:1;overflow:auto;max-height:185px;font-size:10.5px;padding:6px;border:1px solid #444;background:#0b1220;color:#d6f5e3;">Click Decode, pick a preset, or click Encode Live GEM LLM -&gt; 8b/6b above (HDL-verified against recovered-hdl/).</pre>
         </div>
 
         <!-- TAB 3: HELIOS COLLIDER TWIN / CERN HCI (4 REAL DATA MODES) -->
@@ -1577,6 +1581,7 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
               <button class="gem-btn" id="hci-mode-entry040" onclick="setCernHciMode('entry040')">Entry 040</button>
               <button class="gem-btn" id="hci-mode-cern_real" onclick="setCernHciMode('cern_real')">CERN Real</button>
               <button class="gem-btn" id="hci-mode-helios_twin" onclick="setCernHciMode('helios_twin')">HELIOS Twin</button>
+              <button class="gem-btn" onclick="runCernAuditBench()">A_tau + 4-Pillar Bench</button>
             </div>
             <span class="status-pill" id="helios-mode-pill">Mode: Live GEM Telemetry</span>
           </div>
@@ -1585,9 +1590,11 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
             <label style="font-size:11px;">Frame: <input id="helios-cross" type="number" value="0" min="0" style="width:62px;font-family:monospace;font-size:11px;" onchange="runCernHci()" /></label>
             <button class="gem-btn" onclick="stepCernHci(1)">Next</button>
             <button class="gem-btn" onclick="runCernHci()">Live Refresh</button>
-            <span id="helios-controls-synth" style="display:none;gap:6px;align-items:center;">
-              <label style="font-size:11px;">Seed: <input id="helios-seed" type="number" value="20261106" style="width:88px;font-family:monospace;font-size:11px;" onchange="runCernHci()" /></label>
-              <label style="font-size:11px;">B-Field (T): <input id="helios-field" type="number" value="2.0" step="0.5" min="0.5" max="8.0" style="width:54px;font-family:monospace;font-size:11px;" onchange="runCernHci()" /></label>
+            <span id="helios-controls-synth" style="display:none;gap:6px;align-items:center;flex-wrap:wrap;">
+              <label style="font-size:11px;">Seed: <input id="helios-seed" type="number" value="20261106" style="width:84px;font-family:monospace;font-size:11px;" onchange="runCernHci()" /></label>
+              <label style="font-size:11px;">B(T): <input id="helios-field" type="number" value="2.0" step="0.5" min="0.5" max="8.0" style="width:48px;font-family:monospace;font-size:11px;" onchange="runCernHci()" /></label>
+              <label style="font-size:10.5px;cursor:pointer;"><input id="helios-recoil" type="checkbox" onchange="runCernHci()" /> Recoil Balanced</label>
+              <label style="font-size:10.5px;cursor:pointer;"><input id="helios-fault" type="checkbox" onchange="runCernHci()" /> ITk Fault Stress</label>
             </span>
           </div>
           <div class="split-2" style="flex:1;min-height:0;">
@@ -1608,6 +1615,7 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
           <div class="row" style="gap:6px;flex-wrap:wrap;">
             <button class="gem-btn" onclick="compilePt2Decks()">Recompile CERNGEM.PTP (16 .PTS + 9 .GEM)</button>
             <button class="gem-btn" onclick="openPt2InOutput('cerngem', 'VISUAL01.PTS')">Slide 01</button>
+            <button class="gem-btn" onclick="openPt2InOutput('starwav', 'VISUAL01.PTS')">STARWAV.PTP</button>
             <button class="gem-btn" onclick="openPt2InOutput('cern_plates', 'ZOE_FLX.GEM')">ZOE_FLX.GEM (136)</button>
             <button class="gem-btn" onclick="openPt2InOutput('cern_plates', 'HELIOS_E.GEM')">HELIOS_E.GEM</button>
             <button class="gem-btn" onclick="openPt2InOutput('cern_plates', 'GEM_CERN.GEM')">GEM_CERN.GEM (8 Bridges)</button>
@@ -3590,13 +3598,202 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
       window.runCernDecode();
     };
 
+    window.drawCernProtocolCanvas = (data) => {
+      const cv = document.getElementById("cern-proto-canvas");
+      if (!cv) return;
+      const ctx = cv.getContext("2d");
+      const W = cv.width, H = cv.height;
+      ctx.fillStyle = "#080c16";
+      ctx.fillRect(0, 0, W, H);
+      ctx.fillStyle = "#3b82f6";
+      ctx.fillRect(0, 0, W * 0.34, 3);
+      ctx.fillStyle = "#ec4899";
+      ctx.fillRect(W * 0.66, 0, W * 0.34, 3);
+
+      const isStar = String((data && data.protocol) || "").toUpperCase().includes("STAR") || Array.isArray(data && data.records);
+      const items = isStar ? (data.records || []) : (data.frames || []);
+      if (!items.length) {
+        ctx.fillStyle = "#94a3b8";
+        ctx.font = "12px monospace";
+        ctx.fillText("Click STAR L0ID, LCB 2016, LCB Faults, or Decode to render live logic-analyzer waveform.", 16, H / 2);
+        return;
+      }
+
+      const gx = 78, gw = W - gx - 14, cw = gw / items.length;
+      ctx.font = "bold 11px monospace";
+      ctx.fillStyle = "#f1f5f9";
+      ctx.fillText(isStar ? `STAR/Flink LOGIC ANALYZER (${items.length} cycles)` : `LCB 8b/6b (${data.asic || "ABC"}) LOGIC ANALYZER (${items.length} frames)`, 12, 20);
+
+      ctx.strokeStyle = "rgba(51,71,105,0.55)";
+      ctx.lineWidth = 1;
+      for (let i = 0; i <= items.length; i++) {
+        const xx = gx + i * cw;
+        ctx.beginPath(); ctx.moveTo(xx, 28); ctx.lineTo(xx, H - 10); ctx.stroke();
+      }
+
+      const drawWave = (label, yTop, wH, bits, color) => {
+        ctx.font = "bold 10px monospace";
+        ctx.fillStyle = bits.some(Boolean) ? color : "#64748b";
+        ctx.fillText(label, 12, yTop + wH - 3);
+        const yHi = yTop + 2, yLo = yTop + wH - 2;
+        bits.forEach((b, i) => {
+          if (b) { ctx.fillStyle = color + "33"; ctx.fillRect(gx + i * cw, yHi, cw, yLo - yHi); }
+        });
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        bits.forEach((b, i) => {
+          const x0 = gx + i * cw, x1 = x0 + cw, yy = b ? yHi : yLo;
+          if (i === 0) { ctx.moveTo(x0, yLo); if (b) ctx.lineTo(x0, yHi); }
+          else if (bits[i - 1] !== b) { ctx.lineTo(x0, yy); }
+          ctx.lineTo(x1, yy);
+        });
+        if (bits[bits.length - 1]) ctx.lineTo(gx + bits.length * cw, yLo);
+        ctx.stroke();
+      };
+
+      const drawBus = (label, y, bH, vals, colFn) => {
+        ctx.font = "bold 10px monospace";
+        ctx.fillStyle = "#94a3b8";
+        ctx.fillText(label, 12, y + bH - 4);
+        let i = 0;
+        while (i < vals.length) {
+          let j = i + 1;
+          while (j < vals.length && vals[j] === vals[i]) j++;
+          const x0 = gx + i * cw + 2, x1 = gx + j * cw - 2, col = colFn(vals[i]);
+          ctx.fillStyle = col + "2b";
+          ctx.fillRect(x0, y, x1 - x0, bH);
+          ctx.strokeStyle = col;
+          ctx.lineWidth = 1.2;
+          ctx.strokeRect(x0, y, x1 - x0, bH);
+          ctx.fillStyle = "#f1f5f9";
+          ctx.font = "bold 10px monospace";
+          const txt = String(vals[i]);
+          ctx.fillText(txt, x0 + Math.max(4, (x1 - x0 - ctx.measureText(txt).width) / 2), y + bH - 4);
+          i = j;
+        }
+      };
+
+      if (isStar) {
+        ctx.font = "bold 10px monospace";
+        ctx.fillStyle = "#94a3b8";
+        ctx.fillText("SYMBOL", 12, 54);
+        items.forEach((r, i) => {
+          const s = r.symbol || {}, k = s.kind || "";
+          const col = k === "pr" ? "#3b82f6" : (k === "lp" ? "#ec4899" : (k === "data" ? "#22c55e" : (k === "invalid" ? "#ef4444" : (k === "bcr" || k === "ls" ? "#22d3ee" : "#64748b"))));
+          const sx = gx + i * cw + 2, sw = Math.max(8, cw - 4);
+          ctx.fillStyle = col + "38";
+          ctx.fillRect(sx, 32, sw, 32);
+          ctx.strokeStyle = col;
+          ctx.lineWidth = 1.3;
+          ctx.strokeRect(sx, 32, sw, 32);
+          ctx.fillStyle = "#f8fafc";
+          ctx.font = "bold 10px monospace";
+          const lbl = String(s.label || "?").replace("INVALID", "INV!").replace("DATA", "D");
+          ctx.fillText(lbl, sx + Math.max(3, (sw - ctx.measureText(lbl).width) / 2), 45);
+          ctx.fillStyle = "#cbd5e1";
+          ctx.font = "9px monospace";
+          const hx = `0x${s.hex || "?"}`;
+          ctx.fillText(hx, sx + Math.max(3, (sw - ctx.measureText(hx).width) / 2), 59);
+        });
+        drawBus("MODE", 70, 18, items.map(r => r.mode || "null"), v => v === "PR" ? "#3b82f6" : (v === "LP" ? "#ec4899" : "#64748b"));
+        drawBus("SYM_CNT", 92, 18, items.map(r => String(r.symbol_count)), v => v === "3" ? "#ec4899" : (v === "0" ? "#64748b" : "#22d3ee"));
+        drawBus("L0ID", 114, 18, items.map(r => `${r.l0id} (0x${Number(r.l0id || 0).toString(16).toUpperCase().padStart(2, "0")})`), v => v.startsWith("0 ") ? "#64748b" : (v.includes("165") || v.includes("90") ? "#22c55e" : "#22d3ee"));
+        drawWave("IDLE", 138, 16, items.map(r => !!r.idle), "#94a3b8");
+        drawWave("BCR", 158, 16, items.map(r => !!r.bcr), "#22d3ee");
+        drawWave("ERROR", 178, 16, items.map(r => !!r.error), "#ef4444");
+        drawWave("VALID", 198, 16, items.map(r => !!r.valid), "#ec4899");
+      } else {
+        ctx.font = "bold 10px monospace";
+        ctx.fillStyle = "#94a3b8";
+        ctx.fillText("FRAME", 12, 54);
+        items.forEach((f, i) => {
+          const syms = f.symbols || [{}, {}];
+          const st = String(f.status || "");
+          const hasErr = (f.errors && f.errors.length) || st.includes("error");
+          const col = hasErr ? "#ef4444" : (st.startsWith("command") ? "#ec4899" : (st === "timing" ? "#3b82f6" : (st === "fast-command" ? "#22d3ee" : "#64748b")));
+          const sx = gx + i * cw + 3, sw = Math.max(12, cw - 6);
+          ctx.fillStyle = col + "38";
+          ctx.fillRect(sx, 32, sw, 36);
+          ctx.strokeStyle = col;
+          ctx.strokeRect(sx, 32, sw, 36);
+          ctx.fillStyle = "#f8fafc";
+          ctx.font = "bold 10.5px monospace";
+          const pl = `${syms[0].label || "?"}+${syms[1].label || "?"}`;
+          ctx.fillText(pl, sx + Math.max(4, (sw - ctx.measureText(pl).width) / 2), 48);
+          ctx.fillStyle = "#cbd5e1";
+          ctx.font = "9px monospace";
+          const hl = `${syms[0].hex || "??"} ${syms[1].hex || "??"}`;
+          ctx.fillText(hl, sx + Math.max(4, (sw - ctx.measureText(hl).width) / 2), 62);
+        });
+        drawBus("STATUS", 76, 20, items.map(f => String(f.status || "-")), v => v.includes("error") ? "#ef4444" : (v.startsWith("command") ? "#ec4899" : (v === "timing" ? "#3b82f6" : "#64748b")));
+        drawBus("TAG", 102, 20, items.map(f => f.tag == null ? "-" : `tag=${f.tag}`), v => v === "-" ? "#64748b" : "#22d3ee");
+        drawWave("BCR", 130, 18, items.map(f => !!f.bcr), "#22d3ee");
+        drawWave("L0A", 154, 18, items.map(f => !!f.l0a_map), "#3b82f6");
+        drawWave("CMD", 178, 18, items.map(f => String(f.status || "").startsWith("command") || String(f.status || "").startsWith("fast")), "#ec4899");
+        drawWave("ERROR", 200, 18, items.map(f => !!((f.errors && f.errors.length) || String(f.status || "").includes("error"))), "#ef4444");
+      }
+    };
+
     window.runCernDecode = async () => {
       if (!IS_HTTP) return;
       const proto = document.getElementById("cern-proto").value;
       const inp = document.getElementById("cern-proto-in").value;
       const r = await fetch(`/api/rome/cern/decode?proto=${encodeURIComponent(proto)}&input=${encodeURIComponent(inp)}`);
       const data = await r.json();
+      window.drawCernProtocolCanvas(data);
       document.getElementById("cern-proto-out").textContent = JSON.stringify(data, null, 2);
+    };
+
+    window.exportCernProtocolVisual = async () => {
+      if (!IS_HTTP) return;
+      const proto = document.getElementById("cern-proto").value;
+      const inp = document.getElementById("cern-proto-in").value;
+      const pill = document.getElementById("cern-status-pill");
+      if (pill) pill.textContent = "Exporting PNG/PDF/VDI/SVG/.GEM/PT2...";
+      const r = await fetch(`/api/rome/cern/protocol-export?proto=${encodeURIComponent(proto)}&input=${encodeURIComponent(inp)}`);
+      const d = await r.json();
+      if (pill) pill.textContent = d.ok ? `Exported ${d.protocol} (VDI bit_exact=${d.vdi_verification.meta_replay_bit_exact} | PT2 ${d.pt2_verification.deck_name}.PTP)` : `Export err: ${d.error}`;
+      document.getElementById("cern-proto-out").textContent = JSON.stringify(d, null, 2);
+    };
+
+    window.runCernAuditBench = async () => {
+      if (!IS_HTTP) return;
+      const pill = document.getElementById("helios-mode-pill");
+      const meta = document.getElementById("helios-meta");
+      if (pill) pill.textContent = "Running Operational Metacognition + 4-Pillar Bench...";
+      const r = await fetch("/api/rome/cern/audit-bench?crossings=16");
+      const d = await r.json();
+      const p1 = d.pillar_1_helios_physics || {};
+      const p2 = d.pillar_2_lcb_k3_hdl_witness || {};
+      const p4 = d.pillar_4_real_itk_and_self_telemetry || {};
+      const pm = d.operational_metacognition_a_tau || {};
+      if (pill) pill.textContent = d.ok ? "Audit Bench: ALL PILLARS + A_tau PASS" : "Audit Bench: CHECK";
+      if (meta) {
+        meta.textContent = [
+          `OPERATIONAL METACOGNITION & CERN AUDIT BENCH (${d.ok ? "PASS" : "CHECK"})`,
+          `Formula : ${pm.formula_ascii || "A_tau(p) = sum 1[p(x) > tau]"}`,
+          `SHA-384 : ${String(d.receipt_sha384 || "").slice(0, 32)}...`,
+          "",
+          `[A_tau / Phi_4 / K_band] (tau=${pm.tau || 0.12}, exact knot err=${pm.exact_sorted_knot_max_abs_err}):`,
+          `    Clean HELIOS  : mean A_tau=${(pm.clean_helios||{}).mean_a_tau} | Phi_4=${(pm.clean_helios||{}).mean_phi4} | K_band=${(pm.clean_helios||{}).mean_k_band}`,
+          `    ITk Stress    : mean A_tau=${(pm.fault_stress_helios||{}).mean_a_tau} | Phi_4=${(pm.fault_stress_helios||{}).mean_phi4} | K_band=${(pm.fault_stress_helios||{}).mean_k_band}`,
+          `    Option Shift  : Delta A_tau=${pm.option_shift_delta_a_tau} | Delta Phi_4=${pm.sharpness_drop_delta_phi4}`,
+          `    D_JS vs GEM   : Clean=${(((pm.kloster_jensen_divergence||{}).clean_twin_vs_live_gem)||{}).d_js_nats} -> Fault=${(((pm.kloster_jensen_divergence||{}).fault_twin_vs_live_gem)||{}).d_js_nats} nats`,
+          "",
+          `[1] HELIOS EXACT ANALYTIC PHYSICS (${p1.crossings_audited} crossings + 1..8T):`,
+          `    HCI err=${(p1.hci_helios_twin||{}).max_hit_pos_err_mm} mm | Legacy err=${(p1.legacy_cern_helios||{}).max_hit_pos_err_mm} mm (< 0.0755 mm ITk pitch)`,
+          `    Photon Si hits: HCI=${(p1.hci_helios_twin||{}).photon_tracker_hits} | Legacy=${(p1.legacy_cern_helios||{}).photon_tracker_hits} | Recoil MET=${(p1.recoil_balanced_check||{}).missing_et_gev} GeV`,
+          "",
+          `[2] LCB_DECODER.VHD k3_in_progress FORMAL WITNESS:`,
+          `    Static: decl=${JSON.stringify((p2.static_analysis||{}).declaration_lines)} <=0:${JSON.stringify((p2.static_analysis||{}).drivers_low_0_lines)} <=1:${JSON.stringify((p2.static_analysis||{}).drivers_high_1_lines)} read=${JSON.stringify((p2.static_analysis||{}).guarded_read_1_lines)}`,
+          `    RTL Sim: Original ${(p2.rtl_simulation||{}).original_delivered} delivered (${(p2.rtl_simulation||{}).original_drop_rate_pct}% dropped) -> Patched ${(p2.rtl_simulation||{}).patched_delivered} (100%)`,
+          "",
+          `[4] REAL ATLAS ITk & LIVE GEM:`,
+          `    ABCNx10 active=${(p4.cern_real||{}).active_channels} stuck=${(p4.cern_real||{}).stuck_or_dead_channels} | PCAP pkts=${(p4.cern_real||{}).pcap_packet_count} gaps=${(p4.cern_real||{}).pcap_gap_count}`,
+          `    Scorecard PNG: ${(d.artifacts||{}).scorecard_png}`,
+        ].join("\\n");
+      }
     };
 
     window.runLcbLlmWire = async (injectFault = false) => {
@@ -3680,7 +3877,9 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
       const idx = Math.max(0, Number((document.getElementById("helios-cross") || {}).value || 0));
       const seed = Number((document.getElementById("helios-seed") || {}).value || 20261106);
       const field = Number((document.getElementById("helios-field") || {}).value || 2.0);
-      const r = await fetch(`/api/rome/cern/hci?mode=${encodeURIComponent(cernHciMode)}&index=${idx}&seed=${seed}&field=${field}`);
+      const recoil = !!(document.getElementById("helios-recoil") && document.getElementById("helios-recoil").checked);
+      const fault = !!(document.getElementById("helios-fault") && document.getElementById("helios-fault").checked);
+      const r = await fetch(`/api/rome/cern/hci?mode=${encodeURIComponent(cernHciMode)}&index=${idx}&seed=${seed}&field=${field}&recoil=${recoil ? 1 : 0}&fault=${fault ? 1 : 0}`);
       if (!r.ok) return;
       const fr = await r.json();
       cernHciTotal = Math.max(1, Number(fr.total_frames || 1));
@@ -3691,17 +3890,23 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
 
       const cv = document.getElementById("helios-canvas");
       const ctx = cv.getContext("2d");
-      const W = cv.width, H = cv.height, cx = W / 2, cy = H / 2, maxR = Math.min(W, H) * 0.43;
+      const W = cv.width, H = cv.height, cx = W / 2, cy = (H - 18) / 2, maxR = Math.min(W, H - 24) * 0.43;
       ctx.fillStyle = "#070c16";
       ctx.fillRect(0, 0, W, H);
       (fr.layers || []).forEach((ly, i) => {
+        const rr = (ly.radius_norm || ((i + 1) / 8)) * maxR;
         ctx.beginPath();
-        ctx.arc(cx, cy, (ly.radius_norm || ((i + 1) / 8)) * maxR, 0, Math.PI * 2);
+        ctx.arc(cx, cy, rr, 0, Math.PI * 2);
         ctx.strokeStyle = ly.status === "HALT" ? "#ef4444" : (ly.status === "WARN" ? "#f59e0b" : (i >= 4 ? "#2c4972" : "#1c5b7e"));
         ctx.lineWidth = ly.status === "HALT" ? 1.4 : 1.0;
         ctx.stroke();
+        const lang = (i % 2 === 0 ? 38 : -38) * Math.PI / 180;
+        ctx.fillStyle = "rgba(186,214,242,0.82)";
+        ctx.font = "bold 8.5px monospace";
+        ctx.fillText(ly.code || `L${i + 1}`, cx + (rr + 2) * Math.cos(lang), cy - (rr + 2) * Math.sin(lang));
       });
       const cMap = { pink: "#ec4899", blue: "#3b82f6", cyan: "#22d3ee", gold: "#facc15", green: "#22c55e", amber: "#f59e0b", red: "#ef4444", slate: "#94a3b8" };
+      const usedPts = [];
       (fr.tracks || []).forEach(tr => {
         const pts = tr.path_norm || [];
         const col = cMap[tr.color_key] || "#38bdf8";
@@ -3724,6 +3929,28 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
           ctx.fillStyle = col;
           ctx.fill();
         });
+        if (pts.length) {
+          const ep = pts[pts.length - 1];
+          const ex = cx + ep[0] * maxR, ey = cy - ep[1] * maxR;
+          const d = Math.hypot(ex - cx, ey - cy) || 1;
+          const tx = ex + ((ex - cx) / d) * 10 - (ex < cx ? 14 : 0), ty = ey + ((ey - cy) / d) * 10;
+          if (!usedPts.some(([ox, oy]) => Math.hypot(tx - ox, ty - oy) < 18) && tx > 6 && tx < W - 26 && ty > 10 && ty < H - 22) {
+            usedPts.push([tx, ty]);
+            ctx.fillStyle = col;
+            ctx.font = "bold 8.5px monospace";
+            ctx.fillText(String(tr.track_id || ""), tx, ty);
+          }
+        }
+      });
+      const leg = [["#ec4899", "OK/Muon"], ["#3b82f6", "Multi/e-"], ["#facc15", "Photon(ECAL)"], ["#ef4444", "Err/Defect"]];
+      let lx = 8;
+      ctx.font = "9px monospace";
+      leg.forEach(([lc, lt]) => {
+        ctx.fillStyle = lc;
+        ctx.fillRect(lx, H - 12, 7, 7);
+        ctx.fillStyle = "#cbd5e1";
+        ctx.fillText(lt, lx + 10, H - 5);
+        lx += ctx.measureText(lt).width + 20;
       });
 
       const fl = fr.flint || {};
@@ -5005,8 +5232,68 @@ def make_handler(worlds_dir: Path):
                     index = int(qs.get("index", ["0"])[0] or 0)
                     seed = int(qs.get("seed", ["20261106"])[0] or 20261106)
                     field = float(qs.get("field", ["2.0"])[0] or 2.0)
-                    frame = gchci.build_cern_hci_frame(mode, index=index, seed=seed, field_t=field)
+                    recoil = (qs.get("recoil", ["0"])[0] or "0").strip().lower() in ("1", "true", "yes")
+                    fault = (qs.get("fault", ["0"])[0] or "0").strip().lower() in ("1", "true", "yes")
+                    frame = gchci.build_cern_hci_frame(
+                        mode,
+                        index=index,
+                        seed=seed,
+                        field_t=field,
+                        recoil_balanced=recoil,
+                        fault_inject=fault,
+                    )
                     self._send_json(HTTPStatus.OK, frame.to_dict())
+                except Exception as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, _error_json(exc))
+                return
+            if path == "/api/rome/cern/audit-bench":
+                qs = parse_qs(parsed.query)
+                try:
+                    from caustic.gem_cern_audit_bench import run_cern_audit_bench
+
+                    crossings = max(1, min(64, int(qs.get("crossings", ["16"])[0] or 16)))
+                    seed = int(qs.get("seed", ["20261106"])[0] or 20261106)
+                    field = float(qs.get("field", ["2.0"])[0] or 2.0)
+                    out_dir = Path.home() / "presentation-team" / "panels" / "cern_hci" / "audit_bench"
+                    dos_dir = Path.home() / "proprietary" / "nuclide-gem-core47-ai" / "floppy_vault" / "pt2_dos_drive" / "PT"
+                    rep = run_cern_audit_bench(
+                        out_dir,
+                        crossings=crossings,
+                        seed=seed,
+                        field_t=field,
+                        sync_pt2_dos_dir=dos_dir if dos_dir.is_dir() else None,
+                    )
+                    self._send_json(HTTPStatus.OK, rep)
+                except Exception as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, _error_json(exc))
+                return
+            if path == "/api/rome/cern/protocol-export":
+                if ckp is None:
+                    self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, _error_json("cern_knowledge_pack unavailable"))
+                    return
+                qs = parse_qs(parsed.query)
+                try:
+                    from caustic.gem_cern_protocol_viz import export_protocol_visual_bundle
+
+                    proto = (qs.get("proto", ["star"])[0] or "star").strip().lower()
+                    raw_in = (qs.get("input", [""])[0] or "").strip()
+                    if proto == "star":
+                        syms = [tok for tok in raw_in.replace(",", " ").split() if tok] if raw_in else ckp.protocol_demonstrations()["star-identifiers"]["symbols"]
+                        payload = {"protocol": "STAR/Flink", "records": ckp.decode_star_stream(syms)}
+                    else:
+                        pairs = []
+                        if raw_in:
+                            for seg in raw_in.replace(";", ",").split(","):
+                                toks = seg.strip().split()
+                                if len(toks) == 2:
+                                    pairs.append((toks[0], toks[1]))
+                        if not pairs:
+                            pairs = [tuple(p) for p in ckp.protocol_demonstrations()["lcb-nominal"]["pairs"]]
+                        payload = {"protocol": "LCB 8b/6b", "asic": "ABC", "frames": ckp.decode_lcb_stream(pairs, asic="ABC")}
+                    out_dir = Path.home() / "presentation-team" / "panels" / "cern_hci" / "protocol_visuals"
+                    dos_dir = Path.home() / "proprietary" / "nuclide-gem-core47-ai" / "floppy_vault" / "pt2_dos_drive" / "PT"
+                    res = export_protocol_visual_bundle(payload, out_dir, sync_pt2_dos_dir=dos_dir if dos_dir.is_dir() else None)
+                    self._send_json(HTTPStatus.OK, res)
                 except Exception as exc:
                     self._send_json(HTTPStatus.BAD_REQUEST, _error_json(exc))
                 return

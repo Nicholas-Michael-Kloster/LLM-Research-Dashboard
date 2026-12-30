@@ -62,6 +62,7 @@ def test_hygiene_theme_neutral_css_and_constitutional_invariants() -> None:
         "src/caustic/gem_cern_hci_engine.py",
         "src/caustic/gem_cern_hci_view.py",
         "src/caustic/gem_cern_protocol_viz.py",
+        "src/caustic/gem_cern_audit_bench.py",
     ):
         txt = (REPO_ROOT / rel).read_text(encoding="utf-8")
         assert "\u2014" not in txt, f"U+2014 em dash found in {rel}"
@@ -322,6 +323,47 @@ def test_protocol_viz_star_and_lcb_multi_backend_bundle(tmp_path: Path) -> None:
     assert lcb_out["ok"] is True
     assert lcb_out["vdi_verification"]["meta_replay_bit_exact"] is True
     assert lcb_out["pt2_verification"]["ptp_verified"] is True
+
+
+def test_cern_audit_bench_physics_hdl_and_operational_metacognition(tmp_path: Path) -> None:
+    from caustic.gem_cern_audit_bench import (
+        ATLAS_ITK_STRIP_PITCH_MM,
+        CERN_AUDIT_BENCH_CONTRACT,
+        run_cern_audit_bench,
+    )
+
+    rep = run_cern_audit_bench(tmp_path / "bench", crossings=8, seed=20261106, field_t=2.0)
+    assert rep["ok"] is True
+    assert rep["contract"] == CERN_AUDIT_BENCH_CONTRACT
+    assert rep["constitutional"] == CONSTITUTIONAL_INVARIANTS
+    assert len(rep["receipt_sha384"]) == 96
+
+    # Pillar 1: Exact analytic geometry & 0 neutral-photon tracker hits across both backends
+    p1 = rep["pillar_1_helios_physics"]
+    assert p1["ok"] is True
+    assert p1["hci_helios_twin"]["photon_tracker_hits"] == 0
+    assert p1["legacy_cern_helios"]["photon_tracker_hits"] == 0
+    assert p1["hci_helios_twin"]["max_hit_pos_err_mm"] < ATLAS_ITK_STRIP_PITCH_MM
+    assert p1["legacy_cern_helios"]["max_hit_pos_err_mm"] < ATLAS_ITK_STRIP_PITCH_MM
+    assert p1["recoil_balanced_check"]["balanced_ok"] is True
+    assert p1["itk_fault_stress_check"]["backpressure_triggered"] is True
+
+    # Pillar 2: Formal RTL k3_in_progress witness (1/4 original vs 4/4 patched)
+    p2 = rep["pillar_2_lcb_k3_hdl_witness"]
+    assert p2["ok"] is True
+    assert p2["rtl_simulation"]["original_delivered"] == "1/4"
+    assert p2["rtl_simulation"]["patched_delivered"] == "4/4"
+
+    # Operational Metacognition & Accessible Volume A_tau(p) / Phi_4(p) / K_band(p)
+    pm = rep["operational_metacognition_a_tau"]
+    assert pm["ok"] is True
+    assert pm["exact_sorted_knot_max_abs_err"] < 1e-12
+    assert pm["option_shift_delta_a_tau"] > 0.0
+    assert pm["sharpness_drop_delta_phi4"] < 0.0
+    assert pm["fault_stress_helios"]["mean_a_tau"] > pm["clean_helios"]["mean_a_tau"]
+
+    for key in ("scorecard_png", "scorecard_pdf", "report_json", "report_md"):
+        assert Path(rep["artifacts"][key]).is_file(), f"Missing bench artifact {key}"
 
 
 def test_panel_pt_integration_for_cern_hci() -> None:
