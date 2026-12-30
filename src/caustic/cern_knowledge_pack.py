@@ -1480,6 +1480,7 @@ def list_pt2_decks(pt2_root_dir: Path | None = None) -> dict[str, Any]:
         ("lcbwav", "LCBWAV.PTP (LCB 8b/6b Logic-Analyzer Waveform)", pt_root / "LCBWAV" / "LCBWAV.PTP"),
         ("lcbseu", "LCBSEU.PTP (LCB 8b/6b SEU & A_tau Gate Waveform)", pt_root / "LCBSEU" / "LCBSEU.PTP"),
         ("cern7p", "CERN7P.PTP (7-Pillar CERN Operational Metacognition Scorecard)", pt_root / "CERN7P" / "CERN7P.PTP"),
+        ("cern9p", "CERN9P.PTP (9-Pillar & Wave 2-5 CERN Frontier Scorecard)", pt_root / "CERN9P" / "CERN9P.PTP"),
         ("expoxray", "EXPOXRAY.PTP (Deep Exposure X-Ray: Eq.3/7/Thm-15 + 2-Bit LCB RTL)", pt_root / "EXPOXRAY" / "EXPOXRAY.PTP"),
         ("ataviz", "ATAVIZ.PTP (Accessible Volume & Operational Metacognition Episode Deck)", pt_root / "ATAVIZ" / "ATAVIZ.PTP"),
         ("sample01", "SAMPLE01.PTP (1990 Digital Research Original Demo)", pt_root / "SAMPLES" / "sample01.ptp" / "sample01.ptp"),
@@ -1558,6 +1559,8 @@ def decode_pt2_slide_for_rome(deck_id: str, filename: str, *, pt2_root_dir: Path
         base = pt_root / "LCBSEU"
     elif deck_id == "cern7p":
         base = pt_root / "CERN7P"
+    elif deck_id == "cern9p":
+        base = pt_root / "CERN9P"
     elif deck_id == "expoxray":
         base = pt_root / "EXPOXRAY"
     elif deck_id == "ataviz":

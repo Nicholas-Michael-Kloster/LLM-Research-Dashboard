@@ -1586,6 +1586,8 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
             <button class="gem-btn" onclick="loadProtoPreset('lcb-recovery')">LCB Faults</button>
             <button class="gem-btn" onclick="loadProtoPreset('star-identifiers')">STAR L0ID</button>
             <button class="gem-btn" onclick="runCern7PillarMetacog()">7-Pillar A_tau</button>
+            <button class="gem-btn" onclick="runCernMultiDetector()">P8-9 Fleet</button>
+            <button class="gem-btn" onclick="runCernWaveCorpus()">Wave 2-5</button>
             <button class="gem-btn" onclick="exportCernProtocolVisual()">Export VDI/PT2</button>
             <label style="font-size:11px;">tau: <input id="cern-lcb-tau" type="number" value="0.12" step="0.02" min="0.02" max="0.80" onchange="runCernDecode()" style="width:54px;font-family:monospace;font-size:11px;" /></label>
             <button class="gem-btn active" onclick="runLcbLlmWire(false)">Encode Live GEM LLM -&gt; 8b/6b</button>
@@ -1596,6 +1598,7 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
             <button class="gem-btn" onclick="runLcbFullLayer('quorum9')">9-Sister Quorum</button>
             <button class="gem-btn" onclick="runLcbFullLayer('silicon-proof')">Silicon + ECP5 + Pixel7</button>
             <button class="gem-btn" onclick="runLcbFullLayer('acoustic')">Acoustic Modem</button>
+            <button class="gem-btn" onclick="runLcbFullLayer('bell202')">Bell 202 Burst</button>
             <button class="gem-btn" onclick="runLcbFullLayer('ebpf-couple')">eBPF Lease Gate</button>
             <button class="gem-btn" onclick="runLcbFullLayer('breaker')">Tool Breaker</button>
             <button class="gem-btn" onclick="runLcbFullLayer('vdi-scope')">VDI Scope + Merkle</button>
@@ -1610,6 +1613,7 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
             <span style="padding:2px 6px;border-radius:999px;border:1px solid #334155;background:#111c33;color:#94a3b8;">A_tau / Phi_4 Live Anomaly Badges: Click Decode or LCB SEU Gate</span>
           </div>
           <img id="cern-vdi-scope-img" alt="Native C99 VDI Oscilloscope" style="display:none;width:100%;max-height:220px;object-fit:contain;border:1px solid #263654;background:#0b0b0d;" />
+          <audio id="cern-bell202-audio" controls style="display:none;width:100%;height:30px;margin:2px 0;"></audio>
           <canvas id="cern-proto-canvas" width="910" height="270" style="width:100%;max-height:270px;border:1px solid #263654;background:#080c16;"></canvas>
           <pre id="cern-proto-out" style="flex:1;overflow:auto;max-height:185px;font-size:10.5px;padding:6px;border:1px solid #444;background:#0b1220;color:#d6f5e3;">Click Decode, pick a preset, or click Encode Live GEM LLM -&gt; 8b/6b above (HDL-verified against recovered-hdl/).</pre>
         </div>
@@ -3796,6 +3800,30 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
       }
     };
 
+    window.runCernMultiDetector = async () => {
+      const pre = document.getElementById("cern-proto-out");
+      if (pre) pre.textContent = "Evaluating Entry 041 Pillars 8-9 (DAQ Zero-Telemetry & 19-Subsystem Fleet D_19)...";
+      try {
+        const res = await fetch("/api/rome/cern/multidetector");
+        const data = await res.json();
+        if (pre) pre.textContent = JSON.stringify(data, null, 2);
+      } catch (err) {
+        if (pre) pre.textContent = "Error: " + String(err);
+      }
+    };
+
+    window.runCernWaveCorpus = async () => {
+      const pre = document.getElementById("cern-proto-out");
+      if (pre) pre.textContent = "Evaluating Entry 045 Wave 2-5 (Trenz THM-91, Endeavour 625-Case THM-92, Total Brier THM-93)...";
+      try {
+        const res = await fetch("/api/rome/cern/wave-corpus");
+        const data = await res.json();
+        if (pre) pre.textContent = JSON.stringify(data, null, 2);
+      } catch (err) {
+        if (pre) pre.textContent = "Error: " + String(err);
+      }
+    };
+
     window.renderLcbAnomalyBadges = (data) => {
       const host = document.getElementById("cern-lcb-anomaly-badges");
       if (!host) return;
@@ -4176,7 +4204,9 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
       if (!IS_HTTP) return;
       const pre = document.getElementById("cern-proto-out");
       const img = document.getElementById("cern-vdi-scope-img");
+      const aud = document.getElementById("cern-bell202-audio");
       if (img) img.style.display = "none";
+      if (aud) { aud.pause(); aud.style.display = "none"; }
       if (pre) pre.textContent = `Running LCB layer [${kind}]...`;
       const isPost = (kind === "live-dual" || kind === "ebpf-couple" || kind === "live-vlm" || kind === "live-jury9");
       const tauVal = Number((document.getElementById("cern-lcb-tau") || {}).value || 0.12);
@@ -4199,8 +4229,14 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
         img.src = d.png_data_uri;
         img.style.display = "block";
       }
+      if (kind === "bell202" && d.wav_data_uri && aud) {
+        aud.src = d.wav_data_uri;
+        aud.style.display = "block";
+        aud.play().catch(() => {});
+      }
       const slim = Object.assign({}, d);
       if (slim.png_data_uri) slim.png_data_uri = `[inline PNG ${d.png_bytes} B sha384=${d.png_sha384}]`;
+      if (slim.wav_data_uri) slim.wav_data_uri = `[inline Bell 202 WAV ${d.wav_bytes} B sha384=${d.wav_sha384}]`;
       if (pre) pre.textContent = JSON.stringify(slim, null, 2);
       logAES(102, 18, [18, 1, 0, 0, 0]);
     };
@@ -7604,7 +7640,50 @@ def make_handler(worlds_dir: Path):
                     qs = parse_qs(parsed.query)
                     tau = float(qs.get("tau", ["0.12"])[0] or 0.12)
                     full_strobe = (qs.get("full_strobe", ["0"])[0] or "0").strip().lower() in ("1", "true", "yes")
-                    self._send_json(HTTPStatus.OK, evaluate_all_cern_metacognition(tau=tau, full_strobe=full_strobe))
+                    include_fleet = (qs.get("include_fleet", ["0"])[0] or "0").strip().lower() in ("1", "true", "yes")
+                    payload = evaluate_all_cern_metacognition(tau=tau, full_strobe=full_strobe)
+                    if include_fleet:
+                        from caustic.cern_multidetector_metacog import evaluate_multidetector_bundle
+                        from caustic.cern_wave_corpus_metacog import evaluate_cern_wave_corpus_and_timing
+
+                        payload = dict(payload)
+                        payload["multidetector_p8_p9"] = evaluate_multidetector_bundle(tau=tau)
+                        payload["wave_corpus_e045"] = evaluate_cern_wave_corpus_and_timing(tau=tau)
+                    self._send_json(HTTPStatus.OK, payload)
+                except Exception as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, _error_json(exc))
+                return
+            if path == "/api/rome/cern/multidetector":
+                try:
+                    from caustic.cern_multidetector_metacog import evaluate_multidetector_bundle
+
+                    qs = parse_qs(parsed.query)
+                    tau = float(qs.get("tau", ["0.12"])[0] or 0.12)
+                    offline = (qs.get("offline", ["0"])[0] or "0").strip().lower() in ("1", "true", "yes")
+                    if offline:
+                        out = evaluate_multidetector_bundle(
+                            data_dir=Path("/nonexistent"),
+                            analysis_dir=Path("/nonexistent"),
+                            tau=tau,
+                        )
+                    else:
+                        out = evaluate_multidetector_bundle(tau=tau)
+                    self._send_json(HTTPStatus.OK, out)
+                except Exception as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, _error_json(exc))
+                return
+            if path == "/api/rome/cern/wave-corpus":
+                try:
+                    from caustic.cern_wave_corpus_metacog import evaluate_cern_wave_corpus_and_timing
+
+                    qs = parse_qs(parsed.query)
+                    tau = float(qs.get("tau", ["0.12"])[0] or 0.12)
+                    offline = (qs.get("offline", ["0"])[0] or "0").strip().lower() in ("1", "true", "yes")
+                    if offline:
+                        out = evaluate_cern_wave_corpus_and_timing(analysis_dir=Path("/nonexistent"), tau=tau)
+                    else:
+                        out = evaluate_cern_wave_corpus_and_timing(tau=tau)
+                    self._send_json(HTTPStatus.OK, out)
                 except Exception as exc:
                     self._send_json(HTTPStatus.BAD_REQUEST, _error_json(exc))
                 return
@@ -7796,6 +7875,22 @@ def make_handler(worlds_dir: Path):
                         cf_raw = (qs.get("corrupt_idx", [""])[0] or "").strip()
                         cf_val = int(cf_raw) if cf_raw.isdigit() else None
                         self._send_json(HTTPStatus.OK, glfs.run_acoustic_wire_modem(snr_db=snr_val, corrupt_frame_idx=cf_val))
+                        return
+                    if path == "/api/rome/cern/lcb-bell202":
+                        mode = (qs.get("mode", ["lcb"])[0] or "lcb").strip().lower()
+                        snr_raw = (qs.get("snr_db", ["clean"])[0] or "clean").strip()
+                        snr_val = None if snr_raw.lower() in {"clean", "none", "inf"} else float(snr_raw)
+                        if mode == "ax25":
+                            from caustic.bell202_burst import encode_bell202_ax25_burst
+                            txt = (qs.get("text", ["NUCLIDE|||BELL202:1200BAUD"])[0] or "NUCLIDE|||BELL202:1200BAUD")[:160]
+                            self._send_json(HTTPStatus.OK, encode_bell202_ax25_burst(txt.encode("utf-8"), snr_db=snr_val, include_wav_data_uri=True))
+                            return
+                        if glfs is None:
+                            self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, _error_json("gem_lcb_full_stack unavailable"))
+                            return
+                        cf_raw = (qs.get("corrupt_idx", [""])[0] or "").strip()
+                        cf_val = int(cf_raw) if cf_raw.isdigit() else None
+                        self._send_json(HTTPStatus.OK, glfs.run_bell202_burst_modem(snr_db=snr_val, corrupt_frame_idx=cf_val, include_wav_data_uri=True))
                         return
                     if path == "/api/rome/cern/lcb-breaker":
                         if glfs is None:

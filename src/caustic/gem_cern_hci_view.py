@@ -46,6 +46,8 @@ from .cern_metacognition import (
     evaluate_all_cern_metacognition,
     summarize_lcb_anomaly_badges,
 )
+from .cern_multidetector_metacog import evaluate_multidetector_bundle
+from .cern_wave_corpus_metacog import evaluate_cern_wave_corpus_and_timing
 from .gem_cern_deep_exposure import (
     build_deep_exposure_bundle,
     export_deep_exposure_showcase,
@@ -53,8 +55,10 @@ from .gem_cern_deep_exposure import (
 )
 from .gem_cern_protocol_viz import (
     export_cern_7pillar_scorecard_bundle,
+    export_cern_9pillar_wave_scorecard_bundle,
     export_protocol_visual_bundle,
     render_cern_7pillar_scorecard_cairo,
+    render_cern_9pillar_wave_scorecard_cairo,
     render_protocol_cairo,
 )
 
@@ -293,6 +297,8 @@ class GemCernHciView:
         self._hci_tau: float = 0.12
         self._last_hci_anomaly_badges: dict[str, Any] | None = None
         self._last_7pillar_report: dict[str, Any] | None = None
+        self._last_multidetector_report: dict[str, Any] | None = None
+        self._last_wave_corpus_report: dict[str, Any] | None = None
         self._last_exposure_bundle: dict[str, Any] | None = None
         self._last_exposure_export: dict[str, Any] | None = None
         self._dec_view_id: str = "visual"
@@ -578,7 +584,12 @@ class GemCernHciView:
             preset_row.pack_start(pb, False, False, 0)
 
         self._dec_mode_buttons: dict[str, Gtk.Button] = {}
-        for view_id, view_lbl in (("visual", "Waveform"), ("scorecard", "7-Pillar A_tau"), ("json", "JSON")):
+        for view_id, view_lbl in (
+            ("visual", "Waveform"),
+            ("scorecard", "7-Pillar A_tau"),
+            ("fleet", "9P+Wave"),
+            ("json", "JSON"),
+        ):
             vb = Gtk.Button(label=view_lbl)
             vb.set_relief(Gtk.ReliefStyle.NONE)
             vb.set_can_focus(False)
@@ -634,6 +645,13 @@ class GemCernHciView:
         self.scorecard_canvas.set_vexpand(False)
         self.scorecard_canvas.connect("draw", self._on_draw_7pillar_scorecard)
         self._dec_stack.add_named(self.scorecard_canvas, "scorecard")
+
+        self.fleet_scorecard_canvas = Gtk.DrawingArea()
+        self.fleet_scorecard_canvas.set_size_request(380, 230)
+        self.fleet_scorecard_canvas.set_hexpand(True)
+        self.fleet_scorecard_canvas.set_vexpand(False)
+        self.fleet_scorecard_canvas.connect("draw", self._on_draw_9pillar_wave_scorecard)
+        self._dec_stack.add_named(self.fleet_scorecard_canvas, "fleet")
 
         dec_scroll = Gtk.ScrolledWindow()
         dec_scroll.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
@@ -868,13 +886,26 @@ class GemCernHciView:
             self._proto_entry.set_text(", ".join(f"{a} {b}" for a, b in pairs))
         return self.decode_protocol_stream()
 
+    def _ensure_fleet_reports(self) -> tuple[dict[str, Any], dict[str, Any]]:
+        if self._last_multidetector_report is None:
+            self._last_multidetector_report = evaluate_multidetector_bundle(
+                data_dir=self._cern_data_dir,
+                tau=self._lcb_tau,
+            )
+        if self._last_wave_corpus_report is None:
+            self._last_wave_corpus_report = evaluate_cern_wave_corpus_and_timing(tau=self._lcb_tau)
+        return self._last_multidetector_report, self._last_wave_corpus_report
+
     def _set_decoder_view(self, view_id: str) -> None:
-        target = view_id if view_id in ("visual", "scorecard", "json") else "visual"
+        target = view_id if view_id in ("visual", "scorecard", "fleet", "json") else "visual"
         self._dec_view_id = target
         if target == "scorecard":
             if self._last_7pillar_report is None:
                 self._last_7pillar_report = evaluate_all_cern_metacognition(cern_data_dir=self._cern_data_dir)
             self.scorecard_canvas.queue_draw()
+        elif target == "fleet":
+            self._ensure_fleet_reports()
+            self.fleet_scorecard_canvas.queue_draw()
         self._dec_stack.set_visible_child_name(target)
         for vid, btn in self._dec_mode_buttons.items():
             ctx = btn.get_style_context()
@@ -992,6 +1023,9 @@ class GemCernHciView:
             report = self._last_7pillar_report or evaluate_all_cern_metacognition(cern_data_dir=self._cern_data_dir)
             self._last_7pillar_report = report
             res = export_cern_7pillar_scorecard_bundle(report, target_dir, sync_pt2_dos_dir=dos_dir)
+        elif self._dec_view_id == "fleet":
+            multi_rep, wave_rep = self._ensure_fleet_reports()
+            res = export_cern_9pillar_wave_scorecard_bundle(multi_rep, wave_rep, target_dir, sync_pt2_dos_dir=dos_dir)
         else:
             payload = self._last_protocol_result or self.decode_protocol_stream()
             res = export_protocol_visual_bundle(payload, target_dir, sync_pt2_dos_dir=dos_dir)
@@ -1034,6 +1068,13 @@ class GemCernHciView:
         if self._last_7pillar_report is None:
             self._last_7pillar_report = evaluate_all_cern_metacognition(cern_data_dir=self._cern_data_dir)
         render_cern_7pillar_scorecard_cairo(cr, self._last_7pillar_report, w, h, compact=True)
+        return False
+
+    def _on_draw_9pillar_wave_scorecard(self, widget: Gtk.Widget, cr: cairo.Context) -> bool:
+        w = max(260, widget.get_allocated_width())
+        h = max(160, widget.get_allocated_height())
+        multi_rep, wave_rep = self._ensure_fleet_reports()
+        render_cern_9pillar_wave_scorecard_cairo(cr, multi_rep, wave_rep, w, h, compact=True)
         return False
 
     def refresh_deep_exposure(

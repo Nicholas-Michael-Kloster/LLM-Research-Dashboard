@@ -2721,19 +2721,751 @@ def export_cern_7pillar_scorecard_bundle(
     return manifest
 
 
+def _extract_cern_fleet_rows(
+    multi_report: Mapping[str, Any],
+    wave_report: Mapping[str, Any],
+) -> list[dict[str, Any]]:
+    """Normalize Pillars 8-9 (Entry 041) and Wave 2-5 / Endeavour (Entry 045) into 7 scorecard rows."""
+    p8 = dict(multi_report.get("pillar_8_daq_logs") or {})
+    p9 = dict(multi_report.get("pillar_9_multidetector") or {})
+    trenz_env = dict((wave_report.get("trenz_truncated_stream") or {}).get("envelope_all_recovered") or {})
+    endev = dict(wave_report.get("endeavour_timing_tomography") or {})
+    wf = dict(wave_report.get("wave_fleets") or {})
+    xsa = dict(wf.get("xsa_8") or {})
+    brier = dict(wf.get("law_of_total_brier_variance") or {})
+    man = dict(wave_report.get("manifest_9965") or {})
+    wdb = dict(wave_report.get("wdb_morphology_vs_provenance") or {})
+    p9_cent = dict(p9.get("centroid_metrics") or {})
+    p8_rawburst = int((p8.get("root_termhist") or {}).get("rawburst_hsio_frames", 6878))
+    p9_counts = dict(p9.get("decision_counts") or {})
+    endev_seq = list(endev.get("reentrant_a_tau_sequence") or [1, 2, 2, 2, 1])
+    wdb_phys = dict(wdb.get("physical_morphology_metrics") or {})
+    wdb_prov = dict(wdb.get("symbolic_provenance_metrics") or {})
+
+    p8_gate_raw = p8.get("health_gate")
+    if isinstance(p8_gate_raw, Mapping):
+        p8_gate = str(p8_gate_raw.get("decision") or p8_gate_raw.get("gate") or "ABSTAIN")
+    else:
+        p8_gate = str(p8_gate_raw or "ABSTAIN")
+
+    return [
+        {
+            "id": "P8",
+            "name": "DAQ Zero-Telemetry",
+            "pt_name": "P8 DAQ Zero-Tel",
+            "denom": f"{int(p8.get('combined_summary_rows', 1439)):,} rows vs {p8_rawburst:,} raw",
+            "a_lbl": "A=0 (F44a)",
+            "pt_right": f"A=0 {p8_gate}",
+            "phi4": 0.0,
+            "bar_val": 0.08,
+            "aux": f"D_KL={float(p8.get('theorem_84b_kl_bits', 0.0)):.2f}b BF=1",
+            "gate": p8_gate,
+            "color": "pink",
+        },
+        {
+            "id": "P9",
+            "name": "19-Subsys Fleet",
+            "pt_name": "P9 19-Subsys",
+            "denom": f"{int(p9.get('subsystems_count', 19))} subsys / {int(p9.get('experiments_count', 12))} exps",
+            "a_lbl": f"A={int(p9_cent.get('a_tau', 3))} (4/11/4)",
+            "pt_right": f"A={int(p9_cent.get('a_tau', 3))} GATHER",
+            "phi4": float(p9_cent.get("phi4", 0.562)),
+            "bar_val": max(0.08, min(1.0, float(p9_cent.get("phi4", 0.562)))),
+            "aux": f"D19={float(p9.get('theorem_15_fleet_d_19', 0.2255)):.4f}",
+            "gate": f"GATHER ({int(p9_counts.get('GATHER_MORE', 11))})",
+            "color": "blue",
+        },
+        {
+            "id": "W1",
+            "name": "Trenz 4.36GiB Tail",
+            "pt_name": "W1 Trenz 4.36G",
+            "denom": f"64.1% obs | u={float(trenz_env.get('u_unobserved', 0.3587)):.4f}",
+            "a_lbl": f"A in [{int(trenz_env.get('a_tau_min', 1))},{int(trenz_env.get('a_tau_max', 6))}]",
+            "pt_right": f"A[{int(trenz_env.get('a_tau_min', 1))},{int(trenz_env.get('a_tau_max', 6))}] DEFER",
+            "phi4": float(trenz_env.get("phi4_max", 0.6723)),
+            "bar_val": float(trenz_env.get("phi4_max", 0.6723)),
+            "aux": f"w={float(trenz_env.get('phi4_width', 0.3573)):.4f} F47a",
+            "gate": "TRUNC_DEFER",
+            "color": "amber",
+        },
+        {
+            "id": "W2",
+            "name": "Endeavour AMACv2",
+            "pt_name": "W2 Endeavour",
+            "denom": f"{int(endev.get('total_rtl_timing_cases', 1134)):,} RTL ({int(endev.get('correlated_cases', 625))} 4D)",
+            "a_lbl": f"[{','.join(str(x) for x in endev_seq)}]",
+            "pt_right": "625 COMMIT",
+            "phi4": 0.9063,
+            "bar_val": 0.9063,
+            "aux": f"err={float(endev.get('max_separability_abs_error', 0.0)):.4f} THM92",
+            "gate": "COMMIT",
+            "color": "green",
+        },
+        {
+            "id": "W3",
+            "name": "Versal XSA Mono",
+            "pt_name": "W3 Versal XSA",
+            "denom": f"{int(xsa.get('count', 8))} XSA: {int(xsa.get('unique_plm', 8))} PLM / {int(xsa.get('unique_psm', 1))} PSM",
+            "a_lbl": "A=8 vs 1",
+            "pt_right": "8v1 GATHER",
+            "phi4": float(xsa.get("monoculture_sharpness_gap", 0.7898)),
+            "bar_val": float(xsa.get("monoculture_sharpness_gap", 0.7898)),
+            "aux": f"gap={float(xsa.get('monoculture_sharpness_gap', 0.7898)):.4f} F47b",
+            "gate": "GATHER_MORE",
+            "color": "pink",
+        },
+        {
+            "id": "W4",
+            "name": "9,965 Total Brier",
+            "pt_name": "W4 9,965 Brier",
+            "denom": f"{int(man.get('total_entries', 9965)):,} files | {int(brier.get('n_total_items', 114))} wave",
+            "a_lbl": "0 unacct",
+            "pt_right": "0 unacct OK",
+            "phi4": float(brier.get("d_total", 0.3793)),
+            "bar_val": min(1.0, float(brier.get("d_total", 0.3793)) * 1.5),
+            "aux": f"res={float(brier.get('decomposition_residual', 0.0)):.1e}",
+            "gate": "COMMIT",
+            "color": "cyan",
+        },
+        {
+            "id": "W5",
+            "name": "WDB 10.76M Streams",
+            "pt_name": "W5 WDB 10.76M",
+            "denom": f"{int(wdb.get('events_processed', 10759544))/1e6:.2f}M ev / {int(wdb.get('storage_streams', 363))} str",
+            "a_lbl": f"A={int(wdb_phys.get('a_tau', 4))}->{int(wdb_prov.get('a_tau', 1))}",
+            "pt_right": "A=4->1 ABS",
+            "phi4": float(wdb_prov.get("phi4", 0.9917)),
+            "bar_val": float(wdb_prov.get("phi4", 0.9917)),
+            "aux": f"gap=+{float(wdb.get('phi4_provenance_gap', 0.5435)):.4f}",
+            "gate": "ABSTAIN",
+            "color": "amber",
+        },
+    ]
+
+
+def render_cern_9pillar_wave_scorecard_cairo(
+    cr: cairo.Context,
+    multi_report: Mapping[str, Any],
+    wave_report: Mapping[str, Any],
+    width: int,
+    height: int,
+    *,
+    compact: bool = False,
+) -> dict[str, Any]:
+    """Draw the Obsidian Dark Nuclide 9-Pillar + Wave 2-5 Frontier Scorecard onto PyCairo."""
+    w = float(max(240, width))
+    h = float(max(160, height))
+    receipt = canonical_payload_sha384({
+        "multi_sha384": str(multi_report.get("receipt_sha384") or ""),
+        "wave_sha384": str(wave_report.get("receipt_sha384") or ""),
+    })
+    rows = _extract_cern_fleet_rows(multi_report, wave_report)
+
+    cr.set_source_rgb(*_RGB["bg"])
+    cr.rectangle(0.0, 0.0, w, h)
+    cr.fill()
+
+    cr.set_source_rgb(*_RGB["blue"])
+    cr.rectangle(0.0, 0.0, w / 3.0, 4.0)
+    cr.fill()
+    cr.set_source_rgb(*_RGB["ink"])
+    cr.rectangle(w / 3.0, 0.0, w / 3.0, 4.0)
+    cr.fill()
+    cr.set_source_rgb(*_RGB["pink"])
+    cr.rectangle(2.0 * w / 3.0, 0.0, w / 3.0, 4.0)
+    cr.fill()
+
+    pad = 10.0 if compact else 22.0
+    hdr_h = 34.0 if compact else 60.0
+    cr.select_font_face("Sans", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
+    cr.set_font_size(11.0 if compact else 18.0)
+    cr.set_source_rgb(*_RGB["ink"])
+    cr.move_to(pad, 17.0 if compact else 30.0)
+    cr.show_text(
+        "9-PILLAR + WAVE 2-5 CERN FRONTIER (THM 83-93)"
+        if compact
+        else "NUCLIDE RESEARCH |||  CERN PILLARS 8-9 & WAVE 2-5 FRONTIER SCORECARD"
+    )
+    cr.select_font_face("Monospace", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
+    cr.set_font_size(7.8 if compact else 10.8)
+    cr.set_source_rgb(*_RGB["muted"])
+    cr.move_to(pad, 28.0 if compact else 49.0)
+    cr.show_text(
+        f"E041+E045 | 19 Subsys | Trenz 64% | 1,134 RTL | 9,965 Files | SHA {receipt[:12]}"
+        if compact
+        else f"Entries 041 & 045 (THM 83-93, tau=0.12)  |  19 Subsystems  |  Trenz u=0.3587  |  Endeavour 625 4D  |  SHA-384 {receipt[:16]}"
+    )
+
+    footer_h = 14.0 if compact else 28.0
+    cards_h = 0.0 if compact else min(206.0, max(168.0, h * 0.27))
+    stage_top = hdr_h + (5.0 if compact else 12.0)
+    stage_bot = h - footer_h - cards_h - (4.0 if compact else 14.0)
+    stage_h = max(90.0, stage_bot - stage_top)
+
+    _round_rect(cr, pad, stage_top, w - 2.0 * pad, stage_h, 8.0)
+    cr.set_source_rgb(*_RGB["panel"])
+    cr.fill_preserve()
+    cr.set_source_rgba(*_RGB["border"], 0.65)
+    cr.set_line_width(1.0)
+    cr.stroke()
+
+    inner_x = pad + (8.0 if compact else 16.0)
+    inner_w = (w - 2.0 * pad) - (16.0 if compact else 32.0)
+    row_hdr_h = 0.0 if compact else 24.0
+    if not compact:
+        cr.select_font_face("Monospace", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
+        cr.set_font_size(10.0)
+        cr.set_source_rgb(*_RGB["gold"])
+        hy = stage_top + 20.0
+        cr.move_to(inner_x, hy)
+        cr.show_text("STREAM & FRONTIER FLEET")
+        cr.move_to(inner_x + inner_w * 0.24, hy)
+        cr.show_text("DENOMINATOR")
+        cr.move_to(inner_x + inner_w * 0.45, hy)
+        cr.show_text("A_0.12")
+        cr.move_to(inner_x + inner_w * 0.55, hy)
+        cr.show_text("PHI_4 / GAP BAR")
+        cr.move_to(inner_x + inner_w * 0.74, hy)
+        cr.show_text("METRIC / COUNTEREX")
+        cr.move_to(inner_x + inner_w * 0.89, hy)
+        cr.show_text("GATE")
+
+    rows_top = stage_top + row_hdr_h + (4.0 if compact else 10.0)
+    row_step = (stage_bot - rows_top - (4.0 if compact else 8.0)) / float(len(rows))
+    row_h = max(12.0, row_step - (2.5 if compact else 6.0))
+
+    for i, r in enumerate(rows):
+        ry = rows_top + i * row_step
+        col = _RGB.get(r["color"], _RGB["blue"])
+        gcol = _lcb_gate_color(r["gate"])
+        _round_rect(cr, inner_x, ry, inner_w, row_h, 4.0)
+        cr.set_source_rgba(col[0], col[1], col[2], 0.10 if i % 2 == 0 else 0.15)
+        cr.fill_preserve()
+        cr.set_source_rgba(col[0], col[1], col[2], 0.48)
+        cr.set_line_width(0.9)
+        cr.stroke()
+
+        cy = ry + row_h * 0.65
+        cr.select_font_face("Monospace", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
+        cr.set_font_size(7.6 if compact else 10.2)
+        cr.set_source_rgb(*_RGB["ink"])
+        cr.move_to(inner_x + 6.0, cy)
+        cr.show_text(f"{r['id']} {r['name'][:18]}" if compact else f"{r['id']}  {r['name']}")
+
+        if not compact:
+            cr.select_font_face("Monospace", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
+            cr.set_font_size(9.5)
+            cr.set_source_rgb(*_RGB["muted"])
+            cr.move_to(inner_x + inner_w * 0.24, cy)
+            cr.show_text(r["denom"][:27])
+
+            cr.set_source_rgb(*col)
+            cr.move_to(inner_x + inner_w * 0.45, cy)
+            cr.show_text(r["a_lbl"][:12])
+
+        bar_x = inner_x + inner_w * (0.48 if compact else 0.55)
+        bar_w = inner_w * (0.24 if compact else 0.17)
+        bar_h = max(6.0, row_h * (0.46 if compact else 0.44))
+        bar_y = ry + (row_h - bar_h) * 0.5
+        _round_rect(cr, bar_x, bar_y, bar_w, bar_h, 3.0)
+        cr.set_source_rgba(0.11, 0.16, 0.26, 0.90)
+        cr.fill_preserve()
+        cr.set_source_rgba(*_RGB["border"], 0.65)
+        cr.set_line_width(0.8)
+        cr.stroke()
+
+        fill_w = max(4.0, bar_w * max(0.05, min(1.0, float(r["bar_val"]))))
+        _round_rect(cr, bar_x, bar_y, fill_w, bar_h, 3.0)
+        cr.set_source_rgba(col[0], col[1], col[2], 0.85)
+        cr.fill()
+
+        cr.select_font_face("Monospace", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
+        cr.set_font_size(7.2 if compact else 9.3)
+        if compact:
+            cr.set_source_rgb(*_RGB["ink"])
+            cr.move_to(bar_x + bar_w + 5.0, cy)
+            cr.show_text(f"{r['aux'][:12]} {r['gate'][:6]}")
+        else:
+            cr.move_to(inner_x + inner_w * 0.74, cy)
+            cr.set_source_rgb(*_RGB["cyan"])
+            cr.show_text(_ascii(r["aux"], 18))
+            cr.move_to(inner_x + inner_w * 0.89, cy)
+            cr.set_source_rgb(*gcol)
+            cr.show_text(r["gate"][:11])
+
+    if not compact:
+        cards_top = stage_bot + 12.0
+        gap = 18.0
+        cw = (w - 2.0 * pad - gap) * 0.5
+        for ci, (accent, heading, lines) in enumerate([
+            (
+                _RGB["blue"],
+                "ENTRY 041: PILLARS 8-9 DAQ & MULTI-DETECTOR FLEET",
+                [
+                    "P8 DAQ Logs: 1,439/1,439 zero summary counters vs 6,878 rawbursts",
+                    "THM-84B Zero-Telemetry Non-Identifiability: D_KL=0 -> ABSTAIN (F44a)",
+                    f"P9 19 Subsystems / {int((multi_report.get('pillar_9_multidetector') or {}).get('experiments_count', 12))} Exps: D_19=0.225494 (5k perm p_holm=0.0004)",
+                    "Gate Split: 4 COMMIT / 11 GATHER_MORE / 4 ABSTAIN (F44b-c logged)",
+                    "Privacy Gate: 29 PII lines scrubbed | 0 paths/MACs/emails leaked",
+                ],
+            ),
+            (
+                _RGB["pink"],
+                "ENTRY 045: WAVE 2-5 TRUNCATION, ENDEAVOUR & BRIER",
+                [
+                    "THM-91 Trenz 64.13% (u=0.3587): A_0.12 in [1,6], Phi4 [0.315,0.672]",
+                    "THM-92 Endeavour 1,134/625 RTL: 0.0000 sep err | A=[1,2,2,2,1]",
+                    "THM-93 Versal 8 XSA: 8/8 PLM vs 1/1 PSM monoculture gap 0.789776",
+                    "9,965 Manifest + 114 Wave Brier: D=0.379347 (res 1.11e-16) | 26/32 FLX",
+                    "F47c WDB 10.76M ev / 363 str: Phi4 phys 0.4483 vs 0.9917 unmapped",
+                ],
+            ),
+        ]):
+            cx = pad + ci * (cw + gap)
+            _round_rect(cr, cx, cards_top, cw, cards_h, 8.0)
+            cr.set_source_rgb(*_RGB["panel"])
+            cr.fill_preserve()
+            cr.set_source_rgba(accent[0], accent[1], accent[2], 0.85)
+            cr.set_line_width(1.3)
+            cr.stroke()
+            cr.select_font_face("Sans", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
+            cr.set_font_size(11.6)
+            cr.set_source_rgb(*_RGB["ink"])
+            cr.move_to(cx + 14.0, cards_top + 22.0)
+            cr.show_text(heading)
+            cr.select_font_face("Monospace", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
+            cr.set_font_size(9.3)
+            for li, ltxt in enumerate(lines):
+                cr.set_source_rgb(*(_RGB["cyan"] if li % 2 == 0 else _RGB["ink"]))
+                cr.move_to(cx + 14.0, cards_top + 45.0 + li * 24.0)
+                cr.show_text(_ascii(ltxt, 78))
+
+    cr.select_font_face("Monospace", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
+    cr.set_font_size(7.6 if compact else 10.0)
+    cr.set_source_rgba(*_RGB["muted"], 0.85)
+    cr.move_to(pad, h - (4.0 if compact else 9.0))
+    cr.show_text(f"Nuclide Research ||| CERN 9-Pillar + Wave 2-5 Frontier  |  SHA-384 {receipt[:20]}  |  Advisory Only")
+    return {"protocol": "CERN 9-Pillar + Wave 2-5 Frontier", "rows": len(rows), "receipt_sha384": receipt}
+
+
+def build_cern_9pillar_wave_vdi_commands(
+    multi_report: Mapping[str, Any],
+    wave_report: Mapping[str, Any],
+    *,
+    width: int = 960,
+    height: int = 580,
+) -> list[dict[str, Any]]:
+    """Compile the 9-Pillar + Wave 2-5 Frontier Scorecard into C99 GEM VDI 3.1 opcodes."""
+    receipt = canonical_payload_sha384({
+        "multi_sha384": str(multi_report.get("receipt_sha384") or ""),
+        "wave_sha384": str(wave_report.get("receipt_sha384") or ""),
+    })
+    rows = _extract_cern_fleet_rows(multi_report, wave_report)
+    cmds: list[dict[str, Any]] = [
+        {"op": "vs_color", "index": 0, "r": 35, "g": 50, "b": 90},
+        {"op": "vs_color", "index": 1, "r": 945, "g": 960, "b": 990},
+        {"op": "vs_color", "index": 2, "r": 950, "g": 270, "b": 290},
+        {"op": "vs_color", "index": 3, "r": 180, "g": 840, "b": 480},
+        {"op": "vs_color", "index": 4, "r": 230, "g": 560, "b": 980},
+        {"op": "vs_color", "index": 5, "r": 130, "g": 830, "b": 930},
+        {"op": "vs_color", "index": 6, "r": 970, "g": 780, "b": 180},
+        {"op": "vs_color", "index": 7, "r": 930, "g": 290, "b": 600},
+        {"op": "vs_color", "index": 8, "r": 180, "g": 250, "b": 380},
+        {"op": "v_clrwk"},
+        {"op": "vsf_interior", "interior": VDI_FIS_SOLID},
+        {"op": "vsf_perimeter", "vis": 0},
+        {"op": "vsf_color", "color": 4},
+        {"op": "vr_recfl", "x0": 0, "y0": 0, "x1": width // 3, "y1": 5},
+        {"op": "vsf_color", "color": 7},
+        {"op": "vr_recfl", "x0": (2 * width) // 3, "y0": 0, "x1": width - 1, "y1": 5},
+        {"op": "vswr_mode", "mode": VDI_MD_REPLACE},
+        {"op": "vsl_color", "color": 8},
+        {"op": "v_pline", "points": [[0, 50], [width - 1, 50]]},
+        {"op": "vswr_mode", "mode": VDI_MD_TRANS},
+        {"op": "vst_color", "color": 1},
+        {"op": "vst_height", "height": 16},
+        {"op": "vst_effects", "effects": VDI_TF_THICKENED},
+        {"op": "v_gtext", "x": 16, "y": 26, "text": "NUCLIDE RESEARCH |||  CERN 9-PILLAR + WAVE 2-5 VDI 3.1"},
+        {"op": "vst_effects", "effects": 0},
+        {"op": "vst_height", "height": 8},
+        {"op": "vst_color", "color": 5},
+        {"op": "v_gtext", "x": 16, "y": 44, "text": _ascii(f"E041+E045 THM 83-93 | 19 SUBSYS | TRENZ u=0.3587 | 1,134 RTL | 9,965 FILES | SHA {receipt[:12]}", 108)},
+        {"op": "vswr_mode", "mode": VDI_MD_REPLACE},
+        {"op": "vsl_color", "color": 8},
+        {"op": "v_rbox", "x0": 14, "y0": 58, "x1": width - 14, "y1": 392},
+        {"op": "vswr_mode", "mode": VDI_MD_TRANS},
+        {"op": "vst_color", "color": 6},
+        {"op": "v_gtext", "x": 24, "y": 76, "text": "STREAM & FRONTIER FLEET           DENOMINATOR             A_TAU       PHI_4 BAR           AUX / CE           GATE"},
+    ]
+
+    col_map = {"blue": 4, "pink": 7, "cyan": 5, "amber": 6, "green": 3}
+    for i, r in enumerate(rows):
+        y0 = 88 + i * 42
+        y1 = y0 + 34
+        vc = col_map.get(r["color"], 4)
+        gc = 3 if r["gate"] == "COMMIT" else (2 if "ABSTAIN" in r["gate"] or "TRUNC" in r["gate"] else 6)
+        cmds.append({"op": "vswr_mode", "mode": VDI_MD_REPLACE})
+        cmds.append({"op": "vsf_interior", "interior": VDI_FIS_HOLLOW})
+        cmds.append({"op": "vsf_color", "color": vc})
+        cmds.append({"op": "vsf_perimeter", "vis": 1})
+        cmds.append({"op": "vsl_color", "color": vc})
+        cmds.append({"op": "v_bar", "x0": 22, "y0": y0, "x1": width - 22, "y1": y1})
+
+        bx0, bx1_max = 548, 684
+        bw_fill = max(8, int(round((bx1_max - bx0) * max(0.05, min(1.0, float(r["bar_val"]))))))
+        cmds.append({"op": "vsf_interior", "interior": VDI_FIS_HOLLOW})
+        cmds.append({"op": "vsl_color", "color": 8})
+        cmds.append({"op": "v_bar", "x0": bx0, "y0": y0 + 9, "x1": bx1_max, "y1": y1 - 9})
+        cmds.append({"op": "vsf_interior", "interior": VDI_FIS_PATTERN})
+        cmds.append({"op": "vsf_style", "style": 2})
+        cmds.append({"op": "vsf_color", "color": vc})
+        cmds.append({"op": "vsf_perimeter", "vis": 0})
+        cmds.append({"op": "vr_recfl", "x0": bx0 + 1, "y0": y0 + 10, "x1": bx0 + bw_fill - 1, "y1": y1 - 10})
+
+        cmds.append({"op": "vswr_mode", "mode": VDI_MD_TRANS})
+        cmds.append({"op": "vst_color", "color": 1})
+        cmds.append({"op": "v_gtext", "x": 30, "y": y0 + 22, "text": _ascii(f"{r['id']} {r['name']}", 25)})
+        cmds.append({"op": "vst_color", "color": 5})
+        cmds.append({"op": "v_gtext", "x": 258, "y": y0 + 22, "text": _ascii(r["denom"], 23)})
+        cmds.append({"op": "vst_color", "color": vc})
+        cmds.append({"op": "v_gtext", "x": 450, "y": y0 + 22, "text": _ascii(r["a_lbl"], 11)})
+        cmds.append({"op": "vst_color", "color": 1})
+        cmds.append({"op": "v_gtext", "x": 694, "y": y0 + 22, "text": _ascii(r["aux"], 17)})
+        cmds.append({"op": "vst_color", "color": gc})
+        cmds.append({"op": "v_gtext", "x": 844, "y": y0 + 22, "text": _ascii(r["gate"], 11)})
+
+    for ci, (accent, heading, lines) in enumerate([
+        (
+            4,
+            "ENTRY 041: PILLARS 8-9 DAQ & FLEET",
+            [
+                "P8: 1,439/1,439 0-counter rows vs 6,878 rawbursts",
+                "THM-84B: D_KL=0 -> ABSTAIN (F44a) | 29 PII scrubbed",
+                f"P9: 19 subsystems / {int((multi_report.get('pillar_9_multidetector') or {}).get('experiments_count', 12))} exps | D_19=0.225494",
+                "5k perm p_holm=0.0004 | 4 COMMIT / 11 GATHER / 4 ABS",
+                "Zero private paths, MACs, IPs, or emails emitted",
+            ],
+        ),
+        (
+            7,
+            "ENTRY 045: WAVE 2-5, ENDEAVOUR & BRIER",
+            [
+                "THM-91 Trenz 64.1% u=0.3587: A in [1,6] TRUNC_DEFER",
+                "THM-92 Endeavour 1,134/625 RTL: 0.0 err A=[1,2,2,2,1]",
+                "THM-93 Versal 8 XSA: 8 PLM vs 1 PSM gap 0.789776",
+                "9,965 Manifest + Total Brier res=1.11e-16 (26/32 FLX)",
+                "F47c WDB 10.76M ev: Phi4 0.4483 vs 0.9917 unmapped",
+            ],
+        ),
+    ]):
+        cx0 = 14 + ci * 470
+        cx1 = cx0 + 462
+        cmds.append({"op": "vswr_mode", "mode": VDI_MD_REPLACE})
+        cmds.append({"op": "vsf_interior", "interior": VDI_FIS_HOLLOW})
+        cmds.append({"op": "vsf_color", "color": accent})
+        cmds.append({"op": "vsf_perimeter", "vis": 1})
+        cmds.append({"op": "vsl_color", "color": accent})
+        cmds.append({"op": "v_bar", "x0": cx0, "y0": 402, "x1": cx1, "y1": 548})
+        cmds.append({"op": "vswr_mode", "mode": VDI_MD_TRANS})
+        cmds.append({"op": "vst_color", "color": 1})
+        cmds.append({"op": "v_gtext", "x": cx0 + 10, "y": 420, "text": heading})
+        for ri, ln in enumerate(lines):
+            cmds.append({"op": "vst_color", "color": 5 if ri % 2 == 0 else 1})
+            cmds.append({"op": "v_gtext", "x": cx0 + 10, "y": 442 + ri * 20, "text": _ascii(ln, 54)})
+
+    cmds.append({"op": "vswr_mode", "mode": VDI_MD_TRANS})
+    cmds.append({"op": "vst_color", "color": 1})
+    cmds.append({"op": "vst_height", "height": 8})
+    cmds.append({
+        "op": "v_gtext",
+        "x": 16,
+        "y": height - 12,
+        "text": f"DRIVERS: [1] ARGB32 | [21] 1-BIT MONO | [31] .GEM v400 | [41] SVG 1.1  |  SHA-384 {receipt[:16]}  (Advisory Only)",
+    })
+    return cmds
+
+
+def encode_cern_9pillar_wave_to_pts(
+    multi_report: Mapping[str, Any],
+    wave_report: Mapping[str, Any],
+) -> bytes:
+    """Compile the 9-Pillar + Wave 2-5 Frontier Scorecard into a 1990 PT 2.0 .PTS VDI v400 slide."""
+    receipt = canonical_payload_sha384({
+        "multi_sha384": str(multi_report.get("receipt_sha384") or ""),
+        "wave_sha384": str(wave_report.get("receipt_sha384") or ""),
+    })
+    rows = _extract_cern_fleet_rows(multi_report, wave_report)
+
+    header_words = [
+        0xFFFF, 24, 400, 2,
+        -4000, -2668, 4000, 2668,
+        2540, 1694,
+        -4000, 2668, 4000, -2668,
+        0,
+    ]
+    header = bytearray(struct.pack("<H", header_words[0]))
+    header.extend(struct.pack("<14h", *header_words[1:]))
+    header.extend(b"\x00" * (48 - len(header)))
+
+    body = bytearray()
+    body.extend(meta_record(32, integers=(1,)))
+    body.extend(meta_record(15, integers=(1,)))
+    body.extend(meta_record(16, points=((2, 0),)))
+    body.extend(meta_record(17, integers=(1,)))
+    body.extend(meta_record(108, integers=(0, 0)))
+    body.extend(meta_record(13, integers=(0,)))
+    body.extend(meta_record(21, integers=(2,)))
+    body.extend(meta_record(22, integers=(0,)))
+    body.extend(meta_record(39, integers=(0, 0)))
+    body.extend(meta_record(106, integers=(0,)))
+    body.extend(meta_record(107, integers=(12,)))
+    body.extend(meta_record(23, integers=(1,)))
+    body.extend(meta_record(24, integers=(0,)))
+    body.extend(meta_record(104, integers=(0,)))
+    body.extend(meta_record(11, points=((0, 372),), subcommand=13))
+
+    def _bar(x0: int, y_top: int, x1: int, y_bot: int, col: int, rgb: tuple[int, int, int] | None = None) -> None:
+        body.extend(meta_record(32, integers=(1,)))
+        body.extend(meta_record(25, integers=(col,)))
+        body.extend(meta_record(138, integers=rgb or VDI_RGB_1000.get(col, (180, 460, 960)), subcommand=1))
+        body.extend(meta_record(11, points=((x0, y_bot), (x1, y_top)), subcommand=1))
+
+    def _pline(pts: Sequence[tuple[int, int]], col: int) -> None:
+        if len(pts) < 2:
+            return
+        body.extend(meta_record(32, integers=(1,)))
+        body.extend(meta_record(17, integers=(col,)))
+        body.extend(meta_record(6, points=tuple((int(x), int(y)) for x, y in pts)))
+
+    def _text(x: int, y: int, width_u: int, text: str, pt: int, col: int, bold: bool = False) -> None:
+        clean = _ascii(text, max_len=84)
+        if not clean:
+            return
+        body.extend(meta_record(22, integers=(col,)))
+        body.extend(meta_record(21, integers=(14 if bold else 2,)))
+        body.extend(meta_record(106, integers=(1 if bold else 0,)))
+        body.extend(meta_record(107, integers=(pt,)))
+        body.extend(meta_record(32, integers=(2,)))
+        ints = [0, 1] + [ord(ch) for ch in clean]
+        body.extend(meta_record(11, points=((int(x), int(y)), (int(width_u), 0)), integers=ints, subcommand=10))
+
+    _bar(-4000, -2668, 4000, 2668, 11, (35, 50, 95))
+    for x0, x1, col in ((-4000, -1334, 4), (-1334, 1334, 1), (1334, 4000, 7)):
+        _bar(x0, -2668, x1, -2490, col)
+    _bar(-3780, -2410, 3780, -1720, 12, (52, 85, 168))
+    _pline(((-3780, -2410), (3780, -2410), (3780, -1720), (-3780, -1720), (-3780, -2410)), 4)
+
+    _text(-3620, -2200, 7240, "NUCLIDE RESEARCH |||  GEM PRESENTATION TEAM 2.0", 11, 5, bold=True)
+    _text(-3620, -1930, 7240, "CERN 9-PILLAR & WAVE 2-5 FRONTIER", 21, 0, bold=True)
+    _text(-3620, -1765, 7240, f"E041+E045 THM 83-93 | 19 SUBSYS | 1,134 RTL | 9,965 FILES | SHA {receipt[:12]}", 10, 15, bold=False)
+
+    _bar(-3780, -1620, 3780, 1020, 1, (18, 28, 54))
+    _pline(((-3780, -1620), (3780, -1620), (3780, 1020), (-3780, 1020), (-3780, -1620)), 8)
+
+    col_map = {"blue": 4, "pink": 7, "cyan": 5, "amber": 6, "green": 3}
+    for i, r in enumerate(rows):
+        y_top = -1530 + i * 355
+        y_bot = y_top + 290
+        vc = col_map.get(r["color"], 4)
+        gc = 3 if r["gate"] == "COMMIT" else (2 if "ABSTAIN" in r["gate"] or "TRUNC" in r["gate"] else 6)
+        _bar(-3660, y_top, 3660, y_bot, 1, (24, 38, 70))
+        _pline(((-3660, y_top), (3660, y_top), (3660, y_bot), (-3660, y_bot), (-3660, y_top)), vc)
+
+        bx0, bx1_max = 420, 2120
+        bw = max(110, int(round((bx1_max - bx0) * max(0.05, min(1.0, float(r["bar_val"]))))))
+        _bar(bx0, y_top + 70, bx1_max, y_bot - 70, 1, (16, 24, 46))
+        _bar(bx0, y_top + 70, bx0 + bw, y_bot - 70, vc)
+
+        _text(-3560, y_top + 195, 2200, r["pt_name"], 10, 0, bold=True)
+        _text(-1460, y_top + 195, 1800, r["denom"][:24], 9, 15, bold=False)
+        _text(2240, y_top + 195, 1340, r["pt_right"], 9, gc, bold=True)
+
+    for ci, (col, heading, lines) in enumerate([
+        (
+            4,
+            "ENTRY 041: PILLARS 8-9",
+            [
+                "P8: 1,439/1,439 0-ctr vs 6,878 raw (F44a)",
+                "P9: 19 subsys D19=0.2255 (p_holm=0.0004)",
+                "4 COMMIT | 11 GATHER | 4 ABSTAIN (F44b-c)",
+            ],
+        ),
+        (
+            7,
+            "ENTRY 045: WAVE 2-5 & RTL",
+            [
+                "THM-91 Trenz 64.1% u=0.3587 A in [1,6]",
+                "THM-92 Endeavour 1,134/625 err=0.0000",
+                "THM-93 XSA gap=0.7898 | 9,965 Brier OK",
+            ],
+        ),
+    ]):
+        cx0 = -3780 + ci * 3840
+        cx1 = cx0 + 3720
+        _bar(cx0, 1100, cx1, 2140, 1, (22, 34, 62))
+        _pline(((cx0, 1100), (cx1, 1100), (cx1, 2140), (cx0, 2140), (cx0, 1100)), col)
+        _text(cx0 + 120, 1310, 3480, heading, 11, 0, bold=True)
+        for ri, ln in enumerate(lines):
+            _text(cx0 + 120, 1550 + ri * 185, 3480, ln, 9, 5 if ri % 2 == 0 else 15, bold=False)
+
+    _pline(((-3780, 2260), (3780, 2260)), 8)
+    _text(-3740, 2490, 6200, f"Nuclide Research ||| CERN 9-Pillar + Wave 2-5 | SHA-384 {receipt[:16]}", 9, 15, bold=False)
+    _text(2860, 2490, 880, "PT 2.0 VDI", 9, 5, bold=True)
+    body.extend(meta_record(32, integers=(1,)))
+    body.extend(meta_record(11, subcommand=13))
+    body.extend(struct.pack("<H", 0xFFFF))
+    return bytes(header + body)
+
+
+def export_cern_9pillar_wave_scorecard_bundle(
+    multi_report: Mapping[str, Any],
+    wave_report: Mapping[str, Any],
+    out_dir: Path | str,
+    *,
+    stem: str = "cern_9pillar_wave_scorecard",
+    deck_name: str = "CERN9P",
+    sync_pt2_dos_dir: Path | str | None = None,
+    cairo_width: int = 1400,
+    cairo_height: int = 820,
+    vdi_width: int = 960,
+    vdi_height: int = 580,
+) -> dict[str, Any]:
+    """Export the 9-Pillar + Wave 2-5 CERN Frontier Scorecard across PyCairo, C99 VDI 3.1, and PT 2.0."""
+    target = Path(out_dir)
+    target.mkdir(parents=True, exist_ok=True)
+    safe_deck = "".join(ch for ch in deck_name.upper() if ch.isalnum())[:8] or "CERN9P"
+    receipt = canonical_payload_sha384({
+        "multi_sha384": str(multi_report.get("receipt_sha384") or ""),
+        "wave_sha384": str(wave_report.get("receipt_sha384") or ""),
+    })
+
+    png_path = target / f"{stem}_cairo.png"
+    surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, cairo_width, cairo_height)
+    cairo_meta = render_cern_9pillar_wave_scorecard_cairo(
+        cairo.Context(surf), multi_report, wave_report, cairo_width, cairo_height, compact=False
+    )
+    surf.write_to_png(str(png_path))
+
+    pdf_path = target / f"{stem}_cairo.pdf"
+    pdf_surf = cairo.PDFSurface(str(pdf_path), float(cairo_width) * 0.6, float(cairo_height) * 0.6)
+    pcr = cairo.Context(pdf_surf)
+    pcr.scale(0.6, 0.6)
+    render_cern_9pillar_wave_scorecard_cairo(pcr, multi_report, wave_report, cairo_width, cairo_height, compact=False)
+    pdf_surf.show_page()
+    pdf_surf.finish()
+
+    vdi_cmds = VdiCommandList(build_cern_9pillar_wave_vdi_commands(multi_report, wave_report, width=vdi_width, height=vdi_height))
+    vdi_res = vdi_cmds.render_all_backends(width=vdi_width, height=vdi_height)
+
+    vdi_png_path = target / f"{stem}_vdi.png"
+    vdi_res["fb_surface"].write_to_png(str(vdi_png_path))
+    vdi_mono_path = target / f"{stem}_vdi_mono.png"
+    vdi_res["prn_surface"].write_to_png(str(vdi_mono_path))
+    vdi_gem_path = target / f"{stem}_vdi.gem"
+    vdi_gem_path.write_bytes(vdi_res["meta_bytes"])
+    vdi_svg_path = target / f"{stem}_vdi.svg"
+    vdi_svg_path.write_text(vdi_res["svg_text"], encoding="utf-8")
+
+    pts_bytes = encode_cern_9pillar_wave_to_pts(multi_report, wave_report)
+    parsed_pts = read_gem(pts_bytes)
+    dec_pts = decode_gem_metafile(pts_bytes)
+    if not dec_pts.get("eof_marker") or dec_pts.get("truncated"):
+        raise ValueError("PT 2.0 CERN9P .PTS roundtrip verification failed")
+
+    pt2_sub = target / safe_deck
+    pt2_sub.mkdir(parents=True, exist_ok=True)
+    pts_path = pt2_sub / "VISUAL01.PTS"
+    pts_path.write_bytes(pts_bytes)
+
+    dos_dir = f"C:\\PT\\{safe_deck}"
+    ptp_filename = f"{safe_deck}.PTP"
+    ptp_bytes = encode_pt2_ptp_manifest(dos_dir, ptp_filename, ["VISUAL01.PTS"])
+    ptp_parsed = parse_pt2_ptp_manifest(ptp_bytes)
+    ptp_path = target / ptp_filename
+    ptp_path.write_bytes(ptp_bytes)
+    (pt2_sub / ptp_filename).write_bytes(ptp_bytes)
+
+    pt2_preview_path = target / f"{stem}_pt2_preview.png"
+    pt2_surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 960, 640)
+    pt2_replay = render_vdi_metafile_full(cairo.Context(pt2_surf), pts_bytes, 960, 640)
+    pt2_surf.write_to_png(str(pt2_preview_path))
+
+    dos_synced: dict[str, str] | None = None
+    if sync_pt2_dos_dir is not None:
+        dos_root = Path(sync_pt2_dos_dir)
+        if dos_root.is_dir():
+            dos_deck_dir = dos_root / safe_deck
+            dos_deck_dir.mkdir(parents=True, exist_ok=True)
+            (dos_deck_dir / "VISUAL01.PTS").write_bytes(pts_bytes)
+            (dos_deck_dir / ptp_filename).write_bytes(ptp_bytes)
+            (dos_root / ptp_filename).write_bytes(ptp_bytes)
+            cern_plates_dir = dos_root / "CERN"
+            if cern_plates_dir.is_dir():
+                (cern_plates_dir / f"{safe_deck}.GEM").write_bytes(vdi_res["meta_bytes"])
+            dos_synced = {
+                "dos_open_path": f"C:\\PT\\{ptp_filename}",
+                "host_ptp_path": str(dos_root / ptp_filename),
+                "host_pts_path": str(dos_deck_dir / "VISUAL01.PTS"),
+            }
+
+    manifest: dict[str, Any] = {
+        "ok": bool(vdi_res["meta_replay_bit_exact"]) and bool(dec_pts["eof_marker"]) and ptp_parsed["trailing_bytes"] == 0,
+        "contract": PROTOCOL_VIZ_CONTRACT,
+        "protocol": "CERN 9-Pillar + Wave 2-5 Frontier",
+        "payload_sha384": receipt,
+        "summary": cairo_meta,
+        "artifacts": {
+            "cairo_png": str(png_path),
+            "cairo_pdf": str(pdf_path),
+            "vdi_png": str(vdi_png_path),
+            "vdi_mono_png": str(vdi_mono_path),
+            "vdi_gem": str(vdi_gem_path),
+            "vdi_svg": str(vdi_svg_path),
+            "pt2_ptp": str(ptp_path),
+            "pt2_pts": str(pts_path),
+            "pt2_preview_png": str(pt2_preview_path),
+        },
+        "vdi_verification": {
+            "commands_executed": int(vdi_res["commands_executed"]),
+            "fb_sha384": vdi_res["fb_sha384"],
+            "meta_sha384": vdi_res["meta_sha384"],
+            "meta_replay_bit_exact": bool(vdi_res["meta_replay_bit_exact"]),
+            "svg_sha384": vdi_res["svg_sha384"],
+        },
+        "pt2_verification": {
+            "deck_name": safe_deck,
+            "pts_size_bytes": len(pts_bytes),
+            "pts_record_count": len(parsed_pts["records"]),
+            "pts_sha384": hashlib.sha384(pts_bytes).hexdigest(),
+            "ptp_verified": ptp_parsed["declared_slide_count"] == 1 and ptp_parsed["trailing_bytes"] == 0,
+            "preview_primitives_drawn": int(pt2_replay.get("primitives_drawn", 0)),
+            "dos_synced": dos_synced,
+        },
+        "constitutional": dict(CONSTITUTIONAL_INVARIANTS),
+    }
+    receipt_path = target / f"{stem}_receipt.json"
+    receipt_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    manifest["artifacts"]["receipt_json"] = str(receipt_path)
+    return manifest
+
+
 __all__ = [
     "CONSTITUTIONAL_INVARIANTS",
     "PROTOCOL_VIZ_CONTRACT",
     "build_cern_7pillar_vdi_commands",
+    "build_cern_9pillar_wave_vdi_commands",
     "build_protocol_vdi_commands",
     "canonical_payload_sha384",
     "encode_cern_7pillar_to_pts",
+    "encode_cern_9pillar_wave_to_pts",
     "encode_protocol_to_pts",
     "export_cern_7pillar_scorecard_bundle",
+    "export_cern_9pillar_wave_scorecard_bundle",
     "export_protocol_visual_bundle",
     "extract_star_frames",
     "is_star_payload",
     "render_cern_7pillar_scorecard_cairo",
+    "render_cern_9pillar_wave_scorecard_cairo",
     "render_protocol_cairo",
     "summarize_lcb_frames",
 ]

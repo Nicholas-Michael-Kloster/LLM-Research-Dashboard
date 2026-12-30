@@ -5035,11 +5035,18 @@ def cmd_cern(args: argparse.Namespace) -> int:
             lcb_nom = {"protocol": "LCB 8b/6b", "revision": "2016", "asic": "ABC", "frames": decode_lcb_stream([tuple(p) for p in demos["lcb-nominal"]["pairs"]], asic="ABC")}
             lcb_seu = {"protocol": "LCB 8b/6b", "revision": "2016", "asic": "ABC", "frames": decode_lcb_stream([tuple(p) for p in demos["lcb-seu-metacog"]["pairs"]], asic="ABC")}
             star_demo = {"protocol": "STAR/Flink", "records": decode_star_stream(demos["star-identifiers"]["symbols"])}
+            from .cern_multidetector_metacog import evaluate_multidetector_bundle
+            from .cern_wave_corpus_metacog import evaluate_cern_wave_corpus_and_timing
+            from .gem_cern_protocol_viz import export_cern_9pillar_wave_scorecard_bundle
+
+            multi_rep = evaluate_multidetector_bundle(tau=float(getattr(args, "tau", 0.12) or 0.12))
+            wave_rep = evaluate_cern_wave_corpus_and_timing(tau=float(getattr(args, "tau", 0.12) or 0.12))
             out["visual_bundles"] = {
                 "LCBWAV": export_protocol_visual_bundle(lcb_nom, target_dir, stem="lcb_8b6b_waveform", deck_name="LCBWAV", sync_pt2_dos_dir=dos_dir),
                 "LCBSEU": export_protocol_visual_bundle(lcb_seu, target_dir, stem="lcb_seu_metacog", deck_name="LCBSEU", sync_pt2_dos_dir=dos_dir),
                 "STARWAV": export_protocol_visual_bundle(star_demo, target_dir, stem="star_flink_waveform", deck_name="STARWAV", sync_pt2_dos_dir=dos_dir),
                 "CERN7P": export_cern_7pillar_scorecard_bundle(out, target_dir, stem="cern_7pillar_scorecard", deck_name="CERN7P", sync_pt2_dos_dir=dos_dir),
+                "CERN9P": export_cern_9pillar_wave_scorecard_bundle(multi_rep, wave_rep, target_dir, stem="cern_9pillar_wave_scorecard", deck_name="CERN9P", sync_pt2_dos_dir=dos_dir),
             }
     elif act == "exposure":
         from .gem_cern_deep_exposure import build_deep_exposure_bundle, export_deep_exposure_showcase
