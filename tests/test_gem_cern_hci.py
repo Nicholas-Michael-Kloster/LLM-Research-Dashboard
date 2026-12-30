@@ -757,3 +757,83 @@ def test_lcb_live_a_tau_phi4_anomaly_badges_and_gtk_strip() -> None:
         win.destroy()
 
 
+def test_helios_tab3_track_labels_hit_markers_and_live_a_tau_phi4_badges() -> None:
+    """Verify live A_tau(p)/Phi_4(p) badges, per-layer hit markers, and track callouts on Tab 3 & GTK3."""
+    import cairo
+    from caustic.gem_cern_hci_engine import build_cern_hci_frame, summarize_hci_frame_badges
+
+    # 1) HELIOS Twin Crossing 6 nominal vs custom tau vs ITk Fault Stress
+    fr_nom = build_cern_hci_frame("helios_twin", index=6, seed=20261106, field_t=2.0, tau=0.12)
+    ab_nom = fr_nom.metrics["anomaly_badges"]
+    assert ab_nom["contract"] == "gem-cern-hci-frame-badges/v1.0"
+    assert len(ab_nom["receipt_sha384"]) == 96
+    assert ab_nom["tau"] == 0.12
+    assert len(ab_nom["summary_badges"]) == 5
+    assert [b["id"] for b in ab_nom["summary_badges"]] == ["gate", "a_tau", "phi4", "hits", "flint"]
+    assert len(ab_nom["track_badges"]) == len(fr_nom.tracks)
+    assert f"A_0.12={ab_nom['a_tau']}" in ab_nom["canvas_pill_text"]
+
+    # Photon track has 0 silicon tracker hits (L5, L6 only) and short_tag shows (2h); muon shows (8h)
+    photon_tb = next(tb for tb in ab_nom["track_badges"] if tb["category"] == "photon")
+    muon_tb = next(tb for tb in ab_nom["track_badges"] if tb["category"] == "muon")
+    assert photon_tb["layers_hit"] == [5, 6]
+    assert "(2h)" in photon_tb["short_tag"]
+    assert muon_tb["hits_count"] == 8
+    assert "(8h)" in muon_tb["short_tag"]
+
+    # Raising tau monotonically reduces or preserves A_tau(p)
+    fr_hi = build_cern_hci_frame("helios_twin", index=6, seed=20261106, field_t=2.0, tau=0.40)
+    assert fr_hi.metrics["anomaly_badges"]["tau"] == 0.4
+    assert fr_hi.metrics["anomaly_badges"]["a_tau"] <= ab_nom["a_tau"]
+    assert "A_0.40=" in fr_hi.metrics["anomaly_badges"]["canvas_pill_text"]
+
+    # ITk Fault Stress escalates badge severity to ANOMALY / FAULT_ALERT with backpressure
+    fr_fault = build_cern_hci_frame("helios_twin", index=6, seed=20261106, field_t=2.0, fault_inject=True, tau=0.12)
+    ab_fault = fr_fault.metrics["anomaly_badges"]
+    assert ab_fault["frame_severity"] == "ANOMALY"
+    assert ab_fault["frame_gate"] == "FAULT_ALERT"
+    assert ab_fault["backpressure"] is True
+    assert ab_fault["masked_strip_hits"] > 0
+
+    # Standalone recomputation parity at tau=0.12 across all 4 modes
+    for mode_id in ("live_gem", "entry040", "cern_real", "helios_twin"):
+        fr_m = build_cern_hci_frame(mode_id, index=0, tau=0.12)
+        ab_m = summarize_hci_frame_badges(fr_m, tau=0.12)
+        assert ab_m["mode"] == mode_id
+        assert len(ab_m["summary_badges"]) == 5
+        assert len(ab_m["receipt_sha384"]) == 96
+
+    # 2) GTK3 GemCernHciView live detector badge strip, tau spinbox, and PyCairo draw
+    import gi
+
+    gi.require_version("Gtk", "3.0")
+    from gi.repository import Gtk
+    from caustic.gem_cern_hci_view import GemCernHciView
+
+    view = GemCernHciView(initial_mode="helios_twin")
+    win = Gtk.Window()
+    win.add(view.widget)
+    try:
+        view.set_mode("helios_twin", index=6)
+        snap = view.snapshot()
+        assert snap["hci_tau"] == 0.12
+        assert snap["hci_anomaly_badges"]["contract"] == "gem-cern-hci-frame-badges/v1.0"
+        assert "A_0.12:" in view._hci_badge_pills["a_tau"].get_text()
+        assert "Phi_4:" in view._hci_badge_pills["phi4"].get_text()
+        assert "HITS:" in view._hci_badge_pills["hits"].get_text()
+
+        # Adjust live detector tau spinbox -> updates badge pills & snapshot immediately
+        view._hci_tau_spin.set_value(0.28)
+        assert view.snapshot()["hci_tau"] == 0.28
+        assert "A_0.28:" in view._hci_badge_pills["a_tau"].get_text()
+
+        # Offscreen PyCairo draw of upgraded detector ring (with top-right pill + track callout tags)
+        surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 620, 480)
+        cr = cairo.Context(surf)
+        view.ring_canvas.set_size_request(620, 480)
+        view._on_draw_detector_ring(view.ring_canvas, cr)
+    finally:
+        win.destroy()
+
+
+

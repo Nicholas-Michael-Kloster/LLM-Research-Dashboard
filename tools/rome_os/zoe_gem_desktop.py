@@ -4413,7 +4413,8 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
         ctx.stroke();
       }
 
-      // 8 Concentric detector rings + staggered layer codes
+      // 8 Concentric detector rings + staggered layer codes (reserve label rects for collision avoidance)
+      const placedBoxes = [];
       layers.forEach((ly, i) => {
         const rr = (ly.radius_norm || ((i + 1) / 8)) * maxR;
         ctx.beginPath();
@@ -4424,9 +4425,11 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
         ctx.lineWidth = (ly.status === "HALT" || i === 5 || i === 7) ? 1.35 : 0.95;
         ctx.stroke();
         const lang = (i % 2 === 0 ? 36 : -36) * Math.PI / 180;
+        const llx = cx + (rr + 3) * Math.cos(lang), lly = cy - (rr + 3) * Math.sin(lang);
         ctx.fillStyle = ly.status === "HALT" ? "#fca5a5" : "rgba(191,219,254,0.82)";
         ctx.font = "bold 8.5px monospace";
-        ctx.fillText(ly.code || `L${i + 1}`, cx + (rr + 3) * Math.cos(lang), cy - (rr + 3) * Math.sin(lang));
+        ctx.fillText(ly.code || `L${i + 1}`, llx, lly);
+        placedBoxes.push({ x: llx - 2, y: lly - 10, w: 18, h: 12 });
       });
 
       // Central interaction vertex (beam spot)
@@ -4440,7 +4443,6 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
       if (ab && Array.isArray(ab.track_badges)) {
         ab.track_badges.forEach(tb => { tbById[String(tb.track_id)] = tb; });
       }
-      const placedBoxes = [];
       const geomHits = [];
       const geomTracks = [];
 

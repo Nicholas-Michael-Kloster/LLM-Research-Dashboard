@@ -290,6 +290,8 @@ class GemCernHciView:
         self._last_protocol_export: dict[str, Any] | None = None
         self._last_lcb_anomaly_badges: dict[str, Any] | None = None
         self._lcb_tau: float = 0.12
+        self._hci_tau: float = 0.12
+        self._last_hci_anomaly_badges: dict[str, Any] | None = None
         self._last_7pillar_report: dict[str, Any] | None = None
         self._last_exposure_bundle: dict[str, Any] | None = None
         self._last_exposure_export: dict[str, Any] | None = None
@@ -373,6 +375,18 @@ class GemCernHciView:
         bar.pack_start(self._next_btn, False, False, 0)
         bar.pack_start(self._refresh_btn, False, False, 0)
 
+        # Live Accessible Volume threshold tau spinbox for MERIDIAN / CERN HCI ring badges
+        hci_tau_lbl = Gtk.Label(label="tau:")
+        hci_tau_lbl.get_style_context().add_class("gem-cern-status")
+        self._hci_tau_spin = Gtk.SpinButton.new_with_range(0.02, 0.80, 0.02)
+        self._hci_tau_spin.set_digits(2)
+        self._hci_tau_spin.set_value(self._hci_tau)
+        self._hci_tau_spin.set_width_chars(4)
+        self._hci_tau_spin.set_tooltip_text("Pre-declared fixed Accessible Volume threshold tau for live detector ring A_tau / Phi_4 badges")
+        self._hci_tau_spin.connect("value-changed", self._on_hci_tau_changed)
+        bar.pack_start(hci_tau_lbl, False, False, 2)
+        bar.pack_start(self._hci_tau_spin, False, False, 0)
+
         # HELIOS Twin parameters (shown only in helios_twin mode)
         self._helios_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
         b_lbl = Gtk.Label(label="B (T):")
@@ -430,6 +444,27 @@ class GemCernHciView:
             kpi_row.pack_start(tile, True, True, 0)
             self._kpi_values[kid] = kv
         self.widget.pack_start(kpi_row, False, False, 0)
+
+        # 2b. Live A_tau(p) / Phi_4(p) Detector Ring Badge Strip (all 4 modes)
+        self._hci_badge_strip = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        self._hci_badge_strip.get_style_context().add_class("gem-cern-badge-strip")
+        self._hci_badge_pills: dict[str, Gtk.Label] = {}
+        for bid, bdefault in (
+            ("gate", "GATE: --"),
+            ("a_tau", "A_0.12: --"),
+            ("phi4", "Phi_4: --"),
+            ("hits", "HITS: --"),
+            ("flint", "FLINT: --"),
+        ):
+            pill = Gtk.Label(label=bdefault)
+            pill.get_style_context().add_class("gem-cern-badge-pill")
+            self._hci_badge_strip.pack_start(pill, False, False, 0)
+            self._hci_badge_pills[bid] = pill
+        self._hci_dom_tracks_lbl = Gtk.Label(label="Loading A_tau / Phi_4 detector telemetry...", xalign=0)
+        self._hci_dom_tracks_lbl.get_style_context().add_class("gem-cern-mono")
+        self._hci_dom_tracks_lbl.set_ellipsize(Pango.EllipsizeMode.END)
+        self._hci_badge_strip.pack_start(self._hci_dom_tracks_lbl, True, True, 4)
+        self.widget.pack_start(self._hci_badge_strip, False, False, 0)
 
         # 3. Main 2-Column Stage: Left = 8-Layer PyCairo Ring, Right = FLINT 24-LED + Readout + Decoder
         stage = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
@@ -683,6 +718,45 @@ class GemCernHciView:
     # State Management & Control Callbacks
     # ------------------------------------------------------------------
 
+    def _on_hci_tau_changed(self, *_args: Any) -> None:
+        if self._suppress_controls:
+            return
+        self._hci_tau = round(float(self._hci_tau_spin.get_value()), 4)
+        self.refresh()
+
+    def _update_hci_anomaly_badges(self, badges_report: Mapping[str, Any] | None) -> None:
+        self._last_hci_anomaly_badges = dict(badges_report) if isinstance(badges_report, Mapping) else None
+        if not badges_report:
+            for bid, pill in self._hci_badge_pills.items():
+                pill.set_text(f"{bid.upper()}: --")
+                self._apply_badge_severity_class(pill, "")
+            self._hci_dom_tracks_lbl.set_text("Detector metacognition telemetry unavailable.")
+            return
+
+        by_id = {str(b.get("id")): b for b in (badges_report.get("summary_badges") or [])}
+        for bid in ("gate", "a_tau", "phi4", "hits", "flint"):
+            b = by_id.get(bid) or {}
+            pill = self._hci_badge_pills[bid]
+            pill.set_text(f"{b.get('label', bid.upper())}: {b.get('value', '-')}")
+            pill.set_tooltip_text(str(b.get("detail") or ""))
+            self._apply_badge_severity_class(pill, str(b.get("severity") or ""))
+
+        t_badges = list(badges_report.get("track_badges") or [])
+        flagged = [tb for tb in t_badges if str(tb.get("severity") or "") != "NOMINAL"]
+        dom = [tb for tb in t_badges if tb.get("above_tau")]
+        if flagged:
+            txt = " | ".join(f"{tb.get('track_id')}({tb.get('gate_state')})" for tb in flagged[:4])
+            if len(flagged) > 4:
+                txt += f" (+{len(flagged) - 4})"
+            self._hci_dom_tracks_lbl.set_text(f"Flagged: {txt}")
+        elif dom:
+            txt = " · ".join(f"{tb.get('track_id')} {float(tb.get('share_pct', 0.0)):.0f}%" for tb in dom[:4])
+            self._hci_dom_tracks_lbl.set_text(f">tau({float(badges_report.get('tau', self._hci_tau)):.2f}): {txt}")
+        else:
+            self._hci_dom_tracks_lbl.set_text(
+                f"{badges_report.get('track_count', 0)} tracks · {badges_report.get('hit_count', 0)} hits nominal"
+            )
+
     def _on_helios_param_changed(self, *_args: Any) -> None:
         if self._suppress_controls:
             return
@@ -728,6 +802,7 @@ class GemCernHciView:
             index=idx,
             seed=self._helios_seed,
             field_t=self._helios_field_t,
+            tau=self._hci_tau,
             events=live_events,
             sessions_dir=self._sessions_dir,
             session_id=live_sid,
@@ -759,6 +834,7 @@ class GemCernHciView:
         total_hits = sum(len(t.hits) for t in frame.tracks)
         self._kpi_values["tracks"].set_text(f"{len(frame.tracks)} tracks · {total_hits} hits · {len(frame.flint.active_links)}/24 links")
         self._kpi_values["receipt"].set_text(f"{frame.receipt_sha384[:18]}...")
+        self._update_hci_anomaly_badges(frame.metrics.get("anomaly_badges"))
 
         self._readout_buf.set_text(_format_frame_readout(frame))
         self._status_lbl.set_text(
@@ -1082,6 +1158,8 @@ class GemCernHciView:
             "last_pts_export": self._last_pts_export,
             "lcb_tau": self._lcb_tau,
             "lcb_anomaly_badges": self._last_lcb_anomaly_badges,
+            "hci_tau": self._hci_tau,
+            "hci_anomaly_badges": self._last_hci_anomaly_badges,
             "constitutional": dict(CONSTITUTIONAL_INVARIANTS),
         }
 
@@ -1108,25 +1186,54 @@ class GemCernHciView:
         cr.fill()
 
         # Top header banner (keeps ring cleanly separated from text)
-        hdr_h = 48.0
+        hdr_h = 52.0
         leg_h = 34.0
+        ab = frame.metrics.get("anomaly_badges") if isinstance(frame.metrics, Mapping) else None
+        pill_w_reserved = 0.0
+        if isinstance(ab, Mapping) and ab.get("canvas_pill_text"):
+            pill_txt = str(ab["canvas_pill_text"])
+            sev = str(ab.get("frame_severity") or "NOMINAL").upper()
+            p_rgb = (0.94, 0.27, 0.27) if sev == "ANOMALY" else ((0.96, 0.62, 0.08) if sev == "ESCALATED" else (0.06, 0.73, 0.51))
+            cr.select_font_face("Monospace", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
+            cr.set_font_size(9.5)
+            p_ext = cr.text_extents(pill_txt)
+            pw = min(w * 0.54, p_ext.width + 16.0)
+            ph = 20.0
+            px = w - pw - 10.0
+            py = 8.0
+            pill_w_reserved = pw + 22.0
+            cr.set_source_rgba(p_rgb[0], p_rgb[1], p_rgb[2], 0.18)
+            cr.rectangle(px, py, pw, ph)
+            cr.fill()
+            cr.set_source_rgba(p_rgb[0], p_rgb[1], p_rgb[2], 0.92)
+            cr.set_line_width(1.1)
+            cr.rectangle(px, py, pw, ph)
+            cr.stroke()
+            cr.set_source_rgb(0.97, 0.98, 1.0)
+            cr.move_to(px + 8.0, py + 13.5)
+            cr.show_text(pill_txt)
+
+        max_title_chars = max(24, int((w - pill_w_reserved - 24.0) / 7.4))
         cr.select_font_face("Sans", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
-        cr.set_font_size(13.0)
+        cr.set_font_size(12.5)
         cr.set_source_rgb(0.94, 0.96, 0.99)
         cr.move_to(14.0, 22.0)
-        cr.show_text(frame.title[:68])
+        cr.show_text(frame.title[:max_title_chars])
 
+        sub_txt = frame.subtitle
         cr.select_font_face("Sans", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
-        cr.set_font_size(10.5)
+        cr.set_font_size(9.5)
+        while len(sub_txt) > 12 and cr.text_extents(sub_txt).width > (w - 28.0):
+            sub_txt = sub_txt[:-4].rstrip() + "..."
         cr.set_source_rgba(0.70, 0.78, 0.88, 0.90)
-        cr.move_to(14.0, 38.0)
-        cr.show_text(frame.subtitle[:92])
+        cr.move_to(14.0, 39.0)
+        cr.show_text(sub_txt)
 
-        # Compute ring geometry with comfortable padding
-        avail_w = max(80.0, w - 36.0)
-        avail_h = max(80.0, h - hdr_h - leg_h - 18.0)
+        # Compute ring geometry with comfortable padding for on-canvas callout pills
+        avail_w = max(80.0, w - 110.0)
+        avail_h = max(80.0, h - hdr_h - leg_h - 30.0)
         cx = w * 0.50
-        cy = hdr_h + 8.0 + avail_h * 0.50
+        cy = hdr_h + 12.0 + avail_h * 0.50
         max_r = min(avail_w, avail_h) * 0.455
 
         # Concentric zone shading (L8 outer, L6 mid ECAL/Boundary, L4 inner Tracker)
@@ -1160,7 +1267,7 @@ class GemCernHciView:
         cr.stroke()
 
         # 8 Concentric detector rings + staggered non-overlapping ring labels
-        placed_labels: list[tuple[float, float]] = []
+        placed_boxes: list[tuple[float, float, float, float]] = []
         cr.select_font_face("Monospace", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
         cr.set_font_size(9.5)
         for idx_l, ly in enumerate(frame.layers):
@@ -1191,7 +1298,7 @@ class GemCernHciView:
             cr.set_source_rgba(0.76, 0.85, 0.95, 0.86)
             cr.move_to(lx, ly_y)
             cr.show_text(ly.code)
-            placed_labels.append((lx, ly_y))
+            placed_boxes.append((lx - 2.0, ly_y - 11.0, 20.0, 13.0))
 
         # Beam spot / interaction origin marker
         cr.new_sub_path()
@@ -1199,25 +1306,33 @@ class GemCernHciView:
         cr.set_source_rgb(0.96, 0.98, 1.0)
         cr.fill()
 
-        # Draw tracks + hit dots + stop markers
+        # Draw tracks + per-layer hit markers + pill-backed collision-avoiding track callouts
+        tb_by_id: dict[str, Mapping[str, Any]] = {}
+        if isinstance(ab, Mapping):
+            for tb in (ab.get("track_badges") or []):
+                if isinstance(tb, Mapping) and tb.get("track_id"):
+                    tb_by_id[str(tb["track_id"])] = tb
+
         for tr in frame.tracks:
             rgb = _CAIRO_PALETTE.get(tr.color_key, _CAIRO_PALETTE["cyan"])
+            tb = tb_by_id.get(tr.track_id) or {}
+            above_tau = bool(tb.get("above_tau", False))
             pts = tr.path_norm
             if len(pts) >= 2:
                 # Subtle outer glow
                 cr.save()
                 if tr.dashed:
                     cr.set_dash([5.5, 4.0], 0.0)
-                cr.set_source_rgba(rgb[0], rgb[1], rgb[2], 0.24)
-                cr.set_line_width(4.2)
+                cr.set_source_rgba(rgb[0], rgb[1], rgb[2], 0.26)
+                cr.set_line_width(5.0 if above_tau else 4.0)
                 cr.move_to(cx + pts[0][0] * max_r, cy - pts[0][1] * max_r)
                 for px, py in pts[1:]:
                     cr.line_to(cx + px * max_r, cy - py * max_r)
                 cr.stroke()
 
                 # Crisp core trajectory
-                cr.set_source_rgba(rgb[0], rgb[1], rgb[2], 0.94)
-                cr.set_line_width(1.9)
+                cr.set_source_rgba(rgb[0], rgb[1], rgb[2], 0.96)
+                cr.set_line_width(2.2 if above_tau else 1.8)
                 cr.move_to(cx + pts[0][0] * max_r, cy - pts[0][1] * max_r)
                 for px, py in pts[1:]:
                     cr.line_to(cx + px * max_r, cy - py * max_r)
@@ -1229,32 +1344,106 @@ class GemCernHciView:
                 hx = cx + h_pt.x_norm * max_r
                 hy = cy - h_pt.y_norm * max_r
                 is_ecal_photon = (tr.category == "photon" and h_pt.layer_index in (5, 6))
-                dot_r = 4.6 if is_ecal_photon else 3.0
+                dot_r = 4.8 if is_ecal_photon else 3.3
+                # Subtle outer hit halo
                 cr.new_sub_path()
-                cr.arc(hx, hy, dot_r, 0.0, 2.0 * math.pi)
-                cr.set_source_rgba(rgb[0], rgb[1], rgb[2], 0.96)
+                cr.arc(hx, hy, dot_r + 2.4, 0.0, 2.0 * math.pi)
+                cr.set_source_rgba(rgb[0], rgb[1], rgb[2], 0.24)
                 cr.fill()
-                cr.new_sub_path()
-                cr.arc(hx, hy, max(1.2, dot_r * 0.45), 0.0, 2.0 * math.pi)
-                cr.set_source_rgb(0.03, 0.05, 0.09)
-                cr.fill()
+                if is_ecal_photon:
+                    cr.new_sub_path()
+                    cr.move_to(hx, hy - dot_r - 1.0)
+                    cr.line_to(hx + dot_r + 1.0, hy)
+                    cr.line_to(hx, hy + dot_r + 1.0)
+                    cr.line_to(hx - dot_r - 1.0, hy)
+                    cr.close_path()
+                    cr.set_source_rgba(rgb[0], rgb[1], rgb[2], 0.98)
+                    cr.fill_preserve()
+                    cr.set_source_rgb(0.03, 0.05, 0.09)
+                    cr.set_line_width(1.0)
+                    cr.stroke()
+                else:
+                    cr.new_sub_path()
+                    cr.arc(hx, hy, dot_r, 0.0, 2.0 * math.pi)
+                    cr.set_source_rgba(rgb[0], rgb[1], rgb[2], 0.98)
+                    cr.fill()
+                    cr.new_sub_path()
+                    cr.arc(hx, hy, max(1.2, dot_r * 0.44), 0.0, 2.0 * math.pi)
+                    cr.set_source_rgb(0.03, 0.05, 0.09)
+                    cr.fill()
 
-            # Terminal label at end of track (collision-checked)
+            # Collision-avoiding pill-backed track callout tag at endpoint
             if pts:
                 ex = cx + pts[-1][0] * max_r
                 ey = cy - pts[-1][1] * max_r
                 dist = math.hypot(ex - cx, ey - cy) or 1.0
                 ux, uy = (ex - cx) / dist, (ey - cy) / dist
-                tx = ex + ux * 11.0 - (14.0 if ux < -0.2 else 0.0)
-                ty = ey + uy * 11.0 + (4.0 if uy > 0.2 else 0.0)
-                too_close = any(math.hypot(tx - ox, ty - oy) < 22.0 for ox, oy in placed_labels)
-                if not too_close and 10.0 <= tx <= w - 38.0 and (hdr_h + 10.0) <= ty <= (h - leg_h - 4.0):
-                    placed_labels.append((tx, ty))
-                    cr.select_font_face("Monospace", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
-                    cr.set_font_size(9.5)
-                    cr.set_source_rgba(rgb[0], rgb[1], rgb[2], 0.96)
-                    cr.move_to(tx, ty)
-                    cr.show_text(tr.track_id)
+                base_tag = str(tb.get("short_tag") or f"{tr.track_id} ({len(tr.hits)}h)")
+                callout = f"{base_tag}*" if above_tau else base_tag
+                cr.select_font_face("Monospace", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
+                cr.set_font_size(8.8)
+                ext = cr.text_extents(callout)
+                bw = ext.width + 9.0
+                bh = 15.0
+
+                def _clamp_box(bx_in: float, by_in: float) -> tuple[float, float]:
+                    return (
+                        max(5.0, min(w - bw - 5.0, bx_in)),
+                        max(hdr_h + 2.0, min(h - leg_h - bh - 4.0, by_in)),
+                    )
+
+                def _box_overlaps(bx_in: float, by_in: float) -> bool:
+                    return any(
+                        not (
+                            bx_in + bw + 3.0 < ox
+                            or bx_in > ox + ow + 3.0
+                            or by_in + bh + 2.0 < oy
+                            or by_in > oy + oh + 2.0
+                        )
+                        for ox, oy, ow, oh in placed_boxes
+                    )
+
+                bx0 = ex + ux * 13.0 - (bw if ux < -0.15 else (bw * 0.5 if ux < 0.15 else 0.0))
+                by0 = ey + uy * 13.0 - bh * 0.5
+                best_bx, best_by = _clamp_box(bx0, by0)
+                if _box_overlaps(best_bx, best_by):
+                    base_ang = math.atan2(ey - cy, ex - cx)
+                    for rad_push, d_ang in (
+                        (18.0, 0.0), (28.0, 0.0), (20.0, 0.22), (20.0, -0.22),
+                        (30.0, 0.36), (30.0, -0.36), (36.0, 0.54), (36.0, -0.54),
+                    ):
+                        ang = base_ang + d_ang
+                        cx2 = ex + math.cos(ang) * rad_push
+                        cy2 = ey + math.sin(ang) * rad_push
+                        cand_x = cx2 - (bw if math.cos(ang) < -0.15 else (bw * 0.5 if math.cos(ang) < 0.15 else 0.0))
+                        tbx, tby = _clamp_box(cand_x, cy2 - bh * 0.5)
+                        if not _box_overlaps(tbx, tby):
+                            best_bx, best_by = tbx, tby
+                            break
+
+                placed_boxes.append((best_bx, best_by, bw, bh))
+                ax = max(best_bx, min(best_bx + bw, ex))
+                ay = max(best_by, min(best_by + bh, ey))
+                cr.set_source_rgba(rgb[0], rgb[1], rgb[2], 0.65)
+                cr.set_line_width(0.9)
+                cr.move_to(ex, ey)
+                cr.line_to(ax, ay)
+                cr.stroke()
+
+                cr.set_source_rgba(0.027, 0.047, 0.086, 0.92)
+                cr.rectangle(best_bx, best_by, bw, bh)
+                cr.fill()
+                cr.set_source_rgba(rgb[0], rgb[1], rgb[2], 0.95)
+                cr.set_line_width(1.25 if above_tau else 0.85)
+                cr.rectangle(best_bx, best_by, bw, bh)
+                cr.stroke()
+
+                if above_tau:
+                    cr.set_source_rgb(0.98, 0.99, 1.0)
+                else:
+                    cr.set_source_rgba(rgb[0], rgb[1], rgb[2], 0.98)
+                cr.move_to(best_bx + 4.5, best_by + 11.0)
+                cr.show_text(callout)
 
         # Compact bottom color legend strip
         ly_base = h - 13.0
@@ -1270,7 +1459,7 @@ class GemCernHciView:
         lx_cur = 14.0
         for ckey, ltxt in legend_items:
             ext = cr.text_extents(ltxt)
-            if lx_cur + ext.width + 24.0 > w - 10.0:
+            if lx_cur + ext.width + 24.0 > w - 52.0:
                 break
             rgb = _CAIRO_PALETTE[ckey]
             cr.arc(lx_cur + 4.0, ly_base - 3.5, 3.8, 0.0, 2.0 * math.pi)
@@ -1280,6 +1469,11 @@ class GemCernHciView:
             cr.move_to(lx_cur + 11.0, ly_base)
             cr.show_text(ltxt)
             lx_cur += ext.width + 22.0
+        cr.select_font_face("Monospace", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
+        cr.set_font_size(9.0)
+        cr.set_source_rgba(0.58, 0.77, 0.99, 0.95)
+        cr.move_to(min(w - 46.0, lx_cur + 2.0), ly_base)
+        cr.show_text("* >tau")
 
         # Outer border
         cr.set_source_rgba(0.22, 0.74, 0.97, 0.25)

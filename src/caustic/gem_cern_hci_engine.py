@@ -220,8 +220,32 @@ class CernHciFrame:
         return asdict(self)
 
 
-def _seal_frame(frame: CernHciFrame) -> CernHciFrame:
-    """Attach Operational Metacognition & Accessible Volume telemetry, then seal SHA-384."""
+_PARTICLE_SHORT_CODES: dict[str, str] = {
+    "muon": "mu",
+    "electron": "e-",
+    "photon": "ph",
+    "pion": "pi",
+    "proton": "p+",
+    "verified": "OK",
+    "correct": "OK",
+    "multimodal": "MULTI",
+    "overconf_error": "ERR",
+    "error": "ERR",
+    "abstain": "ABST",
+    "defer": "DEFER",
+    "defect": "DEF",
+    "gap": "GAP",
+    "nominal": "NOM",
+}
+
+
+def _compute_frame_metacog_pair(
+    frame: CernHciFrame,
+    *,
+    tau: float = 0.12,
+) -> tuple[dict[str, Any], dict[str, Any], dict[str, float]]:
+    """Compute canonical Accessible Volume metacognition for FLINT links and detector tracks."""
+    clean_tau = round(max(0.01, min(0.95, float(tau))), 4)
     link_weights = {
         f"L{i:02d}": max(0.0, float(frame.flint.link_loads[i]))
         for i in range(min(FLINT_CHANNELS, len(frame.flint.link_loads)))
@@ -232,25 +256,224 @@ def _seal_frame(frame: CernHciFrame) -> CernHciFrame:
         label=f"{frame.frame_id}_flint_links",
     )
 
+    share_by_tid: dict[str, float] = {}
     if any(t.pt_gev is not None and float(t.pt_gev) > 0.0 for t in frame.tracks):
         track_weights = {
             f"{t.track_id}_{t.category}": max(0.0, float(t.pt_gev or 0.0))
             for t in frame.tracks
         }
+        tot_pt = sum(max(0.0, float(t.pt_gev or 0.0)) for t in frame.tracks)
+        if tot_pt > 0.0:
+            for t in frame.tracks:
+                share_by_tid[t.track_id] = max(0.0, float(t.pt_gev or 0.0)) / tot_pt
         track_label = f"{frame.frame_id}_kinematics_pt"
     else:
         cat_counts: dict[str, float] = {}
+        tot_hits = sum(max(1, len(t.hits)) for t in frame.tracks)
         for t in frame.tracks:
             cat_counts[t.category] = cat_counts.get(t.category, 0.0) + 1.0
+            share_by_tid[t.track_id] = max(1, len(t.hits)) / max(1, tot_hits)
         track_weights = cat_counts
         track_label = f"{frame.frame_id}_track_categories"
 
     track_meta = evaluate_accessible_volume_metacognition(
         track_weights,
-        tau=0.12,
+        tau=clean_tau,
         label=track_label,
     )
+    return link_meta, track_meta, share_by_tid
 
+
+def summarize_hci_frame_badges(
+    frame: CernHciFrame,
+    *,
+    tau: float = 0.12,
+    track_meta: Mapping[str, Any] | None = None,
+    link_meta: Mapping[str, Any] | None = None,
+    share_by_tid: Mapping[str, float] | None = None,
+) -> dict[str, Any]:
+    """Compute canonical live A_tau(p) / Phi_4(p) badge strip & per-track callout tags for Tab 3 / GTK3."""
+    clean_tau = round(max(0.01, min(0.95, float(tau))), 4)
+    if track_meta is None or link_meta is None or share_by_tid is None:
+        calc_link, calc_track, calc_shares = _compute_frame_metacog_pair(frame, tau=clean_tau)
+        link_meta = link_meta or calc_link
+        track_meta = track_meta or calc_track
+        share_by_tid = share_by_tid or calc_shares
+
+    a_tau_val = int(track_meta.get("a_tau", 0))
+    phi4_val = round(float(track_meta.get("phi4", 0.0)), 4)
+    k_band_val = round(float(track_meta.get("k_band", 0.0)), 4)
+    h_norm_val = round(float(track_meta.get("shannon_normalized", 0.0)), 4)
+    simplex_n = max(1, int(track_meta.get("support_size", len(frame.tracks) or 1)))
+    unif_phi4 = round(simplex_n ** (-0.75), 4)
+    sharp_ratio = round(phi4_val / unif_phi4, 2) if unif_phi4 > 0.0 else 0.0
+
+    total_hits = sum(len(t.hits) for t in frame.tracks)
+    masked_hits = int(frame.metrics.get("masked_strip_hits", 0) or 0)
+    active_links = len(frame.flint.active_links)
+    has_bp = bool(frame.flint.backpressure) or any(st == "BACKPRESSURE" for st in frame.flint.link_states)
+    has_warn_link = any(st == "WARN" for st in frame.flint.link_states)
+    has_halt_layer = any(ly.status == "HALT" for ly in frame.layers)
+    has_warn_layer = any(ly.status == "WARN" for ly in frame.layers)
+    trigger_alert = not bool(frame.trigger_accepted)
+
+    fault_tokens = ("MASK", "HALT", "ABSTAIN", "FAIL", "DEFECT", "ERROR", "ERR", "GAP", "FAULT")
+    esc_tokens = ("GATHER", "DEFER", "WARN", "MULTI")
+
+    track_badges: list[dict[str, Any]] = []
+    fault_cnt = 0
+    esc_cnt = 0
+    for t in frame.tracks:
+        gs_u = str(t.gate_state or "").upper()
+        is_fault = (t.color_key == "red") or any(tok in gs_u for tok in fault_tokens)
+        is_esc = (not is_fault) and (
+            (t.color_key == "amber")
+            or any(tok in gs_u for tok in esc_tokens)
+            or (t.a_tau is not None and float(t.a_tau) >= 2.0)
+        )
+        if is_fault:
+            fault_cnt += 1
+            t_sev = "ANOMALY"
+        elif is_esc:
+            esc_cnt += 1
+            t_sev = "ESCALATED"
+        else:
+            t_sev = "NOMINAL"
+
+        share = round(float(share_by_tid.get(t.track_id, 0.0)), 4)
+        above_tau = bool(share > clean_tau)
+        short_code = _PARTICLE_SHORT_CODES.get(str(t.category or "").lower(), str(t.category or "tr")[:4])
+        h_cnt = len(t.hits)
+        if t.pt_gev is not None:
+            short_tag = f"{t.track_id} {short_code} {float(t.pt_gev):.1f}G ({h_cnt}h)"
+        else:
+            short_tag = f"{t.track_id} {short_code} ({h_cnt}h)"
+
+        track_badges.append(
+            {
+                "track_id": t.track_id,
+                "category": t.category,
+                "short_code": short_code,
+                "short_tag": short_tag,
+                "hits_count": h_cnt,
+                "layers_hit": [int(h.layer_index) for h in t.hits],
+                "stop_layer": int(t.stop_layer),
+                "pt_gev": round(float(t.pt_gev), 3) if t.pt_gev is not None else None,
+                "share": share,
+                "share_pct": round(share * 100.0, 1),
+                "above_tau": above_tau,
+                "a_tau": int(t.a_tau) if t.a_tau is not None else None,
+                "phi4": round(float(t.phi_4), 4) if t.phi_4 is not None else None,
+                "gate_state": t.gate_state,
+                "color_key": t.color_key,
+                "severity": t_sev,
+            }
+        )
+
+    dec_gate = str(track_meta.get("decision_gate", "COMMIT"))
+    if has_bp or has_halt_layer or trigger_alert or a_tau_val == 0 or dec_gate == "ABSTAIN":
+        frame_sev = "ANOMALY"
+        frame_gate = "FAULT_ALERT" if (has_bp or has_halt_layer or trigger_alert) else "ABSTAIN"
+    elif a_tau_val >= 2 or dec_gate == "GATHER_MORE" or has_warn_layer or fault_cnt > 0 or esc_cnt > 0:
+        frame_sev = "ESCALATED"
+        frame_gate = "MULTI_MODAL" if a_tau_val >= 2 else "GATHER_MORE"
+    else:
+        frame_sev = "NOMINAL"
+        frame_gate = "COMMIT"
+
+    a_sev = "ANOMALY" if a_tau_val == 0 else ("ESCALATED" if a_tau_val >= 2 else "NOMINAL")
+    phi4_sev = "ANOMALY" if phi4_val < 0.25 else ("ESCALATED" if phi4_val < 0.55 else "NOMINAL")
+    hits_sev = "ANOMALY" if (masked_hits > 0 or total_hits == 0) else ("ESCALATED" if fault_cnt > 0 else "NOMINAL")
+    flint_sev = "ANOMALY" if has_bp else ("ESCALATED" if has_warn_link else "NOMINAL")
+
+    hits_val_str = f"{total_hits}h / {len(frame.tracks)}tr" + (f" (-{masked_hits} mask)" if masked_hits > 0 else "")
+    flint_val_str = f"{active_links}/24 {'BP ON' if has_bp else 'BP OFF'}"
+    canvas_pill = f"{frame_gate} | A_{clean_tau:.2f}={a_tau_val} | Phi_4={phi4_val:.3f} | {total_hits}h/{len(frame.tracks)}tr"
+
+    summary_badges = [
+        {
+            "id": "gate",
+            "label": "GATE",
+            "value": frame_gate,
+            "severity": frame_sev,
+            "detail": (
+                f"Trigger {'ACCEPT' if frame.trigger_accepted else 'ALERT'} | "
+                f"tracks fault={fault_cnt}, escalated={esc_cnt}, nominal={max(0, len(frame.tracks) - fault_cnt - esc_cnt)}"
+            ),
+        },
+        {
+            "id": "a_tau",
+            "label": f"A_{clean_tau:.2f}",
+            "value": f"{a_tau_val}/{simplex_n} (>{clean_tau:.2f})",
+            "severity": a_sev,
+            "detail": f"Accessible Volume superlevel cardinality at tau={clean_tau:.2f} | K_band={k_band_val:.3f}",
+        },
+        {
+            "id": "phi4",
+            "label": "Phi_4",
+            "value": f"{phi4_val:.3f} ({sharp_ratio:.2f}x unif)",
+            "severity": phi4_sev,
+            "detail": f"Quartic sharpness M_4^(1/4)={phi4_val:.4f} vs uniform {simplex_n}^(-3/4)={unif_phi4:.4f} | H_norm={h_norm_val:.3f}",
+        },
+        {
+            "id": "hits",
+            "label": "HITS",
+            "value": hits_val_str,
+            "severity": hits_sev,
+            "detail": f"{total_hits} recorded layer hits across {len(frame.tracks)} tracks"
+            + (f" ({masked_hits} ITk strip hits masked)" if masked_hits > 0 else ""),
+        },
+        {
+            "id": "flint",
+            "label": "FLINT",
+            "value": flint_val_str,
+            "severity": flint_sev,
+            "detail": (
+                f"Active links A_0.04={int(link_meta.get('a_tau', 0))}/24 | "
+                f"Phi_4(links)={float(link_meta.get('phi4', 0.0)):.3f} | "
+                f"descriptors={frame.flint.descriptor_count}"
+            ),
+        },
+    ]
+
+    result: dict[str, Any] = {
+        "contract": "gem-cern-hci-frame-badges/v1.0",
+        "mode": frame.mode,
+        "frame_id": frame.frame_id,
+        "tau": clean_tau,
+        "track_count": len(frame.tracks),
+        "hit_count": total_hits,
+        "masked_strip_hits": masked_hits,
+        "simplex_size": simplex_n,
+        "a_tau": a_tau_val,
+        "phi4": phi4_val,
+        "uniform_phi4": unif_phi4,
+        "sharpness_ratio": sharp_ratio,
+        "k_band": k_band_val,
+        "shannon_normalized": h_norm_val,
+        "active_links": active_links,
+        "backpressure": has_bp,
+        "trigger_accepted": bool(frame.trigger_accepted),
+        "fault_track_count": fault_cnt,
+        "escalated_track_count": esc_cnt,
+        "anomaly_count": fault_cnt + (1 if (has_bp or has_halt_layer or trigger_alert) else 0),
+        "frame_gate": frame_gate,
+        "frame_severity": frame_sev,
+        "canvas_pill_text": canvas_pill,
+        "summary_badges": summary_badges,
+        "track_badges": track_badges,
+        "constitutional": dict(CONSTITUTIONAL_INVARIANTS),
+    }
+    result["receipt_sha384"] = canonical_sha384(result)
+    return result
+
+
+def _seal_frame(frame: CernHciFrame, *, tau: float = 0.12) -> CernHciFrame:
+    """Attach Operational Metacognition, Accessible Volume badges, and SHA-384 seal."""
+    clean_tau = round(max(0.01, min(0.95, float(tau))), 4)
+    link_meta, track_meta, share_by_tid = _compute_frame_metacog_pair(frame, tau=clean_tau)
+
+    frame.metrics["tau"] = clean_tau
     frame.metrics["metacognition"] = {
         "flint_links": link_meta,
         "tracks": track_meta,
@@ -260,9 +483,16 @@ def _seal_frame(frame: CernHciFrame) -> CernHciFrame:
     frame.metrics["a_tau_links"] = link_meta["a_tau"]
     frame.metrics["phi4_links"] = link_meta["phi4"]
     frame.metrics["metacognition_gate"] = track_meta["decision_gate"]
+    frame.metrics["anomaly_badges"] = summarize_hci_frame_badges(
+        frame,
+        tau=clean_tau,
+        track_meta=track_meta,
+        link_meta=link_meta,
+        share_by_tid=share_by_tid,
+    )
 
     mc_line = (
-        f"Metacog A_tau: tracks A_0.12={track_meta['a_tau']} Phi4={track_meta['phi4']:.4f} "
+        f"Metacog A_tau: tracks A_{clean_tau:.2f}={track_meta['a_tau']} Phi4={track_meta['phi4']:.4f} "
         f"[{track_meta['decision_gate']}] | links A_0.04={link_meta['a_tau']}/24 "
         f"Phi4={link_meta['phi4']:.4f} H_norm={link_meta['shannon_normalized']:.3f}"
     )
@@ -569,6 +799,7 @@ def build_live_gem_frame(
     sessions_dir: Path | None = None,
     session_id: str = "",
     window_size: int = 12,
+    tau: float = 0.12,
 ) -> CernHciFrame:
     """Build a Live GEM Telemetry frame mapped onto the 8-Layer Verification Detector Ring."""
     resolved_path: Path | None = None
@@ -618,7 +849,8 @@ def build_live_gem_frame(
                 flint=flint,
                 metrics={"total_session_events": 0, "window_events": 0},
                 notes=["Run a GEM probe or benchmark to populate events.jsonl."],
-            )
+            ),
+            tau=tau,
         )
 
     # Order frames so windows with rich graded/safety/probe/wave events appear immediately at index=0
@@ -825,7 +1057,8 @@ def build_live_gem_frame(
                 "Blue dashed: Multi-Modal Support (A_tau >= 2, halts L5-L6).",
                 "Red/Amber: Overconfident Error or Selective Abstention (stops at triggering ring).",
             ],
-        )
+        ),
+        tau=tau,
     )
 
 
@@ -838,6 +1071,7 @@ def build_entry040_frame(
     *,
     index: int = 0,
     entry040_path: Path | None = None,
+    tau: float = 0.12,
 ) -> CernHciFrame:
     """Project real sealed Entry 040 trajectories (B0, B1, B2, A1, A2) onto the 8-layer ring."""
     src = Path(entry040_path) if entry040_path is not None else default_entry040_path()
@@ -870,7 +1104,8 @@ def build_entry040_frame(
                 tracks=[],
                 flint=flint,
                 metrics={"available": False},
-            )
+            ),
+            tau=tau,
         )
 
     by_item: dict[str, list[dict[str, Any]]] = {}
@@ -1100,7 +1335,8 @@ def build_entry040_frame(
                 "Side-by-side comparison of B0 standalone SSM, B1 naive k3, B2 clause-complete, and A1/A2 arms.",
                 "Every number read directly from sealed entry040_lexeme_complete_chimera_telemetry_v1.jsonl.",
             ],
-        )
+        ),
+        tau=tau,
     )
 
 
@@ -1372,6 +1608,7 @@ def build_cern_real_frame(
     *,
     index: int = 0,
     cern_data_dir: Path | None = None,
+    tau: float = 0.12,
 ) -> CernHciFrame:
     """Parse real read-only CERN ATLAS ITk ABCN strip files & Wireshark PCAP into 8-layer ring."""
     data_dir = Path(cern_data_dir) if cern_data_dir is not None else default_cern_data_dir()
@@ -1408,7 +1645,8 @@ def build_cern_real_frame(
                 flint=flint,
                 metrics={"mounted": False},
                 notes=["Zero writes performed; mount /media/<user>/research read-only to load ABCN + PCAP captures."],
-            )
+            ),
+            tau=tau,
         )
 
     results_dir = data_dir / "results"
@@ -1614,7 +1852,8 @@ def build_cern_real_frame(
                     "Strictly read-only ingestion from /media/<user>/research/CERN/Boutique/08-data-and-captures/data/.",
                     f"Channels 0..2559 grouped into 20 ABCN chips; paired with stdlib struct parse of {pcap_path.name}.",
                 ],
-            )
+            ),
+            tau=tau,
         )
 
     # PCAP Burst Frame (real slices of wireshark_funny_packet_5740.pcap)
@@ -1745,7 +1984,8 @@ def build_cern_real_frame(
                 "Parsed directly from wireshark_funny_packet_5740.pcap using Python stdlib struct (0 writes).",
                 "Red tracks highlight real 16-bit sequence discontinuities in the 0x8765 readout stream.",
             ],
-        )
+        ),
+        tau=tau,
     )
 
 
@@ -2025,10 +2265,12 @@ def build_helios_twin_frame(
     field_t: float = 2.0,
     recoil_balanced: bool = False,
     fault_inject: bool = False,
+    tau: float = 0.12,
 ) -> CernHciFrame:
     """Generate physics-corrected 13.6 TeV HELIOS crossing with exact analytic Larmor geometry."""
     crossing = max(0, int(index))
     b_field = max(0.1, min(8.0, float(field_t)))
+    clean_tau = round(max(0.01, min(0.95, float(tau))), 4)
     clean_seed = int(seed) & 0xFFFFFFFF
     mixed = (clean_seed ^ (((crossing + 1) * 0x9E3779B9) & 0xFFFFFFFF)) & 0xFFFFFFFF
     rng = _Mulberry32(mixed)
@@ -2114,7 +2356,7 @@ def build_helios_twin_frame(
                     continue
                 kept_hits.append(h)
             hits = kept_hits
-        mc = score_detector_track_metacognition(hits, masked_strip_count=track_masked, tau=0.12)
+        mc = score_detector_track_metacognition(hits, masked_strip_count=track_masked, tau=clean_tau)
         if ptype == "photon" and not pair_conv:
             photon_tracker_hits_total += sum(1 for h in hits if h.layer_index <= 4)
 
@@ -2228,7 +2470,7 @@ def build_helios_twin_frame(
         summary_lines=[
             f"Beam / Field : sqrt(s)={2.0 * HELIOS_BEAM_ENERGY_GEV:.1f} GeV (13.6 TeV) | B={b_field:.2f} T | t={crossing * 25} ns",
             f"Kinematics   : {len(tracks)} particles | {total_hits} hits | sum_pT={scalar_pt:.1f} GeV | MET={math.hypot(bal_x, bal_y):.2f} GeV",
-            f"Metacog A_tau: mean A_0.12={mean_a_tau:.2f} | Phi_4={mean_phi4:.3f} | K_band={mean_k_band:.3f} | multi-modal={multimodal_tracks}/{len(tracks)}",
+            f"Metacog A_tau: mean A_{clean_tau:.2f}={mean_a_tau:.2f} | Phi_4={mean_phi4:.3f} | K_band={mean_k_band:.3f} | multi-modal={multimodal_tracks}/{len(tracks)}",
             f"Photon Law   : unconverted neutral photons leave {photon_tracker_hits_total} tracker hits (ECAL L5-L6 only)",
             f"FLINT 24-Link: {len(active_links)}/24 active | {desc_count} DMA descriptors | backpressure={'ON' if backpressure else 'OFF'}"
             + (f" | ITk masked={masked_strip_hits}" if fault_inject else ""),
@@ -2267,7 +2509,7 @@ def build_helios_twin_frame(
                 "scalar_pt_gev": round(scalar_pt, 3),
                 "missing_et_gev": round(math.hypot(bal_x, bal_y), 3),
                 "unconverted_photon_tracker_hits": photon_tracker_hits_total,
-                "tau": 0.12,
+                "tau": clean_tau,
                 "mean_a_tau": mean_a_tau,
                 "mean_phi4": mean_phi4,
                 "mean_k_band": mean_k_band,
@@ -2277,7 +2519,8 @@ def build_helios_twin_frame(
                 "Gold dashed rays: neutral photons (q=0) cross L1-L4 with 0 silicon tracker hits and shower in ECAL L5-L6.",
                 "Exact closed-form analytic intersections: s* = 2*R_L*arcsin(r / 2*R_L), eliminating discrete step drift.",
             ],
-        )
+        ),
+        tau=clean_tau,
     )
 
 
@@ -2294,6 +2537,7 @@ def build_cern_hci_frame(
     field_t: float = 2.0,
     recoil_balanced: bool = False,
     fault_inject: bool = False,
+    tau: float = 0.12,
     events: Sequence[Mapping[str, Any]] | None = None,
     events_path: Path | None = None,
     sessions_dir: Path | None = None,
@@ -2312,17 +2556,19 @@ def build_cern_hci_frame(
             events_path=events_path,
             sessions_dir=sessions_dir,
             session_id=session_id,
+            tau=tau,
         )
     if clean_mode == "entry040":
-        return build_entry040_frame(index=index, entry040_path=entry040_path)
+        return build_entry040_frame(index=index, entry040_path=entry040_path, tau=tau)
     if clean_mode == "cern_real":
-        return build_cern_real_frame(index=index, cern_data_dir=cern_data_dir)
+        return build_cern_real_frame(index=index, cern_data_dir=cern_data_dir, tau=tau)
     return build_helios_twin_frame(
         index=index,
         seed=seed,
         field_t=field_t,
         recoil_balanced=recoil_balanced,
         fault_inject=fault_inject,
+        tau=tau,
     )
 
 
@@ -2444,4 +2690,5 @@ __all__ = [
     "parse_abcn_rc_channels",
     "parse_abcn_testbeam_header",
     "parse_cern_pcap_readout",
+    "summarize_hci_frame_badges",
 ]
