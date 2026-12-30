@@ -1474,6 +1474,7 @@ def list_pt2_decks(pt2_root_dir: Path | None = None) -> dict[str, Any]:
 
     candidates = [
         ("cerngem", "CERNGEM.PTP (Merged GEM + CERN Brief)", pt_root / "CERNDECK" / "CERNGEM.PTP"),
+        ("cernhci", "CERNHCI.PTP (CERN HCI + Operational Metacognition Brief)", pt_root / "CERNHCI" / "CERNHCI.PTP"),
         ("starwav", "STARWAV.PTP (STAR/Flink Logic-Analyzer Waveform)", pt_root / "STARWAV" / "STARWAV.PTP"),
         ("lcbwav", "LCBWAV.PTP (LCB 8b/6b Logic-Analyzer Waveform)", pt_root / "LCBWAV" / "LCBWAV.PTP"),
         ("lcbseu", "LCBSEU.PTP (LCB 8b/6b SEU & A_tau Gate Waveform)", pt_root / "LCBSEU" / "LCBSEU.PTP"),
@@ -1541,6 +1542,8 @@ def decode_pt2_slide_for_rome(deck_id: str, filename: str, *, pt2_root_dir: Path
 
     if deck_id == "cerngem":
         base = pt_root / "CERNDECK"
+    elif deck_id == "cernhci":
+        base = pt_root / "CERNHCI"
     elif deck_id == "starwav":
         base = pt_root / "STARWAV"
     elif deck_id == "lcbwav":

@@ -565,3 +565,34 @@ def test_gtk3_cern_hci_view_offscreen_render_and_gem_window_wiring(tmp_path: Pat
             os.environ.pop("CAUSTIC_CONFIG_DIR", None)
         else:
             os.environ["CAUSTIC_CONFIG_DIR"] = old_cfg
+
+
+def test_cernhci_pt2_deck_rome_os_list_and_decode(tmp_path: Path) -> None:
+    """Verify CERNHCI.PTP compiles all 6 slides and decodes via Rome OS OUTPUT.APP helpers."""
+    from caustic import cern_knowledge_pack as ckp
+    from caustic.gem_cern_deep_hw_metacog import export_cern_hci_pt2_deck
+
+    panel_dir = tmp_path / "cern_hci_panel"
+    pt_root = tmp_path / "pt2_root"
+    pt_root.mkdir(parents=True, exist_ok=True)
+
+    res = export_cern_hci_pt2_deck(out_dir=panel_dir, sync_pt2_dos_dir=pt_root, crossings=4)
+    assert res["ok"] is True
+    assert res["slide_count"] == 6
+    assert res["dos_synced"] is not None
+    assert res["dos_synced"]["slides_synced"] == 6
+
+    listing = ckp.list_pt2_decks(pt2_root_dir=pt_root)
+    assert listing["pt2_present"] is True
+    cernhci_decks = [d for d in listing["decks"] if d["deck_id"] == "cernhci"]
+    assert len(cernhci_decks) == 1
+    assert cernhci_decks[0]["slide_count"] == 6
+
+    for idx in range(1, 7):
+        dec = ckp.decode_pt2_slide_for_rome("cernhci", f"VISUAL{idx:02d}.PTS", pt2_root_dir=pt_root)
+        assert dec["deck_id"] == "cernhci"
+        assert dec["summary"]["version"] == 400
+        assert dec["summary"]["record_count"] == len(dec["records"]) >= 12
+        assert len(dec["summary"]["sha256"]) == 64
+        assert len(dec["summary"]["text_samples"]) >= 2
+
