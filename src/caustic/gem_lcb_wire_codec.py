@@ -125,13 +125,14 @@ def compute_operational_metacognition(
     tau_c = max(1e-6, min(0.999999, float(tau)))
     temp_c = max(1e-4, float(temperature))
 
-    # Normalize strictly non-negative candidate distribution
+    # Preserve valid sub-probabilities (top-k tails with mass <= 1.0 must NOT be inflated);
+    # normalize only when raw weights exceed unit simplex mass (> 1.0 + 1e-6).
     cleaned: list[tuple[str, float]] = [(str(lbl), max(0.0, float(v))) for lbl, v in probs_named if float(v) >= 0.0]
     mass = sum(v for _, v in cleaned)
-    if mass > 0.0:
+    if mass > 1.0 + 1e-6:
         normed = [(lbl, v / mass) for lbl, v in cleaned]
     else:
-        normed = []
+        normed = cleaned
     vals = [v for _, v in normed]
 
     if _kc is not None and vals:
@@ -288,7 +289,11 @@ def classify_llm_event_to_lcb_frame(
     correct = extract_event_correct(event)
     logged_a_tau = extract_event_metric(event, "a_tau", "A_tau")
     logged_phi4 = extract_event_metric(event, "phi4", "Phi_4", "M4_root")
-    probs_named = extract_event_probs(event)
+    raw_simplex = event.get("simplex") or event.get("probs")
+    if isinstance(raw_simplex, Mapping) and raw_simplex:
+        probs_named = [(str(k), float(v)) for k, v in raw_simplex.items() if isinstance(v, (int, float))]
+    else:
+        probs_named = extract_event_probs(event)
 
     # Compute exact Operational Metacognition equations directly on candidate distribution p
     if probs_named:
