@@ -26,6 +26,7 @@ Constitutional Axiom:
 from __future__ import annotations
 
 import hashlib
+import importlib
 import math
 from pathlib import Path
 import subprocess
@@ -56,24 +57,59 @@ from .gem_agent_pt_protocol import (
     default_snapshot_dir,
     default_socket_path,
 )
-from .gem_balma_vdi_opt import (
-    CONSTITUTIONAL_FLAGS,
-    ROP_S_XOR_D,
-    render_vdi_metafile_full,
-)
-from .gem_pt2_live_bridge import (
-    build_gem_observer_acc,
-    classify_event_slices,
-    collect_rome_os_snapshot,
-    extract_event_correct,
-    extract_event_gate,
-    extract_event_metric,
-    format_balma_form_alert,
-    project_rome_os_slide_to_pt2,
-)
-from .gem_pt_studio import PT_STUDIO_CSS
-from .gem_rome_os_view import GemRomeOsView, ROME_OS_CSS
 from .merge_workspace import MERGE_CSS, MergeDropWorkspace, attach_treeview_merge_drag_source
+
+ROP_S_XOR_D: int = 6
+CONSTITUTIONAL_FLAGS: dict[str, bool] = {
+    "advisory_only": True,
+    "clinical_action_authorized": False,
+    "cure_claim": False,
+    "wet_lab_validation_required": True,
+    "sentience_claimed": False,
+    "zoe_clone_claimed": False,
+    "l5_agi_qualified": False,
+}
+
+_AGPT_LAZY_MAP: dict[str, tuple[str, str]] = {
+    "render_vdi_metafile_full": (".gem_balma_vdi_opt", "render_vdi_metafile_full"),
+    "build_gem_observer_acc": (".gem_pt2_live_bridge", "build_gem_observer_acc"),
+    "classify_event_slices": (".gem_pt2_live_bridge", "classify_event_slices"),
+    "collect_rome_os_snapshot": (".gem_pt2_live_bridge", "collect_rome_os_snapshot"),
+    "extract_event_correct": (".gem_pt2_live_bridge", "extract_event_correct"),
+    "extract_event_gate": (".gem_pt2_live_bridge", "extract_event_gate"),
+    "extract_event_metric": (".gem_pt2_live_bridge", "extract_event_metric"),
+    "format_balma_form_alert": (".gem_pt2_live_bridge", "format_balma_form_alert"),
+    "project_rome_os_slide_to_pt2": (".gem_pt2_live_bridge", "project_rome_os_slide_to_pt2"),
+    "PT_STUDIO_CSS": (".gem_pt_studio", "PT_STUDIO_CSS"),
+    "GemRomeOsView": (".gem_rome_os_view", "GemRomeOsView"),
+    "ROME_OS_CSS": (".gem_rome_os_view", "ROME_OS_CSS"),
+}
+
+
+def _resolve_agpt_lazy(name: str) -> Any:
+    mod_name, attr_name = _AGPT_LAZY_MAP[name]
+    mod = importlib.import_module(mod_name, __package__)
+    val = getattr(mod, attr_name)
+    globals()[name] = val
+    return val
+
+
+def _make_agpt_proxy(name: str) -> Any:
+    def _proxy(*args: Any, **kwargs: Any) -> Any:
+        return _resolve_agpt_lazy(name)(*args, **kwargs)
+    _proxy.__name__ = name
+    return _proxy
+
+
+for _aname in _AGPT_LAZY_MAP:
+    if _aname not in ("PT_STUDIO_CSS", "ROME_OS_CSS"):
+        globals()[_aname] = _make_agpt_proxy(_aname)
+
+
+def __getattr__(name: str) -> Any:
+    if name in _AGPT_LAZY_MAP:
+        return _resolve_agpt_lazy(name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 AGENT_GEM_PT_CSS: str = """
 .gem-agpt-root {
@@ -182,7 +218,13 @@ def _ensure_agpt_css() -> None:
         screen = Gdk.Screen.get_default()
         if screen is not None:
             prov = Gtk.CssProvider()
-            full_css = "\n".join([BURP_CSS, MERGE_CSS, PT_STUDIO_CSS, ROME_OS_CSS, AGENT_GEM_PT_CSS])
+            full_css = "\n".join([
+                BURP_CSS,
+                MERGE_CSS,
+                _resolve_agpt_lazy("PT_STUDIO_CSS"),
+                _resolve_agpt_lazy("ROME_OS_CSS"),
+                AGENT_GEM_PT_CSS,
+            ])
             prov.load_from_data(full_css.encode("utf-8"))
             Gtk.StyleContext.add_provider_for_screen(screen, prov, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
             _AGPT_CSS_LOADED = True

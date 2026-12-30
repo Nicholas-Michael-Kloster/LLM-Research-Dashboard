@@ -164,8 +164,9 @@ class TestBurpGtkWindow(unittest.TestCase):
                 [
                     "canvas", "live", "dashboard", "graphs", "wordchart", "decks", "systat",
                     "publisher", "artline", "draw", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture",
+                    "live_monitor", "presentation_team", "vdi",
                     "optics", "automaton", "sunburst", "discordance", "evaluate",
-                    "intercept", "repeater", "fuzzer", "research", "rack", "rome_os", "comms", "tracking", "settings",
+                    "intercept", "repeater", "fuzzer", "research", "rack", "rome_os", "cern_hci", "comms", "tracking", "settings",
                 ],
             )
             win.activate_shell_app("live")

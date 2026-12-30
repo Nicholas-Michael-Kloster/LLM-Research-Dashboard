@@ -19,20 +19,90 @@ from typing import Any, Callable, Mapping, Sequence
 
 import cairo
 
-from .gem_graph_gallery import (
-    DEFAULT_GRAPH_PREFS,
-    GEM_GRAPH_TYPES,
-    normalize_graph_prefs,
-    render_gallery_icon_surface,
-)
-from .gem_wordchart_studio import (
-    DEFAULT_WORDCHART_PREFS,
-    normalize_wordchart_prefs,
-)
-from .gem_presentation_deck import (
-    DEFAULT_DECK_PREFS,
-    normalize_deck_prefs,
-)
+DEFAULT_GRAPH_PREFS: dict[str, Any] = {
+    "graph_type": "line_bar",
+    "dataset": "models_accuracy",
+    "enhanced_3d": False,
+    "bar_mode": "clustered",
+    "line_accumulate": False,
+    "value_mode": "actual",
+    "label_mode": "near",
+    "show_grid": True,
+    "grid_x_style": "none",
+    "grid_y_style": "dashed",
+    "axis_auto": True,
+    "x_min": None,
+    "x_max": None,
+    "x_step": None,
+    "y_min": None,
+    "y_max": None,
+    "y_step": None,
+    "x_cross_y": None,
+    "y_cross_x": None,
+    "exploded_slices": (),
+    "pie_consolidate_pct": 0.0,
+    "map_range_mode": "auto_5band",
+    "normalize_100": False,
+    "excluded_rows": (),
+    "excluded_series": (),
+    "flip_data": False,
+    "magnify_2x": False,
+    "hide_controls": False,
+    "palette_mode": "auto",
+    "symbol_orient": "horizontal",
+}
+DEFAULT_WORDCHART_PREFS: dict[str, Any] = {
+    "template_id": "executive_banded",
+    "lens_id": "executive_highlights",
+    "palette_mode": "auto",
+    "view_mode": "visual",
+    "show_guides": False,
+    "show_editor": True,
+    "embedded_graph_type": "line_bar",
+    "embedded_graph_dataset": "models_accuracy",
+}
+DEFAULT_DECK_PREFS: dict[str, Any] = {
+    "palette_mode": "auto",
+    "hide_background": False,
+    "scale_mode": "scale_to_page",
+    "screen_advance": "key",
+    "screen_pause_sec": 5,
+    "screen_repeat": False,
+    "visual_preset": "screen_16_9",
+    "file_label_pos": "center",
+    "inspector_open": True,
+}
+
+
+def normalize_graph_prefs(raw: Mapping[str, Any] | None) -> dict[str, Any]:
+    if not raw:
+        return dict(DEFAULT_GRAPH_PREFS)
+    from .gem_graph_gallery import normalize_graph_prefs as _norm
+    return _norm(raw)
+
+
+def normalize_wordchart_prefs(raw: Mapping[str, Any] | None) -> dict[str, Any]:
+    if not raw:
+        return dict(DEFAULT_WORDCHART_PREFS)
+    from .gem_wordchart_studio import normalize_wordchart_prefs as _norm
+    return _norm(raw)
+
+
+def normalize_deck_prefs(raw: Mapping[str, Any] | None) -> dict[str, Any]:
+    if not raw:
+        return dict(DEFAULT_DECK_PREFS)
+    from .gem_presentation_deck import normalize_deck_prefs as _norm
+    return _norm(raw)
+
+
+def _lazy_graph_types() -> Any:
+    from .gem_graph_gallery import GEM_GRAPH_TYPES
+    return GEM_GRAPH_TYPES
+
+
+def render_gallery_icon_surface(*args: Any, **kwargs: Any) -> Any:
+    from .gem_graph_gallery import render_gallery_icon_surface as _render
+    return _render(*args, **kwargs)
 from .gem_icon_packs import (
     DEFAULT_CANVAS_BACKDROP,
     DEFAULT_ICON_PACK,
@@ -3184,7 +3254,7 @@ class GemSettingsView:
         graph_grid.set_row_spacing(6)
         graph_grid.set_column_spacing(6)
         graph_grid.set_column_homogeneous(True)
-        for gspec in GEM_GRAPH_TYPES:
+        for gspec in _lazy_graph_types():
             gb = Gtk.Button()
             gb.set_relief(Gtk.ReliefStyle.NONE)
             gb.set_can_focus(False)

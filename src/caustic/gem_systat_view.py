@@ -18,6 +18,7 @@ and O(1) lazy refresh gating so 6,000-row stress stays well under 120 ms.
 """
 from __future__ import annotations
 
+import importlib
 import json
 import re
 import threading
@@ -28,24 +29,57 @@ import gi
 gi.require_version("Gtk", "3.0")
 from gi.repository import GLib, Gtk  # noqa: E402
 
-from .bicameral_live import (
-    BicameralLiveController,
-    DEFAULT_LOCAL_WITNESS_MODEL,
-    probe_bicameral_silicon_topology,
-)
-from .bnf_grammar import verify_os_syscall_bnf
-from .ccpm_kernel import RTMKernel, VCMode, canonical_sha384
-from .ccpm_kvm_harness import probe_realmode_kvm_host
-from .ccpm31_windows import CCPM31XiosEngine
-from .cdos_runtime import ConcurrentDosVmm
-from .dr_net_mesh import DrNetMesh
-from .dri_access_manager import AccessManagerStore
-from .dri_sid_debugger import SidSymbolicDebugger
-from .xios_sbk import MgeWorkstationHub, probe_default_xios_profile
-from .ccpm_math import BicameralVerifierWrapper, accessible_volume_a_tau, quartic_sharpness_phi4
-from .draughts_board_canvas import DraughtsBoardCanvas
-from .logic_trace_canvas import LogicTraceCanvas
-from .ai_os_spine import AI_SYSCALL_SPECS, GemAiOsSpine
+DEFAULT_LOCAL_WITNESS_MODEL = "gemma4:e4b"
+
+_SYSTAT_LAZY_MAP: dict[str, tuple[str, str]] = {
+    "BicameralLiveController": (".bicameral_live", "BicameralLiveController"),
+    "probe_bicameral_silicon_topology": (".bicameral_live", "probe_bicameral_silicon_topology"),
+    "verify_os_syscall_bnf": (".bnf_grammar", "verify_os_syscall_bnf"),
+    "RTMKernel": (".ccpm_kernel", "RTMKernel"),
+    "VCMode": (".ccpm_kernel", "VCMode"),
+    "canonical_sha384": (".ccpm_kernel", "canonical_sha384"),
+    "probe_realmode_kvm_host": (".ccpm_kvm_harness", "probe_realmode_kvm_host"),
+    "CCPM31XiosEngine": (".ccpm31_windows", "CCPM31XiosEngine"),
+    "ConcurrentDosVmm": (".cdos_runtime", "ConcurrentDosVmm"),
+    "DrNetMesh": (".dr_net_mesh", "DrNetMesh"),
+    "AccessManagerStore": (".dri_access_manager", "AccessManagerStore"),
+    "SidSymbolicDebugger": (".dri_sid_debugger", "SidSymbolicDebugger"),
+    "MgeWorkstationHub": (".xios_sbk", "MgeWorkstationHub"),
+    "probe_default_xios_profile": (".xios_sbk", "probe_default_xios_profile"),
+    "BicameralVerifierWrapper": (".ccpm_math", "BicameralVerifierWrapper"),
+    "accessible_volume_a_tau": (".ccpm_math", "accessible_volume_a_tau"),
+    "quartic_sharpness_phi4": (".ccpm_math", "quartic_sharpness_phi4"),
+    "DraughtsBoardCanvas": (".draughts_board_canvas", "DraughtsBoardCanvas"),
+    "LogicTraceCanvas": (".logic_trace_canvas", "LogicTraceCanvas"),
+    "AI_SYSCALL_SPECS": (".ai_os_spine", "AI_SYSCALL_SPECS"),
+    "GemAiOsSpine": (".ai_os_spine", "GemAiOsSpine"),
+}
+
+
+def _resolve_systat_lazy(name: str) -> Any:
+    mod_name, attr_name = _SYSTAT_LAZY_MAP[name]
+    mod = importlib.import_module(mod_name, __package__)
+    val = getattr(mod, attr_name)
+    globals()[name] = val
+    return val
+
+
+def _make_systat_proxy(name: str) -> Any:
+    def _proxy(*args: Any, **kwargs: Any) -> Any:
+        return _resolve_systat_lazy(name)(*args, **kwargs)
+    _proxy.__name__ = name
+    return _proxy
+
+
+for _sname in _SYSTAT_LAZY_MAP:
+    if _sname not in ("AI_SYSCALL_SPECS", "VCMode"):
+        globals()[_sname] = _make_systat_proxy(_sname)
+
+
+def __getattr__(name: str) -> Any:
+    if name in _SYSTAT_LAZY_MAP:
+        return _resolve_systat_lazy(name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 SYSTAT_CSS: str = """
 .gem-systat-root {
@@ -537,7 +571,7 @@ class GemSystatView:
         # Row A: 18-Syscall Dispatcher + 3 Deterministic 0-Token Hardware/Sync Probes (Miller <= 6 controls)
         sc_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         self.spine_syscall_combo = Gtk.ComboBoxText()
-        for spec in AI_SYSCALL_SPECS:
+        for spec in _resolve_systat_lazy("AI_SYSCALL_SPECS"):
             self.spine_syscall_combo.append(spec.name, f"0x{spec.fn_id:02x} {spec.name}")
         self.spine_syscall_combo.set_active_id("SYS_ABI")
 
@@ -838,7 +872,7 @@ class GemSystatView:
             lines.append(f"  {obj['name']:16s}  {obj['obj_type']:10s}  {tag}  {','.join(obj['allowed_ops'])}")
         lines.append("")
         lines.append("18 SELF-DESCRIBING AI OS SYSCALLS (0x01..0x12)")
-        for sc in AI_SYSCALL_SPECS:
+        for sc in _resolve_systat_lazy("AI_SYSCALL_SPECS"):
             lines.append(f"  0x{sc.fn_id:02x}  {sc.name:13s}  {sc.required_rwed:04x}  {sc.lineage}")
         self.spine_state_tv.get_buffer().set_text("\n".join(lines))
 
@@ -865,7 +899,8 @@ class GemSystatView:
 
     def _on_toggle_vc1_buffered(self, *_args: Any) -> None:
         cur = self.kernel.vc.consoles[1].mode
-        nxt = VCMode.DYNAMIC if cur == VCMode.BUFFERED else VCMode.BUFFERED
+        _VCMode = _resolve_systat_lazy("VCMode")
+        nxt = _VCMode.DYNAMIC if cur == _VCMode.BUFFERED else _VCMode.BUFFERED
         self.kernel.vc.set_vcmode(1, nxt, maxbufsiz_kb=64)
         self.refresh(force=True)
 

@@ -30,6 +30,7 @@ Constitutional Axiom:
 """
 from __future__ import annotations
 
+import importlib
 from pathlib import Path
 import subprocess
 from typing import Any, Callable, Mapping, Sequence
@@ -42,30 +43,67 @@ gi.require_version("Gdk", "3.0")
 from gi.repository import Gdk, Gtk  # type: ignore
 
 from .burp_inspector import AccordionInspector, BURP_CSS
-from .gem_balma_vdi_opt import (
-    CONSTITUTIONAL_FLAGS,
-    SlideProjectorCompositor,
-    render_vdi_metafile_full,
-)
-from .gem_pt2_live_bridge import (
-    build_gem_observer_acc,
-    build_rome_os_pt2_slide,
-    build_six_gem_pt2_slides,
-    classify_event_slices,
-    collect_rome_os_snapshot,
-    default_pt2_root,
-    extract_event_correct,
-    extract_event_gate,
-    extract_event_metric,
-    format_balma_form_alert,
-    install_gem_observer_acc,
-    project_gem_session_to_pt2,
-    project_rome_os_slide_to_pt2,
-    summarize_live_gem_events,
-)
-from .gem_pt_studio import GemPresentationTeamStudio, PT_STUDIO_CSS
-from .gem_rome_os_view import GemRomeOsView, ROME_OS_CSS, normalize_rome_workspace
 from .merge_workspace import MergeDropWorkspace, attach_treeview_merge_drag_source
+
+CONSTITUTIONAL_FLAGS: dict[str, bool] = {
+    "advisory_only": True,
+    "clinical_action_authorized": False,
+    "cure_claim": False,
+    "wet_lab_validation_required": True,
+    "sentience_claimed": False,
+    "zoe_clone_claimed": False,
+    "l5_agi_qualified": False,
+}
+
+_IPT_LAZY_MAP: dict[str, tuple[str, str]] = {
+    "SlideProjectorCompositor": (".gem_balma_vdi_opt", "SlideProjectorCompositor"),
+    "render_vdi_metafile_full": (".gem_balma_vdi_opt", "render_vdi_metafile_full"),
+    "build_gem_observer_acc": (".gem_pt2_live_bridge", "build_gem_observer_acc"),
+    "build_rome_os_pt2_slide": (".gem_pt2_live_bridge", "build_rome_os_pt2_slide"),
+    "build_six_gem_pt2_slides": (".gem_pt2_live_bridge", "build_six_gem_pt2_slides"),
+    "classify_event_slices": (".gem_pt2_live_bridge", "classify_event_slices"),
+    "collect_rome_os_snapshot": (".gem_pt2_live_bridge", "collect_rome_os_snapshot"),
+    "default_pt2_root": (".gem_pt2_live_bridge", "default_pt2_root"),
+    "extract_event_correct": (".gem_pt2_live_bridge", "extract_event_correct"),
+    "extract_event_gate": (".gem_pt2_live_bridge", "extract_event_gate"),
+    "extract_event_metric": (".gem_pt2_live_bridge", "extract_event_metric"),
+    "format_balma_form_alert": (".gem_pt2_live_bridge", "format_balma_form_alert"),
+    "install_gem_observer_acc": (".gem_pt2_live_bridge", "install_gem_observer_acc"),
+    "project_gem_session_to_pt2": (".gem_pt2_live_bridge", "project_gem_session_to_pt2"),
+    "project_rome_os_slide_to_pt2": (".gem_pt2_live_bridge", "project_rome_os_slide_to_pt2"),
+    "summarize_live_gem_events": (".gem_pt2_live_bridge", "summarize_live_gem_events"),
+    "GemPresentationTeamStudio": (".gem_pt_studio", "GemPresentationTeamStudio"),
+    "PT_STUDIO_CSS": (".gem_pt_studio", "PT_STUDIO_CSS"),
+    "GemRomeOsView": (".gem_rome_os_view", "GemRomeOsView"),
+    "ROME_OS_CSS": (".gem_rome_os_view", "ROME_OS_CSS"),
+    "normalize_rome_workspace": (".gem_rome_os_view", "normalize_rome_workspace"),
+}
+
+
+def _resolve_ipt_lazy(name: str) -> Any:
+    mod_name, attr_name = _IPT_LAZY_MAP[name]
+    mod = importlib.import_module(mod_name, __package__)
+    val = getattr(mod, attr_name)
+    globals()[name] = val
+    return val
+
+
+def _make_ipt_proxy(name: str) -> Any:
+    def _proxy(*args: Any, **kwargs: Any) -> Any:
+        return _resolve_ipt_lazy(name)(*args, **kwargs)
+    _proxy.__name__ = name
+    return _proxy
+
+
+for _iname in _IPT_LAZY_MAP:
+    if _iname not in ("PT_STUDIO_CSS", "ROME_OS_CSS"):
+        globals()[_iname] = _make_ipt_proxy(_iname)
+
+
+def __getattr__(name: str) -> Any:
+    if name in _IPT_LAZY_MAP:
+        return _resolve_ipt_lazy(name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 GEM_IN_PT_CONTRACT = "gem-inside-presentation-team/v1.0"
 
@@ -108,7 +146,10 @@ def _ensure_ipt_css() -> None:
         if screen is not None:
             prov = Gtk.CssProvider()
             prov.load_from_data(
-                (BURP_CSS + "\n" + PT_STUDIO_CSS + "\n" + ROME_OS_CSS + "\n" + GEM_IN_PT_CSS).encode("utf-8")
+                (
+                    BURP_CSS + "\n" + _resolve_ipt_lazy("PT_STUDIO_CSS")
+                    + "\n" + _resolve_ipt_lazy("ROME_OS_CSS") + "\n" + GEM_IN_PT_CSS
+                ).encode("utf-8")
             )
             Gtk.StyleContext.add_provider_for_screen(screen, prov, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
             _IPT_CSS_LOADED = True

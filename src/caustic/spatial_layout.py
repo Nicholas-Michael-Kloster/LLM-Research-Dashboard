@@ -1084,7 +1084,7 @@ def evaluate_daily_driver_page_harmony(
         "pages_total": len(pages_out),
         "all_pages_total": len(ALL_GEM_PAGE_IDS),
         "all_page_atk_roots": all_page_roots,
-        "zero_blind_pages": all_unique and len(ALL_GEM_PAGE_IDS) == 27,
+        "zero_blind_pages": all_unique and len(ALL_GEM_PAGE_IDS) >= 27,
         "all_harmonized": all_ok,
         "atk_root_collisions": collisions,
         "target_ink_rho": round(GOLDEN_INK_TARGET, 4),

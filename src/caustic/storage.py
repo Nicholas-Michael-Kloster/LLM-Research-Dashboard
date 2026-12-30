@@ -126,6 +126,7 @@ class SessionSQLiteStore:
         self.db_path = Path(db_path)
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.Lock()
+        self._fts5_enabled: bool = False
         self._conn = self._open_connection()
         self._init_schema()
         self._last_sync_path: str = ""
@@ -174,6 +175,34 @@ class SessionSQLiteStore:
                 """
             )
             self._conn.commit()
+            try:
+                self._conn.executescript(
+                    """
+                    CREATE VIRTUAL TABLE IF NOT EXISTS events_fts USING fts5(
+                        phase, model, metrics, status,
+                        tokenize='trigram',
+                        content='events',
+                        content_rowid='seq'
+                    );
+                    CREATE TRIGGER IF NOT EXISTS events_ai AFTER INSERT ON events BEGIN
+                        INSERT INTO events_fts(rowid, phase, model, metrics, status)
+                        VALUES (new.seq, new.phase, new.model, new.metrics, new.status);
+                    END;
+                    CREATE TRIGGER IF NOT EXISTS events_ad AFTER DELETE ON events BEGIN
+                        INSERT INTO events_fts(events_fts, rowid, phase, model, metrics, status)
+                        VALUES ('delete', old.seq, old.phase, old.model, old.metrics, old.status);
+                    END;
+                    """
+                )
+                ev_n = int(self._conn.execute("SELECT COUNT(*) FROM events").fetchone()[0])
+                if ev_n > 0:
+                    fts_n = int(self._conn.execute("SELECT COUNT(*) FROM events_fts").fetchone()[0])
+                    if fts_n != ev_n:
+                        self._conn.execute("INSERT INTO events_fts(events_fts) VALUES('rebuild')")
+                self._conn.commit()
+                self._fts5_enabled = True
+            except sqlite3.OperationalError:
+                self._fts5_enabled = False
 
     def close(self) -> None:
         with self._lock:
@@ -281,9 +310,14 @@ class SessionSQLiteStore:
             where.append("EXISTS (SELECT 1 FROM bookmarks b WHERE b.seq = e.seq)")
         q = (search or "").strip()
         if q:
-            like = f"%{q}%"
-            where.append("(e.phase LIKE ? OR e.model LIKE ? OR e.metrics LIKE ? OR e.status LIKE ?)")
-            params.extend([like, like, like, like])
+            if self._fts5_enabled and len(q) >= 3:
+                fts_q = '"' + q.replace('"', '""') + '"'
+                where.append("e.seq IN (SELECT rowid FROM events_fts WHERE events_fts MATCH ?)")
+                params.append(fts_q)
+            else:
+                like = f"%{q}%"
+                where.append("(e.phase LIKE ? OR e.model LIKE ? OR e.metrics LIKE ? OR e.status LIKE ?)")
+                params.extend([like, like, like, like])
         clause = (" WHERE " + " AND ".join(where)) if where else ""
         order = "DESC" if newest_first else "ASC"
         lim = int(limit)

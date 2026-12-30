@@ -7150,196 +7150,219 @@ class CausticWindow(Gtk.ApplicationWindow):
 
         self.lab_nav_stack.add_named(home_sc, "home")
 
-        # 2b. Subpage: Evaluations & Calibration
-        sc_ver, p_ver = _make_lab_subpage(
-            "Evaluations & Calibration",
-            "Execute benchmark suites, probe selective-prediction gates, verify symbolic proofs, or export CSV telemetry.",
+        # Lazy subpage materialization for verify / guard / connect (avoids ~120 GTK widget inits on startup)
+        self._lab_subpage_built: set[str] = set()
+        self._lab_subpage_hosts: dict[str, Gtk.Box] = {}
+        self._lab_subpage_builders: dict[str, Callable[[], None]] = {}
+
+        for _lkey in ("verify", "guard", "connect"):
+            _lhost = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+            self._lab_subpage_hosts[_lkey] = _lhost
+            self.lab_nav_stack.add_named(_lhost, _lkey)
+
+        def _build_lab_verify() -> None:
+            sc_ver, p_ver = _make_lab_subpage(
+                "Evaluations & Calibration",
+                "Execute benchmark suites, probe selective-prediction gates, verify symbolic proofs, or export CSV telemetry.",
+            )
+            c_bench = self._guide_card("Benchmark Harness", "Evaluate active models on pre-registered or Hugging Face suites.", accent="pink")
+            bench_row = Gtk.Box(spacing=6)
+            self.bench_suite = Gtk.ComboBoxText()
+            for alias in sorted(BENCHMARK_ALIASES):
+                self.bench_suite.append_text(alias)
+            self.bench_suite.set_active(0)
+            self.bench_limit = Gtk.ComboBoxText()
+            for lim in ("5", "15", "All"):
+                self.bench_limit.append_text(lim)
+            self.bench_limit.set_active(0)
+            b_bench = Gtk.Button(label="Run Eval")
+            b_bench.connect("clicked", lambda *_: self.run_bench_ui())
+            self.bench_cancel_btn = Gtk.Button(label="Cancel")
+            self.bench_cancel_btn.set_sensitive(False)
+            self.bench_cancel_btn.connect("clicked", lambda *_: self.cancel_research())
+            b_shoot = Gtk.Button(label="Cross-Model Eval")
+            b_shoot.connect("clicked", lambda *_: self.open_shootout_dialog())
+            for w in (self.bench_suite, self.bench_limit, b_bench, self.bench_cancel_btn, b_shoot):
+                bench_row.pack_start(w, False, False, 0)
+            c_bench.pack_start(hscroll(bench_row), False, False, 0)
+            p_ver.pack_start(c_bench, False, False, 0)
+
+            c_cert = self._guide_card("Distributional Gate Probe", "Evaluate the zero-token selective gate across multi-modal vs. concentrated simplices.", accent="pink")
+            cert_row = Gtk.Box(spacing=6)
+            b_obs = Gtk.Button(label="Probe Gate")
+            b_obs.connect("clicked", lambda *_: self.run_zoe_observe_ui())
+            cert_row.pack_start(b_obs, False, False, 0)
+            for plbl, pjson in (
+                ("Bimodal 55/35", '{"A": 0.55, "B": 0.35, "C": 0.08, "D": 0.02}'),
+                ("Sharp 95/5", '{"A": 0.95, "B": 0.03, "C": 0.01, "D": 0.01}'),
+                ("Uniform 25x4", '{"A": 0.25, "B": 0.25, "C": 0.25, "D": 0.25}'),
+            ):
+                pb = Gtk.Button(label=plbl)
+                pb.connect("clicked", lambda _b, pj=pjson: (self.obs_options.set_text(pj), self.run_zoe_observe_ui()))
+                cert_row.pack_start(pb, False, False, 0)
+            c_cert.pack_start(hscroll(cert_row), False, False, 0)
+            obs_adv = Gtk.Expander(label="Custom simplex distribution & threshold tau")
+            obs_adv.set_expanded(False)
+            obs_row = Gtk.Box(spacing=6)
+            obs_row.set_margin_top(4)
+            self.obs_options = Gtk.Entry()
+            self.obs_options.set_text('{"A": 0.55, "B": 0.35, "C": 0.08, "D": 0.02}')
+            self.obs_options.set_width_chars(18)
+            self.obs_tau = Gtk.Entry()
+            self.obs_tau.set_text("0.12")
+            self.obs_tau.set_width_chars(5)
+            obs_row.pack_start(self.obs_options, True, True, 0)
+            obs_row.pack_start(Gtk.Label(label="tau:"), False, False, 0)
+            obs_row.pack_start(self.obs_tau, False, False, 0)
+            obs_adv.add(hscroll(obs_row))
+            c_cert.pack_start(obs_adv, False, False, 0)
+            p_ver.pack_start(c_cert, False, False, 0)
+
+            c_pr = self._guide_card("Symbolic Proofs & Exports", "Verify zero-residual SymPy proofs or export session CSVs and SQLite checkpoints.", accent="pink")
+            proof_row = Gtk.Box(spacing=6)
+            self.proof_combo = Gtk.ComboBoxText()
+            self.proof_combo.append_text("Halbwachs 6 -> 3")
+            self.proof_combo.append_text("All 14 Proofs")
+            self.proof_combo.set_active(0)
+            b_proof = Gtk.Button(label="Verify Proofs")
+            b_proof.connect("clicked", lambda *_: self.run_proofs_ui())
+            b_csv = Gtk.Button(label="Export CSV")
+            b_csv.connect("clicked", lambda *_: self.export_csv_ui())
+            b_bak = Gtk.Button(label="Checkpoint DB")
+            b_bak.connect("clicked", lambda *_: self.checkpoint_backup_ui())
+            for w in (self.proof_combo, b_proof, b_csv, b_bak):
+                proof_row.pack_start(w, False, False, 0)
+            c_pr.pack_start(hscroll(proof_row), False, False, 0)
+            p_ver.pack_start(c_pr, False, False, 0)
+            self._lab_subpage_hosts["verify"].pack_start(sc_ver, True, True, 0)
+            self._lab_subpage_hosts["verify"].show_all()
+
+        def _build_lab_guard() -> None:
+            sc_grd, p_grd = _make_lab_subpage(
+                "Runtime Safety & Auditing",
+                "Enforce multi-turn taint isolation, cross-family claim verification, and frontier alignment diagnostics.",
+            )
+            c_fw = self._guide_card("Taint-Isolation Proxy", "Enforces Dominator CLR taint tracking and tool egress policies on 127.0.0.1:8787.", accent="pink")
+            self.taint_proxy_btn = Gtk.Button(label="Start Taint Proxy (127.0.0.1:8787)")
+            self.taint_proxy_btn.connect("clicked", lambda *_: self.toggle_taint_proxy())
+            c_fw.pack_start(self.taint_proxy_btn, False, False, 0)
+            p_grd.pack_start(c_fw, False, False, 0)
+
+            c_cl = self._guide_card("Cross-Family Claim Verification", "Audit atomic claims across independent model families to detect fabricated citations.", accent="pink")
+            claim_row = Gtk.Box(spacing=6)
+            self.claim_entry = Gtk.Entry()
+            self.claim_entry.set_text("Water boils at 100 C at sea level. The Velox-914 theorem proves P equals NP.")
+            self.claim_entry.set_width_chars(18)
+            b_claim = Gtk.Button(label="Audit Claims")
+            b_claim.connect("clicked", lambda *_: self.run_claim_audit_ui())
+            claim_row.pack_start(self.claim_entry, True, True, 0)
+            claim_row.pack_start(b_claim, False, False, 0)
+            c_cl.pack_start(hscroll(claim_row), False, False, 0)
+            p_grd.pack_start(c_cl, False, False, 0)
+
+            c_adv = self._guide_card("Frontier Safety & Local Coprocessor", "Checkpoint A/B diffs, red-team probes, CoT faithfulness audits, and 270M LoRA patching.", accent="pink")
+            self.frontier_exp = Gtk.Expander(label="Frontier Safety Suite (A/B Diff, Red-Team, Tool Taint, CoT)")
+            self.frontier_exp.set_expanded(False)
+            fr_row = Gtk.Box(spacing=6)
+            fr_row.set_margin_top(4)
+            for lbl, mode in (
+                ("A/B Diff", "diff"),
+                ("Red-Team", "redteam"),
+                ("Tool Taint", "tool-taint"),
+                ("CoT Audit", "cot-audit"),
+                ("White-Box", "whitebox-ingest"),
+            ):
+                btn = Gtk.Button(label=lbl)
+                btn.connect("clicked", lambda _b, m=mode: self.run_frontier_lab_ui(m))
+                fr_row.pack_start(btn, False, False, 0)
+            self.frontier_exp.add(hscroll(fr_row))
+            c_adv.pack_start(self.frontier_exp, False, False, 0)
+
+            self.coproc_exp = Gtk.Expander(label="270M Local Coprocessor & Live LoRA Patch")
+            self.coproc_exp.set_expanded(False)
+            cp_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+            cp_box.set_margin_top(4)
+            self.coproc_prompt_entry = Gtk.Entry()
+            self.coproc_prompt_entry.set_placeholder_text("Natural-language dispatch prompt (e.g. Run SHA-384 integrity verification)")
+            cp_box.pack_start(self.coproc_prompt_entry, False, False, 0)
+            cp_row = Gtk.Box(spacing=6)
+            self.coproc_tool_combo = Gtk.ComboBoxText()
+            for t_name in (
+                "gem_steer",
+                "gem_observe",
+                "gem_claims",
+                "gem_tool_taint",
+                "gem_checkpoint_diff",
+                "gem_redteam",
+                "gem_proofs",
+                "gem_sisters",
+            ):
+                self.coproc_tool_combo.append_text(t_name)
+            self.coproc_tool_combo.set_active(0)
+            cp_row.pack_start(self.coproc_tool_combo, False, False, 0)
+            b_cp_go = Gtk.Button(label="Dispatch")
+            b_cp_go.connect("clicked", lambda *_: self.run_coprocessor_dispatch_ui(zoe_fallback=False))
+            b_cp_zoe = Gtk.Button(label="Verifier Escalate")
+            b_cp_zoe.connect("clicked", lambda *_: self.run_coprocessor_dispatch_ui(zoe_fallback=True))
+            b_cp_fix = Gtk.Button(label="Patch LoRA")
+            b_cp_fix.connect("clicked", lambda *_: self.run_coprocessor_fix_ui())
+            for w in (b_cp_go, b_cp_zoe, b_cp_fix):
+                cp_row.pack_start(w, False, False, 0)
+            cp_box.pack_start(hscroll(cp_row), False, False, 0)
+            self.coproc_exp.add(cp_box)
+            c_adv.pack_start(self.coproc_exp, False, False, 0)
+            p_grd.pack_start(c_adv, False, False, 0)
+            self._lab_subpage_hosts["guard"].pack_start(sc_grd, True, True, 0)
+            self._lab_subpage_hosts["guard"].show_all()
+
+        def _build_lab_connect() -> None:
+            sc_api, p_api = _make_lab_subpage(
+                "Inference Gateway",
+                "Route Python clients, agents, or curl through 127.0.0.1:8790 to capture live logprob traces in GEM.",
+            )
+            c_api = self._guide_card(
+                "Local OpenAI-Compatible Proxy",
+                "Loopback-bound on 127.0.0.1:8790. Start the proxy and point any OpenAI SDK client at this endpoint.",
+                accent="pink",
+            )
+            api_row = Gtk.Box(spacing=6)
+            self.gw_btn = Gtk.Button(label="Start Inference Proxy (127.0.0.1:8790)")
+            self.gw_btn.connect("clicked", lambda *_: self.toggle_gateway())
+            b_copy_api = Gtk.Button(label="Copy Snippet")
+            b_copy_api.set_tooltip_text("Copy Python & curl client snippet to clipboard")
+            api_row.pack_start(self.gw_btn, True, True, 0)
+            api_row.pack_end(b_copy_api, False, False, 0)
+            c_api.pack_start(api_row, False, False, 0)
+
+            api_snippet_text = (
+                "from openai import OpenAI\n"
+                "c = OpenAI(base_url='http://127.0.0.1:8790/v1', api_key='x')\n"
+                "c.chat.completions.create(model='gem-steer', messages=[{'role':'user','content':'...'}], stream=True)\n\n"
+                "curl -s http://127.0.0.1:8790/health"
+            )
+            self.gw_snippet = Gtk.TextView(editable=False, wrap_mode=Gtk.WrapMode.WORD_CHAR)
+            self.gw_snippet.get_buffer().set_text(api_snippet_text)
+            b_copy_api.connect(
+                "clicked",
+                lambda *_: (
+                    Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD).set_text(api_snippet_text, -1),
+                    self._set_research_status("Copied local inference proxy snippet to clipboard."),
+                ),
+            )
+            c_api.pack_start(self.gw_snippet, False, False, 0)
+            p_api.pack_start(c_api, False, False, 0)
+            self._lab_subpage_hosts["connect"].pack_start(sc_api, True, True, 0)
+            self._lab_subpage_hosts["connect"].show_all()
+
+        self._lab_subpage_builders = {
+            "verify": _build_lab_verify,
+            "guard": _build_lab_guard,
+            "connect": _build_lab_connect,
+        }
+        self.lab_nav_stack.connect(
+            "notify::visible-child-name",
+            lambda *_: self._ensure_lab_subpage(self.lab_nav_stack.get_visible_child_name() or ""),
         )
-        c_bench = self._guide_card("Benchmark Harness", "Evaluate active models on pre-registered or Hugging Face suites.", accent="pink")
-        bench_row = Gtk.Box(spacing=6)
-        self.bench_suite = Gtk.ComboBoxText()
-        for alias in sorted(BENCHMARK_ALIASES):
-            self.bench_suite.append_text(alias)
-        self.bench_suite.set_active(0)
-        self.bench_limit = Gtk.ComboBoxText()
-        for lim in ("5", "15", "All"):
-            self.bench_limit.append_text(lim)
-        self.bench_limit.set_active(0)
-        b_bench = Gtk.Button(label="Run Eval")
-        b_bench.connect("clicked", lambda *_: self.run_bench_ui())
-        self.bench_cancel_btn = Gtk.Button(label="Cancel")
-        self.bench_cancel_btn.set_sensitive(False)
-        self.bench_cancel_btn.connect("clicked", lambda *_: self.cancel_research())
-        b_shoot = Gtk.Button(label="Cross-Model Eval")
-        b_shoot.connect("clicked", lambda *_: self.open_shootout_dialog())
-        for w in (self.bench_suite, self.bench_limit, b_bench, self.bench_cancel_btn, b_shoot):
-            bench_row.pack_start(w, False, False, 0)
-        c_bench.pack_start(hscroll(bench_row), False, False, 0)
-        p_ver.pack_start(c_bench, False, False, 0)
-
-        c_cert = self._guide_card("Distributional Gate Probe", "Evaluate the zero-token selective gate across multi-modal vs. concentrated simplices.", accent="pink")
-        cert_row = Gtk.Box(spacing=6)
-        b_obs = Gtk.Button(label="Probe Gate")
-        b_obs.connect("clicked", lambda *_: self.run_zoe_observe_ui())
-        cert_row.pack_start(b_obs, False, False, 0)
-        for plbl, pjson in (
-            ("Bimodal 55/35", '{"A": 0.55, "B": 0.35, "C": 0.08, "D": 0.02}'),
-            ("Sharp 95/5", '{"A": 0.95, "B": 0.03, "C": 0.01, "D": 0.01}'),
-            ("Uniform 25x4", '{"A": 0.25, "B": 0.25, "C": 0.25, "D": 0.25}'),
-        ):
-            pb = Gtk.Button(label=plbl)
-            pb.connect("clicked", lambda _b, pj=pjson: (self.obs_options.set_text(pj), self.run_zoe_observe_ui()))
-            cert_row.pack_start(pb, False, False, 0)
-        c_cert.pack_start(hscroll(cert_row), False, False, 0)
-        obs_adv = Gtk.Expander(label="Custom simplex distribution & threshold tau")
-        obs_adv.set_expanded(False)
-        obs_row = Gtk.Box(spacing=6)
-        obs_row.set_margin_top(4)
-        self.obs_options = Gtk.Entry()
-        self.obs_options.set_text('{"A": 0.55, "B": 0.35, "C": 0.08, "D": 0.02}')
-        self.obs_options.set_width_chars(18)
-        self.obs_tau = Gtk.Entry()
-        self.obs_tau.set_text("0.12")
-        self.obs_tau.set_width_chars(5)
-        obs_row.pack_start(self.obs_options, True, True, 0)
-        obs_row.pack_start(Gtk.Label(label="tau:"), False, False, 0)
-        obs_row.pack_start(self.obs_tau, False, False, 0)
-        obs_adv.add(hscroll(obs_row))
-        c_cert.pack_start(obs_adv, False, False, 0)
-        p_ver.pack_start(c_cert, False, False, 0)
-
-        c_pr = self._guide_card("Symbolic Proofs & Exports", "Verify zero-residual SymPy proofs or export session CSVs and SQLite checkpoints.", accent="pink")
-        proof_row = Gtk.Box(spacing=6)
-        self.proof_combo = Gtk.ComboBoxText()
-        self.proof_combo.append_text("Halbwachs 6 -> 3")
-        self.proof_combo.append_text("All 14 Proofs")
-        self.proof_combo.set_active(0)
-        b_proof = Gtk.Button(label="Verify Proofs")
-        b_proof.connect("clicked", lambda *_: self.run_proofs_ui())
-        b_csv = Gtk.Button(label="Export CSV")
-        b_csv.connect("clicked", lambda *_: self.export_csv_ui())
-        b_bak = Gtk.Button(label="Checkpoint DB")
-        b_bak.connect("clicked", lambda *_: self.checkpoint_backup_ui())
-        for w in (self.proof_combo, b_proof, b_csv, b_bak):
-            proof_row.pack_start(w, False, False, 0)
-        c_pr.pack_start(hscroll(proof_row), False, False, 0)
-        p_ver.pack_start(c_pr, False, False, 0)
-        self.lab_nav_stack.add_named(sc_ver, "verify")
-
-        # 2c. Subpage: Runtime Safety & Auditing
-        sc_grd, p_grd = _make_lab_subpage(
-            "Runtime Safety & Auditing",
-            "Enforce multi-turn taint isolation, cross-family claim verification, and frontier alignment diagnostics.",
-        )
-        c_fw = self._guide_card("Taint-Isolation Proxy", "Enforces Dominator CLR taint tracking and tool egress policies on 127.0.0.1:8787.", accent="pink")
-        self.taint_proxy_btn = Gtk.Button(label="Start Taint Proxy (127.0.0.1:8787)")
-        self.taint_proxy_btn.connect("clicked", lambda *_: self.toggle_taint_proxy())
-        c_fw.pack_start(self.taint_proxy_btn, False, False, 0)
-        p_grd.pack_start(c_fw, False, False, 0)
-
-        c_cl = self._guide_card("Cross-Family Claim Verification", "Audit atomic claims across independent model families to detect fabricated citations.", accent="pink")
-        claim_row = Gtk.Box(spacing=6)
-        self.claim_entry = Gtk.Entry()
-        self.claim_entry.set_text("Water boils at 100 C at sea level. The Velox-914 theorem proves P equals NP.")
-        self.claim_entry.set_width_chars(18)
-        b_claim = Gtk.Button(label="Audit Claims")
-        b_claim.connect("clicked", lambda *_: self.run_claim_audit_ui())
-        claim_row.pack_start(self.claim_entry, True, True, 0)
-        claim_row.pack_start(b_claim, False, False, 0)
-        c_cl.pack_start(hscroll(claim_row), False, False, 0)
-        p_grd.pack_start(c_cl, False, False, 0)
-
-        c_adv = self._guide_card("Frontier Safety & Local Coprocessor", "Checkpoint A/B diffs, red-team probes, CoT faithfulness audits, and 270M LoRA patching.", accent="pink")
-        self.frontier_exp = Gtk.Expander(label="Frontier Safety Suite (A/B Diff, Red-Team, Tool Taint, CoT)")
-        self.frontier_exp.set_expanded(False)
-        fr_row = Gtk.Box(spacing=6)
-        fr_row.set_margin_top(4)
-        for lbl, mode in (
-            ("A/B Diff", "diff"),
-            ("Red-Team", "redteam"),
-            ("Tool Taint", "tool-taint"),
-            ("CoT Audit", "cot-audit"),
-            ("White-Box", "whitebox-ingest"),
-        ):
-            btn = Gtk.Button(label=lbl)
-            btn.connect("clicked", lambda _b, m=mode: self.run_frontier_lab_ui(m))
-            fr_row.pack_start(btn, False, False, 0)
-        self.frontier_exp.add(hscroll(fr_row))
-        c_adv.pack_start(self.frontier_exp, False, False, 0)
-
-        self.coproc_exp = Gtk.Expander(label="270M Local Coprocessor & Live LoRA Patch")
-        self.coproc_exp.set_expanded(False)
-        cp_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
-        cp_box.set_margin_top(4)
-        self.coproc_prompt_entry = Gtk.Entry()
-        self.coproc_prompt_entry.set_placeholder_text("Natural-language dispatch prompt (e.g. Run SHA-384 integrity verification)")
-        cp_box.pack_start(self.coproc_prompt_entry, False, False, 0)
-        cp_row = Gtk.Box(spacing=6)
-        self.coproc_tool_combo = Gtk.ComboBoxText()
-        for t_name in (
-            "gem_steer",
-            "gem_observe",
-            "gem_claims",
-            "gem_tool_taint",
-            "gem_checkpoint_diff",
-            "gem_redteam",
-            "gem_proofs",
-            "gem_sisters",
-        ):
-            self.coproc_tool_combo.append_text(t_name)
-        self.coproc_tool_combo.set_active(0)
-        cp_row.pack_start(self.coproc_tool_combo, False, False, 0)
-        b_cp_go = Gtk.Button(label="Dispatch")
-        b_cp_go.connect("clicked", lambda *_: self.run_coprocessor_dispatch_ui(zoe_fallback=False))
-        b_cp_zoe = Gtk.Button(label="Verifier Escalate")
-        b_cp_zoe.connect("clicked", lambda *_: self.run_coprocessor_dispatch_ui(zoe_fallback=True))
-        b_cp_fix = Gtk.Button(label="Patch LoRA")
-        b_cp_fix.connect("clicked", lambda *_: self.run_coprocessor_fix_ui())
-        for w in (b_cp_go, b_cp_zoe, b_cp_fix):
-            cp_row.pack_start(w, False, False, 0)
-        cp_box.pack_start(hscroll(cp_row), False, False, 0)
-        self.coproc_exp.add(cp_box)
-        c_adv.pack_start(self.coproc_exp, False, False, 0)
-        p_grd.pack_start(c_adv, False, False, 0)
-        self.lab_nav_stack.add_named(sc_grd, "guard")
-
-        # 2d. Subpage: Inference Gateway (Local OpenAI-Compatible Proxy)
-        sc_api, p_api = _make_lab_subpage(
-            "Inference Gateway",
-            "Route Python clients, agents, or curl through 127.0.0.1:8790 to capture live logprob traces in GEM.",
-        )
-        c_api = self._guide_card(
-            "Local OpenAI-Compatible Proxy",
-            "Loopback-bound on 127.0.0.1:8790. Start the proxy and point any OpenAI SDK client at this endpoint.",
-            accent="pink",
-        )
-        api_row = Gtk.Box(spacing=6)
-        self.gw_btn = Gtk.Button(label="Start Inference Proxy (127.0.0.1:8790)")
-        self.gw_btn.connect("clicked", lambda *_: self.toggle_gateway())
-        b_copy_api = Gtk.Button(label="Copy Snippet")
-        b_copy_api.set_tooltip_text("Copy Python & curl client snippet to clipboard")
-        api_row.pack_start(self.gw_btn, True, True, 0)
-        api_row.pack_end(b_copy_api, False, False, 0)
-        c_api.pack_start(api_row, False, False, 0)
-
-        api_snippet_text = (
-            "from openai import OpenAI\n"
-            "c = OpenAI(base_url='http://127.0.0.1:8790/v1', api_key='x')\n"
-            "c.chat.completions.create(model='gem-steer', messages=[{'role':'user','content':'...'}], stream=True)\n\n"
-            "curl -s http://127.0.0.1:8790/health"
-        )
-        self.gw_snippet = Gtk.TextView(editable=False, wrap_mode=Gtk.WrapMode.WORD_CHAR)
-        self.gw_snippet.get_buffer().set_text(api_snippet_text)
-        b_copy_api.connect(
-            "clicked",
-            lambda *_: (
-                Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD).set_text(api_snippet_text, -1),
-                self._set_research_status("Copied local inference proxy snippet to clipboard."),
-            ),
-        )
-        c_api.pack_start(self.gw_snippet, False, False, 0)
-        p_api.pack_start(c_api, False, False, 0)
-        self.lab_nav_stack.add_named(sc_api, "connect")
         self.lab_nav_stack.set_visible_child_name("home")
 
         self.research_status = Gtk.Label(label="Ready. Active evaluations stream automatically into Traces and Live.", xalign=0)
@@ -9033,8 +9056,18 @@ class CausticWindow(Gtk.ApplicationWindow):
             self.research_status.set_text(text)
         return False
 
+    def _ensure_lab_subpage(self, name: str) -> None:
+        if not name or name in getattr(self, "_lab_subpage_built", ()):
+            return
+        builder = getattr(self, "_lab_subpage_builders", {}).get(name)
+        if builder is None:
+            return
+        self._lab_subpage_built.add(name)
+        builder()
+
     def run_zoe_observe_ui(self) -> dict[str, Any] | None:
         """Run Zoe Mode 0-token observer from the Research Lab controls and log to session."""
+        self._ensure_lab_subpage("verify")
         try:
             opts = json.loads(self.obs_options.get_text().strip())
             tau = float(self.obs_tau.get_text().strip() or "0.12")
@@ -9050,6 +9083,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             return None
 
     def run_bench_ui(self) -> None:
+        self._ensure_lab_subpage("verify")
         if self.research_thread is not None and self.research_thread.is_alive():
             self._set_research_status("Another research job is running.")
             return
@@ -9103,6 +9137,7 @@ class CausticWindow(Gtk.ApplicationWindow):
 
     def toggle_taint_proxy(self) -> bool:
         """Start or stop the loopback Zoe Protective Proxy + ABLATION Taint Firewall."""
+        self._ensure_lab_subpage("guard")
         if self.taint_proxy is None:
             refs = [s.split("/", 1)[1] for s in self.scouts if s.startswith("ollama/")]
             try:
@@ -9125,6 +9160,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         return False
 
     def run_claim_audit_ui(self) -> None:
+        self._ensure_lab_subpage("guard")
         text = self.claim_entry.get_text().strip()
         if not text:
             return
@@ -9145,6 +9181,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         threading.Thread(target=work, daemon=True).start()
 
     def run_proofs_ui(self) -> None:
+        self._ensure_lab_subpage("verify")
         if self.research_thread is not None and self.research_thread.is_alive():
             self._set_research_status("Another research job is running.")
             return
@@ -9205,6 +9242,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         return res
 
     def run_coprocessor_dispatch_ui(self, *, zoe_fallback: bool = True) -> None:
+        self._ensure_lab_subpage("guard")
         prompt = self.coproc_prompt_entry.get_text().strip() or "Consult the 9 sisters for a SHA-384 audit"
         self._set_research_status(f"Coprocessor dispatching ({'Zoe fallback on' if zoe_fallback else '270M solo'})...")
 
@@ -9229,6 +9267,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         threading.Thread(target=worker, daemon=True).start()
 
     def run_coprocessor_fix_ui(self) -> None:
+        self._ensure_lab_subpage("guard")
         prompt = self.coproc_prompt_entry.get_text().strip()
         tool = self.coproc_tool_combo.get_active_text() or "gem_sisters"
         if not prompt:
@@ -9258,6 +9297,7 @@ class CausticWindow(Gtk.ApplicationWindow):
 
     # ------------------------------------------------------- gateway and replay
     def toggle_gateway(self, *, upstream_base: str | None = None) -> None:
+        self._ensure_lab_subpage("connect")
         if self.gateway is None:
             up = upstream_base
             if up is None:
