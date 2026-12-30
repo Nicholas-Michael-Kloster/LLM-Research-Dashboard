@@ -151,6 +151,37 @@ ALL_CANVAS_PATTERN_IDS: tuple[str, ...] = tuple(
 )
 
 CUSTOM_FILE_PREFIX: str = "file:"
+DR_ICON_PREFIX: str = "dr:"
+_ICONS_DIR = Path(__file__).resolve().parent / "icons"
+_DR_ICONS_DIR = _ICONS_DIR / "dr_icons"
+
+DR_ICON_CATALOG: tuple[tuple[str, str, Path], ...] = (
+    ("gem2ico", "GEM/2 Blue", _DR_ICONS_DIR / "gem2ico.png"),
+    ("gem2red", "GEM/2 Red", _DR_ICONS_DIR / "gem2red.png"),
+    ("gem3ico", "GEM/3 Classic", _DR_ICONS_DIR / "gem3ico.png"),
+    ("gem3red", "GEM/3 Red", _DR_ICONS_DIR / "gem3red.png"),
+    ("pc", "PC Desktop", _DR_ICONS_DIR / "pc.png"),
+    ("tarfile", "TAR Reel", _DR_ICONS_DIR / "tarfile.png"),
+    ("viewmax2", "ViewMAX/2", _DR_ICONS_DIR / "viewmax2.png"),
+    ("zipfile", "ZIP Archive", _DR_ICONS_DIR / "zipfile.png"),
+    ("rcs", "RCS Hammer", _DR_ICONS_DIR / "rcs.png"),
+    ("palette", "RGB Palette", _DR_ICONS_DIR / "palette.png"),
+    ("monitor", "CRT Monitor", _DR_ICONS_DIR / "monitor.png"),
+    ("sysfont", "System Font", _DR_ICONS_DIR / "sysfont.png"),
+    ("edicon", "Icon Editor", _DR_ICONS_DIR / "edicon.png"),
+    ("gem3warn", "GEM/3 Alert", _DR_ICONS_DIR / "gem3warn.png"),
+    ("growbox", "GrowBox", _DR_ICONS_DIR / "growbox.png"),
+    ("screendr", "Screen Drv", _DR_ICONS_DIR / "screendr.png"),
+    ("screendr256", "256-Col Drv", _DR_ICONS_DIR / "screendr256.png"),
+    ("uitest", "UI Test", _DR_ICONS_DIR / "uitest.png"),
+    ("vgapatch", "VGA Patch", _DR_ICONS_DIR / "vgapatch.png"),
+    ("vtest", "VDI Test", _DR_ICONS_DIR / "vtest.png"),
+    ("2048icon", "2048 Grid", _DR_ICONS_DIR / "2048icon.png"),
+    ("zoe", "Zoe Portrait", _ICONS_DIR / "zoe-app-icon.png"),
+    ("lume", "Lume Ruby", _ICONS_DIR / "lume-app-icon.png"),
+    ("rome_os", "GEM Rome OS", _ICONS_DIR / "rome-os-app-icon.png"),
+)
+DR_ICON_BY_SLUG: dict[str, Path] = {slug: p for slug, _lbl, p in DR_ICON_CATALOG}
 
 # Bounded LRU cache for rendered Cairo surfaces & wallpaper pixbufs
 _ICON_CACHE: "OrderedDict[tuple[Any, ...], cairo.ImageSurface]" = OrderedDict()
@@ -177,12 +208,16 @@ def normalize_canvas_backdrop_id(backdrop_id: str | None) -> str:
 
 
 def normalize_app_look_override(value: str | None) -> str | None:
-    """Validate one per-app look override (pack ID or ``file:/abs/path``)."""
+    """Validate one per-app look override (pack ID, ``dr:<slug>``, or ``file:/abs/path``)."""
     raw = str(value or "").strip()
     if not raw:
         return None
     if raw in GEM_ICON_PACK_BY_ID:
         return raw
+    if raw.startswith(DR_ICON_PREFIX):
+        slug = raw[len(DR_ICON_PREFIX) :].strip()
+        if slug in DR_ICON_BY_SLUG:
+            return f"{DR_ICON_PREFIX}{slug}"
     if raw.startswith(CUSTOM_FILE_PREFIX):
         path_part = raw[len(CUSTOM_FILE_PREFIX) :].strip()
         if path_part:
@@ -201,6 +236,11 @@ def resolve_app_look(
     if isinstance(app_looks, Mapping):
         ov = normalize_app_look_override(app_looks.get(app_id))
         if ov is not None:
+            if ov.startswith(DR_ICON_PREFIX):
+                slug = ov[len(DR_ICON_PREFIX) :]
+                p = DR_ICON_BY_SLUG.get(slug)
+                if p is not None and p.is_file():
+                    return base_pack, str(p)
             if ov.startswith(CUSTOM_FILE_PREFIX):
                 return base_pack, ov[len(CUSTOM_FILE_PREFIX) :]
             return ov, None
@@ -2316,12 +2356,12 @@ def _render_custom_image_into_context(
 # Public Entrypoints: Icon Surface & Canvas Backdrop Renderers
 # ---------------------------------------------------------------------------
 
-_ICONS_DIR = Path(__file__).resolve().parent / "icons"
 BUILTIN_APP_ICON_FILES: dict[str, Path] = {
     "zoe": _ICONS_DIR / "zoe-app-icon.png",
     "lume": _ICONS_DIR / "lume-app-icon.png",
     "action:gemz_os": _ICONS_DIR / "rome-os-app-icon.png",
     "rome_os": _ICONS_DIR / "rome-os-app-icon.png",
+    "dr_suite": _DR_ICONS_DIR / "gem3ico.png",
 }
 
 

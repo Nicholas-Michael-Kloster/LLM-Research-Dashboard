@@ -107,6 +107,8 @@ from .gem_icon_packs import (
     ALL_CANVAS_PATTERN_IDS,
     DEFAULT_CANVAS_BACKDROP,
     DEFAULT_ICON_PACK,
+    DR_ICON_CATALOG,
+    DR_ICON_PREFIX,
     EXTRA_CANVAS_PATTERNS,
     GEM_CANVAS_BACKDROPS,
     GEM_CANVAS_BACKDROP_BY_ID,
@@ -1125,6 +1127,20 @@ GEM_APP_CATALOG: tuple[GemAppSpec, ...] = (
         description="Lume Voice Studio: C++20 & CUDA neural text-to-speech, book reader, 120+ calibrated voices, 5-band EQ, and local dictation.",
         supports_popout=True,
     ),
+    GemAppSpec(
+        id="dr_suite",
+        label="DR Suite",
+        page=2,
+        accent="blue",
+        category="app",
+        keywords=(
+            "digital research", "dr", "artline", "formulas", "rcs", "workbench",
+            "gemseal", "flexos", "cern", "books", "icons", "source", "cpm", "freegem",
+        ),
+        cli_hint="gem-dashboard gui",
+        description="Digital Research GEM Suite: Artline 2.0 formulas, all 21 DR icons, 52 bundled RE/Workbench/GemSeal/FlexOS/CERN source modules & Books index.",
+        supports_popout=True,
+    ),
 )
 
 GEM_APP_BY_ID: dict[str, GemAppSpec] = {spec.id: spec for spec in GEM_APP_CATALOG}
@@ -2075,6 +2091,33 @@ def _open_app_look_popover(
             False,
             0,
         )
+
+    box.pack_start(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL), False, False, 2)
+    dr_lbl = Gtk.Label(label="Digital Research & Custom Icons", xalign=0)
+    dr_lbl.set_opacity(0.75)
+    box.pack_start(dr_lbl, False, False, 2)
+
+    dr_sc = Gtk.ScrolledWindow()
+    dr_sc.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+    dr_sc.set_size_request(256, 152)
+    dr_grid = Gtk.FlowBox()
+    dr_grid.set_selection_mode(Gtk.SelectionMode.NONE)
+    dr_grid.set_max_children_per_line(6)
+    dr_grid.set_min_children_per_line(6)
+    dr_grid.set_column_spacing(4)
+    dr_grid.set_row_spacing(4)
+    for slug, icon_label, _ip in DR_ICON_CATALOG:
+        ov_val = f"{DR_ICON_PREFIX}{slug}"
+        ib = Gtk.Button()
+        ib.set_relief(Gtk.ReliefStyle.NONE)
+        ib.get_style_context().add_class("gem-canvas-edit-btn")
+        ib.set_tooltip_text(icon_label)
+        isurf = render_packed_app_icon(spec.id, spec.accent, size=28, scale=2, app_looks={spec.id: ov_val})
+        ib.add(Gtk.Image.new_from_surface(isurf))
+        ib.connect("clicked", lambda _b, val=ov_val: (pop.popdown(), on_set_app_look(spec.id, val)))
+        dr_grid.add(ib)
+    dr_sc.add(dr_grid)
+    box.pack_start(dr_sc, False, False, 2)
 
     if on_choose_custom_icon is not None:
         box.pack_start(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL), False, False, 2)

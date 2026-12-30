@@ -1,0 +1,290 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>CERN GEM Console</title>
+  <link rel="icon" href="/assets/gem2red.png" type="image/png">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="menu-bar">
+    <button class="brand" data-window="overview" aria-label="CERN GEM Console home">
+      <img src="/assets/gem2red.png" alt="" width="24" height="24">
+      <strong>CERN GEM</strong>
+    </button>
+    <nav class="menu-actions" aria-label="Console actions">
+      <button data-action="about">About</button>
+      <button id="import-replay">Import replay</button>
+      <button id="export-capsule">Export capsule</button>
+      <button id="audio-toggle" aria-pressed="false" title="Enable optional evidence sonification">Sound off</button>
+    </nav>
+    <label class="global-search">
+      <span class="sr-only">Search the complete CERN catalogue</span>
+      <input id="global-search" type="search" placeholder="Search the complete CERN catalogue" autocomplete="off">
+    </label>
+    <span class="read-only-badge" title="No hardware access or writes to CERN">OFFLINE · READ ONLY</span>
+    <input id="replay-file" type="file" accept="application/json,.json" hidden>
+  </header>
+
+  <main id="desktop" aria-label="CERN GEM desktop">
+    <aside class="desktop-icons" aria-label="Applications">
+      <button data-window="overview"><img src="/assets/gem2red.png" alt=""><span>Complexity<br>Map</span></button>
+      <button data-window="library"><img src="/assets/pc.png" alt=""><span>Complete<br>Catalogue</span></button>
+      <button data-window="documents"><span class="pixel-icon document-icon" aria-hidden="true"></span><span>Document<br>Gallery</span></button>
+      <button data-window="protocol"><span class="pixel-icon scope-icon" aria-hidden="true"></span><span>Protocol<br>Workbench</span></button>
+      <button data-window="firmware"><span class="pixel-icon chip-icon" aria-hidden="true"></span><span>FELIX<br>Firmware</span></button>
+      <button data-window="research"><img src="/assets/gem3red.png" alt=""><span>Research<br>Paths</span></button>
+      <button data-window="helios"><span class="pixel-icon ring-icon" aria-hidden="true"></span><span>HELIOS<br>Lab</span></button>
+      <button data-window="atelier"><span class="pixel-icon pen-icon" aria-hidden="true"></span><span>Atelier<br>Input Lab</span></button>
+    </aside>
+
+    <section class="window" id="window-overview" data-name="overview" style="--x: 150px; --y: 24px;" aria-labelledby="overview-title">
+      <div class="title-bar">
+        <h1 id="overview-title">CERN / Complexity Map</h1>
+        <div class="window-controls"><button data-minimize aria-label="Minimize Complexity Map">_</button><button data-maximize aria-label="Maximize Complexity Map">□</button><button data-close aria-label="Close Complexity Map">×</button></div>
+      </div>
+      <div class="window-body overview-body">
+        <div class="hero">
+          <div>
+            <p class="eyebrow">ATLAS READOUT · DIGITAL RESEARCH INTERFACE</p>
+            <h2>CERN, composed—not compressed.</h2>
+            <p>Explore the corpus by interacting concerns rather than by folders. Every level leads back to original documents, firmware, HDL, software, simulations, and provenance.</p>
+          </div>
+          <div class="build-stamp"><span>CATALOGUE</span><strong id="build-id">loading</strong><span id="source-state">verifying evidence</span></div>
+        </div>
+        <div class="metric-strip" id="overview-metrics" aria-label="Catalogue totals"></div>
+        <section aria-labelledby="ladder-title">
+          <div class="section-heading"><h3 id="ladder-title">Complexity is a route, not a rating</h3><span>Select a level to open the complete filtered catalogue</span></div>
+          <div class="complexity-grid" id="complexity-grid"></div>
+        </section>
+        <section class="system-section" aria-labelledby="chain-title">
+          <div class="section-heading"><h3 id="chain-title">One corpus, several interacting domains</h3><span>Purpose colors preserve the gallery rubric</span></div>
+          <div class="system-chain">
+            <button data-query="TIM" class="domain amber"><small>TIM / TTC</small><strong>Timing</strong><span>clock · trigger · busy</span></button>
+            <i aria-hidden="true">→</i>
+            <button data-query="LCB" class="domain violet"><small>LCB / STAR</small><strong>Framing</strong><span>symbols · tags · commands</span></button>
+            <i aria-hidden="true">→</i>
+            <button data-query="FELIX" class="domain cyan"><small>FELIX</small><strong>Readout</strong><span>links · firmware · transport</span></button>
+            <i aria-hidden="true">→</i>
+            <button data-query="Wupper" class="domain green"><small>WUPPER / HOST</small><strong>DMA</strong><span>descriptors · buffers · tools</span></button>
+            <i aria-hidden="true">→</i>
+            <button data-window="research" class="domain rose"><small>GEM CONSOLE</small><strong>Evidence</strong><span>scene · journal · capsule</span></button>
+          </div>
+        </section>
+        <div class="overview-panels">
+          <section><h3>Working now</h3><ul class="check-list"><li>Complete catalogue search with original evidence links</li><li>226 first-page document previews with preserved C/N classifications</li><li>LCB 8b/6b and STAR/Flink logical decoders</li><li>FELIX build and timestamp-variant inspection</li><li>Deterministic JSON capsules and optional sonification</li></ul></section>
+          <section><h3>Evidence boundary</h3><p>Replays are synthetic and HDL-derived. They are not detector captures, cycle-accurate simulations, timing closure, or hardware health. No device operation is exposed.</p><button data-window="protocol" class="primary">Open the protocol workbench</button></section>
+        </div>
+      </div>
+    </section>
+
+    <section class="window" id="window-library" data-name="library" style="--x: 175px; --y: 42px;" aria-labelledby="library-title" hidden>
+      <div class="title-bar"><h1 id="library-title">CERN / Complete Catalogue</h1><div class="window-controls"><button data-minimize aria-label="Minimize Complete Catalogue">_</button><button data-maximize aria-label="Maximize Complete Catalogue">□</button><button data-close aria-label="Close Complete Catalogue">×</button></div></div>
+      <div class="window-body">
+        <div class="filter-grid library-filters">
+          <label class="wide">Search<input id="library-search" type="search" placeholder="Path, digest, description, subsystem…"></label>
+          <label>Complexity<select id="complexity-filter"><option value="">All C levels</option><option value="1">C1 foundational</option><option value="2">C2 subsystem</option><option value="3">C3 integrated</option><option value="4">C4 cross-domain</option></select></label>
+          <label>Novelty<select id="novelty-filter"><option value="">All N levels</option><option value="1">N1 established</option><option value="2">N2 specialized</option><option value="3">N3 integration</option><option value="4">N4 exploratory</option></select></label>
+          <label>Purpose<select id="purpose-filter"><option value="">All purposes</option></select></label>
+          <label>Topic<select id="topic-filter"><option value="">All topics</option></select></label>
+          <label>Original section<select id="category-filter"><option value="">All sections</option></select></label>
+          <label>Sort<select id="sort-order"><option value="path">Path</option><option value="complexity">Complexity then path</option><option value="size-desc">Largest first</option><option value="novelty">Novelty then path</option></select></label>
+          <button id="clear-filters">Clear filters</button>
+        </div>
+        <div class="result-bar"><strong id="library-count">0 entries</strong><span id="library-page-label"></span><span class="classification-note">C/N are navigation heuristics; origin is shown per entry.</span></div>
+        <div class="library-layout">
+          <div class="results-pane">
+            <div class="table-scroll"><table class="data-table" id="library-table"><thead><tr><th>Artifact</th><th>C</th><th>N</th><th>Purpose</th><th>Format</th><th>Bytes</th></tr></thead><tbody id="library-rows"></tbody></table></div>
+            <div class="pagination"><button id="page-prev">← Previous</button><button id="page-next">Next →</button></div>
+          </div>
+          <aside class="entry-detail" id="entry-detail" aria-live="polite"><p>Select an artifact to inspect its evidence record.</p></aside>
+        </div>
+      </div>
+    </section>
+
+    <section class="window" id="window-documents" data-name="documents" style="--x: 190px; --y: 56px;" aria-labelledby="documents-title" hidden>
+      <div class="title-bar"><h1 id="documents-title">CERN / Document Image Gallery</h1><div class="window-controls"><button data-minimize aria-label="Minimize Document Gallery">_</button><button data-maximize aria-label="Maximize Document Gallery">□</button><button data-close aria-label="Close Document Gallery">×</button></div></div>
+      <div class="window-body">
+        <p class="window-intro">First-page previews of PDF and presentation material. Original gallery C/N/color/purpose assignments and document digests are preserved.</p>
+        <div class="filter-grid document-filters">
+          <label class="wide">Search documents<input id="document-search" type="search" placeholder="Title, path, purpose…"></label>
+          <label>Complexity<select id="document-complexity"><option value="">All C levels</option><option value="1">C1 foundational</option><option value="2">C2 subsystem</option><option value="3">C3 integrated</option><option value="4">C4 cross-domain</option></select></label>
+          <label>Purpose<select id="document-purpose"><option value="">All purposes</option></select></label>
+          <button id="document-clear">Clear filters</button>
+        </div>
+        <div class="result-bar"><strong id="document-count">0 documents</strong><span>Images are navigation aids, not complete-document analysis.</span></div>
+        <div class="document-grid" id="document-grid"></div>
+        <div class="pagination"><button id="document-page-prev">← Previous documents</button><button id="document-page-next">More documents →</button></div>
+      </div>
+    </section>
+
+    <section class="window" id="window-protocol" data-name="protocol" style="--x: 160px; --y: 34px;" aria-labelledby="protocol-title" hidden>
+      <div class="title-bar"><h1 id="protocol-title">CERN / Protocol Workbench</h1><div class="window-controls"><button data-minimize aria-label="Minimize Protocol Workbench">_</button><button data-maximize aria-label="Maximize Protocol Workbench">□</button><button data-close aria-label="Close Protocol Workbench">×</button></div></div>
+      <div class="window-body">
+        <div class="protocol-banner"><div><strong>HDL-derived logical observation</strong><span>Independent LCB and STAR/Flink models. No direct protocol translation, cycle equivalence, or hardware connection is claimed.</span></div><span class="synthetic-badge">SYNTHETIC REPLAY</span></div>
+        <div class="protocol-toolbar">
+          <label>Demonstration<select id="scenario-select"></select></label>
+          <label>ASIC<select id="asic-select"><option>ABC</option><option>HCC</option></select></label>
+          <label>HCC ID<input id="hcc-id" type="number" min="0" max="30" value="5"></label>
+          <button id="export-replay">Export replay JSON</button>
+        </div>
+        <div class="protocol-layout">
+          <div class="protocol-main">
+            <label class="stream-label">LCB symbol pairs, or STAR/Flink nibbles<textarea id="stream-input" rows="4" spellcheck="false" aria-describedby="stream-help"></textarea></label>
+            <div id="stream-help" class="field-help">LCB: two hexadecimal bytes per pair, one pair per line. STAR: hexadecimal nibbles separated by spaces or lines.</div>
+            <div class="decode-row"><button id="decode-stream" class="primary">Decode stream</button><span id="protocol-summary" aria-live="polite"></span></div>
+            <div class="pair-lab"><strong>LCB pair laboratory</strong><label>Symbol 0<input id="lcb-first" value="72" maxlength="2" inputmode="hexadecimal"></label><label>Frame<input id="lcb-second" value="AA" maxlength="2" inputmode="hexadecimal"></label><button id="decode-pair">Decode pair</button><span>Example: 72 / AA = D02 + D42, L0A map and tag.</span></div>
+            <div class="scope-panel"><div class="scope-heading"><strong>GEM VDI-style observation scope</strong><span>Horizontal axis: logical event index, not measured time</span></div><canvas id="signal-scope" width="1000" height="320" role="img" aria-label="Decoded protocol event scope"></canvas></div>
+            <div class="transport"><button id="replay-play" class="primary">Play</button><button id="replay-step">Step</button><button id="replay-reset">Reset</button><label>Speed<select id="replay-speed"><option value="900">0.5×</option><option value="450" selected>1×</option><option value="150">3×</option></select></label><span id="replay-position">Stopped at observation 0</span></div>
+            <div class="table-scroll protocol-events-scroll"><table class="data-table"><thead><tr><th>#</th><th>Symbol(s)</th><th>Observation</th><th>Fields</th></tr></thead><tbody id="protocol-events"></tbody></table></div>
+          </div>
+          <aside class="protocol-side">
+            <section><h3>Current observation</h3><div id="protocol-inspector"><p>Decode a stream, then step through its observations.</p></div></section>
+            <details><summary>LCB 8b/6b symbol reference</summary><div id="lcb-reference" class="symbol-reference"></div></details>
+            <details><summary>STAR/Flink symbol reference</summary><div id="star-reference" class="symbol-reference"></div></details>
+            <section class="source-note"><h3>Source and limits</h3><p>The LCB model covers symbol decoding, tags, BCR/L0A fields, command filtering, and K3 fields. It does not reproduce VHDL pipeline delays or analog/link behavior.</p><p>The STAR/Flink model follows PR/LP selection and three-symbol L0ID assembly. Invalid nibbles do not silently become valid data.</p><button id="open-lcb-source">Open original LCB HDL evidence</button><button id="open-star-source">Open original STAR HDL evidence</button></section>
+            <button id="add-replay-capsule">Add this replay to evidence capsule</button>
+          </aside>
+        </div>
+      </div>
+    </section>
+
+    <section class="window" id="window-firmware" data-name="firmware" style="--x: 185px; --y: 48px;" aria-labelledby="firmware-title" hidden>
+      <div class="title-bar"><h1 id="firmware-title">CERN / FELIX Firmware Builds</h1><div class="window-controls"><button data-minimize aria-label="Minimize FELIX Firmware">_</button><button data-maximize aria-label="Maximize FELIX Firmware">□</button><button data-close aria-label="Close FELIX Firmware">×</button></div></div>
+      <div class="window-body">
+        <p class="window-intro">Browse parsed filenames and original artifact evidence. Same-day timestamp variants remain separate. No flashing, configuration, or driver operation is available.</p>
+        <div class="filter-grid firmware-filters"><label class="wide">Search builds<input id="firmware-search" type="search" placeholder="FLX712, STRIPS, branch, release, build…"></label><label>Channels<select id="channel-filter"><option value="">All channel counts</option></select></label><label>Card<select id="card-filter"><option value="">All cards</option></select></label><button id="firmware-clear">Clear filters</button></div>
+        <div class="result-bar"><strong id="firmware-count">0 builds</strong><span id="firmware-artifact-count"></span></div>
+        <div class="firmware-layout"><div class="table-scroll"><table class="data-table"><thead><tr><th>Build</th><th>Card / target</th><th>Channels</th><th>Clock</th><th>Release</th><th>Date</th><th>Artifacts</th></tr></thead><tbody id="firmware-rows"></tbody></table></div><aside class="entry-detail" id="build-detail"><p>Select a build to inspect its branch, timestamp variants, and source artifacts.</p></aside></div>
+      </div>
+    </section>
+
+    <section class="window" id="window-research" data-name="research" style="--x: 200px; --y: 62px;" aria-labelledby="research-title" hidden>
+      <div class="title-bar"><h1 id="research-title">CERN / Research Paths</h1><div class="window-controls"><button data-minimize aria-label="Minimize Research Paths">_</button><button data-maximize aria-label="Maximize Research Paths">□</button><button data-close aria-label="Close Research Paths">×</button></div></div>
+      <div class="window-body">
+        <div class="hero compact"><div><p class="eyebrow">BRIDGES WITHOUT ERASING DIFFERENCES</p><h2>Compose mechanisms. Keep evidence levels.</h2><p>Working tools and research proposals are labeled separately. Cross-domain does not mean cross-wiring incompatible hardware.</p></div></div>
+        <div class="bridge-grid" id="bridge-grid"></div>
+        <section class="rubric-section"><h3>The complete rubric remains visible</h3><div class="rubric-grid"><div><strong>C1 · foundational</strong><p>Vocabulary, orientation, reference, and provenance.</p></div><div><strong>C2 · subsystem</strong><p>A bounded mechanism or component understandable largely on its own.</p></div><div><strong>C3 · integrated</strong><p>Interacting protocol, timing, firmware, software, or validation concerns.</p></div><div><strong>C4 · cross-domain</strong><p>End-to-end behavior across detector, FPGA, transport, host, and evidence.</p></div></div><p>Novelty describes the integration within this collection, not simply its date. Colors describe purpose, never quality or system health.</p></section>
+      </div>
+    </section>
+
+    <section class="window" id="window-helios" data-name="helios" style="--x: 165px; --y: 28px;" aria-labelledby="helios-title" hidden>
+      <div class="title-bar"><h1 id="helios-title">HELIOS / Our Virtual Collider Laboratory</h1><div class="window-controls"><button data-minimize aria-label="Minimize HELIOS Lab">_</button><button data-maximize aria-label="Maximize HELIOS Lab">□</button><button data-close aria-label="Close HELIOS Lab">×</button></div></div>
+      <div class="window-body">
+        <div class="lab-banner"><div><p class="eyebrow">OUR OWN MACHINE · OUR OWN DETECTOR · OUR OWN READOUT</p><h2>Build an event from beam to bytes.</h2><p>HELIOS and MERIDIAN are original virtual models informed by the CERN evidence collection. They are not CERN, ATLAS, or FELIX operational systems.</p></div><div class="lab-names"><span>HELIOS · collider</span><span>MERIDIAN · detector</span><span>FLINT · readout</span></div></div>
+        <div class="lab-config" aria-label="Virtual laboratory configuration">
+          <label>Random seed<input id="helios-seed" data-helios-config type="number" min="0" max="4294967295" step="1" value="20261106"></label>
+          <label>Target energy / beam (GeV)<input id="helios-energy" data-helios-config type="number" min="1" max="14000" step="50" value="6800"></label>
+          <label>Bunches / beam<input id="helios-bunches" data-helios-config type="number" min="1" max="2800" step="1" value="4"></label>
+          <label>β* (m)<input id="helios-beta" data-helios-config type="number" min="0.05" max="20" step="0.05" value="0.6"></label>
+          <label>Solenoid field (T)<input id="meridian-field" data-helios-config type="number" min="0.1" max="8" step="0.1" value="2"></label>
+          <label>Muon pT trigger (GeV)<input id="meridian-muon-trigger" data-helios-config type="number" min="0.01" max="10000" step="1" value="10"></label>
+          <label>Scalar pT trigger (GeV)<input id="meridian-sumpt-trigger" data-helios-config type="number" min="0.01" max="100000" step="5" value="80"></label>
+          <label>FLINT links<select id="flint-channels" data-helios-config><option value="4">4 links</option><option value="8">8 links</option><option value="12">12 links</option><option value="24" selected>24 links</option></select></label>
+          <label>FLINT buffer (KiB)<input id="flint-buffer" data-helios-config type="number" min="0.001" max="1048576" step="0.001" value="64"></label>
+          <button id="machine-reset">Reset laboratory</button>
+        </div>
+        <div class="machine-console">
+          <section class="machine-panel"><h3>HELIOS accelerator</h3><canvas id="helios-accelerator-canvas" width="640" height="300" role="img" aria-label="Virtual HELIOS accelerator and bunch display"></canvas></section>
+          <section class="machine-panel"><h3>Beam sequence <span id="helios-phase" class="machine-phase">EMPTY</span></h3><div class="machine-readout"><div><strong id="helios-beam-energy">0 GeV per beam</strong><span>virtual beam state</span></div><div><strong id="helios-crossing-count">0 generated crossings</strong><span>25 ns nominal labels</span></div><div><strong id="helios-queue">0 bytes</strong><span>FLINT output buffer</span></div></div><div class="machine-buttons"><button id="machine-inject" class="primary">1 · Inject at 450 GeV</button><button id="machine-ramp">2 · Ramp to target</button><button id="machine-stabilize">3 · Stabilize beams</button><button id="machine-dump">Dump beams</button></div><hr><div class="machine-buttons"><button id="helios-collide" class="primary">Generate one crossing</button><button id="helios-run-ten">Run 10 crossings</button><button id="flint-drain">Drain host by 8 KiB</button></div><p class="field-help">The sequence is deliberate: no collisions before stable beams. Controls alter only this deterministic virtual model.</p></section>
+        </div>
+        <div class="lab-section-title"><h3>MERIDIAN event display</h3><span>Transverse cylindrical view · our geometry, not ATLAS engineering geometry</span></div>
+        <div class="detector-layout">
+          <section class="lab-panel"><canvas id="meridian-detector-canvas" width="640" height="640" role="img" aria-label="MERIDIAN particle tracks and detector hits"></canvas></section>
+          <section class="lab-panel"><h3 id="helios-event-title">No collision generated</h3><div class="lab-metric-grid" id="helios-event-metrics"></div><div id="helios-inspector"><p>Inject and stabilize the beams, then generate a crossing.</p></div><div class="lab-actions"><button id="helios-export">Export event JSON</button><button id="helios-add-capsule">Add event to capsule</button></div></section>
+        </div>
+        <div class="lab-section-title"><h3>FLINT link and DMA monitor</h3><span>16-byte logical words · at most 16 records per descriptor · no binary FELIX compatibility claim</span></div>
+        <div class="flint-layout">
+          <section class="lab-panel"><canvas id="flint-readout-canvas" width="960" height="220" role="img" aria-label="FLINT link occupancy and backpressure"></canvas><div class="table-scroll helios-descriptors"><table class="data-table"><thead><tr><th>Descriptor</th><th>Link</th><th>Records</th><th>Bytes</th><th>Offset / state</th><th>Flag</th></tr></thead><tbody id="helios-event-table"></tbody></table></div></section>
+          <aside class="lab-panel"><h3>Virtual status image</h3><p class="field-help">Named values only—no physical register addresses or device writes.</p><div id="flint-registers"></div><button id="helios-clear-events">Clear event journal</button></aside>
+        </div>
+        <div class="lab-section-title"><h3>Event journal</h3><span id="helios-journal-count">0 retained events</span></div>
+        <div class="table-scroll helios-journal"><table class="data-table"><thead><tr><th>Event</th><th>Particles</th><th>Hits</th><th>Scalar pT</th><th>Trigger</th><th>FLINT</th></tr></thead><tbody id="helios-journal"></tbody></table></div>
+        <div class="lab-section-title"><h3>CERN reference blueprints</h3><span>Original evidence for comparison and learning; not validation of our virtual implementation</span></div>
+        <div class="blueprint-grid" id="helios-blueprints"></div>
+        <div class="lab-boundary"><strong>What “our own CERN” means here.</strong> HELIOS creates reproducible synthetic final states. MERIDIAN applies analytic transverse track geometry and explicit layer stopping rules. FLINT turns hits into logical frames and descriptors with bounded-buffer backpressure. No quantum collision generator, calorimeter calibration, FPGA synthesis, timing closure, or physical detector operation is claimed.</div>
+      </div>
+    </section>
+
+    <section class="window" id="window-atelier" data-name="atelier" style="--x: 155px; --y: 24px;" aria-labelledby="atelier-title" hidden>
+      <div class="title-bar"><h1 id="atelier-title">Atelier / Virtual Input and Drawing Laboratory</h1><div class="window-controls"><button data-minimize aria-label="Minimize Atelier">_</button><button data-maximize aria-label="Maximize Atelier">□</button><button data-close aria-label="Close Atelier">×</button></div></div>
+      <div class="window-body">
+        <div class="lab-banner"><div><p class="eyebrow">KEYBOARD · MOUSE · TABLET · VECTOR WORKSPACE</p><h2>Three devices. One drawing surface.</h2><p>An original GEM/Artline-inspired workbench with calibrated tablet mapping and real vector objects. Browser input stays application-local unless you explicitly run an opt-in system backend.</p></div><div class="lab-names"><span>REQUEST / SAMPLE</span><span>UPPER-LEFT ORIGIN</span><span>SVG / PNG / JSON</span></div></div>
+        <div class="atelier-toolbar" aria-label="Drawing tools">
+          <button data-atelier-tool="selector" aria-pressed="false" title="Selector (V)">Selector</button><button data-atelier-tool="sketch" aria-pressed="true" title="Sketch (S)">Sketch</button><button data-atelier-tool="quill" aria-pressed="false" title="Quill anchors (Q)">Quill</button><button data-atelier-tool="rectangle" aria-pressed="false" title="Rectangle (R)">Rectangle</button><button data-atelier-tool="ellipse" aria-pressed="false" title="Ellipse / circle (C)">Ellipse</button><button data-atelier-tool="line" aria-pressed="false" title="Line (L)">Line</button><button data-atelier-tool="text" aria-pressed="false" title="Text (T)">Text</button>
+          <span class="tool-separator"></span><button id="atelier-finish-quill" title="Finish an open Quill path">Finish path</button><button id="atelier-close-quill" title="Close the Quill shape">Close shape</button><span class="tool-separator"></span><button id="atelier-undo">Undo</button><button id="atelier-redo">Redo</button><button id="atelier-delete">Delete</button><button id="atelier-new" title="Clear the drawing; Undo restores it">New</button>
+        </div>
+        <div class="atelier-attributes" aria-label="Drawing attributes">
+          <label>Line color<input id="atelier-stroke" type="color" value="#17233b"></label><label>Fill color<input id="atelier-fill" type="color" value="#62d9ff"></label><label class="check-label"><input id="atelier-hollow" type="checkbox" checked> Hollow</label><label>Line width<input id="atelier-width" type="number" min="0.5" max="64" step="0.5" value="3"></label><label>Corner radius<input id="atelier-corner-radius" type="number" min="0" max="200" value="0"></label><label>Text size<input id="atelier-font-size" type="number" min="6" max="160" value="26"></label><label>Pressure<input id="atelier-pressure" type="range" min="0.05" max="1" step="0.05" value="0.5"></label><label class="check-label"><input id="atelier-pressure-enabled" type="checkbox"> Pressure width</label><label class="check-label"><input id="atelier-smooth-quill" type="checkbox" checked> Smooth Quill</label><label>Grid<input id="atelier-grid-size" type="number" min="1" max="200" value="20"></label><label class="check-label"><input id="atelier-grid-visible" type="checkbox" checked> Show grid</label><label class="check-label"><input id="atelier-snap" type="checkbox"> Snap</label><label>Layer<select id="atelier-layer"><option value="1">Layer 1</option><option value="2">Layer 2</option><option value="3">Layer 3</option></select></label><span class="check-label">Visible <label><input id="atelier-layer-1" type="checkbox" checked>1</label><label><input id="atelier-layer-2" type="checkbox" checked>2</label><label><input id="atelier-layer-3" type="checkbox" checked>3</label></span>
+        </div>
+        <div class="atelier-layout">
+          <section class="atelier-screen-panel" aria-label="Virtual screen and vector drawing">
+            <div class="section-heading"><h3>Physical screen / draw area</h3><span id="atelier-object-count">0 vector elements</span></div>
+            <div class="atelier-screen-scroll"><canvas id="atelier-canvas" width="960" height="640" role="img" aria-label="Atelier vector drawing canvas"></canvas></div>
+            <div class="atelier-status"><span id="atelier-coordinate-status">RAW 0.500,0.500 · SCREEN 480,320</span><span>Zoom <strong id="atelier-zoom-label">100%</strong> · mouse wheel</span></div>
+            <div class="atelier-file-actions"><button id="atelier-export-json">Save JSON</button><button id="atelier-export-svg">Export SVG</button><button id="atelier-export-png">Export PNG</button><button id="atelier-export-gem">Export GEM</button><button id="atelier-export-coo">Export COO</button><button id="atelier-export-eps">Export EPS</button><button id="atelier-import">Import vectors</button><button id="atelier-export-events">Export input events</button><input id="atelier-import-file" type="file" accept="application/json,.json,.gem,.coo,.eps" hidden></div>
+            <div class="atelier-note"><strong>Drawing controls:</strong> Ctrl constrains squares, circles, and 45° lines. Shift draws from center. Sketch never snaps to grid. Quill uses clicks for anchors, Backspace to remove the last anchor, Enter to finish open, and double-click to close. F1 opens the manuals.</div>
+          </section>
+          <aside class="atelier-input-panel" aria-label="Virtual input devices">
+            <div class="atelier-tabs" role="tablist"><button data-input-tab="tablet" role="tab" aria-selected="true">Tablet</button><button data-input-tab="mouse" role="tab" aria-selected="false">Mouse</button><button data-input-tab="keyboard" role="tab" aria-selected="false">Keyboard</button><button data-input-tab="events" role="tab" aria-selected="false">Events</button></div>
+            <div class="atelier-input-content" data-input-panel="tablet" role="tabpanel">
+              <h3>Absolute tablet / stylus</h3><canvas id="atelier-tablet-canvas" width="520" height="360" role="img" aria-label="Virtual drawing tablet and calibrated work area"></canvas>
+              <div class="atelier-mapping"><label>Tablet family<select id="atelier-tablet-profile"><option value="mm961">SummaSketch 961 · 9×6 · 508 LPI</option><option value="mm1201" selected>SummaSketch 1201 · 11.7² · 508 LPI</option><option value="mm1812">Summa MM1812 · 18×12 · 1016 LPI</option></select></label><label>Mapping preset<select id="atelier-mapping-preset"><option value="full">Full tablet → full screen</option><option value="center">Center work area → full screen</option><option value="left">Left half → full screen</option><option value="right">Full tablet → right half</option><option value="quadrant">Lower-right quadrant → quadrant</option><option value="custom">Custom rectangles</option></select></label><label>Scaling<select id="atelier-aspect"><option value="stretch">Independent X/Y</option><option value="preserve">Preserve aspect</option></select></label><label class="check-label"><input id="atelier-clip" type="checkbox" checked> Clip outside work area</label>
+                <div class="atelier-mapping-grid"><span class="atelier-mapping-title">Work area percentages · X0 Y0 X1 Y1</span><label>X0<input id="atelier-work-x0" type="number" min="0" max="99" step="1" value="0"></label><label>Y0<input id="atelier-work-y0" type="number" min="0" max="99" step="1" value="0"></label><label>X1<input id="atelier-work-x1" type="number" min="1" max="100" step="1" value="100"></label><label>Y1<input id="atelier-work-y1" type="number" min="1" max="100" step="1" value="100"></label><span class="atelier-mapping-title">Screen area percentages · X0 Y0 X1 Y1</span><label>X0<input id="atelier-screen-x0" type="number" min="0" max="99" step="1" value="0"></label><label>Y0<input id="atelier-screen-y0" type="number" min="0" max="99" step="1" value="0"></label><label>X1<input id="atelier-screen-x1" type="number" min="1" max="100" step="1" value="100"></label><label>Y1<input id="atelier-screen-y1" type="number" min="1" max="100" step="1" value="100"></label></div>
+                <span id="atelier-mapping-readout"></span>
+              </div>
+            </div>
+            <div class="atelier-input-content" data-input-panel="mouse" role="tabpanel" hidden>
+              <h3>Relative mouse / locator</h3><canvas id="atelier-mouse-canvas" width="520" height="300" role="img" aria-label="Virtual relative-motion mouse pad"></canvas><p class="field-help">Move inside the pad to update the shared cursor. Hold the left button and move to drag with the active tool. The wheel changes canvas zoom.</p><label>Motion gain<input id="atelier-mouse-gain" type="number" min="0.1" max="4" step="0.1" value="1"></label><div class="atelier-note">Click, double-click, and drag use the left button, following the Artline interaction model. Right-click is not required for drawing.</div>
+            </div>
+            <div class="atelier-input-content" data-input-panel="keyboard" role="tabpanel" hidden>
+              <h3>Virtual keyboard / string input</h3><div class="atelier-keyboard-status"><label>Input target<select id="atelier-key-target"><option value="text">Text buffer</option><option value="tools">Tool shortcuts</option></select></label><label>VDI mode<select id="atelier-mode"><option value="1">REQUEST</option><option value="2">SAMPLE</option></select></label></div><label>Keyboard buffer<input id="atelier-key-buffer" readonly value=""></label><label>Text element content<textarea id="atelier-text-content" rows="2">HELIO</textarea></label><div id="atelier-keyboard" aria-label="On-screen keyboard"></div><p class="field-help">Tool target: V Selector, S Sketch, Q Quill, R Rectangle, C Circle, L Line, T Text, G Grid, U Undo. Ctrl-Z/Ctrl-Y undo/redo; Ctrl-S saves JSON. Physical keyboard input is captured only while Atelier is active and no form field has focus.</p>
+            </div>
+            <div class="atelier-input-content" data-input-panel="events" role="tabpanel" hidden>
+              <h3>Input event stream</h3><p class="field-help">Logical sequence numbers, not timestamps or hardware packets. Other local components can consume the browser’s `atelier-input` event.</p><div class="table-scroll atelier-event-table"><table class="data-table"><thead><tr><th>#</th><th>Device</th><th>Type</th><th>X,Y</th><th>Mode</th></tr></thead><tbody id="atelier-event-rows"></tbody></table></div>
+            </div>
+          </aside>
+        </div>
+        <details class="atelier-references" id="atelier-references"><summary><strong>Original Digital Research and Artline references</strong> · manuals, driver source, and VDI input model</summary><div class="atelier-reference-grid">
+          <a href="/artline/user-reference" target="_blank" rel="noopener"><strong>Artline User Reference Guide</strong><small>Mouse techniques, toolbox, Quill, Sketch, shapes, text, grid, layers, undo · November 1990</small></a>
+          <a href="/artline/installation" target="_blank" rel="noopener"><strong>Installation & Startup Tutorial</strong><small>Pointing-device setup, keyboard commands, tablet families · November 1990</small></a>
+          <a href="/artline/graphics-utilities" target="_blank" rel="noopener"><strong>Graphics Utilities Guide</strong><small>Output, keyboard shortcuts, fonts, formats · August 1990</small></a>
+          <a href="/artline/supplement" target="_blank" rel="noopener"><strong>Artline Supplement #2</strong><small>Additional tools, compatibility, keyboard and mouse notes · January 1991</small></a>
+          <a href="/artline/release-notes" target="_blank" rel="noopener"><strong>Artline Release Note #3</strong><small>Late-breaking changes and supplementary behavior · January 1991</small></a>
+          <a href="/driver/IMOUSE.A86" target="_blank" rel="noopener"><strong>Original IMOUSE.A86</strong><small>Mouse/tablet modes, origins, non-square scaling, range checks, 508/1016 LPI profiles</small></a>
+          <a href="/driver/geminput.c" target="_blank" rel="noopener"><strong>GEM input event ownership</strong><small>Keyboard queue, mouse position, buttons, clicks, and event delivery</small></a>
+          <a href="/driver/vdi.html" target="_blank" rel="noopener"><strong>GEM VDI reference</strong><small>Locator, string, choice, request/sample input functions and drawing operations</small></a>
+        </div></details>
+        <div class="lab-boundary"><strong>Compatibility boundary.</strong> Atelier remains application-local in the browser. Optional system tools add real XTEST input, PTY-based Summa emulation, a resident DOS INT 33h test driver, and specification-based .GEM/.COO/.EPS imports and exports. They do not use /dev/uinput, emit into your desktop by default, or claim full Artline import/round-trip compatibility.</div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="task-bar"><div id="task-buttons" aria-label="Open windows"></div><button id="capsule-button" title="Open evidence capsule">Capsule: <strong id="capsule-count">0</strong></button><span id="footer-status">Loading catalogue…</span></footer>
+
+  <dialog id="evidence-dialog" class="evidence-dialog">
+    <div class="title-bar"><h2 id="dialog-title">Evidence</h2><button data-dialog-close aria-label="Close evidence viewer">×</button></div>
+    <div class="dialog-body"><img id="dialog-preview" alt="" hidden><dl id="dialog-metadata" class="metadata"></dl><p id="dialog-description"></p><div class="dialog-actions"><a id="dialog-source" target="_blank" rel="noopener">Open original evidence</a><a id="dialog-download">Download original</a><button id="dialog-add">Add to capsule</button><button data-dialog-close>Close</button></div></div>
+  </dialog>
+
+  <dialog id="capsule-dialog" class="evidence-dialog">
+    <div class="title-bar"><h2>Evidence capsule</h2><button data-capsule-close aria-label="Close evidence capsule">×</button></div>
+    <div class="dialog-body"><p>Capsules contain selected evidence records, provenance, your notes, the current logical replay, and explicitly synthetic HELIOS events. They do not contain unsupported conclusions or hardware state.</p><div id="capsule-items"></div><label>Research notes<textarea id="capsule-notes" rows="5" placeholder="Observations, assumptions, unresolved questions…"></textarea></label><div class="dialog-actions"><button id="capsule-export" class="primary">Export capsule JSON</button><button id="capsule-clear">Clear capsule</button><button data-capsule-close>Close</button></div></div>
+  </dialog>
+
+  <dialog id="about-dialog" class="evidence-dialog about-dialog">
+    <div class="title-bar"><h2>About CERN GEM Console</h2><button data-about-close aria-label="Close About">×</button></div>
+    <div class="dialog-body"><h3>Digital Research presentation. CERN evidence.</h3><p>This standalone console uses only local HTML, CSS, JavaScript, and Python. GEM supplies the desktop and VDI inspiration; Digital Research’s GSX/GEM material supplies the historical interface reference. No Zoe, Ablation, web API, AI service, or third-party browser package is used at runtime.</p><dl class="metadata"><dt>GEM references</dt><dd>/media/cowboy/research/GEM/Gem/vdi.html, aes.html, filefmt.html and local pixel assets</dd><dt>Digital Research reference</dt><dd>/media/cowboy/research/DigitalResearch/gsx80_86_src.zip</dd><dt>CERN evidence</dt><dd>Boutique inventory, document-image classifications, original HDL, firmware, documents, and source artifacts</dd><dt>VDI subset</dt><dd>v_clrwk, v_pline, v_fillarea, v_gtext, and clipping concepts implemented for a modern canvas. This is not a binary GEM/GSX emulator.</dd></dl><h3>Boundaries</h3><ul id="about-boundaries"></ul><p>Keyboard: Alt+1 through Alt+8 opens an application. Escape closes dialogs. Protocol replay supports Play, Step, Reset, JSON import/export, and user-initiated sound. HELIOS adds a deterministic virtual collider, detector, and readout. Atelier adds virtual keyboard, mouse, tablet, and vector drawing.</p><div class="dialog-actions"><button data-about-close>Close</button></div></div>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+  <script src="/vdi.js"></script>
+  <script src="/helios.js"></script>
+  <script src="/atelier-formats.js"></script>
+  <script src="/atelier.js"></script>
+  <script src="/atelier-ui.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>

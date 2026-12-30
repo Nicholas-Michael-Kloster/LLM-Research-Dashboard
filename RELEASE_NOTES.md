@@ -1,8 +1,12 @@
-# GEM (LLM Research Dashboard) v2.8.2 (Editable Canvas, Native Terminal, Zoe, Lume, GEM Rome OS & Unbranded Open Workspace)
+# GEM (LLM Research Dashboard) v2.8.3 (Editable Canvas, Digital Research Suite, 24 Icons, Artline, Terminal, Zoe, Lume & GEM Rome OS)
 
 100% free GNU GPL v3.0 release featuring a fully editable, drag-and-drop GEM Canvas & Quick Dock, Freeform XY desktop mode, custom solid colors and local cover wallpapers, an unbranded open workspace, and GEM Storage with freestanding C99 FastCDC/Shannon packing.
 
-## What Is New in `v2.8.2`
+## What Is New in `v2.8.3`
+
+- **Digital Research GEM Suite, 24 Authentic Pixel Icons & Clean-Room Source Code (`dr_suite`, `src/caustic/dr_suite/`, `src/caustic/icons/dr_icons/`):**
+  - Bundled all **21 authentic Digital Research / FreeGEM pixel icons** (`gem2ico`, `gem2red`, `gem3ico`, `gem3red`, `pc`, `tarfile`, `viewmax2`, `zipfile`, `rcs`, `palette`, `monitor`, `sysfont`, `edicon`, `gem3warn`, `growbox`, `screendr`, `screendr256`, `uitest`, `vgapatch`, `vtest`, `2048icon`) plus **Zoe**, **Lume**, and **GEM Rome OS** icons as 1-click selectable per-app icons via right-click -> **App Look...** (`dr:<slug>`).
+  - Merged 52 clean-room Python/JS source modules inside `caustic/dr_suite/`: 17 GEM `.RSC`/`.APP`/MZ/Fontware/C-lifter workbench tools (`gemrsc`, `gemdis`, `gemmz`, `gemlift`, `fontware_unpack`, `unpack_gemapp`), `gemseal` ChaCha20-Poly1305 AEAD, the SymPy-verified **Artline 2.0 Formula Catalog**, FlexOS `.IMD -> .IMG` converter, and the **CERN Console (HELIOS + Atelier)** studio, alongside 1-click launchers for every Digital Research book program (**Artline 2.0**, **Draw Plus**, **Graph**, **WordChart**, **Presentation Team 2.0**, **Desktop Publisher**, **Scan**, **1st Word Plus**, **GEM VDI 3.1**, **SID Debug**, **SYSTAT/FlexOS**).
 
 - **Fully Editable GEM Canvas & Quick Dock (`src/caustic/gem_os_shell.py`, `src/caustic/gem_icon_packs.py`, `src/caustic/gtk_app.py`):**
   - Right-click anywhere on Canvas -> **Edit Canvas & Layout...** to unlock the zero-clutter floating Edit Bar (hidden in normal view).
@@ -14,14 +18,14 @@
 - **Permanent GNU GPL v3.0 Full Unlock (`651ef4a`):** Unlocked all GEM features natively with zero paywall and zero license keys.
 - **GEM Storage & Presentation Team v2.0 Packing (`c8f74ae`):** Added the native GEM Storage app, freestanding C99 FastCDC + Shannon kernel, Presentation Team Slide 08/11 `.PTP` packing lab, Studio 2x PyCairo weight plates, and clean-room Artline `.AF4/.SYF` C99 outline math.
 
-## Native Downloads (`v2.8.2`)
+## Native Downloads (`v2.8.3`)
 
 | Platform | Native Stack | Direct Download / Install |
 | :--- | :--- | :--- |
-| **Linux (Ubuntu / Debian)** | **GTK3 + VTE 2.91 + Cairo** | `llm-research-dashboard_2.8.2_all.deb` (`sudo apt install ./llm-research-dashboard_2.8.2_all.deb && gem-dashboard install-desktop && gem-dashboard gui`) |
+| **Linux (Ubuntu / Debian)** | **GTK3 + VTE 2.91 + Cairo** | `llm-research-dashboard_2.8.3_all.deb` (`sudo apt install ./llm-research-dashboard_2.8.3_all.deb && gem-dashboard install-desktop && gem-dashboard gui`) |
 | **Apple macOS (Universal `arm64 + x86_64`)** | **Swift + SwiftUI + AppKit + Darwin `forkpty`** | `GEM-LLM-Research-Dashboard-macOS-Universal.dmg` |
 | **Microsoft Windows x64** | **C# .NET 8 WPF + Win32 ConPTY** | `GEM-Setup-Windows-x64.exe` or portable `GEM-LLM-Research-Dashboard-Windows-x64.zip` |
-| **Python CLI & Proof Suite (All OS)** | Pure Python stdlib + bundled `.npz` LoRA | `llm_research_dashboard-2.8.2-py3-none-any.whl` / `llm_research_dashboard-2.8.2.tar.gz` |
+| **Python CLI & Proof Suite (All OS)** | Pure Python stdlib + bundled `.npz` LoRA | `llm_research_dashboard-2.8.3-py3-none-any.whl` / `llm_research_dashboard-2.8.3.tar.gz` |
 | **Direct Source Mirror** | GNU GPL v3.0 + SHA-384 | `https://www.nuclide-research.com/downloads/llm_research_dashboard-source.tar.gz` |
 
 ## Constitutional Scope

@@ -1067,6 +1067,10 @@ class CausticWindow(Gtk.ApplicationWindow):
         return self._ensure_bp_panel("lume")
 
     @property
+    def gem_dr_suite_view(self) -> Any:
+        return self._ensure_bp_panel("dr_suite")
+
+    @property
     def gem_settings_view(self) -> Any:
         return self._ensure_bp_panel("settings")
 
@@ -2332,7 +2336,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             return ("canvas", "overview", "dock")
         if aid in getattr(self, "_dynamic_plugin_views", {}):
             return (aid, "overview", "dock")
-        if aid in ("live", "dashboard", "graphs", "wordchart", "decks", "systat", "publisher", "artline", "draw", "vdi", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "help", "live_monitor", "presentation_team", "cern_hci", "storage", "terminal", "zoe", "lume", "optics", "automaton", "sunburst", "discordance", "evaluate", "intercept", "repeater", "comms", "tracking"):
+        if aid in ("live", "dashboard", "graphs", "wordchart", "decks", "systat", "publisher", "artline", "draw", "vdi", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "help", "live_monitor", "presentation_team", "cern_hci", "storage", "terminal", "zoe", "lume", "dr_suite", "optics", "automaton", "sunburst", "discordance", "evaluate", "intercept", "repeater", "comms", "tracking"):
             return (aid, "overview", "dock")
         if aid in ("action:gemz_os", "rome_os"):
             return ("rome_os", "overview", "dock")
@@ -2646,7 +2650,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             aid in getattr(self, "_dynamic_plugin_views", {})
             or aid in (
                 "canvas", "live", "dashboard", "graphs", "wordchart", "decks", "systat",
-                "publisher", "artline", "draw", "vdi", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "help", "live_monitor", "presentation_team", "cern_hci", "storage", "terminal", "zoe", "lume",
+                "publisher", "artline", "draw", "vdi", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "help", "live_monitor", "presentation_team", "cern_hci", "storage", "terminal", "zoe", "lume", "dr_suite",
                 "optics", "automaton", "sunburst", "rome_os", "action:gemz_os", "comms", "tracking",
                 "discordance", "evaluate", "intercept",
                 "evals", "models", "repeater", "fuzzer", "attest", "ptq_audit", "settings",
@@ -2673,7 +2677,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         elif aid in getattr(self, "_dynamic_plugin_views", {}):
             self.bp_tabs.set_active(aid)
             self._dynamic_plugin_views[aid].refresh()
-        elif aid in ("live", "dashboard", "optics", "automaton", "sunburst", "discordance", "repeater", "publisher", "artline", "draw", "vdi", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "help", "live_monitor", "presentation_team", "cern_hci", "storage", "terminal", "zoe", "lume", "tracking"):
+        elif aid in ("live", "dashboard", "optics", "automaton", "sunburst", "discordance", "repeater", "publisher", "artline", "draw", "vdi", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "help", "live_monitor", "presentation_team", "cern_hci", "storage", "terminal", "zoe", "lume", "dr_suite", "tracking"):
             self.bp_tabs.set_active(aid)
             if aid == "tracking" and hasattr(self, "gem_tracking_view"):
                 self.gem_tracking_view.refresh()
@@ -2697,6 +2701,8 @@ class CausticWindow(Gtk.ApplicationWindow):
                 lv = self.gem_lume_app_view
                 lv.refresh()
                 lv.open_native_window(skip_if_running=True)
+            elif aid == "dr_suite" and hasattr(self, "gem_dr_suite_view"):
+                self.gem_dr_suite_view.refresh()
             elif aid == "terminal":
                 tp = self.gem_terminal_app_view
                 if tp is not None:
@@ -2819,6 +2825,19 @@ class CausticWindow(Gtk.ApplicationWindow):
             self._set_research_status(msg)
             if not ok:
                 self.activate_shell_app("lume")
+        elif aid == "dr_suite":
+            from .gem_dr_suite_view import GemDrSuiteView
+
+            win = Gtk.Window(title="Digital Research GEM Suite")
+            win.set_default_size(1160, 760)
+            dv = GemDrSuiteView(
+                on_activate_app=self.activate_shell_app,
+                on_set_app_look=self.set_app_look,
+                on_status=self._set_research_status,
+            )
+            win.add(dv.widget)
+            win.show_all()
+            win.present()
         elif aid == "help":
             self.open_help_window()
         elif aid == "action:gemz_os":
@@ -2904,6 +2923,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             "terminal": ("Terminal", "blue"),
             "zoe": ("Zoe", "pink"),
             "lume": ("Lume", "pink"),
+            "dr_suite": ("DR Suite", "blue"),
             "optics": ("Optics", "blue"),
             "automaton": ("Automaton", "blue"),
             "sunburst": ("Sunburst", "blue"),
@@ -2945,6 +2965,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             "terminal": "terminal",
             "zoe": "zoe",
             "lume": "lume",
+            "dr_suite": "dr_suite",
             "optics": "optics",
             "automaton": "automaton",
             "sunburst": "sunburst",
@@ -3962,6 +3983,15 @@ class CausticWindow(Gtk.ApplicationWindow):
             )
             return v, v.widget, LUME_APP_CSS
 
+        def _build_dr_suite_panel() -> tuple[Any, Gtk.Widget, str]:
+            from .gem_dr_suite_view import DR_SUITE_CSS, GemDrSuiteView
+            v = GemDrSuiteView(
+                on_activate_app=self.activate_shell_app,
+                on_set_app_look=self.set_app_look,
+                on_status=self._set_research_status,
+            )
+            return v, v.widget, DR_SUITE_CSS
+
         self._page_bp_repeater = _make_lazy_host("repeater", _build_repeater_panel)
         self._page_bp_fuzzer = _make_lazy_host("fuzzer", _build_fuzzer_panel)
         self._page_bp_comms = _make_lazy_host("comms", _build_comms_panel)
@@ -3972,6 +4002,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         self._page_bp_terminal = _make_lazy_host("terminal", _build_terminal_panel)
         self._page_bp_zoe = _make_lazy_host("zoe", _build_zoe_panel)
         self._page_bp_lume = _make_lazy_host("lume", _build_lume_panel)
+        self._page_bp_dr_suite = _make_lazy_host("dr_suite", _build_dr_suite_panel)
 
         # ---- Lazy Dedicated Full-Panel App: Two-Column Settings ----
         def _build_settings_panel() -> tuple[Any, Gtk.Widget, str]:
@@ -4040,6 +4071,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             ("terminal", "Terminal", self._page_bp_terminal, "blue"),
             ("zoe", "Zoe", self._page_bp_zoe, "pink"),
             ("lume", "Lume", self._page_bp_lume, "pink"),
+            ("dr_suite", "DR Suite", self._page_bp_dr_suite, "blue"),
             ("comms", "Comms", self._page_bp_comms, "blue"),
             ("tracking", "Tracking", self._page_bp_tracking, "pink"),
             ("settings", "Settings", self._page_bp_settings, "blue"),

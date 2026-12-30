@@ -43,18 +43,18 @@ from caustic.gem_os_shell import (
 
 
 def test_catalog_integrity_and_zero_em_dashes() -> None:
-    assert len(GEM_APP_CATALOG) == 46
+    assert len(GEM_APP_CATALOG) == 47
     ids = [s.id for s in GEM_APP_CATALOG]
     assert len(ids) == len(set(ids))
-    # Page 0 = 15 dedicated telemetry/presentation apps (5x3); Page 1 = 15 Security, SYSTAT, Comms, Tracking, Settings (5x3); Page 2 = 16 1989 GEM Suite, Systems tools, Idea Vault, Capture, Live Monitor, Presentation Team, GEM VDI, Help, Terminal, Zoe & Lume
+    # Page 0 = 15 dedicated telemetry/presentation apps (5x3); Page 1 = 15 Security, SYSTAT, Comms, Tracking, Settings (5x3); Page 2 = 17 1989 GEM Suite, Systems tools, Idea Vault, Capture, Live Monitor, Presentation Team, GEM VDI, Help, Terminal, Zoe, Lume & DR Suite
     assert len([s for s in GEM_APP_CATALOG if s.page == 0]) == 15
     assert len([s for s in GEM_APP_CATALOG if s.page == 1]) == 15
-    assert len([s for s in GEM_APP_CATALOG if s.page == 2]) == 16
+    assert len([s for s in GEM_APP_CATALOG if s.page == 2]) == 17
     for s in GEM_APP_CATALOG:
         assert s.accent in ("blue", "pink", "slate")
         assert "\u2014" not in s.description
         assert "\u2014" not in s.label
-    for req in ("live", "graphs", "wordchart", "decks", "systat", "comms", "tracking", "publisher", "artline", "draw", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "live_monitor", "presentation_team", "vdi", "help", "terminal", "zoe", "lume", "optics", "automaton", "sunburst", "discordance", "intercept", "browser", "evaluate", "ptq_audit", "attest", "settings:dock", "settings:safety"):
+    for req in ("live", "graphs", "wordchart", "decks", "systat", "comms", "tracking", "publisher", "artline", "draw", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "live_monitor", "presentation_team", "vdi", "help", "terminal", "zoe", "lume", "dr_suite", "optics", "automaton", "sunburst", "discordance", "intercept", "browser", "evaluate", "ptq_audit", "attest", "settings:dock", "settings:safety"):
         assert req in GEM_APP_BY_ID
 
 
@@ -607,6 +607,26 @@ def test_terminal_app_launches_shell_and_renders_icons(tmp_path: Path) -> None:
         pump(until=lambda: win.bp_stack.get_visible_child_name() == "lume", timeout=2.0)
         assert win.bp_stack.get_visible_child_name() == "lume"
         assert win.bp_page_title_lbl.get_text() == "Lume"
+
+        # Verify all 24 Digital Research & custom icons + DR Suite (Artline formulas + 52 source files)
+        from caustic.dr_suite import list_bundled_source_files
+        from caustic.gem_icon_packs import DR_ICON_CATALOG
+        assert len(DR_ICON_CATALOG) == 24
+        assert len(list_bundled_source_files()) >= 50
+        for slug, _lbl, ipath in DR_ICON_CATALOG:
+            assert ipath.is_file(), f"missing DR icon {slug}"
+            ds = render_packed_app_icon("artline", "blue", size=48, scale=2, app_looks={"artline": f"dr:{slug}"})
+            assert ds.get_width() == 96 and ds.get_height() == 96
+
+        win.activate_shell_app("dr_suite")
+        pump(until=lambda: win.bp_stack.get_visible_child_name() == "dr_suite", timeout=2.0)
+        assert win.bp_stack.get_visible_child_name() == "dr_suite"
+        assert win.bp_page_title_lbl.get_text() == "DR Suite"
+        assert len(win.gem_dr_suite_view._formulas) > 0
+
+        win.activate_shell_app("artline")
+        pump(until=lambda: win.bp_stack.get_visible_child_name() == "artline", timeout=2.0)
+        assert win.bp_stack.get_visible_child_name() == "artline"
     finally:
         win.destroy()
         pump(until=lambda: False, timeout=0.05)
