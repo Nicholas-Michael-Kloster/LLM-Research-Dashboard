@@ -169,6 +169,7 @@ class GemInsidePresentationTeamShell:
         )
         self._summary: dict[str, Any] = summarize_live_gem_events(self._events, session_id=self._session_id)
         self._vdi_slides_bytes: dict[str, bytes] = {}
+        self._last_slides_sha384: str = ""
         self._active_slide: str = "live_merge"
         self._last_pt2_receipt: dict[str, Any] | None = None
         self._last_acc_meta: dict[str, Any] | None = None
@@ -490,10 +491,13 @@ class GemInsidePresentationTeamShell:
         *,
         session_id: str = "gem_in_pt",
     ) -> None:
+        from .gem_graph_gallery import get_or_build_live_hud
+
         if events:
             self._events = [dict(e) for e in events]
         self._session_id = str(session_id or self._session_id)
-        self.embedded_studio.set_telemetry(self._events, hud, session_id=self._session_id)
+        eff_hud = get_or_build_live_hud(self._events, hud) if (hud is None and self._events) else hud
+        self.embedded_studio.set_telemetry(self._events, eff_hud, session_id=self._session_id)
         self.refresh_all()
 
     def inject_probe(self, *, kind: str = "pass") -> dict[str, Any]:
@@ -574,7 +578,11 @@ class GemInsidePresentationTeamShell:
         self._set_status("Synced C:\\PT\\GEMLIVE.PTP and launched 1990 Presentation Team 2.0 (VGA).")
 
     def _refresh_acc_report(self) -> None:
-        acc_bytes, acc_meta = build_gem_observer_acc()
+        cached_acc = getattr(self, "_default_acc_cache", None)
+        if cached_acc is None:
+            cached_acc = build_gem_observer_acc()
+            self._default_acc_cache = cached_acc
+        acc_bytes, acc_meta = cached_acc
         if self._last_acc_meta is not None:
             acc_meta = self._last_acc_meta
         alert_str = format_balma_form_alert(self._summary)
@@ -608,8 +616,11 @@ class GemInsidePresentationTeamShell:
 
     def refresh_all(self) -> None:
         self._summary = summarize_live_gem_events(self._events, session_id=self._session_id)
-        slides = build_six_gem_pt2_slides(self._summary, kernel=self._compositor.kernel)
-        self._vdi_slides_bytes = {fname: b for fname, b, _st in slides}
+        sum_sha = str(self._summary.get("sha384", ""))
+        if sum_sha != getattr(self, "_last_slides_sha384", "") or not self._vdi_slides_bytes:
+            slides = build_six_gem_pt2_slides(self._summary, kernel=self._compositor.kernel)
+            self._vdi_slides_bytes = {fname: b for fname, b, _st in slides}
+            self._last_slides_sha384 = sum_sha
 
         # Refresh Live Trace Table (Slide 01)
         self.trace_store.clear()

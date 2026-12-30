@@ -610,6 +610,142 @@ static int clip_blit_rects(dri_vdi_ctx_t *ctx, const dri_vdi_vwk_t *vwk,
     return 1;
 }
 
+/* Alignment-safe 64-bit dual-pixel scanline helpers (portable C99, zero SSE/AVX, zero UB) */
+static void fill_u32_row(uint32_t *row, int32_t w, uint32_t val) {
+    int32_t i = 0;
+    uint64_t val64 = ((uint64_t)val << 32) | (uint64_t)val;
+    if (w <= 0) return;
+    if (((uintptr_t)row & 7u) != 0u) {
+        row[i++] = val;
+    }
+    {
+        uint64_t *p64 = (uint64_t *)(void *)(row + i);
+        int32_t pairs = (w - i) >> 1;
+        int32_t k = 0;
+        for (; k + 4 <= pairs; k += 4) {
+            p64[k]     = val64;
+            p64[k + 1] = val64;
+            p64[k + 2] = val64;
+            p64[k + 3] = val64;
+        }
+        for (; k < pairs; ++k) {
+            p64[k] = val64;
+        }
+        i += pairs << 1;
+    }
+    if (i < w) {
+        row[i] = val;
+    }
+}
+
+static void xor_u32_row_const(uint32_t *row, int32_t w, uint32_t val) {
+    int32_t i = 0;
+    uint64_t val64 = ((uint64_t)val << 32) | (uint64_t)val;
+    if (w <= 0) return;
+    if (((uintptr_t)row & 7u) != 0u) {
+        row[i++] ^= val;
+    }
+    {
+        uint64_t *p64 = (uint64_t *)(void *)(row + i);
+        int32_t pairs = (w - i) >> 1;
+        int32_t k = 0;
+        for (; k + 4 <= pairs; k += 4) {
+            p64[k]     ^= val64;
+            p64[k + 1] ^= val64;
+            p64[k + 2] ^= val64;
+            p64[k + 3] ^= val64;
+        }
+        for (; k < pairs; ++k) {
+            p64[k] ^= val64;
+        }
+        i += pairs << 1;
+    }
+    if (i < w) {
+        row[i] ^= val;
+    }
+}
+
+static void xor_u32_row_fwd(uint32_t *drow, const uint32_t *srow, int32_t w) {
+    int32_t i = 0;
+    if ((((uintptr_t)drow ^ (uintptr_t)srow) & 7u) == 0u && w >= 4) {
+        if (((uintptr_t)drow & 7u) != 0u) {
+            drow[i] ^= srow[i];
+            ++i;
+        }
+        {
+            uint64_t *dp64 = (uint64_t *)(void *)(drow + i);
+            const uint64_t *sp64 = (const uint64_t *)(const void *)(srow + i);
+            int32_t pairs = (w - i) >> 1;
+            int32_t k = 0;
+            for (; k + 4 <= pairs; k += 4) {
+                dp64[k]     ^= sp64[k];
+                dp64[k + 1] ^= sp64[k + 1];
+                dp64[k + 2] ^= sp64[k + 2];
+                dp64[k + 3] ^= sp64[k + 3];
+            }
+            for (; k < pairs; ++k) dp64[k] ^= sp64[k];
+            i += pairs << 1;
+        }
+    }
+    for (; i + 4 <= w; i += 4) {
+        drow[i]     ^= srow[i];
+        drow[i + 1] ^= srow[i + 1];
+        drow[i + 2] ^= srow[i + 2];
+        drow[i + 3] ^= srow[i + 3];
+    }
+    for (; i < w; ++i) drow[i] ^= srow[i];
+}
+
+static void or_u32_row_fwd(uint32_t *drow, const uint32_t *srow, int32_t w) {
+    int32_t i = 0;
+    if ((((uintptr_t)drow ^ (uintptr_t)srow) & 7u) == 0u && w >= 4) {
+        if (((uintptr_t)drow & 7u) != 0u) {
+            drow[i] |= srow[i];
+            ++i;
+        }
+        {
+            uint64_t *dp64 = (uint64_t *)(void *)(drow + i);
+            const uint64_t *sp64 = (const uint64_t *)(const void *)(srow + i);
+            int32_t pairs = (w - i) >> 1;
+            int32_t k = 0;
+            for (; k + 4 <= pairs; k += 4) {
+                dp64[k]     |= sp64[k];
+                dp64[k + 1] |= sp64[k + 1];
+                dp64[k + 2] |= sp64[k + 2];
+                dp64[k + 3] |= sp64[k + 3];
+            }
+            for (; k < pairs; ++k) dp64[k] |= sp64[k];
+            i += pairs << 1;
+        }
+    }
+    for (; i < w; ++i) drow[i] |= srow[i];
+}
+
+static void and_u32_row_fwd(uint32_t *drow, const uint32_t *srow, int32_t w) {
+    int32_t i = 0;
+    if ((((uintptr_t)drow ^ (uintptr_t)srow) & 7u) == 0u && w >= 4) {
+        if (((uintptr_t)drow & 7u) != 0u) {
+            drow[i] &= srow[i];
+            ++i;
+        }
+        {
+            uint64_t *dp64 = (uint64_t *)(void *)(drow + i);
+            const uint64_t *sp64 = (const uint64_t *)(const void *)(srow + i);
+            int32_t pairs = (w - i) >> 1;
+            int32_t k = 0;
+            for (; k + 4 <= pairs; k += 4) {
+                dp64[k]     &= sp64[k];
+                dp64[k + 1] &= sp64[k + 1];
+                dp64[k + 2] &= sp64[k + 2];
+                dp64[k + 3] &= sp64[k + 3];
+            }
+            for (; k < pairs; ++k) dp64[k] &= sp64[k];
+            i += pairs << 1;
+        }
+    }
+    for (; i < w; ++i) drow[i] &= srow[i];
+}
+
 int32_t dri_vdi_vro_cpyfm(dri_vdi_ctx_t *ctx, int32_t handle, int32_t logic_op,
                           const dri_grect_t *src_rect, const dri_mfdb_t *src_mfdb,
                           const dri_grect_t *dst_rect, dri_mfdb_t *dst_mfdb) {
@@ -646,7 +782,7 @@ int32_t dri_vdi_vro_cpyfm(dri_vdi_ctx_t *ctx, int32_t handle, int32_t logic_op,
             if (fill_v == 0u) {
                 memset(drow, 0, (size_t)w * sizeof(uint32_t));
             } else {
-                for (x = 0; x < w; ++x) drow[x] = fill_v;
+                fill_u32_row(drow, w, fill_v);
             }
         }
         ctx->blits_executed++;
@@ -694,7 +830,11 @@ int32_t dri_vdi_vro_cpyfm(dri_vdi_ctx_t *ctx, int32_t handle, int32_t logic_op,
             for (y = y_start; y != y_end; y += row_step) {
                 const uint32_t *srow = sbase + (size_t)(sy0 + y) * (size_t)sm->fd_w + (size_t)sx0;
                 uint32_t *drow = dbase + (size_t)(dy0 + y) * (size_t)dm->fd_w + (size_t)dx0;
-                for (x = x_start; x != x_end; x += col_step) drow[x] ^= srow[x];
+                if (col_step == 1 && sm->fd_addr != dm->fd_addr) {
+                    xor_u32_row_fwd(drow, srow, w);
+                } else {
+                    for (x = x_start; x != x_end; x += col_step) drow[x] ^= srow[x];
+                }
             }
             ctx->blits_executed++;
             return DRI_VDI_OK;
@@ -703,7 +843,11 @@ int32_t dri_vdi_vro_cpyfm(dri_vdi_ctx_t *ctx, int32_t handle, int32_t logic_op,
             for (y = y_start; y != y_end; y += row_step) {
                 const uint32_t *srow = sbase + (size_t)(sy0 + y) * (size_t)sm->fd_w + (size_t)sx0;
                 uint32_t *drow = dbase + (size_t)(dy0 + y) * (size_t)dm->fd_w + (size_t)dx0;
-                for (x = x_start; x != x_end; x += col_step) drow[x] |= srow[x];
+                if (col_step == 1 && sm->fd_addr != dm->fd_addr) {
+                    or_u32_row_fwd(drow, srow, w);
+                } else {
+                    for (x = x_start; x != x_end; x += col_step) drow[x] |= srow[x];
+                }
             }
             ctx->blits_executed++;
             return DRI_VDI_OK;
@@ -712,7 +856,11 @@ int32_t dri_vdi_vro_cpyfm(dri_vdi_ctx_t *ctx, int32_t handle, int32_t logic_op,
             for (y = y_start; y != y_end; y += row_step) {
                 const uint32_t *srow = sbase + (size_t)(sy0 + y) * (size_t)sm->fd_w + (size_t)sx0;
                 uint32_t *drow = dbase + (size_t)(dy0 + y) * (size_t)dm->fd_w + (size_t)dx0;
-                for (x = x_start; x != x_end; x += col_step) drow[x] &= srow[x];
+                if (col_step == 1 && sm->fd_addr != dm->fd_addr) {
+                    and_u32_row_fwd(drow, srow, w);
+                } else {
+                    for (x = x_start; x != x_end; x += col_step) drow[x] &= srow[x];
+                }
             }
             ctx->blits_executed++;
             return DRI_VDI_OK;
@@ -863,12 +1011,12 @@ int32_t dri_vdi_vr_recfl(dri_vdi_ctx_t *ctx, int32_t handle, const dri_grect_t *
         if (vwk->wr_mode == DRI_MD_XOR) {
             for (y = r.g_y; y < (int32_t)r.g_y + r.g_h; ++y) {
                 uint32_t *row = base + (size_t)y * (size_t)ctx->screen.fd_w + (size_t)r.g_x;
-                for (x = 0; x < r.g_w; ++x) row[x] ^= col;
+                xor_u32_row_const(row, r.g_w, col);
             }
         } else {
             for (y = r.g_y; y < (int32_t)r.g_y + r.g_h; ++y) {
                 uint32_t *row = base + (size_t)y * (size_t)ctx->screen.fd_w + (size_t)r.g_x;
-                for (x = 0; x < r.g_w; ++x) row[x] = col;
+                fill_u32_row(row, r.g_w, col);
             }
         }
         return DRI_VDI_OK;
@@ -893,26 +1041,220 @@ int32_t dri_vdi_v_bar(dri_vdi_ctx_t *ctx, int32_t handle, const dri_grect_t *rec
     return dri_vdi_vr_recfl(ctx, handle, rect);
 }
 
+static uint8_t cs_outcode(int32_t x, int32_t y, int32_t xmin, int32_t ymin, int32_t xmax, int32_t ymax) {
+    uint8_t code = 0u;
+    if (x < xmin) code |= 1u;
+    else if (x > xmax) code |= 2u;
+    if (y < ymin) code |= 4u;
+    else if (y > ymax) code |= 8u;
+    return code;
+}
+
 int32_t dri_vdi_v_pline(dri_vdi_ctx_t *ctx, int32_t handle, int16_t x0, int16_t y0, int16_t x1, int16_t y1) {
     dri_vdi_vwk_t *vwk = get_vwk(ctx, handle);
+    dri_grect_t clip = {0, 0, 0, 0};
+    int32_t cx0 = x0, cy0 = y0, cx1 = x1, cy1 = y1;
+    int32_t xmin, ymin, xmax, ymax;
+    uint8_t c0, c1;
     int32_t dx, dy, sx, sy, err, e2;
-    int32_t cx = x0, cy = y0;
+
     if (!vwk || !ctx->screen.fd_addr) {
         return DRI_VDI_ERR_INVAL;
     }
-    dx = (x1 >= x0) ? ((int32_t)x1 - x0) : ((int32_t)x0 - x1);
-    dy = -((y1 >= y0) ? ((int32_t)y1 - y0) : ((int32_t)y0 - y1));
-    sx = (x0 < x1) ? 1 : -1;
-    sy = (y0 < y1) ? 1 : -1;
-    err = dx + dy;
+    clip.g_w = (int16_t)ctx->screen.fd_w;
+    clip.g_h = (int16_t)ctx->screen.fd_h;
+    if (vwk->clip_on && !dri_rc_intersect(&vwk->clip_rect, &clip)) {
+        ctx->clipped_pixels_prevented++;
+        return DRI_VDI_OK;
+    }
+    xmin = clip.g_x;
+    ymin = clip.g_y;
+    xmax = (int32_t)clip.g_x + clip.g_w - 1;
+    ymax = (int32_t)clip.g_y + clip.g_h - 1;
+    if (xmax < xmin || ymax < ymin) {
+        return DRI_VDI_OK;
+    }
+
+    /* Fast path: axis-aligned horizontal span uses 64-bit scanline fill */
+    if (cy0 == cy1 && ctx->screen.fd_nplanes == 32u) {
+        int32_t lx0 = (cx0 < cx1) ? cx0 : cx1;
+        int32_t lx1 = (cx0 < cx1) ? cx1 : cx0;
+        if (cy0 < ymin || cy0 > ymax || lx1 < xmin || lx0 > xmax) {
+            ctx->clipped_pixels_prevented++;
+            return DRI_VDI_OK;
+        }
+        if (lx0 < xmin) { ctx->clipped_pixels_prevented += (uint32_t)(xmin - lx0); lx0 = xmin; }
+        if (lx1 > xmax) { ctx->clipped_pixels_prevented += (uint32_t)(lx1 - xmax); lx1 = xmax; }
+        {
+            uint32_t *row = (uint32_t *)ctx->screen.fd_addr + (size_t)cy0 * (size_t)ctx->screen.fd_w + (size_t)lx0;
+            int32_t span = lx1 - lx0 + 1;
+            if (vwk->wr_mode == DRI_MD_XOR) xor_u32_row_const(row, span, vwk->line_color);
+            else fill_u32_row(row, span, vwk->line_color);
+        }
+        return DRI_VDI_OK;
+    }
+
+    /* Cohen-Sutherland outcode pre-clipping (zero per-pixel bounds checks in inner Bresenham) */
+    c0 = cs_outcode(cx0, cy0, xmin, ymin, xmax, ymax);
+    c1 = cs_outcode(cx1, cy1, xmin, ymin, xmax, ymax);
     for (;;) {
-        put_clipped_px(ctx, vwk, &ctx->screen, cx, cy, vwk->line_color);
-        if (cx == (int32_t)x1 && cy == (int32_t)y1) {
+        if ((c0 | c1) == 0u) {
+            break;
+        }
+        if ((c0 & c1) != 0u) {
+            ctx->clipped_pixels_prevented++;
+            return DRI_VDI_OK;
+        }
+        {
+            uint8_t out = c0 ? c0 : c1;
+            int32_t nx = 0, ny = 0;
+            int64_t ldx = (int64_t)cx1 - (int64_t)cx0;
+            int64_t ldy = (int64_t)cy1 - (int64_t)cy0;
+            if (out & 8u) {
+                ny = ymax;
+                nx = (ldy != 0) ? (int32_t)(cx0 + (ldx * (int64_t)(ymax - cy0)) / ldy) : cx0;
+            } else if (out & 4u) {
+                ny = ymin;
+                nx = (ldy != 0) ? (int32_t)(cx0 + (ldx * (int64_t)(ymin - cy0)) / ldy) : cx0;
+            } else if (out & 2u) {
+                nx = xmax;
+                ny = (ldx != 0) ? (int32_t)(cy0 + (ldy * (int64_t)(xmax - cx0)) / ldx) : cy0;
+            } else {
+                nx = xmin;
+                ny = (ldx != 0) ? (int32_t)(cy0 + (ldy * (int64_t)(xmin - cx0)) / ldx) : cy0;
+            }
+            ctx->clipped_pixels_prevented++;
+            if (out == c0) {
+                cx0 = nx; cy0 = ny;
+                c0 = cs_outcode(cx0, cy0, xmin, ymin, xmax, ymax);
+            } else {
+                cx1 = nx; cy1 = ny;
+                c1 = cs_outcode(cx1, cy1, xmin, ymin, xmax, ymax);
+            }
+        }
+    }
+
+    dx = (cx1 >= cx0) ? (cx1 - cx0) : (cx0 - cx1);
+    dy = -((cy1 >= cy0) ? (cy1 - cy0) : (cy0 - cy1));
+    sx = (cx0 < cx1) ? 1 : -1;
+    sy = (cy0 < cy1) ? 1 : -1;
+    err = dx + dy;
+
+    if (ctx->screen.fd_nplanes == 32u) {
+        uint32_t *base = (uint32_t *)ctx->screen.fd_addr;
+        uint32_t stride = (uint32_t)ctx->screen.fd_w;
+        uint32_t col = vwk->line_color;
+        if (vwk->wr_mode == DRI_MD_XOR) {
+            for (;;) {
+                base[(size_t)cy0 * (size_t)stride + (size_t)cx0] ^= col;
+                if (cx0 == cx1 && cy0 == cy1) break;
+                e2 = 2 * err;
+                if (e2 >= dy) { err += dy; cx0 += sx; }
+                if (e2 <= dx) { err += dx; cy0 += sy; }
+            }
+        } else {
+            for (;;) {
+                base[(size_t)cy0 * (size_t)stride + (size_t)cx0] = col;
+                if (cx0 == cx1 && cy0 == cy1) break;
+                e2 = 2 * err;
+                if (e2 >= dy) { err += dy; cx0 += sx; }
+                if (e2 <= dx) { err += dx; cy0 += sy; }
+            }
+        }
+        return DRI_VDI_OK;
+    }
+
+    for (;;) {
+        put_clipped_px(ctx, vwk, &ctx->screen, cx0, cy0, vwk->line_color);
+        if (cx0 == cx1 && cy0 == cy1) {
             break;
         }
         e2 = 2 * err;
-        if (e2 >= dy) { err += dy; cx += sx; }
-        if (e2 <= dx) { err += dx; cy += sy; }
+        if (e2 >= dy) { err += dy; cx0 += sx; }
+        if (e2 <= dx) { err += dx; cy0 += sy; }
+    }
+    return DRI_VDI_OK;
+}
+
+int32_t dri_vdi_v_fillarea(dri_vdi_ctx_t *ctx, int32_t handle, const int16_t *xy, uint16_t n_pts) {
+    dri_vdi_vwk_t *vwk = get_vwk(ctx, handle);
+    dri_grect_t clip = {0, 0, 0, 0};
+    int32_t min_y, max_y, y;
+    uint16_t i;
+    int32_t xs[64];
+
+    if (!vwk || !xy || n_pts < 3u || !ctx->screen.fd_addr) {
+        return DRI_VDI_ERR_INVAL;
+    }
+    if (n_pts > 64u) {
+        n_pts = 64u;
+    }
+    clip.g_w = (int16_t)ctx->screen.fd_w;
+    clip.g_h = (int16_t)ctx->screen.fd_h;
+    if (vwk->clip_on && !dri_rc_intersect(&vwk->clip_rect, &clip)) {
+        return DRI_VDI_OK;
+    }
+    if (clip.g_w <= 0 || clip.g_h <= 0) {
+        return DRI_VDI_OK;
+    }
+
+    min_y = xy[1];
+    max_y = xy[1];
+    for (i = 1u; i < n_pts; ++i) {
+        int32_t py = xy[(size_t)i * 2u + 1u];
+        if (py < min_y) min_y = py;
+        if (py > max_y) max_y = py;
+    }
+    if (min_y < clip.g_y) min_y = clip.g_y;
+    if (max_y > (int32_t)clip.g_y + clip.g_h - 1) max_y = (int32_t)clip.g_y + clip.g_h - 1;
+    if (min_y > max_y) {
+        return DRI_VDI_OK;
+    }
+
+    for (y = min_y; y <= max_y; ++y) {
+        uint16_t count = 0u;
+        uint16_t a, b;
+        for (i = 0u; i < n_pts; ++i) {
+            uint16_t j = (uint16_t)((i + 1u == n_pts) ? 0u : (i + 1u));
+            int32_t x0 = xy[(size_t)i * 2u];
+            int32_t y0 = xy[(size_t)i * 2u + 1u];
+            int32_t x1 = xy[(size_t)j * 2u];
+            int32_t y1 = xy[(size_t)j * 2u + 1u];
+            if ((y0 <= y && y1 > y) || (y1 <= y && y0 > y)) {
+                int32_t ix = x0 + (int32_t)(((int64_t)(y - y0) * (int64_t)(x1 - x0)) / (int64_t)(y1 - y0));
+                if (count < 64u) {
+                    xs[count++] = ix;
+                }
+            }
+        }
+        /* Insertion sort intersections (count <= 64, branch-light & zero-heap) */
+        for (a = 1u; a < count; ++a) {
+            int32_t key = xs[a];
+            b = a;
+            while (b > 0u && xs[b - 1u] > key) {
+                xs[b] = xs[b - 1u];
+                --b;
+            }
+            xs[b] = key;
+        }
+        for (a = 0u; a + 1u < count; a = (uint16_t)(a + 2u)) {
+            int32_t lx0 = xs[a];
+            int32_t lx1 = xs[a + 1u];
+            if (lx1 < clip.g_x || lx0 >= (int32_t)clip.g_x + clip.g_w) continue;
+            if (lx0 < clip.g_x) lx0 = clip.g_x;
+            if (lx1 >= (int32_t)clip.g_x + clip.g_w) lx1 = (int32_t)clip.g_x + clip.g_w - 1;
+            if (lx1 >= lx0) {
+                if (ctx->screen.fd_nplanes == 32u) {
+                    uint32_t *row = (uint32_t *)ctx->screen.fd_addr + (size_t)y * (size_t)ctx->screen.fd_w + (size_t)lx0;
+                    int32_t span = lx1 - lx0 + 1;
+                    if (vwk->wr_mode == DRI_MD_XOR) xor_u32_row_const(row, span, vwk->fill_color);
+                    else fill_u32_row(row, span, vwk->fill_color);
+                } else {
+                    dri_grect_t span_r = {(int16_t)lx0, (int16_t)y, (int16_t)(lx1 - lx0 + 1), 1};
+                    dri_vdi_vr_recfl(ctx, handle, &span_r);
+                }
+            }
+        }
     }
     return DRI_VDI_OK;
 }

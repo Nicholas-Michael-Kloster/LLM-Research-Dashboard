@@ -253,6 +253,29 @@ static void test_aes_objects_orects_evnt_ipc_and_tape(void) {
         /* Reject > 3 buttons (Miller bound) */
         assert(dri_aes_parse_form_alert(1, "[3][Overflow][A|B|C|D]", &al) == DRI_AES_ERR_INVAL);
     }
+
+    /* 8. Wave 2 C99 vector rasterizers: Cohen-Sutherland v_pline & scanline v_fillarea */
+    {
+        dri_grect_t clp = {8, 8, 48, 48};
+        const int16_t tri[6] = {16, 12, 52, 48, 12, 48};
+        memset(g_fb32, 0, sizeof(g_fb32));
+        assert(dri_vdi_vs_clip(&vdi, vwk, 1, &clp) == DRI_VDI_OK);
+        assert(dri_vdi_vsf_color(&vdi, vwk, 0xFF3B82F6u) == DRI_VDI_OK);
+        assert(dri_vdi_v_fillarea(&vdi, vwk, tri, 3u) == DRI_VDI_OK);
+        assert(g_fb32[36 * 64 + 24] == 0xFF3B82F6u); /* interior filled */
+        assert(g_fb32[4 * 64 + 4] == 0u);            /* outside clip untouched */
+
+        assert(dri_vdi_vsl_color(&vdi, vwk, 0xFFEC4899u) == DRI_VDI_OK);
+        assert(dri_vdi_v_pline(&vdi, vwk, -20, 20, 90, 20) == DRI_VDI_OK);
+        assert(g_fb32[20 * 64 + 8] == 0xFFEC4899u);
+        assert(g_fb32[20 * 64 + 55] == 0xFFEC4899u);
+        assert(g_fb32[20 * 64 + 7] == 0u);
+        assert(g_fb32[20 * 64 + 56] == 0u);
+        assert(dri_vdi_v_pline(&vdi, vwk, -10, -10, 70, 70) == DRI_VDI_OK);
+        assert(g_fb32[16 * 64 + 16] == 0xFFEC4899u);
+        assert(g_fb32[2 * 64 + 2] == 0u);
+        assert(dri_vdi_vs_clip(&vdi, vwk, 0, NULL) == DRI_VDI_OK);
+    }
 }
 
 int main(void) {

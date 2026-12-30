@@ -507,3 +507,86 @@ def test_balma_fitler_p1_to_p6_perf_optimizations(tmp_path: Path) -> None:
     m2, _ = _sample_host_metrics(cpu1)
     assert "cpu_pct" in m1 and "tri_line" in m2
 
+
+def test_balma_fitler_wave2_caches_and_batching() -> None:
+    """Verify Wave 2 optimizations: LiveHud fingerprint cache, Balma hatch tile cache, and DeckView fast MFDB."""
+    import cairo
+    from caustic.gem_balma_vdi_opt import (
+        _BALMA_HATCH_PATTERN_CACHE,
+        _PARSED_VDI_BYTES_CACHE,
+        render_vdi_metafile_full,
+    )
+    from caustic.gem_formats.metafile import write_gem
+    from caustic.gem_graph_gallery import (
+        extract_graph_dataset,
+        get_or_build_live_hud,
+        normalize_graph_prefs,
+        render_graph_gallery,
+    )
+    from caustic.gem_presentation_deck import GemPresentationDeckView, normalize_deck_prefs
+    from caustic.gem_vdi_metafile import parse_gem_metafile_bytes, render_gem_metafile_to_context
+
+    # W1: LiveHudTracker fingerprint memoization
+    evs = [
+        {"seq": i + 1, "model": f"m{i % 3}", "item_id": f"q{i // 3}",
+         "correct": (i % 2 == 0), "a_tau": 1.2, "phi4": 0.85}
+        for i in range(18)
+    ]
+    h1 = get_or_build_live_hud(evs, None)
+    h2 = get_or_build_live_hud(evs, None)
+    assert h1 is h2
+    ds = extract_graph_dataset(evs, None)
+    assert ds["has_data"] is True
+
+    # W2 & W3: Cached Balma hatch tile + parsed VDI bytes cache + polygon fill batching
+    doc_poly = {
+        "canvas": {"width": 640, "height": 480},
+        "objects": [
+            {"kind": "rectangle", "x": 10 + i * 8, "y": 10 + i * 4, "w": 24, "h": 20,
+             "fill": "#EC4899", "stroke": "#111827", "hollow": False, "fill_interior": 3, "fill_style": 2, "layer": 1}
+            for i in range(20)
+        ],
+    }
+    raw_gem = write_gem(doc_poly)
+    surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 640, 480)
+    cr = cairo.Context(surf)
+    r1 = render_vdi_metafile_full(cr, raw_gem, 640, 480, mono_pattern_mode=True)
+    r2 = render_vdi_metafile_full(cr, raw_gem, 640, 480, mono_pattern_mode=False)
+    assert r1["primitives_drawn"] >= 20 and r2["primitives_drawn"] >= 20
+    assert len(_BALMA_HATCH_PATTERN_CACHE) > 0
+    assert len(_PARSED_VDI_BYTES_CACHE) > 0
+
+    vdoc = parse_gem_metafile_bytes(raw_gem, source_name="wave2.gem")
+    r3 = render_gem_metafile_to_context(cr, vdoc, 640, 480)
+    assert r3["primitives_drawn"] >= 20
+
+    # W4: Batched 3D bar graph render (optical & litho_87) + DeckView fast MFDB key
+    render_graph_gallery(cr, 640, 480, ds, {"graph_type": "bar_3d", "palette_mode": "litho_87"})
+    g_prefs = normalize_graph_prefs({})
+    d_prefs = normalize_deck_prefs({})
+    dv = GemPresentationDeckView(
+        get_deck_prefs=lambda: d_prefs,
+        on_update_deck_prefs=lambda p: d_prefs,
+        get_graph_prefs=lambda: g_prefs,
+        get_app_look=lambda: "presentation_obsidian",
+    )
+    dv.set_telemetry(evs, None, session_id="w2")
+    assert dv._hud is not None
+    import gi
+    gi.require_version("Gdk", "3.0")
+    from gi.repository import Gdk
+
+    class _Box:
+        def __init__(self, w: int, h: int) -> None:
+            self._r = Gdk.Rectangle()
+            self._r.x, self._r.y, self._r.width, self._r.height = 0, 0, w, h
+        def get_allocation(self) -> Any:
+            return self._r
+
+    box = _Box(640, 360)
+    dv._on_draw_canvas(box, cr)
+    s1 = dv._canvas_fast_surf
+    dv._on_draw_canvas(box, cr)
+    assert s1 is not None and dv._canvas_fast_surf is s1
+
+

@@ -496,8 +496,10 @@ class GemPresentationTeamStudio:
         *,
         session_id: str = "standby",
     ) -> None:
+        from .gem_graph_gallery import get_or_build_live_hud
+
         self._events = list(events or [])
-        self._hud = hud
+        self._hud = get_or_build_live_hud(self._events, hud) if (hud is None and self._events) else hud
         self._session_id = str(session_id or "standby")
         self._deck.session_id = self._session_id
         self._deck.sha384_anchor = canonical_sha384(

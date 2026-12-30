@@ -313,17 +313,21 @@ def render_gem_metafile_to_context(
     primitives_drawn = 0
     pattern_cache = _VDI_PATTERN_CACHE
     _last_font_key: tuple[str, int, int, float] | None = None
+    _last_operator: int | None = None
 
     def color_rgb(idx: int) -> tuple[float, float, float]:
         return palette.get(int(idx) & 15, (0.38, 0.65, 0.98))
 
     def apply_writing_mode() -> None:
-        if writing_mode == 1:
-            ctx.set_operator(cairo.OPERATOR_SOURCE)
-        elif writing_mode == 3:
-            ctx.set_operator(cairo.OPERATOR_DIFFERENCE)
-        else:
-            ctx.set_operator(cairo.OPERATOR_OVER)
+        nonlocal _last_operator
+        op_code = (
+            cairo.OPERATOR_SOURCE
+            if writing_mode == 1
+            else (cairo.OPERATOR_DIFFERENCE if writing_mode == 3 else cairo.OPERATOR_OVER)
+        )
+        if op_code != _last_operator:
+            ctx.set_operator(op_code)
+            _last_operator = op_code
 
     def make_vdi_pattern(interior: int, style: int, rgb: tuple[float, float, float]) -> cairo.SurfacePattern:
         """Build crisp 16x16 procedural VDI pattern (1..24) or hatch (1..12) tile preserving 1-bit legibility."""
@@ -489,6 +493,10 @@ def render_gem_metafile_to_context(
             ctx.stroke()
         primitives_drawn += 1
 
+    _move_to = ctx.move_to
+    _line_to = ctx.line_to
+    _close_path = ctx.close_path
+
     for rec in doc.records:
         op = rec.opcode
         pts = rec.points
@@ -503,6 +511,7 @@ def render_gem_metafile_to_context(
             ctx.rectangle(0.0, 0.0, width, height)
             ctx.fill()
             ctx.restore()
+            _last_operator = None
         elif op == 5 and rec.sub_opcode == 98 and len(pts) >= 2:  # v_meta_extents
             x0, x1 = sorted((float(pts[0][0]), float(pts[1][0])))
             y0, y1 = sorted((float(pts[0][1]), float(pts[1][1])))
@@ -657,12 +666,11 @@ def render_gem_metafile_to_context(
             text = "".join(chr(c & 0x7F) for c in intin if 32 <= (c & 0x7F) <= 126)
             if text:
                 draw_vdi_text(tx(pts[0][0]), ty(pts[0][1]), text)
-        elif op == 9 and len(pts) >= 3:  # v_fillarea
-            _line_to = ctx.line_to
-            ctx.move_to(pts[0][0] * kx + bx, pts[0][1] * ky + by)
+        elif op == 9 and len(pts) >= 3:  # v_fillarea (keep local bbox per polygon for fast Pixman rasterization)
+            _move_to(pts[0][0] * kx + bx, pts[0][1] * ky + by)
             for x, y in pts[1:]:
                 _line_to(x * kx + bx, y * ky + by)
-            ctx.close_path()
+            _close_path()
             stroke_or_fill_current(force_fill=False)
         elif op == 114 and len(pts) >= 2:  # vr_recfl
             rx0, rx1 = sorted((tx(pts[0][0]), tx(pts[1][0])))

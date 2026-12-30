@@ -1153,71 +1153,127 @@ def optimize_gem_metafile_bytes(
 # ---------------------------------------------------------------------------
 
 
+# Persistent Balma Ch. 3 hatch/stipple SurfacePattern cache (EXTEND_REPEAT + FILTER_NEAREST)
+_BALMA_HATCH_PATTERN_CACHE: dict[tuple[int, int, int, int, int, int], cairo.SurfacePattern] = {}
+_BALMA_HATCH_PATTERN_CACHE_MAX = 128
+
+# Parsed VDI metafile LRU cache (keyed on (byte_len, blake2b_16) -> avoids reparsing raw bytes)
+_PARSED_VDI_BYTES_CACHE: dict[tuple[int, bytes], tuple[dict[str, Any], tuple[float, float, float, float], str]] = {}
+_PARSED_VDI_BYTES_CACHE_MAX = 32
+
+
+def _get_balma_hatch_pattern(
+    style_idx: int,
+    rgba: tuple[float, float, float, float],
+    spacing: float = 8.0,
+) -> cairo.SurfacePattern:
+    """Return a cached repeating tile SurfacePattern for Balma Ch. 3 p. 201 hatch/stipple fills."""
+    kind = int(style_idx) % 6
+    step = max(6, min(24, int(round(float(spacing)))))
+    key = (
+        kind,
+        step,
+        int(round(rgba[0] * 255.0)),
+        int(round(rgba[1] * 255.0)),
+        int(round(rgba[2] * 255.0)),
+        int(round(rgba[3] * 255.0)),
+    )
+    cached = _BALMA_HATCH_PATTERN_CACHE.get(key)
+    if cached is not None:
+        return cached
+
+    sz = step * 2 if kind == 5 else step
+    surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, sz, sz)
+    tc = cairo.Context(surf)
+    tc.set_source_rgba(*rgba)
+    tc.set_line_width(1.1)
+    if kind in (0, 1):  # 45-deg forward diagonal
+        tc.move_to(-sz, sz); tc.line_to(sz, -sz)
+        tc.move_to(0, sz); tc.line_to(sz, 0)
+        tc.move_to(0, sz * 2); tc.line_to(sz * 2, 0)
+        tc.stroke()
+    elif kind == 2:  # 135-deg backward diagonal
+        tc.move_to(-sz, 0); tc.line_to(sz, sz * 2)
+        tc.move_to(0, 0); tc.line_to(sz, sz)
+        tc.move_to(0, -sz); tc.line_to(sz * 2, sz)
+        tc.stroke()
+    elif kind == 3:  # cross-hatch
+        tc.move_to(0, sz); tc.line_to(sz, 0)
+        tc.move_to(0, 0); tc.line_to(sz, sz)
+        tc.stroke()
+    elif kind == 4:  # horizontal rules
+        tc.move_to(0, sz * 0.5); tc.line_to(sz, sz * 0.5)
+        tc.stroke()
+    else:  # stipple dots (staggered 2-row tile)
+        tc.arc(step * 0.25, step * 0.5, 1.35, 0.0, math.tau)
+        tc.fill()
+        tc.arc(step * 1.25, step * 0.5, 1.35, 0.0, math.tau)
+        tc.fill()
+        tc.arc(step * 0.75, step * 1.5, 1.35, 0.0, math.tau)
+        tc.fill()
+        tc.arc(step * 1.75, step * 1.5, 1.35, 0.0, math.tau)
+        tc.fill()
+
+    pat = cairo.SurfacePattern(surf)
+    pat.set_extend(cairo.EXTEND_REPEAT)
+    pat.set_filter(cairo.FILTER_NEAREST)
+    if len(_BALMA_HATCH_PATTERN_CACHE) >= _BALMA_HATCH_PATTERN_CACHE_MAX:
+        _BALMA_HATCH_PATTERN_CACHE.pop(next(iter(_BALMA_HATCH_PATTERN_CACHE)))
+    _BALMA_HATCH_PATTERN_CACHE[key] = pat
+    return pat
+
+
 def _draw_hatch_overlay(
     cr: cairo.Context,
     style_idx: int,
     rgba: tuple[float, float, float, float],
     spacing: float = 8.0,
 ) -> None:
-    """Render crisp Balma Ch. 3 p. 201 hatch/pattern inside current Cairo path and restore path."""
-    x0, y0, x1, y1 = cr.path_extents()
-    if x1 <= x0 or y1 <= y0:
-        return
-    saved_path = cr.copy_path()
-    cr.save()
-    cr.clip()
-    cr.new_path()
-    cr.set_source_rgba(*rgba)
-    cr.set_line_width(1.1)
-    kind = int(style_idx) % 6
-    step = max(5.0, float(spacing))
-    span = max(x1 - x0, y1 - y0)
-    if kind in (0, 1):  # 45-deg forward diagonal
-        pos = x0 - (y1 - y0)
-        while pos < x1 + span:
-            cr.move_to(pos, y1)
-            cr.line_to(pos + (y1 - y0), y0)
-            pos += step
-    elif kind == 2:  # 135-deg backward diagonal
-        pos = x0 - (y1 - y0)
-        while pos < x1 + span:
-            cr.move_to(pos, y0)
-            cr.line_to(pos + (y1 - y0), y1)
-            pos += step
-    elif kind == 3:  # cross-hatch
-        pos = x0 - (y1 - y0)
-        while pos < x1 + span:
-            cr.move_to(pos, y1)
-            cr.line_to(pos + (y1 - y0), y0)
-            cr.move_to(pos, y0)
-            cr.line_to(pos + (y1 - y0), y1)
-            pos += step * 1.25
-    elif kind == 4:  # horizontal rules
-        yy = y0
-        while yy <= y1:
-            cr.move_to(x0, yy)
-            cr.line_to(x1, yy)
-            yy += step
-    else:  # stipple dots
-        yy = y0 + step * 0.5
-        row_i = 0
-        while yy <= y1:
-            xx = x0 + (step * 0.5 if row_i % 2 else 0.0)
-            while xx <= x1:
-                cr.new_sub_path()
-                cr.arc(xx, yy, 1.35, 0.0, math.tau)
-                xx += step
-            yy += step
-            row_i += 1
-        cr.fill()
-        cr.restore()
-        cr.new_path()
-        cr.append_path(saved_path)
-        return
-    cr.stroke()
-    cr.restore()
-    cr.new_path()
-    cr.append_path(saved_path)
+    """Render crisp Balma Ch. 3 p. 201 hatch/pattern inside current Cairo path via cached tile."""
+    pat = _get_balma_hatch_pattern(style_idx, rgba, spacing=spacing)
+    cr.set_source(pat)
+    cr.fill_preserve()
+
+
+def _get_cached_vdi_metafile(data: bytes) -> tuple[dict[str, Any], tuple[float, float, float, float], str]:
+    key = (len(data), hashlib.blake2b(data, digest_size=16).digest())
+    cached = _PARSED_VDI_BYTES_CACHE.get(key)
+    if cached is not None:
+        return cached
+    parsed = read_gem(data)
+    records = parsed["records"]
+    xmin, ymin, xmax, ymax = (
+        float(parsed["xmin"]),
+        float(parsed["ymin"]),
+        float(parsed["xmax"]),
+        float(parsed["ymax"]),
+    )
+    if xmax <= xmin or ymax <= ymin:
+        min_x = float("inf")
+        min_y = float("inf")
+        max_x = float("-inf")
+        max_y = float("-inf")
+        for rec in records:
+            if rec["command"] in (6, 7, 8, 9, 11, 114):
+                for px, py in rec["points"]:
+                    if px < min_x:
+                        min_x = px
+                    if px > max_x:
+                        max_x = px
+                    if py < min_y:
+                        min_y = py
+                    if py > max_y:
+                        max_y = py
+        if min_x <= max_x and min_y <= max_y:
+            xmin, xmax, ymin, ymax = float(min_x), float(max_x), float(min_y), float(max_y)
+        else:
+            xmin, ymin, xmax, ymax = -4000.0, -2668.0, 4000.0, 2668.0
+    sha = hashlib.sha384(data).hexdigest()
+    entry = (parsed, (xmin, ymin, xmax, ymax), sha)
+    if len(_PARSED_VDI_BYTES_CACHE) >= _PARSED_VDI_BYTES_CACHE_MAX:
+        _PARSED_VDI_BYTES_CACHE.pop(next(iter(_PARSED_VDI_BYTES_CACHE)))
+    _PARSED_VDI_BYTES_CACHE[key] = entry
+    return entry
 
 
 def render_vdi_metafile_full(
@@ -1233,32 +1289,11 @@ def render_vdi_metafile_full(
     """Full-fidelity PyCairo renderer for 1990 PT 2.0 `.PTS` and `.GEM` VDI metafiles.
 
     Supports `v_setrgb` (138), `vs_color` (14), `vs_clip` (129), `vswr_mode` (32),
-    `vst_font`/`vst_effects`/`vst_alignment`/`vst_point`, hatch/pattern fills,
-    and Balma Ch. 3 p. 201 monochrome pattern fallback mode.
+    `vst_font`/`vst_effects`/`vst_alignment`/`vst_point`, cached hatch/pattern fills,
+    same-state polygon fill batching, and Balma Ch. 3 p. 201 monochrome pattern mode.
     """
-    parsed = read_gem(data)
+    parsed, (xmin, ymin, xmax, ymax), data_sha384 = _get_cached_vdi_metafile(data)
     records = parsed["records"]
-
-    # Determine coordinate space extents
-    xmin, ymin, xmax, ymax = (
-        float(parsed["xmin"]),
-        float(parsed["ymin"]),
-        float(parsed["xmax"]),
-        float(parsed["ymax"]),
-    )
-    if xmax <= xmin or ymax <= ymin:
-        xs: list[float] = []
-        ys: list[float] = []
-        for rec in records:
-            if rec["command"] in (6, 7, 8, 9, 11, 114):
-                for px, py in rec["points"]:
-                    xs.append(float(px))
-                    ys.append(float(py))
-        if xs and ys:
-            xmin, xmax = min(xs), max(xs)
-            ymin, ymax = min(ys), max(ys)
-        else:
-            xmin, ymin, xmax, ymax = -4000.0, -2668.0, 4000.0, 2668.0
 
     span_x = max(1.0, xmax - xmin)
     span_y = max(1.0, ymax - ymin)
@@ -1268,12 +1303,20 @@ def render_vdi_metafile_full(
     off_x = (width - span_x * scale) * 0.5
     off_y = (height - span_y * scale) * 0.5
     y_down = (parsed["coords"] == 2) or (parsed["yminc"] > parsed["ymaxc"])
+    kx = scale
+    bx = off_x - xmin * scale
+    if y_down:
+        ky = scale
+        by = off_y - ymin * scale
+    else:
+        ky = -scale
+        by = height - off_y + ymin * scale
 
     def tx(x: float) -> float:
-        return off_x + (x - xmin) * scale
+        return x * kx + bx
 
     def ty(y: float) -> float:
-        return (off_y + (y - ymin) * scale) if y_down else (height - (off_y + (y - ymin) * scale))
+        return y * ky + by
 
     cr.save()
     if mono_pattern_mode:
@@ -1302,6 +1345,7 @@ def render_vdi_metafile_full(
     wr_mode = MD_REPLACE
     clip_pushed = False
     primitives = 0
+    _last_font_key: tuple[str, int, int, float] | None = None
 
     def resolve_rgb(idx: int, use_override: bool = False) -> tuple[float, float, float]:
         if mono_pattern_mode:
@@ -1350,40 +1394,46 @@ def render_vdi_metafile_full(
                 cr.set_source_rgba(r, g, b, 0.18)
                 cr.fill_preserve()
                 _draw_hatch_overlay(cr, fill_style, (r, g, b, 0.85))
+                if fill_perim:
+                    set_line()
+                    cr.stroke()
+                else:
+                    cr.new_path()
             else:
                 cr.set_source_rgb(r, g, b)
                 if fill_perim:
                     cr.fill_preserve()
+                    set_line()
+                    cr.stroke()
                 else:
                     cr.fill()
-            if fill_perim:
-                set_line()
-                cr.stroke()
-            else:
-                cr.new_path()
         else:
             set_line()
             cr.stroke()
         primitives += 1
 
     def draw_text(x: float, y: float, text: str, max_w: float | None = None) -> None:
-        nonlocal primitives
+        nonlocal primitives, _last_font_key
         if not text:
             return
         fam = "Monospace" if text_font == 1 else ("Serif" if text_font == 14 else "Sans")
         slant = cairo.FONT_SLANT_ITALIC if (text_effects & 0x04) else cairo.FONT_SLANT_NORMAL
         weight = cairo.FONT_WEIGHT_BOLD if (text_effects & 0x01) else cairo.FONT_WEIGHT_NORMAL
-        cr.select_font_face(fam, slant, weight)
         # Scale point size relative to 10-inch slide width (720 pt)
         px_size = max(8.0, min(54.0, text_pt * (uw / 640.0)))
-        cr.set_font_size(px_size)
+        fkey = (fam, int(slant), int(weight), px_size)
+        if fkey != _last_font_key:
+            cr.select_font_face(fam, slant, weight)
+            cr.set_font_size(px_size)
+            _last_font_key = fkey
         ext = cr.text_extents(text)
         if max_w is not None and max_w > 12.0 and ext.width > max_w:
             px_size = max(7.0, px_size * (max_w / ext.width))
             cr.set_font_size(px_size)
+            _last_font_key = (fam, int(slant), int(weight), px_size)
             ext = cr.text_extents(text)
-        dx_pos = tx(x)
-        dy_pos = ty(y)
+        dx_pos = x * kx + bx
+        dy_pos = y * ky + by
         if text_halign == 1:
             dx_pos -= ext.width * 0.5
         elif text_halign == 2:
@@ -1402,6 +1452,10 @@ def render_vdi_metafile_full(
             cr.line_to(dx_pos + ext.width, dy_pos + 2.5)
             cr.stroke()
         primitives += 1
+
+    _move_to = cr.move_to
+    _line_to = cr.line_to
+    _close_path = cr.close_path
 
     for rec in records:
         op = int(rec["command"])
@@ -1434,8 +1488,8 @@ def render_vdi_metafile_full(
                 clip_pushed = False
             if ints[0] != 0 and len(pts) >= 2:
                 cr.save()
-                cx0, cx1 = sorted((tx(pts[0][0]), tx(pts[1][0])))
-                cy0, cy1 = sorted((ty(pts[0][1]), ty(pts[1][1])))
+                cx0, cx1 = sorted((pts[0][0] * kx + bx, pts[1][0] * kx + bx))
+                cy0, cy1 = sorted((pts[0][1] * ky + by, pts[1][1] * ky + by))
                 cr.rectangle(cx0, cy0, max(1.0, cx1 - cx0), max(1.0, cy1 - cy0))
                 cr.clip()
                 clip_pushed = True
@@ -1468,26 +1522,26 @@ def render_vdi_metafile_full(
             text_pt = max(6.0, min(72.0, abs(float(pts[0][1])) * scale))
         elif op == 6 and len(pts) >= 2:  # v_pline
             set_line()
-            cr.move_to(tx(pts[0][0]), ty(pts[0][1]))
+            _move_to(pts[0][0] * kx + bx, pts[0][1] * ky + by)
             for x, y in pts[1:]:
-                cr.line_to(tx(x), ty(y))
+                _line_to(x * kx + bx, y * ky + by)
             cr.stroke()
             primitives += 1
         elif op == 7 and pts:  # v_pmarker
             r, g, b = resolve_rgb(line_color)
             cr.set_source_rgb(r, g, b)
             for x, y in pts:
-                cr.arc(tx(x), ty(y), 2.5, 0.0, math.tau)
+                cr.arc(x * kx + bx, y * ky + by, 2.5, 0.0, math.tau)
                 cr.fill()
             primitives += len(pts)
         elif op == 8 and pts and ints:  # v_gtext
             txt = "".join(chr(c & 0x7F) for c in ints if 32 <= (c & 0x7F) <= 126)
             draw_text(pts[0][0], pts[0][1], txt)
-        elif op == 9 and len(pts) >= 3:  # v_fillarea
-            cr.move_to(tx(pts[0][0]), ty(pts[0][1]))
+        elif op == 9 and len(pts) >= 3:  # v_fillarea (keep local bbox per polygon for fast Pixman fills)
+            _move_to(pts[0][0] * kx + bx, pts[0][1] * ky + by)
             for x, y in pts[1:]:
-                cr.line_to(tx(x), ty(y))
-            cr.close_path()
+                _line_to(x * kx + bx, y * ky + by)
+            _close_path()
             paint_filled(force_fill=False)
         elif op == 114 and len(pts) >= 2:  # vr_recfl
             rx0, rx1 = sorted((tx(pts[0][0]), tx(pts[1][0])))
@@ -1577,7 +1631,7 @@ def render_vdi_metafile_full(
         "record_count": len(records),
         "primitives_drawn": primitives,
         "mono_pattern_mode": mono_pattern_mode,
-        "sha384": hashlib.sha384(data).hexdigest(),
+        "sha384": data_sha384,
     }
 
 

@@ -1382,6 +1382,9 @@ def render_deck_slide(
         cr.show_text(sub)
         cr.restore()
     elif has_slides:
+        from .gem_graph_gallery import get_or_build_live_hud
+
+        eff_hud = get_or_build_live_hud(events, hud) if (hud is None and events) else hud
         _draw_drop_shadow_box(cr, body_x, body_y, body_w, body_h, eff_bg)
         g_opts = normalize_graph_prefs(graph_opts or {})
         g_opts["palette_mode"] = deck.palette_mode
@@ -1394,7 +1397,7 @@ def render_deck_slide(
         if slide.kind == "wordchart":
             doc = build_wordchart_from_telemetry(
                 events,
-                hud,
+                eff_hud,
                 lens_id=slide.wordchart_lens,
                 template_id=slide.wordchart_template,
                 session_id=deck.session_id,
@@ -1406,7 +1409,7 @@ def render_deck_slide(
                 palette_mode=deck.palette_mode, theme=sub_theme, app_look=app_look,
             )
         elif slide.kind == "graph":
-            ds = extract_graph_dataset(events, hud, slide.graph_dataset, session_id=deck.session_id)
+            ds = extract_graph_dataset(events, eff_hud, slide.graph_dataset, session_id=deck.session_id)
             g_local = dict(g_opts, graph_type=slide.graph_type, dataset=slide.graph_dataset)
             render_graph_gallery(
                 cr, body_w, body_h, ds,
@@ -1415,14 +1418,14 @@ def render_deck_slide(
         elif slide.kind == "split_visual_graph":
             doc = build_wordchart_from_telemetry(
                 events,
-                hud,
+                eff_hud,
                 lens_id=slide.wordchart_lens,
                 template_id="split_visual_graph",
                 session_id=deck.session_id,
                 embedded_graph_type=slide.graph_type,
                 embedded_graph_dataset=slide.graph_dataset,
             )
-            ds = extract_graph_dataset(events, hud, slide.graph_dataset, session_id=deck.session_id)
+            ds = extract_graph_dataset(events, eff_hud, slide.graph_dataset, session_id=deck.session_id)
             g_local = dict(g_opts, graph_type=slide.graph_type, dataset=slide.graph_dataset)
             render_wordchart_plate(
                 cr, body_w, body_h, doc,
@@ -1441,7 +1444,7 @@ def render_deck_slide(
                 ds_id = pair[1] if len(pair) > 1 else "models_accuracy"
                 cx = (idx_cell % 2) * (cw + gap)
                 cy = (idx_cell // 2) * (ch + gap)
-                ds = extract_graph_dataset(events, hud, ds_id, session_id=deck.session_id)
+                ds = extract_graph_dataset(events, eff_hud, ds_id, session_id=deck.session_id)
                 g_local = dict(g_opts, graph_type=gt, dataset=ds_id)
                 cr.save()
                 cr.translate(cx, cy)
@@ -2432,15 +2435,17 @@ class GemPresentationDeckView:
         session_id: str = "standby",
         force_rebuild: bool = False,
     ) -> None:
+        from .gem_graph_gallery import get_or_build_live_hud
+
         self._events = list(events or [])
-        self._hud = hud
+        self._hud = get_or_build_live_hud(self._events, hud) if (hud is None and self._events) else hud
         sid = str(session_id or "standby")
         changed_session = sid != self._session_id
         self._session_id = sid
         self._deck.session_id = sid
         self._deck.sha384_anchor = _compute_telemetry_digest(self._events, sid)
         if changed_session or force_rebuild:
-            arms = hud.snapshot_arms() if hud is not None else []
+            arms = self._hud.snapshot_arms() if self._hud is not None else []
             self._deck.master_background.masthead_subtitle = (
                 f"Session {sid}  |  {len(arms)} models  |  {len(self._events)} events  |  SHA-384 {self._deck.sha384_anchor[:12]}"
                 if self._events
@@ -2886,9 +2891,9 @@ class GemPresentationDeckView:
         for idx, card in enumerate(children):
             sc = card.get_style_context()
             if idx == self._current_idx:
-                sc.add_class("gem-deck-thumb-active")
+                sc.add_class("gem-dk-slide-card-active")
             else:
-                sc.remove_class("gem-deck-thumb-active")
+                sc.remove_class("gem-dk-slide-card-active")
         return True
 
     def _select_slide(self, idx: int) -> None:
@@ -2903,9 +2908,9 @@ class GemPresentationDeckView:
     def _on_draw_fountain_preview(self, _w: Any, cr: cairo.Context) -> bool:
         bg = self._deck.master_background
         fkey = (
-            bg.mode, bg.fountain_step, bg.start_color, bg.end_color,
-            bg.fountain_angle_deg, bg.grid_overlay,
-            tuple(sorted((str(k), repr(v)) for k, v in (self._theme or {}).items())),
+            bg.mode, bg.step, bg.start_color, bg.end_color,
+            bg.angle_deg, bg.show_border, bg.drop_shadow_enabled,
+            self._theme,
         )
         if getattr(self, "_fountain_prev_key", None) != fkey or getattr(self, "_fountain_prev_surf", None) is None:
             self._fountain_prev_surf = render_fountain_preview_surface(bg, size=62, theme=self._theme)
@@ -2938,44 +2943,80 @@ class GemPresentationDeckView:
             rh = aw / aspect
         irw = max(120, int(round(rw)))
         irh = max(90, int(round(rh)))
-        rx = (w - irw) * 0.5
-        ry = (h - irh) * 0.5
+        # Integer-align MFDB destination so Pixman takes 1:1 scanline memcpy (no fractional bilinear resample)
+        rx = float(int(w - irw) // 2)
+        ry = float(int(h - irh) // 2)
         app_look = self._get_app_look()
         gopts = dict(self._get_graph_prefs() or {})
-        sl_dict = self._deck.slides[self._current_idx].to_dict() if self._deck.slides else {}
-        ckey = hashlib.sha384(
-            json.dumps(
-                {
-                    "idx": self._current_idx,
-                    "s": sl_dict,
-                    "bg": self._deck.master_background.to_dict(),
-                    "tel": self._deck.sha384_anchor,
-                    "hide": self._deck.hide_background_in_editor,
-                    "edit_bg": self._edit_background_mode,
-                    "pal": self._deck.palette_mode,
-                    "th": self._theme,
-                    "look": app_look,
-                    "gopts": gopts,
-                    "q": self._deck.output_queue.to_dict(),
-                },
-                sort_keys=True,
-                default=str,
-            ).encode("utf-8")
-        ).hexdigest()[:24]
-        base_surf, _hit = self._compositor.get_or_render_base_slide(
-            ckey,
+        sl = self._deck.slides[self._current_idx] if self._deck.slides else None
+        bg = self._deck.master_background
+        oq = self._deck.output_queue
+        fast_key = (
+            self._current_idx,
             irw,
             irh,
-            lambda bcr, bw, bh: render_deck_slide(
-                bcr, bw, bh, self._deck, self._current_idx, self._events, self._hud,
-                theme=self._theme, app_look=app_look, graph_opts=gopts,
-                for_output=False, edit_background_mode=self._edit_background_mode,
+            self._deck.sha384_anchor,
+            self._deck.hide_background_in_editor,
+            self._edit_background_mode,
+            self._deck.palette_mode,
+            self._theme,
+            app_look,
+            (
+                sl.name, sl.kind, sl.title, sl.orientation, sl.wordchart_lens,
+                sl.wordchart_template, sl.graph_type, sl.graph_dataset,
+                tuple(sl.small_multiple_specs), sl.metafile_path,
+                repr(sl.backdrop_override),
+            ) if sl is not None else None,
+            (
+                bg.mode, bg.step, bg.start_color, bg.end_color,
+                bg.angle_deg, bg.show_border, bg.show_masthead,
+                bg.masthead_title, bg.masthead_subtitle,
+                bg.show_provenance_bar, bg.drop_shadow_enabled,
             ),
+            (oq.scale_mode, oq.screen_advance, oq.screen_pause_sec, oq.copies),
+            tuple(sorted((str(k), repr(v)) for k, v in gopts.items())),
         )
+        if getattr(self, "_canvas_fast_key", None) == fast_key and getattr(self, "_canvas_fast_surf", None) is not None:
+            base_surf = self._canvas_fast_surf
+        else:
+            sl_dict = sl.to_dict() if sl is not None else {}
+            ckey = hashlib.sha384(
+                json.dumps(
+                    {
+                        "idx": self._current_idx,
+                        "s": sl_dict,
+                        "bg": bg.to_dict(),
+                        "tel": self._deck.sha384_anchor,
+                        "hide": self._deck.hide_background_in_editor,
+                        "edit_bg": self._edit_background_mode,
+                        "pal": self._deck.palette_mode,
+                        "th": self._theme,
+                        "look": app_look,
+                        "gopts": gopts,
+                        "q": oq.to_dict(),
+                    },
+                    sort_keys=True,
+                    default=str,
+                ).encode("utf-8")
+            ).hexdigest()[:24]
+            base_surf, _hit = self._compositor.get_or_render_base_slide(
+                ckey,
+                irw,
+                irh,
+                lambda bcr, bw, bh: render_deck_slide(
+                    bcr, bw, bh, self._deck, self._current_idx, self._events, self._hud,
+                    theme=self._theme, app_look=app_look, graph_opts=gopts,
+                    for_output=False, edit_background_mode=self._edit_background_mode,
+                ),
+            )
+            self._canvas_fast_key = fast_key
+            self._canvas_fast_surf = base_surf
         cr.save()
-        cr.translate(rx, ry)
-        cr.set_source_surface(base_surf, 0.0, 0.0)
-        cr.paint()
+        cr.set_operator(cairo.OPERATOR_SOURCE)
+        cr.set_source_surface(base_surf, rx, ry)
+        cr.get_source().set_filter(cairo.FILTER_NEAREST)
+        cr.rectangle(rx, ry, irw, irh)
+        cr.fill()
         cr.restore()
         return True
 

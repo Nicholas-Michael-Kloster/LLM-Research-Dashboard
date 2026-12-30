@@ -198,6 +198,7 @@ int32_t  dri_vdi_vrt_cpyfm(dri_vdi_ctx_t *ctx, int32_t handle, int32_t wr_mode,
 int32_t  dri_vdi_vr_recfl(dri_vdi_ctx_t *ctx, int32_t handle, const dri_grect_t *rect);
 int32_t  dri_vdi_v_bar(dri_vdi_ctx_t *ctx, int32_t handle, const dri_grect_t *rect);
 int32_t  dri_vdi_v_pline(dri_vdi_ctx_t *ctx, int32_t handle, int16_t x0, int16_t y0, int16_t x1, int16_t y1);
+int32_t  dri_vdi_v_fillarea(dri_vdi_ctx_t *ctx, int32_t handle, const int16_t *xy, uint16_t n_pts);
 int32_t  dri_vdi_v_gtext(dri_vdi_ctx_t *ctx, int32_t handle, int16_t x, int16_t y,
                          const char *text, int32_t align_word_x);
 

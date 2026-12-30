@@ -574,6 +574,59 @@ def _build_family_regions(arms: Sequence[Mapping[str, Any]]) -> list[dict[str, A
     return out
 
 
+_HUD_FINGERPRINT_CACHE: dict[tuple[Any, ...], LiveHudTracker] = {}
+_HUD_FINGERPRINT_CACHE_MAX = 16
+
+
+def _event_item_sig(ev: Mapping[str, Any]) -> tuple[Any, ...]:
+    return (
+        ev.get("seq"),
+        ev.get("model") or ev.get("arm"),
+        ev.get("item_id"),
+        ev.get("correct"),
+        ev.get("is_correct"),
+        ev.get("phi4"),
+        ev.get("a_tau"),
+        ev.get("abstain"),
+        ev.get("timestamp") or ev.get("ts"),
+    )
+
+
+def _events_fingerprint(events: Sequence[Mapping[str, Any]]) -> tuple[Any, ...]:
+    n = len(events)
+    if n == 0:
+        return (0,)
+    if n == 1:
+        return (1, _event_item_sig(events[0]))
+    if n == 2:
+        return (2, _event_item_sig(events[0]), _event_item_sig(events[1]))
+    return (
+        n,
+        _event_item_sig(events[0]),
+        _event_item_sig(events[n >> 1]),
+        _event_item_sig(events[-1]),
+    )
+
+
+def get_or_build_live_hud(
+    events: Sequence[Mapping[str, Any]],
+    live_hud: LiveHudTracker | None = None,
+) -> LiveHudTracker:
+    """Return existing LiveHudTracker or a fingerprint-memoized instance (avoids 6x deck re-ingest)."""
+    if live_hud is not None:
+        return live_hud
+    fp = _events_fingerprint(events)
+    cached = _HUD_FINGERPRINT_CACHE.get(fp)
+    if cached is not None:
+        return cached
+    hud = LiveHudTracker()
+    hud.ingest_many(events)
+    if len(_HUD_FINGERPRINT_CACHE) >= _HUD_FINGERPRINT_CACHE_MAX:
+        _HUD_FINGERPRINT_CACHE.pop(next(iter(_HUD_FINGERPRINT_CACHE)))
+    _HUD_FINGERPRINT_CACHE[fp] = hud
+    return hud
+
+
 def extract_graph_dataset(
     events: Sequence[Mapping[str, Any]],
     live_hud: LiveHudTracker | None = None,
@@ -583,11 +636,7 @@ def extract_graph_dataset(
 ) -> dict[str, Any]:
     """Project live GEM telemetry into a structured, zero-synthetic dataset dictionary."""
     lens = dataset_id if dataset_id in GEM_DATASET_BY_ID else "models_accuracy"
-    if live_hud is None:
-        hud = LiveHudTracker()
-        hud.ingest_many(events)
-    else:
-        hud = live_hud
+    hud = get_or_build_live_hud(events, live_hud)
 
     all_arms = hud.snapshot_arms()
     graded_arms = [a for a in all_arms if int(a.get("graded") or 0) > 0]
@@ -2901,20 +2950,22 @@ def _render_bar_3d(
     cr.set_source_rgba(*pal["ink"], 0.06 if not pal["is_litho"] else 0.08)
     cr.fill()
 
-    # Back wall + horizontal gridlines
+    # Back wall + horizontal gridlines (batched into 1 stroke pass)
     cr.rectangle(bx0, by_top, front_w, front_h)
     cr.set_source_rgba(*pal["ink"], 0.03)
     cr.fill()
-    for k in range(5):
-        frac = k / 4.0
-        yy = by_base - frac * front_h
-        if bool(opts.get("show_grid", True)):
-            cr.set_source_rgba(*pal["grid"], 0.55)
-            cr.set_line_width(0.8)
+    if bool(opts.get("show_grid", True)):
+        cr.set_source_rgba(*pal["grid"], 0.55)
+        cr.set_line_width(0.8)
+        for k in range(5):
+            yy = by_base - (k / 4.0) * front_h
             cr.move_to(bx0, yy)
             cr.line_to(bx0 + front_w, yy)
             cr.line_to(fx0 + front_w, yy + depth_dy)
-            cr.stroke()
+        cr.stroke()
+    for k in range(5):
+        frac = k / 4.0
+        yy = by_base - frac * front_h
         val = frac * y_max
         _text(cr, f"{val:.0f}{unit}", fx0 - 6.0, yy + depth_dy, size=9.0 * font_scale, color=pal["muted"], align="right", valign="middle", mono=True)
 
@@ -2940,7 +2991,8 @@ def _render_bar_3d(
     prism_dx = step_dx * 0.68
     prism_dy = step_dy * 0.68
 
-    # Paint strictly back-to-front (row m-1 down to 0) so foreground prisms cleanly occlude rear prisms
+    # Paint strictly back-to-front (row m-1 down to 0) so foreground prisms cleanly occlude rear prisms.
+    # Each prism keeps its own tight local Cairo bbox (avoids wide union-bbox Pixman mask penalties).
     for row_i in reversed(range(m)):
         s = series_list[row_i]
         ox = row_i * step_dx
@@ -3593,6 +3645,13 @@ class GemGraphGalleryView:
         self.magnify_btn.connect("toggled", lambda b: (not self._suppress) and self._update_opt(magnify_2x=bool(b.get_active())))
         bar.pack_start(self.magnify_btn, False, False, 0)
 
+        self.export_gem_img_btn = Gtk.Button(label=".GEM/.IMG")
+        self.export_gem_img_btn.set_can_focus(False)
+        self.export_gem_img_btn.get_style_context().add_class("gem-gg-btn")
+        self.export_gem_img_btn.set_tooltip_text("Export authentic 0xFFFF .GEM VDI vector chart and 4-plane .IMG RLE raster chart")
+        self.export_gem_img_btn.connect("clicked", lambda *_: self.export_gem_and_img())
+        bar.pack_end(self.export_gem_img_btn, False, False, 0)
+
         # 5. Right-aligned Export PNG + Open in Wordchart / Decks handoff
         self.export_btn = Gtk.Button(label="Export PNG")
         self.export_btn.set_can_focus(False)
@@ -3857,6 +3916,12 @@ class GemGraphGalleryView:
         if self._suppress:
             return
         self._update_opt(enhanced_3d=bool(btn.get_active()))
+
+    def export_gem_and_img(self, out_dir: Path | None = None) -> dict[str, Any]:
+        from .gem_formats import export_graph_gem_and_img
+
+        dest = out_dir or (Path.home() / ".local" / "share" / "gem-exports" / "graphs")
+        return export_graph_gem_and_img(self._dataset, dest, stem=str(self._current_opts().get("dataset", "graph_chart"))[:20])
 
     def _open_gallery_popover(self) -> None:
         """Open the classic 2x5 visual Graph Gallery popover menu."""
