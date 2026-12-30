@@ -5662,26 +5662,11 @@ class GemSettingsView:
         )
 
     def _build_about_page(self) -> Any:
-        Gtk = self._Gtk
-        keys = Gtk.Label(
-            label=(
-                "Ctrl+Space: Show Apps   |   Esc: Close Overview   |   "
-                "Ctrl+Alt+Left/Right: Switch Workspace   |   Ctrl+Shift+D: Detach CLI"
-            ),
-            xalign=0,
-        )
-        keys.set_line_wrap(True)
-        keys.get_style_context().add_class("gem-os-settings-sub")
-        ver = Gtk.Label(label="GEM OS Shell (GTK3 + Cairo)", xalign=1)
-        ver.get_style_context().add_class("gem-os-settings-sub")
         return self._wrap_page(
             "About GEM",
-            "Free local oscilloscope, behavioral safety auditor, and deterministic workbench for LLMs.",
+            "Made in The United States of America",
             "settings",
-            (
-                self._pref_card("Workbench Shell", "Theme-neutral GNOME-structured shell preserving GEM's Blue / Black / Pink identity.", ver),
-                self._pref_card("Keyboard Shortcuts", "Fast navigation across Show Apps, Dynamic Workspaces, and dual-monitor panes.", keys),
-            ),
+            (),
         )
 
     def select_category(self, key: str) -> None:
