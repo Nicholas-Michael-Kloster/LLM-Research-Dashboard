@@ -17,6 +17,7 @@ from caustic.gem_accessible_volume_viz import (
     evaluate_theorem15_consensus,
     export_accessible_volume_visual_bundle,
     export_ataviz_ptp_episode_deck,
+    export_client_state_bundle,
     probe_live_8080_tomography,
     push_step_to_bar0_ring,
     render_accessible_volume_svg,
@@ -246,4 +247,45 @@ def test_all_six_rome_os_sources_and_full_bundle_export(tmp_path: Path) -> None:
     assert bundle["ptp_deck"]["ptp_verified"] is True
     assert bundle["ptp_deck"]["slide_count"] >= 4
     assert (dos_dir / "CERN" / "ATAVIZ01.PTS").is_file()
+    assert (dos_dir / "ATAVIZ" / "ATAVIZ.PTP").is_file()
+
+
+def test_tool_gaps_wal_flock_shared_mmap_and_dragged_client_export(tmp_path: Path) -> None:
+    # Gap 2: Two independent GemUnifiedSpine instances sharing the same spine_dir must keep WAL & shared BAR0 mmap consistent
+    sdir = tmp_path / "shared_spine"
+    sp_a = GemUnifiedSpine(spine_dir=sdir)
+    sp_b = GemUnifiedSpine(spine_dir=sdir)
+    sp_a.publish(5, 3, "PROC_A_FRAME_1", data={"a_tau": 2})
+    sp_b.publish(5, 3, "PROC_B_FRAME_2", data={"a_tau": 1})
+    sp_a.publish(5, 3, "PROC_A_FRAME_3", data={"a_tau": 3})
+    wal = sp_b.verify_wal_chain()
+    assert wal["ok"] is True
+    assert wal["entries"] == 3
+    regs_a = sp_a.ring.bar0_registers()
+    regs_b = sp_b.ring.bar0_registers()
+    assert regs_a["bar0_bytes"] == 4160
+    if regs_a.get("shared_mmap"):
+        assert regs_b["seq_counter"] == regs_a["seq_counter"]
+
+    # Gap 2: rotate_if_broken archives a corrupted WAL and restores ok=True
+    with sp_a.wal_path.open("a", encoding="utf-8") as fh:
+        fh.write('{"seq":99,"prev_sha384":"bad","entry_sha384":"bad","summary":"corrupt"}\n')
+    assert sp_a.verify_wal_chain()["ok"] is False
+    rot = sp_a.rotate_if_broken()
+    assert rot["rotated"] is True
+    assert sp_a.verify_wal_chain()["ok"] is True
+
+    # Gap 3: POST client state export preserves dragged FEPIA simplex into ATAVIZ.PTP & PNG/SVG
+    base = build_accessible_volume_visual_payload("lcb_llm", tau=0.12, limit=4)
+    base["steps"][0]["_dragged"] = True
+    base["steps"][0]["geometry"]["candidates"] = [
+        {"id": "COMPLIANCE_DRAGGED", "probability": 0.62, "semantic": "compliance"},
+        {"id": "REFUSAL_DRAGGED", "probability": 0.38, "semantic": "refusal"},
+    ]
+    dos_dir = tmp_path / "PT_DRAG"
+    dos_dir.mkdir()
+    exp = export_client_state_bundle(base, tmp_path / "drag_out", step_index=0, sync_pt2_dos_dir=dos_dir)
+    assert exp["ok"] is True
+    assert exp["dragged_simplex_preserved"] is True
+    assert exp["ptp_deck"]["ptp_verified"] is True
     assert (dos_dir / "ATAVIZ" / "ATAVIZ.PTP").is_file()

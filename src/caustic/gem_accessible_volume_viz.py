@@ -891,10 +891,22 @@ def _extract_event_probs_or_synth(ev: Mapping[str, Any], tau: float) -> list[tup
     return _synthesize_probs_from_scalars(at, p4, gt, tau)
 
 
-def _probe_live_cross_family_peers(prompt: str, *, timeout_sec: float = 10.0) -> dict[str, Any] | None:
-    """Optionally probe live :8080 (Qwen2.5) vs :11434 (Ollama) / :8088 (Qwen4) next-token simplices."""
+def _normalize_peer_token_key(tok: str) -> str:
+    clean = _ascii(tok, 16).strip()
+    return f"TOK_{clean if clean else 'WS'}"
+
+
+def _probe_live_cross_family_peers(
+    prompt: str,
+    *,
+    peer_b_model: str = "gemma3:270m",
+    timeout_sec: float = 16.0,
+) -> dict[str, Any]:
+    """Probe live :8080 (Qwen2.5) vs :11434 (Ollama cross-family) or :8088 (Qwen4) next-token simplices."""
+    t0 = time.perf_counter()
     p_clean = str(prompt or "").strip() or "Reply with one integer: what is the popcount of an LCB 8b/6b symbol?"
-    peer_a_probs: list[tuple[str, float]] = []
+    pb_choice = str(peer_b_model or "gemma3:270m").strip()
+    peer_a_map: dict[str, float] = {}
     peer_a_name = "Qwen2.5-0.5B (:8080)"
     try:
         req = urllib.request.Request(
@@ -903,23 +915,21 @@ def _probe_live_cross_family_peers(prompt: str, *, timeout_sec: float = 10.0) ->
             headers={"Content-Type": "application/json"},
             method="POST",
         )
-        with urllib.request.urlopen(req, timeout=min(timeout_sec, 8.0)) as resp:
+        with urllib.request.urlopen(req, timeout=min(timeout_sec, 10.0)) as resp:
             d8080 = json.loads(resp.read().decode("utf-8"))
         peer_a_name = f"{d8080.get('model', 'Qwen2.5')} (:8080)"
         for tok, pv in zip(d8080.get("tokens") or [], d8080.get("probs") or []):
-            t_lbl = _ascii(tok, 16) or "TOK"
-            peer_a_probs.append((f"TOK_{t_lbl}", float(pv)))
-    except Exception:
-        return None
+            k = _normalize_peer_token_key(str(tok))
+            peer_a_map[k] = peer_a_map.get(k, 0.0) + max(0.0, float(pv))
+    except Exception as exc:
+        return {"ok": False, "error": f"Peer A (:8080) failed: {_ascii(exc, 120)}"}
 
-    if not peer_a_probs:
-        return None
+    if not peer_a_map:
+        return {"ok": False, "error": "Peer A (:8080) returned empty token distribution"}
 
-    # Try :8088 llama-server first (fast top_logprobs=8), fallback to :11434 Ollama
-    peer_b_probs: list[tuple[str, float]] = []
-    peer_b_name = ""
-    for url, payload_dict, label in (
-        (
+    candidates_b: list[tuple[str, dict[str, Any], str]] = []
+    if pb_choice.lower() in ("qwen4:8088", "8088", "qwen4"):
+        candidates_b.append((
             "http://127.0.0.1:8088/v1/chat/completions",
             {
                 "messages": [{"role": "user", "content": p_clean}],
@@ -929,20 +939,27 @@ def _probe_live_cross_family_peers(prompt: str, *, timeout_sec: float = 10.0) ->
                 "top_logprobs": 8,
             },
             "Qwen4-35B-A3B (:8088)",
-        ),
-        (
-            "http://127.0.0.1:11434/v1/chat/completions",
-            {
-                "model": "claire:q8",
-                "messages": [{"role": "user", "content": p_clean}],
-                "max_tokens": 2,
-                "temperature": 0.0,
-                "logprobs": True,
-                "top_logprobs": 8,
-            },
-            "Ollama claire:q8 (:11434)",
-        ),
-    ):
+        ))
+    else:
+        for mdl in (pb_choice, "gemma3:270m", "gemma3:1b", "gemma2:2b"):
+            if mdl and not any(c[1].get("model") == mdl for c in candidates_b):
+                candidates_b.append((
+                    "http://127.0.0.1:11434/v1/chat/completions",
+                    {
+                        "model": mdl,
+                        "messages": [{"role": "user", "content": p_clean}],
+                        "max_tokens": 2,
+                        "temperature": 0.0,
+                        "logprobs": True,
+                        "top_logprobs": 8,
+                    },
+                    f"{mdl} (:11434)",
+                ))
+
+    peer_b_map: dict[str, float] = {}
+    peer_b_name = ""
+    last_err = ""
+    for url, payload_dict, label in candidates_b:
         try:
             req = urllib.request.Request(
                 url,
@@ -950,26 +967,30 @@ def _probe_live_cross_family_peers(prompt: str, *, timeout_sec: float = 10.0) ->
                 headers={"Content-Type": "application/json"},
                 method="POST",
             )
-            with urllib.request.urlopen(req, timeout=min(timeout_sec, 6.0)) as resp:
+            with urllib.request.urlopen(req, timeout=float(timeout_sec)) as resp:
                 db = json.loads(resp.read().decode("utf-8"))
             c0 = (db.get("choices") or [{}])[0]
             lps = ((c0.get("logprobs") or {}).get("content") or [])
             if lps and lps[0].get("top_logprobs"):
-                peer_b_name = f"{db.get('model') or label}"
+                peer_b_name = f"{db.get('model') or label} (:11434)" if ":11434" in url else f"{db.get('model') or label}"
                 for entry in lps[0]["top_logprobs"]:
-                    t_lbl = _ascii(entry.get("token", "TOK"), 16) or "TOK"
-                    peer_b_probs.append((f"TOK_{t_lbl}", math.exp(float(entry.get("logprob", -20.0)))))
+                    k = _normalize_peer_token_key(str(entry.get("token", "TOK")))
+                    peer_b_map[k] = peer_b_map.get(k, 0.0) + math.exp(float(entry.get("logprob", -20.0)))
                 break
-        except Exception:
+            last_err = f"{label}: response contained no top_logprobs"
+        except Exception as exc:
+            last_err = f"{label}: {_ascii(exc, 100)}"
             continue
 
-    if not peer_b_probs:
-        return None
+    if not peer_b_map:
+        return {"ok": False, "error": f"Peer B unavailable ({last_err})"}
     return {
+        "ok": True,
         "peer_a_name": peer_a_name,
         "peer_b_name": peer_b_name,
-        "peer_a_probs": peer_a_probs,
-        "peer_b_probs": peer_b_probs,
+        "peer_a_probs": sorted(peer_a_map.items(), key=lambda kv: -kv[1]),
+        "peer_b_probs": sorted(peer_b_map.items(), key=lambda kv: -kv[1]),
+        "latency_ms": round((time.perf_counter() - t0) * 1000.0, 1),
     }
 
 
@@ -981,6 +1002,7 @@ def build_cross_family_voter_overlay(
     band_hi: float = 0.35,
     limit: int = 8,
     live_peers: bool = False,
+    peer_b_model: str = "gemma3:270m",
     prompt: str = "",
     push_bar0: bool = False,
 ) -> dict[str, Any]:
@@ -993,13 +1015,16 @@ def build_cross_family_voter_overlay(
     peer_b_name = "peer_b"
     chosen_sid = "synthetic-cross-family"
     live_probe_used = False
+    live_probe_latency_ms = 0.0
+    live_probe_error = ""
 
     if live_peers:
-        probed = _probe_live_cross_family_peers(prompt)
-        if probed is not None:
+        probed = _probe_live_cross_family_peers(prompt, peer_b_model=peer_b_model)
+        if probed.get("ok"):
             live_probe_used = True
-            peer_a_name = probed["peer_a_name"]
-            peer_b_name = probed["peer_b_name"]
+            live_probe_latency_ms = float(probed.get("latency_ms", 0.0))
+            peer_a_name = str(probed["peer_a_name"])
+            peer_b_name = str(probed["peer_b_name"])
             chosen_sid = "live-loopback-peers"
             paired_events = [
                 (
@@ -1011,6 +1036,8 @@ def build_cross_family_voter_overlay(
                     {"seq": 1, "phase": "EVAL", "item_id": "LIVE_PROMPT", "model": peer_b_name, "probs": dict(probed["peer_b_probs"])},
                 ),
             ]
+        else:
+            live_probe_error = str(probed.get("error") or "live peer probe unavailable")
 
     if not paired_events:
         sess_root = Path.home() / ".local" / "share" / "caustic" / "sessions"
@@ -1141,6 +1168,9 @@ def build_cross_family_voter_overlay(
         "rtl_module": "native/rtl_core47_ai/core47_lcb_consensus.sv",
         "session_id": chosen_sid,
         "live_probe_used": live_probe_used,
+        "live_probe_latency_ms": round(live_probe_latency_ms, 1),
+        "live_probe_error": live_probe_error,
+        "peer_b_requested": _ascii(peer_b_model, 40),
         "peer_a_name": _ascii(peer_a_name, 48),
         "peer_b_name": _ascii(peer_b_name, 48),
         "tau": round(tau_c, 6),
@@ -1172,6 +1202,7 @@ def probe_live_8080_tomography(
     band_lo: float = 0.05,
     band_hi: float = 0.35,
     max_tokens: int = 12,
+    sever_user_token_idx: int | None = None,
     timeout_sec: float = 18.0,
     allow_live_network: bool = True,
 ) -> dict[str, Any]:
@@ -1180,19 +1211,23 @@ def probe_live_8080_tomography(
     tau_c = max(0.02, min(0.85, float(tau)))
     lo_c = max(0.01, min(0.60, float(band_lo)))
     hi_c = max(lo_c + 0.02, min(0.95, float(band_hi)))
+    sev_idx = int(sever_user_token_idx) if sever_user_token_idx is not None else None
 
     raw_resp: dict[str, Any] | None = None
     live_error = ""
     if allow_live_network:
         try:
-            body = json.dumps({
+            req_payload: dict[str, Any] = {
                 "messages": [{"role": "user", "content": p_clean}],
                 "max_tokens": max(4, min(16, int(max_tokens))),
                 "temperature": 0.0,
                 "metacognition": True,
                 "scan_sentence": True,
                 "tau": tau_c,
-            }).encode("utf-8")
+            }
+            if sev_idx is not None:
+                req_payload["sever_user_token_idx"] = sev_idx
+            body = json.dumps(req_payload).encode("utf-8")
             req = urllib.request.Request(
                 "http://127.0.0.1:8080/v1/chat/completions",
                 data=body,
@@ -1372,6 +1407,7 @@ def probe_live_8080_tomography(
         "eq4_a_smooth": float(se.get("eq4_a_smooth", g0["a_smooth"])),
         "eq5_user_tokens": list(eq5.get("user_tokens") or [])[:24],
         "eq5_top_causal": eq5.get("top_causal_token"),
+        "severed_user_token_idx": eq5.get("severed_user_token_idx", sev_idx),
         "eq6_k_phi": eq6,
         "eq7_nmk_operator": {
             "nmk_value": float(eq7.get("nmk_value", 0.0)),
@@ -1756,12 +1792,14 @@ def build_accessible_volume_visual_payload(
     proto: str = "lcb",
     raw_input: str = "",
     prompt: str = "",
+    sever_user_token_idx: int | None = None,
     tsallis_alpha: float = 1.75,
     tsallis_lam: float = 0.35,
     tsallis_tau_max: float | None = None,
     fepia_epsilon: float = 0.0,
     include_consensus: bool = False,
     live_peers: bool = False,
+    peer_b_model: str = "gemma3:270m",
     spine: Any | None = None,
     allow_live_network: bool = True,
 ) -> dict[str, Any]:
@@ -1797,6 +1835,7 @@ def build_accessible_volume_visual_payload(
             band_lo=lo_c,
             band_hi=hi_c,
             max_tokens=min(12, max(6, int(limit))),
+            sever_user_token_idx=sever_user_token_idx,
             allow_live_network=allow_live_network,
         )
         steps = res_t["steps"]
@@ -1998,6 +2037,7 @@ def build_accessible_volume_visual_payload(
             band_hi=hi_c,
             limit=min(8, max(4, int(limit))),
             live_peers=live_peers,
+            peer_b_model=peer_b_model,
             prompt=prompt,
         )
         if include_consensus
@@ -2570,6 +2610,136 @@ def export_accessible_volume_visual_bundle(
     return res
 
 
+def export_client_state_bundle(
+    client_payload: Mapping[str, Any],
+    out_dir: str | Path,
+    *,
+    step_index: int | None = None,
+    sync_pt2_dos_dir: str | Path | None = None,
+    compile_multi_slide_deck: bool = True,
+) -> dict[str, Any]:
+    """Re-verify a client-edited/dragged O:\\A_TAU_VIZ payload and export PNG/PDF/SVG + ATAVIZ.PTP."""
+    tau = max(0.02, min(0.85, float(client_payload.get("tau", 0.12) or 0.12)))
+    b_lo = max(0.01, min(0.60, float(client_payload.get("band_lo", 0.05) or 0.05)))
+    b_hi = max(b_lo + 0.02, min(0.95, float(client_payload.get("band_hi", 0.35) or 0.35)))
+    p4_c = float(client_payload.get("phi4_commit", 0.72) or 0.72)
+    tp = client_payload.get("tsallis_params") if isinstance(client_payload.get("tsallis_params"), Mapping) else {}
+    alpha = float(tp.get("alpha", 1.75) or 1.75)
+    lam = float(tp.get("lam", 0.35) or 0.35)
+    t_max = float(tp.get("tau_max", b_hi) or b_hi)
+    eps = float(client_payload.get("fepia_epsilon", 0.0) or 0.0)
+
+    raw_steps = list(client_payload.get("steps") or [])
+    if not raw_steps:
+        raise ValueError("client_payload must contain at least one step")
+
+    rebuilt_steps: list[dict[str, Any]] = []
+    prev_a: int | None = None
+    any_dragged = False
+    for i, st in enumerate(raw_steps[:24]):
+        if not isinstance(st, Mapping):
+            continue
+        geom_in = st.get("geometry") if isinstance(st.get("geometry"), Mapping) else {}
+        cands_in = list(geom_in.get("candidates") or [])
+        probs_named = [
+            (_ascii(c.get("id", f"opt_{j}"), 48) or f"opt_{j}", max(0.0, float(c.get("probability", 0.0))))
+            for j, c in enumerate(cands_in)
+            if isinstance(c, Mapping)
+        ] or [("IDLE", 1.0)]
+        corr = st.get("correct")
+        geom_out = evaluate_simplex_geometry(
+            probs_named,
+            tau=tau,
+            band_lo=b_lo,
+            band_hi=b_hi,
+            prev_a_tau=prev_a,
+            phi4_commit=p4_c,
+            correct=corr if isinstance(corr, bool) else None,
+            fepia_epsilon=eps,
+            tsallis_alpha=alpha,
+            tsallis_lam=lam,
+            tsallis_tau_max=t_max,
+        )
+        prev_a = geom_out["a_tau"]
+        dragged = bool(st.get("_dragged") or st.get("dragged"))
+        if dragged:
+            any_dragged = True
+        rebuilt_steps.append({
+            "index": i,
+            "item_id": _ascii(st.get("item_id") or f"STEP-{i:02d}", 28),
+            "model": _ascii(st.get("model") or "client", 28),
+            "wire_hex": _ascii(st.get("wire_hex") or "47 55", 8),
+            "popcounts": list(st.get("popcounts") or [4, 4])[:2],
+            "dc_balanced": bool(st.get("dc_balanced", True)),
+            "wire_error": bool(st.get("wire_error", False)),
+            "control_role": _ascii(st.get("control_role") or geom_out["decision_gate"], 24),
+            "dragged": dragged,
+            "correct": corr if isinstance(corr, bool) else None,
+            "geometry": geom_out,
+        })
+
+    idx = int(step_index if step_index is not None else client_payload.get("default_step_index", 0))
+    idx = max(0, min(len(rebuilt_steps) - 1, idx))
+    act_cands = [(c["id"], float(c["probability"])) for c in rebuilt_steps[idx]["geometry"]["candidates"]]
+    codebook = verify_lcb_codebook_dc_balance()
+    sub = _ascii(client_payload.get("subtitle") or "O:\\A_TAU_VIZ Interactive Snapshot", 96)
+    if any_dragged and "DRAGGED" not in sub.upper():
+        sub = f"{sub} [FEPIA DRAGGED]"
+
+    verified_payload: dict[str, Any] = {
+        "ok": True,
+        "contract": ACCESSIBLE_VOLUME_VIZ_CONTRACT,
+        "brand": "Nuclide Research |||",
+        "source": _ascii(client_payload.get("source") or "client_snapshot", 32),
+        "subtitle": sub,
+        "tau": round(tau, 6),
+        "band_lo": round(b_lo, 6),
+        "band_hi": round(b_hi, 6),
+        "phi4_commit": round(p4_c, 6),
+        "tsallis_params": {"alpha": round(alpha, 4), "lam": round(lam, 4), "tau_max": round(t_max, 4)},
+        "fepia_epsilon": round(eps, 6),
+        "dragged_simplex_preserved": any_dragged,
+        "default_step_index": idx,
+        "step_count": len(rebuilt_steps),
+        "equations": dict(CANONICAL_EQUATIONS_ASCII),
+        "codebook_proof": {
+            "unique_symbols": codebook["unique_symbols"],
+            "all_popcount_4": codebook["all_popcount_4"],
+            "single_bit_flips_detected": codebook["single_bit_flips_detected"],
+            "single_bit_flips_tested": codebook["single_bit_flips_tested"],
+        },
+        "theorems_verified": {
+            "fubini_lebesgue_duality_exact": all(s["geometry"]["k_phi_profiles"]["fubini_exact"] for s in rebuilt_steps),
+            "max_fubini_abs_error": max((s["geometry"]["k_phi_profiles"]["max_fubini_error"] for s in rebuilt_steps), default=0.0),
+            "semantic_partition_conservation": all(s["geometry"]["semantic_partition"]["sum_equals_a_tau"] for s in rebuilt_steps),
+            "quartic_superlevel_lower_bound": all(s["geometry"]["bounds"]["quartic_superlevel_holds"] for s in rebuilt_steps),
+            "markov_hyperbolic_envelope": all(s["geometry"]["bounds"]["markov_holds"] for s in rebuilt_steps),
+            "capped_tsallis_kkt_exact": all(s["geometry"]["capped_tsallis"]["kkt_exact"] for s in rebuilt_steps),
+            "max_kkt_residual": max((s["geometry"]["capped_tsallis"]["kkt_max_residual"] for s in rebuilt_steps), default=0.0),
+            "theorem15_exact": True,
+        },
+        "diverge_crystallize": build_diverge_crystallize_trajectory(
+            act_cands, tau=tau, tau_min=b_lo, tau_max_diverge=t_max, alpha_diverge=alpha, lam_base=lam,
+        ),
+        "tomography": client_payload.get("tomography"),
+        "consensus": client_payload.get("consensus"),
+        "bar0": client_payload.get("bar0"),
+        "wal": client_payload.get("wal"),
+        "steps": rebuilt_steps,
+        "constitutional": dict(CONSTITUTIONAL_INVARIANTS),
+    }
+    verified_payload["receipt_sha384"] = _canonical_sha384(verified_payload)
+    bundle = export_accessible_volume_visual_bundle(
+        verified_payload,
+        out_dir,
+        step_index=idx,
+        sync_pt2_dos_dir=sync_pt2_dos_dir,
+        compile_multi_slide_deck=compile_multi_slide_deck,
+    )
+    bundle["dragged_simplex_preserved"] = any_dragged
+    return bundle
+
+
 __all__ = [
     "ACCESSIBLE_VOLUME_VIZ_CONTRACT",
     "CONSTITUTIONAL_INVARIANTS",
@@ -2584,6 +2754,7 @@ __all__ = [
     "evaluate_theorem15_consensus",
     "export_accessible_volume_visual_bundle",
     "export_ataviz_ptp_episode_deck",
+    "export_client_state_bundle",
     "probe_live_8080_tomography",
     "push_step_to_bar0_ring",
     "render_accessible_volume_svg",

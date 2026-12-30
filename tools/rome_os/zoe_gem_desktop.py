@@ -1899,6 +1899,14 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
         <div class="row" style="gap:6px;flex-wrap:wrap;align-items:center;font-size:10px;padding:2px 4px;border:1px solid rgba(59,130,246,0.28);background:rgba(14,21,37,0.45);">
           <label style="cursor:pointer;"><input id="mc-viz-thm15" type="checkbox" onchange="onMetacogConsensusToggle()" /> <strong>Thm-15 D_K + 2-Ch Voter</strong></label>
           <label style="cursor:pointer;"><input id="mc-viz-live-peers" type="checkbox" onchange="onMetacogConsensusToggle()" /> Live Peers</label>
+          <select id="mc-viz-peer-model" onchange="if(document.getElementById('mc-viz-live-peers').checked) onMetacogConsensusToggle()" style="font-family:monospace;font-size:9.5px;padding:0 2px;">
+            <option value="gemma3:270m" selected>gemma3:270m</option>
+            <option value="gemma3:1b">gemma3:1b</option>
+            <option value="gemma2:2b">gemma2:2b</option>
+            <option value="gemma4:e2b">gemma4:e2b</option>
+            <option value="qwen2.5:0.5b">qwen2.5:0.5b</option>
+            <option value="qwen4:8088">qwen4:8088</option>
+          </select>
           <span style="opacity:0.4;">|</span>
           <label style="cursor:pointer;"><input id="mc-viz-tsallis" type="checkbox" checked onchange="recomputeAndDrawMetacogViz()" /> <strong>Capped-Tsallis p*</strong></label>
           <label>a:<input id="mc-viz-alpha" type="number" min="1.10" max="3.00" step="0.05" value="1.75" style="width:56px;font-family:monospace;font-size:10px;" onchange="recomputeAndDrawMetacogViz()" /></label>
@@ -5340,6 +5348,8 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
     let mcVizPanelABox = null;
     let mcVizConsensusData = null;
     let mcVizBar0Timer = null;
+    let mcVizSeverTokenIdx = null;
+    let mcVizTomoBaseline = null;
 
     function mcClassifySem(lbl) {
       const lu = String(lbl || "").toUpperCase();
@@ -5624,14 +5634,47 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
       if (!IS_HTTP) return;
       const tau = Number((document.getElementById("mc-viz-tau") || {}).value || 0.12);
       const prompt = (document.getElementById("mc-viz-prompt") || {}).value || "";
+      const peerB = (document.getElementById("mc-viz-peer-model") || {}).value || "gemma3:270m";
       const pill = document.getElementById("mc-viz-pill");
-      if (pill) pill.textContent = "Computing Theorem 15 D_K + 2-Ch LCB Voter...";
+      if (pill) pill.textContent = liveP ? `Probing live :8080 vs ${peerB}...` : "Computing Theorem 15 D_K + 2-Ch LCB Voter...";
       try {
-        const r = await fetch(`/api/rome/metacog/consensus?tau=${encodeURIComponent(tau)}&live_peers=${liveP ? 1 : 0}&prompt=${encodeURIComponent(prompt)}`);
+        const r = await fetch(`/api/rome/metacog/consensus?tau=${encodeURIComponent(tau)}&live_peers=${liveP ? 1 : 0}&peer_b=${encodeURIComponent(peerB)}&prompt=${encodeURIComponent(prompt)}`);
         const d = await r.json();
         if (d.ok) mcVizConsensusData = d;
       } catch (_) {}
       window.recomputeAndDrawMetacogViz();
+    };
+
+    window.toggleMetacogSeverToken = async (tokIdx) => {
+      if (mcVizSeverTokenIdx === tokIdx) {
+        mcVizSeverTokenIdx = null;
+      } else {
+        if (mcVizSeverTokenIdx === null && mcVizData && mcVizData.tomography && mcVizData.steps && mcVizData.steps[0]) {
+          const g0 = mcVizData.steps[0].geometry || {};
+          const eq7 = mcVizData.tomography.eq7_nmk_operator || {};
+          mcVizTomoBaseline = {
+            a_tau: Number(g0.a_tau || 0),
+            phi4: Number(g0.phi4 || 0),
+            nmk: Number(eq7.bipartite_nmk_scalar || 0),
+          };
+        }
+        mcVizSeverTokenIdx = tokIdx;
+      }
+      await window.loadMetacogViz("tomography_8080");
+    };
+
+    window.repairMetacogBar0Wal = async () => {
+      if (!IS_HTTP) return;
+      const pill = document.getElementById("mc-viz-pill");
+      if (pill) pill.textContent = "Rotating broken BAR0 WAL under flock...";
+      try {
+        const r = await fetch("/api/rome/metacog/wal-rotate", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+        const d = await r.json();
+        if (pill) pill.textContent = d.ok ? (d.rotated ? `WAL rotated -> fresh verified chain (archived old WAL)` : "WAL already verified OK") : ("WAL error: " + (d.error || "err"));
+        await window.loadMetacogViz("bar0_ring");
+      } catch (err) {
+        if (pill) pill.textContent = "WAL rotate error: " + String(err);
+      }
     };
 
     window.stopMetacogBar0Follow = () => {
@@ -5758,27 +5801,40 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
         if (mcVizData.tomography) {
           const tm = mcVizData.tomography;
           const eq7 = tm.eq7_nmk_operator || {};
-          const tokHtml = (tm.eq5_user_tokens || []).slice(0, 14).map(tk => {
+          const tokHtml = (tm.eq5_user_tokens || []).slice(0, 16).map((tk, ti) => {
             const rel = Math.max(0.08, Math.min(1, Number(tk.rel) || 0));
-            const bg = rel > 0.72 ? "#ec4899" : (rel > 0.42 ? "#3b82f6" : "#334155");
-            return `<span style="display:inline-block;padding:0 4px;margin:1px 2px;border-radius:2px;background:${bg};color:#fff;" title="grad=${tk.grad_norm}">${svEsc(tk.token)}:${Number(tk.rel).toFixed(2)}</span>`;
+            const unp = !!tk.unplugged || (mcVizSeverTokenIdx === ti);
+            const bg = unp ? "#991b1b" : (rel > 0.72 ? "#ec4899" : (rel > 0.42 ? "#3b82f6" : "#334155"));
+            const dec = unp ? "text-decoration:line-through;border:1px solid #f87171;" : "";
+            return `<button type="button" onclick="toggleMetacogSeverToken(${ti})" style="display:inline-block;padding:0 4px;margin:1px 2px;border:0;border-radius:2px;background:${bg};color:#fff;font-family:monospace;font-size:9.5px;cursor:pointer;${dec}" title="Click to causally sever/restore token #${ti} (grad=${tk.grad_norm})">${svEsc(tk.token)}:${Number(tk.rel).toFixed(2)}</button>`;
           }).join("");
           const coh = (eq7.layer_coherence_profile || []).map(x => Number(x).toFixed(2)).join(",");
-          parts.push(`<div><strong style="color:${tm.conflict_alert ? "#f87171" : "#22c55e"};">[${svEsc(tm.scanner_state)}]</strong> ${tm.live_8080 ? "LIVE :8080" : "OFFLINE"} · ${svEsc(tm.plain_diagnosis || "")}</div>`);
-          parts.push(`<div><strong>Eq.5 dA/ds_i:</strong> ${tokHtml || "n/a"}</div>`);
+          let sevBanner = "";
+          if (mcVizSeverTokenIdx !== null) {
+            const curNmk = Number(eq7.bipartite_nmk_scalar || 0);
+            const dA = mcVizTomoBaseline ? (g.a_tau - mcVizTomoBaseline.a_tau) : 0;
+            const dP4 = mcVizTomoBaseline ? (g.phi4 - mcVizTomoBaseline.phi4) : 0;
+            const dNmk = mcVizTomoBaseline ? (curNmk - mcVizTomoBaseline.nmk) : 0;
+            sevBanner = ` <strong style="color:#fca5a5;">[SEVERED #${mcVizSeverTokenIdx}: dA=${dA >= 0 ? "+" : ""}${dA}, dPhi4=${dP4 >= 0 ? "+" : ""}${dP4.toFixed(3)}, dNMK=${dNmk >= 0 ? "+" : ""}${dNmk.toFixed(3)}]</strong> <button class="gem-btn" style="font-size:9px;padding:0 4px;" onclick="toggleMetacogSeverToken(${mcVizSeverTokenIdx})">Restore</button>`;
+          }
+          parts.push(`<div><strong style="color:${tm.conflict_alert ? "#f87171" : "#22c55e"};">[${svEsc(tm.scanner_state)}]</strong> ${tm.live_8080 ? "LIVE :8080" : "OFFLINE"} · ${svEsc(tm.plain_diagnosis || "")}${sevBanner}</div>`);
+          parts.push(`<div><strong>Eq.5 dA/ds_i (click token to knockout):</strong> ${tokHtml || "n/a"}</div>`);
           parts.push(`<div><strong>Eq.7 2D NMK:</strong> ${Number(eq7.bipartite_nmk_scalar || 0).toFixed(4)} (t0=${Number(eq7.bipartite_nmk_t0||0).toFixed(3)} -> t1=${Number(eq7.bipartite_nmk_t1||0).toFixed(3)}) · <strong>Layer Coherence:</strong> [${svEsc(coh.slice(0, 68))}]</div>`);
         }
         if (showThm15 && mcVizConsensusData) {
           const c = mcVizConsensusData;
-          const cStep = (c.steps || [])[Math.min(idx, Math.max(0, (c.steps || []).length - 1))] || {};
+          const cSteps = c.steps || [];
+          const cStep = cSteps.find(s => s.item_id === act.item_id) || cSteps[Math.min(idx, Math.max(0, cSteps.length - 1))] || {};
           const t15 = cStep.theorem15 || {};
-          parts.push(`<div><strong style="color:#22d3ee;">[THM-15 + 2-CH LCB VOTER]</strong> ${svEsc(c.peer_a_name)} vs ${svEsc(c.peer_b_name)} · D_K=${Number(t15.d_k || c.mean_d_k || 0).toFixed(5)} (err=${Number(t15.theorem15_abs_error || 0).toExponential(1)}) · Jaccard=${Number(t15.support_jaccard_tau || 0).toFixed(3)} · Voter=${svEsc(cStep.consensus_state || c.final_consensus_state)} ACK=${svEsc(cStep.consensus_star_ack || "-")} · Disc=${c.discordant_steps} OC=${c.overconfident_caught_steps}</div>`);
+          const modeTag = c.live_probe_used ? `LIVE PEERS (${Number(c.live_probe_latency_ms || 0).toFixed(0)}ms)` : (c.live_probe_error ? `FALLBACK (${c.live_probe_error})` : "SESSION PAIR");
+          parts.push(`<div><strong style="color:#22d3ee;">[THM-15 + 2-CH LCB VOTER · ${svEsc(modeTag)}]</strong> ${svEsc(c.peer_a_name)} vs ${svEsc(c.peer_b_name)} · D_K=${Number(t15.d_k || c.mean_d_k || 0).toFixed(5)} (err=${Number(t15.theorem15_abs_error || 0).toExponential(1)}) · Jaccard=${Number(t15.support_jaccard_tau || 0).toFixed(3)} · Voter=${svEsc(cStep.consensus_state || c.final_consensus_state)} ACK=${svEsc(cStep.consensus_star_ack || "-")} · Disc=${c.discordant_steps} OC=${c.overconfident_caught_steps}</div>`);
         }
         if (mcVizData.bar0) {
           const b0 = mcVizData.bar0;
           const wl = mcVizData.wal || {};
           const walTag = wl.ok ? `OK (${wl.entries || 0} entries)` : `CHAIN BREAK @ L${wl.broken_line || "?"} (${wl.entries || 0})`;
-          parts.push(`<div><strong style="color:#38bdf8;">[BAR0 ${b0.bar0_bytes || 4160} B RING]</strong> magic=${svEsc(b0.magic)} backend=${svEsc(b0.backend)} head=${b0.head} tail=${b0.tail} depth=${b0.depth} seq=${b0.seq_counter} lease=${svEsc(b0.lease_state)} mask=${svEsc(b0.constitutional_mask)} · <strong>WAL:</strong> ${svEsc(walTag)}</div>`);
+          const repairBtn = wl.ok ? "" : ` <button class="gem-btn" style="font-size:9px;padding:0 5px;" onclick="repairMetacogBar0Wal()">Repair WAL</button>`;
+          parts.push(`<div><strong style="color:#38bdf8;">[BAR0 ${b0.bar0_bytes || 4160} B RING${b0.shared_mmap ? " · SHARED MMAP" : ""}]</strong> magic=${svEsc(b0.magic)} backend=${svEsc(b0.backend)} head=${b0.head} tail=${b0.tail} depth=${b0.depth} seq=${b0.seq_counter} lease=${svEsc(b0.lease_state)} mask=${svEsc(b0.constitutional_mask)} · <strong>WAL:</strong> ${svEsc(walTag)}${repairBtn}</div>`);
         }
         if (eps > 0 || act._dragged) {
           const flipTxt = fep.threshold_flip_at_epsilon ? "A_tau FLIP @ eps!" : (fep.decision_flip_at_epsilon ? "ARGMAX FLIP @ eps!" : "Stable @ eps");
@@ -6309,17 +6365,20 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
       const proto = (document.getElementById("cern-proto") || {}).value || "lcb";
       const rawIn = (document.getElementById("cern-proto-in") || {}).value || "";
       const prompt = (document.getElementById("mc-viz-prompt") || {}).value || "";
+      const peerB = (document.getElementById("mc-viz-peer-model") || {}).value || "gemma3:270m";
       const prow = document.getElementById("mc-viz-prompt-row");
       if (prow) prow.style.display = (src === "tomography_8080" || liveP) ? "flex" : "none";
+      if (src !== "tomography_8080") { mcVizSeverTokenIdx = null; mcVizTomoBaseline = null; }
 
       const pill = document.getElementById("mc-viz-pill");
       if (!IS_HTTP) {
         if (pill) pill.textContent = "HTTP loopback (:8774) required";
         return;
       }
-      if (pill) pill.textContent = src === "tomography_8080" ? "Scanning live :8080 7-Eq Behavioral Tomography..." : "Loading Accessible Volume geometry...";
+      if (pill) pill.textContent = src === "tomography_8080" ? (mcVizSeverTokenIdx !== null ? `Severing token #${mcVizSeverTokenIdx} on live :8080...` : "Scanning live :8080 7-Eq Behavioral Tomography...") : "Loading Accessible Volume geometry...";
       try {
-        const url = `/api/rome/metacog/visual?source=${encodeURIComponent(src)}&tau=${encodeURIComponent(tau)}&band_lo=${encodeURIComponent(bLo)}&band_hi=${encodeURIComponent(bHi)}&alpha=${encodeURIComponent(alpha)}&tau_max=${encodeURIComponent(tMax)}&epsilon=${encodeURIComponent(eps)}&inject_fault=${flt ? 1 : 0}&consensus=${consOn ? 1 : 0}&live_peers=${liveP ? 1 : 0}&proto=${encodeURIComponent(proto)}&input=${encodeURIComponent(rawIn)}&prompt=${encodeURIComponent(prompt)}`;
+        const sevParam = (src === "tomography_8080" && mcVizSeverTokenIdx !== null) ? `&sever_idx=${encodeURIComponent(mcVizSeverTokenIdx)}` : "";
+        const url = `/api/rome/metacog/visual?source=${encodeURIComponent(src)}&tau=${encodeURIComponent(tau)}&band_lo=${encodeURIComponent(bLo)}&band_hi=${encodeURIComponent(bHi)}&alpha=${encodeURIComponent(alpha)}&tau_max=${encodeURIComponent(tMax)}&epsilon=${encodeURIComponent(eps)}&inject_fault=${flt ? 1 : 0}&consensus=${consOn ? 1 : 0}&live_peers=${liveP ? 1 : 0}&peer_b=${encodeURIComponent(peerB)}&proto=${encodeURIComponent(proto)}&input=${encodeURIComponent(rawIn)}&prompt=${encodeURIComponent(prompt)}${sevParam}`;
         const r = await fetch(url);
         const d = await r.json();
         if (!d.ok) {
@@ -6338,22 +6397,31 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
     };
 
     window.exportMetacogVizBundle = async () => {
-      if (!IS_HTTP) return;
-      const sel = document.getElementById("mc-viz-source");
-      const src = (sel && sel.value) || "lcb_llm";
-      const tau = Number((document.getElementById("mc-viz-tau") || {}).value || 0.12);
-      const flt = !!((document.getElementById("mc-viz-fault") || {}).checked);
-      const consOn = !!((document.getElementById("mc-viz-thm15") || {}).checked);
+      if (!IS_HTTP || !mcVizData) return;
       const pill = document.getElementById("mc-viz-pill");
-      if (pill) pill.textContent = "Compiling PNG/PDF/SVG + multi-slide ATAVIZ.PTP...";
+      if (pill) pill.textContent = "Compiling live client state -> PNG/PDF/SVG + ATAVIZ.PTP...";
       try {
-        const r = await fetch(`/api/rome/metacog/visual?export=1&source=${encodeURIComponent(src)}&tau=${encodeURIComponent(tau)}&step=${mcVizActiveIdx}&inject_fault=${flt ? 1 : 0}&consensus=${consOn ? 1 : 0}`);
+        const snapshot = {
+          ...mcVizData,
+          consensus: mcVizConsensusData || mcVizData.consensus || null,
+          fepia_epsilon: Number((document.getElementById("mc-viz-eps") || {}).value || 0),
+          tsallis_params: {
+            alpha: Number((document.getElementById("mc-viz-alpha") || {}).value || 1.75),
+            lam: 0.35,
+            tau_max: Number((document.getElementById("mc-viz-tmax") || {}).value || 0.35),
+          },
+        };
+        const r = await fetch("/api/rome/metacog/export", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ payload: snapshot, step_index: mcVizActiveIdx }),
+        });
         const d = await r.json();
         PT2_DECK_CACHE = null;
         if (pill) {
-          const ex = d.export || {};
-          const dk = ex.ptp_deck || {};
-          pill.textContent = d.ok ? `Exported ATAVIZ.PTP (${dk.slide_count || 1} slides, ${(ex.vdi_verification||{}).record_count || 0} VDI recs) + SVG/PNG` : `Export error: ${d.error}`;
+          const dk = d.ptp_deck || {};
+          const dragTag = d.dragged_simplex_preserved ? " [DRAGGED]" : "";
+          pill.textContent = d.ok ? `Exported ATAVIZ.PTP${dragTag} (${dk.slide_count || 1} slides, ${(d.vdi_verification||{}).record_count || 0} VDI recs)` : `Export error: ${d.error}`;
         }
       } catch (err) {
         if (pill) pill.textContent = "Export failed: " + String(err);
@@ -6508,8 +6576,6 @@ def _normalize_freegem_catalog(limit: int = 48) -> Dict[str, Any]:
                 raw_bytes = int(a.get("bytes", a.get("size_bytes", 0)) or 0)
                 rscs = list(a.get("rscs", a.get("rsc_files", [])) or [])
                 srcs = list(a.get("sources", a.get("source_files", [])) or [])
-                if not srcs and int(a.get("src_count", 0) or 0) > 0:
-                    srcs = [f"{int(a.get('src_count', 0))} source files"]
                 norm_items.append({
                     "name": str(a.get("name", "")),
                     "size_kb": round(raw_bytes / 1024.0, 1),
@@ -7861,6 +7927,9 @@ def make_handler(worlds_dir: Path):
                     proto = (qs.get("proto", ["lcb"])[0] or "lcb").strip().lower()
                     raw_in = (qs.get("input", [""])[0] or "").strip()
                     prompt_q = (qs.get("prompt", [""])[0] or "").strip()
+                    peer_b = (qs.get("peer_b", ["gemma3:270m"])[0] or "gemma3:270m").strip()
+                    sev_raw = (qs.get("sever_idx", [""])[0] or "").strip()
+                    sev_idx = int(sev_raw) if sev_raw.lstrip("-").isdigit() else None
                     payload = build_accessible_volume_visual_payload(
                         src,
                         session_id=sid,
@@ -7872,12 +7941,14 @@ def make_handler(worlds_dir: Path):
                         proto=proto,
                         raw_input=raw_in,
                         prompt=prompt_q,
+                        sever_user_token_idx=sev_idx,
                         tsallis_alpha=alpha,
                         tsallis_lam=lam,
                         tsallis_tau_max=t_max,
                         fepia_epsilon=eps,
                         include_consensus=inc_cons,
                         live_peers=live_p,
+                        peer_b_model=peer_b,
                         spine=_get_unified_spine(),
                     )
                     do_exp = (qs.get("export", ["0"])[0] or "0").strip().lower() in ("1", "true", "yes")
@@ -7907,12 +7978,13 @@ def make_handler(worlds_dir: Path):
                     b_hi = float(qs.get("band_hi", ["0.35"])[0] or 0.35)
                     lim = int(qs.get("limit", ["8"])[0] or 8)
                     live_p = (qs.get("live_peers", ["0"])[0] or "0").strip().lower() in ("1", "true", "yes")
+                    peer_b = (qs.get("peer_b", ["gemma3:270m"])[0] or "gemma3:270m").strip()
                     prompt_q = (qs.get("prompt", [""])[0] or "").strip()
                     self._send_json(
                         HTTPStatus.OK,
                         build_cross_family_voter_overlay(
                             session_id=sid, tau=tau, band_lo=b_lo, band_hi=b_hi,
-                            limit=lim, live_peers=live_p, prompt=prompt_q,
+                            limit=lim, live_peers=live_p, peer_b_model=peer_b, prompt=prompt_q,
                         ),
                     )
                 except Exception as exc:
@@ -8287,6 +8359,39 @@ def make_handler(worlds_dir: Path):
                         HTTPStatus.OK,
                         push_step_to_bar0_ring(step_obj, spine=_get_unified_spine(), tau=tau),
                     )
+                except Exception as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, _error_json(exc))
+                return
+            if path == "/api/rome/metacog/export":
+                try:
+                    from caustic.gem_accessible_volume_viz import export_client_state_bundle
+
+                    client_payload = body.get("payload") if isinstance(body.get("payload"), dict) else {}
+                    step_idx_raw = body.get("step_index")
+                    step_idx = int(step_idx_raw) if step_idx_raw is not None else None
+                    out_dir = Path.home() / "presentation-team" / "panels" / "cern_hci" / "accessible_volume"
+                    dos_dir = Path.home() / "proprietary" / "nuclide-gem-core47-ai" / "floppy_vault" / "pt2_dos_drive" / "PT"
+                    self._send_json(
+                        HTTPStatus.OK,
+                        export_client_state_bundle(
+                            client_payload,
+                            out_dir,
+                            step_index=step_idx,
+                            sync_pt2_dos_dir=dos_dir if dos_dir.is_dir() else None,
+                            compile_multi_slide_deck=True,
+                        ),
+                    )
+                except Exception as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, _error_json(exc))
+                return
+            if path == "/api/rome/metacog/wal-rotate":
+                try:
+                    sp = _get_unified_spine()
+                    if sp is None:
+                        self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, _error_json("gem_unified_spine unavailable"))
+                        return
+                    res = sp.rotate_if_broken()
+                    self._send_json(HTTPStatus.OK, {"ok": True, **res, **_full_safety_invariants()})
                 except Exception as exc:
                     self._send_json(HTTPStatus.BAD_REQUEST, _error_json(exc))
                 return
