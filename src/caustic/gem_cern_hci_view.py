@@ -42,6 +42,10 @@ from .gem_cern_hci_engine import (
     build_cern_hci_frame,
     export_hci_frame_to_pts,
 )
+from .gem_cern_protocol_viz import (
+    export_protocol_visual_bundle,
+    render_protocol_cairo,
+)
 
 CERN_HCI_VIEW_CONTRACT: str = "gem-cern-hci-gtk3-view/v1.0"
 
@@ -142,6 +146,17 @@ def _default_pts_export_dir() -> Path:
     return d
 
 
+def _default_protocol_visual_dir() -> Path:
+    d = Path.home() / "presentation-team" / "panels" / "cern_hci" / "protocol_visuals"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def _default_pt2_dos_dir() -> Path | None:
+    cand = Path.home() / "proprietary" / "nuclide-gem-core47-ai" / "floppy_vault" / "pt2_dos_drive" / "PT"
+    return cand if cand.is_dir() else None
+
+
 def _format_frame_readout(frame: CernHciFrame) -> str:
     """Format a crisp, aligned Frontier AI Lab monospace readout for the operator pane."""
     lines: list[str] = []
@@ -227,6 +242,8 @@ class GemCernHciView:
         self._helios_field_t: float = 2.0
         self._frame: CernHciFrame | None = None
         self._last_pts_export: dict[str, Any] | None = None
+        self._last_protocol_result: dict[str, Any] | None = None
+        self._last_protocol_export: dict[str, Any] | None = None
         self._mode_buttons: dict[str, Gtk.Button] = {}
         self._suppress_controls: bool = False
 
@@ -461,11 +478,41 @@ class GemCernHciView:
             pb.get_style_context().add_class("gem-cern-action-btn")
             pb.connect("clicked", lambda _b, k=pid: self.load_protocol_preset(k))
             preset_row.pack_start(pb, False, False, 0)
+
+        self._dec_mode_buttons: dict[str, Gtk.Button] = {}
+        for view_id, view_lbl in (("visual", "Waveform"), ("json", "JSON")):
+            vb = Gtk.Button(label=view_lbl)
+            vb.set_relief(Gtk.ReliefStyle.NONE)
+            vb.set_can_focus(False)
+            vb.get_style_context().add_class("gem-cern-action-btn")
+            vb.connect("clicked", lambda _b, vid=view_id: self._set_decoder_view(vid))
+            preset_row.pack_end(vb, False, False, 0)
+            self._dec_mode_buttons[view_id] = vb
+
+        exp_viz_btn = Gtk.Button(label="Export VDI/PT2")
+        exp_viz_btn.set_relief(Gtk.ReliefStyle.NONE)
+        exp_viz_btn.set_can_focus(False)
+        exp_viz_btn.set_tooltip_text("Export decoded waveform as PyCairo PNG/PDF, C99 GEM VDI (.GEM/.SVG/.PNG), and 1990 PT 2.0 (.PTS/.PTP)")
+        exp_viz_btn.get_style_context().add_class("gem-cern-action-btn")
+        exp_viz_btn.connect("clicked", lambda *_: self.export_protocol_visual())
+        preset_row.pack_end(exp_viz_btn, False, False, 0)
+
         dec_box.pack_start(preset_row, False, False, 0)
+
+        self._dec_stack = Gtk.Stack()
+        self._dec_stack.set_transition_type(Gtk.StackTransitionType.CROSSFADE)
+        self._dec_stack.set_transition_duration(120)
+
+        self.protocol_canvas = Gtk.DrawingArea()
+        self.protocol_canvas.set_size_request(380, 230)
+        self.protocol_canvas.set_hexpand(True)
+        self.protocol_canvas.set_vexpand(False)
+        self.protocol_canvas.connect("draw", self._on_draw_protocol_waveform)
+        self._dec_stack.add_named(self.protocol_canvas, "visual")
 
         dec_scroll = Gtk.ScrolledWindow()
         dec_scroll.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
-        dec_scroll.set_min_content_height(110)
+        dec_scroll.set_min_content_height(150)
         self._dec_tv = Gtk.TextView()
         self._dec_tv.set_editable(False)
         self._dec_tv.set_cursor_visible(False)
@@ -474,7 +521,10 @@ class GemCernHciView:
         self._dec_buf = self._dec_tv.get_buffer()
         self._dec_buf.set_text("Click Decode or pick an LCB/STAR preset above.")
         dec_scroll.add(self._dec_tv)
-        dec_box.pack_start(dec_scroll, True, True, 0)
+        self._dec_stack.add_named(dec_scroll, "json")
+
+        self._set_decoder_view("visual")
+        dec_box.pack_start(self._dec_stack, True, True, 0)
 
         self._decoder_exp.add(dec_box)
         right_col.pack_start(self._decoder_exp, False, False, 0)
@@ -596,6 +646,16 @@ class GemCernHciView:
             self._proto_entry.set_text(", ".join(f"{a} {b}" for a, b in pairs))
         return self.decode_protocol_stream()
 
+    def _set_decoder_view(self, view_id: str) -> None:
+        target = "json" if view_id == "json" else "visual"
+        self._dec_stack.set_visible_child_name(target)
+        for vid, btn in self._dec_mode_buttons.items():
+            ctx = btn.get_style_context()
+            if vid == target:
+                ctx.add_class("gem-cern-mode-active")
+            else:
+                ctx.remove_class("gem-cern-mode-active")
+
     def decode_protocol_stream(self) -> dict[str, Any]:
         proto = self._proto_combo.get_active_id() or "lcb"
         raw = self._proto_entry.get_text().strip()
@@ -614,12 +674,57 @@ class GemCernHciView:
                 if not pairs:
                     pairs = [tuple(p) for p in ckp.protocol_demonstrations()["lcb-nominal"]["pairs"]]
                 res = {"protocol": "LCB 8b/6b", "asic": "ABC", "frames": ckp.decode_lcb_stream(pairs, asic="ABC")}
+            self._last_protocol_result = res
             self._dec_buf.set_text(json.dumps(res, indent=2))
+            self.protocol_canvas.queue_draw()
             return res
         except Exception as exc:
             err = {"ok": False, "error": str(exc)}
             self._dec_buf.set_text(json.dumps(err, indent=2))
             return err
+
+    def export_protocol_visual(
+        self,
+        out_dir: Path | None = None,
+        *,
+        sync_pt2: bool = True,
+    ) -> dict[str, Any]:
+        payload = self._last_protocol_result or self.decode_protocol_stream()
+        target_dir = Path(out_dir) if out_dir is not None else _default_protocol_visual_dir()
+        dos_dir = _default_pt2_dos_dir() if sync_pt2 else None
+        res = export_protocol_visual_bundle(payload, target_dir, sync_pt2_dos_dir=dos_dir)
+        self._last_protocol_export = res
+        dos_note = ""
+        dos_info = (res.get("pt2_verification") or {}).get("dos_synced")
+        if dos_info:
+            dos_note = f" | PT2 {dos_info['dos_open_path']}"
+        self._emit_status(
+            f"Exported {res['protocol']} Visual Bundle (PNG/PDF/SVG/.GEM/.PTS){dos_note} | SHA-384 {res['payload_sha384'][:14]}"
+        )
+        if self._on_log_event is not None:
+            try:
+                self._on_log_event(
+                    {
+                        "phase": "CERN_PROTOCOL_VISUAL_EXPORT",
+                        "model": "cern-hci",
+                        "protocol": res["protocol"],
+                        "cairo_png": res["artifacts"]["cairo_png"],
+                        "vdi_gem": res["artifacts"]["vdi_gem"],
+                        "pt2_ptp": res["artifacts"]["pt2_ptp"],
+                        "payload_sha384": res["payload_sha384"],
+                        "ok": res["ok"],
+                    }
+                )
+            except Exception:
+                pass
+        return res
+
+    def _on_draw_protocol_waveform(self, widget: Gtk.Widget, cr: cairo.Context) -> bool:
+        w = max(240, widget.get_allocated_width())
+        h = max(140, widget.get_allocated_height())
+        payload = self._last_protocol_result or {"protocol": "STAR/Flink", "records": []}
+        render_protocol_cairo(cr, payload, w, h, compact=True)
+        return False
 
     def export_pts(self, out_dir: Path | None = None) -> dict[str, Any]:
         frame = self.current_frame

@@ -61,6 +61,7 @@ def test_hygiene_theme_neutral_css_and_constitutional_invariants() -> None:
     for rel in (
         "src/caustic/gem_cern_hci_engine.py",
         "src/caustic/gem_cern_hci_view.py",
+        "src/caustic/gem_cern_protocol_viz.py",
     ):
         txt = (REPO_ROOT / rel).read_text(encoding="utf-8")
         assert "\u2014" not in txt, f"U+2014 em dash found in {rel}"
@@ -275,6 +276,50 @@ def test_pts_vdi_slide_export_all_4_modes(tmp_path: Path) -> None:
         assert rinfo["primitives_drawn"] >= 8
 
 
+def test_protocol_viz_star_and_lcb_multi_backend_bundle(tmp_path: Path) -> None:
+    from caustic import cern_knowledge_pack as ckp
+    from caustic.gem_cern_protocol_viz import (
+        CONSTITUTIONAL_INVARIANTS as VIZ_CONST,
+        PROTOCOL_VIZ_CONTRACT,
+        export_protocol_visual_bundle,
+        extract_star_frames,
+    )
+
+    assert VIZ_CONST == CONSTITUTIONAL_INVARIANTS
+    demos = ckp.protocol_demonstrations()
+
+    # 1. STAR/Flink stream
+    star_payload = {
+        "protocol": "STAR/Flink",
+        "records": ckp.decode_star_stream(demos["star-identifiers"]["symbols"]),
+    }
+    frames = extract_star_frames(star_payload["records"])
+    assert len(frames) == 2
+    assert frames[0]["mode"] == "PR" and frames[0]["final_l0id"] == 0xA5 and frames[0]["valid"] is True
+    assert frames[1]["mode"] == "LP" and frames[1]["final_l0id"] == 0x5A and frames[1]["valid"] is True
+
+    star_out = export_protocol_visual_bundle(star_payload, tmp_path / "star")
+    assert star_out["ok"] is True
+    assert star_out["contract"] == PROTOCOL_VIZ_CONTRACT
+    assert star_out["vdi_verification"]["meta_replay_bit_exact"] is True
+    assert star_out["pt2_verification"]["ptp_verified"] is True
+    assert star_out["pt2_verification"]["preview_primitives_drawn"] >= 40
+    for key in ("cairo_png", "cairo_pdf", "vdi_png", "vdi_mono_png", "vdi_gem", "vdi_svg", "pt2_ptp", "pt2_pts", "pt2_preview_png", "receipt_json"):
+        assert Path(star_out["artifacts"][key]).is_file(), f"Missing artifact {key}"
+
+    # 2. LCB 8b/6b stream
+    lcb_pairs = [tuple(p) for p in demos["lcb-recovery"]["pairs"]]
+    lcb_payload = {
+        "protocol": "LCB 8b/6b",
+        "asic": "ABC",
+        "frames": ckp.decode_lcb_stream(lcb_pairs, asic="ABC"),
+    }
+    lcb_out = export_protocol_visual_bundle(lcb_payload, tmp_path / "lcb")
+    assert lcb_out["ok"] is True
+    assert lcb_out["vdi_verification"]["meta_replay_bit_exact"] is True
+    assert lcb_out["pt2_verification"]["ptp_verified"] is True
+
+
 def test_panel_pt_integration_for_cern_hci() -> None:
     assert "cern_hci" in PANEL_PT_BY_ID
     bundle = extract_panel_pt_bundle("cern_hci", session_id="cern-pt-test")
@@ -349,11 +394,27 @@ def test_gtk3_cern_hci_view_offscreen_render_and_gem_window_wiring(tmp_path: Pat
             view._on_draw_flint_leds(view.flint_led_canvas, cairo.Context(led_surf))
             assert any(b != 0 for b in led_surf.get_data())
 
-        # Inline LCB & STAR decoder roundtrip
+        # Inline LCB & STAR decoder roundtrip + live PyCairo waveform canvas + VDI/PT2 export
         dec_lcb = view.load_protocol_preset("lcb-nominal")
         assert dec_lcb["protocol"] == "LCB 8b/6b" and len(dec_lcb["frames"]) >= 4
+        lcb_surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 520, 240)
+        view._on_draw_protocol_waveform(view.protocol_canvas, cairo.Context(lcb_surf))
+        assert any(b != 0 for b in lcb_surf.get_data())
+
         dec_star = view.load_protocol_preset("star-identifiers")
         assert dec_star["protocol"] == "STAR/Flink" and len(dec_star["records"]) >= 4
+        star_surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 520, 240)
+        view._on_draw_protocol_waveform(view.protocol_canvas, cairo.Context(star_surf))
+        assert any(b != 0 for b in star_surf.get_data())
+
+        pexp = view.export_protocol_visual(out_dir=tmp_path / "proto_viz", sync_pt2=False)
+        assert pexp["ok"] is True
+        assert pexp["vdi_verification"]["meta_replay_bit_exact"] is True
+        assert pexp["pt2_verification"]["ptp_verified"] is True
+        assert Path(pexp["artifacts"]["cairo_png"]).is_file()
+        assert Path(pexp["artifacts"]["vdi_gem"]).is_file()
+        assert Path(pexp["artifacts"]["vdi_svg"]).is_file()
+        assert Path(pexp["artifacts"]["pt2_pts"]).is_file()
 
         # One-click .PTS slide export
         exp = view.export_pts(out_dir=tmp_path)

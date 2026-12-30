@@ -3495,6 +3495,8 @@ def build_parser() -> argparse.ArgumentParser:
     crn.add_argument("--crossing", type=int, default=0)
     crn.add_argument("--field", type=float, default=2.0)
     crn.add_argument("--limit", type=int, default=25)
+    crn.add_argument("--render", default="", help="Output directory to render decoded LCB/STAR waveform bundle (PNG/PDF/VDI/SVG/GEM/PT2)")
+    crn.add_argument("--sync-pt2", action="store_true", help="Also sync compiled .PTP/.PTS deck to local DOSBox C:\\PT\\ drive")
     crn.add_argument("--json", action="store_true")
 
     garch = sub.add_parser(
@@ -4887,6 +4889,15 @@ def cmd_cern(args: argparse.Namespace) -> int:
                 if len(toks) == 2:
                     pairs.append((toks[0], toks[1]))
         out = {"protocol": "LCB", "asic": args.asic, "frames": decode_lcb_stream(pairs, asic=args.asic)}
+        if getattr(args, "render", ""):
+            from .gem_cern_protocol_viz import export_protocol_visual_bundle
+
+            dos_dir = (
+                Path.home() / "proprietary" / "nuclide-gem-core47-ai" / "floppy_vault" / "pt2_dos_drive" / "PT"
+                if getattr(args, "sync_pt2", False)
+                else None
+            )
+            out["visual_bundle"] = export_protocol_visual_bundle(out, Path(args.render), sync_pt2_dos_dir=dos_dir)
     elif act == "decode-star":
         raw_in = str(args.input or "").strip()
         if not raw_in:
@@ -4894,6 +4905,15 @@ def cmd_cern(args: argparse.Namespace) -> int:
         else:
             syms = [tok for tok in raw_in.replace(",", " ").split() if tok]
         out = {"protocol": "STAR/Flink", "records": decode_star_stream(syms)}
+        if getattr(args, "render", ""):
+            from .gem_cern_protocol_viz import export_protocol_visual_bundle
+
+            dos_dir = (
+                Path.home() / "proprietary" / "nuclide-gem-core47-ai" / "floppy_vault" / "pt2_dos_drive" / "PT"
+                if getattr(args, "sync_pt2", False)
+                else None
+            )
+            out["visual_bundle"] = export_protocol_visual_bundle(out, Path(args.render), sync_pt2_dos_dir=dos_dir)
     elif act == "helios":
         ev = helios_generate_event({"seed": args.seed, "field_t": args.field}, crossing=args.crossing)
         out = {"sha256": helios_event_digest(ev), "event": ev}
