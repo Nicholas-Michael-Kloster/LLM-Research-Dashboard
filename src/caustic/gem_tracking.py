@@ -2281,6 +2281,20 @@ class TrackingControlServer:
                     self._send_json(200 if res.get("ok") else 400, res)
                     return
 
+                if path == "/projector/export_deck":
+                    from .gem_pt2_suite import export_live_studio_slide_to_deck
+                    out_dir = Path(str(body.get("out_dir") or (get_caustic_data_dir() / "projector_decks")))
+                    app_id = str(body.get("app") or "projector").strip().lower()
+                    wid_q = str(body.get("wave_id") or "").strip() or None
+                    res = export_live_studio_slide_to_deck(
+                        engine=outer.engine,
+                        active_app=app_id,
+                        out_dir=out_dir,
+                        selected_wave_id=wid_q,
+                    )
+                    self._send_json(200, res)
+                    return
+
                 if path == "/aes/ipc/write":
                     dst_raw = body.get("dst", "PROJECTOR")
                     dst_id = outer.engine.aes_kernel.ipc_bus.appl_find(str(dst_raw)) if isinstance(dst_raw, str) else int(dst_raw)
@@ -2797,7 +2811,14 @@ class GemTrackingView:
         self.btn_antenna.set_tooltip_text("Open or focus GEM Browser ('The Antenna')")
         self.btn_antenna.connect("clicked", lambda *_: self._open_in_antenna(None))
 
+        self.btn_to_deck = Gtk.Button(label="-> Deck")
+        self.btn_to_deck.set_can_focus(False)
+        self.btn_to_deck.get_style_context().add_class("gem-trk-btn")
+        self.btn_to_deck.set_tooltip_text("Capture active Studio instrument directly into a Presentation Team slide (PNG + .PTP/.PTS + .gemdeck.json + SHA-384)")
+        self.btn_to_deck.connect("clicked", lambda *_: self.export_active_to_deck_ui())
+
         top_bar.pack_end(self.btn_antenna, False, False, 0)
+        top_bar.pack_end(self.btn_to_deck, False, False, 0)
         top_bar.pack_end(self.hold_toggle, False, False, 0)
         top_bar.pack_end(self.data_btn, False, False, 0)
         top_bar.pack_end(self.options_btn, False, False, 0)
@@ -3661,6 +3682,29 @@ class GemTrackingView:
             self._on_status(msg)
         self._hover_readout = msg
         self._update_readout_bar()
+
+    def export_active_to_deck_ui(self, out_dir: Path | None = None) -> dict[str, Any]:
+        """Track B: 1-click capture of active Studio instrument into Presentation Team slide + .PTP/.PTS + SHA-384."""
+        from .gem_pt2_suite import export_live_studio_slide_to_deck
+
+        target_dir = out_dir or (get_caustic_data_dir() / "projector_decks")
+        app_id = self._active_app if self._active_app not in ("apps", "waves", "wire_diff") else self._last_instrument
+        res = export_live_studio_slide_to_deck(
+            engine=self.engine,
+            active_app=app_id,
+            out_dir=target_dir,
+            compass_legs=self.compass_engine.legs,
+            selected_wave_id=self._selected_wave_id,
+        )
+        msg = (
+            f"Exported {res['label']} -> Deck Slide #{res['slide_index']} "
+            f"(PNG + .PTP/.PTS) | SHA-384={res['receipt_sha384'][:14]}"
+        )
+        if self._on_status:
+            self._on_status(msg)
+        self._hover_readout = msg
+        self._update_readout_bar()
+        return res
 
     def _update_readout_bar(self) -> None:
         if not hasattr(self, "readout_lbl"):
