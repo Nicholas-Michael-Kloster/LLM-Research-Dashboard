@@ -181,3 +181,54 @@ def test_rome_os_embedded_inside_presentation_team_and_vdi_slide(tmp_path: Path)
     assert shell._active_slide == "vdi_studio"
     assert shell.embedded_studio._source_mode == "ptp"
 
+
+def test_rome_os_pt2_slide_left_column_wrap_and_zero_clipping() -> None:
+    """Verify ROMEOS.PTS wraps left-column bullets cleanly with zero truncation or right-box overlap."""
+    from caustic.gem_balma_vdi_opt import _get_cached_vdi_metafile
+    from caustic.gem_pt2_live_bridge import build_rome_os_pt2_slide
+
+    mock_rome = {
+        "contract": "rome-os-pt2-snapshot/v1.0",
+        "base_url": "http://127.0.0.1:8774",
+        "rome_online": True,
+        "active_workspace": "desktop",
+        "session_id": "live_rome_pt",
+        "loopback_only": True,
+        "os_builds_ready": 1,
+        "os_builds_total": 4,
+        "gem_files": 9642,
+        "cern_records": 9968,
+        "sha384": "1d7a628cf61c" + "0" * 84,
+    }
+    fname, blob, _stats = build_rome_os_pt2_slide(mock_rome)
+    assert fname == "ROMEOS.PTS"
+
+    parsed, (xmin, ymin, xmax, ymax), _ = _get_cached_vdi_metafile(blob)
+    left_lines: list[tuple[int, int, int, str]] = []
+    for r in parsed["records"]:
+        if r["command"] == 11 and r["subcommand"] == 10 and len(r["points"]) >= 2:
+            x0, y0 = r["points"][0]
+            w_world = abs(int(r["points"][1][0]))
+            txt = "".join(chr(c & 0x7F) for c in r["integers"][2:] if 32 <= (c & 0x7F) <= 126).strip()
+            if x0 == -3460:
+                left_lines.append((x0, y0, w_world, txt))
+
+    joined = " ".join(txt for _, _, _, txt in left_lines)
+    # Zero truncated words across all 5 wrapped bullets
+    assert "GemRomeOsView." in joined
+    assert "Pixel 7." in joined
+    assert "0 external leaks)." in joined
+    assert "9,642 GEM / 9,968 CERN recs." in joined
+    assert "(advisory_only=True)." in joined
+    # Every left-column wrapped line ends cleanly left of right bar panel (bx0=380) and above footer (2240)
+    assert len(left_lines) >= 8
+    for x0, y0, w_world, _txt in left_lines:
+        assert x0 + w_world <= 200, f"Left bullet box {x0}+{w_world} encroaches on right chart panel bx0=380"
+        assert y0 < 2180, f"Left bullet y={y0} encroaches on footer divider y=2240"
+
+    # Verify full 1280x720 Cairo render succeeds cleanly
+    surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 1280, 720)
+    rinfo = render_vdi_metafile_full(cairo.Context(surf), blob, 1280, 720, dark_bg=True)
+    assert rinfo["primitives_drawn"] >= 50
+
+

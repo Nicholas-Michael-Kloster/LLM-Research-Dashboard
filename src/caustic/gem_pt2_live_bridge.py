@@ -33,6 +33,7 @@ import hashlib
 import json
 from pathlib import Path
 import struct
+import textwrap
 import threading
 import time
 from typing import Any, Callable, Mapping, Sequence
@@ -551,17 +552,56 @@ def _emit_bar_panel(
         bar_y += 360
 
 
-def _emit_bullets(comp: AppendixFMetafileCompiler, bullets: Sequence[str], *, y_start: int = -220, width: int = 3800) -> None:
+def _emit_bullets(
+    comp: AppendixFMetafileCompiler,
+    bullets: Sequence[str],
+    *,
+    y_start: int = -220,
+    width: int = 3800,
+    max_lines_per_bullet: int = 2,
+    y_limit: int = 2140,
+) -> None:
+    """Emit word-wrapped VDI bullets with crisp gutter discipline and zero mid-word truncation."""
+    narrow = width <= 4200
+    pt_size = 11 if narrow else 12
+    # Conservative character budget per line matched to point size and world-coordinate width
+    max_chars = max(28, min(86, int(width / (76.0 if narrow else 82.0))))
+    line_step = 160 if narrow else 190
+    bullet_gap = 145 if narrow else 180
+
     y = y_start
     for idx, btxt in enumerate(list(bullets)[:6]):
+        clean = _clean_ascii(btxt, 150)
+        if not clean:
+            continue
+        wrapped = textwrap.wrap(
+            clean,
+            width=max_chars,
+            break_long_words=False,
+            break_on_hyphens=False,
+        )
+        if not wrapped:
+            wrapped = [clean[:max_chars]]
+        if len(wrapped) > max_lines_per_bullet:
+            head = wrapped[: max_lines_per_bullet - 1]
+            tail = " ".join(wrapped[max_lines_per_bullet - 1 :])
+            if len(tail) > max_chars + 10:
+                tail = tail[: max_chars + 7].rstrip() + "..."
+            wrapped = head + [tail]
+
+        # Stop cleanly above the footer divider
+        if y + (len(wrapped) - 1) * line_step > y_limit:
+            break
+
         col = 4 if idx % 2 == 0 else 7
         comp.set_fill(color=col, rgb_1000=VDI_RGB_1000[col])
-        comp.v_bar(-3680, y - 20, -3560, y - 140)
+        comp.v_bar(-3680, y - 15, -3560, y - 135)
         comp.set_writing_mode(MD_TRANS)
-        comp.set_text(font=2, color=0, effects=0, point=12)
-        comp.v_justified(-3460, y, width, _clean_ascii(btxt, 74))
+        comp.set_text(font=2, color=0, effects=0, point=pt_size)
+        for line_idx, line in enumerate(wrapped):
+            comp.v_justified(-3460, y + line_idx * line_step, width, line)
         comp.set_writing_mode(MD_REPLACE)
-        y += 350
+        y += len(wrapped) * line_step + bullet_gap
 
 
 def build_six_gem_pt2_slides(
@@ -612,7 +652,7 @@ def build_six_gem_pt2_slides(
             f"Cross-family VPIN mean: {vpin:.3f} | Safety Receipts: {len(receipts)} | Gate: {gate}.",
             "Axiom: measurement != evidence != belief update != action.",
         ],
-        width=3800,
+        width=3600,
     )
     max_n = max((int(m.get("n", 0)) for m in models[:5]), default=1) or 1
     model_bars = [
@@ -1290,13 +1330,14 @@ def build_rome_os_pt2_slide(
     _emit_bullets(
         comp,
         [
-            f"Embedded natively inside Presentation Team via lazy O(0)-boot GemRomeOsView.",
-            f"Workspaces: Desktop | 4-OS Control | Sunburst | Frontier | 9 Sisters | Pixel 7.",
+            "Embedded natively inside Presentation Team via lazy O(0)-boot GemRomeOsView.",
+            "Workspaces: Desktop | 4-OS Control | Sunburst | Frontier | 9 Sisters | Pixel 7.",
             f"Strict Sister Mono loopback firewall enforced ({base_url}, 0 external leaks).",
             f"CERN+GEM K:\\CERN_PT2 bridge: {int(rome_snapshot.get('gem_files', 0)):,} GEM / {int(rome_snapshot.get('cern_records', 0)):,} CERN recs.",
             "Axiom: measurement != evidence != belief update != action (advisory_only=True).",
         ],
-        width=3800,
+        y_start=-260,
+        width=3600,
     )
     bars = [
         ("Rome OS :8774", 100.0 if online else 20.0, "ONLINE" if online else "IDLE", 7),

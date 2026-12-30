@@ -1428,10 +1428,13 @@ def render_vdi_metafile_full(
             _last_font_key = fkey
         ext = cr.text_extents(text)
         if max_w is not None and max_w > 12.0 and ext.width > max_w:
-            px_size = max(7.0, px_size * (max_w / ext.width))
-            cr.set_font_size(px_size)
-            _last_font_key = (fam, int(slant), int(weight), px_size)
-            ext = cr.text_extents(text)
+            for _ in range(4):
+                if ext.width <= max_w or px_size <= 7.0:
+                    break
+                px_size = max(7.0, px_size * (max_w / ext.width) * 0.985)
+                cr.set_font_size(px_size)
+                _last_font_key = (fam, int(slant), int(weight), px_size)
+                ext = cr.text_extents(text)
         dx_pos = x * kx + bx
         dy_pos = y * ky + by
         if text_halign == 1:

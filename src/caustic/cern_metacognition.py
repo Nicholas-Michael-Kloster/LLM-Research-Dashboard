@@ -622,6 +622,174 @@ def evaluate_lcb_seu_stream_metacog(
     }
 
 
+def summarize_lcb_anomaly_badges(
+    pairs: Iterable[tuple[int | str, int | str]],
+    *,
+    hcc_id: int = 5,
+    asic: str = "ABC",
+    revision: str = "2016",
+    eps: float = DEFAULT_BSC_EPS,
+    tau: float = DEFAULT_TAU,
+) -> dict[str, Any]:
+    """Compute live per-frame and stream-level A_tau(p) / Phi_4(p) anomaly badges for LCB 8b/6b."""
+    stream = evaluate_lcb_seu_stream_metacog(
+        pairs,
+        hcc_id=hcc_id,
+        asic=asic,
+        revision=revision,
+        eps=eps,
+        tau=tau,
+    )
+    frame_badges: list[dict[str, Any]] = []
+    anomalous_indices: list[int] = []
+    a_vals: list[int] = []
+    phi_vals: list[float] = []
+    k_vals: list[float] = []
+
+    for fr in stream["frames"]:
+        idx = int(fr["index"])
+        a_tau = int(fr["a_tau"])
+        phi4 = float(fr["phi4"])
+        k_band = float(fr["k_band"])
+        gate = str(fr["decision_gate"])
+        st = str(fr["decoded_status"])
+        rival = bool(fr["rival_attractor_conflict"])
+        a_vals.append(a_tau)
+        phi_vals.append(phi4)
+        k_vals.append(k_band)
+
+        if gate == "ABSTAIN" or a_tau == 0 or st == "frame-error":
+            severity = "ANOMALY"
+            is_anom = True
+            code = "FRAME_ERROR" if st == "frame-error" else "UNDECIDABLE_ABSTAIN"
+            short_tag = "ERR" if st == "frame-error" else "ABST"
+            badge_text = f"F{idx} {short_tag} A={a_tau} Phi4={phi4:.3f}"
+        elif gate == "GATHER_MORE" or a_tau >= 2 or rival or phi4 < DEFAULT_M4_COMMIT:
+            severity = "ESCALATED"
+            is_anom = True
+            if rival:
+                code = "RIVAL_CONFLICT"
+                short_tag = "RIVAL"
+            elif a_tau >= 2:
+                code = "SEU_AMBIGUOUS"
+                short_tag = "SEU"
+            else:
+                code = "SHARPNESS_DROP"
+                short_tag = "LOW_PHI4"
+            badge_text = f"F{idx} {short_tag} A={a_tau} Phi4={phi4:.3f}"
+        else:
+            severity = "NOMINAL"
+            is_anom = False
+            code = "OK"
+            badge_text = f"F{idx} OK A={a_tau} Phi4={phi4:.3f}"
+
+        if is_anom:
+            anomalous_indices.append(idx)
+
+        frame_badges.append({
+            "index": idx,
+            "hex_pair": list(fr["hex_pair"]),
+            "hamming_weights": list(fr["hamming_weights"]),
+            "decoded_status": st,
+            "tau": fr["tau"],
+            "a_tau": a_tau,
+            "phi4": round(phi4, 6),
+            "k_band": round(k_band, 6),
+            "decision_gate": gate,
+            "gate_state": fr["gate_state"],
+            "rival_attractor_conflict": rival,
+            "severity": severity,
+            "anomaly_code": code,
+            "is_anomaly": is_anom,
+            "badge_text": badge_text,
+            "sym0": {"hex": fr["sym0"]["hex"], "a_tau": fr["sym0"]["a_tau"], "phi4": fr["sym0"]["phi4"], "regime": fr["sym0"]["regime"]},
+            "sym1": {"hex": fr["sym1"]["hex"], "a_tau": fr["sym1"]["a_tau"], "phi4": fr["sym1"]["phi4"], "regime": fr["sym1"]["regime"]},
+        })
+
+    n = len(frame_badges)
+    gc = stream["gate_counts"]
+    abstain_cnt = int(gc["ABSTAIN"])
+    gather_cnt = int(gc["GATHER_MORE"])
+    commit_cnt = int(gc["COMMIT"])
+    anom_cnt = len(anomalous_indices)
+
+    mean_a = round(sum(a_vals) / n, 4) if n else 0.0
+    max_a = max(a_vals) if a_vals else 0
+    min_a = min(a_vals) if a_vals else 0
+    min_phi4 = round(min(phi_vals), 6) if phi_vals else 0.0
+    mean_phi4 = round(sum(phi_vals) / n, 6) if n else 0.0
+    mean_k_band = round(sum(k_vals) / n, 6) if n else 0.0
+
+    if abstain_cnt > 0 or any(fb["severity"] == "ANOMALY" for fb in frame_badges):
+        stream_gate = "ABSTAIN"
+        stream_sev = "ANOMALY"
+    elif gather_cnt > 0 or anom_cnt > 0:
+        stream_gate = "GATHER_MORE"
+        stream_sev = "ESCALATED"
+    else:
+        stream_gate = "COMMIT"
+        stream_sev = "NOMINAL"
+
+    summary_badges = [
+        {
+            "id": "gate",
+            "label": "GATE",
+            "value": stream_gate,
+            "severity": stream_sev,
+            "detail": f"COMMIT:{commit_cnt} GATHER:{gather_cnt} ABSTAIN:{abstain_cnt}",
+        },
+        {
+            "id": "a_tau",
+            "label": f"A_{float(tau):.2f}",
+            "value": f"mean {mean_a:.2f} (rng {min_a}..{max_a})",
+            "severity": "ANOMALY" if min_a == 0 else ("ESCALATED" if max_a >= 2 else "NOMINAL"),
+            "detail": "Accessible Volume superlevel cardinality across C_68 grammar-conditioned posterior",
+        },
+        {
+            "id": "phi4",
+            "label": "Phi_4",
+            "value": f"min {min_phi4:.3f} (avg {mean_phi4:.3f})",
+            "severity": "ANOMALY" if min_phi4 < 0.20 else ("ESCALATED" if min_phi4 < DEFAULT_M4_COMMIT else "NOMINAL"),
+            "detail": f"Quartic sharpness M_4^(1/4) floor vs commit threshold {DEFAULT_M4_COMMIT:.2f}",
+        },
+        {
+            "id": "anomalies",
+            "label": "ANOMALIES",
+            "value": f"{anom_cnt}/{n} flagged",
+            "severity": stream_sev,
+            "detail": (
+                f"Flagged frames: {', '.join(f'F{i}' for i in anomalous_indices)}"
+                if anomalous_indices
+                else "All frames nominal (A_tau=1, Phi_4=1.000, COMMIT)"
+            ),
+        },
+    ]
+
+    return _seal({
+        "contract": "gem-cern-lcb-anomaly-badges/v1.0",
+        "protocol": "LCB 8b/6b",
+        "revision": revision,
+        "asic": asic.upper(),
+        "tau": round(float(tau), 6),
+        "frame_count": n,
+        "commit_count": commit_cnt,
+        "gather_count": gather_cnt,
+        "abstain_count": abstain_cnt,
+        "anomaly_count": anom_cnt,
+        "anomalous_indices": anomalous_indices,
+        "mean_a_tau": mean_a,
+        "min_a_tau": min_a,
+        "max_a_tau": max_a,
+        "min_phi4": min_phi4,
+        "mean_phi4": mean_phi4,
+        "mean_k_band": mean_k_band,
+        "stream_gate": stream_gate,
+        "stream_severity": stream_sev,
+        "summary_badges": summary_badges,
+        "frame_badges": frame_badges,
+    })
+
+
 # ---------------------------------------------------------------------------
 # Pillar 2: STAR/Flink 4-Bit Nibble SEU Gate & 256->64->8->1 L0ID Contraction
 # ---------------------------------------------------------------------------
@@ -1780,5 +1948,6 @@ __all__ = [
     "evaluate_slhc_root_metacog",
     "evaluate_star_metacog",
     "evaluate_star_nibble_metacog",
+    "summarize_lcb_anomaly_badges",
     "verify_lcb_256_byte_partition",
 ]

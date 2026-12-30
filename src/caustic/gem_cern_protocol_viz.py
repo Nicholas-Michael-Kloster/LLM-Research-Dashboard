@@ -372,6 +372,7 @@ def render_protocol_cairo(
     height: int,
     *,
     compact: bool = False,
+    tau: float | None = None,
 ) -> dict[str, Any]:
     """Render a decoded STAR/Flink or LCB 8b/6b stream onto any PyCairo context."""
     w = float(max(240, width))
@@ -395,7 +396,8 @@ def render_protocol_cairo(
         return _render_star_cairo(cr, records, receipt, w, h, compact=compact)
     frames = list(payload.get("frames") or [])
     asic = str(payload.get("asic") or "ABC")
-    return _render_lcb_cairo(cr, frames, asic, receipt, w, h, compact=compact)
+    eff_tau = float(tau if tau is not None else payload.get("tau", 0.12))
+    return _render_lcb_cairo(cr, frames, asic, receipt, w, h, compact=compact, tau=eff_tau)
 
 
 def _render_star_cairo(
@@ -753,6 +755,7 @@ def summarize_lcb_frames(
     *,
     asic: str = "ABC",
     revision: str = "2016",
+    tau: float = 0.12,
 ) -> list[dict[str, Any]]:
     """Enrich decoded LCB 8b/6b frames with Hamming weights, bit-slices, and A_tau/Phi_4 metacognition."""
     out: list[dict[str, Any]] = []
@@ -767,7 +770,7 @@ def summarize_lcb_frames(
         rev = str(fr.get("revision") or revision or "2016")
         hcc_id = int(fr.get("hcc_id", 5) or 5)
         fr_asic = str(fr.get("asic") or asic or "ABC")
-        mc = evaluate_lcb_frame_metacog(r0, r1, hcc_id=hcc_id, asic=fr_asic, revision=rev)
+        mc = evaluate_lcb_frame_metacog(r0, r1, hcc_id=hcc_id, asic=fr_asic, revision=rev, tau=tau)
         st = str(fr.get("status") or "obs")
         tag = fr.get("tag")
         l0a = int(fr.get("l0a_map", 0) or 0)
@@ -855,6 +858,7 @@ def _render_lcb_cairo(
     h: float,
     *,
     compact: bool,
+    tau: float = 0.12,
 ) -> dict[str, Any]:
     n = len(frames)
     pad = 12.0 if compact else 24.0
@@ -867,10 +871,13 @@ def _render_lcb_cairo(
         return {"protocol": "LCB 8b/6b", "cycles": 0, "receipt_sha384": receipt}
 
     rev = str(frames[0].get("revision") or "2016")
-    rows = summarize_lcb_frames(frames, asic=asic, revision=rev)
+    rows = summarize_lcb_frames(frames, asic=asic, revision=rev, tau=tau)
     err_count = sum(1 for r in rows if r["has_error"])
     commit_cnt = sum(1 for r in rows if r["mc"]["decision_gate"] == "COMMIT")
+    abstain_cnt = sum(1 for r in rows if r["mc"]["decision_gate"] == "ABSTAIN")
     hold_cnt = n - commit_cnt
+    max_a = max((int(r["mc"]["a_tau"]) for r in rows), default=0)
+    min_phi4 = min((float(r["mc"]["phi4"]) for r in rows), default=0.0)
 
     hdr_h = 34.0 if compact else 56.0
     cr.select_font_face("Sans", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
@@ -888,12 +895,37 @@ def _render_lcb_cairo(
     cr.set_font_size(9.0 if compact else 11.5)
     cr.set_source_rgb(*_RGB["muted"])
     sub = (
-        f"{n} frames | COMMIT:{commit_cnt} HOLD/ABST:{hold_cnt} | tau=0.12"
+        f"{n} frames | COMMIT:{commit_cnt} ANOM:{hold_cnt} | tau={tau:.2f}"
         if compact
-        else f"ATLAS ITk 4-of-8 Codebook (C_68, d_min=2)  |  {n} Frames  |  COMMIT: {commit_cnt}  |  GATHER/ABSTAIN: {hold_cnt}  |  SHA-384 {receipt[:16]}"
+        else f"ATLAS ITk 4-of-8 Codebook (C_68, d_min=2)  |  {n} Frames  |  COMMIT: {commit_cnt}  |  ANOMALY/HOLD: {hold_cnt}  |  tau={tau:.2f}  |  SHA-384 {receipt[:16]}"
     )
     cr.move_to(pad, 31.0 if compact else 49.0)
     cr.show_text(sub)
+
+    # Top-right live A_tau / Phi_4 anomaly status badge pill
+    badge_col = _RGB["red"] if abstain_cnt > 0 else (_RGB["amber"] if hold_cnt > 0 else _RGB["green"])
+    badge_txt = (
+        f"ANOMALY {hold_cnt}/{n} | max A={max_a} min Phi4={min_phi4:.3f}"
+        if hold_cnt > 0
+        else f"NOMINAL {commit_cnt}/{n} | A=1 Phi4={min_phi4:.3f}"
+    )
+    cr.select_font_face("Monospace", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
+    cr.set_font_size(8.2 if compact else 10.5)
+    bte = cr.text_extents(badge_txt)
+    bw_pill = bte.width + (12.0 if compact else 18.0)
+    bh_pill = 17.0 if compact else 24.0
+    bx_pill = max(pad + 180.0, w - pad - bw_pill)
+    by_pill = 9.0 if compact else 15.0
+    if bx_pill + bw_pill <= w - pad + 1.0:
+        _round_rect(cr, bx_pill, by_pill, bw_pill, bh_pill, 4.5)
+        cr.set_source_rgba(badge_col[0], badge_col[1], badge_col[2], 0.24)
+        cr.fill_preserve()
+        cr.set_source_rgba(badge_col[0], badge_col[1], badge_col[2], 0.94)
+        cr.set_line_width(1.2)
+        cr.stroke()
+        cr.set_source_rgb(*_RGB["ink"])
+        cr.move_to(bx_pill + (bw_pill - bte.width) * 0.5 - bte.x_bearing, by_pill + (bh_pill + bte.height) * 0.5 - 1.0)
+        cr.show_text(badge_txt)
 
     label_w = 64.0 if compact else 112.0
     grid_x = pad + label_w
@@ -1022,13 +1054,13 @@ def _render_lcb_cairo(
     bus_gap = 2.5 if compact else 5.0
     statuses = [r["status"] for r in rows]
     payloads = [r["payload_tag"] for r in rows]
-    a_taus = [f"A={r['mc']['a_tau']} ({r['mc']['sym0']['a_tau']},{r['mc']['sym1']['a_tau']})" if not compact else f"A={r['mc']['a_tau']}" for r in rows]
+    a_taus = [f"A={r['mc']['a_tau']} ({r['mc']['sym0']['a_tau']},{r['mc']['sym1']['a_tau']})" if not compact else f"A={r['mc']['a_tau']} P={r['mc']['phi4']:.2f}" for r in rows]
     phi4s = [f"{r['mc']['phi4']:.3f} [{r['mc']['decision_gate'][:4]}]" if not compact else f"{r['mc']['phi4']:.2f}" for r in rows]
 
     bus_specs = [
         ("status", statuses, lambda v: _lcb_status_color(v, "error" in v)),
         ("tag/cmd", payloads, lambda v: _RGB["cyan"] if v != "sync" else _RGB["slate"]),
-        ("A_tau", a_taus, lambda v: _RGB["green"] if v.startswith("A=1") else (_RGB["red"] if v.startswith("A=0") else _RGB["amber"])),
+        ("A/Phi4" if compact else "A_tau", a_taus, lambda v: _RGB["green"] if v.startswith("A=1") else (_RGB["red"] if v.startswith("A=0") else _RGB["amber"])),
         ("Phi_4", phi4s, lambda v: _RGB["green"] if "COMM" in v or v.startswith("1.0") else (_RGB["red"] if "ABST" in v else _RGB["amber"])),
     ]
     if compact:

@@ -42,7 +42,10 @@ from .gem_cern_hci_engine import (
     build_cern_hci_frame,
     export_hci_frame_to_pts,
 )
-from .cern_metacognition import evaluate_all_cern_metacognition
+from .cern_metacognition import (
+    evaluate_all_cern_metacognition,
+    summarize_lcb_anomaly_badges,
+)
 from .gem_cern_deep_exposure import (
     build_deep_exposure_bundle,
     export_deep_exposure_showcase,
@@ -132,6 +135,33 @@ CERN_HCI_CSS: str = """
 .gem-cern-status {
     font-size: 11px;
     opacity: 0.78;
+}
+.gem-cern-badge-strip {
+    padding: 4px 6px;
+    border-radius: 7px;
+    border: 1px solid alpha(@theme_fg_color, 0.14);
+    background: alpha(@theme_fg_color, 0.03);
+}
+.gem-cern-badge-pill {
+    padding: 2px 7px;
+    border-radius: 999px;
+    border: 1px solid alpha(@theme_fg_color, 0.24);
+    background: alpha(@theme_fg_color, 0.06);
+    font-family: monospace;
+    font-size: 10.5px;
+    font-weight: 700;
+}
+.gem-cern-badge-nominal {
+    border-color: alpha(@theme_selected_bg_color, 0.72);
+    background: alpha(@theme_selected_bg_color, 0.16);
+}
+.gem-cern-badge-escalated {
+    border-color: alpha(@warning_color, 0.82);
+    background: alpha(@warning_color, 0.18);
+}
+.gem-cern-badge-anomaly {
+    border-color: alpha(@error_color, 0.88);
+    background: alpha(@error_color, 0.20);
 }
 """
 
@@ -258,6 +288,8 @@ class GemCernHciView:
         self._last_pts_export: dict[str, Any] | None = None
         self._last_protocol_result: dict[str, Any] | None = None
         self._last_protocol_export: dict[str, Any] | None = None
+        self._last_lcb_anomaly_badges: dict[str, Any] | None = None
+        self._lcb_tau: float = 0.12
         self._last_7pillar_report: dict[str, Any] | None = None
         self._last_exposure_bundle: dict[str, Any] | None = None
         self._last_exposure_export: dict[str, Any] | None = None
@@ -480,8 +512,18 @@ class GemCernHciView:
         dec_btn.get_style_context().add_class("gem-cern-action-btn")
         dec_btn.connect("clicked", lambda *_: self.decode_protocol_stream())
 
+        tau_lbl = Gtk.Label(label="tau:")
+        tau_lbl.get_style_context().add_class("gem-cern-mono")
+        self._lcb_tau_spin = Gtk.SpinButton.new_with_range(0.02, 0.80, 0.02)
+        self._lcb_tau_spin.set_digits(2)
+        self._lcb_tau_spin.set_value(self._lcb_tau)
+        self._lcb_tau_spin.set_tooltip_text("Pre-declared fixed Accessible Volume threshold tau for live LCB 8b/6b anomaly badges")
+        self._lcb_tau_spin.connect("value-changed", self._on_lcb_tau_changed)
+
         dec_row.pack_start(self._proto_combo, False, False, 0)
         dec_row.pack_start(self._proto_entry, True, True, 0)
+        dec_row.pack_start(tau_lbl, False, False, 0)
+        dec_row.pack_start(self._lcb_tau_spin, False, False, 0)
         dec_row.pack_start(dec_btn, False, False, 0)
         dec_box.pack_start(dec_row, False, False, 0)
 
@@ -519,6 +561,26 @@ class GemCernHciView:
         preset_row.pack_end(exp_viz_btn, False, False, 0)
 
         dec_box.pack_start(preset_row, False, False, 0)
+
+        # Live A_tau(p) / Phi_4(p) Anomaly Badge Strip directly on the LCB 8b/6b decoder
+        self._lcb_badge_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=5)
+        self._lcb_badge_bar.get_style_context().add_class("gem-cern-badge-strip")
+        self._lcb_badge_pills: dict[str, Gtk.Label] = {}
+        for bid, init_txt in (
+            ("gate", "GATE: STANDBY"),
+            ("a_tau", "A_0.12: -"),
+            ("phi4", "Phi_4: -"),
+            ("anomalies", "ANOMALIES: 0/0"),
+        ):
+            lbl = Gtk.Label(label=init_txt)
+            lbl.get_style_context().add_class("gem-cern-badge-pill")
+            self._lcb_badge_bar.pack_start(lbl, False, False, 0)
+            self._lcb_badge_pills[bid] = lbl
+        self._lcb_anom_frames_lbl = Gtk.Label(label="Decode an LCB 8b/6b stream for live A_tau / Phi_4 anomaly badges.", xalign=0)
+        self._lcb_anom_frames_lbl.get_style_context().add_class("gem-cern-mono")
+        self._lcb_anom_frames_lbl.set_ellipsize(Pango.EllipsizeMode.END)
+        self._lcb_badge_bar.pack_start(self._lcb_anom_frames_lbl, True, True, 4)
+        dec_box.pack_start(self._lcb_badge_bar, False, False, 0)
 
         self._dec_stack = Gtk.Stack()
         self._dec_stack.set_transition_type(Gtk.StackTransitionType.CROSSFADE)
@@ -745,15 +807,67 @@ class GemCernHciView:
             else:
                 ctx.remove_class("gem-cern-mode-active")
 
+    def _on_lcb_tau_changed(self, *_args: Any) -> None:
+        self._lcb_tau = round(float(self._lcb_tau_spin.get_value()), 4)
+        if self._last_protocol_result is not None:
+            self.decode_protocol_stream()
+
+    def _apply_badge_severity_class(self, widget: Gtk.Widget, severity: str) -> None:
+        ctx = widget.get_style_context()
+        for cls in ("gem-cern-badge-nominal", "gem-cern-badge-escalated", "gem-cern-badge-anomaly"):
+            ctx.remove_class(cls)
+        sev = str(severity or "").upper()
+        if sev == "ANOMALY":
+            ctx.add_class("gem-cern-badge-anomaly")
+        elif sev == "ESCALATED":
+            ctx.add_class("gem-cern-badge-escalated")
+        elif sev == "NOMINAL":
+            ctx.add_class("gem-cern-badge-nominal")
+
+    def _update_lcb_anomaly_badges(self, badges_report: Mapping[str, Any] | None) -> None:
+        self._last_lcb_anomaly_badges = dict(badges_report) if isinstance(badges_report, Mapping) else None
+        if not badges_report:
+            self._lcb_badge_pills["gate"].set_text("GATE: STAR/FLINK")
+            self._lcb_badge_pills["a_tau"].set_text(f"A_{self._lcb_tau:.2f}: n/a")
+            self._lcb_badge_pills["phi4"].set_text("Phi_4: n/a")
+            self._lcb_badge_pills["anomalies"].set_text("ANOMALIES: -")
+            for p in self._lcb_badge_pills.values():
+                self._apply_badge_severity_class(p, "")
+            self._lcb_anom_frames_lbl.set_text("STAR/Flink nibble stream active (switch to LCB 8b/6b for C_68 A_tau / Phi_4 anomaly badges).")
+            return
+
+        by_id = {str(b.get("id")): b for b in (badges_report.get("summary_badges") or [])}
+        for bid in ("gate", "a_tau", "phi4", "anomalies"):
+            b = by_id.get(bid) or {}
+            pill = self._lcb_badge_pills[bid]
+            pill.set_text(f"{b.get('label', bid.upper())}: {b.get('value', '-')}")
+            pill.set_tooltip_text(str(b.get("detail") or ""))
+            self._apply_badge_severity_class(pill, str(b.get("severity") or ""))
+
+        anom_frames = [fb for fb in (badges_report.get("frame_badges") or []) if fb.get("is_anomaly")]
+        if anom_frames:
+            summary_txt = " | ".join(str(fb.get("badge_text") or "") for fb in anom_frames[:4])
+            if len(anom_frames) > 4:
+                summary_txt += f" (+{len(anom_frames) - 4} more)"
+            self._lcb_anom_frames_lbl.set_text(f"Flagged: {summary_txt}")
+        else:
+            self._lcb_anom_frames_lbl.set_text(
+                f"All {badges_report.get('frame_count', 0)} frames nominal (A_{float(badges_report.get('tau', self._lcb_tau)):.2f}=1, "
+                f"min Phi_4={float(badges_report.get('min_phi4', 0.0)):.3f})"
+            )
+
     def decode_protocol_stream(self) -> dict[str, Any]:
         proto = self._proto_combo.get_active_id() or "lcb"
         raw = self._proto_entry.get_text().strip()
+        tau = round(float(self._lcb_tau_spin.get_value()), 4)
+        self._lcb_tau = tau
         try:
             if proto == "star":
                 syms = [tok for tok in raw.replace(",", " ").split() if tok]
                 if not syms:
                     syms = ckp.protocol_demonstrations()["star-identifiers"]["symbols"]
                 res: dict[str, Any] = {"protocol": "STAR/Flink", "records": ckp.decode_star_stream(syms)}
+                self._update_lcb_anomaly_badges(None)
             else:
                 rev = "felix" if proto == "lcb_felix" else "2016"
                 demo_key = "lcb-felix-nominal" if rev == "felix" else "lcb-nominal"
@@ -764,13 +878,23 @@ class GemCernHciView:
                         pairs.append((toks[0], toks[1]))
                 if not pairs:
                     pairs = [tuple(p) for p in ckp.protocol_demonstrations()[demo_key]["pairs"]]
+                frames = ckp.decode_lcb_stream(pairs, asic="ABC", revision=rev)
+                anomaly_badges = summarize_lcb_anomaly_badges(pairs, asic="ABC", revision=rev, tau=tau)
+                fb_by_idx = {int(fb["index"]): fb for fb in anomaly_badges["frame_badges"]}
+                for fr in frames:
+                    fb = fb_by_idx.get(int(fr.get("index", -1)))
+                    if fb is not None:
+                        fr["metacog"] = fb
                 res = {
                     "protocol": "LCB 8b/6b",
                     "revision": rev,
                     "asic": "ABC",
-                    "frames": ckp.decode_lcb_stream(pairs, asic="ABC", revision=rev),
-                    "metacognition": ckp.evaluate_lcb_stream_metacognition(pairs, asic="ABC"),
+                    "tau": tau,
+                    "frames": frames,
+                    "metacognition": ckp.evaluate_lcb_stream_metacognition(pairs, asic="ABC", tau=tau),
+                    "anomaly_badges": anomaly_badges,
                 }
+                self._update_lcb_anomaly_badges(anomaly_badges)
             self._last_protocol_result = res
             self._dec_buf.set_text(json.dumps(res, indent=2))
             self.protocol_canvas.queue_draw()
@@ -825,7 +949,7 @@ class GemCernHciView:
         w = max(240, widget.get_allocated_width())
         h = max(140, widget.get_allocated_height())
         payload = self._last_protocol_result or {"protocol": "STAR/Flink", "records": []}
-        render_protocol_cairo(cr, payload, w, h, compact=True)
+        render_protocol_cairo(cr, payload, w, h, compact=True, tau=self._lcb_tau)
         return False
 
     def _on_draw_7pillar_scorecard(self, widget: Gtk.Widget, cr: cairo.Context) -> bool:
@@ -956,6 +1080,8 @@ class GemCernHciView:
             "active_links_count": len(fr.flint.active_links),
             "receipt_sha384": fr.receipt_sha384,
             "last_pts_export": self._last_pts_export,
+            "lcb_tau": self._lcb_tau,
+            "lcb_anomaly_badges": self._last_lcb_anomaly_badges,
             "constitutional": dict(CONSTITUTIONAL_INVARIANTS),
         }
 

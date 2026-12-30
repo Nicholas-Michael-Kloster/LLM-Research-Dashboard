@@ -3892,8 +3892,8 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
         const tauNum = Number((data && data.tau) != null ? data.tau : ((ab && ab.tau) != null ? ab.tau : 0.12));
         const topBadgeTxt = ab
           ? (ab.anomaly_count > 0
-              ? `ANOMALY ${ab.anomaly_count}/${ab.frame_count} | A_${tauNum.toFixed(2)}<=${ab.max_a_tau} | min Phi4=${Number(ab.min_phi4).toFixed(2)}`
-              : `NOMINAL ${ab.commit_count}/${ab.frame_count} | A_${tauNum.toFixed(2)}=1 | Phi4=${Number(ab.min_phi4).toFixed(2)}`)
+              ? `ANOMALY ${ab.anomaly_count}/${ab.frame_count} | max A_${tauNum.toFixed(2)}=${ab.max_a_tau} | min Phi4=${Number(ab.min_phi4).toFixed(3)}`
+              : `NOMINAL ${ab.commit_count}/${ab.frame_count} | A_${tauNum.toFixed(2)}=1 | Phi4=${Number(ab.min_phi4).toFixed(3)}`)
           : `LCB 8b/6b | anom=${anomCount}/${items.length}`;
         const topBadgeCol = (ab && ab.stream_severity === "ANOMALY") ? "#ef4444" : ((ab && ab.stream_severity === "ESCALATED") || anomCount > 0 ? "#f59e0b" : "#22c55e");
         ctx.font = "bold 10px monospace";
