@@ -234,6 +234,93 @@ static VDI_COLD void vdi_stream_put_hex_rgb(gem_vdi_wk_t *wk, uint32_t argb) {
     vdi_stream_write(wk, (const uint8_t *)s, 7u);
 }
 
+static VDI_COLD void vdi_stream_put_xml_cp(gem_vdi_wk_t *wk, uint16_t cp) {
+    static const char k_hex[17] = "0123456789abcdef";
+    char s[9];
+    uint8_t pos = 0u;
+    s[pos++] = '&';
+    s[pos++] = '#';
+    s[pos++] = 'x';
+    if (cp >= 0x1000u) s[pos++] = k_hex[(cp >> 12) & 0xFu];
+    if (cp >= 0x0100u) s[pos++] = k_hex[(cp >> 8) & 0xFu];
+    s[pos++] = k_hex[(cp >> 4) & 0xFu];
+    s[pos++] = k_hex[cp & 0xFu];
+    s[pos++] = ';';
+    vdi_stream_write(wk, (const uint8_t *)s, (size_t)pos);
+}
+
+VDI_COLD uint8_t gem_vdi_charset_for_font_id(int16_t font_id) {
+    if (font_id == (int16_t)GEM_VDI_FONT_ID_SYMBOL) return GEM_VDI_CHARSET_SYMBOL;
+    if (font_id == (int16_t)GEM_VDI_FONT_ID_WOMBATS ||
+        font_id == (int16_t)GEM_VDI_FONT_ID_WOMBATS_ALIAS) {
+        return GEM_VDI_CHARSET_WOMBATS;
+    }
+    return GEM_VDI_CHARSET_INTERNATIONAL;
+}
+
+VDI_COLD uint16_t gem_vdi_code_to_unicode(uint8_t charset, uint8_t code, uint8_t dialect) {
+    if (charset == GEM_VDI_CHARSET_INTERNATIONAL) {
+        if (code >= 32u && code <= 126u) return (uint16_t)code;
+        if (dialect == GEM_VDI_DIALECT_VENTURA_PT2) {
+            if (code == 200u) return 0x00C2u;
+            if (code == 225u) return 0x00DFu;
+        }
+        if (code >= 128u && code <= 218u) return k_gem_vdi_intl_hi[code - 128u];
+        return 0u;
+    }
+    if (charset == GEM_VDI_CHARSET_SYMBOL) {
+        if (code >= 33u && code <= 126u) return k_gem_vdi_sym_lo[code - 33u];
+        if (code >= 161u && code <= 254u) return k_gem_vdi_sym_hi[code - 161u];
+        return 0u;
+    }
+    if (charset == GEM_VDI_CHARSET_WOMBATS) {
+        if (code >= 33u && code <= 126u) {
+            static const uint8_t  k_ec[10] = { 37u, 42u, 43u, 72u, 108u, 110u, 115u, 116u, 117u, 119u };
+            static const uint16_t k_eu[10] = { 0x260Eu, 0x261Bu, 0x261Eu, 0x2605u, 0x25CFu, 0x25A0u, 0x25B2u, 0x25BCu, 0x25C6u, 0x25D7u };
+            uint8_t k;
+            for (k = 0u; k < 10u; ++k) if (k_ec[k] == code) return k_eu[k];
+            return (uint16_t)(0x2701u + (uint16_t)(code - 33u));
+        }
+        if (code >= 129u && code <= 142u) return (uint16_t)(0x2768u + (uint16_t)(code - 129u));
+        if (code >= 161u && code <= 167u) return (uint16_t)(0x2761u + (uint16_t)(code - 161u));
+        if (code >= 168u && code <= 171u) {
+            static const uint16_t k_su[4] = { 0x2663u, 0x2666u, 0x2665u, 0x2660u };
+            return k_su[code - 168u];
+        }
+        if (code >= 172u && code <= 181u) return (uint16_t)(0x2460u + (uint16_t)(code - 172u));
+        if (code >= 182u && code <= 212u) return (uint16_t)(0x2776u + (uint16_t)(code - 182u));
+        if (code >= 213u && code <= 215u) {
+            static const uint16_t k_ar[3] = { 0x2192u, 0x2194u, 0x2195u };
+            return k_ar[code - 213u];
+        }
+        if (code >= 216u && code <= 239u) return (uint16_t)(0x2798u + (uint16_t)(code - 216u));
+        if (code >= 241u && code <= 254u) return (uint16_t)(0x27B1u + (uint16_t)(code - 241u));
+    }
+    return 0u;
+}
+
+VDI_COLD int16_t gem_vdi_unicode_to_code(uint8_t charset, uint16_t codepoint, uint8_t dialect) {
+    uint16_t c;
+    if (charset > GEM_VDI_CHARSET_WOMBATS || codepoint == 0u) return -1;
+    if (charset == GEM_VDI_CHARSET_INTERNATIONAL) {
+        if (codepoint == 0x00C2u) return 200;
+        if (codepoint == 0x00C5u) return 143;
+        if (codepoint == 0x00DFu) return 217;
+    } else if (charset == GEM_VDI_CHARSET_SYMBOL) {
+        if (codepoint == 0x27E8u) return 225;
+        if (codepoint == 0x27E9u) return 241;
+        if (codepoint == 0x00B7u) return 215;
+        if (codepoint == 0x2206u) return 68;
+        if (codepoint == 0x2126u) return 87;
+    }
+    for (c = 32u; c <= 255u; ++c) {
+        if (gem_vdi_code_to_unicode(charset, (uint8_t)c, dialect) == codepoint) {
+            return (int16_t)c;
+        }
+    }
+    return -1;
+}
+
 static void vdi_stream_put_le16(gem_vdi_wk_t *wk, int16_t v) {
     uint16_t u = (uint16_t)v;
     uint8_t b[2];
@@ -1500,36 +1587,42 @@ static VDI_NOINLINE void vdi_raster_bez(gem_vdi_wk_t *wk, int is_fill, const int
  * GDOS Bitmap Font Selection, Metrics & Deterministic Bit-Op Text Engine
  * ========================================================================= */
 
-static const gem_vdi_font_t *vdi_active_font(const gem_vdi_wk_t *wk) {
-    const gem_vdi_ctx_t *ctx = wk->ctx;
+static const gem_vdi_font_t *vdi_pick_font(const gem_vdi_ctx_t *ctx, int16_t target_id,
+                                           int match_cs, uint8_t req_cs, int16_t target_h) {
     const gem_vdi_font_t *best = NULL;
     int32_t best_diff = 0x7FFFFFFF;
     uint16_t i;
-    if (!ctx || ctx->font_count == 0u) return NULL;
     for (i = 0u; i < ctx->font_count; ++i) {
         const gem_vdi_font_t *f = &ctx->fonts[i];
+        int32_t diff;
         if (!f->loaded) continue;
-        if ((int16_t)f->font_id == wk->text_font) {
-            int32_t diff = vdi_abs32((int32_t)f->top - (int32_t)wk->text_height);
-            if (diff < best_diff) {
-                best_diff = diff;
-                best = f;
-            }
+        if (match_cs) {
+            if (gem_vdi_charset_for_font_id((int16_t)f->font_id) != req_cs) continue;
+        } else if ((int16_t)f->font_id != target_id) {
+            continue;
+        }
+        diff = vdi_abs32((int32_t)f->top - (int32_t)target_h);
+        if (diff < best_diff || (diff == best_diff && best && f->last_ade > best->last_ade)) {
+            best_diff = diff;
+            best = f;
         }
     }
+    return best;
+}
+
+static const gem_vdi_font_t *vdi_active_font(const gem_vdi_wk_t *wk) {
+    const gem_vdi_ctx_t *ctx = wk->ctx;
+    const gem_vdi_font_t *best;
+    if (!ctx || ctx->font_count == 0u) return NULL;
+    best = vdi_pick_font(ctx, wk->text_font, 0, 0u, wk->text_height);
+    if (!best && wk->text_font == (int16_t)GEM_VDI_FONT_ID_WOMBATS_ALIAS) {
+        best = vdi_pick_font(ctx, (int16_t)GEM_VDI_FONT_ID_WOMBATS, 0, 0u, wk->text_height);
+    }
     if (!best) {
-        /* Fallback to system font closest in height */
-        for (i = 0u; i < ctx->font_count; ++i) {
-            const gem_vdi_font_t *f = &ctx->fonts[i];
-            if (!f->loaded) continue;
-            {
-                int32_t diff = vdi_abs32((int32_t)f->top - (int32_t)wk->text_height);
-                if (diff < best_diff) {
-                    best_diff = diff;
-                    best = f;
-                }
-            }
-        }
+        best = vdi_pick_font(ctx, 0, 1, gem_vdi_charset_for_font_id(wk->text_font), wk->text_height);
+    }
+    if (!best) {
+        best = vdi_pick_font(ctx, 1, 0, 0u, wk->text_height);
     }
     return best ? best : &ctx->fonts[0];
 }
@@ -1571,7 +1664,8 @@ static int vdi_font_glyph_pixel(const gem_vdi_font_t *f, uint16_t bit_x0,
         if (bit_x0 >= 95u || gx >= 8u) return 0;
         if (f->builtin_kind == 0u)      row = k_gem_vdi_font_6x6[bit_x0][gy];
         else if (f->builtin_kind == 1u) row = k_gem_vdi_font_8x8[bit_x0][gy];
-        else                            row = k_gem_vdi_font_8x16[bit_x0][gy];
+        else if (k_gem_vdi_font_8x8[bit_x0][7] != 0u || bit_x0 == 27u) row = k_gem_vdi_font_8x8[bit_x0][gy >> 1];
+        else                            row = (gy == 0u || gy == 15u) ? 0u : k_gem_vdi_font_8x8[bit_x0][(gy - 1u) >> 1];
         return (int)((row >> (7u - gx)) & 1u);
     }
     if (f->raw_buf) {
@@ -2174,6 +2268,7 @@ static VDI_COLD void svg_emit_arc_path(gem_vdi_wk_t *wk, int32_t cx, int32_t cy,
 
 static VDI_COLD void svg_drv_gtext(gem_vdi_wk_t *wk, int32_t x, int32_t y, const uint8_t *text, uint16_t len) {
     uint16_t col = vdi_clamp_color(wk, wk->text_color);
+    uint8_t cs = gem_vdi_charset_for_font_id(wk->text_font);
     uint16_t i;
     svg_ensure_header(wk);
     vdi_stream_puts(wk, "<text x=\"");
@@ -2182,7 +2277,13 @@ static VDI_COLD void svg_drv_gtext(gem_vdi_wk_t *wk, int32_t x, int32_t y, const
     vdi_stream_put_i32(wk, y);
     vdi_stream_puts(wk, "\" fill=\"");
     vdi_stream_put_hex_rgb(wk, wk->palette_argb[col]);
-    vdi_stream_puts(wk, "\" font-family=\"monospace\" font-size=\"");
+    if (cs == GEM_VDI_CHARSET_SYMBOL) {
+        vdi_stream_puts(wk, "\" font-family=\"Symbol, serif\" font-size=\"");
+    } else if (cs == GEM_VDI_CHARSET_WOMBATS) {
+        vdi_stream_puts(wk, "\" font-family=\"Zapf Dingbats, sans-serif\" font-size=\"");
+    } else {
+        vdi_stream_puts(wk, "\" font-family=\"monospace\" font-size=\"");
+    }
     vdi_stream_put_i32(wk, wk->text_height > 0 ? wk->text_height : 12);
     vdi_stream_puts(wk, "\"");
     if (wk->text_halign == VDI_TA_CENTER)      vdi_stream_puts(wk, " text-anchor=\"middle\"");
@@ -2195,10 +2296,17 @@ static VDI_COLD void svg_drv_gtext(gem_vdi_wk_t *wk, int32_t x, int32_t y, const
     vdi_stream_puts(wk, ">");
     for (i = 0u; i < len; ++i) {
         uint8_t c = text[i];
-        if (c == '<') vdi_stream_puts(wk, "&lt;");
-        else if (c == '>') vdi_stream_puts(wk, "&gt;");
-        else if (c == '&') vdi_stream_puts(wk, "&amp;");
-        else if (c >= 32u && c < 127u) vdi_stream_write(wk, &c, 1u);
+        uint16_t cp = gem_vdi_code_to_unicode(cs, c, wk->text_dialect);
+        if (cp == 0u && c == 32u) cp = 0x0020u;
+        if (cp == (uint16_t)'<') vdi_stream_puts(wk, "&lt;");
+        else if (cp == (uint16_t)'>') vdi_stream_puts(wk, "&gt;");
+        else if (cp == (uint16_t)'&') vdi_stream_puts(wk, "&amp;");
+        else if (cp >= 32u && cp < 127u) {
+            uint8_t b = (uint8_t)cp;
+            vdi_stream_write(wk, &b, 1u);
+        } else if (cp >= 128u) {
+            vdi_stream_put_xml_cp(wk, cp);
+        }
     }
     vdi_stream_puts(wk, "</text>\n");
 }
@@ -2535,6 +2643,7 @@ static VDI_COLD void vdi_init_wk_defaults(gem_vdi_wk_t *wk, const int16_t work_i
     wk->text_point    = 8;
     wk->text_rotation = 0;
     wk->text_halign   = VDI_TA_LEFT;
+    wk->text_dialect  = GEM_VDI_DIALECT_VENTURA_PT2;
     wk->text_valign   = VDI_TA_BASE;
     wk->text_effects  = 0u;
     wk->fill_interior = (work_in && work_in[7] >= 0 && work_in[7] <= 4) ? work_in[7] : VDI_FIS_SOLID;
@@ -2713,6 +2822,13 @@ int32_t gem_vdi_ctx_init(gem_vdi_ctx_t *ctx) {
     vdi_register_builtin_font(ctx, 6u,  "GEM System 6x6",  0u, 6u, 6u,  5u, 4u, 3u, 1u, 1u);
     vdi_register_builtin_font(ctx, 8u,  "GEM System 8x8",  1u, 8u, 8u,  6u, 5u, 4u, 1u, 1u);
     vdi_register_builtin_font(ctx, 16u, "GEM System 8x16", 2u, 8u, 16u, 13u, 11u, 8u, 2u, 2u);
+    return GEM_VDI_OK;
+}
+
+VDI_COLD int32_t gem_vdi_set_text_dialect(gem_vdi_ctx_t *ctx, int16_t handle, uint8_t dialect) {
+    gem_vdi_wk_t *wk = vdi_get_wk(ctx, handle);
+    if (!wk || dialect > GEM_VDI_DIALECT_VENTURA_PT2) return GEM_VDI_ERR_INVAL;
+    wk->text_dialect = dialect;
     return GEM_VDI_OK;
 }
 

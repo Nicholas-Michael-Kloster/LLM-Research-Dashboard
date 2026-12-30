@@ -27,6 +27,12 @@ from pathlib import Path
 import struct
 from typing import Any, Sequence
 
+from .artline_charsets import (
+    ARTLINE_DIALECT_VENTURA_PT2,
+    ARTLINE_WOMBATS_BINARY_FONT_ID,
+    sanitize_gem_prose,
+    split_unicode_to_vdi_runs,
+)
 from .metafile import decode_gem_metafile, meta_record, postscript, read_gem, write_gem
 from .rasters_and_fonts import decode_gem_img, render_bar_chart_img
 
@@ -74,6 +80,13 @@ class Pt2SlideSpec:
     accent_color: int = 4
     bg_color: int = 11
     footer: str = "Nuclide Research ||| GEM + CERN + Rome OS + PT 2.0 (Advisory Only)"
+
+
+def _clean_pt2_text(text: str, max_len: int = 84) -> str:
+    """Clean text for PT 2.0 slides while preserving GEM International, Symbol (128) & Wombats (129)."""
+    raw = sanitize_gem_prose(str(text), allow_em_dash=False)
+    cleaned = " ".join(raw.split())
+    return cleaned[:max_len]
 
 
 def _ascii_clean(text: str, max_len: int = 84) -> str:
@@ -159,26 +172,55 @@ def encode_pt2_pts_slide(slide: Pt2SlideSpec, *, dedup_attrs: bool = True) -> by
     _emit_pline(((-3760, -2380), (3760, -2380), (3760, -1420), (-3760, -1420), (-3760, -2380)), slide.accent_color)
 
     def _emit_justified(x: int, y: int, width: int, text: str, pt: int, color_idx: int, bold: bool = False) -> None:
-        clean = _ascii_clean(text, max_len=88)
+        clean = _clean_pt2_text(text, max_len=88)
         if not clean:
             return
         font_id = 14 if bold else 2
         eff = 1 if bold else 0
+        runs = split_unicode_to_vdi_runs(
+            clean,
+            base_font_id=font_id,
+            dialect=ARTLINE_DIALECT_VENTURA_PT2,
+            wombat_font_id=ARTLINE_WOMBATS_BINARY_FONT_ID,
+            allow_em_dash=False,
+            errors="replace",
+        )
+        if not runs:
+            return
         if (not dedup_attrs) or st["tcol"] != color_idx:
             st["tcol"] = color_idx
             body.extend(meta_record(22, integers=(color_idx,)))
-        if (not dedup_attrs) or st["tfont"] != font_id:
-            st["tfont"] = font_id
-            body.extend(meta_record(21, integers=(font_id,)))
         if (not dedup_attrs) or st["teff"] != eff:
             st["teff"] = eff
             body.extend(meta_record(106, integers=(eff,)))
         if (not dedup_attrs) or st["tpt"] != pt:
             st["tpt"] = pt
             body.extend(meta_record(107, integers=(pt,)))
-        _set_wmode(2)  # transparent text mode; restored lazily only before opaque draws
-        ints = [0, 1] + [ord(ch) for ch in clean]
-        body.extend(meta_record(11, points=((x, y), (width, 0)), integers=ints, subcommand=10))
+        if len(runs) == 1:
+            run = runs[0]
+            if (not dedup_attrs) or st["tfont"] != run.font_id:
+                st["tfont"] = run.font_id
+                body.extend(meta_record(21, integers=(run.font_id,)))
+            _set_wmode(2)  # transparent text mode; restored lazily only before opaque draws
+            ints = [0, 1] + list(run.raw_bytes)
+            body.extend(meta_record(11, points=((x, y), (width, 0)), integers=ints, subcommand=10))
+        else:
+            total_b = max(1, sum(len(r.raw_bytes) for r in runs))
+            x_cur = x
+            rem_w = width
+            for r_idx, run in enumerate(runs):
+                if (not dedup_attrs) or st["tfont"] != run.font_id:
+                    st["tfont"] = run.font_id
+                    body.extend(meta_record(21, integers=(run.font_id,)))
+                _set_wmode(2)
+                if r_idx == len(runs) - 1:
+                    seg_w = max(80, rem_w)
+                else:
+                    seg_w = max(80, int(round(width * len(run.raw_bytes) / total_b)))
+                    rem_w = max(80, rem_w - seg_w)
+                ints = [0, 1] + list(run.raw_bytes)
+                body.extend(meta_record(11, points=((x_cur, y), (seg_w, 0)), integers=ints, subcommand=10))
+                x_cur += seg_w
         if not dedup_attrs:
             _set_wmode(1)
 

@@ -456,6 +456,7 @@ struct gem_vdi_wk {
     int16_t  text_halign;     /* 0..2 */
     int16_t  text_valign;     /* 0..5 */
     uint16_t text_effects;    /* VDI_TF_* */
+    uint8_t  text_dialect;    /* GEM_VDI_DIALECT_ARTLINE (0) | GEM_VDI_DIALECT_VENTURA_PT2 (1) */
 
     /* Input & Mouse Cursor State */
     int16_t  input_modes[4];  /* 1=request, 2=sample */
@@ -917,6 +918,23 @@ bool              gem_vdi_metacog_bandpass_eval_q(const uint16_t *q, size_t n, u
 bool              gem_vdi_metacog_stencil_aliasing_audit_q14(const uint16_t *cov_q14, size_t n,
                                                              uint16_t eps_q14,
                                                              gem_vdi_stencil_aliasing_audit_t *out);
+
+/* --- 4. GEM / Artline 2.0 Appendix A Charset LUTs (International, Symbol 128, Wombats 129/131) --- */
+#define GEM_VDI_CHARSET_INTERNATIONAL 0u
+#define GEM_VDI_CHARSET_SYMBOL        1u
+#define GEM_VDI_CHARSET_WOMBATS       2u
+
+#define GEM_VDI_DIALECT_ARTLINE       0u
+#define GEM_VDI_DIALECT_VENTURA_PT2   1u
+
+#define GEM_VDI_FONT_ID_SYMBOL        128u
+#define GEM_VDI_FONT_ID_WOMBATS       129u
+#define GEM_VDI_FONT_ID_WOMBATS_ALIAS 131u
+
+uint8_t           gem_vdi_charset_for_font_id(int16_t font_id);
+uint16_t          gem_vdi_code_to_unicode(uint8_t charset, uint8_t code, uint8_t dialect);
+int16_t           gem_vdi_unicode_to_code(uint8_t charset, uint16_t codepoint, uint8_t dialect);
+int32_t           gem_vdi_set_text_dialect(gem_vdi_ctx_t *ctx, int16_t handle, uint8_t dialect);
 
 #ifdef __cplusplus
 }

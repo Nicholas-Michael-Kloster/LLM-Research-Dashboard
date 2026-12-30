@@ -412,10 +412,25 @@ class GemPresentationTeamStudio:
             insp.pack_start(lbl, False, False, 2)
 
         _ihdr("SLIDE")
+        title_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
         self.slide_title_entry = Gtk.Entry()
         self.slide_title_entry.set_placeholder_text("Slide title")
         self.slide_title_entry.connect("changed", self._on_slide_title_changed)
-        insp.pack_start(self.slide_title_entry, False, False, 0)
+        title_row.pack_start(self.slide_title_entry, True, True, 0)
+        btn_pt_chars = Gtk.Button(label="Chars...")
+        btn_pt_chars.set_tooltip_text("Insert GEM Appendix A International / Symbol (128) / Wombats (129) glyph")
+        def _open_pt_chars(_b: Any) -> None:
+            from .gem_charset_picker import open_charset_picker_dialog
+            def _ins(ch: str, _fid: int, _code: int) -> None:
+                target = self.ov_label_entry if self.ov_label_entry.has_focus() else self.slide_title_entry
+                pos = target.get_position()
+                cur = target.get_text()
+                target.set_text(cur[:pos] + ch + cur[pos:])
+                target.set_position(pos + len(ch))
+            open_charset_picker_dialog(self.widget.get_toplevel(), on_insert=_ins)
+        btn_pt_chars.connect("clicked", _open_pt_chars)
+        title_row.pack_end(btn_pt_chars, False, False, 0)
+        insp.pack_start(title_row, False, False, 0)
 
         self.slide_kind_combo = Gtk.ComboBoxText()
         for kid, klbl in (

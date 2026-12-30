@@ -122,7 +122,10 @@ class GemVdiStudioView:
         self._canvas_h = int(height)
         self._on_status = on_status
         self._on_open_aes_vdi_pt = on_open_aes_vdi_pt
-        self._driver_view = "screen"  # "screen" | "mono"
+        self._driver_view = "screen"  # "screen" | "mono" | "gpu_rtl"
+        self._gpu_rtl_eng: Any = None
+        self._last_rtl_telemetry: dict[str, Any] = {}
+        self._last_rtl_sha384: str = ""
         self._show_grid = False
         self._active_tool = "bar"
         self._drag_start: tuple[int, int] | None = None
@@ -195,6 +198,7 @@ class GemVdiStudioView:
         self._drv_combo = Gtk.ComboBoxText()
         self._drv_combo.append("screen", "[1] ARGB32 Screen")
         self._drv_combo.append("mono", "[21] 1-Bit Printer")
+        self._drv_combo.append("gpu_rtl", "[71] GEM-G1 GPU (SV RTL)")
         self._drv_combo.set_active_id("screen")
         self._drv_combo.connect("changed", self._on_driver_view_changed)
         top.pack_start(self._drv_combo, False, False, 2)
@@ -387,12 +391,32 @@ class GemVdiStudioView:
         row_le.pack_end(le_cb, True, True, 0)
         box.pack_start(row_le, False, False, 0)
 
-        # GDOS Text Entry, Strike Size, Effects & Rotation
+        # GDOS Text Entry, Charset Font ID, Strike Size, Effects & Rotation
         box.pack_start(Gtk.Separator(), False, False, 2)
+        row_txt = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
         self._text_entry = Gtk.Entry()
         self._text_entry.set_text("GEM VDI 3.1")
         self._text_entry.set_placeholder_text("Text for v_gtext tool...")
-        box.pack_start(self._text_entry, False, False, 0)
+        row_txt.pack_start(self._text_entry, True, True, 0)
+        btn_chars = Gtk.Button(label="Chars...")
+        btn_chars.set_tooltip_text("Open 3-Tab GEM Appendix A Character Map (International | Symbol 128 | Wombats 129/131)")
+        btn_chars.connect("clicked", self._on_open_charset_picker)
+        row_txt.pack_end(btn_chars, False, False, 0)
+        box.pack_start(row_txt, False, False, 0)
+
+        row_fid = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        row_fid.pack_start(Gtk.Label(label="vst_font:", xalign=0), False, False, 0)
+        self._font_cb = Gtk.ComboBoxText()
+        for fid_v, fid_lbl in (
+            (1, "[1] GEM International"),
+            (128, "[128] GEM Symbol (Math)"),
+            (129, "[129] GEM Wombats (Dingbats)"),
+        ):
+            self._font_cb.append(str(fid_v), fid_lbl)
+        self._font_cb.set_active_id("1")
+        self._font_cb.connect("changed", lambda cb: setattr(self, "_text_font", int(cb.get_active_id() or 1)))
+        row_fid.pack_end(self._font_cb, True, True, 0)
+        box.pack_start(row_fid, False, False, 0)
 
         row_th = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         row_th.pack_start(Gtk.Label(label="Strike Height:", xalign=0), False, False, 0)
@@ -531,6 +555,23 @@ class GemVdiStudioView:
             self._step_limit = None
             self._rerender()
 
+    def _on_open_charset_picker(self, _btn: Gtk.Button) -> None:
+        from .gem_charset_picker import open_charset_picker_dialog
+        from .gem_formats.artline_charsets import charset_for_font_id
+
+        def _insert(ch: str, fid: int, _code: int) -> None:
+            pos = self._text_entry.get_position()
+            cur = self._text_entry.get_text()
+            self._text_entry.set_text(cur[:pos] + ch + cur[pos:])
+            self._text_entry.set_position(pos + len(ch))
+            self._emit_status(f"Inserted glyph {ch!r} (Font ID {fid})")
+
+        open_charset_picker_dialog(
+            self.widget.get_toplevel(),
+            on_insert=_insert,
+            initial_charset=charset_for_font_id(self._text_font),
+        )
+
     def _on_load_font_dialog(self, _btn: Gtk.Button) -> None:
         dlg = Gtk.FileChooserDialog(
             title="Load Uncompressed GDOS Bitmap Font (.FNT/.VGA/.EGA)",
@@ -589,6 +630,26 @@ class GemVdiStudioView:
 
     def replay_metafile_path(self, path: Path) -> int:
         raw = path.read_bytes()
+        if self._driver_view == "gpu_rtl":
+            from .gem_gpu_rtl import GemGpuRtlEngine
+
+            if self._gpu_rtl_eng is None:
+                self._gpu_rtl_eng = GemGpuRtlEngine(self._canvas_w, self._canvas_h)
+            else:
+                self._gpu_rtl_eng.reset()
+            self._gpu_rtl_eng.replay_metafile(raw, scale_to_canvas=True)
+            self._gpu_rtl_eng.set_cursor(self._cursor_rc[0], self._cursor_rc[1], True)
+            self._imported_meta_bytes = raw
+            self._last_surface = self._gpu_rtl_eng.to_cairo_surface(include_cursor=True)
+            self._last_rtl_telemetry = self._gpu_rtl_eng.telemetry()
+            self._last_rtl_sha384 = self._gpu_rtl_eng.framebuffer_sha384(include_cursor=False)
+            self._canvas.queue_draw()
+            tel = self._last_rtl_telemetry
+            self._emit_status(
+                f"GEM-G1 RTL DMA replayed {path.name} ({tel['cmds_retired']} cmds | "
+                f"{tel['cycles']} cycles | oob={tel['oob_writes']} | sha384={self._last_rtl_sha384[:16]})"
+            )
+            return int(tel["cmds_retired"])
         eng = GemVdiEngine()
         wk = eng.open_workstation(VDI_DEV_SCREEN_ARGB32, self._canvas_w, self._canvas_h)
         eng.v_clrwk(wk.handle)
@@ -694,7 +755,10 @@ class GemVdiStudioView:
                 new_cmds.append({"op": "v_pmarker", "points": [[rx, ry]]})
             elif self._active_tool == "gtext":
                 txt = self._text_entry.get_text().strip() or "GEM VDI"
-                new_cmds.append({"op": "v_gtext", "x": rx, "y": ry, "text": txt})
+                if any(ord(c) >= 128 for c in txt):
+                    new_cmds.append({"op": "v_gtext_unicode", "x": rx, "y": ry, "text": txt, "base_font_id": self._text_font})
+                else:
+                    new_cmds.append({"op": "v_gtext", "x": rx, "y": ry, "text": txt})
             else:
                 new_cmds.append({"op": "v_contourfill", "x": rx, "y": ry, "index": -1})
             self.cmd_list.replace_all(new_cmds)
@@ -709,6 +773,10 @@ class GemVdiStudioView:
     def _on_canvas_motion(self, _widget: Gtk.Widget, ev: Gdk.EventMotion) -> bool:
         rx, ry = self._widget_to_rc(ev.x, ev.y)
         self._cursor_rc = (rx, ry)
+        if self._driver_view == "gpu_rtl" and self._gpu_rtl_eng is not None:
+            self._gpu_rtl_eng.set_cursor(rx, ry, True)
+            self._last_surface = self._gpu_rtl_eng.to_cairo_surface(include_cursor=True)
+            self._canvas.queue_draw()
         if self._drag_start is not None:
             self._drag_cur = (rx, ry)
             self._canvas.queue_draw()
@@ -767,9 +835,28 @@ class GemVdiStudioView:
                 self._canvas_h,
                 max_step=self._step_limit,
                 gdos_fonts=self._loaded_gdos_fonts,
+                enable_charset_fonts=True,
             )
             self._last_bundle = bundle
-            self._last_surface = bundle["prn_surface"] if self._driver_view == "mono" else bundle["fb_surface"]
+            if self._driver_view == "gpu_rtl":
+                from .gem_gpu_rtl import GemGpuRtlEngine, is_gpu_rtl_available
+
+                if is_gpu_rtl_available():
+                    if self._gpu_rtl_eng is None:
+                        self._gpu_rtl_eng = GemGpuRtlEngine(self._canvas_w, self._canvas_h)
+                    else:
+                        self._gpu_rtl_eng.reset()
+                    self._gpu_rtl_eng.execute_command_dicts(self.cmd_list.commands, max_step=self._step_limit)
+                    self._gpu_rtl_eng.set_cursor(self._cursor_rc[0], self._cursor_rc[1], True)
+                    self._last_surface = self._gpu_rtl_eng.to_cairo_surface(include_cursor=True)
+                    self._last_rtl_telemetry = self._gpu_rtl_eng.telemetry()
+                    self._last_rtl_sha384 = self._gpu_rtl_eng.framebuffer_sha384(include_cursor=False)
+                else:
+                    self._last_surface = bundle["fb_surface"]
+                    self._last_rtl_telemetry = {}
+                    self._last_rtl_sha384 = ""
+            else:
+                self._last_surface = bundle["prn_surface"] if self._driver_view == "mono" else bundle["fb_surface"]
             self._sync_inspector(bundle, sync_stepper=sync_stepper)
         self._btn_undo.set_sensitive(self.cmd_list.can_undo())
         self._btn_redo.set_sensitive(self.cmd_list.can_redo())
@@ -813,11 +900,28 @@ class GemVdiStudioView:
             f"--- LOADED GDOS FONTS ({len(b['fonts'])}) ---\n"
             f"{fonts_txt}\n"
         )
+        if self._driver_view == "gpu_rtl" and self._last_rtl_telemetry:
+            rt = self._last_rtl_telemetry
+            info += (
+                f"\n--- GEM-G1 SV RTL GPU (DEV 71) ---\n"
+                f"Magic    : {rt['magic']} | ABI {rt['abi_version']} | CMask {rt['constitutional_mask']}\n"
+                f"Cycles   : {rt['cycles']} | Cmds: {rt['cmds_retired']} | Blits: {rt['blits_done']}\n"
+                f"Pixels   : {rt['pixels_written']} | Spans: {rt['spans_emitted']} | Clips: {rt['clipped_rejects']}\n"
+                f"OOB Guard: {rt['oob_writes']} violations | HW Cursor: ({rt['cursor_x']},{rt['cursor_y']})\n"
+                f"RTL SHA  : {self._last_rtl_sha384[:16]}\n"
+            )
         self._wk_buf.set_text(info)
-        self._emit_status(
-            f"C99 libgem_vdi | ops={st['opcodes_executed']} spans={st['spans_drawn']} "
-            f"px={st['pixels_drawn']} | .GEM replay={parity} | FB={b['fb_sha384'][:12]}"
-        )
+        if self._driver_view == "gpu_rtl" and self._last_rtl_telemetry:
+            rt = self._last_rtl_telemetry
+            self._emit_status(
+                f"GEM-G1 SV RTL [Dev 71] | cycles={rt['cycles']} cmds={rt['cmds_retired']} "
+                f"px={rt['pixels_written']} oob={rt['oob_writes']} | RTL={self._last_rtl_sha384[:12]}"
+            )
+        else:
+            self._emit_status(
+                f"C99 libgem_vdi | ops={st['opcodes_executed']} spans={st['spans_drawn']} "
+                f"px={st['pixels_drawn']} | .GEM replay={parity} | FB={b['fb_sha384'][:12]}"
+            )
 
     def _on_canvas_draw(self, _widget: Gtk.Widget, cr: cairo.Context) -> bool:
         alloc = self._canvas.get_allocation()

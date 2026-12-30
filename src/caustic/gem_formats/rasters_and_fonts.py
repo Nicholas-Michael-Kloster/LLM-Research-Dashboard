@@ -135,6 +135,188 @@ def decode_gem_font(data: bytes) -> dict[str, Any]:
     }
 
 
+def encode_gem_font(
+    *,
+    font_id: int,
+    point_size: int,
+    face_name: str,
+    glyphs: dict[int, tuple[int, ...] | list[int]] | Any,
+    cell_w: int = 8,
+    cell_h: int = 8,
+    first_ade: int | None = None,
+    last_ade: int | None = None,
+    top: int | None = None,
+    ascent: int | None = None,
+    half: int | None = None,
+    descent: int | None = None,
+    bottom: int | None = None,
+    monospace: bool = True,
+    system_font: bool = False,
+    big_endian: bool = False,
+    gem31_header: bool = False,
+    full_id: int | None = None,
+) -> bytes:
+    """Serialize a clean-room GEM 2.0 (88-byte) or GEM/3.1 (152-byte) uncompressed GDOS font.
+
+    `glyphs` maps ADE code (`first_ade..last_ade`) to a sequence of `cell_h` row bitmasks
+    (MSB-first within `cell_w` bits; e.g. for `cell_w=8`, bit 7 is column 0).
+    Round-trips cleanly through both `decode_gem_font()` and C99 `gem_vdi_load_gdos_font()`.
+    """
+    if cell_w < 1 or cell_w > 16 or cell_h < 1 or cell_h > 64:
+        raise ValueError(f"Unsupported clean-room cell dimensions {cell_w}x{cell_h}")
+    if not glyphs:
+        raise ValueError("glyphs mapping must not be empty")
+    keys = sorted(int(k) for k in glyphs.keys())
+    f0 = keys[0] if first_ade is None else int(first_ade)
+    f1 = keys[-1] if last_ade is None else int(last_ade)
+    if f0 < 0 or f1 < f0 or f1 > 512:
+        raise ValueError(f"Invalid ADE range {f0}..{f1}")
+
+    glyph_count = f1 - f0 + 1
+    header_size = 152 if gem31_header else 88
+    endian = ">" if big_endian else "<"
+
+    # Build horizontal character offset table (in bit pixels)
+    offsets: list[int] = [0]
+    for code in range(f0, f1 + 1):
+        offsets.append(offsets[-1] + int(cell_w))
+    total_bits = offsets[-1]
+    # Word-aligned (even byte count) GDOS raster form width
+    form_width = ((total_bits + 15) // 16) * 2
+    char_off_pos = header_size
+    font_data_off = header_size + (glyph_count + 1) * 2
+
+    # Pack 1-bit MSB-first raster form
+    bitmap = bytearray(form_width * cell_h)
+    shift_base = max(0, 8 - cell_w) if cell_w <= 8 else max(0, 16 - cell_w)
+    for idx, code in enumerate(range(f0, f1 + 1)):
+        rows = glyphs.get(code)
+        if not rows:
+            continue
+        x0 = offsets[idx]
+        for gy in range(min(cell_h, len(rows))):
+            mask = int(rows[gy])
+            row_base = gy * form_width
+            for gx in range(cell_w):
+                bit_idx = (cell_w - 1 - gx) + shift_base
+                if cell_w <= 8:
+                    on = (mask >> (7 - gx)) & 1
+                else:
+                    on = (mask >> bit_idx) & 1
+                if on:
+                    bx = x0 + gx
+                    bitmap[row_base + (bx >> 3)] |= 1 << (7 - (bx & 7))
+
+    # Derive standard GEM vertical metrics when omitted
+    t_val = (cell_h - 2) if top is None else int(top)
+    a_val = max(1, t_val - 1) if ascent is None else int(ascent)
+    h_val = max(1, cell_h // 2) if half is None else int(half)
+    d_val = max(1, cell_h - t_val - 1) if descent is None else int(descent)
+    b_val = max(1, d_val) if bottom is None else int(bottom)
+
+    flags = 0
+    if system_font:
+        flags |= 0x0001
+    if big_endian:
+        flags |= 0x0004
+    if monospace:
+        flags |= 0x0008
+    if gem31_header and full_id is not None:
+        flags |= 0x2000
+
+    name_bytes = str(face_name).encode("ascii", "replace")[:32].ljust(32, b"\x00")
+    hdr = bytearray(header_size)
+    struct.pack_into(f"{endian}HH", hdr, 0, int(font_id) & 0xFFFF, int(point_size) & 0xFFFF)
+    hdr[4:36] = name_bytes
+    struct.pack_into(
+        f"{endian}16H",
+        hdr,
+        36,
+        f0, f1, t_val, a_val, h_val, d_val, b_val,
+        cell_w, cell_w, 0, 0,
+        1, 1, 0x5555, 0x5555, flags,
+    )
+    struct.pack_into(f"{endian}3I", hdr, 68, 0, char_off_pos, font_data_off)
+    struct.pack_into(f"{endian}HH", hdr, 80, form_width, cell_h)
+    if gem31_header and full_id is not None:
+        struct.pack_into(f"{endian}H", hdr, 110, int(full_id) & 0xFFFF)
+
+    cot = struct.pack(f"{endian}{glyph_count + 1}H", *offsets)
+    return bytes(hdr) + cot + bytes(bitmap)
+
+
+def export_cleanroom_charset_vga_pack(
+    out_dir: Any,
+    *,
+    point_sizes: tuple[int, ...] = (8, 16),
+) -> dict[str, Any]:
+    """Export clean-room GEM GDOS `.VGA` bitmap fonts (International, Symbol 128, Wombats 129)
+    from the freestanding C99 clean-room strike library into `out_dir` with a SHA-384 manifest.
+
+    Never writes into archival floppy vaults; caller supplies the destination directory.
+    """
+    import ctypes
+    import hashlib
+    import json
+    from pathlib import Path
+
+    dest = Path(out_dir)
+    dest.mkdir(parents=True, exist_ok=True)
+    so_path = Path(__file__).resolve().parents[3] / "native" / "c99" / "libgem_vdi_charset_fonts.so"
+    if not so_path.is_file():
+        raise FileNotFoundError(f"Clean-room charset font library missing: {so_path}")
+    lib = ctypes.CDLL(str(so_path))
+    lib.gem_vdi_builtin_gdos_font_blob.argtypes = [
+        ctypes.c_uint16, ctypes.c_uint16, ctypes.POINTER(ctypes.c_size_t)
+    ]
+    lib.gem_vdi_builtin_gdos_font_blob.restype = ctypes.c_void_p
+
+    specs = (
+        (1, "IN", "International"),
+        (128, "SY", "Symbol"),
+        (129, "WB", "Wombats"),
+    )
+    written: list[dict[str, Any]] = []
+    for fid, prefix, label in specs:
+        for pt in point_sizes:
+            nbytes = ctypes.c_size_t(0)
+            ptr = lib.gem_vdi_builtin_gdos_font_blob(int(fid), int(pt), ctypes.byref(nbytes))
+            if not ptr or nbytes.value < 88:
+                raise ValueError(f"No built-in clean-room GDOS font blob for font_id={fid}, pt={pt}")
+            blob = ctypes.string_at(ptr, nbytes.value)
+            dec = decode_gem_font(blob)
+            fname = f"{prefix}{int(pt):03d}0SV.VGA"
+            fp = dest / fname
+            fp.write_bytes(blob)
+            written.append({
+                "filename": fname,
+                "path": str(fp),
+                "font_id": fid,
+                "charset": label,
+                "point_size": int(pt),
+                "bytes": len(blob),
+                "ade_range": [dec["first_ade"], dec["last_ade"]],
+                "sha384": hashlib.sha384(blob).hexdigest(),
+            })
+
+    manifest = {
+        "contract": "nuclide-gem-cleanroom-vga-pack/v1.0",
+        "clean_room": True,
+        "files": written,
+        "advisory_only": True,
+        "clinical_action_authorized": False,
+        "cure_claim": False,
+        "wet_lab_validation_required": True,
+        "sentience_claimed": False,
+        "zoe_clone_claimed": False,
+        "l5_agi_qualified": False,
+    }
+    manifest_path = dest / "CLEANROOM_VGA_MANIFEST.json"
+    manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    manifest["manifest_path"] = str(manifest_path)
+    return manifest
+
+
 def _decode_img_rle(
     data: bytes, start: int, scan_w: int, scan_h: int, planes: int, pat_len: int
 ) -> dict[str, Any]:
@@ -270,14 +452,95 @@ def decode_gem_icn(data: bytes) -> dict[str, Any]:
     }
 
 
+def decode_rsrc_obfix(raw_coord: int) -> tuple[int, int]:
+    """Decode a GEM AES `rsrc_obfix()` packed coordinate word into `(char_units, px_offset)`.
+
+    Low byte (`raw_coord & 0xFF`) holds unsigned character-grid units; high byte
+    (`(raw_coord >> 8) & 0xFF`) holds a signed 8-bit pixel offset (`-128..+127`).
+    """
+    u16 = raw_coord & 0xFFFF
+    char_units = u16 & 0xFF
+    hi = (u16 >> 8) & 0xFF
+    px_offset = hi - 256 if hi >= 128 else hi
+    return (char_units, px_offset)
+
+
+def _score_rsc_header(data: bytes, endian: str) -> tuple[bool, int, tuple[int, ...]]:
+    """Score a candidate little-endian (`<`) or big-endian (`>`) GEM `.RSC` 36-byte header."""
+    w = struct.unpack_from(f"{endian}18H", data, 0)
+    (
+        vrsn, off_object, off_tedinfo, off_iconblk,
+        off_bitblk, off_frstr, _off_string, _off_imdata,
+        _off_frimg, off_trindex, nobs, ntree,
+        nted, nib, nbb, nstring, _nimages,
+        rssize,
+    ) = w
+    nlen = len(data)
+    if off_trindex + 4 * ntree > nlen:
+        return (False, -1, w)
+    if off_object + 24 * nobs > nlen:
+        return (False, -1, w)
+    if off_tedinfo + 28 * nted > nlen:
+        return (False, -1, w)
+    if off_iconblk + 34 * nib > nlen:
+        return (False, -1, w)
+    if off_bitblk + 14 * nbb > nlen:
+        return (False, -1, w)
+    if off_frstr + 4 * nstring > nlen:
+        return (False, -1, w)
+
+    score = 0
+    if vrsn in (0, 1, 4):
+        score += 10
+    diff = nlen - rssize
+    if 0 <= diff <= 4:
+        # Exact size match or RCS 1.x 2-byte EOF artifact (e.g., menu.rsc 1,170 B vs rssize=1,168 B)
+        score += 20
+    elif nlen >= 65536 and (nlen & 0xFFFF) == rssize:
+        score += 15
+    if rssize >= 36:
+        in_rss = (
+            off_trindex + 4 * ntree <= rssize
+            and off_object + 24 * nobs <= rssize
+            and off_tedinfo + 28 * nted <= rssize
+            and off_iconblk + 34 * nib <= rssize
+            and off_bitblk + 14 * nbb <= rssize
+        )
+        if in_rss:
+            score += 10
+    if ntree > 0 and nobs > 0:
+        root_ptr = struct.unpack_from(f"{endian}I", data, off_trindex)[0]
+        if root_ptr >= off_object and (root_ptr - off_object) % 24 == 0:
+            root_idx = (root_ptr - off_object) // 24
+            if 0 <= root_idx < nobs:
+                score += 10
+                obj_typ = struct.unpack_from(f"{endian}H", data, off_object + 24 * root_idx + 6)[0]
+                if (obj_typ & 0xFF) in RSC_GTYPES:
+                    score += 5
+    return (True, score, w)
+
+
 class GemRsc:
-    """Little-endian PC GEM Resource (.RSC) parser."""
+    """Auto-detecting PC GEM (little-endian `<`) and Atari ST 68000 (big-endian `>`) `.RSC` parser."""
 
     def __init__(self, data: bytes) -> None:
         if len(data) < 36:
             raise ValueError(f"truncated GEM RSC ({len(data)} B < 36 B)")
         self.d = data
-        w = struct.unpack_from("<18H", data, 0)
+        ok_le, score_le, w_le = _score_rsc_header(data, "<")
+        ok_be, score_be, w_be = _score_rsc_header(data, ">")
+
+        if ok_le and (not ok_be or score_le >= score_be):
+            self.endianness = "<"
+            w = w_le
+        elif ok_be:
+            self.endianness = ">"
+            w = w_be
+        else:
+            # Fall back to little-endian error diagnostics for backward compatibility
+            self.endianness = "<"
+            w = w_le
+
         (
             self.vrsn, self.off_object, self.off_tedinfo, self.off_iconblk,
             self.off_bitblk, self.off_frstr, self.off_string, self.off_imdata,
@@ -292,6 +555,10 @@ class GemRsc:
             raise ValueError("RSC object table exceeds buffer")
         if self.off_tedinfo + 28 * self.nted > len(self.d):
             raise ValueError("RSC tedinfo table exceeds buffer")
+        if self.off_iconblk + 34 * self.nib > len(self.d):
+            raise ValueError("RSC iconblk table exceeds buffer")
+        if self.off_bitblk + 14 * self.nbb > len(self.d):
+            raise ValueError("RSC bitblk table exceeds buffer")
 
     def cstr(self, off: int) -> str:
         if off >= len(self.d):
@@ -300,10 +567,11 @@ class GemRsc:
         return self.d[off : end if end >= 0 else len(self.d)].decode("ascii", "replace")
 
     def object(self, i: int) -> dict[str, Any]:
+        e = self.endianness
         o = self.off_object + 24 * i
-        nxt, head, tail, typ, flags, state = struct.unpack_from("<6H", self.d, o)
-        spec = struct.unpack_from("<I", self.d, o + 12)[0]
-        x, y, w, h = struct.unpack_from("<4h", self.d, o + 16)
+        nxt, head, tail, typ, flags, state = struct.unpack_from(f"{e}6H", self.d, o)
+        spec = struct.unpack_from(f"{e}I", self.d, o + 12)[0]
+        x, y, w, h = struct.unpack_from(f"{e}4h", self.d, o + 16)
         t = typ & 0xFF
         obj: dict[str, Any] = {
             "i": i,
@@ -335,11 +603,12 @@ class GemRsc:
     def iconblk(self, off: int) -> dict[str, Any]:
         if off + 34 > len(self.d):
             return {"bad": off}
-        pmask, pdata, ptext = struct.unpack_from("<3I", self.d, off)
+        e = self.endianness
+        pmask, pdata, ptext = struct.unpack_from(f"{e}3I", self.d, off)
         (
             char, xchar, ychar, xicon, yicon, wicon, hicon,
             xtext, ytext, wtext, htext,
-        ) = struct.unpack_from("<11H", self.d, off + 12)
+        ) = struct.unpack_from(f"{e}11H", self.d, off + 12)
         return {
             "pmask": pmask,
             "pdata": pdata,
@@ -352,14 +621,16 @@ class GemRsc:
     def bitblk(self, off: int) -> dict[str, Any]:
         if off + 14 > len(self.d):
             return {"bad": off}
-        pdata, wb, hl, x, y, color = struct.unpack_from("<I5H", self.d, off)
+        e = self.endianness
+        pdata, wb, hl, x, y, color = struct.unpack_from(f"{e}I5H", self.d, off)
         return {"pdata": pdata, "bytes_per_row": wb, "height": hl, "x": x, "y": y, "color": color}
 
     def tedinfo(self, off: int) -> dict[str, Any]:
         if off + 28 > len(self.d):
             return {"bad": off}
-        ptext, tmplt, valid = struct.unpack_from("<3I", self.d, off)
-        font, fontid, just, color, fontsize, thickness, txtlen, tmplen = struct.unpack_from("<8H", self.d, off + 12)
+        e = self.endianness
+        ptext, tmplt, valid = struct.unpack_from(f"{e}3I", self.d, off)
+        font, fontid, just, color, fontsize, thickness, txtlen, tmplen = struct.unpack_from(f"{e}8H", self.d, off + 12)
         return {
             "text": self.cstr(ptext),
             "template": self.cstr(tmplt),
@@ -372,9 +643,10 @@ class GemRsc:
         }
 
     def trees(self) -> list[dict[str, Any]]:
+        e = self.endianness
         out = []
         for t in range(self.ntree):
-            root = struct.unpack_from("<I", self.d, self.off_trindex + 4 * t)[0]
+            root = struct.unpack_from(f"{e}I", self.d, self.off_trindex + 4 * t)[0]
             idx = (root - self.off_object) // 24
             out.append({"tree": t, "root_index": idx, "objects": self._walk(idx)})
         return out
@@ -397,20 +669,22 @@ class GemRsc:
         return [objs[k] for k in sorted(objs)]
 
     def free_strings(self) -> list[str]:
+        e = self.endianness
         out = []
         for i in range(self.nstring):
-            off = struct.unpack_from("<I", self.d, self.off_frstr + 4 * i)[0]
+            off = struct.unpack_from(f"{e}I", self.d, self.off_frstr + 4 * i)[0]
             out.append(self.cstr(off))
         return out
 
 
 def decode_gem_rsc(data: bytes) -> dict[str, Any]:
-    """Decode a PC GEM .RSC file into summary counts, trees, and free strings."""
+    """Decode a PC GEM (little-endian) or Atari ST (big-endian) `.RSC` file into summary counts and trees."""
     r = GemRsc(data)
     trees = r.trees()
     frstr = r.free_strings()
     return {
         "format": "GEM_RSC",
+        "endianness": r.endianness,
         "size": len(data),
         "vrsn": r.vrsn,
         "ntree": r.ntree,
@@ -421,6 +695,7 @@ def decode_gem_rsc(data: bytes) -> dict[str, Any]:
         "nstring": r.nstring,
         "nimages": r.nimages,
         "rssize": r.rssize,
+        "eof_padding_bytes": max(0, len(data) - r.rssize),
         "sample_free_strings": frstr[:12],
         "iconblk_count": sum(1 for t in trees for o in t["objects"] if "iconblk" in o),
         "bitblk_count": sum(1 for t in trees for o in t["objects"] if "bitblk" in o),

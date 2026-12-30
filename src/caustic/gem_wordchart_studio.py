@@ -3878,10 +3878,25 @@ class GemWordchartStudioView:
         ed_hdr.get_style_context().add_class("gem-wc-sec-hdr")
         ed.pack_start(ed_hdr, False, False, 0)
 
+        col1_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
         self.col1_entry = Gtk.Entry()
         self.col1_entry.set_placeholder_text("Column 1 / Primary paragraph text...")
         self.col1_entry.connect("changed", self._on_col1_edited)
-        ed.pack_start(self.col1_entry, False, False, 0)
+        col1_row.pack_start(self.col1_entry, True, True, 0)
+        btn_wc_chars = Gtk.Button(label="Chars...")
+        btn_wc_chars.set_tooltip_text("Insert GEM Appendix A International / Symbol (128) / Wombats (129) glyph")
+        def _open_wc_chars(_b: Any) -> None:
+            from .gem_charset_picker import open_charset_picker_dialog
+            def _ins(ch: str, _fid: int, _code: int) -> None:
+                target = self.col2_entry if self.col2_entry.has_focus() else self.col1_entry
+                pos = target.get_position()
+                cur = target.get_text()
+                target.set_text(cur[:pos] + ch + cur[pos:])
+                target.set_position(pos + len(ch))
+            open_charset_picker_dialog(self.widget.get_toplevel(), on_insert=_ins)
+        btn_wc_chars.connect("clicked", _open_wc_chars)
+        col1_row.pack_end(btn_wc_chars, False, False, 0)
+        ed.pack_start(col1_row, False, False, 0)
 
         self.col2_entry = Gtk.Entry()
         self.col2_entry.set_placeholder_text("Column 2 / Metric value (when 2-Col active)")

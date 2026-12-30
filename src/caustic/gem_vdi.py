@@ -622,6 +622,15 @@ def _bind_lib(lib: ctypes.CDLL) -> None:
     ]
     lib.gem_vdi_metacog_stencil_aliasing_audit_q14.restype = c_b
 
+    lib.gem_vdi_charset_for_font_id.argtypes = [c_i16]
+    lib.gem_vdi_charset_for_font_id.restype = c_u8
+    lib.gem_vdi_code_to_unicode.argtypes = [c_u8, c_u8, c_u8]
+    lib.gem_vdi_code_to_unicode.restype = c_u16
+    lib.gem_vdi_unicode_to_code.argtypes = [c_u8, c_u16, c_u8]
+    lib.gem_vdi_unicode_to_code.restype = c_i16
+    lib.gem_vdi_set_text_dialect.argtypes = [p_void, c_i16, c_u8]
+    lib.gem_vdi_set_text_dialect.restype = c_i32
+
 
 @dataclass
 class VdiWorkstationSlot:
@@ -648,8 +657,40 @@ _MONO_BYTE_LUT: tuple[bytes, ...] = tuple(
 )
 _GDOS_FONTS_CACHE: list[Path] | None = None
 _BOUND_VDI_LIBS: dict[str, ctypes.CDLL] = {}
+_CHARSET_FONTS_LIB: ctypes.CDLL | None = None
+_CHARSET_FONTS_CHECKED: bool = False
 _SCAN_RASTER_LIB: ctypes.CDLL | None = None
 _SCAN_RASTER_CHECKED: bool = False
+
+
+def _get_charset_fonts_lib() -> ctypes.CDLL | None:
+    global _CHARSET_FONTS_LIB, _CHARSET_FONTS_CHECKED
+    if _CHARSET_FONTS_CHECKED:
+        return _CHARSET_FONTS_LIB
+    _CHARSET_FONTS_CHECKED = True
+    so_path = C99_DIR / "libgem_vdi_charset_fonts.so"
+    if so_path.is_file():
+        try:
+            lib = ctypes.CDLL(str(so_path))
+            lib.gem_vdi_builtin_gdos_font_count.argtypes = []
+            lib.gem_vdi_builtin_gdos_font_count.restype = ctypes.c_uint16
+            lib.gem_vdi_builtin_gdos_font_at.argtypes = [
+                ctypes.c_uint16,
+                ctypes.POINTER(ctypes.c_uint16),
+                ctypes.POINTER(ctypes.c_uint16),
+                ctypes.POINTER(ctypes.c_size_t),
+            ]
+            lib.gem_vdi_builtin_gdos_font_at.restype = ctypes.c_void_p
+            lib.gem_vdi_builtin_gdos_font_blob.argtypes = [
+                ctypes.c_uint16,
+                ctypes.c_uint16,
+                ctypes.POINTER(ctypes.c_size_t),
+            ]
+            lib.gem_vdi_builtin_gdos_font_blob.restype = ctypes.c_void_p
+            _CHARSET_FONTS_LIB = lib
+        except OSError:
+            _CHARSET_FONTS_LIB = None
+    return _CHARSET_FONTS_LIB
 
 
 def _get_scan_raster_lib() -> ctypes.CDLL | None:
@@ -695,9 +736,50 @@ class GemVdiEngine:
         if rc != 0:
             raise RuntimeError(f"gem_vdi_ctx_init failed with status {rc}")
         self._wks: dict[int, VdiWorkstationSlot] = {}
+        self._handle_font_id: dict[int, int] = {}
+        self._handle_dialect: dict[int, str] = {}
         self._font_buffers: list[Any] = []
         self._loaded_fonts: list[dict[str, Any]] = []
+        self._charset_fonts_registered: bool = False
         self._keepalive_refs: list[Any] = []
+
+    def register_charset_fonts(self) -> list[int]:
+        """Register the zero-copy clean-room C99 Appendix A GDOS strikes (Intl, Symbol 128, Wombats 129)."""
+        if self._charset_fonts_registered:
+            return [int(f["font_id"]) for f in self._loaded_fonts if f.get("cleanroom_charset")]
+        clib = _get_charset_fonts_lib()
+        if clib is None:
+            return []
+        count = int(clib.gem_vdi_builtin_gdos_font_count())
+        fids: list[int] = []
+        for idx in range(count):
+            fid = ctypes.c_uint16(0)
+            pt = ctypes.c_uint16(0)
+            nlen = ctypes.c_size_t(0)
+            ptr = clib.gem_vdi_builtin_gdos_font_at(idx, ctypes.byref(fid), ctypes.byref(pt), ctypes.byref(nlen))
+            if not ptr or nlen.value < 88:
+                continue
+            out_fid = ctypes.c_uint16(0)
+            rc = int(
+                self._lib.gem_vdi_load_gdos_font(
+                    self._ctx,
+                    ctypes.cast(ptr, ctypes.POINTER(ctypes.c_uint8)),
+                    nlen.value,
+                    ctypes.byref(out_fid),
+                )
+            )
+            if rc == 0:
+                fids.append(int(out_fid.value))
+                self._loaded_fonts.append(
+                    {
+                        "font_id": int(out_fid.value),
+                        "point_size": int(pt.value),
+                        "bytes": int(nlen.value),
+                        "cleanroom_charset": True,
+                    }
+                )
+        self._charset_fonts_registered = True
+        return fids
 
     @property
     def constitutional_mask(self) -> int:
@@ -872,8 +954,88 @@ class GemVdiEngine:
             arr[i * 2 + 1] = int(y)
         self._lib.gem_v_pmarker(self._ctx, handle, n, arr)
 
-    def v_gtext(self, handle: int, x: int, y: int, text: str) -> None:
-        self._lib.gem_v_gtext(self._ctx, handle, int(x), int(y), text.encode("ascii", "replace"))
+    def _encode_for_handle(self, handle: int, text: str | bytes | bytearray) -> bytes:
+        if isinstance(text, (bytes, bytearray)):
+            return bytes(text)
+        from .gem_formats.artline_charsets import (
+            ARTLINE_DIALECT_VENTURA_PT2,
+            charset_for_font_id,
+            encode_artline_text,
+        )
+
+        fid = self._handle_font_id.get(int(handle), 1)
+        dialect = self._handle_dialect.get(int(handle), ARTLINE_DIALECT_VENTURA_PT2)
+        return encode_artline_text(
+            str(text),
+            charset=charset_for_font_id(fid),
+            dialect=dialect,
+            allow_em_dash=True,
+            errors="replace",
+        )
+
+    def charset_for_font_id(self, font_id: int) -> int:
+        return int(self._lib.gem_vdi_charset_for_font_id(int(font_id)))
+
+    def code_to_unicode(self, charset: int, code: int, dialect: int = 1) -> int:
+        return int(self._lib.gem_vdi_code_to_unicode(int(charset), int(code), int(dialect)))
+
+    def unicode_to_code(self, charset: int, codepoint: int, dialect: int = 1) -> int:
+        return int(self._lib.gem_vdi_unicode_to_code(int(charset), int(codepoint), int(dialect)))
+
+    def set_text_dialect(self, handle: int, dialect: str = "ventura_pt2") -> None:
+        from .gem_formats.artline_charsets import (
+            ARTLINE_DIALECT_ARTLINE,
+            ARTLINE_DIALECT_VENTURA_PT2,
+            _norm_dialect,
+        )
+
+        dname = _norm_dialect(dialect)
+        dcode = 0 if dname == ARTLINE_DIALECT_ARTLINE else 1
+        rc = int(self._lib.gem_vdi_set_text_dialect(self._ctx, int(handle), dcode))
+        if rc != 0:
+            raise ValueError(f"gem_vdi_set_text_dialect failed with status {rc}")
+        self._handle_dialect[int(handle)] = dname
+
+    def v_gtext(self, handle: int, x: int, y: int, text: str | bytes | bytearray) -> None:
+        self._lib.gem_v_gtext(self._ctx, handle, int(x), int(y), self._encode_for_handle(handle, text))
+
+    def v_gtext_unicode(
+        self,
+        handle: int,
+        x: int,
+        y: int,
+        text: str,
+        *,
+        base_font_id: int | None = None,
+        dialect: str | None = None,
+        allow_em_dash: bool = False,
+    ) -> int:
+        """Render arbitrary Unicode text across International, Symbol (128) & Wombats (129) runs."""
+        from .gem_formats.artline_charsets import (
+            ARTLINE_DIALECT_VENTURA_PT2,
+            split_unicode_to_vdi_runs,
+        )
+
+        h = int(handle)
+        saved_fid = self._handle_font_id.get(h, 1)
+        bfid = saved_fid if base_font_id is None else int(base_font_id)
+        dname = self._handle_dialect.get(h, ARTLINE_DIALECT_VENTURA_PT2) if dialect is None else dialect
+        runs = split_unicode_to_vdi_runs(
+            str(text),
+            base_font_id=bfid,
+            dialect=dname,
+            allow_em_dash=allow_em_dash,
+            errors="replace",
+        )
+        cur_x = int(x)
+        for run in runs:
+            self.vst_font(h, run.font_id)
+            self._lib.gem_v_gtext(self._ctx, h, cur_x, int(y), run.raw_bytes)
+            ext = self.vqt_extent(h, run.raw_bytes)
+            adv = max(0, int(ext[2]) - int(ext[0]))
+            cur_x += adv if adv > 0 else len(run.raw_bytes) * 8
+        self.vst_font(h, saved_fid)
+        return cur_x - int(x)
 
     def v_fillarea(self, handle: int, points: Sequence[tuple[int, int]]) -> None:
         n = len(points)
@@ -920,10 +1082,10 @@ class GemVdiEngine:
         self._lib.gem_v_rfbox(self._ctx, handle, arr)
 
     def v_justified(
-        self, handle: int, x: int, y: int, text: str, length: int, word_space: int = 1, char_space: int = 0
+        self, handle: int, x: int, y: int, text: str | bytes | bytearray, length: int, word_space: int = 1, char_space: int = 0
     ) -> None:
         self._lib.gem_v_justified(
-            self._ctx, handle, int(x), int(y), text.encode("ascii", "replace"),
+            self._ctx, handle, int(x), int(y), self._encode_for_handle(handle, text),
             int(length), int(word_space), int(char_space)
         )
 
@@ -1007,7 +1169,9 @@ class GemVdiEngine:
         self._lib.gem_vsf_udpat(self._ctx, handle, arr)
 
     def vst_font(self, handle: int, font_id: int) -> int:
-        return int(self._lib.gem_vst_font(self._ctx, handle, int(font_id)))
+        fid = int(font_id)
+        self._handle_font_id[int(handle)] = fid if fid > 0 else 1
+        return int(self._lib.gem_vst_font(self._ctx, handle, fid))
 
     def vst_color(self, handle: int, color: int) -> int:
         return int(self._lib.gem_vst_color(self._ctx, handle, int(color)))
@@ -1041,9 +1205,9 @@ class GemVdiEngine:
 
     # --- Inquiries, Fonts, Replay & Surfaces ---
 
-    def vqt_extent(self, handle: int, text: str) -> list[int]:
+    def vqt_extent(self, handle: int, text: str | bytes | bytearray) -> list[int]:
         ext = (ctypes.c_int16 * 8)()
-        self._lib.gem_vqt_extent(self._ctx, handle, text.encode("ascii", "replace"), ext)
+        self._lib.gem_vqt_extent(self._ctx, handle, self._encode_for_handle(handle, text), ext)
         return [int(ext[i]) for i in range(8)]
 
     def vqt_name(self, handle: int, index: int) -> tuple[int, str]:
@@ -2067,10 +2231,24 @@ class VdiCommandList:
                     int(cmd["sang"]), int(cmd["eang"])
                 )
             elif op == "v_gtext":
-                engine.v_gtext(handle, int(cmd["x"]), int(cmd["y"]), str(cmd.get("text", "")))
+                raw_hex = cmd.get("raw_hex")
+                payload: str | bytes = bytes.fromhex(str(raw_hex)) if raw_hex else str(cmd.get("text", ""))
+                engine.v_gtext(handle, int(cmd["x"]), int(cmd["y"]), payload)
+            elif op == "v_gtext_unicode":
+                bfid = cmd.get("base_font_id")
+                engine.v_gtext_unicode(
+                    handle,
+                    int(cmd["x"]),
+                    int(cmd["y"]),
+                    str(cmd.get("text", "")),
+                    base_font_id=int(bfid) if bfid is not None else None,
+                    dialect=str(cmd["dialect"]) if "dialect" in cmd else None,
+                )
             elif op == "v_justified":
+                raw_hex = cmd.get("raw_hex")
+                payload_j: str | bytes = bytes.fromhex(str(raw_hex)) if raw_hex else str(cmd.get("text", ""))
                 engine.v_justified(
-                    handle, int(cmd["x"]), int(cmd["y"]), str(cmd.get("text", "")),
+                    handle, int(cmd["x"]), int(cmd["y"]), payload_j,
                     int(cmd.get("length", 120)), int(cmd.get("word_space", 1)), int(cmd.get("char_space", 0))
                 )
             elif op == "v_contourfill":
@@ -2095,10 +2273,13 @@ class VdiCommandList:
         *,
         max_step: int | None = None,
         gdos_fonts: Sequence[Path] = (),
+        enable_charset_fonts: bool = False,
     ) -> dict[str, Any]:
         """Execute command list across Screen ARGB32, 1-bit Printer, .GEM Metafile,
         Metafile-Replay Verification, and SVG 1.1 Vector drivers."""
         eng = GemVdiEngine()
+        if enable_charset_fonts:
+            eng.register_charset_fonts()
         loaded_font_ids: list[int] = []
         for fp in gdos_fonts:
             try:

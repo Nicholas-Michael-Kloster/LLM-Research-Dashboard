@@ -18,6 +18,17 @@ from pathlib import Path
 import struct
 from typing import Any
 
+from .artline_charsets import (
+    ARTLINE_CHARSET_INTERNATIONAL,
+    ARTLINE_CHARSET_SYMBOL,
+    ARTLINE_CHARSET_WOMBATS,
+    ARTLINE_DIALECT_VENTURA_PT2,
+    charset_for_font_id,
+    decode_artline_bytes,
+    encode_artline_text,
+    split_unicode_to_vdi_runs,
+)
+
 PALETTE: tuple[str, ...] = (
     "#ffffff", "#000000", "#ff0000", "#00ff00", "#0000ff", "#00ffff", "#ffff00", "#ff00ff",
     "#808080", "#800000", "#008000", "#000080", "#008080", "#808000", "#800080", "#c0c0c0",
@@ -192,8 +203,54 @@ def object_paths(object_value: dict[str, Any]) -> list[tuple[list[tuple[float, f
     return []
 
 
+def _ps_escape_bytes(raw: bytes) -> str:
+    """Format raw GEM single-byte codes as Clean7Bit PostScript string literals."""
+    parts: list[str] = []
+    for b in raw:
+        if b in (40, 41, 92):  # '(', ')', '\\'
+            parts.append("\\" + chr(b))
+        elif 32 <= b <= 126:
+            parts.append(chr(b))
+        else:
+            parts.append(f"\\{b:03o}")
+    return "".join(parts)
+
+
+_PS_GEMENVEC_PROLOGUE: tuple[str, ...] = (
+    "/gemenvec [",
+    "  8#200 /Ccedilla 8#201 /udieresis 8#202 /eacute 8#203 /acircumflex",
+    "  8#204 /adieresis 8#205 /agrave 8#206 /aring 8#207 /ccedilla",
+    "  8#210 /ecircumflex 8#211 /edieresis 8#212 /egrave 8#213 /idieresis",
+    "  8#214 /icircumflex 8#215 /igrave 8#216 /Adieresis 8#217 /Aring",
+    "  8#220 /Eacute 8#221 /ae 8#222 /AE 8#223 /ocircumflex 8#224 /odieresis",
+    "  8#225 /ograve 8#226 /ucircumflex 8#227 /ugrave 8#230 /ydieresis",
+    "  8#231 /Odieresis 8#232 /Udieresis 8#233 /oslash 8#234 /sterling",
+    "  8#235 /Oslash 8#236 /currency 8#237 /florin 8#240 /aacute 8#241 /iacute",
+    "  8#242 /oacute 8#243 /uacute 8#244 /ntilde 8#245 /Ntilde",
+    "  8#246 /ordfeminine 8#247 /ordmasculine 8#250 /questiondown",
+    "  8#251 /quotedblleft 8#252 /quotedblright 8#253 /guilsinglleft",
+    "  8#254 /guilsinglright 8#255 /exclamdown 8#256 /guillemotleft",
+    "  8#257 /guillemotright 8#260 /atilde 8#261 /otilde 8#262 /yen",
+    "  8#263 /cent 8#264 /oe 8#265 /OE 8#266 /Agrave 8#267 /Atilde",
+    "  8#270 /Otilde 8#271 /section 8#272 /daggerdbl 8#273 /dagger",
+    "  8#274 /paragraph 8#275 /copyright 8#276 /registered 8#277 /trademark",
+    "  8#300 /quotedblbase 8#301 /ellipsis 8#302 /perthousand 8#303 /bullet",
+    "  8#304 /endash 8#305 /emdash 8#306 /ring 8#307 /Aacute",
+    "  8#310 /Acircumflex 8#311 /Egrave 8#312 /Ecircumflex 8#313 /Edieresis",
+    "  8#314 /Igrave 8#315 /Iacute 8#316 /Icircumflex 8#317 /Idieresis",
+    "  8#320 /Ograve 8#321 /Oacute 8#322 /Ocircumflex 8#323 /Scaron",
+    "  8#324 /scaron 8#325 /Ugrave 8#326 /Uacute 8#327 /Ucircumflex",
+    "  8#330 /Ydieresis 8#331 /germandbls 8#341 /germandbls",
+    "] def",
+    "/gemreencode { findfont dup length dict begin { 1 index /FID ne { def } { pop pop } ifelse } forall",
+    "  /Encoding Encoding 256 array copy def 0 exch { dup type /nametype eq { Encoding 2 index 2 index put pop 1 add } { exch pop } ifelse } forall pop",
+    "  currentdict end definefont pop } bind def",
+    "/Courier-GEM gemenvec /Courier gemreencode",
+)
+
+
 def postscript(document: dict[str, Any], encapsulated: bool = False) -> str:
-    """Serialize an Atelier vector document to PostScript (.COO) or EPS (.EPS)."""
+    """Serialize an Atelier vector document to PostScript (.COO) or EPS (.EPS) with GEM /gemenvec, Symbol & ZapfDingbats."""
     canvas = document.get("canvas", {})
     cw = int(canvas.get("width", 960))
     ch = int(canvas.get("height", 640))
@@ -202,6 +259,11 @@ def postscript(document: dict[str, Any], encapsulated: bool = False) -> str:
         for item in document.get("objects", [])
         if document.get("layers", {}).get(str(item.get("layer", 1)), True)
     ]
+    needs_gemenvec = any(
+        item.get("kind") == "text"
+        and any(ord(c) >= 128 for c in str(item.get("text", "")))
+        for item in objects
+    )
     lines = [
         "%!PS-Adobe-3.0" + (" EPSF-3.0" if encapsulated else ""),
         "%%Creator: Nuclide Research ||| GEM Formats Studio",
@@ -216,19 +278,36 @@ def postscript(document: dict[str, Any], encapsulated: bool = False) -> str:
     ]
     if not encapsulated:
         lines.append(f"<< /PageSize [{cw} {ch}] >> setpagedevice")
+    if needs_gemenvec:
+        lines.extend(_PS_GEMENVEC_PROLOGUE)
     lines.extend(("1 setlinecap 1 setlinejoin", "1 setlinewidth"))
     for item in objects:
         stroke = ps_color(item.get("stroke", "#000000"))
         fill = ps_color(item.get("fill", "#ffffff"))
         width = max(0.1, float(item.get("width", 1)))
         if item["kind"] == "text":
-            lines.extend(
-                (
-                    f"{stroke} setrgbcolor",
-                    f"/Courier findfont {_number(float(item.get('fontSize', 12)))} scalefont setfont",
-                    f"{_number(float(item['x']))} {_number(ch - float(item['y']))} moveto ({ps_text(item['text'])}) show",
-                )
+            fs = float(item.get("fontSize", 12))
+            base_fid = int(item.get("textFont", 1))
+            runs = split_unicode_to_vdi_runs(
+                str(item["text"]),
+                base_font_id=base_fid,
+                dialect=ARTLINE_DIALECT_VENTURA_PT2,
+                allow_em_dash=False,
+                errors="replace",
             )
+            lines.append(f"{stroke} setrgbcolor")
+            lines.append(f"{_number(float(item['x']))} {_number(ch - float(item['y']))} moveto")
+            if not runs:
+                lines.append(f"/Courier findfont {_number(fs)} scalefont setfont () show")
+            else:
+                for run in runs:
+                    if run.charset == ARTLINE_CHARSET_SYMBOL:
+                        ps_font = "/Symbol"
+                    elif run.charset == ARTLINE_CHARSET_WOMBATS:
+                        ps_font = "/ZapfDingbats"
+                    else:
+                        ps_font = "/Courier-GEM" if (needs_gemenvec and any(b >= 128 for b in run.raw_bytes)) else "/Courier"
+                    lines.append(f"{ps_font} findfont {_number(fs)} scalefont setfont ({_ps_escape_bytes(run.raw_bytes)}) show")
             continue
         for points, closed in object_paths(item):
             if len(points) < 2:
@@ -466,20 +545,40 @@ def write_gem(
         kind = item["kind"]
         if kind == "text":
             _emit_if_changed("tcol", stroke, meta_record(22, integers=(stroke,)))
+            base_tf = int(item.get("textFont", vdi_state.get("tfont", 1)))
             if "textFont" in item:
-                tf = int(item["textFont"])
-                _emit_if_changed("tfont", tf, meta_record(21, integers=(tf,)))
+                _emit_if_changed("tfont", base_tf, meta_record(21, integers=(base_tf,)))
             if "textEffects" in item:
                 te = int(item["textEffects"])
                 _emit_if_changed("teff", te, meta_record(106, integers=(te,)))
             if "textAlign" in item and isinstance(item["textAlign"], (list, tuple)) and len(item["textAlign"]) >= 2:
                 ta = (int(item["textAlign"][0]), int(item["textAlign"][1]))
                 _emit_if_changed("talign", ta, meta_record(39, integers=ta))
+            fs_val = float(item.get("fontSize", 12))
             if "fontSize" in item:
-                tpt = max(6, min(72, int(round(float(item["fontSize"])))))
+                tpt = max(6, min(72, int(round(fs_val))))
                 _emit_if_changed("tpt", tpt, meta_record(107, integers=(tpt,)))
-            characters = [ord(character) if ord(character) <= 255 else 63 for character in str(item["text"])]
-            body.extend(meta_record(8, points=((sx(item["x"]), sy(item["y"])),), integers=characters))
+            raw_override = item.get("rawBytes")
+            if isinstance(raw_override, (bytes, bytearray)):
+                characters = list(raw_override)
+                body.extend(meta_record(8, points=((sx(item["x"]), sy(item["y"])),), integers=characters))
+            else:
+                runs = split_unicode_to_vdi_runs(
+                    str(item["text"]),
+                    base_font_id=base_tf,
+                    dialect=ARTLINE_DIALECT_VENTURA_PT2,
+                    allow_em_dash=False,
+                    errors="replace",
+                )
+                if not runs:
+                    continue
+                x_cur = float(item["x"])
+                y_cur = float(item["y"])
+                for run in runs:
+                    if len(runs) > 1 or run.font_id != base_tf:
+                        _emit_if_changed("tfont", run.font_id, meta_record(21, integers=(run.font_id,)))
+                    body.extend(meta_record(8, points=((sx(x_cur), sy(y_cur)),), integers=list(run.raw_bytes)))
+                    x_cur += len(run.raw_bytes) * fs_val * 0.62
             continue
 
         if kind == "marker":
@@ -655,6 +754,7 @@ def decode_gem_metafile(data: bytes) -> dict[str, Any]:
     text_samples: list[str] = []
     meta_filenames: list[str] = []
     meta_extents_list: list[list[int]] = []
+    cur_font_id = 1
     eof_marker = False
     truncated = False
 
@@ -690,18 +790,33 @@ def decode_gem_metafile(data: bytes) -> dict[str, Any]:
                 fname = "".join(chr(c & 0x7F) for c in chars if 32 <= (c & 0x7F) < 127).strip()
                 if fname:
                     meta_filenames.append(fname)
+        elif op == 21 and nintin >= 1:
+            intin_off = pos + 8 + 4 * nptsin
+            cur_font_id = int(struct.unpack_from("<h", data, intin_off)[0])
         elif op == 11:
             gdp_hist[GDP_SUBOPCODES.get(subop, f"gdp_{subop}")] += 1
             if subop == 10 and nintin > 2 and len(text_samples) < 12:
                 intin_off = pos + 8 + 4 * nptsin
                 chars = struct.unpack_from(f"<{nintin}H", data, intin_off)[2:]
-                txt = "".join(chr(c) for c in chars if 32 <= c < 127).strip()
+                raw_b = bytes(c & 0xFF for c in chars if 0 <= (c & 0xFF) <= 255)
+                txt = decode_artline_bytes(
+                    raw_b,
+                    charset=charset_for_font_id(cur_font_id),
+                    dialect=ARTLINE_DIALECT_VENTURA_PT2,
+                    errors="ignore",
+                ).strip()
                 if txt:
                     text_samples.append(txt[:80])
         elif op == 8 and nintin > 0 and len(text_samples) < 12:
             intin_off = pos + 8 + 4 * nptsin
             chars = struct.unpack_from(f"<{nintin}H", data, intin_off)
-            txt = "".join(chr(c) for c in chars if 32 <= c < 127).strip()
+            raw_b = bytes(c & 0xFF for c in chars if 0 <= (c & 0xFF) <= 255)
+            txt = decode_artline_bytes(
+                raw_b,
+                charset=charset_for_font_id(cur_font_id),
+                dialect=ARTLINE_DIALECT_VENTURA_PT2,
+                errors="ignore",
+            ).strip()
             if txt:
                 text_samples.append(txt[:80])
         rec_count += 1
@@ -741,6 +856,7 @@ def read_gem_document(data: bytes) -> dict[str, Any]:
     width = 1
     line_type = 1
     font_size = 16
+    text_font = 1
     hollow = True
     fill_interior = 0
     fill_style = 1
@@ -820,6 +936,8 @@ def read_gem_document(data: bytes) -> dict[str, Any]:
             marker_height = max(1, abs(points[0][1]))
         elif command == 20 and integers:
             marker_color = integers[0] % len(PALETTE)
+        elif command == 21 and integers:
+            text_font = int(integers[0])
         elif command == 22 and integers:
             stroke = integers[0] % len(PALETTE)
         elif command == 23 and integers:
@@ -973,7 +1091,11 @@ def read_gem_document(data: bytes) -> dict[str, Any]:
                 )
             elif subcommand == 10 and len(integers) > 2:
                 # v_justified (PT 2.0 slide text)
-                text = "".join(chr(v) if 32 <= v <= 126 else " " for v in integers[2:]).strip()
+                cs_name = charset_for_font_id(text_font)
+                raw_b = bytes(v & 0xFF for v in integers[2:])
+                text = decode_artline_bytes(
+                    raw_b, charset=cs_name, dialect=ARTLINE_DIALECT_VENTURA_PT2, errors="replace"
+                ).strip()
                 if text:
                     objects.append(
                         {
@@ -983,6 +1105,8 @@ def read_gem_document(data: bytes) -> dict[str, Any]:
                             "x": points[0][0],
                             "y": points[0][1],
                             "text": text,
+                            "textFont": text_font,
+                            "charset": cs_name,
                             "stroke": PALETTE[stroke],
                             "fill": PALETTE[fill],
                             "hollow": True,
@@ -1008,8 +1132,21 @@ def read_gem_document(data: bytes) -> dict[str, Any]:
                 "width": width,
             }
             if command == 8 and points:
-                text = "".join(chr(value) if 0 <= value <= 255 else "?" for value in integers)
-                objects.append({**base, "kind": "text", "x": points[0][0], "y": points[0][1], "text": text, "fontSize": font_size})
+                cs_name = charset_for_font_id(text_font)
+                raw_b = bytes(value & 0xFF for value in integers)
+                text = decode_artline_bytes(
+                    raw_b, charset=cs_name, dialect=ARTLINE_DIALECT_VENTURA_PT2, errors="replace"
+                )
+                objects.append({
+                    **base,
+                    "kind": "text",
+                    "x": points[0][0],
+                    "y": points[0][1],
+                    "text": text,
+                    "textFont": text_font,
+                    "charset": cs_name,
+                    "fontSize": font_size,
+                })
                 filled_points = None
                 continue
             if len(points) < 2:
