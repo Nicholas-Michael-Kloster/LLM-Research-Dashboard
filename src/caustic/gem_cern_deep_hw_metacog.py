@@ -491,6 +491,7 @@ def audit_all_hdl_and_run_iverilog(out_dir: Path) -> dict[str, Any]:
                 stuck_at_zero_findings.append({"module": name, "signal": sname, **info})
 
     # Write reproducible HDL proof artifacts
+    out_dir.mkdir(parents=True, exist_ok=True)
     v_tb_path = out_dir / "tb_lcb_k3_proof.v"
     vhd_tb_path = out_dir / "tb_lcb_decoder_k3_proof.vhd"
     patch_path = out_dir / "lcb_decoder_k3_fix.patch"
