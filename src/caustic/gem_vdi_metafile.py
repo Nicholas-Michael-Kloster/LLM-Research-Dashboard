@@ -89,21 +89,26 @@ class GemMetafileDocument:
     header: GemMetafileHeader
     records: list[GemVdiRecord] = field(default_factory=list)
     opcode_counts: dict[int, int] = field(default_factory=dict)
+    _cached_bounds: tuple[float, float, float, float] | None = field(default=None, init=False, repr=False)
 
     def bounds(self) -> tuple[float, float, float, float]:
-        """Compute robust bounding box across header extents and actual vector points."""
-        xs: list[float] = []
-        ys: list[float] = []
+        """Compute & cache robust bounding box across header extents and actual vector points."""
+        if self._cached_bounds is not None:
+            return self._cached_bounds
+        min_x = float("inf")
+        max_x = float("-inf")
+        min_y = float("inf")
+        max_y = float("-inf")
         for rec in self.records:
             if rec.opcode in (6, 7, 8, 9, 11, 114):
                 for x, y in rec.points:
-                    xs.append(float(x))
-                    ys.append(float(y))
-        if xs and ys:
-            min_x, max_x = min(xs), max(xs)
-            min_y, max_y = min(ys), max(ys)
-            if max_x > min_x and max_y > min_y:
-                return (min_x, min_y, max_x, max_y)
+                    if x < min_x: min_x = x
+                    if x > max_x: max_x = x
+                    if y < min_y: min_y = y
+                    if y > max_y: max_y = y
+        if max_x > min_x and max_y > min_y:
+            self._cached_bounds = (float(min_x), float(min_y), float(max_x), float(max_y))
+            return self._cached_bounds
         h = self.header
         x0, x1 = sorted((float(h.x_min), float(h.x_max)))
         y0, y1 = sorted((float(h.y_min), float(h.y_max)))
@@ -111,7 +116,8 @@ class GemMetafileDocument:
             x0, x1 = -8000.0, 8000.0
         if y1 <= y0:
             y0, y1 = -6000.0, 6000.0
-        return (x0, y0, x1, y1)
+        self._cached_bounds = (x0, y0, x1, y1)
+        return self._cached_bounds
 
     def summary(self) -> dict[str, Any]:
         x0, y0, x1, y1 = self.bounds()
@@ -182,14 +188,15 @@ def parse_gem_metafile_bytes(data: bytes, *, source_name: str = "inline.gem") ->
         rec_end = pos + 8 + (n_pts * 4) + (n_int * 2)
         if rec_end > n_bytes:
             break
-        pts: list[tuple[int, int]] = []
-        p_cur = pos + 8
-        for _ in range(n_pts):
-            px, py = struct.unpack_from(f"{endian}2h", data, p_cur)
-            pts.append((px, py))
-            p_cur += 4
+        if n_pts:
+            flat = struct.unpack_from(f"{endian}{2 * n_pts}h", data, pos + 8)
+            pts_t = tuple((flat[i], flat[i + 1]) for i in range(0, 2 * n_pts, 2))
+            p_cur = pos + 8 + 4 * n_pts
+        else:
+            pts_t = ()
+            p_cur = pos + 8
         intin = struct.unpack_from(f"{endian}{n_int}h", data, p_cur) if n_int else ()
-        records.append(GemVdiRecord(opcode=op, sub_opcode=sub, points=tuple(pts), intin=tuple(intin)))
+        records.append(GemVdiRecord(opcode=op, sub_opcode=sub, points=pts_t, intin=intin))
         op_counts[op] = op_counts.get(op, 0) + 1
         pos = rec_end
 
@@ -202,9 +209,22 @@ def parse_gem_metafile_bytes(data: bytes, *, source_name: str = "inline.gem") ->
     )
 
 
+_PARSED_METAFILE_CACHE: dict[tuple[str, int, int], GemMetafileDocument] = {}
+_VDI_PATTERN_CACHE: dict[tuple[int, int, tuple[float, float, float]], cairo.SurfacePattern] = {}
+
+
 def parse_gem_metafile(path: str | Path) -> GemMetafileDocument:
     p = Path(path)
-    return parse_gem_metafile_bytes(p.read_bytes(), source_name=p.name)
+    st = p.stat()
+    key = (str(p.resolve()), st.st_mtime_ns, st.st_size)
+    cached = _PARSED_METAFILE_CACHE.get(key)
+    if cached is not None:
+        return cached
+    doc = parse_gem_metafile_bytes(p.read_bytes(), source_name=p.name)
+    if len(_PARSED_METAFILE_CACHE) >= 64:
+        _PARSED_METAFILE_CACHE.pop(next(iter(_PARSED_METAFILE_CACHE)))
+    _PARSED_METAFILE_CACHE[key] = doc
+    return doc
 
 
 def render_gem_metafile_to_context(
@@ -236,14 +256,31 @@ def render_gem_metafile_to_context(
     # GEM NDC (ndc_flag == 0) has +Y upward; RC (ndc_flag == 2) has +Y downward
     # If header llx/lly/urx/ury has lly > ury, Y increases downward (standard RC).
     y_down = (doc.header.ndc_flag == 2) or (doc.header.lly > doc.header.ury)
+    kx = scale
+    bx = off_x - x0 * scale
+    if y_down:
+        ky = scale
+        by = off_y - y0 * scale
+    else:
+        ky = -scale
+        by = height - off_y + y0 * scale
+
+    def _sync_affine() -> None:
+        nonlocal kx, bx, ky, by
+        kx = scale
+        bx = off_x - x0 * scale
+        if y_down:
+            ky = scale
+            by = off_y - y0 * scale
+        else:
+            ky = -scale
+            by = height - off_y + y0 * scale
 
     def tx(x: float) -> float:
-        return off_x + (x - x0) * scale
+        return x * kx + bx
 
     def ty(y: float) -> float:
-        if y_down:
-            return off_y + (y - y0) * scale
-        return height - (off_y + (y - y0) * scale)
+        return y * ky + by
 
     palette = dict(DEFAULT_VDI_PALETTE)
     if invert_ink_for_dark_bg and background_rgb is not None and sum(background_rgb) < 0.6:
@@ -274,7 +311,8 @@ def render_gem_metafile_to_context(
     fonts_loaded = 0
     page_mm10 = [doc.header.page_w_tenths_mm, doc.header.page_h_tenths_mm]
     primitives_drawn = 0
-    pattern_cache: dict[tuple[int, int, tuple[float, float, float]], cairo.SurfacePattern] = {}
+    pattern_cache = _VDI_PATTERN_CACHE
+    _last_font_key: tuple[str, int, int, float] | None = None
 
     def color_rgb(idx: int) -> tuple[float, float, float]:
         return palette.get(int(idx) & 15, (0.38, 0.65, 0.98))
@@ -355,6 +393,7 @@ def render_gem_metafile_to_context(
             tc.stroke()
         pat = cairo.SurfacePattern(tile)
         pat.set_extend(cairo.EXTEND_REPEAT)
+        pat.set_filter(cairo.FILTER_NEAREST)
         pattern_cache[key] = pat
         return pat
 
@@ -389,13 +428,16 @@ def render_gem_metafile_to_context(
             ctx.set_dash([])
 
     def draw_vdi_text(px: float, py: float, text: str) -> None:
-        nonlocal primitives_drawn
+        nonlocal primitives_drawn, _last_font_key
         apply_writing_mode()
         family = "Monospace" if text_font == 2 else ("Serif" if text_font >= 3 else "Sans")
         slant = cairo.FONT_SLANT_ITALIC if (text_effects & 0x04) else cairo.FONT_SLANT_NORMAL
         weight = cairo.FONT_WEIGHT_BOLD if (text_effects & 0x01) else cairo.FONT_WEIGHT_NORMAL
-        ctx.select_font_face(family, slant, weight)
-        ctx.set_font_size(text_height)
+        font_key = (family, int(slant), int(weight), text_height)
+        if font_key != _last_font_key:
+            ctx.select_font_face(family, slant, weight)
+            ctx.set_font_size(text_height)
+            _last_font_key = font_key
         ext = ctx.text_extents(text)
         dx = 0.0
         if text_h_align == 1:
@@ -469,6 +511,7 @@ def render_gem_metafile_to_context(
             scale = min(usable_w / span_x, usable_h / span_y)
             off_x = (width - span_x * scale) * 0.5
             off_y = (height - span_y * scale) * 0.5
+            _sync_affine()
         elif op == 5 and rec.sub_opcode == 99 and intin:  # v_write_meta (vm_pagesize / vm_coords)
             sub_op = int(intin[0])
             if sub_op == 0 and len(intin) >= 3:
@@ -484,6 +527,7 @@ def render_gem_metafile_to_context(
                     scale = min(usable_w / span_x, usable_h / span_y)
                     off_x = (width - span_x * scale) * 0.5
                     off_y = (height - span_y * scale) * 0.5
+                _sync_affine()
         elif op == 138 and len(intin) >= 3:  # v_setrgb (PT 2.0 direct 0..1000 RGB color)
             rgb_direct = (
                 max(0.0, min(1.0, intin[0] / 1000.0)),
@@ -565,15 +609,17 @@ def render_gem_metafile_to_context(
             primitives_drawn += 1
         elif op == 6 and len(pts) >= 2:  # v_pline
             apply_line_style()
-            x_first, y_first = tx(pts[0][0]), ty(pts[0][1])
+            x_first = pts[0][0] * kx + bx
+            y_first = pts[0][1] * ky + by
+            _line_to = ctx.line_to
             ctx.move_to(x_first, y_first)
             for x, y in pts[1:]:
-                ctx.line_to(tx(x), ty(y))
+                _line_to(x * kx + bx, y * ky + by)
             ctx.stroke()
             if line_beg_style == 1:
-                draw_vdi_arrow(tx(pts[1][0]), ty(pts[1][1]), x_first, y_first)
+                draw_vdi_arrow(pts[1][0] * kx + bx, pts[1][1] * ky + by, x_first, y_first)
             if line_end_style == 1:
-                draw_vdi_arrow(tx(pts[-2][0]), ty(pts[-2][1]), tx(pts[-1][0]), ty(pts[-1][1]))
+                draw_vdi_arrow(pts[-2][0] * kx + bx, pts[-2][1] * ky + by, pts[-1][0] * kx + bx, pts[-1][1] * ky + by)
             primitives_drawn += 1
         elif op == 7 and pts:  # v_pmarker (all 6 canonical VDI marker shapes)
             apply_writing_mode()
@@ -612,9 +658,10 @@ def render_gem_metafile_to_context(
             if text:
                 draw_vdi_text(tx(pts[0][0]), ty(pts[0][1]), text)
         elif op == 9 and len(pts) >= 3:  # v_fillarea
-            ctx.move_to(tx(pts[0][0]), ty(pts[0][1]))
+            _line_to = ctx.line_to
+            ctx.move_to(pts[0][0] * kx + bx, pts[0][1] * ky + by)
             for x, y in pts[1:]:
-                ctx.line_to(tx(x), ty(y))
+                _line_to(x * kx + bx, y * ky + by)
             ctx.close_path()
             stroke_or_fill_current(force_fill=False)
         elif op == 114 and len(pts) >= 2:  # vr_recfl

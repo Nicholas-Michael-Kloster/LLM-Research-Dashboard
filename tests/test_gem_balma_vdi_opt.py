@@ -190,11 +190,14 @@ def test_appendix_f_validator_compiler_and_metafile_dedup(tmp_path: Path) -> Non
         bullets=("One", "Two", "Three", "Four"),
         metrics=(("A", "1"), ("B", "2"), ("C", "3")),
     )
-    raw_pts = encode_pt2_pts_slide(spec)
+    raw_pts = encode_pt2_pts_slide(spec, dedup_attrs=False)
     opt_pts, ostats = optimize_gem_metafile_bytes(raw_pts)
     assert ostats["opcodes_removed"] > 0
     assert ostats["bytes_saved"] > 0
     assert len(opt_pts) < len(raw_pts)
+    # Default emission-time modal dedup already produces compact zero-bloat .PTS slides
+    dedup_pts = encode_pt2_pts_slide(spec)
+    assert len(dedup_pts) <= len(opt_pts)
 
     # Full native PyCairo renderer executes cleanly in color AND monochrome pattern mode
     for mono in (False, True):

@@ -145,7 +145,7 @@ typedef struct {
     uint8_t          reserved_pad;
 } dri_vdi_ctx_t;
 
-/* Zero-Heap 0xFFFF v400 GEM VDI Metafile Buffer Writer */
+/* Zero-Heap 0xFFFF v400 GEM VDI Metafile Buffer Writer (with modal attr dedup) */
 typedef struct {
     uint8_t *buf;
     size_t   cap;
@@ -154,6 +154,10 @@ typedef struct {
     int16_t  world_h;
     int16_t  page_w_mm10;
     int16_t  page_h_mm10;
+    int16_t  last_fill_col;
+    int16_t  last_line_col;
+    int16_t  last_text_col;
+    int16_t  last_interior;
     uint8_t  finalized;
     uint8_t  overflow;
     uint8_t  pad[2];
@@ -191,6 +195,7 @@ int32_t  dri_vdi_vrt_cpyfm(dri_vdi_ctx_t *ctx, int32_t handle, int32_t wr_mode,
                            uint32_t fg_color, uint32_t bg_color);
 
 /* --- Primitives & Word-Aligned Pre-Clipped Text (Ch 3 & Ch 6 p. 365-366) --- */
+int32_t  dri_vdi_vr_recfl(dri_vdi_ctx_t *ctx, int32_t handle, const dri_grect_t *rect);
 int32_t  dri_vdi_v_bar(dri_vdi_ctx_t *ctx, int32_t handle, const dri_grect_t *rect);
 int32_t  dri_vdi_v_pline(dri_vdi_ctx_t *ctx, int32_t handle, int16_t x0, int16_t y0, int16_t x1, int16_t y1);
 int32_t  dri_vdi_v_gtext(dri_vdi_ctx_t *ctx, int32_t handle, int16_t x, int16_t y,

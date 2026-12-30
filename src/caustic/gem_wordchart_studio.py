@@ -1543,12 +1543,24 @@ def _role_color(pal: Mapping[str, Any], role: str) -> tuple[float, float, float]
     return tuple(mapping.get(str(role or "ink"), pal["ink"]))
 
 
+_AREA_PATTERN_CACHE: dict[tuple[str, tuple[float, float, float], tuple[float, float, float], float], cairo.SurfacePattern] = {}
+
+
 def _make_area_pattern(
     kind: str,
     fg: tuple[float, float, float],
     bg: tuple[float, float, float],
     alpha: float = 0.92,
 ) -> cairo.SurfacePattern:
+    key = (
+        str(kind),
+        (round(fg[0], 3), round(fg[1], 3), round(fg[2], 3)),
+        (round(bg[0], 3), round(bg[1], 3), round(bg[2], 3)),
+        round(float(alpha), 3),
+    )
+    cached = _AREA_PATTERN_CACHE.get(key)
+    if cached is not None:
+        return cached
     tile = 10
     surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, tile, tile)
     pcr = cairo.Context(surf)
@@ -1580,6 +1592,10 @@ def _make_area_pattern(
             pcr.fill()
     pat = cairo.SurfacePattern(surf)
     pat.set_extend(cairo.EXTEND_REPEAT)
+    pat.set_filter(cairo.FILTER_NEAREST)
+    if len(_AREA_PATTERN_CACHE) >= 256:
+        _AREA_PATTERN_CACHE.pop(next(iter(_AREA_PATTERN_CACHE)))
+    _AREA_PATTERN_CACHE[key] = pat
     return pat
 
 
@@ -1625,6 +1641,41 @@ def _measure_runs(cr: cairo.Context, runs: Sequence[tuple[str, str, bool]], styl
     return total
 
 
+def _fit_runs_measured(
+    cr: cairo.Context,
+    runs: Sequence[tuple[str, str, bool]],
+    style: WordchartTextStyle,
+    max_w: float,
+    scale: float,
+) -> tuple[list[tuple[str, str, bool]], float]:
+    """Single-pass font measure + truncation returning (fitted_runs, total_advance)."""
+    out: list[tuple[str, str, bool]] = []
+    used = 0.0
+    last_bld: bool | None = None
+    for txt, role, bld in runs:
+        if last_bld is not bld:
+            _select_font(cr, style, scale, bold_override=bld)
+            last_bld = bld
+        adv = float(cr.text_extents(txt).x_advance)
+        if max_w <= 20.0 or used + adv <= max_w:
+            out.append((txt, role, bld))
+            used += adv
+        else:
+            rem = max(0.0, max_w - used)
+            cut = txt
+            cut_adv = adv
+            while len(cut) > 1:
+                cut_adv = float(cr.text_extents(cut + "..").x_advance)
+                if cut_adv <= rem:
+                    break
+                cut = cut[:-1]
+            if cut:
+                out.append((cut + "..", role, bld))
+                used += cut_adv
+            break
+    return out, used
+
+
 def _fit_runs(
     cr: cairo.Context,
     runs: Sequence[tuple[str, str, bool]],
@@ -1632,25 +1683,8 @@ def _fit_runs(
     max_w: float,
     scale: float,
 ) -> list[tuple[str, str, bool]]:
-    if max_w <= 20.0 or _measure_runs(cr, runs, style, scale) <= max_w:
-        return list(runs)
-    out: list[tuple[str, str, bool]] = []
-    used = 0.0
-    for txt, role, bld in runs:
-        _select_font(cr, style, scale, bold_override=bld)
-        adv = float(cr.text_extents(txt).x_advance)
-        if used + adv <= max_w:
-            out.append((txt, role, bld))
-            used += adv
-        else:
-            rem = max(0.0, max_w - used)
-            cut = txt
-            while len(cut) > 1 and float(cr.text_extents(cut + "..").x_advance) > rem:
-                cut = cut[:-1]
-            if cut:
-                out.append((cut + "..", role, bld))
-            break
-    return out
+    fitted, _w = _fit_runs_measured(cr, runs, style, max_w, scale)
+    return fitted
 
 
 def _draw_runs(
@@ -1887,10 +1921,9 @@ def _draw_wordchart_blocks_into_rect(
             tx += shift
             c1_max_w = max(24.0, c1_max_w - shift)
 
-        # Render Column 1 runs
+        # Render Column 1 runs (single-pass measure + fit, zero redundant text_extents)
         runs1 = _parse_inline_spans(blk.col1, st.text.color_role, st.text.bold)
-        runs1 = _fit_runs(cr, runs1, st.text, c1_max_w, fit_scale)
-        w1 = _measure_runs(cr, runs1, st.text, fit_scale)
+        runs1, w1 = _fit_runs_measured(cr, runs1, st.text, c1_max_w, fit_scale)
         if ln.align == "center" and not has_col2:
             draw_x1 = bx + max(inner_pad, (bw - w1) * 0.5)
         elif ln.align == "right" and not has_col2:
@@ -1909,7 +1942,7 @@ def _draw_wordchart_blocks_into_rect(
                 tx2 += (10.0 + bl.space_after_px) * fit_scale
                 c2_max_w = max(24.0, c2_max_w - (10.0 + bl.space_after_px) * fit_scale)
             runs2 = _parse_inline_spans(blk.col2, st2.color_role, st2.bold)
-            runs2 = _fit_runs(cr, runs2, st2, c2_max_w, fit_scale)
+            runs2, w2 = _fit_runs_measured(cr, runs2, st2, c2_max_w, fit_scale)
             # Decimal-tab alignment when enabled and first numeric token has a decimal point
             draw_x2 = tx2
             if ln.decimal_tab_frac is not None:
@@ -1919,7 +1952,6 @@ def _draw_wordchart_blocks_into_rect(
                     _select_font(cr, st2, fit_scale)
                     prefix_w = float(cr.text_extents(plain2[:dot_idx]).x_advance)
                     anchor_x = bx + bw * float(ln.decimal_tab_frac)
-                    w2 = _measure_runs(cr, runs2, st2, fit_scale)
                     cand_x = anchor_x - prefix_w
                     draw_x2 = max(tx2, min(bx + bw - inner_pad - w2, cand_x))
             _draw_runs(cr, runs2, draw_x2, baseline_y, st2, pal, fit_scale)
@@ -3309,35 +3341,72 @@ class GemWordchartStudioView:
 
     def _on_draw(self, widget: Any, cr: cairo.Context) -> bool:
         alloc = widget.get_allocation()
+        w = max(1, int(alloc.width))
+        h = max(1, int(alloc.height))
         opts = self._current_opts()
-        if opts["view_mode"] == "handout":
+        app_look = self._get_app_look()
+        gprefs = dict(self._get_graph_prefs() or {})
+        doc_sig = (
+            self._doc.session_id,
+            self._doc.lens_id,
+            self._doc.template_id,
+            self._doc.embedded_graph_type,
+            self._doc.embedded_graph_dataset,
+            self._doc.sha384_footer,
+            tuple((b.style_name, b.col1, b.col2, b.act_tag, b.highlight_role) for b in self._doc.blocks),
+            tuple((k, repr(v)) for k, v in sorted(self._doc.styles.items())),
+        )
+        cache_key = (
+            w,
+            h,
+            opts["view_mode"],
+            opts["palette_mode"],
+            bool(opts["show_guides"]),
+            self._active_block_idx,
+            doc_sig,
+            id(self._graph_dataset),
+            tuple(sorted((str(k), repr(v)) for k, v in gprefs.items())),
+            tuple(sorted((str(k), repr(v)) for k, v in (self._theme or {}).items())),
+            str(app_look),
+            round(float(self._font_scale), 3),
+        )
+        if getattr(self, "_mfdb_cache_key", None) != cache_key or getattr(self, "_mfdb_surface", None) is None:
+            surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, w, h)
+            bcr = cairo.Context(surf)
             self._hit_regions.clear()
-            render_handout_page(
-                cr,
-                float(alloc.width),
-                float(alloc.height),
-                self._doc,
-                palette_mode=opts["palette_mode"],
-                theme=self._theme,
-                app_look=self._get_app_look(),
-                font_scale=self._font_scale,
-            )
-        else:
-            render_wordchart_plate(
-                cr,
-                float(alloc.width),
-                float(alloc.height),
-                self._doc,
-                palette_mode=opts["palette_mode"],
-                theme=self._theme,
-                app_look=self._get_app_look(),
-                font_scale=self._font_scale,
-                show_guides=bool(opts["show_guides"]),
-                active_index=self._active_block_idx,
-                graph_dataset=self._graph_dataset,
-                graph_opts=self._get_graph_prefs(),
-                hit_regions=self._hit_regions,
-            )
+            if opts["view_mode"] == "handout":
+                render_handout_page(
+                    bcr,
+                    float(w),
+                    float(h),
+                    self._doc,
+                    palette_mode=opts["palette_mode"],
+                    theme=self._theme,
+                    app_look=app_look,
+                    font_scale=self._font_scale,
+                )
+            else:
+                render_wordchart_plate(
+                    bcr,
+                    float(w),
+                    float(h),
+                    self._doc,
+                    palette_mode=opts["palette_mode"],
+                    theme=self._theme,
+                    app_look=app_look,
+                    font_scale=self._font_scale,
+                    show_guides=bool(opts["show_guides"]),
+                    active_index=self._active_block_idx,
+                    graph_dataset=self._graph_dataset,
+                    graph_opts=gprefs,
+                    hit_regions=self._hit_regions,
+                )
+            surf.flush()
+            self._mfdb_surface = surf
+            self._mfdb_cache_key = cache_key
+            self._mfdb_renders = getattr(self, "_mfdb_renders", 0) + 1
+        cr.set_source_surface(self._mfdb_surface, 0.0, 0.0)
+        cr.paint()
         return False
 
     def _on_click(self, _widget: Any, ev: Any) -> bool:

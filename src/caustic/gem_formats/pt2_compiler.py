@@ -85,7 +85,7 @@ def _tlv(tag: int, payload: bytes) -> bytes:
     return struct.pack("<BH", tag, len(payload)) + payload
 
 
-def encode_pt2_pts_slide(slide: Pt2SlideSpec) -> bytes:
+def encode_pt2_pts_slide(slide: Pt2SlideSpec, *, dedup_attrs: bool = True) -> bytes:
     """Compile one `Pt2SlideSpec` into an authentic 1990 PT 2.0 `.PTS` VDI v400 RC metafile."""
     # Exact 24-word (48-byte) PT 2.0 header matching SAMPLES/sample01.ptp/visual01.pts
     header_words = [
@@ -117,44 +117,69 @@ def encode_pt2_pts_slide(slide: Pt2SlideSpec) -> bytes:
     body.extend(meta_record(104, integers=(0,)))            # vsf_perimeter off
     body.extend(meta_record(11, points=((0, 372),), subcommand=13))  # v_bez_on
 
+    # Modal Virtual Workstation state tracker (Balma & Fitler Ch 3: zero redundant VDI attrs)
+    st: dict[str, Any] = {
+        "wmode": 1, "lcol": 1, "fcol": None, "frgb": None, "fint": 1,
+        "tcol": 0, "tfont": 2, "teff": 0, "tpt": 14,
+    }
+
+    def _set_wmode(mode: int) -> None:
+        if (not dedup_attrs) or st["wmode"] != mode:
+            st["wmode"] = mode
+            body.extend(meta_record(32, integers=(mode,)))
+
+    def _emit_bar(x0: int, y0: int, x1: int, y1: int, col: int, rgb: tuple[int, int, int]) -> None:
+        _set_wmode(1)
+        if (not dedup_attrs) or st["fcol"] != col:
+            st["fcol"] = col
+            body.extend(meta_record(25, integers=(col,)))
+        if (not dedup_attrs) or st["frgb"] != rgb:
+            st["frgb"] = rgb
+            body.extend(meta_record(138, integers=rgb, subcommand=1))
+        body.extend(meta_record(11, points=((x0, y0), (x1, y1)), subcommand=1))
+
+    def _emit_pline(pts: tuple[tuple[int, int], ...], col: int) -> None:
+        _set_wmode(1)
+        if (not dedup_attrs) or st["lcol"] != col:
+            st["lcol"] = col
+            body.extend(meta_record(17, integers=(col,)))
+        body.extend(meta_record(6, points=pts))
+
     # Full-slide background fill bar (matches visual01.pts rec#20..26)
     bg_rgb = VDI_RGB_1000.get(slide.bg_color, (45, 70, 140))
-    body.extend(meta_record(25, integers=(slide.bg_color,)))
-    body.extend(meta_record(23, integers=(1,)))
-    body.extend(meta_record(138, integers=bg_rgb, subcommand=1))
-    body.extend(meta_record(11, points=((-4000, 2668), (4000, -2668)), subcommand=1))
+    _emit_bar(-4000, 2668, 4000, -2668, slide.bg_color, bg_rgb)
 
     # Top optical Rule-of-3 bar (Blue | Obsidian | Pink)
     for x0, x1, col in ((-4000, -1334, 4), (-1334, 1334, 1), (1334, 4000, 7)):
-        body.extend(meta_record(25, integers=(col,)))
-        body.extend(meta_record(138, integers=VDI_RGB_1000[col], subcommand=1))
-        body.extend(meta_record(11, points=((x0, -2480), (x1, -2668)), subcommand=1))
+        _emit_bar(x0, -2480, x1, -2668, col, VDI_RGB_1000[col])
 
     # Header card panel
-    body.extend(meta_record(25, integers=(12,)))
-    body.extend(meta_record(138, integers=VDI_RGB_1000[12], subcommand=1))
-    body.extend(meta_record(11, points=((-3760, -1420), (3760, -2380)), subcommand=1))
-    # Header border polyline
-    body.extend(meta_record(17, integers=(slide.accent_color,)))
-    body.extend(
-        meta_record(
-            6,
-            points=((-3760, -2380), (3760, -2380), (3760, -1420), (-3760, -1420), (-3760, -2380)),
-        )
-    )
+    _emit_bar(-3760, -1420, 3760, -2380, 12, VDI_RGB_1000[12])
+    _emit_pline(((-3760, -2380), (3760, -2380), (3760, -1420), (-3760, -1420), (-3760, -2380)), slide.accent_color)
 
     def _emit_justified(x: int, y: int, width: int, text: str, pt: int, color_idx: int, bold: bool = False) -> None:
         clean = _ascii_clean(text, max_len=88)
         if not clean:
             return
-        body.extend(meta_record(22, integers=(color_idx,)))
-        body.extend(meta_record(21, integers=(14 if bold else 2,)))
-        body.extend(meta_record(106, integers=(1 if bold else 0,)))
-        body.extend(meta_record(107, integers=(pt,)))
-        body.extend(meta_record(32, integers=(2,)))  # transparent text mode
+        font_id = 14 if bold else 2
+        eff = 1 if bold else 0
+        if (not dedup_attrs) or st["tcol"] != color_idx:
+            st["tcol"] = color_idx
+            body.extend(meta_record(22, integers=(color_idx,)))
+        if (not dedup_attrs) or st["tfont"] != font_id:
+            st["tfont"] = font_id
+            body.extend(meta_record(21, integers=(font_id,)))
+        if (not dedup_attrs) or st["teff"] != eff:
+            st["teff"] = eff
+            body.extend(meta_record(106, integers=(eff,)))
+        if (not dedup_attrs) or st["tpt"] != pt:
+            st["tpt"] = pt
+            body.extend(meta_record(107, integers=(pt,)))
+        _set_wmode(2)  # transparent text mode; restored lazily only before opaque draws
         ints = [0, 1] + [ord(ch) for ch in clean]
         body.extend(meta_record(11, points=((x, y), (width, 0)), integers=ints, subcommand=10))
-        body.extend(meta_record(32, integers=(1,)))
+        if not dedup_attrs:
+            _set_wmode(1)
 
     # Kicker, Title, Subtitle
     _emit_justified(-3560, -2140, 7120, slide.kicker.upper(), pt=12, color_idx=5, bold=True)
@@ -172,12 +197,9 @@ def encode_pt2_pts_slide(slide: Pt2SlideSpec) -> bytes:
             cx0 = -3760 + idx * (card_w + gap)
             cx1 = cx0 + card_w
             cy_top, cy_bot = -1260, -640
-            body.extend(meta_record(25, integers=(1,)))
-            body.extend(meta_record(138, integers=(22, 34, 62), subcommand=1))
-            body.extend(meta_record(11, points=((cx0, cy_bot), (cx1, cy_top)), subcommand=1))
+            _emit_bar(cx0, cy_bot, cx1, cy_top, 1, (22, 34, 62))
             accent = 4 if idx % 2 == 0 else 7
-            body.extend(meta_record(17, integers=(accent,)))
-            body.extend(meta_record(6, points=((cx0, cy_top), (cx1, cy_top), (cx1, cy_bot), (cx0, cy_bot), (cx0, cy_top))))
+            _emit_pline(((cx0, cy_top), (cx1, cy_top), (cx1, cy_bot), (cx0, cy_bot), (cx0, cy_top)), accent)
             _emit_justified(cx0 + 110, cy_top + 220, card_w - 220, k_lbl, pt=10, color_idx=15, bold=False)
             _emit_justified(cx0 + 110, cy_top + 490, card_w - 220, v_lbl, pt=18, color_idx=0 if idx % 2 == 0 else 6, bold=True)
         body_top = -460
@@ -187,11 +209,8 @@ def encode_pt2_pts_slide(slide: Pt2SlideSpec) -> bytes:
     bullet_w = 3700 if has_bars else 7100
     y_cursor = body_top + 180
     for idx, bullet in enumerate(slide.bullets[:7]):
-        # Small square accent marker
         marker_col = 4 if idx % 2 == 0 else 7
-        body.extend(meta_record(25, integers=(marker_col,)))
-        body.extend(meta_record(138, integers=VDI_RGB_1000[marker_col], subcommand=1))
-        body.extend(meta_record(11, points=((-3680, y_cursor - 20), (-3560, y_cursor - 140)), subcommand=1))
+        _emit_bar(-3680, y_cursor - 20, -3560, y_cursor - 140, marker_col, VDI_RGB_1000[marker_col])
         _emit_justified(-3460, y_cursor, bullet_w, bullet, pt=12, color_idx=0, bold=False)
         y_cursor += 350
 
@@ -199,11 +218,8 @@ def encode_pt2_pts_slide(slide: Pt2SlideSpec) -> bytes:
     if has_bars:
         bx0, bx1 = 420, 3760
         by_top, by_bot = body_top, 2120
-        body.extend(meta_record(25, integers=(1,)))
-        body.extend(meta_record(138, integers=(18, 28, 52), subcommand=1))
-        body.extend(meta_record(11, points=((bx0, by_bot), (bx1, by_top)), subcommand=1))
-        body.extend(meta_record(17, integers=(5,)))
-        body.extend(meta_record(6, points=((bx0, by_top), (bx1, by_top), (bx1, by_bot), (bx0, by_bot), (bx0, by_top))))
+        _emit_bar(bx0, by_bot, bx1, by_top, 1, (18, 28, 52))
+        _emit_pline(((bx0, by_top), (bx1, by_top), (bx1, by_bot), (bx0, by_bot), (bx0, by_top)), 5)
         max_v = max((max(0.0, item.value) for item in slide.bars), default=1.0) or 1.0
         bar_y = by_top + 240
         for item in slide.bars[:6]:
@@ -212,16 +228,14 @@ def encode_pt2_pts_slide(slide: Pt2SlideSpec) -> bytes:
             _emit_justified(bx0 + 160, bar_y, 2960, f"{item.label}  [{item.display_value}]", pt=10, color_idx=15, bold=False)
             bar_top = bar_y + 70
             bar_bot = bar_y + 210
-            body.extend(meta_record(25, integers=(item.color_idx,)))
-            body.extend(meta_record(138, integers=VDI_RGB_1000.get(item.color_idx, (180, 460, 960)), subcommand=1))
-            body.extend(meta_record(11, points=((bx0 + 160, bar_bot), (bx0 + 160 + bar_len, bar_top)), subcommand=1))
+            _emit_bar(bx0 + 160, bar_bot, bx0 + 160 + bar_len, bar_top, item.color_idx, VDI_RGB_1000.get(item.color_idx, (180, 460, 960)))
             bar_y += 370
 
     # Footer bar
-    body.extend(meta_record(17, integers=(8,)))
-    body.extend(meta_record(6, points=((-3760, 2240), (3760, 2240))))
+    _emit_pline(((-3760, 2240), (3760, 2240)), 8)
     _emit_justified(-3720, 2480, 6200, slide.footer, pt=10, color_idx=15, bold=False)
     _emit_justified(2880, 2480, 840, slide.slide_id, pt=10, color_idx=5, bold=True)
+    _set_wmode(1)
 
     # Terminate cleanly (v_bez_off + 0xFFFF EOF)
     body.extend(meta_record(11, subcommand=13))

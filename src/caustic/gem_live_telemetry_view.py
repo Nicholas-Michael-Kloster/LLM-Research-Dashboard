@@ -43,6 +43,103 @@ def _read_text_quiet(path: Path) -> str:
         return ""
 
 
+_SYSFS_LOCK = threading.Lock()
+_SYSFS_PROBE_DONE = False
+_CACHED_THERMAL_TEMP: Path | None = None
+_CACHED_BAT_CAP: Path | None = None
+_CACHED_BAT_STATUS: Path | None = None
+_REVERIFY_CACHE: tuple[tuple[str, int, int] | None, int] = (None, 0)
+_TRISTACK_CACHE: tuple[tuple[str, int, int] | None, str] = (
+    None,
+    "Tri-Stack receipt not yet generated",
+)
+
+
+def _discover_sysfs_sensors_once() -> tuple[Path | None, Path | None, Path | None]:
+    """Discover thermal package zone and battery sysfs paths once per process."""
+    global _SYSFS_PROBE_DONE, _CACHED_THERMAL_TEMP, _CACHED_BAT_CAP, _CACHED_BAT_STATUS
+    if _SYSFS_PROBE_DONE:
+        return (_CACHED_THERMAL_TEMP, _CACHED_BAT_CAP, _CACHED_BAT_STATUS)
+    with _SYSFS_LOCK:
+        if _SYSFS_PROBE_DONE:
+            return (_CACHED_THERMAL_TEMP, _CACHED_BAT_CAP, _CACHED_BAT_STATUS)
+        thermal_pick: Path | None = None
+        thermal_root = Path("/sys/class/thermal")
+        if thermal_root.is_dir():
+            for tz in sorted(thermal_root.glob("thermal_zone*")):
+                tname = _read_text_quiet(tz / "type").lower()
+                tval = _read_text_quiet(tz / "temp")
+                if tval.lstrip("-").isdigit():
+                    if "x86_pkg" in tname or "pkg" in tname or thermal_pick is None:
+                        thermal_pick = tz / "temp"
+                        if "pkg" in tname:
+                            break
+        bat_cap: Path | None = None
+        bat_status: Path | None = None
+        ps_root = Path("/sys/class/power_supply")
+        if ps_root.is_dir():
+            for bp in sorted(ps_root.glob("BAT*")):
+                cap_p = bp / "capacity"
+                if _read_text_quiet(cap_p):
+                    bat_cap = cap_p
+                    bat_status = bp / "status"
+                    break
+        _CACHED_THERMAL_TEMP = thermal_pick
+        _CACHED_BAT_CAP = bat_cap
+        _CACHED_BAT_STATUS = bat_status
+        _SYSFS_PROBE_DONE = True
+        return (_CACHED_THERMAL_TEMP, _CACHED_BAT_CAP, _CACHED_BAT_STATUS)
+
+
+def _cached_reverify_disk_count() -> int:
+    """Return verified disk count, reparsing REVERIFY_JSON only when mtime/size changes."""
+    global _REVERIFY_CACHE
+    try:
+        st = REVERIFY_JSON.stat()
+    except OSError:
+        return 0
+    key = (str(REVERIFY_JSON), st.st_mtime_ns, st.st_size)
+    cached_key, cached_count = _REVERIFY_CACHE
+    if cached_key == key:
+        return cached_count
+    try:
+        rv = json.loads(REVERIFY_JSON.read_text(encoding="utf-8")).get("verified_disks", {})
+        count = len(rv)
+    except Exception:
+        count = 0
+    _REVERIFY_CACHE = (key, count)
+    return count
+
+
+def _cached_tristack_line() -> str:
+    """Return Tri-Stack status line, reparsing TRISTACK_RECEIPT_JSON only when changed."""
+    global _TRISTACK_CACHE
+    default_line = "Tri-Stack receipt not yet generated"
+    try:
+        st = TRISTACK_RECEIPT_JSON.stat()
+    except OSError:
+        return default_line
+    key = (str(TRISTACK_RECEIPT_JSON), st.st_mtime_ns, st.st_size)
+    cached_key, cached_line = _TRISTACK_CACHE
+    if cached_key == key:
+        return cached_line
+    tri_line = default_line
+    try:
+        tr = json.loads(TRISTACK_RECEIPT_JSON.read_text(encoding="utf-8"))
+        p2 = tr.get("pillar_2_bitsliced_bnn_vpopcnt") or {}
+        p3 = tr.get("pillar_3_virtualized_heterogeneous") or {}
+        g1 = p3.get("gemm_1024_zerocopy") or {}
+        tri_line = (
+            f"Tri-Stack v2.10.0: ALL_3={'OK' if tr.get('all_three_pillars_verified') else 'CHECK'} | "
+            f"1-Bit BNN={p2.get('bnn_mc_tops', 0):.2f} TOPS | "
+            f"Zero-Copy 1024 GEMM={g1.get('het_gflops', 0):.1f} GF/s"
+        )
+    except Exception:
+        pass
+    _TRISTACK_CACHE = (key, tri_line)
+    return tri_line
+
+
 def _sample_host_metrics(prev_cpu: tuple[int, int] | None) -> tuple[dict[str, Any], tuple[int, int] | None]:
     """Read local Linux hardware telemetry without blocking GTK or spawning subprocesses."""
     cpu_pct = 0.0
@@ -79,47 +176,22 @@ def _sample_host_metrics(prev_cpu: tuple[int, int] | None) -> tuple[dict[str, An
         mhz = int(freq_s) // 1000
     gov = _read_text_quiet(Path("/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor")) or "default"
 
+    thermal_path, bat_cap_path, bat_status_path = _discover_sysfs_sensors_once()
     temp_c: float | None = None
-    for tz in sorted(Path("/sys/class/thermal").glob("thermal_zone*")):
-        tname = _read_text_quiet(tz / "type").lower()
-        tval = _read_text_quiet(tz / "temp")
+    if thermal_path is not None:
+        tval = _read_text_quiet(thermal_path)
         if tval.lstrip("-").isdigit():
-            c = int(tval) / 1000.0
-            if "x86_pkg" in tname or "pkg" in tname or temp_c is None:
-                temp_c = c
-                if "pkg" in tname:
-                    break
+            temp_c = int(tval) / 1000.0
 
     bat_str = "AC"
-    for bp in sorted(Path("/sys/class/power_supply").glob("BAT*")):
-        cap = _read_text_quiet(bp / "capacity")
-        st = _read_text_quiet(bp / "status")
+    if bat_cap_path is not None:
+        cap = _read_text_quiet(bat_cap_path)
         if cap:
-            bat_str = f"{st} {cap}%"
-            break
+            st = _read_text_quiet(bat_status_path) if bat_status_path is not None else ""
+            bat_str = f"{st} {cap}%".strip()
 
-    verified_disks = 0
-    if REVERIFY_JSON.is_file():
-        try:
-            rv = json.loads(REVERIFY_JSON.read_text(encoding="utf-8")).get("verified_disks", {})
-            verified_disks = len(rv)
-        except Exception:
-            verified_disks = 0
-
-    tri_line = "Tri-Stack receipt not yet generated"
-    if TRISTACK_RECEIPT_JSON.is_file():
-        try:
-            tr = json.loads(TRISTACK_RECEIPT_JSON.read_text(encoding="utf-8"))
-            p2 = tr.get("pillar_2_bitsliced_bnn_vpopcnt") or {}
-            p3 = tr.get("pillar_3_virtualized_heterogeneous") or {}
-            g1 = p3.get("gemm_1024_zerocopy") or {}
-            tri_line = (
-                f"Tri-Stack v2.10.0: ALL_3={'OK' if tr.get('all_three_pillars_verified') else 'CHECK'} | "
-                f"1-Bit BNN={p2.get('bnn_mc_tops', 0):.2f} TOPS | "
-                f"Zero-Copy 1024 GEMM={g1.get('het_gflops', 0):.1f} GF/s"
-            )
-        except Exception:
-            pass
+    verified_disks = _cached_reverify_disk_count()
+    tri_line = _cached_tristack_line()
 
     return (
         {
@@ -327,8 +399,10 @@ class GemPresentationTeamView:
         self._on_open_studio = on_open_studio
         self._get_live_session_state = get_live_session_state
 
+        from .gem_in_pt_shell import GemInsidePresentationTeamShell
         from .gem_pt_studio import GemPresentationTeamStudio
 
+        self._gem_in_pt = GemInsidePresentationTeamShell(on_status=on_status)
         self._studio = GemPresentationTeamStudio(
             on_status=on_status,
             on_open_monitor=on_open_monitor,
@@ -474,15 +548,22 @@ class GemPresentationTeamView:
         sc.add(self._tv)
         outer.pack_start(sc, True, True, 0)
 
+        self._mode_stack.add_titled(self._gem_in_pt.widget, "gem_in_pt", "GEM-in-PT Live")
         self._mode_stack.add_titled(self._studio.widget, "studio", "Balma-Fitler VDI Studio")
-        self._mode_stack.add_titled(outer, "vault", "1990 Vault & Fleet Ledger")
-        self._mode_stack.set_visible_child_name("studio")
+        self._mode_stack.add_titled(outer, "vault", "1990 Vault & Fleet")
+        self._mode_stack.set_visible_child_name("gem_in_pt")
         root.pack_start(self._mode_stack, True, True, 0)
 
+        self._refresh_gen: int = 0
+        self._refresh_pending: bool = False
+        self._tv.get_buffer().set_text(
+            "Loading Presentation Team 2.0 vault, unified VDI spine, and CERN+GEM digest..."
+        )
         self.widget = root
         self.refresh()
 
     def set_telemetry(self, events: Any, hud: Any, *, session_id: str = "standby") -> None:
+        self._gem_in_pt.set_telemetry(events, hud, session_id=session_id)
         self._studio.set_telemetry(events, hud, session_id=session_id)
 
     def set_theme(self, theme: Any) -> None:
@@ -616,7 +697,9 @@ class GemPresentationTeamView:
             if self._on_status:
                 self._on_status(f"Fleet deck export failed: {exc}")
 
-    def refresh(self) -> None:
+    @staticmethod
+    def _collect_vault_report_lines() -> list[str]:
+        """Collect Presentation Team vault, spine, fleet, and CERN+GEM digest lines off the GTK thread."""
         lines = [
             "DIGITAL RESEARCH PRESENTATION TEAM 2.0  |  8-OF-8 PRIVATE VAULT + UNIFIED VDI SPINE",
             "====================================================================================",
@@ -689,9 +772,33 @@ class GemPresentationTeamView:
         except Exception:
             pass
         lines.append("Tip: Inside 1990 Presentation Team 2.0, open C:\\PT\\CERNGEM.PTP (16 merged slides) or C:\\PT\\SAMPLE01.PTP.")
+        return lines
+
+    def _apply_refresh_lines(self, gen: int, lines: list[str]) -> bool:
+        if gen != self._refresh_gen:
+            return False
+        self._refresh_pending = False
         self._tv.get_buffer().set_text("\n".join(lines))
         if hasattr(self, "_studio"):
             self._studio.refresh()
+        return False
+
+    def refresh(self, *, sync: bool = False) -> None:
+        """Refresh vault/spine telemetry asynchronously off the GTK main thread (Balma event-driven model)."""
+        self._refresh_gen += 1
+        gen = self._refresh_gen
+        if sync:
+            lines = self._collect_vault_report_lines()
+            self._apply_refresh_lines(gen, lines)
+            return
+
+        self._refresh_pending = True
+
+        def _worker() -> None:
+            lines = self._collect_vault_report_lines()
+            GLib.idle_add(self._apply_refresh_lines, gen, lines)
+
+        threading.Thread(target=_worker, daemon=True, name="gem-pt-refresh").start()
 
 
 def load_dynamic_plugins() -> tuple[float, list[dict]]:

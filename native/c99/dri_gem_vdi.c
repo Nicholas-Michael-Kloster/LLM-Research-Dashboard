@@ -563,13 +563,61 @@ int32_t dri_vdi_vr_trnfm(const dri_mfdb_t *src, dri_mfdb_t *dst) {
     return DRI_VDI_OK;
 }
 
+static int clip_blit_rects(dri_vdi_ctx_t *ctx, const dri_vdi_vwk_t *vwk,
+                           const dri_mfdb_t *sm, const dri_mfdb_t *dm,
+                           const dri_grect_t *src_rect, const dri_grect_t *dst_rect,
+                           int32_t *out_sx, int32_t *out_sy, int32_t *out_dx, int32_t *out_dy,
+                           int32_t *out_w, int32_t *out_h) {
+    int32_t w = (src_rect->g_w < dst_rect->g_w) ? src_rect->g_w : dst_rect->g_w;
+    int32_t h = (src_rect->g_h < dst_rect->g_h) ? src_rect->g_h : dst_rect->g_h;
+    int32_t sx = src_rect->g_x, sy = src_rect->g_y;
+    int32_t dx = dst_rect->g_x, dy = dst_rect->g_y;
+    dri_grect_t dm_bounds = {0, 0, (int16_t)dm->fd_w, (int16_t)dm->fd_h};
+    dri_grect_t dbox = {(int16_t)dx, (int16_t)dy, (int16_t)w, (int16_t)h};
+    int32_t orig_area = (w > 0 && h > 0) ? (w * h) : 0;
+
+    if (w <= 0 || h <= 0) return 0;
+    if (!dri_rc_intersect(&dm_bounds, &dbox)) {
+        ctx->clipped_pixels_prevented += (uint32_t)orig_area;
+        return 0;
+    }
+    if (vwk->clip_on && !dri_rc_intersect(&vwk->clip_rect, &dbox)) {
+        ctx->clipped_pixels_prevented += (uint32_t)orig_area;
+        return 0;
+    }
+    sx += (int32_t)dbox.g_x - dx;
+    sy += (int32_t)dbox.g_y - dy;
+    dx = dbox.g_x;
+    dy = dbox.g_y;
+    w  = dbox.g_w;
+    h  = dbox.g_h;
+    if (sm != NULL) {
+        if (sx < 0) { int32_t d = -sx; sx = 0; dx += d; w -= d; }
+        if (sy < 0) { int32_t d = -sy; sy = 0; dy += d; h -= d; }
+        if (sx + w > (int32_t)sm->fd_w) w = (int32_t)sm->fd_w - sx;
+        if (sy + h > (int32_t)sm->fd_h) h = (int32_t)sm->fd_h - sy;
+    }
+    if (w <= 0 || h <= 0) {
+        ctx->clipped_pixels_prevented += (uint32_t)orig_area;
+        return 0;
+    }
+    if (orig_area > w * h) {
+        ctx->clipped_pixels_prevented += (uint32_t)(orig_area - w * h);
+    }
+    *out_sx = sx; *out_sy = sy;
+    *out_dx = dx; *out_dy = dy;
+    *out_w  = w;  *out_h  = h;
+    return 1;
+}
+
 int32_t dri_vdi_vro_cpyfm(dri_vdi_ctx_t *ctx, int32_t handle, int32_t logic_op,
                           const dri_grect_t *src_rect, const dri_mfdb_t *src_mfdb,
                           const dri_grect_t *dst_rect, dri_mfdb_t *dst_mfdb) {
     dri_vdi_vwk_t *vwk = get_vwk(ctx, handle);
     const dri_mfdb_t *sm;
     dri_mfdb_t *dm;
-    int32_t w, h, row_step, col_step, y_start, y_end, x_start, x_end, y, x;
+    int32_t sx0, sy0, dx0, dy0, w, h, row_step, col_step, y_start, y_end, x_start, x_end, y, x;
+    int32_t op = logic_op & 15;
     uint32_t mask;
 
     if (!vwk || !src_rect || !dst_rect) {
@@ -580,38 +628,120 @@ int32_t dri_vdi_vro_cpyfm(dri_vdi_ctx_t *ctx, int32_t handle, int32_t logic_op,
     if (!sm->fd_addr || !dm->fd_addr) {
         return DRI_VDI_ERR_INVAL;
     }
-    w = (src_rect->g_w < dst_rect->g_w) ? src_rect->g_w : dst_rect->g_w;
-    h = (src_rect->g_h < dst_rect->g_h) ? src_rect->g_h : dst_rect->g_h;
-    if (w <= 0 || h <= 0) {
+    if (!clip_blit_rects(ctx, vwk, (op == DRI_ALL_WHITE || op == DRI_ALL_BLACK || op == DRI_D_ONLY || op == DRI_D_INVERT) ? NULL : sm,
+                         dm, src_rect, dst_rect, &sx0, &sy0, &dx0, &dy0, &w, &h)) {
+        return DRI_VDI_OK;
+    }
+    if (op == DRI_D_ONLY) {
+        ctx->blits_executed++;
         return DRI_VDI_OK;
     }
 
-    /* Overlap-safe directional copy (Balma & Fitler Ch 3 p. 224) */
-    row_step = 1;
-    col_step = 1;
+    /* Fast scanline paths for 32-bit ARGB & 8-bit chunky MFDBs (Balma & Fitler Ch 3/5) */
+    if (dm->fd_nplanes == 32u && (op == DRI_ALL_WHITE || op == DRI_ALL_BLACK)) {
+        uint32_t fill_v = (op == DRI_ALL_BLACK) ? 0xFFFFFFFFu : 0u;
+        uint32_t *base = (uint32_t *)dm->fd_addr;
+        for (y = 0; y < h; ++y) {
+            uint32_t *drow = base + (size_t)(dy0 + y) * (size_t)dm->fd_w + (size_t)dx0;
+            if (fill_v == 0u) {
+                memset(drow, 0, (size_t)w * sizeof(uint32_t));
+            } else {
+                for (x = 0; x < w; ++x) drow[x] = fill_v;
+            }
+        }
+        ctx->blits_executed++;
+        return DRI_VDI_OK;
+    }
+    if (dm->fd_nplanes == 8u && (op == DRI_ALL_WHITE || op == DRI_ALL_BLACK)) {
+        int fill_b = (op == DRI_ALL_BLACK) ? 0xFF : 0x00;
+        uint8_t *base = (uint8_t *)dm->fd_addr;
+        for (y = 0; y < h; ++y) {
+            memset(base + (size_t)(dy0 + y) * (size_t)dm->fd_w + (size_t)dx0, fill_b, (size_t)w);
+        }
+        ctx->blits_executed++;
+        return DRI_VDI_OK;
+    }
+
+    row_step = 1; col_step = 1;
     y_start = 0; y_end = h;
     x_start = 0; x_end = w;
     if (sm->fd_addr == dm->fd_addr) {
-        if (dst_rect->g_y > src_rect->g_y) {
+        if (dy0 > sy0) {
             row_step = -1; y_start = h - 1; y_end = -1;
-        } else if (dst_rect->g_y == src_rect->g_y && dst_rect->g_x > src_rect->g_x) {
+        } else if (dy0 == sy0 && dx0 > sx0) {
             col_step = -1; x_start = w - 1; x_end = -1;
         }
     }
 
+    if (sm->fd_nplanes == 32u && dm->fd_nplanes == 32u) {
+        const uint32_t *sbase = (const uint32_t *)sm->fd_addr;
+        uint32_t *dbase = (uint32_t *)dm->fd_addr;
+        if (op == DRI_S_ONLY) {
+            size_t row_bytes = (size_t)w * sizeof(uint32_t);
+            for (y = y_start; y != y_end; y += row_step) {
+                const uint32_t *srow = sbase + (size_t)(sy0 + y) * (size_t)sm->fd_w + (size_t)sx0;
+                uint32_t *drow = dbase + (size_t)(dy0 + y) * (size_t)dm->fd_w + (size_t)dx0;
+                if (col_step == 1 && sm->fd_addr != dm->fd_addr) {
+                    memcpy(drow, srow, row_bytes);
+                } else {
+                    for (x = x_start; x != x_end; x += col_step) drow[x] = srow[x];
+                }
+            }
+            ctx->blits_executed++;
+            return DRI_VDI_OK;
+        }
+        if (op == DRI_S_XOR_D) {
+            for (y = y_start; y != y_end; y += row_step) {
+                const uint32_t *srow = sbase + (size_t)(sy0 + y) * (size_t)sm->fd_w + (size_t)sx0;
+                uint32_t *drow = dbase + (size_t)(dy0 + y) * (size_t)dm->fd_w + (size_t)dx0;
+                for (x = x_start; x != x_end; x += col_step) drow[x] ^= srow[x];
+            }
+            ctx->blits_executed++;
+            return DRI_VDI_OK;
+        }
+        if (op == DRI_S_OR_D) {
+            for (y = y_start; y != y_end; y += row_step) {
+                const uint32_t *srow = sbase + (size_t)(sy0 + y) * (size_t)sm->fd_w + (size_t)sx0;
+                uint32_t *drow = dbase + (size_t)(dy0 + y) * (size_t)dm->fd_w + (size_t)dx0;
+                for (x = x_start; x != x_end; x += col_step) drow[x] |= srow[x];
+            }
+            ctx->blits_executed++;
+            return DRI_VDI_OK;
+        }
+        if (op == DRI_S_AND_D) {
+            for (y = y_start; y != y_end; y += row_step) {
+                const uint32_t *srow = sbase + (size_t)(sy0 + y) * (size_t)sm->fd_w + (size_t)sx0;
+                uint32_t *drow = dbase + (size_t)(dy0 + y) * (size_t)dm->fd_w + (size_t)dx0;
+                for (x = x_start; x != x_end; x += col_step) drow[x] &= srow[x];
+            }
+            ctx->blits_executed++;
+            return DRI_VDI_OK;
+        }
+    }
+
+    if (sm->fd_nplanes == 8u && dm->fd_nplanes == 8u && op == DRI_S_ONLY) {
+        const uint8_t *sbase = (const uint8_t *)sm->fd_addr;
+        uint8_t *dbase = (uint8_t *)dm->fd_addr;
+        for (y = y_start; y != y_end; y += row_step) {
+            const uint8_t *srow = sbase + (size_t)(sy0 + y) * (size_t)sm->fd_w + (size_t)sx0;
+            uint8_t *drow = dbase + (size_t)(dy0 + y) * (size_t)dm->fd_w + (size_t)dx0;
+            if (col_step == 1 && sm->fd_addr != dm->fd_addr) {
+                memcpy(drow, srow, (size_t)w);
+            } else {
+                for (x = x_start; x != x_end; x += col_step) drow[x] = srow[x];
+            }
+        }
+        ctx->blits_executed++;
+        return DRI_VDI_OK;
+    }
+
+    /* Generic pre-clipped fallback for all remaining 16-op / 1-bit combinations */
     mask = plane_mask(dm->fd_nplanes);
     for (y = y_start; y != y_end; y += row_step) {
         for (x = x_start; x != x_end; x += col_step) {
-            int32_t sx = (int32_t)src_rect->g_x + x;
-            int32_t sy = (int32_t)src_rect->g_y + y;
-            int32_t dx = (int32_t)dst_rect->g_x + x;
-            int32_t dy = (int32_t)dst_rect->g_y + y;
-            if (!point_in_clip(ctx, vwk, dm, dx, dy)) {
-                continue;
-            }
-            uint32_t spx = mfdb_get_px(sm, sx, sy);
-            uint32_t dpx = mfdb_get_px(dm, dx, dy);
-            mfdb_set_px(dm, dx, dy, apply_logic_op(logic_op, spx, dpx, mask));
+            uint32_t spx = mfdb_get_px(sm, sx0 + x, sy0 + y);
+            uint32_t dpx = mfdb_get_px(dm, dx0 + x, dy0 + y);
+            mfdb_set_px(dm, dx0 + x, dy0 + y, apply_logic_op(op, spx, dpx, mask));
         }
     }
     ctx->blits_executed++;
@@ -624,8 +754,9 @@ int32_t dri_vdi_vrt_cpyfm(dri_vdi_ctx_t *ctx, int32_t handle, int32_t wr_mode,
                           uint32_t fg_color, uint32_t bg_color) {
     dri_vdi_vwk_t *vwk = get_vwk(ctx, handle);
     dri_mfdb_t *dm;
-    int32_t w, h, y, x;
-    uint32_t mask;
+    int32_t sx0, sy0, dx0, dy0, w, h, y, x;
+    uint32_t mask, swd;
+    const uint16_t *sp;
 
     if (!vwk || !src_rect || !src_1bit || !src_1bit->fd_addr || !dst_rect || src_1bit->fd_nplanes != 1u) {
         return DRI_VDI_ERR_INVAL;
@@ -634,35 +765,69 @@ int32_t dri_vdi_vrt_cpyfm(dri_vdi_ctx_t *ctx, int32_t handle, int32_t wr_mode,
     if (!dm->fd_addr) {
         return DRI_VDI_ERR_INVAL;
     }
-    w = (src_rect->g_w < dst_rect->g_w) ? src_rect->g_w : dst_rect->g_w;
-    h = (src_rect->g_h < dst_rect->g_h) ? src_rect->g_h : dst_rect->g_h;
-    if (w <= 0 || h <= 0) {
+    if (!clip_blit_rects(ctx, vwk, src_1bit, dm, src_rect, dst_rect, &sx0, &sy0, &dx0, &dy0, &w, &h)) {
         return DRI_VDI_OK;
     }
+    swd = (uint32_t)src_1bit->fd_wdwidth ? (uint32_t)src_1bit->fd_wdwidth : (((uint32_t)src_1bit->fd_w + 15u) >> 4);
+    sp = (const uint16_t *)src_1bit->fd_addr;
+
+    /* Fast word-at-a-time 1-bit -> 32-bit expansion skipping 0x0000 words in TRANS/XOR (Balma Ch 3) */
+    if (dm->fd_nplanes == 32u) {
+        uint32_t *dbase = (uint32_t *)dm->fd_addr;
+        for (y = 0; y < h; ++y) {
+            const uint16_t *srow = sp + (size_t)(sy0 + y) * (size_t)swd;
+            uint32_t *drow = dbase + (size_t)(dy0 + y) * (size_t)dm->fd_w + (size_t)dx0;
+            x = 0;
+            while (x < w) {
+                int32_t sx = sx0 + x;
+                uint16_t word = srow[sx >> 4];
+                int32_t bit_off = sx & 15;
+                int32_t chunk = 16 - bit_off;
+                if (chunk > w - x) chunk = w - x;
+                if (word == 0u && (wr_mode == DRI_MD_TRANS || wr_mode == DRI_MD_XOR)) {
+                    x += chunk;
+                    continue;
+                }
+                if (word == 0xFFFFu && wr_mode == DRI_MD_ERASE) {
+                    x += chunk;
+                    continue;
+                }
+                {
+                    int32_t k;
+                    for (k = 0; k < chunk; ++k) {
+                        uint32_t bit = (uint32_t)((word >> (15 - (bit_off + k))) & 1u);
+                        if (wr_mode == DRI_MD_REPLACE) {
+                            drow[x + k] = bit ? fg_color : bg_color;
+                        } else if (wr_mode == DRI_MD_TRANS) {
+                            if (bit) drow[x + k] = fg_color;
+                        } else if (wr_mode == DRI_MD_XOR) {
+                            if (bit) drow[x + k] ^= fg_color;
+                        } else if (wr_mode == DRI_MD_ERASE) {
+                            if (!bit) drow[x + k] = bg_color;
+                        }
+                    }
+                }
+                x += chunk;
+            }
+        }
+        ctx->blits_executed++;
+        return DRI_VDI_OK;
+    }
+
     mask = plane_mask(dm->fd_nplanes);
     for (y = 0; y < h; ++y) {
+        const uint16_t *srow = sp + (size_t)(sy0 + y) * (size_t)swd;
         for (x = 0; x < w; ++x) {
-            int32_t dx = (int32_t)dst_rect->g_x + x;
-            int32_t dy = (int32_t)dst_rect->g_y + y;
-            if (!point_in_clip(ctx, vwk, dm, dx, dy)) {
-                continue;
-            }
-            uint32_t bit = mfdb_get_px(src_1bit, (int32_t)src_rect->g_x + x, (int32_t)src_rect->g_y + y);
+            int32_t sx = sx0 + x;
+            uint32_t bit = (uint32_t)((srow[sx >> 4] >> (15 - (sx & 15))) & 1u);
             if (wr_mode == DRI_MD_REPLACE) {
-                mfdb_set_px(dm, dx, dy, (bit ? fg_color : bg_color) & mask);
+                mfdb_set_px(dm, dx0 + x, dy0 + y, (bit ? fg_color : bg_color) & mask);
             } else if (wr_mode == DRI_MD_TRANS) {
-                if (bit) {
-                    mfdb_set_px(dm, dx, dy, fg_color & mask);
-                }
+                if (bit) mfdb_set_px(dm, dx0 + x, dy0 + y, fg_color & mask);
             } else if (wr_mode == DRI_MD_XOR) {
-                if (bit) {
-                    uint32_t cur = mfdb_get_px(dm, dx, dy);
-                    mfdb_set_px(dm, dx, dy, (cur ^ fg_color) & mask);
-                }
+                if (bit) mfdb_set_px(dm, dx0 + x, dy0 + y, (mfdb_get_px(dm, dx0 + x, dy0 + y) ^ fg_color) & mask);
             } else if (wr_mode == DRI_MD_ERASE) {
-                if (!bit) {
-                    mfdb_set_px(dm, dx, dy, bg_color & mask);
-                }
+                if (!bit) mfdb_set_px(dm, dx0 + x, dy0 + y, bg_color & mask);
             }
         }
     }
@@ -671,26 +836,61 @@ int32_t dri_vdi_vrt_cpyfm(dri_vdi_ctx_t *ctx, int32_t handle, int32_t wr_mode,
 }
 
 /* =========================================================================
- * Vector Primitives & Word-Aligned Pre-Clipped Text (Ch 6 p. 365-366)
+ * Vector Primitives & Word-Aligned Pre-Clipped Text (Ch 3 & Ch 6 p. 365-366)
  * ========================================================================= */
 
-int32_t dri_vdi_v_bar(dri_vdi_ctx_t *ctx, int32_t handle, const dri_grect_t *rect) {
+int32_t dri_vdi_vr_recfl(dri_vdi_ctx_t *ctx, int32_t handle, const dri_grect_t *rect) {
     dri_vdi_vwk_t *vwk = get_vwk(ctx, handle);
-    dri_grect_t r;
+    dri_grect_t r, scr;
     int32_t y, x;
+    uint32_t col;
     if (!vwk || !rect || !ctx->screen.fd_addr) {
         return DRI_VDI_ERR_INVAL;
     }
     r = *rect;
+    scr.g_x = 0; scr.g_y = 0;
+    scr.g_w = (int16_t)ctx->screen.fd_w;
+    scr.g_h = (int16_t)ctx->screen.fd_h;
+    if (!dri_rc_intersect(&scr, &r)) {
+        return DRI_VDI_OK;
+    }
     if (vwk->clip_on && !dri_rc_intersect(&vwk->clip_rect, &r)) {
+        return DRI_VDI_OK;
+    }
+    col = vwk->fill_color;
+    if (ctx->screen.fd_nplanes == 32u) {
+        uint32_t *base = (uint32_t *)ctx->screen.fd_addr;
+        if (vwk->wr_mode == DRI_MD_XOR) {
+            for (y = r.g_y; y < (int32_t)r.g_y + r.g_h; ++y) {
+                uint32_t *row = base + (size_t)y * (size_t)ctx->screen.fd_w + (size_t)r.g_x;
+                for (x = 0; x < r.g_w; ++x) row[x] ^= col;
+            }
+        } else {
+            for (y = r.g_y; y < (int32_t)r.g_y + r.g_h; ++y) {
+                uint32_t *row = base + (size_t)y * (size_t)ctx->screen.fd_w + (size_t)r.g_x;
+                for (x = 0; x < r.g_w; ++x) row[x] = col;
+            }
+        }
+        return DRI_VDI_OK;
+    }
+    if (ctx->screen.fd_nplanes == 8u && vwk->wr_mode != DRI_MD_XOR) {
+        uint8_t *base = (uint8_t *)ctx->screen.fd_addr;
+        int cb = (int)(col & 0xFFu);
+        for (y = r.g_y; y < (int32_t)r.g_y + r.g_h; ++y) {
+            memset(base + (size_t)y * (size_t)ctx->screen.fd_w + (size_t)r.g_x, cb, (size_t)r.g_w);
+        }
         return DRI_VDI_OK;
     }
     for (y = r.g_y; y < (int32_t)r.g_y + r.g_h; ++y) {
         for (x = r.g_x; x < (int32_t)r.g_x + r.g_w; ++x) {
-            put_clipped_px(ctx, vwk, &ctx->screen, x, y, vwk->fill_color);
+            put_clipped_px(ctx, vwk, &ctx->screen, x, y, col);
         }
     }
     return DRI_VDI_OK;
+}
+
+int32_t dri_vdi_v_bar(dri_vdi_ctx_t *ctx, int32_t handle, const dri_grect_t *rect) {
+    return dri_vdi_vr_recfl(ctx, handle, rect);
 }
 
 int32_t dri_vdi_v_pline(dri_vdi_ctx_t *ctx, int32_t handle, int16_t x0, int16_t y0, int16_t x1, int16_t y1) {
@@ -797,6 +997,10 @@ int32_t dri_vdi_meta_begin(dri_vdi_meta_writer_t *w, uint8_t *buf, size_t cap,
     memset(w, 0, sizeof(*w));
     w->buf = buf;
     w->cap = cap;
+    w->last_fill_col = -1;
+    w->last_line_col = -1;
+    w->last_text_col = -1;
+    w->last_interior = -1;
     w->page_w_mm10 = (page_w_mm10 > 0) ? page_w_mm10 : 2540;
     w->page_h_mm10 = (page_h_mm10 > 0) ? page_h_mm10 : 1694;
 
@@ -850,8 +1054,14 @@ int32_t dri_vdi_meta_begin(dri_vdi_meta_writer_t *w, uint8_t *buf, size_t cap,
 
 int32_t dri_vdi_meta_bar(dri_vdi_meta_writer_t *w, int16_t x0, int16_t y0, int16_t x1, int16_t y1, int16_t fill_col) {
     if (!w || w->finalized) return DRI_VDI_ERR_INVAL;
-    meta_put_rec(w, 23u, 0u, 1u, 0u); meta_put_i16(w, 1);         /* vsf_interior(SOLID) */
-    meta_put_rec(w, 25u, 0u, 1u, 0u); meta_put_i16(w, fill_col);  /* vsf_color */
+    if (w->last_interior != 1) {
+        meta_put_rec(w, 23u, 0u, 1u, 0u); meta_put_i16(w, 1);
+        w->last_interior = 1;
+    }
+    if (w->last_fill_col != fill_col) {
+        meta_put_rec(w, 25u, 0u, 1u, 0u); meta_put_i16(w, fill_col);
+        w->last_fill_col = fill_col;
+    }
     meta_put_rec(w, 11u, 2u, 0u, 1u);                             /* v_bar (GDP 11/1) */
     meta_put_i16(w, x0); meta_put_i16(w, y0);
     meta_put_i16(w, x1); meta_put_i16(w, y1);
@@ -861,7 +1071,10 @@ int32_t dri_vdi_meta_bar(dri_vdi_meta_writer_t *w, int16_t x0, int16_t y0, int16
 int32_t dri_vdi_meta_pline(dri_vdi_meta_writer_t *w, const int16_t *xy, uint16_t n_pts, int16_t line_col) {
     uint16_t i;
     if (!w || w->finalized || !xy || n_pts < 2u) return DRI_VDI_ERR_INVAL;
-    meta_put_rec(w, 17u, 0u, 1u, 0u); meta_put_i16(w, line_col);  /* vsl_color */
+    if (w->last_line_col != line_col) {
+        meta_put_rec(w, 17u, 0u, 1u, 0u); meta_put_i16(w, line_col);
+        w->last_line_col = line_col;
+    }
     meta_put_rec(w, 6u, n_pts, 0u, 0u);                           /* v_pline */
     for (i = 0u; i < n_pts; ++i) {
         meta_put_i16(w, xy[2u * i]);
@@ -875,7 +1088,10 @@ int32_t dri_vdi_meta_gtext(dri_vdi_meta_writer_t *w, int16_t x, int16_t y, const
     if (!w || w->finalized || !text) return DRI_VDI_ERR_INVAL;
     len = strlen(text);
     if (len == 0u || len > 120u) return DRI_VDI_ERR_INVAL;
-    meta_put_rec(w, 22u, 0u, 1u, 0u); meta_put_i16(w, text_col);  /* vst_color */
+    if (w->last_text_col != text_col) {
+        meta_put_rec(w, 22u, 0u, 1u, 0u); meta_put_i16(w, text_col);
+        w->last_text_col = text_col;
+    }
     meta_put_rec(w, 8u, 1u, (uint16_t)len, 0u);                   /* v_gtext */
     meta_put_i16(w, x); meta_put_i16(w, y);
     for (i = 0u; i < len; ++i) {

@@ -1178,6 +1178,9 @@ def _resolve_palette(
     }
 
 
+_HATCH_PATTERN_CACHE: dict[tuple[str, tuple[float, float, float], tuple[float, float, float], float], cairo.SurfacePattern] = {}
+
+
 def _make_hatch_pattern(
     kind: str,
     fg: tuple[float, float, float],
@@ -1185,9 +1188,18 @@ def _make_hatch_pattern(
     *,
     alpha: float = 0.95,
 ) -> cairo.SurfacePattern | None:
-    """Create a crisp repeating clean-room Cairo hatch pattern for Litho Hatch '87."""
+    """Create & cache a crisp repeating clean-room Cairo hatch pattern for Litho Hatch '87."""
     if kind == "solid":
         return None
+    key = (
+        str(kind),
+        (round(fg[0], 3), round(fg[1], 3), round(fg[2], 3)),
+        (round(bg[0], 3), round(bg[1], 3), round(bg[2], 3)),
+        round(float(alpha), 3),
+    )
+    cached = _HATCH_PATTERN_CACHE.get(key)
+    if cached is not None:
+        return cached
     tile = 10
     surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, tile, tile)
     pcr = cairo.Context(surf)
@@ -1225,6 +1237,10 @@ def _make_hatch_pattern(
             pcr.fill()
     pat = cairo.SurfacePattern(surf)
     pat.set_extend(cairo.EXTEND_REPEAT)
+    pat.set_filter(cairo.FILTER_NEAREST)
+    if len(_HATCH_PATTERN_CACHE) >= 256:
+        _HATCH_PATTERN_CACHE.pop(next(iter(_HATCH_PATTERN_CACHE)))
+    _HATCH_PATTERN_CACHE[key] = pat
     return pat
 
 
@@ -1893,14 +1909,18 @@ def _render_pie(
                 cr.stroke()
                 cr.restore()
 
-    # Primary top slices
+    # Primary top slices (build ellipse path under scale, then restore CTM to device space
+    # before applying hatch fill so Pixman avoids 7x anisotropic tile resampling)
     for i, (a0, a1, mid, ex, ey) in enumerate(spans):
+        cr.save()
+        cr.new_path()
         cr.save()
         cr.translate(cx + ex, cy + ey)
         cr.scale(1.0, tilt)
         cr.move_to(0.0, 0.0)
         cr.arc(0.0, 0.0, r, a0, a1)
         cr.close_path()
+        cr.restore()
         _set_series_fill(cr, pal, i, alpha=0.95)
         cr.fill_preserve()
         cr.set_source_rgb(*pal["plate"])
@@ -3999,17 +4019,41 @@ class GemGraphGalleryView:
 
     def _on_draw(self, widget: Any, cr: cairo.Context) -> bool:
         alloc = widget.get_allocation()
-        render_graph_gallery(
-            cr,
-            float(alloc.width),
-            float(alloc.height),
-            self._dataset,
-            self._current_opts(),
-            theme=self._theme,
-            app_look=self._get_app_look(),
-            font_scale=self._font_scale,
-            hit_regions=self._hit_regions,
+        w = max(1, int(alloc.width))
+        h = max(1, int(alloc.height))
+        opts = self._current_opts()
+        app_look = self._get_app_look()
+        cache_key = (
+            w,
+            h,
+            id(self._dataset),
+            len(self._dataset.get("models", ())) if isinstance(self._dataset, Mapping) else 0,
+            tuple(sorted((str(k), repr(v)) for k, v in opts.items())),
+            tuple(sorted((str(k), repr(v)) for k, v in (self._theme or {}).items())),
+            str(app_look),
+            round(float(self._font_scale), 3),
         )
+        if getattr(self, "_mfdb_cache_key", None) != cache_key or getattr(self, "_mfdb_surface", None) is None:
+            surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, w, h)
+            bcr = cairo.Context(surf)
+            self._hit_regions.clear()
+            render_graph_gallery(
+                bcr,
+                float(w),
+                float(h),
+                self._dataset,
+                opts,
+                theme=self._theme,
+                app_look=app_look,
+                font_scale=self._font_scale,
+                hit_regions=self._hit_regions,
+            )
+            surf.flush()
+            self._mfdb_surface = surf
+            self._mfdb_cache_key = cache_key
+            self._mfdb_renders = getattr(self, "_mfdb_renders", 0) + 1
+        cr.set_source_surface(self._mfdb_surface, 0.0, 0.0)
+        cr.paint()
         return False
 
     def _on_motion(self, _widget: Any, ev: Any) -> bool:

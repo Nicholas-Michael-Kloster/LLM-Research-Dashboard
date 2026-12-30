@@ -12,6 +12,7 @@ All operations are pure Python stdlib and strictly advisory/clean-room.
 from __future__ import annotations
 
 import collections
+from functools import lru_cache
 import math
 from pathlib import Path
 import struct
@@ -70,6 +71,7 @@ def rgb(color: str) -> tuple[int, int, int]:
     )
 
 
+@lru_cache(maxsize=256)
 def palette_index(color: str) -> int:
     red, green, blue = rgb(color)
     distances = []
@@ -336,6 +338,14 @@ def write_gem(
             )
         )
 
+    # Balma & Fitler Ch 3 Virtual Workstation modal attribute deduplication
+    vdi_state: dict[str, Any] = {}
+
+    def _emit_if_changed(key: str, val: Any, rec_bytes: bytes) -> None:
+        if vdi_state.get(key) != val:
+            vdi_state[key] = val
+            body.extend(rec_bytes)
+
     for item in objects:
         if document.get("layers", {}).get(str(item.get("layer", 1)), True) is False:
             continue
@@ -343,22 +353,24 @@ def write_gem(
         fill = palette_index(item.get("fill", "#ffffff"))
         width = max(1, int(round(float(item.get("width", 1)) * max(1, scale // 2))))
         if "writingMode" in item:
-            body.extend(meta_record(32, integers=(int(item["writingMode"]),)))
-        body.extend(meta_record(16, points=((width, 0),)))
-        if "lineEnds" in item and isinstance(item["lineEnds"], (list, tuple)) and len(item["lineEnds"]) >= 2:
-            body.extend(meta_record(108, integers=(int(item["lineEnds"][0]), int(item["lineEnds"][1]))))
+            wm = int(item["writingMode"])
+            _emit_if_changed("wmode", wm, meta_record(32, integers=(wm,)))
 
         kind = item["kind"]
         if kind == "text":
-            body.extend(meta_record(22, integers=(stroke,)))
+            _emit_if_changed("tcol", stroke, meta_record(22, integers=(stroke,)))
             if "textFont" in item:
-                body.extend(meta_record(21, integers=(int(item["textFont"]),)))
+                tf = int(item["textFont"])
+                _emit_if_changed("tfont", tf, meta_record(21, integers=(tf,)))
             if "textEffects" in item:
-                body.extend(meta_record(106, integers=(int(item["textEffects"]),)))
+                te = int(item["textEffects"])
+                _emit_if_changed("teff", te, meta_record(106, integers=(te,)))
             if "textAlign" in item and isinstance(item["textAlign"], (list, tuple)) and len(item["textAlign"]) >= 2:
-                body.extend(meta_record(39, integers=(int(item["textAlign"][0]), int(item["textAlign"][1]))))
+                ta = (int(item["textAlign"][0]), int(item["textAlign"][1]))
+                _emit_if_changed("talign", ta, meta_record(39, integers=ta))
             if "fontSize" in item:
-                body.extend(meta_record(107, integers=(max(6, min(72, int(round(float(item["fontSize"]))))),)))
+                tpt = max(6, min(72, int(round(float(item["fontSize"])))))
+                _emit_if_changed("tpt", tpt, meta_record(107, integers=(tpt,)))
             characters = [ord(character) if ord(character) <= 255 else 63 for character in str(item["text"])]
             body.extend(meta_record(8, points=((sx(item["x"]), sy(item["y"])),), integers=characters))
             continue
@@ -368,24 +380,33 @@ def write_gem(
             if not m_pts and "x" in item and "y" in item:
                 m_pts = [(sx(item["x"]), sy(item["y"]))]
             if m_pts:
-                body.extend(meta_record(18, integers=(int(item.get("markerType", 3)),)))
-                body.extend(meta_record(19, points=((0, max(1, int(round(float(item.get("markerHeight", 6)) * scale)))),)))
-                body.extend(meta_record(20, integers=(stroke,)))
+                mt = int(item.get("markerType", 3))
+                mh = max(1, int(round(float(item.get("markerHeight", 6)) * scale)))
+                _emit_if_changed("mtype", mt, meta_record(18, integers=(mt,)))
+                _emit_if_changed("mht", mh, meta_record(19, points=((0, mh),)))
+                _emit_if_changed("mcol", stroke, meta_record(20, integers=(stroke,)))
                 body.extend(meta_record(7, points=m_pts))
             continue
 
-        body.extend(meta_record(17, integers=(stroke,)))
-        body.extend(meta_record(15, integers=(int(item.get("lineType", 1)),)))
+        _emit_if_changed("lwidth", width, meta_record(16, points=((width, 0),)))
+        if "lineEnds" in item and isinstance(item["lineEnds"], (list, tuple)) and len(item["lineEnds"]) >= 2:
+            le = (int(item["lineEnds"][0]), int(item["lineEnds"][1]))
+            _emit_if_changed("lends", le, meta_record(108, integers=le))
+        ltype = int(item.get("lineType", 1))
+        _emit_if_changed("lcol", stroke, meta_record(17, integers=(stroke,)))
+        _emit_if_changed("ltype", ltype, meta_record(15, integers=(ltype,)))
+
         hollow = bool(item.get("hollow", True))
         fill_interior = int(item.get("fillInterior", 0 if hollow else 1))
         fill_style = int(item.get("fillStyle", 1))
         if not hollow and fill_interior == 0:
             fill_interior = 1
-        body.extend(meta_record(23, integers=(fill_interior,)))
+        _emit_if_changed("fint", fill_interior, meta_record(23, integers=(fill_interior,)))
         if fill_interior in (2, 3):
-            body.extend(meta_record(24, integers=(fill_style,)))
-        body.extend(meta_record(25, integers=(fill,)))
-        body.extend(meta_record(104, integers=(1,)))
+            _emit_if_changed("fstyle", fill_style, meta_record(24, integers=(fill_style,)))
+        if fill_interior > 0:
+            _emit_if_changed("fcol", fill, meta_record(25, integers=(fill,)))
+            _emit_if_changed("fperim", 1, meta_record(104, integers=(1,)))
 
         if emit_native_gdps and kind == "rectangle":
             x0, y0 = sx(item["x"]), sy(item["y"])
@@ -467,10 +488,12 @@ def read_gem(data: bytes) -> dict[str, Any]:
             raise ValueError("Truncated GEM record")
         command, point_count, integer_count, subcommand = struct.unpack_from("<HHHH", data, offset)
         offset += 8
-        points = []
-        for _ in range(point_count):
-            points.append(struct.unpack_from("<hh", data, offset))
-            offset += 4
+        if point_count:
+            flat_pts = struct.unpack_from(f"<{2 * point_count}h", data, offset)
+            points = [(flat_pts[i], flat_pts[i + 1]) for i in range(0, 2 * point_count, 2)]
+            offset += 4 * point_count
+        else:
+            points = []
         integers = list(struct.unpack_from(f"<{integer_count}h", data, offset)) if integer_count else []
         offset += integer_count * 2
         if offset > len(data):

@@ -328,3 +328,182 @@ def test_track4_rsc_compiler_ipc_userdef_scrap_shell_and_replay_tape(tmp_path: P
     assert aes.shel_read() == ("gem-dashboard", "--session s1")
     assert aes.shel_put("#DESKTOP.INF\nSCALE=1.0\n") > 0
     assert b"DESKTOP.INF" in aes.shel_get()
+
+
+def test_balma_fitler_p1_to_p6_perf_optimizations(tmp_path: Path) -> None:
+    """Verify Balma & Fitler (1986) P1-P6 VDI and Presentation Team performance laws."""
+    import time
+    import cairo
+    import gi
+    gi.require_version("Gtk", "3.0")
+    gi.require_version("Gdk", "3.0")
+    from gi.repository import Gdk, GLib, Gtk  # type: ignore
+
+    from caustic.gem_formats.metafile import read_gem, write_gem
+    from caustic.gem_formats.pt2_compiler import Pt2BarChartItem, Pt2SlideSpec, encode_pt2_pts_slide
+    from caustic.gem_graph_gallery import (
+        GemGraphGalleryView,
+        _HATCH_PATTERN_CACHE,
+        extract_graph_dataset,
+        normalize_graph_prefs,
+        render_graph_gallery,
+    )
+    from caustic.gem_live_telemetry_view import (
+        GemPresentationTeamView,
+        _discover_sysfs_sensors_once,
+        _sample_host_metrics,
+    )
+    from caustic.gem_presentation_deck import (
+        GemSlideShowWindow,
+        build_quickstart_research_deck,
+    )
+    from caustic.gem_vdi_metafile import (
+        parse_gem_metafile,
+        render_gem_metafile_to_context,
+    )
+    from caustic.gem_wordchart_studio import (
+        GemWordchartStudioView,
+        _AREA_PATTERN_CACHE,
+        build_wordchart_from_telemetry,
+        normalize_wordchart_prefs,
+        render_wordchart_plate,
+    )
+
+    # P5: Modal VDI attribute deduplication in write_gem() & encode_pt2_pts_slide()
+    doc_200 = {
+        "canvas": {"width": 800, "height": 600},
+        "objects": [
+            {"kind": "rectangle", "x": i * 2, "y": i * 2, "w": 40, "h": 24,
+             "fill": "#3B82F6", "stroke": "#111827", "fill_style": 1, "layer": 1}
+            for i in range(200)
+        ],
+    }
+    gem_bytes = write_gem(doc_200)
+    parsed_recs = read_gem(gem_bytes)["records"]
+    # Without modal dedup: 1,402 records / 15,682 B; with dedup: < 250 records / < 6,500 B
+    assert len(parsed_recs) < 250, f"expected modal dedup < 250 recs, got {len(parsed_recs)}"
+    assert len(gem_bytes) < 6500, f"expected modal dedup < 6500 B, got {len(gem_bytes)}"
+
+    slide = Pt2SlideSpec(
+        slide_id="PERF01",
+        kicker="BALMA 1986",
+        title="Modal VDI Dedup",
+        subtitle="Zero Redundant Attr Opcodes",
+        bullets=("B1", "B2", "B3", "B4"),
+        metrics=(("K1", "V1"), ("K2", "V2"), ("K3", "V3")),
+        bars=(Pt2BarChartItem("A", 10.0, "10.0"), Pt2BarChartItem("B", 20.0, "20.0")),
+    )
+    pts_raw = encode_pt2_pts_slide(slide, dedup_attrs=False)
+    pts_opt = encode_pt2_pts_slide(slide, dedup_attrs=True)
+    assert len(pts_opt) < len(pts_raw) * 0.80
+    assert len(read_gem(pts_opt)["records"]) < len(read_gem(pts_raw)["records"]) * 0.75
+
+    # P6: Cached bounds(), persistent _VDI_PATTERN_CACHE, and mtime parse cache
+    gem_file = tmp_path / "perf_200.gem"
+    gem_file.write_bytes(gem_bytes)
+    doc1 = parse_gem_metafile(gem_file)
+    doc2 = parse_gem_metafile(gem_file)
+    assert doc1 is doc2, "parse_gem_metafile() must return mtime-cached document"
+    b1 = doc1.bounds()
+    b2 = doc1.bounds()
+    assert b1 == b2 and doc1._cached_bounds == b1
+    surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 640, 480)
+    rinfo = render_gem_metafile_to_context(cairo.Context(surf), doc1, 640, 480)
+    assert rinfo["primitives_drawn"] >= 200
+
+    # P3 & P4: Persistent Litho hatch/area pattern caches + offscreen MFDB cache hits
+    events = [
+        {"seq": i + 1, "model": f"m{i % 3}", "item_id": f"q{i // 3}",
+         "is_correct": (i % 2 == 0), "a_tau": 1 + (i % 2), "phi4": 0.65,
+         "margin": 0.30, "latency_ms": 80 + i}
+        for i in range(24)
+    ]
+    ds = extract_graph_dataset(events, None)
+    g_surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 640, 400)
+    render_graph_gallery(cairo.Context(g_surf), 640, 400, ds, {"graph_type": "pie_3d", "palette_mode": "litho_87"})
+    assert len(_HATCH_PATTERN_CACHE) > 0
+
+    wc = build_wordchart_from_telemetry(events, None, template_id="two_column_decision")
+    w_surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 640, 400)
+    render_wordchart_plate(cairo.Context(w_surf), 640, 400, wc, palette_mode="litho_87")
+    assert len(_AREA_PATTERN_CACHE) > 0
+
+    g_prefs = normalize_graph_prefs({"graph_type": "pie_3d", "palette_mode": "litho_87"})
+    w_prefs = normalize_wordchart_prefs({"template_id": "two_column_decision", "palette_mode": "litho_87"})
+    gv = GemGraphGalleryView(
+        get_graph_prefs=lambda: g_prefs,
+        on_update_graph_prefs=lambda p: g_prefs,
+        get_app_look=lambda: "presentation_obsidian",
+    )
+    gv.set_telemetry(events, None)
+    class _AllocWidget:
+        def __init__(self, w: int, h: int) -> None:
+            self._r = Gdk.Rectangle()
+            self._r.x, self._r.y, self._r.width, self._r.height = 0, 0, w, h
+
+        def get_allocation(self) -> Any:
+            return self._r
+
+    w_box = _AllocWidget(400, 260)
+    t_surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 400, 260)
+    gv._on_draw(w_box, cairo.Context(t_surf))
+    cached_surf_1 = gv._mfdb_surface
+    gv._on_draw(w_box, cairo.Context(t_surf))
+    assert (
+        cached_surf_1 is not None
+        and cached_surf_1.get_width() == 400
+        and gv._mfdb_surface is cached_surf_1
+        and gv._mfdb_renders == 1
+    )
+
+    wv = GemWordchartStudioView(
+        get_wordchart_prefs=lambda: w_prefs,
+        on_update_wordchart_prefs=lambda p: w_prefs,
+        get_graph_prefs=lambda: g_prefs,
+        get_app_look=lambda: "presentation_obsidian",
+    )
+    wv.set_telemetry(events, None)
+    wv._on_draw(w_box, cairo.Context(t_surf))
+    w_cached_1 = wv._mfdb_surface
+    wv._on_draw(w_box, cairo.Context(t_surf))
+    assert (
+        w_cached_1 is not None
+        and w_cached_1.get_width() == 400
+        and wv._mfdb_surface is w_cached_1
+        and wv._mfdb_renders == 1
+    )
+
+    deck = build_quickstart_research_deck(events, None, session_id="perf_test")
+    ss = GemSlideShowWindow(deck, events, None, fullscreen=False)
+    ss._on_draw(w_box, cairo.Context(t_surf))
+    sidx = ss.sequence[ss.cursor]
+    s_cached_1 = ss._slide_mfdb_cache.get((sidx, 400, 260))
+    ss._on_draw(w_box, cairo.Context(t_surf))
+    assert (
+        s_cached_1 is not None
+        and s_cached_1.get_width() == 400
+        and ss._slide_mfdb_cache.get((sidx, 400, 260)) is s_cached_1
+    )
+    ss.window.destroy()
+
+    # P2: Non-blocking async GemPresentationTeamView.refresh() + cached sysfs probe
+    ptv = GemPresentationTeamView()
+    t0 = time.perf_counter()
+    ptv.refresh()
+    dt_ms = (time.perf_counter() - t0) * 1000.0
+    assert dt_ms < 25.0, f"async refresh() blocked GTK thread for {dt_ms:.2f} ms"
+    deadline = time.perf_counter() + 5.0
+    ctx = GLib.MainContext.default()
+    while ptv._refresh_pending and time.perf_counter() < deadline:
+        while ctx.pending():
+            ctx.iteration(False)
+        time.sleep(0.01)
+    buf = ptv._tv.get_buffer()
+    txt = buf.get_text(buf.get_start_iter(), buf.get_end_iter(), True)
+    assert "PRESENTATION TEAM 2.0" in txt
+
+    _discover_sysfs_sensors_once()
+    m1, cpu1 = _sample_host_metrics(None)
+    m2, _ = _sample_host_metrics(cpu1)
+    assert "cpu_pct" in m1 and "tri_line" in m2
+
