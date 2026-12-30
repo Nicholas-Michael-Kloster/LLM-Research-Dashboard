@@ -19,6 +19,7 @@ Axiom: measurement != evidence != belief update != action
 """
 from __future__ import annotations
 
+import copy
 import json
 from pathlib import Path
 import threading
@@ -51,11 +52,17 @@ from .isotope_fusion_studio import (
     compare_gguf_header_specs,
     discover_local_q8_isotopes,
     download_hf_gguf_isotope,
+    export_cgem_recipe,
+    extract_task_keywords,
     get_lab_partners_weights_root,
     import_existing_fused_staff,
     inspect_fusion_environment,
     inspect_gguf_header_summary,
+    load_cgem_recipe,
+    normalize_manual_weights,
+    normalize_task_entry,
     probe_remote_gguf_header,
+    publish_partner_to_huggingface,
     run_isotope_fusion_pipeline,
     search_hf_q8_isotopes,
     set_lab_partners_weights_root,
@@ -278,6 +285,11 @@ class GemIsotopeFusionStudioView:
         self._lora_running: bool = False
         self._lora_cancel: Optional[threading.Event] = None
         self._lora_starter_keys: list[str] = list(LORA_STARTER_DATASETS.keys())
+        self._custom_audition_tasks: list[dict[str, Any]] = []
+        self._custom_heldout_tasks: list[dict[str, Any]] = []
+        self._manual_weights_raw: dict[str, float] = {}
+        self._manual_weight_scales: dict[str, tuple[Gtk.Scale, Gtk.Label]] = {}
+        self._updating_weight_sliders: bool = False
 
         self.create_widget = self._build_create_models_view()
         self.partners_widget = self._build_lab_partners_view()
@@ -782,6 +794,9 @@ class GemIsotopeFusionStudioView:
         self._wiz_prev_btn.set_sensitive(idx > 0)
         self._wiz_next_btn.set_sensitive(idx < len(self._stage_order) - 1)
         self._wiz_status_lbl.set_text(_STAGE_DESCRIPTIONS.get(stage_key, ""))
+        if stage_key == "stage3":
+            self._rebuild_manual_weight_sliders()
+            self._render_tasks_editor()
         if stage_key == "stage4":
             self._refresh_stage4_summary()
         if stage_key == "stage5":
@@ -1123,18 +1138,71 @@ class GemIsotopeFusionStudioView:
         self._lbl_prereg_sha.set_width_chars(8)
         lock_row.pack_start(self._lbl_prereg_sha, True, True, 0)
         knobs.pack_start(lock_row, False, False, 0)
+
+        recipe_io_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        recipe_io_row.pack_start(
+            _action_btn("Export .cgem.json", "Save portable SHA-384 CGEM recipe (zero personal paths)", self._on_export_recipe_clicked),
+            False, False, 0,
+        )
+        recipe_io_row.pack_start(
+            _action_btn("Import .cgem.json", "Load a saved portable .cgem.json recipe into this wizard", self._on_import_recipe_clicked),
+            False, False, 0,
+        )
+        self._lbl_recipe_io_status = Gtk.Label(label="Portable recipe ready", xalign=0)
+        self._lbl_recipe_io_status.get_style_context().add_class("gem-iso-sub")
+        self._lbl_recipe_io_status.set_ellipsize(Pango.EllipsizeMode.END)
+        self._lbl_recipe_io_status.set_width_chars(8)
+        recipe_io_row.pack_start(self._lbl_recipe_io_status, True, True, 0)
+        knobs.pack_start(recipe_io_row, False, False, 0)
         box.pack_start(knobs, False, False, 0)
 
+        # Interactive Normalized Per-Isotope Weight Sliders card
+        slider_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=5)
+        slider_card.get_style_context().add_class("gem-iso-card")
+        sh = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        self._chk_use_manual_weights = Gtk.CheckButton(label="Manual Per-Isotope Weight Sliders")
+        self._chk_use_manual_weights.set_tooltip_text(
+            "Override tournament-derived weights with exact normalized per-isotope slider shares summing to 100%"
+        )
+        self._chk_use_manual_weights.set_active(False)
+        self._chk_use_manual_weights.connect("toggled", self._on_manual_weights_toggled)
+        sh.pack_start(self._chk_use_manual_weights, True, True, 0)
+        self._btn_equalize_weights = _action_btn("Equalize", "Set all selected isotopes to equal weight", self._on_equalize_manual_weights)
+        self._btn_equalize_weights.set_sensitive(False)
+        sh.pack_end(self._btn_equalize_weights, False, False, 0)
+        self._lbl_manual_sum = _pill("AUTO CGEM", "blue")
+        sh.pack_end(self._lbl_manual_sum, False, False, 0)
+        slider_card.pack_start(sh, False, False, 0)
+
+        self._manual_sliders_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        slider_card.pack_start(self._manual_sliders_box, False, False, 0)
+        box.pack_start(slider_card, False, False, 0)
+
+        # Expandable Custom Audition & Disjoint Held-Out Task Editor
         rubric_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=5)
         rubric_card.get_style_context().add_class("gem-iso-card")
-        rt = Gtk.Label(label="Pre-Registered Audition & Disjoint Held-Out Tasks", xalign=0)
+        rt_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        rt = Gtk.Label(label="Audition & Held-Out Task Editor", xalign=0)
         rt.get_style_context().add_class("gem-iso-title")
-        rubric_card.pack_start(rt, False, False, 0)
+        rt.set_ellipsize(Pango.EllipsizeMode.END)
+        rt_row.pack_start(rt, True, True, 0)
+        rt_row.pack_end(
+            _action_btn("Reset", "Restore default tasks for the active archetype preset", self._on_reset_tasks_defaults),
+            False, False, 0,
+        )
+        rt_row.pack_end(
+            _action_btn("+ Add Task", "Add a custom audition or disjoint held-out exam task", lambda: self._open_task_editor_dialog("audition", None), variant="primary"),
+            False, False, 0,
+        )
+        rubric_card.pack_start(rt_row, False, False, 0)
+
         self._lbl_tasks_preview = Gtk.Label(label="", xalign=0)
-        self._lbl_tasks_preview.get_style_context().add_class("gem-iso-mono")
-        self._lbl_tasks_preview.set_line_wrap(True)
-        self._lbl_tasks_preview.set_xalign(0)
+        self._lbl_tasks_preview.get_style_context().add_class("gem-iso-sub")
+        self._lbl_tasks_preview.set_ellipsize(Pango.EllipsizeMode.END)
         rubric_card.pack_start(self._lbl_tasks_preview, False, False, 0)
+
+        self._tasks_editor_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        rubric_card.pack_start(self._tasks_editor_box, False, False, 0)
         box.pack_start(rubric_card, False, False, 0)
 
         return box
@@ -1363,7 +1431,11 @@ class GemIsotopeFusionStudioView:
         self._spn_cap.set_value(float(cg.get("max_single_share", 0.55)))
         self._spn_karcher.set_value(int(cg.get("karcher_iters", 3)))
 
+        self._custom_audition_tasks = copy.deepcopy(list(arch.get("audition_tasks") or []))
+        self._custom_heldout_tasks = copy.deepcopy(list(arch.get("heldout_tasks") or []))
         self._refresh_tasks_preview()
+        self._render_tasks_editor()
+        self._rebuild_manual_weight_sliders()
         self._locked_prereg = None
         self._lbl_prereg_sha.set_text("Not yet locked")
 
@@ -1385,16 +1457,384 @@ class GemIsotopeFusionStudioView:
         self._lbl_prompt_words.set_text(f"{words}w{warn}")
 
     def _refresh_tasks_preview(self) -> None:
+        aud = self._custom_audition_tasks
+        ho = self._custom_heldout_tasks
+        self._lbl_tasks_preview.set_text(
+            f"Audition: {len(aud)} task(s) (derives CGEM weights) · Disjoint Held-Out: {len(ho)} unseen task(s) (Stage 5 McNemar gate)"
+        )
+
+    def _render_tasks_editor(self) -> None:
+        self._refresh_tasks_preview()
+        self._clear_box(self._tasks_editor_box)
+        if not self._custom_audition_tasks and not self._custom_heldout_tasks:
+            lbl = Gtk.Label(label="No tasks configured. Click '+ Add Task' or 'Reset' to restore defaults.", xalign=0)
+            lbl.get_style_context().add_class("gem-iso-sub")
+            self._tasks_editor_box.pack_start(lbl, False, False, 0)
+            self._tasks_editor_box.show_all()
+            return
+
+        for split, tag, variant, items in (
+            ("audition", "AUD", "blue", self._custom_audition_tasks),
+            ("heldout", "HO", "pink", self._custom_heldout_tasks),
+        ):
+            for idx, task in enumerate(items):
+                row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=5)
+                row.pack_start(_pill(tag, variant), False, False, 0)
+                t_lbl = Gtk.Label(label=f"{task.get('title') or task.get('id')}", xalign=0)
+                t_lbl.get_style_context().add_class("gem-iso-mono")
+                t_lbl.set_ellipsize(Pango.EllipsizeMode.END)
+                t_lbl.set_width_chars(10)
+                t_lbl.set_tooltip_text(str(task.get("prompt") or "")[:300])
+                row.pack_start(t_lbl, True, True, 0)
+                row.pack_end(
+                    _action_btn("x", "Remove task", lambda s=split, i=idx: self._delete_custom_task(s, i)),
+                    False, False, 0,
+                )
+                row.pack_end(
+                    _action_btn("Edit", "Edit task prompt, keywords, and word bounds", lambda s=split, i=idx: self._open_task_editor_dialog(s, i)),
+                    False, False, 0,
+                )
+                self._tasks_editor_box.pack_start(row, False, False, 0)
+        self._tasks_editor_box.show_all()
+
+    def _delete_custom_task(self, split: str, idx: int) -> None:
+        target = self._custom_audition_tasks if split == "audition" else self._custom_heldout_tasks
+        if 0 <= idx < len(target):
+            target.pop(idx)
+            self._locked_prereg = None
+            self._lbl_prereg_sha.set_text("Modified (re-lock)")
+            self._render_tasks_editor()
+
+    def _on_reset_tasks_defaults(self) -> None:
         arch = ARCHETYPE_BY_ID.get(self._selected_archetype_id) or LAB_PARTNER_ARCHETYPES[0]
-        aud = arch.get("audition_tasks") or []
-        ho = arch.get("heldout_tasks") or []
-        lines = [f"Audition ({len(aud)} tasks -> derives CGEM weights):"]
-        for t in aud:
-            lines.append(f"  - [{t['id']}] {t['title']}")
-        lines.append(f"Disjoint Held-Out ({len(ho)} unseen tasks -> Stage 5 McNemar gate):")
-        for t in ho:
-            lines.append(f"  - [{t['id']}] {t['title']}")
-        self._lbl_tasks_preview.set_text("\n".join(lines))
+        self._custom_audition_tasks = copy.deepcopy(list(arch.get("audition_tasks") or []))
+        self._custom_heldout_tasks = copy.deepcopy(list(arch.get("heldout_tasks") or []))
+        self._locked_prereg = None
+        self._lbl_prereg_sha.set_text("Reset (re-lock)")
+        self._render_tasks_editor()
+
+    def _open_task_editor_dialog(self, split: str, idx: Optional[int]) -> None:
+        existing: dict[str, Any] = {}
+        if idx is not None:
+            src = self._custom_audition_tasks if split == "audition" else self._custom_heldout_tasks
+            if 0 <= idx < len(src):
+                existing = dict(src[idx])
+
+        dlg = Gtk.Dialog(title="Edit Custom Task" if idx is not None else "Add Custom Audition / Held-Out Task")
+        dlg.set_default_size(520, 380)
+        dlg.add_buttons(Gtk.STOCK_CANCEL, Gtk.ResponseType.CANCEL, "Save Task", Gtk.ResponseType.OK)
+        area = dlg.get_content_area()
+        area.set_border_width(12)
+        area.set_spacing(8)
+
+        grid = Gtk.Grid(column_spacing=8, row_spacing=6)
+        cmb_split = Gtk.ComboBoxText()
+        cmb_split.append_text("Audition (derives CGEM isotope weights)")
+        cmb_split.append_text("Disjoint Held-Out (Stage 5 McNemar gate)")
+        cmb_split.set_active(0 if split == "audition" else 1)
+
+        ent_title = Gtk.Entry()
+        ent_title.set_placeholder_text("Short task title, e.g. Exact McNemar Denominator Check")
+        ent_title.set_text(str(existing.get("title") or ""))
+
+        ent_kw = Gtk.Entry()
+        ent_kw.set_placeholder_text("Comma-separated required terms, e.g. denominator, p=1.0, evidence")
+        ent_kw.set_text(extract_task_keywords(existing) if existing else "")
+
+        spn_min = Gtk.SpinButton.new_with_range(5, 500, 5)
+        spn_min.set_value(int(existing.get("min_words", 15)))
+        spn_max = Gtk.SpinButton.new_with_range(20, 1200, 10)
+        spn_max.set_value(int(existing.get("max_words", 220)))
+        chk_ast = Gtk.CheckButton(label="Run Python AST + runtime metrics verifier on code block")
+        chk_ast.set_active(bool(existing.get("check_python_ast", False)))
+
+        for r, (lab, w) in enumerate((
+            ("Split:", cmb_split),
+            ("Title:", ent_title),
+            ("Required Keywords:", ent_kw),
+            ("Min Words:", spn_min),
+            ("Max Words:", spn_max),
+        )):
+            l = Gtk.Label(label=lab, xalign=0)
+            w.set_hexpand(True)
+            grid.attach(l, 0, r, 1, 1)
+            grid.attach(w, 1, r, 1, 1)
+        area.pack_start(grid, False, False, 0)
+        area.pack_start(chk_ast, False, False, 0)
+
+        area.pack_start(Gtk.Label(label="Prompt:", xalign=0), False, False, 0)
+        tv = Gtk.TextView(wrap_mode=Gtk.WrapMode.WORD_CHAR)
+        tv.get_buffer().set_text(str(existing.get("prompt") or ""))
+        sc = Gtk.ScrolledWindow()
+        sc.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
+        sc.set_min_content_height(110)
+        sc.add(tv)
+        area.pack_start(sc, True, True, 0)
+        dlg.show_all()
+
+        resp = dlg.run()
+        buf = tv.get_buffer()
+        prompt_txt = buf.get_text(buf.get_start_iter(), buf.get_end_iter(), False).strip()
+        new_split = "audition" if cmb_split.get_active() == 0 else "heldout"
+        title_txt = ent_title.get_text().strip()
+        kw_txt = ent_kw.get_text().strip()
+        min_w = int(spn_min.get_value())
+        max_w = int(spn_max.get_value())
+        ast_flag = bool(chk_ast.get_active())
+        dlg.destroy()
+
+        if resp != Gtk.ResponseType.OK or not title_txt or not prompt_txt:
+            return
+
+        payload: dict[str, Any] = {
+            "id": str(existing.get("id") or ""),
+            "title": title_txt,
+            "prompt": prompt_txt,
+            "min_words": min_w,
+            "max_words": max_w,
+            "check_python_ast": ast_flag,
+        }
+        if kw_txt:
+            payload["required_keywords"] = kw_txt
+        elif existing.get("required_groups"):
+            payload["required_groups"] = existing["required_groups"]
+
+        target_list = self._custom_audition_tasks if new_split == "audition" else self._custom_heldout_tasks
+        norm = normalize_task_entry(
+            payload,
+            default_prefix="aud" if new_split == "audition" else "ho",
+            index=len(target_list) + 1,
+        )
+        if idx is not None:
+            orig_list = self._custom_audition_tasks if split == "audition" else self._custom_heldout_tasks
+            if split == new_split and 0 <= idx < len(orig_list):
+                orig_list[idx] = norm
+            else:
+                if 0 <= idx < len(orig_list):
+                    orig_list.pop(idx)
+                target_list.append(norm)
+        else:
+            target_list.append(norm)
+
+        self._locked_prereg = None
+        self._lbl_prereg_sha.set_text("Modified (re-lock)")
+        self._render_tasks_editor()
+
+    # --- Interactive Normalized Per-Isotope Weight Sliders ---
+
+    def _get_normalized_manual_weights(self) -> dict[str, float]:
+        keys = [x["key"] for x in self._selected_isotopes]
+        if not keys:
+            return {}
+        raw = {k: max(0.0, float(self._manual_weights_raw.get(k, 100.0 / len(keys)))) for k in keys}
+        if sum(raw.values()) <= 0.0:
+            raw = {k: 1.0 for k in keys}
+        return normalize_manual_weights(raw, keys=keys)["weights"]
+
+    def _rebuild_manual_weight_sliders(self) -> None:
+        self._clear_box(self._manual_sliders_box)
+        self._manual_weight_scales.clear()
+        keys = [x["key"] for x in self._selected_isotopes]
+        active = bool(self._chk_use_manual_weights.get_active())
+        self._btn_equalize_weights.set_sensitive(active and len(keys) >= 2)
+
+        if len(keys) < 2:
+            msg = "Select >= 2 isotopes in Stage 2 to enable live per-isotope weight sliders."
+            lbl = Gtk.Label(label=msg, xalign=0)
+            lbl.get_style_context().add_class("gem-iso-sub")
+            self._manual_sliders_box.pack_start(lbl, False, False, 0)
+            self._lbl_manual_sum.set_text("AUTO CGEM" if not active else "NEED 2+")
+            self._manual_sliders_box.show_all()
+            return
+
+        # Preserve existing weights for surviving keys, seed newcomers fairly
+        default_val = 100.0 / len(keys)
+        self._manual_weights_raw = {
+            k: float(self._manual_weights_raw.get(k, default_val)) for k in keys
+        }
+        norm = self._get_normalized_manual_weights()
+
+        self._updating_weight_sliders = True
+        try:
+            for iso in self._selected_isotopes:
+                k = iso["key"]
+                row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+                lbl_k = Gtk.Label(label=iso["name"], xalign=0)
+                lbl_k.get_style_context().add_class("gem-iso-mono")
+                lbl_k.set_ellipsize(Pango.EllipsizeMode.END)
+                lbl_k.set_width_chars(10)
+                lbl_k.set_max_width_chars(18)
+
+                scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0.0, 100.0, 1.0)
+                scale.set_draw_value(False)
+                scale.set_hexpand(True)
+                scale.set_value(round(self._manual_weights_raw[k], 1))
+                scale.set_sensitive(active)
+                scale.connect("value-changed", lambda sc, key=k: self._on_weight_slider_changed(key, sc.get_value()))
+
+                pct_lbl = Gtk.Label(label=f"{norm[k] * 100.0:5.1f}%", xalign=1)
+                pct_lbl.get_style_context().add_class("gem-iso-mono")
+                pct_lbl.set_width_chars(6)
+
+                row.pack_start(lbl_k, False, False, 0)
+                row.pack_start(scale, True, True, 0)
+                row.pack_end(pct_lbl, False, False, 0)
+                self._manual_sliders_box.pack_start(row, False, False, 0)
+                self._manual_weight_scales[k] = (scale, pct_lbl)
+        finally:
+            self._updating_weight_sliders = False
+
+        self._refresh_manual_weight_readouts()
+        self._manual_sliders_box.show_all()
+
+    def _refresh_manual_weight_readouts(self) -> None:
+        active = bool(self._chk_use_manual_weights.get_active())
+        if not self._selected_isotopes:
+            self._lbl_manual_sum.set_text("AUTO CGEM")
+            return
+        norm = self._get_normalized_manual_weights()
+        for k, (_sc, pct_lbl) in self._manual_weight_scales.items():
+            pct_lbl.set_text(f"{norm.get(k, 0.0) * 100.0:5.1f}%")
+        if active:
+            self._lbl_manual_sum.set_text(f"SUM {sum(norm.values()) * 100.0:.1f}%")
+        else:
+            self._lbl_manual_sum.set_text("AUTO CGEM")
+
+    def _on_manual_weights_toggled(self, chk: Gtk.CheckButton) -> None:
+        active = bool(chk.get_active())
+        self._btn_equalize_weights.set_sensitive(active and len(self._selected_isotopes) >= 2)
+        for _k, (sc, _lbl) in self._manual_weight_scales.items():
+            sc.set_sensitive(active)
+        self._refresh_manual_weight_readouts()
+
+    def _on_weight_slider_changed(self, key: str, value: float) -> None:
+        if self._updating_weight_sliders:
+            return
+        self._manual_weights_raw[key] = max(0.0, float(value))
+        self._refresh_manual_weight_readouts()
+
+    def _on_equalize_manual_weights(self) -> None:
+        keys = [x["key"] for x in self._selected_isotopes]
+        if not keys:
+            return
+        eq = round(100.0 / len(keys), 1)
+        self._updating_weight_sliders = True
+        try:
+            for k in keys:
+                self._manual_weights_raw[k] = eq
+                if k in self._manual_weight_scales:
+                    self._manual_weight_scales[k][0].set_value(eq)
+        finally:
+            self._updating_weight_sliders = False
+        self._refresh_manual_weight_readouts()
+
+    # --- Portable .cgem.json Recipe Export / Import ---
+
+    def _on_export_recipe_clicked(self) -> None:
+        recipe = self._collect_recipe()
+        dlg = Gtk.FileChooserDialog(
+            title="Export Portable CGEM Recipe (.cgem.json)",
+            action=Gtk.FileChooserAction.SAVE,
+        )
+        dlg.add_buttons(Gtk.STOCK_CANCEL, Gtk.ResponseType.CANCEL, Gtk.STOCK_SAVE, Gtk.ResponseType.OK)
+        dlg.set_do_overwrite_confirmation(True)
+        dlg.set_current_name(f"{recipe['partner_id']}.cgem.json")
+        resp = dlg.run()
+        fname = dlg.get_filename()
+        dlg.destroy()
+        if resp != Gtk.ResponseType.OK or not fname:
+            return
+        try:
+            out = export_cgem_recipe(recipe, fname)
+            self._lbl_recipe_io_status.set_text(f"Exported ({out['recipe_sha384'][:14]}...)")
+            self._emit_status(f"Exported portable recipe to {out['path']}")
+        except Exception as exc:
+            self._lbl_recipe_io_status.set_text(f"Export error: {exc}")
+
+    def _on_import_recipe_clicked(self) -> None:
+        dlg = Gtk.FileChooserDialog(
+            title="Import Portable CGEM Recipe (.cgem.json)",
+            action=Gtk.FileChooserAction.OPEN,
+        )
+        dlg.add_buttons(Gtk.STOCK_CANCEL, Gtk.ResponseType.CANCEL, Gtk.STOCK_OPEN, Gtk.ResponseType.OK)
+        flt = Gtk.FileFilter()
+        flt.set_name("CGEM Recipes (*.cgem.json, *.json)")
+        flt.add_pattern("*.cgem.json")
+        flt.add_pattern("*.json")
+        dlg.add_filter(flt)
+        resp = dlg.run()
+        fname = dlg.get_filename()
+        dlg.destroy()
+        if resp != Gtk.ResponseType.OK or not fname:
+            return
+        try:
+            loaded = load_cgem_recipe(fname)
+            self.apply_loaded_recipe(loaded["recipe"])
+            sha_ok = "SHA-384 OK" if loaded["sha384_valid"] else "EDITED"
+            self._lbl_recipe_io_status.set_text(f"Imported ({sha_ok})")
+            self._emit_status(f"Imported CGEM recipe '{loaded['recipe']['name']}' ({sha_ok})")
+        except Exception as exc:
+            self._lbl_recipe_io_status.set_text(f"Import error: {exc}")
+
+    def apply_loaded_recipe(self, recipe: Mapping[str, Any]) -> None:
+        """Apply a loaded `.cgem.json` recipe cleanly across Stages 1-3."""
+        aid = str(recipe.get("archetype_id") or "custom_blank")
+        if aid in ARCHETYPE_BY_ID:
+            self._selected_archetype_id = aid
+            for k, btn in self._archetype_buttons.items():
+                ctx = btn.get_style_context()
+                if k == aid:
+                    ctx.add_class("gem-iso-step-btn-active")
+                else:
+                    ctx.remove_class("gem-iso-step-btn-active")
+
+        self._generation = max(1, int(recipe.get("generation") or 1))
+        self._chk_is_partner.set_active(bool(recipe.get("is_lab_partner", True)))
+        self._ent_name.set_text(str(recipe.get("name") or ""))
+        self._ent_role.set_text(str(recipe.get("role_label") or ""))
+        self._ent_motto.set_text(str(recipe.get("desk_motto") or ""))
+        if recipe.get("ollama_base_name"):
+            self._ent_ollama_base.set_text(str(recipe["ollama_base_name"]))
+
+        bk = str(recipe.get("backbone_id") or "custom")
+        if bk in self._backbone_keys:
+            self._cmb_backbone.set_active(self._backbone_keys.index(bk))
+        if recipe.get("system_prompt") is not None:
+            self._txt_sys_prompt.get_buffer().set_text(str(recipe["system_prompt"]))
+
+        rt = dict(recipe.get("runtime") or {})
+        if rt:
+            self._spn_temp.set_value(float(rt.get("temperature", 0.40)))
+            self._spn_top_p.set_value(float(rt.get("top_p", 0.90)))
+            self._spn_top_k.set_value(int(rt.get("top_k", 40)))
+            self._spn_repeat.set_value(float(rt.get("repeat_penalty", 1.07)))
+            self._spn_ctx.set_value(int(rt.get("num_ctx", 2048)))
+
+        cg = dict(recipe.get("cgem") or {})
+        self._cmb_formula.set_active(1 if recipe.get("formula_mode") == "creative" else 0)
+        if cg:
+            self._spn_tau.set_value(float(cg.get("tau", 0.12)))
+            self._spn_tpow.set_value(float(cg.get("temperature_power", 2.5)))
+            self._spn_floor.set_value(float(cg.get("min_score_floor", 65.0)))
+            self._spn_cap.set_value(float(cg.get("max_single_share", 0.55)))
+            self._spn_karcher.set_value(int(cg.get("karcher_iters", 3)))
+            self._cmb_quant.set_active(1 if str(cg.get("quant_type", "Q4_K_M")).upper() == "Q8_0" else 0)
+
+        if recipe.get("audition_tasks") is not None:
+            self._custom_audition_tasks = copy.deepcopy(list(recipe["audition_tasks"]))
+        if recipe.get("heldout_tasks") is not None:
+            self._custom_heldout_tasks = copy.deepcopy(list(recipe["heldout_tasks"]))
+
+        use_mw = bool(recipe.get("use_manual_weights", False))
+        self._chk_use_manual_weights.set_active(use_mw)
+        raw_mw = recipe.get("manual_weights")
+        if isinstance(raw_mw, Mapping) and raw_mw:
+            self._manual_weights_raw = {str(k): round(float(v) * 100.0, 2) for k, v in raw_mw.items()}
+
+        self._render_tasks_editor()
+        self._rebuild_manual_weight_sliders()
+        self._locked_prereg = None
+        self._lbl_prereg_sha.set_text("Imported (lock before run)")
 
     def _collect_recipe(self) -> dict[str, Any]:
         arch = ARCHETYPE_BY_ID.get(self._selected_archetype_id) or LAB_PARTNER_ARCHETYPES[0]
@@ -1404,6 +1844,8 @@ class GemIsotopeFusionStudioView:
         bk_id = self._backbone_keys[bk_idx] if bk_idx < len(self._backbone_keys) else "custom"
         quant_sel = "Q4_K_M" if self._cmb_quant.get_active() == 0 else "Q8_0"
         name = self._ent_name.get_text().strip() or arch["name"]
+        use_mw = bool(self._chk_use_manual_weights.get_active()) and len(self._selected_isotopes) >= 2
+        mw_dict = self._get_normalized_manual_weights() if use_mw else {}
         return {
             "partner_id": slugify_partner_id(name),
             "name": name,
@@ -1418,6 +1860,8 @@ class GemIsotopeFusionStudioView:
             "system_prompt": sys_txt,
             "mmproj_path": self._ent_mmproj.get_text().strip(),
             "isotopes": list(self._selected_isotopes),
+            "use_manual_weights": use_mw,
+            "manual_weights": mw_dict,
             "cgem": {
                 "tau": round(self._spn_tau.get_value(), 2),
                 "temperature_power": round(self._spn_tpow.get_value(), 2),
@@ -1435,8 +1879,8 @@ class GemIsotopeFusionStudioView:
                 "repeat_penalty": round(self._spn_repeat.get_value(), 2),
                 "num_ctx": int(self._spn_ctx.get_value()),
             },
-            "audition_tasks": list(arch.get("audition_tasks") or []),
-            "heldout_tasks": list(arch.get("heldout_tasks") or []),
+            "audition_tasks": copy.deepcopy(self._custom_audition_tasks),
+            "heldout_tasks": copy.deepcopy(self._custom_heldout_tasks),
         }
 
     # --- Storage Pool & Quantizer Pre-Flight Helpers ---
@@ -1775,6 +2219,7 @@ class GemIsotopeFusionStudioView:
             row.pack_end(_action_btn("x", "Remove isotope from basket", lambda p=iso["path"]: self._remove_isotope(p)), False, False, 0)
             self._basket_list.pack_start(row, False, False, 0)
         self._basket_list.show_all()
+        self._rebuild_manual_weight_sliders()
 
     def _on_verify_stage1(self) -> None:
         if len(self._selected_isotopes) < 2:
@@ -1831,7 +2276,13 @@ class GemIsotopeFusionStudioView:
             quant_type=str(cg["quant_type"]),
             skip_quantize=(not will_quant),
         )
-        mode = "Fast Offline Equal-Weight Fusion" if self._chk_skip_tournament.get_active() else "Full 5-Stage Live Optical Tournament + Held-Out Exam"
+        if r.get("use_manual_weights") and r.get("manual_weights"):
+            mw_str = ", ".join(f"{k}={v * 100:.1f}%" for k, v in r["manual_weights"].items())
+            mode = f"Manual Per-Isotope Slider Weights ({mw_str})"
+        elif self._chk_skip_tournament.get_active():
+            mode = "Fast Offline Equal-Weight Fusion"
+        else:
+            mode = f"Full 5-Stage Live Optical Tournament ({len(r['audition_tasks'])} aud / {len(r['heldout_tasks'])} held-out)"
         q_str = f"ready ({q_info.get('source')})" if q_info.get("found") else "missing (will keep Q8_0)"
         lines = [
             f"Partner / Model : {r['name']} ({r['role_label']}) · Gen {r['generation']}",
@@ -1874,6 +2325,11 @@ class GemIsotopeFusionStudioView:
 
         skip_tourn = bool(self._chk_skip_tournament.get_active())
         skip_q = self._cmb_quant.get_active() == 1
+        manual_w_list = (
+            [float(recipe["manual_weights"][x["key"]]) for x in recipe["isotopes"]]
+            if recipe.get("use_manual_weights") and recipe.get("manual_weights")
+            else None
+        )
 
         def on_prog(ev: dict[str, Any]) -> None:
             frac = max(0.0, min(1.0, float(ev.get("fraction") or 0.0)))
@@ -1888,6 +2344,7 @@ class GemIsotopeFusionStudioView:
                 report = run_isotope_fusion_pipeline(
                     recipe,
                     skip_tournament=skip_tourn,
+                    manual_weights=manual_w_list,
                     skip_quantize=skip_q,
                     on_progress=on_prog,
                     cancel_event=self._fusion_cancel,
@@ -2060,6 +2517,9 @@ class GemIsotopeFusionStudioView:
             f"SHA-384    : {str(partner.get('receipt_sha384') or 'n/a')[:36]}...",
             f"Report     : {partner.get('report_path') or 'n/a'}",
         ]
+        hf_pub = partner.get("hf_published") or {}
+        if hf_pub.get("repo_url"):
+            lines.append(f"HF Hub     : {hf_pub['repo_url']} ({hf_pub.get('published_utc', '')})")
         tv = Gtk.Label(label="\n".join(lines), xalign=0)
         tv.get_style_context().add_class("gem-iso-mono")
         tv.set_selectable(True)
@@ -2067,14 +2527,144 @@ class GemIsotopeFusionStudioView:
         tv.set_max_width_chars(56)
         box.pack_start(tv, False, False, 0)
 
+        act_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        act_row.pack_start(
+            _action_btn(
+                "Publish to Hugging Face",
+                "Dry-run sanitized model card + .cgem.json preview before uploading to Hugging Face Hub",
+                lambda item=dict(partner), p=pop: (p.popdown(), self._open_hf_publish_dialog(item)),
+                variant="primary",
+            ),
+            False, False, 0,
+        )
         if not partner.get("promoted_to_latest"):
-            box.pack_start(
+            act_row.pack_start(
                 _action_btn("Approve & Promote :latest", "Audited sign-off to promote held candidate", lambda pid=partner["partner_id"], p=pop: (p.popdown(), self._prompt_override_promote(pid)), variant="pink"),
                 False, False, 0,
             )
+        box.pack_start(act_row, False, False, 0)
         box.show_all()
         pop.add(box)
         pop.popup()
+
+    def _open_hf_publish_dialog(self, partner: Mapping[str, Any]) -> None:
+        pid = str(partner.get("partner_id") or "")
+        default_owner = "your-hf-handle"
+        try:
+            from .gem_huggingface_app import get_hf_link_status
+            st = get_hf_link_status()
+            uname = str((st.get("hf_profile") or {}).get("username") or "").strip()
+            if uname:
+                default_owner = uname
+        except Exception:
+            pass
+        prev_repo = str((partner.get("hf_published") or {}).get("repo_id") or "")
+        init_repo = prev_repo or f"{default_owner}/{pid}-gem"
+
+        dlg = Gtk.Dialog(title=f"Publish {partner.get('name', pid)} to Hugging Face (Dry-Run Preview)")
+        dlg.set_default_size(620, 500)
+        dlg.add_buttons(Gtk.STOCK_CLOSE, Gtk.ResponseType.CLOSE)
+        area = dlg.get_content_area()
+        area.set_border_width(12)
+        area.set_spacing(8)
+
+        form = Gtk.Grid(column_spacing=8, row_spacing=5)
+        ent_repo = Gtk.Entry()
+        ent_repo.set_text(init_repo)
+        ent_repo.set_hexpand(True)
+        ent_lic = Gtk.Entry()
+        ent_lic.set_text("apache-2.0")
+        chk_priv = Gtk.CheckButton(label="Private repository")
+        chk_gguf = Gtk.CheckButton(label="Include local GGUF weights file (multi-GB upload)")
+        form.attach(Gtk.Label(label="HF Repo ID:", xalign=0), 0, 0, 1, 1)
+        form.attach(ent_repo, 1, 0, 1, 1)
+        form.attach(Gtk.Label(label="License:", xalign=0), 0, 1, 1, 1)
+        form.attach(ent_lic, 1, 1, 1, 1)
+        area.pack_start(form, False, False, 0)
+
+        opt_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        opt_row.pack_start(chk_priv, False, False, 0)
+        opt_row.pack_start(chk_gguf, False, False, 0)
+        area.pack_start(opt_row, False, False, 0)
+
+        lbl_status = Gtk.Label(label="Running dry-run hygiene & manifest check...", xalign=0)
+        lbl_status.get_style_context().add_class("gem-iso-mono")
+        lbl_status.set_line_wrap(True)
+        area.pack_start(lbl_status, False, False, 0)
+
+        tv_card = Gtk.TextView(editable=False, wrap_mode=Gtk.WrapMode.WORD_CHAR)
+        tv_card.get_style_context().add_class("gem-iso-mono")
+        sc = Gtk.ScrolledWindow()
+        sc.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
+        sc.set_min_content_height(240)
+        sc.add(tv_card)
+        area.pack_start(sc, True, True, 0)
+
+        btn_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        btn_upload = Gtk.Button(label="Confirm & Upload to HF")
+        btn_upload.get_style_context().add_class("gem-iso-action")
+        btn_upload.get_style_context().add_class("gem-iso-action-pink")
+        btn_upload.set_sensitive(False)
+
+        def run_preview(*_a: Any) -> None:
+            rid = ent_repo.get_text().strip()
+            res = publish_partner_to_huggingface(
+                pid,
+                rid,
+                registry=self.registry,
+                dry_run=True,
+                private=bool(chk_priv.get_active()),
+                include_gguf=bool(chk_gguf.get_active()),
+                license_id=ent_lic.get_text().strip() or "apache-2.0",
+            )
+            tv_card.get_buffer().set_text(str(res.get("model_card_markdown") or res.get("error") or ""))
+            if not res.get("ok"):
+                lbl_status.set_text(f"BLOCKED: {res.get('error')}")
+                btn_upload.set_sensitive(False)
+                return
+            files_desc = ", ".join(f"{f['path_in_repo']} ({f['size_bytes']} B)" for f in res.get("files") or [])
+            tok_txt = f"Token READY ({res.get('token_masked')})" if res.get("token_available") else "No HF token (link in HF Hub to upload)"
+            lbl_status.set_text(f"DRY-RUN CLEAN | {tok_txt} | Staged: {files_desc}")
+            btn_upload.set_sensitive(bool(res.get("token_available")))
+
+        def run_upload(*_a: Any) -> None:
+            rid = ent_repo.get_text().strip()
+            btn_upload.set_sensitive(False)
+            lbl_status.set_text(f"Uploading sanitized card & recipe to https://huggingface.co/{rid} ...")
+
+            def work() -> None:
+                res = publish_partner_to_huggingface(
+                    pid,
+                    rid,
+                    registry=self.registry,
+                    dry_run=False,
+                    private=bool(chk_priv.get_active()),
+                    include_gguf=bool(chk_gguf.get_active()),
+                    license_id=ent_lic.get_text().strip() or "apache-2.0",
+                )
+                def finish() -> bool:
+                    if res.get("ok"):
+                        lbl_status.set_text(f"PUBLISHED: {res.get('repo_url')} (card SHA-384 {str(res.get('card_sha384'))[:14]}...)")
+                        self.refresh_partners()
+                        self._emit_status(f"Published {partner.get('name', pid)} to {res.get('repo_url')}")
+                    else:
+                        lbl_status.set_text(f"UPLOAD FAILED: {res.get('error')}")
+                        btn_upload.set_sensitive(True)
+                    return False
+                GLib.idle_add(finish)
+
+            threading.Thread(target=work, daemon=True).start()
+
+        btn_prev = _action_btn("Refresh Dry-Run Preview", "Re-scan PII/em-dash hygiene and regenerate model card preview", run_preview, variant="primary")
+        btn_upload.connect("clicked", run_upload)
+        btn_row.pack_start(btn_prev, False, False, 0)
+        btn_row.pack_end(btn_upload, False, False, 0)
+        area.pack_start(btn_row, False, False, 0)
+
+        dlg.show_all()
+        run_preview()
+        dlg.run()
+        dlg.destroy()
 
     def refresh_partners(self) -> None:
         div = self.registry.compute_bench_diversity()

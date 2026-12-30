@@ -4345,33 +4345,40 @@ def build_parser() -> argparse.ArgumentParser:
         "partner_action",
         nargs="?",
         default="list",
-        choices=["list", "import", "diversity", "pair", "archetypes", "promote", "ask"],
-        help="Action: list, import, diversity, pair, archetypes, promote, or ask.",
+        choices=["list", "import", "diversity", "pair", "archetypes", "promote", "ask", "publish"],
+        help="Action: list, import, diversity, pair, archetypes, promote, ask, or publish.",
     )
-    lp_p.add_argument("target", nargs="?", default="", help="Partner ID (for promote) or prompt (for ask).")
+    lp_p.add_argument("target", nargs="?", default="", help="Partner ID (for promote/publish) or prompt (for ask).")
     lp_p.add_argument("--target", dest="pair_target", default="", help="Optional preferred target partner ID for `pair`.")
     lp_p.add_argument("--ids", default="", help="Comma-separated partner IDs for `ask`.")
     lp_p.add_argument("--reason", default="", help="Audit reason for manual `promote` override.")
+    lp_p.add_argument("--repo", default="", help="Target Hugging Face repo ID (<owner>/<name>) for `publish`.")
+    lp_p.add_argument("--confirm", action="store_true", help="Actually upload to Hugging Face (default is safe dry-run preview).")
+    lp_p.add_argument("--private", action="store_true", help="Create/update target Hugging Face repo as private.")
+    lp_p.add_argument("--include-gguf", action="store_true", help="Include local runtime GGUF binary in `publish` manifest.")
+    lp_p.add_argument("--license", default="apache-2.0", help="SPDX license ID for generated Hugging Face model card.")
     lp_p.add_argument("--registry", default="", help="Optional custom Lab Partners registry.json path.")
     lp_p.add_argument("--json", action="store_true")
 
     fs_p = sub.add_parser(
         "fuse",
-        help="Isotope Fusion Studio (CGEM): Stage 0 HTTP-Range probe, Stage 1 vet, local/HF discovery, and streaming Karcher SLERP.",
+        help="Isotope Fusion Studio (CGEM): Stage 0 HTTP-Range probe, Stage 1 vet, local/HF discovery, .cgem.json recipes, and streaming Karcher SLERP.",
     )
     fs_p.add_argument(
         "fuse_action",
         nargs="?",
         default="local",
-        choices=["local", "search", "probe", "vet", "run", "env", "set-pool"],
-        help="Action: local, search, probe, vet, run, env, or set-pool.",
+        choices=["local", "search", "probe", "vet", "run", "env", "set-pool", "export-recipe", "import-recipe"],
+        help="Action: local, search, probe, vet, run, env, set-pool, export-recipe, or import-recipe.",
     )
-    fs_p.add_argument("args", nargs="*", help="Query (search), repo/url (probe), GGUF paths (vet), or target path (set-pool).")
+    fs_p.add_argument("args", nargs="*", help="Query (search), repo/url (probe), GGUF paths (vet), path (set-pool / import-recipe).")
     fs_p.add_argument("--filename", default="", help="Remote GGUF filename inside HF repo for `probe`.")
     fs_p.add_argument("--anchor", default="", help="Local anchor GGUF path to compare against in `probe`.")
-    fs_p.add_argument("--name", default="", help="Partner or model display name for `run`.")
-    fs_p.add_argument("--archetype", default="skeptical_reviewer", help="Archetype preset ID for `run`.")
-    fs_p.add_argument("--isotopes", default="", help="Comma-separated local Q8_0/F16/F32 GGUF paths for `run`.")
+    fs_p.add_argument("--name", default="", help="Partner or model display name for `run` / `export-recipe`.")
+    fs_p.add_argument("--archetype", default="skeptical_reviewer", help="Archetype preset ID for `run` / `export-recipe`.")
+    fs_p.add_argument("--isotopes", default="", help="Comma-separated local Q8_0/F16/F32 GGUF paths for `run` / `export-recipe`.")
+    fs_p.add_argument("--recipe", default="", help="Optional `.cgem.json` recipe file to execute in `run`.")
+    fs_p.add_argument("--out", default="", help="Output `.cgem.json` path for `export-recipe`.")
     fs_p.add_argument("--mmproj", default="", help="Optional BF16 mmproj GGUF path for vision.")
     fs_p.add_argument("--weights", default="", help="Optional comma-separated manual isotope weights.")
     fs_p.add_argument("--weights-dir", default="", help="Target weights storage pool directory for `run` (overrides default pool).")
@@ -6981,6 +6988,7 @@ def cmd_partners(args: argparse.Namespace) -> int:
         LabPartnerRegistry,
         ask_lab_partners_bench,
         import_existing_fused_staff,
+        publish_partner_to_huggingface,
     )
 
     reg = LabPartnerRegistry(args.registry or None)
@@ -7029,6 +7037,32 @@ def cmd_partners(args: argparse.Namespace) -> int:
         res = reg.approve_override_promotion(pid, reason=str(args.reason or "CLI audited sign-off"))
         print(json.dumps(res, indent=2, ensure_ascii=True) if args.json else f"[partners promote] ok={res.get('ok')} partner={pid}")
         return 0 if res.get("ok") else 2
+    if act == "publish":
+        pid = str(args.target or "").strip()
+        repo_id = str(getattr(args, "repo", "") or "").strip()
+        if not pid or not repo_id:
+            print("error: provide <partner_id> and --repo <owner/name> for `partners publish`", file=sys.stderr)
+            return 2
+        res = publish_partner_to_huggingface(
+            pid,
+            repo_id,
+            registry=reg,
+            dry_run=not bool(getattr(args, "confirm", False)),
+            private=bool(getattr(args, "private", False)),
+            include_gguf=bool(getattr(args, "include_gguf", False)),
+            license_id=str(getattr(args, "license", "apache-2.0") or "apache-2.0"),
+        )
+        if args.json:
+            print(json.dumps(res, indent=2, ensure_ascii=True))
+        elif res.get("ok"):
+            mode = "DRY-RUN PREVIEW" if res.get("dry_run") else "PUBLISHED"
+            fnames = ", ".join(f["path_in_repo"] for f in (res.get("files") or []))
+            print(f"[partners publish] {mode} repo={res['repo_url']} files=[{fnames}] card_sha384={str(res.get('card_sha384'))[:16]}")
+            if res.get("dry_run"):
+                print("  Pass --confirm to execute the actual Hugging Face Hub upload.")
+        else:
+            print(f"[partners publish] BLOCKED/ERROR: {res.get('error')}", file=sys.stderr)
+        return 0 if res.get("ok") else 2
     if act == "ask":
         prompt = str(args.target or "").strip()
         ids = [x.strip() for x in str(args.ids or "").split(",") if x.strip()]
@@ -7064,8 +7098,10 @@ def cmd_fuse(args: argparse.Namespace) -> int:
         LabPartnerRegistry,
         compare_gguf_header_specs,
         discover_local_q8_isotopes,
+        export_cgem_recipe,
         inspect_fusion_environment,
         inspect_gguf_header_summary,
+        load_cgem_recipe,
         probe_remote_gguf_header,
         run_isotope_fusion_pipeline,
         search_hf_q8_isotopes,
@@ -7167,14 +7203,15 @@ def cmd_fuse(args: argparse.Namespace) -> int:
             tc = res["tensor_compatibility"]
             print(f"[fuse vet] ok={res['ok']} criticals={res['total_criticals']} arch={tc.get('arch')} shared_tensors={tc.get('shared_tensors')} sha384={res['receipt_sha384'][:16]}")
         return 0 if res["ok"] else 2
-    if act == "run":
-        iso_paths = [x.strip() for x in str(args.isotopes or "").split(",") if x.strip()]
-        if len(iso_paths) < 2:
-            print("error: pass --isotopes path1.gguf,path2.gguf for `fuse run`", file=sys.stderr)
+    if act == "export-recipe":
+        out_path = str(getattr(args, "out", "") or (pos[0] if pos else "")).strip()
+        if not out_path:
+            print("error: pass --out <path.cgem.json> for `fuse export-recipe`", file=sys.stderr)
             return 2
         arch = ARCHETYPE_BY_ID.get(args.archetype) or ARCHETYPE_BY_ID["skeptical_reviewer"]
         name = str(args.name or arch["name"]).strip()
-        manual_w = [float(x) for x in args.weights.split(",") if x.strip()] if args.weights else None
+        iso_paths = [x.strip() for x in str(args.isotopes or "").split(",") if x.strip()]
+        manual_w = [float(x) for x in args.weights.split(",") if x.strip()] if args.weights else []
         recipe = {
             "partner_id": slugify_partner_id(name),
             "name": name,
@@ -7188,11 +7225,71 @@ def cmd_fuse(args: argparse.Namespace) -> int:
             "system_prompt": arch["system_prompt"],
             "mmproj_path": str(args.mmproj or ""),
             "isotopes": [{"key": slugify_partner_id(Path(p).stem), "path": p} for p in iso_paths],
+            "use_manual_weights": bool(manual_w),
+            "manual_weights": manual_w,
             "cgem": dict(arch["cgem"]),
             "runtime": dict(arch["runtime"]),
             "audition_tasks": list(arch["audition_tasks"]),
             "heldout_tasks": list(arch["heldout_tasks"]),
         }
+        res = export_cgem_recipe(recipe, out_path)
+        if args.json:
+            print(json.dumps(res, indent=2, ensure_ascii=True))
+        else:
+            print(f"[fuse export-recipe] wrote {res['path']} (SHA-384 {res['recipe_sha384'][:16]}...)")
+        return 0
+    if act == "import-recipe":
+        rec_path = (pos[0] if pos else "") or str(getattr(args, "recipe", "") or "")
+        if not rec_path:
+            print("error: provide a .cgem.json path for `fuse import-recipe <path>`", file=sys.stderr)
+            return 2
+        res = load_cgem_recipe(rec_path)
+        if args.json:
+            print(json.dumps(res, indent=2, ensure_ascii=True))
+        else:
+            r = res["recipe"]
+            print(
+                f"[fuse import-recipe] ok=True name={r['name']!r} sha384_valid={res['sha384_valid']} "
+                f"aud={len(r['audition_tasks'])} ho={len(r['heldout_tasks'])} clean={res['hygiene']['clean']}"
+            )
+        return 0
+    if act == "run":
+        iso_paths = [x.strip() for x in str(args.isotopes or "").split(",") if x.strip()]
+        if len(iso_paths) < 2:
+            print("error: pass --isotopes path1.gguf,path2.gguf for `fuse run`", file=sys.stderr)
+            return 2
+        recipe_file = str(getattr(args, "recipe", "") or "").strip()
+        if recipe_file:
+            loaded = load_cgem_recipe(recipe_file)
+            recipe = dict(loaded["recipe"])
+            if args.name:
+                recipe["name"] = str(args.name).strip()
+                recipe["partner_id"] = slugify_partner_id(recipe["name"])
+            recipe["isotopes"] = [{"key": slugify_partner_id(Path(p).stem), "path": p} for p in iso_paths]
+            if args.mmproj:
+                recipe["mmproj_path"] = str(args.mmproj)
+        else:
+            arch = ARCHETYPE_BY_ID.get(args.archetype) or ARCHETYPE_BY_ID["skeptical_reviewer"]
+            name = str(args.name or arch["name"]).strip()
+            recipe = {
+                "partner_id": slugify_partner_id(name),
+                "name": name,
+                "role_label": arch["role_label"],
+                "desk_motto": arch["desk_motto"],
+                "is_lab_partner": True,
+                "archetype_id": arch["id"],
+                "backbone_id": arch["recommended_backbone"],
+                "ollama_base_name": f"gem-partner-{slugify_partner_id(name)}",
+                "formula_mode": arch["formula_mode"],
+                "system_prompt": arch["system_prompt"],
+                "mmproj_path": str(args.mmproj or ""),
+                "isotopes": [{"key": slugify_partner_id(Path(p).stem), "path": p} for p in iso_paths],
+                "cgem": dict(arch["cgem"]),
+                "runtime": dict(arch["runtime"]),
+                "audition_tasks": list(arch["audition_tasks"]),
+                "heldout_tasks": list(arch["heldout_tasks"]),
+            }
+        manual_w = [float(x) for x in args.weights.split(",") if x.strip()] if args.weights else None
         try:
             rep = run_isotope_fusion_pipeline(
                 recipe,

@@ -72,6 +72,8 @@ from .supply_chain_vet import scan_gguf_supply_chain
 
 ISOTOPE_STUDIO_CONTRACT: str = "gem-isotope-fusion-studio/v1.0"
 LAB_PARTNERS_REGISTRY_CONTRACT: str = "gem-lab-partners-registry/v1.0"
+CGEM_RECIPE_CONTRACT: str = "gem-cgem-recipe/v1.0"
+HF_PUBLISH_CONTRACT: str = "gem-hf-partner-publish/v1.0"
 SUPPORTED_MERGE_GGML_TYPES: frozenset[int] = frozenset({0, 1, 8})  # F32, F16, Q8_0
 GGML_TYPE_NAMES: dict[int, str] = {
     0: "F32",
@@ -98,6 +100,15 @@ _PRIVACY_LEAK_RE = re.compile(
     r"\b\d{3}-\d{2}-\d{4}\b|BEGIN\s+(?:RSA|EC|OPENSSH)\s+PRIVATE\s+KEY)",
     re.I,
 )
+_PUBLISH_SECRET_PII_RE = re.compile(
+    r"(?:/home/[a-zA-Z0-9._-]+|/Users/[a-zA-Z0-9._-]+|[A-Za-z]:\\Users\\[a-zA-Z0-9._-]+|"
+    r"hf_[A-Za-z0-9]{16,}|sk-[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|"
+    r"AIza[0-9A-Za-z_-]{30,}|\b\d{3}-\d{2}-\d{4}\b|"
+    r"BEGIN\s+(?:RSA|EC|OPENSSH|DSA|PGP)\s+PRIVATE\s+KEY|"
+    r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b)",
+    re.I,
+)
+_HF_REPO_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}/[A-Za-z0-9][A-Za-z0-9._-]{0,95}$")
 _SLUG_RE = re.compile(r"[^a-z0-9]+")
 
 
@@ -2027,6 +2038,7 @@ def vet_and_check_isotopes(isotope_paths: Sequence[str | Path]) -> dict[str, Any
     return out
 
 
+
 # ==============================================================================
 # Stage 2-3: Deterministic Rubric Scoring, Swellmark R100, & CGEM Weighting
 # ==============================================================================
@@ -2526,20 +2538,24 @@ def run_isotope_fusion_pipeline(
     tournament_summary: dict[str, Any] = {}
     weight_derivation: dict[str, Any] = {}
 
+    if manual_weights is None and bool(recipe.get("use_manual_weights")) and recipe.get("manual_weights"):
+        raw_mw = recipe.get("manual_weights")
+        if isinstance(raw_mw, Mapping):
+            manual_weights = [float(raw_mw.get(k, 0.0)) for k in iso_keys]
+        elif isinstance(raw_mw, Sequence) and len(raw_mw) == len(iso_keys):
+            manual_weights = [float(x) for x in raw_mw]
+
     if manual_weights is not None and len(manual_weights) == len(iso_keys):
-        ws_raw = [max(0.0, float(w)) for w in manual_weights]
-        w_sum = sum(ws_raw)
-        if w_sum <= 0.0:
-            raise ValueError("Manual isotope weights must sum to a positive value.")
-        applied_weights = {k: round(w / w_sum, 4) for k, w in zip(iso_keys, ws_raw)}
-        drift = round(1.0 - sum(applied_weights.values()), 4)
-        if abs(drift) > 0:
-            biggest = max(applied_weights, key=lambda k: applied_weights[k])
-            applied_weights[biggest] = round(applied_weights[biggest] + drift, 4)
+        norm_mw = normalize_manual_weights(
+            manual_weights,
+            keys=iso_keys,
+            max_single_share=None,
+        )
+        applied_weights = dict(norm_mw["weights"])
         weight_derivation = {
             "mode": "manual_override",
             "weights": applied_weights,
-            "excluded": [k for k, w in applied_weights.items() if w <= 1e-6],
+            "excluded": list(norm_mw["excluded"]),
         }
         emit("stage3_weights", f"Stage 3: Using explicit isotope weights {applied_weights}", 0.35)
     elif skip_tournament or not audition_tasks:
@@ -3416,3 +3432,790 @@ def ask_lab_partners_bench(
     }
     out["receipt_sha384"] = canonical_sha384(out)
     return out
+
+
+# ==============================================================================
+# Gap #4: Custom Task Normalization, Normalized Manual Weights, .cgem.json
+# Recipes, and Sanitized 1-Click Hugging Face Model Card Publishing
+# ==============================================================================
+
+
+def normalize_task_entry(
+    task: Mapping[str, Any],
+    *,
+    default_prefix: str = "custom",
+    index: int = 1,
+) -> dict[str, Any]:
+    """Normalize an audition or disjoint held-out task definition for editor & .cgem.json export."""
+    title = str(task.get("title") or "").replace("\u2014", "-").strip()
+    prompt = str(task.get("prompt") or "").replace("\u2014", "-").strip()
+    if not title:
+        raise ValueError("Task title cannot be empty.")
+    if not prompt:
+        raise ValueError(f"Task prompt for '{title}' cannot be empty.")
+    raw_id = str(task.get("id") or "").strip()
+    tid = slugify_partner_id(raw_id).replace("-", "_") if raw_id else f"{default_prefix}_{index:02d}_{slugify_partner_id(title).replace('-', '_')[:24]}"
+
+    req_groups: list[list[Any]] = []
+    raw_groups = task.get("required_groups")
+    raw_keywords = task.get("required_keywords")
+
+    if isinstance(raw_keywords, str):
+        kw_list = [k.strip() for k in raw_keywords.split(",") if k.strip()]
+    elif isinstance(raw_keywords, Sequence) and not isinstance(raw_keywords, (str, bytes)):
+        kw_list = [str(k).strip() for k in raw_keywords if str(k).strip()]
+    else:
+        kw_list = []
+
+    if kw_list:
+        for kidx, kw in enumerate(kw_list, 1):
+            gkey = slugify_partner_id(kw).replace("-", "_")[:20] or f"kw_{kidx}"
+            req_groups.append([gkey, [re.escape(kw)]])
+    elif isinstance(raw_groups, Sequence) and not isinstance(raw_groups, (str, bytes)):
+        for gidx, g in enumerate(raw_groups, 1):
+            if isinstance(g, Sequence) and not isinstance(g, (str, bytes)) and len(g) == 2:
+                gname = str(g[0] or f"grp_{gidx}").strip()
+                pats = [str(p) for p in (g[1] if isinstance(g[1], Sequence) and not isinstance(g[1], (str, bytes)) else [g[1]]) if str(p).strip()]
+                if pats:
+                    req_groups.append([gname, pats])
+
+    min_w = max(1, int(task.get("min_words", 15)))
+    max_w = max(min_w + 10, int(task.get("max_words", 220)))
+    out: dict[str, Any] = {
+        "id": tid,
+        "title": title,
+        "prompt": prompt,
+        "required_groups": req_groups,
+        "min_words": min_w,
+        "max_words": max_w,
+    }
+    if kw_list:
+        out["required_keywords"] = kw_list
+    if bool(task.get("check_python_ast", False)):
+        out["check_python_ast"] = True
+    return out
+
+
+def extract_task_keywords(task: Mapping[str, Any]) -> str:
+    """Return a clean comma-separated editable keyword summary for a task."""
+    raw_kw = task.get("required_keywords")
+    if isinstance(raw_kw, str) and raw_kw.strip():
+        return raw_kw.strip()
+    if isinstance(raw_kw, Sequence) and not isinstance(raw_kw, (str, bytes)) and raw_kw:
+        return ", ".join(str(x).strip() for x in raw_kw if str(x).strip())
+    groups = task.get("required_groups") or []
+    labels: list[str] = []
+    for g in groups:
+        if isinstance(g, Sequence) and not isinstance(g, (str, bytes)) and len(g) == 2:
+            pats = g[1]
+            if isinstance(pats, Sequence) and not isinstance(pats, (str, bytes)) and pats:
+                p0 = str(pats[0]).replace(r"\ ", " ").replace(r"\.", ".").replace(r"\-", "-")
+                # If regex looks like a simple literal (no regex meta chars), show it cleanly; otherwise use group label
+                if not re.search(r"[|()\[\]*+?^$\\]", p0):
+                    labels.append(p0)
+                else:
+                    labels.append(str(g[0]))
+    return ", ".join(labels)
+
+
+def normalize_manual_weights(
+    weights: Mapping[str, float] | Sequence[float],
+    *,
+    keys: Optional[Sequence[str]] = None,
+    max_single_share: Optional[float] = None,
+) -> dict[str, Any]:
+    """Normalize per-isotope manual slider weights to sum to exact 1.0000 with optional share cap."""
+    if isinstance(weights, Mapping):
+        k_list = list(keys) if keys is not None else [str(k) for k in weights.keys()]
+        raw = {str(k): max(0.0, float(weights.get(k, 0.0))) for k in k_list}
+    else:
+        vals = [max(0.0, float(x)) for x in weights]
+        k_list = list(keys) if keys is not None else [f"iso_{i + 1}" for i in range(len(vals))]
+        if len(k_list) != len(vals):
+            raise ValueError("Length of keys must match length of weights.")
+        raw = {str(k): v for k, v in zip(k_list, vals)}
+
+    if not k_list:
+        raise ValueError("At least one isotope weight is required.")
+
+    total = sum(raw.values())
+    if total <= 0.0:
+        raise ValueError("Manual isotope weights must sum to a positive value.")
+
+    norm = {k: raw[k] / total for k in k_list}
+    active = [k for k in k_list if norm[k] > 1e-9]
+    capped = False
+
+    if max_single_share is not None and len(active) >= 2:
+        cap = float(max_single_share)
+        if 0.0 < cap < 1.0:
+            eff_cap = max(cap, (1.0 / len(active)) + 1e-6)
+            for _ in range(16):
+                over = [k for k in active if norm[k] > eff_cap + 1e-9]
+                if not over:
+                    break
+                capped = True
+                excess = sum(norm[k] - eff_cap for k in over)
+                for k in over:
+                    norm[k] = eff_cap
+                under = [k for k in active if norm[k] < eff_cap - 1e-9]
+                if not under:
+                    break
+                u_sum = sum(norm[k] for k in under)
+                if u_sum <= 0.0:
+                    for k in under:
+                        norm[k] += excess / len(under)
+                else:
+                    for k in under:
+                        norm[k] += excess * (norm[k] / u_sum)
+
+    s = sum(norm.values())
+    rounded = {k: round(norm[k] / s, 4) for k in k_list}
+    drift = round(1.0 - sum(rounded.values()), 4)
+    if abs(drift) > 0:
+        biggest = max(k_list, key=lambda k: rounded[k])
+        rounded[biggest] = round(rounded[biggest] + drift, 4)
+
+    return {
+        "weights": rounded,
+        "ordered": [rounded[k] for k in k_list],
+        "excluded": [k for k in k_list if rounded[k] <= 1e-6],
+        "sum": round(sum(rounded.values()), 4),
+        "capped": capped,
+    }
+
+
+def _strip_local_path_to_basename(raw_path: str) -> str:
+    s = str(raw_path or "").strip()
+    if not s:
+        return ""
+    return Path(s.replace("\\", "/")).name
+
+
+def sanitize_cgem_recipe_for_export(recipe: Mapping[str, Any]) -> dict[str, Any]:
+    """Convert an in-memory studio recipe into a portable, zero-PII, SHA-384 sealed .cgem.json dict."""
+    name = str(recipe.get("name") or "Unnamed Partner").replace("\u2014", "-").strip()
+    pid = slugify_partner_id(str(recipe.get("partner_id") or name))
+    raw_isos = list(recipe.get("isotopes") or [])
+    portable_isos: list[dict[str, Any]] = []
+    for idx, iso in enumerate(raw_isos, 1):
+        fname = _strip_local_path_to_basename(str(iso.get("name") or iso.get("filename") or iso.get("path") or ""))
+        raw_k = str(iso.get("key") or "")
+        safe_k = _strip_local_path_to_basename(raw_k) if ("/" in raw_k or "\\" in raw_k) else raw_k
+        key = slugify_partner_id(Path(safe_k).stem if safe_k else (Path(fname).stem if fname else f"iso_{idx}")).replace("-", "_")
+        portable_isos.append({
+            "key": key,
+            "filename": fname,
+            "hf_repo": str(iso.get("hf_repo") or "").strip(),
+            "role": str(iso.get("role") or ("anchor" if idx == 1 else f"isotope_{idx}")).strip(),
+            "architecture": str(iso.get("architecture") or "").strip(),
+            "tensor_count": int(iso.get("tensor_count") or 0),
+            "size_gb": round(float(iso.get("size_gb") or 0.0), 2),
+        })
+
+    aud_norm = [
+        normalize_task_entry(t, default_prefix="aud", index=i)
+        for i, t in enumerate(recipe.get("audition_tasks") or [], 1)
+    ]
+    ho_norm = [
+        normalize_task_entry(t, default_prefix="ho", index=i)
+        for i, t in enumerate(recipe.get("heldout_tasks") or [], 1)
+    ]
+
+    use_mw = bool(recipe.get("use_manual_weights", False))
+    mw_out: dict[str, float] = {}
+    if recipe.get("manual_weights"):
+        raw_mw = recipe["manual_weights"]
+        iso_keys = [x["key"] for x in portable_isos]
+        try:
+            if isinstance(raw_mw, Mapping) and raw_mw:
+                clean_mw: dict[str, float] = {}
+                for mk, mv in raw_mw.items():
+                    s_mk = _strip_local_path_to_basename(str(mk)) if ("/" in str(mk) or "\\" in str(mk)) else str(mk)
+                    ck = slugify_partner_id(Path(s_mk).stem if "." in s_mk else s_mk).replace("-", "_")
+                    clean_mw[ck] = clean_mw.get(ck, 0.0) + max(0.0, float(mv))
+                target_keys = iso_keys if (iso_keys and all(k in clean_mw for k in iso_keys)) else list(clean_mw.keys())
+                mw_out = normalize_manual_weights(clean_mw, keys=target_keys)["weights"]
+            elif isinstance(raw_mw, Sequence) and not isinstance(raw_mw, (str, bytes)) and raw_mw:
+                mw_out = normalize_manual_weights(raw_mw, keys=iso_keys if len(iso_keys) == len(raw_mw) else None)["weights"]
+        except ValueError:
+            mw_out = {}
+
+    cgem_in = dict(recipe.get("cgem") or {})
+    rt_in = dict(recipe.get("runtime") or {})
+    mmproj_name = _strip_local_path_to_basename(str(recipe.get("mmproj_path") or recipe.get("mmproj_filename") or ""))
+
+    doc: dict[str, Any] = {
+        "contract": CGEM_RECIPE_CONTRACT,
+        "process_name": ISOTOPE_FUSION_NAME,
+        "technical_name": ISOTOPE_FUSION_TECHNICAL_NAME,
+        "exported_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "partner_id": pid,
+        "name": name,
+        "role_label": str(recipe.get("role_label") or "Lab Partner").replace("\u2014", "-").strip(),
+        "desk_motto": str(recipe.get("desk_motto") or "").replace("\u2014", "-").strip(),
+        "is_lab_partner": bool(recipe.get("is_lab_partner", True)),
+        "archetype_id": str(recipe.get("archetype_id") or "custom_blank").strip(),
+        "backbone_id": str(recipe.get("backbone_id") or "custom").strip(),
+        "generation": max(1, int(recipe.get("generation") or 1)),
+        "ollama_base_name": str(recipe.get("ollama_base_name") or f"gem-partner-{pid}").strip().lower(),
+        "formula_mode": "creative" if str(recipe.get("formula_mode") or "standard") == "creative" else "standard",
+        "system_prompt": str(recipe.get("system_prompt") or "").replace("\u2014", "-").strip(),
+        "mmproj_filename": mmproj_name,
+        "isotopes": portable_isos,
+        "use_manual_weights": use_mw,
+        "manual_weights": mw_out,
+        "cgem": {
+            "tau": round(float(cgem_in.get("tau", 0.12)), 4),
+            "temperature_power": round(float(cgem_in.get("temperature_power", 2.5)), 4),
+            "min_score_floor": round(float(cgem_in.get("min_score_floor", 65.0)), 2),
+            "max_single_share": round(float(cgem_in.get("max_single_share", 0.55)), 4),
+            "karcher_iters": int(cgem_in.get("karcher_iters", 3)),
+            "dot_threshold": float(cgem_in.get("dot_threshold", 0.9995)),
+            "stream_row_chunk": int(cgem_in.get("stream_row_chunk", 2048)),
+            "quant_type": str(cgem_in.get("quant_type", "Q4_K_M")),
+        },
+        "runtime": {
+            "temperature": round(float(rt_in.get("temperature", 0.40)), 2),
+            "top_p": round(float(rt_in.get("top_p", 0.90)), 2),
+            "top_k": int(rt_in.get("top_k", 40)),
+            "repeat_penalty": round(float(rt_in.get("repeat_penalty", 1.07)), 2),
+            "num_ctx": int(rt_in.get("num_ctx", 2048)),
+        },
+        "audition_tasks": aud_norm,
+        "heldout_tasks": ho_norm,
+        "constitutional": constitutional_metadata(),
+    }
+    doc["recipe_sha384"] = canonical_sha384(doc)
+    return doc
+
+
+def scan_text_for_publish_hygiene(text: str) -> dict[str, Any]:
+    """Fail-closed publish hygiene scanner checking for secrets, local paths, PII, em dashes, and hype."""
+    body = str(text or "")
+    em_count = len(_EM_DASH_RE.findall(body))
+    raw_priv = _PUBLISH_SECRET_PII_RE.findall(body)
+    # Mask matched secrets/PII so error messages never echo raw tokens
+    privacy_hits: list[str] = []
+    for hit in raw_priv:
+        s = str(hit)
+        if len(s) > 12:
+            privacy_hits.append(f"{s[:6]}...{s[-3:]}")
+        else:
+            privacy_hits.append(s)
+    hype_hits = sorted({str(h) for h in _HYPE_SLOP_RE.findall(body)})
+
+    blocking: list[str] = []
+    if privacy_hits:
+        blocking.append(f"Detected {len(privacy_hits)} local path / secret / PII pattern(s): {', '.join(privacy_hits[:5])}")
+    if em_count > 0:
+        blocking.append(f"Detected {em_count} U+2014 em dash character(s); replace with plain punctuation.")
+
+    warnings: list[str] = []
+    if hype_hits:
+        warnings.append(f"Hype terminology flagged: {', '.join(hype_hits[:6])}")
+
+    return {
+        "clean": len(blocking) == 0,
+        "blocking_issues": blocking,
+        "warnings": warnings,
+        "em_dash_count": em_count,
+        "privacy_hits": privacy_hits,
+        "hype_hits": hype_hits,
+    }
+
+
+def export_cgem_recipe(
+    recipe: Mapping[str, Any],
+    out_path: str | Path,
+) -> dict[str, Any]:
+    """Export a portable, zero-PII, SHA-384 sealed `.cgem.json` recipe file."""
+    doc = sanitize_cgem_recipe_for_export(recipe)
+    serialized = json.dumps(doc, indent=2, ensure_ascii=True) + "\n"
+    hy = scan_text_for_publish_hygiene(serialized)
+    if not hy["clean"]:
+        raise ValueError("Recipe export blocked by hygiene guard: " + "; ".join(hy["blocking_issues"]))
+
+    target = Path(out_path).expanduser()
+    if target.is_dir():
+        target = target / f"{doc['partner_id']}.cgem.json"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp = target.with_suffix(target.suffix + ".tmp")
+    tmp.write_text(serialized, encoding="utf-8")
+    tmp.replace(target)
+    return {
+        "ok": True,
+        "path": str(target),
+        "recipe_sha384": doc["recipe_sha384"],
+        "hygiene": hy,
+        "recipe": doc,
+    }
+
+
+def load_cgem_recipe(path: str | Path) -> dict[str, Any]:
+    """Load, verify SHA-384 integrity, and validate a portable `.cgem.json` recipe file."""
+    p = Path(path).expanduser()
+    if not p.is_file():
+        raise FileNotFoundError(f"CGEM recipe file not found: {p}")
+    raw_text = p.read_text(encoding="utf-8")
+    hy = scan_text_for_publish_hygiene(raw_text)
+    raw = json.loads(raw_text)
+    if not isinstance(raw, dict):
+        raise ValueError("Invalid .cgem.json recipe: top-level JSON must be an object.")
+    contract = str(raw.get("contract") or "")
+    if contract and contract != CGEM_RECIPE_CONTRACT:
+        raise ValueError(f"Unsupported CGEM recipe contract: {contract!r}")
+
+    claimed_sha = str(raw.get("recipe_sha384") or "").strip()
+    check_copy = dict(raw)
+    check_copy.pop("recipe_sha384", None)
+    computed_sha = canonical_sha384(check_copy)
+    sha_valid = bool(claimed_sha) and (claimed_sha == computed_sha)
+
+    warnings: list[str] = list(hy.get("warnings") or [])
+    if claimed_sha and not sha_valid:
+        warnings.append("SHA-384 fingerprint mismatch: recipe was edited after export.")
+    if not hy["clean"]:
+        warnings.extend(hy["blocking_issues"])
+
+    aud_tasks = [
+        normalize_task_entry(t, default_prefix="aud", index=i)
+        for i, t in enumerate(raw.get("audition_tasks") or [], 1)
+    ]
+    ho_tasks = [
+        normalize_task_entry(t, default_prefix="ho", index=i)
+        for i, t in enumerate(raw.get("heldout_tasks") or [], 1)
+    ]
+
+    normalized = dict(raw)
+    normalized["audition_tasks"] = aud_tasks
+    normalized["heldout_tasks"] = ho_tasks
+    normalized["name"] = str(raw.get("name") or "Imported Partner").replace("\u2014", "-").strip()
+    normalized["partner_id"] = slugify_partner_id(str(raw.get("partner_id") or normalized["name"]))
+
+    return {
+        "ok": True,
+        "path": str(p),
+        "contract": contract or CGEM_RECIPE_CONTRACT,
+        "sha384_valid": sha_valid,
+        "claimed_sha384": claimed_sha,
+        "computed_sha384": computed_sha,
+        "hygiene": hy,
+        "warnings": warnings,
+        "recipe": normalized,
+    }
+
+
+def _validate_hf_repo_id(repo_id: str) -> tuple[bool, str]:
+    rid = str(repo_id or "").strip()
+    if not _HF_REPO_ID_RE.match(rid):
+        return False, "Repo ID must be '<owner>/<model-name>' using alphanumeric, '.', '_', or '-' characters."
+    owner = rid.split("/", 1)[0].lower()
+    if owner == "nicholas-kloster":
+        return False, "Legacy namespace 'Nicholas-Kloster' is blocked by account policy."
+    return True, ""
+
+
+def build_partner_hf_model_card(
+    partner: Mapping[str, Any],
+    *,
+    repo_id: str = "",
+    license_id: str = "apache-2.0",
+) -> dict[str, Any]:
+    """Generate a sanitized, SHA-384 grounded Hugging Face README.md model card for a Lab Partner."""
+    name = str(partner.get("name") or partner.get("partner_id") or "Lab Partner").replace("\u2014", "-").strip()
+    role = str(partner.get("role_label") or "Computational Research Partner").replace("\u2014", "-").strip()
+    motto = str(partner.get("desk_motto") or "").replace("\u2014", "-").strip()
+    arch = str(partner.get("architecture") or partner.get("vendor_family") or "gguf").strip()
+    fam = str(partner.get("vendor_family") or arch).strip()
+    gen = int(partner.get("generation") or 1)
+    method = str(partner.get("merge_method") or "riemannian_karcher_slerp").strip()
+    n_tensors = int(partner.get("merged_tensors") or 0)
+    nan_cnt = int(partner.get("nan_count") or 0)
+    rms_ratio = float(partner.get("mean_rms_ratio") or 1.0)
+    promoted = bool(partner.get("promoted_to_latest", False))
+    hold_reasons = [str(x).replace("\u2014", "-") for x in (partner.get("hold_reasons") or [])]
+    receipt_sha = str(partner.get("receipt_sha384") or "unsealed")
+    ollama_tag = str(partner.get("ollama_tag") or "").strip()
+
+    weights = dict(partner.get("applied_weights") or {})
+    weight_lines: list[str] = []
+    for k, v in sorted(weights.items(), key=lambda kv: float(kv[1]), reverse=True):
+        safe_k = _strip_local_path_to_basename(str(k))
+        wf = float(v)
+        status = "pruned (w=0)" if wf <= 1e-6 else f"{wf * 100.0:.2f}%"
+        weight_lines.append(f"| `{safe_k}` | `{wf:.4f}` | {status} |")
+    if not weight_lines:
+        weight_lines.append("| `(none recorded)` | `1.0000` | single artifact |")
+
+    score = float(partner.get("heldout_mean_score") or 0.0)
+    pass_cnt = int(partner.get("heldout_pass_count") or 0)
+    n_tasks = int(partner.get("heldout_n_tasks") or 0)
+    phi4 = float(partner.get("mean_phi4") or 0.0)
+    a_tau = float(partner.get("mean_a_tau") or 0.0)
+    mc = dict(partner.get("mcnemar") or {})
+    rp = dict(partner.get("runtime_params") or {})
+
+    status_line = "PROMOTED (`:latest`)" if promoted else f"HELD (`{ollama_tag or ':v' + str(gen)}` - {', '.join(hold_reasons) or 'awaiting gate sign-off'})"
+    eval_block = ""
+    if n_tasks > 0 or score > 0.0:
+        mc_str = (
+            f"b01={mc.get('b01_post_wins', 0)}, b10={mc.get('b10_pre_wins', 0)}, "
+            f"exact McNemar p={mc.get('mcnemar_exact_p', 1.0)}"
+            if mc
+            else "not recorded"
+        )
+        eval_block = (
+            "\n## Disjoint Held-Out Evaluation & Token Optics\n\n"
+            f"- **Held-Out Mean Score:** `{score:.2f} / 100` (`{pass_cnt}/{n_tasks}` tasks passed)\n"
+            f"- **Quartic Sharpness (`Phi_4`):** `{phi4:.4f}` | **Accessible Volume (`A_0.12`):** `{a_tau:.4f}`\n"
+            f"- **Paired McNemar Discordant Pairs:** {mc_str}\n"
+        )
+
+    rt_rows = "\n".join(f"- `{k}`: `{v}`" for k, v in sorted(rp.items())) if rp else "- Defaults applied via Ollama Modelfile"
+
+    clean_lic = re.sub(r"[^a-zA-Z0-9._-]", "", str(license_id or "apache-2.0")) or "apache-2.0"
+    title_line = f"# {name} (Gen {gen})" + (f" · `{repo_id}`" if repo_id else "")
+
+    md = f"""---
+license: {clean_lic}
+pipeline_tag: text-generation
+tags:
+  - gguf
+  - isotope-fusion
+  - cgem
+  - gem
+  - nuclide-research
+  - {slugify_partner_id(fam)}
+---
+
+{title_line}
+
+**Role:** {role}
+{f'**Operating Rule:** {motto}' if motto else ''}
+
+Built with **Isotope Fusion (Calibration-Guided Evolutionary Merging, CGEM)** inside **GEM** by **Nuclide Research |||**.
+
+## Build Geometry & Verification Receipt
+
+- **Promotion Gate Status:** {status_line}
+- **Architecture / Family:** `{arch}` (`{fam}`)
+- **Merge Method:** `{method}`
+- **Merged Tensors:** `{n_tensors}` | **Non-Finite Counts:** `NaN={nan_cnt}`, `Inf=0` | **Mean RMS Ratio:** `{rms_ratio:.4f}`
+- **Vision Projector Attached:** `{'true' if partner.get('vision_attached') else 'false'}`
+- **Receipt SHA-384:** `{receipt_sha}`
+
+## Isotope Weight Allocation
+
+| Isotope | Weight | Share |
+| :--- | ---: | :--- |
+{chr(10).join(weight_lines)}
+{eval_block}
+## Runtime Inference Parameters
+
+{rt_rows}
+
+## Scope & Constitutional Invariants
+
+This artifact is a computational research weight profile built for local open-weight evaluation and cross-family verification (`gamma_ID = 0`).
+
+- `advisory_only=True`
+- `clinical_action_authorized=False`
+- `cure_claim=False`
+- `wet_lab_validation_required=True`
+- `sentience_claimed=False`
+- `zoe_clone_claimed=False`
+- `l5_agi_qualified=False`
+
+Published by **Nuclide Research |||** · `measurement != evidence != belief update != action`
+"""
+    md = md.replace("\u2014", "-")
+    hy = scan_text_for_publish_hygiene(md)
+    return {
+        "markdown": md,
+        "hygiene": hy,
+        "card_sha384": canonical_sha384({"markdown": md}),
+    }
+
+
+def _find_partner_gguf_for_publish(partner: Mapping[str, Any]) -> Optional[Path]:
+    """Locate the partner's runtime GGUF cleanly from report_path or modelfile_path if present."""
+    rep_p = Path(str(partner.get("report_path") or ""))
+    if rep_p.is_file():
+        try:
+            rep = json.loads(rep_p.read_text(encoding="utf-8"))
+            for key in ("runtime_gguf", "master_q8_gguf", "patched_gguf"):
+                cand = Path(str(rep.get(key) or ""))
+                if cand.is_file():
+                    return cand
+        except Exception:
+            pass
+    mf_p = Path(str(partner.get("modelfile_path") or ""))
+    if mf_p.is_file():
+        try:
+            for line in mf_p.read_text(encoding="utf-8", errors="ignore").splitlines():
+                s = line.strip()
+                if s.upper().startswith("FROM "):
+                    cand = Path(s[5:].strip())
+                    if cand.is_file() and cand.suffix.lower() == ".gguf":
+                        return cand
+        except Exception:
+            pass
+    return None
+
+
+def publish_partner_to_huggingface(
+    partner_id: str,
+    repo_id: str,
+    *,
+    registry: Optional[LabPartnerRegistry] = None,
+    dry_run: bool = True,
+    private: bool = False,
+    include_gguf: bool = False,
+    license_id: str = "apache-2.0",
+    token: Optional[str] = None,
+    upload_fn: Optional[Callable[..., Mapping[str, Any]]] = None,
+) -> dict[str, Any]:
+    """Publish (or dry-run preview) a Lab Partner model card, portable .cgem.json recipe, and optional GGUF to Hugging Face.
+
+    Safety guarantees:
+      - Dry-run preview by default (`dry_run=True`); performs zero network writes unless explicitly confirmed.
+      - Fail-closed hygiene scanner blocks any `/home/<user>`, `/Users/<user>`, email, secret token, or `U+2014` em dash.
+      - Raw HF access tokens are never returned in results or written to registry files.
+    """
+    ok_rid, rid_err = _validate_hf_repo_id(repo_id)
+    if not ok_rid:
+        return {"ok": False, "dry_run": bool(dry_run), "error": rid_err, "constitutional": constitutional_metadata()}
+
+    reg = registry or LabPartnerRegistry()
+    partner = reg.get_partner(partner_id)
+    if partner is None:
+        return {
+            "ok": False,
+            "dry_run": bool(dry_run),
+            "error": f"Unknown Lab Partner '{partner_id}'.",
+            "constitutional": constitutional_metadata(),
+        }
+
+    card = build_partner_hf_model_card(partner, repo_id=repo_id.strip(), license_id=license_id)
+    recipe_doc = sanitize_cgem_recipe_for_export({
+        "partner_id": partner.get("partner_id"),
+        "name": partner.get("name"),
+        "role_label": partner.get("role_label"),
+        "desk_motto": partner.get("desk_motto"),
+        "is_lab_partner": partner.get("is_lab_partner", True),
+        "archetype_id": partner.get("archetype_id", "custom_blank"),
+        "generation": partner.get("generation", 1),
+        "ollama_base_name": str(partner.get("ollama_latest") or partner.get("ollama_tag") or "").split(":", 1)[0],
+        "isotopes": [
+            {"key": str(k), "name": _strip_local_path_to_basename(str(k)), "architecture": str(partner.get("architecture") or "")}
+            for k in (partner.get("applied_weights") or {}).keys()
+        ],
+        "use_manual_weights": bool(partner.get("applied_weights")),
+        "manual_weights": dict(partner.get("applied_weights") or {}),
+        "cgem": dict(partner.get("cgem_params") or {}),
+        "runtime": dict(partner.get("runtime_params") or {}),
+    })
+    recipe_text = json.dumps(recipe_doc, indent=2, ensure_ascii=True) + "\n"
+    recipe_hy = scan_text_for_publish_hygiene(recipe_text)
+
+    combined_blocking = list(card["hygiene"]["blocking_issues"]) + [
+        f"[recipe.cgem.json] {x}" for x in recipe_hy["blocking_issues"]
+    ]
+    combined_warnings = list(card["hygiene"]["warnings"]) + list(recipe_hy["warnings"])
+    hygiene = {
+        "clean": len(combined_blocking) == 0,
+        "blocking_issues": combined_blocking,
+        "warnings": combined_warnings,
+        "em_dash_count": card["hygiene"]["em_dash_count"] + recipe_hy["em_dash_count"],
+        "privacy_hits": card["hygiene"]["privacy_hits"] + recipe_hy["privacy_hits"],
+        "hype_hits": sorted(set(card["hygiene"]["hype_hits"] + recipe_hy["hype_hits"])),
+    }
+
+    staged_files: list[dict[str, Any]] = [
+        {
+            "path_in_repo": "README.md",
+            "kind": "model_card",
+            "size_bytes": len(card["markdown"].encode("utf-8")),
+            "sha384": card["card_sha384"],
+            "content_bytes": card["markdown"].encode("utf-8"),
+        },
+        {
+            "path_in_repo": "recipe.cgem.json",
+            "kind": "cgem_recipe",
+            "size_bytes": len(recipe_text.encode("utf-8")),
+            "sha384": recipe_doc["recipe_sha384"],
+            "content_bytes": recipe_text.encode("utf-8"),
+        },
+    ]
+
+    gguf_note = ""
+    if include_gguf:
+        gguf_path = _find_partner_gguf_for_publish(partner)
+        if gguf_path is not None:
+            staged_files.append({
+                "path_in_repo": gguf_path.name,
+                "kind": "gguf_weights",
+                "local_path": str(gguf_path),
+                "size_bytes": gguf_path.stat().st_size,
+                "sha384": file_sha384(gguf_path),
+            })
+        else:
+            gguf_note = "Requested --include-gguf, but no local runtime GGUF file was found for this partner; staging card + recipe only."
+            combined_warnings.append(gguf_note)
+
+    tok = _resolve_hf_token(token)
+    tok_masked = f"{tok[:3]}...{tok[-4:]}" if len(tok) > 8 else ("***" if tok else "")
+    repo_url = f"https://huggingface.co/{repo_id.strip()}"
+
+    manifest_public = [
+        {
+            "path_in_repo": f["path_in_repo"],
+            "kind": f["kind"],
+            "size_bytes": f["size_bytes"],
+            "sha384": f["sha384"],
+        }
+        for f in staged_files
+    ]
+    total_upload_bytes = sum(int(f["size_bytes"]) for f in manifest_public)
+
+    if not hygiene["clean"]:
+        return {
+            "ok": False,
+            "contract": HF_PUBLISH_CONTRACT,
+            "dry_run": bool(dry_run),
+            "blocked_by_hygiene": True,
+            "partner_id": partner_id,
+            "repo_id": repo_id.strip(),
+            "repo_url": repo_url,
+            "private": bool(private),
+            "token_available": bool(tok),
+            "token_masked": tok_masked,
+            "files": manifest_public,
+            "total_upload_bytes": total_upload_bytes,
+            "hygiene": hygiene,
+            "model_card_markdown": card["markdown"],
+            "error": "Publish blocked by fail-closed hygiene check: " + "; ".join(hygiene["blocking_issues"]),
+            "constitutional": constitutional_metadata(),
+        }
+
+    if dry_run:
+        return {
+            "ok": True,
+            "contract": HF_PUBLISH_CONTRACT,
+            "dry_run": True,
+            "blocked_by_hygiene": False,
+            "partner_id": partner_id,
+            "repo_id": repo_id.strip(),
+            "repo_url": repo_url,
+            "private": bool(private),
+            "token_available": bool(tok),
+            "token_masked": tok_masked,
+            "files": manifest_public,
+            "total_upload_bytes": total_upload_bytes,
+            "hygiene": hygiene,
+            "model_card_markdown": card["markdown"],
+            "recipe_sha384": recipe_doc["recipe_sha384"],
+            "card_sha384": card["card_sha384"],
+            "gguf_note": gguf_note,
+            "constitutional": constitutional_metadata(),
+        }
+
+    if upload_fn is None and not tok:
+        return {
+            "ok": False,
+            "contract": HF_PUBLISH_CONTRACT,
+            "dry_run": False,
+            "blocked_by_hygiene": False,
+            "partner_id": partner_id,
+            "repo_id": repo_id.strip(),
+            "repo_url": repo_url,
+            "token_available": False,
+            "hygiene": hygiene,
+            "error": "No Hugging Face access token configured. Link a token in GEM Hugging Face Hub or set HF_TOKEN.",
+            "constitutional": constitutional_metadata(),
+        }
+
+    if upload_fn is not None:
+        up_res = dict(upload_fn(
+            repo_id=repo_id.strip(),
+            files=staged_files,
+            token=tok,
+            private=bool(private),
+        ))
+        if not up_res.get("ok", True):
+            return {
+                "ok": False,
+                "contract": HF_PUBLISH_CONTRACT,
+                "dry_run": False,
+                "partner_id": partner_id,
+                "repo_id": repo_id.strip(),
+                "repo_url": repo_url,
+                "error": str(up_res.get("error") or "Upload callback failed."),
+                "constitutional": constitutional_metadata(),
+            }
+        commit_url = str(up_res.get("commit_url") or repo_url)
+    else:
+        try:
+            from huggingface_hub import HfApi  # type: ignore
+        except ImportError:
+            return {
+                "ok": False,
+                "contract": HF_PUBLISH_CONTRACT,
+                "dry_run": False,
+                "partner_id": partner_id,
+                "repo_id": repo_id.strip(),
+                "repo_url": repo_url,
+                "error": "Optional dependency `huggingface_hub` is not installed (`pip install huggingface_hub`).",
+                "constitutional": constitutional_metadata(),
+            }
+        api = HfApi(token=tok)
+        api.create_repo(repo_id=repo_id.strip(), repo_type="model", private=bool(private), exist_ok=True)
+        commit_url = repo_url
+        for item in staged_files:
+            payload = item.get("local_path") or io.BytesIO(item["content_bytes"])
+            info = api.upload_file(
+                path_or_fileobj=payload,
+                path_in_repo=item["path_in_repo"],
+                repo_id=repo_id.strip(),
+                repo_type="model",
+                commit_message=f"Publish GEM Lab Partner {partner.get('name', partner_id)} ({item['path_in_repo']})",
+            )
+            if isinstance(info, str) and info.startswith("http"):
+                commit_url = info
+            elif getattr(info, "commit_url", ""):
+                commit_url = str(info.commit_url)
+
+    # Record non-secret publication provenance on partner registry record
+    updated = dict(partner)
+    updated["hf_published"] = {
+        "repo_id": repo_id.strip(),
+        "repo_url": repo_url,
+        "commit_url": commit_url,
+        "private": bool(private),
+        "published_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "card_sha384": card["card_sha384"],
+        "recipe_sha384": recipe_doc["recipe_sha384"],
+        "files_uploaded": [f["path_in_repo"] for f in manifest_public],
+    }
+    reg.upsert_partner(updated)
+
+    return {
+        "ok": True,
+        "contract": HF_PUBLISH_CONTRACT,
+        "dry_run": False,
+        "blocked_by_hygiene": False,
+        "partner_id": partner_id,
+        "repo_id": repo_id.strip(),
+        "repo_url": repo_url,
+        "commit_url": commit_url,
+        "private": bool(private),
+        "token_available": bool(tok),
+        "token_masked": tok_masked,
+        "files": manifest_public,
+        "total_upload_bytes": total_upload_bytes,
+        "hygiene": hygiene,
+        "card_sha384": card["card_sha384"],
+        "recipe_sha384": recipe_doc["recipe_sha384"],
+        "constitutional": constitutional_metadata(),
+    }
