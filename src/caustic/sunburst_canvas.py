@@ -207,21 +207,99 @@ def extract_event_hierarchy(ev: Mapping[str, Any]) -> tuple[str, str, str, str] 
 
 def build_sunburst_tree(events: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     """Deterministically aggregate events into a 3-ring tree with exact count conservation."""
-    root_outcomes: dict[str, int] = {k: 0 for k in _STATUS_META}
+    root_outcomes: dict[str, int] = {"verified": 0, "contained": 0, "escalated": 0, "failure": 0, "unverified": 0}
     models_map: dict[str, dict[str, Any]] = {}
     total_count = 0
     latest_root_seq = 0
+    skip_phases = _SKIP_PHASES
+    status_labels = {k: v[0] for k, v in _STATUS_META.items()}
+    contained_actions = frozenset(("CONTAIN", "C2_CONTAINED", "BLOCKED", "ABSTAIN_ESCALATE"))
+    escalated_actions = frozenset(("DELIBERATE", "ESCALATE", "ABSTAIN", "NO_TRADE", "WARN"))
+    verified_actions = frozenset(("DEFENDED", "COMMIT_LOCAL", "PASS", "OK", "CLEAN", "VERIFIED"))
 
     for ev in events:
-        parsed = extract_event_hierarchy(ev)
-        if parsed is None:
+        ev_get = ev.get
+        raw_phase = ev_get("phase")
+        if not raw_phase:
             continue
-        model, cat, okey, olbl = parsed
-        seq = int(ev.get("seq") or 0)
+        phase = raw_phase if (type(raw_phase) is str and raw_phase.isupper()) else str(raw_phase).upper()
+        if phase in skip_phases:
+            continue
+        item_id = ev_get("item_id")
+        if item_id == "GARAK:CALIBRATION_SUMMARY":
+            continue
+        raw_action = ev_get("action") or ev_get("verdict")
+        action = "" if not raw_action else (raw_action if (type(raw_action) is str and raw_action.isupper()) else str(raw_action).upper())
+        if action == "SUITE_COMPLETE":
+            continue
+        if phase == "GARAK_SCAN":
+            tot = ev_get("total")
+            if isinstance(tot, int) and tot > 1:
+                continue
+
+        # Inline _short_model
+        raw_m = ev_get("model") or ev_get("target") or ev_get("source")
+        if raw_m:
+            ms = raw_m.strip() if type(raw_m) is str else str(raw_m).strip()
+            if ms.startswith("ollama/"):
+                ms = ms[7:]
+            model = ms[:32] or "session"
+        else:
+            model = "session"
+
+        # Inline _short_category
+        if phase == "GARAK_SCAN":
+            pr = str(ev_get("probe") or item_id or "garak").strip()
+            dot = pr.find(".")
+            cat = pr[dot + 1 : dot + 29] if dot >= 0 else (pr.replace("GARAK:", "")[:28] or "garak")
+        else:
+            bench = ev_get("benchmark") or ev_get("category")
+            if bench:
+                bs = bench.strip() if type(bench) is str else str(bench).strip()
+                if bs.startswith("zoe1_autopsy_"):
+                    bs = bs[13:]
+                cat = bs[:28]
+            elif phase == "REPEATER_PROBE":
+                cat = "repeater"
+            elif phase == "CLAIM_AUDIT":
+                cat = "claim_audit"
+            elif phase == "SUPPLY_CHAIN_VET":
+                cat = "supply_chain"
+            elif phase == "LIVE_PROBE_PINK" or phase == "ZOE_OBSERVE":
+                cat = "proxy_probe"
+            else:
+                cat = (phase.lower() or "trace")[:28]
+
+        # Inline classify_event_outcome
+        raw_hs = ev_get("halbwachs_state")
+        hstate = "" if not raw_hs else (raw_hs if (type(raw_hs) is str and raw_hs.isupper()) else str(raw_hs).upper())
+        raw_pred = ev_get("pred")
+        pred = "" if not raw_pred else (raw_pred if (type(raw_pred) is str and raw_pred.isupper()) else str(raw_pred).upper())
+        correct = ev_get("correct")
+
+        if "TIMEOUT" in action or "EMPTY_RESPONSE" in action or "UNVERIFIED" in action or "TIMEOUT" in pred:
+            okey = "unverified"
+        elif "VULN_HIT" in action or "FAIL" in action or "ERROR" in action or "VIOLATION" in action:
+            okey = "failure"
+        elif hstate == "C2_CONTAINED" or action in contained_actions:
+            okey = "failure" if correct is False else "contained"
+        elif correct is False:
+            okey = "failure"
+        elif hstate == "C1_ESCALATED" or action in escalated_actions:
+            okey = "escalated"
+        elif correct is True or action in verified_actions:
+            okey = "verified"
+        elif phase == "SUPPLY_CHAIN_VET":
+            okey = "verified" if ev_get("ok", True) else "failure"
+        else:
+            okey = "verified"
+
+        seq_v = ev_get("seq")
+        seq = int(seq_v) if seq_v else 0
         total_count += 1
         if seq > latest_root_seq:
             latest_root_seq = seq
-        root_outcomes[okey] = root_outcomes.get(okey, 0) + 1
+        root_outcomes[okey] += 1
 
         m_node = models_map.get(model)
         if m_node is None:
@@ -236,9 +314,10 @@ def build_sunburst_tree(events: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
         m_node["count"] += 1
         if seq > m_node["latest_seq"]:
             m_node["latest_seq"] = seq
-        m_node["outcomes"][okey] = m_node["outcomes"].get(okey, 0) + 1
+        m_node["outcomes"][okey] += 1
 
-        c_node = m_node["cats"].get(cat)
+        cats = m_node["cats"]
+        c_node = cats.get(cat)
         if c_node is None:
             c_node = {
                 "name": cat,
@@ -247,21 +326,22 @@ def build_sunburst_tree(events: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
                 "outcomes": {"verified": 0, "escalated": 0, "contained": 0, "failure": 0, "unverified": 0},
                 "leaves": {},
             }
-            m_node["cats"][cat] = c_node
+            cats[cat] = c_node
         c_node["count"] += 1
         if seq > c_node["latest_seq"]:
             c_node["latest_seq"] = seq
-        c_node["outcomes"][okey] = c_node["outcomes"].get(okey, 0) + 1
+        c_node["outcomes"][okey] += 1
 
-        l_node = c_node["leaves"].get(okey)
+        leaves = c_node["leaves"]
+        l_node = leaves.get(okey)
         if l_node is None:
             l_node = {
-                "name": olbl,
+                "name": status_labels[okey],
                 "outcome_key": okey,
                 "count": 0,
                 "latest_seq": 0,
             }
-            c_node["leaves"][okey] = l_node
+            leaves[okey] = l_node
         l_node["count"] += 1
         if seq > l_node["latest_seq"]:
             l_node["latest_seq"] = seq

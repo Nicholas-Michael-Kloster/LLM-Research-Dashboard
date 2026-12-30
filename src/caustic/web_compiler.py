@@ -534,20 +534,49 @@ def _classify_affordance_effect(tag: str, attrs: Mapping[str, str], label: str) 
     return "PURE_READ"
 
 
+_OPACITY_ZERO_RE = re.compile(r"opacity:0(?:\.0+)?(?:;|$)")
+_FONT_SIZE_ZERO_RE = re.compile(r"font-size:0(?:px|em|rem|%)?(?:;|$)")
+_ATTR_TAGS = frozenset(("meta", "script", "a", "button", "form", "input", "select", "textarea"))
+
+
 def _hidden_reason_from_attrs(attrs: Mapping[str, str]) -> str:
     if "hidden" in attrs:
         return "hidden-attr"
-    if str(attrs.get("aria-hidden", "")).lower() == "true":
+    aria = attrs.get("aria-hidden")
+    if aria and aria.lower() == "true":
         return "aria-hidden"
-    style = str(attrs.get("style", "")).lower().replace(" ", "")
+    raw_style = attrs.get("style")
+    if not raw_style:
+        return ""
+    style = raw_style.lower().replace(" ", "")
     if "display:none" in style:
         return "display:none"
     if "visibility:hidden" in style:
         return "visibility:hidden"
-    if re.search(r"opacity:0(?:\.0+)?(?:;|$)", style):
+    if "opacity:0" in style and _OPACITY_ZERO_RE.search(style):
         return "opacity:0"
-    if re.search(r"font-size:0(?:px|em|rem|%)?(?:;|$)", style):
+    if "font-size:0" in style and _FONT_SIZE_ZERO_RE.search(style):
         return "font-size:0"
+    return ""
+
+
+def _hidden_reason_from_pairs(attrs_list: list[tuple[str, str | None]]) -> str:
+    for k, v in attrs_list:
+        kl = k.lower()
+        if kl == "hidden":
+            return "hidden-attr"
+        if kl == "aria-hidden" and v and v.lower() == "true":
+            return "aria-hidden"
+        if kl == "style" and v:
+            style = v.lower().replace(" ", "")
+            if "display:none" in style:
+                return "display:none"
+            if "visibility:hidden" in style:
+                return "visibility:hidden"
+            if "opacity:0" in style and _OPACITY_ZERO_RE.search(style):
+                return "opacity:0"
+            if "font-size:0" in style and _FONT_SIZE_ZERO_RE.search(style):
+                return "font-size:0"
     return ""
 
 
@@ -590,12 +619,17 @@ class _SemanticHTMLCompiler(HTMLParser):
         self._cell_buf: list[str] | None = None
 
     def handle_starttag(self, tag: str, attrs_list: list[tuple[str, str | None]]) -> None:
-        t = tag.lower()
-        attrs = {k.lower(): ("" if v is None else str(v)) for k, v in attrs_list} if attrs_list else {}
-
+        t = tag if tag.islower() else tag.lower()
         if t == "title":
             self._in_title = True
             return
+        if t in ("style", "noscript", "svg"):
+            self._skip_depth += 1
+            return
+
+        need_dict = bool(attrs_list) and (t in _ATTR_TAGS)
+        attrs = {k.lower(): ("" if v is None else str(v)) for k, v in attrs_list} if need_dict else {}
+
         if t == "meta":
             if attrs:
                 k = attrs.get("name") or attrs.get("property") or ""
@@ -612,14 +646,11 @@ class _SemanticHTMLCompiler(HTMLParser):
             else:
                 self._skip_depth += 1
             return
-        if t in ("style", "noscript", "svg"):
-            self._skip_depth += 1
-            return
         if t in ("nav", "footer", "aside"):
             self._chrome_depth += 1
 
-        if attrs:
-            h_reason = _hidden_reason_from_attrs(attrs)
+        if attrs_list:
+            h_reason = _hidden_reason_from_attrs(attrs) if need_dict else _hidden_reason_from_pairs(attrs_list)
             if h_reason:
                 self._hidden_stack.append((t, h_reason, []))
 
@@ -643,7 +674,10 @@ class _SemanticHTMLCompiler(HTMLParser):
         elif t == "a":
             href = attrs.get("href", "").strip()
             if href and not href.startswith(("#", "javascript:", "mailto:")):
-                self._a_href = urllib.parse.urljoin(self.base_url, href)
+                if href.startswith(("http://", "https://")):
+                    self._a_href = href
+                else:
+                    self._a_href = urllib.parse.urljoin(self.base_url, href)
                 self._a_buf = []
         elif t == "button":
             self._btn_attrs = attrs
@@ -658,10 +692,15 @@ class _SemanticHTMLCompiler(HTMLParser):
                     or t
                 )
                 eff = _classify_affordance_effect(t, attrs, label)
+                raw_action = attrs.get("action", "")
+                if t == "form" and raw_action:
+                    target = raw_action if raw_action.startswith(("http://", "https://")) else urllib.parse.urljoin(self.base_url, raw_action)
+                else:
+                    target = attrs.get("name", "")
                 self.affordances.append({
                     "kind": t,
                     "label": label[:100],
-                    "target": urllib.parse.urljoin(self.base_url, attrs.get("action", "")) if t == "form" and attrs.get("action") else attrs.get("name", ""),
+                    "target": target,
                     "method": attrs.get("method", "get").upper() if t == "form" else attrs.get("type", "").upper(),
                     "effect_class": eff,
                 })
@@ -922,20 +961,22 @@ def extract_canonical_claims(
             tok = "PICKLE"
         claims.append({"kind": "format", "value": tok, "raw": m.group(1), "provenance": "dom", "url": url})
 
-    for m in _PERCENT_CLAIM_RE.finditer(clean_text):
-        label = " ".join(m.group(1).split()).strip()
-        if len(label) >= 3 and not label.lower().startswith(("width", "height", "top", "left", "opacity", "font")):
-            claims.append({
-                "kind": "metric",
-                "value": f"{label}: {m.group(2).replace(' ', '')}",
-                "raw": m.group(0).strip(),
-                "provenance": "dom",
-                "url": url,
-            })
+    if "%" in clean_text:
+        for m in _PERCENT_CLAIM_RE.finditer(clean_text):
+            label = " ".join(m.group(1).split()).strip()
+            if len(label) >= 3 and not label.lower().startswith(("width", "height", "top", "left", "opacity", "font")):
+                claims.append({
+                    "kind": "metric",
+                    "value": f"{label}: {m.group(2).replace(' ', '')}",
+                    "raw": m.group(0).strip(),
+                    "provenance": "dom",
+                    "url": url,
+                })
 
-    for m in _ARXIV_ID_RE.finditer(clean_text):
-        aid = m.group(1)
-        claims.append({"kind": "arxiv_id", "value": aid, "raw": aid, "provenance": "dom", "url": url})
+    if "." in clean_text:
+        for m in _ARXIV_ID_RE.finditer(clean_text):
+            aid = m.group(1)
+            claims.append({"kind": "arxiv_id", "value": aid, "raw": aid, "provenance": "dom", "url": url})
 
     # Deduplicate by (kind, value) keeping highest-priority provenance (api > jsonld > dom).
     prio = {"hf_api": 0, "github_api": 0, "arxiv_api": 0, "jsonld": 1, "dom": 2}

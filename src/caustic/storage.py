@@ -298,7 +298,9 @@ class SessionSQLiteStore:
             else:
                 total_row = self._conn.execute(f"SELECT COUNT(*) FROM events e{clause}", params).fetchone()
                 total = int(total_row[0]) if total_row else 0
-        return [json.loads(r[0]) for r in rows], total
+        if not rows:
+            return [], total
+        return json.loads("[" + ",".join(r[0] for r in rows) + "]"), total
 
     def sync_from_jsonl(self, events_path: Path) -> int:
         """Index any tail events present in `events.jsonl` that are not yet in SQLite (O(delta))."""

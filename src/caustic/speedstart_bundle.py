@@ -35,8 +35,22 @@ import threading
 from typing import Any, Callable, Mapping, Sequence
 import zipfile
 
-from .ccpm_kernel import canonical_sha384
-from .gguf_patch import file_sha384
+def canonical_sha384(obj: Any) -> str:
+    """Bit-identical SHA-384 over canonical JSON without eager ccpm_kernel import."""
+    raw = json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=True, default=str).encode("utf-8")
+    return hashlib.sha384(raw).hexdigest()
+
+
+def file_sha384(path: str | pathlib.Path) -> str:
+    """Streaming SHA-384 file digest without eager gguf_patch/numpy import."""
+    h = hashlib.sha384()
+    with pathlib.Path(path).open("rb") as fh:
+        while True:
+            chunk = fh.read(1 << 16)
+            if not chunk:
+                break
+            h.update(chunk)
+    return h.hexdigest()
 
 SPEEDSTART_CONTRACT: str = "gem-speedstart/v1.0"
 SPEEDSTART_RUNTIME_SHIM_CONTRACT: str = "gem-speedstart-runtime-shim/v1.0"

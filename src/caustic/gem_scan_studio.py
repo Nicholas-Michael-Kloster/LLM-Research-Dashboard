@@ -112,24 +112,72 @@ def _normalize_rgba_tuple(rgba: tuple[int, ...] | int) -> tuple[int, int, int, i
 
 
 # ---------------------------------------------------------------------------
-# Pure-Python Lossless PNG Encoder / Decoder (RGBA8, RGB8, Gray8, GrayAlpha8)
 # ---------------------------------------------------------------------------
+# Pure-Python Lossless PNG Encoder / Decoder + Zero-Heap C99 Raster Bridge
+# ---------------------------------------------------------------------------
+
+import ctypes as _ctypes
+
+_C99_RASTER_LIB: _ctypes.CDLL | None = None
+_C99_RASTER_CHECKED: bool = False
+
+
+def _get_c99_raster() -> _ctypes.CDLL | None:
+    global _C99_RASTER_LIB, _C99_RASTER_CHECKED
+    if _C99_RASTER_CHECKED:
+        return _C99_RASTER_LIB
+    _C99_RASTER_CHECKED = True
+    so_path = Path(__file__).resolve().parents[2] / "native" / "c99" / "libdri_scan_raster.so"
+    if so_path.is_file():
+        try:
+            lib = _ctypes.CDLL(str(so_path))
+            vp = _ctypes.c_void_p
+            u32 = _ctypes.c_uint32
+            lib.dri_scan_rgba_to_bgra32.argtypes = [vp, vp, u32]
+            lib.dri_scan_rgba_to_bgra32.restype = None
+            lib.dri_scan_grayscale_rgba.argtypes = [vp, vp, u32]
+            lib.dri_scan_grayscale_rgba.restype = None
+            lib.dri_scan_dither_threshold.argtypes = [vp, vp, u32, u32]
+            lib.dri_scan_dither_threshold.restype = None
+            lib.dri_scan_dither_bayer4.argtypes = [vp, vp, u32, u32]
+            lib.dri_scan_dither_bayer4.restype = None
+            lib.dri_scan_dither_floyd_steinberg.argtypes = [vp, vp, u32, u32, vp, u32]
+            lib.dri_scan_dither_floyd_steinberg.restype = _ctypes.c_int
+            lib.dri_scan_rotate90_cw.argtypes = [vp, vp, u32, u32]
+            lib.dri_scan_rotate90_cw.restype = None
+            lib.dri_scan_flip_h.argtypes = [vp, vp, u32, u32]
+            lib.dri_scan_flip_h.restype = None
+            lib.dri_scan_png_unfilter.argtypes = [vp, vp, u32, u32, u32]
+            lib.dri_scan_png_unfilter.restype = _ctypes.c_int
+            _C99_RASTER_LIB = lib
+        except OSError:
+            _C99_RASTER_LIB = None
+    return _C99_RASTER_LIB
+
+
+def _c_buf(buf: bytearray | bytes) -> Any:
+    if isinstance(buf, bytearray):
+        return (_ctypes.c_uint8 * len(buf)).from_buffer(buf)
+    return _ctypes.c_char_p(buf)
 
 
 def _png_chunk(tag: bytes, payload: bytes) -> bytes:
-    crc = zlib.crc32(tag + payload) & 0xFFFFFFFF
+    crc = zlib.crc32(payload, zlib.crc32(tag)) & 0xFFFFFFFF
     return struct.pack(">I", len(payload)) + tag + payload + struct.pack(">I", crc)
 
 
 def _encode_rgba_png(width: int, height: int, pixels: bytes | bytearray) -> bytes:
     ihdr = struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)
     stride = width * 4
-    raw_rows = bytearray()
+    row_out = stride + 1
+    raw_rows = bytearray(height * row_out)
+    mv_src = memoryview(pixels)
+    mv_dst = memoryview(raw_rows)
     for y in range(height):
-        raw_rows.append(0)  # Filter type 0 (None)
-        row_start = y * stride
-        raw_rows.extend(pixels[row_start : row_start + stride])
-    idat = zlib.compress(bytes(raw_rows), level=6)
+        do = y * row_out + 1
+        so = y * stride
+        mv_dst[do : do + stride] = mv_src[so : so + stride]
+    idat = zlib.compress(raw_rows, level=1)
     return _PNG_SIG + _png_chunk(b"IHDR", ihdr) + _png_chunk(b"IDAT", idat) + _png_chunk(b"IEND", b"")
 
 
@@ -174,41 +222,53 @@ def _decode_png_to_rgba(raw: bytes) -> tuple[int, int, bytearray, str]:
         decompressed = zlib.decompress(b"".join(idat_parts))
         stride = width * bpp
         recon = bytearray(height * stride)
-        mv_src = memoryview(decompressed)
-        src_off = 0
-        for y in range(height):
-            filt = decompressed[src_off]
-            src_off += 1
-            row_off = y * stride
-            if filt == 0:
-                recon[row_off : row_off + stride] = mv_src[src_off : src_off + stride]
-            elif filt == 1:
-                recon[row_off : row_off + bpp] = mv_src[src_off : src_off + bpp]
-                for i in range(bpp, stride):
-                    recon[row_off + i] = (decompressed[src_off + i] + recon[row_off + i - bpp]) & 0xFF
-            elif filt == 2:
-                if y == 0:
+        c99 = _get_c99_raster()
+        if c99 is not None and len(decompressed) >= height * (stride + 1):
+            rc = c99.dri_scan_png_unfilter(
+                _ctypes.c_char_p(decompressed),
+                (_ctypes.c_uint8 * len(recon)).from_buffer(recon),
+                int(width),
+                int(height),
+                int(bpp),
+            )
+            if rc != 0:
+                raise ValueError("Unsupported PNG filter in C99 unfilter")
+        else:
+            mv_src = memoryview(decompressed)
+            src_off = 0
+            for y in range(height):
+                filt = decompressed[src_off]
+                src_off += 1
+                row_off = y * stride
+                if filt == 0:
                     recon[row_off : row_off + stride] = mv_src[src_off : src_off + stride]
-                else:
+                elif filt == 1:
+                    recon[row_off : row_off + bpp] = mv_src[src_off : src_off + bpp]
+                    for i in range(bpp, stride):
+                        recon[row_off + i] = (decompressed[src_off + i] + recon[row_off + i - bpp]) & 0xFF
+                elif filt == 2:
+                    if y == 0:
+                        recon[row_off : row_off + stride] = mv_src[src_off : src_off + stride]
+                    else:
+                        prev_off = row_off - stride
+                        for i in range(stride):
+                            recon[row_off + i] = (decompressed[src_off + i] + recon[prev_off + i]) & 0xFF
+                elif filt == 3:
                     prev_off = row_off - stride
                     for i in range(stride):
-                        recon[row_off + i] = (decompressed[src_off + i] + recon[prev_off + i]) & 0xFF
-            elif filt == 3:
-                prev_off = row_off - stride
-                for i in range(stride):
-                    a = recon[row_off + i - bpp] if i >= bpp else 0
-                    b = recon[prev_off + i] if y > 0 else 0
-                    recon[row_off + i] = (decompressed[src_off + i] + ((a + b) >> 1)) & 0xFF
-            elif filt == 4:
-                prev_off = row_off - stride
-                for i in range(stride):
-                    a = recon[row_off + i - bpp] if i >= bpp else 0
-                    b = recon[prev_off + i] if y > 0 else 0
-                    c = recon[prev_off + i - bpp] if (y > 0 and i >= bpp) else 0
-                    recon[row_off + i] = (decompressed[src_off + i] + _paeth_predictor(a, b, c)) & 0xFF
-            else:
-                raise ValueError(f"Unsupported PNG filter {filt}")
-            src_off += stride
+                        a = recon[row_off + i - bpp] if i >= bpp else 0
+                        b = recon[prev_off + i] if y > 0 else 0
+                        recon[row_off + i] = (decompressed[src_off + i] + ((a + b) >> 1)) & 0xFF
+                elif filt == 4:
+                    prev_off = row_off - stride
+                    for i in range(stride):
+                        a = recon[row_off + i - bpp] if i >= bpp else 0
+                        b = recon[prev_off + i] if y > 0 else 0
+                        c = recon[prev_off + i - bpp] if (y > 0 and i >= bpp) else 0
+                        recon[row_off + i] = (decompressed[src_off + i] + _paeth_predictor(a, b, c)) & 0xFF
+                else:
+                    raise ValueError(f"Unsupported PNG filter {filt}")
+                src_off += stride
 
         if color_type == 6:
             return width, height, recon, "RGBA"
@@ -352,6 +412,16 @@ class ScanBuffer:
                 mode=self.mode,
                 metadata=dict(self.metadata),
             )
+        c99 = _get_c99_raster()
+        if c99 is not None:
+            cur_px = self.pixels
+            cw, ch = self.width, self.height
+            for _ in range(k):
+                out = bytearray(cw * ch * 4)
+                c99.dri_scan_rotate90_cw(_c_buf(cur_px), _c_buf(out), int(cw), int(ch))
+                cur_px = out
+                cw, ch = ch, cw
+            return ScanBuffer(width=cw, height=ch, pixels=cur_px, mode=self.mode, metadata=dict(self.metadata))
         try:
             import numpy as np  # lazy vectorized path
 
@@ -384,6 +454,11 @@ class ScanBuffer:
         return cur
 
     def flip_horizontal(self) -> ScanBuffer:
+        c99 = _get_c99_raster()
+        if c99 is not None:
+            out = bytearray(self.width * self.height * 4)
+            c99.dri_scan_flip_h(_c_buf(self.pixels), _c_buf(out), int(self.width), int(self.height))
+            return ScanBuffer(width=self.width, height=self.height, pixels=out, mode=self.mode, metadata=dict(self.metadata))
         try:
             import numpy as np
 
@@ -423,6 +498,11 @@ class ScanBuffer:
         )
 
     def to_grayscale(self) -> ScanBuffer:
+        c99 = _get_c99_raster()
+        if c99 is not None:
+            out = bytearray(self.width * self.height * 4)
+            c99.dri_scan_grayscale_rgba(_c_buf(self.pixels), _c_buf(out), int(self.width * self.height))
+            return ScanBuffer(width=self.width, height=self.height, pixels=out, mode="GRAY", metadata=dict(self.metadata))
         try:
             import numpy as np
 
@@ -471,6 +551,21 @@ class ScanBuffer:
         meta["dither_method"] = method
         meta["bit_depth"] = 1
         meta["target_display"] = "Atari SM124 1-Bit"
+
+        c99 = _get_c99_raster()
+        if c99 is not None:
+            out = bytearray(w * h * 4)
+            if method == "threshold":
+                c99.dri_scan_dither_threshold(_c_buf(self.pixels), _c_buf(out), int(w * h), 128000)
+                return ScanBuffer(width=w, height=h, pixels=out, mode="1BIT", metadata=meta)
+            if method == "bayer4":
+                c99.dri_scan_dither_bayer4(_c_buf(self.pixels), _c_buf(out), int(w), int(h))
+                return ScanBuffer(width=w, height=h, pixels=out, mode="1BIT", metadata=meta)
+            if method == "floyd_steinberg":
+                err_len = 2 * (w + 2)
+                err_buf = (_ctypes.c_int32 * err_len)()
+                if c99.dri_scan_dither_floyd_steinberg(_c_buf(self.pixels), _c_buf(out), int(w), int(h), err_buf, int(err_len)) == 0:
+                    return ScanBuffer(width=w, height=h, pixels=out, mode="1BIT", metadata=meta)
 
         if method in ("threshold", "bayer4"):
             try:
@@ -551,6 +646,11 @@ class ScanBuffer:
     def to_cairo_surface(self) -> cairo.ImageSurface:
         """Convert ScanBuffer into a PyCairo ARGB32 ImageSurface (premultiplied BGRA)."""
         w, h = self.width, self.height
+        c99 = _get_c99_raster()
+        if c99 is not None:
+            out = bytearray(w * h * 4)
+            c99.dri_scan_rgba_to_bgra32(_c_buf(self.pixels), _c_buf(out), int(w * h))
+            return cairo.ImageSurface.create_for_data(out, cairo.FORMAT_ARGB32, w, h, w * 4)
         try:
             import numpy as np
 

@@ -679,6 +679,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             start_control_socket=(tour_ipc is None),
             on_caption_changed=self._on_lume_caption_changed,
         )
+        self._initializing: bool = True
         self._demo_delay_s = float(demo_delay_s)
         self._steerer: Any = None
         self._lazy_panels: dict[str, Any] = {}
@@ -807,6 +808,9 @@ class CausticWindow(Gtk.ApplicationWindow):
             self._apply_layout(self.layout_mode)
         else:
             self._apply_layout(self.layout_mode)
+        self._initializing = False
+        if hasattr(self, "gem_canvas_view"):
+            self.gem_canvas_view.refresh()
         self.connect("key-press-event", self._on_key)
         self.connect("destroy", self._on_destroy)
         if self._gsettings is not None:
@@ -1313,7 +1317,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.shell_overlay.add_overlay(self.show_apps_overlay.root)
 
         self.rebuild_header_dock()
-        if hasattr(self, "gem_canvas_view"):
+        if not getattr(self, "_initializing", False) and hasattr(self, "gem_canvas_view"):
             self.gem_canvas_view.refresh()
 
     def _get_or_make_toolbar_btn(self, app_id: str) -> Gtk.Button | None:
@@ -1524,7 +1528,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         else:
             add_app_to_canvas(self.prefs, app_id)
             on_canvas = True
-        if hasattr(self, "gem_canvas_view"):
+        if not getattr(self, "_initializing", False) and hasattr(self, "gem_canvas_view"):
             self.gem_canvas_view.refresh()
         if self._is_panel_loaded("settings"):
             self.gem_settings_view.sync()
@@ -1535,7 +1539,7 @@ class CausticWindow(Gtk.ApplicationWindow):
 
     def remove_canvas_shell_app(self, app_id: str, *, persist: bool = True) -> list[str]:
         new_icons = remove_app_from_canvas(self.prefs, app_id)
-        if hasattr(self, "gem_canvas_view"):
+        if not getattr(self, "_initializing", False) and hasattr(self, "gem_canvas_view"):
             self.gem_canvas_view.refresh()
         if self._is_panel_loaded("settings"):
             self.gem_settings_view.sync()
@@ -1548,7 +1552,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         new_icons = list(DEFAULT_CANVAS_ICONS)
         self.prefs["shell_dock_schema"] = SHELL_PREFS_SCHEMA
         self.prefs["shell_canvas_icons"] = new_icons
-        if hasattr(self, "gem_canvas_view"):
+        if not getattr(self, "_initializing", False) and hasattr(self, "gem_canvas_view"):
             self.gem_canvas_view.refresh()
         if self._is_panel_loaded("settings"):
             self.gem_settings_view.sync()
@@ -1558,7 +1562,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         return new_icons
 
     def _refresh_shell_looks(self) -> None:
-        if hasattr(self, "gem_canvas_view"):
+        if not getattr(self, "_initializing", False) and hasattr(self, "gem_canvas_view"):
             self.gem_canvas_view.refresh()
             self.gem_canvas_view.widget.queue_draw()
         if hasattr(self, "show_apps_overlay") and getattr(self.show_apps_overlay, "_built_once", False):
@@ -2417,7 +2421,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         snap: dict[str, Any] = {}
         if hasattr(self, "gem_comms_view"):
             snap = self.gem_comms_view.open_channel(channel, show_live=show_live)
-        if hasattr(self, "gem_canvas_view"):
+        if not getattr(self, "_initializing", False) and hasattr(self, "gem_canvas_view"):
             self.gem_canvas_view.refresh()
         self._publish_spatial_scene_graph()
         return snap
@@ -2434,7 +2438,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         snap: dict[str, Any] = {}
         if hasattr(self, "gem_rome_os_view"):
             snap = self.gem_rome_os_view.open_workspace(workspace, session_id=session_id, show_live=True)
-        if hasattr(self, "gem_canvas_view"):
+        if not getattr(self, "_initializing", False) and hasattr(self, "gem_canvas_view"):
             self.gem_canvas_view.refresh()
         self._publish_spatial_scene_graph()
         return snap
@@ -2586,7 +2590,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         elif aid == "comms":
             self.open_comms_room("voice", show_live=False)
 
-        if hasattr(self, "gem_canvas_view"):
+        if not getattr(self, "_initializing", False) and hasattr(self, "gem_canvas_view"):
             self.gem_canvas_view.refresh()
         self._publish_spatial_scene_graph()
 
@@ -7272,8 +7276,17 @@ class CausticWindow(Gtk.ApplicationWindow):
         cp_box.pack_start(self.coproc_prompt_entry, False, False, 0)
         cp_row = Gtk.Box(spacing=6)
         self.coproc_tool_combo = Gtk.ComboBoxText()
-        for t in _resolve_gtk_lazy("GEM_COPROCESSOR_TOOLS"):
-            self.coproc_tool_combo.append_text(t["function"]["name"])
+        for t_name in (
+            "gem_steer",
+            "gem_observe",
+            "gem_claims",
+            "gem_tool_taint",
+            "gem_checkpoint_diff",
+            "gem_redteam",
+            "gem_proofs",
+            "gem_sisters",
+        ):
+            self.coproc_tool_combo.append_text(t_name)
         self.coproc_tool_combo.set_active(0)
         cp_row.pack_start(self.coproc_tool_combo, False, False, 0)
         b_cp_go = Gtk.Button(label="Dispatch")
@@ -7403,7 +7416,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.pro_pack_upgrade_btn.set_visible(False)
         self.pro_pack_strip.pack_end(self.pro_pack_upgrade_btn, False, False, 0)
         p2.pack_start(self.pro_pack_strip, False, False, 0)
-        self._refresh_pro_packs_strip()
+        GLib.idle_add(lambda: (not self._closing_main and self._refresh_pro_packs_strip(), False)[1])
 
         # Backing store (spec, name, family, ram_fit, status, source, approx_gb)
         self.rack_store = Gtk.ListStore(str, str, str, str, str, str, str)
@@ -7505,7 +7518,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         p_status.pack_start(self.pink_footer, True, True, 0)
         box.pack_start(p_status, False, False, 0)
 
-        self.refresh_sessions()
+        GLib.idle_add(lambda: (not self._closing_main and self.refresh_sessions(), False)[1])
         return box
 
     def _set_pink_live_mode(self, mode: str) -> None:

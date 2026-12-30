@@ -22,11 +22,12 @@ SHARED_FLAGS := -std=c99 -O3 -Wall -Wextra -Werror -fPIC -shared -fno-semantic-i
 BUILD_DIR := /tmp/gem_foundry_build
 
 # Strict zero-libc freestanding cores (nm -u MUST equal 0) and their .text ceilings (bytes)
-STRICT_CORES := gem_reactor dri_unified_ring dri_cb80_bcd dri_gem_vdi_opt gem_vdi
+STRICT_CORES := gem_reactor dri_unified_ring dri_cb80_bcd dri_gem_vdi_opt dri_scan_raster gem_vdi
 CEIL_gem_reactor      := 10240
 CEIL_dri_unified_ring := 4096
 CEIL_dri_cb80_bcd     := 8192
 CEIL_dri_gem_vdi_opt  := 12288
+CEIL_dri_scan_raster  := 8192
 CEIL_gem_vdi          := 81920
 
 .PHONY: all verify verify-reactor verify-vdi verify-strict shared clean list-cores
@@ -83,6 +84,7 @@ shared:
 	@$(CC) $(SHARED_FLAGS) dri_cern_primitives.c -o libdri_cern_primitives.so
 	@$(CC) $(SHARED_FLAGS) dri_access_btree.c -o libdri_access_btree.so
 	@$(CC) $(SHARED_FLAGS) dri_lume_dsp.c -o libdri_lume_dsp.so -lm
+	@$(CC) $(SHARED_FLAGS) dri_scan_raster.c -o libdri_scan_raster.so
 	@echo "[OK] Built optimized zero-PLT shared C99 libraries"
 
 verify: verify-strict verify-reactor verify-vdi shared

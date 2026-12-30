@@ -11,6 +11,7 @@ Several processes may append at once: appends take an exclusive file lock and re
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import threading
@@ -19,10 +20,14 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
-from zoe_mode.engine import canonical_sha384
-
 from .platform_compat import exclusive_file_lock, get_os_config_dir, get_os_data_dir
 from .storage import SessionSQLiteStore, recover_truncated_jsonl
+
+
+def canonical_sha384(obj: Any) -> str:
+    """Bit-identical canonical JSON SHA-384 without eager zoe_mode.engine import."""
+    raw = json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=True, default=str).encode("utf-8")
+    return hashlib.sha384(raw).hexdigest()
 
 GENESIS_SHA384 = "0" * 96
 
@@ -206,18 +211,24 @@ class CausticSession:
                     else:
                         seq, prev = _tip_of(self.events_path)
                     lines_out: list[bytes] = []
+                    batch_ts = _now()
+                    _dumps = json.dumps
+                    _sha384 = hashlib.sha384
                     for ev in events:
                         seq += 1
                         body = dict(ev)
+                        body.pop("event_sha384", None)
                         body["seq"] = seq
-                        body.setdefault("ts", _now())
+                        if "ts" not in body:
+                            body["ts"] = batch_ts
                         body["prev_sha384"] = prev
-                        body["event_sha384"] = canonical_sha384(
-                            {k: v for k, v in body.items() if k != "event_sha384"}
-                        )
-                        prev = body["event_sha384"]
+                        canon = _dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=True, default=str)
+                        digest = _sha384(canon.encode("utf-8")).hexdigest()
+                        body["event_sha384"] = digest
+                        prev = digest
                         stored.append(body)
-                        encoded_str = json.dumps(body, ensure_ascii=True, sort_keys=True, default=str)
+                        # Single-pass JSON serialization: splice top-level event_sha384 before closing brace.
+                        encoded_str = canon[:-1] + ',"event_sha384":"' + digest + '"}'
                         json_strs.append(encoded_str)
                         lines_out.append((encoded_str + "\n").encode("utf-8"))
                     payload_bytes = b"".join(lines_out)

@@ -360,6 +360,32 @@ _MONO_BYTE_LUT: tuple[bytes, ...] = tuple(
 )
 _GDOS_FONTS_CACHE: list[Path] | None = None
 _BOUND_VDI_LIBS: dict[str, ctypes.CDLL] = {}
+_SCAN_RASTER_LIB: ctypes.CDLL | None = None
+_SCAN_RASTER_CHECKED: bool = False
+
+
+def _get_scan_raster_lib() -> ctypes.CDLL | None:
+    global _SCAN_RASTER_LIB, _SCAN_RASTER_CHECKED
+    if _SCAN_RASTER_CHECKED:
+        return _SCAN_RASTER_LIB
+    _SCAN_RASTER_CHECKED = True
+    so_path = C99_DIR / "libdri_scan_raster.so"
+    if so_path.is_file():
+        try:
+            lib = ctypes.CDLL(str(so_path))
+            lib.dri_vdi_mono1_to_bgra32.argtypes = [
+                ctypes.c_void_p,
+                ctypes.c_void_p,
+                ctypes.c_uint32,
+                ctypes.c_uint32,
+                ctypes.c_uint32,
+                ctypes.c_uint32,
+            ]
+            lib.dri_vdi_mono1_to_bgra32.restype = None
+            _SCAN_RASTER_LIB = lib
+        except OSError:
+            _SCAN_RASTER_LIB = None
+    return _SCAN_RASTER_LIB
 
 
 class GemVdiEngine:
@@ -838,15 +864,30 @@ class GemVdiEngine:
             return cairo.ImageSurface.create_for_data(
                 raw, cairo.FORMAT_ARGB32, slot.width, slot.height, slot.width * 4
             )
-        # 1-bit Monochrome Printer preview via 256-entry byte->32B BGRA LUT (50x-100x faster).
+        # 1-bit Monochrome Printer preview: prefer zero-heap C99 kernel, fallback to 256-entry LUT.
         w = slot.width
         h = slot.height
+        row_px_bytes = w * 4
+        raster_lib = _get_scan_raster_lib()
+        if raster_lib is not None:
+            out = bytearray(h * row_px_bytes)
+            dst_ptr = (ctypes.c_uint8 * len(out)).from_buffer(out)
+            raster_lib.dri_vdi_mono1_to_bgra32(
+                ctypes.byref(slot.fb_buf),
+                dst_ptr,
+                int(w),
+                int(h),
+                0xFF141414,  # _MONO_INK_BGRA (LE)
+                0xFFFAF7F4,  # _MONO_PAPER_BGRA (LE)
+            )
+            return cairo.ImageSurface.create_for_data(
+                out, cairo.FORMAT_ARGB32, w, h, row_px_bytes
+            )
         wd = (w + 15) >> 4
         lut = _MONO_BYTE_LUT
         raw_words = bytes(slot.fb_buf)
         # Each C uint16_t in little-endian memory stores bits 7..0 in byte0 and bits 15..8 in byte1;
         # bit 15 is pixel 0 (MSB of high byte byte1), bit 8 is pixel 7, bit 7 is pixel 8 (MSB of byte0).
-        row_px_bytes = w * 4
         full_words = w >> 4
         rem_px = w & 15
         out = bytearray(h * row_px_bytes)
