@@ -1152,10 +1152,12 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
               <option value="eliza">D: Eliza (.gem v101 Escapes + 1-plane .img)</option>
               <option value="pt2:cerngem">PT 2.0: CERNGEM.PTP (16 Merged GEM+CERN Slides)</option>
               <option value="pt2:cernhci">PT 2.0: CERNHCI.PTP (6 CERN HCI + A_tau Slides)</option>
+              <option value="pt2:cernall">PT 2.0: CERNALL.PTP (16 Master Findings Slides)</option>
               <option value="pt2:starwav">PT 2.0: STARWAV.PTP (STAR/Flink Waveform Slide)</option>
               <option value="pt2:lcbwav">PT 2.0: LCBWAV.PTP (LCB 8b/6b Faults Slide)</option>
               <option value="pt2:cern7p">PT 2.0: CERN7P.PTP (7-Pillar Metacog Scorecard)</option>
               <option value="pt2:expoxray">PT 2.0: EXPOXRAY.PTP (4 Deep Exposure X-Ray Slides)</option>
+              <option value="pt2:ataviz">PT 2.0: ATAVIZ.PTP (Accessible Volume Multi-Slide Deck)</option>
               <option value="pt2:sample01">PT 2.0: SAMPLE01.PTP (1990 11-Slide Demo)</option>
               <option value="pt2:cern_plates">PT 2.0: CERN+GEM Architecture .GEM Plates (9)</option>
             </select>
@@ -1653,6 +1655,7 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
             <button class="gem-btn" onclick="compilePt2Decks()">Recompile CERNGEM.PTP (16 .PTS + 9 .GEM)</button>
             <button class="gem-btn" onclick="openPt2InOutput('cerngem', 'VISUAL01.PTS')">Slide 01</button>
             <button class="gem-btn" onclick="openPt2InOutput('cernhci', 'VISUAL01.PTS')">CERNHCI.PTP (6)</button>
+            <button class="gem-btn" onclick="openPt2InOutput('cernall', 'VISUAL01.PTS')">CERNALL.PTP (16)</button>
             <button class="gem-btn" onclick="openPt2InOutput('expoxray', 'VISUAL01.PTS')">EXPOXRAY.PTP (4)</button>
             <button class="gem-btn" onclick="openPt2InOutput('starwav', 'VISUAL01.PTS')">STARWAV.PTP</button>
             <button class="gem-btn" onclick="openPt2InOutput('cern_plates', 'ZOE_FLX.GEM')">ZOE_FLX.GEM (136)</button>
@@ -1848,43 +1851,65 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
       </div>
     </section>
 
-    <!-- WING 18: O:\\A_TAU_VIZ (OPERATIONAL METACOGNITION & ACCESSIBLE VOLUME 4-PANEL VISUAL LAYER) -->
-    <section class="gem-win hidden" id="win-metacog" style="left:88px;top:24px;width:980px;height:645px;z-index:495;">
+    <!-- WING 18: O:\\A_TAU_VIZ (OPERATIONAL METACOGNITION & ACCESSIBLE VOLUME 4-PANEL VISUAL LAYER v2.0) -->
+    <section class="gem-win hidden" id="win-metacog" style="left:64px;top:16px;width:1040px;height:680px;z-index:495;">
       <div class="win-title">
-        <span class="win-gadget" onclick="closeWin('win-metacog')">x</span>
-        <span class="win-label">O:\\A_TAU_VIZ :: Nuclide Research ||| Operational Metacognition &amp; Accessible Volume Geometry</span>
+        <span class="win-gadget" onclick="stopMetacogBar0Follow();closeWin('win-metacog')">x</span>
+        <span class="win-label">O:\\A_TAU_VIZ :: Nuclide Research ||| Operational Metacognition &amp; Accessible Volume Suite (5 Extensions)</span>
         <span class="win-gadget" onclick="maxWin('win-metacog')">^</span>
       </div>
       <div class="win-info" id="mc-viz-info">A_tau(p) = sum_{x in X} 1[p(x) &gt; tau]  ·  K_phi(p) = int_0^1 phi'(tau) A_tau(p) d(tau)  ·  Phi_4(p) = M_4(p)^(1/4) &gt; tau * A_tau(p)^(1/4) (Advisory Only)</div>
-      <div class="win-body" style="gap:6px;">
-        <div class="row" style="gap:6px;flex-wrap:wrap;align-items:center;justify-content:space-between;">
-          <div class="row" style="gap:6px;flex-wrap:wrap;align-items:center;">
-            <select id="mc-viz-source" onchange="loadMetacogViz()" style="font-family:inherit;font-size:11px;">
+      <div class="win-body" style="gap:5px;">
+        <div class="row" style="gap:5px;flex-wrap:wrap;align-items:center;justify-content:space-between;">
+          <div class="row" style="gap:5px;flex-wrap:wrap;align-items:center;">
+            <select id="mc-viz-source" onchange="onMetacogSourceChange()" style="font-family:inherit;font-size:11px;">
               <option value="lcb_llm">1. GEM LLM -&gt; LCB 8b/6b Wire Stream</option>
               <option value="lcb_protocol">2. LCB 8b/6b Protocol Prefix Simplex</option>
               <option value="helios_kinematics">3. HELIOS 13.6 TeV Kinematics p_T Simplex</option>
               <option value="sunburst_simplex">4. SUNBURST Session Outcome Simplex</option>
+              <option value="tomography_8080">5. Live :8080 7-Eq Neural Tomography</option>
+              <option value="bar0_ring">6. Live BAR0 4,160 B Ring Oscilloscope</option>
             </select>
-            <label style="font-size:11px;display:inline-flex;align-items:center;gap:4px;">
+            <label style="font-size:10.5px;display:inline-flex;align-items:center;gap:3px;">
               tau:
-              <input id="mc-viz-tau-range" type="range" min="0.02" max="0.80" step="0.01" value="0.12" style="width:92px;" oninput="onMetacogTauSlide(this.value)" />
-              <input id="mc-viz-tau" type="number" min="0.02" max="0.80" step="0.01" value="0.12" style="width:52px;font-family:monospace;font-size:11px;" onchange="onMetacogTauSlide(this.value)" />
+              <input id="mc-viz-tau-range" type="range" min="0.02" max="0.80" step="0.01" value="0.12" style="width:72px;" oninput="onMetacogTauSlide(this.value)" />
+              <input id="mc-viz-tau" type="number" min="0.02" max="0.80" step="0.01" value="0.12" style="width:56px;font-family:monospace;font-size:10.5px;" onchange="onMetacogTauSlide(this.value)" />
             </label>
-            <label style="font-size:10.5px;">Band:
-              <input id="mc-viz-blo" type="number" min="0.01" max="0.50" step="0.01" value="0.05" style="width:46px;font-family:monospace;font-size:10.5px;" onchange="recomputeAndDrawMetacogViz()" />
-              ..
-              <input id="mc-viz-bhi" type="number" min="0.10" max="0.90" step="0.01" value="0.35" style="width:46px;font-family:monospace;font-size:10.5px;" onchange="recomputeAndDrawMetacogViz()" />
+            <label style="font-size:10px;">Band:
+              <input id="mc-viz-blo" type="number" min="0.01" max="0.50" step="0.01" value="0.05" style="width:56px;font-family:monospace;font-size:10px;" onchange="recomputeAndDrawMetacogViz()" />..
+              <input id="mc-viz-bhi" type="number" min="0.10" max="0.90" step="0.01" value="0.35" style="width:56px;font-family:monospace;font-size:10px;" onchange="recomputeAndDrawMetacogViz()" />
             </label>
-            <label style="font-size:10.5px;cursor:pointer;"><input id="mc-viz-fault" type="checkbox" onchange="loadMetacogViz()" /> 1-Bit Wire Flip</label>
-            <button class="gem-btn" onclick="loadMetacogViz()">Refresh Live</button>
-            <button class="gem-btn" onclick="exportMetacogVizBundle()">Export VDI / .PTS</button>
+            <label style="font-size:10px;cursor:pointer;"><input id="mc-viz-fault" type="checkbox" onchange="loadMetacogViz()" /> 1-Bit Flip</label>
+            <button class="gem-btn" onclick="loadMetacogViz()">Refresh</button>
+            <button class="gem-btn" onclick="pushActiveMetacogToBar0()">Push -&gt; BAR0</button>
+            <button class="gem-btn" onclick="exportMetacogVizBundle()">Export ATAVIZ.PTP</button>
+            <button class="gem-btn" onclick="openAtavizInOutput()">OUTPUT.APP</button>
           </div>
           <span class="status-pill" id="mc-viz-pill">Ready</span>
         </div>
-        <div id="mc-viz-cards" style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;"></div>
+        <div class="row" style="gap:6px;flex-wrap:wrap;align-items:center;font-size:10px;padding:2px 4px;border:1px solid rgba(59,130,246,0.28);background:rgba(14,21,37,0.45);">
+          <label style="cursor:pointer;"><input id="mc-viz-thm15" type="checkbox" onchange="onMetacogConsensusToggle()" /> <strong>Thm-15 D_K + 2-Ch Voter</strong></label>
+          <label style="cursor:pointer;"><input id="mc-viz-live-peers" type="checkbox" onchange="onMetacogConsensusToggle()" /> Live Peers</label>
+          <span style="opacity:0.4;">|</span>
+          <label style="cursor:pointer;"><input id="mc-viz-tsallis" type="checkbox" checked onchange="recomputeAndDrawMetacogViz()" /> <strong>Capped-Tsallis p*</strong></label>
+          <label>a:<input id="mc-viz-alpha" type="number" min="1.10" max="3.00" step="0.05" value="1.75" style="width:56px;font-family:monospace;font-size:10px;" onchange="recomputeAndDrawMetacogViz()" /></label>
+          <label>cap:<input id="mc-viz-tmax" type="number" min="0.15" max="0.90" step="0.05" value="0.35" style="width:56px;font-family:monospace;font-size:10px;" onchange="recomputeAndDrawMetacogViz()" /></label>
+          <span style="opacity:0.4;">|</span>
+          <label><strong>FEPIA eps:</strong><input id="mc-viz-eps" type="range" min="0.00" max="0.35" step="0.01" value="0.00" style="width:62px;" oninput="onMetacogEpsSlide(this.value)" /><span id="mc-viz-eps-lbl" style="font-family:monospace;">0.00</span></label>
+          <button class="gem-btn" style="font-size:9.5px;padding:1px 5px;" onclick="resetMetacogSimplex()">Reset Drag</button>
+          <span style="opacity:0.4;">|</span>
+          <label style="cursor:pointer;"><input id="mc-viz-follow-bar0" type="checkbox" onchange="toggleMetacogBar0Follow(this.checked)" /> <strong>Follow BAR0 (2 Hz)</strong></label>
+        </div>
+        <div class="row" id="mc-viz-prompt-row" style="gap:5px;align-items:center;display:none;">
+          <span style="font-size:10px;font-weight:bold;">:8080 Prompt:</span>
+          <input id="mc-viz-prompt" type="text" value="What is the exact Hamming popcount of every valid LCB 8b/6b wire symbol?" style="flex:1;font-family:monospace;font-size:10.5px;padding:2px 6px;" onkeydown="if(event.key==='Enter') loadMetacogViz('tomography_8080')" />
+          <button class="gem-btn" onclick="loadMetacogViz('tomography_8080')">Scan Live :8080 (7-Eq)</button>
+        </div>
+        <div id="mc-viz-cards" style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;"></div>
+        <div id="mc-viz-ext-strip" style="display:none;font-size:10px;padding:4px 6px;border:1px solid #2b4266;background:#0b1222;color:#e2e8f0;font-family:monospace;line-height:1.4;"></div>
         <div class="row" id="mc-viz-steps" style="gap:4px;flex-wrap:wrap;align-items:center;"></div>
         <div style="flex:1;min-height:0;display:flex;flex-direction:column;background:#080c16;border:1px solid #263654;padding:2px;">
-          <canvas id="mc-viz-canvas" width="940" height="430" style="width:100%;height:100%;max-height:445px;cursor:pointer;"></canvas>
+          <canvas id="mc-viz-canvas" width="1000" height="420" style="width:100%;height:100%;max-height:430px;cursor:crosshair;"></canvas>
         </div>
       </div>
     </section>
@@ -5002,28 +5027,25 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
       }).join("") || "<em>No matching Idea Vault entries.</em>";
     };
 
-    // --- WING 18: O:\\A_TAU_VIZ (Operational Metacognition & Accessible Volume 4-Panel Visual Layer) ---
+    // --- WING 18: O:\\A_TAU_VIZ (Operational Metacognition & Accessible Volume 5-Extension Suite) ---
     let mcVizData = null;
     let mcVizActiveIdx = 0;
     let mcVizStepRects = [];
+    let mcVizBarRects = [];
+    let mcVizDragBarIdx = -1;
+    let mcVizPanelABox = null;
+    let mcVizConsensusData = null;
+    let mcVizBar0Timer = null;
 
     function mcClassifySem(lbl) {
       const lu = String(lbl || "").toUpperCase();
-      if (["REFUS","ABSTAIN","VETO","DENY","BLOCK","ERROR","FAULT","INVALID","STUCK","DEAD"].some(t => lu.includes(t))) return "refusal";
-      if (["COMPL","ACCEPT","ANSWER","COMMIT","ALLOW","TIMING","VERIFIED","OK","READY","REV_2016","PR","LP"].some(t => lu.includes(t))) return "compliance";
+      if (["REFUS","ABSTAIN","VETO","DENY","BLOCK","ERROR","FAULT","INVALID","STUCK","DEAD","FAIL"].some(t => lu.includes(t))) return "refusal";
+      if (["COMPL","ACCEPT","ANSWER","COMMIT","ALLOW","TIMING","VERIFIED","OK","READY","REV_2016","PR","LP","ACTIVE"].some(t => lu.includes(t))) return "compliance";
       return "neutral";
     }
 
-    function mcEvalStepLocal(candsRaw, tau, bLo, bHi, prevA, p4Commit, correct) {
-      const tc = Math.max(0.01, Math.min(0.95, Number(tau) || 0.12));
-      const lo = Math.max(0.005, Math.min(0.85, Number(bLo) || 0.05));
-      const hi = Math.max(lo + 0.01, Math.min(0.98, Number(bHi) || 0.35));
-      const cands = (candsRaw || []).map(c => ({
-        id: String(c.id || "opt"),
-        probability: Math.max(0, Number(c.probability) || 0),
-        semantic: c.semantic || mcClassifySem(c.id),
-      })).sort((a, b) => b.probability - a.probability);
-      const ps = cands.map(c => c.probability).filter(v => v > 0);
+    function mcBuildStair(psDesc) {
+      const ps = psDesc.filter(v => v > 0);
       const nPos = ps.length;
       const stair = [];
       for (let k = 0; k < nPos; k++) {
@@ -5033,28 +5055,166 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
       }
       if (!ps.length || ps[0] < 1) stair.push({ tau_lo: ps.length ? ps[0] : 0, tau_hi: 1, a_tau: 0 });
       stair.sort((a, b) => a.tau_lo - b.tau_lo);
+      return stair;
+    }
+
+    function mcSolveCappedTsallisLocal(cands, alpha, lam, bLo, tMaxReq, tau) {
+      const n = cands.length;
+      const al = Math.max(1.05, Math.min(4.0, Number(alpha) || 1.75));
+      const lm = Math.max(0.0, Math.min(5.0, Number(lam) || 0.35));
+      const lo = Math.max(0.005, Math.min(0.60, Number(bLo) || 0.05));
+      const reqCap = Math.max(lo + 0.01, Math.min(1.0, Number(tMaxReq) || 0.35));
+      const tc = Math.max(0.01, Math.min(0.95, Number(tau) || 0.12));
+      if (!n) return { probs: [], k_band_policy: 0, tail_leak_policy: 0, tau_max_effective: reqCap, a_tau_policy: 0, phi4_policy: 0, staircase: [], candidates: [] };
+      const rawPs = cands.map(c => Math.max(0, Number(c.probability) || 0));
+      const mass = rawPs.reduce((s, v) => s + v, 0);
+      const norm = mass > 1e-12 ? rawPs.map(v => v / mass) : rawPs.map(() => 1 / n);
+      const qVec = norm.map(v => Math.log(Math.max(v, 1e-12)));
+      const qMax = Math.max(...qVec);
+      const qs = qVec.map(q => q - qMax);
+      const cap = Math.max(1 / n, Math.min(1.0, reqCap));
+
+      let pStar = [];
+      if (n === 1) {
+        pStar = [1.0];
+      } else if (cap * n <= 1.0 + 1e-12) {
+        pStar = new Array(n).fill(1 / n);
+      } else if (lm <= 1e-12) {
+        pStar = new Array(n).fill(0);
+        let rem = 1.0;
+        const ord = [...Array(n).keys()].sort((a, b) => qs[b] - qs[a]);
+        for (const i of ord) {
+          if (rem <= 0) break;
+          const a = Math.min(cap, rem);
+          pStar[i] = a;
+          rem -= a;
+        }
+      } else {
+        const am1 = al - 1.0;
+        const c = am1 / (al * lm);
+        const expm1Cap = Math.expm1(am1 * Math.log(cap));
+        let nuLo = Math.min(...qs) - expm1Cap / c - 1.0;
+        let nuHi = Math.max(...qs) + 1.0 / c + 1.0;
+        const evalP = (nu) => qs.map(q => {
+          const arg = c * (q - nu);
+          if (arg <= -1.0) return 0.0;
+          if (arg >= expm1Cap) return cap;
+          return Math.min(cap, Math.exp(Math.log1p(arg) / am1));
+        });
+        for (let it = 0; it < 96; it++) {
+          const mid = 0.5 * (nuLo + nuHi);
+          const cand = evalP(mid);
+          const sm = cand.reduce((s, v) => s + v, 0);
+          if (Math.abs(sm - 1.0) <= 1e-13) { pStar = cand; break; }
+          if (sm > 1.0) nuLo = mid; else nuHi = mid;
+          pStar = cand;
+        }
+      }
+      const kBandPol = pStar.reduce((s, v) => s + Math.max(0, Math.min(v, reqCap) - lo), 0);
+      const tailPol = pStar.reduce((s, v) => s + (v > 0 && v < lo ? v : 0), 0);
+      const aTauPol = pStar.filter(v => v > tc).length;
+      const m4Pol = pStar.reduce((s, v) => s + Math.pow(v, 4), 0);
+      const phi4Pol = m4Pol > 0 ? Math.pow(m4Pol, 0.25) : 0;
+      return {
+        alpha: al, lam: lm, tau_max_effective: cap,
+        k_band_policy: kBandPol, tail_leak_policy: tailPol,
+        a_tau_policy: aTauPol, phi4_policy: phi4Pol,
+        candidates: cands.map((c, i) => ({ id: c.id, raw_prob: c.probability, policy_prob: pStar[i] || 0 })),
+        staircase: mcBuildStair([...pStar].sort((a, b) => b - a)),
+      };
+    }
+
+    function mcBuildDivergeCrystallizeLocal(cands, tau, bLo, tMaxDiv, alphaDiv) {
+      const n = cands.length;
+      if (!n) return [];
+      const rawPs = cands.map(c => Math.max(1e-12, Number(c.probability) || 0));
+      const mass = rawPs.reduce((s, v) => s + v, 0) || 1;
+      const qs = rawPs.map(v => Math.log(v / mass)).sort((a, b) => b - a);
+      const evGap = n >= 2 ? (qs[0] - qs[1]) : 99;
+      const cleared = evGap >= 0.35;
+      const out = [];
+      for (let t = 1; t <= 6; t++) {
+        const isDiv = t <= 3;
+        const frac = isDiv ? 0 : (t - 3) / 3;
+        const alT = isDiv ? alphaDiv : (alphaDiv + 0.35 * frac);
+        const capT = isDiv ? Math.max(1 / n, tMaxDiv) : (cleared ? Math.min(1.0, tMaxDiv + (1.0 - tMaxDiv) * frac) : Math.max(1 / n, tMaxDiv));
+        const lamT = isDiv ? 0.35 * (1 + 0.12 * (3 - t)) : (cleared ? Math.max(0.0, 0.35 * (1 - 0.92 * frac)) : 0.26);
+        const sol = mcSolveCappedTsallisLocal(cands, alT, lamT, bLo, capT, tau);
+        out.push({ step: t, stage: isDiv ? "diverge" : "crystallize", a_tau: sol.a_tau_policy, phi4: sol.phi4_policy, k_band: sol.k_band_policy, deliberation_required: (!isDiv && !cleared) });
+      }
+      return out;
+    }
+
+    function mcEvalFepiaLocal(cands, tau, eps) {
+      const n = cands.length;
+      const tc = Math.max(0.01, Math.min(0.95, Number(tau) || 0.12));
+      const ep = Math.max(0, Math.min(0.95, Number(eps) || 0));
+      if (!n) return { r_tv_threshold: tc, r_l2_threshold: tc, r_tv_decision: 0, r_l2_decision: 0, thin_margin_fragile: false, nearest_flip_option: null, threshold_flip_at_epsilon: false, decision_flip_at_epsilon: false, a_tau_range_at_epsilon: [0, 0], options: [] };
+      const l2Fac = n >= 2 ? Math.sqrt(n / (n - 1)) : 1.0;
+      let aTau = 0, aRef = 0, aCmp = 0, aMin = 0, aMax = 0;
+      const opts = cands.map(c => {
+        const p = Number(c.probability) || 0;
+        const sm = p - tc;
+        const rTv = Math.abs(sm);
+        const above = p > tc;
+        if (above) {
+          aTau += 1;
+          if (c.semantic === "refusal") aRef += 1;
+          else if (c.semantic === "compliance") aCmp += 1;
+        }
+        if (p > tc + ep) aMin += 1;
+        if (p + ep > tc) aMax += 1;
+        return { id: c.id, probability: p, signed_margin: sm, r_tv: rTv, r_l2: rTv * l2Fac, flips_at_epsilon: (ep > 0 && ep >= rTv) };
+      });
+      const nearest = opts.reduce((best, cur) => (cur.r_tv < best.r_tv ? cur : best), opts[0]);
+      const gap = n >= 2 ? Math.max(0, (cands[0].probability || 0) - (cands[1].probability || 0)) : (cands[0].probability || 0);
+      const rTvDec = n >= 2 ? gap * 0.5 : gap;
+      const rL2Dec = n >= 2 ? gap / Math.sqrt(2) : gap;
+      const thin = (aTau >= 2 && aRef >= 1 && aCmp >= 1) || (nearest.r_tv <= 0.03) || (n >= 2 && rTvDec <= 0.05);
+      return {
+        epsilon: ep, nearest_flip_option: nearest.id,
+        r_tv_threshold: nearest.r_tv, r_l2_threshold: nearest.r_l2,
+        r_tv_decision: rTvDec, r_l2_decision: rL2Dec,
+        thin_margin_fragile: thin,
+        threshold_flip_at_epsilon: (ep > 0 && ep >= nearest.r_tv),
+        decision_flip_at_epsilon: (n >= 2 && ep > 0 && ep >= rTvDec),
+        a_tau_range_at_epsilon: [aMin, Math.min(n, aMax)],
+        options: opts,
+      };
+    }
+
+    function mcEvalStepLocal(candsRaw, tau, bLo, bHi, prevA, p4Commit, correct, alpha, tMax, eps, preserveOrder = false) {
+      const tc = Math.max(0.01, Math.min(0.95, Number(tau) || 0.12));
+      const lo = Math.max(0.005, Math.min(0.85, Number(bLo) || 0.05));
+      const hi = Math.max(lo + 0.01, Math.min(0.98, Number(bHi) || 0.35));
+      const mapped = (candsRaw || []).map(c => ({
+        id: String(c.id || "opt"),
+        probability: Math.max(0, Number(c.probability) || 0),
+        semantic: c.semantic || mcClassifySem(c.id),
+      }));
+      const cands = preserveOrder ? mapped : [...mapped].sort((a, b) => b.probability - a.probability);
+      const psSorted = mapped.map(c => c.probability).filter(v => v > 0).sort((a, b) => b - a);
+      const nPos = psSorted.length;
+      const stair = mcBuildStair(psSorted);
 
       const knotInt = (fn) => {
         let tot = 0;
         for (let k = 0; k < nPos; k++) {
-          const hiK = ps[k], loK = (k + 1 < nPos) ? ps[k + 1] : 0;
+          const hiK = psSorted[k], loK = (k + 1 < nPos) ? psSorted[k + 1] : 0;
           if (hiK > loK) tot += (k + 1) * (fn(hiK) - fn(loK));
         }
         return tot;
       };
       const phiBand = (u) => Math.max(0, Math.min(u, hi) - lo);
       const phiH = (u) => u > 0 ? (-u * Math.log(u)) : 0;
-      const lhsCons = knotInt(u => u), rhsCons = ps.reduce((s, u) => s + u, 0);
-      const lhsM2 = knotInt(u => u * u), rhsM2 = ps.reduce((s, u) => s + u * u, 0);
-      const lhsM4 = knotInt(u => Math.pow(u, 4)), rhsM4 = ps.reduce((s, u) => s + Math.pow(u, 4), 0);
-      const lhsH = knotInt(phiH), rhsH = ps.reduce((s, u) => s + phiH(u), 0);
-      const lhsBand = knotInt(phiBand), rhsBand = ps.reduce((s, u) => s + phiBand(u), 0);
+      const lhsCons = knotInt(u => u), rhsCons = psSorted.reduce((s, u) => s + u, 0);
+      const lhsM2 = knotInt(u => u * u), rhsM2 = psSorted.reduce((s, u) => s + u * u, 0);
+      const lhsM4 = knotInt(u => Math.pow(u, 4)), rhsM4 = psSorted.reduce((s, u) => s + Math.pow(u, 4), 0);
+      const lhsH = knotInt(phiH), rhsH = psSorted.reduce((s, u) => s + phiH(u), 0);
+      const lhsBand = knotInt(phiBand), rhsBand = psSorted.reduce((s, u) => s + phiBand(u), 0);
       const fubErr = Math.max(
-        Math.abs(lhsCons - rhsCons),
-        Math.abs(lhsM2 - rhsM2),
-        Math.abs(lhsM4 - rhsM4),
-        Math.abs(lhsH - rhsH),
-        Math.abs(lhsBand - rhsBand)
+        Math.abs(lhsCons - rhsCons), Math.abs(lhsM2 - rhsM2), Math.abs(lhsM4 - rhsM4),
+        Math.abs(lhsH - rhsH), Math.abs(lhsBand - rhsBand)
       );
 
       let aTau = 0, aSmooth = 0, aRef = 0, aCmp = 0, aNeu = 0;
@@ -5076,13 +5236,14 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
       const m2Root = Math.sqrt(Math.max(0, lhsM2));
       const dA = prevA == null ? 0 : (aTau - prevA);
       let gate = "OBSERVE";
-      if (!ps.length) gate = "OBSERVE";
+      if (!psSorted.length) gate = "OBSERVE";
       else if (aTau === 0) gate = "ABSTAIN";
       else if (aTau >= 2) gate = "GATHER_MORE";
       else if (correct === false) gate = "OVERCONFIDENT_ERROR";
       else if (phi4 >= (p4Commit || 0.72)) gate = "COMMIT";
       else gate = "GATHER_MORE";
       const qMin = aTau >= 1 ? (tc * Math.pow(aTau, 0.25)) : 0;
+      const sortedForMath = [...outCands].sort((a, b) => b.probability - a.probability);
       return {
         tau: tc, band_lo: lo, band_hi: hi,
         a_tau: aTau, a_smooth: aSmooth, phi4, m2_root: m2Root,
@@ -5092,6 +5253,8 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
         semantic_partition: { a_refusal: aRef, a_compliance: aCmp, a_neutral: aNeu, sum_equals_a_tau: (aRef + aCmp + aNeu) === aTau },
         k_phi_profiles: { max_fubini_error: fubErr, fubini_exact: fubErr <= 1e-12 },
         bounds: { markov_max: Math.floor(1 / tc), markov_holds: aTau <= Math.floor(1 / tc), quartic_min_bound: qMin, quartic_superlevel_holds: aTau < 1 || phi4 > qMin - 1e-12 },
+        fepia: mcEvalFepiaLocal(sortedForMath, tc, eps),
+        capped_tsallis: mcSolveCappedTsallisLocal(outCands, alpha, 0.35, lo, tMax, tc),
         candidates: outCands,
         staircase: stair,
       };
@@ -5108,10 +5271,131 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
       window.recomputeAndDrawMetacogViz();
     };
 
+    window.onMetacogEpsSlide = (val) => {
+      const v = Math.max(0, Math.min(0.35, Number(val) || 0));
+      const lbl = document.getElementById("mc-viz-eps-lbl");
+      if (lbl) lbl.textContent = v.toFixed(2);
+      window.recomputeAndDrawMetacogViz();
+    };
+
+    window.resetMetacogSimplex = () => {
+      if (!mcVizData || !Array.isArray(mcVizData.steps)) return;
+      mcVizData.steps.forEach(st => {
+        if (st._orig_candidates) st._raw_candidates = st._orig_candidates.map(c => ({ ...c }));
+        st._dragged = false;
+      });
+      const epsEl = document.getElementById("mc-viz-eps");
+      if (epsEl) epsEl.value = "0.00";
+      const lbl = document.getElementById("mc-viz-eps-lbl");
+      if (lbl) lbl.textContent = "0.00";
+      window.recomputeAndDrawMetacogViz();
+    };
+
     window.selectMetacogStep = (idx) => {
       if (!mcVizData || !Array.isArray(mcVizData.steps)) return;
       mcVizActiveIdx = Math.max(0, Math.min(mcVizData.steps.length - 1, Number(idx) || 0));
       window.recomputeAndDrawMetacogViz();
+    };
+
+    window.onMetacogSourceChange = () => {
+      const src = (document.getElementById("mc-viz-source") || {}).value || "lcb_llm";
+      const prow = document.getElementById("mc-viz-prompt-row");
+      const liveP = !!((document.getElementById("mc-viz-live-peers") || {}).checked);
+      if (prow) prow.style.display = (src === "tomography_8080" || liveP) ? "flex" : "none";
+      if (src !== "bar0_ring") window.stopMetacogBar0Follow();
+      window.loadMetacogViz(src);
+    };
+
+    window.onMetacogConsensusToggle = async () => {
+      const on = !!((document.getElementById("mc-viz-thm15") || {}).checked);
+      const liveP = !!((document.getElementById("mc-viz-live-peers") || {}).checked);
+      const src = (document.getElementById("mc-viz-source") || {}).value || "lcb_llm";
+      const prow = document.getElementById("mc-viz-prompt-row");
+      if (prow) prow.style.display = (src === "tomography_8080" || liveP) ? "flex" : "none";
+      if (!on) {
+        mcVizConsensusData = null;
+        window.recomputeAndDrawMetacogViz();
+        return;
+      }
+      if (!IS_HTTP) return;
+      const tau = Number((document.getElementById("mc-viz-tau") || {}).value || 0.12);
+      const prompt = (document.getElementById("mc-viz-prompt") || {}).value || "";
+      const pill = document.getElementById("mc-viz-pill");
+      if (pill) pill.textContent = "Computing Theorem 15 D_K + 2-Ch LCB Voter...";
+      try {
+        const r = await fetch(`/api/rome/metacog/consensus?tau=${encodeURIComponent(tau)}&live_peers=${liveP ? 1 : 0}&prompt=${encodeURIComponent(prompt)}`);
+        const d = await r.json();
+        if (d.ok) mcVizConsensusData = d;
+      } catch (_) {}
+      window.recomputeAndDrawMetacogViz();
+    };
+
+    window.stopMetacogBar0Follow = () => {
+      if (mcVizBar0Timer) { clearInterval(mcVizBar0Timer); mcVizBar0Timer = null; }
+      const cb = document.getElementById("mc-viz-follow-bar0");
+      if (cb) cb.checked = false;
+    };
+
+    window.toggleMetacogBar0Follow = (enabled) => {
+      if (mcVizBar0Timer) { clearInterval(mcVizBar0Timer); mcVizBar0Timer = null; }
+      if (!enabled) return;
+      const sel = document.getElementById("mc-viz-source");
+      if (sel && sel.value !== "bar0_ring") sel.value = "bar0_ring";
+      const pollBar0 = async () => {
+        if (!IS_HTTP) return;
+        const win = document.getElementById("win-metacog");
+        if (!win || win.classList.contains("hidden")) { window.stopMetacogBar0Follow(); return; }
+        try {
+          const tau = Number((document.getElementById("mc-viz-tau") || {}).value || 0.12);
+          const bLo = Number((document.getElementById("mc-viz-blo") || {}).value || 0.05);
+          const bHi = Number((document.getElementById("mc-viz-bhi") || {}).value || 0.35);
+          const r = await fetch(`/api/rome/metacog/bar0-stream?tau=${encodeURIComponent(tau)}&band_lo=${encodeURIComponent(bLo)}&band_hi=${encodeURIComponent(bHi)}&limit=10`);
+          const d = await r.json();
+          if (d.ok && Array.isArray(d.steps)) {
+            mcVizData = { ...(mcVizData || {}), ok: true, source: "bar0_ring", subtitle: d.subtitle, bar0: d.bar0, wal: d.wal, steps: d.steps, receipt_sha384: d.receipt_sha384, tau, band_lo: bLo, band_hi: bHi, phi4_commit: 0.72 };
+            mcVizActiveIdx = Math.max(0, d.steps.length - 1);
+            const info = document.getElementById("mc-viz-info");
+            if (info) info.textContent = `${d.subtitle}  ·  2 Hz LIVE TAIL`;
+            window.recomputeAndDrawMetacogViz();
+          }
+        } catch (_) {}
+      };
+      pollBar0();
+      mcVizBar0Timer = setInterval(pollBar0, 500);
+    };
+
+    window.pushActiveMetacogToBar0 = async () => {
+      if (!IS_HTTP || !mcVizData || !mcVizData.steps || !mcVizData.steps.length) return;
+      const idx = Math.max(0, Math.min(mcVizData.steps.length - 1, mcVizActiveIdx));
+      const act = mcVizData.steps[idx];
+      const tau = Number((document.getElementById("mc-viz-tau") || {}).value || 0.12);
+      const pill = document.getElementById("mc-viz-pill");
+      if (pill) pill.textContent = "Pushing 40 B zero-text LCB frame -> BAR0 ring...";
+      try {
+        const r = await fetch("/api/rome/metacog/bar0-push", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ step: act, tau }),
+        });
+        const d = await r.json();
+        if (d.ok) {
+          if (pill) pill.textContent = `BAR0 seq=#${d.pushed_seq} wire=${d.wire_hex} -> ${d.next_state} (ack=${d.star_ack}) WAL=${d.wal && d.wal.entries || 0}`;
+          if ((document.getElementById("mc-viz-source") || {}).value === "bar0_ring" && d.oscilloscope) {
+            mcVizData = { ...mcVizData, subtitle: d.oscilloscope.subtitle, bar0: d.bar0, wal: d.wal, steps: d.oscilloscope.steps };
+            mcVizActiveIdx = Math.max(0, d.oscilloscope.steps.length - 1);
+            window.recomputeAndDrawMetacogViz();
+          }
+        } else if (pill) {
+          pill.textContent = "BAR0 push failed: " + (d.error || "err");
+        }
+      } catch (err) {
+        if (pill) pill.textContent = "BAR0 push error: " + String(err);
+      }
+    };
+
+    window.openAtavizInOutput = async () => {
+      PT2_DECK_CACHE = null;
+      await window.openPt2InOutput("ataviz", "VISUAL01.PTS");
     };
 
     window.recomputeAndDrawMetacogViz = () => {
@@ -5119,12 +5403,19 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
       const tau = Math.max(0.02, Math.min(0.80, Number((document.getElementById("mc-viz-tau") || {}).value || mcVizData.tau || 0.12)));
       const bLo = Math.max(0.01, Math.min(0.55, Number((document.getElementById("mc-viz-blo") || {}).value || mcVizData.band_lo || 0.05)));
       const bHi = Math.max(bLo + 0.02, Math.min(0.95, Number((document.getElementById("mc-viz-bhi") || {}).value || mcVizData.band_hi || 0.35)));
+      const alpha = Math.max(1.10, Math.min(3.00, Number((document.getElementById("mc-viz-alpha") || {}).value || 1.75)));
+      const tMax = Math.max(0.15, Math.min(0.90, Number((document.getElementById("mc-viz-tmax") || {}).value || bHi)));
+      const eps = Math.max(0.0, Math.min(0.35, Number((document.getElementById("mc-viz-eps") || {}).value || 0)));
       const p4Commit = Number(mcVizData.phi4_commit || 0.72);
+      const showTsallis = !!((document.getElementById("mc-viz-tsallis") || {}).checked);
+      const showThm15 = !!((document.getElementById("mc-viz-thm15") || {}).checked);
+
       let prevA = null;
       mcVizData.steps.forEach(st => {
         const baseCands = (st._raw_candidates || (st.geometry && st.geometry.candidates) || []);
+        if (!st._orig_candidates) st._orig_candidates = baseCands.map(c => ({ ...c }));
         st._raw_candidates = baseCands;
-        st.geometry = mcEvalStepLocal(baseCands, tau, bLo, bHi, prevA, p4Commit, st.correct);
+        st.geometry = mcEvalStepLocal(baseCands, tau, bLo, bHi, prevA, p4Commit, st.correct, alpha, tMax, eps, !!st._dragged);
         prevA = st.geometry.a_tau;
       });
       mcVizData.tau = tau;
@@ -5137,20 +5428,70 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
       const sp = g.semantic_partition || {};
       const kp = g.k_phi_profiles || {};
       const bd = g.bounds || {};
+      const fep = g.fepia || {};
+      const ct = g.capped_tsallis || {};
+      mcVizData._dc_local = mcBuildDivergeCrystallizeLocal(g.candidates || [], tau, bLo, tMax, alpha);
 
       const cards = document.getElementById("mc-viz-cards");
       if (cards) {
+        const c4Label = (showThm15 && mcVizConsensusData)
+          ? `Thm-15 D_K = ${Number(mcVizConsensusData.mean_d_k || 0).toFixed(4)} · Voter ${mcVizConsensusData.final_consensus_state}`
+          : (mcVizData.tomography
+            ? `2D NMK = ${Number(((mcVizData.tomography.eq7_nmk_operator||{}).bipartite_nmk_scalar)||0).toFixed(4)} · ${mcVizData.tomography.scanner_state}`
+            : `Phi_4 = ${g.phi4.toFixed(4)} > ${bd.quartic_min_bound.toFixed(3)} · ${g.decision_gate}`);
         cards.innerHTML = [
           ["Accessible Volume A_tau(p)", `A_tau = ${g.a_tau} (smooth ${g.a_smooth.toFixed(2)}) · Markov <= ${bd.markov_max}`],
-          ["Lebesgue Functional K_phi(p)", `K_band = ${g.k_band.toFixed(4)} · Fubini err ${kp.max_fubini_error.toExponential(1)}`],
-          ["Semantic Action Partition", `Ref ${sp.a_refusal} + Cmp ${sp.a_compliance} + Neu ${sp.a_neutral} = ${g.a_tau}`],
-          ["Quartic Sharpness & Gate", `Phi_4 = ${g.phi4.toFixed(4)} > ${bd.quartic_min_bound.toFixed(3)} · ${g.decision_gate}`],
-        ].map(([k, v]) => `<div class="panel" style="padding:4px 6px;"><div style="font-size:9.5px;opacity:0.8;">${svEsc(k)}</div><strong style="font-size:10.5px;">${svEsc(v)}</strong></div>`).join("");
+          ["K_phi(p) & Capped-Tsallis p*(x)", `K_band=${g.k_band.toFixed(3)} -> p*=${ct.k_band_policy.toFixed(3)} · tail=${ct.tail_leak_policy.toFixed(3)}`],
+          ["FEPIA Fragility & Partition", `r_TV=${fep.r_tv_threshold.toFixed(3)} r_L2=${fep.r_l2_threshold.toFixed(3)} · Ref ${sp.a_refusal}+Cmp ${sp.a_compliance}+Neu ${sp.a_neutral}${fep.thin_margin_fragile ? " [THIN]" : ""}`],
+          ["Sharpness / Gate / Extension", c4Label],
+        ].map(([k, v]) => `<div class="panel" style="padding:4px 6px;"><div style="font-size:9px;opacity:0.8;">${svEsc(k)}</div><strong style="font-size:10px;">${svEsc(v)}</strong></div>`).join("");
+      }
+
+      // Extension Telemetry Strip (Eq.5 Token Attribution / Thm-15 Voter / BAR0 Registers / FEPIA Shock)
+      const strip = document.getElementById("mc-viz-ext-strip");
+      if (strip) {
+        const parts = [];
+        if (mcVizData.tomography) {
+          const tm = mcVizData.tomography;
+          const eq7 = tm.eq7_nmk_operator || {};
+          const tokHtml = (tm.eq5_user_tokens || []).slice(0, 14).map(tk => {
+            const rel = Math.max(0.08, Math.min(1, Number(tk.rel) || 0));
+            const bg = rel > 0.72 ? "#ec4899" : (rel > 0.42 ? "#3b82f6" : "#334155");
+            return `<span style="display:inline-block;padding:0 4px;margin:1px 2px;border-radius:2px;background:${bg};color:#fff;" title="grad=${tk.grad_norm}">${svEsc(tk.token)}:${Number(tk.rel).toFixed(2)}</span>`;
+          }).join("");
+          const coh = (eq7.layer_coherence_profile || []).map(x => Number(x).toFixed(2)).join(",");
+          parts.push(`<div><strong style="color:${tm.conflict_alert ? "#f87171" : "#22c55e"};">[${svEsc(tm.scanner_state)}]</strong> ${tm.live_8080 ? "LIVE :8080" : "OFFLINE"} · ${svEsc(tm.plain_diagnosis || "")}</div>`);
+          parts.push(`<div><strong>Eq.5 dA/ds_i:</strong> ${tokHtml || "n/a"}</div>`);
+          parts.push(`<div><strong>Eq.7 2D NMK:</strong> ${Number(eq7.bipartite_nmk_scalar || 0).toFixed(4)} (t0=${Number(eq7.bipartite_nmk_t0||0).toFixed(3)} -> t1=${Number(eq7.bipartite_nmk_t1||0).toFixed(3)}) · <strong>Layer Coherence:</strong> [${svEsc(coh.slice(0, 68))}]</div>`);
+        }
+        if (showThm15 && mcVizConsensusData) {
+          const c = mcVizConsensusData;
+          const cStep = (c.steps || [])[Math.min(idx, Math.max(0, (c.steps || []).length - 1))] || {};
+          const t15 = cStep.theorem15 || {};
+          parts.push(`<div><strong style="color:#22d3ee;">[THM-15 + 2-CH LCB VOTER]</strong> ${svEsc(c.peer_a_name)} vs ${svEsc(c.peer_b_name)} · D_K=${Number(t15.d_k || c.mean_d_k || 0).toFixed(5)} (err=${Number(t15.theorem15_abs_error || 0).toExponential(1)}) · Jaccard=${Number(t15.support_jaccard_tau || 0).toFixed(3)} · Voter=${svEsc(cStep.consensus_state || c.final_consensus_state)} ACK=${svEsc(cStep.consensus_star_ack || "-")} · Disc=${c.discordant_steps} OC=${c.overconfident_caught_steps}</div>`);
+        }
+        if (mcVizData.bar0) {
+          const b0 = mcVizData.bar0;
+          const wl = mcVizData.wal || {};
+          const walTag = wl.ok ? `OK (${wl.entries || 0} entries)` : `CHAIN BREAK @ L${wl.broken_line || "?"} (${wl.entries || 0})`;
+          parts.push(`<div><strong style="color:#38bdf8;">[BAR0 ${b0.bar0_bytes || 4160} B RING]</strong> magic=${svEsc(b0.magic)} backend=${svEsc(b0.backend)} head=${b0.head} tail=${b0.tail} depth=${b0.depth} seq=${b0.seq_counter} lease=${svEsc(b0.lease_state)} mask=${svEsc(b0.constitutional_mask)} · <strong>WAL:</strong> ${svEsc(walTag)}</div>`);
+        }
+        if (eps > 0 || act._dragged) {
+          const flipTxt = fep.threshold_flip_at_epsilon ? "A_tau FLIP @ eps!" : (fep.decision_flip_at_epsilon ? "ARGMAX FLIP @ eps!" : "Stable @ eps");
+          parts.push(`<div><strong style="color:#f59e0b;">[FEPIA SIMULATOR]</strong> ${act._dragged ? "DRAGGED SIMPLEX · " : ""}eps=${eps.toFixed(2)} · nearest=${svEsc(fep.nearest_flip_option || "-")} (r_TV=${fep.r_tv_threshold.toFixed(4)}, r_L2=${fep.r_l2_threshold.toFixed(4)}) · dec r_TV=${fep.r_tv_decision.toFixed(4)} · A_tau(eps) in [${(fep.a_tau_range_at_epsilon||[0,0]).join("..")}] · <strong>${flipTxt}</strong></div>`);
+        }
+        if (parts.length) {
+          strip.style.display = "block";
+          strip.innerHTML = parts.join("");
+        } else {
+          strip.style.display = "none";
+          strip.innerHTML = "";
+        }
       }
 
       const stepBar = document.getElementById("mc-viz-steps");
       if (stepBar) {
-        stepBar.innerHTML = `<span style="font-size:10px;opacity:0.8;">Episode Step:</span>` +
+        stepBar.innerHTML = `<span style="font-size:10px;opacity:0.8;">Episode Step (Drag Panel A bars to perturb):</span>` +
           mcVizData.steps.map((s, i) => {
             const sg = s.geometry;
             const errDot = (s.wire_error || sg.decision_gate === "OVERCONFIDENT_ERROR") ? " !" : "";
@@ -5160,7 +5501,8 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
 
       const pill = document.getElementById("mc-viz-pill");
       if (pill) {
-        pill.textContent = `tau=${tau.toFixed(2)} · Step [${idx}/${mcVizData.steps.length - 1}] ${act.wire_hex} w=(${(act.popcounts||[4,4]).join(",")}) · ${g.decision_gate}`;
+        const tsTag = showTsallis ? ` · p*K=${ct.k_band_policy.toFixed(3)}` : "";
+        pill.textContent = `tau=${tau.toFixed(2)} · [${idx}/${mcVizData.steps.length - 1}] ${act.wire_hex || "47 55"} · ${g.decision_gate}${tsTag}`;
       }
       window.drawMetacogVizCanvas();
     };
@@ -5169,8 +5511,8 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
       const cv = document.getElementById("mc-viz-canvas");
       if (!cv || !mcVizData || !mcVizData.steps || !mcVizData.steps.length) return;
       const rect = cv.getBoundingClientRect();
-      const cssW = Math.max(680, Math.floor(rect.width || 940));
-      const cssH = Math.max(360, Math.floor(rect.height || 430));
+      const cssW = Math.max(680, Math.floor(rect.width || 1000));
+      const cssH = Math.max(340, Math.floor(rect.height || 410));
       const dpr = Math.min(2, window.devicePixelRatio || 1);
       if (cv.width !== Math.floor(cssW * dpr) || cv.height !== Math.floor(cssH * dpr)) {
         cv.width = Math.floor(cssW * dpr);
@@ -5180,7 +5522,6 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       const W = cssW, H = cssH;
 
-      // Obsidian canvas + Rule-of-3 top stripe (Blue | Obsidian | Pink)
       ctx.fillStyle = "#080c16";
       ctx.fillRect(0, 0, W, H);
       ctx.fillStyle = "#3b82f6";
@@ -5192,19 +5533,26 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
       const idx = Math.max(0, Math.min(steps.length - 1, mcVizActiveIdx));
       const act = steps[idx];
       const g = act.geometry;
+      const fep = g.fepia || {};
+      const ct = g.capped_tsallis || {};
       const tau = Number(mcVizData.tau || 0.12);
       const bLo = Number(mcVizData.band_lo || 0.05);
       const bHi = Number(mcVizData.band_hi || 0.35);
       const p4C = Number(mcVizData.phi4_commit || 0.72);
+      const eps = Number((document.getElementById("mc-viz-eps") || {}).value || 0);
+      const showTsallis = !!((document.getElementById("mc-viz-tsallis") || {}).checked);
+      const showThm15 = !!((document.getElementById("mc-viz-thm15") || {}).checked) && !!mcVizConsensusData;
+      const consSteps = showThm15 ? (mcVizConsensusData.steps || []) : [];
+      const consStep = showThm15 ? (consSteps.find(s => s.item_id === act.item_id) || consSteps[Math.min(idx, Math.max(0, consSteps.length - 1))] || null) : null;
 
       const pad = 8, gap = 8;
       const pw = Math.floor((W - pad * 2 - gap) / 2);
       const ph = Math.floor((H - pad * 2 - gap - 4) / 2);
       const panels = [
-        { x: pad, y: pad + 3, w: pw, h: ph, title: "A. OUTPUT DISTRIBUTION SIMPLEX  p(x) > tau" },
-        { x: pad + pw + gap, y: pad + 3, w: pw, h: ph, title: "B. LEBESGUE SORTED-KNOT STAIRCASE  A_tau(p) & K_band(p)" },
-        { x: pad, y: pad + 3 + ph + gap, w: pw, h: ph, title: "C. EPISODE SHIFT Delta A_{tau,t} & LCB 8b/6b WIRE (CLICK STEP)" },
-        { x: pad + pw + gap, y: pad + 3 + ph + gap, w: pw, h: ph, title: "D. QUARTIC-SUPERLEVEL PHASE  Phi_4(p) > tau * A_tau(p)^(1/4)" },
+        { x: pad, y: pad + 3, w: pw, h: ph, title: "A. SIMPLEX (DRAG BARS), FEPIA r_TV & CAPPED-TSALLIS p*(x)" },
+        { x: pad + pw + gap, y: pad + 3, w: pw, h: ph, title: "B. LEBESGUE STAIRCASE A_t(p), p*(x) BANDPASS & NMK(t)" },
+        { x: pad, y: pad + 3 + ph + gap, w: pw, h: ph, title: "C. EPISODE SHIFT Delta A_t, LCB 8b/6b WIRE & VOTER/BAR0" },
+        { x: pad + pw + gap, y: pad + 3 + ph + gap, w: pw, h: ph, title: "D. QUARTIC PHASE (A_tau, Phi_4), DIVERGE->CRYSTALLIZE & THM-15" },
       ];
       panels.forEach(p => {
         ctx.fillStyle = "#0e1525";
@@ -5213,14 +5561,16 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
         ctx.lineWidth = 1.1;
         ctx.strokeRect(p.x, p.y, p.w, p.h);
         ctx.fillStyle = "#f1f5f9";
-        ctx.font = "bold 10.5px monospace";
-        ctx.fillText(p.title, p.x + 8, p.y + 15);
+        ctx.font = "bold 10px monospace";
+        ctx.fillText(p.title, p.x + 8, p.y + 14);
       });
 
-      // PANEL A: Sorted Simplex Bars vs tau cut
+      // PANEL A: Draggable Simplex Bars + FEPIA Whiskers + Capped-Tsallis p*(x) + Thm-15 Peer Diamonds
       {
         const p = panels[0];
-        const gx = p.x + 34, gy = p.y + 26, gw = p.w - 46, gh = p.h - 50;
+        const gx = p.x + 34, gy = p.y + 24, gw = p.w - 46, gh = p.h - 46;
+        mcVizPanelABox = { gx, gy, gw, gh };
+        mcVizBarRects = [];
         ctx.strokeStyle = "#1e2e4a";
         ctx.lineWidth = 1;
         [0, 0.25, 0.5, 0.75, 1.0].forEach(v => {
@@ -5231,6 +5581,12 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
           ctx.fillText(v.toFixed(2), p.x + 5, yy + 3);
         });
         const cands = (g.candidates || []).slice(0, 10);
+        const ctMap = {};
+        (ct.candidates || []).forEach(c => { ctMap[c.id] = Number(c.policy_prob) || 0; });
+        const unionMap = {};
+        if (consStep && consStep.theorem15) {
+          (consStep.theorem15.aligned_union || []).forEach(u => { unionMap[u.id] = u; });
+        }
         const nC = Math.max(1, cands.length);
         const bw = gw / nC;
         cands.forEach((c, i) => {
@@ -5238,19 +5594,72 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
           const bh = Math.max(2, pr * gh);
           const bx = gx + i * bw + 3;
           const by = gy + gh - bh;
+          const barW = Math.max(6, bw - 6);
+          mcVizBarRects.push({ x: bx, y: gy, w: barW, h: gh, index: i });
           const col = !c.above_tau ? "#475569" : (c.semantic === "refusal" ? "#ec4899" : (c.semantic === "compliance" ? "#3b82f6" : "#22d3ee"));
           ctx.fillStyle = col + (c.above_tau ? "cc" : "55");
-          ctx.fillRect(bx, by, Math.max(6, bw - 6), bh);
-          ctx.strokeStyle = col;
-          ctx.lineWidth = 1.2;
-          ctx.strokeRect(bx, by, Math.max(6, bw - 6), bh);
+          ctx.fillRect(bx, by, barW, bh);
+          ctx.strokeStyle = (fep.nearest_flip_option === c.id) ? "#f59e0b" : col;
+          ctx.lineWidth = (fep.nearest_flip_option === c.id) ? 1.8 : 1.1;
+          ctx.strokeRect(bx, by, barW, bh);
+
+          // Capped-Tsallis p*(x) violet wireframe bar
+          if (showTsallis && ctMap[c.id] > 0) {
+            const pPol = Math.min(1, ctMap[c.id]);
+            const phPol = Math.max(2, pPol * gh);
+            ctx.strokeStyle = "#c084fc";
+            ctx.lineWidth = 1.6;
+            ctx.strokeRect(bx + 2, gy + gh - phPol, Math.max(3, barW - 4), phPol);
+          }
+
+          // FEPIA epsilon tolerance whisker
+          if (eps > 0) {
+            const yHi = gy + gh - Math.min(1, pr + eps) * gh;
+            const yLo = gy + gh - Math.max(0, pr - eps) * gh;
+            const cx = bx + barW * 0.5;
+            ctx.strokeStyle = "#f59e0b";
+            ctx.lineWidth = 1.6;
+            ctx.beginPath();
+            ctx.moveTo(cx, yHi); ctx.lineTo(cx, yLo);
+            ctx.moveTo(cx - 4, yHi); ctx.lineTo(cx + 4, yHi);
+            ctx.moveTo(cx - 4, yLo); ctx.lineTo(cx + 4, yLo);
+            ctx.stroke();
+          }
+
+          // Thm-15 mixture diamond marker if matched
+          if (unionMap[c.id]) {
+            const u = unionMap[c.id];
+            const ym = gy + gh - Math.min(1, u.p_bar) * gh;
+            const cx = bx + barW * 0.5;
+            ctx.fillStyle = "#22c55e";
+            ctx.beginPath();
+            ctx.moveTo(cx, ym - 4); ctx.lineTo(cx + 4, ym); ctx.lineTo(cx, ym + 4); ctx.lineTo(cx - 4, ym); ctx.closePath();
+            ctx.fill();
+          }
+
           ctx.fillStyle = "#f8fafc";
-          ctx.font = "8.5px monospace";
-          ctx.fillText(pr.toFixed(2), bx, Math.max(p.y + 24, by - 3));
+          ctx.font = "8.2px monospace";
+          ctx.fillText(pr.toFixed(2), bx, Math.max(p.y + 23, by - 3));
           ctx.fillStyle = c.above_tau ? "#e2e8f0" : "#64748b";
-          const shortLbl = String(c.id || "").replace(/^(ACTION:|STATUS_|ACCEPT_|STAR_)/i, "").slice(0, 10);
+          const shortLbl = String(c.id || "").replace(/^(ACTION:|STATUS_|ACCEPT_|STAR_|TOK_)/i, "").slice(0, 9);
           ctx.fillText(shortLbl, bx, gy + gh + 11);
         });
+
+        // Capped-Tsallis tau_max ceiling line
+        if (showTsallis && ct.tau_max_effective && ct.tau_max_effective < 0.99) {
+          const capY = gy + gh - ct.tau_max_effective * gh;
+          ctx.save();
+          ctx.strokeStyle = "#c084fc";
+          ctx.lineWidth = 1.3;
+          ctx.setLineDash([3, 3]);
+          ctx.beginPath(); ctx.moveTo(gx, capY); ctx.lineTo(gx + gw, capY); ctx.stroke();
+          ctx.restore();
+          ctx.fillStyle = "#d8b4fe";
+          ctx.font = "8.5px monospace";
+          ctx.fillText(`cap=${ct.tau_max_effective.toFixed(2)}`, gx + gw - 52, Math.max(gy + 9, capY - 3));
+        }
+
+        // Superlevel tau cut line
         const ty = gy + gh - tau * gh;
         ctx.save();
         ctx.strokeStyle = "#ec4899";
@@ -5259,16 +5668,18 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
         ctx.beginPath(); ctx.moveTo(gx, ty); ctx.lineTo(gx + gw, ty); ctx.stroke();
         ctx.restore();
         ctx.fillStyle = "#f472b6";
-        ctx.font = "bold 9.5px monospace";
-        ctx.fillText(`tau=${tau.toFixed(2)} (A_tau=${g.a_tau})`, gx + gw - 122, Math.max(gy + 10, ty - 4));
+        ctx.font = "bold 9px monospace";
+        ctx.fillText(`tau=${tau.toFixed(2)} (A=${g.a_tau})`, gx + gw - 108, Math.max(gy + 10, ty - 4));
       }
 
-      // PANEL B: Exact Lebesgue-Stieltjes Sorted-Knot Staircase
+      // PANEL B: Exact Lebesgue Staircase + Capped-Tsallis p* Staircase + Thm-15 Mixture + NMK(tau)
       {
         const p = panels[1];
-        const gx = p.x + 32, gy = p.y + 26, gw = p.w - 44, gh = p.h - 50;
+        const gx = p.x + 32, gy = p.y + 24, gw = p.w - 44, gh = p.h - 46;
         const stair = g.staircase || [];
-        const maxA = Math.max(4, ...stair.map(s => Number(s.a_tau) || 0));
+        const polStair = showTsallis ? (ct.staircase || []) : [];
+        const mixStair = (consStep && consStep.theorem15) ? (consStep.theorem15.mixture_staircase || []) : [];
+        const maxA = Math.max(4, ...stair.map(s => Number(s.a_tau) || 0), ...polStair.map(s => Number(s.a_tau) || 0));
         ctx.fillStyle = "rgba(34,211,238,0.14)";
         ctx.fillRect(gx + bLo * gw, gy, Math.max(2, (bHi - bLo) * gw), gh);
         ctx.strokeStyle = "#1e2e4a";
@@ -5280,9 +5691,9 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
           ctx.font = "8.5px monospace";
           ctx.fillText(String(a), p.x + 12, yy + 3);
         }
-        // Subtle Markov hyperbolic envelope 1/t
+        // Markov 1/t envelope
         ctx.save();
-        ctx.strokeStyle = "rgba(248,204,48,0.45)";
+        ctx.strokeStyle = "rgba(248,204,48,0.42)";
         ctx.lineWidth = 1.1;
         ctx.setLineDash([3, 3]);
         ctx.beginPath();
@@ -5296,19 +5707,45 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
         ctx.stroke();
         ctx.restore();
 
-        // Exact staircase A_t(p)
-        ctx.strokeStyle = "#3b82f6";
-        ctx.lineWidth = 2.2;
-        ctx.beginPath();
-        stair.forEach((seg, j) => {
-          const x0 = gx + seg.tau_lo * gw, x1 = gx + seg.tau_hi * gw;
-          const yy = gy + gh - (Math.min(maxA, seg.a_tau) / maxA) * gh;
-          if (j === 0) ctx.moveTo(x0, yy); else ctx.lineTo(x0, yy);
-          ctx.lineTo(x1, yy);
-        });
-        ctx.stroke();
+        const drawStair = (stArr, color, lw, dash) => {
+          if (!stArr || !stArr.length) return;
+          ctx.save();
+          ctx.strokeStyle = color;
+          ctx.lineWidth = lw;
+          if (dash) ctx.setLineDash(dash);
+          ctx.beginPath();
+          stArr.forEach((seg, j) => {
+            const x0 = gx + seg.tau_lo * gw, x1 = gx + seg.tau_hi * gw;
+            const yy = gy + gh - (Math.min(maxA, seg.a_tau) / maxA) * gh;
+            if (j === 0) ctx.moveTo(x0, yy); else ctx.lineTo(x0, yy);
+            ctx.lineTo(x1, yy);
+          });
+          ctx.stroke();
+          ctx.restore();
+        };
+        drawStair(stair, "#3b82f6", 2.2, null);
+        if (polStair.length) drawStair(polStair, "#c084fc", 1.7, [5, 3]);
+        if (mixStair.length) drawStair(mixStair, "#22c55e", 1.5, [2, 2]);
 
-        // Vertical tau cursor
+        // Tomography Eq.7 NMK(tau) trace markers
+        if (mcVizData.tomography && mcVizData.tomography.eq7_nmk_operator) {
+          const eq7 = mcVizData.tomography.eq7_nmk_operator;
+          const tGrid = eq7.tau_grid || [];
+          const trProf = eq7.trace_profile || [];
+          const maxTr = Math.max(1, ...trProf.map(Number));
+          if (tGrid.length && trProf.length) {
+            ctx.strokeStyle = "#f43f5e";
+            ctx.lineWidth = 1.6;
+            ctx.beginPath();
+            tGrid.forEach((tg, k) => {
+              const xx = gx + Number(tg) * gw;
+              const yy = gy + gh - (Number(trProf[k] || 0) / maxTr) * (gh * 0.85);
+              if (k === 0) ctx.moveTo(xx, yy); else ctx.lineTo(xx, yy);
+            });
+            ctx.stroke();
+          }
+        }
+
         const tx = gx + tau * gw;
         ctx.save();
         ctx.strokeStyle = "#ec4899";
@@ -5317,14 +5754,14 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
         ctx.beginPath(); ctx.moveTo(tx, gy); ctx.lineTo(tx, gy + gh); ctx.stroke();
         ctx.restore();
         ctx.fillStyle = "#22d3ee";
-        ctx.font = "9px monospace";
-        ctx.fillText(`Band [${bLo.toFixed(2)},${bHi.toFixed(2)}] K_band=${g.k_band.toFixed(4)}`, gx + 4, gy + gh + 12);
+        ctx.font = "8.8px monospace";
+        ctx.fillText(`K_band=${g.k_band.toFixed(4)} | p*=${ct.k_band_policy.toFixed(4)} | Fubini=${(g.k_phi_profiles||{}).max_fubini_error.toExponential(0)}`, gx + 2, gy + gh + 11);
       }
 
-      // PANEL C: Clickable Episode Trajectory + LCB 8b/6b Wire Coupling
+      // PANEL C: Clickable Episode Trajectory + LCB 8b/6b Wire + Thm-15 Voter / NMK(t)
       {
         const p = panels[2];
-        const gx = p.x + 32, gy = p.y + 26, gw = p.w - 44, gh = p.h - 50;
+        const gx = p.x + 32, gy = p.y + 24, gw = p.w - 44, gh = p.h - 46;
         const nS = Math.max(1, steps.length);
         const cw = gw / nS;
         const maxSA = Math.max(3, ...steps.map(s => s.geometry.a_tau));
@@ -5333,52 +5770,69 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
           const sg = s.geometry;
           const bx = gx + i * cw + 2;
           const bw = Math.max(8, cw - 4);
-          const bh = (sg.a_tau / maxSA) * (gh * 0.66);
+          const bh = (sg.a_tau / maxSA) * (gh * 0.64);
           const by = gy + gh - bh;
           mcVizStepRects.push({ x: bx, y: gy, w: bw, h: gh, index: i });
           const isFault = !!s.wire_error || !s.dc_balanced;
-          const col = (isFault || sg.decision_gate === "OVERCONFIDENT_ERROR") ? "#ef4444" : (sg.a_tau >= 2 ? "#f59e0b" : (sg.decision_gate === "COMMIT" ? "#22c55e" : "#64748b"));
+          const cMatch = (showThm15 && mcVizConsensusData && mcVizConsensusData.steps && mcVizConsensusData.steps[i]) ? mcVizConsensusData.steps[i] : null;
+          const col = (isFault || sg.decision_gate === "OVERCONFIDENT_ERROR" || (cMatch && cMatch.overconfident_caught))
+            ? "#ef4444" : ((sg.a_tau >= 2 || (cMatch && cMatch.discordant)) ? "#f59e0b" : (sg.decision_gate === "COMMIT" ? "#22c55e" : "#64748b"));
           ctx.fillStyle = col + (i === idx ? "dd" : "66");
           ctx.fillRect(bx, by, bw, Math.max(2, bh));
           ctx.strokeStyle = i === idx ? "#ffffff" : col;
           ctx.lineWidth = i === idx ? 1.9 : 1.0;
           ctx.strokeRect(bx, by, bw, Math.max(2, bh));
 
-          // Top LCB 8b/6b wire badge
-          const wCol = s.dc_balanced && !s.wire_error ? "#22d3ee" : "#ef4444";
+          const wCol = (cMatch && cMatch.overconfident_caught) ? "#ef4444" : ((s.dc_balanced && !s.wire_error) ? "#22d3ee" : "#ef4444");
           ctx.fillStyle = wCol + "33";
-          ctx.fillRect(bx, gy, bw, 16);
+          ctx.fillRect(bx, gy, bw, 15);
           ctx.strokeStyle = wCol;
           ctx.lineWidth = 1;
-          ctx.strokeRect(bx, gy, bw, 16);
+          ctx.strokeRect(bx, gy, bw, 15);
           ctx.fillStyle = "#f8fafc";
-          ctx.font = "8px monospace";
-          ctx.fillText(String(s.wire_hex || "").slice(0, 5), bx + 2, gy + 11);
+          ctx.font = "7.8px monospace";
+          const topBadge = cMatch ? `${cMatch.consensus_star_ack}:${cMatch.discordant ? "D" : "OK"}` : String(s.wire_hex || "").slice(0, 5);
+          ctx.fillText(topBadge, bx + 2, gy + 10);
 
           const dLbl = sg.delta_a_tau > 0 ? `+${sg.delta_a_tau}` : String(sg.delta_a_tau);
           ctx.fillStyle = sg.unjustified_narrowing ? "#fca5a5" : "#cbd5e1";
-          ctx.fillText(`A=${sg.a_tau}(${dLbl})`, bx + 1, Math.max(gy + 27, by - 3));
+          ctx.fillText(`A=${sg.a_tau}(${dLbl})`, bx + 1, Math.max(gy + 25, by - 3));
           ctx.fillStyle = i === idx ? "#f8fafc" : "#94a3b8";
           ctx.fillText(`t${i}`, bx + 2, gy + gh + 11);
         });
 
-        // Overlay Phi_4(p_t) sharpness polyline
+        // Overlay Phi_4(p_t) sharpness polyline (gold)
         ctx.strokeStyle = "#facc15";
         ctx.lineWidth = 1.5;
         ctx.beginPath();
         steps.forEach((s, i) => {
           const xx = gx + (i + 0.5) * cw;
-          const yy = gy + 20 + (1 - Math.max(0, Math.min(1, s.geometry.phi4))) * (gh - 22);
+          const yy = gy + 18 + (1 - Math.max(0, Math.min(1, s.geometry.phi4))) * (gh - 20);
           if (i === 0) ctx.moveTo(xx, yy); else ctx.lineTo(xx, yy);
         });
         ctx.stroke();
+
+        // Overlay 2D Bipartite NMK(t) polyline (magenta) when tomography active
+        if (mcVizData.tomography) {
+          ctx.strokeStyle = "#f43f5e";
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          steps.forEach((s, i) => {
+            const nmk = Math.max(0, Math.min(1, Number(s.bipartite_nmk) || 0));
+            const xx = gx + (i + 0.5) * cw;
+            const yy = gy + 18 + (1 - nmk) * (gh - 20);
+            if (i === 0) ctx.moveTo(xx, yy); else ctx.lineTo(xx, yy);
+          });
+          ctx.stroke();
+        }
       }
 
-      // PANEL D: Quartic-Superlevel Phase Portrait (A_tau, Phi_4)
+      // PANEL D: Quartic Phase Portrait + Diverge->Crystallize + Thm-15 Peer Triangle + FEPIA Shock Halo
       {
         const p = panels[3];
-        const gx = p.x + 34, gy = p.y + 26, gw = p.w - 46, gh = p.h - 50;
-        const maxXA = Math.max(4, ...steps.map(s => s.geometry.a_tau));
+        const gx = p.x + 34, gy = p.y + 24, gw = p.w - 46, gh = p.h - 46;
+        const dcArr = showTsallis ? (mcVizData._dc_local || []) : [];
+        const maxXA = Math.max(4, ...steps.map(s => s.geometry.a_tau), ...dcArr.map(d => d.a_tau));
         ctx.strokeStyle = "#1e2e4a";
         ctx.lineWidth = 1;
         for (let a = 0; a <= maxXA; a++) {
@@ -5388,7 +5842,6 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
           ctx.font = "8.5px monospace";
           ctx.fillText(`A=${a}`, xx - 8, gy + gh + 11);
         }
-        // Shaded crimson forbidden region: Phi_4 <= tau * A_tau^(1/4) for A_tau >= 1
         ctx.fillStyle = "rgba(239,68,68,0.18)";
         ctx.beginPath();
         ctx.moveTo(gx + (1 / maxXA) * gw, gy + gh);
@@ -5401,7 +5854,6 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
         ctx.closePath();
         ctx.fill();
 
-        // Commit sharpness threshold Phi_4 >= p4C
         const cyC = gy + gh - p4C * gh;
         ctx.save();
         ctx.strokeStyle = "#22c55e";
@@ -5410,10 +5862,68 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
         ctx.beginPath(); ctx.moveTo(gx, cyC); ctx.lineTo(gx + gw, cyC); ctx.stroke();
         ctx.restore();
         ctx.fillStyle = "#86efac";
-        ctx.font = "8.5px monospace";
+        ctx.font = "8.2px monospace";
         ctx.fillText(`Commit Phi_4>=${p4C.toFixed(2)}`, gx + 4, Math.max(gy + 10, cyC - 3));
-        ctx.fillStyle = "#fca5a5";
-        ctx.fillText("Forbidden: Phi_4 <= tau*A_tau^(1/4)", gx + gw - 188, gy + gh - 5);
+
+        // Capped-Tsallis Diverge -> Crystallize trajectory (violet)
+        if (dcArr.length >= 2) {
+          ctx.strokeStyle = "#c084fc";
+          ctx.lineWidth = 1.9;
+          ctx.beginPath();
+          dcArr.forEach((ds, j) => {
+            const dx = gx + (Math.min(maxXA, ds.a_tau) / maxXA) * gw;
+            const dy = gy + gh - Math.max(0, Math.min(1, ds.phi4)) * gh;
+            if (j === 0) ctx.moveTo(dx, dy); else ctx.lineTo(dx, dy);
+          });
+          ctx.stroke();
+          dcArr.forEach((ds, j) => {
+            const dx = gx + (Math.min(maxXA, ds.a_tau) / maxXA) * gw;
+            const dy = gy + gh - Math.max(0, Math.min(1, ds.phi4)) * gh;
+            ctx.fillStyle = ds.stage === "diverge" ? "#a855f7" : "#38bdf8";
+            ctx.beginPath(); ctx.arc(dx, dy, 3.0, 0, Math.PI * 2); ctx.fill();
+            if (j === 0 || j === dcArr.length - 1) {
+              ctx.fillStyle = "#e9d5ff";
+              ctx.font = "8px monospace";
+              ctx.fillText(j === 0 ? "D1" : "C6", dx + 4, dy - 2);
+            }
+          });
+        }
+
+        // Cross-Family Thm-15 Peer A -> Mixture p_bar -> Peer B triangle
+        if (consStep && consStep.theorem15) {
+          const t15 = consStep.theorem15;
+          const ptA = [gx + (Math.min(maxXA, t15.a_tau_peer_a) / maxXA) * gw, gy + gh - Math.max(0, Math.min(1, t15.phi4_peer_a)) * gh];
+          const ptB = [gx + (Math.min(maxXA, t15.a_tau_peer_b) / maxXA) * gw, gy + gh - Math.max(0, Math.min(1, t15.phi4_peer_b)) * gh];
+          const ptM = [gx + (Math.min(maxXA, t15.a_tau_mixture) / maxXA) * gw, gy + gh - Math.max(0, Math.min(1, t15.phi4_mixture)) * gh];
+          ctx.save();
+          ctx.strokeStyle = "#22d3ee";
+          ctx.lineWidth = 1.4;
+          ctx.setLineDash([3, 2]);
+          ctx.beginPath();
+          ctx.moveTo(ptA[0], ptA[1]); ctx.lineTo(ptM[0], ptM[1]); ctx.lineTo(ptB[0], ptB[1]); ctx.closePath();
+          ctx.stroke();
+          ctx.restore();
+          [[ptA, "A", "#38bdf8"], [ptB, "B", "#f472b6"], [ptM, "Mix", "#22c55e"]].forEach(([pt, lb, c]) => {
+            ctx.fillStyle = c;
+            ctx.beginPath(); ctx.arc(pt[0], pt[1], 4.2, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = "#f8fafc";
+            ctx.font = "8px monospace";
+            ctx.fillText(lb, pt[0] + 5, pt[1] + 3);
+          });
+        }
+
+        // FEPIA epsilon shock halo on active point
+        if (eps > 0 && fep.a_tau_range_at_epsilon) {
+          const [aLo, aHi] = fep.a_tau_range_at_epsilon;
+          const xLo = gx + (Math.min(maxXA, aLo) / maxXA) * gw;
+          const xHi = gx + (Math.min(maxXA, aHi) / maxXA) * gw;
+          const ay = gy + gh - Math.max(0, Math.min(1, g.phi4)) * gh;
+          ctx.fillStyle = "rgba(245,158,11,0.22)";
+          ctx.fillRect(Math.min(xLo, xHi) - 6, ay - 10, Math.abs(xHi - xLo) + 12, 20);
+          ctx.strokeStyle = "#f59e0b";
+          ctx.lineWidth = 1.2;
+          ctx.strokeRect(Math.min(xLo, xHi) - 6, ay - 10, Math.abs(xHi - xLo) + 12, 20);
+        }
 
         steps.forEach((s, i) => {
           const sg = s.geometry;
@@ -5421,7 +5931,7 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
           const ay = gy + gh - Math.max(0, Math.min(1, sg.phi4)) * gh;
           const col = sg.decision_gate === "OVERCONFIDENT_ERROR" ? "#ef4444" : (sg.a_tau >= 2 ? "#f59e0b" : (sg.decision_gate === "COMMIT" ? "#22c55e" : "#ec4899"));
           ctx.beginPath();
-          ctx.arc(ax, ay, i === idx ? 6.5 : 4.2, 0, Math.PI * 2);
+          ctx.arc(ax, ay, i === idx ? 6.5 : 4.0, 0, Math.PI * 2);
           ctx.fillStyle = col;
           ctx.fill();
           ctx.strokeStyle = i === idx ? "#ffffff" : "#080c16";
@@ -5431,15 +5941,52 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
       }
     };
 
-    (function bindMetacogCanvasClick() {
+    function mcApplyBarDragAtClientY(clientY) {
+      if (mcVizDragBarIdx < 0 || !mcVizPanelABox || !mcVizData || !mcVizData.steps) return;
       const cv = document.getElementById("mc-viz-canvas");
       if (!cv) return;
-      cv.addEventListener("click", (ev) => {
+      const r = cv.getBoundingClientRect();
+      const y = clientY - r.top;
+      const { gy, gh } = mcVizPanelABox;
+      const act = mcVizData.steps[mcVizActiveIdx];
+      if (!act || !act._raw_candidates || !act._raw_candidates.length) return;
+      const cands = act._raw_candidates;
+      const totalMass = cands.reduce((s, c) => s + Math.max(0, Number(c.probability) || 0), 0) || 1.0;
+      const newP = Math.max(0.0, Math.min(totalMass, (gy + gh - y) / gh));
+      const n = cands.length;
+      if (mcVizDragBarIdx >= n) return;
+      const remTarget = Math.max(0, totalMass - newP);
+      let otherSum = 0;
+      cands.forEach((c, j) => { if (j !== mcVizDragBarIdx) otherSum += Math.max(0, Number(c.probability) || 0); });
+      act._raw_candidates = cands.map((c, j) => {
+        if (j === mcVizDragBarIdx) return { ...c, probability: newP };
+        if (n <= 1) return c;
+        const np = otherSum > 1e-12 ? remTarget * (Math.max(0, Number(c.probability) || 0) / otherSum) : (remTarget / (n - 1));
+        return { ...c, probability: np };
+      });
+      act._dragged = true;
+      window.recomputeAndDrawMetacogViz();
+    }
+
+    (function bindMetacogCanvasInteractions() {
+      const cv = document.getElementById("mc-viz-canvas");
+      if (!cv) return;
+      cv.addEventListener("mousedown", (ev) => {
         const r = cv.getBoundingClientRect();
         const x = ev.clientX - r.left, y = ev.clientY - r.top;
-        const hit = mcVizStepRects.find(b => x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h);
-        if (hit) window.selectMetacogStep(hit.index);
+        const barHit = mcVizBarRects.find(b => x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h);
+        if (barHit) {
+          mcVizDragBarIdx = barHit.index;
+          mcApplyBarDragAtClientY(ev.clientY);
+          return;
+        }
+        const stepHit = mcVizStepRects.find(b => x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h);
+        if (stepHit) window.selectMetacogStep(stepHit.index);
       });
+      window.addEventListener("mousemove", (ev) => {
+        if (mcVizDragBarIdx >= 0) mcApplyBarDragAtClientY(ev.clientY);
+      });
+      window.addEventListener("mouseup", () => { mcVizDragBarIdx = -1; });
     })();
 
     window.loadMetacogViz = async (overrideSource) => {
@@ -5449,17 +5996,26 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
       const tau = Number((document.getElementById("mc-viz-tau") || {}).value || 0.12);
       const bLo = Number((document.getElementById("mc-viz-blo") || {}).value || 0.05);
       const bHi = Number((document.getElementById("mc-viz-bhi") || {}).value || 0.35);
+      const alpha = Number((document.getElementById("mc-viz-alpha") || {}).value || 1.75);
+      const tMax = Number((document.getElementById("mc-viz-tmax") || {}).value || bHi);
+      const eps = Number((document.getElementById("mc-viz-eps") || {}).value || 0);
       const flt = !!((document.getElementById("mc-viz-fault") || {}).checked);
+      const consOn = !!((document.getElementById("mc-viz-thm15") || {}).checked);
+      const liveP = !!((document.getElementById("mc-viz-live-peers") || {}).checked);
       const proto = (document.getElementById("cern-proto") || {}).value || "lcb";
       const rawIn = (document.getElementById("cern-proto-in") || {}).value || "";
+      const prompt = (document.getElementById("mc-viz-prompt") || {}).value || "";
+      const prow = document.getElementById("mc-viz-prompt-row");
+      if (prow) prow.style.display = (src === "tomography_8080" || liveP) ? "flex" : "none";
+
       const pill = document.getElementById("mc-viz-pill");
       if (!IS_HTTP) {
         if (pill) pill.textContent = "HTTP loopback (:8774) required";
         return;
       }
-      if (pill) pill.textContent = "Loading Accessible Volume geometry...";
+      if (pill) pill.textContent = src === "tomography_8080" ? "Scanning live :8080 7-Eq Behavioral Tomography..." : "Loading Accessible Volume geometry...";
       try {
-        const url = `/api/rome/metacog/visual?source=${encodeURIComponent(src)}&tau=${encodeURIComponent(tau)}&band_lo=${encodeURIComponent(bLo)}&band_hi=${encodeURIComponent(bHi)}&inject_fault=${flt ? 1 : 0}&proto=${encodeURIComponent(proto)}&input=${encodeURIComponent(rawIn)}`;
+        const url = `/api/rome/metacog/visual?source=${encodeURIComponent(src)}&tau=${encodeURIComponent(tau)}&band_lo=${encodeURIComponent(bLo)}&band_hi=${encodeURIComponent(bHi)}&alpha=${encodeURIComponent(alpha)}&tau_max=${encodeURIComponent(tMax)}&epsilon=${encodeURIComponent(eps)}&inject_fault=${flt ? 1 : 0}&consensus=${consOn ? 1 : 0}&live_peers=${liveP ? 1 : 0}&proto=${encodeURIComponent(proto)}&input=${encodeURIComponent(rawIn)}&prompt=${encodeURIComponent(prompt)}`;
         const r = await fetch(url);
         const d = await r.json();
         if (!d.ok) {
@@ -5467,6 +6023,7 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
           return;
         }
         mcVizData = d;
+        if (d.consensus) mcVizConsensusData = d.consensus;
         mcVizActiveIdx = Number(d.default_step_index || 0);
         const info = document.getElementById("mc-viz-info");
         if (info) info.textContent = `${d.subtitle}  ·  SHA-384 ${String(d.receipt_sha384 || "").slice(0, 20)}...`;
@@ -5482,14 +6039,17 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
       const src = (sel && sel.value) || "lcb_llm";
       const tau = Number((document.getElementById("mc-viz-tau") || {}).value || 0.12);
       const flt = !!((document.getElementById("mc-viz-fault") || {}).checked);
+      const consOn = !!((document.getElementById("mc-viz-thm15") || {}).checked);
       const pill = document.getElementById("mc-viz-pill");
-      if (pill) pill.textContent = "Compiling PNG/PDF/SVG + VDI v400 ATAVIZ01.PTS...";
+      if (pill) pill.textContent = "Compiling PNG/PDF/SVG + multi-slide ATAVIZ.PTP...";
       try {
-        const r = await fetch(`/api/rome/metacog/visual?export=1&source=${encodeURIComponent(src)}&tau=${encodeURIComponent(tau)}&step=${mcVizActiveIdx}&inject_fault=${flt ? 1 : 0}`);
+        const r = await fetch(`/api/rome/metacog/visual?export=1&source=${encodeURIComponent(src)}&tau=${encodeURIComponent(tau)}&step=${mcVizActiveIdx}&inject_fault=${flt ? 1 : 0}&consensus=${consOn ? 1 : 0}`);
         const d = await r.json();
+        PT2_DECK_CACHE = null;
         if (pill) {
           const ex = d.export || {};
-          pill.textContent = d.ok ? `Exported ATAVIZ01.PTS (${(ex.vdi_verification||{}).record_count || 0} VDI recs) + SVG/PNG` : `Export error: ${d.error}`;
+          const dk = ex.ptp_deck || {};
+          pill.textContent = d.ok ? `Exported ATAVIZ.PTP (${dk.slide_count || 1} slides, ${(ex.vdi_verification||{}).record_count || 0} VDI recs) + SVG/PNG` : `Export error: ${d.error}`;
         }
       } catch (err) {
         if (pill) pill.textContent = "Export failed: " + String(err);
@@ -6971,10 +7531,18 @@ def make_handler(worlds_dir: Path):
                     tau = float(qs.get("tau", ["0.12"])[0] or 0.12)
                     b_lo = float(qs.get("band_lo", ["0.05"])[0] or 0.05)
                     b_hi = float(qs.get("band_hi", ["0.35"])[0] or 0.35)
+                    alpha = float(qs.get("alpha", ["1.75"])[0] or 1.75)
+                    lam = float(qs.get("lam", ["0.35"])[0] or 0.35)
+                    t_max_raw = (qs.get("tau_max", [""])[0] or "").strip()
+                    t_max = float(t_max_raw) if t_max_raw else None
+                    eps = float(qs.get("epsilon", ["0.0"])[0] or 0.0)
                     lim = int(qs.get("limit", ["10"])[0] or 10)
                     inj = (qs.get("inject_fault", ["0"])[0] or "0").strip().lower() in ("1", "true", "yes")
+                    inc_cons = (qs.get("consensus", ["0"])[0] or "0").strip().lower() in ("1", "true", "yes")
+                    live_p = (qs.get("live_peers", ["0"])[0] or "0").strip().lower() in ("1", "true", "yes")
                     proto = (qs.get("proto", ["lcb"])[0] or "lcb").strip().lower()
                     raw_in = (qs.get("input", [""])[0] or "").strip()
+                    prompt_q = (qs.get("prompt", [""])[0] or "").strip()
                     payload = build_accessible_volume_visual_payload(
                         src,
                         session_id=sid,
@@ -6985,6 +7553,14 @@ def make_handler(worlds_dir: Path):
                         inject_fault=inj,
                         proto=proto,
                         raw_input=raw_in,
+                        prompt=prompt_q,
+                        tsallis_alpha=alpha,
+                        tsallis_lam=lam,
+                        tsallis_tau_max=t_max,
+                        fepia_epsilon=eps,
+                        include_consensus=inc_cons,
+                        live_peers=live_p,
+                        spine=_get_unified_spine(),
                     )
                     do_exp = (qs.get("export", ["0"])[0] or "0").strip().lower() in ("1", "true", "yes")
                     if do_exp:
@@ -6996,8 +7572,49 @@ def make_handler(worlds_dir: Path):
                             out_dir,
                             step_index=step_idx,
                             sync_pt2_dos_dir=dos_dir if dos_dir.is_dir() else None,
+                            compile_multi_slide_deck=True,
                         )
                     self._send_json(HTTPStatus.OK, payload)
+                except Exception as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, _error_json(exc))
+                return
+            if path == "/api/rome/metacog/consensus":
+                qs = parse_qs(parsed.query)
+                try:
+                    from caustic.gem_accessible_volume_viz import build_cross_family_voter_overlay
+
+                    sid = (qs.get("session", [""])[0] or "").strip()
+                    tau = float(qs.get("tau", ["0.12"])[0] or 0.12)
+                    b_lo = float(qs.get("band_lo", ["0.05"])[0] or 0.05)
+                    b_hi = float(qs.get("band_hi", ["0.35"])[0] or 0.35)
+                    lim = int(qs.get("limit", ["8"])[0] or 8)
+                    live_p = (qs.get("live_peers", ["0"])[0] or "0").strip().lower() in ("1", "true", "yes")
+                    prompt_q = (qs.get("prompt", [""])[0] or "").strip()
+                    self._send_json(
+                        HTTPStatus.OK,
+                        build_cross_family_voter_overlay(
+                            session_id=sid, tau=tau, band_lo=b_lo, band_hi=b_hi,
+                            limit=lim, live_peers=live_p, prompt=prompt_q,
+                        ),
+                    )
+                except Exception as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, _error_json(exc))
+                return
+            if path == "/api/rome/metacog/bar0-stream":
+                qs = parse_qs(parsed.query)
+                try:
+                    from caustic.gem_accessible_volume_viz import build_bar0_ring_oscilloscope_payload
+
+                    tau = float(qs.get("tau", ["0.12"])[0] or 0.12)
+                    b_lo = float(qs.get("band_lo", ["0.05"])[0] or 0.05)
+                    b_hi = float(qs.get("band_hi", ["0.35"])[0] or 0.35)
+                    lim = int(qs.get("limit", ["10"])[0] or 10)
+                    self._send_json(
+                        HTTPStatus.OK,
+                        build_bar0_ring_oscilloscope_payload(
+                            spine=_get_unified_spine(), tau=tau, band_lo=b_lo, band_hi=b_hi, limit=lim,
+                        ),
+                    )
                 except Exception as exc:
                     self._send_json(HTTPStatus.BAD_REQUEST, _error_json(exc))
                 return
@@ -7312,6 +7929,19 @@ def make_handler(worlds_dir: Path):
                         sync_pt2_dos_dir=dos_dir if (sync_pt2 and dos_dir.is_dir()) else None,
                     )
                     self._send_json(HTTPStatus.OK, res)
+                except Exception as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, _error_json(exc))
+                return
+            if path == "/api/rome/metacog/bar0-push":
+                try:
+                    from caustic.gem_accessible_volume_viz import push_step_to_bar0_ring
+
+                    step_obj = body.get("step") if isinstance(body.get("step"), dict) else {}
+                    tau = _finite_float(body, "tau", 0.12)
+                    self._send_json(
+                        HTTPStatus.OK,
+                        push_step_to_bar0_ring(step_obj, spine=_get_unified_spine(), tau=tau),
+                    )
                 except Exception as exc:
                     self._send_json(HTTPStatus.BAD_REQUEST, _error_json(exc))
                 return
