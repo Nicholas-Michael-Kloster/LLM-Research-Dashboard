@@ -206,6 +206,7 @@ VALID_SLIDE_KINDS: tuple[str, ...] = (
     "split_visual_graph",
     "small_multiple_2x2",
     "handout_summary",
+    "vdi_metafile",
 )
 VALID_SCALE_MODES: tuple[str, ...] = ("scale_to_page", "four_up", "crop", "mosaic")
 VALID_OUTPUT_DEVICES: tuple[str, ...] = ("screen", "pdf", "png_batch", "archive")
@@ -384,6 +385,7 @@ class GemDeckSlide:
     backdrop_override: MasterBackgroundSpec | None = None
     speaker_notes: str = ""
     asset_refs: list[str] = field(default_factory=list)
+    metafile_path: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -401,6 +403,7 @@ class GemDeckSlide:
             "backdrop_override": self.backdrop_override.to_dict() if self.backdrop_override else None,
             "speaker_notes": self.speaker_notes,
             "asset_refs": list(self.asset_refs),
+            "metafile_path": self.metafile_path,
         }
 
     @classmethod
@@ -443,6 +446,7 @@ class GemDeckSlide:
             backdrop_override=MasterBackgroundSpec.from_dict(ov) if isinstance(ov, Mapping) else None,
             speaker_notes=str(d.get("speaker_notes") or ""),
             asset_refs=[str(x) for x in (d.get("asset_refs") or []) if str(x).strip()],
+            metafile_path=str(d.get("metafile_path") or ""),
         )
 
 
@@ -886,6 +890,64 @@ def _compute_telemetry_digest(events: Sequence[Mapping[str, Any]], session_id: s
             )
         )
     return h.hexdigest()
+
+
+def build_deck_from_live_session_and_fleet(
+    events: Sequence[Mapping[str, Any]],
+    hud: Any | None = None,
+    *,
+    spine: Any | None = None,
+    fleet: Mapping[str, Any] | None = None,
+    gem_paths: Sequence[str | Path] = (),
+    session_id: str = "",
+) -> GemPresentationDeck:
+    """Phase 2 1-click bridge: compile live $GEM_SESSION evals + 4-OS Fleet + .GEM plates into one SHA-384 Deck."""
+    sid = session_id or "unified-live"
+    deck = build_quickstart_research_deck(events, hud, session_id=sid)
+    fleet_ready = int((fleet or {}).get("targets_ready", 0))
+    fleet_total = int((fleet or {}).get("targets_total", 4))
+    fleet_sha = str((fleet or {}).get("sha384") or "")[:16]
+    spine_snap = spine.snapshot() if (spine is not None and hasattr(spine, "snapshot")) else {}
+    ring_mode = str((spine_snap.get("ring") or {}).get("backend") or "c99_ffi")
+    wal_n = int((spine_snap.get("wal") or {}).get("entries") or 0)
+    deck.title = f"Unified GEM OS Live Brief ({sid})"
+    deck.slides.insert(
+        1,
+        GemDeckSlide(
+            name="FLEET01",
+            title=f"Rome OS 4-OS Fleet & C99 Spine ({fleet_ready}/{fleet_total} Ready)",
+            kind="handout_summary",
+            wordchart_lens="executive_highlights",
+            speaker_notes=(
+                f"Unified Spine backend={ring_mode}, WAL entries={wal_n}, "
+                f"4-OS Fleet ready={fleet_ready}/{fleet_total}, fleet_sha384={fleet_sha or 'local'}. "
+                "All 7 non-clinical constitutional invariants enforced (advisory_only=True)."
+            ),
+        ),
+    )
+    for idx, gp in enumerate(list(gem_paths)[:4], start=1):
+        p = Path(gp)
+        if p.is_file():
+            deck.slides.append(
+                GemDeckSlide(
+                    name=f"VDI{idx:02d}",
+                    title=f"VDI 4K Vector Plate: {p.name}",
+                    kind="vdi_metafile",
+                    metafile_path=str(p),
+                    speaker_notes=f"Clean-room Balma & Fitler PyCairo render of {p.name}.",
+                )
+            )
+    if not gem_paths:
+        deck.slides.append(
+            GemDeckSlide(
+                name="VDI01",
+                title="Clean-Room GEM VDI Vector Proof Plate",
+                kind="vdi_metafile",
+                metafile_path="",
+                speaker_notes="Synthetic Appendix-F validated GEM VDI vector plate rendered natively in PyCairo.",
+            )
+        )
+    return deck
 
 
 def build_quickstart_research_deck(
@@ -1385,6 +1447,38 @@ def render_deck_slide(
                 cr.rectangle(0.4, 0.4, cw - 0.8, ch - 0.8)
                 cr.stroke()
                 cr.restore()
+        elif slide.kind == "vdi_metafile":
+            from .gem_vdi_metafile import (
+                build_synthetic_test_gem_metafile,
+                parse_gem_metafile,
+                parse_gem_metafile_bytes,
+                render_gem_metafile_to_context,
+            )
+
+            mp = Path(slide.metafile_path) if slide.metafile_path else None
+            if mp is not None and mp.is_file():
+                vdoc = parse_gem_metafile(mp)
+            else:
+                vdoc = parse_gem_metafile_bytes(build_synthetic_test_gem_metafile(), source_name=f"{slide.name}.gem")
+            is_dark = bool(sub_theme and sub_theme.get("is_dark", True))
+            cr.select_font_face("Sans", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
+            cr.set_font_size(max(13.0, min(22.0, body_h * 0.042)))
+            cr.set_source_rgba(ink[0], ink[1], ink[2], 0.94)
+            cr.move_to(12.0, max(20.0, body_h * 0.052))
+            cr.show_text(slide.title or vdoc.source_name)
+            top_off = max(30.0, body_h * 0.075)
+            cr.save()
+            cr.translate(0.0, top_off)
+            render_gem_metafile_to_context(
+                cr,
+                vdoc,
+                body_w,
+                max(60.0, body_h - top_off),
+                padding=18.0,
+                background_rgb=None,
+                invert_ink_for_dark_bg=is_dark,
+            )
+            cr.restore()
         else:
             # handout_summary
             doc = build_wordchart_from_telemetry(
@@ -1984,6 +2078,11 @@ class GemPresentationDeckView:
         self._current_idx: int = 0
         self._deck: GemPresentationDeck = build_quickstart_research_deck([], None, session_id="standby")
         self._syncing_controls: bool = False
+        from .gem_balma_vdi_opt import SlideProjectorCompositor
+        self._compositor = SlideProjectorCompositor()
+        self._thumb_widgets: list[tuple[Any, Any, Any]] = []
+        self._thumb_surfs: list[Any] = []
+        self._thumb_keys: list[str] = []
 
         self.widget = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         self._build_ui()
@@ -2667,31 +2766,86 @@ class GemPresentationDeckView:
 
     def _rebuild_filmstrip(self) -> None:
         Gtk = self._Gtk
-        for child in list(self.filmstrip_box.get_children()):
-            self.filmstrip_box.remove(child)
         app_look = self._get_app_look()
-        for idx, sl in enumerate(self._deck.slides):
+        slides = self._deck.slides
+        n = len(slides)
+
+        # Balma-Fitler MFDB incremental thumbnail cache: reuse GTK buttons and re-render ONLY changed slides
+        while len(self._thumb_widgets) > n:
+            btn, _da, _lbl = self._thumb_widgets.pop()
+            self.filmstrip_box.remove(btn)
+            self._thumb_surfs.pop()
+            self._thumb_keys.pop()
+
+        while len(self._thumb_widgets) < n:
+            idx = len(self._thumb_widgets)
             btn = Gtk.Button()
             btn.set_relief(Gtk.ReliefStyle.NONE)
             btn.set_can_focus(False)
             btn.get_style_context().add_class("gem-dk-slide-card")
-            if idx == self._current_idx:
-                btn.get_style_context().add_class("gem-dk-slide-card-active")
             box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
             thumb = Gtk.DrawingArea()
             thumb.set_size_request(140, 78)
-            surf = render_slide_thumbnail_surface(
-                self._deck, idx, self._events, self._hud,
-                width=140, height=78, theme=self._theme, app_look=app_look,
+            thumb.connect(
+                "draw",
+                lambda _w, cr, i=idx: (
+                    (cr.set_source_surface(self._thumb_surfs[i], 0, 0), cr.paint())
+                    if (0 <= i < len(self._thumb_surfs) and self._thumb_surfs[i] is not None)
+                    else None,
+                    True,
+                )[-1],
             )
-            thumb.connect("draw", lambda _w, cr, s=surf: (cr.set_source_surface(s, 0, 0), cr.paint(), True)[-1])
             box.pack_start(thumb, False, False, 0)
-            lbl = Gtk.Label(label=f"{idx + 1:02d}  {sl.name}", xalign=0)
+            lbl = Gtk.Label(label="", xalign=0)
             lbl.get_style_context().add_class("gem-dk-sec-hdr")
             box.pack_start(lbl, False, False, 0)
             btn.add(box)
             btn.connect("clicked", lambda _b, i=idx: self._select_slide(i))
             self.filmstrip_box.pack_start(btn, False, False, 0)
+            self._thumb_widgets.append((btn, thumb, lbl))
+            self._thumb_surfs.append(None)
+            self._thumb_keys.append("")
+
+        bg_dict = self._deck.master_background.to_dict()
+        for idx, sl in enumerate(slides):
+            btn, thumb, lbl = self._thumb_widgets[idx]
+            sc = btn.get_style_context()
+            if idx == self._current_idx:
+                sc.add_class("gem-dk-slide-card-active")
+            else:
+                sc.remove_class("gem-dk-slide-card-active")
+            lbl.set_text(f"{idx + 1:02d}  {sl.name}")
+            tkey = hashlib.sha384(
+                json.dumps(
+                    {
+                        "s": sl.to_dict(),
+                        "bg": bg_dict,
+                        "tel": self._deck.sha384_anchor,
+                        "hide": self._deck.hide_background_in_editor,
+                        "pal": self._deck.palette_mode,
+                        "th": self._theme,
+                        "look": app_look,
+                    },
+                    sort_keys=True,
+                ).encode("utf-8")
+            ).hexdigest()[:24]
+            if self._thumb_keys[idx] != tkey:
+                def _draw_scaled_thumb(cr: Any, tw: float, th: float, ii: int = idx) -> None:
+                    lw, lh = 640.0, 360.0
+                    cr.save()
+                    cr.scale(tw / lw, th / lh)
+                    render_deck_slide(
+                        cr, lw, lh, self._deck, ii, self._events, self._hud,
+                        theme=self._theme, app_look=app_look, for_output=False,
+                    )
+                    cr.restore()
+
+                surf, _hit = self._compositor.get_or_render_thumbnail(
+                    tkey, 140, 78, _draw_scaled_thumb
+                )
+                self._thumb_surfs[idx] = surf
+                self._thumb_keys[idx] = tkey
+                thumb.queue_draw()
         self.filmstrip_box.show_all()
 
     def _select_slide(self, idx: int) -> None:
@@ -2730,18 +2884,54 @@ class GemPresentationDeckView:
         else:
             rw = aw
             rh = aw / aspect
-        rx = (w - rw) * 0.5
-        ry = (h - rh) * 0.5
+        irw = max(120, int(round(rw)))
+        irh = max(90, int(round(rh)))
+        rx = (w - irw) * 0.5
+        ry = (h - irh) * 0.5
+        app_look = self._get_app_look()
+        gopts = dict(self._get_graph_prefs() or {})
+        sl_dict = self._deck.slides[self._current_idx].to_dict() if self._deck.slides else {}
+        ckey = hashlib.sha384(
+            json.dumps(
+                {
+                    "idx": self._current_idx,
+                    "s": sl_dict,
+                    "bg": self._deck.master_background.to_dict(),
+                    "tel": self._deck.sha384_anchor,
+                    "hide": self._deck.hide_background_in_editor,
+                    "edit_bg": self._edit_background_mode,
+                    "pal": self._deck.palette_mode,
+                    "th": self._theme,
+                    "look": app_look,
+                    "gopts": gopts,
+                    "q": self._deck.output_queue.to_dict(),
+                },
+                sort_keys=True,
+                default=str,
+            ).encode("utf-8")
+        ).hexdigest()[:24]
+        base_surf, _hit = self._compositor.get_or_render_base_slide(
+            ckey,
+            irw,
+            irh,
+            lambda bcr, bw, bh: render_deck_slide(
+                bcr, bw, bh, self._deck, self._current_idx, self._events, self._hud,
+                theme=self._theme, app_look=app_look, graph_opts=gopts,
+                for_output=False, edit_background_mode=self._edit_background_mode,
+            ),
+        )
         cr.save()
         cr.translate(rx, ry)
-        render_deck_slide(
-            cr, rw, rh, self._deck, self._current_idx, self._events, self._hud,
-            theme=self._theme, app_look=self._get_app_look(),
-            graph_opts=self._get_graph_prefs(),
-            for_output=False, edit_background_mode=self._edit_background_mode,
-        )
+        cr.set_source_surface(base_surf, 0.0, 0.0)
+        cr.paint()
         cr.restore()
         return True
+
+    def export_pt2_optimized(self, out_dir: Path | None = None) -> dict[str, Any]:
+        """Export active deck to Appendix-F deduplicated 1990 PT 2.0 `.PTP`/`.PTS`."""
+        from .gem_balma_vdi_opt import compile_deck_to_pt2_optimized
+        target = out_dir or (default_decks_dir() / "pt2_compiled")
+        return compile_deck_to_pt2_optimized(self._deck, target, events=self._events)
 
     def _trigger_pdf(self) -> None:
         if self._on_export_pdf is not None:
