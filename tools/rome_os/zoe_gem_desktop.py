@@ -2070,6 +2070,8 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
             <button class="gem-btn" onclick="runCernWaveCorpus()">Wave 2-5</button>
             <button class="gem-btn" onclick="runCernFpgaRegmap()">FPGA+Regmap</button>
             <button class="gem-btn" onclick="exportCernProtocolVisual()">Export VDI/PT2</button>
+            <label style="font-size:11px;">ASIC: <select id="cern-lcb-asic" onchange="runCernDecode()" style="font-family:inherit;font-size:11px;"><option value="ABC">ABC</option><option value="HCC">HCC</option></select></label>
+            <label style="font-size:11px;">hcc_id: <input id="cern-lcb-hcc-id" type="number" value="5" min="0" max="30" onchange="runCernDecode()" style="width:46px;font-family:monospace;font-size:11px;" /></label>
             <label style="font-size:11px;">tau: <input id="cern-lcb-tau" type="number" value="0.12" step="0.02" min="0.02" max="0.80" onchange="runCernDecode()" style="width:54px;font-family:monospace;font-size:11px;" /></label>
             <button class="gem-btn active" onclick="runLcbLlmWire(false)">Encode Live GEM LLM -&gt; 8b/6b</button>
             <button class="gem-btn" onclick="runLcbLlmWire(true)">Inject 1-Bit Wire Flip</button>
@@ -5030,11 +5032,15 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
       if (!IS_HTTP) return;
       const proto = document.getElementById("cern-proto").value;
       const inp = document.getElementById("cern-proto-in").value;
+      const asic = (document.getElementById("cern-lcb-asic") || {}).value || "ABC";
+      const hccId = Number((document.getElementById("cern-lcb-hcc-id") || {}).value || 5);
       const tauVal = Number((document.getElementById("cern-lcb-tau") || {}).value || 0.12);
-      const r = await fetch(`/api/rome/cern/decode?proto=${encodeURIComponent(proto)}&input=${encodeURIComponent(inp)}&tau=${encodeURIComponent(tauVal)}`);
+      const r = await fetch(`/api/rome/cern/decode?proto=${encodeURIComponent(proto)}&input=${encodeURIComponent(inp)}&asic=${encodeURIComponent(asic)}&hcc_id=${encodeURIComponent(hccId)}&tau=${encodeURIComponent(tauVal)}`);
       const data = await r.json();
-      window.renderLcbAnomalyBadges(data);
-      window.drawCernProtocolCanvas(data);
+      if (r.ok && !data.error) {
+        window.renderLcbAnomalyBadges(data);
+        window.drawCernProtocolCanvas(data);
+      }
       document.getElementById("cern-proto-out").textContent = JSON.stringify(data, null, 2);
     };
 
@@ -9121,21 +9127,32 @@ def make_handler(worlds_dir: Path):
                         if proto == "star":
                             syms = [tok for tok in raw_in.replace(",", " ").split() if tok] if raw_in else ckp.protocol_demonstrations()["star-identifiers"]["symbols"]
                             self._send_json(HTTPStatus.OK, {"protocol": "STAR/Flink", "records": ckp.decode_star_stream(syms)})
-                        else:
+                        elif proto in ("lcb", "lcb-felix", "lcb_felix"):
                             asic = (qs.get("asic", ["ABC"])[0] or "ABC").strip().upper()
+                            hcc_id = int(qs.get("hcc_id", ["5"])[0] or 5)
                             rev_raw = (qs.get("rev", qs.get("revision", [""]))[0] or "").strip().lower()
                             rev = rev_raw if rev_raw else ("felix" if proto in ("lcb-felix", "lcb_felix") else "2016")
                             tau = float(qs.get("tau", ["0.12"])[0] or 0.12)
                             demo_key = "lcb-felix-nominal" if rev == "felix" else "lcb-nominal"
                             pairs = []
                             if raw_in:
-                                for seg in raw_in.replace(";", ",").split(","):
-                                    toks = seg.strip().split()
+                                segments = [s.strip() for s in raw_in.replace(";", ",").split(",") if s.strip()]
+                                if not segments:
+                                    raise ValueError("LCB input must contain valid 2-byte hex pairs")
+                                for seg in segments:
+                                    toks = seg.split()
                                     if len(toks) == 2:
                                         pairs.append((toks[0], toks[1]))
-                            if not pairs:
+                                    elif len(segments) == 1 and len(toks) >= 2 and len(toks) % 2 == 0:
+                                        for i in range(0, len(toks), 2):
+                                            pairs.append((toks[i], toks[i + 1]))
+                                    else:
+                                        raise ValueError(
+                                            f"Malformed LCB frame pair '{seg}': expected exactly 2 hex bytes per frame"
+                                        )
+                            else:
                                 pairs = [tuple(p) for p in ckp.protocol_demonstrations()[demo_key]["pairs"]]
-                            frames = ckp.decode_lcb_stream(pairs, asic=asic, revision=rev)
+                            frames = ckp.decode_lcb_stream(pairs, hcc_id=hcc_id, asic=asic, revision=rev)
                             anomaly_badges = None
                             try:
                                 from caustic.cern_metacognition import summarize_lcb_anomaly_badges
@@ -9154,12 +9171,15 @@ def make_handler(worlds_dir: Path):
                                     "protocol": "LCB 8b/6b",
                                     "revision": rev,
                                     "asic": asic,
+                                    "hcc_id": hcc_id,
                                     "tau": tau,
                                     "frames": frames,
                                     "metacognition": ckp.evaluate_lcb_stream_metacognition(pairs, asic=asic, tau=tau),
                                     "anomaly_badges": anomaly_badges,
                                 },
                             )
+                        else:
+                            raise ValueError(f"Unsupported protocol '{proto}': expected 'lcb', 'lcb-felix', or 'star'")
                         return
                     if path == "/api/rome/cern/helios":
                         seed = int(qs.get("seed", ["20261106"])[0] or 20261106)

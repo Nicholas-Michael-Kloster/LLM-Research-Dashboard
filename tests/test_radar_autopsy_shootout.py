@@ -132,7 +132,7 @@ class TestRadarAutopsyAndShootout(unittest.TestCase):
                 rc = cli_main(["hud", "--session", str(sess.session_dir), "--autopsy", "S-002"])
             self.assertEqual(rc, 0)
             out_txt = "\n".join(buf)
-            self.assertIn("0-TOKEN FLIP AUTOPSY: S-002", out_txt)
+            self.assertIn("CROSS-FAMILY DISCORDANCE: S-002", out_txt)
             self.assertIn("SIDE-BY-SIDE ITEM DIFF: S-002", out_txt)
 
             # Verify cooperative cancellation stops immediately

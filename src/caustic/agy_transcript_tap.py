@@ -206,6 +206,7 @@ def transcript_line_to_gem_event(
     *,
     conv_id: str,
     last_user_ts: float | None = None,
+    last_step_ts: float | None = None,
 ) -> dict[str, Any] | None:
     """Convert one `DONE` `PLANNER_RESPONSE` transcript JSON object into a safe GEM event."""
     if str(obj.get("type") or "") != "PLANNER_RESPONSE":
@@ -228,30 +229,52 @@ def transcript_line_to_gem_event(
     tool_count = len(obj.get("tool_calls") or []) if isinstance(obj.get("tool_calls"), list) else 0
     ts_s = _parse_iso_ts(obj.get("created_at"))
     latency_ms = 0.0
-    if ts_s is not None and last_user_ts is not None and ts_s >= last_user_ts:
-        latency_ms = round(min(600_000.0, (ts_s - last_user_ts) * 1000.0), 1)
+    latency_kind = "unavailable"
+    latency_clamped = False
+    if ts_s is not None:
+        ref_ts: float | None = None
+        ref_kind = "unavailable"
+        if last_step_ts is not None and last_step_ts <= ts_s and (last_user_ts is None or last_step_ts >= last_user_ts):
+            ref_ts = last_step_ts
+            ref_kind = "step_delta"
+        elif last_user_ts is not None and last_user_ts <= ts_s:
+            ref_ts = last_user_ts
+            ref_kind = "user_to_response"
+        if ref_ts is not None:
+            raw_ms = (ts_s - ref_ts) * 1000.0
+            if raw_ms > 600_000.0:
+                latency_ms = 600_000.0
+                latency_kind = "stale_clamped"
+                latency_clamped = True
+            else:
+                latency_ms = round(raw_ms, 1)
+                latency_kind = ref_kind
 
     tools_note = f", tools={tool_count}({','.join(tool_names[:3])})" if tool_count else ""
     think_note = f", think={think_tok}" if think_tok > 0 else ""
+    conv_short = str(conv_id or "")[:8]
     msg = (
         f"Live agy step #{step_idx} ({model_raw}): "
         f"in={in_tok:,} cache={cache_tok:,} out={out_tok:,}{think_note}{tools_note}"
     )
     if latency_ms > 0:
-        msg += f" ({latency_ms / 1000.0:.1f}s)"
+        stale_tag = " [stale]" if latency_clamped else (" [step]" if latency_kind == "step_delta" else "")
+        msg += f" ({latency_ms / 1000.0:.1f}s{stale_tag})"
 
     # Strictly metadata-only: never copy raw thinking prose, prompts, or response bodies.
+    item_id = f"AGY-{conv_short}-STEP-{step_idx}" if conv_short else f"AGY-STEP-{step_idx}"
     return {
         "phase": "AGY_THINKING_TURN",
         "stream": "both",
         "source": "agy_live_tap",
         "tap_contract": TAP_CONTRACT,
         "tap_key": f"{conv_id}:{step_idx}",
+        "conv_short": conv_short,
         "model": f"agy/{model_raw}",
         "agy_model": model_raw,
         "family": family,
         "effort": effort,
-        "item_id": f"AGY-STEP-{step_idx}",
+        "item_id": item_id,
         "turn_id": step_idx,
         "input_tokens": in_tok,
         "output_tokens": out_tok,
@@ -260,6 +283,8 @@ def transcript_line_to_gem_event(
         "tool_call_count": tool_count,
         "tool_names": tool_names,
         "latency_ms": latency_ms,
+        "latency_kind": latency_kind,
+        "latency_clamped": latency_clamped,
         "logprobs_available": False,
         "hidden_cot_text_exposed": False,
         "gamma_id_weights": 0,
@@ -289,6 +314,7 @@ class AgyTranscriptTap:
         self._last_mtime_ns: int = 0
         self._last_size: int = 0
         self._last_user_ts: float | None = None
+        self._last_step_ts: float | None = None
         self._last_resolve_s: float = 0.0
         self._resolve_interval_s: float = 10.0
         self._seen_keys: set[str] = set()
@@ -307,6 +333,8 @@ class AgyTranscriptTap:
         self._offset = 0
         self._last_mtime_ns = 0
         self._last_size = 0
+        self._last_user_ts = None
+        self._last_step_ts = None
         self._last_resolve_s = 0.0
         self.seed_seen_from_events(events)
 
@@ -342,6 +370,7 @@ class AgyTranscriptTap:
         self.active_conv_id = conv_id
         self.active_path = path
         self._last_user_ts = None
+        self._last_step_ts = None
         try:
             st = path.stat()
         except OSError:
@@ -380,8 +409,17 @@ class AgyTranscriptTap:
                 continue
             if str(obj.get("type") or "") == "USER_INPUT":
                 self._last_user_ts = _parse_iso_ts(obj.get("created_at"))
+                self._last_step_ts = None
                 continue
-            ev = transcript_line_to_gem_event(obj, conv_id=conv_id, last_user_ts=self._last_user_ts)
+            ev = transcript_line_to_gem_event(
+                obj,
+                conv_id=conv_id,
+                last_user_ts=self._last_user_ts,
+                last_step_ts=self._last_step_ts,
+            )
+            step_ts = _parse_iso_ts(obj.get("created_at"))
+            if step_ts is not None:
+                self._last_step_ts = step_ts
             if ev is not None:
                 emitted.append(ev)
         recent = emitted[-self.initial_tail_steps :]
@@ -455,8 +493,17 @@ class AgyTranscriptTap:
                 continue
             if str(obj.get("type") or "") == "USER_INPUT":
                 self._last_user_ts = _parse_iso_ts(obj.get("created_at"))
+                self._last_step_ts = None
                 continue
-            ev = transcript_line_to_gem_event(obj, conv_id=conv_id, last_user_ts=self._last_user_ts)
+            ev = transcript_line_to_gem_event(
+                obj,
+                conv_id=conv_id,
+                last_user_ts=self._last_user_ts,
+                last_step_ts=self._last_step_ts,
+            )
+            step_ts = _parse_iso_ts(obj.get("created_at"))
+            if step_ts is not None:
+                self._last_step_ts = step_ts
             if ev is None:
                 continue
             tk = str(ev["tap_key"])

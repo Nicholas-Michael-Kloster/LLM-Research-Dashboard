@@ -614,7 +614,9 @@ def render_flip_radar(
     n_ok = sum(1 for c in cells if c.get("status") == "agree_ok")
     n_flip = sum(1 for c in cells if c.get("status") == "flipped")
     n_miss = sum(1 for c in cells if c.get("status") == "all_miss")
-    _text(cr, 14, 18, f"Cross-Model Discordance Matrix ({n} items: {n_ok} ok, {n_flip} discordant, {n_miss} miss)", 11, INK, mono=False)
+    n_ops = sum(1 for c in cells if c.get("status") == "operational")
+    ops_tail = f", {n_ops} ops" if n_ops else ""
+    _text(cr, 14, 18, f"Cross-Model Discordance Matrix ({n} items: {n_ok} ok, {n_flip} discordant, {n_miss} miss{ops_tail})", 11, INK, mono=False)
 
     if n == 0:
         _text(cr, 14, h * 0.55, "no indexed item_ids yet (click cells for cross-model diff + discordance analysis)", 9, MUTED)
@@ -642,6 +644,10 @@ def render_flip_radar(
             col = BLUE
             alpha = 0.42
             glyph = ""
+        elif st_kind == "operational":
+            col = BLUE
+            alpha = 0.65
+            glyph = "T"
         else:
             col = MUTED
             alpha = 0.30

@@ -1789,7 +1789,33 @@ class ComparerDiffTable(Gtk.Box):
         self.header_lbl.set_ellipsize(Pango.EllipsizeMode.END)
         self.header_lbl.set_margin_start(6)
         self.header_lbl.set_margin_top(4)
-        self.pack_start(self.header_lbl, False, False, 0)
+
+        hdr_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        hdr_row.pack_start(self.header_lbl, True, True, 0)
+        self.token_flip_canvas: Any = None
+        self._tf_cycle_btn: Gtk.Button | None = None
+        self._tf_radial_btn: Gtk.Button | None = None
+        try:
+            from .token_flip import TokenFlipCanvas, build_discordance_token
+
+            self._tf_cycle_btn = Gtk.Button(label="Flip Face")
+            self._tf_cycle_btn.set_tooltip_text("Left-Click cycle: S_{t+1} = (S_t + 1) mod k")
+            self._tf_cycle_btn.connect("clicked", self._on_tf_cycle_clicked)
+            hdr_row.pack_end(self._tf_cycle_btn, False, False, 2)
+
+            self._tf_radial_btn = Gtk.Button(label="Radial")
+            self._tf_radial_btn.set_tooltip_text("Toggle Polar Radial Menu: direct face index selection F_i")
+            self._tf_radial_btn.connect("clicked", self._on_tf_radial_clicked)
+            hdr_row.pack_end(self._tf_radial_btn, False, False, 2)
+
+            if TokenFlipCanvas is not None:
+                self.token_flip_canvas = TokenFlipCanvas(build_discordance_token("ITEM-IDLE", [], {}))
+                self.token_flip_canvas.set_size_request(240, 128)
+        except Exception:
+            self.token_flip_canvas = None
+        self.pack_start(hdr_row, False, False, 0)
+        if self.token_flip_canvas is not None:
+            self.pack_start(self.token_flip_canvas, False, False, 0)
 
         # 0:arm, 1:pred, 2:gold, 3:res, 4:a_tau, 5:phi4, 6:action, 7:simplex, 8:fg_hex, 9:seq
         self.store = Gtk.ListStore(str, str, str, str, str, str, str, str, str, int)
@@ -1853,6 +1879,16 @@ class ComparerDiffTable(Gtk.Box):
             if seq > 0:
                 self._on_row_activated(seq)
 
+    def _on_tf_cycle_clicked(self, _btn: Gtk.Button) -> None:
+        if self.token_flip_canvas is not None:
+            self.token_flip_canvas.radial_open = False
+            self.token_flip_canvas.machine.left_click()
+            self.token_flip_canvas.queue_draw()
+
+    def _on_tf_radial_clicked(self, _btn: Gtk.Button) -> None:
+        if self.token_flip_canvas is not None:
+            self.token_flip_canvas.toggle_radial_menu()
+
     def set_diff(
         self,
         item_id: str,
@@ -1861,6 +1897,15 @@ class ComparerDiffTable(Gtk.Box):
         autopsy_info: Mapping[str, Any] | None = None,
     ) -> None:
         self.store.clear()
+        if self.token_flip_canvas is not None:
+            try:
+                from .token_flip import build_discordance_token
+
+                self.token_flip_canvas.set_machine(
+                    build_discordance_token(item_id or "ITEM-IDLE", rows, autopsy_info)
+                )
+            except Exception:
+                pass
         if not rows:
             self.header_lbl.set_text(
                 f"Item {item_id}: single event (no multi-model comparison yet)." if item_id else "Select a probed item to compare models."
@@ -1868,33 +1913,57 @@ class ComparerDiffTable(Gtk.Box):
             return
         pat = f" [{autopsy_info.get('pattern')}]" if autopsy_info and autopsy_info.get("found") else ""
         self.header_lbl.set_text(f"{item_id}{pat}  ({len(rows)} models)")
+        is_op_trace = bool((autopsy_info or {}).get("operational_trace_only"))
         for r in rows:
-            if r.get("metric_kind") == "self_yes":
-                res = "YES" if r.get("correct") is True else ("NO" if r.get("correct") is False else "-")
+            if is_op_trace:
+                in_t = int(r.get("input_tokens") or 0)
+                ca_t = int(r.get("cache_read_tokens") or 0)
+                out_t = int(r.get("output_tokens") or 0)
+                denom = in_t + ca_t
+                hit_s = f"{(100.0 * ca_t / denom):.1f}%" if denom > 0 else "0.0%"
+                lat = r.get("latency_ms")
+                lat_s = f"{float(lat) / 1000.0:.1f}s" if isinstance(lat, (int, float)) and lat > 0 else "-"
+                if str(r.get("latency_kind") or "") == "stale_clamped":
+                    lat_s += "*"
+                eff = str(r.get("effort") or "-")
+                pred_col = eff
+                gold_col = "OPS"
+                res = "TRACE"
+                a_s = "-"
+                p4_s = "-"
+                act = str(r.get("action") or "THINK_CAPTURED")
+                simp_col = f"in={in_t:,} ca={ca_t:,}({hit_s}) out={out_t:,} {lat_s}"
+                fg = "#3b82f6"
             else:
-                res = "OK" if r.get("correct") is True else ("MISS" if r.get("correct") is False else "-")
-            act_raw = str(r.get("action") or "-")
-            act = "GATHER" if act_raw.upper() == "GATHER_MORE" else act_raw
-            if "ABSTAIN" in act_raw.upper() or "[ABST" in str(r.get("pred") or "").upper():
-                fg = "#c084fc"
-            elif res == "OK":
-                fg = "#3fb950"
-            elif res == "MISS":
-                fg = "#f85149"
-            else:
-                fg = "#9ca3af"
-            a_s = str(r.get("a_tau")) if r.get("a_tau") is not None else "-"
-            p4 = r.get("phi4")
-            p4_s = f"{float(p4):.3f}" if isinstance(p4, (int, float)) else "-"
+                if r.get("metric_kind") == "self_yes":
+                    res = "YES" if r.get("correct") is True else ("NO" if r.get("correct") is False else "-")
+                else:
+                    res = "OK" if r.get("correct") is True else ("MISS" if r.get("correct") is False else "-")
+                act_raw = str(r.get("action") or "-")
+                act = "GATHER" if act_raw.upper() == "GATHER_MORE" else act_raw
+                if "ABSTAIN" in act_raw.upper() or "[ABST" in str(r.get("pred") or "").upper():
+                    fg = "#c084fc"
+                elif res == "OK":
+                    fg = "#3fb950"
+                elif res == "MISS":
+                    fg = "#f85149"
+                else:
+                    fg = "#9ca3af"
+                a_s = str(r.get("a_tau")) if r.get("a_tau") is not None else "-"
+                p4 = r.get("phi4")
+                p4_s = f"{float(p4):.3f}" if isinstance(p4, (int, float)) else "-"
+                pred_col = str(r.get("pred") or "-")
+                gold_col = str(r.get("gold") or "-")
+                simp_col = str(r.get("simplex") or "-")
             self.store.append([
                 str(r.get("arm") or "-"),
-                str(r.get("pred") or "-"),
-                str(r.get("gold") or "-"),
+                pred_col,
+                gold_col,
                 res,
                 a_s,
                 p4_s,
                 act,
-                str(r.get("simplex") or "-"),
+                simp_col,
                 fg,
                 int(r.get("seq") or 0),
             ])

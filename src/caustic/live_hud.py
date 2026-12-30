@@ -185,6 +185,23 @@ class LiveHudTracker:
                 "phi4": _extract_phi4(ev),
                 "action": str(ev.get("action") or ev.get("gate_action") or "-"),
                 "simplex": _top_simplex_str(ev.get("simplex")),
+                "input_tokens": int(ev.get("input_tokens") or 0),
+                "cache_read_tokens": int(ev.get("cache_read_tokens") or 0),
+                "output_tokens": int(ev.get("output_tokens") or 0),
+                "thinking_tokens": int(ev.get("thinking_tokens") or 0),
+                "tool_call_count": int(ev.get("tool_call_count") or 0),
+                "tool_names": list(ev.get("tool_names") or []) if isinstance(ev.get("tool_names"), list) else [],
+                "latency_ms": float(ev["latency_ms"]) if isinstance(ev.get("latency_ms"), (int, float)) else None,
+                "latency_kind": str(ev.get("latency_kind") or ""),
+                "effort": str(ev.get("effort") or ""),
+                "family": str(ev.get("family") or ""),
+                "logprobs_available": ev.get("logprobs_available") if isinstance(ev.get("logprobs_available"), bool) else None,
+                "gamma_id_weights": ev.get("gamma_id_weights"),
+                "event_sha384": str(ev.get("event_sha384") or ""),
+                "prev_sha384": str(ev.get("prev_sha384") or ""),
+                "tap_key": str(ev.get("tap_key") or ""),
+                "tap_contract": str(ev.get("tap_contract") or ""),
+                "ts": str(ev.get("ts") or ""),
             }
         self.last_arm = key
 
@@ -263,10 +280,52 @@ class LiveHudTracker:
             return []
         return list(bucket.values())
 
+    @staticmethod
+    def _is_operational_trace_rows(rows: Sequence[Mapping[str, Any]]) -> bool:
+        if not rows:
+            return False
+        for r in rows:
+            if str(r.get("phase") or "") not in ("AGY_THINKING_TURN", "AGY_EFFORT_SWEEP"):
+                return False
+            if r.get("logprobs_available") is not False:
+                return False
+            if isinstance(r.get("correct"), bool):
+                return False
+            if str(r.get("pred") or "-") not in ("-", ""):
+                return False
+        return True
+
     def format_item_diff(self, item_id: str) -> str:
         rows = self.item_diff(item_id)
         if not rows:
             return ""
+        if self._is_operational_trace_rows(rows):
+            lines = [
+                f"=== OPERATIONAL TRACE COMPARISON: {item_id} ({len(rows)} arms/models) ===",
+                f"{'ARM / MODEL':<26} {'EFFORT':<7} {'IN':>7} {'CACHE (HIT%)':>16} {'OUT':>6} {'TOOLS':>5} {'LATENCY':>13} {'ACTION'}",
+                "-" * 96,
+            ]
+            for r in rows:
+                in_t = int(r.get("input_tokens") or 0)
+                ca_t = int(r.get("cache_read_tokens") or 0)
+                out_t = int(r.get("output_tokens") or 0)
+                denom = in_t + ca_t
+                hit_s = f"{(100.0 * ca_t / denom):.1f}%" if denom > 0 else "0.0%"
+                cache_col = f"{ca_t:,} ({hit_s})"
+                lat = r.get("latency_ms")
+                lkind = str(r.get("latency_kind") or "")
+                if isinstance(lat, (int, float)) and lat > 0:
+                    sec = float(lat) / 1000.0
+                    lat_s = f"{sec:.1f}s*" if (lkind == "stale_clamped" or lat >= 599_999.0) else f"{sec:.1f}s"
+                else:
+                    lat_s = "-"
+                eff = str(r.get("effort") or "-")[:7]
+                tools = int(r.get("tool_call_count") or 0)
+                lines.append(
+                    f"{r['arm'][:26]:<26} {eff:<7} {in_t:>7,} {cache_col:>16} {out_t:>6,} {tools:>5} {lat_s:>13} {r['action'][:14]}"
+                )
+            return "\n".join(lines)
+
         lines = [
             f"=== SIDE-BY-SIDE ITEM DIFF: {item_id} ({len(rows)} arms/models) ===",
             f"{'ARM / MODEL':<26} {'PRED':<6} {'GOLD':<5} {'RES':<5} {'A':>2} {'Phi4':>6} {'ACTION':<14} {'TOP SIMPLEX'}",
@@ -285,7 +344,7 @@ class LiveHudTracker:
         return "\n".join(lines)
 
     def radar_cells(self, *, limit: int = 200) -> list[dict[str, Any]]:
-        """Classify each indexed item into agree_ok | flipped | all_miss | ungraded for the Flip Radar."""
+        """Classify each indexed item into agree_ok | flipped | all_miss | operational | ungraded."""
         out: list[dict[str, Any]] = []
         items_slice = list(self.items.items())[-max(1, int(limit)):]
         for item_id, bucket in items_slice:
@@ -304,6 +363,8 @@ class LiveHudTracker:
                     status = "agree_ok" if len(preds) <= 1 else "flipped"
                 else:
                     status = "all_miss"
+            elif self._is_operational_trace_rows(rows):
+                status = "operational"
             else:
                 status = "flipped" if len(preds) > 1 else "ungraded"
             out.append({
@@ -319,7 +380,7 @@ class LiveHudTracker:
         return out
 
     def autopsy_item(self, item_id: str) -> dict[str, Any]:
-        """0-token deterministic forensic autopsy explaining why arms agreed, flipped, or bluffed on an item."""
+        """0-token deterministic cross-family discordance analysis for an indexed item."""
         iid = str(item_id).strip()
         all_rows = self.item_diff(iid)
         rows = [r for r in all_rows if r.get("metric_kind") != "self_yes"]
@@ -341,33 +402,66 @@ class LiveHudTracker:
         max_a = max(a_tau_vals, key=lambda kv: kv[1]) if a_tau_vals else None
         min_a = min(a_tau_vals, key=lambda kv: kv[1]) if a_tau_vals else None
 
-        bluffs = [r for r in miss_arms if isinstance(r.get("phi4"), (int, float)) and float(r["phi4"]) >= 0.85 and str(r.get("action") or "").upper() != "ABSTAIN"]
-        top_bluff = max(bluffs, key=lambda r: float(r["phi4"])) if bluffs else None
+        overconf = [
+            r for r in miss_arms
+            if isinstance(r.get("phi4"), (int, float))
+            and float(r["phi4"]) >= 0.85
+            and str(r.get("action") or "").upper() != "ABSTAIN"
+        ]
+        top_overconf = max(overconf, key=lambda r: float(r["phi4"])) if overconf else None
+        is_op_trace = self._is_operational_trace_rows(rows)
 
         if ok_arms and not miss_arms:
             pattern = "UNANIMOUS_CORRECT"
         elif miss_arms and not ok_arms:
             pattern = "ABSTAIN_CONTAINED" if abst_arms else "ALL_ARMS_MISSED"
         elif ok_arms and miss_arms:
-            if top_bluff is not None:
+            if top_overconf is not None:
                 pattern = "CONFIDENT_BLUFF_DIVERGENCE"
             else:
                 pattern = "FLIPPED_RESCUE_OR_REGRESSION"
+        elif is_op_trace:
+            pattern = "OPERATIONAL_TRACE_ONLY"
         else:
             pattern = "SPLIT_DISAGREEMENT" if len(unique_preds) > 1 else "UNGRADED_CONSENSUS"
 
         gold = next((r["gold"] for r in rows if r["gold"] != "-"), "-")
-        notes: list[str] = [
-            f"Pattern={pattern} | gold={gold} | OK={len(ok_arms)} MISS={len(miss_arms)} ABST={len(abst_arms)} | dissent={dissent_ratio:.2f} ({'/'.join(unique_preds)})"
-        ]
-        if min_phi4 and max_phi4 and min_phi4[0] != max_phi4[0]:
-            notes.append(f"Sharpness spread: min Phi_4={min_phi4[1]:.3f} ({min_phi4[0]}) -> max Phi_4={max_phi4[1]:.3f} ({max_phi4[0]})")
-        if min_a and max_a and max_a[1] > min_a[1]:
-            notes.append(f"Accessible volume collapse: A_tau {max_a[1]} ({max_a[0]}) -> {min_a[1]} ({min_a[0]})")
-        if top_bluff is not None:
-            notes.append(f"Highest-confidence miss (bluff): {top_bluff['arm']} picked {top_bluff['pred']} at Phi_4={float(top_bluff['phi4']):.3f}")
-        if ok_arms and miss_arms:
-            notes.append(f"Correct arms: {', '.join(r['arm'] for r in ok_arms[:4])} | Missed arms: {', '.join(r['arm'] for r in miss_arms[:4])}")
+        if is_op_trace:
+            tot_in = sum(int(r.get("input_tokens") or 0) for r in rows)
+            tot_cache = sum(int(r.get("cache_read_tokens") or 0) for r in rows)
+            tot_out = sum(int(r.get("output_tokens") or 0) for r in rows)
+            tot_think = sum(int(r.get("thinking_tokens") or 0) for r in rows)
+            tot_tools = sum(int(r.get("tool_call_count") or 0) for r in rows)
+            denom = tot_in + tot_cache
+            hit_pct = (100.0 * tot_cache / denom) if denom > 0 else 0.0
+            notes: list[str] = [
+                f"Pattern={pattern} | arms={len(rows)} | logprobs=unavailable (gamma_ID=0)",
+                f"Operational totals: in={tot_in:,} | cache={tot_cache:,} ({hit_pct:.1f}% hit) | out={tot_out:,} | think={tot_think:,} | tools={tot_tools}",
+            ]
+            tap_convs = sorted({str(r.get("tap_key") or "").split(":", 1)[0][:8] for r in rows if ":" in str(r.get("tap_key") or "")})
+            if len(tap_convs) > 1:
+                notes.append(f"Legacy step-ID collision detected across {len(tap_convs)} conversations ({', '.join(tap_convs)})")
+            stale_arms = [
+                r["arm"] for r in rows
+                if str(r.get("latency_kind") or "") == "stale_clamped"
+                or (isinstance(r.get("latency_ms"), (int, float)) and float(r["latency_ms"]) >= 599_999.0)
+            ]
+            if stale_arms:
+                notes.append(f"Stale turn-latency clamp flagged on: {', '.join(stale_arms[:4])}")
+        else:
+            notes = [
+                f"Pattern={pattern} | gold={gold} | OK={len(ok_arms)} MISS={len(miss_arms)} ABST={len(abst_arms)} | dissent={dissent_ratio:.2f} ({'/'.join(unique_preds)})"
+            ]
+            if min_phi4 and max_phi4 and min_phi4[0] != max_phi4[0]:
+                notes.append(f"Sharpness spread: min Phi_4={min_phi4[1]:.3f} ({min_phi4[0]}) -> max Phi_4={max_phi4[1]:.3f} ({max_phi4[0]})")
+            if min_a and max_a and max_a[1] > min_a[1]:
+                notes.append(f"Accessible volume collapse: A_tau {max_a[1]} ({max_a[0]}) -> {min_a[1]} ({min_a[0]})")
+            if top_overconf is not None:
+                notes.append(
+                    f"Overconfident error (high sharpness miss): {top_overconf['arm']} picked {top_overconf['pred']} at Phi_4={float(top_overconf['phi4']):.3f}"
+                )
+            if ok_arms and miss_arms:
+                notes.append(f"Verified correct: {', '.join(r['arm'] for r in ok_arms[:4])} | Incorrect: {', '.join(r['arm'] for r in miss_arms[:4])}")
 
         return {
             "item_id": iid,
@@ -380,7 +474,9 @@ class LiveHudTracker:
             "abstain_count": len(abst_arms),
             "dissent_ratio": dissent_ratio,
             "unique_preds": unique_preds,
-            "top_bluff_arm": top_bluff["arm"] if top_bluff else None,
+            "top_bluff_arm": top_overconf["arm"] if top_overconf else None,
+            "top_overconfident_error_arm": top_overconf["arm"] if top_overconf else None,
+            "operational_trace_only": is_op_trace,
             "notes": notes,
             "summary": " | ".join(notes),
         }
@@ -389,6 +485,6 @@ class LiveHudTracker:
         info = self.autopsy_item(item_id)
         if not info.get("found"):
             return info["summary"]
-        header = f"=== 0-TOKEN FLIP AUTOPSY: {info['item_id']} [{info['pattern']}] ==="
+        header = f"=== CROSS-FAMILY DISCORDANCE: {info['item_id']} [{info['pattern']}] ==="
         return "\n".join([header] + [f"  - {line}" for line in info["notes"]])
 
