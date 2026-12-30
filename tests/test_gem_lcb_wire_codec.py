@@ -2,12 +2,52 @@
 from __future__ import annotations
 
 from caustic.gem_lcb_wire_codec import (
+    C99LcbPolicyGate,
     CANONICAL_EQUATIONS_ASCII,
     LCB_LLM_CODEC_CONTRACT,
     compute_operational_metacognition,
     encode_and_verify_llm_lcb_stream,
     verify_lcb_codebook_dc_balance,
 )
+
+
+def test_layer2_c99_policy_fsm_sticky_fail_closed_and_65536_exhaustive_proof() -> None:
+    gate = C99LcbPolicyGate(hcc_id=5, asic="ABC")
+    assert gate.native_c99 is True
+
+    ex = gate.exhaustive_65536_proof()
+    assert ex["ok"] is True
+    assert ex["total_wire_pairs_tested"] == 65536
+    assert ex["valid_wire_pairs"] == 4360
+    assert ex["error_wire_pairs"] == 61176
+    assert ex["digest_hex"] == "0x780111AF"
+
+    # Full stateful Halbwachs pre(state) trajectory: ACTIVE -> ESCALATED -> FAIL_CLOSED (sticky) -> 2-step BCR recovery
+    res = gate.run_stream([
+        ("63", "71"),  # BCR -> ACTIVE (epoch 1, ack 2)
+        ("1E", "A5"),  # L0A map=15 -> ACTIVE COMMIT (cap 0x03, ack A)
+        ("6A", "A5"),  # K3 MULTI_MODAL_HOLD -> ESCALATED (cap 0x01, ack 6)
+        ("6A", "65"),  # K3 CALIBRATION_FAILURE -> FAIL_CLOSED (cap 0x00, ack E)
+        ("1E", "A6"),  # L0A while FAIL_CLOSED -> MUST STAY FAIL_CLOSED (sticky!)
+        ("1F", "A6"),  # 1-bit wire flip -> MUST STAY FAIL_CLOSED
+        ("63", "71"),  # BCR step 1 recovery -> ESCALATED (cap 0x01, ack 2)
+        ("1E", "E8"),  # L0A step 2 clean commit -> ACTIVE (cap 0x03, ack A)
+    ])
+    assert res["ok"] is True
+    assert res["constitutional_mask"] == "0x09"
+    assert res["star_ack_stream"] == "2 A 6 E E E 2 A"
+    assert [s["next_state"] for s in res["steps"]] == [
+        "ACTIVE", "ACTIVE", "ESCALATED", "FAIL_CLOSED", "FAIL_CLOSED", "FAIL_CLOSED", "ESCALATED", "ACTIVE"
+    ]
+    assert [s["cap_mask"] for s in res["steps"]] == [
+        "0x03", "0x03", "0x01", "0x00", "0x00", "0x00", "0x01", "0x03"
+    ]
+    assert res["steps"][4]["pre_state"] == "FAIL_CLOSED"
+    assert res["steps"][6]["pre_state"] == "FAIL_CLOSED"
+    assert res["steps"][6]["next_state"] == "ESCALATED"
+    assert res["epoch"] == 2
+    assert res["wire_errors_total"] == 1
+    assert all(s["bar0_payload_len"] == 40 for s in res["steps"])
 
 
 def test_operational_metacognition_accessible_volume_exact_quadrature_and_decomposition() -> None:

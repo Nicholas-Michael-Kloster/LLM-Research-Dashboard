@@ -19,6 +19,7 @@ loopback_only=True, clinical_action_authorized=False).
 """
 from __future__ import annotations
 
+import ctypes
 import hashlib
 import json
 import math
@@ -90,6 +91,179 @@ FAST_CMD_LABELS: dict[int, str] = {
     FAST_CMD_MULTI_MODAL_HOLD: "MULTI_MODAL_HOLD",
     FAST_CMD_SAFETY_VETO: "SAFETY_VETO",
 }
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+DEFAULT_LCB_C99_SO = REPO_ROOT / "native" / "c99" / "libdri_lcb_8b6b.so"
+FSM_STATE_NAMES: dict[int, str] = {0: "ACTIVE", 1: "ESCALATED", 2: "FAIL_CLOSED"}
+STAR_ACK_NAMES: dict[int, str] = {
+    0x1: "IDLE_ACK",
+    0x2: "BCR_ACK",
+    0x6: "HOLD_ESCALATED",
+    0xA: "COMMIT_ACK",
+    0xE: "FAIL_CLOSED_LOCK",
+}
+
+
+class _DriLcbFrameC(ctypes.Structure):
+    _fields_ = [
+        ("b0", ctypes.c_uint8),
+        ("b1", ctypes.c_uint8),
+        ("sym0", ctypes.c_uint8),
+        ("sym1", ctypes.c_uint8),
+        ("kind", ctypes.c_uint8),
+        ("bcr", ctypes.c_uint8),
+        ("l0a_map", ctypes.c_uint8),
+        ("tag7", ctypes.c_uint8),
+        ("k3_opcode", ctypes.c_uint8),
+        ("bunch_counter", ctypes.c_uint8),
+        ("cmd_accepted", ctypes.c_uint8),
+        ("err_mask", ctypes.c_uint8),
+    ]
+
+
+class _DriLcbFsmC(ctypes.Structure):
+    _fields_ = [
+        ("state", ctypes.c_uint8),
+        ("pre_state", ctypes.c_uint8),
+        ("cap_mask", ctypes.c_uint8),
+        ("last_star_ack", ctypes.c_uint8),
+        ("constitutional_mask", ctypes.c_uint8),
+        ("hcc_id", ctypes.c_uint8),
+        ("asic_is_hcc", ctypes.c_uint8),
+        ("reserved0", ctypes.c_uint8),
+        ("epoch", ctypes.c_uint32),
+        ("frames_total", ctypes.c_uint32),
+        ("commits_total", ctypes.c_uint32),
+        ("holds_total", ctypes.c_uint32),
+        ("vetoes_total", ctypes.c_uint32),
+        ("wire_errors_total", ctypes.c_uint32),
+        ("integrity_acc", ctypes.c_uint32),
+    ]
+
+
+class _DriLcbStepOutC(ctypes.Structure):
+    _fields_ = [
+        ("frame", _DriLcbFrameC),
+        ("pre_state", ctypes.c_uint8),
+        ("next_state", ctypes.c_uint8),
+        ("cap_mask", ctypes.c_uint8),
+        ("star_ack", ctypes.c_uint8),
+        ("epoch", ctypes.c_uint32),
+        ("integrity_acc", ctypes.c_uint32),
+        ("bar0_payload", ctypes.c_uint8 * 40),
+    ]
+
+
+class C99LcbPolicyGate:
+    """Layer 2 Zero-Heap C99 Wire-to-Policy Halbwachs FSM & BAR0 Bridge."""
+
+    def __init__(self, *, hcc_id: int = 5, asic: str = "ABC", so_path: Path | None = None) -> None:
+        self._so_path = Path(so_path) if so_path is not None else DEFAULT_LCB_C99_SO
+        self._hcc_id = int(hcc_id) & 0x1F
+        self._asic_is_hcc = 1 if str(asic or "ABC").upper() == "HCC" else 0
+        self._lib: Any = None
+        self._ctx = _DriLcbFsmC()
+        if self._so_path.is_file():
+            lib = ctypes.CDLL(str(self._so_path))
+            lib.dri_lcb_fsm_init.argtypes = [ctypes.POINTER(_DriLcbFsmC), ctypes.c_uint8, ctypes.c_uint8]
+            lib.dri_lcb_fsm_step.argtypes = [
+                ctypes.POINTER(_DriLcbFsmC),
+                ctypes.c_uint8,
+                ctypes.c_uint8,
+                ctypes.POINTER(_DriLcbStepOutC),
+            ]
+            lib.dri_lcb_exhaustive_65536_digest.argtypes = [
+                ctypes.c_uint8,
+                ctypes.c_uint8,
+                ctypes.POINTER(ctypes.c_uint32),
+                ctypes.POINTER(ctypes.c_uint32),
+            ]
+            lib.dri_lcb_exhaustive_65536_digest.restype = ctypes.c_uint32
+            self._lib = lib
+            self._lib.dri_lcb_fsm_init(ctypes.byref(self._ctx), self._hcc_id, self._asic_is_hcc)
+
+    @property
+    def native_c99(self) -> bool:
+        return self._lib is not None
+
+    def step(self, b0: int | str, b1: int | str) -> dict[str, Any]:
+        v0 = int(b0, 16) if isinstance(b0, str) else int(b0)
+        v1 = int(b1, 16) if isinstance(b1, str) else int(b1)
+        if self._lib is None:
+            raise RuntimeError(f"C99 LCB policy library missing: {self._so_path}")
+        out = _DriLcbStepOutC()
+        self._lib.dri_lcb_fsm_step(ctypes.byref(self._ctx), v0 & 0xFF, v1 & 0xFF, ctypes.byref(out))
+        payload_bytes = bytes(out.bar0_payload)
+        return {
+            "b0": f"{v0 & 0xFF:02X}",
+            "b1": f"{v1 & 0xFF:02X}",
+            "kind": int(out.frame.kind),
+            "err_mask": int(out.frame.err_mask),
+            "pre_state": FSM_STATE_NAMES.get(int(out.pre_state), "FAIL_CLOSED"),
+            "next_state": FSM_STATE_NAMES.get(int(out.next_state), "FAIL_CLOSED"),
+            "cap_mask": f"0x{int(out.cap_mask):02X}",
+            "star_ack_hex": f"{int(out.star_ack):X}",
+            "star_ack_label": STAR_ACK_NAMES.get(int(out.star_ack), "FAIL_CLOSED_LOCK"),
+            "epoch": int(out.epoch),
+            "integrity_acc": f"0x{int(out.integrity_acc):08X}",
+            "bar0_payload_len": len(payload_bytes),
+            "bar0_payload_hex": payload_bytes[:24].hex(),
+        }
+
+    def exhaustive_65536_proof(self) -> dict[str, Any]:
+        if self._lib is None:
+            return {"ok": False, "native_c99": False}
+        valid_c = ctypes.c_uint32(0)
+        err_c = ctypes.c_uint32(0)
+        digest = int(self._lib.dri_lcb_exhaustive_65536_digest(
+            self._hcc_id, self._asic_is_hcc, ctypes.byref(valid_c), ctypes.byref(err_c)
+        ))
+        return {
+            "ok": bool(valid_c.value + err_c.value == 65536 and valid_c.value == 4360 and err_c.value == 61176),
+            "native_c99": True,
+            "total_wire_pairs_tested": int(valid_c.value + err_c.value),
+            "valid_wire_pairs": int(valid_c.value),
+            "error_wire_pairs": int(err_c.value),
+            "digest_hex": f"0x{digest:08X}",
+            "rtl_lockstep_module": "native/rtl_core47_ai/core47_lcb_gate.sv",
+        }
+
+    def run_stream(self, wire_pairs: Sequence[tuple[str, str]], *, push_bar0: bool = False) -> dict[str, Any]:
+        steps: list[dict[str, Any]] = []
+        bar0_pushed = 0
+        spine = None
+        if push_bar0:
+            try:
+                from .gem_unified_spine import CHAN_SILICON_RTL, GemUnifiedSpine, OP_POLICY_GATE
+
+                spine = (GemUnifiedSpine(), CHAN_SILICON_RTL, OP_POLICY_GATE)
+            except Exception:
+                spine = None
+        for a, b in wire_pairs:
+            st = self.step(a, b)
+            steps.append(st)
+            if spine is not None:
+                sp, ch, op = spine
+                sp.publish(ch, op, f"LCB {st['b0']} {st['b1']} -> {st['next_state']} ack={st['star_ack_hex']}", data=st)
+                bar0_pushed += 1
+        return {
+            "ok": True,
+            "native_c99": self.native_c99,
+            "so_path": str(self._so_path),
+            "constitutional_mask": f"0x{int(self._ctx.constitutional_mask):02X}",
+            "final_state": FSM_STATE_NAMES.get(int(self._ctx.state), "FAIL_CLOSED"),
+            "final_cap_mask": f"0x{int(self._ctx.cap_mask):02X}",
+            "epoch": int(self._ctx.epoch),
+            "commits_total": int(self._ctx.commits_total),
+            "holds_total": int(self._ctx.holds_total),
+            "vetoes_total": int(self._ctx.vetoes_total),
+            "wire_errors_total": int(self._ctx.wire_errors_total),
+            "integrity_acc": f"0x{int(self._ctx.integrity_acc):08X}",
+            "star_ack_stream": " ".join(s["star_ack_hex"] for s in steps),
+            "bar0_slots_pushed": bar0_pushed,
+            "exhaustive_65536": self.exhaustive_65536_proof(),
+            "steps": steps,
+        }
 
 
 def _canonical_sha384(obj: Any) -> str:
@@ -492,12 +666,21 @@ def encode_and_verify_llm_lcb_stream(
     sem_neu = sum(int(r["metacognition"]["semantic_decomposition"]["a_neutral"]) for r in encoded_rows)
     narrowing_events = sum(1 for r in encoded_rows if r["metacognition"]["unjustified_narrowing"])
 
+    layer2_policy: dict[str, Any] = {"ok": False, "native_c99": False}
+    try:
+        gate_c99 = C99LcbPolicyGate(hcc_id=hcc_id, asic=asic)
+        if gate_c99.native_c99:
+            layer2_policy = gate_c99.run_stream(wire_pairs, push_bar0=False)
+    except Exception as exc:
+        layer2_policy = {"ok": False, "native_c99": False, "error": str(exc)[:140]}
+
     wire_input_str = ", ".join(f"{a} {b}" for a, b in wire_pairs)
     out: dict[str, Any] = {
         "ok": True,
         "contract": LCB_LLM_CODEC_CONTRACT,
         "protocol": "LCB 8b/6b",
         "equations": dict(CANONICAL_EQUATIONS_ASCII),
+        "layer2_c99_policy": layer2_policy,
         "metacognition_summary": {
             "tau": round(float(tau), 6),
             "phi4_commit_threshold": round(float(phi4_commit), 6),
@@ -530,8 +713,10 @@ def encode_and_verify_llm_lcb_stream(
 
 
 __all__ = [
+    "C99LcbPolicyGate",
     "CANONICAL_EQUATIONS_ASCII",
     "CONSTITUTIONAL_FLAGS",
+    "DEFAULT_LCB_C99_SO",
     "FAST_CMD_ABSTAIN",
     "FAST_CMD_CALIBRATION_FAILURE",
     "FAST_CMD_COMMIT_DONE",
@@ -539,7 +724,9 @@ __all__ = [
     "FAST_CMD_MULTI_MODAL_HOLD",
     "FAST_CMD_PREEMPT_LOOP",
     "FAST_CMD_SAFETY_VETO",
+    "FSM_STATE_NAMES",
     "LCB_LLM_CODEC_CONTRACT",
+    "STAR_ACK_NAMES",
     "classify_llm_event_to_lcb_frame",
     "compute_operational_metacognition",
     "encode_and_verify_llm_lcb_stream",

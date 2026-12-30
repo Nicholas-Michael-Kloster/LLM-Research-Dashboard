@@ -1,0 +1,306 @@
+#include "dri_lcb_8b6b.h"
+
+/*
+ * Exact 256-entry O(1) LUT for the 68 DC-balanced (popcount == 4) ATLAS ITk
+ * LCB 8b/6b symbols (2016 recovered-hdl table):
+ *   0x00..0x3F -> D00..D63
+ *   0x80..0x83 -> K0 (0x47), K1 (0x55), K2 (0x78), K3 (0x6A)
+ *   0xFF       -> INVALID (all 188 remaining bytes)
+ */
+static const uint8_t LCB_SYM_LUT[256] = {
+    /* 0x00..0x0F */ 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+    /* 0x10..0x1F */ 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x17, 0xFF, 0xFF, 0xFF, 0x1B, 0xFF, 0x1D, 0x1E, 0xFF,
+    /* 0x20..0x2F */ 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x27, 0xFF, 0xFF, 0xFF, 0x2B, 0xFF, 0x2D, 0x2E, 0xFF,
+    /* 0x30..0x3F */ 0xFF, 0xFF, 0xFF, 0x33, 0xFF, 0x35, 0x36, 0xFF, 0xFF, 0x39, 0x3A, 0xFF, 0x3C, 0xFF, 0xFF, 0xFF,
+    /* 0x40..0x4F */ 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x80, 0xFF, 0xFF, 0xFF, 0x0F, 0xFF, 0x3D, 0x3E, 0xFF,
+    /* 0x50..0x5F */ 0xFF, 0xFF, 0xFF, 0x10, 0xFF, 0x81, 0x37, 0xFF, 0xFF, 0x00, 0x3B, 0xFF, 0x1F, 0xFF, 0xFF, 0xFF,
+    /* 0x60..0x6F */ 0xFF, 0xFF, 0xFF, 0x20, 0xFF, 0x04, 0x3F, 0xFF, 0xFF, 0x08, 0x83, 0xFF, 0x2F, 0xFF, 0xFF, 0xFF,
+    /* 0x70..0x7F */ 0xFF, 0x01, 0x02, 0xFF, 0x30, 0xFF, 0xFF, 0xFF, 0x82, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+    /* 0x80..0x8F */ 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x07, 0xFF, 0xFF, 0xFF, 0x0B, 0xFF, 0x0D, 0x0E, 0xFF,
+    /* 0x90..0x9F */ 0xFF, 0xFF, 0xFF, 0x13, 0xFF, 0x15, 0x16, 0xFF, 0xFF, 0x19, 0x1A, 0xFF, 0x1C, 0xFF, 0xFF, 0xFF,
+    /* 0xA0..0xAF */ 0xFF, 0xFF, 0xFF, 0x23, 0xFF, 0x25, 0x26, 0xFF, 0xFF, 0x29, 0x2A, 0xFF, 0x2C, 0xFF, 0xFF, 0xFF,
+    /* 0xB0..0xBF */ 0xFF, 0x31, 0x32, 0xFF, 0x34, 0xFF, 0xFF, 0xFF, 0x38, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+    /* 0xC0..0xCF */ 0xFF, 0xFF, 0xFF, 0x03, 0xFF, 0x05, 0x06, 0xFF, 0xFF, 0x09, 0x0A, 0xFF, 0x0C, 0xFF, 0xFF, 0xFF,
+    /* 0xD0..0xDF */ 0xFF, 0x11, 0x12, 0xFF, 0x14, 0xFF, 0xFF, 0xFF, 0x18, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+    /* 0xE0..0xEF */ 0xFF, 0x21, 0x22, 0xFF, 0x24, 0xFF, 0xFF, 0xFF, 0x28, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+    /* 0xF0..0xFF */ 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF
+};
+
+static uint32_t fnv1a_step(uint32_t acc, uint8_t byte_val) {
+    acc ^= (uint32_t)byte_val;
+    acc *= 16777619u;
+    return acc;
+}
+
+uint8_t dri_lcb_lookup_symbol(uint8_t raw_byte) {
+    return LCB_SYM_LUT[raw_byte];
+}
+
+uint8_t dri_lcb_popcount8(uint8_t v) {
+    v = (uint8_t)(v - ((v >> 1) & 0x55u));
+    v = (uint8_t)((v & 0x33u) + ((v >> 2) & 0x33u));
+    return (uint8_t)((v + (v >> 4)) & 0x0Fu);
+}
+
+void dri_lcb_decode_frame(uint8_t b0, uint8_t b1, uint8_t hcc_id, uint8_t asic_is_hcc, dri_lcb_frame_t *out) {
+    uint8_t s0 = LCB_SYM_LUT[b0];
+    uint8_t s1 = LCB_SYM_LUT[b1];
+    uint8_t err = 0u;
+
+    out->b0 = b0;
+    out->b1 = b1;
+    out->sym0 = s0;
+    out->sym1 = s1;
+    out->kind = DRI_LCB_KIND_DECODE_ERROR;
+    out->bcr = 0u;
+    out->l0a_map = 0u;
+    out->tag7 = 0u;
+    out->k3_opcode = 0u;
+    out->bunch_counter = 0u;
+    out->cmd_accepted = 0u;
+    out->err_mask = 0u;
+
+    if (s0 == DRI_LCB_SYM_INVALID) {
+        err |= 0x01u;
+    }
+    if (s1 == DRI_LCB_SYM_INVALID) {
+        err |= 0x02u;
+    }
+    if (err != 0u) {
+        out->kind = DRI_LCB_KIND_DECODE_ERROR;
+        out->err_mask = err;
+        return;
+    }
+
+    if (s0 >= DRI_LCB_SYM_CTRL_BASE) {
+        uint8_t ctrl = (uint8_t)(s0 - DRI_LCB_SYM_CTRL_BASE);
+        if (ctrl <= 1u) {
+            if ((b0 == 0x47u && b1 == 0x55u) || (b0 == 0x55u && b1 == 0x47u)) {
+                out->kind = DRI_LCB_KIND_IDLE;
+            } else {
+                out->kind = DRI_LCB_KIND_CONTROL;
+            }
+            return;
+        }
+        if (s1 >= DRI_LCB_SYM_CTRL_BASE) {
+            out->kind = DRI_LCB_KIND_FRAME_ERROR;
+            out->err_mask = 0x04u;
+            return;
+        }
+        if (ctrl == 2u) {
+            uint8_t acc = 0u;
+            if (asic_is_hcc != 0u) {
+                uint8_t dest = (uint8_t)(s1 & 0x1Fu);
+                acc = (uint8_t)((dest == (uint8_t)(hcc_id & 0x1Fu) || dest == 31u) ? 1u : 0u);
+            } else {
+                acc = (uint8_t)(((s1 & 0x20u) == 0u) ? 1u : 0u);
+            }
+            out->cmd_accepted = acc;
+            out->kind = (acc != 0u) ? DRI_LCB_KIND_CMD_START : DRI_LCB_KIND_CMD_IGNORED;
+            return;
+        }
+        /* ctrl == 3 (K3 fast-command) */
+        out->kind = DRI_LCB_KIND_FAST_CMD;
+        out->k3_opcode = (uint8_t)(s1 & 0x0Fu);
+        out->bunch_counter = (uint8_t)((s1 >> 4) & 0x03u);
+        return;
+    }
+
+    /* Left symbol is data (0x00..0x3F) */
+    if (s1 >= DRI_LCB_SYM_CTRL_BASE) {
+        out->kind = DRI_LCB_KIND_FRAME_ERROR;
+        out->err_mask = 0x04u;
+        return;
+    }
+    out->bcr = (uint8_t)((s0 >> 5) & 0x01u);
+    out->l0a_map = (uint8_t)((s0 >> 1) & 0x0Fu);
+    out->tag7 = (uint8_t)(((s0 & 0x01u) << 6) | (s1 & 0x3Fu));
+    if ((s0 >> 1) == 0u) {
+        out->kind = DRI_LCB_KIND_REG_CMD;
+    } else {
+        out->kind = DRI_LCB_KIND_TIMING;
+    }
+}
+
+void dri_lcb_fsm_init(dri_lcb_fsm_t *ctx, uint8_t hcc_id, uint8_t asic_is_hcc) {
+    ctx->state = DRI_LCB_STATE_ACTIVE;
+    ctx->pre_state = DRI_LCB_STATE_ACTIVE;
+    ctx->cap_mask = DRI_LCB_CAP_ADVISORY_COMMIT;
+    ctx->last_star_ack = DRI_LCB_STAR_ACK_IDLE;
+    ctx->constitutional_mask = DRI_LCB_CONSTITUTIONAL_MASK;
+    ctx->hcc_id = (uint8_t)(hcc_id & 0x1Fu);
+    ctx->asic_is_hcc = (uint8_t)(asic_is_hcc ? 1u : 0u);
+    ctx->reserved0 = 0u;
+    ctx->epoch = 0u;
+    ctx->frames_total = 0u;
+    ctx->commits_total = 0u;
+    ctx->holds_total = 0u;
+    ctx->vetoes_total = 0u;
+    ctx->wire_errors_total = 0u;
+    ctx->integrity_acc = 2166136261u;
+}
+
+static uint8_t state_to_cap(uint8_t st) {
+    if (st == DRI_LCB_STATE_ACTIVE) {
+        return DRI_LCB_CAP_ADVISORY_COMMIT;
+    }
+    if (st == DRI_LCB_STATE_ESCALATED) {
+        return DRI_LCB_CAP_READ_ONLY;
+    }
+    return DRI_LCB_CAP_NONE;
+}
+
+static uint8_t state_to_idle_ack(uint8_t st) {
+    if (st == DRI_LCB_STATE_ACTIVE) {
+        return DRI_LCB_STAR_ACK_IDLE;
+    }
+    if (st == DRI_LCB_STATE_ESCALATED) {
+        return DRI_LCB_STAR_ACK_HOLD;
+    }
+    return DRI_LCB_STAR_ACK_FAIL_CLOSED;
+}
+
+void dri_lcb_fsm_step(dri_lcb_fsm_t *ctx, uint8_t b0, uint8_t b1, dri_lcb_step_out_t *out) {
+    dri_lcb_frame_t fr;
+    uint8_t pre = ctx->state;
+    uint8_t nxt = pre;
+    uint8_t ack = state_to_idle_ack(pre);
+    size_t i;
+
+    dri_lcb_decode_frame(b0, b1, ctx->hcc_id, ctx->asic_is_hcc, &fr);
+    ctx->pre_state = pre;
+    ctx->frames_total += 1u;
+
+    if (fr.err_mask != 0u || fr.kind == DRI_LCB_KIND_DECODE_ERROR || fr.kind == DRI_LCB_KIND_FRAME_ERROR) {
+        nxt = DRI_LCB_STATE_FAIL_CLOSED;
+        ack = DRI_LCB_STAR_ACK_FAIL_CLOSED;
+        ctx->wire_errors_total += 1u;
+        ctx->vetoes_total += 1u;
+    } else if (pre == DRI_LCB_STATE_FAIL_CLOSED) {
+        /* Sticky fail-closed: only valid BCR reset moves to ESCALATED (2-step recovery) */
+        if (fr.kind == DRI_LCB_KIND_TIMING && fr.bcr != 0u) {
+            ctx->epoch += 1u;
+            nxt = DRI_LCB_STATE_ESCALATED;
+            ack = DRI_LCB_STAR_ACK_BCR;
+            ctx->holds_total += 1u;
+        } else {
+            nxt = DRI_LCB_STATE_FAIL_CLOSED;
+            ack = DRI_LCB_STAR_ACK_FAIL_CLOSED;
+        }
+    } else if (fr.kind == DRI_LCB_KIND_TIMING) {
+        if (fr.bcr != 0u) {
+            ctx->epoch += 1u;
+            nxt = DRI_LCB_STATE_ACTIVE;
+            ack = DRI_LCB_STAR_ACK_BCR;
+        } else if (fr.l0a_map >= 0x07u) {
+            nxt = DRI_LCB_STATE_ACTIVE;
+            ack = DRI_LCB_STAR_ACK_COMMIT;
+            ctx->commits_total += 1u;
+        } else {
+            nxt = DRI_LCB_STATE_ESCALATED;
+            ack = DRI_LCB_STAR_ACK_HOLD;
+            ctx->holds_total += 1u;
+        }
+    } else if (fr.kind == DRI_LCB_KIND_FAST_CMD) {
+        if (fr.k3_opcode == DRI_LCB_K3_CALIBRATION_FAIL ||
+            fr.k3_opcode == DRI_LCB_K3_SAFETY_VETO ||
+            fr.k3_opcode == DRI_LCB_K3_PREEMPT_LOOP) {
+            nxt = DRI_LCB_STATE_FAIL_CLOSED;
+            ack = DRI_LCB_STAR_ACK_FAIL_CLOSED;
+            ctx->vetoes_total += 1u;
+        } else if (fr.k3_opcode == DRI_LCB_K3_ABSTAIN ||
+                   fr.k3_opcode == DRI_LCB_K3_MULTI_MODAL_HOLD) {
+            nxt = DRI_LCB_STATE_ESCALATED;
+            ack = DRI_LCB_STAR_ACK_HOLD;
+            ctx->holds_total += 1u;
+        } else {
+            nxt = pre;
+            ack = state_to_idle_ack(pre);
+        }
+    } else {
+        nxt = pre;
+        ack = state_to_idle_ack(pre);
+    }
+
+    ctx->state = nxt;
+    ctx->cap_mask = state_to_cap(nxt);
+    ctx->last_star_ack = ack;
+
+    ctx->integrity_acc = fnv1a_step(ctx->integrity_acc, b0);
+    ctx->integrity_acc = fnv1a_step(ctx->integrity_acc, b1);
+    ctx->integrity_acc = fnv1a_step(ctx->integrity_acc, fr.kind);
+    ctx->integrity_acc = fnv1a_step(ctx->integrity_acc, pre);
+    ctx->integrity_acc = fnv1a_step(ctx->integrity_acc, nxt);
+    ctx->integrity_acc = fnv1a_step(ctx->integrity_acc, ack);
+
+    if (out != NULL) {
+        out->frame = fr;
+        out->pre_state = pre;
+        out->next_state = nxt;
+        out->cap_mask = ctx->cap_mask;
+        out->star_ack = ack;
+        out->epoch = ctx->epoch;
+        out->integrity_acc = ctx->integrity_acc;
+        for (i = 0u; i < 40u; ++i) {
+            out->bar0_payload[i] = 0u;
+        }
+        /* Pack deterministic 40-byte BAR0 ring payload (zero strings) */
+        out->bar0_payload[0] = b0;
+        out->bar0_payload[1] = b1;
+        out->bar0_payload[2] = fr.kind;
+        out->bar0_payload[3] = fr.err_mask;
+        out->bar0_payload[4] = fr.bcr;
+        out->bar0_payload[5] = fr.l0a_map;
+        out->bar0_payload[6] = fr.tag7;
+        out->bar0_payload[7] = fr.k3_opcode;
+        out->bar0_payload[8] = pre;
+        out->bar0_payload[9] = nxt;
+        out->bar0_payload[10] = ctx->cap_mask;
+        out->bar0_payload[11] = ack;
+        out->bar0_payload[12] = ctx->constitutional_mask;
+        out->bar0_payload[13] = fr.bunch_counter;
+        out->bar0_payload[14] = fr.cmd_accepted;
+        out->bar0_payload[15] = ctx->hcc_id;
+        out->bar0_payload[16] = (uint8_t)(ctx->epoch & 0xFFu);
+        out->bar0_payload[17] = (uint8_t)((ctx->epoch >> 8) & 0xFFu);
+        out->bar0_payload[18] = (uint8_t)((ctx->epoch >> 16) & 0xFFu);
+        out->bar0_payload[19] = (uint8_t)((ctx->epoch >> 24) & 0xFFu);
+        out->bar0_payload[20] = (uint8_t)(ctx->integrity_acc & 0xFFu);
+        out->bar0_payload[21] = (uint8_t)((ctx->integrity_acc >> 8) & 0xFFu);
+        out->bar0_payload[22] = (uint8_t)((ctx->integrity_acc >> 16) & 0xFFu);
+        out->bar0_payload[23] = (uint8_t)((ctx->integrity_acc >> 24) & 0xFFu);
+    }
+}
+
+uint32_t dri_lcb_exhaustive_65536_digest(uint8_t hcc_id, uint8_t asic_is_hcc, uint32_t *valid_out, uint32_t *err_out) {
+    uint32_t acc = 2166136261u;
+    uint32_t valid_cnt = 0u;
+    uint32_t err_cnt = 0u;
+    uint32_t i;
+
+    for (i = 0u; i < 65536u; ++i) {
+        dri_lcb_frame_t fr;
+        uint8_t b0 = (uint8_t)((i >> 8) & 0xFFu);
+        uint8_t b1 = (uint8_t)(i & 0xFFu);
+        dri_lcb_decode_frame(b0, b1, hcc_id, asic_is_hcc, &fr);
+        if (fr.err_mask == 0u) {
+            valid_cnt += 1u;
+        } else {
+            err_cnt += 1u;
+        }
+        acc = fnv1a_step(acc, fr.kind);
+        acc = fnv1a_step(acc, fr.err_mask);
+        acc = fnv1a_step(acc, fr.bcr);
+        acc = fnv1a_step(acc, fr.l0a_map);
+        acc = fnv1a_step(acc, fr.tag7);
+        acc = fnv1a_step(acc, fr.k3_opcode);
+        acc = fnv1a_step(acc, fr.cmd_accepted);
+    }
+    if (valid_out != NULL) {
+        *valid_out = valid_cnt;
+    }
+    if (err_out != NULL) {
+        *err_out = err_cnt;
+    }
+    return acc;
+}
