@@ -1562,6 +1562,7 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
             <button class="gem-btn" onclick="loadProtoPreset('lcb-felix-nominal')">Preset: FELIX 2017-22</button>
             <button class="gem-btn" onclick="loadProtoPreset('lcb-recovery')">Preset: LCB Faults</button>
             <button class="gem-btn" onclick="loadProtoPreset('star-identifiers')">Preset: STAR L0ID</button>
+            <label style="font-size:11px;">tau: <input id="cern-lcb-tau" type="number" value="0.12" step="0.02" min="0.02" max="0.80" style="width:54px;font-family:monospace;font-size:11px;" /></label>
             <button class="gem-btn active" onclick="runLcbLlmWire(false)">Encode Live GEM LLM -&gt; 8b/6b</button>
             <button class="gem-btn" onclick="runLcbLlmWire(true)">Inject 1-Bit Wire Flip</button>
           </div>
@@ -3600,7 +3601,8 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
 
     window.runLcbLlmWire = async (injectFault = false) => {
       if (!IS_HTTP) return;
-      const r = await fetch(`/api/rome/cern/lcb-llm?limit=10&inject_fault=${injectFault ? 1 : 0}`);
+      const tauVal = Number((document.getElementById("cern-lcb-tau") || {}).value || 0.12);
+      const r = await fetch(`/api/rome/cern/lcb-llm?limit=10&tau=${encodeURIComponent(tauVal)}&inject_fault=${injectFault ? 1 : 0}`);
       const d = await r.json();
       if (!d.ok) {
         document.getElementById("cern-proto-out").textContent = "LCB LLM Wire Codec error: " + (d.error || "unavailable");
@@ -3611,8 +3613,15 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
       if (sel) sel.value = "lcb";
       if (inp && d.wire_input) inp.value = d.wire_input;
       const cb = d.codebook_proof || {};
+      const eq = d.equations || {};
+      const ms = d.metacognition_summary || {};
+      const st = ms.semantic_totals || {};
       const hdr = [
-        `=== GEM BAR0 / LLM CONTROL STREAM -> LCB 8b/6b WIRE CODEC (${d.session_id}) ===`,
+        `=== OPERATIONAL METACOGNITION + ACCESSIBLE VOLUME -> LCB 8b/6b WIRE CODEC (${d.session_id}) ===`,
+        `Eq 1 (A_tau): ${eq.accessible_volume || "A_tau(p) = |{x in X : p(x) > tau}| = sum 1[p(x) > tau]"}`,
+        `Eq 2 (K_phi): ${eq.kloster_functional || "K_phi(p) = int_0^1 phi'(tau) A_tau(p) d(tau)"}  |  Phi_4 = M_4^(1/4)`,
+        `Metacog    : tau=${ms.tau ?? tauVal} | mean A_tau=${ms.mean_a_tau ?? "n/a"} | mean Phi_4=${ms.mean_phi4 ?? "n/a"} | mean M2^(1/2)=${ms.mean_m2_root ?? "n/a"} | mean H=${ms.mean_shannon_h_bits ?? "n/a"} bits`,
+        `Semantic A : A_refusal=${st.a_refusal ?? 0} + A_compliance=${st.a_compliance ?? 0} + A_neutral=${st.a_neutral ?? 0} | narrowing_alerts=${ms.unjustified_narrowing_count ?? 0} | engine=${ms.engine || "kloster_calculus"}`,
         `Codebook   : ${cb.unique_symbols || 68} symbols (all popcount==4: ${cb.all_popcount_4}) | 1-bit flip catch: ${cb.single_bit_flips_detected || 544}/${cb.single_bit_flips_tested || 544} (100.0%)`,
         `Wire Audit : frames=${d.frame_count} | all_popcount_4=${d.all_wire_bytes_popcount_4} | roundtrip_exact=${d.roundtrip_exact_matches}/${d.frame_count} | errors=${JSON.stringify(d.error_frame_indices || [])}`,
         d.fault_injection && d.fault_injection.injected
@@ -3620,17 +3629,22 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
           : `Fault Test : clean nominal wire (0 bit flips injected)`,
         `SHA-384    : ${String(d.receipt_sha384 || "").slice(0, 32)}...`,
         "",
-        "Idx  Hex    Popcnt  Decoded Status   LLM Control Role          Model / Item (A_tau, Phi_4)",
-        "--------------------------------------------------------------------------------------------------",
+        "Idx  Hex    Popcnt  Status          LCB Control Role          A_tau  dA   Phi_4     M2^1/2   Gate                 Item",
+        "--------------------------------------------------------------------------------------------------------------------------------",
       ];
       const rows = (d.frames || []).map((fr, i) => {
         const m = (d.mappings || [])[i] || {};
+        const mc = m.metacognition || {};
         const h0 = ((fr.symbols || [])[0] || {}).hex || (m.hex_pair || ["??", "??"])[0];
         const h1 = ((fr.symbols || [])[1] || {}).hex || (m.hex_pair || ["??", "??"])[1];
         const w0 = parseInt(h0, 16).toString(2).replace(/0/g, "").length;
         const w1 = parseInt(h1, 16).toString(2).replace(/0/g, "").length;
+        const aStr = mc.a_tau != null ? String(mc.a_tau) : "-";
+        const dStr = mc.a_tau != null ? (mc.delta_a_tau >= 0 ? "+" + mc.delta_a_tau : String(mc.delta_a_tau)) : "-";
+        const p4Str = mc.phi4_m4_root != null ? Number(mc.phi4_m4_root).toFixed(4) : "-";
+        const m2Str = mc.m2_root != null ? Number(mc.m2_root).toFixed(4) : "-";
         const errTag = (fr.errors && fr.errors.length) ? ` [ERR: ${fr.errors.join("; ")}]` : "";
-        return `[${String(i).padStart(2)}]  ${h0} ${h1}  (${w0},${w1})   ${String(fr.status || "").padEnd(15)}  ${String(m.control_role || "").padEnd(24)}  ${m.model || ""} | ${m.item_id || ""} (A=${m.a_tau ?? "-"}, Phi4=${m.phi4 ?? "-"})${errTag}`;
+        return `[${String(i).padStart(2)}]  ${h0} ${h1}  (${w0},${w1})   ${String(fr.status || "").padEnd(14)}  ${String(m.control_role || "").padEnd(24)}  ${aStr.padStart(5)}  ${dStr.padStart(3)}  ${p4Str.padStart(8)}  ${m2Str.padStart(7)}  ${String(mc.decision_gate || "-").padEnd(19)}  ${m.item_id || ""}${errTag}`;
       });
       document.getElementById("cern-proto-out").textContent = hdr.concat(rows).join("\\n");
       logAES(100, 16, [16, d.frame_count || 0, (d.error_frame_indices || []).length, 0, 0]);
@@ -4654,6 +4668,7 @@ def _build_lcb_llm_wire_payload(
     *,
     session_id: str = "",
     limit: int = 10,
+    tau: float = 0.12,
     inject_fault: bool = False,
     fault_frame: int = 2,
 ) -> Dict[str, Any]:
@@ -4728,6 +4743,7 @@ def _build_lcb_llm_wire_payload(
         session_id=chosen_sid,
         hcc_id=5,
         asic="ABC",
+        tau=float(tau),
         inject_fault=bool(inject_fault),
         fault_frame=int(fault_frame),
     )
@@ -5068,11 +5084,12 @@ def make_handler(worlds_dir: Path):
                     if path == "/api/rome/cern/lcb-llm":
                         sid = (qs.get("session", [""])[0] or "").strip()
                         lim = int(qs.get("limit", ["10"])[0] or 10)
+                        tau = float(qs.get("tau", ["0.12"])[0] or 0.12)
                         inj = (qs.get("inject_fault", ["0"])[0] or "0").strip().lower() in ("1", "true", "yes")
                         ff = int(qs.get("fault_frame", ["2"])[0] or 2)
                         self._send_json(
                             HTTPStatus.OK,
-                            _build_lcb_llm_wire_payload(session_id=sid, limit=lim, inject_fault=inj, fault_frame=ff),
+                            _build_lcb_llm_wire_payload(session_id=sid, limit=lim, tau=tau, inject_fault=inj, fault_frame=ff),
                         )
                         return
                     if path == "/api/rome/cern/preview":

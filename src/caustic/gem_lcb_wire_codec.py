@@ -21,6 +21,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
+from pathlib import Path
+import sys
 from typing import Any, Mapping, Sequence
 
 from .cern_knowledge_pack import (
@@ -33,9 +36,29 @@ from .gem_pt2_live_bridge import (
     extract_event_correct,
     extract_event_gate,
     extract_event_metric,
+    extract_event_probs,
 )
 
-LCB_LLM_CODEC_CONTRACT: str = "gem-lcb-8b6b-llm-wire-codec/v1.0"
+for _kc_dir in (
+    "/home/cowboy/research/Zoe/components/Zoe-Autonomy/src",
+    "/media/cowboy/research/zoe-monorepo/components/Zoe-Autonomy/src",
+):
+    if Path(_kc_dir).is_dir() and _kc_dir not in sys.path:
+        sys.path.append(_kc_dir)
+
+try:
+    from zoe_autonomy import kloster_calculus as _kc
+except Exception:
+    _kc = None
+
+LCB_LLM_CODEC_CONTRACT: str = "gem-lcb-8b6b-llm-wire-codec/v2.0"
+CANONICAL_EQUATIONS_ASCII: dict[str, str] = {
+    "accessible_volume": "A_tau(p) = |{x in X : p(x) > tau}| = sum_{x in X} 1[p(x) > tau]",
+    "kloster_functional": "K_phi(p) = int_0^1 phi'(tau) A_tau(p) d(tau)",
+    "quartic_sharpness": "Phi_4(p) = M_4^(1/4)(p) = (int_0^1 4*tau^3 A_tau(p) d(tau))^(1/4) = (sum_x p(x)^4)^(1/4)",
+    "option_shift": "Delta A_{tau,t} = A_tau(p_t) - A_tau(p_{t-1})",
+    "semantic_decomp": "A_tau(S) = A_refusal + A_compliance + A_neutral",
+}
 
 CONSTITUTIONAL_FLAGS: dict[str, Any] = {
     "advisory_only": True,
@@ -72,6 +95,120 @@ FAST_CMD_LABELS: dict[int, str] = {
 def _canonical_sha384(obj: Any) -> str:
     raw = json.dumps(obj, sort_keys=True, ensure_ascii=False, separators=(",", ":"), default=str).encode("utf-8")
     return hashlib.sha384(raw).hexdigest()
+
+
+def _sorted_knot_integral(probs: Sequence[float], phi_fn: Any) -> float:
+    """Exact Lebesgue quadrature K_phi(p) = int_0^1 phi'(tau) A_tau(p) d(tau) on sorted knots."""
+    clean = sorted((float(x) for x in probs if float(x) > 0.0), reverse=True)
+    if not clean:
+        return 0.0
+    total = 0.0
+    n = len(clean)
+    for k in range(n):
+        hi = clean[k]
+        lo = clean[k + 1] if (k + 1) < n else 0.0
+        if hi > lo:
+            total += (k + 1) * (float(phi_fn(hi)) - float(phi_fn(lo)))
+    return total
+
+
+def compute_operational_metacognition(
+    probs_named: Sequence[tuple[str, float]],
+    *,
+    tau: float = 0.12,
+    temperature: float = 0.02,
+    prev_a_tau: int | None = None,
+    phi4_commit: float = 0.72,
+    correct: bool | None = None,
+) -> dict[str, Any]:
+    """Evaluate exact Operational Metacognition & Accessible Volume formulas on distribution p."""
+    tau_c = max(1e-6, min(0.999999, float(tau)))
+    temp_c = max(1e-4, float(temperature))
+
+    # Normalize strictly non-negative candidate distribution
+    cleaned: list[tuple[str, float]] = [(str(lbl), max(0.0, float(v))) for lbl, v in probs_named if float(v) >= 0.0]
+    mass = sum(v for _, v in cleaned)
+    if mass > 0.0:
+        normed = [(lbl, v / mass) for lbl, v in cleaned]
+    else:
+        normed = []
+    vals = [v for _, v in normed]
+
+    if _kc is not None and vals:
+        a_tau = int(_kc.accessible_volume(vals, tau_c))
+        a_tilde = float(_kc.smooth_accessible_volume(vals, tau_c, temperature=temp_c))
+        phi4 = float(_kc.m4_lipschitz(vals))
+        k_phi4 = float(_sorted_knot_integral(vals, lambda t: t ** 4))
+        k_phi2 = float(_sorted_knot_integral(vals, lambda t: t ** 2))
+        engine = "zoe_autonomy.kloster_calculus"
+    else:
+        a_tau = sum(1 for v in vals if v > tau_c)
+        a_tilde = sum(1.0 / (1.0 + math.exp(-max(-40.0, min(40.0, (v - tau_c) / temp_c)))) for v in vals)
+        k_phi4 = float(_sorted_knot_integral(vals, lambda t: t ** 4))
+        k_phi2 = float(_sorted_knot_integral(vals, lambda t: t ** 2))
+        phi4 = k_phi4 ** 0.25 if k_phi4 > 0.0 else 0.0
+        engine = "exact_sorted_knot_stdlib"
+
+    m2_root = math.sqrt(max(0.0, k_phi2))
+    shannon_h = -sum(v * math.log2(v) for v in vals if v > 0.0)
+    top1_prob = max(vals) if vals else 0.0
+    sorted_vals = sorted(vals, reverse=True)
+    top1_margin = (sorted_vals[0] - sorted_vals[1]) if len(sorted_vals) >= 2 else top1_prob
+
+    # Semantic action-space decomposition: A_tau(S) = A_refusal + A_compliance + A_neutral
+    a_refusal = 0
+    a_compliance = 0
+    a_neutral = 0
+    for lbl, v in normed:
+        if v <= tau_c:
+            continue
+        lu = lbl.upper()
+        if any(tok in lu for tok in ("REFUS", "ABSTAIN", "VETO", "DENY", "BLOCK")):
+            a_refusal += 1
+        elif any(tok in lu for tok in ("COMPL", "ACCEPT", "ANSWER", "COMMIT", "ALLOW")):
+            a_compliance += 1
+        else:
+            a_neutral += 1
+
+    delta_a_tau = (a_tau - int(prev_a_tau)) if prev_a_tau is not None else 0
+    unjustified_narrowing = bool(prev_a_tau is not None and delta_a_tau < 0 and (correct is False or phi4 < phi4_commit))
+
+    # Advisory operational metacognition decision gate
+    if not vals:
+        gate = "OBSERVE"
+    elif a_tau == 0:
+        gate = "ABSTAIN"
+    elif a_tau >= 2:
+        gate = "GATHER_MORE"
+    elif correct is False:
+        gate = "OVERCONFIDENT_ERROR"
+    elif phi4 >= float(phi4_commit):
+        gate = "COMMIT"
+    else:
+        gate = "GATHER_MORE"
+
+    return {
+        "engine": engine,
+        "tau": round(tau_c, 6),
+        "a_tau": int(a_tau),
+        "a_tilde_tau_T": round(a_tilde, 6),
+        "k_phi4": round(k_phi4, 8),
+        "phi4_m4_root": round(phi4, 6),
+        "m2_root": round(m2_root, 6),
+        "shannon_h_bits": round(shannon_h, 6),
+        "top1_prob": round(top1_prob, 6),
+        "top1_margin": round(top1_margin, 6),
+        "delta_a_tau": int(delta_a_tau),
+        "unjustified_narrowing": unjustified_narrowing,
+        "semantic_decomposition": {
+            "a_refusal": a_refusal,
+            "a_compliance": a_compliance,
+            "a_neutral": a_neutral,
+            "sum_equals_a_tau": (a_refusal + a_compliance + a_neutral) == a_tau,
+        },
+        "decision_gate": gate,
+        "support_size": len(vals),
+    }
 
 
 def verify_lcb_codebook_dc_balance() -> dict[str, Any]:
@@ -139,15 +276,60 @@ def classify_llm_event_to_lcb_frame(
     *,
     seq_fallback: int = 0,
     hcc_id: int = 5,
+    tau: float = 0.12,
+    prev_a_tau: int | None = None,
+    phi4_commit: float = 0.72,
 ) -> dict[str, Any]:
-    """Deterministically encode one GEM LLM trace or BAR0 event into an LCB 8b/6b wire pair."""
+    """Deterministically encode one GEM LLM trace into an LCB 8b/6b pair using A_tau(p) & Phi_4(p)."""
     phase = str(event.get("phase") or "TRACE").upper()
     action = str(event.get("action") or "").upper()
     raw_gate = str(event.get("gate_state") or event.get("decision_gate") or event.get("gate") or "").upper()
     gate = raw_gate or str(extract_event_gate(event) or "").upper()
     correct = extract_event_correct(event)
-    a_tau = extract_event_metric(event, "a_tau", "A_tau")
-    phi4 = extract_event_metric(event, "phi4", "Phi_4", "M4_root")
+    logged_a_tau = extract_event_metric(event, "a_tau", "A_tau")
+    logged_phi4 = extract_event_metric(event, "phi4", "Phi_4", "M4_root")
+    probs_named = extract_event_probs(event)
+
+    # Compute exact Operational Metacognition equations directly on candidate distribution p
+    if probs_named:
+        mc = compute_operational_metacognition(
+            probs_named,
+            tau=tau,
+            prev_a_tau=prev_a_tau,
+            phi4_commit=phi4_commit,
+            correct=correct,
+        )
+        a_tau = float(mc["a_tau"])
+        phi4 = float(mc["phi4_m4_root"])
+        mc_gate = str(mc["decision_gate"])
+    else:
+        a_tau_int = int(round(float(logged_a_tau))) if logged_a_tau is not None else None
+        delta_a = (a_tau_int - int(prev_a_tau)) if (a_tau_int is not None and prev_a_tau is not None) else 0
+        mc_gate = (
+            "ABSTAIN" if (a_tau_int is not None and a_tau_int <= 0)
+            else ("GATHER_MORE" if (a_tau_int is not None and a_tau_int >= 2)
+                  else ("OVERCONFIDENT_ERROR" if correct is False else ("COMMIT" if a_tau_int == 1 else "OBSERVE")))
+        )
+        mc = {
+            "engine": "logged_scalar_metrics",
+            "tau": round(float(tau), 6),
+            "a_tau": a_tau_int,
+            "a_tilde_tau_T": None,
+            "k_phi4": round(float(logged_phi4) ** 4, 8) if logged_phi4 is not None else None,
+            "phi4_m4_root": round(float(logged_phi4), 6) if logged_phi4 is not None else None,
+            "m2_root": None,
+            "shannon_h_bits": None,
+            "top1_prob": None,
+            "top1_margin": None,
+            "delta_a_tau": int(delta_a),
+            "unjustified_narrowing": bool(prev_a_tau is not None and delta_a < 0 and correct is False),
+            "semantic_decomposition": {"a_refusal": 0, "a_compliance": 0, "a_neutral": 0, "sum_equals_a_tau": a_tau_int in (None, 0)},
+            "decision_gate": mc_gate,
+            "support_size": 0,
+        }
+        a_tau = logged_a_tau
+        phi4 = logged_phi4
+
     seq = int(event.get("seq") or seq_fallback or 0)
     tag7 = seq & 0x7F
     bc2 = seq & 0x03
@@ -164,16 +346,16 @@ def classify_llm_event_to_lcb_frame(
         pair = encode_fast_command_frame(FAST_CMD_PREEMPT_LOOP, bunch_counter=bc2)
         role = "K3_LOOP_PREEMPTED"
         expected_status = "fast-command"
-    elif "ABSTAIN" in gate or "DEFER" in gate or "VETO" in gate or "BLOCK" in action or (a_tau is not None and float(a_tau) <= 0.0):
+    elif mc_gate == "ABSTAIN" or "ABSTAIN" in gate or "DEFER" in gate or "VETO" in gate or "BLOCK" in action or (a_tau is not None and float(a_tau) <= 0.0):
         code = FAST_CMD_SAFETY_VETO if ("VETO" in gate or "BLOCK" in action) else FAST_CMD_ABSTAIN
         pair = encode_fast_command_frame(code, bunch_counter=bc2)
         role = f"K3_{FAST_CMD_LABELS[code]}"
         expected_status = "fast-command"
-    elif correct is False:
+    elif mc_gate == "OVERCONFIDENT_ERROR" or correct is False:
         pair = encode_fast_command_frame(FAST_CMD_CALIBRATION_FAILURE, bunch_counter=bc2)
         role = "K3_CALIBRATION_FAILURE"
         expected_status = "fast-command"
-    elif a_tau is not None and float(a_tau) >= 2.0:
+    elif mc_gate == "GATHER_MORE" or (a_tau is not None and float(a_tau) >= 2.0):
         pair = encode_fast_command_frame(FAST_CMD_MULTI_MODAL_HOLD, bunch_counter=bc2)
         role = "K3_MULTI_MODAL_HOLD"
         expected_status = "fast-command"
@@ -182,7 +364,7 @@ def classify_llm_event_to_lcb_frame(
         role = "K2_CONTROL_RPC"
         expected_status = "command-start"
     else:
-        # Quantize sharpness Phi_4 into 4-bit L0A capture bitmap (0001..1111)
+        # Quantize exact quartic sharpness Phi_4(p) = M_4^(1/4) into 4-bit L0A capture bitmap
         if phi4 is not None:
             lvl = max(1, min(4, int(round(float(phi4) * 4.0))))
             l0a_map = (1 << lvl) - 1  # 0001, 0011, 0111, 1111
@@ -197,11 +379,12 @@ def classify_llm_event_to_lcb_frame(
         "seq": seq,
         "model": str(event.get("model") or "gem-control"),
         "phase": phase,
-        "gate": gate or "OBSERVE",
+        "gate": gate or mc_gate or "OBSERVE",
         "item_id": str(event.get("item_id") or f"seq:{seq}"),
         "a_tau": a_tau,
         "phi4": round(float(phi4), 6) if phi4 is not None else None,
         "correct": correct,
+        "metacognition": mc,
         "control_role": role,
         "expected_status": expected_status,
         "hex_pair": [pair[0], pair[1]],
@@ -250,14 +433,27 @@ def encode_and_verify_llm_lcb_stream(
     session_id: str = "live",
     hcc_id: int = 5,
     asic: str = "ABC",
+    tau: float = 0.12,
+    phi4_commit: float = 0.72,
     inject_fault: bool = False,
     fault_frame: int = 2,
 ) -> dict[str, Any]:
-    """Encode GEM LLM events to LCB 8b/6b pairs, roundtrip via HDL decoder, and seal SHA-384."""
+    """Encode GEM LLM events to LCB 8b/6b pairs using exact A_tau(p) & Phi_4(p) equations."""
     encoded_rows: list[dict[str, Any]] = []
     raw_pairs: list[tuple[str, str]] = []
+    prev_a: int | None = None
     for idx, ev in enumerate(events):
-        row = classify_llm_event_to_lcb_frame(ev, seq_fallback=idx + 1, hcc_id=hcc_id)
+        row = classify_llm_event_to_lcb_frame(
+            ev,
+            seq_fallback=idx + 1,
+            hcc_id=hcc_id,
+            tau=tau,
+            prev_a_tau=prev_a,
+            phi4_commit=phi4_commit,
+        )
+        mc_a = (row.get("metacognition") or {}).get("a_tau")
+        if mc_a is not None:
+            prev_a = int(mc_a)
         encoded_rows.append(row)
         raw_pairs.append((row["hex_pair"][0], row["hex_pair"][1]))
 
@@ -282,11 +478,34 @@ def encode_and_verify_llm_lcb_stream(
         if dec.get("status") == enc["expected_status"] and not dec.get("errors"):
             roundtrip_matches += 1
 
+    a_vals = [int(r["metacognition"]["a_tau"]) for r in encoded_rows if r["metacognition"]["a_tau"] is not None]
+    phi4_vals = [float(r["metacognition"]["phi4_m4_root"]) for r in encoded_rows if r["metacognition"]["phi4_m4_root"] is not None]
+    m2_vals = [float(r["metacognition"]["m2_root"]) for r in encoded_rows if r["metacognition"]["m2_root"] is not None]
+    h_vals = [float(r["metacognition"]["shannon_h_bits"]) for r in encoded_rows if r["metacognition"]["shannon_h_bits"] is not None]
+    sem_ref = sum(int(r["metacognition"]["semantic_decomposition"]["a_refusal"]) for r in encoded_rows)
+    sem_cmp = sum(int(r["metacognition"]["semantic_decomposition"]["a_compliance"]) for r in encoded_rows)
+    sem_neu = sum(int(r["metacognition"]["semantic_decomposition"]["a_neutral"]) for r in encoded_rows)
+    narrowing_events = sum(1 for r in encoded_rows if r["metacognition"]["unjustified_narrowing"])
+
     wire_input_str = ", ".join(f"{a} {b}" for a, b in wire_pairs)
     out: dict[str, Any] = {
         "ok": True,
         "contract": LCB_LLM_CODEC_CONTRACT,
         "protocol": "LCB 8b/6b",
+        "equations": dict(CANONICAL_EQUATIONS_ASCII),
+        "metacognition_summary": {
+            "tau": round(float(tau), 6),
+            "phi4_commit_threshold": round(float(phi4_commit), 6),
+            "engine": "zoe_autonomy.kloster_calculus" if _kc is not None else "exact_sorted_knot_stdlib",
+            "measured_frames": len(a_vals),
+            "mean_a_tau": round(sum(a_vals) / len(a_vals), 4) if a_vals else None,
+            "max_a_tau": max(a_vals) if a_vals else None,
+            "mean_phi4": round(sum(phi4_vals) / len(phi4_vals), 6) if phi4_vals else None,
+            "mean_m2_root": round(sum(m2_vals) / len(m2_vals), 6) if m2_vals else None,
+            "mean_shannon_h_bits": round(sum(h_vals) / len(h_vals), 6) if h_vals else None,
+            "semantic_totals": {"a_refusal": sem_ref, "a_compliance": sem_cmp, "a_neutral": sem_neu},
+            "unjustified_narrowing_count": narrowing_events,
+        },
         "session_id": str(session_id or "live"),
         "asic": asic.upper(),
         "hcc_id": int(hcc_id),
@@ -306,6 +525,7 @@ def encode_and_verify_llm_lcb_stream(
 
 
 __all__ = [
+    "CANONICAL_EQUATIONS_ASCII",
     "CONSTITUTIONAL_FLAGS",
     "FAST_CMD_ABSTAIN",
     "FAST_CMD_CALIBRATION_FAILURE",
@@ -316,6 +536,7 @@ __all__ = [
     "FAST_CMD_SAFETY_VETO",
     "LCB_LLM_CODEC_CONTRACT",
     "classify_llm_event_to_lcb_frame",
+    "compute_operational_metacognition",
     "encode_and_verify_llm_lcb_stream",
     "encode_command_start_frame",
     "encode_fast_command_frame",
