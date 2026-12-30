@@ -187,9 +187,30 @@ def parse_huggingface_api_response(raw_items: list[dict[str, Any]], avail_ram_gb
     return out
 
 
-def search_huggingface_models(query: str, limit: int = 20, timeout: float = 8.0) -> list[dict[str, Any]]:
+def _resolve_hf_token_optional(explicit_token: str | None = None) -> str:
+    if explicit_token is not None:
+        return str(explicit_token).strip()
+    try:
+        from .gem_huggingface_app import resolve_active_hf_token
+        tok, _ = resolve_active_hf_token(allow_global_fallback=True)
+        return tok
+    except Exception:
+        return str(os.environ.get("HF_TOKEN") or "").strip()
+
+
+def search_huggingface_models(
+    query: str,
+    limit: int = 20,
+    timeout: float = 8.0,
+    *,
+    token: str | None = None,
+) -> list[dict[str, Any]]:
     qs = urllib.parse.urlencode({"search": query, "limit": int(limit), "sort": "downloads", "direction": -1, "filter": "text-generation"})
-    req = urllib.request.Request(f"https://huggingface.co/api/models?{qs}", headers={"User-Agent": "caustic/1.0"})
+    headers = {"User-Agent": "caustic/1.0"}
+    tok = _resolve_hf_token_optional(token)
+    if tok:
+        headers["Authorization"] = f"Bearer {tok}"
+    req = urllib.request.Request(f"https://huggingface.co/api/models?{qs}", headers=headers)
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         raw = json.loads(resp.read().decode("utf-8"))
     return parse_huggingface_api_response(raw if isinstance(raw, list) else [], get_available_ram_gb())
@@ -235,17 +256,21 @@ def download_huggingface_model(
     filename: str | None = None,
     *,
     models_dir: Path | None = None,
+    token: str | None = None,
+    run_safety_scan: bool | None = None,
+    safety_store_path: Path | None = None,
     on_progress: Callable[[dict[str, Any]], None] | None = None,
     cancel_event: threading.Event | None = None,
 ) -> dict[str, Any]:
     from huggingface_hub import HfApi, hf_hub_download
 
+    tok = _resolve_hf_token_optional(token) or None
     root = Path(models_dir) if models_dir else get_models_dir()
     slug = repo_id.replace("/", "__")
     dest = root / slug
     dest.mkdir(parents=True, exist_ok=True)
     if filename is None:
-        files = [s.rfilename for s in HfApi().model_info(repo_id, files_metadata=False).siblings]
+        files = [s.rfilename for s in HfApi(token=tok).model_info(repo_id, files_metadata=False).siblings]
         ggufs = sorted(f for f in files if f.endswith(".gguf"))
         pick = next((f for f in ggufs if "Q4_K_M" in f), ggufs[0] if ggufs else None)
         if pick is None:
@@ -255,9 +280,43 @@ def download_huggingface_model(
         return {"ok": False, "cancelled": True, "repo": repo_id}
     if on_progress:
         on_progress({"status": f"downloading {filename}", "fraction": 0.0})
-    path = Path(hf_hub_download(repo_id=repo_id, filename=filename, local_dir=str(dest)))
+    path = Path(hf_hub_download(repo_id=repo_id, filename=filename, local_dir=str(dest), token=tok))
     digest = sha256_file(path)
-    (dest / "manifest.json").write_text(json.dumps({"repo": repo_id, "file": filename, "sha256": digest, "bytes": path.stat().st_size}, indent=2), encoding="utf-8")
+
+    safety_res: dict[str, Any] | None = None
+    should_scan = run_safety_scan
+    if should_scan is None:
+        try:
+            from .gem_model_safety_app import ModelSafetyStore
+            should_scan = ModelSafetyStore(store_path=safety_store_path).auto_scan_downloads
+        except Exception:
+            should_scan = True
+    if should_scan:
+        if on_progress:
+            on_progress({"status": f"scanning {filename} for supply-chain safety...", "fraction": 0.92})
+        try:
+            from .gem_model_safety_app import scan_downloaded_model_safety
+            safety_res = scan_downloaded_model_safety(
+                model_path=dest,
+                candidate_gguf=path,
+                spec=f"gguf/{path.name}",
+                repo_id=repo_id,
+                skip_live=True,
+                store_path=safety_store_path,
+            )
+        except Exception as exc:
+            safety_res = {"ok": False, "badge": "WARN", "error": str(exc)}
+
+    manifest_data: dict[str, Any] = {"repo": repo_id, "file": filename, "sha256": digest, "bytes": path.stat().st_size}
+    if isinstance(safety_res, dict) and safety_res.get("ok"):
+        manifest_data["safety_badge"] = str(safety_res.get("badge") or "")
+        manifest_data["safety_verdict"] = str(safety_res.get("verdict") or "")
+        manifest_data["safety_receipt_sha384"] = str(safety_res.get("receipt_sha384") or "")
+    (dest / "manifest.json").write_text(json.dumps(manifest_data, indent=2), encoding="utf-8")
     if on_progress:
-        on_progress({"status": "done", "fraction": 1.0})
-    return {"ok": True, "cancelled": False, "repo": repo_id, "path": str(path), "sha256": digest}
+        badge_tail = f" · Safety: {safety_res.get('badge')}" if isinstance(safety_res, dict) and safety_res.get("badge") else ""
+        on_progress({"status": f"done{badge_tail}", "fraction": 1.0})
+    out: dict[str, Any] = {"ok": True, "cancelled": False, "repo": repo_id, "path": str(path), "sha256": digest}
+    if safety_res is not None:
+        out["safety_scan"] = safety_res
+    return out
