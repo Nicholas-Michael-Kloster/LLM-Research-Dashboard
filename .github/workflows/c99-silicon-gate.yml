@@ -1,0 +1,49 @@
+name: Silicon-Down Distillation C99 Gate
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "native/c99/**"
+      - "src/caustic/gem_reactor.py"
+      - "src/caustic/gem_foundry.py"
+      - "tests/test_gem_reactor.py"
+      - "tests/test_gem_foundry.py"
+      - ".github/workflows/c99-silicon-gate.yml"
+  pull_request:
+    paths:
+      - "native/c99/**"
+      - "src/caustic/gem_reactor.py"
+      - "src/caustic/gem_foundry.py"
+      - "tests/test_gem_reactor.py"
+      - "tests/test_gem_foundry.py"
+
+jobs:
+  silicon-distillation-gate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install native Cairo & pytest dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc binutils libcairo2-dev pkg-config
+          python3 -m pip install --upgrade pip pytest pycairo
+
+      - name: Run Freestanding C99 + Zero-Libc + Size Ceiling + ASan/UBSan Gate
+        run: |
+          make -C native/c99 verify
+
+      - name: Verify Python ABI Parity, Linux epoll Reactor & GEM Foundry Suite
+        run: |
+          PYTHONPATH=src python3 -m pytest -q tests/test_gem_reactor.py tests/test_gem_foundry.py
+
+      - name: Verify SHA-384 Seals for Silicon-Down Distillation Artifacts
+        run: |
+          grep -E " (native/c99/gem_reactor\.[ch]|native/c99/test_gem_reactor\.c|native/c99/Makefile|src/caustic/gem_reactor\.py|src/caustic/gem_foundry\.py|tests/test_gem_reactor\.py|tests/test_gem_foundry\.py)$" SHA384SUMS.txt | sha384sum -c -

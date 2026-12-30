@@ -1,0 +1,66 @@
+# Nuclide Research ||| - Silicon-Down Distillation C99 Verification Gate
+#
+# Deterministic 0-token maintenance gate for freestanding zero-heap GEM Core
+# modules. Verifies:
+#   1. Freestanding C99 compilation (-std=c99 -ffreestanding -nostdlib -Werror)
+#   2. Zero libc imports (nm -u == 0) for strict zero-libc cores
+#   3. Strict .text byte ceiling per core
+#   4. Host ASan + UBSan execution (-fsanitize=address,undefined -Werror)
+#   5. Shared FFI .so build for live OS/Python/GTK3 adapters
+
+CC ?= gcc
+C99_STD := -std=c99 -O2 -Wall -Wextra -Werror
+FREESTANDING_FLAGS := $(C99_STD) -ffreestanding -nostdlib -fno-tree-loop-distribute-patterns
+ASAN_FLAGS := -std=c99 -O2 -g -fsanitize=address,undefined -Wall -Wextra -Werror
+SHARED_FLAGS := $(C99_STD) -fPIC -shared
+BUILD_DIR := /tmp/gem_foundry_build
+
+# Strict zero-libc freestanding cores (nm -u MUST equal 0) and their .text ceilings (bytes)
+STRICT_CORES := gem_reactor dri_unified_ring dri_cb80_bcd dri_gem_vdi_opt
+CEIL_gem_reactor      := 10240
+CEIL_dri_unified_ring := 4096
+CEIL_dri_cb80_bcd     := 8192
+CEIL_dri_gem_vdi_opt  := 12288
+
+.PHONY: all verify verify-reactor verify-strict shared clean list-cores
+
+all: verify
+
+$(BUILD_DIR):
+	@mkdir -p $(BUILD_DIR)
+
+list-cores:
+	@echo "Strict zero-libc freestanding cores: $(STRICT_CORES)"
+
+verify-reactor: $(BUILD_DIR)
+	@echo "[GATE] gem_reactor.c (freestanding + nm -u == 0 + ceiling <= $(CEIL_gem_reactor) B + ASan/UBSan)"
+	@$(CC) $(FREESTANDING_FLAGS) -c gem_reactor.c -o $(BUILD_DIR)/gem_reactor.o
+	@sz=$$(size $(BUILD_DIR)/gem_reactor.o | awk 'NR==2{print $$1}'); \
+	 un=$$(nm -u $(BUILD_DIR)/gem_reactor.o | wc -l); \
+	 echo "  text=$${sz}B / $(CEIL_gem_reactor)B | undef=$${un}"; \
+	 test "$${un}" -eq 0 || { echo "FAIL: gem_reactor has $${un} undefined symbols"; nm -u $(BUILD_DIR)/gem_reactor.o; exit 1; }; \
+	 test "$${sz}" -le "$(CEIL_gem_reactor)" || { echo "FAIL: gem_reactor .text $${sz}B exceeds $(CEIL_gem_reactor)B"; exit 1; }
+	@$(CC) $(ASAN_FLAGS) gem_reactor.c test_gem_reactor.c -o $(BUILD_DIR)/test_gem_reactor
+	@$(BUILD_DIR)/test_gem_reactor
+
+verify-strict: $(BUILD_DIR)
+	@$(foreach core,$(STRICT_CORES), \
+	  if [ -f "$(core).c" ]; then \
+	    echo "[GATE] $(core).c (ceiling <= $(CEIL_$(core)) B)"; \
+	    $(CC) $(FREESTANDING_FLAGS) -c "$(core).c" -o "$(BUILD_DIR)/$(core).o" || exit 1; \
+	    sz=$$(size "$(BUILD_DIR)/$(core).o" | awk 'NR==2{print $$1}'); \
+	    un=$$(nm -u "$(BUILD_DIR)/$(core).o" | wc -l); \
+	    echo "  text=$${sz}B / $(CEIL_$(core))B | undef=$${un}"; \
+	    test "$${un}" -eq 0 || { echo "FAIL: $(core) has $${un} undefined symbols"; nm -u "$(BUILD_DIR)/$(core).o"; exit 1; }; \
+	    test "$${sz}" -le "$(CEIL_$(core))" || { echo "FAIL: $(core) .text $${sz}B exceeds $(CEIL_$(core))B"; exit 1; }; \
+	  fi; )
+
+shared:
+	@$(CC) $(SHARED_FLAGS) gem_reactor.c -o libgem_reactor.so
+	@echo "[OK] Built libgem_reactor.so"
+
+verify: verify-strict verify-reactor shared
+	@echo "[PASS] All Silicon-Down Distillation C99 gates succeeded."
+
+clean:
+	@rm -rf $(BUILD_DIR)

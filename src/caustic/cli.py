@@ -3439,7 +3439,7 @@ def build_parser() -> argparse.ArgumentParser:
             "status", "fleet", "enroll", "linux-apps", "launch-app", "dials",
             "wayland-kit", "nested", "watchdog", "ebpf-lease", "notify", "windows",
             "kvm-trust-core", "bar0-ring",
-            "vdi", "ptp", "rtl-lint", "search", "heartbeat",
+            "vdi", "vdi-gui", "ptp", "rtl-lint", "rtl-sim", "search", "heartbeat",
         ],
         default="status",
         nargs="?",
@@ -3545,6 +3545,19 @@ def build_parser() -> argparse.ArgumentParser:
     rct.add_argument("--ring-ops", type=int, default=20000, help="Number of 32B SQE -> 16B CQE ring round-trips to benchmark.")
     rct.add_argument("--out", default="", help="Output directory for reactor proof receipt JSON and 1920x1080 PyCairo PNG plate.")
     rct.add_argument("--json", action="store_true")
+
+    fnd = sub.add_parser(
+        "foundry",
+        help="GEM Foundry: interactive GTK3 Silicon-Down Distillation Studio, 5-stage C99 fleet auditor, and core scaffolder.",
+    )
+    fnd.add_argument("--view", choices=["fleet", "pipeline", "compositor"], default="fleet", help="Initial studio view.")
+    fnd.add_argument("--verify-all", action="store_true", help="Run headless 5-stage distillation audit across all C99 cores.")
+    fnd.add_argument("--scaffold", default="", help="Scaffold and verify a brand-new freestanding zero-heap C99 core.")
+    fnd.add_argument("--preset", default="ring_ipc", help="Scaffolder archetype preset.")
+    fnd.add_argument("--ceiling", type=int, default=8192, help="Target .text byte ceiling for newly scaffolded core.")
+    fnd.add_argument("--render-previews", default="", help="Render headless 1600x960 PNG previews of all 3 Foundry views into DIR.")
+    fnd.add_argument("--out", default="", help="Optional output directory for scaffolding or reports.")
+    fnd.add_argument("--json", action="store_true")
     return ap
 
 
@@ -4958,6 +4971,7 @@ def cmd_unify(args: argparse.Namespace) -> int:
     )
     from .gem_silicon_bridge import (
         probe_silicon_and_kvm_bridge,
+        run_core47_rtl_sim,
         run_phase5a_kvm_trust_core_proof,
         verify_bar0_shared_ring_roundtrip,
         verify_core47_rtl_lint,
@@ -5027,6 +5041,12 @@ def cmd_unify(args: argparse.Namespace) -> int:
             raise SystemExit("Provide a .GEM metafile path: `gem-dashboard unify vdi <file.gem> --out out.png`")
         out_path = str(getattr(args, "out", "") or (Path(src).stem + (".svg" if getattr(args, "svg", False) else ".png")))
         out = export_gem_metafile_svg(src, out_path) if getattr(args, "svg", False) else export_gem_metafile_png(src, out_path)
+    elif action == "vdi-gui":
+        from .gem_vdi_viewer_ui import open_vdi_viewer_window
+
+        src = str(getattr(args, "target", "") or "").strip() or None
+        open_vdi_viewer_window(src, run_main_loop=True)
+        return 0
     elif action == "ptp":
         src = str(getattr(args, "target", "") or "").strip()
         if not src:
@@ -5034,6 +5054,8 @@ def cmd_unify(args: argparse.Namespace) -> int:
         out = parse_ptp_manifest(src)
     elif action == "rtl-lint":
         out = verify_core47_rtl_lint()
+    elif action == "rtl-sim":
+        out = run_core47_rtl_sim()
     elif action == "search":
         q = str(getattr(args, "target", "") or "").strip()
         out = {"query": q, "hits": spine.knowledge.search(q, limit=12)}
@@ -5300,6 +5322,54 @@ def cmd_reactor(args: argparse.Namespace) -> int:
     return 0 if rep["all_6_pillars_pass"] else 1
 
 
+def cmd_foundry(args: argparse.Namespace) -> int:
+    from .gem_foundry import (
+        audit_core_fleet,
+        launch_foundry_window,
+        render_foundry_previews,
+        scaffold_freestanding_core,
+    )
+
+    if getattr(args, "scaffold", ""):
+        out_p = Path(args.out).expanduser() if getattr(args, "out", "") else None
+        res = scaffold_freestanding_core(
+            str(args.scaffold),
+            preset=str(getattr(args, "preset", "ring_ipc") or "ring_ipc"),
+            ceiling_bytes=int(getattr(args, "ceiling", 8192) or 8192),
+            out_dir=out_p,
+            run_gate=True,
+        )
+        if getattr(args, "json", False):
+            print(json.dumps(res, indent=2, ensure_ascii=True))
+        else:
+            g = res.get("gate") or {}
+            print(f"[GEM-FOUNDRY:SCAFFOLD] {res['core']}.c | text={g.get('text_bytes')}B | undef={g.get('undef_symbols')} | ASan={g.get('asan_pass')}")
+            print(f"  Header: {res['header_path']}")
+            print(f"  Source: {res['source_path']}")
+            print(f"  Test:   {res['test_path']}")
+        return 0 if (res.get("gate") or {}).get("all_pass", False) else 1
+
+    if getattr(args, "render_previews", ""):
+        fl = audit_core_fleet(run_asan=True)
+        paths = render_foundry_previews(Path(args.render_previews).expanduser(), fleet=fl)
+        out = {"ok": True, "fleet_pass": fl["pass_count"], "core_count": fl["core_count"], "previews": paths}
+        print(json.dumps(out, indent=2, ensure_ascii=True) if getattr(args, "json", False) else f"[GEM-FOUNDRY:PREVIEWS] {paths}")
+        return 0
+
+    if getattr(args, "verify_all", False):
+        fl = audit_core_fleet(run_asan=True)
+        if getattr(args, "json", False):
+            print(json.dumps(fl, indent=2, ensure_ascii=True))
+        else:
+            print(f"[GEM-FOUNDRY:FLEET] {fl['pass_count']}/{fl['core_count']} PASS | 0-libc={fl['zero_libc_count']} | total_text={fl['total_text_bytes']:,} B")
+            for c in fl["cores"]:
+                print(f"  - {c['core']:<22} {c['overall']:<4} | text={c['text_bytes']:>6}B / {c['ceiling_bytes']:>6}B | nm -u={c['undef_count']} | {c['seal_status']}")
+        return 0
+
+    launch_foundry_window(initial_view=str(getattr(args, "view", "fleet") or "fleet"))
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(list(argv) if argv is not None else None)
     if args.cmd in (None, "gui"):
@@ -5438,6 +5508,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "merged": cmd_merged,
         "pt2-suite": cmd_pt2_suite,
         "reactor": cmd_reactor,
+        "foundry": cmd_foundry,
     }[args.cmd](args)
 
 
