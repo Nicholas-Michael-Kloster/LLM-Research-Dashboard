@@ -105,6 +105,7 @@ def render_gallery_icon_surface(*args: Any, **kwargs: Any) -> Any:
     return _render(*args, **kwargs)
 from .gem_icon_packs import (
     ALL_CANVAS_PATTERN_IDS,
+    BUILTIN_BRAND_ICON_FILES,
     DEFAULT_CANVAS_BACKDROP,
     DEFAULT_CANVAS_BG_DIM,
     DEFAULT_CANVAS_WALLPAPER,
@@ -933,6 +934,17 @@ GEM_APP_CATALOG: tuple[GemAppSpec, ...] = (
         cli_hint="GEM Projector (Fig 3.2/5.3 Dual-Handle Aperture, 4 Compositing Modes, 16-Op Bit-Planes, M1/M2 Hysteresis & Disjoint DOM Slicing)",
         description="Dual-handle Physical/Aperture/Logical GEM Projector with 4 compositing modes, 16-op bit-plane algebra, M1/M2 hysteresis, & surgical DOM slicing.",
         supports_popout=False,
+    ),
+    GemAppSpec(
+        id="cac_verifier",
+        label="CAC Verifier",
+        page=1,
+        accent="pink",
+        category="app",
+        keywords=("cac", "piv", "smartcard", "pkcs11", "dod", "pdf", "signature", "verify", "lock", "security", "x509", "ablation", "profile"),
+        cli_hint="gem-dashboard cac status | certs | verify-pdf",
+        description="Hardware CAC/PIV smartcard verifier, GEM profile lockdown shield, card-removal auto-lock, & offline Ablation PDF signature auditing.",
+        supports_popout=True,
     ),
     # ---- Page 2: 1989 GEM Creative & Publishing Suite + Systems Tools (7 tiles) ----
     GemAppSpec(
@@ -2687,12 +2699,16 @@ def _open_app_look_popover(
             fn()
         return _run
 
-    global_lbl = f"✓ Follow Global ({GEM_ICON_PACK_BY_ID[normalize_icon_pack_id(global_pack)].short_label})" if cur_ov is None else f"Follow Global ({GEM_ICON_PACK_BY_ID[normalize_icon_pack_id(global_pack)].short_label})"
+    has_brand_logo = spec.id in BUILTIN_BRAND_ICON_FILES
+    if has_brand_logo:
+        global_lbl = "✓ Official Brand Logo (Default)" if cur_ov is None else "Official Brand Logo (Default)"
+    else:
+        global_lbl = f"✓ Follow Global ({GEM_ICON_PACK_BY_ID[normalize_icon_pack_id(global_pack)].short_label})" if cur_ov is None else f"Follow Global ({GEM_ICON_PACK_BY_ID[normalize_icon_pack_id(global_pack)].short_label})"
     box.pack_start(_make_popover_menu_btn(global_lbl, _act(lambda: on_set_app_look(spec.id, None))), False, False, 0)
     box.pack_start(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL), False, False, 2)
 
     for pack in GEM_ICON_PACKS:
-        mark = "✓ " if (cur_ov == pack.id or (cur_ov is None and eff_pack == pack.id and not custom_path)) else "   "
+        mark = "✓ " if (cur_ov == pack.id or (cur_ov is None and not has_brand_logo and eff_pack == pack.id and not custom_path)) else "   "
         box.pack_start(
             _make_popover_menu_btn(f"{mark}{pack.label}", _act(lambda pid=pack.id: on_set_app_look(spec.id, pid))),
             False,

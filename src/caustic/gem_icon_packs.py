@@ -157,7 +157,8 @@ DEFAULT_CANVAS_WALLPAPER: str = "builtin:00_optical_corridor"
 DEFAULT_CANVAS_BG_DIM: float = 0.15
 _ICONS_DIR = Path(__file__).resolve().parent / "icons"
 _DR_ICONS_DIR = _ICONS_DIR / "dr_icons"
-_WALLPAPERS_DIR = Path(__file__).resolve().parent / "wallpapers"
+_BRAND_ICONS_DIR = _ICONS_DIR / "brands"
+_WALLPAPERS_DIR = _ICONS_DIR.parent / "wallpapers"
 
 
 @dataclass(frozen=True)
@@ -1171,6 +1172,38 @@ def _draw_presentation_glyph(
             cr.stroke()
             cr.arc(p + w * 0.50, p + w * 0.30, w * rad, math.pi - 0.75, math.pi + 0.75)
             cr.stroke()
+
+    elif app_id == "cac_verifier":
+        # Smartcard ID chassis + gold/accent EMV chip contacts + verification shield check
+        cr.set_line_width(max(1.4, s * 0.042))
+        cr.set_source_rgb(*ink)
+        cr.rectangle(p + w * 0.08, p + w * 0.18, w * 0.72, w * 0.56)
+        cr.stroke()
+        # Smartcard contact chip on left
+        cr.rectangle(p + w * 0.16, p + w * 0.34, w * 0.22, w * 0.22)
+        _fill_or_stroke(acc)
+        cr.set_line_width(thin)
+        cr.set_source_rgb(*ink)
+        cr.move_to(p + w * 0.44, p + w * 0.36)
+        cr.line_to(p + w * 0.72, p + w * 0.36)
+        cr.move_to(p + w * 0.44, p + w * 0.50)
+        cr.line_to(p + w * 0.66, p + w * 0.50)
+        cr.stroke()
+        # Verification shield badge bottom-right
+        cr.set_line_width(max(1.4, s * 0.042))
+        cr.move_to(p + w * 0.74, p + w * 0.48)
+        cr.line_to(p + w * 0.92, p + w * 0.54)
+        cr.line_to(p + w * 0.90, p + w * 0.74)
+        cr.line_to(p + w * 0.74, p + w * 0.88)
+        cr.line_to(p + w * 0.58, p + w * 0.74)
+        cr.line_to(p + w * 0.56, p + w * 0.54)
+        cr.close_path()
+        _fill_or_stroke(acc)
+        cr.set_source_rgb(*ink)
+        cr.move_to(p + w * 0.66, p + w * 0.68)
+        cr.line_to(p + w * 0.72, p + w * 0.75)
+        cr.line_to(p + w * 0.83, p + w * 0.62)
+        cr.stroke()
 
     elif app_id == "publisher":
         # 1989 GEM Desktop Publisher multi-column page + masthead bar + drop cap
@@ -2756,6 +2789,34 @@ def _draw_optical_glyph(
             cr.stroke()
             cr.arc(p + w * 0.50, p + w * 0.28, w * rad, math.pi - 0.75, math.pi + 0.75)
             cr.stroke()
+    elif app_id == "cac_verifier":
+        # Smartcard ID chassis + accent EMV chip + verification shield check
+        cr.set_source_rgb(*fg)
+        _rounded_rect(cr, p + w * 0.08, p + w * 0.18, w * 0.72, w * 0.56, s * 0.06)
+        cr.stroke()
+        cr.set_source_rgb(*rim)
+        _rounded_rect(cr, p + w * 0.16, p + w * 0.34, w * 0.22, w * 0.22, s * 0.03)
+        cr.fill()
+        cr.set_source_rgb(*fg)
+        cr.move_to(p + w * 0.44, p + w * 0.36)
+        cr.line_to(p + w * 0.72, p + w * 0.36)
+        cr.move_to(p + w * 0.44, p + w * 0.50)
+        cr.line_to(p + w * 0.66, p + w * 0.50)
+        cr.stroke()
+        cr.set_source_rgb(*rim)
+        cr.move_to(p + w * 0.74, p + w * 0.48)
+        cr.line_to(p + w * 0.92, p + w * 0.54)
+        cr.line_to(p + w * 0.90, p + w * 0.74)
+        cr.line_to(p + w * 0.74, p + w * 0.88)
+        cr.line_to(p + w * 0.58, p + w * 0.74)
+        cr.line_to(p + w * 0.56, p + w * 0.54)
+        cr.close_path()
+        cr.fill()
+        cr.set_source_rgb(*fg)
+        cr.move_to(p + w * 0.66, p + w * 0.68)
+        cr.line_to(p + w * 0.72, p + w * 0.75)
+        cr.line_to(p + w * 0.83, p + w * 0.62)
+        cr.stroke()
     elif app_id == "publisher":
         cr.set_source_rgb(*fg)
         _rounded_rect(cr, p + w * 0.10, p + w * 0.06, w * 0.80, w * 0.88, s * 0.06)
@@ -3284,6 +3345,8 @@ def _render_custom_image_into_context(
     sc: int,
     pack_id: str,
     accent: str,
+    *,
+    is_brand: bool = False,
 ) -> bool:
     """Load a local user image file and mask it cleanly into the active plate frame."""
     p = Path(image_path).expanduser()
@@ -3370,13 +3433,20 @@ def _render_custom_image_into_context(
     cr.restore()
     cr.restore()
 
-    # Crisp frame rim around custom photo/icon
+    # Crisp frame rim around custom photo/icon (brand icons use a clean neutral hairline rim)
     if spec.frame_style in ("chamfer_dark", "litho_plate"):
         _chamfered_rect(cr, pad, pad, box, box, max(2.2, box * 0.125))
     else:
         _rounded_rect(cr, pad, pad, box, box, box * 0.22)
-    cr.set_line_width(max(1.1, px * 0.032))
-    cr.set_source_rgba(acc[0], acc[1], acc[2], 0.85)
+    if is_brand:
+        cr.set_line_width(max(0.9, px * 0.022))
+        if spec.frame_style == "litho_plate":
+            cr.set_source_rgba(0.10, 0.12, 0.16, 0.26)
+        else:
+            cr.set_source_rgba(1.0, 1.0, 1.0, 0.18)
+    else:
+        cr.set_line_width(max(1.1, px * 0.032))
+        cr.set_source_rgba(acc[0], acc[1], acc[2], 0.85)
     cr.stroke()
     return True
 
@@ -3384,6 +3454,48 @@ def _render_custom_image_into_context(
 # ---------------------------------------------------------------------------
 # Public Entrypoints: Icon Surface & Canvas Backdrop Renderers
 # ---------------------------------------------------------------------------
+
+BUILTIN_BRAND_ICON_FILES: dict[str, Path] = {
+    # Page 3: AI, Cloud, Developer Hubs, Stores & Web Compartments
+    "antigravity": _BRAND_ICONS_DIR / "antigravity.png",
+    "gemini": _BRAND_ICONS_DIR / "gemini.png",
+    "youtube": _BRAND_ICONS_DIR / "youtube.png",
+    "google_play": _BRAND_ICONS_DIR / "google_play.png",
+    "claude": _BRAND_ICONS_DIR / "claude.png",
+    "codex": _BRAND_ICONS_DIR / "codex.png",
+    "perplexity": _BRAND_ICONS_DIR / "perplexity.png",
+    "grok": _BRAND_ICONS_DIR / "grok.png",
+    "copilot": _BRAND_ICONS_DIR / "copilot.png",
+    "amazon": _BRAND_ICONS_DIR / "amazon.png",
+    "apple_app_store": _BRAND_ICONS_DIR / "apple_app_store.png",
+    "graphene_app_store": _BRAND_ICONS_DIR / "graphene_app_store.png",
+    "tiktok": _BRAND_ICONS_DIR / "tiktok.png",
+    "x_com": _BRAND_ICONS_DIR / "x_com.png",
+    "instagram": _BRAND_ICONS_DIR / "instagram.png",
+    "doordash": _BRAND_ICONS_DIR / "doordash.png",
+    "ebay": _BRAND_ICONS_DIR / "ebay.png",
+    "white_house": _BRAND_ICONS_DIR / "white_house.png",
+    "huggingface": _BRAND_ICONS_DIR / "huggingface.png",
+    "github": _BRAND_ICONS_DIR / "github.png",
+    # Page 4: Branded Desktop & Privacy Applications
+    "excel": _BRAND_ICONS_DIR / "excel.png",
+    "libreoffice": _BRAND_ICONS_DIR / "libreoffice.png",
+    "vlc": _BRAND_ICONS_DIR / "vlc.png",
+    "brave": _BRAND_ICONS_DIR / "brave.png",
+    "tor_browser": _BRAND_ICONS_DIR / "tor_browser.png",
+    "mullvad_vpn": _BRAND_ICONS_DIR / "mullvad_vpn.png",
+    "vim": _BRAND_ICONS_DIR / "vim.png",
+    "transmission": _BRAND_ICONS_DIR / "transmission.png",
+    # App Center Optional Store Catalog Web Apps
+    "arxiv_reader": _BRAND_ICONS_DIR / "arxiv_reader.png",
+    "colab_notebooks": _BRAND_ICONS_DIR / "colab_notebooks.png",
+    "desmos_graphing": _BRAND_ICONS_DIR / "desmos_graphing.png",
+    "excalidraw_board": _BRAND_ICONS_DIR / "excalidraw_board.png",
+    "hacker_news": _BRAND_ICONS_DIR / "hacker_news.png",
+    "proton_mail": _BRAND_ICONS_DIR / "proton_mail.png",
+    "pubmed_bench": _BRAND_ICONS_DIR / "pubmed_bench.png",
+    "wikipedia_ref": _BRAND_ICONS_DIR / "wikipedia_ref.png",
+}
 
 BUILTIN_APP_ICON_FILES: dict[str, Path] = {
     "zoe": _ICONS_DIR / "zoe-app-icon.png",
@@ -3396,6 +3508,7 @@ BUILTIN_APP_ICON_FILES: dict[str, Path] = {
     "everyome": _ICONS_DIR / "everyome-app-icon.png",
     "oreilly_learn": _ICONS_DIR / "gem-oreilly-app-icon.png",
     "gem_oreilly": _ICONS_DIR / "gem-oreilly-app-icon.png",
+    **BUILTIN_BRAND_ICON_FILES,
 }
 
 
@@ -3411,11 +3524,18 @@ def render_packed_app_icon(
     """Render one GEM app icon using the chosen global App Look or per-app override."""
     sc = max(1, int(scale))
     px = max(16, int(size))
-    eff_pack, custom_path = resolve_app_look(app_id, global_pack=pack_id, app_looks=app_looks)
-    if not custom_path:
-        builtin_img = BUILTIN_APP_ICON_FILES.get(str(app_id or "").strip())
+    aid = str(app_id or "").strip()
+    eff_pack, custom_path = resolve_app_look(aid, global_pack=pack_id, app_looks=app_looks)
+    has_explicit_override = (
+        isinstance(app_looks, Mapping)
+        and normalize_app_look_override(app_looks.get(aid)) is not None
+    )
+    is_brand = False
+    if not custom_path and not has_explicit_override:
+        builtin_img = BUILTIN_APP_ICON_FILES.get(aid)
         if builtin_img is not None and builtin_img.is_file():
             custom_path = str(builtin_img)
+            is_brand = aid in BUILTIN_BRAND_ICON_FILES
 
     mtime = 0
     if custom_path:
@@ -3424,7 +3544,7 @@ def render_packed_app_icon(
         except OSError:
             mtime = -1
 
-    cache_key = (app_id, accent, px, sc, eff_pack, custom_path or "", mtime)
+    cache_key = (aid, accent, px, sc, eff_pack, custom_path or "", mtime, is_brand)
     cached = _ICON_CACHE.get(cache_key)
     if cached is not None:
         _ICON_CACHE.move_to_end(cache_key)
@@ -3437,7 +3557,9 @@ def render_packed_app_icon(
 
     drew_custom = False
     if custom_path:
-        drew_custom = _render_custom_image_into_context(cr, custom_path, px, sc, eff_pack, accent)
+        drew_custom = _render_custom_image_into_context(
+            cr, custom_path, px, sc, eff_pack, accent, is_brand=is_brand
+        )
 
     if not drew_custom:
         colors = _pack_colors(eff_pack, accent)
