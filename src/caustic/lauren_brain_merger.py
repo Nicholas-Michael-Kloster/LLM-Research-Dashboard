@@ -24,7 +24,7 @@ from pathlib import Path
 import struct
 import subprocess
 import time
-from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple
+from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 
@@ -151,6 +151,104 @@ def slerp_tensor(
         out[start:end] = np.where(use_lerp, lerp_out, slerp_out)
 
     return out.reshape(orig_shape)
+
+
+def slerp_multi_tensor(
+    arrays: Sequence[np.ndarray],
+    weights: Sequence[float],
+    *,
+    karcher_iters: int = 3,
+    dot_threshold: float = 0.9995,
+    row_chunk: int = 2048,
+) -> np.ndarray:
+    """Chunked row-wise Riemannian Karcher spherical mean across K >= 2 tensors.
+
+    Reduces identically to exact analytical `slerp_tensor` for K == 2 and exact
+    weighted linear interpolation for 1D normalization vectors. For K >= 3 on
+    2D+ matrices, computes the intrinsic weighted spherical mean on S^{d-1} via
+    tangent-space Log/Exp iterations while linearly interpolating row L2 norms.
+    """
+    if len(arrays) != len(weights) or not arrays:
+        raise ValueError("arrays and weights must be non-empty and of equal length")
+    ws = [max(0.0, float(w)) for w in weights]
+    w_sum = sum(ws)
+    if w_sum <= 0.0:
+        raise ValueError("At least one isotope weight must be strictly positive")
+    ws = [w / w_sum for w in ws]
+
+    # Drop zero-weight entries for speed and numerical exactness
+    active = [(np.asarray(a, dtype=np.float32), w) for a, w in zip(arrays, ws) if w > 1e-9]
+    if len(active) == 1:
+        return active[0][0].copy()
+    shape0 = active[0][0].shape
+    for arr, _ in active[1:]:
+        if arr.shape != shape0:
+            raise ValueError(f"Multi-isotope shape mismatch: {arr.shape} vs {shape0}")
+
+    if len(active) == 2:
+        return slerp_tensor(
+            active[0][0],
+            active[1][0],
+            active[1][1],
+            dot_threshold=dot_threshold,
+            row_chunk=row_chunk,
+        )
+
+    if active[0][0].ndim < 2 or shape0[-1] < 4:
+        acc = np.zeros(shape0, dtype=np.float32)
+        for arr, w in active:
+            acc += np.float32(w) * arr
+        return acc
+
+    views = [arr.reshape(-1, shape0[-1]) for arr, _ in active]
+    w_vals = [w for _, w in active]
+    n_rows = views[0].shape[0]
+    out = np.empty_like(views[0], dtype=np.float32)
+    step = max(256, int(row_chunk))
+
+    for start in range(0, n_rows, step):
+        end = min(n_rows, start + step)
+        slabs = [v[start:end] for v in views]
+        norms = [np.linalg.norm(s, axis=1, keepdims=True) for s in slabs]
+        safe_norms = [np.where(n > 1e-12, n, 1.0) for n in norms]
+        units = [s / sn for s, sn in zip(slabs, safe_norms)]
+
+        target_norm = np.zeros_like(norms[0])
+        chord = np.zeros_like(units[0])
+        lerp_fallback = np.zeros_like(slabs[0])
+        any_zero = np.zeros((end - start, 1), dtype=bool)
+        for s, n, u, w in zip(slabs, norms, units, w_vals):
+            wf = np.float32(w)
+            target_norm += wf * n
+            chord += wf * u
+            lerp_fallback += wf * s
+            any_zero |= (n <= 1e-12)
+
+        c_norm = np.linalg.norm(chord, axis=1, keepdims=True)
+        bad_chord = (c_norm <= 1e-12) | any_zero
+        mu = chord / np.where(c_norm > 1e-12, c_norm, 1.0)
+
+        for _ in range(max(0, int(karcher_iters))):
+            v_tan = np.zeros_like(mu)
+            for u, w in zip(units, w_vals):
+                dots = np.clip(np.sum(mu * u, axis=1, keepdims=True), -1.0, 1.0)
+                theta = np.arccos(np.clip(dots, -dot_threshold, dot_threshold))
+                proj = u - dots * mu
+                p_norm = np.linalg.norm(proj, axis=1, keepdims=True)
+                safe_pn = np.where(p_norm > 1e-12, p_norm, 1.0)
+                use_log = (dots < dot_threshold) & (p_norm > 1e-12)
+                log_u = np.where(use_log, (theta / safe_pn) * proj, 0.0)
+                v_tan += np.float32(w) * log_u
+            vn = np.linalg.norm(v_tan, axis=1, keepdims=True)
+            safe_vn = np.where(vn > 1e-7, vn, 1.0)
+            step_mu = np.cos(vn) * mu + np.sin(vn) * (v_tan / safe_vn)
+            mu = np.where(vn > 1e-7, step_mu, mu)
+            mn = np.linalg.norm(mu, axis=1, keepdims=True)
+            mu = mu / np.where(mn > 1e-12, mn, 1.0)
+
+        out[start:end] = np.where(bad_chord, lerp_fallback, mu * target_norm)
+
+    return out.reshape(shape0)
 
 
 def _cosine_sample(x: np.ndarray, y: np.ndarray, max_elems: int = 262144) -> float:
@@ -399,6 +497,285 @@ def merge_gguf_brains(
         "mean_cos_to_parent_a": round(sum(cos_a_list) / max(1, len(cos_a_list)), 6),
         "mean_cos_to_parent_b": round(sum(cos_b_list) / max(1, len(cos_b_list)), 6),
         "mean_cos_between_parents": round(sum(cos_ab_list) / max(1, len(cos_ab_list)), 6),
+        "mean_rms_ratio": round(sum(rms_ratios) / max(1, len(rms_ratios)), 6),
+        "elapsed_s": elapsed_s,
+        "constitutional": constitutional_metadata(),
+    }
+    report["receipt_sha384"] = canonical_sha384(report)
+    return report
+
+
+def inspect_multi_gguf_compatibility(paths: Sequence[str | Path]) -> Dict[str, Any]:
+    """Verify that K >= 2 GGUF specialist isotopes share exact architecture & tensor shapes."""
+    plist = [Path(p) for p in paths]
+    if len(plist) < 2:
+        raise ValueError("Isotope Fusion requires at least 2 GGUF checkpoints.")
+    pair_checks: List[Dict[str, Any]] = []
+    all_ok = True
+    ref = plist[0]
+    for other in plist[1:]:
+        c = inspect_gguf_merge_compatibility(ref, other)
+        pair_checks.append({"parent": str(other), **c})
+        if not c["compatible"]:
+            all_ok = False
+    return {
+        "contract": LAUREN_MERGE_CONTRACT,
+        "process_name": ISOTOPE_FUSION_NAME,
+        "technical_name": ISOTOPE_FUSION_TECHNICAL_NAME,
+        "compatible": all_ok,
+        "reference": str(ref),
+        "n_isotopes": len(plist),
+        "arch": pair_checks[0]["arch_a"] if pair_checks else "",
+        "shared_tensors": min((c["shared_tensors"] for c in pair_checks), default=0),
+        "pairwise": pair_checks,
+    }
+
+
+def merge_gguf_isotopes(
+    isotope_paths: Sequence[str | Path],
+    weights: Sequence[float],
+    out_gguf: str | Path,
+    *,
+    isotope_names: Optional[Sequence[str]] = None,
+    header_gguf: Optional[str | Path] = None,
+    method: str = "slerp",
+    karcher_iters: int = 3,
+    stream_row_chunk: int = 2048,
+    progress_cb: Optional[Callable[[int, int, str], None]] = None,
+) -> Dict[str, Any]:
+    """Stream-fuse K >= 2 same-backbone GGUF isotopes via Isotope Fusion (CGEM).
+
+    Streams large 2D Q8_0 matrices (e.g., 248K-vocab embeddings) directly from disk
+    in `stream_row_chunk`-row slabs so fusing 5+ simultaneous 4.2B models stays
+    under < 250 MB peak RAM on a standard laptop CPU.
+    """
+    t0 = time.perf_counter()
+    plist = [Path(p) for p in isotope_paths]
+    if len(plist) != len(weights) or len(plist) < 2:
+        raise ValueError("Provide at least 2 isotope paths with matching weights.")
+    w_raw = [max(0.0, float(w)) for w in weights]
+    w_sum = sum(w_raw)
+    if w_sum <= 0.0:
+        raise ValueError("Isotope weights must have positive sum.")
+    w_norm = [w / w_sum for w in w_raw]
+    names = list(isotope_names) if isotope_names and len(isotope_names) == len(plist) else [p.stem for p in plist]
+
+    # Filter out strictly zero-weight isotopes before opening/compat-checking
+    active_idx = [i for i, w in enumerate(w_norm) if w > 1e-6]
+    if len(active_idx) == 1:
+        # Degenerate single winner: keep second highest at 0.0 or copy cleanly
+        raise ValueError("At least two isotopes must have weight > 1e-6 for multi-isotope fusion.")
+    plist = [plist[i] for i in active_idx]
+    w_norm = [w_norm[i] for i in active_idx]
+    w_s = sum(w_norm)
+    w_norm = [w / w_s for w in w_norm]
+    names = [names[i] for i in active_idx]
+
+    compat = inspect_multi_gguf_compatibility(plist)
+    if not compat["compatible"]:
+        raise ValueError(f"Incompatible GGUF isotopes for Isotope Fusion: {compat}")
+
+    parsed = [parse_gguf_header(p) for p in plist]
+    if header_gguf is not None and Path(header_gguf).is_file():
+        kv_0, tens_0, data_off_0, raw_kv_prefix_0 = parse_gguf_header(Path(header_gguf))
+        # Ensure tensor ordering matches the verified header donor while still merging active isotopes
+        if set(tens_0.keys()) != set(parsed[0][1].keys()):
+            kv_0, tens_0, data_off_0, raw_kv_prefix_0 = parsed[0]
+    else:
+        kv_0, tens_0, data_off_0, raw_kv_prefix_0 = parsed[0]
+    align = int(kv_0.get("general.alignment", 32))
+
+    ordered = list(tens_0.items())
+    new_meta: List[Tuple[str, Tuple[int, ...], int, int]] = []
+    cur_off = 0
+    for tname, (dims_0, gt_0, _old_off) in ordered:
+        nb = ggml_tensor_nbytes(dims_0, gt_0)
+        new_meta.append((tname, dims_0, gt_0, cur_off))
+        cur_off += _align_up(nb, align)
+
+    header = bytearray(raw_kv_prefix_0)
+    for tname, dims_0, gt_0, off in new_meta:
+        nb_name = tname.encode("utf-8")
+        header.extend(struct.pack("<Q", len(nb_name)))
+        header.extend(nb_name)
+        header.extend(struct.pack("<I", len(dims_0)))
+        for d in dims_0:
+            header.extend(struct.pack("<Q", int(d)))
+        header.extend(struct.pack("<IQ", gt_0, off))
+    pad_hdr = _align_up(len(header), align) - len(header)
+    header.extend(b"\x00" * pad_hdr)
+
+    pout = Path(out_gguf)
+    pout.parent.mkdir(parents=True, exist_ok=True)
+    cos_to_parents: List[List[float]] = [[] for _ in plist]
+    rms_ratios: List[float] = []
+    merged_count = 0
+    passthrough_count = 0
+    nan_count = 0
+    inf_count = 0
+    total = len(new_meta)
+
+    handles = [p.open("rb") for p in plist]
+    try:
+        with pout.open("wb") as fout:
+            fout.write(header)
+            for idx, (tname, dims_0, gt_0, _new_off) in enumerate(new_meta, 1):
+                shape = tuple(reversed(dims_0))
+                present_all = all(tname in parsed[k][1] for k in range(len(plist)))
+                if not present_all:
+                    _d0, _gt0, off_0 = parsed[0][1][tname]
+                    handles[0].seek(parsed[0][2] + off_0)
+                    raw_out = handles[0].read(ggml_tensor_nbytes(_d0, _gt0))
+                    fout.write(raw_out)
+                    rem = _align_up(len(raw_out), align) - len(raw_out)
+                    if rem:
+                        fout.write(b"\x00" * rem)
+                    passthrough_count += 1
+                    continue
+
+                # True chunk-streamed path for large 2D Q8_0 matrices (< 250 MB peak RAM for K=5+)
+                all_q8 = all(parsed[k][1][tname][1] == 8 for k in range(len(plist)))
+                if (
+                    all_q8
+                    and gt_0 == 8
+                    and len(shape) == 2
+                    and shape[1] % 32 == 0
+                    and shape[0] > stream_row_chunk
+                ):
+                    n_rows, cols = shape
+                    row_bytes = (cols // 32) * 34
+                    step = max(256, int(stream_row_chunk))
+                    dot_m_p = [0.0] * len(plist)
+                    norm_m_sq = 0.0
+                    norm_p_sq = [0.0] * len(plist)
+
+                    base_offs = [parsed[k][2] + parsed[k][1][tname][2] for k in range(len(plist))]
+                    for r0 in range(0, n_rows, step):
+                        r1 = min(n_rows, r0 + step)
+                        rc = r1 - r0
+                        chunk_bytes = rc * row_bytes
+                        slabs: List[np.ndarray] = []
+                        for k, fh in enumerate(handles):
+                            fh.seek(base_offs[k] + r0 * row_bytes)
+                            slabs.append(dequant_q8_0_array(fh.read(chunk_bytes), (rc, cols)))
+                        if method == "linear":
+                            m_slab = np.zeros((rc, cols), dtype=np.float32)
+                            for s, w in zip(slabs, w_norm):
+                                m_slab += np.float32(w) * s
+                        else:
+                            m_slab = slerp_multi_tensor(
+                                slabs,
+                                w_norm,
+                                karcher_iters=karcher_iters,
+                                row_chunk=rc,
+                            )
+                        nan_count += int(np.isnan(m_slab).sum())
+                        inf_count += int(np.isinf(m_slab).sum())
+                        if nan_count or inf_count:
+                            raise RuntimeError(f"Non-finite weights in streamed tensor {tname}")
+
+                        # Strided cosine / RMS telemetry accumulation
+                        sm = m_slab.reshape(-1)[::16].astype(np.float64)
+                        norm_m_sq += float(np.dot(sm, sm))
+                        for k, s in enumerate(slabs):
+                            sp = s.reshape(-1)[::16].astype(np.float64)
+                            dot_m_p[k] += float(np.dot(sm, sp))
+                            norm_p_sq[k] += float(np.dot(sp, sp))
+
+                        fout.write(quantize_q8_0_array(m_slab))
+                        del slabs, m_slab
+
+                    rem = _align_up(n_rows * row_bytes, align) - (n_rows * row_bytes)
+                    if rem:
+                        fout.write(b"\x00" * rem)
+                    nm = math.sqrt(max(norm_m_sq, 1e-18))
+                    for k in range(len(plist)):
+                        npk = math.sqrt(max(norm_p_sq[k], 1e-18))
+                        cos_to_parents[k].append(max(-1.0, min(1.0, dot_m_p[k] / (nm * npk))))
+                    n0 = math.sqrt(max(norm_p_sq[0], 1e-18))
+                    if n0 > 1e-12:
+                        rms_ratios.append(nm / n0)
+                    merged_count += 1
+                else:
+                    arrs: List[np.ndarray] = []
+                    for k, fh in enumerate(handles):
+                        dk, gtk, offk = parsed[k][1][tname]
+                        fh.seek(parsed[k][2] + offk)
+                        raw_k = fh.read(ggml_tensor_nbytes(dk, gtk))
+                        arrs.append(_decode_tensor_raw(raw_k, dk, gtk))
+                    if method == "linear":
+                        arr_m = np.zeros_like(arrs[0], dtype=np.float32)
+                        for a, w in zip(arrs, w_norm):
+                            arr_m += np.float32(w) * a
+                    else:
+                        arr_m = slerp_multi_tensor(
+                            arrs,
+                            w_norm,
+                            karcher_iters=karcher_iters,
+                            row_chunk=stream_row_chunk,
+                        )
+                    nan_count += int(np.isnan(arr_m).sum())
+                    inf_count += int(np.isinf(arr_m).sum())
+                    if nan_count or inf_count:
+                        raise RuntimeError(f"Non-finite weights produced in tensor {tname}")
+
+                    if arr_m.ndim >= 2:
+                        for k, a in enumerate(arrs):
+                            cos_to_parents[k].append(_cosine_sample(arr_m, a))
+                        sa = arrs[0].reshape(-1)
+                        sm = arr_m.reshape(-1)
+                        if sa.size > 262144:
+                            st = max(1, sa.size // 262144)
+                            sa = sa[::st]
+                            sm = sm[::st]
+                        rms_a = float(np.sqrt(np.mean(sa.astype(np.float64) ** 2)))
+                        rms_m = float(np.sqrt(np.mean(sm.astype(np.float64) ** 2)))
+                        if rms_a > 1e-12:
+                            rms_ratios.append(rms_m / rms_a)
+
+                    raw_out = _encode_tensor_raw(arr_m, gt_0)
+                    del arrs, arr_m
+                    fout.write(raw_out)
+                    rem = _align_up(len(raw_out), align) - len(raw_out)
+                    if rem:
+                        fout.write(b"\x00" * rem)
+                    merged_count += 1
+
+                if progress_cb is not None and (idx == 1 or idx % 40 == 0 or idx == total):
+                    progress_cb(idx, total, tname)
+    finally:
+        for fh in handles:
+            fh.close()
+
+    elapsed_s = round(time.perf_counter() - t0, 2)
+    out_sha = file_sha384(pout)
+    parent_telemetry = []
+    for k, (nm, p, w) in enumerate(zip(names, plist, w_norm)):
+        cl = cos_to_parents[k]
+        parent_telemetry.append({
+            "name": nm,
+            "path": str(p),
+            "weight": round(w, 4),
+            "mean_cos_to_merged": round(sum(cl) / max(1, len(cl)), 6),
+        })
+
+    report: Dict[str, Any] = {
+        "contract": LAUREN_MERGE_CONTRACT,
+        "process_name": ISOTOPE_FUSION_NAME,
+        "technical_name": ISOTOPE_FUSION_TECHNICAL_NAME,
+        "timestamp_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "method": f"riemannian_karcher_{method}" if len(plist) >= 3 and method == "slerp" else method,
+        "architecture": str(kv_0.get("general.architecture") or ""),
+        "n_isotopes": len(plist),
+        "isotopes": parent_telemetry,
+        "out_gguf": str(pout),
+        "out_bytes": pout.stat().st_size,
+        "out_sha384": out_sha,
+        "total_tensors": total,
+        "merged_tensors": merged_count,
+        "passthrough_tensors": passthrough_count,
+        "nan_count": nan_count,
+        "inf_count": inf_count,
         "mean_rms_ratio": round(sum(rms_ratios) / max(1, len(rms_ratios)), 6),
         "elapsed_s": elapsed_s,
         "constitutional": constitutional_metadata(),

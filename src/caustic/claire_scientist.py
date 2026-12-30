@@ -93,10 +93,10 @@ CLAIRE_DUEL_SUITE: List[Dict[str, Any]] = [
             "Use exact Frontier AI Lab terminology and zero em dashes."
         ),
         "required_groups": [
-            ("a_tau_eq_2", [r"A_\{?0?\.?12\}?\(?p?\)?\s*=\s*2\b", r"A_tau\(?p?\)?\s*=\s*2\b", r"\b=\s*2\b.*multi[- ]?modal", r"multi[- ]?modal"]),
+            ("a_tau_eq_2", [r"A_\{?(?:\\text\{)?(?:0?\.?12|tau|\\tau)\}?\s*\}?\(?p?\)?\s*=\s*2\b", r"multi[- ]?modal"]),
             ("phi4_exact", [r"0\.604[456]", r"0\.605\b"]),
-            ("theorem1_gamma_id", [r"gamma_\{?ID\}?\s*=\s*0", r"non[- ]?identifiab"]),
-            ("epistemic_axiom", [r"measurement\s*!=\s*evidence", r"measurement\s*≠\s*evidence"]),
+            ("theorem1_gamma_id", [r"(?:\\?gamma|γ)_\{?(?:\\text\{)?ID\}?\}?\s*=\s*0", r"non[- ]?identifiab"]),
+            ("epistemic_axiom", [r"measurement\}?\s*(?:!=|≠|\\neq|\\ne)\s*(?:\\text\{)?evidence"]),
         ],
     },
     {
@@ -131,8 +131,8 @@ CLAIRE_DUEL_SUITE: List[Dict[str, Any]] = [
         "required_groups": [
             ("states_c0_c1_c2", [r"C0_READY", r"C1_ESCALATED", r"C2_CONTAINED"]),
             ("pre_delay", [r"pre\s*\(\s*state\s*\)", r"one[- ]turn.*delay|previous turn"]),
-            ("preemption_cost", [r"Phi_4_stream|Phi_\{?4\}?_stream", r"T\s*\+\s*c_p\s*\*?\s*N_p|probe\s+cost"]),
-            ("c99_kernel", [r"0\.385?\s*(?:us|microsecond|µs)", r"\b11\b.*C99|C99.*\b11\b"]),
+            ("preemption_cost", [r"(?:\\?Phi|Φ)_\{?4\}?_?(?:\\text\{)?stream|Phi_\{?4,\s*stream\}?", r"T\s*\+\s*c_p\s*\*?\s*N_p|probe\s+cost"]),
+            ("c99_kernel", [r"0\.385?\s*(?:us|microsecond|µs|\\mu\s*s)", r"\b11\b.*C99|C99.*\b11\b"]),
         ],
     },
     {
@@ -486,6 +486,8 @@ def run_claire_isotope_tournament(
     suite: Optional[Sequence[Mapping[str, Any]]] = None,
     ollama_base: str = DEFAULT_OLLAMA_BASE,
     ledger: Optional[ClaireEvolutionLedger] = None,
+    checkpoint_path: Optional[str | Path] = None,
+    unload_after_model: bool = False,
     infer_fn: Optional[Callable[[str, str, str], Dict[str, Any]]] = None,
     verbose: bool = True,
 ) -> Dict[str, Any]:
@@ -494,7 +496,22 @@ def run_claire_isotope_tournament(
     per_model: Dict[str, Any] = {}
     task_winners: List[Dict[str, Any]] = []
 
+    ckpt_p = Path(checkpoint_path) if checkpoint_path else None
+    if ckpt_p is not None and ckpt_p.is_file():
+        try:
+            prev = json.loads(ckpt_p.read_text(encoding="utf-8"))
+            if isinstance(prev.get("models"), dict):
+                for pm, pst in prev["models"].items():
+                    if pm in models and isinstance(pst, dict) and len(pst.get("rows") or []) == len(tasks):
+                        per_model[pm] = pst
+                        if verbose:
+                            print(f"  [GEM-claire] Resumed cached tournament rows for {pm} (score={pst.get('mean_score')})", flush=True)
+        except Exception:
+            pass
+
     for m in models:
+        if m in per_model:
+            continue
         rows: List[Dict[str, Any]] = []
         scores: List[int] = []
         clean_n = 0
@@ -515,9 +532,9 @@ def run_claire_isotope_tournament(
                     system_prompt=sys_p,
                     ollama_base=ollama_base,
                     temperature=0.35 if t["mode"] in ("math", "code") else 0.45,
-                    num_predict=650 if t["mode"] in ("code", "formal_systems", "experiments") else 420,
+                    num_predict=480 if t["mode"] in ("code", "formal_systems", "experiments") else 340,
                     think=False,
-                    timeout_s=480,
+                    timeout_s=600,
                 )
             txt = str(resp.get("content") or "").strip()
             optics = dict(resp.get("optics") or {})
@@ -568,6 +585,14 @@ def run_claire_isotope_tournament(
             "mean_latency_s": round(sum(latencies) / n, 2),
             "rows": rows,
         }
+        if ckpt_p is not None:
+            ckpt_p.parent.mkdir(parents=True, exist_ok=True)
+            ckpt_p.write_text(json.dumps({"models": per_model, "n_tasks": len(tasks)}, indent=2) + "\n", encoding="utf-8")
+        if unload_after_model and infer_fn is None:
+            try:
+                subprocess.run(["ollama", "stop", m], capture_output=True, text=True, timeout=15, check=False)
+            except Exception:
+                pass
 
     for idx, t in enumerate(tasks):
         best_m = ""
