@@ -34,6 +34,8 @@ from datetime import datetime, timezone
 import hashlib
 import json
 import math
+from pathlib import Path
+import re
 from typing import Any, Mapping, Sequence
 from urllib.parse import urlparse
 import urllib.error
@@ -41,9 +43,14 @@ import urllib.request
 
 WITNESS_CONTRACT: str = "gem-whitebox-shadow-witness/v1.0"
 TOMOGRAPHY_CONTRACT: str = "gem-blackbox-tomography/v1.0"
+LIVE_WEIGHTS_CONTRACT: str = "gem-live-weights-oscilloscope/v1.0"
+SESSION_SPINE_CONTRACT: str = "gem-full-session-telemetry-spine/v1.0"
 DEFAULT_PYTORCH_URL: str = "http://127.0.0.1:8080"
 DEFAULT_OLLAMA_URL: str = "http://127.0.0.1:11434"
 DEFAULT_OLLAMA_MODEL: str = "gemma4:e4b"
+
+_CTX_PCT_RE = re.compile(r"Context at\s+([0-9]+(?:\.[0-9]+)?)%\s*\(([0-9,]+)\s*/\s*([0-9,]+)\s*tokens")
+_EXCLUDED_CONV_IDS: frozenset[str] = frozenset({"db7253a0-be67-4b37-9657-d0490f0a4425"})
 
 CONSTITUTIONAL_INVARIANTS: dict[str, Any] = {
     "advisory_only": True,
@@ -559,3 +566,376 @@ def record_verbalized_calibration(
     }
     receipt["receipt_sha384"] = _canonical_sha384(receipt)
     return receipt
+
+
+def _parse_iso_ts_opt(raw: Any) -> float | None:
+    s = str(raw or "").strip()
+    if not s:
+        return None
+    try:
+        iso = s[:-1] + "+00:00" if s.endswith("Z") else s
+        dt = datetime.fromisoformat(iso)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.timestamp()
+    except ValueError:
+        return None
+
+
+def parse_full_session_telemetry_spine(
+    *,
+    conv_id: str | None = None,
+    brain_root: Path | None = None,
+    max_events: int = 1200,
+) -> dict[str, Any]:
+    """Read-only, zero-prose ingest of ALL 5 Antigravity transcript event types.
+
+    Parses PLANNER_RESPONSE, GENERIC (tool results: exit_code/error/status/runtime),
+    SYSTEM_MESSAGE (subagent wakeups, task completions, context-window % hooks),
+    CHECKPOINT (/compact token cliffs), and USER_INPUT (cadence/media), plus untruncated
+    scalar `thinking` char lengths & `response_id` from `transcript_full.jsonl`.
+
+    Strictly preserves `gamma_id_weights = 0` and `hidden_cot_text_exposed = False`.
+    """
+    from .agy_transcript_tap import default_brain_root, find_most_recent_transcript
+
+    root = Path(brain_root) if brain_root is not None else default_brain_root()
+    chosen_cid = str(conv_id or "").strip()
+    tp: Path | None = None
+    if chosen_cid:
+        if chosen_cid in _EXCLUDED_CONV_IDS:
+            raise ValueError("Conversation ID is isolated and excluded from read-only telemetry spine")
+        cand = root / chosen_cid / ".system_generated" / "logs" / "transcript.jsonl"
+        if cand.is_file():
+            tp = cand
+    if tp is None:
+        # Prefer the newest recent (< 24h) conversation with substantial history (>= 4 KiB),
+        # so tiny 2-step background/subagent stubs never shadow the active main session.
+        cand_best: tuple[int, int, str, Path] | None = None
+        if root.is_dir():
+            now_s = datetime.now(timezone.utc).timestamp()
+            for child in root.iterdir():
+                cid = child.name
+                if cid in _EXCLUDED_CONV_IDS or len(cid) != 36 or "-" not in cid:
+                    continue
+                tpath = child / ".system_generated" / "logs" / "transcript.jsonl"
+                try:
+                    st = tpath.stat()
+                except OSError:
+                    continue
+                if st.st_size <= 0:
+                    continue
+                recent_rich = 1 if ((now_s - st.st_mtime) < 86400.0 and st.st_size >= 4096) else 0
+                rank = (recent_rich, st.st_mtime_ns, cid, tpath)
+                if cand_best is None or (rank[0], rank[1]) > (cand_best[0], cand_best[1]):
+                    cand_best = rank
+        if cand_best is not None:
+            chosen_cid, tp = cand_best[2], cand_best[3]
+        else:
+            found = find_most_recent_transcript(root, max_age_s=0.0)
+            if found is None:
+                return {
+                    "ok": False,
+                    "contract": SESSION_SPINE_CONTRACT,
+                    "error": "No readable transcript.jsonl found",
+                    "gamma_id_weights": 0,
+                    "hidden_cot_text_exposed": False,
+                    "constitutional_invariants": dict(CONSTITUTIONAL_INVARIANTS),
+                }
+            chosen_cid, tp = found
+
+    full_tp = tp.parent / "transcript_full.jsonl"
+    full_think_lens: dict[int, tuple[int, str]] = {}
+    if full_tp.is_file():
+        try:
+            with full_tp.open("r", encoding="utf-8", errors="replace") as fhf:
+                for line in fhf:
+                    s = line.strip()
+                    if not s:
+                        continue
+                    try:
+                        fo = json.loads(s)
+                    except json.JSONDecodeError:
+                        continue
+                    if str(fo.get("type") or "") == "PLANNER_RESPONSE":
+                        si = int(fo.get("step_index") or 0)
+                        th = fo.get("thinking")
+                        rid = str(fo.get("response_id") or "")[:32]
+                        full_think_lens[si] = (len(th) if isinstance(th, str) else 0, rid)
+        except OSError:
+            pass
+
+    counts: Counter[str] = Counter()
+    timeline: list[dict[str, Any]] = []
+    compactions: list[dict[str, Any]] = []
+    ctx_series: list[dict[str, Any]] = []
+    error_steps: list[dict[str, Any]] = []
+    tool_counter: Counter[str] = Counter()
+
+    total_think_ms = 0.0
+    total_tool_ms = 0.0
+    total_in = 0
+    total_cache = 0
+    total_out = 0
+    total_think_chars = 0
+    last_ts: float | None = None
+    last_type: str = ""
+    last_planner_tokens = 0
+    active_model = ""
+    latest_action_ev: dict[str, Any] = {}
+
+    with tp.open("r", encoding="utf-8", errors="replace") as fh:
+        for line in fh:
+            s = line.strip()
+            if not s:
+                continue
+            try:
+                obj = json.loads(s)
+            except json.JSONDecodeError:
+                continue
+            if not isinstance(obj, dict):
+                continue
+            etype = str(obj.get("type") or "UNKNOWN")
+            counts[etype] += 1
+            step_idx = int(obj.get("step_index") or 0)
+            ts_s = _parse_iso_ts_opt(obj.get("created_at"))
+            delta_ms = 0.0
+            if ts_s is not None and last_ts is not None and ts_s >= last_ts:
+                raw_d = (ts_s - last_ts) * 1000.0
+                delta_ms = min(raw_d, 600_000.0)
+            row: dict[str, Any] = {
+                "step": step_idx,
+                "type": etype,
+                "delta_ms": round(delta_ms, 1),
+                "status": str(obj.get("status") or "")[:24],
+            }
+
+            if etype == "PLANNER_RESPONSE":
+                if delta_ms < 600_000.0:
+                    total_think_ms += delta_ms
+                in_t = int(obj.get("input_tokens") or 0)
+                ca_t = int(obj.get("cache_read_tokens") or 0)
+                out_t = int(obj.get("output_tokens") or 0)
+                total_in += in_t
+                total_cache += ca_t
+                total_out += out_t
+                last_planner_tokens = in_t + ca_t
+                mdl = str(obj.get("model") or "")
+                if mdl:
+                    active_model = mdl
+                t_chars, resp_id = full_think_lens.get(
+                    step_idx,
+                    (len(obj.get("thinking") or "") if isinstance(obj.get("thinking"), str) else 0, ""),
+                )
+                total_think_chars += t_chars
+                tcalls = obj.get("tool_calls") if isinstance(obj.get("tool_calls"), list) else []
+                tnames = []
+                for tc in tcalls:
+                    nm = str(tc.get("name") or tc.get("tool") or "") if isinstance(tc, Mapping) else str(tc)
+                    if nm:
+                        tnames.append(nm[:32])
+                        tool_counter[nm[:32]] += 1
+                row.update({
+                    "model": mdl,
+                    "in_tok": in_t,
+                    "cache_tok": ca_t,
+                    "out_tok": out_t,
+                    "think_chars": t_chars,
+                    "think_est": (t_chars + 3) // 4,
+                    "tools": tnames[:4],
+                    "response_id": resp_id,
+                })
+                latest_action_ev = {
+                    "item_id": f"AGY-{chosen_cid[:8]}-STEP-{step_idx}",
+                    "agy_model": mdl or active_model or "gemini-4-neon-xhigh",
+                    "model": f"agy/{mdl or active_model or 'gemini-4-neon-xhigh'}",
+                    "input_tokens": in_t,
+                    "cache_read_tokens": ca_t,
+                    "output_tokens": out_t,
+                    "latency_ms": delta_ms,
+                    "tool_names": tnames[:6],
+                    "behavioral_regime": classify_behavioral_regime(tnames)["behavioral_regime"],
+                }
+            elif etype == "GENERIC":
+                if delta_ms < 600_000.0 and last_type in ("PLANNER_RESPONSE", "GENERIC"):
+                    total_tool_ms += delta_ms
+                ec = obj.get("exit_code")
+                has_err = bool(obj.get("error")) or (isinstance(ec, int) and ec != 0)
+                has_media = bool(obj.get("media"))
+                row.update({
+                    "exit_code": int(ec) if isinstance(ec, int) else None,
+                    "has_error": has_err,
+                    "has_media": has_media,
+                })
+                if has_err:
+                    error_steps.append({
+                        "step": step_idx,
+                        "exit_code": row["exit_code"],
+                        "delta_ms": row["delta_ms"],
+                        "status": row["status"],
+                    })
+            elif etype == "SYSTEM_MESSAGE":
+                content_s = str(obj.get("content") or "")
+                m_ctx = _CTX_PCT_RE.search(content_s)
+                if m_ctx:
+                    pct = float(m_ctx.group(1))
+                    tok_used = int(m_ctx.group(2).replace(",", ""))
+                    tok_ceil = int(m_ctx.group(3).replace(",", ""))
+                    ctx_pt = {"step": step_idx, "ctx_pct": pct, "tokens": tok_used, "ceiling": tok_ceil}
+                    ctx_series.append(ctx_pt)
+                    row["ctx_pct"] = pct
+                row["kind"] = (
+                    "subagent_msg" if "sender=" in content_s else
+                    ("context_hook" if m_ctx else
+                    ("btw_merge" if "BTW-MERGE" in content_s else "system_notice"))
+                )
+            elif etype == "CHECKPOINT":
+                in_c = int(obj.get("input_tokens") or 0)
+                ca_c = int(obj.get("cache_read_tokens") or 0)
+                cliff = {
+                    "step": step_idx,
+                    "pre_tokens": last_planner_tokens,
+                    "checkpoint_tokens": in_c + ca_c,
+                    "delta_ms": row["delta_ms"],
+                }
+                compactions.append(cliff)
+                row.update(cliff)
+            elif etype == "USER_INPUT":
+                row["has_media"] = bool(obj.get("media"))
+
+            timeline.append(row)
+            if ts_s is not None:
+                last_ts = ts_s
+            last_type = etype
+
+    tail_timeline = timeline[-max(32, min(int(max_events), 400)) :]
+    total_steps = sum(counts.values())
+    denom = total_in + total_cache
+    cache_hit_pct = round(100.0 * total_cache / max(1, denom), 2) if denom > 0 else 0.0
+    total_active_ms = total_think_ms + total_tool_ms
+    think_share_pct = round(100.0 * total_think_ms / max(1.0, total_active_ms), 1)
+    tool_share_pct = round(100.0 * total_tool_ms / max(1.0, total_active_ms), 1)
+    tool_behav = classify_behavioral_regime([t for t, c in tool_counter.items() for _ in range(min(c, 50))])
+
+    host_silicon: dict[str, Any] = {}
+    try:
+        load1, load5, load15 = (float(x) for x in Path("/proc/loadavg").read_text().split()[:3])
+        mem_kv = {}
+        for ml in Path("/proc/meminfo").read_text().splitlines()[:8]:
+            k, v = ml.split(":", 1)
+            mem_kv[k.strip()] = int(v.strip().split()[0])
+        mem_total_mb = round(mem_kv.get("MemTotal", 0) / 1024.0, 1)
+        mem_avail_mb = round(mem_kv.get("MemAvailable", 0) / 1024.0, 1)
+        host_silicon = {
+            "load_1m": load1,
+            "load_5m": load5,
+            "mem_total_mb": mem_total_mb,
+            "mem_avail_mb": mem_avail_mb,
+            "mem_used_pct": round(100.0 * (1.0 - mem_avail_mb / max(1.0, mem_total_mb)), 1),
+        }
+    except Exception:
+        host_silicon = {}
+
+    receipt: dict[str, Any] = {
+        "ok": True,
+        "contract": SESSION_SPINE_CONTRACT,
+        "conv_id": chosen_cid,
+        "conv_short": chosen_cid[:8],
+        "active_model": active_model or "gemini-4-neon-xhigh",
+        "gamma_id_weights": 0,
+        "logprobs_available": False,
+        "hidden_cot_text_exposed": False,
+        "total_steps": total_steps,
+        "event_counts": dict(counts),
+        "totals": {
+            "input_tokens": total_in,
+            "cache_read_tokens": total_cache,
+            "cache_hit_pct": cache_hit_pct,
+            "output_tokens": total_out,
+            "untruncated_thinking_chars": total_think_chars,
+            "thinking_tokens_est": (total_think_chars + 3) // 4,
+            "model_think_ms": round(total_think_ms, 1),
+            "tool_runtime_ms": round(total_tool_ms, 1),
+            "think_share_pct": think_share_pct,
+            "tool_share_pct": tool_share_pct,
+            "error_count": len(error_steps),
+            "compaction_count": len(compactions),
+        },
+        "behavioral_profile": tool_behav,
+        "top_tools": [{"tool": t, "count": int(c)} for t, c in tool_counter.most_common(10)],
+        "compactions": compactions,
+        "context_curve": ctx_series[-24:],
+        "recent_errors": error_steps[-16:],
+        "latest_action_event": latest_action_ev,
+        "host_silicon": host_silicon,
+        "timeline": tail_timeline,
+        "constitutional_invariants": dict(CONSTITUTIONAL_INVARIANTS),
+    }
+    receipt["receipt_sha384"] = _canonical_sha384(receipt)
+    return receipt
+
+
+def probe_pytorch_8080_live_weights(
+    prompt: str = "2+2=",
+    *,
+    mode: str = "direct",
+    layer_idx: int = -1,
+    tensor_name: str = "q_proj",
+    tau: float = 0.12,
+    top_k: int = 8,
+    grid_size: int = 24,
+    step_next_token: bool = False,
+    prefix_token_ids: Sequence[int] = (),
+    include_attention: bool = True,
+    include_causal_grad: bool = False,
+    base_url: str = DEFAULT_PYTORCH_URL,
+    timeout_s: float = 6.0,
+) -> dict[str, Any]:
+    """Query loopback PyTorch :8080 /v1/weights/live and return a SHA-384 sealed live weight frame."""
+    clean_base = _assert_loopback_url(base_url)
+    clean_mode = str(mode or "direct").strip().lower()
+    hosted_event: dict[str, Any] | None = None
+    if clean_mode == "agy_shadow":
+        spine = parse_full_session_telemetry_spine(max_events=120)
+        hosted_event = spine.get("latest_action_event") or {"agy_model": "gemini-4-neon-xhigh", "tool_names": ["read_file"]}
+        effective_prompt = build_action_only_witness_prompt(hosted_event)
+    else:
+        effective_prompt = str(prompt or "2+2=").strip()[:800]
+
+    raw = _http_post_json(
+        f"{clean_base}/v1/weights/live",
+        {
+            "messages": [{"role": "user", "content": effective_prompt}],
+            "layer_idx": int(layer_idx),
+            "tensor_name": str(tensor_name or "q_proj"),
+            "tau": float(tau),
+            "top_k": int(top_k),
+            "grid_size": int(grid_size),
+            "step_next_token": bool(step_next_token),
+            "prefix_token_ids": [int(x) for x in prefix_token_ids],
+            "include_attention": bool(include_attention),
+            "include_causal_grad": bool(include_causal_grad),
+        },
+        timeout_s=timeout_s,
+    )
+    if clean_mode == "agy_shadow":
+        raw["mode"] = "agy_shadow"
+        raw["hosted_gamma_id_weights"] = 0
+        raw["peer_gamma_id_weights"] = 1
+        raw["privacy_mode"] = "action_only"
+        raw["hosted_context"] = hosted_event
+    else:
+        raw["mode"] = clean_mode
+        raw["hosted_gamma_id_weights"] = None
+        raw["peer_gamma_id_weights"] = 1
+        raw["privacy_mode"] = "local_direct"
+    raw["bridge_contract"] = LIVE_WEIGHTS_CONTRACT
+    raw["constitutional_invariants"] = dict(CONSTITUTIONAL_INVARIANTS)
+    raw["receipt_sha384"] = _canonical_sha384(raw)
+    return raw
+
+
+def select_pytorch_8080_model(model_id: str, *, base_url: str = DEFAULT_PYTORCH_URL, timeout_s: float = 35.0) -> dict[str, Any]:
+    """Hot-swap the local open-weights PyTorch model loaded on 127.0.0.1:8080."""
+    clean_base = _assert_loopback_url(base_url)
+    return _http_post_json(f"{clean_base}/v1/models/select", {"model": str(model_id).strip()}, timeout_s=timeout_s)

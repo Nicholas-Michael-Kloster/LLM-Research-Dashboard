@@ -1503,6 +1503,9 @@ def build_desktop_html(worlds_dir: Path = DEFAULT_WORLDS_DIR) -> Path:
       <div class="tos-icon" onclick="openAtariStDesk('blitter')" title="R:\\ATARI_ST: Crawly Crypt 16-Manual Atari ST Stack (BLiTTER $FF8A00, GEMDOS/ARGV, XHDI 1.10/$UNIXMODE/DESKTOP.INF, ProGEM/Errata #1 &amp; Codecs)">
         <div class="tos-glyph">R:</div>ATARI ST
       </div>
+      <div class="tos-icon" onclick="openWeightsOscilloscope('manifold')" title="W:\\WEIGHTS: Live 3D PyTorch Weight &amp; Activation Oscilloscope (:8080 gamma_ID=1) + Full 5-Type Session Spine + Presentation Team 4-Slide Deck">
+        <div class="tos-glyph">W:</div>WEIGHTS
+      </div>
     </nav>
 
     <!-- WINDOW 1: CLARA (A:) -->
@@ -2491,6 +2494,7 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
             <button class="gem-btn" onclick="actTokenFlip('left_click',{})">Left-Click: F(S_t)</button>
             <button class="gem-btn" onclick="actTokenFlip('toggle_radial',{})">Radial Menu: F_i</button>
             <button class="gem-btn" id="tf-witness-btn" onclick="runTokenFlipShadowWitness('pytorch')">Run :8080 White-Box Witness (peer_gamma_ID=1)</button>
+            <button class="gem-btn" onclick="openWeightsOscilloscope('manifold')">Open W:\\WEIGHTS 3D Live</button>
             <button class="gem-btn" onclick="actTokenFlip('reset',{})">Reset S_0</button>
             <span class="status-pill" id="tf-status-pill">C99 libgem_token_flip.so</span>
           </div>
@@ -2528,6 +2532,106 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
               <pre id="bf-json-out" style="font-size:10.5px;white-space:pre-wrap;margin-top:6px;">Loading C99 Book Formula engine...</pre>
             </div>
           </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- WING 17D: W:\\WEIGHTS (LIVE 3D PYTORCH WEIGHT & ACTIVATION OSCILLOSCOPE + FULL 5-TYPE SPINE + PT2 4-SLIDE DECK) -->
+    <section class="gem-win hidden" id="win-weights" style="left:60px;top:16px;width:1160px;height:710px;z-index:498;">
+      <div class="win-title">
+        <span class="win-gadget" onclick="stopWeightsLoops();closeWin('win-weights')">x</span>
+        <span class="win-label">W:\\WEIGHTS :: Live 3D Transformer Manifold &amp; Weight Oscilloscope (:8080 gamma_ID=1) · Full Session Spine · PT 2.0</span>
+        <span class="win-gadget" onclick="maxWin('win-weights')">^</span>
+      </div>
+      <div class="win-info" id="wgt-banner">DIRECT LOCAL PYTORCH :8080 (gamma_id_weights=1) | Drag 3D Manifold to Orbit | Click Any Layer to Inspect Weights (Advisory Only)</div>
+      <div class="win-body" style="gap:6px;background:#0b0b0d;color:#e2e8f0;">
+        <div class="row" style="gap:5px;flex-wrap:wrap;align-items:center;">
+          <button class="gem-btn active" id="wgt-tab-manifold" onclick="setWeightsTab('manifold')">1. Live 3D Manifold + 2D Weights</button>
+          <button class="gem-btn" id="wgt-tab-spine" onclick="setWeightsTab('spine')">2. Full 5-Type Session Spine (agy)</button>
+          <button class="gem-btn" id="wgt-tab-pt2" onclick="setWeightsTab('pt2')">3. Presentation Team 2.0 (4-Slide Deck)</button>
+          <select id="wgt-model-sel" onchange="switchWeightsModel()" style="font-family:monospace;font-size:11px;padding:3px 6px;background:#111827;color:#e2e8f0;border:1px solid #334155;">
+            <option value="Qwen/Qwen2.5-0.5B-Instruct">Qwen2.5-0.5B (24L, Fast)</option>
+            <option value="HuggingFaceTB/SmolLM2-135M-Instruct">SmolLM2-135M (30L, Ultra)</option>
+            <option value="Qwen/Qwen2.5-1.5B-Instruct">Qwen2.5-1.5B (28L, High-Acc)</option>
+          </select>
+          <span class="status-pill" id="wgt-honesty-pill" style="background:#0f172a;color:#ec4899;border:1px solid #ec4899;">gamma_ID=1 (Local :8080)</span>
+          <span class="status-pill" id="wgt-meta-pill" style="background:#0f172a;color:#93c5fd;border:1px solid #3b82f6;">Ready</span>
+        </div>
+
+        <div class="row" style="gap:5px;flex-wrap:wrap;align-items:center;">
+          <input id="wgt-prompt" type="text" value="Explain why 2+2=4 in one sentence:" style="flex:1;min-width:210px;font-family:monospace;font-size:11px;padding:4px 7px;background:#070c16;color:#f8fafc;border:1px solid #334155;" onkeydown="if(event.key==='Enter') runWeightsProbe(false)" />
+          <select id="wgt-tensor" onchange="runWeightsProbe(false)" style="font-family:monospace;font-size:11px;padding:3px 5px;background:#111827;color:#e2e8f0;border:1px solid #334155;">
+            <option value="q_proj">q_proj (Attn Q)</option>
+            <option value="k_proj">k_proj (Attn K)</option>
+            <option value="v_proj">v_proj (Attn V)</option>
+            <option value="o_proj">o_proj (Attn O)</option>
+            <option value="gate_proj">gate_proj (MLP)</option>
+            <option value="up_proj">up_proj (MLP)</option>
+            <option value="down_proj">down_proj (MLP)</option>
+            <option value="lm_head">lm_head (Unembed)</option>
+          </select>
+          <label style="font-size:11px;font-family:monospace;">L:<input id="wgt-layer" type="number" value="12" min="0" max="29" onchange="runWeightsProbe(false)" style="width:44px;font-family:monospace;font-size:11px;background:#070c16;color:#f8fafc;border:1px solid #334155;padding:2px 4px;" /></label>
+          <label style="font-size:11px;font-family:monospace;">tau:<input id="wgt-tau" type="number" value="0.12" min="0.02" max="0.80" step="0.02" onchange="runWeightsProbe(false)" style="width:52px;font-family:monospace;font-size:11px;background:#070c16;color:#f8fafc;border:1px solid #334155;padding:2px 4px;" /></label>
+          <label style="font-size:10.5px;font-family:monospace;display:inline-flex;align-items:center;gap:3px;"><input id="wgt-causal" type="checkbox" onchange="runWeightsProbe(false)" />Causal Eq.5</label>
+          <button class="gem-btn active" onclick="resetWeightsPrefix();runWeightsProbe(false)">Probe</button>
+          <button class="gem-btn" onclick="runWeightsProbe(true)">Step +1 Tok</button>
+          <button class="gem-btn" id="wgt-stream-btn" onclick="toggleWeightsStream()">Play Live Stream</button>
+          <button class="gem-btn" id="wgt-agy-btn" onclick="toggleWeightsAgyShadow()">Auto-Follow agy</button>
+        </div>
+
+        <!-- TAB 1: LIVE 3D MANIFOLD + 2D PRECISION OSCILLOSCOPE -->
+        <div id="wgt-pane-manifold" style="display:flex;gap:8px;flex:1;min-height:0;">
+          <div style="flex:1.1;display:flex;flex-direction:column;gap:6px;min-width:0;">
+            <div style="border:1px solid #263654;background:#070c16;padding:6px;display:flex;flex-direction:column;gap:4px;flex:1;min-height:0;">
+              <div class="row" style="justify-content:space-between;align-items:center;font-family:monospace;font-size:10.5px;">
+                <strong style="color:#93c5fd;">3D Transformer Manifold (24L Plates · 3D Attention Arcs · Residual Ribbon · A_tau Attractor Plane)</strong>
+                <label style="font-size:10px;color:#94a3b8;"><input id="wgt-orbit" type="checkbox" checked /> Orbit</label>
+              </div>
+              <canvas id="wgt-canvas-3d" width="560" height="400" style="width:100%;flex:1;min-height:310px;background:#050811;cursor:grab;display:block;"></canvas>
+              <div id="wgt-tape" style="font-family:monospace;font-size:10.5px;color:#f472b6;background:#0b1120;border:1px solid #1e293b;padding:4px 7px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Token Tape: ready (click Step +1 Tok or Play Live Stream to watch autoregressive firing)</div>
+            </div>
+          </div>
+
+          <div style="flex:1.0;display:flex;flex-direction:column;gap:6px;min-width:0;">
+            <div style="display:flex;gap:6px;">
+              <div style="flex:1;border:1px solid #263654;background:#070c16;padding:6px;">
+                <div style="font-family:monospace;font-size:10px;color:#f472b6;margin-bottom:3px;" id="wgt-tile-hdr">Real Parameter Weight Matrix (24x24)</div>
+                <canvas id="wgt-canvas-tile" width="228" height="168" style="width:100%;height:152px;background:#050811;display:block;"></canvas>
+                <pre id="wgt-raw-floats" style="font-family:monospace;font-size:9px;color:#cbd5e1;margin:4px 0 0 0;line-height:1.25;overflow:auto;">Loading IEEE-754 weights...</pre>
+              </div>
+              <div style="flex:1;border:1px solid #263654;background:#070c16;padding:6px;">
+                <div style="font-family:monospace;font-size:10px;color:#93c5fd;margin-bottom:3px;">lm_head 8x8 Coupling + Top-8 Simplex</div>
+                <canvas id="wgt-canvas-head" width="228" height="168" style="width:100%;height:152px;background:#050811;display:block;"></canvas>
+                <pre id="wgt-dist-stats" style="font-family:monospace;font-size:9px;color:#cbd5e1;margin:4px 0 0 0;line-height:1.25;overflow:auto;">Loading distribution...</pre>
+              </div>
+            </div>
+            <div style="flex:1;border:1px solid #263654;background:#070c16;padding:6px;display:flex;flex-direction:column;min-height:0;">
+              <div style="font-family:monospace;font-size:10px;color:#e2e8f0;margin-bottom:3px;">24-Layer Logit-Lens Crystallization &amp; Residual Velocity (Click Any Layer Row to Inspect Weights)</div>
+              <canvas id="wgt-canvas-lens" width="490" height="196" style="width:100%;flex:1;min-height:168px;background:#050811;cursor:pointer;display:block;"></canvas>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 2: FULL 5-TYPE SESSION TELEMETRY SPINE -->
+        <div id="wgt-pane-spine" style="display:none;flex-direction:column;gap:6px;flex:1;min-height:0;">
+          <div class="row" style="gap:6px;flex-wrap:wrap;align-items:center;">
+            <button class="gem-btn active" onclick="loadWeightsSessionSpine()">Refresh Full Session Spine (5 Event Types)</button>
+            <span class="status-pill" id="wgt-spine-pill" style="background:#0f172a;color:#93c5fd;border:1px solid #3b82f6;">Hosted agy: gamma_ID=0 (0 prose leaked)</span>
+          </div>
+          <canvas id="wgt-canvas-spine" width="1110" height="250" style="width:100%;height:240px;border:1px solid #263654;background:#050811;display:block;"></canvas>
+          <div style="display:flex;gap:8px;flex:1;min-height:0;">
+            <pre id="wgt-spine-summary" style="flex:1;font-family:monospace;font-size:10.5px;background:#070c16;color:#e2e8f0;border:1px solid #263654;padding:8px;margin:0;overflow:auto;">Loading 5-type transcript spine...</pre>
+            <pre id="wgt-spine-errors" style="flex:1;font-family:monospace;font-size:10.5px;background:#070c16;color:#fda4af;border:1px solid #263654;padding:8px;margin:0;overflow:auto;">Loading errors, /compact cliffs &amp; host silicon...</pre>
+          </div>
+        </div>
+
+        <!-- TAB 3: PRESENTATION TEAM 2.0 4-SLIDE STORY DECK -->
+        <div id="wgt-pane-pt2" style="display:none;flex-direction:column;gap:6px;flex:1;min-height:0;">
+          <div class="row" style="gap:6px;flex-wrap:wrap;align-items:center;">
+            <button class="gem-btn active" onclick="loadWeightsPt2Deck()">Compile Live 4-Slide Appendix-F .PTS Deck</button>
+            <span class="status-pill" id="wgt-pt2-pill" style="background:#0f172a;color:#f472b6;border:1px solid #ec4899;">WEIGHTS1..4.PTS</span>
+          </div>
+          <div id="wgt-pt2-grid" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;flex:1;overflow:auto;"></div>
         </div>
       </div>
     </section>
@@ -2962,6 +3066,596 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
       if (clk) clk.textContent = d.clocks_ascii || "";
       const jout = document.getElementById("bf-json-out");
       if (jout) jout.textContent = JSON.stringify(d.receipt || d, null, 2);
+    };
+
+    // --- W:\\WEIGHTS: Live 3D Transformer Manifold + 2D Weight Oscilloscope + 5-Type Spine + PT2 ---
+    const _wgtState = {
+      frame: null,
+      spine: null,
+      prefixIds: [],
+      streamTimer: null,
+      agyTimer: null,
+      yaw: 0.62,
+      pitch: 0.36,
+      dragging: false,
+      lastX: 0,
+      lastY: 0,
+      animRaf: null,
+    };
+
+    window.stopWeightsLoops = () => {
+      if (_wgtState.streamTimer) { clearInterval(_wgtState.streamTimer); _wgtState.streamTimer = null; }
+      if (_wgtState.agyTimer) { clearInterval(_wgtState.agyTimer); _wgtState.agyTimer = null; }
+      if (_wgtState.animRaf) { cancelAnimationFrame(_wgtState.animRaf); _wgtState.animRaf = null; }
+      const sb = document.getElementById("wgt-stream-btn");
+      if (sb) { sb.textContent = "Play Live Stream"; sb.classList.remove("active"); }
+      const ab = document.getElementById("wgt-agy-btn");
+      if (ab) { ab.textContent = "Auto-Follow agy"; ab.classList.remove("active"); }
+    };
+
+    window.resetWeightsPrefix = () => { _wgtState.prefixIds = []; };
+
+    window.openWeightsOscilloscope = (tab, maximize) => {
+      openWin("win-weights");
+      const w = document.getElementById("win-weights");
+      if (maximize && w) w.classList.add("maximized");
+      setWeightsTab(tab || "manifold");
+      if (!_wgtState.frame) runWeightsProbe(false);
+      startWeights3DLoop();
+    };
+
+    window.setWeightsTab = (tab) => {
+      ["manifold", "spine", "pt2"].forEach(k => {
+        const p = document.getElementById(`wgt-pane-${k}`);
+        const b = document.getElementById(`wgt-tab-${k}`);
+        if (p) p.style.display = (k === tab) ? "flex" : "none";
+        if (b) b.classList.toggle("active", k === tab);
+      });
+      if (tab === "spine") loadWeightsSessionSpine();
+      if (tab === "pt2") loadWeightsPt2Deck();
+    };
+
+    function _signedColor(v) {
+      const c = Math.max(-1, Math.min(1, Number(v) || 0));
+      if (c >= 0) {
+        const r = Math.round(14 + c * 222);
+        const g = Math.round(18 + c * 54);
+        const b = Math.round(28 + c * 125);
+        return `rgb(${r},${g},${b})`;
+      } else {
+        const a = -c;
+        const r = Math.round(14 + a * 45);
+        const g = Math.round(18 + a * 114);
+        const b = Math.round(28 + a * 218);
+        return `rgb(${r},${g},${b})`;
+      }
+    }
+
+    function _proj3D(x, y, z, cx, cy, scale) {
+      const cyaw = Math.cos(_wgtState.yaw), syaw = Math.sin(_wgtState.yaw);
+      const cp = Math.cos(_wgtState.pitch), sp = Math.sin(_wgtState.pitch);
+      const x1 = x * cyaw - y * syaw;
+      const y1 = x * syaw + y * cyaw;
+      const y2 = y1 * cp - z * sp;
+      const z2 = y1 * sp + z * cp;
+      const fov = 4.6 / (4.6 + y2 * 0.45);
+      return { sx: cx + x1 * scale * fov, sy: cy - z2 * scale * fov, depth: y2, fov };
+    }
+
+    function renderWeights3DManifold() {
+      const cv = document.getElementById("wgt-canvas-3d");
+      const d = _wgtState.frame;
+      if (!cv || !d) return;
+      const ctx = cv.getContext("2d");
+      const W = cv.width, H = cv.height;
+      ctx.fillStyle = "#050811";
+      ctx.fillRect(0, 0, W, H);
+
+      const cx = W * 0.50, cy = H * 0.54, sc = Math.min(W, H) * 0.25;
+      const ll = d.logit_lens || [];
+      const nL = Math.max(1, ll.length);
+      const selL = Number(d.layer_idx || 0);
+      const maxH = Math.max(1, ...ll.map(r => Number(r.h_norm || 0)));
+      const maxV = Math.max(1, ...ll.map(r => Number(r.vel_norm || 0)));
+
+      // 1. Stacked 3D Layer Plates (L0 bottom -> L_{n-1} top)
+      for (let i = 0; i < nL; i++) {
+        const z = -1.35 + (2.35 * i) / Math.max(1, nL - 1);
+        const rInfo = ll[i] || {};
+        const vNorm = Number(rInfo.vel_norm || 0) / maxV;
+        const isSel = (i === selL);
+        const half = isSel ? 1.18 : 0.96;
+        const c0 = _proj3D(-half, -half, z, cx, cy, sc);
+        const c1 = _proj3D(half, -half, z, cx, cy, sc);
+        const c2 = _proj3D(half, half, z, cx, cy, sc);
+        const c3 = _proj3D(-half, half, z, cx, cy, sc);
+
+        ctx.beginPath();
+        ctx.moveTo(c0.sx, c0.sy); ctx.lineTo(c1.sx, c1.sy);
+        ctx.lineTo(c2.sx, c2.sy); ctx.lineTo(c3.sx, c3.sy);
+        ctx.closePath();
+        ctx.fillStyle = isSel
+          ? "rgba(236,72,153,0.22)"
+          : (vNorm > 0.65 ? "rgba(236,72,153,0.09)" : "rgba(59,130,246,0.06)");
+        ctx.fill();
+        ctx.strokeStyle = isSel ? "#f472b6" : (i % 4 === 0 ? "rgba(147,197,253,0.45)" : "rgba(51,65,85,0.42)");
+        ctx.lineWidth = isSel ? 1.8 : 0.75;
+        ctx.stroke();
+
+        // Residual activation pulse bar across plate
+        const wave = rInfo.wave_32 || [];
+        if (wave.length >= 8 && (isSel || i % 3 === 0)) {
+          ctx.beginPath();
+          for (let k = 0; k < 8; k++) {
+            const wx = -half * 0.8 + (1.6 * half * k) / 7;
+            const wy = wave[k * 4] * 0.45;
+            const wp = _proj3D(wx, wy, z, cx, cy, sc);
+            if (k === 0) ctx.moveTo(wp.sx, wp.sy); else ctx.lineTo(wp.sx, wp.sy);
+          }
+          ctx.strokeStyle = isSel ? "#facc15" : "rgba(96,165,250,0.45)";
+          ctx.lineWidth = isSel ? 1.6 : 0.9;
+          ctx.stroke();
+        }
+        if (i === 0 || i === selL || i === nL - 1) {
+          ctx.fillStyle = isSel ? "#facc15" : "#94a3b8";
+          ctx.font = "9px monospace";
+          ctx.fillText(`L${i} ${String(rInfo.top_token || "").slice(0, 8)}`, c1.sx + 4, c1.sy + 3);
+        }
+      }
+
+      // 2. 3D Multi-Head Attention Arcs curving across active layers
+      const attn = d.attention_3d || {};
+      const arcs = attn.arcs || [];
+      const nTok = Math.max(2, (attn.tokens || []).length);
+      for (let a = 0; a < arcs.length; a++) {
+        const arc = arcs[a];
+        if (arc.layer !== selL && arc.layer % 4 !== 0) continue;
+        const z = -1.35 + (2.35 * arc.layer) / Math.max(1, nL - 1);
+        const xSrc = -0.85 + (1.70 * arc.src) / Math.max(1, nTok - 1);
+        const xDst = -0.85 + (1.70 * arc.dst) / Math.max(1, nTok - 1);
+        const yOff = -0.65 + (1.30 * (arc.head % 7)) / 6;
+        const p0 = _proj3D(xSrc, yOff, z, cx, cy, sc);
+        const pm = _proj3D((xSrc + xDst) * 0.5, yOff - 0.35, z + 0.16, cx, cy, sc);
+        const p1 = _proj3D(xDst, yOff, z, cx, cy, sc);
+        ctx.beginPath();
+        ctx.moveTo(p0.sx, p0.sy);
+        ctx.quadraticCurveTo(pm.sx, pm.sy, p1.sx, p1.sy);
+        const alpha = Math.min(0.85, 0.20 + Number(arc.weight || 0.2) * 0.75);
+        ctx.strokeStyle = arc.layer === selL ? `rgba(244,114,182,${alpha})` : `rgba(56,189,248,${alpha * 0.55})`;
+        ctx.lineWidth = arc.layer === selL ? 1.5 : 0.85;
+        ctx.stroke();
+      }
+
+      // 3. Glowing Residual Stream Velocity Ribbon (L0 -> L_{n-1})
+      ctx.beginPath();
+      for (let i = 0; i < nL; i++) {
+        const r = ll[i] || {};
+        const z = -1.35 + (2.35 * i) / Math.max(1, nL - 1);
+        const ang = (Number(r.turn_deg || 0) * Math.PI) / 90.0 + i * 0.22;
+        const rad = 0.15 + 0.62 * (Number(r.vel_norm || 0) / maxV);
+        const pt = _proj3D(rad * Math.cos(ang), rad * Math.sin(ang), z, cx, cy, sc);
+        if (i === 0) ctx.moveTo(pt.sx, pt.sy); else ctx.lineTo(pt.sx, pt.sy);
+      }
+      ctx.strokeStyle = "#38bdf8";
+      ctx.lineWidth = 2.4;
+      ctx.stroke();
+
+      // 4. Horizontal A_tau(p) Threshold Plane + Top-8 lm_head Attractor Spheres
+      const dist = d.distribution || {};
+      const tau = Number(dist.tau || 0.12);
+      const zBase = 1.18;
+      const zTau = zBase + Math.min(0.75, tau * 0.85);
+      const tp0 = _proj3D(-1.05, -1.05, zTau, cx, cy, sc);
+      const tp1 = _proj3D(1.05, -1.05, zTau, cx, cy, sc);
+      const tp2 = _proj3D(1.05, 1.05, zTau, cx, cy, sc);
+      const tp3 = _proj3D(-1.05, 1.05, zTau, cx, cy, sc);
+      ctx.beginPath();
+      ctx.moveTo(tp0.sx, tp0.sy); ctx.lineTo(tp1.sx, tp1.sy);
+      ctx.lineTo(tp2.sx, tp2.sy); ctx.lineTo(tp3.sx, tp3.sy);
+      ctx.closePath();
+      ctx.fillStyle = "rgba(250,204,21,0.10)";
+      ctx.fill();
+      ctx.strokeStyle = "rgba(250,204,21,0.75)";
+      ctx.setLineDash([4, 3]);
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+      ctx.setLineDash([]);
+      const rightCorner = [tp0, tp1, tp2, tp3].reduce((a, b) => (b.sx > a.sx ? b : a), tp0);
+      ctx.fillStyle = "#facc15";
+      ctx.font = "9.5px monospace";
+      ctx.fillText(`A_tau=${dist.a_tau} (tau=${tau.toFixed(2)})`, Math.min(W - 148, rightCorner.sx + 6), Math.max(62, rightCorner.sy + 3));
+
+      const attrs = ((d.lm_head_coupling || {}).attractors_3d) || [];
+      attrs.forEach(at => {
+        const zA = zBase + Math.min(0.85, Number(at.prob || 0) * 0.85);
+        const pFoot = _proj3D(at.x, at.y, zBase - 0.18, cx, cy, sc);
+        const pTop = _proj3D(at.x, at.y, zA, cx, cy, sc);
+        ctx.beginPath();
+        ctx.moveTo(pFoot.sx, pFoot.sy);
+        ctx.lineTo(pTop.sx, pTop.sy);
+        ctx.strokeStyle = at.above_tau ? "rgba(236,72,153,0.75)" : "rgba(100,116,139,0.45)";
+        ctx.lineWidth = at.above_tau ? 1.6 : 0.9;
+        ctx.stroke();
+
+        const rSph = at.above_tau ? (5.5 + Number(at.prob || 0) * 8.0) : 3.8;
+        ctx.beginPath();
+        ctx.arc(pTop.sx, pTop.sy, rSph, 0, Math.PI * 2);
+        ctx.fillStyle = at.above_tau ? "#ec4899" : "#3b82f6";
+        ctx.fill();
+        ctx.strokeStyle = at.above_tau ? "#fdf2f8" : "#93c5fd";
+        ctx.lineWidth = 1.0;
+        ctx.stroke();
+        if (at.rank < 4 || at.above_tau) {
+          const lbl = `${String(at.token || "").trim() || JSON.stringify(at.token)} (${(at.prob * 100).toFixed(1)}%)`;
+          const ly = pTop.sy + (at.rank === 0 ? -rSph - 4 : (at.rank % 2 === 1 ? 12 : -5));
+          const lx = Math.min(W - 95, pTop.sx + rSph + 4);
+          ctx.fillStyle = "rgba(5,8,17,0.78)";
+          ctx.fillRect(lx - 2, ly - 9, Math.min(110, lbl.length * 6.0 + 4), 11);
+          ctx.fillStyle = at.above_tau ? "#f8fafc" : "#94a3b8";
+          ctx.font = "9.5px monospace";
+          ctx.fillText(lbl, lx, ly);
+        }
+      });
+
+      // Top-left compact HUD
+      ctx.fillStyle = "rgba(11,17,32,0.86)";
+      ctx.fillRect(8, 8, 265, 42);
+      ctx.strokeStyle = "#334155";
+      ctx.strokeRect(8, 8, 265, 42);
+      ctx.fillStyle = "#e2e8f0";
+      ctx.font = "10px monospace";
+      ctx.fillText(`${String(d.model || "").split("/").pop()} | ${nL}L x ${d.num_heads || 0}H | ${d.compute_ms || 0}ms`, 14, 23);
+      ctx.fillStyle = "#f472b6";
+      ctx.fillText(`A_tau=${dist.a_tau} | Phi_4=${Number(dist.phi4 || 0).toFixed(3)} | H=${Number(dist.h_nats || 0).toFixed(2)} | ${dist.decision_gate}`, 14, 40);
+    }
+
+    function renderWeights2DPanels() {
+      const d = _wgtState.frame;
+      if (!d) return;
+      // 1. 24x24 Signed Parameter Weight Matrix Heatmap
+      const wt = d.weight_tile || {};
+      const tile = wt.heatmap || [];
+      const cvT = document.getElementById("wgt-canvas-tile");
+      if (cvT && tile.length) {
+        const ctx = cvT.getContext("2d");
+        const W = cvT.width, H = cvT.height;
+        ctx.fillStyle = "#050811"; ctx.fillRect(0, 0, W, H);
+        const rows = tile.length, cols = tile[0].length;
+        const cw = W / cols, ch = H / rows;
+        for (let r = 0; r < rows; r++) {
+          for (let c = 0; c < cols; c++) {
+            ctx.fillStyle = _signedColor(tile[r][c]);
+            ctx.fillRect(c * cw, r * ch, cw + 0.5, ch + 0.5);
+          }
+        }
+      }
+      const hdr = document.getElementById("wgt-tile-hdr");
+      if (hdr) hdr.textContent = `L${d.layer_idx} ${d.tensor_name} ${(wt.shape || []).join("x")} (${wt.dtype || "f32"}) ||W||_F=${wt.frobenius_norm}`;
+      const rf = document.getElementById("wgt-raw-floats");
+      if (rf) {
+        const sl = (wt.raw_slice_4x4 || []).map(row => row.map(v => (v >= 0 ? "+" : "") + Number(v).toFixed(4)).join(" ")).join("\\n");
+        rf.textContent = `min=${wt.min} max=${wt.max} std=${wt.std} zero<0.01:${wt.sparsity_pct}%\\n${sl}`;
+      }
+
+      // 2. lm_head 8x8 Cosine Coupling + Top-8 Simplex Bars
+      const lm = d.lm_head_coupling || {};
+      const cmat = lm.cosine_matrix || [];
+      const cvH = document.getElementById("wgt-canvas-head");
+      if (cvH) {
+        const ctx = cvH.getContext("2d");
+        const W = cvH.width, H = cvH.height;
+        ctx.fillStyle = "#050811"; ctx.fillRect(0, 0, W, H);
+        const k = cmat.length;
+        const sq = Math.min(H - 12, W * 0.48);
+        if (k > 0) {
+          const cell = sq / k;
+          for (let i = 0; i < k; i++) {
+            for (let j = 0; j < k; j++) {
+              ctx.fillStyle = _signedColor(cmat[i][j]);
+              ctx.fillRect(4 + j * cell, 6 + i * cell, cell - 0.5, cell - 0.5);
+            }
+          }
+        }
+        const bx0 = sq + 14;
+        const bw = W - bx0 - 8;
+        const toks = lm.tokens || [];
+        const probs = lm.probs || [];
+        const tau = Number((d.distribution || {}).tau || 0.12);
+        const rowH = (H - 14) / Math.max(1, toks.length);
+        // Tau threshold vertical line
+        const tx = bx0 + Math.min(1, tau) * bw;
+        ctx.strokeStyle = "#facc15"; ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.moveTo(tx, 4); ctx.lineTo(tx, H - 6); ctx.stroke();
+        for (let i = 0; i < toks.length; i++) {
+          const py = 8 + i * rowH;
+          const p = Number(probs[i] || 0);
+          ctx.fillStyle = p > tau ? "#ec4899" : "#3b82f6";
+          ctx.fillRect(bx0, py, Math.max(2, p * bw), Math.max(5, rowH - 5));
+          ctx.fillStyle = "#f8fafc"; ctx.font = "9px monospace";
+          ctx.fillText(`${String(toks[i]).slice(0, 7)} ${(p * 100).toFixed(1)}%`, bx0 + 2, py + Math.max(7, rowH - 6));
+        }
+      }
+      const ds = document.getElementById("wgt-dist-stats");
+      if (ds) {
+        const dist = d.distribution || {};
+        const caus = d.causal_sensitivity || [];
+        const topC = caus.length ? caus.reduce((a, b) => (b.grad_norm > a.grad_norm ? b : a), caus[0]) : null;
+        ds.textContent =
+          `top='${dist.top_token}' p=${Number(dist.top_prob || 0).toFixed(3)} tail=${Number(dist.tail_mass || 0).toFixed(4)}\\n` +
+          `A_tau=${dist.a_tau} Phi4=${Number(dist.phi4 || 0).toFixed(3)} H=${Number(dist.h_nats || 0).toFixed(2)} [${dist.decision_gate}]\\n` +
+          (topC ? `Causal Eq.5 peak: '${topC.token}' ||dA/de||=${topC.grad_norm}` : `Attn3D arcs=${((d.attention_3d || {}).arcs || []).length} | SHA-384 ${String(d.receipt_sha384 || "").slice(0, 14)}`);
+      }
+
+      // 3. 24-Layer Logit-Lens Crystallization Ladder
+      const cvL = document.getElementById("wgt-canvas-lens");
+      const ll = d.logit_lens || [];
+      if (cvL && ll.length) {
+        const ctx = cvL.getContext("2d");
+        const W = cvL.width, H = cvL.height;
+        ctx.fillStyle = "#050811"; ctx.fillRect(0, 0, W, H);
+        const n = ll.length;
+        const colW = W / n;
+        const maxVel = Math.max(1, ...ll.map(r => Number(r.vel_norm || 0)));
+        const selL = Number(d.layer_idx || 0);
+        for (let i = 0; i < n; i++) {
+          const r = ll[i];
+          const x = i * colW;
+          if (i === selL) {
+            ctx.fillStyle = "rgba(236,72,153,0.22)";
+            ctx.fillRect(x, 0, colW, H);
+          }
+          const vh = (Number(r.vel_norm || 0) / maxVel) * (H - 52);
+          ctx.fillStyle = i === selL ? "#f472b6" : "#3b82f6";
+          ctx.fillRect(x + 2, H - 30 - vh, Math.max(3, colW - 4), vh);
+          // Phi_4 dot overlay
+          const py = H - 30 - Number(r.phi4 || 0) * (H - 52);
+          ctx.fillStyle = "#facc15";
+          ctx.fillRect(x + colW * 0.5 - 2, py - 2, 4, 4);
+          if (i % 2 === 0 || i === selL || i === n - 1) {
+            ctx.fillStyle = i === selL ? "#facc15" : "#94a3b8";
+            ctx.font = "8.5px monospace";
+            ctx.fillText(`L${i}`, x + 1, H - 16);
+          }
+          if (i === 0 || i === Math.floor(n / 2) || i === selL || i === n - 1) {
+            ctx.fillStyle = "#e2e8f0"; ctx.font = "8.5px monospace";
+            ctx.fillText(String(r.top_token || "").slice(0, 6), x + 1, 12 + (i % 2) * 11);
+          }
+        }
+        ctx.fillStyle = "#94a3b8"; ctx.font = "9px monospace";
+        ctx.fillText("Bars=Residual Velocity ||dh_l|| | Gold=Phi_4(p_l) | Click any column to switch layer", 6, H - 4);
+      }
+    }
+
+    function startWeights3DLoop() {
+      if (_wgtState.animRaf) return;
+      const cv = document.getElementById("wgt-canvas-3d");
+      if (cv && !cv._wgtBound) {
+        cv._wgtBound = true;
+        cv.addEventListener("mousedown", (e) => { _wgtState.dragging = true; _wgtState.lastX = e.clientX; _wgtState.lastY = e.clientY; });
+        window.addEventListener("mouseup", () => { _wgtState.dragging = false; });
+        window.addEventListener("mousemove", (e) => {
+          if (!_wgtState.dragging) return;
+          _wgtState.yaw += (e.clientX - _wgtState.lastX) * 0.01;
+          _wgtState.pitch = Math.max(-1.1, Math.min(1.1, _wgtState.pitch + (e.clientY - _wgtState.lastY) * 0.01));
+          _wgtState.lastX = e.clientX; _wgtState.lastY = e.clientY;
+        });
+      }
+      const cvL = document.getElementById("wgt-canvas-lens");
+      if (cvL && !cvL._wgtBound) {
+        cvL._wgtBound = true;
+        cvL.addEventListener("click", (e) => {
+          const d = _wgtState.frame;
+          if (!d || !(d.logit_lens || []).length) return;
+          const rect = cvL.getBoundingClientRect();
+          const idx = Math.max(0, Math.min(d.logit_lens.length - 1, Math.floor(((e.clientX - rect.left) / rect.width) * d.logit_lens.length)));
+          const inp = document.getElementById("wgt-layer");
+          if (inp) inp.value = String(idx);
+          runWeightsProbe(false);
+        });
+      }
+      const tick = () => {
+        const w = document.getElementById("win-weights");
+        if (!w || w.classList.contains("hidden")) { _wgtState.animRaf = null; return; }
+        const orb = document.getElementById("wgt-orbit");
+        if (orb && orb.checked && !_wgtState.dragging) _wgtState.yaw += 0.008;
+        renderWeights3DManifold();
+        _wgtState.animRaf = requestAnimationFrame(tick);
+      };
+      _wgtState.animRaf = requestAnimationFrame(tick);
+    }
+
+    window.runWeightsProbe = async (stepNext, overrideMode) => {
+      if (!IS_HTTP) return;
+      const prompt = (document.getElementById("wgt-prompt") || {}).value || "2+2=";
+      const tensor = (document.getElementById("wgt-tensor") || {}).value || "q_proj";
+      const layer = Number((document.getElementById("wgt-layer") || {}).value || 12);
+      const tau = Number((document.getElementById("wgt-tau") || {}).value || 0.12);
+      const causal = Boolean((document.getElementById("wgt-causal") || {}).checked);
+      const mode = overrideMode || (stepNext ? "token_step" : "direct");
+      const r = await fetch("/api/rome/weights/live", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mode,
+          prompt,
+          layer_idx: layer,
+          tensor_name: tensor,
+          tau,
+          step_next_token: Boolean(stepNext),
+          prefix_token_ids: _wgtState.prefixIds,
+          include_attention: true,
+          include_causal_grad: causal,
+        }),
+      });
+      if (!r.ok) return;
+      const d = await r.json();
+      if (!d.ok) return;
+      _wgtState.frame = d;
+      if (d.stream_step && Array.isArray(d.stream_step.prefix_token_ids)) {
+        _wgtState.prefixIds = d.stream_step.prefix_token_ids;
+      }
+      const hp = document.getElementById("wgt-honesty-pill");
+      const bn = document.getElementById("wgt-banner");
+      if (d.mode === "agy_shadow") {
+        if (hp) hp.textContent = "Hosted agy: gamma=0 | Witness :8080: peer_gamma=1";
+        if (bn) bn.textContent = `AGY AUTO-SHADOW (action_only, 0 prose) | Hosted gamma_ID=0 vs Local :8080 ${d.model} peer_gamma_ID=1`;
+      } else {
+        if (hp) hp.textContent = `DIRECT LOCAL :8080 | gamma_ID=${d.gamma_id_weights}`;
+        if (bn) bn.textContent = `DIRECT LOCAL PYTORCH :8080 (gamma_id_weights=1) | ${d.model} (${d.num_layers}L x ${d.num_heads}H) | Drag 3D to Orbit`;
+      }
+      const mp = document.getElementById("wgt-meta-pill");
+      if (mp) mp.textContent = `${d.compute_ms}ms | A_tau=${d.distribution.a_tau} | Phi4=${d.distribution.phi4}`;
+      const tape = document.getElementById("wgt-tape");
+      if (tape) {
+        const gen = (d.stream_step && d.stream_step.generated_text) ? d.stream_step.generated_text : "(click Step +1 Tok)";
+        tape.textContent = `Token Tape [${_wgtState.prefixIds.length} tok]: ${gen}   | Next: '${d.distribution.top_token}' (${(d.distribution.top_prob * 100).toFixed(1)}%)`;
+      }
+      renderWeights2DPanels();
+      renderWeights3DManifold();
+    };
+
+    window.toggleWeightsStream = () => {
+      const btn = document.getElementById("wgt-stream-btn");
+      if (_wgtState.streamTimer) {
+        clearInterval(_wgtState.streamTimer);
+        _wgtState.streamTimer = null;
+        if (btn) { btn.textContent = "Play Live Stream"; btn.classList.remove("active"); }
+        return;
+      }
+      if (btn) { btn.textContent = "Stop Live Stream"; btn.classList.add("active"); }
+      runWeightsProbe(true);
+      _wgtState.streamTimer = setInterval(() => {
+        if (_wgtState.prefixIds.length >= 28) _wgtState.prefixIds = [];
+        runWeightsProbe(true);
+      }, 650);
+    };
+
+    window.toggleWeightsAgyShadow = () => {
+      const btn = document.getElementById("wgt-agy-btn");
+      if (_wgtState.agyTimer) {
+        clearInterval(_wgtState.agyTimer);
+        _wgtState.agyTimer = null;
+        if (btn) { btn.textContent = "Auto-Follow agy"; btn.classList.remove("active"); }
+        return;
+      }
+      if (btn) { btn.textContent = "Stop agy Shadow"; btn.classList.add("active"); }
+      runWeightsProbe(false, "agy_shadow");
+      _wgtState.agyTimer = setInterval(() => runWeightsProbe(false, "agy_shadow"), 2500);
+    };
+
+    window.switchWeightsModel = async () => {
+      if (!IS_HTTP) return;
+      const sel = document.getElementById("wgt-model-sel");
+      const mp = document.getElementById("wgt-meta-pill");
+      if (!sel) return;
+      if (mp) mp.textContent = "Loading local PyTorch weights...";
+      const r = await fetch("/api/rome/weights/select-model", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ model: sel.value }),
+      });
+      if (r.ok) {
+        _wgtState.prefixIds = [];
+        runWeightsProbe(false);
+      }
+    };
+
+    window.loadWeightsSessionSpine = async () => {
+      if (!IS_HTTP) return;
+      const r = await fetch("/api/rome/weights/session-spine");
+      if (!r.ok) return;
+      const s = await r.json();
+      _wgtState.spine = s;
+      const pill = document.getElementById("wgt-spine-pill");
+      if (pill) pill.textContent = `Session ${s.conv_short} | ${s.total_steps} steps | gamma_ID=0 | Cache ${s.totals.cache_hit_pct}% | Think ${s.totals.think_share_pct}% vs Tool ${s.totals.tool_share_pct}%`;
+      const sum = document.getElementById("wgt-spine-summary");
+      if (sum) {
+        sum.textContent = JSON.stringify({
+          contract: s.contract,
+          conv_id: s.conv_id,
+          gamma_id_weights: s.gamma_id_weights,
+          hidden_cot_text_exposed: s.hidden_cot_text_exposed,
+          event_counts: s.event_counts,
+          totals: s.totals,
+          behavioral_profile: s.behavioral_profile,
+          top_tools: s.top_tools,
+        }, null, 2);
+      }
+      const errs = document.getElementById("wgt-spine-errors");
+      if (errs) {
+        errs.textContent = JSON.stringify({
+          compactions_cliffs: s.compactions,
+          context_curve: s.context_curve,
+          recent_errors: s.recent_errors,
+          host_silicon: s.host_silicon,
+          receipt_sha384: s.receipt_sha384,
+        }, null, 2);
+      }
+      // Draw 5-type timeline canvas
+      const cv = document.getElementById("wgt-canvas-spine");
+      const tl = s.timeline || [];
+      if (cv && tl.length) {
+        const ctx = cv.getContext("2d");
+        const W = cv.width, H = cv.height;
+        ctx.fillStyle = "#050811"; ctx.fillRect(0, 0, W, H);
+        const bw = W / tl.length;
+        const maxD = Math.max(5000, ...tl.map(x => Math.min(120000, Number(x.delta_ms || 0))));
+        for (let i = 0; i < tl.length; i++) {
+          const ev = tl[i];
+          const x = i * bw;
+          const dh = Math.max(4, (Math.min(120000, Number(ev.delta_ms || 0)) / maxD) * (H - 46));
+          let col = "#64748b";
+          if (ev.type === "PLANNER_RESPONSE") col = "#3b82f6";
+          else if (ev.type === "GENERIC") col = ev.has_error ? "#ef4444" : "#10b981";
+          else if (ev.type === "SYSTEM_MESSAGE") col = "#f59e0b";
+          else if (ev.type === "CHECKPOINT") col = "#ec4899";
+          else if (ev.type === "USER_INPUT") col = "#f8fafc";
+          ctx.fillStyle = col;
+          ctx.fillRect(x, H - 22 - dh, Math.max(1.5, bw - 0.3), dh);
+          if (ev.type === "CHECKPOINT") {
+            ctx.strokeStyle = "#ec4899"; ctx.lineWidth = 2;
+            ctx.beginPath(); ctx.moveTo(x, 12); ctx.lineTo(x, H - 22); ctx.stroke();
+            ctx.fillStyle = "#f472b6"; ctx.font = "9px monospace";
+            ctx.fillText("/compact", x + 3, 22);
+          }
+        }
+        ctx.fillStyle = "#cbd5e1"; ctx.font = "10px monospace";
+        ctx.fillText("Blue=PLANNER Think | Green=GENERIC Tool | Red=Tool Error | Amber=SYSTEM | Pink=/compact Cliff | White=USER", 8, H - 6);
+      }
+    };
+
+    window.loadWeightsPt2Deck = async () => {
+      if (!IS_HTTP) return;
+      const prompt = (document.getElementById("wgt-prompt") || {}).value || "Explain why 2+2=4 in one sentence:";
+      const tensor = (document.getElementById("wgt-tensor") || {}).value || "q_proj";
+      const layer = Number((document.getElementById("wgt-layer") || {}).value || 12);
+      const tau = Number((document.getElementById("wgt-tau") || {}).value || 0.12);
+      const causal = Boolean((document.getElementById("wgt-causal") || {}).checked);
+      const r = await fetch("/api/rome/weights/pt2-deck", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ prompt, layer_idx: layer, tensor_name: tensor, tau, include_causal_grad: causal }),
+      });
+      if (!r.ok) return;
+      const d = await r.json();
+      const pill = document.getElementById("wgt-pt2-pill");
+      if (pill) pill.textContent = `${d.slide_count} Compiled Appendix-F .PTS Slides | SHA-384 ${String(d.sha384 || "").slice(0, 12)}`;
+      const grid = document.getElementById("wgt-pt2-grid");
+      if (!grid) return;
+      grid.innerHTML = "";
+      (d.slides || []).forEach(sl => {
+        const card = document.createElement("div");
+        card.style.cssText = "border:1px solid #334155;background:#070c16;padding:10px;font-family:monospace;font-size:10.5px;display:flex;flex-direction:column;gap:5px;";
+        const kpis = (sl.kpis || []).map(kv => `<span style="border:1px solid #1e293b;background:#0f172a;padding:2px 6px;color:#93c5fd;">${kv[0]}: <b style="color:#f8fafc;">${kv[1]}</b></span>`).join(" ");
+        const buls = (sl.bullets || []).map(b => `<div style="color:#cbd5e1;">- ${b}</div>`).join("");
+        card.innerHTML = `<div style="color:#f472b6;font-weight:bold;">${sl.slide_id} · ${sl.filename} (${sl.pts_bytes_len} B · ${sl.vdi_records} VDI recs)</div>`
+          + `<div style="color:#f8fafc;font-weight:bold;font-size:11.5px;">${sl.title}</div>`
+          + `<div style="color:#94a3b8;font-size:10px;">${sl.subtitle}</div>`
+          + `<div style="display:flex;gap:4px;flex-wrap:wrap;">${kpis}</div>`
+          + `<div>${buls}</div>`
+          + `<div style="color:#64748b;font-size:9.5px;">SHA-384: ${sl.pts_sha384}</div>`;
+        grid.appendChild(card);
+      });
     };
 
     // --- R:\\ATARI_ST: Crawly Crypt 16-Manual C99 Atari ST Stack ---
@@ -7570,6 +8264,8 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
         openUnifiedDesk("silicon", true);
       } else if (appParam === "vault") {
         openUnifiedDesk("vault", true);
+      } else if (appParam === "weights" || appParam === "oscilloscope") {
+        openWeightsOscilloscope((q.get("tab") || "manifold").toLowerCase(), true);
       } else if (appParam === "zoeverse") {
         openWin("win-zoeverse");
         const w = document.getElementById("win-zoeverse");
@@ -8881,6 +9577,17 @@ def make_handler(worlds_dir: Path):
                 except Exception as exc:
                     self._send_json(HTTPStatus.BAD_REQUEST, _error_json(exc))
                 return
+            if path == "/api/rome/weights/session-spine":
+                if gwsw is None:
+                    self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, _error_json("whitebox_shadow_witness unavailable"))
+                    return
+                try:
+                    qs = parse_qs(parsed.query)
+                    cid = (qs.get("conv_id") or [""])[0].strip() or None
+                    self._send_json(HTTPStatus.OK, gwsw.parse_full_session_telemetry_spine(conv_id=cid))
+                except Exception as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, _error_json(exc))
+                return
             if path == "/api/rome/atari/status":
                 qs = parse_qs(parsed.query)
                 try:
@@ -8891,68 +9598,6 @@ def make_handler(worlds_dir: Path):
                         "errata_key": (qs.get("errata_key", [""])[0] or "").strip(),
                     }
                     self._send_json(HTTPStatus.OK, _build_rome_atari_status(params))
-                except Exception as exc:
-                    self._send_json(HTTPStatus.BAD_REQUEST, _error_json(exc))
-                return
-            if path == "/api/rome/token-flip":
-                store = _get_rome_token_flip_store()
-                if store is None:
-                    self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, _error_json("token_flip unavailable"))
-                    return
-                try:
-                    action = _body_str(body, "action", default="left_click").strip().lower()
-                    preset = _body_str(body, "preset", default=store["active_preset"]).strip()
-                    if preset in store["machines"]:
-                        store["active_preset"] = preset
-                    machine = store["machines"][store["active_preset"]]
-                    if action == "left_click":
-                        store["radial_open"] = False
-                        machine.left_click()
-                    elif action == "radial":
-                        idx = int(body.get("index", -1))
-                        store["radial_open"] = False
-                        machine.radial_select(idx)
-                    elif action == "toggle_radial":
-                        store["radial_open"] = not bool(store.get("radial_open", False))
-                    elif action == "reset":
-                        store["radial_open"] = False
-                        machine.reset()
-                    elif action == "noop":
-                        store["radial_open"] = False
-                        machine.noop()
-                    self._send_json(HTTPStatus.OK, _rome_token_flip_payload(store))
-                except Exception as exc:
-                    self._send_json(HTTPStatus.BAD_REQUEST, _error_json(exc))
-                return
-            if path == "/api/rome/token-flip/shadow-probe":
-                store = _get_rome_token_flip_store()
-                if store is None or gwsw is None or glhud is None:
-                    self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, _error_json("whitebox_shadow_witness unavailable"))
-                    return
-                try:
-                    backend = _body_str(body, "backend", default="pytorch").strip().lower()
-                    pmode = _body_str(body, "privacy_mode", default="action_only").strip()
-                    tau_val = max(0.02, min(0.80, float(body.get("tau", 0.12))))
-                    ev = dict(store.get("step22_event") or {})
-                    if backend == "ollama":
-                        model_name = _body_str(body, "model", default=gwsw.DEFAULT_OLLAMA_MODEL)
-                        witness = gwsw.probe_ollama_11434_logprob_peer(ev, model=model_name, tau=tau_val, privacy_mode=pmode)
-                    else:
-                        witness = gwsw.probe_pytorch_8080_shadow_witness(ev, tau=tau_val, privacy_mode=pmode)
-                    hud22 = store.get("step22_hud")
-                    if hud22 is not None:
-                        hud22.attach_shadow_witness("AGY-0fe76380-STEP-22", witness)
-                        rows22 = hud22.item_diff("AGY-0fe76380-STEP-22")
-                        info22 = hud22.autopsy_item("AGY-0fe76380-STEP-22")
-                        m22 = gtf.build_discordance_token("AGY-0fe76380-STEP-22", rows22, info22)
-                        m22.radial_select(2)  # Jump straight to Face C: GEOMETRY to display witness!
-                        store["machines"]["agy_step_22"] = m22
-                        store["active_preset"] = "agy_step_22"
-                        store["radial_open"] = True
-                    store["last_witness"] = witness
-                    out_payload = _rome_token_flip_payload(store)
-                    out_payload["whitebox_peer_witness"] = witness
-                    self._send_json(HTTPStatus.OK, out_payload)
                 except Exception as exc:
                     self._send_json(HTTPStatus.BAD_REQUEST, _error_json(exc))
                 return
@@ -10076,6 +10721,57 @@ def make_handler(worlds_dir: Path):
                     out_payload = _rome_token_flip_payload(store)
                     out_payload["whitebox_peer_witness"] = witness
                     self._send_json(HTTPStatus.OK, out_payload)
+                except Exception as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, _error_json(exc))
+                return
+            if path == "/api/rome/weights/live":
+                if gwsw is None:
+                    self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, _error_json("whitebox_shadow_witness unavailable"))
+                    return
+                try:
+                    res = gwsw.probe_pytorch_8080_live_weights(
+                        prompt=_body_str(body, "prompt", default="2+2="),
+                        mode=_body_str(body, "mode", default="direct"),
+                        layer_idx=int(body.get("layer_idx", -1)),
+                        tensor_name=_body_str(body, "tensor_name", default="q_proj"),
+                        tau=float(body.get("tau", 0.12)),
+                        top_k=int(body.get("top_k", 8)),
+                        grid_size=int(body.get("grid_size", 24)),
+                        step_next_token=bool(body.get("step_next_token", False)),
+                        prefix_token_ids=body.get("prefix_token_ids") or [],
+                        include_attention=bool(body.get("include_attention", True)),
+                        include_causal_grad=bool(body.get("include_causal_grad", False)),
+                    )
+                    self._send_json(HTTPStatus.OK, res)
+                except Exception as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, _error_json(exc))
+                return
+            if path == "/api/rome/weights/select-model":
+                if gwsw is None:
+                    self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, _error_json("whitebox_shadow_witness unavailable"))
+                    return
+                try:
+                    mdl = _body_str(body, "model", default="Qwen/Qwen2.5-0.5B-Instruct")
+                    self._send_json(HTTPStatus.OK, gwsw.select_pytorch_8080_model(mdl))
+                except Exception as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, _error_json(exc))
+                return
+            if path == "/api/rome/weights/pt2-deck":
+                if gwsw is None or gpt is None:
+                    self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, _error_json("weights pt2 bridge unavailable"))
+                    return
+                try:
+                    wsnap = gwsw.probe_pytorch_8080_live_weights(
+                        prompt=_body_str(body, "prompt", default="2+2="),
+                        layer_idx=int(body.get("layer_idx", 12)),
+                        tensor_name=_body_str(body, "tensor_name", default="q_proj"),
+                        tau=float(body.get("tau", 0.12)),
+                        include_attention=True,
+                        include_causal_grad=bool(body.get("include_causal_grad", False)),
+                    )
+                    ssnap = gwsw.parse_full_session_telemetry_spine()
+                    deck = gpt.build_weights_story_deck(wsnap, ssnap)
+                    self._send_json(HTTPStatus.OK, deck)
                 except Exception as exc:
                     self._send_json(HTTPStatus.BAD_REQUEST, _error_json(exc))
                 return
