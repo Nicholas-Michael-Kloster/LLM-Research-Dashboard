@@ -38,6 +38,8 @@
 #include "dri_comms_v2.h"
 #include "dri_flexos_async.h"
 #include "dri_flexos_net_v86.h"
+#include "dri_gem_aes.h"
+#include "dri_gem_vdi.h"
 #include "dri_sid_debug.h"
 
 #include <stddef.h>
@@ -82,6 +84,20 @@ static dri_comms_ctx_t          g_comms;
 static dri_ai_ctx_t             g_ai;
 static dri_spsc_ring_t          g_spsc;
 static gem_mpm_bist_t           g_mpm_bist;
+static dri_vdi_ctx_t            g_gem_vdi;
+static dri_aes_ctx_t            g_gem_aes;
+
+/* Appendix G static const .RSH cockpit object tree in .rodata (zero heap, 96 B) */
+static const dri_gem_obj_t k_cockpit_rsh[4] = {
+    /* 0: Root Desktop (80x25 char cells / 640x480 px) */
+    { DRI_AES_NIL, 1, 3, DRI_G_BOX,     DRI_OF_NONE,       DRI_OS_NORMAL,   0u, 0, 0, 80, 25 },
+    /* 1: Top Header Rail */
+    { 2, DRI_AES_NIL, DRI_AES_NIL, DRI_G_BOXTEXT, DRI_OF_NONE, DRI_OS_NORMAL, 1u, 0, 0, 80, 2 },
+    /* 2: BIST Status Pane */
+    { 3, DRI_AES_NIL, DRI_AES_NIL, DRI_G_BOX,     DRI_OF_SELECTABLE, DRI_OS_NORMAL, 2u, 0, 3, 80, 3 },
+    /* 3: Halbwachs Comms v2 Automaton Pane */
+    { 0, DRI_AES_NIL, DRI_AES_NIL, DRI_G_BOX,     DRI_OF_LASTOB, DRI_OS_OUTLINED, 3u, 0, 6, 80, 5 }
+};
 
 static uint32_t g_boot_magic = 0u;
 static uint32_t g_bist_passed = 0u;
@@ -90,6 +106,11 @@ static uint32_t g_bist_mask = 0u;
 static uint32_t g_flexnet_srv_conn = 0u;
 static uint32_t g_flexnet_cli_conn = 0u;
 static uint32_t g_asr_trace_hits = 0u;
+static uint32_t g_gem_ui_bist_ok = 0u;
+static uint32_t g_gem_ui_orects = 0u;
+static uint32_t g_vga_dirty_flushes = 0u;
+static uint8_t  g_ps2_aux_pkt[3];
+static uint8_t  g_ps2_aux_idx = 0u;
 
 /* =========================================================================
  * Direct x86 Silicon Port I/O & CPU Register Inspection
@@ -193,8 +214,24 @@ static int com1_try_getc(void) {
 #endif
 
 static volatile uint16_t *const VGA_BUF = (volatile uint16_t *)VGA_MEM_ADDR;
+static uint16_t g_vga_shadow[VGA_COLS * VGA_ROWS];
 static uint32_t g_log_row = VGA_LOG_TOP;
 static uint32_t g_log_col = 0u;
+
+#ifdef GEM_BOOT_TO_GLASS
+/* Optional Bochs VBE DISPI linear framebuffer (640x480x32, zero real-mode BIOS calls) */
+static void bochs_dispi_write(uint16_t idx, uint16_t val) {
+    outw(0x01CEu, idx);
+    outw(0x01CFu, val);
+}
+static void boot_to_glass_init_vbe(void) {
+    bochs_dispi_write(4u, 0x00u);     /* VBE_DISPI_DISABLED */
+    bochs_dispi_write(1u, 640u);      /* XRES */
+    bochs_dispi_write(2u, 480u);      /* YRES */
+    bochs_dispi_write(3u, 32u);       /* BPP */
+    bochs_dispi_write(4u, 0x41u);     /* ENABLED | LFB_ENABLED */
+}
+#endif
 
 #ifdef GEM_CORE47_PUBLIC
 static void vga_set_dac(uint8_t idx, uint8_t r6, uint8_t g6, uint8_t b6) {
@@ -229,7 +266,18 @@ static void vga_clear_all(uint8_t attr) {
     uint32_t i;
     uint16_t cell = (uint16_t)(((uint16_t)attr << 8) | (uint16_t)' ');
     for (i = 0u; i < VGA_COLS * VGA_ROWS; ++i) {
+        g_vga_shadow[i] = cell;
         VGA_BUF[i] = cell;
+    }
+    g_vga_dirty_flushes += VGA_COLS * VGA_ROWS;
+}
+
+static void vga_put_cell(uint32_t idx, uint16_t cell) {
+    /* Shadow MFDB dirty-cell guard: skip unchanged 0xB8000 MMIO writes */
+    if (g_vga_shadow[idx] != cell) {
+        g_vga_shadow[idx] = cell;
+        VGA_BUF[idx] = cell;
+        g_vga_dirty_flushes++;
     }
 }
 
@@ -239,7 +287,7 @@ static void vga_write_at(uint32_t row, uint32_t col, const char *s, uint8_t attr
         return;
     }
     while (*s != '\0' && c < VGA_COLS) {
-        VGA_BUF[row * VGA_COLS + c] = (uint16_t)(((uint16_t)attr << 8) | (uint8_t)(*s));
+        vga_put_cell(row * VGA_COLS + c, (uint16_t)(((uint16_t)attr << 8) | (uint8_t)(*s)));
         s++;
         c++;
     }
@@ -252,7 +300,7 @@ static void vga_fill_row(uint32_t row, char ch, uint8_t attr) {
         return;
     }
     for (c = 0u; c < VGA_COLS; ++c) {
-        VGA_BUF[row * VGA_COLS + c] = cell;
+        vga_put_cell(row * VGA_COLS + c, cell);
     }
 }
 
@@ -373,9 +421,25 @@ static int ps2_try_getc(void) {
     if ((status & 0x01u) == 0u) {
         return -1;
     }
-    /* Ignore mouse/AUX bytes if bit 5 set */
+    /* Unmask PS/2 AUX mouse packets (bit 5 set) -> 3-byte decoder into GEM AES evnt_multi */
     if ((status & 0x20u) != 0u) {
-        (void)inb(0x60u);
+        uint8_t b = inb(0x60u);
+        if (g_ps2_aux_idx == 0u && ((b & 0x08u) == 0u)) {
+            return -1; /* resync byte 0 bit 3 */
+        }
+        g_ps2_aux_pkt[g_ps2_aux_idx++] = b;
+        if (g_ps2_aux_idx >= 3u) {
+            int16_t dx = (int16_t)(int8_t)g_ps2_aux_pkt[1];
+            int16_t dy = (int16_t)(int8_t)g_ps2_aux_pkt[2];
+            int16_t nx = (int16_t)(g_gem_aes.mouse_x + dx);
+            int16_t ny = (int16_t)(g_gem_aes.mouse_y - dy);
+            if (nx < 0) nx = 0;
+            if (nx >= g_gem_aes.desktop.g_w) nx = (int16_t)(g_gem_aes.desktop.g_w - 1);
+            if (ny < 0) ny = 0;
+            if (ny >= g_gem_aes.desktop.g_h) ny = (int16_t)(g_gem_aes.desktop.g_h - 1);
+            dri_aes_inject_mouse(&g_gem_aes, nx, ny, (uint16_t)(g_ps2_aux_pkt[0] & 0x07u));
+            g_ps2_aux_idx = 0u;
+        }
         return -1;
     }
     sc = inb(0x60u);
@@ -1104,6 +1168,37 @@ static void handle_command(char *line) {
         io_puts(" dma_ok="); io_put_u32(g_ai.dma_submitted);
         io_puts(" oob="); io_put_u32(g_ai.dma_oob_faults);
         io_puts("\n");
+    } else if (strcmp(cmd, "GEMUI") == 0) {
+        io_puts("GEMUI: ok="); io_put_u32(g_gem_ui_bist_ok);
+        io_puts(" objs="); io_put_u32(g_gem_aes.obj_count);
+        io_puts(" orects="); io_put_u32(g_gem_ui_orects);
+        io_puts(" mouse="); io_put_u32((uint32_t)(uint16_t)g_gem_aes.mouse_x);
+        io_puts(","); io_put_u32((uint32_t)(uint16_t)g_gem_aes.mouse_y);
+        io_puts(","); io_put_u32(g_gem_aes.mouse_btn);
+        io_puts(" vga_flushes="); io_put_u32(g_vga_dirty_flushes);
+        io_puts(" tape="); io_put_u32(g_gem_aes.tape_count);
+        io_puts("\n");
+    } else if (strcmp(cmd, "META") == 0) {
+        static const char hex_tbl[] = "0123456789ABCDEF";
+        uint8_t mbuf[512];
+        size_t mlen = 0u, i;
+        dri_vdi_meta_writer_t mw;
+        if (dri_vdi_meta_begin(&mw, mbuf, sizeof(mbuf), 640, 480, 2540, 1694) == DRI_VDI_OK &&
+            dri_vdi_meta_bar(&mw, 0, 0, 6400, 320, 4) == DRI_VDI_OK &&
+            dri_vdi_meta_gtext(&mw, 80, 220, "Nuclide Research ||| Ring-0 GEM", 0) == DRI_VDI_OK &&
+            dri_vdi_meta_finish(&mw, &mlen) == DRI_VDI_OK) {
+            io_puts("META_HEX:");
+            for (i = 0u; i < mlen; ++i) {
+                char pair[3];
+                pair[0] = hex_tbl[(mbuf[i] >> 4) & 0x0Fu];
+                pair[1] = hex_tbl[mbuf[i] & 0x0Fu];
+                pair[2] = '\0';
+                com1_puts(pair);
+            }
+            com1_puts("\n");
+        } else {
+            io_puts("META: ERR\n");
+        }
     } else if (strcmp(cmd, "HALT") == 0) {
         io_puts_attr("GEM-FlexOS: clean halt requested.\n", ATTR_PINK);
         emit_ai_json("HALT_RECEIPT:");
@@ -1127,8 +1222,37 @@ void gem_flexos_kmain(uint32_t boot_magic) {
 #endif
     vga_clear_all(ATTR_BODY);
 
-    /* Execute full 12-subsystem bare-metal Power-On BIST */
+    /* Execute full 12-subsystem bare-metal Power-On BIST + GEM AES/VDI RSH/ORECT verification */
     run_all_12_subsystems_bist();
+    {
+        int16_t ap_desk = 0, w_bg = 0, w_fg = 0;
+        dri_grect_t desk_r = {0, 0, 640, 480};
+        dri_grect_t bg_r = {10, 10, 200, 200};
+        dri_grect_t fg_r = {60, 60, 80, 80};
+        dri_grect_t obox;
+        uint32_t pieces = 0u;
+#ifdef GEM_BOOT_TO_GLASS
+        boot_to_glass_init_vbe();
+        (void)dri_vdi_init(&g_gem_vdi, (void *)(uintptr_t)0xFD000000u, 640u, 480u, 32u);
+#else
+        (void)dri_vdi_init(&g_gem_vdi, (void *)g_vga_shadow, 80u, 25u, 8u);
+#endif
+        if (dri_aes_init(&g_gem_aes, 640, 480, 8, 16) == DRI_AES_OK &&
+            dri_aes_obj_load_rsh(&g_gem_aes, k_cockpit_rsh, 4u) == DRI_AES_OK &&
+            dri_aes_appl_init(&g_gem_aes, "GEM_RING", &ap_desk) == DRI_AES_OK &&
+            dri_aes_wind_create(&g_gem_aes, ap_desk, 0x0001u, &desk_r, &w_bg) == DRI_AES_OK &&
+            dri_aes_wind_create(&g_gem_aes, ap_desk, 0x0001u, &desk_r, &w_fg) == DRI_AES_OK &&
+            dri_aes_wind_open(&g_gem_aes, w_bg, &bg_r) == DRI_AES_OK &&
+            dri_aes_wind_open(&g_gem_aes, w_fg, &fg_r) == DRI_AES_OK &&
+            dri_aes_wind_first_xywh(&g_gem_aes, w_bg, &obox) == DRI_AES_OK) {
+            while (obox.g_w > 0 && obox.g_h > 0 && pieces < 16u) {
+                pieces++;
+                (void)dri_aes_wind_next_xywh(&g_gem_aes, w_bg, &obox);
+            }
+            g_gem_ui_orects = pieces;
+            g_gem_ui_bist_ok = (pieces == 4u) ? 1u : 0u;
+        }
+    }
     vga_render_cockpit();
 
 #ifdef GEM_CORE47_PUBLIC

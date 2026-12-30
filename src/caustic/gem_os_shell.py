@@ -773,8 +773,8 @@ GEM_APP_CATALOG: tuple[GemAppSpec, ...] = (
         accent="pink",
         category="app",
         keywords=("gemz", "rome", "os", "control", "8774", "8780", "sandbox", "sunburst", "frontier", "pixel7", "sisters"),
-        cli_hint="http://127.0.0.1:8774/?embed=1",
-        description="Native embedded GEM / Rome OS (Desktop, 4-OS Control, Sunburst, Frontier, 9 Sisters, Pixel 7).",
+        cli_hint="gem-rome-os",
+        description="Native embedded GEM / Rome OS (Desktop, 4-OS Control, Sunburst, Frontier, 9 Sisters, Pixel 7) + isolated standalone & GEM-V KVM launchers.",
         supports_popout=True,
     ),
     GemAppSpec(
@@ -905,9 +905,47 @@ GEM_APP_CATALOG: tuple[GemAppSpec, ...] = (
         description="Native Wayland + PipeWire screen recorder with on-device desktop audio, mic mixer, live dB meters, and SHA-384 receipts.",
         supports_popout=True,
     ),
+    GemAppSpec(
+        id="live_monitor",
+        label="Live Monitor",
+        page=2,
+        accent="blue",
+        category="app",
+        keywords=(
+            "live", "monitor", "telemetry", "resources", "cpu", "ram", "disk",
+            "network", "floppy", "vault", "usb", "thermal", "battery", "dri",
+        ),
+        cli_hint="gem-live-monitor",
+        description="Live Process, Hardware Telemetry, Floppy & Vault Monitor with Presentation Team 1990 and Obsidian Slate themes.",
+        supports_popout=True,
+    ),
+    GemAppSpec(
+        id="presentation_team",
+        label="Presentation Team",
+        page=2,
+        accent="pink",
+        category="app",
+        keywords=(
+            "presentation", "team", "dri", "digital", "research", "kildall",
+            "1990", "floppy", "dosbox", "vga", "wordchart", "graph", "draw",
+        ),
+        cli_hint="gem-presentation-team",
+        description="1990 Digital Research GEM Presentation Team 2.0 (8/8 verified floppy archive, decoded HRESICON icons, & live VGA launcher).",
+        supports_popout=True,
+    ),
 )
 
 GEM_APP_BY_ID: dict[str, GemAppSpec] = {spec.id: spec for spec in GEM_APP_CATALOG}
+DYNAMIC_APP_IDS: list[str] = []
+
+
+def register_dynamic_app_spec(spec: GemAppSpec) -> bool:
+    """Register or update a hot-reloaded app spec live without restarting GEM."""
+    is_new = spec.id not in GEM_APP_BY_ID
+    GEM_APP_BY_ID[spec.id] = spec
+    if spec.id not in DYNAMIC_APP_IDS and spec.id not in {s.id for s in GEM_APP_CATALOG}:
+        DYNAMIC_APP_IDS.append(spec.id)
+    return is_new
 
 # Schema v4: pure centered [ ||| ] Top Bar + blank Canvas desktop by default.
 SHELL_PREFS_SCHEMA: int = 4
@@ -1119,16 +1157,60 @@ def move_dock_pin(prefs: dict[str, Any], app_id: str, delta: int) -> list[str]:
     return pins
 
 
+def parse_gem_form_alert(def_button: int, spec: str) -> dict[str, Any]:
+    """Parse & validate Balma & Fitler (1986) bounded form_alert grammar.
+
+    Format: `[icon 0..3][<=5 lines x <=40 chars separated by '|'][<=3 buttons separated by '|']`.
+    Mirrors zero-heap C99 `dri_aes_parse_form_alert()` with identical Miller bounds.
+    """
+    s = str(spec or "")
+    parts: list[str] = []
+    pos = 0
+    for _ in range(3):
+        if pos >= len(s) or s[pos] != "[":
+            raise ValueError(f"Malformed form_alert spec: {spec!r}")
+        end = s.find("]", pos + 1)
+        if end < 0:
+            raise ValueError(f"Unclosed bracket in form_alert spec: {spec!r}")
+        parts.append(s[pos + 1 : end])
+        pos = end + 1
+    if len(parts[0]) != 1 or parts[0] not in "0123":
+        raise ValueError(f"form_alert icon must be 0..3, got {parts[0]!r}")
+    icon_id = int(parts[0])
+    icon_names = ("NONE", "NOTE", "WAIT", "STOP")
+    lines = parts[1].split("|") if parts[1] else []
+    buttons = parts[2].split("|") if parts[2] else []
+    if not (1 <= len(lines) <= 5):
+        raise ValueError(f"form_alert line count {len(lines)} outside Miller bound 1..5")
+    if any(len(ln) > 40 for ln in lines):
+        raise ValueError("form_alert line exceeds 40-char width bound")
+    if not (1 <= len(buttons) <= 3):
+        raise ValueError(f"form_alert button count {len(buttons)} outside Miller bound 1..3")
+    if any(len(b) > 20 for b in buttons):
+        raise ValueError("form_alert button label exceeds 20-char bound")
+    if not (0 <= int(def_button) <= len(buttons)):
+        raise ValueError(f"form_alert default button {def_button} out of range 0..{len(buttons)}")
+    return {
+        "icon_id": icon_id,
+        "icon": icon_names[icon_id],
+        "lines": lines,
+        "buttons": buttons,
+        "default_button": int(def_button),
+        "advisory_only": True,
+    }
+
+
 def filter_app_catalog(query: str, *, page: int | None = None) -> list[GemAppSpec]:
-    """Filter GEM_APP_CATALOG by search query (across all pages) or return one page."""
+    """Filter GEM_APP_CATALOG + hot-reloaded dynamic apps by search query or page."""
+    all_specs = list(GEM_APP_BY_ID.values())
     q = str(query or "").strip().lower()
     if not q:
         if page is None:
-            return list(GEM_APP_CATALOG)
-        return [s for s in GEM_APP_CATALOG if s.page == int(page)]
+            return all_specs
+        return [s for s in all_specs if s.page == int(page)]
     terms = [t for t in q.split() if t]
     scored: list[tuple[int, int, GemAppSpec]] = []
-    for idx, spec in enumerate(GEM_APP_CATALOG):
+    for idx, spec in enumerate(all_specs):
         lbl = spec.label.lower()
         sid = spec.id.lower()
         blob = " ".join((lbl, sid, spec.description.lower(), " ".join(spec.keywords)))
@@ -1840,8 +1922,9 @@ class GemCanvasView:
         pop.popup()
         self._open_popovers.append(pop)
 
-    def _on_draw_running_dot(self, widget: Any, cr: cairo.Context, is_running: bool) -> bool:
-        if not is_running:
+    def _on_draw_running_dot(self, widget: Any, cr: cairo.Context, is_running: Any) -> bool:
+        running = bool(is_running()) if callable(is_running) else bool(is_running)
+        if not running:
             return False
         alloc = widget.get_allocation()
         ink = self._theme.get("ink", (0.95, 0.96, 0.98))
@@ -1854,20 +1937,52 @@ class GemCanvasView:
         Gtk, Pango = self._Gtk, self._Pango
         icons = [aid for aid in self._get_canvas_icons() if aid in GEM_APP_BY_ID]
         open_apps = self._get_open_apps()
-        for child in list(self.flow.get_children()):
-            self.flow.remove(child)
-        self._tile_widgets.clear()
-
         scale = max(1, int(self.widget.get_scale_factor() or 1))
         pack_id = self._get_icon_pack()
         app_looks = self._get_app_looks()
+        look_sig = tuple(sorted((str(k), str(v)) for k, v in app_looks.items()))
+
+        if not hasattr(self, "_tile_state_key"):
+            self._tile_state_key = None
+            self._tile_open_state: dict[str, bool] = {}
+            self._tile_dots: dict[str, Any] = {}
+            self._tile_full_rebuilds: int = 0
+            self._tile_in_place_updates: int = 0
+
         self._rebuild_quick_dock(scale=scale, pack_id=pack_id, app_looks=app_looks, open_apps=open_apps)
 
         if not icons:
+            if self._tile_widgets:
+                for child in list(self.flow.get_children()):
+                    self.flow.remove(child)
+                self._tile_widgets.clear()
+                self._tile_dots.clear()
+                self._tile_open_state.clear()
+                self._tile_state_key = None
             self._rebuild_spatial_home(scale=scale, pack_id=pack_id, app_looks=app_looks, open_apps=open_apps)
             self._stack.set_visible_child_name("empty")
             self.widget.queue_draw()
             return
+
+        # Balma & Fitler retained OBJECT[] discipline: mutate state flags in-place when icon set/look unchanged
+        new_key = (tuple(icons), scale, pack_id, look_sig)
+        if self._tile_state_key == new_key and len(self._tile_widgets) == len(icons):
+            for aid in icons:
+                now_open = aid in open_apps
+                if self._tile_open_state.get(aid) != now_open:
+                    self._tile_open_state[aid] = now_open
+                    dot = self._tile_dots.get(aid)
+                    if dot is not None:
+                        dot.queue_draw()
+            self._tile_in_place_updates += 1
+            self._stack.set_visible_child_name("icons")
+            return
+
+        for child in list(self.flow.get_children()):
+            self.flow.remove(child)
+        self._tile_widgets.clear()
+        self._tile_dots.clear()
+        self._tile_open_state.clear()
 
         for aid in icons:
             spec = GEM_APP_BY_ID[aid]
@@ -1890,9 +2005,11 @@ class GemCanvasView:
             lbl.set_max_width_chars(13)
             lbl.get_style_context().add_class("gem-os-app-label")
 
+            self._tile_open_state[spec.id] = spec.id in open_apps
             run_dot = Gtk.DrawingArea()
             run_dot.set_size_request(8, 6)
-            run_dot.connect("draw", self._on_draw_running_dot, spec.id in open_apps)
+            run_dot.connect("draw", self._on_draw_running_dot, lambda k=spec.id: self._tile_open_state.get(k, False))
+            self._tile_dots[spec.id] = run_dot
 
             inner.pack_start(img, False, False, 0)
             inner.pack_start(lbl, False, False, 0)
@@ -1910,6 +2027,8 @@ class GemCanvasView:
             self.flow.add(btn)
             self._tile_widgets[spec.id] = btn
 
+        self._tile_state_key = new_key
+        self._tile_full_rebuilds += 1
         self.flow.show_all()
         self._stack.set_visible_child_name("icons")
         self.widget.queue_draw()
@@ -2600,7 +2719,11 @@ class GemShowAppsOverlay:
         if query:
             items = filter_app_catalog(query, page=None)
         elif self._page == 1:
-            items = [GEM_APP_BY_ID[aid] for aid in STUDIO_AND_KERNEL_APP_IDS if aid in GEM_APP_BY_ID]
+            items = [
+                GEM_APP_BY_ID[aid]
+                for aid in (*STUDIO_AND_KERNEL_APP_IDS, *DYNAMIC_APP_IDS)
+                if aid in GEM_APP_BY_ID
+            ]
         else:
             items = [GEM_APP_BY_ID[aid] for aid in SETTINGS_SUBPAGE_IDS if aid in GEM_APP_BY_ID]
 
@@ -2608,7 +2731,7 @@ class GemShowAppsOverlay:
         self.grid.set_column_spacing(22)
         self.grid.set_row_spacing(18)
         cols = 5
-        shown = items[:15]
+        shown = items[:25]
         for idx, spec in enumerate(shown):
             btn = self._build_overview_tile(
                 spec,

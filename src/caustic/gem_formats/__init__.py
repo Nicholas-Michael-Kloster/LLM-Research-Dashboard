@@ -47,6 +47,7 @@ from .atelier_tablet import (
     snap_point,
 )
 from .metafile import (
+    APPENDIX_F_METAFILE_FUNCTIONS,
     ESCAPE_SUBOPCODES,
     GDP_SUBOPCODES,
     PALETTE,
@@ -57,6 +58,9 @@ from .metafile import (
     postscript,
     read_gem,
     read_gem_document,
+    spatial_scene_to_gem_metafile,
+    vm_coords_record,
+    vm_pagesize_record,
     write_gem,
 )
 from .pt2_compiler import (
@@ -70,6 +74,7 @@ from .pt2_compiler import (
 )
 from .rasters_and_fonts import (
     GemRsc,
+    compile_gem_rsc,
     decode_gem_font,
     decode_gem_icn,
     decode_gem_img,

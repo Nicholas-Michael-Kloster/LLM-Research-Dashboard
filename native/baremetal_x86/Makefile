@@ -31,7 +31,9 @@ DRI_SRCS := \
 	$(C99_DIR)/dri_cb80_bcd.c \
 	$(C99_DIR)/dri_sid_debug.c \
 	$(C99_DIR)/dri_comms_v2.c \
-	$(C99_DIR)/dri_ai_intuitive.c
+	$(C99_DIR)/dri_ai_intuitive.c \
+	$(C99_DIR)/dri_gem_vdi.c \
+	$(C99_DIR)/dri_gem_aes.c
 
 LOCAL_SRCS := freestanding_rt.c mpm_bridge.c kmain.c
 

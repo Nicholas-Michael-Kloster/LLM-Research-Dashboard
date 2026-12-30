@@ -390,3 +390,233 @@ def decode_gem_rsc(data: bytes) -> dict[str, Any]:
         "bitblk_count": sum(1 for t in trees for o in t["objects"] if "bitblk" in o),
         "trees": trees,
     }
+
+
+_GTYPE_TO_CODE: dict[str, int] = {name: code for code, name in RSC_GTYPES.items()}
+_FLAG_TO_BIT: dict[str, int] = {name: bit for bit, name in RSC_FLAGS.items()}
+_STATE_TO_BIT: dict[str, int] = {name: bit for bit, name in RSC_STATES.items()}
+
+
+def compile_gem_rsc(spec: dict[str, Any]) -> dict[str, Any]:
+    """Bidirectional GEM Resource Construction Set (.RSC / .H / .RSH) compiler.
+
+    Implements Balma & Fitler (1986) Appendix C & Appendix G:
+      - Compiles declarative trees + free strings into an authentic PC GEM .RSC binary
+        (36-byte RSCHDR, string pool, 28B TEDINFO, 24B OBJECT[] sibling-child rings,
+        trindex[], and frstr[]) that round-trips cleanly through `decode_gem_rsc()`.
+      - Emits matching `.H` `#define` index macros and zero-heap C99 `.RSH` static const
+        `dri_gem_obj_t` tables directly loadable by `dri_aes_obj_load_rsh()`.
+    """
+    import hashlib
+
+    trees_in = list(spec.get("trees") or [])
+    free_strings_in = [str(s) for s in (spec.get("free_strings") or [])]
+    if not trees_in:
+        raise ValueError("compile_gem_rsc requires at least one object tree")
+
+    # 1. Assign global flat OBJECT indices & build authentic (ob_next, ob_head, ob_tail) rings
+    flat_objs: list[dict[str, Any]] = []
+    tree_roots: list[tuple[str, int]] = []
+    h_lines: list[str] = ["/* Auto-generated GEM Resource Header (.H) */", "#pragma once", ""]
+
+    for t_idx, tree in enumerate(trees_in):
+        t_name = re.sub(r"[^A-Z0-9_]", "_", str(tree.get("name") or f"TREE_{t_idx}").upper())
+        t_objs = list(tree.get("objects") or [])
+        if not t_objs:
+            raise ValueError(f"Tree {t_name!r} has zero objects")
+        base_idx = len(flat_objs)
+        tree_roots.append((t_name, base_idx))
+        h_lines.append(f"#define {t_name} {t_idx}")
+
+        # Pre-allocate local slots
+        local_n = len(t_objs)
+        nodes: list[dict[str, Any]] = []
+        for l_idx, raw in enumerate(t_objs):
+            o_name = raw.get("name")
+            if o_name:
+                sym = re.sub(r"[^A-Z0-9_]", "_", str(o_name).upper())
+                h_lines.append(f"#define {sym} {l_idx}")
+            nodes.append({
+                "raw": raw,
+                "next": 0xFFFF,
+                "head": 0xFFFF,
+                "tail": 0xFFFF,
+                "global_idx": base_idx + l_idx,
+            })
+
+        # Wire parent -> children ring using Balma & Fitler's tail->parent wraparound
+        for l_idx, node in enumerate(nodes):
+            parent = node["raw"].get("parent")
+            if parent is None or parent < 0 or parent == l_idx:
+                continue
+            pnode = nodes[int(parent)]
+            if pnode["head"] == 0xFFFF:
+                pnode["head"] = base_idx + l_idx
+                pnode["tail"] = base_idx + l_idx
+                node["next"] = base_idx + int(parent)
+            else:
+                prev_local = pnode["tail"] - base_idx
+                nodes[prev_local]["next"] = base_idx + l_idx
+                pnode["tail"] = base_idx + l_idx
+                node["next"] = base_idx + int(parent)
+
+        # Mark LASTOB on final object of tree
+        if local_n > 0:
+            raw_flags = list(nodes[-1]["raw"].get("flags") or [])
+            if "LASTOB" not in raw_flags:
+                raw_flags.append("LASTOB")
+            nodes[-1]["raw"] = {**nodes[-1]["raw"], "flags": raw_flags}
+        flat_objs.extend(nodes)
+
+    # 2. Pack binary sections after 36-byte RSCHDR
+    hdr_size = 36
+    str_pool = bytearray()
+    str_offsets: dict[str, int] = {}
+
+    def intern_str(text: str) -> int:
+        if text not in str_offsets:
+            str_offsets[text] = hdr_size + len(str_pool)
+            str_pool.extend(text.encode("ascii", "replace") + b"\x00")
+        return str_offsets[text]
+
+    # Collect strings & TEDINFO records
+    ted_specs: list[tuple[int, int, int, int, int, int, int, int, int, int, int]] = []
+    obj_ted_idx: dict[int, int] = {}
+    obj_str_off: dict[int, int] = {}
+
+    free_str_offs = [intern_str(s) for s in free_strings_in]
+    for g_idx, node in enumerate(flat_objs):
+        raw = node["raw"]
+        gtype_s = str(raw.get("type") or "G_BOX")
+        base_t = _GTYPE_TO_CODE.get(gtype_s, int(raw.get("type_code", 20)))
+        if base_t in (26, 28, 32):
+            obj_str_off[g_idx] = intern_str(str(raw.get("text") or ""))
+        elif base_t in (21, 22, 29, 30):
+            ti = dict(raw.get("tedinfo") or {})
+            t_txt = str(ti.get("text") or raw.get("text") or "")
+            t_tmp = str(ti.get("template") or ("_" * max(1, len(t_txt))))
+            t_val = str(ti.get("validation") or ("X" * max(1, len(t_txt))))
+            obj_ted_idx[g_idx] = len(ted_specs)
+            ted_specs.append((
+                intern_str(t_txt),
+                intern_str(t_tmp),
+                intern_str(t_val),
+                int(ti.get("font", 3)),
+                int(ti.get("fontid", 0)),
+                int(ti.get("just", 0)),
+                int(ti.get("color", 0x1180)),
+                int(ti.get("fontsize", 0)),
+                int(ti.get("thickness", 1)),
+                max(1, int(ti.get("txtlen", len(t_txt) + 1))),
+                max(1, int(ti.get("tmplen", len(t_tmp) + 1))),
+            ))
+
+    if len(str_pool) % 2:
+        str_pool.append(0)
+
+    off_string = hdr_size
+    off_tedinfo = off_string + len(str_pool)
+    ted_bytes = bytearray()
+    for rec in ted_specs:
+        ted_bytes.extend(struct.pack("<3I8H", *rec))
+
+    off_object = off_tedinfo + len(ted_bytes)
+    obj_bytes = bytearray()
+    rsh_lines: list[str] = [
+        "/* Auto-generated Balma & Fitler Appendix G Static Const .RSH Table */",
+        '#include "dri_gem_aes.h"',
+        "",
+        f"static const dri_gem_obj_t k_gem_rsh_objects[{len(flat_objs)}] = {{",
+    ]
+
+    for g_idx, node in enumerate(flat_objs):
+        raw = node["raw"]
+        gtype_s = str(raw.get("type") or "G_BOX")
+        base_t = _GTYPE_TO_CODE.get(gtype_s, int(raw.get("type_code", 20)))
+        ext_t = int(raw.get("ext_type", 0)) & 0xFF
+        full_type = (ext_t << 8) | (base_t & 0xFF)
+        flags_mask = 0
+        for f in raw.get("flags") or ():
+            flags_mask |= _FLAG_TO_BIT.get(str(f), 0)
+        state_mask = 0
+        for st in raw.get("state") or ():
+            state_mask |= _STATE_TO_BIT.get(str(st), 0)
+        if g_idx in obj_str_off:
+            ob_spec = obj_str_off[g_idx]
+        elif g_idx in obj_ted_idx:
+            ob_spec = off_tedinfo + obj_ted_idx[g_idx] * 28
+        elif base_t == 27:
+            ch = str(raw.get("char") or " ")[0]
+            ob_spec = (ord(ch) << 24) | 0x00011100
+        else:
+            ob_spec = int(raw.get("spec_raw", 0)) & 0xFFFFFFFF
+
+        ox, oy = int(raw.get("x", 0)), int(raw.get("y", 0))
+        ow, oh = int(raw.get("w", 0)), int(raw.get("h", 0))
+        obj_bytes.extend(
+            struct.pack(
+                "<6HI4h",
+                node["next"] & 0xFFFF,
+                node["head"] & 0xFFFF,
+                node["tail"] & 0xFFFF,
+                full_type,
+                flags_mask,
+                state_mask,
+                ob_spec,
+                ox, oy, ow, oh,
+            )
+        )
+        nxt_s = -1 if node["next"] == 0xFFFF else node["next"]
+        hd_s = -1 if node["head"] == 0xFFFF else node["head"]
+        tl_s = -1 if node["tail"] == 0xFFFF else node["tail"]
+        rsh_lines.append(
+            f"    {{ {nxt_s}, {hd_s}, {tl_s}, 0x{full_type:04X}u, 0x{flags_mask:04X}u, "
+            f"0x{state_mask:04X}u, 0x{ob_spec:08X}u, {ox}, {oy}, {ow}, {oh} }},"
+        )
+    rsh_lines.append("};")
+
+    off_frstr = off_object + len(obj_bytes)
+    frstr_bytes = bytearray()
+    for soff in free_str_offs:
+        frstr_bytes.extend(struct.pack("<I", soff))
+
+    off_trindex = off_frstr + len(frstr_bytes)
+    trindex_bytes = bytearray()
+    for _tname, root_idx in tree_roots:
+        trindex_bytes.extend(struct.pack("<I", off_object + root_idx * 24))
+
+    total_size = off_trindex + len(trindex_bytes)
+    header = struct.pack(
+        "<18H",
+        0,                  # vrsn
+        off_object,
+        off_tedinfo,
+        off_object,         # off_iconblk (empty)
+        off_object,         # off_bitblk (empty)
+        off_frstr,
+        off_string,
+        off_object,         # off_imdata
+        off_trindex,        # off_frimg
+        off_trindex,
+        len(flat_objs),
+        len(tree_roots),
+        len(ted_specs),
+        0,                  # nib
+        0,                  # nbb
+        len(free_str_offs),
+        0,                  # nimages
+        total_size & 0xFFFF,
+    )
+    rsc_bytes = bytes(header + str_pool + ted_bytes + obj_bytes + frstr_bytes + trindex_bytes)
+    return {
+        "format": "GEM_RSC_COMPILED",
+        "rsc_bytes": rsc_bytes,
+        "size": len(rsc_bytes),
+        "sha384": hashlib.sha384(rsc_bytes).hexdigest(),
+        "ntree": len(tree_roots),
+        "nobs": len(flat_objs),
+        "nted": len(ted_specs),
+        "nstring": len(free_str_offs),
+        "header_h": "\n".join(h_lines) + "\n",
+        "rsh_c": "\n".join(rsh_lines) + "\n",
+    }

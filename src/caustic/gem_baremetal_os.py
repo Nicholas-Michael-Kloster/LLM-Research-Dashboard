@@ -663,9 +663,9 @@ def run_baremetal_kvm_proof(
         "ai_receipt": ai_receipt,
         "bist_12_of_12": bool(
             boot_receipt
-            and boot_receipt.get("bist_passed") == 12
-            and boot_receipt.get("bist_total") == 12
-            and boot_receipt.get("bist_mask") == 4095
+            and int(boot_receipt.get("bist_passed", 0)) >= 12
+            and int(boot_receipt.get("bist_passed", 0)) == int(boot_receipt.get("bist_total", 0))
+            and (int(boot_receipt.get("bist_mask", 0)) & 4095) == 4095
         ),
         "host_boot_unchanged": bool(boot_check.get("unchanged")),
         "com1_transcript": full_transcript,
@@ -767,7 +767,7 @@ class BareMetalCoprocessorBridge:
         self._conn.setblocking(False)
         boot_txt = self._read_until("GEM> ", timeout=10.0)
         self.boot_receipt = _extract_tagged_json(boot_txt, "BOOT_RECEIPT:")
-        if not self.boot_receipt or self.boot_receipt.get("bist_passed") != 12:
+        if not self.boot_receipt or int(self.boot_receipt.get("bist_passed", 0)) < 12:
             raise RuntimeError(f"Bare-metal kernel failed BIST on start: {boot_txt}")
         return self.boot_receipt
 

@@ -680,6 +680,13 @@ class DrawDocument:
     def load(cls, path: str | Path) -> DrawDocument:
         return load_draw_json(path)
 
+    def export_gem(self, path: str | Path) -> dict[str, Any]:
+        return export_gem(self, path)
+
+    @classmethod
+    def import_gem(cls, path: str | Path) -> DrawDocument:
+        return import_gem_document(path)
+
 
 def duplicate_shape(
     doc: DrawDocument, shape_ref: str | int, *, dx: float = 24.0, dy: float = 24.0
@@ -1035,22 +1042,313 @@ def export_png(doc: DrawDocument, out_path: str | Path, *, show_grid: bool = Tru
     }
 
 
+def _hex_to_rgba(hex_str: str, alpha: float = 1.0) -> tuple[float, float, float, float]:
+    s = str(hex_str or "#000000").lstrip("#")
+    if len(s) != 6:
+        return _DEFAULT_INK
+    return (int(s[0:2], 16) / 255.0, int(s[2:4], 16) / 255.0, int(s[4:6], 16) / 255.0, alpha)
+
+
+def draw_document_to_atelier(doc: DrawDocument) -> dict[str, Any]:
+    """Convert a DrawDocument into an Atelier JSON dict for native .GEM VDI Metafile encoding."""
+    objs: list[dict[str, Any]] = []
+    for sh in sorted(doc.shapes, key=lambda s: s.layer):
+        stroke_hex = _rgba_to_hex(sh.stroke_rgba)
+        fill_hex = _rgba_to_hex(sh.fill_rgba) if sh.fill_rgba is not None else "#ffffff"
+        hollow = sh.fill_rgba is None
+        layer_id = sh.layer + 1
+        if sh.kind == "rect":
+            objs.append({
+                "id": sh.shape_id, "layer": layer_id, "kind": "rectangle",
+                "x": sh.x, "y": sh.y, "w": sh.w, "h": sh.h,
+                "stroke": stroke_hex, "fill": fill_hex, "hollow": hollow,
+                "width": sh.stroke_width,
+            })
+        elif sh.kind == "circle":
+            objs.append({
+                "id": sh.shape_id, "layer": layer_id, "kind": "ellipse",
+                "x": sh.x, "y": sh.y, "w": sh.w, "h": sh.h,
+                "stroke": stroke_hex, "fill": fill_hex, "hollow": hollow,
+                "width": sh.stroke_width,
+            })
+        elif sh.kind == "arc":
+            objs.append({
+                "id": sh.shape_id, "layer": layer_id, "kind": "arc",
+                "x": sh.x, "y": sh.y, "w": sh.w, "h": sh.h,
+                "startAngleDeg": sh.start_angle_deg, "endAngleDeg": sh.end_angle_deg,
+                "stroke": stroke_hex, "fill": fill_hex, "hollow": True,
+                "width": sh.stroke_width,
+            })
+        elif sh.kind in ("line", "arrow"):
+            entry: dict[str, Any] = {
+                "id": sh.shape_id, "layer": layer_id, "kind": "line",
+                "x1": sh.x, "y1": sh.y, "x2": sh.x + sh.w, "y2": sh.y + sh.h,
+                "stroke": stroke_hex, "fill": fill_hex, "hollow": True,
+                "width": sh.stroke_width,
+            }
+            if sh.kind == "arrow":
+                entry["lineEnds"] = [0, 1]
+            objs.append(entry)
+        elif sh.kind in ("polyline", "connector"):
+            pts = sh.points if len(sh.points) >= 2 else [(sh.x, sh.y), (sh.x + sh.w, sh.y + sh.h)]
+            objs.append({
+                "id": sh.shape_id, "layer": layer_id, "kind": "sketch",
+                "points": [{"x": px, "y": py} for px, py in pts],
+                "stroke": stroke_hex, "fill": fill_hex, "hollow": True,
+                "width": sh.stroke_width,
+            })
+        elif sh.kind == "text":
+            objs.append({
+                "id": sh.shape_id, "layer": layer_id, "kind": "text",
+                "x": sh.x, "y": sh.y + sh.font_size, "text": sh.label,
+                "stroke": stroke_hex, "fill": stroke_hex, "fontSize": sh.font_size,
+            })
+        if sh.label and sh.kind != "text":
+            cx, cy = sh.center()
+            objs.append({
+                "id": f"{sh.shape_id}_lbl", "layer": layer_id, "kind": "text",
+                "x": cx, "y": cy, "text": sh.label, "textAlign": [1, 1],
+                "stroke": stroke_hex, "fill": stroke_hex, "fontSize": sh.font_size,
+            })
+    return {
+        "title": doc.title,
+        "canvas": {"width": int(round(doc.width)), "height": int(round(doc.height))},
+        "layers": {str(i): True for i in range(1, 102)},
+        "objects": objs,
+    }
+
+
+def export_gem(doc: DrawDocument, out_path: str | Path) -> dict[str, Any]:
+    """Export DrawDocument directly to an authentic 0xFFFF GEM VDI Metafile (.GEM) with SHA-384 receipt."""
+    from .gem_formats.metafile import write_gem
+
+    out = Path(out_path)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    raw = write_gem(draw_document_to_atelier(doc))
+    out.write_bytes(raw)
+    return {
+        "path": str(out),
+        "format": "gem",
+        "bytes": len(raw),
+        "sha384": _sha384_bytes(raw),
+        "constitutional_flags": dict(CONSTITUTIONAL_FLAGS),
+    }
+
+
+def import_gem_document(path_or_bytes: str | Path | bytes) -> DrawDocument:
+    """Import an authentic .GEM VDI Metafile into a DrawDocument."""
+    from .gem_formats.metafile import read_gem_document
+
+    raw = path_or_bytes if isinstance(path_or_bytes, (bytes, bytearray)) else Path(path_or_bytes).read_bytes()
+    atelier = read_gem_document(bytes(raw))
+    cw = float(atelier.get("canvas", {}).get("width", 800))
+    ch = float(atelier.get("canvas", {}).get("height", 520))
+    scale_back = 1.0
+    if cw > 2400.0 or ch > 2400.0:
+        scale_back = min(800.0 / cw, 520.0 / ch)
+    doc = DrawDocument(
+        title=str(atelier.get("source_format", {}).get("name", "Imported GEM Metafile")),
+        width=max(64.0, round(cw * scale_back, 1)),
+        height=max(64.0, round(ch * scale_back, 1)),
+        snap_enabled=False,
+    )
+    for idx, obj in enumerate(atelier.get("objects", [])):
+        kind = obj.get("kind")
+        sid = str(obj.get("id") or f"gem_{idx + 1}")
+        stroke = _hex_to_rgba(obj.get("stroke", "#000000"), 1.0)
+        fill = None if obj.get("hollow", True) else _hex_to_rgba(obj.get("fill", "#ffffff"), 0.85)
+        lw = max(0.5, float(obj.get("width", 1.25)) * scale_back)
+        if kind == "rectangle":
+            doc.shapes.append(DrawShape(
+                shape_id=sid, kind="rect",
+                x=float(obj["x"]) * scale_back, y=float(obj["y"]) * scale_back,
+                w=float(obj["w"]) * scale_back, h=float(obj["h"]) * scale_back,
+                stroke_width=lw, stroke_rgba=stroke, fill_rgba=fill,
+            ))
+        elif kind == "ellipse":
+            doc.shapes.append(DrawShape(
+                shape_id=sid, kind="circle",
+                x=float(obj["x"]) * scale_back, y=float(obj["y"]) * scale_back,
+                w=float(obj["w"]) * scale_back, h=float(obj["h"]) * scale_back,
+                stroke_width=lw, stroke_rgba=stroke, fill_rgba=fill,
+            ))
+        elif kind == "arc":
+            doc.shapes.append(DrawShape(
+                shape_id=sid, kind="arc",
+                x=float(obj["x"]) * scale_back, y=float(obj["y"]) * scale_back,
+                w=float(obj["w"]) * scale_back, h=float(obj["h"]) * scale_back,
+                start_angle_deg=float(obj.get("startAngleDeg", 0.0)),
+                end_angle_deg=float(obj.get("endAngleDeg", 180.0)),
+                stroke_width=lw, stroke_rgba=stroke, fill_rgba=fill,
+            ))
+        elif kind == "line":
+            x1, y1 = float(obj["x1"]) * scale_back, float(obj["y1"]) * scale_back
+            x2, y2 = float(obj["x2"]) * scale_back, float(obj["y2"]) * scale_back
+            doc.shapes.append(DrawShape(
+                shape_id=sid, kind="line",
+                x=x1, y=y1, w=x2 - x1, h=y2 - y1,
+                stroke_width=lw, stroke_rgba=stroke,
+            ))
+        elif kind in ("sketch", "quill"):
+            pts = [(float(p["x"]) * scale_back, float(p["y"]) * scale_back) for p in obj.get("points", [])]
+            if len(pts) >= 2:
+                doc.shapes.append(DrawShape(
+                    shape_id=sid, kind="polyline",
+                    x=pts[0][0], y=pts[0][1], w=pts[-1][0] - pts[0][0], h=pts[-1][1] - pts[0][1],
+                    points=pts, stroke_width=lw, stroke_rgba=stroke,
+                ))
+        elif kind == "text":
+            doc.shapes.append(DrawShape(
+                shape_id=sid, kind="text",
+                x=float(obj["x"]) * scale_back, y=float(obj["y"]) * scale_back,
+                w=120.0, h=16.0, label=str(obj.get("text", "")),
+                font_size=float(obj.get("fontSize", 12.0)), stroke_rgba=stroke,
+            ))
+    return doc
+
+
+# ---------------------------------------------------------------------------
+# Twin-MFDB Backing Store + 1-Blit Undo + rc_intersect (Balma & Fitler Ch 5 DEMO)
+# ---------------------------------------------------------------------------
+
+
+def rc_intersect(
+    a: tuple[int, int, int, int],
+    b: tuple[int, int, int, int],
+) -> tuple[int, int, int, int] | None:
+    """Balma & Fitler DEMO rc_intersect(GRECT, GRECT) -> clipped (x, y, w, h) or None."""
+    tx = max(int(a[0]), int(b[0]))
+    ty = max(int(a[1]), int(b[1]))
+    tw = min(int(a[0]) + int(a[2]), int(b[0]) + int(b[2]))
+    th = min(int(a[1]) + int(a[3]), int(b[1]) + int(b[3]))
+    if tw <= tx or th <= ty:
+        return None
+    return (tx, ty, tw - tx, th - ty)
+
+
+class GemDrawBackingStore:
+    """Twin-MFDB PyCairo backing store with 1-blit Undo/Redo and dirty-rect clipping.
+
+    Modeled on Digital Research GEM DEMO (Balma & Fitler 1986, Ch 5 pp. 280-286):
+      - `draw_mfdb`: cached full rasterization of `DrawDocument` (0 scene re-execution on expose/hover).
+      - `undo_mfdb`: twin offscreen snapshot ring enabling instant 1-blit Undo/Redo.
+      - `blit_to(cr, dirty_rect)`: clips via `rc_intersect` and copies only the dirty sub-rectangle.
+    """
+
+    def __init__(self, doc: DrawDocument, *, show_grid: bool = True, max_undo: int = 16) -> None:
+        self._doc = doc
+        self._show_grid = bool(show_grid)
+        self._max_undo = max(2, int(max_undo))
+        self.draw_mfdb: cairo.ImageSurface | None = None
+        self.undo_stack: list[tuple[list[dict[str, Any]], cairo.ImageSurface]] = []
+        self.redo_stack: list[tuple[list[dict[str, Any]], cairo.ImageSurface]] = []
+        self.raster_builds: int = 0
+        self.blit_count: int = 0
+        self._dirty: bool = True
+
+    def invalidate(self) -> None:
+        self._dirty = True
+
+    def _clone_surface(self, src: cairo.ImageSurface) -> cairo.ImageSurface:
+        dst = cairo.ImageSurface(cairo.FORMAT_ARGB32, src.get_width(), src.get_height())
+        cr = cairo.Context(dst)
+        cr.set_operator(cairo.OPERATOR_SOURCE)
+        cr.set_source_surface(src, 0.0, 0.0)
+        cr.paint()
+        dst.flush()
+        return dst
+
+    def ensure_surface(self) -> cairo.ImageSurface:
+        zoom = self._doc.zoom_pct / 100.0
+        target_w = max(64, int(round(self._doc.width * zoom)))
+        target_h = max(64, int(round(self._doc.height * zoom)))
+        if (
+            self._dirty
+            or self.draw_mfdb is None
+            or self.draw_mfdb.get_width() != target_w
+            or self.draw_mfdb.get_height() != target_h
+        ):
+            self.draw_mfdb = render_draw_surface(
+                self._doc, width=target_w, height=target_h, show_grid=self._show_grid
+            )
+            self.raster_builds += 1
+            self._dirty = False
+        return self.draw_mfdb
+
+    def snapshot_for_undo(self) -> None:
+        """Capture current DrawDocument + draw_mfdb into twin undo_mfdb before a mutation."""
+        surf = self.ensure_surface()
+        state = [s.to_dict() for s in self._doc.shapes]
+        self.undo_stack.append((state, self._clone_surface(surf)))
+        if len(self.undo_stack) > self._max_undo:
+            self.undo_stack.pop(0)
+        self.redo_stack.clear()
+
+    def undo(self) -> bool:
+        """1-blit Undo restoring both document shapes and pre-rendered undo_mfdb."""
+        if not self.undo_stack:
+            return False
+        cur_surf = self.ensure_surface()
+        cur_state = [s.to_dict() for s in self._doc.shapes]
+        self.redo_stack.append((cur_state, self._clone_surface(cur_surf)))
+        prev_state, prev_surf = self.undo_stack.pop()
+        self._doc.shapes = [DrawShape.from_dict(d) for d in prev_state]
+        self.draw_mfdb = prev_surf
+        self._dirty = False
+        return True
+
+    def redo(self) -> bool:
+        """1-blit Redo restoring saved redo_mfdb without re-rasterizing."""
+        if not self.redo_stack:
+            return False
+        cur_surf = self.ensure_surface()
+        cur_state = [s.to_dict() for s in self._doc.shapes]
+        self.undo_stack.append((cur_state, self._clone_surface(cur_surf)))
+        next_state, next_surf = self.redo_stack.pop()
+        self._doc.shapes = [DrawShape.from_dict(d) for d in next_state]
+        self.draw_mfdb = next_surf
+        self._dirty = False
+        return True
+
+    def blit_to(
+        self,
+        cr: cairo.Context,
+        dirty_rect: tuple[int, int, int, int] | None = None,
+    ) -> tuple[int, int, int, int] | None:
+        """Copy draw_mfdb to destination Cairo context clipped to `dirty_rect` via `rc_intersect`."""
+        surf = self.ensure_surface()
+        full = (0, 0, surf.get_width(), surf.get_height())
+        box = full if dirty_rect is None else rc_intersect(full, dirty_rect)
+        if box is None:
+            return None
+        cr.save()
+        cr.rectangle(box[0], box[1], box[2], box[3])
+        cr.clip()
+        cr.set_source_surface(surf, 0.0, 0.0)
+        cr.paint()
+        cr.restore()
+        self.blit_count += 1
+        return box
+
+
 # ---------------------------------------------------------------------------
 # Theme-Neutral GTK3 Draw Plus Studio View (Lazy GTK Import)
 # ---------------------------------------------------------------------------
 
 
-def _import_gtk() -> tuple[Any, Any]:
+def _import_gtk() -> tuple[Any, Any, Any]:
     import gi
 
     gi.require_version("Gtk", "3.0")
-    from gi.repository import Gdk, Gtk
+    from gi.repository import Gdk, GLib, Gtk
 
-    return Gtk, Gdk
+    return Gtk, Gdk, GLib
 
 
 class GemDrawStudioView:
-    """Theme-neutral GTK3 GEM Draw Plus canvas with primitives, symbols & zoom."""
+    """Theme-neutral GTK3 GEM Draw Plus canvas with Twin-MFDB backing store & 125ms idle timer."""
+
+    IDLE_CURSOR_MS: int = 125
 
     def __init__(
         self,
@@ -1058,15 +1356,22 @@ class GemDrawStudioView:
         *,
         on_export_svg: Callable[[DrawDocument], Any] | None = None,
         on_export_pdf: Callable[[DrawDocument], Any] | None = None,
+        on_export_gem: Callable[[DrawDocument], Any] | None = None,
     ) -> None:
-        Gtk, Gdk = _import_gtk()
+        Gtk, Gdk, GLib = _import_gtk()
         self._Gtk = Gtk
         self._Gdk = Gdk
+        self._GLib = GLib
         self._on_export_svg = on_export_svg
         self._on_export_pdf = on_export_pdf
+        self._on_export_gem = on_export_gem
         self._doc: DrawDocument = document or DrawDocument(title="GEM Draw Plus Canvas")
+        self._backing = GemDrawBackingStore(self._doc, show_grid=True)
         self._active_tool: str = "rect"
         self._selected_idx: int = -1
+        self._hover_xy: tuple[float, float] | None = None
+        self._idle_timer_id: int | None = None
+        self._cursor_sleeping: bool = True
         self.widget = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         self._build_ui()
 
@@ -1097,6 +1402,21 @@ class GemDrawStudioView:
         dup_btn.get_style_context().add_class("gem-draw-btn")
         dup_btn.connect("clicked", lambda *_: self.duplicate_selected())
         bar.pack_start(dup_btn, False, False, 0)
+
+        undo_btn = Gtk.Button(label="Undo")
+        undo_btn.get_style_context().add_class("gem-draw-btn")
+        undo_btn.connect("clicked", lambda *_: self.undo())
+        bar.pack_start(undo_btn, False, False, 0)
+
+        redo_btn = Gtk.Button(label="Redo")
+        redo_btn.get_style_context().add_class("gem-draw-btn")
+        redo_btn.connect("clicked", lambda *_: self.redo())
+        bar.pack_start(redo_btn, False, False, 0)
+
+        gem_btn = Gtk.Button(label="Export .GEM")
+        gem_btn.get_style_context().add_class("gem-draw-btn")
+        gem_btn.connect("clicked", lambda *_: self._on_export_gem and self._on_export_gem(self._doc))
+        bar.pack_end(gem_btn, False, False, 0)
 
         pdf_btn = Gtk.Button(label="Export PDF")
         pdf_btn.get_style_context().add_class("gem-draw-btn")
@@ -1139,9 +1459,15 @@ class GemDrawStudioView:
 
         self.canvas = Gtk.DrawingArea()
         self.canvas.set_size_request(440, 320)
-        self.canvas.add_events(Gdk.EventMask.BUTTON_PRESS_MASK)
+        self.canvas.add_events(
+            Gdk.EventMask.BUTTON_PRESS_MASK
+            | Gdk.EventMask.POINTER_MOTION_MASK
+            | Gdk.EventMask.LEAVE_NOTIFY_MASK
+        )
         self.canvas.connect("draw", self._on_draw)
         self.canvas.connect("button-press-event", self._on_canvas_click)
+        self.canvas.connect("motion-notify-event", self._on_canvas_motion)
+        self.canvas.connect("leave-notify-event", self._on_canvas_leave)
         body.pack_start(self.canvas, True, True, 0)
 
         self.widget.pack_start(body, True, True, 0)
@@ -1156,6 +1482,7 @@ class GemDrawStudioView:
 
     def set_telemetry(self, summary: Mapping[str, Any]) -> None:
         self._doc.bind_telemetry(summary)
+        self._backing.invalidate()
         self._update_readout()
         self.canvas.queue_draw()
 
@@ -1164,24 +1491,76 @@ class GemDrawStudioView:
         self._update_readout()
 
     def insert_symbol(self, symbol_name: str) -> None:
+        self._backing.snapshot_for_undo()
         offset = 32.0 + (len(self._doc.shapes) % 5) * 28.0
         self._doc.insert_symbol(symbol_name, x=offset, y=offset)
         self._selected_idx = len(self._doc.shapes) - 1
+        self._backing.invalidate()
         self._update_readout()
         self.canvas.queue_draw()
 
     def rotate_selected(self, delta_deg: float) -> None:
         if 0 <= self._selected_idx < len(self._doc.shapes):
+            self._backing.snapshot_for_undo()
             self._doc.rotate_shape(self._selected_idx, delta_deg)
+            self._backing.invalidate()
             self._update_readout()
             self.canvas.queue_draw()
 
     def duplicate_selected(self) -> None:
         if 0 <= self._selected_idx < len(self._doc.shapes):
+            self._backing.snapshot_for_undo()
             self._doc.duplicate_shape(self._selected_idx)
+            self._selected_idx = len(self._doc.shapes) - 1
+            self._backing.invalidate()
+            self._update_readout()
+            self.canvas.queue_draw()
+
+    def undo(self) -> bool:
+        if self._backing.undo():
             self._selected_idx = len(self._doc.shapes) - 1
             self._update_readout()
             self.canvas.queue_draw()
+            return True
+        return False
+
+    def redo(self) -> bool:
+        if self._backing.redo():
+            self._selected_idx = len(self._doc.shapes) - 1
+            self._update_readout()
+            self.canvas.queue_draw()
+            return True
+        return False
+
+    def _disarm_idle_timer(self) -> None:
+        if self._idle_timer_id is not None:
+            try:
+                self._GLib.source_remove(self._idle_timer_id)
+            except Exception:
+                pass
+            self._idle_timer_id = None
+
+    def _on_idle_timeout(self) -> bool:
+        """Self-disarming 125ms DEMO timer: 0% CPU wakeups while stationary."""
+        self._idle_timer_id = None
+        self._cursor_sleeping = True
+        self._update_readout()
+        return False  # remove GLib timeout until next pointer motion
+
+    def _on_canvas_motion(self, _w: Any, ev: Any) -> bool:
+        zoom = self._doc.zoom_pct / 100.0
+        self._hover_xy = (float(ev.x) / zoom, float(ev.y) / zoom)
+        self._cursor_sleeping = False
+        self._disarm_idle_timer()
+        self._idle_timer_id = self._GLib.timeout_add(self.IDLE_CURSOR_MS, self._on_idle_timeout)
+        return False
+
+    def _on_canvas_leave(self, _w: Any, _ev: Any) -> bool:
+        self._hover_xy = None
+        self._disarm_idle_timer()
+        self._cursor_sleeping = True
+        self._update_readout()
+        return False
 
     def _on_snap_toggled(self, chk: Any) -> None:
         self._doc.snap_enabled = bool(chk.get_active())
@@ -1189,10 +1568,12 @@ class GemDrawStudioView:
 
     def _on_zoom_changed(self, spin: Any) -> None:
         self._doc.set_zoom(int(spin.get_value()))
+        self._backing.invalidate()
         self._update_readout()
         self.canvas.queue_draw()
 
     def _on_canvas_click(self, _w: Any, ev: Any) -> bool:
+        self._backing.snapshot_for_undo()
         zoom = self._doc.zoom_pct / 100.0
         wx = float(ev.x) / zoom
         wy = float(ev.y) / zoom
@@ -1207,6 +1588,7 @@ class GemDrawStudioView:
         )
         self._doc.add_shape(sh)
         self._selected_idx = len(self._doc.shapes) - 1
+        self._backing.invalidate()
         self._update_readout()
         self.canvas.queue_draw()
         return True
@@ -1214,11 +1596,19 @@ class GemDrawStudioView:
     def _update_readout(self) -> None:
         self.readout_lbl.set_text(
             f"Tool: {self._active_tool} | Zoom: {self._doc.zoom_pct}% | "
-            f"Snap: {'ON' if self._doc.snap_enabled else 'OFF'} | Shapes: {len(self._doc.shapes)}"
+            f"Snap: {'ON' if self._doc.snap_enabled else 'OFF'} | Shapes: {len(self._doc.shapes)} | "
+            f"Undo: {len(self._backing.undo_stack)}"
         )
 
     def _on_draw(self, _w: Any, cr: cairo.Context) -> bool:
-        render_draw_context(cr, self._doc, show_grid=True, apply_zoom=True)
+        x0, y0, x1, y1 = cr.clip_extents()
+        dirty = (
+            int(math.floor(x0)),
+            int(math.floor(y0)),
+            max(1, int(math.ceil(x1 - x0))),
+            max(1, int(math.ceil(y1 - y0))),
+        )
+        self._backing.blit_to(cr, dirty_rect=dirty)
         return True
 
 
@@ -1231,13 +1621,18 @@ __all__ = [
     "VALID_SHAPE_KINDS",
     "DrawDocument",
     "DrawShape",
+    "GemDrawBackingStore",
     "GemDrawStudioView",
+    "draw_document_to_atelier",
     "duplicate_shape",
+    "export_gem",
     "export_pdf",
     "export_png",
     "export_svg",
+    "import_gem_document",
     "instantiate_symbol",
     "load_draw_json",
+    "rc_intersect",
     "render_draw_context",
     "render_draw_surface",
     "rotate_shape",

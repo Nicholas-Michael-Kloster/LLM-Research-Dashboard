@@ -1891,20 +1891,170 @@ class GemObjectNode:
     h: int
     label: str = ""
     visible: bool = True
+    ob_next: int = -1
+    ob_head: int = -1
+    ob_tail: int = -1
+    ob_flags: int = 0
+    ob_state: int = 0
+    ob_spec: int = 0
+    ext_type: int = 0
 
 
 class GemAesVdiBridge:
-    """Clean-room GEM AES/VDI flat integer-indexed OBJECT[] DOM and event pipe."""
+    """Clean-room GEM AES/VDI flat integer-indexed OBJECT[] DOM, IPC, Scrap, Shell & Replay Tape.
+
+    Grounded in Balma & Fitler (1986) Chapters 2, 5, 6 and aligned with freestanding C99
+    `dri_gem_aes.{h,c}` (Word-2 overflow IPC, dual-rect MU_M1/MU_M2, G_USERDEF non-reentrancy,
+    BEG_MCTRL + abort lock recovery, 6-byte appl_trecord/appl_tplay tape, SCRAP.*, shel_*).
+    """
 
     def __init__(self) -> None:
         self.objects: dict[int, GemObjectNode] = {}
         self.msg_pipes: dict[int, deque[tuple[int, ...]]] = {}  # app_pid -> 16B (8x int16) FIFO
+        self.ext_pipes: dict[int, bytearray] = {}               # Word-2 overflow byte stream
+        self.app_registry: dict[str, int] = {}                  # 8-char normalized name -> pid
         self.wind_update_depth: int = 0
+        self.wind_update_owner: int | None = None
+        self.mctrl_depth: int = 0
+        self.mctrl_owner: int | None = None
+        self.orphaned_locks_recovered: int = 0
         self.clip_rect: tuple[int, int, int, int] = (0, 0, 1280, 720)
         self.clip_rectangles: list[tuple[int, int, int, int]] = [(0, 0, 1280, 720)]
+        self.userdef_callbacks: dict[int, Callable[[GemObjectNode], Any]] = {}
+        self._in_userdef: bool = False
+        # Input & dual-rect state for 6-flag evnt_multi
+        self.mouse_x: int = 0
+        self.mouse_y: int = 0
+        self.mouse_btn: int = 0
+        self.key_queue: deque[tuple[int, int]] = deque(maxlen=64)
+        self.now_ms: int = 0
+        # 6-byte deterministic appl_trecord / appl_tplay tape
+        self.tape_recording: bool = False
+        self.tape: list[tuple[int, int]] = []  # [(ev_type: u16, ev_data: u32)]
+        self.tape_play_idx: int = 0
+        # Shell chaining & persistent DESKTOP.INF buffer (shel_read/write/get/put)
+        self.shell_cmd: str = ""
+        self.shell_tail: str = ""
+        self.shell_launches: list[dict[str, Any]] = []
+        self.shell_inf_buf: bytearray = bytearray()
+        # Typed multi-format scrap directory (SCRAP.GEM / .IMG / .TXT / .JSON)
+        self.scrap_dir: Path | None = None
 
     def register_object(self, node: GemObjectNode) -> None:
         self.objects[node.obj_id] = node
+        if node.parent_id >= 0 and node.parent_id in self.objects and node.parent_id != node.obj_id:
+            par = self.objects[node.parent_id]
+            if par.ob_head < 0:
+                par.ob_head = node.obj_id
+                par.ob_tail = node.obj_id
+                node.ob_next = node.parent_id
+            else:
+                if par.ob_tail in self.objects:
+                    self.objects[par.ob_tail].ob_next = node.obj_id
+                par.ob_tail = node.obj_id
+                node.ob_next = node.parent_id
+
+    def load_gem_rsc(self, rsc_bytes_or_decoded: bytes | Mapping[str, Any]) -> int:
+        """Ingest a compiled/decoded PC GEM .RSC binary directly into flat OBJECT[] nodes."""
+        if isinstance(rsc_bytes_or_decoded, (bytes, bytearray)):
+            from .gem_formats.rasters_and_fonts import decode_gem_rsc
+
+            decoded = decode_gem_rsc(bytes(rsc_bytes_or_decoded))
+        else:
+            decoded = dict(rsc_bytes_or_decoded)
+        loaded = 0
+        for tree in decoded.get("trees") or ():
+            objs = list(tree.get("objects") or ())
+            # Reconstruct parent links from authentic tail->parent ring
+            tail_to_parent: dict[int, int] = {}
+            for o in objs:
+                tl = int(o.get("tail", 0xFFFF))
+                if tl not in (-1, 0xFFFF):
+                    tail_to_parent[tl] = int(o["i"])
+            by_idx = {int(o["i"]): o for o in objs}
+            for o in objs:
+                idx = int(o["i"])
+                cur = idx
+                par_id = -1
+                for _ in range(len(objs) + 1):
+                    if cur in tail_to_parent:
+                        par_id = tail_to_parent[cur]
+                        break
+                    nxt = int(by_idx[cur].get("next", 0xFFFF)) if cur in by_idx else 0xFFFF
+                    if nxt in (-1, 0xFFFF) or nxt == cur or nxt not in by_idx:
+                        break
+                    cur = nxt
+                flags_bits = 0
+                for bit, name in ((1, "SELECTABLE"), (2, "DEFAULT"), (4, "EXIT"), (8, "EDITABLE"),
+                                  (16, "RBUTTON"), (32, "LASTOB"), (64, "TOUCHEXIT"), (128, "HIDETREE"), (256, "INDIRECT")):
+                    if name in (o.get("flags") or ()):
+                        flags_bits |= bit
+                state_bits = 0
+                for bit, name in ((1, "SELECTED"), (2, "CROSSED"), (4, "CHECKED"),
+                                  (8, "DISABLED"), (16, "OUTLINED"), (32, "SHADOWED")):
+                    if name in (o.get("state") or ()):
+                        state_bits |= bit
+                self.objects[idx] = GemObjectNode(
+                    obj_id=idx,
+                    parent_id=par_id,
+                    kind=str(o.get("type", "G_BOX")),
+                    x=int(o.get("x", 0)),
+                    y=int(o.get("y", 0)),
+                    w=int(o.get("w", 0)),
+                    h=int(o.get("h", 0)),
+                    label=str(o.get("text") or (o.get("tedinfo") or {}).get("text") or ""),
+                    visible=not bool(flags_bits & 128),
+                    ob_next=-1 if int(o.get("next", 0xFFFF)) == 0xFFFF else int(o["next"]),
+                    ob_head=-1 if int(o.get("head", 0xFFFF)) == 0xFFFF else int(o["head"]),
+                    ob_tail=-1 if int(o.get("tail", 0xFFFF)) == 0xFFFF else int(o["tail"]),
+                    ob_flags=flags_bits,
+                    ob_state=state_bits,
+                    ob_spec=int(o.get("spec_raw", 0)),
+                    ext_type=int(o.get("ext_type", 0)),
+                )
+                loaded += 1
+        return loaded
+
+    def rsrc_obfix(self, obj_id: int, *, char_w: int = 8, char_h: int = 16) -> GemObjectNode:
+        """Convert packed char-cell + fine-offset coordinates into device pixels."""
+        node = self.objects[obj_id]
+
+        def _fix(val: int, cell: int) -> int:
+            cells = val & 0xFF
+            fine = (val >> 8) & 0xFF
+            if fine >= 128:
+                fine -= 256
+            return cells * cell + fine
+
+        node.x = _fix(node.x, char_w)
+        node.y = _fix(node.y, char_h)
+        node.w = _fix(node.w, char_w)
+        node.h = _fix(node.h, char_h)
+        return node
+
+    def objc_change(self, obj_id: int, new_state: int) -> dict[str, Any]:
+        if self._in_userdef:
+            return {"ok": False, "error": "REENTRANT_AES_FORBIDDEN"}
+        if obj_id not in self.objects:
+            return {"ok": False, "error": "OBJ_NOT_FOUND"}
+        self.objects[obj_id].ob_state = int(new_state)
+        return {"ok": True, "obj_id": obj_id, "ob_state": int(new_state)}
+
+    def register_userdef(self, slot: int, callback: Callable[[GemObjectNode], Any]) -> None:
+        self.userdef_callbacks[int(slot)] = callback
+
+    def invoke_userdef(self, obj_id: int) -> dict[str, Any]:
+        """Run a G_USERDEF callback with Balma & Fitler non-reentrancy AES lock enforced."""
+        node = self.objects[obj_id]
+        cb = self.userdef_callbacks.get(node.ob_spec & 0xFF)
+        if cb is None:
+            return {"ok": False, "error": "USERDEF_SLOT_EMPTY"}
+        self._in_userdef = True
+        try:
+            res = cb(node)
+        finally:
+            self._in_userdef = False
+        return {"ok": True, "obj_id": obj_id, "result": res}
 
     def objc_offset(self, obj_id: int) -> tuple[int, int]:
         """Compute screen-absolute (x, y) by walking flat parent_id links."""
@@ -1923,34 +2073,93 @@ class GemAesVdiBridge:
         """Hit-test screen coordinate against flat OBJECT[] returning deepest matching obj_id."""
         hit = -1
         for oid, node in self.objects.items():
-            if not node.visible:
+            if not node.visible or (node.ob_flags & 0x80):
                 continue
             ax, ay = self.objc_offset(oid)
             if ax <= px < ax + node.w and ay <= py < ay + node.h:
                 hit = oid
         return hit
 
-    def wind_update(self, mode: str) -> dict[str, Any]:
-        """Enforce balanced BEG_UPDATE / END_UPDATE locking."""
+    def wind_update(self, mode: str, *, owner_pid: int | None = None) -> dict[str, Any]:
+        """Enforce balanced BEG_UPDATE/END_UPDATE and BEG_MCTRL/END_MCTRL locking."""
+        if self._in_userdef:
+            return {"ok": False, "error": "REENTRANT_AES_FORBIDDEN"}
         m = mode.upper()
         if m == "BEG_UPDATE":
+            if self.wind_update_depth > 0 and owner_pid is not None and self.wind_update_owner not in (None, owner_pid):
+                return {"ok": False, "error": "WIND_UPDATE_LOCKED", "owner": self.wind_update_owner}
+            self.wind_update_owner = owner_pid
             self.wind_update_depth += 1
             return {"ok": True, "depth": self.wind_update_depth}
         if m == "END_UPDATE":
             if self.wind_update_depth <= 0:
                 return {"ok": False, "error": "UNBALANCED_WIND_UPDATE", "depth": 0}
             self.wind_update_depth -= 1
+            if self.wind_update_depth == 0:
+                self.wind_update_owner = None
             return {"ok": True, "depth": self.wind_update_depth}
+        if m == "BEG_MCTRL":
+            if self.mctrl_depth > 0 and owner_pid is not None and self.mctrl_owner not in (None, owner_pid):
+                return {"ok": False, "error": "MCTRL_LOCKED", "owner": self.mctrl_owner}
+            self.mctrl_owner = owner_pid
+            self.mctrl_depth += 1
+            return {"ok": True, "mctrl_depth": self.mctrl_depth}
+        if m == "END_MCTRL":
+            if self.mctrl_depth <= 0:
+                return {"ok": False, "error": "UNBALANCED_MCTRL", "mctrl_depth": 0}
+            self.mctrl_depth -= 1
+            if self.mctrl_depth == 0:
+                self.mctrl_owner = None
+            return {"ok": True, "mctrl_depth": self.mctrl_depth}
         return {"ok": False, "error": f"UNKNOWN_WIND_UPDATE_MODE:{mode}"}
 
-    def appl_write(self, target_pid: int, msg_words: Sequence[int]) -> dict[str, Any]:
-        """Write 8-word (16-byte) AES message into target application's FIFO pipe."""
-        words = tuple(int(w) & 0xFFFF for w in list(msg_words)[:8])
-        if len(words) < 8:
-            words = words + (0,) * (8 - len(words))
+    def abort_app(self, pid: int) -> dict[str, Any]:
+        """Auto-release orphaned BEG_UPDATE / BEG_MCTRL locks if a process crashes."""
+        recovered = 0
+        if self.wind_update_owner == pid and self.wind_update_depth > 0:
+            self.wind_update_depth = 0
+            self.wind_update_owner = None
+            recovered += 1
+        if self.mctrl_owner == pid and self.mctrl_depth > 0:
+            self.mctrl_depth = 0
+            self.mctrl_owner = None
+            recovered += 1
+        self.orphaned_locks_recovered += recovered
+        return {"ok": True, "pid": pid, "locks_recovered": recovered}
+
+    @staticmethod
+    def _norm_app_name(name8: str) -> str:
+        return str(name8 or "")[:8].ljust(8)
+
+    def appl_register(self, name8: str, pid: int) -> str:
+        norm = self._norm_app_name(name8)
+        self.app_registry[norm] = int(pid)
+        return norm
+
+    def appl_find(self, name8: str) -> int:
+        return int(self.app_registry.get(self._norm_app_name(name8), -1))
+
+    def appl_write(
+        self,
+        target_pid: int,
+        msg_words: Sequence[int],
+        *,
+        extra_payload: bytes | None = None,
+    ) -> dict[str, Any]:
+        """Write 8-word (16-byte) AES message + optional Word-2 overflow payload into target FIFO."""
+        if self._in_userdef:
+            return {"ok": False, "error": "REENTRANT_AES_FORBIDDEN"}
+        words = list(int(w) & 0xFFFF for w in list(msg_words)[:8])
+        while len(words) < 8:
+            words.append(0)
+        extra_len = len(extra_payload) if extra_payload else 0
+        if extra_len > 0:
+            words[2] = extra_len & 0xFFFF  # Balma & Fitler Ch 2: Word 2 = overflow bytes
+            buf = self.ext_pipes.setdefault(target_pid, bytearray())
+            buf.extend(extra_payload or b"")
         pipe = self.msg_pipes.setdefault(target_pid, deque(maxlen=64))
-        pipe.append(words)
-        return {"ok": True, "target_pid": target_pid, "pipe_depth": len(pipe)}
+        pipe.append(tuple(words))
+        return {"ok": True, "target_pid": target_pid, "pipe_depth": len(pipe), "extra_bytes": extra_len}
 
     def appl_read(self, target_pid: int) -> tuple[int, ...] | None:
         pipe = self.msg_pipes.get(target_pid)
@@ -1958,16 +2167,213 @@ class GemAesVdiBridge:
             return None
         return pipe.popleft()
 
+    def appl_read_overflow(self, target_pid: int, n_bytes: int) -> bytes:
+        """Drain Word-2 overflow payload bytes queued by extended appl_write()."""
+        buf = self.ext_pipes.get(target_pid)
+        if not buf or n_bytes <= 0:
+            return b""
+        n = min(len(buf), int(n_bytes))
+        chunk = bytes(buf[:n])
+        del buf[:n]
+        return chunk
+
     def vs_clip(self, rect: tuple[int, int, int, int]) -> tuple[int, int, int, int]:
         self.clip_rect = rect
         return self.clip_rect
 
-    def evnt_multi(self, target_pid: int, *, flags: int = 0x10) -> dict[str, Any]:
-        """Unified event wait returning pending AES pipe message or timer tick."""
-        msg = self.appl_read(target_pid)
-        if msg is not None:
-            return {"event": "MU_MESAG", "msg": list(msg), "flags": flags}
-        return {"event": "MU_TIMER", "msg": [], "flags": flags}
+    # --- 6-Byte Deterministic Input Replay Tape (appl_trecord / appl_tplay) ---
+
+    def _record_tape(self, ev_type: int, ev_data: int) -> None:
+        if self.tape_recording:
+            self.tape.append((int(ev_type) & 0xFFFF, int(ev_data) & 0xFFFFFFFF))
+
+    def appl_trecord_start(self) -> None:
+        self.tape.clear()
+        self.tape_play_idx = 0
+        self.tape_recording = True
+
+    def appl_trecord_stop(self) -> int:
+        self.tape_recording = False
+        self.tape_play_idx = 0
+        return len(self.tape)
+
+    def inject_mouse(self, x: int, y: int, btn: int = 0) -> None:
+        if x != self.mouse_x or y != self.mouse_y:
+            self._record_tape(2, ((int(x) & 0xFFFF) << 16) | (int(y) & 0xFFFF))
+        if btn != self.mouse_btn:
+            self._record_tape(1, int(btn) & 0xFFFF)
+        self.mouse_x, self.mouse_y, self.mouse_btn = int(x), int(y), int(btn)
+
+    def inject_key(self, keycode: int, kstate: int = 0) -> None:
+        self.key_queue.append((int(keycode) & 0xFFFF, int(kstate) & 0xFFFF))
+        self._record_tape(3, ((int(kstate) & 0xFFFF) << 16) | (int(keycode) & 0xFFFF))
+
+    def advance_clock(self, delta_ms: int) -> None:
+        self.now_ms += max(0, int(delta_ms))
+        self._record_tape(0, max(0, int(delta_ms)))
+
+    def export_tape_bytes(self) -> bytes:
+        import struct
+
+        out = bytearray()
+        for ev_t, ev_d in self.tape:
+            out.extend(struct.pack("<HI", ev_t, ev_d))
+        return bytes(out)
+
+    def import_tape_bytes(self, raw: bytes) -> int:
+        import struct
+
+        if len(raw) % 6 != 0:
+            raise ValueError("GEM event tape length must be a multiple of 6 bytes")
+        self.tape = [struct.unpack_from("<HI", raw, off) for off in range(0, len(raw), 6)]
+        self.tape_play_idx = 0
+        return len(self.tape)
+
+    def appl_tplay_step(self) -> bool:
+        if self.tape_play_idx >= len(self.tape):
+            return False
+        ev_t, ev_d = self.tape[self.tape_play_idx]
+        self.tape_play_idx += 1
+        prev = self.tape_recording
+        self.tape_recording = False
+        try:
+            if ev_t == 0:
+                self.now_ms += ev_d
+            elif ev_t == 1:
+                self.mouse_btn = ev_d & 0xFFFF
+            elif ev_t == 2:
+                self.mouse_x = (ev_d >> 16) & 0xFFFF
+                self.mouse_y = ev_d & 0xFFFF
+            elif ev_t == 3:
+                self.key_queue.append((ev_d & 0xFFFF, (ev_d >> 16) & 0xFFFF))
+        finally:
+            self.tape_recording = prev
+        return True
+
+    def evnt_multi(
+        self,
+        target_pid: int,
+        *,
+        flags: int = 0x10,
+        m1_rect: tuple[int, int, int, int] | None = None,
+        m1_exit: bool = False,
+        m2_rect: tuple[int, int, int, int] | None = None,
+        m2_exit: bool = False,
+        bmask: int = 1,
+        bstate: int = 1,
+    ) -> dict[str, Any]:
+        """Unified 6-flag event multiplexer (MU_KEYBD|MU_BUTTON|MU_M1|MU_M2|MU_MESAG|MU_TIMER)."""
+        triggered: list[str] = []
+        msg_list: list[int] = []
+        kreturn = 0
+        kstate = 0
+
+        if flags & 0x10:
+            msg = self.appl_read(target_pid)
+            if msg is not None:
+                triggered.append("MU_MESAG")
+                msg_list = list(msg)
+        if (flags & 0x01) and self.key_queue:
+            kreturn, kstate = self.key_queue.popleft()
+            triggered.append("MU_KEYBD")
+        if (flags & 0x02) and ((self.mouse_btn & bmask) == (bstate & bmask)):
+            triggered.append("MU_BUTTON")
+        if (flags & 0x04) and m1_rect is not None:
+            inside = (
+                m1_rect[0] <= self.mouse_x < m1_rect[0] + m1_rect[2]
+                and m1_rect[1] <= self.mouse_y < m1_rect[1] + m1_rect[3]
+            )
+            if (not m1_exit and inside) or (m1_exit and not inside):
+                triggered.append("MU_M1")
+        if (flags & 0x08) and m2_rect is not None:
+            inside = (
+                m2_rect[0] <= self.mouse_x < m2_rect[0] + m2_rect[2]
+                and m2_rect[1] <= self.mouse_y < m2_rect[1] + m2_rect[3]
+            )
+            if (not m2_exit and inside) or (m2_exit and not inside):
+                triggered.append("MU_M2")
+        if not triggered:
+            triggered.append("MU_TIMER")
+
+        return {
+            "event": triggered[0],
+            "events": triggered,
+            "msg": msg_list,
+            "kreturn": kreturn,
+            "kstate": kstate,
+            "mx": self.mouse_x,
+            "my": self.mouse_y,
+            "mbutton": self.mouse_btn,
+            "flags": flags,
+        }
+
+    # --- Typed Multi-Format Scrap Exchange (scrp_read / scrp_write) ---
+
+    def scrp_set_dir(self, scrap_dir: str | Any) -> str:
+        from pathlib import Path
+
+        p = Path(scrap_dir)
+        p.mkdir(parents=True, exist_ok=True)
+        self.scrap_dir = p
+        return str(p)
+
+    def scrp_write(self, fmt: str, payload: bytes | str) -> dict[str, Any]:
+        """Write typed SCRAP.{GEM,IMG,TXT,JSON} artifact with SHA-384 provenance receipt."""
+        if self.scrap_dir is None:
+            raise ValueError("Scrap directory not configured; call scrp_set_dir() first")
+        ext = str(fmt or "TXT").strip().lstrip(".").upper()
+        if ext not in ("GEM", "IMG", "TXT", "JSON"):
+            raise ValueError(f"Unsupported scrap format {ext!r}; expected GEM/IMG/TXT/JSON")
+        raw = payload.encode("utf-8") if isinstance(payload, str) else bytes(payload)
+        target = self.scrap_dir / f"SCRAP.{ext}"
+        target.write_bytes(raw)
+        return {
+            "ok": True,
+            "path": str(target),
+            "format": ext,
+            "bytes": len(raw),
+            "sha384": hashlib.sha384(raw).hexdigest(),
+        }
+
+    def scrp_read(self, fmt: str = "TXT") -> dict[str, Any]:
+        """Read typed SCRAP.{GEM,IMG,TXT,JSON} artifact and verify SHA-384."""
+        if self.scrap_dir is None:
+            return {"ok": False, "error": "SCRAP_DIR_UNSET"}
+        ext = str(fmt or "TXT").strip().lstrip(".").upper()
+        target = self.scrap_dir / f"SCRAP.{ext}"
+        if not target.is_file():
+            return {"ok": False, "error": "SCRAP_NOT_FOUND", "path": str(target)}
+        raw = target.read_bytes()
+        return {
+            "ok": True,
+            "path": str(target),
+            "format": ext,
+            "bytes": len(raw),
+            "data": raw,
+            "sha384": hashlib.sha384(raw).hexdigest(),
+        }
+
+    # --- Shell Chaining & DESKTOP.INF Persistent Buffer (shel_*) ---
+
+    def shel_write(self, cmd: str, tail: str = "", *, doex: int = 1, isgr: int = 1) -> dict[str, Any]:
+        self.shell_cmd = str(cmd)
+        self.shell_tail = str(tail)
+        rec = {"cmd": self.shell_cmd, "tail": self.shell_tail, "doex": int(doex), "isgr": int(isgr)}
+        self.shell_launches.append(rec)
+        return {"ok": True, **rec}
+
+    def shel_read(self) -> tuple[str, str]:
+        return (self.shell_cmd, self.shell_tail)
+
+    def shel_put(self, data: bytes | str) -> int:
+        raw = data.encode("utf-8") if isinstance(data, str) else bytes(data)
+        self.shell_inf_buf = bytearray(raw)
+        return len(self.shell_inf_buf)
+
+    def shel_get(self, max_len: int | None = None) -> bytes:
+        if max_len is None:
+            return bytes(self.shell_inf_buf)
+        return bytes(self.shell_inf_buf[: max(0, int(max_len))])
 
 
 # ---------------------------------------------------------------------------

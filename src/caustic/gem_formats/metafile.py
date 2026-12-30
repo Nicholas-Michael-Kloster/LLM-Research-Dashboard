@@ -31,8 +31,22 @@ VDI_META_OPCODES: dict[int, str] = {
     23: "vsf_interior", 24: "vsf_style", 25: "vsf_color", 26: "vq_color",
     32: "vswr_mode", 39: "vst_alignment", 104: "vsf_perimeter", 106: "vst_effects",
     107: "vst_point", 108: "vsl_ends", 112: "vsf_udpat", 113: "vsl_udsty",
-    114: "vr_recfl", 129: "vs_clip", 133: "v_bez_on_off", 138: "v_setrgb",
+    114: "vr_recfl", 119: "vst_load_fonts", 120: "vst_unload_fonts",
+    129: "vs_clip", 133: "v_bez_on_off", 138: "v_setrgb",
 }
+
+# Canonical 40 metafile-allowed VDI functions (Balma & Fitler 1986, Appendix F)
+APPENDIX_F_METAFILE_FUNCTIONS: tuple[str, ...] = (
+    "v_opnwk", "v_clswk", "v_clrwk", "vm_filename", "vm_pagesize", "vm_coords",
+    "vs_clip", "vswr_mode", "v_pline", "v_pmarker", "v_gtext", "v_fillarea",
+    "vr_recfl", "v_bar", "v_arc", "v_pieslice", "v_circle", "v_ellipse",
+    "v_ellarc", "v_ellpie", "v_rbox", "v_rfbox", "v_justified",
+    "vsf_color", "vsf_interior", "vsf_perimeter", "vsf_style",
+    "vsl_color", "vsl_ends", "vsl_type", "vsl_width",
+    "vsm_color", "vsm_height", "vsm_type",
+    "vst_alignment", "vst_color", "vst_effects", "vst_font",
+    "vst_height", "vst_point", "vst_load_fonts", "vst_unload_fonts",
+)
 
 ESCAPE_SUBOPCODES: dict[int, str] = {
     12: "v_curtext", 23: "v_bit_image", 98: "v_meta_extents", 99: "v_write_meta",
@@ -250,48 +264,180 @@ def object_bounds(object_value: dict[str, Any]) -> tuple[float, float, float, fl
     return float(min(xs)), float(min(ys)), float(max(xs)), float(max(ys))
 
 
-def write_gem(document: dict[str, Any]) -> bytes:
-    """Encode an Atelier vector document into an authentic 0xFFFF v400 GEM VDI Metafile."""
+def vm_pagesize_record(width_mm10: int, height_mm10: int) -> bytes:
+    """Pack VDI Escape 5/99 sub-opcode 0: vm_pagesize (Balma & Fitler Ch 6 CTRLMETA.C)."""
+    return meta_record(5, integers=(0, int(width_mm10), int(height_mm10)), subcommand=99)
+
+
+def vm_coords_record(llx: int, lly: int, urx: int, ury: int) -> bytes:
+    """Pack VDI Escape 5/99 sub-opcode 1: vm_coords (Balma & Fitler Ch 6 CTRLMETA.C)."""
+    return meta_record(5, integers=(1, int(llx), int(lly), int(urx), int(ury)), subcommand=99)
+
+
+def write_gem(
+    document: dict[str, Any],
+    *,
+    enforce_output_app_scale: bool = True,
+    emit_native_gdps: bool = True,
+) -> bytes:
+    """Encode an Atelier vector document into an authentic 0xFFFF v400 GEM VDI Metafile.
+
+    Follows Balma & Fitler (1986) Chapter 6 & Appendix F:
+      - World coordinate extent strictly exceeds page size in 0.1 mm (xpage=2540, ypage=1694)
+        via CTRLMETA.C 10x scaling when needed so OUTPUT.APP never loses precision or crashes.
+      - Emits explicit 5/99 vm_pagesize + vm_coords records and native VDI GDPs
+        (v_bar, v_rbox/v_rfbox, v_circle, v_ellipse, v_pmarker) rather than tessellated polylines.
+    """
     canvas = document.get("canvas", {})
-    cw = int(canvas.get("width", 960))
-    ch = int(canvas.get("height", 640))
+    cw = max(1, int(canvas.get("width", 960)))
+    ch = max(1, int(canvas.get("height", 640)))
+    xpage = max(100, int(canvas.get("pageWidthMm10", 2540)))
+    ypage = max(100, int(canvas.get("pageHeightMm10", 1694)))
+
+    # Balma & Fitler Ch 6 p. 371: world coordinate span must exceed page size in 0.1 mm
+    scale = 1
+    if enforce_output_app_scale and (cw <= xpage or ch <= ypage):
+        max_dim = max(cw, ch)
+        # Choose largest integer factor up to 10 that fits inside signed 16-bit [-32768..32767]
+        needed = max(math.ceil((xpage + 1) / cw), math.ceil((ypage + 1) / ch), 4)
+        cap = max(1, 32000 // max_dim)
+        scale = min(max(needed, 1), cap, 10)
+
+    def sx(val: float) -> float:
+        return float(val) * scale
+
+    def sy(val: float) -> float:
+        return float(val) * scale
+
+    cw_m = cw * scale
+    ch_m = ch * scale
     objects = list(document.get("objects", []))
     bounds = [object_bounds(item) for item in objects] or [(0.0, 0.0, float(cw), float(ch))]
-    xmin = math.floor(min(item[0] for item in bounds))
-    ymin = math.floor(min(item[1] for item in bounds))
-    xmax = math.ceil(max(item[2] for item in bounds))
-    ymax = math.ceil(max(item[3] for item in bounds))
-    header_values = [0xFFFF, 24, 400, 2, xmin, ymin, xmax, ymax, 2540, 1694, 0, 0, cw, ch, 0]
+    xmin = max(-32768, min(32767, math.floor(min(item[0] for item in bounds) * scale)))
+    ymin = max(-32768, min(32767, math.floor(min(item[1] for item in bounds) * scale)))
+    xmax = max(-32768, min(32767, math.ceil(max(item[2] for item in bounds) * scale)))
+    ymax = max(-32768, min(32767, math.ceil(max(item[3] for item in bounds) * scale)))
+    header_values = [0xFFFF, 24, 400, 2, xmin, ymin, xmax, ymax, xpage, ypage, 0, ch_m, cw_m, 0, 0]
     header = bytearray(struct.pack("<H", header_values[0]))
     header.extend(struct.pack("<14h", *header_values[1:]))
     header.extend(b"\0" * (48 - len(header)))
     body = bytearray()
+    # Emit explicit Ch 6 CTRLMETA.C page-size & RC world-coord records
+    body.extend(vm_pagesize_record(xpage, ypage))
+    body.extend(vm_coords_record(0, ch_m, cw_m, 0))
+
+    clip_rect = document.get("clipRect")
+    if isinstance(clip_rect, (list, tuple)) and len(clip_rect) == 4:
+        body.extend(
+            meta_record(
+                129,
+                points=((sx(clip_rect[0]), sy(clip_rect[1])), (sx(clip_rect[2]), sy(clip_rect[3]))),
+                integers=(1,),
+            )
+        )
+
     for item in objects:
         if document.get("layers", {}).get(str(item.get("layer", 1)), True) is False:
             continue
         stroke = palette_index(item.get("stroke", "#000000"))
         fill = palette_index(item.get("fill", "#ffffff"))
-        width = max(1, int(round(float(item.get("width", 1)))))
+        width = max(1, int(round(float(item.get("width", 1)) * max(1, scale // 2))))
+        if "writingMode" in item:
+            body.extend(meta_record(32, integers=(int(item["writingMode"]),)))
         body.extend(meta_record(16, points=((width, 0),)))
-        if item["kind"] == "text":
+        if "lineEnds" in item and isinstance(item["lineEnds"], (list, tuple)) and len(item["lineEnds"]) >= 2:
+            body.extend(meta_record(108, integers=(int(item["lineEnds"][0]), int(item["lineEnds"][1]))))
+
+        kind = item["kind"]
+        if kind == "text":
             body.extend(meta_record(22, integers=(stroke,)))
+            if "textFont" in item:
+                body.extend(meta_record(21, integers=(int(item["textFont"]),)))
+            if "textEffects" in item:
+                body.extend(meta_record(106, integers=(int(item["textEffects"]),)))
+            if "textAlign" in item and isinstance(item["textAlign"], (list, tuple)) and len(item["textAlign"]) >= 2:
+                body.extend(meta_record(39, integers=(int(item["textAlign"][0]), int(item["textAlign"][1]))))
             if "fontSize" in item:
                 body.extend(meta_record(107, integers=(max(6, min(72, int(round(float(item["fontSize"]))))),)))
             characters = [ord(character) if ord(character) <= 255 else 63 for character in str(item["text"])]
-            body.extend(meta_record(8, points=((item["x"], item["y"]),), integers=characters))
+            body.extend(meta_record(8, points=((sx(item["x"]), sy(item["y"])),), integers=characters))
             continue
+
+        if kind == "marker":
+            m_pts = [(sx(p["x"]), sy(p["y"])) for p in item.get("points", [])]
+            if not m_pts and "x" in item and "y" in item:
+                m_pts = [(sx(item["x"]), sy(item["y"]))]
+            if m_pts:
+                body.extend(meta_record(18, integers=(int(item.get("markerType", 3)),)))
+                body.extend(meta_record(19, points=((0, max(1, int(round(float(item.get("markerHeight", 6)) * scale)))),)))
+                body.extend(meta_record(20, integers=(stroke,)))
+                body.extend(meta_record(7, points=m_pts))
+            continue
+
         body.extend(meta_record(17, integers=(stroke,)))
-        body.extend(meta_record(15, integers=(1,)))
+        body.extend(meta_record(15, integers=(int(item.get("lineType", 1)),)))
+        hollow = bool(item.get("hollow", True))
+        fill_interior = int(item.get("fillInterior", 0 if hollow else 1))
+        fill_style = int(item.get("fillStyle", 1))
+        if not hollow and fill_interior == 0:
+            fill_interior = 1
+        body.extend(meta_record(23, integers=(fill_interior,)))
+        if fill_interior in (2, 3):
+            body.extend(meta_record(24, integers=(fill_style,)))
+        body.extend(meta_record(25, integers=(fill,)))
+        body.extend(meta_record(104, integers=(1,)))
+
+        if emit_native_gdps and kind == "rectangle":
+            x0, y0 = sx(item["x"]), sy(item["y"])
+            x1, y1 = sx(item["x"] + item["w"]), sy(item["y"] + item["h"])
+            corner_r = float(item.get("cornerRadius", 0.0))
+            if corner_r > 0.0:
+                sub = 8 if hollow else 9  # v_rbox / v_rfbox
+                body.extend(meta_record(11, points=((x0, y0), (x1, y1)), subcommand=sub))
+            elif not hollow:
+                # Balma & Fitler Ch 6 p. 372: prefer v_bar (11/1) over vr_recfl in metafiles
+                body.extend(meta_record(11, points=((x0, y0), (x1, y1)), subcommand=1))
+            else:
+                body.extend(meta_record(6, points=((x0, y0), (x1, y0), (x1, y1), (x0, y1), (x0, y0))))
+            continue
+
+        if emit_native_gdps and kind == "ellipse":
+            rx = max(1.0, abs(float(item["w"])) * 0.5)
+            ry = max(1.0, abs(float(item["h"])) * 0.5)
+            cx = sx(float(item["x"]) + rx)
+            cy = sy(float(item["y"]) + ry)
+            if abs(rx - ry) < 1e-3:
+                body.extend(meta_record(11, points=((cx, cy), (sx(rx), 0.0)), subcommand=4))  # v_circle
+            else:
+                body.extend(meta_record(11, points=((cx, cy), (sx(rx), sy(ry))), subcommand=5))  # v_ellipse
+            continue
+
+        if emit_native_gdps and kind == "arc":
+            rx = max(1.0, abs(float(item.get("w", 40.0))) * 0.5)
+            ry = max(1.0, abs(float(item.get("h", 40.0))) * 0.5)
+            cx = sx(float(item["x"]) + rx)
+            cy = sy(float(item["y"]) + ry)
+            beg = int(round(float(item.get("startAngleDeg", 0.0)) * 10.0))
+            end = int(round(float(item.get("endAngleDeg", 180.0)) * 10.0))
+            sub = 7 if item.get("pie") else (2 if abs(rx - ry) < 1e-3 else 6)
+            if sub == 2:
+                body.extend(meta_record(11, points=((cx, cy), (sx(rx), 0.0)), integers=(beg, end), subcommand=2))
+            else:
+                body.extend(meta_record(11, points=((cx, cy), (sx(rx), sy(ry))), integers=(beg, end), subcommand=sub))
+            continue
+
         for points, closed in object_paths(item):
             if len(points) < 2:
                 continue
-            if closed and not item.get("hollow", True):
-                body.extend(meta_record(23, integers=(1,)))
-                body.extend(meta_record(25, integers=(fill,)))
-                body.extend(meta_record(9, points=points))
+            scaled_pts = [(sx(px), sy(py)) for px, py in points]
+            if closed and not hollow:
+                body.extend(meta_record(9, points=scaled_pts))
             if closed:
-                points = [*points, points[0]]
-            body.extend(meta_record(6, points=points))
+                scaled_pts = [*scaled_pts, scaled_pts[0]]
+            body.extend(meta_record(6, points=scaled_pts))
+
+    if isinstance(clip_rect, (list, tuple)) and len(clip_rect) == 4:
+        body.extend(meta_record(129, points=((0, 0), (cw_m, ch_m)), integers=(0,)))
     body.extend(struct.pack("<H", 0xFFFF))
     return bytes(header + body)
 
@@ -427,14 +573,20 @@ def decode_gem_metafile(data: bytes) -> dict[str, Any]:
 
 
 def read_gem_document(data: bytes) -> dict[str, Any]:
-    """Import a GEM VDI metafile (.GEM or .PTS) into Atelier JSON vector objects."""
+    """Import a GEM VDI metafile (.GEM or .PTS) into Atelier JSON vector objects (all 10 GDPs + markers)."""
     parsed = read_gem(data)
     objects: list[dict[str, Any]] = []
     stroke = 1
     fill = 0
     width = 1
+    line_type = 1
     font_size = 16
     hollow = True
+    fill_interior = 0
+    fill_style = 1
+    marker_type = 3
+    marker_height = 6
+    marker_color = 1
     filled_points = None
 
     for record in parsed["records"]:
@@ -442,20 +594,48 @@ def read_gem_document(data: bytes) -> dict[str, Any]:
         subcommand = record["subcommand"]
         integers = record["integers"]
         points = record["points"]
-        if command == 16 and points:
+        if command == 15 and integers:
+            line_type = int(integers[0])
+        elif command == 16 and points:
             width = max(1, abs(points[0][0]))
         elif command == 17 and integers:
             stroke = integers[0] % len(PALETTE)
+        elif command == 18 and integers:
+            marker_type = int(integers[0])
+        elif command == 19 and points:
+            marker_height = max(1, abs(points[0][1]))
+        elif command == 20 and integers:
+            marker_color = integers[0] % len(PALETTE)
         elif command == 22 and integers:
             stroke = integers[0] % len(PALETTE)
         elif command == 23 and integers:
-            hollow = integers[0] == 0
+            fill_interior = int(integers[0])
+            hollow = fill_interior == 0
+        elif command == 24 and integers:
+            fill_style = int(integers[0])
         elif command == 25 and integers:
             fill = integers[0] % len(PALETTE)
         elif command == 107 and integers:
             font_size = max(8, min(72, abs(integers[0])))
-        elif command == 11 and subcommand == 1 and len(points) >= 2:
-            # v_bar rectangle
+        elif command == 7 and points:
+            # v_pmarker
+            objects.append(
+                {
+                    "id": f"A{len(objects) + 1:06d}",
+                    "layer": 1,
+                    "kind": "marker",
+                    "points": [{"x": x, "y": y} for x, y in points],
+                    "markerType": marker_type,
+                    "markerHeight": marker_height,
+                    "stroke": PALETTE[marker_color],
+                    "fill": PALETTE[fill],
+                    "hollow": True,
+                    "width": width,
+                }
+            )
+            filled_points = None
+        elif command == 114 and len(points) >= 2:
+            # vr_recfl
             x0, y0 = points[0]
             x1, y1 = points[1]
             objects.append(
@@ -469,30 +649,127 @@ def read_gem_document(data: bytes) -> dict[str, Any]:
                     "h": abs(y1 - y0),
                     "stroke": PALETTE[stroke],
                     "fill": PALETTE[fill],
-                    "hollow": hollow,
+                    "hollow": False,
+                    "fillInterior": max(1, fill_interior),
+                    "fillStyle": fill_style,
                     "width": width,
                 }
             )
             filled_points = None
-        elif command == 11 and subcommand == 10 and points and len(integers) > 2:
-            # v_justified (PT 2.0 slide text)
-            text = "".join(chr(v) if 32 <= v <= 126 else " " for v in integers[2:]).strip()
-            if text:
+        elif command == 11 and points:
+            if subcommand in (1, 8, 9) and len(points) >= 2:
+                # v_bar (1), v_rbox (8), v_rfbox (9)
+                x0, y0 = points[0]
+                x1, y1 = points[1]
+                w_box, h_box = abs(x1 - x0), abs(y1 - y0)
+                is_round = subcommand in (8, 9)
+                is_hollow = True if subcommand == 8 else (False if subcommand == 9 else hollow)
                 objects.append(
                     {
                         "id": f"A{len(objects) + 1:06d}",
                         "layer": 1,
-                        "kind": "text",
-                        "x": points[0][0],
-                        "y": points[0][1],
-                        "text": text,
+                        "kind": "rectangle",
+                        "x": min(x0, x1),
+                        "y": min(y0, y1),
+                        "w": w_box,
+                        "h": h_box,
+                        "cornerRadius": round(min(w_box, h_box) * 0.14, 2) if is_round else 0,
                         "stroke": PALETTE[stroke],
                         "fill": PALETTE[fill],
-                        "hollow": True,
+                        "hollow": is_hollow,
+                        "fillInterior": fill_interior,
+                        "fillStyle": fill_style,
                         "width": width,
-                        "fontSize": font_size,
                     }
                 )
+            elif subcommand == 4 and len(points) >= 2:
+                # v_circle
+                cx, cy = points[0]
+                rad = max(1, abs(points[-1][0]))
+                objects.append(
+                    {
+                        "id": f"A{len(objects) + 1:06d}",
+                        "layer": 1,
+                        "kind": "ellipse",
+                        "x": cx - rad,
+                        "y": cy - rad,
+                        "w": rad * 2,
+                        "h": rad * 2,
+                        "stroke": PALETTE[stroke],
+                        "fill": PALETTE[fill],
+                        "hollow": hollow,
+                        "fillInterior": fill_interior,
+                        "fillStyle": fill_style,
+                        "width": width,
+                    }
+                )
+            elif subcommand == 5 and len(points) >= 2:
+                # v_ellipse
+                cx, cy = points[0]
+                rx, ry = max(1, abs(points[1][0])), max(1, abs(points[1][1]))
+                objects.append(
+                    {
+                        "id": f"A{len(objects) + 1:06d}",
+                        "layer": 1,
+                        "kind": "ellipse",
+                        "x": cx - rx,
+                        "y": cy - ry,
+                        "w": rx * 2,
+                        "h": ry * 2,
+                        "stroke": PALETTE[stroke],
+                        "fill": PALETTE[fill],
+                        "hollow": hollow,
+                        "fillInterior": fill_interior,
+                        "fillStyle": fill_style,
+                        "width": width,
+                    }
+                )
+            elif subcommand in (2, 3, 6, 7) and len(points) >= 2:
+                # v_arc (2), v_pieslice (3), v_ellarc (6), v_ellpie (7)
+                cx, cy = points[0]
+                if subcommand in (2, 3):
+                    rx = ry = max(1, abs(points[-1][0]))
+                else:
+                    rx, ry = max(1, abs(points[1][0])), max(1, abs(points[1][1]))
+                beg_deg = float(integers[0]) / 10.0 if len(integers) >= 1 else 0.0
+                end_deg = float(integers[1]) / 10.0 if len(integers) >= 2 else 180.0
+                objects.append(
+                    {
+                        "id": f"A{len(objects) + 1:06d}",
+                        "layer": 1,
+                        "kind": "arc",
+                        "x": cx - rx,
+                        "y": cy - ry,
+                        "w": rx * 2,
+                        "h": ry * 2,
+                        "startAngleDeg": beg_deg,
+                        "endAngleDeg": end_deg,
+                        "pie": subcommand in (3, 7),
+                        "stroke": PALETTE[stroke],
+                        "fill": PALETTE[fill],
+                        "hollow": hollow if subcommand in (3, 7) else True,
+                        "width": width,
+                    }
+                )
+            elif subcommand == 10 and len(integers) > 2:
+                # v_justified (PT 2.0 slide text)
+                text = "".join(chr(v) if 32 <= v <= 126 else " " for v in integers[2:]).strip()
+                if text:
+                    objects.append(
+                        {
+                            "id": f"A{len(objects) + 1:06d}",
+                            "layer": 1,
+                            "kind": "text",
+                            "x": points[0][0],
+                            "y": points[0][1],
+                            "text": text,
+                            "stroke": PALETTE[stroke],
+                            "fill": PALETTE[fill],
+                            "hollow": True,
+                            "width": width,
+                            "fontSize": font_size,
+                        }
+                    )
             filled_points = None
         elif command in (6, 8, 9):
             if command == 6 and filled_points is not None:
@@ -507,6 +784,7 @@ def read_gem_document(data: bytes) -> dict[str, Any]:
                 "stroke": PALETTE[stroke],
                 "fill": PALETTE[fill],
                 "hollow": hollow,
+                "lineType": line_type,
                 "width": width,
             }
             if command == 8 and points:
@@ -530,7 +808,7 @@ def read_gem_document(data: bytes) -> dict[str, Any]:
 
     return {
         "schema": "gem-formats/atelier-document-v1",
-        "canvas": {"width": max(1, parsed["xmaxc"] - parsed["xminc"]) or 960, "height": max(1, abs(parsed["ymaxc"] - parsed["yminc"])) or 640},
+        "canvas": {"width": max(1, abs(parsed["xmaxc"] - parsed["xminc"])) or 960, "height": max(1, abs(parsed["ymaxc"] - parsed["yminc"])) or 640},
         "layers": {"1": True, "2": True, "3": True},
         "activeLayer": 1,
         "config": {},
@@ -540,8 +818,91 @@ def read_gem_document(data: bytes) -> dict[str, Any]:
             "version": parsed["version"],
             "coords": parsed["coords"],
             "bbox": [parsed["xmin"], parsed["ymin"], parsed["xmax"], parsed["ymax"]],
+            "page_mm_tenths": [parsed["xpage"], parsed["ypage"]],
+            "coord_system": [parsed["xminc"], parsed["yminc"], parsed["xmaxc"], parsed["ymaxc"]],
         },
     }
+
+
+def spatial_scene_to_gem_metafile(scene_graph: dict[str, Any]) -> bytes:
+    """Walk a GEM Spatial Scene Graph (S_SCENE) into a device-independent .GEM VDI Metafile.
+
+    Implements Balma & Fitler (1986) Ch 6 p. 372: because AES objc_draw cannot emit
+    directly into a metafile, the shell walks its object hierarchy into VDI primitives.
+    """
+    objects: list[dict[str, Any]] = []
+    # Top masthead plate
+    objects.append({
+        "id": "M_HDR", "layer": 1, "kind": "rectangle",
+        "x": 24, "y": 20, "w": 912, "h": 44, "cornerRadius": 6,
+        "stroke": "#0000ff", "fill": "#000000", "hollow": False, "width": 2,
+    })
+    session_id = str(scene_graph.get("session_id") or "standby")
+    active_page = str(scene_graph.get("active_page") or "canvas")
+    objects.append({
+        "id": "M_TITLE", "layer": 1, "kind": "text",
+        "x": 42, "y": 48, "text": f"Nuclide Research ||| GEM Spatial Scene [{active_page}] ({session_id})",
+        "stroke": "#ffffff", "fill": "#ffffff", "fontSize": 14,
+    })
+
+    zones = list(scene_graph.get("zones") or [])
+    col_w = 290
+    gap = 20
+    for z_idx, zone in enumerate(zones[:3]):
+        zx = 24 + z_idx * (col_w + gap)
+        zy = 84
+        stroke = "#0000ff" if z_idx == 0 else ("#000000" if z_idx == 1 else "#ff00ff")
+        objects.append({
+            "id": f"Z_{z_idx}", "layer": 1, "kind": "rectangle",
+            "x": zx, "y": zy, "w": col_w, "h": 380, "cornerRadius": 8,
+            "stroke": stroke, "fill": "#ffffff", "hollow": True, "width": 2,
+        })
+        objects.append({
+            "id": f"ZT_{z_idx}", "layer": 1, "kind": "text",
+            "x": zx + 16, "y": zy + 28,
+            "text": str(zone.get("title") or zone.get("id") or f"Zone {z_idx}").upper(),
+            "stroke": stroke, "fill": stroke, "fontSize": 13,
+        })
+        for a_idx, app in enumerate(list(zone.get("apps") or [])[:6]):
+            ay = zy + 48 + a_idx * 50
+            objects.append({
+                "id": f"A_{z_idx}_{a_idx}", "layer": 1, "kind": "rectangle",
+                "x": zx + 14, "y": ay, "w": col_w - 28, "h": 38, "cornerRadius": 4,
+                "stroke": stroke, "fill": "#c0c0c0", "hollow": False,
+                "fillInterior": 2, "fillStyle": 4, "width": 1,
+            })
+            objects.append({
+                "id": f"AL_{z_idx}_{a_idx}", "layer": 1, "kind": "text",
+                "x": zx + 26, "y": ay + 24,
+                "text": str(app.get("label") or app.get("id") or ""),
+                "stroke": "#000000", "fill": "#000000", "fontSize": 11,
+            })
+
+    # Bottom 7-slot Enterprise Dock
+    dock = list(scene_graph.get("dock") or [])
+    if dock:
+        dw = min(912, len(dock) * 118 + 24)
+        dx0 = (960 - dw) // 2
+        objects.append({
+            "id": "DOCK_BAR", "layer": 1, "kind": "rectangle",
+            "x": dx0, "y": 496, "w": dw, "h": 68, "cornerRadius": 10,
+            "stroke": "#0000ff", "fill": "#000000", "hollow": True, "width": 2,
+        })
+        for d_idx, item in enumerate(dock[:7]):
+            ix = dx0 + 16 + d_idx * 118
+            objects.append({
+                "id": f"DOCK_{d_idx}", "layer": 1, "kind": "text",
+                "x": ix + 8, "y": 536,
+                "text": str(item.get("label") or item.get("id") or "")[:12],
+                "stroke": "#000000", "fill": "#000000", "fontSize": 11,
+            })
+
+    return write_gem({
+        "title": f"GEM Spatial Scene ({active_page})",
+        "canvas": {"width": 960, "height": 600},
+        "layers": {"1": True},
+        "objects": objects,
+    })
 
 
 def import_gem(path: Path) -> dict[str, Any]:
