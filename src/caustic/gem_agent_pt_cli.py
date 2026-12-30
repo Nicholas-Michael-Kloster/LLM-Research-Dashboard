@@ -1,4 +1,4 @@
-r"""0-Token CLI Controller for Antigravity's Agent-Navigable GEM + Presentation Team.
+r"""0-Token CLI Controller for Antigravity's Agent-Navigable GEM + Presentation Team v2.0.
 
 Allows an AI agent (or user) to launch and drive the live shared GTK3 GEM+PT
 Navigator window over its local owner-only AF_UNIX NDJSON socket (`gem-agent-pt`).
@@ -34,6 +34,21 @@ def _parse_bars(raw: str) -> list[dict[str, Any]]:
     return out
 
 
+def _parse_probs(raw: str) -> list[float | dict[str, Any]]:
+    """Parse '0.62,0.24,0.10' or 'Yes:0.91,No:0.06,Unsure:0.03'."""
+    out: list[float | dict[str, Any]] = []
+    for chunk in str(raw or "").split(","):
+        part = chunk.strip()
+        if not part:
+            continue
+        if ":" in part:
+            tok, p_s = part.split(":", 1)
+            out.append({"token": tok.strip(), "p": float(p_s.strip())})
+        else:
+            out.append(float(part))
+    return out
+
+
 def _parse_bool_toggle(val: str | None) -> bool | None:
     if val is None:
         return None
@@ -45,10 +60,27 @@ def _parse_bool_toggle(val: str | None) -> bool | None:
     return None
 
 
+def _load_spec_patch(args: argparse.Namespace) -> dict[str, Any]:
+    params: dict[str, Any] = {}
+    if getattr(args, "spec_file", ""):
+        params.update(json.loads(Path(args.spec_file).read_text(encoding="utf-8")))
+    if getattr(args, "spec_json", ""):
+        params.update(json.loads(args.spec_json))
+    for k in ("layout", "kicker", "title", "subtitle", "footer", "invariant"):
+        val = getattr(args, k, None)
+        if val is not None:
+            params[k] = val
+    if getattr(args, "bullets", None) is not None:
+        params["bullets"] = [b.strip() for b in args.bullets.split("|") if b.strip()]
+    if getattr(args, "bars", None) is not None:
+        params["bars"] = _parse_bars(args.bars)
+    return params
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="gem-agent-pt",
-        description="Navigate Antigravity's live GEM + Presentation Team cockpit via local AF_UNIX RPC.",
+        description="Navigate Antigravity's live GEM + Presentation Team v2.0 cockpit via local AF_UNIX RPC.",
     )
     p.add_argument("--socket", type=str, default="", help="Override AF_UNIX socket path")
     p.add_argument("--json", action="store_true", dest="as_json", help="Emit full JSON response")
@@ -57,15 +89,16 @@ def build_parser() -> argparse.ArgumentParser:
 
     s_launch = sub.add_parser("launch", help="Launch live shared GTK3 Antigravity GEM+PT Navigator window")
     s_launch.add_argument("--session", default="antigravity_gem_pt", help="Session ID")
+    s_launch.add_argument("--restore", action="store_true", help="Auto-load SHA-384 verified persistent desk on start")
 
     sub.add_parser("ping", help="Check live Navigator socket and C99 backend")
-    sub.add_parser("state", help="Inspect current slide, focus, merge state, and summary")
+    sub.add_parser("state", help="Inspect current slide, focus, storyboard, and summary")
 
     s_tree = sub.add_parser("tree", help="Inspect flat Balma Ch. 2 AES OBJECT tree")
     s_tree.add_argument("--ascii", action="store_true", help="Print <=80-col ASCII OBJECT table")
 
-    s_goto = sub.add_parser("goto", help="Switch active slide (1-8 or slide slug)")
-    s_goto.add_argument("slide", help="Slide index 1..8 or slug (object_map, trace_merge, optics, ...)")
+    s_goto = sub.add_parser("goto", help="Switch active slide (1-9 or slide slug)")
+    s_goto.add_argument("slide", help="Slide index 1..9 or slug (object_map, trace_merge, optics, lab_bench, ...)")
     s_goto.add_argument("--note", default="", help="Optional live agent narration note")
 
     s_focus = sub.add_parser("focus", help="Focus an AES OBJECT by integer ob_id or node_key")
@@ -103,13 +136,58 @@ def build_parser() -> argparse.ArgumentParser:
     s_clr.add_argument("--slide", default="")
     s_clr.add_argument("--all", action="store_true")
 
-    s_comp = sub.add_parser("compose", help="Author Slide 06 (Agent VDI Canvas) live")
-    s_comp.add_argument("--kicker", default=None)
-    s_comp.add_argument("--title", default=None)
-    s_comp.add_argument("--subtitle", default=None)
-    s_comp.add_argument("--bullets", default=None, help="Pipe-delimited bullets: 'A|B|C'")
-    s_comp.add_argument("--bars", default=None, help="Comma-delimited bars: 'Label:0.9:blue,Label2:0.6:pink'")
-    s_comp.add_argument("--footer", default=None)
+    for cname, chelp in [
+        ("compose", "Edit current Slide 06 storyboard slide (brief, diagram, or compare)"),
+        ("deck-add", "Append a new slide to the Slide 06 storyboard deck"),
+    ]:
+        sc = sub.add_parser(cname, help=chelp)
+        sc.add_argument("--layout", choices=["brief", "diagram", "compare"], default=None)
+        sc.add_argument("--kicker", default=None)
+        sc.add_argument("--title", default=None)
+        sc.add_argument("--subtitle", default=None)
+        sc.add_argument("--bullets", default=None, help="Pipe-delimited bullets: 'A|B|C'")
+        sc.add_argument("--bars", default=None, help="Comma-delimited bars: 'Label:0.9:blue,Label2:0.6:pink'")
+        sc.add_argument("--invariant", default=None)
+        sc.add_argument("--footer", default=None)
+        sc.add_argument("--spec-json", default="", help="Full JSON spec (supports diagram nodes/edges & compare panels)")
+        sc.add_argument("--spec-file", default="", help="Path to JSON slide spec file")
+
+    s_dg = sub.add_parser("deck-goto", help="Switch active storyboard slide (1..N, next, or prev)")
+    s_dg.add_argument("index", help="1..N, next, or prev")
+    s_dg.add_argument("--note", default="")
+
+    sub.add_parser("deck-list", help="List all slides in the Slide 06 storyboard deck")
+
+    s_dd = sub.add_parser("deck-delete", help="Delete storyboard slide by 1-based index")
+    s_dd.add_argument("index", type=int)
+
+    s_kl = sub.add_parser("kloster", help="Run 0-token Kloster A_tau / Phi_4 / H probe on Slide 09")
+    s_kl.add_argument("--probs", required=True, help="Comma probs: '0.62,0.24,0.10,0.04' or 'Yes:0.91,No:0.09'")
+    s_kl.add_argument("--tau", type=float, default=0.12)
+    s_kl.add_argument("--tau-max", type=float, default=0.85)
+    s_kl.add_argument("--label", default="cli_kloster_probe")
+    s_kl.add_argument("--push", action="store_true", help="Also append probe as a live row on Slide 02")
+
+    s_rr = sub.add_parser("repo-radar", help="Refresh read-only Git & SHA-384 Repo Radar on Slide 09")
+    s_rr.add_argument("--path", default="", help="Optional repository path")
+
+    s_ls = sub.add_parser("load-session", help="Load real GEM .jsonl/.json/.sqlite session traces into Slide 02")
+    s_ls.add_argument("path", help="Session directory or .jsonl/.sqlite/.json file")
+    s_ls.add_argument("--limit", type=int, default=120)
+
+    s_sd = sub.add_parser("save-desk", help="Save SHA-384 sealed persistent desk state")
+    s_sd.add_argument("--path", default="")
+
+    s_ld = sub.add_parser("load-desk", help="Load and verify SHA-384 sealed persistent desk state")
+    s_ld.add_argument("--path", default="")
+
+    s_pdf = sub.add_parser("export-pdf", help="Export storyboard (or full 9+ deck) as crisp vector PDF")
+    s_pdf.add_argument("--out", default="")
+    s_pdf.add_argument("--mode", choices=["deck", "all"], default="deck")
+
+    s_tour = sub.add_parser("tour", help="Run live animated guided walkthrough across the GEM+PT viewport")
+    s_tour.add_argument("--delay-ms", type=int, default=1350)
+    s_tour.add_argument("--steps-json", default="")
 
     sub.add_parser("vault-refresh", help="Reload GEM Idea Vault JSON (0 tokens)")
     s_vp = sub.add_parser("vault-project", help="Project an Idea Vault item onto Slide 06")
@@ -135,7 +213,7 @@ def build_parser() -> argparse.ArgumentParser:
     s_snap = sub.add_parser("snapshot", help="Capture 1280x720 PNG + C99 S_XOR_D pixel diff")
     s_snap.add_argument("--out", default="", help="Optional PNG output path")
 
-    s_exp = sub.add_parser("export-pt2", help="Compile 8 slides -> C:\\PT\\AGYLIVE.PTP + AGYOBS.ACC")
+    s_exp = sub.add_parser("export-pt2", help="Compile full deck -> C:\\PT\\AGYLIVE.PTP + AGYOBS.ACC")
     s_exp.add_argument("--pt2-root", default="", help="Optional custom PT2 root directory")
 
     sub.add_parser("reset", help="Reset Agent GEM+PT Navigator to clean defaults")
@@ -150,13 +228,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.cmd == "launch":
         from .gem_agent_pt_shell import launch_agent_gem_pt_window
 
-        launch_agent_gem_pt_window(session_id=args.session, socket_path=spath)
+        launch_agent_gem_pt_window(session_id=args.session, socket_path=spath, auto_load_desk=bool(args.restore))
         return 0
 
     verb = ""
     params: dict[str, Any] = {}
 
-    if args.cmd in ("ping", "state", "undo", "reset", "merge-clear", "vault-refresh"):
+    if args.cmd in ("ping", "state", "undo", "reset", "merge-clear", "vault-refresh", "deck-list"):
         verb = args.cmd.replace("-", "_")
     elif args.cmd == "tree":
         verb = "tree"
@@ -203,18 +281,50 @@ def main(argv: Sequence[str] | None = None) -> int:
             params["slide"] = args.slide
     elif args.cmd == "compose":
         verb = "compose_slide"
-        if args.kicker is not None:
-            params["kicker"] = args.kicker
-        if args.title is not None:
-            params["title"] = args.title
-        if args.subtitle is not None:
-            params["subtitle"] = args.subtitle
-        if args.bullets is not None:
-            params["bullets"] = [b.strip() for b in args.bullets.split("|") if b.strip()]
-        if args.bars is not None:
-            params["bars"] = _parse_bars(args.bars)
-        if args.footer is not None:
-            params["footer"] = args.footer
+        params = _load_spec_patch(args)
+    elif args.cmd == "deck-add":
+        verb = "deck_add"
+        params = _load_spec_patch(args)
+    elif args.cmd == "deck-goto":
+        verb = "deck_goto"
+        params = {"index": args.index, "note": args.note}
+    elif args.cmd == "deck-delete":
+        verb = "deck_delete"
+        params = {"index": args.index}
+    elif args.cmd == "kloster":
+        verb = "kloster_probe"
+        params = {
+            "probs": _parse_probs(args.probs),
+            "tau": args.tau,
+            "tau_max": args.tau_max,
+            "label": args.label,
+            "push_to_trace": bool(args.push),
+        }
+    elif args.cmd == "repo-radar":
+        verb = "repo_radar"
+        if args.path:
+            params["path"] = args.path
+    elif args.cmd == "load-session":
+        verb = "load_session"
+        params = {"path": args.path, "limit": args.limit}
+    elif args.cmd == "save-desk":
+        verb = "save_desk"
+        if args.path:
+            params["path"] = args.path
+    elif args.cmd == "load-desk":
+        verb = "load_desk"
+        if args.path:
+            params["path"] = args.path
+    elif args.cmd == "export-pdf":
+        verb = "export_pdf"
+        params = {"mode": args.mode}
+        if args.out:
+            params["out_path"] = args.out
+    elif args.cmd == "tour":
+        verb = "tour"
+        params = {"delay_ms": args.delay_ms}
+        if args.steps_json:
+            params["steps"] = json.loads(args.steps_json)
     elif args.cmd == "vault-project":
         verb = "vault_project"
         params = {"idea_id": args.idea_id}
@@ -271,6 +381,15 @@ def main(argv: Sequence[str] | None = None) -> int:
                 f"-{rec.get('dedup_pct')}% VDI dedup, ACC={rec.get('acc_size_bytes')} B, "
                 f"SHA-384={str(rec.get('receipt_sha384', ''))[:16]})"
             )
+        elif verb == "export_pdf":
+            print(
+                f"EXPORT PDF OK -> {resp['pdf_path']} ({resp['pages']} pages, {resp['bytes']:,} B, "
+                f"SHA-384={resp['sha384'][:16]})"
+            )
+        elif verb == "deck_list":
+            for s in resp.get("slides", []):
+                mark = "*" if s.get("active") else " "
+                print(f"{mark} D{s['index']:02d} [{s['layout']:7s}] {s['title']}")
         elif verb == "tape":
             for e in resp.get("entries", []):
                 print(f"t={e['t']:03d} [{e['verb']:14s}] {e['summary']}  ({e['step_hash'][:12]})")

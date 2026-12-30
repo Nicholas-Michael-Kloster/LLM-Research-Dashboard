@@ -42,6 +42,7 @@ gi.require_version("Pango", "1.0")
 from gi.repository import Gdk, GLib, Gtk, Pango  # type: ignore
 
 from .burp_inspector import AccordionInspector, BURP_CSS
+from .gem_agent_pt_lab import default_export_dir
 from .gem_agent_pt_protocol import (
     AGENT_GEM_PT_CONTRACT,
     AGENT_SLIDE_SPECS,
@@ -51,6 +52,7 @@ from .gem_agent_pt_protocol import (
     OS_FOCUSED,
     OS_SELECTED,
     SLIDE_IDS,
+    build_custom_agent_vdi_slide,
     default_snapshot_dir,
     default_socket_path,
 )
@@ -338,6 +340,7 @@ class AgentGemPtShell:
         self._last_xor_surface: cairo.ImageSurface | None = None
         self._syncing_ui: bool = False
         self._rpc_server: AgentPtRpcServer | None = None
+        self._tour_timer_id: int | None = None
 
         self._build_ui()
         self.refresh_ui()
@@ -444,7 +447,7 @@ class AgentGemPtShell:
         strip = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         strip.get_style_context().add_class("gem-agpt-rail")
 
-        shdr = Gtk.Label(label="AGENT VISUALS (01-08)", xalign=0)
+        shdr = Gtk.Label(label="AGENT VISUALS (01-09)", xalign=0)
         shdr.get_style_context().add_class("gem-pts-sec")
         strip.pack_start(shdr, False, False, 2)
 
@@ -485,6 +488,7 @@ class AgentGemPtShell:
         self.slide_stack.add_named(self._build_slide_agent_deck(), "agent_deck")
         self.slide_stack.add_named(self._build_slide_idea_vault(), "idea_vault")
         self.slide_stack.add_named(self._build_slide_pt2_bridge(), "pt2_bridge")
+        self.slide_stack.add_named(self._build_slide_lab_bench(), "lab_bench")
 
         body.pack_start(self.slide_stack, True, True, 0)
 
@@ -549,6 +553,27 @@ class AgentGemPtShell:
             0,
         )
         self.da_drawer.pack_start(act_row, False, False, 0)
+
+        desk_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        desk_row.pack_start(
+            self._btn("Save Desk", cb=lambda *_: self.execute_verb("save_desk", {})),
+            True,
+            True,
+            0,
+        )
+        desk_row.pack_start(
+            self._btn("Export PDF", cb=lambda *_: self.execute_verb("export_pdf", {})),
+            True,
+            True,
+            0,
+        )
+        desk_row.pack_start(
+            self._btn("Tour", css="gem-pts-btn-pink", cb=lambda *_: self.execute_verb("tour", {})),
+            True,
+            True,
+            0,
+        )
+        self.da_drawer.pack_start(desk_row, False, False, 0)
 
         tape_hdr = Gtk.Label(label="HALBWACHS STEP TAPE (SHA-384)", xalign=0)
         tape_hdr.get_style_context().add_class("gem-pts-sec")
@@ -649,20 +674,104 @@ class AgentGemPtShell:
         vb.pack_start(self._make_vdi_drawing_area("agent_deck"), True, True, 0)
         bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         bar.set_border_width(6)
-        lbl = Gtk.Label(
-            label="Agent Slide 06 Composer: drive via `gem-agent-pt compose` / `annotate` or inspect live VDI output.",
-            xalign=0,
+        bar.pack_start(
+            self._btn("< Prev", cb=lambda *_: self.execute_verb("deck_goto", {"index": "prev"})),
+            False,
+            False,
+            0,
         )
-        lbl.get_style_context().add_class("gem-agpt-slide-sub")
-        bar.pack_start(lbl, True, True, 4)
+        self.deck_pos_lbl = Gtk.Label(label="Storyboard D1 / 1  [brief]", xalign=0.5)
+        self.deck_pos_lbl.get_style_context().add_class("gem-agpt-step-pill")
+        bar.pack_start(self.deck_pos_lbl, False, False, 4)
+        bar.pack_start(
+            self._btn("Next >", cb=lambda *_: self.execute_verb("deck_goto", {"index": "next"})),
+            False,
+            False,
+            0,
+        )
+        self.deck_title_lbl = Gtk.Label(label="", xalign=0)
+        self.deck_title_lbl.get_style_context().add_class("gem-agpt-slide-sub")
+        self.deck_title_lbl.set_ellipsize(Pango.EllipsizeMode.END)
+        bar.pack_start(self.deck_title_lbl, True, True, 6)
         bar.pack_end(
-            self._btn("Clear Slide 06 Ann", cb=lambda *_: self.execute_verb("clear_annotations", {"slide": "agent_deck"})),
+            self._btn("Clear Ann", cb=lambda *_: self.execute_verb("clear_annotations", {"slide": "agent_deck"})),
+            False,
+            False,
+            0,
+        )
+        bar.pack_end(
+            self._btn("Export PDF", css="gem-pts-btn-active", cb=lambda *_: self.execute_verb("export_pdf", {})),
             False,
             False,
             0,
         )
         vb.pack_start(bar, False, False, 0)
         return vb
+
+    def _build_slide_lab_bench(self) -> Gtk.Widget:
+        vp = Gtk.Paned(orientation=Gtk.Orientation.VERTICAL)
+        vp.set_position(470)
+        vp.pack1(self._make_vdi_drawing_area("lab_bench"), True, False)
+
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        box.set_border_width(8)
+        ctrl = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        ctrl.pack_start(
+            self._btn(
+                "Probe: Bandpass (A_tau=2)",
+                css="gem-pts-btn-active",
+                cb=lambda *_: self.execute_verb(
+                    "kloster_probe",
+                    {"probs": [{"token": "OptA", "p": 0.62}, {"token": "OptB", "p": 0.24}, {"token": "OptC", "p": 0.10}, {"token": "OptD", "p": 0.04}], "tau": 0.12, "label": "bandpass_split"},
+                ),
+            ),
+            False,
+            False,
+            0,
+        )
+        ctrl.pack_start(
+            self._btn(
+                "Probe: High Sharpness (Phi4>=0.9)",
+                css="gem-pts-btn-pink",
+                cb=lambda *_: self.execute_verb(
+                    "kloster_probe",
+                    {"probs": [{"token": "Yes", "p": 0.93}, {"token": "No", "p": 0.05}, {"token": "Unsure", "p": 0.02}], "tau": 0.12, "label": "sharp_peak"},
+                ),
+            ),
+            False,
+            False,
+            0,
+        )
+        ctrl.pack_start(
+            self._btn(
+                "Probe: Flat Abstain (A_tau=0)",
+                cb=lambda *_: self.execute_verb(
+                    "kloster_probe",
+                    {"probs": [0.10] * 10, "tau": 0.12, "label": "flat_abstain"},
+                ),
+            ),
+            False,
+            False,
+            0,
+        )
+        ctrl.pack_end(
+            self._btn("Refresh Repo Radar", cb=lambda *_: self.execute_verb("repo_radar", {})),
+            False,
+            False,
+            0,
+        )
+        box.pack_start(ctrl, False, False, 0)
+
+        self.lab_bench_tv = Gtk.TextView()
+        self.lab_bench_tv.set_editable(False)
+        self.lab_bench_tv.set_monospace(True)
+        self.lab_bench_tv.set_wrap_mode(Gtk.WrapMode.WORD_CHAR)
+        sw = Gtk.ScrolledWindow()
+        sw.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
+        sw.add(self.lab_bench_tv)
+        box.pack_start(sw, True, True, 0)
+        vp.pack2(box, True, False)
+        return vp
 
     def _build_slide_idea_vault(self) -> Gtk.Widget:
         vp = Gtk.Paned(orientation=Gtk.Orientation.VERTICAL)
@@ -834,7 +943,7 @@ class AgentGemPtShell:
             cr.set_source_rgb(0.95, 0.97, 1.0)
             s_idx = SLIDE_IDS.index(slide_id) + 1 if slide_id in SLIDE_IDS else 1
             hud = (
-                f"ANTIGRAVITY GEM+PT  |  SLIDE {s_idx:02d}/08 ({slide_id})  |  "
+                f"ANTIGRAVITY GEM+PT  |  SLIDE {s_idx:02d}/{len(SLIDE_IDS):02d} ({slide_id})  |  "
                 f"FOCUS: {self.kernel.focus_key}  |  STEP t={len(self.kernel.step_tape)}  |  "
                 f"NOTE: {self.kernel.agent_note[:54]}"
             )
@@ -970,6 +1079,149 @@ class AgentGemPtShell:
         subprocess.Popen([str(launcher)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
         self.execute_verb("note", {"text": "Exported C:\\PT\\AGYLIVE.PTP and launched 1990 PT.APP (VGA)."})
 
+    def export_storyboard_pdf(
+        self,
+        out_path: Path | None = None,
+        *,
+        mode: str = "deck",
+        width: int = 960,
+        height: int = 540,
+    ) -> dict[str, Any]:
+        """Render the multi-slide Agent Storyboard (or all 9+ navigator slides) to crisp vector PDF."""
+        target = (
+            Path(out_path)
+            if out_path is not None
+            else (default_export_dir() / f"antigravity_gem_pt_{int(time.time())}.pdf")
+        )
+        target.parent.mkdir(parents=True, exist_ok=True)
+        surf = cairo.PDFSurface(str(target), width, height)
+        cr = cairo.Context(surf)
+        pages = 0
+
+        if str(mode or "deck").lower() == "all":
+            all_slides = self.kernel.build_all_vdi_slides(include_annotations=False, expand_storyboard=True)
+            for idx, (_fname, vbytes, _st) in enumerate(all_slides):
+                cr.save()
+                cr.set_source_rgb(0.043, 0.047, 0.063)
+                cr.rectangle(0, 0, width, height)
+                cr.fill()
+                dw = int(round(height * (4.0 / 3.0)))
+                ox = (width - dw) // 2
+                cr.translate(ox, 0)
+                render_vdi_metafile_full(cr, vbytes, dw, height, mono_pattern_mode=self.kernel.mono_mode)
+                if idx < len(SLIDE_IDS):
+                    draw_plane2_agent_annotations(
+                        cr,
+                        dw,
+                        height,
+                        self.kernel.annotations.get(SLIDE_IDS[idx], []),
+                        slide_id=SLIDE_IDS[idx],
+                    )
+                cr.restore()
+                cr.show_page()
+                pages += 1
+        else:
+            for didx, dspec in enumerate(self.kernel.deck):
+                vbytes, _st = build_custom_agent_vdi_slide(
+                    dspec,
+                    annotations=(),
+                    page_tag=f"D{didx + 1}/{len(self.kernel.deck)}",
+                    kernel=self.kernel.vdi_kernel,
+                )
+                cr.save()
+                cr.set_source_rgb(0.043, 0.047, 0.063)
+                cr.rectangle(0, 0, width, height)
+                cr.fill()
+                dw = int(round(height * (4.0 / 3.0)))
+                ox = (width - dw) // 2
+                cr.translate(ox, 0)
+                render_vdi_metafile_full(cr, vbytes, dw, height, mono_pattern_mode=self.kernel.mono_mode)
+                if didx == self.kernel.deck_index:
+                    draw_plane2_agent_annotations(
+                        cr,
+                        dw,
+                        height,
+                        self.kernel.annotations.get("agent_deck", []),
+                        slide_id="agent_deck",
+                    )
+                cr.restore()
+                cr.show_page()
+                pages += 1
+
+        surf.finish()
+        raw = target.read_bytes()
+        sha = hashlib.sha384(raw).hexdigest()
+        step = self.kernel._record_step(
+            "export_pdf",
+            {"path": str(target), "pages": pages, "mode": mode},
+            f"Exported {pages}-page vector PDF -> {target.name}",
+        )
+        self.refresh_ui()
+        return {
+            "ok": True,
+            "verb": "export_pdf",
+            "pdf_path": str(target),
+            "pages": pages,
+            "bytes": len(raw),
+            "sha384": sha,
+            "step": step,
+            "constitutional": dict(CONSTITUTIONAL_FLAGS),
+        }
+
+    def start_guided_tour(
+        self,
+        steps: Sequence[Mapping[str, Any]] | None = None,
+        *,
+        delay_ms: int = 1350,
+    ) -> dict[str, Any]:
+        """Animate a live timed walkthrough across slides via GLib.timeout_add."""
+        if self._tour_timer_id is not None:
+            try:
+                GLib.source_remove(self._tour_timer_id)
+            except Exception:
+                pass
+            self._tour_timer_id = None
+
+        if steps:
+            queue = [dict(s) for s in steps if isinstance(s, Mapping)][:24]
+        else:
+            queue = [
+                {"verb": "goto", "params": {"slide": "object_map", "note": "Tour 1/5: Balma Ch. 2 flat AES OBJECT tree"}},
+                {"verb": "goto", "params": {"slide": "trace_merge", "note": "Tour 2/5: Unified Summary + 50/50 Merge"}},
+                {"verb": "goto", "params": {"slide": "optics", "note": "Tour 3/5: Output Distribution Simplex + Plane-2 callouts"}},
+                {"verb": "deck_goto", "params": {"index": 1, "note": "Tour 4/5: Multi-slide Agent VDI Storyboard"}},
+                {"verb": "goto", "params": {"slide": "lab_bench", "note": "Tour 5/5: 0-Token Kloster Math & Read-Only Repo Radar"}},
+            ]
+
+        if Gtk.main_level() <= 0:
+            # Headless / unit-test execution: step synchronously
+            executed = 0
+            for item in queue:
+                self.execute_verb(str(item.get("verb", "state")), dict(item.get("params") or {}))
+                executed += 1
+            return {"ok": True, "verb": "tour", "mode": "sync", "steps_executed": executed}
+
+        idx_holder = {"i": 0}
+
+        def _tick() -> bool:
+            i = idx_holder["i"]
+            if i >= len(queue):
+                self._tour_timer_id = None
+                return False
+            item = queue[i]
+            idx_holder["i"] = i + 1
+            self.execute_verb(str(item.get("verb", "state")), dict(item.get("params") or {}))
+            if idx_holder["i"] >= len(queue):
+                self._tour_timer_id = None
+                return False
+            return True
+
+        # Execute step 0 immediately and schedule remaining steps
+        _tick()
+        if idx_holder["i"] < len(queue):
+            self._tour_timer_id = GLib.timeout_add(max(250, min(10000, int(delay_ms))), _tick)
+        return {"ok": True, "verb": "tour", "mode": "live_animated", "total_steps": len(queue), "delay_ms": int(delay_ms)}
+
     # ---- Central Dispatch & UI Sync ----
 
     def execute_verb(self, verb: str, params: Mapping[str, Any] | None = None) -> dict[str, Any]:
@@ -980,6 +1232,11 @@ class AgentGemPtShell:
             out = Path(p["out_path"]) if p.get("out_path") else None
             self._rebuild_vdi_cache()
             return self.capture_snapshot(out)
+        if v == "export_pdf":
+            out = Path(p["out_path"]) if p.get("out_path") else None
+            return self.export_storyboard_pdf(out, mode=str(p.get("mode", "deck")))
+        if v == "tour":
+            return self.start_guided_tour(p.get("steps"), delay_ms=int(p.get("delay_ms", 1350)))
         res = self.kernel.dispatch(v, p)
         self.refresh_ui()
         return res
@@ -1006,7 +1263,7 @@ class AgentGemPtShell:
         return holder.get("resp", {"ok": False, "error": "Empty dispatch result"})
 
     def _rebuild_vdi_cache(self) -> None:
-        slides = self.kernel.build_all_eight_vdi_slides()
+        slides = self.kernel.build_all_vdi_slides(include_annotations=False, expand_storyboard=False)
         for sid, (_fname, vbytes, _st) in zip(SLIDE_IDS, slides):
             self._vdi_cache[sid] = vbytes
 
@@ -1111,6 +1368,13 @@ class AgentGemPtShell:
                 if k.merged_seqs:
                     self.merge_workspace.add_seqs(k.merged_seqs)
 
+            # Slide 06: Storyboard bar metadata
+            cur_spec = k.custom_slide
+            self.deck_pos_lbl.set_text(
+                f"Storyboard D{k.deck_index + 1} / {len(k.deck)}  [{cur_spec.get('layout', 'brief')}]"
+            )
+            self.deck_title_lbl.set_text(str(cur_spec.get("title", "")))
+
             # Slide 07: Idea Vault table
             self.vault_store.clear()
             for item in k.vault_items:
@@ -1124,6 +1388,20 @@ class AgentGemPtShell:
                         ", ".join(item.get("linked_entries", [])),
                     ]
                 )
+
+            # Slide 09: Live Lab Bench textual readout
+            kp = k.last_kloster_probe
+            rr = k.repo_radar
+            lab_lines = [
+                f"KLOSTER PROBE [{kp['label']}] (tau={kp['tau']}, tau_max={kp['tau_max']}):",
+                f"  A_tau={kp['a_tau']}  |  Phi_4={kp['phi4']:.4f}  |  M2^1/2={kp['m2_sqrt']:.4f}  |  H={kp['shannon_bits']:.4f} bits",
+                f"  Top1={kp['top1_prob']:.4f}  |  Margin={kp['top1_margin']:.4f}  |  Gate={kp['decision_gate']} ({kp['gate_state']})  |  OverconfRisk={kp['overconf_risk']}",
+                f"  SHA-384: {kp['sha384'][:36]}  |  History probes: {len(k.kloster_history)}",
+                "",
+                f"REPO RADAR [{rr.get('repo_name', '?')}] (read-only):",
+                f"  Branch={rr.get('branch', '?')}  |  HEAD={rr.get('head_short', '?')}  |  Mod={rr.get('modified_count', 0)}  |  Untracked={rr.get('untracked_count', 0)}  |  SHA384SUMS={rr.get('sha384_entries', 0)}",
+            ]
+            self.lab_bench_tv.get_buffer().set_text("\n".join(lab_lines))
 
             # Slide 08: 1990 PT 2.0 + AGYOBS.ACC Report
             acc_bytes, acc_meta = build_gem_observer_acc(
@@ -1195,11 +1473,14 @@ def launch_agent_gem_pt_window(
     session_id: str = "antigravity_gem_pt",
     socket_path: Path | None = None,
     events: Sequence[Mapping[str, Any]] | None = None,
+    auto_load_desk: bool = False,
 ) -> None:
     """Launch the live shared Antigravity GEM+PT Navigator desktop window + AF_UNIX RPC server."""
-    win = Gtk.Window(title="Nuclide Research ||| Antigravity GEM+PT Navigator")
+    win = Gtk.Window(title="Nuclide Research ||| Antigravity GEM+PT Navigator v2.0")
     win.set_default_size(1440, 860)
     shell = AgentGemPtShell(session_id=session_id, events=events)
+    if auto_load_desk:
+        shell.execute_verb("load_desk", {})
     spath = shell.start_rpc_server(socket_path=socket_path or default_socket_path())
     win.add(shell.widget)
 

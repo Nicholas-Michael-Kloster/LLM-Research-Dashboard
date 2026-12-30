@@ -54,6 +54,17 @@ from .gem_formats.pt2_compiler import (
     encode_pt2_ptp_manifest,
     parse_pt2_ptp_manifest,
 )
+from .gem_agent_pt_lab import (
+    build_compare_vdi_slide,
+    build_halbwachs_diagram_vdi_slide,
+    build_lab_bench_vdi_slide,
+    default_desk_path,
+    evaluate_kloster_probe,
+    inspect_repo_radar,
+    load_agent_desk_state,
+    load_session_events_from_path,
+    save_agent_desk_state,
+)
 from .gem_pt2_live_bridge import (
     build_gem_observer_acc,
     build_six_gem_pt2_slides,
@@ -63,11 +74,12 @@ from .gem_pt2_live_bridge import (
 )
 from .merge_analyzer import synthesize_merged_events
 
-AGENT_GEM_PT_CONTRACT = "antigravity-gem-pt-navigator/v1.0"
+AGENT_GEM_PT_CONTRACT = "antigravity-gem-pt-navigator/v2.0"
 MAX_RPC_BYTES = 262_144
 MAX_UNDO_DEPTH = 48
 MAX_TAPE_ENTRIES = 200
 MAX_ANNOTATIONS_PER_SLIDE = 32
+MAX_DECK_SLIDES = 24
 
 # Balma & Fitler (1986) Ch. 2 AES Object Types
 G_BOX = 20
@@ -103,9 +115,10 @@ AGENT_SLIDE_SPECS: tuple[tuple[str, str, str], ...] = (
     ("optics", "03  OPTICS SIMPLEX", "Output Distribution Simplex (A_tau, Phi_4) + Plane-2 Callouts"),
     ("automaton", "04  HALBWACHS KERNEL", "Synchronous Control Automaton (C0 -> C1 -> C2, pre(state))"),
     ("discordance", "05  DISCORDANCE MATRIX", "Cross-Family Discordance & Overconfident Error Radar"),
-    ("agent_deck", "06  AGENT VDI CANVAS", "Agent-authored Appendix-F VDI presentation slide composer"),
+    ("agent_deck", "06  AGENT STORYBOARD", "Multi-slide VDI deck: Brief, Halbwachs Diagram & Compare"),
     ("idea_vault", "07  IDEA VAULT & OMR", "Navigable GEM Idea Vault backlog & sealed OMR projections"),
-    ("pt2_bridge", "08  1990 PT2 + .ACC", "Compile AGYLIVE.PTP (8 .PTS slides) & 16-bit AGYOBS.ACC"),
+    ("pt2_bridge", "08  1990 PT2 + .ACC", "Compile AGYLIVE.PTP (full deck) & 16-bit AGYOBS.ACC"),
+    ("lab_bench", "09  LIVE LAB BENCH", "0-Token Kloster A_tau/Phi_4 Math + Read-Only Repo Radar"),
 )
 
 SLIDE_IDS: tuple[str, ...] = tuple(s[0] for s in AGENT_SLIDE_SPECS)
@@ -125,6 +138,17 @@ ALLOWED_VERBS: frozenset[str] = frozenset(
         "annotate",
         "clear_annotations",
         "compose_slide",
+        "deck_add",
+        "deck_goto",
+        "deck_list",
+        "deck_delete",
+        "kloster_probe",
+        "repo_radar",
+        "load_session",
+        "save_desk",
+        "load_desk",
+        "export_pdf",
+        "tour",
         "vault_refresh",
         "vault_project",
         "mono",
@@ -273,23 +297,24 @@ def default_agent_demo_events() -> list[dict[str, Any]]:
 
 
 def default_custom_slide_spec() -> dict[str, Any]:
-    """Default starter spec for Slide 06 (Agent VDI Canvas)."""
+    """Default starter spec for Slide 06 (Agent Storyboard)."""
     return {
-        "kicker": "ANTIGRAVITY AGENT CANVAS  |  APPENDIX-F VDI v400",
+        "layout": "brief",
+        "kicker": "ANTIGRAVITY AGENT STORYBOARD  |  APPENDIX-F VDI v400",
         "title": "AGENT-NAVIGABLE GEM + PRESENTATION TEAM",
         "subtitle": "Flat Balma Ch. 2 AES OBJECT Tree + C99 S_XOR_D Self-Verification",
         "bullets": [
             "Zero pixel guesswork: navigate every widget by integer ob_id and node_key",
             "Shared live viewport: human watches cursor, 50/50 Merge, and Plane-2 callouts",
             "Halbwachs pre(state) tape: every navigation step SHA-384 chained and undoable",
-            "1990 PT 2.0 projection: compiles live 8-slide AGYLIVE.PTP + 16-bit AGYOBS.ACC",
+            "1990 PT 2.0 projection: compiles live multi-slide AGYLIVE.PTP + AGYOBS.ACC",
         ],
         "bars": [
             {"label": "MFDB S_ONLY Blit (x56.4)", "value": 0.94, "color": "blue"},
-            {"label": "C99 VDI Dedup (-17.9%)", "value": 0.72, "color": "cyan"},
-            {"label": "S_XOR_D Verify (5.5ms)", "value": 0.86, "color": "pink"},
+            {"label": "C99 VDI Dedup (-23.5%)", "value": 0.78, "color": "cyan"},
+            {"label": "S_XOR_D Verify (<1ms)", "value": 0.92, "color": "pink"},
         ],
-        "footer": "Nuclide Research ||| Agent VDI Deck (Advisory Only)",
+        "footer": "Nuclide Research ||| Agent VDI Storyboard (Advisory Only)",
     }
 
 
@@ -575,18 +600,63 @@ def build_aes_object_tree(kernel: "AgentGemPtKernel") -> list[dict[str, Any]]:
                 action_hint=f"vault_project {item['id']}",
                 meta={"idea_id": item["id"], "sister": item["sister"], "status": item["status"]},
             )
+    elif kernel.active_slide == "lab_bench":
+        b.add(
+            parent_id=stage,
+            ob_type=G_USERDEF,
+            ob_flags=OF_SELECTABLE,
+            ob_state=_state("canvas:lab_bench"),
+            rect=(254, 54, stage_w - 20, 560),
+            node_key="canvas:lab_bench",
+            label="Slide 09 Live Lab Bench (Kloster Math + Repo Radar)",
+            action_hint="kloster_probe | repo_radar",
+        )
+        b.add(
+            parent_id=stage,
+            ob_type=G_BUTTON,
+            ob_flags=OF_SELECTABLE | OF_TOUCHEXIT,
+            ob_state=_state("lab:kloster_probe"),
+            rect=(264, 628, 220, 36),
+            node_key="lab:kloster_probe",
+            label="Run Kloster Probe (0 tok)",
+            action_hint="kloster_probe",
+        )
+        b.add(
+            parent_id=stage,
+            ob_type=G_BUTTON,
+            ob_flags=OF_SELECTABLE | OF_TOUCHEXIT,
+            ob_state=_state("lab:repo_refresh"),
+            rect=(496, 628, 220, 36),
+            node_key="lab:repo_refresh",
+            label="Refresh Repo Radar",
+            action_hint="repo_radar",
+        )
     else:
-        # VDI Canvas + Plane-2 Agent Annotations as navigable AES objects
+        # VDI Canvas + Plane-2 Agent Annotations (+ Storyboard cards on agent_deck)
         b.add(
             parent_id=stage,
             ob_type=G_USERDEF,
             ob_flags=OF_SELECTABLE,
             ob_state=_state(f"canvas:{kernel.active_slide}"),
-            rect=(254, 54, stage_w - 20, 680),
+            rect=(254, 54, stage_w - 20, 620 if kernel.active_slide == "agent_deck" else 680),
             node_key=f"canvas:{kernel.active_slide}",
             label=f"C99 VDI Vector Canvas ({kernel.active_slide})",
             action_hint="annotate ...",
         )
+        if kernel.active_slide == "agent_deck":
+            for didx, dspec in enumerate(kernel.deck[:8]):
+                key = f"deck:{didx}"
+                b.add(
+                    parent_id=stage,
+                    ob_type=G_BUTTON,
+                    ob_flags=OF_SELECTABLE | OF_TOUCHEXIT,
+                    ob_state=_state(key, selected=(didx == kernel.deck_index)),
+                    rect=(260 + didx * 110, 686, 102, 34),
+                    node_key=key,
+                    label=f"D{didx + 1}: {str(dspec.get('layout', 'brief'))[:6]}",
+                    action_hint=f"deck_goto {didx + 1}",
+                    meta={"deck_index": didx, "title": dspec.get("title", "")},
+                )
         for aidx, ann in enumerate(kernel.annotations.get(kernel.active_slide, [])):
             ax = int(254 + ann["x"] * (stage_w - 20))
             ay = int(54 + ann["y"] * 680)
@@ -870,17 +940,24 @@ def build_custom_agent_vdi_slide(
     spec: Mapping[str, Any],
     *,
     annotations: Sequence[Mapping[str, Any]] = (),
+    page_tag: str = "06/09",
     kernel: BalmaVdiOptKernel | None = None,
 ) -> tuple[bytes, dict[str, Any]]:
-    """Compile Slide 06 (Agent VDI Canvas) from a structured slide specification."""
+    """Compile any storyboard slide (brief, diagram, or compare) into Appendix-F VDI."""
     k = kernel or get_vdi_opt_kernel()
-    footer = str(spec.get("footer") or "Nuclide Research ||| Agent VDI Deck (Advisory Only)")
+    layout = str(spec.get("layout", "brief")).strip().lower()
+    if layout == "diagram":
+        return build_halbwachs_diagram_vdi_slide(spec, page_tag=page_tag, kernel=k)
+    if layout == "compare":
+        return build_compare_vdi_slide(spec, page_tag=page_tag, kernel=k)
+
+    footer = str(spec.get("footer") or "Nuclide Research ||| Agent VDI Storyboard (Advisory Only)")
     c = _vdi_chrome(
         k,
-        kicker=str(spec.get("kicker", "AGENT VDI CANVAS")),
+        kicker=str(spec.get("kicker", "AGENT VDI STORYBOARD")),
         title=str(spec.get("title", "UNTITLED AGENT SLIDE")),
         subtitle=str(spec.get("subtitle", "")),
-        page_tag="06/08",
+        page_tag=page_tag,
         accent=7,
         footer=footer,
     )
@@ -1032,21 +1109,46 @@ class AgentGemPtKernel:
         self.selected_seq: int = int(self.events[0]["seq"]) if self.events else 0
         self.merged_seqs: list[int] = []
         self.annotations: dict[str, list[dict[str, Any]]] = {}
-        self.custom_slide: dict[str, Any] = default_custom_slide_spec()
+        self.deck: list[dict[str, Any]] = [default_custom_slide_spec()]
+        self.deck_index: int = 0
         self.mono_mode: bool = False
         self.xor_overlay: bool = False
         self.desk_da_open: bool = True
-        self.agent_note: str = "Antigravity GEM+PT Navigator online. Flat AES OBJECT tree ready."
+        self.agent_note: str = "Antigravity GEM+PT v2.0 online. Multi-slide storyboard, Halbwachs diagrams & Kloster bench ready."
         self.last_xor_diff: dict[str, Any] | None = None
         self.last_pt2_receipt: dict[str, Any] | None = None
         self.last_acc_meta: dict[str, Any] | None = None
+        self.last_kloster_probe: dict[str, Any] = evaluate_kloster_probe(
+            [{"token": "Yes", "p": 0.62}, {"token": "No", "p": 0.24}, {"token": "Unsure", "p": 0.10}, {"token": "Other", "p": 0.04}],
+            tau=0.12,
+            label="starter_bandpass",
+        )
+        self.kloster_history: list[dict[str, Any]] = [self.last_kloster_probe]
+        self.repo_radar: dict[str, Any] = inspect_repo_radar()
         self.vault_items, self.vault_meta = load_gem_idea_vault(self.vault_path)
         self.vault_focus_idx: int = 0
 
         self.step_tape: list[dict[str, Any]] = []
         self.undo_stack: list[dict[str, Any]] = []
         self._last_tape_hash: str = "0" * 96
-        self._record_step("init", {"session_id": self.session_id}, "Initialized AgentGemPtKernel")
+        self._record_step("init", {"session_id": self.session_id}, "Initialized AgentGemPtKernel v2.0")
+
+    @property
+    def custom_slide(self) -> dict[str, Any]:
+        if not self.deck:
+            self.deck = [default_custom_slide_spec()]
+            self.deck_index = 0
+        self.deck_index = max(0, min(self.deck_index, len(self.deck) - 1))
+        return self.deck[self.deck_index]
+
+    @custom_slide.setter
+    def custom_slide(self, value: Mapping[str, Any]) -> None:
+        if not self.deck:
+            self.deck = [dict(value)]
+            self.deck_index = 0
+        else:
+            self.deck_index = max(0, min(self.deck_index, len(self.deck) - 1))
+            self.deck[self.deck_index] = dict(value)
 
     def _capture_snapshot_state(self) -> dict[str, Any]:
         return {
@@ -1055,12 +1157,15 @@ class AgentGemPtKernel:
             "selected_seq": self.selected_seq,
             "merged_seqs": list(self.merged_seqs),
             "annotations": copy.deepcopy(self.annotations),
-            "custom_slide": copy.deepcopy(self.custom_slide),
+            "deck": copy.deepcopy(self.deck),
+            "deck_index": self.deck_index,
             "mono_mode": self.mono_mode,
             "xor_overlay": self.xor_overlay,
             "desk_da_open": self.desk_da_open,
             "agent_note": self.agent_note,
             "vault_focus_idx": self.vault_focus_idx,
+            "last_kloster_probe": copy.deepcopy(self.last_kloster_probe),
+            "kloster_history": copy.deepcopy(self.kloster_history),
             "events": copy.deepcopy(self.events),
         }
 
@@ -1075,12 +1180,21 @@ class AgentGemPtKernel:
         self.selected_seq = int(snap["selected_seq"])
         self.merged_seqs = [int(x) for x in snap["merged_seqs"]]
         self.annotations = copy.deepcopy(dict(snap["annotations"]))
-        self.custom_slide = copy.deepcopy(dict(snap["custom_slide"]))
+        if "deck" in snap and isinstance(snap["deck"], list) and snap["deck"]:
+            self.deck = copy.deepcopy(list(snap["deck"]))
+            self.deck_index = max(0, min(int(snap.get("deck_index", 0)), len(self.deck) - 1))
+        elif "custom_slide" in snap:
+            self.deck = [copy.deepcopy(dict(snap["custom_slide"]))]
+            self.deck_index = 0
         self.mono_mode = bool(snap["mono_mode"])
         self.xor_overlay = bool(snap["xor_overlay"])
         self.desk_da_open = bool(snap["desk_da_open"])
         self.agent_note = str(snap["agent_note"])
         self.vault_focus_idx = int(snap["vault_focus_idx"])
+        if "last_kloster_probe" in snap and isinstance(snap["last_kloster_probe"], Mapping):
+            self.last_kloster_probe = copy.deepcopy(dict(snap["last_kloster_probe"]))
+        if "kloster_history" in snap and isinstance(snap["kloster_history"], list):
+            self.kloster_history = copy.deepcopy(list(snap["kloster_history"]))
         self.events = copy.deepcopy(list(snap["events"]))
 
     def _record_step(self, verb: str, args: Mapping[str, Any], summary: str) -> dict[str, Any]:
@@ -1140,13 +1254,13 @@ class AgentGemPtKernel:
                 return n
         return None
 
-    def build_all_eight_vdi_slides(self, *, include_annotations: bool = False) -> list[tuple[str, bytes, dict[str, Any]]]:
-        """Build all 8 C99-optimized VDI v400 slides (VISUAL01..08.PTS).
-
-        Pass `include_annotations=False` for live GTK3/Cairo display where Plane-2
-        annotations are composited cleanly on top; pass `include_annotations=True`
-        when exporting standalone 1990 PT 2.0 `.PTS` metafiles.
-        """
+    def build_all_vdi_slides(
+        self,
+        *,
+        include_annotations: bool = False,
+        expand_storyboard: bool = False,
+    ) -> list[tuple[str, bytes, dict[str, Any]]]:
+        """Build all 9 core navigator slides (+ optional extra storyboard slides for PT 2.0 export)."""
         summ = self.summary()
         base_six = build_six_gem_pt2_slides(summ, kernel=self.vdi_kernel)
         tree = self.object_tree()
@@ -1158,9 +1272,11 @@ class AgentGemPtKernel:
             agent_note=self.agent_note,
             kernel=self.vdi_kernel,
         )
+        d_tag = f"D{self.deck_index + 1}/{len(self.deck)}"
         s6_bytes, s6_st = build_custom_agent_vdi_slide(
             self.custom_slide,
             annotations=self.annotations.get("agent_deck", []) if include_annotations else (),
+            page_tag=d_tag,
             kernel=self.vdi_kernel,
         )
         s7_bytes, s7_st = build_idea_vault_vdi_slide(
@@ -1170,7 +1286,14 @@ class AgentGemPtKernel:
             annotations=self.annotations.get("idea_vault", []) if include_annotations else (),
             kernel=self.vdi_kernel,
         )
-        return [
+        s9_bytes, s9_st = build_lab_bench_vdi_slide(
+            self.last_kloster_probe,
+            self.kloster_history,
+            self.repo_radar,
+            page_tag="09/09",
+            kernel=self.vdi_kernel,
+        )
+        out: list[tuple[str, bytes, dict[str, Any]]] = [
             ("VISUAL01.PTS", s1_bytes, s1_st),
             ("VISUAL02.PTS", base_six[0][1], base_six[0][2]),
             ("VISUAL03.PTS", base_six[1][1], base_six[1][2]),
@@ -1179,20 +1302,38 @@ class AgentGemPtKernel:
             ("VISUAL06.PTS", s6_bytes, s6_st),
             ("VISUAL07.PTS", s7_bytes, s7_st),
             ("VISUAL08.PTS", base_six[5][1], base_six[5][2]),
+            ("VISUAL09.PTS", s9_bytes, s9_st),
         ]
+        if expand_storyboard and len(self.deck) > 1:
+            seq_num = 10
+            for didx, dspec in enumerate(self.deck):
+                if didx == self.deck_index:
+                    continue
+                db, dst = build_custom_agent_vdi_slide(
+                    dspec,
+                    annotations=(),
+                    page_tag=f"D{didx + 1}/{len(self.deck)}",
+                    kernel=self.vdi_kernel,
+                )
+                out.append((f"VISUAL{seq_num:02d}.PTS", db, dst))
+                seq_num += 1
+        return out
+
+    # Backward-compatible v1.0 alias
+    build_all_eight_vdi_slides = build_all_vdi_slides
 
     def vdi_bytes_for_slide(self, slide_id: str) -> bytes:
-        slides = self.build_all_eight_vdi_slides(include_annotations=False)
+        slides = self.build_all_vdi_slides(include_annotations=False, expand_storyboard=False)
         idx_map = {sid: i for i, sid in enumerate(SLIDE_IDS)}
         idx = idx_map.get(slide_id, 0)
         return slides[idx][1]
 
     def export_agent_deck_to_pt2(self, pt2_root: Path | None = None) -> dict[str, Any]:
-        """Compile all 8 Agent GEM+PT slides into authentic 1990 C:\\PT\\AGYLIVE.PTP + AGYOBS.ACC."""
+        """Compile all navigator + storyboard slides into authentic 1990 C:\\PT\\AGYLIVE.PTP + AGYOBS.ACC."""
         root = Path(pt2_root) if pt2_root is not None else self.pt2_root
         live_dir = root / "AGYLIVE"
         live_dir.mkdir(parents=True, exist_ok=True)
-        slides = self.build_all_eight_vdi_slides(include_annotations=True)
+        slides = self.build_all_vdi_slides(include_annotations=True, expand_storyboard=True)
         summ = self.summary()
 
         slide_receipts: list[dict[str, Any]] = []
@@ -1286,6 +1427,14 @@ class AgentGemPtKernel:
             "agent_note": self.agent_note,
             "annotation_counts": {k: len(v) for k, v in self.annotations.items() if v},
             "custom_slide": copy.deepcopy(self.custom_slide),
+            "deck_count": len(self.deck),
+            "deck_index": self.deck_index,
+            "deck_titles": [
+                {"index": i + 1, "layout": str(s.get("layout", "brief")), "title": str(s.get("title", ""))}
+                for i, s in enumerate(self.deck)
+            ],
+            "last_kloster_probe": copy.deepcopy(self.last_kloster_probe),
+            "repo_radar": copy.deepcopy(self.repo_radar),
             "vault_meta": dict(self.vault_meta),
             "vault_focus_idx": self.vault_focus_idx,
             "step_count": len(self.step_tape),
@@ -1383,6 +1532,12 @@ class AgentGemPtKernel:
                 return self.dispatch("select", {"seq": int(nk.split(":", 1)[1])})
             if nk.startswith("vault:"):
                 return self.dispatch("vault_project", {"idea_id": int(nk.split(":", 1)[1])})
+            if nk.startswith("deck:"):
+                return self.dispatch("deck_goto", {"index": int(nk.split(":", 1)[1]) + 1})
+            if nk == "lab:kloster_probe":
+                return self.dispatch("kloster_probe", {"probs": [0.62, 0.24, 0.10, 0.04], "label": "da_click_probe"})
+            if nk == "lab:repo_refresh":
+                return self.dispatch("repo_radar", {})
             if nk == "btn:export_pt2":
                 return self.dispatch("export_pt2", {})
             if nk == "btn:xor_overlay":
@@ -1589,22 +1744,27 @@ class AgentGemPtKernel:
             step = self._record_step("clear_annotations", {"slide": slide}, msg)
             return {"ok": True, "verb": "clear_annotations", "step": step, "state": self.snapshot_state_dict()}
 
-        if v == "compose_slide":
-            self._push_undo()
-            spec = copy.deepcopy(self.custom_slide)
-            if p.get("kicker") is not None:
-                spec["kicker"] = _clean_ascii(p["kicker"], 68)
-            if p.get("title") is not None:
-                spec["title"] = _clean_ascii(p["title"], 48)
-            if p.get("subtitle") is not None:
-                spec["subtitle"] = _clean_ascii(p["subtitle"], 76)
-            if p.get("footer") is not None:
-                spec["footer"] = _clean_ascii(p["footer"], 68)
-            if isinstance(p.get("bullets"), list):
-                spec["bullets"] = [_clean_ascii(x, 72) for x in p["bullets"][:6] if str(x).strip()]
-            if isinstance(p.get("bars"), list):
+        def _merge_slide_spec(base_spec: Mapping[str, Any], patch: Mapping[str, Any]) -> dict[str, Any]:
+            spec = copy.deepcopy(dict(base_spec))
+            if patch.get("layout") is not None:
+                lay = str(patch["layout"]).strip().lower()
+                if lay in ("brief", "diagram", "compare"):
+                    spec["layout"] = lay
+            if patch.get("kicker") is not None:
+                spec["kicker"] = _clean_ascii(patch["kicker"], 68)
+            if patch.get("title") is not None:
+                spec["title"] = _clean_ascii(patch["title"], 52)
+            if patch.get("subtitle") is not None:
+                spec["subtitle"] = _clean_ascii(patch["subtitle"], 80)
+            if patch.get("footer") is not None:
+                spec["footer"] = _clean_ascii(patch["footer"], 68)
+            if patch.get("invariant") is not None:
+                spec["invariant"] = _clean_ascii(patch["invariant"], 84)
+            if isinstance(patch.get("bullets"), list):
+                spec["bullets"] = [_clean_ascii(x, 88) for x in patch["bullets"][:6] if str(x).strip()]
+            if isinstance(patch.get("bars"), list):
                 clean_bars = []
-                for b in p["bars"][:6]:
+                for b in patch["bars"][:6]:
                     if isinstance(b, Mapping):
                         clean_bars.append(
                             {
@@ -1614,24 +1774,262 @@ class AgentGemPtKernel:
                             }
                         )
                 spec["bars"] = clean_bars
+            # Halbwachs diagram fields
+            if isinstance(patch.get("nodes"), list):
+                spec["nodes"] = [dict(n) for n in patch["nodes"][:10] if isinstance(n, Mapping)]
+            if isinstance(patch.get("edges"), list):
+                spec["edges"] = [dict(e) for e in patch["edges"][:16] if isinstance(e, Mapping)]
+            if isinstance(patch.get("wrapper"), Mapping):
+                spec["wrapper"] = dict(patch["wrapper"])
+            # Halbwachs compare fields
+            for ckey in ("left_title", "left_accent", "left_badge", "right_title", "right_accent", "right_badge"):
+                if patch.get(ckey) is not None:
+                    spec[ckey] = _clean_ascii(patch[ckey], 44)
+            for lkey in ("left_lines", "right_lines"):
+                if isinstance(patch.get(lkey), list):
+                    spec[lkey] = [_clean_ascii(x, 76) for x in patch[lkey][:6] if str(x).strip()]
+            return spec
+
+        if v == "compose_slide":
+            self._push_undo()
+            spec = _merge_slide_spec(self.custom_slide, p)
             self.custom_slide = spec
             self.active_slide = "agent_deck"
-            self.focus_key = "canvas:agent_deck"
+            self.focus_key = f"deck:{self.deck_index}"
             vdi_bytes, vdi_stats = build_custom_agent_vdi_slide(
                 self.custom_slide,
-                annotations=self.annotations.get("agent_deck", []),
+                annotations=(),
+                page_tag=f"D{self.deck_index + 1}/{len(self.deck)}",
                 kernel=self.vdi_kernel,
             )
             step = self._record_step(
                 "compose_slide",
-                {"title": spec["title"]},
-                f"Composed Slide 06 '{spec['title']}' ({len(vdi_bytes)} B VDI)",
+                {"deck_index": self.deck_index + 1, "layout": spec.get("layout", "brief"), "title": spec["title"]},
+                f"Composed Deck #{self.deck_index + 1} [{spec.get('layout', 'brief')}] '{spec['title']}' ({len(vdi_bytes)} B)",
             )
             return {
                 "ok": True,
                 "verb": "compose_slide",
+                "deck_index": self.deck_index + 1,
+                "deck_count": len(self.deck),
                 "vdi_bytes_len": len(vdi_bytes),
                 "vdi_stats": vdi_stats,
+                "step": step,
+                "state": self.snapshot_state_dict(),
+            }
+
+        if v == "deck_add":
+            if len(self.deck) >= MAX_DECK_SLIDES:
+                return {"ok": False, "error": f"Storyboard full (max {MAX_DECK_SLIDES} slides)"}
+            self._push_undo()
+            base = {"layout": str(p.get("layout", "brief")).strip().lower() or "brief", "title": "NEW AGENT SLIDE"}
+            spec = _merge_slide_spec(base, p)
+            self.deck.append(spec)
+            self.deck_index = len(self.deck) - 1
+            self.active_slide = "agent_deck"
+            self.focus_key = f"deck:{self.deck_index}"
+            vdi_bytes, vdi_stats = build_custom_agent_vdi_slide(
+                spec,
+                annotations=(),
+                page_tag=f"D{self.deck_index + 1}/{len(self.deck)}",
+                kernel=self.vdi_kernel,
+            )
+            step = self._record_step(
+                "deck_add",
+                {"deck_index": self.deck_index + 1, "layout": spec.get("layout", "brief"), "title": spec["title"]},
+                f"Added Deck #{self.deck_index + 1}/{len(self.deck)} [{spec.get('layout')}] '{spec['title']}'",
+            )
+            return {
+                "ok": True,
+                "verb": "deck_add",
+                "deck_index": self.deck_index + 1,
+                "deck_count": len(self.deck),
+                "vdi_bytes_len": len(vdi_bytes),
+                "vdi_stats": vdi_stats,
+                "step": step,
+                "state": self.snapshot_state_dict(),
+            }
+
+        if v == "deck_goto":
+            raw = p.get("index", p.get("target", 1))
+            if isinstance(raw, str) and raw.strip().lower() == "next":
+                idx = (self.deck_index + 1) % len(self.deck)
+            elif isinstance(raw, str) and raw.strip().lower() == "prev":
+                idx = (self.deck_index - 1) % len(self.deck)
+            else:
+                try:
+                    idx = int(raw) - 1
+                except (TypeError, ValueError):
+                    return {"ok": False, "error": f"Invalid deck index: {raw}"}
+            if not (0 <= idx < len(self.deck)):
+                return {"ok": False, "error": f"Deck index out of range (1..{len(self.deck)})"}
+            self._push_undo()
+            self.deck_index = idx
+            self.active_slide = "agent_deck"
+            self.focus_key = f"deck:{idx}"
+            if p.get("note"):
+                self.agent_note = _clean_ascii(p["note"], 180)
+            step = self._record_step(
+                "deck_goto",
+                {"deck_index": idx + 1},
+                f"Switched Storyboard -> #{idx + 1}/{len(self.deck)} '{self.custom_slide.get('title', '')}'",
+            )
+            return {"ok": True, "verb": "deck_goto", "step": step, "state": self.snapshot_state_dict()}
+
+        if v == "deck_list":
+            items = [
+                {
+                    "index": i + 1,
+                    "active": i == self.deck_index,
+                    "layout": str(s.get("layout", "brief")),
+                    "title": str(s.get("title", "")),
+                    "subtitle": str(s.get("subtitle", "")),
+                }
+                for i, s in enumerate(self.deck)
+            ]
+            return {"ok": True, "verb": "deck_list", "deck_count": len(items), "deck_index": self.deck_index + 1, "slides": items}
+
+        if v == "deck_delete":
+            if len(self.deck) <= 1:
+                return {"ok": False, "error": "Cannot delete the last remaining storyboard slide"}
+            raw = p.get("index", self.deck_index + 1)
+            idx = int(raw) - 1
+            if not (0 <= idx < len(self.deck)):
+                return {"ok": False, "error": f"Deck index out of range (1..{len(self.deck)})"}
+            self._push_undo()
+            removed = self.deck.pop(idx)
+            self.deck_index = min(self.deck_index, len(self.deck) - 1)
+            self.focus_key = f"deck:{self.deck_index}"
+            step = self._record_step("deck_delete", {"deleted": idx + 1}, f"Deleted Deck #{idx + 1} '{removed.get('title', '')}'")
+            return {"ok": True, "verb": "deck_delete", "step": step, "state": self.snapshot_state_dict()}
+
+        if v == "kloster_probe":
+            probs = p.get("probs") or [0.62, 0.24, 0.10, 0.04]
+            tau = float(p.get("tau", 0.12))
+            tau_max = float(p.get("tau_max", 0.85))
+            lbl = str(p.get("label", "kloster_probe"))
+            kp = evaluate_kloster_probe(probs, tau=tau, tau_max=tau_max, label=lbl)
+            self._push_undo()
+            self.last_kloster_probe = kp
+            self.kloster_history.append(kp)
+            self.kloster_history = self.kloster_history[-12:]
+            self.active_slide = "lab_bench"
+            self.focus_key = "lab:kloster_probe"
+            if bool(p.get("push_to_trace", False)):
+                next_seq = max((int(e.get("seq", 0)) for e in self.events), default=0) + 1
+                self.events.append(
+                    {
+                        "seq": next_seq,
+                        "model": "kloster_probe",
+                        "item_id": kp["label"],
+                        "benchmark": "lab_bench",
+                        "outcome": kp["decision_gate"],
+                        "a_tau": kp["a_tau"],
+                        "phi4": kp["phi4"],
+                        "margin": kp["top1_margin"],
+                        "gate_state": kp["gate_state"],
+                        "option_probs": {t["token"]: t["p"] for t in kp["tokens"]},
+                        "top_probs": kp["tokens"],
+                        "sha384": kp["sha384"][:32],
+                    }
+                )
+            step = self._record_step(
+                "kloster_probe",
+                {"label": kp["label"], "tau": kp["tau"]},
+                f"Kloster {kp['label']}: A_tau={kp['a_tau']} Phi4={kp['phi4']:.4f} H={kp['shannon_bits']:.3f}b -> {kp['decision_gate']}",
+            )
+            return {"ok": True, "verb": "kloster_probe", "probe": kp, "step": step, "state": self.snapshot_state_dict()}
+
+        if v == "repo_radar":
+            rpath = Path(p["path"]) if p.get("path") else None
+            radar = inspect_repo_radar(rpath)
+            self.repo_radar = radar
+            self.active_slide = "lab_bench"
+            self.focus_key = "lab:repo_refresh"
+            step = self._record_step(
+                "repo_radar",
+                {"repo": radar["repo_name"], "head": radar["head_short"]},
+                f"Repo Radar: {radar['repo_name']}@{radar['branch']} ({radar['head_short']}, {radar['sha384_entries']} SHA384)",
+            )
+            return {"ok": True, "verb": "repo_radar", "radar": radar, "step": step, "state": self.snapshot_state_dict()}
+
+        if v == "load_session":
+            raw_path = str(p.get("path", "")).strip()
+            if not raw_path:
+                return {"ok": False, "error": "load_session requires a valid file or directory path"}
+            limit = max(1, min(200, int(p.get("limit", 120))))
+            loaded_events, meta = load_session_events_from_path(Path(raw_path), limit=limit)
+            if not loaded_events:
+                return {"ok": False, "error": f"No readable trace events found at {raw_path}", "meta": meta}
+            self._push_undo()
+            self.events = loaded_events
+            self.selected_seq = int(self.events[0]["seq"])
+            self.merged_seqs = []
+            self.active_slide = "trace_merge"
+            self.focus_key = f"row:{self.selected_seq}"
+            step = self._record_step(
+                "load_session",
+                {"source": meta["source"], "loaded": len(loaded_events)},
+                f"Loaded {len(loaded_events)} real events ({meta['format']}) -> Slide 02",
+            )
+            return {"ok": True, "verb": "load_session", "meta": meta, "step": step, "state": self.snapshot_state_dict()}
+
+        if v == "save_desk":
+            dpath = Path(p["path"]) if p.get("path") else default_desk_path()
+            payload = {
+                "session_id": self.session_id,
+                "active_slide": self.active_slide,
+                "focus_key": self.focus_key,
+                "selected_seq": self.selected_seq,
+                "merged_seqs": list(self.merged_seqs),
+                "deck": copy.deepcopy(self.deck),
+                "deck_index": self.deck_index,
+                "annotations": copy.deepcopy(self.annotations),
+                "agent_note": self.agent_note,
+                "last_kloster_probe": copy.deepcopy(self.last_kloster_probe),
+                "kloster_history": copy.deepcopy(self.kloster_history),
+                "events": copy.deepcopy(self.events),
+            }
+            res = save_agent_desk_state(payload, desk_path=dpath)
+            step = self._record_step("save_desk", {"path": res["path"]}, f"Saved SHA-384 sealed desk ({res['bytes']} B)")
+            return {"ok": True, "verb": "save_desk", **res, "step": step}
+
+        if v == "load_desk":
+            dpath = Path(p["path"]) if p.get("path") else default_desk_path()
+            loaded = load_agent_desk_state(desk_path=dpath)
+            if not loaded.get("ok"):
+                return loaded
+            pl = loaded.get("payload", {})
+            self._push_undo()
+            if isinstance(pl.get("deck"), list) and pl["deck"]:
+                self.deck = copy.deepcopy(pl["deck"])
+                self.deck_index = max(0, min(int(pl.get("deck_index", 0)), len(self.deck) - 1))
+            if isinstance(pl.get("events"), list) and pl["events"]:
+                self.events = copy.deepcopy(pl["events"])
+            if isinstance(pl.get("annotations"), dict):
+                self.annotations = copy.deepcopy(pl["annotations"])
+            if pl.get("active_slide") in SLIDE_IDS:
+                self.active_slide = str(pl["active_slide"])
+            if pl.get("focus_key"):
+                self.focus_key = str(pl["focus_key"])
+            if pl.get("agent_note"):
+                self.agent_note = str(pl["agent_note"])
+            if isinstance(pl.get("merged_seqs"), list):
+                self.merged_seqs = [int(x) for x in pl["merged_seqs"]]
+            if isinstance(pl.get("last_kloster_probe"), Mapping):
+                self.last_kloster_probe = copy.deepcopy(dict(pl["last_kloster_probe"]))
+            if isinstance(pl.get("kloster_history"), list):
+                self.kloster_history = copy.deepcopy(pl["kloster_history"])
+            step = self._record_step(
+                "load_desk",
+                {"path": loaded["path"]},
+                f"Restored SHA-384 verified desk ({len(self.deck)} storyboard slides)",
+            )
+            return {
+                "ok": True,
+                "verb": "load_desk",
+                "integrity_verified": True,
+                "desk_sha384": loaded["desk_sha384"],
                 "step": step,
                 "state": self.snapshot_state_dict(),
             }
@@ -1739,15 +2137,16 @@ class AgentGemPtKernel:
             self.selected_seq = 1
             self.merged_seqs = []
             self.annotations.clear()
-            self.custom_slide = default_custom_slide_spec()
+            self.deck = [default_custom_slide_spec()]
+            self.deck_index = 0
             self.mono_mode = False
             self.xor_overlay = False
             self.agent_note = "Reset to clean initial state."
             step = self._record_step("reset", {}, "Reset AgentGemPtKernel to clean defaults")
             return {"ok": True, "verb": "reset", "step": step, "state": self.snapshot_state_dict()}
 
-        # `snapshot` is handled by the GTK/Cairo shell (or headless renderer wrapper)
-        return {"ok": False, "error": "snapshot requires a Cairo rendering host (AgentGemPtShell)"}
+        # `snapshot`, `export_pdf`, and `tour` are handled by the Cairo/GTK3 host (`AgentGemPtShell`)
+        return {"ok": False, "error": f"{v} requires a Cairo/GTK3 rendering host (AgentGemPtShell)"}
 
 
 # ---------------------------------------------------------------------------
