@@ -243,3 +243,69 @@ def test_lcb_star_decoders_helios_twin_and_queries() -> None:
     assert query_cern_findings("Wupper")["count"] >= 1
     assert query_cern_docs(complexity="C4")["count"] == 12
     assert len(query_gem_archive("PTK")["highlights"]) >= 1
+
+
+def test_unified_merger_manifest_bridges_vdi_plates_and_16_slide_deck(tmp_path: Path) -> None:
+    from caustic.gem_cern_merger import (
+        DEFAULT_MERGED_MANIFEST_PATH,
+        build_expanded_merged_pt2_slides,
+        canonical_cross_domain_bridges,
+        compile_gem_cern_bridge_plate,
+        compile_helios_event_to_atelier,
+        compile_zoe_felix_scene_to_atelier,
+        export_fully_merged_pt2_pack,
+        load_merged_manifest,
+    )
+
+    assert DEFAULT_MERGED_MANIFEST_PATH.is_file()
+    manifest = load_merged_manifest()
+    assert manifest["loaded"] is True
+    assert manifest["summary"]["inventory_rows"] == 19610
+    assert manifest["summary"]["fts_documents"] >= 500
+    assert manifest["summary"]["hdl_files"] == 22
+    assert manifest["summary"]["bridges_count"] == 8
+    assert len(manifest["receipt_sha384"]) == 96
+    assert "\u2014" not in DEFAULT_MERGED_MANIFEST_PATH.read_text(encoding="utf-8")
+
+    bridges = canonical_cross_domain_bridges()
+    assert len(bridges) == 8
+    assert all(b["id"].startswith("BRIDGE-") for b in bridges)
+
+    # Synthetic zoe-felix scene -> real 0xFFFF v400 VDI metafile round-trip
+    synth_scene = {
+        "canvas": {"width": 1400, "height": 900},
+        "objects": [
+            {"id": "bg", "type": "rectangle", "bounds": [0, 0, 1400, 900], "fill": "#080d18", "stroke": "#080d18", "width": 1},
+            {"id": "ch0", "type": "ellipse", "center": [263, 354], "radii": [4, 4], "fill": "#86efac", "stroke": "#86efac", "width": 1},
+            {"id": "ln0", "type": "line", "points": [[225, 294], [265, 294]], "fill": "none", "stroke": "#67e8f9", "width": 2},
+            {"id": "orb", "type": "polygon", "points": [[560, 700], [640, 670], [760, 700], [640, 780]], "fill": "none", "stroke": "#67e8f9", "width": 1.2},
+            {"id": "ttl", "type": "text", "position": [38, 50], "size": 24, "stroke": "#67e8f9", "text": "ZOE x FELIX LIVING READOUT"},
+        ],
+    }
+    zf_doc = compile_zoe_felix_scene_to_atelier(synth_scene)
+    zf_gem = write_gem(zf_doc)
+    zf_meta = decode_gem_metafile(zf_gem)
+    assert zf_meta["eof_marker"] is True and zf_meta["truncated"] is False
+    assert "ZOE x FELIX LIVING READOUT" in zf_meta["text_samples"]
+
+    hel_gem = write_gem(compile_helios_event_to_atelier())
+    assert decode_gem_metafile(hel_gem)["eof_marker"] is True
+
+    br_gem = write_gem(compile_gem_cern_bridge_plate())
+    assert decode_gem_metafile(br_gem)["eof_marker"] is True
+
+    slides16 = build_expanded_merged_pt2_slides(manifest["summary"])
+    assert len(slides16) == 16
+    assert slides16[-1].slide_id == "16/16"
+
+    scene_file = tmp_path / "scene.json"
+    scene_file.write_text(json.dumps(synth_scene), encoding="utf-8")
+    out_pt = tmp_path / "PT"
+    res = export_fully_merged_pt2_pack(pt2_root_dir=out_pt, zoe_felix_scene_path=scene_file, merged_stats=manifest["summary"])
+    assert res["ok"] is True
+    assert res["slide_count"] == 16
+    assert res["plate_count"] == 9
+    assert (out_pt / "CERN" / "ZOE_FLX.GEM").is_file()
+    assert (out_pt / "CERN" / "HELIOS_E.GEM").is_file()
+    assert (out_pt / "CERN" / "GEM_CERN.GEM").is_file()
+

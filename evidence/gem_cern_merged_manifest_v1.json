@@ -1,0 +1,149 @@
+{
+  "bridges": [
+    {
+      "cern_side": "zoe-felix-scene.json (136 living-readout objects) + HELIOS/MERIDIAN 8-layer detector tracks",
+      "gem_side": "GEM VDI Metafile v400, Artline CCP (.SYF/.COL), Presentation Team 2.0 (.PTP/.PTS)",
+      "id": "BRIDGE-01-VDI-FELIX",
+      "mechanism": "Converts CERN vector telemetry directly into authentic 1990 little-endian 0xFFFF VDI v400 records (v_bar, v_pline, v_fillarea, v_justified) plus PostScript .EPS.",
+      "pt2_artifact": "C:\\PT\\CERN\\ZOE_FLX.GEM + HELIOS_E.GEM + C:\\PT\\CERNGEM.PTP",
+      "rome_surface": "Rome OS OUTPUT.APP (.GEM/.PTS live canvas) + K: CERN+PT2",
+      "title": "Authentic 0xFFFF v400 GEM VDI <-> CERN Zoe-FELIX & HELIOS Visuals",
+      "verified_metrics": "136/136 zoe-felix objects compiled; 9 .GEM plates + 16 .PTS slides round-trip verified."
+    },
+    {
+      "cern_side": "ATLAS TIM v20 DEBUG_CTL[12] FFTV veto, FELIX e-link reassembly, Wupper DMA reorder ring",
+      "gem_side": "FlexOS T1/T2 64-slot ASR, 31-bit EVB, CCP/M-86 46 INT E0h syscalls, Halbwachs pre-delay",
+      "id": "BRIDGE-02-RTOS-INTERLOCK",
+      "mechanism": "Unifies bounded real-time capability preemption with hardware-inspired OneHotSafeFSM, PostMortemFreezeRing, and TripleModularVoter.",
+      "pt2_artifact": "VISUAL10.PTS + TIM_FFTV.GEM + FELIX_RD.GEM",
+      "rome_surface": "GEM ai_os_spine.py (18 syscalls) + Rome OS GEMZ OS",
+      "title": "DRI FlexOS / CCP/M-86 Bounded Kernel <-> CERN TIM / FELIX Interlocks",
+      "verified_metrics": "18/18 AI OS syscalls; 54/54 TIM 2s600efg456 fleet bitstreams reconciled."
+    },
+    {
+      "cern_side": "Versal VPK180 XSA/PDI/MicroBlaze PLM, S7-300 MC7, 13 EMP UIO AXI, 41 LTX, 1,294 ITSDAQ .bit, Lattice PE32/Win16 NE",
+      "gem_side": "DRI MEMORY$, Bitstream 0x7e63 LZW12, Plink86 overlays, CodeView NB00, 600/600 GEM formats",
+      "id": "BRIDGE-03-BIN-FORENSICS",
+      "mechanism": "Single pure-stdlib static binary parsing discipline with zero execution of untrusted historical or firmware payloads.",
+      "pt2_artifact": "VISUAL02.PTS + VISUAL05.PTS..VISUAL08.PTS + CERN_5TK.GEM",
+      "rome_surface": "gem-dashboard gem-archive decode + gem-dashboard merged search",
+      "title": "16-Bit GEM Unpackers & 15 Formats <-> CERN 5-Track Firmware Forensics",
+      "verified_metrics": "19,610 files (41.78 GiB) audited read-only with 0 hash mismatches."
+    },
+    {
+      "cern_side": "LCB 64-data/4-control 8b/6b (k3_in_progress proof), STAR/Flink L0ID nibbles, HSIO 0x1021 CRC-16 frame #5740, SPECS",
+      "gem_side": "GEM .IMG RLE scanlines, PT 2.0 .PTP TLV streams, SummaSketch 5-byte serial, GEMSEAL HKDF+ChaCha20",
+      "id": "BRIDGE-04-PROTO-FRAMING",
+      "mechanism": "Deterministic framing, bit-level CRC/disparity verification, and protocol state-machine modeling shared across both domains.",
+      "pt2_artifact": "VISUAL09.PTS + VISUAL11.PTS + WUP_DMA.GEM",
+      "rome_surface": "Rome OS K: CERN+PT2 Tab 2 (LCB/STAR) + caustic.cern_knowledge_pack",
+      "title": "GEM .IMG RLE / .PTP TLV / GEMSEAL <-> CERN LCB 8b/6b, STAR/Flink & HSIO CRC-16",
+      "verified_metrics": "1,851/1,851 HSIO CRC-16 valid; LCB delayed-K3 defect statically confirmed in recovered-hdl/."
+    },
+    {
+      "cern_side": "EMP 13/13 generic-uio AXI (0xA000..0xA00C), Wupper/flx/cmem_rcc 22 DMA findings (14 CRITICAL), GEP /dev/mem",
+      "gem_side": "FlexOS sm: local-only mid==0 firewall, DR-DOS PASSWORD.EXE PD-chain & EMM386 V86 findings",
+      "id": "BRIDGE-05-MEMORY-MMAP",
+      "mechanism": "Maps memory-mapped bus and DMA trust boundaries uniformly across x86 real/protected mode and ARM64/Versal Linux kernels.",
+      "pt2_artifact": "VISUAL07.PTS + VISUAL09.PTS + EMP_AXI.GEM",
+      "rome_surface": "Rome OS K: CERN+PT2 Tab 1 & Tab 5 + ai_os_spine F_SM_LOCAL",
+      "title": "DR-DOS 3.41 & FlexOS Locality Wall <-> CERN EMP Generic-UIO & Wupper PCIe DMA",
+      "verified_metrics": "13/13 EMP DTBO nodes matched to Vivado .bd; 32 ioctls + 3 mmap audited."
+    },
+    {
+      "cern_side": "37 FELIX/Wupper regmaps (v5.5: 1,412 regs / 4,924 fields), 226 C1-C4 docs, 252 extracted PDFs",
+      "gem_side": "PTK 1.1 (66 AES/117 VDI) -> PTK 3.1 (75 AES/139 VDI), 32 Seasip HTML specs, BDOS/BIOS/CB-80 matrices",
+      "id": "BRIDGE-06-ABI-SPEC-GRAPH",
+      "mechanism": "Normalizes 40 years of register maps, syscall ABIs, and hardware manuals into one sub-5ms FTS5 index.",
+      "pt2_artifact": "VISUAL02.PTS + VISUAL04.PTS + VISUAL14.PTS",
+      "rome_surface": "Rome OS K: CERN+PT2 Tab 5 (Unified FTS5 Search across all docs)",
+      "title": "DRI PTK 1.1->3.1 & Seasip GEM Specs <-> CERN 37 FELIX YAML Regmaps & 226 C1-C4 Docs",
+      "verified_metrics": "252 CERN PDFs + 27 reports + 22 HDL + 32 Seasip specs + GEM dossiers indexed offline."
+    },
+    {
+      "cern_side": "9,965/9,965 regular files + 3 symlinks verified (0 hash mismatches, 0 unaccounted in Wave 5)",
+      "gem_side": "GSX-80/86 1,609 SCCS deltas across 45 driver families; DR-DOS 48/48 FAT12 byte parity",
+      "id": "BRIDGE-07-REPRO-SCCS",
+      "mechanism": "Cryptographic provenance chains proving source invariance on read-only media.",
+      "pt2_artifact": "VISUAL03.PTS + VISUAL04.PTS + VISUAL13.PTS",
+      "rome_surface": "evidence/gem_cern_merged_manifest_v1.json (SHA-384 sealed)",
+      "title": "1983 GSX-80/86 SCCS Reconstruction <-> CERN 100.0% SHA-256 Manifest Reconciliation",
+      "verified_metrics": "100.0% CERN manifest coverage; 0 bytes modified on read-only research media."
+    },
+    {
+      "cern_side": "CERN Console protocols, HELIOS synthetic collider lab, 8 Track PPTX executive briefs",
+      "gem_side": "SummaSketch 961/1201/MM1812 (IMOUSE.A86), authentic 1990 PT.APP + DRIVDI.EXE (SDPSC10.VGA)",
+      "id": "BRIDGE-08-TABLET-CONSOLE",
+      "mechanism": "One deck pipeline compiles simultaneously for modern GTK3, browser WebKit2GTK Rome OS, and 1990 DOSBox VGA.",
+      "pt2_artifact": "C:\\PT\\CERNGEM.PTP (16 slides) + 9 C:\\PT\\CERN\\*.GEM plates",
+      "rome_surface": "Rome OS (:8774) + GEM Presentation Team View + DOSBox VGA PT 2.0",
+      "title": "Atelier SummaSketch / Quill + PT 2.0 VGA <-> Rome OS Desktop & GEM GTK3 Workbench",
+      "verified_metrics": "16/16 .PTS slides + 9/9 .GEM plates verified across all 3 runtimes."
+    }
+  ],
+  "constitutional": {
+    "advisory_only": true,
+    "auto_flash_allowed": false,
+    "clinical_action_authorized": false,
+    "cure_claim": false,
+    "host_disk_access": "BLOCKED",
+    "l5_agi_qualified": false,
+    "loopback_only": true,
+    "sentience_claimed": false,
+    "tokens_used": 0,
+    "volatile_ram_only": true,
+    "wet_lab_validation_required": true,
+    "zoe_clone_claimed": false
+  },
+  "contract": "gem-cern-unified-merger/v1.0",
+  "copyright_and_disk_hygiene": {
+    "local_sqlite_excluded_from_git": true,
+    "raw_firmware_binaries_copied": 0,
+    "third_party_pdfs_copied_to_git": 0
+  },
+  "generated_utc": "2026-12-30T04:01:46Z",
+  "pt2_merged_pack": {
+    "dos_open_path": "C:\\PT\\CERNDECK\\CERNGEM.PTP",
+    "plate_count": 9,
+    "plates": [
+      "CERN_5TK.GEM",
+      "FELIX_RD.GEM",
+      "EMP_AXI.GEM",
+      "VPK_NOC.GEM",
+      "TIM_FFTV.GEM",
+      "WUP_DMA.GEM",
+      "HELIOS_E.GEM",
+      "GEM_CERN.GEM",
+      "ZOE_FLX.GEM"
+    ],
+    "receipt_sha384": "c5f2ab427f4781bda6e0eb5c1f799d4884af715371dbff09c47d63d4365d69c13d672a3c67548b8848fa04f8a4d6d2c6",
+    "slide_count": 16
+  },
+  "read_only_verified": true,
+  "receipt_sha384": "044f9a3027c66c76483ad4dc5302ebec83fa336af568db5840affc4827dc7f04d03fe3636b982fdbc70c6d044e828556",
+  "summary": {
+    "bridges_count": 8,
+    "db_sha256": "8c760514fdc2347e2a1e6a238e261f1bcb7fe96a0fc73176958a687cfbac54ca",
+    "db_size_bytes": 16019456,
+    "db_size_mib": 15.28,
+    "documents_by_kind": {
+      "cern_c1c4_doc": 226,
+      "cern_finding": 15,
+      "cern_hdl": 22,
+      "cern_pdf_text": 223,
+      "cern_report": 27,
+      "gem_dossier": 26,
+      "gem_highlight": 6,
+      "gem_seasip_spec": 32,
+      "gem_spec_json": 10,
+      "gem_vision": 1
+    },
+    "fts_documents": 588,
+    "hdl_files": 22,
+    "inventory_by_archive": {
+      "CERN": 9968,
+      "GEM": 9642
+    },
+    "inventory_rows": 19610
+  }
+}

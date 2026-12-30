@@ -3486,6 +3486,22 @@ def build_parser() -> argparse.ArgumentParser:
     )
     garch.add_argument("target", nargs="?", default="", help="Query text or binary file path for `decode`")
     garch.add_argument("--json", action="store_true")
+
+    mrg = sub.add_parser(
+        "merged",
+        help="Unified GEM + CERN offline SQLite FTS5 oracle (19,610 files, 588 docs, 22 HDL, 8 cross-domain bridges).",
+    )
+    mrg.add_argument(
+        "merged_action",
+        choices=["status", "search", "bridges", "hdl", "export-pt2"],
+        default="status",
+        nargs="?",
+    )
+    mrg.add_argument("target", nargs="?", default="", help="Search query or HDL module name")
+    mrg.add_argument("--archive", default="", choices=["", "GEM", "CERN"])
+    mrg.add_argument("--kind", default="", help="Optional document kind filter (cern_hdl, cern_pdf_text, gem_dossier, gem_seasip_spec, etc.)")
+    mrg.add_argument("--limit", type=int, default=15)
+    mrg.add_argument("--json", action="store_true")
     return ap
 
 
@@ -4810,9 +4826,52 @@ def cmd_cern(args: argparse.Namespace) -> int:
     elif act == "decks":
         out = list_pt2_decks()
     elif act == "export-pt2":
-        out = export_cern_gem_merged_decks()
+        from .gem_cern_merger import export_fully_merged_pt2_pack, get_merged_status
+
+        st = get_merged_status()
+        scene_p = Path("/media") / os.environ.get("USER", "cowboy") / "research" / "CERN" / "Boutique" / "07-analysis-and-findings" / "analysis" / "zoe-felix" / "zoe-felix-scene.json"
+        out = export_fully_merged_pt2_pack(
+            zoe_felix_scene_path=scene_p if scene_p.is_file() else None,
+            merged_stats=st.get("live_db_counts") or st.get("summary") or {},
+        )
     else:
         raise ValueError(f"unknown cern action: {act}")
+    print(json.dumps(out, indent=2))
+    return 0
+
+
+def cmd_merged(args: argparse.Namespace) -> int:
+    from .gem_cern_merger import (
+        canonical_cross_domain_bridges,
+        export_fully_merged_pt2_pack,
+        get_merged_status,
+        list_merged_hdl,
+        read_merged_hdl,
+        search_merged_corpus,
+    )
+
+    act = args.merged_action
+    if act == "status":
+        out = get_merged_status()
+    elif act == "search":
+        out = search_merged_corpus(args.target, archive=args.archive, kind=args.kind, limit=args.limit)
+    elif act == "bridges":
+        out = {"bridge_count": len(canonical_cross_domain_bridges()), "bridges": canonical_cross_domain_bridges()}
+    elif act == "hdl":
+        if args.target:
+            out = read_merged_hdl(args.target)
+        else:
+            mods = list_merged_hdl()
+            out = {"count": len(mods), "modules": mods}
+    elif act == "export-pt2":
+        st = get_merged_status()
+        scene_p = Path("/media") / os.environ.get("USER", "cowboy") / "research" / "CERN" / "Boutique" / "07-analysis-and-findings" / "analysis" / "zoe-felix" / "zoe-felix-scene.json"
+        out = export_fully_merged_pt2_pack(
+            zoe_felix_scene_path=scene_p if scene_p.is_file() else None,
+            merged_stats=st.get("live_db_counts") or st.get("summary") or {},
+        )
+    else:
+        raise ValueError(f"unknown merged action: {act}")
     print(json.dumps(out, indent=2))
     return 0
 
@@ -5147,6 +5206,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "vault": cmd_vault,
         "cern": cmd_cern,
         "gem-archive": cmd_gem_archive,
+        "merged": cmd_merged,
     }[args.cmd](args)
 
 
