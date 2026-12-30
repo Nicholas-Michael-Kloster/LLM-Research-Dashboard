@@ -1246,6 +1246,7 @@ def launch_foundry_window(*, initial_view: str = "fleet") -> None:
     """Launch the interactive GTK3 GEM Foundry Silicon-Down Distillation Studio."""
     import gi
 
+    gi.require_version("Gdk", "3.0")
     gi.require_version("Gtk", "3.0")
     from gi.repository import Gdk, GLib, Gtk
 
