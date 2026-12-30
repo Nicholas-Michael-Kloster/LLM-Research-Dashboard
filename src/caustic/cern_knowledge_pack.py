@@ -52,9 +52,20 @@ LCB_DATA_TO_8B: tuple[int, ...] = (
     0x74, 0xB1, 0xB2, 0x33, 0xB4, 0x35, 0x36, 0x56,
     0xB8, 0x39, 0x3A, 0x5A, 0x3C, 0x4D, 0x4E, 0x66,
 )
-LCB_CONTROL_TO_8B: tuple[int, ...] = (0x47, 0x55, 0x78, 0x6A)
+LCB_CONTROL_TO_8B_2016: tuple[int, ...] = (0x47, 0x55, 0x78, 0x6A)
+LCB_CONTROL_TO_8B_FELIX: tuple[int, ...] = (0x78, 0x55, 0x47, 0x6A)
+LCB_CONTROL_TO_8B: tuple[int, ...] = LCB_CONTROL_TO_8B_2016
+LCB_REVISIONS: tuple[str, ...] = ("2016", "felix")
 LCB_8B_TO_DATA: dict[int, int] = {value: index for index, value in enumerate(LCB_DATA_TO_8B)}
-LCB_8B_TO_CONTROL: dict[int, int] = {value: index for index, value in enumerate(LCB_CONTROL_TO_8B)}
+LCB_8B_TO_CONTROL: dict[int, int] = {value: index for index, value in enumerate(LCB_CONTROL_TO_8B_2016)}
+LCB_8B_TO_CONTROL_BY_REV: dict[str, dict[int, int]] = {
+    "2016": {value: index for index, value in enumerate(LCB_CONTROL_TO_8B_2016)},
+    "felix": {value: index for index, value in enumerate(LCB_CONTROL_TO_8B_FELIX)},
+}
+LCB_CONTROL_TABLE_BY_REV: dict[str, tuple[int, ...]] = {
+    "2016": LCB_CONTROL_TO_8B_2016,
+    "felix": LCB_CONTROL_TO_8B_FELIX,
+}
 
 STAR_SYMBOLS: dict[int, tuple[str, str, int | None]] = {
     0x1: ("IDLE", "idle", None),
@@ -90,34 +101,56 @@ def _hex_int(value: int | str, maximum: int, label: str) -> int:
     return result
 
 
-def encode_lcb(value: int, control: bool = False) -> int:
+def _normalize_lcb_revision(revision: str = "2016") -> str:
+    raw = str(revision or "2016").strip().lower()
+    if raw in {"2016", "recovered", "recovered-hdl", "proto2016"}:
+        return "2016"
+    if raw in {"felix", "felig", "2017", "2020", "production", "itkstrip"}:
+        return "felix"
+    raise ValueError("LCB revision must be '2016' (recovered-hdl) or 'felix' (2017-2022 FELIX/FELIG)")
+
+
+def encode_lcb(value: int, control: bool = False, revision: str = "2016") -> int:
+    rev = _normalize_lcb_revision(revision)
     maximum = 3 if control else 63
     if not isinstance(value, int) or isinstance(value, bool) or not 0 <= value <= maximum:
         raise ValueError(f"LCB value must be between 0 and {maximum}")
-    return (LCB_CONTROL_TO_8B if control else LCB_DATA_TO_8B)[value]
+    return (LCB_CONTROL_TABLE_BY_REV[rev] if control else LCB_DATA_TO_8B)[value]
 
 
-def decode_lcb_symbol(value: int | str) -> dict[str, Any]:
+def decode_lcb_symbol(value: int | str, revision: str = "2016") -> dict[str, Any]:
+    rev = _normalize_lcb_revision(revision)
     raw = _hex_int(value, 0xFF, "LCB symbol")
     if raw in LCB_8B_TO_DATA:
         data = LCB_8B_TO_DATA[raw]
         return {"raw": raw, "hex": f"{raw:02X}", "kind": "data", "value": data, "label": f"D{data:02d}", "error": False}
-    if raw in LCB_8B_TO_CONTROL:
-        control = LCB_8B_TO_CONTROL[raw]
+    ctrl_map = LCB_8B_TO_CONTROL_BY_REV[rev]
+    if raw in ctrl_map:
+        control = ctrl_map[raw]
         return {"raw": raw, "hex": f"{raw:02X}", "kind": "control", "control": control, "value": None, "label": f"K{control}", "error": False}
     return {"raw": raw, "hex": f"{raw:02X}", "kind": "invalid", "value": None, "label": "INVALID", "error": True}
 
 
-def decode_lcb_frame(first: int | str, second: int | str, hcc_id: int = 5, asic: str = "ABC") -> dict[str, Any]:
-    if not 0 <= hcc_id <= 30:
-        raise ValueError("hcc_id must be between 0 and 30; 31 is broadcast")
+def decode_lcb_frame(
+    first: int | str,
+    second: int | str,
+    hcc_id: int = 5,
+    asic: str = "ABC",
+    revision: str = "2016",
+) -> dict[str, Any]:
+    rev = _normalize_lcb_revision(revision)
+    max_hcc = 30 if rev == "2016" else 14
+    if not 0 <= hcc_id <= max_hcc:
+        bcast = 31 if rev == "2016" else 15
+        raise ValueError(f"hcc_id must be between 0 and {max_hcc}; {bcast} is broadcast")
     asic = asic.upper()
     if asic not in {"ABC", "HCC"}:
         raise ValueError("asic must be ABC or HCC")
-    left = decode_lcb_symbol(first)
-    right = decode_lcb_symbol(second)
+    left = decode_lcb_symbol(first, revision=rev)
+    right = decode_lcb_symbol(second, revision=rev)
     result: dict[str, Any] = {
         "protocol": "LCB 8b/6b",
+        "revision": rev,
         "asic": asic,
         "hcc_id": hcc_id,
         "symbols": [left, right],
@@ -135,13 +168,17 @@ def decode_lcb_frame(first: int | str, second: int | str, hcc_id: int = 5, asic:
         return result
     if left["kind"] == "control":
         control = left["control"]
-        if control in (0, 1):
-            if {left["raw"], right["raw"]} == {LCB_CONTROL_TO_8B[0], LCB_CONTROL_TO_8B[1]}:
+        if control == 1:
+            result["status"] = "frame-error"
+            result["errors"].append("K1 is invalid in frame symbol 0 (idle requires strict K0 then K1)")
+            return result
+        if control == 0:
+            if right["kind"] == "control" and right["control"] == 1:
                 result["status"] = "idle"
                 result["events"].append({"type": "idle", "label": "K0/K1 idle frame"})
             else:
-                result["status"] = "control"
-                result["events"].append({"type": "control", "label": f"{left['label']} followed by {right['label']}"})
+                result["status"] = "frame-error"
+                result["errors"].append(f"K0 requires K1 in frame symbol 1 (got {right['label']})")
             return result
         if right["kind"] != "data":
             result["status"] = "frame-error"
@@ -149,6 +186,42 @@ def decode_lcb_frame(first: int | str, second: int | str, hcc_id: int = 5, asic:
             return result
         value = right["value"]
         if control == 2:
+            if rev == "felix":
+                abc_hcc = bool((value >> 5) & 0x01)
+                is_start = bool((value >> 4) & 0x01)
+                destination = value & 0x0F
+                is_nop = destination == 0x0E
+                broadcast = destination == 0x0F
+                if asic == "ABC":
+                    accepted = (not is_nop) and abc_hcc
+                else:
+                    accepted = (destination in (hcc_id, 0x0F)) and (not abc_hcc)
+                if is_start:
+                    result["status"] = "command-start" if accepted else "command-ignored"
+                    evt_lbl = f"{asic} command {'accepted' if accepted else 'ignored'}"
+                else:
+                    result["status"] = "command-stop"
+                    evt_lbl = f"{asic} command stop" if accepted else f"{asic} command stop (other target)"
+                result["command"] = {
+                    "accepted": accepted,
+                    "destination": destination,
+                    "broadcast": broadcast,
+                    "ignore_field": is_nop,
+                    "target_asic": "ABC" if abc_hcc else "HCC",
+                    "start": is_start,
+                    "stop": not is_start,
+                }
+                result["events"].append(
+                    {
+                        "type": "command",
+                        "label": evt_lbl,
+                        "accepted": accepted,
+                        "start": is_start,
+                        "stop": not is_start,
+                    }
+                )
+                return result
+
             if asic == "ABC":
                 accepted = not bool(value & 0x20)
                 destination = None
@@ -168,18 +241,20 @@ def decode_lcb_frame(first: int | str, second: int | str, hcc_id: int = 5, asic:
         result["fast_command"] = {
             "data": value & 0x0F,
             "bunch_counter": (value >> 4) & 0x03,
-            "command_done": (value & 0x0F) == 1,
+            "command_done": ((value & 0x0F) == 1) if rev == "2016" else False,
         }
         result["events"].append({"type": "fast-command", "label": f"Fast command {value & 0x0F:X}"})
+        return result
+
+    if right["kind"] != "data":
+        result["status"] = "frame-error"
+        result["errors"].append(f"Data frame symbol 1 requires a data symbol (got {right['label']})")
         return result
 
     value = left["value"]
     result["bcr"] = bool(value & 0x20)
     result["l0a_map"] = (value >> 1) & 0x0F
-    if right["kind"] == "data":
-        result["tag"] = ((value & 1) << 6) | right["value"]
-    else:
-        result["errors"].append("Tag low bits require a data symbol")
+    result["tag"] = ((value & 1) << 6) | right["value"]
     if result["bcr"]:
         result["events"].append({"type": "bcr", "label": "Bunch-counter reset"})
     if result["l0a_map"]:
@@ -188,15 +263,20 @@ def decode_lcb_frame(first: int | str, second: int | str, hcc_id: int = 5, asic:
         result["status"] = "register-command"
         result["events"].append({"type": "register-command", "label": "Command/register field", "value": value})
     elif not result["events"]:
-        result["status"] = "tag" if result["tag"] is not None else "data"
+        result["status"] = "tag"
         result["events"].append({"type": "tag", "label": f"Tag field {result['tag']}"})
     else:
         result["status"] = "timing"
     return result
 
 
-def decode_lcb_stream(pairs: Iterable[tuple[int | str, int | str]], hcc_id: int = 5, asic: str = "ABC") -> list[dict[str, Any]]:
-    return [{"index": idx, **decode_lcb_frame(a, b, hcc_id=hcc_id, asic=asic)} for idx, (a, b) in enumerate(pairs)]
+def decode_lcb_stream(
+    pairs: Iterable[tuple[int | str, int | str]],
+    hcc_id: int = 5,
+    asic: str = "ABC",
+    revision: str = "2016",
+) -> list[dict[str, Any]]:
+    return [{"index": idx, **decode_lcb_frame(a, b, hcc_id=hcc_id, asic=asic, revision=revision)} for idx, (a, b) in enumerate(pairs)]
 
 
 def decode_star_symbol(value: int | str) -> dict[str, Any]:
@@ -292,18 +372,37 @@ def protocol_demonstrations() -> dict[str, Any]:
         (encode_lcb(0, True), encode_lcb(1, True)),
         (encode_lcb(0x06), encode_lcb(0x13)),
     ]
+    felix_nominal_pairs = [
+        (encode_lcb(0, True, "felix"), encode_lcb(1, True, "felix")),
+        (encode_lcb(0x02, False, "felix"), encode_lcb(0x2A, False, "felix")),
+        (encode_lcb(0x21, False, "felix"), encode_lcb(0x15, False, "felix")),
+        (encode_lcb(2, True, "felix"), encode_lcb(0x35, False, "felix")),
+        (encode_lcb(3, True, "felix"), encode_lcb(0x04, False, "felix")),
+        (encode_lcb(2, True, "felix"), encode_lcb(0x25, False, "felix")),
+        (encode_lcb(0x04, False, "felix"), encode_lcb(0x2B, False, "felix")),
+    ]
     star_identifier = [0x1, 0x2, *encode_star_l0id(0xA5, "PR"), 0x1, 0x0, 0x1, *encode_star_l0id(0x5A, "LP")]
     return {
         "lcb-nominal": {
-            "title": "LCB timing and command observation",
+            "title": "LCB timing and command observation (2016 recovered-hdl)",
             "protocol": "LCB",
+            "revision": "2016",
             "pairs": [[f"{a:02X}", f"{b:02X}"] for a, b in nominal_pairs],
             "hcc_id": 5,
             "asic": "ABC",
         },
-        "lcb-recovery": {
-            "title": "LCB invalid-symbol and ignored-command study",
+        "lcb-felix-nominal": {
+            "title": "LCB timing and command observation (2017-2022 FELIX/FELIG)",
             "protocol": "LCB",
+            "revision": "felix",
+            "pairs": [[f"{a:02X}", f"{b:02X}"] for a, b in felix_nominal_pairs],
+            "hcc_id": 5,
+            "asic": "ABC",
+        },
+        "lcb-recovery": {
+            "title": "LCB invalid-symbol and ignored-command study (2016 recovered-hdl)",
+            "protocol": "LCB",
+            "revision": "2016",
             "pairs": [[f"{a:02X}", f"{b:02X}"] for a, b in recovery_pairs],
             "hcc_id": 5,
             "asic": "ABC",
@@ -420,46 +519,51 @@ def _interp_point(particle: dict[str, Any], first: tuple[float, float], second: 
 
 def _build_track(particle: dict[str, Any], particle_index: int) -> tuple[list[dict[str, Any]], list[list[float]]]:
     stop_r = particle["stop_radius_m"]
-    max_d = stop_r if particle["charge"] == 0 else (4.0 * math.pi * particle["radius"] if particle["radius"] < 2.0 else 4.0)
-    steps = 512
-    prev = (0.0, 0.0)
-    prev_d = 0.0
+    charge = int(particle["charge"])
+    radius = particle.get("radius")
     hits: list[dict[str, Any]] = []
+
+    def _exact_s(rad_m: float) -> float | None:
+        if charge == 0 or radius is None:
+            return rad_m
+        ratio = rad_m / (2.0 * radius)
+        if ratio > 1.0:
+            return None
+        return 2.0 * radius * math.asin(min(1.0, ratio))
+
+    for li, layer in enumerate(HELIOS_LAYERS):
+        rad = layer["radius_m"]
+        if rad > stop_r + 1e-12:
+            continue
+        # Enforce physical neutral-photon law: q == 0 leaves ZERO silicon tracker hits (Pixel/Strips).
+        if charge == 0 and layer["subsystem"] in ("Pixel", "Strips"):
+            continue
+        s_hit = _exact_s(rad)
+        if s_hit is None:
+            continue
+        hx, hy = _track_point(particle, s_hit)
+        sector = int(((math.atan2(hy, hx) + 2.0 * math.pi) % (2.0 * math.pi)) / (2.0 * math.pi) * 256) & 0xFF
+        adc = int((particle["pt"] * 1000.0 / (1.0 + li * 0.125) + particle_index * 17) % 65536)
+        channel = (li * 8192 + sector * 16 + particle_index) & 0xFFFF
+        hits.append({
+            "layer_index": li,
+            "layer": layer["name"],
+            "subsystem": layer["subsystem"],
+            "radius_m": rad,
+            "x_m": round(hx, 6),
+            "y_m": round(hy, 6),
+            "sector": sector,
+            "channel": channel,
+            "adc": adc,
+        })
+
+    s_stop = _exact_s(stop_r)
+    s_end = s_stop if s_stop is not None else min(4.0, math.pi * (radius or stop_r))
+    n_steps = 64 if charge != 0 else 16
     path: list[list[float]] = [[0.0, 0.0]]
-    seen: set[int] = set()
-    for step in range(1, steps + 1):
-        d = max_d * step / steps
-        pt = _track_point(particle, d)
-        r_prev = math.hypot(*prev)
-        r_curr = math.hypot(*pt)
-        for li, layer in enumerate(HELIOS_LAYERS):
-            rad = layer["radius_m"]
-            if li in seen or rad > stop_r:
-                continue
-            if (r_prev <= rad <= r_curr) or (r_curr <= rad <= r_prev):
-                hx, hy = _interp_point(particle, prev, pt, prev_d, d, rad)
-                sector = int(((math.atan2(hy, hx) + 2.0 * math.pi) % (2.0 * math.pi)) / (2.0 * math.pi) * 256) & 0xFF
-                adc = int((particle["pt"] * 1000.0 / (1.0 + li * 0.125) + particle_index * 17) % 65536)
-                channel = (li * 8192 + sector * 16 + particle_index) & 0xFFFF
-                hits.append({
-                    "layer": layer["name"],
-                    "subsystem": layer["subsystem"],
-                    "radius_m": rad,
-                    "x_m": round(hx, 6),
-                    "y_m": round(hy, 6),
-                    "sector": sector,
-                    "channel": channel,
-                    "adc": adc,
-                })
-                seen.add(li)
-        if (r_prev <= stop_r <= r_curr) or (r_curr <= stop_r <= r_prev):
-            sp = _interp_point(particle, prev, pt, prev_d, d, stop_r)
-            path.append([round(sp[0], 6), round(sp[1], 6)])
-            break
-        if step % 8 == 0 or step == steps:
-            path.append([round(pt[0], 6), round(pt[1], 6)])
-        prev = pt
-        prev_d = d
+    for step in range(1, n_steps + 1):
+        pt = _track_point(particle, s_end * step / n_steps)
+        path.append([round(pt[0], 6), round(pt[1], 6)])
     return hits, path
 
 
@@ -517,10 +621,13 @@ def helios_generate_event(config: dict[str, Any] | None = None, crossing: int = 
     if reasons:
         for pi, p in enumerate(particles):
             for hit in p["hits"]:
+                # Coprime layer/sector mixing avoids mod-8 aliasing on 24-link FLINT readout
+                # (channel = li*8192 + sector*16 + pi has 8192%24==8 and 16%24==16).
+                link = (hit["layer_index"] * 5 + hit["sector"] + pi) % cfg["channels"]
                 frames.append({
                     "sequence": len(frames),
                     "crossing": crossing,
-                    "link": hit["channel"] % cfg["channels"],
+                    "link": link,
                     "channel": hit["channel"],
                     "adc": hit["adc"],
                     "subsystem": hit["subsystem"],
@@ -567,7 +674,11 @@ def helios_generate_event(config: dict[str, Any] | None = None, crossing: int = 
             "name": "MERIDIAN",
             "field_t": cfg["field_t"],
             "particle_count": pcount,
+            "charged_track_count": sum(1 for p in particles if p["charge"] != 0),
             "hit_count": sum(len(p["hits"]) for p in particles),
+            "unconverted_photon_tracker_hits": sum(
+                1 for p in particles if p["charge"] == 0 for h in p["hits"] if h["subsystem"] in {"Pixel", "Strips"}
+            ),
             "scalar_pt_gev": round(scalar_pt, 6),
             "vector_pt_balance_gev": round(math.hypot(bal_x, bal_y), 6),
         },
@@ -592,6 +703,312 @@ def helios_generate_event(config: dict[str, Any] | None = None, crossing: int = 
 def helios_event_digest(event: dict[str, Any]) -> str:
     payload = json.dumps(event, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
     return hashlib.sha256(payload).hexdigest()
+
+
+# ---------------------------------------------------------------------------
+# Operational Metacognition & Accessible Volume (A_tau, K_phi, Phi_4, Shift)
+# ---------------------------------------------------------------------------
+
+
+def evaluate_accessible_volume_metacognition(
+    weights: dict[str, float] | list[float],
+    *,
+    tau: float = 0.12,
+    temperature: float = 0.05,
+    bandpass_lo: float = 0.02,
+    bandpass_hi: float = 0.35,
+    label: str = "cern_telemetry",
+) -> dict[str, Any]:
+    """Evaluate exact Operational Metacognition & Accessible Volume functionals (0 tokens).
+
+    Canonical equations:
+      A_tau(p)      = |{x in X : p(x) > tau}| = sum_{x in X} 1[p(x) > tau]
+      A_tilde_{tau,T}(p) = sum_{x in X} sigmoid((p(x) - tau) / T)
+      K_phi(p)      = int_0^1 phi'(t) A_t(p) dt  (exact sorted-knot Lebesgue quadrature)
+      Phi_4(p)      = M_4^(1/4) = (sum_x p(x)^4)^(1/4)
+    """
+    tau_f = max(1e-6, min(1.0 - 1e-6, float(tau)))
+    temp_f = max(1e-6, float(temperature))
+    bp_lo = max(0.0, min(1.0, float(bandpass_lo)))
+    bp_hi = max(bp_lo, min(1.0, float(bandpass_hi)))
+
+    if isinstance(weights, dict):
+        items = [(str(k), max(0.0, float(v))) for k, v in weights.items()]
+    else:
+        items = [(f"x_{idx:02d}", max(0.0, float(v))) for idx, v in enumerate(weights)]
+
+    total = math.fsum(v for _, v in items)
+    n_opts = len(items)
+    markov_max = int(math.floor(1.0 / tau_f))
+
+    if n_opts == 0 or total <= 0.0:
+        out: dict[str, Any] = {
+            "contract": "zoe-metacognition/v1",
+            "label": str(label),
+            "tau": round(tau_f, 6),
+            "temperature": round(temp_f, 6),
+            "n_options": n_opts,
+            "empty_distribution": True,
+            "heuristic_normalized": True,
+            "calibrated_correctness_probabilities": False,
+            "a_tau": 0,
+            "a_tau_normalized": 0.0,
+            "a_smooth": 0.0,
+            "m2": 0.0,
+            "m2_root": 0.0,
+            "m4": 0.0,
+            "phi4": 0.0,
+            "shannon_nats": 0.0,
+            "shannon_bits": 0.0,
+            "shannon_normalized": 0.0,
+            "top1_prob": 0.0,
+            "top1_margin": 0.0,
+            "markov_envelope_max": markov_max,
+            "markov_envelope_holds": True,
+            "fepia_nearest_flip_tv": round(tau_f, 8),
+            "fepia_nearest_flip_option": None,
+            "k_phi": {
+                "conservation_tau": 0.0,
+                "purity_m2": 0.0,
+                "quartic_m4": 0.0,
+                "shannon_nats": 0.0,
+                "bandpass": 0.0,
+                "bandpass_lo": bp_lo,
+                "bandpass_hi": bp_hi,
+                "max_fubini_error": 0.0,
+                "fubini_exact": True,
+            },
+            "decision_gate": "ABSTAIN",
+            "gate_state": "C2_CONTAINED",
+            "multi_hypothesis": False,
+            "ranked_options": [],
+            "constitutional": constitutional_metadata(),
+        }
+        out["receipt_sha384"] = hashlib.sha384(
+            json.dumps(out, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        ).hexdigest()
+        return out
+
+    norm_items = sorted(((k, v / total) for k, v in items), key=lambda kv: (-kv[1], kv[0]))
+    ps = [p for _, p in norm_items]
+    knots = sorted(ps)
+
+    a_tau = sum(1 for p in ps if p > tau_f)
+    a_smooth = 0.0
+    for p in ps:
+        z = (p - tau_f) / temp_f
+        if z >= 0.0:
+            ez = math.exp(-min(700.0, z))
+            a_smooth += 1.0 / (1.0 + ez)
+        else:
+            ez = math.exp(max(-700.0, z))
+            a_smooth += ez / (1.0 + ez)
+
+    # Exact sorted-knot Lebesgue quadrature for K_phi(p) = int_0^1 phi'(t) A_t(p) dt
+    def _neg_t_ln_t(t: float) -> float:
+        return 0.0 if t <= 0.0 else -t * math.log(t)
+
+    k_cons = 0.0
+    k_m2 = 0.0
+    k_m4 = 0.0
+    k_shannon = 0.0
+    k_band = 0.0
+    prev = 0.0
+    for idx, val in enumerate(knots):
+        if val > prev:
+            count_above = float(n_opts - idx)
+            k_cons += count_above * (val - prev)
+            k_m2 += count_above * (val * val - prev * prev)
+            k_m4 += count_above * ((val ** 4) - (prev ** 4))
+            k_shannon += count_above * (_neg_t_ln_t(val) - _neg_t_ln_t(prev))
+            lo_seg = max(prev, bp_lo)
+            hi_seg = min(val, bp_hi)
+            if hi_seg > lo_seg:
+                k_band += count_above * (hi_seg - lo_seg)
+            prev = val
+
+    # Direct sum RHS for exact Fubini duality check
+    rhs_cons = math.fsum(ps)
+    rhs_m2 = math.fsum(p * p for p in ps)
+    rhs_m4 = math.fsum(p ** 4 for p in ps)
+    rhs_shannon = math.fsum(_neg_t_ln_t(p) for p in ps)
+    rhs_band = math.fsum(max(0.0, min(p, bp_hi) - bp_lo) for p in ps)
+    max_fubini_err = max(
+        abs(k_cons - rhs_cons),
+        abs(k_m2 - rhs_m2),
+        abs(k_m4 - rhs_m4),
+        abs(k_shannon - rhs_shannon),
+        abs(k_band - rhs_band),
+    )
+
+    m2_root = math.sqrt(max(0.0, k_m2))
+    phi4 = max(0.0, k_m4) ** 0.25
+    shannon_bits = k_shannon / math.log(2.0) if k_shannon > 0.0 else 0.0
+    shannon_norm = (k_shannon / math.log(n_opts)) if n_opts > 1 else 0.0
+    top1 = ps[0]
+    top2 = ps[1] if n_opts > 1 else 0.0
+    nearest_opt, nearest_prob = min(norm_items, key=lambda kv: abs(kv[1] - tau_f))
+    nearest_tv = abs(nearest_prob - tau_f)
+
+    if a_tau == 0:
+        gate = "ABSTAIN"
+        gate_state = "C2_CONTAINED"
+    elif a_tau >= 2:
+        gate = "GATHER_MORE"
+        gate_state = "C1_ESCALATED"
+    else:
+        gate = "ANSWER"
+        gate_state = "C0_READY"
+
+    out = {
+        "contract": "zoe-metacognition/v1",
+        "label": str(label),
+        "tau": round(tau_f, 6),
+        "temperature": round(temp_f, 6),
+        "n_options": n_opts,
+        "empty_distribution": False,
+        "heuristic_normalized": True,
+        "calibrated_correctness_probabilities": False,
+        "a_tau": int(a_tau),
+        "a_tau_normalized": round(a_tau / float(n_opts), 8),
+        "a_smooth": round(a_smooth, 8),
+        "m2": round(k_m2, 12),
+        "m2_root": round(m2_root, 8),
+        "m4": round(k_m4, 12),
+        "phi4": round(phi4, 8),
+        "shannon_nats": round(k_shannon, 8),
+        "shannon_bits": round(shannon_bits, 8),
+        "shannon_normalized": round(shannon_norm, 8),
+        "top1_prob": round(top1, 8),
+        "top1_margin": round(top1 - top2, 8),
+        "markov_envelope_max": markov_max,
+        "markov_envelope_holds": bool(a_tau <= (1.0 / tau_f) + 1e-12),
+        "fepia_nearest_flip_tv": round(nearest_tv, 8),
+        "fepia_nearest_flip_option": nearest_opt,
+        "k_phi": {
+            "conservation_tau": round(k_cons, 12),
+            "purity_m2": round(k_m2, 12),
+            "quartic_m4": round(k_m4, 12),
+            "shannon_nats": round(k_shannon, 12),
+            "bandpass": round(k_band, 12),
+            "bandpass_lo": bp_lo,
+            "bandpass_hi": bp_hi,
+            "max_fubini_error": max_fubini_err,
+            "fubini_exact": bool(max_fubini_err < 1e-12),
+        },
+        "decision_gate": gate,
+        "gate_state": gate_state,
+        "multi_hypothesis": bool(a_tau > 1),
+        "ranked_options": [
+            {"id": k, "probability": round(p, 8), "above_tau": bool(p > tau_f)}
+            for k, p in norm_items[:12]
+        ],
+        "constitutional": constitutional_metadata(),
+    }
+    out["receipt_sha384"] = hashlib.sha384(
+        json.dumps(out, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
+    return out
+
+
+def evaluate_lcb_stream_metacognition(
+    pairs: Iterable[tuple[int | str, int | str]],
+    *,
+    hcc_id: int = 5,
+    asic: str = "ABC",
+    tau: float = 0.12,
+) -> dict[str, Any]:
+    """Apply Operational Metacognition & Accessible Volume to LCB 8b/6b revision disambiguation."""
+    pair_list = list(pairs)
+    rev_frames: dict[str, list[dict[str, Any]]] = {}
+    rev_errors: dict[str, int] = {}
+    rev_scores: dict[str, float] = {}
+    for rev in LCB_REVISIONS:
+        hcc_clamped = min(hcc_id, 30 if rev == "2016" else 14)
+        frames = decode_lcb_stream(pair_list, hcc_id=hcc_clamped, asic=asic, revision=rev)
+        errs = sum(1 for fr in frames if fr["errors"] or "error" in fr["status"])
+        rev_frames[rev] = frames
+        rev_errors[rev] = errs
+        rev_scores[f"rev_{rev}"] = 1.0 if (len(frames) > 0 and errs == 0) else 0.0
+
+    rev_meta = evaluate_accessible_volume_metacognition(
+        rev_scores,
+        tau=tau,
+        label="lcb_revision_disambiguation",
+    )
+    valid_revs = [rev for rev in LCB_REVISIONS if rev_scores[f"rev_{rev}"] > 0.0]
+    detected_rev = valid_revs[0] if len(valid_revs) == 1 else ("ambiguous" if len(valid_revs) > 1 else None)
+
+    primary_rev = valid_revs[0] if valid_revs else "2016"
+    status_counts: dict[str, float] = {}
+    for fr in rev_frames[primary_rev]:
+        st = str(fr.get("status") or "unknown")
+        status_counts[st] = status_counts.get(st, 0.0) + 1.0
+    status_meta = evaluate_accessible_volume_metacognition(
+        status_counts,
+        tau=tau,
+        label="lcb_frame_status_breadth",
+    )
+
+    out: dict[str, Any] = {
+        "contract": "zoe-metacognition/lcb-v1",
+        "frame_count": len(pair_list),
+        "detected_revision": detected_rev,
+        "error_counts_by_revision": rev_errors,
+        "revision_disambiguation": rev_meta,
+        "frame_status_breadth": status_meta,
+        "constitutional": constitutional_metadata(),
+    }
+    out["receipt_sha384"] = hashlib.sha384(
+        json.dumps(out, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
+    return out
+
+
+def evaluate_helios_metacognition(
+    event: dict[str, Any],
+    *,
+    tau_pt: float = 0.12,
+    tau_link: float = 0.04,
+) -> dict[str, Any]:
+    """Evaluate Operational Metacognition & Accessible Volume on HELIOS pT and FLINT 24-link loads."""
+    pt_weights = {
+        f"{p['id']}_{p['type']}": float(p.get("pt_gev", 0.0))
+        for p in (event.get("particles") or [])
+    }
+    kin_meta = evaluate_accessible_volume_metacognition(
+        pt_weights,
+        tau=tau_pt,
+        label=f"{event.get('event_id', 'HEL')}_kinematics_pt",
+    )
+
+    readout = event.get("readout") or {}
+    channels = max(1, int(readout.get("channels", 24)))
+    link_counts = {f"L{i:02d}": 0.0 for i in range(channels)}
+    if (event.get("trigger") or {}).get("accepted"):
+        for pi, p in enumerate(event.get("particles") or []):
+            for hit in p.get("hits") or []:
+                li = int(hit.get("layer_index", 0))
+                sec = int(hit.get("sector", 0))
+                lnk = (li * 5 + sec + pi) % channels
+                link_counts[f"L{lnk:02d}"] += 1.0
+    link_meta = evaluate_accessible_volume_metacognition(
+        link_counts,
+        tau=tau_link,
+        label=f"{event.get('event_id', 'HEL')}_flint_links",
+    )
+
+    out: dict[str, Any] = {
+        "contract": "zoe-metacognition/helios-v1",
+        "event_id": str(event.get("event_id") or ""),
+        "kinematics_pt": kin_meta,
+        "flint_links": link_meta,
+        "constitutional": constitutional_metadata(),
+    }
+    out["receipt_sha384"] = hashlib.sha384(
+        json.dumps(out, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -1041,8 +1458,10 @@ def list_pt2_decks(pt2_root_dir: Path | None = None) -> dict[str, Any]:
     decks: list[dict[str, Any]] = []
 
     candidates = [
-        ("cerngem", "CERNGEM.PTP (Merged GEM + CERN 12-Slide Brief)", pt_root / "CERNDECK" / "CERNGEM.PTP"),
-        ("sample01", "SAMPLE01.PTP (1990 Digital Research Original 11-Slide Demo)", pt_root / "SAMPLES" / "sample01.ptp" / "sample01.ptp"),
+        ("cerngem", "CERNGEM.PTP (Merged GEM + CERN Brief)", pt_root / "CERNDECK" / "CERNGEM.PTP"),
+        ("starwav", "STARWAV.PTP (STAR/Flink Logic-Analyzer Waveform)", pt_root / "STARWAV" / "STARWAV.PTP"),
+        ("lcbwav", "LCBWAV.PTP (LCB 8b/6b Logic-Analyzer Waveform)", pt_root / "LCBWAV" / "LCBWAV.PTP"),
+        ("sample01", "SAMPLE01.PTP (1990 Digital Research Original Demo)", pt_root / "SAMPLES" / "sample01.ptp" / "sample01.ptp"),
     ]
     for deck_id, label, ptp_file in candidates:
         if not ptp_file.is_file():
@@ -1069,9 +1488,10 @@ def list_pt2_decks(pt2_root_dir: Path | None = None) -> dict[str, Any]:
                 except Exception:
                     pass
             slides_list.append({"index": idx, "filename": actual.name, "title_hint": title_hint, "exists": actual.is_file()})
+        dyn_label = label.replace("Brief)", f"{len(slides_list)}-Slide Brief)").replace("Demo)", f"{len(slides_list)}-Slide Demo)")
         decks.append({
             "deck_id": deck_id,
-            "label": label,
+            "label": dyn_label,
             "ptp_file": str(ptp_file),
             "dos_path": parsed["deck_dos_path"],
             "slide_count": len(slides_list),
@@ -1105,6 +1525,10 @@ def decode_pt2_slide_for_rome(deck_id: str, filename: str, *, pt2_root_dir: Path
 
     if deck_id == "cerngem":
         base = pt_root / "CERNDECK"
+    elif deck_id == "starwav":
+        base = pt_root / "STARWAV"
+    elif deck_id == "lcbwav":
+        base = pt_root / "LCBWAV"
     elif deck_id == "sample01":
         base = pt_root / "SAMPLES" / "sample01.ptp"
     elif deck_id == "cern_plates":

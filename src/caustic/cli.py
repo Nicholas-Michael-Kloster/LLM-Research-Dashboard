@@ -3481,7 +3481,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     crn.add_argument(
         "cern_action",
-        choices=["status", "findings", "docs", "decode-lcb", "decode-star", "helios", "decks", "export-pt2"],
+        choices=["status", "findings", "docs", "decode-lcb", "decode-star", "helios", "decks", "export-pt2", "audit-bench"],
         default="status",
         nargs="?",
     )
@@ -3491,6 +3491,7 @@ def build_parser() -> argparse.ArgumentParser:
     crn.add_argument("--complexity", default="", help="Filter classified docs by C1..C4")
     crn.add_argument("--input", default="", help="Hex byte pairs for LCB (e.g. '47 55,72 6C') or nibbles for STAR")
     crn.add_argument("--asic", default="ABC", choices=["ABC", "HCC"])
+    crn.add_argument("--revision", default="2016", choices=["2016", "felix"], help="LCB 8b/6b HDL revision (2016 recovered-hdl or felix 2017-2022)")
     crn.add_argument("--seed", type=int, default=20261106)
     crn.add_argument("--crossing", type=int, default=0)
     crn.add_argument("--field", type=float, default=2.0)
@@ -4860,6 +4861,8 @@ def cmd_cern(args: argparse.Namespace) -> int:
     from .cern_knowledge_pack import (
         decode_lcb_stream,
         decode_star_stream,
+        evaluate_helios_metacognition,
+        evaluate_lcb_stream_metacognition,
         export_cern_gem_merged_decks,
         get_unified_digest_status,
         helios_event_digest,
@@ -4878,9 +4881,11 @@ def cmd_cern(args: argparse.Namespace) -> int:
     elif act == "docs":
         out = query_cern_docs(args.query, complexity=args.complexity, limit=args.limit)
     elif act == "decode-lcb":
+        rev = getattr(args, "revision", "2016") or "2016"
         raw_in = str(args.input or "").strip()
         if not raw_in:
-            demo = protocol_demonstrations()["lcb-nominal"]
+            demo_key = "lcb-felix-nominal" if rev == "felix" else "lcb-nominal"
+            demo = protocol_demonstrations()[demo_key]
             pairs = [tuple(p) for p in demo["pairs"]]
         else:
             pairs = []
@@ -4888,7 +4893,13 @@ def cmd_cern(args: argparse.Namespace) -> int:
                 toks = seg.strip().split()
                 if len(toks) == 2:
                     pairs.append((toks[0], toks[1]))
-        out = {"protocol": "LCB", "asic": args.asic, "frames": decode_lcb_stream(pairs, asic=args.asic)}
+        out = {
+            "protocol": "LCB",
+            "revision": rev,
+            "asic": args.asic,
+            "frames": decode_lcb_stream(pairs, asic=args.asic, revision=rev),
+            "metacognition": evaluate_lcb_stream_metacognition(pairs, asic=args.asic),
+        }
         if getattr(args, "render", ""):
             from .gem_cern_protocol_viz import export_protocol_visual_bundle
 
@@ -4916,7 +4927,11 @@ def cmd_cern(args: argparse.Namespace) -> int:
             out["visual_bundle"] = export_protocol_visual_bundle(out, Path(args.render), sync_pt2_dos_dir=dos_dir)
     elif act == "helios":
         ev = helios_generate_event({"seed": args.seed, "field_t": args.field}, crossing=args.crossing)
-        out = {"sha256": helios_event_digest(ev), "event": ev}
+        out = {
+            "sha256": helios_event_digest(ev),
+            "event": ev,
+            "metacognition": evaluate_helios_metacognition(ev),
+        }
     elif act == "decks":
         out = list_pt2_decks()
     elif act == "export-pt2":
@@ -4927,6 +4942,22 @@ def cmd_cern(args: argparse.Namespace) -> int:
         out = export_fully_merged_pt2_pack(
             zoe_felix_scene_path=scene_p if scene_p.is_file() else None,
             merged_stats=st.get("live_db_counts") or st.get("summary") or {},
+        )
+    elif act == "audit-bench":
+        from .gem_cern_audit_bench import run_cern_audit_bench
+
+        target_dir = Path(args.render) if getattr(args, "render", "") else (Path.home() / "presentation-team" / "panels" / "cern_hci" / "audit_bench")
+        dos_dir = (
+            Path.home() / "proprietary" / "nuclide-gem-core47-ai" / "floppy_vault" / "pt2_dos_drive" / "PT"
+            if getattr(args, "sync_pt2", False)
+            else None
+        )
+        out = run_cern_audit_bench(
+            target_dir,
+            crossings=max(1, int(args.limit or 32)),
+            seed=int(args.seed),
+            field_t=float(args.field),
+            sync_pt2_dos_dir=dos_dir,
         )
     else:
         raise ValueError(f"unknown cern action: {act}")

@@ -189,6 +189,8 @@ def _lcb_status_color(status: str, has_error: bool) -> tuple[float, float, float
         return _RGB["blue"]
     if status == "command-start":
         return _RGB["pink"]
+    if status == "command-stop":
+        return _RGB["gold"]
     if status == "command-ignored":
         return _RGB["amber"]
     if status == "fast-command":

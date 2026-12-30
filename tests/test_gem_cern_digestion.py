@@ -11,11 +11,15 @@ from caustic.cern_knowledge_pack import (
     DEFAULT_CERN_CATALOG_PATH,
     DEFAULT_GEM_CATALOG_PATH,
     build_cern_gem_pt2_slides,
+    decode_lcb_frame,
     decode_lcb_stream,
     decode_pt2_slide_for_rome,
     decode_star_stream,
     encode_lcb,
     encode_star_l0id,
+    evaluate_accessible_volume_metacognition,
+    evaluate_helios_metacognition,
+    evaluate_lcb_stream_metacognition,
     export_cern_gem_merged_decks,
     get_unified_digest_status,
     helios_event_digest,
@@ -243,6 +247,132 @@ def test_lcb_star_decoders_helios_twin_and_queries() -> None:
     assert query_cern_findings("Wupper")["count"] >= 1
     assert query_cern_docs(complexity="C4")["count"] == 12
     assert len(query_gem_archive("PTK")["highlights"]) >= 1
+
+
+def test_lcb_dual_revision_strict_k0k1_and_frame_error_fixes() -> None:
+    demos = protocol_demonstrations()
+
+    # 1. Production 2017-2022 FELIX/FELIG revision: K0=0x78, K2=0x47, K2=[abc|soc|hcc(3:0)]
+    assert encode_lcb(0, True, "2016") == 0x47
+    assert encode_lcb(2, True, "2016") == 0x78
+    assert encode_lcb(0, True, "felix") == 0x78
+    assert encode_lcb(2, True, "felix") == 0x47
+    assert encode_lcb(1, True, "felix") == 0x55
+    assert encode_lcb(3, True, "felix") == 0x6A
+
+    felix_nom = decode_lcb_stream([tuple(p) for p in demos["lcb-felix-nominal"]["pairs"]], asic="ABC", revision="felix")
+    assert [f["status"] for f in felix_nom] == [
+        "idle",
+        "timing",
+        "timing",
+        "command-start",
+        "fast-command",
+        "command-stop",
+        "timing",
+    ]
+    assert felix_nom[3]["command"]["target_asic"] == "ABC"
+    assert felix_nom[3]["command"]["start"] is True
+    assert felix_nom[3]["command"]["destination"] == 5
+    assert felix_nom[3]["command"]["accepted"] is True
+    assert felix_nom[4]["fast_command"]["command_done"] is False
+    assert felix_nom[5]["command"]["stop"] is True
+    assert felix_nom[5]["command"]["accepted"] is True
+
+    # 2016 nominal IDLE ("47 55") and K2+D05 ("78 C5") must fail as frame-error under FELIX
+    assert decode_lcb_frame("47", "55", revision="felix")["status"] == "frame-error"
+    assert decode_lcb_frame("78", "C5", revision="felix")["status"] == "frame-error"
+
+    # Under FELIX HCC mode: K2 + D21 (abc=0, soc=1, hcc=5 -> 0x15 -> 0x95) accepted; 0xF broadcast accepted; 0xE NOP ignored
+    hcc_start = decode_lcb_frame("47", f"{encode_lcb(0x15):02X}", hcc_id=5, asic="HCC", revision="felix")
+    assert hcc_start["status"] == "command-start" and hcc_start["command"]["accepted"] is True
+    hcc_bcast = decode_lcb_frame("47", f"{encode_lcb(0x1F):02X}", hcc_id=5, asic="HCC", revision="felix")
+    assert hcc_bcast["status"] == "command-start" and hcc_bcast["command"]["broadcast"] is True
+    abc_nop = decode_lcb_frame("47", f"{encode_lcb(0x3E):02X}", hcc_id=5, asic="ABC", revision="felix")
+    assert abc_nop["status"] == "command-ignored" and abc_nop["command"]["ignore_field"] is True
+
+    # 2. Strict K0 then K1 ordering in BOTH revisions (swapped K1 K0 must be frame-error, never idle)
+    for rev in ("2016", "felix"):
+        k0 = f"{encode_lcb(0, True, rev):02X}"
+        k1 = f"{encode_lcb(1, True, rev):02X}"
+        assert decode_lcb_frame(k0, k1, revision=rev)["status"] == "idle"
+        swapped = decode_lcb_frame(k1, k0, revision=rev)
+        assert swapped["status"] == "frame-error" and swapped["errors"]
+        bad_k0 = decode_lcb_frame(k0, "C5", revision=rev)
+        assert bad_k0["status"] == "frame-error" and bad_k0["errors"]
+
+        # 3. Data symbol D00/D01 + control symbol Kx must return frame-error (not register-command)
+        d00_k = decode_lcb_frame(f"{encode_lcb(0):02X}", k0, revision=rev)
+        assert d00_k["status"] == "frame-error" and d00_k["errors"]
+        d01_k = decode_lcb_frame(f"{encode_lcb(1):02X}", k1, revision=rev)
+        assert d01_k["status"] == "frame-error" and d01_k["errors"]
+
+
+def test_helios_neutral_photon_and_flint_24link_no_mod8_aliasing() -> None:
+    # Verify crossing 177 neutral photon leaves 0 silicon tracker hits (EM calorimeter only)
+    ev177 = helios_generate_event({"seed": 20261106, "field_t": 2.0}, crossing=177)
+    assert ev177["detector"]["unconverted_photon_tracker_hits"] == 0
+    assert ev177["detector"]["charged_track_count"] == 3
+    photons_177 = [p for p in ev177["particles"] if p["type"] == "photon"]
+    assert len(photons_177) == 1
+    assert [h["subsystem"] for h in photons_177[0]["hits"]] == ["EM"]
+
+    # Verify FLINT 24-link mapping covers all 24 links across crossings (no mod-8 dead bands at 4..7, 12..15, 20..23)
+    seen_links: set[int] = set()
+    for bx in range(48):
+        ev = helios_generate_event({"seed": 20261106, "field_t": 2.0}, crossing=bx)
+        assert ev["detector"]["unconverted_photon_tracker_hits"] == 0
+        seen_links.update(ev["readout"]["active_links"])
+    assert seen_links == set(range(24))
+
+
+def test_operational_metacognition_and_accessible_volume_parity() -> None:
+    # 1. Exact parity against zoe-metacognition MCP on HEL-013528F2-000177 kinematics
+    ev177 = helios_generate_event({"seed": 20261106, "field_t": 2.0}, crossing=177)
+    hm = evaluate_helios_metacognition(ev177, tau_pt=0.12, tau_link=0.04)
+    kin = hm["kinematics_pt"]
+    assert kin["a_tau"] == 2
+    assert abs(kin["phi4"] - 0.53501295) < 1e-6
+    assert abs(kin["m2_root"] - 0.60806286) < 1e-6
+    assert abs(kin["shannon_nats"] - 1.158662) < 1e-5
+    assert abs(kin["k_phi"]["bandpass"] - 0.743933832364) < 1e-6
+    assert kin["k_phi"]["fubini_exact"] is True
+    assert kin["markov_envelope_holds"] is True
+    assert kin["decision_gate"] == "GATHER_MORE"
+    assert kin["fepia_nearest_flip_option"] == "P01_pion"
+    assert abs(kin["fepia_nearest_flip_tv"] - 0.00659982) < 1e-5
+    assert hm["flint_links"]["k_phi"]["fubini_exact"] is True
+    assert hm["flint_links"]["a_tau"] >= 8
+
+    # 2. LCB 8b/6b revision disambiguation via A_tau(p) & Phi_4(p)
+    demos = protocol_demonstrations()
+    m2016 = evaluate_lcb_stream_metacognition([tuple(p) for p in demos["lcb-nominal"]["pairs"]])
+    assert m2016["detected_revision"] == "2016"
+    assert m2016["revision_disambiguation"]["a_tau"] == 1
+    assert m2016["revision_disambiguation"]["phi4"] == 1.0
+    assert m2016["revision_disambiguation"]["decision_gate"] == "ANSWER"
+    assert m2016["frame_status_breadth"]["a_tau"] == 4
+    assert abs(m2016["frame_status_breadth"]["phi4"] - 0.50456668) < 1e-6
+
+    mfelix = evaluate_lcb_stream_metacognition([tuple(p) for p in demos["lcb-felix-nominal"]["pairs"]])
+    assert mfelix["detected_revision"] == "felix"
+    assert mfelix["revision_disambiguation"]["a_tau"] == 1
+    assert mfelix["revision_disambiguation"]["decision_gate"] == "ANSWER"
+
+    # Timing-only stream valid in BOTH revisions -> A_tau = 2 -> GATHER_MORE
+    mamb = evaluate_lcb_stream_metacognition([("72", "AA"), ("E1", "95"), ("65", "2B")])
+    assert mamb["detected_revision"] == "ambiguous"
+    assert mamb["revision_disambiguation"]["a_tau"] == 2
+    assert mamb["revision_disambiguation"]["decision_gate"] == "GATHER_MORE"
+
+    # Swapped K1 K0 fails BOTH revisions -> A_tau = 0 -> ABSTAIN
+    mfault = evaluate_lcb_stream_metacognition([("55", "47")])
+    assert mfault["detected_revision"] is None
+    assert mfault["revision_disambiguation"]["a_tau"] == 0
+    assert mfault["revision_disambiguation"]["decision_gate"] == "ABSTAIN"
+
+    # Empty distribution check
+    empty = evaluate_accessible_volume_metacognition({"a": 0.0, "b": 0.0}, tau=0.12)
+    assert empty["a_tau"] == 0 and empty["decision_gate"] == "ABSTAIN" and empty["empty_distribution"] is True
 
 
 def test_unified_merger_manifest_bridges_vdi_plates_and_16_slide_deck(tmp_path: Path) -> None:

@@ -446,7 +446,8 @@ class GemCernHciView:
 
         dec_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
         self._proto_combo = Gtk.ComboBoxText()
-        self._proto_combo.append("lcb", "LCB 8b/6b")
+        self._proto_combo.append("lcb", "LCB 8b/6b (2016)")
+        self._proto_combo.append("lcb_felix", "LCB FELIX (2017-22)")
         self._proto_combo.append("star", "STAR/Flink")
         self._proto_combo.set_active_id("lcb")
 
@@ -468,7 +469,8 @@ class GemCernHciView:
 
         preset_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
         for pid, plbl in (
-            ("lcb-nominal", "LCB Nominal"),
+            ("lcb-nominal", "LCB 2016"),
+            ("lcb-felix-nominal", "LCB FELIX"),
             ("lcb-recovery", "LCB Faults"),
             ("star-identifiers", "STAR L0ID"),
         ):
@@ -636,6 +638,10 @@ class GemCernHciView:
             self._proto_combo.set_active_id("star")
             syms = demos["star-identifiers"]["symbols"]
             self._proto_entry.set_text(" ".join(syms))
+        elif preset_key == "lcb-felix-nominal":
+            self._proto_combo.set_active_id("lcb_felix")
+            pairs = demos["lcb-felix-nominal"]["pairs"]
+            self._proto_entry.set_text(", ".join(f"{a} {b}" for a, b in pairs))
         elif preset_key == "lcb-recovery":
             self._proto_combo.set_active_id("lcb")
             pairs = demos["lcb-recovery"]["pairs"]
@@ -666,14 +672,22 @@ class GemCernHciView:
                     syms = ckp.protocol_demonstrations()["star-identifiers"]["symbols"]
                 res: dict[str, Any] = {"protocol": "STAR/Flink", "records": ckp.decode_star_stream(syms)}
             else:
+                rev = "felix" if proto == "lcb_felix" else "2016"
+                demo_key = "lcb-felix-nominal" if rev == "felix" else "lcb-nominal"
                 pairs: list[tuple[str, str]] = []
                 for seg in raw.replace(";", ",").split(","):
                     toks = seg.strip().split()
                     if len(toks) == 2:
                         pairs.append((toks[0], toks[1]))
                 if not pairs:
-                    pairs = [tuple(p) for p in ckp.protocol_demonstrations()["lcb-nominal"]["pairs"]]
-                res = {"protocol": "LCB 8b/6b", "asic": "ABC", "frames": ckp.decode_lcb_stream(pairs, asic="ABC")}
+                    pairs = [tuple(p) for p in ckp.protocol_demonstrations()[demo_key]["pairs"]]
+                res = {
+                    "protocol": "LCB 8b/6b",
+                    "revision": rev,
+                    "asic": "ABC",
+                    "frames": ckp.decode_lcb_stream(pairs, asic="ABC", revision=rev),
+                    "metacognition": ckp.evaluate_lcb_stream_metacognition(pairs, asic="ABC"),
+                }
             self._last_protocol_result = res
             self._dec_buf.set_text(json.dumps(res, indent=2))
             self.protocol_canvas.queue_draw()

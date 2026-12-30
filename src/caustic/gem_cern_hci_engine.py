@@ -38,6 +38,7 @@ import time
 from typing import Any, Mapping, Sequence
 
 from .ccpm_kernel import canonical_sha384
+from .cern_knowledge_pack import evaluate_accessible_volume_metacognition
 from .gem_formats.metafile import decode_gem_metafile
 from .gem_formats.pt2_compiler import (
     Pt2BarChartItem,
@@ -220,7 +221,54 @@ class CernHciFrame:
 
 
 def _seal_frame(frame: CernHciFrame) -> CernHciFrame:
-    """Attach canonical SHA-384 receipt and enforce all 7 constitutional invariants."""
+    """Attach Operational Metacognition & Accessible Volume telemetry, then seal SHA-384."""
+    link_weights = {
+        f"L{i:02d}": max(0.0, float(frame.flint.link_loads[i]))
+        for i in range(min(FLINT_CHANNELS, len(frame.flint.link_loads)))
+    }
+    link_meta = evaluate_accessible_volume_metacognition(
+        link_weights,
+        tau=0.04,
+        label=f"{frame.frame_id}_flint_links",
+    )
+
+    if any(t.pt_gev is not None and float(t.pt_gev) > 0.0 for t in frame.tracks):
+        track_weights = {
+            f"{t.track_id}_{t.category}": max(0.0, float(t.pt_gev or 0.0))
+            for t in frame.tracks
+        }
+        track_label = f"{frame.frame_id}_kinematics_pt"
+    else:
+        cat_counts: dict[str, float] = {}
+        for t in frame.tracks:
+            cat_counts[t.category] = cat_counts.get(t.category, 0.0) + 1.0
+        track_weights = cat_counts
+        track_label = f"{frame.frame_id}_track_categories"
+
+    track_meta = evaluate_accessible_volume_metacognition(
+        track_weights,
+        tau=0.12,
+        label=track_label,
+    )
+
+    frame.metrics["metacognition"] = {
+        "flint_links": link_meta,
+        "tracks": track_meta,
+    }
+    frame.metrics["a_tau_tracks"] = track_meta["a_tau"]
+    frame.metrics["phi4_tracks"] = track_meta["phi4"]
+    frame.metrics["a_tau_links"] = link_meta["a_tau"]
+    frame.metrics["phi4_links"] = link_meta["phi4"]
+    frame.metrics["metacognition_gate"] = track_meta["decision_gate"]
+
+    mc_line = (
+        f"Metacog A_tau: tracks A_0.12={track_meta['a_tau']} Phi4={track_meta['phi4']:.4f} "
+        f"[{track_meta['decision_gate']}] | links A_0.04={link_meta['a_tau']}/24 "
+        f"Phi4={link_meta['phi4']:.4f} H_norm={link_meta['shannon_normalized']:.3f}"
+    )
+    if not any(ln.startswith("Metacog A_tau:") for ln in frame.flint.summary_lines):
+        frame.flint.summary_lines.append(mc_line)
+
     frame.constitutional = dict(CONSTITUTIONAL_INVARIANTS)
     payload = asdict(frame)
     payload.pop("receipt_sha384", None)
@@ -1775,77 +1823,199 @@ def _trace_helios_particle(
         return min(1.0, r_m / max_r_m)
 
     max_arc = (stop_r_m * 1.005) if radius_m is None else min(4.2, max(stop_r_m * 1.45, math.pi * radius_m))
-    steps = 360
-    prev = (0.0, 0.0)
-    prev_s = 0.0
+    # Exact closed-form circle-cylinder intersections:
+    #   r(s) = s (for q == 0)
+    #   r(s) = 2 * R_L * sin(s / (2 * R_L))  =>  s* = 2 * R_L * arcsin(r / (2 * R_L))
+    # Zero discretization drift (< 0.01 mm rounding only) even at B = 8.0 T.
+    hits: list[CernHciHit] = []
+    max_reach_m = stop_r_m if radius_m is None else min(stop_r_m, 2.0 * radius_m)
+
+    def _exact_arc_for_radius(rad_m: float) -> float | None:
+        if rad_m <= 0.0:
+            return 0.0
+        if radius_m is None:
+            return rad_m
+        ratio = rad_m / (2.0 * radius_m)
+        if ratio > 1.0:
+            return None
+        return 2.0 * radius_m * math.asin(min(1.0, ratio))
+
+    for ly in layers:
+        if ly.index > stop_layer:
+            continue
+        rad = ly.radius_m
+        s_hit = _exact_arc_for_radius(rad)
+        if s_hit is None:
+            continue
+        # Enforce HONEST NEUTRAL-PHOTON GEOMETRY:
+        # q == 0 photons leave ZERO silicon tracker hits in L1-L4 unless pair_converted!
+        if charge == 0:
+            if not pair_converted and ly.is_tracker:
+                continue
+            if pair_converted and ly.index < max(3, conversion_layer):
+                continue
+        hx, hy = _helios_point(charge, phi, radius_m, s_hit)
+        ang = math.atan2(hy, hx)
+        rn = ly.radius_norm
+        sector = int(((ang % (2.0 * math.pi)) / (2.0 * math.pi)) * 256) & 0xFF
+        channel = ((ly.index - 1) * 4096 + sector * 16 + particle_idx) & 0xFFFF
+        adc = int(max(10, min(65535, (pt_gev * 950.0) / (1.0 + 0.15 * ly.index) + particle_idx * 19)))
+        hits.append(
+            CernHciHit(
+                layer_index=ly.index,
+                layer_name=ly.name,
+                subsystem=ly.subsystem,
+                x_norm=round(rn * math.cos(ang), 5),
+                y_norm=round(rn * math.sin(ang), 5),
+                x_m=round(hx, 5),
+                y_m=round(hy, 5),
+                channel=channel,
+                adc=adc,
+                link=((ly.index - 1) * 5 + sector + particle_idx) % FLINT_CHANNELS,
+            )
+        )
+
+    # Smooth visual trajectory curve up to exact stop/looper arc
+    s_stop = _exact_arc_for_radius(stop_r_m)
+    if s_stop is None:
+        # Looper particle trapped inside radius 2 * R_L: show full loop arc up to pi * R_L
+        s_end = min(max_arc, math.pi * (radius_m or stop_r_m))
+    else:
+        s_end = s_stop
+
     path_m: list[list[float]] = [[0.0, 0.0]]
     path_norm: list[list[float]] = [[0.0, 0.0]]
-    hits: list[CernHciHit] = []
-    seen_layers: set[int] = set()
-
-    for st in range(1, steps + 1):
-        s = max_arc * (st / steps)
-        pt = _helios_point(charge, phi, radius_m, s)
-        r_prev = math.hypot(prev[0], prev[1])
-        r_curr = math.hypot(pt[0], pt[1])
-
-        for ly in layers:
-            if ly.index in seen_layers or ly.index > stop_layer:
-                continue
-            rad = ly.radius_m
-            if (r_prev - 1e-9 <= rad <= r_curr + 1e-9) or (r_curr - 1e-9 <= rad <= r_prev + 1e-9):
-                seen_layers.add(ly.index)
-                # Enforce HONEST NEUTRAL-PHOTON GEOMETRY:
-                # q == 0 photons leave ZERO silicon tracker hits in L1-L4 unless pair_converted!
-                if charge == 0:
-                    if not pair_converted and ly.is_tracker:
-                        continue
-                    if pair_converted and ly.index < max(3, conversion_layer):
-                        continue
-                den = r_curr - r_prev
-                frac = 0.0 if abs(den) < 1e-12 else max(0.0, min(1.0, (rad - r_prev) / den))
-                hx, hy = _helios_point(charge, phi, radius_m, prev_s + (s - prev_s) * frac)
-                ang = math.atan2(hy, hx)
-                rn = ly.radius_norm
-                sector = int(((ang % (2.0 * math.pi)) / (2.0 * math.pi)) * 256) & 0xFF
-                channel = ((ly.index - 1) * 4096 + sector * 16 + particle_idx) & 0xFFFF
-                adc = int(max(10, min(65535, (pt_gev * 950.0) / (1.0 + 0.15 * ly.index) + particle_idx * 19)))
-                hits.append(
-                    CernHciHit(
-                        layer_index=ly.index,
-                        layer_name=ly.name,
-                        subsystem=ly.subsystem,
-                        x_norm=round(rn * math.cos(ang), 5),
-                        y_norm=round(rn * math.sin(ang), 5),
-                        x_m=round(hx, 5),
-                        y_m=round(hy, 5),
-                        channel=channel,
-                        adc=adc,
-                        link=channel % FLINT_CHANNELS,
-                    )
-                )
-
-        reached_stop = (r_prev <= stop_r_m <= r_curr)
-        if reached_stop:
-            den = r_curr - r_prev
-            frac = 0.0 if abs(den) < 1e-12 else max(0.0, min(1.0, (stop_r_m - r_prev) / den))
-            sx, sy = _helios_point(charge, phi, radius_m, prev_s + (s - prev_s) * frac)
-            ang = math.atan2(sy, sx)
-            rn = _r_m_to_norm(stop_r_m)
-            path_m.append([round(sx, 5), round(sy, 5)])
-            path_norm.append([round(rn * math.cos(ang), 5), round(rn * math.sin(ang), 5)])
-            break
-
-        if st % 6 == 0 or st == steps:
-            ang = math.atan2(pt[1], pt[0])
-            rn = _r_m_to_norm(r_curr)
-            path_m.append([round(pt[0], 5), round(pt[1], 5)])
-            path_norm.append([round(rn * math.cos(ang), 5), round(rn * math.sin(ang), 5)])
-
-        prev = pt
-        prev_s = s
+    n_samples = 48 if radius_m is not None else 12
+    for st in range(1, n_samples + 1):
+        s_cur = s_end * (st / n_samples)
+        px, py = _helios_point(charge, phi, radius_m, s_cur)
+        r_cur = math.hypot(px, py)
+        ang = math.atan2(py, px)
+        rn = _r_m_to_norm(min(r_cur, max_reach_m))
+        path_m.append([round(px, 5), round(py, 5)])
+        path_norm.append([round(rn * math.cos(ang), 5), round(rn * math.sin(ang), 5)])
 
     return radius_m, path_norm, path_m, hits
+
+
+def _evaluate_simplex_metacog(
+    probs: Sequence[float],
+    *,
+    tau: float = 0.12,
+    temperature: float = 0.05,
+    tau_min: float = 0.08,
+    tau_max: float = 0.65,
+) -> dict[str, Any]:
+    """Exact Operational Metacognition & Accessible Volume suite on a probability simplex.
+
+    Computes:
+      - A_tau(p) = sum_x 1[p(x) > tau]
+      - A_tilde_{tau, T}(p) = sum_x sigmoid((p(x) - tau) / T)
+      - Exact sorted-knot Lebesgue quadrature for M_2^(1/2), Phi_4 = M_4^(1/4), Shannon H(p)
+      - Mesoscopic Bandpass Kernel K_band(p) = int_{tau_min}^{tau_max} A_tau(p) d(tau)
+      - Advisory decision gate (COMMIT | GATHER_MORE | ABSTAIN)
+    """
+    raw = [max(0.0, float(v)) for v in probs]
+    total = sum(raw)
+    if total <= 0.0:
+        n = max(1, len(raw))
+        p = [1.0 / n] * n
+    else:
+        p = [v / total for v in raw]
+
+    a_tau = sum(1 for v in p if v > tau)
+    a_smooth = sum(1.0 / (1.0 + math.exp(-max(-40.0, min(40.0, (v - tau) / max(1e-6, temperature))))) for v in p)
+
+    # Exact sorted-knot Lebesgue quadrature: K_phi(p) = int_0^1 phi'(t) A_t(p) dt
+    knots = sorted(set([0.0] + [v for v in p if 0.0 < v <= 1.0]))
+    m2_q = 0.0
+    m4_q = 0.0
+    h_q = 0.0
+    for k_idx in range(len(knots) - 1):
+        a_k, b_k = knots[k_idx], knots[k_idx + 1]
+        mid = 0.5 * (a_k + b_k)
+        vol = sum(1 for v in p if v > mid)
+        m2_q += vol * (b_k ** 2 - a_k ** 2)
+        m4_q += vol * (b_k ** 4 - a_k ** 4)
+        # int_a^b (-ln t - 1) dt = [-t ln t]_a^b
+        t_b = -b_k * math.log(b_k) if b_k > 0.0 else 0.0
+        t_a = -a_k * math.log(a_k) if a_k > 0.0 else 0.0
+        h_q += vol * (t_b - t_a)
+
+    m2_direct = sum(v ** 2 for v in p)
+    m4_direct = sum(v ** 4 for v in p)
+    h_direct = -sum(v * math.log(v) for v in p if v > 0.0)
+    phi4 = m4_direct ** 0.25 if m4_direct > 0.0 else 0.0
+    m2_root = m2_direct ** 0.5 if m2_direct > 0.0 else 0.0
+    k_band = sum(max(0.0, min(v, tau_max) - tau_min) for v in p)
+
+    if a_tau == 0:
+        gate = "ABSTAIN"
+    elif a_tau == 1 and phi4 >= 0.70:
+        gate = "COMMIT"
+    else:
+        gate = "GATHER_MORE"
+
+    return {
+        "tau": tau,
+        "a_tau": a_tau,
+        "a_smooth": round(a_smooth, 6),
+        "phi4": round(phi4, 6),
+        "m2_root": round(m2_root, 6),
+        "shannon_nats": round(h_direct, 6),
+        "k_band": round(k_band, 6),
+        "knot_m2_abs_error": abs(m2_q - m2_direct),
+        "knot_m4_abs_error": abs(m4_q - m4_direct),
+        "knot_shannon_abs_error": abs(h_q - h_direct),
+        "decision_gate": gate,
+    }
+
+
+def score_detector_track_metacognition(
+    hits: Sequence[CernHciHit],
+    *,
+    masked_strip_count: int = 0,
+    tau: float = 0.12,
+) -> dict[str, Any]:
+    """Compute 5-class detector-signature posterior p(x) & Accessible Volume strictly from observed hits.
+
+    Hypotheses X = (photon, electron, muon, hadron, defect_or_masked).
+    Follows `measurement != evidence != belief update != action`: uses ONLY observed
+    subsystem hit counts, never inspecting ground-truth generator labels.
+    """
+    n_trk = sum(1 for h in hits if h.layer_index <= 4)
+    n_ecal = sum(1 for h in hits if h.layer_index in (5, 6))
+    n_hcal = sum(1 for h in hits if h.layer_index == 7)
+    n_muon = sum(1 for h in hits if h.layer_index == 8)
+
+    # Log-evidence scores strictly from observed layer signatures
+    s_photon = (3.4 if (n_trk == 0 and n_ecal >= 1 and n_hcal == 0 and n_muon == 0) else (-2.5 if n_trk >= 3 else 0.4))
+    s_electron = (3.2 if (n_trk >= 3 and n_ecal >= 1 and n_hcal == 0 and n_muon == 0) else (1.1 if (1 <= n_trk <= 2 and n_ecal >= 1 and n_hcal == 0) else -2.2))
+    s_muon = (3.6 if (n_muon >= 1 and n_trk >= 2) else (0.9 if n_muon >= 1 else -3.0))
+    s_hadron = (3.3 if (n_hcal >= 1 and n_muon == 0 and n_trk >= 3) else (1.2 if (n_hcal >= 1 and n_muon == 0) else -2.4))
+    s_defect = (
+        2.1 if (masked_strip_count > 0 or (1 <= n_trk <= 2) or (len(hits) == 0))
+        else (-1.8 if len(hits) >= 2 else 0.6)
+    )
+    # When silicon tracker hits are partially masked (1..2 of 4), lower sharpness across particle classes
+    if masked_strip_count > 0 and n_trk <= 2:
+        s_photon += 0.9 if n_ecal >= 1 else 0.0
+        s_electron -= 0.4
+        s_hadron -= 0.5
+        s_muon -= 0.7 if n_muon >= 1 else 0.0
+
+    logits = [s_photon, s_electron, s_muon, s_hadron, s_defect]
+    mx = max(logits)
+    exps = [math.exp(v - mx) for v in logits]
+    z = sum(exps) or 1.0
+    probs = [v / z for v in exps]
+    labels = ("photon", "electron", "muon", "hadron", "defect")
+    mc = _evaluate_simplex_metacog(probs, tau=tau)
+    mc["classes"] = {lbl: round(pr, 6) for lbl, pr in zip(labels, probs)}
+    mc["probs"] = [round(pr, 6) for pr in probs]
+    mc["top_hypothesis"] = labels[max(range(len(probs)), key=lambda i: probs[i])]
+    mc["observed_signature"] = {"tracker": n_trk, "ecal": n_ecal, "hcal": n_hcal, "muon": n_muon, "masked": masked_strip_count}
+    return mc
 
 
 def build_helios_twin_frame(
@@ -1853,8 +2023,10 @@ def build_helios_twin_frame(
     index: int = 0,
     seed: int = 20261106,
     field_t: float = 2.0,
+    recoil_balanced: bool = False,
+    fault_inject: bool = False,
 ) -> CernHciFrame:
-    """Generate physics-corrected 13.6 TeV HELIOS crossing with Larmor curvature & honest photons."""
+    """Generate physics-corrected 13.6 TeV HELIOS crossing with exact analytic Larmor geometry."""
     crossing = max(0, int(index))
     b_field = max(0.1, min(8.0, float(field_t)))
     clean_seed = int(seed) & 0xFFFFFFFF
@@ -1903,9 +2075,23 @@ def build_helios_twin_frame(
     bal_y = 0.0
     photon_tracker_hits_total = 0
 
-    for pi, (ptype, charge, pt_gev, stop_layer, pair_conv) in enumerate(roster):
-        phi = 2.0 * math.pi * rng.random()
-        eta = -2.4 + 4.8 * rng.random()
+    roster_with_kin: list[tuple[str, int, float, int, bool, float, float]] = []
+    for ptype, charge, pt_gev, stop_layer, pair_conv in roster:
+        phi = round(2.0 * math.pi * rng.random(), 6)
+        eta = round(-2.4 + 4.8 * rng.random(), 6)
+        roster_with_kin.append((ptype, charge, round(pt_gev, 6), stop_layer, pair_conv, phi, eta))
+
+    if recoil_balanced:
+        # Add an opposite-azimuth hadronic recoil pion carrying -(sum p_T_vec) so transverse momentum balances!
+        net_x = sum(pt_g * math.cos(ph) for _, _, pt_g, _, _, ph, _ in roster_with_kin)
+        net_y = sum(pt_g * math.sin(ph) for _, _, pt_g, _, _, ph, _ in roster_with_kin)
+        rec_pt = round(math.hypot(net_x, net_y), 6)
+        if rec_pt >= 0.5:
+            rec_phi = round(math.atan2(-net_y, -net_x) % (2.0 * math.pi), 6)
+            roster_with_kin.append(("pion", -1, rec_pt, 7, False, rec_phi, 0.0))
+
+    masked_strip_hits = 0
+    for pi, (ptype, charge, pt_gev, stop_layer, pair_conv, phi, eta) in enumerate(roster_with_kin):
         rad_m, p_norm, p_m, hits = _trace_helios_particle(
             layers,
             ptype=ptype,
@@ -1917,6 +2103,18 @@ def build_helios_twin_frame(
             particle_idx=pi,
             pair_converted=pair_conv,
         )
+        track_masked = 0
+        if fault_inject:
+            # Mirror real STFC RAL ABCNx10_side0 half-dead/stuck strip mask (~50% of L3-L4 ITk strip hits dropped)
+            kept_hits: list[CernHciHit] = []
+            for h in hits:
+                if h.layer_index in (3, 4) and (h.channel % 2 == 1):
+                    masked_strip_hits += 1
+                    track_masked += 1
+                    continue
+                kept_hits.append(h)
+            hits = kept_hits
+        mc = score_detector_track_metacognition(hits, masked_strip_count=track_masked, tau=0.12)
         if ptype == "photon" and not pair_conv:
             photon_tracker_hits_total += sum(1 for h in hits if h.layer_index <= 4)
 
@@ -1943,11 +2141,13 @@ def build_helios_twin_frame(
                 charge=charge,
                 pair_converted=pair_conv,
                 stop_layer=actual_stop,
-                phi_rad=round(phi, 5),
+                phi_rad=phi,
                 dashed=(charge == 0 and not pair_conv),
-                pt_gev=round(pt_gev, 3),
-                transverse_radius_m=round(rad_m, 4) if rad_m is not None else None,
-                gate_state="ACCEPT",
+                pt_gev=pt_gev,
+                transverse_radius_m=round(rad_m, 6) if rad_m is not None else None,
+                a_tau=int(mc["a_tau"]),
+                phi_4=float(mc["phi4"]),
+                gate_state=str(mc["decision_gate"]) if not (fault_inject and track_masked > 0) else f"{mc['decision_gate']}_MASK",
                 path_norm=p_norm,
                 path_m=p_m,
                 hits=hits,
@@ -1955,12 +2155,13 @@ def build_helios_twin_frame(
                     "type": ptype,
                     "charge": charge,
                     "pair_converted": pair_conv,
-                    "pt_gev": round(pt_gev, 3),
-                    "eta": round(eta, 3),
-                    "larmor_radius_m": round(rad_m, 4) if rad_m is not None else None,
+                    "pt_gev": pt_gev,
+                    "eta": eta,
+                    "larmor_radius_m": round(rad_m, 6) if rad_m is not None else None,
                     "tracker_hits": sum(1 for h in hits if h.layer_index <= 4),
                     "ecal_hits": sum(1 for h in hits if h.layer_index in (5, 6)),
                     "total_hits": len(hits),
+                    "metacog": mc,
                 },
             )
         )
@@ -1974,7 +2175,10 @@ def build_helios_twin_frame(
         reasons.append("EM_ECAL>=30GeV")
     if scalar_pt >= 80.0:
         reasons.append("SUM_PT>=80GeV")
-    accepted = bool(reasons)
+    if fault_inject:
+        reasons.append(f"ITK_STUCK_MASK(dropped={masked_strip_hits})")
+        reasons.append("HSIO_SEQ_GAP_BURST")
+    accepted = bool(reasons) and not fault_inject
 
     # Build FLINT 24-Link DMA Readout from actual detector hits
     link_counts = [0] * FLINT_CHANNELS
@@ -1983,13 +2187,27 @@ def build_helios_twin_frame(
             link_counts[h.link % FLINT_CHANNELS] += 1
     max_lc = max(link_counts) or 1
     link_loads = [round(c / max_lc, 3) if c > 0 else 0.0 for c in link_counts]
-    link_states = ["ACTIVE" if c > 0 else "IDLE" for c in link_counts]
-    link_labels = [f"L{i:02d} DMA ({c} hits)" if c > 0 else f"L{i:02d} idle" for i, c in enumerate(link_counts)]
+    link_states = [
+        ("BACKPRESSURE" if (fault_inject and c > 0 and i % 3 == 0) else ("ACTIVE" if c > 0 else "IDLE"))
+        for i, c in enumerate(link_counts)
+    ]
+    link_labels = [
+        (f"L{i:02d} DMA GAP/BP ({c} hits)" if link_states[i] == "BACKPRESSURE" else (f"L{i:02d} DMA ({c} hits)" if c > 0 else f"L{i:02d} idle"))
+        for i, c in enumerate(link_counts)
+    ]
     active_links = [i for i, c in enumerate(link_counts) if c > 0]
     total_hits = sum(len(tr.hits) for tr in tracks)
     desc_count = sum(math.ceil(c / FLINT_DESCRIPTOR_RECORDS) for c in link_counts if c > 0)
-    buf_used = total_hits * FLINT_FRAME_BYTES
+    buf_used = (FLINT_BUFFER_BYTES + total_hits * FLINT_FRAME_BYTES) if fault_inject else (total_hits * FLINT_FRAME_BYTES)
     backpressure = buf_used > FLINT_BUFFER_BYTES
+
+    mean_a_tau = round(sum(int(t.a_tau or 0) for t in tracks) / max(1, len(tracks)), 3)
+    mean_phi4 = round(sum(float(t.phi_4 or 0.0) for t in tracks) / max(1, len(tracks)), 4)
+    mean_k_band = round(
+        sum(float((t.details.get("metacog") or {}).get("k_band", 0.0)) for t in tracks) / max(1, len(tracks)),
+        4,
+    )
+    multimodal_tracks = sum(1 for t in tracks if (t.a_tau or 0) >= 2)
 
     flint = FlintReadout(
         channels=FLINT_CHANNELS,
@@ -1999,8 +2217,8 @@ def build_helios_twin_frame(
         link_labels=link_labels,
         frame_count=total_hits,
         descriptor_count=desc_count,
-        accepted_records=total_hits if not backpressure else FLINT_BUFFER_BYTES // FLINT_FRAME_BYTES,
-        deferred_records=0 if not backpressure else max(0, total_hits - FLINT_BUFFER_BYTES // FLINT_FRAME_BYTES),
+        accepted_records=total_hits if not backpressure else max(0, total_hits - max(1, masked_strip_hits)),
+        deferred_records=0 if not backpressure else max(1, masked_strip_hits),
         buffer_used_bytes=min(FLINT_BUFFER_BYTES, buf_used),
         buffer_capacity_bytes=FLINT_BUFFER_BYTES,
         backpressure=backpressure,
@@ -2009,9 +2227,11 @@ def build_helios_twin_frame(
         host_ram_pct=ram_pct,
         summary_lines=[
             f"Beam / Field : sqrt(s)={2.0 * HELIOS_BEAM_ENERGY_GEV:.1f} GeV (13.6 TeV) | B={b_field:.2f} T | t={crossing * 25} ns",
-            f"Kinematics   : {len(tracks)} particles | {total_hits} hits | sum_pT={scalar_pt:.1f} GeV | MET={math.hypot(bal_x, bal_y):.1f} GeV",
+            f"Kinematics   : {len(tracks)} particles | {total_hits} hits | sum_pT={scalar_pt:.1f} GeV | MET={math.hypot(bal_x, bal_y):.2f} GeV",
+            f"Metacog A_tau: mean A_0.12={mean_a_tau:.2f} | Phi_4={mean_phi4:.3f} | K_band={mean_k_band:.3f} | multi-modal={multimodal_tracks}/{len(tracks)}",
             f"Photon Law   : unconverted neutral photons leave {photon_tracker_hits_total} tracker hits (ECAL L5-L6 only)",
-            f"FLINT 24-Link: {len(active_links)}/24 active | {desc_count} DMA descriptors | backpressure={'ON' if backpressure else 'OFF'}",
+            f"FLINT 24-Link: {len(active_links)}/24 active | {desc_count} DMA descriptors | backpressure={'ON' if backpressure else 'OFF'}"
+            + (f" | ITk masked={masked_strip_hits}" if fault_inject else ""),
         ],
     )
 
@@ -2023,9 +2243,9 @@ def build_helios_twin_frame(
             frame_id=f"HEL-{clean_seed:08X}-{crossing:06d}",
             index=crossing,
             total_frames=256,
-            title=f"HELIOS 13.6 TeV Twin (Crossing #{crossing}, B={b_field:.1f} T)",
-            subtitle=f"Larmor curvature R=pT/(0.2998*|q|*B) | Neutral photons: 0 silicon hits, ECAL L5-L6 only",
-            source_path=f"synthetic://helios/seed={clean_seed}/crossing={crossing}/field={b_field:.2f}T",
+            title=f"HELIOS 13.6 TeV Twin (Crossing #{crossing}, B={b_field:.1f} T)" + (" [ITk Fault Stress]" if fault_inject else ""),
+            subtitle="Exact analytic s*=2*R_L*arcsin(r/2*R_L) | Operational Metacognition A_tau(p), Phi_4(p), K_band(p)",
+            source_path=f"synthetic://helios/seed={clean_seed}/crossing={crossing}/field={b_field:.2f}T/recoil={int(recoil_balanced)}/fault={int(fault_inject)}",
             source_available=True,
             data_nature="Synthetic physics-corrected 13.6 TeV collider twin (not live LHC operational data)",
             trigger_accepted=accepted,
@@ -2039,15 +2259,23 @@ def build_helios_twin_frame(
                 "crossing_time_ns": crossing * 25,
                 "sqrt_s_gev": 2.0 * HELIOS_BEAM_ENERGY_GEV,
                 "field_t": b_field,
+                "recoil_balanced": bool(recoil_balanced),
+                "fault_inject": bool(fault_inject),
+                "masked_strip_hits": masked_strip_hits,
                 "particle_count": len(tracks),
                 "hit_count": total_hits,
                 "scalar_pt_gev": round(scalar_pt, 3),
                 "missing_et_gev": round(math.hypot(bal_x, bal_y), 3),
                 "unconverted_photon_tracker_hits": photon_tracker_hits_total,
+                "tau": 0.12,
+                "mean_a_tau": mean_a_tau,
+                "mean_phi4": mean_phi4,
+                "mean_k_band": mean_k_band,
+                "multimodal_tracks": multimodal_tracks,
             },
             notes=[
                 "Gold dashed rays: neutral photons (q=0) cross L1-L4 with 0 silicon tracker hits and shower in ECAL L5-L6.",
-                "Charged tracks curve with exact Larmor radius R_L = p_T / (0.299792458 * |q| * B).",
+                "Exact closed-form analytic intersections: s* = 2*R_L*arcsin(r / 2*R_L), eliminating discrete step drift.",
             ],
         )
     )
@@ -2064,6 +2292,8 @@ def build_cern_hci_frame(
     index: int = 0,
     seed: int = 20261106,
     field_t: float = 2.0,
+    recoil_balanced: bool = False,
+    fault_inject: bool = False,
     events: Sequence[Mapping[str, Any]] | None = None,
     events_path: Path | None = None,
     sessions_dir: Path | None = None,
@@ -2087,7 +2317,13 @@ def build_cern_hci_frame(
         return build_entry040_frame(index=index, entry040_path=entry040_path)
     if clean_mode == "cern_real":
         return build_cern_real_frame(index=index, cern_data_dir=cern_data_dir)
-    return build_helios_twin_frame(index=index, seed=seed, field_t=field_t)
+    return build_helios_twin_frame(
+        index=index,
+        seed=seed,
+        field_t=field_t,
+        recoil_balanced=recoil_balanced,
+        fault_inject=fault_inject,
+    )
 
 
 def export_hci_frame_to_pts(

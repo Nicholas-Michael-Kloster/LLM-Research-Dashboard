@@ -5061,6 +5061,7 @@ def make_handler(worlds_dir: Path):
                                     "revision": rev,
                                     "asic": asic,
                                     "frames": ckp.decode_lcb_stream(pairs, asic=asic, revision=rev),
+                                    "metacognition": ckp.evaluate_lcb_stream_metacognition(pairs, asic=asic),
                                 },
                             )
                         return
@@ -5069,7 +5070,14 @@ def make_handler(worlds_dir: Path):
                         crossing = int(qs.get("crossing", ["0"])[0] or 0)
                         field = float(qs.get("field", ["2.0"])[0] or 2.0)
                         ev = ckp.helios_generate_event({"seed": seed, "field_t": field}, crossing=crossing)
-                        self._send_json(HTTPStatus.OK, {"sha256": ckp.helios_event_digest(ev), "event": ev})
+                        self._send_json(
+                            HTTPStatus.OK,
+                            {
+                                "sha256": ckp.helios_event_digest(ev),
+                                "event": ev,
+                                "metacognition": ckp.evaluate_helios_metacognition(ev),
+                            },
+                        )
                         return
                     if path == "/api/rome/cern/helios-llm":
                         sid = (qs.get("session", [""])[0] or "").strip()

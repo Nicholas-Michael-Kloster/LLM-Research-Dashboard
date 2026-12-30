@@ -210,9 +210,11 @@ def test_mode3_cern_real_captures_and_unmounted_degradation(tmp_path: Path) -> N
 
 
 def test_mode4_helios_twin_larmor_curvature_and_neutral_photon_law() -> None:
-    # Check neutral-photon 0-tracker-hit invariant across 16 consecutive LHC crossings
+    # Check neutral-photon 0-tracker-hit invariant and full 24-link FLINT coverage across 16 crossings
+    seen_links: set[int] = set()
     for crossing in range(16):
         fr = build_helios_twin_frame(index=crossing, seed=20261106, field_t=2.0)
+        seen_links.update(fr.flint.active_links)
         assert fr.mode == "helios_twin"
         assert fr.metrics["sqrt_s_gev"] == 13600.0
         assert fr.metrics["unconverted_photon_tracker_hits"] == 0
@@ -227,6 +229,8 @@ def test_mode4_helios_twin_larmor_curvature_and_neutral_photon_law() -> None:
             ecal_hits = [h for h in ph.hits if h.layer_index in (5, 6)]
             assert len(tracker_hits) == 0, f"Photon left tracker hits in crossing {crossing}: {tracker_hits}"
             assert {h.layer_index for h in ecal_hits} == {5, 6}
+    # Confirm all 24 FLINT DMA links are reachable (zero mod-8 dead bands)
+    assert seen_links == set(range(24))
 
     # Exact Larmor radius scaling: doubling B halves transverse radius R_L = p_T / (0.299792458 * |q| * B)
     f_2t = build_helios_twin_frame(index=0, seed=20261106, field_t=2.0)
@@ -353,8 +357,30 @@ def test_rome_os_cern_hci_http_roundtrip_all_4_modes(tmp_path: Path) -> None:
             assert len(data["layers"]) == 8
             assert len(data["receipt_sha384"]) == 96
             assert data["constitutional"] == CONSTITUTIONAL_INVARIANTS
+            assert "metacognition" in data["metrics"]
+            assert data["metrics"]["metacognition"]["flint_links"]["k_phi"]["fubini_exact"] is True
+            assert any(ln.startswith("Metacog A_tau:") for ln in data["flint"]["summary_lines"])
             if mode == "helios_twin":
                 assert data["metrics"]["unconverted_photon_tracker_hits"] == 0
+
+        # Verify LCB 2016 vs FELIX 2017-22 decode endpoint roundtrip + Operational Metacognition
+        url_felix = f"http://127.0.0.1:{port}/api/rome/cern/decode?proto=lcb-felix"
+        with urllib.request.urlopen(url_felix, timeout=5.0) as resp:
+            assert resp.status == 200
+            dec_f = json.loads(resp.read().decode("utf-8"))
+        assert dec_f["revision"] == "felix"
+        assert dec_f["metacognition"]["detected_revision"] == "felix"
+        assert dec_f["metacognition"]["revision_disambiguation"]["a_tau"] == 1
+        assert dec_f["metacognition"]["revision_disambiguation"]["decision_gate"] == "ANSWER"
+        assert [f["status"] for f in dec_f["frames"]] == [
+            "idle",
+            "timing",
+            "timing",
+            "command-start",
+            "fast-command",
+            "command-stop",
+            "timing",
+        ]
     finally:
         srv.shutdown()
         srv.server_close()
