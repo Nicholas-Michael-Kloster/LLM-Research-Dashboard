@@ -4415,6 +4415,21 @@ def build_parser() -> argparse.ArgumentParser:
     lr_p.add_argument("--skip-register", action="store_true", help="Skip local Ollama registration.")
     lr_p.add_argument("--json", action="store_true")
 
+    mcp_p = sub.add_parser(
+        "mcp",
+        help="Native local GEM MCP stdio server (`serve`, `list`, `print-config`, `call`).",
+    )
+    mcp_p.add_argument(
+        "mcp_action",
+        nargs="?",
+        default="serve",
+        choices=["serve", "list", "print-config", "call"],
+        help="Action: serve (stdio JSON-RPC 2.0), list, print-config, or call.",
+    )
+    mcp_p.add_argument("tool_name", nargs="?", default="", help="Tool name for `mcp call <tool_name>`.")
+    mcp_p.add_argument("--args-json", default="{}", help="JSON object of arguments for `mcp call`.")
+    mcp_p.add_argument("--json", action="store_true")
+
     st_store = sub.add_parser(
         "store",
         help="Native GEM App Center registry: list, install, offload, restore, publish, sync, and verify SHA-384 apps.",
@@ -7307,6 +7322,51 @@ def cmd_lora(args: argparse.Namespace) -> int:
     return 2
 
 
+def cmd_mcp(args: argparse.Namespace) -> int:
+    from .gem_mcp_server import (
+        build_mcp_client_config,
+        call_mcp_tool,
+        list_mcp_tools,
+        run_stdio_mcp_server,
+    )
+
+    act = str(getattr(args, "mcp_action", "serve") or "serve")
+    if act == "serve":
+        return run_stdio_mcp_server()
+    if act == "list":
+        tools = list_mcp_tools()
+        if args.json:
+            print(json.dumps(tools, indent=2, ensure_ascii=True))
+        else:
+            print(f"[gem-mcp] {len(tools)} native local tools:")
+            for t in tools:
+                print(f"  {t['name']:22s} | {t['description'][:88]}")
+        return 0
+    if act == "print-config":
+        cfg = build_mcp_client_config()
+        print(json.dumps(cfg, indent=2, ensure_ascii=True))
+        return 0
+    if act == "call":
+        tname = str(getattr(args, "tool_name", "") or "").strip()
+        if not tname:
+            print("error: provide a tool name for `mcp call <tool_name>`", file=sys.stderr)
+            return 2
+        try:
+            targs = json.loads(str(getattr(args, "args_json", "{}") or "{}"))
+            if not isinstance(targs, dict):
+                raise ValueError("--args-json must decode to a JSON object")
+        except Exception as exc:
+            print(f"error: invalid --args-json: {exc}", file=sys.stderr)
+            return 2
+        res = call_mcp_tool(tname, targs)
+        if args.json:
+            print(json.dumps(res, indent=2, ensure_ascii=True))
+        else:
+            print(res["content"][0]["text"])
+        return 0 if not res.get("isError") else 2
+    return 2
+
+
 def cmd_store(args: argparse.Namespace) -> int:
     from .gem_app_store_registry import GemAppStoreRegistry
     from .gem_os_shell import GEM_APP_CATALOG
@@ -7675,6 +7735,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "partners": cmd_partners,
         "fuse": cmd_fuse,
         "lora": cmd_lora,
+        "mcp": cmd_mcp,
         "store": cmd_store,
         "cac": cmd_cac,
     }[args.cmd](args)
