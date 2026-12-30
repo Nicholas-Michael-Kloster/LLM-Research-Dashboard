@@ -1050,7 +1050,7 @@ def prepare_spoken_text(
     return txt[:max_chars].strip(), redactions
 
 
-def split_spoken_chunks(text: str, *, first_max_chars: int = 110, max_chars: int = 280) -> list[str]:
+def split_spoken_chunks(text: str, *, first_max_chars: int = 60, max_chars: int = 240) -> list[str]:
     """Split text on natural sentence boundaries for low-latency streaming playback."""
     clean = _MULTI_WS_RE.sub(" ", str(text or "").strip())
     if not clean:
@@ -1318,11 +1318,13 @@ def synthesize_chunk_wav(
     # Fast Path 2: Local Kokoro Studio (:8766) for KokoroLocal-3D
     if vid == "KokoroLocal-3D":
         try:
+            import base64
+
             body = json.dumps({
                 "text": clean,
-                "voice": "zoe1-neural",
-                "speak": False,
-                "return_wav": True,
+                "voice": "zoe",
+                "spatial_3d": True,
+                "respond": False,
             }).encode("utf-8")
             req = urllib.request.Request(
                 f"http://127.0.0.1:{ZOE_VOICE_PORT}/api/perform",
@@ -1337,6 +1339,20 @@ def synthesize_chunk_wav(
                 return raw, "zoe_voice_8766", ""
             if "json" in ctype.lower():
                 doc = json.loads(raw.decode("utf-8", "replace"))
+                b64 = str(doc.get("audio_b64") or "").strip()
+                if b64:
+                    data = base64.b64decode(b64)
+                    if data.startswith(b"RIFF") and len(data) > 64:
+                        return data, "zoe_voice_8766", ""
+                audio_url = str(doc.get("audio_url") or doc.get("wav_url") or "").strip()
+                if audio_url.startswith("/"):
+                    with urllib.request.urlopen(
+                        f"http://127.0.0.1:{ZOE_VOICE_PORT}{audio_url}",
+                        timeout=min(timeout_sec, 6.0),
+                    ) as aresp:
+                        data = aresp.read()
+                    if data.startswith(b"RIFF") and len(data) > 64:
+                        return data, "zoe_voice_8766", ""
                 wav_p = str(doc.get("wav_path") or doc.get("audio_path") or "").strip()
                 if wav_p and Path(wav_p).is_file():
                     data = Path(wav_p).read_bytes()
@@ -1349,6 +1365,8 @@ def synthesize_chunk_wav(
         return b"", "cancelled", ""
 
     # Path 3: Native `/usr/bin/lume --no-header --raw -o <tmp.wav>` covering ALL 116 voices & custom profiles
+    if low.startswith("orpheus:") and timeout_sec < 105.0:
+        timeout_sec = 105.0
     lume_bin = find_lume_binary()
     if lume_bin is None:
         return b"", "missing_lume_bin", warm_err or "lume binary not found"
@@ -1368,11 +1386,16 @@ def synthesize_chunk_wav(
             "-o", str(tmp_path),
             "--", clean,
         ]
+        lume_env = dict(os.environ)
+        local_tts_script = LUME_REPO_DIR / "python" / "lume_local_tts.py"
+        if local_tts_script.is_file():
+            lume_env["LUME_LOCAL_TTS_SCRIPT"] = str(local_tts_script)
         proc = subprocess.Popen(
             cmd,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
+            env=lume_env,
             start_new_session=True,
         )
         if proc_holder is not None:
@@ -1794,7 +1817,11 @@ class LumeAccessibilityEngine:
         if resolved and resolved.is_custom_profile and not voice_override:
             self.dsp.configure(eq_bands=resolved.default_eq, effect=resolved.default_effect)
 
-        chunks = split_spoken_chunks(spoken, first_max_chars=110, max_chars=280)
+        chunks = split_spoken_chunks(spoken, first_max_chars=60, max_chars=240)
+        _fam, _loc, _tier = classify_voice_family(synth_voice)
+        slow_cpu = _tier == "heavy"
+        if slow_cpu:
+            self._notify_caption(f"Synthesizing on CPU (heavy local engine {synth_voice}, ~12-33s)...")
         result_box: dict[str, Any] = {
             "spoken": True,
             "generation": my_gen,
@@ -1803,6 +1830,7 @@ class LumeAccessibilityEngine:
             "chunks": len(chunks),
             "redactions": redactions,
             "verbosity": verb,
+            "slow_cpu_warning": slow_cpu,
             "preview": spoken[:140],
         }
         self._notify_state()
@@ -2285,7 +2313,7 @@ def audit_lume_voices(
         t_v = time.monotonic()
         synth_id = spec.target_voice_id if spec.is_custom_profile else spec.id
         # Heavy models get a sensible bounded probe timeout so an audit finishes promptly
-        timeout_s = 35.0 if spec.latency_tier == "heavy" else 16.0
+        timeout_s = 105.0 if spec.family == "orpheus" else (45.0 if spec.latency_tier == "heavy" else 16.0)
         wav_b, backend, err = synthesize_chunk_wav(
             sample_text,
             synth_id,

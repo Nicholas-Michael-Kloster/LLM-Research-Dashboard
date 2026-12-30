@@ -144,7 +144,7 @@ typedef struct {
     uint8_t  spatial_3d;
     uint8_t  limiter_enabled;
     uint8_t  bypass_dsp;
-    uint8_t  reserved;
+    uint8_t  auto_level_enabled;
 
     uint32_t tick;
     uint32_t generation;
@@ -157,6 +157,8 @@ typedef struct {
     float    smoothed_eq_db[DRI_LUME_EQ_BANDS];
     float    volume_pct;
     float    smoothed_gain;
+    float    auto_level_gain;
+    float    auto_level_env_sq;
 
     dri_lume_stereo_biquad_t eq_filters[DRI_LUME_EQ_BANDS];
     dri_lume_stereo_biquad_t fx_hp;
@@ -201,6 +203,7 @@ void     dri_lume_set_fx(dri_lume_ctx_t *ctx, uint8_t fx_id);
 void     dri_lume_set_volume_pct(dri_lume_ctx_t *ctx, float volume_pct);
 void     dri_lume_set_spatial_3d(dri_lume_ctx_t *ctx, uint8_t enabled);
 void     dri_lume_set_limiter(dri_lume_ctx_t *ctx, uint8_t enabled);
+void     dri_lume_set_auto_level(dri_lume_ctx_t *ctx, uint8_t enabled);
 void     dri_lume_set_bypass(dri_lume_ctx_t *ctx, uint8_t bypass);
 
 /* Zero-heap interleaved stereo float32 audio processing (in-place) */

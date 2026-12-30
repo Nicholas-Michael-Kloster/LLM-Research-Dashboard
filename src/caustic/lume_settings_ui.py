@@ -1021,7 +1021,14 @@ class LumeAccessibilityPanel(Gtk.Box):
         items = self.engine.list_voices(family=self._active_family, query=q)
         self._voice_store.clear()
         for v in items:
-            badge = "LOCAL READY" if (v.is_local and v.installed) else ("CUSTOM" if v.is_custom_profile else "CLOUD")
+            if v.is_custom_profile:
+                badge = "CUSTOM"
+            elif v.is_local and v.installed:
+                badge = "SLOW CPU (~12-33s)" if v.latency_tier == "heavy" else "LOCAL READY"
+            elif v.is_local:
+                badge = "LOCAL MISSING"
+            else:
+                badge = "CLOUD"
             self._voice_store.append([
                 v.id,
                 v.display_name,

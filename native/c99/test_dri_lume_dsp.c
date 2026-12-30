@@ -140,12 +140,49 @@ static void test_audio_vpin_dead_mic(void) {
     assert(out.rms_q15 > 3500u);
 }
 
+static void test_auto_level_loudness_parity(void) {
+    dri_lume_ctx_t ctx;
+    dri_lume_init(&ctx, 44100);
+    dri_lume_set_fx(&ctx, (uint8_t)DRI_LUME_FX_FLAT);
+    dri_lume_apply_eq_curve(&ctx, (uint8_t)DRI_LUME_CURVE_FLAT);
+    dri_lume_set_spatial_3d(&ctx, 0u);
+    dri_lume_set_limiter(&ctx, 1u);
+    dri_lume_set_auto_level(&ctx, 1u);
+
+    /* Simulate quiet Kyutai Pocket Marius (~ -31 dBFS RMS) -> must lift near -20 dBFS */
+    float buf[4096 * 2];
+    for (size_t b = 0; b < 6; ++b) {
+        for (size_t i = 0; i < 4096; ++i) {
+            float s = 0.04f * sinf(2.0f * 3.14159265f * 440.0f * (float)i / 44100.0f);
+            buf[i * 2] = s;
+            buf[i * 2 + 1] = s;
+        }
+        assert(dri_lume_process_stereo(&ctx, buf, 4096) == 0);
+    }
+    dri_lume_telemetry_t tel;
+    dri_lume_get_telemetry(&ctx, &tel);
+    assert(tel.rms_db > -23.0f && tel.rms_db < -16.0f);
+    assert(tel.peak_db <= -0.95f);
+
+    /* Silence below -48 dBFS must NOT be boosted */
+    dri_lume_reset_audio_state(&ctx);
+    for (size_t i = 0; i < 4096; ++i) {
+        float s = 0.0005f * sinf(2.0f * 3.14159265f * 440.0f * (float)i / 44100.0f);
+        buf[i * 2] = s;
+        buf[i * 2 + 1] = s;
+    }
+    assert(dri_lume_process_stereo(&ctx, buf, 4096) == 0);
+    dri_lume_get_telemetry(&ctx, &tel);
+    assert(tel.rms_db < -50.0f);
+}
+
 int main(void) {
     test_automaton_and_preempt();
     test_all_11_fx_stability_and_limiter();
     test_eq_curve_response_and_spectrum();
     test_audio_vpin_dead_mic();
-    printf("PASS test_dri_lume_dsp (ctx=%zu bytes, 11 FX, 9 EQ curves, 32-band FFT, Audio VPIN, CRC-32C HW=%d)\n",
+    test_auto_level_loudness_parity();
+    printf("PASS test_dri_lume_dsp (ctx=%zu bytes, 11 FX, 9 EQ curves, auto-leveler, 32-band FFT, Audio VPIN, CRC-32C HW=%d)\n",
            dri_lume_ctx_size(), dri_intel_has_hw_crc32c());
     return 0;
 }

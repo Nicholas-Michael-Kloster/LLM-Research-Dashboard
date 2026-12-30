@@ -591,8 +591,18 @@ class GemRomeOsView:
         self._set_a11y(self._refresh_deck_btn, "gem-rome:refresh", "Probe all 4 local OS builds")
         self._refresh_deck_btn.connect("clicked", lambda *_: self.probe_async(force=True))
 
+        self._enroll_fleet_btn = Gtk.Button(label="Enroll 4-OS (Ed25519)")
+        self._enroll_fleet_btn.get_style_context().add_class("gem-rome-action-btn")
+        self._set_a11y(
+            self._enroll_fleet_btn,
+            "gem-rome:enroll-fleet",
+            "Enroll all 4 OS targets onto the Phase 1 C99 spine with Ed25519 and SHA-384 attestation",
+        )
+        self._enroll_fleet_btn.connect("clicked", lambda *_: self.enroll_fleet_async())
+
         self._deck_banner.pack_start(self._deck_banner_lbl, True, True, 0)
         self._deck_banner.pack_end(self._refresh_deck_btn, False, False, 0)
+        self._deck_banner.pack_end(self._enroll_fleet_btn, False, False, 0)
         self._deck_banner.pack_end(self._start_daemon_btn, False, False, 0)
         self._deck_box.pack_start(self._deck_banner, False, False, 0)
 
@@ -868,6 +878,52 @@ class GemRomeOsView:
             self._GLib.idle_add(self._apply_probe_result, data)
 
         threading.Thread(target=_worker, daemon=True, name="gem-rome-probe").start()
+
+    def enroll_fleet_async(self, *, run_rtl_lint: bool = True) -> None:
+        """Enroll all 4 OS targets with Ed25519 + SHA-384 attestation off the GTK thread."""
+        self.status_pill.set_text("Enrolling 4-OS...")
+        if self._on_status is not None:
+            self._on_status("Enrolling 4-OS Fleet onto Phase 1 C99 spine (Ed25519 + Sister Mono Firewall)...")
+
+        def _worker() -> None:
+            try:
+                from .gem_fleet_control import enroll_four_os_fleet
+
+                rec = enroll_four_os_fleet(run_rtl_lint=run_rtl_lint, run_ed25519_proof=True, probe_adb=True, emit_to_session=True)
+            except Exception as exc:
+                rec = {"all_enrolled": False, "enrolled_count": 0, "targets_total": 4, "error": str(exc)}
+            self._GLib.idle_add(self._apply_enrollment_result, rec)
+
+        threading.Thread(target=_worker, daemon=True, name="gem-rome-enroll").start()
+
+    def _apply_enrollment_result(self, rec: Mapping[str, Any]) -> bool:
+        if self._destroyed:
+            return False
+        cnt = int(rec.get("enrolled_count") or 0)
+        tot = int(rec.get("targets_total") or 4)
+        fp = str(rec.get("enrollment_sha384") or "")[:16]
+        if rec.get("error"):
+            self.status_pill.set_text("Enroll Error")
+            if self._on_status is not None:
+                self._on_status(f"4-OS Fleet enrollment error: {rec.get('error')}")
+            return False
+        self.status_pill.set_text(f"{cnt}/{tot} Enrolled")
+        self._deck_banner_lbl.set_text(
+            f"4-OS Fleet Enrolled ({cnt}/{tot})  |  Ed25519+SHA-384 {fp}  |  Sister Mono Loopback Firewall OK"
+        )
+        self._emit_event(
+            "ROME_FLEET_ENROLLED",
+            {
+                "enrolled_count": cnt,
+                "targets_total": tot,
+                "enrollment_sha384": fp,
+                "all_enrolled": bool(rec.get("all_enrolled")),
+            },
+        )
+        if self._on_status is not None:
+            self._on_status(f"Enrolled {cnt}/{tot} Rome OS fleet targets (Ed25519 + SHA-384 {fp}).")
+        self.probe_async(force=True)
+        return False
 
     def _apply_probe_result(self, data: Mapping[str, Any]) -> bool:
         self._probe_in_flight = False

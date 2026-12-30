@@ -3435,13 +3435,21 @@ def build_parser() -> argparse.ArgumentParser:
     )
     uni.add_argument(
         "unify_action",
-        choices=["status", "fleet", "linux-apps", "dials", "wayland-kit", "vdi", "ptp", "rtl-lint", "search", "heartbeat"],
+        choices=[
+            "status", "fleet", "enroll", "linux-apps", "launch-app", "dials",
+            "wayland-kit", "nested", "watchdog", "ebpf-lease", "notify", "windows",
+            "vdi", "ptp", "rtl-lint", "search", "heartbeat",
+        ],
         default="status",
         nargs="?",
     )
-    uni.add_argument("target", nargs="?", default="", help="Path (.gem/.ptp/out_dir) or search query")
+    uni.add_argument("target", nargs="?", default="", help="Path (.gem/.ptp/out_dir), desktop_id, or search query")
     uni.add_argument("--out", default="", help="Output path for VDI PNG/SVG export or Wayland kit directory")
     uni.add_argument("--svg", action="store_true", help="Export VDI metafile as vector SVG instead of PNG")
+    uni.add_argument("--dry-run", action="store_true", help="Preview launch-app or nested session without spawning")
+    uni.add_argument("--interval", type=float, default=5.0, help="Watchdog heartbeat interval in seconds")
+    uni.add_argument("--once", action="store_true", help="Run a single watchdog tick and exit")
+    uni.add_argument("--smoke-seconds", type=float, default=0.0, help="Bounded smoke duration for nested session test")
     uni.add_argument("--json", action="store_true", dest="as_json", help="Emit JSON output")
     vlt.add_argument(
         "vault_action",
@@ -3516,6 +3524,17 @@ def build_parser() -> argparse.ArgumentParser:
     mrg.add_argument("--kind", default="", help="Optional document kind filter (cern_hdl, cern_pdf_text, gem_dossier, gem_seasip_spec, etc.)")
     mrg.add_argument("--limit", type=int, default=15)
     mrg.add_argument("--json", action="store_true")
+
+    pt2s = sub.add_parser(
+        "pt2-suite",
+        help="Presentation Team Studio Suite: Flagship 8-slide Pitch Deck (Track A) & Looping Lab Showcase Kiosk (Track C).",
+    )
+    pt2s.add_argument("suite_action", choices=["pitch", "kiosk"], default="pitch", nargs="?")
+    pt2s.add_argument("--out", default="", help="Output directory for slides, PDFs, ZIP archive, .PTP/.PTS, and kiosk queue.")
+    pt2s.add_argument("--pause-sec", type=int, default=6, help="Seconds per slide in looping Kiosk Show (1..99).")
+    pt2s.add_argument("--launch", action="store_true", help="Open zero-chrome fullscreen Kiosk Slide Show player immediately.")
+    pt2s.add_argument("--windowed", action="store_true", help="Launch Kiosk player in a 1280x720 window instead of fullscreen.")
+    pt2s.add_argument("--json", action="store_true")
     return ap
 
 
@@ -4914,12 +4933,18 @@ def cmd_gem_archive(args: argparse.Namespace) -> int:
 
 
 def cmd_unify(args: argparse.Namespace) -> int:
-    from .gem_fleet_control import publish_fleet_snapshot_to_spine
+    from .gem_fleet_control import enroll_four_os_fleet, publish_fleet_snapshot_to_spine
     from .gem_linux_symbiote import (
         discover_linux_desktop_apps,
         generate_wayland_session_kit,
+        launch_linux_desktop_app,
+        launch_nested_gem_session,
+        list_open_toplevel_windows,
         publish_symbiote_to_spine,
+        run_symbiotic_watchdog,
         sample_linux_hardware_dials,
+        send_desktop_notification,
+        verify_ebpf_lsm_policy_lease,
     )
     from .gem_silicon_bridge import probe_silicon_and_kvm_bridge, verify_core47_rtl_lint
     from .gem_unified_spine import CHAN_GEM_SHELL, GemUnifiedSpine, OP_HEARTBEAT
@@ -4936,14 +4961,42 @@ def cmd_unify(args: argparse.Namespace) -> int:
         out = {"ok": True, "lease_state": st_l, "wal_seq": rec["seq"], "sha384": rec["entry_sha384"][:24]}
     elif action == "fleet":
         out = publish_fleet_snapshot_to_spine(spine, probe_network=True)
+    elif action == "enroll":
+        out = enroll_four_os_fleet(spine, run_rtl_lint=True, run_ed25519_proof=True, probe_adb=True, emit_to_session=True)
     elif action == "linux-apps":
         apps = discover_linux_desktop_apps(query=str(getattr(args, "target", "") or ""), limit=200)
         out = {"count": len(apps), "apps": [a.to_dict() for a in apps]}
+    elif action == "launch-app":
+        did = str(getattr(args, "target", "") or "").strip()
+        if not did:
+            raise SystemExit("Provide a Linux .desktop ID: `gem-dashboard unify launch-app <desktop_id>`")
+        out = launch_linux_desktop_app(did, dry_run=bool(getattr(args, "dry_run", False)), spine=spine)
     elif action == "dials":
         out = sample_linux_hardware_dials()
     elif action == "wayland-kit":
         dest = str(getattr(args, "out", "") or getattr(args, "target", "") or (Path.home() / ".local" / "share" / "gem-wayland-kit"))
         out = generate_wayland_session_kit(dest)
+    elif action == "nested":
+        dest = str(getattr(args, "out", "") or getattr(args, "target", "") or (Path.home() / ".local" / "share" / "gem-wayland-kit"))
+        out = launch_nested_gem_session(
+            kit_dir=dest,
+            dry_run=bool(getattr(args, "dry_run", False)),
+            smoke_seconds=float(getattr(args, "smoke_seconds", 0.0) or 0.0),
+        )
+    elif action == "watchdog":
+        out = run_symbiotic_watchdog(
+            spine=spine,
+            interval_s=float(getattr(args, "interval", 5.0) or 5.0),
+            max_ticks=1 if bool(getattr(args, "once", False)) else 0,
+            emit_to_session=True,
+        )
+    elif action == "ebpf-lease":
+        out = verify_ebpf_lsm_policy_lease(spine=spine)
+    elif action == "notify":
+        msg = str(getattr(args, "target", "") or "Nuclide Research ||| GEM Symbiotic Desktop Online")
+        out = send_desktop_notification("Nuclide Research ||| GEM OS", msg)
+    elif action == "windows":
+        out = list_open_toplevel_windows()
     elif action == "vdi":
         src = str(getattr(args, "target", "") or "").strip()
         if not src:
@@ -5161,6 +5214,38 @@ def cmd_vault(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_pt2_suite(args: argparse.Namespace) -> int:
+    from .events import get_caustic_data_dir
+    from .gem_pt2_suite import (
+        KioskSlideShowRunner,
+        build_kiosk_lab_showcase,
+        export_flagship_pitch_suite,
+    )
+
+    act = str(getattr(args, "suite_action", "pitch") or "pitch").strip().lower()
+    out_dir = Path(args.out).expanduser() if getattr(args, "out", "") else (get_caustic_data_dir() / f"pt2_{act}")
+    if act == "kiosk":
+        res = build_kiosk_lab_showcase(out_dir, pause_sec=int(getattr(args, "pause_sec", 6) or 6), repeat=True)
+        if getattr(args, "launch", False):
+            runner = KioskSlideShowRunner(res["kiosk_queue_path"], fullscreen=not bool(getattr(args, "windowed", False)))
+            runner.run()
+    else:
+        res = export_flagship_pitch_suite(out_dir)
+
+    if getattr(args, "json", False):
+        print(json.dumps(res, indent=2, ensure_ascii=True))
+    else:
+        print(f"[PT2-SUITE:{act.upper()}] out_dir={res['out_dir']} | slides={res['slide_count']}")
+        if act == "pitch":
+            print(f"  Slides PDF:   {res['slides_pdf']}")
+            print(f"  4-Up Handout: {res['handout_4up_pdf']}")
+            print(f"  SHA-384 ZIP:  {res['archive_zip']}")
+            print(f"  PT 2.0 .PTP:  {res['pt2_binary']['ptp_path']}")
+        else:
+            print(f"  Kiosk Queue:  {res['kiosk_queue_path']} ({res['screen_pause_sec']}s loop)")
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(list(argv) if argv is not None else None)
     if args.cmd in (None, "gui"):
@@ -5297,6 +5382,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "cern": cmd_cern,
         "gem-archive": cmd_gem_archive,
         "merged": cmd_merged,
+        "pt2-suite": cmd_pt2_suite,
     }[args.cmd](args)
 
 

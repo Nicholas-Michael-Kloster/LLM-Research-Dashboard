@@ -21,22 +21,29 @@ zoe_clone_claimed=False, l5_agi_qualified=False.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import json
 import os
 from pathlib import Path
 import re
+import shlex
 import shutil
 import subprocess
+import time
 from typing import Any
 
 from .gem_unified_spine import (
     CHAN_LINUX_SYMBIOTE,
     CONSTITUTIONAL_FLAGS,
     GemUnifiedSpine,
+    OP_HEARTBEAT,
     OP_TELEMETRY,
     canonical_sha384_hex,
 )
 
-LINUX_SYMBIOTE_CONTRACT = "gem-linux-wayland-symbiote/v1.0"
+LINUX_SYMBIOTE_CONTRACT = "gem-linux-wayland-symbiote/v2.0"
+REPO_ROOT = Path(__file__).resolve().parents[2]
+EBPF_LSM_SRC = REPO_ROOT / "native" / "c99" / "gem_ebpf_lsm_gate.bpf.c"
+DEFAULT_EBPF_LEASE_PATH = Path.home() / ".local" / "share" / "gem-unified-spine" / "ebpf_policy_lease.json"
 FIELD_CODE_RE = re.compile(r"%[fFuUdDnNickvm]")
 
 
@@ -214,7 +221,14 @@ def sample_linux_hardware_dials() -> dict[str, Any]:
         pass
     lsm_list = [x for x in lsm_raw.split(",") if x]
 
-    compositors = {c: bool(shutil.which(c)) for c in ("labwc", "sway", "cage", "weston", "gnome-shell")}
+    compositors = {c: bool(shutil.which(c)) for c in ("labwc", "sway", "cage", "weston", "Xephyr", "gnome-shell")}
+    dbus_tools = {
+        "gdbus": bool(shutil.which("gdbus")),
+        "busctl": bool(shutil.which("busctl")),
+        "notify_send": bool(shutil.which("notify-send")),
+        "upower": bool(shutil.which("upower")),
+        "systemd_notify": bool(shutil.which("systemd-notify")),
+    }
 
     snap = {
         "contract": LINUX_SYMBIOTE_CONTRACT,
@@ -239,6 +253,7 @@ def sample_linux_hardware_dials() -> dict[str, Any]:
             "battery_status": battery_status,
             "ac_online": ac_online,
         },
+        "dbus_tools": dbus_tools,
         "kernel_security": {
             "lsm": lsm_list,
             "bpf_lsm_active": "bpf" in lsm_list,
@@ -307,10 +322,11 @@ def generate_wayland_session_kit(out_dir: str | Path) -> dict[str, Any]:
         "Description=Nuclide Research ||| GEM-Linux Symbiotic Mutual Liveness Watchdog\n"
         "After=graphical-session.target\n\n"
         "[Service]\n"
-        "Type=simple\n"
-        "ExecStart=/home/cowboy/security-tools/bin/python3 -m caustic.cli unify-status --heartbeat\n"
-        "Restart=always\n"
-        "RestartSec=0.2\n\n"
+        "Type=notify\n"
+        "WatchdogSec=15\n"
+        "ExecStart=/home/cowboy/security-tools/bin/python3 -m caustic.cli unify watchdog --interval 5\n"
+        "Restart=on-failure\n"
+        "RestartSec=0.5\n\n"
         "[Install]\n"
         "WantedBy=default.target\n"
     )
@@ -348,6 +364,284 @@ def generate_wayland_session_kit(out_dir: str | Path) -> dict[str, Any]:
     }
 
 
+def set_audio_volume(volume_pct: int) -> dict[str, Any]:
+    """Adjust PipeWire default audio sink volume safely (0..120%)."""
+    wp = shutil.which("wpctl")
+    if not wp:
+        return {"ok": False, "error": "wpctl_not_installed"}
+    clamped = max(0, min(120, int(volume_pct)))
+    res = subprocess.run([wp, "set-volume", "@DEFAULT_AUDIO_SINK@", f"{clamped}%"], capture_output=True, text=True, timeout=2.0, check=False)
+    return {"ok": res.returncode == 0, "volume_pct": clamped}
+
+
+def toggle_audio_mute(*, target: str = "sink") -> dict[str, Any]:
+    """Toggle PipeWire mute on @DEFAULT_AUDIO_SINK@ or @DEFAULT_AUDIO_SOURCE@."""
+    wp = shutil.which("wpctl")
+    if not wp:
+        return {"ok": False, "error": "wpctl_not_installed"}
+    node = "@DEFAULT_AUDIO_SOURCE@" if target == "mic" else "@DEFAULT_AUDIO_SINK@"
+    res = subprocess.run([wp, "set-mute", node, "toggle"], capture_output=True, text=True, timeout=2.0, check=False)
+    return {"ok": res.returncode == 0, "target": node}
+
+
+def send_desktop_notification(title: str, body: str, *, urgency: str = "normal") -> dict[str, Any]:
+    """Emit a standard org.freedesktop.Notifications message via notify-send or gdbus."""
+    clean_t = str(title or "GEM OS").replace("\u2014", " - ")[:120]
+    clean_b = str(body or "").replace("\u2014", " - ")[:400]
+    urg = urgency if urgency in ("low", "normal", "critical") else "normal"
+    ns = shutil.which("notify-send")
+    if ns:
+        res = subprocess.run(
+            [ns, "-a", "Nuclide Research ||| GEM OS", "-u", urg, clean_t, clean_b],
+            capture_output=True, text=True, timeout=3.0, check=False,
+        )
+        return {"ok": res.returncode == 0, "backend": "notify-send", "title": clean_t}
+    gb = shutil.which("gdbus")
+    if gb:
+        res = subprocess.run(
+            [
+                gb, "call", "--session",
+                "--dest", "org.freedesktop.Notifications",
+                "--object-path", "/org/freedesktop/Notifications",
+                "--method", "org.freedesktop.Notifications.Notify",
+                "GEM OS", "0", "", clean_t, clean_b, "[]", "{}", "4000",
+            ],
+            capture_output=True, text=True, timeout=3.0, check=False,
+        )
+        return {"ok": res.returncode == 0, "backend": "gdbus", "title": clean_t}
+    return {"ok": False, "backend": "none", "error": "no_notification_client"}
+
+
+def launch_linux_desktop_app(
+    desktop_id: str,
+    *,
+    dry_run: bool = False,
+    spine: GemUnifiedSpine | None = None,
+) -> dict[str, Any]:
+    """Launch an installed Linux .desktop app cleanly (zero shell=True)."""
+    apps = discover_linux_desktop_apps(limit=500)
+    match = next((a for a in apps if a.desktop_id == desktop_id or a.name.lower() == desktop_id.lower()), None)
+    if match is None:
+        return {"ok": False, "error": f"desktop_app_not_found:{desktop_id}"}
+    argv = shlex.split(match.exec_cmd)
+    if not argv:
+        return {"ok": False, "error": "empty_exec_cmd"}
+    if dry_run:
+        return {"ok": True, "dry_run": True, "desktop_id": match.desktop_id, "name": match.name, "argv": argv}
+    try:
+        proc = subprocess.Popen(
+            argv,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+        if spine is not None:
+            spine.publish(
+                CHAN_LINUX_SYMBIOTE,
+                OP_TELEMETRY,
+                f"Launched Linux app {match.name} ({match.desktop_id}, PID {proc.pid})",
+                data={"desktop_id": match.desktop_id, "pid": proc.pid},
+            )
+        return {"ok": True, "desktop_id": match.desktop_id, "name": match.name, "pid": proc.pid, "argv": argv}
+    except OSError as exc:
+        return {"ok": False, "desktop_id": match.desktop_id, "error": str(exc)}
+
+
+def list_open_toplevel_windows() -> dict[str, Any]:
+    """List open desktop toplevel windows via wlr-foreign-toplevel / wmctrl / xprop (graceful fallback)."""
+    windows: list[dict[str, str]] = []
+    backend = "none"
+    if shutil.which("lswt"):
+        out = _run_quick(["lswt"], timeout=1.5)
+        backend = "wlr-foreign-toplevel(lswt)"
+        for ln in out.splitlines():
+            if ln.strip():
+                windows.append({"title": ln.strip()[:120]})
+    elif shutil.which("wmctrl"):
+        out = _run_quick(["wmctrl", "-lx"], timeout=1.5)
+        backend = "wmctrl"
+        for ln in out.splitlines():
+            parts = ln.split(None, 4)
+            if len(parts) >= 5:
+                windows.append({"id": parts[0], "app": parts[2], "title": parts[4][:120]})
+    return {"backend": backend, "count": len(windows), "windows": windows[:40]}
+
+
+def verify_ebpf_lsm_policy_lease(
+    *,
+    spine: GemUnifiedSpine | None = None,
+    lease_path: str | Path | None = None,
+) -> dict[str, Any]:
+    """Verify kernel BPF-LSM availability, syntax-check gem_ebpf_lsm_gate.bpf.c, and seal policy lease."""
+    dials = sample_linux_hardware_dials()
+    ksec = dials["kernel_security"]
+    gcc = shutil.which("gcc")
+    clang = shutil.which("clang")
+    host_syntax_ok = False
+    bpf_compile_ok: bool | None = None
+    if gcc and EBPF_LSM_SRC.is_file():
+        r = subprocess.run(
+            [gcc, "-std=c99", "-Wall", "-Wextra", "-Werror", "-fsyntax-only", str(EBPF_LSM_SRC)],
+            capture_output=True, text=True, timeout=5.0, check=False,
+        )
+        host_syntax_ok = r.returncode == 0
+    if clang and EBPF_LSM_SRC.is_file():
+        r2 = subprocess.run(
+            [clang, "-O2", "-target", "bpf", "-fsyntax-only", str(EBPF_LSM_SRC)],
+            capture_output=True, text=True, timeout=5.0, check=False,
+        )
+        bpf_compile_ok = r2.returncode == 0
+
+    active_spine = spine or GemUnifiedSpine()
+    st_gem = active_spine.ring.heartbeat(0)
+    st_linux = active_spine.ring.heartbeat(1)
+    lp = Path(lease_path) if lease_path is not None else DEFAULT_EBPF_LEASE_PATH
+    lp.parent.mkdir(parents=True, exist_ok=True)
+    lease_doc: dict[str, Any] = {
+        "contract": LINUX_SYMBIOTE_CONTRACT,
+        "timestamp_utc": int(time.time()),
+        "bpf_lsm_kernel_active": bool(ksec["bpf_lsm_active"]),
+        "landlock_kernel_active": bool(ksec["landlock_active"]),
+        "bpftool_present": bool(ksec["bpftool_present"]),
+        "ebpf_source_present": EBPF_LSM_SRC.is_file(),
+        "gcc_host_shim_syntax_ok": host_syntax_ok,
+        "clang_bpf_compile_ok": bpf_compile_ok,
+        "lease_state_gem": st_gem,
+        "lease_state_linux": st_linux,
+        "fail_closed_invariant": "unmanaged_host_pass=True; enrolled_cgroup_expired_lease=-EPERM",
+        "lease_path": str(lp),
+        "constitutional": dict(CONSTITUTIONAL_FLAGS),
+    }
+    lease_doc["lease_sha384"] = canonical_sha384_hex(lease_doc)
+    tmp = lp.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(lease_doc, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    os.replace(tmp, lp)
+    return lease_doc
+
+
+def run_symbiotic_watchdog(
+    *,
+    spine: GemUnifiedSpine | None = None,
+    interval_s: float = 5.0,
+    max_ticks: int = 1,
+    emit_to_session: bool = False,
+) -> dict[str, Any]:
+    """Run mutual GEM/Linux liveness heartbeat loop (supports systemd Type=notify WatchdogSec=15)."""
+    active_spine = spine or GemUnifiedSpine()
+    sd_notify = shutil.which("systemd-notify")
+    if sd_notify and os.environ.get("NOTIFY_SOCKET"):
+        subprocess.run([sd_notify, "--ready", "--status=GEM Symbiotic Watchdog active"], check=False, timeout=2.0)
+
+    ticks = 0
+    last_rec: dict[str, Any] = {}
+    while max_ticks <= 0 or ticks < max_ticks:
+        st_g = active_spine.ring.heartbeat(0)
+        st_l = active_spine.ring.heartbeat(1)
+        last_rec = active_spine.publish(
+            CHAN_LINUX_SYMBIOTE,
+            OP_HEARTBEAT,
+            f"Symbiotic watchdog tick {ticks + 1}: GEM={st_g} Linux={st_l}",
+            data={"gem_lease": st_g, "linux_lease": st_l, "tick": ticks + 1},
+            emit_to_session=emit_to_session and (ticks == 0),
+        )
+        if sd_notify and os.environ.get("NOTIFY_SOCKET"):
+            subprocess.run([sd_notify, "WATCHDOG=1"], check=False, timeout=2.0)
+        ticks += 1
+        if max_ticks > 0 and ticks >= max_ticks:
+            break
+        time.sleep(max(0.2, float(interval_s)))
+
+    return {
+        "ok": True,
+        "ticks": ticks,
+        "lease_state_gem": active_spine.ring.heartbeat(0),
+        "lease_state_linux": active_spine.ring.heartbeat(1),
+        "last_seq": last_rec.get("seq"),
+        "last_sha384": str(last_rec.get("entry_sha384", ""))[:24],
+    }
+
+
+def launch_nested_gem_session(
+    *,
+    kit_dir: str | Path | None = None,
+    resolution: str = "1440x900",
+    dry_run: bool = False,
+    smoke_seconds: float = 0.0,
+) -> dict[str, Any]:
+    """Launch a zero-risk nested GEM OS window inside Ubuntu (labwc preferred, Xephyr fallback)."""
+    kdir = Path(kit_dir) if kit_dir is not None else (Path.home() / ".local" / "share" / "gem-wayland-kit")
+    kit = generate_wayland_session_kit(kdir)
+    labwc_bin = shutil.which("labwc")
+    xephyr_bin = shutil.which("Xephyr")
+
+    if labwc_bin:
+        backend = "labwc"
+        cmd = [labwc_bin, "-C", str(kdir / "labwc")]
+    elif xephyr_bin:
+        backend = "Xephyr"
+        cmd = [xephyr_bin, ":97", "-screen", str(resolution), "-title", "Nuclide Research ||| GEM OS Nested Session", "-ac"]
+    else:
+        return {
+            "ok": False,
+            "backend": "none",
+            "kit_dir": str(kdir),
+            "error": "Neither labwc nor Xephyr is installed; install labwc via apt to run nested Wayland.",
+            "ubuntu_fallback_preserved": True,
+        }
+
+    if dry_run:
+        return {
+            "ok": True,
+            "dry_run": True,
+            "backend": backend,
+            "cmd": cmd,
+            "kit_dir": str(kdir),
+            "kit_sha384": kit["sha384"][:24],
+            "ubuntu_fallback_preserved": True,
+            "labwc_installed": bool(labwc_bin),
+            "xephyr_installed": bool(xephyr_bin),
+        }
+
+    if smoke_seconds > 0.0:
+        proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        time.sleep(min(5.0, max(0.4, float(smoke_seconds))))
+        alive = proc.poll() is None
+        rc = None if alive else proc.returncode
+        if alive:
+            proc.terminate()
+            try:
+                proc.wait(timeout=2.0)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+        return {
+            "ok": alive,
+            "smoke_test": True,
+            "backend": backend,
+            "cmd": cmd,
+            "alive_during_smoke": alive,
+            "exit_rc": rc,
+            "kit_dir": str(kdir),
+            "ubuntu_fallback_preserved": True,
+        }
+
+    proc = subprocess.Popen(
+        cmd,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+    )
+    return {
+        "ok": True,
+        "backend": backend,
+        "pid": proc.pid,
+        "cmd": cmd,
+        "kit_dir": str(kdir),
+        "ubuntu_fallback_preserved": True,
+    }
+
+
 def publish_symbiote_to_spine(spine: GemUnifiedSpine | None = None) -> dict[str, Any]:
     dials = sample_linux_hardware_dials()
     apps = discover_linux_desktop_apps(limit=500)
@@ -374,10 +668,20 @@ def publish_symbiote_to_spine(spine: GemUnifiedSpine | None = None) -> dict[str,
 
 
 __all__ = [
+    "DEFAULT_EBPF_LEASE_PATH",
+    "EBPF_LSM_SRC",
     "LINUX_SYMBIOTE_CONTRACT",
     "LinuxDesktopApp",
     "discover_linux_desktop_apps",
     "generate_wayland_session_kit",
+    "launch_linux_desktop_app",
+    "launch_nested_gem_session",
+    "list_open_toplevel_windows",
     "publish_symbiote_to_spine",
+    "run_symbiotic_watchdog",
     "sample_linux_hardware_dials",
+    "send_desktop_notification",
+    "set_audio_volume",
+    "toggle_audio_mute",
+    "verify_ebpf_lsm_policy_lease",
 ]

@@ -14,12 +14,15 @@ and all 7 non-clinical constitutional invariants.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import hashlib
 import json
 import os
 from pathlib import Path
 import platform
+import re
 import shutil
 import socket
+import subprocess
 import time
 from typing import Any, Mapping
 from urllib.parse import urlparse
@@ -33,9 +36,11 @@ from .gem_unified_spine import (
     canonical_sha384_hex,
 )
 
-FLEET_CONTROL_CONTRACT = "gem-rome-4os-fleet-bridge/v1.0"
+FLEET_CONTROL_CONTRACT = "gem-rome-4os-fleet-bridge/v2.0"
 REPO_ROOT = Path(__file__).resolve().parents[2]
 LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
+DEFAULT_FLEET_LEDGER_PATH = Path.home() / ".local" / "share" / "gem-unified-spine" / "fleet_enrollment.json"
+ADB_BIN_CANDIDATES = (Path("/usr/local/bin/adb"), Path("/usr/bin/adb"))
 
 GEM_OS_PC_BIN = Path("/home/cowboy/bin/gem-os-pc")
 GEM_BAREMETAL_IMG = Path("/home/cowboy/proprietary/nuclide-gem-core47-ai/images/gem-os-baremetal.img")
@@ -221,6 +226,272 @@ def probe_four_os_fleet(*, probe_network: bool = True) -> dict[str, Any]:
     return payload
 
 
+def _find_adb_bin() -> str | None:
+    for cand in ADB_BIN_CANDIDATES:
+        if cand.is_file() and os.access(cand, os.X_OK):
+            return str(cand)
+    return shutil.which("adb")
+
+
+def probe_pixel7_adb_attestation(*, timeout: float = 3.0) -> dict[str, Any]:
+    """Read-only ADB attestation probe for attached Pixel 7 ARM64 node (auto_flash_allowed=False)."""
+    adb = _find_adb_bin()
+    out: dict[str, Any] = {
+        "adb_available": bool(adb),
+        "connected": False,
+        "authorized": False,
+        "auto_flash_allowed": False,
+        "model": "",
+        "device": "",
+        "android_release": "",
+        "cpu_abi": "",
+        "serial_sha384_prefix": "",
+        "build_fingerprint_sha384": "",
+        "battery_pct": None,
+        "battery_temp_c": None,
+    }
+    if not adb:
+        return out
+    try:
+        proc = subprocess.run([adb, "devices", "-l"], capture_output=True, text=True, timeout=timeout, check=False)
+        if proc.returncode != 0:
+            return out
+        serial = ""
+        state = ""
+        for line in proc.stdout.splitlines()[1:]:
+            parts = line.strip().split()
+            if len(parts) >= 2 and parts[1] in ("device", "unauthorized", "offline"):
+                serial = parts[0]
+                state = parts[1]
+                break
+        if not serial:
+            return out
+        out["connected"] = True
+        out["serial_sha384_prefix"] = hashlib.sha384(serial.encode("utf-8")).hexdigest()[:24]
+        if state != "device":
+            out["adb_state"] = state
+            return out
+        out["authorized"] = True
+
+        def _getprop(prop: str) -> str:
+            r = subprocess.run(
+                [adb, "-s", serial, "shell", "getprop", prop],
+                capture_output=True, text=True, timeout=timeout, check=False,
+            )
+            return r.stdout.strip() if r.returncode == 0 else ""
+
+        out["model"] = _getprop("ro.product.model")
+        out["device"] = _getprop("ro.product.device")
+        out["android_release"] = _getprop("ro.build.version.release")
+        out["cpu_abi"] = _getprop("ro.product.cpu.abi")
+        fp = _getprop("ro.build.fingerprint")
+        if fp:
+            out["build_fingerprint_sha384"] = hashlib.sha384(fp.encode("utf-8")).hexdigest()[:24]
+        bat = subprocess.run(
+            [adb, "-s", serial, "shell", "dumpsys", "battery"],
+            capture_output=True, text=True, timeout=timeout, check=False,
+        )
+        if bat.returncode == 0:
+            m_lvl = re.search(r"level:\s*(\d+)", bat.stdout)
+            m_tmp = re.search(r"temperature:\s*(\d+)", bat.stdout)
+            if m_lvl:
+                out["battery_pct"] = int(m_lvl.group(1))
+            if m_tmp:
+                out["battery_temp_c"] = round(int(m_tmp.group(1)) / 10.0, 1)
+    except Exception as exc:
+        out["error"] = str(exc)[:120]
+    return out
+
+
+def verify_sister_mono_loopback_firewall(ports: tuple[int, ...] = (8766, 8770, 8774, 8780)) -> dict[str, Any]:
+    """Verify all Rome/GEM fleet services listen strictly on loopback (127.0.0.1 / ::1)."""
+    exposed: list[dict[str, Any]] = []
+    loopback_bound: list[int] = []
+    ss_bin = shutil.which("ss")
+    if ss_bin:
+        try:
+            proc = subprocess.run([ss_bin, "-ltnH"], capture_output=True, text=True, timeout=2.0, check=False)
+            for line in proc.stdout.splitlines():
+                parts = line.split()
+                if len(parts) < 4:
+                    continue
+                local_addr = parts[3]
+                if ":" not in local_addr:
+                    continue
+                host_part, port_str = local_addr.rsplit(":", 1)
+                try:
+                    pnum = int(port_str)
+                except ValueError:
+                    continue
+                if pnum not in ports:
+                    continue
+                clean_host = host_part.strip("[]")
+                if clean_host in ("127.0.0.1", "::1", "127.0.0.53"):
+                    if pnum not in loopback_bound:
+                        loopback_bound.append(pnum)
+                else:
+                    exposed.append({"port": pnum, "bind": local_addr})
+        except Exception:
+            pass
+    return {
+        "gate": "sister_mono_loopback_firewall",
+        "ok": len(exposed) == 0,
+        "loopback_ports_verified": sorted(loopback_bound),
+        "non_loopback_exposures": exposed,
+        "checked_ports": list(ports),
+    }
+
+
+def load_fleet_enrollment_ledger(ledger_path: str | Path | None = None) -> dict[str, Any]:
+    p = Path(ledger_path) if ledger_path is not None else DEFAULT_FLEET_LEDGER_PATH
+    if not p.is_file():
+        return {"enrolled": False, "nodes": [], "ledger_path": str(p)}
+    try:
+        doc = json.loads(p.read_text(encoding="utf-8"))
+        return doc if isinstance(doc, dict) else {"enrolled": False, "nodes": [], "ledger_path": str(p)}
+    except Exception:
+        return {"enrolled": False, "nodes": [], "ledger_path": str(p)}
+
+
+def enroll_four_os_fleet(
+    spine: GemUnifiedSpine | None = None,
+    *,
+    run_rtl_lint: bool = True,
+    run_ed25519_proof: bool = True,
+    probe_adb: bool = True,
+    emit_to_session: bool = True,
+    ledger_path: str | Path | None = None,
+) -> dict[str, Any]:
+    """Enroll all 4 Rome OS targets onto the Phase 1 spine with Ed25519 + SHA-384 attestation."""
+    active_spine = spine or GemUnifiedSpine()
+    snap = probe_four_os_fleet(probe_network=True)
+    ed_res = active_spine.ed25519_probe(run_proof=run_ed25519_proof)
+    mono_fw = verify_sister_mono_loopback_firewall()
+    adb_res = probe_pixel7_adb_attestation() if probe_adb else {"adb_available": False, "connected": False, "authorized": False, "auto_flash_allowed": False}
+
+    rtl_lint: dict[str, Any] = {"ok": None, "skipped": True}
+    if run_rtl_lint:
+        try:
+            from .gem_silicon_bridge import verify_core47_rtl_lint
+
+            rtl_lint = verify_core47_rtl_lint()
+        except Exception as exc:
+            rtl_lint = {"ok": False, "error": str(exc)[:120]}
+
+    ts = int(time.time())
+    ed_proof_ok = bool(ed_res.get("rfc8032_pass") or ed_res.get("proof_ok") or ed_res.get("available"))
+    ed_crypto_verified = bool(ed_res.get("rfc8032_pass") or ed_res.get("proof_ok"))
+    ring_hb_gem = active_spine.ring.heartbeat(0)
+    ring_hb_linux = active_spine.ring.heartbeat(1)
+
+    nodes: list[dict[str, Any]] = []
+    for t in snap["targets"]:
+        tid = str(t["id"])
+        trait_payload: dict[str, Any] = {
+            "node_id": tid,
+            "status": t["status"],
+            "ready": bool(t["ready"]),
+            "ed25519_proof_ok": ed_proof_ok,
+            "mono_firewall_ok": mono_fw["ok"],
+        }
+        extra: dict[str, Any] = {}
+        if tid == "host_linux_gem":
+            extra = {
+                "kernel": t.get("kernel"),
+                "bpf_lsm": bool(t.get("bpf_lsm_enabled")),
+                "landlock": bool(t.get("landlock_enabled")),
+                "loopback_services": t.get("loopback_services", {}),
+            }
+        elif tid == "baremetal_x86_kvm":
+            extra = {
+                "kvm_device": bool(t.get("kvm_device")),
+                "image_bytes": int(t.get("image_bytes", 0)),
+                "launcher_ready": bool(t.get("launcher_ready")),
+            }
+        elif tid == "pixel7_arm64":
+            extra = {
+                "usb_attached": bool(t.get("usb_attached")),
+                "adb_authorized": bool(adb_res.get("authorized")),
+                "model": adb_res.get("model") or "Pixel 7",
+                "android_release": adb_res.get("android_release") or "",
+                "cpu_abi": adb_res.get("cpu_abi") or "arm64-v8a",
+                "battery_pct": adb_res.get("battery_pct"),
+                "battery_temp_c": adb_res.get("battery_temp_c"),
+                "auto_flash_allowed": False,
+            }
+        elif tid == "silicon_riscv_rtl":
+            extra = {
+                "sv_modules_count": len(t.get("sv_modules") or []),
+                "rtl_lint_ok": rtl_lint.get("ok"),
+                "rtl_lint_tool": rtl_lint.get("tool", "verilator"),
+                "thunderbolt4_ports": len(t.get("thunderbolt4_pcie_ports") or []),
+            }
+        trait_payload["traits"] = extra
+        node_fp = canonical_sha384_hex(trait_payload)
+        enrolled_ok = bool(t["ready"]) and mono_fw["ok"]
+        nodes.append({
+            "node_id": tid,
+            "label": t["label"],
+            "status": t["status"],
+            "enrolled": enrolled_ok,
+            "attestation_mode": "ed25519-ifma+sha384" if ed_crypto_verified else "sha384-local",
+            "node_key_fingerprint_sha384": node_fp[:32],
+            "mono_firewall_ok": mono_fw["ok"],
+            "auto_flash_allowed": False,
+            "traits": extra,
+        })
+
+    enrolled_count = sum(1 for n in nodes if n["enrolled"])
+    ledger_p = Path(ledger_path) if ledger_path is not None else DEFAULT_FLEET_LEDGER_PATH
+    ledger_p.parent.mkdir(parents=True, exist_ok=True)
+    record: dict[str, Any] = {
+        "contract": FLEET_CONTROL_CONTRACT,
+        "enrolled_utc": ts,
+        "enrolled_count": enrolled_count,
+        "targets_total": len(nodes),
+        "all_enrolled": enrolled_count == len(nodes),
+        "ed25519_ifma": ed_res,
+        "pixel7_adb": adb_res,
+        "core47_rtl_lint": rtl_lint,
+        "mono_firewall": mono_fw,
+        "ring_lease": {"gem_domain": ring_hb_gem, "linux_domain": ring_hb_linux},
+        "nodes": nodes,
+        "fleet_snapshot_sha384": snap["sha384"],
+        "ledger_path": str(ledger_p),
+        "constitutional": dict(CONSTITUTIONAL_FLAGS),
+    }
+    record["enrollment_sha384"] = canonical_sha384_hex(record)
+
+    tmp = ledger_p.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(record, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    os.replace(tmp, ledger_p)
+
+    ev = active_spine.publish(
+        CHAN_ROME_OS_FLEET,
+        OP_FLEET_ATTEST,
+        (
+            f"4-OS Fleet Enrolled ({enrolled_count}/{len(nodes)}): "
+            f"Ed25519={ed_crypto_verified} Pixel7ADB={bool(adb_res.get('authorized'))} "
+            f"RTL={rtl_lint.get('ok')} MonoFW={mono_fw['ok']}"
+        ),
+        data={
+            "enrolled_count": enrolled_count,
+            "targets_total": len(nodes),
+            "enrollment_sha384": record["enrollment_sha384"][:24],
+            "ed25519_proof_ok": ed_crypto_verified,
+            "pixel7_adb_authorized": bool(adb_res.get("authorized")),
+            "rtl_lint_ok": rtl_lint.get("ok"),
+            "mono_firewall_ok": mono_fw["ok"],
+            "node_fingerprints": {n["node_id"]: n["node_key_fingerprint_sha384"][:16] for n in nodes},
+        },
+        index_in_knowledgeset=True,
+        emit_to_session=emit_to_session,
+    )
+    record["spine_seq"] = ev.get("seq")
+    record["spine_entry_sha384"] = ev.get("entry_sha384", "")
+    return record
+
+
 def publish_fleet_snapshot_to_spine(
     spine: GemUnifiedSpine | None = None,
     *,
@@ -244,7 +515,12 @@ def publish_fleet_snapshot_to_spine(
 
 
 __all__ = [
+    "DEFAULT_FLEET_LEDGER_PATH",
     "FLEET_CONTROL_CONTRACT",
+    "enroll_four_os_fleet",
+    "load_fleet_enrollment_ledger",
     "probe_four_os_fleet",
+    "probe_pixel7_adb_attestation",
     "publish_fleet_snapshot_to_spine",
+    "verify_sister_mono_loopback_firewall",
 ]

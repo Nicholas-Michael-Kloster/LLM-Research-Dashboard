@@ -292,8 +292,11 @@ void dri_lume_init(dri_lume_ctx_t *ctx, int32_t sample_rate) {
     ctx->spatial_3d = 1u;
     ctx->limiter_enabled = 1u;
     ctx->bypass_dsp = 0u;
+    ctx->auto_level_enabled = 1u;
     ctx->volume_pct = 0.0f;
     ctx->smoothed_gain = 1.0f;
+    ctx->auto_level_gain = 1.0f;
+    ctx->auto_level_env_sq = 0.01f;
     ctx->rms_db = -60.0f;
     ctx->peak_db = -60.0f;
     ctx->limiter_gr_db = 0.0f;
@@ -314,6 +317,8 @@ void dri_lume_reset_audio_state(dri_lume_ctx_t *ctx) {
     biquad_reset(&ctx->fx_lp);
     ctx->comp_env = 0.0;
     ctx->lfo_phase = 0.0;
+    ctx->auto_level_gain = 1.0f;
+    ctx->auto_level_env_sq = 0.01f;
     memset(ctx->delay_l, 0, sizeof(ctx->delay_l));
     memset(ctx->delay_r, 0, sizeof(ctx->delay_r));
     ctx->delay_write = 0u;
@@ -479,6 +484,14 @@ void dri_lume_set_limiter(dri_lume_ctx_t *ctx, uint8_t enabled) {
     ctx->limiter_enabled = enabled ? 1u : 0u;
 }
 
+void dri_lume_set_auto_level(dri_lume_ctx_t *ctx, uint8_t enabled) {
+    if (ctx == NULL) return;
+    ctx->auto_level_enabled = enabled ? 1u : 0u;
+    if (!ctx->auto_level_enabled) {
+        ctx->auto_level_gain = 1.0f;
+    }
+}
+
 void dri_lume_set_bypass(dri_lume_ctx_t *ctx, uint8_t bypass) {
     if (ctx == NULL) return;
     ctx->bypass_dsp = bypass ? 1u : 0u;
@@ -572,6 +585,28 @@ int32_t dri_lume_process_stereo(dri_lume_ctx_t *ctx, float *interleaved_lr, size
             refresh_eq_coeffs(ctx, 0);
         }
 
+        /* Block-level RMS auto-makeup loudness leveling (-20.0 dBFS target,
+         * voiced gate > -48 dBFS so silence/noise floor is never amplified). */
+        float block_auto_gain = 1.0f;
+        if (!ctx->bypass_dsp && ctx->limiter_enabled && ctx->auto_level_enabled) {
+            double blk_sq = 0.0;
+            for (size_t i = 0u; i < chunk; ++i) {
+                size_t idx = (pos + i) * 2u;
+                float sl = is_finite_f(interleaved_lr[idx]) ? interleaved_lr[idx] : 0.0f;
+                float sr_s = is_finite_f(interleaved_lr[idx + 1u]) ? interleaved_lr[idx + 1u] : 0.0f;
+                double m = 0.5 * ((double)sl + (double)sr_s);
+                blk_sq += m * m;
+            }
+            double blk_rms = sqrt(blk_sq / (double)chunk);
+            if (blk_rms > 0.004) { /* voiced activity above -48 dBFS */
+                double target_rms = 0.10; /* -20.0 dBFS parity with Kokoro/Zoe */
+                float desired = clamp_f((float)(target_rms / blk_rms), 0.75f, 3.50f);
+                float alpha = (desired < ctx->auto_level_gain) ? 0.25f : 0.12f;
+                ctx->auto_level_gain += alpha * (desired - ctx->auto_level_gain);
+            }
+            block_auto_gain = ctx->auto_level_gain;
+        }
+
         for (size_t i = 0u; i < chunk; ++i) {
             size_t idx = (pos + i) * 2u;
             float l = interleaved_lr[idx];
@@ -580,6 +615,10 @@ int32_t dri_lume_process_stereo(dri_lume_ctx_t *ctx, float *interleaved_lr, size
             if (!is_finite_f(r)) r = 0.0f;
 
             if (!ctx->bypass_dsp) {
+                if (block_auto_gain != 1.0f) {
+                    l *= block_auto_gain;
+                    r *= block_auto_gain;
+                }
                 /* 1. FX highpass / lowpass shaping */
                 if (ctx->use_hp) biquad_process_frame(&ctx->fx_hp, &l, &r);
                 if (ctx->use_lp) biquad_process_frame(&ctx->fx_lp, &l, &r);
