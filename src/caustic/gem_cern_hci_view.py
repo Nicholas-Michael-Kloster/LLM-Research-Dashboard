@@ -42,8 +42,16 @@ from .gem_cern_hci_engine import (
     build_cern_hci_frame,
     export_hci_frame_to_pts,
 )
+from .cern_metacognition import evaluate_all_cern_metacognition
+from .gem_cern_deep_exposure import (
+    build_deep_exposure_bundle,
+    export_deep_exposure_showcase,
+    render_deep_exposure_cairo,
+)
 from .gem_cern_protocol_viz import (
+    export_cern_7pillar_scorecard_bundle,
     export_protocol_visual_bundle,
+    render_cern_7pillar_scorecard_cairo,
     render_protocol_cairo,
 )
 
@@ -152,6 +160,12 @@ def _default_protocol_visual_dir() -> Path:
     return d
 
 
+def _default_deep_exposure_dir() -> Path:
+    d = Path.home() / "presentation-team" / "cern_deep_exposure"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
 def _default_pt2_dos_dir() -> Path | None:
     cand = Path.home() / "proprietary" / "nuclide-gem-core47-ai" / "floppy_vault" / "pt2_dos_drive" / "PT"
     return cand if cand.is_dir() else None
@@ -244,6 +258,10 @@ class GemCernHciView:
         self._last_pts_export: dict[str, Any] | None = None
         self._last_protocol_result: dict[str, Any] | None = None
         self._last_protocol_export: dict[str, Any] | None = None
+        self._last_7pillar_report: dict[str, Any] | None = None
+        self._last_exposure_bundle: dict[str, Any] | None = None
+        self._last_exposure_export: dict[str, Any] | None = None
+        self._dec_view_id: str = "visual"
         self._mode_buttons: dict[str, Gtk.Button] = {}
         self._suppress_controls: bool = False
 
@@ -483,7 +501,7 @@ class GemCernHciView:
             preset_row.pack_start(pb, False, False, 0)
 
         self._dec_mode_buttons: dict[str, Gtk.Button] = {}
-        for view_id, view_lbl in (("visual", "Waveform"), ("json", "JSON")):
+        for view_id, view_lbl in (("visual", "Waveform"), ("scorecard", "7-Pillar A_tau"), ("json", "JSON")):
             vb = Gtk.Button(label=view_lbl)
             vb.set_relief(Gtk.ReliefStyle.NONE)
             vb.set_can_focus(False)
@@ -513,6 +531,13 @@ class GemCernHciView:
         self.protocol_canvas.connect("draw", self._on_draw_protocol_waveform)
         self._dec_stack.add_named(self.protocol_canvas, "visual")
 
+        self.scorecard_canvas = Gtk.DrawingArea()
+        self.scorecard_canvas.set_size_request(380, 230)
+        self.scorecard_canvas.set_hexpand(True)
+        self.scorecard_canvas.set_vexpand(False)
+        self.scorecard_canvas.connect("draw", self._on_draw_7pillar_scorecard)
+        self._dec_stack.add_named(self.scorecard_canvas, "scorecard")
+
         dec_scroll = Gtk.ScrolledWindow()
         dec_scroll.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
         dec_scroll.set_min_content_height(150)
@@ -531,6 +556,54 @@ class GemCernHciView:
 
         self._decoder_exp.add(dec_box)
         right_col.pack_start(self._decoder_exp, False, False, 0)
+
+        # 3d. Collapsible Deep Exposure X-Ray Expander (Layers 1-3 PyCairo + VDI/PT2 Export)
+        self._exposure_exp = Gtk.Expander(label="Deep Exposure X-Ray: Eq. 3/7/Thm-15, Persistence & 2-Bit LCB RTL")
+        self._exposure_exp.set_expanded(False)
+        expo_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        expo_box.get_style_context().add_class("gem-cern-panel")
+
+        expo_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        self._expo_rev_combo = Gtk.ComboBoxText()
+        self._expo_rev_combo.append("felix", "LCB FELIX")
+        self._expo_rev_combo.append("2016", "LCB 2016")
+        self._expo_rev_combo.set_active_id("felix")
+
+        self._expo_cross_combo = Gtk.ComboBoxText()
+        self._expo_cross_combo.append("16", "16 Crossings")
+        self._expo_cross_combo.append("48", "48 Crossings")
+        self._expo_cross_combo.set_active_id("16")
+
+        refresh_expo_btn = Gtk.Button(label="Refresh X-Ray")
+        refresh_expo_btn.set_relief(Gtk.ReliefStyle.NONE)
+        refresh_expo_btn.set_can_focus(False)
+        refresh_expo_btn.get_style_context().add_class("gem-cern-action-btn")
+        refresh_expo_btn.connect("clicked", lambda *_: self.refresh_deep_exposure())
+
+        export_expo_btn = Gtk.Button(label="Export X-Ray VDI/PT2")
+        export_expo_btn.set_relief(Gtk.ReliefStyle.NONE)
+        export_expo_btn.set_can_focus(False)
+        export_expo_btn.set_tooltip_text(
+            "Export 4-quadrant Deep Exposure X-Ray as PyCairo PNG/PDF, C99 GEM VDI 3.1 (.GEM/.SVG/.PNG), and 4-slide EXPOXRAY.PTP"
+        )
+        export_expo_btn.get_style_context().add_class("gem-cern-action-btn")
+        export_expo_btn.connect("clicked", lambda *_: self.export_deep_exposure())
+
+        expo_row.pack_start(self._expo_rev_combo, False, False, 0)
+        expo_row.pack_start(self._expo_cross_combo, False, False, 0)
+        expo_row.pack_start(refresh_expo_btn, False, False, 0)
+        expo_row.pack_end(export_expo_btn, False, False, 0)
+        expo_box.pack_start(expo_row, False, False, 0)
+
+        self.exposure_canvas = Gtk.DrawingArea()
+        self.exposure_canvas.set_size_request(380, 250)
+        self.exposure_canvas.set_hexpand(True)
+        self.exposure_canvas.set_vexpand(False)
+        self.exposure_canvas.connect("draw", self._on_draw_deep_exposure)
+        expo_box.pack_start(self.exposure_canvas, True, True, 0)
+
+        self._exposure_exp.add(expo_box)
+        right_col.pack_start(self._exposure_exp, False, False, 0)
 
         stage.pack_start(right_col, False, True, 0)
         self.widget.pack_start(stage, True, True, 0)
@@ -658,7 +731,12 @@ class GemCernHciView:
         return self.decode_protocol_stream()
 
     def _set_decoder_view(self, view_id: str) -> None:
-        target = "json" if view_id == "json" else "visual"
+        target = view_id if view_id in ("visual", "scorecard", "json") else "visual"
+        self._dec_view_id = target
+        if target == "scorecard":
+            if self._last_7pillar_report is None:
+                self._last_7pillar_report = evaluate_all_cern_metacognition(cern_data_dir=self._cern_data_dir)
+            self.scorecard_canvas.queue_draw()
         self._dec_stack.set_visible_child_name(target)
         for vid, btn in self._dec_mode_buttons.items():
             ctx = btn.get_style_context()
@@ -708,10 +786,15 @@ class GemCernHciView:
         *,
         sync_pt2: bool = True,
     ) -> dict[str, Any]:
-        payload = self._last_protocol_result or self.decode_protocol_stream()
         target_dir = Path(out_dir) if out_dir is not None else _default_protocol_visual_dir()
         dos_dir = _default_pt2_dos_dir() if sync_pt2 else None
-        res = export_protocol_visual_bundle(payload, target_dir, sync_pt2_dos_dir=dos_dir)
+        if self._dec_view_id == "scorecard":
+            report = self._last_7pillar_report or evaluate_all_cern_metacognition(cern_data_dir=self._cern_data_dir)
+            self._last_7pillar_report = report
+            res = export_cern_7pillar_scorecard_bundle(report, target_dir, sync_pt2_dos_dir=dos_dir)
+        else:
+            payload = self._last_protocol_result or self.decode_protocol_stream()
+            res = export_protocol_visual_bundle(payload, target_dir, sync_pt2_dos_dir=dos_dir)
         self._last_protocol_export = res
         dos_note = ""
         dos_info = (res.get("pt2_verification") or {}).get("dos_synced")
@@ -743,6 +826,96 @@ class GemCernHciView:
         h = max(140, widget.get_allocated_height())
         payload = self._last_protocol_result or {"protocol": "STAR/Flink", "records": []}
         render_protocol_cairo(cr, payload, w, h, compact=True)
+        return False
+
+    def _on_draw_7pillar_scorecard(self, widget: Gtk.Widget, cr: cairo.Context) -> bool:
+        w = max(260, widget.get_allocated_width())
+        h = max(160, widget.get_allocated_height())
+        if self._last_7pillar_report is None:
+            self._last_7pillar_report = evaluate_all_cern_metacognition(cern_data_dir=self._cern_data_dir)
+        render_cern_7pillar_scorecard_cairo(cr, self._last_7pillar_report, w, h, compact=True)
+        return False
+
+    def refresh_deep_exposure(
+        self,
+        *,
+        crossings: int | None = None,
+        lcb_revision: str | None = None,
+        queue_draw: bool = True,
+    ) -> dict[str, Any]:
+        frame = self.current_frame
+        rev = str(lcb_revision or self._expo_rev_combo.get_active_id() or "felix")
+        if crossings is None:
+            try:
+                cross_n = int(self._expo_cross_combo.get_active_id() or "16")
+            except ValueError:
+                cross_n = 16
+        else:
+            cross_n = int(crossings)
+        cross_n = max(1, min(48, cross_n))
+        bundle = build_deep_exposure_bundle(
+            mode=frame.mode,
+            index=frame.index,
+            seed=self._helios_seed,
+            field_t=self._helios_field_t,
+            crossings=cross_n,
+            lcb_revision=rev,
+            asic="ABC",
+        )
+        self._last_exposure_bundle = bundle
+        eq7 = (bundle.get("layer1") or {}).get("eq7_bipartite_nmk") or {}
+        cake = (bundle.get("layer2") or {}).get("layer_cake_curve") or {}
+        self._emit_status(
+            f"Deep Exposure X-Ray {bundle['frame_id']} | A_tau={cake.get('a_tau', 0)} Phi4={float(cake.get('phi4', 0.0)):.3f} | "
+            f"NMK={float(eq7.get('nmk_scalar', 0.0)):.3f} ({eq7.get('scanner_state', 'OK')}) | SHA-384 {bundle['receipt_sha384'][:14]}"
+        )
+        if queue_draw:
+            self.exposure_canvas.queue_draw()
+        return bundle
+
+    def export_deep_exposure(
+        self,
+        out_dir: Path | None = None,
+        *,
+        sync_pt2: bool = True,
+    ) -> dict[str, Any]:
+        bundle = self._last_exposure_bundle or self.refresh_deep_exposure(queue_draw=False)
+        target_dir = Path(out_dir) if out_dir is not None else _default_deep_exposure_dir()
+        dos_dir = _default_pt2_dos_dir() if sync_pt2 else None
+        res = export_deep_exposure_showcase(bundle, target_dir, sync_pt2_dos_dir=dos_dir)
+        self._last_exposure_export = res
+        dos_note = ""
+        dos_info = res.get("dos_sync")
+        if dos_info:
+            dos_note = f" | PT2 {dos_info['dos_open_path']}"
+        self._emit_status(
+            f"Exported Deep Exposure X-Ray (PNG/PDF/VDI/.GEM/EXPOXRAY.PTP){dos_note} | SHA-384 {res['receipt_sha384'][:14]}"
+        )
+        if self._on_log_event is not None:
+            try:
+                self._on_log_event(
+                    {
+                        "phase": "CERN_DEEP_EXPOSURE_EXPORT",
+                        "model": "cern-hci",
+                        "frame_id": res["frame_id"],
+                        "cairo_png": res["artifacts"]["cairo_png"],
+                        "vdi_gem": res["artifacts"]["vdi_gem"],
+                        "pt2_ptp": res["artifacts"]["pt2_ptp"],
+                        "receipt_sha384": res["receipt_sha384"],
+                        "ok": res["ok"],
+                    }
+                )
+            except Exception:
+                pass
+        return res
+
+    def _on_draw_deep_exposure(self, widget: Gtk.Widget, cr: cairo.Context) -> bool:
+        w = max(360, widget.get_allocated_width())
+        h = max(240, widget.get_allocated_height())
+        bundle = self._last_exposure_bundle
+        if bundle is None:
+            bundle = self.refresh_deep_exposure(queue_draw=False)
+        render_deep_exposure_cairo(bundle, cr, w, h, compact=True)
         return False
 
     def export_pts(self, out_dir: Path | None = None) -> dict[str, Any]:

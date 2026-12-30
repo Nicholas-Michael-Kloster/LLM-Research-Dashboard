@@ -1387,9 +1387,9 @@ def build_cern_gem_pt2_slides(
                 ("FLINT READOUT", "24 DMA LINKS"),
             ),
             bullets=(
-                "Pure-Python LCB 6b8b and STAR/Flink decoders verified against recovered-hdl/.",
-                "HELIOS/MERIDIAN twin computes deterministic curved tracks r = pT / (0.2998 * B).",
-                "FLINT 24-link descriptor buffer models deterministic trigger & DMA backpressure.",
+                "Pure-Python LCB 6b8b and STAR/Flink decoders + 7-pillar Operational Metacognition (A_tau, Phi_4, D_K).",
+                "84/84 SLHC ROOT TH2F bins (161.2M entries), 53,760 ABCNx strips + 23 logs, and 212k strobe frames.",
+                "HELIOS/MERIDIAN twin computes deterministic curved tracks r = pT / (0.2998 * B) with 0 photon tracker hits.",
                 "Synthetic educational/verification models only; clearly labeled non-operational.",
             ),
         ),
@@ -1478,6 +1478,8 @@ def list_pt2_decks(pt2_root_dir: Path | None = None) -> dict[str, Any]:
         ("starwav", "STARWAV.PTP (STAR/Flink Logic-Analyzer Waveform)", pt_root / "STARWAV" / "STARWAV.PTP"),
         ("lcbwav", "LCBWAV.PTP (LCB 8b/6b Logic-Analyzer Waveform)", pt_root / "LCBWAV" / "LCBWAV.PTP"),
         ("lcbseu", "LCBSEU.PTP (LCB 8b/6b SEU & A_tau Gate Waveform)", pt_root / "LCBSEU" / "LCBSEU.PTP"),
+        ("cern7p", "CERN7P.PTP (7-Pillar CERN Operational Metacognition Scorecard)", pt_root / "CERN7P" / "CERN7P.PTP"),
+        ("expoxray", "EXPOXRAY.PTP (Deep Exposure X-Ray: Eq.3/7/Thm-15 + 2-Bit LCB RTL)", pt_root / "EXPOXRAY" / "EXPOXRAY.PTP"),
         ("sample01", "SAMPLE01.PTP (1990 Digital Research Original Demo)", pt_root / "SAMPLES" / "sample01.ptp" / "sample01.ptp"),
     ]
     for deck_id, label, ptp_file in candidates:
@@ -1550,6 +1552,10 @@ def decode_pt2_slide_for_rome(deck_id: str, filename: str, *, pt2_root_dir: Path
         base = pt_root / "LCBWAV"
     elif deck_id == "lcbseu":
         base = pt_root / "LCBSEU"
+    elif deck_id == "cern7p":
+        base = pt_root / "CERN7P"
+    elif deck_id == "expoxray":
+        base = pt_root / "EXPOXRAY"
     elif deck_id == "sample01":
         base = pt_root / "SAMPLES" / "sample01.ptp"
     elif deck_id == "cern_plates":

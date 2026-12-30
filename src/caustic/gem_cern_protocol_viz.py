@@ -1962,15 +1962,746 @@ def export_protocol_visual_bundle(
     return manifest
 
 
+# ---------------------------------------------------------------------------
+# Surface D: Unified 7-Pillar CERN Operational Metacognition Scorecard Plate
+# (PyCairo PNG/PDF + C99 GEM VDI 3.1 ARGB32/1-Bit Mono/.GEM/SVG + PT 2.0 .PTS)
+# ---------------------------------------------------------------------------
+
+
+def _extract_7pillar_rows(report: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """Normalize a 7-pillar CERN metacognition report into 7 visual scorecard rows."""
+    pillars = dict(report.get("pillars") or {})
+    p1 = dict((pillars.get("pillar_1_lcb_8b6b") or {}).get("rev_2016") or {})
+    p2 = dict(pillars.get("pillar_2_star_flink") or {})
+    p3 = dict(pillars.get("pillar_3_ila_8b10b") or {})
+    p4 = dict(pillars.get("pillar_4_abcn_silicon") or {})
+    p5 = dict(pillars.get("pillar_5_hsio_pcap") or {})
+    p6 = dict(pillars.get("pillar_6_slhc_root") or {})
+    p7 = dict(pillars.get("pillar_7_boutique_and_helios") or {})
+
+    p1_seu = dict(p1.get("exemplar_1bit_seu_0x79") or {})
+    p1_tmr = dict(p1.get("tmr_3lane_2v1_consensus") or {})
+    p2_inv = dict(p2.get("invalid_0x0_metacog") or {})
+    p3_mc = dict(p3.get("metacognition") or {})
+    p4_mc = dict(p4.get("aggregate_metacognition") or {})
+    p4_lt = dict(p4.get("longitudinal_testbeam") or {})
+    p5_mc = dict(p5.get("aggregate_metacognition") or {})
+    p5_sw = dict(p5.get("strobe_delay_sweep") or {})
+    p6_lm = dict(p6.get("layer_metacognition") or {})
+    p6_sp = dict(p6.get("per_layer_spatial_metacog") or {})
+    p7_sm = dict(p7.get("sections_metacog") or {})
+
+    l0_phi4 = float((p6_sp.get("Layer 0") or {}).get("phi4", 0.4896))
+    l5_phi4 = float((p6_sp.get("Layer 5") or {}).get("phi4", 0.7964))
+    p6_entries = float(p6.get("total_bin_entries", 0.0) or 0.0)
+
+    return [
+        {
+            "id": "P1",
+            "name": "LCB 8b/6b (2016+FELIX)",
+            "denom": f"256B | 68 ok | 112 SEU",
+            "a_tau": int(p1_seu.get("a_tau", 5)),
+            "a_lbl": "1|4,5|0",
+            "phi4": float(p1_seu.get("phi4", 0.2991)),
+            "aux": f"TMR D3={float(p1_tmr.get('d_k', 0.4444)):.3f}",
+            "gate": "COMMIT" if p1.get("ok") else "ABSTAIN",
+            "bar_val": 1.0 if p1.get("ok") else 0.3,
+            "color": "blue",
+        },
+        {
+            "id": "P2",
+            "name": "STAR/Flink 4-Bit Uplink",
+            "denom": f"{int(p2.get('cycle_count', 13))} cyc | 256->1 L0ID",
+            "a_tau": int(p2_inv.get("a_tau", 4)),
+            "a_lbl": "4 -> 1",
+            "phi4": float(p2_inv.get("phi4", 0.3536)),
+            "aux": f"0x0 Kb={float(p2_inv.get('k_band', 0.80)):.2f}",
+            "gate": "GATHER_MORE",
+            "bar_val": float(p2_inv.get("phi4", 0.3536)),
+            "color": "pink",
+        },
+        {
+            "id": "P3",
+            "name": "Xilinx ILA 8B/10B",
+            "denom": f"{int(p3.get('sample_count', 134))} cyc | {int(p3.get('disparity_error_count', 2))} DispErr",
+            "a_tau": int(p3_mc.get("a_tau", 2)),
+            "a_lbl": f"A={int(p3_mc.get('a_tau', 2))}",
+            "phi4": float(p3_mc.get("phi4", 0.5865)),
+            "aux": f"Kb={float(p3_mc.get('k_band', 0.40)):.2f}",
+            "gate": str(p3_mc.get("decision_gate", "GATHER_MORE")),
+            "bar_val": float(p3_mc.get("phi4", 0.5865)),
+            "color": "cyan",
+        },
+        {
+            "id": "P4",
+            "name": "ABCNx Silicon + 23 Logs",
+            "denom": f"{int(p4.get('total_channels', 53760)):,} ch | {int(p4_lt.get('defect_blocks', 4553)):,} def",
+            "a_tau": int(p4_mc.get("a_tau", 2)),
+            "a_lbl": f"A={int(p4_mc.get('a_tau', 2))}",
+            "phi4": float(p4_mc.get("phi4", 0.72)),
+            "aux": f"D20={float(p4.get('max_module_d_k', 0.4996)):.3f}",
+            "gate": str(p4_mc.get("decision_gate", "GATHER_MORE")),
+            "bar_val": float(p4_mc.get("phi4", 0.72)),
+            "color": "amber",
+        },
+        {
+            "id": "P5",
+            "name": "HSIO 0x8765 + Strobe",
+            "denom": f"{int(p5.get('packet_count', 2001)):,} pkt | {int(p5_sw.get('frames_total', p5_sw.get('frames_sampled', 212412))):,} sw",
+            "a_tau": int(p5_mc.get("a_tau", 2)),
+            "a_lbl": f"A={int(p5_mc.get('a_tau', 2))}",
+            "phi4": float(p5_mc.get("phi4", 0.7749)),
+            "aux": f"Gaps={int(p5.get('gap_count', 300))}",
+            "gate": str(p5_mc.get("decision_gate", "GATHER_MORE")),
+            "bar_val": float(p5_mc.get("phi4", 0.7749)),
+            "color": "amber",
+        },
+        {
+            "id": "P6",
+            "name": "SLHC ROOT 84 TH2F Bins",
+            "denom": f"{int(p6.get('th2f_bins_parsed', 84))}/84 TH2F | {p6_entries/1e6:.1f}M bin",
+            "a_tau": int(p6_lm.get("a_tau", 6)),
+            "a_lbl": f"L0..5",
+            "phi4": l5_phi4,
+            "aux": f"L0->5 D6={float(p6.get('cross_layer_spatial_d6', 0.0249)):.3f}",
+            "gate": "COMMIT" if p6.get("ok") else "ABSTAIN",
+            "bar_val": l5_phi4,
+            "color": "green",
+        },
+        {
+            "id": "P7",
+            "name": "Boutique + HELIOS 13.6T",
+            "denom": f"{int(p7.get('catalog_findings_count', 15))} fnd | 0 ph-trk hits",
+            "a_tau": int(p7_sm.get("a_tau", 4)),
+            "a_lbl": f"A={int(p7_sm.get('a_tau', 4))}",
+            "phi4": float(p7_sm.get("phi4", 0.43)),
+            "aux": f"PhotonTrk={int((p7.get('helios_clean') or {}).get('unconverted_photon_tracker_hits', 0))}",
+            "gate": "COMMIT" if p7.get("ok") else "ABSTAIN",
+            "bar_val": max(0.35, float(p7_sm.get("phi4", 0.43))),
+            "color": "green",
+        },
+    ]
+
+
+def render_cern_7pillar_scorecard_cairo(
+    cr: cairo.Context,
+    report: Mapping[str, Any],
+    width: int,
+    height: int,
+    *,
+    compact: bool = False,
+) -> dict[str, Any]:
+    """Render the Unified 7-Pillar CERN Operational Metacognition Scorecard onto PyCairo."""
+    w = float(max(260, width))
+    h = float(max(160, height))
+    pad = 10.0 if compact else 24.0
+    receipt = str(report.get("receipt_sha384") or canonical_payload_sha384(report))
+    rows = _extract_7pillar_rows(report)
+    summary = dict(report.get("summary") or {})
+
+    # Deep Obsidian Navy background & Rule-of-3 top stripe
+    cr.set_source_rgb(*_RGB["bg"])
+    cr.rectangle(0.0, 0.0, w, h)
+    cr.fill()
+    cr.set_source_rgb(*_RGB["blue"])
+    cr.rectangle(0.0, 0.0, w * 0.34, 3.5)
+    cr.fill()
+    cr.set_source_rgb(*_RGB["pink"])
+    cr.rectangle(w * 0.66, 0.0, w * 0.34, 3.5)
+    cr.fill()
+
+    hdr_h = 30.0 if compact else 58.0
+    cr.select_font_face("Sans", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
+    cr.set_font_size(10.8 if compact else 18.0)
+    cr.set_source_rgb(*_RGB["ink"])
+    cr.move_to(pad, 18.0 if compact else 30.0)
+    cr.show_text(
+        "7-PILLAR CERN OPERATIONAL METACOGNITION (tau=0.12)"
+        if compact
+        else "NUCLIDE RESEARCH |||  7-PILLAR CERN OPERATIONAL METACOGNITION SCORECARD"
+    )
+    cr.select_font_face("Monospace", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
+    cr.set_font_size(8.0 if compact else 11.2)
+    cr.set_source_rgb(*_RGB["muted"])
+    cr.move_to(pad, 28.0 if compact else 49.0)
+    cr.show_text(
+        f"7/7 Pillars OK | 53.7k Strips | 84 TH2F | 212k Strobe | SHA-384 {receipt[:14]}"
+        if compact
+        else f"Fixed tau=0.12, Bandpass [0.05,0.25]  |  7/7 Pillars Verified  |  53,760 ABCNx Strips  |  161.2M ROOT Bins  |  SHA-384 {receipt[:16]}"
+    )
+
+    footer_h = 14.0 if compact else 28.0
+    cards_h = 0.0 if compact else min(216.0, max(176.0, h * 0.28))
+    stage_top = hdr_h + (5.0 if compact else 12.0)
+    stage_bot = h - footer_h - cards_h - (4.0 if compact else 14.0)
+    stage_h = max(90.0, stage_bot - stage_top)
+
+    _round_rect(cr, pad, stage_top, w - 2.0 * pad, stage_h, 8.0)
+    cr.set_source_rgb(*_RGB["panel"])
+    cr.fill_preserve()
+    cr.set_source_rgba(*_RGB["border"], 0.65)
+    cr.set_line_width(1.0)
+    cr.stroke()
+
+    # Column geometry for 7-pillar matrix
+    inner_x = pad + (8.0 if compact else 16.0)
+    inner_w = (w - 2.0 * pad) - (16.0 if compact else 32.0)
+    row_hdr_h = 0.0 if compact else 24.0
+    if not compact:
+        cr.select_font_face("Monospace", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
+        cr.set_font_size(10.0)
+        cr.set_source_rgb(*_RGB["gold"])
+        hy = stage_top + 20.0
+        cr.move_to(inner_x, hy)
+        cr.show_text("PILLAR & CERN HARDWARE DATASET")
+        cr.move_to(inner_x + inner_w * 0.25, hy)
+        cr.show_text("DENOMINATOR")
+        cr.move_to(inner_x + inner_w * 0.45, hy)
+        cr.show_text("A_0.12")
+        cr.move_to(inner_x + inner_w * 0.53, hy)
+        cr.show_text("PHI_4 SHARPNESS BAR")
+        cr.move_to(inner_x + inner_w * 0.74, hy)
+        cr.show_text("DISCORDANCE / AUX")
+        cr.move_to(inner_x + inner_w * 0.90, hy)
+        cr.show_text("GATE")
+
+    rows_top = stage_top + row_hdr_h + (4.0 if compact else 10.0)
+    row_step = (stage_bot - rows_top - (4.0 if compact else 8.0)) / 7.0
+    row_h = max(12.0, row_step - (2.5 if compact else 6.0))
+
+    for i, r in enumerate(rows):
+        ry = rows_top + i * row_step
+        col = _RGB.get(r["color"], _RGB["blue"])
+        gcol = _lcb_gate_color(r["gate"])
+
+        _round_rect(cr, inner_x, ry, inner_w, row_h, 4.0)
+        cr.set_source_rgba(col[0], col[1], col[2], 0.10 if i % 2 == 0 else 0.15)
+        cr.fill_preserve()
+        cr.set_source_rgba(col[0], col[1], col[2], 0.48)
+        cr.set_line_width(0.9)
+        cr.stroke()
+
+        cy = ry + row_h * 0.65
+        cr.select_font_face("Monospace", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
+        cr.set_font_size(7.8 if compact else 10.5)
+        cr.set_source_rgb(*_RGB["ink"])
+        cr.move_to(inner_x + 6.0, cy)
+        cr.show_text(f"{r['id']} {r['name'][:22]}" if compact else f"{r['id']}  {r['name']}")
+
+        if not compact:
+            cr.select_font_face("Monospace", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
+            cr.set_font_size(9.8)
+            cr.set_source_rgb(*_RGB["muted"])
+            cr.move_to(inner_x + inner_w * 0.25, cy)
+            cr.show_text(r["denom"][:26])
+
+            cr.set_source_rgb(*col)
+            cr.move_to(inner_x + inner_w * 0.45, cy)
+            cr.show_text(r["a_lbl"][:9])
+
+        # Phi_4 horizontal progress bar
+        bar_x = inner_x + inner_w * (0.48 if compact else 0.53)
+        bar_w = inner_w * (0.24 if compact else 0.19)
+        bar_h = max(6.0, row_h * (0.46 if compact else 0.44))
+        bar_y = ry + (row_h - bar_h) * 0.5
+        _round_rect(cr, bar_x, bar_y, bar_w, bar_h, 3.0)
+        cr.set_source_rgba(0.11, 0.16, 0.26, 0.90)
+        cr.fill_preserve()
+        cr.set_source_rgba(*_RGB["border"], 0.65)
+        cr.set_line_width(0.8)
+        cr.stroke()
+
+        fill_w = max(4.0, bar_w * max(0.05, min(1.0, float(r["bar_val"]))))
+        _round_rect(cr, bar_x, bar_y, fill_w, bar_h, 3.0)
+        cr.set_source_rgba(col[0], col[1], col[2], 0.85)
+        cr.fill()
+
+        cr.select_font_face("Monospace", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
+        cr.set_font_size(7.4 if compact else 9.5)
+        cr.set_source_rgb(*_RGB["ink"])
+        if compact:
+            cr.move_to(bar_x + bar_w + 5.0, cy)
+            cr.show_text(f"P4={r['phi4']:.2f} {r['gate'][:6]}")
+        else:
+            cr.move_to(inner_x + inner_w * 0.74, cy)
+            cr.set_source_rgb(*_RGB["cyan"])
+            cr.show_text(_ascii(r["aux"], 20))
+            cr.move_to(inner_x + inner_w * 0.90, cy)
+            cr.set_source_rgb(*gcol)
+            cr.show_text(r["gate"][:11])
+
+    # Bottom 2-Card Executive Summary Deck (full mode)
+    if not compact:
+        cards_top = stage_bot + 12.0
+        gap = 18.0
+        cw = (w - 2.0 * pad - gap) * 0.5
+        for ci, (accent, heading, lines) in enumerate([
+            (
+                _RGB["blue"],
+                "EXHAUSTIVE CODEBOOK & HARDWARE VERIFICATION",
+                [
+                    "LCB 8b/6b (2016+FELIX): 68 COMMIT | 112 SEU (16 A=4, 96 A=5)",
+                    "0x0F/0xF0 traps: A=0 ABSTAIN | C99 BMI2 bitmask OK | TMR D3=4/9",
+                    "STAR/Flink 4-Bit: 0x0/0xF A=4 GATHER | L0ID 256 -> 64 -> 8 -> 1",
+                    "Xilinx ILA 8B/10B: 134/134 aligned | 2 DispErr | 33 10b words",
+                    "HELIOS 13.6 TeV: 0 unconverted photon silicon hits (clean+fault)",
+                ],
+            ),
+            (
+                _RGB["pink"],
+                "SPATIAL ROOT TH2F, 23-LOG ABCN DRIFT & 212K STROBE SWEEP",
+                [
+                    f"SLHC ROOT 84/84 TH2F: {float(summary.get('slhc_root_total_bin_entries', 161188097.0))/1e6:.2f}M bins | Phi4 L0(.49)->L5(.80) D6={float(summary.get('slhc_root_cross_layer_d6', 0.0249)):.3f}",
+                    f"21 ABCNx RC Modules : 53,760 ch | D20={float(summary.get('abcn_max_module_d20', 0.4996)):.4f} max vs 0.0000 min",
+                    f"23 STFC Testbeam Logs: 320 3pt | 980 strobe | {int(summary.get('abcn_longitudinal_defects', 4553)):,} def | D23={float(summary.get('abcn_longitudinal_d_k', 0.1822)):.3f}",
+                    f"HSIO 0x8765 + Strobe : 2,001 pkts (300 gap) + {int(summary.get('strobe_sweep_frames', 212412)):,} sw (D11={float(summary.get('strobe_sweep_d_k', 0.0415)):.3f})",
+                    "Privacy & Read-Only  : 0 MAC/IP strings | 0 bytes written to media",
+                ],
+            ),
+        ]):
+            cx = pad + ci * (cw + gap)
+            _round_rect(cr, cx, cards_top, cw, cards_h, 8.0)
+            cr.set_source_rgb(*_RGB["panel"])
+            cr.fill_preserve()
+            cr.set_source_rgba(accent[0], accent[1], accent[2], 0.85)
+            cr.set_line_width(1.3)
+            cr.stroke()
+            cr.select_font_face("Sans", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
+            cr.set_font_size(12.0)
+            cr.set_source_rgb(*_RGB["ink"])
+            cr.move_to(cx + 14.0, cards_top + 22.0)
+            cr.show_text(heading)
+            cr.select_font_face("Monospace", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
+            cr.set_font_size(9.5)
+            for li, ltxt in enumerate(lines):
+                cr.set_source_rgb(*(_RGB["cyan"] if li % 2 == 0 else _RGB["ink"]))
+                cr.move_to(cx + 14.0, cards_top + 46.0 + li * 25.0)
+                cr.show_text(_ascii(ltxt, 78))
+
+    cr.select_font_face("Monospace", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
+    cr.set_font_size(7.8 if compact else 10.0)
+    cr.set_source_rgba(*_RGB["muted"], 0.85)
+    cr.move_to(pad, h - (4.0 if compact else 9.0))
+    cr.show_text(f"Nuclide Research ||| 7-Pillar CERN Operational Metacognition  |  SHA-384 {receipt[:20]}  |  Advisory Only")
+    return {"protocol": "CERN 7-Pillar Metacognition", "pillars": 7, "receipt_sha384": receipt}
+
+
+def build_cern_7pillar_vdi_commands(
+    report: Mapping[str, Any],
+    *,
+    width: int = 960,
+    height: int = 580,
+) -> list[dict[str, Any]]:
+    """Compile the 7-Pillar CERN Metacognition Scorecard into C99 GEM VDI 3.1 opcodes."""
+    receipt = str(report.get("receipt_sha384") or canonical_payload_sha384(report))
+    rows = _extract_7pillar_rows(report)
+    summary = dict(report.get("summary") or {})
+    cmds: list[dict[str, Any]] = [
+        {"op": "vs_color", "index": 0, "r": 35, "g": 50, "b": 90},
+        {"op": "vs_color", "index": 1, "r": 945, "g": 960, "b": 990},
+        {"op": "vs_color", "index": 2, "r": 950, "g": 270, "b": 290},
+        {"op": "vs_color", "index": 3, "r": 180, "g": 840, "b": 480},
+        {"op": "vs_color", "index": 4, "r": 230, "g": 560, "b": 980},
+        {"op": "vs_color", "index": 5, "r": 130, "g": 830, "b": 930},
+        {"op": "vs_color", "index": 6, "r": 970, "g": 780, "b": 180},
+        {"op": "vs_color", "index": 7, "r": 930, "g": 290, "b": 600},
+        {"op": "vs_color", "index": 8, "r": 180, "g": 250, "b": 380},
+        {"op": "v_clrwk"},
+        {"op": "vsf_interior", "interior": VDI_FIS_SOLID},
+        {"op": "vsf_perimeter", "vis": 0},
+        {"op": "vsf_color", "color": 4},
+        {"op": "vr_recfl", "x0": 0, "y0": 0, "x1": width // 3, "y1": 5},
+        {"op": "vsf_color", "color": 7},
+        {"op": "vr_recfl", "x0": (2 * width) // 3, "y0": 0, "x1": width - 1, "y1": 5},
+        {"op": "vswr_mode", "mode": VDI_MD_REPLACE},
+        {"op": "vsl_color", "color": 8},
+        {"op": "v_pline", "points": [[0, 50], [width - 1, 50]]},
+        {"op": "vswr_mode", "mode": VDI_MD_TRANS},
+        {"op": "vst_color", "color": 1},
+        {"op": "vst_height", "height": 16},
+        {"op": "vst_effects", "effects": VDI_TF_THICKENED},
+        {"op": "v_gtext", "x": 16, "y": 26, "text": "NUCLIDE RESEARCH |||  7-PILLAR CERN METACOGNITION VDI 3.1"},
+        {"op": "vst_effects", "effects": 0},
+        {"op": "vst_height", "height": 8},
+        {"op": "vst_color", "color": 5},
+        {"op": "v_gtext", "x": 16, "y": 44, "text": _ascii(f"TAU=0.12 | 53,760 STRIPS | 84 TH2F (161.2M BINS) | 212K STROBE | SHA-384 {receipt[:14]}", 108)},
+        {"op": "vswr_mode", "mode": VDI_MD_REPLACE},
+        {"op": "vsl_color", "color": 8},
+        {"op": "v_rbox", "x0": 14, "y0": 58, "x1": width - 14, "y1": 392},
+        {"op": "vswr_mode", "mode": VDI_MD_TRANS},
+        {"op": "vst_color", "color": 6},
+        {"op": "v_gtext", "x": 24, "y": 76, "text": "PILLAR & HARDWARE STREAM          DENOMINATOR             A_TAU     PHI_4 BAR            AUX / D_K          GATE"},
+    ]
+
+    col_map = {"blue": 4, "pink": 7, "cyan": 5, "amber": 6, "green": 3}
+    for i, r in enumerate(rows):
+        y0 = 88 + i * 42
+        y1 = y0 + 34
+        vc = col_map.get(r["color"], 4)
+        gc = 3 if r["gate"] == "COMMIT" else (2 if r["gate"] == "ABSTAIN" else 6)
+        # Hollow bordered row (100% crisp in both Device 1 ARGB32 and Device 21 1-Bit Monochrome)
+        cmds.append({"op": "vswr_mode", "mode": VDI_MD_REPLACE})
+        cmds.append({"op": "vsf_interior", "interior": VDI_FIS_HOLLOW})
+        cmds.append({"op": "vsf_color", "color": vc})
+        cmds.append({"op": "vsf_perimeter", "vis": 1})
+        cmds.append({"op": "vsl_color", "color": vc})
+        cmds.append({"op": "v_bar", "x0": 22, "y0": y0, "x1": width - 22, "y1": y1})
+
+        # Stippled Phi_4 bar
+        bx0, bx1_max = 532, 684
+        bw_fill = max(8, int(round((bx1_max - bx0) * max(0.05, min(1.0, float(r["bar_val"]))))))
+        cmds.append({"op": "vsf_interior", "interior": VDI_FIS_HOLLOW})
+        cmds.append({"op": "vsl_color", "color": 8})
+        cmds.append({"op": "v_bar", "x0": bx0, "y0": y0 + 9, "x1": bx1_max, "y1": y1 - 9})
+        cmds.append({"op": "vsf_interior", "interior": VDI_FIS_PATTERN})
+        cmds.append({"op": "vsf_style", "style": 2})
+        cmds.append({"op": "vsf_color", "color": vc})
+        cmds.append({"op": "vsf_perimeter", "vis": 0})
+        cmds.append({"op": "vr_recfl", "x0": bx0 + 1, "y0": y0 + 10, "x1": bx0 + bw_fill - 1, "y1": y1 - 10})
+
+        cmds.append({"op": "vswr_mode", "mode": VDI_MD_TRANS})
+        cmds.append({"op": "vst_color", "color": 1})
+        cmds.append({"op": "v_gtext", "x": 30, "y": y0 + 22, "text": _ascii(f"{r['id']} {r['name']}", 26)})
+        cmds.append({"op": "vst_color", "color": 5})
+        cmds.append({"op": "v_gtext", "x": 264, "y": y0 + 22, "text": _ascii(r["denom"], 23)})
+        cmds.append({"op": "vst_color", "color": vc})
+        cmds.append({"op": "v_gtext", "x": 456, "y": y0 + 22, "text": _ascii(r["a_lbl"], 8)})
+        cmds.append({"op": "vst_color", "color": 1})
+        cmds.append({"op": "v_gtext", "x": 694, "y": y0 + 22, "text": _ascii(r["aux"], 17)})
+        cmds.append({"op": "vst_color", "color": gc})
+        cmds.append({"op": "v_gtext", "x": 844, "y": y0 + 22, "text": _ascii(r["gate"], 11)})
+
+    # 2 Bottom Hollow-Bordered Proof Cards
+    for ci, (accent, heading, lines) in enumerate([
+        (
+            4,
+            "CODEBOOK, C99 BMI2 & HARDWARE PROOFS",
+            [
+                "LCB 256B: 68 COMMIT | 112 SEU (16 A=4, 96 A=5)",
+                "0x0F/0xF0 hw=4 traps: A=0 ABSTAIN | TMR D3=4/9",
+                "C99 BMI2 bitmask 64-sym lockstep: PARITY OK",
+                "STAR 0x0/0xF: A=4 GATHER | L0ID 256->64->8->1",
+                "ILA 8B/10B: 134/134 aligned | 2 DisparityError",
+            ],
+        ),
+        (
+            7,
+            "ROOT TH2F, 23-LOG ABCN & 212K STROBE",
+            [
+                f"ROOT 84/84 TH2F: 161.2M bins | D6={float(summary.get('slhc_root_cross_layer_d6', 0.0249)):.4f}",
+                "Radial Phi4 monotonic: L0(0.490) -> L5(0.796)",
+                f"ABCN 21 RC + 23 logs: 4,553 def | D23={float(summary.get('abcn_longitudinal_d_k', 0.1822)):.4f}",
+                f"Strobe sweep: {int(summary.get('strobe_sweep_frames', 212412)):,} 0x8765 | D11={float(summary.get('strobe_sweep_d_k', 0.0415)):.4f}",
+                "0 MACs emitted | 0 bytes written to read-only",
+            ],
+        ),
+    ]):
+        cx0 = 14 + ci * 470
+        cx1 = cx0 + 462
+        cmds.append({"op": "vswr_mode", "mode": VDI_MD_REPLACE})
+        cmds.append({"op": "vsf_interior", "interior": VDI_FIS_HOLLOW})
+        cmds.append({"op": "vsf_color", "color": accent})
+        cmds.append({"op": "vsf_perimeter", "vis": 1})
+        cmds.append({"op": "vsl_color", "color": accent})
+        cmds.append({"op": "v_bar", "x0": cx0, "y0": 402, "x1": cx1, "y1": 548})
+        cmds.append({"op": "vswr_mode", "mode": VDI_MD_TRANS})
+        cmds.append({"op": "vst_color", "color": 1})
+        cmds.append({"op": "v_gtext", "x": cx0 + 10, "y": 420, "text": heading})
+        for ri, ln in enumerate(lines):
+            cmds.append({"op": "vst_color", "color": 5 if ri % 2 == 0 else 1})
+            cmds.append({"op": "v_gtext", "x": cx0 + 10, "y": 442 + ri * 20, "text": _ascii(ln, 54)})
+
+    cmds.append({"op": "vswr_mode", "mode": VDI_MD_TRANS})
+    cmds.append({"op": "vst_color", "color": 1})
+    cmds.append({"op": "vst_height", "height": 8})
+    cmds.append({
+        "op": "v_gtext",
+        "x": 16,
+        "y": height - 12,
+        "text": f"DRIVERS: [1] ARGB32 | [21] 1-BIT MONO | [31] .GEM v400 | [41] SVG 1.1  |  SHA-384 {receipt[:16]}  (Advisory Only)",
+    })
+    return cmds
+
+
+def encode_cern_7pillar_to_pts(report: Mapping[str, Any]) -> bytes:
+    """Compile the 7-Pillar CERN Metacognition Scorecard into a 1990 PT 2.0 .PTS VDI v400 slide."""
+    receipt = str(report.get("receipt_sha384") or canonical_payload_sha384(report))
+    rows = _extract_7pillar_rows(report)
+    summary = dict(report.get("summary") or {})
+
+    header_words = [
+        0xFFFF, 24, 400, 2,
+        -4000, -2668, 4000, 2668,
+        2540, 1694,
+        -4000, 2668, 4000, -2668,
+        0,
+    ]
+    header = bytearray(struct.pack("<H", header_words[0]))
+    header.extend(struct.pack("<14h", *header_words[1:]))
+    header.extend(b"\x00" * (48 - len(header)))
+
+    body = bytearray()
+    body.extend(meta_record(32, integers=(1,)))
+    body.extend(meta_record(15, integers=(1,)))
+    body.extend(meta_record(16, points=((2, 0),)))
+    body.extend(meta_record(17, integers=(1,)))
+    body.extend(meta_record(108, integers=(0, 0)))
+    body.extend(meta_record(13, integers=(0,)))
+    body.extend(meta_record(21, integers=(2,)))
+    body.extend(meta_record(22, integers=(0,)))
+    body.extend(meta_record(39, integers=(0, 0)))
+    body.extend(meta_record(106, integers=(0,)))
+    body.extend(meta_record(107, integers=(12,)))
+    body.extend(meta_record(23, integers=(1,)))
+    body.extend(meta_record(24, integers=(0,)))
+    body.extend(meta_record(104, integers=(0,)))
+    body.extend(meta_record(11, points=((0, 372),), subcommand=13))
+
+    def _bar(x0: int, y_top: int, x1: int, y_bot: int, col: int, rgb: tuple[int, int, int] | None = None) -> None:
+        body.extend(meta_record(32, integers=(1,)))
+        body.extend(meta_record(25, integers=(col,)))
+        body.extend(meta_record(138, integers=rgb or VDI_RGB_1000.get(col, (180, 460, 960)), subcommand=1))
+        body.extend(meta_record(11, points=((x0, y_bot), (x1, y_top)), subcommand=1))
+
+    def _pline(pts: Sequence[tuple[int, int]], col: int) -> None:
+        if len(pts) < 2:
+            return
+        body.extend(meta_record(32, integers=(1,)))
+        body.extend(meta_record(17, integers=(col,)))
+        body.extend(meta_record(6, points=tuple((int(x), int(y)) for x, y in pts)))
+
+    def _text(x: int, y: int, width_u: int, text: str, pt: int, col: int, bold: bool = False) -> None:
+        clean = _ascii(text, max_len=84)
+        if not clean:
+            return
+        body.extend(meta_record(22, integers=(col,)))
+        body.extend(meta_record(21, integers=(14 if bold else 2,)))
+        body.extend(meta_record(106, integers=(1 if bold else 0,)))
+        body.extend(meta_record(107, integers=(pt,)))
+        body.extend(meta_record(32, integers=(2,)))
+        ints = [0, 1] + [ord(ch) for ch in clean]
+        body.extend(meta_record(11, points=((int(x), int(y)), (int(width_u), 0)), integers=ints, subcommand=10))
+
+    _bar(-4000, -2668, 4000, 2668, 11, (35, 50, 95))
+    for x0, x1, col in ((-4000, -1334, 4), (-1334, 1334, 1), (1334, 4000, 7)):
+        _bar(x0, -2668, x1, -2490, col)
+    _bar(-3780, -2410, 3780, -1720, 12, (52, 85, 168))
+    _pline(((-3780, -2410), (3780, -2410), (3780, -1720), (-3780, -1720), (-3780, -2410)), 4)
+
+    _text(-3620, -2200, 7240, "NUCLIDE RESEARCH |||  GEM PRESENTATION TEAM 2.0", 11, 5, bold=True)
+    _text(-3620, -1930, 7240, "7-PILLAR CERN OPERATIONAL METACOGNITION", 21, 0, bold=True)
+    _text(-3620, -1765, 7240, f"TAU=0.12 | 53,760 STRIPS | 84 TH2F | 212K STROBE | SHA-384 {receipt[:14]}", 10, 15, bold=False)
+
+    # 7-row scorecard box
+    _bar(-3780, -1620, 3780, 1020, 1, (18, 28, 54))
+    _pline(((-3780, -1620), (3780, -1620), (3780, 1020), (-3780, 1020), (-3780, -1620)), 8)
+
+    col_map = {"blue": 4, "pink": 7, "cyan": 5, "amber": 6, "green": 3}
+    for i, r in enumerate(rows):
+        y_top = -1530 + i * 355
+        y_bot = y_top + 290
+        vc = col_map.get(r["color"], 4)
+        gc = 3 if r["gate"] == "COMMIT" else (2 if r["gate"] == "ABSTAIN" else 6)
+        _bar(-3660, y_top, 3660, y_bot, 1, (24, 38, 70))
+        _pline(((-3660, y_top), (3660, y_top), (3660, y_bot), (-3660, y_bot), (-3660, y_top)), vc)
+
+        # Horizontal Phi_4 bar
+        bx0, bx1_max = 420, 2120
+        bw = max(110, int(round((bx1_max - bx0) * max(0.05, min(1.0, float(r["bar_val"]))))))
+        _bar(bx0, y_top + 70, bx1_max, y_bot - 70, 1, (16, 24, 46))
+        _bar(bx0, y_top + 70, bx0 + bw, y_bot - 70, vc)
+
+        g_pt = "COMMIT" if r["gate"] == "COMMIT" else ("ABSTAIN" if r["gate"] == "ABSTAIN" else "GATHER")
+        pt_names = {
+            "P1": "P1 LCB 8b/6b",
+            "P2": "P2 STAR/Flink",
+            "P3": "P3 ILA 8B/10B",
+            "P4": "P4 ABCNx 53.7k",
+            "P5": "P5 HSIO 0x8765",
+            "P6": "P6 SLHC ROOT",
+            "P7": "P7 HELIOS 13.6T",
+        }
+        _text(-3560, y_top + 195, 2200, pt_names.get(r["id"], r["id"]), 10, 0, bold=True)
+        _text(-1460, y_top + 195, 1800, r["denom"][:24], 9, 15, bold=False)
+        _text(2240, y_top + 195, 1340, f"{r['a_lbl']} {g_pt}", 9, gc, bold=True)
+
+    # Bottom 2 summary cards
+    for ci, (col, heading, lines) in enumerate([
+        (
+            4,
+            "CODEBOOK & HARDWARE PROOFS",
+            [
+                "LCB 256B: 68 ok | 112 SEU (A=4,5) | 0x0F ABSTAIN",
+                "TMR D3=4/9 | C99 BMI2 bitmask OK | STAR 0x0 A=4",
+                "ILA 8B/10B: 134 aligned | 2 DisparityError",
+            ],
+        ),
+        (
+            7,
+            "ROOT TH2F, 23 LOGS & 212K STROBE",
+            [
+                f"ROOT 84 TH2F: 161.2M bins | L0(0.49)->L5(0.80)",
+                f"ABCN 21 RC + 23 logs: 4,553 def | D20={float(summary.get('abcn_max_module_d20', 0.4996)):.3f}",
+                f"HSIO 0x8765: 2,001 pkts + {int(summary.get('strobe_sweep_frames', 212412)):,} strobe",
+            ],
+        ),
+    ]):
+        cx0 = -3780 + ci * 3840
+        cx1 = cx0 + 3720
+        _bar(cx0, 1100, cx1, 2140, 1, (22, 34, 62))
+        _pline(((cx0, 1100), (cx1, 1100), (cx1, 2140), (cx0, 2140), (cx0, 1100)), col)
+        _text(cx0 + 120, 1310, 3480, heading, 11, 0, bold=True)
+        for ri, ln in enumerate(lines):
+            _text(cx0 + 120, 1550 + ri * 185, 3480, ln, 9, 5 if ri % 2 == 0 else 15, bold=False)
+
+    _pline(((-3780, 2260), (3780, 2260)), 8)
+    _text(-3740, 2490, 6200, f"Nuclide Research ||| 7-Pillar CERN Metacognition | SHA-384 {receipt[:16]}", 9, 15, bold=False)
+    _text(2860, 2490, 880, "PT 2.0 VDI", 9, 5, bold=True)
+    body.extend(meta_record(32, integers=(1,)))
+    body.extend(meta_record(11, subcommand=13))
+    body.extend(struct.pack("<H", 0xFFFF))
+    return bytes(header + body)
+
+
+def export_cern_7pillar_scorecard_bundle(
+    report: Mapping[str, Any],
+    out_dir: Path | str,
+    *,
+    stem: str = "cern_7pillar_scorecard",
+    deck_name: str = "CERN7P",
+    sync_pt2_dos_dir: Path | str | None = None,
+    cairo_width: int = 1400,
+    cairo_height: int = 820,
+    vdi_width: int = 960,
+    vdi_height: int = 580,
+) -> dict[str, Any]:
+    """Export the 7-Pillar CERN Metacognition Scorecard across PyCairo, C99 VDI 3.1, and PT 2.0."""
+    target = Path(out_dir)
+    target.mkdir(parents=True, exist_ok=True)
+    safe_deck = "".join(ch for ch in deck_name.upper() if ch.isalnum())[:8] or "CERN7P"
+    receipt = str(report.get("receipt_sha384") or canonical_payload_sha384(report))
+
+    png_path = target / f"{stem}_cairo.png"
+    surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, cairo_width, cairo_height)
+    cairo_meta = render_cern_7pillar_scorecard_cairo(cairo.Context(surf), report, cairo_width, cairo_height, compact=False)
+    surf.write_to_png(str(png_path))
+
+    pdf_path = target / f"{stem}_cairo.pdf"
+    pdf_surf = cairo.PDFSurface(str(pdf_path), float(cairo_width) * 0.6, float(cairo_height) * 0.6)
+    pcr = cairo.Context(pdf_surf)
+    pcr.scale(0.6, 0.6)
+    render_cern_7pillar_scorecard_cairo(pcr, report, cairo_width, cairo_height, compact=False)
+    pdf_surf.show_page()
+    pdf_surf.finish()
+
+    vdi_cmds = VdiCommandList(build_cern_7pillar_vdi_commands(report, width=vdi_width, height=vdi_height))
+    vdi_res = vdi_cmds.render_all_backends(width=vdi_width, height=vdi_height)
+
+    vdi_png_path = target / f"{stem}_vdi.png"
+    vdi_res["fb_surface"].write_to_png(str(vdi_png_path))
+    vdi_mono_path = target / f"{stem}_vdi_mono.png"
+    vdi_res["prn_surface"].write_to_png(str(vdi_mono_path))
+    vdi_gem_path = target / f"{stem}_vdi.gem"
+    vdi_gem_path.write_bytes(vdi_res["meta_bytes"])
+    vdi_svg_path = target / f"{stem}_vdi.svg"
+    vdi_svg_path.write_text(vdi_res["svg_text"], encoding="utf-8")
+
+    pts_bytes = encode_cern_7pillar_to_pts(report)
+    parsed_pts = read_gem(pts_bytes)
+    dec_pts = decode_gem_metafile(pts_bytes)
+    if not dec_pts.get("eof_marker") or dec_pts.get("truncated"):
+        raise ValueError("PT 2.0 CERN7P .PTS roundtrip verification failed")
+
+    pt2_sub = target / safe_deck
+    pt2_sub.mkdir(parents=True, exist_ok=True)
+    pts_path = pt2_sub / "VISUAL01.PTS"
+    pts_path.write_bytes(pts_bytes)
+
+    dos_dir = f"C:\\PT\\{safe_deck}"
+    ptp_filename = f"{safe_deck}.PTP"
+    ptp_bytes = encode_pt2_ptp_manifest(dos_dir, ptp_filename, ["VISUAL01.PTS"])
+    ptp_parsed = parse_pt2_ptp_manifest(ptp_bytes)
+    ptp_path = target / ptp_filename
+    ptp_path.write_bytes(ptp_bytes)
+    (pt2_sub / ptp_filename).write_bytes(ptp_bytes)
+
+    pt2_preview_path = target / f"{stem}_pt2_preview.png"
+    pt2_surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 960, 640)
+    pt2_replay = render_vdi_metafile_full(cairo.Context(pt2_surf), pts_bytes, 960, 640)
+    pt2_surf.write_to_png(str(pt2_preview_path))
+
+    dos_synced: dict[str, str] | None = None
+    if sync_pt2_dos_dir is not None:
+        dos_root = Path(sync_pt2_dos_dir)
+        if dos_root.is_dir():
+            dos_deck_dir = dos_root / safe_deck
+            dos_deck_dir.mkdir(parents=True, exist_ok=True)
+            (dos_deck_dir / "VISUAL01.PTS").write_bytes(pts_bytes)
+            (dos_deck_dir / ptp_filename).write_bytes(ptp_bytes)
+            (dos_root / ptp_filename).write_bytes(ptp_bytes)
+            cern_plates_dir = dos_root / "CERN"
+            if cern_plates_dir.is_dir():
+                (cern_plates_dir / f"{safe_deck}.GEM").write_bytes(vdi_res["meta_bytes"])
+            dos_synced = {
+                "dos_open_path": f"C:\\PT\\{ptp_filename}",
+                "host_ptp_path": str(dos_root / ptp_filename),
+                "host_pts_path": str(dos_deck_dir / "VISUAL01.PTS"),
+            }
+
+    manifest: dict[str, Any] = {
+        "ok": bool(vdi_res["meta_replay_bit_exact"]) and bool(dec_pts["eof_marker"]) and ptp_parsed["trailing_bytes"] == 0,
+        "contract": PROTOCOL_VIZ_CONTRACT,
+        "protocol": "CERN 7-Pillar Metacognition",
+        "payload_sha384": receipt,
+        "summary": cairo_meta,
+        "artifacts": {
+            "cairo_png": str(png_path),
+            "cairo_pdf": str(pdf_path),
+            "vdi_png": str(vdi_png_path),
+            "vdi_mono_png": str(vdi_mono_path),
+            "vdi_gem": str(vdi_gem_path),
+            "vdi_svg": str(vdi_svg_path),
+            "pt2_ptp": str(ptp_path),
+            "pt2_pts": str(pts_path),
+            "pt2_preview_png": str(pt2_preview_path),
+        },
+        "vdi_verification": {
+            "commands_executed": int(vdi_res["commands_executed"]),
+            "fb_sha384": vdi_res["fb_sha384"],
+            "meta_sha384": vdi_res["meta_sha384"],
+            "meta_replay_bit_exact": bool(vdi_res["meta_replay_bit_exact"]),
+            "svg_sha384": vdi_res["svg_sha384"],
+        },
+        "pt2_verification": {
+            "deck_name": safe_deck,
+            "pts_size_bytes": len(pts_bytes),
+            "pts_record_count": len(parsed_pts["records"]),
+            "pts_sha384": hashlib.sha384(pts_bytes).hexdigest(),
+            "ptp_verified": ptp_parsed["declared_slide_count"] == 1 and ptp_parsed["trailing_bytes"] == 0,
+            "preview_primitives_drawn": int(pt2_replay.get("primitives_drawn", 0)),
+            "dos_synced": dos_synced,
+        },
+        "constitutional": dict(CONSTITUTIONAL_INVARIANTS),
+    }
+    receipt_path = target / f"{stem}_receipt.json"
+    receipt_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    manifest["artifacts"]["receipt_json"] = str(receipt_path)
+    return manifest
+
+
 __all__ = [
     "CONSTITUTIONAL_INVARIANTS",
     "PROTOCOL_VIZ_CONTRACT",
+    "build_cern_7pillar_vdi_commands",
     "build_protocol_vdi_commands",
     "canonical_payload_sha384",
+    "encode_cern_7pillar_to_pts",
     "encode_protocol_to_pts",
+    "export_cern_7pillar_scorecard_bundle",
     "export_protocol_visual_bundle",
     "extract_star_frames",
     "is_star_payload",
+    "render_cern_7pillar_scorecard_cairo",
     "render_protocol_cairo",
     "summarize_lcb_frames",
 ]

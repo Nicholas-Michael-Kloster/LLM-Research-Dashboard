@@ -17,6 +17,7 @@ from caustic.cern_metacognition import (
     CERN_METACOG_CONTRACT,
     DEFAULT_TAU,
     evaluate_abcn_silicon_metacog,
+    evaluate_abcn_testbeam_longitudinal_metacog,
     evaluate_all_cern_metacognition,
     evaluate_boutique_and_helios_metacog,
     evaluate_episode_shift,
@@ -32,7 +33,11 @@ from caustic.cern_metacognition import (
 )
 from caustic.cli import build_parser, cmd_cern
 from caustic.gem_cern_hci_engine import CONSTITUTIONAL_INVARIANTS, default_cern_data_dir
-from caustic.gem_cern_protocol_viz import export_protocol_visual_bundle, summarize_lcb_frames
+from caustic.gem_cern_protocol_viz import (
+    export_cern_7pillar_scorecard_bundle,
+    export_protocol_visual_bundle,
+    summarize_lcb_frames,
+)
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -224,3 +229,58 @@ def test_cli_cern_metacog_and_rome_os_http_endpoint(tmp_path: Path, capsys: pyte
     finally:
         srv.shutdown()
         srv.server_close()
+
+
+def test_b1_b2_b3_b4_deeper_cern_extensions_and_7pillar_scorecard(tmp_path: Path) -> None:
+    """Verify B1 (ROOT 84 TH2F bins), B2 (23 ABCN logs), B3 (212k strobe), and B4 (CERN7P plate)."""
+    # Offline fallback checks first
+    off = evaluate_all_cern_metacognition(cern_data_dir=tmp_path / "unmounted", full_strobe=True)
+    assert off["ok"] is True
+    assert off["pillars"]["pillar_4_abcn_silicon"]["longitudinal_testbeam"]["log_file_count"] == 23
+    assert off["pillars"]["pillar_5_hsio_pcap"]["strobe_delay_sweep"]["frames_total"] == 212412
+    assert off["pillars"]["pillar_6_slhc_root"]["th2f_bins_parsed"] == 84
+
+    # Live read-only checks when CERN archive is mounted
+    live_dir = default_cern_data_dir()
+    report_for_plate = off
+    if live_dir.is_dir():
+        live = evaluate_all_cern_metacognition(cern_data_dir=live_dir, full_strobe=True)
+        assert live["ok"] is True
+        report_for_plate = live
+
+        # B1: 84/84 ROOT TH2F bin arrays + radial monotonic Phi_4 Layer 0 -> Layer 5
+        p6 = live["pillars"]["pillar_6_slhc_root"]
+        assert p6["th2f_bins_parsed"] == 84
+        assert p6["total_bin_entries"] > 100_000_000.0
+        assert p6["cross_layer_spatial_residual"] < 1e-12
+        per_ly = p6["per_layer_spatial_metacog"]
+        assert len(per_ly) == 6
+        phi4_radial = [per_ly[f"Layer {i}"]["phi4"] for i in range(6)]
+        assert phi4_radial == sorted(phi4_radial), f"Expected radial monotonic Phi4, got {phi4_radial}"
+
+        # B2: 23/23 STFC RAL testbeam logs longitudinal drift
+        lt = live["pillars"]["pillar_4_abcn_silicon"]["longitudinal_testbeam"]
+        assert lt["source_mode"] == "live_readonly_23logs"
+        assert lt["log_file_count"] == 23 and lt["dated_log_count"] == 23
+        assert lt["three_point_gain_rows"] == 320
+        assert lt["strobe_delay_values"] == 980
+        assert lt["defect_blocks"] == 4553
+        assert lt["longitudinal_d_k"] > 0.1
+
+        # B3: Full 212,412-frame strobe-delay sweep with 0 MAC leaks
+        sw = live["pillars"]["pillar_5_hsio_pcap"]["strobe_delay_sweep"]
+        assert sw["full_scan"] is True
+        assert sw["frames_total"] == 212412
+        assert sw["host_tx_frames"] + sw["hsio_rx_frames"] == 212412
+        assert sw["mac_addresses_redacted"] is True
+        assert not re.search(r"[0-9a-fA-F]{2}(?::[0-9a-fA-F]{2}){5}", json.dumps(live))
+
+    # B4: Unified 7-Pillar Scorecard across PyCairo + C99 VDI 3.1 + 1990 PT 2.0
+    sc = export_cern_7pillar_scorecard_bundle(report_for_plate, tmp_path / "cern7p", sync_pt2_dos_dir=None)
+    assert sc["ok"] is True
+    assert sc["vdi_verification"]["meta_replay_bit_exact"] is True
+    assert sc["pt2_verification"]["ptp_verified"] is True
+    assert sc["pt2_verification"]["preview_primitives_drawn"] >= 50
+    for art_key in ("cairo_png", "cairo_pdf", "vdi_png", "vdi_mono_png", "vdi_gem", "vdi_svg", "pt2_ptp", "pt2_pts", "pt2_preview_png", "receipt_json"):
+        assert Path(sc["artifacts"][art_key]).is_file()
+

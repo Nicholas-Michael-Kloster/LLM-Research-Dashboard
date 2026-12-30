@@ -3481,7 +3481,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     crn.add_argument(
         "cern_action",
-        choices=["status", "findings", "docs", "decode-lcb", "decode-star", "helios", "decks", "export-pt2", "audit-bench", "metacog", "deep-hw", "export-hci-pt2"],
+        choices=["status", "findings", "docs", "decode-lcb", "decode-star", "helios", "decks", "export-pt2", "audit-bench", "metacog", "deep-hw", "export-hci-pt2", "exposure"],
         default="status",
         nargs="?",
     )
@@ -3494,10 +3494,13 @@ def build_parser() -> argparse.ArgumentParser:
     crn.add_argument("--revision", default="2016", choices=["2016", "felix"], help="LCB 8b/6b HDL revision (2016 recovered-hdl or felix 2017-2022)")
     crn.add_argument("--seed", type=int, default=20261106)
     crn.add_argument("--crossing", type=int, default=0)
+    crn.add_argument("--crossings", type=int, default=16, help="Number of crossings for multi-crossing Deep Exposure persistence (1..48)")
+    crn.add_argument("--mode", default="helios_twin", choices=["helios_twin", "live_gem", "entry040", "cern_real"], help="Data mode for `cern exposure`")
     crn.add_argument("--field", type=float, default=2.0)
     crn.add_argument("--limit", type=int, default=25)
     crn.add_argument("--render", default="", help="Output directory to render decoded LCB/STAR waveform bundle (PNG/PDF/VDI/SVG/GEM/PT2)")
     crn.add_argument("--sync-pt2", action="store_true", help="Also sync compiled .PTP/.PTS deck to local DOSBox C:\\PT\\ drive")
+    crn.add_argument("--full-strobe", action="store_true", help="Stream all 212,412 frames in wireshark_strobe_delay.txt.gz for Pillar 5")
     crn.add_argument("--json", action="store_true")
 
     garch = sub.add_parser(
@@ -4977,9 +4980,9 @@ def cmd_cern(args: argparse.Namespace) -> int:
     elif act == "metacog":
         from .cern_metacognition import evaluate_all_cern_metacognition
 
-        out = evaluate_all_cern_metacognition()
+        out = evaluate_all_cern_metacognition(full_strobe=bool(getattr(args, "full_strobe", False)))
         if getattr(args, "render", ""):
-            from .gem_cern_protocol_viz import export_protocol_visual_bundle
+            from .gem_cern_protocol_viz import export_cern_7pillar_scorecard_bundle, export_protocol_visual_bundle
 
             target_dir = Path(args.render)
             dos_dir = (
@@ -4995,7 +4998,42 @@ def cmd_cern(args: argparse.Namespace) -> int:
                 "LCBWAV": export_protocol_visual_bundle(lcb_nom, target_dir, stem="lcb_8b6b_waveform", deck_name="LCBWAV", sync_pt2_dos_dir=dos_dir),
                 "LCBSEU": export_protocol_visual_bundle(lcb_seu, target_dir, stem="lcb_seu_metacog", deck_name="LCBSEU", sync_pt2_dos_dir=dos_dir),
                 "STARWAV": export_protocol_visual_bundle(star_demo, target_dir, stem="star_flink_waveform", deck_name="STARWAV", sync_pt2_dos_dir=dos_dir),
+                "CERN7P": export_cern_7pillar_scorecard_bundle(out, target_dir, stem="cern_7pillar_scorecard", deck_name="CERN7P", sync_pt2_dos_dir=dos_dir),
             }
+    elif act == "exposure":
+        from .gem_cern_deep_exposure import build_deep_exposure_bundle, export_deep_exposure_showcase
+
+        raw_in = str(getattr(args, "input", "") or "").strip()
+        lcb_pairs: list[tuple[str, str]] | None = None
+        if raw_in:
+            parsed_pairs: list[tuple[str, str]] = []
+            for seg in raw_in.replace(";", ",").split(","):
+                toks = seg.strip().split()
+                if len(toks) == 2:
+                    parsed_pairs.append((toks[0], toks[1]))
+            if parsed_pairs:
+                lcb_pairs = parsed_pairs
+        out = build_deep_exposure_bundle(
+            mode=str(getattr(args, "mode", "helios_twin") or "helios_twin"),
+            index=max(0, int(args.crossing)),
+            seed=int(args.seed),
+            field_t=float(args.field),
+            crossings=max(1, min(48, int(getattr(args, "crossings", 16) or 16))),
+            lcb_pairs=lcb_pairs,
+            lcb_revision=str(getattr(args, "revision", "felix") or "felix"),
+            asic=str(getattr(args, "asic", "ABC") or "ABC"),
+        )
+        if getattr(args, "render", ""):
+            dos_dir = (
+                Path.home() / "proprietary" / "nuclide-gem-core47-ai" / "floppy_vault" / "pt2_dos_drive" / "PT"
+                if getattr(args, "sync_pt2", False)
+                else None
+            )
+            out["showcase_export"] = export_deep_exposure_showcase(
+                out,
+                Path(args.render),
+                sync_pt2_dos_dir=dos_dir if (dos_dir is not None and dos_dir.is_dir()) else None,
+            )
     else:
         raise ValueError(f"unknown cern action: {act}")
     print(json.dumps(out, indent=2))
