@@ -176,6 +176,7 @@ class GemWallpaperSpec:
 
 
 BUILT_IN_WALLPAPERS: tuple[GemWallpaperSpec, ...] = (
+    GemWallpaperSpec("11_american_flag", "American Flag", "11_american_flag.jpg", "Dignified 50-star, 13-stripe American Flag with subtle woven textile shading."),
     GemWallpaperSpec("00_optical_corridor", "Optical Corridor", "00_optical_corridor.jpg", "Default 3D vanishing-point architectural corridor with a Nuclide blue-to-pink optical grid over deep obsidian."),
     GemWallpaperSpec("01_obsidian_horizon", "Obsidian Horizon", "01_obsidian_horizon.jpg", "Velvety obsidian sky with crisp architectural vanishing-point perspective grid."),
     GemWallpaperSpec("02_optical_prism", "Optical Prism", "02_optical_prism.jpg", "Flowing blue, frost-white, and pink optical silk waves over deep obsidian."),
@@ -187,7 +188,6 @@ BUILT_IN_WALLPAPERS: tuple[GemWallpaperSpec, ...] = (
     GemWallpaperSpec("08_rose_quartz_dawn", "Rose Quartz Dawn", "08_rose_quartz_dawn.jpg", "Twilight transition from midnight violet through layered rose-quartz horizons."),
     GemWallpaperSpec("09_deep_ocean_contour", "Ocean Contours", "09_deep_ocean_contour.jpg", "Smooth bathymetric elevation contour lines over deep abyssal blue."),
     GemWallpaperSpec("10_midnight_ribbon", "Harmonic Envelope", "10_midnight_ribbon.jpg", "Sweeping blue-white-pink harmonic envelope curves over matte black."),
-    GemWallpaperSpec("11_american_flag", "American Flag", "11_american_flag.jpg", "Dignified 50-star, 13-stripe American Flag with subtle woven textile shading."),
 )
 
 BUILT_IN_WALLPAPER_BY_ID: dict[str, GemWallpaperSpec] = {w.id: w for w in BUILT_IN_WALLPAPERS}

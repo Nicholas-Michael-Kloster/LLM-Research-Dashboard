@@ -69,7 +69,7 @@ def test_curated_wallpapers_gallery_exists_and_renders() -> None:
     from caustic.gem_os_shell import default_canvas_layout, normalize_canvas_layout
 
     assert len(BUILT_IN_WALLPAPERS) == 12
-    assert BUILT_IN_WALLPAPERS[0].id == "00_optical_corridor"
+    assert BUILT_IN_WALLPAPERS[0].id == "11_american_flag"
     assert DEFAULT_CANVAS_WALLPAPER == "builtin:00_optical_corridor"
     assert default_canvas_layout()["bg_image"] == DEFAULT_CANVAS_WALLPAPER
     assert normalize_canvas_layout(None)["bg_image"] == DEFAULT_CANVAS_WALLPAPER
