@@ -518,12 +518,22 @@ class GemPresentationTeamView:
         self._syncing_panel_combo: bool = False
         self._panel_desks_loaded: set[str] = set()
 
+        from .gem_aes_vdi_wm import GemAesVdiPresentationView, open_aes_vdi_presentation_window
         from .gem_agent_pt_lab import default_desk_path
         from .gem_agent_pt_shell import AgentGemPtShell
         from .gem_in_pt_shell import GemInsidePresentationTeamShell
         from .gem_panel_pt import PANEL_PT_SPECS
         from .gem_pt_studio import GemPresentationTeamStudio
 
+        self._aes_vdi_view = GemAesVdiPresentationView(
+            on_status=on_status,
+            on_popout=lambda: open_aes_vdi_presentation_window(
+                telemetry=self._aes_vdi_view.desktop._telemetry,
+                on_status=on_status,
+                on_launch_1990_pt2=self._launch_pt2,
+            ),
+            on_launch_1990_pt2=self._launch_pt2,
+        )
         self._gem_in_pt = GemInsidePresentationTeamShell(on_status=on_status)
         self._agent_space = AgentGemPtShell(session_id="presentation_team", on_status=on_status)
         if default_desk_path().is_file():
@@ -731,11 +741,12 @@ class GemPresentationTeamView:
         sc.add(self._tv)
         outer.pack_start(sc, True, True, 0)
 
+        self._mode_stack.add_titled(self._aes_vdi_view.widget, "aes_vdi_wm", "AES + VDI Window")
         self._mode_stack.add_titled(self._agent_space.widget, "antigravity_space", "Antigravity Space")
         self._mode_stack.add_titled(self._gem_in_pt.widget, "gem_in_pt", "GEM-in-PT Live")
         self._mode_stack.add_titled(self._studio.widget, "studio", "Balma-Fitler VDI Studio")
         self._mode_stack.add_titled(outer, "vault", "1990 Vault & Fleet")
-        self._mode_stack.set_visible_child_name("antigravity_space")
+        self._mode_stack.set_visible_child_name("aes_vdi_wm")
         root.pack_start(self._mode_stack, True, True, 0)
 
         self._refresh_gen: int = 0
@@ -897,6 +908,17 @@ class GemPresentationTeamView:
         summ = bundle.get("summary") or {}
         n_ev = int(summ.get("n_events", len(evs)))
         n_mod = len(summ.get("models") or ())
+        if hasattr(self, "_aes_vdi_view"):
+            self._aes_vdi_view.set_telemetry(
+                {
+                    "n_events": n_ev,
+                    "n_models": n_mod,
+                    "a_tau": float(summ.get("mean_a_tau", 1.0) or 1.0),
+                    "phi4": float(summ.get("mean_phi4", 0.884) or 0.884),
+                    "vpin": float(summ.get("mean_vpin", 0.14) or 0.14),
+                    "session_id": str(bundle.get("session_id", pid)),
+                }
+            )
         self._panel_badge_lbl.set_text(
             f"[{bundle.get('label', pid)}] {n_ev:,} ev · {n_mod} models · {bundle.get('dos_name', '')}.PTP"
         )

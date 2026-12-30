@@ -48,6 +48,21 @@ static int check_reentrant(const dri_aes_ctx_t *ctx) {
  * Initialization & Application Registry
  * ========================================================================= */
 
+size_t dri_aes_ctx_size(void) {
+    return sizeof(dri_aes_ctx_t);
+}
+
+int32_t dri_aes_set_desktop(dri_aes_ctx_t *ctx, int16_t x, int16_t y, int16_t w, int16_t h) {
+    if (!ctx || w <= 0 || h <= 0) {
+        return DRI_AES_ERR_INVAL;
+    }
+    ctx->desktop.g_x = x;
+    ctx->desktop.g_y = y;
+    ctx->desktop.g_w = w;
+    ctx->desktop.g_h = h;
+    return DRI_AES_OK;
+}
+
 int32_t dri_aes_init(dri_aes_ctx_t *ctx, int16_t desk_w, int16_t desk_h, int16_t char_w, int16_t char_h) {
     if (!ctx || desk_w <= 0 || desk_h <= 0) {
         return DRI_AES_ERR_INVAL;
@@ -507,10 +522,24 @@ int32_t dri_aes_wind_update(dri_aes_ctx_t *ctx, int16_t ap_id, int32_t code) {
     return DRI_AES_ERR_INVAL;
 }
 
+static void copy_cstr_bounded(char *dst, size_t cap, const char *src) {
+    size_t i = 0u;
+    if (!dst || cap == 0u) return;
+    if (src) {
+        while (i + 1u < cap && src[i] != '\0') {
+            dst[i] = src[i];
+            i++;
+        }
+    }
+    dst[i] = '\0';
+}
+
 int32_t dri_aes_wind_calc(int32_t wc_type, uint16_t kind, const dri_grect_t *in_r, dri_grect_t *out_r) {
-    int16_t top_h   = (kind & 0x0001u) ? 18 : 2; /* NAME title bar */
-    int16_t bot_h   = (kind & 0x0020u) ? 14 : 2; /* HSLIDE bar */
-    int16_t right_w = (kind & 0x0040u) ? 14 : 2; /* VSLIDE bar */
+    int16_t title_h = (kind & DRI_WK_NAME) ? 18 : 2;
+    int16_t info_h  = (kind & DRI_WK_INFO) ? 16 : 0;
+    int16_t top_h   = (int16_t)(title_h + info_h);
+    int16_t bot_h   = (kind & (DRI_WK_HSLIDE | DRI_WK_SIZER)) ? 14 : 2;
+    int16_t right_w = (kind & (DRI_WK_VSLIDE | DRI_WK_SIZER)) ? 14 : 2;
     int16_t left_w  = 2;
     if (!in_r || !out_r) return DRI_AES_ERR_INVAL;
     if (wc_type == DRI_WC_WORK) {
@@ -528,6 +557,24 @@ int32_t dri_aes_wind_calc(int32_t wc_type, uint16_t kind, const dri_grect_t *in_
         return DRI_AES_OK;
     }
     return DRI_AES_ERR_INVAL;
+}
+
+static dri_grect_t clamp_win_rect(const dri_aes_ctx_t *ctx, const dri_grect_t *in_r) {
+    dri_grect_t r = *in_r;
+    int16_t min_w = 140;
+    int16_t min_h = 88;
+    int16_t min_y = ctx->desktop.g_y;
+    int16_t max_x = (int16_t)(ctx->desktop.g_x + ctx->desktop.g_w - 48);
+    int16_t max_y = (int16_t)(ctx->desktop.g_y + ctx->desktop.g_h - 32);
+    if (r.g_w < min_w) r.g_w = min_w;
+    if (r.g_h < min_h) r.g_h = min_h;
+    if (r.g_w > ctx->desktop.g_w) r.g_w = ctx->desktop.g_w;
+    if (r.g_h > ctx->desktop.g_h) r.g_h = ctx->desktop.g_h;
+    if (r.g_y < min_y) r.g_y = min_y;
+    if (r.g_x + r.g_w < ctx->desktop.g_x + 48) r.g_x = (int16_t)(ctx->desktop.g_x + 48 - r.g_w);
+    if (r.g_x > max_x) r.g_x = max_x;
+    if (r.g_y > max_y) r.g_y = max_y;
+    return r;
 }
 
 int32_t dri_aes_wind_create(dri_aes_ctx_t *ctx, int16_t ap_id, uint16_t kind, const dri_grect_t *full_r, int16_t *out_wh) {
@@ -559,6 +606,8 @@ int32_t dri_aes_wind_open(dri_aes_ctx_t *ctx, int16_t wh, const dri_grect_t *cur
     w = &ctx->wins[wh - 1];
     if (!w->allocated) return DRI_AES_ERR_NOTFOUND;
     w->curr = *curr_r;
+    w->prev = *curr_r;
+    w->is_fulled = 0u;
     (void)dri_aes_wind_calc(DRI_WC_WORK, w->kind, &w->curr, &w->work);
     w->open = 1u;
     w->z_order = ctx->next_z++;
@@ -595,6 +644,221 @@ int32_t dri_aes_wind_top(dri_aes_ctx_t *ctx, int16_t wh) {
     ctx->wins[wh - 1].z_order = ctx->next_z++;
     ctx->top_whandle = wh;
     return DRI_AES_OK;
+}
+
+int32_t dri_aes_wind_set_curr(dri_aes_ctx_t *ctx, int16_t wh, const dri_grect_t *curr_r) {
+    dri_aes_win_t *w;
+    if (!ctx || !curr_r || wh < 1 || wh > (int16_t)DRI_AES_MAX_WINS) return DRI_AES_ERR_INVAL;
+    if (check_reentrant(ctx) != DRI_AES_OK) return DRI_AES_ERR_REENTRANT;
+    w = &ctx->wins[wh - 1];
+    if (!w->allocated) return DRI_AES_ERR_NOTFOUND;
+    w->prev = w->curr;
+    w->curr = clamp_win_rect(ctx, curr_r);
+    w->is_fulled = 0u;
+    (void)dri_aes_wind_calc(DRI_WC_WORK, w->kind, &w->curr, &w->work);
+    return DRI_AES_OK;
+}
+
+int32_t dri_aes_wind_full(dri_aes_ctx_t *ctx, int16_t wh) {
+    dri_aes_win_t *w;
+    dri_grect_t target;
+    if (!ctx || wh < 1 || wh > (int16_t)DRI_AES_MAX_WINS) return DRI_AES_ERR_INVAL;
+    if (check_reentrant(ctx) != DRI_AES_OK) return DRI_AES_ERR_REENTRANT;
+    w = &ctx->wins[wh - 1];
+    if (!w->allocated || !w->open) return DRI_AES_ERR_NOTFOUND;
+    if (w->is_fulled) {
+        target = w->prev;
+        w->is_fulled = 0u;
+    } else {
+        w->prev = w->curr;
+        target = w->full;
+        if (target.g_w <= 0 || target.g_h <= 0) target = ctx->desktop;
+        w->is_fulled = 1u;
+    }
+    w->curr = clamp_win_rect(ctx, &target);
+    (void)dri_aes_wind_calc(DRI_WC_WORK, w->kind, &w->curr, &w->work);
+    return DRI_AES_OK;
+}
+
+int32_t dri_aes_wind_set_title(dri_aes_ctx_t *ctx, int16_t wh, const char *title) {
+    if (!ctx || wh < 1 || wh > (int16_t)DRI_AES_MAX_WINS) return DRI_AES_ERR_INVAL;
+    if (!ctx->wins[wh - 1].allocated) return DRI_AES_ERR_NOTFOUND;
+    copy_cstr_bounded(ctx->wins[wh - 1].title, sizeof(ctx->wins[wh - 1].title), title);
+    return DRI_AES_OK;
+}
+
+int32_t dri_aes_wind_set_info(dri_aes_ctx_t *ctx, int16_t wh, const char *info) {
+    if (!ctx || wh < 1 || wh > (int16_t)DRI_AES_MAX_WINS) return DRI_AES_ERR_INVAL;
+    if (!ctx->wins[wh - 1].allocated) return DRI_AES_ERR_NOTFOUND;
+    copy_cstr_bounded(ctx->wins[wh - 1].info, sizeof(ctx->wins[wh - 1].info), info);
+    return DRI_AES_OK;
+}
+
+int32_t dri_aes_wind_set_slider(dri_aes_ctx_t *ctx, int16_t wh, int32_t is_vert, uint16_t pos, uint16_t size) {
+    dri_aes_win_t *w;
+    if (!ctx || wh < 1 || wh > (int16_t)DRI_AES_MAX_WINS) return DRI_AES_ERR_INVAL;
+    w = &ctx->wins[wh - 1];
+    if (!w->allocated) return DRI_AES_ERR_NOTFOUND;
+    if (pos > 1000u) pos = 1000u;
+    if (size < 80u) size = 80u;
+    if (size > 1000u) size = 1000u;
+    if (is_vert) {
+        w->vslide = pos;
+        w->vslsiz = size;
+    } else {
+        w->hslide = pos;
+        w->hslsiz = size;
+    }
+    return DRI_AES_OK;
+}
+
+int32_t dri_aes_wind_get_rect(const dri_aes_ctx_t *ctx, int16_t wh, int32_t field, dri_grect_t *out_r) {
+    const dri_aes_win_t *w;
+    if (!ctx || !out_r || wh < 1 || wh > (int16_t)DRI_AES_MAX_WINS) return DRI_AES_ERR_INVAL;
+    w = &ctx->wins[wh - 1];
+    if (!w->allocated) return DRI_AES_ERR_NOTFOUND;
+    switch (field) {
+        case DRI_WF_WORKXYWH: *out_r = w->work; return DRI_AES_OK;
+        case DRI_WF_CURRXYWH: *out_r = w->curr; return DRI_AES_OK;
+        case DRI_WF_PREVXYWH: *out_r = w->prev; return DRI_AES_OK;
+        case DRI_WF_FULLXYWH: *out_r = w->full; return DRI_AES_OK;
+        default: return DRI_AES_ERR_INVAL;
+    }
+}
+
+int32_t dri_aes_wind_get_meta(const dri_aes_ctx_t *ctx, int16_t wh,
+                              int16_t *out_open, int16_t *out_z, uint16_t *out_kind,
+                              uint16_t *out_hslide, uint16_t *out_vslide,
+                              uint16_t *out_hslsiz, uint16_t *out_vslsiz,
+                              char *out_title, size_t title_cap,
+                              char *out_info, size_t info_cap) {
+    const dri_aes_win_t *w;
+    if (!ctx || wh < 1 || wh > (int16_t)DRI_AES_MAX_WINS) return DRI_AES_ERR_INVAL;
+    w = &ctx->wins[wh - 1];
+    if (!w->allocated) return DRI_AES_ERR_NOTFOUND;
+    if (out_open)   *out_open   = (int16_t)w->open;
+    if (out_z)      *out_z      = w->z_order;
+    if (out_kind)   *out_kind   = w->kind;
+    if (out_hslide) *out_hslide = w->hslide;
+    if (out_vslide) *out_vslide = w->vslide;
+    if (out_hslsiz) *out_hslsiz = w->hslsiz;
+    if (out_vslsiz) *out_vslsiz = w->vslsiz;
+    if (out_title && title_cap > 0u) copy_cstr_bounded(out_title, title_cap, w->title);
+    if (out_info  && info_cap  > 0u) copy_cstr_bounded(out_info,  info_cap,  w->info);
+    return DRI_AES_OK;
+}
+
+int32_t dri_aes_wind_get_top(const dri_aes_ctx_t *ctx) {
+    if (!ctx) return DRI_AES_NIL;
+    return (int32_t)ctx->top_whandle;
+}
+
+int32_t dri_aes_wind_z_order(const dri_aes_ctx_t *ctx, int16_t *out_handles, uint16_t cap, uint16_t *out_count) {
+    int16_t tmp[DRI_AES_MAX_WINS];
+    uint16_t n = 0u, i, j;
+    if (!ctx || !out_handles || !out_count) return DRI_AES_ERR_INVAL;
+    for (i = 0u; i < DRI_AES_MAX_WINS; ++i) {
+        if (ctx->wins[i].allocated && ctx->wins[i].open) {
+            tmp[n++] = (int16_t)(i + 1u);
+        }
+    }
+    /* Insertion sort back-to-front by ascending z_order */
+    for (i = 1u; i < n; ++i) {
+        int16_t key = tmp[i];
+        int16_t kz = ctx->wins[key - 1].z_order;
+        j = i;
+        while (j > 0u && ctx->wins[tmp[j - 1u] - 1].z_order > kz) {
+            tmp[j] = tmp[j - 1u];
+            j--;
+        }
+        tmp[j] = key;
+    }
+    if (n > cap) n = cap;
+    for (i = 0u; i < n; ++i) out_handles[i] = tmp[i];
+    *out_count = n;
+    return DRI_AES_OK;
+}
+
+int32_t dri_aes_wind_find(const dri_aes_ctx_t *ctx, int16_t mx, int16_t my) {
+    int16_t best_wh = 0;
+    int16_t best_z = -1;
+    uint32_t i;
+    if (!ctx) return 0;
+    for (i = 0u; i < DRI_AES_MAX_WINS; ++i) {
+        const dri_aes_win_t *w = &ctx->wins[i];
+        if (w->allocated && w->open && point_in_rect(mx, my, &w->curr)) {
+            if (w->z_order > best_z) {
+                best_z = w->z_order;
+                best_wh = (int16_t)(i + 1u);
+            }
+        }
+    }
+    return (int32_t)best_wh;
+}
+
+int32_t dri_aes_wind_hit_test(const dri_aes_ctx_t *ctx, int16_t wh, int16_t mx, int16_t my) {
+    const dri_aes_win_t *w;
+    int16_t rx, ry, x1, y1, title_h, info_h, bot_h, right_w;
+    if (!ctx || wh < 1 || wh > (int16_t)DRI_AES_MAX_WINS) return DRI_WHIT_NONE;
+    w = &ctx->wins[wh - 1];
+    if (!w->allocated || !w->open || !point_in_rect(mx, my, &w->curr)) return DRI_WHIT_NONE;
+    if (point_in_rect(mx, my, &w->work)) return DRI_WHIT_WORK;
+
+    rx = w->curr.g_x;
+    ry = w->curr.g_y;
+    x1 = (int16_t)(rx + w->curr.g_w);
+    y1 = (int16_t)(ry + w->curr.g_h);
+    title_h = (w->kind & DRI_WK_NAME) ? 18 : 2;
+    info_h  = (w->kind & DRI_WK_INFO) ? 16 : 0;
+    bot_h   = (w->kind & (DRI_WK_HSLIDE | DRI_WK_SIZER)) ? 14 : 2;
+    right_w = (w->kind & (DRI_WK_VSLIDE | DRI_WK_SIZER)) ? 14 : 2;
+
+    /* Title bar strip */
+    if ((w->kind & DRI_WK_NAME) && my >= ry && my < (int16_t)(ry + title_h)) {
+        if ((w->kind & DRI_WK_CLOSER) && mx < (int16_t)(rx + 20)) return DRI_WHIT_CLOSER;
+        if ((w->kind & DRI_WK_FULLER) && mx >= (int16_t)(x1 - 20)) return DRI_WHIT_FULLER;
+        return DRI_WHIT_TITLE;
+    }
+    /* Info line strip */
+    if ((w->kind & DRI_WK_INFO) && my >= (int16_t)(ry + title_h) && my < (int16_t)(ry + title_h + info_h)) {
+        return DRI_WHIT_INFO;
+    }
+    /* Bottom-right sizer corner */
+    if ((w->kind & DRI_WK_SIZER) && mx >= (int16_t)(x1 - right_w) && my >= (int16_t)(y1 - bot_h)) {
+        return DRI_WHIT_SIZER;
+    }
+    /* Right vertical scrollbar */
+    if ((w->kind & DRI_WK_VSLIDE) && mx >= (int16_t)(x1 - right_w) &&
+        my >= (int16_t)(ry + title_h + info_h) && my < (int16_t)(y1 - bot_h)) {
+        if ((w->kind & DRI_WK_UPARROW) && my < (int16_t)(ry + title_h + info_h + 14)) return DRI_WHIT_UPARROW;
+        if ((w->kind & DRI_WK_DNARROW) && my >= (int16_t)(y1 - bot_h - 14)) return DRI_WHIT_DNARROW;
+        return DRI_WHIT_VSLIDE;
+    }
+    /* Bottom horizontal scrollbar */
+    if ((w->kind & DRI_WK_HSLIDE) && my >= (int16_t)(y1 - bot_h) && mx < (int16_t)(x1 - right_w)) {
+        if ((w->kind & DRI_WK_LFARROW) && mx < (int16_t)(rx + 16)) return DRI_WHIT_LFARROW;
+        if ((w->kind & DRI_WK_RTARROW) && mx >= (int16_t)(x1 - right_w - 16)) return DRI_WHIT_RTARROW;
+        return DRI_WHIT_HSLIDE;
+    }
+    return DRI_WHIT_BORDER;
+}
+
+int32_t dri_aes_wind_post_msg(dri_aes_ctx_t *ctx, int16_t wh, int16_t msg_type,
+                              int16_t p4, int16_t p5, int16_t p6, int16_t p7) {
+    int16_t msg[8];
+    const dri_aes_win_t *w;
+    if (!ctx || wh < 1 || wh > (int16_t)DRI_AES_MAX_WINS) return DRI_AES_ERR_INVAL;
+    w = &ctx->wins[wh - 1];
+    if (!w->allocated) return DRI_AES_ERR_NOTFOUND;
+    msg[0] = msg_type;
+    msg[1] = 0; /* AES sender */
+    msg[2] = 0; /* 0 extra bytes */
+    msg[3] = wh;
+    msg[4] = p4;
+    msg[5] = p5;
+    msg[6] = p6;
+    msg[7] = p7;
+    return dri_aes_appl_write(ctx, w->owner_ap_id, 16u, msg);
 }
 
 /* Exact geometric subtraction of occluder `occ` from `list[0..*count]` into disjoint ORECTs */
@@ -681,6 +945,22 @@ int32_t dri_aes_wind_next_xywh(dri_aes_ctx_t *ctx, int16_t wh, dri_grect_t *out_
         return DRI_AES_OK;
     }
     *out_box = ctx->orects[ctx->orect_cursor++];
+    return DRI_AES_OK;
+}
+
+int32_t dri_aes_wind_all_orects(dri_aes_ctx_t *ctx, int16_t wh, dri_grect_t *out_rects, uint16_t cap, uint16_t *out_count) {
+    dri_grect_t box;
+    uint16_t n = 0u;
+    if (!ctx || !out_rects || !out_count) return DRI_AES_ERR_INVAL;
+    if (dri_aes_wind_first_xywh(ctx, wh, &box) != DRI_AES_OK) {
+        *out_count = 0u;
+        return DRI_AES_ERR_INVAL;
+    }
+    while (box.g_w > 0 && box.g_h > 0 && n < cap) {
+        out_rects[n++] = box;
+        if (dri_aes_wind_next_xywh(ctx, wh, &box) != DRI_AES_OK) break;
+    }
+    *out_count = n;
     return DRI_AES_OK;
 }
 

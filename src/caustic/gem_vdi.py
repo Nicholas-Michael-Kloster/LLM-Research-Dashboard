@@ -333,6 +333,10 @@ def _bind_lib(lib: ctypes.CDLL) -> None:
     lib.gem_vqt_fontinfo.restype = c_i16
     lib.gem_v_get_pixel.argtypes = [p_void, c_i16, c_i16, c_i16, p_i16, p_i16]
     lib.gem_v_get_pixel.restype = c_i16
+    lib.gem_vro_cpyfm.argtypes = [
+        p_void, c_i16, c_i16, p_i16, ctypes.POINTER(_GemVdiMfdb), ctypes.POINTER(_GemVdiMfdb)
+    ]
+    lib.gem_vro_cpyfm.restype = None
 
 
 @dataclass
@@ -828,6 +832,51 @@ class GemVdiEngine:
         if rc != 0:
             raise ValueError(f"gem_vdi_replay_metafile failed with status {rc}")
         return int(recs.value)
+
+    def blit_workstation(
+        self,
+        dst_handle: int,
+        src_engine: "GemVdiEngine",
+        src_handle: int,
+        dst_x: int,
+        dst_y: int,
+        *,
+        wr_mode: int = 3,
+    ) -> None:
+        """Blit another VDI raster workstation into dst_handle via C99 gem_vro_cpyfm (obeys active vs_clip)."""
+        src_slot = src_engine._wks.get(src_handle)
+        if src_slot is None or src_slot.fb_buf is None:
+            return
+        w, h = int(src_slot.width), int(src_slot.height)
+        src_mfdb = _GemVdiMfdb(
+            fd_addr=ctypes.addressof(src_slot.fb_buf),
+            fd_w=w,
+            fd_h=h,
+            fd_wdwidth=(w + 15) >> 4,
+            fd_stand=0,
+            fd_nplanes=int(src_slot.nplanes),
+            fd_r1=0,
+            fd_r2=0,
+            fd_r3=0,
+        )
+        dst_mfdb = _GemVdiMfdb(
+            fd_addr=None,
+            fd_w=0,
+            fd_h=0,
+            fd_wdwidth=0,
+            fd_stand=0,
+            fd_nplanes=0,
+            fd_r1=0,
+            fd_r2=0,
+            fd_r3=0,
+        )
+        pxy = (ctypes.c_int16 * 8)(
+            0, 0, w - 1, h - 1,
+            int(dst_x), int(dst_y), int(dst_x) + w - 1, int(dst_y) + h - 1,
+        )
+        self._lib.gem_vro_cpyfm(
+            self._ctx, int(dst_handle), int(wr_mode), pxy, ctypes.byref(src_mfdb), ctypes.byref(dst_mfdb)
+        )
 
     def get_stats(self, handle: int) -> dict[str, int]:
         ops, spans, px, clips = ctypes.c_uint64(), ctypes.c_uint64(), ctypes.c_uint64(), ctypes.c_uint64()

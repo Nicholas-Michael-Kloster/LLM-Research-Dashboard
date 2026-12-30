@@ -30,7 +30,7 @@ CEIL_dri_gem_vdi_opt  := 12288
 CEIL_dri_scan_raster  := 8192
 CEIL_gem_vdi          := 81920
 
-.PHONY: all verify verify-reactor verify-vdi verify-strict shared clean list-cores
+.PHONY: all verify verify-reactor verify-vdi verify-aes verify-strict shared clean list-cores
 
 all: verify
 
@@ -74,9 +74,15 @@ verify-vdi: $(BUILD_DIR)
 	@$(CC) $(ASAN_FLAGS) -Wpedantic gem_vdi.c test_gem_vdi.c -o $(BUILD_DIR)/test_gem_vdi
 	@$(BUILD_DIR)/test_gem_vdi
 
+verify-aes: $(BUILD_DIR)
+	@echo "[GATE] dri_gem_aes.c + dri_gem_vdi.c (C99 strict + ASan/UBSan)"
+	@$(CC) $(ASAN_FLAGS) dri_gem_aes.c dri_gem_vdi.c test_dri_gem_aes_vdi.c -o $(BUILD_DIR)/test_dri_gem_aes_vdi
+	@$(BUILD_DIR)/test_dri_gem_aes_vdi
+
 shared:
 	@$(CC) $(SHARED_FLAGS) gem_reactor.c -o libgem_reactor.so
 	@$(CC) $(SHARED_FLAGS) gem_vdi.c -o libgem_vdi.so
+	@$(CC) $(SHARED_FLAGS) dri_gem_aes.c dri_gem_vdi.c -o libdri_gem_aes.so
 	@$(CC) $(SHARED_FLAGS) dri_unified_ring.c -o libdri_unified_ring.so
 	@$(CC) $(SHARED_FLAGS) dri_aes_vdi_core.c -o libdri_aes_vdi_core.so
 	@$(CC) $(SHARED_FLAGS) dri_gem_vdi_opt.c -o libdri_gem_vdi_opt.so
@@ -87,7 +93,7 @@ shared:
 	@$(CC) $(SHARED_FLAGS) dri_scan_raster.c -o libdri_scan_raster.so
 	@echo "[OK] Built optimized zero-PLT shared C99 libraries"
 
-verify: verify-strict verify-reactor verify-vdi shared
+verify: verify-strict verify-reactor verify-vdi verify-aes shared
 	@echo "[PASS] All Silicon-Down Distillation C99 gates succeeded."
 
 clean:

@@ -3604,8 +3604,8 @@ def build_parser() -> argparse.ArgumentParser:
         "action",
         nargs="?",
         default="verify",
-        choices=["studio", "verify", "export", "replay", "fonts", "status"],
-        help="Action: studio (launch GTK3 VDI Studio), verify (4-backend bit-exact parity), export (.GEM/.SVG/.PNG), replay (.GEM->PNG), fonts, status.",
+        choices=["studio", "pt-window", "pt-verify", "verify", "export", "replay", "fonts", "status"],
+        help="Action: studio (GTK3 VDI Studio), pt-window (Presentation Team in C99 AES+VDI window), pt-verify (headless AES+VDI ORECT proof), verify (4-backend parity), export, replay, fonts, status.",
     )
     vdi_p.add_argument("--preset", default="dri_showcase", help="Preset name (dri_showcase, halbwachs_schematic, font_and_effects, contour_and_bezier, or all for verify).")
     vdi_p.add_argument("--input", default="", help="Input .GEM metafile path for replay.")
@@ -3613,6 +3613,18 @@ def build_parser() -> argparse.ArgumentParser:
     vdi_p.add_argument("--width", type=int, default=640, help="Workstation width in RC pixels.")
     vdi_p.add_argument("--height", type=int, default=440, help="Workstation height in RC pixels.")
     vdi_p.add_argument("--json", action="store_true")
+
+    br_p = sub.add_parser(
+        "bug-radar",
+        help="Entry 049 Zero-Execution Bug Radar: AST backward-slice, contract omission, cross-family VPIN & Tricorder triage.",
+    )
+    br_p.add_argument("file", help="Path to a Python file to scan strictly without executing or importing it.")
+    br_p.add_argument("--entry-point", default="", help="Target function name inside FILE (defaults to last top-level def).")
+    br_p.add_argument("--spec", default="", help="Optional specification or docstring contract text.")
+    br_p.add_argument("--peer", action="append", default=[], help="Optional peer Python file(s) for cross-family AST claim-graph collision.")
+    br_p.add_argument("--ollama-peer", action="append", default=[], help="Optional local Ollama model(s) for 1-token PASS/FAIL verification probe.")
+    br_p.add_argument("--mutants", action="store_true", help="Include 1-operator competent-programmer mutant loci preview.")
+    br_p.add_argument("--json", action="store_true", help="Emit structured JSON receipt.")
     return ap
 
 
@@ -5584,6 +5596,30 @@ def cmd_vdi(args: argparse.Namespace) -> int:
         from .gem_vdi_studio import launch_gem_vdi_studio
         return launch_gem_vdi_studio(initial_preset=preset)
 
+    if action == "pt-window":
+        from .gem_aes_vdi_wm import open_aes_vdi_presentation_window
+        open_aes_vdi_presentation_window(
+            width=max(960, w if w != 640 else 1200),
+            height=max(600, h if h != 440 else 740),
+            standalone_main=True,
+        )
+        return 0
+
+    if action == "pt-verify":
+        from .gem_aes_vdi_wm import GemAesVdiDesktop
+        desk = GemAesVdiDesktop(width=1200, height=740)
+        desk.layout_cascade()
+        desk.show_orects = True
+        st = desk.render()
+        out_dir = Path(args.out).expanduser() if args.out else Path(tempfile.gettempdir()) / "gem_aes_vdi_pt"
+        out_dir.mkdir(parents=True, exist_ok=True)
+        png_res = desk.export_active_slide("png", out_dir / "pt_aes_vdi_desktop.png")
+        gem_res = desk.export_active_slide("gem", out_dir / "pt_aes_vdi_slide.gem")
+        svg_res = desk.export_active_slide("svg", out_dir / "pt_aes_vdi_slide.svg")
+        res = {"ok": True, "state": st, "png": png_res, "gem": gem_res, "svg": svg_res}
+        print(json.dumps(res, indent=2) if args.json else f"PASS AES+VDI Presentation Team: top=w{st['top_window']} png={png_res['path']} sha384={st['framebuffer_sha384'][:16]}")
+        return 0
+
     if action == "fonts":
         eng = GemVdiEngine()
         wk = eng.open_workstation(VDI_DEV_SCREEN_ARGB32, w, h)
@@ -5692,6 +5728,36 @@ def cmd_vdi(args: argparse.Namespace) -> int:
                 f".GEM={r['meta_bytes']}B SVG={r['svg_bytes']}B sha384={r['fb_sha384'][:16]}"
             )
     return 0 if all_ok else 1
+
+
+def cmd_bug_radar(args: argparse.Namespace) -> int:
+    from .gem_bug_radar import scan_python_file
+
+    rep = scan_python_file(
+        args.file,
+        spec=str(getattr(args, "spec", "") or ""),
+        entry_point=str(getattr(args, "entry_point", "") or ""),
+        peer_files=list(getattr(args, "peer", []) or []),
+        ollama_peers=list(getattr(args, "ollama_peer", []) or []),
+        include_mutants=bool(getattr(args, "mutants", False)),
+    )
+    if getattr(args, "json", False):
+        print(json.dumps(rep, indent=2, ensure_ascii=True))
+    else:
+        st = rep["static_hygiene"]
+        print(
+            f"[GEM BUG-RADAR | ZERO-EXECUTION] decision={rep['decision']} "
+            f"score={rep['radar_score']:.3f} static={st['static_defect_score']:.3f} "
+            f"crit_spans={rep['critical_ast_span_count']} archetype={rep['ast_claim_archetype']} "
+            f"sha384={rep['receipt_sha384'][:16]}"
+        )
+        if rep["top_critical_spans"]:
+            print("  Critical backward-slice spans:")
+            for sp in rep["top_critical_spans"][:4]:
+                print(f"    L{sp['line']}:{sp['col']} [{sp['ast_kind']}] {sp['snippet']}")
+        if rep["spec_contract"]["contracts_missing"]:
+            print("  Missing spec guards:", ", ".join(rep["spec_contract"]["contracts_missing"]))
+    return 0 if rep["decision"] != "FLAG_BUG" else 1
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -5834,6 +5900,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "reactor": cmd_reactor,
         "foundry": cmd_foundry,
         "vdi": cmd_vdi,
+        "bug-radar": cmd_bug_radar,
     }[args.cmd](args)
 
 

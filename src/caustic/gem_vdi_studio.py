@@ -217,6 +217,11 @@ class GemVdiStudioView:
         btn_open.connect("clicked", self._on_open_gem_dialog)
         top.pack_end(btn_open, False, False, 2)
 
+        btn_pt_aes = Gtk.Button(label="PT AES Window")
+        btn_pt_aes.set_tooltip_text("Launch Presentation Team 2.0 inside C99 GEM AES + VDI 3.1 multi-window desktop")
+        btn_pt_aes.connect("clicked", self._on_open_pt_aes_window)
+        top.pack_end(btn_pt_aes, False, False, 2)
+
         btn_verify = Gtk.Button(label="Verify Parity")
         btn_verify.get_style_context().add_class("suggested-action")
         btn_verify.connect("clicked", lambda *_: self.verify_and_report_parity())
@@ -471,6 +476,12 @@ class GemVdiStudioView:
         return sc
 
     # ---- Signal Handlers ----
+
+    def _on_open_pt_aes_window(self, *_args: Any) -> None:
+        from .gem_aes_vdi_wm import open_aes_vdi_presentation_window
+
+        open_aes_vdi_presentation_window(on_status=self._emit_status)
+        self._emit_status("Opened Presentation Team 2.0 inside C99 GEM AES + VDI 3.1 window.")
 
     def _on_tool_toggled(self, btn: Gtk.RadioButton, tool_id: str) -> None:
         if btn.get_active():

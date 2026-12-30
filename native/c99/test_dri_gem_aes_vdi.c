@@ -276,6 +276,55 @@ static void test_aes_objects_orects_evnt_ipc_and_tape(void) {
         assert(g_fb32[2 * 64 + 2] == 0u);
         assert(dri_vdi_vs_clip(&vdi, vwk, 0, NULL) == DRI_VDI_OK);
     }
+
+    /* 9. Interactive AES Window Manager extensions (move, full, sliders, z-order, hit-test, IPC) */
+    {
+        int16_t w3 = 0;
+        dri_grect_t w3_full = {0, 24, 640, 456};
+        dri_grect_t w3_init = {40, 40, 320, 220};
+        dri_grect_t w3_moved = {90, 60, 340, 240};
+        dri_grect_t got = {0, 0, 0, 0};
+        int16_t z_handles[DRI_AES_MAX_WINS];
+        uint16_t z_cnt = 0u;
+        char tbuf[40], ibuf[64];
+        int16_t is_open = 0, zv = 0;
+        uint16_t knd = 0u, hs = 0u, vs = 0u, hsz = 0u, vsz = 0u;
+        int16_t msg[8];
+
+        assert(dri_aes_ctx_size() == sizeof(dri_aes_ctx_t));
+        assert(dri_aes_set_desktop(&aes, 0, 24, 640, 456) == DRI_AES_OK);
+        assert(dri_aes_wind_create(&aes, ap1, DRI_WK_ALL, &w3_full, &w3) == DRI_AES_OK);
+        assert(dri_aes_wind_set_title(&aes, w3, "PRESENTATION TEAM 2.0") == DRI_AES_OK);
+        assert(dri_aes_wind_set_info(&aes, w3, "Slide 1/6 | VDI 3.1") == DRI_AES_OK);
+        assert(dri_aes_wind_open(&aes, w3, &w3_init) == DRI_AES_OK);
+        assert(dri_aes_wind_get_top(&aes) == w3);
+        assert(dri_aes_wind_find(&aes, 50, 50) == w3);
+        /* Hit-test closer, fuller, title, info, sizer, work */
+        assert(dri_aes_wind_hit_test(&aes, w3, 45, 45) == DRI_WHIT_CLOSER);
+        assert(dri_aes_wind_hit_test(&aes, w3, 355, 45) == DRI_WHIT_FULLER);
+        assert(dri_aes_wind_hit_test(&aes, w3, 180, 48) == DRI_WHIT_TITLE);
+        assert(dri_aes_wind_hit_test(&aes, w3, 180, 62) == DRI_WHIT_INFO);
+        assert(dri_aes_wind_hit_test(&aes, w3, 355, 255) == DRI_WHIT_SIZER);
+        assert(dri_aes_wind_hit_test(&aes, w3, 180, 120) == DRI_WHIT_WORK);
+        /* Move + resize + full toggle */
+        assert(dri_aes_wind_set_curr(&aes, w3, &w3_moved) == DRI_AES_OK);
+        assert(dri_aes_wind_get_rect(&aes, w3, DRI_WF_CURRXYWH, &got) == DRI_AES_OK);
+        assert(got.g_x == 90 && got.g_y == 60 && got.g_w == 340 && got.g_h == 240);
+        assert(dri_aes_wind_full(&aes, w3) == DRI_AES_OK);
+        assert(dri_aes_wind_get_rect(&aes, w3, DRI_WF_CURRXYWH, &got) == DRI_AES_OK);
+        assert(got.g_x == 0 && got.g_y == 24 && got.g_w == 640 && got.g_h == 456);
+        assert(dri_aes_wind_full(&aes, w3) == DRI_AES_OK);
+        assert(dri_aes_wind_get_rect(&aes, w3, DRI_WF_CURRXYWH, &got) == DRI_AES_OK);
+        assert(got.g_x == 90 && got.g_y == 60);
+        /* Sliders + meta + Z-order + posted WM_MOVED message */
+        assert(dri_aes_wind_set_slider(&aes, w3, 1, 400u, 250u) == DRI_AES_OK);
+        assert(dri_aes_wind_get_meta(&aes, w3, &is_open, &zv, &knd, &hs, &vs, &hsz, &vsz, tbuf, sizeof(tbuf), ibuf, sizeof(ibuf)) == DRI_AES_OK);
+        assert(is_open == 1 && vs == 400u && vsz == 250u && strcmp(tbuf, "PRESENTATION TEAM 2.0") == 0);
+        assert(dri_aes_wind_z_order(&aes, z_handles, DRI_AES_MAX_WINS, &z_cnt) == DRI_AES_OK && z_cnt >= 1u);
+        assert(z_handles[z_cnt - 1u] == w3);
+        assert(dri_aes_wind_post_msg(&aes, w3, DRI_WM_MOVED, 90, 60, 340, 240) == DRI_AES_OK);
+        assert(dri_aes_appl_read(&aes, ap1, 16u, msg) == DRI_AES_OK && msg[0] == DRI_WM_MOVED && msg[3] == w3);
+    }
 }
 
 int main(void) {
