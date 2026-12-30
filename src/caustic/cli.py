@@ -3536,6 +3536,15 @@ def build_parser() -> argparse.ArgumentParser:
     pt2s.add_argument("--launch", action="store_true", help="Open zero-chrome fullscreen Kiosk Slide Show player immediately.")
     pt2s.add_argument("--windowed", action="store_true", help="Launch Kiosk player in a 1280x720 window instead of fullscreen.")
     pt2s.add_argument("--json", action="store_true")
+
+    rct = sub.add_parser(
+        "reactor",
+        help="GEM Reactor: unified zero-heap freestanding C99 + Linux epoll cooperative event loop, wire ring, and disjoint compositor.",
+    )
+    rct.add_argument("reactor_action", choices=["bench", "verify"], default="bench", nargs="?")
+    rct.add_argument("--ring-ops", type=int, default=20000, help="Number of 32B SQE -> 16B CQE ring round-trips to benchmark.")
+    rct.add_argument("--out", default="", help="Output directory for reactor proof receipt JSON and 1920x1080 PyCairo PNG plate.")
+    rct.add_argument("--json", action="store_true")
     return ap
 
 
@@ -5261,6 +5270,36 @@ def cmd_pt2_suite(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_reactor(args: argparse.Namespace) -> int:
+    from .events import get_caustic_data_dir
+    from .gem_reactor import render_gem_reactor_plate_cairo, run_gem_reactor_proof_suite
+
+    ring_ops = max(64, int(getattr(args, "ring_ops", 20000) or 20000))
+    out_dir = Path(args.out).expanduser() if getattr(args, "out", "") else (get_caustic_data_dir() / "gem_reactor")
+    out_dir.mkdir(parents=True, exist_ok=True)
+    rep = run_gem_reactor_proof_suite(ring_ops=ring_ops)
+    plate_png = render_gem_reactor_plate_cairo(rep, out_dir / "gem_reactor_6pillar_proof.png")
+    receipt_json = out_dir / "gem_reactor_receipt.json"
+    rep["plate_png"] = str(plate_png)
+    rep["receipt_json"] = str(receipt_json)
+    receipt_json.write_text(json.dumps(rep, indent=2, ensure_ascii=True), encoding="utf-8")
+
+    if getattr(args, "json", False):
+        print(json.dumps(rep, indent=2, ensure_ascii=True))
+    else:
+        p = rep["pillars"]
+        print(f"[GEM-REACTOR] all_6_pillars_pass={rep['all_6_pillars_pass']} | sha384={rep['receipt_sha384'][:16]}")
+        print(f"  1. Linux epoll + eventfd:     {p['1_os_multiplexer_epoll']['pipes_verified']}/4 pipes ({p['1_os_multiplexer_epoll']['median_latency_us']} us)")
+        print(f"  2. Single-Thread Async Loop:  max {p['2_single_thread_event_loop']['max_handler_us']} us / 16000 us | budget_violations={p['2_single_thread_event_loop']['budget_violations']}")
+        print(f"  3. Zero-Delay yield(0):       {p['3_zero_delay_yield0']['total_turns']} exact round-robin turns | starvation={p['3_zero_delay_yield0']['starvation_count']}")
+        print(f"  4. Disjoint Compositor:       {p['4_disjoint_compositor']['disjoint_clip_count']} clips | overlaps={p['4_disjoint_compositor']['pairwise_overlaps']} | vis_area={p['4_disjoint_compositor']['visible_area_px']} px")
+        print(f"  5. 32B SQE / 16B CQE Ring:    {p['5_fixed_wire_ring_sqe_cqe']['ops_per_sec']:,.0f} ops/s | drops={p['5_fixed_wire_ring_sqe_cqe']['sqe_dropped']}/{p['5_fixed_wire_ring_sqe_cqe']['cqe_dropped']}")
+        print(f"  6. Freestanding RTOS C99:     {p['6_freestanding_rtos_fsm']['text_bytes']} B text | libc={p['6_freestanding_rtos_fsm']['libc_imports']} | heap=0 B | mask={p['6_freestanding_rtos_fsm']['constitutional_mask']}")
+        print(f"  Plate PNG:                    {plate_png}")
+        print(f"  Receipt JSON:                 {receipt_json}")
+    return 0 if rep["all_6_pillars_pass"] else 1
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(list(argv) if argv is not None else None)
     if args.cmd in (None, "gui"):
@@ -5398,6 +5437,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "gem-archive": cmd_gem_archive,
         "merged": cmd_merged,
         "pt2-suite": cmd_pt2_suite,
+        "reactor": cmd_reactor,
     }[args.cmd](args)
 
 
