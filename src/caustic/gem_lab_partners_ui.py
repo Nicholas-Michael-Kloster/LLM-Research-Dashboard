@@ -39,15 +39,18 @@ from .isotope_fusion_studio import (
     LabPartnerRegistry,
     ask_lab_partners_bench,
     build_preregistration,
+    check_fusion_disk_budget,
     compare_gguf_header_specs,
     discover_local_q8_isotopes,
     download_hf_gguf_isotope,
     get_lab_partners_weights_root,
     import_existing_fused_staff,
+    inspect_fusion_environment,
     inspect_gguf_header_summary,
     probe_remote_gguf_header,
     run_isotope_fusion_pipeline,
     search_hf_q8_isotopes,
+    set_lab_partners_weights_root,
     slugify_partner_id,
     vet_and_check_isotopes,
 )
@@ -260,12 +263,17 @@ class GemIsotopeFusionStudioView:
         self._bench_selected_ids: set[str] = set()
         self._hf_search_rows: list[dict[str, Any]] = []
         self._local_q8_rows: list[dict[str, Any]] = []
+        self._stage2_pool_paths: list[str] = []
+        self._probed_remote_sizes: dict[str, int] = {}
+        self._updating_pool_combo: bool = False
+        self._fusion_env: dict[str, Any] = {}
 
         self.create_widget = self._build_create_models_view()
         self.partners_widget = self._build_lab_partners_view()
 
         # Apply initial archetype defaults cleanly
         self._apply_archetype("skeptical_reviewer")
+        self._refresh_storage_env()
         self.refresh_partners()
 
     def _emit_status(self, msg: str) -> None:
@@ -550,6 +558,39 @@ class GemIsotopeFusionStudioView:
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         box.set_border_width(2)
 
+        # Storage Pool & Quantizer Pre-Flight Strip (prevents ENOSPC before pulling multi-GB Q8_0s)
+        pool_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=5)
+        pool_card.get_style_context().add_class("gem-iso-card")
+        pool_hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        pl_title = Gtk.Label(label="Weights Storage Pool & Quantizer", xalign=0)
+        pl_title.get_style_context().add_class("gem-iso-title")
+        pl_title.set_ellipsize(Pango.EllipsizeMode.END)
+        pool_hdr.pack_start(pl_title, True, True, 0)
+        self._pill_disk_health = _pill("Checking disk...", "blue")
+        self._pill_quant_health = _pill("Quantizer...", "")
+        pool_hdr.pack_end(self._pill_quant_health, False, False, 0)
+        pool_hdr.pack_end(self._pill_disk_health, False, False, 0)
+        pool_card.pack_start(pool_hdr, False, False, 0)
+
+        pool_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=5)
+        self._cmb_storage_pool = Gtk.ComboBoxText()
+        self._cmb_storage_pool.set_hexpand(True)
+        for cell in self._cmb_storage_pool.get_cells():
+            if isinstance(cell, Gtk.CellRendererText):
+                cell.set_property("ellipsize", Pango.EllipsizeMode.MIDDLE)
+        self._cmb_storage_pool.connect("changed", self._on_storage_pool_selected)
+        pool_row.pack_start(self._cmb_storage_pool, True, True, 0)
+        pool_row.pack_end(_action_btn("Refresh", "Re-scan free disk space and llama-quantize binary", self._refresh_storage_env), False, False, 0)
+        pool_row.pack_end(_action_btn("Browse", "Pick a custom writable weights directory on any drive", self._on_browse_storage_pool), False, False, 0)
+        pool_card.pack_start(pool_row, False, False, 0)
+
+        self._lbl_pool_advisory = Gtk.Label(label="", xalign=0)
+        self._lbl_pool_advisory.get_style_context().add_class("gem-iso-sub")
+        self._lbl_pool_advisory.set_line_wrap(True)
+        self._lbl_pool_advisory.set_xalign(0)
+        pool_card.pack_start(self._lbl_pool_advisory, False, False, 0)
+        box.pack_start(pool_card, False, False, 0)
+
         # Discovery controls split onto 2 crisp rows so buttons never clip
         ctrl = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         ctrl.get_style_context().add_class("gem-iso-card")
@@ -712,6 +753,22 @@ class GemIsotopeFusionStudioView:
         self._lbl_stage4_summary.set_line_wrap(True)
         self._lbl_stage4_summary.set_xalign(0)
         summary.pack_start(self._lbl_stage4_summary, False, False, 0)
+
+        self._stage4_preflight_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        self._lbl_stage4_preflight = Gtk.Label(label="", xalign=0)
+        self._lbl_stage4_preflight.get_style_context().add_class("gem-iso-sub")
+        self._lbl_stage4_preflight.set_line_wrap(True)
+        self._lbl_stage4_preflight.set_xalign(0)
+        self._stage4_preflight_row.pack_start(self._lbl_stage4_preflight, True, True, 0)
+        self._btn_use_rec_pool = _action_btn(
+            "Use Recommended Pool",
+            "Switch Lab Partners storage pool to the highest-free-space writable volume",
+            self._on_use_recommended_pool,
+            variant="pink",
+        )
+        self._btn_use_rec_pool.set_no_show_all(True)
+        self._stage4_preflight_row.pack_end(self._btn_use_rec_pool, False, False, 0)
+        summary.pack_start(self._stage4_preflight_row, False, False, 0)
 
         act = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         self._btn_run_fusion = _action_btn("Start Isotope Fusion", "Run Stages 1-5 on background thread (< 250 MB RAM streaming SLERP)", self._on_start_fusion, variant="primary")
@@ -980,6 +1037,100 @@ class GemIsotopeFusionStudioView:
             "heldout_tasks": list(arch.get("heldout_tasks") or []),
         }
 
+    # --- Storage Pool & Quantizer Pre-Flight Helpers ---
+
+    def _refresh_storage_env(self) -> None:
+        env = inspect_fusion_environment()
+        self._fusion_env = env
+        pools = list(env.get("storage_pools") or [])
+        q = dict(env.get("llama_quantize") or {})
+
+        self._updating_pool_combo = True
+        try:
+            self._cmb_storage_pool.remove_all()
+            self._stage2_pool_paths = []
+            active_idx = 0
+            for idx, pool in enumerate(pools):
+                tag = "LOW DISK" if pool["low_disk"] else ("REC" if pool["recommended"] else "OK")
+                self._cmb_storage_pool.append_text(
+                    f"{pool['label']} ({pool['free_gb']:.2f} GB free · {tag})"
+                )
+                self._stage2_pool_paths.append(str(pool["path"]))
+                if pool.get("is_active"):
+                    active_idx = idx
+            if self._stage2_pool_paths:
+                self._cmb_storage_pool.set_active(active_idx)
+                self._cmb_storage_pool.set_tooltip_text(f"Active weights pool: {env.get('weights_root', '')}")
+        finally:
+            self._updating_pool_combo = False
+
+        # Update health pills
+        free_gb = float(env.get("active_free_gb") or 0.0)
+        self._pill_disk_health.set_text(f"{free_gb:.2f} GB free" + (" (LOW)" if env.get("low_disk_warning") else ""))
+        dctx = self._pill_disk_health.get_style_context()
+        for cls in ("gem-iso-pill-blue", "gem-iso-pill-pink", "gem-iso-pill-ok"):
+            dctx.remove_class(cls)
+        dctx.add_class("gem-iso-pill-pink" if env.get("low_disk_warning") else "gem-iso-pill-ok")
+
+        self._pill_quant_health.set_text("llama-quantize OK" if q.get("found") else "Q8_0 only")
+        qctx = self._pill_quant_health.get_style_context()
+        for cls in ("gem-iso-pill-blue", "gem-iso-pill-pink", "gem-iso-pill-ok"):
+            qctx.remove_class(cls)
+        qctx.add_class("gem-iso-pill-ok" if q.get("found") else "gem-iso-pill-blue")
+
+        adv_parts: list[str] = [f"Pool: {env.get('weights_root', '')}"]
+        if env.get("advisory"):
+            adv_parts.append(str(env["advisory"]))
+        if not q.get("found"):
+            adv_parts.append(f"Quantizer: {q.get('install_hint', '')}")
+        else:
+            adv_parts.append(f"Quantizer: {Path(str(q.get('path'))).name} ({q.get('source')})")
+        self._lbl_pool_advisory.set_text(" | ".join(adv_parts))
+
+        if self.wizard_stack.get_visible_child_name() == "stage4":
+            self._refresh_stage4_summary()
+
+    def _on_storage_pool_selected(self, _cmb: Gtk.ComboBoxText) -> None:
+        if self._updating_pool_combo:
+            return
+        idx = self._cmb_storage_pool.get_active()
+        if 0 <= idx < len(self._stage2_pool_paths):
+            target = self._stage2_pool_paths[idx]
+            try:
+                set_lab_partners_weights_root(target)
+                self._refresh_storage_env()
+                self._emit_status(f"Lab Partners storage pool set to {target}")
+            except Exception as exc:
+                self._lbl_pool_advisory.set_text(f"Could not switch storage pool: {exc}")
+
+    def _on_browse_storage_pool(self) -> None:
+        dlg = Gtk.FileChooserDialog(
+            title="Choose Writable Storage Pool for Fused Models & Lab Partners",
+            action=Gtk.FileChooserAction.SELECT_FOLDER,
+        )
+        dlg.add_buttons(Gtk.STOCK_CANCEL, Gtk.ResponseType.CANCEL, Gtk.STOCK_OPEN, Gtk.ResponseType.OK)
+        resp = dlg.run()
+        folder = dlg.get_filename()
+        dlg.destroy()
+        if resp == Gtk.ResponseType.OK and folder:
+            try:
+                set_lab_partners_weights_root(folder)
+                self._refresh_storage_env()
+                self._emit_status(f"Lab Partners storage pool set to {folder}")
+            except Exception as exc:
+                self._lbl_pool_advisory.set_text(f"Selected folder not writable: {exc}")
+
+    def _on_use_recommended_pool(self) -> None:
+        rec = (self._fusion_env or {}).get("recommended_pool")
+        if rec and rec.get("path"):
+            try:
+                set_lab_partners_weights_root(str(rec["path"]))
+                self._refresh_storage_env()
+                self._refresh_stage4_summary()
+                self._emit_status(f"Switched Lab Partners storage pool to {rec['path']}")
+            except Exception as exc:
+                self._lbl_stage4_preflight.set_text(f"Failed to switch pool: {exc}")
+
     # --- Stage 2 Isotope Discovery & Probing ---
 
     def _clear_box(self, box: Gtk.Container) -> None:
@@ -1085,6 +1236,9 @@ class GemIsotopeFusionStudioView:
             if not spec.get("ok"):
                 GLib.idle_add(status_lbl.set_text, f"ERR: {spec.get('error', '')[:30]}")
                 return
+            r_bytes = int(spec.get("remote_total_bytes") or 0)
+            if r_bytes > 0:
+                self._probed_remote_sizes[f"{item['repo_id']}::{item['filename']}"] = r_bytes
             if self._anchor_header_spec is not None:
                 cmp = compare_gguf_header_specs(self._anchor_header_spec, spec)
                 msg = f"MATCH ({cmp['shared_tensors']}t)" if cmp["compatible"] else f"REJECT: {cmp['reason'][:28]}"
@@ -1100,14 +1254,20 @@ class GemIsotopeFusionStudioView:
         dest_dir = get_lab_partners_weights_root() / pid / "isotopes"
 
         def work() -> None:
+            exp_bytes = self._probed_remote_sizes.get(f"{item['repo_id']}::{item['filename']}", 0)
             res = download_hf_gguf_isotope(
                 str(item["repo_id"]),
                 str(item["filename"]),
                 dest_dir,
+                expected_bytes=exp_bytes,
                 on_progress=lambda p: GLib.idle_add(status_lbl.set_text, f"{int(p.get('fraction', 0) * 100)}%"),
             )
             if not res.get("ok"):
-                GLib.idle_add(status_lbl.set_text, f"Fail: {str(res.get('error') or '')[:24]}")
+                if res.get("disk_insufficient"):
+                    GLib.idle_add(status_lbl.set_text, "LOW DISK")
+                    GLib.idle_add(self._lbl_stage2_status.set_text, str(res.get("error") or "Insufficient disk space"))
+                else:
+                    GLib.idle_add(status_lbl.set_text, f"Fail: {str(res.get('error') or '')[:24]}")
                 return
             path = Path(res["path"])
             try:
@@ -1255,10 +1415,27 @@ class GemIsotopeFusionStudioView:
         r = self._collect_recipe()
         cg = r["cgem"]
         rt = r["runtime"]
+        env = inspect_fusion_environment()
+        self._fusion_env = env
+        q_info = dict(env.get("llama_quantize") or {})
+        skip_q = self._cmb_quant.get_active() == 1
+        will_quant = (not skip_q) and (str(cg["quant_type"]).upper() != "Q8_0") and bool(q_info.get("found"))
+        wroot = get_lab_partners_weights_root()
+        pdir = wroot / r["partner_id"]
+        iso_paths = [x["path"] for x in r["isotopes"] if x.get("path")]
+        budget = check_fusion_disk_budget(
+            pdir,
+            isotope_paths=iso_paths,
+            quant_type=str(cg["quant_type"]),
+            skip_quantize=(not will_quant),
+        )
         mode = "Fast Offline Equal-Weight Fusion" if self._chk_skip_tournament.get_active() else "Full 5-Stage Live Optical Tournament + Held-Out Exam"
+        q_str = f"ready ({q_info.get('source')})" if q_info.get("found") else "missing (will keep Q8_0)"
         lines = [
             f"Partner / Model : {r['name']} ({r['role_label']}) · Gen {r['generation']}",
             f"Ollama Tag Base : {r['ollama_base_name']} (:q8, :v{r['generation']}, :latest)",
+            f"Weights Storage : {pdir} ({budget['free_gb']:.2f} GB free / need {budget['required_gb']:.2f} GB)",
+            f"Quantizer (Q4)  : {q_str}",
             f"Isotopes ({len(r['isotopes'])})    : " + (", ".join(x["name"] for x in r["isotopes"]) or "NONE SELECTED"),
             f"Execution Mode  : {mode}",
             f"CGEM Settings   : formula={r['formula_mode']}, tau={cg['tau']}, U^{cg['temperature_power']}, floor={cg['min_score_floor']}, cap={cg['max_single_share']}, karcher_iters={cg['karcher_iters']}, quant={cg['quant_type']}",
@@ -1266,6 +1443,12 @@ class GemIsotopeFusionStudioView:
             f"Pre-Reg Lock    : {(self._locked_prereg or {}).get('preregistration_sha384', 'will auto-seal at Stage 2')[:24]}",
         ]
         self._lbl_stage4_summary.set_text("\n".join(lines))
+        self._lbl_stage4_preflight.set_text(str(budget.get("remediation") or ""))
+        rec = env.get("recommended_pool")
+        show_switch = (not budget["ok"]) and bool(rec and rec.get("path") != str(wroot))
+        self._btn_use_rec_pool.set_visible(show_switch)
+        if not self._fusion_running:
+            self._btn_run_fusion.set_sensitive(bool(budget["ok"]) or len(iso_paths) < 2)
 
     def _append_fuse_log(self, line: str) -> bool:
         buf = self._txt_fuse_log.get_buffer()

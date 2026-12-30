@@ -36,8 +36,10 @@ import math
 import os
 from pathlib import Path
 import re
+import shutil
 import struct
 import subprocess
+import sys
 import threading
 import time
 from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
@@ -58,6 +60,7 @@ from .lauren_brain_merger import (
     inspect_multi_gguf_compatibility,
     merge_gguf_isotopes,
     quantize_gguf_with_llama_cpp,
+    resolve_llama_quantize_bin,
 )
 from .lauren_director import (
     LaurenEvolutionLedger,
@@ -102,6 +105,14 @@ class IncompleteGGUFHeaderError(ValueError):
     """Raised when a partial HTTP-Range buffer ends before the GGUF tensor table completes."""
 
 
+class InsufficientDiskSpaceError(RuntimeError):
+    """Raised fail-closed before downloading or merging when free disk space is below budget."""
+
+    def __init__(self, budget: Mapping[str, Any]) -> None:
+        self.budget: dict[str, Any] = dict(budget)
+        super().__init__(str(budget.get("remediation") or "Insufficient free disk space for Isotope Fusion."))
+
+
 def get_lab_partners_data_dir() -> Path:
     override = os.environ.get("GEM_LAB_PARTNERS_DIR")
     if override:
@@ -113,11 +124,383 @@ def get_lab_partners_registry_path() -> Path:
     return get_lab_partners_data_dir() / "registry.json"
 
 
+def get_studio_config_path() -> Path:
+    return get_lab_partners_data_dir() / "studio_config.json"
+
+
+def load_studio_config() -> dict[str, Any]:
+    """Load persistent Isotope Fusion Studio settings (weights storage pool, quantizer path)."""
+    p = get_studio_config_path()
+    if not p.is_file():
+        return {}
+    try:
+        raw = json.loads(p.read_text(encoding="utf-8"))
+        return raw if isinstance(raw, dict) else {}
+    except Exception:
+        return {}
+
+
+def save_studio_config(updates: Mapping[str, Any]) -> dict[str, Any]:
+    """Persist Isotope Fusion Studio settings atomically inside the user's GEM data dir."""
+    cfg = load_studio_config()
+    cfg.update(dict(updates))
+    cfg["updated_utc"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    p = get_studio_config_path()
+    p.parent.mkdir(parents=True, exist_ok=True)
+    tmp = p.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(cfg, indent=2, ensure_ascii=True) + "\n", encoding="utf-8")
+    tmp.replace(p)
+    return cfg
+
+
+def get_default_home_weights_root() -> Path:
+    return Path.home() / ".local" / "share" / "gem-bicameral-os" / "models" / "lab_partners"
+
+
+def _nearest_existing_dir(path: str | Path) -> Path:
+    p = Path(path).expanduser()
+    try:
+        p = p.resolve(strict=False)
+    except Exception:
+        pass
+    cur = p
+    while not cur.exists():
+        parent = cur.parent
+        if parent == cur:
+            break
+        cur = parent
+    return cur if cur.is_dir() else cur.parent
+
+
+def _is_writable_target(path: str | Path) -> bool:
+    probe = _nearest_existing_dir(path)
+    try:
+        return probe.is_dir() and os.access(probe, os.W_OK | os.X_OK)
+    except OSError:
+        return False
+
+
 def get_lab_partners_weights_root() -> Path:
-    override = os.environ.get("GEM_LAB_PARTNERS_WEIGHTS_DIR")
+    """Resolve active Lab Partners weights storage root.
+
+    Precedence:
+      1. `GEM_LAB_PARTNERS_WEIGHTS_DIR` environment variable
+      2. Saved `weights_root` in `studio_config.json` (when target volume is writable)
+      3. Default `~/.local/share/gem-bicameral-os/models/lab_partners`
+    """
+    override = str(os.environ.get("GEM_LAB_PARTNERS_WEIGHTS_DIR") or "").strip()
     if override:
         return Path(override).expanduser()
-    return Path.home() / ".local" / "share" / "gem-bicameral-os" / "models" / "lab_partners"
+    cfg_root = str(load_studio_config().get("weights_root") or "").strip()
+    if cfg_root:
+        cand = Path(cfg_root).expanduser()
+        if _is_writable_target(cand):
+            return cand
+    return get_default_home_weights_root()
+
+
+def set_lab_partners_weights_root(path: str | Path) -> dict[str, Any]:
+    """Validate and persist a new active Lab Partners weights storage pool."""
+    target = Path(path).expanduser()
+    if not _is_writable_target(target):
+        raise PermissionError(f"Storage pool path is not writable: {target}")
+    target.mkdir(parents=True, exist_ok=True)
+    save_studio_config({"weights_root": str(target.resolve())})
+    return inspect_fusion_environment(weights_root=target.resolve())
+
+
+def discover_storage_pools(
+    *,
+    min_recommended_gb: float = 8.0,
+    extra_paths: Optional[Sequence[str | Path]] = None,
+    active_root: Optional[str | Path] = None,
+    disk_usage_fn: Callable[[str | os.PathLike[str]], Any] = shutil.disk_usage,
+) -> list[dict[str, Any]]:
+    """Discover writable local and mounted external storage pools with live free disk space."""
+    active = Path(active_root).expanduser() if active_root is not None else get_lab_partners_weights_root()
+    default_home = get_default_home_weights_root()
+    candidates: list[tuple[str, Path, bool]] = [
+        ("Active Pool", active, True),
+        ("Home (~/.local/share/gem-bicameral-os)", default_home, False),
+    ]
+
+    if extra_paths:
+        for ep in extra_paths:
+            ep_p = Path(ep).expanduser()
+            candidates.append((f"Custom ({ep_p.name or str(ep_p)})", ep_p, False))
+
+    # Discover mounted secondary volumes cross-platform
+    if sys.platform.startswith("linux"):
+        user_name = os.environ.get("USER") or Path.home().name
+        mount_parents = [
+            Path("/media") / user_name,
+            Path("/run/media") / user_name,
+            Path("/mnt"),
+        ]
+        for mp in mount_parents:
+            if not mp.is_dir():
+                continue
+            try:
+                for child in sorted(mp.iterdir()):
+                    if not child.is_dir() or child.name.startswith("."):
+                        continue
+                    if os.access(child, os.W_OK | os.X_OK):
+                        candidates.append((f"Volume ({child.name})", child / "gem_lab_partners", False))
+            except OSError:
+                continue
+    elif sys.platform == "darwin":
+        vols = Path("/Volumes")
+        if vols.is_dir():
+            try:
+                for child in sorted(vols.iterdir()):
+                    if child.is_dir() and not child.is_symlink() and os.access(child, os.W_OK | os.X_OK):
+                        candidates.append((f"Volume ({child.name})", child / "gem_lab_partners", False))
+            except OSError:
+                pass
+    elif os.name == "nt":
+        for letter in "DEFGHIJKLMNOPQRSTUVWXYZ":
+            drv = Path(f"{letter}:\\")
+            if drv.is_dir() and os.access(drv, os.W_OK):
+                candidates.append((f"Drive ({letter}:)", drv / "gem_lab_partners", False))
+
+    pools: list[dict[str, Any]] = []
+    seen_devs: set[int] = set()
+    seen_paths: set[str] = set()
+
+    for label, cand_path, is_active in candidates:
+        norm_str = str(cand_path.expanduser())
+        if norm_str in seen_paths:
+            continue
+        probe = _nearest_existing_dir(cand_path)
+        try:
+            st = probe.stat()
+            dev_id = int(getattr(st, "st_dev", 0))
+            usage = disk_usage_fn(probe)
+            free_b = int(usage.free)
+            total_b = max(1, int(usage.total))
+            used_b = int(usage.used)
+        except Exception:
+            continue
+
+        # Deduplicate mounts on the same filesystem device while always keeping active pool first
+        if not is_active and dev_id and dev_id in seen_devs:
+            continue
+        seen_paths.add(norm_str)
+        if dev_id:
+            seen_devs.add(dev_id)
+
+        free_gb = round(free_b / (1024 ** 3), 2)
+        total_gb = round(total_b / (1024 ** 3), 2)
+        used_pct = round(100.0 * used_b / total_b, 1)
+        writable = _is_writable_target(cand_path)
+        recommended = bool(writable and free_gb >= float(min_recommended_gb))
+
+        # Friendly label for active pool
+        if is_active:
+            try:
+                is_home = cand_path.resolve(strict=False) == default_home.resolve(strict=False)
+            except Exception:
+                is_home = str(cand_path) == str(default_home)
+            display_label = (
+                "Home (Active)" if is_home else f"Active ({cand_path.parent.name or cand_path.name})"
+            )
+        else:
+            display_label = label
+
+        pools.append({
+            "label": display_label,
+            "path": norm_str,
+            "mount_probe": str(probe),
+            "free_bytes": free_b,
+            "free_gb": free_gb,
+            "total_gb": total_gb,
+            "used_pct": used_pct,
+            "writable": writable,
+            "recommended": recommended,
+            "low_disk": free_gb < 5.0,
+            "is_active": is_active,
+        })
+
+    pools.sort(key=lambda r: (0 if r["is_active"] else 1, 0 if r["recommended"] else 1, -r["free_bytes"]))
+    return pools
+
+
+def estimate_fusion_disk_requirement(
+    isotope_paths: Sequence[str | Path] = (),
+    *,
+    download_bytes: int = 0,
+    quant_type: str = "Q4_K_M",
+    skip_quantize: bool = False,
+    reserve_bytes: Optional[int] = None,
+) -> dict[str, Any]:
+    """Estimate bytes needed for downloading isotopes, master Q8_0 merge, and Q4_K_M quantization."""
+    max_iso_bytes = 0
+    for p in isotope_paths:
+        try:
+            sz = Path(p).stat().st_size
+            if sz > max_iso_bytes:
+                max_iso_bytes = sz
+        except OSError:
+            continue
+
+    # Master merged Q8_0 is ~1.02x the anchor isotope size
+    master_q8_bytes = int(math.ceil(max_iso_bytes * 1.02)) if max_iso_bytes > 0 else 0
+
+    q_upper = str(quant_type or "Q4_K_M").upper()
+    if skip_quantize or q_upper == "Q8_0" or master_q8_bytes == 0:
+        quant_bytes = 0
+    elif q_upper.startswith(("Q5", "Q6")):
+        quant_bytes = int(math.ceil(master_q8_bytes * 0.85))
+    else:
+        quant_bytes = int(math.ceil(master_q8_bytes * 0.65))
+
+    dl_bytes = max(0, int(download_bytes or 0))
+    payload_bytes = dl_bytes + master_q8_bytes + quant_bytes
+
+    # Keep >= 1 GiB OS safety reserve for real multi-GB models (>= 64 MiB); 4 MiB for tiny unit-test GGUFs
+    if reserve_bytes is not None:
+        reserve = max(0, int(reserve_bytes))
+    elif payload_bytes >= 64 * 1024 * 1024:
+        reserve = 1024 ** 3
+    elif payload_bytes > 0:
+        reserve = 4 * 1024 * 1024
+    else:
+        reserve = 1024 ** 3
+
+    required_bytes = payload_bytes + reserve
+    return {
+        "max_isotope_bytes": max_iso_bytes,
+        "download_bytes": dl_bytes,
+        "master_q8_bytes": master_q8_bytes,
+        "quant_bytes": quant_bytes,
+        "reserve_bytes": reserve,
+        "required_bytes": required_bytes,
+        "required_gb": round(required_bytes / (1024 ** 3), 2),
+    }
+
+
+def check_fusion_disk_budget(
+    out_dir: str | Path,
+    *,
+    isotope_paths: Sequence[str | Path] = (),
+    download_bytes: int = 0,
+    quant_type: str = "Q4_K_M",
+    skip_quantize: bool = False,
+    reserve_bytes: Optional[int] = None,
+    disk_usage_fn: Callable[[str | os.PathLike[str]], Any] = shutil.disk_usage,
+) -> dict[str, Any]:
+    """Fail-closed pre-flight disk budget check with automatic alternate storage pool suggestion."""
+    target = Path(out_dir).expanduser()
+    probe = _nearest_existing_dir(target)
+    est = estimate_fusion_disk_requirement(
+        isotope_paths,
+        download_bytes=download_bytes,
+        quant_type=quant_type,
+        skip_quantize=skip_quantize,
+        reserve_bytes=reserve_bytes,
+    )
+    try:
+        usage = disk_usage_fn(probe)
+        free_bytes = int(usage.free)
+        total_bytes = max(1, int(usage.total))
+    except Exception as exc:
+        free_bytes = 0
+        total_bytes = 1
+        err_note = str(exc)
+    else:
+        err_note = ""
+
+    required_bytes = int(est["required_bytes"])
+    shortfall_bytes = max(0, required_bytes - free_bytes)
+    ok = (not err_note) and (free_bytes >= required_bytes)
+    free_gb = round(free_bytes / (1024 ** 3), 2)
+    req_gb = round(required_bytes / (1024 ** 3), 2)
+    shortfall_gb = round(shortfall_bytes / (1024 ** 3), 2)
+
+    suggested_pool: Optional[dict[str, Any]] = None
+    if not ok:
+        pools = discover_storage_pools(
+            min_recommended_gb=max(1.0, req_gb),
+            active_root=target,
+            disk_usage_fn=disk_usage_fn,
+        )
+        for pool in pools:
+            if not pool["is_active"] and pool["writable"] and int(pool["free_bytes"]) >= required_bytes:
+                suggested_pool = pool
+                break
+
+    if ok:
+        remediation = f"Disk budget OK ({free_gb:.2f} GB free >= {req_gb:.2f} GB required on {probe})."
+    elif err_note:
+        remediation = f"Cannot inspect disk space at {probe}: {err_note}"
+    elif suggested_pool is not None:
+        remediation = (
+            f"Insufficient free disk space at {probe} ({free_gb:.2f} GB free, need {req_gb:.2f} GB; "
+            f"short by {shortfall_gb:.2f} GB). Switch Lab Partners storage pool to "
+            f"{suggested_pool['path']} ({suggested_pool['free_gb']:.2f} GB free) or pass --weights-dir."
+        )
+    else:
+        remediation = (
+            f"Insufficient free disk space at {probe} ({free_gb:.2f} GB free, need {req_gb:.2f} GB; "
+            f"short by {shortfall_gb:.2f} GB). Free disk space or attach a larger storage pool via "
+            f"`gem-dashboard fuse set-pool <dir>` or --weights-dir."
+        )
+
+    return {
+        "ok": ok,
+        "target_dir": str(target),
+        "mount_probe": str(probe),
+        "free_bytes": free_bytes,
+        "free_gb": free_gb,
+        "total_gb": round(total_bytes / (1024 ** 3), 2),
+        "required_bytes": required_bytes,
+        "required_gb": req_gb,
+        "shortfall_bytes": shortfall_bytes,
+        "shortfall_gb": shortfall_gb,
+        "breakdown": est,
+        "suggested_pool": suggested_pool,
+        "remediation": remediation,
+    }
+
+
+def inspect_fusion_environment(
+    *,
+    weights_root: Optional[str | Path] = None,
+    llama_quantize_bin: Optional[str | Path] = None,
+    disk_usage_fn: Callable[[str | os.PathLike[str]], Any] = shutil.disk_usage,
+) -> dict[str, Any]:
+    """Return complete Isotope Fusion host health: storage pools, active free GB, and quantizer."""
+    active = Path(weights_root).expanduser() if weights_root is not None else get_lab_partners_weights_root()
+    cfg = load_studio_config()
+    pools = discover_storage_pools(active_root=active, disk_usage_fn=disk_usage_fn)
+    active_pool = next((p for p in pools if p["is_active"]), None)
+    active_free_gb = float(active_pool["free_gb"]) if active_pool else 0.0
+    recommended_pool = next(
+        (p for p in sorted(pools, key=lambda r: -r["free_bytes"]) if p["recommended"]),
+        None,
+    )
+    q_explicit = llama_quantize_bin or cfg.get("llama_quantize_bin") or None
+    q_info = resolve_llama_quantize_bin(q_explicit)
+    low_disk = active_free_gb < 5.0
+    advisory = ""
+    if low_disk and recommended_pool and recommended_pool["path"] != str(active):
+        advisory = (
+            f"Active weights pool has only {active_free_gb:.2f} GB free. "
+            f"Recommended pool: {recommended_pool['path']} ({recommended_pool['free_gb']:.2f} GB free)."
+        )
+    elif low_disk:
+        advisory = f"Active weights pool has only {active_free_gb:.2f} GB free; multi-GB Q8_0 fusion will be blocked."
+    return {
+        "contract": ISOTOPE_STUDIO_CONTRACT,
+        "weights_root": str(active),
+        "active_free_gb": active_free_gb,
+        "low_disk_warning": low_disk,
+        "advisory": advisory,
+        "storage_pools": pools,
+        "recommended_pool": recommended_pool,
+        "llama_quantize": q_info,
+        "constitutional": constitutional_metadata(),
+    }
 
 
 def get_existing_fused_models_root() -> Path:
@@ -1445,16 +1828,37 @@ def download_hf_gguf_isotope(
     *,
     token: str | None = None,
     timeout: float = 30.0,
+    expected_bytes: int = 0,
+    enforce_disk_guard: bool = True,
+    disk_usage_fn: Callable[[str | os.PathLike[str]], Any] = shutil.disk_usage,
     on_progress: Optional[Callable[[dict[str, Any]], None]] = None,
     cancel_event: Optional[threading.Event] = None,
 ) -> dict[str, Any]:
-    """Download a verified GGUF isotope file from Hugging Face Hub into `dest_dir`."""
+    """Download a verified GGUF isotope file from Hugging Face Hub into `dest_dir`.
+
+    Enforces a fail-closed pre-flight disk-space check before writing bytes so multi-GB
+    Q8_0 downloads never exhaust root storage mid-transfer.
+    """
     ddir = Path(dest_dir)
-    ddir.mkdir(parents=True, exist_ok=True)
     safe_name = Path(filename).name
     dest = ddir / safe_name
     if dest.is_file() and dest.stat().st_size > 1024:
         return {"ok": True, "path": str(dest), "bytes": dest.stat().st_size, "cached": True}
+
+    if enforce_disk_guard and int(expected_bytes or 0) > 0:
+        pre_budget = check_fusion_disk_budget(
+            ddir,
+            download_bytes=int(expected_bytes),
+            disk_usage_fn=disk_usage_fn,
+        )
+        if not pre_budget["ok"]:
+            return {
+                "ok": False,
+                "disk_insufficient": True,
+                "disk_budget": pre_budget,
+                "error": pre_budget["remediation"],
+                "path": str(dest),
+            }
 
     url = f"https://huggingface.co/{repo_id.strip('/')}/resolve/main/{urllib.parse.quote(filename.lstrip('/'), safe='/')}"
     tok = _resolve_hf_token(token)
@@ -1467,28 +1871,44 @@ def download_hf_gguf_isotope(
     done = 0
     total = 0
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp, tmp.open("wb") as fh:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
             try:
                 total = int(resp.headers.get("Content-Length") or 0)
             except ValueError:
                 total = 0
-            while True:
-                if cancel_event is not None and cancel_event.is_set():
-                    tmp.unlink(missing_ok=True)
-                    return {"ok": False, "cancelled": True, "path": str(dest)}
-                chunk = resp.read(1 << 20)
-                if not chunk:
-                    break
-                fh.write(chunk)
-                done += len(chunk)
-                if on_progress is not None:
-                    on_progress({
-                        "stage": "download",
-                        "filename": safe_name,
-                        "done_bytes": done,
-                        "total_bytes": total,
-                        "fraction": (done / total) if total > 0 else 0.0,
-                    })
+            if enforce_disk_guard and total > 0:
+                live_budget = check_fusion_disk_budget(
+                    ddir,
+                    download_bytes=total,
+                    disk_usage_fn=disk_usage_fn,
+                )
+                if not live_budget["ok"]:
+                    return {
+                        "ok": False,
+                        "disk_insufficient": True,
+                        "disk_budget": live_budget,
+                        "error": live_budget["remediation"],
+                        "path": str(dest),
+                    }
+            ddir.mkdir(parents=True, exist_ok=True)
+            with tmp.open("wb") as fh:
+                while True:
+                    if cancel_event is not None and cancel_event.is_set():
+                        tmp.unlink(missing_ok=True)
+                        return {"ok": False, "cancelled": True, "path": str(dest)}
+                    chunk = resp.read(1 << 20)
+                    if not chunk:
+                        break
+                    fh.write(chunk)
+                    done += len(chunk)
+                    if on_progress is not None:
+                        on_progress({
+                            "stage": "download",
+                            "filename": safe_name,
+                            "done_bytes": done,
+                            "total_bytes": total,
+                            "fraction": (done / total) if total > 0 else 0.0,
+                        })
         tmp.replace(dest)
         return {"ok": True, "path": str(dest), "bytes": dest.stat().st_size, "cached": False}
     except Exception as exc:
@@ -1503,6 +1923,7 @@ def discover_local_q8_isotopes(
 ) -> list[dict[str, Any]]:
     """Discover local Q8_0 / F16 / F32 GGUF files and BF16 mmproj projectors ready for offline fusion."""
     roots: list[Path] = [
+        get_lab_partners_weights_root(),
         get_existing_fused_models_root(),
         get_caustic_data_dir() / "models",
     ]
@@ -2016,22 +2437,23 @@ def run_isotope_fusion_pipeline(
     manual_weights: Optional[Sequence[float]] = None,
     skip_ollama_register: bool = False,
     skip_quantize: bool = False,
+    enforce_disk_guard: bool = True,
+    llama_quantize_bin: Optional[str | Path] = None,
+    disk_usage_fn: Callable[[str | os.PathLike[str]], Any] = shutil.disk_usage,
     query_fn: Optional[Callable[..., dict[str, Any]]] = None,
     on_progress: Optional[Callable[[dict[str, Any]], None]] = None,
     cancel_event: Optional[threading.Event] = None,
 ) -> dict[str, Any]:
     """Execute the end-to-end 5-stage Isotope Fusion (CGEM) pipeline for a model or Lab Partner.
 
-    Can run full live tournament + SLERP + Q4_K_M quantization + held-out graduation exam,
-    or deterministic offline fusion (`skip_tournament=True`, `skip_ollama_register=True`)
-    for tests and air-gapped workflows.
+    Enforces a fail-closed pre-flight disk-space guard before writing weights and
+    portably auto-discovers `llama-quantize` across Linux, macOS, and Windows.
     """
     t0 = time.perf_counter()
     partner_id = slugify_partner_id(str(recipe.get("partner_id") or recipe.get("name") or "partner"))
     gen = max(1, int(recipe.get("generation") or 1))
-    wroot = Path(weights_root) if weights_root is not None else get_lab_partners_weights_root()
+    wroot = Path(weights_root).expanduser() if weights_root is not None else get_lab_partners_weights_root()
     pdir = wroot / partner_id
-    pdir.mkdir(parents=True, exist_ok=True)
 
     def emit(stage: str, message: str, fraction: float = 0.0, **extra: Any) -> None:
         if on_progress is not None:
@@ -2053,6 +2475,28 @@ def run_isotope_fusion_pipeline(
     karcher_iters = int(cgem.get("karcher_iters", 3))
     row_chunk = int(cgem.get("stream_row_chunk", 2048))
     quant_type = str(cgem.get("quant_type", "Q4_K_M"))
+
+    # Pre-Flight: Fail-closed disk-space guard + portable llama-quantize discovery
+    q_explicit = llama_quantize_bin or load_studio_config().get("llama_quantize_bin") or None
+    q_info = resolve_llama_quantize_bin(q_explicit)
+    will_quantize = (not skip_quantize) and (quant_type.upper() != "Q8_0") and bool(q_info["found"])
+    disk_budget = check_fusion_disk_budget(
+        pdir,
+        isotope_paths=iso_paths,
+        quant_type=quant_type,
+        skip_quantize=(not will_quantize),
+        disk_usage_fn=disk_usage_fn,
+    )
+    if enforce_disk_guard and not disk_budget["ok"]:
+        raise InsufficientDiskSpaceError(disk_budget)
+
+    emit(
+        "stage0_preflight",
+        f"Pre-Flight OK: {disk_budget['free_gb']:.2f} GB free >= {disk_budget['required_gb']:.2f} GB needed on {pdir}; "
+        f"llama-quantize={'ready (' + q_info['source'] + ')' if q_info['found'] else 'not found (keeping Q8_0)'}.",
+        0.04,
+    )
+    pdir.mkdir(parents=True, exist_ok=True)
 
     # Stage 1: Static supply-chain vet + exact multi-GGUF parity
     emit("stage1_vet", f"Stage 1: Supply-chain vetting & tensor parity across {len(iso_paths)} isotopes...", 0.08)
@@ -2193,11 +2637,35 @@ def run_isotope_fusion_pipeline(
 
     runtime_gguf = out_q8
     quant_receipt: dict[str, Any] = {"skipped": True, "quant_type": "Q8_0"}
-    if not skip_quantize and DEFAULT_LLAMA_QUANTIZE.is_file():
-        out_q4 = pdir / f"{partner_id}-brain-{arch}-v{gen}-{quant_type}.gguf"
-        emit("stage4_quantize", f"Stage 4b: Quantizing master Q8_0 -> {quant_type} via llama-quantize...", 0.78)
-        quant_receipt = quantize_gguf_with_llama_cpp(out_q8, out_q4, quant_type=quant_type, threads=4)
-        runtime_gguf = out_q4
+    if not skip_quantize and quant_type.upper() != "Q8_0":
+        if q_info["found"]:
+            out_q4 = pdir / f"{partner_id}-brain-{arch}-v{gen}-{quant_type}.gguf"
+            emit(
+                "stage4_quantize",
+                f"Stage 4b: Quantizing master Q8_0 -> {quant_type} via {Path(q_info['path']).name} ({q_info['source']})...",
+                0.78,
+            )
+            quant_receipt = quantize_gguf_with_llama_cpp(
+                out_q8,
+                out_q4,
+                quant_type=quant_type,
+                llama_quantize_bin=q_info["path"],
+                threads=4,
+            )
+            runtime_gguf = out_q4
+        else:
+            quant_receipt = {
+                "skipped": True,
+                "quant_type": "Q8_0",
+                "requested_quant_type": quant_type,
+                "reason": "llama-quantize not found",
+                "install_hint": q_info["install_hint"],
+            }
+            emit(
+                "stage4_quantize",
+                f"Stage 4b: llama-quantize not found; keeping master Q8_0 ({q_info['install_hint']})",
+                0.78,
+            )
 
     merge_receipt["quantization"] = quant_receipt
     (pdir / f"merge_receipt_v{gen}.json").write_text(json.dumps(merge_receipt, indent=2) + "\n", encoding="utf-8")
@@ -2354,8 +2822,11 @@ def run_isotope_fusion_pipeline(
         "vision_attached": bool(mmproj_path and Path(mmproj_path).is_file()),
         "mmproj_path": mmproj_path or "",
         "modelfile_path": str(mf_v_path),
+        "weights_dir": str(pdir),
         "runtime_gguf": str(runtime_gguf),
         "master_q8_gguf": str(out_q8),
+        "disk_budget": disk_budget,
+        "llama_quantize": q_info,
         "preregistration_path": str(prereg_path),
         "preregistration_sha384": prereg["preregistration_sha384"],
         "applied_weights": applied_weights,

@@ -1520,6 +1520,11 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     creds = check_credentials_safety()
     rec_kit = recommend_starter_kit(ram_gb, disk_gb)
     zoe_st = detect_zoe_llm()
+    from .isotope_fusion_studio import inspect_fusion_environment
+
+    fuse_env = inspect_fusion_environment()
+    rec_pool = fuse_env.get("recommended_pool")
+    q_info = fuse_env.get("llama_quantize") or {}
     report = {
         "caustic_version": CAUSTIC_VERSION,
         "os": platform.system(),
@@ -1536,6 +1541,17 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         "providers_ready": env["providers_ready"],
         "ram_available_gb": ram_gb,
         "disk_free_gb": disk_gb,
+        "disk_low_warning": bool(disk_gb < 5.0),
+        "lab_partners_weights_dir": fuse_env["weights_root"],
+        "lab_partners_free_gb": fuse_env["active_free_gb"],
+        "recommended_storage_pool": (
+            f"{rec_pool['path']} ({rec_pool['free_gb']:.2f} GB free)"
+            if rec_pool and rec_pool.get("path") != fuse_env["weights_root"]
+            else ""
+        ),
+        "llama_quantize_ready": bool(q_info.get("found")),
+        "llama_quantize_path": str(q_info.get("path") or ""),
+        "llama_quantize_source": str(q_info.get("source") or "missing"),
         "recommended_kit": rec_kit["kit_id"],
         "creds_file_perms_ok": creds["ok"],
         "models_dir": str(get_models_dir()),
@@ -1548,7 +1564,16 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         print(json.dumps(report, indent=2))
     else:
         for k, v in report.items():
-            print(f"{k:<22}: {v}")
+            print(f"{k:<26}: {v}")
+        if report["disk_low_warning"] or fuse_env.get("low_disk_warning"):
+            print(
+                f"WARNING: Low disk space (root={disk_gb:.2f} GB, lab_partners={fuse_env['active_free_gb']:.2f} GB). "
+                + (
+                    f"Run `gem-dashboard fuse set-pool {rec_pool['path']}` to use {rec_pool['free_gb']:.2f} GB free."
+                    if rec_pool
+                    else "Free disk space or set GEM_LAB_PARTNERS_WEIGHTS_DIR."
+                )
+            )
     ok = bool(gui["gui_ready"] and report["halbwachs_all_safe"] and creds["ok"])
     return 0 if ok else 1
 
@@ -4338,10 +4363,10 @@ def build_parser() -> argparse.ArgumentParser:
         "fuse_action",
         nargs="?",
         default="local",
-        choices=["local", "search", "probe", "vet", "run"],
-        help="Action: local, search, probe, vet, or run.",
+        choices=["local", "search", "probe", "vet", "run", "env", "set-pool"],
+        help="Action: local, search, probe, vet, run, env, or set-pool.",
     )
-    fs_p.add_argument("args", nargs="*", help="Query (search), repo/url (probe), or GGUF paths (vet).")
+    fs_p.add_argument("args", nargs="*", help="Query (search), repo/url (probe), GGUF paths (vet), or target path (set-pool).")
     fs_p.add_argument("--filename", default="", help="Remote GGUF filename inside HF repo for `probe`.")
     fs_p.add_argument("--anchor", default="", help="Local anchor GGUF path to compare against in `probe`.")
     fs_p.add_argument("--name", default="", help="Partner or model display name for `run`.")
@@ -4349,6 +4374,8 @@ def build_parser() -> argparse.ArgumentParser:
     fs_p.add_argument("--isotopes", default="", help="Comma-separated local Q8_0/F16/F32 GGUF paths for `run`.")
     fs_p.add_argument("--mmproj", default="", help="Optional BF16 mmproj GGUF path for vision.")
     fs_p.add_argument("--weights", default="", help="Optional comma-separated manual isotope weights.")
+    fs_p.add_argument("--weights-dir", default="", help="Target weights storage pool directory for `run` (overrides default pool).")
+    fs_p.add_argument("--llama-quantize", default="", help="Explicit path to llama-quantize binary for `run`.")
     fs_p.add_argument("--limit", type=int, default=10, help="Max results for `search`.")
     fs_p.add_argument("--skip-tournament", action="store_true", help="Skip live Ollama tournament (equal or manual weights).")
     fs_p.add_argument("--skip-quantize", action="store_true", help="Keep Q8_0 master without llama-quantize to Q4_K_M.")
@@ -6965,19 +6992,62 @@ def cmd_partners(args: argparse.Namespace) -> int:
 def cmd_fuse(args: argparse.Namespace) -> int:
     from .isotope_fusion_studio import (
         ARCHETYPE_BY_ID,
+        InsufficientDiskSpaceError,
         LabPartnerRegistry,
         compare_gguf_header_specs,
         discover_local_q8_isotopes,
+        inspect_fusion_environment,
         inspect_gguf_header_summary,
         probe_remote_gguf_header,
         run_isotope_fusion_pipeline,
         search_hf_q8_isotopes,
+        set_lab_partners_weights_root,
         slugify_partner_id,
         vet_and_check_isotopes,
     )
 
     act = str(getattr(args, "fuse_action", "local") or "local")
     pos = list(getattr(args, "args", []) or [])
+    if act == "env":
+        env = inspect_fusion_environment(
+            weights_root=args.weights_dir or None,
+            llama_quantize_bin=args.llama_quantize or None,
+        )
+        if args.json:
+            print(json.dumps(env, indent=2, ensure_ascii=True))
+        else:
+            q = env["llama_quantize"]
+            print(f"[fuse env] active_weights_root : {env['weights_root']} ({env['active_free_gb']:.2f} GB free)")
+            print(f"           llama-quantize      : {'READY ' + q['path'] + ' (' + q['source'] + ')' if q['found'] else 'MISSING (' + q['install_hint'] + ')'}")
+            if env["advisory"]:
+                print(f"           advisory            : {env['advisory']}")
+            print("           storage_pools:")
+            for pool in env["storage_pools"]:
+                tags = []
+                if pool["is_active"]:
+                    tags.append("ACTIVE")
+                if pool["recommended"]:
+                    tags.append("RECOMMENDED")
+                if pool["low_disk"]:
+                    tags.append("LOW_DISK")
+                t_str = ",".join(tags) or "OK"
+                print(f"             {pool['free_gb']:6.2f} GB free / {pool['total_gb']:6.1f} GB | {t_str:20s} | {pool['path']}")
+        return 0
+    if act == "set-pool":
+        target = (pos[0] if pos else "") or str(getattr(args, "weights_dir", "") or "")
+        if not target:
+            print("error: provide a writable target directory for `fuse set-pool <dir>`", file=sys.stderr)
+            return 2
+        try:
+            env = set_lab_partners_weights_root(target)
+        except Exception as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
+        if args.json:
+            print(json.dumps(env, indent=2, ensure_ascii=True))
+        else:
+            print(f"[fuse set-pool] active_weights_root={env['weights_root']} ({env['active_free_gb']:.2f} GB free)")
+        return 0
     if act == "local":
         rows = discover_local_q8_isotopes()
         if args.json:
@@ -7055,13 +7125,22 @@ def cmd_fuse(args: argparse.Namespace) -> int:
             "audition_tasks": list(arch["audition_tasks"]),
             "heldout_tasks": list(arch["heldout_tasks"]),
         }
-        rep = run_isotope_fusion_pipeline(
-            recipe,
-            skip_tournament=bool(args.skip_tournament),
-            manual_weights=manual_w,
-            skip_quantize=bool(args.skip_quantize),
-            skip_ollama_register=bool(args.skip_register),
-        )
+        try:
+            rep = run_isotope_fusion_pipeline(
+                recipe,
+                weights_root=args.weights_dir or None,
+                llama_quantize_bin=args.llama_quantize or None,
+                skip_tournament=bool(args.skip_tournament),
+                manual_weights=manual_w,
+                skip_quantize=bool(args.skip_quantize),
+                skip_ollama_register=bool(args.skip_register),
+            )
+        except InsufficientDiskSpaceError as exc:
+            if args.json:
+                print(json.dumps({"ok": False, "disk_insufficient": True, "disk_budget": exc.budget}, indent=2, ensure_ascii=True))
+            else:
+                print(f"[fuse run] BLOCKED (low disk): {exc}", file=sys.stderr)
+            return 2
         reg = LabPartnerRegistry(args.registry or None)
         reg.register_from_build_report(rep)
         if args.json:

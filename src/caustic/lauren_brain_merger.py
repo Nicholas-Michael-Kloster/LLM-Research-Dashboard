@@ -20,9 +20,12 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 import math
+import os
 from pathlib import Path
+import shutil
 import struct
 import subprocess
+import sys
 import time
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
@@ -39,7 +42,171 @@ from .gguf_patch import (
 ISOTOPE_FUSION_NAME = "Isotope Fusion"
 ISOTOPE_FUSION_TECHNICAL_NAME = "Calibration-Guided Evolutionary Merging (CGEM)"
 LAUREN_MERGE_CONTRACT = "gem-lauren-gguf-slerp-merge/v1.0"
-DEFAULT_LLAMA_QUANTIZE = Path("/home/cowboy/bin/llama.cpp/x64/llama-b13171/llama-quantize")
+
+
+def _is_executable_file(path: Path) -> bool:
+    try:
+        if not path.is_file():
+            return False
+        if os.name == "nt":
+            return path.suffix.lower() in {".exe", ".bat", ".cmd"} or True
+        return os.access(path, os.X_OK)
+    except OSError:
+        return False
+
+
+def _platform_quantize_install_hint() -> str:
+    if sys.platform == "darwin":
+        return "Install via `brew install llama.cpp` or set LLAMA_QUANTIZE_BIN=/path/to/llama-quantize."
+    if os.name == "nt":
+        return "Install via `winget install ggml.llamacpp` or set LLAMA_QUANTIZE_BIN=C:\\path\\to\\llama-quantize.exe."
+    return (
+        "Install llama.cpp (so `llama-quantize` is on PATH) or set "
+        "LLAMA_QUANTIZE_BIN=/path/to/llama-quantize."
+    )
+
+
+def resolve_llama_quantize_bin(
+    explicit: Optional[str | Path] = None,
+) -> Dict[str, Any]:
+    """Portably locate the `llama-quantize` binary across Linux, macOS, and Windows.
+
+    Resolution order (zero network, deterministic):
+      1. Explicit argument (`explicit`)
+      2. Environment variable `LLAMA_QUANTIZE_BIN` or `GEM_LLAMA_QUANTIZE_BIN`
+      3. `PATH` lookup via `shutil.which` (`llama-quantize`, `llama-quantize.exe`, `quantize`)
+      4. Standard user/system llama.cpp install locations (including `~/bin/llama.cpp`)
+    """
+    searched: List[str] = []
+    exe_names = ("llama-quantize.exe", "llama-quantize") if os.name == "nt" else ("llama-quantize",)
+
+    # 1. Explicit path
+    if explicit:
+        p = Path(explicit).expanduser()
+        searched.append(f"explicit:{p}")
+        if _is_executable_file(p):
+            return {
+                "found": True,
+                "path": str(p.resolve()),
+                "source": "explicit",
+                "searched": searched,
+                "install_hint": "",
+            }
+
+    # 2. Environment variables
+    for env_key in ("LLAMA_QUANTIZE_BIN", "GEM_LLAMA_QUANTIZE_BIN"):
+        raw = str(os.environ.get(env_key) or "").strip()
+        if raw:
+            p = Path(raw).expanduser()
+            searched.append(f"env:{env_key}={p}")
+            if _is_executable_file(p):
+                return {
+                    "found": True,
+                    "path": str(p.resolve()),
+                    "source": f"env:{env_key}",
+                    "searched": searched,
+                    "install_hint": "",
+                }
+
+    # 3. PATH via shutil.which
+    which_names = ("llama-quantize.exe", "llama-quantize", "quantize.exe", "quantize") if os.name == "nt" else ("llama-quantize", "quantize")
+    for wname in which_names:
+        hit = shutil.which(wname)
+        searched.append(f"PATH:{wname}")
+        if hit:
+            p = Path(hit)
+            if _is_executable_file(p):
+                return {
+                    "found": True,
+                    "path": str(p.resolve()),
+                    "source": f"PATH:{wname}",
+                    "searched": searched,
+                    "install_hint": "",
+                }
+
+    # 4. Standard user/system directories (cross-platform)
+    home = Path.home()
+    direct_candidates: List[Path] = []
+    for name in exe_names:
+        direct_candidates.extend([
+            home / ".local" / "bin" / name,
+            home / "bin" / name,
+            home / ".local" / "share" / "llama.cpp" / name,
+            home / ".local" / "share" / "gem-bicameral-os" / "bin" / name,
+        ])
+        if os.name == "nt":
+            for env_root in ("LOCALAPPDATA", "PROGRAMFILES", "USERPROFILE"):
+                root_val = os.environ.get(env_root)
+                if root_val:
+                    direct_candidates.append(Path(root_val) / "llama.cpp" / name)
+                    direct_candidates.append(Path(root_val) / "llama.cpp" / "bin" / name)
+        else:
+            direct_candidates.extend([
+                Path("/opt/homebrew/bin") / name,
+                Path("/usr/local/bin") / name,
+                Path("/usr/bin") / name,
+            ])
+
+    for cand in direct_candidates:
+        searched.append(str(cand))
+        if _is_executable_file(cand):
+            return {
+                "found": True,
+                "path": str(cand.resolve()),
+                "source": "standard_path",
+                "searched": searched,
+                "install_hint": "",
+            }
+
+    # Bounded walk under ~/bin/llama.cpp and ~/.local/share/llama.cpp (depth <= 3)
+    walk_roots = [
+        home / "bin" / "llama.cpp",
+        home / ".local" / "share" / "llama.cpp",
+    ]
+    found_nested: List[Path] = []
+    for wroot in walk_roots:
+        if not wroot.is_dir():
+            continue
+        searched.append(f"scan:{wroot}")
+        base_depth = len(wroot.parts)
+        for cur_root, dirnames, filenames in os.walk(wroot):
+            cur_p = Path(cur_root)
+            if len(cur_p.parts) - base_depth >= 3:
+                dirnames[:] = []
+            for ename in exe_names:
+                if ename in filenames:
+                    cand = cur_p / ename
+                    if _is_executable_file(cand):
+                        found_nested.append(cand)
+    if found_nested:
+        # Prefer standard CPU x64/arm64 builds over vulkan-specific drops when both exist
+        found_nested.sort(
+            key=lambda p: (
+                1 if "vulkan" in str(p).lower() else 0,
+                0 if any(tok in str(p).lower() for tok in ("x64", "arm64", "bin")) else 1,
+                str(p),
+            )
+        )
+        chosen = found_nested[0]
+        return {
+            "found": True,
+            "path": str(chosen.resolve()),
+            "source": "user_llama_cpp_dir",
+            "searched": searched,
+            "install_hint": "",
+        }
+
+    return {
+        "found": False,
+        "path": "",
+        "source": "missing",
+        "searched": searched,
+        "install_hint": _platform_quantize_install_hint(),
+    }
+
+
+_INITIAL_QUANTIZE = resolve_llama_quantize_bin()
+DEFAULT_LLAMA_QUANTIZE = Path(_INITIAL_QUANTIZE["path"]) if _INITIAL_QUANTIZE["found"] else Path("llama-quantize")
 
 
 def dequant_q8_0_array(raw: bytes, shape: Tuple[int, ...]) -> np.ndarray:
@@ -789,13 +956,16 @@ def quantize_gguf_with_llama_cpp(
     dst_gguf: str | Path,
     *,
     quant_type: str = "Q4_K_M",
-    llama_quantize_bin: str | Path = DEFAULT_LLAMA_QUANTIZE,
+    llama_quantize_bin: Optional[str | Path] = None,
     threads: int = 4,
 ) -> Dict[str, Any]:
     """Quantize a master merged Q8_0 GGUF into a fast daily-driver runtime GGUF (e.g. Q4_K_M)."""
-    qbin = Path(llama_quantize_bin)
-    if not qbin.is_file():
-        raise FileNotFoundError(f"llama-quantize not found at {qbin}")
+    resolved = resolve_llama_quantize_bin(llama_quantize_bin)
+    if not resolved["found"]:
+        raise FileNotFoundError(
+            f"llama-quantize binary not found. {resolved['install_hint']}"
+        )
+    qbin = Path(resolved["path"])
     src = Path(src_gguf)
     dst = Path(dst_gguf)
     dst.parent.mkdir(parents=True, exist_ok=True)
@@ -820,6 +990,8 @@ def quantize_gguf_with_llama_cpp(
         "dst_gguf": str(dst),
         "dst_bytes": dst.stat().st_size,
         "dst_sha384": file_sha384(dst),
+        "llama_quantize_bin": str(qbin),
+        "llama_quantize_source": str(resolved["source"]),
         "elapsed_s": elapsed_s,
     }
     out["receipt_sha384"] = canonical_sha384(out)

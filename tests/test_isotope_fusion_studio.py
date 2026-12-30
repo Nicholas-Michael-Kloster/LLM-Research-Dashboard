@@ -16,24 +16,35 @@ from caustic.gem_lab_partners_ui import LAB_PARTNERS_CSS
 from caustic.isotope_fusion_studio import (
     ARCHETYPE_BY_ID,
     IncompleteGGUFHeaderError,
+    InsufficientDiskSpaceError,
     LAB_PARTNER_ARCHETYPES,
     LabPartnerRegistry,
     ask_lab_partners_bench,
     build_partner_modelfile,
     build_preregistration,
+    check_fusion_disk_budget,
     compare_gguf_header_specs,
     derive_cgem_weights,
+    discover_storage_pools,
+    download_hf_gguf_isotope,
     evaluate_promotion_gates,
     get_existing_fused_models_root,
+    get_lab_partners_weights_root,
     import_existing_fused_staff,
+    inspect_fusion_environment,
     inspect_gguf_header_summary,
     parse_gguf_header_from_bytes,
     probe_remote_gguf_header,
     run_isotope_fusion_pipeline,
     score_partner_response,
+    set_lab_partners_weights_root,
     vet_and_check_isotopes,
 )
-from caustic.lauren_brain_merger import quantize_q8_0_array
+from caustic.lauren_brain_merger import (
+    quantize_gguf_with_llama_cpp,
+    quantize_q8_0_array,
+    resolve_llama_quantize_bin,
+)
 
 
 def _write_synthetic_q8_gguf(
@@ -105,10 +116,11 @@ def test_css_and_frontier_hygiene_zero_em_dashes() -> None:
     assert "background-color" not in LAB_PARTNERS_CSS.lower()
     assert "\u2014" not in LAB_PARTNERS_CSS
     src_dir = Path(__file__).resolve().parent.parent / "src" / "caustic"
-    for fname in ("isotope_fusion_studio.py", "gem_lab_partners_ui.py"):
+    for fname in ("isotope_fusion_studio.py", "gem_lab_partners_ui.py", "lauren_brain_merger.py"):
         txt = (src_dir / fname).read_text(encoding="utf-8")
         assert "\u2014" not in txt, f"U+2014 em dash found in {fname}"
         assert "GEM Dashboard" not in txt, f"Legacy 'GEM Dashboard' wording found in {fname}"
+        assert "/home/cowboy" not in txt, f"Hardcoded personal path found in {fname}"
     for arch in LAB_PARTNER_ARCHETYPES:
         assert "\u2014" not in arch["system_prompt"]
         assert "\u2014" not in arch["desk_motto"]
@@ -458,3 +470,151 @@ def test_gtk3_lab_partners_and_create_models_smoke(tmp_path: Path) -> None:
     view._on_lock_prereg()
     assert view._locked_prereg is not None
     view.refresh_partners()
+
+
+def test_portable_llama_quantize_resolution(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    fake_bin = tmp_path / "llama-quantize"
+    fake_bin.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    fake_bin.chmod(0o755)
+
+    # 1. Explicit path takes highest priority
+    r1 = resolve_llama_quantize_bin(fake_bin)
+    assert r1["found"] is True
+    assert r1["source"] == "explicit"
+    assert Path(r1["path"]).resolve() == fake_bin.resolve()
+
+    # 2. Environment variable takes second priority
+    monkeypatch.setenv("LLAMA_QUANTIZE_BIN", str(fake_bin))
+    r2 = resolve_llama_quantize_bin()
+    assert r2["found"] is True
+    assert r2["source"] == "env:LLAMA_QUANTIZE_BIN"
+
+    # 3. PATH lookup via shutil.which takes third priority
+    monkeypatch.delenv("LLAMA_QUANTIZE_BIN", raising=False)
+    monkeypatch.delenv("GEM_LLAMA_QUANTIZE_BIN", raising=False)
+    monkeypatch.setattr("caustic.lauren_brain_merger.shutil.which", lambda name: str(fake_bin) if name == "llama-quantize" else None)
+    r3 = resolve_llama_quantize_bin()
+    assert r3["found"] is True
+    assert r3["source"] == "PATH:llama-quantize"
+
+    # 4. Missing everywhere returns actionable install_hint and quantize raises cleanly
+    monkeypatch.setattr("caustic.lauren_brain_merger.shutil.which", lambda _name: None)
+    monkeypatch.setattr("caustic.lauren_brain_merger._is_executable_file", lambda _p: False)
+    r4 = resolve_llama_quantize_bin()
+    assert r4["found"] is False
+    assert r4["source"] == "missing"
+    assert "LLAMA_QUANTIZE_BIN" in r4["install_hint"]
+    with pytest.raises(FileNotFoundError, match="LLAMA_QUANTIZE_BIN"):
+        quantize_gguf_with_llama_cpp(tmp_path / "in.gguf", tmp_path / "out.gguf")
+
+
+def test_disk_guard_blocks_low_disk_and_routes_alternate_pool(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from collections import namedtuple
+
+    Usage = namedtuple("Usage", ["total", "used", "free"])
+    low_dir = tmp_path / "low_root"
+    big_dir = tmp_path / "big_pool"
+    low_dir.mkdir()
+    big_dir.mkdir()
+
+    p1 = _write_synthetic_q8_gguf(tmp_path / "iso_1.gguf", arch="llama", seed=31)
+    p2 = _write_synthetic_q8_gguf(tmp_path / "iso_2.gguf", arch="llama", seed=32)
+
+    def _fake_usage(path: object) -> Any:
+        s = str(path)
+        if str(low_dir) in s:
+            return Usage(total=100 * 1024 ** 3, used=99 * 1024 ** 3, free=1024 * 1024)  # 1 MiB free
+        return Usage(total=500 * 1024 ** 3, used=440 * 1024 ** 3, free=60 * 1024 ** 3)  # 60 GiB free
+
+    # Fail-closed disk budget check on low_dir
+    budget_low = check_fusion_disk_budget(
+        low_dir / "partner-a",
+        isotope_paths=[p1, p2],
+        quant_type="Q4_K_M",
+        skip_quantize=False,
+        disk_usage_fn=_fake_usage,
+    )
+    assert budget_low["ok"] is False
+    assert budget_low["shortfall_bytes"] > 0
+    assert "Insufficient free disk space" in budget_low["remediation"]
+
+    # Download pre-flight guard rejects 4 GB pull BEFORE opening network
+    dl_blocked = download_hf_gguf_isotope(
+        "demo/repo",
+        "model-Q8_0.gguf",
+        low_dir / "isotopes",
+        expected_bytes=4 * 1024 ** 3,
+        disk_usage_fn=_fake_usage,
+    )
+    assert dl_blocked["ok"] is False
+    assert dl_blocked["disk_insufficient"] is True
+    assert not (low_dir / "isotopes" / "model-Q8_0.gguf").exists()
+
+    # Pipeline pre-flight guard raises InsufficientDiskSpaceError BEFORE writing merged GGUF
+    arch = ARCHETYPE_BY_ID["custom_blank"]
+    recipe = {
+        "partner_id": "disk-guard-test",
+        "name": "Disk Guard Test",
+        "role_label": "Pre-Flight Verifier",
+        "archetype_id": "custom_blank",
+        "backbone_id": "llama32_3b",
+        "ollama_base_name": "gem-partner-disk-guard-test",
+        "system_prompt": arch["system_prompt"],
+        "isotopes": [{"key": "a", "path": str(p1)}, {"key": "b", "path": str(p2)}],
+        "cgem": dict(arch["cgem"]),
+        "runtime": dict(arch["runtime"]),
+        "audition_tasks": [],
+        "heldout_tasks": [],
+    }
+    with pytest.raises(InsufficientDiskSpaceError) as exc_info:
+        run_isotope_fusion_pipeline(
+            recipe,
+            weights_root=low_dir,
+            skip_tournament=True,
+            skip_quantize=True,
+            skip_ollama_register=True,
+            disk_usage_fn=_fake_usage,
+        )
+    assert exc_info.value.budget["ok"] is False
+    assert not (low_dir / "disk-guard-test").exists()
+
+    # Persistent storage pool switching via studio_config.json (isolated via GEM_LAB_PARTNERS_DIR)
+    monkeypatch.setenv("GEM_LAB_PARTNERS_DIR", str(tmp_path / "lab_data"))
+    monkeypatch.delenv("GEM_LAB_PARTNERS_WEIGHTS_DIR", raising=False)
+    env_after = set_lab_partners_weights_root(big_dir / "lab_partners")
+    assert Path(env_after["weights_root"]).resolve() == (big_dir / "lab_partners").resolve()
+    assert get_lab_partners_weights_root().resolve() == (big_dir / "lab_partners").resolve()
+
+    # Pipeline succeeds cleanly on roomy pool and records disk_budget + llama_quantize
+    rep = run_isotope_fusion_pipeline(
+        recipe,
+        skip_tournament=True,
+        skip_quantize=True,
+        skip_ollama_register=True,
+        disk_usage_fn=_fake_usage,
+    )
+    assert rep["ok"] is True
+    assert rep["disk_budget"]["ok"] is True
+    assert str((big_dir / "lab_partners").resolve()) in rep["weights_dir"]
+
+    # CLI parity: fuse env, fuse set-pool, fuse run --weights-dir, and doctor
+    rc = cli_main(["fuse", "env", "--json"])
+    assert rc == 0
+    env_cli = json.loads(capsys.readouterr().out)
+    assert "storage_pools" in env_cli and "llama_quantize" in env_cli
+
+    rc = cli_main(["fuse", "set-pool", str(big_dir / "cli_pool"), "--json"])
+    assert rc == 0
+    sp_cli = json.loads(capsys.readouterr().out)
+    assert Path(sp_cli["weights_root"]).resolve() == (big_dir / "cli_pool").resolve()
+
+    rc = cli_main(["doctor", "--json"])
+    assert rc in (0, 1)
+    doc_cli = json.loads(capsys.readouterr().out)
+    assert "disk_low_warning" in doc_cli
+    assert "llama_quantize_ready" in doc_cli
+    assert "lab_partners_weights_dir" in doc_cli
