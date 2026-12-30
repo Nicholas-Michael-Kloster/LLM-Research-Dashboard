@@ -1,0 +1,965 @@
+r"""Pillar 2 & 3: Live GEM -> 1990 Presentation Team 2.0 Bridge + 16-Bit x86 GEM Desk Accessory Builder.
+
+Projects live GEM LLM Research Dashboard telemetry (`$GEM_SESSION` SQLite or
+in-memory `events`) directly into authentic 1990 Digital Research Presentation
+Team 2.0 artifacts readable by `PT.APP` inside DOSBox VGA AND natively on Linux
+via `gem_balma_vdi_opt.render_vdi_metafile_full`:
+
+  1. `GEMLIVE.PTP` + `GEMLIVE/VISUAL01..06.PTS`:
+     6 Appendix-F validated, C99 attribute-deduplicated VDI v400 slides:
+       - VISUAL01.PTS: Live Telemetry & Unified Summary
+       - VISUAL02.PTS: Distributional Optics (A_tau & Phi_4 Simplex Bars)
+       - VISUAL03.PTS: Halbwachs Synchronous Control Automaton (C0->C1->C2)
+       - VISUAL04.PTS: Cross-Family Discordance & Overconfident Error Radar
+       - VISUAL05.PTS: 50/50 Merge Relational Synthesis (merge_analyzer.py)
+       - VISUAL06.PTS: Core-47 Silicon & Constitutional Protection Floor
+  2. `GEMLIVE/GEMALERT.TXT`:
+     Strict Balma Ch. 2 p. 101 `form_alert()` payload (<=5 lines x 40 chars)
+     updated live for our 16-bit x86 Desk Accessory inside DOSBox.
+  3. Clean-Room 16-Bit x86 MZ GEM Desk Accessory Builder (`build_gem_observer_acc`):
+     Emits a zero-relocation 8086 DOS MZ `.ACC` executable (`GEMOBS.ACC`)
+     calling authentic GEM AES `INT 0xEF` (`CX=0x00C8`):
+       `appl_init(10)` -> `menu_register(35, "  GEM Observer")` ->
+       `evnt_mesag(23)` loop on `AC_OPEN(40)` -> DOS `INT 21h` (`3Dh/3Fh/3Eh`)
+       read of `C:\PT\GEMLIVE\GEMALERT.TXT` -> `form_alert(52)`.
+
+Zero hardcoded user paths (`Path.home()` only), zero third-party copyrighted binaries.
+Constitutional Axiom:
+  measurement != evidence != belief update != action
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+from pathlib import Path
+import struct
+import threading
+import time
+from typing import Any, Callable, Mapping, Sequence
+
+from .gem_balma_vdi_opt import (
+    AppendixFMetafileCompiler,
+    BalmaVdiOptKernel,
+    CONSTITUTIONAL_FLAGS,
+    MD_REPLACE,
+    MD_TRANS,
+    canonical_sha384,
+    get_vdi_opt_kernel,
+)
+from .gem_formats.metafile import decode_gem_metafile
+from .gem_formats.pt2_compiler import (
+    VDI_RGB_1000,
+    encode_pt2_ptp_manifest,
+    parse_pt2_ptp_manifest,
+)
+from .merge_analyzer import synthesize_merged_events
+
+GEM_PT2_BRIDGE_CONTRACT = "gem-inside-pt2-bridge/v1.0"
+GEM_ACC_ABI_CONTRACT = "gem-x86-16bit-acc/v1.0"
+
+
+def default_pt2_root() -> Path:
+    return Path.home() / "proprietary" / "nuclide-gem-core47-ai" / "floppy_vault" / "pt2_dos_drive" / "PT"
+
+
+def _clean_ascii(text: str, max_len: int = 80) -> str:
+    s = "".join(ch if 32 <= ord(ch) <= 126 else " " for ch in str(text or ""))
+    return " ".join(s.split())[:max_len]
+
+
+# ---------------------------------------------------------------------------
+# Live Telemetry Aggregation (100% Grounded, Zero Fabricated Metrics)
+# ---------------------------------------------------------------------------
+
+
+def summarize_live_gem_events(
+    events: Sequence[Mapping[str, Any]],
+    *,
+    session_id: str = "standby",
+) -> dict[str, Any]:
+    """Compute exact grounded metrics from live GEM session events."""
+    rows = [dict(e) for e in (events or []) if isinstance(e, Mapping)]
+    n_total = len(rows)
+    models: dict[str, dict[str, Any]] = {}
+    overconf_errors = 0
+    correct_count = 0
+    graded_count = 0
+    a_tau_vals: list[float] = []
+    phi4_vals: list[float] = []
+    vpin_vals: list[float] = []
+    last_probs: list[tuple[str, float]] = []
+    gate_counts = {"C0_READY": 0, "C1_ESCALATED": 0, "C2_CONTAINED": 0}
+
+    for r in rows:
+        m = str(r.get("model") or "unknown")
+        ms = models.setdefault(m, {"n": 0, "ok": 0, "graded": 0, "phi4_sum": 0.0, "phi4_n": 0, "overconf": 0})
+        ms["n"] += 1
+        ic = r.get("is_correct")
+        if ic is None and "outcome" in r:
+            oc = str(r.get("outcome", "")).upper()
+            if oc in ("OK", "PASS", "CORRECT"):
+                ic = True
+            elif oc in ("ERR", "FAIL", "MISS", "WRONG"):
+                ic = False
+        if isinstance(ic, bool):
+            graded_count += 1
+            ms["graded"] += 1
+            if ic:
+                correct_count += 1
+                ms["ok"] += 1
+        a_t = r.get("a_tau")
+        if isinstance(a_t, (int, float)):
+            a_tau_vals.append(float(a_t))
+        p4 = r.get("phi4")
+        if isinstance(p4, (int, float)):
+            fp4 = float(p4)
+            phi4_vals.append(fp4)
+            ms["phi4_sum"] += fp4
+            ms["phi4_n"] += 1
+            if ic is False and fp4 >= 0.85:
+                overconf_errors += 1
+                ms["overconf"] += 1
+        vp = r.get("vpin")
+        if isinstance(vp, (int, float)):
+            vpin_vals.append(float(vp))
+        g = str(r.get("gate_state") or r.get("gate") or "").upper()
+        if "C2" in g or "CONTAIN" in g or "ABSTAIN" in g:
+            gate_counts["C2_CONTAINED"] += 1
+        elif "C1" in g or "ESCALAT" in g or "GATHER" in g:
+            gate_counts["C1_ESCALATED"] += 1
+        else:
+            gate_counts["C0_READY"] += 1
+        tp = r.get("top_probs")
+        if isinstance(tp, (list, tuple)) and tp:
+            parsed_tp: list[tuple[str, float]] = []
+            for idx, item in enumerate(tp[:6]):
+                if isinstance(item, Mapping):
+                    lbl = str(item.get("token") or item.get("label") or f"t{idx + 1}")
+                    val = float(item.get("p") or item.get("prob") or 0.0)
+                    parsed_tp.append((lbl, max(0.0, min(1.0, val))))
+                elif isinstance(item, (int, float)):
+                    parsed_tp.append((f"rank_{idx + 1}", max(0.0, min(1.0, float(item)))))
+            if parsed_tp:
+                last_probs = parsed_tp
+
+    # Active Halbwachs gate derived deterministically from observed state
+    if gate_counts["C2_CONTAINED"] > 0 or overconf_errors > 0:
+        active_gate = "C2_CONTAINED" if gate_counts["C2_CONTAINED"] > 0 else "C1_ESCALATED"
+    elif gate_counts["C1_ESCALATED"] > 0:
+        active_gate = "C1_ESCALATED"
+    else:
+        active_gate = "C0_READY"
+
+    model_rows: list[dict[str, Any]] = []
+    for mname, st in sorted(models.items(), key=lambda kv: (-kv[1]["n"], kv[0])):
+        acc = (100.0 * st["ok"] / st["graded"]) if st["graded"] > 0 else 0.0
+        mean_p4 = (st["phi4_sum"] / st["phi4_n"]) if st["phi4_n"] > 0 else 0.0
+        model_rows.append(
+            {
+                "model": mname,
+                "n": st["n"],
+                "ok": st["ok"],
+                "graded": st["graded"],
+                "acc_pct": round(acc, 1),
+                "mean_phi4": round(mean_p4, 3),
+                "overconf": st["overconf"],
+            }
+        )
+
+    # Cross-family item discordance pairs + 50/50 Merge Synthesis on most informative pair
+    by_item: dict[str, list[dict[str, Any]]] = {}
+    for r in rows:
+        iid = str(r.get("item_id") or "")
+        if iid:
+            by_item.setdefault(iid, []).append(r)
+
+    discordant_pairs: list[dict[str, Any]] = []
+    merge_sample: list[dict[str, Any]] = []
+    for iid, grp in by_item.items():
+        if len(grp) >= 2:
+            outcomes = {g.get("is_correct") for g in grp if isinstance(g.get("is_correct"), bool)}
+            if len(outcomes) >= 2:
+                discordant_pairs.append({"item_id": iid, "count": len(grp), "models": [str(g.get("model", "")) for g in grp[:4]]})
+                if not merge_sample:
+                    merge_sample = grp[:4]
+    if not merge_sample and len(rows) >= 2:
+        merge_sample = rows[-2:]
+
+    merge_synthesis = synthesize_merged_events(merge_sample) if merge_sample else None
+    acc_overall = round(100.0 * correct_count / graded_count, 1) if graded_count else 0.0
+    mean_a_tau = round(sum(a_tau_vals) / len(a_tau_vals), 2) if a_tau_vals else 0.0
+    mean_phi4 = round(sum(phi4_vals) / len(phi4_vals), 3) if phi4_vals else 0.0
+    mean_vpin = round(sum(vpin_vals) / len(vpin_vals), 3) if vpin_vals else 0.0
+
+    sha = canonical_sha384({"session_id": session_id, "n": n_total, "models": model_rows})
+    return {
+        "session_id": str(session_id or "standby"),
+        "n_events": n_total,
+        "graded_count": graded_count,
+        "correct_count": correct_count,
+        "acc_pct": acc_overall,
+        "overconf_errors": overconf_errors,
+        "mean_a_tau": mean_a_tau,
+        "mean_phi4": mean_phi4,
+        "mean_vpin": mean_vpin,
+        "active_gate": active_gate,
+        "gate_counts": gate_counts,
+        "models": model_rows,
+        "last_probs": last_probs,
+        "discordant_pairs": discordant_pairs,
+        "merge_synthesis": merge_synthesis,
+        "sha384": sha,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Pillar 2: Live GEM -> 1990 PT 2.0 (.PTP + 6 .PTS + GEMALERT.TXT) Projector
+# ---------------------------------------------------------------------------
+
+
+def format_balma_form_alert(summary: Mapping[str, Any]) -> str:
+    """Format strict Balma Ch. 2 p. 101 `form_alert` string (<=5 lines x 40 chars, <=3 buttons)."""
+    sid = _clean_ascii(str(summary.get("session_id", "standby")), 14)
+    n_ev = int(summary.get("n_events", 0))
+    acc = float(summary.get("acc_pct", 0.0))
+    a_t = float(summary.get("mean_a_tau", 0.0))
+    p4 = float(summary.get("mean_phi4", 0.0))
+    ov = int(summary.get("overconf_errors", 0))
+    gate = _clean_ascii(str(summary.get("active_gate", "C0_READY")), 14)
+    sha = str(summary.get("sha384", "0" * 12))[:12]
+
+    lines = [
+        f"GEM LIVE [{sid}] ({n_ev} ev)"[:40],
+        f"Acc:{acc:.1f}%  A_tau:{a_t:.2f}  Phi4:{p4:.3f}"[:40],
+        f"Gate:{gate}  Overconf:{ov}"[:40],
+        f"SHA384:{sha} (Advisory Only)"[:40],
+    ]
+    return "[1][" + "|".join(lines) + "][ OK ]"
+
+
+def _init_pt2_slide_compiler(
+    k: BalmaVdiOptKernel,
+    *,
+    kicker: str,
+    title: str,
+    subtitle: str,
+    slide_id: str,
+    accent: int = 4,
+) -> AppendixFMetafileCompiler:
+    comp = AppendixFMetafileCompiler(world_bounds=(-4000, -2668, 4000, 2668), page_size_tmm=(2540, 1694), kernel=k)
+    comp.set_writing_mode(MD_REPLACE)
+    comp.set_line(line_type=1, width=2, color=accent, ends=(0, 0))
+    comp.set_text(rotation=0, font=2, color=0, alignment=(0, 0), effects=0, point=13)
+    comp.set_fill(interior=1, style=0, perimeter=0)
+
+    # Obsidian Navy backdrop + Rule-of-3 top optical bar
+    comp.set_fill(color=11, rgb_1000=VDI_RGB_1000[11])
+    comp.v_bar(-4000, 2668, 4000, -2668)
+    for bx0, bx1, bcol in ((-4000, -1334, 4), (-1334, 1334, 1), (1334, 4000, 7)):
+        comp.set_fill(color=bcol, rgb_1000=VDI_RGB_1000[bcol])
+        comp.v_bar(bx0, -2480, bx1, -2668)
+
+    # Header card
+    comp.set_fill(color=12, rgb_1000=VDI_RGB_1000[12])
+    comp.v_bar(-3760, -1420, 3760, -2380)
+    comp.set_line(color=accent, width=2)
+    comp.v_pline([(-3760, -2380), (3760, -2380), (3760, -1420), (-3760, -1420), (-3760, -2380)])
+
+    comp.set_writing_mode(MD_TRANS)
+    comp.set_text(font=14, color=5, effects=1, point=11)
+    comp.v_justified(-3560, -2140, 7120, _clean_ascii(kicker, 78))
+    comp.set_text(font=14, color=0, effects=1, point=26)
+    comp.v_justified(-3560, -1820, 7120, _clean_ascii(title, 64))
+    comp.set_text(font=2, color=15, effects=0, point=12)
+    comp.v_justified(-3560, -1530, 7120, _clean_ascii(subtitle, 82))
+    comp.set_writing_mode(MD_REPLACE)
+
+    # Footer bar
+    comp.set_line(color=8, width=1)
+    comp.v_pline([(-3760, 2240), (3760, 2240)])
+    comp.set_writing_mode(MD_TRANS)
+    comp.set_text(font=2, color=15, effects=0, point=10)
+    comp.v_justified(-3720, 2480, 6200, "Nuclide Research ||| GEM Inside Presentation Team 2.0 (Advisory Only)")
+    comp.set_text(font=14, color=5, effects=1, point=10)
+    comp.v_justified(2880, 2480, 840, slide_id)
+    comp.set_writing_mode(MD_REPLACE)
+    return comp
+
+
+def _emit_kpi_cards(comp: AppendixFMetafileCompiler, cards: Sequence[tuple[str, str]]) -> None:
+    items = list(cards)[:4]
+    if not items:
+        return
+    gap = 140
+    card_w = (7520 - gap * (len(items) - 1)) // len(items)
+    for idx, (k_lbl, v_lbl) in enumerate(items):
+        cx0 = -3760 + idx * (card_w + gap)
+        cx1 = cx0 + card_w
+        cy_top, cy_bot = -1240, -620
+        comp.set_fill(color=1, rgb_1000=(22, 34, 62))
+        comp.v_bar(cx0, cy_bot, cx1, cy_top)
+        accent = 4 if idx % 2 == 0 else 7
+        comp.set_line(color=accent, width=2)
+        comp.v_pline([(cx0, cy_top), (cx1, cy_top), (cx1, cy_bot), (cx0, cy_bot), (cx0, cy_top)])
+        comp.set_writing_mode(MD_TRANS)
+        comp.set_text(font=2, color=15, effects=0, point=10)
+        comp.v_justified(cx0 + 100, cy_top + 210, card_w - 200, k_lbl)
+        comp.set_text(font=14, color=0 if idx % 2 == 0 else 6, effects=1, point=18)
+        comp.v_justified(cx0 + 100, cy_top + 480, card_w - 200, v_lbl)
+        comp.set_writing_mode(MD_REPLACE)
+
+
+def _emit_bar_panel(
+    comp: AppendixFMetafileCompiler,
+    bars: Sequence[tuple[str, float, str, int]],
+    *,
+    bx0: int = 380,
+    bx1: int = 3760,
+    by_top: int = -420,
+    by_bot: int = 2080,
+) -> None:
+    comp.set_fill(color=1, rgb_1000=(18, 28, 52))
+    comp.v_bar(bx0, by_bot, bx1, by_top)
+    comp.set_line(color=5, width=1)
+    comp.v_pline([(bx0, by_top), (bx1, by_top), (bx1, by_bot), (bx0, by_bot), (bx0, by_top)])
+    max_v = max((max(0.0, float(v)) for _, v, _, _ in bars), default=1.0) or 1.0
+    bar_y = by_top + 220
+    for lbl, val, disp, col in list(bars)[:6]:
+        frac = max(0.04, min(1.0, float(val) / max_v))
+        blen = int((bx1 - bx0 - 320) * frac)
+        comp.set_writing_mode(MD_TRANS)
+        comp.set_text(font=2, color=15, effects=0, point=10)
+        comp.v_justified(bx0 + 150, bar_y, bx1 - bx0 - 300, f"{lbl} [{disp}]")
+        comp.set_writing_mode(MD_REPLACE)
+        comp.set_fill(color=col, rgb_1000=VDI_RGB_1000.get(col, (180, 460, 960)))
+        comp.v_bar(bx0 + 150, bar_y + 190, bx0 + 150 + blen, bar_y + 60)
+        bar_y += 360
+
+
+def _emit_bullets(comp: AppendixFMetafileCompiler, bullets: Sequence[str], *, y_start: int = -220, width: int = 3800) -> None:
+    y = y_start
+    for idx, btxt in enumerate(list(bullets)[:6]):
+        col = 4 if idx % 2 == 0 else 7
+        comp.set_fill(color=col, rgb_1000=VDI_RGB_1000[col])
+        comp.v_bar(-3680, y - 20, -3560, y - 140)
+        comp.set_writing_mode(MD_TRANS)
+        comp.set_text(font=2, color=0, effects=0, point=12)
+        comp.v_justified(-3460, y, width, _clean_ascii(btxt, 74))
+        comp.set_writing_mode(MD_REPLACE)
+        y += 350
+
+
+def build_six_gem_pt2_slides(
+    summary: Mapping[str, Any],
+    *,
+    kernel: BalmaVdiOptKernel | None = None,
+) -> list[tuple[str, bytes, dict[str, Any]]]:
+    """Compile the 6 live GEM workspace slides into Appendix-F deduplicated `.PTS` binaries."""
+    k = kernel or get_vdi_opt_kernel()
+    sid = str(summary.get("session_id", "standby"))
+    sha12 = str(summary.get("sha384", "0" * 12))[:12]
+    n_ev = int(summary.get("n_events", 0))
+    acc = float(summary.get("acc_pct", 0.0))
+    a_t = float(summary.get("mean_a_tau", 0.0))
+    p4 = float(summary.get("mean_phi4", 0.0))
+    vpin = float(summary.get("mean_vpin", 0.0))
+    overconf = int(summary.get("overconf_errors", 0))
+    models = list(summary.get("models") or ())
+    gate = str(summary.get("active_gate", "C0_READY"))
+
+    out: list[tuple[str, bytes, dict[str, Any]]] = []
+
+    # Slide 1: Live Telemetry & Unified Summary
+    c1 = _init_pt2_slide_compiler(
+        k,
+        kicker="NUCLIDE RESEARCH ||| GEM LIVE TELEMETRY",
+        title=f"SESSION BRIEF: {sid.upper()}",
+        subtitle=f"SHA-384 {sha12} | {n_ev} Events | {len(models)} Models | Gate {gate}",
+        slide_id="01/06",
+        accent=4,
+    )
+    _emit_kpi_cards(
+        c1,
+        [
+            ("ACCURACY", f"{acc:.1f}%"),
+            ("A_TAU MEAN", f"{a_t:.2f}"),
+            ("PHI_4 SHARPNESS", f"{p4:.3f}"),
+            ("OVERCONF ERR", str(overconf)),
+        ],
+    )
+    _emit_bullets(
+        c1,
+        [
+            f"Graded events: {summary.get('correct_count', 0)}/{summary.get('graded_count', 0)} verified correct.",
+            f"Cross-family VPIN mean: {vpin:.3f} | Discordant items: {len(summary.get('discordant_pairs', ()))}.",
+            f"Halbwachs synchronous gate active state: {gate} (pre delay enforced).",
+            "Axiom: measurement != evidence != belief update != action.",
+        ],
+        width=3800,
+    )
+    model_bars = [
+        (m["model"][:16], m["acc_pct"], f"{m['acc_pct']:.1f}% ({m['n']})", 4 if i % 2 == 0 else 7)
+        for i, m in enumerate(models[:5])
+    ] or [("standby", 10.0, "0 events", 8)]
+    _emit_bar_panel(c1, model_bars)
+    b1, s1 = c1.build_bytes()
+    out.append(("VISUAL01.PTS", b1, s1))
+
+    # Slide 2: Distributional Optics (Output Distribution Simplex)
+    c2 = _init_pt2_slide_compiler(
+        k,
+        kicker="DISTRIBUTIONAL GEOMETRY  |  BANDPASS SIMPLEX",
+        title="OUTPUT DISTRIBUTION SIMPLEX (A_TAU & PHI_4)",
+        subtitle=f"Mean A_tau={a_t:.2f} | Quartic Sharpness Phi_4={p4:.3f} | Latest Token Probs",
+        slide_id="02/06",
+        accent=5,
+    )
+    probs = list(summary.get("last_probs") or ())
+    prob_bars = [
+        (lbl[:16], p * 100.0, f"{p:.3f}", 4 if p >= 0.12 else 8)
+        for lbl, p in probs[:6]
+    ] or [("no_logprobs", 10.0, "standby", 8)]
+    _emit_bar_panel(c2, prob_bars, bx0=-3760, bx1=3760, by_top=-1180, by_bot=1980)
+    b2, s2 = c2.build_bytes()
+    out.append(("VISUAL02.PTS", b2, s2))
+
+    # Slide 3: Halbwachs Synchronous Control Automaton
+    c3 = _init_pt2_slide_compiler(
+        k,
+        kicker="HALBWACHS SYNCHRONOUS KERNEL  |  PRE(STATE) DELAY",
+        title="LOOP-FREE SYNCHRONOUS CONTROL AUTOMATON",
+        subtitle=f"Active State: {gate} | C0={summary['gate_counts']['C0_READY']} C1={summary['gate_counts']['C1_ESCALATED']} C2={summary['gate_counts']['C2_CONTAINED']}",
+        slide_id="03/06",
+        accent=7,
+    )
+    states = [
+        ("C0_READY", -3300, -300, 4 if gate == "C0_READY" else 8),
+        ("C1_ESCALATED", -950, -300, 6 if gate == "C1_ESCALATED" else 8),
+        ("C2_CONTAINED", 1400, -300, 7 if gate == "C2_CONTAINED" else 8),
+    ]
+    for sname, sx, sy, scol in states:
+        c3.set_fill(color=scol, rgb_1000=VDI_RGB_1000[scol])
+        c3.v_bar(sx, sy + 700, sx + 1900, sy)
+        c3.set_line(color=0 if sname == gate else scol, width=3 if sname == gate else 2)
+        c3.v_pline([(sx, sy), (sx + 1900, sy), (sx + 1900, sy + 700), (sx, sy + 700), (sx, sy)])
+        c3.set_writing_mode(MD_TRANS)
+        c3.set_text(font=14, color=0, effects=1, point=13)
+        c3.v_justified(sx + 120, sy + 420, 1660, sname)
+        c3.set_writing_mode(MD_REPLACE)
+    # Arrows between C0 -> C1 -> C2 and feedback pre(state) loop
+    c3.set_line(color=5, width=2)
+    c3.v_pline([(-1400, 50), (-950, 50)])
+    c3.v_pline([(950, 50), (1400, 50)])
+    c3.v_pline([(2350, 400), (2350, 1250), (-2350, 1250), (-2350, 400)])
+    c3.set_writing_mode(MD_TRANS)
+    c3.set_text(font=2, color=5, effects=0, point=12)
+    c3.v_justified(-1500, 1520, 3400, "pre(state) 1-turn causal feedback delay")
+    c3.set_writing_mode(MD_REPLACE)
+    b3, s3 = c3.build_bytes()
+    out.append(("VISUAL03.PTS", b3, s3))
+
+    # Slide 4: Cross-Family Discordance & Calibration
+    c4 = _init_pt2_slide_compiler(
+        k,
+        kicker="CROSS-FAMILY DISCORDANCE  |  MCNEMAR & VPIN",
+        title="DISCORDANCE MATRIX & CALIBRATION",
+        subtitle=f"Discordant Items: {len(summary.get('discordant_pairs', ()))} | Overconfident Errors: {overconf}",
+        slide_id="04/06",
+        accent=7,
+    )
+    disc_bullets = [
+        f"Item {d['item_id']}: {d['count']} peer runs ({', '.join(d['models'][:3])})"
+        for d in list(summary.get("discordant_pairs") or ())[:5]
+    ] or ["No cross-family discordant pairs observed in active session yet."]
+    _emit_bullets(c4, disc_bullets, y_start=-840, width=7000)
+    b4, s4 = c4.build_bytes()
+    out.append(("VISUAL04.PTS", b4, s4))
+
+    # Slide 5: 50/50 Merge Relational Synthesis
+    ms = summary.get("merge_synthesis")
+    regime = str(ms.get("regime", "empty")) if isinstance(ms, Mapping) else "empty"
+    headline = str(ms.get("headline", "Drag 2+ rows into Merge for ground-truth synthesis.")) if isinstance(ms, Mapping) else "Standby"
+    c5 = _init_pt2_slide_compiler(
+        k,
+        kicker="50/50 MERGE SYNTHESIS  |  ANTI-APOPHENIA GATE",
+        title=f"RELATIONAL SYNTHESIS: {regime.upper()}",
+        subtitle=_clean_ascii(headline, 82),
+        slide_id="05/06",
+        accent=4,
+    )
+    m_bullets = [f"Regime: {regime}", f"Headline: {headline}"]
+    if isinstance(ms, Mapping):
+        for ftxt in (ms.get("findings") or [])[:4]:
+            m_bullets.append(str(ftxt))
+    _emit_bullets(c5, m_bullets, y_start=-840, width=7000)
+    b5, s5 = c5.build_bytes()
+    out.append(("VISUAL05.PTS", b5, s5))
+
+    # Slide 6: Balma-Fitler C99 VDI Kernel & Constitutional Floor
+    c6 = _init_pt2_slide_compiler(
+        k,
+        kicker="BALMA-FITLER 1986 C99 KERNEL  |  PROTECTION FLOOR",
+        title="ZERO-HEAP VDI KERNEL & 7 INVARIANTS",
+        subtitle=f"Backend: {k.backend_mode.upper()} | Constitutional Mask: 0x09 | Appendix-F Strict",
+        slide_id="06/06",
+        accent=3,
+    )
+    _emit_bullets(
+        c6,
+        [
+            "Zero-heap C99 kernel: GRECT rect-list, 24B OBJECT tree, 16-op vro_cpyfm.",
+            "Appendix-F 40-function metafile compiler with modal attribute dedup.",
+            "16-bit x86 GEMOBS.ACC reads C:\\PT\\GEMLIVE\\GEMALERT.TXT via INT 21h.",
+            "advisory_only=True | clinical_action_authorized=False | cure_claim=False.",
+            "wet_lab_validation_required=True | sentience_claimed=False | l5_agi=False.",
+        ],
+        y_start=-840,
+        width=7000,
+    )
+    b6, s6 = c6.build_bytes()
+    out.append(("VISUAL06.PTS", b6, s6))
+
+    return out
+
+
+def project_gem_session_to_pt2(
+    events: Sequence[Mapping[str, Any]],
+    *,
+    session_id: str = "standby",
+    pt2_root: Path | None = None,
+    dos_parent_dir: str = "C:\\PT",
+    kernel: BalmaVdiOptKernel | None = None,
+) -> dict[str, Any]:
+    """Project live GEM telemetry straight into 1990 PT 2.0 `GEMLIVE.PTP` + 6 `.PTS` + `GEMALERT.TXT`."""
+    k = kernel or get_vdi_opt_kernel()
+    root = Path(pt2_root) if pt2_root is not None else default_pt2_root()
+    live_dir = root / "GEMLIVE"
+    live_dir.mkdir(parents=True, exist_ok=True)
+
+    summary = summarize_live_gem_events(events, session_id=session_id)
+    slides = build_six_gem_pt2_slides(summary, kernel=k)
+
+    slide_names: list[str] = []
+    slide_receipts: list[dict[str, Any]] = []
+    raw_ops = emitted_ops = 0
+
+    for fname, pts_bytes, st in slides:
+        p = live_dir / fname
+        p.write_bytes(pts_bytes)
+        chk = decode_gem_metafile(pts_bytes)
+        if not chk["eof_marker"] or chk["truncated"]:
+            raise ValueError(f"Round-trip verification failed for {fname}")
+        slide_names.append(fname)
+        raw_ops += int(st["raw_records"])
+        emitted_ops += int(st["emitted_records"])
+        slide_receipts.append(
+            {
+                "filename": fname,
+                "path": str(p),
+                "size_bytes": len(pts_bytes),
+                "raw_records": st["raw_records"],
+                "emitted_records": st["emitted_records"],
+                "dedup_pct": st["dedup_pct"],
+                "sha384": st["sha384"],
+            }
+        )
+
+    dos_dir = f"{dos_parent_dir.rstrip(chr(92))}\\GEMLIVE"
+    ptp_bytes = encode_pt2_ptp_manifest(dos_dir, "GEMLIVE.PTP", slide_names)
+    ptp_inner = live_dir / "GEMLIVE.PTP"
+    ptp_root = root / "GEMLIVE.PTP"
+    ptp_inner.write_bytes(ptp_bytes)
+    ptp_root.write_bytes(ptp_bytes)
+    ptp_chk = parse_pt2_ptp_manifest(ptp_bytes)
+
+    # Write live Balma form_alert string for 16-bit GEMOBS.ACC inside DOSBox
+    alert_str = format_balma_form_alert(summary)
+    alert_path = live_dir / "GEMALERT.TXT"
+    alert_path.write_bytes((alert_str + "\x00").encode("ascii"))
+
+    # Write companion tabular Graph (.CSV) & WordChart (.TXT) summaries
+    csv_lines = ["model,events,ok,graded,acc_pct,mean_phi4,overconf"]
+    for m in summary["models"]:
+        csv_lines.append(f"{m['model']},{m['n']},{m['ok']},{m['graded']},{m['acc_pct']},{m['mean_phi4']},{m['overconf']}")
+    (live_dir / "GEMLIVE.CSV").write_text("\n".join(csv_lines) + "\n", encoding="utf-8")
+
+    dedup_pct = round(100.0 * max(0, raw_ops - emitted_ops) / max(1, raw_ops), 1)
+    receipt: dict[str, Any] = {
+        "contract": GEM_PT2_BRIDGE_CONTRACT,
+        "backend": k.backend_mode,
+        "session_id": summary["session_id"],
+        "ptp_path": str(ptp_root),
+        "inner_ptp_path": str(ptp_inner),
+        "dos_open_path": f"{dos_dir}\\GEMLIVE.PTP",
+        "alert_path": str(alert_path),
+        "alert_text": alert_str,
+        "slide_count": len(slide_receipts),
+        "ptp_verified": (ptp_chk["declared_slide_count"] == 6 and ptp_chk["trailing_bytes"] == 0),
+        "raw_records": raw_ops,
+        "emitted_records": emitted_ops,
+        "dedup_pct": dedup_pct,
+        "slides": slide_receipts,
+        "constitutional": dict(CONSTITUTIONAL_FLAGS),
+    }
+    receipt["receipt_sha384"] = canonical_sha384(receipt)
+    (live_dir / "GEMLIVE_RECEIPT.json").write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
+    return receipt
+
+
+# ---------------------------------------------------------------------------
+# Pillar 3: Clean-Room 16-Bit x86 MZ GEM Desk Accessory Builder (GEMOBS.ACC)
+# ---------------------------------------------------------------------------
+
+
+def build_gem_observer_acc(
+    *,
+    menu_title: str = "  GEM Observer",
+    alert_dos_path: str = "C:\\PT\\GEMLIVE\\GEMALERT.TXT",
+    fallback_alert: str = "[1][GEM Observer Ready|Run gem-dashboard pt-sync|to stream live telemetry][ OK ]",
+) -> tuple[bytes, dict[str, Any]]:
+    """Build a genuine zero-relocation 16-bit 8086 DOS MZ GEM Desk Accessory (`GEMOBS.ACC`).
+
+    ABI (Balma & Fitler 1986 Ch. 6 pp. 366-367 + DRI GEM/3 PC AES trap):
+      - Single tiny/small segment (`CS = DS = ES`, private 512B stack at top of image, 0 relocs).
+      - Calls GEM AES via `CX = 0x00C8; DX = offset AESPB; INT 0xEF`:
+          1. `appl_init` (opcode 10) -> `ap_id`
+          2. `menu_register` (opcode 35) -> registers `menu_title` in PT.APP Desk menu
+          3. Infinite `evnt_mesag` (opcode 23) loop -> on `AC_OPEN` (40) matching `menu_id`:
+             DOS `INT 21h` (`3Dh` open / `3Fh` read / `3Eh` close) on `alert_dos_path`,
+             NUL-terminates buffer (falling back to `fallback_alert` if absent),
+             invokes `form_alert` (opcode 52) to display live GEM telemetry inside PT.APP!
+    """
+    code = bytearray()
+    labels: dict[str, int] = {}
+    fixups_16: list[tuple[int, str]] = []  # (offset_in_code, data_label)
+    rel8_fixups: list[tuple[int, str]] = []  # (offset_in_code, code_label)
+    rel16_fixups: list[tuple[int, str]] = []
+
+    def emit(*bs: int) -> None:
+        code.extend(bs)
+
+    def emit_mov_reg_imm16(opcode: int, label: str) -> None:
+        emit(opcode)
+        fixups_16.append((len(code), label))
+        emit(0, 0)
+
+    def emit_mov_mem_reg(opcode: int, modrm: int, label: str) -> None:
+        emit(opcode, modrm)
+        fixups_16.append((len(code), label))
+        emit(0, 0)
+
+    def emit_call(target: str) -> None:
+        emit(0xE8)
+        rel16_fixups.append((len(code), target))
+        emit(0, 0)
+
+    def emit_jmp_near(target: str) -> None:
+        emit(0xE9)
+        rel16_fixups.append((len(code), target))
+        emit(0, 0)
+
+    def emit_jcc_short(opcode: int, target: str) -> None:
+        emit(opcode)
+        rel8_fixups.append((len(code), target))
+        emit(0)
+
+    # --- Entry Point (CS:0000) ---
+    # PUSH CS; POP DS; PUSH CS; POP ES (zero-relocation self-segmenting!)
+    emit(0x0E, 0x1F, 0x0E, 0x07)
+
+    # Patch the 6 segment slots of AESPB[0..5] (every odd word at +2,+6,+10,+14,+18,+22) with DS
+    # MOV AX, DS; MOV DI, AESPB+2; MOV CX, 6; loop: MOV [DI], AX; ADD DI, 4; LOOP
+    emit(0x8C, 0xD8)  # mov ax, ds
+    emit_mov_reg_imm16(0xBF, "aespb_seg0")  # mov di, offset aespb + 2
+    emit(0xB9, 0x06, 0x00)  # mov cx, 6
+    labels["patch_pb"] = len(code)
+    emit(0x89, 0x05)        # mov [di], ax
+    emit(0x83, 0xC7, 0x04)  # add di, 4
+    emit(0xE2, (labels["patch_pb"] - (len(code) + 2)) & 0xFF)  # loop patch_pb
+
+    # Also patch high segment word of addr_in[0] (offset addr_in + 2) with DS
+    emit_mov_mem_reg(0x89, 0x06, "addr_in_seg")  # mov [addr_in+2], ax
+
+    # 1. appl_init(): control = {10, 0, 1, 0, 0}
+    emit(0xB8, 10, 0x00)  # mov ax, 10 (APPL_INIT)
+    emit(0xBB, 0x00, 0x00)  # int_in_len = 0
+    emit(0xB9, 0x01, 0x00)  # int_out_len = 1
+    emit(0xBA, 0x00, 0x00)  # addr_in_len = 0
+    emit_call("do_aes")
+    emit_mov_mem_reg(0x89, 0x06, "var_apid")  # mov [var_apid], ax
+
+    # 2. menu_register(ap_id, menu_title): control = {35, 1, 1, 1, 0}
+    emit_mov_mem_reg(0x89, 0x06, "int_in_0")  # int_in[0] = ap_id
+    emit_mov_reg_imm16(0xB8, "str_menu")      # mov ax, offset str_menu
+    emit_mov_mem_reg(0x89, 0x06, "addr_in_off")
+    emit(0xB8, 35, 0x00)  # mov ax, 35 (MENU_REGISTER)
+    emit(0xBB, 0x01, 0x00)
+    emit(0xB9, 0x01, 0x00)
+    emit(0xBA, 0x01, 0x00)
+    emit_call("do_aes")
+    emit_mov_mem_reg(0x89, 0x06, "var_menuid")
+
+    # 3. Main Desk Accessory Event Loop: evnt_mesag(msgbuff)
+    labels["main_loop"] = len(code)
+    emit_mov_reg_imm16(0xB8, "msg_buf")
+    emit_mov_mem_reg(0x89, 0x06, "addr_in_off")
+    emit(0xB8, 23, 0x00)  # mov ax, 23 (EVNT_MESAG)
+    emit(0xBB, 0x00, 0x00)
+    emit(0xB9, 0x01, 0x00)
+    emit(0xBA, 0x01, 0x00)
+    emit_call("do_aes")
+
+    # Check msg_buf[0] == 40 (AC_OPEN)
+    emit_mov_mem_reg(0x8B, 0x06, "msg_buf")  # mov ax, [msg_buf]
+    emit(0x3D, 40, 0x00)  # cmp ax, 40 (AC_OPEN)
+    emit_jcc_short(0x75, "main_loop")  # jne main_loop
+
+    # Check msg_buf[4] (byte +8) == var_menuid
+    emit_mov_mem_reg(0x8B, 0x06, "msg_buf_4")
+    emit_mov_mem_reg(0x3B, 0x06, "var_menuid")  # cmp ax, [var_menuid]
+    emit_jcc_short(0x75, "main_loop")
+
+    # Open C:\PT\GEMLIVE\GEMALERT.TXT via DOS INT 21h AH=3Dh AL=00 (read-only)
+    emit(0xB8, 0x00, 0x3D)  # mov ax, 3D00h
+    emit_mov_reg_imm16(0xBA, "str_alert_path")  # mov dx, offset str_alert_path
+    emit(0xCD, 0x21)        # int 21h
+    emit_jcc_short(0x72, "use_fallback")  # jc use_fallback
+
+    # Read up to 220 bytes via DOS INT 21h AH=3Fh
+    emit(0x89, 0xC3)        # mov bx, ax (file handle)
+    emit(0xB4, 0x3F)        # mov ah, 3Fh
+    emit(0xB9, 220, 0x00)   # mov cx, 220
+    emit_mov_reg_imm16(0xBA, "alert_buf")
+    emit(0xCD, 0x21)        # int 21h
+    emit(0x50)              # push ax (bytes read)
+    emit(0xB4, 0x3E)        # mov ah, 3Eh (close file)
+    emit(0xCD, 0x21)        # int 21h
+    emit(0x58)              # pop ax
+    emit(0x09, 0xC0)        # or ax, ax
+    emit_jcc_short(0x74, "use_fallback")  # jz use_fallback
+    # NUL-terminate alert_buf[ax]
+    emit_mov_reg_imm16(0xBF, "alert_buf")
+    emit(0x01, 0xC7)        # add di, ax
+    emit(0xC6, 0x05, 0x00)  # mov byte ptr [di], 0
+    emit_mov_reg_imm16(0xB8, "alert_buf")
+    emit_jcc_short(0xEB, "show_alert")  # jmp short show_alert
+
+    labels["use_fallback"] = len(code)
+    emit_mov_reg_imm16(0xB8, "str_fallback")
+
+    labels["show_alert"] = len(code)
+    emit_mov_mem_reg(0x89, 0x06, "addr_in_off")
+    emit(0xC7, 0x06)  # mov word ptr [int_in_0], 1 (default button 1)
+    fixups_16.append((len(code), "int_in_0"))
+    emit(0, 0, 0x01, 0x00)
+    emit(0xB8, 52, 0x00)  # mov ax, 52 (FORM_ALERT)
+    emit(0xBB, 0x01, 0x00)
+    emit(0xB9, 0x01, 0x00)
+    emit(0xBA, 0x01, 0x00)
+    emit_call("do_aes")
+    emit_jmp_near("main_loop")
+
+    # --- Subroutine do_aes(AX=opcode, BX=in_len, CX=out_len, DX=ain_len) ---
+    labels["do_aes"] = len(code)
+    emit_mov_mem_reg(0x89, 0x06, "ctrl_0")
+    emit_mov_mem_reg(0x89, 0x1E, "ctrl_1")
+    emit_mov_mem_reg(0x89, 0x0E, "ctrl_2")
+    emit_mov_mem_reg(0x89, 0x16, "ctrl_3")
+    emit(0xB9, 0xC8, 0x00)                # mov cx, 0x00C8 (AES magic!)
+    emit_mov_reg_imm16(0xBA, "aespb")     # mov dx, offset aespb
+    emit(0xCD, 0xEF)                      # int 0xEF (GEM AES TRAP!)
+    emit_mov_mem_reg(0x8B, 0x06, "int_out_0")  # mov ax, [int_out_0]
+    emit(0xC3)                            # ret
+
+    # Pad code to 16-byte paragraph boundary before data tables
+    while len(code) % 16 != 0:
+        emit(0x90)
+
+    # --- Data Section (same segment CS=DS=ES) ---
+    def mark(name: str) -> int:
+        labels[name] = len(code)
+        return len(code)
+
+    mark("ctrl_0")
+    code.extend(struct.pack("<5H", 0, 0, 0, 0, 0))
+    labels["ctrl_1"] = labels["ctrl_0"] + 2
+    labels["ctrl_2"] = labels["ctrl_0"] + 4
+    labels["ctrl_3"] = labels["ctrl_0"] + 6
+
+    mark("global_arr")
+    code.extend(b"\x00" * 30)  # 15 WORDs
+
+    mark("int_in_0")
+    code.extend(b"\x00" * 32)  # 16 WORDs
+
+    mark("int_out_0")
+    code.extend(b"\x00" * 16)  # 8 WORDs
+
+    mark("addr_in_off")
+    code.extend(b"\x00" * 8)   # 2 far pointers
+    labels["addr_in_seg"] = labels["addr_in_off"] + 2
+
+    mark("addr_out")
+    code.extend(b"\x00" * 4)   # 1 far pointer
+
+    mark("aespb")
+    labels["aespb_seg0"] = labels["aespb"] + 2
+    for ptr_lbl in ("ctrl_0", "global_arr", "int_in_0", "int_out_0", "addr_in_off", "addr_out"):
+        code.extend(struct.pack("<HH", labels[ptr_lbl], 0))
+
+    mark("var_apid")
+    code.extend(b"\x00\x00")
+    mark("var_menuid")
+    code.extend(b"\x00\x00")
+
+    mark("msg_buf")
+    code.extend(b"\x00" * 16)
+    labels["msg_buf_4"] = labels["msg_buf"] + 8
+
+    mark("str_menu")
+    safe_menu = "".join(ch if 32 <= ord(ch) <= 126 else " " for ch in str(menu_title))[:20]
+    code.extend((safe_menu + "\x00").encode("ascii"))
+    mark("str_alert_path")
+    code.extend((_clean_ascii(alert_dos_path, 48) + "\x00").encode("ascii"))
+    mark("str_fallback")
+    code.extend((_clean_ascii(fallback_alert, 180) + "\x00").encode("ascii"))
+    mark("alert_buf")
+    code.extend(b"\x00" * 240)
+
+    # Reserve private 512-byte stack at top of image
+    while len(code) % 16 != 0:
+        code.append(0)
+    stack_top = len(code) + 512
+
+    # Resolve all 16-bit data offsets and relative branch/call displacements
+    for off, lbl in fixups_16:
+        struct.pack_into("<H", code, off, labels[lbl])
+    for off, lbl in rel8_fixups:
+        disp = labels[lbl] - (off + 1)
+        if not (-128 <= disp <= 127):
+            raise ValueError(f"rel8 branch out of range for {lbl}: {disp}")
+        code[off] = disp & 0xFF
+    for off, lbl in rel16_fixups:
+        disp = (labels[lbl] - (off + 2)) & 0xFFFF
+        struct.pack_into("<H", code, off, disp)
+
+    # Build authentic 512-byte (32-paragraph) DOS MZ Header (0 relocations)
+    hdr_size = 512
+    total_size = hdr_size + len(code)
+    cp = (total_size + 511) // 512
+    cblp = total_size % 512
+    minalloc = 64  # 1 KB extra paragraphs for stack/AES safety
+    maxalloc = 0xFFFF
+    mz_hdr = bytearray(hdr_size)
+    struct.pack_into(
+        "<2s13H",
+        mz_hdr,
+        0,
+        b"MZ",
+        cblp,
+        cp,
+        0,          # crlc = 0 relocations (self-segmenting!)
+        hdr_size // 16,  # cparhdr = 32
+        minalloc,
+        maxalloc,
+        0,          # ss = 0 (relative to load segment)
+        stack_top,  # sp = private 512B stack top
+        0,          # checksum
+        0,          # ip = 0
+        0,          # cs = 0
+        0x40,       # lfarlc
+        0,          # ovno
+    )
+    binary = bytes(mz_hdr + code)
+    meta = {
+        "contract": GEM_ACC_ABI_CONTRACT,
+        "size_bytes": len(binary),
+        "header_bytes": hdr_size,
+        "code_and_data_bytes": len(code),
+        "relocations": 0,
+        "stack_top_hex": hex(stack_top),
+        "has_mz_magic": binary[:2] == b"MZ",
+        "has_int_ef_aes_trap": b"\xB9\xC8\x00" in code and b"\xCD\xEF" in code,
+        "has_int_21_dos_io": b"\xCD\x21" in code,
+        "aes_opcodes": [10, 35, 23, 52],
+        "menu_title": menu_title,
+        "alert_dos_path": alert_dos_path,
+        "sha384": hashlib.sha384(binary).hexdigest(),
+        "constitutional": dict(CONSTITUTIONAL_FLAGS),
+    }
+    return (binary, meta)
+
+
+def install_gem_observer_acc(target_dir: Path | None = None) -> dict[str, Any]:
+    """Emit and install `GEMOBS.ACC` alongside `GEMLIVE` in 1990 PT 2.0 runtime directory."""
+    dest_dir = Path(target_dir) if target_dir is not None else (default_pt2_root() / "GEMLIVE")
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    acc_bytes, meta = build_gem_observer_acc()
+    acc_path = dest_dir / "GEMOBS.ACC"
+    acc_path.write_bytes(acc_bytes)
+    meta["path"] = str(acc_path)
+    return meta
+
+
+class GemPt2LiveSyncDaemon:
+    """Background watcher projecting live GEM events into `C:\\PT\\GEMLIVE.PTP` + `GEMALERT.TXT`."""
+
+    def __init__(
+        self,
+        get_events: Callable[[], tuple[str, Sequence[Mapping[str, Any]]]],
+        *,
+        pt2_root: Path | None = None,
+        interval_sec: float = 2.0,
+        on_projected: Callable[[dict[str, Any]], None] | None = None,
+    ) -> None:
+        self._get_events = get_events
+        self._pt2_root = pt2_root
+        self._interval = max(0.5, float(interval_sec))
+        self._on_projected = on_projected
+        self._stop_ev = threading.Event()
+        self._thread: threading.Thread | None = None
+        self._last_sig: str = ""
+
+    def sync_once(self, *, force: bool = False) -> dict[str, Any] | None:
+        sid, evs = self._get_events()
+        sig = f"{sid}:{len(evs)}:{evs[-1].get('seq') if evs else 0}"
+        if not force and sig == self._last_sig:
+            return None
+        self._last_sig = sig
+        res = project_gem_session_to_pt2(evs, session_id=sid, pt2_root=self._pt2_root)
+        if self._on_projected is not None:
+            self._on_projected(res)
+        return res
+
+    def start(self) -> None:
+        if self._thread is not None and self._thread.is_alive():
+            return
+        self._stop_ev.clear()
+
+        def _loop() -> None:
+            while not self._stop_ev.is_set():
+                try:
+                    self.sync_once(force=False)
+                except Exception:
+                    pass
+                self._stop_ev.wait(self._interval)
+
+        self._thread = threading.Thread(target=_loop, daemon=True, name="gem-pt2-live-sync")
+        self._thread.start()
+
+    def stop(self) -> None:
+        self._stop_ev.set()
+
+
+__all__ = [
+    "GEM_ACC_ABI_CONTRACT",
+    "GEM_PT2_BRIDGE_CONTRACT",
+    "GemPt2LiveSyncDaemon",
+    "build_gem_observer_acc",
+    "build_six_gem_pt2_slides",
+    "default_pt2_root",
+    "format_balma_form_alert",
+    "install_gem_observer_acc",
+    "project_gem_session_to_pt2",
+    "summarize_live_gem_events",
+]
