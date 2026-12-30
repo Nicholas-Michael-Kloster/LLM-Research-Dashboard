@@ -1144,6 +1144,7 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
               <option value="pt2:cernhci">PT 2.0: CERNHCI.PTP (6 CERN HCI + A_tau Slides)</option>
               <option value="pt2:starwav">PT 2.0: STARWAV.PTP (STAR/Flink Waveform Slide)</option>
               <option value="pt2:lcbwav">PT 2.0: LCBWAV.PTP (LCB 8b/6b Faults Slide)</option>
+              <option value="pt2:cern7p">PT 2.0: CERN7P.PTP (7-Pillar Metacog Scorecard)</option>
               <option value="pt2:sample01">PT 2.0: SAMPLE01.PTP (1990 11-Slide Demo)</option>
               <option value="pt2:cern_plates">PT 2.0: CERN+GEM Architecture .GEM Plates (9)</option>
             </select>
@@ -1567,8 +1568,10 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
             <button class="gem-btn" onclick="runCernDecode()">Decode</button>
             <button class="gem-btn" onclick="loadProtoPreset('lcb-nominal')">LCB 2016</button>
             <button class="gem-btn" onclick="loadProtoPreset('lcb-felix-nominal')">FELIX 17-22</button>
+            <button class="gem-btn" onclick="loadProtoPreset('lcb-seu-metacog')">LCB SEU Gate</button>
             <button class="gem-btn" onclick="loadProtoPreset('lcb-recovery')">LCB Faults</button>
             <button class="gem-btn" onclick="loadProtoPreset('star-identifiers')">STAR L0ID</button>
+            <button class="gem-btn" onclick="runCern7PillarMetacog()">7-Pillar A_tau</button>
             <button class="gem-btn" onclick="exportCernProtocolVisual()">Export VDI/PT2</button>
             <label style="font-size:11px;">tau: <input id="cern-lcb-tau" type="number" value="0.12" step="0.02" min="0.02" max="0.80" style="width:54px;font-family:monospace;font-size:11px;" /></label>
             <button class="gem-btn active" onclick="runLcbLlmWire(false)">Encode Live GEM LLM -&gt; 8b/6b</button>
@@ -3647,6 +3650,18 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
       window.runCernDecode();
     };
 
+    window.runCern7PillarMetacog = async () => {
+      const pre = document.getElementById("cern-proto-out");
+      if (pre) pre.textContent = "Evaluating 7-Pillar CERN Operational Metacognition (A_tau, Phi_4, K_band, D_K)...";
+      try {
+        const res = await fetch("/api/rome/cern/metacog");
+        const data = await res.json();
+        if (pre) pre.textContent = JSON.stringify(data, null, 2);
+      } catch (err) {
+        if (pre) pre.textContent = "Error: " + String(err);
+      }
+    };
+
     window.loadProtoPreset = (name) => {
       const sel = document.getElementById("cern-proto");
       const inp = document.getElementById("cern-proto-in");
@@ -3656,6 +3671,9 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
       } else if (name === "lcb-felix-nominal") {
         sel.value = "lcb-felix";
         inp.value = "78 55, 72 AA, E1 95, 47 35, 6A 65, 47 A5, 65 2B";
+      } else if (name === "lcb-seu-metacog") {
+        sel.value = "lcb";
+        inp.value = "47 55, 72 AA, 78 C5, 79 C5, 0F AA, FF 00";
       } else if (name === "lcb-recovery") {
         sel.value = "lcb";
         inp.value = "72 D1, 00 D2, FF 00, 78 63, 47 55, C6 93";
@@ -3664,6 +3682,18 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
         inp.value = "47 55, 72 AA, E1 95, 78 C5, 6A 65, 65 2B";
       }
       window.runCernDecode();
+    };
+
+    window.runCern7PillarMetacog = async () => {
+      const pre = document.getElementById("cern-proto-out");
+      if (pre) pre.textContent = "Evaluating 7-Pillar CERN Operational Metacognition (A_tau, Phi_4, K_band, D_K)...";
+      try {
+        const res = await fetch("/api/rome/cern/metacog");
+        const data = await res.json();
+        if (pre) pre.textContent = JSON.stringify(data, null, 2);
+      } catch (err) {
+        if (pre) pre.textContent = "Error: " + String(err);
+      }
     };
 
     window.drawCernProtocolCanvas = (data) => {
@@ -4637,7 +4667,8 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
           ctx.font = "8.5px monospace";
           ctx.fillText(pr.toFixed(2), bx, Math.max(p.y + 24, by - 3));
           ctx.fillStyle = c.above_tau ? "#e2e8f0" : "#64748b";
-          ctx.fillText(String(c.id || "").slice(0, 7), bx, gy + gh + 11);
+          const shortLbl = String(c.id || "").replace(/^(ACTION:|STATUS_|ACCEPT_|STAR_)/i, "").slice(0, 10);
+          ctx.fillText(shortLbl, bx, gy + gh + 11);
         });
         const ty = gy + gh - tau * gh;
         ctx.save();
@@ -5980,6 +6011,17 @@ def make_handler(worlds_dir: Path):
                         fault_inject=fault,
                     )
                     self._send_json(HTTPStatus.OK, frame.to_dict())
+                except Exception as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, _error_json(exc))
+                return
+            if path == "/api/rome/cern/metacog":
+                try:
+                    from caustic.cern_metacognition import evaluate_all_cern_metacognition
+
+                    qs = parse_qs(parsed.query)
+                    tau = float(qs.get("tau", ["0.12"])[0] or 0.12)
+                    full_strobe = (qs.get("full_strobe", ["0"])[0] or "0").strip().lower() in ("1", "true", "yes")
+                    self._send_json(HTTPStatus.OK, evaluate_all_cern_metacognition(tau=tau, full_strobe=full_strobe))
                 except Exception as exc:
                     self._send_json(HTTPStatus.BAD_REQUEST, _error_json(exc))
                 return

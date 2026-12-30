@@ -61,7 +61,7 @@ def _ensure_rome_daemon() -> bool:
 def _build_url(workspace: str, session_id: str, theme: str) -> str:
     ws = (workspace or "desktop").strip().lower()
     params = [f"theme={'bone' if theme == 'bone' else 'obsidian'}"]
-    if ws in ("gemz", "sunburst", "frontier", "zoeverse", "pixel7", "cern", "helios-llm", "lcb-llm", "pt2", "unified", "spine", "symbiote", "silicon", "foundry", "vault"):
+    if ws in ("gemz", "sunburst", "frontier", "zoeverse", "pixel7", "cern", "helios-llm", "lcb-llm", "metacog", "a_tau", "pt2", "unified", "spine", "symbiote", "silicon", "foundry", "vault"):
         params.append(f"app={ws}")
     if ws == "sunburst" and session_id:
         params.append(f"session={quote(session_id, safe='._-')}")
@@ -73,7 +73,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument(
         "--workspace",
         default="desktop",
-        help="desktop|gemz|sunburst|frontier|zoeverse|pixel7|cern|pt2|unified|spine|symbiote|silicon|foundry|vault",
+        help="desktop|gemz|sunburst|frontier|zoeverse|pixel7|cern|lcb-llm|metacog|pt2|unified|spine|symbiote|silicon|foundry|vault",
     )
     ap.add_argument("--session", default="", help="Optional $GEM_SESSION id for Sunburst sync")
     ap.add_argument("--theme", default="obsidian", choices=("obsidian", "bone"))
