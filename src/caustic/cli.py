@@ -3870,6 +3870,50 @@ def build_parser() -> argparse.ArgumentParser:
     st_p.add_argument("--out", default="", help="Output directory for pack-ptp, unpack-ptp, or project-pt2.")
     st_p.add_argument("--depth", type=int, default=8, help="Recursive .PTP nesting depth for experiment (2..8).")
     st_p.add_argument("--json", action="store_true")
+
+    lp_p = sub.add_parser(
+        "partners",
+        help="Lab Partners Workbench: manage fused cross-family Lab Partners, bench diversity (gamma_ID=0), pairing, and evolution.",
+    )
+    lp_p.add_argument(
+        "partner_action",
+        nargs="?",
+        default="list",
+        choices=["list", "import", "diversity", "pair", "archetypes", "promote", "ask"],
+        help="Action: list, import, diversity, pair, archetypes, promote, or ask.",
+    )
+    lp_p.add_argument("target", nargs="?", default="", help="Partner ID (for promote) or prompt (for ask).")
+    lp_p.add_argument("--target", dest="pair_target", default="", help="Optional preferred target partner ID for `pair`.")
+    lp_p.add_argument("--ids", default="", help="Comma-separated partner IDs for `ask`.")
+    lp_p.add_argument("--reason", default="", help="Audit reason for manual `promote` override.")
+    lp_p.add_argument("--registry", default="", help="Optional custom Lab Partners registry.json path.")
+    lp_p.add_argument("--json", action="store_true")
+
+    fs_p = sub.add_parser(
+        "fuse",
+        help="Isotope Fusion Studio (CGEM): Stage 0 HTTP-Range probe, Stage 1 vet, local/HF discovery, and streaming Karcher SLERP.",
+    )
+    fs_p.add_argument(
+        "fuse_action",
+        nargs="?",
+        default="local",
+        choices=["local", "search", "probe", "vet", "run"],
+        help="Action: local, search, probe, vet, or run.",
+    )
+    fs_p.add_argument("args", nargs="*", help="Query (search), repo/url (probe), or GGUF paths (vet).")
+    fs_p.add_argument("--filename", default="", help="Remote GGUF filename inside HF repo for `probe`.")
+    fs_p.add_argument("--anchor", default="", help="Local anchor GGUF path to compare against in `probe`.")
+    fs_p.add_argument("--name", default="", help="Partner or model display name for `run`.")
+    fs_p.add_argument("--archetype", default="skeptical_reviewer", help="Archetype preset ID for `run`.")
+    fs_p.add_argument("--isotopes", default="", help="Comma-separated local Q8_0/F16/F32 GGUF paths for `run`.")
+    fs_p.add_argument("--mmproj", default="", help="Optional BF16 mmproj GGUF path for vision.")
+    fs_p.add_argument("--weights", default="", help="Optional comma-separated manual isotope weights.")
+    fs_p.add_argument("--limit", type=int, default=10, help="Max results for `search`.")
+    fs_p.add_argument("--skip-tournament", action="store_true", help="Skip live Ollama tournament (equal or manual weights).")
+    fs_p.add_argument("--skip-quantize", action="store_true", help="Keep Q8_0 master without llama-quantize to Q4_K_M.")
+    fs_p.add_argument("--skip-register", action="store_true", help="Skip Ollama model creation.")
+    fs_p.add_argument("--registry", default="", help="Optional custom Lab Partners registry.json path.")
+    fs_p.add_argument("--json", action="store_true")
     return ap
 
 
@@ -6368,6 +6412,198 @@ def cmd_storage(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_partners(args: argparse.Namespace) -> int:
+    from .isotope_fusion_studio import (
+        LAB_PARTNER_ARCHETYPES,
+        LabPartnerRegistry,
+        ask_lab_partners_bench,
+        import_existing_fused_staff,
+    )
+
+    reg = LabPartnerRegistry(args.registry or None)
+    act = str(getattr(args, "partner_action", "list") or "list")
+    if act == "archetypes":
+        rows = [
+            {
+                "id": a["id"],
+                "name": a["name"],
+                "role_label": a["role_label"],
+                "recommended_backbone": a["recommended_backbone"],
+                "formula_mode": a["formula_mode"],
+                "runtime": a["runtime"],
+                "cgem": a["cgem"],
+            }
+            for a in LAB_PARTNER_ARCHETYPES
+        ]
+        if args.json:
+            print(json.dumps(rows, indent=2, ensure_ascii=True))
+        else:
+            for r in rows:
+                print(f"  {r['id']:22s} | {r['name']:30s} | {r['recommended_backbone']:10s} | temp={r['runtime']['temperature']}")
+        return 0
+    if act == "import":
+        res = import_existing_fused_staff(reg)
+        print(json.dumps(res, indent=2, ensure_ascii=True) if args.json else f"[partners import] imported={res['imported_count']} lineages={res['diversity']['vendor_lineage_count']}")
+        return 0
+    if act == "diversity":
+        div = reg.compute_bench_diversity()
+        print(json.dumps(div, indent=2, ensure_ascii=True) if args.json else f"[partners diversity] total={div['total_partners']} lineages={div['vendor_lineage_count']} cross_family_ready={div['cross_family_ready']} families={div['family_counts']}")
+        return 0
+    if act == "pair":
+        pair = reg.suggest_cross_family_pair(preferred_target_id=(args.pair_target or None))
+        if args.json:
+            print(json.dumps(pair, indent=2, ensure_ascii=True))
+        elif pair.get("ok"):
+            print(f"[cross-family pair] Target={pair['target']['name']} ({pair['target_spec']}, {pair['target_lineage']}) + Peer={pair['peer']['name']} ({pair['peer_spec']}, {pair['peer_lineage']})")
+        else:
+            print(f"[cross-family pair] {pair.get('error')}")
+        return 0 if pair.get("ok") else 2
+    if act == "promote":
+        pid = str(args.target or "").strip()
+        if not pid:
+            print("error: provide a partner_id for `partners promote`", file=sys.stderr)
+            return 2
+        res = reg.approve_override_promotion(pid, reason=str(args.reason or "CLI audited sign-off"))
+        print(json.dumps(res, indent=2, ensure_ascii=True) if args.json else f"[partners promote] ok={res.get('ok')} partner={pid}")
+        return 0 if res.get("ok") else 2
+    if act == "ask":
+        prompt = str(args.target or "").strip()
+        ids = [x.strip() for x in str(args.ids or "").split(",") if x.strip()]
+        if not prompt or not ids:
+            print("error: provide prompt and --ids id1,id2 for `partners ask`", file=sys.stderr)
+            return 2
+        res = ask_lab_partners_bench(ids, prompt, registry=reg)
+        if args.json:
+            print(json.dumps(res, indent=2, ensure_ascii=True))
+        else:
+            print(f"[partners ask] n={res['n_partners']} cross_family={res['cross_family_independent']} lineages={res['distinct_vendor_lineages']}")
+            for r in res["results"]:
+                opt = r.get("optics") or {}
+                print(f"\n--- {r['name']} ({r['vendor_family']} · {r['ollama_tag']} · Phi4={opt.get('mean_phi4', 0):.3f}) ---\n{r['response']}")
+        return 0
+
+    rows = reg.list_partners()
+    if args.json:
+        print(json.dumps({"partners": rows, "diversity": reg.compute_bench_diversity()}, indent=2, ensure_ascii=True))
+    else:
+        div = reg.compute_bench_diversity()
+        print(f"[LAB PARTNERS] count={div['total_partners']} lineages={div['vendor_lineage_count']} cross_family_ready={div['cross_family_ready']}")
+        for p in rows:
+            st = "PROMOTED" if p.get("promoted_to_latest") else "HELD"
+            print(f"  {p['partner_id']:20s} | {p['name']:18s} | {p.get('vendor_family','?'):8s} | {st:8s} | {p.get('ollama_tag','')}")
+    return 0
+
+
+def cmd_fuse(args: argparse.Namespace) -> int:
+    from .isotope_fusion_studio import (
+        ARCHETYPE_BY_ID,
+        LabPartnerRegistry,
+        compare_gguf_header_specs,
+        discover_local_q8_isotopes,
+        inspect_gguf_header_summary,
+        probe_remote_gguf_header,
+        run_isotope_fusion_pipeline,
+        search_hf_q8_isotopes,
+        slugify_partner_id,
+        vet_and_check_isotopes,
+    )
+
+    act = str(getattr(args, "fuse_action", "local") or "local")
+    pos = list(getattr(args, "args", []) or [])
+    if act == "local":
+        rows = discover_local_q8_isotopes()
+        if args.json:
+            print(json.dumps(rows, indent=2, ensure_ascii=True))
+        else:
+            print(f"[fuse local] found {len(rows)} local Q8_0/F16/mmproj GGUF file(s):")
+            for r in rows[:30]:
+                tag = "mmproj" if r["is_mmproj"] else f"{r['architecture'] or '?'} {r['tensor_count']}t"
+                print(f"  {r['size_gb']:5.2f} GB | {tag:14s} | {r['path']}")
+        return 0
+    if act == "search":
+        q = " ".join(pos).strip()
+        if not q:
+            print("error: provide a query for `fuse search`", file=sys.stderr)
+            return 2
+        rows = search_hf_q8_isotopes(q, limit=int(args.limit))
+        if args.json:
+            print(json.dumps(rows, indent=2, ensure_ascii=True))
+        else:
+            for r in rows:
+                print(f"  {r['repo_id']:48s} | {r['filename']} ({r['downloads']:,} dl)")
+        return 0
+    if act == "probe":
+        if not pos:
+            print("error: provide repo_id or URL for `fuse probe`", file=sys.stderr)
+            return 2
+        spec = probe_remote_gguf_header(pos[0], args.filename or None)
+        out: dict[str, Any] = {"probe": spec}
+        if args.anchor and spec.get("ok"):
+            anch = inspect_gguf_header_summary(args.anchor)
+            out["compatibility"] = compare_gguf_header_specs(anch, spec)
+        if args.json:
+            print(json.dumps(out, indent=2, ensure_ascii=True))
+        elif spec.get("ok"):
+            cmp = out.get("compatibility")
+            c_txt = f" | compat={cmp['compatible']} ({cmp['reason']})" if cmp else ""
+            print(f"[fuse probe] OK arch={spec['architecture']} tensors={spec['tensor_count']} fetched={spec['fetched_bytes']} B{c_txt}")
+        else:
+            print(f"[fuse probe] FAILED: {spec.get('error')}")
+        return 0 if spec.get("ok") else 2
+    if act == "vet":
+        if len(pos) < 2:
+            print("error: provide at least 2 local GGUF paths for `fuse vet`", file=sys.stderr)
+            return 2
+        res = vet_and_check_isotopes(pos)
+        if args.json:
+            print(json.dumps(res, indent=2, ensure_ascii=True))
+        else:
+            tc = res["tensor_compatibility"]
+            print(f"[fuse vet] ok={res['ok']} criticals={res['total_criticals']} arch={tc.get('arch')} shared_tensors={tc.get('shared_tensors')} sha384={res['receipt_sha384'][:16]}")
+        return 0 if res["ok"] else 2
+    if act == "run":
+        iso_paths = [x.strip() for x in str(args.isotopes or "").split(",") if x.strip()]
+        if len(iso_paths) < 2:
+            print("error: pass --isotopes path1.gguf,path2.gguf for `fuse run`", file=sys.stderr)
+            return 2
+        arch = ARCHETYPE_BY_ID.get(args.archetype) or ARCHETYPE_BY_ID["skeptical_reviewer"]
+        name = str(args.name or arch["name"]).strip()
+        manual_w = [float(x) for x in args.weights.split(",") if x.strip()] if args.weights else None
+        recipe = {
+            "partner_id": slugify_partner_id(name),
+            "name": name,
+            "role_label": arch["role_label"],
+            "desk_motto": arch["desk_motto"],
+            "is_lab_partner": True,
+            "archetype_id": arch["id"],
+            "backbone_id": arch["recommended_backbone"],
+            "ollama_base_name": f"gem-partner-{slugify_partner_id(name)}",
+            "formula_mode": arch["formula_mode"],
+            "system_prompt": arch["system_prompt"],
+            "mmproj_path": str(args.mmproj or ""),
+            "isotopes": [{"key": slugify_partner_id(Path(p).stem), "path": p} for p in iso_paths],
+            "cgem": dict(arch["cgem"]),
+            "runtime": dict(arch["runtime"]),
+            "audition_tasks": list(arch["audition_tasks"]),
+            "heldout_tasks": list(arch["heldout_tasks"]),
+        }
+        rep = run_isotope_fusion_pipeline(
+            recipe,
+            skip_tournament=bool(args.skip_tournament),
+            manual_weights=manual_w,
+            skip_quantize=bool(args.skip_quantize),
+            skip_ollama_register=bool(args.skip_register),
+        )
+        reg = LabPartnerRegistry(args.registry or None)
+        reg.register_from_build_report(rep)
+        if args.json:
+            print(json.dumps(rep, indent=2, ensure_ascii=True))
+        else:
+            print(f"[fuse run] ok={rep['ok']} tag={rep['active_tag']} promoted={rep['promoted_to_latest']} tensors={rep['merge_receipt']['merged_tensors']} sha384={rep['receipt_sha384'][:16]}")
+        return 0 if rep.get("ok") else 2
+    return 2
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(list(argv) if argv is not None else None)
     if args.cmd in (None, "gui"):
@@ -6512,6 +6748,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         "vdi": cmd_vdi,
         "bug-radar": cmd_bug_radar,
         "storage": cmd_storage,
+        "partners": cmd_partners,
+        "fuse": cmd_fuse,
     }[args.cmd](args)
 
 

@@ -8470,7 +8470,41 @@ class CausticWindow(Gtk.ApplicationWindow):
         self._page_research = lab_outer
         self.pink_tabs.add_tab("research", "Evals", lab_outer)
 
-        # ---- Tab 3: Models (Presentation Team '87 2-column Model Cards + optional Table view) ----
+        # ---- Tab 3: Models (Rule-of-3 Switcher: Catalog | Create Models (CGEM) | Lab Partners) ----
+        models_root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        models_mode_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        self._models_mode_buttons: dict[str, Gtk.Button] = {}
+        for m_key, m_label, m_atk, m_tip in (
+            ("catalog", "Catalog", "gem-models:mode-catalog", "Browse local Ollama, GGUF, Pro Pack, and Hugging Face models"),
+            ("create", "Create Models", "gem-models:mode-create", "5-stage Isotope Fusion (CGEM) wizard to fuse custom models and Lab Partners"),
+            ("partners", "Lab Partners", "gem-models:mode-partners", "Cross-family Lab Partners bench, diversity meter, pairing, and evolution"),
+        ):
+            mb = Gtk.Button(label=m_label)
+            mb.set_relief(Gtk.ReliefStyle.NONE)
+            mb.set_can_focus(False)
+            mb.get_style_context().add_class("gem-draft-pill")
+            mb.set_tooltip_text(m_tip)
+            try:
+                acc = mb.get_accessible()
+                if acc is not None:
+                    acc.set_name(m_atk)
+                    acc.set_description(m_tip)
+            except Exception:
+                pass
+            mb.connect("clicked", lambda *_a, k=m_key: self._set_models_mode(k))
+            self._models_mode_buttons[m_key] = mb
+            models_mode_bar.pack_start(mb, False, False, 0)
+        models_root.pack_start(hscroll(models_mode_bar), False, False, 0)
+
+        self.models_mode_stack = Gtk.Stack()
+        self.models_mode_stack.set_transition_type(Gtk.StackTransitionType.CROSSFADE)
+        self.models_mode_stack.set_transition_duration(110)
+        models_root.pack_start(self.models_mode_stack, True, True, 0)
+
+        self._isotope_studio_view: Any = None
+        self._models_create_host = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        self._models_partners_host = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+
         p2 = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         row2 = Gtk.Box(spacing=6)
         self.rack_search = Gtk.SearchEntry(placeholder_text="Search local models or Hugging Face...")
@@ -8625,8 +8659,12 @@ class CausticWindow(Gtk.ApplicationWindow):
             else:
                 rb.pack_start(b, False, False, 0)
         p2.pack_start(rb, False, False, 0)
-        self._page_rack = p2
-        self.pink_tabs.add_tab("rack", "Models", p2)
+        self.models_mode_stack.add_named(p2, "catalog")
+        self.models_mode_stack.add_named(self._models_create_host, "create")
+        self.models_mode_stack.add_named(self._models_partners_host, "partners")
+        self._set_models_mode("catalog")
+        self._page_rack = models_root
+        self.pink_tabs.add_tab("rack", "Models", models_root)
 
         # Quiet bottom status bar
         p_status = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
@@ -8638,6 +8676,46 @@ class CausticWindow(Gtk.ApplicationWindow):
 
         GLib.idle_add(lambda: (not self._closing_main and self.refresh_sessions(), False)[1])
         return box
+
+    def _ensure_isotope_studio(self) -> Any:
+        if self._isotope_studio_view is None:
+            from .gem_lab_partners_ui import GemIsotopeFusionStudioView
+
+            self._isotope_studio_view = GemIsotopeFusionStudioView(
+                on_models_changed=self.refresh_model_rack,
+                on_set_target=self._set_target_spec,
+                on_toggle_peer=self._toggle_scout_spec,
+                on_pair_duo=self._pair_cross_family_duo,
+                on_status=self._set_research_status,
+                on_switch_models_mode=self._set_models_mode,
+            )
+            self._models_create_host.pack_start(self._isotope_studio_view.create_widget, True, True, 0)
+            self._models_partners_host.pack_start(self._isotope_studio_view.partners_widget, True, True, 0)
+            self._models_create_host.show_all()
+            self._models_partners_host.show_all()
+        return self._isotope_studio_view
+
+    def _set_models_mode(self, mode: str) -> None:
+        m = mode if mode in ("catalog", "create", "partners") else "catalog"
+        if m in ("create", "partners"):
+            studio = self._ensure_isotope_studio()
+            if m == "partners":
+                studio.refresh_partners()
+        self.models_mode_stack.set_visible_child_name(m)
+        for k, btn in self._models_mode_buttons.items():
+            ctx = btn.get_style_context()
+            if k == m:
+                ctx.add_class("gem-draft-pill-active")
+                ctx.add_class("gem-iso-step-btn-active")
+            else:
+                ctx.remove_class("gem-draft-pill-active")
+                ctx.remove_class("gem-iso-step-btn-active")
+
+    def _pair_cross_family_duo(self, target_spec: str, peer_spec: str) -> None:
+        self.target_spec = target_spec
+        if peer_spec and peer_spec not in self.scouts:
+            self.scouts.append(peer_spec)
+        self._refresh_roles()
 
     def _set_pink_live_mode(self, mode: str) -> None:
         if mode == "flips":
