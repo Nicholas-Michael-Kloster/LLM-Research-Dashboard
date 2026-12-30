@@ -875,6 +875,7 @@ def render_studio_projector_cairo(
     *,
     projector: Mapping[str, Any] | None,
     xray: Mapping[str, Any] | None = None,
+    rubberbox: Mapping[str, Any] | None = None,
     theme: Mapping[str, Any] | None = None,
     font_scale: float = 1.0,
     hit_regions: list[dict[str, Any]] | None = None,
@@ -983,6 +984,32 @@ def render_studio_projector_cairo(
     cr.stroke()
     _text(cr, f"Aperture [{ap0:.2f} .. {ap1:.2f}]", ax0 + 6.0, by + bh + 15.0, size=8.8 * fs, bold=True, color=pal["amber"], mono=True)
     _text(cr, f"Verdict: {d_sl.get('slice_verdict', 'READY')}", bx + bw, by + bh + 15.0, size=8.8 * fs, color=pal["emerald"], align="right", mono=True)
+
+    # Register full H1 Wire Aperture track bounds for interactive graf_rubberbox drag!
+    if hit_regions is not None:
+        hit_regions.append({
+            "kind": "rect",
+            "role": "aperture_track",
+            "rect": (bx, by, bw, bh),
+            "title": "H1 Elastic Aperture Track (Drag to slice)",
+            "detail": f"Click and drag horizontally (graf_rubberbox) to sculpt work_area [{ap0:.2f} .. {ap1:.2f}].",
+        })
+
+    # Live graf_rubberbox interactive selection overlay (glowing dashed Pink/Amber drag frame)
+    if isinstance(rubberbox, Mapping) and rubberbox.get("active") and rubberbox.get("rect"):
+        rrx, rry, rrw, rrh = (float(v) for v in rubberbox["rect"])
+        cr.save()
+        _rounded_rect(cr, rrx, rry, max(4.0, rrw), max(4.0, rrh), 5.0)
+        cr.set_source_rgba(*pal["pink"], 0.16)
+        cr.fill_preserve()
+        cr.set_dash([5.0, 3.0])
+        cr.set_source_rgba(*pal["pink"], 0.96)
+        cr.set_line_width(1.8)
+        cr.stroke()
+        sf = float(rubberbox.get("start_frac") or 0.0)
+        ef = float(rubberbox.get("end_frac") or 1.0)
+        _draw_pill(cr, rrx + max(4.0, rrw) * 0.5, max(by - 10.0, rry - 10.0), f"RUBBERBOX [{sf:.2f}..{ef:.2f}]", pal["pink"], size=8.4 * fs)
+        cr.restore()
 
     # ---- Lower Row (~70%): Left = 16-Op Bit-Plane Matrix | Right = M1/M2 Hysteresis + 3-Stream X-Ray ----
     gap = 12.0
@@ -1602,6 +1629,7 @@ def render_studio_ocean_cairo(
     *,
     matrix: Mapping[str, Any] | None,
     policy: Mapping[str, Any] | None = None,
+    rubberbox: Mapping[str, Any] | None = None,
     theme: Mapping[str, Any] | None = None,
     font_scale: float = 1.0,
     hit_regions: list[dict[str, Any]] | None = None,
@@ -1750,6 +1778,27 @@ def render_studio_ocean_cairo(
             cr.set_line_width(1.3)
             cr.stroke()
             cr.restore()
+
+    if hit_regions is not None:
+        hit_regions.append({
+            "kind": "rect",
+            "role": "ocean_track",
+            "rect": (gx, gy, gw, gh),
+            "title": "2D Anomaly Ocean Field (Drag to rubberbox)",
+            "detail": "Drag across cells (graf_rubberbox) to inspect or bound a sub-window.",
+        })
+
+    if isinstance(rubberbox, Mapping) and rubberbox.get("active") and rubberbox.get("rect"):
+        rrx, rry, rrw, rrh = (float(v) for v in rubberbox["rect"])
+        cr.save()
+        _rounded_rect(cr, rrx, rry, max(4.0, rrw), max(4.0, rrh), 5.0)
+        cr.set_source_rgba(*pal["amber"], 0.14)
+        cr.fill_preserve()
+        cr.set_dash([5.0, 3.0])
+        cr.set_source_rgba(*pal["amber"], 0.95)
+        cr.set_line_width(1.7)
+        cr.stroke()
+        cr.restore()
 
     # ---- Right Top Card: A_tau^2D Lebesgue Survival Step Curve ----
     rt_h = max(110.0, ch * 0.48 - gap * 0.5)

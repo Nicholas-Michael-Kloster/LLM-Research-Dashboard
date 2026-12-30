@@ -1328,6 +1328,7 @@ def execute_projector_isa(
     *,
     state: dict[str, Any],
     evaluate_fn: Callable[[], dict[str, Any]],
+    aes_kernel: Any | None = None,
 ) -> dict[str, Any]:
     """Execute a compact internal GEM Glossary/VDI/AES machine-language program against live Projector state.
 
@@ -1463,7 +1464,21 @@ def execute_projector_isa(
                 trace.append({"op": op, "args": [], "ok": True, "effect": f"sha384={snap['projector_sha384'][:12]}"})
 
             else:
-                errors.append(f"Unknown ISA opcode: {op!r}")
+                ext_res = None
+                if aes_kernel is not None and hasattr(aes_kernel, "dispatch_isa_op"):
+                    ext_res = aes_kernel.dispatch_isa_op(op, args, projector_state=evaluate_fn())
+                if ext_res is not None:
+                    last_query = ext_res
+                    trace.append(
+                        {
+                            "op": op,
+                            "args": list(args),
+                            "ok": bool(ext_res.get("ok", True)),
+                            "effect": f"aes_vdi_isa:{op}",
+                        }
+                    )
+                else:
+                    errors.append(f"Unknown ISA opcode: {op!r}")
         except Exception as exc:
             errors.append(f"{op}: {exc}")
 

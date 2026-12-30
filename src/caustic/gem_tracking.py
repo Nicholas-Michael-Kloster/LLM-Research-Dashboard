@@ -79,6 +79,15 @@ from .gem_rf_scope import (
     render_sdr_spectrum_waterfall_cairo,
     resolve_bitplane_opcode,
 )
+from .gem_aes_kernel import (
+    GEM_FULL_ISA_CATALOG,
+    GEM_GLOSSARY_TERMS,
+    GEM_TAINT_ALERT,
+    TAPE_APERTURE,
+    GemAesKernelRuntime,
+    build_constitutional_taint_alert,
+    get_full_isa_summary,
+)
 from .gem_tracking_studio import (
     TRACKING_APP_BY_ID,
     TRACKING_APP_SPECS,
@@ -1035,6 +1044,7 @@ class GemTrackingEngine:
         self._corroborated_hosts: set[str] = set()
         self.anomaly_policy = AnomalyPolicyManager(global_tau=self.tau)
         self.intercept_queue = TrackingWaveInterceptQueue(hold_enabled=False, on_change=self._notify)
+        self.aes_kernel = GemAesKernelRuntime()
         self._projector_cfg: dict[str, Any] = {
             "active_handle": "H3",
             "compositing_mode": 3,   # Default 3: XOR_DIFF (agreements cancel out; anomalies/hallucinations glow)
@@ -1259,6 +1269,7 @@ class GemTrackingEngine:
                 m1_eps=cfg_copy["m1_eps"],
                 m2_outer=cfg_copy["m2_outer"],
             ),
+            aes_kernel=self.aes_kernel,
         )
         with self._lock:
             self._projector_cfg.update(cfg_copy)
@@ -1749,6 +1760,18 @@ class GemTrackingEngine:
             if len(self.trajectory) > self.max_waves:
                 del self.trajectory[:-self.max_waves]
 
+        if str(analysis["taint"].get("risk") or "CLEAN") in ("HIGH", "CRITICAL") or str(meta["decision_gate"]) == "CONTAIN":
+            t_blks = int((wave_rec.get("disjoint_dom_slice") or {}).get("tainted_block_count") or 0)
+            alert_spec = build_constitutional_taint_alert(wave_id, str(analysis["taint"].get("risk") or "HIGH"), t_blks)
+            wave_rec["form_alert_receipt"] = self.aes_kernel.forms.form_alert(1, alert_spec, trigger="taint_firewall")
+            proj_id = self.aes_kernel.ipc_bus.appl_find("PROJECTOR")
+            if proj_id > 0:
+                self.aes_kernel.ipc_bus.appl_write(
+                    proj_id,
+                    [GEM_TAINT_ALERT, 0, 0, t_blks & 0xFFFF, 0, 0, 0, 0],
+                    payload={"wave_id": wave_id, "risk": str(analysis["taint"].get("risk") or "HIGH")},
+                )
+
         if emit_to_session:
             self._emit_session_event(wave_rec)
         self._notify()
@@ -1985,6 +2008,34 @@ class TrackingControlServer:
                             "projector": outer.engine.evaluate_projector_state(selected_wave_id=wid_q),
                         },
                     )
+                    return
+                if path == "/aes/tree":
+                    proj_st = outer.engine.evaluate_projector_state()
+                    tree_doc = outer.engine.aes_kernel.sync_live_tree(
+                        active_app="projector",
+                        subject=outer.engine.active_subject,
+                        wikirace_report=outer.engine.latest_wikirace,
+                        projector_state=proj_st,
+                    )
+                    self._send_json(200, {"ok": True, "tree": tree_doc})
+                    return
+                if path == "/aes/ipc":
+                    self._send_json(200, {"ok": True, "ipc": outer.engine.aes_kernel.ipc_bus.snapshot()})
+                    return
+                if path == "/aes/isa/catalog":
+                    self._send_json(
+                        200,
+                        {
+                            "ok": True,
+                            "summary": get_full_isa_summary(),
+                            "glossary": GEM_GLOSSARY_TERMS,
+                            "opcodes": sorted(GEM_FULL_ISA_CATALOG.keys()),
+                        },
+                    )
+                    return
+                if path == "/aes/ch6/audit":
+                    proj_st = outer.engine.evaluate_projector_state()
+                    self._send_json(200, outer.engine.aes_kernel.audit_chapter6(projector_state=proj_st))
                     return
                 self._send_json(404, {"ok": False, "error": f"Unknown path {path}"})
 
@@ -2228,6 +2279,42 @@ class TrackingControlServer:
                     prog = body.get("program", body.get("ops", ""))
                     res = outer.engine.run_projector_isa(prog)
                     self._send_json(200 if res.get("ok") else 400, res)
+                    return
+
+                if path == "/aes/ipc/write":
+                    dst_raw = body.get("dst", "PROJECTOR")
+                    dst_id = outer.engine.aes_kernel.ipc_bus.appl_find(str(dst_raw)) if isinstance(dst_raw, str) else int(dst_raw)
+                    words = body.get("words") or [int(body.get("msg_type", 0x4701))]
+                    res = outer.engine.aes_kernel.ipc_bus.appl_write(dst_id, words, payload=body.get("payload") if isinstance(body.get("payload"), Mapping) else None)
+                    self._send_json(200 if res.get("ok") else 400, res)
+                    return
+
+                if path == "/aes/tape/record":
+                    action = str(body.get("action") or "start").strip().lower()
+                    if action == "stop":
+                        res = outer.engine.aes_kernel.tape.stop_record()
+                    else:
+                        res = outer.engine.aes_kernel.tape.appl_trecord(body.get("max_events"))
+                    self._send_json(200, res)
+                    return
+
+                if path == "/aes/tape/play":
+                    tape = body.get("tape") if isinstance(body.get("tape"), Mapping) else outer.engine.aes_kernel.tape.export_tape()
+                    res = outer.engine.aes_kernel.tape.appl_tplay(tape, scale=int(body.get("scale") or 100))
+                    self._send_json(200 if res.get("ok") else 400, res)
+                    return
+
+                if path == "/aes/alert":
+                    try:
+                        res = outer.engine.aes_kernel.forms.form_alert(
+                            int(body.get("default_btn") or 1),
+                            str(body.get("alert_str") or "[1][GEM Advisory Alert|Nominal][OK]"),
+                            chosen_btn=body.get("chosen_btn"),
+                            trigger=str(body.get("trigger") or "rpc"),
+                        )
+                        self._send_json(200, {"ok": True, "alert": res})
+                    except Exception as exc:
+                        self._send_json(400, {"ok": False, "error": str(exc)})
                     return
 
                 self._send_json(404, {"ok": False, "error": f"Unknown POST path {path}"})
@@ -2808,11 +2895,13 @@ class GemTrackingView:
             Gdk.EventMask.POINTER_MOTION_MASK
             | Gdk.EventMask.LEAVE_NOTIFY_MASK
             | Gdk.EventMask.BUTTON_PRESS_MASK
+            | Gdk.EventMask.BUTTON_RELEASE_MASK
         )
         self.studio_canvas.connect("draw", self._on_draw_studio_canvas)
         self.studio_canvas.connect("motion-notify-event", self._on_canvas_motion)
         self.studio_canvas.connect("leave-notify-event", self._on_canvas_leave)
         self.studio_canvas.connect("button-press-event", self._on_canvas_click)
+        self.studio_canvas.connect("button-release-event", self._on_canvas_release)
         self._main_stack.add_named(self.studio_canvas, "canvas")
 
         # Backward-compatible canvas aliases
@@ -3329,6 +3418,20 @@ class GemTrackingView:
             act_row2.pack_start(bb, True, True, 0)
         box.pack_start(act_row2, False, False, 0)
 
+        act_row3 = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        tape_lbl = "Stop Tape" if self.engine.aes_kernel.tape.recording else "Record Tape"
+        for lbl, fn in (
+            (tape_lbl, self._toggle_event_tape_ui),
+            ("Replay Tape", self._replay_event_tape_ui),
+            ("Ch.6 Audit", self._run_ch6_audit_ui),
+        ):
+            bb3 = Gtk.Button(label=lbl)
+            bb3.set_can_focus(False)
+            bb3.get_style_context().add_class("gem-trk-btn")
+            bb3.connect("clicked", lambda *_a, f=fn, p=pop: (p.popdown(), f()))
+            act_row3.pack_start(bb3, True, True, 0)
+        box.pack_start(act_row3, False, False, 0)
+
         box.pack_start(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL), False, False, 2)
 
         # 5. Clean Toggles
@@ -3408,12 +3511,14 @@ class GemTrackingView:
         elif app == "ocean":
             mat = self.engine.evaluate_anomaly_matrix()
             pol = self.engine.anomaly_policy.current()
+            rb_st = self.engine.aes_kernel.graf.current_rubberbox()
             render_studio_ocean_cairo(
                 cr,
                 w,
                 h,
                 matrix=mat,
                 policy=pol,
+                rubberbox=rb_st,
                 theme=self._theme,
                 font_scale=self._font_scale,
                 hit_regions=self._hit_regions,
@@ -3453,12 +3558,14 @@ class GemTrackingView:
                 if wave is None and self.engine.waves:
                     wave = self.engine.waves[-1]
             xray = wave.get("three_stream_xray") if isinstance(wave, Mapping) else None
+            rb_st = self.engine.aes_kernel.graf.current_rubberbox()
             render_studio_projector_cairo(
                 cr,
                 w,
                 h,
                 projector=proj,
                 xray=xray,
+                rubberbox=rb_st,
                 theme=self._theme,
                 font_scale=self._font_scale,
                 hit_regions=self._hit_regions,
@@ -3466,6 +3573,13 @@ class GemTrackingView:
         return False
 
     def _on_canvas_motion(self, _widget: Any, ev: Any) -> bool:
+        self.engine.aes_kernel.graf.graf_mkstate(mx=int(ev.x), my=int(ev.y))
+        if self.engine.aes_kernel.graf.current_rubberbox().get("active"):
+            rb = self.engine.aes_kernel.graf.update_rubberbox(float(ev.x), float(ev.y))
+            self._hover_readout = f"graf_rubberbox  |  Elastic Aperture [{rb.get('start_frac', 0.0):.2f} .. {rb.get('end_frac', 1.0):.2f}] (release to commit)"
+            self.studio_canvas.queue_draw()
+            self._update_readout_bar()
+            return True
         hit = hit_test_studio_regions(float(ev.x), float(ev.y), self._hit_regions)
         if hit is not None:
             self._hover_readout = f"{hit.get('title', '')}  |  {hit.get('detail', '')}"
@@ -3480,13 +3594,73 @@ class GemTrackingView:
         return False
 
     def _on_canvas_click(self, _widget: Any, ev: Any) -> bool:
+        self.engine.aes_kernel.graf.graf_mkstate(mx=int(ev.x), my=int(ev.y), mbutton=int(getattr(ev, "button", 1)))
+        # Start interactive graf_rubberbox drag if clicking on H1 Aperture Track or 2D Ocean Field
+        for reg in reversed(self._hit_regions):
+            if reg.get("role") in ("aperture_track", "ocean_track") and reg.get("kind") == "rect":
+                rx, ry, rw, rh = reg["rect"]
+                if rx <= float(ev.x) <= rx + rw and ry <= float(ev.y) <= ry + rh:
+                    self._rubber_role = str(reg["role"])
+                    self.engine.aes_kernel.graf.begin_rubberbox(float(ev.x), float(ev.y), bounds=(rx, ry, rw, rh))
+                    self.studio_canvas.queue_draw()
+                    return True
         hit = hit_test_studio_regions(float(ev.x), float(ev.y), self._hit_regions)
         if hit is not None and hit.get("url"):
+            title_s = str(hit.get("title") or "").replace("Wikipedia: ", "")
+            self.engine.aes_kernel.broadcast_node_focus(title_s, str(hit["url"]), src_app=self._active_app.upper())
             self._open_in_antenna(str(hit["url"]))
             if self._on_status:
-                self._on_status(f"Opened {hit.get('title', '')} live in GEM Browser Antenna.")
+                self._on_status(f"IPC GEM_NODE_FOCUS -> {title_s} opened live in GEM Browser Antenna.")
             return True
         return False
+
+    def _on_canvas_release(self, _widget: Any, ev: Any) -> bool:
+        self.engine.aes_kernel.graf.graf_mkstate(mx=int(ev.x), my=int(ev.y), mbutton=0)
+        if not self.engine.aes_kernel.graf.current_rubberbox().get("active"):
+            return False
+        rb = self.engine.aes_kernel.graf.end_rubberbox(float(ev.x), float(ev.y))
+        role = getattr(self, "_rubber_role", "")
+        if role == "aperture_track" and rb.get("committed"):
+            sf = float(rb.get("start_frac") or 0.0)
+            ef = float(rb.get("end_frac") or 1.0)
+            self.engine.set_projector_aperture(sf, ef)
+            if self.engine.aes_kernel.tape.recording:
+                self.engine.aes_kernel.tape.record_event(TAPE_APERTURE, int(round(sf * 1000)), payload={"start_frac": sf, "end_frac": ef})
+            if self._on_status:
+                self._on_status(f"graf_rubberbox committed Elastic Aperture [{sf:.2f} .. {ef:.2f}].")
+        self.studio_canvas.queue_draw()
+        self._update_readout_bar()
+        return True
+
+    def _toggle_event_tape_ui(self) -> None:
+        tape = self.engine.aes_kernel.tape
+        if tape.recording:
+            res = tape.stop_record()
+            msg = f"Event Tape STOPPED: {res['count']} event(s) sealed SHA-384={res['tape']['sha384'][:14]}"
+        else:
+            tape.appl_trecord()
+            msg = "Event Tape RECORDING (appl_trecord): capturing aperture drags and IPC focus events."
+        if self._on_status:
+            self._on_status(msg)
+        self._hover_readout = msg
+        self._update_readout_bar()
+
+    def _replay_event_tape_ui(self) -> None:
+        tape_doc = self.engine.aes_kernel.tape.export_tape()
+        res = self.engine.aes_kernel.tape.appl_tplay(tape_doc, scale=100)
+        msg = f"appl_tplay REPLAYED {res.get('replayed_count', 0)} event(s) | integrity_ok={res.get('integrity_ok')} | SHA-384={str(res.get('replay_sha384') or '')[:14]}"
+        if self._on_status:
+            self._on_status(msg)
+        self._hover_readout = msg
+        self._update_readout_bar()
+
+    def _run_ch6_audit_ui(self) -> None:
+        rep = self.engine.aes_kernel.audit_chapter6(projector_state=self.engine.evaluate_projector_state())
+        msg = f"Ch.6 Design Audit: {rep['passed']}/{rep['total']} PASS (non-blocking, zero-heap, lock-balanced, pre-delay) | SHA-384={rep['sha384'][:14]}"
+        if self._on_status:
+            self._on_status(msg)
+        self._hover_readout = msg
+        self._update_readout_bar()
 
     def _update_readout_bar(self) -> None:
         if not hasattr(self, "readout_lbl"):
