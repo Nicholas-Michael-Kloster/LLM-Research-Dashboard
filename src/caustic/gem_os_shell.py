@@ -124,6 +124,7 @@ from .gem_icon_packs import (
     resolve_app_look,
 )
 from .spatial_layout import (
+    AI_AND_WEB_APP_IDS,
     DEFAULT_INTER_GAP_PX,
     DEFAULT_INTRA_GAP_PX,
     ENTERPRISE_DOCK_APP_IDS,
@@ -1045,16 +1046,17 @@ GEM_APP_CATALOG: tuple[GemAppSpec, ...] = (
     ),
     GemAppSpec(
         id="presentation_team",
-        label="Presentation Team",
+        label="Creative Intel",
         page=2,
         accent="pink",
         category="app",
         keywords=(
+            "creative", "intelligence", "zoe", "customization",
             "presentation", "team", "dri", "digital", "research", "kildall",
             "1990", "floppy", "dosbox", "vga", "wordchart", "graph", "draw",
         ),
         cli_hint="gem-presentation-team",
-        description="1990 Digital Research GEM Presentation Team 2.0 (8/8 verified floppy archive, decoded HRESICON icons, & live VGA launcher).",
+        description="Creative Intelligence (formerly Presentation Team): full customization studio unified with Zoe for VDI+AES, 32-panel sync, & .PTP/.PTS decks.",
         supports_popout=True,
     ),
     GemAppSpec(
@@ -1106,11 +1108,12 @@ GEM_APP_CATALOG: tuple[GemAppSpec, ...] = (
         accent="pink",
         category="app",
         keywords=(
-            "zoe", "creative", "intelligence", "sisters", "talk", "voice", "brain",
-            "eliza", "clara", "8770", "dorothy", "frontier", "swellmark",
+            "zoe", "creative", "intelligence", "presentation", "team", "studio",
+            "sisters", "talk", "voice", "brain", "eliza", "clara", "8770",
+            "dorothy", "frontier", "swellmark", "silicon", "abliterate",
         ),
         cli_hint="zoe-app",
-        description="Zoe (Creative Intelligence): native embedded Unified Zoe Program (:8770) with Talk, 9 Sisters, Voice Studio, Dorothy 3D Brain, and ELIZA.",
+        description="Zoe · Creative Intelligence: Unified Zoe (:8770) combined with Creative Intelligence Studio, Full GEM Access, and transparent Silicon Controls.",
         supports_popout=True,
     ),
     GemAppSpec(
@@ -1139,6 +1142,153 @@ GEM_APP_CATALOG: tuple[GemAppSpec, ...] = (
         ),
         cli_hint="gem-dashboard gui",
         description="Digital Research GEM Suite: Artline 2.0 formulas, all 21 DR icons, 52 bundled RE/Workbench/GemSeal/FlexOS/CERN source modules & Books index.",
+        supports_popout=True,
+    ),
+    # ---- Page 3: Dedicated AI, CLI, Offline Safety & Isolated-Browser Web Apps (12 tiles) ----
+    GemAppSpec(
+        id="antigravity",
+        label="Antigravity",
+        page=3,
+        accent="blue",
+        category="app",
+        keywords=("antigravity", "agy", "google", "agent", "coding", "cli", "gemini", "workspace"),
+        cli_hint="agy",
+        description="Dedicated Google Antigravity CLI compartment wired directly into $GEM_SESSION.",
+        supports_popout=True,
+    ),
+    GemAppSpec(
+        id="gemini",
+        label="Gemini",
+        page=3,
+        accent="blue",
+        category="app",
+        keywords=("gemini", "google", "ai", "chat", "web", "deepmind", "llm"),
+        cli_hint="https://gemini.google.com/",
+        description="Google Gemini workspace launched inside GEM's isolated WebKit2GTK Browser.",
+        supports_popout=True,
+    ),
+    GemAppSpec(
+        id="youtube",
+        label="YouTube",
+        page=3,
+        accent="pink",
+        category="app",
+        keywords=("youtube", "google", "video", "media", "lectures", "talks", "stream"),
+        cli_hint="https://www.youtube.com/",
+        description="YouTube video and research talks launched inside GEM's isolated WebKit2GTK Browser.",
+        supports_popout=True,
+    ),
+    GemAppSpec(
+        id="google_play",
+        label="Google Play",
+        page=3,
+        accent="blue",
+        category="app",
+        keywords=("google play", "play store", "app store", "android", "apps", "google"),
+        cli_hint="https://play.google.com/",
+        description="Google Play Store web catalog launched inside GEM's isolated WebKit2GTK Browser.",
+        supports_popout=True,
+    ),
+    GemAppSpec(
+        id="claude",
+        label="Claude",
+        page=3,
+        accent="pink",
+        category="app",
+        keywords=("claude", "anthropic", "code", "cli", "agent", "web", "ai"),
+        cli_hint="claude",
+        description="Dedicated Claude CLI terminal tab plus 1-click claude.ai isolated browser companion.",
+        supports_popout=True,
+    ),
+    GemAppSpec(
+        id="codex",
+        label="OpenAI Codex",
+        page=3,
+        accent="blue",
+        category="app",
+        keywords=("openai", "codex", "chatgpt", "cli", "agent", "coding", "ai"),
+        cli_hint="codex",
+        description="Dedicated OpenAI Codex CLI terminal tab plus 1-click ChatGPT isolated browser companion.",
+        supports_popout=True,
+    ),
+    GemAppSpec(
+        id="perplexity",
+        label="Perplexity",
+        page=3,
+        accent="blue",
+        category="app",
+        keywords=("perplexity", "search", "citations", "research", "web", "ai"),
+        cli_hint="https://www.perplexity.ai/",
+        description="Perplexity AI cited web search launched inside GEM's isolated WebKit2GTK Browser.",
+        supports_popout=True,
+    ),
+    GemAppSpec(
+        id="grok",
+        label="Grok",
+        page=3,
+        accent="slate",
+        category="app",
+        keywords=("grok", "xai", "ai", "chat", "web", "search"),
+        cli_hint="https://grok.com/",
+        description="Grok AI workspace launched inside GEM's isolated WebKit2GTK Browser.",
+        supports_popout=True,
+    ),
+    GemAppSpec(
+        id="copilot",
+        label="Copilot",
+        page=3,
+        accent="blue",
+        category="app",
+        keywords=("copilot", "microsoft", "ai", "chat", "web", "coding"),
+        cli_hint="https://copilot.microsoft.com/",
+        description="Microsoft Copilot workspace launched inside GEM's isolated WebKit2GTK Browser.",
+        supports_popout=True,
+    ),
+    GemAppSpec(
+        id="amazon",
+        label="Amazon",
+        page=3,
+        accent="slate",
+        category="app",
+        keywords=("amazon", "store", "books", "hardware", "web", "shopping"),
+        cli_hint="https://www.amazon.com/",
+        description="Amazon web catalog launched inside GEM's isolated WebKit2GTK Browser.",
+        supports_popout=True,
+    ),
+    GemAppSpec(
+        id="safeconvert",
+        label="SafeConvert",
+        page=3,
+        accent="slate",
+        category="app",
+        keywords=("safeconvert", "converter", "unit", "offline", "safety", "cover", "calculator"),
+        cli_hint="SafeConvert (100% Offline Local Bundle)",
+        description="Strictly offline SafeConvert compartment: everyday Unit Converter cover + discreet safety companion with instant ESC exit and zero network loads.",
+        supports_popout=False,
+    ),
+    GemAppSpec(
+        id="ablation",
+        label="ABLATION",
+        page=3,
+        accent="pink",
+        category="app",
+        keywords=("ablation", "security", "audit", "code", "lab", "deterministic", "gem", "cli"),
+        cli_hint="ablation-gem",
+        description="Dedicated ABLATION deterministic code and security lab compartment wired to ablation-gem and $GEM_SESSION.",
+        supports_popout=True,
+    ),
+    GemAppSpec(
+        id="everyome",
+        label="Everyome",
+        page=3,
+        accent="pink",
+        category="app",
+        keywords=(
+            "everyome", "every ome", "horkan", "helen", "omics", "bioinformatics",
+            "dna", "rna", "single-cell", "spatial", "protein", "splitscape", "lab book",
+        ),
+        cli_hint="gem-everyome --port 8777",
+        description="Everyome (Dr. Helen R. Horkan PhD, GPL-3.0): local multi-omics suite (DNA, RNA, single-cell, spatial, protein, molbio, phylogenetics) on 127.0.0.1:8777.",
         supports_popout=True,
     ),
 )
@@ -3521,7 +3671,7 @@ class GemShowAppsOverlay:
         self.view_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         self.view_bar.set_halign(Gtk.Align.CENTER)
         self._view_buttons: list[Any] = []
-        for pidx, vlabel in ((0, "Core (3 Zones)"), (1, "Studio & Kernel"), (2, "Settings")):
+        for pidx, vlabel in ((0, "Core (3 Zones)"), (1, "Studio & Kernel"), (2, "AI & Web Apps"), (3, "Settings")):
             vb = Gtk.Button(label=vlabel)
             vb.set_relief(Gtk.ReliefStyle.NONE)
             vb.set_can_focus(False)
@@ -4120,6 +4270,8 @@ class GemShowAppsOverlay:
                 for aid in (*STUDIO_AND_KERNEL_APP_IDS, *DYNAMIC_APP_IDS)
                 if aid in GEM_APP_BY_ID
             ]
+        elif self._page == 2:
+            items = [GEM_APP_BY_ID[aid] for aid in AI_AND_WEB_APP_IDS if aid in GEM_APP_BY_ID]
         else:
             items = [GEM_APP_BY_ID[aid] for aid in SETTINGS_SUBPAGE_IDS if aid in GEM_APP_BY_ID]
 

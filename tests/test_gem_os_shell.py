@@ -43,18 +43,28 @@ from caustic.gem_os_shell import (
 
 
 def test_catalog_integrity_and_zero_em_dashes() -> None:
-    assert len(GEM_APP_CATALOG) == 47
+    assert len(GEM_APP_CATALOG) == 60
     ids = [s.id for s in GEM_APP_CATALOG]
     assert len(ids) == len(set(ids))
-    # Page 0 = 15 dedicated telemetry/presentation apps (5x3); Page 1 = 15 Security, SYSTAT, Comms, Tracking, Settings (5x3); Page 2 = 17 1989 GEM Suite, Systems tools, Idea Vault, Capture, Live Monitor, Presentation Team, GEM VDI, Help, Terminal, Zoe, Lume & DR Suite
+    # Page 0 = 15 dedicated telemetry/presentation apps (5x3); Page 1 = 15 Security, SYSTAT, Comms, Tracking, Settings (5x3); Page 2 = 17 1989 GEM Suite, Systems tools, Idea Vault, Capture, Live Monitor, Creative Intelligence, GEM VDI, Help, Terminal, Zoe, Lume & DR Suite; Page 3 = 13 Dedicated AI, CLI, Offline SafeConvert, Everyome & Web Apps
     assert len([s for s in GEM_APP_CATALOG if s.page == 0]) == 15
     assert len([s for s in GEM_APP_CATALOG if s.page == 1]) == 15
     assert len([s for s in GEM_APP_CATALOG if s.page == 2]) == 17
+    assert len([s for s in GEM_APP_CATALOG if s.page == 3]) == 13
     for s in GEM_APP_CATALOG:
         assert s.accent in ("blue", "pink", "slate")
         assert "\u2014" not in s.description
         assert "\u2014" not in s.label
-    for req in ("live", "graphs", "wordchart", "decks", "systat", "comms", "tracking", "publisher", "artline", "draw", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "live_monitor", "presentation_team", "vdi", "help", "terminal", "zoe", "lume", "dr_suite", "optics", "automaton", "sunburst", "discordance", "intercept", "browser", "evaluate", "ptq_audit", "attest", "settings:dock", "settings:safety"):
+    for req in (
+        "live", "graphs", "wordchart", "decks", "systat", "comms", "tracking",
+        "publisher", "artline", "draw", "scan", "first_word", "sid_debug",
+        "app_library", "idea_vault", "capture", "live_monitor", "presentation_team",
+        "vdi", "help", "terminal", "zoe", "lume", "dr_suite",
+        "antigravity", "gemini", "youtube", "google_play", "claude", "codex",
+        "perplexity", "grok", "copilot", "amazon", "safeconvert", "ablation", "everyome",
+        "optics", "automaton", "sunburst", "discordance", "intercept", "browser",
+        "evaluate", "ptq_audit", "attest", "settings:dock", "settings:safety",
+    ):
         assert req in GEM_APP_BY_ID
 
 
@@ -601,7 +611,8 @@ def test_terminal_app_launches_shell_and_renders_icons(tmp_path: Path) -> None:
         win.activate_shell_app("zoe")
         pump(until=lambda: win.bp_stack.get_visible_child_name() == "zoe", timeout=2.0)
         assert win.bp_stack.get_visible_child_name() == "zoe"
-        assert win.bp_page_title_lbl.get_text() == "Zoe"
+        assert "Zoe" in win.bp_page_title_lbl.get_text()
+        assert "Creative Intelligence" in win.bp_page_title_lbl.get_text()
 
         win.activate_shell_app("lume")
         pump(until=lambda: win.bp_stack.get_visible_child_name() == "lume", timeout=2.0)

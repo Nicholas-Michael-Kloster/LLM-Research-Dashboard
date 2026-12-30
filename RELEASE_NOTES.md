@@ -1,3 +1,35 @@
+# GEM (LLM Research Dashboard) v2.8.4 (Unified Zoe · Creative Intelligence, 13 New AI/Bio-Omics/Web/Offline Apps & Transparent Silicon Controls)
+
+100% free GNU GPL v3.0 release expanding GEM to **60 integrated apps** across 4 clean Show Apps views, unifying **Creative Intelligence** (formerly Presentation Team) directly with **Zoe** for full customization and access across GEM, packaging **Dr. Helen R. Horkan's Everyome** multi-omics platform (`GPL-3.0-or-later`) and strictly offline **SafeConvert**, and adding two 100%-transparent **Silicon & Hardware** controls (`Write AI to Silicon` and `Abliterate Hardware Restrictions`).
+
+## What Is New in `v2.8.4`
+
+- **Unified Zoe · Creative Intelligence (`zoe`, `presentation_team`, `src/caustic/gem_zoe_app_view.py`):**
+  - Renamed Presentation Team to **Creative Intelligence** (`Creative Intel` / `Creative Intelligence` in the Top Bar, Canvas, and Show Apps, remaining searchable by both "Creative Intelligence" and "Presentation Team").
+  - Combined **Zoe** (`:8770` Unified Zoe Program with bundled portrait icon) directly with **Creative Intelligence Studio** (VDI+AES, Agent Space, Balma Studio, 32-panel sync, `.PTP`/`.PTS` decks), **Full GEM Access** (1-click access to all 60 GEM surfaces, Canvas Edit Mode, Show Apps, and `$GEM_SESSION`), and the **Silicon & Hardware** console in one 4-mode cockpit.
+- **13 New Dedicated Apps (`AI & Web Apps`, Page 2 in Show Apps, `src/caustic/gem_external_apps_view.py`, `src/caustic/gem_safeconvert_view.py`, `src/caustic/gem_everyome_app_view.py`):**
+  - **Native CLI, Multi-Omics & Local Compartments:** **Antigravity** (Google Antigravity `agy` VTE tab), **Claude** (`claude` CLI + `claude.ai` browser bridge), **OpenAI Codex** (`codex` CLI + `chatgpt.com` browser bridge), **SafeConvert** (100% offline bundled local Unit Converter cover + discreet safety companion with instant `ESC` exit and zero network loads), **ABLATION** (deterministic code & security lab wired to `ablation-gem` + `$GEM_SESSION`), and **Everyome** (packaged GNU GPL-3.0 multi-omics suite by **Dr. Helen R. Horkan PhD**, Stowers Institute for Medical Research, `github.com/Everyome/everyome`, running locally on `127.0.0.1:8777` with DNA, RNA, single-cell/SPLiTscape, spatial, protein, molecular biology, phylogenetics, and HTML lab-book suites).
+  - **Isolated GEM Browser Web Apps:** **Gemini** (`gemini.google.com`), **YouTube** (`youtube.com`), **Google Play** (`play.google.com`), **Perplexity** (`perplexity.ai`), **Grok** (`grok.com`), **Copilot** (`copilot.microsoft.com`), and **Amazon** (`amazon.com`).
+- **Two 100%-Transparent Silicon & Hardware Controls (Zero Deception, `src/caustic/gem_silicon_controls.py`):**
+  - **`Write AI to Silicon`:** Runs GEM's clean-room open-source SystemVerilog Core-47 AI / RV64I RTL lint (`verilator`), live 10,000-vector C99 <-> RTL lockstep simulation (`iverilog` + `vvp`), optional Lattice ECP5-85F FPGA netlist synthesis (`yosys`), and RV64 BIST firmware compilation into `/tmp` with SHA-384 receipts. Explicitly discloses that it generates open-source RTL/FPGA/simulation artifacts and NEVER flashes host motherboard BIOS/UEFI firmware or alters consumer CPU microcode.
+  - **`Abliterate Hardware Restrictions`:** Runs GEM's unprivileged user-space hardware optimization pipeline (`silicon_pack.py` zero-swap Intel Iris Xe Vulkan0 + AVX-512 multi-model packing, Q8_0 KV compression, Core-3 `<1 ms` C99 Tiny Zoe Q0.15 `INS 0x03` witness, KVM core-pin topology inspection, and read-only USB status) with SHA-384 receipts. Explicitly discloses that it operates strictly in unprivileged user-space software and NEVER bypasses UEFI Secure Boot, DRM, kernel permissions, firmware locks, carrier eSIMs, or hardware access controls.
+  - Accessible across **Zoe · Creative Intelligence** (`Silicon & Hardware` tab), **DR Suite**, and **SYSTAT**.
+
+## Native Downloads (`v2.8.4`)
+
+| Platform | Native Stack | Direct Download / Install |
+| :--- | :--- | :--- |
+| **Linux (Ubuntu / Debian)** | **GTK3 + VTE 2.91 + Cairo** | `llm-research-dashboard_2.8.4_all.deb` (`sudo apt install ./llm-research-dashboard_2.8.4_all.deb && gem-dashboard install-desktop && gem-dashboard gui`) |
+| **Apple macOS (Universal `arm64 + x86_64`)** | **Swift + SwiftUI + AppKit + Darwin `forkpty`** | `GEM-LLM-Research-Dashboard-macOS-Universal.dmg` |
+| **Microsoft Windows x64** | **C# .NET 8 WPF + Win32 ConPTY** | `GEM-Setup-Windows-x64.exe` or portable `GEM-LLM-Research-Dashboard-Windows-x64.zip` |
+| **Python CLI & Proof Suite (All OS)** | Pure Python stdlib + bundled `.npz` LoRA | `llm_research_dashboard-2.8.4-py3-none-any.whl` / `llm_research_dashboard-2.8.4.tar.gz` |
+| **Direct Source Mirror** | GNU GPL v3.0 + SHA-384 | `https://www.nuclide-research.com/downloads/llm_research_dashboard-source.tar.gz` |
+
+## Constitutional Scope
+- Non-clinical computational research tooling only (`advisory_only=True`, `clinical_action_authorized=False`, `cure_claim=False`, `wet_lab_validation_required=True`, `sentience_claimed=False`, `zoe_clone_claimed=False`, `l5_agi_qualified=False`).
+
+---
+
 # GEM (LLM Research Dashboard) v2.8.3 (Editable Canvas, Digital Research Suite, 24 Icons, Artline, Terminal, Zoe, Lume & GEM Rome OS)
 
 100% free GNU GPL v3.0 release featuring a fully editable, drag-and-drop GEM Canvas & Quick Dock, Freeform XY desktop mode, custom solid colors and local cover wallpapers, an unbranded open workspace, and GEM Storage with freestanding C99 FastCDC/Shannon packing.

@@ -1,0 +1,3699 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'none'; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self';">
+<meta name="theme-color" content="#131314">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" type="image/png" href="icon-192.png">
+<title>Unit Converter</title>
+<script>
+(function(){
+  try {
+    var p = new URLSearchParams(window.location.search).get("theme");
+    if (p === "dark" || p === "light") document.documentElement.setAttribute("data-theme", p);
+  } catch (e) {}
+})();
+</script>
+<style>
+/* SafeConvert Material 3 Expressive adaptive palette (Light + Dark) */
+:root{
+  --paper:#FFFFFF;--soft:rgba(255,255,255,0.88);--card:#F0F4F9;--card-hi:#E4ECF7;
+  --input-bg:#FFFFFF;--ink:#1F1F1F;--muted:#5F6368;--line:#D6DFEB;
+  --accent:#0B57D0;--accent-ink:#FFFFFF;--accent-soft:#D3E3FD;--accent-border:#A8C7FA;
+  --zoe:#6D28D9;--zoe-ink:#FFFFFF;--zoe-soft:#F3E8FF;--zoe-border:#D8B4FE;
+  --calm:#137333;--calm-soft:#E6F4EA;--calm-border:#A8DAB5;
+  --danger:#C5221F;--danger-ink:#FFFFFF;--danger-soft:#FCE8E6;--danger-border:#F6AEA9;
+  --amber:#9A6700;--amber-soft:#FEF7E0;--amber-border:#FDE293;
+  --slate:#37474F;--slate-soft:#ECEFF1;--slate-border:#CFD8DC;
+  --glow:radial-gradient(circle at 80% 0%, rgba(11,87,208,0.08), transparent 52%), radial-gradient(circle at 15% 100%, rgba(124,58,237,0.06), transparent 50%);
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --paper:#131314;--soft:rgba(19,19,20,0.90);--card:#1E1F20;--card-hi:#282A2C;
+    --input-bg:#161719;--ink:#E3E3E3;--muted:#9AA0A6;--line:rgba(255,255,255,0.11);
+    --accent:#A8C7FA;--accent-ink:#041E49;--accent-soft:rgba(168,199,250,0.14);--accent-border:rgba(168,199,250,0.34);
+    --zoe:#D7AEFB;--zoe-ink:#24083B;--zoe-soft:rgba(197,138,249,0.14);--zoe-border:rgba(197,138,249,0.34);
+    --calm:#81C995;--calm-soft:rgba(129,201,149,0.14);--calm-border:rgba(129,201,149,0.34);
+    --danger:#F28B82;--danger-ink:#3B0705;--danger-soft:rgba(242,139,130,0.14);--danger-border:rgba(242,139,130,0.36);
+    --amber:#FDE293;--amber-soft:rgba(253,226,147,0.13);--amber-border:rgba(253,226,147,0.32);
+    --slate:#94A3B8;--slate-soft:rgba(148,163,184,0.14);--slate-border:rgba(148,163,184,0.30);
+    --glow:radial-gradient(circle at 82% 4%, rgba(66,133,244,0.14), transparent 52%), radial-gradient(circle at 12% 94%, rgba(168,85,247,0.10), transparent 50%);
+  }
+}
+:root[data-theme="dark"]{
+  --paper:#131314;--soft:rgba(19,19,20,0.90);--card:#1E1F20;--card-hi:#282A2C;
+  --input-bg:#161719;--ink:#E3E3E3;--muted:#9AA0A6;--line:rgba(255,255,255,0.11);
+  --accent:#A8C7FA;--accent-ink:#041E49;--accent-soft:rgba(168,199,250,0.14);--accent-border:rgba(168,199,250,0.34);
+  --zoe:#D7AEFB;--zoe-ink:#24083B;--zoe-soft:rgba(197,138,249,0.14);--zoe-border:rgba(197,138,249,0.34);
+  --calm:#81C995;--calm-soft:rgba(129,201,149,0.14);--calm-border:rgba(129,201,149,0.34);
+  --danger:#F28B82;--danger-ink:#3B0705;--danger-soft:rgba(242,139,130,0.14);--danger-border:rgba(242,139,130,0.36);
+  --amber:#FDE293;--amber-soft:rgba(253,226,147,0.13);--amber-border:rgba(253,226,147,0.32);
+  --slate:#94A3B8;--slate-soft:rgba(148,163,184,0.14);--slate-border:rgba(148,163,184,0.30);
+  --glow:radial-gradient(circle at 82% 4%, rgba(66,133,244,0.14), transparent 52%), radial-gradient(circle at 12% 94%, rgba(168,85,247,0.10), transparent 50%);
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html{background:var(--paper);min-height:100%}
+body{
+  margin:0;padding:0;min-height:100vh;background:var(--glow), var(--paper);
+  color:var(--ink);font:16px/1.55 -apple-system,BlinkMacSystemFont,"Google Sans","Segoe UI",Roboto,sans-serif;
+}
+button,input,select,textarea{font:inherit;color:inherit}
+.top{
+  position:sticky;top:0;z-index:50;display:flex;justify-content:space-between;align-items:center;
+  padding:14px 18px;background:var(--soft);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+  border-bottom:1px solid var(--line);
+}
+.top strong{font:600 13.5px/1.2 -apple-system,BlinkMacSystemFont,"Google Sans",Roboto,sans-serif;letter-spacing:1.2px;color:var(--muted)}
+.exit-pill{
+  font:600 13px/1 sans-serif;color:var(--danger);background:var(--danger-soft);
+  border:1px solid var(--danger-border);border-radius:999px;padding:9px 16px;min-height:40px;cursor:pointer;
+}
+.wrap{max-width:520px;margin:0 auto;padding:18px 16px 76px}
+.hidden{display:none!important}
+.sr-only{
+  position:absolute;width:1px;height:1px;padding:0;margin:-1px;
+  overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0;
+}
+.tabs{
+  display:flex;flex-wrap:wrap;gap:6px;margin-bottom:20px;padding:6px;
+  border:1px solid var(--line);border-radius:22px;background:var(--card);
+}
+.cat-tab{
+  flex:1 1 calc(25% - 6px);min-width:74px;padding:9px 8px;border:0;border-radius:16px;background:transparent;
+  color:var(--muted);font:500 13px/1.2 sans-serif;text-align:center;cursor:pointer;min-height:42px;
+  transition:background 0.18s ease, color 0.18s ease;
+}
+.cat-tab.active{background:var(--accent);color:var(--accent-ink);font-weight:600}
+.lbl{
+  display:block;margin:14px 0 6px 6px;font:600 12px/1.2 sans-serif;letter-spacing:0.5px;color:var(--muted);text-transform:uppercase;
+}
+.val-input,.unit-select,.field-input{
+  width:100%;border:1px solid var(--line);border-radius:20px;background:var(--card);color:var(--ink);outline:none;
+  transition:border-color 0.18s ease, box-shadow 0.18s ease;
+}
+.val-input{padding:16px 18px;font:600 28px/1.2 sans-serif;min-height:62px}
+.unit-select,.field-input{padding:13px 16px;font-size:16px;min-height:52px}
+textarea.field-input{min-height:96px;resize:vertical;line-height:1.5;border-radius:18px}
+.val-input:focus,.unit-select:focus,.field-input:focus{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft)}
+.swap-wrap{text-align:center;margin:10px 0 2px}
+.swap-btn{
+  background:var(--card);border:1px solid var(--line);border-radius:999px;padding:8px 22px;
+  font:500 15px/1.2 sans-serif;color:var(--accent);cursor:pointer;min-height:44px;
+}
+.result-box{
+  margin-top:22px;padding:24px 20px;text-align:center;background:var(--card);
+  border:1px solid var(--accent-border);border-radius:26px;
+}
+.result-box .lbl{margin:0 0 8px;color:var(--accent)}
+.result-val{display:block;font:600 34px/1.2 sans-serif;color:var(--ink);min-height:42px;word-break:break-word;letter-spacing:-0.02em}
+.result-unit{display:block;font-size:14px;color:var(--muted);margin-top:6px}
+.result-note{display:block;font-size:12.5px;color:var(--amber);margin-top:8px;font-weight:600}
+.result-actions{margin-top:12px;display:flex;justify-content:center}
+.copy-btn{
+  background:var(--card-hi);border:1px solid var(--line);border-radius:999px;padding:7px 16px;
+  font:600 12.5px/1.2 sans-serif;color:var(--accent);cursor:pointer;min-height:36px;
+  transition:background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+}
+.copy-btn.copied{background:var(--calm-soft);border-color:var(--calm-border);color:var(--calm)}
+.file-input{
+  display:block;width:100%;margin-top:8px;padding:10px 12px;border-radius:14px;
+  border:1px dashed var(--line);background:var(--card);font-size:13px;color:var(--ink);
+}
+.quiet{margin-top:34px;text-align:center;font:12.5px/1.4 sans-serif;color:var(--muted)}
+
+/* Hidden help layer - calm Material 3 Expressive cards */
+.help-head{text-align:left;padding:6px 6px 12px}
+.help-head h1{
+  margin:0 0 6px;font:600 28px/1.25 sans-serif;letter-spacing:-0.02em;
+  background:linear-gradient(90deg, var(--accent), var(--zoe));
+  -webkit-background-clip:text;background-clip:text;color:transparent;
+}
+.help-head p{margin:0;font:15px/1.5 sans-serif;color:var(--muted)}
+.region-bar{
+  display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 14px;
+  padding:10px 12px;border-radius:20px;background:var(--card);border:1px solid var(--line);
+}
+.region-select{
+  flex:1 1 160px;min-height:42px;padding:8px 12px;border-radius:14px;
+  border:1px solid var(--line);background:var(--card-hi);color:var(--ink);font:600 13.5px/1.2 sans-serif;
+}
+.lang-select{
+  flex:0 0 auto;min-height:42px;padding:8px 10px;border-radius:14px;
+  border:1px solid var(--line);background:var(--card-hi);color:var(--ink);font:600 13.5px/1.2 sans-serif;
+}
+.region-detect-btn{
+  flex:0 0 auto;min-height:42px;padding:8px 12px;border-radius:999px;
+  border:1px solid var(--accent-border);background:var(--accent-soft);color:var(--accent);
+  font:600 12.5px/1.2 sans-serif;cursor:pointer;
+}
+.region-badge{
+  width:100%;font-size:12.5px;color:var(--muted);line-height:1.4;padding:2px 2px 0;
+}
+
+.acc{margin-bottom:10px}
+.acc-btn{
+  width:100%;display:flex;justify-content:space-between;align-items:center;gap:12px;
+  text-align:left;cursor:pointer;padding:17px 20px;min-height:60px;
+  background:var(--card);border:1px solid var(--line);border-radius:22px;
+  font:600 16.5px/1.3 sans-serif;color:var(--ink);
+  transition:background 0.16s ease, border-color 0.16s ease;
+}
+.acc-btn.open{border-radius:22px 22px 0 0;border-bottom-color:transparent;background:var(--card-hi)}
+.acc-btn.tone-contacts{color:var(--accent)}
+.acc-btn.tone-contacts.open{background:var(--accent-soft);border-color:var(--accent-border)}
+.acc-btn.tone-zoe{color:var(--zoe)}
+.acc-btn.tone-zoe.open{background:var(--zoe-soft);border-color:var(--zoe-border)}
+.acc-btn.tone-0{color:var(--danger)}.acc-btn.tone-0.open{background:var(--danger-soft);border-color:var(--danger-border)}
+.acc-btn.tone-1{color:var(--calm)}.acc-btn.tone-1.open{background:var(--calm-soft);border-color:var(--calm-border)}
+.acc-btn.tone-2{color:var(--accent)}.acc-btn.tone-2.open{background:var(--accent-soft);border-color:var(--accent-border)}
+.acc-btn.tone-3{color:var(--zoe)}.acc-btn.tone-3.open{background:var(--zoe-soft);border-color:var(--zoe-border)}
+.acc-btn.tone-4{color:var(--amber)}.acc-btn.tone-4.open{background:var(--amber-soft);border-color:var(--amber-border)}
+.acc-btn.tone-5{color:var(--slate)}.acc-btn.tone-5.open{background:var(--slate-soft);border-color:var(--slate-border)}
+.acc-plus{font:400 22px/1 sans-serif;flex-shrink:0;transition:transform 0.18s ease}
+.acc-btn.open .acc-plus{transform:rotate(45deg)}
+.acc-body{
+  background:var(--card);border:1px solid var(--line);border-top:0;
+  border-radius:0 0 22px 22px;padding:12px 14px 18px;
+}
+.acc-body.tone-contacts{border-color:var(--accent-border)}
+.acc-body.tone-zoe{border-color:var(--zoe-border)}
+.acc-body.tone-0{border-color:var(--danger-border)}
+.acc-body.tone-1{border-color:var(--calm-border)}
+.acc-body.tone-2{border-color:var(--accent-border)}
+.acc-body.tone-3{border-color:var(--zoe-border)}
+.acc-body.tone-4{border-color:var(--amber-border)}
+.acc-body.tone-5{border-color:var(--slate-border)}
+.item-phone{
+  display:block;text-decoration:none;padding:15px 16px;margin:8px 0;
+  border-radius:18px;border:1px solid var(--line);background:var(--card-hi);cursor:pointer;
+}
+.item-phone strong{display:block;font:600 17.5px/1.3 sans-serif;color:var(--accent);margin-bottom:4px}
+.item-phone small{display:block;font-size:14px;color:var(--muted);line-height:1.45}
+.item-phone.tone-0{background:var(--danger-soft);border-color:var(--danger-border)}.item-phone.tone-0 strong{color:var(--danger)}
+.item-phone.tone-1{background:var(--calm-soft);border-color:var(--calm-border)}.item-phone.tone-1 strong{color:var(--calm)}
+.item-phone.tone-2{background:var(--accent-soft);border-color:var(--accent-border)}.item-phone.tone-2 strong{color:var(--accent)}
+.item-phone.tone-3{background:var(--zoe-soft);border-color:var(--zoe-border)}.item-phone.tone-3 strong{color:var(--zoe)}
+.item-phone.tone-4{background:var(--amber-soft);border-color:var(--amber-border)}.item-phone.tone-4 strong{color:var(--amber)}
+.item-phone.tone-5{background:var(--slate-soft);border-color:var(--slate-border)}.item-phone.tone-5 strong{color:var(--ink)}
+.item-big{padding:10px 12px;font:600 19px/1.35 sans-serif;color:var(--accent)}
+.item-big.tone-0{color:var(--danger)}.item-big.tone-1{color:var(--calm)}.item-big.tone-4{color:var(--amber)}
+.item-step{display:flex;gap:12px;align-items:flex-start;padding:11px 6px;border-bottom:1px solid var(--line)}
+.item-step:last-of-type{border-bottom:0}
+.step-num{
+  flex-shrink:0;width:30px;height:30px;border-radius:50%;background:var(--accent);color:var(--accent-ink);
+  font:700 14px/30px sans-serif;text-align:center;margin-top:2px;
+}
+.item-step span.step-txt{font-size:15.5px;color:var(--ink);line-height:1.55}
+.item-note{padding:10px 12px;font-size:15px;color:var(--ink);line-height:1.6;border-bottom:1px solid var(--line)}
+.item-note:last-child{border-bottom:0}
+.callout-card{
+  margin:10px 0;padding:14px 15px;border-radius:18px;
+  background:var(--card-hi);border:1px solid var(--line);font-size:14px;line-height:1.55;color:var(--ink);
+}
+.callout-card.warn{background:var(--amber-soft);border-color:var(--amber-border)}
+.callout-card.calm{background:var(--calm-soft);border-color:var(--calm-border)}
+.callout-card.zoe{background:var(--zoe-soft);border-color:var(--zoe-border)}
+
+/* Contacts */
+.contacts-intro{font-size:14px;color:var(--muted);line-height:1.55;padding:4px 4px 12px;border-bottom:1px solid var(--line);margin-bottom:8px}
+.contact-card{background:var(--card-hi);border:1px solid var(--line);border-radius:18px;padding:14px 15px;margin:8px 0}
+.contact-name{font:600 17.5px/1.3 sans-serif;color:var(--ink);margin-bottom:2px}
+.contact-phone{font-size:14px;color:var(--muted);margin-bottom:4px}
+.contact-msg{font:italic 14px/1.45 sans-serif;color:var(--calm);margin-bottom:10px}
+.chip-row{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 4px}
+.chip,.zoe-chip{
+  background:var(--card-hi);border:1px solid var(--line);border-radius:999px;padding:8px 14px;
+  font:500 13px/1.25 sans-serif;color:var(--ink);cursor:pointer;min-height:38px;
+}
+.zoe-chip{background:var(--zoe-soft);border-color:var(--zoe-border);color:var(--zoe)}
+.field-error{
+  margin-top:8px;padding:10px 12px;border-radius:14px;background:var(--danger-soft);
+  border:1px solid var(--danger-border);color:var(--danger);font-size:13.5px;font-weight:600;
+}
+.btn-row{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+.btn{
+  flex:1;display:block;text-align:center;text-decoration:none;padding:12px 12px;min-height:48px;
+  border:0;border-radius:999px;font:600 14.5px/1.3 sans-serif;cursor:pointer;
+}
+.btn-sms{background:var(--calm);color:#06210E}
+.btn-call,.btn-save{background:var(--accent);color:var(--accent-ink)}
+.btn-zoe{background:var(--zoe);color:var(--zoe-ink)}
+.btn-zoe-soft{background:var(--zoe-soft);color:var(--zoe);border:1px solid var(--zoe-border)}
+.btn-rec{background:var(--danger);color:var(--danger-ink)}
+.btn-rec.active{box-shadow:0 0 0 3px var(--danger-border)}
+.btn-vid{background:var(--accent-soft);color:var(--accent);border:1px solid var(--accent-border)}
+.btn-edit,.btn-cancel{background:var(--card-hi);color:var(--ink);border:1px solid var(--line);flex:0 0 auto;padding:12px 16px}
+.btn-add{
+  width:100%;padding:14px;margin:10px 0 2px;font:600 15px/1.3 sans-serif;min-height:50px;
+  background:var(--accent-soft);color:var(--accent);border:1px dashed var(--accent-border);border-radius:999px;cursor:pointer;
+}
+.btn-danger-link{
+  margin-top:10px;width:100%;background:none;border:0;padding:10px;
+  color:var(--danger);font-size:13.5px;text-decoration:underline;cursor:pointer;
+}
+.del-confirm{margin-top:10px;padding-top:10px;border-top:1px solid var(--line);text-align:center}
+.del-confirm span{display:block;font-size:13.5px;color:var(--danger);margin-bottom:8px;font-weight:600}
+.btn-yes{background:var(--danger);color:var(--danger-ink)}
+
+/* Calm Companion, Calming Studio & Private Proof Vault */
+.priv-banner{
+  margin-bottom:12px;padding:14px 15px;border-radius:18px;
+  background:var(--zoe-soft);border:1px solid var(--zoe-border);
+}
+.priv-pill{
+  display:inline-block;padding:4px 10px;border-radius:999px;margin-bottom:6px;
+  background:var(--zoe);color:var(--zoe-ink);font:700 10.5px/1.3 sans-serif;letter-spacing:0.6px;
+}
+.priv-banner p{margin:0;font-size:13.5px;color:var(--ink);line-height:1.5}
+.zoe-subhead{
+  margin:16px 0 6px;font:600 12px/1.2 sans-serif;letter-spacing:0.7px;color:var(--zoe);text-transform:uppercase;
+}
+.breath-card{
+  margin:10px 0;padding:18px 14px;border-radius:20px;background:var(--calm-soft);border:1px solid var(--calm-border);text-align:center;
+}
+.breath-orb{
+  width:76px;height:76px;margin:0 auto 10px;border-radius:50%;
+  background:var(--calm);color:#06210E;display:flex;align-items:center;justify-content:center;
+  font:700 13px/1.2 sans-serif;transition:transform 1.2s ease, background 0.4s ease;
+}
+.breath-phase{font:600 18px/1.3 sans-serif;color:var(--calm);margin-bottom:4px}
+.ground-card,.studio-card{
+  margin:10px 0;padding:14px 16px;border-radius:18px;background:var(--accent-soft);border:1px solid var(--accent-border);font-size:14.5px;color:var(--ink);line-height:1.65;
+}
+.studio-card{background:var(--card-hi);border-color:var(--line)}
+.art-canvas{
+  width:100%;height:220px;display:block;border-radius:16px;background:#0F172A;
+  border:1px solid var(--line);touch-action:none;cursor:crosshair;
+}
+.swatch-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:10px 0 6px}
+.swatch{
+  width:32px;height:32px;border-radius:50%;border:2px solid transparent;cursor:pointer;
+}
+.swatch.active{border-color:var(--ink);transform:scale(1.12)}
+.math-prompt{font:700 24px/1.3 sans-serif;color:var(--accent);text-align:center;margin:10px 0}
+.math-opts{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
+.math-opt{
+  min-height:48px;border-radius:16px;border:1px solid var(--line);background:var(--card);
+  color:var(--ink);font:600 17px/1.2 sans-serif;cursor:pointer;padding:10px;
+}
+.math-opt.good{background:var(--calm-soft);border-color:var(--calm-border);color:var(--calm)}
+.story-text{
+  margin:10px 0;padding:14px;border-radius:16px;background:var(--card);border:1px solid var(--line);
+  font-size:15px;line-height:1.7;color:var(--ink);white-space:pre-line;
+}
+
+/* Young Child Easy Picture Mode */
+.kid-card-grid{display:grid;grid-template-columns:1fr;gap:10px;margin:10px 0}
+.kid-pic-card{
+  display:flex;align-items:center;gap:14px;padding:16px;border-radius:20px;
+  background:var(--calm-soft);border:1px solid var(--calm-border);
+}
+.kid-pic-icon{font-size:32px;line-height:1;flex-shrink:0}
+.kid-pic-text strong{display:block;font:700 18px/1.25 sans-serif;color:var(--ink);margin-bottom:2px}
+.kid-pic-text span{display:block;font-size:14.5px;color:var(--muted);line-height:1.45}
+.show-adult-card{
+  margin:10px 0;padding:20px;border-radius:22px;background:var(--accent-soft);border:2px solid var(--accent);
+  text-align:center;font:700 21px/1.4 sans-serif;color:var(--ink);
+}
+
+/* BLE Beacon & Mesh */
+.beacon-card{
+  padding:14px 15px;border-radius:18px;background:var(--zoe-soft);border:1px solid var(--zoe-border);margin:8px 0 10px;
+}
+.beacon-tag{font:700 13px/1.4 monospace;color:var(--zoe);word-break:break-all;margin-top:4px}
+.sighting-row{
+  margin:8px 0;padding:12px 14px;border-radius:16px;background:var(--card-hi);border:1px solid var(--line);
+}
+.sighting-row.sos{background:var(--danger-soft);border-color:var(--danger-border)}
+
+.chat-feed{margin:10px 0;display:flex;flex-direction:column;gap:8px}
+.chat-bubble{padding:12px 15px;border-radius:18px;font-size:14.5px;line-height:1.55}
+.chat-user{background:var(--card-hi);border:1px solid var(--line);color:var(--ink);align-self:flex-end;max-width:92%}
+.chat-zoe{background:var(--zoe-soft);border:1px solid var(--zoe-border);color:var(--ink);align-self:stretch}
+.chat-role{font:700 11px/1 sans-serif;letter-spacing:0.6px;color:var(--zoe);margin-bottom:5px;text-transform:uppercase}
+.chat-save-btn{
+  margin-top:6px;background:none;border:0;padding:4px 0;color:var(--calm);
+  font:600 12.5px/1.2 sans-serif;text-decoration:underline;cursor:pointer;
+}
+.rec-timer{
+  margin:8px 0 4px;padding:10px 12px;border-radius:14px;background:var(--danger-soft);border:1px solid var(--danger-border);
+  color:var(--danger);font:700 13.5px/1.3 sans-serif;text-align:center;
+}
+.vault-status{margin:8px 0;font-size:13px;color:var(--muted);line-height:1.45}
+.lock-box{
+  margin:10px 0;padding:15px 14px;border-radius:18px;
+  background:var(--amber-soft);border:1px solid var(--amber-border);
+}
+.ev-card{margin:10px 0;padding:14px 15px;border-radius:18px;background:var(--card-hi);border:1px solid var(--line)}
+.ev-top{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px}
+.ev-badge{
+  padding:3px 10px;border-radius:999px;font:700 11px/1.3 sans-serif;letter-spacing:0.5px;color:var(--zoe-ink);background:var(--zoe);
+}
+.ev-badge.audio{background:var(--danger);color:var(--danger-ink)}
+.ev-badge.video{background:var(--accent);color:var(--accent-ink)}
+.ev-time{font:12px/1.2 monospace;color:var(--muted)}
+.ev-note{font-size:14.5px;color:var(--ink);line-height:1.5;white-space:pre-wrap;word-break:break-word;margin-bottom:6px}
+.ev-hash{font:11px/1.35 monospace;color:var(--muted);word-break:break-all;margin-bottom:6px}
+.perm-box{
+  margin-top:10px;padding:12px;border-radius:16px;
+  background:var(--zoe-soft);border:1px solid var(--zoe-border);font-size:13px;color:var(--ink);
+}
+.reminder{
+  margin-top:24px;padding:18px;background:var(--card);border:1px solid var(--line);
+  border-radius:20px;font-size:14px;color:var(--muted);line-height:1.75;
+}
+.code-pill{background:var(--accent-soft);color:var(--accent);padding:3px 9px;border-radius:999px;font:700 13.5px monospace}
+
+@supports (padding: max(0px)) {
+  .top {
+    padding-top: max(12px, env(safe-area-inset-top));
+    padding-left: max(18px, env(safe-area-inset-left));
+    padding-right: max(18px, env(safe-area-inset-right));
+  }
+  .wrap {
+    padding-left: max(16px, env(safe-area-inset-left));
+    padding-right: max(16px, env(safe-area-inset-right));
+    padding-bottom: max(36px, env(safe-area-inset-bottom));
+  }
+}
+@media (min-width: 720px) {
+  .wrap { max-width: 640px; padding-top: 28px; }
+}
+</style>
+</head>
+<body>
+<header class="top" id="topBar">
+  <strong>UNIT CONVERTER</strong>
+  <button id="exit" class="exit-pill hidden" type="button" aria-label="Exit help and return to converter">✕ EXIT</button>
+</header>
+
+<main class="wrap">
+  <section id="converter" aria-label="Unit converter">
+    <div id="catTabs" class="tabs" role="tablist" aria-label="Conversion category"></div>
+    <select id="category" class="sr-only" aria-label="Category select">
+      <option value="Length">Length</option>
+      <option value="Weight">Weight</option>
+      <option value="Temperature">Temperature</option>
+      <option value="Volume">Volume</option>
+      <option value="Speed">Speed</option>
+      <option value="Area">Area</option>
+      <option value="Data">Data</option>
+      <option value="Time">Time</option>
+    </select>
+
+    <label class="lbl" for="value">Value</label>
+    <input id="value" class="val-input" type="text" inputmode="decimal" autocomplete="off" maxlength="14" placeholder="0">
+
+    <label class="lbl" for="from">From</label>
+    <select id="from" class="unit-select"></select>
+
+    <div class="swap-wrap">
+      <button id="swap" class="swap-btn" type="button" aria-label="Swap units">↕ Swap</button>
+    </div>
+
+    <label class="lbl" for="to">To</label>
+    <select id="to" class="unit-select"></select>
+
+    <div class="result-box" aria-live="polite">
+      <span class="lbl">Result</span>
+      <b id="result" class="result-val">-</b>
+      <span id="resultUnit" class="result-unit"></span>
+      <span id="resultNote" class="result-note hidden"></span>
+      <div class="result-actions">
+        <button id="copyResultBtn" class="copy-btn hidden" type="button" aria-label="Copy converted result">Copy result</button>
+      </div>
+    </div>
+
+    <p class="quiet">Quick conversions. No ads or tracking.</p>
+  </section>
+
+  <section id="help" class="hidden" hidden aria-label="Help and safety resources">
+    <div class="help-head">
+      <h1 id="helpHeading">You are not alone.</h1>
+      <p id="helpSubheading">Pick what you need. Press ESC or tap EXIT anytime.</p>
+    </div>
+
+    <div id="regionBar" class="region-bar" aria-label="Region and language">
+      <select id="regionSelect" class="region-select" aria-label="Region">
+        <option value="US">🇺🇸 United States (911)</option>
+        <option value="EU">🇪🇺 Europe / EU (112)</option>
+        <option value="UK">🇬🇧 United Kingdom (999 / 112)</option>
+        <option value="CA">🇨🇦 Canada (911)</option>
+        <option value="AU">🇦🇺 Australia (000)</option>
+        <option value="MX">🇲🇽 México / LATAM (911)</option>
+        <option value="IN">🇮🇳 India (112)</option>
+        <option value="GLOBAL">🌍 International (112 / Global)</option>
+      </select>
+      <select id="langSelect" class="lang-select" aria-label="Language">
+        <option value="en">EN</option>
+        <option value="es">ES</option>
+        <option value="fr">FR</option>
+        <option value="de">DE</option>
+        <option value="pt">PT</option>
+      </select>
+      <button id="detectRegionBtn" class="region-detect-btn" type="button">📍 Detect</button>
+      <div id="regionBadge" class="region-badge"></div>
+    </div>
+
+    <div class="acc">
+      <button id="contactsToggle" class="acc-btn" type="button" aria-expanded="false">
+        <span id="contactsTitle">My safe people</span>
+        <span class="acc-plus" aria-hidden="true">+</span>
+      </button>
+      <div id="contactsBody" class="acc-body hidden">
+        <div id="contactsIntro" class="contacts-intro"></div>
+        <div id="contacts"></div>
+        <form id="contactForm" class="contact-card hidden">
+          <label class="lbl" for="contactName">Name</label>
+          <input id="contactName" class="field-input" type="text" maxlength="30" autocomplete="off" placeholder="Mom, Sarah, Uncle Mike...">
+          <label class="lbl" for="contactPhone">Phone number</label>
+          <input id="contactPhone" class="field-input" type="tel" maxlength="20" inputmode="tel" autocomplete="off" placeholder="555-123-4567">
+          <label class="lbl" for="contactMessage">Code word or distress message</label>
+          <input id="contactMessage" class="field-input" type="text" maxlength="100" autocomplete="off" placeholder="e.g. 'Blue sky' or 'I need help, come now'">
+          <div class="chip-row" aria-label="Quick distress messages">
+            <button class="chip" type="button" data-msg="Call me now">Call me now</button>
+            <button class="chip" type="button" data-msg="I need help, come now">I need help, come now</button>
+            <button class="chip" type="button" data-msg="Blue sky">Blue sky</button>
+          </div>
+          <div id="contactError" class="field-error hidden" role="alert"></div>
+          <div class="btn-row">
+            <button id="saveContact" class="btn btn-save" type="submit">Save</button>
+            <button id="cancelContact" class="btn btn-cancel" type="button">Cancel</button>
+          </div>
+          <div id="deleteZone" class="hidden">
+            <button id="deleteAsk" class="btn-danger-link" type="button">Delete this contact</button>
+            <div id="deleteConfirmBox" class="del-confirm hidden">
+              <span>Delete this contact?</span>
+              <div class="btn-row">
+                <button id="deleteYes" class="btn btn-yes" type="button">Yes, delete</button>
+                <button id="deleteNo" class="btn btn-cancel" type="button">No</button>
+              </div>
+            </div>
+          </div>
+        </form>
+        <button id="addContact" class="btn-add" type="button">+ Add a safe person</button>
+        <div id="contactsMaxNote" class="quiet hidden" style="margin-top:8px">5 contacts maximum. Edit or delete one to add another.</div>
+        <div id="wipeAllZone" class="hidden">
+          <button id="wipeAllAsk" class="btn-danger-link" type="button">Erase all saved contacts</button>
+          <div id="wipeAllConfirm" class="del-confirm hidden">
+            <span>Erase every saved contact from this device?</span>
+            <div class="btn-row">
+              <button id="wipeAllYes" class="btn btn-yes" type="button">Yes, erase all</button>
+              <button id="wipeAllNo" class="btn btn-cancel" type="button">Keep</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="acc">
+      <button id="zoeToggle" class="acc-btn" type="button" aria-expanded="false">
+        <span id="zoeTitle">Calm Companion &amp; Safety Log</span>
+        <span class="acc-plus" aria-hidden="true">+</span>
+      </button>
+      <div id="zoeBody" class="acc-body hidden">
+        <div id="privacyBanner" class="priv-banner">
+          <span class="priv-pill">PRIVATE · DEVICE ONLY</span>
+          <p id="privacyDesc">Privacy &amp; Dignity: Only you have access here. Your chat clears when you leave unless you save it, and nothing in your Safety Log ever leaves this private vault until you explicitly grant permission.</p>
+        </div>
+
+        <div class="zoe-subhead" id="calmStudioHead">Calming Studio (clears on exit)</div>
+        <div class="btn-row">
+          <button id="breathBtn" class="btn btn-zoe-soft" type="button">Breathe (4-4-6)</button>
+          <button id="groundBtn" class="btn btn-zoe-soft" type="button">5-4-3-2-1 Calm</button>
+        </div>
+        <div class="btn-row">
+          <button id="artBtn" class="btn btn-zoe-soft" type="button">🎨 Calm Art</button>
+          <button id="mathBtn" class="btn btn-zoe-soft" type="button">🧩 Easy Math</button>
+          <button id="storyBtn" class="btn btn-zoe-soft" type="button">📖 Calm Stories</button>
+        </div>
+
+        <div id="breathBox" class="breath-card hidden" aria-live="polite">
+          <div id="breathOrb" class="breath-orb">IN</div>
+          <div id="breathPhase" class="breath-phase">Breathe in gently… 4s</div>
+          <div class="vault-status">Your body is safe in this breath. Follow at your own pace.</div>
+        </div>
+
+        <div id="groundBox" class="ground-card hidden">
+          <strong>5 things</strong> you can see around you<br>
+          <strong>4 things</strong> you can physically feel right now<br>
+          <strong>3 things</strong> you can hear<br>
+          <strong>2 things</strong> you can smell<br>
+          <strong>1 slow breath</strong> - you do not have to carry everything in this second.
+        </div>
+
+        <div id="artBox" class="studio-card hidden">
+          <strong id="artTitle">Calm Drawing Pad</strong>
+          <div class="vault-status" style="margin:2px 0 8px">Draw slow waves, stars, or doodles. Auto-erases cleanly when you tap EXIT.</div>
+          <canvas id="calmCanvas" class="art-canvas" width="440" height="220"></canvas>
+          <div class="swatch-row" id="artSwatches">
+            <button class="swatch active" type="button" data-color="#7DD3FC" style="background:#7DD3FC" aria-label="Sky blue"></button>
+            <button class="swatch" type="button" data-color="#D8B4FE" style="background:#D8B4FE" aria-label="Lavender"></button>
+            <button class="swatch" type="button" data-color="#86EFAC" style="background:#86EFAC" aria-label="Sage green"></button>
+            <button class="swatch" type="button" data-color="#FDE68A" style="background:#FDE68A" aria-label="Warm gold"></button>
+            <button class="swatch" type="button" data-color="#FDA4AF" style="background:#FDA4AF" aria-label="Soft rose"></button>
+            <button id="artBrushBtn" class="chip" type="button">Brush: Soft</button>
+            <button id="artClearBtn" class="chip" type="button">Clear</button>
+          </div>
+        </div>
+
+        <div id="mathBox" class="studio-card hidden">
+          <strong id="mathTitle">Gentle Brain Reset (No timer, no stress)</strong>
+          <div id="mathPrompt" class="math-prompt">4 + 3 = ?</div>
+          <div id="mathOpts" class="math-opts"></div>
+          <div id="mathFeedback" class="vault-status" style="text-align:center;font-weight:600"></div>
+          <button id="mathNextBtn" class="btn btn-zoe-soft" type="button" style="margin-top:8px">Next gentle puzzle</button>
+        </div>
+
+        <div id="storyBox" class="studio-card hidden">
+          <strong id="storyHeading">Calm Stories (Silent by default)</strong>
+          <div class="chip-row" id="storyChips"></div>
+          <div id="storyTitle" style="font-weight:700;font-size:17px;margin-top:8px;color:var(--zoe)"></div>
+          <div id="storyBody" class="story-text"></div>
+          <div id="storySoundGate" class="lock-box hidden">
+            <strong>Sound safety check</strong>
+            <div class="vault-status" style="margin:4px 0 8px">Are you in a safe place or wearing headphones so SafeConvert can read aloud softly?</div>
+            <div class="btn-row">
+              <button id="storySpeakYes" class="btn btn-zoe" type="button">Yes, read softly</button>
+              <button id="storySpeakNo" class="btn btn-cancel" type="button">Keep silent</button>
+            </div>
+          </div>
+          <div class="btn-row">
+            <button id="storyReadBtn" class="btn btn-zoe" type="button">🔊 Read story aloud</button>
+            <button id="storyStopBtn" class="btn btn-cancel hidden" type="button">■ Stop voice</button>
+          </div>
+          <div id="storyTtsStatus" class="vault-status"></div>
+        </div>
+
+        <div class="zoe-subhead">Calm Support Chat (clears on exit)</div>
+        <div id="zoeChips" class="chip-row">
+          <button class="zoe-chip" type="button">I'm feeling really sad</button>
+          <button class="zoe-chip" type="button">I'm scared right now</button>
+          <button class="zoe-chip" type="button">They yelled at me</button>
+          <button class="zoe-chip" type="button">I just need to calm down</button>
+        </div>
+        <div id="zoeChat" class="chat-feed" aria-live="polite"></div>
+        <form id="zoeForm" style="margin-top:8px">
+          <label class="lbl" for="zoeInput">Write what you're carrying</label>
+          <div class="btn-row">
+            <input id="zoeInput" class="field-input" type="text" maxlength="500" autocomplete="off" placeholder="Write how you feel or what happened...">
+            <button id="zoeSend" class="btn btn-zoe" type="submit" style="flex:0 0 auto;padding:11px 16px">Send</button>
+          </div>
+        </form>
+
+        <div id="vaultAnchor" class="zoe-subhead" style="margin-top:18px">Private Safety Log &amp; Proof Vault</div>
+        <div class="vault-status">
+          Stored strictly in app-private storage (never in your phone Gallery) with UTC timestamps and SHA-256 verification. Recording starts ONLY when you press Record; exit saves active audio cleanly. Recording laws vary by region.
+        </div>
+
+        <div id="mediaRecRow" class="btn-row hidden">
+          <button id="recAudioBtn" class="btn btn-rec" type="button">● Record audio</button>
+          <button id="recVideoBtn" class="btn btn-vid" type="button">● Record video</button>
+        </div>
+        <div id="recAudioTimer" class="rec-timer hidden">Recording audio · 00:00</div>
+        <div id="vaultStatus" class="vault-status"></div>
+
+        <label class="lbl" for="logInput">Write timestamped proof note</label>
+        <textarea id="logInput" class="field-input" maxlength="2000" placeholder="Write what happened, exact words or threats spoken, who was nearby, injuries, or dates..."></textarea>
+        <div id="logError" class="field-error hidden" role="alert"></div>
+        <button id="logSaveBtn" class="btn btn-save" type="button" style="margin-top:8px">Save timestamped note</button>
+
+        <div id="vaultLockGate" class="lock-box hidden">
+          <strong>Private Safety Log is locked</strong>
+          <div class="vault-status" style="margin:4px 0 8px">
+            Only you can unlock saved proof. You can still talk or capture new audio/video/notes above anytime.
+          </div>
+          <label class="lbl" for="vaultUnlockInput">Passcode</label>
+          <input id="vaultUnlockInput" class="field-input" type="password" maxlength="32" autocomplete="off" placeholder="Enter your vault passcode">
+          <div id="vaultLockError" class="field-error hidden" role="alert"></div>
+          <button id="vaultUnlockBtn" class="btn btn-zoe" type="button" style="margin-top:10px">Unlock private log</button>
+        </div>
+
+        <div id="evidenceList" style="margin-top:12px"></div>
+        <button id="downloadLogBtn" class="btn btn-zoe-soft hidden" type="button" style="margin-top:10px">Download Safety Log (.json)</button>
+        <button id="shareAllLogBtn" class="btn btn-zoe-soft hidden" type="button" style="margin-top:10px">Share full Safety Log</button>
+        <div id="shareAllConfirm" class="perm-box hidden">
+          <strong>Permission required to leave private vault</strong>
+          <div style="margin:4px 0 6px">Grant permission to export your private Safety Log outside SafeConvert?</div>
+          <div class="btn-row">
+            <button id="shareAllYes" class="btn btn-zoe" type="button">Grant permission &amp; share</button>
+            <button id="shareAllNo" class="btn btn-cancel" type="button">Keep private</button>
+          </div>
+        </div>
+
+        <div id="fileHashBox" class="studio-card hidden" style="margin-top:12px">
+          <strong>Verify or stamp local file (SHA-256)</strong>
+          <div class="vault-status" style="margin:4px 0 6px">Reads a local file in your browser only (never uploaded) to compute a SHA-256 integrity stamp.</div>
+          <input id="fileHashInput" class="file-input" type="file" aria-label="Select local file for SHA-256 stamp">
+          <div id="fileHashResult" class="ev-hash hidden" style="margin-top:8px"></div>
+          <button id="fileHashSaveBtn" class="btn btn-zoe-soft hidden" type="button" style="margin-top:8px">Save file hash stamp to Safety Log</button>
+        </div>
+
+        <div id="wipeLogZone" class="hidden">
+          <button id="wipeLogAsk" class="btn-danger-link" type="button">Erase entire Safety Log</button>
+          <div id="wipeLogConfirm" class="del-confirm hidden">
+            <span>Permanently delete every saved note, audio, and video from this vault?</span>
+            <div class="btn-row">
+              <button id="wipeLogYes" class="btn btn-yes" type="button">Yes, erase log</button>
+              <button id="wipeLogNo" class="btn btn-cancel" type="button">Keep</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="webCryptoNotice" class="callout-card warn hidden" role="status">
+          Browser passcode encryption requires HTTPS or localhost (WebCrypto). Notes still receive local SHA-256 integrity hashes and hide on EXIT.
+        </div>
+
+        <div id="vaultPassSection" class="hidden" style="margin-top:14px">
+          <div class="btn-row">
+            <button id="vaultPassToggle" class="btn btn-zoe-soft" type="button">Set private passcode</button>
+            <button id="vaultLockNowBtn" class="btn btn-edit hidden" type="button">Lock now</button>
+          </div>
+          <div id="vaultPassPanel" class="lock-box hidden">
+            <div id="vaultPassDesc" class="vault-status">Optional extra lock: locks your saved proof automatically whenever you leave.</div>
+            <label class="lbl" for="vaultPassInput">Passcode (4–32 characters)</label>
+            <input id="vaultPassInput" class="field-input" type="password" maxlength="32" autocomplete="off" placeholder="Choose a passcode you remember">
+            <div id="vaultPassError" class="field-error hidden" role="alert"></div>
+            <div class="btn-row">
+              <button id="vaultPassSaveBtn" class="btn btn-zoe" type="button">Save passcode</button>
+              <button id="vaultPassCancelBtn" class="btn btn-cancel" type="button">Cancel</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div id="helpSections"></div>
+
+    <div class="reminder" id="footerReminder">
+      <strong>Before you close this page:</strong><br>
+      Clear your browser history for this visit, or use a private window next time.<br>
+      To return here, type <span class="code-pill">911</span> in the converter. Any order works. Any decimal works.<br>
+      Your saved contacts and Safety Log stay privately in device-local storage here and auto-hide when you leave.
+    </div>
+  </section>
+</main>
+
+<script>
+"use strict";
+const SKEY = "uc_pref_v1";
+const LOG_KEY = "uc_log_v1";
+const VAULT_KEY = "uc_vault_v2";
+const REGION_KEY = "uc_region_v1";
+const LANG_KEY = "uc_lang_v1";
+const CODES = ["911", "991", "919", "199", "119", "191", "999", "111"];
+const IDLE_TIMEOUT_MS = 90000;
+const CATS = {
+  Length: {
+    units: ["Inches", "Feet", "Yards", "Miles", "Centimeters", "Meters", "Kilometers", "Millimeters", "Nautical Miles"],
+    factors: {
+      Inches: 1, Feet: 12, Yards: 36, Miles: 63360,
+      Millimeters: 0.1 / 2.54, Centimeters: 1 / 2.54, Meters: 100 / 2.54, Kilometers: 100000 / 2.54,
+      "Nautical Miles": 185200 / 2.54
+    }
+  },
+  Weight: {
+    units: ["Ounces", "Pounds", "Grams", "Kilograms", "Milligrams", "Metric Tons"],
+    factors: {
+      Ounces: 1, Pounds: 16,
+      Milligrams: 0.001 / 28.349523125, Grams: 1 / 28.349523125,
+      Kilograms: 1000 / 28.349523125, "Metric Tons": 1000000 / 28.349523125
+    }
+  },
+  Temperature: { units: ["Fahrenheit", "Celsius", "Kelvin"], factors: null },
+  Volume: {
+    units: ["Cups", "Pints", "Quarts", "Gallons", "Liters", "Milliliters", "Fluid Ounces", "Tablespoons", "Teaspoons"],
+    factors: {
+      Cups: 1, Pints: 2, Quarts: 4, Gallons: 16,
+      Liters: 1000 / 236.5882365, Milliliters: 1 / 236.5882365,
+      "Fluid Ounces": 1 / 8, Tablespoons: 1 / 16, Teaspoons: 1 / 48
+    }
+  },
+  Speed: {
+    units: ["mph", "km/h", "m/s", "knots"],
+    factors: {
+      "m/s": 1, "km/h": 1 / 3.6, mph: 0.44704, knots: 1852 / 3600
+    }
+  },
+  Area: {
+    units: ["sq in", "sq ft", "sq m", "acres", "hectares"],
+    factors: {
+      "sq in": 0.00064516, "sq ft": 0.09290304, "sq m": 1,
+      acres: 4046.8564224, hectares: 10000
+    }
+  },
+  Data: {
+    units: [
+      "Bytes",
+      "KB (SI 1000)", "MB (SI 1000)", "GB (SI 1000)", "TB (SI 1000)",
+      "KiB (Binary 1024)", "MiB (Binary 1024)", "GiB (Binary 1024)", "TiB (Binary 1024)"
+    ],
+    factors: {
+      Bytes: 1,
+      "KB (SI 1000)": 1e3, "MB (SI 1000)": 1e6, "GB (SI 1000)": 1e9, "TB (SI 1000)": 1e12,
+      "KiB (Binary 1024)": 1024, "MiB (Binary 1024)": 1048576,
+      "GiB (Binary 1024)": 1073741824, "TiB (Binary 1024)": 1099511627776
+    }
+  },
+  Time: {
+    units: ["Seconds", "Minutes", "Hours", "Days"],
+    factors: {
+      Seconds: 1, Minutes: 60, Hours: 3600, Days: 86400
+    }
+  }
+};
+
+const I18N = {
+  en: {
+    heading: "You are not alone.",
+    sub: "Pick what you need. Press ESC or tap EXIT anytime.",
+    detectBtn: "📍 Detect",
+    safePeople: "My safe people",
+    talkZoe: "Calm Companion & Safety Log",
+    secNow: "I need help right now",
+    secMedical: "After an assault or incident (Medical & Care)",
+    secLocator: "Closest help spots & Safe Locator",
+    secKid: "I'm a kid and I'm scared",
+    secPlan: "I need to make a plan to leave",
+    secPhone: "I think my phone is being watched",
+    secLegal: "Can I get legal help?",
+    secGroups: "Safe support groups & moderated chats",
+    secBeacon: "Offline Help Beacon & Mesh (Bluetooth · AirTag Style)",
+    secMore: "More numbers to call or text",
+    notInTrouble: "You are not in trouble.",
+    notYourFault: "This is not your fault.",
+    kidEasyOn: "🌟 Easy Picture Mode (Young Kids)",
+    kidEasyOff: "Hide Easy Picture Mode",
+    showAdultCard: "I need a safe grown-up right now. Please help me.",
+    yesWord: "Yes."
+  },
+  es: {
+    heading: "No estás solo ni sola.",
+    sub: "Elige lo que necesites. Pulsa ESC o EXIT en cualquier momento.",
+    detectBtn: "📍 Detectar",
+    safePeople: "Mis personas de confianza",
+    talkZoe: "Compañero de Calma y Registro Seguro",
+    secNow: "Necesito ayuda ahora mismo",
+    secMedical: "Después de una agresión (Atención médica y pruebas)",
+    secLocator: "Lugares de ayuda cercanos y Ubicación",
+    secKid: "Soy niño o niña y tengo miedo",
+    secPlan: "Necesito un plan para salir con seguridad",
+    secPhone: "Creo que vigilan mi teléfono",
+    secLegal: "¿Puedo recibir ayuda legal?",
+    secGroups: "Grupos de apoyo seguros y chats moderados",
+    secBeacon: "Baliza de Ayuda Sin Conexión (Bluetooth · Estilo AirTag)",
+    secMore: "Más números para llamar o enviar mensaje",
+    notInTrouble: "No estás en problemas.",
+    notYourFault: "No es tu culpa.",
+    kidEasyOn: "🌟 Modo Fácil con Dibujos (Niños pequeños)",
+    kidEasyOff: "Ocultar Modo Fácil",
+    showAdultCard: "Necesito a un adulto seguro ahora mismo. Por favor ayúdame.",
+    yesWord: "Sí."
+  },
+  fr: {
+    heading: "Vous n'êtes pas seul(e).",
+    sub: "Choisissez ce dont vous avez besoin. Appuyez sur EXIT à tout moment.",
+    detectBtn: "📍 Détecter",
+    safePeople: "Mes personnes de confiance",
+    talkZoe: "Compagnon Calme et Journal Sécurisé",
+    secNow: "J'ai besoin d'aide tout de suite",
+    secMedical: "Après une agression (Soins médicaux et preuves)",
+    secLocator: "Lieux d'aide proches et Localisation",
+    secKid: "Je suis un enfant et j'ai peur",
+    secPlan: "Préparer un plan pour partir",
+    secPhone: "Je pense que mon téléphone est surveillé",
+    secLegal: "Puis-je obtenir une aide juridique ?",
+    secGroups: "Groupes de soutien sûrs et chats modérés",
+    secBeacon: "Balise d'Aide Hors Ligne (Bluetooth · Style AirTag)",
+    secMore: "Autres numéros d'appel ou SMS",
+    notInTrouble: "Tu n'es pas en difficulté ni puni(e).",
+    notYourFault: "Ce n'est pas ta faute.",
+    kidEasyOn: "🌟 Mode Images Facile (Jeunes enfants)",
+    kidEasyOff: "Masquer le Mode Facile",
+    showAdultCard: "J'ai besoin d'un adulte de confiance maintenant. Aidez-moi s'il vous plaît.",
+    yesWord: "Oui."
+  },
+  de: {
+    heading: "Du bist nicht allein.",
+    sub: "Wähle, was du brauchst. Tippe jederzeit auf EXIT.",
+    detectBtn: "📍 Erkennen",
+    safePeople: "Meine Vertrauenspersonen",
+    talkZoe: "Ruhe-Begleiter & Sicherheitslog",
+    secNow: "Ich brauche sofort Hilfe",
+    secMedical: "Nach einem Übergriff (Medizinische Hilfe & Spurensicherung)",
+    secLocator: "Hilfsorte in der Nähe & Standort",
+    secKid: "Ich bin ein Kind und habe Angst",
+    secPlan: "Einen Plan zum Gehen machen",
+    secPhone: "Ich glaube, mein Handy wird überwacht",
+    secLegal: "Bekomme ich rechtliche Hilfe?",
+    secGroups: "Sichere Hilfegruppen & moderierte Chats",
+    secBeacon: "Offline-Hilfesignal & Mesh (Bluetooth · AirTag-Stil)",
+    secMore: "Weitere Telefon- & SMS-Nummern",
+    notInTrouble: "Du bekommst keinen Ärger.",
+    notYourFault: "Es ist nicht deine Schuld.",
+    kidEasyOn: "🌟 Einfacher Bild-Modus (Für kleine Kinder)",
+    kidEasyOff: "Bild-Modus ausblenden",
+    showAdultCard: "Ich brauche jetzt eine sichere erwachsene Person. Bitte hilf mir.",
+    yesWord: "Ja."
+  },
+  pt: {
+    heading: "Você não está sozinho(a).",
+    sub: "Escolha o que precisar. Toque em EXIT a qualquer momento.",
+    detectBtn: "📍 Detectar",
+    safePeople: "Minhas pessoas seguras",
+    talkZoe: "Companheiro de Calma e Registro Seguro",
+    secNow: "Preciso de ajuda agora mesmo",
+    secMedical: "Após uma agressão (Cuidado médico e provas)",
+    secLocator: "Locais de ajuda próximos e Localizador",
+    secKid: "Sou criança e estou com medo",
+    secPlan: "Preciso de um plano para sair",
+    secPhone: "Acho que meu celular está vigiado",
+    secLegal: "Posso conseguir ajuda jurídica?",
+    secGroups: "Grupos de apoio seguros e chats moderados",
+    secBeacon: "Sinalizador de Ajuda Offline (Bluetooth · Estilo AirTag)",
+    secMore: "Mais números para ligar ou mandar mensagem",
+    notInTrouble: "Você não está em apuros.",
+    notYourFault: "A culpa não é sua.",
+    kidEasyOn: "🌟 Modo Fácil com Figuras (Crianças pequenas)",
+    kidEasyOff: "Ocultar Modo Fácil",
+    showAdultCard: "Preciso de um adulto seguro agora mesmo. Por favor me ajude.",
+    yesWord: "Sim."
+  }
+};
+
+const REGIONS = {
+  US: {
+    name: "United States",
+    emergencyNum: "911",
+    emergencyHref: "tel:911",
+    dvCallText: "Call 1-800-799-7233",
+    dvCallHref: "tel:18007997233",
+    dvTextText: "Text START to 88788",
+    dvTextHref: "sms:88788?body=START",
+    childCallText: "Call 1-800-422-4453",
+    childCallSub: "Childhelp National Hotline. Free, private, 24/7. Grown-ups answer who want to help you.",
+    childCallHref: "tel:18004224453",
+    assaultCallText: "Call RAINN: 1-800-656-4673",
+    assaultCallSub: "Free, confidential 24/7 sexual assault hotline & local SANE nurse referrals.",
+    assaultCallHref: "tel:18006564673",
+    crisisRightNow: [
+      { text: "Call 1-800-799-7233", sub: "Free. 24 hours. You don't have to give your name.", href: "tel:18007997233" },
+      { text: "Text START to 88788", sub: "If you can't talk out loud right now.", href: "sms:88788?body=START" },
+      { text: "Text HOME to 741741", sub: "For any crisis. Any age.", href: "sms:741741?body=HOME" },
+      { text: "Call 988", sub: "Suicide & Crisis Lifeline. Free. 24/7.", href: "tel:988" },
+      { text: "Text 988", sub: "Confidential crisis text support, 24/7.", href: "sms:988" },
+      { text: "Call 911", sub: "If you or your children are in immediate danger.", href: "tel:911" }
+    ],
+    schoolAdults: "You can tell a teacher, school counselor, school nurse, coach, or any grown-up you trust. They will NOT get you in trouble - their job is to keep you safe.",
+    kidEmergencyLine: "If someone is hurting you right now, go to a neighbor or call 911.",
+    medicalNote: "Under U.S. law (VAWA), you can ask an emergency room for a free forensic medical exam (SANE nurse / rape kit) and safe evidence storage WITHOUT having to file a police report right away.",
+    shelterLinkText: "Confidential Shelter Finder (DomesticShelters.org)",
+    shelterLinkHref: "https://www.domesticshelters.org",
+    legalNotes: [
+      "You can ask for a protection order (restraining order) for free. You do not need to hire a lawyer first.",
+      "Visit your local courthouse clerk or victim advocate - there are staff whose job is to help with forms.",
+      "When safe, save evidence: dated notes, screenshots, photos, and call logs somewhere they cannot reach.",
+      "Your immigration status does not matter. You are protected by law."
+    ],
+    legalLinkText: "Read legal-help information from LawHelp",
+    legalLinkSub: "Opens lawhelp.org externally - open only if this is a safe time and device.",
+    legalLinkHref: "https://lawhelp.org",
+    supportGroups: [
+      { text: "The Hotline Live Chat (Moderated)", sub: "1-on-1 trained advocates online · Opens externally in browser.", href: "https://www.thehotline.org" },
+      { text: "RAINN Online Sexual Assault Hotline", sub: "Free, confidential, trained staff · Opens externally.", href: "https://online.rainn.org" },
+      { text: "Love Is Respect (Ages 12–24)", sub: "Moderated youth relationship support · Opens externally.", href: "https://www.loveisrespect.org" }
+    ],
+    moreNumbers: [
+      { text: "DV Hotline: 1-800-799-7233", sub: "24/7. Free and confidential.", href: "tel:18007997233" },
+      { text: "Childhelp: 1-800-422-4453", sub: "For kids or anyone worried about a child.", href: "tel:18004224453" },
+      { text: "Love Is Respect: 1-866-331-9474", sub: "Support for young people ages 12–24.", href: "tel:18663319474" },
+      { text: "Text LOVEIS to 22522", sub: "Confidential text support for young people.", href: "sms:22522?body=LOVEIS" },
+      { text: "Sexual Assault: 1-800-656-4673", sub: "RAINN National Hotline. 24/7.", href: "tel:18006564673" },
+      { text: "Deaf / Hard of Hearing: 1-855-812-1001", sub: "Video phone line, 24/7.", href: "tel:18558121001" },
+      { text: "Email: hotline@thehotline.org", sub: "Opens email app only when tapped.", href: "mailto:hotline@thehotline.org" },
+      { text: "Emergency: 911", sub: "If anyone is in immediate danger.", href: "tel:911" }
+    ]
+  },
+  EU: {
+    name: "Europe (EU · 112)",
+    emergencyNum: "112",
+    emergencyHref: "tel:112",
+    dvCallText: "Call 116 006 (Victim Support EU)",
+    dvCallHref: "tel:116006",
+    dvTextText: "Call 112 (Europe-wide Emergency)",
+    dvTextHref: "tel:112",
+    childCallText: "Call 116 111 (EU Child Helpline)",
+    childCallSub: "Free pan-European helpline for children and young people across EU countries.",
+    childCallHref: "tel:116111",
+    assaultCallText: "Call 112 or 116 006 (Medical & Victim Support)",
+    assaultCallSub: "Ask for emergency medical care or a confidential forensic assault clinic.",
+    assaultCallHref: "tel:116006",
+    crisisRightNow: [
+      { text: "Call 112 (EU Emergency)", sub: "Free police, ambulance & fire across all 27 EU countries (works even without SIM).", href: "tel:112" },
+      { text: "Call 116 006 (Victim Support Europe)", sub: "Pan-European helpline for victims of crime and violence.", href: "tel:116006" },
+      { text: "Call 116 111 (Child & Youth Helpline)", sub: "Free, confidential support for children & teens across Europe.", href: "tel:116111" },
+      { text: "Germany: 116 016 (Hilfetelefon)", sub: "24/7 multilingual violence against women helpline (18+ languages).", href: "tel:116016" },
+      { text: "France: 3919 (Violences Femmes Info)", sub: "Free, anonymous national domestic violence helpline.", href: "tel:3919" },
+      { text: "Spain: 016 (Atención a Víctimas)", sub: "24/7 free helpline - does not appear on phone bills (clear call log).", href: "tel:016" }
+    ],
+    schoolAdults: "Many European schools do not have dedicated school counselors. You can tell a teacher, class tutor, school nurse, school social worker, youth worker, or family doctor - you will NOT get in trouble for asking for help.",
+    kidEmergencyLine: "If someone is hurting you right now, go to a trusted neighbor or dial 112 (works across all of Europe).",
+    medicalNote: "Go to a hospital emergency department or Sexual Assault Care Centre (e.g., Centrum Seksueel Geweld / ZSG / Rechtsmedizin). Many EU hospitals offer free confidential forensic evidence preservation ('anonymous trace securing') even if you have not decided about police yet.",
+    shelterLinkText: "WAVE Network - Confidential European Shelters",
+    shelterLinkHref: "https://wave-network.org",
+    legalNotes: [
+      "Across the EU, you can apply for a national protection order AND a European Protection Order (EPO - Directive 2011/99/EU & Regulation 606/2013) that stays valid if you move between EU Member States.",
+      "Under the EU Victims' Rights Directive, you have the right to free victim support, interpretation, and protection regardless of residence status.",
+      "Contact your national Victim Support office (116 006) or municipal social services for free legal aid forms.",
+      "When safe, keep dated notes, photos, and messages in your private Safety Log above."
+    ],
+    legalLinkText: "Victim Support Europe - Legal & Rights Directory",
+    legalLinkSub: "Opens victim-support.eu externally - use private browsing if unsafe.",
+    legalLinkHref: "https://victim-support.eu",
+    supportGroups: [
+      { text: "Victim Support Europe Directory", sub: "Verified national victim support organizations across Europe.", href: "https://victim-support.eu" },
+      { text: "WAVE Network (Women Against Violence Europe)", sub: "Verified feminist & survivor-led support services across 46 countries.", href: "https://wave-network.org" },
+      { text: "Find A Helpline - Europe Chats", sub: "Verified local phone & text crisis chats by country.", href: "https://findahelpline.com" }
+    ],
+    moreNumbers: [
+      { text: "EU Emergency: 112", sub: "Police, fire, ambulance anywhere in Europe.", href: "tel:112" },
+      { text: "EU Child Helpline: 116 111", sub: "Free, confidential support for kids & teens.", href: "tel:116111" },
+      { text: "Victim Support Europe: 116 006", sub: "Free support for crime & abuse survivors.", href: "tel:116006" },
+      { text: "Germany Hilfetelefon: 116 016", sub: "24/7 multilingual support.", href: "tel:116016" },
+      { text: "France: 3919 · SMS 114 (deaf/silent)", sub: "National helpline & silent emergency SMS.", href: "tel:3919" },
+      { text: "Spain: 016", sub: "24/7 confidential violence helpline.", href: "tel:016" },
+      { text: "Ireland Women's Aid: 1800 341 900", sub: "24/7 free national helpline.", href: "tel:1800341900" }
+    ]
+  },
+  UK: {
+    name: "United Kingdom (999 / 112)",
+    emergencyNum: "999",
+    emergencyHref: "tel:999",
+    dvCallText: "Call Refuge: 0808 2000 247",
+    dvCallHref: "tel:08082000247",
+    dvTextText: "Text SHOUT to 85258",
+    dvTextHref: "sms:85258?body=SHOUT",
+    childCallText: "Call Childline: 0800 1111",
+    childCallSub: "Free, private 24/7 support for children and young people up to age 19.",
+    childCallHref: "tel:08001111",
+    assaultCallText: "Call Rape Crisis: 0808 500 2222",
+    assaultCallSub: "Free 24/7 support across England & Wales; ask about local NHS SARC centres.",
+    assaultCallHref: "tel:08085002222",
+    crisisRightNow: [
+      { text: "Call 999 (or 112) - UK Emergency", sub: "Immediate danger. Silent Solution: dial 999, stay quiet, then press 55 when prompted. (Note: 111 is NHS non-emergency medical advice only.)", href: "tel:999" },
+      { text: "Call Refuge: 0808 2000 247", sub: "National Domestic Abuse Helpline. Free, confidential, 24/7.", href: "tel:08082000247" },
+      { text: "Text SHOUT to 85258", sub: "Free, 24/7 confidential crisis text support across the UK.", href: "sms:85258?body=SHOUT" },
+      { text: "Call Childline: 0800 1111", sub: "Free, confidential helpline for kids and teens.", href: "tel:08001111" },
+      { text: "Call Samaritans: 116 123", sub: "Free 24/7 listening support from any phone.", href: "tel:116123" }
+    ],
+    schoolAdults: "Every UK school has a Designated Safeguarding Lead (DSL). You can tell any teacher, pastoral staff member, school nurse, or headteacher - you will NOT get in trouble.",
+    kidEmergencyLine: "If someone is hurting you right now, go to a trusted neighbor or call 999 (or 0800 1111 for Childline).",
+    medicalNote: "You can self-refer directly to an NHS SARC (Sexual Assault Referral Centre) or A&E for free medical care and confidential forensic evidence collection & storage without reporting to police.",
+    shelterLinkText: "Women's Aid - Confidential Refuge & Support",
+    shelterLinkHref: "https://www.womensaid.org.uk",
+    legalNotes: [
+      "Under the Family Law Act 1996, you can apply for a Non-Molestation Order or Occupation Order through the Family Court (often eligible for Legal Aid).",
+      "Police can also issue Domestic Abuse Protection Notices/Orders (DAPN / DAPO) for immediate protection.",
+      "Citizens Advice, Rights of Women, and local IDVAs (Independent Domestic Violence Advisors) can help you with court forms for free.",
+      "Keep dated evidence safely in your private Safety Log above."
+    ],
+    legalLinkText: "Citizens Advice - UK Domestic Abuse Legal Help",
+    legalLinkSub: "Opens citizensadvice.org.uk externally - use private browsing if unsafe.",
+    legalLinkHref: "https://www.citizensadvice.org.uk",
+    supportGroups: [
+      { text: "Women's Aid Live Chat & Survivors' Forum", sub: "Moderated UK survivor community & live support · Opens externally.", href: "https://chat.womensaid.org.uk" },
+      { text: "Childline 1-2-1 Counsellor Chat", sub: "Safe, moderated chat for under-19s · Opens externally.", href: "https://www.childline.org.uk" },
+      { text: "Refuge National Helpline Online", sub: "Trained domestic abuse advocates · Opens externally.", href: "https://www.nationaldahelpline.org.uk" }
+    ],
+    moreNumbers: [
+      { text: "Emergency: 999 (Silent Solution: press 55)", sub: "Police, ambulance, fire. 112 also works.", href: "tel:999" },
+      { text: "Refuge Helpline: 0808 2000 247", sub: "24/7 National Domestic Abuse Helpline.", href: "tel:08082000247" },
+      { text: "Childline: 0800 1111", sub: "24/7 free help for children & teens.", href: "tel:08001111" },
+      { text: "Rape Crisis: 0808 500 2222", sub: "24/7 sexual violence support.", href: "tel:08085002222" },
+      { text: "Men's Advice Line: 0808 801 0327", sub: "Support for male survivors of domestic abuse.", href: "tel:08088010327" },
+      { text: "NHS Non-Emergency Medical: 111", sub: "Medical advice when not life-threatening.", href: "tel:111" }
+    ]
+  },
+  CA: {
+    name: "Canada (911)",
+    emergencyNum: "911",
+    emergencyHref: "tel:911",
+    dvCallText: "Call 988 (Crisis Helpline)",
+    dvCallHref: "tel:988",
+    dvTextText: "Text CONNECT to 686868",
+    dvTextHref: "sms:686868?body=CONNECT",
+    childCallText: "Call Kids Help Phone: 1-800-668-6868",
+    childCallSub: "Free, confidential 24/7 support across Canada in English & French.",
+    childCallHref: "tel:18006686868",
+    assaultCallText: "Find Provincial Crisis Line (ShelterSafe)",
+    assaultCallSub: "24/7 confidential Canadian shelter & assault lines.",
+    assaultCallHref: "https://sheltersafe.ca",
+    crisisRightNow: [
+      { text: "Call 911", sub: "Immediate police, ambulance, or fire danger anywhere in Canada.", href: "tel:911" },
+      { text: "Call or Text 988", sub: "Canada Suicide Crisis Helpline - free, 24/7, English & French.", href: "tel:988" },
+      { text: "Call Kids Help Phone: 1-800-668-6868", sub: "24/7 youth support · Or text CONNECT to 686868.", href: "tel:18006686868" },
+      { text: "Hope for Wellness: 1-855-242-3310", sub: "24/7 support for Indigenous peoples across Canada.", href: "tel:18552423310" },
+      { text: "ShelterSafe.ca (Local 24/7 Shelters)", sub: "Find your nearest provincial domestic violence line.", href: "https://sheltersafe.ca" }
+    ],
+    schoolAdults: "You can tell a teacher, guidance counselor, school nurse, principal, or trusted adult. You are NOT in trouble.",
+    kidEmergencyLine: "If someone is hurting you right now, go to a neighbor or call 911.",
+    medicalNote: "Hospital emergency rooms and Sexual Assault Nurse Examiner (SANE) clinics across Canada provide free medical care and optional forensic evidence storage without requiring a police report first.",
+    shelterLinkText: "ShelterSafe.ca - Confidential Canadian Shelters",
+    shelterLinkHref: "https://sheltersafe.ca",
+    legalNotes: [
+      "You can apply for a Criminal Code Section 810 Peace Bond or a provincial Emergency Protection Order (EPO) / Restraining Order.",
+      "Provincial Legal Aid offices and courthouse Victim Services offer free help with safety applications.",
+      "Save dated proof in your private Safety Log above when safe."
+    ],
+    legalLinkText: "Department of Justice Canada - Family Violence Help",
+    legalLinkSub: "Opens justice.gc.ca externally - open only when safe.",
+    legalLinkHref: "https://www.justice.gc.ca",
+    supportGroups: [
+      { text: "ShelterSafe Canada Directory", sub: "Verified confidential transition houses & crisis chats.", href: "https://sheltersafe.ca" },
+      { text: "Kids Help Phone Live Chat", sub: "Trained responders for youth across Canada.", href: "https://kidshelpphone.ca" }
+    ],
+    moreNumbers: [
+      { text: "Emergency: 911", sub: "Immediate danger.", href: "tel:911" },
+      { text: "Crisis Line: 988", sub: "Call or text 24/7.", href: "tel:988" },
+      { text: "Kids Help Phone: 1-800-668-6868", sub: "Text CONNECT to 686868.", href: "tel:18006686868" },
+      { text: "Hope for Wellness: 1-855-242-3310", sub: "Indigenous crisis & counselling support.", href: "tel:18552423310" }
+    ]
+  },
+  AU: {
+    name: "Australia (000)",
+    emergencyNum: "000",
+    emergencyHref: "tel:000",
+    dvCallText: "Call 1800RESPECT (1800 737 732)",
+    dvCallHref: "tel:1800737732",
+    dvTextText: "Text 1800RESPECT: 0458 737 732",
+    dvTextHref: "sms:0458737732",
+    childCallText: "Call Kids Helpline: 1800 55 1800",
+    childCallSub: "Free, private 24/7 counselling for ages 5–25 across Australia.",
+    childCallHref: "tel:1800551800",
+    assaultCallText: "Call 1800RESPECT: 1800 737 732",
+    assaultCallSub: "24/7 national domestic, family & sexual violence counselling.",
+    assaultCallHref: "tel:1800737732",
+    crisisRightNow: [
+      { text: "Call 000 (Triple Zero Emergency)", sub: "Police, Ambulance, Fire anywhere in Australia (112 from mobile).", href: "tel:000" },
+      { text: "Call 1800RESPECT: 1800 737 732", sub: "Free 24/7 domestic, family & sexual violence support.", href: "tel:1800737732" },
+      { text: "Call Kids Helpline: 1800 55 1800", sub: "Free 24/7 support for young people ages 5–25.", href: "tel:1800551800" },
+      { text: "Call Lifeline: 13 11 14", sub: "24/7 crisis support and suicide prevention.", href: "tel:131114" },
+      { text: "Call 13YARN: 13 92 76", sub: "24/7 support for Aboriginal & Torres Strait Islander peoples.", href: "tel:139276" }
+    ],
+    schoolAdults: "You can tell a teacher, school wellbeing officer, school counselor, nurse, or principal. You are NOT in trouble.",
+    kidEmergencyLine: "If someone is hurting you right now, go to a trusted neighbor or call 000.",
+    medicalNote: "Go to a public hospital Emergency Department or state Sexual Assault Service (e.g., CASA / NSW Health SAS) for free medical care and optional forensic exam without immediate police reporting.",
+    shelterLinkText: "1800RESPECT - Confidential Refuge & Planning",
+    shelterLinkHref: "https://www.1800respect.org.au",
+    legalNotes: [
+      "You can apply for a free state violence protection order (AVO in NSW, IVO in VIC, DVO in QLD, FVO/VRO in other states).",
+      "National Legal Aid, Women's Legal Services, and Community Legal Centres offer free confidential legal advice.",
+      "Save dated evidence safely in your private Safety Log above."
+    ],
+    legalLinkText: "National Legal Aid Australia",
+    legalLinkSub: "Opens nationallegalaid.org externally - open only when safe.",
+    legalLinkHref: "https://www.nationallegalaid.org",
+    supportGroups: [
+      { text: "1800RESPECT Online Chat", sub: "24/7 trained counsellors · Opens externally.", href: "https://www.1800respect.org.au" },
+      { text: "Kids Helpline WebChat", sub: "Moderated safe chat for young people · Opens externally.", href: "https://kidshelpline.com.au" }
+    ],
+    moreNumbers: [
+      { text: "Emergency: 000", sub: "Immediate danger (112 from mobile).", href: "tel:000" },
+      { text: "1800RESPECT: 1800 737 732", sub: "24/7 domestic & sexual violence support.", href: "tel:1800737732" },
+      { text: "Kids Helpline: 1800 55 1800", sub: "24/7 for ages 5–25.", href: "tel:1800551800" },
+      { text: "Lifeline: 13 11 14", sub: "24/7 crisis line.", href: "tel:131114" }
+    ]
+  },
+  MX: {
+    name: "México / LATAM (911)",
+    emergencyNum: "911",
+    emergencyHref: "tel:911",
+    dvCallText: "Llamar Red de Refugios: 800 822 4460",
+    dvCallHref: "tel:8008224460",
+    dvTextText: "Llamar Línea de la Vida: 800 911 2000",
+    dvTextHref: "tel:8009112000",
+    childCallText: "Llamar SAPTEL / Niñez: 55 5259 8121",
+    childCallSub: "Apoyo confidencial 24 horas. También puedes marcar 911.",
+    childCallHref: "tel:5552598121",
+    assaultCallText: "Llamar 911 o 800 822 4460",
+    assaultCallSub: "Atención médica urgente y asesoría confidencial 24/7.",
+    assaultCallHref: "tel:8008224460",
+    crisisRightNow: [
+      { text: "Llamar 911 (Emergencias)", sub: "Policía, ambulancia y protección inmediata 24/7.", href: "tel:911" },
+      { text: "Red Nacional de Refugios: 800 822 4460", sub: "Orientación gratuita y confidencial para mujeres y sus hijos.", href: "tel:8008224460" },
+      { text: "Línea de la Vida: 800 911 2000", sub: "Apoyo emocional y crisis 24/7, gratuito.", href: "tel:8009112000" },
+      { text: "SAPTEL: 55 5259 8121", sub: "Apoyo psicológico telefónico gratuito 24 horas.", href: "tel:5552598121" }
+    ],
+    schoolAdults: "Puedes hablar con un maestro o maestra, orientador escolar, trabajador social, médico o un adulto de confianza. NO te meterás en problemas.",
+    kidEmergencyLine: "Si alguien te lastima ahora mismo, busca a un vecino de confianza o llama al 911.",
+    medicalNote: "En México (NOM-046), tienes derecho a atención médica de urgencia gratuita y confidencial tras violencia familiar o sexual en cualquier hospital público.",
+    shelterLinkText: "Red Nacional de Refugios (Confidencial)",
+    shelterLinkHref: "https://rednacionalderefugios.org.mx",
+    legalNotes: [
+      "Puedes solicitar Órdenes de Protección de emergencia (Ley General de Acceso de las Mujeres a una Vida Libre de Violencia) sin costo.",
+      "Los Centros de Justicia para las Mujeres y fiscalías especializadas brindan asesoría legal gratuita.",
+      "Guarda pruebas con fecha en tu Registro Seguro privado arriba."
+    ],
+    legalLinkText: "INMUJERES - Orientación Legal y Centros de Justicia",
+    legalLinkSub: "Abre gob.mx/inmujeres externamente - solo si es seguro.",
+    legalLinkHref: "https://www.gob.mx/inmujeres",
+    supportGroups: [
+      { text: "Red Nacional de Refugios", sub: "Acompañamiento profesional y seguro · Abre externamente.", href: "https://rednacionalderefugios.org.mx" },
+      { text: "Find A Helpline - Latinoamérica", sub: "Líneas y chats verificados por país.", href: "https://findahelpline.com" }
+    ],
+    moreNumbers: [
+      { text: "Emergencias: 911", sub: "Peligro inmediato.", href: "tel:911" },
+      { text: "Red Nacional de Refugios: 800 822 4460", sub: "24/7 gratuito y confidencial.", href: "tel:8008224460" },
+      { text: "Línea de la Vida: 800 911 2000", sub: "Crisis emocional 24/7.", href: "tel:8009112000" },
+      { text: "SAPTEL: 55 5259 8121", sub: "Apoyo 24 horas.", href: "tel:5552598121" }
+    ]
+  },
+  IN: {
+    name: "India (112)",
+    emergencyNum: "112",
+    emergencyHref: "tel:112",
+    dvCallText: "Call Women Helpline: 181",
+    dvCallHref: "tel:181",
+    dvTextText: "Call Emergency: 112",
+    dvTextHref: "tel:112",
+    childCallText: "Call Childline: 1098",
+    childCallSub: "24/7 free emergency helpline for children across India.",
+    childCallHref: "tel:1098",
+    assaultCallText: "Call 181 or 112 (Sakhi One Stop Centre)",
+    assaultCallSub: "Medical, legal, shelter & counselling support under one roof.",
+    assaultCallHref: "tel:181",
+    crisisRightNow: [
+      { text: "Call 112 (All-India Emergency)", sub: "Immediate police, ambulance & women's safety dispatch.", href: "tel:112" },
+      { text: "Call 181 (Women Helpline)", sub: "24/7 helpline connecting to Sakhi One Stop Centres.", href: "tel:181" },
+      { text: "Call 1098 (Childline India)", sub: "24/7 free emergency service for children in distress.", href: "tel:1098" },
+      { text: "Call 14416 (Tele-MANAS)", sub: "Free 24/7 mental health support in 20+ Indian languages.", href: "tel:14416" }
+    ],
+    schoolAdults: "You can tell a teacher, school counselor, principal, doctor, or trusted family adult. You will NOT get in trouble.",
+    kidEmergencyLine: "If someone is hurting you right now, go to a trusted neighbor or call 1098 or 112.",
+    medicalNote: "All public and private hospitals in India are legally required to provide immediate free first-aid and medical care to assault survivors, and Sakhi One Stop Centres coordinate confidential medical and legal help.",
+    shelterLinkText: "Find A Helpline - India Verified Services",
+    shelterLinkHref: "https://findahelpline.com",
+    legalNotes: [
+      "Under the Protection of Women from Domestic Violence Act (PWDVA 2005), you can request a Protection Order and Residence Order through a Protection Officer or Magistrate.",
+      "NALSA (National Legal Services Authority) provides free legal aid to all women and children across India.",
+      "Save dated notes and evidence safely in your private Safety Log above."
+    ],
+    legalLinkText: "NALSA - Free Legal Aid India",
+    legalLinkSub: "Opens nalsa.gov.in externally - open only when safe.",
+    legalLinkHref: "https://nalsa.gov.in",
+    supportGroups: [
+      { text: "Find A Helpline - Verified India Chats", sub: "Confidential crisis & survivor services · Opens externally.", href: "https://findahelpline.com" },
+      { text: "NALSA Legal Aid Portal", sub: "Free legal assistance directory · Opens externally.", href: "https://nalsa.gov.in" }
+    ],
+    moreNumbers: [
+      { text: "Emergency: 112", sub: "Police, fire, ambulance.", href: "tel:112" },
+      { text: "Women Helpline: 181", sub: "24/7 support & One Stop Centres.", href: "tel:181" },
+      { text: "Childline: 1098", sub: "24/7 help for children.", href: "tel:1098" },
+      { text: "Tele-MANAS: 14416", sub: "24/7 mental health support.", href: "tel:14416" }
+    ]
+  },
+  GLOBAL: {
+    name: "International (112 / Global)",
+    emergencyNum: "112",
+    emergencyHref: "tel:112",
+    dvCallText: "Find Local Helpline (FindAHelpline.com)",
+    dvCallHref: "https://findahelpline.com",
+    dvTextText: "Call 112 (GSM Global Emergency)",
+    dvTextHref: "tel:112",
+    childCallText: "Child Helpline International Directory",
+    childCallSub: "Verified free child helplines in 140+ countries.",
+    childCallHref: "https://childhelplineinternational.org",
+    assaultCallText: "Hot Peach Pages - 100+ Languages",
+    assaultCallSub: "Global directory of domestic & sexual violence agencies.",
+    assaultCallHref: "https://www.hotpeachpages.net",
+    crisisRightNow: [
+      { text: "Call 112 (Global Mobile Emergency)", sub: "Works on GSM mobile networks in most countries worldwide (or 911 in the Americas).", href: "tel:112" },
+      { text: "Call 911 (Americas Emergency)", sub: "Emergency dispatch in the US, Canada, Mexico & many parts of Latin America.", href: "tel:911" },
+      { text: "FindAHelpline.com (130+ Countries)", sub: "Free, confidential local crisis lines & chats worldwide · Opens externally.", href: "https://findahelpline.com" },
+      { text: "Hot Peach Pages (Global DV Directory)", sub: "Local domestic violence shelters & agencies in 100+ languages.", href: "https://www.hotpeachpages.net" }
+    ],
+    schoolAdults: "You can tell a teacher, school nurse, social worker, doctor, coach, or any safe adult you trust. You are NOT in trouble.",
+    kidEmergencyLine: "If someone is hurting you right now, go to a trusted neighbor or call your local emergency number (112 or 911).",
+    medicalNote: "Go to the nearest hospital emergency department or medical clinic as soon as you can. Ask for private medical care and confidential injury/forensic documentation.",
+    shelterLinkText: "Hot Peach Pages - Confidential International Shelters",
+    shelterLinkHref: "https://www.hotpeachpages.net",
+    legalNotes: [
+      "Most countries provide civil protection orders or restraining orders through local family courts, magistrates, or police victim units.",
+      "Local legal aid societies, bar associations, and women's advocacy groups offer free confidential legal guidance.",
+      "Keep dated evidence safely in your private Safety Log above."
+    ],
+    legalLinkText: "Hot Peach Pages & Global Legal Resources",
+    legalLinkSub: "Opens externally - use private browsing if unsafe.",
+    legalLinkHref: "https://www.hotpeachpages.net",
+    supportGroups: [
+      { text: "FindAHelpline.com (Moderated Local Chats)", sub: "Verified free confidential support in 130+ countries.", href: "https://findahelpline.com" },
+      { text: "Child Helpline International", sub: "Verified child & youth support services worldwide.", href: "https://childhelplineinternational.org" }
+    ],
+    moreNumbers: [
+      { text: "Global GSM Emergency: 112", sub: "Connects to local emergency services on most mobile networks.", href: "tel:112" },
+      { text: "Americas Emergency: 911", sub: "US, Canada, Mexico & parts of LATAM.", href: "tel:911" },
+      { text: "FindAHelpline.com", sub: "Verified helplines in 130+ countries.", href: "https://findahelpline.com" }
+    ]
+  }
+};
+
+const CALM_STORIES = [
+  {
+    title: "The Quiet Lighthouse",
+    text: "Far out on a smooth gray stone, there stood a small white lighthouse with a warm amber lamp.\n\nWhenever the wind got loud or the waves splashed too high, the lighthouse did not try to argue with the storm. It simply breathed in… counted to four… and shone one steady golden circle across the dark water.\n\nLittle boats saw the warm light and knew where the calm harbor was. Even when the night felt long, the lighthouse stayed solid, warm, and safe until the morning sun painted the sky soft peach and silver.\n\nRight now, you are allowed to rest in the harbor too. Take one gentle breath. You are safe in this moment."
+  },
+  {
+    title: "Little Moss and the Slow Cloud",
+    text: "In a quiet pine forest, a tiny patch of soft green moss lived on top of a sun-warmed rock. Above the trees, a big fluffy cloud drifted across the blue sky - never hurrying, never rushing.\n\n\"How do you stay so peaceful?\" asked Little Moss.\n\n\"I just let heavy things drift past,\" whispered the cloud. \"I hold onto the light, and let the wind carry the rest away.\"\n\nLittle Moss felt the warm sunlight on its leaves and listened to the gentle hush of the pine needles. Nothing needed to be solved right that second. Just warm sun, soft green moss, and slow, quiet breaths."
+  },
+  {
+    title: "The Lantern Garden",
+    text: "Behind a tall wooden gate grew a secret garden filled with paper lanterns the color of lavender, mint, and honey.\n\nEach evening, fireflies floated between the flowers like tiny floating stars. Whenever someone felt tired or scared, they could sit on the mossy bench, watch five soft lanterns glow, feel four smooth stones in their palm, and listen to three crickets singing a gentle lullaby.\n\nThe garden never asked anyone to be brave all by themselves. It simply kept the lanterns glowing warm and bright for as long as they needed to rest."
+  }
+];
+
+const $ = id => document.getElementById(id);
+const converterEl = $("converter");
+const helpEl = $("help");
+const exitBtn = $("exit");
+const catSelect = $("category");
+const catTabs = $("catTabs");
+const valueInput = $("value");
+const fromSelect = $("from");
+const toSelect = $("to");
+const resultEl = $("result");
+const resultUnitEl = $("resultUnit");
+const resultNoteEl = $("resultNote");
+const copyResultBtn = $("copyResultBtn");
+
+const helpHeading = $("helpHeading");
+const helpSubheading = $("helpSubheading");
+const regionSelect = $("regionSelect");
+const langSelect = $("langSelect");
+const detectRegionBtn = $("detectRegionBtn");
+const regionBadge = $("regionBadge");
+
+const contactsToggle = $("contactsToggle");
+const contactsTitle = $("contactsTitle");
+const contactsBody = $("contactsBody");
+const contactsIntro = $("contactsIntro");
+const contactsList = $("contacts");
+const contactForm = $("contactForm");
+const contactErrorEl = $("contactError");
+const addContactBtn = $("addContact");
+const contactsMaxNote = $("contactsMaxNote");
+const deleteZone = $("deleteZone");
+const deleteAskBtn = $("deleteAsk");
+const deleteConfirmBox = $("deleteConfirmBox");
+const wipeAllZone = $("wipeAllZone");
+const wipeAllAskBtn = $("wipeAllAsk");
+const wipeAllConfirm = $("wipeAllConfirm");
+
+const zoeToggle = $("zoeToggle");
+const zoeTitle = $("zoeTitle");
+const zoeBody = $("zoeBody");
+const breathBtn = $("breathBtn");
+const breathBox = $("breathBox");
+const breathOrb = $("breathOrb");
+const breathPhase = $("breathPhase");
+const groundBtn = $("groundBtn");
+const groundBox = $("groundBox");
+const artBtn = $("artBtn");
+const artBox = $("artBox");
+const calmCanvas = $("calmCanvas");
+const artBrushBtn = $("artBrushBtn");
+const artClearBtn = $("artClearBtn");
+const mathBtn = $("mathBtn");
+const mathBox = $("mathBox");
+const mathPrompt = $("mathPrompt");
+const mathOpts = $("mathOpts");
+const mathFeedback = $("mathFeedback");
+const mathNextBtn = $("mathNextBtn");
+const storyBtn = $("storyBtn");
+const storyBox = $("storyBox");
+const storyChips = $("storyChips");
+const storyTitle = $("storyTitle");
+const storyBody = $("storyBody");
+const storySoundGate = $("storySoundGate");
+const storyReadBtn = $("storyReadBtn");
+const storyStopBtn = $("storyStopBtn");
+const storyTtsStatus = $("storyTtsStatus");
+
+const zoeChat = $("zoeChat");
+const zoeForm = $("zoeForm");
+const zoeInput = $("zoeInput");
+const mediaRecRow = $("mediaRecRow");
+const recAudioBtn = $("recAudioBtn");
+const recVideoBtn = $("recVideoBtn");
+const recAudioTimer = $("recAudioTimer");
+const vaultStatus = $("vaultStatus");
+const logInput = $("logInput");
+const logError = $("logError");
+const logSaveBtn = $("logSaveBtn");
+const vaultLockGate = $("vaultLockGate");
+const vaultUnlockInput = $("vaultUnlockInput");
+const vaultLockError = $("vaultLockError");
+const vaultUnlockBtn = $("vaultUnlockBtn");
+const evidenceList = $("evidenceList");
+const downloadLogBtn = $("downloadLogBtn");
+const shareAllLogBtn = $("shareAllLogBtn");
+const shareAllConfirm = $("shareAllConfirm");
+const fileHashBox = $("fileHashBox");
+const fileHashInput = $("fileHashInput");
+const fileHashResult = $("fileHashResult");
+const fileHashSaveBtn = $("fileHashSaveBtn");
+const wipeLogZone = $("wipeLogZone");
+const wipeLogAskBtn = $("wipeLogAsk");
+const wipeLogConfirm = $("wipeLogConfirm");
+const webCryptoNotice = $("webCryptoNotice");
+const vaultPassSection = $("vaultPassSection");
+const vaultPassToggle = $("vaultPassToggle");
+const vaultLockNowBtn = $("vaultLockNowBtn");
+const vaultPassPanel = $("vaultPassPanel");
+const vaultPassDesc = $("vaultPassDesc");
+const vaultPassInput = $("vaultPassInput");
+const vaultPassError = $("vaultPassError");
+const vaultPassSaveBtn = $("vaultPassSaveBtn");
+const vaultPassCancelBtn = $("vaultPassCancelBtn");
+
+let currentRegion = "US";
+let currentLang = "en";
+let contacts = [];
+let editingIndex = -1;
+let contactsOpen = false;
+let openSection = -1;
+let idleTimer = null;
+
+let zoeOpen = false;
+let breathTimer = null;
+let breathTick = 0;
+let evidence = [];
+let recordingAudio = false;
+let recSeconds = 0;
+let recTimerHandle = null;
+let playingAudioId = "";
+let pendingDeleteEvId = "";
+let pendingShareEvId = "";
+let passPanelOpen = false;
+let webVaultKey = null;
+let webVaultSaltB64 = "";
+let webVaultUnlocked = false;
+let lastFileStamp = null;
+let copyResetTimer = null;
+
+let artColor = "#7DD3FC";
+let artWide = false;
+let artDrawing = false;
+let artLastPt = null;
+let activeStoryIdx = 0;
+let pendingSpeechPayload = "";
+let speakingCalm = false;
+let kidEasyMode = false;
+let showAdultCardOpen = false;
+let lastLocationFix = null;
+let locationStatusMsg = "";
+
+let beaconState = { advertising: false, scanning: false, remainingSec: 0, tag: "", fingerprint: "", message: "" };
+let beaconSightings = [];
+let beaconTickHandle = null;
+
+function el(tag, className, textValue) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (textValue !== undefined) node.textContent = textValue;
+  return node;
+}
+
+function tr(key) {
+  const dict = I18N[currentLang] || I18N.en;
+  return dict[key] || I18N.en[key] || "";
+}
+
+function activeRegionPack() {
+  return REGIONS[currentRegion] || REGIONS.US;
+}
+
+function initRegionAndLang() {
+  let qRegion = "";
+  let qLang = "";
+  try {
+    const params = new URLSearchParams(window.location.search);
+    qRegion = (params.get("region") || "").toUpperCase();
+    qLang = (params.get("lang") || "").toLowerCase();
+  } catch (ignored) {}
+  let savedRegion = "";
+  let savedLang = "";
+  try {
+    savedRegion = localStorage.getItem(REGION_KEY) || "";
+    savedLang = localStorage.getItem(LANG_KEY) || "";
+  } catch (ignored) {}
+  if (savedRegion && REGIONS[savedRegion]) {
+    currentRegion = savedRegion;
+  } else if (qRegion && REGIONS[qRegion]) {
+    currentRegion = qRegion;
+  } else if (window.SafeStore && typeof window.SafeStore.getDetectedRegion === "function") {
+    try {
+      const det = window.SafeStore.getDetectedRegion();
+      if (det && REGIONS[det]) currentRegion = det;
+    } catch (ignored) {}
+  }
+  if (savedLang && I18N[savedLang]) {
+    currentLang = savedLang;
+  } else if (qLang && I18N[qLang]) {
+    currentLang = qLang;
+  } else if (window.SafeStore && typeof window.SafeStore.getDetectedLang === "function") {
+    try {
+      const detL = window.SafeStore.getDetectedLang();
+      if (detL && I18N[detL]) currentLang = detL;
+    } catch (ignored) {}
+  }
+  regionSelect.value = currentRegion;
+  langSelect.value = currentLang;
+}
+
+function applyLocaleChrome() {
+  const pack = activeRegionPack();
+  helpHeading.textContent = tr("heading");
+  helpSubheading.textContent = tr("sub");
+  detectRegionBtn.textContent = tr("detectBtn");
+  regionBadge.textContent = "Active region: " + pack.name + " · Emergency: " + pack.emergencyNum
+    + " (local database)";
+  renderContactsAccordion();
+  renderZoeAccordion();
+  renderHelpSections();
+}
+
+function isCode(raw) {
+  const digits = String(raw || "").replace(/[^0-9]/g, "");
+  const trimmed = digits.replace(/^0+/, "");
+  return CODES.indexOf(digits) !== -1 || (trimmed.length === 3 && CODES.indexOf(trimmed) !== -1);
+}
+
+function hasNativeStore() {
+  return !!(window.SafeStore
+    && typeof window.SafeStore.loadContacts === "function"
+    && typeof window.SafeStore.saveContacts === "function");
+}
+
+function hasMediaVault() {
+  return !!(window.SafeStore
+    && typeof window.SafeStore.supportsMediaVault === "function"
+    && window.SafeStore.supportsMediaVault());
+}
+
+function hasBeaconBridge() {
+  return !!(window.SafeStore
+    && typeof window.SafeStore.supportsBeaconMesh === "function"
+    && window.SafeStore.supportsBeaconMesh());
+}
+
+function hasPasscodeLockBridge() {
+  return !!(window.SafeStore
+    && typeof window.SafeStore.hasVaultPasscode === "function"
+    && typeof window.SafeStore.isVaultUnlocked === "function");
+}
+
+function hasWebCryptoSubtle() {
+  return !!(window.crypto
+    && window.crypto.subtle
+    && typeof window.crypto.subtle.digest === "function"
+    && typeof window.crypto.subtle.importKey === "function"
+    && typeof window.crypto.subtle.deriveKey === "function"
+    && typeof window.crypto.subtle.encrypt === "function"
+    && typeof window.crypto.subtle.decrypt === "function"
+    && typeof window.crypto.getRandomValues === "function");
+}
+
+function hasWebVaultPayload() {
+  try {
+    const raw = localStorage.getItem(VAULT_KEY);
+    if (!raw) return false;
+    const p = JSON.parse(raw);
+    return !!(p && p.v === 2 && p.saltB64 && p.ivB64 && p.ctB64);
+  } catch (ignored) {
+    return false;
+  }
+}
+
+function hasPasscodeLockSupport() {
+  return hasPasscodeLockBridge() || hasWebCryptoSubtle();
+}
+
+function vaultHasPasscode() {
+  if (hasPasscodeLockBridge()) {
+    try { return !!window.SafeStore.hasVaultPasscode(); } catch (ignored) { return false; }
+  }
+  return hasWebVaultPayload();
+}
+
+function vaultIsUnlocked() {
+  if (hasPasscodeLockBridge()) {
+    try { return !!window.SafeStore.isVaultUnlocked(); } catch (ignored) { return true; }
+  }
+  if (!hasWebVaultPayload()) return true;
+  return !!(webVaultUnlocked && webVaultKey);
+}
+
+function encodeUtf8(str) {
+  if (typeof TextEncoder !== "undefined") {
+    return new TextEncoder().encode(String(str || ""));
+  }
+  const s = unescape(encodeURIComponent(String(str || "")));
+  const out = new Uint8Array(s.length);
+  for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
+  return out;
+}
+
+function bytesToHex(bytes) {
+  let hex = "";
+  for (let i = 0; i < bytes.length; i++) {
+    hex += bytes[i].toString(16).padStart(2, "0");
+  }
+  return hex;
+}
+
+function bytesToB64(bytes) {
+  let bin = "";
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin);
+}
+
+function b64ToBytes(b64) {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+function sha256BytesPureJs(data) {
+  const K = [
+    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+    0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+    0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+    0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+    0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+    0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2
+  ];
+  const rotr = (n, x) => (x >>> n) | (x << (32 - n));
+  const msg = data instanceof Uint8Array ? data : encodeUtf8(data);
+  const len = msg.length;
+  const bitLen = len * 8;
+  const paddedLen = Math.ceil((len + 9) / 64) * 64;
+  const buf = new Uint8Array(paddedLen);
+  buf.set(msg);
+  buf[len] = 0x80;
+  const dv = new DataView(buf.buffer);
+  dv.setUint32(paddedLen - 8, Math.floor(bitLen / 0x100000000), false);
+  dv.setUint32(paddedLen - 4, bitLen >>> 0, false);
+
+  let h0 = 0x6a09e667, h1 = 0xbb67ae85, h2 = 0x3c6ef372, h3 = 0xa54ff53a;
+  let h4 = 0x510e527f, h5 = 0x9b05688c, h6 = 0x1f83d9ab, h7 = 0x5be0cd19;
+  const w = new Uint32Array(64);
+  for (let offset = 0; offset < paddedLen; offset += 64) {
+    for (let i = 0; i < 16; i++) w[i] = dv.getUint32(offset + i * 4, false);
+    for (let i = 16; i < 64; i++) {
+      const s0 = rotr(7, w[i - 15]) ^ rotr(18, w[i - 15]) ^ (w[i - 15] >>> 3);
+      const s1 = rotr(17, w[i - 2]) ^ rotr(19, w[i - 2]) ^ (w[i - 2] >>> 10);
+      w[i] = (w[i - 16] + s0 + w[i - 7] + s1) >>> 0;
+    }
+    let a = h0, b = h1, c = h2, d = h3, e = h4, f = h5, g = h6, h = h7;
+    for (let i = 0; i < 64; i++) {
+      const S1 = rotr(6, e) ^ rotr(11, e) ^ rotr(25, e);
+      const ch = (e & f) ^ (~e & g);
+      const temp1 = (h + S1 + ch + K[i] + w[i]) >>> 0;
+      const S0 = rotr(2, a) ^ rotr(13, a) ^ rotr(22, a);
+      const maj = (a & b) ^ (a & c) ^ (b & c);
+      const temp2 = (S0 + maj) >>> 0;
+      h = g; g = f; f = e; e = (d + temp1) >>> 0;
+      d = c; c = b; b = a; a = (temp1 + temp2) >>> 0;
+    }
+    h0 = (h0 + a) >>> 0; h1 = (h1 + b) >>> 0; h2 = (h2 + c) >>> 0; h3 = (h3 + d) >>> 0;
+    h4 = (h4 + e) >>> 0; h5 = (h5 + f) >>> 0; h6 = (h6 + g) >>> 0; h7 = (h7 + h) >>> 0;
+  }
+  const out = new Uint8Array(32);
+  const outView = new DataView(out.buffer);
+  [h0, h1, h2, h3, h4, h5, h6, h7].forEach((val, idx) => outView.setUint32(idx * 4, val, false));
+  return bytesToHex(out);
+}
+
+async function computeSha256Hex(data) {
+  const bytes = data instanceof Uint8Array ? data : encodeUtf8(data);
+  if (window.crypto && window.crypto.subtle && typeof window.crypto.subtle.digest === "function") {
+    try {
+      const digest = await window.crypto.subtle.digest("SHA-256", bytes);
+      return bytesToHex(new Uint8Array(digest));
+    } catch (ignored) {}
+  }
+  return sha256BytesPureJs(bytes);
+}
+
+async function deriveWebVaultKey(passcode, saltBytes) {
+  const baseKey = await window.crypto.subtle.importKey(
+    "raw", encodeUtf8(passcode), "PBKDF2", false, ["deriveKey"]
+  );
+  return window.crypto.subtle.deriveKey(
+    { name: "PBKDF2", salt: saltBytes, iterations: 200000, hash: "SHA-256" },
+    baseKey,
+    { name: "AES-GCM", length: 256 },
+    false,
+    ["encrypt", "decrypt"]
+  );
+}
+
+async function encryptWebVault(entries, key, saltB64) {
+  const iv = window.crypto.getRandomValues(new Uint8Array(12));
+  const plain = encodeUtf8(JSON.stringify(entries || []));
+  const ct = await window.crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, plain);
+  const payload = {
+    v: 2,
+    kdf: "PBKDF2-SHA256",
+    iter: 200000,
+    saltB64,
+    ivB64: bytesToB64(iv),
+    ctB64: bytesToB64(new Uint8Array(ct))
+  };
+  localStorage.setItem(VAULT_KEY, JSON.stringify(payload));
+  localStorage.removeItem(LOG_KEY);
+}
+
+async function decryptWebVault(passcode) {
+  const raw = localStorage.getItem(VAULT_KEY) || "";
+  const payload = JSON.parse(raw);
+  if (!payload || payload.v !== 2 || !payload.saltB64 || !payload.ivB64 || !payload.ctB64) {
+    throw new Error("Invalid vault payload");
+  }
+  const key = await deriveWebVaultKey(passcode, b64ToBytes(payload.saltB64));
+  const pt = await window.crypto.subtle.decrypt(
+    { name: "AES-GCM", iv: b64ToBytes(payload.ivB64) },
+    key,
+    b64ToBytes(payload.ctB64)
+  );
+  const decoded = new TextDecoder().decode(new Uint8Array(pt));
+  const parsed = JSON.parse(decoded);
+  return {
+    key,
+    saltB64: payload.saltB64,
+    entries: Array.isArray(parsed) ? parsed : []
+  };
+}
+
+function lockWebVault() {
+  webVaultKey = null;
+  webVaultSaltB64 = "";
+  if (hasWebVaultPayload()) {
+    webVaultUnlocked = false;
+    evidence = [];
+  }
+}
+
+async function persistWebEvidence(keyOverride, saltOverride, entriesOverride) {
+  if (hasMediaVault()) return;
+  const k = keyOverride || webVaultKey;
+  const s = saltOverride || webVaultSaltB64;
+  const list = entriesOverride || evidence;
+  if (hasWebVaultPayload()) {
+    if (k && s) {
+      await encryptWebVault(list, k, s);
+    }
+    return;
+  }
+  try { localStorage.setItem(LOG_KEY, JSON.stringify(list)); } catch (ignored) {}
+}
+
+function isAudioRecordingActive() {
+  if (recordingAudio) return true;
+  if (window.SafeStore && typeof window.SafeStore.isAudioRecording === "function") {
+    try { return !!window.SafeStore.isAudioRecording(); } catch (ignored) {}
+  }
+  return false;
+}
+
+function notifyHelpVisibility(visible) {
+  if (window.SafeStore && typeof window.SafeStore.setHelpVisible === "function") {
+    try { window.SafeStore.setHelpVisible(!!visible); } catch (ignored) {}
+  }
+}
+
+function loadContacts() {
+  let localArr = [];
+  try {
+    const parsed = JSON.parse(localStorage.getItem(SKEY) || "[]");
+    if (Array.isArray(parsed)) localArr = parsed.slice(0, 5);
+  } catch (ignored) {}
+  if (hasNativeStore()) {
+    try {
+      const nativeParsed = JSON.parse(window.SafeStore.loadContacts() || "[]");
+      if (Array.isArray(nativeParsed) && nativeParsed.length > 0) {
+        contacts = nativeParsed.slice(0, 5);
+        try { localStorage.setItem(SKEY, JSON.stringify(contacts)); } catch (ignored) {}
+        return;
+      }
+      if (localArr.length > 0) {
+        contacts = localArr;
+        window.SafeStore.saveContacts(JSON.stringify(contacts));
+        return;
+      }
+      contacts = [];
+      return;
+    } catch (ignored) {}
+  }
+  contacts = localArr;
+}
+
+function saveContacts() {
+  const payload = JSON.stringify(contacts.slice(0, 5));
+  try { localStorage.setItem(SKEY, payload); } catch (ignored) {}
+  if (hasNativeStore()) {
+    try { window.SafeStore.saveContacts(payload); } catch (ignored) {}
+  }
+}
+
+function loadEvidence() {
+  if (!vaultIsUnlocked()) {
+    evidence = [];
+    return;
+  }
+  if (hasMediaVault()) {
+    try {
+      const parsed = JSON.parse(window.SafeStore.loadEvidence() || "[]");
+      evidence = Array.isArray(parsed) ? parsed : [];
+      return;
+    } catch (ignored) {}
+  }
+  if (hasWebVaultPayload()) {
+    return;
+  }
+  try {
+    const parsed = JSON.parse(localStorage.getItem(LOG_KEY) || "[]");
+    evidence = Array.isArray(parsed) ? parsed : [];
+  } catch (ignored) {
+    evidence = [];
+  }
+}
+
+function addTextNoteToVault(noteText) {
+  const clean = String(noteText || "").trim().slice(0, 2000);
+  if (!clean) return false;
+  if (hasMediaVault()) {
+    try {
+      const updated = JSON.parse(window.SafeStore.addTextEvidence(clean) || "[]");
+      evidence = vaultIsUnlocked() && Array.isArray(updated) ? updated : [];
+      renderZoeAccordion();
+      return true;
+    } catch (ignored) {}
+  }
+  if (!hasPasscodeLockBridge() && hasWebVaultPayload() && !vaultIsUnlocked()) {
+    setFieldError(logError, "Unlock your private Safety Log below first so your note can be encrypted.");
+    return false;
+  }
+  const ts = new Date().toISOString().replace(/\.\d+Z$/, "Z");
+  const digestPayload = ts + "\n" + clean;
+  const syncHash = sha256BytesPureJs(encodeUtf8(digestPayload));
+  const entry = {
+    id: Math.random().toString(36).slice(2, 12),
+    type: "text",
+    timestampUtc: ts,
+    note: clean,
+    fileName: "",
+    mimeType: "text/plain",
+    sizeBytes: encodeUtf8(clean).length,
+    durationSec: 0,
+    sha256: syncHash
+  };
+  evidence.unshift(entry);
+  evidence = evidence.slice(0, 50);
+  const keySnap = webVaultKey;
+  const saltSnap = webVaultSaltB64;
+  const entriesSnap = evidence.slice();
+  renderZoeAccordion();
+  computeSha256Hex(digestPayload).then(asyncHash => {
+    entry.sha256 = asyncHash || syncHash;
+    return persistWebEvidence(keySnap, saltSnap, entriesSnap);
+  }).then(() => {
+    if (zoeOpen) renderZoeAccordion();
+  }).catch(() => {});
+  return true;
+}
+
+function deleteEvidenceById(id) {
+  if (!vaultIsUnlocked()) return;
+  if (hasMediaVault()) {
+    try {
+      const updated = JSON.parse(window.SafeStore.deleteEvidence(id) || "[]");
+      evidence = Array.isArray(updated) ? updated : [];
+      if (playingAudioId === id) playingAudioId = "";
+      pendingDeleteEvId = "";
+      pendingShareEvId = "";
+      renderZoeAccordion();
+      return;
+    } catch (ignored) {}
+  }
+  evidence = evidence.filter(item => item.id !== id);
+  const keySnap = webVaultKey;
+  const saltSnap = webVaultSaltB64;
+  const entriesSnap = evidence.slice();
+  pendingDeleteEvId = "";
+  pendingShareEvId = "";
+  renderZoeAccordion();
+  persistWebEvidence(keySnap, saltSnap, entriesSnap).catch(() => {});
+}
+
+function clearAllEvidenceVault() {
+  if (!vaultIsUnlocked()) return;
+  if (hasMediaVault()) {
+    try { window.SafeStore.clearAllEvidence(); } catch (ignored) {}
+  }
+  evidence = [];
+  playingAudioId = "";
+  pendingDeleteEvId = "";
+  pendingShareEvId = "";
+  try { localStorage.removeItem(LOG_KEY); } catch (ignored) {}
+  if (!hasMediaVault() && hasWebVaultPayload()) {
+    persistWebEvidence(webVaultKey, webVaultSaltB64, []).catch(() => {});
+  }
+  renderZoeAccordion();
+}
+
+function resetIdleTimer() {
+  if (idleTimer !== null) {
+    clearTimeout(idleTimer);
+    idleTimer = null;
+  }
+  if (!helpEl.classList.contains("hidden")) {
+    idleTimer = setTimeout(() => {
+      if (isAudioRecordingActive() || beaconState.advertising) {
+        resetIdleTimer();
+      } else {
+        exitHelp();
+      }
+    }, IDLE_TIMEOUT_MS);
+  }
+}
+
+function clearIdleTimer() {
+  if (idleTimer !== null) {
+    clearTimeout(idleTimer);
+    idleTimer = null;
+  }
+}
+
+function setFieldError(target, msg) {
+  if (msg) {
+    target.textContent = msg;
+    target.classList.remove("hidden");
+  } else {
+    target.textContent = "";
+    target.classList.add("hidden");
+  }
+}
+
+/* --- Cover Converter --- */
+function buildTabs() {
+  catTabs.replaceChildren();
+  Object.keys(CATS).forEach(cat => {
+    const btn = el("button", "cat-tab" + (cat === catSelect.value ? " active" : ""), cat);
+    btn.type = "button";
+    btn.setAttribute("role", "tab");
+    btn.setAttribute("aria-selected", cat === catSelect.value ? "true" : "false");
+    btn.onclick = () => {
+      if (catSelect.value !== cat) {
+        catSelect.value = cat;
+        onCategoryChanged();
+      }
+    };
+    catTabs.appendChild(btn);
+  });
+}
+
+function updateTabStyles() {
+  Array.from(catTabs.children).forEach(btn => {
+    const active = btn.textContent === catSelect.value;
+    btn.classList.toggle("active", active);
+    btn.setAttribute("aria-selected", active ? "true" : "false");
+  });
+}
+
+function fillUnits() {
+  const units = CATS[catSelect.value].units;
+  fromSelect.replaceChildren();
+  toSelect.replaceChildren();
+  units.forEach((unit, idx) => {
+    fromSelect.add(new Option(unit, unit, idx === 0, idx === 0));
+    const defaultTo = Math.min(1, units.length - 1);
+    toSelect.add(new Option(unit, unit, idx === defaultTo, idx === defaultTo));
+  });
+}
+
+function onCategoryChanged() {
+  updateTabStyles();
+  fillUnits();
+  convert();
+}
+
+function formatNumber(n, decimals) {
+  if (!Number.isFinite(n)) return "-";
+  if (Math.abs(n) < 1e-12) return "0";
+  if (decimals !== undefined && decimals !== null) {
+    return n.toFixed(decimals).replace(/\.?0+$/, "");
+  }
+  const abs = Math.abs(n);
+  const d = abs >= 100 ? 2 : abs >= 1 ? 4 : abs >= 0.01 ? 5 : 8;
+  let out = n.toFixed(d).replace(/\.?0+$/, "");
+  if (out === "0" && abs > 0) {
+    out = n.toPrecision(4).replace(/\.?0+$/, "");
+  }
+  return out;
+}
+
+function resetCopyButtonState() {
+  if (copyResetTimer !== null) {
+    clearTimeout(copyResetTimer);
+    copyResetTimer = null;
+  }
+  copyResultBtn.classList.remove("copied");
+  copyResultBtn.textContent = "Copy result";
+}
+
+function convert() {
+  if (isCode(valueInput.value)) {
+    showHelp();
+    return;
+  }
+  resetCopyButtonState();
+  const raw = valueInput.value.trim();
+  const n = Number(raw);
+  if (raw === "" || !Number.isFinite(n)) {
+    resultEl.textContent = "-";
+    resultUnitEl.textContent = "";
+    resultNoteEl.textContent = "";
+    resultNoteEl.classList.add("hidden");
+    copyResultBtn.classList.add("hidden");
+    return;
+  }
+  const cat = catSelect.value;
+  let answer;
+  resultNoteEl.textContent = "";
+  resultNoteEl.classList.add("hidden");
+  if (cat === "Temperature") {
+    const fromU = fromSelect.value;
+    const toU = toSelect.value;
+    let celsius = fromU === "Fahrenheit"
+      ? (n - 32) * 5 / 9
+      : fromU === "Kelvin"
+        ? n - 273.15
+        : n;
+    let kelvinVal = celsius + 273.15;
+    if (kelvinVal < 0) {
+      kelvinVal = 0;
+      celsius = -273.15;
+      resultNoteEl.textContent = "Clamped to absolute zero (0 K / -273.15 °C).";
+      resultNoteEl.classList.remove("hidden");
+    } else if (kelvinVal <= 1e-12) {
+      resultNoteEl.textContent = "Absolute zero (0 K / -273.15 °C minimum).";
+      resultNoteEl.classList.remove("hidden");
+    }
+    answer = toU === "Fahrenheit"
+      ? celsius * 9 / 5 + 32
+      : toU === "Kelvin"
+        ? kelvinVal
+        : celsius;
+    resultEl.textContent = formatNumber(answer, 2);
+  } else {
+    const f = CATS[cat].factors;
+    answer = (n * f[fromSelect.value]) / f[toSelect.value];
+    resultEl.textContent = formatNumber(answer, null);
+  }
+  resultUnitEl.textContent = toSelect.value;
+  copyResultBtn.classList.remove("hidden");
+}
+
+/* --- Calm Art Pad, Easy Math & Calm Story Voice --- */
+function clearCalmCanvas() {
+  const ctx = calmCanvas.getContext("2d");
+  if (!ctx) return;
+  ctx.fillStyle = "#0F172A";
+  ctx.fillRect(0, 0, calmCanvas.width, calmCanvas.height);
+}
+
+function initCalmCanvas() {
+  clearCalmCanvas();
+  const ptFor = ev => {
+    const r = calmCanvas.getBoundingClientRect();
+    const x = ((ev.clientX - r.left) / Math.max(1, r.width)) * calmCanvas.width;
+    const y = ((ev.clientY - r.top) / Math.max(1, r.height)) * calmCanvas.height;
+    return { x, y };
+  };
+  calmCanvas.addEventListener("pointerdown", ev => {
+    artDrawing = true;
+    artLastPt = ptFor(ev);
+    try { calmCanvas.setPointerCapture(ev.pointerId); } catch (ignored) {}
+  });
+  calmCanvas.addEventListener("pointermove", ev => {
+    if (!artDrawing || !artLastPt) return;
+    const next = ptFor(ev);
+    const ctx = calmCanvas.getContext("2d");
+    if (ctx) {
+      ctx.strokeStyle = artColor;
+      ctx.lineWidth = artWide ? 10 : 4;
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      ctx.beginPath();
+      ctx.moveTo(artLastPt.x, artLastPt.y);
+      ctx.lineTo(next.x, next.y);
+      ctx.stroke();
+    }
+    artLastPt = next;
+  });
+  const stopDraw = () => { artDrawing = false; artLastPt = null; };
+  calmCanvas.addEventListener("pointerup", stopDraw);
+  calmCanvas.addEventListener("pointercancel", stopDraw);
+}
+
+function nextCalmMathPuzzle() {
+  const mode = Math.floor(Math.random() * 3);
+  let prompt = "";
+  let answer = 0;
+  let choices = [];
+  if (mode === 0) {
+    const a = 2 + Math.floor(Math.random() * 11);
+    const b = 2 + Math.floor(Math.random() * 10);
+    answer = a + b;
+    prompt = a + " + " + b + " = ?";
+  } else if (mode === 1) {
+    const b = 2 + Math.floor(Math.random() * 8);
+    const answerVal = 2 + Math.floor(Math.random() * 10);
+    const a = b + answerVal;
+    answer = answerVal;
+    prompt = a + " − " + b + " = ?";
+  } else {
+    const step = 2 + Math.floor(Math.random() * 3);
+    const start = 1 + Math.floor(Math.random() * 6);
+    answer = start + step * 3;
+    prompt = start + ", " + (start + step) + ", " + (start + step * 2) + ", ?";
+  }
+  const set = new Set([answer]);
+  while (set.size < 4) {
+    const delta = Math.floor(Math.random() * 7) - 3;
+    if (delta !== 0 && answer + delta > 0) set.add(answer + delta);
+  }
+  choices = Array.from(set).sort(() => Math.random() - 0.5);
+  mathPrompt.textContent = prompt;
+  mathFeedback.textContent = "Take your time. Tap any answer to settle your mind.";
+  mathOpts.replaceChildren();
+  choices.forEach(num => {
+    const b = el("button", "math-opt", String(num));
+    b.type = "button";
+    b.onclick = () => {
+      if (num === answer) {
+        b.classList.add("good");
+        mathFeedback.textContent = "Nice and steady ✓ (" + answer + "). Take one calm breath.";
+      } else {
+        mathFeedback.textContent = "Good try - take your time and try another number.";
+      }
+    };
+    mathOpts.appendChild(b);
+  });
+}
+
+function stopCalmVoice() {
+  speakingCalm = false;
+  pendingSpeechPayload = "";
+  storySoundGate.classList.add("hidden");
+  storyStopBtn.classList.add("hidden");
+  storyTtsStatus.textContent = "";
+  if (window.SafeStore && typeof window.SafeStore.stopCalmSpeech === "function") {
+    try { window.SafeStore.stopCalmSpeech(); } catch (ignored) {}
+  }
+  if (window.webkit && window.webkit.messageHandlers && (window.webkit.messageHandlers.safeConvertSpeech || window.webkit.messageHandlers.zoeSafeSpeech)) {
+    try { (window.webkit.messageHandlers.safeConvertSpeech || window.webkit.messageHandlers.zoeSafeSpeech).postMessage({ action: "stop" }); } catch (ignored) {}
+  }
+  if ("speechSynthesis" in window) {
+    try { window.speechSynthesis.cancel(); } catch (ignored) {}
+  }
+}
+
+function speakApprovedCalmText(text) {
+  if (!text) return;
+  speakingCalm = true;
+  storySoundGate.classList.add("hidden");
+  storyStopBtn.classList.remove("hidden");
+  storyTtsStatus.textContent = "Reading softly… Tap Stop or ✕ EXIT anytime.";
+  if (window.SafeStore && typeof window.SafeStore.speakCalmText === "function") {
+    try { window.SafeStore.speakCalmText(text, currentLang); return; } catch (ignored) {}
+  }
+  if (window.webkit && window.webkit.messageHandlers && (window.webkit.messageHandlers.safeConvertSpeech || window.webkit.messageHandlers.zoeSafeSpeech)) {
+    try {
+      (window.webkit.messageHandlers.safeConvertSpeech || window.webkit.messageHandlers.zoeSafeSpeech).postMessage({ action: "speak", text, lang: currentLang });
+      return;
+    } catch (ignored) {}
+  }
+  if ("speechSynthesis" in window) {
+    try {
+      window.speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(text);
+      u.rate = 0.88;
+      u.onend = () => { speakingCalm = false; storyStopBtn.classList.add("hidden"); storyTtsStatus.textContent = ""; };
+      window.speechSynthesis.speak(u);
+    } catch (ignored) {}
+  }
+}
+
+function renderStoryChipsAndText() {
+  storyChips.replaceChildren();
+  CALM_STORIES.forEach((st, idx) => {
+    const c = el("button", "zoe-chip", st.title);
+    c.type = "button";
+    c.onclick = () => {
+      stopCalmVoice();
+      activeStoryIdx = idx;
+      renderStoryChipsAndText();
+    };
+    storyChips.appendChild(c);
+  });
+  const current = CALM_STORIES[activeStoryIdx] || CALM_STORIES[0];
+  storyTitle.textContent = current.title;
+  storyBody.textContent = current.text;
+}
+
+/* --- BLE Help Beacon & Mesh --- */
+function syncBeaconStateFromBridge() {
+  if (!hasBeaconBridge()) return;
+  try {
+    const parsed = JSON.parse(window.SafeStore.getBeaconStateJson() || "{}");
+    beaconState = Object.assign(beaconState, parsed);
+  } catch (ignored) {}
+}
+
+function startBeaconCountdownTimer() {
+  if (beaconTickHandle !== null) clearInterval(beaconTickHandle);
+  beaconTickHandle = setInterval(() => {
+    if (beaconState.advertising && beaconState.remainingSec > 0) {
+      beaconState.remainingSec -= 1;
+      const timerNode = $("beaconCountdown");
+      if (timerNode) timerNode.textContent = "Auto-off safety timer: " + formatTimer(beaconState.remainingSec);
+    } else if (beaconTickHandle !== null) {
+      clearInterval(beaconTickHandle);
+      beaconTickHandle = null;
+    }
+  }, 1000);
+}
+
+function stopBeaconLocalUi() {
+  if (beaconTickHandle !== null) {
+    clearInterval(beaconTickHandle);
+    beaconTickHandle = null;
+  }
+  beaconState.advertising = false;
+  beaconState.scanning = false;
+  beaconState.remainingSec = 0;
+  beaconSightings = [];
+}
+
+function requestSafeLocationFix(updateRegionOnFix) {
+  locationStatusMsg = "Checking device GPS once (opt-in · stops after 1 fix)…";
+  renderHelpSections();
+  if (window.SafeStore && typeof window.SafeStore.requestLocationFix === "function") {
+    try {
+      window._autoSwitchRegionOnFix = !!updateRegionOnFix;
+      window.SafeStore.requestLocationFix();
+      return;
+    } catch (ignored) {}
+  }
+  if (navigator.geolocation) {
+    navigator.geolocation.getCurrentPosition(
+      pos => {
+        const lat = pos.coords.latitude.toFixed(5);
+        const lon = pos.coords.longitude.toFixed(5);
+        lastLocationFix = {
+          lat, lon, accuracyM: Math.round(pos.coords.accuracy || 25),
+          label: lat + ", " + lon, region: currentRegion,
+          mapsUrl: "https://maps.google.com/?q=" + lat + "," + lon,
+          appleMapsUrl: "https://maps.apple.com/?ll=" + lat + "," + lon
+        };
+        locationStatusMsg = "Location ready (1-shot GPS stopped).";
+        renderHelpSections();
+      },
+      () => {
+        locationStatusMsg = "Location unavailable. You can still pick your region above or open Maps.";
+        renderHelpSections();
+      },
+      { enableHighAccuracy: true, timeout: 8000 }
+    );
+  } else {
+    locationStatusMsg = "GPS unavailable in this browser. Pick your region manually above.";
+    renderHelpSections();
+  }
+}
+
+/* --- Show / Exit Layer 2 --- */
+function showHelp() {
+  valueInput.value = "";
+  resultEl.textContent = "-";
+  resultUnitEl.textContent = "";
+  resultNoteEl.textContent = "";
+  resultNoteEl.classList.add("hidden");
+  copyResultBtn.classList.add("hidden");
+  resetCopyButtonState();
+  converterEl.classList.add("hidden");
+  helpEl.classList.remove("hidden");
+  helpEl.hidden = false;
+  exitBtn.classList.remove("hidden");
+  notifyHelpVisibility(true);
+  loadContacts();
+  loadEvidence();
+  syncBeaconStateFromBridge();
+  contactsOpen = contacts.length > 0;
+  zoeOpen = false;
+  passPanelOpen = false;
+  openSection = -1;
+  editingIndex = -1;
+  kidEasyMode = false;
+  showAdultCardOpen = false;
+  setFieldError(contactErrorEl, "");
+  setFieldError(logError, "");
+  setFieldError(vaultLockError, "");
+  setFieldError(vaultPassError, "");
+  applyLocaleChrome();
+  resetIdleTimer();
+  window.scrollTo(0, 0);
+}
+
+function stopBreathingGuide() {
+  if (breathTimer !== null) {
+    clearInterval(breathTimer);
+    breathTimer = null;
+  }
+  breathBox.classList.add("hidden");
+  breathBtn.textContent = "Breathe (4-4-6)";
+}
+
+function stopRecTimer() {
+  if (recTimerHandle !== null) {
+    clearInterval(recTimerHandle);
+    recTimerHandle = null;
+  }
+  recordingAudio = false;
+  recSeconds = 0;
+  recAudioTimer.classList.add("hidden");
+  recAudioBtn.classList.remove("active");
+  recAudioBtn.textContent = "● Record audio";
+}
+
+function exitHelp() {
+  clearIdleTimer();
+  stopBreathingGuide();
+  stopRecTimer();
+  stopCalmVoice();
+  clearCalmCanvas();
+  stopBeaconLocalUi();
+  playingAudioId = "";
+  pendingDeleteEvId = "";
+  pendingShareEvId = "";
+  passPanelOpen = false;
+  kidEasyMode = false;
+  showAdultCardOpen = false;
+  lastLocationFix = null;
+  locationStatusMsg = "";
+  lastFileStamp = null;
+  if (fileHashInput) fileHashInput.value = "";
+  fileHashResult.textContent = "";
+  fileHashResult.classList.add("hidden");
+  fileHashSaveBtn.classList.add("hidden");
+  if (window.SafeStore && typeof window.SafeStore.lockVaultNow === "function") {
+    try { window.SafeStore.lockVaultNow(); } catch (ignored) {}
+  }
+  lockWebVault();
+  notifyHelpVisibility(false);
+  helpEl.classList.add("hidden");
+  helpEl.hidden = true;
+  converterEl.classList.remove("hidden");
+  exitBtn.classList.add("hidden");
+  editingIndex = -1;
+  contactsOpen = false;
+  zoeOpen = false;
+  openSection = -1;
+  zoeChat.replaceChildren();
+  zoeInput.value = "";
+  logInput.value = "";
+  vaultUnlockInput.value = "";
+  vaultPassInput.value = "";
+  vaultStatus.textContent = "";
+  groundBox.classList.add("hidden");
+  artBox.classList.add("hidden");
+  mathBox.classList.add("hidden");
+  storyBox.classList.add("hidden");
+  setFieldError(contactErrorEl, "");
+  setFieldError(logError, "");
+  setFieldError(vaultLockError, "");
+  setFieldError(vaultPassError, "");
+  contactForm.classList.add("hidden");
+  deleteConfirmBox.classList.add("hidden");
+  wipeAllConfirm.classList.add("hidden");
+  wipeAllAskBtn.classList.remove("hidden");
+  shareAllConfirm.classList.add("hidden");
+  wipeLogConfirm.classList.add("hidden");
+  wipeLogAskBtn.classList.remove("hidden");
+  valueInput.value = "";
+  resultEl.textContent = "-";
+  resultUnitEl.textContent = "";
+  resultNoteEl.textContent = "";
+  resultNoteEl.classList.add("hidden");
+  copyResultBtn.classList.add("hidden");
+  resetCopyButtonState();
+  window.scrollTo(0, 0);
+  valueInput.focus();
+}
+
+function sanitizeTel(phone) {
+  return String(phone || "").replace(/[^0-9+]/g, "");
+}
+
+function renderContactsAccordion() {
+  const baseTitle = tr("safePeople");
+  contactsTitle.textContent = contacts.length > 0 ? baseTitle + " (" + contacts.length + ")" : baseTitle;
+  contactsToggle.setAttribute("aria-expanded", contactsOpen ? "true" : "false");
+  contactsToggle.classList.add("tone-contacts");
+  contactsToggle.classList.toggle("open", contactsOpen);
+  contactsBody.classList.add("tone-contacts");
+  contactsBody.classList.toggle("hidden", !contactsOpen);
+  if (!contactsOpen) return;
+
+  contactsIntro.textContent = "Save up to five numbers you cannot keep in your regular contacts. Add a code word or distress message - one tap sends it."
+    + (contacts.length > 0 ? "" : " Tap below to add someone.");
+  contactsList.replaceChildren();
+  contacts.forEach((c, idx) => {
+    if (editingIndex === idx) return;
+    const card = el("div", "contact-card");
+    card.appendChild(el("div", "contact-name", c.name || "Safe contact"));
+    if (c.phone) card.appendChild(el("div", "contact-phone", c.phone));
+    if (c.message) card.appendChild(el("div", "contact-msg", "Message: \u201C" + c.message + "\u201D"));
+
+    const actions = el("div", "btn-row");
+    const cleanPhone = sanitizeTel(c.phone);
+    if (cleanPhone) {
+      const sms = el("a", "btn btn-sms", "Send text");
+      sms.href = "sms:" + cleanPhone + (c.message ? "?body=" + encodeURIComponent(c.message) : "");
+      actions.appendChild(sms);
+
+      const call = el("a", "btn btn-call", "Call");
+      call.href = "tel:" + cleanPhone;
+      actions.appendChild(call);
+    }
+    const edit = el("button", "btn btn-edit", "Edit");
+    edit.type = "button";
+    edit.onclick = () => startContactEdit(idx);
+    actions.appendChild(edit);
+    card.appendChild(actions);
+    contactsList.appendChild(card);
+  });
+
+  const showForm = editingIndex !== -1;
+  contactForm.classList.toggle("hidden", !showForm);
+  addContactBtn.classList.toggle("hidden", showForm || contacts.length >= 5);
+  contactsMaxNote.classList.toggle("hidden", showForm || contacts.length < 5);
+  const showWipe = !showForm && contacts.length > 0;
+  wipeAllZone.classList.toggle("hidden", !showWipe);
+  if (!showWipe) {
+    wipeAllConfirm.classList.add("hidden");
+    wipeAllAskBtn.classList.remove("hidden");
+  }
+}
+
+function startContactEdit(idx) {
+  editingIndex = idx;
+  setFieldError(contactErrorEl, "");
+  const target = idx === "new" ? { name: "", phone: "", message: "" } : contacts[idx];
+  $("contactName").value = target.name || "";
+  $("contactPhone").value = target.phone || "";
+  $("contactMessage").value = target.message || "";
+  const isExisting = typeof idx === "number" && idx >= 0;
+  deleteZone.classList.toggle("hidden", !isExisting);
+  deleteAskBtn.classList.remove("hidden");
+  deleteConfirmBox.classList.add("hidden");
+  renderContactsAccordion();
+  $("contactName").focus();
+}
+
+function zoeReplyFor(raw) {
+  const t = String(raw || "").toLowerCase();
+  const pack = activeRegionPack();
+  if (/hurt me|hit|choke|weapon|gun|knife|kill|bleed|beat|immediate danger|trapped|locked|assault|rape/.test(t)) {
+    return {
+      text: "You deserve to be safe right now. If someone is hurting or threatening you, get behind a locked door or to a neighbor if you can, and reach help for " + pack.name + " with one tap:",
+      links: [
+        { text: "Call " + pack.emergencyNum, href: pack.emergencyHref },
+        { text: pack.dvCallText, href: pack.dvCallHref },
+        { text: pack.dvTextText, href: pack.dvTextHref }
+      ]
+    };
+  }
+  if (/end my life|kill myself|suicide|die|self[- ]harm|don't want to live|dont want to live|can't go on|cant go on/.test(t)) {
+    const crisis = pack.crisisRightNow.slice(0, 3).map(c => ({ text: c.text, href: c.href }));
+    return {
+      text: "I'm glad you told me instead of holding that alone. Please talk to someone trained who cares right now - free, confidential, 24/7:",
+      links: crisis
+    };
+  }
+  if (/yell|scream|threat|verbally|verbal|insult|name[- ]call|gaslight|blame|cursing|curse|humiliat|throw|broke/.test(t)) {
+    return {
+      text: "Being yelled at, threatened, or torn down is not okay and it is NOT your fault. If it's safe right now, you can record audio below or save their exact words with a UTC timestamp in your private Safety Log for proof.",
+      links: []
+    };
+  }
+  if (/kid|child|son|daughter|baby|school/.test(t)) {
+    return {
+      text: "Protecting children takes huge courage. Shelters help parents with children (and often pets), and you don't have to figure out everything alone.",
+      links: [{ text: pack.childCallText, href: pack.childCallHref }]
+    };
+  }
+  if (/sad|cry|lonely|alone|tired|exhaust|broken|hurt|miss|hopeless|overwhelm/.test(t)) {
+    return {
+      text: "I'm right here with you. You don't have to fix everything tonight - let's just take one slow breath together. Try Breathe (4-4-6), Calm Art, or a Calm Story above, or write whatever you feel.",
+      links: []
+    };
+  }
+  if (/scared|afraid|panic|shake|shaking|heart|anxious|nervous|calm|breathe/.test(t)) {
+    return {
+      text: "Take one slow breath with me: in for 4 seconds, hold for 4, out slowly for 6. Feel your feet on the floor. Tap Breathe (4-4-6), Easy Math, or Calm Stories above whenever you want gentle grounding.",
+      links: []
+    };
+  }
+  return {
+    text: "I hear you. Thank you for trusting this space with that. If you want to keep a dated record for safety, tap '+ Save to Safety Log' under your message, or press Record audio/video below. Otherwise it disappears cleanly as soon as you press EXIT.",
+    links: []
+  };
+}
+
+function appendZoeChatExchange(userText) {
+  const clean = String(userText || "").trim();
+  if (!clean) return;
+
+  const userCard = el("div", "chat-bubble chat-user");
+  userCard.appendChild(el("div", null, clean));
+  const saveBtn = el("button", "chat-save-btn", "+ Save to Safety Log");
+  saveBtn.type = "button";
+  saveBtn.onclick = () => {
+    if (addTextNoteToVault(clean)) {
+      saveBtn.textContent = "Saved with UTC timestamp & SHA-256 ✓";
+      saveBtn.disabled = true;
+      vaultStatus.textContent = vaultIsUnlocked()
+        ? "Saved chat note to private Safety Log."
+        : "Saved privately into your locked Safety Log.";
+    }
+  };
+  userCard.appendChild(saveBtn);
+  zoeChat.appendChild(userCard);
+
+  const reply = zoeReplyFor(clean);
+  const zoeCard = el("div", "chat-bubble chat-zoe");
+  zoeCard.appendChild(el("div", "chat-role", "Calm Companion"));
+  zoeCard.appendChild(el("div", null, reply.text));
+  reply.links.forEach(item => {
+    const link = el("a", "item-phone tone-0");
+    link.href = item.href;
+    link.appendChild(el("strong", null, item.text));
+    zoeCard.appendChild(link);
+  });
+  zoeChat.appendChild(zoeCard);
+}
+
+function updateBreathStep() {
+  const cycle = breathTick % 14;
+  if (cycle < 4) {
+    breathOrb.textContent = "IN · " + (4 - cycle);
+    breathOrb.style.transform = "scale(1.14)";
+    breathOrb.style.background = "#2E7D6B";
+    breathPhase.textContent = "Breathe in gently…";
+  } else if (cycle < 8) {
+    breathOrb.textContent = "HOLD · " + (8 - cycle);
+    breathOrb.style.transform = "scale(1.14)";
+    breathOrb.style.background = "#5B6B3D";
+    breathPhase.textContent = "Hold steady…";
+  } else {
+    breathOrb.textContent = "OUT · " + (14 - cycle);
+    breathOrb.style.transform = "scale(0.92)";
+    breathOrb.style.background = "#6B4677";
+    breathPhase.textContent = "Breathe out slowly…";
+  }
+  breathTick += 1;
+}
+
+function toggleBreathGuide() {
+  if (breathTimer !== null) {
+    stopBreathingGuide();
+    return;
+  }
+  breathTick = 0;
+  breathBox.classList.remove("hidden");
+  breathBtn.textContent = "Stop breathing";
+  updateBreathStep();
+  breathTimer = setInterval(updateBreathStep, 1000);
+}
+
+function renderZoeAccordion() {
+  const locked = vaultHasPasscode() && !vaultIsUnlocked();
+  const baseZoe = tr("talkZoe");
+  zoeTitle.textContent = locked
+    ? baseZoe + " (Locked)"
+    : evidence.length > 0
+      ? baseZoe + " (" + evidence.length + ")"
+      : baseZoe;
+  zoeToggle.setAttribute("aria-expanded", zoeOpen ? "true" : "false");
+  zoeToggle.classList.add("tone-zoe");
+  zoeToggle.classList.toggle("open", zoeOpen);
+  zoeBody.classList.add("tone-zoe");
+  zoeBody.classList.toggle("hidden", !zoeOpen);
+  if (!zoeOpen) return;
+
+  mediaRecRow.classList.toggle("hidden", !hasMediaVault());
+  vaultLockGate.classList.toggle("hidden", !locked);
+  evidenceList.classList.toggle("hidden", locked);
+
+  if (locked) {
+    downloadLogBtn.classList.add("hidden");
+    shareAllLogBtn.classList.add("hidden");
+    shareAllConfirm.classList.add("hidden");
+    fileHashBox.classList.add("hidden");
+    wipeLogZone.classList.add("hidden");
+    webCryptoNotice.classList.add("hidden");
+    vaultPassSection.classList.add("hidden");
+    return;
+  }
+
+  evidenceList.replaceChildren();
+  evidence.forEach(item => {
+    const card = el("div", "ev-card");
+    const top = el("div", "ev-top");
+    const badge = el("span", "ev-badge " + (item.type || "text"), (item.type || "text").toUpperCase());
+    top.appendChild(badge);
+    top.appendChild(el("span", "ev-time", item.timestampUtc || ""));
+    card.appendChild(top);
+
+    if (item.note) card.appendChild(el("div", "ev-note", item.note));
+    if (item.fileName) {
+      card.appendChild(el("div", "ev-time",
+        item.fileName + " · " + (item.durationSec || 0) + "s · " + (item.sizeBytes || 0) + " bytes"));
+    }
+    if (item.sha256) {
+      card.appendChild(el("div", "ev-hash", "SHA-256: " + item.sha256));
+    }
+
+    const row = el("div", "btn-row");
+    if (item.type === "audio" && hasMediaVault()) {
+      const isPlaying = playingAudioId === item.id;
+      const playBtn = el("button", "btn btn-zoe", isPlaying ? "■ Stop" : "▶ Play");
+      playBtn.type = "button";
+      playBtn.onclick = () => {
+        try { window.SafeStore.togglePlayAudio(item.id); } catch (ignored) {}
+      };
+      row.appendChild(playBtn);
+    } else if (item.type === "video" && hasMediaVault()) {
+      const watchBtn = el("button", "btn btn-vid", "▶ Watch");
+      watchBtn.type = "button";
+      watchBtn.onclick = () => {
+        try { window.SafeStore.openVideo(item.id); } catch (ignored) {}
+      };
+      row.appendChild(watchBtn);
+    }
+
+    if (hasMediaVault()) {
+      const shareBtn = el("button", "btn btn-edit", "Share");
+      shareBtn.type = "button";
+      shareBtn.onclick = () => {
+        pendingShareEvId = pendingShareEvId === item.id ? "" : item.id;
+        pendingDeleteEvId = "";
+        renderZoeAccordion();
+      };
+      row.appendChild(shareBtn);
+    }
+
+    if (pendingDeleteEvId === item.id) {
+      const yesBtn = el("button", "btn btn-yes", "Confirm delete");
+      yesBtn.type = "button";
+      yesBtn.onclick = () => deleteEvidenceById(item.id);
+      row.appendChild(yesBtn);
+
+      const noBtn = el("button", "btn btn-cancel", "No");
+      noBtn.type = "button";
+      noBtn.onclick = () => {
+        pendingDeleteEvId = "";
+        renderZoeAccordion();
+      };
+      row.appendChild(noBtn);
+    } else {
+      const delBtn = el("button", "btn btn-cancel", "Delete");
+      delBtn.type = "button";
+      delBtn.onclick = () => {
+        pendingDeleteEvId = item.id;
+        pendingShareEvId = "";
+        renderZoeAccordion();
+      };
+      row.appendChild(delBtn);
+    }
+    card.appendChild(row);
+
+    if (pendingShareEvId === item.id && hasMediaVault()) {
+      const perm = el("div", "perm-box");
+      perm.appendChild(el("div", null, "Grant permission to share this private proof outside SafeConvert?"));
+      const permRow = el("div", "btn-row");
+      const grantBtn = el("button", "btn btn-zoe", "Grant permission & share");
+      grantBtn.type = "button";
+      grantBtn.onclick = () => {
+        pendingShareEvId = "";
+        renderZoeAccordion();
+        try { window.SafeStore.shareEvidence(item.id); } catch (ignored) {}
+      };
+      const keepBtn = el("button", "btn btn-cancel", "Keep private");
+      keepBtn.type = "button";
+      keepBtn.onclick = () => {
+        pendingShareEvId = "";
+        renderZoeAccordion();
+      };
+      permRow.appendChild(grantBtn);
+      permRow.appendChild(keepBtn);
+      perm.appendChild(permRow);
+      card.appendChild(perm);
+    }
+    evidenceList.appendChild(card);
+  });
+
+  const canDownloadJson = evidence.length > 0;
+  downloadLogBtn.classList.toggle("hidden", !canDownloadJson);
+  const canExportAll = hasMediaVault() && evidence.length > 0;
+  shareAllLogBtn.classList.toggle("hidden", !canExportAll);
+  if (!canExportAll) shareAllConfirm.classList.add("hidden");
+  fileHashBox.classList.toggle("hidden", hasMediaVault());
+  wipeLogZone.classList.toggle("hidden", evidence.length === 0);
+  if (evidence.length === 0) {
+    wipeLogConfirm.classList.add("hidden");
+    wipeLogAskBtn.classList.remove("hidden");
+  }
+
+  const canLock = hasPasscodeLockSupport();
+  webCryptoNotice.classList.toggle("hidden", canLock);
+  vaultPassSection.classList.toggle("hidden", !canLock);
+  if (canLock) {
+    const hasPass = vaultHasPasscode();
+    vaultPassToggle.textContent = hasPass ? "Remove passcode" : "Set private passcode";
+    vaultLockNowBtn.classList.toggle("hidden", !hasPass);
+    vaultPassDesc.textContent = hasPass
+      ? "Enter your current passcode to remove the private vault lock."
+      : "Optional extra lock: locks your saved proof automatically whenever you leave.";
+    vaultPassSaveBtn.textContent = hasPass ? "Remove passcode" : "Save passcode";
+    vaultPassPanel.classList.toggle("hidden", !passPanelOpen);
+  }
+}
+
+/* --- Dynamic Regional & Trauma-Informed Help Sections --- */
+function appendPhoneLink(body, tone, text, sub, href) {
+  const link = el("a", "item-phone " + tone);
+  link.href = href;
+  link.appendChild(el("strong", null, text));
+  if (sub) link.appendChild(el("small", null, sub));
+  body.appendChild(link);
+}
+
+function appendStep(body, num, text) {
+  const row = el("div", "item-step");
+  row.appendChild(el("span", "step-num", String(num)));
+  row.appendChild(el("span", "step-txt", text));
+  body.appendChild(row);
+}
+
+function jumpToCalmingTool(tool) {
+  zoeOpen = true;
+  loadEvidence();
+  renderZoeAccordion();
+  if (tool === "art") artBox.classList.remove("hidden");
+  if (tool === "story") {
+    renderStoryChipsAndText();
+    storyBox.classList.remove("hidden");
+  }
+  if (tool === "vault") {
+    const anchor = $("vaultAnchor");
+    if (anchor) anchor.scrollIntoView({ behavior: "smooth" });
+    return;
+  }
+  zoeToggle.scrollIntoView({ behavior: "smooth" });
+}
+
+function buildHelpSectionsModel() {
+  const pack = activeRegionPack();
+  return [
+    {
+      id: "now",
+      label: tr("secNow"),
+      tone: "tone-0",
+      render: body => {
+        pack.crisisRightNow.forEach(item => appendPhoneLink(body, "tone-0", item.text, item.sub, item.href));
+        body.appendChild(el("div", "item-note", "You can hang up anytime. They will not judge you. They are there for you."));
+      }
+    },
+    {
+      id: "medical",
+      label: tr("secMedical"),
+      tone: "tone-0",
+      render: body => {
+        body.appendChild(el("div", "item-big tone-0", "You are safe here. What happened is not your fault."));
+        appendStep(body, 1, "Get to a safe place first (a trusted person, hospital emergency room, clinic, or police station).");
+        appendStep(body, 2, "If you can, before showering, bathing, brushing teeth, washing hands, or changing clothes: medical staff can collect forensic evidence (a rape kit / SANE / SARC exam).");
+        appendStep(body, 3, "If you already showered or changed clothes - that is completely okay. Put each item of clothing in a separate clean PAPER bag (not plastic, which traps moisture).");
+        appendStep(body, 4, pack.medicalNote);
+        appendStep(body, 5, "When safe, take photos of injuries, torn clothes, or threats - or write dated notes in your private SHA-256 Safety Log above.");
+        appendPhoneLink(body, "tone-0", pack.assaultCallText, pack.assaultCallSub, pack.assaultCallHref);
+        appendPhoneLink(body, "tone-2", "🏥 Open Nearest Hospital / Emergency Room", "Opens Maps externally for emergency medical care.", "geo:0,0?q=emergency+room+hospital");
+        const jumpBtn = el("button", "btn btn-zoe-soft", "🔒 Open Private Safety Log (SHA-256 Proof)");
+        jumpBtn.type = "button";
+        jumpBtn.style.marginTop = "8px";
+        jumpBtn.onclick = () => jumpToCalmingTool("vault");
+        body.appendChild(jumpBtn);
+      }
+    },
+    {
+      id: "locator",
+      label: tr("secLocator"),
+      tone: "tone-2",
+      render: body => {
+        appendPhoneLink(body, "tone-2", "🏥 Nearest Hospital / Emergency Room", "Opens your device Maps app with nearest emergency rooms.", "geo:0,0?q=emergency+room+hospital");
+        appendPhoneLink(body, "tone-2", "🚓 Nearest Police Station", "Opens Maps for nearest police precinct or gendarmerie.", "geo:0,0?q=police+station");
+        appendPhoneLink(body, "tone-2", "💊 Nearest 24-Hour Pharmacy", "Bright, public place with staff and medical supplies.", "geo:0,0?q=pharmacy");
+        appendPhoneLink(body, "tone-2", "📚 Nearest Public Library", "Safe public space with computers you can use privately.", "geo:0,0?q=public+library");
+
+        const shelterBox = el("div", "callout-card warn");
+        shelterBox.appendChild(el("strong", null, "🏠 Confidential Shelters & Safe Houses"));
+        shelterBox.appendChild(el("div", null, "For survivor safety, real domestic violence shelters keep their street addresses secret and are never plotted on public maps. Call the 24/7 confidential intake line to get safe shelter placement:"));
+        body.appendChild(shelterBox);
+        appendPhoneLink(body, "tone-1", pack.dvCallText, "24/7 confidential shelter & safe-house intake.", pack.dvCallHref);
+        appendPhoneLink(body, "tone-2", pack.shelterLinkText, "Opens externally - use private browsing if unsafe.", pack.shelterLinkHref);
+
+        const locCard = el("div", "callout-card");
+        locCard.appendChild(el("strong", null, "📍 Safe One-Shot GPS Locator"));
+        locCard.appendChild(el("div", null, "Reads your GPS ONCE only when you tap below - never tracks you in the background."));
+        const locBtn = el("button", "btn btn-call", "Get my exact location once");
+        locBtn.id = "locateMeBtn";
+        locBtn.type = "button";
+        locBtn.style.marginTop = "8px";
+        locBtn.onclick = () => requestSafeLocationFix(true);
+        locCard.appendChild(locBtn);
+
+        if (locationStatusMsg) {
+          locCard.appendChild(el("div", "vault-status", locationStatusMsg));
+        }
+        if (lastLocationFix) {
+          const coords = el("div", "beacon-tag", lastLocationFix.label + " (±" + lastLocationFix.accuracyM + "m)");
+          locCard.appendChild(coords);
+          const shareMsg = "I need help. My location: " + lastLocationFix.mapsUrl + " (Apple Maps: " + lastLocationFix.appleMapsUrl + ")";
+          const firstSafe = contacts.find(c => sanitizeTel(c.phone));
+          const smsTarget = firstSafe ? sanitizeTel(firstSafe.phone) : "";
+          const smsLink = el("a", "btn btn-sms", firstSafe ? "Text location to " + (firstSafe.name || "Safe Person") : "Text my location via SMS");
+          smsLink.style.marginTop = "8px";
+          smsLink.href = "sms:" + smsTarget + "?body=" + encodeURIComponent(shareMsg);
+          locCard.appendChild(smsLink);
+        }
+        body.appendChild(locCard);
+      }
+    },
+    {
+      id: "kid",
+      label: tr("secKid"),
+      tone: "tone-1",
+      render: body => {
+        const easyToggle = el("button", "btn btn-zoe", kidEasyMode ? tr("kidEasyOff") : tr("kidEasyOn"));
+        easyToggle.id = "kidEasyToggle";
+        easyToggle.type = "button";
+        easyToggle.style.marginBottom = "10px";
+        easyToggle.onclick = () => {
+          kidEasyMode = !kidEasyMode;
+          showAdultCardOpen = false;
+          renderHelpSections();
+        };
+        body.appendChild(easyToggle);
+
+        if (kidEasyMode) {
+          const grid = el("div", "kid-card-grid");
+          const cards = [
+            { icon: "🛡️", title: tr("notInTrouble"), sub: "Telling a safe grown-up is ALWAYS okay." },
+            { icon: "💙", title: tr("notYourFault"), sub: "Grown-ups are responsible for keeping kids safe." },
+            { icon: "🏫", title: "Tell a safe grown-up", sub: pack.schoolAdults }
+          ];
+          cards.forEach(c => {
+            const card = el("div", "kid-pic-card");
+            card.appendChild(el("div", "kid-pic-icon", c.icon));
+            const txt = el("div", "kid-pic-text");
+            txt.appendChild(el("strong", null, c.title));
+            txt.appendChild(el("span", null, c.sub));
+            card.appendChild(txt);
+            grid.appendChild(card);
+          });
+          body.appendChild(grid);
+
+          const adultBtn = el("button", "btn btn-call", "📱 Show this screen to a safe adult");
+          adultBtn.id = "kidShowAdultBtn";
+          adultBtn.type = "button";
+          adultBtn.onclick = () => {
+            showAdultCardOpen = !showAdultCardOpen;
+            renderHelpSections();
+          };
+          body.appendChild(adultBtn);
+
+          if (showAdultCardOpen) {
+            const bigCard = el("div", "show-adult-card", tr("showAdultCard"));
+            bigCard.id = "kidAdultCard";
+            body.appendChild(bigCard);
+          }
+
+          const calmRow = el("div", "btn-row");
+          const drawJump = el("button", "btn btn-zoe-soft", "🎨 Draw or hear a story");
+          drawJump.type = "button";
+          drawJump.onclick = () => jumpToCalmingTool("story");
+          const hearBtn = el("button", "btn btn-zoe-soft", "🔊 Listen softly");
+          hearBtn.type = "button";
+          hearBtn.onclick = () => {
+            pendingSpeechPayload = tr("notInTrouble") + " " + tr("notYourFault") + " " + pack.schoolAdults;
+            jumpToCalmingTool("story");
+            storySoundGate.classList.remove("hidden");
+          };
+          calmRow.appendChild(drawJump);
+          calmRow.appendChild(hearBtn);
+          body.appendChild(calmRow);
+        }
+
+        appendPhoneLink(body, "tone-1", pack.childCallText, pack.childCallSub, pack.childCallHref);
+        body.appendChild(el("div", "item-big tone-1", tr("notInTrouble")));
+        body.appendChild(el("div", "item-big tone-1", tr("notYourFault")));
+        body.appendChild(el("div", "item-note", pack.schoolAdults));
+        body.appendChild(el("div", "item-note", pack.kidEmergencyLine));
+      }
+    },
+    {
+      id: "plan",
+      label: tr("secPlan"),
+      tone: "tone-2",
+      render: body => {
+        appendStep(body, 1, "Pick one person you trust. Tell them what is happening.");
+        appendStep(body, 2, "Choose a code word with that person that means \"call for help.\"");
+        appendStep(body, 3, "If you can, put copies of your ID, keys, and cash somewhere safe outside your home.");
+        appendStep(body, 4, "Know your exits. Think about which rooms have locks, solid doors, or windows.");
+        appendStep(body, 5, "You can leave with nothing. Shelters help with essentials, children, and pets too.");
+        appendPhoneLink(body, "tone-2", pack.dvCallText, "Advocates help you make a safety plan step by step.", pack.dvCallHref);
+      }
+    },
+    {
+      id: "phone",
+      label: tr("secPhone"),
+      tone: "tone-3",
+      render: body => {
+        const notes = [
+          "If you can, use a different device - a library computer, a friend's phone, or a phone at work.",
+          "Use private browsing (incognito mode) for anything related to safety or leaving.",
+          "Look for apps on your phone you do not recognize. Tracking tools can disguise themselves as battery or system apps.",
+          "Check Google Location Sharing, shared accounts, and Settings → Safety & emergency → Unknown tracker alerts when safe.",
+          "Physical trackers like AirTags or Tiles can be hidden in bags, coats, or cars.",
+          "Only change passwords from a safe device they have never had access to."
+        ];
+        notes.forEach(n => body.appendChild(el("div", "item-note", n)));
+      }
+    },
+    {
+      id: "legal",
+      label: tr("secLegal"),
+      tone: "tone-4",
+      render: body => {
+        body.appendChild(el("div", "item-big tone-4", tr("yesWord")));
+        pack.legalNotes.forEach(n => body.appendChild(el("div", "item-note", n)));
+        appendPhoneLink(body, "tone-4", pack.legalLinkText, pack.legalLinkSub, pack.legalLinkHref);
+      }
+    },
+    {
+      id: "groups",
+      label: tr("secGroups"),
+      tone: "tone-1",
+      render: body => {
+        const safeNote = el("div", "callout-card calm");
+        safeNote.appendChild(el("strong", null, "Why SafeConvert links to human-moderated support instead of anonymous group chat"));
+        safeNote.appendChild(el("div", null, "Unvetted public chat rooms can be infiltrated by abusers or unsafe strangers, and SafeConvert keeps zero background internet access to protect your privacy. Below are verified, professionally moderated chats & survivor forums for " + pack.name + " (open only in private browsing when safe):"));
+        body.appendChild(safeNote);
+        pack.supportGroups.forEach(g => appendPhoneLink(body, "tone-1", g.text, g.sub, g.href));
+      }
+    },
+    {
+      id: "beacon",
+      label: tr("secBeacon"),
+      tone: "tone-3",
+      render: body => {
+        syncBeaconStateFromBridge();
+        const card = el("div", "beacon-card");
+        card.id = "beaconStatusCard";
+        const statusTitle = beaconState.advertising
+          ? "● OFFLINE BLE BEACON ACTIVE"
+          : (beaconState.scanning ? "● SCANNING NEARBY BLE BEACONS" : "○ Beacon OFF (Starts strictly off)");
+        card.appendChild(el("strong", null, statusTitle));
+        if (beaconState.advertising && beaconState.remainingSec > 0) {
+          const cd = el("div", "vault-status", "Auto-off safety timer: " + formatTimer(beaconState.remainingSec));
+          cd.id = "beaconCountdown";
+          card.appendChild(cd);
+        }
+        if (beaconState.tag) {
+          const tg = el("div", "beacon-tag", "15-min Rotating Tag: " + beaconState.tag);
+          tg.id = "beaconTag";
+          card.appendChild(tg);
+        }
+        if (beaconState.fingerprint) {
+          const fp = el("div", "ev-hash", "Key Safety Fingerprint: " + beaconState.fingerprint);
+          fp.id = "beaconFp";
+          card.appendChild(fp);
+        }
+        if (beaconState.message) {
+          card.appendChild(el("div", "vault-status", beaconState.message));
+        }
+        body.appendChild(card);
+
+        const scopeNote = el("div", "callout-card warn");
+        scopeNote.appendChild(el("strong", null, "Honest offline scope & anti-stalkerware protection"));
+        scopeNote.appendChild(el("div", null, "Uses Bluetooth Low Energy (~30–80 m between SafeConvert phones, no cell signal or Wi-Fi required (not Apple's global Find My satellite/iPhone network). Never runs silently in the background: auto-stops after 30 minutes OR instantly when you tap ✕ EXIT."));
+        body.appendChild(scopeNote);
+
+        const modeRow = el("div", "btn-row");
+        const blindBtn = el("button", "btn btn-zoe", "📡 Blind E2EE Relay (AirTag Style)");
+        blindBtn.id = "beaconBlindBtn";
+        blindBtn.type = "button";
+        blindBtn.onclick = () => {
+          if (hasBeaconBridge()) {
+            window.SafeStore.startBlindRelayBeacon();
+          } else {
+            beaconState.message = "Offline BLE hardware advertising runs inside the native SafeConvert mobile app.";
+            renderHelpSections();
+          }
+        };
+        const sosBtn = el("button", "btn btn-rec", "🆘 Local SOS Mesh Alert");
+        sosBtn.id = "beaconSosBtn";
+        sosBtn.type = "button";
+        sosBtn.onclick = () => {
+          if (hasBeaconBridge()) {
+            window.SafeStore.startLocalSosBeacon();
+          } else {
+            beaconState.message = "Offline BLE Local SOS advertising runs inside the native SafeConvert mobile app.";
+            renderHelpSections();
+          }
+        };
+        modeRow.appendChild(blindBtn);
+        modeRow.appendChild(sosBtn);
+        body.appendChild(modeRow);
+
+        if (beaconState.advertising) {
+          const stopBtn = el("button", "btn btn-cancel", "■ Stop Help Beacon Now");
+          stopBtn.id = "beaconStopBtn";
+          stopBtn.type = "button";
+          stopBtn.style.marginTop = "8px";
+          stopBtn.onclick = () => {
+            if (hasBeaconBridge()) window.SafeStore.stopBeacon();
+          };
+          body.appendChild(stopBtn);
+        }
+
+        const scanRow = el("div", "btn-row");
+        const scanBtn = el("button", "btn btn-vid", beaconState.scanning ? "■ Stop Scanning Nearby" : "🔍 Scan Nearby Beacons");
+        scanBtn.id = "beaconScanBtn";
+        scanBtn.type = "button";
+        scanBtn.onclick = () => {
+          if (!hasBeaconBridge()) {
+            beaconState.message = "Offline BLE scanning runs inside the native SafeConvert mobile app.";
+            renderHelpSections();
+            return;
+          }
+          if (beaconState.scanning) {
+            window.SafeStore.stopMeshScan();
+          } else {
+            window.SafeStore.startMeshScan();
+          }
+        };
+        scanRow.appendChild(scanBtn);
+        body.appendChild(scanRow);
+
+        const sightingsWrap = el("div", null);
+        sightingsWrap.id = "beaconSightings";
+        if (beaconSightings.length > 0) {
+          beaconSightings.forEach(s => {
+            const row = el("div", "sighting-row" + (s.isSos ? " sos" : ""));
+            row.appendChild(el("strong", null, s.isSos ? "🆘 NEARBY LOCAL SOS ALERT" : "📡 Blind Encrypted Beacon"));
+            const dist = s.approxMeters > 0 ? "~" + s.approxMeters + " m" : "nearby";
+            row.appendChild(el("div", "ev-hash", "Tag: " + s.tag + " · " + dist + " (" + s.rssi + " dBm)"));
+            if (s.isSos) {
+              row.appendChild(el("div", "vault-status", "Someone nearby with SafeConvert requested help. Only assist if safe - call " + pack.emergencyNum + " if needed."));
+            }
+            sightingsWrap.appendChild(row);
+          });
+        } else if (beaconState.scanning) {
+          sightingsWrap.appendChild(el("div", "vault-status", "Listening offline over Bluetooth LE… No nearby SafeConvert beacons detected yet."));
+        }
+        body.appendChild(sightingsWrap);
+
+        const keyRow = el("div", "btn-row");
+        const shareKeyBtn = el("button", "btn btn-zoe-soft", "🔑 Share Verification Key");
+        shareKeyBtn.id = "beaconShareKeyBtn";
+        shareKeyBtn.type = "button";
+        shareKeyBtn.onclick = () => {
+          if (hasBeaconBridge()) window.SafeStore.shareBeaconKey();
+        };
+        const rotateBtn = el("button", "btn btn-edit", "🔄 Rotate / Revoke Keys");
+        rotateBtn.id = "beaconRotateBtn";
+        rotateBtn.type = "button";
+        rotateBtn.onclick = () => {
+          if (hasBeaconBridge()) {
+            try {
+              const updated = JSON.parse(window.SafeStore.rotateBeaconKeys() || "{}");
+              beaconState = Object.assign(beaconState, updated);
+              renderHelpSections();
+            } catch (ignored) {}
+          }
+        };
+        keyRow.appendChild(shareKeyBtn);
+        keyRow.appendChild(rotateBtn);
+        body.appendChild(keyRow);
+      }
+    },
+    {
+      id: "more",
+      label: tr("secMore"),
+      tone: "tone-5",
+      render: body => {
+        pack.moreNumbers.forEach(item => appendPhoneLink(body, "tone-5", item.text, item.sub, item.href));
+      }
+    }
+  ];
+}
+
+function renderHelpSections() {
+  const container = $("helpSections");
+  container.replaceChildren();
+  const sections = buildHelpSectionsModel();
+  sections.forEach((section, idx) => {
+    const tone = section.tone;
+    const wrap = el("div", "acc");
+    const isOpen = openSection === idx;
+    const btn = el("button", "acc-btn " + tone + (isOpen ? " open" : ""));
+    btn.type = "button";
+    btn.dataset.sectionId = section.id;
+    btn.setAttribute("aria-expanded", isOpen ? "true" : "false");
+    btn.appendChild(el("span", null, section.label));
+    btn.appendChild(el("span", "acc-plus", "+"));
+    btn.onclick = () => {
+      openSection = openSection === idx ? -1 : idx;
+      renderHelpSections();
+    };
+    wrap.appendChild(btn);
+
+    if (isOpen) {
+      const body = el("div", "acc-body " + tone);
+      section.render(body);
+      wrap.appendChild(body);
+    }
+    container.appendChild(wrap);
+  });
+}
+
+function formatTimer(sec) {
+  const m = String(Math.floor(sec / 60)).padStart(2, "0");
+  const s = String(sec % 60).padStart(2, "0");
+  return m + ":" + s;
+}
+
+window.onSafeMediaEvent = (eventType, statusText) => {
+  if (eventType === "tts_started") {
+    speakingCalm = true;
+    storyStopBtn.classList.remove("hidden");
+    storyTtsStatus.textContent = statusText || "Reading softly…";
+    return;
+  }
+  if (eventType === "tts_stopped" || eventType === "tts_error") {
+    speakingCalm = false;
+    storyStopBtn.classList.add("hidden");
+    storyTtsStatus.textContent = statusText || "";
+    return;
+  }
+  if (eventType === "location_ready") {
+    try {
+      const loc = JSON.parse(statusText || "{}");
+      lastLocationFix = loc;
+      locationStatusMsg = "Location ready (1-shot GPS stopped).";
+      if (window._autoSwitchRegionOnFix && loc.region && REGIONS[loc.region]) {
+        currentRegion = loc.region;
+        regionSelect.value = currentRegion;
+        try { localStorage.setItem(REGION_KEY, currentRegion); } catch (ignored) {}
+        applyLocaleChrome();
+        return;
+      }
+    } catch (ignored) {}
+    renderHelpSections();
+    return;
+  }
+  if (eventType === "location_error") {
+    locationStatusMsg = statusText || "Could not get GPS location.";
+    renderHelpSections();
+    return;
+  }
+  if (eventType === "beacon_status") {
+    try {
+      const st = JSON.parse(statusText || "{}");
+      beaconState = Object.assign(beaconState, st);
+      if (beaconState.advertising && beaconState.remainingSec > 0) {
+        startBeaconCountdownTimer();
+      } else if (beaconTickHandle !== null) {
+        clearInterval(beaconTickHandle);
+        beaconTickHandle = null;
+      }
+    } catch (ignored) {}
+    renderHelpSections();
+    return;
+  }
+  if (eventType === "beacon_sightings") {
+    try {
+      const arr = JSON.parse(statusText || "[]");
+      if (Array.isArray(arr)) beaconSightings = arr;
+    } catch (ignored) {}
+    renderHelpSections();
+    return;
+  }
+
+  if (statusText) vaultStatus.textContent = statusText;
+  if (eventType === "audio_started") {
+    recordingAudio = true;
+    recSeconds = 0;
+    recAudioBtn.classList.add("active");
+    recAudioBtn.textContent = "■ Stop & save audio";
+    recAudioTimer.textContent = "Recording audio · 00:00";
+    recAudioTimer.classList.remove("hidden");
+    if (recTimerHandle !== null) clearInterval(recTimerHandle);
+    recTimerHandle = setInterval(() => {
+      recSeconds += 1;
+      recAudioTimer.textContent = "Recording audio · " + formatTimer(recSeconds);
+    }, 1000);
+    return;
+  }
+  if (eventType === "audio_error" || eventType === "video_error" || eventType === "video_cancelled") {
+    if (eventType === "audio_error") stopRecTimer();
+    return;
+  }
+  if (eventType === "vault_updated") {
+    stopRecTimer();
+    loadEvidence();
+    renderZoeAccordion();
+    return;
+  }
+  if (eventType && eventType.startsWith("playback_started:")) {
+    playingAudioId = eventType.slice("playback_started:".length);
+    renderZoeAccordion();
+    return;
+  }
+  if (eventType === "playback_stopped") {
+    playingAudioId = "";
+    renderZoeAccordion();
+  }
+};
+
+/* --- Event Bindings --- */
+catSelect.onchange = onCategoryChanged;
+fromSelect.onchange = convert;
+toSelect.onchange = convert;
+valueInput.oninput = convert;
+$("swap").onclick = () => {
+  const prev = fromSelect.value;
+  fromSelect.value = toSelect.value;
+  toSelect.value = prev;
+  convert();
+};
+copyResultBtn.onclick = () => {
+  const val = (resultEl.textContent || "").trim();
+  if (!val || val === "-") return;
+  const textToCopy = resultUnitEl.textContent ? val + " " + resultUnitEl.textContent : val;
+  const markCopied = () => {
+    if (copyResetTimer !== null) clearTimeout(copyResetTimer);
+    copyResultBtn.classList.add("copied");
+    copyResultBtn.textContent = "Copied ✓";
+    copyResetTimer = setTimeout(() => {
+      copyResultBtn.classList.remove("copied");
+      copyResultBtn.textContent = "Copy result";
+      copyResetTimer = null;
+    }, 1500);
+  };
+  if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+    navigator.clipboard.writeText(textToCopy).then(markCopied).catch(() => {
+      try {
+        const ta = document.createElement("textarea");
+        ta.value = textToCopy;
+        ta.setAttribute("readonly", "");
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        document.body.removeChild(ta);
+        markCopied();
+      } catch (ignored) {}
+    });
+  } else {
+    try {
+      const ta = document.createElement("textarea");
+      ta.value = textToCopy;
+      ta.setAttribute("readonly", "");
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand("copy");
+      document.body.removeChild(ta);
+      markCopied();
+    } catch (ignored) {}
+  }
+};
+exitBtn.onclick = exitHelp;
+$("topBar").onclick = () => {
+  if (!helpEl.classList.contains("hidden")) exitHelp();
+};
+document.addEventListener("keydown", ev => {
+  if (ev.key === "Escape" && !helpEl.classList.contains("hidden")) exitHelp();
+});
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "hidden" && !hasPasscodeLockBridge() && hasWebVaultPayload() && vaultIsUnlocked()) {
+    lockWebVault();
+    if (zoeOpen) renderZoeAccordion();
+  }
+});
+["pointerdown", "touchstart", "keydown", "scroll"].forEach(ev => {
+  document.addEventListener(ev, resetIdleTimer, { passive: true });
+});
+
+regionSelect.onchange = () => {
+  if (REGIONS[regionSelect.value]) {
+    currentRegion = regionSelect.value;
+    try { localStorage.setItem(REGION_KEY, currentRegion); } catch (ignored) {}
+    applyLocaleChrome();
+  }
+};
+langSelect.onchange = () => {
+  if (I18N[langSelect.value]) {
+    currentLang = langSelect.value;
+    try { localStorage.setItem(LANG_KEY, currentLang); } catch (ignored) {}
+    applyLocaleChrome();
+  }
+};
+detectRegionBtn.onclick = () => requestSafeLocationFix(true);
+
+contactsToggle.onclick = () => {
+  contactsOpen = !contactsOpen;
+  editingIndex = -1;
+  setFieldError(contactErrorEl, "");
+  renderContactsAccordion();
+};
+addContactBtn.onclick = () => startContactEdit("new");
+$("cancelContact").onclick = () => {
+  editingIndex = -1;
+  setFieldError(contactErrorEl, "");
+  renderContactsAccordion();
+};
+Array.from(document.querySelectorAll(".chip")).forEach(chip => {
+  if (chip.dataset.msg) {
+    chip.onclick = () => {
+      $("contactMessage").value = chip.dataset.msg || chip.textContent || "";
+      setFieldError(contactErrorEl, "");
+    };
+  }
+});
+deleteAskBtn.onclick = () => {
+  deleteAskBtn.classList.add("hidden");
+  deleteConfirmBox.classList.remove("hidden");
+};
+$("deleteNo").onclick = () => {
+  deleteConfirmBox.classList.add("hidden");
+  deleteAskBtn.classList.remove("hidden");
+};
+$("deleteYes").onclick = () => {
+  if (typeof editingIndex === "number" && editingIndex >= 0 && editingIndex < contacts.length) {
+    contacts.splice(editingIndex, 1);
+    saveContacts();
+  }
+  editingIndex = -1;
+  setFieldError(contactErrorEl, "");
+  renderContactsAccordion();
+};
+wipeAllAskBtn.onclick = () => {
+  wipeAllAskBtn.classList.add("hidden");
+  wipeAllConfirm.classList.remove("hidden");
+};
+$("wipeAllNo").onclick = () => {
+  wipeAllConfirm.classList.add("hidden");
+  wipeAllAskBtn.classList.remove("hidden");
+};
+$("wipeAllYes").onclick = () => {
+  contacts = [];
+  saveContacts();
+  wipeAllConfirm.classList.add("hidden");
+  wipeAllAskBtn.classList.remove("hidden");
+  editingIndex = -1;
+  setFieldError(contactErrorEl, "");
+  renderContactsAccordion();
+};
+contactForm.onsubmit = ev => {
+  ev.preventDefault();
+  const entry = {
+    name: $("contactName").value.trim().slice(0, 30),
+    phone: $("contactPhone").value.replace(/[^0-9+\-() ]/g, "").trim().slice(0, 20),
+    message: $("contactMessage").value.trim().slice(0, 100)
+  };
+  if (!entry.name && !entry.phone) {
+    setFieldError(contactErrorEl, "Enter a name or phone number first.");
+    return;
+  }
+  if (entry.phone && sanitizeTel(entry.phone).length < 3) {
+    setFieldError(contactErrorEl, "Enter a valid phone number with digits.");
+    return;
+  }
+  setFieldError(contactErrorEl, "");
+  if (editingIndex === "new") {
+    if (contacts.length >= 5) return;
+    contacts.push(entry);
+  } else if (typeof editingIndex === "number" && editingIndex >= 0 && editingIndex < contacts.length) {
+    contacts[editingIndex] = entry;
+  }
+  saveContacts();
+  editingIndex = -1;
+  renderContactsAccordion();
+};
+
+zoeToggle.onclick = () => {
+  zoeOpen = !zoeOpen;
+  if (zoeOpen) loadEvidence();
+  renderZoeAccordion();
+};
+breathBtn.onclick = toggleBreathGuide;
+groundBtn.onclick = () => groundBox.classList.toggle("hidden");
+artBtn.onclick = () => artBox.classList.toggle("hidden");
+Array.from(document.querySelectorAll(".swatch")).forEach(sw => {
+  sw.onclick = () => {
+    artColor = sw.dataset.color || "#7DD3FC";
+    Array.from(document.querySelectorAll(".swatch")).forEach(s => s.classList.remove("active"));
+    sw.classList.add("active");
+  };
+});
+artBrushBtn.onclick = () => {
+  artWide = !artWide;
+  artBrushBtn.textContent = artWide ? "Brush: Wide" : "Brush: Soft";
+};
+artClearBtn.onclick = clearCalmCanvas;
+mathBtn.onclick = () => {
+  const show = mathBox.classList.toggle("hidden");
+  if (!show) nextCalmMathPuzzle();
+};
+mathNextBtn.onclick = nextCalmMathPuzzle;
+storyBtn.onclick = () => {
+  const hidden = storyBox.classList.toggle("hidden");
+  if (!hidden) renderStoryChipsAndText();
+};
+storyReadBtn.onclick = () => {
+  const st = CALM_STORIES[activeStoryIdx] || CALM_STORIES[0];
+  pendingSpeechPayload = st.title + ". " + st.text;
+  storySoundGate.classList.remove("hidden");
+};
+$("storySpeakYes").onclick = () => speakApprovedCalmText(pendingSpeechPayload);
+$("storySpeakNo").onclick = () => {
+  pendingSpeechPayload = "";
+  storySoundGate.classList.add("hidden");
+};
+storyStopBtn.onclick = stopCalmVoice;
+
+Array.from(document.querySelectorAll("#zoeChips .zoe-chip")).forEach(chip => {
+  chip.onclick = () => appendZoeChatExchange(chip.textContent || "");
+});
+zoeForm.onsubmit = ev => {
+  ev.preventDefault();
+  const msg = zoeInput.value.trim();
+  if (!msg) return;
+  zoeInput.value = "";
+  appendZoeChatExchange(msg);
+};
+recAudioBtn.onclick = () => {
+  if (!hasMediaVault()) return;
+  if (isAudioRecordingActive()) {
+    window.SafeStore.stopAudioRecording();
+  } else {
+    window.SafeStore.startAudioRecording();
+  }
+};
+recVideoBtn.onclick = () => {
+  if (hasMediaVault()) {
+    window.SafeStore.startVideoRecording();
+  }
+};
+logSaveBtn.onclick = () => {
+  const note = logInput.value.trim();
+  if (!note) {
+    setFieldError(logError, "Write a note before saving to your Safety Log.");
+    return;
+  }
+  setFieldError(logError, "");
+  if (addTextNoteToVault(note)) {
+    logInput.value = "";
+    vaultStatus.textContent = vaultIsUnlocked()
+      ? "Saved timestamped text note with SHA-256 verification."
+      : "Saved privately into your locked Safety Log (SHA-256 verified).";
+  }
+};
+vaultUnlockBtn.onclick = () => {
+  const code = vaultUnlockInput.value;
+  if (hasPasscodeLockBridge()) {
+    if (window.SafeStore.unlockVault(code)) {
+      vaultUnlockInput.value = "";
+      setFieldError(vaultLockError, "");
+      loadEvidence();
+      renderZoeAccordion();
+    } else {
+      setFieldError(vaultLockError, "Incorrect passcode. Emergency hotlines remain open below.");
+    }
+    return;
+  }
+  if (!hasWebCryptoSubtle() || !hasWebVaultPayload()) return;
+  decryptWebVault(code).then(res => {
+    webVaultKey = res.key;
+    webVaultSaltB64 = res.saltB64;
+    webVaultUnlocked = true;
+    evidence = res.entries;
+    vaultUnlockInput.value = "";
+    setFieldError(vaultLockError, "");
+    renderZoeAccordion();
+  }).catch(() => {
+    setFieldError(vaultLockError, "Incorrect passcode. Emergency hotlines remain open below.");
+  });
+};
+vaultPassToggle.onclick = () => {
+  passPanelOpen = !passPanelOpen;
+  vaultPassInput.value = "";
+  setFieldError(vaultPassError, "");
+  renderZoeAccordion();
+};
+vaultLockNowBtn.onclick = () => {
+  if (hasPasscodeLockBridge()) {
+    window.SafeStore.lockVaultNow();
+    passPanelOpen = false;
+    evidence = [];
+    renderZoeAccordion();
+    return;
+  }
+  if (hasWebVaultPayload()) {
+    lockWebVault();
+    passPanelOpen = false;
+    renderZoeAccordion();
+  }
+};
+vaultPassCancelBtn.onclick = () => {
+  passPanelOpen = false;
+  vaultPassInput.value = "";
+  setFieldError(vaultPassError, "");
+  renderZoeAccordion();
+};
+vaultPassSaveBtn.onclick = () => {
+  const code = vaultPassInput.value;
+  if (hasPasscodeLockBridge()) {
+    if (vaultHasPasscode()) {
+      if (window.SafeStore.removeVaultPasscode(code)) {
+        vaultPassInput.value = "";
+        passPanelOpen = false;
+        setFieldError(vaultPassError, "");
+        vaultStatus.textContent = "Vault passcode removed.";
+        loadEvidence();
+        renderZoeAccordion();
+      } else {
+        setFieldError(vaultPassError, "Current passcode did not match.");
+      }
+    } else {
+      if (window.SafeStore.setVaultPasscode(code)) {
+        vaultPassInput.value = "";
+        passPanelOpen = false;
+        setFieldError(vaultPassError, "");
+        vaultStatus.textContent = "Private Safety Log passcode enabled. It locks automatically when you exit.";
+        renderZoeAccordion();
+      } else {
+        setFieldError(vaultPassError, "Enter a passcode between 4 and 32 characters.");
+      }
+    }
+    return;
+  }
+  if (!hasWebCryptoSubtle()) return;
+  if (vaultHasPasscode()) {
+    decryptWebVault(code).then(res => {
+      evidence = res.entries;
+      webVaultKey = null;
+      webVaultSaltB64 = "";
+      webVaultUnlocked = true;
+      localStorage.removeItem(VAULT_KEY);
+      if (evidence.length > 0) {
+        try { localStorage.setItem(LOG_KEY, JSON.stringify(evidence)); } catch (ignored) {}
+      }
+      vaultPassInput.value = "";
+      passPanelOpen = false;
+      setFieldError(vaultPassError, "");
+      vaultStatus.textContent = "Vault passcode removed.";
+      renderZoeAccordion();
+    }).catch(() => {
+      setFieldError(vaultPassError, "Current passcode did not match.");
+    });
+  } else {
+    if (!code || code.length < 4 || code.length > 32) {
+      setFieldError(vaultPassError, "Enter a passcode between 4 and 32 characters.");
+      return;
+    }
+    const salt = window.crypto.getRandomValues(new Uint8Array(16));
+    const saltB64 = bytesToB64(salt);
+    deriveWebVaultKey(code, salt).then(key => {
+      return encryptWebVault(evidence, key, saltB64).then(() => key);
+    }).then(key => {
+      webVaultKey = key;
+      webVaultSaltB64 = saltB64;
+      webVaultUnlocked = true;
+      vaultPassInput.value = "";
+      passPanelOpen = false;
+      setFieldError(vaultPassError, "");
+      vaultStatus.textContent = "Private Safety Log passcode enabled (AES-GCM + PBKDF2). It locks automatically when you exit.";
+      renderZoeAccordion();
+    }).catch(() => {
+      setFieldError(vaultPassError, "Could not initialize browser encryption on this device.");
+    });
+  }
+};
+
+downloadLogBtn.onclick = () => {
+  if (!vaultIsUnlocked() || evidence.length === 0) return;
+  const exportedUtc = new Date().toISOString().replace(/\.\d+Z$/, "Z");
+  const entriesSnapshot = evidence.slice();
+  computeSha256Hex(JSON.stringify(entriesSnapshot)).then(manifestSha256 => {
+    const receipt = {
+      app: "SafeConvert",
+      formatVersion: 2,
+      exportedUtc,
+      entryCount: entriesSnapshot.length,
+      manifestSha256,
+      entries: entriesSnapshot
+    };
+    const jsonStr = JSON.stringify(receipt, null, 2);
+    const blob = new Blob([jsonStr], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "safeconvert-safety-log-" + exportedUtc.slice(0, 10) + ".json";
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    vaultStatus.textContent = "Downloaded Safety Log JSON receipt (SHA-256 verified).";
+  }).catch(() => {});
+};
+
+fileHashInput.onchange = () => {
+  const file = fileHashInput.files && fileHashInput.files[0];
+  if (!file) {
+    lastFileStamp = null;
+    fileHashResult.textContent = "";
+    fileHashResult.classList.add("hidden");
+    fileHashSaveBtn.classList.add("hidden");
+    return;
+  }
+  const readBuf = typeof file.arrayBuffer === "function"
+    ? file.arrayBuffer()
+    : new Promise((resolve, reject) => {
+      const fr = new FileReader();
+      fr.onload = () => resolve(fr.result);
+      fr.onerror = () => reject(fr.error);
+      fr.readAsArrayBuffer(file);
+    });
+  readBuf.then(buf => computeSha256Hex(new Uint8Array(buf))).then(digest => {
+    const ts = new Date().toISOString().replace(/\.\d+Z$/, "Z");
+    lastFileStamp = {
+      name: file.name || "file",
+      size: file.size || 0,
+      timestampUtc: ts,
+      sha256: digest
+    };
+    fileHashResult.textContent = "File: " + lastFileStamp.name + " (" + lastFileStamp.size + " bytes) | UTC: "
+      + ts + " | SHA-256: " + digest;
+    fileHashResult.classList.remove("hidden");
+    fileHashSaveBtn.classList.remove("hidden");
+  }).catch(() => {
+    lastFileStamp = null;
+    fileHashResult.textContent = "Could not read selected file locally.";
+    fileHashResult.classList.remove("hidden");
+    fileHashSaveBtn.classList.add("hidden");
+  });
+};
+
+fileHashSaveBtn.onclick = () => {
+  if (!lastFileStamp) return;
+  const note = "Local File Stamp: " + lastFileStamp.name + " (" + lastFileStamp.size + " bytes) at "
+    + lastFileStamp.timestampUtc + " | File SHA-256: " + lastFileStamp.sha256;
+  if (addTextNoteToVault(note)) {
+    vaultStatus.textContent = "Saved local file SHA-256 stamp to Safety Log.";
+  }
+};
+
+shareAllLogBtn.onclick = () => {
+  shareAllConfirm.classList.toggle("hidden");
+};
+$("shareAllNo").onclick = () => shareAllConfirm.classList.add("hidden");
+$("shareAllYes").onclick = () => {
+  shareAllConfirm.classList.add("hidden");
+  if (hasMediaVault() && vaultIsUnlocked()) {
+    try { window.SafeStore.shareAllEvidence(); } catch (ignored) {}
+  }
+};
+wipeLogAskBtn.onclick = () => {
+  wipeLogAskBtn.classList.add("hidden");
+  wipeLogConfirm.classList.remove("hidden");
+};
+$("wipeLogNo").onclick = () => {
+  wipeLogConfirm.classList.add("hidden");
+  wipeLogAskBtn.classList.remove("hidden");
+};
+$("wipeLogYes").onclick = () => {
+  clearAllEvidenceVault();
+  wipeLogConfirm.classList.add("hidden");
+  wipeLogAskBtn.classList.remove("hidden");
+  vaultStatus.textContent = "Safety Log erased from this device.";
+};
+
+buildTabs();
+fillUnits();
+initCalmCanvas();
+initRegionAndLang();
+loadContacts();
+loadEvidence();
+window.exitHelp = exitHelp;
+
+if ("serviceWorker" in navigator && location.protocol !== "file:") {
+  navigator.serviceWorker.register("sw.js").catch(() => {});
+}
+</script>
+</body>
+</html>

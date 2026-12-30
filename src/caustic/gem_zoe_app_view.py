@@ -1,13 +1,21 @@
-"""Native Embedded Zoe (Creative Intelligence) App Compartment for GEM.
+"""Native Unified Zoe · Creative Intelligence App Compartment for GEM.
 
-Embeds the Unified Zoe Program (`http://127.0.0.1:8770`) natively inside GEM's
-Spatial Shell (`bp_stack` page `"zoe"`) with:
-  - Lazy O(0)-boot WebKit2GTK mounting (zero WebViews created at GEM startup)
-  - Strict loopback-only firewall (127.0.0.1 / localhost / [::1])
+Combines **Zoe** (`http://127.0.0.1:8770` Unified Zoe Program) with **Creative
+Intelligence Studio** (formerly Presentation Team, giving full customization of
+every GEM surface via VDI+AES, Agent Space, Balma Studio, and 32-panel sync),
+**Full GEM Access** (1-click control of all GEM apps, Canvas Edit Mode, Show
+Apps, and `$GEM_SESSION` bus), and the 100%-transparent **Silicon & Hardware**
+controls (`Write AI to Silicon` + `Abliterate Hardware Restrictions`).
+
+Features:
+  - Lazy O(0)-boot mounting for WebKit2GTK, Creative Intelligence Studio, and
+    Silicon & Hardware controls (zero startup overhead)
+  - Strict loopback-only firewall (127.0.0.1 / localhost / [::1]) for Zoe `:8770`
   - Loopback microphone & camera permission handling for Talk / Video Call
   - 1-click Pop Out launching the standalone `/home/cowboy/bin/zoe-app` window
   - Clean pure-GTK3 status fallback when `:8770` or WebKit2GTK is unavailable
 
+Strict theme-neutral GTK3 CSS (zero `background-color`).
 Constitutional Axiom:
   measurement != evidence != belief update != action
 """
@@ -24,7 +32,7 @@ import urllib.request
 
 from .ccpm_kernel import constitutional_metadata
 
-ZOE_APP_CONTRACT: str = "gem-zoe-app-compartment/v1.0"
+ZOE_APP_CONTRACT: str = "gem-zoe-creative-intelligence/v2.0"
 DEFAULT_ZOE_BASE_URL: str = "http://127.0.0.1:8770"
 LOOPBACK_HOSTS: frozenset[str] = frozenset({"127.0.0.1", "localhost", "::1", "[::1]"})
 
@@ -38,7 +46,7 @@ ZOE_WORKSPACES: tuple[tuple[str, str], ...] = (
 
 ZOE_APP_CSS: str = """
 .gem-zoe-toolbar {
-    padding: 4px 8px;
+    padding: 5px 8px;
     border-bottom: 1px solid alpha(@theme_fg_color, 0.10);
 }
 .gem-zoe-pill {
@@ -54,11 +62,28 @@ ZOE_APP_CSS: str = """
     border-color: alpha(#ec4899, 0.55);
     background: alpha(#ec4899, 0.12);
 }
+.gem-zoe-pill-active {
+    border-color: alpha(#ec4899, 0.78);
+    background: alpha(#ec4899, 0.20);
+    font-weight: 700;
+}
 .gem-zoe-card {
     border-radius: 10px;
     padding: 18px 22px;
     border: 1px solid alpha(@theme_fg_color, 0.12);
     background: alpha(@theme_fg_color, 0.03);
+}
+.gem-zoe-access-tile {
+    border-radius: 8px;
+    padding: 8px 10px;
+    border: 1px solid alpha(@theme_fg_color, 0.12);
+    background: alpha(@theme_fg_color, 0.035);
+    background-image: none;
+    box-shadow: none;
+}
+.gem-zoe-access-tile:hover {
+    border-color: alpha(#60a5fa, 0.60);
+    background: alpha(#3b82f6, 0.12);
 }
 """
 
@@ -115,7 +140,7 @@ def probe_zoe_health(base_url: str = DEFAULT_ZOE_BASE_URL, timeout: float = 0.6)
 
 
 class GemZoeAppView:
-    """Native GTK3 + lazy WebKit2GTK compartment for Zoe (Creative Intelligence)."""
+    """Unified GTK3 compartment combining Zoe (:8770) + Creative Intelligence + Full GEM Access + Silicon Controls."""
 
     def __init__(
         self,
@@ -123,6 +148,11 @@ class GemZoeAppView:
         base_url: str | None = None,
         on_status: Callable[[str], None] | None = None,
         on_open_external_url: Callable[[str], None] | None = None,
+        on_activate_app: Callable[[str], None] | None = None,
+        on_toggle_canvas_edit: Callable[[], None] | None = None,
+        on_open_show_apps: Callable[[], None] | None = None,
+        on_open_aes_vdi: Callable[[str], Any] | None = None,
+        creative_studio_factory: Callable[[], Any] | None = None,
     ) -> None:
         import gi
 
@@ -136,28 +166,44 @@ class GemZoeAppView:
         self.base_url = cand if is_loopback_zoe_url(cand) else DEFAULT_ZOE_BASE_URL
         self._on_status = on_status
         self._on_open_external_url = on_open_external_url
+        self._on_activate_app = on_activate_app
+        self._on_toggle_canvas_edit = on_toggle_canvas_edit
+        self._on_open_show_apps = on_open_show_apps
+        self._on_open_aes_vdi = on_open_aes_vdi
+        self._creative_studio_factory = creative_studio_factory
+
         self._webview: Any = None
         self._webkit_loaded: bool = False
         self._active_workspace: str = "talk"
+        self._active_mode: str = "zoe"
+        self._creative_studio_view: Any = None
+        self._silicon_view: Any = None
 
         root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         root.set_hexpand(True)
         root.set_vexpand(True)
         self.widget = root
 
-        # Compact toolbar
+        # Unified top navigation toolbar: Zoe + Creative Intelligence + Full GEM Access + Silicon
         tbar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         tbar.get_style_context().add_class("gem-zoe-toolbar")
-        lbl = Gtk.Label(label="Zoe  \u00b7  Creative Intelligence", xalign=0.0)
-        lbl.set_markup("<b>Zoe</b>  <span alpha='65%'>Creative Intelligence</span>")
+        lbl = Gtk.Label(xalign=0.0)
+        lbl.set_markup("<b>Zoe · Creative Intelligence</b>")
         tbar.pack_start(lbl, False, False, 4)
 
-        for ws_id, ws_label in ZOE_WORKSPACES:
-            b = Gtk.Button(label=ws_label)
-            b.set_relief(Gtk.ReliefStyle.NONE)
-            b.get_style_context().add_class("gem-zoe-pill")
-            b.connect("clicked", lambda _b, wid=ws_id: self.open_workspace(wid))
-            tbar.pack_start(b, False, False, 0)
+        self._mode_buttons: dict[str, Any] = {}
+        for mid, mlabel in (
+            ("zoe", "Zoe (:8770)"),
+            ("studio", "Creative Studio"),
+            ("gem_access", "Full GEM Access"),
+            ("silicon", "Silicon & Hardware"),
+        ):
+            mb = Gtk.Button(label=mlabel)
+            mb.set_relief(Gtk.ReliefStyle.NONE)
+            mb.get_style_context().add_class("gem-zoe-pill")
+            mb.connect("clicked", lambda _b, m=mid: self.set_mode(m))
+            tbar.pack_start(mb, False, False, 0)
+            self._mode_buttons[mid] = mb
 
         self._status_lbl = Gtk.Label(label="Loopback :8770", xalign=1.0)
         self._status_lbl.set_opacity(0.72)
@@ -177,27 +223,49 @@ class GemZoeAppView:
 
         root.pack_start(tbar, False, False, 0)
 
+        # Master 4-Mode Stack
+        self._master_stack = Gtk.Stack()
+        self._master_stack.set_transition_type(Gtk.StackTransitionType.NONE)
+        self._master_stack.set_hexpand(True)
+        self._master_stack.set_vexpand(True)
+
+        # ---- Mode 1: Zoe (:8770) ----
+        zoe_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        ws_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        ws_bar.get_style_context().add_class("gem-zoe-toolbar")
+        for ws_id, ws_label in ZOE_WORKSPACES:
+            b = Gtk.Button(label=ws_label)
+            b.set_relief(Gtk.ReliefStyle.NONE)
+            b.get_style_context().add_class("gem-zoe-pill")
+            b.connect("clicked", lambda _b, wid=ws_id: self.open_workspace(wid))
+            ws_bar.pack_start(b, False, False, 0)
+        zoe_box.pack_start(ws_bar, False, False, 0)
+
         self._stack = Gtk.Stack()
         self._stack.set_transition_type(Gtk.StackTransitionType.CROSSFADE)
         self._stack.set_transition_duration(120)
         self._stack.set_hexpand(True)
         self._stack.set_vexpand(True)
 
-        # Fallback / Offline card
         fb_wrap = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         fb_wrap.set_valign(Gtk.Align.CENTER)
         fb_wrap.set_halign(Gtk.Align.CENTER)
         card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
         card.get_style_context().add_class("gem-zoe-card")
-        card.set_size_request(460, -1)
-        self._fb_title = Gtk.Label(label="Zoe (Creative Intelligence)", xalign=0.0)
-        self._fb_title.set_markup("<big><b>Zoe (Creative Intelligence)</b></big>")
+        card.set_size_request(500, -1)
+        self._fb_title = Gtk.Label(xalign=0.0)
+        self._fb_title.set_markup("<big><b>Zoe · Creative Intelligence</b></big>")
         self._fb_desc = Gtk.Label(
-            label=f"Connects over loopback ({self.base_url}) to the Unified Zoe Program: Talk, 9 Sisters, Voice Studio, Dorothy 3D Brain, ELIZA, and Creative Labs.",
+            label=(
+                f"Connects over loopback ({self.base_url}) to the Unified Zoe Program "
+                "(Talk, 9 Sisters, Voice Studio, 3D Brain, Creative Labs), unified directly "
+                "with Creative Intelligence Studio (formerly Presentation Team), Full GEM "
+                "Access, and transparent Silicon & Hardware controls."
+            ),
             xalign=0.0,
         )
         self._fb_desc.set_line_wrap(True)
-        self._fb_desc.set_max_width_chars(56)
+        self._fb_desc.set_max_width_chars(60)
         self._fb_desc.set_opacity(0.82)
         card.pack_start(self._fb_title, False, False, 0)
         card.pack_start(self._fb_desc, False, False, 0)
@@ -206,11 +274,17 @@ class GemZoeAppView:
         b_connect = Gtk.Button(label="Connect to Zoe (:8770)")
         b_connect.get_style_context().add_class("gem-zoe-pill")
         b_connect.connect("clicked", lambda *_: self.refresh(force_reload=True))
+        b_studio = Gtk.Button(label="Open Creative Studio")
+        b_studio.get_style_context().add_class("gem-zoe-pill")
+        b_studio.connect("clicked", lambda *_: self.set_mode("studio"))
+        b_access = Gtk.Button(label="Full GEM Access")
+        b_access.get_style_context().add_class("gem-zoe-pill")
+        b_access.connect("clicked", lambda *_: self.set_mode("gem_access"))
         b_launch = Gtk.Button(label="Open Standalone Zoe")
         b_launch.get_style_context().add_class("gem-zoe-pill")
         b_launch.connect("clicked", lambda *_: self._on_popout_clicked())
-        row.pack_start(b_connect, False, False, 0)
-        row.pack_start(b_launch, False, False, 0)
+        for btn in (b_connect, b_studio, b_access, b_launch):
+            row.pack_start(btn, False, False, 0)
         card.pack_start(row, False, False, 4)
 
         fb_wrap.pack_start(card, False, False, 0)
@@ -221,8 +295,153 @@ class GemZoeAppView:
         self._web_host.set_vexpand(True)
         self._stack.add_named(self._web_host, "live")
 
-        root.pack_start(self._stack, True, True, 0)
+        zoe_box.pack_start(self._stack, True, True, 0)
         self._stack.set_visible_child_name("fallback")
+        self._master_stack.add_named(zoe_box, "zoe")
+
+        # ---- Mode 2: Creative Intelligence Studio (Lazy Presentation Team Engine) ----
+        self._studio_host = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        self._studio_host.set_hexpand(True)
+        self._studio_host.set_vexpand(True)
+        self._master_stack.add_named(self._studio_host, "studio")
+
+        # ---- Mode 3: Full GEM Access Cockpit ----
+        self._master_stack.add_named(self._build_full_gem_access_page(), "gem_access")
+
+        # ---- Mode 4: Transparent Silicon & Hardware Controls (Lazy) ----
+        self._silicon_host = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        self._silicon_host.set_hexpand(True)
+        self._silicon_host.set_vexpand(True)
+        self._master_stack.add_named(self._silicon_host, "silicon")
+
+        root.pack_start(self._master_stack, True, True, 0)
+        self._sync_mode_pills()
+
+    def _build_full_gem_access_page(self) -> Any:
+        Gtk = self._Gtk
+        from .gem_icon_packs import render_packed_app_icon
+        from .gem_os_shell import GEM_APP_CATALOG
+
+        outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        outer.set_border_width(12)
+
+        hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        hlbl = Gtk.Label(xalign=0.0)
+        hlbl.set_markup(
+            f"<b>Zoe \u00b7 Creative Intelligence \u00b7 Full GEM Access</b>  "
+            f"<span alpha='65%'>Direct customization &amp; 1-click control over all {len(GEM_APP_CATALOG)} GEM surfaces</span>"
+        )
+        hdr.pack_start(hlbl, True, True, 0)
+
+        for label, cb in (
+            ("Edit Canvas Layout", self._on_toggle_canvas_edit),
+            ("Open Show Apps", self._on_open_show_apps),
+            ("Open VDI+AES Window", (lambda: self._on_open_aes_vdi("zoe")) if self._on_open_aes_vdi else None),
+            ("Silicon Controls", lambda: self.set_mode("silicon")),
+        ):
+            if cb is None:
+                continue
+            b = Gtk.Button(label=label)
+            b.set_relief(Gtk.ReliefStyle.NONE)
+            b.get_style_context().add_class("gem-zoe-pill")
+            b.connect("clicked", lambda _b, fn=cb: fn())
+            hdr.pack_end(b, False, False, 0)
+        outer.pack_start(hdr, False, False, 0)
+
+        sc = Gtk.ScrolledWindow()
+        sc.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        flow = Gtk.FlowBox()
+        flow.set_valign(Gtk.Align.START)
+        flow.set_selection_mode(Gtk.SelectionMode.NONE)
+        flow.set_homogeneous(True)
+        flow.set_max_children_per_line(5)
+        flow.set_min_children_per_line(2)
+        flow.set_column_spacing(8)
+        flow.set_row_spacing(8)
+
+        for spec in GEM_APP_CATALOG:
+            if spec.id == "zoe":
+                continue
+            btn = Gtk.Button()
+            btn.set_relief(Gtk.ReliefStyle.NONE)
+            btn.get_style_context().add_class("gem-zoe-access-tile")
+            row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+            surf = render_packed_app_icon(spec.id, spec.accent, size=28, scale=2)
+            row.pack_start(Gtk.Image.new_from_surface(surf), False, False, 0)
+            tl = Gtk.Label(label=spec.label, xalign=0.0)
+            row.pack_start(tl, True, True, 0)
+            btn.add(row)
+            btn.connect("clicked", lambda _b, aid=spec.id: self._activate_gem_app(aid))
+            flow.add(btn)
+
+        sc.add(flow)
+        outer.pack_start(sc, True, True, 0)
+        return outer
+
+    def _activate_gem_app(self, app_id: str) -> None:
+        if self._on_activate_app is not None:
+            self._on_activate_app(app_id)
+            self._emit_status(f"Zoe · Creative Intelligence opened {app_id}")
+
+    def _sync_mode_pills(self) -> None:
+        for mid, btn in self._mode_buttons.items():
+            sc = btn.get_style_context()
+            if mid == self._active_mode:
+                sc.add_class("gem-zoe-pill-active")
+            else:
+                sc.remove_class("gem-zoe-pill-active")
+
+    def _ensure_creative_studio(self) -> Any:
+        if self._creative_studio_view is not None:
+            return self._creative_studio_view
+        if self._creative_studio_factory is not None:
+            view = self._creative_studio_factory()
+            self._creative_studio_view = view
+            w = getattr(view, "widget", view)
+            self._studio_host.pack_start(w, True, True, 0)
+            w.show_all()
+            return view
+        # Fallback card if no studio factory was provided
+        Gtk = self._Gtk
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        box.set_valign(Gtk.Align.CENTER)
+        box.set_halign(Gtk.Align.CENTER)
+        btn = Gtk.Button(label="Open Creative Intelligence Studio")
+        btn.get_style_context().add_class("gem-zoe-pill")
+        btn.connect("clicked", lambda *_: self._activate_gem_app("presentation_team"))
+        box.pack_start(btn, False, False, 0)
+        self._studio_host.pack_start(box, True, True, 0)
+        box.show_all()
+        self._creative_studio_view = box
+        return box
+
+    def _ensure_silicon_controls(self) -> Any:
+        if self._silicon_view is not None:
+            return self._silicon_view
+        from .gem_silicon_controls import GemSiliconControlsView
+
+        view = GemSiliconControlsView(on_status=self._on_status)
+        self._silicon_view = view
+        self._silicon_host.pack_start(view.widget, True, True, 0)
+        view.widget.show_all()
+        return view
+
+    def set_mode(self, mode: str) -> None:
+        m = str(mode or "zoe").strip().lower()
+        if m not in ("zoe", "studio", "gem_access", "silicon"):
+            m = "zoe"
+        self._active_mode = m
+        if m == "studio":
+            v = self._ensure_creative_studio()
+            if hasattr(v, "refresh"):
+                try:
+                    v.refresh()
+                except Exception:
+                    pass
+        elif m == "silicon":
+            self._ensure_silicon_controls()
+        self._master_stack.set_visible_child_name(m)
+        self._sync_mode_pills()
 
     def _emit_status(self, msg: str) -> None:
         self._status_lbl.set_text(msg)
@@ -299,6 +518,7 @@ class GemZoeAppView:
             return None
 
     def open_workspace(self, workspace: str = "talk") -> None:
+        self.set_mode("zoe")
         self._active_workspace = str(workspace or "talk").strip().lower()
         target = f"{self.base_url}/?workspace={self._active_workspace}" if self._active_workspace != "talk" else f"{self.base_url}/"
         wv = self._ensure_webview()
@@ -328,7 +548,7 @@ class GemZoeAppView:
                         self._emit_status("Zoe Online (:8770) - Open Standalone")
                 else:
                     self._stack.set_visible_child_name("fallback")
-                    self._emit_status("Zoe Offline (:8770) - Click Open Standalone")
+                    self._emit_status("Zoe Offline (:8770) - Creative Studio Ready")
                 return False
 
             self._GLib.idle_add(_apply)

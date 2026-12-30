@@ -71,7 +71,7 @@ CLASSIC_BOOK_PROGRAMS: tuple[tuple[str, str, str, str], ...] = (
     ("draw", "GEM Draw Plus", "Structured diagrams, grid snap & .GEM metafiles", "blue"),
     ("graphs", "GEM Graph", "10-type PyCairo chart gallery & Litho Hatch '87", "blue"),
     ("wordchart", "GEM WordChart", "Executive briefs, outlines & PDF export", "blue"),
-    ("presentation_team", "Presentation Team 2.0", "1990 DRI VGA suite, .PTP/.PTS decks & HRESICON", "pink"),
+    ("presentation_team", "Creative Intelligence", "Full customization studio (formerly Presentation Team), VDI+AES & .PTP/.PTS decks", "pink"),
     ("publisher", "Desktop Publisher", "Multi-column page layout & Fontware styling", "blue"),
     ("scan", "GEM Scan", "1-bit halftone & grayscale bitmap acquisition", "blue"),
     ("first_word", "1st Word Plus", "Structured technical writing & lint studio", "blue"),
@@ -167,6 +167,7 @@ class GemDrSuiteView:
         self.notebook.append_page(self._build_source_browser_tab(), Gtk.Label(label="Source & Workbench"))
         self.notebook.append_page(self._build_icons_tab(), Gtk.Label(label="DR Icons"))
         self.notebook.append_page(self._build_local_archive_tab(), Gtk.Label(label="Books & Local Models"))
+        self.notebook.append_page(self._build_silicon_controls_tab(), Gtk.Label(label="Silicon & Hardware"))
         root.pack_start(self.notebook, True, True, 0)
 
     def _emit_status(self, msg: str) -> None:
@@ -179,6 +180,12 @@ class GemDrSuiteView:
     def _launch(self, app_id: str) -> None:
         if self._on_activate_app is not None:
             self._on_activate_app(app_id)
+
+    def _build_silicon_controls_tab(self) -> Any:
+        from .gem_silicon_controls import GemSiliconControlsView
+
+        self._silicon_controls = GemSiliconControlsView(on_status=self._on_status)
+        return self._silicon_controls.widget
 
     def _build_programs_tab(self) -> Any:
         Gtk = self._Gtk

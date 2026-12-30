@@ -1071,6 +1071,30 @@ class CausticWindow(Gtk.ApplicationWindow):
         return self._ensure_bp_panel("dr_suite")
 
     @property
+    def gem_antigravity_view(self) -> Any:
+        return self._ensure_bp_panel("antigravity")
+
+    @property
+    def gem_claude_view(self) -> Any:
+        return self._ensure_bp_panel("claude")
+
+    @property
+    def gem_codex_view(self) -> Any:
+        return self._ensure_bp_panel("codex")
+
+    @property
+    def gem_safeconvert_view(self) -> Any:
+        return self._ensure_bp_panel("safeconvert")
+
+    @property
+    def gem_ablation_view(self) -> Any:
+        return self._ensure_bp_panel("ablation")
+
+    @property
+    def gem_everyome_view(self) -> Any:
+        return self._ensure_bp_panel("everyome")
+
+    @property
     def gem_settings_view(self) -> Any:
         return self._ensure_bp_panel("settings")
 
@@ -2336,7 +2360,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             return ("canvas", "overview", "dock")
         if aid in getattr(self, "_dynamic_plugin_views", {}):
             return (aid, "overview", "dock")
-        if aid in ("live", "dashboard", "graphs", "wordchart", "decks", "systat", "publisher", "artline", "draw", "vdi", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "help", "live_monitor", "presentation_team", "cern_hci", "storage", "terminal", "zoe", "lume", "dr_suite", "optics", "automaton", "sunburst", "discordance", "evaluate", "intercept", "repeater", "comms", "tracking"):
+        if aid in ("live", "dashboard", "graphs", "wordchart", "decks", "systat", "publisher", "artline", "draw", "vdi", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "help", "live_monitor", "presentation_team", "cern_hci", "storage", "terminal", "zoe", "lume", "dr_suite", "antigravity", "claude", "codex", "safeconvert", "ablation", "everyome", "optics", "automaton", "sunburst", "discordance", "evaluate", "intercept", "repeater", "comms", "tracking"):
             return (aid, "overview", "dock")
         if aid in ("action:gemz_os", "rome_os"):
             return ("rome_os", "overview", "dock")
@@ -2640,6 +2664,18 @@ class CausticWindow(Gtk.ApplicationWindow):
             if hasattr(self, "gem_canvas_view"):
                 self.gem_canvas_view.refresh()
             return
+        from .gem_external_apps_view import GEM_WEB_APP_BY_ID
+        web_spec = GEM_WEB_APP_BY_ID.get(aid)
+        if web_spec is not None:
+            if self.is_show_apps_open():
+                self.toggle_show_apps(False)
+            if os.environ.get("PYTEST_CURRENT_TEST") or os.environ.get("GEM_NO_EXTERNAL_LAUNCH") == "1":
+                self._set_research_status(f"Web app ready: {web_spec.label} ({web_spec.url})")
+            else:
+                self.open_browser_window(initial_url=web_spec.url, isolated_process=True)
+            if hasattr(self, "gem_canvas_view"):
+                self.gem_canvas_view.refresh()
+            return
         page, dash_sub, set_cat = self._app_route_meta(aid)
         if aid != "canvas":
             self.workspace_mgr.assign_app(aid, page, dash_subpage=dash_sub, settings_cat=set_cat)
@@ -2650,7 +2686,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             aid in getattr(self, "_dynamic_plugin_views", {})
             or aid in (
                 "canvas", "live", "dashboard", "graphs", "wordchart", "decks", "systat",
-                "publisher", "artline", "draw", "vdi", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "help", "live_monitor", "presentation_team", "cern_hci", "storage", "terminal", "zoe", "lume", "dr_suite",
+                "publisher", "artline", "draw", "vdi", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "help", "live_monitor", "presentation_team", "cern_hci", "storage", "terminal", "zoe", "lume", "dr_suite", "antigravity", "claude", "codex", "safeconvert", "ablation", "everyome",
                 "optics", "automaton", "sunburst", "rome_os", "action:gemz_os", "comms", "tracking",
                 "discordance", "evaluate", "intercept",
                 "evals", "models", "repeater", "fuzzer", "attest", "ptq_audit", "settings",
@@ -2677,7 +2713,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         elif aid in getattr(self, "_dynamic_plugin_views", {}):
             self.bp_tabs.set_active(aid)
             self._dynamic_plugin_views[aid].refresh()
-        elif aid in ("live", "dashboard", "optics", "automaton", "sunburst", "discordance", "repeater", "publisher", "artline", "draw", "vdi", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "help", "live_monitor", "presentation_team", "cern_hci", "storage", "terminal", "zoe", "lume", "dr_suite", "tracking"):
+        elif aid in ("live", "dashboard", "optics", "automaton", "sunburst", "discordance", "repeater", "publisher", "artline", "draw", "vdi", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "help", "live_monitor", "presentation_team", "cern_hci", "storage", "terminal", "zoe", "lume", "dr_suite", "antigravity", "claude", "codex", "safeconvert", "ablation", "everyome", "tracking"):
             self.bp_tabs.set_active(aid)
             if aid == "tracking" and hasattr(self, "gem_tracking_view"):
                 self.gem_tracking_view.refresh()
@@ -2703,6 +2739,18 @@ class CausticWindow(Gtk.ApplicationWindow):
                 lv.open_native_window(skip_if_running=True)
             elif aid == "dr_suite" and hasattr(self, "gem_dr_suite_view"):
                 self.gem_dr_suite_view.refresh()
+            elif aid == "antigravity" and hasattr(self, "gem_antigravity_view"):
+                self.gem_antigravity_view.refresh()
+            elif aid == "claude" and hasattr(self, "gem_claude_view"):
+                self.gem_claude_view.refresh()
+            elif aid == "codex" and hasattr(self, "gem_codex_view"):
+                self.gem_codex_view.refresh()
+            elif aid == "safeconvert" and hasattr(self, "gem_safeconvert_view"):
+                self.gem_safeconvert_view.refresh()
+            elif aid == "ablation" and hasattr(self, "gem_ablation_view"):
+                self.gem_ablation_view.refresh()
+            elif aid == "everyome" and hasattr(self, "gem_everyome_view"):
+                self.gem_everyome_view.refresh()
             elif aid == "terminal":
                 tp = self.gem_terminal_app_view
                 if tp is not None:
@@ -2838,6 +2886,20 @@ class CausticWindow(Gtk.ApplicationWindow):
             win.add(dv.widget)
             win.show_all()
             win.present()
+        elif aid == "ablation":
+            from .gem_external_apps_view import launch_standalone_ablation
+
+            ok, msg = launch_standalone_ablation(self.agent_cwd)
+            self._set_research_status(msg)
+            if not ok:
+                self.activate_shell_app("ablation")
+        elif aid == "everyome":
+            from .gem_everyome_app_view import DEFAULT_EVERYOME_URL
+
+            if os.environ.get("PYTEST_CURRENT_TEST") or os.environ.get("GEM_NO_EXTERNAL_LAUNCH") == "1":
+                self._set_research_status(f"Everyome loopback target: {DEFAULT_EVERYOME_URL}")
+            else:
+                self.open_browser_window(initial_url=DEFAULT_EVERYOME_URL, isolated_process=True)
         elif aid == "help":
             self.open_help_window()
         elif aid == "action:gemz_os":
@@ -2916,14 +2978,20 @@ class CausticWindow(Gtk.ApplicationWindow):
             "capture": ("Capture", "pink"),
             "help": ("Help", "blue"),
             "live_monitor": ("Live Monitor", "blue"),
-            "presentation_team": ("Presentation Team", "pink"),
+            "presentation_team": ("Creative Intelligence", "pink"),
             "vdi": ("GEM VDI", "blue"),
             "cern_hci": ("CERN HCI", "pink"),
             "storage": ("Storage", "blue"),
             "terminal": ("Terminal", "blue"),
-            "zoe": ("Zoe", "pink"),
+            "zoe": ("Zoe \u00b7 Creative Intelligence", "pink"),
             "lume": ("Lume", "pink"),
             "dr_suite": ("DR Suite", "blue"),
+            "antigravity": ("Antigravity", "blue"),
+            "claude": ("Claude", "pink"),
+            "codex": ("OpenAI Codex", "blue"),
+            "safeconvert": ("SafeConvert", "slate"),
+            "ablation": ("ABLATION", "pink"),
+            "everyome": ("Everyome", "pink"),
             "optics": ("Optics", "blue"),
             "automaton": ("Automaton", "blue"),
             "sunburst": ("Sunburst", "blue"),
@@ -2966,6 +3034,12 @@ class CausticWindow(Gtk.ApplicationWindow):
             "zoe": "zoe",
             "lume": "lume",
             "dr_suite": "dr_suite",
+            "antigravity": "antigravity",
+            "claude": "claude",
+            "codex": "codex",
+            "safeconvert": "safeconvert",
+            "ablation": "ablation",
+            "everyome": "everyome",
             "optics": "optics",
             "automaton": "automaton",
             "sunburst": "sunburst",
@@ -3021,7 +3095,7 @@ class CausticWindow(Gtk.ApplicationWindow):
                 ret_page = getattr(self, "_pt_overlay_return_page", None)
                 if cur == "presentation_team" and ret_page:
                     ret_lbl = titles.get(ret_page, (ret_page.title(), "pink"))[0]
-                    self.bp_page_title_lbl.set_text(f"{ret_lbl} · Presentation Team")
+                    self.bp_page_title_lbl.set_text(f"{ret_lbl} \u00b7 Creative Intelligence")
                 else:
                     self.bp_page_title_lbl.set_text(lbl)
                 if hasattr(self, "bp_page_pt_btn"):
@@ -3033,10 +3107,10 @@ class CausticWindow(Gtk.ApplicationWindow):
                             back_pid = ret_page or getattr(self, "_pt_active_panel_id", "live") or "live"
                             ret_lbl = titles.get(back_pid, (back_pid.title(), "pink"))[0]
                             self.bp_page_pt_btn.set_label(f"\u2190 {ret_lbl}")
-                            self.bp_page_pt_btn.set_tooltip_text(f"Return from Presentation Team to {ret_lbl} (Ctrl+Shift+P)")
+                            self.bp_page_pt_btn.set_tooltip_text(f"Return from Creative Intelligence to {ret_lbl} (Ctrl+Shift+P)")
                         else:
-                            self.bp_page_pt_btn.set_label("Presentation Team")
-                            self.bp_page_pt_btn.set_tooltip_text(f"Open {lbl}'s dedicated Presentation Team (Ctrl+Shift+P)")
+                            self.bp_page_pt_btn.set_label("Creative Intelligence")
+                            self.bp_page_pt_btn.set_tooltip_text(f"Open {lbl}'s dedicated Creative Intelligence Studio (Ctrl+Shift+P)")
                     finally:
                         self._suppress_pt_toggle = False
                 if hasattr(self, "bp_page_aes_vdi_btn"):
@@ -3522,6 +3596,7 @@ class CausticWindow(Gtk.ApplicationWindow):
 
         def _build_systat_panel() -> tuple[Any, Gtk.Widget, str]:
             from .dri_display_manager import DISPLAY_MANAGER_CSS
+            from .gem_silicon_controls import SILICON_CONTROLS_CSS
             from .gem_systat_view import SYSTAT_CSS, GemSystatView
             v = GemSystatView(
                 self.bicameral_kernel,
@@ -3530,7 +3605,7 @@ class CausticWindow(Gtk.ApplicationWindow):
                 on_status=self._set_research_status,
             )
             v.set_ai_os_spine(self.ai_os_spine)
-            return v, v.widget, SYSTAT_CSS + DISPLAY_MANAGER_CSS
+            return v, v.widget, SYSTAT_CSS + DISPLAY_MANAGER_CSS + "\n" + SILICON_CONTROLS_CSS
 
         def _build_publisher_panel() -> tuple[Any, Gtk.Widget, str]:
             from .gem_desktop_publisher import DESKTOP_PUBLISHER_CSS, GemDesktopPublisherView
@@ -3967,12 +4042,25 @@ class CausticWindow(Gtk.ApplicationWindow):
             return pane, pane, ""
 
         def _build_zoe_panel() -> tuple[Any, Gtk.Widget, str]:
+            from .gem_silicon_controls import SILICON_CONTROLS_CSS
             from .gem_zoe_app_view import ZOE_APP_CSS, GemZoeAppView
+
+            def _toggle_canvas_edit() -> None:
+                self.bp_tabs.set_active("canvas")
+                if hasattr(self, "gem_canvas_view") and hasattr(self.gem_canvas_view, "set_edit_mode"):
+                    cur_edit = bool(getattr(self.gem_canvas_view, "_edit_mode", False))
+                    self.gem_canvas_view.set_edit_mode(not cur_edit)
+
             v = GemZoeAppView(
                 on_status=self._set_research_status,
                 on_open_external_url=lambda u: self.open_browser_window(initial_url=u, force_new=False),
+                on_activate_app=self.activate_shell_app,
+                on_toggle_canvas_edit=_toggle_canvas_edit,
+                on_open_show_apps=lambda: self.toggle_show_apps(True),
+                on_open_aes_vdi=self.open_app_aes_vdi_window,
+                creative_studio_factory=lambda: _build_presentation_team_panel()[0],
             )
-            return v, v.widget, ZOE_APP_CSS
+            return v, v.widget, ZOE_APP_CSS + "\n" + SILICON_CONTROLS_CSS
 
         def _build_lume_panel() -> tuple[Any, Gtk.Widget, str]:
             from .gem_lume_app_view import LUME_APP_CSS, GemLumeAppView
@@ -3985,12 +4073,105 @@ class CausticWindow(Gtk.ApplicationWindow):
 
         def _build_dr_suite_panel() -> tuple[Any, Gtk.Widget, str]:
             from .gem_dr_suite_view import DR_SUITE_CSS, GemDrSuiteView
+            from .gem_silicon_controls import SILICON_CONTROLS_CSS
             v = GemDrSuiteView(
                 on_activate_app=self.activate_shell_app,
                 on_set_app_look=self.set_app_look,
                 on_status=self._set_research_status,
             )
-            return v, v.widget, DR_SUITE_CSS
+            return v, v.widget, DR_SUITE_CSS + "\n" + SILICON_CONTROLS_CSS
+
+        def _make_companion_terminal_pane() -> TerminalPane:
+            return TerminalPane(
+                env_provider=self._agent_env,
+                agents_provider=detect_agents,
+                bridge_prompt=BRIDGE_PROMPT,
+                cwd=self.agent_cwd,
+                mono_font=self._mono_font,
+                prefs=self.prefs.get("terminal") or {},
+                on_save_prefs=self._save_terminal_prefs,
+                on_new_session=self.new_session,
+                on_apply_layout=self._apply_layout,
+                on_reset_order=lambda: self.apply_panel_order(PANEL_ORDERS[0], persist=True),
+                on_scale_delta=self._scale_from_menu,
+                on_toggle_proprioception=lambda on: setattr(self, "proprioception", on),
+                on_open_setup=self.open_setup_dialog,
+                on_absorb_cli=None,
+                on_active_changed=None,
+                on_toggle_detach=None,
+                on_merge_btw=self.trigger_merge_btw,
+                lume_engine=self.lume_engine,
+            )
+
+        def _build_antigravity_panel() -> tuple[Any, Gtk.Widget, str]:
+            from .gem_external_apps_view import EXTERNAL_APPS_CSS, GemCliCompanionView
+            v = GemCliCompanionView(
+                app_id="antigravity",
+                title="Antigravity",
+                subtitle="Google Antigravity CLI",
+                agent_key="agy",
+                binary_name="agy",
+                web_url="https://antigravity.google/",
+                web_label="Antigravity Docs",
+                terminal_factory=_make_companion_terminal_pane,
+                on_open_url=lambda u: self.open_browser_window(initial_url=u, isolated_process=True),
+                on_status=self._set_research_status,
+            )
+            return v, v.widget, EXTERNAL_APPS_CSS
+
+        def _build_claude_panel() -> tuple[Any, Gtk.Widget, str]:
+            from .gem_external_apps_view import EXTERNAL_APPS_CSS, GemCliCompanionView
+            v = GemCliCompanionView(
+                app_id="claude",
+                title="Claude",
+                subtitle="Anthropic Claude CLI + Web",
+                agent_key="claude",
+                binary_name="claude",
+                web_url="https://claude.ai/",
+                web_label="Open claude.ai",
+                terminal_factory=_make_companion_terminal_pane,
+                on_open_url=lambda u: self.open_browser_window(initial_url=u, isolated_process=True),
+                on_status=self._set_research_status,
+            )
+            return v, v.widget, EXTERNAL_APPS_CSS
+
+        def _build_codex_panel() -> tuple[Any, Gtk.Widget, str]:
+            from .gem_external_apps_view import EXTERNAL_APPS_CSS, GemCliCompanionView
+            v = GemCliCompanionView(
+                app_id="codex",
+                title="OpenAI Codex",
+                subtitle="OpenAI Codex CLI + ChatGPT",
+                agent_key="codex",
+                binary_name="codex",
+                web_url="https://chatgpt.com/",
+                web_label="Open chatgpt.com",
+                terminal_factory=_make_companion_terminal_pane,
+                on_open_url=lambda u: self.open_browser_window(initial_url=u, isolated_process=True),
+                on_status=self._set_research_status,
+            )
+            return v, v.widget, EXTERNAL_APPS_CSS
+
+        def _build_safeconvert_panel() -> tuple[Any, Gtk.Widget, str]:
+            from .gem_safeconvert_view import SAFECONVERT_CSS, GemSafeConvertView
+            v = GemSafeConvertView(on_status=self._set_research_status)
+            return v, v.widget, SAFECONVERT_CSS
+
+        def _build_ablation_panel() -> tuple[Any, Gtk.Widget, str]:
+            from .gem_external_apps_view import EXTERNAL_APPS_CSS, GemAblationAppView
+            v = GemAblationAppView(
+                terminal_factory=_make_companion_terminal_pane,
+                cwd=self.agent_cwd,
+                on_status=self._set_research_status,
+            )
+            return v, v.widget, EXTERNAL_APPS_CSS
+
+        def _build_everyome_panel() -> tuple[Any, Gtk.Widget, str]:
+            from .gem_everyome_app_view import EVERYOME_APP_CSS, GemEveryomeAppView
+            v = GemEveryomeAppView(
+                on_status=self._set_research_status,
+                on_open_external_url=lambda u: self.open_browser_window(initial_url=u, isolated_process=True),
+            )
+            return v, v.widget, EVERYOME_APP_CSS
 
         self._page_bp_repeater = _make_lazy_host("repeater", _build_repeater_panel)
         self._page_bp_fuzzer = _make_lazy_host("fuzzer", _build_fuzzer_panel)
@@ -4003,6 +4184,12 @@ class CausticWindow(Gtk.ApplicationWindow):
         self._page_bp_zoe = _make_lazy_host("zoe", _build_zoe_panel)
         self._page_bp_lume = _make_lazy_host("lume", _build_lume_panel)
         self._page_bp_dr_suite = _make_lazy_host("dr_suite", _build_dr_suite_panel)
+        self._page_bp_antigravity = _make_lazy_host("antigravity", _build_antigravity_panel)
+        self._page_bp_claude = _make_lazy_host("claude", _build_claude_panel)
+        self._page_bp_codex = _make_lazy_host("codex", _build_codex_panel)
+        self._page_bp_safeconvert = _make_lazy_host("safeconvert", _build_safeconvert_panel)
+        self._page_bp_ablation = _make_lazy_host("ablation", _build_ablation_panel)
+        self._page_bp_everyome = _make_lazy_host("everyome", _build_everyome_panel)
 
         # ---- Lazy Dedicated Full-Panel App: Two-Column Settings ----
         def _build_settings_panel() -> tuple[Any, Gtk.Widget, str]:
@@ -4053,7 +4240,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             ("capture", "Capture", self._page_bp_capture, "pink"),
             ("help", "Help", self._page_bp_help, "blue"),
             ("live_monitor", "Live Monitor", self._page_bp_live_monitor, "blue"),
-            ("presentation_team", "Presentation Team", self._page_bp_presentation_team, "pink"),
+            ("presentation_team", "Creative Intelligence", self._page_bp_presentation_team, "pink"),
             ("vdi", "GEM VDI", self._page_bp_vdi, "blue"),
             ("optics", "Optics", self._page_bp_optics, "blue"),
             ("automaton", "Automaton", self._page_bp_automaton, "blue"),
@@ -4072,6 +4259,12 @@ class CausticWindow(Gtk.ApplicationWindow):
             ("zoe", "Zoe", self._page_bp_zoe, "pink"),
             ("lume", "Lume", self._page_bp_lume, "pink"),
             ("dr_suite", "DR Suite", self._page_bp_dr_suite, "blue"),
+            ("antigravity", "Antigravity", self._page_bp_antigravity, "blue"),
+            ("claude", "Claude", self._page_bp_claude, "pink"),
+            ("codex", "OpenAI Codex", self._page_bp_codex, "blue"),
+            ("safeconvert", "SafeConvert", self._page_bp_safeconvert, "blue"),
+            ("ablation", "ABLATION", self._page_bp_ablation, "pink"),
+            ("everyome", "Everyome", self._page_bp_everyome, "pink"),
             ("comms", "Comms", self._page_bp_comms, "blue"),
             ("tracking", "Tracking", self._page_bp_tracking, "pink"),
             ("settings", "Settings", self._page_bp_settings, "blue"),
@@ -4109,11 +4302,11 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.bp_page_zone_lbl = Gtk.Label(label="", xalign=0)
         self.bp_page_zone_lbl.get_style_context().add_class("gem-bp-zone-pill")
 
-        self.bp_page_pt_btn = Gtk.ToggleButton(label="Presentation Team")
+        self.bp_page_pt_btn = Gtk.ToggleButton(label="Creative Intelligence")
         self.bp_page_pt_btn.set_relief(Gtk.ReliefStyle.NONE)
         self.bp_page_pt_btn.set_can_focus(False)
         self.bp_page_pt_btn.get_style_context().add_class("burp-chip-flat-toggle")
-        self.bp_page_pt_btn.set_tooltip_text("Open this panel's dedicated Presentation Team with live panel data (Ctrl+Shift+P)")
+        self.bp_page_pt_btn.set_tooltip_text("Open this panel's dedicated Creative Intelligence Studio (formerly Presentation Team, Ctrl+Shift+P)")
         self.bp_page_pt_btn.connect(
             "toggled",
             lambda _b: (not getattr(self, "_suppress_pt_toggle", False)) and self.toggle_active_panel_presentation_team(),

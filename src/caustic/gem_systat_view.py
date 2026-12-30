@@ -145,6 +145,7 @@ SYSTAT_MODES: tuple[tuple[str, str], ...] = (
     ("C", "Consoles (C)"),
     ("M", "Memory & HW (M)"),
     ("L", "Locks & Files (L)"),
+    ("SILICON", "Silicon & HW"),
     ("COPILOT", "OS LLM Copilot"),
 )
 
@@ -692,9 +693,13 @@ class GemSystatView:
         spine_paned.set_position(580)
         spine_box.pack_start(spine_paned, True, True, 0)
         self.stack.add_named(spine_box, "spine")
+        from .gem_silicon_controls import GemSiliconControlsView
+        self._silicon_controls_view = GemSiliconControlsView(on_status=self._on_status)
+        self.stack.add_named(self._silicon_controls_view.widget, "silicon")
         sys_box.show_all()
         cop_box.show_all()
         spine_box.show_all()
+        self._silicon_controls_view.widget.show_all()
         self.draughts_board.widget.hide()
         self.stack.set_visible_child_name("systat")
 
@@ -884,6 +889,8 @@ class GemSystatView:
             self.stack.set_visible_child_name("copilot")
         elif code == "SPINE":
             self.stack.set_visible_child_name("spine")
+        elif code == "SILICON":
+            self.stack.set_visible_child_name("silicon")
         else:
             self.stack.set_visible_child_name("systat")
         if code == "M":

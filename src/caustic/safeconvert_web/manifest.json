@@ -1,0 +1,15 @@
+{
+  "name": "SafeConvert",
+  "short_name": "SafeConvert",
+  "description": "Unit converter with discreet personal safety tools",
+  "scope": "./",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#FAFAF8",
+  "theme_color": "#F5F0EB",
+  "orientation": "any",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

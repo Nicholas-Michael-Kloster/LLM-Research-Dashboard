@@ -1723,6 +1723,196 @@ def _draw_presentation_glyph(
         cr.rectangle(cx - w * 0.28, p + w * 0.89, w * 0.56, w * 0.07)
         _fill_or_stroke(ink)
 
+    elif app_id == "antigravity":
+        # Google Antigravity: stylized geometric A-chevron lifting above orbital horizon
+        cr.set_line_width(max(1.8, s * 0.058))
+        cr.set_line_cap(cairo.LINE_CAP_ROUND)
+        cr.set_line_join(cairo.LINE_JOIN_ROUND)
+        cr.set_source_rgb(*ink)
+        cr.move_to(p + w * 0.16, p + w * 0.84)
+        cr.line_to(cx, p + w * 0.14)
+        cr.line_to(p + w * 0.84, p + w * 0.84)
+        cr.stroke()
+        cr.set_source_rgb(*acc)
+        cr.arc(cx, p + w * 0.54, w * 0.16, math.pi * 1.10, math.pi * 1.90)
+        cr.stroke()
+        cr.arc(cx, p + w * 0.62, max(1.6, w * 0.065), 0, 2 * math.pi)
+        _fill_or_stroke(acc)
+
+    elif app_id == "gemini":
+        # 4-point hyperbolic star spark
+        cr.move_to(cx, p + w * 0.06)
+        cr.curve_to(cx, cy - w * 0.06, cx + w * 0.06, cy, p + w * 0.94, cy)
+        cr.curve_to(cx + w * 0.06, cy, cx, cy + w * 0.06, cx, p + w * 0.94)
+        cr.curve_to(cx, cy + w * 0.06, cx - w * 0.06, cy, p + w * 0.06, cy)
+        cr.curve_to(cx - w * 0.06, cy, cx, cy - w * 0.06, cx, p + w * 0.06)
+        cr.close_path()
+        _fill_or_stroke(acc)
+        cr.arc(cx, cy, w * 0.10, 0, 2 * math.pi)
+        _fill_or_stroke(ink)
+
+    elif app_id == "youtube":
+        # Rounded video screen frame with crisp centered play triangle
+        _rounded_rect(cr, p + w * 0.06, p + w * 0.18, w * 0.88, w * 0.64, w * 0.16)
+        _fill_or_stroke(acc)
+        cr.move_to(p + w * 0.40, p + w * 0.34)
+        cr.line_to(p + w * 0.40, p + w * 0.66)
+        cr.line_to(p + w * 0.68, cy)
+        cr.close_path()
+        if not wireframe:
+            _cutout_fill()
+        else:
+            _fill_or_stroke(ink)
+
+    elif app_id == "google_play":
+        # Faceted play prism with internal diagonal cuts
+        cr.move_to(p + w * 0.18, p + w * 0.12)
+        cr.line_to(p + w * 0.86, cy)
+        cr.line_to(p + w * 0.18, p + w * 0.88)
+        cr.close_path()
+        _fill_or_stroke(ink)
+        cr.set_source_rgb(*acc)
+        cr.set_line_width(max(1.4, s * 0.044))
+        cr.move_to(p + w * 0.22, p + w * 0.18)
+        cr.line_to(p + w * 0.64, p + w * 0.62)
+        cr.move_to(p + w * 0.22, p + w * 0.82)
+        cr.line_to(p + w * 0.64, p + w * 0.38)
+        cr.stroke()
+
+    elif app_id == "claude":
+        # Radial 8-ray starburst sun emblem
+        cr.set_line_width(max(1.8, s * 0.056))
+        cr.set_line_cap(cairo.LINE_CAP_ROUND)
+        for k in range(8):
+            ang = k * (math.pi / 4.0)
+            r0 = w * 0.12
+            r1 = w * (0.44 if k % 2 == 0 else 0.34)
+            cr.set_source_rgb(*(acc if k % 2 == 0 else ink))
+            cr.move_to(cx + math.cos(ang) * r0, cy + math.sin(ang) * r0)
+            cr.line_to(cx + math.cos(ang) * r1, cy + math.sin(ang) * r1)
+            cr.stroke()
+        cr.arc(cx, cy, w * 0.10, 0, 2 * math.pi)
+        _fill_or_stroke(acc)
+
+    elif app_id == "codex":
+        # Hexagonal interlocking code knot + inner terminal brackets
+        cr.set_line_width(max(1.5, s * 0.046))
+        cr.set_source_rgb(*ink)
+        for k in range(6):
+            ang = -math.pi * 0.5 + k * (math.pi / 3.0)
+            x0 = cx + math.cos(ang) * w * 0.42
+            y0 = cy + math.sin(ang) * w * 0.42
+            if k == 0:
+                cr.move_to(x0, y0)
+            else:
+                cr.line_to(x0, y0)
+        cr.close_path()
+        cr.stroke()
+        cr.set_source_rgb(*acc)
+        cr.move_to(cx - w * 0.16, cy - w * 0.12)
+        cr.line_to(cx - w * 0.28, cy)
+        cr.line_to(cx - w * 0.16, cy + w * 0.12)
+        cr.move_to(cx + w * 0.16, cy - w * 0.12)
+        cr.line_to(cx + w * 0.28, cy)
+        cr.line_to(cx + w * 0.16, cy + w * 0.12)
+        cr.stroke()
+
+    elif app_id == "perplexity":
+        # Architectural prism cube / faceted search crystal
+        cr.set_line_width(max(1.4, s * 0.042))
+        cr.set_source_rgb(*ink)
+        cr.rectangle(p + w * 0.18, p + w * 0.18, w * 0.64, w * 0.64)
+        cr.stroke()
+        cr.set_source_rgb(*acc)
+        cr.move_to(cx, p + w * 0.08)
+        cr.line_to(cx, p + w * 0.92)
+        cr.move_to(p + w * 0.18, p + w * 0.18)
+        cr.line_to(p + w * 0.82, p + w * 0.82)
+        cr.move_to(p + w * 0.82, p + w * 0.18)
+        cr.line_to(p + w * 0.18, p + w * 0.82)
+        cr.stroke()
+
+    elif app_id == "grok":
+        # Slashed orbital ring emblem
+        cr.set_line_width(max(1.8, s * 0.056))
+        cr.set_source_rgb(*ink)
+        cr.arc(cx, cy, w * 0.34, 0.35, 2.0 * math.pi - 0.35)
+        cr.stroke()
+        cr.set_source_rgb(*acc)
+        cr.move_to(p + w * 0.16, p + w * 0.84)
+        cr.line_to(p + w * 0.84, p + w * 0.16)
+        cr.stroke()
+
+    elif app_id == "copilot":
+        # Dual interlocking curved ribbon wings
+        cr.set_line_width(max(1.6, s * 0.050))
+        cr.set_source_rgb(*acc)
+        _rounded_rect(cr, p + w * 0.10, p + w * 0.22, w * 0.44, w * 0.56, w * 0.18)
+        cr.stroke()
+        cr.set_source_rgb(*ink)
+        _rounded_rect(cr, p + w * 0.46, p + w * 0.22, w * 0.44, w * 0.56, w * 0.18)
+        cr.stroke()
+        cr.arc(cx, cy, w * 0.09, 0, 2 * math.pi)
+        _fill_or_stroke(acc)
+
+    elif app_id == "amazon":
+        # Bold shipping parcel box + curved smile arrow beneath
+        cr.set_line_width(max(1.4, s * 0.044))
+        cr.set_source_rgb(*ink)
+        cr.rectangle(p + w * 0.20, p + w * 0.14, w * 0.60, w * 0.44)
+        cr.stroke()
+        cr.move_to(cx, p + w * 0.14)
+        cr.line_to(cx, p + w * 0.36)
+        cr.stroke()
+        cr.set_source_rgb(*acc)
+        cr.set_line_width(max(1.8, s * 0.056))
+        cr.set_line_cap(cairo.LINE_CAP_ROUND)
+        cr.move_to(p + w * 0.16, p + w * 0.72)
+        cr.curve_to(cx - w * 0.10, p + w * 0.90, cx + w * 0.18, p + w * 0.90, p + w * 0.84, p + w * 0.70)
+        cr.stroke()
+
+    elif app_id == "safeconvert":
+        # Discreet neutral calculator/unit converter grid
+        _rounded_rect(cr, p + w * 0.14, p + w * 0.08, w * 0.72, w * 0.84, w * 0.12)
+        cr.set_source_rgb(*ink)
+        cr.set_line_width(max(1.4, s * 0.042))
+        cr.stroke()
+        cr.rectangle(p + w * 0.22, p + w * 0.16, w * 0.56, w * 0.20)
+        _fill_or_stroke(mid)
+        for ri in range(3):
+            for ci in range(3):
+                cr.rectangle(p + w * (0.24 + ci * 0.19), p + w * (0.44 + ri * 0.14), w * 0.13, w * 0.09)
+                _fill_or_stroke(ink)
+
+    elif app_id == "ablation":
+        # Blue/Pink terminal frame with high-contrast prompt
+        _rounded_rect(cr, p + w * 0.08, p + w * 0.10, w * 0.84, w * 0.80, w * 0.14)
+        cr.set_source_rgb(*ink)
+        cr.set_line_width(max(1.5, s * 0.045))
+        cr.stroke()
+        cr.set_source_rgb(*acc)
+        cr.set_line_width(max(1.8, s * 0.056))
+        cr.set_line_cap(cairo.LINE_CAP_ROUND)
+        cr.move_to(p + w * 0.24, p + w * 0.36)
+        cr.line_to(p + w * 0.44, p + w * 0.52)
+        cr.line_to(p + w * 0.24, p + w * 0.68)
+        cr.move_to(p + w * 0.52, p + w * 0.68)
+        cr.line_to(p + w * 0.76, p + w * 0.68)
+        cr.stroke()
+
+    elif app_id == "everyome":
+        # Concentric open-arc multi-omics rings (Everyome motif)
+        cr.set_line_cap(cairo.LINE_CAP_ROUND)
+        for ri, (rad, a0, a1, col) in enumerate((
+            (w * 0.40, -0.45, math.pi + 0.45, acc),
+            (w * 0.28, -0.15, math.pi + 0.75, ink),
+            (w * 0.16, 0.35, math.pi + 1.15, mid),
+        )):
+            cr.set_line_width(max(1.6, s * 0.052))
+            cr.set_source_rgb(*col)
+            cr.arc(cx, cy, rad, a0, a1)
+            cr.stroke()
+
     elif app_id == "action:popout":
         # Notched Window Frame + Bold Solid 1987 Breakout Block Arrow (ARROW07 spirit)
         cr.set_source_rgb(*ink)
@@ -2224,6 +2414,98 @@ def _draw_optical_glyph(
         cr.move_to(p + w * 0.54, cy + w * 0.22)
         cr.line_to(p + w * 0.92, cy + w * 0.22)
         cr.stroke()
+    elif app_id == "antigravity":
+        cr.move_to(p + w * 0.16, p + w * 0.84)
+        cr.line_to(cx, p + w * 0.12)
+        cr.line_to(p + w * 0.84, p + w * 0.84)
+        cr.stroke()
+        cr.set_source_rgb(*rim)
+        cr.arc(cx, p + w * 0.60, w * 0.14, 0, 2 * math.pi)
+        cr.fill()
+    elif app_id == "gemini":
+        cr.set_source_rgb(*rim)
+        cr.move_to(cx, p + w * 0.08)
+        cr.line_to(cx + w * 0.16, cy - w * 0.16)
+        cr.line_to(p + w * 0.92, cy)
+        cr.line_to(cx + w * 0.16, cy + w * 0.16)
+        cr.line_to(cx, p + w * 0.92)
+        cr.line_to(cx - w * 0.16, cy + w * 0.16)
+        cr.line_to(p + w * 0.08, cy)
+        cr.line_to(cx - w * 0.16, cy - w * 0.16)
+        cr.close_path()
+        cr.stroke()
+    elif app_id == "youtube":
+        _rounded_rect(cr, p + w * 0.08, p + w * 0.20, w * 0.84, w * 0.60, s * 0.10)
+        cr.stroke()
+        cr.set_source_rgb(*rim)
+        cr.move_to(p + w * 0.40, p + w * 0.35)
+        cr.line_to(p + w * 0.68, cy)
+        cr.line_to(p + w * 0.40, p + w * 0.65)
+        cr.close_path()
+        cr.fill()
+    elif app_id == "google_play":
+        cr.move_to(p + w * 0.20, p + w * 0.14)
+        cr.line_to(p + w * 0.84, cy)
+        cr.line_to(p + w * 0.20, p + w * 0.86)
+        cr.close_path()
+        cr.stroke()
+    elif app_id == "claude":
+        for k in range(8):
+            ang = k * (math.pi / 4.0)
+            cr.move_to(cx + math.cos(ang) * w * 0.12, cy + math.sin(ang) * w * 0.12)
+            cr.line_to(cx + math.cos(ang) * w * 0.42, cy + math.sin(ang) * w * 0.42)
+        cr.stroke()
+    elif app_id == "codex":
+        for k in range(6):
+            ang = -math.pi * 0.5 + k * (math.pi / 3.0)
+            x0, y0 = cx + math.cos(ang) * w * 0.42, cy + math.sin(ang) * w * 0.42
+            cr.move_to(x0, y0) if k == 0 else cr.line_to(x0, y0)
+        cr.close_path()
+        cr.stroke()
+    elif app_id == "perplexity":
+        cr.rectangle(p + w * 0.18, p + w * 0.18, w * 0.64, w * 0.64)
+        cr.move_to(cx, p + w * 0.08)
+        cr.line_to(cx, p + w * 0.92)
+        cr.stroke()
+    elif app_id == "grok":
+        cr.arc(cx, cy, w * 0.34, 0.35, 2.0 * math.pi - 0.35)
+        cr.stroke()
+        cr.move_to(p + w * 0.18, p + w * 0.82)
+        cr.line_to(p + w * 0.82, p + w * 0.18)
+        cr.stroke()
+    elif app_id == "copilot":
+        _rounded_rect(cr, p + w * 0.10, p + w * 0.24, w * 0.42, w * 0.52, s * 0.10)
+        cr.stroke()
+        _rounded_rect(cr, p + w * 0.48, p + w * 0.24, w * 0.42, w * 0.52, s * 0.10)
+        cr.stroke()
+    elif app_id == "amazon":
+        cr.rectangle(p + w * 0.22, p + w * 0.16, w * 0.56, w * 0.40)
+        cr.stroke()
+        cr.arc(cx, p + w * 0.66, w * 0.32, 0.2 * math.pi, 0.8 * math.pi)
+        cr.stroke()
+    elif app_id == "safeconvert":
+        _rounded_rect(cr, p + w * 0.16, p + w * 0.10, w * 0.68, w * 0.80, s * 0.08)
+        cr.stroke()
+        cr.rectangle(p + w * 0.26, p + w * 0.20, w * 0.48, w * 0.18)
+        cr.stroke()
+    elif app_id == "ablation":
+        _rounded_rect(cr, p + w * 0.08, p + w * 0.12, w * 0.84, w * 0.76, s * 0.10)
+        cr.stroke()
+        cr.set_source_rgb(*rim)
+        cr.move_to(p + w * 0.24, cy - w * 0.14)
+        cr.line_to(p + w * 0.46, cy)
+        cr.line_to(p + w * 0.24, cy + w * 0.14)
+        cr.move_to(p + w * 0.52, cy + w * 0.14)
+        cr.line_to(p + w * 0.76, cy + w * 0.14)
+        cr.stroke()
+    elif app_id == "everyome":
+        cr.set_line_cap(cairo.LINE_CAP_ROUND)
+        cr.set_source_rgb(*rim)
+        cr.arc(cx, cy, w * 0.40, -0.4, math.pi + 0.4)
+        cr.stroke()
+        cr.set_source_rgb(*fg)
+        cr.arc(cx, cy, w * 0.24, 0.1, math.pi + 0.9)
+        cr.stroke()
     elif app_id == "action:popout":
         _rounded_rect(cr, p, p + w * 0.24, w * 0.68, w * 0.68, s * 0.06)
         cr.stroke()
@@ -2362,6 +2644,9 @@ BUILTIN_APP_ICON_FILES: dict[str, Path] = {
     "action:gemz_os": _ICONS_DIR / "rome-os-app-icon.png",
     "rome_os": _ICONS_DIR / "rome-os-app-icon.png",
     "dr_suite": _DR_ICONS_DIR / "gem3ico.png",
+    "safeconvert": _ICONS_DIR / "safeconvert-app-icon.png",
+    "ablation": _ICONS_DIR / "ablation-app-icon.png",
+    "everyome": _ICONS_DIR / "everyome-app-icon.png",
 }
 
 

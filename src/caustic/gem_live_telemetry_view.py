@@ -635,7 +635,7 @@ class GemPresentationTeamView:
 
         hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         title = Gtk.Label(
-            label="PRESENTATION TEAM  ·  NATIVE GEM-N DECKS + 1990 DIGITAL RESEARCH VGA (8-DISK VAULT)",
+            label="CREATIVE INTELLIGENCE (PRESENTATION TEAM)  \u00b7  UNIFIED WITH ZOE + 1990 DIGITAL RESEARCH VGA",
             xalign=0,
         )
         title.get_style_context().add_class("gem-draft-kicker")

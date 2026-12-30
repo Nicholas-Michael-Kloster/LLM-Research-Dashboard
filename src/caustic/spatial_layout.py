@@ -205,6 +205,23 @@ STUDIO_AND_KERNEL_APP_IDS: tuple[str, ...] = (
     "action:popout",
 )
 
+# Dedicated AI, CLI, Offline Safety & Isolated-Browser Web Apps (Page 2 of Show Apps)
+AI_AND_WEB_APP_IDS: tuple[str, ...] = (
+    "antigravity",
+    "gemini",
+    "youtube",
+    "google_play",
+    "claude",
+    "codex",
+    "perplexity",
+    "grok",
+    "copilot",
+    "amazon",
+    "safeconvert",
+    "ablation",
+    "everyome",
+)
+
 # Settings sub-categories (kept inside Settings / Settings tab instead of duplicating top-level apps)
 SETTINGS_SUBPAGE_IDS: tuple[str, ...] = (
     "settings",
@@ -242,7 +259,7 @@ APP_ROLE_CUES: dict[str, str] = {
     "wordchart": "Briefs & PDF",
     "systat": "Kernel Monitor",
     "live_monitor": "Live Telemetry",
-    "presentation_team": "1990 DRI VGA",
+    "presentation_team": "Creative Studio",
     "vdi": "C99 VDI 3.1",
     "help": "Desktop Guide",
     "cern_hci": "Detector & DAQ",
@@ -250,6 +267,19 @@ APP_ROLE_CUES: dict[str, str] = {
     "zoe": "Creative Intelligence",
     "lume": "Voice & EQ Studio",
     "dr_suite": "DR Suite & Sources",
+    "antigravity": "Google Antigravity",
+    "gemini": "Google Gemini",
+    "youtube": "Video & Media",
+    "google_play": "Google App Store",
+    "claude": "Claude CLI & Web",
+    "codex": "OpenAI Codex",
+    "perplexity": "Cited AI Search",
+    "grok": "xAI Grok",
+    "copilot": "Microsoft Copilot",
+    "amazon": "Amazon Store",
+    "safeconvert": "Offline Converter",
+    "ablation": "Security Lab",
+    "everyome": "Multi-Omics Suite",
     "settings": "System & Shell",
     "evals": "Benchmarks",
     "intercept": "Proxy :8790",
@@ -403,7 +433,12 @@ def navigation_graph_metrics(
     """Law 4: Verify bounded Navigation Graph Diameter diam(G) <= 2 across GEM + Rome OS."""
     all_targets: list[str] = []
     seen: set[str] = set()
-    for seq in ([aid for z in zones for aid in z.app_ids], list(studio_ids), [f"rome:{w.id}" for w in rome_workspaces]):
+    for seq in (
+        [aid for z in zones for aid in z.app_ids],
+        list(studio_ids),
+        list(AI_AND_WEB_APP_IDS),
+        [f"rome:{w.id}" for w in rome_workspaces],
+    ):
         for t in seq:
             if t not in seen:
                 seen.add(t)
