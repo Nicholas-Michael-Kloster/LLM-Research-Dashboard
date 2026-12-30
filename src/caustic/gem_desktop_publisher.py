@@ -95,11 +95,73 @@ DESKTOP_PUBLISHER_CSS: str = """
 
 VALID_FONT_FAMILIES: tuple[str, ...] = ("sans", "serif", "mono")
 VALID_FIGURE_KINDS: tuple[str, ...] = ("graph", "draw", "scan", "diagram")
+VALID_FIGURE_MODES: tuple[str, ...] = ("opaque", "transparent")
+VALID_FIGURE_FITS: tuple[str, ...] = ("best_fit", "maintain")
+VALID_PARAGRAPH_ALIGNS: tuple[str, ...] = ("left", "right", "center", "justify")
+VALID_TAB_ALIGNS: tuple[str, ...] = ("L", "R", "C", "D")
+MAX_TAB_STOPS: int = 16
+
+SUPPORTED_HYPHEN_LANGUAGES: tuple[str, ...] = (
+    "English",
+    "French",
+    "German",
+    "Italian",
+    "Spanish",
+    "Dutch",
+    "Portuguese",
+    "Swedish",
+)
+
+# Canonical GEM 16-color index palette for <C#> inline markup tags
+GEM_INLINE_COLOR_PALETTE: dict[int, tuple[float, float, float]] = {
+    0: (1.0, 1.0, 1.0),         # White
+    1: (0.067, 0.067, 0.067),   # Black (default ink)
+    2: (0.82, 0.14, 0.18),      # Red
+    3: (0.10, 0.58, 0.24),      # Green
+    4: (0.114, 0.306, 0.847),   # GEM Optical Blue
+    5: (0.04, 0.58, 0.72),      # Cyan
+    6: (0.76, 0.58, 0.04),      # Yellow/Ochre
+    7: (0.925, 0.282, 0.600),   # GEM Optical Pink/Magenta
+    8: (0.42, 0.45, 0.52),      # Neutral Gray
+    9: (0.50, 0.10, 0.12),      # Dark Red
+    10: (0.08, 0.38, 0.16),     # Dark Green
+    11: (0.08, 0.16, 0.48),     # Navy Blue
+    12: (0.06, 0.36, 0.44),     # Dark Cyan
+    13: (0.48, 0.38, 0.06),     # Olive
+    14: (0.46, 0.12, 0.44),     # Purple
+    15: (0.70, 0.72, 0.76),     # Light Silver
+}
+
+# Classic typographic pair kerning values in percent of point size (% of pt)
+DEFAULT_PAIR_KERNS: dict[str, float] = {
+    "AV": -8.0,
+    "VA": -8.0,
+    "AW": -7.0,
+    "WA": -7.0,
+    "To": -6.5,
+    "Ta": -6.0,
+    "Te": -5.5,
+    "Tr": -5.0,
+    "LT": -6.0,
+    "LV": -6.0,
+    "Yo": -6.0,
+    "Ya": -6.0,
+    "PA": -5.5,
+    "We": -4.5,
+    "Wo": -4.5,
+}
 
 _CAIRO_FONT_MAP: dict[str, str] = {
     "sans": "Sans",
     "serif": "Serif",
     "mono": "Monospace",
+}
+
+_INLINE_FONT_INDEX_MAP: dict[int, str] = {
+    0: "sans",
+    1: "sans",
+    2: "serif",
+    3: "mono",
 }
 
 _TELEMETRY_TOKEN_RE = re.compile(r"\{\{\s*([A-Za-z0-9_.-]+)\s*\}\}")
@@ -146,6 +208,7 @@ class StyleSheet:
     page_width_pt: float = 612.0
     page_height_pt: float = 792.0
     fold_guides: bool = False
+    pair_kerns: dict[str, float] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         self.columns = max(1, min(4, int(self.columns)))
@@ -162,6 +225,11 @@ class StyleSheet:
         self.column_gutter = max(6.0, min(48.0, float(self.column_gutter)))
         self.page_width_pt = max(240.0, float(self.page_width_pt))
         self.page_height_pt = max(240.0, float(self.page_height_pt))
+        self.pair_kerns = {
+            str(k): max(-40.0, min(40.0, float(v)))
+            for k, v in dict(self.pair_kerns or {}).items()
+            if len(str(k)) == 2
+        }
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -287,13 +355,711 @@ def load_style_sheet(path: str | Path) -> StyleSheet:
 
 
 # ---------------------------------------------------------------------------
+# GEM Desktop Publisher R2: Multi-Paragraph .STL Styles, Inline Spans,
+# Linked TextFrames, Master Pages, & 8-Language Hyphenation
+# ---------------------------------------------------------------------------
+
+
+def _norm_tab_align(raw: str) -> str:
+    tok = str(raw or "L").strip().upper()
+    if tok in ("D", "DEC", "DECIMAL"):
+        return "D"
+    if tok in ("R", "RIGHT"):
+        return "R"
+    if tok in ("C", "CTR", "CENTER"):
+        return "C"
+    return "L"
+
+
+@dataclass
+class TabStop:
+    """Single paragraph tab stop (L/R/C/Decimal with custom decimal character)."""
+
+    position_pt: float
+    align: str = "L"  # L | R | C | D (Decimal)
+    decimal_char: str = "."
+
+    def __post_init__(self) -> None:
+        self.position_pt = max(0.0, float(self.position_pt))
+        self.align = _norm_tab_align(self.align)
+        self.decimal_char = (str(self.decimal_char or ".")[:1]) or "."
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "position_pt": self.position_pt,
+            "align": self.align,
+            "decimal_char": self.decimal_char,
+        }
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> TabStop:
+        return cls(
+            position_pt=float(data.get("position_pt", 0.0)),
+            align=str(data.get("align", "L")),
+            decimal_char=str(data.get("decimal_char", ".")),
+        )
+
+
+@dataclass
+class ParagraphStyle:
+    """Hierarchical `.STL` paragraph style with parent inheritance and <=16 tab stops."""
+
+    name: str
+    parent_style: str = ""
+    font_family: str | None = None
+    size_pt: float | None = None
+    bold: bool | None = None
+    italic: bool | None = None
+    align: str | None = None  # left | right | center | justify
+    space_above: float | None = None
+    space_below: float | None = None
+    text_grid_lock: bool | None = None
+    tab_stops: list[TabStop] = field(default_factory=list)
+
+    def __post_init__(self) -> None:
+        self.name = str(self.name).strip()
+        self.parent_style = str(self.parent_style or "").strip()
+        if self.font_family is not None and self.font_family not in VALID_FONT_FAMILIES:
+            self.font_family = "serif"
+        if self.size_pt is not None:
+            self.size_pt = max(5.0, min(72.0, float(self.size_pt)))
+        if self.align is not None and self.align not in VALID_PARAGRAPH_ALIGNS:
+            self.align = "left"
+        if self.space_above is not None:
+            self.space_above = max(0.0, float(self.space_above))
+        if self.space_below is not None:
+            self.space_below = max(0.0, float(self.space_below))
+        if len(self.tab_stops) > MAX_TAB_STOPS:
+            raise ValueError(f"ParagraphStyle supports at most {MAX_TAB_STOPS} tab stops; got {len(self.tab_stops)}")
+        norm_tabs = [t if isinstance(t, TabStop) else TabStop.from_dict(t) for t in self.tab_stops]
+        norm_tabs.sort(key=lambda t: t.position_pt)
+        self.tab_stops = norm_tabs
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "name": self.name,
+            "parent_style": self.parent_style,
+            "font_family": self.font_family,
+            "size_pt": self.size_pt,
+            "bold": self.bold,
+            "italic": self.italic,
+            "align": self.align,
+            "space_above": self.space_above,
+            "space_below": self.space_below,
+            "text_grid_lock": self.text_grid_lock,
+            "tab_stops": [t.to_dict() for t in self.tab_stops],
+        }
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> ParagraphStyle:
+        tabs = [TabStop.from_dict(t) for t in data.get("tab_stops", []) if isinstance(t, Mapping)]
+        return cls(
+            name=str(data.get("name", "BODY")),
+            parent_style=str(data.get("parent_style", "")),
+            font_family=data.get("font_family"),
+            size_pt=float(data["size_pt"]) if data.get("size_pt") is not None else None,
+            bold=bool(data["bold"]) if data.get("bold") is not None else None,
+            italic=bool(data["italic"]) if data.get("italic") is not None else None,
+            align=data.get("align"),
+            space_above=float(data["space_above"]) if data.get("space_above") is not None else None,
+            space_below=float(data["space_below"]) if data.get("space_below") is not None else None,
+            text_grid_lock=bool(data["text_grid_lock"]) if data.get("text_grid_lock") is not None else None,
+            tab_stops=tabs,
+        )
+
+
+def resolve_paragraph_style(
+    styles: Mapping[str, ParagraphStyle],
+    name: str,
+    base_sheet: StyleSheet,
+) -> dict[str, Any]:
+    """Resolve a ParagraphStyle walking its `parent_style` inheritance chain safely."""
+    chain: list[ParagraphStyle] = []
+    seen: set[str] = set()
+    cur_name = str(name or "").strip()
+    while cur_name and cur_name in styles and cur_name not in seen:
+        seen.add(cur_name)
+        ps = styles[cur_name]
+        chain.append(ps)
+        cur_name = ps.parent_style
+
+    resolved: dict[str, Any] = {
+        "name": name,
+        "font_family": base_sheet.font_family,
+        "size_pt": base_sheet.body_size_pt,
+        "bold": False,
+        "italic": False,
+        "align": "left",
+        "space_above": 0.0,
+        "space_below": base_sheet.body_size_pt * 0.55,
+        "text_grid_lock": False,
+        "tab_stops": [],
+    }
+    for ps in reversed(chain):
+        if ps.font_family is not None:
+            resolved["font_family"] = ps.font_family
+        if ps.size_pt is not None:
+            resolved["size_pt"] = ps.size_pt
+        if ps.bold is not None:
+            resolved["bold"] = ps.bold
+        if ps.italic is not None:
+            resolved["italic"] = ps.italic
+        if ps.align is not None:
+            resolved["align"] = ps.align
+        if ps.space_above is not None:
+            resolved["space_above"] = ps.space_above
+        if ps.space_below is not None:
+            resolved["space_below"] = ps.space_below
+        if ps.text_grid_lock is not None:
+            resolved["text_grid_lock"] = ps.text_grid_lock
+        if ps.tab_stops:
+            resolved["tab_stops"] = list(ps.tab_stops)
+    return resolved
+
+
+def save_stl_dictionary(
+    styles: Mapping[str, ParagraphStyle],
+    path: str | Path,
+) -> dict[str, Any]:
+    """Save a multi-paragraph `.STL` style sheet dictionary with SHA-384 provenance."""
+    out = Path(path)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "schema": "gem.desktop_publisher.stl.v2",
+        "saved_utc": _utc_now_iso(),
+        "styles": {k: v.to_dict() for k, v in styles.items()},
+        "constitutional_flags": dict(CONSTITUTIONAL_FLAGS),
+    }
+    raw = (json.dumps(payload, indent=2, sort_keys=True) + "\n").encode("utf-8")
+    out.write_bytes(raw)
+    return {
+        "path": str(out),
+        "format": "stl",
+        "style_count": len(styles),
+        "bytes": len(raw),
+        "sha384": _sha384_bytes(raw),
+        "constitutional_flags": dict(CONSTITUTIONAL_FLAGS),
+    }
+
+
+def load_stl_dictionary(path: str | Path) -> dict[str, ParagraphStyle]:
+    """Load a `.STL` paragraph style dictionary saved by `save_stl_dictionary`."""
+    parsed = json.loads(Path(path).read_text(encoding="utf-8"))
+    raw_styles = parsed.get("styles", parsed) if isinstance(parsed, Mapping) else {}
+    return {
+        str(k): ParagraphStyle.from_dict(v)
+        for k, v in raw_styles.items()
+        if isinstance(v, Mapping)
+    }
+
+
+@dataclass
+class InlineSpan:
+    """Single styled text run parsed from GEM Desktop Publisher R2 inline tags."""
+
+    text: str
+    font_family: str = "serif"
+    size_pt: float = 9.5
+    bold: bool = False
+    italic: bool = False
+    underline: bool = False
+    color_rgb: tuple[float, float, float] = (0.10, 0.11, 0.13)
+
+
+_INLINE_TAG_RE = re.compile(r"<(/?[BIUN]|S[0-9]+(?:\.[0-9]+)?|C[0-9]+|F[0-9]+)>", re.IGNORECASE)
+_STYLE_TAG_LINE_RE = re.compile(r"^@([A-Za-z0-9_.\- ]+?)\s*=\s*(.*)$")
+
+
+def parse_inline_spans(
+    text: str,
+    *,
+    base_family: str = "serif",
+    base_size: float = 9.5,
+    base_bold: bool = False,
+    base_italic: bool = False,
+    base_color: tuple[float, float, float] = (0.10, 0.11, 0.13),
+) -> list[InlineSpan]:
+    """Parse GEM R2 inline markup (`<B>`, `<I>`, `<U>`, `<N>`, `<S#>`, `<C#>`, `<F#>`) into spans."""
+    spans: list[InlineSpan] = []
+    fam = base_family
+    sz = float(base_size)
+    bold = bool(base_bold)
+    italic = bool(base_italic)
+    underline = False
+    col = base_color
+
+    pos = 0
+    for m in _INLINE_TAG_RE.finditer(text):
+        if m.start() > pos:
+            chunk = text[pos : m.start()]
+            if chunk:
+                spans.append(
+                    InlineSpan(
+                        text=chunk,
+                        font_family=fam,
+                        size_pt=sz,
+                        bold=bold,
+                        italic=italic,
+                        underline=underline,
+                        color_rgb=col,
+                    )
+                )
+        tag = m.group(1).upper()
+        if tag == "B":
+            bold = True
+        elif tag == "/B":
+            bold = base_bold
+        elif tag == "I":
+            italic = True
+        elif tag == "/I":
+            italic = base_italic
+        elif tag == "U":
+            underline = True
+        elif tag == "/U":
+            underline = False
+        elif tag == "N":
+            fam = base_family
+            sz = float(base_size)
+            bold = bool(base_bold)
+            italic = bool(base_italic)
+            underline = False
+            col = base_color
+        elif tag.startswith("S"):
+            sz = max(5.0, min(72.0, float(tag[1:])))
+        elif tag.startswith("C"):
+            cidx = int(tag[1:]) % 16
+            col = GEM_INLINE_COLOR_PALETTE.get(cidx, base_color)
+        elif tag.startswith("F"):
+            fidx = int(tag[1:])
+            fam = _INLINE_FONT_INDEX_MAP.get(fidx, base_family)
+        pos = m.end()
+
+    if pos < len(text):
+        tail = text[pos:]
+        if tail:
+            spans.append(
+                InlineSpan(
+                    text=tail,
+                    font_family=fam,
+                    size_pt=sz,
+                    bold=bold,
+                    italic=italic,
+                    underline=underline,
+                    color_rgb=col,
+                )
+            )
+    return spans
+
+
+def strip_inline_markup(text: str) -> str:
+    """Return plain readable text with GEM R2 inline tags removed."""
+    return _INLINE_TAG_RE.sub("", text)
+
+
+def parse_tagged_paragraphs(body_text: str) -> list[dict[str, str]]:
+    """Parse `@STYLENAME = text`, `## heading`, `[[PAGE_BREAK]]`, and plain paragraphs."""
+    blocks: list[dict[str, str]] = []
+    acc: list[str] = []
+    cur_style = ""
+
+    def _flush() -> None:
+        nonlocal cur_style
+        if acc:
+            blocks.append(
+                {
+                    "kind": "styled" if cur_style else "body",
+                    "style_name": cur_style,
+                    "text": " ".join(acc).strip(),
+                }
+            )
+            acc.clear()
+            cur_style = ""
+
+    for raw_line in body_text.splitlines():
+        s = raw_line.strip()
+        if not s:
+            _flush()
+            continue
+        if s == "[[PAGE_BREAK]]":
+            _flush()
+            blocks.append({"kind": "page_break", "style_name": "", "text": ""})
+            continue
+        m_tag = _STYLE_TAG_LINE_RE.match(s)
+        if m_tag:
+            _flush()
+            cur_style = m_tag.group(1).strip()
+            rest = m_tag.group(2).strip()
+            if rest:
+                acc.append(rest)
+            continue
+        if s.startswith("## "):
+            _flush()
+            blocks.append({"kind": "heading", "style_name": "", "text": s[3:].strip()})
+            continue
+        if s.startswith("# "):
+            _flush()
+            blocks.append({"kind": "heading", "style_name": "", "text": s[2:].strip()})
+            continue
+        acc.append(s)
+    _flush()
+    return blocks
+
+
+@dataclass
+class TextFrame:
+    """Linked multi-rectangle story flow frame across pages (GEM DTP R2)."""
+
+    frame_id: str
+    page_idx: int = 0
+    x: float = 42.0
+    y: float = 120.0
+    w: float = 240.0
+    h: float = 560.0
+    next_frame_id: str = ""
+    story_id: str = "main"
+
+    def __post_init__(self) -> None:
+        self.page_idx = max(0, int(self.page_idx))
+        self.w = max(48.0, float(self.w))
+        self.h = max(24.0, float(self.h))
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "frame_id": self.frame_id,
+            "page_idx": self.page_idx,
+            "x": self.x,
+            "y": self.y,
+            "w": self.w,
+            "h": self.h,
+            "next_frame_id": self.next_frame_id,
+            "story_id": self.story_id,
+        }
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> TextFrame:
+        return cls(
+            frame_id=str(data.get("frame_id", "tf_0")),
+            page_idx=int(data.get("page_idx", 0)),
+            x=float(data.get("x", 42.0)),
+            y=float(data.get("y", 120.0)),
+            w=float(data.get("w", 240.0)),
+            h=float(data.get("h", 560.0)),
+            next_frame_id=str(data.get("next_frame_id", "")),
+            story_id=str(data.get("story_id", "main")),
+        )
+
+
+@dataclass
+class MasterPageSpec:
+    """Alternating odd/even master page headers and footers with dynamic field codes."""
+
+    first_header: str = ""
+    odd_header: str = ""
+    even_header: str = ""
+    odd_footer: str = ""
+    even_footer: str = ""
+    page_number_offset: int = 0
+    section_prefix: str = ""
+    reference_datetime: str = ""
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "first_header": self.first_header,
+            "odd_header": self.odd_header,
+            "even_header": self.even_header,
+            "odd_footer": self.odd_footer,
+            "even_footer": self.even_footer,
+            "page_number_offset": self.page_number_offset,
+            "section_prefix": self.section_prefix,
+            "reference_datetime": self.reference_datetime,
+        }
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> MasterPageSpec:
+        return cls(
+            first_header=str(data.get("first_header", "")),
+            odd_header=str(data.get("odd_header", "")),
+            even_header=str(data.get("even_header", "")),
+            odd_footer=str(data.get("odd_footer", "")),
+            even_footer=str(data.get("even_footer", "")),
+            page_number_offset=int(data.get("page_number_offset", 0)),
+            section_prefix=str(data.get("section_prefix", "")),
+            reference_datetime=str(data.get("reference_datetime", "")),
+        )
+
+
+_MONTH_NAMES: tuple[str, ...] = (
+    "January", "February", "March", "April", "May", "June",
+    "July", "August", "September", "October", "November", "December",
+)
+
+
+def evaluate_master_fields(
+    template: str,
+    *,
+    page_num: int,
+    last_page: int,
+    section_prefix: str = "",
+    dt: datetime.datetime | None = None,
+) -> str:
+    """Evaluate `<$page>`, `<$lastpage>`, `<$dateFUSA>`, `<$dateLEUR>`, and `<$time24>`."""
+    if not template:
+        return ""
+    now = dt if dt is not None else datetime.datetime.now(datetime.timezone.utc)
+    month_name = _MONTH_NAMES[max(0, min(11, now.month - 1))]
+    date_fusa = f"{month_name} {now.day}, {now.year}"
+    date_leur = f"{now.day} {month_name} {now.year}"
+    time24 = f"{now.hour:02d}:{now.minute:02d}"
+    pref = str(section_prefix or "")
+    replacements = {
+        "<$page>": f"{pref}{int(page_num)}",
+        "<$lastpage>": f"{pref}{int(last_page)}",
+        "<$dateFUSA>": date_fusa,
+        "<$dateLEUR>": date_leur,
+        "<$time24>": time24,
+    }
+    out = str(template)
+    for k, v in replacements.items():
+        out = out.replace(k, v)
+    return out
+
+
+def resolve_master_header_footer(
+    spec: MasterPageSpec,
+    page_idx: int,
+    total_pages: int,
+) -> tuple[str, str]:
+    """Select and evaluate header/footer text for `page_idx` (0-indexed)."""
+    dt: datetime.datetime | None = None
+    if spec.reference_datetime:
+        try:
+            dt = datetime.datetime.fromisoformat(spec.reference_datetime.replace("Z", "+00:00"))
+        except ValueError:
+            dt = None
+    display_page = int(page_idx) + 1 + int(spec.page_number_offset)
+    display_last = int(total_pages) + int(spec.page_number_offset)
+    is_odd = (display_page % 2) != 0
+
+    if page_idx == 0 and spec.first_header:
+        hdr_tpl = spec.first_header
+    else:
+        hdr_tpl = spec.odd_header if is_odd else spec.even_header
+    ftr_tpl = spec.odd_footer if is_odd else spec.even_footer
+
+    return (
+        evaluate_master_fields(
+            hdr_tpl, page_num=display_page, last_page=display_last,
+            section_prefix=spec.section_prefix, dt=dt,
+        ),
+        evaluate_master_fields(
+            ftr_tpl, page_num=display_page, last_page=display_last,
+            section_prefix=spec.section_prefix, dt=dt,
+        ),
+    )
+
+
+# ---------------------------------------------------------------------------
+# 8-Language Deterministic Hyphenation Engine + Editable Exception Dict
+# ---------------------------------------------------------------------------
+
+_HYPHEN_LANG_RULES: dict[str, dict[str, Any]] = {
+    "English": {
+        "vowels": set("aeiouyAEIOUY"),
+        "prefixes": ("trans", "inter", "counter", "super", "under", "micro", "macro", "multi", "hyper", "pre", "pro", "non", "sub", "dis", "mis", "un", "re"),
+        "suffixes": ("tion", "sion", "ment", "ness", "able", "ible", "ical", "ious", "less", "ship", "ward", "ing", "ity", "ous", "ful", "ist"),
+        "inseparable": {"bl", "br", "ch", "cl", "cr", "dr", "fl", "fr", "gh", "gl", "gr", "ph", "pl", "pr", "sc", "sh", "sk", "sl", "sm", "sn", "sp", "st", "sw", "th", "tr", "tw", "wh", "wr"},
+    },
+    "French": {
+        "vowels": set("aeiouyàâäéèêëîïôöùûüœæAEIOUYÀÂÄÉÈÊËÎÏÔÖÙÛÜŒÆ"),
+        "prefixes": ("trans", "inter", "contre", "entre", "sous", "sur", "pré", "pre", "dé", "de", "re", "in"),
+        "suffixes": ("tion", "sion", "ment", "ique", "able", "ible", "iste", "eur", "euse", "age", "ité"),
+        "inseparable": {"bl", "br", "ch", "cl", "cr", "dr", "fl", "fr", "gl", "gn", "gr", "ph", "pl", "pr", "qu", "th", "tr", "vr"},
+    },
+    "German": {
+        "vowels": set("aeiouyäöüAEIOUYÄÖÜ"),
+        "prefixes": ("über", "unter", "durch", "gegen", "wieder", "ver", "vor", "zer", "ent", "emp", "aus", "ein", "auf", "bei", "mit", "be", "ge", "er", "ab", "an", "zu"),
+        "suffixes": ("schaft", "keit", "heit", "lich", "isch", "chen", "lein", "ung", "bar", "sam", "los", "ern", "ten"),
+        "inseparable": {"sch", "ch", "ck", "ph", "pf", "st", "sp", "th", "tr", "qu"},
+    },
+    "Italian": {
+        "vowels": set("aeiouàèéìòóùAEIOUÀÈÉÌÒÓÙ"),
+        "prefixes": ("trans", "inter", "contro", "sopra", "sotto", "pre", "pro", "dis", "con", "ri"),
+        "suffixes": ("zione", "sione", "mente", "abile", "ibile", "ismo", "ista", "ità", "ato", "uto", "ito"),
+        "inseparable": {"bl", "br", "ch", "cl", "cr", "dr", "fl", "fr", "gh", "gl", "gn", "gr", "pl", "pr", "qu", "sc", "sp", "st", "tr"},
+    },
+    "Spanish": {
+        "vowels": set("aeiouyáéíóúüAEIOUYÁÉÍÓÚÜ"),
+        "prefixes": ("trans", "inter", "contra", "sobre", "entre", "des", "pre", "pro", "sub", "con", "re"),
+        "suffixes": ("ción", "sión", "mente", "able", "ible", "idad", "ismo", "ista", "ador", "miento"),
+        "inseparable": {"bl", "br", "ch", "cl", "cr", "dr", "fl", "fr", "gl", "gr", "ll", "pl", "pr", "qu", "rr", "tr"},
+    },
+    "Dutch": {
+        "vowels": set("aeiouyáéíóúäëïöüAEIOUYÁÉÍÓÚÄËÏÖÜ"),
+        "prefixes": ("onder", "over", "voor", "tegen", "door", "uit", "aan", "ver", "ont", "her", "be", "ge", "in", "op"),
+        "suffixes": ("heid", "lijk", "baar", "loos", "schap", "ing", "tie", "eren", "ster"),
+        "inseparable": {"sch", "ch", "ng", "nk", "ij", "bl", "br", "dr", "fl", "fr", "gl", "gr", "kl", "kr", "pl", "pr", "sp", "st", "tr"},
+    },
+    "Portuguese": {
+        "vowels": set("aeiouyáàâãéêíóôõúüAEIOUYÁÀÂÃÉÊÍÓÔÕÚÜ"),
+        "prefixes": ("trans", "inter", "contra", "sobre", "entre", "des", "pre", "pro", "sub", "com", "re"),
+        "suffixes": ("ção", "são", "mente", "ável", "ível", "dade", "ismo", "ista", "mento"),
+        "inseparable": {"bl", "br", "ch", "cl", "cr", "dr", "fl", "fr", "gl", "gr", "lh", "nh", "pl", "pr", "qu", "tr"},
+    },
+    "Swedish": {
+        "vowels": set("aeiouyåäöAEIOUYÅÄÖ"),
+        "prefixes": ("under", "över", "mellan", "fram", "till", "för", "upp", "ut", "av", "in", "om", "be", "an"),
+        "suffixes": ("ning", "ande", "ende", "skap", "het", "lig", "bar", "sam", "lös", "ing", "era"),
+        "inseparable": {"sch", "sk", "st", "sp", "ch", "ng", "bl", "br", "dr", "fl", "fr", "gl", "gr", "kl", "kr", "pl", "pr", "tr"},
+    },
+}
+
+
+class Hyphenator:
+    """Deterministic 8-language hyphenator supporting soft hyphens and exception dicts."""
+
+    def __init__(
+        self,
+        language: str = "English",
+        exception_dict: Mapping[str, Sequence[str]] | None = None,
+        *,
+        min_left: int = 2,
+        min_right: int = 2,
+    ) -> None:
+        if language not in SUPPORTED_HYPHEN_LANGUAGES:
+            raise ValueError(
+                f"Unsupported hyphenation language {language!r}; expected one of {SUPPORTED_HYPHEN_LANGUAGES}"
+            )
+        self.language = language
+        self.exception_dict: dict[str, list[str]] = {
+            str(k).lower(): [str(p) for p in v]
+            for k, v in (exception_dict or {}).items()
+        }
+        self.min_left = max(1, int(min_left))
+        self.min_right = max(1, int(min_right))
+
+    def add_exception(self, word: str, syllables: Sequence[str]) -> None:
+        self.exception_dict[str(word).strip().lower()] = [str(s) for s in syllables]
+
+    def hyphenate(self, word: str) -> list[str]:
+        """Split a word into hyphenation chunks (honoring `\\u00ad` and exception_dict)."""
+        if not word:
+            return []
+        # 1. Explicit conditional soft hyphen (\u00ad) overrides algorithmic splitting
+        if "\u00ad" in word:
+            parts = [p for p in word.split("\u00ad") if p]
+            return parts if parts else [word.replace("\u00ad", "")]
+
+        # Preserve leading/trailing punctuation around core alphabetic token
+        m = re.match(r"^([^A-Za-zÀ-ÿ]*)([A-Za-zÀ-ÿ]+)([^A-Za-zÀ-ÿ]*)$", word)
+        if not m:
+            return [word]
+        lead, core, trail = m.group(1), m.group(2), m.group(3)
+        low = core.lower()
+
+        # 2. Editable exception dictionary
+        if low in self.exception_dict:
+            exc = self.exception_dict[low]
+            if "".join(exc).lower() == low:
+                # Re-apply original case slice by slice
+                out: list[str] = []
+                pos = 0
+                for chunk in exc:
+                    out.append(core[pos : pos + len(chunk)])
+                    pos += len(chunk)
+                if out:
+                    out[0] = lead + out[0]
+                    out[-1] = out[-1] + trail
+                return out
+
+        if len(core) < self.min_left + self.min_right + 1:
+            return [word]
+
+        rules = _HYPHEN_LANG_RULES[self.language]
+        vowels: set[str] = rules["vowels"]
+        insep: set[str] = rules["inseparable"]
+        n = len(core)
+        breaks: set[int] = set()
+
+        # 3. Language-specific prefixes & suffixes
+        for pref in rules["prefixes"]:
+            lp = len(pref)
+            if low.startswith(pref) and lp >= self.min_left and n - lp >= self.min_right:
+                breaks.add(lp)
+                break
+        for suff in rules["suffixes"]:
+            ls = len(suff)
+            if low.endswith(suff) and n - ls >= self.min_left and ls >= self.min_right:
+                breaks.add(n - ls)
+                break
+
+        # 4. Maximal-onset / VC-CV syllable boundary scan
+        vowel_pos = [i for i, ch in enumerate(low) if ch in vowels]
+        for vi in range(len(vowel_pos) - 1):
+            v0 = vowel_pos[vi]
+            v1 = vowel_pos[vi + 1]
+            c_len = v1 - v0 - 1
+            if c_len <= 0:
+                continue
+            if c_len == 1:
+                b = v0 + 1  # V-CV
+            elif c_len == 2:
+                pair = low[v0 + 1 : v1]
+                if pair in insep:
+                    b = v0 + 1  # V-CCV (inseparable cluster)
+                else:
+                    b = v0 + 2  # VC-CV
+            else:
+                # Try keeping longest valid 3- or 2-char onset before v1
+                if low[v1 - 3 : v1] in insep:
+                    b = v1 - 3
+                elif low[v1 - 2 : v1] in insep:
+                    b = v1 - 2
+                else:
+                    b = v0 + 2
+            if self.min_left <= b <= n - self.min_right:
+                breaks.add(b)
+
+        # Build syllable slices avoiding tiny 1-char fragments
+        sorted_b = sorted(breaks)
+        filtered: list[int] = []
+        last = 0
+        for b in sorted_b:
+            if b - last >= 2 and n - b >= self.min_right:
+                filtered.append(b)
+                last = b
+
+        if not filtered:
+            return [word]
+
+        parts = []
+        prev = 0
+        for b in filtered:
+            parts.append(core[prev:b])
+            prev = b
+        parts.append(core[prev:])
+        parts[0] = lead + parts[0]
+        parts[-1] = parts[-1] + trail
+        return parts
+
+
+def hyphenate_word(
+    word: str,
+    *,
+    language: str = "English",
+    exception_dict: Mapping[str, Sequence[str]] | None = None,
+) -> list[str]:
+    """Convenience wrapper around `Hyphenator(language, exception_dict).hyphenate(word)`."""
+    return Hyphenator(language=language, exception_dict=exception_dict).hyphenate(word)
+
+
+# ---------------------------------------------------------------------------
 # FigureFrame & PublisherDocument
 # ---------------------------------------------------------------------------
 
 
 @dataclass
 class FigureFrame:
-    """Embedded Graph, Draw, or Scan frame with a text-wrap exclusion rect."""
+    """Embedded Graph, Draw, or Scan frame with opaque/transparent + polygon runaround."""
 
     frame_id: str
     kind: str = "graph"  # graph | draw | scan | diagram
@@ -306,22 +1072,95 @@ class FigureFrame:
     wrap_padding: float = 8.0
     source_ref: str = ""
     png_bytes: bytes | None = field(default=None, repr=False)
+    mode: str = "opaque"  # opaque | transparent
+    fit: str = "best_fit"  # best_fit | maintain
+    scale_pct: float = 100.0
+    pan_x: float = 0.0
+    pan_y: float = 0.0
+    runaround_rects: list[tuple[float, float, float, float]] = field(default_factory=list)
+    runaround_polygon: list[tuple[float, float]] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         if self.kind not in VALID_FIGURE_KINDS:
             self.kind = "diagram"
+        if self.mode not in VALID_FIGURE_MODES:
+            self.mode = "opaque"
+        if self.fit not in VALID_FIGURE_FITS:
+            self.fit = "best_fit"
         self.page_idx = max(0, int(self.page_idx))
         self.w = max(24.0, float(self.w))
         self.h = max(24.0, float(self.h))
         self.wrap_padding = max(0.0, float(self.wrap_padding))
+        self.scale_pct = max(10.0, min(800.0, float(self.scale_pct)))
+        self.pan_x = float(self.pan_x)
+        self.pan_y = float(self.pan_y)
+        self.runaround_rects = [
+            (float(r[0]), float(r[1]), float(r[2]), float(r[3])) for r in self.runaround_rects
+        ]
+        self.runaround_polygon = [(float(p[0]), float(p[1])) for p in self.runaround_polygon]
 
     def exclusion_rect(self) -> tuple[float, float, float, float]:
         """Return (x, y, w, h) padded exclusion box for text wrapping."""
         pad = self.wrap_padding
         return (self.x - pad, self.y - pad, self.w + 2.0 * pad, self.h + 2.0 * pad)
 
+    def exclusion_intervals_for_band(
+        self, band_top: float, band_bottom: float
+    ) -> list[tuple[float, float]]:
+        """Compute exact horizontal [x0, x1] exclusion spans intersecting [band_top, band_bottom].
+
+        Supports:
+          1. Irregular / circular `runaround_polygon` horizontal scanline intersection.
+          2. Phantom `runaround_rects` multi-box runaround.
+          3. Standard padded `exclusion_rect()`.
+        """
+        pad = self.wrap_padding
+        if len(self.runaround_polygon) >= 3:
+            poly = self.runaround_polygon
+            ys = [p[1] for p in poly]
+            if band_bottom <= min(ys) - pad or band_top >= max(ys) + pad:
+                return []
+            # Sample scanlines at band top, mid, bottom + polygon vertices inside band
+            sample_ys = [band_top, 0.5 * (band_top + band_bottom), band_bottom]
+            for _px, py in poly:
+                if band_top <= py <= band_bottom:
+                    sample_ys.append(py)
+            x_min_hit: float | None = None
+            x_max_hit: float | None = None
+            n = len(poly)
+            for sy in sample_ys:
+                xs_hit: list[float] = []
+                for i in range(n):
+                    x0, y0 = poly[i]
+                    x1, y1 = poly[(i + 1) % n]
+                    if (y0 <= sy < y1) or (y1 <= sy < y0):
+                        t = (sy - y0) / (y1 - y0)
+                        xs_hit.append(x0 + t * (x1 - x0))
+                    elif abs(y0 - sy) < 1e-6 and abs(y1 - sy) < 1e-6:
+                        xs_hit.extend((x0, x1))
+                if xs_hit:
+                    lo, hi = min(xs_hit), max(xs_hit)
+                    x_min_hit = lo if x_min_hit is None else min(x_min_hit, lo)
+                    x_max_hit = hi if x_max_hit is None else max(x_max_hit, hi)
+            if x_min_hit is not None and x_max_hit is not None:
+                return [(x_min_hit - pad, x_max_hit + pad)]
+            return []
+
+        if self.runaround_rects:
+            out: list[tuple[float, float]] = []
+            for rx, ry, rw, rh in self.runaround_rects:
+                ey0, ey1 = ry - pad, ry + rh + pad
+                if not (band_bottom <= ey0 or band_top >= ey1):
+                    out.append((rx - pad, rx + rw + pad))
+            return out
+
+        ex, ey, ew, eh = self.exclusion_rect()
+        if band_bottom <= ey or band_top >= ey + eh:
+            return []
+        return [(ex, ex + ew)]
+
     def to_dict(self) -> dict[str, Any]:
-        return {
+        d: dict[str, Any] = {
             "frame_id": self.frame_id,
             "kind": self.kind,
             "caption": self.caption,
@@ -332,7 +1171,17 @@ class FigureFrame:
             "h": self.h,
             "wrap_padding": self.wrap_padding,
             "source_ref": self.source_ref,
+            "mode": self.mode,
+            "fit": self.fit,
+            "scale_pct": self.scale_pct,
+            "pan_x": self.pan_x,
+            "pan_y": self.pan_y,
         }
+        if self.runaround_rects:
+            d["runaround_rects"] = [list(r) for r in self.runaround_rects]
+        if self.runaround_polygon:
+            d["runaround_polygon"] = [list(p) for p in self.runaround_polygon]
+        return d
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> FigureFrame:
@@ -347,6 +1196,13 @@ class FigureFrame:
             h=float(data.get("h", 120.0)),
             wrap_padding=float(data.get("wrap_padding", 8.0)),
             source_ref=str(data.get("source_ref", "")),
+            mode=str(data.get("mode", "opaque")),
+            fit=str(data.get("fit", "best_fit")),
+            scale_pct=float(data.get("scale_pct", 100.0)),
+            pan_x=float(data.get("pan_x", 0.0)),
+            pan_y=float(data.get("pan_y", 0.0)),
+            runaround_rects=[tuple(r) for r in data.get("runaround_rects", [])],
+            runaround_polygon=[tuple(p) for p in data.get("runaround_polygon", [])],
         )
 
 
@@ -386,7 +1242,7 @@ def _interpolate_telemetry(text: str, summary: Mapping[str, Any]) -> str:
 
 @dataclass
 class PublisherDocument:
-    """Multi-column desktop publishing document with linked text flows and figures."""
+    """Multi-column desktop publishing document with linked text flows, .STL styles & figures."""
 
     title: str = "GEM Research Publication"
     subtitle: str = "Operational Metacognition Technical Brief"
@@ -398,6 +1254,11 @@ class PublisherDocument:
     telemetry: dict[str, Any] = field(default_factory=dict)
     metadata: dict[str, Any] = field(default_factory=dict)
     session_id: str = "standby"
+    paragraph_styles: dict[str, ParagraphStyle] = field(default_factory=dict)
+    text_frames: list[TextFrame] = field(default_factory=list)
+    master_page: MasterPageSpec | None = None
+    hyphen_language: str = ""
+    hyphen_exceptions: dict[str, list[str]] = field(default_factory=dict)
     _template_body: str = field(default="", repr=False)
     _template_title: str = field(default="", repr=False)
     _template_subtitle: str = field(default="", repr=False)
@@ -427,12 +1288,20 @@ class PublisherDocument:
         self.figures.append(frame)
         return frame
 
+    def add_paragraph_style(self, pstyle: ParagraphStyle) -> ParagraphStyle:
+        self.paragraph_styles[pstyle.name] = pstyle
+        return pstyle
+
+    def add_text_frame(self, frame: TextFrame) -> TextFrame:
+        self.text_frames.append(frame)
+        return frame
+
     def bind_telemetry(self, summary: Mapping[str, Any]) -> PublisherDocument:
         """Bind a live GEM telemetry summary and interpolate `{{key}}` tokens."""
         return bind_telemetry(self, summary)
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        out: dict[str, Any] = {
             "schema": "gem.desktop_publisher.doc.v1",
             "title": self.title,
             "subtitle": self.subtitle,
@@ -446,6 +1315,17 @@ class PublisherDocument:
             "session_id": self.session_id,
             "constitutional_flags": dict(CONSTITUTIONAL_FLAGS),
         }
+        if self.paragraph_styles:
+            out["paragraph_styles"] = {k: v.to_dict() for k, v in self.paragraph_styles.items()}
+        if self.text_frames:
+            out["text_frames"] = [tf.to_dict() for tf in self.text_frames]
+        if self.master_page is not None:
+            out["master_page"] = self.master_page.to_dict()
+        if self.hyphen_language:
+            out["hyphen_language"] = self.hyphen_language
+        if self.hyphen_exceptions:
+            out["hyphen_exceptions"] = {k: list(v) for k, v in self.hyphen_exceptions.items()}
+        return out
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> PublisherDocument:
@@ -461,6 +1341,18 @@ class PublisherDocument:
             for item in data.get("figures", [])
             if isinstance(item, Mapping)
         ]
+        pstyles = {
+            str(k): ParagraphStyle.from_dict(v)
+            for k, v in (data.get("paragraph_styles") or {}).items()
+            if isinstance(v, Mapping)
+        }
+        tframes = [
+            TextFrame.from_dict(tf)
+            for tf in data.get("text_frames", [])
+            if isinstance(tf, Mapping)
+        ]
+        mp_raw = data.get("master_page")
+        mp = MasterPageSpec.from_dict(mp_raw) if isinstance(mp_raw, Mapping) else None
         return cls(
             title=str(data.get("title", "GEM Research Publication")),
             subtitle=str(data.get("subtitle", "")),
@@ -472,6 +1364,14 @@ class PublisherDocument:
             telemetry=dict(data.get("telemetry", {})),
             metadata=dict(data.get("metadata", {})),
             session_id=str(data.get("session_id", "standby")),
+            paragraph_styles=pstyles,
+            text_frames=tframes,
+            master_page=mp,
+            hyphen_language=str(data.get("hyphen_language", "")),
+            hyphen_exceptions={
+                str(k): [str(s) for s in v]
+                for k, v in (data.get("hyphen_exceptions") or {}).items()
+            },
         )
 
 
@@ -613,11 +1513,18 @@ class _PlacedLine:
     x: float
     y: float
     text: str
-    kind: str  # heading | body | dropcap
+    kind: str  # heading | body | dropcap | styled
     font_family: str
     font_size: float
     bold: bool
     column_idx: int
+    italic: bool = False
+    align: str = "left"
+    span_w: float = 0.0
+    style_name: str = ""
+    spans: list[InlineSpan] = field(default_factory=list)
+    tab_stops: list[TabStop] = field(default_factory=list)
+    frame_id: str = ""
 
 
 @dataclass
@@ -630,36 +1537,188 @@ class _PageLayout:
 
 
 def _select_cairo_font(
-    cr: cairo.Context, family: str, size_pt: float, *, bold: bool = False
+    cr: cairo.Context,
+    family: str,
+    size_pt: float,
+    *,
+    bold: bool = False,
+    italic: bool = False,
 ) -> None:
     face = _CAIRO_FONT_MAP.get(family, "Serif")
+    slant = cairo.FONT_SLANT_ITALIC if italic else cairo.FONT_SLANT_NORMAL
     weight = cairo.FONT_WEIGHT_BOLD if bold else cairo.FONT_WEIGHT_NORMAL
-    cr.select_font_face(face, cairo.FONT_SLANT_NORMAL, weight)
+    cr.select_font_face(face, slant, weight)
     cr.set_font_size(size_pt)
 
 
-def _measure_text_width(cr: cairo.Context, text: str, kerning_offset: float) -> float:
+def _pair_kern_delta(
+    ch0: str, ch1: str, pair_kerns: Mapping[str, float] | None, font_size_pt: float
+) -> float:
+    if not pair_kerns:
+        return 0.0
+    pct = pair_kerns.get(ch0 + ch1)
+    if pct is None:
+        return 0.0
+    return (float(pct) / 100.0) * float(font_size_pt)
+
+
+def _measure_text_width(
+    cr: cairo.Context,
+    text: str,
+    kerning_offset: float,
+    *,
+    pair_kerns: Mapping[str, float] | None = None,
+    font_size_pt: float = 10.0,
+) -> float:
     if not text:
         return 0.0
     ext = cr.text_extents(text)
     extra = max(0, len(text) - 1) * kerning_offset
-    return float(ext.x_advance) + extra
+    if pair_kerns:
+        for i in range(len(text) - 1):
+            extra += _pair_kern_delta(text[i], text[i + 1], pair_kerns, font_size_pt)
+    return max(0.0, float(ext.x_advance) + extra)
 
 
 def _draw_tracked_text(
-    cr: cairo.Context, x: float, y: float, text: str, kerning_offset: float
-) -> None:
+    cr: cairo.Context,
+    x: float,
+    y: float,
+    text: str,
+    kerning_offset: float,
+    *,
+    pair_kerns: Mapping[str, float] | None = None,
+    font_size_pt: float = 10.0,
+) -> float:
     if not text:
-        return
-    if abs(kerning_offset) < 1e-6:
+        return x
+    if abs(kerning_offset) < 1e-6 and not pair_kerns:
         cr.move_to(x, y)
         cr.show_text(text)
-        return
+        return x + float(cr.text_extents(text).x_advance)
     cursor_x = x
-    for ch in text:
+    for i, ch in enumerate(text):
         cr.move_to(cursor_x, y)
         cr.show_text(ch)
-        cursor_x += float(cr.text_extents(ch).x_advance) + kerning_offset
+        cursor_x += float(cr.text_extents(ch).x_advance)
+        if i + 1 < len(text):
+            cursor_x += kerning_offset + _pair_kern_delta(ch, text[i + 1], pair_kerns, font_size_pt)
+    return cursor_x
+
+
+def _measure_spans_width(
+    cr: cairo.Context,
+    spans: Sequence[InlineSpan],
+    kerning_offset: float,
+    pair_kerns: Mapping[str, float] | None = None,
+) -> float:
+    total = 0.0
+    for sp in spans:
+        _select_cairo_font(cr, sp.font_family, sp.size_pt, bold=sp.bold, italic=sp.italic)
+        total += _measure_text_width(
+            cr, sp.text, kerning_offset, pair_kerns=pair_kerns, font_size_pt=sp.size_pt
+        )
+    return total
+
+
+def _draw_styled_spans(
+    cr: cairo.Context,
+    x: float,
+    y: float,
+    spans: Sequence[InlineSpan],
+    kerning_offset: float,
+    *,
+    pair_kerns: Mapping[str, float] | None = None,
+    tab_stops: Sequence[TabStop] = (),
+    align: str = "left",
+    span_w: float = 0.0,
+) -> None:
+    if not spans:
+        return
+    # Check for tab-separated segments when tab_stops are present
+    full_plain = "".join(sp.text for sp in spans)
+    if "\t" in full_plain and tab_stops:
+        # Split spans across tab characters into tab cells
+        cells: list[list[InlineSpan]] = [[]]
+        for sp in spans:
+            parts = sp.text.split("\t")
+            for pi, part in enumerate(parts):
+                if pi > 0:
+                    cells.append([])
+                if part:
+                    cells[-1].append(
+                        InlineSpan(
+                            text=part,
+                            font_family=sp.font_family,
+                            size_pt=sp.size_pt,
+                            bold=sp.bold,
+                            italic=sp.italic,
+                            underline=sp.underline,
+                            color_rgb=sp.color_rgb,
+                        )
+                    )
+        cur_x = x
+        for ci, cell_spans in enumerate(cells):
+            if ci == 0:
+                draw_x = x
+            else:
+                stop = tab_stops[min(ci - 1, len(tab_stops) - 1)]
+                anchor_x = x + stop.position_pt
+                cell_w = _measure_spans_width(cr, cell_spans, kerning_offset, pair_kerns)
+                if stop.align == "R":
+                    draw_x = max(cur_x + 4.0, anchor_x - cell_w)
+                elif stop.align == "C":
+                    draw_x = max(cur_x + 4.0, anchor_x - cell_w * 0.5)
+                elif stop.align == "D":
+                    cell_txt = "".join(s.text for s in cell_spans)
+                    dpos = cell_txt.find(stop.decimal_char)
+                    if dpos >= 0 and cell_spans:
+                        s0 = cell_spans[0]
+                        _select_cairo_font(cr, s0.font_family, s0.size_pt, bold=s0.bold, italic=s0.italic)
+                        pref_w = _measure_text_width(
+                            cr, cell_txt[:dpos], kerning_offset, pair_kerns=pair_kerns, font_size_pt=s0.size_pt
+                        )
+                        draw_x = max(cur_x + 4.0, anchor_x - pref_w)
+                    else:
+                        draw_x = max(cur_x + 4.0, anchor_x - cell_w)
+                else:
+                    draw_x = max(cur_x + 4.0, anchor_x)
+            cur_x = draw_x
+            for sp in cell_spans:
+                _select_cairo_font(cr, sp.font_family, sp.size_pt, bold=sp.bold, italic=sp.italic)
+                cr.set_source_rgb(*sp.color_rgb)
+                end_x = _draw_tracked_text(
+                    cr, cur_x, y, sp.text, kerning_offset, pair_kerns=pair_kerns, font_size_pt=sp.size_pt
+                )
+                if sp.underline:
+                    cr.set_line_width(max(0.5, sp.size_pt * 0.07))
+                    cr.move_to(cur_x, y + 1.6)
+                    cr.line_to(end_x, y + 1.6)
+                    cr.stroke()
+                cur_x = end_x
+        return
+
+    line_w = _measure_spans_width(cr, spans, kerning_offset, pair_kerns)
+    start_x = x
+    if span_w > 0.0:
+        if align == "center":
+            start_x = x + max(0.0, (span_w - line_w) * 0.5)
+        elif align == "right":
+            start_x = x + max(0.0, span_w - line_w)
+
+    cur_x = start_x
+    for sp in spans:
+        _select_cairo_font(cr, sp.font_family, sp.size_pt, bold=sp.bold, italic=sp.italic)
+        cr.set_source_rgb(*sp.color_rgb)
+        end_x = _draw_tracked_text(
+            cr, cur_x, y, sp.text, kerning_offset, pair_kerns=pair_kerns, font_size_pt=sp.size_pt
+        )
+        if sp.underline:
+            cr.set_line_width(max(0.5, sp.size_pt * 0.07))
+            cr.move_to(cur_x, y + 1.6)
+            cr.line_to(end_x, y + 1.6)
+            cr.stroke()
+        cur_x = end_x
 
 
 def _usable_span_for_band(
@@ -667,14 +1726,20 @@ def _usable_span_for_band(
     col_w: float,
     band_top: float,
     band_bottom: float,
-    exclusions: Sequence[tuple[float, float, float, float]],
+    exclusions: Sequence[Any],
 ) -> tuple[float, float] | None:
-    """Compute the widest unoccluded horizontal span within a column band."""
+    """Compute the widest unoccluded horizontal span within a band (rects or FigureFrames)."""
     intervals: list[tuple[float, float]] = [(col_x, col_x + col_w)]
-    for ex, ey, ew, eh in exclusions:
-        if band_bottom <= ey or band_top >= ey + eh:
-            continue
-        ex0, ex1 = ex, ex + ew
+    blocked_x: list[tuple[float, float]] = []
+    for item in exclusions:
+        if isinstance(item, FigureFrame):
+            blocked_x.extend(item.exclusion_intervals_for_band(band_top, band_bottom))
+        else:
+            ex, ey, ew, eh = item
+            if not (band_bottom <= ey or band_top >= ey + eh):
+                blocked_x.append((ex, ex + ew))
+
+    for ex0, ex1 in blocked_x:
         next_intervals: list[tuple[float, float]] = []
         for a, b in intervals:
             if ex1 <= a or ex0 >= b:
@@ -688,9 +1753,32 @@ def _usable_span_for_band(
         if not intervals:
             return None
     best = max(intervals, key=lambda seg: seg[1] - seg[0])
-    if best[1] - best[0] < 44.0:
+    if best[1] - best[0] < 36.0:
         return None
     return best[0], best[1] - best[0]
+
+
+def _order_linked_frames(frames: Sequence[TextFrame]) -> list[TextFrame]:
+    """Walk linked TextFrame chains (`next_frame_id`) cleanly in story order."""
+    if not frames:
+        return []
+    by_id = {f.frame_id: f for f in frames}
+    pointed_to = {f.next_frame_id for f in frames if f.next_frame_id in by_id}
+    heads = [f for f in frames if f.frame_id not in pointed_to]
+    if not heads:
+        heads = [frames[0]]
+    ordered: list[TextFrame] = []
+    visited: set[str] = set()
+    for head in heads:
+        cur: TextFrame | None = head
+        while cur is not None and cur.frame_id not in visited:
+            visited.add(cur.frame_id)
+            ordered.append(cur)
+            cur = by_id.get(cur.next_frame_id) if cur.next_frame_id else None
+    for f in frames:
+        if f.frame_id not in visited:
+            ordered.append(f)
+    return ordered
 
 
 def _parse_paragraphs(body_text: str) -> list[tuple[str, str]]:
@@ -730,11 +1818,12 @@ def layout_document_pages(
     width: float | None = None,
     height: float | None = None,
 ) -> list[_PageLayout]:
-    """Deterministically flow paragraphs across 1..4 linked columns and N pages."""
+    """Deterministically flow paragraphs across 1..4 linked columns OR linked TextFrames."""
     style = doc.style
     page_w = float(width if width is not None else style.page_width_pt)
     page_h = float(height if height is not None else style.page_height_pt)
     cols = max(1, min(4, int(doc.columns)))
+    pkerns = style.pair_kerns or None
 
     meas_surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 16, 16)
     cr = cairo.Context(meas_surf)
@@ -752,39 +1841,100 @@ def layout_document_pages(
     header_bottom_pn = style.margin_top + 18.0
     footer_top = page_h - style.margin_bottom - 16.0
 
+    hyphenator: Hyphenator | None = None
+    if doc.hyphen_language and doc.hyphen_language in SUPPORTED_HYPHEN_LANGUAGES:
+        hyphenator = Hyphenator(doc.hyphen_language, doc.hyphen_exceptions)
+
     pages: list[_PageLayout] = []
 
-    def _new_page(pidx: int) -> _PageLayout:
-        pfigs = [f for f in doc.figures if f.page_idx == pidx]
-        pg = _PageLayout(page_idx=pidx, width=page_w, height=page_h, figures=pfigs)
-        pages.append(pg)
-        return pg
+    def _ensure_page(pidx: int) -> _PageLayout:
+        while len(pages) <= pidx:
+            idx_new = len(pages)
+            pfigs = [f for f in doc.figures if f.page_idx == idx_new]
+            pages.append(_PageLayout(page_idx=idx_new, width=page_w, height=page_h, figures=pfigs))
+        return pages[pidx]
 
-    cur_page = _new_page(0)
-    cur_col = 0
-    cur_y = header_bottom_p0
+    # Linked TextFrame story flow vs standard multi-column flow
+    ordered_frames = _order_linked_frames(doc.text_frames)
+    use_frames = len(ordered_frames) > 0
+    frame_cursor = 0
+
+    if use_frames:
+        f0 = ordered_frames[0]
+        cur_page = _ensure_page(f0.page_idx)
+        cur_col = 0
+        cur_box_x, cur_box_y, cur_box_w, cur_box_bottom = f0.x, f0.y, f0.w, f0.y + f0.h
+        cur_frame_id = f0.frame_id
+        cur_y = cur_box_y
+    else:
+        cur_page = _ensure_page(0)
+        cur_col = 0
+        cur_box_x, cur_box_y, cur_box_w, cur_box_bottom = col_xs[0], header_bottom_p0, col_w, footer_top
+        cur_frame_id = ""
+        cur_y = header_bottom_p0
 
     def _col_top(pidx: int) -> float:
         return header_bottom_p0 if pidx == 0 else header_bottom_pn
 
-    def _advance_column() -> None:
-        nonlocal cur_page, cur_col, cur_y
+    def _advance_slot() -> bool:
+        nonlocal cur_page, cur_col, cur_y, cur_box_x, cur_box_y, cur_box_w, cur_box_bottom, cur_frame_id, frame_cursor
+        if use_frames:
+            if frame_cursor + 1 < len(ordered_frames):
+                frame_cursor += 1
+                nf = ordered_frames[frame_cursor]
+                cur_page = _ensure_page(nf.page_idx)
+                cur_col = frame_cursor
+                cur_box_x, cur_box_y, cur_box_w, cur_box_bottom = nf.x, nf.y, nf.w, nf.y + nf.h
+                cur_frame_id = nf.frame_id
+                cur_y = cur_box_y
+                return True
+            # Overflow beyond last explicit TextFrame: create a continuation page column
+            cur_page = _ensure_page(cur_page.page_idx + 1)
+            cur_col = 0
+            cur_box_x, cur_box_y, cur_box_w, cur_box_bottom = col_xs[0], _col_top(cur_page.page_idx), col_w, footer_top
+            cur_frame_id = f"overflow_p{cur_page.page_idx}"
+            cur_y = cur_box_y
+            return True
         if cur_col + 1 < cols:
             cur_col += 1
-            cur_y = _col_top(cur_page.page_idx)
+            cur_box_x = col_xs[cur_col]
+            cur_box_y = _col_top(cur_page.page_idx)
+            cur_box_w = col_w
+            cur_box_bottom = footer_top
+            cur_y = cur_box_y
         else:
-            cur_page = _new_page(cur_page.page_idx + 1)
+            cur_page = _ensure_page(cur_page.page_idx + 1)
             cur_col = 0
-            cur_y = _col_top(cur_page.page_idx)
+            cur_box_x = col_xs[0]
+            cur_box_y = _col_top(cur_page.page_idx)
+            cur_box_w = col_w
+            cur_box_bottom = footer_top
+            cur_y = cur_box_y
+        return True
 
-    blocks = _parse_paragraphs(doc.body_text)
+    def _snap_to_grid(y_val: float, grid_step: float) -> float:
+        if grid_step <= 1e-6:
+            return y_val
+        offset = y_val - cur_box_y
+        snapped = math.ceil(offset / grid_step - 1e-6) * grid_step
+        return cur_box_y + max(0.0, snapped)
+
+    blocks = parse_tagged_paragraphs(doc.body_text)
     lead_paragraph_seen = False
 
-    for kind, text in blocks:
+    for blk in blocks:
+        kind = blk["kind"]
+        text = blk["text"]
+        sname = blk["style_name"]
+
         if kind == "page_break":
-            cur_page = _new_page(cur_page.page_idx + 1)
+            cur_page = _ensure_page(cur_page.page_idx + 1)
             cur_col = 0
-            cur_y = _col_top(cur_page.page_idx)
+            cur_box_x = col_xs[0]
+            cur_box_y = _col_top(cur_page.page_idx)
+            cur_box_w = col_w
+            cur_box_bottom = footer_top
+            cur_y = cur_box_y
             continue
 
         if kind == "heading":
@@ -793,12 +1943,12 @@ def layout_document_pages(
             line_words: list[str] = []
             for word in words:
                 cand = " ".join(line_words + [word])
-                if line_words and _measure_text_width(cr, cand, style.kerning_offset) > col_w:
-                    if cur_y + subhead_leading > footer_top:
-                        _advance_column()
+                if line_words and _measure_text_width(cr, cand, style.kerning_offset, pair_kerns=pkerns, font_size_pt=subhead_size) > cur_box_w:
+                    if cur_y + subhead_leading > cur_box_bottom:
+                        _advance_slot()
                     cur_page.lines.append(
                         _PlacedLine(
-                            x=col_xs[cur_col],
+                            x=cur_box_x,
                             y=cur_y + subhead_size,
                             text=" ".join(line_words),
                             kind="heading",
@@ -806,6 +1956,8 @@ def layout_document_pages(
                             font_size=subhead_size,
                             bold=True,
                             column_idx=cur_col,
+                            span_w=cur_box_w,
+                            frame_id=cur_frame_id,
                         )
                     )
                     cur_y += subhead_leading
@@ -813,11 +1965,11 @@ def layout_document_pages(
                 else:
                     line_words.append(word)
             if line_words:
-                if cur_y + subhead_leading > footer_top:
-                    _advance_column()
+                if cur_y + subhead_leading > cur_box_bottom:
+                    _advance_slot()
                 cur_page.lines.append(
                     _PlacedLine(
-                        x=col_xs[cur_col],
+                        x=cur_box_x,
                         y=cur_y + subhead_size,
                         text=" ".join(line_words),
                         kind="heading",
@@ -825,17 +1977,55 @@ def layout_document_pages(
                         font_size=subhead_size,
                         bold=True,
                         column_idx=cur_col,
+                        span_w=cur_box_w,
+                        frame_id=cur_frame_id,
                     )
                 )
                 cur_y += subhead_leading + 3.0
             continue
 
-        # Body paragraph with optional drop-cap on the lead paragraph
+        # Resolve ParagraphStyle when tagged (`@STYLENAME =`) or default body style
+        if sname and sname in doc.paragraph_styles:
+            ps = resolve_paragraph_style(doc.paragraph_styles, sname, style)
+        elif sname:
+            ps = resolve_paragraph_style(doc.paragraph_styles, sname, style)
+        else:
+            ps = {
+                "font_family": style.font_family,
+                "size_pt": style.body_size_pt,
+                "bold": False,
+                "italic": False,
+                "align": "left",
+                "space_above": 0.0,
+                "space_below": style.body_size_pt * 0.55,
+                "text_grid_lock": False,
+                "tab_stops": [],
+            }
+
+        p_family = str(ps["font_family"])
+        p_size = float(ps["size_pt"])
+        p_bold = bool(ps["bold"])
+        p_italic = bool(ps["italic"])
+        p_align = str(ps["align"])
+        p_leading = p_size * style.line_height
+        p_tabs: list[TabStop] = list(ps["tab_stops"])
+
+        if float(ps["space_above"]) > 0.0:
+            cur_y += float(ps["space_above"])
+        if bool(ps["text_grid_lock"]):
+            cur_y = _snap_to_grid(cur_y, body_leading)
+
+        has_inline_markup = bool(_INLINE_TAG_RE.search(text))
+        plain_text = strip_inline_markup(text) if has_inline_markup else text
+
+        # Body paragraph with optional drop-cap on the lead untagged paragraph
         use_drop_cap = (
             not lead_paragraph_seen
+            and not sname
+            and not has_inline_markup
             and style.drop_cap_span >= 2
-            and len(text) > 1
-            and text[0].isalnum()
+            and len(plain_text) > 1
+            and plain_text[0].isalnum()
         )
         lead_paragraph_seen = True
 
@@ -844,16 +2034,16 @@ def layout_document_pages(
         working_text = text
 
         if use_drop_cap:
-            drop_char = text[0].upper()
-            working_text = text[1:].lstrip()
-            drop_size = body_leading * style.drop_cap_span * 0.88
+            drop_char = plain_text[0].upper()
+            working_text = plain_text[1:].lstrip()
+            drop_size = p_leading * style.drop_cap_span * 0.88
             _select_cairo_font(cr, style.heading_font_family, drop_size, bold=True)
             drop_w = float(cr.text_extents(drop_char).x_advance) + 6.0
-            if cur_y + body_leading * style.drop_cap_span > footer_top:
-                _advance_column()
+            if cur_y + p_leading * style.drop_cap_span > cur_box_bottom:
+                _advance_slot()
             cur_page.lines.append(
                 _PlacedLine(
-                    x=col_xs[cur_col],
+                    x=cur_box_x,
                     y=cur_y + drop_size * 0.92,
                     text=drop_char,
                     kind="dropcap",
@@ -861,75 +2051,183 @@ def layout_document_pages(
                     font_size=drop_size,
                     bold=True,
                     column_idx=cur_col,
+                    span_w=cur_box_w,
+                    frame_id=cur_frame_id,
                 )
             )
             drop_cap_lines_remaining = style.drop_cap_span
-            drop_cap_indent = min(col_w * 0.42, drop_w)
+            drop_cap_indent = min(cur_box_w * 0.42, drop_w)
 
-        _select_cairo_font(cr, style.font_family, style.body_size_pt, bold=False)
-        words = working_text.split()
+        _select_cairo_font(cr, p_family, p_size, bold=p_bold, italic=p_italic)
+        # Preserve tab-delimited lines verbatim when tab_stops are configured
+        if "\t" in working_text and p_tabs:
+            if cur_y + p_leading > cur_box_bottom:
+                _advance_slot()
+            line_spans = parse_inline_spans(
+                working_text,
+                base_family=p_family,
+                base_size=p_size,
+                base_bold=p_bold,
+                base_italic=p_italic,
+            )
+            cur_page.lines.append(
+                _PlacedLine(
+                    x=cur_box_x,
+                    y=cur_y + p_size,
+                    text=strip_inline_markup(working_text),
+                    kind="styled" if (sname or has_inline_markup) else "body",
+                    font_family=p_family,
+                    font_size=p_size,
+                    bold=p_bold,
+                    italic=p_italic,
+                    align=p_align,
+                    span_w=cur_box_w,
+                    column_idx=cur_col,
+                    style_name=sname,
+                    spans=line_spans,
+                    tab_stops=p_tabs,
+                    frame_id=cur_frame_id,
+                )
+            )
+            cur_y += p_leading + float(ps["space_below"])
+            continue
+
+        # Tokenize while keeping inline tag state intact across wrapped lines
+        raw_spans = parse_inline_spans(
+            working_text,
+            base_family=p_family,
+            base_size=p_size,
+            base_bold=p_bold,
+            base_italic=p_italic,
+        )
+        word_tokens: list[tuple[str, InlineSpan]] = []
+        for sp in raw_spans:
+            for tok in sp.text.split():
+                word_tokens.append((tok, sp))
+
         idx = 0
         safety_steps = 0
-        max_steps = max(200, len(words) * 8 + 100)
+        max_steps = max(200, len(word_tokens) * 10 + 120)
 
-        while idx < len(words) and safety_steps < max_steps:
+        while idx < len(word_tokens) and safety_steps < max_steps:
             safety_steps += 1
-            if cur_y + body_leading > footer_top:
-                _advance_column()
+            if cur_y + p_leading > cur_box_bottom:
+                _advance_slot()
                 drop_cap_lines_remaining = 0
                 drop_cap_indent = 0.0
+                if bool(ps["text_grid_lock"]):
+                    cur_y = _snap_to_grid(cur_y, body_leading)
 
-            exclusions = [f.exclusion_rect() for f in cur_page.figures]
-            base_x = col_xs[cur_col] + (drop_cap_indent if drop_cap_lines_remaining > 0 else 0.0)
-            base_w = col_w - (drop_cap_indent if drop_cap_lines_remaining > 0 else 0.0)
+            base_x = cur_box_x + (drop_cap_indent if drop_cap_lines_remaining > 0 else 0.0)
+            base_w = cur_box_w - (drop_cap_indent if drop_cap_lines_remaining > 0 else 0.0)
             span = _usable_span_for_band(
-                base_x, base_w, cur_y, cur_y + body_leading, exclusions
+                base_x, base_w, cur_y, cur_y + p_leading, cur_page.figures
             )
             if span is None:
-                # Skip vertically past the blocking figure exclusion rect
-                blocking_bottoms = [
-                    ey + eh
-                    for ex, ey, ew, eh in exclusions
-                    if not (cur_y + body_leading <= ey or cur_y >= ey + eh)
-                    and not (ex + ew <= base_x or ex >= base_x + base_w)
-                ]
-                if blocking_bottoms:
-                    cur_y = max(blocking_bottoms) + 2.0
+                # Advance smoothly by 1 line for polygon runaround or past rect
+                has_poly = any(len(f.runaround_polygon) >= 3 for f in cur_page.figures)
+                if has_poly:
+                    cur_y += p_leading
                 else:
-                    cur_y += body_leading
+                    blocking_bottoms = [
+                        f.exclusion_rect()[1] + f.exclusion_rect()[3]
+                        for f in cur_page.figures
+                        if f.exclusion_intervals_for_band(cur_y, cur_y + p_leading)
+                    ]
+                    cur_y = (max(blocking_bottoms) + 2.0) if blocking_bottoms else (cur_y + p_leading)
                 continue
 
             span_x, span_w = span
-            line_words = []
-            while idx < len(words):
-                cand = " ".join(line_words + [words[idx]])
-                if line_words and _measure_text_width(cr, cand, style.kerning_offset) > span_w:
+            line_toks: list[tuple[str, InlineSpan]] = []
+            cur_w = 0.0
+            while idx < len(word_tokens):
+                w_raw, w_sp = word_tokens[idx]
+                clean_w = w_raw.replace("\u00ad", "")
+                _select_cairo_font(cr, w_sp.font_family, w_sp.size_pt, bold=w_sp.bold, italic=w_sp.italic)
+                sep_w = _measure_text_width(cr, " ", style.kerning_offset, pair_kerns=pkerns, font_size_pt=w_sp.size_pt) if line_toks else 0.0
+                tok_w = _measure_text_width(cr, clean_w, style.kerning_offset, pair_kerns=pkerns, font_size_pt=w_sp.size_pt)
+                if line_toks and (cur_w + sep_w + tok_w > span_w):
+                    # Try deterministic hyphenation if enabled or word carries soft hyphen (\u00ad)
+                    hyph_parts: list[str] = []
+                    if "\u00ad" in w_raw:
+                        hyph_parts = [p for p in w_raw.split("\u00ad") if p]
+                    elif hyphenator is not None:
+                        hyph_parts = hyphenator.hyphenate(clean_w)
+                    if len(hyph_parts) >= 2:
+                        best_k = 0
+                        for k in range(1, len(hyph_parts)):
+                            head = "".join(hyph_parts[:k]) + "-"
+                            hw = _measure_text_width(cr, head, style.kerning_offset, pair_kerns=pkerns, font_size_pt=w_sp.size_pt)
+                            if cur_w + sep_w + hw <= span_w:
+                                best_k = k
+                            else:
+                                break
+                        if best_k > 0:
+                            head_txt = "".join(hyph_parts[:best_k]) + "-"
+                            tail_txt = "".join(hyph_parts[best_k:])
+                            line_toks.append((head_txt, w_sp))
+                            word_tokens[idx] = (tail_txt, w_sp)
                     break
-                line_words.append(words[idx])
+                line_toks.append((clean_w, w_sp))
+                cur_w += sep_w + tok_w
                 idx += 1
+
+            # Merge contiguous tokens with identical style into crisp InlineSpans
+            placed_spans: list[InlineSpan] = []
+            for ti, (wt, wsp) in enumerate(line_toks):
+                piece = (" " + wt) if ti > 0 else wt
+                if (
+                    placed_spans
+                    and placed_spans[-1].font_family == wsp.font_family
+                    and placed_spans[-1].size_pt == wsp.size_pt
+                    and placed_spans[-1].bold == wsp.bold
+                    and placed_spans[-1].italic == wsp.italic
+                    and placed_spans[-1].underline == wsp.underline
+                    and placed_spans[-1].color_rgb == wsp.color_rgb
+                ):
+                    placed_spans[-1].text += piece
+                else:
+                    placed_spans.append(
+                        InlineSpan(
+                            text=piece,
+                            font_family=wsp.font_family,
+                            size_pt=wsp.size_pt,
+                            bold=wsp.bold,
+                            italic=wsp.italic,
+                            underline=wsp.underline,
+                            color_rgb=wsp.color_rgb,
+                        )
+                    )
 
             cur_page.lines.append(
                 _PlacedLine(
                     x=span_x,
-                    y=cur_y + style.body_size_pt,
-                    text=" ".join(line_words),
-                    kind="body",
-                    font_family=style.font_family,
-                    font_size=style.body_size_pt,
-                    bold=False,
+                    y=cur_y + p_size,
+                    text=" ".join(wt for wt, _ in line_toks),
+                    kind="styled" if (sname or has_inline_markup) else "body",
+                    font_family=p_family,
+                    font_size=p_size,
+                    bold=p_bold,
+                    italic=p_italic,
+                    align=p_align,
+                    span_w=span_w,
                     column_idx=cur_col,
+                    style_name=sname,
+                    spans=placed_spans,
+                    tab_stops=p_tabs,
+                    frame_id=cur_frame_id,
                 )
             )
-            cur_y += body_leading
+            cur_y += p_leading
             if drop_cap_lines_remaining > 0:
                 drop_cap_lines_remaining -= 1
 
-        cur_y += style.body_size_pt * 0.55
+        cur_y += float(ps["space_below"])
 
-    # Ensure pages containing figures beyond text pages are still rendered
+    # Ensure pages containing figures or TextFrames beyond text pages are still rendered
     max_fig_page = max((f.page_idx for f in doc.figures), default=0)
-    while len(pages) <= max_fig_page:
-        _new_page(len(pages))
+    max_tf_page = max((tf.page_idx for tf in doc.text_frames), default=0)
+    _ensure_page(max(max_fig_page, max_tf_page))
 
     return pages
 
@@ -941,10 +2239,11 @@ def layout_document_pages(
 
 def _draw_figure_frame(cr: cairo.Context, fig: FigureFrame, style: StyleSheet) -> None:
     cr.save()
-    # Frame background & crisp hairline border
-    cr.set_source_rgb(0.965, 0.972, 0.985)
-    cr.rectangle(fig.x, fig.y, fig.w, fig.h)
-    cr.fill()
+    # Frame background (skipped when mode == "transparent"!) & crisp hairline border
+    if fig.mode != "transparent":
+        cr.set_source_rgb(0.965, 0.972, 0.985)
+        cr.rectangle(fig.x, fig.y, fig.w, fig.h)
+        cr.fill()
 
     cr.set_source_rgb(0.11, 0.14, 0.20)
     cr.set_line_width(max(0.8, style.rule_bar_thickness * 0.6))
@@ -958,22 +2257,29 @@ def _draw_figure_frame(cr: cairo.Context, fig: FigureFrame, style: StyleSheet) -
     iw = max(12.0, fig.w - 2.0 * inner_pad)
     ih = max(12.0, fig.h - 2.0 * inner_pad - caption_h)
 
+    cr.save()
+    cr.rectangle(ix, iy, iw, ih)
+    cr.clip()
+    user_scale = fig.scale_pct / 100.0
     if fig.png_bytes:
         try:
             img_surf = cairo.ImageSurface.create_from_png(io.BytesIO(fig.png_bytes))
             sx = iw / max(1, img_surf.get_width())
             sy = ih / max(1, img_surf.get_height())
-            scale = min(sx, sy)
-            cr.save()
-            cr.translate(ix, iy)
-            cr.scale(scale, scale)
+            if fig.fit == "maintain":
+                base_s = min(sx, sy) * user_scale
+                cr.translate(ix + fig.pan_x, iy + fig.pan_y)
+                cr.scale(base_s, base_s)
+            else:
+                cr.translate(ix + fig.pan_x, iy + fig.pan_y)
+                cr.scale(sx * user_scale, sy * user_scale)
             cr.set_source_surface(img_surf, 0, 0)
             cr.paint()
-            cr.restore()
         except Exception:
-            _draw_procedural_figure_glyph(cr, fig.kind, ix, iy, iw, ih)
+            _draw_procedural_figure_glyph(cr, fig.kind, ix + fig.pan_x, iy + fig.pan_y, iw * user_scale, ih * user_scale)
     else:
-        _draw_procedural_figure_glyph(cr, fig.kind, ix, iy, iw, ih)
+        _draw_procedural_figure_glyph(cr, fig.kind, ix + fig.pan_x, iy + fig.pan_y, iw * user_scale, ih * user_scale)
+    cr.restore()
 
     if fig.caption:
         _select_cairo_font(cr, "sans", 7.5, bold=False)
@@ -1084,8 +2390,19 @@ def render_page(
             cr.stroke()
         cr.restore()
 
+    # Master Page alternating odd/even header & footer evaluation
+    master_hdr = ""
+    master_ftr = ""
+    if doc.master_page is not None:
+        master_hdr, master_ftr = resolve_master_header_footer(doc.master_page, safe_idx, total_pages)
+
     # Header & Rule Bar
     if safe_idx == 0:
+        if master_hdr:
+            _select_cairo_font(cr, style.heading_font_family, 8.2, bold=False)
+            cr.set_source_rgb(0.32, 0.36, 0.44)
+            cr.move_to(style.margin_left, max(16.0, style.margin_top * 0.55))
+            cr.show_text(master_hdr[:96])
         _select_cairo_font(cr, style.heading_font_family, style.heading_size_pt, bold=True)
         cr.set_source_rgb(0.067, 0.067, 0.067)
         _draw_tracked_text(
@@ -1094,13 +2411,24 @@ def render_page(
             style.margin_top + style.heading_size_pt,
             doc.title,
             style.kerning_offset,
+            pair_kerns=style.pair_kerns or None,
+            font_size_pt=style.heading_size_pt,
         )
         sub_y = style.margin_top + style.heading_size_pt * 1.72
         if doc.subtitle or doc.author:
-            _select_cairo_font(cr, style.heading_font_family, max(8.5, style.body_size_pt * 0.98), bold=False)
+            sub_sz = max(8.5, style.body_size_pt * 0.98)
+            _select_cairo_font(cr, style.heading_font_family, sub_sz, bold=False)
             cr.set_source_rgb(0.30, 0.34, 0.42)
             byline = " | ".join(p for p in (doc.subtitle, doc.author) if p)
-            _draw_tracked_text(cr, style.margin_left, sub_y, byline, style.kerning_offset)
+            _draw_tracked_text(
+                cr,
+                style.margin_left,
+                sub_y,
+                byline,
+                style.kerning_offset,
+                pair_kerns=style.pair_kerns or None,
+                font_size_pt=sub_sz,
+            )
         rule_y = style.margin_top + style.heading_size_pt * 2.05
         if style.rule_bar_thickness > 0:
             cr.set_source_rgb(0.08, 0.14, 0.28)
@@ -1111,8 +2439,9 @@ def render_page(
     else:
         _select_cairo_font(cr, style.heading_font_family, 8.5, bold=False)
         cr.set_source_rgb(0.35, 0.38, 0.45)
+        hdr_txt = master_hdr if master_hdr else doc.title[:72]
         cr.move_to(style.margin_left, style.margin_top + 4.0)
-        cr.show_text(doc.title[:72])
+        cr.show_text(hdr_txt[:96])
         if style.rule_bar_thickness > 0:
             cr.set_source_rgb(0.20, 0.24, 0.32)
             cr.set_line_width(max(0.5, style.rule_bar_thickness * 0.5))
@@ -1124,18 +2453,34 @@ def render_page(
     for fig in pg.figures:
         _draw_figure_frame(cr, fig, style)
 
-    # Flowing column lines + drop-caps
+    # Flowing column/frame lines + drop-caps + inline styled spans
+    pkerns = style.pair_kerns or None
     for line in pg.lines:
-        _select_cairo_font(cr, line.font_family, line.font_size, bold=line.bold)
+        if line.spans and (line.kind == "styled" or line.tab_stops or line.align != "left"):
+            _draw_styled_spans(
+                cr,
+                line.x,
+                line.y,
+                line.spans,
+                style.kerning_offset,
+                pair_kerns=pkerns,
+                tab_stops=line.tab_stops,
+                align=line.align,
+                span_w=line.span_w,
+            )
+            continue
+        _select_cairo_font(cr, line.font_family, line.font_size, bold=line.bold, italic=line.italic)
         if line.kind == "dropcap":
             cr.set_source_rgb(0.11, 0.26, 0.62)
         elif line.kind == "heading":
             cr.set_source_rgb(0.08, 0.10, 0.14)
         else:
             cr.set_source_rgb(0.10, 0.11, 0.13)
-        _draw_tracked_text(cr, line.x, line.y, line.text, style.kerning_offset)
+        _draw_tracked_text(
+            cr, line.x, line.y, line.text, style.kerning_offset, pair_kerns=pkerns, font_size_pt=line.font_size
+        )
 
-    # Footer with rule bar & constitutional non-clinical provenance line
+    # Footer with rule bar & master footer / constitutional non-clinical provenance line
     foot_rule_y = page_h - style.margin_bottom - 10.0
     if style.rule_bar_thickness > 0:
         cr.set_source_rgb(0.75, 0.78, 0.84)
@@ -1147,11 +2492,20 @@ def render_page(
     _select_cairo_font(cr, "mono", 7.2, bold=False)
     cr.set_source_rgb(0.36, 0.40, 0.48)
     digest_short = str(doc.metadata.get("telemetry_sha384", _canonical_sha384(doc.body_text)))[:12]
-    footer_left = f"GEM Desktop Publisher | {style.preset_id} | {cols}-col | advisory_only=true | sha384:{digest_short}"
+    footer_left = (
+        master_ftr
+        if master_ftr
+        else f"GEM Desktop Publisher | {style.preset_id} | {cols}-col | advisory_only=true | sha384:{digest_short}"
+    )
     cr.move_to(style.margin_left, page_h - style.margin_bottom + 4.0)
-    cr.show_text(footer_left)
+    cr.show_text(footer_left[:96])
 
-    page_lbl = f"Page {safe_idx + 1} / {total_pages}"
+    if doc.master_page is not None:
+        disp_pg = safe_idx + 1 + doc.master_page.page_number_offset
+        disp_tot = total_pages + doc.master_page.page_number_offset
+        page_lbl = f"Page {doc.master_page.section_prefix}{disp_pg} / {doc.master_page.section_prefix}{disp_tot}"
+    else:
+        page_lbl = f"Page {safe_idx + 1} / {total_pages}"
     pw_ext = float(cr.text_extents(page_lbl).x_advance)
     cr.move_to(page_w - style.margin_right - pw_ext, page_h - style.margin_bottom + 4.0)
     cr.show_text(page_lbl)
@@ -1530,6 +2884,7 @@ class GemDesktopPublisherView:
         h = max(180, int(alloc.height))
         pw = self._doc.style.page_width_pt
         ph = self._doc.style.page_height_pt
+        para_count = len(_parse_paragraphs(self._doc.body_text))
         cache_key = (
             w,
             h,
@@ -1539,9 +2894,11 @@ class GemDesktopPublisherView:
             self._doc.columns,
             pw,
             ph,
-            len(self._doc.paragraphs),
+            para_count,
             len(self._doc.figures),
+            len(self._doc.text_frames),
             self._doc.title,
+            _canonical_sha384(self._doc.body_text),
             self._doc.sha384() if hasattr(self._doc, "sha384") else id(self._doc),
         )
         if getattr(self, "_mfdb_cache_key", None) != cache_key or getattr(self, "_mfdb_surface", None) is None:
@@ -1569,25 +2926,48 @@ class GemDesktopPublisherView:
 
 __all__ = [
     "CONSTITUTIONAL_FLAGS",
+    "DEFAULT_PAIR_KERNS",
     "DESKTOP_PUBLISHER_CSS",
+    "GEM_INLINE_COLOR_PALETTE",
+    "MAX_TAB_STOPS",
     "STYLE_PRESETS",
+    "SUPPORTED_HYPHEN_LANGUAGES",
+    "VALID_FIGURE_FITS",
     "VALID_FIGURE_KINDS",
+    "VALID_FIGURE_MODES",
     "VALID_FONT_FAMILIES",
+    "VALID_PARAGRAPH_ALIGNS",
+    "VALID_TAB_ALIGNS",
     "FigureFrame",
     "GemDesktopPublisherView",
+    "Hyphenator",
+    "InlineSpan",
+    "MasterPageSpec",
+    "ParagraphStyle",
     "PublisherDocument",
     "StyleSheet",
+    "TabStop",
+    "TextFrame",
     "bind_telemetry",
+    "evaluate_master_fields",
     "export_page_png",
     "export_pdf",
     "export_pdf_with_receipt",
     "get_style_preset",
+    "hyphenate_word",
     "import_plain_text",
     "layout_document_pages",
     "load_publisher_json",
+    "load_stl_dictionary",
     "load_style_sheet",
+    "parse_inline_spans",
+    "parse_tagged_paragraphs",
     "render_page",
     "render_page_surface",
+    "resolve_master_header_footer",
+    "resolve_paragraph_style",
     "save_publisher_json",
+    "save_stl_dictionary",
     "save_style_sheet",
+    "strip_inline_markup",
 ]

@@ -21,11 +21,15 @@ Constitutional Axiom:
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import csv
+import hashlib
 import io
+import json
 import math
 from pathlib import Path
+import re
+import struct
 from typing import Any, Callable, Mapping, Sequence
 
 import cairo
@@ -129,6 +133,21 @@ GEM_GRAPH_TYPES: tuple[GemGraphSpec, ...] = (
 
 GEM_GRAPH_BY_ID: dict[str, GemGraphSpec] = {g.id: g for g in GEM_GRAPH_TYPES}
 
+EXTENDED_GRAPH_TYPES: tuple[GemGraphSpec, ...] = (
+    GemGraphSpec(
+        "deviation_bar",
+        "Deviation Bar",
+        "Dev. Bar",
+        2,
+        0,
+        "Positive and negative shifts plotted around an arbitrary baseline value.",
+    ),
+)
+GEM_ALL_GRAPH_BY_ID: dict[str, GemGraphSpec] = {
+    **GEM_GRAPH_BY_ID,
+    **{g.id: g for g in EXTENDED_GRAPH_TYPES},
+}
+
 
 @dataclass(frozen=True)
 class GemDatasetLensSpec:
@@ -212,7 +231,7 @@ def normalize_graph_prefs(raw: Mapping[str, Any] | None) -> dict[str, Any]:
     """Validate and return a clean graph preference dictionary."""
     src = dict(raw or {})
     gt = str(src.get("graph_type") or DEFAULT_GRAPH_PREFS["graph_type"]).strip()
-    if gt not in GEM_GRAPH_BY_ID:
+    if gt not in GEM_ALL_GRAPH_BY_ID:
         gt = str(DEFAULT_GRAPH_PREFS["graph_type"])
     ds = str(src.get("dataset") or DEFAULT_GRAPH_PREFS["dataset"]).strip()
     if ds not in GEM_DATASET_BY_ID:
@@ -347,7 +366,10 @@ def apply_data_window_transforms(
         new_fulls = list(new_cats)
         new_series: list[dict[str, Any]] = []
         for ci, c_lbl in enumerate(cats):
-            vals = [float(s["values"][ci]) if ci < len(s["values"]) else 0.0 for s in series]
+            vals = [
+                (None if (ci >= len(s["values"]) or s["values"][ci] is None) else float(s["values"][ci]))
+                for s in series
+            ]
             new_series.append({"name": c_lbl, "values": vals, "unit": str(series[0].get("unit") or "")})
         cats, fulls, series = new_cats, new_fulls, new_series
         stacked = list(new_series)
@@ -360,16 +382,144 @@ def apply_data_window_transforms(
     return ds
 
 
-def load_csv_graph_dataset(
-    csv_source: str | Path, *, title: str = "Imported CSV Data"
+def _is_missing_token(raw: Any) -> bool:
+    if raw is None:
+        return True
+    if isinstance(raw, float) and (math.isnan(raw) or math.isinf(raw)):
+        return True
+    s = str(raw).strip().lower()
+    return s in ("", "-", "--", "na", "n/a", "nan", "null", "none", "error", ".")
+
+
+def _build_imported_graph_dataset(
+    headers: Sequence[str],
+    rows: Sequence[tuple[str, list[float | None]]],
+    *,
+    dataset_id: str,
+    session_id: str,
+    title: str,
+    fmt_label: str,
 ) -> dict[str, Any]:
-    """Import an external `.CSV` table cleanly into GEM's 10-Type Graph schema."""
+    """Assemble a GEM graph dataset dict preserving explicit `None` missing-data gaps."""
+    if len(headers) < 2 or not rows:
+        raise ValueError(f"{fmt_label} requires a header row and at least 1 data row with 2+ columns.")
+    cats = [shorten_model_label(lbl, max_len=18) for lbl, _ in rows]
+    fulls = [lbl for lbl, _ in rows]
+    n_cols = len(headers) - 1
+    cols: list[list[float | None]] = [[] for _ in range(n_cols)]
+    for _lbl, vals in rows:
+        for ci in range(n_cols):
+            cols[ci].append(vals[ci] if ci < len(vals) else None)
+
+    series: list[dict[str, Any]] = []
+    max_abs = 0.0
+    has_neg = False
+    for name, vals in zip(headers[1:], cols):
+        present = [float(v) for v in vals if v is not None]
+        cmax = max((abs(v) for v in present), default=0.0)
+        if any(v < 0.0 for v in present):
+            has_neg = True
+        max_abs = max(max_abs, cmax)
+        unit = "%" if ("%" in name or (not has_neg and present and max(present) <= 100.0 and "%" in str(headers))) else ""
+        if "%" in name:
+            unit = "%"
+        series.append({"name": name, "values": vals, "unit": unit})
+
+    pie_slices = [
+        {
+            "label": cats[i],
+            "full_label": fulls[i],
+            "value": max(0.0, float(cols[0][i])),
+            "detail": f"{float(cols[0][i]):.2f}",
+        }
+        for i in range(len(cats))
+        if cols[0][i] is not None and float(cols[0][i]) > 0.0
+    ]
+    scatter_pts: list[dict[str, Any]] = []
+    if len(cols) >= 2:
+        for i in range(len(cats)):
+            if cols[0][i] is not None and cols[1][i] is not None:
+                scatter_pts.append(
+                    {
+                        "label": cats[i],
+                        "full_label": fulls[i],
+                        "x": float(cols[0][i]),
+                        "y": float(cols[1][i]),
+                        "n": 1,
+                        "family": classify_model_family(fulls[i]),
+                        "overconfident": False,
+                    }
+                )
+    c0_present = [float(v) for v in cols[0] if v is not None]
+    c1_present = [float(v) for v in (cols[1] if len(cols) > 1 else cols[0]) if v is not None]
+    missing_count = sum(1 for col in cols for v in col if v is None)
+    return {
+        "dataset_id": dataset_id,
+        "session_id": session_id,
+        "title": title,
+        "subtitle": f"External {fmt_label} import ({len(cats)} rows x {len(series)} series, {missing_count} missing)",
+        "total_events": len(cats),
+        "graded_models": len(cats),
+        "total_models": len(cats),
+        "has_phi4": False,
+        "has_data": True,
+        "missing_count": missing_count,
+        "unit": series[0]["unit"],
+        "y_max": _nice_max(max(1.0, max_abs) * 1.05, is_pct=(series[0]["unit"] == "%")),
+        "categories": cats,
+        "full_labels": fulls,
+        "series": series,
+        "stacked_series": list(series),
+        "pie_slices": pie_slices,
+        "scatter_points": scatter_pts,
+        "scatter_x_label": headers[1],
+        "scatter_y_label": headers[2] if len(headers) > 2 else headers[1],
+        "scatter_x_range": (min(0.0, min(c0_present, default=0.0)), _nice_max(max(c0_present, default=100.0))),
+        "scatter_y_range": (min(0.0, min(c1_present, default=0.0)), _nice_max(max(c1_present, default=100.0))),
+        "scatter_ols": {"n": 0.0, "slope": 0.0, "intercept": 0.0, "r_squared": 0.0},
+        "scatter_diag": False,
+        "family_regions": [],
+    }
+
+
+def load_csv_graph_dataset(
+    csv_source: str | Path,
+    *,
+    title: str = "Imported CSV Data",
+    preserve_missing: bool = False,
+) -> dict[str, Any]:
+    """Import an external `.CSV` table cleanly into GEM's Graph schema."""
     p = Path(csv_source) if isinstance(csv_source, Path) or (isinstance(csv_source, str) and "\n" not in csv_source and Path(csv_source).exists()) else None
     text = p.read_text(encoding="utf-8", errors="replace") if p is not None else str(csv_source)
     rows = [r for r in csv.reader(io.StringIO(text)) if any(cell.strip() for cell in r)]
     if len(rows) < 2 or len(rows[0]) < 2:
         raise ValueError("CSV requires a header row and at least 1 data row with 2+ columns.")
     headers = [h.strip() or f"Col {i}" for i, h in enumerate(rows[0])]
+    if preserve_missing:
+        parsed_rows: list[tuple[str, list[float | None]]] = []
+        for row in rows[1:]:
+            lbl = str(row[0]).strip()
+            if not lbl:
+                continue
+            vals: list[float | None] = []
+            for ci in range(len(headers) - 1):
+                raw_v = row[ci + 1].strip() if (ci + 1) < len(row) else ""
+                if _is_missing_token(raw_v):
+                    vals.append(None)
+                else:
+                    try:
+                        vals.append(float(raw_v.rstrip("%")))
+                    except ValueError:
+                        vals.append(None)
+            parsed_rows.append((lbl, vals))
+        return _build_imported_graph_dataset(
+            headers,
+            parsed_rows,
+            dataset_id="csv_import",
+            session_id=p.name if p is not None else "csv_import",
+            title=title if title else (p.stem if p is not None else "Imported CSV"),
+            fmt_label="CSV",
+        )
     cats: list[str] = []
     fulls: list[str] = []
     cols: list[list[float]] = [[] for _ in headers[1:]]
@@ -437,6 +587,1004 @@ def load_csv_graph_dataset(
         "scatter_ols": {"n": 0.0, "slope": 0.0, "intercept": 0.0, "r_squared": 0.0},
         "scatter_diag": False,
         "family_regions": [],
+    }
+
+
+# ---------------------------------------------------------------------------
+# Lotus 1-2-3 (.WKS), VisiCalc (.DIF), and Column-Aligned (.PRN) Importers
+# ---------------------------------------------------------------------------
+
+_WKS_OP_BOF = 0x0000
+_WKS_OP_EOF = 0x0001
+_WKS_OP_BLANK = 0x000C
+_WKS_OP_INTEGER = 0x000D
+_WKS_OP_NUMBER = 0x000E
+_WKS_OP_LABEL = 0x000F
+_WKS_OP_FORMULA = 0x0010
+
+
+def build_wks_bytes(
+    headers: Sequence[str],
+    rows: Sequence[Sequence[Any]],
+    *,
+    version: int = 0x0404,
+) -> bytes:
+    """Encode a table into authentic Lotus 1-2-3 `.WKS` binary BOF/INTEGER/NUMBER/LABEL/EOF records."""
+    buf = bytearray()
+    # BOF (0x0000, len=2, version=0x0404)
+    buf.extend(struct.pack("<HHH", _WKS_OP_BOF, 2, int(version) & 0xFFFF))
+
+    def _emit_cell(r: int, c: int, val: Any) -> None:
+        if val is None:
+            buf.extend(struct.pack("<HHBHH", _WKS_OP_BLANK, 5, 0xFF, c, r))
+        elif isinstance(val, bool):
+            buf.extend(struct.pack("<HHBHHh", _WKS_OP_INTEGER, 7, 0xFF, c, r, int(val)))
+        elif isinstance(val, int) and -32768 <= val <= 32767:
+            buf.extend(struct.pack("<HHBHHh", _WKS_OP_INTEGER, 7, 0xFF, c, r, val))
+        elif isinstance(val, (int, float)):
+            buf.extend(struct.pack("<HHBHHd", _WKS_OP_NUMBER, 13, 0xFF, c, r, float(val)))
+        else:
+            raw_lbl = ("'" + str(val)).encode("ascii", errors="replace") + b"\x00"
+            buf.extend(struct.pack("<HHBHH", _WKS_OP_LABEL, 5 + len(raw_lbl), 0xFF, c, r))
+            buf.extend(raw_lbl)
+
+    for ci, h in enumerate(headers):
+        _emit_cell(0, ci, str(h))
+    for ri, row in enumerate(rows, start=1):
+        for ci, val in enumerate(row):
+            _emit_cell(ri, ci, val)
+    # EOF (0x0001, len=0)
+    buf.extend(struct.pack("<HH", _WKS_OP_EOF, 0))
+    return bytes(buf)
+
+
+def parse_wks_bytes(data: bytes) -> dict[str, Any]:
+    """Parse cell-level Lotus 1-2-3 `.WKS` binary records (BOF/INTEGER/NUMBER/LABEL/BLANK/EOF)."""
+    if len(data) < 4:
+        raise ValueError("Truncated .WKS binary stream")
+    pos = 0
+    cells: dict[tuple[int, int], Any] = {}
+    version = 0
+    saw_bof = False
+    saw_eof = False
+    record_count = 0
+
+    while pos + 4 <= len(data):
+        op, length = struct.unpack_from("<HH", data, pos)
+        pos += 4
+        if pos + length > len(data):
+            break
+        payload = data[pos : pos + length]
+        pos += length
+        record_count += 1
+
+        if op == _WKS_OP_BOF and length >= 2:
+            version = struct.unpack_from("<H", payload, 0)[0]
+            saw_bof = True
+        elif op == _WKS_OP_EOF:
+            saw_eof = True
+            break
+        elif op == _WKS_OP_BLANK and length >= 5:
+            _fmt, col, row = struct.unpack_from("<BHH", payload, 0)
+            cells[(row, col)] = None
+        elif op == _WKS_OP_INTEGER and length >= 7:
+            _fmt, col, row, ival = struct.unpack_from("<BHHh", payload, 0)
+            cells[(row, col)] = int(ival)
+        elif op == _WKS_OP_NUMBER and length >= 13:
+            _fmt, col, row, fval = struct.unpack_from("<BHHd", payload, 0)
+            cells[(row, col)] = None if (math.isnan(fval) or math.isinf(fval)) else float(fval)
+        elif op == _WKS_OP_FORMULA and length >= 13:
+            _fmt, col, row, fval = struct.unpack_from("<BHHd", payload, 0)
+            cells[(row, col)] = None if (math.isnan(fval) or math.isinf(fval)) else float(fval)
+        elif op == _WKS_OP_LABEL and length >= 6:
+            _fmt, col, row = struct.unpack_from("<BHH", payload, 0)
+            raw_s = payload[5:].split(b"\x00", 1)[0].decode("latin-1", errors="replace")
+            if raw_s and raw_s[0] in ("'", '"', "^", "\\"):
+                raw_s = raw_s[1:]
+            cells[(row, col)] = raw_s.strip()
+
+    if not saw_bof:
+        raise ValueError("Invalid .WKS file: missing BOF (0x0000) header record")
+    if not cells:
+        raise ValueError(".WKS file contains zero cell records")
+
+    max_r = max(r for r, _ in cells)
+    max_c = max(c for _, c in cells)
+    grid: list[list[Any]] = [
+        [cells.get((r, c), None) for c in range(max_c + 1)] for r in range(max_r + 1)
+    ]
+    return {
+        "version": version,
+        "saw_eof": saw_eof,
+        "record_count": record_count,
+        "rows": max_r + 1,
+        "cols": max_c + 1,
+        "grid": grid,
+    }
+
+
+def load_wks_graph_dataset(
+    source: str | Path | bytes,
+    *,
+    title: str = "Imported Lotus 1-2-3 (.WKS)",
+) -> dict[str, Any]:
+    """Import a binary `.WKS` worksheet into GEM Graph schema preserving `None` missing gaps."""
+    if isinstance(source, (bytes, bytearray)):
+        raw = bytes(source)
+        sid = "wks_bytes"
+    else:
+        p = Path(source)
+        raw = p.read_bytes()
+        sid = p.name
+    parsed = parse_wks_bytes(raw)
+    grid = parsed["grid"]
+    if len(grid) < 2 or len(grid[0]) < 2:
+        raise ValueError(".WKS worksheet must contain at least 2 rows and 2 columns")
+    headers = [str(c) if c is not None else f"Col {i}" for i, c in enumerate(grid[0])]
+    data_rows: list[tuple[str, list[float | None]]] = []
+    for row in grid[1:]:
+        lbl = str(row[0]).strip() if row[0] is not None else ""
+        if not lbl:
+            continue
+        vals: list[float | None] = []
+        for cell in row[1:]:
+            if cell is None:
+                vals.append(None)
+            elif isinstance(cell, (int, float)):
+                vals.append(float(cell))
+            else:
+                try:
+                    vals.append(float(str(cell).strip().rstrip("%")))
+                except ValueError:
+                    vals.append(None)
+        data_rows.append((lbl, vals))
+    ds = _build_imported_graph_dataset(
+        headers, data_rows, dataset_id="wks_import", session_id=sid, title=title, fmt_label="WKS"
+    )
+    ds["wks_version"] = parsed["version"]
+    return ds
+
+
+def parse_dif_text(text: str) -> list[list[Any]]:
+    """Parse VisiCalc Data Interchange Format (`.DIF`) into a 2D cell grid preserving `None` for NA/ERROR."""
+    lines = [ln.rstrip("\r\n") for ln in text.splitlines()]
+    idx = 0
+    n_lines = len(lines)
+    in_data = False
+    tuples: list[list[Any]] = []
+    cur_tuple: list[Any] | None = None
+
+    while idx < n_lines:
+        ln = lines[idx].strip()
+        if not in_data:
+            if ln.upper() == "DATA":
+                in_data = True
+                # Skip DATA's 0,0 and "" lines
+                idx += 3
+                continue
+            idx += 1
+            continue
+
+        # In DATA section: pairs of (type,value) line followed by string line
+        if idx + 1 >= n_lines:
+            break
+        pair_ln = lines[idx].strip()
+        str_ln = lines[idx + 1].strip()
+        idx += 2
+        if "," not in pair_ln:
+            continue
+        t_str, v_str = [p.strip() for p in pair_ln.split(",", 1)]
+        try:
+            rec_type = int(t_str)
+        except ValueError:
+            continue
+        clean_str = str_ln
+        if len(clean_str) >= 2 and clean_str[0] == '"' and clean_str[-1] == '"':
+            clean_str = clean_str[1:-1].replace('""', '"')
+
+        if rec_type == -1:
+            tok = clean_str.upper()
+            if tok == "BOT":
+                if cur_tuple is not None:
+                    tuples.append(cur_tuple)
+                cur_tuple = []
+            elif tok == "EOD":
+                if cur_tuple is not None:
+                    tuples.append(cur_tuple)
+                    cur_tuple = None
+                break
+        elif rec_type == 0:
+            if cur_tuple is None:
+                cur_tuple = []
+            indicator = clean_str.upper()
+            if indicator in ("NA", "ERROR", ""):
+                cur_tuple.append(None)
+            elif indicator == "TRUE":
+                cur_tuple.append(1.0)
+            elif indicator == "FALSE":
+                cur_tuple.append(0.0)
+            else:
+                try:
+                    cur_tuple.append(float(v_str))
+                except ValueError:
+                    cur_tuple.append(None)
+        elif rec_type == 1:
+            if cur_tuple is None:
+                cur_tuple = []
+            cur_tuple.append(None if _is_missing_token(clean_str) else clean_str)
+
+    if cur_tuple is not None:
+        tuples.append(cur_tuple)
+    return tuples
+
+
+def load_dif_graph_dataset(
+    source: str | Path,
+    *,
+    title: str = "Imported VisiCalc (.DIF)",
+) -> dict[str, Any]:
+    """Import a `.DIF` file or text string into GEM Graph schema preserving `None` missing gaps."""
+    p = Path(source) if isinstance(source, Path) or (isinstance(source, str) and "\n" not in source and Path(source).exists()) else None
+    text = p.read_text(encoding="utf-8", errors="replace") if p is not None else str(source)
+    grid = parse_dif_text(text)
+    if len(grid) < 2 or len(grid[0]) < 2:
+        raise ValueError(".DIF requires a header tuple and at least 1 data tuple with 2+ vectors")
+    headers = [str(c) if c is not None else f"Col {i}" for i, c in enumerate(grid[0])]
+    data_rows: list[tuple[str, list[float | None]]] = []
+    for row in grid[1:]:
+        lbl = str(row[0]).strip() if row and row[0] is not None else ""
+        if not lbl:
+            continue
+        vals: list[float | None] = []
+        for cell in row[1:]:
+            if cell is None:
+                vals.append(None)
+            elif isinstance(cell, (int, float)):
+                vals.append(float(cell))
+            else:
+                try:
+                    vals.append(float(str(cell).strip().rstrip("%")))
+                except ValueError:
+                    vals.append(None)
+        data_rows.append((lbl, vals))
+    return _build_imported_graph_dataset(
+        headers,
+        data_rows,
+        dataset_id="dif_import",
+        session_id=p.name if p is not None else "dif_import",
+        title=title,
+        fmt_label="DIF",
+    )
+
+
+def parse_prn_text(text: str) -> tuple[list[str], list[tuple[str, list[float | None]]]]:
+    """Parse Lotus/GEM `.PRN` column-aligned print text preserving missing-data blanks as `None`."""
+    raw_lines = [ln.rstrip("\r\n") for ln in text.splitlines() if ln.strip()]
+    if len(raw_lines) < 2:
+        raise ValueError(".PRN requires a header line and at least 1 data line")
+
+    # Tokenize quoted strings or whitespace-delimited columns cleanly; detect fixed-width slices
+    # when header columns align with multiple spaces (classic Lotus 1-2-3 .PRN fixed columns).
+    hdr_line = raw_lines[0]
+    hdr_matches = list(re.finditer(r'"[^"]+"|\S+', hdr_line))
+    if len(hdr_matches) < 2:
+        raise ValueError(".PRN header must have at least 2 columns")
+
+    headers = [m.group(0).strip('"') for m in hdr_matches]
+    # Compute fixed column spans from header token starts (handles blank fixed-width missing cells!)
+    use_fixed = any("  " in ln for ln in raw_lines)
+    col_starts = [m.start() for m in hdr_matches]
+    if col_starts:
+        col_starts[0] = 0
+
+    rows: list[tuple[str, list[float | None]]] = []
+    for ln in raw_lines[1:]:
+        if set(ln.strip()) <= {"-", "=", "_"}:
+            continue  # Skip decorative underline separator row
+        if use_fixed:
+            # Slice fixed-width column spans using header column boundaries
+            tokens: list[str] = []
+            for ci, st in enumerate(col_starts):
+                en = col_starts[ci + 1] if ci + 1 < len(col_starts) else len(ln)
+                # Adjust boundary gently if a value protrudes 1 char left into whitespace gutter
+                s_idx = st
+                if ci > 0 and s_idx < len(ln) and ln[s_idx] != " ":
+                    while s_idx > 0 and ln[s_idx - 1] != " ":
+                        s_idx -= 1
+                e_idx = en
+                if ci + 1 < len(col_starts) and e_idx < len(ln) and ln[e_idx] != " ":
+                    while e_idx > s_idx and ln[e_idx - 1] != " ":
+                        e_idx -= 1
+                tokens.append(ln[s_idx:e_idx].strip().strip('"'))
+        else:
+            tokens = [m.group(0).strip('"') for m in re.finditer(r'"[^"]+"|\S+', ln)]
+        if not tokens or not tokens[0]:
+            continue
+        lbl = tokens[0]
+        vals: list[float | None] = []
+        for ci in range(1, len(headers)):
+            tok = tokens[ci] if ci < len(tokens) else ""
+            if _is_missing_token(tok):
+                vals.append(None)
+            else:
+                try:
+                    vals.append(float(tok.rstrip("%")))
+                except ValueError:
+                    vals.append(None)
+        rows.append((lbl, vals))
+    return headers, rows
+
+
+def load_prn_graph_dataset(
+    source: str | Path,
+    *,
+    title: str = "Imported Column-Aligned (.PRN)",
+) -> dict[str, Any]:
+    """Import a `.PRN` column-aligned print table preserving `None` missing-data gaps."""
+    p = Path(source) if isinstance(source, Path) or (isinstance(source, str) and "\n" not in source and Path(source).exists()) else None
+    text = p.read_text(encoding="utf-8", errors="replace") if p is not None else str(source)
+    headers, rows = parse_prn_text(text)
+    return _build_imported_graph_dataset(
+        headers,
+        rows,
+        dataset_id="prn_import",
+        session_id=p.name if p is not None else "prn_import",
+        title=title,
+        fmt_label="PRN",
+    )
+
+
+# ---------------------------------------------------------------------------
+# Custom .SYM / .GEM ISOTYPE Pictograph Loader
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class IsotypeSymbol:
+    """Normalized [0..1]x[0..1] vector ISOTYPE symbol loaded from `.SYM` or `.GEM`."""
+
+    name: str
+    paths: list[list[tuple[float, float]]] = field(default_factory=list)
+    closed_flags: list[bool] = field(default_factory=list)
+    fill_flags: list[bool] = field(default_factory=list)
+    bbox: tuple[float, float, float, float] = (0.0, 0.0, 1.0, 1.0)
+    source_format: str = "gem"
+
+    def draw_cairo(
+        self,
+        cr: cairo.Context,
+        x: float,
+        y: float,
+        sz: float,
+        col: tuple[float, float, float],
+        pal: Mapping[str, Any],
+    ) -> None:
+        cr.save()
+        for pts, closed, filled in zip(self.paths, self.closed_flags, self.fill_flags):
+            if len(pts) < 2:
+                continue
+            cr.new_path()
+            cr.move_to(x + pts[0][0] * sz, y + pts[0][1] * sz)
+            for px, py in pts[1:]:
+                cr.line_to(x + px * sz, y + py * sz)
+            if closed:
+                cr.close_path()
+            if filled:
+                cr.set_source_rgb(*col)
+                cr.fill_preserve()
+                cr.set_source_rgba(*pal["ink"], 0.45)
+                cr.set_line_width(max(0.6, sz * 0.05))
+                cr.stroke()
+            else:
+                cr.set_source_rgb(*col)
+                cr.set_line_width(max(0.9, sz * 0.08))
+                cr.stroke()
+        cr.restore()
+
+
+def _normalize_symbol_paths(
+    raw_paths: Sequence[tuple[list[tuple[float, float]], bool, bool]],
+    name: str,
+    source_format: str,
+) -> IsotypeSymbol:
+    all_pts = [pt for pts, _, _ in raw_paths for pt in pts]
+    if not all_pts:
+        raise ValueError(f"ISOTYPE symbol {name!r} contains zero drawable vector paths")
+    min_x = min(p[0] for p in all_pts)
+    max_x = max(p[0] for p in all_pts)
+    min_y = min(p[1] for p in all_pts)
+    max_y = max(p[1] for p in all_pts)
+    span = max(1e-6, max(max_x - min_x, max_y - min_y))
+    ox = (span - (max_x - min_x)) * 0.5
+    oy = (span - (max_y - min_y)) * 0.5
+    margin = 0.06
+    scale = 1.0 - 2.0 * margin
+
+    norm_paths: list[list[tuple[float, float]]] = []
+    closed_flags: list[bool] = []
+    fill_flags: list[bool] = []
+    for pts, closed, filled in raw_paths:
+        norm_paths.append(
+            [
+                (margin + ((px - min_x + ox) / span) * scale, margin + ((py - min_y + oy) / span) * scale)
+                for px, py in pts
+            ]
+        )
+        closed_flags.append(bool(closed))
+        fill_flags.append(bool(filled))
+    return IsotypeSymbol(
+        name=name,
+        paths=norm_paths,
+        closed_flags=closed_flags,
+        fill_flags=fill_flags,
+        bbox=(min_x, min_y, max_x, max_y),
+        source_format=source_format,
+    )
+
+
+def load_isotype_symbol_sheet(
+    source: str | Path | bytes,
+) -> list[IsotypeSymbol]:
+    """Load custom vector ISOTYPE pictograph(s) from a `.SYM` or `.GEM` VDI metafile."""
+    if isinstance(source, (bytes, bytearray)):
+        raw = bytes(source)
+        stem = "symbol"
+    else:
+        p = Path(source)
+        raw = p.read_bytes()
+        stem = p.stem
+
+    # 1. Authentic binary 0xFFFF GEM VDI Metafile (.GEM or .SYM)
+    if len(raw) >= 4 and struct.unpack_from("<H", raw, 0)[0] == 0xFFFF:
+        from .gem_formats.metafile import ellipse_points, read_gem_document, rounded_rectangle
+
+        doc = read_gem_document(raw)
+        raw_paths: list[tuple[list[tuple[float, float]], bool, bool]] = []
+        for obj in doc.get("objects", []):
+            kind = obj.get("kind")
+            filled = not bool(obj.get("hollow", True))
+            if kind == "rectangle":
+                raw_paths.append((rounded_rectangle(obj), True, filled))
+            elif kind == "ellipse":
+                raw_paths.append((ellipse_points(obj), True, filled))
+            elif kind == "line":
+                raw_paths.append(
+                    ([(float(obj["x1"]), float(obj["y1"])), (float(obj["x2"]), float(obj["y2"]))], False, False)
+                )
+            elif kind in ("quill", "sketch"):
+                pts = [(float(pt["x"]), float(pt["y"])) for pt in obj.get("points", [])]
+                if len(pts) >= 2:
+                    raw_paths.append((pts, bool(obj.get("closed", kind == "quill")), filled))
+        return [_normalize_symbol_paths(raw_paths, stem, "gem_vdi")]
+
+    # 2. Structured JSON `.SYM` sheet (single or multi-symbol pictograph library)
+    parsed = json.loads(raw.decode("utf-8"))
+    items = parsed.get("symbols", [parsed]) if isinstance(parsed, Mapping) else list(parsed)
+    out: list[IsotypeSymbol] = []
+    for idx, item in enumerate(items):
+        if not isinstance(item, Mapping):
+            continue
+        sname = str(item.get("name") or f"{stem}_{idx + 1}")
+        raw_paths = []
+        for p_entry in item.get("paths", []):
+            if isinstance(p_entry, Mapping):
+                pts = [(float(pt[0]), float(pt[1])) for pt in p_entry.get("points", [])]
+                raw_paths.append((pts, bool(p_entry.get("closed", True)), bool(p_entry.get("fill", True))))
+            elif isinstance(p_entry, Sequence):
+                pts = [(float(pt[0]), float(pt[1])) for pt in p_entry]
+                raw_paths.append((pts, True, True))
+        if raw_paths:
+            out.append(_normalize_symbol_paths(raw_paths, sname, "sym_json"))
+    if not out:
+        raise ValueError("ISOTYPE symbol sheet contained zero valid symbols")
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Interactive GemMapEditor (Regions, Merge/Break, Delete/Undelete, Pins, <=9 Ranges)
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class MapPolygonRegion:
+    """Editable vector map territory holding one or more normalized [0..1] polygons."""
+
+    region_id: str
+    name: str
+    polygons: list[list[tuple[float, float]]] = field(default_factory=list)
+    value: float | None = None
+    deleted: bool = False
+    sub_region_ids: list[str] = field(default_factory=list)
+    metadata: dict[str, Any] = field(default_factory=dict)
+
+    def bbox(self) -> tuple[float, float, float, float]:
+        pts = [pt for poly in self.polygons for pt in poly]
+        if not pts:
+            return (0.0, 0.0, 0.0, 0.0)
+        return (
+            min(p[0] for p in pts),
+            min(p[1] for p in pts),
+            max(p[0] for p in pts),
+            max(p[1] for p in pts),
+        )
+
+    def centroid(self) -> tuple[float, float]:
+        x0, y0, x1, y1 = self.bbox()
+        return (0.5 * (x0 + x1), 0.5 * (y0 + y1))
+
+
+@dataclass
+class MapPin:
+    """Custom annotation pin overlaid on a GemMapEditor map."""
+
+    pin_id: str
+    label: str
+    x: float  # normalized [0..1]
+    y: float  # normalized [0..1]
+    color_role: str = "pink"
+    detail: str = ""
+
+
+@dataclass
+class ScaleRanges:
+    """Adjustable choropleth thresholds supporting up to 9 statistical bands."""
+
+    thresholds: list[float] = field(default_factory=lambda: [20.0, 40.0, 60.0, 80.0, 100.0])
+    min_value: float = 0.0
+    unit: str = "%"
+
+    def __post_init__(self) -> None:
+        if not (1 <= len(self.thresholds) <= 9):
+            raise ValueError(f"ScaleRanges supports 1..9 upper thresholds; got {len(self.thresholds)}")
+        self.thresholds = sorted(float(v) for v in self.thresholds)
+        self.min_value = float(self.min_value)
+
+    def classify(self, value: float | None) -> int | None:
+        """Map a scalar value onto band index `0..len(thresholds)-1`, or None if missing."""
+        if value is None:
+            return None
+        v = float(value)
+        for idx, upper in enumerate(self.thresholds):
+            if v <= upper or idx == len(self.thresholds) - 1:
+                return idx
+        return len(self.thresholds) - 1
+
+    def labels(self) -> list[str]:
+        out: list[str] = []
+        lo = self.min_value
+        for hi in self.thresholds:
+            out.append(f"{lo:.1f} - {hi:.1f}{self.unit}")
+            lo = hi
+        return out
+
+    @classmethod
+    def from_data(cls, values: Sequence[float | None], num_bands: int = 5, *, unit: str = "%") -> ScaleRanges:
+        nb = max(1, min(9, int(num_bands)))
+        present = [float(v) for v in values if v is not None]
+        if not present:
+            step = 100.0 / nb
+            return cls(thresholds=[round(step * (i + 1), 2) for i in range(nb)], min_value=0.0, unit=unit)
+        lo, hi = min(present), max(present)
+        if abs(hi - lo) < 1e-9:
+            hi = lo + float(nb)
+        step = (hi - lo) / nb
+        return cls(thresholds=[round(lo + step * (i + 1), 2) for i in range(nb)], min_value=lo, unit=unit)
+
+
+class GemMapEditor:
+    """Interactive GEM Map Editor supporting region merge/break, delete/undelete, pins & <=9 bands."""
+
+    def __init__(
+        self,
+        regions: Sequence[MapPolygonRegion] | None = None,
+        *,
+        scale_ranges: ScaleRanges | None = None,
+        pins: Sequence[MapPin] | None = None,
+        title: str = "GEM Statistical Map",
+    ) -> None:
+        self.title = title
+        self.regions: dict[str, MapPolygonRegion] = {r.region_id: r for r in (regions or ())}
+        self._constituent_archive: dict[str, list[MapPolygonRegion]] = {}
+        self.scale_ranges: ScaleRanges = scale_ranges or ScaleRanges()
+        self.pins: dict[str, MapPin] = {p.pin_id: p for p in (pins or ())}
+
+    @classmethod
+    def default_model_families(
+        cls, family_values: Mapping[str, float | None] | None = None
+    ) -> GemMapEditor:
+        """Construct the canonical 7-family topological map ready for editing."""
+        layout = (
+            ("gemma", "Gemma", 0.00, 0.00, 0.38, 0.50),
+            ("qwen", "Qwen", 0.38, 0.00, 0.36, 0.50),
+            ("nemotron", "Nemotron", 0.74, 0.00, 0.26, 0.34),
+            ("granite", "Granite", 0.74, 0.34, 0.26, 0.33),
+            ("ministral", "Ministral", 0.00, 0.50, 0.34, 0.50),
+            ("llama_tiny", "Llama / Tiny", 0.34, 0.50, 0.40, 0.50),
+            ("frontier", "Frontier / Other", 0.74, 0.67, 0.26, 0.33),
+        )
+        vals = dict(family_values or {})
+        regs = []
+        for rid, name, x, y, w, h in layout:
+            poly = [(x, y), (x + w, y), (x + w, y + h), (x, y + h)]
+            v = vals.get(name, vals.get(rid))
+            regs.append(MapPolygonRegion(region_id=rid, name=name, polygons=[poly], value=v))
+        return cls(regs)
+
+    def active_regions(self) -> list[MapPolygonRegion]:
+        return [r for r in self.regions.values() if not r.deleted]
+
+    def make_region(
+        self,
+        region_ids: Sequence[str],
+        new_name: str,
+        *,
+        new_id: str | None = None,
+        agg: str = "mean",
+    ) -> MapPolygonRegion:
+        """Merge 2+ active regions into a named super-region (reversible via `break_region`)."""
+        rids = list(dict.fromkeys(str(r) for r in region_ids))
+        if len(rids) < 2:
+            raise ValueError("make_region requires at least 2 region IDs")
+        parts: list[MapPolygonRegion] = []
+        for rid in rids:
+            if rid not in self.regions or self.regions[rid].deleted:
+                raise KeyError(f"Active region {rid!r} not found")
+            parts.append(self.regions[rid])
+
+        sid = new_id or f"super_{'_'.join(rids)}"
+        if sid in self.regions and sid not in rids:
+            raise ValueError(f"Region ID {sid!r} already exists")
+
+        merged_polys: list[list[tuple[float, float]]] = []
+        present_vals: list[float] = []
+        for p in parts:
+            merged_polys.extend([list(poly) for poly in p.polygons])
+            if p.value is not None:
+                present_vals.append(float(p.value))
+
+        agg_val: float | None = None
+        if present_vals:
+            if agg == "sum":
+                agg_val = sum(present_vals)
+            elif agg == "max":
+                agg_val = max(present_vals)
+            elif agg == "min":
+                agg_val = min(present_vals)
+            else:
+                agg_val = round(sum(present_vals) / len(present_vals), 2)
+
+        for rid in rids:
+            del self.regions[rid]
+        super_reg = MapPolygonRegion(
+            region_id=sid,
+            name=str(new_name),
+            polygons=merged_polys,
+            value=agg_val,
+            sub_region_ids=rids,
+            metadata={"agg": agg},
+        )
+        self.regions[sid] = super_reg
+        self._constituent_archive[sid] = parts
+        return super_reg
+
+    def break_region(self, super_region_id: str) -> list[MapPolygonRegion]:
+        """Split a merged super-region back into its original constituent polygons."""
+        if super_region_id not in self._constituent_archive or super_region_id not in self.regions:
+            raise KeyError(f"Merged super-region {super_region_id!r} not found")
+        del self.regions[super_region_id]
+        restored = self._constituent_archive.pop(super_region_id)
+        for reg in restored:
+            reg.deleted = False
+            self.regions[reg.region_id] = reg
+        return restored
+
+    def delete_region(self, region_id: str) -> bool:
+        if region_id not in self.regions or self.regions[region_id].deleted:
+            return False
+        self.regions[region_id].deleted = True
+        return True
+
+    def undelete_region(self, region_id: str) -> bool:
+        if region_id not in self.regions or not self.regions[region_id].deleted:
+            return False
+        self.regions[region_id].deleted = False
+        return True
+
+    def add_pin(self, pin: MapPin) -> MapPin:
+        self.pins[pin.pin_id] = pin
+        return pin
+
+    def remove_pin(self, pin_id: str) -> bool:
+        return self.pins.pop(pin_id, None) is not None
+
+    def set_scale_ranges(self, thresholds: Sequence[float], *, min_value: float = 0.0, unit: str = "%") -> ScaleRanges:
+        self.scale_ranges = ScaleRanges(thresholds=list(thresholds), min_value=min_value, unit=unit)
+        return self.scale_ranges
+
+    def _band_color(self, band_idx: int, total_bands: int) -> tuple[float, float, float]:
+        # Smooth multi-stop ramp across up to 9 bands (Pink -> Purple -> Indigo -> Blue)
+        t = band_idx / max(1.0, float(total_bands - 1))
+        r = 0.92 * (1.0 - t) + 0.11 * t
+        g = 0.28 * (1.0 - abs(2.0 * t - 1.0)) + 0.30 * t
+        b = 0.56 * (1.0 - t) + 0.90 * t
+        return (max(0.0, min(1.0, r)), max(0.0, min(1.0, g)), max(0.0, min(1.0, b)))
+
+    def render_cairo(
+        self,
+        cr: cairo.Context,
+        x: float,
+        y: float,
+        w: float,
+        h: float,
+        *,
+        palette_mode: str = "optical",
+        hit_regions: list[dict[str, Any]] | None = None,
+    ) -> list[dict[str, Any]]:
+        """Render active regions, custom map pins, and N-band (up to 9) scale key."""
+        pal = _resolve_palette({"palette_mode": palette_mode})
+        hits: list[dict[str, Any]] = hit_regions if hit_regions is not None else []
+        cr.save()
+        cr.set_source_rgb(*pal["plate"])
+        cr.rectangle(x, y, w, h)
+        cr.fill()
+
+        key_w = min(148.0, w * 0.26)
+        map_w = max(120.0, w - key_w - 16.0)
+        map_h = max(80.0, h - 24.0)
+        mx0, my0 = x + 8.0, y + 12.0
+        n_bands = len(self.scale_ranges.thresholds)
+
+        for reg in self.active_regions():
+            band = self.scale_ranges.classify(reg.value)
+            col = self._band_color(band, n_bands) if band is not None else pal["plate"]
+            for poly in reg.polygons:
+                if len(poly) < 3:
+                    continue
+                cr.new_path()
+                cr.move_to(mx0 + poly[0][0] * map_w, my0 + poly[0][1] * map_h)
+                for px, py in poly[1:]:
+                    cr.line_to(mx0 + px * map_w, my0 + py * map_h)
+                cr.close_path()
+                if band is None:
+                    pat = _make_hatch_pattern("stipple", pal["muted"], pal["plate"], alpha=0.85)
+                    cr.set_source(pat if pat is not None else cairo.SolidPattern(*pal["plate"]))
+                else:
+                    cr.set_source_rgba(col[0], col[1], col[2], 0.88)
+                cr.fill_preserve()
+                cr.set_source_rgba(*pal["ink"], 0.65)
+                cr.set_line_width(1.1)
+                cr.stroke()
+
+            cx_n, cy_n = reg.centroid()
+            cx_px = mx0 + cx_n * map_w
+            cy_px = my0 + cy_n * map_h
+            txt_col = (0.98, 0.99, 1.0) if band is not None else pal["ink"]
+            _text(cr, reg.name, cx_px, cy_px - 5.0, size=9.6, bold=True, color=txt_col, align="center", valign="middle")
+            if reg.value is not None:
+                _text(cr, f"{reg.value:.1f}{self.scale_ranges.unit}", cx_px, cy_px + 9.0, size=9.0, color=txt_col, align="center", valign="middle", mono=True)
+            bx0, by0, bx1, by1 = reg.bbox()
+            hits.append(
+                {
+                    "kind": "rect",
+                    "rect": (mx0 + bx0 * map_w, my0 + by0 * map_h, (bx1 - bx0) * map_w, (by1 - by0) * map_h),
+                    "title": reg.name,
+                    "detail": f"{reg.value:.1f}{self.scale_ranges.unit}" if reg.value is not None else "No data",
+                }
+            )
+
+        # Render custom map pins
+        for pin in self.pins.values():
+            px = mx0 + max(0.0, min(1.0, pin.x)) * map_w
+            py = my0 + max(0.0, min(1.0, pin.y)) * map_h
+            pcol = pal["series"][1] if pin.color_role == "pink" else pal["series"][0]
+            cr.set_source_rgb(*pcol)
+            cr.arc(px, py, 5.0, 0.0, 2.0 * math.pi)
+            cr.fill_preserve()
+            cr.set_source_rgb(1.0, 1.0, 1.0)
+            cr.set_line_width(1.2)
+            cr.stroke()
+            _text(cr, pin.label, px + 8.0, py, size=8.8, bold=True, color=pal["ink"], valign="middle")
+            hits.append({"kind": "point", "cx": px, "cy": py, "r": 8.0, "title": f"Pin: {pin.label}", "detail": pin.detail})
+
+        # Vertical N-band Scale Key (up to 9 bands)
+        kx = mx0 + map_w + 14.0
+        _text(cr, f"Scale ({n_bands} bands)", kx, my0 + 10.0, size=9.2, bold=True, color=pal["ink"])
+        lbls = self.scale_ranges.labels()
+        box_h = min(24.0, (map_h - 30.0) / max(1, n_bands))
+        for k in range(n_bands):
+            bidx = n_bands - 1 - k
+            by = my0 + 20.0 + k * (box_h + 2.5)
+            col = self._band_color(bidx, n_bands)
+            cr.rectangle(kx, by, 16.0, max(8.0, box_h - 2.0))
+            cr.set_source_rgba(col[0], col[1], col[2], 0.90)
+            cr.fill_preserve()
+            cr.set_source_rgba(*pal["ink"], 0.60)
+            cr.set_line_width(0.8)
+            cr.stroke()
+            _text(cr, lbls[bidx], kx + 22.0, by + box_h * 0.45, size=8.2, color=pal["ink"], valign="middle", mono=True)
+        cr.restore()
+        return hits
+
+
+# ---------------------------------------------------------------------------
+# DR Graph 4-Up Multi-Graph Page Composer & Annotations
+# ---------------------------------------------------------------------------
+
+MULTI_GRAPH_TEMPLATES: dict[str, tuple[tuple[float, float, float, float], ...]] = {
+    "single_1up": ((0.0, 0.0, 1.0, 1.0),),
+    "split_2up_horiz": ((0.0, 0.0, 0.5, 1.0), (0.5, 0.0, 0.5, 1.0)),
+    "split_2up_vert": ((0.0, 0.0, 1.0, 0.5), (0.0, 0.5, 1.0, 0.5)),
+    "trio_1top_2bot": ((0.0, 0.0, 1.0, 0.5), (0.0, 0.5, 0.5, 0.5), (0.5, 0.5, 0.5, 0.5)),
+    "quad_2x2": ((0.0, 0.0, 0.5, 0.5), (0.5, 0.0, 0.5, 0.5), (0.0, 0.5, 0.5, 0.5), (0.5, 0.5, 0.5, 0.5)),
+}
+
+
+@dataclass
+class GraphSlotSpec:
+    """One chart tile inside a DR Graph Multi-Graph page layout."""
+
+    dataset: Mapping[str, Any]
+    opts: Mapping[str, Any] = field(default_factory=dict)
+    title_override: str = ""
+
+
+@dataclass
+class GraphAnnotation:
+    """Free-placed callout label + optional pointer line over a MultiGraphPage."""
+
+    text: str
+    x_frac: float
+    y_frac: float
+    target_x_frac: float | None = None
+    target_y_frac: float | None = None
+    font_size: float = 10.0
+    color_role: str = "pink"
+    box: bool = True
+
+
+@dataclass
+class MultiGraphPageSpec:
+    """DR Graph 1..4-Up Multi-Graph composer specification."""
+
+    title: str = "DR Graph Multi-Chart Composition"
+    template: str = "quad_2x2"
+    slots: list[GraphSlotSpec] = field(default_factory=list)
+    annotations: list[GraphAnnotation] = field(default_factory=list)
+    width: float = 1120.0
+    height: float = 760.0
+    palette_mode: str = "optical"
+
+    def __post_init__(self) -> None:
+        if self.template not in MULTI_GRAPH_TEMPLATES:
+            raise ValueError(
+                f"Unknown multi-graph template {self.template!r}; expected one of {tuple(MULTI_GRAPH_TEMPLATES.keys())}"
+            )
+        max_slots = len(MULTI_GRAPH_TEMPLATES[self.template])
+        if len(self.slots) > max_slots:
+            raise ValueError(f"Template {self.template!r} supports at most {max_slots} slots; got {len(self.slots)}")
+
+
+def render_multi_graph_page(
+    cr: cairo.Context,
+    spec: MultiGraphPageSpec,
+    *,
+    theme: Mapping[str, Any] | None = None,
+    app_look: str | None = None,
+) -> list[dict[str, Any]]:
+    """Compose 1..4 heterogeneous charts plus free-placed annotations onto one Cairo page."""
+    pal = _resolve_palette({"palette_mode": spec.palette_mode}, theme=theme, app_look=app_look)
+    w, h = max(320.0, float(spec.width)), max(240.0, float(spec.height))
+    cr.save()
+    cr.set_source_rgb(*pal["bg"])
+    cr.rectangle(0.0, 0.0, w, h)
+    cr.fill()
+
+    hdr_h = 34.0
+    _text(cr, spec.title, 18.0, 23.0, size=14.0, bold=True, color=pal["ink"])
+    _text(cr, f"Template: {spec.template} | {len(spec.slots)} charts", w - 18.0, 23.0, size=9.5, color=pal["muted"], align="right", mono=True)
+
+    pad = 10.0
+    grid_x0 = pad
+    grid_y0 = hdr_h
+    grid_w = w - 2.0 * pad
+    grid_h = h - hdr_h - pad
+
+    layout_rects = MULTI_GRAPH_TEMPLATES[spec.template]
+    all_hits: list[dict[str, Any]] = []
+    for idx, slot in enumerate(spec.slots):
+        nx, ny, nw, nh = layout_rects[idx]
+        sx = grid_x0 + nx * grid_w + 4.0
+        sy = grid_y0 + ny * grid_h + 4.0
+        sw = max(120.0, nw * grid_w - 8.0)
+        sh = max(90.0, nh * grid_h - 8.0)
+
+        ds = dict(slot.dataset)
+        if slot.title_override:
+            ds["title"] = slot.title_override
+        slot_opts = {"palette_mode": spec.palette_mode, **dict(slot.opts)}
+
+        cr.save()
+        cr.translate(sx, sy)
+        cr.rectangle(0.0, 0.0, sw, sh)
+        cr.clip()
+        slot_hits: list[dict[str, Any]] = []
+        render_graph_gallery(
+            cr, sw, sh, ds, slot_opts, theme=theme, app_look=app_look, font_scale=0.86, hit_regions=slot_hits
+        )
+        cr.restore()
+
+        for ht in slot_hits:
+            shifted = dict(ht)
+            shifted["slot_idx"] = idx
+            if shifted.get("kind") == "rect":
+                rx, ry, rw, rh = shifted["rect"]
+                shifted["rect"] = (rx + sx, ry + sy, rw, rh)
+            elif shifted.get("kind") == "point":
+                shifted["cx"] = float(shifted["cx"]) + sx
+                shifted["cy"] = float(shifted["cy"]) + sy
+            all_hits.append(shifted)
+
+    # Free-placed GraphAnnotation callouts
+    for ann in spec.annotations:
+        ax = max(12.0, min(w - 12.0, float(ann.x_frac) * w))
+        ay = max(hdr_h + 12.0, min(h - 12.0, float(ann.y_frac) * h))
+        acol = pal["series"][1] if ann.color_role == "pink" else pal["series"][0]
+        if ann.target_x_frac is not None and ann.target_y_frac is not None:
+            tx = float(ann.target_x_frac) * w
+            ty = float(ann.target_y_frac) * h
+            cr.save()
+            cr.set_source_rgb(*acol)
+            cr.set_line_width(1.4)
+            cr.move_to(ax, ay)
+            cr.line_to(tx, ty)
+            cr.stroke()
+            cr.arc(tx, ty, 3.5, 0.0, 2.0 * math.pi)
+            cr.fill()
+            cr.restore()
+        cr.select_font_face("Sans", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
+        cr.set_font_size(ann.font_size)
+        ext = cr.text_extents(ann.text)
+        bw = float(ext.width) + 12.0
+        bh = float(ann.font_size) + 8.0
+        if ann.box:
+            cr.rectangle(ax - 6.0, ay - bh + 4.0, bw, bh)
+            cr.set_source_rgba(*pal["plate"], 0.94)
+            cr.fill_preserve()
+            cr.set_source_rgb(*acol)
+            cr.set_line_width(1.1)
+            cr.stroke()
+        _text(cr, ann.text, ax, ay, size=ann.font_size, bold=True, color=acol)
+
+    cr.restore()
+    return all_hits
+
+
+def export_multi_graph_pdf(
+    spec: MultiGraphPageSpec,
+    out_path: str | Path,
+    *,
+    theme: Mapping[str, Any] | None = None,
+    app_look: str | None = None,
+) -> dict[str, Any]:
+    """Export a DR Graph MultiGraphPageSpec to vector PDF with SHA-384 receipt."""
+    out = Path(out_path)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    pdf_surf = cairo.PDFSurface(str(out), spec.width, spec.height)
+    pdf_surf.set_metadata(cairo.PDFMetadata.TITLE, spec.title)
+    pdf_surf.set_metadata(cairo.PDFMetadata.CREATOR, "DR Graph Multi-Graph Composer")
+    cr = cairo.Context(pdf_surf)
+    hits = render_multi_graph_page(cr, spec, theme=theme, app_look=app_look)
+    pdf_surf.show_page()
+    pdf_surf.finish()
+    raw = out.read_bytes()
+    return {
+        "path": str(out),
+        "format": "pdf",
+        "template": spec.template,
+        "slot_count": len(spec.slots),
+        "hit_count": len(hits),
+        "bytes": len(raw),
+        "sha384": hashlib.sha384(raw).hexdigest(),
     }
 
 
@@ -2084,23 +3232,44 @@ def _render_line(
 
     acc_mode = bool(opts.get("line_accumulate", False))
     norm_100 = bool(opts.get("normalize_100", False))
-    plot_series: list[tuple[str, list[float], str]] = []
-    raw_vals: list[list[float]] = []
+    plot_series: list[tuple[str, list[float | None], str]] = []
+    raw_vals: list[list[float | None]] = []
     for s in series_list:
-        vals = [float(v) for v in s["values"]]
+        vals_opt: list[float | None] = [None if v is None else float(v) for v in s["values"]]
         if acc_mode:
             run = 0.0
-            vals = [(run := run + v) for v in vals]
-        raw_vals.append(vals)
+            acc_out: list[float | None] = []
+            for v in vals_opt:
+                if v is None:
+                    acc_out.append(None)
+                else:
+                    run += v
+                    acc_out.append(run)
+            vals_opt = acc_out
+        raw_vals.append(vals_opt)
     if norm_100 and raw_vals:
         n_c = len(cats)
-        row_tots = [max(1e-9, sum(abs(raw_vals[si][i]) for si in range(len(raw_vals)) if i < len(raw_vals[si]))) for i in range(n_c)]
+        row_tots = [
+            max(
+                1e-9,
+                sum(
+                    abs(raw_vals[si][i])
+                    for si in range(len(raw_vals))
+                    if i < len(raw_vals[si]) and raw_vals[si][i] is not None
+                ),
+            )
+            for i in range(n_c)
+        ]
         for si in range(len(raw_vals)):
-            raw_vals[si] = [round(100.0 * raw_vals[si][i] / row_tots[i], 1) for i in range(len(raw_vals[si]))]
+            raw_vals[si] = [
+                None if raw_vals[si][i] is None else round(100.0 * raw_vals[si][i] / row_tots[i], 1)
+                for i in range(len(raw_vals[si]))
+            ]
     max_v = 0.0
-    for s, vals in zip(series_list, raw_vals):
-        max_v = max(max_v, max(vals, default=0.0))
-        plot_series.append((str(s["name"]), vals, "%" if norm_100 else str(s.get("unit") or "")))
+    for s, vals_opt in zip(series_list, raw_vals):
+        present = [v for v in vals_opt if v is not None]
+        max_v = max(max_v, max(present, default=0.0))
+        plot_series.append((str(s["name"]), vals_opt, "%" if norm_100 else str(s.get("unit") or "")))
 
     is_pct = norm_100 or ((not acc_mode) and all(u == "%" for _, _, u in plot_series))
     auto_ymax = 100.0 if norm_100 else _nice_max(max_v * (1.08 if not is_pct else 1.0), is_pct=is_pct)
@@ -2120,10 +3289,11 @@ def _render_line(
     xs = [px0 + (pw * 0.5 if n == 1 else (pw * 0.04 + pw * 0.92 * i / float(n - 1))) for i in range(n)]
     slot_w = pw / max(1, n)
 
-    # Dashed OLS trendline for Series 0
-    if n >= 3:
+    # Dashed OLS trendline for Series 0 (skipping None missing-data gaps)
+    present_s0 = [(i, v) for i, v in enumerate(plot_series[0][1]) if v is not None]
+    if len(present_s0) >= 3:
         ols = OnlineLinearRegression(window=None)
-        for i, v in enumerate(plot_series[0][1]):
+        for i, v in present_s0:
             ols.update(float(i), v)
         fit = ols.fit()
         y_start = py0 + ph - max(0.0, min(y_max, fit["intercept"])) / y_max * ph
@@ -2148,9 +3318,12 @@ def _render_line(
         )
 
     value_mode = str(opts.get("value_mode") or "actual")
-    for s_idx, (sname, vals, sunit) in enumerate(plot_series):
+    for s_idx, (sname, vals_opt, sunit) in enumerate(plot_series):
         col = pal["series"][s_idx % len(pal["series"])]
-        pts = [(xs[i], py0 + ph - max(0.0, min(y_max, vals[i])) / y_max * ph) for i in range(len(vals))]
+        pts_opt: list[tuple[float, float] | None] = [
+            None if vals_opt[i] is None else (xs[i], py0 + ph - max(0.0, min(y_max, vals_opt[i])) / y_max * ph)
+            for i in range(len(vals_opt))
+        ]
         cr.save()
         cr.set_source_rgb(*col)
         cr.set_line_width(2.2 if s_idx == 0 else 1.8)
@@ -2158,16 +3331,29 @@ def _render_line(
             cr.set_dash([6.0, 3.0])
         elif pal["is_litho"] and s_idx == 2:
             cr.set_dash([2.5, 2.5])
-        cr.move_to(*pts[0])
-        for xk, yk in pts[1:]:
-            cr.line_to(xk, yk)
+        # Explicitly break line stroke across None missing-data gaps!
+        pen_down = False
+        for pt in pts_opt:
+            if pt is None:
+                pen_down = False
+                continue
+            if not pen_down:
+                cr.move_to(pt[0], pt[1])
+                pen_down = True
+            else:
+                cr.line_to(pt[0], pt[1])
         cr.stroke()
         cr.restore()
 
-        for i, (xk, yk) in enumerate(pts):
+        s_tot = max(1.0, sum(v for v in vals_opt if v is not None))
+        for i, pt in enumerate(pts_opt):
+            if pt is None or vals_opt[i] is None:
+                continue
+            xk, yk = pt
+            val_i = float(vals_opt[i])
             _draw_marker(cr, xk, yk, 4.2 if s_idx == 0 else 3.6, s_idx, col, pal["plate"])
             if s_idx == 0 and value_mode != "hide" and (n <= 12 or i % 2 == 0):
-                vt = _fmt_val(vals[i], sunit if not acc_mode else "", value_mode, total=max(1.0, sum(vals)))
+                vt = _fmt_val(val_i, sunit if not acc_mode else "", value_mode, total=s_tot)
                 _text(cr, vt, xk, max(py0 + 11.0, yk - 8.0), size=8.8 * font_scale, color=pal["ink"], align="center", mono=True)
             hit_regions.append(
                 {
@@ -2176,7 +3362,7 @@ def _render_line(
                     "cy": yk,
                     "r": 11.0,
                     "title": f"{fulls[i]} | {sname}",
-                    "detail": f"{vals[i]:.1f}{sunit if not acc_mode else ''}" + (" (cumulative)" if acc_mode else ""),
+                    "detail": f"{val_i:.1f}{sunit if not acc_mode else ''}" + (" (cumulative)" if acc_mode else ""),
                 }
             )
 
@@ -2209,7 +3395,7 @@ def _render_area(
     n = len(cats)
     raw_rows: list[list[float]] = []
     for s in src_series:
-        vals = [max(0.0, float(v)) for v in s["values"]]
+        vals = [0.0 if v is None else max(0.0, float(v)) for v in s["values"]]
         if acc_mode:
             run = 0.0
             vals = [(run := run + v) for v in vals]
@@ -2540,11 +3726,17 @@ def _render_vbar(
     k = len(src_series)
 
     if stacked:
-        totals = [max(1e-9, sum(max(0.0, float(s["values"][i])) for s in src_series)) for i in range(n)]
+        totals = [
+            max(1e-9, sum(max(0.0, float(s["values"][i])) for s in src_series if i < len(s["values"]) and s["values"][i] is not None))
+            for i in range(n)
+        ]
         y_max = 100.0 if pct_mode else _nice_max(max(totals, default=1.0) * 1.12)
         unit = "%" if pct_mode else ""
     else:
-        max_v = max((max((float(v) for v in s["values"]), default=0.0) for s in src_series), default=1.0)
+        max_v = max(
+            (max((float(v) for v in s["values"] if v is not None), default=0.0) for s in src_series),
+            default=1.0,
+        )
         is_pct = all(str(s.get("unit") or "") == "%" for s in src_series)
         y_max = _nice_max(max_v * (1.10 if not is_pct else 1.0), is_pct=is_pct)
         unit = "%" if is_pct else ""
@@ -2568,6 +3760,8 @@ def _render_vbar(
             bx = x_centers[i] - bw * 0.5
             cum = 0.0
             for si, s in enumerate(src_series):
+                if i >= len(s["values"]) or s["values"][i] is None:
+                    continue
                 raw_v = max(0.0, float(s["values"][i]))
                 v = (100.0 * raw_v / totals[i]) if pct_mode else raw_v
                 if v <= 0.0:
@@ -2602,6 +3796,8 @@ def _render_vbar(
             bw = max(5.0, (group_w - gap * (k - 1)) / max(1, k))
             gx0 = x_centers[i] - group_w * 0.5
             for si, s in enumerate(src_series):
+                if i >= len(s["values"]) or s["values"][i] is None:
+                    continue
                 v = max(0.0, float(s["values"][i]))
                 bh = max(1.0, (min(y_max, v) / y_max) * eff_h)
                 bx = gx0 + si * (bw + gap)
@@ -2711,6 +3907,8 @@ def _render_hbar(
             by = rcy - bh * 0.5
             cum = 0.0
             for si, s in enumerate(src_series):
+                if i >= len(s["values"]) or s["values"][i] is None:
+                    continue
                 raw_v = max(0.0, float(s["values"][i]))
                 v = (100.0 * raw_v / totals[i]) if pct_mode else raw_v
                 if v <= 0.0:
@@ -2744,6 +3942,8 @@ def _render_hbar(
             bh = max(5.0, (group_h - gap * (k - 1)) / max(1, k))
             gy0 = rcy - group_h * 0.5
             for si, s in enumerate(src_series):
+                if i >= len(s["values"]) or s["values"][i] is None:
+                    continue
                 v = max(0.0, float(s["values"][i]))
                 bar_w = max(1.0, (min(x_max, v) / x_max) * bw_avail)
                 by = gy0 + si * (bh + gap)
@@ -2789,13 +3989,13 @@ def _render_line_bar(
         return
 
     bar_s = series_list[0]
-    bar_vals = [max(0.0, float(v)) for v in bar_s["values"]]
+    bar_vals = [0.0 if v is None else max(0.0, float(v)) for v in bar_s["values"]]
     bar_unit = str(bar_s.get("unit") or "")
 
     if len(series_list) >= 2:
         line_s = series_list[1]
         line_name = str(line_s["name"])
-        line_vals = [max(0.0, float(v)) for v in line_s["values"]]
+        line_vals = [0.0 if v is None else max(0.0, float(v)) for v in line_s["values"]]
         line_unit = str(line_s.get("unit") or "")
     else:
         mean_v = sum(bar_vals) / max(1, len(bar_vals))
@@ -3027,8 +4227,13 @@ def _draw_isotype_glyph(
     sz: float,
     col: tuple[float, float, float],
     pal: Mapping[str, Any],
+    *,
+    custom_symbol: IsotypeSymbol | None = None,
 ) -> None:
-    """Draw one crisp clean-room miniature CRT workstation / instrument unit glyph."""
+    """Draw one crisp ISOTYPE vector glyph (loaded `.SYM`/`.GEM` or built-in CRT unit)."""
+    if custom_symbol is not None:
+        custom_symbol.draw_cairo(cr, x, y, sz, col, pal)
+        return
     cr.save()
     # Monitor bezel
     cr.rectangle(x + sz * 0.12, y + sz * 0.08, sz * 0.76, sz * 0.52)
@@ -3057,7 +4262,7 @@ def _render_symbol(
     hit_regions: list[dict[str, Any]],
     font_scale: float,
 ) -> None:
-    """ISOTYPE Pictorial Symbol Chart (Horizontal or Vertical with clipped partial final glyph)."""
+    """ISOTYPE Pictorial Symbol Chart (custom `.SYM`/`.GEM` vector geometry or CRT glyph)."""
     cats = list(dataset.get("categories") or [])[:10]
     fulls = list(dataset.get("full_labels") or cats)[:10]
     series_list = list(dataset.get("series") or [])
@@ -3065,11 +4270,17 @@ def _render_symbol(
         return
 
     s0 = series_list[0]
-    vals = [max(0.0, float(v)) for v in s0["values"][: len(cats)]]
+    raw_vals: list[float | None] = [
+        None if v is None else max(0.0, float(v)) for v in s0["values"][: len(cats)]
+    ]
+    present_vals = [v for v in raw_vals if v is not None]
     unit = str(s0.get("unit") or "")
-    max_v = max(vals, default=1.0)
+    max_v = max(present_vals, default=1.0)
     vertical = str(opts.get("symbol_orient") or "horizontal") == "vertical"
     value_mode = str(opts.get("value_mode") or "actual")
+    custom_sym = opts.get("isotype_symbol") or dataset.get("isotype_symbol")
+    if not isinstance(custom_sym, IsotypeSymbol):
+        custom_sym = None
 
     # Pick clean round glyph scale unit so max bar uses ~8..10 glyphs
     if unit == "%":
@@ -3086,11 +4297,13 @@ def _render_symbol(
 
     max_glyphs = max(1, int(math.ceil(max_v / unit_per_glyph)))
     n = len(cats)
+    total_present = max(1.0, sum(present_vals))
 
     # Unit Key Pill in bottom-right
-    key_txt = f"1 glyph = {unit_per_glyph:.0f}{unit} ({s0['name']})"
-    _draw_isotype_glyph(cr, px0 + pw - 196.0, py0 + ph + 16.0, 14.0, pal["series"][0], pal)
-    _text(cr, key_txt, px0 + pw - 178.0, py0 + ph + 27.0, size=9.2 * font_scale, color=pal["muted"], mono=True)
+    sym_tag = f"[{custom_sym.name}] " if custom_sym is not None else ""
+    key_txt = f"{sym_tag}1 glyph = {unit_per_glyph:.0f}{unit} ({s0['name']})"
+    _draw_isotype_glyph(cr, px0 + pw - 210.0, py0 + ph + 16.0, 14.0, pal["series"][0], pal, custom_symbol=custom_sym)
+    _text(cr, key_txt, px0 + pw - 192.0, py0 + ph + 27.0, size=9.2 * font_scale, color=pal["muted"], mono=True)
 
     if not vertical:
         fs = 9.8 * font_scale
@@ -3115,31 +4328,34 @@ def _render_symbol(
             fitted = _fit_text(cr, cats[i], lbl_w - 10.0, fs)
             _text(cr, fitted, gx0 - 8.0, rcy, size=fs, color=pal["ink"], align="right", valign="middle")
 
-            cnt = vals[i] / unit_per_glyph
+            val_i = raw_vals[i] if i < len(raw_vals) else None
+            if val_i is None:
+                continue
+            cnt = val_i / unit_per_glyph
             full_cnt = int(math.floor(cnt + 1e-6))
             frac = max(0.0, cnt - full_cnt)
-            col = pal["series"][0 if (unit != "%" or vals[i] >= 75.0) else 1]
+            col = pal["series"][0 if (unit != "%" or val_i >= 75.0) else 1]
 
             for k in range(full_cnt):
-                _draw_isotype_glyph(cr, gx0 + 4.0 + k * g_step, rcy - g_size * 0.5, g_size, col, pal)
+                _draw_isotype_glyph(cr, gx0 + 4.0 + k * g_step, rcy - g_size * 0.5, g_size, col, pal, custom_symbol=custom_sym)
             if frac >= 0.08:
                 gx = gx0 + 4.0 + full_cnt * g_step
                 cr.save()
                 cr.rectangle(gx, rcy - g_size * 0.5, g_size * frac, g_size)
                 cr.clip()
-                _draw_isotype_glyph(cr, gx, rcy - g_size * 0.5, g_size, col, pal)
+                _draw_isotype_glyph(cr, gx, rcy - g_size * 0.5, g_size, col, pal, custom_symbol=custom_sym)
                 cr.restore()
 
             end_x = gx0 + 6.0 + max(0.5, cnt) * g_step + 4.0
             if value_mode != "hide":
-                vt = _fmt_val(vals[i], unit, value_mode, total=max(1.0, sum(vals)))
+                vt = _fmt_val(val_i, unit, value_mode, total=total_present)
                 _text(cr, vt, min(px0 + pw - 6.0, end_x), rcy, size=9.0 * font_scale, bold=True, color=pal["ink"], valign="middle", mono=True)
             hit_regions.append(
                 {
                     "kind": "rect",
                     "rect": (gx0, py0 + i * row_h, max(24.0, end_x - gx0), row_h),
                     "title": fulls[i],
-                    "detail": f"{vals[i]:.1f}{unit} ({cnt:.2f} glyphs @ {unit_per_glyph:.0f}{unit}/glyph)",
+                    "detail": f"{val_i:.1f}{unit} ({cnt:.2f} glyphs @ {unit_per_glyph:.0f}{unit}/glyph)",
                 }
             )
     else:
@@ -3154,34 +4370,164 @@ def _render_symbol(
         cr.stroke()
         x_centers = [px0 + (i + 0.5) * slot_w for i in range(n)]
         for i in range(n):
+            val_i = raw_vals[i] if i < len(raw_vals) else None
+            if val_i is None:
+                continue
             xc = x_centers[i]
-            cnt = vals[i] / unit_per_glyph
+            cnt = val_i / unit_per_glyph
             full_cnt = int(math.floor(cnt + 1e-6))
             frac = max(0.0, cnt - full_cnt)
-            col = pal["series"][0 if (unit != "%" or vals[i] >= 75.0) else 1]
+            col = pal["series"][0 if (unit != "%" or val_i >= 75.0) else 1]
             for k in range(full_cnt):
                 gy = py0 + ph - (k + 1) * g_step
-                _draw_isotype_glyph(cr, xc - g_size * 0.5, gy, g_size, col, pal)
+                _draw_isotype_glyph(cr, xc - g_size * 0.5, gy, g_size, col, pal, custom_symbol=custom_sym)
             if frac >= 0.08:
                 gy = py0 + ph - (full_cnt + 1) * g_step
                 cr.save()
                 cr.rectangle(xc - g_size * 0.5, gy + g_size * (1.0 - frac), g_size, g_size * frac)
                 cr.clip()
-                _draw_isotype_glyph(cr, xc - g_size * 0.5, gy, g_size, col, pal)
+                _draw_isotype_glyph(cr, xc - g_size * 0.5, gy, g_size, col, pal, custom_symbol=custom_sym)
                 cr.restore()
             top_y = py0 + ph - max(0.5, cnt) * g_step - 5.0
             if value_mode != "hide":
-                vt = _fmt_val(vals[i], unit, value_mode, total=max(1.0, sum(vals)))
+                vt = _fmt_val(val_i, unit, value_mode, total=total_present)
                 _text(cr, vt, xc, max(py0 + 10.0, top_y), size=8.6 * font_scale, color=pal["ink"], align="center", mono=True)
             hit_regions.append(
                 {
                     "kind": "rect",
                     "rect": (xc - g_size, top_y, g_size * 2.0, py0 + ph - top_y),
                     "title": fulls[i],
-                    "detail": f"{vals[i]:.1f}{unit} ({cnt:.2f} glyphs)",
+                    "detail": f"{val_i:.1f}{unit} ({cnt:.2f} glyphs)",
                 }
             )
         _draw_x_category_labels(cr, cats, x_centers, py0 + ph, slot_w, pal, label_mode=str(opts.get("label_mode") or "near"), font_scale=font_scale)
+
+
+def _render_deviation_bar(
+    cr: cairo.Context,
+    px0: float,
+    py0: float,
+    pw: float,
+    ph: float,
+    dataset: Mapping[str, Any],
+    opts: Mapping[str, Any],
+    pal: Mapping[str, Any],
+    hit_regions: list[dict[str, Any]],
+    font_scale: float,
+) -> None:
+    """DR Graph Deviation-from-Baseline Bar Chart plotting positive & negative deltas."""
+    cats = list(dataset.get("categories") or [])
+    fulls = list(dataset.get("full_labels") or cats)
+    series_list = list(dataset.get("series") or [])
+    if not cats or not series_list:
+        return
+
+    s0 = series_list[0]
+    unit = str(s0.get("unit") or "")
+    baseline = float(opts.get("baseline_value", dataset.get("baseline_value", 0.0)) or 0.0)
+    raw_vals: list[float | None] = [None if v is None else float(v) for v in s0["values"][: len(cats)]]
+    deltas: list[float | None] = [None if v is None else (v - baseline) for v in raw_vals]
+    present_d = [d for d in deltas if d is not None]
+    if not present_d:
+        return
+
+    max_pos = max(0.0, max(present_d))
+    min_neg = min(0.0, min(present_d))
+    span_pos = max(1e-6, max_pos * 1.15) if max_pos > 0.0 else 0.25 * max(1.0, abs(min_neg))
+    span_neg = max(1e-6, abs(min_neg) * 1.15) if min_neg < 0.0 else 0.25 * max(1.0, max_pos)
+    y_min = baseline - span_neg
+    y_max = baseline + span_pos
+    y_span = max(1e-6, y_max - y_min)
+
+    def _y_of(val: float) -> float:
+        return py0 + ph - ((val - y_min) / y_span) * ph
+
+    # Horizontal grid & Y axis ticks
+    n_ticks = 5
+    for k in range(n_ticks):
+        frac = k / float(n_ticks - 1)
+        v_tick = y_min + frac * y_span
+        yy = _y_of(v_tick)
+        if bool(opts.get("show_grid", True)):
+            cr.save()
+            cr.set_source_rgba(*pal["grid"], 0.55)
+            cr.set_line_width(0.8)
+            cr.set_dash([2.5, 3.0])
+            cr.move_to(px0, yy)
+            cr.line_to(px0 + pw, yy)
+            cr.stroke()
+            cr.restore()
+        _text(cr, f"{v_tick:+.2f}{unit}" if abs(baseline) < 1e-6 else f"{v_tick:.1f}{unit}", px0 - 6.0, yy, size=8.6 * font_scale, color=pal["muted"], align="right", valign="middle", mono=True)
+
+    # Left vertical axis
+    cr.set_source_rgba(*pal["ink"], 0.78)
+    cr.set_line_width(1.2)
+    cr.move_to(px0, py0)
+    cr.line_to(px0, py0 + ph)
+    cr.stroke()
+
+    # Prominent baseline rule
+    y_base = _y_of(baseline)
+    cr.save()
+    cr.set_source_rgba(*pal["ink"], 0.92)
+    cr.set_line_width(1.6)
+    cr.move_to(px0, y_base)
+    cr.line_to(px0 + pw, y_base)
+    cr.stroke()
+    cr.restore()
+    _text(
+        cr,
+        f"Baseline = {baseline:.2f}{unit}",
+        px0 + pw - 4.0,
+        max(py0 + 11.0, y_base - 7.0),
+        size=8.6 * font_scale,
+        bold=True,
+        color=pal["ink"],
+        align="right",
+        mono=True,
+    )
+
+    n = len(cats)
+    slot_w = pw / max(1, n)
+    x_centers = [px0 + (i + 0.5) * slot_w for i in range(n)]
+    bw = max(8.0, min(48.0, slot_w * 0.58))
+    value_mode = str(opts.get("value_mode") or "actual")
+    enhanced_3d = bool(opts.get("enhanced_3d", False))
+
+    for i in range(n):
+        d = deltas[i]
+        v = raw_vals[i]
+        if d is None or v is None:
+            continue
+        y_val = _y_of(v)
+        bx = x_centers[i] - bw * 0.5
+        by = min(y_base, y_val)
+        bh = max(1.5, abs(y_val - y_base))
+        s_idx = 0 if d >= 0.0 else 1
+        if enhanced_3d:
+            _draw_3d_box_bar(cr, bx, by, bw, bh, 5.0, 4.0, pal, s_idx)
+        else:
+            cr.rectangle(bx, by, bw, bh)
+            _set_series_fill(cr, pal, s_idx, alpha=0.92)
+            cr.fill_preserve()
+            cr.set_source_rgba(*pal["ink"], 0.65 if pal["is_litho"] else 0.28)
+            cr.set_line_width(0.9)
+            cr.stroke()
+        if value_mode != "hide":
+            lbl_y = max(py0 + 10.0, by - 5.0) if d >= 0.0 else min(py0 + ph - 3.0, by + bh + 11.0)
+            _text(cr, f"{d:+.2f}{unit}", x_centers[i], lbl_y, size=8.4 * font_scale, bold=True, color=pal["ink"], align="center", mono=True)
+        hit_regions.append(
+            {
+                "kind": "rect",
+                "rect": (bx, by, bw, bh),
+                "title": f"{fulls[i]} | {s0['name']}",
+                "detail": f"val={v:.2f}{unit} | delta={d:+.2f}{unit} vs baseline {baseline:.2f}{unit}",
+                "delta": d,
+                "baseline": baseline,
+            }
+        )
+
+    _draw_x_category_labels(cr, cats, x_centers, py0 + ph, slot_w, pal, label_mode=str(opts.get("label_mode") or "near"), font_scale=font_scale)
 
 
 def _render_map(
@@ -3369,6 +4715,12 @@ def render_graph_gallery(
 ) -> list[dict[str, Any]]:
     """Render any of the 10 clean-room graph types onto a Cairo context."""
     cfg = normalize_graph_prefs(opts)
+    # Forward non-default Tier-3 rendering options without altering DEFAULT_GRAPH_PREFS keys
+    if isinstance(opts, Mapping):
+        if "baseline_value" in opts:
+            cfg["baseline_value"] = _opt_float(opts.get("baseline_value"))
+        if "isotype_symbol" in opts:
+            cfg["isotype_symbol"] = opts.get("isotype_symbol")
     dataset = apply_data_window_transforms(dataset, cfg)
     pal = _resolve_palette(cfg, theme=theme, app_look=app_look)
     regions: list[dict[str, Any]] = hit_regions if hit_regions is not None else []
@@ -3402,7 +4754,7 @@ def render_graph_gallery(
         cr.set_line_width(0.75)
         cr.stroke()
 
-    spec = GEM_GRAPH_BY_ID[cfg["graph_type"]]
+    spec = GEM_ALL_GRAPH_BY_ID[cfg["graph_type"]]
     title_x = pad + 18.0
     title_y = pad + 26.0 * fs
     title_str = f"{dataset.get('title') or 'GEM Telemetry'}  ·  {spec.label}"
@@ -3455,10 +4807,10 @@ def render_graph_gallery(
         legend_h = _draw_legend_strip(cr, leg_items, title_x, legend_y, w - 2 * pad - 36.0, pal, font_scale=fs)
 
     # Plot rectangle
-    left_m = 56.0 if gtype in ("line", "area", "scatter", "vbar", "line_bar", "bar_3d") else 22.0
+    left_m = 56.0 if gtype in ("line", "area", "scatter", "vbar", "line_bar", "bar_3d", "deviation_bar") else 22.0
     right_m = 24.0
     top_y = legend_y + legend_h + 10.0
-    bot_m = 62.0 if gtype in ("line", "area", "vbar", "line_bar", "bar_3d") else (46.0 if gtype in ("scatter", "symbol") else 28.0)
+    bot_m = 62.0 if gtype in ("line", "area", "vbar", "line_bar", "bar_3d", "deviation_bar") else (46.0 if gtype in ("scatter", "symbol") else 28.0)
     px0 = pad + left_m
     py0 = top_y
     pw = max(100.0, w - pad - right_m - px0)
@@ -3475,6 +4827,7 @@ def render_graph_gallery(
         "bar_3d": _render_bar_3d,
         "symbol": _render_symbol,
         "map": _render_map,
+        "deviation_bar": _render_deviation_bar,
     }
     dispatch[gtype](cr, px0, py0, pw, ph, dataset, cfg, pal, regions, fs)
     if bool(cfg.get("magnify_2x", False)):

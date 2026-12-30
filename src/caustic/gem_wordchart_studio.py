@@ -30,10 +30,12 @@ Constitutional Axiom:
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
+import hashlib
 import json
 import math
 from pathlib import Path
 import re
+import struct
 from typing import Any, Callable, Mapping, Sequence
 
 import cairo
@@ -204,6 +206,8 @@ class WordchartLineSettings:
     indent_frac: float = 0.0
     decimal_tab_frac: float | None = None
     col_break_frac: float | None = None  # e.g. 0.48 creates 2 independent columns
+    col_breaks_frac: tuple[float, ...] = ()  # e.g. (0.36, 0.68) for 3-col, (0.27, 0.52, 0.76) for 4-col
+    free_form: bool = False
 
 
 @dataclass
@@ -213,6 +217,8 @@ class WordchartParagraphStyle:
     name: str
     text: WordchartTextStyle = field(default_factory=WordchartTextStyle)
     col2_text: WordchartTextStyle | None = None
+    col3_text: WordchartTextStyle | None = None
+    col4_text: WordchartTextStyle | None = None
     spacing: WordchartSpacing = field(default_factory=WordchartSpacing)
     area: WordchartAreaStyle = field(default_factory=WordchartAreaStyle)
     outline: WordchartOutlineStyle = field(default_factory=WordchartOutlineStyle)
@@ -220,27 +226,116 @@ class WordchartParagraphStyle:
     line: WordchartLineSettings = field(default_factory=WordchartLineSettings)
 
     def clone(self, new_name: str | None = None) -> "WordchartParagraphStyle":
+        ln_d = asdict(self.line)
+        ln_d["col_breaks_frac"] = tuple(self.line.col_breaks_frac)
         return WordchartParagraphStyle(
             name=new_name if new_name is not None else self.name,
             text=WordchartTextStyle(**asdict(self.text)),
             col2_text=WordchartTextStyle(**asdict(self.col2_text)) if self.col2_text is not None else None,
+            col3_text=WordchartTextStyle(**asdict(self.col3_text)) if self.col3_text is not None else None,
+            col4_text=WordchartTextStyle(**asdict(self.col4_text)) if self.col4_text is not None else None,
             spacing=WordchartSpacing(**asdict(self.spacing)),
             area=WordchartAreaStyle(**asdict(self.area)),
             outline=WordchartOutlineStyle(**asdict(self.outline)),
             bullet=WordchartBulletStyle(**asdict(self.bullet)),
-            line=WordchartLineSettings(**asdict(self.line)),
+            line=WordchartLineSettings(**ln_d),
         )
 
 
 @dataclass
 class WordchartBlock:
-    """One editable paragraph block inside a Wordchart document."""
+    """One editable paragraph block inside a Wordchart document (1..4 columns or free-form)."""
 
     style_name: str
     col1: str
     col2: str = ""
     act_tag: str = "middle"  # beginning | middle | end | note
     highlight_role: str = ""  # optional semantic accent ("pink", "blue", "ok", "warn")
+    col3: str = ""
+    col4: str = ""
+    free_x_frac: float | None = None
+    free_y_frac: float | None = None
+    free_w_frac: float | None = None
+    free_h_frac: float | None = None
+
+
+@dataclass
+class ZoneMarker:
+    """Draggable horizontal WordChart zone divider with proportional auto-spacing."""
+
+    marker_id: str
+    label: str
+    y_frac: float  # normalized vertical position in (0.0, 1.0)
+    min_y_frac: float = 0.05
+    max_y_frac: float = 0.95
+    locked: bool = False
+    block_indices: list[int] = field(default_factory=list)
+
+    def __post_init__(self) -> None:
+        self.min_y_frac = max(0.01, min(0.98, float(self.min_y_frac)))
+        self.max_y_frac = max(self.min_y_frac + 0.01, min(0.99, float(self.max_y_frac)))
+        self.y_frac = max(self.min_y_frac, min(self.max_y_frac, float(self.y_frac)))
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "marker_id": self.marker_id,
+            "label": self.label,
+            "y_frac": self.y_frac,
+            "min_y_frac": self.min_y_frac,
+            "max_y_frac": self.max_y_frac,
+            "locked": self.locked,
+            "block_indices": list(self.block_indices),
+        }
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> "ZoneMarker":
+        return cls(
+            marker_id=str(data.get("marker_id", "zm_0")),
+            label=str(data.get("label", "Zone")),
+            y_frac=float(data.get("y_frac", 0.5)),
+            min_y_frac=float(data.get("min_y_frac", 0.05)),
+            max_y_frac=float(data.get("max_y_frac", 0.95)),
+            locked=bool(data.get("locked", False)),
+            block_indices=[int(i) for i in data.get("block_indices", [])],
+        )
+
+
+@dataclass
+class GemBorderSpec:
+    """Custom `.GEM` border parsed via Color-0 bottom-layer locator rectangle."""
+
+    source_name: str
+    canvas_width: float
+    canvas_height: float
+    locator_rect: tuple[float, float, float, float]  # (x, y, w, h) in source GEM coords
+    locator_norm: tuple[float, float, float, float]  # (nx, ny, nw, nh) in [0..1]
+    border_objects: list[dict[str, Any]] = field(default_factory=list)
+    sha384: str = ""
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "source_name": self.source_name,
+            "canvas_width": self.canvas_width,
+            "canvas_height": self.canvas_height,
+            "locator_rect": list(self.locator_rect),
+            "locator_norm": list(self.locator_norm),
+            "border_objects": [dict(o) for o in self.border_objects],
+            "sha384": self.sha384,
+        }
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> "GemBorderSpec":
+        lr = tuple(float(v) for v in data.get("locator_rect", (0.0, 0.0, 1.0, 1.0)))
+        ln = tuple(float(v) for v in data.get("locator_norm", (0.08, 0.08, 0.84, 0.84)))
+        return cls(
+            source_name=str(data.get("source_name", "border.gem")),
+            canvas_width=float(data.get("canvas_width", 960.0)),
+            canvas_height=float(data.get("canvas_height", 600.0)),
+            locator_rect=(lr[0], lr[1], lr[2], lr[3]),
+            locator_norm=(ln[0], ln[1], ln[2], ln[3]),
+            border_objects=[dict(o) for o in data.get("border_objects", []) if isinstance(o, Mapping)],
+            sha384=str(data.get("sha384", "")),
+        )
 
 
 @dataclass
@@ -294,6 +389,8 @@ class WordchartDocument:
     embedded_graph_dataset: str = "models_accuracy"
     has_data: bool = False
     advisory_only: bool = True
+    zone_markers: list[ZoneMarker] = field(default_factory=list)
+    border: GemBorderSpec | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -648,6 +745,146 @@ GEM_WORDCHART_TEMPLATE_BY_ID: dict[str, WordchartTemplateSpec] = {
     t.id: t for t in GEM_WORDCHART_TEMPLATES
 }
 
+
+def _make_tier3_templates() -> tuple[WordchartTemplateSpec, ...]:
+    """Tier-3 GEM WordChart 3-column, 4-column columnar, and free-form templates."""
+    # 7. 3-Column Columnar Template
+    c3_styles = {
+        "TITLE": WordchartParagraphStyle(
+            name="TITLE",
+            text=WordchartTextStyle(family="sans", size_pt=18.0, bold=True, color_role="inv_ink"),
+            spacing=WordchartSpacing(space_above_px=0.0, space_below_px=3.0, pad_y_px=7.0, interline_px=2.5),
+            area=WordchartAreaStyle(fill_pattern="solid", fill_role="header", outline_type="solid", outline_role="frame", outline_width=1.0),
+            outline=WordchartOutlineStyle(next_style="SUBTITLE"),
+            line=WordchartLineSettings(align="center", margin_left_frac=0.02, margin_right_frac=0.02),
+        ),
+        "SUBTITLE": WordchartParagraphStyle(
+            name="SUBTITLE",
+            text=WordchartTextStyle(family="mono", size_pt=10.5, bold=True, color_role="blue"),
+            col2_text=WordchartTextStyle(family="mono", size_pt=10.5, bold=True, color_role="blue"),
+            col3_text=WordchartTextStyle(family="mono", size_pt=10.5, bold=True, color_role="blue"),
+            spacing=WordchartSpacing(space_above_px=2.0, space_below_px=3.0, pad_y_px=4.5, interline_px=2.0),
+            area=WordchartAreaStyle(fill_pattern="solid", fill_role="subtitle", fill_alpha=0.85, outline_type="solid", outline_role="blue", outline_width=0.9),
+            outline=WordchartOutlineStyle(next_style="BODY TEXT 2"),
+            line=WordchartLineSettings(align="left", margin_left_frac=0.02, margin_right_frac=0.02, col_break_frac=0.38, col_breaks_frac=(0.38, 0.69)),
+        ),
+        "BODY TEXT 2": WordchartParagraphStyle(
+            name="BODY TEXT 2",
+            text=WordchartTextStyle(family="sans", size_pt=11.0, bold=True, color_role="ink"),
+            col2_text=WordchartTextStyle(family="mono", size_pt=10.8, bold=False, color_role="ink"),
+            col3_text=WordchartTextStyle(family="mono", size_pt=10.8, bold=False, color_role="muted"),
+            spacing=WordchartSpacing(space_above_px=1.5, space_below_px=1.5, pad_y_px=5.0, interline_px=2.0),
+            area=WordchartAreaStyle(fill_pattern="solid", fill_role="band", fill_alpha=0.78, outline_type="solid", outline_role="frame", outline_width=0.65),
+            outline=WordchartOutlineStyle(next_style="BODY TEXT 2"),
+            line=WordchartLineSettings(align="left", margin_left_frac=0.02, margin_right_frac=0.02, col_break_frac=0.38, col_breaks_frac=(0.38, 0.69)),
+        ),
+        "FOOTER": WordchartParagraphStyle(
+            name="FOOTER",
+            text=WordchartTextStyle(family="mono", size_pt=10.0, bold=True, color_role="inv_ink"),
+            spacing=WordchartSpacing(space_above_px=4.0, space_below_px=1.0, pad_y_px=4.5, interline_px=2.0),
+            area=WordchartAreaStyle(fill_pattern="solid", fill_role="footer", fill_alpha=0.95, outline_type="solid", outline_role="frame", outline_width=0.8),
+            outline=WordchartOutlineStyle(next_style="FOOTER"),
+            line=WordchartLineSettings(align="left", margin_left_frac=0.02, margin_right_frac=0.02),
+        ),
+    }
+
+    # 8. 4-Column Columnar Template
+    c4_styles = {
+        "TITLE": c3_styles["TITLE"].clone("TITLE"),
+        "SUBTITLE": WordchartParagraphStyle(
+            name="SUBTITLE",
+            text=WordchartTextStyle(family="mono", size_pt=10.0, bold=True, color_role="blue"),
+            col2_text=WordchartTextStyle(family="mono", size_pt=10.0, bold=True, color_role="blue"),
+            col3_text=WordchartTextStyle(family="mono", size_pt=10.0, bold=True, color_role="blue"),
+            col4_text=WordchartTextStyle(family="mono", size_pt=10.0, bold=True, color_role="blue"),
+            spacing=WordchartSpacing(space_above_px=2.0, space_below_px=3.0, pad_y_px=4.5, interline_px=2.0),
+            area=WordchartAreaStyle(fill_pattern="solid", fill_role="subtitle", fill_alpha=0.85, outline_type="solid", outline_role="blue", outline_width=0.9),
+            outline=WordchartOutlineStyle(next_style="BODY TEXT 2"),
+            line=WordchartLineSettings(align="left", margin_left_frac=0.02, margin_right_frac=0.02, col_break_frac=0.28, col_breaks_frac=(0.28, 0.52, 0.76)),
+        ),
+        "BODY TEXT 2": WordchartParagraphStyle(
+            name="BODY TEXT 2",
+            text=WordchartTextStyle(family="sans", size_pt=10.5, bold=True, color_role="ink"),
+            col2_text=WordchartTextStyle(family="mono", size_pt=10.2, bold=False, color_role="ink"),
+            col3_text=WordchartTextStyle(family="mono", size_pt=10.2, bold=False, color_role="blue"),
+            col4_text=WordchartTextStyle(family="mono", size_pt=10.2, bold=False, color_role="pink"),
+            spacing=WordchartSpacing(space_above_px=1.5, space_below_px=1.5, pad_y_px=4.5, interline_px=2.0),
+            area=WordchartAreaStyle(fill_pattern="solid", fill_role="band", fill_alpha=0.78, outline_type="solid", outline_role="frame", outline_width=0.65),
+            outline=WordchartOutlineStyle(next_style="BODY TEXT 2"),
+            line=WordchartLineSettings(align="left", margin_left_frac=0.02, margin_right_frac=0.02, col_break_frac=0.28, col_breaks_frac=(0.28, 0.52, 0.76)),
+        ),
+        "FOOTER": c3_styles["FOOTER"].clone("FOOTER"),
+    }
+
+    # 9. Free-Form Spatial WordChart Canvas
+    ff_styles = {
+        "TITLE": WordchartParagraphStyle(
+            name="TITLE",
+            text=WordchartTextStyle(family="sans", size_pt=17.0, bold=True, color_role="inv_ink"),
+            spacing=WordchartSpacing(space_above_px=0.0, space_below_px=2.0, pad_y_px=6.0, interline_px=2.5),
+            area=WordchartAreaStyle(fill_pattern="solid", fill_role="header", outline_type="solid", outline_role="blue", outline_width=1.0),
+            outline=WordchartOutlineStyle(next_style="BODY TEXT"),
+            line=WordchartLineSettings(align="center", free_form=True),
+        ),
+        "BODY TEXT": WordchartParagraphStyle(
+            name="BODY TEXT",
+            text=WordchartTextStyle(family="sans", size_pt=11.5, bold=False, color_role="ink"),
+            col2_text=WordchartTextStyle(family="mono", size_pt=10.5, bold=False, color_role="muted"),
+            spacing=WordchartSpacing(space_above_px=2.0, space_below_px=2.0, pad_y_px=6.0, interline_px=2.5),
+            area=WordchartAreaStyle(fill_pattern="solid", fill_role="band", fill_alpha=0.82, outline_type="solid", outline_role="frame", outline_width=0.85),
+            outline=WordchartOutlineStyle(next_style="BODY TEXT"),
+            line=WordchartLineSettings(align="left", free_form=True),
+        ),
+        "FOOTER": WordchartParagraphStyle(
+            name="FOOTER",
+            text=WordchartTextStyle(family="mono", size_pt=9.8, bold=True, color_role="muted"),
+            spacing=WordchartSpacing(space_above_px=2.0, space_below_px=2.0, pad_y_px=4.0, interline_px=2.0),
+            area=WordchartAreaStyle(fill_pattern="none", outline_type="dashed", outline_role="frame", outline_width=0.75),
+            outline=WordchartOutlineStyle(next_style="FOOTER"),
+            line=WordchartLineSettings(align="left", free_form=True),
+        ),
+    }
+
+    return (
+        WordchartTemplateSpec(
+            id="columnar_3col",
+            label="3-Column Columnar Table",
+            short_label="3-Col Table",
+            description="Structured 3-column columnar WordChart table with aligned numeric columns.",
+            style_order=("TITLE", "SUBTITLE", "BODY TEXT 2", "FOOTER"),
+            styles=c3_styles,
+            split_graph=False,
+            paper_frame="double",
+        ),
+        WordchartTemplateSpec(
+            id="columnar_4col",
+            label="4-Column Columnar Matrix",
+            short_label="4-Col Matrix",
+            description="4-column columnar WordChart matrix with independent typography per column.",
+            style_order=("TITLE", "SUBTITLE", "BODY TEXT 2", "FOOTER"),
+            styles=c4_styles,
+            split_graph=False,
+            paper_frame="double",
+        ),
+        WordchartTemplateSpec(
+            id="free_form",
+            label="Free-Form Spatial Canvas",
+            short_label="Free-Form",
+            description="Arbitrary 2D free-form WordChart zone placement inside the plate or .GEM border locator.",
+            style_order=("TITLE", "BODY TEXT", "FOOTER"),
+            styles=ff_styles,
+            split_graph=False,
+            paper_frame="single",
+        ),
+    )
+
+
+GEM_WORDCHART_EXTENDED_TEMPLATES: tuple[WordchartTemplateSpec, ...] = _make_tier3_templates()
+GEM_WORDCHART_ALL_TEMPLATE_BY_ID: dict[str, WordchartTemplateSpec] = {
+    **GEM_WORDCHART_TEMPLATE_BY_ID,
+    **{t.id: t for t in GEM_WORDCHART_EXTENDED_TEMPLATES},
+}
+
 GEM_WORDCHART_LENSES: tuple[WordchartLensSpec, ...] = (
     WordchartLensSpec(
         "executive_highlights",
@@ -688,7 +925,7 @@ def normalize_wordchart_prefs(raw: Mapping[str, Any] | None) -> dict[str, Any]:
     """Validate and return clean persisted Wordchart Studio preferences."""
     src = dict(raw or {})
     tid = str(src.get("template_id") or DEFAULT_WORDCHART_PREFS["template_id"]).strip()
-    if tid not in GEM_WORDCHART_TEMPLATE_BY_ID:
+    if tid not in GEM_WORDCHART_ALL_TEMPLATE_BY_ID:
         tid = str(DEFAULT_WORDCHART_PREFS["template_id"])
     lid = str(src.get("lens_id") or DEFAULT_WORDCHART_PREFS["lens_id"]).strip()
     if lid not in GEM_WORDCHART_LENS_BY_ID:
@@ -732,29 +969,40 @@ def _slugify(name: str) -> str:
 
 
 def style_to_dict(style: WordchartParagraphStyle) -> dict[str, Any]:
+    ln = asdict(style.line)
+    ln["col_breaks_frac"] = list(style.line.col_breaks_frac)
     return {
         "name": style.name,
         "text": asdict(style.text),
         "col2_text": asdict(style.col2_text) if style.col2_text is not None else None,
+        "col3_text": asdict(style.col3_text) if style.col3_text is not None else None,
+        "col4_text": asdict(style.col4_text) if style.col4_text is not None else None,
         "spacing": asdict(style.spacing),
         "area": asdict(style.area),
         "outline": asdict(style.outline),
         "bullet": asdict(style.bullet),
-        "line": asdict(style.line),
+        "line": ln,
     }
 
 
 def style_from_dict(raw: Mapping[str, Any]) -> WordchartParagraphStyle:
     c2 = raw.get("col2_text")
+    c3 = raw.get("col3_text")
+    c4 = raw.get("col4_text")
+    ln_raw = dict(raw.get("line") or {})
+    if "col_breaks_frac" in ln_raw:
+        ln_raw["col_breaks_frac"] = tuple(float(v) for v in (ln_raw["col_breaks_frac"] or ()))
     return WordchartParagraphStyle(
         name=str(raw.get("name") or "BODY TEXT"),
         text=WordchartTextStyle(**dict(raw.get("text") or {})),
         col2_text=WordchartTextStyle(**dict(c2)) if isinstance(c2, Mapping) else None,
+        col3_text=WordchartTextStyle(**dict(c3)) if isinstance(c3, Mapping) else None,
+        col4_text=WordchartTextStyle(**dict(c4)) if isinstance(c4, Mapping) else None,
         spacing=WordchartSpacing(**dict(raw.get("spacing") or {})),
         area=WordchartAreaStyle(**dict(raw.get("area") or {})),
         outline=WordchartOutlineStyle(**dict(raw.get("outline") or {})),
         bullet=WordchartBulletStyle(**dict(raw.get("bullet") or {})),
-        line=WordchartLineSettings(**dict(raw.get("line") or {})),
+        line=WordchartLineSettings(**ln_raw),
     )
 
 
@@ -820,12 +1068,398 @@ def resolve_template(
     template_id: str,
     user_templates: Sequence[WordchartTemplateSpec] = (),
 ) -> WordchartTemplateSpec:
-    if template_id in GEM_WORDCHART_TEMPLATE_BY_ID:
-        return GEM_WORDCHART_TEMPLATE_BY_ID[template_id]
+    if template_id in GEM_WORDCHART_ALL_TEMPLATE_BY_ID:
+        return GEM_WORDCHART_ALL_TEMPLATE_BY_ID[template_id]
     for ut in user_templates:
         if ut.id == template_id:
             return ut
     return GEM_WORDCHART_TEMPLATES[0]
+
+
+# ---------------------------------------------------------------------------
+# Custom .GEM Borders (Color-0 Bottom-Layer Locator Rect), Draggable Zone
+# Markers, and .WCH Binary/JSON Persistence + use_template_from()
+# ---------------------------------------------------------------------------
+
+WCH_BINARY_MAGIC: bytes = b"GEMWCH01"
+
+
+def build_sample_gem_border(
+    *,
+    width: int = 960,
+    height: int = 600,
+    locator: tuple[int, int, int, int] = (72, 60, 816, 480),
+) -> bytes:
+    """Build an authentic binary `.GEM` border file with Color-0 bottom-layer locator rectangle."""
+    from .gem_formats.metafile import write_gem
+
+    lx, ly, lw, lh = locator
+    objects: list[dict[str, Any]] = [
+        # Bottom-layer Color-0 (#ffffff) locator rectangle defining interior WordChart bounds
+        {
+            "id": "LOCATOR_0",
+            "layer": 1,
+            "kind": "rectangle",
+            "x": lx,
+            "y": ly,
+            "w": lw,
+            "h": lh,
+            "stroke": "#ffffff",
+            "fill": "#ffffff",
+            "hollow": False,
+            "width": 1,
+        },
+        # Outer decorative optical-blue double border frame
+        {
+            "id": "BORDER_OUTER",
+            "layer": 2,
+            "kind": "rectangle",
+            "x": 16,
+            "y": 16,
+            "w": width - 32,
+            "h": height - 32,
+            "stroke": "#0000ff",
+            "fill": "#ffffff",
+            "hollow": True,
+            "width": 3,
+        },
+        {
+            "id": "BORDER_INNER",
+            "layer": 2,
+            "kind": "rectangle",
+            "x": 28,
+            "y": 28,
+            "w": width - 56,
+            "h": height - 56,
+            "stroke": "#ff00ff",
+            "fill": "#ffffff",
+            "hollow": True,
+            "width": 1,
+        },
+        # Corner ornamental accents
+        {"id": "CORNER_TL", "layer": 2, "kind": "rectangle", "x": 16, "y": 16, "w": 24, "h": 24, "stroke": "#0000ff", "fill": "#0000ff", "hollow": False, "width": 1},
+        {"id": "CORNER_BR", "layer": 2, "kind": "rectangle", "x": width - 40, "y": height - 40, "w": 24, "h": 24, "stroke": "#ff00ff", "fill": "#ff00ff", "hollow": False, "width": 1},
+    ]
+    return write_gem(
+        {
+            "title": "GEM WordChart Border",
+            "canvas": {"width": width, "height": height},
+            "layers": {"1": True, "2": True},
+            "objects": objects,
+        }
+    )
+
+
+def load_gem_border_with_locator(source: str | Path | bytes) -> GemBorderSpec:
+    """Parse a custom `.GEM` border file and extract its Color-0 bottom-layer locator rectangle."""
+    from .gem_formats.metafile import read_gem_document
+
+    if isinstance(source, (bytes, bytearray)):
+        raw = bytes(source)
+        sname = "border.gem"
+    else:
+        p = Path(source)
+        raw = p.read_bytes()
+        sname = p.name
+
+    atelier = read_gem_document(raw)
+    cw = max(1.0, float(atelier.get("canvas", {}).get("width", 960)))
+    ch = max(1.0, float(atelier.get("canvas", {}).get("height", 600)))
+    objs = list(atelier.get("objects", []))
+
+    locator_idx = -1
+    locator_rect: tuple[float, float, float, float] | None = None
+
+    # Walk bottom-to-top looking for the first Color-0 (#ffffff) rectangular primitive
+    for idx, obj in enumerate(objs):
+        stroke_c = str(obj.get("stroke", "")).strip().lower()
+        fill_c = str(obj.get("fill", "")).strip().lower()
+        is_color0 = (stroke_c == "#ffffff") or (fill_c == "#ffffff" and not bool(obj.get("hollow", True)))
+        if not is_color0:
+            continue
+        kind = obj.get("kind")
+        if kind == "rectangle":
+            rw = abs(float(obj.get("w", 0.0)))
+            rh = abs(float(obj.get("h", 0.0)))
+            if rw > 1.0 and rh > 1.0:
+                locator_idx = idx
+                locator_rect = (float(obj["x"]), float(obj["y"]), rw, rh)
+                break
+        elif kind in ("quill", "sketch"):
+            pts = obj.get("points", [])
+            if len(pts) in (4, 5):
+                xs = [float(pt["x"]) for pt in pts]
+                ys = [float(pt["y"]) for pt in pts]
+                rw, rh = max(xs) - min(xs), max(ys) - min(ys)
+                if rw > 1.0 and rh > 1.0:
+                    locator_idx = idx
+                    locator_rect = (min(xs), min(ys), rw, rh)
+                    break
+
+    if locator_rect is None:
+        raise ValueError(f"GEM border {sname!r} has no Color-0 (#ffffff) bottom-layer locator rectangle")
+
+    # Normalize locator relative to border canvas or overall bounding box
+    all_xs = [locator_rect[0], locator_rect[0] + locator_rect[2]]
+    all_ys = [locator_rect[1], locator_rect[1] + locator_rect[3]]
+    for obj in objs:
+        k = obj.get("kind")
+        if k in ("rectangle", "ellipse"):
+            all_xs.extend((float(obj["x"]), float(obj["x"]) + float(obj["w"])))
+            all_ys.extend((float(obj["y"]), float(obj["y"]) + float(obj["h"])))
+        elif k == "line":
+            all_xs.extend((float(obj["x1"]), float(obj["x2"])))
+            all_ys.extend((float(obj["y1"]), float(obj["y2"])))
+        elif k in ("quill", "sketch"):
+            for pt in obj.get("points", []):
+                all_xs.append(float(pt["x"]))
+                all_ys.append(float(pt["y"]))
+
+    # Use parsed canvas dimensions when objects lie inside [0..cw]x[0..ch]; else bbox
+    min_x, max_x = min(all_xs), max(all_xs)
+    min_y, max_y = min(all_ys), max(all_ys)
+    ref_x0 = 0.0 if (min_x >= -1.0 and max_x <= cw + 1.0) else min_x
+    ref_y0 = 0.0 if (min_y >= -1.0 and max_y <= ch + 1.0) else min_y
+    ref_w = cw if (min_x >= -1.0 and max_x <= cw + 1.0) else max(1.0, max_x - min_x)
+    ref_h = ch if (min_y >= -1.0 and max_y <= ch + 1.0) else max(1.0, max_y - min_y)
+
+    lx, ly, lw, lh = locator_rect
+    nx = max(0.0, min(0.85, (lx - ref_x0) / ref_w))
+    ny = max(0.0, min(0.85, (ly - ref_y0) / ref_h))
+    nw = max(0.10, min(1.0 - nx, lw / ref_w))
+    nh = max(0.10, min(1.0 - ny, lh / ref_h))
+
+    border_objs = [dict(o) for i, o in enumerate(objs) if i != locator_idx]
+    return GemBorderSpec(
+        source_name=sname,
+        canvas_width=ref_w,
+        canvas_height=ref_h,
+        locator_rect=locator_rect,
+        locator_norm=(nx, ny, nw, nh),
+        border_objects=border_objs,
+        sha384=hashlib.sha384(raw).hexdigest(),
+    )
+
+
+def init_default_zone_markers(doc: WordchartDocument, num_markers: int | None = None) -> list[ZoneMarker]:
+    """Create evenly distributed draggable horizontal ZoneMarkers for `doc`."""
+    n = max(1, (len(doc.blocks) - 1) if num_markers is None else int(num_markers))
+    n = min(n, 8)
+    markers = [
+        ZoneMarker(
+            marker_id=f"zone_{i + 1}",
+            label=f"Zone {i + 1} / {i + 2}",
+            y_frac=round((i + 1) / float(n + 1), 4),
+        )
+        for i in range(n)
+    ]
+    doc.zone_markers = markers
+    return markers
+
+
+def drag_zone_marker(
+    doc: WordchartDocument,
+    idx: int,
+    new_y: float,
+    *,
+    shift_adjacent: bool = True,
+    min_gap: float = 0.04,
+) -> list[ZoneMarker]:
+    """Move ZoneMarker `idx` to `new_y` with optional proportional auto-spacing of neighbors."""
+    markers = doc.zone_markers
+    if not (0 <= idx < len(markers)):
+        raise IndexError(f"ZoneMarker index {idx} out of range (0..{len(markers) - 1})")
+    target = markers[idx]
+    if target.locked:
+        return markers
+
+    gap = max(0.01, float(min_gap))
+    n = len(markers)
+
+    if not shift_adjacent:
+        lo = (markers[idx - 1].y_frac + gap) if idx > 0 else target.min_y_frac
+        hi = (markers[idx + 1].y_frac - gap) if idx + 1 < n else target.max_y_frac
+        target.y_frac = max(target.min_y_frac, min(target.max_y_frac, max(lo, min(hi, float(new_y)))))
+        return markers
+
+    # Clamp `new_y` leaving enough room for all markers above and below
+    lo_bound = max(target.min_y_frac, (idx + 1) * gap)
+    hi_bound = min(target.max_y_frac, 1.0 - (n - idx) * gap)
+    old_y = target.y_frac
+    clamped_y = max(lo_bound, min(hi_bound, float(new_y)))
+    target.y_frac = clamped_y
+
+    # Proportionally re-space markers strictly above `idx` within (0, clamped_y)
+    if idx > 0 and old_y > 1e-6:
+        scale_up = clamped_y / old_y
+        for i in range(idx):
+            if not markers[i].locked:
+                scaled = markers[i].y_frac * scale_up
+                markers[i].y_frac = max(markers[i].min_y_frac, min(clamped_y - (idx - i) * gap, scaled))
+        # Ensure strict monotonic spacing above
+        for i in range(idx):
+            min_allowed = (markers[i - 1].y_frac + gap) if i > 0 else markers[i].min_y_frac
+            if markers[i].y_frac < min_allowed:
+                markers[i].y_frac = min_allowed
+
+    # Proportionally re-space markers strictly below `idx` within (clamped_y, 1.0)
+    if idx + 1 < n and (1.0 - old_y) > 1e-6:
+        scale_dn = (1.0 - clamped_y) / (1.0 - old_y)
+        for i in range(idx + 1, n):
+            if not markers[i].locked:
+                scaled = 1.0 - (1.0 - markers[i].y_frac) * scale_dn
+                markers[i].y_frac = min(markers[i].max_y_frac, max(clamped_y + (i - idx) * gap, scaled))
+        # Ensure strict monotonic spacing below
+        for i in range(idx + 1, n):
+            min_allowed = markers[i - 1].y_frac + gap
+            if markers[i].y_frac < min_allowed:
+                markers[i].y_frac = min(markers[i].max_y_frac, min_allowed)
+
+    return markers
+
+
+def _wordchart_doc_to_dict(doc: WordchartDocument) -> dict[str, Any]:
+    return {
+        "schema": "gem.wordchart.wch.v2",
+        "session_id": doc.session_id,
+        "lens_id": doc.lens_id,
+        "template_id": doc.template_id,
+        "styles": {k: style_to_dict(v) for k, v in doc.styles.items()},
+        "blocks": [asdict(b) for b in doc.blocks],
+        "audience_plan": asdict(doc.audience_plan),
+        "speaker_notes": list(doc.speaker_notes),
+        "full_model_rows": [dict(r) for r in doc.full_model_rows],
+        "summary_kpis": dict(doc.summary_kpis),
+        "sha384_footer": doc.sha384_footer,
+        "embedded_graph_type": doc.embedded_graph_type,
+        "embedded_graph_dataset": doc.embedded_graph_dataset,
+        "has_data": bool(doc.has_data),
+        "advisory_only": True,
+        "zone_markers": [zm.to_dict() for zm in doc.zone_markers],
+        "border": doc.border.to_dict() if doc.border is not None else None,
+        "constitutional_flags": {
+            "advisory_only": True,
+            "clinical_action_authorized": False,
+            "cure_claim": False,
+            "wet_lab_validation_required": True,
+            "sentience_claimed": False,
+            "zoe_clone_claimed": False,
+            "l5_agi_qualified": False,
+        },
+    }
+
+
+def _wordchart_doc_from_dict(data: Mapping[str, Any]) -> WordchartDocument:
+    styles_raw = data.get("styles") or {}
+    styles = {str(k): style_from_dict(v) for k, v in styles_raw.items() if isinstance(v, Mapping)}
+    blocks: list[WordchartBlock] = []
+    for b in data.get("blocks", []):
+        if isinstance(b, Mapping):
+            blocks.append(
+                WordchartBlock(
+                    style_name=str(b.get("style_name", "BODY TEXT")),
+                    col1=str(b.get("col1", "")),
+                    col2=str(b.get("col2", "")),
+                    act_tag=str(b.get("act_tag", "middle")),
+                    highlight_role=str(b.get("highlight_role", "")),
+                    col3=str(b.get("col3", "")),
+                    col4=str(b.get("col4", "")),
+                    free_x_frac=float(b["free_x_frac"]) if b.get("free_x_frac") is not None else None,
+                    free_y_frac=float(b["free_y_frac"]) if b.get("free_y_frac") is not None else None,
+                    free_w_frac=float(b["free_w_frac"]) if b.get("free_w_frac") is not None else None,
+                    free_h_frac=float(b["free_h_frac"]) if b.get("free_h_frac") is not None else None,
+                )
+            )
+    ap_raw = data.get("audience_plan")
+    ap = WordchartAudiencePlan(**dict(ap_raw)) if isinstance(ap_raw, Mapping) else WordchartAudiencePlan()
+    zms = [ZoneMarker.from_dict(z) for z in data.get("zone_markers", []) if isinstance(z, Mapping)]
+    b_raw = data.get("border")
+    border = GemBorderSpec.from_dict(b_raw) if isinstance(b_raw, Mapping) else None
+    return WordchartDocument(
+        session_id=str(data.get("session_id", "")),
+        lens_id=str(data.get("lens_id", "executive_highlights")),
+        template_id=str(data.get("template_id", "executive_banded")),
+        blocks=blocks,
+        styles=styles,
+        audience_plan=ap,
+        speaker_notes=[str(n) for n in data.get("speaker_notes", [])],
+        full_model_rows=[dict(r) for r in data.get("full_model_rows", []) if isinstance(r, Mapping)],
+        summary_kpis=dict(data.get("summary_kpis", {})),
+        sha384_footer=str(data.get("sha384_footer", "")),
+        embedded_graph_type=str(data.get("embedded_graph_type", "line_bar")),
+        embedded_graph_dataset=str(data.get("embedded_graph_dataset", "models_accuracy")),
+        has_data=bool(data.get("has_data", False)),
+        advisory_only=True,
+        zone_markers=zms,
+        border=border,
+    )
+
+
+def save_wch_file(
+    doc: WordchartDocument,
+    out_path: str | Path,
+    *,
+    binary: bool = True,
+) -> dict[str, Any]:
+    """Save a WordchartDocument to `.WCH` (SHA-384 framed binary or JSON text)."""
+    out = Path(out_path)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    payload_bytes = (json.dumps(_wordchart_doc_to_dict(doc), indent=2, sort_keys=True) + "\n").encode("utf-8")
+    digest_bytes = hashlib.sha384(payload_bytes).digest()
+    if binary:
+        # 8B magic + 2B version + 2B flags + 4B payload_len + 48B SHA-384 + payload
+        header = struct.pack("<8sHHI", WCH_BINARY_MAGIC, 2, 1, len(payload_bytes)) + digest_bytes
+        raw = header + payload_bytes
+        fmt = "wch_binary"
+    else:
+        raw = payload_bytes
+        fmt = "wch_json"
+    out.write_bytes(raw)
+    return {
+        "path": str(out),
+        "format": fmt,
+        "bytes": len(raw),
+        "payload_sha384": digest_bytes.hex(),
+        "sha384": hashlib.sha384(raw).hexdigest(),
+    }
+
+
+def load_wch_file(path: str | Path) -> WordchartDocument:
+    """Load a `.WCH` WordChart file (auto-detecting SHA-384 framed binary vs JSON)."""
+    raw = Path(path).read_bytes()
+    if raw.startswith(WCH_BINARY_MAGIC):
+        if len(raw) < 64:
+            raise ValueError("Truncated binary .WCH file")
+        _magic, _ver, _flags, plen = struct.unpack_from("<8sHHI", raw, 0)
+        stored_digest = raw[16:64]
+        payload = raw[64 : 64 + plen]
+        if len(payload) != plen:
+            raise ValueError("Binary .WCH payload length mismatch")
+        actual_digest = hashlib.sha384(payload).digest()
+        if actual_digest != stored_digest:
+            raise ValueError("Binary .WCH SHA-384 integrity check failed")
+        parsed = json.loads(payload.decode("utf-8"))
+        return _wordchart_doc_from_dict(parsed)
+    parsed = json.loads(raw.decode("utf-8"))
+    return _wordchart_doc_from_dict(parsed)
+
+
+def use_template_from(
+    target_doc: WordchartDocument,
+    source: WordchartDocument | str | Path,
+) -> WordchartDocument:
+    """Adopt styles, template_id, zone_markers, and .GEM border from another doc or `.WCH` file.
+
+    Preserves 100% of `target_doc`'s own blocks, text content, speaker notes, and telemetry rows.
+    """
+    src_doc = source if isinstance(source, WordchartDocument) else load_wch_file(source)
+    target_doc.template_id = src_doc.template_id
+    target_doc.styles = {k: v.clone() for k, v in src_doc.styles.items()}
+    target_doc.zone_markers = [ZoneMarker.from_dict(zm.to_dict()) for zm in src_doc.zone_markers]
+    target_doc.border = GemBorderSpec.from_dict(src_doc.border.to_dict()) if src_doc.border is not None else None
+    for blk in target_doc.blocks:
+        blk.style_name = _map_style_name(blk.style_name, target_doc.styles)
+    return target_doc
 
 
 def _map_style_name(old_name: str, target_styles: Mapping[str, WordchartParagraphStyle]) -> str:
@@ -1793,10 +2427,21 @@ def _draw_wordchart_blocks_into_rect(
     if raw_total_h > rh and raw_total_h > 1.0:
         fit_scale = max(0.62, font_scale * (rh / raw_total_h) * 0.98)
 
+    # Pre-compute optional vertical band mapping when doc.zone_markers are active
+    zone_band_for_idx: dict[int, tuple[float, float]] = {}
+    if doc.zone_markers and doc.blocks:
+        edges = [0.0] + [zm.y_frac for zm in doc.zone_markers] + [1.0]
+        n_zones = len(edges) - 1
+        n_blk = len(doc.blocks)
+        for idx_b in range(n_blk):
+            z_idx = min(n_zones - 1, int(idx_b * n_zones // max(1, n_blk)))
+            zone_band_for_idx[idx_b] = (ry + edges[z_idx] * rh, ry + edges[z_idx + 1] * rh)
+
     style_keys = list(doc.styles.keys())
     outline_counters: dict[str, int] = {}
     band_parity = 0
     y = float(ry)
+    zone_cursor: dict[int, float] = {}
 
     for idx, blk in enumerate(doc.blocks):
         st = doc.styles.get(blk.style_name) or next(iter(doc.styles.values()))
@@ -1819,15 +2464,47 @@ def _draw_wordchart_blocks_into_rect(
                         outline_counters[deeper_name] = 0
             marker_txt = _format_outline_marker(ol.numbering, cnt)
 
-        y += sp.space_above_px * fit_scale
         line_h = max(11.5, st.text.size_pt * 1.28 * fit_scale)
         box_h = line_h + 2.0 * sp.pad_y_px * fit_scale
-        if y + box_h > ry + rh + 4.0:
-            break
 
-        bx = rx + rw * max(0.0, min(0.28, ln.margin_left_frac))
-        bw = max(40.0, rw - rw * (max(0.0, ln.margin_left_frac) + max(0.0, ln.margin_right_frac)))
-        by = y
+        # Free-Form 2D spatial placement OR Zone-Marker band positioning OR standard stacked flow
+        is_free_block = bool(
+            ln.free_form or (blk.free_x_frac is not None and blk.free_y_frac is not None)
+        )
+        if is_free_block:
+            if blk.free_x_frac is not None and blk.free_y_frac is not None:
+                fx = max(0.0, min(0.92, float(blk.free_x_frac)))
+                fy = max(0.0, min(0.92, float(blk.free_y_frac)))
+                fw = max(0.08, min(1.0 - fx, float(blk.free_w_frac if blk.free_w_frac is not None else 0.44)))
+                fh = float(blk.free_h_frac) if blk.free_h_frac is not None else None
+                bx = rx + rw * fx
+                by = ry + rh * fy
+                bw = max(40.0, rw * fw)
+                if fh is not None:
+                    box_h = max(box_h, rh * max(0.06, min(1.0 - fy, fh)))
+            else:
+                # Default clean 2-column free-form card grid if block omits explicit coords
+                col_i = idx % 2
+                row_i = idx // 2
+                bw = max(40.0, rw * 0.46)
+                bx = rx + (0.02 + col_i * 0.50) * rw
+                by = ry + 6.0 + row_i * (box_h + 10.0)
+        elif idx in zone_band_for_idx:
+            z_top, z_bot = zone_band_for_idx[idx]
+            z_key = int(round(z_top * 10.0))
+            zy = zone_cursor.get(z_key, z_top + 2.0)
+            by = zy
+            box_h = min(box_h, max(14.0, z_bot - by - 2.0))
+            zone_cursor[z_key] = by + box_h + max(2.0, sp.space_below_px * fit_scale * 0.6)
+            bx = rx + rw * max(0.0, min(0.28, ln.margin_left_frac))
+            bw = max(40.0, rw - rw * (max(0.0, ln.margin_left_frac) + max(0.0, ln.margin_right_frac)))
+        else:
+            y += sp.space_above_px * fit_scale
+            if y + box_h > ry + rh + 4.0:
+                break
+            bx = rx + rw * max(0.0, min(0.28, ln.margin_left_frac))
+            bw = max(40.0, rw - rw * (max(0.0, ln.margin_left_frac) + max(0.0, ln.margin_right_frac)))
+            by = y
 
         # 1. Area Fill & Outline behind Paragraph Block
         if ar.fill_pattern != "none" and ar.fill_role != "none":
@@ -1886,13 +2563,44 @@ def _draw_wordchart_blocks_into_rect(
                 }
             )
 
-        # 2. Text Layout (Single-Column or Independent 2-Column Break with Decimal Tab)
+        # 2. Text Layout (Single-Column, 2-Column, OR 3/4-Column Columnar)
         cy = by + box_h * 0.5
         baseline_y = cy + st.text.size_pt * fit_scale * 0.34
         inner_pad = 10.0 * fit_scale
         indent_px = bw * ln.indent_frac
 
-        has_col2 = bool(ln.col_break_frac is not None and blk.col2)
+        multi_breaks = tuple(float(f) for f in ln.col_breaks_frac if 0.1 < float(f) < 0.95)
+        has_multi_col = bool(multi_breaks and (blk.col2 or blk.col3 or blk.col4))
+        has_col2 = (not has_multi_col) and bool(ln.col_break_frac is not None and blk.col2)
+
+        if has_multi_col:
+            edges_f = (0.0,) + multi_breaks + (1.0,)
+            col_texts = (blk.col1, blk.col2, blk.col3, blk.col4)
+            col_styles = (st.text, st.col2_text or st.text, st.col3_text or st.col2_text or st.text, st.col4_text or st.col3_text or st.col2_text or st.text)
+            for ci in range(min(len(edges_f) - 1, 4)):
+                cx0 = bx + bw * edges_f[ci] + (inner_pad if ci == 0 else 6.0 * fit_scale)
+                cx1 = bx + bw * edges_f[ci + 1] - (inner_pad if ci == len(edges_f) - 2 else 6.0 * fit_scale)
+                cmax_w = max(24.0, cx1 - cx0)
+                ctxt = col_texts[ci]
+                cst = col_styles[ci]
+                if ctxt:
+                    cruns = _parse_inline_spans(ctxt, cst.color_role, cst.bold)
+                    cruns, _cw = _fit_runs_measured(cr, cruns, cst, cmax_w, fit_scale)
+                    _draw_runs(cr, cruns, cx0, baseline_y, cst, pal, fit_scale)
+                if ci > 0 and show_guides:
+                    gx = bx + bw * edges_f[ci]
+                    cr.save()
+                    cr.set_source_rgba(*pal["pink"], 0.38)
+                    cr.set_line_width(0.8)
+                    cr.set_dash([2.0, 2.0])
+                    cr.move_to(gx, by)
+                    cr.line_to(gx, by + box_h)
+                    cr.stroke()
+                    cr.restore()
+            if not is_free_block and idx not in zone_band_for_idx:
+                y = by + box_h + sp.space_below_px * fit_scale
+            continue
+
         if has_col2:
             split_x = bx + bw * max(0.25, min(0.78, float(ln.col_break_frac)))
             c1_max_w = max(30.0, split_x - (bx + inner_pad) - 10.0)
@@ -1967,7 +2675,37 @@ def _draw_wordchart_blocks_into_rect(
                 cr.stroke()
                 cr.restore()
 
-        y = by + box_h + sp.space_below_px * fit_scale
+        if not is_free_block and idx not in zone_band_for_idx:
+            y = by + box_h + sp.space_below_px * fit_scale
+
+    # Draw draggable ZoneMarker horizontal dividers & handles when present and guides enabled
+    if doc.zone_markers and show_guides:
+        for z_idx, zm in enumerate(doc.zone_markers):
+            zy = ry + zm.y_frac * rh
+            cr.save()
+            cr.set_source_rgba(*pal["pink"], 0.72)
+            cr.set_line_width(1.1)
+            cr.set_dash([5.0, 3.0])
+            cr.move_to(rx, zy)
+            cr.line_to(rx + rw, zy)
+            cr.stroke()
+            cr.set_dash([])
+            # Left & right drag tab handles
+            cr.rectangle(rx - 3.0, zy - 3.0, 6.0, 6.0)
+            cr.rectangle(rx + rw - 3.0, zy - 3.0, 6.0, 6.0)
+            cr.fill()
+            cr.restore()
+            if hit_regions is not None:
+                hit_regions.append(
+                    {
+                        "kind": "zone_marker",
+                        "index": z_idx,
+                        "marker_id": zm.marker_id,
+                        "rect": (rx, zy - 5.0, rw, 10.0),
+                        "title": f"Zone Marker: {zm.label}",
+                        "detail": f"y_frac={zm.y_frac:.3f} (locked={zm.locked})",
+                    }
+                )
 
 
 def describe_style_scope(doc: WordchartDocument, style_name: str) -> str:
@@ -1976,6 +2714,75 @@ def describe_style_scope(doc: WordchartDocument, style_name: str) -> str:
     if count <= 0:
         return f"Changing Defaults ({style_name}: 0 blocks currently assigned)"
     return f"Changing Style '{style_name}': affects {count} block{'s' if count != 1 else ''}"
+
+
+def _hex_to_rgb_f(hex_str: str) -> tuple[float, float, float]:
+    s = str(hex_str or "#000000").lstrip("#")
+    if len(s) != 6:
+        return (0.07, 0.07, 0.09)
+    return (int(s[0:2], 16) / 255.0, int(s[2:4], 16) / 255.0, int(s[4:6], 16) / 255.0)
+
+
+def _draw_gem_border_objects(
+    cr: cairo.Context,
+    border: GemBorderSpec,
+    px: float,
+    py: float,
+    pw: float,
+    ph: float,
+) -> None:
+    """Render decorative vector objects from a loaded custom `.GEM` border file."""
+    sx = pw / max(1.0, border.canvas_width)
+    sy = ph / max(1.0, border.canvas_height)
+    cr.save()
+    cr.translate(px, py)
+    cr.scale(sx, sy)
+    for obj in border.border_objects:
+        kind = obj.get("kind")
+        scol = _hex_to_rgb_f(obj.get("stroke", "#000000"))
+        fcol = _hex_to_rgb_f(obj.get("fill", "#ffffff"))
+        hollow = bool(obj.get("hollow", True))
+        lw = max(0.75, float(obj.get("width", 1.2)))
+        cr.set_line_width(lw)
+        if kind == "rectangle":
+            cr.rectangle(float(obj["x"]), float(obj["y"]), float(obj["w"]), float(obj["h"]))
+            if not hollow:
+                cr.set_source_rgb(*fcol)
+                cr.fill_preserve()
+            cr.set_source_rgb(*scol)
+            cr.stroke()
+        elif kind == "ellipse":
+            rx = max(1.0, abs(float(obj["w"])) * 0.5)
+            ry = max(1.0, abs(float(obj["h"])) * 0.5)
+            cr.save()
+            cr.translate(float(obj["x"]) + rx, float(obj["y"]) + ry)
+            cr.scale(rx, ry)
+            cr.arc(0.0, 0.0, 1.0, 0.0, 2.0 * math.pi)
+            cr.restore()
+            if not hollow:
+                cr.set_source_rgb(*fcol)
+                cr.fill_preserve()
+            cr.set_source_rgb(*scol)
+            cr.stroke()
+        elif kind == "line":
+            cr.set_source_rgb(*scol)
+            cr.move_to(float(obj["x1"]), float(obj["y1"]))
+            cr.line_to(float(obj["x2"]), float(obj["y2"]))
+            cr.stroke()
+        elif kind in ("quill", "sketch"):
+            pts = obj.get("points", [])
+            if len(pts) >= 2:
+                cr.move_to(float(pts[0]["x"]), float(pts[0]["y"]))
+                for pt in pts[1:]:
+                    cr.line_to(float(pt["x"]), float(pt["y"]))
+                if obj.get("closed"):
+                    cr.close_path()
+                if obj.get("closed") and not hollow:
+                    cr.set_source_rgb(*fcol)
+                    cr.fill_preserve()
+                cr.set_source_rgb(*scol)
+                cr.stroke()
+    cr.restore()
 
 
 def render_wordchart_plate(
@@ -2000,7 +2807,7 @@ def render_wordchart_plate(
     regions: list[dict[str, Any]] = hit_regions if hit_regions is not None else []
     regions.clear()
     pal = _resolve_wc_palette(palette_mode, theme=theme, app_look=app_look)
-    tpl = GEM_WORDCHART_TEMPLATE_BY_ID.get(doc.template_id, GEM_WORDCHART_TEMPLATES[0])
+    tpl = GEM_WORDCHART_ALL_TEMPLATE_BY_ID.get(doc.template_id, GEM_WORDCHART_TEMPLATES[0])
 
     w, h = max(160.0, float(width)), max(120.0, float(height))
     fs = max(0.75, min(1.35, float(font_scale)))
@@ -2026,7 +2833,9 @@ def render_wordchart_plate(
     cr.rectangle(pad, pad, pw, ph)
     cr.set_source_rgb(*pal["plate"])
     cr.fill_preserve()
-    if tpl.paper_frame != "clean":
+    if doc.border is not None:
+        _draw_gem_border_objects(cr, doc.border, pad, pad, pw, ph)
+    elif tpl.paper_frame != "clean":
         cr.set_source_rgba(*pal["frame"], 0.88 if pal["is_litho"] else 0.48)
         cr.set_line_width(1.5 if pal["is_litho"] else 1.0)
         cr.stroke()
@@ -2040,12 +2849,19 @@ def render_wordchart_plate(
         cr.set_line_width(0.8)
         cr.stroke()
 
-    # Reserve subtle bottom provenance bar
+    # Reserve subtle bottom provenance bar (or auto-fit inside .GEM Color-0 locator rect!)
     footer_h = 22.0 * fs
-    content_x = pad + 14.0
-    content_y = pad + 14.0
-    content_w = max(60.0, pw - 28.0)
-    content_h = max(40.0, ph - 28.0 - footer_h)
+    if doc.border is not None:
+        nx, ny, nw, nh = doc.border.locator_norm
+        content_x = pad + nx * pw
+        content_y = pad + ny * ph
+        content_w = max(60.0, nw * pw)
+        content_h = max(40.0, nh * ph)
+    else:
+        content_x = pad + 14.0
+        content_y = pad + 14.0
+        content_w = max(60.0, pw - 28.0)
+        content_h = max(40.0, ph - 28.0 - footer_h)
 
     if tpl.split_graph and graph_dataset is not None:
         left_w = content_w * 0.455

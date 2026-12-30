@@ -51,6 +51,55 @@ VDI_DEV_SCREEN_ARGB32 = 1
 VDI_DEV_PRINTER_MONO1 = 21
 VDI_DEV_METAFILE_GEM = 31
 VDI_DEV_SVG_VECTOR = 41
+VDI_DEV_MEMORY_OFFSCREEN = 61
+VDI_DEV_IMG_RASTER = 91
+
+# Escape & v_write_meta sub-opcodes
+VDI_ESC_CHCELLS = 1
+VDI_ESC_EXIT_CUR = 2
+VDI_ESC_ENTER_CUR = 3
+VDI_ESC_CURUP = 4
+VDI_ESC_CURDOWN = 5
+VDI_ESC_CURRIGHT = 6
+VDI_ESC_CURLEFT = 7
+VDI_ESC_CURHOME = 8
+VDI_ESC_EEOS = 9
+VDI_ESC_EEOL = 10
+VDI_ESC_CURADDRESS = 11
+VDI_ESC_CURTEXT = 12
+VDI_ESC_RVON = 13
+VDI_ESC_RVOFF = 14
+VDI_ESC_Q_CURADDRESS = 15
+VDI_ESC_Q_TABSTATUS = 16
+VDI_ESC_HARDCOPY = 17
+VDI_ESC_DSPCUR = 18
+VDI_ESC_RMCUR = 19
+VDI_ESC_OUTPUT_WINDOW = 21
+VDI_ESC_CLEAR_DISP_LIST = 22
+VDI_ESC_BIT_IMAGE = 23
+VDI_ESC_VQ_SCAN = 24
+VDI_ESC_ORIENT = 27
+VDI_ESC_COPIES = 28
+VDI_ESC_TRAY = 29
+VDI_ESC_PS_HALFTONE = 32
+VDI_ESC_META_EXTENTS = 98
+VDI_ESC_WRITE_META = 99
+VDI_ESC_VM_FILENAME = 100
+VDI_ESC_VS_BKCOLOR = 102
+VDI_ESC_SETRGBI = 0x4844
+VDI_ESC_TOPBOT = 0x4845
+
+VDI_WM_PAGESIZE = 0
+VDI_WM_COORDS = 1
+VDI_WM_GROUP = 10
+VDI_WM_BEZ_QUAL = 32
+VDI_WM_NO_LINE = 49
+VDI_WM_SHADOW_ON = 50
+VDI_WM_SHADOW_OFF = 51
+VDI_WM_COMPOUND_START = 80
+VDI_WM_COMPOUND_END = 81
+
+_GEM_VDI_HOOK_CFUNC = ctypes.CFUNCTYPE(None, ctypes.c_void_p, ctypes.c_int16, ctypes.c_int16)
 
 # Coordinate modes
 VDI_COORD_NDC = 0
@@ -338,6 +387,74 @@ def _bind_lib(lib: ctypes.CDLL) -> None:
     ]
     lib.gem_vro_cpyfm.restype = None
 
+    # Extended VDI 3.1 / GSX / Vector Hooks / FSM-GDOS / NVDI bindings
+    lib.gem_vdi_set_gks_input.argtypes = [p_void, c_i16, c_i16, c_i16, c_i16, c_i16, ctypes.c_char_p, c_i16]
+    lib.gem_vdi_set_gks_input.restype = c_i32
+    lib.gem_vdi_fire_timer_tick.argtypes = [p_void, c_i16, c_i16]
+    lib.gem_vdi_fire_timer_tick.restype = c_i32
+    lib.gem_v_cellarray.argtypes = [p_void, c_i16, p_i16, c_i16, c_i16, c_i16, c_i16, p_i16]
+    lib.gem_v_cellarray.restype = None
+    lib.gem_vq_cellarray.argtypes = [p_void, c_i16, p_i16, c_i16, c_i16, p_i16, p_i16, p_i16, p_i16]
+    lib.gem_vq_cellarray.restype = None
+    lib.gem_vsin_mode.argtypes = [p_void, c_i16, c_i16, c_i16]
+    lib.gem_vsin_mode.restype = c_i16
+    lib.gem_vqin_mode.argtypes = [p_void, c_i16, c_i16]
+    lib.gem_vqin_mode.restype = c_i16
+    lib.gem_vqt_justified.argtypes = [p_void, c_i16, c_i16, c_i16, ctypes.c_char_p, c_i16, c_i16, c_i16, p_i16, c_i16]
+    lib.gem_vqt_justified.restype = c_i16
+    lib.gem_vex_timv.argtypes = [p_void, c_i16, p_void, p_void, ctypes.POINTER(p_void), ctypes.POINTER(p_void), p_i16]
+    lib.gem_vex_timv.restype = c_i16
+    lib.gem_vex_butv.argtypes = [p_void, c_i16, p_void, p_void, ctypes.POINTER(p_void), ctypes.POINTER(p_void)]
+    lib.gem_vex_butv.restype = None
+    lib.gem_vex_motv.argtypes = [p_void, c_i16, p_void, p_void, ctypes.POINTER(p_void), ctypes.POINTER(p_void)]
+    lib.gem_vex_motv.restype = None
+    lib.gem_vex_curv.argtypes = [p_void, c_i16, p_void, p_void, ctypes.POINTER(p_void), ctypes.POINTER(p_void)]
+    lib.gem_vex_curv.restype = None
+    lib.gem_v_bez_qual.argtypes = [p_void, c_i16, c_i16]
+    lib.gem_v_bez_qual.restype = c_i16
+    lib.gem_v_set_app_buff.argtypes = [p_void, c_i16, ctypes.POINTER(c_i32), c_u16]
+    lib.gem_v_set_app_buff.restype = c_i16
+    lib.gem_v_etext.argtypes = [p_void, c_i16, c_i16, c_i16, ctypes.c_char_p, p_i16]
+    lib.gem_v_etext.restype = None
+    lib.gem_vs_grayoverride.argtypes = [p_void, c_i16, c_i16]
+    lib.gem_vs_grayoverride.restype = c_i16
+    lib.gem_v_pat_rotate.argtypes = [p_void, c_i16, c_i16]
+    lib.gem_v_pat_rotate.restype = c_i16
+    lib.gem_vsf_xperimeter.argtypes = [p_void, c_i16, c_i16, c_i16]
+    lib.gem_vsf_xperimeter.restype = c_i16
+    lib.gem_vst_ex_load_fonts.argtypes = [p_void, c_i16, c_i16, c_i16, c_i16, p_i16]
+    lib.gem_vst_ex_load_fonts.restype = c_i16
+    lib.gem_vq_scan.argtypes = [p_void, c_i16, p_i16, p_i16, p_i16, p_i16, p_i16]
+    lib.gem_vq_scan.restype = None
+    lib.gem_vqt_f_extent.argtypes = [p_void, c_i16, ctypes.c_char_p, p_i16]
+    lib.gem_vqt_f_extent.restype = None
+    lib.gem_v_ftext.argtypes = [p_void, c_i16, c_i16, c_i16, ctypes.c_char_p]
+    lib.gem_v_ftext.restype = None
+    lib.gem_v_killoutline.argtypes = [p_void, c_i16]
+    lib.gem_v_killoutline.restype = None
+    lib.gem_v_getoutline.argtypes = [p_void, c_i16, ctypes.c_uint8, p_i16, p_u8, c_i16]
+    lib.gem_v_getoutline.restype = c_i16
+    lib.gem_vst_error.argtypes = [p_void, c_i16, c_i16, p_i16]
+    lib.gem_vst_error.restype = c_i16
+    lib.gem_vst_arbpt.argtypes = [p_void, c_i16, c_i16, p_i16, p_i16, p_i16, p_i16]
+    lib.gem_vst_arbpt.restype = c_i16
+    lib.gem_vqt_advance.argtypes = [p_void, c_i16, ctypes.c_uint8, p_i16, p_i16, p_i16, p_i16]
+    lib.gem_vqt_advance.restype = None
+    lib.gem_vqt_devinfo.argtypes = [p_void, c_i16, c_i16, p_i16, ctypes.c_char_p]
+    lib.gem_vqt_devinfo.restype = c_i16
+    lib.gem_v_savecache.argtypes = [p_void, c_i16, p_u8, c_i16, p_i16]
+    lib.gem_v_savecache.restype = c_i16
+    lib.gem_v_loadcache.argtypes = [p_void, c_i16, p_u8, c_i16, c_i16]
+    lib.gem_v_loadcache.restype = c_i16
+    lib.gem_v_flushcache.argtypes = [p_void, c_i16]
+    lib.gem_v_flushcache.restype = c_i16
+    lib.gem_vst_setsize.argtypes = [p_void, c_i16, c_i16, p_i16, p_i16, p_i16, p_i16]
+    lib.gem_vst_setsize.restype = c_i16
+    lib.gem_vst_skew.argtypes = [p_void, c_i16, c_i16]
+    lib.gem_vst_skew.restype = c_i16
+    lib.gem_vqt_cachesize.argtypes = [p_void, c_i16, c_i16]
+    lib.gem_vqt_cachesize.restype = c_i32
+
 
 @dataclass
 class VdiWorkstationSlot:
@@ -413,6 +530,7 @@ class GemVdiEngine:
         self._wks: dict[int, VdiWorkstationSlot] = {}
         self._font_buffers: list[Any] = []
         self._loaded_fonts: list[dict[str, Any]] = []
+        self._keepalive_refs: list[Any] = []
 
     @property
     def constitutional_mask(self) -> int:
@@ -449,12 +567,24 @@ class GemVdiEngine:
             nplanes=nplanes,
             coord_mode=coord_mode,
         )
-        if 1 <= device_id <= 9:
+        if (1 <= device_id <= 9) or (61 <= device_id <= 69):
             fb = (ctypes.c_uint32 * (width * height))()
             rc = int(self._lib.gem_vdi_attach_framebuffer(self._ctx, h, fb, width, height, 32))
             if rc != 0:
                 raise RuntimeError(f"attach_framebuffer(ARGB32) failed: {rc}")
             slot.fb_buf = fb
+        elif 91 <= device_id <= 99:
+            fb = (ctypes.c_uint32 * (width * height))()
+            rc = int(self._lib.gem_vdi_attach_framebuffer(self._ctx, h, fb, width, height, 32))
+            if rc != 0:
+                raise RuntimeError(f"attach_framebuffer(IMG.SYS) failed: {rc}")
+            sbuf = (ctypes.c_uint8 * stream_cap)()
+            rc2 = int(self._lib.gem_vdi_attach_stream(self._ctx, h, sbuf, stream_cap, None, None, width, height))
+            if rc2 != 0:
+                raise RuntimeError(f"attach_stream(IMG.SYS) failed: {rc2}")
+            slot.fb_buf = fb
+            slot.stream_buf = sbuf
+            slot.stream_cap = stream_cap
         elif 21 <= device_id <= 29:
             wd = (width + 15) >> 4
             fb1 = (ctypes.c_uint16 * (wd * height))()
@@ -512,11 +642,13 @@ class GemVdiEngine:
             return slot.final_stream_bytes if slot else b""
         pre_len = ctypes.c_size_t(0)
         if slot.stream_buf is not None:
+            if 91 <= slot.device_id <= 99:
+                self._lib.gem_v_updwk(self._ctx, handle)
             self._lib.gem_vdi_get_stream_len(self._ctx, handle, ctypes.byref(pre_len))
         self._lib.gem_v_clswk(self._ctx, handle)
         slot.closed = True
         if slot.stream_buf is not None:
-            # Device 31 appends 2-byte 0xFFFF EOF; Device 41 appends "</svg>\n" (7 bytes)
+            # Device 31 appends 2-byte 0xFFFF EOF; Device 41 appends "</svg>\n" (7 bytes); Device 91 writes .IMG on close
             raw = bytes(slot.stream_buf)
             if 41 <= slot.device_id <= 49:
                 end = raw.find(b"</svg>\n")
@@ -526,6 +658,10 @@ class GemVdiEngine:
                     slot.final_stream_bytes = raw[: int(pre_len.value)]
             elif 31 <= slot.device_id <= 39:
                 slot.final_stream_bytes = raw[: int(pre_len.value) + 2]
+            elif 91 <= slot.device_id <= 99:
+                # Re-read stream len updated by img_drv_flush() on close or last v_updwk
+                # Note: slot.active is 0 after clswk, so call v_updwk before clswk or inspect pre_len
+                slot.final_stream_bytes = raw[: int(pre_len.value)] if int(pre_len.value) > 0 else raw
             else:
                 slot.final_stream_bytes = raw[: int(pre_len.value)]
         return slot.final_stream_bytes
@@ -771,6 +907,329 @@ class GemVdiEngine:
         if not ok:
             raise IndexError(f"v_get_pixel out of bounds: ({x}, {y})")
         return (int(pel.value), int(idx.value))
+
+    # --- VDI 3.1 Cellarray, GKS Input, Escapes, Interrupt Hooks & FSM-GDOS / NVDI ---
+
+    def v_cellarray(
+        self,
+        handle: int,
+        x0: int,
+        y0: int,
+        x1: int,
+        y1: int,
+        matrix: Sequence[Sequence[int]],
+        *,
+        wrt_mode: int = VDI_MD_REPLACE,
+    ) -> None:
+        nrows = len(matrix)
+        if nrows == 0:
+            return
+        ncols = max((len(row) for row in matrix), default=0)
+        if ncols == 0:
+            return
+        flat = (ctypes.c_int16 * (nrows * ncols))()
+        for r, row in enumerate(matrix):
+            for c in range(ncols):
+                flat[r * ncols + c] = int(row[c]) if c < len(row) else 0
+        xy = (ctypes.c_int16 * 4)(int(x0), int(y0), int(x1), int(y1))
+        self._lib.gem_v_cellarray(self._ctx, handle, xy, ncols, ncols, nrows, int(wrt_mode), flat)
+
+    def vq_cellarray(
+        self, handle: int, x0: int, y0: int, x1: int, y1: int, ncols: int, nrows: int
+    ) -> dict[str, Any]:
+        xy = (ctypes.c_int16 * 4)(int(x0), int(y0), int(x1), int(y1))
+        out = (ctypes.c_int16 * max(1, ncols * nrows))()
+        eu, ru, st = ctypes.c_int16(0), ctypes.c_int16(0), ctypes.c_int16(0)
+        self._lib.gem_vq_cellarray(
+            self._ctx, handle, xy, int(ncols), int(nrows),
+            ctypes.byref(eu), ctypes.byref(ru), ctypes.byref(st), out,
+        )
+        rows = [
+            [int(out[r * int(ncols) + c]) for c in range(int(eu.value))]
+            for r in range(int(ru.value))
+        ]
+        return {"el_used": int(eu.value), "rows_used": int(ru.value), "status": int(st.value), "matrix": rows}
+
+    def vsin_mode(self, handle: int, dev_type: int, mode: int) -> int:
+        return int(self._lib.gem_vsin_mode(self._ctx, handle, int(dev_type), int(mode)))
+
+    def vqin_mode(self, handle: int, dev_type: int) -> int:
+        return int(self._lib.gem_vqin_mode(self._ctx, handle, int(dev_type)))
+
+    def set_input_state(self, handle: int, mx: int, my: int, buttons: int = 0, key_shift: int = 0) -> None:
+        rc = int(self._lib.gem_vdi_set_input_state(self._ctx, handle, int(mx), int(my), int(buttons), int(key_shift)))
+        if rc != 0:
+            raise RuntimeError(f"gem_vdi_set_input_state failed: {rc}")
+
+    def set_gks_input(
+        self,
+        handle: int,
+        *,
+        valuator_val: int = 50,
+        valuator_status: int = 1,
+        choice_key: int = 1,
+        choice_status: int = 1,
+        text: str = "",
+        str_status: int = 1,
+    ) -> None:
+        rc = int(
+            self._lib.gem_vdi_set_gks_input(
+                self._ctx, handle, int(valuator_val), int(valuator_status),
+                int(choice_key), int(choice_status), text.encode("ascii", "replace"), int(str_status),
+            )
+        )
+        if rc != 0:
+            raise RuntimeError(f"gem_vdi_set_gks_input failed: {rc}")
+
+    def fire_timer_tick(self, handle: int, tick_count: int = 1) -> None:
+        rc = int(self._lib.gem_vdi_fire_timer_tick(self._ctx, handle, int(tick_count)))
+        if rc != 0:
+            raise RuntimeError(f"gem_vdi_fire_timer_tick failed: {rc}")
+
+    def v_locator(self, handle: int) -> dict[str, Any]:
+        return self.dispatch_pb(28, handle)
+
+    def v_valuator(self, handle: int, init_val: int = 50) -> dict[str, Any]:
+        return self.dispatch_pb(29, handle, intin=(int(init_val),))
+
+    def v_choice(self, handle: int, init_choice: int = 1) -> dict[str, Any]:
+        return self.dispatch_pb(30, handle, intin=(int(init_choice),))
+
+    def v_string(self, handle: int, max_len: int = 63) -> dict[str, Any]:
+        res = self.dispatch_pb(31, handle, intin=(int(max_len),))
+        res["text"] = "".join(chr(c & 0x7F) for c in res["intout"])
+        return res
+
+    def vqt_justified(
+        self, handle: int, x: int, y: int, text: str, length: int, word_space: int = 1, char_space: int = 0
+    ) -> list[tuple[int, int]]:
+        raw = text.encode("ascii", "replace")
+        max_c = max(1, len(raw))
+        offs = (ctypes.c_int16 * (max_c * 2))()
+        n = int(
+            self._lib.gem_vqt_justified(
+                self._ctx, handle, int(x), int(y), raw, int(length),
+                int(word_space), int(char_space), offs, max_c,
+            )
+        )
+        return [(int(offs[i * 2]), int(offs[i * 2 + 1])) for i in range(n)]
+
+    def v_escape(
+        self, handle: int, sub_id: int, *, ptsin: Sequence[int] = (), intin: Sequence[int] = ()
+    ) -> dict[str, Any]:
+        return self.dispatch_pb(5, handle, ptsin=ptsin, intin=intin, sub_id=int(sub_id))
+
+    def vq_scan(self, handle: int) -> dict[str, int]:
+        gs, gp, a_s, a_p, df = (ctypes.c_int16(0) for _ in range(5))
+        self._lib.gem_vq_scan(
+            self._ctx, handle, ctypes.byref(gs), ctypes.byref(gp),
+            ctypes.byref(a_s), ctypes.byref(a_p), ctypes.byref(df),
+        )
+        return {
+            "g_slice": int(gs.value), "g_page": int(gp.value),
+            "a_slice": int(a_s.value), "a_page": int(a_p.value),
+            "div_fac": int(df.value),
+        }
+
+    def v_orient(self, handle: int, orient: int = -1) -> int:
+        res = self.v_escape(handle, VDI_ESC_ORIENT, intin=(int(orient),))
+        return res["intout"][0] if res["intout"] else 0
+
+    def v_copies(self, handle: int, count: int = -1) -> int:
+        res = self.v_escape(handle, VDI_ESC_COPIES, intin=(int(count),))
+        return res["intout"][0] if res["intout"] else 1
+
+    def v_tray(self, handle: int, tray_in: int = -1, tray_out: int = -1) -> tuple[int, int]:
+        res = self.v_escape(handle, VDI_ESC_TRAY, intin=(int(tray_in), int(tray_out)))
+        io = res["intout"]
+        return (io[0] if len(io) > 0 else 0, io[1] if len(io) > 1 else 0)
+
+    def v_ps_halftone(self, handle: int, ht_type: int, angle_10: int, lpi: int) -> tuple[int, int, int]:
+        res = self.v_escape(handle, VDI_ESC_PS_HALFTONE, intin=(int(ht_type), int(angle_10), int(lpi)))
+        io = res["intout"]
+        return (io[0], io[1], io[2]) if len(io) >= 3 else (0, 0, 0)
+
+    def v_meta_extents(self, handle: int, xmin: int, ymin: int, xmax: int, ymax: int) -> None:
+        self.v_escape(handle, VDI_ESC_META_EXTENTS, ptsin=(int(xmin), int(ymin), int(xmax), int(ymax)))
+
+    def v_write_meta(self, handle: int, sub_op: int, *args: int) -> dict[str, Any]:
+        return self.v_escape(handle, VDI_ESC_WRITE_META, intin=(int(sub_op), *[int(a) for a in args]))
+
+    def vm_filename(self, handle: int, filename: str) -> None:
+        self.v_escape(handle, VDI_ESC_VM_FILENAME, intin=[ord(c) for c in filename.encode("ascii", "replace").decode("ascii")])
+
+    def vs_bkcolor(self, handle: int, color_idx: int) -> int:
+        res = self.v_escape(handle, VDI_ESC_VS_BKCOLOR, intin=(int(color_idx),))
+        return res["intout"][0] if res["intout"] else 0
+
+    def v_setrgbi(self, handle: int, r1000: int, g1000: int, b1000: int, color_idx: int | None = None) -> None:
+        vals = (int(r1000), int(g1000), int(b1000)) if color_idx is None else (int(r1000), int(g1000), int(b1000), int(color_idx))
+        self.v_escape(handle, VDI_ESC_SETRGBI, intin=vals)
+
+    def v_topbot(self, handle: int, top: int, bot: int) -> tuple[int, int]:
+        res = self.v_escape(handle, VDI_ESC_TOPBOT, intin=(int(top), int(bot)))
+        io = res["intout"]
+        return (io[0], io[1]) if len(io) >= 2 else (0, 0)
+
+    def _install_vex(self, which: str, handle: int, callback: Any | None) -> dict[str, Any]:
+        cb_c = None
+        cb_ptr = ctypes.c_void_p(0)
+        if callback is not None:
+            def _trampoline(_user: Any, a: int, b: int) -> None:
+                callback(int(a), int(b))
+            cb_c = _GEM_VDI_HOOK_CFUNC(_trampoline)
+            self._keepalive_refs.append(cb_c)
+            cb_ptr = ctypes.cast(cb_c, ctypes.c_void_p)
+        old_fn = ctypes.c_void_p(0)
+        old_u = ctypes.c_void_p(0)
+        if which == "timv":
+            tms = ctypes.c_int16(0)
+            self._lib.gem_vex_timv(
+                self._ctx, handle, cb_ptr, None, ctypes.byref(old_fn), ctypes.byref(old_u), ctypes.byref(tms)
+            )
+            return {"prev_ptr": int(old_fn.value or 0), "tick_ms": int(tms.value)}
+        fn = getattr(self._lib, f"gem_vex_{which}")
+        fn(self._ctx, handle, cb_ptr, None, ctypes.byref(old_fn), ctypes.byref(old_u))
+        return {"prev_ptr": int(old_fn.value or 0)}
+
+    def vex_timv(self, handle: int, callback: Any | None) -> dict[str, Any]:
+        return self._install_vex("timv", handle, callback)
+
+    def vex_butv(self, handle: int, callback: Any | None) -> dict[str, Any]:
+        return self._install_vex("butv", handle, callback)
+
+    def vex_motv(self, handle: int, callback: Any | None) -> dict[str, Any]:
+        return self._install_vex("motv", handle, callback)
+
+    def vex_curv(self, handle: int, callback: Any | None) -> dict[str, Any]:
+        return self._install_vex("curv", handle, callback)
+
+    def v_bez_qual(self, handle: int, prcnt: int) -> int:
+        return int(self._lib.gem_v_bez_qual(self._ctx, handle, int(prcnt)))
+
+    def v_set_app_buff(self, handle: int, cap_pts: int) -> Any:
+        if cap_pts <= 0:
+            self._lib.gem_v_set_app_buff(self._ctx, handle, None, 0)
+            return None
+        arena = (ctypes.c_int32 * (int(cap_pts) * 2))()
+        self._keepalive_refs.append(arena)
+        self._lib.gem_v_set_app_buff(self._ctx, handle, arena, int(cap_pts))
+        return arena
+
+    def v_etext(self, handle: int, x: int, y: int, text: str, offsets: Sequence[tuple[int, int]]) -> None:
+        raw = text.encode("ascii", "replace")
+        arr = (ctypes.c_int16 * max(2, len(raw) * 2))()
+        for i in range(len(raw)):
+            dx, dy = offsets[i] if i < len(offsets) else (8, 0)
+            arr[i * 2] = int(dx)
+            arr[i * 2 + 1] = int(dy)
+        self._lib.gem_v_etext(self._ctx, handle, int(x), int(y), raw, arr)
+
+    def vs_grayoverride(self, handle: int, gray_1000: int) -> int:
+        return int(self._lib.gem_vs_grayoverride(self._ctx, handle, int(gray_1000)))
+
+    def v_pat_rotate(self, handle: int, angle_deg: int) -> int:
+        return int(self._lib.gem_v_pat_rotate(self._ctx, handle, int(angle_deg)))
+
+    def vsf_xperimeter(self, handle: int, vis: int, style: int = 1) -> int:
+        return int(self._lib.gem_vsf_xperimeter(self._ctx, handle, int(vis), int(style)))
+
+    def vst_ex_load_fonts(self, handle: int, select: int = 0, font_max: int = 16, font_free: int = 0) -> tuple[int, int]:
+        out_free = ctypes.c_int16(0)
+        loaded = int(
+            self._lib.gem_vst_ex_load_fonts(
+                self._ctx, handle, int(select), int(font_max), int(font_free), ctypes.byref(out_free)
+            )
+        )
+        return (loaded, int(out_free.value))
+
+    def v_pline_jumps(self, handle: int, points: Sequence[tuple[int, int]], jump_indices: Sequence[int]) -> None:
+        flat_pts = [int(v) for pt in points for v in pt]
+        self.dispatch_pb(6, handle, ptsin=flat_pts, intin=[int(j) for j in jump_indices])
+
+    def v_fillarea_jumps(self, handle: int, points: Sequence[tuple[int, int]], jump_indices: Sequence[int]) -> None:
+        flat_pts = [int(v) for pt in points for v in pt]
+        self.dispatch_pb(9, handle, ptsin=flat_pts, intin=[int(j) for j in jump_indices])
+
+    def vqt_f_extent(self, handle: int, text: str) -> list[int]:
+        ext = (ctypes.c_int16 * 8)()
+        self._lib.gem_vqt_f_extent(self._ctx, handle, text.encode("ascii", "replace"), ext)
+        return [int(ext[i]) for i in range(8)]
+
+    def v_ftext(self, handle: int, x: int, y: int, text: str) -> None:
+        self._lib.gem_v_ftext(self._ctx, handle, int(x), int(y), text.encode("ascii", "replace"))
+
+    def v_killoutline(self, handle: int) -> None:
+        self._lib.gem_v_killoutline(self._ctx, handle)
+
+    def v_getoutline(self, handle: int, ch: str, max_pts: int = 32) -> dict[str, Any]:
+        code = ord(ch[0]) & 0xFF if ch else 65
+        xy = (ctypes.c_int16 * (max_pts * 2))()
+        bez = (ctypes.c_uint8 * max_pts)()
+        n = int(self._lib.gem_v_getoutline(self._ctx, handle, code, xy, bez, int(max_pts)))
+        return {
+            "count": n,
+            "points": [(int(xy[i * 2]), int(xy[i * 2 + 1])) for i in range(n)],
+            "bezarr": [int(bez[i]) for i in range(n)],
+        }
+
+    def vst_error(self, handle: int, mode: int) -> tuple[int, ctypes.c_int16]:
+        err_var = ctypes.c_int16(0)
+        self._keepalive_refs.append(err_var)
+        prev = int(self._lib.gem_vst_error(self._ctx, handle, int(mode), ctypes.byref(err_var) if mode == 2 else None))
+        return (prev, err_var)
+
+    def vst_arbpt(self, handle: int, point: int) -> tuple[int, int, int, int, int]:
+        cw, ch, clw, clh = (ctypes.c_int16(0) for _ in range(4))
+        sel = int(
+            self._lib.gem_vst_arbpt(
+                self._ctx, handle, int(point), ctypes.byref(cw), ctypes.byref(ch), ctypes.byref(clw), ctypes.byref(clh)
+            )
+        )
+        return (sel, int(cw.value), int(ch.value), int(clw.value), int(clh.value))
+
+    def vqt_advance(self, handle: int, ch: str) -> dict[str, int]:
+        code = ord(ch[0]) & 0xFF if ch else 32
+        xa, ya, xr, yr = (ctypes.c_int16(0) for _ in range(4))
+        self._lib.gem_vqt_advance(
+            self._ctx, handle, code, ctypes.byref(xa), ctypes.byref(ya), ctypes.byref(xr), ctypes.byref(yr)
+        )
+        return {"x_adv": int(xa.value), "y_adv": int(ya.value), "x_rem": int(xr.value), "y_rem": int(yr.value)}
+
+    def vqt_devinfo(self, handle: int, devnum: int) -> dict[str, Any]:
+        dopen = ctypes.c_int16(0)
+        buf = ctypes.create_string_buffer(64)
+        n = int(self._lib.gem_vqt_devinfo(self._ctx, handle, int(devnum), ctypes.byref(dopen), buf))
+        return {"device_id": int(devnum), "open": bool(dopen.value), "name": buf.value[:n].decode("ascii", "replace")}
+
+    def v_savecache(self, handle: int, cap_bytes: int = 1024) -> tuple[int, bytes, int]:
+        buf = (ctypes.c_uint8 * cap_bytes)()
+        cnt = ctypes.c_int16(0)
+        rc = int(self._lib.gem_v_savecache(self._ctx, handle, buf, int(cap_bytes), ctypes.byref(cnt)))
+        used = 8 + int(cnt.value) * 12
+        return (rc, bytes(buf[:used]) if rc == 0 else b"", int(cnt.value))
+
+    def v_loadcache(self, handle: int, snapshot: bytes, *, append: bool = False) -> int:
+        buf = (ctypes.c_uint8 * max(1, len(snapshot))).from_buffer_copy(snapshot)
+        return int(self._lib.gem_v_loadcache(self._ctx, handle, buf, len(snapshot), 1 if append else 0))
+
+    def v_flushcache(self, handle: int) -> int:
+        return int(self._lib.gem_v_flushcache(self._ctx, handle))
+
+    def vst_setsize(self, handle: int, point: int) -> tuple[int, int, int, int, int]:
+        cw, ch, clw, clh = (ctypes.c_int16(0) for _ in range(4))
+        sel = int(
+            self._lib.gem_vst_setsize(
+                self._ctx, handle, int(point), ctypes.byref(cw), ctypes.byref(ch), ctypes.byref(clw), ctypes.byref(clh)
+            )
+        )
+        return (sel, int(cw.value), int(ch.value), int(clw.value), int(clh.value))
+
+    def vst_skew(self, handle: int, skew_10: int) -> int:
+        return int(self._lib.gem_vst_skew(self._ctx, handle, int(skew_10)))
+
+    def vqt_cachesize(self, handle: int, which_cache: int = 0) -> int:
+        return int(self._lib.gem_vqt_cachesize(self._ctx, handle, int(which_cache)))
 
     def load_gdos_font(self, source: Path | bytes) -> int:
         raw = source.read_bytes() if isinstance(source, Path) else bytes(source)
@@ -1520,10 +1979,54 @@ __all__ = [
     "GemVdiEngine",
     "VDI_COORD_NDC",
     "VDI_COORD_RC",
+    "VDI_DEV_IMG_RASTER",
+    "VDI_DEV_MEMORY_OFFSCREEN",
     "VDI_DEV_METAFILE_GEM",
     "VDI_DEV_PRINTER_MONO1",
     "VDI_DEV_SCREEN_ARGB32",
     "VDI_DEV_SVG_VECTOR",
+    "VDI_ESC_BIT_IMAGE",
+    "VDI_ESC_CHCELLS",
+    "VDI_ESC_CLEAR_DISP_LIST",
+    "VDI_ESC_COPIES",
+    "VDI_ESC_CURADDRESS",
+    "VDI_ESC_CURDOWN",
+    "VDI_ESC_CURHOME",
+    "VDI_ESC_CURLEFT",
+    "VDI_ESC_CURRIGHT",
+    "VDI_ESC_CURTEXT",
+    "VDI_ESC_CURUP",
+    "VDI_ESC_DSPCUR",
+    "VDI_ESC_EEOL",
+    "VDI_ESC_EEOS",
+    "VDI_ESC_ENTER_CUR",
+    "VDI_ESC_EXIT_CUR",
+    "VDI_ESC_HARDCOPY",
+    "VDI_ESC_META_EXTENTS",
+    "VDI_ESC_ORIENT",
+    "VDI_ESC_OUTPUT_WINDOW",
+    "VDI_ESC_PS_HALFTONE",
+    "VDI_ESC_Q_CURADDRESS",
+    "VDI_ESC_Q_TABSTATUS",
+    "VDI_ESC_RMCUR",
+    "VDI_ESC_RVOFF",
+    "VDI_ESC_RVON",
+    "VDI_ESC_SETRGBI",
+    "VDI_ESC_TOPBOT",
+    "VDI_ESC_TRAY",
+    "VDI_ESC_VM_FILENAME",
+    "VDI_ESC_VQ_SCAN",
+    "VDI_ESC_VS_BKCOLOR",
+    "VDI_ESC_WRITE_META",
+    "VDI_WM_BEZ_QUAL",
+    "VDI_WM_COMPOUND_END",
+    "VDI_WM_COMPOUND_START",
+    "VDI_WM_COORDS",
+    "VDI_WM_GROUP",
+    "VDI_WM_NO_LINE",
+    "VDI_WM_PAGESIZE",
+    "VDI_WM_SHADOW_OFF",
+    "VDI_WM_SHADOW_ON",
     "VDI_FIS_HATCH",
     "VDI_FIS_HOLLOW",
     "VDI_FIS_PATTERN",

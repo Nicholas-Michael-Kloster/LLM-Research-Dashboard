@@ -5,6 +5,7 @@
 
 #include "dri_gem_aes.h"
 #include "dri_gem_vdi.h"
+#include "gem_aes_vdi_abi.h"
 
 #include <assert.h>
 #include <stdio.h>
@@ -327,9 +328,372 @@ static void test_aes_objects_orects_evnt_ipc_and_tape(void) {
     }
 }
 
+typedef struct {
+    int16_t visited[32];
+    uint16_t count;
+    int16_t prune_obj;
+} map_test_acc_t;
+
+static int32_t map_visit_cb(const dri_aes_ctx_t *ctx, int16_t obj, int16_t abs_x, int16_t abs_y,
+                            int16_t depth, void *userdata) {
+    map_test_acc_t *acc = (map_test_acc_t *)userdata;
+    (void)ctx; (void)abs_x; (void)abs_y; (void)depth;
+    if (acc->count < 32u) acc->visited[acc->count++] = obj;
+    if (obj == acc->prune_obj) return 0; /* prune children (rsrctree.5) */
+    return 1;
+}
+
+static void test_aes4_magic_oren_xbra_and_cookies(void) {
+    dri_aes_ctx_t aes;
+    dri_vdi_ctx_t vdi32, vdi1;
+    int32_t vwk32 = 0, vwk1 = 0;
+    uint8_t fb1[64 * 8]; /* 64x64 1-bit SM124 framebuffer */
+    int16_t ap1 = 0, ap2 = 0, ap_da = 0;
+
+    /* 0. Tier 0 Live Bug Fixes + ABI Struct Sizes */
+    assert(sizeof(dri_gem_obj_t) == 24u);
+    assert(sizeof(dri_xbra_hdr12_t) == 12u);
+    assert(DRI_AC_OPEN == 40 && DRI_AC_CLOSE == 41);
+    assert(GEM_AC_OPEN == 40u && GEM_AC_CLOSE == 41u);
+    assert(GEM_MSG_NODE_FOCUS == 0x5801u && GEM_MSG_APERTURE_SET == 0x5802u);
+    assert(GEM_MSG_TAINT_ALERT == 0x5803u && GEM_MSG_POLICY_EVOLVE == 0x5804u);
+    assert(GEM_VA_PROTOSTATUS == 0x4701u && GEM_AV_STATUS == 0x4704u);
+
+    assert(dri_aes_init(&aes, 640, 480, 8, 16) == DRI_AES_OK);
+    assert(dri_aes_appl_init(&aes, "GEM_DESK", &ap1) == DRI_AES_OK);
+    assert(dri_aes_appl_init(&aes, "APP_TWO", &ap2) == DRI_AES_OK);
+    assert(dri_aes_appl_init(&aes, "DESK_ACC", &ap_da) == DRI_AES_OK);
+
+    /* 1. Tim Oren O(1)-stack iterative map_tree with prune-on-zero */
+    {
+        int16_t r = -1, p1 = -1, c1 = -1, c2 = -1, p2 = -1, c3 = -1;
+        map_test_acc_t acc;
+        assert(dri_aes_obj_alloc(&aes, DRI_G_BOX, DRI_OF_NONE, DRI_OS_NORMAL, 0u, 0, 0, 200, 200, &r) == DRI_AES_OK);
+        assert(dri_aes_obj_alloc(&aes, DRI_G_BOX, DRI_OF_NONE, DRI_OS_NORMAL, 0u, 10, 10, 80, 80, &p1) == DRI_AES_OK);
+        assert(dri_aes_obj_alloc(&aes, DRI_G_BUTTON, DRI_OF_SELECTABLE, DRI_OS_NORMAL, 0u, 5, 5, 30, 20, &c1) == DRI_AES_OK);
+        assert(dri_aes_obj_alloc(&aes, DRI_G_BUTTON, DRI_OF_SELECTABLE, DRI_OS_NORMAL, 0u, 5, 30, 30, 20, &c2) == DRI_AES_OK);
+        assert(dri_aes_obj_alloc(&aes, DRI_G_BOX, DRI_OF_NONE, DRI_OS_NORMAL, 0u, 100, 10, 80, 80, &p2) == DRI_AES_OK);
+        assert(dri_aes_obj_alloc(&aes, DRI_G_BUTTON | 0x0700u, DRI_OF_SELECTABLE | DRI_OF_INDIRECT, DRI_OS_NORMAL, 2u, 4, 4, 40, 20, &c3) == DRI_AES_OK);
+        assert(dri_aes_objc_add(&aes, r, p1) == DRI_AES_OK);
+        assert(dri_aes_objc_add(&aes, p1, c1) == DRI_AES_OK);
+        assert(dri_aes_objc_add(&aes, p1, c2) == DRI_AES_OK);
+        assert(dri_aes_objc_add(&aes, r, p2) == DRI_AES_OK);
+        assert(dri_aes_objc_add(&aes, p2, c3) == DRI_AES_OK);
+
+        /* Full O(1)-stack walk visits all 6 nodes in pre-order */
+        memset(&acc, 0, sizeof(acc));
+        acc.prune_obj = DRI_AES_NIL;
+        assert(dri_aes_map_tree_const(&aes, r, DRI_AES_NIL, 8, map_visit_cb, &acc) == DRI_AES_OK);
+        assert(acc.count == 6u);
+        assert(acc.visited[0] == r && acc.visited[1] == p1 && acc.visited[2] == c1 &&
+               acc.visited[3] == c2 && acc.visited[4] == p2 && acc.visited[5] == c3);
+
+        /* Prune p1 -> skips c1 & c2 while still visiting p2 & c3! */
+        memset(&acc, 0, sizeof(acc));
+        acc.prune_obj = p1;
+        assert(dri_aes_map_tree_const(&aes, r, DRI_AES_NIL, 8, map_visit_cb, &acc) == DRI_AES_OK);
+        assert(acc.count == 4u);
+        assert(acc.visited[0] == r && acc.visited[1] == p1 && acc.visited[2] == p2 && acc.visited[3] == c3);
+
+        /* High-byte extended object type & OF_INDIRECT resolution */
+        assert(dri_aes_objc_extype(&aes, c3) == 7u);
+        assert(dri_aes_objc_basetype(&aes, c3) == DRI_G_BUTTON);
+        assert(dri_aes_set_indirect_spec(&aes, 2u, 0xCAFEBABEu, (uintptr_t)0x1234u) == DRI_AES_OK);
+        {
+            uint32_t resolved = 0u;
+            uintptr_t aux = 0u;
+            assert(dri_aes_resolve_indirect(&aes, c3, &resolved, &aux) == DRI_AES_OK);
+            assert(resolved == 0xCAFEBABEu && aux == (uintptr_t)0x1234u);
+        }
+    }
+
+    /* 2. TEDINFO te_ptmplt formatting ('_' slots + '@' blank sentinel) + objc_edit */
+    {
+        int16_t ed_obj = -1, cursor = 0;
+        char fmt[64];
+        assert(dri_aes_ted_register(&aes, 0u, "@", "Date: __/__/____", "99999999") == DRI_AES_OK);
+        assert(dri_aes_ted_format_template(&aes.teds[0], fmt, sizeof(fmt)) > 0);
+        assert(strcmp(fmt, "Date: __/__/____") == 0); /* '@' treated as blank */
+
+        assert(dri_aes_obj_alloc(&aes, DRI_G_FTEXT, DRI_OF_EDITABLE, DRI_OS_NORMAL, 0u, 10, 10, 120, 20, &ed_obj) == DRI_AES_OK);
+        assert(dri_aes_objc_edit(&aes, ed_obj, 0u, &cursor, DRI_ED_INIT) == DRI_AES_OK && cursor == 0);
+        assert(dri_aes_objc_edit(&aes, ed_obj, (uint16_t)'A', &cursor, DRI_ED_CHAR) == DRI_AES_ERR_INVAL); /* '9' mask rejects alpha */
+        assert(dri_aes_objc_edit(&aes, ed_obj, (uint16_t)'1', &cursor, DRI_ED_CHAR) == DRI_AES_OK);
+        assert(dri_aes_objc_edit(&aes, ed_obj, (uint16_t)'2', &cursor, DRI_ED_CHAR) == DRI_AES_OK);
+        assert(dri_aes_objc_edit(&aes, ed_obj, (uint16_t)'3', &cursor, DRI_ED_CHAR) == DRI_AES_OK);
+        assert(dri_aes_objc_edit(&aes, ed_obj, (uint16_t)'0', &cursor, DRI_ED_CHAR) == DRI_AES_OK);
+        assert(cursor == 4);
+        assert(dri_aes_ted_format_template(&aes.teds[0], fmt, sizeof(fmt)) > 0);
+        assert(strcmp(fmt, "Date: 12/30/____") == 0);
+        assert(dri_aes_objc_edit(&aes, ed_obj, 0x0E08u, &cursor, DRI_ED_CHAR) == DRI_AES_OK && cursor == 3); /* BS */
+        assert(dri_aes_objc_edit(&aes, ed_obj, 0x011Bu, &cursor, DRI_ED_CHAR) == DRI_AES_OK && cursor == 0); /* ESC */
+    }
+
+    /* 3. Non-blocking try-lock wind_update (257 / 259) + graf_mouse ownership */
+    assert(dri_aes_wind_update(&aes, ap1, DRI_BEG_UPDATE_TRY) == 1);
+    assert(dri_aes_wind_update(&aes, ap2, DRI_BEG_UPDATE_TRY) == 0); /* contention returns 0 immediately! */
+    assert(dri_aes_wind_update(&aes, ap1, DRI_END_UPDATE) == DRI_AES_OK);
+    assert(dri_aes_wind_update(&aes, ap2, DRI_BEG_MCTRL_TRY) == 1);
+    assert(dri_aes_wind_update(&aes, ap1, DRI_BEG_MCTRL_TRY) == 0);
+    assert(dri_aes_wind_update(&aes, ap2, DRI_END_MCTRL) == DRI_AES_OK);
+
+    assert(dri_aes_graf_mouse(&aes, ap1, DRI_MOUSE_HOURGLASS, NULL) == DRI_AES_OK);
+    assert(dri_aes_graf_mouse(&aes, ap1, DRI_M_SAVE, NULL) == DRI_AES_OK);
+    assert(dri_aes_graf_mouse(&aes, ap1, DRI_MOUSE_THIN_CROSS, NULL) == DRI_AES_OK);
+    assert(dri_aes_graf_mouse(&aes, ap2, DRI_MOUSE_ARROW, NULL) == DRI_AES_ERR_LOCKED); /* owned by ap1 */
+    assert(dri_aes_graf_mouse(&aes, ap1, DRI_M_LAST, NULL) == DRI_AES_OK && aes.mouse_form == DRI_MOUSE_HOURGLASS);
+    assert(dri_aes_graf_mouse(&aes, ap1, DRI_MOUSE_POINT_HAND, NULL) == DRI_AES_OK);
+    assert(dri_aes_graf_mouse(&aes, ap1, DRI_M_RESTORE, NULL) == DRI_AES_OK && aes.mouse_form == DRI_MOUSE_HOURGLASS);
+    assert(dri_aes_graf_mouse(&aes, ap2, DRI_MOUSE_ARROW | DRI_M_FORCE, NULL) == DRI_AES_OK && aes.mouse_owner_ap_id == ap2);
+
+    /* 4. AES 4.0 / MagiC Windows: WF_NEWDESK/SCREEN/COLOR/OWNER/BEVENT/BOTTOM/ICONIFY/TOOLBAR/SHADE + Smart Redraw */
+    {
+        int16_t wa = 0, wb = 0, hit_w = 0, topped = 0, owner = 0, is_op = 0, above = 0, below = 0, nd = -1;
+        uint16_t col = 0u, strip_cnt = 0u;
+        uintptr_t saddr = 0u;
+        uint32_t slen = 0u;
+        dri_grect_t desk_r = {0, 0, 640, 480};
+        dri_grect_t ra = {20, 20, 220, 160};
+        dri_grect_t rb = {120, 60, 220, 160};
+        dri_grect_t strips[2];
+        int16_t msg[8];
+
+        assert(dri_aes_wind_set_newdesk(&aes, 0) == DRI_AES_OK);
+        assert(dri_aes_wind_get_newdesk(&aes, &nd) == DRI_AES_OK && nd == 0);
+        assert(dri_aes_wind_set_screen_buf(&aes, (uintptr_t)0xA000u, 8192u) == DRI_AES_OK);
+        assert(dri_aes_wind_get_screen_buf(&aes, &saddr, &slen) == DRI_AES_OK && saddr == (uintptr_t)0xA000u && slen == 8192u);
+        assert(dri_aes_wind_set_color(&aes, 0, 2u, 7u) == DRI_AES_OK); /* WF_DCOLOR */
+        assert(dri_aes_wind_get_color(&aes, 0, 2u, &col) == DRI_AES_OK && col == 7u);
+
+        assert(dri_aes_wind_create(&aes, ap1, DRI_WK_ALL | DRI_WK_SMALLER, &desk_r, &wa) == DRI_AES_OK);
+        assert(dri_aes_wind_create(&aes, ap2, DRI_WK_ALL, &desk_r, &wb) == DRI_AES_OK);
+        assert(dri_aes_wind_open(&aes, wa, &ra) == DRI_AES_OK);
+        assert(dri_aes_wind_open(&aes, wb, &rb) == DRI_AES_OK);
+        assert(dri_aes_wind_set_color(&aes, wa, 1u, 11u) == DRI_AES_OK); /* WF_COLOR */
+        assert(dri_aes_wind_get_color(&aes, wa, 1u, &col) == DRI_AES_OK && col == 11u);
+        assert(dri_aes_wind_get_owner(&aes, wa, &owner, &is_op, &above, &below) == DRI_AES_OK);
+        assert(owner == ap1 && is_op == 1 && above == wb && below == DRI_AES_NIL);
+
+        /* WF_BEVENT click-through on background window wa: does NOT top! */
+        assert(dri_aes_wind_set_bevent(&aes, wa, 1u) == DRI_AES_OK);
+        assert(dri_aes_wind_click(&aes, 40, 40, &hit_w, &topped) == DRI_AES_OK);
+        assert(hit_w == wa && topped == 0 && dri_aes_wind_get_top(&aes) == wb);
+        /* Disable WF_BEVENT -> clicking wa tops it and posts WM_UNTOPPED(30) to wb & WM_ONTOP(31) to wa */
+        assert(dri_aes_wind_set_bevent(&aes, wa, 0u) == DRI_AES_OK);
+        assert(dri_aes_wind_click(&aes, 40, 40, &hit_w, &topped) == DRI_AES_OK);
+        assert(hit_w == wa && topped == 1 && dri_aes_wind_get_top(&aes) == wa);
+        assert(dri_aes_appl_read(&aes, ap2, 16u, msg) == DRI_AES_OK && msg[0] == DRI_WM_UNTOPPED);
+        assert(dri_aes_appl_read(&aes, ap1, 16u, msg) == DRI_AES_OK && msg[0] == DRI_WM_ONTOP);
+
+        /* WF_BOTTOM -> posts WM_BOTTOMED(33) and raises wb */
+        assert(dri_aes_wind_bottom(&aes, wa) == DRI_AES_OK);
+        assert(dri_aes_wind_get_top(&aes) == wb);
+        assert(dri_aes_appl_read(&aes, ap1, 16u, msg) == DRI_AES_OK && msg[0] == DRI_WM_BOTTOMED);
+        assert(dri_aes_appl_read(&aes, ap2, 16u, msg) == DRI_AES_OK && msg[0] == DRI_WM_ONTOP);
+
+        /* WF_TOOLBAR reduces work rect & dispatches WM_TOOLBAR(37) */
+        {
+            dri_grect_t work_before, work_after;
+            assert(dri_aes_wind_get_rect(&aes, wa, DRI_WF_WORKXYWH, &work_before) == DRI_AES_OK);
+            assert(dri_aes_wind_set_toolbar(&aes, wa, 0, 24) == DRI_AES_OK);
+            assert(dri_aes_wind_get_rect(&aes, wa, DRI_WF_WORKXYWH, &work_after) == DRI_AES_OK);
+            assert(work_after.g_y == work_before.g_y + 24 && work_after.g_h == work_before.g_h - 24);
+            assert(dri_aes_wind_click_toolbar(&aes, wa, 2) == DRI_AES_OK);
+            assert(dri_aes_appl_read(&aes, ap1, 16u, msg) == DRI_AES_OK && msg[0] == DRI_WM_TOOLBAR && msg[4] == 2);
+        }
+
+        /* WF_ICONIFY / UNICONIFY / ALLICONIFY & WF_SHADE / UNSHADE */
+        assert(dri_aes_wind_iconify(&aes, wa, NULL) == DRI_AES_OK && aes.wins[wa - 1].iconified == 1u);
+        assert(dri_aes_appl_read(&aes, ap1, 16u, msg) == DRI_AES_OK && msg[0] == DRI_WM_ICONIFY);
+        assert(dri_aes_wind_uniconify(&aes, wa, NULL) == DRI_AES_OK && aes.wins[wa - 1].iconified == 0u);
+        assert(dri_aes_appl_read(&aes, ap1, 16u, msg) == DRI_AES_OK && msg[0] == DRI_WM_UNICONIFY);
+        assert(dri_aes_wind_alliconify(&aes, ap1, NULL) == DRI_AES_OK);
+        assert(dri_aes_appl_read(&aes, ap1, 16u, msg) == DRI_AES_OK && msg[0] == DRI_WM_ALLICONIFY);
+        assert(dri_aes_wind_uniconify(&aes, wa, NULL) == DRI_AES_OK);
+        assert(dri_aes_appl_read(&aes, ap1, 16u, msg) == DRI_AES_OK && msg[0] == DRI_WM_UNICONIFY);
+
+        assert(dri_aes_wind_shade(&aes, wb, 1) == DRI_AES_OK && aes.wins[wb - 1].shaded == 1u);
+        assert(dri_aes_appl_read(&aes, ap2, 16u, msg) == DRI_AES_OK && msg[0] == DRI_WM_SHADED);
+        assert(dri_aes_wind_shade(&aes, wb, 0) == DRI_AES_OK && aes.wins[wb - 1].shaded == 0u);
+        assert(dri_aes_appl_read(&aes, ap2, 16u, msg) == DRI_AES_OK && msg[0] == DRI_WM_UNSHADED);
+
+        /* MagiC Smart Redraw: enlarge 100x80 -> 140x110 yields 2 exact disjoint L-strips */
+        {
+            dri_grect_t old_w = {10, 20, 100, 80};
+            dri_grect_t new_w = {10, 20, 140, 110};
+            dri_grect_t ov;
+            int32_t area_delta;
+            assert(dri_aes_smart_redraw_rects(&old_w, &new_w, strips, &strip_cnt) == DRI_AES_OK);
+            assert(strip_cnt == 2u);
+            ov = strips[0];
+            assert(dri_rc_intersect(&strips[1], &ov) == 0); /* 100% disjoint! */
+            area_delta = (int32_t)strips[0].g_w * strips[0].g_h + (int32_t)strips[1].g_w * strips[1].g_h;
+            assert(area_delta == (140 * 110 - 100 * 80));
+        }
+    }
+
+    /* 5. Modeless form_keybd / form_button, Menus (MN_SET), DA lifecycle (AC_OPEN/AC_CLOSE), evnt_dclick, 0x0100 OR */
+    {
+        int16_t droot = -1, ed1 = -1, ed2 = -1, rb1 = -1, rb2 = -1, okb = -1;
+        int16_t next_o = 0, menu_id = -1, da_win = 0, sel_obj = -1;
+        uint16_t out_k = 0u;
+        dri_mn_set_t mns;
+        dri_menu_sub_t sub;
+        int16_t msg[8];
+        dri_grect_t dr = {10, 10, 180, 100};
+
+        assert(dri_aes_obj_reset(&aes) == DRI_AES_OK);
+        assert(dri_aes_obj_alloc(&aes, DRI_G_BOX, DRI_OF_NONE, DRI_OS_NORMAL, 0u, 0, 0, 200, 120, &droot) == DRI_AES_OK);
+        assert(dri_aes_obj_alloc(&aes, DRI_G_FTEXT, DRI_OF_EDITABLE, DRI_OS_NORMAL, 0u, 10, 10, 80, 20, &ed1) == DRI_AES_OK);
+        assert(dri_aes_obj_alloc(&aes, DRI_G_FTEXT, DRI_OF_EDITABLE, DRI_OS_NORMAL, 0u, 10, 36, 80, 20, &ed2) == DRI_AES_OK);
+        assert(dri_aes_obj_alloc(&aes, DRI_G_BUTTON, DRI_OF_SELECTABLE | DRI_OF_RBUTTON, DRI_OS_SELECTED, 0u, 10, 64, 50, 20, &rb1) == DRI_AES_OK);
+        assert(dri_aes_obj_alloc(&aes, DRI_G_BUTTON, DRI_OF_SELECTABLE | DRI_OF_RBUTTON, DRI_OS_NORMAL, 0u, 70, 64, 50, 20, &rb2) == DRI_AES_OK);
+        assert(dri_aes_obj_alloc(&aes, DRI_G_BUTTON, DRI_OF_SELECTABLE | DRI_OF_DEFAULT | DRI_OF_EXIT, DRI_OS_NORMAL, 0u, 130, 64, 50, 20, &okb) == DRI_AES_OK);
+        assert(dri_aes_objc_add(&aes, droot, ed1) == DRI_AES_OK);
+        assert(dri_aes_objc_add(&aes, droot, ed2) == DRI_AES_OK);
+        assert(dri_aes_objc_add(&aes, droot, rb1) == DRI_AES_OK);
+        assert(dri_aes_objc_add(&aes, droot, rb2) == DRI_AES_OK);
+        assert(dri_aes_objc_add(&aes, droot, okb) == DRI_AES_OK);
+
+        /* Tab switches ed1 -> ed2; Return exits with okb */
+        assert(dri_aes_form_keybd(&aes, ed1, 0x0F09u, &next_o, &out_k) == 1 && next_o == ed2 && out_k == 0u);
+        assert(dri_aes_form_button(&aes, rb2, 1, &next_o) == 1);
+        assert((aes.objs[rb1].ob_state & DRI_OS_SELECTED) == 0u && (aes.objs[rb2].ob_state & DRI_OS_SELECTED) != 0u);
+        assert(dri_aes_form_keybd(&aes, ed2, 0x1C0Du, &next_o, &out_k) == 0 && next_o == okb);
+
+        /* Hierarchical menus & MN_SET defaults (200ms display / 10000ms drag) */
+        assert(dri_aes_menu_settings(&aes, 0, &mns) == DRI_AES_OK);
+        assert(mns.display_ms == 200 && mns.drag_ms == 10000);
+        assert(dri_aes_menu_attach(&aes, DRI_ME_ATTACH, rb1, droot, okb, 1u, &sub) == DRI_AES_OK);
+        assert(dri_aes_menu_attach(&aes, DRI_ME_INQUIRE, rb1, 0, 0, 0u, &sub) == DRI_AES_OK && sub.sub_root == droot);
+        assert(dri_aes_menu_popup(&aes, droot, 50, 50, okb, &sel_obj) == DRI_AES_OK && sel_obj == okb);
+        assert(dri_aes_menu_attach(&aes, DRI_ME_REMOVE, rb1, 0, 0, 0u, NULL) == DRI_AES_OK);
+
+        /* Desk Accessory lifecycle + AC_CLOSE handle teardown */
+        assert(dri_aes_menu_register(&aes, ap_da, "  Zoe Monitor", &menu_id) == DRI_AES_OK && menu_id == 0);
+        assert(dri_aes_ac_open(&aes, menu_id) == DRI_AES_OK);
+        assert(dri_aes_appl_read(&aes, ap_da, 16u, msg) == DRI_AES_OK && msg[0] == DRI_AC_OPEN && msg[4] == menu_id);
+        assert(dri_aes_wind_create(&aes, ap_da, DRI_WK_NAME, &dr, &da_win) == DRI_AES_OK);
+        assert(dri_aes_wind_open(&aes, da_win, &dr) == DRI_AES_OK);
+        assert(dri_aes_ac_close(&aes, menu_id) == DRI_AES_OK);
+        assert(aes.wins[da_win - 1].allocated == 0u); /* DA window cleanly torn down on AC_CLOSE! */
+        assert(dri_aes_appl_read(&aes, ap_da, 16u, msg) == DRI_AES_OK && msg[0] == DRI_AC_CLOSE && msg[3] == menu_id);
+
+        /* evnt_dclick & 0x0100 negated multi-button OR matching */
+        assert(dri_aes_evnt_dclick(&aes, 0, 0) == 2);
+        assert(dri_aes_evnt_dclick(&aes, 4, 1) == 4);
+        {
+            dri_evnt_req_t req;
+            dri_evnt_out_t out;
+            memset(&req, 0, sizeof(req));
+            req.flags   = DRI_MU_BUTTON;
+            req.bclicks = DRI_EVNT_BCLICK_NEGATE | 1u;
+            req.bmask   = 3u;
+            req.bstate  = 0u; /* fire on left OR right button != 0 */
+            dri_aes_inject_mouse(&aes, 20, 20, 2u); /* right button pressed */
+            assert(dri_aes_evnt_multi(&aes, ap1, &req, &out) == DRI_AES_OK);
+            assert((out.which & DRI_MU_BUTTON) != 0u);
+        }
+    }
+
+    /* 6. G_CICON (33) ARGB32 -> SM124 1-bit resolution fallback + xgrf_stepcalc / xgrf_2box */
+    {
+        uint32_t argb_px[16 * 16];
+        uint16_t mono_px[16];
+        dri_cicon_t ci;
+        dri_grect_t r = {4, 4, 16, 16};
+        uint8_t used = 0u;
+        int16_t cx = 0, cy = 0, cnt = 0, xs = 0, ys = 0;
+        dri_grect_t frames[32];
+        uint16_t nf = 0u;
+        uint32_t k;
+        for (k = 0u; k < 256u; ++k) argb_px[k] = 0xFF3B82F6u;
+        for (k = 0u; k < 16u; ++k) mono_px[k] = 0xFFFFu;
+
+        memset(g_fb32, 0, sizeof(g_fb32));
+        memset(fb1, 0, sizeof(fb1));
+        assert(dri_vdi_init(&vdi32, g_fb32, 64u, 64u, 32u) == DRI_VDI_OK);
+        assert(dri_vdi_opnvwk(&vdi32, &vwk32) == DRI_VDI_OK);
+        assert(dri_vdi_init(&vdi1, fb1, 64u, 64u, 1u) == DRI_VDI_OK);
+        assert(dri_vdi_opnvwk(&vdi1, &vwk1) == DRI_VDI_OK);
+
+        memset(&ci, 0, sizeof(ci));
+        ci.num_planes  = 32u;
+        ci.w           = 16u;
+        ci.h           = 16u;
+        ci.argb32_data = argb_px;
+        ci.mono_data   = mono_px;
+        ci.fg_color    = 1u;
+        ci.bg_color    = 0u;
+        assert(dri_aes_register_cicon(&aes, 0u, &ci) == DRI_AES_OK);
+        assert(dri_aes_draw_cicon(&aes, &vdi32, vwk32, 0u, &r, &used) == DRI_AES_OK && used == 32u);
+        assert(g_fb32[6 * 64 + 6] == 0xFF3B82F6u);
+        assert(dri_aes_draw_cicon(&aes, &vdi1, vwk1, 0u, &r, &used) == DRI_AES_OK && used == 1u);
+
+        assert(dri_aes_xgrf_stepcalc(16, 16, 100, 100, 200, 120, &cx, &cy, &cnt, &xs, &ys) == DRI_AES_OK);
+        assert(cx == 200 && cy == 160 && cnt >= 2);
+        assert(dri_aes_xgrf_2box(cx, cy, 16, 16, 0, cnt, xs, ys, 1, frames, 32u, &nf) == DRI_AES_OK);
+        assert(nf == (uint16_t)(cnt * 2));
+    }
+
+    /* 7. XBRA 12-byte hook chain + System Cookie Jar + appl_getinfo + appl_search + rsrc_rcfix + appl_read(-1) */
+    {
+        uint32_t ids[8];
+        uint16_t cnt = 0u;
+        uint32_t cval = 0u;
+        int16_t o1 = 0, o2 = 0, o3 = 0, o4 = 0, atype = 0, aid = 0;
+        char aname[9];
+        int found_apps = 0;
+        dri_gem_obj_t raw_rsh[2] = {
+            {DRI_AES_NIL, 1, 1, DRI_G_BOX, DRI_OF_NONE, DRI_OS_NORMAL, 0u, 0, 0, 20, 10},
+            {0, DRI_AES_NIL, DRI_AES_NIL, DRI_G_BUTTON, DRI_OF_LASTOB, DRI_OS_NORMAL, 0u, 0x0201, 0x0002, 10, 2}
+        };
+        int16_t pkt[8] = {DRI_WM_REDRAW, 0, 0, 1, 0, 0, 100, 80};
+        int16_t peeked[8], read_nowait[8];
+
+        assert(dri_xbra_install(&aes, 0u, DRI_COOKIE_TAG('H','K','0','1'), (uintptr_t)0x1001u) == DRI_AES_OK);
+        assert(dri_xbra_install(&aes, 0u, DRI_COOKIE_TAG('H','K','0','2'), (uintptr_t)0x1002u) == DRI_AES_OK);
+        assert(dri_xbra_install(&aes, 0u, DRI_COOKIE_TAG('H','K','0','3'), (uintptr_t)0x1003u) == DRI_AES_OK);
+        assert(dri_xbra_install(&aes, 0u, DRI_COOKIE_TAG('H','K','0','2'), (uintptr_t)0x1009u) == DRI_AES_ERR_LOCKED);
+        /* Unlink middle hook HK02 without breaking HK03 -> HK01 chain */
+        assert(dri_xbra_unlink(&aes, 0u, DRI_COOKIE_TAG('H','K','0','2')) == DRI_AES_OK);
+        assert(dri_xbra_walk(&aes, 0u, ids, 8u, &cnt) == DRI_AES_OK && cnt == 2u);
+        assert(ids[0] == DRI_COOKIE_TAG('H','K','0','3') && ids[1] == DRI_COOKIE_TAG('H','K','0','1'));
+
+        /* Cookie Jar defaults & custom cookie */
+        assert(dri_cookie_get(&aes, DRI_COOKIE_TAG('M','a','g','X'), &cval) == DRI_AES_OK && cval == 0x0600u);
+        assert(dri_cookie_set(&aes, DRI_COOKIE_TAG('Z','O','E','4'), 0xDEADBEEFu) == DRI_AES_OK);
+        assert(dri_cookie_get(&aes, DRI_COOKIE_TAG('Z','O','E','4'), &cval) == DRI_AES_OK && cval == 0xDEADBEEFu);
+
+        /* appl_getinfo (130) & appl_search (18) */
+        assert(dri_aes_appl_getinfo(&aes, 6, &o1, &o2, &o3, &o4) == DRI_AES_OK && o1 == 1);
+        assert(dri_aes_appl_getinfo(&aes, 11, &o1, &o2, &o3, &o4) == DRI_AES_OK && (o3 & 1) == 1);
+        if (dri_aes_appl_search(&aes, DRI_APP_FIRST, aname, &atype, &aid) == DRI_AES_OK) {
+            found_apps++;
+            while (dri_aes_appl_search(&aes, DRI_APP_NEXT, aname, &atype, &aid) == DRI_AES_OK) {
+                found_apps++;
+            }
+        }
+        assert(found_apps == 3);
+
+        /* rsrc_rcfix (115): converts packed 0x0201 -> 1*8 + 2 = 10px, 0x0002 -> 2*16 = 32px */
+        assert(dri_aes_rsrc_rcfix(&aes, raw_rsh, 2u) == DRI_AES_OK);
+        assert(aes.objs[1].ob_x == 10 && aes.objs[1].ob_y == 32 && aes.objs[1].ob_width == 80 && aes.objs[1].ob_height == 32);
+
+        /* appl_read(DRI_APR_NOWAIT = -1) non-blocking peek & read */
+        assert(dri_aes_set_current_app(&aes, ap1) == DRI_AES_OK);
+        assert(dri_aes_appl_read(&aes, DRI_APR_NOWAIT, 16u, read_nowait) == DRI_AES_ERR_NOTFOUND);
+        assert(dri_aes_appl_write(&aes, ap1, 16u, pkt) == DRI_AES_OK);
+        assert(dri_aes_appl_peek(&aes, DRI_APR_NOWAIT, 16u, peeked) == DRI_AES_OK && peeked[0] == DRI_WM_REDRAW);
+        assert(dri_aes_appl_read(&aes, DRI_APR_NOWAIT, 16u, read_nowait) == DRI_AES_OK && read_nowait[0] == DRI_WM_REDRAW);
+        assert(dri_aes_appl_read(&aes, DRI_APR_NOWAIT, 16u, read_nowait) == DRI_AES_ERR_NOTFOUND);
+    }
+}
+
 int main(void) {
     test_vdi_primitives_blits_and_metafile();
     test_aes_objects_orects_evnt_ipc_and_tape();
+    test_aes4_magic_oren_xbra_and_cookies();
     printf("PASS: dri_gem_vdi + dri_gem_aes C99 freestanding verification (0 leaks, 0 UB)\n");
     return 0;
 }

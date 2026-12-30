@@ -27,7 +27,7 @@ import hashlib
 import json
 import math
 from pathlib import Path
-from typing import Any, Callable, Mapping
+from typing import Any, Callable, Mapping, Sequence
 from xml.sax.saxutils import escape as xml_escape
 
 import cairo
@@ -96,6 +96,22 @@ VALID_SHAPE_KINDS: tuple[str, ...] = (
     "connector",
     "text",
 )
+VALID_END_STYLES: tuple[str, ...] = ("round", "square", "arrow")
+VALID_ALIGN_MODES: tuple[str, ...] = ("left", "center", "right", "top", "middle", "bottom")
+DR_DRAW_VECTOR_FONTS: tuple[str, ...] = (
+    "SIMPROM",
+    "COMROM",
+    "DUPROM",
+    "TRIITA",
+    "SIMGRE",
+    "COMGRE",
+    "GOTITA",
+    "SIMSCR",
+    "DUPSCR",
+    "TRIPRO",
+    "CYRILL",
+    "MATHSYM",
+)
 
 MIN_ZOOM_PCT: int = 50
 MAX_ZOOM_PCT: int = 400
@@ -144,7 +160,7 @@ def snap_point(x: float, y: float, grid_px: int = 16) -> tuple[float, float]:
 
 @dataclass
 class DrawShape:
-    """Structured vector drawing primitive for GEM Draw Plus."""
+    """Structured vector drawing primitive for GEM Draw Plus & DR Draw."""
 
     shape_id: str
     kind: str = "rect"
@@ -163,6 +179,11 @@ class DrawShape:
     end_angle_deg: float = 180.0
     dash_pattern: list[float] = field(default_factory=list)
     font_size: float = 11.0
+    drop_shadow: bool = False
+    shadow_offset: tuple[float, float] = (5.0, 5.0)
+    shadow_rgba: tuple[float, float, float, float] = (0.08, 0.10, 0.14, 0.28)
+    end_style: str = "round"  # round | square | arrow
+    vector_font: str = ""  # optional DR Draw stroke font (e.g. SIMPROM, MATHSYM)
 
     def __post_init__(self) -> None:
         if self.kind not in VALID_SHAPE_KINDS:
@@ -175,6 +196,30 @@ class DrawShape:
         if self.fill_rgba is not None:
             self.fill_rgba = _norm_rgba(self.fill_rgba, _DEFAULT_INK)
         self.layer = int(self.layer)
+        self.drop_shadow = bool(self.drop_shadow)
+        self.shadow_offset = (float(self.shadow_offset[0]), float(self.shadow_offset[1]))
+        self.shadow_rgba = _norm_rgba(self.shadow_rgba, (0.08, 0.10, 0.14, 0.28))
+        if self.end_style not in VALID_END_STYLES:
+            raise ValueError(
+                f"Invalid end_style {self.end_style!r}; expected one of {VALID_END_STYLES}"
+            )
+        if self.vector_font:
+            vf = str(self.vector_font).strip().upper()
+            if vf not in DR_DRAW_VECTOR_FONTS:
+                raise ValueError(
+                    f"Unknown DR Draw vector_font {self.vector_font!r}; expected one of {DR_DRAW_VECTOR_FONTS}"
+                )
+            self.vector_font = vf
+
+    def bbox(self) -> tuple[float, float, float, float]:
+        """Return axis-aligned bounding box (x0, y0, x1, y1)."""
+        if self.points and self.kind in ("polyline", "connector"):
+            xs = [p[0] for p in self.points]
+            ys = [p[1] for p in self.points]
+            return (min(xs), min(ys), max(xs), max(ys))
+        x0, x1 = min(self.x, self.x + self.w), max(self.x, self.x + self.w)
+        y0, y1 = min(self.y, self.y + self.h), max(self.y, self.y + self.h)
+        return (x0, y0, x1, y1)
 
     def center(self) -> tuple[float, float]:
         if self.points and self.kind in ("polyline", "connector"):
@@ -184,7 +229,7 @@ class DrawShape:
         return (self.x + self.w * 0.5, self.y + self.h * 0.5)
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        out: dict[str, Any] = {
             "shape_id": self.shape_id,
             "kind": self.kind,
             "x": self.x,
@@ -202,7 +247,13 @@ class DrawShape:
             "end_angle_deg": self.end_angle_deg,
             "dash_pattern": list(self.dash_pattern),
             "font_size": self.font_size,
+            "drop_shadow": self.drop_shadow,
+            "shadow_offset": list(self.shadow_offset),
+            "shadow_rgba": list(self.shadow_rgba),
+            "end_style": self.end_style,
+            "vector_font": self.vector_font,
         }
+        return out
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> DrawShape:
@@ -212,6 +263,7 @@ class DrawShape:
             if data.get("fill_rgba") is not None
             else None
         )
+        so = data.get("shadow_offset", (5.0, 5.0))
         return cls(
             shape_id=str(data.get("shape_id", "shape_0")),
             kind=str(data.get("kind", "rect")),
@@ -230,6 +282,38 @@ class DrawShape:
             end_angle_deg=float(data.get("end_angle_deg", 180.0)),
             dash_pattern=[float(v) for v in data.get("dash_pattern", [])],
             font_size=float(data.get("font_size", 11.0)),
+            drop_shadow=bool(data.get("drop_shadow", False)),
+            shadow_offset=(float(so[0]), float(so[1])),
+            shadow_rgba=_norm_rgba(data.get("shadow_rgba"), (0.08, 0.10, 0.14, 0.28)),
+            end_style=str(data.get("end_style", "round")),
+            vector_font=str(data.get("vector_font", "")),
+        )
+
+
+@dataclass
+class ShapeGroup:
+    """Hierarchical nested group node referencing leaf shape_ids or child group_ids."""
+
+    group_id: str
+    member_ids: list[str] = field(default_factory=list)
+    parent_group_id: str = ""
+    name: str = ""
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "group_id": self.group_id,
+            "member_ids": list(self.member_ids),
+            "parent_group_id": self.parent_group_id,
+            "name": self.name,
+        }
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> ShapeGroup:
+        return cls(
+            group_id=str(data.get("group_id", "grp_0")),
+            member_ids=[str(m) for m in data.get("member_ids", [])],
+            parent_group_id=str(data.get("parent_group_id", "")),
+            name=str(data.get("name", "")),
         )
 
 
@@ -572,6 +656,7 @@ class DrawDocument:
     snap_enabled: bool = True
     zoom_pct: int = 100
     shapes: list[DrawShape] = field(default_factory=list)
+    groups: list[ShapeGroup] = field(default_factory=list)
     metadata: dict[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
@@ -647,7 +732,7 @@ class DrawDocument:
         return self
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        out: dict[str, Any] = {
             "schema": "gem.draw.doc.v1",
             "title": self.title,
             "width": self.width,
@@ -659,6 +744,9 @@ class DrawDocument:
             "metadata": dict(self.metadata),
             "constitutional_flags": dict(CONSTITUTIONAL_FLAGS),
         }
+        if self.groups:
+            out["groups"] = [g.to_dict() for g in self.groups]
+        return out
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> DrawDocument:
@@ -670,6 +758,7 @@ class DrawDocument:
             snap_enabled=bool(data.get("snap_enabled", True)),
             zoom_pct=int(data.get("zoom_pct", 100)),
             shapes=[DrawShape.from_dict(s) for s in data.get("shapes", []) if isinstance(s, Mapping)],
+            groups=[ShapeGroup.from_dict(g) for g in data.get("groups", []) if isinstance(g, Mapping)],
             metadata=dict(data.get("metadata", {})),
         )
 
@@ -750,6 +839,795 @@ def load_draw_json(path: str | Path) -> DrawDocument:
 
 
 # ---------------------------------------------------------------------------
+# GEM Draw Plus Tier-3 Operations: Nested Grouping, Align, Distribute, Flip,
+# Z-Order, Dual-Window Clipboard, Panner Minimap, & 12 DR Draw Stroke Fonts
+# ---------------------------------------------------------------------------
+
+
+def _shift_shape(sh: DrawShape, dx: float, dy: float) -> None:
+    sh.x += float(dx)
+    sh.y += float(dy)
+    if sh.points:
+        sh.points = [(px + float(dx), py + float(dy)) for px, py in sh.points]
+
+
+def _find_group(doc: DrawDocument, group_id: str) -> ShapeGroup:
+    for g in doc.groups:
+        if g.group_id == group_id:
+            return g
+    raise KeyError(f"ShapeGroup {group_id!r} not found")
+
+
+def resolve_group_leaf_shapes(doc: DrawDocument, group_id: str) -> list[DrawShape]:
+    """Recursively resolve all leaf DrawShapes belonging to `group_id`."""
+    group_map = {g.group_id: g for g in doc.groups}
+    shape_map = {s.shape_id: s for s in doc.shapes}
+    if group_id not in group_map:
+        raise KeyError(f"ShapeGroup {group_id!r} not found")
+
+    visited_groups: set[str] = set()
+    seen_shapes: set[str] = set()
+    leaves: list[DrawShape] = []
+
+    def _walk(gid: str) -> None:
+        if gid in visited_groups or gid not in group_map:
+            return
+        visited_groups.add(gid)
+        for mid in group_map[gid].member_ids:
+            if mid in group_map:
+                _walk(mid)
+            elif mid in shape_map and mid not in seen_shapes:
+                seen_shapes.add(mid)
+                leaves.append(shape_map[mid])
+
+    _walk(group_id)
+    return leaves
+
+
+def group_shapes(
+    doc: DrawDocument,
+    member_ids: Sequence[str],
+    *,
+    group_id: str | None = None,
+    name: str = "",
+) -> ShapeGroup:
+    """Create a nested ShapeGroup containing shape_ids and/or child group_ids."""
+    unique_members = list(dict.fromkeys(str(m) for m in member_ids))
+    if len(unique_members) < 2:
+        raise ValueError("group_shapes requires at least 2 distinct member IDs")
+    valid_ids = {s.shape_id for s in doc.shapes} | {g.group_id for g in doc.groups}
+    missing = [m for m in unique_members if m not in valid_ids]
+    if missing:
+        raise KeyError(f"Unknown member IDs for group_shapes: {missing}")
+
+    existing_gids = {g.group_id for g in doc.groups} | {s.shape_id for s in doc.shapes}
+    if group_id:
+        gid = str(group_id)
+        if gid in existing_gids:
+            raise ValueError(f"group_id {gid!r} already exists in document")
+    else:
+        idx = len(doc.groups) + 1
+        gid = f"group_{idx}"
+        while gid in existing_gids:
+            idx += 1
+            gid = f"group_{idx}"
+
+    grp = ShapeGroup(group_id=gid, member_ids=unique_members, parent_group_id="", name=name or gid)
+    for child in doc.groups:
+        if child.group_id in unique_members:
+            child.parent_group_id = gid
+    doc.groups.append(grp)
+    return grp
+
+
+def ungroup_shapes(doc: DrawDocument, group_id: str) -> list[str]:
+    """Dissolve one group level while preserving nested child groups intact."""
+    grp = _find_group(doc, group_id)
+    released = list(grp.member_ids)
+    parent_gid = grp.parent_group_id
+
+    for child in doc.groups:
+        if child.parent_group_id == group_id:
+            child.parent_group_id = parent_gid
+
+    if parent_gid:
+        for parent in doc.groups:
+            if parent.group_id == parent_gid:
+                new_members: list[str] = []
+                for mid in parent.member_ids:
+                    if mid == group_id:
+                        new_members.extend(released)
+                    else:
+                        new_members.append(mid)
+                parent.member_ids = list(dict.fromkeys(new_members))
+                break
+
+    doc.groups = [g for g in doc.groups if g.group_id != group_id]
+    return released
+
+
+def move_group(doc: DrawDocument, group_id: str, dx: float, dy: float) -> list[DrawShape]:
+    """Translate every leaf shape in a (possibly nested) group by `(dx, dy)`."""
+    leaves = resolve_group_leaf_shapes(doc, group_id)
+    for sh in leaves:
+        _shift_shape(sh, dx, dy)
+    return leaves
+
+
+def scale_group(
+    doc: DrawDocument,
+    group_id: str,
+    sx: float,
+    sy: float | None = None,
+    *,
+    anchor: tuple[float, float] | None = None,
+) -> list[DrawShape]:
+    """Scale every leaf shape in a (possibly nested) group around `anchor` (or group center)."""
+    leaves = resolve_group_leaf_shapes(doc, group_id)
+    if not leaves:
+        return []
+    scale_x = float(sx)
+    scale_y = float(sx if sy is None else sy)
+    boxes = [s.bbox() for s in leaves]
+    if anchor is None:
+        ax = 0.5 * (min(b[0] for b in boxes) + max(b[2] for b in boxes))
+        ay = 0.5 * (min(b[1] for b in boxes) + max(b[3] for b in boxes))
+    else:
+        ax, ay = float(anchor[0]), float(anchor[1])
+    for sh in leaves:
+        sh.x = ax + (sh.x - ax) * scale_x
+        sh.y = ay + (sh.y - ay) * scale_y
+        sh.w *= scale_x
+        sh.h *= scale_y
+        if sh.points:
+            sh.points = [(ax + (px - ax) * scale_x, ay + (py - ay) * scale_y) for px, py in sh.points]
+    return leaves
+
+
+def recolor_group(
+    doc: DrawDocument,
+    group_id: str,
+    *,
+    stroke_rgba: tuple[float, float, float, float] | None = None,
+    fill_rgba: tuple[float, float, float, float] | None = None,
+    clear_fill: bool = False,
+) -> list[DrawShape]:
+    """Update stroke and/or fill color across all leaf shapes in a nested group."""
+    leaves = resolve_group_leaf_shapes(doc, group_id)
+    for sh in leaves:
+        if stroke_rgba is not None:
+            sh.stroke_rgba = _norm_rgba(stroke_rgba, _DEFAULT_INK)
+        if clear_fill:
+            sh.fill_rgba = None
+        elif fill_rgba is not None:
+            sh.fill_rgba = _norm_rgba(fill_rgba, _DEFAULT_INK)
+    return leaves
+
+
+def align_shapes(
+    doc: DrawDocument, shape_ids: Sequence[str], mode: str
+) -> list[DrawShape]:
+    """6-way alignment (`left`, `center`, `right`, `top`, `middle`, `bottom`) across selected shapes."""
+    m = str(mode).strip().lower()
+    if m not in VALID_ALIGN_MODES:
+        raise ValueError(f"Invalid align mode {mode!r}; expected one of {VALID_ALIGN_MODES}")
+    targets = [doc._find_shape(sid) for sid in shape_ids]
+    if len(targets) < 2:
+        return targets
+    boxes = [sh.bbox() for sh in targets]
+    min_x = min(b[0] for b in boxes)
+    max_x = max(b[2] for b in boxes)
+    min_y = min(b[1] for b in boxes)
+    max_y = max(b[3] for b in boxes)
+    mid_x = 0.5 * (min_x + max_x)
+    mid_y = 0.5 * (min_y + max_y)
+
+    for sh, (x0, y0, x1, y1) in zip(targets, boxes):
+        dx = dy = 0.0
+        if m == "left":
+            dx = min_x - x0
+        elif m == "center":
+            dx = mid_x - 0.5 * (x0 + x1)
+        elif m == "right":
+            dx = max_x - x1
+        elif m == "top":
+            dy = min_y - y0
+        elif m == "middle":
+            dy = mid_y - 0.5 * (y0 + y1)
+        elif m == "bottom":
+            dy = max_y - y1
+        _shift_shape(sh, dx, dy)
+    return targets
+
+
+def distribute_shapes(
+    doc: DrawDocument, shape_ids: Sequence[str], axis: str = "horizontal"
+) -> list[DrawShape]:
+    """Distribute 3+ shapes with exact even inter-object gap spacing along horizontal or vertical axis."""
+    ax = str(axis).strip().lower()
+    if ax not in ("horizontal", "vertical"):
+        raise ValueError(f"Invalid distribute axis {axis!r}; expected 'horizontal' or 'vertical'")
+    targets = [doc._find_shape(sid) for sid in shape_ids]
+    if len(targets) < 3:
+        return targets
+
+    if ax == "horizontal":
+        ordered = sorted(targets, key=lambda s: 0.5 * (s.bbox()[0] + s.bbox()[2]))
+        boxes = [s.bbox() for s in ordered]
+        total_span = boxes[-1][2] - boxes[0][0]
+        total_widths = sum(b[2] - b[0] for b in boxes)
+        gap = (total_span - total_widths) / float(len(ordered) - 1)
+        cursor = boxes[0][2] + gap
+        for sh, (x0, _y0, x1, _y1) in zip(ordered[1:-1], boxes[1:-1]):
+            _shift_shape(sh, cursor - x0, 0.0)
+            cursor += (x1 - x0) + gap
+        return ordered
+
+    ordered = sorted(targets, key=lambda s: 0.5 * (s.bbox()[1] + s.bbox()[3]))
+    boxes = [s.bbox() for s in ordered]
+    total_span = boxes[-1][3] - boxes[0][1]
+    total_heights = sum(b[3] - b[1] for b in boxes)
+    gap = (total_span - total_heights) / float(len(ordered) - 1)
+    cursor = boxes[0][3] + gap
+    for sh, (_x0, y0, _x1, y1) in zip(ordered[1:-1], boxes[1:-1]):
+        _shift_shape(sh, 0.0, cursor - y0)
+        cursor += (y1 - y0) + gap
+    return ordered
+
+
+def flip_shapes(
+    doc: DrawDocument, shape_ids: Sequence[str], axis: str = "horizontal"
+) -> list[DrawShape]:
+    """Mirror selected shapes horizontally or vertically while keeping text upright & readable."""
+    ax = str(axis).strip().lower()
+    if ax not in ("horizontal", "vertical"):
+        raise ValueError(f"Invalid flip axis {axis!r}; expected 'horizontal' or 'vertical'")
+    targets = [doc._find_shape(sid) for sid in shape_ids]
+    if not targets:
+        return []
+    boxes = [s.bbox() for s in targets]
+    cx = 0.5 * (min(b[0] for b in boxes) + max(b[2] for b in boxes))
+    cy = 0.5 * (min(b[1] for b in boxes) + max(b[3] for b in boxes))
+
+    for sh in targets:
+        if ax == "horizontal":
+            if sh.kind in ("line", "arrow"):
+                x0_new = 2.0 * cx - sh.x
+                x1_new = 2.0 * cx - (sh.x + sh.w)
+                sh.x = x0_new
+                sh.w = x1_new - x0_new
+            elif sh.points and sh.kind in ("polyline", "connector"):
+                sh.points = [(2.0 * cx - px, py) for px, py in sh.points]
+                sh.x = sh.points[0][0]
+                sh.w = sh.points[-1][0] - sh.points[0][0]
+            else:
+                # Mirror bounding box across cx; keep positive width & readable text
+                sh.x = 2.0 * cx - (sh.x + sh.w)
+            if sh.kind == "arc":
+                s0 = (180.0 - sh.end_angle_deg) % 360.0
+                s1 = (180.0 - sh.start_angle_deg) % 360.0
+                sh.start_angle_deg, sh.end_angle_deg = s0, s1
+            if sh.kind != "text" and abs(sh.rotation_deg) > 1e-6:
+                sh.rotation_deg = (-sh.rotation_deg) % 360.0
+        else:
+            if sh.kind in ("line", "arrow"):
+                y0_new = 2.0 * cy - sh.y
+                y1_new = 2.0 * cy - (sh.y + sh.h)
+                sh.y = y0_new
+                sh.h = y1_new - y0_new
+            elif sh.points and sh.kind in ("polyline", "connector"):
+                sh.points = [(px, 2.0 * cy - py) for px, py in sh.points]
+                sh.y = sh.points[0][1]
+                sh.h = sh.points[-1][1] - sh.points[0][1]
+            else:
+                sh.y = 2.0 * cy - (sh.y + sh.h)
+            if sh.kind == "arc":
+                s0 = (-sh.end_angle_deg) % 360.0
+                s1 = (-sh.start_angle_deg) % 360.0
+                sh.start_angle_deg, sh.end_angle_deg = s0, s1
+            if sh.kind != "text" and abs(sh.rotation_deg) > 1e-6:
+                sh.rotation_deg = (-sh.rotation_deg) % 360.0
+        # Explicitly keep text orientation readable (never inverted upside-down)
+        if sh.kind == "text":
+            sh.rotation_deg = 0.0
+    return targets
+
+
+def put_in_front(doc: DrawDocument, shape_ids: Sequence[str]) -> list[DrawShape]:
+    """Move selected shapes to the topmost z-order layer and end of draw list."""
+    id_set = set(shape_ids)
+    selected = [s for s in doc.shapes if s.shape_id in id_set]
+    if not selected:
+        return []
+    others = [s for s in doc.shapes if s.shape_id not in id_set]
+    max_layer = max((s.layer for s in doc.shapes), default=0)
+    top_layer = max_layer + 1
+    for sh in selected:
+        sh.layer = top_layer
+    doc.shapes = others + selected
+    return selected
+
+
+def put_in_back(doc: DrawDocument, shape_ids: Sequence[str]) -> list[DrawShape]:
+    """Move selected shapes to the bottommost z-order layer and front of draw list."""
+    id_set = set(shape_ids)
+    selected = [s for s in doc.shapes if s.shape_id in id_set]
+    if not selected:
+        return []
+    others = [s for s in doc.shapes if s.shape_id not in id_set]
+    min_layer = min((s.layer for s in doc.shapes), default=0)
+    bot_layer = min_layer - 1
+    for sh in selected:
+        sh.layer = bot_layer
+    doc.shapes = selected + others
+    return selected
+
+
+def copy_shapes_between_docs(
+    src_doc: DrawDocument,
+    dst_doc: DrawDocument,
+    shape_ids: Sequence[str],
+    *,
+    dx: float = 0.0,
+    dy: float = 0.0,
+    include_groups: bool = True,
+) -> list[DrawShape]:
+    """Dual-window clipboard copy from `src_doc` into `dst_doc` preserving hierarchy & unique IDs."""
+    # Expand any group IDs passed in shape_ids as well
+    group_map = {g.group_id: g for g in src_doc.groups}
+    leaf_ids: list[str] = []
+    selected_groups: list[ShapeGroup] = []
+    for ref in shape_ids:
+        if ref in group_map:
+            selected_groups.append(group_map[ref])
+            for lf in resolve_group_leaf_shapes(src_doc, ref):
+                if lf.shape_id not in leaf_ids:
+                    leaf_ids.append(lf.shape_id)
+        else:
+            sh = src_doc._find_shape(ref)
+            if sh.shape_id not in leaf_ids:
+                leaf_ids.append(sh.shape_id)
+
+    existing_dst_ids = {s.shape_id for s in dst_doc.shapes} | {g.group_id for g in dst_doc.groups}
+    id_remap: dict[str, str] = {}
+    copied: list[DrawShape] = []
+    for sid in leaf_ids:
+        src = src_doc._find_shape(sid)
+        new_id = src.shape_id
+        if new_id in existing_dst_ids:
+            idx = 1
+            while f"{src.shape_id}_clip{idx}" in existing_dst_ids:
+                idx += 1
+            new_id = f"{src.shape_id}_clip{idx}"
+        existing_dst_ids.add(new_id)
+        id_remap[src.shape_id] = new_id
+        clone = DrawShape.from_dict(src.to_dict())
+        clone.shape_id = new_id
+        _shift_shape(clone, dx, dy)
+        dst_doc.shapes.append(clone)
+        copied.append(clone)
+
+    if include_groups and src_doc.groups:
+        # Copy any groups whose members are fully within the copied set (bottom-up)
+        copied_set = set(leaf_ids)
+        # Iteratively promote eligible groups
+        progress = True
+        copied_gids: set[str] = set()
+        while progress:
+            progress = False
+            for grp in src_doc.groups:
+                if grp.group_id in copied_gids:
+                    continue
+                if all((m in copied_set or m in copied_gids) for m in grp.member_ids):
+                    new_gid = grp.group_id
+                    if new_gid in existing_dst_ids:
+                        idx = 1
+                        while f"{grp.group_id}_clip{idx}" in existing_dst_ids:
+                            idx += 1
+                        new_gid = f"{grp.group_id}_clip{idx}"
+                    existing_dst_ids.add(new_gid)
+                    id_remap[grp.group_id] = new_gid
+                    dst_doc.groups.append(
+                        ShapeGroup(
+                            group_id=new_gid,
+                            member_ids=[id_remap[m] for m in grp.member_ids],
+                            parent_group_id="",
+                            name=grp.name,
+                        )
+                    )
+                    copied_gids.add(grp.group_id)
+                    progress = True
+        # Wire parent_group_id on copied groups
+        for grp in src_doc.groups:
+            if grp.group_id in copied_gids and grp.parent_group_id in copied_gids:
+                dst_gid = id_remap[grp.group_id]
+                for dg in dst_doc.groups:
+                    if dg.group_id == dst_gid:
+                        dg.parent_group_id = id_remap[grp.parent_group_id]
+                        break
+    return copied
+
+
+# ---------------------------------------------------------------------------
+# 12 DR Draw Resolution-Independent Vector Stroke Fonts
+# ---------------------------------------------------------------------------
+
+# Base normalized Simplex stroke definitions: coords in [0..1] x [0..1] (y=0 top, y=1 baseline)
+_BASE_VECTOR_GLYPHS: dict[str, tuple[float, list[list[tuple[float, float]]]]] = {
+    " ": (0.50, []),
+    "A": (0.72, [[(0.05, 1.0), (0.36, 0.0), (0.67, 1.0)], [(0.16, 0.66), (0.56, 0.66)]]),
+    "B": (0.68, [[(0.08, 1.0), (0.08, 0.0), (0.46, 0.0), (0.58, 0.12), (0.58, 0.36), (0.44, 0.48), (0.08, 0.48)], [(0.44, 0.48), (0.60, 0.60), (0.60, 0.88), (0.46, 1.0), (0.08, 1.0)]]),
+    "C": (0.68, [[(0.60, 0.18), (0.46, 0.0), (0.22, 0.0), (0.08, 0.18), (0.08, 0.82), (0.22, 1.0), (0.46, 1.0), (0.60, 0.82)]]),
+    "D": (0.70, [[(0.08, 1.0), (0.08, 0.0), (0.42, 0.0), (0.60, 0.20), (0.60, 0.80), (0.42, 1.0), (0.08, 1.0)]]),
+    "E": (0.62, [[(0.54, 0.0), (0.08, 0.0), (0.08, 1.0), (0.54, 1.0)], [(0.08, 0.48), (0.44, 0.48)]]),
+    "F": (0.60, [[(0.52, 0.0), (0.08, 0.0), (0.08, 1.0)], [(0.08, 0.48), (0.42, 0.48)]]),
+    "G": (0.72, [[(0.62, 0.18), (0.48, 0.0), (0.22, 0.0), (0.08, 0.18), (0.08, 0.82), (0.22, 1.0), (0.48, 1.0), (0.62, 0.82), (0.62, 0.54), (0.38, 0.54)]]),
+    "H": (0.70, [[(0.08, 0.0), (0.08, 1.0)], [(0.60, 0.0), (0.60, 1.0)], [(0.08, 0.48), (0.60, 0.48)]]),
+    "I": (0.38, [[(0.10, 0.0), (0.28, 0.0)], [(0.19, 0.0), (0.19, 1.0)], [(0.10, 1.0), (0.28, 1.0)]]),
+    "J": (0.58, [[(0.48, 0.0), (0.48, 0.78), (0.36, 1.0), (0.18, 1.0), (0.08, 0.84)]]),
+    "K": (0.68, [[(0.08, 0.0), (0.08, 1.0)], [(0.58, 0.0), (0.08, 0.52)], [(0.24, 0.36), (0.60, 1.0)]]),
+    "L": (0.58, [[(0.08, 0.0), (0.08, 1.0), (0.52, 1.0)]]),
+    "M": (0.82, [[(0.08, 1.0), (0.08, 0.0), (0.41, 0.62), (0.74, 0.0), (0.74, 1.0)]]),
+    "N": (0.70, [[(0.08, 1.0), (0.08, 0.0), (0.60, 1.0), (0.60, 0.0)]]),
+    "O": (0.74, [[(0.24, 0.0), (0.50, 0.0), (0.64, 0.18), (0.64, 0.82), (0.50, 1.0), (0.24, 1.0), (0.10, 0.82), (0.10, 0.18), (0.24, 0.0)]]),
+    "P": (0.66, [[(0.08, 1.0), (0.08, 0.0), (0.46, 0.0), (0.58, 0.14), (0.58, 0.38), (0.46, 0.52), (0.08, 0.52)]]),
+    "Q": (0.74, [[(0.24, 0.0), (0.50, 0.0), (0.64, 0.18), (0.64, 0.82), (0.50, 1.0), (0.24, 1.0), (0.10, 0.82), (0.10, 0.18), (0.24, 0.0)], [(0.42, 0.74), (0.66, 1.04)]]),
+    "R": (0.68, [[(0.08, 1.0), (0.08, 0.0), (0.46, 0.0), (0.58, 0.14), (0.58, 0.38), (0.46, 0.52), (0.08, 0.52)], [(0.36, 0.52), (0.60, 1.0)]]),
+    "S": (0.66, [[(0.58, 0.16), (0.46, 0.0), (0.20, 0.0), (0.08, 0.14), (0.08, 0.34), (0.22, 0.46), (0.46, 0.54), (0.58, 0.68), (0.58, 0.86), (0.46, 1.0), (0.20, 1.0), (0.08, 0.84)]]),
+    "T": (0.66, [[(0.04, 0.0), (0.62, 0.0)], [(0.33, 0.0), (0.33, 1.0)]]),
+    "U": (0.70, [[(0.08, 0.0), (0.08, 0.80), (0.22, 1.0), (0.46, 1.0), (0.60, 0.80), (0.60, 0.0)]]),
+    "V": (0.70, [[(0.06, 0.0), (0.35, 1.0), (0.64, 0.0)]]),
+    "W": (0.88, [[(0.06, 0.0), (0.22, 1.0), (0.44, 0.36), (0.66, 1.0), (0.82, 0.0)]]),
+    "X": (0.68, [[(0.08, 0.0), (0.60, 1.0)], [(0.60, 0.0), (0.08, 1.0)]]),
+    "Y": (0.68, [[(0.06, 0.0), (0.34, 0.48), (0.62, 0.0)], [(0.34, 0.48), (0.34, 1.0)]]),
+    "Z": (0.66, [[(0.08, 0.0), (0.58, 0.0), (0.08, 1.0), (0.58, 1.0)]]),
+    "0": (0.66, [[(0.22, 0.0), (0.44, 0.0), (0.58, 0.18), (0.58, 0.82), (0.44, 1.0), (0.22, 1.0), (0.08, 0.82), (0.08, 0.18), (0.22, 0.0)], [(0.14, 0.82), (0.52, 0.18)]]),
+    "1": (0.50, [[(0.14, 0.22), (0.28, 0.0), (0.28, 1.0)], [(0.12, 1.0), (0.44, 1.0)]]),
+    "2": (0.64, [[(0.08, 0.22), (0.20, 0.0), (0.44, 0.0), (0.56, 0.18), (0.56, 0.36), (0.08, 1.0), (0.58, 1.0)]]),
+    "3": (0.64, [[(0.10, 0.14), (0.22, 0.0), (0.44, 0.0), (0.56, 0.16), (0.56, 0.34), (0.42, 0.48), (0.26, 0.48)], [(0.42, 0.48), (0.56, 0.62), (0.56, 0.84), (0.44, 1.0), (0.20, 1.0), (0.08, 0.86)]]),
+    "4": (0.66, [[(0.46, 1.0), (0.46, 0.0), (0.08, 0.68), (0.58, 0.68)]]),
+    "5": (0.64, [[(0.54, 0.0), (0.12, 0.0), (0.10, 0.44), (0.44, 0.44), (0.56, 0.58), (0.56, 0.84), (0.44, 1.0), (0.20, 1.0), (0.08, 0.86)]]),
+    "6": (0.64, [[(0.52, 0.14), (0.40, 0.0), (0.22, 0.0), (0.08, 0.22), (0.08, 0.82), (0.22, 1.0), (0.44, 1.0), (0.56, 0.82), (0.56, 0.58), (0.44, 0.44), (0.08, 0.44)]]),
+    "7": (0.62, [[(0.08, 0.0), (0.56, 0.0), (0.22, 1.0)]]),
+    "8": (0.64, [[(0.22, 0.48), (0.10, 0.36), (0.10, 0.14), (0.22, 0.0), (0.42, 0.0), (0.54, 0.14), (0.54, 0.36), (0.42, 0.48), (0.22, 0.48)], [(0.22, 0.48), (0.08, 0.62), (0.08, 0.84), (0.22, 1.0), (0.42, 1.0), (0.56, 0.84), (0.56, 0.62), (0.42, 0.48)]]),
+    "9": (0.64, [[(0.12, 0.86), (0.24, 1.0), (0.42, 1.0), (0.56, 0.78), (0.56, 0.18), (0.42, 0.0), (0.20, 0.0), (0.08, 0.18), (0.08, 0.42), (0.20, 0.56), (0.56, 0.56)]]),
+    "-": (0.50, [[(0.10, 0.50), (0.42, 0.50)]]),
+    "+": (0.58, [[(0.08, 0.50), (0.50, 0.50)], [(0.29, 0.24), (0.29, 0.76)]]),
+    "=": (0.58, [[(0.08, 0.38), (0.50, 0.38)], [(0.08, 0.62), (0.50, 0.62)]]),
+    ".": (0.28, [[(0.10, 0.92), (0.16, 0.92), (0.16, 1.0), (0.10, 1.0), (0.10, 0.92)]]),
+    ",": (0.28, [[(0.16, 0.88), (0.10, 1.08)]]),
+    ":": (0.28, [[(0.12, 0.34), (0.16, 0.34)], [(0.12, 0.86), (0.16, 0.86)]]),
+    "/": (0.50, [[(0.08, 1.0), (0.44, 0.0)]]),
+    "(": (0.38, [[(0.28, 0.0), (0.12, 0.28), (0.12, 0.72), (0.28, 1.0)]]),
+    ")": (0.38, [[(0.10, 0.0), (0.26, 0.28), (0.26, 0.72), (0.10, 1.0)]]),
+    "_": (0.58, [[(0.04, 1.04), (0.54, 1.04)]]),
+    "!": (0.30, [[(0.15, 0.0), (0.15, 0.72)], [(0.15, 0.90), (0.15, 1.0)]]),
+    "?": (0.60, [[(0.10, 0.20), (0.22, 0.0), (0.44, 0.0), (0.54, 0.16), (0.54, 0.34), (0.30, 0.54), (0.30, 0.74)], [(0.30, 0.92), (0.30, 1.0)]]),
+}
+
+# Authentic Greek letter stroke definitions for SIMGRE / COMGRE
+_GREEK_VECTOR_GLYPHS: dict[str, tuple[float, list[list[tuple[float, float]]]]] = {
+    "A": (0.72, [[(0.06, 1.0), (0.36, 0.0), (0.66, 1.0)], [(0.16, 0.66), (0.56, 0.66)]]),  # Alpha
+    "B": _BASE_VECTOR_GLYPHS["B"],  # Beta
+    "G": (0.60, [[(0.08, 1.0), (0.08, 0.0), (0.54, 0.0)]]),  # Gamma
+    "D": (0.74, [[(0.06, 1.0), (0.37, 0.0), (0.68, 1.0), (0.06, 1.0)]]),  # Delta
+    "E": _BASE_VECTOR_GLYPHS["E"],  # Epsilon
+    "Z": _BASE_VECTOR_GLYPHS["Z"],  # Zeta
+    "H": _BASE_VECTOR_GLYPHS["H"],  # Eta
+    "Q": (0.74, [[(0.24, 0.0), (0.50, 0.0), (0.64, 0.20), (0.64, 0.80), (0.50, 1.0), (0.24, 1.0), (0.10, 0.80), (0.10, 0.20), (0.24, 0.0)], [(0.10, 0.50), (0.64, 0.50)]]),  # Theta
+    "L": (0.72, [[(0.06, 1.0), (0.36, 0.0), (0.66, 1.0)]]),  # Lambda
+    "P": (0.70, [[(0.08, 1.0), (0.08, 0.0), (0.60, 0.0), (0.60, 1.0)]]),  # Pi
+    "S": (0.68, [[(0.60, 0.0), (0.08, 0.0), (0.42, 0.50), (0.08, 1.0), (0.60, 1.0)]]),  # Sigma
+    "F": (0.76, [[(0.38, 0.0), (0.38, 1.0)], [(0.24, 0.18), (0.52, 0.18), (0.66, 0.36), (0.66, 0.64), (0.52, 0.82), (0.24, 0.82), (0.10, 0.64), (0.10, 0.36), (0.24, 0.18)]]),  # Phi
+    "W": (0.78, [[(0.08, 1.0), (0.28, 1.0), (0.12, 0.68), (0.12, 0.24), (0.28, 0.0), (0.50, 0.0), (0.66, 0.24), (0.66, 0.68), (0.50, 1.0), (0.70, 1.0)]]),  # Omega
+    "\u0394": (0.74, [[(0.06, 1.0), (0.37, 0.0), (0.68, 1.0), (0.06, 1.0)]]),  # Δ
+    "\u03a6": (0.76, [[(0.38, 0.0), (0.38, 1.0)], [(0.24, 0.18), (0.52, 0.18), (0.66, 0.36), (0.66, 0.64), (0.52, 0.82), (0.24, 0.82), (0.10, 0.64), (0.10, 0.36), (0.24, 0.18)]]),  # Φ
+    "\u03c4": (0.58, [[(0.06, 0.28), (0.52, 0.28)], [(0.29, 0.28), (0.29, 0.92), (0.40, 1.0)]]),  # τ
+    "\u03c0": (0.68, [[(0.06, 0.28), (0.62, 0.28)], [(0.20, 0.28), (0.20, 1.0)], [(0.48, 0.28), (0.48, 1.0)]]),  # π
+    "\u03a3": (0.68, [[(0.60, 0.0), (0.08, 0.0), (0.42, 0.50), (0.08, 1.0), (0.60, 1.0)]]),  # Σ
+    "\u03a9": (0.78, [[(0.08, 1.0), (0.28, 1.0), (0.12, 0.68), (0.12, 0.24), (0.28, 0.0), (0.50, 0.0), (0.66, 0.24), (0.66, 0.68), (0.50, 1.0), (0.70, 1.0)]]),  # Ω
+}
+
+# Cyrillic stroke definitions for CYRILL
+_CYRILLIC_VECTOR_GLYPHS: dict[str, tuple[float, list[list[tuple[float, float]]]]] = {
+    "\u0411": (0.68, [[(0.54, 0.0), (0.08, 0.0), (0.08, 1.0), (0.46, 1.0), (0.58, 0.86), (0.58, 0.58), (0.46, 0.46), (0.08, 0.46)]]),  # Б
+    "\u0413": (0.60, [[(0.08, 1.0), (0.08, 0.0), (0.54, 0.0)]]),  # Г
+    "\u0414": (0.76, [[(0.06, 1.0), (0.70, 1.0)], [(0.14, 1.0), (0.24, 0.0), (0.58, 0.0), (0.58, 1.0)], [(0.06, 1.0), (0.06, 1.14)], [(0.70, 1.0), (0.70, 1.14)]]),  # Д
+    "\u0416": (0.86, [[(0.43, 0.0), (0.43, 1.0)], [(0.08, 0.0), (0.43, 0.50), (0.08, 1.0)], [(0.78, 0.0), (0.43, 0.50), (0.78, 1.0)]]),  # Ж
+    "\u0418": (0.70, [[(0.08, 0.0), (0.08, 1.0), (0.60, 0.0), (0.60, 1.0)]]),  # И
+    "\u041b": (0.70, [[(0.06, 1.0), (0.26, 0.0), (0.60, 0.0), (0.60, 1.0)]]),  # Л
+    "\u041f": (0.70, [[(0.08, 1.0), (0.08, 0.0), (0.60, 0.0), (0.60, 1.0)]]),  # П
+    "\u0424": _GREEK_VECTOR_GLYPHS["\u03a6"],  # Ф
+    "\u0428": (0.84, [[(0.08, 0.0), (0.08, 1.0), (0.76, 1.0), (0.76, 0.0)], [(0.42, 0.0), (0.42, 1.0)]]),  # Ш
+    "\u042f": (0.68, [[(0.60, 1.0), (0.60, 0.0), (0.22, 0.0), (0.10, 0.14), (0.10, 0.40), (0.22, 0.52), (0.60, 0.52)], [(0.34, 0.52), (0.08, 1.0)]]),  # Я
+    "D": (0.76, [[(0.06, 1.0), (0.70, 1.0)], [(0.14, 1.0), (0.24, 0.0), (0.58, 0.0), (0.58, 1.0)]]),
+    "Z": (0.86, [[(0.43, 0.0), (0.43, 1.0)], [(0.08, 0.0), (0.43, 0.50), (0.08, 1.0)], [(0.78, 0.0), (0.43, 0.50), (0.78, 1.0)]]),
+    "I": (0.70, [[(0.08, 0.0), (0.08, 1.0), (0.60, 0.0), (0.60, 1.0)]]),
+    "P": (0.70, [[(0.08, 1.0), (0.08, 0.0), (0.60, 0.0), (0.60, 1.0)]]),
+}
+
+# Mathematical symbol stroke definitions for MATHSYM
+_MATH_VECTOR_GLYPHS: dict[str, tuple[float, list[list[tuple[float, float]]]]] = {
+    "\u2211": (0.70, [[(0.62, 0.0), (0.08, 0.0), (0.44, 0.50), (0.08, 1.0), (0.62, 1.0)]]),  # ∑
+    "\u222b": (0.50, [[(0.42, 0.04), (0.30, 0.0), (0.24, 0.14), (0.24, 0.86), (0.18, 1.0), (0.06, 0.96)]]),  # ∫
+    "\u221e": (0.86, [[(0.24, 0.28), (0.43, 0.50), (0.62, 0.72), (0.78, 0.64), (0.78, 0.36), (0.62, 0.28), (0.43, 0.50), (0.24, 0.72), (0.08, 0.64), (0.08, 0.36), (0.24, 0.28)]]),  # ∞
+    "\u221a": (0.72, [[(0.04, 0.58), (0.18, 1.0), (0.36, 0.0), (0.68, 0.0)]]),  # √
+    "\u00b1": (0.60, [[(0.08, 0.42), (0.52, 0.42)], [(0.30, 0.16), (0.30, 0.68)], [(0.08, 0.88), (0.52, 0.88)]]),  # ±
+    "\u2264": (0.62, [[(0.54, 0.16), (0.10, 0.44), (0.54, 0.72)], [(0.10, 0.90), (0.54, 0.90)]]),  # ≤
+    "\u2265": (0.62, [[(0.10, 0.16), (0.54, 0.44), (0.10, 0.72)], [(0.10, 0.90), (0.54, 0.90)]]),  # ≥
+    "\u2260": (0.60, [[(0.08, 0.36), (0.52, 0.36)], [(0.08, 0.64), (0.52, 0.64)], [(0.16, 0.90), (0.44, 0.10)]]),  # ≠
+    "\u2192": (0.76, [[(0.06, 0.50), (0.68, 0.50)], [(0.50, 0.30), (0.68, 0.50), (0.50, 0.70)]]),  # →
+    "\u2207": (0.74, [[(0.06, 0.0), (0.68, 0.0), (0.37, 1.0), (0.06, 0.0)]]),  # ∇
+    "\u0394": _GREEK_VECTOR_GLYPHS["\u0394"],
+    "\u03a6": _GREEK_VECTOR_GLYPHS["\u03a6"],
+    "\u03c4": _GREEK_VECTOR_GLYPHS["\u03c4"],
+    "\u03c0": _GREEK_VECTOR_GLYPHS["\u03c0"],
+    "<": (0.58, [[(0.50, 0.18), (0.10, 0.50), (0.50, 0.82)]]),
+    ">": (0.58, [[(0.10, 0.18), (0.50, 0.50), (0.10, 0.82)]]),
+    "*": (0.60, [[(0.30, 0.18), (0.30, 0.82)], [(0.08, 0.34), (0.52, 0.66)], [(0.52, 0.34), (0.08, 0.66)]]),
+}
+
+
+def _stylize_vector_strokes(
+    font_name: str,
+    adv: float,
+    strokes: list[list[tuple[float, float]]],
+) -> tuple[float, list[list[tuple[float, float]]]]:
+    """Apply DR Draw font-family stroke geometry transforms (serif, duplex, triplex, italic, script, gothic)."""
+    if not strokes:
+        return (adv, [])
+    fn = font_name.upper()
+    # Lowercase-like vertical scaling or italic shear / multi-stroke thickening per family
+    if fn in ("SIMPROM", "SIMGRE", "CYRILL", "MATHSYM"):
+        return (adv, [list(st) for st in strokes])
+
+    if fn in ("COMROM", "COMGRE"):
+        # Complex Roman / Complex Greek: add crisp horizontal serif ticks at top & bottom endpoints
+        out = [list(st) for st in strokes]
+        serif_w = 0.065
+        for st in strokes:
+            for pt in (st[0], st[-1]):
+                if pt[1] <= 0.04 or pt[1] >= 0.96:
+                    out.append([(pt[0] - serif_w, pt[1]), (pt[0] + serif_w, pt[1])])
+        return (adv * 1.04, out)
+
+    if fn == "DUPROM":
+        # Duplex Roman: twin parallel stroke pass
+        out: list[list[tuple[float, float]]] = []
+        for st in strokes:
+            out.append(list(st))
+            out.append([(px + 0.036, py) for px, py in st])
+        return (adv * 1.06, out)
+
+    if fn == "TRIITA":
+        # Triplex Italic: 15-degree forward italic shear + 3 parallel stroke passes
+        sh = 0.26
+        out = []
+        for dx in (-0.025, 0.0, 0.025):
+            for st in strokes:
+                out.append([(px + (1.0 - py) * sh + dx, py) for px, py in st])
+        return (adv * 1.12, out)
+
+    if fn == "TRIPRO":
+        # Triplex Proportional: triple-stroke weight with refined proportional width
+        out = []
+        for dx in (-0.022, 0.0, 0.022):
+            for st in strokes:
+                out.append([(px + dx, py) for px, py in st])
+        return (adv * 1.08, out)
+
+    if fn == "GOTITA":
+        # Gothic Italian: angular diamond finials and broken vertical stem offset
+        out = []
+        for st in strokes:
+            out.append([(px * 0.92, py) for px, py in st])
+            out.append([(px * 0.92 + 0.045, py + 0.02) for px, py in st])
+            x0, y0 = st[0]
+            out.append([(x0 * 0.92 - 0.04, y0 + 0.04), (x0 * 0.92 + 0.04, y0 - 0.02)])
+        return (adv * 1.02, out)
+
+    if fn in ("SIMSCR", "DUPSCR"):
+        # Simplex / Duplex Script: cursive slant + connecting exit tail
+        sh = 0.30
+        out = []
+        passes = (0.0,) if fn == "SIMSCR" else (0.0, 0.032)
+        for dx in passes:
+            for st in strokes:
+                slanted = [(px * 0.94 + (1.0 - py) * sh + dx, py) for px, py in st]
+                out.append(slanted)
+        # Flowing script join tail at baseline
+        out.append([(adv * 0.72, 0.88), (adv * 0.96, 0.76)])
+        return (adv * 1.04, out)
+
+    return (adv, [list(st) for st in strokes])
+
+
+def get_vector_font_glyph(
+    font_name: str, ch: str
+) -> tuple[float, list[list[tuple[float, float]]]]:
+    """Return `(advance_width, polylines)` for `ch` in one of the 12 DR Draw vector fonts."""
+    fn = str(font_name or "SIMPROM").strip().upper()
+    if fn not in DR_DRAW_VECTOR_FONTS:
+        raise ValueError(f"Unknown DR Draw vector font {font_name!r}; expected one of {DR_DRAW_VECTOR_FONTS}")
+
+    is_lower = ch.islower() and ch.isascii()
+    key = ch.upper() if is_lower else ch
+
+    base_entry: tuple[float, list[list[tuple[float, float]]]] | None = None
+    if fn in ("SIMGRE", "COMGRE"):
+        base_entry = _GREEK_VECTOR_GLYPHS.get(ch) or _GREEK_VECTOR_GLYPHS.get(key)
+    elif fn == "CYRILL":
+        base_entry = _CYRILLIC_VECTOR_GLYPHS.get(ch) or _CYRILLIC_VECTOR_GLYPHS.get(key)
+    elif fn == "MATHSYM":
+        base_entry = _MATH_VECTOR_GLYPHS.get(ch) or _MATH_VECTOR_GLYPHS.get(key)
+
+    if base_entry is None:
+        base_entry = _BASE_VECTOR_GLYPHS.get(key) or _BASE_VECTOR_GLYPHS.get(ch)
+
+    if base_entry is None:
+        # Clean fallback diamond box for unknown codepoints
+        base_entry = (0.60, [[(0.10, 0.10), (0.50, 0.10), (0.50, 0.90), (0.10, 0.90), (0.10, 0.10)]])
+
+    adv, raw_strokes = base_entry
+    if is_lower and raw_strokes:
+        # x-height lowercase scaling (0.72 height seated cleanly on baseline y=1.0)
+        scaled_strokes = [[(px * 0.84, 0.28 + py * 0.72) for px, py in st] for st in raw_strokes]
+        adv = adv * 0.86
+    else:
+        scaled_strokes = [list(st) for st in raw_strokes]
+
+    return _stylize_vector_strokes(fn, adv, scaled_strokes)
+
+
+def layout_vector_text_strokes(
+    text: str,
+    font_name: str,
+    x: float,
+    y: float,
+    height: float,
+    *,
+    letter_spacing: float = 0.08,
+) -> list[list[tuple[float, float]]]:
+    """Layout resolution-independent polyline strokes for `text` at any scale `height`."""
+    h = max(1.0, float(height))
+    cursor_x = float(x)
+    out: list[list[tuple[float, float]]] = []
+    for ch in text:
+        adv, strokes = get_vector_font_glyph(font_name, ch)
+        for st in strokes:
+            out.append([(cursor_x + px * h, float(y) + py * h) for px, py in st])
+        cursor_x += (adv + float(letter_spacing)) * h
+    return out
+
+
+def render_vector_text_cairo(
+    cr: cairo.Context,
+    text: str,
+    font_name: str,
+    x: float,
+    y: float,
+    height: float,
+    *,
+    stroke_rgba: tuple[float, float, float, float] = _DEFAULT_INK,
+    stroke_width: float = 1.0,
+) -> list[list[tuple[float, float]]]:
+    """Render resolution-independent DR Draw vector stroke text onto a PyCairo context."""
+    strokes = layout_vector_text_strokes(text, font_name, x, y, height)
+    cr.save()
+    cr.set_source_rgba(*stroke_rgba)
+    cr.set_line_width(max(0.4, float(stroke_width)))
+    cr.set_line_cap(cairo.LINE_CAP_ROUND)
+    cr.set_line_join(cairo.LINE_JOIN_ROUND)
+    for st in strokes:
+        if len(st) < 2:
+            continue
+        cr.move_to(st[0][0], st[0][1])
+        for px, py in st[1:]:
+            cr.line_to(px, py)
+        cr.stroke()
+    cr.restore()
+    return strokes
+
+
+def render_panner_minimap_cairo(
+    cr: cairo.Context,
+    doc: DrawDocument,
+    viewport_rect: tuple[float, float, float, float],
+    *,
+    width: float = 180.0,
+    height: float = 120.0,
+    x: float = 0.0,
+    y: float = 0.0,
+) -> dict[str, Any]:
+    """Render a full-page GEM Draw Panner minimap with highlighted viewport rectangle."""
+    mw = max(48.0, float(width))
+    mh = max(36.0, float(height))
+    mx = float(x)
+    my = float(y)
+
+    cr.save()
+    # Minimap outer bezel
+    cr.set_source_rgb(0.92, 0.94, 0.97)
+    cr.rectangle(mx, my, mw, mh)
+    cr.fill()
+    cr.set_source_rgb(0.20, 0.24, 0.32)
+    cr.set_line_width(1.0)
+    cr.rectangle(mx + 0.5, my + 0.5, mw - 1.0, mh - 1.0)
+    cr.stroke()
+
+    pad = 8.0
+    scale = min((mw - 2.0 * pad) / max(1.0, doc.width), (mh - 2.0 * pad) / max(1.0, doc.height))
+    page_w_px = doc.width * scale
+    page_h_px = doc.height * scale
+    px0 = mx + (mw - page_w_px) * 0.5
+    py0 = my + (mh - page_h_px) * 0.5
+
+    # Scaled full-page thumbnail
+    cr.save()
+    cr.translate(px0, py0)
+    cr.scale(scale, scale)
+    render_draw_context(cr, doc, show_grid=False, apply_zoom=False)
+    cr.restore()
+
+    # Page frame outline
+    cr.set_source_rgba(0.10, 0.14, 0.22, 0.65)
+    cr.set_line_width(0.8)
+    cr.rectangle(px0, py0, page_w_px, page_h_px)
+    cr.stroke()
+
+    # Clamp viewport rect to document coordinates and map into minimap pixels
+    vx, vy, vw, vh = (float(viewport_rect[0]), float(viewport_rect[1]), float(viewport_rect[2]), float(viewport_rect[3]))
+    vx0 = max(0.0, min(doc.width, vx))
+    vy0 = max(0.0, min(doc.height, vy))
+    vx1 = max(vx0, min(doc.width, vx + max(1.0, vw)))
+    vy1 = max(vy0, min(doc.height, vy + max(1.0, vh)))
+
+    ov_x = px0 + vx0 * scale
+    ov_y = py0 + vy0 * scale
+    ov_w = max(4.0, (vx1 - vx0) * scale)
+    ov_h = max(4.0, (vy1 - vy0) * scale)
+
+    # Dim exterior outside viewport inside the page rect (even-odd mask)
+    cr.save()
+    cr.set_fill_rule(cairo.FILL_RULE_EVEN_ODD)
+    cr.rectangle(px0, py0, page_w_px, page_h_px)
+    cr.rectangle(ov_x, ov_y, ov_w, ov_h)
+    cr.set_source_rgba(0.07, 0.10, 0.16, 0.22)
+    cr.fill()
+    cr.restore()
+
+    # Crisp GEM optical blue viewport box
+    cr.set_source_rgba(0.114, 0.306, 0.847, 0.95)
+    cr.set_line_width(1.6)
+    cr.rectangle(ov_x, ov_y, ov_w, ov_h)
+    cr.stroke()
+    cr.restore()
+
+    return {
+        "scale": scale,
+        "page_rect": (px0, py0, page_w_px, page_h_px),
+        "viewport_overlay_rect": (ov_x, ov_y, ov_w, ov_h),
+    }
+
+
+def render_panner_minimap_surface(
+    doc: DrawDocument,
+    viewport_rect: tuple[float, float, float, float],
+    *,
+    width: int = 180,
+    height: int = 120,
+) -> tuple[cairo.ImageSurface, dict[str, Any]]:
+    """Render Panner minimap onto a standalone PyCairo ImageSurface."""
+    w = max(48, int(width))
+    h = max(36, int(height))
+    surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, w, h)
+    cr = cairo.Context(surf)
+    meta = render_panner_minimap_cairo(cr, doc, viewport_rect, width=float(w), height=float(h))
+    surf.flush()
+    return surf, meta
+
+
+# ---------------------------------------------------------------------------
 # PyCairo Renderer & SVG / PDF / PNG Exporters
 # ---------------------------------------------------------------------------
 
@@ -766,6 +1644,92 @@ def _draw_arrowhead(
     cr.stroke()
 
 
+def _draw_shape_geometry(
+    cr: cairo.Context, sh: DrawShape, *, stroke_rgba: tuple[float, float, float, float], fill_rgba: tuple[float, float, float, float] | None
+) -> None:
+    if sh.end_style == "square":
+        cr.set_line_cap(cairo.LINE_CAP_SQUARE)
+    else:
+        cr.set_line_cap(cairo.LINE_CAP_ROUND)
+
+    if sh.kind == "rect":
+        cr.rectangle(sh.x, sh.y, sh.w, sh.h)
+        if fill_rgba is not None:
+            cr.set_source_rgba(*fill_rgba)
+            cr.fill_preserve()
+        cr.set_source_rgba(*stroke_rgba)
+        cr.stroke()
+    elif sh.kind == "circle":
+        rx = max(1.0, abs(sh.w) * 0.5)
+        ry = max(1.0, abs(sh.h) * 0.5)
+        cr.save()
+        cr.translate(sh.x + rx, sh.y + ry)
+        cr.scale(rx, ry)
+        cr.arc(0.0, 0.0, 1.0, 0.0, 2.0 * math.pi)
+        cr.restore()
+        if fill_rgba is not None:
+            cr.set_source_rgba(*fill_rgba)
+            cr.fill_preserve()
+        cr.set_source_rgba(*stroke_rgba)
+        cr.stroke()
+    elif sh.kind == "arc":
+        rx = max(1.0, abs(sh.w) * 0.5)
+        ry = max(1.0, abs(sh.h) * 0.5)
+        cr.save()
+        cr.translate(sh.x + rx, sh.y + ry)
+        cr.scale(rx, ry)
+        cr.arc(0.0, 0.0, 1.0, math.radians(sh.start_angle_deg), math.radians(sh.end_angle_deg))
+        cr.restore()
+        cr.set_source_rgba(*stroke_rgba)
+        cr.stroke()
+    elif sh.kind == "line":
+        cr.set_source_rgba(*stroke_rgba)
+        x1, y1 = sh.x + sh.w, sh.y + sh.h
+        cr.move_to(sh.x, sh.y)
+        cr.line_to(x1, y1)
+        cr.stroke()
+        if sh.end_style == "arrow":
+            _draw_arrowhead(cr, sh.x, sh.y, x1, y1)
+    elif sh.kind == "arrow":
+        cr.set_source_rgba(*stroke_rgba)
+        x1, y1 = sh.x + sh.w, sh.y + sh.h
+        cr.move_to(sh.x, sh.y)
+        cr.line_to(x1, y1)
+        cr.stroke()
+        _draw_arrowhead(cr, sh.x, sh.y, x1, y1)
+    elif sh.kind in ("polyline", "connector"):
+        pts = sh.points if len(sh.points) >= 2 else [(sh.x, sh.y), (sh.x + sh.w, sh.y + sh.h)]
+        cr.set_source_rgba(*stroke_rgba)
+        cr.move_to(pts[0][0], pts[0][1])
+        for px, py in pts[1:]:
+            cr.line_to(px, py)
+        cr.stroke()
+        if sh.end_style == "arrow" and len(pts) >= 2:
+            _draw_arrowhead(cr, pts[-2][0], pts[-2][1], pts[-1][0], pts[-1][1])
+        if sh.kind == "connector":
+            for end_x, end_y in (pts[0], pts[-1]):
+                cr.arc(end_x, end_y, 2.5, 0.0, 2.0 * math.pi)
+                cr.fill()
+    elif sh.kind == "text":
+        if sh.vector_font:
+            render_vector_text_cairo(
+                cr,
+                sh.label,
+                sh.vector_font,
+                sh.x,
+                sh.y,
+                sh.font_size,
+                stroke_rgba=stroke_rgba,
+                stroke_width=max(0.8, sh.stroke_width * 0.8),
+            )
+        else:
+            cr.select_font_face("Sans", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
+            cr.set_font_size(sh.font_size)
+            cr.set_source_rgba(*stroke_rgba)
+            cr.move_to(sh.x, sh.y + sh.font_size)
+            cr.show_text(sh.label)
+
+
 def _draw_shape_cairo(cr: cairo.Context, sh: DrawShape) -> None:
     cr.save()
     cx, cy = sh.center()
@@ -778,66 +1742,19 @@ def _draw_shape_cairo(cr: cairo.Context, sh: DrawShape) -> None:
     if sh.dash_pattern:
         cr.set_dash(sh.dash_pattern)
 
-    if sh.kind == "rect":
-        cr.rectangle(sh.x, sh.y, sh.w, sh.h)
-        if sh.fill_rgba is not None:
-            cr.set_source_rgba(*sh.fill_rgba)
-            cr.fill_preserve()
-        cr.set_source_rgba(*sh.stroke_rgba)
-        cr.stroke()
-    elif sh.kind == "circle":
-        rx = max(1.0, abs(sh.w) * 0.5)
-        ry = max(1.0, abs(sh.h) * 0.5)
+    # Optional GEM Draw Plus drop shadow rendered underneath
+    if sh.drop_shadow:
         cr.save()
-        cr.translate(sh.x + rx, sh.y + ry)
-        cr.scale(rx, ry)
-        cr.arc(0.0, 0.0, 1.0, 0.0, 2.0 * math.pi)
+        cr.translate(sh.shadow_offset[0], sh.shadow_offset[1])
+        _draw_shape_geometry(
+            cr,
+            sh,
+            stroke_rgba=sh.shadow_rgba,
+            fill_rgba=sh.shadow_rgba if sh.kind in ("rect", "circle") else None,
+        )
         cr.restore()
-        if sh.fill_rgba is not None:
-            cr.set_source_rgba(*sh.fill_rgba)
-            cr.fill_preserve()
-        cr.set_source_rgba(*sh.stroke_rgba)
-        cr.stroke()
-    elif sh.kind == "arc":
-        rx = max(1.0, abs(sh.w) * 0.5)
-        ry = max(1.0, abs(sh.h) * 0.5)
-        cr.save()
-        cr.translate(sh.x + rx, sh.y + ry)
-        cr.scale(rx, ry)
-        cr.arc(0.0, 0.0, 1.0, math.radians(sh.start_angle_deg), math.radians(sh.end_angle_deg))
-        cr.restore()
-        cr.set_source_rgba(*sh.stroke_rgba)
-        cr.stroke()
-    elif sh.kind == "line":
-        cr.set_source_rgba(*sh.stroke_rgba)
-        cr.move_to(sh.x, sh.y)
-        cr.line_to(sh.x + sh.w, sh.y + sh.h)
-        cr.stroke()
-    elif sh.kind == "arrow":
-        cr.set_source_rgba(*sh.stroke_rgba)
-        x1, y1 = sh.x + sh.w, sh.y + sh.h
-        cr.move_to(sh.x, sh.y)
-        cr.line_to(x1, y1)
-        cr.stroke()
-        _draw_arrowhead(cr, sh.x, sh.y, x1, y1)
-    elif sh.kind in ("polyline", "connector"):
-        pts = sh.points if len(sh.points) >= 2 else [(sh.x, sh.y), (sh.x + sh.w, sh.y + sh.h)]
-        cr.set_source_rgba(*sh.stroke_rgba)
-        cr.move_to(pts[0][0], pts[0][1])
-        for px, py in pts[1:]:
-            cr.line_to(px, py)
-        cr.stroke()
-        if sh.kind == "connector":
-            # Terminal port dots
-            for end_x, end_y in (pts[0], pts[-1]):
-                cr.arc(end_x, end_y, 2.5, 0.0, 2.0 * math.pi)
-                cr.fill()
-    elif sh.kind == "text":
-        cr.select_font_face("Sans", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
-        cr.set_font_size(sh.font_size)
-        cr.set_source_rgba(*sh.stroke_rgba)
-        cr.move_to(sh.x, sh.y + sh.font_size)
-        cr.show_text(sh.label)
+
+    _draw_shape_geometry(cr, sh, stroke_rgba=sh.stroke_rgba, fill_rgba=sh.fill_rgba)
 
     # Centered shape label for non-text shapes
     if sh.label and sh.kind != "text":
@@ -945,7 +1862,23 @@ def export_svg(doc: DrawDocument, out_path: str | Path) -> dict[str, Any]:
             if sh.dash_pattern
             else ""
         )
+        cap_attr = f' stroke-linecap="{"square" if sh.end_style == "square" else "round"}"'
         sid = xml_escape(sh.shape_id)
+        if sh.drop_shadow and sh.kind in ("rect", "circle"):
+            sh_hex = _rgba_to_hex(sh.shadow_rgba)
+            sh_op = f"{sh.shadow_rgba[3]:.2f}"
+            sx_off, sy_off = sh.shadow_offset
+            if sh.kind == "rect":
+                lines.append(
+                    f'  <rect x="{sh.x + sx_off:.2f}" y="{sh.y + sy_off:.2f}" width="{sh.w:.2f}" height="{sh.h:.2f}" '
+                    f'fill="{sh_hex}" fill-opacity="{sh_op}" stroke="none"{tf}/>'
+                )
+            else:
+                r_sh = min(abs(sh.w), abs(sh.h)) * 0.5
+                lines.append(
+                    f'  <circle cx="{sh.x + sh.w * 0.5 + sx_off:.2f}" cy="{sh.y + sh.h * 0.5 + sy_off:.2f}" r="{r_sh:.2f}" '
+                    f'fill="{sh_hex}" fill-opacity="{sh_op}" stroke="none"{tf}/>'
+                )
         if sh.kind == "rect":
             lines.append(
                 f'  <rect id="{sid}" x="{sh.x:.2f}" y="{sh.y:.2f}" width="{sh.w:.2f}" height="{sh.h:.2f}" '
@@ -966,27 +1899,38 @@ def export_svg(doc: DrawDocument, out_path: str | Path) -> dict[str, Any]:
             large = 1 if abs(sh.end_angle_deg - sh.start_angle_deg) > 180.0 else 0
             lines.append(
                 f'  <path id="{sid}" d="M {x0:.2f} {y0:.2f} A {rx:.2f} {ry:.2f} 0 {large} 1 {x1:.2f} {y1:.2f}" '
-                f'stroke="{stroke}" stroke-width="{sh.stroke_width:.2f}" fill="none"{dash}{tf}/>'
+                f'stroke="{stroke}" stroke-width="{sh.stroke_width:.2f}" fill="none"{cap_attr}{dash}{tf}/>'
             )
         elif sh.kind in ("line", "arrow"):
             x1, y1 = sh.x + sh.w, sh.y + sh.h
             lines.append(
                 f'  <line id="{sid}" x1="{sh.x:.2f}" y1="{sh.y:.2f}" x2="{x1:.2f}" y2="{y1:.2f}" '
-                f'stroke="{stroke}" stroke-width="{sh.stroke_width:.2f}"{dash}{tf}/>'
+                f'stroke="{stroke}" stroke-width="{sh.stroke_width:.2f}"{cap_attr}{dash}{tf}/>'
             )
         elif sh.kind in ("polyline", "connector"):
             pts = sh.points if len(sh.points) >= 2 else [(sh.x, sh.y), (sh.x + sh.w, sh.y + sh.h)]
             pstr = " ".join(f"{px:.2f},{py:.2f}" for px, py in pts)
             lines.append(
                 f'  <polyline id="{sid}" points="{pstr}" '
-                f'stroke="{stroke}" stroke-width="{sh.stroke_width:.2f}" fill="none"{dash}{tf}/>'
+                f'stroke="{stroke}" stroke-width="{sh.stroke_width:.2f}" fill="none"{cap_attr}{dash}{tf}/>'
             )
         elif sh.kind == "text":
-            lines.append(
-                f'  <text id="{sid}" x="{sh.x:.2f}" y="{sh.y + sh.font_size:.2f}" '
-                f'font-family="sans-serif" font-size="{sh.font_size:.1f}" fill="{stroke}"{tf}>'
-                f"{xml_escape(sh.label)}</text>"
-            )
+            if sh.vector_font:
+                strokes = layout_vector_text_strokes(sh.label, sh.vector_font, sh.x, sh.y, sh.font_size)
+                lines.append(f'  <g id="{sid}" data-vector-font="{xml_escape(sh.vector_font)}"{tf}>')
+                for st in strokes:
+                    if len(st) >= 2:
+                        pstr = " ".join(f"{px:.2f},{py:.2f}" for px, py in st)
+                        lines.append(
+                            f'    <polyline points="{pstr}" stroke="{stroke}" stroke-width="{max(0.8, sh.stroke_width * 0.8):.2f}" fill="none" stroke-linecap="round" stroke-linejoin="round"/>'
+                        )
+                lines.append("  </g>")
+            else:
+                lines.append(
+                    f'  <text id="{sid}" x="{sh.x:.2f}" y="{sh.y + sh.font_size:.2f}" '
+                    f'font-family="sans-serif" font-size="{sh.font_size:.1f}" fill="{stroke}"{tf}>'
+                    f"{xml_escape(sh.label)}</text>"
+                )
         if sh.label and sh.kind != "text":
             lines.append(
                 f'  <text x="{cx:.2f}" y="{cy + sh.font_size * 0.35:.2f}" text-anchor="middle" '
@@ -1503,12 +2447,42 @@ class GemDrawStudioView:
         if target is None or not Path(target).is_file():
             return {"ok": False, "error": "no .GEM file provided"}
         res = import_gem_into_draw_shapes(Path(target))
-        for item in res.get("shapes", [])[:24]:
+        existing_ids = {s.shape_id for s in self._doc.shapes}
+        self._backing.snapshot_for_undo()
+        for idx, item in enumerate(res.get("shapes", [])[:24]):
             k = item.get("kind")
+            sid = f"gem_imp_{idx + 1}"
+            while sid in existing_ids:
+                idx += 1
+                sid = f"gem_imp_{idx + 1}"
             if k == "rect":
-                self._doc.shapes.append(DrawShape(kind="rect", x=float(item["x"]), y=float(item["y"]), width=float(item["w"]), height=float(item["h"]), label="GEM"))
+                existing_ids.add(sid)
+                self._doc.shapes.append(
+                    DrawShape(
+                        shape_id=sid,
+                        kind="rect",
+                        x=float(item["x"]),
+                        y=float(item["y"]),
+                        w=float(item["w"]),
+                        h=float(item["h"]),
+                        label="GEM",
+                    )
+                )
             elif k == "text":
-                self._doc.shapes.append(DrawShape(kind="text", x=float(item["x"]), y=float(item["y"]), width=160.0, height=24.0, label=str(item.get("text", ""))[:40]))
+                existing_ids.add(sid)
+                self._doc.shapes.append(
+                    DrawShape(
+                        shape_id=sid,
+                        kind="text",
+                        x=float(item["x"]),
+                        y=float(item["y"]),
+                        w=160.0,
+                        h=24.0,
+                        label=str(item.get("text", ""))[:40],
+                    )
+                )
+        self._backing.invalidate()
+        self._update_readout()
         if hasattr(self, "canvas"):
             self.canvas.queue_draw()
         return res
@@ -1641,29 +2615,50 @@ class GemDrawStudioView:
 
 __all__ = [
     "CONSTITUTIONAL_FLAGS",
+    "DR_DRAW_VECTOR_FONTS",
     "DRAW_STUDIO_CSS",
     "DRAW_SYMBOL_LIBRARY",
     "MAX_ZOOM_PCT",
     "MIN_ZOOM_PCT",
+    "VALID_ALIGN_MODES",
+    "VALID_END_STYLES",
     "VALID_SHAPE_KINDS",
     "DrawDocument",
     "DrawShape",
     "GemDrawBackingStore",
     "GemDrawStudioView",
+    "ShapeGroup",
+    "align_shapes",
+    "copy_shapes_between_docs",
+    "distribute_shapes",
     "draw_document_to_atelier",
     "duplicate_shape",
     "export_gem",
     "export_pdf",
     "export_png",
     "export_svg",
+    "flip_shapes",
+    "get_vector_font_glyph",
+    "group_shapes",
     "import_gem_document",
     "instantiate_symbol",
+    "layout_vector_text_strokes",
     "load_draw_json",
+    "move_group",
+    "put_in_back",
+    "put_in_front",
     "rc_intersect",
+    "recolor_group",
     "render_draw_context",
     "render_draw_surface",
+    "render_panner_minimap_cairo",
+    "render_panner_minimap_surface",
+    "render_vector_text_cairo",
+    "resolve_group_leaf_shapes",
     "rotate_shape",
     "save_draw_json",
+    "scale_group",
     "set_zoom",
     "snap_point",
+    "ungroup_shapes",
 ]

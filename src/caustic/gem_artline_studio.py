@@ -24,13 +24,14 @@ Constitutional Axiom:
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import base64
 import datetime
 import hashlib
 import json
 import math
 from pathlib import Path
 import re
-from typing import Any, Callable, Mapping
+from typing import Any, Callable, Mapping, Sequence
 from xml.sax.saxutils import escape as xml_escape
 
 import cairo
@@ -154,10 +155,52 @@ def rgb_to_cmyk(r: float, g: float, b: float) -> tuple[float, float, float, floa
     return (max(0.0, min(1.0, c)), max(0.0, min(1.0, m)), max(0.0, min(1.0, y)), k)
 
 
+def rgb_to_cmyk_ucr(
+    r: float,
+    g: float,
+    b: float,
+    *,
+    y_under_m_reduction: float = 0.50,
+    m_under_c_reduction: float = 0.30,
+    k_boost: float = 0.25,
+) -> tuple[float, float, float, float]:
+    """Under-Color-Removal (UCR) CMYK color separation for Artline 2.0 press plates.
+
+    Operates on raw process inks (`C_raw=1-R`, `M_raw=1-G`, `Y_raw=1-B`) before
+    black extraction, applying classic Artline press correction:
+      - `-50%` Yellow reduction proportional to underlying Magenta overlap.
+      - `-30%` Magenta reduction proportional to underlying Cyan overlap.
+      - Black (`K`) boost proportional to removed neutral overlap and shadow mass.
+    """
+    rr = max(0.0, min(1.0, float(r)))
+    gg = max(0.0, min(1.0, float(g)))
+    bb = max(0.0, min(1.0, float(b)))
+    c_raw = 1.0 - rr
+    m_raw = 1.0 - gg
+    y_raw = 1.0 - bb
+    k0 = min(c_raw, m_raw, y_raw)
+    if k0 >= 1.0 - 1e-9:
+        return (0.0, 0.0, 0.0, 1.0)
+
+    denom = max(1e-9, 1.0 - k0)
+    # Apply Artline chromatic ink-trapping correction on raw process overlaps
+    y_removed = min(y_raw, m_raw) * max(0.0, min(1.0, float(y_under_m_reduction)))
+    m_removed = min(m_raw, c_raw) * max(0.0, min(1.0, float(m_under_c_reduction)))
+
+    c_ucr = max(0.0, min(1.0, (c_raw - k0) / denom))
+    m_ucr = max(0.0, min(1.0, (max(0.0, m_raw - m_removed) - k0 * (1.0 - float(m_under_c_reduction))) / denom))
+    y_ucr = max(0.0, min(1.0, (max(0.0, y_raw - y_removed) - k0 * (1.0 - float(y_under_m_reduction))) / denom))
+    k_added = (0.5 * (y_removed + m_removed) + k0 * (1.0 - k0)) * max(0.0, min(1.0, float(k_boost)))
+    k_ucr = max(0.0, min(1.0, k0 + k_added))
+    return (c_ucr, m_ucr, y_ucr, k_ucr)
+
+
 def _plate_ink_color(
     rgba: tuple[float, float, float, float],
     plate: str,
     spot_channel: str = "",
+    *,
+    ucr: bool = False,
 ) -> tuple[float, float, float, float] | None:
     """Project an RGBA color onto a target print separation plate.
 
@@ -189,7 +232,7 @@ def _plate_ink_color(
             return None
         return (SPOT_PINK_RGB[0], SPOT_PINK_RGB[1], SPOT_PINK_RGB[2], density)
 
-    c, m, y, k = rgb_to_cmyk(r, g, b)
+    c, m, y, k = rgb_to_cmyk_ucr(r, g, b) if ucr else rgb_to_cmyk(r, g, b)
     if plate == "C":
         if c < 0.02:
             return None
@@ -209,9 +252,149 @@ def _plate_ink_color(
     raise ValueError(f"Unsupported separation plate {plate!r}; expected one of {VALID_SEPARATION_PLATES}")
 
 
+def _plate_ink_density(
+    rgba: tuple[float, float, float, float],
+    plate: str,
+    spot_channel: str = "",
+    *,
+    ucr: bool = True,
+) -> float:
+    """Return scalar [0..1] ink density of `rgba` on `plate`."""
+    r, g, b, a = rgba
+    if a <= 1e-4:
+        return 0.0
+    if plate == "composite":
+        luma = 0.299 * r + 0.587 * g + 0.114 * b
+        return max(0.0, min(1.0, (1.0 - luma) * a))
+    col = _plate_ink_color(rgba, plate, spot_channel, ucr=ucr)
+    if col is None:
+        return 0.0
+    return max(0.0, min(1.0, float(col[3])))
+
+
 # ---------------------------------------------------------------------------
 # BezierPath, TextWarpSpec, & ArtlineScene
 # ---------------------------------------------------------------------------
+
+
+@dataclass
+class FountainFill:
+    """Artline 2.0 linear or radial fountain gradient with even or logarithmic ramp."""
+
+    kind: str = "linear"  # linear | radial
+    angle_deg: float = 0.0
+    gradation: str = "even"  # even | log
+    stops: list[tuple[float, tuple[float, float, float, float]]] = field(
+        default_factory=lambda: [
+            (0.0, (0.114, 0.306, 0.847, 1.0)),
+            (1.0, (0.925, 0.282, 0.600, 1.0)),
+        ]
+    )
+    cx_frac: float = 0.5
+    cy_frac: float = 0.5
+    radius_frac: float = 0.5
+
+    def __post_init__(self) -> None:
+        if self.kind not in ("linear", "radial"):
+            raise ValueError(f"Invalid FountainFill kind {self.kind!r}; expected 'linear' or 'radial'")
+        if self.gradation not in ("even", "log"):
+            raise ValueError(f"Invalid FountainFill gradation {self.gradation!r}; expected 'even' or 'log'")
+        norm_stops: list[tuple[float, tuple[float, float, float, float]]] = []
+        for pos, col in self.stops:
+            norm_stops.append((max(0.0, min(1.0, float(pos))), _norm_rgba(col, HALBWACHS_INK_RGBA)))
+        if len(norm_stops) < 2:
+            norm_stops = [(0.0, (0.114, 0.306, 0.847, 1.0)), (1.0, (0.925, 0.282, 0.600, 1.0))]
+        norm_stops.sort(key=lambda item: item[0])
+        self.stops = norm_stops
+
+    def sample_rgba(self, t: float) -> tuple[float, float, float, float]:
+        """Evaluate fountain color at normalized parameter t in [0..1]."""
+        u = max(0.0, min(1.0, float(t)))
+        if self.gradation == "log":
+            # Logarithmic tonal compression (faster transition near 0, smooth tail)
+            u = math.log1p(u * 9.0) / math.log(10.0)
+        if u <= self.stops[0][0]:
+            return self.stops[0][1]
+        if u >= self.stops[-1][0]:
+            return self.stops[-1][1]
+        for idx in range(len(self.stops) - 1):
+            p0, c0 = self.stops[idx]
+            p1, c1 = self.stops[idx + 1]
+            if p0 <= u <= p1:
+                span = max(1e-9, p1 - p0)
+                f = (u - p0) / span
+                return (
+                    c0[0] + (c1[0] - c0[0]) * f,
+                    c0[1] + (c1[1] - c0[1]) * f,
+                    c0[2] + (c1[2] - c0[2]) * f,
+                    c0[3] + (c1[3] - c0[3]) * f,
+                )
+        return self.stops[-1][1]
+
+    def build_cairo_pattern(
+        self,
+        bbox: tuple[float, float, float, float],
+        *,
+        plate: str = "composite",
+        spot_channel: str = "",
+        ucr: bool = False,
+    ) -> cairo.Pattern:
+        """Create a PyCairo LinearGradient or RadialGradient over `bbox=(x0,y0,x1,y1)`."""
+        x0, y0, x1, y1 = bbox
+        w = max(1.0, x1 - x0)
+        h = max(1.0, y1 - y0)
+        cx = x0 + w * self.cx_frac
+        cy = y0 + h * self.cy_frac
+        if self.kind == "radial":
+            rad = max(1.0, math.hypot(w, h) * self.radius_frac)
+            pat: cairo.Pattern = cairo.RadialGradient(cx, cy, 0.0, cx, cy, rad)
+        else:
+            ang = math.radians(self.angle_deg)
+            dx = math.cos(ang) * (w * 0.5)
+            dy = math.sin(ang) * (h * 0.5)
+            pat = cairo.LinearGradient(cx - dx, cy - dy, cx + dx, cy + dy)
+
+        if self.gradation == "log":
+            sample_positions = [i / 12.0 for i in range(13)]
+            raw_stops = [(p, self.sample_rgba(p)) for p in sample_positions]
+        else:
+            raw_stops = list(self.stops)
+
+        for pos, rgba in raw_stops:
+            if plate == "composite":
+                c = rgba
+            else:
+                proj = _plate_ink_color(rgba, plate, spot_channel, ucr=ucr)
+                c = proj if proj is not None else (1.0, 1.0, 1.0, 0.0)
+            pat.add_color_stop_rgba(pos, c[0], c[1], c[2], c[3])
+        return pat
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "kind": self.kind,
+            "angle_deg": self.angle_deg,
+            "gradation": self.gradation,
+            "stops": [[p, list(c)] for p, c in self.stops],
+            "cx_frac": self.cx_frac,
+            "cy_frac": self.cy_frac,
+            "radius_frac": self.radius_frac,
+        }
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> FountainFill:
+        stops = [
+            (float(s[0]), _norm_rgba(s[1], HALBWACHS_INK_RGBA))
+            for s in data.get("stops", [])
+        ]
+        return cls(
+            kind=str(data.get("kind", "linear")),
+            angle_deg=float(data.get("angle_deg", 0.0)),
+            gradation=str(data.get("gradation", "even")),
+            stops=stops,
+            cx_frac=float(data.get("cx_frac", 0.5)),
+            cy_frac=float(data.get("cy_frac", 0.5)),
+            radius_frac=float(data.get("radius_frac", 0.5)),
+        )
 
 
 @dataclass
@@ -227,6 +410,7 @@ class BezierPath:
     dash_pattern: list[float] = field(default_factory=list)
     spot_channel: str = ""
     label: str = ""
+    fountain_fill: FountainFill | None = None
 
     @classmethod
     def from_rect(
@@ -345,8 +529,23 @@ class BezierPath:
             tokens.append("Z")
         return " ".join(tokens)
 
+    def bounding_box(self) -> tuple[float, float, float, float]:
+        """Compute (min_x, min_y, max_x, max_y) across all anchor and control points."""
+        xs: list[float] = []
+        ys: list[float] = []
+        for cmd, coords in self.segments:
+            c = cmd.upper()
+            if c == "Z":
+                continue
+            for idx in range(0, len(coords) - 1, 2):
+                xs.append(float(coords[idx]))
+                ys.append(float(coords[idx + 1]))
+        if not xs:
+            return (0.0, 0.0, 1.0, 1.0)
+        return (min(xs), min(ys), max(xs), max(ys))
+
     def to_dict(self) -> dict[str, Any]:
-        return {
+        out: dict[str, Any] = {
             "path_id": self.path_id,
             "segments": [[cmd, list(coords)] for cmd, coords in self.segments],
             "closed": self.closed,
@@ -357,6 +556,9 @@ class BezierPath:
             "spot_channel": self.spot_channel,
             "label": self.label,
         }
+        if self.fountain_fill is not None:
+            out["fountain_fill"] = self.fountain_fill.to_dict()
+        return out
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> BezierPath:
@@ -374,6 +576,8 @@ class BezierPath:
             if data.get("fill_rgba") is not None
             else None
         )
+        ff_raw = data.get("fountain_fill")
+        ff = FountainFill.from_dict(ff_raw) if isinstance(ff_raw, Mapping) else None
         return cls(
             path_id=str(data.get("path_id", "path")),
             segments=segs,
@@ -384,6 +588,7 @@ class BezierPath:
             dash_pattern=[float(v) for v in data.get("dash_pattern", [])],
             spot_channel=str(data.get("spot_channel", "")),
             label=str(data.get("label", "")),
+            fountain_fill=ff,
         )
 
 
@@ -518,8 +723,231 @@ class TextWarpSpec:
 
 
 @dataclass
+class MaskGroup:
+    """Artline 2.0 clipping mask group (`cr.clip()` in PyCairo and `<clipPath>` in SVG)."""
+
+    group_id: str
+    clip_path: BezierPath
+    targets: list[BezierPath] = field(default_factory=list)
+    draw_mask_border: bool = True
+    layer_id: str = ""
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "group_id": self.group_id,
+            "clip_path": self.clip_path.to_dict(),
+            "targets": [t.to_dict() for t in self.targets],
+            "draw_mask_border": self.draw_mask_border,
+            "layer_id": self.layer_id,
+        }
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> MaskGroup:
+        return cls(
+            group_id=str(data.get("group_id", "mask_0")),
+            clip_path=BezierPath.from_dict(data["clip_path"]),
+            targets=[BezierPath.from_dict(t) for t in data.get("targets", []) if isinstance(t, Mapping)],
+            draw_mask_border=bool(data.get("draw_mask_border", True)),
+            layer_id=str(data.get("layer_id", "")),
+        )
+
+
+@dataclass
+class CompoundPath:
+    """Artline 2.0 Merge Elements compound path (`FILL_RULE_EVEN_ODD` / `evenodd` cutouts)."""
+
+    compound_id: str
+    subpaths: list[BezierPath] = field(default_factory=list)
+    fill_rule: str = "evenodd"  # evenodd | nonzero
+    stroke_rgba: tuple[float, float, float, float] | None = HALBWACHS_INK_RGBA
+    fill_rgba: tuple[float, float, float, float] | None = HALBWACHS_INK_RGBA
+    stroke_width: float = 1.0
+    dash_pattern: list[float] = field(default_factory=list)
+    spot_channel: str = ""
+    label: str = ""
+    fountain_fill: FountainFill | None = None
+
+    def bounding_box(self) -> tuple[float, float, float, float]:
+        if not self.subpaths:
+            return (0.0, 0.0, 1.0, 1.0)
+        boxes = [sp.bounding_box() for sp in self.subpaths]
+        return (
+            min(b[0] for b in boxes),
+            min(b[1] for b in boxes),
+            max(b[2] for b in boxes),
+            max(b[3] for b in boxes),
+        )
+
+    def draw_cairo(self, cr: cairo.Context) -> None:
+        cr.new_path()
+        for sp in self.subpaths:
+            cur_x, cur_y = 0.0, 0.0
+            for cmd, coords in sp.segments:
+                c = cmd.upper()
+                if c == "M" and len(coords) >= 2:
+                    cur_x, cur_y = coords[0], coords[1]
+                    cr.move_to(cur_x, cur_y)
+                elif c == "L" and len(coords) >= 2:
+                    cur_x, cur_y = coords[0], coords[1]
+                    cr.line_to(cur_x, cur_y)
+                elif c == "C" and len(coords) >= 6:
+                    cr.curve_to(coords[0], coords[1], coords[2], coords[3], coords[4], coords[5])
+                    cur_x, cur_y = coords[4], coords[5]
+                elif c == "Q" and len(coords) >= 4:
+                    qx, qy, ex, ey = coords[0], coords[1], coords[2], coords[3]
+                    c1x = cur_x + (2.0 / 3.0) * (qx - cur_x)
+                    c1y = cur_y + (2.0 / 3.0) * (qy - cur_y)
+                    c2x = ex + (2.0 / 3.0) * (qx - ex)
+                    c2y = ey + (2.0 / 3.0) * (qy - ey)
+                    cr.curve_to(c1x, c1y, c2x, c2y, ex, ey)
+                    cur_x, cur_y = ex, ey
+                elif c == "Z":
+                    cr.close_path()
+            if sp.closed:
+                cr.close_path()
+
+    def to_svg_d(self) -> str:
+        return " ".join(sp.to_svg_d() for sp in self.subpaths if sp.segments)
+
+    def to_dict(self) -> dict[str, Any]:
+        out: dict[str, Any] = {
+            "compound_id": self.compound_id,
+            "subpaths": [sp.to_dict() for sp in self.subpaths],
+            "fill_rule": self.fill_rule,
+            "stroke_rgba": list(self.stroke_rgba) if self.stroke_rgba is not None else None,
+            "fill_rgba": list(self.fill_rgba) if self.fill_rgba is not None else None,
+            "stroke_width": self.stroke_width,
+            "dash_pattern": list(self.dash_pattern),
+            "spot_channel": self.spot_channel,
+            "label": self.label,
+        }
+        if self.fountain_fill is not None:
+            out["fountain_fill"] = self.fountain_fill.to_dict()
+        return out
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> CompoundPath:
+        stroke = (
+            _norm_rgba(data.get("stroke_rgba"), HALBWACHS_INK_RGBA)
+            if data.get("stroke_rgba") is not None
+            else None
+        )
+        fill = (
+            _norm_rgba(data.get("fill_rgba"), HALBWACHS_INK_RGBA)
+            if data.get("fill_rgba") is not None
+            else None
+        )
+        ff_raw = data.get("fountain_fill")
+        return cls(
+            compound_id=str(data.get("compound_id", "compound_0")),
+            subpaths=[BezierPath.from_dict(sp) for sp in data.get("subpaths", []) if isinstance(sp, Mapping)],
+            fill_rule=str(data.get("fill_rule", "evenodd")),
+            stroke_rgba=stroke,
+            fill_rgba=fill,
+            stroke_width=float(data.get("stroke_width", 1.0)),
+            dash_pattern=[float(v) for v in data.get("dash_pattern", [])],
+            spot_channel=str(data.get("spot_channel", "")),
+            label=str(data.get("label", "")),
+            fountain_fill=FountainFill.from_dict(ff_raw) if isinstance(ff_raw, Mapping) else None,
+        )
+
+
+@dataclass
+class PathTextSpec:
+    """Arc-length parameterized text attached along an arbitrary BezierPath."""
+
+    text: str
+    bezier_path: BezierPath
+    fit_mode: str = "none"  # none | spacing | size
+    show_path: bool = True
+    rotate_glyphs: bool = True
+    font_family: str = "serif"
+    font_size: float = 16.0
+    bold: bool = False
+    color_rgba: tuple[float, float, float, float] = HALBWACHS_INK_RGBA
+    spot_channel: str = ""
+    path_length: float = 0.0
+    effective_font_size: float = 16.0
+    effective_spacing: float = 0.0
+    glyph_transforms: list[dict[str, float | str]] = field(default_factory=list)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "text": self.text,
+            "bezier_path": self.bezier_path.to_dict(),
+            "fit_mode": self.fit_mode,
+            "show_path": self.show_path,
+            "rotate_glyphs": self.rotate_glyphs,
+            "font_family": self.font_family,
+            "font_size": self.font_size,
+            "bold": self.bold,
+            "color_rgba": list(self.color_rgba),
+            "spot_channel": self.spot_channel,
+            "path_length": self.path_length,
+            "effective_font_size": self.effective_font_size,
+            "effective_spacing": self.effective_spacing,
+            "glyph_transforms": [dict(g) for g in self.glyph_transforms],
+        }
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> PathTextSpec:
+        return cls(
+            text=str(data.get("text", "")),
+            bezier_path=BezierPath.from_dict(data["bezier_path"]),
+            fit_mode=str(data.get("fit_mode", "none")),
+            show_path=bool(data.get("show_path", True)),
+            rotate_glyphs=bool(data.get("rotate_glyphs", True)),
+            font_family=str(data.get("font_family", "serif")),
+            font_size=float(data.get("font_size", 16.0)),
+            bold=bool(data.get("bold", False)),
+            color_rgba=_norm_rgba(data.get("color_rgba"), HALBWACHS_INK_RGBA),
+            spot_channel=str(data.get("spot_channel", "")),
+            path_length=float(data.get("path_length", 0.0)),
+            effective_font_size=float(data.get("effective_font_size", data.get("font_size", 16.0))),
+            effective_spacing=float(data.get("effective_spacing", 0.0)),
+            glyph_transforms=[dict(g) for g in data.get("glyph_transforms", [])],
+        )
+
+
+@dataclass
+class ArtlineLayer:
+    """Unlimited Layer Manager record with background slide linking."""
+
+    layer_id: str
+    name: str
+    visible: bool = True
+    locked: bool = False
+    is_background: bool = False
+    linked_bg_id: str = ""
+    path_ids: list[str] = field(default_factory=list)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "layer_id": self.layer_id,
+            "name": self.name,
+            "visible": self.visible,
+            "locked": self.locked,
+            "is_background": self.is_background,
+            "linked_bg_id": self.linked_bg_id,
+            "path_ids": list(self.path_ids),
+        }
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> ArtlineLayer:
+        return cls(
+            layer_id=str(data.get("layer_id", "layer_0")),
+            name=str(data.get("name", "Layer")),
+            visible=bool(data.get("visible", True)),
+            locked=bool(data.get("locked", False)),
+            is_background=bool(data.get("is_background", False)),
+            linked_bg_id=str(data.get("linked_bg_id", "")),
+            path_ids=[str(pid) for pid in data.get("path_ids", [])],
+        )
+
+
+@dataclass
 class ArtlineScene:
-    """Vector illustration scene with Bezier paths, text warps, and metadata."""
+    """Vector illustration scene with Bezier paths, text warps, layers, and combine algebra."""
 
     title: str = "GEM Artline Composition"
     width: float = 640.0
@@ -529,6 +957,11 @@ class ArtlineScene:
     paths: list[BezierPath] = field(default_factory=list)
     warps: list[TextWarpSpec] = field(default_factory=list)
     metadata: dict[str, Any] = field(default_factory=dict)
+    layers: list[ArtlineLayer] = field(default_factory=list)
+    mask_groups: list[MaskGroup] = field(default_factory=list)
+    compound_paths: list[CompoundPath] = field(default_factory=list)
+    path_texts: list[PathTextSpec] = field(default_factory=list)
+    raster_underlay: dict[str, Any] | None = None
 
     def bind_telemetry(self, summary: Mapping[str, Any]) -> ArtlineScene:
         """Interpolate live GEM telemetry keys into scene text warps."""
@@ -547,7 +980,7 @@ class ArtlineScene:
         return self
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        out: dict[str, Any] = {
             "schema": "gem.artline.scene.v1",
             "title": self.title,
             "width": self.width,
@@ -559,9 +992,21 @@ class ArtlineScene:
             "metadata": dict(self.metadata),
             "constitutional_flags": dict(CONSTITUTIONAL_FLAGS),
         }
+        if self.layers:
+            out["layers"] = [ly.to_dict() for ly in self.layers]
+        if self.mask_groups:
+            out["mask_groups"] = [mg.to_dict() for mg in self.mask_groups]
+        if self.compound_paths:
+            out["compound_paths"] = [cp.to_dict() for cp in self.compound_paths]
+        if self.path_texts:
+            out["path_texts"] = [pt.to_dict() for pt in self.path_texts]
+        if self.raster_underlay is not None:
+            out["raster_underlay"] = dict(self.raster_underlay)
+        return out
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> ArtlineScene:
+        ru = data.get("raster_underlay")
         return cls(
             title=str(data.get("title", "GEM Artline Composition")),
             width=float(data.get("width", 640.0)),
@@ -571,6 +1016,11 @@ class ArtlineScene:
             paths=[BezierPath.from_dict(p) for p in data.get("paths", []) if isinstance(p, Mapping)],
             warps=[TextWarpSpec.from_dict(w) for w in data.get("warps", []) if isinstance(w, Mapping)],
             metadata=dict(data.get("metadata", {})),
+            layers=[ArtlineLayer.from_dict(ly) for ly in data.get("layers", []) if isinstance(ly, Mapping)],
+            mask_groups=[MaskGroup.from_dict(mg) for mg in data.get("mask_groups", []) if isinstance(mg, Mapping)],
+            compound_paths=[CompoundPath.from_dict(cp) for cp in data.get("compound_paths", []) if isinstance(cp, Mapping)],
+            path_texts=[PathTextSpec.from_dict(pt) for pt in data.get("path_texts", []) if isinstance(pt, Mapping)],
+            raster_underlay=dict(ru) if isinstance(ru, Mapping) else None,
         )
 
     def save(self, path: str | Path) -> dict[str, Any]:
@@ -601,6 +1051,1508 @@ def save_artline_scene(scene: ArtlineScene, path: str | Path) -> dict[str, Any]:
 def load_artline_scene(path: str | Path) -> ArtlineScene:
     """Load an ArtlineScene from `.gemart.json`."""
     return ArtlineScene.from_dict(json.loads(Path(path).read_text(encoding="utf-8")))
+
+
+# ---------------------------------------------------------------------------
+# Artline 2.0 Interactive Bit-Image Autotracer (Marching Squares + DP + Schneider)
+# ---------------------------------------------------------------------------
+
+
+def compute_polygon_signed_area(pts: Sequence[tuple[float, float]]) -> float:
+    """Compute signed polygon area in y-down screen coords (>0 CW, <0 CCW)."""
+    n = len(pts)
+    if n < 3:
+        return 0.0
+    acc = 0.0
+    for i in range(n):
+        x0, y0 = pts[i]
+        x1, y1 = pts[(i + 1) % n]
+        acc += x0 * y1 - x1 * y0
+    return 0.5 * acc
+
+
+def contour_winding(pts: Sequence[tuple[float, float]]) -> str:
+    """Return 'CW' for positive y-down signed area (outer) or 'CCW' (inner hole)."""
+    return "CW" if compute_polygon_signed_area(pts) >= 0.0 else "CCW"
+
+
+def _point_in_polygon(pt: tuple[float, float], poly: Sequence[tuple[float, float]]) -> bool:
+    px, py = pt
+    inside = False
+    n = len(poly)
+    if n < 3:
+        return False
+    j = n - 1
+    for i in range(n):
+        xi, yi = poly[i]
+        xj, yj = poly[j]
+        if ((yi > py) != (yj > py)) and (px < (xj - xi) * (py - yi) / ((yj - yi) + 1e-12) + xi):
+            inside = not inside
+        j = i
+    return inside
+
+
+def _morphological_close(mask: list[list[int]], radius: int) -> list[list[int]]:
+    """Binary morphological closing (dilate then erode) to bridge 1..3px pits/gaps."""
+    r = max(0, min(3, int(radius)))
+    if r == 0 or not mask or not mask[0]:
+        return [list(row) for row in mask]
+    h = len(mask)
+    w = len(mask[0])
+    dilated = [[0] * w for _ in range(h)]
+    for y in range(h):
+        y0, y1 = max(0, y - r), min(h - 1, y + r)
+        for x in range(w):
+            x0, x1 = max(0, x - r), min(w - 1, x + r)
+            hit = 0
+            for yy in range(y0, y1 + 1):
+                row = mask[yy]
+                for xx in range(x0, x1 + 1):
+                    if row[xx]:
+                        hit = 1
+                        break
+                if hit:
+                    break
+            dilated[y][x] = hit
+    eroded = [[0] * w for _ in range(h)]
+    for y in range(h):
+        y0, y1 = max(0, y - r), min(h - 1, y + r)
+        for x in range(w):
+            x0, x1 = max(0, x - r), min(w - 1, x + r)
+            keep = 1
+            for yy in range(y0, y1 + 1):
+                row = dilated[yy]
+                for xx in range(x0, x1 + 1):
+                    if not row[xx]:
+                        keep = 0
+                        break
+                if not keep:
+                    break
+            eroded[y][x] = keep
+    return eroded
+
+
+def _marching_squares_contours(mask: list[list[int]]) -> list[list[tuple[float, float]]]:
+    """Extract deterministic closed polygonal contours from a binary HxW mask."""
+    if not mask or not mask[0]:
+        return []
+    h = len(mask)
+    w = len(mask[0])
+    # 1-cell zero padding ensures contours touching image edges close cleanly
+    pad = [[0] * (w + 2)]
+    for row in mask:
+        pad.append([0] + [1 if v else 0 for v in row] + [0])
+    pad.append([0] * (w + 2))
+
+    # Quantize midpoint keys to integers (2x coords) for exact deterministic stitching
+    def _q(x: float, y: float) -> tuple[int, int]:
+        return (int(round(x * 2.0)), int(round(y * 2.0)))
+
+    # Directed edges keeping foreground (1) on the right -> CW outer, CCW inner in y-down
+    # Bit order: tl=8, tr=4, br=2, bl=1. Edges: T=0, R=1, B=2, L=3
+    table: dict[int, list[tuple[int, int]]] = {
+        0: [],
+        1: [(2, 3)],
+        2: [(1, 2)],
+        3: [(1, 3)],
+        4: [(0, 1)],
+        5: [(0, 3), (2, 1)],  # saddle resolved consistently
+        6: [(0, 2)],
+        7: [(0, 3)],
+        8: [(3, 0)],
+        9: [(2, 0)],
+        10: [(3, 2), (1, 0)],  # saddle
+        11: [(1, 0)],
+        12: [(3, 1)],
+        13: [(2, 1)],
+        14: [(3, 2)],
+        15: [],
+    }
+
+    adj: dict[tuple[int, int], list[tuple[int, int]]] = {}
+    for py in range(h + 1):
+        row0 = pad[py]
+        row1 = pad[py + 1]
+        for px in range(w + 1):
+            code = (row0[px] << 3) | (row0[px + 1] << 2) | (row1[px + 1] << 1) | row1[px]
+            segs = table[code]
+            if not segs:
+                continue
+            # Unpadded coordinates: pixel (0,0) center sits at (0.5, 0.5)
+            # Padded cell (px, py) spans from (px - 0.5, py - 0.5) to (px + 0.5, py + 0.5)
+            edge_pts = (
+                (px * 1.0, py - 0.5),  # 0: Top
+                (px + 0.5, py * 1.0),  # 1: Right
+                (px * 1.0, py + 0.5),  # 2: Bottom
+                (px - 0.5, py * 1.0),  # 3: Left
+            )
+            for e_from, e_to in segs:
+                a = _q(*edge_pts[e_from])
+                b = _q(*edge_pts[e_to])
+                if a != b:
+                    adj.setdefault(a, []).append(b)
+
+    visited: set[tuple[tuple[int, int], tuple[int, int]]] = set()
+    contours: list[list[tuple[float, float]]] = []
+    for start in sorted(adj.keys()):
+        for nxt in list(adj[start]):
+            if (start, nxt) in visited:
+                continue
+            loop_q = [start]
+            cur = start
+            step = nxt
+            guard = 0
+            max_guard = (w + 2) * (h + 2) * 4 + 16
+            while guard < max_guard:
+                guard += 1
+                visited.add((cur, step))
+                if step == start:
+                    break
+                loop_q.append(step)
+                cands = [cand for cand in adj.get(step, []) if (step, cand) not in visited]
+                if not cands:
+                    break
+                cur, step = step, cands[0]
+            if len(loop_q) >= 3:
+                poly = [(qx * 0.5, qy * 0.5) for qx, qy in loop_q]
+                if abs(compute_polygon_signed_area(poly)) > 1e-4:
+                    contours.append(poly)
+
+    # Enforce canonical CW outer / CCW inner hole winding via nesting parity
+    oriented: list[list[tuple[float, float]]] = []
+    for i, poly in enumerate(contours):
+        probe = poly[0]
+        depth = 0
+        for j, other in enumerate(contours):
+            if i != j and _point_in_polygon(probe, other):
+                depth += 1
+        want_cw = (depth % 2 == 0)
+        area = compute_polygon_signed_area(poly)
+        if want_cw and area < 0.0:
+            poly = list(reversed(poly))
+        elif (not want_cw) and area > 0.0:
+            poly = list(reversed(poly))
+        oriented.append(poly)
+    return oriented
+
+
+def _point_line_dist(
+    p: tuple[float, float], a: tuple[float, float], b: tuple[float, float]
+) -> float:
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    denom = dx * dx + dy * dy
+    if denom < 1e-12:
+        return math.hypot(p[0] - a[0], p[1] - a[1])
+    t = max(0.0, min(1.0, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / denom))
+    proj_x = a[0] + t * dx
+    proj_y = a[1] + t * dy
+    return math.hypot(p[0] - proj_x, p[1] - proj_y)
+
+
+def _douglas_peucker_open(
+    pts: Sequence[tuple[float, float]], eps: float
+) -> list[tuple[float, float]]:
+    if len(pts) <= 2:
+        return list(pts)
+    a, b = pts[0], pts[-1]
+    max_d = -1.0
+    max_i = 0
+    for i in range(1, len(pts) - 1):
+        d = _point_line_dist(pts[i], a, b)
+        if d > max_d:
+            max_d = d
+            max_i = i
+    if max_d > eps:
+        left = _douglas_peucker_open(pts[: max_i + 1], eps)
+        right = _douglas_peucker_open(pts[max_i:], eps)
+        return left[:-1] + right
+    return [a, b]
+
+
+def _douglas_peucker_closed(
+    poly: Sequence[tuple[float, float]], eps: float
+) -> list[tuple[float, float]]:
+    n = len(poly)
+    if n <= 3 or eps <= 1e-9:
+        return list(poly)
+    # Split closed loop at farthest pair of vertices for seam-free simplification
+    p0 = poly[0]
+    far_i = max(range(1, n), key=lambda i: (poly[i][0] - p0[0]) ** 2 + (poly[i][1] - p0[1]) ** 2)
+    half1 = _douglas_peucker_open(list(poly[: far_i + 1]), eps)
+    half2 = _douglas_peucker_open(list(poly[far_i:]) + [poly[0]], eps)
+    merged = half1[:-1] + half2[:-1]
+    return merged if len(merged) >= 3 else list(poly[:3])
+
+
+def _v_add(a: tuple[float, float], b: tuple[float, float]) -> tuple[float, float]:
+    return (a[0] + b[0], a[1] + b[1])
+
+
+def _v_sub(a: tuple[float, float], b: tuple[float, float]) -> tuple[float, float]:
+    return (a[0] - b[0], a[1] - b[1])
+
+
+def _v_scale(a: tuple[float, float], s: float) -> tuple[float, float]:
+    return (a[0] * s, a[1] * s)
+
+
+def _v_dot(a: tuple[float, float], b: tuple[float, float]) -> float:
+    return a[0] * b[0] + a[1] * b[1]
+
+
+def _v_norm(a: tuple[float, float]) -> tuple[float, float]:
+    mag = math.hypot(a[0], a[1])
+    if mag < 1e-12:
+        return (1.0, 0.0)
+    return (a[0] / mag, a[1] / mag)
+
+
+def _eval_cubic_pt(
+    q: tuple[tuple[float, float], tuple[float, float], tuple[float, float], tuple[float, float]],
+    t: float,
+) -> tuple[float, float]:
+    mt = 1.0 - t
+    b0 = mt * mt * mt
+    b1 = 3.0 * mt * mt * t
+    b2 = 3.0 * mt * t * t
+    b3 = t * t * t
+    return (
+        b0 * q[0][0] + b1 * q[1][0] + b2 * q[2][0] + b3 * q[3][0],
+        b0 * q[0][1] + b1 * q[1][1] + b2 * q[2][1] + b3 * q[3][1],
+    )
+
+
+def _eval_cubic_d1(
+    q: tuple[tuple[float, float], tuple[float, float], tuple[float, float], tuple[float, float]],
+    t: float,
+) -> tuple[float, float]:
+    mt = 1.0 - t
+    d0 = _v_scale(_v_sub(q[1], q[0]), 3.0 * mt * mt)
+    d1 = _v_scale(_v_sub(q[2], q[1]), 6.0 * mt * t)
+    d2 = _v_scale(_v_sub(q[3], q[2]), 3.0 * t * t)
+    return _v_add(_v_add(d0, d1), d2)
+
+
+def _eval_cubic_d2(
+    q: tuple[tuple[float, float], tuple[float, float], tuple[float, float], tuple[float, float]],
+    t: float,
+) -> tuple[float, float]:
+    a = _v_sub(_v_sub(q[2], _v_scale(q[1], 2.0)), _v_scale(q[0], -1.0))
+    b = _v_sub(_v_sub(q[3], _v_scale(q[2], 2.0)), _v_scale(q[1], -1.0))
+    return _v_add(_v_scale(a, 6.0 * (1.0 - t)), _v_scale(b, 6.0 * t))
+
+
+def _chord_length_params(pts: Sequence[tuple[float, float]]) -> list[float]:
+    u = [0.0]
+    for i in range(1, len(pts)):
+        u.append(u[-1] + math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]))
+    total = u[-1]
+    if total < 1e-12:
+        n = max(1, len(pts) - 1)
+        return [i / n for i in range(len(pts))]
+    return [v / total for v in u]
+
+
+def _generate_schneider_cubic(
+    pts: Sequence[tuple[float, float]],
+    u: Sequence[float],
+    t_hat1: tuple[float, float],
+    t_hat2: tuple[float, float],
+) -> tuple[tuple[float, float], tuple[float, float], tuple[float, float], tuple[float, float]]:
+    """Schneider (Graphics Gems 1990) least-squares cubic Bezier fit."""
+    p0, p3 = pts[0], pts[-1]
+    c00 = c01 = c11 = x0 = x1 = 0.0
+    for i, pt in enumerate(pts):
+        ui = u[i]
+        mt = 1.0 - ui
+        b0 = mt * mt * mt
+        b1 = 3.0 * mt * mt * ui
+        b2 = 3.0 * mt * ui * ui
+        b3 = ui * ui * ui
+        a1 = _v_scale(t_hat1, b1)
+        a2 = _v_scale(t_hat2, b2)
+        c00 += _v_dot(a1, a1)
+        c01 += _v_dot(a1, a2)
+        c11 += _v_dot(a2, a2)
+        tmp = _v_sub(pt, _v_add(_v_scale(p0, b0 + b1), _v_scale(p3, b2 + b3)))
+        x0 += _v_dot(a1, tmp)
+        x1 += _v_dot(a2, tmp)
+
+    det_c = c00 * c11 - c01 * c01
+    det_x0 = x0 * c11 - x1 * c01
+    det_x1 = c00 * x1 - c01 * x0
+    alpha_l = (det_x0 / det_c) if abs(det_c) > 1e-12 else 0.0
+    alpha_r = (det_x1 / det_c) if abs(det_c) > 1e-12 else 0.0
+
+    seg_len = math.hypot(p3[0] - p0[0], p3[1] - p0[1])
+    eps = 1e-6 * max(1.0, seg_len)
+    if alpha_l < eps or alpha_r < eps:
+        d = seg_len / 3.0
+        return (p0, _v_add(p0, _v_scale(t_hat1, d)), _v_add(p3, _v_scale(t_hat2, d)), p3)
+    return (p0, _v_add(p0, _v_scale(t_hat1, alpha_l)), _v_add(p3, _v_scale(t_hat2, alpha_r)), p3)
+
+
+def _fit_schneider_chain(
+    pts: Sequence[tuple[float, float]],
+    error_tol: float,
+    t_hat1: tuple[float, float] | None = None,
+    t_hat2: tuple[float, float] | None = None,
+    depth: int = 0,
+) -> list[tuple[tuple[float, float], tuple[float, float], tuple[float, float], tuple[float, float]]]:
+    """Recursively fit a point chain with Schneider cubic Bezier segments."""
+    if len(pts) < 2:
+        return []
+    if len(pts) == 2:
+        p0, p3 = pts[0], pts[1]
+        d = math.hypot(p3[0] - p0[0], p3[1] - p0[1]) / 3.0
+        th1 = t_hat1 if t_hat1 is not None else _v_norm(_v_sub(p3, p0))
+        th2 = t_hat2 if t_hat2 is not None else _v_norm(_v_sub(p0, p3))
+        return [(p0, _v_add(p0, _v_scale(th1, d)), _v_add(p3, _v_scale(th2, d)), p3)]
+
+    th1 = t_hat1 if t_hat1 is not None else _v_norm(_v_sub(pts[1], pts[0]))
+    th2 = t_hat2 if t_hat2 is not None else _v_norm(_v_sub(pts[-2], pts[-1]))
+    u = _chord_length_params(pts)
+    tol_sq = max(1e-6, float(error_tol) ** 2)
+    iter_tol_sq = tol_sq * 4.0
+
+    cub = _generate_schneider_cubic(pts, u, th1, th2)
+
+    def _max_err(curve: Any, params: Sequence[float]) -> tuple[float, int]:
+        best_err = 0.0
+        split_idx = len(pts) // 2
+        for i in range(1, len(pts) - 1):
+            ev = _eval_cubic_pt(curve, params[i])
+            d2 = (ev[0] - pts[i][0]) ** 2 + (ev[1] - pts[i][1]) ** 2
+            if d2 >= best_err:
+                best_err = d2
+                split_idx = i
+        return best_err, split_idx
+
+    err_sq, split_i = _max_err(cub, u)
+    if err_sq <= tol_sq or depth >= 8:
+        return [cub]
+
+    if err_sq < iter_tol_sq:
+        for _ in range(4):
+            u_new: list[float] = []
+            for i, pt in enumerate(pts):
+                ui = u[i]
+                q0 = _eval_cubic_pt(cub, ui)
+                q1 = _eval_cubic_d1(cub, ui)
+                q2 = _eval_cubic_d2(cub, ui)
+                diff = _v_sub(q0, pt)
+                num = _v_dot(diff, q1)
+                den = _v_dot(q1, q1) + _v_dot(diff, q2)
+                ui_next = ui - (num / den) if abs(den) > 1e-12 else ui
+                u_new.append(max(0.0, min(1.0, ui_next)))
+            u = u_new
+            cub = _generate_schneider_cubic(pts, u, th1, th2)
+            err_sq, split_i = _max_err(cub, u)
+            if err_sq <= tol_sq:
+                return [cub]
+
+    split_i = max(1, min(len(pts) - 2, split_i))
+    v1 = _v_sub(pts[split_i - 1], pts[split_i])
+    v2 = _v_sub(pts[split_i], pts[split_i + 1])
+    t_center = _v_norm(_v_add(v1, v2))
+    left = _fit_schneider_chain(pts[: split_i + 1], error_tol, th1, t_center, depth + 1)
+    right = _fit_schneider_chain(pts[split_i:], error_tol, _v_scale(t_center, -1.0), th2, depth + 1)
+    return left + right
+
+
+def _fit_closed_contour_to_bezier(
+    poly: Sequence[tuple[float, float]],
+    *,
+    path_id: str,
+    precision: float,
+    scale_x: float,
+    scale_y: float,
+    offset_x: float,
+    offset_y: float,
+    fill_rgba: tuple[float, float, float, float],
+    stroke_rgba: tuple[float, float, float, float] | None,
+) -> BezierPath:
+    prec = max(0.0, min(100.0, float(precision)))
+    dp_eps = max(0.05, ((100.0 - prec) / 100.0) * 3.5)
+    fit_tol = max(0.12, ((100.0 - prec) / 100.0) * 2.4 + 0.12)
+
+    orig_winding = contour_winding(poly)
+    simp = _douglas_peucker_closed(poly, dp_eps)
+    # Preserve original winding after simplification
+    if contour_winding(simp) != orig_winding:
+        simp = list(reversed(simp))
+    scaled = [(offset_x + x * scale_x, offset_y + y * scale_y) for x, y in simp]
+
+    # Detect sharp corners (> 52 deg turn) so rectangular features keep crisp corners
+    n = len(scaled)
+    corners: list[int] = []
+    cos_thresh = math.cos(math.radians(52.0))
+    for i in range(n):
+        p_prev = scaled[(i - 1) % n]
+        p_cur = scaled[i]
+        p_next = scaled[(i + 1) % n]
+        d1 = _v_norm(_v_sub(p_cur, p_prev))
+        d2 = _v_norm(_v_sub(p_next, p_cur))
+        if _v_dot(d1, d2) < cos_thresh:
+            corners.append(i)
+
+    cubics: list[tuple[tuple[float, float], tuple[float, float], tuple[float, float], tuple[float, float]]] = []
+    if len(corners) >= 2:
+        for idx, c0 in enumerate(corners):
+            c1 = corners[(idx + 1) % len(corners)]
+            chain: list[tuple[float, float]] = [scaled[c0]]
+            cur = c0
+            while cur != c1:
+                cur = (cur + 1) % n
+                chain.append(scaled[cur])
+            cubics.extend(_fit_schneider_chain(chain, fit_tol))
+    else:
+        closed_pts = list(scaled) + [scaled[0]]
+        cubics.extend(_fit_schneider_chain(closed_pts, fit_tol))
+
+    segs: list[tuple[str, tuple[float, ...]]] = []
+    if cubics:
+        segs.append(("M", (cubics[0][0][0], cubics[0][0][1])))
+        for _p0, c1, c2, p3 in cubics:
+            segs.append(("C", (c1[0], c1[1], c2[0], c2[1], p3[0], p3[1])))
+        segs.append(("Z", ()))
+
+    return BezierPath(
+        path_id=path_id,
+        segments=segs,
+        closed=True,
+        stroke_rgba=stroke_rgba,
+        fill_rgba=fill_rgba,
+        stroke_width=0.75,
+        label=f"autotrace:{orig_winding}",
+    )
+
+
+def _normalize_gray_grid(raster: Any) -> list[list[int]]:
+    """Accept 2D gray array, ScanBuffer-like object, or (w, h, bytes) -> HxW [0..255]."""
+    if hasattr(raster, "width") and hasattr(raster, "height") and hasattr(raster, "pixels"):
+        w = int(raster.width)
+        h = int(raster.height)
+        px = raster.pixels
+        grid: list[list[int]] = []
+        for y in range(h):
+            row: list[int] = []
+            for x in range(w):
+                o = (y * w + x) * 4
+                r, g, b, a = px[o], px[o + 1], px[o + 2], px[o + 3]
+                luma = 0.299 * r + 0.587 * g + 0.114 * b
+                af = a / 255.0
+                blended = luma * af + 255.0 * (1.0 - af)
+                row.append(max(0, min(255, int(round(blended)))))
+            grid.append(row)
+        return grid
+    rows = list(raster)
+    if not rows:
+        return []
+    return [[max(0, min(255, int(round(float(v))))) for v in row] for row in rows]
+
+
+def autotrace_raster_to_beziers(
+    raster: Any,
+    *,
+    mode: str = "line_art",  # line_art | grayscale
+    threshold: int = 128,
+    levels: int = 4,  # 1 | 4 | 16 | 64
+    gap_size: int = 0,  # 0..3 px morphological close
+    precision: float = 75.0,  # 0..100%
+    scale_x: float = 1.0,
+    scale_y: float = 1.0,
+    offset_x: float = 0.0,
+    offset_y: float = 0.0,
+    id_prefix: str = "trace",
+) -> list[BezierPath]:
+    """Artline 2.0 Interactive Bit-Image Autotracer.
+
+    Deterministic pipeline:
+      1. Line Art binary threshold OR Grayscale (1/4/16/64) posterization.
+      2. Morphological close (`gap_size` in `0..3` px) for pit-bridging.
+      3. Marching-Squares contour extraction with CW outer / CCW inner winding.
+      4. Douglas-Peucker simplification controlled by `precision` (`0..100%`).
+      5. Schneider cubic-Bezier chord-length fitting.
+    """
+    norm_mode = str(mode).strip().lower().replace(" ", "_")
+    if norm_mode not in ("line_art", "grayscale"):
+        raise ValueError(f"Unsupported autotrace mode {mode!r}; expected 'line_art' or 'grayscale'")
+    if norm_mode == "grayscale" and int(levels) not in (1, 4, 16, 64):
+        raise ValueError(f"Grayscale levels must be one of (1, 4, 16, 64); got {levels!r}")
+    g_rad = max(0, min(3, int(gap_size)))
+    grid = _normalize_gray_grid(raster)
+    if not grid or not grid[0]:
+        return []
+
+    paths: list[BezierPath] = []
+    if norm_mode == "line_art" or int(levels) == 1:
+        thresh = max(1, min(255, int(threshold)))
+        mask = [[1 if v < thresh else 0 for v in row] for row in grid]
+        mask = _morphological_close(mask, g_rad)
+        contours = _marching_squares_contours(mask)
+        for idx, poly in enumerate(contours):
+            bp = _fit_closed_contour_to_bezier(
+                poly,
+                path_id=f"{id_prefix}_{idx}",
+                precision=precision,
+                scale_x=scale_x,
+                scale_y=scale_y,
+                offset_x=offset_x,
+                offset_y=offset_y,
+                fill_rgba=HALBWACHS_INK_RGBA if contour_winding(poly) == "CW" else HALBWACHS_PAPER_RGBA,
+                stroke_rgba=HALBWACHS_INK_RGBA,
+            )
+            paths.append(bp)
+        return paths
+
+    # Grayscale posterization into `levels` bands (4, 16, or 64)
+    lv = int(levels)
+    # Quantize each pixel to band index b in 0..lv-1 (0=darkest, lv-1=brightest paper)
+    qgrid = [[min(lv - 1, int(v * lv // 256)) for v in row] for row in grid]
+    for band in range(lv - 1):  # Skip brightest paper band (lv - 1)
+        # Cumulative dark-up-to-band mask gives clean layered posterization
+        mask = [[1 if qb <= band else 0 for qb in row] for row in qgrid]
+        mask = _morphological_close(mask, g_rad)
+        contours = _marching_squares_contours(mask)
+        if not contours:
+            continue
+        gray_val = max(0.0, min(1.0, (band / max(1, lv - 1)) * 0.88))
+        band_rgba = (gray_val, gray_val, gray_val, 1.0)
+        for idx, poly in enumerate(contours):
+            bp = _fit_closed_contour_to_bezier(
+                poly,
+                path_id=f"{id_prefix}_b{band}_{idx}",
+                precision=precision,
+                scale_x=scale_x,
+                scale_y=scale_y,
+                offset_x=offset_x,
+                offset_y=offset_y,
+                fill_rgba=band_rgba if contour_winding(poly) == "CW" else HALBWACHS_PAPER_RGBA,
+                stroke_rgba=None,
+            )
+            paths.append(bp)
+    return paths
+
+
+def autotrace_scan_buffer(
+    scan_buf: Any,
+    *,
+    mode: str = "line_art",
+    threshold: int = 128,
+    levels: int = 4,
+    gap_size: int = 0,
+    precision: float = 75.0,
+    scale_x: float = 1.0,
+    scale_y: float = 1.0,
+    offset_x: float = 0.0,
+    offset_y: float = 0.0,
+    scene: ArtlineScene | None = None,
+    attach_underlay: bool = True,
+    id_prefix: str = "scan_trace",
+) -> list[BezierPath]:
+    """Autotrace a `gem_scan_studio.ScanBuffer` (or grayscale grid) directly into BezierPaths.
+
+    When `scene` is supplied, appends traced paths and optionally records
+    `scene.raster_underlay` provenance metadata for interactive trace alignment.
+    """
+    traced = autotrace_raster_to_beziers(
+        scan_buf,
+        mode=mode,
+        threshold=threshold,
+        levels=levels,
+        gap_size=gap_size,
+        precision=precision,
+        scale_x=scale_x,
+        scale_y=scale_y,
+        offset_x=offset_x,
+        offset_y=offset_y,
+        id_prefix=id_prefix,
+    )
+    if scene is not None:
+        scene.paths.extend(traced)
+        if attach_underlay:
+            if hasattr(scan_buf, "width") and hasattr(scan_buf, "height") and hasattr(scan_buf, "pixels"):
+                raw_px = bytes(scan_buf.pixels)
+                underlay: dict[str, Any] = {
+                    "width": int(scan_buf.width),
+                    "height": int(scan_buf.height),
+                    "mode": str(mode),
+                    "threshold": int(threshold),
+                    "levels": int(levels),
+                    "gap_size": int(gap_size),
+                    "precision": float(precision),
+                    "offset_x": float(offset_x),
+                    "offset_y": float(offset_y),
+                    "scale_x": float(scale_x),
+                    "scale_y": float(scale_y),
+                    "traced_paths": len(traced),
+                    "source_sha384": _sha384_bytes(raw_px),
+                }
+                if hasattr(scan_buf, "to_png") and len(raw_px) <= 262144:
+                    underlay["png_b64"] = base64.b64encode(scan_buf.to_png()).decode("ascii")
+            else:
+                grid = _normalize_gray_grid(scan_buf)
+                h = len(grid)
+                w = len(grid[0]) if h else 0
+                raw_bytes = bytes(v for row in grid for v in row)
+                underlay = {
+                    "width": w,
+                    "height": h,
+                    "mode": str(mode),
+                    "threshold": int(threshold),
+                    "levels": int(levels),
+                    "gap_size": int(gap_size),
+                    "precision": float(precision),
+                    "traced_paths": len(traced),
+                    "source_sha384": _sha384_bytes(raw_bytes),
+                }
+            scene.raster_underlay = underlay
+    return traced
+
+
+# ---------------------------------------------------------------------------
+# Artline 2.0 Combine Algebra: Blend, Path-Text, Plane Tool & Rolling Pin Skew
+# ---------------------------------------------------------------------------
+
+
+def _path_to_cubics(
+    bp: BezierPath,
+) -> list[tuple[tuple[float, float], tuple[float, float], tuple[float, float], tuple[float, float]]]:
+    """Promote all L/Q/C segments of a BezierPath into uniform cubic tuples."""
+    cubics: list[tuple[tuple[float, float], tuple[float, float], tuple[float, float], tuple[float, float]]] = []
+    start_pt = (0.0, 0.0)
+    cur = (0.0, 0.0)
+    has_move = False
+    for cmd, coords in bp.segments:
+        c = cmd.upper()
+        if c == "M" and len(coords) >= 2:
+            cur = (float(coords[0]), float(coords[1]))
+            start_pt = cur
+            has_move = True
+        elif c == "L" and len(coords) >= 2:
+            nxt = (float(coords[0]), float(coords[1]))
+            c1 = (cur[0] + (nxt[0] - cur[0]) / 3.0, cur[1] + (nxt[1] - cur[1]) / 3.0)
+            c2 = (cur[0] + 2.0 * (nxt[0] - cur[0]) / 3.0, cur[1] + 2.0 * (nxt[1] - cur[1]) / 3.0)
+            cubics.append((cur, c1, c2, nxt))
+            cur = nxt
+        elif c == "Q" and len(coords) >= 4:
+            q = (float(coords[0]), float(coords[1]))
+            nxt = (float(coords[2]), float(coords[3]))
+            c1 = (cur[0] + (2.0 / 3.0) * (q[0] - cur[0]), cur[1] + (2.0 / 3.0) * (q[1] - cur[1]))
+            c2 = (nxt[0] + (2.0 / 3.0) * (q[0] - nxt[0]), nxt[1] + (2.0 / 3.0) * (q[1] - nxt[1]))
+            cubics.append((cur, c1, c2, nxt))
+            cur = nxt
+        elif c == "C" and len(coords) >= 6:
+            c1 = (float(coords[0]), float(coords[1]))
+            c2 = (float(coords[2]), float(coords[3]))
+            nxt = (float(coords[4]), float(coords[5]))
+            cubics.append((cur, c1, c2, nxt))
+            cur = nxt
+        elif c == "Z" and has_move:
+            if math.hypot(cur[0] - start_pt[0], cur[1] - start_pt[1]) > 1e-6:
+                c1 = (cur[0] + (start_pt[0] - cur[0]) / 3.0, cur[1] + (start_pt[1] - cur[1]) / 3.0)
+                c2 = (cur[0] + 2.0 * (start_pt[0] - cur[0]) / 3.0, cur[1] + 2.0 * (start_pt[1] - cur[1]) / 3.0)
+                cubics.append((cur, c1, c2, start_pt))
+                cur = start_pt
+    if bp.closed and has_move and cubics and math.hypot(cur[0] - start_pt[0], cur[1] - start_pt[1]) > 1e-6:
+        c1 = (cur[0] + (start_pt[0] - cur[0]) / 3.0, cur[1] + (start_pt[1] - cur[1]) / 3.0)
+        c2 = (cur[0] + 2.0 * (start_pt[0] - cur[0]) / 3.0, cur[1] + 2.0 * (start_pt[1] - cur[1]) / 3.0)
+        cubics.append((cur, c1, c2, start_pt))
+    return cubics
+
+
+def _subdivide_cubic(
+    q: tuple[tuple[float, float], tuple[float, float], tuple[float, float], tuple[float, float]],
+    t: float = 0.5,
+) -> tuple[
+    tuple[tuple[float, float], tuple[float, float], tuple[float, float], tuple[float, float]],
+    tuple[tuple[float, float], tuple[float, float], tuple[float, float], tuple[float, float]],
+]:
+    """Exact de Casteljau subdivision of cubic Bezier at parameter `t`."""
+    p0, p1, p2, p3 = q
+
+    def _lerp(a: tuple[float, float], b: tuple[float, float]) -> tuple[float, float]:
+        return (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t)
+
+    p01 = _lerp(p0, p1)
+    p12 = _lerp(p1, p2)
+    p23 = _lerp(p2, p3)
+    p012 = _lerp(p01, p12)
+    p123 = _lerp(p12, p23)
+    p0123 = _lerp(p012, p123)
+    return ((p0, p01, p012, p0123), (p0123, p123, p23, p3))
+
+
+def _cubic_approx_len(
+    q: tuple[tuple[float, float], tuple[float, float], tuple[float, float], tuple[float, float]]
+) -> float:
+    p0, p1, p2, p3 = q
+    chord = math.hypot(p3[0] - p0[0], p3[1] - p0[1])
+    ctrl = (
+        math.hypot(p1[0] - p0[0], p1[1] - p0[1])
+        + math.hypot(p2[0] - p1[0], p2[1] - p1[1])
+        + math.hypot(p3[0] - p2[0], p3[1] - p2[1])
+    )
+    return 0.5 * (chord + ctrl)
+
+
+def _cubics_to_bezier_path(
+    cubics: Sequence[tuple[tuple[float, float], tuple[float, float], tuple[float, float], tuple[float, float]]],
+    *,
+    path_id: str,
+    closed: bool,
+    stroke_rgba: tuple[float, float, float, float] | None,
+    fill_rgba: tuple[float, float, float, float] | None,
+    stroke_width: float,
+    dash_pattern: list[float] | None = None,
+    spot_channel: str = "",
+    label: str = "",
+) -> BezierPath:
+    segs: list[tuple[str, tuple[float, ...]]] = []
+    if cubics:
+        segs.append(("M", (cubics[0][0][0], cubics[0][0][1])))
+        for _p0, c1, c2, p3 in cubics:
+            segs.append(("C", (c1[0], c1[1], c2[0], c2[1], p3[0], p3[1])))
+        if closed:
+            segs.append(("Z", ()))
+    return BezierPath(
+        path_id=path_id,
+        segments=segs,
+        closed=closed,
+        stroke_rgba=stroke_rgba,
+        fill_rgba=fill_rgba,
+        stroke_width=stroke_width,
+        dash_pattern=list(dash_pattern or []),
+        spot_channel=spot_channel,
+        label=label,
+    )
+
+
+def _lerp_rgba(
+    c0: tuple[float, float, float, float] | None,
+    c1: tuple[float, float, float, float] | None,
+    t: float,
+) -> tuple[float, float, float, float] | None:
+    if c0 is None and c1 is None:
+        return None
+    if c0 is None:
+        assert c1 is not None
+        return (c1[0], c1[1], c1[2], c1[3] * t)
+    if c1 is None:
+        return (c0[0], c0[1], c0[2], c0[3] * (1.0 - t))
+    return (
+        c0[0] + (c1[0] - c0[0]) * t,
+        c0[1] + (c1[1] - c0[1]) * t,
+        c0[2] + (c1[2] - c0[2]) * t,
+        c0[3] + (c1[3] - c0[3]) * t,
+    )
+
+
+def blend_paths(
+    p0: BezierPath,
+    p1: BezierPath,
+    steps: int,
+    *,
+    reverse: bool = False,
+) -> list[BezierPath]:
+    """Artline 2.0 Combine -> Blend: 1..99 intermediate shape+RGBA morph paths.
+
+    Automatically equalizes cubic segment counts via de Casteljau subdivision
+    and supports `reverse=True` anti-corkscrew direction reversal on `p1`.
+    """
+    n_steps = int(steps)
+    if n_steps < 1 or n_steps > 99:
+        raise ValueError(f"blend_paths steps must be in 1..99; got {steps!r}")
+    c0 = _path_to_cubics(p0)
+    c1 = _path_to_cubics(p1)
+    if not c0 or not c1:
+        raise ValueError("Both source paths must contain at least one drawable segment")
+
+    if reverse:
+        c1 = [(q[3], q[2], q[1], q[0]) for q in reversed(c1)]
+
+    # Equalize segment counts by subdividing the longest segment in the shorter path
+    while len(c0) < len(c1):
+        idx = max(range(len(c0)), key=lambda i: _cubic_approx_len(c0[i]))
+        left, right = _subdivide_cubic(c0[idx], 0.5)
+        c0[idx : idx + 1] = [left, right]
+    while len(c1) < len(c0):
+        idx = max(range(len(c1)), key=lambda i: _cubic_approx_len(c1[i]))
+        left, right = _subdivide_cubic(c1[idx], 0.5)
+        c1[idx : idx + 1] = [left, right]
+
+    closed = bool(p0.closed and p1.closed)
+    out: list[BezierPath] = []
+    for k in range(1, n_steps + 1):
+        t = k / float(n_steps + 1)
+        interp_cubs: list[tuple[tuple[float, float], tuple[float, float], tuple[float, float], tuple[float, float]]] = []
+        for q0, q1 in zip(c0, c1):
+            pts_k = tuple(
+                (
+                    q0[j][0] + (q1[j][0] - q0[j][0]) * t,
+                    q0[j][1] + (q1[j][1] - q0[j][1]) * t,
+                )
+                for j in range(4)
+            )
+            interp_cubs.append((pts_k[0], pts_k[1], pts_k[2], pts_k[3]))
+        out.append(
+            _cubics_to_bezier_path(
+                interp_cubs,
+                path_id=f"blend_{p0.path_id}_{p1.path_id}_{k:02d}",
+                closed=closed,
+                stroke_rgba=_lerp_rgba(p0.stroke_rgba, p1.stroke_rgba, t),
+                fill_rgba=_lerp_rgba(p0.fill_rgba, p1.fill_rgba, t),
+                stroke_width=p0.stroke_width + (p1.stroke_width - p0.stroke_width) * t,
+                label=f"blend_step_{k}",
+            )
+        )
+    return out
+
+
+def _build_arc_length_lut(
+    bp: BezierPath, samples_per_seg: int = 64
+) -> list[tuple[float, float, float, float]]:
+    """Build cumulative arc-length LUT [(s, x, y, tangent_rad), ...] for any BezierPath."""
+    cubics = _path_to_cubics(bp)
+    if not cubics:
+        return [(0.0, 0.0, 0.0, 0.0)]
+    lut: list[tuple[float, float, float, float]] = []
+    cum_s = 0.0
+    prev_pt: tuple[float, float] | None = None
+    for q in cubics:
+        for i in range(samples_per_seg + 1):
+            if i == 0 and prev_pt is not None:
+                continue
+            t = i / float(samples_per_seg)
+            pt = _eval_cubic_pt(q, t)
+            d1 = _eval_cubic_d1(q, t)
+            if math.hypot(d1[0], d1[1]) < 1e-9:
+                d1 = _v_sub(q[3], q[0])
+            ang = math.atan2(d1[1], d1[0])
+            if prev_pt is not None:
+                cum_s += math.hypot(pt[0] - prev_pt[0], pt[1] - prev_pt[1])
+            lut.append((cum_s, pt[0], pt[1], ang))
+            prev_pt = pt
+    return lut
+
+
+def _sample_lut_at_s(
+    lut: Sequence[tuple[float, float, float, float]], s: float
+) -> tuple[float, float, float]:
+    """Interpolate (x, y, tangent_rad) at exact arc distance `s`."""
+    if not lut:
+        return (0.0, 0.0, 0.0)
+    if s <= lut[0][0]:
+        return (lut[0][1], lut[0][2], lut[0][3])
+    if s >= lut[-1][0]:
+        return (lut[-1][1], lut[-1][2], lut[-1][3])
+    lo, hi = 0, len(lut) - 1
+    while lo + 1 < hi:
+        mid = (lo + hi) // 2
+        if lut[mid][0] <= s:
+            lo = mid
+        else:
+            hi = mid
+    s0, x0, y0, a0 = lut[lo]
+    s1, x1, y1, a1 = lut[hi]
+    f = (s - s0) / max(1e-9, s1 - s0)
+    # Shortest-angle interpolation
+    da = (a1 - a0 + math.pi) % (2.0 * math.pi) - math.pi
+    return (x0 + (x1 - x0) * f, y0 + (y1 - y0) * f, a0 + da * f)
+
+
+def attach_text_to_path(
+    text: str,
+    bezier_path: BezierPath,
+    *,
+    fit_mode: str = "none",  # none | spacing | size
+    show_path: bool = True,
+    rotate_glyphs: bool = True,
+    font_family: str = "serif",
+    font_size: float = 16.0,
+    bold: bool = False,
+    color_rgba: tuple[float, float, float, float] = HALBWACHS_INK_RGBA,
+    spot_channel: str = "",
+) -> PathTextSpec:
+    """Attach text along ANY `BezierPath` using true arc-length parameterization."""
+    if fit_mode not in ("none", "spacing", "size"):
+        raise ValueError(f"Invalid fit_mode {fit_mode!r}; expected 'none', 'spacing', or 'size'")
+    lut = _build_arc_length_lut(bezier_path, samples_per_seg=64)
+    total_len = lut[-1][0] if lut else 0.0
+    n = len(text)
+    base_fs = max(4.0, min(144.0, float(font_size)))
+    eff_fs = base_fs
+    eff_spacing = 0.0
+    base_adv = base_fs * 0.62
+
+    if n > 0 and total_len > 1e-6:
+        if fit_mode == "size":
+            natural_w = max(1e-6, n * base_adv)
+            eff_fs = max(4.0, min(144.0, base_fs * (total_len / natural_w)))
+            step = eff_fs * 0.62
+        elif fit_mode == "spacing":
+            step = (total_len - base_adv) / max(1, n - 1) if n > 1 else 0.0
+            step = max(base_adv * 0.25, step)
+            eff_spacing = step - base_adv
+        else:
+            step = base_adv
+    else:
+        step = base_adv
+
+    glyphs: list[dict[str, float | str]] = []
+    for i, ch in enumerate(text):
+        s_pos = (i * step + 0.5 * (eff_fs * 0.62)) if fit_mode != "spacing" else (
+            (i / float(max(1, n - 1))) * total_len if n > 1 else total_len * 0.5
+        )
+        s_clamped = max(0.0, min(total_len, s_pos))
+        gx, gy, tang = _sample_lut_at_s(lut, s_clamped)
+        glyphs.append(
+            {
+                "char": ch,
+                "s": s_clamped,
+                "x": gx,
+                "y": gy,
+                "rot_rad": tang if rotate_glyphs else 0.0,
+            }
+        )
+
+    return PathTextSpec(
+        text=text,
+        bezier_path=bezier_path,
+        fit_mode=fit_mode,
+        show_path=bool(show_path),
+        rotate_glyphs=bool(rotate_glyphs),
+        font_family=font_family,
+        font_size=base_fs,
+        bold=bool(bold),
+        color_rgba=_norm_rgba(color_rgba, HALBWACHS_INK_RGBA),
+        spot_channel=spot_channel,
+        path_length=total_len,
+        effective_font_size=eff_fs,
+        effective_spacing=eff_spacing,
+        glyph_transforms=glyphs,
+    )
+
+
+def edit_bezier_node(
+    path: BezierPath,
+    action: str,
+    node_index: int = 0,
+    *,
+    point: tuple[float, float] | None = None,
+    handle_in: tuple[float, float] | None = None,
+    handle_out: tuple[float, float] | None = None,
+    t: float = 0.5,
+    other_path: BezierPath | None = None,
+) -> BezierPath | tuple[BezierPath, BezierPath]:
+    """Artline 2.0 Plane Tool Bezier node & segment editor.
+
+    Supported `action` values:
+      - `add`: subdivide segment `node_index` at parameter `t` (exact de Casteljau for C).
+      - `delete`: remove anchor `node_index` and reconnect neighboring segments.
+      - `split`: split path at anchor `node_index` into `(left_path, right_path)`.
+      - `join`: join `path` with `other_path` (or close `path` if `other_path` is None).
+      - `tangent_symmetric` / `tangent-symmetric`: enforce collinear equal-length handles.
+      - `broken`: independently position incoming/outgoing handles (cusp corner).
+      - `to_line` / `to-line`: convert curve segment `node_index` to a straight `L` segment.
+      - `to_curve` / `to-curve`: promote line segment `node_index` to a cubic `C` segment.
+    """
+    act = str(action).strip().lower().replace("-", "_")
+    # Normalize segments (strip trailing Z for editing, re-apply closed flag after)
+    raw_segs: list[tuple[str, tuple[float, ...]]] = [
+        (cmd.upper(), tuple(float(v) for v in coords))
+        for cmd, coords in path.segments
+        if cmd.upper() != "Z"
+    ]
+    if not raw_segs:
+        raise ValueError("Cannot edit empty BezierPath")
+
+    def _clone_with(segs: list[tuple[str, tuple[float, ...]]], closed: bool, suffix: str = "") -> BezierPath:
+        final = list(segs)
+        if closed and (not final or final[-1][0] != "Z"):
+            final.append(("Z", ()))
+        return BezierPath(
+            path_id=f"{path.path_id}{suffix}",
+            segments=final,
+            closed=closed,
+            stroke_rgba=path.stroke_rgba,
+            fill_rgba=path.fill_rgba,
+            stroke_width=path.stroke_width,
+            dash_pattern=list(path.dash_pattern),
+            spot_channel=path.spot_channel,
+            label=path.label,
+            fountain_fill=path.fountain_fill,
+        )
+
+    def _anchor_of(idx: int) -> tuple[float, float]:
+        cmd, coords = raw_segs[idx]
+        if cmd in ("M", "L"):
+            return (coords[0], coords[1])
+        if cmd == "Q":
+            return (coords[2], coords[3])
+        if cmd == "C":
+            return (coords[4], coords[5])
+        return (0.0, 0.0)
+
+    if act == "add":
+        seg_idx = max(1, min(len(raw_segs) - 1, int(node_index) + 1 if node_index == 0 and len(raw_segs) > 1 else int(node_index)))
+        prev_pt = _anchor_of(seg_idx - 1)
+        cmd, coords = raw_segs[seg_idx]
+        tt = max(0.05, min(0.95, float(t)))
+        if cmd == "C":
+            q = (prev_pt, (coords[0], coords[1]), (coords[2], coords[3]), (coords[4], coords[5]))
+            q1, q2 = _subdivide_cubic(q, tt)
+            repl = [
+                ("C", (q1[1][0], q1[1][1], q1[2][0], q1[2][1], q1[3][0], q1[3][1])),
+                ("C", (q2[1][0], q2[1][1], q2[2][0], q2[2][1], q2[3][0], q2[3][1])),
+            ]
+        elif cmd == "L":
+            end_pt = (coords[0], coords[1])
+            mid = point if point is not None else (prev_pt[0] + (end_pt[0] - prev_pt[0]) * tt, prev_pt[1] + (end_pt[1] - prev_pt[1]) * tt)
+            repl = [("L", (float(mid[0]), float(mid[1]))), ("L", end_pt)]
+        elif cmd == "Q":
+            qpt = (coords[0], coords[1])
+            end_pt = (coords[2], coords[3])
+            c1 = (prev_pt[0] + (2.0 / 3.0) * (qpt[0] - prev_pt[0]), prev_pt[1] + (2.0 / 3.0) * (qpt[1] - prev_pt[1]))
+            c2 = (end_pt[0] + (2.0 / 3.0) * (qpt[0] - end_pt[0]), end_pt[1] + (2.0 / 3.0) * (qpt[1] - end_pt[1]))
+            q1, q2 = _subdivide_cubic((prev_pt, c1, c2, end_pt), tt)
+            repl = [
+                ("C", (q1[1][0], q1[1][1], q1[2][0], q1[2][1], q1[3][0], q1[3][1])),
+                ("C", (q2[1][0], q2[1][1], q2[2][0], q2[2][1], q2[3][0], q2[3][1])),
+            ]
+        else:
+            repl = [raw_segs[seg_idx]]
+        raw_segs[seg_idx : seg_idx + 1] = repl
+        return _clone_with(raw_segs, path.closed)
+
+    if act == "delete":
+        if len(raw_segs) <= 2:
+            raise ValueError("Cannot delete anchor from path with <= 2 anchors")
+        idx = max(0, min(len(raw_segs) - 1, int(node_index)))
+        if idx == 0:
+            nxt_pt = _anchor_of(1)
+            raw_segs = [("M", nxt_pt)] + raw_segs[2:]
+        else:
+            raw_segs.pop(idx)
+        return _clone_with(raw_segs, path.closed)
+
+    if act == "split":
+        idx = max(1, min(len(raw_segs) - 1, int(node_index)))
+        split_pt = _anchor_of(idx)
+        left_segs = raw_segs[: idx + 1]
+        right_segs = [("M", split_pt)] + raw_segs[idx + 1 :]
+        return (_clone_with(left_segs, False, "_a"), _clone_with(right_segs, False, "_b"))
+
+    if act == "join":
+        if other_path is None:
+            return _clone_with(raw_segs, True)
+        other_raw = [
+            (cmd.upper(), tuple(float(v) for v in coords))
+            for cmd, coords in other_path.segments
+            if cmd.upper() != "Z"
+        ]
+        if not other_raw:
+            return _clone_with(raw_segs, path.closed)
+        o_start = (other_raw[0][1][0], other_raw[0][1][1]) if other_raw[0][0] == "M" else _anchor_of(len(raw_segs) - 1)
+        p_end = _anchor_of(len(raw_segs) - 1)
+        joined = list(raw_segs)
+        if math.hypot(o_start[0] - p_end[0], o_start[1] - p_end[1]) > 1e-4:
+            joined.append(("L", o_start))
+        joined.extend(other_raw[1:] if other_raw[0][0] == "M" else other_raw)
+        return _clone_with(joined, False)
+
+    if act in ("to_line", "to_curve"):
+        seg_idx = max(1, min(len(raw_segs) - 1, int(node_index) if node_index >= 1 else 1))
+        prev_pt = _anchor_of(seg_idx - 1)
+        end_pt = _anchor_of(seg_idx)
+        if act == "to_line":
+            raw_segs[seg_idx] = ("L", end_pt)
+        else:
+            c1 = (prev_pt[0] + (end_pt[0] - prev_pt[0]) / 3.0, prev_pt[1] + (end_pt[1] - prev_pt[1]) / 3.0)
+            c2 = (prev_pt[0] + 2.0 * (end_pt[0] - prev_pt[0]) / 3.0, prev_pt[1] + 2.0 * (end_pt[1] - prev_pt[1]) / 3.0)
+            raw_segs[seg_idx] = ("C", (c1[0], c1[1], c2[0], c2[1], end_pt[0], end_pt[1]))
+        return _clone_with(raw_segs, path.closed)
+
+    if act in ("tangent_symmetric", "symmetric", "broken"):
+        idx = max(1, min(len(raw_segs) - 1, int(node_index)))
+        # Ensure incoming segment `idx` and outgoing segment `idx + 1` (if present) are cubics
+        def _ensure_cubic(si: int) -> None:
+            cmd, coords = raw_segs[si]
+            if cmd == "C":
+                return
+            p_prev = _anchor_of(si - 1)
+            p_end = _anchor_of(si)
+            c1 = (p_prev[0] + (p_end[0] - p_prev[0]) / 3.0, p_prev[1] + (p_end[1] - p_prev[1]) / 3.0)
+            c2 = (p_prev[0] + 2.0 * (p_end[0] - p_prev[0]) / 3.0, p_prev[1] + 2.0 * (p_end[1] - p_prev[1]) / 3.0)
+            raw_segs[si] = ("C", (c1[0], c1[1], c2[0], c2[1], p_end[0], p_end[1]))
+
+        _ensure_cubic(idx)
+        has_out = idx + 1 < len(raw_segs)
+        if has_out:
+            _ensure_cubic(idx + 1)
+
+        anchor = point if point is not None else _anchor_of(idx)
+        c_in = list(raw_segs[idx][1])
+        c_in[4], c_in[5] = float(anchor[0]), float(anchor[1])
+        h_in = (float(handle_in[0]), float(handle_in[1])) if handle_in is not None else (c_in[2], c_in[3])
+        if has_out:
+            c_out = list(raw_segs[idx + 1][1])
+            h_out = (float(handle_out[0]), float(handle_out[1])) if handle_out is not None else (c_out[0], c_out[1])
+        else:
+            c_out = None
+            h_out = (2.0 * anchor[0] - h_in[0], 2.0 * anchor[1] - h_in[1])
+
+        if act in ("tangent_symmetric", "symmetric"):
+            if handle_out is not None and handle_in is None:
+                h_in = (2.0 * anchor[0] - h_out[0], 2.0 * anchor[1] - h_out[1])
+            elif handle_in is not None and handle_out is None:
+                h_out = (2.0 * anchor[0] - h_in[0], 2.0 * anchor[1] - h_in[1])
+            else:
+                # Symmetrize both around anchor along their average tangent direction
+                v_out = _v_sub(h_out, anchor)
+                v_in = _v_sub(anchor, h_in)
+                avg_len = 0.5 * (math.hypot(*v_out) + math.hypot(*v_in))
+                tang = _v_norm(_v_add(v_out, v_in))
+                h_out = _v_add(anchor, _v_scale(tang, avg_len))
+                h_in = _v_sub(anchor, _v_scale(tang, avg_len))
+
+        c_in[2], c_in[3] = h_in[0], h_in[1]
+        raw_segs[idx] = ("C", tuple(c_in))
+        if c_out is not None:
+            c_out[0], c_out[1] = h_out[0], h_out[1]
+            raw_segs[idx + 1] = ("C", tuple(c_out))
+        return _clone_with(raw_segs, path.closed)
+
+    raise ValueError(
+        f"Unsupported Plane Tool action {action!r}; expected one of "
+        "('add', 'delete', 'split', 'join', 'tangent_symmetric', 'broken', 'to_line', 'to_curve')"
+    )
+
+
+def rolling_pin_skew(
+    path: BezierPath,
+    dx_top: float = 0.0,
+    dy_right: float = 0.0,
+    *,
+    dx_bottom: float = 0.0,
+    dy_left: float = 0.0,
+    top_mid_dy: float = 0.0,
+    bottom_mid_dy: float = 0.0,
+    left_mid_dx: float = 0.0,
+    right_mid_dx: float = 0.0,
+    corner_offsets: Mapping[str, tuple[float, float]] | None = None,
+) -> BezierPath:
+    """Artline 2.0 Rolling Pin non-affine corner/midpoint perspective envelope warp."""
+    x0, y0, x1, y1 = path.bounding_box()
+    w = max(1e-6, x1 - x0)
+    h = max(1e-6, y1 - y0)
+
+    offs = dict(corner_offsets or {})
+    tl_o = offs.get("tl", (0.0, 0.0))
+    tr_o = offs.get("tr", (0.0, 0.0))
+    br_o = offs.get("br", (0.0, 0.0))
+    bl_o = offs.get("bl", (0.0, 0.0))
+
+    tl = (x0 + float(dx_top) + float(tl_o[0]), y0 + float(dy_left) + float(tl_o[1]))
+    tr = (x1 + float(dx_top) + float(tr_o[0]), y0 + float(dy_right) + float(tr_o[1]))
+    br = (x1 + float(dx_bottom) + float(br_o[0]), y1 + float(dy_right) + float(br_o[1]))
+    bl = (x0 + float(dx_bottom) + float(bl_o[0]), y1 + float(dy_left) + float(bl_o[1]))
+
+    def _warp_pt(px: float, py: float) -> tuple[float, float]:
+        u = (px - x0) / w
+        v = (py - y0) / h
+        # Bilinear corner Coons patch (non-affine whenever corners differ!)
+        wx = (
+            (1.0 - u) * (1.0 - v) * tl[0]
+            + u * (1.0 - v) * tr[0]
+            + u * v * br[0]
+            + (1.0 - u) * v * bl[0]
+        )
+        wy = (
+            (1.0 - u) * (1.0 - v) * tl[1]
+            + u * (1.0 - v) * tr[1]
+            + u * v * br[1]
+            + (1.0 - u) * v * bl[1]
+        )
+        # Quadratic midpoint bowing on the 4 envelope edges
+        wx += 4.0 * v * (1.0 - v) * ((1.0 - u) * float(left_mid_dx) + u * float(right_mid_dx))
+        wy += 4.0 * u * (1.0 - u) * ((1.0 - v) * float(top_mid_dy) + v * float(bottom_mid_dy))
+        return (wx, wy)
+
+    new_segs: list[tuple[str, tuple[float, ...]]] = []
+    for cmd, coords in path.segments:
+        c = cmd.upper()
+        if c == "Z":
+            new_segs.append(("Z", ()))
+        else:
+            warped: list[float] = []
+            for i in range(0, len(coords) - 1, 2):
+                nx, ny = _warp_pt(float(coords[i]), float(coords[i + 1]))
+                warped.extend((nx, ny))
+            new_segs.append((c, tuple(warped)))
+
+    return BezierPath(
+        path_id=path.path_id,
+        segments=new_segs,
+        closed=path.closed,
+        stroke_rgba=path.stroke_rgba,
+        fill_rgba=path.fill_rgba,
+        stroke_width=path.stroke_width,
+        dash_pattern=list(path.dash_pattern),
+        spot_channel=path.spot_channel,
+        label=path.label,
+        fountain_fill=path.fountain_fill,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Artline 2.0 `.TLS` Container Macros & 1-Bit 16x16 Icon Editor
+# ---------------------------------------------------------------------------
+
+MAX_TLS_TOOLS: int = 63
+
+
+@dataclass
+class PixelIcon16:
+    """1-bit 16x16 Artline 2.0 toolbox icon editor with hex and SVG serializers."""
+
+    rows: list[int] = field(default_factory=lambda: [0] * 16)
+
+    def __post_init__(self) -> None:
+        if len(self.rows) != 16:
+            raise ValueError(f"PixelIcon16 requires exactly 16 rows; got {len(self.rows)}")
+        self.rows = [int(r) & 0xFFFF for r in self.rows]
+
+    def get_pixel(self, x: int, y: int) -> bool:
+        if not (0 <= x < 16 and 0 <= y < 16):
+            raise IndexError(f"PixelIcon16 coordinate ({x}, {y}) out of range 0..15")
+        return bool((self.rows[y] >> (15 - x)) & 1)
+
+    def set_pixel(self, x: int, y: int, on: bool = True) -> None:
+        if not (0 <= x < 16 and 0 <= y < 16):
+            raise IndexError(f"PixelIcon16 coordinate ({x}, {y}) out of range 0..15")
+        bit = 1 << (15 - x)
+        if on:
+            self.rows[y] |= bit
+        else:
+            self.rows[y] &= (~bit & 0xFFFF)
+
+    def to_hex(self) -> str:
+        """Serialize 16x16 1-bit grid to 64-char big-endian hex string (32 bytes)."""
+        return "".join(f"{r:04X}" for r in self.rows)
+
+    @classmethod
+    def from_hex(cls, hex_str: str) -> PixelIcon16:
+        clean = re.sub(r"[^0-9A-Fa-f]", "", str(hex_str))
+        if len(clean) != 64:
+            raise ValueError(f"PixelIcon16 hex must contain 64 hex chars (32 bytes); got {len(clean)}")
+        return cls(rows=[int(clean[i : i + 4], 16) for i in range(0, 64, 4)])
+
+    def to_svg(self, *, pixel_size: int = 2, fg: str = "#111111", bg: str = "none") -> str:
+        sz = max(1, int(pixel_size))
+        dim = 16 * sz
+        lines = [
+            f'<svg xmlns="http://www.w3.org/2000/svg" width="{dim}" height="{dim}" viewBox="0 0 {dim} {dim}">',
+        ]
+        if bg != "none":
+            lines.append(f'  <rect x="0" y="0" width="{dim}" height="{dim}" fill="{xml_escape(bg)}"/>')
+        for y in range(16):
+            row_val = self.rows[y]
+            for x in range(16):
+                if (row_val >> (15 - x)) & 1:
+                    lines.append(
+                        f'  <rect x="{x * sz}" y="{y * sz}" width="{sz}" height="{sz}" fill="{xml_escape(fg)}"/>'
+                    )
+        lines.append("</svg>")
+        return "\n".join(lines)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"hex": self.to_hex()}
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> PixelIcon16:
+        if "hex" in data:
+            return cls.from_hex(str(data["hex"]))
+        return cls(rows=list(data.get("rows", [0] * 16)))
+
+
+@dataclass
+class ContainerMacroTool:
+    """Composable sequential action pipeline macro tool stored inside `.TLS`."""
+
+    tool_id: str
+    name: str
+    icon: PixelIcon16 = field(default_factory=PixelIcon16)
+    steps: list[dict[str, Any]] = field(default_factory=list)
+    description: str = ""
+
+    def run(self, target: BezierPath | ArtlineScene) -> BezierPath | ArtlineScene:
+        """Execute all macro action steps sequentially on a BezierPath or ArtlineScene."""
+        if isinstance(target, ArtlineScene):
+            for idx, bp in enumerate(target.paths):
+                target.paths[idx] = self._apply_to_path(bp)
+            return target
+        return self._apply_to_path(target)
+
+    def _apply_to_path(self, bp: BezierPath) -> BezierPath:
+        cur = BezierPath.from_dict(bp.to_dict())
+        for step in self.steps:
+            op = str(step.get("op", "")).strip().lower()
+            if op == "translate":
+                dx = float(step.get("dx", 0.0))
+                dy = float(step.get("dy", 0.0))
+                cur.segments = [
+                    (
+                        cmd,
+                        tuple(
+                            (coords[i] + dx) if (i % 2 == 0) else (coords[i] + dy)
+                            for i in range(len(coords))
+                        ),
+                    )
+                    for cmd, coords in cur.segments
+                ]
+            elif op == "scale":
+                sx = float(step.get("sx", 1.0))
+                sy = float(step.get("sy", sx))
+                x0, y0, x1, y1 = cur.bounding_box()
+                cx, cy = (x0 + x1) * 0.5, (y0 + y1) * 0.5
+                cur.segments = [
+                    (
+                        cmd,
+                        tuple(
+                            (cx + (coords[i] - cx) * sx) if (i % 2 == 0) else (cy + (coords[i] - cy) * sy)
+                            for i in range(len(coords))
+                        ),
+                    )
+                    for cmd, coords in cur.segments
+                ]
+            elif op == "rotate":
+                ang = math.radians(float(step.get("deg", 0.0)))
+                ca, sa = math.cos(ang), math.sin(ang)
+                x0, y0, x1, y1 = cur.bounding_box()
+                cx, cy = (x0 + x1) * 0.5, (y0 + y1) * 0.5
+                new_segs: list[tuple[str, tuple[float, ...]]] = []
+                for cmd, coords in cur.segments:
+                    if cmd.upper() == "Z":
+                        new_segs.append(("Z", ()))
+                    else:
+                        pts: list[float] = []
+                        for i in range(0, len(coords) - 1, 2):
+                            rx = coords[i] - cx
+                            ry = coords[i + 1] - cy
+                            pts.extend((cx + rx * ca - ry * sa, cy + rx * sa + ry * ca))
+                        new_segs.append((cmd, tuple(pts)))
+                cur.segments = new_segs
+            elif op == "set_stroke":
+                if "rgba" in step:
+                    cur.stroke_rgba = _norm_rgba(step["rgba"], HALBWACHS_INK_RGBA) if step["rgba"] is not None else None
+                if "width" in step:
+                    cur.stroke_width = max(0.1, float(step["width"]))
+            elif op == "set_fill":
+                cur.fill_rgba = _norm_rgba(step.get("rgba"), HALBWACHS_INK_RGBA) if step.get("rgba") is not None else None
+            elif op == "set_dash":
+                cur.dash_pattern = [float(v) for v in step.get("pattern", [])]
+            elif op == "skew":
+                cur = rolling_pin_skew(
+                    cur,
+                    dx_top=float(step.get("dx_top", 0.0)),
+                    dy_right=float(step.get("dy_right", 0.0)),
+                    dx_bottom=float(step.get("dx_bottom", 0.0)),
+                    dy_left=float(step.get("dy_left", 0.0)),
+                )
+            elif op in ("to_curve", "to_line", "add", "tangent_symmetric"):
+                res = edit_bezier_node(cur, op, int(step.get("node_index", 1)))
+                if isinstance(res, BezierPath):
+                    cur = res
+            else:
+                raise ValueError(f"Unsupported ContainerMacroTool op {op!r}")
+        return cur
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "tool_id": self.tool_id,
+            "name": self.name,
+            "icon": self.icon.to_dict(),
+            "steps": [dict(s) for s in self.steps],
+            "description": self.description,
+        }
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> ContainerMacroTool:
+        icon_raw = data.get("icon")
+        return cls(
+            tool_id=str(data.get("tool_id", "macro_0")),
+            name=str(data.get("name", "Macro Tool")),
+            icon=PixelIcon16.from_dict(icon_raw) if isinstance(icon_raw, Mapping) else PixelIcon16(),
+            steps=[dict(s) for s in data.get("steps", []) if isinstance(s, Mapping)],
+            description=str(data.get("description", "")),
+        )
+
+
+@dataclass
+class GemToolboxSpec:
+    """Artline 2.0 `.TLS` custom toolbox holding up to 63 ContainerMacroTools."""
+
+    name: str = "GEM Artline Toolbox"
+    tools: list[ContainerMacroTool] = field(default_factory=list)
+
+    def __post_init__(self) -> None:
+        if len(self.tools) > MAX_TLS_TOOLS:
+            raise ValueError(f"GemToolboxSpec (.TLS) supports at most {MAX_TLS_TOOLS} tools; got {len(self.tools)}")
+
+    def add_tool(self, tool: ContainerMacroTool) -> ContainerMacroTool:
+        if len(self.tools) >= MAX_TLS_TOOLS:
+            raise ValueError(f"GemToolboxSpec (.TLS) limit of {MAX_TLS_TOOLS} tools reached")
+        self.tools.append(tool)
+        return tool
+
+    def get_tool(self, tool_id: str) -> ContainerMacroTool:
+        for t in self.tools:
+            if t.tool_id == tool_id:
+                return t
+        raise KeyError(f"Tool {tool_id!r} not found in toolbox {self.name!r}")
+
+    def remove_tool(self, tool_id: str) -> bool:
+        before = len(self.tools)
+        self.tools = [t for t in self.tools if t.tool_id != tool_id]
+        return len(self.tools) < before
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "schema": "gem.artline.tls.v1",
+            "name": self.name,
+            "max_tools": MAX_TLS_TOOLS,
+            "tools": [t.to_dict() for t in self.tools],
+            "constitutional_flags": dict(CONSTITUTIONAL_FLAGS),
+        }
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> GemToolboxSpec:
+        return cls(
+            name=str(data.get("name", "GEM Artline Toolbox")),
+            tools=[ContainerMacroTool.from_dict(t) for t in data.get("tools", []) if isinstance(t, Mapping)],
+        )
+
+    def save_tls(self, path: str | Path) -> dict[str, Any]:
+        out = Path(path)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        payload = self.to_dict()
+        payload["saved_utc"] = _utc_now_iso()
+        raw = (json.dumps(payload, indent=2, sort_keys=True) + "\n").encode("utf-8")
+        out.write_bytes(raw)
+        return {
+            "path": str(out),
+            "format": "tls",
+            "tool_count": len(self.tools),
+            "bytes": len(raw),
+            "sha384": _sha384_bytes(raw),
+            "constitutional_flags": dict(CONSTITUTIONAL_FLAGS),
+        }
+
+    @classmethod
+    def load_tls(cls, path: str | Path) -> GemToolboxSpec:
+        return cls.from_dict(json.loads(Path(path).read_text(encoding="utf-8")))
 
 
 # ---------------------------------------------------------------------------
@@ -903,6 +2855,71 @@ def _draw_registration_marks(cr: cairo.Context, w: float, h: float, plate: str) 
     cr.restore()
 
 
+def _draw_single_path_cairo(
+    cr: cairo.Context,
+    bp: BezierPath,
+    *,
+    plate: str = "composite",
+    ucr: bool = False,
+) -> None:
+    has_fountain = bp.fountain_fill is not None
+    fill_col = (
+        _plate_ink_color(bp.fill_rgba, plate, bp.spot_channel, ucr=ucr)
+        if (bp.fill_rgba is not None and not has_fountain)
+        else None
+    )
+    stroke_col = (
+        _plate_ink_color(bp.stroke_rgba, plate, bp.spot_channel, ucr=ucr)
+        if bp.stroke_rgba is not None
+        else None
+    )
+    if (not has_fountain) and fill_col is None and stroke_col is None:
+        return
+    cr.save()
+    bp.draw_cairo(cr)
+    if has_fountain and bp.fountain_fill is not None:
+        pat = bp.fountain_fill.build_cairo_pattern(
+            bp.bounding_box(), plate=plate, spot_channel=bp.spot_channel, ucr=ucr
+        )
+        cr.set_source(pat)
+        if stroke_col is not None:
+            cr.fill_preserve()
+        else:
+            cr.fill()
+    elif fill_col is not None:
+        cr.set_source_rgba(*fill_col)
+        if stroke_col is not None:
+            cr.fill_preserve()
+        else:
+            cr.fill()
+    if stroke_col is not None:
+        cr.set_source_rgba(*stroke_col)
+        cr.set_line_width(bp.stroke_width)
+        if bp.dash_pattern:
+            cr.set_dash(bp.dash_pattern)
+        cr.stroke()
+    cr.restore()
+
+
+def _visible_path_id_set(scene: ArtlineScene) -> set[str] | None:
+    """When `scene.layers` is populated, return the allowed visible path_ids."""
+    if not scene.layers:
+        return None
+    hidden: set[str] = set()
+    visible: set[str] = set()
+    assigned: set[str] = set()
+    for ly in scene.layers:
+        for pid in ly.path_ids:
+            assigned.add(pid)
+            if ly.visible:
+                visible.add(pid)
+            else:
+                hidden.add(pid)
+    # Keep paths not assigned to any layer visible; respect explicit layer visibility
+    allowed = {p.path_id for p in scene.paths if p.path_id not in assigned} | visible
+    return allowed - (hidden - visible)
+
+
 def render_artline_context(
     cr: cairo.Context,
     scene: ArtlineScene,
@@ -910,6 +2927,7 @@ def render_artline_context(
     plate: str = "composite",
     width: float | None = None,
     height: float | None = None,
+    ucr: bool = False,
 ) -> None:
     """Render an ArtlineScene (composite or separation plate) onto a Cairo context."""
     if plate not in VALID_SEPARATION_PLATES:
@@ -933,23 +2951,44 @@ def render_artline_context(
     cr.save()
     cr.scale(sx, sy)
 
+    allowed_ids = _visible_path_id_set(scene)
+
     # Render BezierPaths
     for bp in scene.paths:
+        if allowed_ids is not None and bp.path_id not in allowed_ids:
+            continue
+        _draw_single_path_cairo(cr, bp, plate=plate, ucr=ucr)
+
+    # Render CompoundPaths (Merge Elements, FILL_RULE_EVEN_ODD hollow cutouts)
+    for cp in scene.compound_paths:
+        has_fountain = cp.fountain_fill is not None
         fill_col = (
-            _plate_ink_color(bp.fill_rgba, plate, bp.spot_channel)
-            if bp.fill_rgba is not None
+            _plate_ink_color(cp.fill_rgba, plate, cp.spot_channel, ucr=ucr)
+            if (cp.fill_rgba is not None and not has_fountain)
             else None
         )
         stroke_col = (
-            _plate_ink_color(bp.stroke_rgba, plate, bp.spot_channel)
-            if bp.stroke_rgba is not None
+            _plate_ink_color(cp.stroke_rgba, plate, cp.spot_channel, ucr=ucr)
+            if cp.stroke_rgba is not None
             else None
         )
-        if fill_col is None and stroke_col is None:
+        if (not has_fountain) and fill_col is None and stroke_col is None:
             continue
         cr.save()
-        bp.draw_cairo(cr)
-        if fill_col is not None:
+        cr.set_fill_rule(
+            cairo.FILL_RULE_EVEN_ODD if cp.fill_rule == "evenodd" else cairo.FILL_RULE_WINDING
+        )
+        cp.draw_cairo(cr)
+        if has_fountain and cp.fountain_fill is not None:
+            pat = cp.fountain_fill.build_cairo_pattern(
+                cp.bounding_box(), plate=plate, spot_channel=cp.spot_channel, ucr=ucr
+            )
+            cr.set_source(pat)
+            if stroke_col is not None:
+                cr.fill_preserve()
+            else:
+                cr.fill()
+        elif fill_col is not None:
             cr.set_source_rgba(*fill_col)
             if stroke_col is not None:
                 cr.fill_preserve()
@@ -957,15 +2996,61 @@ def render_artline_context(
                 cr.fill()
         if stroke_col is not None:
             cr.set_source_rgba(*stroke_col)
-            cr.set_line_width(bp.stroke_width)
-            if bp.dash_pattern:
-                cr.set_dash(bp.dash_pattern)
+            cr.set_line_width(cp.stroke_width)
+            if cp.dash_pattern:
+                cr.set_dash(cp.dash_pattern)
             cr.stroke()
+        cr.restore()
+
+    # Render MaskGroups (`cr.clip()` + optional mask border)
+    for mg in scene.mask_groups:
+        cr.save()
+        mg.clip_path.draw_cairo(cr)
+        cr.clip()
+        for tgt in mg.targets:
+            _draw_single_path_cairo(cr, tgt, plate=plate, ucr=ucr)
+        cr.restore()
+        if mg.draw_mask_border and mg.clip_path.stroke_rgba is not None:
+            border_col = _plate_ink_color(mg.clip_path.stroke_rgba, plate, mg.clip_path.spot_channel, ucr=ucr)
+            if border_col is not None:
+                cr.save()
+                mg.clip_path.draw_cairo(cr)
+                cr.set_source_rgba(*border_col)
+                cr.set_line_width(mg.clip_path.stroke_width)
+                if mg.clip_path.dash_pattern:
+                    cr.set_dash(mg.clip_path.dash_pattern)
+                cr.stroke()
+                cr.restore()
+
+    # Render PathTextSpecs (text attached along arbitrary BezierPaths)
+    for pt in scene.path_texts:
+        if pt.show_path:
+            _draw_single_path_cairo(cr, pt.bezier_path, plate=plate, ucr=ucr)
+        col = _plate_ink_color(pt.color_rgba, plate, pt.spot_channel, ucr=ucr)
+        if col is None:
+            continue
+        cr.save()
+        face = {"sans": "Sans", "serif": "Serif", "mono": "Monospace", "monospace": "Monospace"}.get(
+            pt.font_family.lower(), "Serif"
+        )
+        weight = cairo.FONT_WEIGHT_BOLD if pt.bold else cairo.FONT_WEIGHT_NORMAL
+        cr.select_font_face(face, cairo.FONT_SLANT_NORMAL, weight)
+        cr.set_font_size(pt.effective_font_size)
+        cr.set_source_rgba(*col)
+        for g in pt.glyph_transforms:
+            cr.save()
+            cr.translate(float(g["x"]), float(g["y"]))
+            rot = float(g["rot_rad"])
+            if abs(rot) > 1e-6:
+                cr.rotate(rot)
+            cr.move_to(0.0, 0.0)
+            cr.show_text(str(g["char"]))
+            cr.restore()
         cr.restore()
 
     # Render TextWarpSpecs
     for tw in scene.warps:
-        col = _plate_ink_color(tw.color_rgba, plate, tw.spot_channel)
+        col = _plate_ink_color(tw.color_rgba, plate, tw.spot_channel, ucr=ucr)
         if col is None:
             continue
         cr.save()
@@ -1012,15 +3097,235 @@ def render_separation_plate(
     *,
     width: int | None = None,
     height: int | None = None,
+    ucr: bool = False,
 ) -> cairo.ImageSurface:
     """Render a deterministic composite or CMYK/spot separation plate ImageSurface."""
     w = max(64, int(width if width is not None else round(scene.width)))
     h = max(64, int(height if height is not None else round(scene.height)))
     surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, w, h)
     cr = cairo.Context(surf)
-    render_artline_context(cr, scene, plate=plate, width=float(w), height=float(h))
+    render_artline_context(cr, scene, plate=plate, width=float(w), height=float(h), ucr=ucr)
     surf.flush()
     return surf
+
+
+def render_layer_slide(
+    scene: ArtlineScene,
+    layer_id: str,
+    *,
+    plate: str = "composite",
+    width: int | None = None,
+    height: int | None = None,
+) -> cairo.ImageSurface:
+    """Render one foreground ArtlineLayer composited over its linked background layer."""
+    by_id = {ly.layer_id: ly for ly in scene.layers}
+    if layer_id not in by_id:
+        raise KeyError(f"Layer {layer_id!r} not found in scene")
+    fg = by_id[layer_id]
+    active_ids: list[str] = []
+    if fg.linked_bg_id and fg.linked_bg_id in by_id:
+        active_ids.extend(by_id[fg.linked_bg_id].path_ids)
+    active_ids.extend(fg.path_ids)
+    keep = set(active_ids)
+    sub_scene = ArtlineScene(
+        title=f"{scene.title} [{fg.name}]",
+        width=scene.width,
+        height=scene.height,
+        background_rgba=scene.background_rgba,
+        monochrome_halbwachs=scene.monochrome_halbwachs,
+        paths=[p for p in scene.paths if p.path_id in keep],
+        warps=list(scene.warps) if fg.visible else [],
+        mask_groups=[mg for mg in scene.mask_groups if not mg.layer_id or mg.layer_id in (fg.layer_id, fg.linked_bg_id)],
+        compound_paths=list(scene.compound_paths),
+        path_texts=list(scene.path_texts),
+        metadata=dict(scene.metadata),
+    )
+    return render_separation_plate(sub_scene, plate=plate, width=width, height=height)
+
+
+DEFAULT_HALFTONE_ANGLES: dict[str, float] = {
+    "C": 15.0,
+    "M": 75.0,
+    "Y": 0.0,
+    "K": 45.0,
+    "spot_blue": 30.0,
+    "spot_pink": 60.0,
+    "composite": 45.0,
+}
+
+
+def _draw_trim_marks(cr: cairo.Context, w: float, h: float, margin: float = 16.0) -> None:
+    """Draw press corner trim/crop marks around the live image box."""
+    cr.save()
+    cr.set_source_rgb(0.067, 0.067, 0.067)
+    cr.set_line_width(0.75)
+    m = margin
+    arm = 10.0
+    # Top-left, Top-right, Bottom-left, Bottom-right
+    for cx, cy, sx, sy in (
+        (m, m, -1.0, -1.0),
+        (w - m, m, 1.0, -1.0),
+        (m, h - m, -1.0, 1.0),
+        (w - m, h - m, 1.0, 1.0),
+    ):
+        cr.move_to(cx + sx * 2.0, cy)
+        cr.line_to(cx + sx * (2.0 + arm), cy)
+        cr.move_to(cx, cy + sy * 2.0)
+        cr.line_to(cx, cy + sy * (2.0 + arm))
+    cr.stroke()
+    cr.restore()
+
+
+def render_halftone_plate(
+    scene: ArtlineScene,
+    plate: str = "K",
+    *,
+    lpi: float = 45.0,
+    screen_angle: float | None = None,
+    spot_function: str = "dot",  # dot | line
+    ucr: bool = True,
+    trim_marks: bool = True,
+    width: int | None = None,
+    height: int | None = None,
+    dpi: float = 288.0,
+) -> cairo.ImageSurface:
+    """Procedural PostScript-style UCR halftone screening plate renderer."""
+    if plate not in VALID_SEPARATION_PLATES:
+        raise ValueError(f"Unknown separation plate {plate!r}")
+    if spot_function not in ("dot", "line"):
+        raise ValueError(f"Invalid spot_function {spot_function!r}; expected 'dot' or 'line'")
+    freq = max(5.0, min(200.0, float(lpi)))
+    ang_deg = DEFAULT_HALFTONE_ANGLES.get(plate, 45.0) if screen_angle is None else float(screen_angle)
+    w = max(64, int(width if width is not None else round(scene.width)))
+    h = max(64, int(height if height is not None else round(scene.height)))
+
+    # 1. Render continuous-tone UCR separation plate offscreen
+    src_surf = render_separation_plate(scene, plate=plate, width=w, height=h, ucr=ucr)
+    src_data = bytes(src_surf.get_data())
+    stride = src_surf.get_stride()
+
+    # 2. Screen onto a fresh plate surface at rotated cell spacing
+    cell = max(3.0, float(dpi) / freq)
+    out_surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, w, h)
+    cr = cairo.Context(out_surf)
+    cr.set_source_rgb(1.0, 1.0, 1.0)
+    cr.rectangle(0.0, 0.0, float(w), float(h))
+    cr.fill()
+
+    plate_ink_rgb = {
+        "C": (0.0, 0.68, 0.94),
+        "M": (0.90, 0.05, 0.55),
+        "Y": (0.95, 0.84, 0.04),
+        "K": (0.067, 0.067, 0.067),
+        "spot_blue": SPOT_BLUE_RGB,
+        "spot_pink": SPOT_PINK_RGB,
+        "composite": (0.067, 0.067, 0.067),
+    }[plate]
+
+    rad = math.radians(ang_deg)
+    ca, sa = math.cos(rad), math.sin(rad)
+    cx0, cy0 = w * 0.5, h * 0.5
+    diag = math.hypot(w, h) * 0.6
+    n_steps = int(math.ceil(diag / cell))
+
+    cr.set_source_rgb(*plate_ink_rgb)
+    for gy in range(-n_steps, n_steps + 1):
+        for gx in range(-n_steps, n_steps + 1):
+            ux = gx * cell
+            uy = gy * cell
+            px = cx0 + ux * ca - uy * sa
+            py = cy0 + ux * sa + uy * ca
+            ix = int(round(px))
+            iy = int(round(py))
+            if not (0 <= ix < w and 0 <= iy < h):
+                continue
+            off = iy * stride + ix * 4
+            b_ch, g_ch, r_ch, _a_ch = src_data[off : off + 4]
+            # Continuous-tone darkness relative to white paper
+            luma = (0.299 * r_ch + 0.587 * g_ch + 0.114 * b_ch) / 255.0
+            density = max(0.0, min(1.0, 1.0 - luma))
+            if density < 0.04:
+                continue
+            if spot_function == "dot":
+                radius = min(cell * 0.56, cell * math.sqrt(density / math.pi))
+                cr.arc(px, py, max(0.5, radius), 0.0, 2.0 * math.pi)
+                cr.fill()
+            else:
+                cr.save()
+                cr.translate(px, py)
+                cr.rotate(rad)
+                lw = max(0.5, cell * density * 0.92)
+                cr.rectangle(-cell * 0.52, -lw * 0.5, cell * 1.04, lw)
+                cr.fill()
+                cr.restore()
+
+    _draw_registration_marks(cr, float(w), float(h), f"{plate} {freq:.0f}LPI@{ang_deg:.0f}D")
+    if trim_marks:
+        _draw_trim_marks(cr, float(w), float(h))
+    out_surf.flush()
+    return out_surf
+
+
+def generate_postscript_halftone(
+    scene: ArtlineScene,
+    plate: str = "K",
+    *,
+    lpi: float = 65.0,
+    screen_angle: float | None = None,
+    spot_function: str = "dot",
+    ucr: bool = True,
+    trim_marks: bool = True,
+) -> str:
+    """Emit PostScript Level-2 halftone screening program (`setscreen`) with UCR & trim marks."""
+    if plate not in VALID_SEPARATION_PLATES:
+        raise ValueError(f"Unknown separation plate {plate!r}")
+    if spot_function not in ("dot", "line"):
+        raise ValueError(f"Invalid spot_function {spot_function!r}")
+    ang = DEFAULT_HALFTONE_ANGLES.get(plate, 45.0) if screen_angle is None else float(screen_angle)
+    spot_proc = (
+        "{ dup mul exch dup mul add 1 exch sub }"
+        if spot_function == "dot"
+        else "{ pop abs 1 exch sub }"
+    )
+    w, h = scene.width, scene.height
+    lines = [
+        "%!PS-Adobe-3.0",
+        "%%Creator: GEM Artline 2.0 Halftone Screener",
+        f"%%Title: {scene.title} [{plate}]",
+        f"%%BoundingBox: 0 0 {int(round(w))} {int(round(h))}",
+        f"% UCR={ucr} LPI={lpi:.1f} ANGLE={ang:.1f} SPOT={spot_function}",
+        f"{lpi:.2f} {ang:.2f} {spot_proc} setscreen",
+    ]
+    if trim_marks:
+        lines.append("% Trim marks")
+        lines.append("0 setgray 0.5 setlinewidth")
+        lines.append(f"newpath 6 16 moveto 14 16 lineto 16 6 moveto 16 14 lineto stroke")
+        lines.append(f"newpath {w - 14:.1f} 16 moveto {w - 6:.1f} 16 lineto {w - 16:.1f} 6 moveto {w - 16:.1f} 14 lineto stroke")
+    for bp in scene.paths:
+        fill_d = _plate_ink_density(bp.fill_rgba, plate, bp.spot_channel, ucr=ucr) if bp.fill_rgba is not None else 0.0
+        stroke_d = _plate_ink_density(bp.stroke_rgba, plate, bp.spot_channel, ucr=ucr) if bp.stroke_rgba is not None else 0.0
+        if fill_d < 0.02 and stroke_d < 0.02:
+            continue
+        lines.append("newpath")
+        for cmd, coords in bp.segments:
+            c = cmd.upper()
+            if c == "M" and len(coords) >= 2:
+                lines.append(f"{coords[0]:.2f} {h - coords[1]:.2f} moveto")
+            elif c == "L" and len(coords) >= 2:
+                lines.append(f"{coords[0]:.2f} {h - coords[1]:.2f} lineto")
+            elif c == "C" and len(coords) >= 6:
+                lines.append(
+                    f"{coords[0]:.2f} {h - coords[1]:.2f} {coords[2]:.2f} {h - coords[3]:.2f} "
+                    f"{coords[4]:.2f} {h - coords[5]:.2f} curveto"
+                )
+            elif c == "Z":
+                lines.append("closepath")
+        if fill_d >= 0.02:
+            lines.append(f"gsave {1.0 - fill_d:.3f} setgray fill grestore")
+        if stroke_d >= 0.02:
+            lines.append(f"{1.0 - stroke_d:.3f} setgray {bp.stroke_width:.2f} setlinewidth stroke")
+    lines.extend(["showpage", "%%EOF"])
+    return "\n".join(lines) + "\n"
 
 
 def export_svg(scene: ArtlineScene, out_path: str | Path) -> dict[str, Any]:
@@ -1028,44 +3333,124 @@ def export_svg(scene: ArtlineScene, out_path: str | Path) -> dict[str, Any]:
     out = Path(out_path)
     out.parent.mkdir(parents=True, exist_ok=True)
     bg_hex = _rgba_to_hex(scene.background_rgba)
-    lines: list[str] = [
-        '<?xml version="1.0" encoding="UTF-8"?>',
-        (
-            f'<svg xmlns="http://www.w3.org/2000/svg" '
-            f'width="{scene.width:.1f}" height="{scene.height:.1f}" '
-            f'viewBox="0 0 {scene.width:.1f} {scene.height:.1f}">'
-        ),
-        f"  <title>{xml_escape(scene.title)}</title>",
-        f'  <rect x="0" y="0" width="{scene.width:.1f}" height="{scene.height:.1f}" fill="{bg_hex}"/>',
-    ]
+    defs: list[str] = []
 
-    for bp in scene.paths:
+    def _register_fountain(fid: str, ff: FountainFill) -> str:
+        grad_id = f"grad_{fid}"
+        if ff.kind == "radial":
+            defs.append(
+                f'    <radialGradient id="{xml_escape(grad_id)}" '
+                f'cx="{ff.cx_frac * 100:.1f}%" cy="{ff.cy_frac * 100:.1f}%" r="{ff.radius_frac * 100:.1f}%">'
+            )
+            tag_end = "    </radialGradient>"
+        else:
+            ang = math.radians(ff.angle_deg)
+            x1 = 50.0 - 50.0 * math.cos(ang)
+            y1 = 50.0 - 50.0 * math.sin(ang)
+            x2 = 50.0 + 50.0 * math.cos(ang)
+            y2 = 50.0 + 50.0 * math.sin(ang)
+            defs.append(
+                f'    <linearGradient id="{xml_escape(grad_id)}" '
+                f'x1="{x1:.1f}%" y1="{y1:.1f}%" x2="{x2:.1f}%" y2="{y2:.1f}%">'
+            )
+            tag_end = "    </linearGradient>"
+        stops = [(i / 8.0, ff.sample_rgba(i / 8.0)) for i in range(9)] if ff.gradation == "log" else ff.stops
+        for pos, rgba in stops:
+            defs.append(
+                f'      <stop offset="{pos * 100:.1f}%" stop-color="{_rgba_to_hex(rgba)}" stop-opacity="{rgba[3]:.2f}"/>'
+            )
+        defs.append(tag_end)
+        return f"url(#{grad_id})"
+
+    body_lines: list[str] = []
+    allowed_ids = _visible_path_id_set(scene)
+
+    def _path_svg_line(bp: BezierPath, indent: str = "  ") -> str:
         d_str = bp.to_svg_d()
         stroke_attr = _rgba_to_hex(bp.stroke_rgba) if bp.stroke_rgba is not None else "none"
-        fill_attr = _rgba_to_hex(bp.fill_rgba) if bp.fill_rgba is not None else "none"
+        if bp.fountain_fill is not None:
+            fill_attr = _register_fountain(bp.path_id, bp.fountain_fill)
+        else:
+            fill_attr = _rgba_to_hex(bp.fill_rgba) if bp.fill_rgba is not None else "none"
         dash_attr = (
             f' stroke-dasharray="{",".join(f"{d:.1f}" for d in bp.dash_pattern)}"'
             if bp.dash_pattern
             else ""
         )
-        lines.append(
-            f'  <path id="{xml_escape(bp.path_id)}" d="{d_str}" '
+        return (
+            f'{indent}<path id="{xml_escape(bp.path_id)}" d="{d_str}" '
             f'stroke="{stroke_attr}" stroke-width="{bp.stroke_width:.2f}" '
             f'fill="{fill_attr}"{dash_attr}/>'
         )
+
+    for bp in scene.paths:
+        if allowed_ids is not None and bp.path_id not in allowed_ids:
+            continue
+        body_lines.append(_path_svg_line(bp))
+
+    for cp in scene.compound_paths:
+        d_str = cp.to_svg_d()
+        stroke_attr = _rgba_to_hex(cp.stroke_rgba) if cp.stroke_rgba is not None else "none"
+        if cp.fountain_fill is not None:
+            fill_attr = _register_fountain(cp.compound_id, cp.fountain_fill)
+        else:
+            fill_attr = _rgba_to_hex(cp.fill_rgba) if cp.fill_rgba is not None else "none"
+        dash_attr = (
+            f' stroke-dasharray="{",".join(f"{d:.1f}" for d in cp.dash_pattern)}"'
+            if cp.dash_pattern
+            else ""
+        )
+        body_lines.append(
+            f'  <path id="{xml_escape(cp.compound_id)}" d="{d_str}" fill-rule="{xml_escape(cp.fill_rule)}" '
+            f'stroke="{stroke_attr}" stroke-width="{cp.stroke_width:.2f}" fill="{fill_attr}"{dash_attr}/>'
+        )
+
+    for mg in scene.mask_groups:
+        clip_id = f"clip_{mg.group_id}"
+        defs.append(f'    <clipPath id="{xml_escape(clip_id)}">')
+        defs.append(f'      <path d="{mg.clip_path.to_svg_d()}"/>')
+        defs.append("    </clipPath>")
+        body_lines.append(f'  <g id="{xml_escape(mg.group_id)}" clip-path="url(#{xml_escape(clip_id)})">')
+        for tgt in mg.targets:
+            body_lines.append(_path_svg_line(tgt, indent="    "))
+        body_lines.append("  </g>")
+        if mg.draw_mask_border and mg.clip_path.stroke_rgba is not None:
+            border_bp = BezierPath.from_dict(mg.clip_path.to_dict())
+            border_bp.path_id = f"{mg.group_id}_border"
+            border_bp.fill_rgba = None
+            border_bp.fountain_fill = None
+            body_lines.append(_path_svg_line(border_bp))
+
+    for pt in scene.path_texts:
+        if pt.show_path:
+            body_lines.append(_path_svg_line(pt.bezier_path))
+        col_hex = _rgba_to_hex(pt.color_rgba)
+        fw = "bold" if pt.bold else "normal"
+        ff = xml_escape(pt.font_family)
+        body_lines.append(f'  <g data-path-text="{xml_escape(pt.fit_mode)}">')
+        for g in pt.glyph_transforms:
+            gx, gy = float(g["x"]), float(g["y"])
+            rot_deg = math.degrees(float(g["rot_rad"]))
+            tf = f"translate({gx:.2f},{gy:.2f})" + (f" rotate({rot_deg:.2f})" if abs(rot_deg) > 1e-4 else "")
+            body_lines.append(
+                f'    <text transform="{tf}" font-family="{ff}" '
+                f'font-size="{pt.effective_font_size:.1f}" font-weight="{fw}" fill="{col_hex}">'
+                f"{xml_escape(str(g['char']))}</text>"
+            )
+        body_lines.append("  </g>")
 
     for tw in scene.warps:
         col_hex = _rgba_to_hex(tw.color_rgba)
         fw = "bold" if tw.bold else "normal"
         ff = xml_escape(tw.font_family)
         if tw.mode == "straight" and abs(tw.letter_spacing) < 1e-6:
-            lines.append(
+            body_lines.append(
                 f'  <text x="{tw.x:.2f}" y="{tw.y:.2f}" font-family="{ff}" '
                 f'font-size="{tw.font_size:.1f}" font-weight="{fw}" fill="{col_hex}">'
                 f"{xml_escape(tw.text)}</text>"
             )
         else:
-            lines.append(f'  <g data-warp-mode="{xml_escape(tw.mode)}">')
+            body_lines.append(f'  <g data-warp-mode="{xml_escape(tw.mode)}">')
             for g in tw.compute_glyph_transforms():
                 x = float(g["x"])
                 y = float(g["y"])
@@ -1081,13 +3466,30 @@ def export_svg(scene: ArtlineScene, out_path: str | Path) -> dict[str, Any]:
                     tf_parts.append(f"matrix(1,{shy:.3f},{shx:.3f},1,0,0)")
                 if abs(sx - 1.0) > 1e-4 or abs(sy - 1.0) > 1e-4:
                     tf_parts.append(f"scale({sx:.3f},{sy:.3f})")
-                lines.append(
+                body_lines.append(
                     f'    <text transform="{" ".join(tf_parts)}" font-family="{ff}" '
                     f'font-size="{tw.font_size:.1f}" font-weight="{fw}" fill="{col_hex}">'
                     f"{xml_escape(str(g['char']))}</text>"
                 )
-            lines.append("  </g>")
+            body_lines.append("  </g>")
 
+    lines: list[str] = [
+        '<?xml version="1.0" encoding="UTF-8"?>',
+        (
+            f'<svg xmlns="http://www.w3.org/2000/svg" '
+            f'width="{scene.width:.1f}" height="{scene.height:.1f}" '
+            f'viewBox="0 0 {scene.width:.1f} {scene.height:.1f}">'
+        ),
+        f"  <title>{xml_escape(scene.title)}</title>",
+    ]
+    if defs:
+        lines.append("  <defs>")
+        lines.extend(defs)
+        lines.append("  </defs>")
+    lines.append(
+        f'  <rect x="0" y="0" width="{scene.width:.1f}" height="{scene.height:.1f}" fill="{bg_hex}"/>'
+    )
+    lines.extend(body_lines)
     lines.append("</svg>")
     raw = ("\n".join(lines) + "\n").encode("utf-8")
     out.write_bytes(raw)
@@ -1332,23 +3734,45 @@ class GemArtlineStudioView:
 __all__ = [
     "ARTLINE_STUDIO_CSS",
     "CONSTITUTIONAL_FLAGS",
+    "DEFAULT_HALFTONE_ANGLES",
     "HALBWACHS_INK_RGBA",
     "HALBWACHS_PAPER_RGBA",
+    "MAX_TLS_TOOLS",
     "SPOT_BLUE_RGB",
     "SPOT_PINK_RGB",
     "VALID_SEPARATION_PLATES",
     "VALID_WARP_MODES",
+    "ArtlineLayer",
     "ArtlineScene",
     "BezierPath",
+    "CompoundPath",
+    "ContainerMacroTool",
+    "FountainFill",
     "GemArtlineStudioView",
+    "GemToolboxSpec",
+    "MaskGroup",
+    "PathTextSpec",
+    "PixelIcon16",
     "TextWarpSpec",
+    "attach_text_to_path",
+    "autotrace_raster_to_beziers",
+    "autotrace_scan_buffer",
+    "blend_paths",
     "build_halbwachs_wrapper_scene",
+    "compute_polygon_signed_area",
+    "contour_winding",
+    "edit_bezier_node",
     "export_pdf",
     "export_png",
     "export_svg",
+    "generate_postscript_halftone",
     "load_artline_scene",
     "render_artline_context",
+    "render_halftone_plate",
+    "render_layer_slide",
     "render_separation_plate",
     "rgb_to_cmyk",
+    "rgb_to_cmyk_ucr",
+    "rolling_pin_skew",
     "save_artline_scene",
 ]

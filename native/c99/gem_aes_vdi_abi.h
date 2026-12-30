@@ -19,12 +19,12 @@
 extern "C" {
 #endif
 
-#define GEM_ABI_VERSION          0x0120u
+#define GEM_ABI_VERSION          0x0400u
 #define GEM_MAX_OBJECTS          256u
 #define GEM_MAX_IPC_QUEUE        128u
 #define GEM_MAX_TAPE_EVENTS      1024u
 
-/* Canonical Object Types (Ch. 2, pp. 66-76) */
+/* Canonical Object Types (Ch. 2, pp. 66-76 + AES 4.0 G_CICON) */
 #define GEM_G_BOX                20u
 #define GEM_G_TEXT               21u
 #define GEM_G_BOXTEXT            22u
@@ -38,6 +38,7 @@ extern "C" {
 #define GEM_G_FBOXTEXT           30u
 #define GEM_G_ICON               31u
 #define GEM_G_TITLE              32u
+#define GEM_G_CICON              33u
 
 /* Object Flags Bitmask */
 #define GEM_OF_NONE              0x0000u
@@ -60,17 +61,44 @@ extern "C" {
 #define GEM_OS_OUTLINED          0x0010u
 #define GEM_OS_SHADOWED          0x0020u
 
-/* Canonical 16-Byte (8-Word) AES Message Opcodes */
+/* Canonical 16-Byte (8-Word) AES & AES 4.0 / MagiC Message Opcodes */
 #define GEM_MN_SELECTED          10u
 #define GEM_WM_REDRAW            20u
 #define GEM_WM_TOPPED            21u
 #define GEM_WM_CLOSED            22u
+#define GEM_WM_FULLED            23u
+#define GEM_WM_ARROWED           24u
+#define GEM_WM_HSLID             25u
+#define GEM_WM_VSLID             26u
+#define GEM_WM_SIZED             27u
+#define GEM_WM_MOVED             28u
+#define GEM_WM_NEWTOP            29u
+#define GEM_WM_UNTOPPED          30u
+#define GEM_WM_ONTOP             31u
+#define GEM_WM_BOTTOMED          33u
+#define GEM_WM_ICONIFY           34u
+#define GEM_WM_UNICONIFY         35u
+#define GEM_WM_ALLICONIFY        36u
+#define GEM_WM_TOOLBAR           37u
 #define GEM_AC_OPEN              40u
 #define GEM_AC_CLOSE             41u
-#define GEM_MSG_NODE_FOCUS       0x4701u
-#define GEM_MSG_APERTURE_SET     0x4702u
-#define GEM_MSG_TAINT_ALERT      0x4703u
-#define GEM_MSG_POLICY_EVOLVE    0x4704u
+#define GEM_AP_TERM              50u
+#define GEM_AP_TFAIL             51u
+#define GEM_CH_EXIT              80u
+#define GEM_WM_SHADED            22360u
+#define GEM_WM_UNSHADED          22361u
+
+/* AV-Protocol reserved range (0x4700..0x47FF: do not collide) */
+#define GEM_AV_PROTOKOLL         0x4700u
+#define GEM_VA_PROTOSTATUS       0x4701u
+#define GEM_AV_GETSTATUS         0x4703u
+#define GEM_AV_STATUS            0x4704u
+
+/* Nuclide GEM Studio Typed IPC Extensions (relocated to 0x5801..0x5804) */
+#define GEM_MSG_NODE_FOCUS       0x5801u
+#define GEM_MSG_APERTURE_SET     0x5802u
+#define GEM_MSG_TAINT_ALERT      0x5803u
+#define GEM_MSG_POLICY_EVOLVE    0x5804u
 
 /* Form Dial Modes */
 #define GEM_FMD_START            0u

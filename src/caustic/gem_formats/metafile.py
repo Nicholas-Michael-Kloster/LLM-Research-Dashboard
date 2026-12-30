@@ -50,8 +50,23 @@ APPENDIX_F_METAFILE_FUNCTIONS: tuple[str, ...] = (
 )
 
 ESCAPE_SUBOPCODES: dict[int, str] = {
-    12: "v_curtext", 23: "v_bit_image", 98: "v_meta_extents", 99: "v_write_meta",
-    101: "vm_filename", 102: "v_fontinit",
+    12: "v_curtext", 23: "v_bit_image", 24: "vq_scan", 27: "v_orient",
+    28: "v_copies", 29: "v_tray", 32: "v_ps_halftone",
+    98: "v_meta_extents", 99: "v_write_meta",
+    100: "vm_filename", 101: "vm_filename", 102: "vs_bkcolor",
+    0x4844: "v_setrgbi", 0x4845: "v_topbot",
+}
+
+WRITE_META_SUBOPCODES: dict[int, str] = {
+    0: "vm_pagesize",
+    1: "vm_coords",
+    10: "vm_group",
+    32: "v_bez_qual",
+    49: "vm_no_line",
+    50: "vm_shadow_on",
+    51: "vm_shadow_off",
+    80: "vm_compound_area_start",
+    81: "vm_compound_area_end",
 }
 
 GDP_SUBOPCODES: dict[int, str] = {
@@ -274,6 +289,39 @@ def vm_pagesize_record(width_mm10: int, height_mm10: int) -> bytes:
 def vm_coords_record(llx: int, lly: int, urx: int, ury: int) -> bytes:
     """Pack VDI Escape 5/99 sub-opcode 1: vm_coords (Balma & Fitler Ch 6 CTRLMETA.C)."""
     return meta_record(5, integers=(1, int(llx), int(lly), int(urx), int(ury)), subcommand=99)
+
+
+def v_meta_extents_record(xmin: int, ymin: int, xmax: int, ymax: int) -> bytes:
+    """Pack VDI Escape 5/98: v_meta_extents."""
+    return meta_record(5, points=((float(xmin), float(ymin)), (float(xmax), float(ymax))), subcommand=98)
+
+
+def vm_filename_record(filename: str) -> bytes:
+    """Pack VDI Escape 5/100: vm_filename."""
+    chars = [ord(c) & 0x7F for c in str(filename)]
+    return meta_record(5, integers=chars, subcommand=100)
+
+
+def vm_group_record(begin: bool = True, group_id: int = 0) -> bytes:
+    """Pack Appendix C VDI Escape 5/99 sub-opcode 10: Semantic Group Start/End."""
+    return meta_record(5, integers=(10, 1 if begin else 0, int(group_id)), subcommand=99)
+
+
+def vm_no_line_record(enabled: bool = True) -> bytes:
+    """Pack Appendix C VDI Escape 5/99 sub-opcode 49: No-Line Stroke Suppression."""
+    return meta_record(5, integers=(49, 1 if enabled else 0), subcommand=99)
+
+
+def vm_shadow_record(enabled: bool = True, dx: int = 4, dy: int = 4) -> bytes:
+    """Pack Appendix C VDI Escape 5/99 sub-opcodes 50/51: Non-Destructive Shadow On/Off."""
+    if enabled:
+        return meta_record(5, integers=(50, int(dx), int(dy)), subcommand=99)
+    return meta_record(5, integers=(51,), subcommand=99)
+
+
+def vm_compound_area_record(begin: bool = True) -> bytes:
+    """Pack Appendix C VDI Escape 5/99 sub-opcodes 80/81: Start/End Compound Draw Area."""
+    return meta_record(5, integers=(80 if begin else 81,), subcommand=99)
 
 
 def write_gem(
@@ -532,8 +580,11 @@ def decode_gem_metafile(data: bytes) -> dict[str, Any]:
     rec_count = 0
     op_hist: collections.Counter[str] = collections.Counter()
     esc_hist: collections.Counter[str] = collections.Counter()
+    wm_hist: collections.Counter[str] = collections.Counter()
     gdp_hist: collections.Counter[str] = collections.Counter()
     text_samples: list[str] = []
+    meta_filenames: list[str] = []
+    meta_extents_list: list[list[int]] = []
     eof_marker = False
     truncated = False
 
@@ -556,6 +607,19 @@ def decode_gem_metafile(data: bytes) -> dict[str, Any]:
         op_hist[op_name] += 1
         if op == 5:
             esc_hist[ESCAPE_SUBOPCODES.get(subop, f"esc_{subop}")] += 1
+            if subop == 98 and nptsin >= 2:
+                pts_ext = struct.unpack_from("<4h", data, pos + 8)
+                meta_extents_list.append(list(pts_ext))
+            elif subop == 99 and nintin >= 1:
+                intin_off = pos + 8 + 4 * nptsin
+                wm_sub = struct.unpack_from("<h", data, intin_off)[0]
+                wm_hist[WRITE_META_SUBOPCODES.get(wm_sub, f"wm_{wm_sub}")] += 1
+            elif subop in (100, 101) and nintin >= 1:
+                intin_off = pos + 8 + 4 * nptsin
+                chars = struct.unpack_from(f"<{nintin}H", data, intin_off)
+                fname = "".join(chr(c & 0x7F) for c in chars if 32 <= (c & 0x7F) < 127).strip()
+                if fname:
+                    meta_filenames.append(fname)
         elif op == 11:
             gdp_hist[GDP_SUBOPCODES.get(subop, f"gdp_{subop}")] += 1
             if subop == 10 and nintin > 2 and len(text_samples) < 12:
@@ -590,6 +654,9 @@ def decode_gem_metafile(data: bytes) -> dict[str, Any]:
         "trailing_bytes": max(0, len(data) - pos),
         "top_opcodes": dict(op_hist.most_common(12)),
         "escapes": dict(esc_hist.most_common(10)),
+        "write_meta_subops": dict(wm_hist.most_common(12)),
+        "meta_filenames": meta_filenames,
+        "meta_extents": meta_extents_list,
         "gdps": dict(gdp_hist.most_common(10)),
         "text_samples": text_samples,
     }
@@ -611,12 +678,58 @@ def read_gem_document(data: bytes) -> dict[str, Any]:
     marker_height = 6
     marker_color = 1
     filled_points = None
+    group_stack: list[int] = []
+    no_line = False
+    shadow_state: dict[str, int] | None = None
+    compound_area_depth = 0
+    meta_filenames: list[str] = []
+    meta_extents: list[int] | None = None
+
+    def _tag_scene(obj: dict[str, Any]) -> dict[str, Any]:
+        if group_stack:
+            obj["groupId"] = group_stack[-1]
+        if no_line:
+            obj["noLine"] = True
+        if shadow_state is not None:
+            obj["shadow"] = dict(shadow_state)
+        if compound_area_depth > 0:
+            obj["compoundArea"] = compound_area_depth
+        return obj
 
     for record in parsed["records"]:
         command = record["command"]
         subcommand = record["subcommand"]
         integers = record["integers"]
         points = record["points"]
+        if command == 5:
+            if subcommand == 98 and len(points) >= 2:
+                meta_extents = [points[0][0], points[0][1], points[1][0], points[1][1]]
+            elif subcommand in (100, 101) and integers:
+                fname = "".join(chr(v & 0x7F) for v in integers if 32 <= (v & 0x7F) < 127).strip()
+                if fname:
+                    meta_filenames.append(fname)
+            elif subcommand == 99 and integers:
+                wm_op = int(integers[0])
+                if wm_op == 10:  # Group
+                    flag = int(integers[1]) if len(integers) >= 2 else (0 if group_stack else 1)
+                    if flag > 0:
+                        gid = int(integers[2]) if len(integers) >= 3 else (len(group_stack) + 1)
+                        group_stack.append(gid)
+                    elif group_stack:
+                        group_stack.pop()
+                elif wm_op == 49:  # No-Line
+                    no_line = bool(integers[1]) if len(integers) >= 2 else True
+                elif wm_op == 50:  # Shadow On
+                    dx = int(integers[1]) if len(integers) >= 2 else 4
+                    dy = int(integers[2]) if len(integers) >= 3 else 4
+                    shadow_state = {"dx": dx, "dy": dy}
+                elif wm_op == 51:  # Shadow Off
+                    shadow_state = None
+                elif wm_op == 80:  # Start Compound Area
+                    compound_area_depth += 1
+                elif wm_op == 81:  # End Compound Area
+                    compound_area_depth = max(0, compound_area_depth - 1)
+            continue
         if command == 15 and integers:
             line_type = int(integers[0])
         elif command == 16 and points:
@@ -688,7 +801,7 @@ def read_gem_document(data: bytes) -> dict[str, Any]:
                 is_round = subcommand in (8, 9)
                 is_hollow = True if subcommand == 8 else (False if subcommand == 9 else hollow)
                 objects.append(
-                    {
+                    _tag_scene({
                         "id": f"A{len(objects) + 1:06d}",
                         "layer": 1,
                         "kind": "rectangle",
@@ -703,7 +816,7 @@ def read_gem_document(data: bytes) -> dict[str, Any]:
                         "fillInterior": fill_interior,
                         "fillStyle": fill_style,
                         "width": width,
-                    }
+                    })
                 )
             elif subcommand == 4 and len(points) >= 2:
                 # v_circle
@@ -826,7 +939,7 @@ def read_gem_document(data: bytes) -> dict[str, Any]:
                 item.update({"points": [{"x": x, "y": y} for x, y in points], "closed": closed, "smooth": False})
                 if command == 9:
                     item["hollow"] = False
-            objects.append(item)
+            objects.append(_tag_scene(item))
             filled_points = points if command == 9 else None
 
     return {
@@ -843,6 +956,8 @@ def read_gem_document(data: bytes) -> dict[str, Any]:
             "bbox": [parsed["xmin"], parsed["ymin"], parsed["xmax"], parsed["ymax"]],
             "page_mm_tenths": [parsed["xpage"], parsed["ypage"]],
             "coord_system": [parsed["xminc"], parsed["yminc"], parsed["xmaxc"], parsed["ymaxc"]],
+            "meta_extents": meta_extents,
+            "meta_filenames": meta_filenames,
         },
     }
 
@@ -930,3 +1045,144 @@ def spatial_scene_to_gem_metafile(scene_graph: dict[str, Any]) -> bytes:
 
 def import_gem(path: Path) -> dict[str, Any]:
     return read_gem_document(path.read_bytes())
+
+
+# ---------------------------------------------------------------------------
+# .OUT Compound-Document (<ESC><ESC>GEM,x,y,w,h,PATH) & OUTPUT.APP .LIS Queue
+# ---------------------------------------------------------------------------
+
+
+def parse_gem_out_document(data: str | bytes) -> dict[str, Any]:
+    """Parse a GEM `.OUT` compound-document stream containing `<ESC><ESC>GEM,x,y,w,h,PATH` directives.
+
+    Accepts both raw binary `\\x1b\\x1bGEM,x,y,w,h,PATH` and literal `<ESC><ESC>GEM,x,y,w,h,PATH`.
+    """
+    text = data.decode("ascii", "replace") if isinstance(data, (bytes, bytearray)) else str(data)
+    blocks: list[dict[str, Any]] = []
+    embeds: list[dict[str, Any]] = []
+    for line_no, raw_ln in enumerate(text.splitlines(), start=1):
+        stripped = raw_ln.strip()
+        prefix = None
+        if stripped.startswith("\x1b\x1bGEM,"):
+            prefix = "\x1b\x1bGEM,"
+        elif stripped.upper().startswith("<ESC><ESC>GEM,"):
+            prefix = stripped[:14]
+        if prefix is not None:
+            rest = stripped[len(prefix):]
+            parts = [p.strip() for p in rest.split(",")]
+            if len(parts) < 5:
+                raise ValueError(f"Line {line_no}: malformed .OUT GEM embed directive (expected x,y,w,h,PATH)")
+            embed = {
+                "kind": "gem_embed",
+                "line_no": line_no,
+                "x": float(parts[0]),
+                "y": float(parts[1]),
+                "w": float(parts[2]),
+                "h": float(parts[3]),
+                "path": parts[4],
+                "options": parts[5:],
+            }
+            blocks.append(embed)
+            embeds.append(embed)
+        else:
+            blocks.append({"kind": "text", "line_no": line_no, "text": raw_ln})
+    return {
+        "format": "GEM_OUT_COMPOUND",
+        "block_count": len(blocks),
+        "embed_count": len(embeds),
+        "embeds": embeds,
+        "blocks": blocks,
+    }
+
+
+def serialize_gem_out_document(blocks: list[dict[str, Any]], *, binary_esc: bool = True) -> bytes:
+    """Serialize structured text + GEM embed blocks into a GEM `.OUT` compound document."""
+    esc = "\x1b\x1b" if binary_esc else "<ESC><ESC>"
+    lines: list[str] = []
+    for blk in blocks:
+        if blk.get("kind") == "gem_embed":
+            x = _number(float(blk.get("x", 0.0)))
+            y = _number(float(blk.get("y", 0.0)))
+            w = _number(float(blk.get("w", 100.0)))
+            h = _number(float(blk.get("h", 100.0)))
+            path = str(blk.get("path", "")).strip()
+            opts = [str(o).strip() for o in (blk.get("options") or ()) if str(o).strip()]
+            tail = ("," + ",".join(opts)) if opts else ""
+            lines.append(f"{esc}GEM,{x},{y},{w},{h},{path}{tail}")
+        else:
+            lines.append(str(blk.get("text", "")))
+    return ("\r\n".join(lines) + "\r\n").encode("ascii", "replace")
+
+
+OUTPUT_LIS_MAX_ENTRIES = 36
+
+
+def parse_output_lis(data: str | bytes) -> dict[str, Any]:
+    """Parse an authentic GEM `OUTPUT.APP` batch queue `.LIS` file (strictly 1..36 entries)."""
+    text = data.decode("ascii", "replace") if isinstance(data, (bytes, bytearray)) else str(data)
+    entries: list[dict[str, Any]] = []
+    options: dict[str, str] = {}
+    for raw_ln in text.splitlines():
+        ln = raw_ln.strip()
+        if not ln or ln.startswith(";"):
+            continue
+        if ln.startswith("#") and "=" in ln:
+            k, v = ln[1:].split("=", 1)
+            options[k.strip().upper()] = v.strip()
+            continue
+        # Each entry line: PATH[,copies[,pause_flag[,device]]]
+        parts = [p.strip() for p in ln.split(",") if p.strip() != ""]
+        if not parts:
+            continue
+        path = parts[0]
+        copies = int(parts[1]) if len(parts) >= 2 and parts[1].isdigit() else 1
+        pause = (parts[2].upper() in ("1", "Y", "YES", "PAUSE")) if len(parts) >= 3 else False
+        device = parts[3] if len(parts) >= 4 else options.get("DEVICE", "PRINTER")
+        entries.append({
+            "index": len(entries) + 1,
+            "path": path,
+            "copies": max(1, copies),
+            "pause": pause,
+            "device": device,
+        })
+    if not (1 <= len(entries) <= OUTPUT_LIS_MAX_ENTRIES):
+        raise ValueError(
+            f"OUTPUT.APP .LIS queue must contain 1..{OUTPUT_LIS_MAX_ENTRIES} entries (got {len(entries)})"
+        )
+    return {
+        "format": "GEM_OUTPUT_LIS",
+        "entry_count": len(entries),
+        "max_entries": OUTPUT_LIS_MAX_ENTRIES,
+        "options": options,
+        "entries": entries,
+    }
+
+
+def serialize_output_lis(
+    entries: list[dict[str, Any] | str],
+    *,
+    options: dict[str, Any] | None = None,
+) -> str:
+    """Serialize 1..36 file entries into an authentic GEM `OUTPUT.APP` `.LIS` batch queue."""
+    if not (1 <= len(entries) <= OUTPUT_LIS_MAX_ENTRIES):
+        raise ValueError(
+            f"OUTPUT.APP .LIS queue requires 1..{OUTPUT_LIS_MAX_ENTRIES} entries (got {len(entries)})"
+        )
+    lines: list[str] = ["; GEM OUTPUT.APP Batch Queue (.LIS)"]
+    for k, v in (options or {}).items():
+        lines.append(f"#{str(k).strip().upper()}={str(v).strip()}")
+    for item in entries:
+        if isinstance(item, str):
+            lines.append(item.strip())
+        else:
+            p = str(item["path"]).strip()
+            copies = max(1, int(item.get("copies", 1)))
+            pause = "1" if item.get("pause") else "0"
+            dev = str(item.get("device") or "").strip()
+            if dev:
+                lines.append(f"{p},{copies},{pause},{dev}")
+            elif copies != 1 or item.get("pause"):
+                lines.append(f"{p},{copies},{pause}")
+            else:
+                lines.append(p)
+    return "\r\n".join(lines) + "\r\n"

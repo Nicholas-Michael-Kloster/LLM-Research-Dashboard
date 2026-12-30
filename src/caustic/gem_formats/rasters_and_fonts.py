@@ -18,8 +18,9 @@ FONT_FLAG_BITS: dict[int, str] = {
     0x02: "HORIZ_OFFSET_TABLE",
     0x04: "BIG_ENDIAN_FORM",
     0x08: "MONOSPACE",
-    0x10: "EXTENDED_HEADER",
+    0x10: "PAGED_FONT",
     0x20: "COMPRESSED_BITMAP",
+    0x2000: "FULL_ID",
 }
 
 RSC_GTYPES: dict[int, str] = {
@@ -40,7 +41,7 @@ RSC_STATES: dict[int, str] = {
 
 
 def decode_gem_font(data: bytes) -> dict[str, Any]:
-    """Decode an 88-byte little-endian PC GEM GDOS font header and glyph offset bounds."""
+    """Decode an 88-byte GEM 2.0 or full 152-byte GEM/3.1 GDOS font header and glyph offset bounds."""
     if len(data) < 88:
         raise ValueError(f"truncated GEM font ({len(data)} B < 88 B)")
     font_id, point_size = struct.unpack_from("<HH", data, 0)
@@ -57,10 +58,32 @@ def decode_gem_font(data: bytes) -> dict[str, Any]:
     if last_ade < first_ade or last_ade > 512:
         raise ValueError(f"invalid ADE range {first_ade}..{last_ade}")
 
+    # Full 152-byte GEM/3.1 GDOS font header detection (backwards-compatible with 88-byte GEM 2.0)
+    is_paged = bool(flags & 0x0010)
+    compressed = bool(flags & 0x0020)
+    has_full_id = bool(flags & 0x2000)
+    is_gem31_152 = (
+        len(data) >= 152
+        and (
+            is_paged
+            or compressed
+            or has_full_id
+            or (char_off >= 152 and font_data_off >= 152)
+        )
+    )
+    next_sect: int | None = None
+    full_id: int | None = None
+    compressed_size: int | None = None
+    if is_gem31_152:
+        next_sect = struct.unpack_from("<I", data, 88)[0]
+        full_id = struct.unpack_from("<H", data, 110)[0]
+        compressed_size = struct.unpack_from("<H", data, 150)[0]
+    elif len(data) >= 92 and is_paged:
+        next_sect = struct.unpack_from("<I", data, 88)[0]
+
     glyph_count = last_ade - first_ade + 1
     expected_cot_bytes = (glyph_count + 1) * 2
     expected_bitmap_bytes = form_width * form_height
-    compressed = bool(flags & 0x20)
     cot_valid = char_off + expected_cot_bytes <= len(data)
     bitmap_valid = (
         (font_data_off < len(data))
@@ -78,8 +101,11 @@ def decode_gem_font(data: bytes) -> dict[str, Any]:
 
     return {
         "format": "GEM_GDOS_FONT",
+        "header_version": "GEM_3_1_152B" if is_gem31_152 else "GEM_2_0_88B",
+        "header_bytes": 152 if is_gem31_152 else 88,
         "size": len(data),
         "font_id": font_id,
+        "full_id": full_id if is_gem31_152 else None,
         "point_size": point_size,
         "face_name": name,
         "first_ade": first_ade,
@@ -92,6 +118,10 @@ def decode_gem_font(data: bytes) -> dict[str, Any]:
         },
         "flags_raw": flags,
         "flags": [lbl for bit, lbl in FONT_FLAG_BITS.items() if flags & bit],
+        "is_paged": is_paged,
+        "has_full_id": has_full_id,
+        "next_sect": next_sect,
+        "compressed_size": compressed_size,
         "horiz_table_off": horiz_off,
         "char_off_table_off": char_off,
         "font_data_off": font_data_off,
@@ -163,19 +193,25 @@ def _decode_img_rle(
 
 
 def decode_gem_img(data: bytes) -> dict[str, Any]:
-    """Decode big-endian GEM .IMG / .XIMG raster headers and validate RLE scanlines."""
+    """Decode big-endian GEM .IMG (8-word & 9-word GEM/3.1 grayscale) / .XIMG headers and validate RLE."""
     if len(data) < 16:
         raise ValueError(f"truncated GEM IMG ({len(data)} B < 16 B)")
     ver, hwords, planes, pat_len, pw, ph, sw, sh = struct.unpack_from(">8H", data, 0)
     if ver != 1 or hwords < 8 or hwords * 2 > len(data):
         raise ValueError(f"invalid GEM IMG header ver={ver} hwords={hwords}")
     is_ximg = hwords >= 11 and data[16:20] == b"XIMG"
+    has_word8 = (hwords >= 9) and (not is_ximg) and (len(data) >= 18)
+    word8 = struct.unpack_from(">H", data, 16)[0] if has_word8 else None
+    grayscale_flag = bool(word8 & 0x0001) if word8 is not None else False
     rle = _decode_img_rle(data, hwords * 2, sw, sh, planes, pat_len)
     return {
         "format": "GEM_XIMG" if is_ximg else "GEM_IMG",
         "size": len(data),
         "version": ver,
         "header_words": hwords,
+        "gem31_extended_header": has_word8,
+        "header_word8": word8,
+        "grayscale_flag": grayscale_flag,
         "planes": planes,
         "pattern_len": pat_len,
         "pixel_size_um": [pw, ph],
@@ -474,14 +510,27 @@ def _rle_encode_plane_row(row_bytes: bytes) -> bytes:
     return bytes(out)
 
 
-def encode_gem_img_rle(width: int, height: int, pixels: list[list[int]], *, planes: int = 4) -> bytes:
-    """Encode an indexed pixel grid (`height x width`, values 0..(2^planes-1)) to big-endian GEM `.IMG` RLE."""
+def encode_gem_img_rle(
+    width: int,
+    height: int,
+    pixels: list[list[int]],
+    *,
+    planes: int = 4,
+    grayscale: bool = False,
+) -> bytes:
+    """Encode an indexed pixel grid (`height x width`, values 0..(2^planes-1)) to big-endian GEM `.IMG` RLE.
+
+    When `grayscale=True`, emits the 9-word GEM/3.1 `.IMG` header with `word[8] bit 0 = 1`.
+    """
     if width <= 0 or height <= 0 or len(pixels) != height:
         raise ValueError("invalid pixel grid dimensions for GEM .IMG")
     if planes not in (1, 4, 8):
         raise ValueError("GEM .IMG planes must be 1, 4, or 8")
     row_bytes_len = (width + 7) // 8
-    header = struct.pack(">8H", 1, 8, planes, 2, 85, 85, width, height)
+    if grayscale:
+        header = struct.pack(">9H", 1, 9, planes, 2, 85, 85, width, height, 0x0001)
+    else:
+        header = struct.pack(">8H", 1, 8, planes, 2, 85, 85, width, height)
 
     # Pre-pack each scanline's bitplanes so identical rows can use vertical repeat (00 00 FF cnt)
     packed_rows: list[bytes] = []
@@ -800,4 +849,151 @@ def compile_gem_rsc(spec: dict[str, Any]) -> dict[str, Any]:
         "nstring": len(free_str_offs),
         "header_h": "\n".join(h_lines) + "\n",
         "rsh_c": "\n".join(rsh_lines) + "\n",
+    }
+
+
+# ---------------------------------------------------------------------------
+# GEM RCS .DFN Symbol Metadata Codec & LOCKED-Mode CI Invariant Verifier
+# ---------------------------------------------------------------------------
+
+DFN_SYMBOL_TYPES: dict[int, str] = {
+    0: "OBJECT",
+    1: "DIALOG_TREE",
+    2: "MENU_TREE",
+    3: "ALERT_STRING",
+    4: "FREE_STRING",
+    5: "FREE_IMAGE",
+}
+_DFN_TYPE_TO_CODE: dict[str, int] = {v: k for k, v in DFN_SYMBOL_TYPES.items()}
+
+
+def encode_rcs_dfn(symbols: list[dict[str, Any]]) -> bytes:
+    """Encode GEM RCS `.DFN` symbol metadata table (4-byte count header + 14-byte LE entries).
+
+    Each entry: `<BBH10s` = `(obj_idx, tree_idx, sym_type_code, name_padded_10B)`.
+    """
+    out = bytearray(struct.pack("<HH", len(symbols) & 0xFFFF, 0))
+    for sym in symbols:
+        obj_idx = int(sym.get("obj_idx", 0)) & 0xFF
+        tree_idx = int(sym.get("tree_idx", 0)) & 0xFF
+        raw_t = sym.get("sym_type", 0)
+        if isinstance(raw_t, str):
+            t_code = _DFN_TYPE_TO_CODE.get(raw_t.upper(), 0)
+        else:
+            t_code = int(raw_t) & 0xFFFF
+        name_b = re.sub(r"[^A-Za-z0-9_]", "_", str(sym.get("name", ""))).upper().encode("ascii", "replace")[:9]
+        name_padded = name_b + b"\x00" * (10 - len(name_b))
+        out.extend(struct.pack("<BBH10s", obj_idx, tree_idx, t_code, name_padded))
+    return bytes(out)
+
+
+def decode_rcs_dfn(data: bytes) -> dict[str, Any]:
+    """Decode a GEM RCS `.DFN` symbol metadata file into structured symbol descriptors."""
+    import hashlib
+
+    if len(data) < 4:
+        raise ValueError(f"truncated RCS .DFN ({len(data)} B < 4 B)")
+    count, reserved = struct.unpack_from("<HH", data, 0)
+    expected = 4 + count * 14
+    if expected > len(data):
+        raise ValueError(f"RCS .DFN truncated: declares {count} symbols ({expected} B) > {len(data)} B")
+    symbols: list[dict[str, Any]] = []
+    for i in range(count):
+        obj_idx, tree_idx, t_code, raw_name = struct.unpack_from("<BBH10s", data, 4 + i * 14)
+        name = raw_name.split(b"\x00", 1)[0].decode("ascii", "replace").strip()
+        symbols.append({
+            "index": i,
+            "obj_idx": obj_idx,
+            "tree_idx": tree_idx,
+            "sym_type_code": t_code,
+            "sym_type": DFN_SYMBOL_TYPES.get(t_code, f"TYPE_{t_code}"),
+            "name": name,
+        })
+    return {
+        "format": "GEM_RCS_DFN",
+        "size": len(data),
+        "reserved": reserved,
+        "symbol_count": len(symbols),
+        "symbols": symbols,
+        "sha384": hashlib.sha384(data).hexdigest(),
+    }
+
+
+def verify_rsc_locked_invariant(
+    old_rsc: bytes,
+    new_rsc: bytes,
+    *,
+    dfn_bytes: bytes | None = None,
+) -> dict[str, Any]:
+    """RCS LOCKED-mode CI check guaranteeing copy/label edits never shift `.RSH` object indices.
+
+    Verifies that tree count, object count, root indices, sibling/child/tail rings,
+    depth, object types, and structural flags (`LASTOB`, `RBUTTON`, `EXIT`, `EDITABLE`,
+    `SELECTABLE`) are 100% invariant between `old_rsc` and `new_rsc`, while logging
+    every permitted label/copy edit.
+    """
+    import hashlib
+
+    old_dec = decode_gem_rsc(old_rsc)
+    new_dec = decode_gem_rsc(new_rsc)
+    violations: list[str] = []
+    text_edits: list[dict[str, Any]] = []
+
+    if old_dec["ntree"] != new_dec["ntree"]:
+        violations.append(f"tree count changed: {old_dec['ntree']} -> {new_dec['ntree']}")
+    if old_dec["nobs"] != new_dec["nobs"]:
+        violations.append(f"object count changed: {old_dec['nobs']} -> {new_dec['nobs']}")
+
+    structural_flags = {"LASTOB", "RBUTTON", "EXIT", "EDITABLE", "SELECTABLE"}
+    for t_old, t_new in zip(old_dec["trees"], new_dec["trees"]):
+        tid = t_old["tree"]
+        if t_old["root_index"] != t_new["root_index"]:
+            violations.append(f"tree {tid}: root_index shifted {t_old['root_index']} -> {t_new['root_index']}")
+        if len(t_old["objects"]) != len(t_new["objects"]):
+            violations.append(f"tree {tid}: object count changed {len(t_old['objects'])} -> {len(t_new['objects'])}")
+            continue
+        for o_old, o_new in zip(t_old["objects"], t_new["objects"]):
+            oid = o_old["i"]
+            for fld in ("i", "type", "ext_type", "next", "head", "tail", "depth"):
+                if o_old[fld] != o_new[fld]:
+                    violations.append(f"tree {tid} obj {oid}: {fld} shifted {o_old[fld]!r} -> {o_new[fld]!r}")
+            sf_old = set(o_old.get("flags", ())) & structural_flags
+            sf_new = set(o_new.get("flags", ())) & structural_flags
+            if sf_old != sf_new:
+                violations.append(f"tree {tid} obj {oid}: structural flags changed {sorted(sf_old)} -> {sorted(sf_new)}")
+            old_txt = o_old.get("text") or (o_old.get("tedinfo") or {}).get("text")
+            new_txt = o_new.get("text") or (o_new.get("tedinfo") or {}).get("text")
+            if old_txt != new_txt:
+                text_edits.append({"tree": tid, "obj_idx": oid, "old_text": old_txt, "new_text": new_txt})
+
+    dfn_checked = 0
+    if dfn_bytes is not None:
+        dfn = decode_rcs_dfn(dfn_bytes)
+        for sym in dfn["symbols"]:
+            t_idx = sym["tree_idx"]
+            o_idx = sym["obj_idx"]
+            if sym["sym_type_code"] in (0, 1, 2):
+                dfn_checked += 1
+                if t_idx >= len(old_dec["trees"]) or t_idx >= len(new_dec["trees"]):
+                    violations.append(f"DFN symbol {sym['name']}: tree_idx {t_idx} out of range")
+                    continue
+                old_objs = old_dec["trees"][t_idx]["objects"]
+                new_objs = new_dec["trees"][t_idx]["objects"]
+                if o_idx >= len(old_objs) or o_idx >= len(new_objs):
+                    violations.append(f"DFN symbol {sym['name']}: obj_idx {o_idx} out of range in tree {t_idx}")
+                elif old_objs[o_idx]["type"] != new_objs[o_idx]["type"]:
+                    violations.append(
+                        f"DFN symbol {sym['name']} (tree={t_idx}, obj={o_idx}): type changed "
+                        f"{old_objs[o_idx]['type']} -> {new_objs[o_idx]['type']}"
+                    )
+
+    return {
+        "locked_invariant_ok": len(violations) == 0,
+        "violations": violations,
+        "text_edits": text_edits,
+        "tree_count": new_dec["ntree"],
+        "object_count": new_dec["nobs"],
+        "dfn_symbols_checked": dfn_checked,
+        "old_sha384": hashlib.sha384(old_rsc).hexdigest(),
+        "new_sha384": hashlib.sha384(new_rsc).hexdigest(),
     }

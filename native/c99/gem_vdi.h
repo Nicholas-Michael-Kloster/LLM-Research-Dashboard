@@ -41,6 +41,8 @@ extern "C" {
 #define GEM_VDI_MAX_POLY_VERTS       256u
 #define GEM_VDI_MAX_BEZ_OUT          512u
 #define GEM_VDI_CONTOUR_STACK_CAP    512u
+#define GEM_VDI_GLYPH_CACHE_CAP      32u
+#define GEM_VDI_GLYPH_CACHE_MAGIC    0x47434348u /* "GCCH" */
 
 /* Status codes */
 typedef enum gem_vdi_status {
@@ -110,18 +112,42 @@ typedef enum gem_vdi_status {
 #define VDI_OP_VQIN_MODE       115
 #define VDI_OP_VQT_EXTENT      116
 #define VDI_OP_VQT_WIDTH       117
+#define VDI_OP_VEX_TIMV        118
 #define VDI_OP_VST_LOAD_FONTS  119
 #define VDI_OP_VST_UNLOAD_FONTS 120
 #define VDI_OP_VRT_CPYFM       121
 #define VDI_OP_V_SHOW_C        122
 #define VDI_OP_V_HIDE_C        123
 #define VDI_OP_VQ_MOUSE        124
+#define VDI_OP_VEX_BUTV        125
+#define VDI_OP_VEX_MOTV        126
+#define VDI_OP_VEX_CURV        127
 #define VDI_OP_VQ_KEY_S        128
 #define VDI_OP_VS_CLIP         129
 #define VDI_OP_VQT_NAME        130
 #define VDI_OP_VQT_FONTINFO    131
 #define VDI_OP_VQT_JUSTIFIED   132
+#define VDI_OP_VS_GRAYOVERRIDE 133
+#define VDI_OP_V_PAT_ROTATE    134
+/* FSM-GDOS / NVDI Core Opcodes (240..255) */
+#define VDI_OP_VQT_F_EXTENT    240
+#define VDI_OP_V_FTEXT         241
+#define VDI_OP_V_KILLOUTLINE   242
+#define VDI_OP_V_GETOUTLINE    243
+#define VDI_OP_VST_ERROR       245
+#define VDI_OP_VST_ARBPT       246
+#define VDI_OP_VQT_ADVANCE     247
+#define VDI_OP_VQT_DEVINFO     248
+#define VDI_OP_V_SAVECACHE     249
+#define VDI_OP_V_LOADCACHE     250
+#define VDI_OP_V_FLUSHCACHE    251
+#define VDI_OP_VST_SETSIZE     252
+#define VDI_OP_VST_SKEW        253
+#define VDI_OP_VQT_CACHESIZE   255
 #define VDI_OP_GDOS_ESCAPE     (-1)
+
+/* GDOS Escape (-1) sub-opcodes */
+#define VDI_GDOS_SET_APP_BUFF  6
 
 /* GDP sub-opcodes (opcode 11, contrl[5]) */
 #define VDI_GDP_BAR            1
@@ -134,13 +160,55 @@ typedef enum gem_vdi_status {
 #define VDI_GDP_RBOX           8
 #define VDI_GDP_RFBOX          9
 #define VDI_GDP_JUSTIFIED      10
+#define VDI_GDP_ETEXT          11
 #define VDI_GDP_BEZ_CTRL       13
 
 /* Escape sub-opcodes (opcode 5, contrl[5]) */
 #define VDI_ESC_CHCELLS        1
+#define VDI_ESC_EXIT_CUR       2
+#define VDI_ESC_ENTER_CUR      3
+#define VDI_ESC_CURUP          4
+#define VDI_ESC_CURDOWN        5
+#define VDI_ESC_CURRIGHT       6
+#define VDI_ESC_CURLEFT        7
+#define VDI_ESC_CURHOME        8
+#define VDI_ESC_EEOS           9
+#define VDI_ESC_EEOL           10
+#define VDI_ESC_CURADDRESS     11
+#define VDI_ESC_CURTEXT        12
+#define VDI_ESC_RVON           13
+#define VDI_ESC_RVOFF          14
+#define VDI_ESC_Q_CURADDRESS   15
+#define VDI_ESC_Q_TABSTATUS    16
+#define VDI_ESC_HARDCOPY       17
+#define VDI_ESC_DSPCUR         18
+#define VDI_ESC_RMCUR          19
+#define VDI_ESC_OUTPUT_WINDOW  21
+#define VDI_ESC_CLEAR_DISP_LIST 22
+#define VDI_ESC_BIT_IMAGE      23
+#define VDI_ESC_VQ_SCAN        24
+#define VDI_ESC_ORIENT         27
+#define VDI_ESC_COPIES         28
+#define VDI_ESC_TRAY           29
+#define VDI_ESC_PS_HALFTONE    32
 #define VDI_ESC_META_EXTENTS   98
 #define VDI_ESC_WRITE_META     99
+#define VDI_ESC_VM_FILENAME_100 100
 #define VDI_ESC_VM_FILENAME    101
+#define VDI_ESC_VS_BKCOLOR     102
+#define VDI_ESC_SETRGBI        0x4844
+#define VDI_ESC_TOPBOT         0x4845
+
+/* v_write_meta (5-99) semantic sub-opcodes */
+#define VDI_WM_PAGESIZE        0
+#define VDI_WM_COORDS          1
+#define VDI_WM_GROUP           10
+#define VDI_WM_BEZ_QUAL        32
+#define VDI_WM_NO_LINE         49
+#define VDI_WM_SHADOW_ON       50
+#define VDI_WM_SHADOW_OFF      51
+#define VDI_WM_COMPOUND_START  80
+#define VDI_WM_COMPOUND_END    81
 
 /* Writing modes (vswr_mode) */
 #define VDI_MD_REPLACE         1
@@ -186,10 +254,12 @@ typedef enum gem_vdi_status {
 #define VDI_COORD_RC           2
 
 /* Built-in device ID classes (Digital Research ASSIGN.SYS convention) */
-#define VDI_DEV_SCREEN_ARGB32  1   /* 1..9: ARGB32 screen framebuffer */
-#define VDI_DEV_PRINTER_MONO1  21  /* 21..29: 1-bit monochrome raster/printer */
-#define VDI_DEV_METAFILE_GEM   31  /* 31..39: 0xFFFF v400 .GEM metafile */
-#define VDI_DEV_SVG_VECTOR     41  /* 41..49: Lossless SVG 1.1 vector output */
+#define VDI_DEV_SCREEN_ARGB32    1   /* 1..9: ARGB32 screen framebuffer */
+#define VDI_DEV_PRINTER_MONO1    21  /* 21..29: 1-bit monochrome raster/printer */
+#define VDI_DEV_METAFILE_GEM     31  /* 31..39: 0xFFFF v400 .GEM metafile */
+#define VDI_DEV_SVG_VECTOR       41  /* 41..49: Lossless SVG 1.1 vector output */
+#define VDI_DEV_MEMORY_OFFSCREEN 61  /* 61..69: MEMORY.SYS offscreen memory workstation */
+#define VDI_DEV_IMG_RASTER       91  /* 91..99: IMG.SYS raster sink */
 
 /* All 16 vro_cpyfm Boolean Raster Ops */
 #define VDI_ALL_WHITE          0
@@ -243,6 +313,24 @@ typedef struct gem_vdi_rect {
 
 /* Caller-supplied stream write callback for Metafile / SVG / custom vector drivers */
 typedef int32_t (*gem_vdi_write_fn)(void *user, const uint8_t *data, size_t len);
+
+/* Chainable physical-workstation interrupt vector hook (vex_timv/butv/motv/curv) */
+typedef void (*gem_vdi_hook_fn)(void *user, int16_t a, int16_t b);
+
+typedef struct gem_vdi_vec_hook {
+    gem_vdi_hook_fn fn;
+    void           *user;
+} gem_vdi_vec_hook_t;
+
+/* Bounded zero-heap FSM-GDOS / NVDI glyph cache entry */
+typedef struct gem_vdi_glyph_cache_entry {
+    uint16_t font_id;
+    uint16_t point_size;
+    uint16_t glyph_ch;
+    int16_t  adv_x;
+    uint16_t adv_rem;
+    uint16_t hits;
+} gem_vdi_glyph_cache_entry_t;
 
 /* GDOS Bitmap Font Descriptor (supports built-in strikes & loaded .FNT/.VGA files) */
 typedef struct gem_vdi_font {
@@ -414,6 +502,72 @@ struct gem_vdi_wk {
     uint64_t                    spans_drawn;
     uint64_t                    pixels_drawn;
     uint64_t                    clipped_rejects;
+
+    /* GEM/3.1 + GSX + Escape + FSM-GDOS / NVDI Extended State */
+    int16_t  valuator_val;      /* 1..100 */
+    int16_t  valuator_status;   /* 0=none, 1=updated, 2=terminated */
+    int16_t  choice_key;        /* 1..N */
+    int16_t  choice_status;     /* 0=none, 1=choice, 2=non-choice */
+    uint8_t  input_string[64];
+    uint16_t input_string_len;
+    int16_t  string_status;
+    uint8_t  locator_moved;
+
+    /* Alpha cursor / GSX escape state (5-2..19) */
+    uint8_t  alpha_mode;
+    uint8_t  alpha_rev_video;
+    uint8_t  tablet_present;
+    int16_t  alpha_row;         /* 1-based */
+    int16_t  alpha_col;         /* 1-based */
+    uint32_t hardcopy_count;
+    uint32_t disp_list_clears;
+    uint32_t alpha_chars_written;
+    int16_t  scan_band_h;       /* vq_scan slice height (default 64) */
+    int16_t  page_orient;       /* 0=portrait, 1=landscape */
+    int16_t  page_copies;       /* >= 1 */
+    int16_t  tray_in;
+    int16_t  tray_out;
+    int16_t  ps_ht_type;        /* 0=dot, 1=line, 2=ellipse */
+    int16_t  ps_ht_angle;       /* tenths of degree */
+    int16_t  ps_ht_lpi;         /* lines per inch */
+    int16_t  bg_color;          /* vs_bkcolor */
+    int16_t  band_top;          /* v_topbot */
+    int16_t  band_bot;
+    uint16_t direct_rgb1000[3]; /* v_setrgbi */
+    gem_vdi_rect_t output_win;  /* v_output_window */
+    int16_t  meta_extents[4];   /* v_meta_extents */
+    int16_t  meta_coords[4];    /* vm_coords */
+    int16_t  meta_group_depth;  /* v_write_meta 10 */
+    uint8_t  meta_no_line;      /* v_write_meta 49 */
+    uint8_t  meta_shadow_on;    /* v_write_meta 50/51 */
+    int16_t  meta_shadow_dx;
+    int16_t  meta_shadow_dy;
+    int16_t  meta_compound_depth; /* v_write_meta 80/81 */
+    char     meta_filename[64]; /* vm_filename */
+    char     bit_image_path[64];/* v_bit_image */
+
+    /* Chainable physical-workstation interrupt vector hooks */
+    gem_vdi_vec_hook_t hook_timv;
+    gem_vdi_vec_hook_t hook_butv;
+    gem_vdi_vec_hook_t hook_motv;
+    gem_vdi_vec_hook_t hook_curv;
+    int16_t            timer_tick_ms;
+
+    /* GEM/3.1 precision vector & attributes */
+    int32_t *app_bez_buf;       /* caller-owned Bezier scratch arena (v_set_app_buff) */
+    uint16_t app_bez_cap;       /* max (x,y) point pairs in app_bez_buf */
+    int16_t  gray_override;     /* -1=off, 0..1000 tenths-% */
+    int16_t  pat_rotate;        /* 0, 90, 180, 270 */
+
+    /* FSM-GDOS / NVDI outline typography state */
+    int16_t  arb_pt;            /* >0 arbitrary point size */
+    int16_t  arb_setsize;       /* >0 horizontal char width */
+    uint8_t  text_mirror_x;     /* negative vst_arbpt / vst_setsize */
+    int16_t  text_skew_10;      /* -900..+900 tenths of deg */
+    uint8_t  outline_active;
+    int16_t  fsm_error_mode;    /* 0=off, 1=screen, 2=app var */
+    int16_t  fsm_last_error;
+    int16_t *fsm_error_ptr;
 };
 
 /* Zero-Heap Caller-Owned VDI Engine Context (Zero Globals) */
@@ -426,6 +580,9 @@ struct gem_vdi_ctx {
     uint16_t                    font_count;
     const gem_vdi_driver_ops_t *custom_drivers[GEM_VDI_MAX_DRIVERS];
     uint16_t                    custom_driver_count;
+    /* Bounded persistent glyph cache (v_savecache/loadcache/flushcache/vqt_cachesize) */
+    gem_vdi_glyph_cache_entry_t glyph_cache[GEM_VDI_GLYPH_CACHE_CAP];
+    uint16_t                    glyph_cache_count;
     /* Scratch arenas for zero-heap polygon clipping, AET scanline, Bezier, & contour fill */
     int32_t                     poly_clip_a[GEM_VDI_MAX_POLY_VERTS * 2];
     int32_t                     poly_clip_b[GEM_VDI_MAX_POLY_VERTS * 2];
@@ -475,6 +632,12 @@ int32_t  gem_vdi_get_stats(const gem_vdi_ctx_t *ctx, int16_t handle,
 /* Update synthetic mouse/keyboard state for input functions (vq_mouse, vq_key_s, vsm_locator) */
 int32_t  gem_vdi_set_input_state(gem_vdi_ctx_t *ctx, int16_t handle,
                                  int16_t mx, int16_t my, int16_t buttons, int16_t key_shift);
+/* Update GKS logical input state (Valuator, Choice, String) & fire timer tick */
+int32_t  gem_vdi_set_gks_input(gem_vdi_ctx_t *ctx, int16_t handle,
+                               int16_t valuator_val, int16_t valuator_status,
+                               int16_t choice_key, int16_t choice_status,
+                               const char *str, int16_t str_status);
+int32_t  gem_vdi_fire_timer_tick(gem_vdi_ctx_t *ctx, int16_t handle, int16_t tick_count);
 
 /* =========================================================================
  * Direct C Bindings (Canonical Digital Research GEM VDI Function Set)
@@ -563,6 +726,60 @@ int16_t  gem_vqt_fontinfo(gem_vdi_ctx_t *ctx, int16_t handle, int16_t *min_ade, 
                           int16_t distances[5], int16_t *max_width, int16_t effects[3]);
 int16_t  gem_v_get_pixel(gem_vdi_ctx_t *ctx, int16_t handle, int16_t x, int16_t y,
                          int16_t *pel, int16_t *index);
+
+/* Cellarray, GKS Input, Justified Hit-Test, Vector Hooks, GEM/3.1 & FSM-GDOS / NVDI Bindings */
+void     gem_v_cellarray(gem_vdi_ctx_t *ctx, int16_t handle, const int16_t xy[4],
+                         int16_t row_length, int16_t el_used, int16_t num_rows,
+                         int16_t wrt_mode, const int16_t *colarray);
+void     gem_vq_cellarray(gem_vdi_ctx_t *ctx, int16_t handle, const int16_t xy[4],
+                          int16_t row_length, int16_t num_rows,
+                          int16_t *el_used, int16_t *rows_used, int16_t *status,
+                          int16_t *colarray);
+int16_t  gem_vsin_mode(gem_vdi_ctx_t *ctx, int16_t handle, int16_t dev_type, int16_t mode);
+int16_t  gem_vqin_mode(gem_vdi_ctx_t *ctx, int16_t handle, int16_t dev_type);
+int16_t  gem_vqt_justified(gem_vdi_ctx_t *ctx, int16_t handle, int16_t x, int16_t y,
+                           const char *str, int16_t length, int16_t word_space,
+                           int16_t char_space, int16_t *offsets_xy, int16_t max_chars);
+int16_t  gem_vex_timv(gem_vdi_ctx_t *ctx, int16_t handle, gem_vdi_hook_fn new_fn, void *new_user,
+                      gem_vdi_hook_fn *old_fn, void **old_user, int16_t *tick_ms);
+void     gem_vex_butv(gem_vdi_ctx_t *ctx, int16_t handle, gem_vdi_hook_fn new_fn, void *new_user,
+                      gem_vdi_hook_fn *old_fn, void **old_user);
+void     gem_vex_motv(gem_vdi_ctx_t *ctx, int16_t handle, gem_vdi_hook_fn new_fn, void *new_user,
+                      gem_vdi_hook_fn *old_fn, void **old_user);
+void     gem_vex_curv(gem_vdi_ctx_t *ctx, int16_t handle, gem_vdi_hook_fn new_fn, void *new_user,
+                      gem_vdi_hook_fn *old_fn, void **old_user);
+int16_t  gem_v_bez_qual(gem_vdi_ctx_t *ctx, int16_t handle, int16_t prcnt);
+int16_t  gem_v_set_app_buff(gem_vdi_ctx_t *ctx, int16_t handle, int32_t *buf, uint16_t cap_pts);
+void     gem_v_etext(gem_vdi_ctx_t *ctx, int16_t handle, int16_t x, int16_t y,
+                     const char *str, const int16_t *offsets_xy);
+int16_t  gem_vs_grayoverride(gem_vdi_ctx_t *ctx, int16_t handle, int16_t gray_1000);
+int16_t  gem_v_pat_rotate(gem_vdi_ctx_t *ctx, int16_t handle, int16_t angle_deg);
+int16_t  gem_vsf_xperimeter(gem_vdi_ctx_t *ctx, int16_t handle, int16_t vis, int16_t style);
+int16_t  gem_vst_ex_load_fonts(gem_vdi_ctx_t *ctx, int16_t handle, int16_t select,
+                               int16_t font_max, int16_t font_free, int16_t *out_free);
+void     gem_vq_scan(gem_vdi_ctx_t *ctx, int16_t handle, int16_t *g_slice, int16_t *g_page,
+                     int16_t *a_slice, int16_t *a_page, int16_t *div_fac);
+void     gem_vqt_f_extent(gem_vdi_ctx_t *ctx, int16_t handle, const char *str, int16_t extent[8]);
+void     gem_v_ftext(gem_vdi_ctx_t *ctx, int16_t handle, int16_t x, int16_t y, const char *str);
+void     gem_v_killoutline(gem_vdi_ctx_t *ctx, int16_t handle);
+int16_t  gem_v_getoutline(gem_vdi_ctx_t *ctx, int16_t handle, uint8_t ch,
+                          int16_t *xy_out, uint8_t *bez_out, int16_t max_pts);
+int16_t  gem_vst_error(gem_vdi_ctx_t *ctx, int16_t handle, int16_t mode, int16_t *errorvar);
+int16_t  gem_vst_arbpt(gem_vdi_ctx_t *ctx, int16_t handle, int16_t point,
+                       int16_t *char_w, int16_t *char_h, int16_t *cell_w, int16_t *cell_h);
+void     gem_vqt_advance(gem_vdi_ctx_t *ctx, int16_t handle, uint8_t ch,
+                         int16_t *x_adv, int16_t *y_adv, int16_t *x_rem, int16_t *y_rem);
+int16_t  gem_vqt_devinfo(gem_vdi_ctx_t *ctx, int16_t handle, int16_t devnum,
+                         int16_t *dev_open, char name_out[64]);
+int16_t  gem_v_savecache(gem_vdi_ctx_t *ctx, int16_t handle, uint8_t *buf, int16_t cap_bytes,
+                         int16_t *entries_saved);
+int16_t  gem_v_loadcache(gem_vdi_ctx_t *ctx, int16_t handle, const uint8_t *buf, int16_t len_bytes,
+                         int16_t append_flag);
+int16_t  gem_v_flushcache(gem_vdi_ctx_t *ctx, int16_t handle);
+int16_t  gem_vst_setsize(gem_vdi_ctx_t *ctx, int16_t handle, int16_t point,
+                         int16_t *char_w, int16_t *char_h, int16_t *cell_w, int16_t *cell_h);
+int16_t  gem_vst_skew(gem_vdi_ctx_t *ctx, int16_t handle, int16_t skew_10);
+int32_t  gem_vqt_cachesize(gem_vdi_ctx_t *ctx, int16_t handle, int16_t which_cache);
 
 #ifdef __cplusplus
 }

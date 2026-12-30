@@ -114,6 +114,39 @@ except Exception:
     gfd = None
 
 try:
+    from caustic import gem_protocols as gproto
+except Exception:
+    gproto = None
+
+try:
+    from caustic import gem_vdi as gvdi
+except Exception:
+    gvdi = None
+
+try:
+    from caustic import gem_aes_kernel as gaes
+except Exception:
+    gaes = None
+
+try:
+    from caustic import gem_artline_studio as gart
+except Exception:
+    gart = None
+
+_GEM4_PROTOCOL_BUS = None
+
+
+def _get_gem4_protocol_bus():
+    global _GEM4_PROTOCOL_BUS
+    if gproto is None:
+        return None
+    if _GEM4_PROTOCOL_BUS is None:
+        bus = gproto.GemEcosystemProtocolBus()
+        bus.cpx.boot_init_all()
+        _GEM4_PROTOCOL_BUS = bus
+    return _GEM4_PROTOCOL_BUS
+
+try:
     from caustic import gem_reactor as grc
 except Exception:
     grc = None
@@ -798,6 +831,8 @@ def build_desktop_html(worlds_dir: Path = DEFAULT_WORLDS_DIR) -> Path:
   #stage.dual-pane-mode .gem-win.sister-win { position: relative !important; left: auto !important; top: auto !important; width: 100% !important; height: 100% !important; min-width: 0; min-height: 0; }
   .gem-win.hidden { display: none; }
   .gem-win.maximized { left: 94px !important; top: 6px !important; width: calc(100% - 102px) !important; height: calc(100% - 14px) !important; }
+  .gem-win.shaded { height: auto !important; min-height: 0 !important; }
+  .gem-win.shaded .win-info, .gem-win.shaded .win-body { display: none !important; }
   .win-title { height: 24px; background: var(--title-bg); color: var(--title-fg); display: flex; align-items: center; justify-content: space-between; padding: 0 3px; font-size: 12px; font-weight: bold; border-bottom: 2px solid var(--border); cursor: move; gap: 6px; }
   .win-title.inactive { background: var(--title-inactive); }
   .win-label { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: center; }
@@ -990,6 +1025,9 @@ def build_desktop_html(worlds_dir: Path = DEFAULT_WORLDS_DIR) -> Path:
       </div>
       <div class="tos-icon" onclick="openMetacogViz('lcb_llm')" title="O:\\A_TAU_VIZ: Operational Metacognition &amp; Accessible Volume A_tau(p) / K_phi(p) 4-Panel Visual Layer">
         <div class="tos-glyph">O:</div>A_TAU VIZ
+      </div>
+      <div class="tos-icon" onclick="openGem4Desk('protocols')" title="Q:\\GEM4: GEM 4.0 Protocols (OLGA, Drag&amp;Drop, AV, BubbleGEM), XCONTROL .CPX, C99 VDI 3.1 CellArray &amp; Tier 3 Studios">
+        <div class="tos-glyph">Q:</div>GEM 4.0
       </div>
     </nav>
 
@@ -1887,6 +1925,88 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
       </div>
     </section>
 
+    <!-- WING 17B: Q:\\GEM4 (GEM 4.0 PROTOCOLS, XCONTROL .CPX, C99 VDI 3.1 CELLARRAY & TIER 3 STUDIOS) -->
+    <section class="gem-win hidden" id="win-gem4" style="left:82px;top:24px;width:980px;height:620px;z-index:492;">
+      <div class="win-title">
+        <span class="win-gadget" onclick="closeWin('win-gem4')">x</span>
+        <span class="win-label">Q:\\GEM4 :: GEM 4.0 Protocols (OLGA · Drag&amp;Drop · .CPX) · C99 VDI 3.1 · Tier 3 Studios</span>
+        <span class="win-gadget" onclick="maxWin('win-gem4')">^</span>
+      </div>
+      <div class="win-info" id="gem4-info">Double-click any window titlebar for AES 4.0 WM_SHADED roll-up · 41 GEM Books Build (Advisory Only)</div>
+      <div class="win-body" style="gap:6px;">
+        <div class="row" style="gap:5px;flex-wrap:wrap;align-items:center;">
+          <button class="gem-btn active" id="gem4-tab-protocols" onclick="setGem4Tab('protocols')">1. Protocols &amp; Cookie Jar</button>
+          <button class="gem-btn" id="gem4-tab-cpx" onclick="setGem4Tab('cpx')">2. XCONTROL .CPX</button>
+          <button class="gem-btn" id="gem4-tab-vdi" onclick="setGem4Tab('vdi')">3. C99 VDI 3.1 CellArray</button>
+          <button class="gem-btn" id="gem4-tab-studios" onclick="setGem4Tab('studios')">4. Tier 3 Studios</button>
+          <span class="status-pill" id="gem4-status-pill">Ready</span>
+        </div>
+
+        <div id="gem4-pane-protocols" style="display:flex;flex-direction:column;gap:6px;flex:1;min-height:0;">
+          <div class="row" style="gap:6px;flex-wrap:wrap;">
+            <button class="gem-btn" onclick="loadGem4Status()">Refresh Protocol Bus</button>
+            <button class="gem-btn active" onclick="runGem4Demo()">Run Live OLGA + DragDrop + BubbleGEM Demo</button>
+          </div>
+          <div class="split-2" style="flex:1;min-height:0;">
+            <div class="panel" style="overflow:auto;max-height:450px;">
+              <strong>System Cookie Jar (_p_cookies) · XBRA · AES 4.0 Bus</strong>
+              <pre id="gem4-proto-json" style="font-size:10.5px;white-space:pre-wrap;margin-top:6px;">Loading GEM 4.0 protocol bus...</pre>
+            </div>
+            <div class="panel" style="overflow:auto;max-height:450px;">
+              <strong>Live Protocol Handshake &amp; BubbleGEM Provenance Receipt</strong>
+              <pre id="gem4-demo-out" style="font-size:10.5px;white-space:pre-wrap;margin-top:6px;">Click Run Live OLGA + DragDrop + BubbleGEM Demo to verify end-to-end SHA-384 hot-linking and format negotiation.</pre>
+            </div>
+          </div>
+        </div>
+
+        <div id="gem4-pane-cpx" style="display:none;flex-direction:column;gap:6px;flex:1;min-height:0;">
+          <div class="row" style="gap:6px;flex-wrap:wrap;align-items:center;">
+            <button class="gem-btn" onclick="invokeGem4Cpx('TAUC','set',{tau:0.14,phi4_commit:0.58})">TAUC: Set tau=0.14</button>
+            <button class="gem-btn" onclick="invokeGem4Cpx('TAUC','set',{tau:0.12,phi4_commit:0.55})">TAUC: Reset tau=0.12</button>
+            <button class="gem-btn" onclick="invokeGem4Cpx('LUME','set',{band_1khz_db:2.0})">LUME: +2dB 1kHz</button>
+            <button class="gem-btn" onclick="invokeGem4Cpx('MONM','set',{mode:'sm124'})">MONM: SM124 Mono</button>
+            <button class="gem-btn" onclick="invokeGem4Cpx('MONM','set',{mode:'obsidian'})">MONM: Obsidian Dark</button>
+            <button class="gem-btn" onclick="invokeGem4Cpx('EBPF','status',{})">EBPF: Inspect Policy</button>
+          </div>
+          <pre id="gem4-cpx-out" style="flex:1;overflow:auto;max-height:440px;font-size:10.5px;padding:8px;border:1px solid #334;background:#070c16;color:#d6f5e3;">Loading XCONTROL .CPX Control Panel applets...</pre>
+        </div>
+
+        <div id="gem4-pane-vdi" style="display:none;flex-direction:column;gap:6px;flex:1;min-height:0;">
+          <div class="row" style="gap:6px;flex-wrap:wrap;align-items:center;">
+            <button class="gem-btn active" onclick="loadGem4CellArray(8,12)">Render 8x12 C99 v_cellarray Heatmap</button>
+            <button class="gem-btn" onclick="loadGem4CellArray(12,16)">Render 12x16 C99 v_cellarray Heatmap</button>
+            <span class="status-pill" id="gem4-vdi-pill">Freestanding C99 libgem_vdi.so</span>
+          </div>
+          <div class="split-2" style="flex:1;min-height:0;">
+            <div class="panel" style="text-align:center;">
+              <strong>Freestanding Zero-Heap C99 v_cellarray (Op 10) Framebuffer</strong>
+              <img id="gem4-vdi-img" alt="C99 v_cellarray Heatmap" style="margin-top:6px;width:100%;max-width:440px;border:1px solid #263654;background:#070c16;" />
+            </div>
+            <div class="panel" style="overflow:auto;max-height:440px;">
+              <strong>vq_cellarray (Op 27) Readback &amp; vqt_devinfo (Op 248)</strong>
+              <pre id="gem4-vdi-out" style="font-size:10.5px;white-space:pre-wrap;margin-top:6px;">Click Render to execute native C99 v_cellarray + vq_cellarray readback.</pre>
+            </div>
+          </div>
+        </div>
+
+        <div id="gem4-pane-studios" style="display:none;flex-direction:column;gap:6px;flex:1;min-height:0;">
+          <div class="row" style="gap:6px;flex-wrap:wrap;align-items:center;">
+            <button class="gem-btn active" onclick="runGem4Demo()">Render Artline 2.0 Blend Homotopy + Studio Status</button>
+          </div>
+          <div class="split-2" style="flex:1;min-height:0;">
+            <div class="panel" style="text-align:center;">
+              <strong>Artline 2.0 Combine Algebra: 7-Step Cubic Bezier Blend</strong>
+              <div id="gem4-artline-svg" style="margin-top:6px;border:1px solid #263654;background:#070c16;padding:6px;min-height:220px;"></div>
+            </div>
+            <div class="panel" style="overflow:auto;max-height:440px;">
+              <strong>Tier 3 Studios Verified Feature Matrix</strong>
+              <pre id="gem4-studios-out" style="font-size:10.5px;white-space:pre-wrap;margin-top:6px;">Loading Tier 3 Studio receipts...</pre>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <!-- WING 18: O:\\A_TAU_VIZ (OPERATIONAL METACOGNITION & ACCESSIBLE VOLUME 4-PANEL VISUAL LAYER v2.0) -->
     <section class="gem-win hidden" id="win-metacog" style="left:64px;top:16px;width:1040px;height:680px;z-index:495;">
       <div class="win-title">
@@ -2079,8 +2199,78 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
     document.querySelectorAll(".gem-win").forEach(w => {
       w.addEventListener("mousedown", () => focusWin(w));
       const t = w.querySelector(".win-title");
-      if (t) makeDraggable(w, t, true);
+      if (t) {
+        makeDraggable(w, t, true);
+        t.addEventListener("dblclick", (e) => {
+          if (e.target.classList.contains("win-gadget")) return;
+          w.classList.toggle("shaded");
+          const shaded = w.classList.contains("shaded");
+          logAES(shaded ? 22360 : 22361, 1, [shaded ? 1 : 0, 0, 0, 0, 0]);
+        });
+      }
     });
+
+    // --- Q:\\GEM4: GEM 4.0 Protocols, XCONTROL .CPX, C99 VDI 3.1 CellArray & Tier 3 Studios ---
+    window.openGem4Desk = (tab) => {
+      openWin("win-gem4");
+      setGem4Tab(tab || "protocols");
+      loadGem4Status();
+    };
+    window.setGem4Tab = (tab) => {
+      ["protocols", "cpx", "vdi", "studios"].forEach(k => {
+        const p = document.getElementById(`gem4-pane-${k}`);
+        const b = document.getElementById(`gem4-tab-${k}`);
+        if (p) p.style.display = (k === tab) ? "flex" : "none";
+        if (b) b.classList.toggle("active", k === tab);
+      });
+      if (tab === "vdi") loadGem4CellArray(8, 12);
+      if (tab === "cpx") invokeGem4Cpx("TAUC", "status", {});
+      if (tab === "studios") runGem4Demo();
+    };
+    window.loadGem4Status = async () => {
+      if (!IS_HTTP) return;
+      const r = await fetch("/api/rome/gem4/status");
+      if (!r.ok) return;
+      const d = await r.json();
+      const pill = document.getElementById("gem4-status-pill");
+      if (pill) pill.textContent = `Cookies: ${Object.keys(d.cookie_jar || {}).length} · CPX: ${(d.cpx_applets || []).length} · SHA-384 ${String(d.sha384 || "").slice(0, 12)}`;
+      const pre = document.getElementById("gem4-proto-json");
+      if (pre) pre.textContent = JSON.stringify(d, null, 2);
+    };
+    window.invokeGem4Cpx = async (cpxId, action, paramsObj) => {
+      if (!IS_HTTP) return;
+      const q = new URLSearchParams({ id: cpxId, action: action || "status", params: JSON.stringify(paramsObj || {}) });
+      const r = await fetch(`/api/rome/gem4/cpx?${q.toString()}`);
+      if (!r.ok) return;
+      const d = await r.json();
+      const pre = document.getElementById("gem4-cpx-out");
+      if (pre) pre.textContent = JSON.stringify(d, null, 2);
+      logAES(0x4701, 1, [0, 0, 0, 0, 0]);
+    };
+    window.loadGem4CellArray = async (rows, cols) => {
+      if (!IS_HTTP) return;
+      const r = await fetch(`/api/rome/gem4/cellarray?rows=${rows || 8}&cols=${cols || 12}`);
+      if (!r.ok) return;
+      const d = await r.json();
+      const img = document.getElementById("gem4-vdi-img");
+      if (img && d.png_data_url) img.src = d.png_data_url;
+      const pill = document.getElementById("gem4-vdi-pill");
+      if (pill) pill.textContent = `${d.rows}x${d.cols} C99 v_cellarray | SHA-384 ${String(d.framebuffer_sha384 || "").slice(0, 12)}`;
+      const pre = document.getElementById("gem4-vdi-out");
+      if (pre) pre.textContent = JSON.stringify({ rows: d.rows, cols: d.cols, framebuffer_sha384: d.framebuffer_sha384, vq_cellarray_readback: d.readback, devinfo: d.devinfo }, null, 2);
+    };
+    window.runGem4Demo = async () => {
+      if (!IS_HTTP) return;
+      const r = await fetch("/api/rome/gem4/demo");
+      if (!r.ok) return;
+      const d = await r.json();
+      const out = document.getElementById("gem4-demo-out");
+      if (out) out.textContent = JSON.stringify(d.protocols_demo || d, null, 2);
+      const svgBox = document.getElementById("gem4-artline-svg");
+      if (svgBox && d.artline_blend_svg) svgBox.innerHTML = d.artline_blend_svg;
+      const stOut = document.getElementById("gem4-studios-out");
+      if (stOut) stOut.textContent = JSON.stringify(d.studios_summary || {}, null, 2);
+    };
 
     // --- Menus ---
     document.querySelectorAll(".menu-item").forEach(item => {
@@ -7625,6 +7815,166 @@ def make_handler(worlds_dir: Path):
                 except Exception as exc:
                     self._send_json(HTTPStatus.BAD_REQUEST, _error_json(exc))
                     return
+            if path == "/api/rome/gem4/status":
+                bus = _get_gem4_protocol_bus()
+                if bus is None:
+                    self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, _error_json("gem_protocols unavailable"))
+                    return
+                snap = bus.status_snapshot()
+                cpx_snap = bus.cpx.snapshot()
+                xbra_info = {}
+                if gaes is not None:
+                    try:
+                        jar = gaes.SystemCookieJar()
+                        jar.set("GEM4", 0x0400)
+                        jar.set("XBRA", 0x0100)
+                        jar.set("OLGA", 0x0150)
+                        jar.set("BGEM", 0x0100)
+                        xbra_info = {"cookie_jar_entries": jar.snapshot(), "isa_opcode_count": len(gaes.AES_VDI_ISA_CATALOG)}
+                    except Exception:
+                        xbra_info = {}
+                self._send_json(
+                    HTTPStatus.OK,
+                    {
+                        "ok": True,
+                        "contract": snap.get("contract"),
+                        "cookie_jar": snap.get("cookie_jar"),
+                        "subsystems": list((snap.get("subsystems") or {}).keys()),
+                        "cpx_applets": cpx_snap.get("applets", []),
+                        "aes_kernel": xbra_info,
+                        "sha384": snap.get("sha384"),
+                        **_full_safety_invariants(),
+                    },
+                )
+                return
+            if path == "/api/rome/gem4/cpx":
+                bus = _get_gem4_protocol_bus()
+                if bus is None:
+                    self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, _error_json("gem_protocols unavailable"))
+                    return
+                qs = parse_qs(parsed.query)
+                cpx_id = (qs.get("id", ["TAUC"])[0] or "TAUC").strip()
+                action = (qs.get("action", ["status"])[0] or "status").strip()
+                raw_params = (qs.get("params", ["{}"])[0] or "{}").strip()
+                try:
+                    params_obj = json.loads(raw_params) if raw_params else {}
+                    res = bus.cpx.call(cpx_id, action, params_obj if isinstance(params_obj, dict) else {})
+                    self._send_json(HTTPStatus.OK, {"ok": True, "call": res, "host": bus.cpx.snapshot()})
+                except Exception as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, _error_json(exc))
+                return
+            if path == "/api/rome/gem4/cellarray":
+                if gvdi is None:
+                    self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, _error_json("gem_vdi unavailable"))
+                    return
+                qs = parse_qs(parsed.query)
+                rows = max(2, min(16, int(qs.get("rows", ["8"])[0] or 8)))
+                cols = max(2, min(24, int(qs.get("cols", ["12"])[0] or 12)))
+                try:
+                    eng = gvdi.GemVdiEngine()
+                    slot = eng.open_workstation(gvdi.VDI_DEV_SCREEN_ARGB32, width=384, height=240)
+                    wh = slot.handle
+                    mat = [[((r * 3 + c) % 14) + 2 for c in range(cols)] for r in range(rows)]
+                    eng.v_cellarray(wh, 12, 12, 372, 228, mat)
+                    rb = eng.vq_cellarray(wh, 12, 12, 372, 228, cols, rows)
+                    fb_sha = eng.framebuffer_sha384(wh)
+                    devinfo = {str(did): eng.vqt_devinfo(wh, did) for did in (1, 31, 61, 91)}
+                    import io as _io
+                    surf = eng.to_cairo_surface(wh)
+                    bio = _io.BytesIO()
+                    surf.write_to_png(bio)
+                    eng.close_workstation(wh)
+                    png_b64 = "data:image/png;base64," + base64.b64encode(bio.getvalue()).decode("ascii")
+                    self._send_json(
+                        HTTPStatus.OK,
+                        {
+                            "ok": True,
+                            "rows": rows,
+                            "cols": cols,
+                            "framebuffer_sha384": fb_sha,
+                            "readback": rb,
+                            "devinfo": devinfo,
+                            "png_data_url": png_b64,
+                            **_full_safety_invariants(),
+                        },
+                    )
+                except Exception as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, _error_json(exc))
+                return
+            if path == "/api/rome/gem4/demo":
+                bus = _get_gem4_protocol_bus()
+                if bus is None:
+                    self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, _error_json("gem_protocols unavailable"))
+                    return
+                try:
+                    bubble_txt = gproto.format_provenance_tooltip(
+                        "A_0.12(p) = 3 | Phi_4(p) = 0.551",
+                        {
+                            "formula": "A_tau(p) = sum_{x in X} 1[p(x) > tau]",
+                            "sha384": bus.status_snapshot()["sha384"][:24],
+                            "mode": "advisory_only",
+                        },
+                    )
+                    bubble = bus.bubblegem.show_bubble(1, 160, 120, bubble_txt)
+                    vscr_center = bus.vscr.center_dialog_in_viewport(420, 260)
+                    blend_svg = ""
+                    blend_count = 0
+                    if gart is not None:
+                        p0 = gart.BezierPath(
+                            path_id="src_blue",
+                            segments=[
+                                ("M", (30.0, 175.0)),
+                                ("C", (90.0, 25.0, 210.0, 25.0, 310.0, 175.0)),
+                            ],
+                            stroke_rgba=(0.23, 0.56, 0.98, 1.0),
+                            stroke_width=2.2,
+                        )
+                        p1 = gart.BezierPath(
+                            path_id="dst_pink",
+                            segments=[
+                                ("M", (30.0, 45.0)),
+                                ("C", (110.0, 200.0, 225.0, 195.0, 310.0, 45.0)),
+                            ],
+                            stroke_rgba=(0.93, 0.29, 0.60, 1.0),
+                            stroke_width=2.2,
+                        )
+                        blended = gart.blend_paths(p0, p1, 7)
+                        blend_count = len(blended)
+                        sc = gart.ArtlineScene(
+                            title="Artline 2.0 7-Step Cubic Bezier Homotopy",
+                            width=340.0,
+                            height=220.0,
+                            background_rgba=(0.027, 0.047, 0.086, 1.0),
+                            paths=[p0, *blended, p1],
+                        )
+                        import tempfile as _tempfile
+                        tmp_svg = Path(_tempfile.gettempdir()) / "rome_os_artline_blend_demo.svg"
+                        gart.export_svg(sc, tmp_svg)
+                        blend_svg = tmp_svg.read_text(encoding="utf-8")
+                    self._send_json(
+                        HTTPStatus.OK,
+                        {
+                            "ok": True,
+                            "protocols_demo": {
+                                "bubblegem_tooltip": bubble,
+                                "vscr_centered_dialog": vscr_center,
+                                "cookie_jar": bus.cookie_jar(),
+                                "scrap_formats": sorted(list(gproto.DD_PREFERRED_FORMATS)),
+                            },
+                            "artline_blend_svg": blend_svg,
+                            "studios_summary": {
+                                "artline_2_0": ["Autotracer (Marching Squares+Schneider)", f"Blend ({blend_count} steps live)", "Mask/Compound Even-Odd", "Layers+Fountains+UCR+Halftones", ".TLS Container Macros"],
+                                "desktop_publisher_r2": ["Multi-style .STL (@TAG + <B>/<I>/<U>)", "16-stop L/R/C/Decimal Tabs", "Linked TextFrame Story Flow", "Phantom Polygon Runaround", "Odd/Even Masters + 8-Lang Hyphenation"],
+                                "draw_plus": ["Nested Grouping", "6-Way Align + Even Spacing", "Flip H/V + Panner Minimap", "12 DR Draw Stroke Fonts"],
+                                "graph_gallery": [".WKS/.DIF/.PRN Importers", ".SYM ISOTYPE Loader", "GemMapEditor (9 Thresholds)", "DR Graph 4-Up + Deviation Bars"],
+                                "wordchart": ["Color-0 Locator .GEM Borders", "Draggable Zone Markers", "3-4 Col & Free-Form", ".WCH Persistence"],
+                            },
+                            **_full_safety_invariants(),
+                        },
+                    )
+                except Exception as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, _error_json(exc))
+                return
             if path == "/api/rome/cern/hci":
                 if gchci is None:
                     self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, _error_json("gem_cern_hci_engine unavailable"))

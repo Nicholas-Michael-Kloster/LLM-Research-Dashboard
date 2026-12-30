@@ -31,6 +31,35 @@ static void custom_drv_pline(gem_vdi_wk_t *wk, const int32_t *xy, uint16_t count
     g_custom_pline_hits += count;
 }
 
+typedef struct {
+    int32_t tim_calls;
+    int32_t but_calls;
+    int32_t mot_calls;
+    int32_t cur_calls;
+    int16_t last_a;
+    int16_t last_b;
+    gem_vdi_hook_fn prev_fn;
+    void           *prev_user;
+} test_vex_state_t;
+
+static void test_hook_tim(void *u, int16_t a, int16_t b) {
+    test_vex_state_t *st = (test_vex_state_t *)u;
+    st->tim_calls++; st->last_a = a; st->last_b = b;
+    if (st->prev_fn) st->prev_fn(st->prev_user, a, b);
+}
+static void test_hook_but(void *u, int16_t a, int16_t b) {
+    test_vex_state_t *st = (test_vex_state_t *)u;
+    st->but_calls++; st->last_a = a; st->last_b = b;
+}
+static void test_hook_mot(void *u, int16_t a, int16_t b) {
+    test_vex_state_t *st = (test_vex_state_t *)u;
+    st->mot_calls++; st->last_a = a; st->last_b = b;
+}
+static void test_hook_cur(void *u, int16_t a, int16_t b) {
+    test_vex_state_t *st = (test_vex_state_t *)u;
+    st->cur_calls++; st->last_a = a; st->last_b = b;
+}
+
 static const gem_vdi_driver_ops_t k_test_custom_driver = {
     "TEST_CUSTOM_VECTOR",
     51, 55, 0,
@@ -421,6 +450,254 @@ int main(void) {
         printf("PASS: libgem_vdi freestanding C99 suite (opcodes=%llu spans=%llu pixels=%llu clipped=%llu 200x[recfl+circle]=%.2fms)\n",
                (unsigned long long)ops, (unsigned long long)spans,
                (unsigned long long)px, (unsigned long long)clips, ms);
+    }
+
+    /* 12. VDI_OP_CELLARRAY (10) & VDI_OP_VQ_CELLARRAY (27) across Screen + SVG + Metafile */
+    {
+        int16_t rect[4] = { 16, 16, 79, 63 }; /* 64x48 */
+        int16_t grid[12] = { 2, 3, 4, 5,  6, 7, 1, 2,  3, 4, 5, 6 };
+        int16_t out_grid[12] = {0};
+        int16_t eu = 0, ru = 0, st = -1;
+        gem_v_clrwk(ctx, h_screen);
+        gem_v_cellarray(ctx, h_screen, rect, 4, 4, 3, VDI_MD_REPLACE, grid);
+        gem_vq_cellarray(ctx, h_screen, rect, 4, 3, &eu, &ru, &st, out_grid);
+        assert(eu == 4 && ru == 3 && st == 0);
+        assert(memcmp(grid, out_grid, sizeof(grid)) == 0);
+        /* SVG cellarray emits <rect> cells */
+        {
+            int16_t wi_s[11] = { VDI_DEV_SVG_VECTOR, 1, 1, 3, 2, 1, 1, VDI_FIS_SOLID, 1, 1, VDI_COORD_RC };
+            int16_t hs = 0;
+            memset(svg_buf, 0, 131072u);
+            assert(gem_v_opnwk(ctx, wi_s, &hs, work_out) > 0);
+            assert(gem_vdi_attach_stream(ctx, hs, svg_buf, 131072u, NULL, NULL, 120u, 100u) == GEM_VDI_OK);
+            gem_v_cellarray(ctx, hs, rect, 4, 4, 3, VDI_MD_REPLACE, grid);
+            gem_v_clswk(ctx, hs);
+            assert(strstr((const char *)svg_buf, "<rect x=\"16\" y=\"16\"") != NULL);
+        }
+    }
+
+    /* 13. GKS Logical Input Classes (28..31) & Request vs Sample input_modes[] */
+    {
+        int16_t contrl[12] = {0}, ii[4] = {0}, io[64] = {0}, po[4] = {0};
+        gem_vdi_pb_t pb = { contrl, ii, NULL, io, po, NULL, NULL };
+        assert(gem_vsin_mode(ctx, h_screen, 2, 1) == 1); /* Valuator Request */
+        assert(gem_vqin_mode(ctx, h_screen, 2) == 1);
+        assert(gem_vdi_set_gks_input(ctx, h_screen, 77, 2, 5, 1, "GEM31", 1) == GEM_VDI_OK);
+        contrl[0] = VDI_OP_VALUATOR; contrl[3] = 1; contrl[6] = h_screen; ii[0] = 50;
+        assert(gem_vdi_dispatch(ctx, &pb) == GEM_VDI_OK);
+        assert(contrl[4] == 2 && io[0] == 77);
+        assert(gem_vsin_mode(ctx, h_screen, 2, 2) == 2); /* Valuator Sample */
+        assert(gem_vdi_set_gks_input(ctx, h_screen, 77, 0, 5, 0, "GEM31", 0) == GEM_VDI_OK);
+        contrl[0] = VDI_OP_VALUATOR; contrl[3] = 0; contrl[6] = h_screen;
+        assert(gem_vdi_dispatch(ctx, &pb) == GEM_VDI_OK && contrl[4] == 0);
+        /* Choice Request vs Sample */
+        assert(gem_vsin_mode(ctx, h_screen, 3, 1) == 1);
+        contrl[0] = VDI_OP_CHOICE; contrl[3] = 1; ii[0] = 4;
+        assert(gem_vdi_dispatch(ctx, &pb) == GEM_VDI_OK && contrl[4] == 1 && io[0] == 4);
+        assert(gem_vsin_mode(ctx, h_screen, 3, 2) == 2);
+        contrl[0] = VDI_OP_CHOICE; contrl[3] = 0;
+        assert(gem_vdi_dispatch(ctx, &pb) == GEM_VDI_OK && contrl[4] == 0);
+        /* String Request vs Sample */
+        assert(gem_vsin_mode(ctx, h_screen, 4, 1) == 1);
+        contrl[0] = VDI_OP_STRING; contrl[3] = 1; ii[0] = 16;
+        assert(gem_vdi_dispatch(ctx, &pb) == GEM_VDI_OK && contrl[4] == 5 && io[0] == 'G' && io[4] == '1');
+        assert(gem_vsin_mode(ctx, h_screen, 4, 2) == 2);
+        assert(gem_vdi_dispatch(ctx, &pb) == GEM_VDI_OK && contrl[4] == 0);
+    }
+
+    /* 14. vqt_justified (132) & Full Escape Sub-IDs (5-2..19, 21..24, 27..29, 32, 98..102, 0x4844..0x4845) */
+    {
+        int16_t offs[64] = {0}, i, sum_x = 0;
+        int16_t n_ch = gem_vqt_justified(ctx, h_screen, 10, 40, "GEM VDI 3.1", 140, 1, 0, offs, 32);
+        int16_t gs = 0, gp = 0, as = 0, ap = 0, df = 0;
+        int16_t contrl[12] = {0}, ii[16] = {0}, pts[4] = {0}, io[16] = {0};
+        gem_vdi_pb_t pb = { contrl, ii, pts, io, NULL, NULL, NULL };
+        assert(n_ch == 11);
+        for (i = 0; i < n_ch; ++i) sum_x = (int16_t)(sum_x + offs[i * 2]);
+        assert(sum_x == 140);
+
+        /* Alpha cursor navigation + inquire + reverse video + hardcopy */
+        contrl[0] = VDI_OP_ESCAPE; contrl[6] = h_screen;
+        contrl[5] = VDI_ESC_ENTER_CUR; assert(gem_vdi_dispatch(ctx, &pb) == GEM_VDI_OK);
+        contrl[5] = VDI_ESC_CURADDRESS; contrl[3] = 2; ii[0] = 3; ii[1] = 5;
+        assert(gem_vdi_dispatch(ctx, &pb) == GEM_VDI_OK);
+        contrl[5] = VDI_ESC_CURDOWN; contrl[3] = 0; assert(gem_vdi_dispatch(ctx, &pb) == GEM_VDI_OK);
+        contrl[5] = VDI_ESC_CURRIGHT; assert(gem_vdi_dispatch(ctx, &pb) == GEM_VDI_OK);
+        contrl[5] = VDI_ESC_Q_CURADDRESS; assert(gem_vdi_dispatch(ctx, &pb) == GEM_VDI_OK);
+        assert(io[0] == 4 && io[1] == 6);
+        contrl[5] = VDI_ESC_RVON; assert(gem_vdi_dispatch(ctx, &pb) == GEM_VDI_OK);
+        contrl[5] = VDI_ESC_RVOFF; assert(gem_vdi_dispatch(ctx, &pb) == GEM_VDI_OK);
+        contrl[5] = VDI_ESC_HARDCOPY; assert(gem_vdi_dispatch(ctx, &pb) == GEM_VDI_OK);
+        contrl[5] = VDI_ESC_EXIT_CUR; assert(gem_vdi_dispatch(ctx, &pb) == GEM_VDI_OK);
+
+        /* vq_scan (5-24), v_orient (5-27), v_copies (5-28), v_tray (5-29), v_ps_halftone (5-32) */
+        gem_vq_scan(ctx, h_screen, &gs, &gp, &as, &ap, &df);
+        assert(gs == 64 && gp == 4 && df == 1);
+        contrl[5] = VDI_ESC_ORIENT; contrl[3] = 1; ii[0] = 1;
+        assert(gem_vdi_dispatch(ctx, &pb) == GEM_VDI_OK && io[0] == 1);
+        contrl[5] = VDI_ESC_COPIES; contrl[3] = 1; ii[0] = 3;
+        assert(gem_vdi_dispatch(ctx, &pb) == GEM_VDI_OK && io[0] == 3);
+        contrl[5] = VDI_ESC_TRAY; contrl[3] = 2; ii[0] = 2; ii[1] = 1;
+        assert(gem_vdi_dispatch(ctx, &pb) == GEM_VDI_OK && io[0] == 2 && io[1] == 1);
+        contrl[5] = VDI_ESC_PS_HALFTONE; contrl[3] = 3; ii[0] = 2; ii[1] = 450; ii[2] = 133;
+        assert(gem_vdi_dispatch(ctx, &pb) == GEM_VDI_OK && io[0] == 2 && io[1] == 450 && io[2] == 133);
+        /* vs_bkcolor (5-102), v_setrgbi (5-0x4844), v_topbot (5-0x4845) */
+        contrl[5] = VDI_ESC_VS_BKCOLOR; contrl[3] = 1; ii[0] = 8;
+        assert(gem_vdi_dispatch(ctx, &pb) == GEM_VDI_OK && io[0] == 0);
+        contrl[5] = VDI_ESC_SETRGBI; contrl[3] = 4; ii[0] = 500; ii[1] = 250; ii[2] = 750; ii[3] = 12;
+        assert(gem_vdi_dispatch(ctx, &pb) == GEM_VDI_OK);
+        {
+            int16_t qr[3] = {0};
+            assert(gem_vq_color(ctx, h_screen, 12, 0, qr) == 12 && qr[0] == 500 && qr[2] == 750);
+        }
+        contrl[5] = VDI_ESC_TOPBOT; contrl[3] = 2; ii[0] = 16; ii[1] = 80;
+        assert(gem_vdi_dispatch(ctx, &pb) == GEM_VDI_OK && io[0] == 16 && io[1] == 80);
+    }
+
+    /* 15. Chainable Physical-Workstation Interrupt Vector Hooks (118, 125, 126, 127) */
+    {
+        test_vex_state_t s1 = {0}, s2 = {0};
+        gem_vdi_hook_fn prev = NULL;
+        void *prev_u = NULL;
+        int16_t tms = 0;
+        gem_vex_timv(ctx, h_vwk, test_hook_tim, &s1, &prev, &prev_u, &tms);
+        assert(tms == 50 && prev == NULL);
+        gem_vex_timv(ctx, h_vwk, test_hook_tim, &s2, &s2.prev_fn, &s2.prev_user, &tms);
+        assert(s2.prev_fn == test_hook_tim && s2.prev_user == &s1);
+        gem_vex_butv(ctx, h_vwk, test_hook_but, &s1, NULL, NULL);
+        gem_vex_motv(ctx, h_vwk, test_hook_mot, &s1, NULL, NULL);
+        gem_vex_curv(ctx, h_vwk, test_hook_cur, &s1, NULL, NULL);
+        assert(gem_vdi_fire_timer_tick(ctx, h_screen, 7) == GEM_VDI_OK);
+        assert(s2.tim_calls == 1 && s1.tim_calls == 1 && s1.last_a == 7);
+        assert(gem_vdi_set_input_state(ctx, h_screen, 120, 85, 1, 0) == GEM_VDI_OK);
+        assert(s1.but_calls == 1 && s1.mot_calls == 1 && s1.cur_calls == 1 && s1.last_a == 120);
+        gem_vex_timv(ctx, h_vwk, NULL, NULL, NULL, NULL, NULL);
+        gem_vex_butv(ctx, h_vwk, NULL, NULL, NULL, NULL);
+        gem_vex_motv(ctx, h_vwk, NULL, NULL, NULL, NULL);
+        gem_vex_curv(ctx, h_vwk, NULL, NULL, NULL, NULL);
+    }
+
+    /* 16. GEM/3.1 Precision Vector & Attributes (bez_qual, app_buff, etext, gray, rot, xperim, jump-points) */
+    {
+        int32_t app_arena[128 * 2];
+        int16_t bpts[8] = { 10, 100, 60, 10, 160, 190, 220, 100 };
+        uint8_t barr[4] = { 1u, 0u, 0u, 0u };
+        int16_t ext[4] = {0}, tp_lo = 0, tp_hi = 0, tm = 0;
+        int16_t free_slots = 0, loaded = 0;
+        int16_t et_offs[6] = { 12, 0, 14, 4, 12, 0 };
+        int16_t pel = 0, idx = 0;
+
+        assert(gem_v_set_app_buff(ctx, h_screen, app_arena, 128u) == 128);
+        assert(gem_v_bez_qual(ctx, h_screen, 10) == 10);
+        gem_v_bez(ctx, h_screen, 4, bpts, barr, ext, &tp_lo, &tm);
+        assert(gem_v_bez_qual(ctx, h_screen, 100) == 100);
+        gem_v_bez(ctx, h_screen, 4, bpts, barr, ext, &tp_hi, &tm);
+        assert(tp_hi >= tp_lo && tp_lo >= 4 && app_arena[0] == 10);
+        assert(gem_v_set_app_buff(ctx, h_screen, NULL, 0u) == 0);
+
+        gem_v_etext(ctx, h_screen, 20, 50, "ABC", et_offs);
+        assert(gem_vs_grayoverride(ctx, h_screen, 500) == 500);
+        assert(gem_v_pat_rotate(ctx, h_screen, 90) == 90);
+        assert(gem_vsf_xperimeter(ctx, h_screen, 2, 3) == 2);
+        {
+            int16_t r[4] = { 20, 20, 60, 60 };
+            gem_v_bar(ctx, h_screen, r);
+        }
+        assert(gem_vs_grayoverride(ctx, h_screen, -1) == -1);
+        assert(gem_v_pat_rotate(ctx, h_screen, 0) == 0);
+        assert(gem_vsf_xperimeter(ctx, h_screen, 1, 1) == 1);
+
+        loaded = gem_vst_ex_load_fonts(ctx, h_screen, 0, 16, 0, &free_slots);
+        assert(loaded >= 5 && free_slots == (int16_t)(GEM_VDI_MAX_FONTS - (uint16_t)loaded));
+
+        /* Jump-point disconnected multi-polygon in v_fillarea (no bridge between x=20..40 and x=100..120) */
+        {
+            int16_t contrl[12] = {0};
+            int16_t poly2[16] = {
+                20, 100, 40, 100, 40, 120, 20, 120,
+                100, 100, 120, 100, 120, 120, 100, 120
+            };
+            int16_t jumps[1] = { 4 };
+            gem_vdi_pb_t pb = { contrl, jumps, poly2, NULL, NULL, NULL, NULL };
+            gem_v_clrwk(ctx, h_screen);
+            gem_vsf_interior(ctx, h_screen, VDI_FIS_SOLID);
+            gem_vsf_color(ctx, h_screen, 4);
+            contrl[0] = VDI_OP_FILLAREA; contrl[1] = 8; contrl[3] = 1; contrl[6] = h_screen;
+            assert(gem_vdi_dispatch(ctx, &pb) == GEM_VDI_OK);
+            assert(gem_v_get_pixel(ctx, h_screen, 30, 110, &pel, &idx) == 1 && idx == 4);
+            assert(gem_v_get_pixel(ctx, h_screen, 110, 110, &pel, &idx) == 1 && idx == 4);
+            assert(gem_v_get_pixel(ctx, h_screen, 70, 110, &pel, &idx) == 1 && idx == 0);
+        }
+    }
+
+    /* 17. FSM-GDOS / NVDI Core (240..255) + MEMORY.SYS (61) + IMG.SYS (91) */
+    {
+        int16_t err_reg = 0, cw = 0, ch = 0, clw = 0, clh = 0;
+        int16_t xa = 0, ya = 0, xr = 0, yr = 0, fext[8] = {0};
+        int16_t oxy[64] = {0}, saved_n = 0, dopen = 0;
+        uint8_t obez[32] = {0}, cbuf[512] = {0};
+        char dname[64] = {0};
+        int32_t csz0, csz1;
+
+        assert(gem_vst_error(ctx, h_screen, 2, &err_reg) == 0);
+        assert(gem_vst_arbpt(ctx, h_screen, 13, &cw, &ch, &clw, &clh) == 13);
+        assert(gem_vst_setsize(ctx, h_screen, 11, &cw, &ch, &clw, &clh) == 11);
+        assert(gem_vst_skew(ctx, h_screen, 150) == 150);
+        gem_vqt_advance(ctx, h_screen, (uint8_t)'A', &xa, &ya, &xr, &yr);
+        assert(xa > 0);
+        gem_vqt_f_extent(ctx, h_screen, "FSM-GDOS", fext);
+        assert(fext[2] > 40 && fext[5] >= 13);
+        gem_v_ftext(ctx, h_screen, 20, 80, "FSM-GDOS");
+        assert(gem_v_getoutline(ctx, h_screen, (uint8_t)'A', oxy, obez, 32) == 7);
+        gem_v_killoutline(ctx, h_screen);
+
+        /* Negative arbpt X-mirror */
+        assert(gem_vst_arbpt(ctx, h_screen, -12, NULL, NULL, NULL, NULL) == 12);
+        gem_vqt_advance(ctx, h_screen, (uint8_t)'A', &xa, &ya, &xr, &yr);
+        assert(xa < 0);
+        assert(gem_vst_arbpt(ctx, h_screen, 8, NULL, NULL, NULL, NULL) == 8);
+
+        /* Glyph cache save/flush/load/cachesize */
+        csz0 = gem_vqt_cachesize(ctx, h_screen, 0);
+        assert(csz0 > 0);
+        assert(gem_v_savecache(ctx, h_screen, cbuf, (int16_t)sizeof(cbuf), &saved_n) == 0 && saved_n >= 1);
+        assert(gem_v_flushcache(ctx, h_screen) == 0);
+        assert(gem_v_loadcache(ctx, h_screen, cbuf, (int16_t)sizeof(cbuf), 0) == 0);
+        csz1 = gem_vqt_cachesize(ctx, h_screen, 1);
+        assert(csz1 >= 0);
+
+        /* vqt_devinfo across all ASSIGN.SYS bands including 61 (MEMORY.SYS) & 91 (IMG.SYS) */
+        assert(gem_vqt_devinfo(ctx, h_screen, 1, &dopen, dname) > 0 && dopen == 1 && strcmp(dname, "SCREEN.SYS") == 0);
+        assert(gem_vqt_devinfo(ctx, h_screen, 61, &dopen, dname) > 0 && dopen == 0 && strcmp(dname, "MEMORY.SYS") == 0);
+        assert(gem_vqt_devinfo(ctx, h_screen, 91, &dopen, dname) > 0 && dopen == 0 && strcmp(dname, "IMG.SYS") == 0);
+
+        /* Open Device 61 (MEMORY.SYS) & Device 91 (IMG.SYS) */
+        {
+            int16_t wi61[11] = { VDI_DEV_MEMORY_OFFSCREEN, 1, 1, 3, 2, 1, 1, VDI_FIS_SOLID, 1, 4, VDI_COORD_RC };
+            int16_t wi91[11] = { VDI_DEV_IMG_RASTER, 1, 1, 3, 1, 1, 1, VDI_FIS_SOLID, 1, 1, VDI_COORD_RC };
+            int16_t h61 = 0, h91 = 0, bar[4] = { 4, 4, 24, 12 }, pel = 0, idx = 0;
+            uint32_t off_fb[32 * 16];
+            uint8_t img_out[1024];
+            size_t img_len = 0u;
+            assert(gem_v_opnwk(ctx, wi61, &h61, work_out) > 0);
+            assert(gem_vdi_attach_framebuffer(ctx, h61, off_fb, 32u, 16u, 32u) == GEM_VDI_OK);
+            gem_v_clrwk(ctx, h61);
+            gem_v_bar(ctx, h61, bar);
+            assert(gem_v_get_pixel(ctx, h61, 10, 8, &pel, &idx) == 1 && idx == 4);
+            gem_v_clswk(ctx, h61);
+
+            assert(gem_v_opnwk(ctx, wi91, &h91, work_out) > 0);
+            assert(gem_vdi_attach_framebuffer(ctx, h91, off_fb, 32u, 16u, 32u) == GEM_VDI_OK);
+            assert(gem_vdi_attach_stream(ctx, h91, img_out, sizeof(img_out), NULL, NULL, 32u, 16u) == GEM_VDI_OK);
+            gem_v_clrwk(ctx, h91);
+            gem_v_bar(ctx, h91, bar);
+            gem_v_updwk(ctx, h91);
+            assert(gem_vdi_get_stream_len(ctx, h91, &img_len) == GEM_VDI_OK && img_len > 16u);
+            /* Verify big-endian GEM .IMG header: ver=1, hwords=8, planes=1 */
+            assert(img_out[0] == 0u && img_out[1] == 1u && img_out[3] == 8u && img_out[5] == 1u);
+            gem_v_clswk(ctx, h91);
+        }
+        printf("PASS: VDI 3.1 + GSX + Escape + Vector Hooks + FSM-GDOS/NVDI + MEMORY/IMG bands (17/17 sections)\n");
     }
 
     gem_v_clsvwk(ctx, h_vwk);

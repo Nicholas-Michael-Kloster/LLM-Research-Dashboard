@@ -311,6 +311,17 @@ def render_gem_metafile_to_context(
     fonts_loaded = 0
     page_mm10 = [doc.header.page_w_tenths_mm, doc.header.page_h_tenths_mm]
     primitives_drawn = 0
+    group_stack: list[int] = []
+    groups_seen = 0
+    no_line_active = False
+    no_line_primitives = 0
+    shadow_active = False
+    shadow_dx = 4.0
+    shadow_dy = 4.0
+    shadow_primitives = 0
+    compound_area_depth = 0
+    compound_areas_completed = 0
+    meta_filenames: list[str] = []
     pattern_cache = _VDI_PATTERN_CACHE
     _last_font_key: tuple[str, int, int, float] | None = None
     _last_operator: int | None = None
@@ -474,23 +485,49 @@ def render_gem_metafile_to_context(
         primitives_drawn += 1
 
     def stroke_or_fill_current(force_fill: bool = False) -> None:
-        nonlocal primitives_drawn
+        nonlocal primitives_drawn, shadow_primitives, no_line_primitives
         apply_writing_mode()
+        if compound_area_depth > 0:
+            # Defer rasterization until v_write_meta(81) End Compound Draw Area
+            primitives_drawn += 1
+            return
+        if shadow_active:
+            path_copy = ctx.copy_path()
+            ctx.save()
+            ctx.new_path()
+            ctx.translate(shadow_dx, shadow_dy)
+            ctx.append_path(path_copy)
+            ctx.set_source_rgba(0.0, 0.0, 0.0, 0.36)
+            if (force_fill or fill_interior > 0) and fill_interior != 0:
+                ctx.fill()
+            else:
+                ctx.set_line_width(max(1.0, min(10.0, line_width)))
+                ctx.stroke()
+            ctx.restore()
+            ctx.new_path()
+            ctx.append_path(path_copy)
+            shadow_primitives += 1
         if (force_fill or fill_interior > 0) and fill_interior != 0:
             rgb = color_rgb(fill_color)
             if fill_interior in (2, 3):
                 ctx.set_source(make_vdi_pattern(fill_interior, fill_style, rgb))
             else:
                 ctx.set_source_rgba(rgb[0], rgb[1], rgb[2], 0.90)
-            if fill_perimeter:
+            if fill_perimeter and not no_line_active:
                 ctx.fill_preserve()
                 apply_line_style()
                 ctx.stroke()
             else:
+                if no_line_active:
+                    no_line_primitives += 1
                 ctx.fill()
         else:
-            apply_line_style()
-            ctx.stroke()
+            if no_line_active:
+                ctx.new_path()
+                no_line_primitives += 1
+            else:
+                apply_line_style()
+                ctx.stroke()
         primitives_drawn += 1
 
     _move_to = ctx.move_to
@@ -521,7 +558,11 @@ def render_gem_metafile_to_context(
             off_x = (width - span_x * scale) * 0.5
             off_y = (height - span_y * scale) * 0.5
             _sync_affine()
-        elif op == 5 and rec.sub_opcode == 99 and intin:  # v_write_meta (vm_pagesize / vm_coords)
+        elif op == 5 and rec.sub_opcode in (100, 101) and intin:  # vm_filename
+            fname = "".join(chr(c & 0x7F) for c in intin if 32 <= (c & 0x7F) < 127).strip()
+            if fname:
+                meta_filenames.append(fname)
+        elif op == 5 and rec.sub_opcode == 99 and intin:  # v_write_meta (Appendix C + CTRLMETA.C)
             sub_op = int(intin[0])
             if sub_op == 0 and len(intin) >= 3:
                 page_mm10 = [int(intin[1]), int(intin[2])]
@@ -537,6 +578,35 @@ def render_gem_metafile_to_context(
                     off_x = (width - span_x * scale) * 0.5
                     off_y = (height - span_y * scale) * 0.5
                 _sync_affine()
+            elif sub_op == 10:  # Group Start/End
+                flag = int(intin[1]) if len(intin) >= 2 else (0 if group_stack else 1)
+                if flag > 0:
+                    gid = int(intin[2]) if len(intin) >= 3 else (len(group_stack) + 1)
+                    group_stack.append(gid)
+                    groups_seen += 1
+                elif group_stack:
+                    group_stack.pop()
+            elif sub_op == 49:  # No-Line Suppression
+                no_line_active = bool(intin[1]) if len(intin) >= 2 else True
+            elif sub_op == 50:  # Non-Destructive Shadow On
+                shadow_active = True
+                if len(intin) >= 3:
+                    shadow_dx = max(-24.0, min(24.0, float(intin[1])))
+                    shadow_dy = max(-24.0, min(24.0, float(intin[2])))
+            elif sub_op == 51:  # Shadow Off
+                shadow_active = False
+            elif sub_op == 80:  # Start Compound Draw Area
+                if compound_area_depth == 0:
+                    ctx.new_path()
+                compound_area_depth += 1
+            elif sub_op == 81:  # End Compound Draw Area
+                if compound_area_depth > 0:
+                    compound_area_depth -= 1
+                    if compound_area_depth == 0:
+                        ctx.set_fill_rule(cairo.FILL_RULE_EVEN_ODD)
+                        stroke_or_fill_current(force_fill=True)
+                        ctx.set_fill_rule(cairo.FILL_RULE_WINDING)
+                        compound_areas_completed += 1
         elif op == 138 and len(intin) >= 3:  # v_setrgb (PT 2.0 direct 0..1000 RGB color)
             rgb_direct = (
                 max(0.0, min(1.0, intin[0] / 1000.0)),
@@ -617,6 +687,9 @@ def render_gem_metafile_to_context(
             ctx.stroke()
             primitives_drawn += 1
         elif op == 6 and len(pts) >= 2:  # v_pline
+            if no_line_active:
+                no_line_primitives += 1
+                continue
             apply_line_style()
             x_first = pts[0][0] * kx + bx
             y_first = pts[0][1] * ky + by
@@ -624,6 +697,18 @@ def render_gem_metafile_to_context(
             ctx.move_to(x_first, y_first)
             for x, y in pts[1:]:
                 _line_to(x * kx + bx, y * ky + by)
+            if shadow_active:
+                p_copy = ctx.copy_path()
+                ctx.save()
+                ctx.new_path()
+                ctx.translate(shadow_dx, shadow_dy)
+                ctx.append_path(p_copy)
+                ctx.set_source_rgba(0.0, 0.0, 0.0, 0.36)
+                ctx.stroke()
+                ctx.restore()
+                ctx.new_path()
+                ctx.append_path(p_copy)
+                shadow_primitives += 1
             ctx.stroke()
             if line_beg_style == 1:
                 draw_vdi_arrow(pts[1][0] * kx + bx, pts[1][1] * ky + by, x_first, y_first)
@@ -774,9 +859,90 @@ def render_gem_metafile_to_context(
         "page_mm_tenths": page_mm10,
         "clip_enabled": clip_enabled,
         "fonts_loaded": fonts_loaded,
+        "scene_graph_stats": {
+            "groups_seen": groups_seen,
+            "shadow_primitives": shadow_primitives,
+            "no_line_primitives": no_line_primitives,
+            "compound_areas_completed": compound_areas_completed,
+            "meta_filenames": meta_filenames,
+        },
         "appendix_f_opcodes_supported": len(APPENDIX_F_METAFILE_FUNCTIONS),
         "vdi_opcode_table_size": len(VDI_META_OPCODES),
         "sha384": doc.sha384,
+    }
+
+
+def render_gem_out_document_to_context(
+    ctx: cairo.Context,
+    out_doc_or_text: dict[str, Any] | str | bytes,
+    width: float,
+    height: float,
+    *,
+    base_dir: Path | None = None,
+    background_rgb: tuple[float, float, float] = (1.0, 1.0, 1.0),
+) -> dict[str, Any]:
+    """Render a GEM `.OUT` compound document (text + embedded `<ESC><ESC>GEM,x,y,w,h,PATH` plates)."""
+    from .gem_formats.metafile import parse_gem_out_document
+
+    parsed = (
+        out_doc_or_text
+        if isinstance(out_doc_or_text, dict) and "blocks" in out_doc_or_text
+        else parse_gem_out_document(out_doc_or_text)
+    )
+    ctx.save()
+    ctx.set_source_rgb(*background_rgb)
+    ctx.rectangle(0.0, 0.0, width, height)
+    ctx.fill()
+    ctx.select_font_face("Sans", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
+    ctx.set_font_size(13.0)
+    y_cursor = 28.0
+    text_lines_drawn = 0
+    embeds_rendered = 0
+    missing_embeds: list[str] = []
+
+    for blk in parsed["blocks"]:
+        if blk.get("kind") == "gem_embed":
+            ex = float(blk["x"])
+            ey = float(blk["y"])
+            ew = max(16.0, float(blk["w"]))
+            eh = max(16.0, float(blk["h"]))
+            p = Path(str(blk["path"]))
+            if not p.is_absolute() and base_dir is not None:
+                p = base_dir / p
+            if p.is_file():
+                sub_doc = parse_gem_metafile(p)
+                ctx.save()
+                ctx.translate(ex, ey)
+                ctx.rectangle(0.0, 0.0, ew, eh)
+                ctx.clip()
+                render_gem_metafile_to_context(
+                    ctx, sub_doc, ew, eh, padding=6.0, background_rgb=None, invert_ink_for_dark_bg=False
+                )
+                ctx.restore()
+                embeds_rendered += 1
+            else:
+                missing_embeds.append(str(blk["path"]))
+                ctx.save()
+                ctx.set_source_rgb(0.55, 0.55, 0.60)
+                ctx.rectangle(ex, ey, ew, eh)
+                ctx.stroke()
+                ctx.restore()
+        else:
+            txt = str(blk.get("text", ""))
+            if txt.strip():
+                ctx.set_source_rgb(0.08, 0.09, 0.12)
+                ctx.move_to(24.0, y_cursor)
+                ctx.show_text(txt[:110])
+                text_lines_drawn += 1
+            y_cursor += 18.0
+    ctx.restore()
+    return {
+        "format": "GEM_OUT_COMPOUND_RENDERED",
+        "width": width,
+        "height": height,
+        "text_lines_drawn": text_lines_drawn,
+        "embeds_rendered": embeds_rendered,
+        "missing_embeds": missing_embeds,
     }
 
 
@@ -965,5 +1131,6 @@ __all__ = [
     "parse_ptp_manifest",
     "parse_ptp_manifest_bytes",
     "render_gem_metafile_to_context",
+    "render_gem_out_document_to_context",
     "validate_gem_metafile_appendix_f",
 ]
