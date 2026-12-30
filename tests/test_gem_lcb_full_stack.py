@@ -162,3 +162,60 @@ def test_gap6_standalone_gem_lcb_gate_cli_exit_codes() -> None:
     assert r_fc.returncode == 3
     r_con = subprocess.run(["/home/cowboy/bin/gem-lcb-gate", "--frame", "1E", "A5", "--tool", "clinical_prescribe", "--json"], capture_output=True, text=True)
     assert r_con.returncode == 4
+
+
+def test_layer5_bell202_1200baud_c99_burst_clean_awgn_fault_and_sync(tmp_path: Path) -> None:
+    from caustic.gem_lcb_full_stack import run_bell202_burst_modem, run_bell202_open_air_sync
+
+    wav_file = tmp_path / "lcb_bell202.wav"
+    clean = run_bell202_burst_modem(snr_db=None, write_wav_path=wav_file, include_wav_data_uri=True)
+    assert clean["ok"] is True
+    assert clean["sample_rate_hz"] == 48000
+    assert clean["baud_rate"] == 1200
+    assert clean["mark_hz"] == 1200 and clean["space_hz"] == 2200
+    assert clean["frames_exact_recovered"] == 5
+    assert clean["carrier_sync_error_samples"] <= 2
+    assert wav_file.is_file() and clean["wav_bytes"] > 10000
+    assert clean["wav_data_uri"].startswith("data:audio/wav;base64,")
+
+    noisy = run_bell202_burst_modem(snr_db=14.0)
+    assert noisy["frames_exact_recovered"] == 5
+
+    faulted = run_bell202_burst_modem(snr_db=18.0, corrupt_frame_idx=1)
+    assert faulted["frames"][1]["err_mask"] != 0
+    assert faulted["frames"][1]["next_state"] == "FAIL_CLOSED"
+    assert faulted["frames"][1]["cap_mask"] == "0x00"
+
+    synced = run_bell202_open_air_sync(0x1E, 0xA5, lead_silence_samples=1777, lead_mark_bits=12, snr_db=12.0)
+    assert synced["ok"] is True
+    assert synced["rx_hex"] == "1E A5"
+    assert synced["offset_error_samples"] <= 2
+    assert synced["next_state"] == "ACTIVE"
+    assert synced["star_ack"] == "A"
+
+
+def test_bell202_ax25_hdlc_nrzi_bitstuffing_awgn_and_chime(tmp_path: Path) -> None:
+    from caustic.bell202_burst import (
+        demodulate_bell202_ax25,
+        encode_bell202_ax25_burst,
+        synthesize_bell202_chime,
+        wav_bytes_to_pcm,
+    )
+
+    # Stress-test HDLC zero-bit stuffing with consecutive 1s and embedded 0x7E byte
+    stress_payload = b"\xff\xff\x7eNUCLIDE|||BELL202\xff\x7e"
+    wav_out = tmp_path / "ax25_stress.wav"
+    res = encode_bell202_ax25_burst(stress_payload, snr_db=12.0, write_wav_path=wav_out)
+    assert res["ok"] is True
+    assert res["loopback_verified"] is True
+    pcm, sr = wav_bytes_to_pcm(wav_out.read_bytes())
+    dec = demodulate_bell202_ax25(pcm, sample_rate=sr)
+    assert dec["ok"] is True
+    assert dec["frames"][0]["payload_hex"] == stress_payload.hex()
+    assert dec["frames"][0]["fcs_ok"] is True
+
+    chime_wav = tmp_path / "chime_commit.wav"
+    ch = synthesize_bell202_chime("commit", out_wav=chime_wav, play=False)
+    assert ch["ok"] is True
+    assert chime_wav.is_file()
+    assert ch["played"] is False

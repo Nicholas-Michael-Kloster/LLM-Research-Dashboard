@@ -575,11 +575,25 @@ int32_t dri_lcb_bell202_sync_and_demodulate(
         min_bit_energy = 64u;
     }
 
-    for (off = 0u; off <= max_off; off += 4u) {
-        int64_t sc = bell202_preamble_sync_score(pcm_in + off, min_bit_energy);
-        if (sc > best_score) {
-            best_score = sc;
-            best_off = off;
+    {
+        int locked_first = 0;
+        size_t lock_end = max_off;
+        for (off = 0u; off <= max_off; off += 4u) {
+            int64_t sc = bell202_preamble_sync_score(pcm_in + off, min_bit_energy);
+            if (sc > best_score) {
+                best_score = sc;
+                best_off = off;
+            }
+            /* First-onset lock: once a strong 0xA5 preamble (>= 80% mean bit correlation)
+             * is acquired, finish the local peak window (+20 samples) and lock Frame 0
+             * so multi-frame bursts cannot slip onto a later interior b1==0xA5 byte. */
+            if (!locked_first && sc >= 6400) {
+                locked_first = 1;
+                lock_end = (off + 20u <= max_off) ? (off + 20u) : max_off;
+            }
+            if (locked_first && off >= lock_end) {
+                break;
+            }
         }
     }
     fine_lo = (best_off > 4u) ? (best_off - 4u) : 0u;

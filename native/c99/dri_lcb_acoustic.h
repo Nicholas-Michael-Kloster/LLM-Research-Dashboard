@@ -30,6 +30,17 @@ extern "C" {
 #define DRI_LCB_ACOUSTIC_FREQ_SPACE_HZ   1200u
 #define DRI_LCB_ACOUSTIC_FREQ_MARK_HZ    2200u
 
+/* True Bell 202 1200-baud AFSK Burst Mode (48,000 Hz -> exact 40 samples/bit).
+ * Standard Bell 202 polarity: 1200 Hz = mark (1), 2200 Hz = space (0).
+ * 24 bits/frame (8-bit 0xA5 preamble + b0 + b1) = 960 samples = 20.0 ms exact. */
+#define DRI_LCB_BELL202_SAMPLE_RATE      48000u
+#define DRI_LCB_BELL202_BAUD             1200u
+#define DRI_LCB_BELL202_SAMPLES_PER_BIT  40u    /* 48000 / 1200 = 40 exact */
+#define DRI_LCB_BELL202_FRAME_BITS       24u    /* 8-bit 0xA5 preamble + b0 + b1 */
+#define DRI_LCB_BELL202_FRAME_SAMPLES    (DRI_LCB_BELL202_FRAME_BITS * DRI_LCB_BELL202_SAMPLES_PER_BIT)
+#define DRI_LCB_BELL202_FREQ_MARK_HZ     1200u  /* logic 1 (Bell 202 mark) */
+#define DRI_LCB_BELL202_FREQ_SPACE_HZ    2200u  /* logic 0 (Bell 202 space) */
+
 typedef struct {
     uint8_t  preamble_rx;
     uint8_t  preamble_ok;
@@ -60,6 +71,45 @@ int32_t dri_lcb_acoustic_demodulate_and_gate(
 /* Gap 1: Sliding-window 0xA5 preamble synchronizer for arbitrary open-air / PipeWire latency offsets.
  * Scans [0 .. n_samples - FRAME_SAMPLES] coarse-to-fine, locks peak preamble offset, and runs FSM. */
 int32_t dri_lcb_acoustic_sync_and_demodulate(
+    const int16_t *pcm_in,
+    size_t n_samples,
+    dri_lcb_fsm_t *fsm,
+    size_t *out_offset,
+    dri_lcb_acoustic_rx_t *out
+);
+
+/* Bell 202 1200-baud AFSK: modulate one 16-bit LCB frame into 960 int16 PCM samples (20.0 ms @ 48 kHz). */
+size_t dri_lcb_bell202_modulate_frame(
+    uint8_t b0,
+    uint8_t b1,
+    int16_t amplitude_q15,
+    int16_t *pcm_out,
+    size_t max_samples
+);
+
+/* Bell 202 1200-baud continuous-phase burst: lead 1200 Hz carrier mark bits + n_frames LCB frames
+ * + trailing 1200 Hz carrier mark bits with click-free 8-sample linear edge taper. */
+size_t dri_lcb_bell202_modulate_burst(
+    const uint8_t *b0_arr,
+    const uint8_t *b1_arr,
+    size_t n_frames,
+    uint32_t lead_mark_bits,
+    uint32_t tail_mark_bits,
+    int16_t amplitude_q15,
+    int16_t *pcm_out,
+    size_t max_samples
+);
+
+/* Bell 202 1200-baud AFSK: demodulate 960 int16 PCM samples (48 kHz) and step the Halbwachs LCB FSM. */
+int32_t dri_lcb_bell202_demodulate_and_gate(
+    const int16_t *pcm_in,
+    size_t n_samples,
+    dri_lcb_fsm_t *fsm,
+    dri_lcb_acoustic_rx_t *out
+);
+
+/* Bell 202 1200-baud AFSK: arbitrary-offset sliding-window 0xA5 synchronizer + FSM gate (48 kHz). */
+int32_t dri_lcb_bell202_sync_and_demodulate(
     const int16_t *pcm_in,
     size_t n_samples,
     dri_lcb_fsm_t *fsm,

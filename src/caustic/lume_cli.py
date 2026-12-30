@@ -266,6 +266,13 @@ def main(argv: list[str] | None = None) -> int:
     p_aud.add_argument("--no-live-panel", action="store_true")
     p_aud.add_argument("--json", action="store_true")
 
+    p_ch = sub.add_parser("chime", help="Play or synthesize an ear-safe Bell 202 1200-baud telemetry chime")
+    p_ch.add_argument("preset", nargs="?", default="bell202", choices=["bell202", "ack", "aprs", "commit", "escalate", "veto"])
+    p_ch.add_argument("--text", default=None, help="Optional custom UTF-8 payload for AX.25 Bell 202 burst")
+    p_ch.add_argument("--out", default=None, help="Optional output WAV path")
+    p_ch.add_argument("--no-audio", action="store_true")
+    p_ch.add_argument("--json", action="store_true")
+
     # Antigravity CLI lifecycle hooks (strict protojson `{}` fail-open output)
     sub.add_parser("hook-stop", help="Antigravity Stop hook: auto-read finished AI reply when enabled")
     sub.add_parser("hook-pre-invocation", help="Antigravity PreInvocation hook: O(1) barge-in stop on new prompt")
@@ -527,6 +534,24 @@ def main(argv: list[str] | None = None) -> int:
                 for b in rep["bugs"]:
                     print(f"  [{b['severity']}] {b['voice_id']} ({b['family']} / {b['defect_code']}): {b['error']}")
         return 0
+
+    if args.cmd == "chime":
+        from .bell202_burst import synthesize_bell202_chime
+
+        res = synthesize_bell202_chime(
+            args.preset,
+            text=args.text,
+            out_wav=(Path(args.out) if args.out else None),
+            play=(not bool(args.no_audio)),
+        )
+        if args.json:
+            print(json.dumps(res, indent=2))
+        else:
+            print(
+                f"Lume Bell 202 chime [{res['preset']}]: {res['duration_ms']} ms -> {res['wav_path']} "
+                f"(played={res['played']}, sha384={res.get('wav_sha384', '')})"
+            )
+        return 0 if res.get("ok") else 1
 
     return 0
 

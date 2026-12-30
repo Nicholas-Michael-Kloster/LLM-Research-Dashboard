@@ -516,11 +516,15 @@ def run_bell202_burst_modem(
         })
 
     wav_buf = io.BytesIO()
+    # Pad 15 ms lead + 30 ms tail silence in WAV container so PipeWire / WebAudio
+    # DAC startup and stream-close drain (~21.3 ms quantum @ 48 kHz) never clip frame edges.
+    lead_pad = b"\x00\x00" * int(round(BELL202_SAMPLE_RATE * 0.015))
+    tail_pad = b"\x00\x00" * int(round(BELL202_SAMPLE_RATE * 0.030))
     with wave.open(wav_buf, "wb") as wf:
         wf.setnchannels(1)
         wf.setsampwidth(2)
         wf.setframerate(BELL202_SAMPLE_RATE)
-        wf.writeframes(ctypes.string_at(pcm_buf, n_written * 2))
+        wf.writeframes(lead_pad + ctypes.string_at(pcm_buf, n_written * 2) + tail_pad)
     raw_wav = wav_buf.getvalue()
     wav_bytes = len(raw_wav)
     wav_sha = hashlib.sha384(raw_wav).hexdigest()[:32]
