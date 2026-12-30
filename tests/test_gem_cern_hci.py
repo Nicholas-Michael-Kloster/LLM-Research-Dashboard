@@ -399,6 +399,22 @@ def test_cern_deep_hw_metacog_and_live_iverilog_proof(tmp_path: Path) -> None:
         assert Path(res["artifacts"][key]).is_file(), f"Missing deep-hw artifact {key}"
 
 
+def test_export_cern_hci_6slide_pt2_deck(tmp_path: Path) -> None:
+    from caustic.gem_cern_deep_hw_metacog import export_cern_hci_pt2_deck
+
+    deck = export_cern_hci_pt2_deck(tmp_path / "cern_hci_panel", crossings=8)
+    assert deck["ok"] is True
+    assert deck["slide_count"] == 6
+    assert len(deck["receipt_sha384"]) == 96
+    assert deck["constitutional"] == CONSTITUTIONAL_INVARIANTS
+    assert Path(deck["ptp_path"]).is_file()
+    assert Path(deck["pdf_path"]).is_file()
+    for sl in deck["slides"]:
+        assert Path(sl["pts_path"]).is_file()
+        assert Path(sl["preview_png"]).is_file()
+        assert sl["primitives_drawn"] >= 10
+
+
 def test_panel_pt_integration_for_cern_hci() -> None:
     assert "cern_hci" in PANEL_PT_BY_ID
     bundle = extract_panel_pt_bundle("cern_hci", session_id="cern-pt-test")

@@ -3481,7 +3481,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     crn.add_argument(
         "cern_action",
-        choices=["status", "findings", "docs", "decode-lcb", "decode-star", "helios", "decks", "export-pt2", "audit-bench", "metacog", "deep-hw"],
+        choices=["status", "findings", "docs", "decode-lcb", "decode-star", "helios", "decks", "export-pt2", "audit-bench", "metacog", "deep-hw", "export-hci-pt2"],
         default="status",
         nargs="?",
     )
@@ -4964,6 +4964,16 @@ def cmd_cern(args: argparse.Namespace) -> int:
 
         target_dir = Path(args.render) if getattr(args, "render", "") else (Path.home() / "presentation-team" / "panels" / "cern_hci" / "deep_hw_metacog")
         out = run_deep_hw_metacog(target_dir)
+    elif act == "export-hci-pt2":
+        from .gem_cern_deep_hw_metacog import export_cern_hci_pt2_deck
+
+        target_dir = Path(args.render) if getattr(args, "render", "") else (Path.home() / "presentation-team" / "panels" / "cern_hci")
+        dos_dir = (
+            Path.home() / "proprietary" / "nuclide-gem-core47-ai" / "floppy_vault" / "pt2_dos_drive" / "PT"
+            if getattr(args, "sync_pt2", False)
+            else None
+        )
+        out = export_cern_hci_pt2_deck(target_dir, sync_pt2_dos_dir=dos_dir, crossings=max(1, int(args.limit or 16)))
     elif act == "metacog":
         from .cern_metacognition import evaluate_all_cern_metacognition
 
