@@ -502,6 +502,7 @@ class GemPresentationTeamView:
         get_panel_bundle: Optional[Callable[[str], dict[str, Any]]] = None,
         on_return_to_panel: Optional[Callable[[str], None]] = None,
         on_popout_panel_pt: Optional[Callable[[str], None]] = None,
+        on_popout_aes_vdi: Optional[Callable[[str], Any]] = None,
     ) -> None:
         self._on_status = on_status
         self._on_open_monitor = on_open_monitor
@@ -512,6 +513,7 @@ class GemPresentationTeamView:
         self._get_panel_bundle = get_panel_bundle
         self._on_return_to_panel = on_return_to_panel
         self._on_popout_panel_pt = on_popout_panel_pt
+        self._on_popout_aes_vdi = on_popout_aes_vdi
         self._active_panel_id: str = "live"
         self._last_bundle: dict[str, Any] | None = None
         self._last_bundle_sha: str = ""
@@ -525,13 +527,23 @@ class GemPresentationTeamView:
         from .gem_panel_pt import PANEL_PT_SPECS
         from .gem_pt_studio import GemPresentationTeamStudio
 
-        self._aes_vdi_view = GemAesVdiPresentationView(
-            on_status=on_status,
-            on_popout=lambda: open_aes_vdi_presentation_window(
-                telemetry=self._aes_vdi_view.desktop._telemetry,
+        def _popout_active_aes_vdi() -> None:
+            if self._on_popout_aes_vdi is not None:
+                self._on_popout_aes_vdi(self._active_panel_id)
+                return
+            open_aes_vdi_presentation_window(
+                app_id=self._active_panel_id,
+                bundle=self._last_bundle,
+                get_app_bundle=self._get_panel_bundle,
                 on_status=on_status,
                 on_launch_1990_pt2=self._launch_pt2,
-            ),
+            )
+
+        self._aes_vdi_view = GemAesVdiPresentationView(
+            app_id=self._active_panel_id,
+            get_app_bundle=self._get_panel_bundle,
+            on_status=on_status,
+            on_popout=_popout_active_aes_vdi,
             on_launch_1990_pt2=self._launch_pt2,
         )
         self._gem_in_pt = GemInsidePresentationTeamShell(on_status=on_status)
@@ -909,16 +921,7 @@ class GemPresentationTeamView:
         n_ev = int(summ.get("n_events", len(evs)))
         n_mod = len(summ.get("models") or ())
         if hasattr(self, "_aes_vdi_view"):
-            self._aes_vdi_view.set_telemetry(
-                {
-                    "n_events": n_ev,
-                    "n_models": n_mod,
-                    "a_tau": float(summ.get("mean_a_tau", 1.0) or 1.0),
-                    "phi4": float(summ.get("mean_phi4", 0.884) or 0.884),
-                    "vpin": float(summ.get("mean_vpin", 0.14) or 0.14),
-                    "session_id": str(bundle.get("session_id", pid)),
-                }
-            )
+            self._aes_vdi_view.apply_panel_bundle(bundle, restore_saved=True)
         self._panel_badge_lbl.set_text(
             f"[{bundle.get('label', pid)}] {n_ev:,} ev · {n_mod} models · {bundle.get('dos_name', '')}.PTP"
         )

@@ -3822,6 +3822,10 @@ def build_parser() -> argparse.ArgumentParser:
         help="Action: studio (GTK3 VDI Studio), pt-window (Presentation Team in C99 AES+VDI window), pt-verify (headless AES+VDI ORECT proof), verify (4-backend parity), export, replay, fonts, status.",
     )
     vdi_p.add_argument("--preset", default="dri_showcase", help="Preset name (dri_showcase, halbwachs_schematic, font_and_effects, contour_and_bezier, or all for verify).")
+    vdi_p.add_argument("--app", default="", help="GEM app ID for per-app Presentation Team VDI+AES window (e.g. live, optics, browser, vdi, cern_hci, rome_os).")
+    vdi_p.add_argument("--session", default="", help="Optional GEM session ID to load live telemetry into the per-app VDI+AES window.")
+    vdi_p.add_argument("--all-apps", action="store_true", help="Verify Presentation Team VDI+AES desktops across all registered GEM apps.")
+    vdi_p.add_argument("--list-apps", action="store_true", help="List all GEM apps with their isolated VDI+AES state and 1990 .PTP paths.")
     vdi_p.add_argument("--input", default="", help="Input .GEM metafile path for replay.")
     vdi_p.add_argument("--out", default="", help="Output directory for exported .GEM, .SVG, and .PNG artifacts.")
     vdi_p.add_argument("--width", type=int, default=640, help="Workstation width in RC pixels.")
@@ -5812,26 +5816,108 @@ def cmd_vdi(args: argparse.Namespace) -> int:
 
     if action == "pt-window":
         from .gem_aes_vdi_wm import open_aes_vdi_presentation_window
+        from .gem_panel_pt import PANEL_PT_SPECS, extract_panel_pt_bundle, normalize_panel_id, panel_aes_vdi_state_path
+
+        if getattr(args, "list_apps", False):
+            rows = [
+                {
+                    "app_id": sp.panel_id,
+                    "label": sp.label,
+                    "zone": sp.zone,
+                    "dos_ptp": f"C:\\PT\\PANELS\\{sp.dos_name}.PTP",
+                    "state_path": str(panel_aes_vdi_state_path(sp.panel_id)),
+                }
+                for sp in PANEL_PT_SPECS
+            ]
+            if args.json:
+                print(json.dumps({"ok": True, "count": len(rows), "apps": rows}, indent=2))
+            else:
+                print(f"GEM Per-App Presentation Team VDI+AES Windows ({len(rows)} apps):")
+                for r in rows:
+                    print(f"  {r['app_id']:20s} | {r['label']:18s} | {r['zone']:8s} | {r['dos_ptp']}")
+            return 0
+
+        raw_app = str(getattr(args, "app", "") or "").strip()
+        sess_arg = str(getattr(args, "session", "") or "").strip()
+        bundle = None
+        app_id = normalize_panel_id(raw_app) if raw_app else None
+        if app_id is not None:
+            evs: list[dict[str, Any]] = []
+            if sess_arg:
+                from .events import CausticSession
+
+                sdir = Path.home() / ".local" / "share" / "caustic" / "sessions" / sess_arg
+                if sdir.is_dir():
+                    evs = list(CausticSession(session_dir=sdir).load_events())
+            bundle = extract_panel_pt_bundle(app_id, events=evs, session_id=sess_arg or "standby")
         open_aes_vdi_presentation_window(
             width=max(960, w if w != 640 else 1200),
             height=max(600, h if h != 440 else 740),
+            app_id=app_id,
+            bundle=bundle,
             standalone_main=True,
         )
         return 0
 
     if action == "pt-verify":
         from .gem_aes_vdi_wm import GemAesVdiDesktop
-        desk = GemAesVdiDesktop(width=1200, height=740)
+        from .gem_panel_pt import PANEL_PT_SPECS, extract_panel_pt_bundle, normalize_panel_id
+
+        raw_app = str(getattr(args, "app", "") or "").strip()
+        out_dir = Path(args.out).expanduser() if args.out else Path(tempfile.gettempdir()) / "gem_aes_vdi_pt"
+        out_dir.mkdir(parents=True, exist_ok=True)
+
+        if getattr(args, "all_apps", False):
+            app_results: list[dict[str, Any]] = []
+            seen_hashes: set[str] = set()
+            for sp in PANEL_PT_SPECS:
+                b = extract_panel_pt_bundle(sp.panel_id, events=[], session_id="pt_verify_all", probe_network=False)
+                d = GemAesVdiDesktop(width=960, height=600, app_id=sp.panel_id, bundle=b, base_workspace=out_dir / "ws")
+                d.layout_cascade()
+                st_a = d.render()
+                saved = d.save_app_state()
+                reloaded = d.load_app_state()
+                seen_hashes.add(st_a["framebuffer_sha384"])
+                app_results.append(
+                    {
+                        "app_id": sp.panel_id,
+                        "label": sp.label,
+                        "dos_name": sp.dos_name,
+                        "slide_count": st_a["slide_count"],
+                        "top_window": st_a["top_window"],
+                        "state_saved_ok": bool(saved.get("ok")),
+                        "state_reloaded_ok": bool(reloaded.get("ok")),
+                        "framebuffer_sha384": st_a["framebuffer_sha384"],
+                    }
+                )
+            res_all = {
+                "ok": len(app_results) == len(PANEL_PT_SPECS) and len(seen_hashes) == len(PANEL_PT_SPECS),
+                "apps_verified": len(app_results),
+                "unique_framebuffers": len(seen_hashes),
+                "apps": app_results,
+            }
+            print(
+                json.dumps(res_all, indent=2)
+                if args.json
+                else f"PASS AES+VDI Per-App Sweep: {res_all['apps_verified']}/{len(PANEL_PT_SPECS)} apps, {res_all['unique_framebuffers']} unique SHA-384 framebuffers"
+            )
+            return 0 if res_all["ok"] else 1
+
+        if raw_app:
+            pid = normalize_panel_id(raw_app)
+            b = extract_panel_pt_bundle(pid, events=[], session_id="pt_verify", probe_network=False)
+            desk = GemAesVdiDesktop(width=1200, height=740, app_id=pid, bundle=b, base_workspace=out_dir / "ws")
+        else:
+            desk = GemAesVdiDesktop(width=1200, height=740)
         desk.layout_cascade()
         desk.show_orects = True
         st = desk.render()
-        out_dir = Path(args.out).expanduser() if args.out else Path(tempfile.gettempdir()) / "gem_aes_vdi_pt"
-        out_dir.mkdir(parents=True, exist_ok=True)
-        png_res = desk.export_active_slide("png", out_dir / "pt_aes_vdi_desktop.png")
-        gem_res = desk.export_active_slide("gem", out_dir / "pt_aes_vdi_slide.gem")
-        svg_res = desk.export_active_slide("svg", out_dir / "pt_aes_vdi_slide.svg")
+        prefix = desk.dos_name.lower() if desk._app_scoped else "pt_aes_vdi"
+        png_res = desk.export_active_slide("png", out_dir / f"{prefix}_desktop.png")
+        gem_res = desk.export_active_slide("gem", out_dir / f"{prefix}_slide.gem")
+        svg_res = desk.export_active_slide("svg", out_dir / f"{prefix}_slide.svg")
         res = {"ok": True, "state": st, "png": png_res, "gem": gem_res, "svg": svg_res}
-        print(json.dumps(res, indent=2) if args.json else f"PASS AES+VDI Presentation Team: top=w{st['top_window']} png={png_res['path']} sha384={st['framebuffer_sha384'][:16]}")
+        print(json.dumps(res, indent=2) if args.json else f"PASS AES+VDI Presentation Team ({desk.app_label}): top=w{st['top_window']} png={png_res['path']} sha384={st['framebuffer_sha384'][:16]}")
         return 0
 
     if action == "fonts":

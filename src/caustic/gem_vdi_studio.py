@@ -116,10 +116,12 @@ class GemVdiStudioView:
         height: int = 440,
         initial_preset: str = "dri_showcase",
         on_status: Optional[Callable[[str], None]] = None,
+        on_open_aes_vdi_pt: Optional[Callable[[str], Any]] = None,
     ) -> None:
         self._canvas_w = int(width)
         self._canvas_h = int(height)
         self._on_status = on_status
+        self._on_open_aes_vdi_pt = on_open_aes_vdi_pt
         self._driver_view = "screen"  # "screen" | "mono"
         self._show_grid = False
         self._active_tool = "bar"
@@ -478,10 +480,13 @@ class GemVdiStudioView:
     # ---- Signal Handlers ----
 
     def _on_open_pt_aes_window(self, *_args: Any) -> None:
+        if self._on_open_aes_vdi_pt is not None:
+            self._on_open_aes_vdi_pt("vdi")
+            return
         from .gem_aes_vdi_wm import open_aes_vdi_presentation_window
 
-        open_aes_vdi_presentation_window(on_status=self._emit_status)
-        self._emit_status("Opened Presentation Team 2.0 inside C99 GEM AES + VDI 3.1 window.")
+        open_aes_vdi_presentation_window(app_id="vdi", on_status=self._emit_status)
+        self._emit_status("Opened GEM VDI's dedicated Presentation Team C99 AES + VDI 3.1 window.")
 
     def _on_tool_toggled(self, btn: Gtk.RadioButton, tool_id: str) -> None:
         if btn.get_active():

@@ -1316,6 +1316,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             on_choose_custom_icon=self.choose_custom_app_icon,
             on_open_look_settings=self.open_app_look_settings,
             on_open_rome_workspace=self.open_rome_os_workspace,
+            on_open_aes_vdi_pt=self.open_app_aes_vdi_window,
         )
         self.show_apps_overlay.set_show_workspace_strip(bool(cfg["shell_show_workspace_strip"]))
         self.shell_overlay.add_overlay(self.show_apps_overlay.root)
@@ -1381,6 +1382,15 @@ class CausticWindow(Gtk.ApplicationWindow):
         box.pack_start(_item("Open on New Workspace", lambda: self.open_app_on_new_workspace(app_id)), False, False, 0)
         if spec.supports_popout:
             box.pack_start(_item("Open in New Window", lambda: self.popout_shell_app(app_id)), False, False, 0)
+        box.pack_start(
+            _item(
+                f"{spec.label} Presentation Team (VDI+AES Window)",
+                lambda: self.open_app_aes_vdi_window(app_id),
+            ),
+            False,
+            False,
+            0,
+        )
         box.pack_start(_item("Move Left", lambda: self.move_pin_shell_app(app_id, -1, persist=True)), False, False, 0)
         box.pack_start(_item("Move Right", lambda: self.move_pin_shell_app(app_id, 1, persist=True)), False, False, 0)
         box.pack_start(_item("Unpin from Bar", lambda: self.unpin_shell_app(app_id, persist=True)), False, False, 0)
@@ -1645,6 +1655,39 @@ class CausticWindow(Gtk.ApplicationWindow):
             hud=self.live_hud,
             switch_to_default_slide=switch_slide,
         )
+        if getattr(self, "_aes_vdi_wm", None) is not None:
+            self._aes_vdi_wm.sync_open_windows(force=force)
+
+    def _ensure_aes_vdi_wm(self) -> Any:
+        wm = getattr(self, "_aes_vdi_wm", None)
+        if wm is None:
+            from .gem_aes_vdi_wm import AppAesVdiWindowManager
+
+            def _return_to_app(pid: str) -> None:
+                self.activate_shell_app(pid)
+                try:
+                    self.present()
+                except Exception:
+                    pass
+
+            wm = AppAesVdiWindowManager(
+                get_app_bundle=self.extract_panel_presentation_bundle,
+                on_return_to_app=_return_to_app,
+                on_status=self._set_research_status,
+            )
+            self._aes_vdi_wm = wm
+        return wm
+
+    def open_app_aes_vdi_window(self, app_id: str | None = None) -> Gtk.Window:
+        """Open (or focus & live-sync) a specific GEM app's own Presentation Team VDI+AES Window."""
+        if not app_id:
+            cur = str(self.bp_stack.get_visible_child_name() or "live") if hasattr(self, "bp_stack") else "live"
+            if cur == "presentation_team":
+                app_id = getattr(self, "_pt_active_panel_id", "live") or "live"
+            else:
+                app_id = cur
+        wm = self._ensure_aes_vdi_wm()
+        return wm.open_for_app(app_id)
 
     def open_panel_presentation_team(self, panel_id: str, *, remember_return: bool = True) -> None:
         """Open a specific GEM panel's dedicated Presentation Team with live panel data."""
@@ -2201,7 +2244,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             return ("canvas", "overview", "dock")
         if aid in getattr(self, "_dynamic_plugin_views", {}):
             return (aid, "overview", "dock")
-        if aid in ("live", "dashboard", "graphs", "wordchart", "decks", "systat", "publisher", "artline", "draw", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "help", "live_monitor", "presentation_team", "cern_hci", "optics", "automaton", "sunburst", "discordance", "evaluate", "intercept", "repeater", "comms", "tracking"):
+        if aid in ("live", "dashboard", "graphs", "wordchart", "decks", "systat", "publisher", "artline", "draw", "vdi", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "help", "live_monitor", "presentation_team", "cern_hci", "optics", "automaton", "sunburst", "discordance", "evaluate", "intercept", "repeater", "comms", "tracking"):
             return (aid, "overview", "dock")
         if aid in ("action:gemz_os", "rome_os"):
             return ("rome_os", "overview", "dock")
@@ -2515,7 +2558,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             aid in getattr(self, "_dynamic_plugin_views", {})
             or aid in (
                 "canvas", "live", "dashboard", "graphs", "wordchart", "decks", "systat",
-                "publisher", "artline", "draw", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "help", "live_monitor", "presentation_team", "cern_hci",
+                "publisher", "artline", "draw", "vdi", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "help", "live_monitor", "presentation_team", "cern_hci",
                 "optics", "automaton", "sunburst", "rome_os", "action:gemz_os", "comms", "tracking",
                 "discordance", "evaluate", "intercept",
                 "evals", "models", "repeater", "fuzzer", "attest", "ptq_audit", "settings",
@@ -2542,7 +2585,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         elif aid in getattr(self, "_dynamic_plugin_views", {}):
             self.bp_tabs.set_active(aid)
             self._dynamic_plugin_views[aid].refresh()
-        elif aid in ("live", "dashboard", "optics", "automaton", "sunburst", "discordance", "repeater", "publisher", "artline", "draw", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "help", "live_monitor", "presentation_team", "cern_hci", "tracking"):
+        elif aid in ("live", "dashboard", "optics", "automaton", "sunburst", "discordance", "repeater", "publisher", "artline", "draw", "vdi", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "help", "live_monitor", "presentation_team", "cern_hci", "tracking"):
             self.bp_tabs.set_active(aid)
             if aid == "tracking" and hasattr(self, "gem_tracking_view"):
                 self.gem_tracking_view.refresh()
@@ -2686,6 +2729,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             "help": ("Help", "blue"),
             "live_monitor": ("Live Monitor", "blue"),
             "presentation_team": ("Presentation Team", "pink"),
+            "vdi": ("GEM VDI", "blue"),
             "cern_hci": ("CERN HCI", "pink"),
             "optics": ("Optics", "blue"),
             "automaton": ("Automaton", "blue"),
@@ -2722,6 +2766,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             "help": "help",
             "live_monitor": "live_monitor",
             "presentation_team": "presentation_team",
+            "vdi": "vdi",
             "cern_hci": "cern_hci",
             "optics": "optics",
             "automaton": "automaton",
@@ -2796,6 +2841,11 @@ class CausticWindow(Gtk.ApplicationWindow):
                             self.bp_page_pt_btn.set_tooltip_text(f"Open {lbl}'s dedicated Presentation Team (Ctrl+Shift+P)")
                     finally:
                         self._suppress_pt_toggle = False
+                if hasattr(self, "bp_page_aes_vdi_btn"):
+                    target_lbl = titles.get(ret_page or cur, (lbl, acc))[0] if cur == "presentation_team" else lbl
+                    self.bp_page_aes_vdi_btn.set_tooltip_text(
+                        f"Open {target_lbl}'s dedicated Presentation Team VDI+AES Window (Ctrl+Alt+P)"
+                    )
                 sc = self.bp_page_title_lbl.get_style_context()
                 sc.remove_class("gem-bp-context-title-blue")
                 sc.remove_class("gem-bp-context-title-pink")
@@ -3151,6 +3201,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             on_choose_custom_icon=self.choose_custom_app_icon,
             on_set_canvas_backdrop=lambda bid: self.set_canvas_backdrop(bid, persist=True),
             on_open_look_settings=self.open_app_look_settings,
+            on_open_aes_vdi_pt=self.open_app_aes_vdi_window,
         )
         self._page_bp_canvas = self.gem_canvas_view.widget
 
@@ -3296,7 +3347,10 @@ class CausticWindow(Gtk.ApplicationWindow):
 
         def _build_vdi_panel() -> tuple[Any, Gtk.Widget, str]:
             from .gem_vdi_studio import VDI_STUDIO_CSS, GemVdiStudioView
-            v = GemVdiStudioView(on_status=self._set_research_status)
+            v = GemVdiStudioView(
+                on_status=self._set_research_status,
+                on_open_aes_vdi_pt=self.open_app_aes_vdi_window,
+            )
             return v, v.widget, VDI_STUDIO_CSS
 
         def _build_scan_panel() -> tuple[Any, Gtk.Widget, str]:
@@ -3376,6 +3430,7 @@ class CausticWindow(Gtk.ApplicationWindow):
                 get_panel_bundle=self.extract_panel_presentation_bundle,
                 on_return_to_panel=lambda pid: self.bp_tabs.set_active(pid if pid != "presentation_team" else "live"),
                 on_popout_panel_pt=lambda pid: self.open_popout_presentation_team_window(pid),
+                on_popout_aes_vdi=self.open_app_aes_vdi_window,
             )
             return v, v.widget, ""
 
@@ -3794,6 +3849,15 @@ class CausticWindow(Gtk.ApplicationWindow):
             lambda _b: (not getattr(self, "_suppress_pt_toggle", False)) and self.toggle_active_panel_presentation_team(),
         )
 
+        self.bp_page_aes_vdi_btn = Gtk.Button(label="VDI+AES Window")
+        self.bp_page_aes_vdi_btn.set_relief(Gtk.ReliefStyle.NONE)
+        self.bp_page_aes_vdi_btn.set_can_focus(False)
+        self.bp_page_aes_vdi_btn.get_style_context().add_class("burp-chip-flat-toggle")
+        self.bp_page_aes_vdi_btn.set_tooltip_text(
+            "Open this app's dedicated Presentation Team VDI+AES Window (Ctrl+Alt+P)"
+        )
+        self.bp_page_aes_vdi_btn.connect("clicked", lambda *_: self.open_app_aes_vdi_window())
+
         self.bp_page_spotlight_btn = Gtk.Button(label="Ctrl+K Jump")
         self.bp_page_spotlight_btn.set_relief(Gtk.ReliefStyle.NONE)
         self.bp_page_spotlight_btn.set_can_focus(False)
@@ -3815,6 +3879,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             (self.bp_page_title_lbl, "gem-nav:title", "Active GEM application title"),
             (self.bp_page_zone_lbl, "gem-nav:zone", "Active GEM semantic zone"),
             (self.bp_page_pt_btn, "gem-nav:panel-pt", "Toggle this panel's dedicated Presentation Team (Ctrl+Shift+P)"),
+            (self.bp_page_aes_vdi_btn, "gem-nav:panel-aes-vdi", "Open this app's dedicated Presentation Team VDI+AES Window (Ctrl+Alt+P)"),
             (self.bp_page_spotlight_btn, "gem-nav:spotlight", "Open Spotlight and Applications (Ctrl+K)"),
             (self.bp_sync_btn, "gem-nav:sync-restart", "Reload updated GEM code safely without touching training data"),
         ):
@@ -3852,6 +3917,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.bp_page_bar.pack_end(self.bp_page_pin_btn, False, False, 0)
         self.bp_page_bar.pack_end(self.bp_page_canvas_btn, False, False, 0)
         self.bp_page_bar.pack_end(self.bp_page_spotlight_btn, False, False, 2)
+        self.bp_page_bar.pack_end(self.bp_page_aes_vdi_btn, False, False, 2)
         self.bp_page_bar.pack_end(self.bp_page_pt_btn, False, False, 2)
         self.bp_page_bar.pack_end(self.bp_sync_btn, False, False, 2)
         box.pack_start(self.bp_page_bar, False, False, 0)
@@ -9540,6 +9606,9 @@ class CausticWindow(Gtk.ApplicationWindow):
         if ctrl and shift and ev.keyval in (Gdk.KEY_p, Gdk.KEY_P):
             self.toggle_active_panel_presentation_team()
             return True
+        if ctrl and alt and ev.keyval in (Gdk.KEY_p, Gdk.KEY_P):
+            self.open_app_aes_vdi_window()
+            return True
         if ctrl:
             if ev.keyval in (Gdk.KEY_plus, Gdk.KEY_equal, Gdk.KEY_KP_Add):
                 self._apply_font_scale(self._font_scale + 0.1, persist=True)
@@ -9640,6 +9709,11 @@ class CausticWindow(Gtk.ApplicationWindow):
             self._pink_rebuild_id = 0
         self.clear_tour_spotlight()
         self._dismiss_explain_popovers()
+        if getattr(self, "_aes_vdi_wm", None) is not None:
+            try:
+                self._aes_vdi_wm.close_all()
+            except Exception:
+                pass
         if self._terminal_window is not None:
             pop = self._terminal_window
             self._terminal_window = None

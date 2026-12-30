@@ -85,7 +85,7 @@ PANEL_PT_SPECS: tuple[PanelPtSpec, ...] = (
     PanelPtSpec("capture", "Capture", "studio", "CAPTRPT", "pink", "agent_deck", "Wayland + PipeWire capture devices & SHA-384 recording ledger."),
     PanelPtSpec("help", "Help", "operate", "HELPPT", "blue", "agent_deck", "GEM Desktop Guide searchable local docs, F1 context map & SHA-384 corpus audit."),
     PanelPtSpec("live_monitor", "Live Monitor", "operate", "MONITPT", "blue", "agent_deck", "CPU/RAM/thermal/power, 8/8 DRI Floppy Vault, Tri-Stack & 4-OS Fleet."),
-    PanelPtSpec("presentation_team", "Presentation Team", "studio", "PTMAIN", "pink", "agent_deck", "Master Presentation Team hub across all 38 GEM apps."),
+    PanelPtSpec("presentation_team", "Presentation Team", "studio", "PTMAIN", "pink", "agent_deck", "Master Presentation Team hub across all 39 GEM apps."),
     PanelPtSpec("vdi", "GEM VDI", "studio", "VDISTDPT", "blue", "agent_deck", "Freestanding C99 GEM VDI 3.1 engine, 4 pluggable drivers & GDOS fonts."),
     PanelPtSpec("browser", "Browser", "operate", "BROWSEPT", "blue", "trace_merge", "Isolated WebKit2GTK Browser tabs, Co-Pilot Glass, DOM taint & Wavefront."),
     PanelPtSpec("optics", "Optics", "inspect", "OPTICSPT", "blue", "optics", "Distributional geometry: A_tau(p), Phi_4(p) & token simplex."),
@@ -680,7 +680,7 @@ def extract_panel_pt_bundle(
     app: Any = None,
     probe_network: bool = False,
 ) -> dict[str, Any]:
-    """Extract a complete, grounded Presentation Team data bundle for ANY of the 38 GEM apps."""
+    """Extract a complete, grounded Presentation Team data bundle for ANY of the 39 GEM apps."""
     pid = normalize_panel_id(panel_id)
     spec = PANEL_PT_BY_ID[pid]
     bmarks: set[int] = {int(s) for s in (bookmarked_seqs or ()) if isinstance(s, int)}

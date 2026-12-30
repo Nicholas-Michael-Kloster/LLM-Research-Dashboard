@@ -1661,6 +1661,7 @@ class GemCanvasView:
         on_choose_custom_icon: Callable[[str], None] | None = None,
         on_set_canvas_backdrop: Callable[[str], None] | None = None,
         on_open_look_settings: Callable[[], None] | None = None,
+        on_open_aes_vdi_pt: Callable[[str], None] | None = None,
     ) -> None:
         Gtk, _, _, Pango = _import_gtk()
         self._Gtk = Gtk
@@ -1683,6 +1684,7 @@ class GemCanvasView:
         self._on_choose_custom_icon = on_choose_custom_icon
         self._on_set_canvas_backdrop = on_set_canvas_backdrop
         self._on_open_look_settings = on_open_look_settings
+        self._on_open_aes_vdi_pt = on_open_aes_vdi_pt
         self._theme: dict[str, Any] = {"ink": (0.93, 0.95, 0.98)}
         self._tile_widgets: dict[str, Any] = {}
         self._dock_widgets: dict[str, Any] = {}
@@ -1892,6 +1894,14 @@ class GemCanvasView:
             inner.pack_start(dot, False, False, 0)
             btn.add(inner)
             btn.connect("clicked", lambda _b, k=spec.id: self._on_activate(k))
+
+            def _on_dock_press(w: Any, ev: Any, sp: GemAppSpec = spec) -> bool:
+                if ev.button == 3:
+                    self._open_icon_menu(w, sp)
+                    return True
+                return False
+
+            btn.connect("button-press-event", _on_dock_press)
             self.quick_dock.pack_start(btn, False, False, 0)
             self._dock_widgets[spec.id] = btn
 
@@ -1990,6 +2000,16 @@ class GemCanvasView:
         box.pack_start(_make_popover_menu_btn("Open on New Workspace", _act(lambda: self._on_open_new_workspace(spec.id))), False, False, 0)
         if spec.supports_popout:
             box.pack_start(_make_popover_menu_btn("Open in New Window", _act(lambda: self._on_popout(spec.id))), False, False, 0)
+        if self._on_open_aes_vdi_pt is not None:
+            box.pack_start(
+                _make_popover_menu_btn(
+                    f"{spec.label} Presentation Team (VDI+AES Window)",
+                    _act(lambda: self._on_open_aes_vdi_pt(spec.id)),
+                ),
+                False,
+                False,
+                0,
+            )
         pin_lbl = "Unpin from Bar" if is_pinned else "Pin to Bar"
         box.pack_start(_make_popover_menu_btn(pin_lbl, _act(lambda: self._on_toggle_pin(spec.id))), False, False, 0)
         if self._on_set_app_look is not None:
@@ -2159,6 +2179,7 @@ class GemShowAppsOverlay:
         on_choose_custom_icon: Callable[[str], None] | None = None,
         on_open_look_settings: Callable[[], None] | None = None,
         on_open_rome_workspace: Callable[[str], None] | None = None,
+        on_open_aes_vdi_pt: Callable[[str], None] | None = None,
     ) -> None:
         Gtk, Gdk, GLib, Pango = _import_gtk()
         self._Gtk = Gtk
@@ -2184,6 +2205,7 @@ class GemShowAppsOverlay:
         self._on_choose_custom_icon = on_choose_custom_icon
         self._on_open_look_settings = on_open_look_settings
         self._on_open_rome_workspace = on_open_rome_workspace
+        self._on_open_aes_vdi_pt = on_open_aes_vdi_pt
         self._last_intent: dict[str, Any] = {}
 
         self._page = 0
@@ -2584,6 +2606,16 @@ class GemShowAppsOverlay:
                 _make_popover_menu_btn(
                     "Open in New Window",
                     _act(lambda: (self._on_close(), self._on_popout(spec.id))),
+                ),
+                False,
+                False,
+                0,
+            )
+        if self._on_open_aes_vdi_pt is not None:
+            box.pack_start(
+                _make_popover_menu_btn(
+                    f"{spec.label} Presentation Team (VDI+AES Window)",
+                    _act(lambda: (self._on_close(), self._on_open_aes_vdi_pt(spec.id))),
                 ),
                 False,
                 False,

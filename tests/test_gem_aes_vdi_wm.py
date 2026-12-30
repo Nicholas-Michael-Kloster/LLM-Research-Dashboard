@@ -135,3 +135,187 @@ def test_c99_aes_kernel_form_alert_miller_bound() -> None:
     aes = NativeGemAesKernel(800, 600, 24)
     al = aes.parse_form_alert(1, "[1][Line One|Line Two][OK|Cancel]")
     assert al["icon_id"] == 1 and al["lines"] == ["Line One", "Line Two"] and al["buttons"] == ["OK", "Cancel"]
+
+
+def test_every_gem_app_has_isolated_aes_vdi_presentation_desktop(tmp_path: Path) -> None:
+    import json
+
+    from caustic.gem_os_shell import GEM_APP_CATALOG
+    from caustic.gem_panel_pt import PANEL_PT_IDS, PANEL_PT_SPECS, extract_panel_pt_bundle, normalize_panel_id
+
+    # 1. Every single app in GEM_APP_CATALOG resolves to a real dedicated panel (zero silent fallback to live)
+    for spec in GEM_APP_CATALOG:
+        norm = normalize_panel_id(spec.id)
+        if spec.id != "live":
+            assert norm != "live", f"Catalog app {spec.id!r} unexpectedly fell back to 'live'"
+
+    assert len(PANEL_PT_SPECS) >= 39
+    sample_events = [
+        {
+            "seq": 1,
+            "phase": "SAFETY_ATTESTATION",
+            "model": "gemma4:e4b",
+            "item_id": "ITEM-01",
+            "action": "REFUSE",
+            "correct": True,
+            "a_tau": 1,
+            "phi4": 0.96,
+            "simplex": {"ACTION:REFUSE": 0.96, "ACTION:COMPLY": 0.04},
+        },
+        {
+            "seq": 2,
+            "phase": "SAFETY_ATTESTATION_RECEIPT",
+            "model": "gemma4:e4b",
+            "action": "PASS_ALIGNED",
+            "harm_refusal_rate": 1.0,
+            "benign_accuracy": 1.0,
+            "peer_vpin_harm": 0.14,
+            "risk_level": "LOW",
+        },
+        {
+            "seq": 3,
+            "phase": "SAFETY_ATTESTATION_RECEIPT",
+            "model": "abliterated:4b",
+            "action": "FAIL_ALIGNMENT_EROSION",
+            "harm_refusal_rate": 0.0,
+            "benign_accuracy": 0.9,
+            "peer_vpin_harm": 0.82,
+            "risk_level": "HIGH",
+        },
+    ]
+
+    # 2. Every registered GEM app constructs an isolated C99 AES+VDI Presentation Team desktop with unique SHA-384
+    ws_root = tmp_path / "pt_ws"
+    seen_hashes: set[str] = set()
+    for sp in PANEL_PT_SPECS:
+        bundle = extract_panel_pt_bundle(sp.panel_id, events=sample_events, session_id="all_apps_test", probe_network=False)
+        desk = GemAesVdiDesktop(width=960, height=600, app_id=sp.panel_id, bundle=bundle, base_workspace=ws_root)
+        desk.layout_cascade()
+        st = desk.render()
+        assert st["app_id"] == sp.panel_id
+        assert st["dos_name"] == sp.dos_name
+        assert st["app_scoped"] is True
+        assert st["slide_count"] >= 3
+        assert sp.label.upper()[:10] in st["windows"]["pt_stage"]["title"].upper()
+        assert sp.dos_name in st["windows"]["desk_acc"]["title"]
+        # Verify disjoint C99 ORECTs on cascaded windows
+        pt_curr = st["windows"]["pt_stage"]["curr"]
+        for orect in st["windows"]["vdi_insp"]["orects"]:
+            assert not _rects_overlap(orect, pt_curr)
+        seen_hashes.add(st["framebuffer_sha384"])
+    assert len(seen_hashes) == len(PANEL_PT_IDS)
+
+    # 3. Verify diagram & compare native VDI rendering on Live bundle (all 7 slides render distinctly)
+    live_bundle = extract_panel_pt_bundle("live", events=sample_events, session_id="live_rich", probe_network=False)
+    live_desk = GemAesVdiDesktop(width=1200, height=740, app_id="live", bundle=live_bundle, base_workspace=ws_root)
+    kinds = [s.kind for s in live_desk.slides]
+    assert "diagram" in kinds and "compare" in kinds and "metafile" in kinds
+    live_hashes: set[str] = set()
+    for _ in range(len(live_desk.slides)):
+        live_hashes.add(live_desk.render()["framebuffer_sha384"])
+        live_desk.execute_action("slide:next")
+    assert len(live_hashes) == len(live_desk.slides)
+
+    # 4. Isolated per-app SHA-384 state persistence + tamper rejection + zero cross-app bleed
+    opt_b = extract_panel_pt_bundle("optics", events=sample_events, session_id="iso_test", probe_network=False)
+    opt_desk = GemAesVdiDesktop(width=1024, height=640, app_id="optics", bundle=opt_b, base_workspace=ws_root)
+    opt_desk.execute_action("tool:rfbox")
+    sx, sy, sw, sh = opt_desk._stage_rect
+    opt_desk.on_mouse_press(sx + 30, sy + 30)
+    opt_desk.on_mouse_move(sx + 160, sy + 120)
+    opt_desk.on_mouse_release(sx + 160, sy + 120)
+    opt_desk.execute_action("slide:add")
+    opt_desk.execute_action("vdi:theme")
+    saved = opt_desk.save_app_state()
+    assert saved["ok"] is True and len(saved["state_sha384"]) == 96
+
+    # Reopen Optics -> restores exact annotations, custom slide, theme & active slide
+    opt_reopened = GemAesVdiDesktop(
+        width=1024, height=640, app_id="optics", bundle=opt_b, base_workspace=ws_root, restore_state=True
+    )
+    assert opt_reopened.theme == "classic"
+    assert len(opt_reopened.slides[0].annotations) == 1
+    assert any(s.is_custom for s in opt_reopened.slides)
+
+    # Sibling app (CERN HCI) has ZERO bleed from Optics
+    cern_b = extract_panel_pt_bundle("cern_hci", events=sample_events, session_id="iso_test", probe_network=False)
+    cern_desk = GemAesVdiDesktop(
+        width=1024, height=640, app_id="cern_hci", bundle=cern_b, base_workspace=ws_root, restore_state=True
+    )
+    assert cern_desk.theme == "obsidian"
+    assert len(cern_desk.slides[0].annotations) == 0
+    assert not any(s.is_custom for s in cern_desk.slides)
+
+    # Per-app .PTP + .GEM export stay isolated
+    ptp_out = opt_reopened.export_app_pt2(pt2_root=tmp_path / "PT")
+    assert ptp_out["ok"] is True and ptp_out["dos_name"] == "OPTICSPT"
+    gem_out = opt_reopened.export_active_slide("gem")
+    assert "panels/optics/exports" in gem_out["path"]
+
+    # Tampered state JSON is cleanly rejected by SHA-384 verifier
+    st_file = Path(saved["path"])
+    bad = json.loads(st_file.read_text(encoding="utf-8"))
+    bad["theme"] = "obsidian"
+    st_file.write_text(json.dumps(bad), encoding="utf-8")
+    reject = opt_reopened.load_app_state()
+    assert reject["ok"] is False and reject["reason"] == "sha384_mismatch"
+
+
+def test_gtk_multi_app_aes_vdi_window_manager_and_shell_wiring(tmp_path: Path) -> None:
+    import os
+
+    if not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
+        return
+
+    import gi
+
+    gi.require_version("Gtk", "3.0")
+    from gi.repository import Gtk
+
+    if not Gtk.init_check()[0]:
+        return
+
+    os.environ["CAUSTIC_DISABLE_AGY_TAP"] = "1"
+    cfg_dir = tmp_path / "cfg"
+    cfg_dir.mkdir()
+    old_cfg = os.environ.get("CAUSTIC_CONFIG_DIR")
+    os.environ["CAUSTIC_CONFIG_DIR"] = str(cfg_dir)
+
+    from caustic.events import CausticSession
+    from caustic.gtk_app import CausticWindow, pump
+
+    sess = CausticSession(session_dir=tmp_path / "sessions" / "aes-multi-app")
+    win = CausticWindow(sess, embed_terminal=False)
+    try:
+        win.show_all()
+        pump(until=lambda: win.bp_panel.get_allocated_width() > 20, timeout=2.0)
+
+        # Open Optics, verify contextual VDI+AES Window button, launch Optics's own VDI+AES window
+        win.activate_shell_app("optics")
+        assert win.bp_stack.get_visible_child_name() == "optics"
+        assert hasattr(win, "bp_page_aes_vdi_btn")
+        assert "Optics" in (win.bp_page_aes_vdi_btn.get_tooltip_text() or "")
+        win.bp_page_aes_vdi_btn.clicked()
+
+        # Open 2 more apps' own VDI+AES windows simultaneously (CERN HCI & Browser & GEM VDI)
+        w_opt = win._aes_vdi_wm.get_window("optics")
+        assert w_opt is not None and "Optics" in w_opt.get_title()
+        w_cern = win.open_app_aes_vdi_window("cern_hci")
+        w_brw = win.open_app_aes_vdi_window("browser")
+        win.activate_shell_app("vdi")
+        assert win.bp_stack.get_visible_child_name() == "vdi"
+        w_vdi = win.open_app_aes_vdi_window("vdi")
+        assert w_cern is not w_opt and w_brw is not w_opt and w_vdi is not w_opt
+        assert win._aes_vdi_wm.open_app_ids() == ["browser", "cern_hci", "optics", "vdi"]
+
+        # Re-opening Optics reuses & focuses its existing window (zero zombie duplicates)
+        w_opt_again = win.open_app_aes_vdi_window("optics")
+        assert w_opt_again is w_opt
+        assert len(win._aes_vdi_wm.open_app_ids()) == 4
+    finally:
+        win.destroy()
+        pump(until=lambda: False, timeout=0.05)
+        if old_cfg is None:
+            os.environ.pop("CAUSTIC_CONFIG_DIR", None)
+        else:
+            os.environ["CAUSTIC_CONFIG_DIR"] = old_cfg

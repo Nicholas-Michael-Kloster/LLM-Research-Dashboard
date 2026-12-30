@@ -4200,6 +4200,52 @@ def open_gem_browser(
     menu_taint = _menu_btn("Scan Page (Taint)", lambda: _run_dom_action("taint"))
     menu_cap = _menu_btn("Capture Page to Session", lambda: _run_dom_action("capture"))
 
+    _browser_aes_wm_ref: dict[str, Any] = {"wm": None}
+
+    def _build_browser_pt_bundle(_pid: str = "browser") -> dict[str, Any]:
+        from .gem_panel_pt import extract_panel_pt_bundle
+
+        wv = _active_webview()
+        cur_url = str((wv.get_uri() if wv is not None else "") or "gem://home")
+        cur_title = str((wv.get_title() if wv is not None else "") or "Browser")
+        petal_lbl = str(b_petal.get_label() or "zoe").replace("Petal:", "").strip() or "zoe"
+        evs = list(session.load_events()) if hasattr(session, "load_events") else []
+        return extract_panel_pt_bundle(
+            "browser",
+            events=evs,
+            browser_context={
+                "active_url": cur_url,
+                "active_title": cur_title,
+                "tab_count": len(tabs),
+                "petal": petal_lbl,
+            },
+            session_id=session_name,
+        )
+
+    def _open_browser_aes_vdi_window() -> Any:
+        from .gem_aes_vdi_wm import AppAesVdiWindowManager
+
+        wm = _browser_aes_wm_ref.get("wm")
+        if wm is None:
+            wm = AppAesVdiWindowManager(
+                get_app_bundle=_build_browser_pt_bundle,
+                on_return_to_app=lambda _pid: win.present(),
+                on_status=lambda msg: status_lbl.set_text(msg),
+            )
+            _browser_aes_wm_ref["wm"] = wm
+        return wm.open_for_app("browser")
+
+    win.open_aes_vdi_presentation_window = _open_browser_aes_vdi_window  # type: ignore[attr-defined]
+    menu_aes_vdi = _menu_btn(
+        "Browser Presentation Team (VDI+AES Window)  (Ctrl+Alt+P)",
+        _open_browser_aes_vdi_window,
+        "Open Browser's dedicated Presentation Team C99 AES + VDI 3.1 window",
+    )
+    b_aes_vdi = Gtk.Button(label="VDI+AES")
+    b_aes_vdi.get_style_context().add_class("gem-tri-blue")
+    b_aes_vdi.set_tooltip_text("Open Browser's dedicated Presentation Team VDI+AES Window (Ctrl+Alt+P)")
+    b_aes_vdi.connect("clicked", lambda *_: _open_browser_aes_vdi_window())
+
     ai_hdr = Gtk.Label(label="AI & Research Tools", xalign=0)
     ai_hdr.get_style_context().add_class("gem-plane-meta")
 
@@ -4224,6 +4270,7 @@ def open_gem_browser(
     menu_box.pack_start(b_dev_bar, False, False, 0)
     menu_box.pack_start(menu_taint, False, False, 0)
     menu_box.pack_start(menu_cap, False, False, 0)
+    menu_box.pack_start(menu_aes_vdi, False, False, 0)
     menu_box.show_all()
     menu_pop.add(menu_box)
     b_menu.set_popover(menu_pop)
@@ -4260,6 +4307,7 @@ def open_gem_browser(
         (b_taint, False),
         (b_claims, False),
         (b_rep, False),
+        (b_aes_vdi, False),
         (auto_nav, False),
     ):
         subbar.pack_start(w, exp, exp, 0)
@@ -4315,6 +4363,9 @@ def open_gem_browser(
             return True
         if ctrl and shift and kv in (Gdk.KEY_p, Gdk.KEY_P):
             b_pink.set_active(not b_pink.get_active())
+            return True
+        if ctrl and alt and kv in (Gdk.KEY_p, Gdk.KEY_P):
+            _open_browser_aes_vdi_window()
             return True
         if ctrl and shift and kv in (Gdk.KEY_x, Gdk.KEY_X):
             b_xray.set_active(not b_xray.get_active())

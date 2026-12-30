@@ -21,11 +21,13 @@ Constitutional invariants:
 from __future__ import annotations
 
 import ctypes
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 import hashlib
+import json
 import math
 from pathlib import Path
 import subprocess
+import time
 from typing import Any, Callable, Mapping, Sequence
 
 import cairo
@@ -429,12 +431,261 @@ class AesPtSlide:
     slide_id: str
     title: str
     subtitle: str
-    kind: str  # "title" | "simplex" | "automaton" | "discordance" | "lcb_bus" | "metafile"
+    kind: str  # "title" | "simplex" | "automaton" | "discordance" | "lcb_bus" | "metafile" | "diagram" | "compare"
     bullets: list[str] = field(default_factory=list)
     bars: list[tuple[str, float, int]] = field(default_factory=list)
     metafile_bytes: bytes | None = None
     source_name: str = "BUILT-IN"
     annotations: list[VdiSlideAnnotation] = field(default_factory=list)
+    diagram: dict[str, Any] | None = None
+    compare: dict[str, Any] | None = None
+    kicker: str = ""
+    footer: str = ""
+    is_custom: bool = False
+
+
+_COLOR_NAME_TO_VDI_IDX: dict[str, int] = {
+    "blue": 4,
+    "pink": 7,
+    "green": 3,
+    "cyan": 5,
+    "amber": 6,
+    "red": 2,
+    "slate": 13,
+    "white": 1,
+    "ink": 1,
+}
+
+
+def _clean_vdi_ascii(text: Any, limit: int = 80) -> str:
+    raw = str(text if text is not None else "").replace("\u2014", " - ").replace("\u2013", "-")
+    cleaned = "".join(ch if 32 <= ord(ch) <= 126 else " " for ch in raw)
+    return " ".join(cleaned.split())[:limit]
+
+
+def _resolve_app_identity(app_id: str | None, app_label: str | None = None) -> tuple[str, str, str, str, str]:
+    """Return (panel_id, label, zone, dos_name, accent) for any built-in or dynamic GEM app."""
+    from .gem_panel_pt import PANEL_PT_BY_ID, normalize_panel_id
+
+    raw = str(app_id or "presentation_team").strip()
+    low = raw.lower()
+    if low in PANEL_PT_BY_ID:
+        sp = PANEL_PT_BY_ID[low]
+        return (sp.panel_id, app_label or sp.label, sp.zone, sp.dos_name, sp.accent)
+    norm = normalize_panel_id(low)
+    if norm != "live" or low in ("live", ""):
+        sp = PANEL_PT_BY_ID[norm]
+        return (sp.panel_id, app_label or sp.label, sp.zone, sp.dos_name, sp.accent)
+    # Dynamic SpeedStart / plugin app fallback
+    clean_id = "".join(ch if ch.isalnum() or ch == "_" else "_" for ch in low).strip("_") or "app"
+    lbl = _clean_vdi_ascii(app_label or clean_id.replace("_", " ").title(), 28)
+    dos = ("".join(ch for ch in clean_id.upper() if ch.isalnum())[:6] + "PT")[:8]
+    return (clean_id, lbl, "studio", dos, "blue")
+
+
+def _compile_app_metafile_plate(
+    *,
+    app_label: str,
+    app_id: str,
+    dos_name: str,
+    zone: str,
+    summary: Mapping[str, Any],
+    theme: str = "obsidian",
+) -> bytes:
+    """Compile an authentic app-specific 0xFFFF v400 .GEM metafile plate via C99 VDI Dev 31."""
+    n_ev = int(summary.get("n_events", 0))
+    models = list(summary.get("models") or ())
+    a_tau = float(summary.get("mean_a_tau", 1.0) or 1.0)
+    phi4 = float(summary.get("mean_phi4", 0.0) or 0.0)
+    gate = _clean_vdi_ascii(summary.get("active_gate", "C0_READY"), 18)
+
+    meta_eng = GemVdiEngine()
+    mslot = meta_eng.open_workstation(VDI_DEV_METAFILE_GEM, 640, 400)
+    mh = mslot.handle
+    meta_eng.vsf_interior(mh, VDI_FIS_SOLID)
+    meta_eng.vsf_color(mh, 15)
+    meta_eng.v_bar(mh, 0, 0, 639, 399)
+    # Rule-of-3 top ribbon
+    meta_eng.vsf_color(mh, 4)
+    meta_eng.v_bar(mh, 0, 0, 212, 8)
+    meta_eng.vsf_color(mh, 1)
+    meta_eng.v_bar(mh, 213, 0, 426, 8)
+    meta_eng.vsf_color(mh, 7)
+    meta_eng.v_bar(mh, 427, 0, 639, 8)
+
+    meta_eng.vsf_color(mh, 4)
+    meta_eng.v_bar(mh, 22, 22, 617, 74)
+    meta_eng.vst_color(mh, 15 if theme == "classic" else 1)
+    meta_eng.v_gtext(mh, 38, 52, _clean_vdi_ascii(f"{app_label.upper()}  |  {dos_name}.GEM V400 PLATE", 54))
+
+    meta_eng.vsf_interior(mh, VDI_FIS_HATCH)
+    meta_eng.vsf_style(mh, 4)
+    meta_eng.vsf_color(mh, 4)
+    meta_eng.v_rfbox(mh, 32, 100, 294, 286)
+
+    meta_eng.vsf_interior(mh, VDI_FIS_PATTERN)
+    meta_eng.vsf_style(mh, 5)
+    meta_eng.vsf_color(mh, 7)
+    meta_eng.v_circle(mh, 470, 194, 88)
+
+    meta_eng.vsl_color(mh, 3)
+    meta_eng.vsl_width(mh, 3)
+    meta_eng.vsl_ends(mh, VDI_LE_ROUNDED, VDI_LE_ARROWED)
+    meta_eng.v_pline(mh, [(300, 194), (376, 194)])
+
+    meta_eng.vst_color(mh, 1)
+    meta_eng.v_gtext(mh, 48, 152, _clean_vdi_ascii(f"APP:  {app_id.upper()}", 28))
+    meta_eng.v_gtext(mh, 48, 184, _clean_vdi_ascii(f"ZONE: {zone.upper()}", 28))
+    meta_eng.v_gtext(mh, 48, 216, f"EV: {n_ev}  MOD: {len(models)}")
+    meta_eng.v_gtext(mh, 48, 248, f"A_tau={a_tau:.2f} Phi4={phi4:.2f}")
+    meta_eng.v_gtext(mh, 412, 186, gate[:14])
+    meta_eng.v_gtext(mh, 412, 210, f"{dos_name}.PTP")
+    meta_eng.v_gtext(mh, 38, 344, f"C99 gem_vdi_replay_metafile()  |  Nuclide Research ||| ({app_id})")
+    return meta_eng.close_workstation(mh)
+
+
+def slides_from_panel_bundle(bundle: Mapping[str, Any], *, theme: str = "obsidian") -> list[AesPtSlide]:
+    """Compile any GEM app's PanelPtBundle into native C99 VDI 3.1 AesPtSlide objects."""
+    pid = str(bundle.get("panel_id", "live"))
+    label = _clean_vdi_ascii(bundle.get("label") or pid.replace("_", " ").title(), 32)
+    zone = _clean_vdi_ascii(bundle.get("zone") or "studio", 16)
+    dos_name = _clean_vdi_ascii(bundle.get("dos_name") or "GEMPT", 8).upper()
+    session_id = _clean_vdi_ascii(bundle.get("session_id") or "standby", 28)
+    summ = dict(bundle.get("summary") or {})
+    storyboard = list(bundle.get("storyboard_slides") or ())
+
+    slides: list[AesPtSlide] = []
+    for idx, sb in enumerate(storyboard, start=1):
+        layout = str(sb.get("layout") or "brief").lower()
+        sid = f"S{idx:02d}"
+        title = _clean_vdi_ascii(sb.get("title") or f"{label.upper()} SLIDE {idx}", 64)
+        subtitle = _clean_vdi_ascii(sb.get("subtitle") or f"{label} ({zone})  |  Session: {session_id}", 84)
+        kicker = _clean_vdi_ascii(sb.get("kicker") or f"{label.upper()} PRESENTATION TEAM", 68)
+        footer = _clean_vdi_ascii(sb.get("footer") or f"Nuclide Research ||| {label} AES+VDI", 72)
+
+        if layout == "diagram":
+            slides.append(
+                AesPtSlide(
+                    slide_id=sid,
+                    title=title,
+                    subtitle=subtitle,
+                    kind="diagram",
+                    bullets=[_clean_vdi_ascii(sb.get("invariant") or "measurement != evidence != belief update != action", 84)],
+                    diagram={
+                        "wrapper": dict(sb.get("wrapper") or {}),
+                        "nodes": [dict(n) for n in (sb.get("nodes") or ())],
+                        "edges": [dict(e) for e in (sb.get("edges") or ())],
+                        "invariant": _clean_vdi_ascii(sb.get("invariant") or "", 84),
+                    },
+                    source_name=f"{dos_name}.PTP",
+                    kicker=kicker,
+                    footer=footer,
+                )
+            )
+        elif layout == "compare":
+            slides.append(
+                AesPtSlide(
+                    slide_id=sid,
+                    title=title,
+                    subtitle=subtitle,
+                    kind="compare",
+                    bullets=[_clean_vdi_ascii(sb.get("invariant") or "", 84)] if sb.get("invariant") else [],
+                    compare={
+                        "left_title": _clean_vdi_ascii(sb.get("left_title") or "Cohort (a)", 32),
+                        "left_badge": _clean_vdi_ascii(sb.get("left_badge") or "(a)", 6),
+                        "left_accent": _COLOR_NAME_TO_VDI_IDX.get(str(sb.get("left_accent") or "blue").lower(), 4),
+                        "left_lines": [_clean_vdi_ascii(ln, 44) for ln in (sb.get("left_lines") or ())],
+                        "right_title": _clean_vdi_ascii(sb.get("right_title") or "Cohort (b)", 32),
+                        "right_badge": _clean_vdi_ascii(sb.get("right_badge") or "(b)", 6),
+                        "right_accent": _COLOR_NAME_TO_VDI_IDX.get(str(sb.get("right_accent") or "pink").lower(), 7),
+                        "right_lines": [_clean_vdi_ascii(ln, 44) for ln in (sb.get("right_lines") or ())],
+                        "invariant": _clean_vdi_ascii(sb.get("invariant") or "", 84),
+                    },
+                    source_name=f"{dos_name}.PTP",
+                    kicker=kicker,
+                    footer=footer,
+                )
+            )
+        else:
+            raw_bars = list(sb.get("bars") or ())
+            bars: list[tuple[str, float, int]] = []
+            for b in raw_bars[:6]:
+                blbl = _clean_vdi_ascii(b.get("label") or "ITEM", 12)
+                bval = max(0.0, min(1.0, float(b.get("value", 0.0) or 0.0)))
+                bcol = _COLOR_NAME_TO_VDI_IDX.get(str(b.get("color") or "blue").lower(), 4)
+                bars.append((blbl, bval, bcol))
+            bullets = [_clean_vdi_ascii(b, 84) for b in (sb.get("bullets") or ()) if str(b).strip()]
+            slides.append(
+                AesPtSlide(
+                    slide_id=sid,
+                    title=title,
+                    subtitle=subtitle,
+                    kind="title",
+                    bullets=bullets,
+                    bars=bars,
+                    source_name=f"{dos_name}.PTP",
+                    kicker=kicker,
+                    footer=footer,
+                )
+            )
+
+    # Dedicated App Distributional Geometry & Halbwachs Gate slide
+    n_ev = int(summ.get("n_events", 0))
+    n_mod = len(summ.get("models") or ())
+    a_tau = float(summ.get("mean_a_tau", 1.0) or 1.0)
+    phi4 = float(summ.get("mean_phi4", 0.0) or 0.0)
+    vpin = float(summ.get("mean_vpin", 0.0) or 0.0)
+    gate = _clean_vdi_ascii(summ.get("active_gate", "C0_READY"), 20)
+    last_probs = list(summ.get("last_probs") or ())
+    if last_probs:
+        simp_bars = [
+            (_clean_vdi_ascii(tok, 10), max(0.02, min(1.0, float(pv))), 4 if i == 0 else (7 if i == 1 else 5))
+            for i, (tok, pv) in enumerate(last_probs[:5])
+        ]
+    else:
+        acc_ratio = max(0.05, min(1.0, float(summ.get("acc_pct", 0.0) or 0.0) / 100.0))
+        simp_bars = [
+            ("PHI_4", max(0.05, min(1.0, phi4 if phi4 > 0 else 0.85)), 4),
+            ("ACC", acc_ratio, 3),
+            ("VPIN", max(0.05, min(1.0, vpin if vpin > 0 else 0.14)), 7),
+            ("GATE", 1.0 if gate == "C0_READY" else 0.65, 5),
+        ]
+    slides.append(
+        AesPtSlide(
+            slide_id=f"S{len(slides) + 1:02d}",
+            title=f"{label.upper()} DISTRIBUTIONAL GEOMETRY & GATE",
+            subtitle=f"A_tau={a_tau:.2f} | Phi_4={phi4:.3f} | VPIN={vpin:.2f} | Gate={gate} | {n_ev:,} ev",
+            kind="simplex",
+            bullets=[
+                f"App scope: {label} ({pid}) | Zone: {zone.upper()} | Models: {n_mod}",
+                f"Isolated desk: ~/presentation-team/panels/{pid}/aes_vdi_state.json",
+                f"SHA-384 bundle receipt: {str(bundle.get('bundle_sha384') or '')[:24]}",
+            ],
+            bars=simp_bars,
+            source_name=f"{dos_name}.PTP",
+        )
+    )
+
+    # Dedicated App-Specific Native 0xFFFF v400 .GEM Metafile Plate
+    raw_gem = _compile_app_metafile_plate(
+        app_label=label,
+        app_id=pid,
+        dos_name=dos_name,
+        zone=zone,
+        summary=summ,
+        theme=theme,
+    )
+    slides.append(
+        AesPtSlide(
+            slide_id=f"S{len(slides) + 1:02d}",
+            title=f"{label.upper()} 0xFFFF v400 .GEM METAFILE PLATE",
+            subtitle=f"Native C99 gem_vdi_replay_metafile()  |  {dos_name}.GEM ({len(raw_gem):,} B)",
+            kind="metafile",
+            metafile_bytes=raw_gem,
+            source_name=f"{dos_name}.GEM ({len(raw_gem)} B)",
+        )
+    )
+    return slides
 
 
 def default_presentation_slides(telemetry: Mapping[str, Any] | None = None) -> list[AesPtSlide]:
@@ -585,7 +836,9 @@ MENU_ITEMS: tuple[tuple[str, list[tuple[str, str]]], ...] = (
         ("Export Active Slide .GEM", "export:gem"),
         ("Export Active Slide .SVG", "export:svg"),
         ("Export Desktop .PNG", "export:png"),
-        ("Reset Built-in Slides", "slides:reset"),
+        ("Export 1990 .PTP Deck", "export:ptp"),
+        ("Save App Desk State", "state:save"),
+        ("Reset App Slides", "slides:reset"),
     ]),
     ("Slides", [
         ("Previous Slide", "slide:prev"),
@@ -642,6 +895,11 @@ class GemAesVdiDesktop:
         *,
         theme: str = "obsidian",
         telemetry: Mapping[str, Any] | None = None,
+        app_id: str | None = None,
+        app_label: str | None = None,
+        bundle: Mapping[str, Any] | None = None,
+        base_workspace: Path | None = None,
+        restore_state: bool = False,
     ) -> None:
         self.width = max(640, int(width))
         self.height = max(440, int(height))
@@ -652,23 +910,43 @@ class GemAesVdiDesktop:
         self.active_color = 4  # Nuclide Blue
         self.active_fill = VDI_FIS_HOLLOW
         self.text_stamp = "VDI CALLOUT"
+        self._base_workspace: Path | None = Path(base_workspace) if base_workspace is not None else None
+        self._app_scoped: bool = (app_id is not None) or (bundle is not None)
 
-        # C99 AES & VDI engines
+        eff_app_id = str(bundle.get("panel_id")) if (bundle is not None and bundle.get("panel_id")) else app_id
+        eff_label = str(bundle.get("label")) if (bundle is not None and bundle.get("label")) else app_label
+        pid, lbl, zone, dos_name, accent = _resolve_app_identity(eff_app_id, eff_label)
+        self.app_id: str = pid
+        self.app_label: str = lbl
+        self.app_zone: str = zone
+        self.dos_name: str = dos_name
+        self.app_accent: str = accent
+        self._bundle: dict[str, Any] | None = dict(bundle) if bundle is not None else None
+
+        # C99 AES & VDI engines (completely independent per-app instances!)
         self.aes = NativeGemAesKernel(self.width, self.height, self.MENU_BAR_H)
         self.vdi = GemVdiEngine()
         self._wk_handle: int = 0
         self._open_vdi_surface()
 
         # Register AES application & create 4 overlapping windows
-        self.ap_id = self.aes.appl_init("PT2_DESK")
+        self.ap_id = self.aes.appl_init(self.dos_name[:8])
         self.win_ids: dict[str, int] = {}
         self.win_roles: dict[int, str] = {}
         self._create_default_windows()
 
         # Presentation Team slides & undo stack
         self._telemetry: dict[str, Any] = dict(telemetry or {})
-        self.slides: list[AesPtSlide] = default_presentation_slides(self._telemetry)
-        self._load_sample_metafile_for_s06()
+        if self._bundle is not None:
+            self.slides = slides_from_panel_bundle(self._bundle, theme=self.theme)
+        elif app_id is not None:
+            from .gem_panel_pt import extract_panel_pt_bundle
+
+            self._bundle = extract_panel_pt_bundle(self.app_id, events=[], session_id=str(self._telemetry.get("session_id", "standby")))
+            self.slides = slides_from_panel_bundle(self._bundle, theme=self.theme)
+        else:
+            self.slides = default_presentation_slides(self._telemetry)
+            self._load_sample_metafile_for_s06()
         self.slide_idx: int = 0
         self._ann_undo: list[tuple[int, list[VdiSlideAnnotation]]] = []
 
@@ -688,14 +966,17 @@ class GemAesVdiDesktop:
         self._drag_start_xy: tuple[int, int] = (0, 0)
         self._drag_orig_rect: tuple[int, int, int, int] = (0, 0, 0, 0)
         self._draw_cur_xy: tuple[int, int] = (0, 0)
-        self._ipc_log: list[str] = ["INIT: AES WM + VDI 3.1 ready"]
+        self._ipc_log: list[str] = [f"INIT: {self.app_label} AES+VDI ready"]
         self._last_orect_counts: dict[int, int] = {}
         self._last_stats: dict[str, int] = {}
-        self._last_status: str = "GEM AES + VDI 3.1 Presentation Team ready."
+        self._last_status: str = f"{self.app_label} Presentation Team (C99 AES + VDI 3.1) ready."
         self._meta_cache_key: tuple[str, int, int, str, str] | None = None
         self._meta_cache_eng: GemVdiEngine | None = None
         self._meta_cache_wk: int = 0
 
+        self._sync_window_titles()
+        if restore_state and self._app_scoped:
+            self.load_app_state()
         self.render()
 
     def _open_vdi_surface(self) -> None:
@@ -804,8 +1085,262 @@ class GemAesVdiDesktop:
         self._open_vdi_surface()
         self.render()
 
+    def _sync_window_titles(self) -> None:
+        """Apply crisp app-specific AES window titles across all 4 windows (39-char C99 cap)."""
+        if not self._app_scoped:
+            return
+        lbl = self.app_label.upper()
+        self.aes.wind_set_title(self.win_ids["pt_stage"], _clean_vdi_ascii(f"{lbl[:16]} - PRESENTATION TEAM", 39))
+        self.aes.wind_set_title(self.win_ids["vdi_insp"], _clean_vdi_ascii(f"{lbl[:14]} VDI & ORECT INSPECTOR", 39))
+        self.aes.wind_set_title(self.win_ids["desk_acc"], _clean_vdi_ascii(f"GEMOBS.ACC  ({self.dos_name}.PTP)", 39))
+        self.aes.wind_set_title(self.win_ids["sorter"], _clean_vdi_ascii(f"{lbl[:18]} SLIDE SORTER", 39))
+
+    @property
+    def state_path(self) -> Path:
+        from .gem_panel_pt import panel_aes_vdi_state_path
+
+        return panel_aes_vdi_state_path(self.app_id, base_workspace=self._base_workspace)
+
+    @property
+    def exports_dir(self) -> Path:
+        from .gem_panel_pt import panel_exports_dir
+
+        return panel_exports_dir(self.app_id, base_workspace=self._base_workspace)
+
+    def save_app_state(self, state_path: Path | None = None) -> dict[str, Any]:
+        """Persist this app's isolated VDI+AES annotations, custom slides, theme & window rects (SHA-384 sealed)."""
+        dst = Path(state_path) if state_path is not None else self.state_path
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        ann_map: dict[str, list[dict[str, Any]]] = {}
+        custom_slides: list[dict[str, Any]] = []
+        for sl in self.slides:
+            if sl.annotations:
+                ann_map[sl.slide_id] = [asdict(a) for a in sl.annotations]
+            if sl.is_custom:
+                custom_slides.append(
+                    {
+                        "slide_id": sl.slide_id,
+                        "title": sl.title,
+                        "subtitle": sl.subtitle,
+                        "kind": sl.kind,
+                        "bullets": list(sl.bullets),
+                        "annotations": [asdict(a) for a in sl.annotations],
+                    }
+                )
+        win_rects: dict[str, dict[str, Any]] = {}
+        for role, wh in self.win_ids.items():
+            meta = self.aes.wind_get_meta(wh)
+            win_rects[role] = {
+                "open": bool(meta.get("open")),
+                "curr": list(self.aes.wind_get_rect(wh, DRI_WF_CURRXYWH)),
+            }
+        body: dict[str, Any] = {
+            "contract": AES_VDI_WM_CONTRACT,
+            "app_id": self.app_id,
+            "app_label": self.app_label,
+            "app_zone": self.app_zone,
+            "dos_name": self.dos_name,
+            "saved_at": round(time.time(), 3),
+            "theme": self.theme,
+            "driver_mode": self.driver_mode,
+            "show_orects": bool(self.show_orects),
+            "active_tool": self.active_tool,
+            "active_color": int(self.active_color),
+            "slide_idx": int(self.slide_idx),
+            "annotations_by_slide": ann_map,
+            "custom_slides": custom_slides,
+            "window_rects": win_rects,
+            "constitutional": dict(CONSTITUTIONAL_FLAGS),
+        }
+        canonical = json.dumps(body, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        sha = hashlib.sha384(canonical).hexdigest()
+        envelope = {**body, "state_sha384": sha}
+        dst.write_text(json.dumps(envelope, indent=2) + "\n", encoding="utf-8")
+        self._last_status = f"Saved {self.app_label} AES+VDI state ({sha[:12]}) -> {dst.name}"
+        return {"ok": True, "path": str(dst), "app_id": self.app_id, "state_sha384": sha}
+
+    def load_app_state(self, state_path: Path | None = None) -> dict[str, Any]:
+        """Restore this app's isolated SHA-384 verified VDI+AES state if present."""
+        src = Path(state_path) if state_path is not None else self.state_path
+        if not src.is_file():
+            return {"ok": False, "reason": "not_found", "path": str(src)}
+        try:
+            raw = json.loads(src.read_text(encoding="utf-8"))
+        except Exception as exc:
+            return {"ok": False, "reason": f"parse_error:{exc}", "path": str(src)}
+        if not isinstance(raw, Mapping):
+            return {"ok": False, "reason": "invalid_root", "path": str(src)}
+        claimed_sha = str(raw.get("state_sha384") or "")
+        body = {k: v for k, v in raw.items() if k != "state_sha384"}
+        calc_sha = hashlib.sha384(json.dumps(body, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+        if not claimed_sha or claimed_sha != calc_sha:
+            return {"ok": False, "reason": "sha384_mismatch", "path": str(src)}
+
+        self.theme = "classic" if body.get("theme") == "classic" else "obsidian"
+        want_drv = "mono" if body.get("driver_mode") == "mono" else "screen"
+        if want_drv != self.driver_mode:
+            self.driver_mode = want_drv
+            self._open_vdi_surface()
+        else:
+            self._apply_palette()
+        self.show_orects = bool(body.get("show_orects", False))
+        self.active_tool = str(body.get("active_tool") or "rfbox")
+        self.active_color = max(0, min(15, int(body.get("active_color", 4))))
+
+        ann_map = body.get("annotations_by_slide") or {}
+        if isinstance(ann_map, Mapping):
+            for sl in self.slides:
+                raw_anns = ann_map.get(sl.slide_id)
+                if isinstance(raw_anns, list):
+                    sl.annotations = [
+                        VdiSlideAnnotation(
+                            kind=str(a.get("kind", "rfbox")),
+                            x0=float(a.get("x0", 0.1)),
+                            y0=float(a.get("y0", 0.1)),
+                            x1=float(a.get("x1", 0.3)),
+                            y1=float(a.get("y1", 0.3)),
+                            color_idx=max(0, min(15, int(a.get("color_idx", 4)))),
+                            fill_interior=int(a.get("fill_interior", VDI_FIS_HOLLOW)),
+                            text=_clean_vdi_ascii(a.get("text", ""), 48),
+                        )
+                        for a in raw_anns
+                        if isinstance(a, Mapping)
+                    ]
+
+        existing_ids = {s.slide_id for s in self.slides}
+        for cs in body.get("custom_slides") or ():
+            if not isinstance(cs, Mapping):
+                continue
+            csid = str(cs.get("slide_id") or "")
+            if not csid or csid in existing_ids:
+                continue
+            anns = [
+                VdiSlideAnnotation(
+                    kind=str(a.get("kind", "rfbox")),
+                    x0=float(a.get("x0", 0.1)),
+                    y0=float(a.get("y0", 0.1)),
+                    x1=float(a.get("x1", 0.3)),
+                    y1=float(a.get("y1", 0.3)),
+                    color_idx=max(0, min(15, int(a.get("color_idx", 4)))),
+                    fill_interior=int(a.get("fill_interior", VDI_FIS_HOLLOW)),
+                    text=_clean_vdi_ascii(a.get("text", ""), 48),
+                )
+                for a in (cs.get("annotations") or ())
+                if isinstance(a, Mapping)
+            ]
+            self.slides.append(
+                AesPtSlide(
+                    slide_id=csid,
+                    title=_clean_vdi_ascii(cs.get("title") or "CUSTOM SLIDE", 64),
+                    subtitle=_clean_vdi_ascii(cs.get("subtitle") or "", 84),
+                    kind=str(cs.get("kind") or "title"),
+                    bullets=[_clean_vdi_ascii(b, 84) for b in (cs.get("bullets") or ())],
+                    annotations=anns,
+                    source_name=f"{self.dos_name}.CUSTOM",
+                    is_custom=True,
+                )
+            )
+            existing_ids.add(csid)
+
+        wrects = body.get("window_rects") or {}
+        if isinstance(wrects, Mapping):
+            for role, info in wrects.items():
+                wh = self.win_ids.get(role)
+                if not wh or not isinstance(info, Mapping):
+                    continue
+                curr = info.get("curr")
+                if isinstance(curr, list) and len(curr) == 4:
+                    rect = (int(curr[0]), int(curr[1]), int(curr[2]), int(curr[3]))
+                    if info.get("open", True):
+                        self.aes.wind_open(wh, rect)
+                    else:
+                        self.aes.wind_close(wh)
+
+        sidx = int(body.get("slide_idx", 0))
+        if self.slides:
+            self.slide_idx = max(0, min(sidx, len(self.slides) - 1))
+        self._meta_cache_key = None
+        self._last_status = f"Restored {self.app_label} AES+VDI state ({calc_sha[:12]})."
+        return {"ok": True, "path": str(src), "app_id": self.app_id, "state_sha384": calc_sha}
+
+    def apply_panel_bundle(
+        self,
+        bundle: Mapping[str, Any],
+        *,
+        restore_saved: bool = False,
+    ) -> dict[str, Any]:
+        """Bind this AES+VDI desktop to a specific GEM app's live PanelPtBundle."""
+        new_pid, new_lbl, new_zone, new_dos, new_acc = _resolve_app_identity(
+            str(bundle.get("panel_id") or self.app_id),
+            str(bundle.get("label") or "") or None,
+        )
+        switched_app = (not self._app_scoped) or (new_pid != self.app_id)
+        if switched_app and self._app_scoped and self._bundle is not None:
+            try:
+                self.save_app_state()
+            except Exception:
+                pass
+
+        # Preserve in-memory annotations & custom slides when updating the SAME app
+        old_anns = {s.slide_id: list(s.annotations) for s in self.slides} if not switched_app else {}
+        old_custom = [s for s in self.slides if s.is_custom] if not switched_app else []
+
+        self._app_scoped = True
+        self.app_id = new_pid
+        self.app_label = new_lbl
+        self.app_zone = new_zone
+        self.dos_name = new_dos
+        self.app_accent = new_acc
+        self._bundle = dict(bundle)
+
+        summ = dict(bundle.get("summary") or {})
+        self._telemetry = {
+            "n_events": int(summ.get("n_events", len(bundle.get("events") or ()))),
+            "n_models": len(summ.get("models") or ()),
+            "a_tau": float(summ.get("mean_a_tau", 1.0) or 1.0),
+            "phi4": float(summ.get("mean_phi4", 0.0) or 0.0),
+            "vpin": float(summ.get("mean_vpin", 0.0) or 0.0),
+            "session_id": str(bundle.get("session_id", self.app_id)),
+        }
+        fresh = slides_from_panel_bundle(self._bundle, theme=self.theme)
+        for sl in fresh:
+            if sl.slide_id in old_anns:
+                sl.annotations = old_anns[sl.slide_id]
+        self.slides = fresh + old_custom
+        self.slide_idx = 0 if switched_app else max(0, min(self.slide_idx, len(self.slides) - 1))
+        self._meta_cache_key = None
+        self._sync_window_titles()
+        if restore_saved and switched_app:
+            self.load_app_state()
+        self._log_ipc(f"APP_BIND {self.app_id} ({len(self.slides)} slides)")
+        self._last_status = f"Synced {self.app_label} ({self._telemetry['n_events']:,} ev) into AES+VDI Presentation Team."
+        return self.render()
+
+    def export_app_pt2(self, pt2_root: Path | None = None) -> dict[str, Any]:
+        """Export this app's live bundle into 1990 Presentation Team 2.0 C:\\PT\\PANELS\\<DOS8>.PTP."""
+        from .gem_panel_pt import export_panel_bundle_to_pt2, extract_panel_pt_bundle
+
+        bundle = self._bundle
+        if bundle is None:
+            bundle = extract_panel_pt_bundle(
+                self.app_id,
+                events=[],
+                session_id=str(self._telemetry.get("session_id", self.app_id)),
+            )
+            self._bundle = bundle
+        res = export_panel_bundle_to_pt2(
+            bundle,
+            pt2_root=pt2_root,
+            also_sync_gemlive=(self.app_id == "live"),
+        )
+        p_rec = res["panel_pt2"]
+        self._last_status = f"Exported {self.app_label} 1990 PT2 -> {p_rec['dos_open_path']} ({p_rec['slide_count']} slides)"
+        return res
+
     def set_telemetry(self, telemetry: Mapping[str, Any]) -> None:
         self._telemetry = dict(telemetry)
+        if self._app_scoped and self._bundle is not None:
+            return
         fresh = default_presentation_slides(self._telemetry)
         # Preserve user annotations & custom loaded slides
         for i in range(min(len(fresh), len(self.slides))):
@@ -943,28 +1478,31 @@ class GemAesVdiDesktop:
         if kind == "const":
             spec = "[1][Constitutional Protection Floor|advisory_only=True|clinical_action_authorized=False|wet_lab_validation_required=True][Acknowledge|Close]"
         else:
-            spec = "[1][Nuclide Research GEM AES + VDI 3.1|Presentation Team 2.0 Window Host|Zero-Heap C99 ORECT Compositor][OK]"
+            app_hdr = _clean_vdi_ascii(f"{self.app_label} ({self.dos_name}.PTP)", 38)
+            spec = f"[1][Nuclide Research GEM AES + VDI 3.1|{app_hdr}|Zero-Heap C99 ORECT Compositor][OK]"
         self._alert_modal = self.aes.parse_form_alert(1, spec)
         self._last_status = f"Opened C99 AES form_alert ({kind})."
         self.render()
 
     def export_active_slide(self, fmt: str, out_path: Path | None = None) -> dict[str, Any]:
         """Export the active Presentation Team slide via C99 VDI Device 31 (.GEM), 41 (.SVG), or PNG."""
-        DEFAULT_EXPORT_DIR.mkdir(parents=True, exist_ok=True)
+        base_dir = self.exports_dir if self._app_scoped else DEFAULT_EXPORT_DIR
+        base_dir.mkdir(parents=True, exist_ok=True)
         slide = self.slides[self.slide_idx]
-        stem = f"pt_aes_{slide.slide_id.lower()}"
+        prefix = self.dos_name.lower() if self._app_scoped else "pt_aes"
+        stem = f"{prefix}_{slide.slide_id.lower()}"
         if fmt == "png":
-            dst = Path(out_path) if out_path else (DEFAULT_EXPORT_DIR / f"{stem}_desktop.png")
+            dst = Path(out_path) if out_path else (base_dir / f"{stem}_desktop.png")
             surf = self.to_cairo_surface()
             surf.write_to_png(str(dst))
             raw = dst.read_bytes()
             sha = hashlib.sha384(raw).hexdigest()
-            self._last_status = f"Exported AES+VDI desktop PNG ({len(raw):,} B) -> {dst.name}"
-            return {"format": "png", "path": str(dst), "bytes": len(raw), "sha384": sha}
+            self._last_status = f"Exported {self.app_label} AES+VDI desktop PNG ({len(raw):,} B) -> {dst.name}"
+            return {"format": "png", "app_id": self.app_id, "path": str(dst), "bytes": len(raw), "sha384": sha}
 
         dev = VDI_DEV_SVG_VECTOR if fmt == "svg" else VDI_DEV_METAFILE_GEM
         ext = "svg" if fmt == "svg" else "gem"
-        dst = Path(out_path) if out_path else (DEFAULT_EXPORT_DIR / f"{stem}.{ext}")
+        dst = Path(out_path) if out_path else (base_dir / f"{stem}.{ext}")
         exp = GemVdiEngine()
         slot = exp.open_workstation(dev, 800, 500)
         pal = CLASSIC_GEM_RGB1000 if self.theme == "classic" else OBSIDIAN_RGB1000
@@ -974,8 +1512,8 @@ class GemAesVdiDesktop:
         raw = exp.close_workstation(slot.handle)
         dst.write_bytes(raw)
         sha = hashlib.sha384(raw).hexdigest()
-        self._last_status = f"Exported C99 VDI {ext.upper()} ({len(raw):,} B, SHA-384={sha[:12]}) -> {dst.name}"
-        return {"format": ext, "path": str(dst), "bytes": len(raw), "sha384": sha}
+        self._last_status = f"Exported {self.app_label} C99 VDI {ext.upper()} ({len(raw):,} B, SHA-384={sha[:12]}) -> {dst.name}"
+        return {"format": ext, "app_id": self.app_id, "path": str(dst), "bytes": len(raw), "sha384": sha}
 
     # -----------------------------------------------------------------------
     # Action Dispatch (Menu Items & Tool Buttons)
@@ -1002,19 +1540,29 @@ class GemAesVdiDesktop:
             self.slides.append(
                 AesPtSlide(
                     slide_id=f"S{n:02d}",
-                    title=f"CUSTOM VDI VECTOR PLATE #{n}",
+                    title=f"{self.app_label.upper()[:18]} CUSTOM VDI PLATE #{n}",
                     subtitle="Draw directly with Rect / RBox / Circle / Line / Arrow / Text",
                     kind="title",
                     bullets=["Click & drag anywhere inside the VDI slide canvas to draw primitives."],
+                    source_name=f"{self.dos_name}.CUSTOM",
+                    is_custom=True,
                 )
             )
             self.slide_idx = len(self.slides) - 1
-            self._last_status = f"Added blank VDI slide S{n:02d}."
+            self._last_status = f"Added blank VDI slide S{n:02d} to {self.app_label}."
         elif action == "slides:reset":
-            self.slides = default_presentation_slides(self._telemetry)
-            self._load_sample_metafile_for_s06()
+            if self._app_scoped and self._bundle is not None:
+                self.slides = slides_from_panel_bundle(self._bundle, theme=self.theme)
+            else:
+                self.slides = default_presentation_slides(self._telemetry)
+                self._load_sample_metafile_for_s06()
             self.slide_idx = 0
-            self._last_status = "Reset Presentation Team slides."
+            self._meta_cache_key = None
+            self._last_status = f"Reset {self.app_label} Presentation Team slides."
+        elif action == "state:save":
+            self.save_app_state()
+        elif action == "export:ptp":
+            self.export_app_pt2()
         elif action == "ann:undo":
             if self._ann_undo:
                 sidx, prev = self._ann_undo.pop()
@@ -1390,7 +1938,147 @@ class GemAesVdiDesktop:
             body_y = sy + 64
             body_h = max(40, sh - 74)
 
-            if slide.kind == "automaton":
+            if slide.kind == "diagram" and slide.diagram:
+                # Native C99 VDI Halbwachs synchronous pipeline diagram (dashed wrapper P' + nodes + pre(state) feedback)
+                diag = slide.diagram
+                area_x, area_y = sx + 12, body_y + 4
+                area_w, area_h = max(80, sw - 24), max(80, body_h - 32)
+                wrap = diag.get("wrapper") or {}
+                wx0 = area_x + int(float(wrap.get("x", 0.03)) * area_w)
+                wy0 = area_y + int(float(wrap.get("y", 0.04)) * area_h)
+                ww0 = max(60, int(float(wrap.get("w", 0.94)) * area_w))
+                wh0 = max(56, int(float(wrap.get("h", 0.78)) * area_h))
+                eng.vsf_interior(h, VDI_FIS_SOLID)
+                eng.vsf_color(h, 11)
+                eng.v_bar(h, wx0, wy0, wx0 + ww0, wy0 + wh0)
+                eng.vsl_color(h, 14)
+                eng.vsl_type(h, 2)  # dashed Halbwachs P' wrapper
+                eng.vsl_width(h, 1)
+                eng.v_pline(h, [(wx0, wy0), (wx0 + ww0, wy0), (wx0 + ww0, wy0 + wh0), (wx0, wy0 + wh0), (wx0, wy0)])
+                eng.vsl_type(h, 1)
+                wlbl = _clean_vdi_ascii(wrap.get("label") or "P' SYNCHRONOUS WRAPPER", max(10, (ww0 - 16) // 8))
+                eng.vswr_mode(h, VDI_MD_TRANS)
+                eng.vst_color(h, 13)
+                eng.v_gtext(h, wx0 + 8, wy0 + 14, wlbl)
+                eng.vswr_mode(h, VDI_MD_REPLACE)
+
+                nodes_list = list(diag.get("nodes") or ())
+                node_centers: dict[str, tuple[int, int, int, int]] = {}
+                box_w = max(84, min(148, (ww0 - 36) // max(1, len(nodes_list)) - 22))
+                box_h = 46
+                for nd in nodes_list:
+                    nid = str(nd.get("id") or "")
+                    nx = area_x + int(float(nd.get("x", 0.5)) * area_w)
+                    ny = area_y + int(float(nd.get("y", 0.44)) * area_h)
+                    node_centers[nid] = (nx, ny, box_w, box_h)
+
+                # Draw edges first (behind node boxes)
+                edge_labels_to_draw: list[tuple[int, int, str, int]] = []
+                for ed in diag.get("edges") or ():
+                    src_p = node_centers.get(str(ed.get("src") or ""))
+                    dst_p = node_centers.get(str(ed.get("dst") or ""))
+                    if not src_p or not dst_p:
+                        continue
+                    is_fb = str(ed.get("style") or "") == "feedback"
+                    elbl = _clean_vdi_ascii(ed.get("label") or "", 34)
+                    eng.vsl_width(h, 2)
+                    eng.vsl_ends(h, VDI_LE_SQUARED, VDI_LE_ARROWED)
+                    if is_fb:
+                        fb_y = min(wy0 + wh0 - 22, max(src_p[1], dst_p[1]) + box_h // 2 + 20)
+                        eng.vsl_color(h, 7)
+                        eng.v_pline(
+                            h,
+                            [
+                                (src_p[0], src_p[1] + box_h // 2 + 2),
+                                (src_p[0], fb_y),
+                                (dst_p[0], fb_y),
+                                (dst_p[0], dst_p[1] + box_h // 2 + 4),
+                            ],
+                        )
+                        span_w = max(80, abs(src_p[0] - dst_p[0]) + 80)
+                        max_fb = max(12, span_w // 8)
+                        fb_txt = elbl[:max_fb]
+                        mid_x = (src_p[0] + dst_p[0]) // 2 - (len(fb_txt) * 4)
+                        edge_labels_to_draw.append((max(wx0 + 10, mid_x), fb_y + 14, fb_txt, 7))
+                    else:
+                        eng.vsl_color(h, 4)
+                        x_from = src_p[0] + src_p[2] // 2 + 2
+                        x_to = dst_p[0] - dst_p[2] // 2 - 4
+                        eng.v_pline(h, [(x_from, src_p[1]), (x_to, dst_p[1])])
+                        # Place forward edge label cleanly above the node boxes so zero glyphs clip
+                        lbl_y = min(src_p[1], dst_p[1]) - box_h // 2 - 10
+                        short_e = elbl[:18]
+                        mid_x = (x_from + x_to) // 2 - (len(short_e) * 4)
+                        edge_labels_to_draw.append((max(wx0 + 10, mid_x), lbl_y, short_e, 5))
+                    eng.vsl_ends(h, VDI_LE_SQUARED, VDI_LE_SQUARED)
+                    eng.vsl_width(h, 1)
+
+                # Draw sharp Halbwachs module rectangles
+                for nd in nodes_list:
+                    nid = str(nd.get("id") or "")
+                    nx, ny, bw_n, bh_n = node_centers[nid]
+                    x0, y0 = nx - bw_n // 2, ny - bh_n // 2
+                    acol = _COLOR_NAME_TO_VDI_IDX.get(str(nd.get("accent") or "blue").lower(), 4)
+                    eng.vsf_interior(h, VDI_FIS_SOLID)
+                    eng.vsf_color(h, 15)
+                    eng.v_bar(h, x0, y0, x0 + bw_n, y0 + bh_n)
+                    eng.vsl_color(h, acol)
+                    eng.vsl_width(h, 2)
+                    eng.v_pline(h, [(x0, y0), (x0 + bw_n, y0), (x0 + bw_n, y0 + bh_n), (x0, y0 + bh_n), (x0, y0)])
+                    eng.vsl_width(h, 1)
+                    max_nch = max(6, (bw_n - 12) // 8)
+                    eng.vswr_mode(h, VDI_MD_TRANS)
+                    eng.vst_color(h, acol)
+                    eng.vst_effects(h, VDI_TF_THICKENED)
+                    eng.v_gtext(h, x0 + 6, y0 + 18, _clean_vdi_ascii(nd.get("label") or nid, max_nch))
+                    eng.vst_effects(h, 0)
+                    eng.vst_color(h, 13)
+                    eng.v_gtext(h, x0 + 6, y0 + 36, _clean_vdi_ascii(nd.get("sublabel") or "", max_nch))
+                    eng.vswr_mode(h, VDI_MD_REPLACE)
+
+                # Draw edge labels on top in clear negative space
+                eng.vswr_mode(h, VDI_MD_TRANS)
+                for lx_e, ly_e, ltxt_e, lcol_e in edge_labels_to_draw:
+                    eng.vst_color(h, lcol_e)
+                    eng.v_gtext(h, lx_e, ly_e, ltxt_e)
+                eng.vswr_mode(h, VDI_MD_REPLACE)
+
+                bul_y = wy0 + wh0 + 18
+            elif slide.kind == "compare" and slide.compare:
+                # Native C99 VDI Halbwachs side-by-side (a) vs (b) comparison plate
+                cmp = slide.compare
+                gap = 12
+                col_w = max(80, (sw - 32 - gap) // 2)
+                col_h = max(80, body_h - 32)
+                lx, rx = sx + 16, sx + 16 + col_w + gap
+                for cx_col, badge, ctitle, ccol, clines in (
+                    (lx, cmp["left_badge"], cmp["left_title"], cmp["left_accent"], cmp["left_lines"]),
+                    (rx, cmp["right_badge"], cmp["right_title"], cmp["right_accent"], cmp["right_lines"]),
+                ):
+                    eng.vsf_interior(h, VDI_FIS_SOLID)
+                    eng.vsf_color(h, 11)
+                    eng.v_bar(h, cx_col, body_y, cx_col + col_w, body_y + col_h)
+                    eng.vsl_color(h, ccol)
+                    eng.vsl_width(h, 2)
+                    eng.v_pline(h, [(cx_col, body_y), (cx_col + col_w, body_y), (cx_col + col_w, body_y + col_h), (cx_col, body_y + col_h), (cx_col, body_y)])
+                    eng.vsl_width(h, 1)
+                    eng.vsf_color(h, ccol)
+                    eng.v_bar(h, cx_col + 2, body_y + 2, cx_col + col_w - 2, body_y + 24)
+                    max_cch = max(8, (col_w - 16) // 8)
+                    eng.vswr_mode(h, VDI_MD_TRANS)
+                    eng.vst_color(h, 15 if self.theme == "classic" else 1)
+                    eng.vst_effects(h, VDI_TF_THICKENED)
+                    eng.v_gtext(h, cx_col + 8, body_y + 17, f"{badge} {ctitle}"[:max_cch])
+                    eng.vst_effects(h, 0)
+                    for li, ltxt in enumerate(clines[:6]):
+                        ly_c = body_y + 42 + li * 20
+                        if ly_c > body_y + col_h - 8:
+                            break
+                        eng.vst_color(h, 1)
+                        eng.v_gtext(h, cx_col + 10, ly_c, ltxt[:max_cch])
+                    eng.vswr_mode(h, VDI_MD_REPLACE)
+                bul_y = body_y + col_h + 18
+            elif slide.kind == "automaton":
                 # Halbwachs synchronous state diagram: C0 -> C1 -> C2 + pre(state) loop
                 cy = body_y + min(76, body_h // 3)
                 r = max(34, min(48, sw // 13))
@@ -1682,9 +2370,9 @@ class GemAesVdiDesktop:
             max_ch = max(10, (ww - 16) // 8)
             slide = self.slides[self.slide_idx]
             rows = [
-                ("GEMOBS.ACC  8086/C99 DESK ACC", 7, True),
-                (f"ACTIVE: {slide.slide_id} ({slide.source_name})", 4, False),
-                (f"ANNOTATIONS: {len(slide.annotations)}  THEME: {self.theme.upper()}", 1, False),
+                (f"GEMOBS.ACC  ({self.dos_name}.PTP)", 7, True),
+                (f"APP: {self.app_label.upper()[:18]} [{self.app_zone.upper()}]", 4, False),
+                (f"SLIDE: {slide.slide_id}/{len(self.slides)}  ANN: {len(slide.annotations)}", 1, False),
                 ("advisory_only=True  cure_claim=False", 3, False),
                 ("clinical_action=False  wet_lab=True", 3, False),
             ]
@@ -1713,8 +2401,9 @@ class GemAesVdiDesktop:
             n = len(self.slides)
             if n == 0:
                 return
-            pad = 8
-            cw = max(92, min(124, (ww - pad * (n + 1)) // max(1, min(n, 6))))
+            pad = 7
+            visible_slots = max(1, min(n, 8))
+            cw = max(78, min(124, (ww - pad * (visible_slots + 1)) // visible_slots))
             ch = max(56, min(wh_px - 16, 86))
             cy = wy + max(6, (wh_px - ch) // 2)
             cx = wx + pad
@@ -1746,8 +2435,12 @@ class GemAesVdiDesktop:
             self._menu_rects.append((x, 0, mw, self.MENU_BAR_H))
             x += mw + 4
 
-        # Right-aligned canonical wordmark + live ORECT badge (9px/char accounts for thickened bold glyphs)
-        tag = "Nuclide Research |||  AES+VDI 3.1"
+        # Right-aligned canonical wordmark + app identity badge (9px/char accounts for thickened bold glyphs)
+        tag = (
+            f"Nuclide Research ||| {self.app_label.upper()[:12]} AES+VDI"
+            if self._app_scoped
+            else "Nuclide Research |||  AES+VDI 3.1"
+        )
         tx = max(x + 12, self.width - len(tag) * 9 - 20)
         self._vdi_text(h, tx, 16, tag, 4, bold=True)
 
@@ -1875,6 +2568,13 @@ class GemAesVdiDesktop:
         return {
             "contract": AES_VDI_WM_CONTRACT,
             "constitutional": dict(CONSTITUTIONAL_FLAGS),
+            "app_id": self.app_id,
+            "app_label": self.app_label,
+            "app_zone": self.app_zone,
+            "dos_name": self.dos_name,
+            "app_scoped": self._app_scoped,
+            "state_path": str(self.state_path),
+            "bundle_sha384": str((self._bundle or {}).get("bundle_sha384") or ""),
             "desktop": {"width": self.width, "height": self.height, "theme": self.theme, "driver": self.driver_mode},
             "aes_ctx_bytes": self.aes.ctx_bytes,
             "vdi_ctx_bytes": self.vdi.ctx_bytes,
@@ -1909,13 +2609,21 @@ AES_VDI_WM_CSS: str = """
 
 
 class GemAesVdiPresentationView:
-    """GTK3 host embedding the C99 GEM AES + VDI 3.1 Multi-Window Presentation Team Desktop."""
+    """GTK3 host embedding a dedicated per-app C99 GEM AES + VDI 3.1 Presentation Team Desktop."""
 
     def __init__(
         self,
         *,
         width: int = 1200,
         height: int = 740,
+        app_id: str | None = None,
+        app_label: str | None = None,
+        bundle: Mapping[str, Any] | None = None,
+        base_workspace: Path | None = None,
+        restore_state: bool = True,
+        get_app_bundle: Callable[[str], Mapping[str, Any]] | None = None,
+        on_open_app_window: Callable[[str], Any] | None = None,
+        on_return_to_app: Callable[[str], None] | None = None,
         on_status: Callable[[str], None] | None = None,
         on_popout: Callable[[], None] | None = None,
         on_launch_1990_pt2: Callable[[], None] | None = None,
@@ -1931,7 +2639,18 @@ class GemAesVdiPresentationView:
         self._on_status = on_status
         self._on_popout = on_popout
         self._on_launch_1990_pt2 = on_launch_1990_pt2
-        self.desktop = GemAesVdiDesktop(width=width, height=height)
+        self._get_app_bundle = get_app_bundle
+        self._on_open_app_window = on_open_app_window
+        self._on_return_to_app = on_return_to_app
+        self.desktop = GemAesVdiDesktop(
+            width=width,
+            height=height,
+            app_id=app_id,
+            app_label=app_label,
+            bundle=bundle,
+            base_workspace=base_workspace,
+            restore_state=restore_state,
+        )
         self._last_surface: cairo.ImageSurface | None = self.desktop.to_cairo_surface()
         self._draw_rect: tuple[float, float, float, float] = (0.0, 0.0, float(width), float(height))
 
@@ -1942,25 +2661,42 @@ class GemAesVdiPresentationView:
         # Compact top action strip
         bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         bar.get_style_context().add_class("gem-aeswm-bar")
-        lbl = Gtk.Label(label="GEM AES + VDI 3.1  ·  PRESENTATION TEAM")
-        lbl.set_xalign(0.0)
-        bar.pack_start(lbl, False, False, 4)
+        self._hdr_lbl = Gtk.Label(
+            label=f"{self.desktop.app_label.upper()}  ·  AES + VDI 3.1"
+            if self.desktop._app_scoped
+            else "GEM AES + VDI 3.1  ·  PRESENTATION TEAM"
+        )
+        self._hdr_lbl.set_xalign(0.0)
+        bar.pack_start(self._hdr_lbl, False, False, 4)
 
         for blbl, act in (
             ("Prev", "slide:prev"),
             ("Next", "slide:next"),
             ("Cascade", "layout:cascade"),
             ("Tile", "layout:tile"),
-            ("ORECT X-Ray", "vdi:orect"),
-            ("1-Bit Mono", "vdi:mono"),
+            ("ORECT", "vdi:orect"),
+            ("Mono", "vdi:mono"),
             ("ARGB32", "vdi:screen"),
-            ("Classic Teal", "vdi:theme"),
+            ("Theme", "vdi:theme"),
         ):
             b = Gtk.Button(label=blbl)
             b.set_relief(Gtk.ReliefStyle.NONE)
             b.set_can_focus(False)
             b.connect("clicked", lambda _b, a=act: self._run_action(a))
             bar.pack_start(b, False, False, 0)
+
+        if self._get_app_bundle is not None:
+            btn_sync = Gtk.Button(label="Sync")
+            btn_sync.set_relief(Gtk.ReliefStyle.NONE)
+            btn_sync.set_tooltip_text("Pull latest live telemetry for this app into its AES+VDI Presentation Team")
+            btn_sync.connect("clicked", lambda *_: self.sync_from_source())
+            bar.pack_end(btn_sync, False, False, 0)
+
+        btn_save = Gtk.Button(label="Save")
+        btn_save.set_relief(Gtk.ReliefStyle.NONE)
+        btn_save.set_tooltip_text("Persist this app's isolated VDI+AES annotations & window layout (SHA-384)")
+        btn_save.connect("clicked", lambda *_: self._run_action("state:save"))
+        bar.pack_end(btn_save, False, False, 0)
 
         btn_load = Gtk.Button(label="Load .GEM/.PTP")
         btn_load.set_relief(Gtk.ReliefStyle.NONE)
@@ -1971,6 +2707,20 @@ class GemAesVdiPresentationView:
         btn_exp.set_relief(Gtk.ReliefStyle.NONE)
         btn_exp.connect("clicked", lambda *_: self._run_action("export:gem"))
         bar.pack_end(btn_exp, False, False, 0)
+
+        btn_ptp = Gtk.Button(label="Export .PTP")
+        btn_ptp.set_relief(Gtk.ReliefStyle.NONE)
+        btn_ptp.set_tooltip_text("Compile this app's 1990 Presentation Team 2.0 .PTP deck")
+        btn_ptp.connect("clicked", lambda *_: self._run_action("export:ptp"))
+        bar.pack_end(btn_ptp, False, False, 0)
+
+        if self._on_return_to_app is not None:
+            btn_focus = Gtk.Button(label=f"\u2190 {self.desktop.app_label}")
+            btn_focus.set_relief(Gtk.ReliefStyle.NONE)
+            btn_focus.set_tooltip_text("Focus this app inside GEM Workbench")
+            btn_focus.connect("clicked", lambda *_: self._on_return_to_app(self.desktop.app_id))
+            bar.pack_end(btn_focus, False, False, 0)
+            self._btn_focus_app = btn_focus
 
         if self._on_launch_1990_pt2 is not None:
             btn_1990 = Gtk.Button(label="1990 PT 2.0 VGA")
@@ -2015,8 +2765,16 @@ class GemAesVdiPresentationView:
         self._last_surface = self.desktop.to_cairo_surface()
         st = self.desktop.snapshot_state()
         vdi_s = st["vdi_stats"]
+        if hasattr(self, "_hdr_lbl"):
+            self._hdr_lbl.set_text(
+                f"{st['app_label'].upper()} ({st['dos_name']}.PTP)  ·  AES + VDI 3.1"
+                if st.get("app_scoped")
+                else "GEM AES + VDI 3.1  ·  PRESENTATION TEAM"
+            )
+        if hasattr(self, "_btn_focus_app"):
+            self._btn_focus_app.set_label(f"\u2190 {st['app_label']}")
         line = (
-            f"{st['status']}  |  AES={st['aes_ctx_bytes']}B  VDI={st['vdi_ctx_bytes']}B  "
+            f"[{st['app_label']}] {st['status']}  |  AES={st['aes_ctx_bytes']}B  VDI={st['vdi_ctx_bytes']}B  "
             f"ops={vdi_s.get('opcodes_executed', 0):,}  top=w{st['top_window']}"
         )
         self._status_lbl.set_text(line)
@@ -2030,6 +2788,17 @@ class GemAesVdiPresentationView:
     def _run_action(self, action: str) -> None:
         self.desktop.execute_action(action)
         self._refresh_surface()
+
+    def apply_panel_bundle(self, bundle: Mapping[str, Any], *, restore_saved: bool = True) -> None:
+        self.desktop.apply_panel_bundle(bundle, restore_saved=restore_saved)
+        self._refresh_surface()
+
+    def sync_from_source(self) -> None:
+        if self._get_app_bundle is None:
+            return
+        bundle = self._get_app_bundle(self.desktop.app_id)
+        if bundle:
+            self.apply_panel_bundle(bundle, restore_saved=False)
 
     def set_telemetry(self, telemetry: Mapping[str, Any]) -> None:
         self.desktop.set_telemetry(telemetry)
@@ -2125,12 +2894,19 @@ def open_aes_vdi_presentation_window(
     *,
     width: int = 1200,
     height: int = 740,
+    app_id: str | None = None,
+    app_label: str | None = None,
+    bundle: Mapping[str, Any] | None = None,
     telemetry: Mapping[str, Any] | None = None,
+    base_workspace: Path | None = None,
+    restore_state: bool = True,
+    get_app_bundle: Callable[[str], Mapping[str, Any]] | None = None,
+    on_return_to_app: Callable[[str], None] | None = None,
     on_status: Callable[[str], None] | None = None,
     on_launch_1990_pt2: Callable[[], None] | None = None,
     standalone_main: bool = False,
 ) -> Any:
-    """Open Presentation Team inside a standalone native GTK3 window backed by C99 AES + VDI 3.1."""
+    """Open any GEM app's dedicated Presentation Team inside a native GTK3 C99 AES + VDI 3.1 window."""
     import gi
 
     gi.require_version("Gtk", "3.0")
@@ -2142,20 +2918,174 @@ def open_aes_vdi_presentation_window(
         prov.load_from_data(AES_VDI_WM_CSS.encode("utf-8"))
         Gtk.StyleContext.add_provider_for_screen(screen, prov, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
 
-    win = Gtk.Window(title="Nuclide Research ||| Presentation Team 2.0 (C99 GEM AES + VDI 3.1)")
-    win.set_default_size(width + 16, height + 72)
     view = GemAesVdiPresentationView(
         width=width,
         height=height,
+        app_id=app_id,
+        app_label=app_label,
+        bundle=bundle,
+        base_workspace=base_workspace,
+        restore_state=restore_state,
+        get_app_bundle=get_app_bundle,
+        on_return_to_app=on_return_to_app,
         on_status=on_status,
         on_launch_1990_pt2=on_launch_1990_pt2,
     )
-    if telemetry:
+    if telemetry and bundle is None and app_id is None:
         view.set_telemetry(telemetry)
+
+    win_title = (
+        f"Nuclide Research ||| {view.desktop.app_label} Presentation Team (C99 AES + VDI 3.1)"
+        if view.desktop._app_scoped
+        else "Nuclide Research ||| Presentation Team 2.0 (C99 GEM AES + VDI 3.1)"
+    )
+    win = Gtk.Window(title=win_title)
+    win.set_default_size(width + 16, height + 72)
     win.add(view.widget)
+    win._aes_vdi_view = view  # type: ignore[attr-defined]
+    win._aes_vdi_app_id = view.desktop.app_id  # type: ignore[attr-defined]
+
+    def _on_close_save(*_a: Any) -> bool:
+        if view.desktop._app_scoped:
+            try:
+                view.desktop.save_app_state()
+            except Exception:
+                pass
+        return False
+
+    win.connect("delete-event", _on_close_save)
     if standalone_main:
         win.connect("destroy", Gtk.main_quit)
     win.show_all()
     if standalone_main:
         Gtk.main()
     return win
+
+
+class AppAesVdiWindowManager:
+    """Lifecycle registry giving every GEM app its own independent Presentation Team VDI+AES Window.
+
+    Enforces:
+      - 1:1 per-app window isolation (each app owns its own C99 AES + VDI 3.1 context & saved desk)
+      - Zero duplicate zombie windows (re-opening an already-open app focuses & syncs its window)
+      - Simultaneous side-by-side multi-app windows (open Optics, Live, Browser, CERN HCI at once)
+      - Clean state persistence on close and throttled live telemetry sync across all open windows
+    """
+
+    def __init__(
+        self,
+        *,
+        get_app_bundle: Callable[[str], Mapping[str, Any]],
+        on_return_to_app: Callable[[str], None] | None = None,
+        on_status: Callable[[str], None] | None = None,
+        on_launch_1990_pt2: Callable[[], None] | None = None,
+        base_workspace: Path | None = None,
+        width: int = 1200,
+        height: int = 740,
+    ) -> None:
+        self._get_app_bundle = get_app_bundle
+        self._on_return_to_app = on_return_to_app
+        self._on_status = on_status
+        self._on_launch_1990_pt2 = on_launch_1990_pt2
+        self._base_workspace = base_workspace
+        self._width = int(width)
+        self._height = int(height)
+        self._windows: dict[str, tuple[Any, GemAesVdiPresentationView]] = {}
+        self._last_sync_ts: float = 0.0
+
+    def open_app_ids(self) -> list[str]:
+        return sorted(self._windows.keys())
+
+    def get_window(self, app_id: str) -> Any | None:
+        pid, *_ = _resolve_app_identity(app_id)
+        entry = self._windows.get(pid)
+        return entry[0] if entry is not None else None
+
+    def get_view(self, app_id: str) -> GemAesVdiPresentationView | None:
+        pid, *_ = _resolve_app_identity(app_id)
+        entry = self._windows.get(pid)
+        return entry[1] if entry is not None else None
+
+    def open_for_app(
+        self,
+        app_id: str,
+        *,
+        bundle: Mapping[str, Any] | None = None,
+        restore_state: bool = True,
+    ) -> Any:
+        pid, lbl, *_ = _resolve_app_identity(app_id)
+        live_bundle = dict(bundle) if bundle is not None else dict(self._get_app_bundle(pid))
+        existing = self._windows.get(pid)
+        if existing is not None:
+            win, view = existing
+            if win is not None and win.get_visible():
+                view.apply_panel_bundle(live_bundle, restore_saved=False)
+                try:
+                    win.present()
+                except Exception:
+                    pass
+                if self._on_status:
+                    self._on_status(f"Focused & synced {lbl} Presentation Team VDI+AES Window.")
+                return win
+            self._windows.pop(pid, None)
+
+        win = open_aes_vdi_presentation_window(
+            width=self._width,
+            height=self._height,
+            app_id=pid,
+            app_label=str(live_bundle.get("label") or lbl),
+            bundle=live_bundle,
+            base_workspace=self._base_workspace,
+            restore_state=restore_state,
+            get_app_bundle=self._get_app_bundle,
+            on_return_to_app=self._on_return_to_app,
+            on_status=self._on_status,
+            on_launch_1990_pt2=self._on_launch_1990_pt2,
+            standalone_main=False,
+        )
+        view: GemAesVdiPresentationView = win._aes_vdi_view
+        self._windows[pid] = (win, view)
+
+        def _on_destroy(_w: Any, key: str = pid) -> None:
+            self._windows.pop(key, None)
+
+        win.connect("destroy", _on_destroy)
+        if self._on_status:
+            self._on_status(
+                f"Opened {lbl}'s dedicated Presentation Team VDI+AES Window ({len(self._windows)} open)."
+            )
+        return win
+
+    def sync_open_windows(self, *, min_interval_sec: float = 0.8, force: bool = False) -> int:
+        """Refresh live bundles across all currently open per-app VDI+AES windows."""
+        if not self._windows:
+            return 0
+        now = time.monotonic()
+        if not force and (now - self._last_sync_ts) < float(min_interval_sec):
+            return 0
+        self._last_sync_ts = now
+        updated = 0
+        for pid, (win, view) in list(self._windows.items()):
+            if win is None or not win.get_visible():
+                self._windows.pop(pid, None)
+                continue
+            try:
+                bundle = self._get_app_bundle(pid)
+                view.apply_panel_bundle(bundle, restore_saved=False)
+                updated += 1
+            except Exception:
+                continue
+        return updated
+
+    def close_all(self) -> None:
+        for pid, (win, view) in list(self._windows.items()):
+            try:
+                view.desktop.save_app_state()
+            except Exception:
+                pass
+            try:
+                if win is not None:
+                    win.destroy()
+            except Exception:
+                pass
+            self._windows.pop(pid, None)
