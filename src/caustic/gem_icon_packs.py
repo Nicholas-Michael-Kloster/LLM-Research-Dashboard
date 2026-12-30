@@ -2316,6 +2316,15 @@ def _render_custom_image_into_context(
 # Public Entrypoints: Icon Surface & Canvas Backdrop Renderers
 # ---------------------------------------------------------------------------
 
+_ICONS_DIR = Path(__file__).resolve().parent / "icons"
+BUILTIN_APP_ICON_FILES: dict[str, Path] = {
+    "zoe": _ICONS_DIR / "zoe-app-icon.png",
+    "lume": _ICONS_DIR / "lume-app-icon.png",
+    "action:gemz_os": _ICONS_DIR / "rome-os-app-icon.png",
+    "rome_os": _ICONS_DIR / "rome-os-app-icon.png",
+}
+
+
 def render_packed_app_icon(
     app_id: str,
     accent: str = "blue",
@@ -2329,6 +2338,10 @@ def render_packed_app_icon(
     sc = max(1, int(scale))
     px = max(16, int(size))
     eff_pack, custom_path = resolve_app_look(app_id, global_pack=pack_id, app_looks=app_looks)
+    if not custom_path:
+        builtin_img = BUILTIN_APP_ICON_FILES.get(str(app_id or "").strip())
+        if builtin_img is not None and builtin_img.is_file():
+            custom_path = str(builtin_img)
 
     mtime = 0
     if custom_path:

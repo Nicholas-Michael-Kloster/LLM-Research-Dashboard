@@ -1097,6 +1097,34 @@ GEM_APP_CATALOG: tuple[GemAppSpec, ...] = (
         description="Native multi-tab Linux VTE 2.91 terminal wired to $GEM_SESSION with shell tabs, search, themes, and pop-out.",
         supports_popout=True,
     ),
+    GemAppSpec(
+        id="zoe",
+        label="Zoe",
+        page=2,
+        accent="pink",
+        category="app",
+        keywords=(
+            "zoe", "creative", "intelligence", "sisters", "talk", "voice", "brain",
+            "eliza", "clara", "8770", "dorothy", "frontier", "swellmark",
+        ),
+        cli_hint="zoe-app",
+        description="Zoe (Creative Intelligence): native embedded Unified Zoe Program (:8770) with Talk, 9 Sisters, Voice Studio, Dorothy 3D Brain, and ELIZA.",
+        supports_popout=True,
+    ),
+    GemAppSpec(
+        id="lume",
+        label="Lume",
+        page=2,
+        accent="pink",
+        category="app",
+        keywords=(
+            "lume", "voice", "tts", "speech", "equalizer", "eq", "cuda", "audio",
+            "book", "reader", "dictation", "accessibility", "studio",
+        ),
+        cli_hint="lume-gui",
+        description="Lume Voice Studio: C++20 & CUDA neural text-to-speech, book reader, 120+ calibrated voices, 5-band EQ, and local dictation.",
+        supports_popout=True,
+    ),
 )
 
 GEM_APP_BY_ID: dict[str, GemAppSpec] = {spec.id: spec for spec in GEM_APP_CATALOG}

@@ -43,18 +43,18 @@ from caustic.gem_os_shell import (
 
 
 def test_catalog_integrity_and_zero_em_dashes() -> None:
-    assert len(GEM_APP_CATALOG) == 44
+    assert len(GEM_APP_CATALOG) == 46
     ids = [s.id for s in GEM_APP_CATALOG]
     assert len(ids) == len(set(ids))
-    # Page 0 = 15 dedicated telemetry/presentation apps (5x3); Page 1 = 15 Security, SYSTAT, Comms, Tracking, Settings (5x3); Page 2 = 14 1989 GEM Suite, Systems tools, Idea Vault, Capture, Live Monitor, Presentation Team, GEM VDI, Help & Terminal
+    # Page 0 = 15 dedicated telemetry/presentation apps (5x3); Page 1 = 15 Security, SYSTAT, Comms, Tracking, Settings (5x3); Page 2 = 16 1989 GEM Suite, Systems tools, Idea Vault, Capture, Live Monitor, Presentation Team, GEM VDI, Help, Terminal, Zoe & Lume
     assert len([s for s in GEM_APP_CATALOG if s.page == 0]) == 15
     assert len([s for s in GEM_APP_CATALOG if s.page == 1]) == 15
-    assert len([s for s in GEM_APP_CATALOG if s.page == 2]) == 14
+    assert len([s for s in GEM_APP_CATALOG if s.page == 2]) == 16
     for s in GEM_APP_CATALOG:
         assert s.accent in ("blue", "pink", "slate")
         assert "\u2014" not in s.description
         assert "\u2014" not in s.label
-    for req in ("live", "graphs", "wordchart", "decks", "systat", "comms", "tracking", "publisher", "artline", "draw", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "live_monitor", "presentation_team", "vdi", "help", "terminal", "optics", "automaton", "sunburst", "discordance", "intercept", "browser", "evaluate", "ptq_audit", "attest", "settings:dock", "settings:safety"):
+    for req in ("live", "graphs", "wordchart", "decks", "systat", "comms", "tracking", "publisher", "artline", "draw", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "live_monitor", "presentation_team", "vdi", "help", "terminal", "zoe", "lume", "optics", "automaton", "sunburst", "discordance", "intercept", "browser", "evaluate", "ptq_audit", "attest", "settings:dock", "settings:safety"):
         assert req in GEM_APP_BY_ID
 
 
@@ -274,7 +274,7 @@ def test_gtk_blank_canvas_desktop_add_to_canvas_pin_to_bar_and_dedicated_full_pa
         assert not win.bp_status_bar.get_visible()
 
         # 1b. Enterprise Spatial Home + Floating Dock + 3-Zone Overview + AI Scene Graph
-        assert set(win.gem_canvas_view._dock_widgets.keys()) >= {"live", "browser", "models", "evals", "intercept", "settings", "all_apps"}
+        assert set(win.gem_canvas_view._dock_widgets.keys()) >= {"live", "browser", "terminal", "action:gemz_os", "zoe", "lume", "settings", "all_apps"}
         assert set(win.gem_canvas_view._home_quick_widgets.keys()) == {"live", "dashboard", "optics", "browser", "terminal", "models", "evals", "intercept", "fuzzer"}
         sg = win.export_spatial_scene_graph()
         assert sg["spatial_audit"]["all_invariants_passed"] is True
@@ -590,6 +590,23 @@ def test_terminal_app_launches_shell_and_renders_icons(tmp_path: Path) -> None:
         pane = win.gem_terminal_app_view
         assert len(pane.tabs) >= 1
         assert pane.active_tab is not None
+
+        # Verify Zoe (Creative Intelligence), Lume, and GEM Rome OS apps + custom bundled icons
+        from caustic.gem_icon_packs import BUILTIN_APP_ICON_FILES
+        for special_id in ("zoe", "lume", "action:gemz_os"):
+            assert BUILTIN_APP_ICON_FILES[special_id].is_file()
+            surf = render_packed_app_icon(special_id, "pink", size=56, scale=2)
+            assert surf.get_width() == 112 and surf.get_height() == 112
+
+        win.activate_shell_app("zoe")
+        pump(until=lambda: win.bp_stack.get_visible_child_name() == "zoe", timeout=2.0)
+        assert win.bp_stack.get_visible_child_name() == "zoe"
+        assert win.bp_page_title_lbl.get_text() == "Zoe"
+
+        win.activate_shell_app("lume")
+        pump(until=lambda: win.bp_stack.get_visible_child_name() == "lume", timeout=2.0)
+        assert win.bp_stack.get_visible_child_name() == "lume"
+        assert win.bp_page_title_lbl.get_text() == "Lume"
     finally:
         win.destroy()
         pump(until=lambda: False, timeout=0.05)
