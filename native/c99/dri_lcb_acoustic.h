@@ -57,6 +57,16 @@ int32_t dri_lcb_acoustic_demodulate_and_gate(
     dri_lcb_acoustic_rx_t *out
 );
 
+/* Gap 1: Sliding-window 0xA5 preamble synchronizer for arbitrary open-air / PipeWire latency offsets.
+ * Scans [0 .. n_samples - FRAME_SAMPLES] coarse-to-fine, locks peak preamble offset, and runs FSM. */
+int32_t dri_lcb_acoustic_sync_and_demodulate(
+    const int16_t *pcm_in,
+    size_t n_samples,
+    dri_lcb_fsm_t *fsm,
+    size_t *out_offset,
+    dri_lcb_acoustic_rx_t *out
+);
+
 #ifdef __cplusplus
 }
 #endif

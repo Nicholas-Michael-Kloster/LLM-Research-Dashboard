@@ -130,3 +130,67 @@ int32_t dri_lcb_acoustic_demodulate_and_gate(
     dri_lcb_fsm_step(fsm, b0, b1, &out->gate_out);
     return 0;
 }
+
+static int64_t preamble_sync_score(const int16_t *base) {
+    int64_t score = 0;
+    uint32_t bit_idx;
+    for (bit_idx = 0u; bit_idx < 8u; ++bit_idx) {
+        const int16_t *seg = base + (size_t)(bit_idx * DRI_LCB_ACOUSTIC_SAMPLES_PER_BIT);
+        uint64_t e0 = iq_energy(seg, PHASE_INC_SPACE_1200);
+        uint64_t e1 = iq_energy(seg, PHASE_INC_MARK_2200);
+        uint64_t tot = e0 + e1;
+        int64_t norm = (tot > 0u) ? (int64_t)(((int64_t)e1 - (int64_t)e0) * 1000 / (int64_t)tot) : 0;
+        uint8_t exp_bit = (uint8_t)((DRI_LCB_ACOUSTIC_PREAMBLE_BYTE >> (7u - bit_idx)) & 1u);
+        score += exp_bit ? norm : -norm;
+    }
+    return score;
+}
+
+int32_t dri_lcb_acoustic_sync_and_demodulate(
+    const int16_t *pcm_in,
+    size_t n_samples,
+    dri_lcb_fsm_t *fsm,
+    size_t *out_offset,
+    dri_lcb_acoustic_rx_t *out
+) {
+    size_t max_off;
+    size_t best_off = 0u;
+    int64_t best_score = -1000000000;
+    size_t off;
+    size_t fine_lo;
+    size_t fine_hi;
+
+    if (pcm_in == NULL || fsm == NULL || out == NULL || n_samples < DRI_LCB_ACOUSTIC_FRAME_SAMPLES) {
+        return -1;
+    }
+    max_off = n_samples - DRI_LCB_ACOUSTIC_FRAME_SAMPLES;
+
+    /* Coarse pass: step 12 samples (~0.27 ms) across arbitrary capture latency */
+    for (off = 0u; off <= max_off; off += 12u) {
+        int64_t sc = preamble_sync_score(pcm_in + off);
+        if (sc > best_score) {
+            best_score = sc;
+            best_off = off;
+        }
+    }
+    /* Fine pass: single-sample peak lock around coarse optimum */
+    fine_lo = (best_off > 12u) ? (best_off - 12u) : 0u;
+    fine_hi = (best_off + 12u <= max_off) ? (best_off + 12u) : max_off;
+    for (off = fine_lo; off <= fine_hi; ++off) {
+        int64_t sc = preamble_sync_score(pcm_in + off);
+        if (sc > best_score) {
+            best_score = sc;
+            best_off = off;
+        }
+    }
+
+    if (out_offset != NULL) {
+        *out_offset = best_off;
+    }
+    return dri_lcb_acoustic_demodulate_and_gate(
+        pcm_in + best_off,
+        n_samples - best_off,
+        fsm,
+        out
+    );
+}

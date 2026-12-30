@@ -1600,6 +1600,10 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
             <button class="gem-btn" onclick="runLcbFullLayer('breaker')">Tool Breaker</button>
             <button class="gem-btn" onclick="runLcbFullLayer('vdi-scope')">VDI Scope + Merkle</button>
             <button class="gem-btn" onclick="runLcbFullLayer('sensor-bus')">3-Domain Bus</button>
+            <button class="gem-btn" onclick="runLcbFullLayer('mac-2bit')">2-Bit MAC Proof</button>
+            <button class="gem-btn" onclick="runLcbFullLayer('acoustic-sync')">Open-Air Sync</button>
+            <button class="gem-btn" onclick="runLcbFullLayer('live-vlm')">Live VLM Blind-Guess</button>
+            <button class="gem-btn" onclick="runLcbFullLayer('live-jury9')">Live 9-Model Jury</button>
             <button class="gem-btn" onclick="openMetacogViz('lcb_llm')">Visual A_tau Layer</button>
           </div>
           <div id="cern-lcb-anomaly-badges" class="row" style="gap:5px;flex-wrap:wrap;align-items:center;padding:4px 7px;border:1px solid #263654;background:#0a1020;color:#cbd5e1;font-family:monospace;font-size:10.5px;">
@@ -1629,6 +1633,7 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
             <label style="font-size:11px;">Frame: <input id="helios-cross" type="number" value="0" min="0" style="width:62px;font-family:monospace;font-size:11px;" onchange="runCernHci()" /></label>
             <button class="gem-btn" onclick="stepCernHci(1)">Next</button>
             <button class="gem-btn" onclick="runCernHci()">Live Refresh</button>
+            <label style="font-size:11px;">tau: <input id="helios-tau" type="number" value="0.12" step="0.02" min="0.02" max="0.80" onchange="runCernHci()" style="width:54px;font-family:monospace;font-size:11px;" /></label>
             <span id="helios-controls-synth" style="display:none;gap:6px;align-items:center;flex-wrap:wrap;">
               <label style="font-size:11px;">Seed: <input id="helios-seed" type="number" value="20261106" style="width:84px;font-family:monospace;font-size:11px;" onchange="runCernHci()" /></label>
               <label style="font-size:11px;">B(T): <input id="helios-field" type="number" value="2.0" step="0.5" min="0.5" max="8.0" style="width:48px;font-family:monospace;font-size:11px;" onchange="runCernHci()" /></label>
@@ -1636,12 +1641,16 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
               <label style="font-size:10.5px;cursor:pointer;"><input id="helios-fault" type="checkbox" onchange="runCernHci()" /> ITk Fault Stress</label>
             </span>
           </div>
+          <div id="helios-metacog-badges" class="row" style="gap:5px;flex-wrap:wrap;align-items:center;padding:4px 7px;border:1px solid #263654;background:#0a1020;color:#cbd5e1;font-family:monospace;font-size:10.5px;">
+            <span style="padding:2px 6px;border-radius:999px;border:1px solid #334155;background:#111c33;color:#94a3b8;">A_tau / Phi_4 Live Detector Badges: Loading...</span>
+          </div>
           <div class="split-2" style="flex:1;min-height:0;">
             <div class="panel" style="text-align:center;">
               <strong id="helios-canvas-title">8-Layer Verification Detector Ring (Live GEM Telemetry)</strong>
-              <canvas id="helios-canvas" width="380" height="340" style="margin-top:4px;border:1px solid #334;background:#070c16;max-width:100%;"></canvas>
+              <canvas id="helios-canvas" width="520" height="430" style="margin-top:4px;border:1px solid #334;background:#070c16;width:100%;max-width:520px;height:auto;cursor:crosshair;"></canvas>
+              <div id="helios-hover-readout" style="margin-top:4px;padding:3px 6px;border:1px solid #263654;background:#080d1a;color:#94a3b8;font-family:monospace;font-size:10px;text-align:left;min-height:16px;">Hover over any detector hit or track callout to inspect per-layer hits, pT share, A_tau, and Phi_4.</div>
             </div>
-            <div class="panel" style="overflow:auto;max-height:380px;">
+            <div class="panel" style="overflow:auto;max-height:475px;">
               <strong id="helios-meta-title">FLINT 24-Link Readout &amp; Detector Kinematics</strong>
               <div id="helios-flint-leds" style="display:grid;grid-template-columns:repeat(24,minmax(0,1fr));gap:2px;margin-top:5px;padding:4px;background:#070c16;border:1px solid #263654;"></div>
               <pre id="helios-meta" style="font-size:10.5px;white-space:pre-wrap;margin-top:6px;"></pre>
@@ -4161,13 +4170,17 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
       const img = document.getElementById("cern-vdi-scope-img");
       if (img) img.style.display = "none";
       if (pre) pre.textContent = `Running LCB layer [${kind}]...`;
-      const isPost = (kind === "live-dual" || kind === "ebpf-couple");
+      const isPost = (kind === "live-dual" || kind === "ebpf-couple" || kind === "live-vlm" || kind === "live-jury9");
       const tauVal = Number((document.getElementById("cern-lcb-tau") || {}).value || 0.12);
       const url = `/api/rome/cern/lcb-${kind}`;
       const r = await fetch(url, isPost ? {
         method: "POST",
         headers: {"Content-Type": "application/json"},
-        body: JSON.stringify(kind === "live-dual" ? { tau: tauVal, max_tokens: 3, push_bar0: true } : { wire_cap_mask: "0x00", restore_via_2x_bcr: true }),
+        body: JSON.stringify(
+          kind === "ebpf-couple"
+            ? { wire_cap_mask: "0x00", restore_via_2x_bcr: true }
+            : { tau: tauVal, max_tokens: 3, push_bar0: true }
+        ),
       } : {});
       const d = await r.json();
       if (!d.ok) {
@@ -4240,17 +4253,95 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
       if (inp) inp.value = nxt;
       window.runCernHci();
     };
+    window._heliosCanvasGeom = { tracks: [], hits: [], tau: 0.12 };
+    window._bindHeliosCanvasHover = () => {
+      const cv = document.getElementById("helios-canvas");
+      if (!cv || cv.dataset.hoverBound) return;
+      cv.dataset.hoverBound = "1";
+      cv.addEventListener("mousemove", (ev) => {
+        const ro = document.getElementById("helios-hover-readout");
+        const geom = window._heliosCanvasGeom || { tracks: [], hits: [], tau: 0.12 };
+        if (!ro || !geom.tracks.length) return;
+        const rect = cv.getBoundingClientRect();
+        const sx = (ev.clientX - rect.left) * (cv.width / Math.max(1, rect.width));
+        const sy = (ev.clientY - rect.top) * (cv.height / Math.max(1, rect.height));
+        let bestHit = null, bestHd = 16;
+        for (const h of geom.hits) {
+          const d = Math.hypot(sx - h.x, sy - h.y);
+          if (d < bestHd) { bestHd = d; bestHit = h; }
+        }
+        if (bestHit) {
+          ro.style.color = bestHit.col;
+          ro.textContent = `HIT ${bestHit.track_id} @ L${bestHit.layer_index} (${bestHit.subsystem}) | ch=${bestHit.channel} adc=${bestHit.adc} link=L${String(bestHit.link).padStart(2, "0")} | ${bestHit.summary}`;
+          return;
+        }
+        let bestTr = null, bestTd = 34;
+        for (const t of geom.tracks) {
+          const d = Math.hypot(sx - t.lx, sy - t.ly);
+          if (d < bestTd) { bestTd = d; bestTr = t; }
+        }
+        if (bestTr) {
+          ro.style.color = bestTr.col;
+          ro.textContent = `${bestTr.summary}`;
+        } else {
+          ro.style.color = "#94a3b8";
+          ro.textContent = `tau=${Number(geom.tau || 0.12).toFixed(2)} | Hover over any detector hit dot or track callout to inspect per-layer hits, pT share, A_tau, and Phi_4.`;
+        }
+      });
+      cv.addEventListener("mouseleave", () => {
+        const ro = document.getElementById("helios-hover-readout");
+        const geom = window._heliosCanvasGeom || { tau: 0.12 };
+        if (ro) {
+          ro.style.color = "#94a3b8";
+          ro.textContent = `tau=${Number(geom.tau || 0.12).toFixed(2)} | Hover over any detector hit dot or track callout to inspect per-layer hits, pT share, A_tau, and Phi_4.`;
+        }
+      });
+    };
+
+    window.renderHeliosMetacogBadges = (ab, tauVal) => {
+      const box = document.getElementById("helios-metacog-badges");
+      if (!box) return;
+      if (!ab || !Array.isArray(ab.summary_badges)) {
+        box.innerHTML = `<span style="padding:2px 6px;border-radius:999px;border:1px solid #334155;background:#111c33;color:#94a3b8;">A_${Number(tauVal || 0.12).toFixed(2)} / Phi_4 telemetry unavailable</span>`;
+        return;
+      }
+      const sevStyle = (sev) => {
+        const s = String(sev || "").toUpperCase();
+        if (s === "ANOMALY") return "border:1px solid #ef4444;background:rgba(239,68,68,0.18);color:#fecaca;font-weight:700;";
+        if (s === "ESCALATED") return "border:1px solid #f59e0b;background:rgba(245,158,11,0.18);color:#fde68a;font-weight:700;";
+        return "border:1px solid #10b981;background:rgba(16,185,129,0.16);color:#a7f3d0;font-weight:700;";
+      };
+      const pills = ab.summary_badges.map(b =>
+        `<span title="${svEsc(b.detail || "")}" style="padding:2px 7px;border-radius:999px;${sevStyle(b.severity)}">${svEsc(b.label)}: ${svEsc(b.value)}</span>`
+      ).join("");
+      const domTracks = (ab.track_badges || []).filter(tb => tb.above_tau);
+      const flaggedTracks = (ab.track_badges || []).filter(tb => tb.severity !== "NOMINAL");
+      let tail = "";
+      if (flaggedTracks.length > 0) {
+        const txt = flaggedTracks.slice(0, 3).map(tb => `${tb.track_id}(${tb.gate_state})`).join(" | ");
+        tail = `<span style="color:#fda4af;margin-left:4px;">Flagged: ${svEsc(txt)}${flaggedTracks.length > 3 ? ` (+${flaggedTracks.length - 3})` : ""}</span>`;
+      } else if (domTracks.length > 0) {
+        const txt = domTracks.slice(0, 4).map(tb => `${tb.track_id} ${Number(tb.share_pct || 0).toFixed(0)}%`).join(" · ");
+        tail = `<span style="color:#93c5fd;margin-left:4px;">&gt;tau(${Number(ab.tau || tauVal || 0.12).toFixed(2)}): ${svEsc(txt)}</span>`;
+      }
+      box.innerHTML = pills + tail;
+    };
+
     window.runCernHci = async () => {
       if (!IS_HTTP) return;
+      window._bindHeliosCanvasHover();
       const idx = Math.max(0, Number((document.getElementById("helios-cross") || {}).value || 0));
       const seed = Number((document.getElementById("helios-seed") || {}).value || 20261106);
       const field = Number((document.getElementById("helios-field") || {}).value || 2.0);
+      const tau = Math.max(0.02, Math.min(0.80, Number((document.getElementById("helios-tau") || {}).value || 0.12)));
       const recoil = !!(document.getElementById("helios-recoil") && document.getElementById("helios-recoil").checked);
       const fault = !!(document.getElementById("helios-fault") && document.getElementById("helios-fault").checked);
-      const r = await fetch(`/api/rome/cern/hci?mode=${encodeURIComponent(cernHciMode)}&index=${idx}&seed=${seed}&field=${field}&recoil=${recoil ? 1 : 0}&fault=${fault ? 1 : 0}`);
+      const r = await fetch(`/api/rome/cern/hci?mode=${encodeURIComponent(cernHciMode)}&index=${idx}&seed=${seed}&field=${field}&tau=${tau.toFixed(2)}&recoil=${recoil ? 1 : 0}&fault=${fault ? 1 : 0}`);
       if (!r.ok) return;
       const fr = await r.json();
       cernHciTotal = Math.max(1, Number(fr.total_frames || 1));
+      const ab = (fr.metrics && fr.metrics.anomaly_badges) ? fr.metrics.anomaly_badges : null;
+      window.renderHeliosMetacogBadges(ab, tau);
       const pill = document.getElementById("helios-mode-pill");
       const cTitle = document.getElementById("helios-canvas-title");
       if (pill) pill.textContent = `Mode: ${fr.mode_label} (${fr.index + 1}/${fr.total_frames})`;
@@ -4258,68 +4349,269 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
 
       const cv = document.getElementById("helios-canvas");
       const ctx = cv.getContext("2d");
-      const W = cv.width, H = cv.height, cx = W / 2, cy = (H - 18) / 2, maxR = Math.min(W, H - 24) * 0.43;
+      const W = cv.width, H = cv.height;
+      const hdrH = 30, legH = 22;
+      const cx = W / 2, cy = hdrH + (H - hdrH - legH) / 2;
+      const maxR = Math.min(W - 96, H - hdrH - legH - 44) * 0.48;
+
       ctx.fillStyle = "#070c16";
       ctx.fillRect(0, 0, W, H);
-      (fr.layers || []).forEach((ly, i) => {
+
+      // Rule-of-3 top optical accent strip (Blue | Obsidian | Pink)
+      ctx.fillStyle = "rgba(59,130,246,0.9)";
+      ctx.fillRect(0, 0, W * 0.34, 2.5);
+      ctx.fillStyle = "rgba(236,72,153,0.9)";
+      ctx.fillRect(W * 0.66, 0, W * 0.34, 2.5);
+
+      // Top-left zone guide & top-right live A_tau / Phi_4 HUD pill
+      ctx.font = "bold 9px monospace";
+      ctx.fillStyle = "rgba(148,163,184,0.88)";
+      ctx.fillText("L1-4 Trk · L5-6 ECAL · L7-8 HCAL/Mu", 10, 18);
+
+      if (ab && ab.canvas_pill_text) {
+        const sev = String(ab.frame_severity || "NOMINAL").toUpperCase();
+        const pCol = sev === "ANOMALY" ? "#ef4444" : (sev === "ESCALATED" ? "#f59e0b" : "#10b981");
+        const pBg = sev === "ANOMALY" ? "rgba(239,68,68,0.18)" : (sev === "ESCALATED" ? "rgba(245,158,11,0.18)" : "rgba(16,185,129,0.16)");
+        const pTxt = String(ab.canvas_pill_text);
+        ctx.font = "bold 9.5px monospace";
+        const tw = ctx.measureText(pTxt).width;
+        const pw = Math.min(W - 210, tw + 14);
+        const px = W - pw - 8, py = 6, ph = 18;
+        ctx.fillStyle = pBg;
+        ctx.strokeStyle = pCol;
+        ctx.lineWidth = 1.1;
+        ctx.beginPath();
+        ctx.roundRect ? ctx.roundRect(px, py, pw, ph, 9) : ctx.rect(px, py, pw, ph);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = "#f8fafc";
+        ctx.fillText(pTxt, px + 7, py + 12.5);
+      }
+
+      // Concentric zone shading (L8 outer, L6 ECAL boundary, L4 Tracker boundary)
+      const layers = fr.layers || [];
+      if (layers.length >= 8) {
+        const r8 = (layers[7].radius_norm || 1.0) * maxR;
+        const r6 = (layers[5].radius_norm || 0.74) * maxR;
+        const r4 = (layers[3].radius_norm || 0.49) * maxR;
+        [[r8, "rgba(28,42,72,0.40)"], [r6, "rgba(44,58,92,0.34)"], [r4, "rgba(20,72,110,0.28)"]].forEach(([rr, fill]) => {
+          ctx.beginPath();
+          ctx.arc(cx, cy, rr, 0, Math.PI * 2);
+          ctx.fillStyle = fill;
+          ctx.fill();
+        });
+      }
+
+      // Subtle 30-deg radial spokes
+      ctx.strokeStyle = "rgba(115,148,194,0.14)";
+      ctx.lineWidth = 0.8;
+      for (let deg = 0; deg < 360; deg += 30) {
+        const rad = deg * Math.PI / 180;
+        ctx.beginPath();
+        ctx.moveTo(cx, cy);
+        ctx.lineTo(cx + maxR * Math.cos(rad), cy - maxR * Math.sin(rad));
+        ctx.stroke();
+      }
+
+      // 8 Concentric detector rings + staggered layer codes
+      layers.forEach((ly, i) => {
         const rr = (ly.radius_norm || ((i + 1) / 8)) * maxR;
         ctx.beginPath();
         ctx.arc(cx, cy, rr, 0, Math.PI * 2);
-        ctx.strokeStyle = ly.status === "HALT" ? "#ef4444" : (ly.status === "WARN" ? "#f59e0b" : (i >= 4 ? "#2c4972" : "#1c5b7e"));
-        ctx.lineWidth = ly.status === "HALT" ? 1.4 : 1.0;
+        ctx.strokeStyle = ly.status === "HALT" ? "rgba(239,68,68,0.85)"
+          : (ly.status === "WARN" ? "rgba(245,158,11,0.75)"
+            : (i >= 6 ? "rgba(236,72,153,0.44)" : (i >= 4 ? "rgba(96,165,250,0.44)" : "rgba(56,189,248,0.48)")));
+        ctx.lineWidth = (ly.status === "HALT" || i === 5 || i === 7) ? 1.35 : 0.95;
         ctx.stroke();
-        const lang = (i % 2 === 0 ? 38 : -38) * Math.PI / 180;
-        ctx.fillStyle = "rgba(186,214,242,0.82)";
+        const lang = (i % 2 === 0 ? 36 : -36) * Math.PI / 180;
+        ctx.fillStyle = ly.status === "HALT" ? "#fca5a5" : "rgba(191,219,254,0.82)";
         ctx.font = "bold 8.5px monospace";
-        ctx.fillText(ly.code || `L${i + 1}`, cx + (rr + 2) * Math.cos(lang), cy - (rr + 2) * Math.sin(lang));
+        ctx.fillText(ly.code || `L${i + 1}`, cx + (rr + 3) * Math.cos(lang), cy - (rr + 3) * Math.sin(lang));
       });
+
+      // Central interaction vertex (beam spot)
+      ctx.beginPath();
+      ctx.arc(cx, cy, 3.6, 0, Math.PI * 2);
+      ctx.fillStyle = "#f8fafc";
+      ctx.fill();
+
       const cMap = { pink: "#ec4899", blue: "#3b82f6", cyan: "#22d3ee", gold: "#facc15", green: "#22c55e", amber: "#f59e0b", red: "#ef4444", slate: "#94a3b8" };
-      const usedPts = [];
-      (fr.tracks || []).forEach(tr => {
+      const tbById = {};
+      if (ab && Array.isArray(ab.track_badges)) {
+        ab.track_badges.forEach(tb => { tbById[String(tb.track_id)] = tb; });
+      }
+      const placedBoxes = [];
+      const geomHits = [];
+      const geomTracks = [];
+
+      (fr.tracks || []).forEach((tr) => {
         const pts = tr.path_norm || [];
         const col = cMap[tr.color_key] || "#38bdf8";
+        const tb = tbById[String(tr.track_id)] || {};
+        const hitList = tr.hits || [];
+        const sharePct = tb.share_pct != null ? `${Number(tb.share_pct).toFixed(1)}%` : "";
+        const aboveTau = !!tb.above_tau;
+        const layersStr = hitList.length ? hitList.map(h => `L${h.layer_index}`).join(",") : "none";
+        const trSummary = `${tr.track_id} ${tr.label} | hits=${hitList.length} (${layersStr})${sharePct ? ` | share=${sharePct}${aboveTau ? " >tau" : ""}` : ""}${tr.a_tau != null ? ` | A=${tr.a_tau}` : ""}${tr.phi_4 != null ? ` Phi4=${Number(tr.phi_4).toFixed(3)}` : ""} | ${tr.gate_state}`;
+
         if (pts.length >= 2) {
           ctx.save();
-          if (tr.dashed) ctx.setLineDash([5, 4]);
+          if (tr.dashed) ctx.setLineDash([5.5, 4]);
           ctx.beginPath();
           pts.forEach(([x, y], pi) => {
             const sx = cx + x * maxR, sy = cy - y * maxR;
             if (pi === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
           });
           ctx.strokeStyle = col;
-          ctx.lineWidth = 1.7;
+          ctx.globalAlpha = 0.26;
+          ctx.lineWidth = aboveTau ? 5.0 : 3.8;
+          ctx.stroke();
+
+          ctx.globalAlpha = 0.96;
+          ctx.lineWidth = aboveTau ? 2.2 : 1.7;
           ctx.stroke();
           ctx.restore();
         }
-        (tr.hits || []).forEach(hp => {
+
+        // Per-layer detector hit markers (glowing ringed nodes + diamond marker for ECAL photons)
+        hitList.forEach(hp => {
+          const hx = cx + hp.x_norm * maxR, hy = cy - hp.y_norm * maxR;
+          const isEcalPhoton = (tr.category === "photon" && (hp.layer_index === 5 || hp.layer_index === 6));
+          const dotR = isEcalPhoton ? 4.6 : 3.2;
+          ctx.save();
           ctx.beginPath();
-          ctx.arc(cx + hp.x_norm * maxR, cy - hp.y_norm * maxR, tr.category === "photon" ? 3.8 : 2.5, 0, Math.PI * 2);
+          ctx.arc(hx, hy, dotR + 2.4, 0, Math.PI * 2);
           ctx.fillStyle = col;
+          ctx.globalAlpha = 0.24;
           ctx.fill();
+          ctx.globalAlpha = 0.98;
+          if (isEcalPhoton) {
+            ctx.beginPath();
+            ctx.moveTo(hx, hy - dotR - 1);
+            ctx.lineTo(hx + dotR + 1, hy);
+            ctx.lineTo(hx, hy + dotR + 1);
+            ctx.lineTo(hx - dotR - 1, hy);
+            ctx.closePath();
+            ctx.fillStyle = col;
+            ctx.fill();
+            ctx.strokeStyle = "#070c16";
+            ctx.lineWidth = 1.0;
+            ctx.stroke();
+          } else {
+            ctx.beginPath();
+            ctx.arc(hx, hy, dotR, 0, Math.PI * 2);
+            ctx.fillStyle = col;
+            ctx.fill();
+            ctx.beginPath();
+            ctx.arc(hx, hy, Math.max(1.2, dotR * 0.44), 0, Math.PI * 2);
+            ctx.fillStyle = "#070c16";
+            ctx.fill();
+          }
+          ctx.restore();
+          geomHits.push({
+            x: hx, y: hy, col,
+            track_id: tr.track_id,
+            layer_index: hp.layer_index,
+            subsystem: hp.subsystem || "",
+            channel: hp.channel != null ? hp.channel : 0,
+            adc: hp.adc != null ? hp.adc : 0,
+            link: hp.link != null ? hp.link : 0,
+            summary: trSummary,
+          });
         });
+
+        // Collision-avoiding pill-backed on-canvas track callout tag
         if (pts.length) {
           const ep = pts[pts.length - 1];
           const ex = cx + ep[0] * maxR, ey = cy - ep[1] * maxR;
-          const d = Math.hypot(ex - cx, ey - cy) || 1;
-          const tx = ex + ((ex - cx) / d) * 10 - (ex < cx ? 14 : 0), ty = ey + ((ey - cy) / d) * 10;
-          if (!usedPts.some(([ox, oy]) => Math.hypot(tx - ox, ty - oy) < 18) && tx > 6 && tx < W - 26 && ty > 10 && ty < H - 22) {
-            usedPts.push([tx, ty]);
-            ctx.fillStyle = col;
-            ctx.font = "bold 8.5px monospace";
-            ctx.fillText(String(tr.track_id || ""), tx, ty);
+          const dist = Math.hypot(ex - cx, ey - cy) || 1;
+          const ux = (ex - cx) / dist, uy = (ey - cy) / dist;
+          const baseTag = tb.short_tag || `${tr.track_id} (${hitList.length}h)`;
+          const callout = aboveTau ? `${baseTag}*` : baseTag;
+          ctx.font = "bold 8.5px monospace";
+          const bw = ctx.measureText(callout).width + 8;
+          const bh = 14;
+
+          let bestBx = ex + ux * 12 - (ux < -0.15 ? bw : (ux < 0.15 ? bw / 2 : 0));
+          let bestBy = ey + uy * 12 - bh / 2;
+          const clampBox = (bx, by) => [
+            Math.max(4, Math.min(W - bw - 4, bx)),
+            Math.max(hdrH + 2, Math.min(H - legH - bh - 3, by)),
+          ];
+          const overlaps = (bx, by) => placedBoxes.some(pb =>
+            !(bx + bw + 3 < pb.x || bx > pb.x + pb.w + 3 || by + bh + 2 < pb.y || by > pb.y + pb.h + 2)
+          );
+
+          [bestBx, bestBy] = clampBox(bestBx, bestBy);
+          if (overlaps(bestBx, bestBy)) {
+            const baseAng = Math.atan2(ey - cy, ex - cx);
+            const candidates = [
+              [16, 0], [26, 0], [18, 0.22], [18, -0.22], [28, 0.35], [28, -0.35],
+              [34, 0.52], [34, -0.52], [14, 0.72], [14, -0.72],
+            ];
+            for (const [radPush, dAng] of candidates) {
+              const ang = baseAng + dAng;
+              const cx2 = ex + Math.cos(ang) * radPush;
+              const cy2 = ey + Math.sin(ang) * radPush;
+              const [tbx, tby] = clampBox(cx2 - (Math.cos(ang) < -0.15 ? bw : (Math.cos(ang) < 0.15 ? bw / 2 : 0)), cy2 - bh / 2);
+              if (!overlaps(tbx, tby)) {
+                bestBx = tbx;
+                bestBy = tby;
+                break;
+              }
+            }
           }
+          placedBoxes.push({ x: bestBx, y: bestBy, w: bw, h: bh });
+          const anchorX = Math.max(bestBx, Math.min(bestBx + bw, ex));
+          const anchorY = Math.max(bestBy, Math.min(bestBy + bh, ey));
+
+          ctx.save();
+          ctx.beginPath();
+          ctx.moveTo(ex, ey);
+          ctx.lineTo(anchorX, anchorY);
+          ctx.strokeStyle = col;
+          ctx.globalAlpha = 0.65;
+          ctx.lineWidth = 0.9;
+          ctx.stroke();
+
+          ctx.globalAlpha = 0.92;
+          ctx.fillStyle = "rgba(7,12,22,0.90)";
+          ctx.strokeStyle = col;
+          ctx.lineWidth = aboveTau ? 1.3 : 0.85;
+          ctx.beginPath();
+          ctx.roundRect ? ctx.roundRect(bestBx, bestBy, bw, bh, 3) : ctx.rect(bestBx, bestBy, bw, bh);
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.fillStyle = aboveTau ? "#ffffff" : col;
+          ctx.font = "bold 8.5px monospace";
+          ctx.fillText(callout, bestBx + 4, bestBy + 10);
+          ctx.restore();
+
+          geomTracks.push({ lx: bestBx + bw / 2, ly: bestBy + bh / 2, col, summary: trSummary });
         }
       });
-      const leg = [["#ec4899", "OK/Muon"], ["#3b82f6", "Multi/e-"], ["#facc15", "Photon(ECAL)"], ["#ef4444", "Err/Defect"]];
+
+      window._heliosCanvasGeom = { tracks: geomTracks, hits: geomHits, tau };
+
+      const leg = [
+        ["#ec4899", "Muon/OK"],
+        ["#3b82f6", "e-/Multi"],
+        ["#facc15", "Photon(ECAL)"],
+        ["#22c55e", "Pion"],
+        ["#ef4444", "Err/Fault"],
+      ];
       let lx = 8;
-      ctx.font = "9px monospace";
+      ctx.font = "8.5px monospace";
       leg.forEach(([lc, lt]) => {
         ctx.fillStyle = lc;
-        ctx.fillRect(lx, H - 12, 7, 7);
+        ctx.fillRect(lx, H - 13, 7, 7);
         ctx.fillStyle = "#cbd5e1";
-        ctx.fillText(lt, lx + 10, H - 5);
-        lx += ctx.measureText(lt).width + 20;
+        ctx.fillText(lt, lx + 10, H - 6.5);
+        lx += ctx.measureText(lt).width + 18;
       });
+      ctx.fillStyle = "#93c5fd";
+      ctx.fillText("* >tau", Math.min(W - 44, lx + 2), H - 6.5);
 
       const fl = fr.flint || {};
       const ledBox = document.getElementById("helios-flint-leds");
@@ -4335,6 +4627,12 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
         ledBox.innerHTML = html;
       }
 
+      const ro = document.getElementById("helios-hover-readout");
+      if (ro && ab) {
+        ro.style.color = "#94a3b8";
+        ro.textContent = `${ab.canvas_pill_text} | Hover any detector hit or track badge for per-layer telemetry.`;
+      }
+
       document.getElementById("helios-meta").textContent = [
         `Mode       : ${fr.mode_label} (${fr.frame_id} · ${fr.index + 1}/${fr.total_frames})`,
         `SHA-384    : ${String(fr.receipt_sha384 || "").slice(0, 32)}...`,
@@ -4343,7 +4641,11 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
         ...(fl.summary_lines || []),
         "",
         `Tracks (${(fr.tracks || []).length}):`,
-        ...(fr.tracks || []).map(t => `  ${String(t.track_id).padEnd(5)} L${t.stop_layer} [${String(t.gate_state).padEnd(12)}] ${t.label} -> ${t.verdict}`),
+        ...(fr.tracks || []).map(t => {
+          const tb = tbById[String(t.track_id)] || {};
+          const sh = tb.share_pct != null ? ` share=${Number(tb.share_pct).toFixed(1)}%${tb.above_tau ? "*" : ""}` : "";
+          return `  ${String(t.track_id).padEnd(5)} L${t.stop_layer} (${(t.hits || []).length}h) [${String(t.gate_state).padEnd(12)}] ${t.label}${sh} -> ${t.verdict}`;
+        }),
       ].join("\\n");
     };
     window.runHeliosEvent = window.runCernHci;
@@ -7163,6 +7465,7 @@ def make_handler(worlds_dir: Path):
                     index = int(qs.get("index", ["0"])[0] or 0)
                     seed = int(qs.get("seed", ["20261106"])[0] or 20261106)
                     field = float(qs.get("field", ["2.0"])[0] or 2.0)
+                    tau = float(qs.get("tau", ["0.12"])[0] or 0.12)
                     recoil = (qs.get("recoil", ["0"])[0] or "0").strip().lower() in ("1", "true", "yes")
                     fault = (qs.get("fault", ["0"])[0] or "0").strip().lower() in ("1", "true", "yes")
                     frame = gchci.build_cern_hci_frame(
@@ -7172,6 +7475,7 @@ def make_handler(worlds_dir: Path):
                         field_t=field,
                         recoil_balanced=recoil,
                         fault_inject=fault,
+                        tau=tau,
                     )
                     self._send_json(HTTPStatus.OK, frame.to_dict())
                 except Exception as exc:
@@ -7442,6 +7746,18 @@ def make_handler(worlds_dir: Path):
                             self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, _error_json("gem_lcb_full_stack unavailable"))
                             return
                         self._send_json(HTTPStatus.OK, glfs.run_universal_sensor_bus())
+                        return
+                    if path == "/api/rome/cern/lcb-mac-2bit":
+                        if glfs is None:
+                            self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, _error_json("gem_lcb_full_stack unavailable"))
+                            return
+                        self._send_json(HTTPStatus.OK, glfs.run_2bit_mac_alias_proof())
+                        return
+                    if path == "/api/rome/cern/lcb-acoustic-sync":
+                        if glfs is None:
+                            self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, _error_json("gem_lcb_full_stack unavailable"))
+                            return
+                        self._send_json(HTTPStatus.OK, glfs.run_acoustic_open_air_sync())
                         return
                     if path == "/api/rome/cern/preview":
                         rel = unquote((qs.get("file", [""])[0] or "").strip()).lstrip("/")
@@ -7882,6 +8198,33 @@ def make_handler(worlds_dir: Path):
                         glfs.couple_lcb_wire_to_ebpf_lease(
                             cap_m, wire_state=w_st, wire_star_ack=w_ack, restore_via_2x_bcr=rest
                         ),
+                    )
+                except Exception as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, _error_json(exc))
+                return
+            if path == "/api/rome/cern/lcb-live-vlm":
+                if glfs is None:
+                    self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, _error_json("gem_lcb_full_stack unavailable"))
+                    return
+                try:
+                    model = _body_str(body, "model", default="gemma4:e2b")
+                    tau = _finite_float(body, "tau", 0.12)
+                    self._send_json(HTTPStatus.OK, glfs.run_live_vlm_blind_guess(model=model, tau=tau))
+                except Exception as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, _error_json(exc))
+                return
+            if path == "/api/rome/cern/lcb-live-jury9":
+                if glfs is None:
+                    self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, _error_json("gem_lcb_full_stack unavailable"))
+                    return
+                try:
+                    prompt = _body_str(body, "prompt", default="Answer with one word (Yes or No): Is 2+2 equal to 4?")
+                    qk = max(1, min(9, _bounded_int(body, "quorum_k", 5)))
+                    tau = _finite_float(body, "tau", 0.12)
+                    pbar = bool(body.get("push_bar0", True))
+                    self._send_json(
+                        HTTPStatus.OK,
+                        glfs.run_live_9model_hardware_jury(prompt, quorum_k=qk, tau=tau, push_bar0=pbar),
                     )
                 except Exception as exc:
                     self._send_json(HTTPStatus.BAD_REQUEST, _error_json(exc))

@@ -452,3 +452,88 @@ uint32_t dri_lcb_exhaustive_65536_digest(uint8_t hcc_id, uint8_t asic_is_hcc, ui
     }
     return acc;
 }
+
+/* Reverse 6-bit data -> DC-balanced (popcount==4) 8-bit LCB table (D00..D63) */
+static const uint8_t LCB_D6_TO_8B[64] = {
+    0x59, 0x71, 0x72, 0xC3, 0x65, 0xC5, 0xC6, 0x87, 0x69, 0xC9, 0xCA, 0x8B, 0xCC, 0x8D, 0x8E, 0x4B,
+    0x53, 0xD1, 0xD2, 0x93, 0xD4, 0x95, 0x96, 0x17, 0xD8, 0x99, 0x9A, 0x1B, 0x9C, 0x1D, 0x1E, 0x5C,
+    0x63, 0xE1, 0xE2, 0xA3, 0xE4, 0xA5, 0xA6, 0x27, 0xE8, 0xA9, 0xAA, 0x2B, 0xAC, 0x2D, 0x2E, 0x6C,
+    0x74, 0xB1, 0xB2, 0x33, 0xB4, 0x35, 0x36, 0x56, 0xB8, 0x39, 0x3A, 0x5A, 0x3C, 0x4D, 0x4E, 0x66
+};
+
+uint8_t dri_lcb_encode_d6(uint8_t val6) {
+    return LCB_D6_TO_8B[val6 & 0x3Fu];
+}
+
+static uint8_t crc8_byte_0x2f(uint8_t crc, uint8_t data) {
+    uint8_t i;
+    crc ^= data;
+    for (i = 0u; i < 8u; ++i) {
+        if ((crc & 0x80u) != 0u) {
+            crc = (uint8_t)((crc << 1) ^ 0x2Fu);
+        } else {
+            crc = (uint8_t)(crc << 1);
+        }
+    }
+    return crc;
+}
+
+uint8_t dri_lcb_crc8_wire(uint8_t b0, uint8_t b1, uint8_t seq4) {
+    uint8_t c = 0xFFu;
+    c = crc8_byte_0x2f(c, b0);
+    c = crc8_byte_0x2f(c, b1);
+    c = crc8_byte_0x2f(c, (uint8_t)(seq4 & 0x0Fu));
+    return c;
+}
+
+void dri_lcb_mac_encode_pair(uint8_t b0, uint8_t b1, uint8_t seq4, uint8_t *mac_b0_out, uint8_t *mac_b1_out) {
+    uint8_t crc = dri_lcb_crc8_wire(b0, b1, seq4);
+    uint8_t hi6 = (uint8_t)((crc >> 2) & 0x3Fu);
+    uint8_t lo6 = (uint8_t)(((crc & 0x03u) << 4) | (seq4 & 0x0Fu));
+    if (mac_b0_out != NULL) {
+        *mac_b0_out = LCB_D6_TO_8B[hi6];
+    }
+    if (mac_b1_out != NULL) {
+        *mac_b1_out = LCB_D6_TO_8B[lo6];
+    }
+}
+
+void dri_lcb_mac_verify_step(
+    dri_lcb_fsm_t *ctx,
+    uint8_t b0, uint8_t b1,
+    uint8_t mac_b0, uint8_t mac_b1,
+    uint8_t expected_seq4,
+    dri_lcb_mac_out_t *out
+) {
+    uint8_t ms0 = LCB_SYM_LUT[mac_b0];
+    uint8_t ms1 = LCB_SYM_LUT[mac_b1];
+    uint8_t exp_crc = dri_lcb_crc8_wire(b0, b1, expected_seq4);
+    uint8_t rx_crc = 0u;
+    uint8_t rx_seq = 0xFFu;
+    uint8_t mac_ok = 0u;
+    uint8_t s0_valid = (LCB_SYM_LUT[b0] != DRI_LCB_SYM_INVALID && LCB_SYM_LUT[b1] != DRI_LCB_SYM_INVALID) ? 1u : 0u;
+    dri_lcb_step_out_t step_res;
+
+    if (ms0 < 0x40u && ms1 < 0x40u) {
+        rx_crc = (uint8_t)((ms0 << 2) | ((ms1 >> 4) & 0x03u));
+        rx_seq = (uint8_t)(ms1 & 0x0Fu);
+        if (rx_crc == exp_crc && rx_seq == (uint8_t)(expected_seq4 & 0x0Fu)) {
+            mac_ok = 1u;
+        }
+    }
+
+    if (mac_ok != 0u) {
+        dri_lcb_fsm_step(ctx, b0, b1, &step_res);
+    } else {
+        /* MAC mismatch (including silent 2-bit weight-4 alias!) -> force FAIL_CLOSED */
+        dri_lcb_fsm_step(ctx, 0x00u, 0x00u, &step_res);
+    }
+
+    if (out != NULL) {
+        out->step = step_res;
+        out->expected_crc8 = exp_crc;
+        out->received_crc8 = rx_crc;
+        out->mac_ok = mac_ok;
+        out->alias_caught = (uint8_t)((mac_ok == 0u && s0_valid != 0u) ? 1u : 0u);
+    }
+}

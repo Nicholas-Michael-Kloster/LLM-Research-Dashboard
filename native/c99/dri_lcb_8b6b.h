@@ -161,6 +161,25 @@ void     dri_lcb_quorum9_step(
              dri_lcb_quorum9_out_t *out);
 uint32_t dri_lcb_exhaustive_65536_digest(uint8_t hcc_id, uint8_t asic_is_hcc, uint32_t *valid_out, uint32_t *err_out);
 
+/* Gap 3 (Layer 2B): Hardware Paired-Frame CRC-8 (poly 0x2F) closing 2-bit weight-4 silent aliases */
+typedef struct {
+    dri_lcb_step_out_t step;
+    uint8_t  expected_crc8;
+    uint8_t  received_crc8;
+    uint8_t  mac_ok;
+    uint8_t  alias_caught;
+} dri_lcb_mac_out_t;
+
+uint8_t  dri_lcb_encode_d6(uint8_t val6);
+uint8_t  dri_lcb_crc8_wire(uint8_t b0, uint8_t b1, uint8_t seq4);
+void     dri_lcb_mac_encode_pair(uint8_t b0, uint8_t b1, uint8_t seq4, uint8_t *mac_b0_out, uint8_t *mac_b1_out);
+void     dri_lcb_mac_verify_step(
+             dri_lcb_fsm_t *ctx,
+             uint8_t b0, uint8_t b1,
+             uint8_t mac_b0, uint8_t mac_b1,
+             uint8_t expected_seq4,
+             dri_lcb_mac_out_t *out);
+
 #ifdef __cplusplus
 }
 #endif

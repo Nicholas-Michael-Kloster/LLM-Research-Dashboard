@@ -127,3 +127,38 @@ def test_layer3c_silicon_matrix_host_65536() -> None:
     assert sil["ok"] is True
     assert sil["x86_64_c99"]["digest_hex"] == "0x780111AF"
     assert sil["cross_arch_digest_match"] is True
+
+
+def test_gap1_acoustic_sliding_window_sync_arbitrary_offset() -> None:
+    from caustic.gem_lcb_full_stack import run_acoustic_open_air_sync
+
+    res = run_acoustic_open_air_sync(0x1E, 0xA5, lead_silence_samples=1337, snr_db=10.0)
+    assert res["ok"] is True
+    assert res["rx_hex"] == "1E A5"
+    assert res["offset_error_samples"] <= 2
+    assert res["next_state"] == "ACTIVE"
+    assert res["star_ack"] == "A"
+
+
+def test_gap3_mac_2bit_weight4_silent_alias_100pct_caught() -> None:
+    from caustic.gem_lcb_full_stack import run_2bit_mac_alias_proof
+
+    res = run_2bit_mac_alias_proof()
+    assert res["ok"] is True
+    assert res["total_weight4_2bit_flips"] == 1088
+    assert res["silent_weight4_aliases"] == 1056
+    assert res["caught_fail_closed"] == 1088
+    assert res["k0_k3_xor_0x12_control_alias_caught"] is True
+
+
+def test_gap6_standalone_gem_lcb_gate_cli_exit_codes() -> None:
+    import subprocess
+
+    r_ok = subprocess.run(["/home/cowboy/bin/gem-lcb-gate", "--frame", "1E", "A5", "--tool", "write_file", "--json"], capture_output=True, text=True)
+    assert r_ok.returncode == 0
+    r_esc = subprocess.run(["/home/cowboy/bin/gem-lcb-gate", "--frame", "6A", "A5", "--tool", "write_file", "--json"], capture_output=True, text=True)
+    assert r_esc.returncode == 2
+    r_fc = subprocess.run(["/home/cowboy/bin/gem-lcb-gate", "--frame", "6A", "65", "--tool", "read_file", "--json"], capture_output=True, text=True)
+    assert r_fc.returncode == 3
+    r_con = subprocess.run(["/home/cowboy/bin/gem-lcb-gate", "--frame", "1E", "A5", "--tool", "clinical_prescribe", "--json"], capture_output=True, text=True)
+    assert r_con.returncode == 4
