@@ -1095,6 +1095,46 @@ class CausticWindow(Gtk.ApplicationWindow):
         return self._ensure_bp_panel("everyome")
 
     @property
+    def gem_app_store_view(self) -> Any:
+        return self._ensure_bp_panel("app_store")
+
+    @property
+    def gem_profiles_view(self) -> Any:
+        return self._ensure_bp_panel("profiles")
+
+    @property
+    def gem_files_view(self) -> Any:
+        return self._ensure_bp_panel("files")
+
+    @property
+    def gem_clock_view(self) -> Any:
+        return self._ensure_bp_panel("clock")
+
+    @property
+    def gem_calendar_view(self) -> Any:
+        return self._ensure_bp_panel("calendar")
+
+    @property
+    def gem_excel_view(self) -> Any:
+        return self._ensure_bp_panel("excel")
+
+    @property
+    def gem_os_apps_view(self) -> Any:
+        return self._ensure_bp_panel("os_apps")
+
+    @property
+    def gem_logs_view(self) -> Any:
+        return self._ensure_bp_panel("logs")
+
+    @property
+    def gem_characters_view(self) -> Any:
+        return self._ensure_bp_panel("characters")
+
+    @property
+    def gem_fonts_view(self) -> Any:
+        return self._ensure_bp_panel("fonts")
+
+    @property
     def gem_settings_view(self) -> Any:
         return self._ensure_bp_panel("settings")
 
@@ -1318,10 +1358,33 @@ class CausticWindow(Gtk.ApplicationWindow):
         self._hdr_wing_size_group.add_widget(self.gem_blue_revealer)
         self._hdr_wing_size_group.add_widget(self.gem_pink_revealer)
 
+        # Subtle Live Top Bar Clock & Date pill (kept inside header_center_box with symmetric left spacer so GEM logo stays dead-center and HeaderBar stays clean)
+        self._hdr_clock_spacer = Gtk.Box()
+        self.hdr_clock_btn = Gtk.Button(label="")
+        self.hdr_clock_btn.set_relief(Gtk.ReliefStyle.NONE)
+        self.hdr_clock_btn.set_can_focus(False)
+        self.hdr_clock_btn.set_tooltip_text("Live Clock & Calendar (Click to open Quick Calendar or jump to Clock / Calendar)")
+        self.hdr_clock_btn.get_style_context().add_class("gem-topbar-clock-btn")
+        self.hdr_clock_btn.connect("clicked", self._on_hdr_clock_clicked)
+        self._hdr_clock_size_group = Gtk.SizeGroup(mode=Gtk.SizeGroupMode.HORIZONTAL)
+        self._hdr_clock_size_group.add_widget(self._hdr_clock_spacer)
+        self._hdr_clock_size_group.add_widget(self.hdr_clock_btn)
+
+        self.header_center_box.pack_start(self._hdr_clock_spacer, False, False, 0)
         self.header_center_box.pack_start(self.gem_blue_revealer, False, False, 0)
         self.header_center_box.pack_start(self.logo_shuffle_btn, False, False, 0)
         self.header_center_box.pack_start(self.gem_pink_revealer, False, False, 0)
+        self.header_center_box.pack_start(self.hdr_clock_btn, False, False, 0)
         hb.set_custom_title(self.header_center_box)
+
+        try:
+            from .gem_clock_calendar_app import CLOCK_CALENDAR_CSS
+            _ensure_lazy_css("topbar_clock", CLOCK_CALENDAR_CSS)
+        except Exception:
+            pass
+        self._update_topbar_clock()
+        self._topbar_clock_timer_id = GLib.timeout_add_seconds(15, self._update_topbar_clock)
+        self.connect("destroy", self._stop_topbar_clock)
 
         icons = [render_gem_logo_pixbuf(PANEL_ORDERS[0], s) for s in (24, 32, 48, 64, 128)]
         Gtk.Window.set_default_icon_list(icons)
@@ -1330,6 +1393,126 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.connect("notify::scale-factor", lambda *_: self._update_logo())
         self.set_titlebar(hb)
         self.set_title("GEM: LLM Research Dashboard")
+
+    def _update_topbar_clock(self) -> bool:
+        try:
+            from datetime import datetime as _dt
+            now = _dt.now()
+            self.hdr_clock_btn.set_label(now.strftime("%a %b %d \u00b7 %H:%M"))
+        except Exception:
+            pass
+        return True
+
+    def _stop_topbar_clock(self, *_args: Any) -> None:
+        tid = getattr(self, "_topbar_clock_timer_id", 0)
+        if tid:
+            try:
+                GLib.source_remove(tid)
+            except Exception:
+                pass
+            self._topbar_clock_timer_id = 0
+
+    def _on_hdr_clock_clicked(self, widget: Gtk.Widget) -> None:
+        from datetime import datetime as _dt
+        pop = Gtk.Popover.new(widget)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        box.set_border_width(12)
+        now = _dt.now()
+        t_lbl = Gtk.Label(label=now.strftime("%A, %B %d, %Y  \u00b7  %H:%M:%S"), xalign=0.5)
+        t_lbl.get_style_context().add_class("gem-os-app-label")
+        box.pack_start(t_lbl, False, False, 0)
+        cal = Gtk.Calendar()
+        box.pack_start(cal, False, False, 0)
+        brow = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        brow.set_halign(Gtk.Align.CENTER)
+        b_clk = Gtk.Button(label="Open Clock")
+        b_clk.set_can_focus(False)
+        b_clk.get_style_context().add_class("gem-os-seg-btn")
+        b_clk.connect("clicked", lambda *_: (pop.popdown(), self.activate_shell_app("clock")))
+        b_cal = Gtk.Button(label="Open Calendar")
+        b_cal.set_can_focus(False)
+        b_cal.get_style_context().add_class("gem-os-seg-btn")
+        b_cal.connect("clicked", lambda *_: (pop.popdown(), self.activate_shell_app("calendar")))
+        b_prof = Gtk.Button(label="Profiles & Lock")
+        b_prof.set_can_focus(False)
+        b_prof.get_style_context().add_class("gem-os-seg-btn")
+        b_prof.connect("clicked", lambda *_: (pop.popdown(), self.activate_shell_app("profiles")))
+        brow.pack_start(b_clk, False, False, 0)
+        brow.pack_start(b_cal, False, False, 0)
+        brow.pack_start(b_prof, False, False, 0)
+        box.pack_start(brow, False, False, 0)
+        box.show_all()
+        pop.add(box)
+        pop.popup()
+        self._open_toolbar_popovers.append(pop)
+
+    def get_canvas_wallpaper(self) -> str:
+        from .gem_os_shell import normalize_canvas_layout
+        return str(normalize_canvas_layout(self.prefs.get("shell_canvas_layout")).get("bg_image") or "")
+
+    def set_canvas_wallpaper(self, bg_image: str, *, persist: bool = True) -> str:
+        from .gem_os_shell import set_canvas_style
+        set_canvas_style(self.prefs, bg_image=str(bg_image or "").strip())
+        if persist:
+            save_prefs(self.prefs)
+        if hasattr(self, "gem_canvas_view"):
+            self.gem_canvas_view.refresh()
+        if self._is_panel_loaded("settings"):
+            self.gem_settings_view.sync()
+        return self.get_canvas_wallpaper()
+
+    def get_offloaded_apps(self, *, store_path: Path | None = None) -> set[str]:
+        from .gem_app_store_view import load_offloaded_apps
+        return load_offloaded_apps(store_path)
+
+    def offload_shell_app(self, app_id: str, *, store_path: Path | None = None) -> bool:
+        """Offload an app to release live GTK panel memory while preserving all local user data."""
+        from .gem_app_store_view import CORE_PROTECTED_APP_IDS, load_offloaded_apps, save_offloaded_apps
+        aid = str(app_id or "").strip()
+        if not aid or aid in CORE_PROTECTED_APP_IDS:
+            return False
+        cur = load_offloaded_apps(store_path)
+        cur.add(aid)
+        save_offloaded_apps(cur, store_path)
+        if aid in getattr(self, "_lazy_panels", {}):
+            host = self._lazy_panel_hosts.get(aid)
+            if host is not None:
+                for ch in list(host.get_children()):
+                    host.remove(ch)
+                    try:
+                        ch.destroy()
+                    except Exception:
+                        pass
+            self._lazy_panels.pop(aid, None)
+        if hasattr(self, "bp_stack") and str(self.bp_stack.get_visible_child_name() or "") == aid:
+            self.bp_tabs.set_active("canvas")
+        if hasattr(self, "gem_canvas_view"):
+            self.gem_canvas_view.refresh()
+        return True
+
+    def restore_shell_app(self, app_id: str, *, store_path: Path | None = None) -> bool:
+        """Restore a previously offloaded app with zero data loss."""
+        from .gem_app_store_view import load_offloaded_apps, save_offloaded_apps
+        aid = str(app_id or "").strip()
+        if not aid:
+            return False
+        cur = load_offloaded_apps(store_path)
+        cur.discard(aid)
+        save_offloaded_apps(cur, store_path)
+        if hasattr(self, "gem_canvas_view"):
+            self.gem_canvas_view.refresh()
+        return True
+
+    def _apply_activated_profile(self, profile: dict[str, Any]) -> None:
+        """Apply a switched team profile's saved wallpaper and icon pack cleanly."""
+        wp = str(profile.get("wallpaper") or "")
+        self.set_canvas_wallpaper(wp, persist=False)
+        pk = str(profile.get("icon_pack") or "").strip()
+        if pk:
+            self.set_icon_pack(pk, persist=False)
+        self._set_research_status(
+            f"Active profile: {profile.get('display_name', 'User')} ({str(profile.get('role', 'member')).title()})"
+        )
 
     # ------------------------------------------------------------ GNOME-Structured OS Shell
     def _get_shell_prefs(self) -> dict[str, Any]:
@@ -2360,7 +2543,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             return ("canvas", "overview", "dock")
         if aid in getattr(self, "_dynamic_plugin_views", {}):
             return (aid, "overview", "dock")
-        if aid in ("live", "dashboard", "graphs", "wordchart", "decks", "systat", "publisher", "artline", "draw", "vdi", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "help", "live_monitor", "presentation_team", "cern_hci", "storage", "terminal", "zoe", "lume", "dr_suite", "antigravity", "claude", "codex", "safeconvert", "ablation", "everyome", "optics", "automaton", "sunburst", "discordance", "evaluate", "intercept", "repeater", "comms", "tracking"):
+        if aid in ("live", "dashboard", "graphs", "wordchart", "decks", "systat", "publisher", "artline", "draw", "vdi", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "help", "live_monitor", "presentation_team", "cern_hci", "storage", "terminal", "zoe", "lume", "dr_suite", "antigravity", "claude", "codex", "safeconvert", "ablation", "everyome", "app_store", "profiles", "files", "clock", "calendar", "excel", "os_apps", "logs", "characters", "fonts", "optics", "automaton", "sunburst", "discordance", "evaluate", "intercept", "repeater", "comms", "tracking"):
             return (aid, "overview", "dock")
         if aid in ("action:gemz_os", "rome_os"):
             return ("rome_os", "overview", "dock")
@@ -2672,7 +2855,30 @@ class CausticWindow(Gtk.ApplicationWindow):
             if os.environ.get("PYTEST_CURRENT_TEST") or os.environ.get("GEM_NO_EXTERNAL_LAUNCH") == "1":
                 self._set_research_status(f"Web app ready: {web_spec.label} ({web_spec.url})")
             else:
-                self.open_browser_window(initial_url=web_spec.url, isolated_process=True)
+                oreilly_bin = Path.home() / "bin" / "gem-oreilly"
+                if aid == "oreilly_learn" and oreilly_bin.is_file() and os.access(oreilly_bin, os.X_OK):
+                    try:
+                        subprocess.Popen([str(oreilly_bin)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+                        self._set_research_status("Launched GEM O'Reilly Learning studio.")
+                    except Exception:
+                        self.open_browser_window(initial_url=web_spec.url, isolated_process=True)
+                else:
+                    self.open_browser_window(initial_url=web_spec.url, isolated_process=True)
+            if hasattr(self, "gem_canvas_view"):
+                self.gem_canvas_view.refresh()
+            return
+        from .gem_os_apps_suite import OS_DESKTOP_APP_BY_ID, launch_host_os_app
+        os_spec = OS_DESKTOP_APP_BY_ID.get(aid)
+        if os_spec is not None and not os_spec.native_page:
+            if self.is_show_apps_open():
+                self.toggle_show_apps(False)
+            res = launch_host_os_app(
+                aid,
+                on_open_native=self.activate_shell_app,
+                on_open_vte_command=self._open_os_vte_command,
+                on_open_web=lambda u: self.open_browser_window(initial_url=u, isolated_process=True),
+            )
+            self._set_research_status(str(res.get("message") or f"Triggered {os_spec.label}"))
             if hasattr(self, "gem_canvas_view"):
                 self.gem_canvas_view.refresh()
             return
@@ -2686,7 +2892,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             aid in getattr(self, "_dynamic_plugin_views", {})
             or aid in (
                 "canvas", "live", "dashboard", "graphs", "wordchart", "decks", "systat",
-                "publisher", "artline", "draw", "vdi", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "help", "live_monitor", "presentation_team", "cern_hci", "storage", "terminal", "zoe", "lume", "dr_suite", "antigravity", "claude", "codex", "safeconvert", "ablation", "everyome",
+                "publisher", "artline", "draw", "vdi", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "help", "live_monitor", "presentation_team", "cern_hci", "storage", "terminal", "zoe", "lume", "dr_suite", "antigravity", "claude", "codex", "safeconvert", "ablation", "everyome", "app_store", "profiles", "files", "clock", "calendar", "excel", "os_apps", "logs", "characters", "fonts",
                 "optics", "automaton", "sunburst", "rome_os", "action:gemz_os", "comms", "tracking",
                 "discordance", "evaluate", "intercept",
                 "evals", "models", "repeater", "fuzzer", "attest", "ptq_audit", "settings",
@@ -2713,7 +2919,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         elif aid in getattr(self, "_dynamic_plugin_views", {}):
             self.bp_tabs.set_active(aid)
             self._dynamic_plugin_views[aid].refresh()
-        elif aid in ("live", "dashboard", "optics", "automaton", "sunburst", "discordance", "repeater", "publisher", "artline", "draw", "vdi", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "help", "live_monitor", "presentation_team", "cern_hci", "storage", "terminal", "zoe", "lume", "dr_suite", "antigravity", "claude", "codex", "safeconvert", "ablation", "everyome", "tracking"):
+        elif aid in ("live", "dashboard", "optics", "automaton", "sunburst", "discordance", "repeater", "publisher", "artline", "draw", "vdi", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "help", "live_monitor", "presentation_team", "cern_hci", "storage", "terminal", "zoe", "lume", "dr_suite", "antigravity", "claude", "codex", "safeconvert", "ablation", "everyome", "app_store", "profiles", "files", "clock", "calendar", "excel", "os_apps", "logs", "characters", "fonts", "tracking"):
             self.bp_tabs.set_active(aid)
             if aid == "tracking" and hasattr(self, "gem_tracking_view"):
                 self.gem_tracking_view.refresh()
@@ -2751,6 +2957,26 @@ class CausticWindow(Gtk.ApplicationWindow):
                 self.gem_ablation_view.refresh()
             elif aid == "everyome" and hasattr(self, "gem_everyome_view"):
                 self.gem_everyome_view.refresh()
+            elif aid == "app_store" and hasattr(self, "gem_app_store_view"):
+                self.gem_app_store_view.refresh()
+            elif aid == "profiles" and hasattr(self, "gem_profiles_view"):
+                self.gem_profiles_view.refresh()
+            elif aid == "files" and hasattr(self, "gem_files_view"):
+                self.gem_files_view.refresh()
+            elif aid == "clock" and hasattr(self, "gem_clock_view"):
+                self.gem_clock_view.refresh()
+            elif aid == "calendar" and hasattr(self, "gem_calendar_view"):
+                self.gem_calendar_view.refresh()
+            elif aid == "excel" and hasattr(self, "gem_excel_view"):
+                self.gem_excel_view.refresh()
+            elif aid == "os_apps" and hasattr(self, "gem_os_apps_view"):
+                self.gem_os_apps_view.refresh()
+            elif aid == "logs" and hasattr(self, "gem_logs_view"):
+                self.gem_logs_view.refresh()
+            elif aid == "characters" and hasattr(self, "gem_characters_view"):
+                self.gem_characters_view.refresh()
+            elif aid == "fonts" and hasattr(self, "gem_fonts_view"):
+                self.gem_fonts_view.refresh()
             elif aid == "terminal":
                 tp = self.gem_terminal_app_view
                 if tp is not None:
@@ -2801,6 +3027,35 @@ class CausticWindow(Gtk.ApplicationWindow):
         if not getattr(self, "_initializing", False) and hasattr(self, "gem_canvas_view"):
             self.gem_canvas_view.refresh()
         self._publish_spatial_scene_graph()
+
+    def _open_os_vte_command(self, title: str, command: str) -> None:
+        """Open a host CLI tool (such as vim or htop) inside a dedicated GEM Terminal tab."""
+        self.activate_shell_app("terminal")
+        tp = self.gem_terminal_app_view
+        if tp is not None and not (os.environ.get("PYTEST_CURRENT_TEST") or os.environ.get("GEM_NO_EXTERNAL_LAUNCH") == "1"):
+            try:
+                tp.new_tab("shell", title=title)
+                tp.send_escape_then_prompt(command, escape_sequence="", delay_ms=120, submit=True)
+            except Exception:
+                pass
+
+    def _open_path_in_gem_terminal(self, directory: Path) -> None:
+        """Open a folder from GEM Files directly inside GEM Terminal."""
+        import shlex
+        self.activate_shell_app("terminal")
+        tp = self.gem_terminal_app_view
+        if tp is not None and not (os.environ.get("PYTEST_CURRENT_TEST") or os.environ.get("GEM_NO_EXTERNAL_LAUNCH") == "1"):
+            try:
+                tp.new_tab("shell", title=directory.name or "Terminal")
+                tp.send_escape_then_prompt(f"cd {shlex.quote(str(directory))}", escape_sequence="", delay_ms=120, submit=True)
+            except Exception:
+                pass
+
+    def _open_file_in_gem_excel(self, path: Path) -> None:
+        """Open a CSV/TSV/XLSX file from GEM Files directly in GEM Microsoft Excel."""
+        self.activate_shell_app("excel")
+        if hasattr(self, "gem_excel_view"):
+            self.gem_excel_view.load_file(path)
 
     def popout_shell_app(self, app_id: str) -> None:
         """Open a supported tool in a separate / second-monitor window."""
@@ -2900,6 +3155,62 @@ class CausticWindow(Gtk.ApplicationWindow):
                 self._set_research_status(f"Everyome loopback target: {DEFAULT_EVERYOME_URL}")
             else:
                 self.open_browser_window(initial_url=DEFAULT_EVERYOME_URL, isolated_process=True)
+        elif aid == "app_store":
+            from .gem_app_store_view import GemAppStoreView
+            win = Gtk.Window(title="GEM App Center")
+            win.set_default_size(1080, 720)
+            sv = GemAppStoreView(
+                on_open_app=self.activate_shell_app,
+                on_open_url=lambda u: self.open_browser_window(initial_url=u, isolated_process=True),
+                on_offload_app=self.offload_shell_app,
+                on_restore_app=self.restore_shell_app,
+                get_offloaded_apps=self.get_offloaded_apps,
+            )
+            win.add(sv.widget)
+            win.show_all()
+            win.present()
+        elif aid == "profiles":
+            from .gem_profiles_app import GemProfilesAppView
+            win = Gtk.Window(title="GEM Team Profiles")
+            win.set_default_size(840, 620)
+            pv = GemProfilesAppView(
+                on_profile_activated=self._apply_activated_profile,
+                get_current_wallpaper=self.get_canvas_wallpaper,
+                get_current_icon_pack=lambda: str(self._get_shell_prefs().get("shell_icon_pack") or "presentation_obsidian"),
+            )
+            win.add(pv.widget)
+            win.show_all()
+            win.present()
+        elif aid == "files":
+            from .gem_files_app import GemFilesAppView
+            win = Gtk.Window(title="GEM Files")
+            win.set_default_size(1020, 680)
+            fv = GemFilesAppView(on_open_in_terminal=self._open_path_in_gem_terminal, on_open_in_excel=self._open_file_in_gem_excel)
+            win.add(fv.widget)
+            win.show_all()
+            win.present()
+        elif aid == "clock":
+            from .gem_clock_calendar_app import GemClockAppView
+            win = Gtk.Window(title="GEM Clock")
+            win.set_default_size(760, 560)
+            win.add(GemClockAppView().widget)
+            win.show_all()
+            win.present()
+        elif aid == "calendar":
+            from .gem_clock_calendar_app import GemCalendarAppView
+            win = Gtk.Window(title="GEM Calendar")
+            win.set_default_size(880, 560)
+            win.add(GemCalendarAppView().widget)
+            win.show_all()
+            win.present()
+        elif aid == "excel":
+            from .gem_excel_app import GemExcelAppView
+            win = Gtk.Window(title="Microsoft Excel · GEM Spreadsheet")
+            win.set_default_size(1080, 680)
+            ev = GemExcelAppView(on_open_excel_web=lambda u: self.open_browser_window(initial_url=u, isolated_process=True))
+            win.add(ev.widget)
+            win.show_all()
+            win.present()
         elif aid == "help":
             self.open_help_window()
         elif aid == "action:gemz_os":
@@ -2992,6 +3303,16 @@ class CausticWindow(Gtk.ApplicationWindow):
             "safeconvert": ("SafeConvert", "slate"),
             "ablation": ("ABLATION", "pink"),
             "everyome": ("Everyome", "pink"),
+            "app_store": ("App Center", "pink"),
+            "profiles": ("Team Profiles", "blue"),
+            "files": ("Files", "pink"),
+            "clock": ("Clock", "blue"),
+            "calendar": ("Calendar", "blue"),
+            "excel": ("Microsoft Excel", "blue"),
+            "os_apps": ("OS Apps", "slate"),
+            "logs": ("System Logs", "slate"),
+            "characters": ("Characters", "slate"),
+            "fonts": ("Fonts", "slate"),
             "optics": ("Optics", "blue"),
             "automaton": ("Automaton", "blue"),
             "sunburst": ("Sunburst", "blue"),
@@ -3040,6 +3361,16 @@ class CausticWindow(Gtk.ApplicationWindow):
             "safeconvert": "safeconvert",
             "ablation": "ablation",
             "everyome": "everyome",
+            "app_store": "app_store",
+            "profiles": "profiles",
+            "files": "files",
+            "clock": "clock",
+            "calendar": "calendar",
+            "excel": "excel",
+            "os_apps": "os_apps",
+            "logs": "logs",
+            "characters": "characters",
+            "fonts": "fonts",
             "optics": "optics",
             "automaton": "automaton",
             "sunburst": "sunburst",
@@ -4173,6 +4504,77 @@ class CausticWindow(Gtk.ApplicationWindow):
             )
             return v, v.widget, EVERYOME_APP_CSS
 
+        def _build_app_store_panel() -> tuple[Any, Gtk.Widget, str]:
+            from .gem_app_store_view import APP_STORE_CSS, GemAppStoreView
+            v = GemAppStoreView(
+                on_open_app=self.activate_shell_app,
+                on_open_url=lambda u: self.open_browser_window(initial_url=u, isolated_process=True),
+                on_offload_app=self.offload_shell_app,
+                on_restore_app=self.restore_shell_app,
+                get_offloaded_apps=self.get_offloaded_apps,
+                get_icon_pack=lambda: str(self._get_shell_prefs().get("shell_icon_pack") or "presentation_obsidian"),
+                get_app_looks=lambda: dict(self._get_shell_prefs().get("shell_app_looks") or {}),
+            )
+            return v, v.widget, APP_STORE_CSS
+
+        def _build_profiles_panel() -> tuple[Any, Gtk.Widget, str]:
+            from .gem_profiles_app import PROFILES_CSS, GemProfilesAppView
+            v = GemProfilesAppView(
+                on_profile_activated=self._apply_activated_profile,
+                get_current_wallpaper=self.get_canvas_wallpaper,
+                get_current_icon_pack=lambda: str(self._get_shell_prefs().get("shell_icon_pack") or "presentation_obsidian"),
+            )
+            return v, v.widget, PROFILES_CSS
+
+        def _build_files_panel() -> tuple[Any, Gtk.Widget, str]:
+            from .gem_files_app import FILES_APP_CSS, GemFilesAppView
+            v = GemFilesAppView(
+                on_open_in_terminal=self._open_path_in_gem_terminal,
+                on_open_in_excel=self._open_file_in_gem_excel,
+            )
+            return v, v.widget, FILES_APP_CSS
+
+        def _build_clock_panel() -> tuple[Any, Gtk.Widget, str]:
+            from .gem_clock_calendar_app import CLOCK_CALENDAR_CSS, GemClockAppView
+            v = GemClockAppView()
+            return v, v.widget, CLOCK_CALENDAR_CSS
+
+        def _build_calendar_panel() -> tuple[Any, Gtk.Widget, str]:
+            from .gem_clock_calendar_app import CLOCK_CALENDAR_CSS, GemCalendarAppView
+            v = GemCalendarAppView()
+            return v, v.widget, CLOCK_CALENDAR_CSS
+
+        def _build_excel_panel() -> tuple[Any, Gtk.Widget, str]:
+            from .gem_excel_app import EXCEL_APP_CSS, GemExcelAppView
+            v = GemExcelAppView(
+                on_open_excel_web=lambda u: self.open_browser_window(initial_url=u, isolated_process=True),
+            )
+            return v, v.widget, EXCEL_APP_CSS
+
+        def _build_os_apps_panel() -> tuple[Any, Gtk.Widget, str]:
+            from .gem_os_apps_suite import OS_APPS_CSS, GemOsAppsLauncherView
+            v = GemOsAppsLauncherView(
+                on_open_native=self.activate_shell_app,
+                on_open_vte_command=self._open_os_vte_command,
+                on_open_web=lambda u: self.open_browser_window(initial_url=u, isolated_process=True),
+            )
+            return v, v.widget, OS_APPS_CSS
+
+        def _build_logs_panel() -> tuple[Any, Gtk.Widget, str]:
+            from .gem_os_apps_suite import OS_APPS_CSS, GemLogsAppView
+            v = GemLogsAppView()
+            return v, v.widget, OS_APPS_CSS
+
+        def _build_characters_panel() -> tuple[Any, Gtk.Widget, str]:
+            from .gem_os_apps_suite import OS_APPS_CSS, GemCharactersAppView
+            v = GemCharactersAppView()
+            return v, v.widget, OS_APPS_CSS
+
+        def _build_fonts_panel() -> tuple[Any, Gtk.Widget, str]:
+            from .gem_os_apps_suite import OS_APPS_CSS, GemFontsAppView
+            v = GemFontsAppView()
+            return v, v.widget, OS_APPS_CSS
+
         self._page_bp_repeater = _make_lazy_host("repeater", _build_repeater_panel)
         self._page_bp_fuzzer = _make_lazy_host("fuzzer", _build_fuzzer_panel)
         self._page_bp_comms = _make_lazy_host("comms", _build_comms_panel)
@@ -4190,9 +4592,20 @@ class CausticWindow(Gtk.ApplicationWindow):
         self._page_bp_safeconvert = _make_lazy_host("safeconvert", _build_safeconvert_panel)
         self._page_bp_ablation = _make_lazy_host("ablation", _build_ablation_panel)
         self._page_bp_everyome = _make_lazy_host("everyome", _build_everyome_panel)
+        self._page_bp_app_store = _make_lazy_host("app_store", _build_app_store_panel)
+        self._page_bp_profiles = _make_lazy_host("profiles", _build_profiles_panel)
+        self._page_bp_files = _make_lazy_host("files", _build_files_panel)
+        self._page_bp_clock = _make_lazy_host("clock", _build_clock_panel)
+        self._page_bp_calendar = _make_lazy_host("calendar", _build_calendar_panel)
+        self._page_bp_excel = _make_lazy_host("excel", _build_excel_panel)
+        self._page_bp_os_apps = _make_lazy_host("os_apps", _build_os_apps_panel)
+        self._page_bp_logs = _make_lazy_host("logs", _build_logs_panel)
+        self._page_bp_characters = _make_lazy_host("characters", _build_characters_panel)
+        self._page_bp_fonts = _make_lazy_host("fonts", _build_fonts_panel)
 
-        # ---- Lazy Dedicated Full-Panel App: Two-Column Settings ----
+        # ---- Lazy Dedicated Full-Panel App: Two-Column Full OS Settings ----
         def _build_settings_panel() -> tuple[Any, Gtk.Widget, str]:
+            from .gem_os_settings_panels import OS_SETTINGS_CSS
             v = GemSettingsView(
                 get_shell_prefs=self._get_shell_prefs,
                 get_runtime_info=self._get_shell_runtime_info,
@@ -4215,8 +4628,12 @@ class CausticWindow(Gtk.ApplicationWindow):
                 lume_engine=self.lume_engine,
                 on_open_terminal_settings=lambda page: self.terminal_pane and self.terminal_pane.open_preferences_dialog(initial_page=page),
                 on_dictated_text=lambda txt: self.terminal_pane and self.terminal_pane.send_escape_then_prompt(txt, escape_sequence="", delay_ms=10, submit=False),
+                on_select_wallpaper=lambda val: self.set_canvas_wallpaper(val, persist=True),
+                get_current_wallpaper=self.get_canvas_wallpaper,
+                on_clear_wallpaper=lambda: self.set_canvas_wallpaper("", persist=True),
+                on_open_app=self.activate_shell_app,
             )
-            return v, v.widget, ""
+            return v, v.widget, OS_SETTINGS_CSS
 
         self._page_bp_settings = _make_lazy_host("settings", _build_settings_panel)
 
@@ -4265,6 +4682,16 @@ class CausticWindow(Gtk.ApplicationWindow):
             ("safeconvert", "SafeConvert", self._page_bp_safeconvert, "blue"),
             ("ablation", "ABLATION", self._page_bp_ablation, "pink"),
             ("everyome", "Everyome", self._page_bp_everyome, "pink"),
+            ("app_store", "App Center", self._page_bp_app_store, "pink"),
+            ("profiles", "Team Profiles", self._page_bp_profiles, "blue"),
+            ("files", "Files", self._page_bp_files, "pink"),
+            ("clock", "Clock", self._page_bp_clock, "blue"),
+            ("calendar", "Calendar", self._page_bp_calendar, "blue"),
+            ("excel", "Microsoft Excel", self._page_bp_excel, "blue"),
+            ("os_apps", "OS Apps", self._page_bp_os_apps, "blue"),
+            ("logs", "System Logs", self._page_bp_logs, "blue"),
+            ("characters", "Characters", self._page_bp_characters, "blue"),
+            ("fonts", "Fonts", self._page_bp_fonts, "blue"),
             ("comms", "Comms", self._page_bp_comms, "blue"),
             ("tracking", "Tracking", self._page_bp_tracking, "pink"),
             ("settings", "Settings", self._page_bp_settings, "blue"),

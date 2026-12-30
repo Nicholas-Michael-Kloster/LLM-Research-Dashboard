@@ -43,14 +43,15 @@ from caustic.gem_os_shell import (
 
 
 def test_catalog_integrity_and_zero_em_dashes() -> None:
-    assert len(GEM_APP_CATALOG) == 60
+    assert len(GEM_APP_CATALOG) == 91
     ids = [s.id for s in GEM_APP_CATALOG]
     assert len(ids) == len(set(ids))
-    # Page 0 = 15 dedicated telemetry/presentation apps (5x3); Page 1 = 15 Security, SYSTAT, Comms, Tracking, Settings (5x3); Page 2 = 17 1989 GEM Suite, Systems tools, Idea Vault, Capture, Live Monitor, Creative Intelligence, GEM VDI, Help, Terminal, Zoe, Lume & DR Suite; Page 3 = 13 Dedicated AI, CLI, Offline SafeConvert, Everyome & Web Apps
+    # Page 0 = 15 dedicated telemetry/presentation apps; Page 1 = 15 Security, SYSTAT, Comms, Tracking, Settings; Page 2 = 17 1989 GEM Suite & Studio apps; Page 3 = 22 AI, CLI, Storefronts, Social, Shopping, White House, O'Reilly Learn, SafeConvert & Everyome Apps; Page 4 = 22 Full Desktop OS, App Center, Profiles & Office Suite apps
     assert len([s for s in GEM_APP_CATALOG if s.page == 0]) == 15
     assert len([s for s in GEM_APP_CATALOG if s.page == 1]) == 15
     assert len([s for s in GEM_APP_CATALOG if s.page == 2]) == 17
-    assert len([s for s in GEM_APP_CATALOG if s.page == 3]) == 13
+    assert len([s for s in GEM_APP_CATALOG if s.page == 3]) == 22
+    assert len([s for s in GEM_APP_CATALOG if s.page == 4]) == 22
     for s in GEM_APP_CATALOG:
         assert s.accent in ("blue", "pink", "slate")
         assert "\u2014" not in s.description
@@ -60,8 +61,13 @@ def test_catalog_integrity_and_zero_em_dashes() -> None:
         "publisher", "artline", "draw", "scan", "first_word", "sid_debug",
         "app_library", "idea_vault", "capture", "live_monitor", "presentation_team",
         "vdi", "help", "terminal", "zoe", "lume", "dr_suite",
-        "antigravity", "gemini", "youtube", "google_play", "claude", "codex",
-        "perplexity", "grok", "copilot", "amazon", "safeconvert", "ablation", "everyome",
+        "antigravity", "gemini", "youtube", "google_play", "apple_app_store",
+        "graphene_app_store", "claude", "codex", "perplexity", "grok", "copilot",
+        "tiktok", "x_com", "instagram", "doordash", "ebay", "amazon", "white_house",
+        "oreilly_learn", "safeconvert", "ablation", "everyome", "app_store", "profiles",
+        "files", "clock", "calendar", "excel", "os_apps", "logs", "characters", "fonts",
+        "libreoffice", "doc_viewer", "camera", "vlc", "shotwell", "brave", "tor_browser",
+        "mullvad_vpn", "transmission", "vim", "htop", "security_center",
         "optics", "automaton", "sunburst", "discordance", "intercept", "browser",
         "evaluate", "ptq_audit", "attest", "settings:dock", "settings:safety",
     ):

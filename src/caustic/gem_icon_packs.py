@@ -152,8 +152,56 @@ ALL_CANVAS_PATTERN_IDS: tuple[str, ...] = tuple(
 
 CUSTOM_FILE_PREFIX: str = "file:"
 DR_ICON_PREFIX: str = "dr:"
+BUILTIN_WALLPAPER_PREFIX: str = "builtin:"
 _ICONS_DIR = Path(__file__).resolve().parent / "icons"
 _DR_ICONS_DIR = _ICONS_DIR / "dr_icons"
+_WALLPAPERS_DIR = Path(__file__).resolve().parent / "wallpapers"
+
+
+@dataclass(frozen=True)
+class GemWallpaperSpec:
+    """Declarative metadata for one bundled unbranded 1920x1080 GEM wallpaper."""
+
+    id: str
+    label: str
+    filename: str
+    description: str
+
+    @property
+    def path(self) -> Path:
+        return _WALLPAPERS_DIR / self.filename
+
+
+BUILT_IN_WALLPAPERS: tuple[GemWallpaperSpec, ...] = (
+    GemWallpaperSpec("01_obsidian_horizon", "Obsidian Horizon", "01_obsidian_horizon.jpg", "Velvety obsidian sky with crisp architectural vanishing-point perspective grid."),
+    GemWallpaperSpec("02_optical_prism", "Optical Prism", "02_optical_prism.jpg", "Flowing blue, frost-white, and pink optical silk waves over deep obsidian."),
+    GemWallpaperSpec("03_deep_space_nebula", "Deep Space Nebula", "03_deep_space_nebula.jpg", "Calm astronomical sapphire and violet dust clouds with pinpoint stars."),
+    GemWallpaperSpec("04_sm124_drafting", "Drafting Lattice", "04_sm124_drafting.jpg", "Minimalist monochrome matte slate with concentric drafting compass arcs."),
+    GemWallpaperSpec("05_botanical_midnight", "Botanical Midnight", "05_botanical_midnight.jpg", "Deep teal-emerald velvet atmosphere with warm amber and rose botanical light."),
+    GemWallpaperSpec("06_isometric_sapphire", "Isometric Sapphire", "06_isometric_sapphire.jpg", "Layered translucent sapphire glass planes with hairline frost highlights."),
+    GemWallpaperSpec("07_warm_graphite", "Warm Graphite", "07_warm_graphite.jpg", "Minimalist architectural charcoal sculpted light-and-shadow diagonal planes."),
+    GemWallpaperSpec("08_rose_quartz_dawn", "Rose Quartz Dawn", "08_rose_quartz_dawn.jpg", "Twilight transition from midnight violet through layered rose-quartz horizons."),
+    GemWallpaperSpec("09_deep_ocean_contour", "Ocean Contours", "09_deep_ocean_contour.jpg", "Smooth bathymetric elevation contour lines over deep abyssal blue."),
+    GemWallpaperSpec("10_midnight_ribbon", "Harmonic Envelope", "10_midnight_ribbon.jpg", "Sweeping blue-white-pink harmonic envelope curves over matte black."),
+    GemWallpaperSpec("11_american_flag", "American Flag", "11_american_flag.jpg", "Dignified 50-star, 13-stripe American Flag with subtle woven textile shading."),
+)
+
+BUILT_IN_WALLPAPER_BY_ID: dict[str, GemWallpaperSpec] = {w.id: w for w in BUILT_IN_WALLPAPERS}
+
+
+def resolve_wallpaper_path(spec: str | None) -> str:
+    """Resolve a ``builtin:<id>`` wallpaper token or filesystem path to an absolute file path."""
+    raw = str(spec or "").strip()
+    if not raw:
+        return ""
+    if raw.startswith(BUILTIN_WALLPAPER_PREFIX):
+        wid = raw[len(BUILTIN_WALLPAPER_PREFIX) :].strip()
+        wp = BUILT_IN_WALLPAPER_BY_ID.get(wid)
+        if wp is not None and wp.path.is_file():
+            return str(wp.path)
+        return ""
+    p = Path(raw).expanduser()
+    return str(p) if p.is_file() else raw
 
 DR_ICON_CATALOG: tuple[tuple[str, str, Path], ...] = (
     ("gem2ico", "GEM/2 Blue", _DR_ICONS_DIR / "gem2ico.png"),
@@ -1913,6 +1961,250 @@ def _draw_presentation_glyph(
             cr.arc(cx, cy, rad, a0, a1)
             cr.stroke()
 
+    elif app_id == "files":
+        # Clean GEM folder silhouette
+        cr.new_path()
+        cr.move_to(p + w * 0.06, p + w * 0.22)
+        cr.line_to(p + w * 0.38, p + w * 0.22)
+        cr.line_to(p + w * 0.48, p + w * 0.33)
+        cr.line_to(p + w * 0.94, p + w * 0.33)
+        cr.line_to(p + w * 0.94, p + w * 0.84)
+        cr.line_to(p + w * 0.06, p + w * 0.84)
+        cr.close_path()
+        cr.set_source_rgb(*acc)
+        cr.fill_preserve()
+        cr.set_source_rgb(*ink)
+        cr.set_line_width(max(1.2, s * 0.036))
+        cr.stroke()
+
+    elif app_id == "clock":
+        cr.set_source_rgb(*ink)
+        cr.set_line_width(max(1.6, s * 0.048))
+        cr.arc(cx, cy, w * 0.42, 0, math.tau)
+        cr.stroke()
+        cr.set_source_rgb(*acc)
+        cr.move_to(cx, cy)
+        cr.line_to(cx, cy - w * 0.26)
+        cr.move_to(cx, cy)
+        cr.line_to(cx + w * 0.20, cy + w * 0.08)
+        cr.stroke()
+
+    elif app_id == "calendar":
+        cr.set_source_rgb(*ink)
+        cr.set_line_width(max(1.4, s * 0.042))
+        cr.rectangle(p + w * 0.08, p + w * 0.16, w * 0.84, w * 0.74)
+        cr.stroke()
+        cr.set_source_rgb(*acc)
+        cr.rectangle(p + w * 0.08, p + w * 0.16, w * 0.84, w * 0.20)
+        cr.fill()
+        cr.set_source_rgb(*ink)
+        for rr in range(2):
+            for cc in range(3):
+                cr.rectangle(p + w * (0.20 + cc * 0.22), p + w * (0.46 + rr * 0.20), w * 0.14, w * 0.12)
+                cr.fill()
+
+    elif app_id in ("excel", "libreoffice"):
+        cr.set_source_rgb(*ink)
+        cr.set_line_width(max(1.4, s * 0.042))
+        cr.rectangle(p + w * 0.10, p + w * 0.12, w * 0.80, w * 0.76)
+        cr.stroke()
+        cr.set_source_rgb(*acc)
+        for k in (0.36, 0.62):
+            cr.move_to(p + w * 0.10, p + w * k)
+            cr.line_to(p + w * 0.90, p + w * k)
+            cr.move_to(p + w * k, p + w * 0.12)
+            cr.line_to(p + w * k, p + w * 0.88)
+        cr.stroke()
+
+    elif app_id in ("os_apps", "software_center", "app_store"):
+        # 3x3 application store grid
+        for rr in range(3):
+            for cc in range(3):
+                cr.set_source_rgb(*(acc if (rr + cc) % 2 == 0 else ink))
+                cr.rectangle(p + w * (0.14 + cc * 0.26), p + w * (0.14 + rr * 0.26), w * 0.18, w * 0.18)
+                cr.fill()
+
+    elif app_id in ("apple_app_store", "graphene_app_store"):
+        # Storefront A-frame / Hexagonal verification emblem
+        cr.set_line_width(max(1.6, s * 0.050))
+        cr.set_source_rgb(*acc)
+        if app_id == "apple_app_store":
+            cr.move_to(cx, p + w * 0.14)
+            cr.line_to(p + w * 0.20, p + w * 0.84)
+            cr.move_to(cx, p + w * 0.14)
+            cr.line_to(p + w * 0.80, p + w * 0.84)
+            cr.move_to(p + w * 0.26, p + w * 0.62)
+            cr.line_to(p + w * 0.74, p + w * 0.62)
+            cr.stroke()
+        else:
+            # GrapheneOS hexagonal carbon ring lattice
+            for k in range(6):
+                a = (k / 6.0) * math.tau - math.pi / 2.0
+                px_k = cx + math.cos(a) * w * 0.36
+                py_k = cy + math.sin(a) * w * 0.36
+                if k == 0:
+                    cr.move_to(px_k, py_k)
+                else:
+                    cr.line_to(px_k, py_k)
+            cr.close_path()
+            cr.stroke()
+            cr.set_source_rgb(*ink)
+            cr.arc(cx, cy, w * 0.12, 0, math.tau)
+            cr.fill()
+
+    elif app_id in ("tiktok", "x_com", "instagram", "doordash", "ebay"):
+        cr.set_line_width(max(1.7, s * 0.052))
+        if app_id == "x_com":
+            cr.set_source_rgb(*ink)
+            cr.move_to(p + w * 0.20, p + w * 0.18)
+            cr.line_to(p + w * 0.80, p + w * 0.82)
+            cr.move_to(p + w * 0.80, p + w * 0.18)
+            cr.line_to(p + w * 0.20, p + w * 0.82)
+            cr.stroke()
+        elif app_id == "tiktok":
+            cr.set_source_rgb(*acc)
+            cr.move_to(cx + w * 0.08, p + w * 0.16)
+            cr.line_to(cx + w * 0.08, p + w * 0.68)
+            cr.stroke()
+            cr.arc(cx - w * 0.08, p + w * 0.68, w * 0.16, 0, math.tau)
+            cr.stroke()
+            cr.set_source_rgb(*ink)
+            cr.arc(cx + w * 0.24, p + w * 0.30, w * 0.16, math.pi * 0.5, math.pi)
+            cr.stroke()
+        elif app_id == "instagram":
+            cr.set_source_rgb(*acc)
+            _rounded_rect(cr, p + w * 0.14, p + w * 0.14, w * 0.72, w * 0.72, w * 0.18)
+            cr.stroke()
+            cr.set_source_rgb(*ink)
+            cr.arc(cx, cy, w * 0.17, 0, math.tau)
+            cr.stroke()
+            cr.arc(p + w * 0.70, p + w * 0.30, w * 0.05, 0, math.tau)
+            cr.fill()
+        elif app_id == "doordash":
+            cr.set_source_rgb(*acc)
+            cr.move_to(p + w * 0.14, cy)
+            cr.curve_to(p + w * 0.30, p + w * 0.22, p + w * 0.84, p + w * 0.22, p + w * 0.84, cy)
+            cr.curve_to(p + w * 0.84, p + w * 0.74, p + w * 0.42, p + w * 0.72, p + w * 0.32, cy + w * 0.04)
+            cr.stroke()
+        else:  # ebay
+            cr.set_source_rgb(*acc)
+            cr.rectangle(p + w * 0.14, p + w * 0.30, w * 0.72, w * 0.52)
+            cr.stroke()
+            cr.set_source_rgb(*ink)
+            cr.arc(cx, p + w * 0.30, w * 0.18, math.pi, 0)
+            cr.stroke()
+
+    elif app_id == "white_house":
+        # Classical pediment + 4 portico columns
+        cr.set_line_width(max(1.4, s * 0.042))
+        cr.set_source_rgb(*ink)
+        cr.move_to(p + w * 0.12, p + w * 0.38)
+        cr.line_to(cx, p + w * 0.14)
+        cr.line_to(p + w * 0.88, p + w * 0.38)
+        cr.close_path()
+        cr.stroke()
+        cr.set_source_rgb(*acc)
+        for cfrac in (0.24, 0.41, 0.59, 0.76):
+            cr.move_to(p + w * cfrac, p + w * 0.42)
+            cr.line_to(p + w * cfrac, p + w * 0.78)
+        cr.stroke()
+        cr.set_source_rgb(*ink)
+        cr.move_to(p + w * 0.10, p + w * 0.82)
+        cr.line_to(p + w * 0.90, p + w * 0.82)
+        cr.stroke()
+
+    elif app_id == "profiles":
+        # Team user profiles + shield crest
+        cr.set_line_width(max(1.5, s * 0.046))
+        cr.set_source_rgb(*acc)
+        cr.arc(cx, p + w * 0.34, w * 0.16, 0, math.tau)
+        cr.stroke()
+        cr.set_source_rgb(*ink)
+        cr.arc(cx, p + w * 0.86, w * 0.30, math.pi * 1.12, math.pi * 1.88)
+        cr.stroke()
+
+    elif app_id == "oreilly_learn":
+        # Open technical monograph / learning book
+        cr.set_line_width(max(1.5, s * 0.045))
+        cr.set_source_rgb(*ink)
+        cr.move_to(cx, p + w * 0.24)
+        cr.line_to(p + w * 0.14, p + w * 0.18)
+        cr.line_to(p + w * 0.14, p + w * 0.78)
+        cr.line_to(cx, p + w * 0.84)
+        cr.line_to(p + w * 0.86, p + w * 0.78)
+        cr.line_to(p + w * 0.86, p + w * 0.18)
+        cr.close_path()
+        cr.stroke()
+        cr.set_source_rgb(*acc)
+        cr.move_to(cx, p + w * 0.24)
+        cr.line_to(cx, p + w * 0.84)
+        cr.stroke()
+
+    elif app_id in ("logs", "doc_viewer", "fonts", "characters", "vim", "htop", "resources", "firmware_drivers", "scrcpy", "dosbox_x", "security_center", "camera", "vlc", "shotwell", "brave", "tor_browser", "mullvad_vpn", "transmission"):
+        # Distinct minimalist OS instrument glyphs grouped cleanly
+        cr.set_line_width(max(1.5, s * 0.046))
+        if app_id in ("camera", "shotwell"):
+            cr.set_source_rgb(*ink)
+            cr.rectangle(p + w * 0.08, p + w * 0.24, w * 0.84, w * 0.58)
+            cr.stroke()
+            cr.set_source_rgb(*acc)
+            cr.arc(cx, cy + w * 0.03, w * 0.18, 0, math.tau)
+            cr.stroke()
+        elif app_id == "vlc":
+            cr.set_source_rgb(*acc)
+            cr.move_to(cx, p + w * 0.12)
+            cr.line_to(p + w * 0.82, p + w * 0.86)
+            cr.line_to(p + w * 0.18, p + w * 0.86)
+            cr.close_path()
+            cr.fill_preserve()
+            cr.set_source_rgb(*ink)
+            cr.stroke()
+        elif app_id in ("brave", "tor_browser", "mullvad_vpn", "security_center"):
+            cr.set_source_rgb(*acc)
+            cr.move_to(cx, p + w * 0.10)
+            cr.line_to(p + w * 0.86, p + w * 0.26)
+            cr.line_to(p + w * 0.78, p + w * 0.68)
+            cr.line_to(cx, p + w * 0.90)
+            cr.line_to(p + w * 0.22, p + w * 0.68)
+            cr.line_to(p + w * 0.14, p + w * 0.26)
+            cr.close_path()
+            cr.stroke()
+            cr.set_source_rgb(*ink)
+            cr.arc(cx, cy, w * 0.16, 0, math.tau)
+            cr.fill()
+        elif app_id in ("vim", "htop", "dosbox_x", "logs"):
+            cr.set_source_rgb(*ink)
+            cr.rectangle(p + w * 0.08, p + w * 0.14, w * 0.84, w * 0.72)
+            cr.stroke()
+            cr.set_source_rgb(*acc)
+            cr.move_to(p + w * 0.22, p + w * 0.36)
+            cr.line_to(p + w * 0.42, p + w * 0.50)
+            cr.line_to(p + w * 0.22, p + w * 0.64)
+            cr.move_to(p + w * 0.50, p + w * 0.64)
+            cr.line_to(p + w * 0.76, p + w * 0.64)
+            cr.stroke()
+        elif app_id in ("fonts", "characters"):
+            cr.set_source_rgb(*ink)
+            cr.move_to(p + w * 0.22, p + w * 0.82)
+            cr.line_to(cx, p + w * 0.18)
+            cr.line_to(p + w * 0.78, p + w * 0.82)
+            cr.move_to(p + w * 0.32, p + w * 0.58)
+            cr.line_to(p + w * 0.68, p + w * 0.58)
+            cr.stroke()
+            cr.set_source_rgb(*acc)
+            cr.arc(p + w * 0.78, p + w * 0.24, w * 0.09, 0, math.tau)
+            cr.fill()
+        else:
+            cr.set_source_rgb(*ink)
+            cr.rectangle(p + w * 0.14, p + w * 0.14, w * 0.72, w * 0.72)
+            cr.stroke()
+            cr.set_source_rgb(*acc)
+            cr.move_to(p + w * 0.26, cy)
+            cr.line_to(p + w * 0.44, cy - w * 0.18)
+            cr.line_to(p + w * 0.58, cy + w * 0.14)
+            cr.line_to(p + w * 0.74, cy - w * 0.10)
+            cr.stroke()
+
     elif app_id == "action:popout":
         # Notched Window Frame + Bold Solid 1987 Breakout Block Arrow (ARROW07 spirit)
         cr.set_source_rgb(*ink)
@@ -2506,6 +2798,54 @@ def _draw_optical_glyph(
         cr.set_source_rgb(*fg)
         cr.arc(cx, cy, w * 0.24, 0.1, math.pi + 0.9)
         cr.stroke()
+    elif app_id == "files":
+        cr.set_source_rgb(*rim)
+        cr.move_to(p + w * 0.08, p + w * 0.24)
+        cr.line_to(p + w * 0.40, p + w * 0.24)
+        cr.line_to(p + w * 0.50, p + w * 0.34)
+        cr.line_to(p + w * 0.92, p + w * 0.34)
+        cr.line_to(p + w * 0.92, p + w * 0.84)
+        cr.line_to(p + w * 0.08, p + w * 0.84)
+        cr.close_path()
+        cr.stroke()
+    elif app_id == "clock":
+        cr.set_source_rgb(*fg)
+        cr.arc(cx, cy, w * 0.40, 0, math.tau)
+        cr.stroke()
+        cr.set_source_rgb(*rim)
+        cr.move_to(cx, cy)
+        cr.line_to(cx, cy - w * 0.24)
+        cr.move_to(cx, cy)
+        cr.line_to(cx + w * 0.18, cy + w * 0.08)
+        cr.stroke()
+    elif app_id == "calendar":
+        cr.set_source_rgb(*fg)
+        _rounded_rect(cr, p + w * 0.10, p + w * 0.16, w * 0.80, w * 0.72, s * 0.06)
+        cr.stroke()
+        cr.set_source_rgb(*rim)
+        cr.move_to(p + w * 0.10, p + w * 0.38)
+        cr.line_to(p + w * 0.90, p + w * 0.38)
+        cr.stroke()
+    elif app_id in ("excel", "libreoffice", "os_apps", "software_center", "app_store"):
+        cr.set_source_rgb(*fg)
+        _rounded_rect(cr, p + w * 0.12, p + w * 0.12, w * 0.76, w * 0.76, s * 0.05)
+        cr.stroke()
+        cr.set_source_rgb(*rim)
+        cr.move_to(cx, p + w * 0.12)
+        cr.line_to(cx, p + w * 0.88)
+        cr.move_to(p + w * 0.12, cy)
+        cr.line_to(p + w * 0.88, cy)
+        cr.stroke()
+    elif app_id in ("apple_app_store", "graphene_app_store", "tiktok", "x_com", "instagram", "doordash", "ebay", "white_house", "profiles", "oreilly_learn"):
+        cr.set_source_rgb(*rim)
+        cr.arc(cx, cy, w * 0.34, 0, math.tau)
+        cr.stroke()
+        cr.set_source_rgb(*fg)
+        cr.move_to(cx - w * 0.16, cy - w * 0.16)
+        cr.line_to(cx + w * 0.16, cy + w * 0.16)
+        cr.move_to(cx + w * 0.16, cy - w * 0.16)
+        cr.line_to(cx - w * 0.16, cy + w * 0.16)
+        cr.stroke()
     elif app_id == "action:popout":
         _rounded_rect(cr, p, p + w * 0.24, w * 0.68, w * 0.68, s * 0.06)
         cr.stroke()
@@ -2723,7 +3063,10 @@ def _parse_hex_rgb(raw: str | None) -> tuple[float, float, float] | None:
 
 
 def _load_cover_wallpaper_pixbuf(img_path: str, w: int, h: int) -> Any:
-    p = Path(img_path).expanduser()
+    resolved = resolve_wallpaper_path(img_path)
+    if not resolved:
+        return None
+    p = Path(resolved).expanduser()
     if not p.is_file():
         return None
     try:

@@ -166,7 +166,7 @@ class TestBurpGtkWindow(unittest.TestCase):
                     "publisher", "artline", "draw", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "help",
                     "live_monitor", "presentation_team", "vdi",
                     "optics", "automaton", "sunburst", "discordance", "evaluate",
-                    "intercept", "repeater", "fuzzer", "research", "rack", "rome_os", "cern_hci", "storage", "terminal", "zoe", "lume", "dr_suite", "antigravity", "claude", "codex", "safeconvert", "ablation", "everyome", "comms", "tracking", "settings",
+                    "intercept", "repeater", "fuzzer", "research", "rack", "rome_os", "cern_hci", "storage", "terminal", "zoe", "lume", "dr_suite", "antigravity", "claude", "codex", "safeconvert", "ablation", "everyome", "app_store", "profiles", "files", "clock", "calendar", "excel", "os_apps", "logs", "characters", "fonts", "comms", "tracking", "settings",
                 ],
             )
             win.activate_shell_app("live")

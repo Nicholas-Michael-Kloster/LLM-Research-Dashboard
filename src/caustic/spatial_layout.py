@@ -205,21 +205,56 @@ STUDIO_AND_KERNEL_APP_IDS: tuple[str, ...] = (
     "action:popout",
 )
 
-# Dedicated AI, CLI, Offline Safety & Isolated-Browser Web Apps (Page 2 of Show Apps)
+# Dedicated AI, CLI, Storefronts, Social, Shopping & Isolated-Browser Web Apps (Page 2 of Show Apps)
 AI_AND_WEB_APP_IDS: tuple[str, ...] = (
     "antigravity",
     "gemini",
     "youtube",
     "google_play",
+    "apple_app_store",
+    "graphene_app_store",
     "claude",
     "codex",
     "perplexity",
     "grok",
     "copilot",
+    "tiktok",
+    "x_com",
+    "instagram",
+    "doordash",
+    "ebay",
     "amazon",
+    "white_house",
+    "oreilly_learn",
     "safeconvert",
     "ablation",
     "everyome",
+)
+
+# Full Desktop OS & Office Suite (Page 3 of Show Apps; all 40 OS apps reachable in OS Apps hub)
+OS_AND_OFFICE_APP_IDS: tuple[str, ...] = (
+    "app_store",
+    "profiles",
+    "files",
+    "clock",
+    "calendar",
+    "excel",
+    "os_apps",
+    "logs",
+    "characters",
+    "fonts",
+    "libreoffice",
+    "doc_viewer",
+    "camera",
+    "vlc",
+    "shotwell",
+    "brave",
+    "tor_browser",
+    "mullvad_vpn",
+    "transmission",
+    "vim",
+    "htop",
+    "security_center",
 )
 
 # Settings sub-categories (kept inside Settings / Settings tab instead of duplicating top-level apps)

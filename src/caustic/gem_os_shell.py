@@ -128,6 +128,7 @@ from .spatial_layout import (
     DEFAULT_INTER_GAP_PX,
     DEFAULT_INTRA_GAP_PX,
     ENTERPRISE_DOCK_APP_IDS,
+    OS_AND_OFFICE_APP_IDS,
     ROME_OS_WORKSPACES,
     SETTINGS_SUBPAGE_IDS,
     SPATIAL_ZONES,
@@ -1290,6 +1291,348 @@ GEM_APP_CATALOG: tuple[GemAppSpec, ...] = (
         cli_hint="gem-everyome --port 8777",
         description="Everyome (Dr. Helen R. Horkan PhD, GPL-3.0): local multi-omics suite (DNA, RNA, single-cell, spatial, protein, molbio, phylogenetics) on 127.0.0.1:8777.",
         supports_popout=True,
+    ),
+    GemAppSpec(
+        id="apple_app_store",
+        label="Apple App Store",
+        page=3,
+        accent="blue",
+        category="app",
+        keywords=("apple", "app store", "ios", "macos", "store", "apps"),
+        cli_hint="https://apps.apple.com/",
+        description="Apple App Store catalog launched inside GEM's isolated WebKit2GTK Browser.",
+        supports_popout=True,
+    ),
+    GemAppSpec(
+        id="graphene_app_store",
+        label="GrapheneOS Apps",
+        page=3,
+        accent="slate",
+        category="app",
+        keywords=("graphene", "grapheneos", "app store", "android", "privacy", "security", "apps"),
+        cli_hint="https://apps.grapheneos.org/",
+        description="GrapheneOS official Apps store and verified package index inside GEM's isolated WebKit2GTK Browser.",
+        supports_popout=True,
+    ),
+    GemAppSpec(
+        id="tiktok",
+        label="TikTok",
+        page=3,
+        accent="pink",
+        category="app",
+        keywords=("tiktok", "video", "social", "reels", "short", "web"),
+        cli_hint="https://www.tiktok.com/",
+        description="TikTok short-form video feed launched inside GEM's isolated WebKit2GTK Browser.",
+        supports_popout=True,
+    ),
+    GemAppSpec(
+        id="x_com",
+        label="X",
+        page=3,
+        accent="slate",
+        category="app",
+        keywords=("x", "x.com", "twitter", "social", "posts", "timeline", "news"),
+        cli_hint="https://x.com/",
+        description="X.com timeline and real-time posts launched inside GEM's isolated WebKit2GTK Browser.",
+        supports_popout=True,
+    ),
+    GemAppSpec(
+        id="instagram",
+        label="Instagram",
+        page=3,
+        accent="pink",
+        category="app",
+        keywords=("instagram", "ig", "photos", "reels", "social", "stories"),
+        cli_hint="https://www.instagram.com/",
+        description="Instagram photos, stories, and reels launched inside GEM's isolated WebKit2GTK Browser.",
+        supports_popout=True,
+    ),
+    GemAppSpec(
+        id="doordash",
+        label="DoorDash",
+        page=3,
+        accent="pink",
+        category="app",
+        keywords=("doordash", "door dash", "food", "delivery", "grocery", "restaurants"),
+        cli_hint="https://www.doordash.com/",
+        description="DoorDash restaurant and local delivery launched inside GEM's isolated WebKit2GTK Browser.",
+        supports_popout=True,
+    ),
+    GemAppSpec(
+        id="ebay",
+        label="eBay",
+        page=3,
+        accent="blue",
+        category="app",
+        keywords=("ebay", "auctions", "marketplace", "shopping", "hardware", "store"),
+        cli_hint="https://www.ebay.com/",
+        description="eBay marketplace and hardware listings launched inside GEM's isolated WebKit2GTK Browser.",
+        supports_popout=True,
+    ),
+    GemAppSpec(
+        id="white_house",
+        label="White House",
+        page=3,
+        accent="blue",
+        category="app",
+        keywords=("white house", "whitehouse", "government", "usa", "briefings", "policy", "executive"),
+        cli_hint="https://www.whitehouse.gov/",
+        description="Official White House website (whitehouse.gov) launched inside GEM's isolated WebKit2GTK Browser.",
+        supports_popout=True,
+    ),
+    GemAppSpec(
+        id="oreilly_learn",
+        label="O'Reilly Learn",
+        page=3,
+        accent="pink",
+        category="app",
+        keywords=("oreilly", "o'reilly", "learn", "books", "folio", "sandboxes", "certifications", "courses", "library"),
+        cli_hint="gem-oreilly / https://learning.oreilly.com/",
+        description="O'Reilly Learning library, Folio books, interactive sandboxes, and certifications via GEM O'Reilly or isolated Browser.",
+        supports_popout=True,
+    ),
+    # ---- Page 4: Full Desktop OS & Office Suite ----
+    GemAppSpec(
+        id="app_store",
+        label="App Center",
+        page=4,
+        accent="pink",
+        category="app",
+        keywords=("app center", "app store", "software", "ubuntu software", "offload", "manage", "install", "store"),
+        cli_hint="GEM Native App Center (Ubuntu Software UI + App Offloading)",
+        description="Ubuntu-Software-inspired native App Center with Explore, Categories, Manage, 1-click App Offloading/Restore, and Apple/GrapheneOS/Google Play storefront bridges.",
+        supports_popout=True,
+    ),
+    GemAppSpec(
+        id="profiles",
+        label="Profiles",
+        page=4,
+        accent="blue",
+        category="app",
+        keywords=("profiles", "users", "accounts", "password", "admin", "team", "login", "lock", "switch user"),
+        cli_hint="GEM Team Profiles & Password Access Control",
+        description="Multi-user team profile switcher with salted scrypt password locks, Admin/Member/Guest roles, and per-profile workspace preferences.",
+        supports_popout=True,
+    ),
+    GemAppSpec(
+        id="files",
+        label="Files",
+        page=4,
+        accent="pink",
+        category="app",
+        keywords=("files", "nautilus", "folders", "home", "downloads", "documents", "music", "pictures", "videos", "trash", "mounts", "file manager"),
+        cli_hint="GEM Native Files Manager",
+        description="Native GEM Files manager for Home, Starred, Network, Trash, Documents, Music, Videos, Pictures, Downloads, and mounted drives.",
+        supports_popout=True,
+    ),
+    GemAppSpec(
+        id="clock",
+        label="Clock",
+        page=4,
+        accent="blue",
+        category="app",
+        keywords=("clock", "time", "world clock", "alarm", "stopwatch", "timer", "pomodoro"),
+        cli_hint="GEM Native Clock",
+        description="Native World Clocks, precision analog dial, local alarms, centisecond stopwatch, and countdown timer.",
+        supports_popout=True,
+    ),
+    GemAppSpec(
+        id="calendar",
+        label="Calendar",
+        page=4,
+        accent="blue",
+        category="app",
+        keywords=("calendar", "date", "schedule", "events", "agenda", "planner", "month"),
+        cli_hint="GEM Native Calendar",
+        description="Interactive monthly calendar with marked event days and local persistent JSON agenda.",
+        supports_popout=True,
+    ),
+    GemAppSpec(
+        id="excel",
+        label="Microsoft Excel",
+        page=4,
+        accent="blue",
+        category="app",
+        keywords=("excel", "microsoft excel", "spreadsheet", "xlsx", "csv", "calc", "formulas", "office", "sheets"),
+        cli_hint="GEM Excel + Excel 365 Web + LibreOffice Calc",
+        description="Interactive spreadsheet with AST-safe formula engine, CSV/XLSX import, 1-click Microsoft Excel 365 Web, and LibreOffice Calc bridge.",
+        supports_popout=True,
+    ),
+    GemAppSpec(
+        id="os_apps",
+        label="OS Apps",
+        page=4,
+        accent="slate",
+        category="app",
+        keywords=("os apps", "applications", "utilities", "libreoffice", "scanner", "sysprof", "scrcpy", "winetricks", "idle", "gscriptor", "dosbox", "xdot", "software updater", "startup disk"),
+        cli_hint="All 40 Desktop OS Applications",
+        description="Complete 40-app desktop OS hub: LibreOffice suite, Document Scanner, Sysprof, scrcpy, Winetricks, IDLE, Gscriptor, DOSBox-X, XDot, Software Updater, and Startup Disk Creator.",
+        supports_popout=False,
+    ),
+    GemAppSpec(
+        id="logs",
+        label="System Logs",
+        page=4,
+        accent="slate",
+        category="app",
+        keywords=("logs", "journalctl", "systemd", "kernel", "dmesg", "errors", "warnings"),
+        cli_hint="journalctl -n 160",
+        description="Native systemd journalctl inspector with live All, Errors, Warnings, and Kernel filtering.",
+        supports_popout=False,
+    ),
+    GemAppSpec(
+        id="characters",
+        label="Characters",
+        page=4,
+        accent="slate",
+        category="app",
+        keywords=("characters", "unicode", "symbols", "math", "greek", "arrows", "glyphs"),
+        cli_hint="GEM Native Unicode Picker",
+        description="Native Unicode math, logic, Greek, arrow, box-drawing, and typography symbol picker with 1-click clipboard copy.",
+        supports_popout=False,
+    ),
+    GemAppSpec(
+        id="fonts",
+        label="Fonts",
+        page=4,
+        accent="slate",
+        category="app",
+        keywords=("fonts", "typeface", "typography", "pango", "specimen", "font viewer"),
+        cli_hint="GEM Native Font Browser",
+        description="Native Pango system font browser with live editable specimen preview.",
+        supports_popout=False,
+    ),
+    GemAppSpec(
+        id="libreoffice",
+        label="LibreOffice",
+        page=4,
+        accent="blue",
+        category="app",
+        keywords=("libreoffice", "writer", "calc", "impress", "draw", "math", "office", "documents"),
+        cli_hint="libreoffice",
+        description="LibreOffice Start Center for Writer, Calc, Impress, Draw, and Math documents.",
+        supports_popout=False,
+    ),
+    GemAppSpec(
+        id="doc_viewer",
+        label="Document Viewer",
+        page=4,
+        accent="blue",
+        category="app",
+        keywords=("document viewer", "pdf", "papers", "evince", "reader"),
+        cli_hint="papers / evince",
+        description="PDF and multi-page document viewer (GNOME Papers / Evince).",
+        supports_popout=False,
+    ),
+    GemAppSpec(
+        id="camera",
+        label="Camera",
+        page=4,
+        accent="pink",
+        category="app",
+        keywords=("camera", "webcam", "snapshot", "cheese", "photo", "video"),
+        cli_hint="snapshot",
+        description="Local V4L2 camera capture utility (GNOME Snapshot / Cheese).",
+        supports_popout=False,
+    ),
+    GemAppSpec(
+        id="vlc",
+        label="VLC Media",
+        page=4,
+        accent="pink",
+        category="app",
+        keywords=("vlc", "media player", "video", "audio", "mp4", "mkv", "flac"),
+        cli_hint="vlc",
+        description="VLC universal local audio and video media player.",
+        supports_popout=False,
+    ),
+    GemAppSpec(
+        id="shotwell",
+        label="Shotwell",
+        page=4,
+        accent="pink",
+        category="app",
+        keywords=("shotwell", "photos", "gallery", "images", "pictures", "raw"),
+        cli_hint="shotwell",
+        description="Shotwell photo library organizer and image viewer.",
+        supports_popout=False,
+    ),
+    GemAppSpec(
+        id="brave",
+        label="Brave",
+        page=4,
+        accent="pink",
+        category="app",
+        keywords=("brave", "browser", "web", "chromium", "privacy"),
+        cli_hint="brave-browser",
+        description="Brave privacy-focused desktop web browser.",
+        supports_popout=False,
+    ),
+    GemAppSpec(
+        id="tor_browser",
+        label="Tor Browser",
+        page=4,
+        accent="pink",
+        category="app",
+        keywords=("tor", "tor browser", "onion", "privacy", "anonymous"),
+        cli_hint="torbrowser-launcher",
+        description="Tor onion-routed privacy browser.",
+        supports_popout=False,
+    ),
+    GemAppSpec(
+        id="mullvad_vpn",
+        label="Mullvad VPN",
+        page=4,
+        accent="blue",
+        category="app",
+        keywords=("mullvad", "vpn", "wireguard", "tunnel", "privacy", "network"),
+        cli_hint="mullvad-vpn",
+        description="Mullvad VPN WireGuard / OpenVPN privacy client.",
+        supports_popout=False,
+    ),
+    GemAppSpec(
+        id="transmission",
+        label="Transmission",
+        page=4,
+        accent="blue",
+        category="app",
+        keywords=("transmission", "torrent", "bittorrent", "iso", "downloads"),
+        cli_hint="transmission-gtk",
+        description="Transmission BitTorrent client for Linux ISOs and open datasets.",
+        supports_popout=False,
+    ),
+    GemAppSpec(
+        id="vim",
+        label="Vim",
+        page=4,
+        accent="slate",
+        category="app",
+        keywords=("vim", "editor", "vi", "code", "terminal", "text"),
+        cli_hint="vim",
+        description="Launch Vim modal text editor inside a native GEM VTE terminal tab.",
+        supports_popout=False,
+    ),
+    GemAppSpec(
+        id="htop",
+        label="Htop",
+        page=4,
+        accent="blue",
+        category="app",
+        keywords=("htop", "top", "processes", "cpu", "memory", "monitor", "resources"),
+        cli_hint="htop",
+        description="Launch interactive htop CPU and process viewer inside a native GEM VTE terminal tab.",
+        supports_popout=False,
+    ),
+    GemAppSpec(
+        id="security_center",
+        label="Security Center",
+        page=4,
+        accent="pink",
+        category="app",
+        keywords=("security center", "permissions", "firewall", "encryption", "desktop security"),
+        cli_hint="desktop-security-center",
+        description="Desktop Security Center for app permissions, disk encryption, and host protection.",
+        supports_popout=False,
     ),
 )
 
@@ -2799,6 +3142,26 @@ class GemCanvasView:
         pick_row.pack_start(btn_img, True, True, 0)
         box.pack_start(pick_row, False, False, 0)
 
+        # 3. Curated Built-in Unbranded GEM Wallpapers Gallery (1-click thumbnails)
+        try:
+            from .gem_os_settings_panels import build_wallpaper_gallery_widget
+
+            box.pack_start(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL), False, False, 0)
+            wp_hdr = Gtk.Label(label="Curated GEM Wallpapers", xalign=0)
+            wp_hdr.get_style_context().add_class("gem-os-app-label")
+            box.pack_start(wp_hdr, False, False, 0)
+            wp_gallery, _ = build_wallpaper_gallery_widget(
+                on_select_wallpaper=lambda val: (self._mutate_layout(lambda p: set_canvas_style(p, bg_image=val)), pop.popdown()),
+                get_current_wallpaper=lambda: str(self._layout().get("bg_image") or ""),
+                on_clear_wallpaper=None,
+                thumb_width=76,
+                thumb_height=44,
+                columns=5,
+            )
+            box.pack_start(wp_gallery, False, False, 0)
+        except Exception:
+            pass
+
         if lay.get("bg_image"):
             dim_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
             dim_lbl = Gtk.Label(label="Wallpaper Dim:", xalign=0)
@@ -3671,7 +4034,7 @@ class GemShowAppsOverlay:
         self.view_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         self.view_bar.set_halign(Gtk.Align.CENTER)
         self._view_buttons: list[Any] = []
-        for pidx, vlabel in ((0, "Core (3 Zones)"), (1, "Studio & Kernel"), (2, "AI & Web Apps"), (3, "Settings")):
+        for pidx, vlabel in ((0, "Core (3 Zones)"), (1, "Studio & Kernel"), (2, "AI & Web Apps"), (3, "OS & Office"), (4, "Settings")):
             vb = Gtk.Button(label=vlabel)
             vb.set_relief(Gtk.ReliefStyle.NONE)
             vb.set_can_focus(False)
@@ -4272,6 +4635,8 @@ class GemShowAppsOverlay:
             ]
         elif self._page == 2:
             items = [GEM_APP_BY_ID[aid] for aid in AI_AND_WEB_APP_IDS if aid in GEM_APP_BY_ID]
+        elif self._page == 3:
+            items = [GEM_APP_BY_ID[aid] for aid in OS_AND_OFFICE_APP_IDS if aid in GEM_APP_BY_ID]
         else:
             items = [GEM_APP_BY_ID[aid] for aid in SETTINGS_SUBPAGE_IDS if aid in GEM_APP_BY_ID]
 
@@ -4359,17 +4724,37 @@ class GemShowAppsOverlay:
 
 
 class GemSettingsView:
-    """Two-column GNOME-structured Settings pane (preserving GEM's existing palette)."""
+    """Two-column GNOME-structured full OS Settings pane (preserving GEM's existing palette)."""
 
     CATEGORIES: tuple[tuple[str, str, str, str], ...] = (
-        ("dock", "Canvas & Bar", "settings:dock", "view-grid-symbolic"),
+        ("wifi", "Wi-Fi", "settings", "network-wireless-symbolic"),
+        ("network", "Network", "settings", "network-wired-symbolic"),
+        ("bluetooth", "Bluetooth", "settings", "bluetooth-active-symbolic"),
+        ("displays", "Displays", "settings", "video-display-symbolic"),
+        ("sound", "Sound", "settings", "audio-volume-high-symbolic"),
+        ("power", "Power", "settings", "battery-good-symbolic"),
+        ("multitasking", "Multitasking", "settings:layout", "view-paged-symbolic"),
+        ("appearance", "Appearance", "settings:dock", "preferences-desktop-wallpaper-symbolic"),
+        ("dock", "Desktop & Bar", "settings:dock", "view-grid-symbolic"),
         ("look", "App Look", "settings:dock", "preferences-desktop-appearance-symbolic"),
+        ("apps", "Apps", "settings", "view-app-grid-symbolic"),
+        ("notifications", "Notifications", "settings", "preferences-system-notifications-symbolic"),
+        ("search", "Search", "settings", "system-search-symbolic"),
+        ("online_accounts", "Online Accounts", "settings", "goa-panel-symbolic"),
+        ("sharing", "Sharing", "settings", "preferences-system-sharing-symbolic"),
+        ("wellbeing", "Wellbeing", "settings", "weather-clear-night-symbolic"),
+        ("mouse_touchpad", "Mouse & Touchpad", "settings", "input-mouse-symbolic"),
+        ("keyboard", "Keyboard", "settings", "input-keyboard-symbolic"),
+        ("color", "Color Management", "settings", "preferences-color-symbolic"),
+        ("printers", "Printers", "settings", "printer-symbolic"),
+        ("accessibility", "Accessibility", "settings:terminal", "preferences-desktop-accessibility-symbolic"),
+        ("privacy_security", "Privacy & Security", "settings:safety", "security-high-symbolic"),
+        ("system", "System", "settings", "emblem-system-symbolic"),
         ("layout", "Layout", "settings:layout", "view-dual-symbolic"),
         ("sessions", "Sessions", "settings:sessions", "document-properties-symbolic"),
         ("models", "Gateway", "settings:models", "network-transmit-receive-symbolic"),
-        ("safety", "Safety", "settings:safety", "security-high-symbolic"),
+        ("safety", "Safety", "settings:safety", "dialog-warning-symbolic"),
         ("terminal", "Terminal", "settings:terminal", "utilities-terminal-symbolic"),
-        ("accessibility", "Lume Voice", "settings:terminal", "audio-speakers-symbolic"),
         ("about", "About", "settings", "dialog-information-symbolic"),
     )
 
@@ -4397,6 +4782,10 @@ class GemSettingsView:
         lume_engine: Any | None = None,
         on_open_terminal_settings: Callable[[str | None], None] | None = None,
         on_dictated_text: Callable[[str], None] | None = None,
+        on_select_wallpaper: Callable[[str], None] | None = None,
+        get_current_wallpaper: Callable[[], str] | None = None,
+        on_clear_wallpaper: Callable[[], None] | None = None,
+        on_open_app: Callable[[str], None] | None = None,
     ) -> None:
         Gtk, _, _, _ = _import_gtk()
         self._Gtk = Gtk
@@ -4421,6 +4810,11 @@ class GemSettingsView:
         self._lume_engine = lume_engine
         self._on_open_terminal_settings = on_open_terminal_settings
         self._on_dictated_text = on_dictated_text
+        self._on_select_wallpaper = on_select_wallpaper
+        self._get_current_wallpaper = get_current_wallpaper
+        self._on_clear_wallpaper = on_clear_wallpaper
+        self._on_open_app = on_open_app
+        self._os_panel_syncers: list[Callable[[], None]] = []
         self._lume_panel: Any = None
         self._spatial_proof_lbl: Any = None
 
@@ -4444,11 +4838,16 @@ class GemSettingsView:
         self._canvas_summary_lbl: Any = None
         self._suppress_controls = False
 
-        # Left navigation rail using clean symbolic icons
-        rail = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
-        rail.set_size_request(152, -1)
+        # Scrollable left navigation rail covering all 22 OS categories + GEM workbench categories
+        rail_sw = Gtk.ScrolledWindow()
+        rail_sw.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        rail_sw.set_size_request(192, -1)
+        rail = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
         rail.get_style_context().add_class("gem-os-settings-rail")
+        sep_before = {"displays", "apps", "mouse_touchpad", "accessibility", "layout"}
         for key, label, _app_id, sym_icon in self.CATEGORIES:
+            if key in sep_before:
+                rail.pack_start(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL), False, False, 4)
             btn = Gtk.Button()
             btn.set_relief(Gtk.ReliefStyle.NONE)
             btn.set_can_focus(False)
@@ -4467,6 +4866,7 @@ class GemSettingsView:
             btn.connect("clicked", lambda _b, k=key: self.select_category(k))
             rail.pack_start(btn, False, False, 0)
             self._nav_buttons[key] = btn
+        rail_sw.add(rail)
 
         self.stack = Gtk.Stack()
         self.stack.set_transition_type(Gtk.StackTransitionType.NONE)
@@ -4483,7 +4883,28 @@ class GemSettingsView:
         self.stack.add_named(self._build_accessibility_page(), "accessibility")
         self.stack.add_named(self._build_about_page(), "about")
 
-        self.widget.pack_start(rail, False, False, 0)
+        # Register all 20 OS-level Settings categories cleanly via gem_os_settings_panels
+        from .gem_os_settings_panels import build_os_settings_panel
+
+        for os_cat in (
+            "wifi", "network", "bluetooth", "displays", "sound", "power",
+            "multitasking", "appearance", "apps", "notifications", "search",
+            "online_accounts", "sharing", "wellbeing", "mouse_touchpad",
+            "keyboard", "color", "printers", "privacy_security", "system",
+        ):
+            page_w, sync_fn = build_os_settings_panel(
+                os_cat,
+                wrap_page=self._wrap_page,
+                pref_card=self._pref_card,
+                on_select_wallpaper=self._on_select_wallpaper,
+                get_current_wallpaper=self._get_current_wallpaper,
+                on_clear_wallpaper=self._on_clear_wallpaper,
+                on_open_app=self._on_open_app,
+            )
+            self.stack.add_named(page_w, os_cat)
+            self._os_panel_syncers.append(sync_fn)
+
+        self.widget.pack_start(rail_sw, False, False, 0)
         self.widget.pack_start(self.stack, True, True, 0)
         self.select_category("dock")
 
@@ -4889,6 +5310,33 @@ class GemSettingsView:
 
     def _build_accessibility_page(self) -> Any:
         Gtk = self._Gtk
+        from .gem_os_settings_panels import open_gnome_settings_panel
+
+        rows: list[Any] = []
+        always_sw = Gtk.Switch()
+        rows.append(
+            self._pref_card(
+                "Always Show Accessibility Menu",
+                "Display quick access to Seeing, Hearing, Typing, Pointing & Clicking, and Zoom tools.",
+                always_sw,
+            )
+        )
+        os_acc_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        for lbl in ("Seeing", "Hearing", "Typing", "Pointing & Clicking", "Zoom"):
+            b = Gtk.Button(label=lbl)
+            b.set_can_focus(False)
+            b.get_style_context().add_class("gem-os-seg-btn")
+            b.connect("clicked", lambda *_: open_gnome_settings_panel("universal-access"))
+            os_acc_row.pack_start(b, False, False, 0)
+        rows.append(
+            self._pref_card(
+                "OS Universal Access Controls",
+                "High contrast, screen reader, visual alerts, slow/sticky keys, and desktop zoom.",
+                os_acc_row,
+                stacked=True,
+            )
+        )
+
         if self._lume_engine is not None:
             try:
                 from .lume_settings_ui import LumeAccessibilityPanel
@@ -4896,18 +5344,19 @@ class GemSettingsView:
                     self._lume_engine,
                     on_dictated_text=self._on_dictated_text,
                 )
-                return self._wrap_page(
-                    "Lume Accessibility & Zoe Signature Studio",
-                    "Optimized zero-heap C99 voice reader, 120+ local & neural voices, 5-band live EQ, local PipeWire dictation, and Live inspect panel receipts.",
-                    "settings:accessibility",
-                    (self._lume_panel,),
-                )
+                rows.append(self._lume_panel)
             except Exception as exc:
-                err_lbl = Gtk.Label(label=f"Lume panel unavailable: {exc}", xalign=0)
-                return self._wrap_page("Lume Accessibility", "Voice & accessibility settings.", "settings:accessibility", (err_lbl,))
-        hint = Gtk.Label(label="Run `gem-lume` in your terminal or open Terminal Settings (Ctrl+,) to configure Lume.", xalign=0)
-        hint.set_line_wrap(True)
-        return self._wrap_page("Lume Accessibility", "Voice & accessibility settings.", "settings:accessibility", (hint,))
+                rows.append(Gtk.Label(label=f"Lume panel unavailable: {exc}", xalign=0))
+        else:
+            hint = Gtk.Label(label="Run `gem-lume` in your terminal or open Terminal Settings (Ctrl+,) to configure Lume.", xalign=0)
+            hint.set_line_wrap(True)
+            rows.append(hint)
+        return self._wrap_page(
+            "Accessibility & Lume Voice Studio",
+            "Seeing, Hearing, Typing, Pointing & Clicking, Zoom, plus zero-heap C99 Lume voice reader, 120+ voices, 5-band EQ, and local dictation.",
+            "settings:accessibility",
+            tuple(rows),
+        )
 
     def _build_about_page(self) -> Any:
         Gtk = self._Gtk
@@ -4947,6 +5396,11 @@ class GemSettingsView:
         if self._lume_panel is not None:
             try:
                 self._lume_panel.sync_from_engine()
+            except Exception:
+                pass
+        for sfn in getattr(self, "_os_panel_syncers", ()):
+            try:
+                sfn()
             except Exception:
                 pass
         cfg = self._get_shell_prefs()

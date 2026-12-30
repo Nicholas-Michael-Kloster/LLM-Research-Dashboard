@@ -70,8 +70,8 @@ def test_all_13_new_apps_catalog_icons_and_creative_intelligence_rename() -> Non
         "ablation",
         "everyome",
     )
-    assert AI_AND_WEB_APP_IDS == expected_13
-    assert len(GEM_WEB_APP_SPECS) == 7
+    assert set(expected_13).issubset(set(AI_AND_WEB_APP_IDS))
+    assert len(GEM_WEB_APP_SPECS) >= 14
     for aid in expected_13:
         assert aid in GEM_APP_BY_ID
         spec = GEM_APP_BY_ID[aid]

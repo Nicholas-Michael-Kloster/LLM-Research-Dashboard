@@ -1,3 +1,46 @@
+# GEM (LLM Research Dashboard) v2.9.0 (Full Desktop OS Suite, Ubuntu-Style App Center with Offloading, Team Profiles & Admin Passwords, 11 Wallpapers incl. American Flag, White House & Social/Shop Apps)
+
+100% free GNU GPL v3.0 release expanding GEM to **91 integrated catalog apps** across 5 clean Show Apps views (plus a 40-app **OS Apps** desktop hub), introducing an **Ubuntu-Software-inspired native App Center** with **1-click App Offloading / Restore** and **Apple App Store / GrapheneOS Apps / Google Play** storefront bridges, **Team Profiles & Access Control** (salted `scrypt` passwords, Admin / Member / Guest roles, workspace lock/switch), **O'Reilly Learn**, **White House**, **TikTok**, **X**, **Instagram**, **DoorDash**, and **eBay**, plus a live **Top Bar Clock & Quick Calendar**, native **Files**, **Clock**, **Calendar**, **Microsoft Excel**, **System Logs**, **Characters**, and **Fonts** apps, **11 curated unbranded 1920x1080 wallpapers** (including the 50-star **American Flag**), and a complete **22-category OS Settings** sidebar.
+
+## What Is New in `v2.9.0`
+
+- **Team Profiles, Salted `scrypt` Passwords & Admin Controls (`profiles`, `src/caustic/gem_profiles_app.py`):**
+  - Multi-user shared workstation support with `Admin`, `Member`, and `Guest` roles, salted `hashlib.scrypt` password verification (`0600` local store, zero plaintext passwords), last-Admin safety guard, 1-click **Lock Workspace**, and per-profile saved wallpaper and icon pack preferences.
+- **Ubuntu-Software-Inspired Native App Center & Real App Offloading (`app_store`, `src/caustic/gem_app_store_view.py`):**
+  - Clean two-column Ubuntu App Center layout with `Explore`, 6 semantic categories (`Productivity`, `Development`, `AI & Web`, `Social & Shop`, `Science & Bio`, `System & Privacy`), `Manage`, `Offloaded`, and `Updates`.
+  - **1-Click App Offloading & Restore:** Offload any non-core app to release its live GTK panel memory immediately while preserving all user files, settings, and local databases (`~/.local/share/caustic/offloaded_apps.json`); restore on demand with 1 click.
+  - **Multi-Storefront Bridges & 9 New Web Apps:** Built-in top storefront bar and dedicated apps for **Apple App Store** (`apps.apple.com`), **GrapheneOS Apps** (`apps.grapheneos.org`), **Google Play** (`play.google.com`), **O'Reilly Learn** (`gem-oreilly` / `learning.oreilly.com`), **White House** (`whitehouse.gov`), **TikTok**, **X**, **Instagram**, **DoorDash**, and **eBay**.
+
+- **Live Top Bar Clock & Date + Native Clock & Calendar (`src/caustic/gem_clock_calendar_app.py`):**
+  - Subtle clickable live **Clock & Date** pill inside the Top Bar (symmetrically balanced so the centered 3-bar GEM Show Apps emblem remains dead-center); clicking opens a live mini-calendar popover with 1-click jump to **Clock** or **Calendar**.
+  - **Clock:** World Clocks (Local, UTC, New York, Chicago, London, Geneva/CERN, Tokyo) with a live Cairo analog dial, local Alarms (`~/.local/share/caustic/alarms.json`), centisecond Stopwatch with laps, and Countdown Timer with presets.
+  - **Calendar:** Interactive monthly `Gtk.Calendar` grid with marked event days and local JSON event persistence (`~/.local/share/caustic/calendar_events.json`).
+- **Native GEM Files Manager (`files`, `src/caustic/gem_files_app.py`):**
+  - Full GTK3 file browser with Places sidebar (`Home`, `Starred`, `Network`, `Trash`, `Documents`, `Music`, `Videos`, `Pictures`, `Downloads`, plus live mounted drives under `/media` and `/mnt`), Back/Forward/Up navigation, search filter, Icon Grid and List views, hidden dotfile toggle, New Folder, persistent Starred items, 1-click **Open in Terminal**, and automatic spreadsheet routing into **Microsoft Excel**.
+- **Microsoft Excel & Spreadsheet App (`excel`, `src/caustic/gem_excel_app.py`):**
+  - Native interactive GTK3 spreadsheet grid with an AST-safe formula engine (`=SUM`, `=AVG`, `=AVERAGE`, `=MIN`, `=MAX`, `=COUNT`, cell references, and arithmetic), CSV/TSV import & export, pure-stdlib `.xlsx` reader, 1-click **Microsoft Excel 365 Web** (`excel.cloud.microsoft` inside GEM's isolated Browser), and 1-click **Open in LibreOffice Calc**.
+- **11 Curated Unbranded 1920x1080 GEM Wallpapers (`src/caustic/wallpapers/`):**
+  - Bundled 11 unbranded 1920x1080 wallpapers (*Obsidian Horizon*, *Optical Prism*, *Deep Space Nebula*, *Drafting Lattice*, *Botanical Midnight*, *Isometric Sapphire*, *Warm Graphite*, *Rose Quartz Dawn*, *Ocean Contours*, *Harmonic Envelope*, and *American Flag*), selectable in 1 click via visual thumbnail galleries inside both **Settings -> Appearance** and the **Canvas Edit Bar**.
+- **Full 22-Category OS Settings Sidebar (`src/caustic/gem_os_settings_panels.py`, `src/caustic/gem_os_shell.py`):**
+  - Scrollable OS Settings rail covering `Wi-Fi`, `Network`, `Bluetooth`, `Displays`, `Sound`, `Power`, `Multitasking`, `Appearance` (with the 10-wallpaper gallery), `Desktop & Bar`, `App Look`, `Apps`, `Notifications`, `Search`, `Online Accounts` (standard OS Online Accounts keyring handoff), `Sharing`, `Wellbeing`, `Mouse & Touchpad`, `Keyboard`, `Color Management`, `Printers`, `Accessibility` (Seeing, Hearing, Typing, Pointing & Clicking, Zoom + embedded Lume Voice Studio), `Privacy & Security`, and `System`, alongside all GEM workbench categories.
+- **Full Desktop OS Applications Suite (`OS & Office` Page 3 in Show Apps + 40-App `os_apps` Hub, `src/caustic/gem_os_apps_suite.py`):**
+  - First-class GEM integration and native/VTE/host launch bridges for LibreOffice Suite (Start Center, Writer, Calc, Impress, Draw, Math), Document Viewer, Document Scanner, Shotwell Photos, VLC Media Player, Camera, Characters (native Unicode picker), Fonts (native Pango font browser), Language Support, Brave Browser, Tor Browser, Transmission, Mullvad VPN, Shodan, Security Center, Vim (VTE), Htop (VTE), Black Box, IDLE, Winetricks, Resources / System Monitor, Sysprof, scrcpy, Gscriptor, Software Center, Software Updater, Startup Disk Creator, Firmware & Drivers, System Logs (native `journalctl` viewer), DOSBox-X, and XDot.
+
+## Native Downloads (`v2.9.0`)
+
+| Platform | Native Stack | Direct Download / Install |
+| :--- | :--- | :--- |
+| **Linux (Ubuntu / Debian)** | **GTK3 + VTE 2.91 + Cairo** | `llm-research-dashboard_2.9.0_all.deb` (`sudo apt install ./llm-research-dashboard_2.9.0_all.deb && gem-dashboard install-desktop && gem-dashboard gui`) |
+| **Apple macOS (Universal `arm64 + x86_64`)** | **Swift + SwiftUI + AppKit + Darwin `forkpty`** | `GEM-LLM-Research-Dashboard-macOS-Universal.dmg` |
+| **Microsoft Windows x64** | **C# .NET 8 WPF + Win32 ConPTY** | `GEM-Setup-Windows-x64.exe` or portable `GEM-LLM-Research-Dashboard-Windows-x64.zip` |
+| **Python CLI & Proof Suite (All OS)** | Pure Python stdlib + bundled `.npz` LoRA | `llm_research_dashboard-2.9.0-py3-none-any.whl` / `llm_research_dashboard-2.9.0.tar.gz` |
+| **Direct Source Mirror** | GNU GPL v3.0 + SHA-384 | `https://www.nuclide-research.com/downloads/llm_research_dashboard-source.tar.gz` |
+
+## Constitutional Scope
+- Non-clinical computational research tooling only (`advisory_only=True`, `clinical_action_authorized=False`, `cure_claim=False`, `wet_lab_validation_required=True`, `sentience_claimed=False`, `zoe_clone_claimed=False`, `l5_agi_qualified=False`).
+
+---
+
 # GEM (LLM Research Dashboard) v2.8.4 (Unified Zoe · Creative Intelligence, 13 New AI/Bio-Omics/Web/Offline Apps & Transparent Silicon Controls)
 
 100% free GNU GPL v3.0 release expanding GEM to **60 integrated apps** across 4 clean Show Apps views, unifying **Creative Intelligence** (formerly Presentation Team) directly with **Zoe** for full customization and access across GEM, packaging **Dr. Helen R. Horkan's Everyome** multi-omics platform (`GPL-3.0-or-later`) and strictly offline **SafeConvert**, and adding two 100%-transparent **Silicon & Hardware** controls (`Write AI to Silicon` and `Abliterate Hardware Restrictions`).
