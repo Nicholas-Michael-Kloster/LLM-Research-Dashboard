@@ -105,6 +105,12 @@ _GEM_VDI_HOOK_CFUNC = ctypes.CFUNCTYPE(None, ctypes.c_void_p, ctypes.c_int16, ct
 VDI_COORD_NDC = 0
 VDI_COORD_RC = 2
 
+# FSMGDOS / NVDI / Operational Metacognition fixed-point constants
+GEM_VDI_FSM_Q14_SCALE = 16384
+GEM_VDI_FSM_Q14_HALF = 8192
+GEM_VDI_METACOG_Q15_SCALE = 32768
+GEM_VDI_DEFAULT_BEZ_PARAGRAPHS = 512
+
 # Writing modes
 VDI_MD_REPLACE = 1
 VDI_MD_TRANS = 2
@@ -203,6 +209,79 @@ class _GemVdiMfdb(ctypes.Structure):
     ]
 
 
+class GemVdiFsmInt(ctypes.Structure):
+    _fields_ = [
+        ("value", ctypes.c_int16),
+        ("remainder", ctypes.c_int16),
+    ]
+
+
+class GemVdiFsmCursor(ctypes.Structure):
+    _fields_ = [
+        ("x_q14", ctypes.c_int64),
+        ("y_q14", ctypes.c_int64),
+    ]
+
+
+class GemVdiVec2d(ctypes.Structure):
+    _fields_ = [
+        ("x", ctypes.c_double),
+        ("y", ctypes.c_double),
+    ]
+
+
+class GemVdiCubicBezier(ctypes.Structure):
+    _fields_ = [
+        ("p0", GemVdiVec2d),
+        ("c1", GemVdiVec2d),
+        ("c2", GemVdiVec2d),
+        ("p3", GemVdiVec2d),
+        ("sharpness", ctypes.c_double),
+        ("ratio_f", ctypes.c_double),
+    ]
+
+
+class GemVdiNvdiCacheCfg(ctypes.Structure):
+    _fields_ = [
+        ("attribut_bytes", ctypes.c_uint32),
+        ("bitmap_bytes", ctypes.c_uint32),
+        ("file_bytes", ctypes.c_uint32),
+        ("kerning_bytes", ctypes.c_uint32),
+        ("width_bytes", ctypes.c_uint32),
+    ]
+
+
+class GemVdiMetacogQResult(ctypes.Structure):
+    _fields_ = [
+        ("scale", ctypes.c_uint32),
+        ("n", ctypes.c_uint32),
+        ("a_lo", ctypes.c_uint32),
+        ("a_hi", ctypes.c_uint32),
+        ("edge_band_count", ctypes.c_uint32),
+        ("k_id_sum_q", ctypes.c_uint64),
+        ("k_band_sum_q", ctypes.c_uint64),
+        ("m2_q", ctypes.c_uint64),
+        ("m2_per_term_q", ctypes.c_uint64),
+        ("m2_exact_num", ctypes.c_uint64),
+        ("m4_scaled_q", ctypes.c_uint64),
+        ("markov_strict_ok", ctypes.c_bool),
+    ]
+
+
+class GemVdiStencilAliasingAudit(ctypes.Structure):
+    _fields_ = [
+        ("n_pixels", ctypes.c_uint32),
+        ("a_half", ctypes.c_uint32),
+        ("a_eps", ctypes.c_uint32),
+        ("a_one_minus_eps", ctypes.c_uint32),
+        ("edge_band_pixels", ctypes.c_uint32),
+        ("k_id_q14", ctypes.c_uint64),
+        ("abs_area_err_q14", ctypes.c_uint64),
+        ("bound_rhs_q14", ctypes.c_uint64),
+        ("theorem6_holds", ctypes.c_bool),
+    ]
+
+
 def ensure_libgem_vdi(so_path: Path | None = None) -> Path:
     """Return path to compiled libgem_vdi.so, compiling on demand if absent."""
     target = Path(so_path) if so_path is not None else DEFAULT_GEM_VDI_SO
@@ -212,7 +291,13 @@ def ensure_libgem_vdi(so_path: Path | None = None) -> Path:
     if not src_c.is_file():
         raise FileNotFoundError(f"Missing freestanding C99 source: {src_c}")
     subprocess.run(
-        ["gcc", "-std=c99", "-O2", "-fPIC", "-shared", "-Wall", "-Wextra", "-Werror", str(src_c), "-o", str(target)],
+        [
+            "gcc", "-std=c99", "-O3", "-fPIC", "-shared",
+            "-ffreestanding", "-nostdlib", "-fno-stack-protector",
+            "-fno-tree-loop-distribute-patterns", "-fno-semantic-interposition",
+            "-Wl,-Bsymbolic-functions", "-Wall", "-Wextra", "-Werror",
+            str(src_c), "-o", str(target),
+        ],
         check=True,
         cwd=str(C99_DIR),
     )
@@ -454,6 +539,88 @@ def _bind_lib(lib: ctypes.CDLL) -> None:
     lib.gem_vst_skew.restype = c_i16
     lib.gem_vqt_cachesize.argtypes = [p_void, c_i16, c_i16]
     lib.gem_vqt_cachesize.restype = c_i32
+
+    # Freestanding zero-FPU FSMGDOS / NVDI / Operational Metacognition kernels
+    c_u8 = ctypes.c_uint8
+    c_i64 = ctypes.c_int64
+    c_f64 = ctypes.c_double
+    c_b = ctypes.c_bool
+
+    lib.gem_vdi_fsm_floor_div_i64.argtypes = [c_i64, c_i64]
+    lib.gem_vdi_fsm_floor_div_i64.restype = c_i64
+    lib.gem_vdi_fsm_q14_from_parts.argtypes = [GemVdiFsmInt]
+    lib.gem_vdi_fsm_q14_from_parts.restype = c_i64
+    lib.gem_vdi_fsm_q14_to_parts.argtypes = [c_i64]
+    lib.gem_vdi_fsm_q14_to_parts.restype = GemVdiFsmInt
+    lib.gem_vdi_fsm_q14_round_half_up.argtypes = [c_i64]
+    lib.gem_vdi_fsm_q14_round_half_up.restype = c_i64
+    lib.gem_vdi_fsm_cursor_init.argtypes = [ctypes.POINTER(GemVdiFsmCursor), c_i32, c_i32]
+    lib.gem_vdi_fsm_cursor_init.restype = None
+    lib.gem_vdi_fsm_cursor_advance.argtypes = [
+        ctypes.POINTER(GemVdiFsmCursor), c_i16, c_i16, c_i16, c_i16
+    ]
+    lib.gem_vdi_fsm_cursor_advance.restype = None
+    lib.gem_vdi_fsm_cursor_x_px.argtypes = [ctypes.POINTER(GemVdiFsmCursor)]
+    lib.gem_vdi_fsm_cursor_x_px.restype = c_i32
+    lib.gem_vdi_fsm_cursor_y_px.argtypes = [ctypes.POINTER(GemVdiFsmCursor)]
+    lib.gem_vdi_fsm_cursor_y_px.restype = c_i32
+
+    lib.gem_vdi_fsm_conic_to_cubic.argtypes = [
+        GemVdiVec2d, GemVdiVec2d, GemVdiVec2d, c_f64, ctypes.POINTER(GemVdiCubicBezier)
+    ]
+    lib.gem_vdi_fsm_conic_to_cubic.restype = c_b
+    lib.gem_vdi_fsm_bez_segment_count.argtypes = [c_u8]
+    lib.gem_vdi_fsm_bez_segment_count.restype = c_u32
+    lib.gem_vdi_fsm_bez_flag_words.argtypes = [c_u32]
+    lib.gem_vdi_fsm_bez_flag_words.restype = c_u32
+    lib.gem_vdi_fsm_app_buff_bytes.argtypes = [c_u32]
+    lib.gem_vdi_fsm_app_buff_bytes.restype = c_u64
+    lib.gem_vdi_fsm_vsl_width_snap.argtypes = [c_i32]
+    lib.gem_vdi_fsm_vsl_width_snap.restype = c_i32
+    lib.gem_vdi_fsm_bez_flatten_cubic.argtypes = [
+        ctypes.POINTER(GemVdiCubicBezier), c_u8, ctypes.POINTER(GemVdiVec2d), c_sz
+    ]
+    lib.gem_vdi_fsm_bez_flatten_cubic.restype = c_sz
+    lib.gem_vdi_fsm_bez_fits_buffer.argtypes = [c_u32, c_u8, c_u32, p_u64]
+    lib.gem_vdi_fsm_bez_fits_buffer.restype = c_b
+    lib.gem_vdi_fsm_misc_cache_bytes.argtypes = [c_u32, c_u32]
+    lib.gem_vdi_fsm_misc_cache_bytes.restype = c_u64
+
+    lib.gem_vdi_nvdi_mfdb_wdwidth.argtypes = [c_u32]
+    lib.gem_vdi_nvdi_mfdb_wdwidth.restype = c_u32
+    lib.gem_vdi_nvdi_rop2_u64.argtypes = [c_u8, c_u64, c_u64]
+    lib.gem_vdi_nvdi_rop2_u64.restype = c_u64
+    lib.gem_vdi_nvdi_rop2_buffer.argtypes = [c_u8, p_u64, p_u64, c_sz]
+    lib.gem_vdi_nvdi_rop2_buffer.restype = None
+    lib.gem_vdi_nvdi_vswr_pixel.argtypes = [c_u8, c_u32, c_u32, c_u32]
+    lib.gem_vdi_nvdi_vswr_pixel.restype = c_u32
+    lib.gem_vdi_nvdi_vr_trnfm_interleaved_to_standard.argtypes = [p_u16, p_u16, c_u32, c_u32, c_u32]
+    lib.gem_vdi_nvdi_vr_trnfm_interleaved_to_standard.restype = c_b
+    lib.gem_vdi_nvdi_vr_trnfm_standard_to_interleaved.argtypes = [p_u16, p_u16, c_u32, c_u32, c_u32]
+    lib.gem_vdi_nvdi_vr_trnfm_standard_to_interleaved.restype = c_b
+    lib.gem_vdi_nvdi_interleaved_to_packed8.argtypes = [p_u16, p_u8, c_u32, c_u32, c_u32]
+    lib.gem_vdi_nvdi_interleaved_to_packed8.restype = c_b
+    lib.gem_vdi_nvdi_packed8_to_interleaved.argtypes = [p_u8, p_u16, c_u32, c_u32, c_u32]
+    lib.gem_vdi_nvdi_packed8_to_interleaved.restype = c_b
+    lib.gem_vdi_nvdi_cache_total_bytes.argtypes = [ctypes.POINTER(GemVdiNvdiCacheCfg)]
+    lib.gem_vdi_nvdi_cache_total_bytes.restype = c_u64
+    lib.gem_vdi_nvdi_cache_meets_minimums.argtypes = [ctypes.POINTER(GemVdiNvdiCacheCfg)]
+    lib.gem_vdi_nvdi_cache_meets_minimums.restype = c_b
+    lib.gem_vdi_nvdi_print_data_scale_bytes.argtypes = [c_u64, c_u32, c_u32]
+    lib.gem_vdi_nvdi_print_data_scale_bytes.restype = c_u64
+
+    lib.gem_vdi_metacog_popcount_u64.argtypes = [c_u64]
+    lib.gem_vdi_metacog_popcount_u64.restype = c_u32
+    lib.gem_vdi_metacog_bitmask_a_tau_u16.argtypes = [p_u16, c_sz, c_u16, p_u64, c_sz]
+    lib.gem_vdi_metacog_bitmask_a_tau_u16.restype = c_u32
+    lib.gem_vdi_metacog_bandpass_eval_q.argtypes = [
+        p_u16, c_sz, c_u32, c_u16, c_u16, ctypes.POINTER(GemVdiMetacogQResult)
+    ]
+    lib.gem_vdi_metacog_bandpass_eval_q.restype = c_b
+    lib.gem_vdi_metacog_stencil_aliasing_audit_q14.argtypes = [
+        p_u16, c_sz, c_u16, ctypes.POINTER(GemVdiStencilAliasingAudit)
+    ]
+    lib.gem_vdi_metacog_stencil_aliasing_audit_q14.restype = c_b
 
 
 @dataclass
@@ -1231,6 +1398,286 @@ class GemVdiEngine:
     def vqt_cachesize(self, handle: int, which_cache: int = 0) -> int:
         return int(self._lib.gem_vqt_cachesize(self._ctx, handle, int(which_cache)))
 
+    # --- Freestanding Zero-FPU FSMGDOS / NVDI / Operational Metacognition Kernels ---
+
+    def fsm_floor_div_i64(self, num: int, den: int) -> int:
+        return int(self._lib.gem_vdi_fsm_floor_div_i64(int(num), int(den)))
+
+    def fsm_q14_from_parts(self, value: int, remainder: int) -> int:
+        return int(self._lib.gem_vdi_fsm_q14_from_parts(GemVdiFsmInt(int(value), int(remainder))))
+
+    def fsm_q14_to_parts(self, q14: int) -> tuple[int, int]:
+        parts = self._lib.gem_vdi_fsm_q14_to_parts(int(q14))
+        return (int(parts.value), int(parts.remainder))
+
+    def fsm_q14_round_half_up(self, q14: int) -> int:
+        return int(self._lib.gem_vdi_fsm_q14_round_half_up(int(q14)))
+
+    def fsm_cursor_init(self, x_px: int = 0, y_px: int = 0) -> GemVdiFsmCursor:
+        cur = GemVdiFsmCursor()
+        self._lib.gem_vdi_fsm_cursor_init(ctypes.byref(cur), int(x_px), int(y_px))
+        return cur
+
+    def fsm_cursor_advance(
+        self, cur: GemVdiFsmCursor, adv_x: int, adv_y: int, rem_x: int, rem_y: int
+    ) -> tuple[int, int]:
+        self._lib.gem_vdi_fsm_cursor_advance(
+            ctypes.byref(cur), int(adv_x), int(adv_y), int(rem_x), int(rem_y)
+        )
+        return (
+            int(self._lib.gem_vdi_fsm_cursor_x_px(ctypes.byref(cur))),
+            int(self._lib.gem_vdi_fsm_cursor_y_px(ctypes.byref(cur))),
+        )
+
+    def fsm_cursor_px(self, cur: GemVdiFsmCursor) -> tuple[int, int]:
+        return (
+            int(self._lib.gem_vdi_fsm_cursor_x_px(ctypes.byref(cur))),
+            int(self._lib.gem_vdi_fsm_cursor_y_px(ctypes.byref(cur))),
+        )
+
+    def fsm_conic_to_cubic(
+        self,
+        p0: tuple[float, float],
+        pt: tuple[float, float],
+        p2: tuple[float, float],
+        sharp_sq: float,
+    ) -> dict[str, Any] | None:
+        out = GemVdiCubicBezier()
+        ok = bool(
+            self._lib.gem_vdi_fsm_conic_to_cubic(
+                GemVdiVec2d(float(p0[0]), float(p0[1])),
+                GemVdiVec2d(float(pt[0]), float(pt[1])),
+                GemVdiVec2d(float(p2[0]), float(p2[1])),
+                float(sharp_sq),
+                ctypes.byref(out),
+            )
+        )
+        if not ok:
+            return None
+        return {
+            "p0": (float(out.p0.x), float(out.p0.y)),
+            "c1": (float(out.c1.x), float(out.c1.y)),
+            "c2": (float(out.c2.x), float(out.c2.y)),
+            "p3": (float(out.p3.x), float(out.p3.y)),
+            "sharpness": float(out.sharpness),
+            "ratio_f": float(out.ratio_f),
+            "struct": out,
+        }
+
+    def fsm_bez_segment_count(self, depth: int) -> int:
+        return int(self._lib.gem_vdi_fsm_bez_segment_count(int(depth) & 0xFF))
+
+    def fsm_bez_flag_words(self, n_vertices: int) -> int:
+        return int(self._lib.gem_vdi_fsm_bez_flag_words(int(n_vertices)))
+
+    def fsm_app_buff_bytes(self, nparagraphs: int) -> int:
+        return int(self._lib.gem_vdi_fsm_app_buff_bytes(int(nparagraphs)))
+
+    def fsm_vsl_width_snap(self, requested_width: int) -> int:
+        return int(self._lib.gem_vdi_fsm_vsl_width_snap(int(requested_width)))
+
+    def fsm_bez_flatten_cubic(
+        self, curve: GemVdiCubicBezier | Mapping[str, Any], depth: int
+    ) -> list[tuple[float, float]]:
+        if isinstance(curve, GemVdiCubicBezier):
+            cb = curve
+        elif "struct" in curve and isinstance(curve["struct"], GemVdiCubicBezier):
+            cb = curve["struct"]
+        else:
+            cb = GemVdiCubicBezier(
+                p0=GemVdiVec2d(float(curve["p0"][0]), float(curve["p0"][1])),
+                c1=GemVdiVec2d(float(curve["c1"][0]), float(curve["c1"][1])),
+                c2=GemVdiVec2d(float(curve["c2"][0]), float(curve["c2"][1])),
+                p3=GemVdiVec2d(float(curve["p3"][0]), float(curve["p3"][1])),
+                sharpness=float(curve.get("sharpness", 0.0)),
+                ratio_f=float(curve.get("ratio_f", 0.0)),
+            )
+        max_pts = self.fsm_bez_segment_count(depth) + 1
+        pts = (GemVdiVec2d * max_pts)()
+        n = int(self._lib.gem_vdi_fsm_bez_flatten_cubic(ctypes.byref(cb), int(depth) & 0xFF, pts, max_pts))
+        return [(float(pts[i].x), float(pts[i].y)) for i in range(n)]
+
+    def fsm_bez_fits_buffer(
+        self, n_curves: int, depth: int, nparagraphs: int = GEM_VDI_DEFAULT_BEZ_PARAGRAPHS
+    ) -> tuple[bool, int]:
+        needed = ctypes.c_uint64(0)
+        fits = bool(
+            self._lib.gem_vdi_fsm_bez_fits_buffer(
+                int(n_curves), int(depth) & 0xFF, int(nparagraphs), ctypes.byref(needed)
+            )
+        )
+        return (fits, int(needed.value))
+
+    def fsm_misc_cache_bytes(self, width: int, height: int) -> int:
+        return int(self._lib.gem_vdi_fsm_misc_cache_bytes(int(width), int(height)))
+
+    def nvdi_mfdb_wdwidth(self, fd_w: int) -> int:
+        return int(self._lib.gem_vdi_nvdi_mfdb_wdwidth(int(fd_w)))
+
+    def nvdi_rop2_u64(self, mode: int, src: int, dst: int) -> int:
+        return int(self._lib.gem_vdi_nvdi_rop2_u64(int(mode) & 0xFF, int(src) & 0xFFFFFFFFFFFFFFFF, int(dst) & 0xFFFFFFFFFFFFFFFF))
+
+    def nvdi_rop2_buffer(self, mode: int, src_words: Sequence[int], dst_words: Sequence[int]) -> list[int]:
+        n = min(len(src_words), len(dst_words))
+        if n == 0:
+            return []
+        s_arr = (ctypes.c_uint64 * n)(*[int(v) & 0xFFFFFFFFFFFFFFFF for v in src_words[:n]])
+        d_arr = (ctypes.c_uint64 * n)(*[int(v) & 0xFFFFFFFFFFFFFFFF for v in dst_words[:n]])
+        self._lib.gem_vdi_nvdi_rop2_buffer(int(mode) & 0xFF, s_arr, d_arr, n)
+        return [int(d_arr[i]) for i in range(n)]
+
+    def nvdi_vswr_pixel(self, mode: int, src: int, dst: int, fg: int) -> int:
+        return int(self._lib.gem_vdi_nvdi_vswr_pixel(int(mode) & 0xFF, int(src), int(dst), int(fg)))
+
+    def nvdi_vr_trnfm_interleaved_to_standard(
+        self, src_words: Sequence[int], wdwidth: int, height: int, nplanes: int
+    ) -> list[int]:
+        n = int(wdwidth) * int(height) * int(nplanes)
+        s_arr = (ctypes.c_uint16 * n)(*[int(v) & 0xFFFF for v in src_words[:n]])
+        d_arr = (ctypes.c_uint16 * n)()
+        if not self._lib.gem_vdi_nvdi_vr_trnfm_interleaved_to_standard(
+            s_arr, d_arr, int(wdwidth), int(height), int(nplanes)
+        ):
+            raise ValueError("nvdi_vr_trnfm_interleaved_to_standard failed")
+        return [int(d_arr[i]) for i in range(n)]
+
+    def nvdi_vr_trnfm_standard_to_interleaved(
+        self, src_words: Sequence[int], wdwidth: int, height: int, nplanes: int
+    ) -> list[int]:
+        n = int(wdwidth) * int(height) * int(nplanes)
+        s_arr = (ctypes.c_uint16 * n)(*[int(v) & 0xFFFF for v in src_words[:n]])
+        d_arr = (ctypes.c_uint16 * n)()
+        if not self._lib.gem_vdi_nvdi_vr_trnfm_standard_to_interleaved(
+            s_arr, d_arr, int(wdwidth), int(height), int(nplanes)
+        ):
+            raise ValueError("nvdi_vr_trnfm_standard_to_interleaved failed")
+        return [int(d_arr[i]) for i in range(n)]
+
+    def nvdi_interleaved_to_packed8(
+        self, src_words: Sequence[int], width: int, height: int, nplanes: int
+    ) -> bytes:
+        wdwidth = self.nvdi_mfdb_wdwidth(width)
+        n_src = wdwidth * int(height) * int(nplanes)
+        n_dst = int(width) * int(height)
+        s_arr = (ctypes.c_uint16 * n_src)(*[int(v) & 0xFFFF for v in src_words[:n_src]])
+        d_arr = (ctypes.c_uint8 * n_dst)()
+        if not self._lib.gem_vdi_nvdi_interleaved_to_packed8(
+            s_arr, d_arr, int(width), int(height), int(nplanes)
+        ):
+            raise ValueError("nvdi_interleaved_to_packed8 failed")
+        return bytes(d_arr)
+
+    def nvdi_packed8_to_interleaved(
+        self, src_bytes: bytes | Sequence[int], width: int, height: int, nplanes: int
+    ) -> list[int]:
+        wdwidth = self.nvdi_mfdb_wdwidth(width)
+        n_src = int(width) * int(height)
+        n_dst = wdwidth * int(height) * int(nplanes)
+        s_arr = (ctypes.c_uint8 * n_src)(*[int(v) & 0xFF for v in src_bytes[:n_src]])
+        d_arr = (ctypes.c_uint16 * n_dst)()
+        if not self._lib.gem_vdi_nvdi_packed8_to_interleaved(
+            s_arr, d_arr, int(width), int(height), int(nplanes)
+        ):
+            raise ValueError("nvdi_packed8_to_interleaved failed")
+        return [int(d_arr[i]) for i in range(n_dst)]
+
+    def nvdi_cache_total_bytes(
+        self,
+        attribut_bytes: int,
+        bitmap_bytes: int,
+        file_bytes: int,
+        kerning_bytes: int,
+        width_bytes: int,
+    ) -> int:
+        cfg = GemVdiNvdiCacheCfg(
+            int(attribut_bytes), int(bitmap_bytes), int(file_bytes), int(kerning_bytes), int(width_bytes)
+        )
+        return int(self._lib.gem_vdi_nvdi_cache_total_bytes(ctypes.byref(cfg)))
+
+    def nvdi_cache_meets_minimums(
+        self,
+        attribut_bytes: int,
+        bitmap_bytes: int,
+        file_bytes: int,
+        kerning_bytes: int,
+        width_bytes: int,
+    ) -> bool:
+        cfg = GemVdiNvdiCacheCfg(
+            int(attribut_bytes), int(bitmap_bytes), int(file_bytes), int(kerning_bytes), int(width_bytes)
+        )
+        return bool(self._lib.gem_vdi_nvdi_cache_meets_minimums(ctypes.byref(cfg)))
+
+    def nvdi_print_data_scale_bytes(self, base_bytes: int, base_dpi: int, target_dpi: int) -> int:
+        return int(self._lib.gem_vdi_nvdi_print_data_scale_bytes(int(base_bytes), int(base_dpi), int(target_dpi)))
+
+    def metacog_popcount_u64(self, x: int) -> int:
+        return int(self._lib.gem_vdi_metacog_popcount_u64(int(x) & 0xFFFFFFFFFFFFFFFF))
+
+    def metacog_bitmask_a_tau_u16(self, q_values: Sequence[int], tau_q: int) -> tuple[int, list[int]]:
+        n = len(q_values)
+        if n == 0:
+            return (0, [])
+        q_arr = (ctypes.c_uint16 * n)(*[int(v) & 0xFFFF for v in q_values])
+        n_blocks = (n + 63) // 64
+        m_arr = (ctypes.c_uint64 * n_blocks)()
+        total = int(self._lib.gem_vdi_metacog_bitmask_a_tau_u16(q_arr, n, int(tau_q) & 0xFFFF, m_arr, n_blocks))
+        return (total, [int(m_arr[i]) for i in range(n_blocks)])
+
+    def metacog_bandpass_eval_q(
+        self, q_values: Sequence[int], scale: int, tau_lo: int, tau_hi: int
+    ) -> dict[str, Any]:
+        n = len(q_values)
+        q_arr = (ctypes.c_uint16 * max(1, n))(*[int(v) & 0xFFFF for v in q_values])
+        res = GemVdiMetacogQResult()
+        ok = bool(
+            self._lib.gem_vdi_metacog_bandpass_eval_q(
+                q_arr, n, int(scale), int(tau_lo) & 0xFFFF, int(tau_hi) & 0xFFFF, ctypes.byref(res)
+            )
+        )
+        if not ok:
+            raise ValueError("gem_vdi_metacog_bandpass_eval_q rejected inputs")
+        return {
+            "scale": int(res.scale),
+            "n": int(res.n),
+            "a_lo": int(res.a_lo),
+            "a_hi": int(res.a_hi),
+            "edge_band_count": int(res.edge_band_count),
+            "k_id_sum_q": int(res.k_id_sum_q),
+            "k_band_sum_q": int(res.k_band_sum_q),
+            "m2_q": int(res.m2_q),
+            "m2_per_term_q": int(res.m2_per_term_q),
+            "m2_exact_num": int(res.m2_exact_num),
+            "m4_scaled_q": int(res.m4_scaled_q),
+            "markov_strict_ok": bool(res.markov_strict_ok),
+            "constitutional": dict(GEM_VDI_CONSTITUTIONAL),
+        }
+
+    def metacog_stencil_aliasing_audit_q14(
+        self, cov_q14: Sequence[int], eps_q14: int
+    ) -> dict[str, Any]:
+        n = len(cov_q14)
+        c_arr = (ctypes.c_uint16 * max(1, n))(*[int(v) & 0xFFFF for v in cov_q14])
+        audit = GemVdiStencilAliasingAudit()
+        ok = bool(
+            self._lib.gem_vdi_metacog_stencil_aliasing_audit_q14(
+                c_arr, n, int(eps_q14) & 0xFFFF, ctypes.byref(audit)
+            )
+        )
+        if not ok:
+            raise ValueError("gem_vdi_metacog_stencil_aliasing_audit_q14 rejected inputs")
+        return {
+            "n_pixels": int(audit.n_pixels),
+            "a_half": int(audit.a_half),
+            "a_eps": int(audit.a_eps),
+            "a_one_minus_eps": int(audit.a_one_minus_eps),
+            "edge_band_pixels": int(audit.edge_band_pixels),
+            "k_id_q14": int(audit.k_id_q14),
+            "abs_area_err_q14": int(audit.abs_area_err_q14),
+            "bound_rhs_q14": int(audit.bound_rhs_q14),
+            "theorem6_holds": bool(audit.theorem6_holds),
+            "constitutional": dict(GEM_VDI_CONSTITUTIONAL),
+        }
+
     def load_gdos_font(self, source: Path | bytes) -> int:
         raw = source.read_bytes() if isinstance(source, Path) else bytes(source)
         buf = (ctypes.c_uint8 * len(raw)).from_buffer_copy(raw)
@@ -1974,9 +2421,20 @@ __all__ = [
     "FILL_INTERIOR_NAMES",
     "GEM_VDI_CONSTITUTIONAL",
     "GEM_VDI_CONTRACT",
+    "GEM_VDI_DEFAULT_BEZ_PARAGRAPHS",
+    "GEM_VDI_FSM_Q14_HALF",
+    "GEM_VDI_FSM_Q14_SCALE",
+    "GEM_VDI_METACOG_Q15_SCALE",
     "GEM_VDI_PALETTE_HEX",
     "GEM_VDI_PALETTE_NAMES",
+    "GemVdiCubicBezier",
     "GemVdiEngine",
+    "GemVdiFsmCursor",
+    "GemVdiFsmInt",
+    "GemVdiMetacogQResult",
+    "GemVdiNvdiCacheCfg",
+    "GemVdiStencilAliasingAudit",
+    "GemVdiVec2d",
     "VDI_COORD_NDC",
     "VDI_COORD_RC",
     "VDI_DEV_IMG_RASTER",

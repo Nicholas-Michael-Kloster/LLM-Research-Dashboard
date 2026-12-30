@@ -19,6 +19,7 @@ else
   HOST_ISA_FLAGS :=
 endif
 SHARED_FLAGS := -std=c99 -O3 -Wall -Wextra -Werror -fPIC -shared -fno-semantic-interposition -Wl,-Bsymbolic-functions $(HOST_ISA_FLAGS)
+FREESTANDING_SHARED_FLAGS := $(SHARED_FLAGS) -ffreestanding -nostdlib -fno-stack-protector -fno-tree-loop-distribute-patterns
 BUILD_DIR := /tmp/gem_foundry_build
 
 # Strict zero-libc freestanding cores (nm -u MUST equal 0) and their .text ceilings (bytes)
@@ -73,15 +74,23 @@ verify-vdi: $(BUILD_DIR)
 	 test "$${sz}" -le "$(CEIL_gem_vdi)" || { echo "FAIL: gem_vdi .text $${sz}B exceeds $(CEIL_gem_vdi)B"; exit 1; }
 	@$(CC) $(ASAN_FLAGS) -Wpedantic gem_vdi.c test_gem_vdi.c -o $(BUILD_DIR)/test_gem_vdi
 	@$(BUILD_DIR)/test_gem_vdi
+	@$(CC) $(ASAN_FLAGS) -pedantic gem_vdi.c test_gem_vdi_fsm_nvdi_metacog.c -lm -o $(BUILD_DIR)/test_gem_vdi_fsm_nvdi_metacog
+	@$(BUILD_DIR)/test_gem_vdi_fsm_nvdi_metacog
 
 verify-aes: $(BUILD_DIR)
 	@echo "[GATE] dri_gem_aes.c + dri_gem_vdi.c (C99 strict + ASan/UBSan)"
 	@$(CC) $(ASAN_FLAGS) dri_gem_aes.c dri_gem_vdi.c test_dri_gem_aes_vdi.c -o $(BUILD_DIR)/test_dri_gem_aes_vdi
 	@$(BUILD_DIR)/test_dri_gem_aes_vdi
 
-shared:
+libgem_vdi.so: gem_vdi.c gem_vdi.h gem_vdi_tables.h
+	@$(CC) $(FREESTANDING_SHARED_FLAGS) gem_vdi.c -o libgem_vdi.so
+	@un=$$(nm -u libgem_vdi.so | wc -l); bss=$$(size libgem_vdi.so | awk 'NR==2{print $$3}'); \
+	 echo "[OK] libgem_vdi.so: $$(size libgem_vdi.so | awk 'NR==2{printf "text=%sB data=%sB bss=%sB", $$1, $$2, $$3}') | undef=$${un}"; \
+	 test "$${un}" -eq 0 || { echo "FAIL: libgem_vdi.so has $${un} undefined symbols"; nm -u libgem_vdi.so; exit 1; }; \
+	 test "$${bss}" -eq 0 || { echo "FAIL: libgem_vdi.so has bss=$${bss}"; size libgem_vdi.so; exit 1; }
+
+shared: libgem_vdi.so
 	@$(CC) $(SHARED_FLAGS) gem_reactor.c -o libgem_reactor.so
-	@$(CC) $(SHARED_FLAGS) gem_vdi.c -o libgem_vdi.so
 	@$(CC) $(SHARED_FLAGS) dri_gem_aes.c dri_gem_vdi.c -o libdri_gem_aes.so
 	@$(CC) $(SHARED_FLAGS) dri_unified_ring.c -o libdri_unified_ring.so
 	@$(CC) $(SHARED_FLAGS) dri_aes_vdi_core.c -o libdri_aes_vdi_core.so
