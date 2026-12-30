@@ -3148,10 +3148,15 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
       if (!cv || !d) return;
       const ctx = cv.getContext("2d");
       const W = cv.width, H = cv.height;
-      ctx.fillStyle = "#050811";
+      ctx.fillStyle = "#080b12";
       ctx.fillRect(0, 0, W, H);
-
       const cx = W * 0.50, cy = H * 0.54, sc = Math.min(W, H) * 0.25;
+      const bloom = ctx.createRadialGradient(cx, cy, 8, cx, cy, Math.min(W, H) * 0.55);
+      bloom.addColorStop(0, "rgba(236,72,153,0.16)");
+      bloom.addColorStop(0.5, "rgba(59,130,246,0.08)");
+      bloom.addColorStop(1, "rgba(8,11,18,0)");
+      ctx.fillStyle = bloom;
+      ctx.fillRect(0, 0, W, H);
       const ll = d.logit_lens || [];
       const nL = Math.max(1, ll.length);
       const selL = Number(d.layer_idx || 0);
@@ -3277,14 +3282,30 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
         ctx.lineWidth = at.above_tau ? 1.6 : 0.9;
         ctx.stroke();
 
-        const rSph = at.above_tau ? (5.5 + Number(at.prob || 0) * 8.0) : 3.8;
+        const rSph = at.above_tau ? (6.5 + Number(at.prob || 0) * 9.0) : 4.2;
+        if (at.above_tau) {
+          const glow = ctx.createRadialGradient(pTop.sx, pTop.sy, 1, pTop.sx, pTop.sy, rSph * 2.4);
+          glow.addColorStop(0, "rgba(236,72,153,0.45)");
+          glow.addColorStop(1, "rgba(236,72,153,0)");
+          ctx.fillStyle = glow;
+          ctx.beginPath();
+          ctx.arc(pTop.sx, pTop.sy, rSph * 2.4, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        const sg = ctx.createRadialGradient(pTop.sx - rSph * 0.3, pTop.sy - rSph * 0.3, 1, pTop.sx, pTop.sy, rSph);
+        if (at.above_tau) {
+          sg.addColorStop(0, "#fdf2f8");
+          sg.addColorStop(0.5, "#ec4899");
+          sg.addColorStop(1, "#701a47");
+        } else {
+          sg.addColorStop(0, "#dbeafe");
+          sg.addColorStop(0.5, "#3b82f6");
+          sg.addColorStop(1, "#1e3a8a");
+        }
         ctx.beginPath();
         ctx.arc(pTop.sx, pTop.sy, rSph, 0, Math.PI * 2);
-        ctx.fillStyle = at.above_tau ? "#ec4899" : "#3b82f6";
+        ctx.fillStyle = sg;
         ctx.fill();
-        ctx.strokeStyle = at.above_tau ? "#fdf2f8" : "#93c5fd";
-        ctx.lineWidth = 1.0;
-        ctx.stroke();
         if (at.rank < 4 || at.above_tau) {
           const lbl = `${String(at.token || "").trim() || JSON.stringify(at.token)} (${(at.prob * 100).toFixed(1)}%)`;
           const ly = pTop.sy + (at.rank === 0 ? -rSph - 4 : (at.rank % 2 === 1 ? 12 : -5));
@@ -3465,7 +3486,9 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
     }
 
     window.runWeightsProbe = async (stepNext, overrideMode) => {
-      if (!IS_HTTP) return;
+      if (!IS_HTTP || _wgtState.busy) return;
+      _wgtState.busy = true;
+      try {
       const prompt = (document.getElementById("wgt-prompt") || {}).value || "2+2=";
       const tensor = (document.getElementById("wgt-tensor") || {}).value || "q_proj";
       const layer = Number((document.getElementById("wgt-layer") || {}).value || 12);
@@ -3512,6 +3535,9 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
       }
       renderWeights2DPanels();
       renderWeights3DManifold();
+      } finally {
+        _wgtState.busy = false;
+      }
     };
 
     window.toggleWeightsStream = () => {
@@ -10728,6 +10754,14 @@ def make_handler(worlds_dir: Path):
                 if gwsw is None:
                     self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, _error_json("whitebox_shadow_witness unavailable"))
                     return
+                lock = globals().setdefault("_WEIGHTS_LIVE_LOCK", threading.Lock())
+                if not lock.acquire(blocking=False):
+                    cached = globals().get("_WEIGHTS_LAST_FRAME")
+                    if isinstance(cached, dict):
+                        self._send_json(HTTPStatus.OK, {**cached, "coalesced": True})
+                    else:
+                        self._send_json(HTTPStatus.TOO_MANY_REQUESTS, _error_json("weights probe already in flight"))
+                    return
                 try:
                     res = gwsw.probe_pytorch_8080_live_weights(
                         prompt=_body_str(body, "prompt", default="2+2="),
@@ -10742,9 +10776,13 @@ def make_handler(worlds_dir: Path):
                         include_attention=bool(body.get("include_attention", True)),
                         include_causal_grad=bool(body.get("include_causal_grad", False)),
                     )
+                    if isinstance(res, dict) and res.get("ok"):
+                        globals()["_WEIGHTS_LAST_FRAME"] = res
                     self._send_json(HTTPStatus.OK, res)
                 except Exception as exc:
                     self._send_json(HTTPStatus.BAD_REQUEST, _error_json(exc))
+                finally:
+                    lock.release()
                 return
             if path == "/api/rome/weights/select-model":
                 if gwsw is None:
