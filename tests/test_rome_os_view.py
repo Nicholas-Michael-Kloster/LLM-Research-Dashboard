@@ -8,8 +8,11 @@ from pathlib import Path
 import pytest
 
 from caustic.gem_rome_os_view import (
+    ROME_EXTENDED_APPS,
     ROME_OS_CONTRACT,
     ROME_OS_CSS,
+    build_rome_app_js,
+    build_rome_app_url,
     build_rome_workspace_js,
     build_rome_workspace_url,
     is_loopback_rome_url,
@@ -53,6 +56,15 @@ def test_rome_loopback_firewall_and_workspace_urls_and_js() -> None:
     assert "openGemzControl(true)" in build_rome_workspace_js("gemz")
     assert "openFrontierApp(true)" in build_rome_workspace_js("frontier")
     assert "win-pixel7" in build_rome_workspace_js("pixel7")
+
+    # Extended Rome OS v2 deep links (U:\UNIFIED_OS & K:\CERN_PT2)
+    assert {"cern", "pt2", "unified", "symbiote", "silicon", "vault"}.issubset(ROME_EXTENDED_APPS)
+    assert build_rome_app_url("unified") == "http://127.0.0.1:8774/?embed=1&theme=obsidian&app=unified"
+    assert build_rome_app_url("cern", theme="bone") == "http://127.0.0.1:8774/?embed=1&theme=bone&app=cern"
+    assert "openUnifiedDesk('silicon', true)" in build_rome_app_js("silicon")
+    assert "openUnifiedDesk('symbiote', true)" in build_rome_app_js("symbiote")
+    assert "openUnifiedDesk('vault', true)" in build_rome_app_js("vault")
+    assert "openCernDesk('pt2', true)" in build_rome_app_js("pt2")
 
 
 @pytest.mark.skipif(not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")), reason="no display server")

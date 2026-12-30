@@ -40,6 +40,16 @@ DEFAULT_ROME_BASE_URL: str = "http://127.0.0.1:8774"
 DEFAULT_ROME_SCRIPT: Path = Path.home() / "zoe_gem_desktop.py"
 ROME_STANDALONE_LAUNCHER: Path = Path.home() / "bin" / "gem-rome-os"
 GEM_V_KVM_LAUNCHER: Path = Path.home() / "bin" / "gem-os-pc"
+ROME_EXTENDED_APPS: frozenset[str] = frozenset({
+    "cern",
+    "pt2",
+    "unified",
+    "spine",
+    "symbiote",
+    "silicon",
+    "foundry",
+    "vault",
+})
 
 _LOOPBACK_HOSTS: frozenset[str] = frozenset({"127.0.0.1", "localhost", "::1", "[::1]"})
 
@@ -233,11 +243,63 @@ def build_rome_workspace_js(
     else:
         # Cleanly restore the full GEM / Rome OS desktop by closing maximized overlays
         action = (
-            "['win-gemz-os','win-sunburst','win-frontier','win-zoeverse','win-pixel7'].forEach(function(id){"
+            "['win-gemz-os','win-sunburst','win-frontier','win-zoeverse','win-pixel7','win-cern','win-unified'].forEach(function(id){"
             "var el = document.getElementById(id); if (el) el.classList.remove('maximized');"
             "if (typeof closeWin === 'function' && el && !el.classList.contains('hidden')) closeWin(id);"
             "});"
         )
+    return (
+        "(function(){"
+        "try{"
+        "document.documentElement.setAttribute('data-embed','1');"
+        f"{theme_stmt}"
+        f"{action}"
+        "}catch(_e){}"
+        "})();"
+    )
+
+
+def build_rome_app_url(
+    app_id: str,
+    *,
+    base_url: str | None = None,
+    embed: bool = True,
+    theme: str = "obsidian",
+) -> str:
+    """Build a strict loopback deep-link URL for extended Rome OS v2 apps (cern/pt2/unified/silicon/symbiote/vault)."""
+    key = str(app_id or "unified").strip().lower()
+    if key not in ROME_EXTENDED_APPS:
+        return build_rome_workspace_url(key, base_url=base_url, embed=embed, theme=theme)
+    base = get_rome_base_url(base_url)
+    clean_theme = "bone" if str(theme or "").strip().lower() == "bone" else "obsidian"
+    params: list[str] = []
+    if embed:
+        params.append("embed=1")
+    params.append(f"theme={clean_theme}")
+    params.append(f"app={key}")
+    return f"{base}/?{'&'.join(params)}"
+
+
+def build_rome_app_js(app_id: str, *, theme: str | None = None) -> str:
+    """Build safe JS to open extended Rome OS v2 apps (U:\\UNIFIED_OS or K:\\CERN_PT2) with 0 reload."""
+    key = str(app_id or "unified").strip().lower()
+    if key not in ROME_EXTENDED_APPS:
+        return build_rome_workspace_js(key, theme=theme)
+    theme_stmt = ""
+    if theme in ("obsidian", "bone"):
+        theme_stmt = f"if (typeof applyNuclideFrameTheme === 'function') applyNuclideFrameTheme({json.dumps(theme)});"
+    if key == "cern":
+        action = "if (typeof openCernDesk === 'function') openCernDesk('overview', true);"
+    elif key == "pt2":
+        action = "if (typeof openCernDesk === 'function') openCernDesk('pt2', true);"
+    elif key in ("unified", "spine"):
+        action = "if (typeof openUnifiedDesk === 'function') openUnifiedDesk('spine', true);"
+    elif key == "symbiote":
+        action = "if (typeof openUnifiedDesk === 'function') openUnifiedDesk('symbiote', true);"
+    elif key in ("silicon", "foundry"):
+        action = "if (typeof openUnifiedDesk === 'function') openUnifiedDesk('silicon', true);"
+    else:
+        action = "if (typeof openUnifiedDesk === 'function') openUnifiedDesk('vault', true);"
     return (
         "(function(){"
         "try{"
@@ -600,8 +662,26 @@ class GemRomeOsView:
         )
         self._enroll_fleet_btn.connect("clicked", lambda *_: self.enroll_fleet_async())
 
+        self._open_unified_btn = Gtk.Button(label="Unified OS v2")
+        self._open_unified_btn.get_style_context().add_class("gem-rome-action-btn")
+        self._set_a11y(self._open_unified_btn, "gem-rome:unified-os", "Open Rome OS Unified Phase 1-5A Cockpit")
+        self._open_unified_btn.connect("clicked", lambda *_: self.open_extended_app("unified"))
+
+        self._open_cern_btn = Gtk.Button(label="CERN + PT 2.0")
+        self._open_cern_btn.get_style_context().add_class("gem-rome-action-btn")
+        self._set_a11y(self._open_cern_btn, "gem-rome:cern-pt2", "Open Rome OS CERN Boutique and Presentation Team 2.0 Desk")
+        self._open_cern_btn.connect("clicked", lambda *_: self.open_extended_app("cern"))
+
+        self._project_pt2_btn = Gtk.Button(label="Project -> PT 2.0")
+        self._project_pt2_btn.get_style_context().add_class("gem-rome-action-btn")
+        self._set_a11y(self._project_pt2_btn, "gem-rome:project-pt2", "Project live Rome OS snapshot to 1990 Presentation Team 2.0")
+        self._project_pt2_btn.connect("clicked", lambda *_: self.project_to_pt2_async())
+
         self._deck_banner.pack_start(self._deck_banner_lbl, True, True, 0)
         self._deck_banner.pack_end(self._refresh_deck_btn, False, False, 0)
+        self._deck_banner.pack_end(self._project_pt2_btn, False, False, 0)
+        self._deck_banner.pack_end(self._open_cern_btn, False, False, 0)
+        self._deck_banner.pack_end(self._open_unified_btn, False, False, 0)
         self._deck_banner.pack_end(self._enroll_fleet_btn, False, False, 0)
         self._deck_banner.pack_end(self._start_daemon_btn, False, False, 0)
         self._deck_box.pack_start(self._deck_banner, False, False, 0)
@@ -788,6 +868,78 @@ class GemRomeOsView:
             self._on_status(f"Rome OS -> {ws_spec.label} ({ws_spec.role_cue})")
         self._notify_state()
         return self.snapshot().to_dict()
+
+    def open_extended_app(self, app_id: str, *, show_live: bool = True) -> dict[str, Any]:
+        """Open an extended Rome OS v2 app (`unified`, `silicon`, `symbiote`, `vault`, `cern`, `pt2`)."""
+        key = str(app_id or "unified").strip().lower()
+        if key not in ROME_EXTENDED_APPS:
+            return self.open_workspace(key, show_live=show_live)
+        url = build_rome_app_url(key, base_url=self._base_url, embed=True)
+        js = build_rome_app_js(key)
+        mounted_live = False
+        if show_live and self._ensure_webview():
+            mounted_live = True
+            self._view_mode = "live"
+            self.stack.set_visible_child_name("live")
+            self.mode_btn.set_label("4-OS Deck")
+            current_uri = ""
+            try:
+                current_uri = str(self._webview.get_uri() or "")
+            except Exception:
+                current_uri = ""
+            if self._webview_loaded and current_uri.startswith(self._base_url):
+                try:
+                    self._webview.run_javascript(js, None, None, None)
+                except Exception:
+                    self._webview_loaded = False
+                    self._pending_js = js
+                    self._webview.load_uri(url)
+            else:
+                self._webview_loaded = False
+                self._pending_js = js
+                self._webview.load_uri(url)
+        else:
+            self._view_mode = "deck"
+            self.stack.set_visible_child_name("deck")
+            self.mode_btn.set_label("Live OS")
+        self._emit_event("ROME_OS_EXTENDED_APP", {"app_id": key, "url": url, "mounted_live": mounted_live})
+        if self._on_status is not None:
+            self._on_status(f"Rome OS v2 -> {key.upper()}")
+        self._notify_state()
+        return self.snapshot().to_dict()
+
+    def project_to_pt2_async(self) -> None:
+        """Project live Rome OS telemetry into 1990 Presentation Team 2.0 (`ROMEOS.PTS`) off the GTK thread."""
+        self.status_pill.set_text("Projecting PT 2.0...")
+        sid = str(self._get_session_id() or "rome-os-v2").strip() or "rome-os-v2"
+        ws = self._active_workspace
+
+        def _worker() -> None:
+            try:
+                from .gem_pt2_live_bridge import project_rome_os_slide_to_pt2
+
+                res = project_rome_os_slide_to_pt2(active_workspace=ws, session_id=sid)
+            except Exception as exc:
+                res = {"ok": False, "error": str(exc)}
+            self._GLib.idle_add(self._apply_pt2_projection_result, res)
+
+        threading.Thread(target=_worker, daemon=True, name="gem-rome-pt2-proj").start()
+
+    def _apply_pt2_projection_result(self, res: Mapping[str, Any]) -> bool:
+        if self._destroyed:
+            return False
+        if not res.get("ok", True) or res.get("error"):
+            self.status_pill.set_text("PT 2.0 Error")
+            if self._on_status is not None:
+                self._on_status(f"Rome OS -> PT 2.0 projection error: {res.get('error')}")
+            return False
+        fp = str(res.get("sha384") or "")[:12]
+        nbytes = int(res.get("bytes") or 0)
+        self.status_pill.set_text(f"PT 2.0 OK ({nbytes}B)")
+        self._emit_event("ROME_PT2_PROJECTED", {"bytes": nbytes, "sha384": fp, "workspace": self._active_workspace})
+        if self._on_status is not None:
+            self._on_status(f"Projected Rome OS to 1990 PT 2.0 ROMEOS.PTS ({nbytes} B, SHA-384 {fp}).")
+        return False
 
     def sync_active_session(self) -> dict[str, Any]:
         """Sync GEM's active `$GEM_SESSION` directly into Rome OS `SUNBURST.APP`."""
@@ -1045,9 +1197,12 @@ __all__ = [
     "DEFAULT_ROME_BASE_URL",
     "DEFAULT_ROME_SCRIPT",
     "GemRomeOsView",
+    "ROME_EXTENDED_APPS",
     "ROME_OS_CONTRACT",
     "ROME_OS_CSS",
     "RomeOsSnapshot",
+    "build_rome_app_js",
+    "build_rome_app_url",
     "build_rome_workspace_js",
     "build_rome_workspace_url",
     "get_rome_base_url",

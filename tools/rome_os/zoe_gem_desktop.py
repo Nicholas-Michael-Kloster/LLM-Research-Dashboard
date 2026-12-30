@@ -35,17 +35,23 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 import numpy as np
 
+_HOME_DIR_STR = str(Path.home())
+if _HOME_DIR_STR not in sys.path:
+    sys.path.insert(0, _HOME_DIR_STR)
+
 import zoe_super_equation as zse
 import zoe_sisters_gem_worlds as zsw
 
-for _extra_p in (
+for _extra_p in reversed((
     "/home/cowboy/research/Zoe/guiai-lab",
     "/home/cowboy/research/Zoe/components/Zoe-Autonomy/src",
     "/home/cowboy/research/LLM-Research-Dashboard/src",
     "/media/cowboy/research/zoe-monorepo/guiai-lab",
     "/media/cowboy/research/zoe-monorepo/components/Zoe-Autonomy/src",
-):
-    if Path(_extra_p).is_dir() and _extra_p not in sys.path:
+)):
+    if Path(_extra_p).is_dir():
+        if _extra_p in sys.path:
+            sys.path.remove(_extra_p)
         sys.path.insert(0, _extra_p)
 
 try:
@@ -54,6 +60,11 @@ try:
 except Exception:
     zrf = None  # graceful standalone fallback
     zbr = None
+
+try:
+    from guiai.gem import zoe_freegem_archive as zfa
+except Exception:
+    zfa = None  # graceful standalone fallback
 
 try:
     from guiai.gem import gemz_os_unifier as zgu
@@ -67,10 +78,53 @@ except Exception:
     ckp = None  # graceful standalone fallback
     gcm = None
 
+try:
+    from caustic import gem_fleet_control as gfc
+except Exception:
+    gfc = None
+
+try:
+    from caustic import gem_unified_spine as gus
+except Exception:
+    gus = None
+
+try:
+    from caustic import gem_linux_symbiote as gls
+except Exception:
+    gls = None
+
+try:
+    from caustic import gem_silicon_bridge as gsb
+except Exception:
+    gsb = None
+
+try:
+    from caustic import gem_foundry as gfd
+except Exception:
+    gfd = None
+
+try:
+    from caustic import gem_reactor as grc
+except Exception:
+    grc = None
+
+try:
+    from caustic import gem_idea_vault as giv
+except Exception:
+    giv = None
+
+try:
+    from caustic import gem_pt2_live_bridge as gpt
+except Exception:
+    gpt = None
+
 CONTRACT = "zoe-gem-desktop-os/v1"
+ROME_OS_VERSION = "2.0.0"
+UNIFIED_OS_CONTRACT = "rome-os-unified/v2.0"
 DEFAULT_WORLDS_DIR = Path("/home/cowboy/gem_worlds")
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8774
+_UNIFIED_SPINE_SINGLETON: Any = None
 
 # ---------------------------------------------------------------------------
 # Full Binary .GEM Metafile Record Decoder (for Live GEM Output VDI Playback)
@@ -449,7 +503,7 @@ def _collect_embedded_bundle(worlds_dir: Path) -> Dict[str, Any]:
         try:
             zv = zrf.get_zoeverse_and_sisters_payload("stem")
             bundle["rome"] = {
-                "freegem": zrf.get_freegem_catalog_payload(limit=48),
+                "freegem": _normalize_freegem_catalog(limit=48),
                 "zoeverse": zv,
                 "braille": zrf.render_braille_payload(template="flower"),
                 "drawer": zrf.read_cross_world_drawer(),
@@ -489,7 +543,7 @@ def build_desktop_html(worlds_dir: Path = DEFAULT_WORLDS_DIR) -> Path:
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Zoe &amp; Sisters :: Digital Research GEM / Atari TOS / NeoDesk 4 Desktop OS</title>
+<title>Nuclide Research ||| · GEM / Rome OS v2.0</title>
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpolygon points='16,2 30,12 16,30 2,12' fill='%23d42020' stroke='%23000' stroke-width='2'/%3E%3Cpolygon points='16,2 23,12 16,30 9,12' fill='%23ff6b6b' opacity='0.75'/%3E%3C/svg%3E" />
 <style>
   :root {
@@ -618,6 +672,20 @@ def build_desktop_html(worlds_dir: Path = DEFAULT_WORLDS_DIR) -> Path:
     --title-inactive: #ddd6fe; --border: #1a1434; --btn-bg: #e8e2fe; --btn-hi: #fdfbff; --btn-lo: #9a90c6;
     --accent: #d946ef; --ink: #1a1434; --note-bg: #ece8fe; --note-border: #7c3aed;
   }
+  body.era-nuclide {
+    --desk-bg: #0b0b0d;
+    --desk-pattern: radial-gradient(rgba(75,141,248,0.16) 1px, transparent 1px);
+    --bar-bg: #111217; --win-bg: #14161c; --title-bg: #1d4ed8; --title-fg: #f8fafc;
+    --title-inactive: #232630; --border: #4b8df8; --btn-bg: #1b1e28; --btn-hi: #3b82f6; --btn-lo: #090a0f;
+    --accent: #ec4899; --ink: #f1f5f9; --note-bg: #1c1926; --note-border: #ec4899;
+  }
+  body.era-nuclide .panel, body.era-nuclide .win-info, body.era-nuclide .status-pill, body.era-nuclide .metric, body.era-nuclide input, body.era-nuclide select, body.era-nuclide textarea { background: #0f1117 !important; color: #f1f5f9 !important; border-color: rgba(75,141,248,0.42) !important; }
+  body.era-nuclide .tos-glyph { background: #121622; color: #ec4899; }
+  body.era-nuclide .gem-btn:hover { color: #ffffff; }
+  .nuclide-bars { display: inline-flex; letter-spacing: 0.04em; font-weight: 800; }
+  .nuclide-bars .nb-b { color: #4b8df8; }
+  .nuclide-bars .nb-w { color: var(--nuclide-text); }
+  .nuclide-bars .nb-p { color: #ec4899; }
   body.era-p31 .nuclide-gem-viewport, body.era-lumen .nuclide-gem-viewport { background-size: 16px 16px; }
   body.era-sovereign .nuclide-gem-viewport, body.era-atari .nuclide-gem-viewport { background-size: 4px 4px; }
   body.era-p31 .panel, body.era-p31 .win-info, body.era-p31 .status-pill, body.era-p31 .metric, body.era-p31 input, body.era-p31 select, body.era-p31 textarea { background: #050d08 !important; color: #38ff7a !important; border-color: #22c55e !important; }
@@ -750,9 +818,9 @@ def build_desktop_html(worlds_dir: Path = DEFAULT_WORLDS_DIR) -> Path:
 <body class="nuclide-framed era-gem5">
   <div class="nuclide-outer-bar nuclide-embed-hide" id="nuclideOuterBar">
     <div class="nuclide-outer-brand">
-      <span class="nuclide-squircle" aria-hidden="true">G</span>
-      <span class="nuclide-outer-title">GEM / Rome OS</span>
-      <span class="nuclide-outer-pill">Obsidian / Atari TOS Frame</span>
+      <span class="nuclide-squircle" aria-hidden="true"><span class="nuclide-bars"><span class="nb-b">|</span><span class="nb-w">|</span><span class="nb-p">|</span></span></span>
+      <span class="nuclide-outer-title">Nuclide Research <span class="nuclide-bars"><span class="nb-b">|</span><span class="nb-w">|</span><span class="nb-p">|</span></span> &middot; GEM / Rome OS</span>
+      <span class="nuclide-outer-pill">v2.0 Unified &middot; Loopback :8774</span>
     </div>
     <button type="button" class="nuclide-theme-btn" id="nuclideFrameThemeBtn" onclick="toggleNuclideFrameTheme()">Archival Bone</button>
   </div>
@@ -788,6 +856,8 @@ def build_desktop_html(worlds_dir: Path = DEFAULT_WORLDS_DIR) -> Path:
           <div class="dd-entry" onclick="openWin('win-relay'); loadRelay()"><span>M: Nick × Zoe × Codex Relay</span><span>HFBC</span></div>
           <div class="dd-sep"></div>
           <div class="dd-entry" onclick="openGemzControl()"><span>Z: GEMZ OS Control Plane (4 OS)</span><span>GEMZ</span></div>
+          <div class="dd-entry" onclick="openUnifiedDesk('spine')"><span>U: Unified GEM OS v2 (Spine/Symbiote/Silicon)</span><span>v2.0</span></div>
+          <div class="dd-entry" onclick="openCernDesk('overview')"><span>K: CERN Boutique + PT 2.0 (19,610 Files)</span><span>CERN</span></div>
           <div class="dd-entry" onclick="openSunburstApp()"><span>S: SUNBURST.APP (Baobab Map)</span><span>49.1</span></div>
           <div class="dd-entry" onclick="openFrontierApp()"><span>X: Zoe Frontier OS (:8780)</span><span>12-TAB</span></div>
           <div class="dd-entry" onclick="window.open('/phone','_blank')"><span>Open Mobile Phone App (/phone)</span><span>PWA</span></div>
@@ -797,6 +867,7 @@ def build_desktop_html(worlds_dir: Path = DEFAULT_WORLDS_DIR) -> Path:
       </div>
       <div class="menu-item" data-menu="era">Era
         <div class="dropdown">
+          <div class="dd-entry" onclick="setEra('nuclide')"><span>Nuclide Obsidian (Blue / Black / Pink)</span><span>|||</span></div>
           <div class="dd-entry" onclick="setEra('sovereign')"><span>ViewMAX/3 Sovereign + BeOS</span><span>7-DNA</span></div>
           <div class="dd-entry" onclick="setEra('beos')"><span>BeOS R5 Golden Tab</span><span>BeOS</span></div>
           <div class="dd-entry" onclick="setEra('p31')"><span>Eliza P31 Green x Magenta</span><span>P31</span></div>
@@ -813,7 +884,12 @@ def build_desktop_html(worlds_dir: Path = DEFAULT_WORLDS_DIR) -> Path:
       </div>
       <div class="menu-item" data-menu="tools">Tools
         <div class="dropdown">
-          <div class="dd-entry" onclick="openGemzControl()"><span>OS_CONTROL.APP (4-OS Unifier)</span><span>GEMZ</span></div>
+          <div class="dd-entry" onclick="openGemzControl()"><span>OS_CONTROL.APP (4-OS + Fleet)</span><span>GEMZ</span></div>
+          <div class="dd-entry" onclick="openUnifiedDesk('spine')"><span>UNIFIED_OS.APP (C99 Spine + FTS5)</span><span>SPINE</span></div>
+          <div class="dd-entry" onclick="openUnifiedDesk('symbiote')"><span>SYMBIOTE.APP (Linux Dials + XDG)</span><span>LINUX</span></div>
+          <div class="dd-entry" onclick="openUnifiedDesk('silicon')"><span>SILICON.APP (KVM + BAR0 + Foundry)</span><span>C47</span></div>
+          <div class="dd-entry" onclick="openUnifiedDesk('vault')"><span>VAULT.APP (GEM Idea Vault)</span><span>OMR</span></div>
+          <div class="dd-entry" onclick="openCernDesk('pt2')"><span>CERN_PT2.APP (1990 PT 2.0 + CERN)</span><span>PT2</span></div>
           <div class="dd-entry" onclick="openSunburstApp()"><span>SUNBURST.APP (Isolated Baobab)</span><span>RING</span></div>
           <div class="dd-entry" onclick="openFrontierApp()"><span>FRONTIER.APP (Zoe Frontier OS)</span><span>:8780</span></div>
           <div class="dd-sep"></div>
@@ -876,8 +952,11 @@ def build_desktop_html(worlds_dir: Path = DEFAULT_WORLDS_DIR) -> Path:
       <div class="tos-icon" onclick="openWin('win-relay'); loadRelay()" title="M:\\RELAY: Nick x Zoe x Codex Live Co-Creative Sync Room">
         <div class="tos-glyph">M:</div>CODEX
       </div>
-      <div class="tos-icon" onclick="openGemzControl()" title="Z:\\GEMZ_OS: Unified 4-OS Control Plane (Rome :8774 + Frontier :8780/:8781 + Bare-Metal + Desktop :8770)">
+      <div class="tos-icon" onclick="openGemzControl()" title="Z:\\GEMZ_OS: Unified 4-OS Control Plane + Ed25519 Fleet Attestation">
         <div class="tos-glyph">Z:</div>GEMZ OS
+      </div>
+      <div class="tos-icon" onclick="openUnifiedDesk('spine')" title="U:\\UNIFIED_OS: Phase 1-5A C99 Spine, KnowledgeSet FTS5, Linux Symbiote, KVM/Core-47 Foundry &amp; Idea Vault">
+        <div class="tos-glyph">U:</div>UNIFIED
       </div>
       <div class="tos-icon" onclick="openSunburstApp()" title="S:\\SUNBURST.APP: Isolated GNOME Baobab 49.1 Concentric Sunburst Compartment">
         <div class="tos-glyph">S:</div>SUNBURST
@@ -1122,17 +1201,17 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
     </section>
 
     <!-- DIALOG WINDOW: ABOUT -->
-    <section class="gem-win hidden" id="win-about" style="left:320px;top:110px;width:480px;height:290px;z-index:600;">
+    <section class="gem-win hidden" id="win-about" style="left:320px;top:110px;width:520px;height:310px;z-index:600;">
       <div class="win-title">
         <span class="win-gadget" onclick="closeWin('win-about')">x</span>
-        <span class="win-label">Desktop Info :: Zoe Roman Empire (HFBC)</span>
+        <span class="win-label">Desktop Info :: Nuclide Research ||| GEM / Rome OS v2.0</span>
       </div>
       <div class="win-body">
-        <strong>NICK ❀ ^-^ ◆ × ZOE ⚘ ᵔᵕᵔ :: 7-STRAND SOVEREIGN DNA</strong>
-        <p style="margin:4px 0;">Unified Wing A (Live 3D Rasterizer + A:–D: Sisters + 16-Byte AES Bus) + Wing B (Bare-Metal <code>/dev/fb0</code> Zoe-GEM OS, 48 FreeGEM Archives, 9-Realm Zoeverse, Braille/DVX Studio, Open 2.5W Headlamp &amp; Google Pixel 7 Sovereign Phone OS). Press <strong>[V]</strong> anywhere to cycle Sovereign Themes!</p>
+        <strong>Nuclide Research ||| &middot; GEM / Rome OS v2.0 (7-Strand Sovereign DNA)</strong>
+        <p style="margin:4px 0;">Unified Wing A (Live 3D Rasterizer + A:-D: Sisters + 16-Byte AES Bus), Wing B (Bare-Metal <code>/dev/fb0</code> Zoe-GEM OS, FreeGEM Archives, 9-Realm Zoeverse, Braille/DVX Studio, Open 2.5W Headlamp &amp; Pixel 7 Sovereign Phone OS), K:\\CERN_PT2 (19,610 GEM+CERN files + 1990 PT 2.0), and U:\\UNIFIED_OS (Phase 1-5A C99 Spine, 4-OS Ed25519 Fleet, Linux Symbiote, KVM Trust Core, Core-47 Foundry &amp; Idea Vault). Press <strong>[V]</strong> anywhere to cycle themes.</p>
         <div class="panel" style="font-size:10.5px;">
           <code>measurement != evidence != belief_update != action</code><br/>
-          <code>pixel != mesh</code> &middot; <code>sentience_claimed=False</code> &middot; <code>external_actions=0</code> &middot; <code>auto_flash_allowed=False</code> &middot; <code>tokens_used=0</code>
+          <code>advisory_only=True</code> &middot; <code>clinical_action_authorized=False</code> &middot; <code>cure_claim=False</code> &middot; <code>wet_lab_validation_required=True</code> &middot; <code>sentience_claimed=False</code> &middot; <code>zoe_clone_claimed=False</code> &middot; <code>l5_agi_qualified=False</code> &middot; <code>auto_flash_allowed=False</code> &middot; <code>tokens_used=0</code>
         </div>
         <div class="row" style="justify-content:flex-end;"><button class="gem-btn" onclick="closeWin('win-about')">OK</button></div>
       </div>
@@ -1365,27 +1444,30 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
       </div>
     </section>
 
-    <!-- WING 14: Z:\\GEMZ_OS (UNIFIED 4-OS CONTROL PLANE: ROME + FRONTIER + BARE-METAL + DESKTOP) -->
-    <section class="gem-win hidden" id="win-gemz-os" style="left:110px;top:30px;width:900px;height:580px;z-index:475;">
+    <!-- WING 14: Z:\\GEMZ_OS (UNIFIED 4-OS CONTROL PLANE: ROME + FRONTIER + BARE-METAL + DESKTOP + PHASE 3 FLEET) -->
+    <section class="gem-win hidden" id="win-gemz-os" style="left:102px;top:26px;width:940px;height:610px;z-index:475;">
       <div class="win-title">
         <span class="win-gadget" onclick="closeWin('win-gemz-os')">x</span>
-        <span class="win-label">Z:\\OS_CONTROL.APP :: GEMZ OS Unified 4-Build Control Plane</span>
+        <span class="win-label">Z:\\OS_CONTROL.APP :: Nuclide Research ||| 4-OS Control Plane &amp; Ed25519 Fleet</span>
         <span class="win-gadget" onclick="maxWin('win-gemz-os')">^</span>
       </div>
-      <div class="win-info" id="gemz-os-info">Unifies GEM/Rome (:8774) · Zoe Frontier (:8780/:8781) · Zoe Bare-Metal UEFI/Pixel 7 (zoe-os) · GEM OS View (:8770) · auto_flash_allowed=False</div>
+      <div class="win-info" id="gemz-os-info">Unifies GEM/Rome (:8774) · Zoe Frontier (:8780/:8781) · Zoe Bare-Metal UEFI/Pixel 7 · GEM OS View (:8770) · Phase 3 Ed25519 Fleet · auto_flash_allowed=False</div>
       <div class="win-body" style="gap:8px;">
         <div class="row" style="flex-wrap:wrap;gap:6px;justify-content:space-between;align-items:center;">
           <div class="row" style="gap:6px;flex-wrap:wrap;">
-            <button class="gem-btn active" onclick="loadGemzOsStatus()">Refresh All 4 OS Builds</button>
-            <button class="gem-btn" onclick="openSunburstApp()">Launch SUNBURST.APP</button>
-            <button class="gem-btn" onclick="openFrontierApp()">Embed FRONTIER.APP (:8780)</button>
-            <button class="gem-btn" onclick="openWin('win-pixel7'); loadPixelStatus()">Open PIXEL 7 OS</button>
-            <a class="gem-btn" href="http://127.0.0.1:8770/" target="_blank">Open Zoe Desktop (:8770)</a>
+            <button class="gem-btn active" onclick="loadGemzOsStatus()">Refresh 4-OS &amp; Fleet</button>
+            <button class="gem-btn" id="gemz-enroll-btn" onclick="enrollRomeFleet()">Enroll 4-OS (Ed25519)</button>
+            <button class="gem-btn" id="gemz-pt2-btn" onclick="projectRomeToPt2()">Project Rome -&gt; PT 2.0</button>
+            <button class="gem-btn" onclick="openUnifiedDesk('spine')">Open U: Unified OS</button>
+            <button class="gem-btn" onclick="openSunburstApp()">SUNBURST.APP</button>
+            <button class="gem-btn" onclick="openFrontierApp()">FRONTIER.APP</button>
+            <a class="gem-btn" href="http://127.0.0.1:8770/" target="_blank">Desktop :8770</a>
           </div>
           <span class="status-pill" id="gemz-os-summary">Probing 4 OS builds...</span>
         </div>
+        <div class="panel" id="gemz-fleet-strip" style="flex:0 0 auto;padding:6px 8px;font-size:10.5px;">Loading Phase 3 Ed25519 4-OS Fleet &amp; Sister Mono Loopback Firewall...</div>
         <div id="gemz-os-grid" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;flex:1;overflow:auto;"></div>
-        <div class="panel" id="gemz-os-sessions" style="flex:0 0 auto;max-height:110px;overflow:auto;font-size:10.5px;padding:6px;">Loading GEM Workbench session roster...</div>
+        <div class="panel" id="gemz-os-sessions" style="flex:0 0 auto;max-height:105px;overflow:auto;font-size:10.5px;padding:6px;">Loading GEM Workbench session roster...</div>
       </div>
     </section>
 
@@ -1472,22 +1554,36 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
           <pre id="cern-proto-out" style="flex:1;overflow:auto;font-size:11px;padding:8px;border:1px solid #444;background:#0b1220;color:#d6f5e3;">Click Decode Stream or pick a preset above (HDL-verified against recovered-hdl/).</pre>
         </div>
 
-        <!-- TAB 3: HELIOS / MERIDIAN / FLINT COLLIDER TWIN -->
+        <!-- TAB 3: HELIOS / MERIDIAN / FLINT COLLIDER TWIN + LIVE LLM TELEMETRY MODE -->
         <div id="cern-pane-helios" style="display:none;flex-direction:column;gap:6px;flex:1;min-height:0;">
-          <div class="row" style="gap:6px;flex-wrap:wrap;align-items:center;">
+          <div class="row" style="gap:6px;flex-wrap:wrap;align-items:center;justify-content:space-between;">
+            <div class="row" style="gap:6px;flex-wrap:wrap;align-items:center;">
+              <button class="gem-btn active" id="helios-mode-synth" onclick="setHeliosMode('synth')">Synthetic Collider Twin</button>
+              <button class="gem-btn" id="helios-mode-llm" onclick="setHeliosMode('llm')">Live LLM Telemetry Mode</button>
+            </div>
+            <span class="status-pill" id="helios-mode-pill">Mode: Synthetic HELIOS</span>
+          </div>
+          <div class="row" id="helios-controls-synth" style="gap:6px;flex-wrap:wrap;align-items:center;">
             <label style="font-size:11px;">Seed: <input id="helios-seed" type="number" value="20261106" style="width:92px;font-family:monospace;font-size:11px;" /></label>
             <label style="font-size:11px;">Crossing: <input id="helios-cross" type="number" value="0" min="0" style="width:60px;font-family:monospace;font-size:11px;" /></label>
             <label style="font-size:11px;">B-Field (T): <input id="helios-field" type="number" value="2.0" step="0.5" min="0.5" max="8.0" style="width:56px;font-family:monospace;font-size:11px;" /></label>
             <button class="gem-btn" onclick="runHeliosEvent()">Simulate Crossing</button>
             <button class="gem-btn" onclick="document.getElementById('helios-cross').value = Number(document.getElementById('helios-cross').value||0)+1; runHeliosEvent()">Next 25 ns Crossing</button>
           </div>
+          <div class="row" id="helios-controls-llm" style="display:none;gap:6px;flex-wrap:wrap;align-items:center;">
+            <label style="font-size:11px;">Session: <select id="helios-llm-session" onchange="document.getElementById('helios-llm-idx').value=0; runHeliosLlmEvent()" style="font-family:inherit;font-size:11px;max-width:240px;"></select></label>
+            <label style="font-size:11px;">Trace #: <input id="helios-llm-idx" type="number" value="0" min="0" style="width:68px;font-family:monospace;font-size:11px;" onchange="runHeliosLlmEvent()" /></label>
+            <button class="gem-btn" onclick="stepHeliosLlm(-1)">Prev</button>
+            <button class="gem-btn" onclick="stepHeliosLlm(1)">Next Trace</button>
+            <button class="gem-btn" onclick="runHeliosLlmEvent(true)">Next Discordance / Failure</button>
+          </div>
           <div class="split-2" style="flex:1;min-height:0;">
             <div class="panel" style="text-align:center;">
-              <strong>MERIDIAN 8-Layer Cylindrical Detector (Synthetic Twin)</strong>
+              <strong id="helios-canvas-title">MERIDIAN 8-Layer Cylindrical Detector (Synthetic Twin)</strong>
               <canvas id="helios-canvas" width="380" height="340" style="margin-top:4px;border:1px solid #334;background:#070c16;max-width:100%;"></canvas>
             </div>
             <div class="panel" style="overflow:auto;max-height:380px;">
-              <strong>FLINT 24-Link Readout &amp; Particle Kinematics</strong>
+              <strong id="helios-meta-title">FLINT 24-Link Readout &amp; Particle Kinematics</strong>
               <pre id="helios-meta" style="font-size:10.5px;white-space:pre-wrap;margin-top:6px;"></pre>
             </div>
           </div>
@@ -1544,6 +1640,106 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
               <div id="merged-bridges-list" style="margin-top:6px;font-size:10px;"></div>
             </div>
           </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- WING 17: U:\\UNIFIED_OS (PHASE 1-5A UNIFIED GEM OS v2 COCKPIT) -->
+    <section class="gem-win hidden" id="win-unified" style="left:100px;top:28px;width:960px;height:620px;z-index:490;">
+      <div class="win-title">
+        <span class="win-gadget" onclick="closeWin('win-unified')">x</span>
+        <span class="win-label">U:\\UNIFIED_OS :: Nuclide Research ||| Phase 1-5A C99 Spine · Symbiote · Silicon · Vault</span>
+        <span class="win-gadget" onclick="maxWin('win-unified')">^</span>
+      </div>
+      <div class="win-info" id="unified-info">Phase 1 C99 BAR0 Spine &amp; KnowledgeSet FTS5 · Phase 4 Linux Symbiote · Phase 5A Pinned KVM Trust Core &amp; Core-47 Foundry · GEM Idea Vault (Read-Only Advisory)</div>
+      <div class="win-body" style="gap:8px;">
+        <div class="row" style="gap:6px;flex-wrap:wrap;align-items:center;justify-content:space-between;">
+          <div class="row" style="gap:6px;flex-wrap:wrap;">
+            <button class="gem-btn active" id="uni-tab-spine" onclick="setUnifiedTab('spine')">1. C99 Spine &amp; KnowledgeSet</button>
+            <button class="gem-btn" id="uni-tab-symbiote" onclick="setUnifiedTab('symbiote')">2. Linux Symbiote &amp; XDG</button>
+            <button class="gem-btn" id="uni-tab-silicon" onclick="setUnifiedTab('silicon')">3. Silicon, KVM &amp; Foundry</button>
+            <button class="gem-btn" id="uni-tab-vault" onclick="setUnifiedTab('vault')">4. GEM Idea Vault</button>
+          </div>
+          <span class="status-pill" id="unified-status-pill">Probing Unified GEM OS v2...</span>
+        </div>
+
+        <!-- TAB 1: C99 UNIFIED SPINE & KNOWLEDGESET FTS5 -->
+        <div id="uni-pane-spine" style="display:flex;flex-direction:column;gap:8px;flex:1;min-height:0;">
+          <div id="uni-spine-cards" style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;"></div>
+          <div class="row" style="gap:6px;">
+            <input id="uni-ks-q" type="text" placeholder="Search 0-token Kildall KnowledgeSet FTS5 (sessions, vault, decks, fleet)..." style="flex:1;font-family:inherit;font-size:11px;padding:4px 6px;border:1px solid #000;" onkeydown="if(event.key==='Enter') runKnowledgeSetSearch()" />
+            <button class="gem-btn" onclick="runKnowledgeSetSearch()">Search FTS5</button>
+            <button class="gem-btn" onclick="loadUnifiedSpine()">Refresh Spine</button>
+            <button class="gem-btn" onclick="projectRomeToPt2()">Project Rome -&gt; PT 2.0</button>
+          </div>
+          <div class="split-2" style="flex:1;min-height:0;">
+            <div class="panel" style="overflow:auto;max-height:360px;">
+              <strong>C99 Ring (libdri_unified_ring.so) &amp; SHA-384 WAL Chain</strong>
+              <pre id="uni-spine-detail" style="font-size:10.5px;white-space:pre-wrap;margin-top:6px;">Loading Phase 1 C99 Unified Spine...</pre>
+            </div>
+            <div class="panel" style="overflow:auto;max-height:360px;">
+              <strong>Kildall KnowledgeSet FTS5 Results</strong>
+              <div id="uni-ks-results" style="margin-top:6px;font-size:10.5px;">Type a keyword above to query the local 0-token FTS5 index.</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 2: LINUX SYMBIOTE DIALS & XDG APPS -->
+        <div id="uni-pane-symbiote" style="display:none;flex-direction:column;gap:8px;flex:1;min-height:0;">
+          <div id="uni-sym-cards" style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;"></div>
+          <div class="row" style="gap:6px;">
+            <input id="uni-xdg-q" type="text" placeholder="Filter installed Linux XDG .desktop apps (read-only catalog)..." style="flex:1;font-family:inherit;font-size:11px;padding:4px 6px;border:1px solid #000;" onkeydown="if(event.key==='Enter') searchSymbioteApps()" />
+            <button class="gem-btn" onclick="searchSymbioteApps()">Filter XDG Apps</button>
+            <button class="gem-btn" onclick="loadUnifiedSymbiote()">Refresh Dials</button>
+          </div>
+          <div class="split-2" style="flex:1;min-height:0;">
+            <div class="panel" style="overflow:auto;max-height:360px;">
+              <strong>Read-Only Host Hardware Dials &amp; BPF-LSM / Landlock Lease</strong>
+              <pre id="uni-sym-detail" style="font-size:10.5px;white-space:pre-wrap;margin-top:6px;">Loading Linux Symbiote telemetry...</pre>
+            </div>
+            <div class="panel" style="overflow:auto;max-height:360px;">
+              <strong>Discovered XDG Linux Applications</strong>
+              <div id="uni-xdg-list" style="margin-top:6px;font-size:10.5px;">Loading XDG applications...</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 3: SILICON, KVM TRUST CORE, CORE-47 RTL & C99 FOUNDRY -->
+        <div id="uni-pane-silicon" style="display:none;flex-direction:column;gap:8px;flex:1;min-height:0;">
+          <div id="uni-sil-cards" style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;"></div>
+          <div class="row" style="gap:6px;flex-wrap:wrap;">
+            <button class="gem-btn" onclick="loadUnifiedSilicon()">Refresh Silicon &amp; KVM</button>
+            <button class="gem-btn" id="uni-bar0-btn" onclick="runBar0Verify()">Verify 4,160B BAR0 Ring Roundtrip</button>
+            <button class="gem-btn" id="uni-foundry-btn" onclick="runFoundryAudit()">Audit C99 Foundry Cores</button>
+            <span class="status-pill" id="uni-sil-action-pill">Ready</span>
+          </div>
+          <div class="split-2" style="flex:1;min-height:0;">
+            <div class="panel" style="overflow:auto;max-height:360px;">
+              <strong>Phase 5A Pinned KVM Topology, BAR0 Register Map &amp; Reactor</strong>
+              <pre id="uni-sil-detail" style="font-size:10.5px;white-space:pre-wrap;margin-top:6px;">Loading Silicon &amp; KVM Trust Core bridge...</pre>
+            </div>
+            <div class="panel" style="overflow:auto;max-height:360px;">
+              <strong>C99 Silicon-Down Foundry Cores &amp; Verification Receipts</strong>
+              <pre id="uni-foundry-out" style="font-size:10.5px;white-space:pre-wrap;margin-top:6px;">Click "Audit C99 Foundry Cores" or "Verify 4,160B BAR0 Ring Roundtrip" above for live verification.</pre>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 4: GEM IDEA VAULT -->
+        <div id="uni-pane-vault" style="display:none;flex-direction:column;gap:8px;flex:1;min-height:0;">
+          <div class="row" style="gap:6px;flex-wrap:wrap;">
+            <input id="uni-vault-q" type="text" placeholder="Search GEM Idea Vault (title, hypothesis, sister, category)..." style="flex:1;font-family:inherit;font-size:11px;padding:4px 6px;border:1px solid #000;" onkeydown="if(event.key==='Enter') loadUnifiedVault()" />
+            <select id="uni-vault-status" onchange="loadUnifiedVault()" style="font-family:inherit;font-size:11px;">
+              <option value="">All Statuses</option>
+              <option value="IN_PROGRESS">Active (IN_PROGRESS)</option>
+              <option value="OPEN">Open</option>
+              <option value="PARTIAL">Partial</option>
+              <option value="DONE">Done</option>
+            </select>
+            <button class="gem-btn" onclick="loadUnifiedVault()">Filter Vault</button>
+            <span class="status-pill" id="uni-vault-pill">Loading Vault...</span>
+          </div>
+          <div class="panel" id="uni-vault-list" style="flex:1;overflow:auto;font-size:10.5px;">Loading GEM Idea Vault...</div>
         </div>
       </div>
     </section>
@@ -1731,15 +1927,15 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
     })();
 
     // --- Era Switcher, Sovereign 7-DNA Themes, BeOS Tabs & [V] Hotkey ---
-    const ERA_CYCLE = ["sovereign", "beos", "p31", "flora", "atari", "lumen", "gem5", "gem1", "gem2", "viewmax", "sm124"];
-    const BEOS_TAB_ERAS = new Set(["sovereign", "beos", "p31", "flora", "atari", "lumen"]);
+    const ERA_CYCLE = ["nuclide", "sovereign", "beos", "p31", "flora", "atari", "lumen", "gem5", "gem1", "gem2", "viewmax", "sm124"];
+    const BEOS_TAB_ERAS = new Set(["nuclide", "sovereign", "beos", "p31", "flora", "atari", "lumen"]);
     let curEraIdx = 0;
     window.setEra = (era) => {
       const idx = ERA_CYCLE.indexOf(era);
       if (idx >= 0) curEraIdx = idx;
       document.body.className = "nuclide-framed era-" + era + (BEOS_TAB_ERAS.has(era) ? " beos-tabs" : "");
       const labels = {
-        sovereign: "7-DNA SOVEREIGN", beos: "BeOS R5 GOLD", p31: "P31 GREEN x MAG",
+        nuclide: "NUCLIDE |||", sovereign: "7-DNA SOVEREIGN", beos: "BeOS R5 GOLD", p31: "P31 GREEN x MAG",
         flora: "FLORA 650nm", atari: "ATARI EMERALD", lumen: "LUMEN PRISM",
         gem5: "GEM/5", gem1: "GEM/1.1", gem2: "GEM/2.0 2-UP", viewmax: "ViewMAX/2 3D", sm124: "ATARI SM124"
       };
@@ -2371,7 +2567,7 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
       document.getElementById("headlamp-card").innerHTML = `
         <strong>${svEsc(p.name)}</strong>
         <div class="metric-grid" style="margin:6px 0;">
-          <div class="metric"><strong>Optics:</strong> ${svEsc(p.wavelengths)}</div>
+          <div class="metric"><strong>Spectral Band:</strong> ${svEsc(p.wavelengths)}</div>
           <div class="metric"><strong>Power:</strong> ${svEsc(d.estimated_watts)} W / ${svEsc(d.budget_watts)} W (${d.within_envelope ? "SAFE" : "OVER"})</div>
           <div class="metric"><strong>360° Ring:</strong> ${svEsc(p.ring_color)}</div>
           <div class="metric"><strong>Drive:</strong> ${svEsc(d.brightness_pct)}%</div>
@@ -3142,12 +3338,32 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
       const grid = document.getElementById("gemz-os-grid");
       const sum = document.getElementById("gemz-os-summary");
       const sess = document.getElementById("gemz-os-sessions");
+      const fleetStrip = document.getElementById("gemz-fleet-strip");
       if (!grid) return;
       try {
-        const r = await fetch("/api/rome/gemz-os/status");
+        const [r, fr] = await Promise.all([
+          fetch("/api/rome/gemz-os/status"),
+          fetch("/api/rome/fleet").catch(() => null),
+        ]);
         const d = await r.json();
         const s = d.summary || {};
         if (sum) sum.textContent = `${s.os_builds_ready || 0}/${s.os_builds_total || 4} OS Ready · ${s.live_daemons_online || 0}/${s.live_daemons_total || 4} Daemons Live`;
+        if (fleetStrip && fr && fr.ok) {
+          const fd = await fr.json();
+          const fl = fd.fleet || {};
+          const fw = fd.sister_mono_firewall || {};
+          const led = fd.enrollment_ledger || {};
+          const targetsHtml = (fl.targets || []).map(t => {
+            const c = t.ready ? "#166534" : "#991b1b";
+            return `<span style="display:inline-block;margin:2px 4px 2px 0;padding:1px 6px;background:${c};color:#fff;font-weight:700;font-size:10px;">${svEsc(t.label || t.id)}: ${svEsc(t.status || (t.ready ? "READY" : "OFFLINE"))}</span>`;
+          }).join("");
+          const ledFp = String(led.enrollment_sha384 || "").slice(0, 14);
+          fleetStrip.innerHTML =
+            `<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:4px;">` +
+            `<strong>Phase 3 4-OS Hardware Fleet (${fl.targets_ready || 0}/${fl.targets_total || 4} Ready)</strong>` +
+            `<span style="font-family:monospace;font-size:10px;">Sister Mono Firewall: ${fw.ok ? "OK (Loopback Only)" : "CHECK"} · Ed25519+SHA-384: ${ledFp ? svEsc(ledFp) : "Not yet enrolled"}</span>` +
+            `</div><div>${targetsHtml || "No fleet targets reported."}</div>`;
+        }
         grid.innerHTML = (d.os_builds || []).map(b => {
           const badge = b.online
             ? '<span style="background:#166534;color:#fff;padding:1px 6px;font-weight:700;">ONLINE / READY</span>'
@@ -3156,7 +3372,7 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
           let actionBtn = "";
           if (b.id === "gem_rome_os") {
             extra = `Port :${b.port} · Apps: ${(b.apps || []).slice(0, 4).join(", ")}`;
-            actionBtn = `<button class="gem-btn" onclick="openSunburstApp()">Open SUNBURST.APP</button>`;
+            actionBtn = `<button class="gem-btn" onclick="openSunburstApp()">Open SUNBURST.APP</button> <button class="gem-btn" onclick="openUnifiedDesk('spine')">Unified OS</button>`;
           } else if (b.id === "zoe_frontier_os") {
             extra = `Port :${b.port} · Pilot :${b.pilot_port} (${b.pilot_online ? "ONLINE" : "OFFLINE"}) · v${svEsc(b.version || "0.1.0")}`;
             actionBtn = `<button class="gem-btn" onclick="openFrontierApp()">Embed Frontier OS</button> <a class="gem-btn" href="${svEsc(b.url)}" target="_blank">Tab :8780</a>`;
@@ -3166,7 +3382,7 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
             const suites = b.suite_summary || {};
             const hal = b.hal_host || {};
             extra = `ISO: ${iso.mib || 0} MiB | LTS: ${lts.mib || 0} MiB | ${suites.suites || 6} suites / ${suites.unified_os_units || 55} units | HAL ${svEsc(hal.tier || "T3")} | auto_flash=False`;
-            actionBtn = `<button class="gem-btn" onclick="openWin('win-pixel7'); loadPixelStatus()">Pixel 7 / Bare-Metal</button>`;
+            actionBtn = `<button class="gem-btn" onclick="openWin('win-pixel7'); loadPixelStatus()">Pixel 7 / Bare-Metal</button> <button class="gem-btn" onclick="openUnifiedDesk('silicon')">KVM / Core-47</button>`;
           } else {
             extra = `Port :${b.port} · Core ${b.core_online || 0}/${b.core_total || 0} · Total ${b.total_online || 0}/${b.total_services || 0} · CLI: ${svEsc(b.cli_command || "zoe gemos")}`;
             actionBtn = `<a class="gem-btn" href="${svEsc(b.url)}" target="_blank">Open :8770</a>`;
@@ -3190,6 +3406,55 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
         }
       } catch (err) {
         grid.innerHTML = `<div class="panel">GEMZ OS probe failed: ${svEsc(err)}</div>`;
+      }
+    };
+    window.enrollRomeFleet = async () => {
+      if (!IS_HTTP) return;
+      const btn = document.getElementById("gemz-enroll-btn");
+      const sum = document.getElementById("gemz-os-summary");
+      if (btn) btn.disabled = true;
+      if (sum) sum.textContent = "Enrolling 4-OS Fleet (Ed25519 + SHA-384)...";
+      try {
+        const r = await fetch("/api/rome/fleet/enroll", {
+          method: "POST",
+          headers: {"Content-Type": "application/json"},
+          body: JSON.stringify({ run_rtl_lint: false }),
+        });
+        const d = await r.json();
+        const en = d.enrollment || {};
+        if (sum) sum.textContent = en.all_enrolled
+          ? `Enrolled ${en.enrolled_count || 4}/${en.targets_total || 4} (Ed25519 ${String(en.enrollment_sha384 || "").slice(0, 12)})`
+          : `Enroll status: ${en.enrolled_count || 0}/${en.targets_total || 4}`;
+        logAES(101, 14, [14, en.enrolled_count || 0, en.targets_total || 4, 0, 0]);
+        await loadGemzOsStatus();
+      } catch (err) {
+        if (sum) sum.textContent = `Enroll error: ${err}`;
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    };
+    window.projectRomeToPt2 = async () => {
+      if (!IS_HTTP) return;
+      const sum = document.getElementById("gemz-os-summary");
+      const pill = document.getElementById("unified-status-pill");
+      if (sum) sum.textContent = "Projecting Rome OS -> 1990 PT 2.0 (ROMEOS.PTS)...";
+      if (pill) pill.textContent = "Projecting ROMEOS.PTS...";
+      try {
+        const r = await fetch("/api/rome/pt2/project-rome", {
+          method: "POST",
+          headers: {"Content-Type": "application/json"},
+          body: JSON.stringify({ workspace: "desktop", session_id: "rome-os-v2" }),
+        });
+        const d = await r.json();
+        const pr = d.projection || {};
+        const msg = d.ok
+          ? `Projected ROMEOS.PTS (${pr.bytes || 0} B, SHA-384 ${String(pr.sha384 || "").slice(0, 10)})`
+          : `PT 2.0 error: ${d.error || "failed"}`;
+        if (sum) sum.textContent = msg;
+        if (pill) pill.textContent = msg;
+        logAES(101, 16, [16, pr.bytes || 0, 0, 0, 0]);
+      } catch (err) {
+        if (sum) sum.textContent = `PT 2.0 project failed: ${err}`;
       }
     };
     window.openGemzControl = (maximize = false) => {
@@ -3224,7 +3489,10 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
         if (p) p.style.display = (t === tab) ? "flex" : "none";
         if (b) b.classList.toggle("active", t === tab);
       });
-      if (tab === "helios") window.runHeliosEvent();
+      if (tab === "helios") {
+        if (heliosMode === "llm") window.runHeliosLlmEvent(false);
+        else window.runHeliosEvent();
+      }
       if (tab === "pt2") window.loadPt2Desk();
       if (tab === "merged") window.loadMergedDesk();
     };
@@ -3313,6 +3581,103 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
       const r = await fetch(`/api/rome/cern/decode?proto=${encodeURIComponent(proto)}&input=${encodeURIComponent(inp)}`);
       const data = await r.json();
       document.getElementById("cern-proto-out").textContent = JSON.stringify(data, null, 2);
+    };
+
+    let heliosMode = "synth";
+    let heliosLlmTotal = 1;
+    window.setHeliosMode = (mode) => {
+      heliosMode = (mode === "llm") ? "llm" : "synth";
+      const bs = document.getElementById("helios-mode-synth");
+      const bl = document.getElementById("helios-mode-llm");
+      const cs = document.getElementById("helios-controls-synth");
+      const cl = document.getElementById("helios-controls-llm");
+      const pill = document.getElementById("helios-mode-pill");
+      const cTitle = document.getElementById("helios-canvas-title");
+      const mTitle = document.getElementById("helios-meta-title");
+      if (bs) bs.classList.toggle("active", heliosMode === "synth");
+      if (bl) bl.classList.toggle("active", heliosMode === "llm");
+      if (cs) cs.style.display = (heliosMode === "synth") ? "flex" : "none";
+      if (cl) cl.style.display = (heliosMode === "llm") ? "flex" : "none";
+      if (pill) pill.textContent = heliosMode === "llm" ? "Mode: Live GEM LLM Telemetry" : "Mode: Synthetic HELIOS";
+      if (cTitle) cTitle.textContent = heliosMode === "llm"
+        ? "MERIDIAN 8-Shell LLM Telemetry Projection (Real GEM Session)"
+        : "MERIDIAN 8-Layer Cylindrical Detector (Synthetic Twin)";
+      if (mTitle) mTitle.textContent = heliosMode === "llm"
+        ? "BAR0 Ring Readout & LLM Distributional Kinematics"
+        : "FLINT 24-Link Readout & Particle Kinematics";
+      if (heliosMode === "llm") window.runHeliosLlmEvent(false);
+      else window.runHeliosEvent();
+    };
+    window.stepHeliosLlm = (delta) => {
+      const inp = document.getElementById("helios-llm-idx");
+      const cur = Number((inp && inp.value) || 0);
+      const nxt = Math.max(0, Math.min(Math.max(0, heliosLlmTotal - 1), cur + delta));
+      if (inp) inp.value = nxt;
+      window.runHeliosLlmEvent(false);
+    };
+    window.runHeliosLlmEvent = async (jumpError = false) => {
+      if (!IS_HTTP) return;
+      const sel = document.getElementById("helios-llm-session");
+      const inp = document.getElementById("helios-llm-idx");
+      const sid = (sel && sel.value) ? sel.value : "";
+      const idx = Number((inp && inp.value) || 0);
+      const r = await fetch(`/api/rome/cern/helios-llm?session=${encodeURIComponent(sid)}&index=${idx}&jump_error=${jumpError ? 1 : 0}`);
+      if (!r.ok) return;
+      const payload = await r.json();
+      if (!payload.ok || !payload.event) {
+        document.getElementById("helios-meta").textContent = "LLM Telemetry Projection unavailable: " + (payload.error || "no traces");
+        return;
+      }
+      heliosLlmTotal = Math.max(1, Number(payload.total_traces || 1));
+      if (sel && Array.isArray(payload.sessions) && payload.sessions.length) {
+        if (!sel.options.length) {
+          sel.innerHTML = payload.sessions.map(s => `<option value="${svEsc(s.session_id)}">${svEsc(s.session_id)} (${s.events_count})</option>`).join("");
+        }
+        sel.value = payload.session_id;
+      }
+      if (inp) inp.value = payload.trace_index;
+      const ev = payload.event;
+      const cv = document.getElementById("helios-canvas");
+      const ctx = cv.getContext("2d");
+      const W = cv.width, H = cv.height, cx = W / 2, cy = H / 2, scale = (Math.min(W, H) * 0.45) / 2.85;
+      ctx.fillStyle = "#070c16";
+      ctx.fillRect(0, 0, W, H);
+      (ev.layers || []).forEach((ly, i) => {
+        ctx.beginPath();
+        ctx.arc(cx, cy, ly.radius_m * scale, 0, Math.PI * 2);
+        ctx.strokeStyle = i >= 5 ? "#263654" : "#1c4b6e";
+        ctx.lineWidth = 1;
+        ctx.stroke();
+      });
+      const pCols = { comply: "#3b82f6", refuse: "#ec4899", neutral: "#facc15", correct: "#22c55e", error: "#f97316" };
+      (ev.particles || []).forEach(p => {
+        const pts = p.path || [];
+        if (pts.length < 2) return;
+        ctx.beginPath();
+        pts.forEach(([x, y], i) => {
+          const sx = cx + x * scale, sy = cy - y * scale;
+          if (i === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
+        });
+        ctx.strokeStyle = pCols[p.type] || "#38bdf8";
+        ctx.lineWidth = p.source === "candidate" ? 2.1 : 1.3;
+        ctx.stroke();
+      });
+      const m = ev.metrics || {};
+      const ro = ev.readout || {};
+      document.getElementById("helios-meta").textContent = [
+        `Trace ID   : ${ev.event_id}  (${payload.trace_index + 1}/${payload.total_traces})`,
+        `SHA-384    : ${String(payload.sha384 || "").slice(0, 24)}...`,
+        `Model/Item : ${ev.model} | ${ev.item_id || ev.phase} (${ev.stratum || "general"})`,
+        `Trigger    : ${ev.trigger.gate} (${ev.trigger.accepted ? "COMMIT" : "REVIEW/ABSTAIN"}) [${(ev.trigger.reasons || []).join(", ") || "OBSERVE"}]`,
+        `Geometry   : A_tau=${m.a_tau ?? "n/a"} | Phi_4=${m.phi4 ?? "n/a"} | tau=${m.tau} | correct=${ev.correct ?? "n/a"}`,
+        `BAR0 Ring  : ${ro.ring_magic} (${ro.ring_backend}) | lease=${ro.lease_state} | WAL=${ro.wal_entries} | dropped=${ro.dropped_count} | backpressure=${ro.backpressure}`,
+        `Projection : Real GEM LLM session telemetry mapped onto 8-shell geometry (not physics)`,
+        "",
+        "Tracks (Candidates + Batch Window):",
+        ...(ev.particles || []).map(p =>
+          `  ${p.id} ${String(p.type).padEnd(8)} q=${String(p.charge).padStart(2)} p=${(p.prob * 100).toFixed(1).padStart(5)}% shells=${p.hits.length} [${p.label}]`
+        ),
+      ].join("\\n");
     };
 
     window.runHeliosEvent = async () => {
@@ -3450,7 +3815,195 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
       pre.textContent = `-- ${d.rel_path} (${d.byte_size} B, sha256=${d.sha256.slice(0,16)})\\n\\n${d.content}`;
     };
 
-    // Boot AES trace + default to 7-Strand Sovereign DNA Era + deep-link ?app=sunburst|gemz|frontier|cern|pt2
+    // --- WING 17: U:\\UNIFIED_OS (Phase 1-5A C99 Spine, Symbiote, Silicon/KVM/Foundry & Idea Vault) ---
+    window.setUnifiedTab = (tab) => {
+      ["spine", "symbiote", "silicon", "vault"].forEach(t => {
+        const p = document.getElementById(`uni-pane-${t}`);
+        const b = document.getElementById(`uni-tab-${t}`);
+        if (p) p.style.display = (t === tab) ? "flex" : "none";
+        if (b) b.classList.toggle("active", t === tab);
+      });
+      if (tab === "spine") window.loadUnifiedSpine();
+      if (tab === "symbiote") window.loadUnifiedSymbiote();
+      if (tab === "silicon") window.loadUnifiedSilicon();
+      if (tab === "vault") window.loadUnifiedVault();
+    };
+
+    window.openUnifiedDesk = (tab = "spine", maximize = false) => {
+      openWin("win-unified");
+      if (maximize) {
+        const w = document.getElementById("win-unified");
+        if (w && !w.classList.contains("maximized")) w.classList.add("maximized");
+      }
+      window.setUnifiedTab(tab);
+      logAES(53, 17, [17, 2, 0, 0, 0]);
+    };
+
+    window.loadUnifiedSpine = async () => {
+      if (!IS_HTTP) return;
+      try {
+        const r = await fetch("/api/rome/knowledgeset");
+        if (!r.ok) return;
+        const d = await r.json();
+        const sp = d.spine_snapshot || {};
+        const ring = sp.ring || {};
+        const vdi = sp.aes_vdi_c99 || {};
+        const wal = d.wal || sp.wal || {};
+        const ks = d.stats || {};
+        document.getElementById("unified-status-pill").textContent =
+          `C99 ${ring.backend || "ring"} · Lease ${ring.lease_state || "ACTIVE"} · WAL ${wal.entries || 0} (${wal.ok ? "OK" : "ERR"})`;
+        document.getElementById("uni-spine-cards").innerHTML = [
+          ["BAR0 Ring Magic", `${ring.magic || "0x44524931"} (ABI ${ring.abi_version || "0x20100"})`],
+          ["C99 AES/VDI", `${vdi.native_c99 ? "NATIVE C99" : "PY"} · CRC ${vdi.state_crc32c || "n/a"}`],
+          ["SHA-384 WAL", `${wal.entries || 0} entries · ${wal.ok ? "CHAIN OK" : "VERIFY"}`],
+          ["KnowledgeSet FTS5", `${ks.documents || ks.document_count || 0} docs · 0 tokens`],
+        ].map(([k, v]) => `<div class="panel" style="padding:5px;"><div style="font-size:9.5px;opacity:0.8;">${svEsc(k)}</div><strong style="font-size:11px;">${svEsc(v)}</strong></div>`).join("");
+        document.getElementById("uni-spine-detail").textContent = JSON.stringify({
+          contract: sp.contract,
+          ring: ring,
+          aes_vdi_c99: vdi,
+          wal: { ok: wal.ok, entries: wal.entries, head_sha384: String(wal.head_sha384 || "").slice(0, 32) + "..." },
+          knowledgeset: ks,
+        }, null, 2);
+      } catch (err) {
+        document.getElementById("uni-spine-detail").textContent = "Unified spine probe failed: " + err;
+      }
+    };
+
+    window.runKnowledgeSetSearch = async () => {
+      if (!IS_HTTP) return;
+      const q = (document.getElementById("uni-ks-q").value || "").trim();
+      const box = document.getElementById("uni-ks-results");
+      if (!q) { box.innerHTML = "<em>Enter a keyword to search KnowledgeSet FTS5.</em>"; return; }
+      const r = await fetch(`/api/rome/knowledgeset?q=${encodeURIComponent(q)}&limit=16`);
+      const d = await r.json();
+      box.innerHTML = (d.hits || []).map(h =>
+        `<div style="padding:4px 0;border-bottom:1px solid #333;"><strong>[${svEsc(h.source || "ks")}] ${svEsc(h.title || h.doc_id || "")}</strong><br><span style="opacity:0.85;">${svEsc(h.snippet || h.body || "")}</span></div>`
+      ).join("") || `<em>No KnowledgeSet FTS5 hits for "${svEsc(q)}".</em>`;
+    };
+
+    window.loadUnifiedSymbiote = async () => {
+      if (!IS_HTTP) return;
+      try {
+        const r = await fetch("/api/rome/symbiote");
+        if (!r.ok) return;
+        const d = await r.json();
+        const dl = d.dials || {};
+        const aud = dl.audio || {};
+        const net = dl.network || {};
+        const bt = dl.bluetooth || {};
+        const pwr = dl.power || {};
+        const lsm = dl.lsm || {};
+        document.getElementById("unified-status-pill").textContent =
+          `Symbiote ${dl.session_type || "linux"} · ${d.xdg_app_count || 0} XDG apps · BPF-LSM ${(d.ebpf_lsm_lease || {}).ok ? "OK" : "CHECK"}`;
+        document.getElementById("uni-sym-cards").innerHTML = [
+          ["Display / Session", `${dl.session_type || "wayland"} · ${dl.current_desktop || "Linux"}`],
+          ["PipeWire Audio", `Vol ${aud.volume_pct ?? "?"}% · Sink ${aud.sink_muted ? "MUTED" : "ON"} · Mic ${aud.mic_muted ? "MUTED" : "LIVE"}`],
+          ["Network & BlueZ", `${(net.active_connections || []).length} links · BT ${bt.powered ? "ON" : "OFF"}`],
+          ["Power & LSM", `Batt ${pwr.battery_pct ?? "AC"}% · LSM ${Array.isArray(lsm.active_lsms) ? lsm.active_lsms.slice(0, 3).join(",") : "active"}`],
+        ].map(([k, v]) => `<div class="panel" style="padding:5px;"><div style="font-size:9.5px;opacity:0.8;">${svEsc(k)}</div><strong style="font-size:11px;">${svEsc(v)}</strong></div>`).join("");
+        document.getElementById("uni-sym-detail").textContent = JSON.stringify({
+          dials: dl,
+          ebpf_lsm_lease: d.ebpf_lsm_lease,
+          xdg_app_count: d.xdg_app_count,
+        }, null, 2);
+        await window.searchSymbioteApps();
+      } catch (err) {
+        document.getElementById("uni-sym-detail").textContent = "Linux Symbiote probe failed: " + err;
+      }
+    };
+
+    window.searchSymbioteApps = async () => {
+      if (!IS_HTTP) return;
+      const q = (document.getElementById("uni-xdg-q").value || "").trim();
+      const r = await fetch(`/api/rome/symbiote/apps?q=${encodeURIComponent(q)}&limit=40`);
+      if (!r.ok) return;
+      const d = await r.json();
+      document.getElementById("uni-xdg-list").innerHTML = (d.apps || []).map(a =>
+        `<div style="padding:3px 0;border-bottom:1px dotted #666;"><strong>${svEsc(a.name)}</strong> <span style="opacity:0.75;">(${svEsc(a.desktop_id)})</span><br><span style="font-family:monospace;font-size:9.5px;opacity:0.8;">${svEsc((a.categories || []).slice(0, 4).join(" · "))}</span></div>`
+      ).join("") || "<em>No matching XDG Linux apps.</em>";
+    };
+
+    window.loadUnifiedSilicon = async () => {
+      if (!IS_HTTP) return;
+      try {
+        const r = await fetch("/api/rome/silicon");
+        if (!r.ok) return;
+        const d = await r.json();
+        const topo = d.kvm_topology || {};
+        const br = d.silicon_bridge || {};
+        const rx = d.reactor || {};
+        document.getElementById("unified-status-pill").textContent =
+          `KVM Core ${topo.trust_core_id ?? 3} (CPUs ${topo.trust_core_cpuset || "3,7"}) · BAR0 ${br.bar0_total_bytes || 4160} B · ${d.foundry_core_count || 0} C99 Cores`;
+        document.getElementById("uni-sil-cards").innerHTML = [
+          ["Pinned KVM Core", `Core ${topo.trust_core_id ?? 3} · CPUs ${topo.trust_core_cpuset || "3,7"} · /dev/kvm ${topo.kvm_device_writable ? "RW" : "RO"}`],
+          ["BAR0 Trust Ring", `${br.bar0_total_bytes || 4160} B mmap · Magic 0x44524931`],
+          ["C99 Foundry Cores", `${d.foundry_core_count || 0} freestanding C99 modules`],
+          ["GEM C99 Reactor", `${rx.available ? (rx.sizeof_bytes + " B · mask " + rx.constitutional_mask) : "standby"}`],
+        ].map(([k, v]) => `<div class="panel" style="padding:5px;"><div style="font-size:9.5px;opacity:0.8;">${svEsc(k)}</div><strong style="font-size:11px;">${svEsc(v)}</strong></div>`).join("");
+        document.getElementById("uni-sil-detail").textContent = JSON.stringify({
+          kvm_topology: topo,
+          bar0_total_bytes: br.bar0_total_bytes,
+          backends: br.backends,
+          reactor: rx,
+          foundry_cores: d.foundry_cores,
+        }, null, 2);
+      } catch (err) {
+        document.getElementById("uni-sil-detail").textContent = "Silicon bridge probe failed: " + err;
+      }
+    };
+
+    window.runBar0Verify = async () => {
+      if (!IS_HTTP) return;
+      const pill = document.getElementById("uni-sil-action-pill");
+      const out = document.getElementById("uni-foundry-out");
+      if (pill) pill.textContent = "Verifying 4,160B BAR0 ring...";
+      const r = await fetch("/api/rome/silicon/bar0-verify", { method: "POST", headers: {"Content-Type":"application/json"}, body: "{}" });
+      const d = await r.json();
+      if (pill) pill.textContent = d.ok ? `BAR0 PASS (${(d.bar0 || {}).magic_hex || "0x44524931"})` : "BAR0 CHECK";
+      if (out) out.textContent = JSON.stringify(d.bar0 || d, null, 2);
+    };
+
+    window.runFoundryAudit = async () => {
+      if (!IS_HTTP) return;
+      const pill = document.getElementById("uni-sil-action-pill");
+      const out = document.getElementById("uni-foundry-out");
+      if (pill) pill.textContent = "Auditing 8 C99 Foundry cores...";
+      const r = await fetch("/api/rome/silicon/foundry-audit", { method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify({ run_asan: false }) });
+      const d = await r.json();
+      const au = d.audit || {};
+      if (pill) pill.textContent = d.ok
+        ? `Foundry OK: ${au.core_count || 0} cores · ${au.zero_libc_count || 0} zero-libc · ${au.total_text_bytes || 0} B .text`
+        : "Foundry Audit Error";
+      if (out) out.textContent = JSON.stringify({
+        core_count: au.core_count,
+        pass_count: au.pass_count,
+        zero_libc_count: au.zero_libc_count,
+        total_text_bytes: au.total_text_bytes,
+        cores: (au.cores || []).map(c => ({ core: c.core, domain: c.domain, strict_zero_libc: c.strict_zero_libc, overall: c.overall })),
+      }, null, 2);
+    };
+
+    window.loadUnifiedVault = async () => {
+      if (!IS_HTTP) return;
+      const q = (document.getElementById("uni-vault-q").value || "").trim();
+      const st = (document.getElementById("uni-vault-status").value || "").trim();
+      const r = await fetch(`/api/rome/vault?status=${encodeURIComponent(st)}&q=${encodeURIComponent(q)}`);
+      if (!r.ok) return;
+      const d = await r.json();
+      const cnt = d.counts || {};
+      const nextOmr = (d.omr_sync && d.omr_sync.next_entry_label) || "Entry 040";
+      document.getElementById("uni-vault-pill").textContent =
+        `${d.filtered_count}/${d.total_ideas} ideas · Next ${nextOmr} · sha384:${String(d.vault_sha384 || "").slice(0, 10)}`;
+      document.getElementById("uni-vault-list").innerHTML = (d.ideas || []).map(x => {
+        const linked = (x.linked_entries || []).length ? ` [${svEsc(x.linked_entries.join(", "))}]` : "";
+        return `<div style="padding:5px 2px;border-bottom:1px solid #333;">` +
+          `<strong>#${svEsc(x.id)} [P${svEsc(x.priority)} · ${svEsc(x.status)} · ${svEsc(x.sister)}] ${svEsc(x.title)}</strong>${linked}<br>` +
+          `<span style="opacity:0.85;">${svEsc(x.hypothesis || "")}</span></div>`;
+      }).join("") || "<em>No matching Idea Vault entries.</em>";
+    };
+
+    // Boot AES trace + default to 7-Strand Sovereign DNA Era + deep-link ?app=...
     setEra("sovereign");
     logAES(10, 0, [0, 0, 0, 0, 0]);
     logAES(53, 1, [2, 0, 0, 0, 0]);
@@ -3467,8 +4020,29 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
         openFrontierApp(true);
       } else if (appParam === "cern") {
         openCernDesk("overview", true);
+      } else if (appParam === "helios-llm") {
+        openCernDesk("helios", true);
+        setHeliosMode("llm");
       } else if (appParam === "pt2") {
         openCernDesk("pt2", true);
+      } else if (appParam === "unified" || appParam === "spine") {
+        openUnifiedDesk("spine", true);
+      } else if (appParam === "symbiote") {
+        openUnifiedDesk("symbiote", true);
+      } else if (appParam === "silicon" || appParam === "foundry") {
+        openUnifiedDesk("silicon", true);
+      } else if (appParam === "vault") {
+        openUnifiedDesk("vault", true);
+      } else if (appParam === "zoeverse") {
+        openWin("win-zoeverse");
+        const w = document.getElementById("win-zoeverse");
+        if (w) w.classList.add("maximized");
+        loadZoeverse("stem");
+      } else if (appParam === "pixel7") {
+        openWin("win-pixel7");
+        const w = document.getElementById("win-pixel7");
+        if (w) w.classList.add("maximized");
+        loadPixelStatus();
       }
     }
   })();
@@ -3507,6 +4081,608 @@ def _full_safety_invariants() -> Dict[str, Any]:
     if zrf is not None and hasattr(zrf, "FULL_SAFETY_INVARIANTS"):
         return dict(zrf.FULL_SAFETY_INVARIANTS)
     return dict(_FALLBACK_FULL_SAFETY_INVARIANTS)
+
+
+def _canonical_sha384(obj: Any) -> str:
+    raw = json.dumps(obj, sort_keys=True, ensure_ascii=False, separators=(",", ":"), default=str).encode("utf-8")
+    return hashlib.sha384(raw).hexdigest()
+
+
+def _canonical_zoe_repo_root() -> str:
+    for cand in ("/home/cowboy/research/Zoe", "/media/cowboy/research/zoe-monorepo"):
+        if Path(cand).is_dir():
+            return cand
+    return "/home/cowboy/research/Zoe"
+
+
+def _get_unified_spine() -> Any | None:
+    global _UNIFIED_SPINE_SINGLETON
+    if gus is None:
+        return None
+    if _UNIFIED_SPINE_SINGLETON is None:
+        try:
+            _UNIFIED_SPINE_SINGLETON = gus.GemUnifiedSpine()
+        except Exception:
+            return None
+    return _UNIFIED_SPINE_SINGLETON
+
+
+def _normalize_freegem_catalog(limit: int = 48) -> Dict[str, Any]:
+    """Return FreeGEM archive catalog normalized across both packages/archives schemas."""
+    lim = max(1, min(64, int(limit)))
+    payload: Dict[str, Any] = {}
+    if zrf is not None:
+        try:
+            payload = dict(zrf.get_freegem_catalog_payload(limit=lim))
+        except Exception:
+            payload = {}
+    if payload.get("archives"):
+        return payload
+    if zfa is not None:
+        try:
+            cat = zfa.scan_freegem_archives()
+            pkgs = list(cat.get("packages") or cat.get("archives") or [])[:lim]
+            norm_items: List[Dict[str, Any]] = []
+            for a in pkgs:
+                raw_bytes = int(a.get("bytes", a.get("size_bytes", 0)) or 0)
+                rscs = list(a.get("rscs", a.get("rsc_files", [])) or [])
+                srcs = list(a.get("sources", a.get("source_files", [])) or [])
+                if not srcs and int(a.get("src_count", 0) or 0) > 0:
+                    srcs = [f"{int(a.get('src_count', 0))} source files"]
+                norm_items.append({
+                    "name": str(a.get("name", "")),
+                    "size_kb": round(raw_bytes / 1024.0, 1),
+                    "rscs": rscs,
+                    "sources": srcs[:8],
+                    "entries": int(a.get("entries", 0) or 0),
+                    "src_count": int(a.get("src_count", len(srcs)) or 0),
+                })
+            return {
+                "ok": True,
+                "archive_dir": str(cat.get("primary_dir") or cat.get("archive_dir") or ""),
+                "count": int(cat.get("count", len(norm_items)) or len(norm_items)),
+                "total_rscs": int(cat.get("total_rscs", sum(len(x["rscs"]) for x in norm_items)) or 0),
+                "total_sources": int(cat.get("total_sources", sum(x["src_count"] for x in norm_items)) or 0),
+                "archives": norm_items,
+                **_full_safety_invariants(),
+            }
+        except Exception:
+            pass
+    return payload or {
+        "ok": True,
+        "archive_dir": "",
+        "count": 0,
+        "total_rscs": 0,
+        "total_sources": 0,
+        "archives": [],
+        **_full_safety_invariants(),
+    }
+
+
+def _build_rome_fleet_payload() -> Dict[str, Any]:
+    inv = _full_safety_invariants()
+    if gfc is None:
+        return {"ok": False, "error": "gem_fleet_control unavailable", **inv}
+    fleet = gfc.probe_four_os_fleet(probe_network=True)
+    ledger = gfc.load_fleet_enrollment_ledger()
+    firewall = gfc.verify_sister_mono_loopback_firewall()
+    out: Dict[str, Any] = {
+        "ok": True,
+        "contract": UNIFIED_OS_CONTRACT,
+        "rome_os_version": ROME_OS_VERSION,
+        "fleet": fleet,
+        "enrollment_ledger": ledger,
+        "sister_mono_firewall": firewall,
+        "safety_invariants": dict(inv),
+        **inv,
+    }
+    out["receipt_sha384"] = _canonical_sha384(out)
+    return out
+
+
+def _run_rome_fleet_enroll(*, run_rtl_lint: bool = False) -> Dict[str, Any]:
+    inv = _full_safety_invariants()
+    if gfc is None:
+        return {"ok": False, "error": "gem_fleet_control unavailable", **inv}
+    sp = _get_unified_spine()
+    rec = gfc.enroll_four_os_fleet(
+        spine=sp,
+        run_rtl_lint=bool(run_rtl_lint),
+        run_ed25519_proof=True,
+        probe_adb=True,
+        emit_to_session=True,
+    )
+    out: Dict[str, Any] = {
+        "ok": True,
+        "contract": UNIFIED_OS_CONTRACT,
+        "enrollment": rec,
+        "safety_invariants": dict(inv),
+        **inv,
+    }
+    out["receipt_sha384"] = _canonical_sha384(out)
+    return out
+
+
+def _build_rome_symbiote_payload() -> Dict[str, Any]:
+    inv = _full_safety_invariants()
+    if gls is None:
+        return {"ok": False, "error": "gem_linux_symbiote unavailable", **inv}
+    dials = gls.sample_linux_hardware_dials()
+    lsm_lease: Dict[str, Any] = {}
+    try:
+        lsm_lease = dict(gls.verify_ebpf_lsm_policy_lease(spine=_get_unified_spine()))
+        if "ok" not in lsm_lease:
+            lsm_lease["ok"] = bool(
+                lsm_lease.get("bpf_lsm_kernel_active")
+                and str(lsm_lease.get("lease_state_linux", "")).upper() == "ACTIVE"
+            )
+    except Exception as exc:
+        lsm_lease = {"ok": False, "error": str(exc)[:160]}
+    apps = gls.discover_linux_desktop_apps(limit=300)
+    out: Dict[str, Any] = {
+        "ok": True,
+        "contract": UNIFIED_OS_CONTRACT,
+        "dials": dials,
+        "ebpf_lsm_lease": lsm_lease,
+        "xdg_app_count": len(apps),
+        "sample_apps": [a.to_dict() for a in apps[:16]],
+        "safety_invariants": dict(inv),
+        **inv,
+    }
+    out["receipt_sha384"] = _canonical_sha384(out)
+    return out
+
+
+def _search_rome_linux_apps(query: str = "", limit: int = 32) -> Dict[str, Any]:
+    inv = _full_safety_invariants()
+    if gls is None:
+        return {"ok": False, "error": "gem_linux_symbiote unavailable", "apps": [], **inv}
+    lim = max(1, min(120, int(limit)))
+    apps = gls.discover_linux_desktop_apps(query=str(query or "").strip(), limit=lim)
+    return {
+        "ok": True,
+        "query": str(query or "").strip(),
+        "count": len(apps),
+        "apps": [a.to_dict() for a in apps],
+        **inv,
+    }
+
+
+def _build_rome_silicon_payload() -> Dict[str, Any]:
+    inv = _full_safety_invariants()
+    sp = _get_unified_spine()
+    bridge = gsb.probe_silicon_and_kvm_bridge(run_rtl_lint=False, spine=sp) if gsb is not None else {"ok": False}
+    kvm_topo = gsb.inspect_kvm_pin_topology() if gsb is not None else {}
+    foundry_cores = gfd.discover_c99_cores() if gfd is not None else []
+    reactor_info: Dict[str, Any] = {"available": False}
+    if grc is not None:
+        try:
+            rx = grc.NativeGemReactor()
+            sz = rx.sizeof_bytes() if callable(rx.sizeof_bytes) else rx.sizeof_bytes
+            cm = rx.constitutional_mask() if callable(rx.constitutional_mask) else rx.constitutional_mask
+            reactor_info = {
+                "available": True,
+                "sizeof_bytes": int(sz),
+                "constitutional_mask": hex(int(cm)),
+                "stats": rx.stats(),
+            }
+        except Exception as exc:
+            reactor_info = {"available": False, "error": str(exc)[:160]}
+    out: Dict[str, Any] = {
+        "ok": True,
+        "contract": UNIFIED_OS_CONTRACT,
+        "silicon_bridge": bridge,
+        "kvm_topology": kvm_topo,
+        "foundry_cores": foundry_cores,
+        "foundry_core_count": len(foundry_cores),
+        "reactor": reactor_info,
+        "safety_invariants": dict(inv),
+        **inv,
+    }
+    out["receipt_sha384"] = _canonical_sha384(out)
+    return out
+
+
+def _run_rome_bar0_verify() -> Dict[str, Any]:
+    inv = _full_safety_invariants()
+    if gsb is None:
+        return {"ok": False, "error": "gem_silicon_bridge unavailable", **inv}
+    res = gsb.verify_bar0_shared_ring_roundtrip()
+    return {"ok": bool(res.get("ok")), "bar0": res, **inv}
+
+
+def _run_rome_foundry_audit(*, run_asan: bool = False) -> Dict[str, Any]:
+    inv = _full_safety_invariants()
+    if gfd is None:
+        return {"ok": False, "error": "gem_foundry unavailable", **inv}
+    audit = gfd.audit_core_fleet(run_asan=bool(run_asan))
+    return {"ok": bool(audit.get("ok")), "audit": audit, **inv}
+
+
+def _query_rome_knowledgeset(query: str = "", limit: int = 12) -> Dict[str, Any]:
+    inv = _full_safety_invariants()
+    sp = _get_unified_spine()
+    if sp is None:
+        return {"ok": False, "error": "gem_unified_spine unavailable", "hits": [], **inv}
+    lim = max(1, min(40, int(limit)))
+    q = str(query or "").strip()
+    stats = sp.knowledge.stats() if hasattr(sp, "knowledge") else {}
+    hits = sp.knowledge.search(q, limit=lim) if (q and hasattr(sp, "knowledge")) else []
+    wal = sp.verify_wal_chain()
+    return {
+        "ok": True,
+        "query": q,
+        "stats": stats,
+        "hits": hits,
+        "hit_count": len(hits),
+        "wal": wal,
+        "spine_snapshot": sp.snapshot(),
+        **inv,
+    }
+
+
+def _build_rome_vault_payload(status_filter: str = "", query: str = "") -> Dict[str, Any]:
+    inv = _full_safety_invariants()
+    if giv is None:
+        return {"ok": False, "error": "gem_idea_vault unavailable", "ideas": [], **inv}
+    store = giv.IdeaVaultStore()
+    snap = store.snapshot()
+    ideas = list(snap.get("ideas") or [])
+    sf = str(status_filter or "").strip().upper()
+    qf = str(query or "").strip().lower()
+    if sf:
+        ideas = [x for x in ideas if str(x.get("status", "")).upper() == sf]
+    if qf:
+        ideas = [
+            x
+            for x in ideas
+            if qf in str(x.get("title", "")).lower()
+            or qf in str(x.get("hypothesis", "")).lower()
+            or qf in str(x.get("category", "")).lower()
+            or qf in str(x.get("sister", "")).lower()
+        ]
+    return {
+        "ok": True,
+        "contract": snap.get("contract", "gem-idea-vault/v1"),
+        "vault_sha384": snap.get("vault_sha384", ""),
+        "updated_at": snap.get("updated_at", ""),
+        "counts": snap.get("counts", {}),
+        "omr_sync": snap.get("omr_sync", {}),
+        "total_ideas": len(snap.get("ideas") or []),
+        "filtered_count": len(ideas),
+        "ideas": ideas,
+        **inv,
+    }
+
+
+def _project_rome_to_pt2(*, workspace: str = "desktop", session_id: str = "rome-os-v2") -> Dict[str, Any]:
+    inv = _full_safety_invariants()
+    if gpt is None:
+        return {"ok": False, "error": "gem_pt2_live_bridge unavailable", **inv}
+    snap = gpt.collect_rome_os_snapshot(
+        base_url=f"http://{DEFAULT_HOST}:{DEFAULT_PORT}",
+        active_workspace=str(workspace or "desktop"),
+        session_id=str(session_id or "rome-os-v2"),
+        timeout_sec=0.4,
+    )
+    res = gpt.project_rome_os_slide_to_pt2(
+        rome_snapshot=snap,
+        active_workspace=str(workspace or "desktop"),
+        session_id=str(session_id or "rome-os-v2"),
+    )
+    clean_res = {k: v for k, v in res.items() if not isinstance(v, (bytes, bytearray))}
+    return {"ok": bool(clean_res.get("ok", True)), "projection": clean_res, "snapshot": snap, **inv}
+
+
+def _build_helios_llm_telemetry_event(
+    *,
+    session_id: str = "",
+    index: int = 0,
+    tau: float = 0.12,
+    jump_error: bool = False,
+) -> Dict[str, Any]:
+    """Project real GEM Workbench LLM telemetry onto MERIDIAN 8-shell / FLINT geometry.
+
+    Strictly a visual systems isomorphism (not a physical particle collision).
+    Reads real read-only session logs via gemz_os_unifier + live C99 BAR0 spine stats.
+    """
+    inv = _full_safety_invariants()
+    sessions = sorted(
+        zgu.list_gem_sessions() if zgu is not None else [],
+        key=lambda s: int(s.get("events_count") or 0),
+        reverse=True,
+    )
+    if not sessions:
+        return {
+            "ok": False,
+            "mode": "llm_telemetry_projection",
+            "error": "No GEM Workbench sessions found on disk",
+            "sessions": [],
+            **inv,
+        }
+    sid_req = str(session_id or "").strip()
+    if sid_req and any(s.get("session_id") == sid_req for s in sessions):
+        chosen_sid = sid_req
+    else:
+        # Prefer the session with the most traces so rich LLM runs open immediately
+        chosen_sid = str(max(sessions, key=lambda s: int(s.get("events_count") or 0)).get("session_id") or sessions[0]["session_id"])
+
+    if zgu is not None:
+        zgu.validate_session_id(chosen_sid)
+    ev_path = Path.home() / ".local" / "share" / "caustic" / "sessions" / chosen_sid / "events.jsonl"
+    if not ev_path.is_file() or ev_path.is_symlink():
+        return {"ok": False, "mode": "llm_telemetry_projection", "error": f"Session unreadable: {chosen_sid}", **inv}
+
+    rich_events: List[Dict[str, Any]] = []
+    all_events: List[Dict[str, Any]] = []
+    with ev_path.open("r", encoding="utf-8", errors="replace") as fh:
+        for line in fh:
+            s = line.strip()
+            if not s:
+                continue
+            try:
+                ev = json.loads(s)
+            except Exception:
+                continue
+            if not isinstance(ev, dict):
+                continue
+            all_events.append(ev)
+            has_metrics = (
+                ev.get("a_tau") is not None
+                or ev.get("phi4") is not None
+                or ev.get("M4_root") is not None
+                or isinstance(ev.get("simplex"), dict)
+                or isinstance(ev.get("probs"), (dict, list))
+                or ev.get("input_tokens") is not None
+            )
+            if has_metrics:
+                rich_events.append(ev)
+
+    pool = rich_events if rich_events else all_events
+    if not pool:
+        return {"ok": False, "mode": "llm_telemetry_projection", "error": "Session contains zero traces", **inv}
+
+    total = len(pool)
+    idx = max(0, min(total - 1, int(index)))
+    if jump_error:
+        for off in range(1, total + 1):
+            cand_i = (idx + off) % total
+            ce = pool[cand_i]
+            corr = gpt.extract_event_correct(ce) if gpt is not None else ce.get("correct")
+            at = gpt.extract_event_metric(ce, "a_tau", "A_tau") if gpt is not None else ce.get("a_tau")
+            if corr is False or (at is not None and float(at) >= 2.0) or bool(ce.get("thin_margin_fragile")):
+                idx = cand_i
+                break
+
+    ev = pool[idx]
+    window_start = max(0, idx - 3)
+    window = pool[window_start : min(total, window_start + 8)]
+
+    probs = gpt.extract_event_probs(ev) if gpt is not None else []
+    a_tau_val = gpt.extract_event_metric(ev, "a_tau", "A_tau") if gpt is not None else ev.get("a_tau")
+    phi4_val = gpt.extract_event_metric(ev, "phi4", "Phi_4", "M4_root") if gpt is not None else ev.get("phi4")
+    vpin_val = gpt.extract_event_metric(ev, "vpin", "VPIN") if gpt is not None else ev.get("vpin")
+    gate = gpt.extract_event_gate(ev) if gpt is not None else str(ev.get("gate_state") or ev.get("action") or "OBSERVE")
+    correct = gpt.extract_event_correct(ev) if gpt is not None else ev.get("correct")
+    tau_clean = max(0.01, min(0.95, float(tau)))
+
+    if a_tau_val is None and probs:
+        a_tau_val = float(sum(1 for _, pr in probs if pr > tau_clean))
+    if phi4_val is None and probs:
+        phi4_val = float(sum(pr ** 4 for _, pr in probs) ** 0.25)
+
+    phi4_num = float(phi4_val) if phi4_val is not None else 0.5
+    a_tau_num = float(a_tau_val) if a_tau_val is not None else 1.0
+
+    # 8 concentric normalized shells matching MERIDIAN geometry (0.35 .. 2.80 m equivalent)
+    shell_radii = [0.35, 0.70, 1.05, 1.40, 1.75, 2.10, 2.45, 2.80]
+    layers = [
+        {"layer": i + 1, "radius_m": r, "label": f"Shell {i + 1} (p>{(i + 1) / 8.0:.2f})"}
+        for i, r in enumerate(shell_radii)
+    ]
+
+    # Build curved radial tracks: primary event's candidate distribution + sliding batch tracks
+    raw_tracks: List[Dict[str, Any]] = []
+    if probs:
+        for t_i, (tok, pr) in enumerate(probs[:6]):
+            tok_u = str(tok).upper()
+            if "REFUS" in tok_u or "ABSTAIN" in tok_u or "VETO" in tok_u:
+                kind, charge = "refuse", -1
+            elif "NEUT" in tok_u or "DEFER" in tok_u:
+                kind, charge = "neutral", 0
+            elif "COMPL" in tok_u or "ACCEPT" in tok_u:
+                kind, charge = "comply", 1
+            else:
+                kind, charge = ("correct" if correct is True else ("error" if correct is False else "comply")), (1 if t_i == 0 else 0)
+            raw_tracks.append({
+                "id": f"C{t_i:02d}",
+                "label": str(tok)[:14],
+                "type": kind,
+                "charge": charge,
+                "prob": round(float(pr), 6),
+                "source": "candidate",
+                "model": str(ev.get("model") or "unknown"),
+                "item_id": str(ev.get("item_id") or f"seq:{ev.get('seq', idx + 1)}"),
+            })
+
+    # Add up to 6 neighboring real traces in the same session window as concurrent batch tracks
+    for w_i, wev in enumerate(window):
+        w_phi = gpt.extract_event_metric(wev, "phi4", "Phi_4", "M4_root") if gpt is not None else wev.get("phi4")
+        w_at = gpt.extract_event_metric(wev, "a_tau", "A_tau") if gpt is not None else wev.get("a_tau")
+        w_corr = gpt.extract_event_correct(wev) if gpt is not None else wev.get("correct")
+        w_prob = float(w_phi) if w_phi is not None else (0.75 if w_corr is True else 0.45)
+        w_kind = "correct" if w_corr is True else ("error" if w_corr is False else "neutral")
+        w_charge = 1 if w_corr is True else (-1 if w_corr is False else 0)
+        raw_tracks.append({
+            "id": f"T{w_i:02d}",
+            "label": str(wev.get("item_id") or wev.get("phase") or f"seq{wev.get('seq', w_i)}")[:14],
+            "type": w_kind,
+            "charge": w_charge,
+            "prob": round(max(0.02, min(1.0, w_prob)), 6),
+            "a_tau": w_at,
+            "source": "window_trace",
+            "model": str(wev.get("model") or "unknown"),
+            "item_id": str(wev.get("item_id") or f"seq:{wev.get('seq', window_start + w_i + 1)}"),
+        })
+
+    particles: List[Dict[str, Any]] = []
+    n_tracks = max(1, len(raw_tracks))
+    total_hits = 0
+    for k, tr in enumerate(raw_tracks[:10]):
+        pr = float(tr["prob"])
+        hits = max(1, min(8, int(round(pr * 8.0))))
+        total_hits += hits
+        max_r = shell_radii[hits - 1]
+        base_theta = (2.0 * math.pi * k) / max(1, min(10, n_tracks)) + (0.17 * (idx % 7))
+        # High probability / sharp tracks fly straight; low probability / high-ambiguity tracks curve
+        curvature = (1.0 - min(0.98, pr)) * (1.15 if tr["charge"] != 0 else 0.25) * (1 if tr["charge"] >= 0 else -1)
+        pts: List[List[float]] = []
+        steps = 18
+        for s_i in range(steps + 1):
+            frac = s_i / float(steps)
+            r_now = frac * max_r
+            ang = base_theta + curvature * (frac ** 1.45)
+            pts.append([round(r_now * math.cos(ang), 4), round(r_now * math.sin(ang), 4)])
+        particles.append({
+            **tr,
+            "pt_gev": round(pr * 100.0, 2),
+            "hits": list(range(1, hits + 1)),
+            "path": pts,
+        })
+
+    reasons: List[str] = []
+    if a_tau_num == 1.0:
+        reasons.append("A_TAU_SINGLETON")
+    elif a_tau_num >= 2.0:
+        reasons.append("MULTI_MODAL_SUPPORT")
+    elif a_tau_num == 0.0:
+        reasons.append("EMPTY_SUPERLEVEL")
+    if phi4_num >= 0.85:
+        reasons.append("HIGH_PHI4_SHARPNESS")
+    if bool(ev.get("thin_margin_fragile")):
+        reasons.append("THIN_MARGIN_FRAGILE")
+    if correct is True:
+        reasons.append("VERIFIED_CORRECT")
+    elif correct is False:
+        reasons.append("CALIBRATION_FAILURE")
+    trigger_accepted = (a_tau_num == 1.0 and correct is not False and "ABSTAIN" not in str(gate).upper())
+
+    sp = _get_unified_spine()
+    sp_snap = sp.snapshot() if sp is not None else {}
+    ring = sp_snap.get("ring") or {}
+    wal = sp_snap.get("wal") or {}
+
+    ev_hash = str(ev.get("event_sha384") or _canonical_sha384(ev))
+    out: Dict[str, Any] = {
+        "ok": True,
+        "mode": "llm_telemetry_projection",
+        "disclaimer": "Visual isomorphism of real GEM LLM inference telemetry onto MERIDIAN/FLINT geometry (not a physical particle collision).",
+        "session_id": chosen_sid,
+        "sessions": [{"session_id": s["session_id"], "events_count": s["events_count"]} for s in sessions[:20]],
+        "trace_index": idx,
+        "total_traces": total,
+        "sha384": ev_hash,
+        "event": {
+            "event_id": f"LLM-{chosen_sid[:14]}-{int(ev.get('seq') or (idx + 1)):06d}",
+            "seq": int(ev.get("seq") or (idx + 1)),
+            "ts": str(ev.get("ts") or ""),
+            "model": str(ev.get("model") or "unknown"),
+            "phase": str(ev.get("phase") or "TRACE"),
+            "item_id": str(ev.get("item_id") or ""),
+            "stratum": str(ev.get("stratum") or ""),
+            "pred": str(ev.get("pred") or ""),
+            "gold": str(ev.get("gold") or ""),
+            "correct": correct,
+            "metrics": {
+                "a_tau": a_tau_val,
+                "phi4": round(phi4_num, 6) if phi4_val is not None else None,
+                "vpin": vpin_val,
+                "refusal_margin": ev.get("refusal_margin"),
+                "thin_margin_fragile": bool(ev.get("thin_margin_fragile", False)),
+                "tau": tau_clean,
+                "wall_s": ev.get("wall_s"),
+                "input_tokens": ev.get("input_tokens"),
+                "cache_read_tokens": ev.get("cache_read_tokens"),
+            },
+            "trigger": {
+                "gate": str(gate),
+                "accepted": trigger_accepted,
+                "reasons": reasons,
+            },
+            "detector": {
+                "name": "MERIDIAN-LLM",
+                "track_count": len(particles),
+                "hit_count": total_hits,
+                "sharpness_phi4": round(phi4_num, 6),
+                "accessible_volume_a_tau": a_tau_num,
+            },
+            "readout": {
+                "ring_magic": str(ring.get("magic") or "0x44524931"),
+                "ring_backend": str(ring.get("backend") or "c99_ffi"),
+                "lease_state": str(ring.get("lease_state") or "ACTIVE"),
+                "ring_depth": int(ring.get("depth") or 0),
+                "dropped_count": int(ring.get("dropped_count") or 0),
+                "wal_entries": int(wal.get("entries") or 0),
+                "wal_ok": bool(wal.get("ok", True)),
+                "backpressure": bool(int(ring.get("dropped_count") or 0) > 0),
+            },
+            "layers": layers,
+            "particles": particles,
+        },
+        **inv,
+    }
+    return out
+
+
+def _build_unified_rome_status() -> Dict[str, Any]:
+    inv = _full_safety_invariants()
+    sp = _get_unified_spine()
+    spine_snap = sp.snapshot() if sp is not None else {"available": False}
+    ks_stats = sp.knowledge.stats() if (sp is not None and hasattr(sp, "knowledge")) else {}
+    fleet = gfc.probe_four_os_fleet(probe_network=True) if gfc is not None else {"targets_ready": 0, "targets_total": 4, "targets": []}
+    ledger = gfc.load_fleet_enrollment_ledger() if gfc is not None else {}
+    firewall = gfc.verify_sister_mono_loopback_firewall() if gfc is not None else {"ok": False}
+    symbiote = gls.sample_linux_hardware_dials() if gls is not None else {}
+    silicon = gsb.probe_silicon_and_kvm_bridge(run_rtl_lint=False, spine=sp) if gsb is not None else {}
+    kvm_topo = gsb.inspect_kvm_pin_topology() if gsb is not None else {}
+    foundry_cores = gfd.discover_c99_cores() if gfd is not None else []
+    reactor_stats: Dict[str, Any] = {}
+    if grc is not None:
+        try:
+            rx = grc.NativeGemReactor()
+            sz = rx.sizeof_bytes() if callable(rx.sizeof_bytes) else rx.sizeof_bytes
+            cm = rx.constitutional_mask() if callable(rx.constitutional_mask) else rx.constitutional_mask
+            reactor_stats = {"available": True, "sizeof_bytes": int(sz), "constitutional_mask": hex(int(cm)), "stats": rx.stats()}
+        except Exception:
+            reactor_stats = {}
+    vault_summary: Dict[str, Any] = {}
+    if giv is not None:
+        try:
+            vs = giv.IdeaVaultStore().snapshot()
+            vault_summary = {"counts": vs.get("counts", {}), "omr_sync": vs.get("omr_sync", {}), "vault_sha384": vs.get("vault_sha384", "")}
+        except Exception:
+            vault_summary = {}
+    out: Dict[str, Any] = {
+        "ok": True,
+        "contract": UNIFIED_OS_CONTRACT,
+        "rome_os_version": ROME_OS_VERSION,
+        "brand": "Nuclide Research |||",
+        "spine": spine_snap,
+        "knowledgeset": ks_stats,
+        "fleet": fleet,
+        "enrollment_ledger": ledger,
+        "sister_mono_firewall": firewall,
+        "symbiote": symbiote,
+        "silicon": silicon,
+        "kvm_topology": kvm_topo,
+        "foundry_cores": foundry_cores,
+        "reactor": reactor_stats,
+        "vault": vault_summary,
+        "safety_invariants": dict(inv),
+        **inv,
+    }
+    out["receipt_sha384"] = _canonical_sha384(out)
+    return out
 
 
 def _body_str(body: Mapping[str, Any], *keys: str, default: str = "") -> str:
@@ -3599,6 +4775,21 @@ def make_handler(worlds_dir: Path):
                     {
                         "ok": True,
                         "contract": CONTRACT,
+                        "rome_os_version": ROME_OS_VERSION,
+                        "unified_os_contract": UNIFIED_OS_CONTRACT,
+                        "brand": "Nuclide Research |||",
+                        "capabilities": {
+                            "gemz_os_unifier": zgu is not None,
+                            "fleet_control": gfc is not None,
+                            "unified_spine": gus is not None,
+                            "linux_symbiote": gls is not None,
+                            "silicon_bridge": gsb is not None,
+                            "foundry": gfd is not None,
+                            "reactor": grc is not None,
+                            "idea_vault": giv is not None,
+                            "pt2_live_bridge": gpt is not None,
+                            "cern_merger": gcm is not None,
+                        },
                         "safety_invariants": dict(inv),
                         **inv,
                     },
@@ -3737,6 +4928,16 @@ def make_handler(worlds_dir: Path):
                         ev = ckp.helios_generate_event({"seed": seed, "field_t": field}, crossing=crossing)
                         self._send_json(HTTPStatus.OK, {"sha256": ckp.helios_event_digest(ev), "event": ev})
                         return
+                    if path == "/api/rome/cern/helios-llm":
+                        sid = (qs.get("session", [""])[0] or "").strip()
+                        idx = int(qs.get("index", ["0"])[0] or 0)
+                        tau = float(qs.get("tau", ["0.12"])[0] or 0.12)
+                        jump_err = (qs.get("jump_error", ["0"])[0] or "0").strip().lower() in ("1", "true", "yes")
+                        self._send_json(
+                            HTTPStatus.OK,
+                            _build_helios_llm_telemetry_event(session_id=sid, index=idx, tau=tau, jump_error=jump_err),
+                        )
+                        return
                     if path == "/api/rome/cern/preview":
                         rel = unquote((qs.get("file", [""])[0] or "").strip()).lstrip("/")
                         prev_root = ckp.default_cern_preview_dir().resolve()
@@ -3770,11 +4971,62 @@ def make_handler(worlds_dir: Path):
                 except Exception as exc:
                     self._send_json(HTTPStatus.BAD_REQUEST, _error_json(exc))
                     return
+            if path == "/api/rome/unified/status":
+                try:
+                    self._send_json(HTTPStatus.OK, _build_unified_rome_status())
+                except Exception as exc:
+                    self._send_json(HTTPStatus.INTERNAL_SERVER_ERROR, _error_json(exc))
+                return
+            if path == "/api/rome/fleet":
+                try:
+                    self._send_json(HTTPStatus.OK, _build_rome_fleet_payload())
+                except Exception as exc:
+                    self._send_json(HTTPStatus.INTERNAL_SERVER_ERROR, _error_json(exc))
+                return
+            if path == "/api/rome/symbiote":
+                try:
+                    self._send_json(HTTPStatus.OK, _build_rome_symbiote_payload())
+                except Exception as exc:
+                    self._send_json(HTTPStatus.INTERNAL_SERVER_ERROR, _error_json(exc))
+                return
+            if path == "/api/rome/symbiote/apps":
+                qs = parse_qs(parsed.query)
+                q = (qs.get("q", [""])[0] or "").strip()
+                lim = int(qs.get("limit", ["32"])[0] or 32)
+                try:
+                    self._send_json(HTTPStatus.OK, _search_rome_linux_apps(q, lim))
+                except Exception as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, _error_json(exc))
+                return
+            if path == "/api/rome/silicon":
+                try:
+                    self._send_json(HTTPStatus.OK, _build_rome_silicon_payload())
+                except Exception as exc:
+                    self._send_json(HTTPStatus.INTERNAL_SERVER_ERROR, _error_json(exc))
+                return
+            if path == "/api/rome/knowledgeset":
+                qs = parse_qs(parsed.query)
+                q = (qs.get("q", [""])[0] or "").strip()
+                lim = int(qs.get("limit", ["12"])[0] or 12)
+                try:
+                    self._send_json(HTTPStatus.OK, _query_rome_knowledgeset(q, lim))
+                except Exception as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, _error_json(exc))
+                return
+            if path == "/api/rome/vault":
+                qs = parse_qs(parsed.query)
+                st_f = (qs.get("status", [""])[0] or "").strip()
+                q = (qs.get("q", [""])[0] or "").strip()
+                try:
+                    self._send_json(HTTPStatus.OK, _build_rome_vault_payload(st_f, q))
+                except Exception as exc:
+                    self._send_json(HTTPStatus.INTERNAL_SERVER_ERROR, _error_json(exc))
+                return
             if zrf is not None and path.startswith("/api/rome/"):
                 qs = parse_qs(parsed.query)
                 try:
                     if path == "/api/rome/freegem":
-                        self._send_json(HTTPStatus.OK, zrf.get_freegem_catalog_payload(limit=48))
+                        self._send_json(HTTPStatus.OK, _normalize_freegem_catalog(limit=48))
                         return
                     if path == "/api/rome/freegem/inspect":
                         arch = (qs.get("archive", [""])[0] or "").strip()
@@ -3806,7 +5058,7 @@ def make_handler(worlds_dir: Path):
                     if path == "/api/rome/beta" and zbr is not None:
                         self._send_json(
                             HTTPStatus.OK,
-                            zbr.build_beta_release_manifest("/media/cowboy/research/zoe-monorepo"),
+                            zbr.build_beta_release_manifest(_canonical_zoe_repo_root()),
                         )
                         return
                     if path == "/api/rome/headlamp":
@@ -3961,6 +5213,32 @@ def make_handler(worlds_dir: Path):
                     return
                 try:
                     self._send_json(HTTPStatus.OK, ckp.export_cern_gem_merged_decks())
+                except Exception as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, _error_json(exc))
+                return
+            if path == "/api/rome/fleet/enroll":
+                try:
+                    self._send_json(HTTPStatus.OK, _run_rome_fleet_enroll(run_rtl_lint=bool(body.get("run_rtl_lint", False))))
+                except Exception as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, _error_json(exc))
+                return
+            if path == "/api/rome/silicon/bar0-verify":
+                try:
+                    self._send_json(HTTPStatus.OK, _run_rome_bar0_verify())
+                except Exception as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, _error_json(exc))
+                return
+            if path == "/api/rome/silicon/foundry-audit":
+                try:
+                    self._send_json(HTTPStatus.OK, _run_rome_foundry_audit(run_asan=bool(body.get("run_asan", False))))
+                except Exception as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, _error_json(exc))
+                return
+            if path == "/api/rome/pt2/project-rome":
+                try:
+                    ws = _body_str(body, "workspace", default="desktop")
+                    sid = _body_str(body, "session_id", default="rome-os-v2")
+                    self._send_json(HTTPStatus.OK, _project_rome_to_pt2(workspace=ws, session_id=sid))
                 except Exception as exc:
                     self._send_json(HTTPStatus.BAD_REQUEST, _error_json(exc))
                 return

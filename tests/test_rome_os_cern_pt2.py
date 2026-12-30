@@ -42,7 +42,72 @@ def test_rome_os_tracked_scripts_compile_cleanly() -> None:
     assert "/api/rome/cern/status" in txt
     assert "/api/rome/merged/search" in txt
     assert "/api/rome/pt2/slide" in txt
+    assert "/api/rome/unified/status" in txt
+    assert "/api/rome/fleet" in txt
+    assert "/api/rome/fleet/enroll" in txt
+    assert "/api/rome/symbiote" in txt
+    assert "/api/rome/silicon" in txt
+    assert "/api/rome/knowledgeset" in txt
+    assert "/api/rome/vault" in txt
+    assert "/api/rome/pt2/project-rome" in txt
+    assert "Nuclide Research |||" in txt
     assert "K:\\\\CERN_PT2" in txt
+    assert "U:\\\\UNIFIED_OS" in txt
+    assert "for _extra_p in reversed((" in txt
+    assert "\u2014" not in txt
+
+
+def test_rome_os_v2_handlers_and_canonical_imports() -> None:
+    """Verify Rome OS v2 loads canonical Zoe gemz_os_unifier and serves Unified OS payloads."""
+    import importlib.util
+
+    desk = REPO_ROOT / "tools" / "rome_os" / "zoe_gem_desktop.py"
+    spec = importlib.util.spec_from_file_location("rome_os_v2_tracked", str(desk))
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    assert mod.CONTRACT == "zoe-gem-desktop-os/v1"
+    assert mod.ROME_OS_VERSION == "2.0.0"
+    assert mod.zgu is not None, "Canonical Zoe gemz_os_unifier must import cleanly"
+    assert mod.gfc is not None
+    assert mod.gus is not None
+    assert mod.gls is not None
+    assert mod.gsb is not None
+
+    fg = mod._normalize_freegem_catalog(limit=10)
+    assert fg["ok"] is True
+    assert isinstance(fg["archives"], list)
+    if fg["count"] > 0:
+        assert len(fg["archives"]) > 0
+
+    uni = mod._build_unified_rome_status()
+    assert uni["ok"] is True
+    assert uni["rome_os_version"] == "2.0.0"
+    assert uni["brand"] == "Nuclide Research |||"
+    assert uni["advisory_only"] is True
+    assert uni["clinical_action_authorized"] is False
+    assert uni["auto_flash_allowed"] is False
+    assert uni["sentience_claimed"] is False
+    assert uni["fleet"]["targets_total"] == 4
+    assert len(uni["foundry_cores"]) >= 6
+    assert len(uni["receipt_sha384"]) == 96
+
+    bar0 = mod._run_rome_bar0_verify()
+    assert bar0["ok"] is True
+    assert bar0["bar0"]["bar0_bytes"] == 4160
+    assert bar0["bar0"]["magic_hex"] == "0x44524931"
+
+    vault = mod._build_rome_vault_payload()
+    assert vault["ok"] is True
+    assert vault["total_ideas"] >= 20
+
+    h_llm = mod._build_helios_llm_telemetry_event(index=0)
+    assert h_llm["mode"] == "llm_telemetry_projection"
+    if h_llm.get("ok"):
+        assert len(h_llm["event"]["layers"]) == 8
+        assert len(h_llm["event"]["particles"]) >= 1
+        assert h_llm["event"]["readout"]["ring_magic"] == "0x44524931"
 
 
 def test_four_plane_gem_img_rle_encoder_and_cern_charts(tmp_path: Path) -> None:

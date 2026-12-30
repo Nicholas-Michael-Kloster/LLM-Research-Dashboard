@@ -61,7 +61,7 @@ def _ensure_rome_daemon() -> bool:
 def _build_url(workspace: str, session_id: str, theme: str) -> str:
     ws = (workspace or "desktop").strip().lower()
     params = [f"theme={'bone' if theme == 'bone' else 'obsidian'}"]
-    if ws in ("gemz", "sunburst", "frontier", "cern", "pt2"):
+    if ws in ("gemz", "sunburst", "frontier", "zoeverse", "pixel7", "cern", "helios-llm", "pt2", "unified", "spine", "symbiote", "silicon", "foundry", "vault"):
         params.append(f"app={ws}")
     if ws == "sunburst" and session_id:
         params.append(f"session={quote(session_id, safe='._-')}")
@@ -69,8 +69,12 @@ def _build_url(workspace: str, session_id: str, theme: str) -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description="Nuclide Research ||| GEM Rome OS Standalone Launcher")
-    ap.add_argument("--workspace", default="desktop", help="desktop|gemz|sunburst|frontier|zoeverse|pixel7|cern|pt2")
+    ap = argparse.ArgumentParser(description="Nuclide Research ||| · GEM / Rome OS v2.0 Standalone Launcher")
+    ap.add_argument(
+        "--workspace",
+        default="desktop",
+        help="desktop|gemz|sunburst|frontier|zoeverse|pixel7|cern|pt2|unified|spine|symbiote|silicon|foundry|vault",
+    )
     ap.add_argument("--session", default="", help="Optional $GEM_SESSION id for Sunburst sync")
     ap.add_argument("--theme", default="obsidian", choices=("obsidian", "bone"))
     ap.add_argument("--kvm", action="store_true", help="Launch GEM OS v2.10.0 bare-metal KVM desktop instead")
@@ -106,7 +110,7 @@ def main(argv: list[str] | None = None) -> int:
         subprocess.Popen(["xdg-open", target_url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
         return 0
 
-    win = Gtk.Window(title="Nuclide Research ||| GEM Rome OS")
+    win = Gtk.Window(title="Nuclide Research ||| · GEM / Rome OS v2.0")
     win.set_default_size(1280, 860)
     win.set_position(Gtk.WindowPosition.CENTER)
     win.connect("destroy", Gtk.main_quit)
