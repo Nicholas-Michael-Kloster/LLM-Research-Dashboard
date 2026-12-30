@@ -38,6 +38,8 @@ from .spatial_layout import ROME_OS_WORKSPACES, ROME_WORKSPACE_BY_ID
 ROME_OS_CONTRACT: str = "gem-rome-os-compartment/v1.0"
 DEFAULT_ROME_BASE_URL: str = "http://127.0.0.1:8774"
 DEFAULT_ROME_SCRIPT: Path = Path.home() / "zoe_gem_desktop.py"
+ROME_STANDALONE_LAUNCHER: Path = Path.home() / "bin" / "gem-rome-os"
+GEM_V_KVM_LAUNCHER: Path = Path.home() / "bin" / "gem-os-pc"
 
 _LOOPBACK_HOSTS: frozenset[str] = frozenset({"127.0.0.1", "localhost", "::1", "[::1]"})
 
@@ -279,7 +281,7 @@ def probe_rome_os_status(
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             raw = resp.read().decode("utf-8", errors="replace")
             data = json.loads(raw)
-        if isinstance(data, Mapping):
+        if isinstance(data, Mapping) and data.get("ok"):
             result["ok"] = True
             result["rome_online"] = True
             result["summary"] = dict(data.get("summary") or result["summary"])
@@ -287,10 +289,12 @@ def probe_rome_os_status(
             result["gem_sessions"] = list(data.get("gem_sessions") or [])
             result["receipt_sha384"] = canonical_sha384(result)
             return result
+        if isinstance(data, Mapping) and not data.get("ok"):
+            result["error"] = str(data.get("error") or "rome unifier unavailable")
     except Exception as exc:
         result["error"] = str(exc)
 
-    # Fallback: check lightweight /api/health in case gemz_os_unifier isn't attached
+    # Fallback: check lightweight /api/health + Unified 4-OS Fleet Control Bridge
     try:
         req = urllib.request.Request(health_url, headers={"Accept": "application/json"}, method="GET")
         with urllib.request.urlopen(req, timeout=timeout) as resp:
@@ -300,18 +304,40 @@ def probe_rome_os_status(
             result["ok"] = True
             result["rome_online"] = True
             result["error"] = ""
-            result["summary"]["os_builds_ready"] = 1
-            result["summary"]["live_daemons_online"] = 1
-            result["os_builds"] = [
-                {
-                    "id": "gem_rome_os",
-                    "name": "GEM / Rome OS",
-                    "online": True,
-                    "port": int(urlparse(base).port or 8774),
-                    "url": f"{base}/",
-                    "role": "Interactive Digital Research GEM / Atari TOS / Rome Desktop",
-                }
-            ]
+            try:
+                from .gem_fleet_control import probe_four_os_fleet
+
+                fleet = probe_four_os_fleet(probe_network=True)
+                result["summary"]["os_builds_ready"] = int(fleet.get("targets_ready", 1))
+                result["summary"]["os_builds_total"] = int(fleet.get("targets_total", 4))
+                result["summary"]["live_daemons_online"] = sum(
+                    1 for v in fleet["targets"][0].get("loopback_services", {}).values() if v
+                )
+                result["os_builds"] = [
+                    {
+                        "id": t["id"],
+                        "name": t["label"],
+                        "online": bool(t["ready"]),
+                        "status": t["status"],
+                        "url": f"{base}/" if t["id"] == "host_linux_gem" else "",
+                        "role": f"Unified 4-OS Fleet Target ({t['status']})",
+                    }
+                    for t in fleet.get("targets", [])
+                ]
+                result["fleet_sha384"] = fleet.get("sha384", "")
+            except Exception:
+                result["summary"]["os_builds_ready"] = 1
+                result["summary"]["live_daemons_online"] = 1
+                result["os_builds"] = [
+                    {
+                        "id": "gem_rome_os",
+                        "name": "GEM / Rome OS",
+                        "online": True,
+                        "port": int(urlparse(base).port or 8774),
+                        "url": f"{base}/",
+                        "role": "Interactive Digital Research GEM / Atari TOS / Rome Desktop",
+                    }
+                ]
     except Exception as exc:
         if not result["error"]:
             result["error"] = str(exc)
@@ -508,10 +534,19 @@ class GemRomeOsView:
         self.popout_btn.set_relief(Gtk.ReliefStyle.NONE)
         self.popout_btn.set_can_focus(False)
         self.popout_btn.get_style_context().add_class("gem-rome-action-btn")
-        self.popout_btn.set_tooltip_text("Open current Rome OS workspace in a standalone window")
+        self.popout_btn.set_tooltip_text("Open current Rome OS workspace in a standalone isolated window")
         self._set_a11y(self.popout_btn, "gem-rome:popout", "Open current Rome OS workspace in a separate window")
         self.popout_btn.connect("clicked", lambda *_: self.popout_current_workspace())
 
+        self.kvm_btn = Gtk.Button(label="GEM-V KVM")
+        self.kvm_btn.set_relief(Gtk.ReliefStyle.NONE)
+        self.kvm_btn.set_can_focus(False)
+        self.kvm_btn.get_style_context().add_class("gem-rome-action-btn")
+        self.kvm_btn.set_tooltip_text("Launch GEM OS v2.10.0 bare-metal desktop in QEMU KVM")
+        self._set_a11y(self.kvm_btn, "gem-rome:gem-v-kvm", "Launch GEM OS v2.10.0 bare-metal desktop in KVM")
+        self.kvm_btn.connect("clicked", lambda *_: self.launch_gem_v_kvm())
+
+        bar.pack_end(self.kvm_btn, False, False, 0)
         bar.pack_end(self.popout_btn, False, False, 0)
         bar.pack_end(self.sync_btn, False, False, 0)
         bar.pack_end(self.mode_btn, False, False, 0)
@@ -646,6 +681,8 @@ class GemRomeOsView:
                 settings.set_allow_file_access_from_file_urls(False)
             if hasattr(settings, "set_allow_universal_access_from_file_urls"):
                 settings.set_allow_universal_access_from_file_urls(False)
+            if hasattr(settings, "set_hardware_acceleration_policy") and hasattr(WK, "HardwareAccelerationPolicy"):
+                settings.set_hardware_acceleration_policy(WK.HardwareAccelerationPolicy.NEVER)
             wv.connect("decide-policy", self._on_decide_policy, WK)
             wv.connect("load-changed", self._on_load_changed, WK)
             self._set_a11y(wv, "gem-rome:viewport", "Chromeless loopback-locked GEM / Rome OS viewport")
@@ -764,12 +801,46 @@ class GemRomeOsView:
         return self._view_mode
 
     def popout_current_workspace(self) -> str:
-        """Open the active Rome OS workspace in a standalone window."""
+        """Open the active Rome OS workspace in a standalone isolated OS window."""
         sid = str(self._get_session_id() or "").strip()
         url = build_rome_workspace_url(self._active_workspace, session_id=sid, base_url=self._base_url, embed=False)
+        if ROME_STANDALONE_LAUNCHER.is_file():
+            try:
+                subprocess.Popen(
+                    [str(ROME_STANDALONE_LAUNCHER), "--workspace", self._active_workspace, "--session", sid, "--url", url],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    start_new_session=True,
+                )
+                if self._on_status is not None:
+                    self._on_status(f"Launched standalone Rome OS window ({self._active_workspace}).")
+                return url
+            except OSError:
+                pass
         if self._on_popout_url is not None:
             self._on_popout_url(url)
         return url
+
+    def launch_gem_v_kvm(self) -> bool:
+        """Launch standalone GEM-V (GEM OS v2.10.0) in its own QEMU KVM window."""
+        if not GEM_V_KVM_LAUNCHER.is_file():
+            if self._on_status is not None:
+                self._on_status(f"GEM-V KVM launcher not found at {GEM_V_KVM_LAUNCHER}.")
+            return False
+        try:
+            subprocess.Popen(
+                [str(GEM_V_KVM_LAUNCHER)],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                start_new_session=True,
+            )
+            if self._on_status is not None:
+                self._on_status("Launched GEM-V (GEM OS v2.10.0) in standalone QEMU KVM window.")
+            return True
+        except OSError as exc:
+            if self._on_status is not None:
+                self._on_status(f"Failed to launch GEM-V KVM: {exc}")
+            return False
 
     def _on_start_daemon_clicked(self) -> None:
         res = start_rome_os_daemon(port=int(urlparse(self._base_url).port or 8774))

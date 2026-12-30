@@ -3429,6 +3429,20 @@ def build_parser() -> argparse.ArgumentParser:
         "vault",
         help="GEM Idea Vault: persistent SHA-384 shared research backlog for human & AI rooms.",
     )
+    uni = sub.add_parser(
+        "unify",
+        help="Unified GEM OS Stack (Phases 1-5): C99/WAL spine, .GEM/.PTP VDI, 4-OS fleet, Linux symbiote, & RTL bridge.",
+    )
+    uni.add_argument(
+        "unify_action",
+        choices=["status", "fleet", "linux-apps", "dials", "wayland-kit", "vdi", "ptp", "rtl-lint", "search", "heartbeat"],
+        default="status",
+        nargs="?",
+    )
+    uni.add_argument("target", nargs="?", default="", help="Path (.gem/.ptp/out_dir) or search query")
+    uni.add_argument("--out", default="", help="Output path for VDI PNG/SVG export or Wayland kit directory")
+    uni.add_argument("--svg", action="store_true", help="Export VDI metafile as vector SVG instead of PNG")
+    uni.add_argument("--json", action="store_true", dest="as_json", help="Emit JSON output")
     vlt.add_argument(
         "vault_action",
         choices=["list", "show", "add", "status", "note", "link-entry", "sync", "brief", "next", "delete", "verify", "gui"],
@@ -4899,6 +4913,81 @@ def cmd_gem_archive(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_unify(args: argparse.Namespace) -> int:
+    from .gem_fleet_control import publish_fleet_snapshot_to_spine
+    from .gem_linux_symbiote import (
+        discover_linux_desktop_apps,
+        generate_wayland_session_kit,
+        publish_symbiote_to_spine,
+        sample_linux_hardware_dials,
+    )
+    from .gem_silicon_bridge import probe_silicon_and_kvm_bridge, verify_core47_rtl_lint
+    from .gem_unified_spine import CHAN_GEM_SHELL, GemUnifiedSpine, OP_HEARTBEAT
+    from .gem_vdi_metafile import export_gem_metafile_png, export_gem_metafile_svg, parse_ptp_manifest
+
+    action = str(getattr(args, "unify_action", "status") or "status")
+    as_json = bool(getattr(args, "as_json", False))
+    spine = GemUnifiedSpine()
+
+    if action == "heartbeat":
+        st_g = spine.ring.heartbeat(0)
+        st_l = spine.ring.heartbeat(1)
+        rec = spine.publish(CHAN_GEM_SHELL, OP_HEARTBEAT, f"Symbiotic heartbeat GEM={st_g} Linux={st_l}")
+        out = {"ok": True, "lease_state": st_l, "wal_seq": rec["seq"], "sha384": rec["entry_sha384"][:24]}
+    elif action == "fleet":
+        out = publish_fleet_snapshot_to_spine(spine, probe_network=True)
+    elif action == "linux-apps":
+        apps = discover_linux_desktop_apps(query=str(getattr(args, "target", "") or ""), limit=200)
+        out = {"count": len(apps), "apps": [a.to_dict() for a in apps]}
+    elif action == "dials":
+        out = sample_linux_hardware_dials()
+    elif action == "wayland-kit":
+        dest = str(getattr(args, "out", "") or getattr(args, "target", "") or (Path.home() / ".local" / "share" / "gem-wayland-kit"))
+        out = generate_wayland_session_kit(dest)
+    elif action == "vdi":
+        src = str(getattr(args, "target", "") or "").strip()
+        if not src:
+            raise SystemExit("Provide a .GEM metafile path: `gem-dashboard unify vdi <file.gem> --out out.png`")
+        out_path = str(getattr(args, "out", "") or (Path(src).stem + (".svg" if getattr(args, "svg", False) else ".png")))
+        out = export_gem_metafile_svg(src, out_path) if getattr(args, "svg", False) else export_gem_metafile_png(src, out_path)
+    elif action == "ptp":
+        src = str(getattr(args, "target", "") or "").strip()
+        if not src:
+            raise SystemExit("Provide a .PTP presentation manifest path: `gem-dashboard unify ptp <file.ptp>`")
+        out = parse_ptp_manifest(src)
+    elif action == "rtl-lint":
+        out = verify_core47_rtl_lint()
+    elif action == "search":
+        q = str(getattr(args, "target", "") or "").strip()
+        out = {"query": q, "hits": spine.knowledge.search(q, limit=12)}
+    else:
+        fleet = publish_fleet_snapshot_to_spine(spine, probe_network=True)
+        sym = publish_symbiote_to_spine(spine)
+        sil = probe_silicon_and_kvm_bridge(run_rtl_lint=False, spine=spine)
+        out = {
+            "spine": spine.snapshot(),
+            "fleet": {
+                "targets_ready": fleet["targets_ready"],
+                "targets_total": fleet["targets_total"],
+                "statuses": {t["id"]: t["status"] for t in fleet["targets"]},
+            },
+            "linux_symbiote": {
+                "xdg_apps": sym["linux_desktop_app_count"],
+                "bpf_lsm_active": sym["dials"]["kernel_security"]["bpf_lsm_active"],
+                "landlock_active": sym["dials"]["kernel_security"]["landlock_active"],
+                "battery_pct": sym["dials"]["power"]["battery_pct"],
+            },
+            "silicon_bridge": sil["backends"],
+        }
+
+    if as_json:
+        print(json.dumps(out, indent=2, sort_keys=True))
+    else:
+        print(f"[GEM Unified Stack :: {action}]")
+        print(json.dumps(out, indent=2, sort_keys=True))
+    return 0
+
+
 def cmd_vault(args: argparse.Namespace) -> int:
     from .gem_idea_vault import IDEA_STATUS_LABELS, IdeaVaultStore, launch_standalone_vault_window
 
@@ -5204,6 +5293,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "lauren": cmd_lauren,
         "claire": cmd_claire,
         "vault": cmd_vault,
+        "unify": cmd_unify,
         "cern": cmd_cern,
         "gem-archive": cmd_gem_archive,
         "merged": cmd_merged,

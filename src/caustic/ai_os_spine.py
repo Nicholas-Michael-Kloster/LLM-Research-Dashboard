@@ -980,6 +980,50 @@ class AiProcessToken:
         }
 
 
+def _path_blocked_by_unmounted_autofs(path: Path) -> bool:
+    """Return True if path sits under a systemd autofs trigger with no real backing mount.
+
+    Reading /proc/mounts avoids triggering a 90s kernel autofs timeout when an
+    external research drive (e.g. /media/cowboy/research) is unplugged.
+    """
+    try:
+        raw = Path("/proc/mounts").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+    autofs_mps: set[str] = set()
+    real_mps: set[str] = set()
+    for line in raw.splitlines():
+        parts = line.split()
+        if len(parts) < 3:
+            continue
+        mp = parts[1].replace("\\040", " ")
+        fstype = parts[2]
+        if fstype == "autofs":
+            autofs_mps.add(mp)
+        else:
+            real_mps.add(mp)
+    unmounted_autofs = autofs_mps - real_mps
+    if not unmounted_autofs:
+        return False
+    p_str = str(path)
+    for mp in unmounted_autofs:
+        if p_str == mp or p_str.startswith(mp.rstrip("/") + "/"):
+            return True
+    return False
+
+
+def _safe_is_file(path: Path) -> bool:
+    if _path_blocked_by_unmounted_autofs(path):
+        return False
+    return path.is_file()
+
+
+def _safe_is_dir(path: Path) -> bool:
+    if _path_blocked_by_unmounted_autofs(path):
+        return False
+    return path.is_dir()
+
+
 def inspect_dri_archive_status(
     *,
     fts_path: Path | None = None,
@@ -993,16 +1037,29 @@ def inspect_dri_archive_status(
     bdos_p = Path(bdos_path) if bdos_path is not None else DEFAULT_BDOS_MATRIX_PATH
     e0_p = Path(int_e0_path) if int_e0_path is not None else DEFAULT_INT_E0_MATRIX_PATH
 
+    db_ok = _safe_is_file(db_p)
     status: dict[str, Any] = {
-        "drive_mounted": db_p.is_file(),
+        "drive_mounted": db_ok,
         "fts_path": str(db_p),
         "documents": 0,
         "pages": 0,
-        "bdos_matrix_present": bdos_p.is_file(),
-        "int_e0_matrix_present": e0_p.is_file(),
+        "bdos_matrix_present": _safe_is_file(bdos_p),
+        "int_e0_matrix_present": _safe_is_file(e0_p),
+        "digested_catalog_available": False,
+        "digested_files_indexed": 0,
         "read_only": True,
     }
-    if not db_p.is_file():
+    try:
+        from .cern_knowledge_pack import load_gem_archive_catalog
+
+        gcat = load_gem_archive_catalog()
+        if gcat.get("loaded"):
+            status["digested_catalog_available"] = True
+            status["digested_files_indexed"] = int(gcat.get("summary", {}).get("total_files") or 0)
+            status["digested_receipt_sha384"] = str(gcat.get("receipt_sha384") or "")[:24]
+    except Exception:
+        pass
+    if not db_ok:
         return status
     try:
         con = sqlite3.connect(f"file:{db_p}?mode=ro", uri=True, timeout=1.0)
@@ -1036,10 +1093,53 @@ def query_dri_corpus(
             "ok": False,
             "error": "query must be non-empty",
             "hits": [],
-            "drive_mounted": db_p.is_file(),
+            "drive_mounted": _safe_is_file(db_p),
             "tokens_used": 0,
         }
-    if not db_p.is_file():
+    if not _safe_is_file(db_p):
+        if fts_path is None:
+            try:
+                from .gem_cern_merger import search_merged_corpus
+
+                mres = search_merged_corpus(clean_q, archive="GEM", limit=lim)
+                if mres.get("ok") and mres.get("doc_hits"):
+                    return {
+                        "ok": True,
+                        "query": clean_q,
+                        "source": "unified_gem_cern_merged_sqlite",
+                        "hit_count": len(mres["doc_hits"]),
+                        "hits": [
+                            {"family": h["kind"], "document": h["rel_path"], "locator": h["title"], "snippet": h["snippet"]}
+                            for h in mres["doc_hits"]
+                        ],
+                        "drive_mounted": False,
+                        "read_only": True,
+                        "tokens_used": 0,
+                    }
+            except Exception:
+                pass
+            try:
+                from .cern_knowledge_pack import query_gem_archive
+
+                res = query_gem_archive(clean_q)
+                hits_fb: list[dict[str, Any]] = []
+                for h in res.get("highlights", []):
+                    hits_fb.append({"family": "GEM_DIGEST", "document": h.get("id", ""), "locator": h.get("domain", ""), "snippet": str(h.get("finding", ""))[:240]})
+                for d in res.get("dossiers", []):
+                    hits_fb.append({"family": "RE_DOSSIER", "document": d.get("rel_path", ""), "locator": "sha256", "snippet": str(d.get("title", ""))[:240]})
+                if hits_fb:
+                    return {
+                        "ok": True,
+                        "query": clean_q,
+                        "source": "digested_gem_archive_catalog",
+                        "hit_count": len(hits_fb[:lim]),
+                        "hits": hits_fb[:lim],
+                        "drive_mounted": False,
+                        "read_only": True,
+                        "tokens_used": 0,
+                    }
+            except Exception:
+                pass
         return {
             "ok": False,
             "error": f"Digital Research corpus index not mounted at {db_p}",
@@ -1106,16 +1206,33 @@ def inspect_cern_boutique_status(
         os.environ.get("GEM_CERN_INVENTORY", str(DEFAULT_CERN_INVENTORY_PATH))
     )
     ver_p = Path(verify_path) if verify_path is not None else DEFAULT_CERN_VERIFY_PATH
+    inv_ok = _safe_is_file(inv_p)
     out: dict[str, Any] = {
-        "drive_mounted": inv_p.is_file(),
+        "drive_mounted": inv_ok,
         "inventory_path": str(inv_p),
         "regular_files": 0,
         "sha256_mismatches": 0,
+        "digested_catalog_available": False,
+        "digested_findings_count": 0,
         "read_only": True,
     }
-    if not inv_p.is_file():
+    try:
+        from .cern_knowledge_pack import load_cern_boutique_catalog
+
+        ccat = load_cern_boutique_catalog()
+        if ccat.get("loaded"):
+            cs = ccat.get("summary", {})
+            out["digested_catalog_available"] = True
+            out["digested_findings_count"] = int(cs.get("verified_findings_count") or 0)
+            out["digested_classified_docs"] = int(cs.get("classified_doc_previews") or 0)
+            out["digested_receipt_sha384"] = str(ccat.get("receipt_sha384") or "")[:24]
+            if not inv_ok:
+                out["regular_files"] = int(cs.get("regular_files") or 0)
+    except Exception:
+        pass
+    if not inv_ok:
         return out
-    if ver_p.is_file():
+    if _safe_is_file(ver_p):
         try:
             vdata = json.loads(ver_p.read_text(encoding="utf-8"))
             if isinstance(vdata, Mapping):
@@ -1146,8 +1263,88 @@ def query_cern_boutique(
         os.environ.get("GEM_CERN_INVENTORY", str(DEFAULT_CERN_INVENTORY_PATH))
     )
     if not clean_q:
-        return {"ok": False, "error": "query must be non-empty", "hits": [], "drive_mounted": inv_p.is_file(), "tokens_used": 0}
-    if not inv_p.is_file():
+        return {"ok": False, "error": "query must be non-empty", "hits": [], "drive_mounted": _safe_is_file(inv_p), "tokens_used": 0}
+    if not _safe_is_file(inv_p):
+        if inventory_path is None:
+            try:
+                from .gem_cern_merger import search_merged_corpus
+
+                mres = search_merged_corpus(clean_q, archive="CERN", limit=lim)
+                if mres.get("ok") and (mres.get("doc_hits") or mres.get("inventory_hits")):
+                    hits_m: list[dict[str, Any]] = []
+                    for h in mres.get("doc_hits", [])[:lim]:
+                        hits_m.append({
+                            "boutique": h["rel_path"],
+                            "category": h["kind"],
+                            "extension": Path(h["rel_path"]).suffix or ".txt",
+                            "size": h["byte_size"],
+                            "sha256": "fts5",
+                            "what": h["title"],
+                            "why": h["snippet"][:180],
+                        })
+                    for iv in mres.get("inventory_hits", []):
+                        if len(hits_m) >= lim:
+                            break
+                        hits_m.append({
+                            "boutique": iv["rel_path"],
+                            "category": iv["section"],
+                            "extension": iv["ext"],
+                            "size": iv["size_bytes"],
+                            "sha256": iv["sha256"],
+                            "what": iv["what"],
+                            "why": "Unified GEM+CERN offline SQLite index",
+                        })
+                    return {
+                        "ok": True,
+                        "query": clean_q,
+                        "source": "unified_gem_cern_merged_sqlite",
+                        "hit_count": len(hits_m),
+                        "hits": hits_m,
+                        "drive_mounted": False,
+                        "read_only": True,
+                        "tokens_used": 0,
+                    }
+            except Exception:
+                pass
+            try:
+                from .cern_knowledge_pack import query_cern_docs, query_cern_findings
+
+                f_res = query_cern_findings(clean_q)
+                d_res = query_cern_docs(clean_q, limit=lim)
+                hits_fb: list[dict[str, Any]] = []
+                for f in f_res.get("findings", []):
+                    hits_fb.append({
+                        "boutique": str(f.get("evidence_ref") or f.get("id") or ""),
+                        "category": str(f.get("track") or "findings"),
+                        "extension": ".json",
+                        "size": 0,
+                        "sha256": str(f.get("id") or ""),
+                        "what": f"[{f.get('severity')}] {f.get('subsystem')}",
+                        "why": str(f.get("summary") or "")[:180],
+                    })
+                for d in d_res.get("documents", []):
+                    hits_fb.append({
+                        "boutique": str(d.get("source_path") or ""),
+                        "category": f"{d.get('complexity','')}/{d.get('purpose','')}",
+                        "extension": ".pdf",
+                        "size": 0,
+                        "sha256": str(d.get("id") or "")[:16],
+                        "what": str(d.get("title") or ""),
+                        "why": f"Classified {d.get('complexity','')} {d.get('novelty','')} {d.get('purpose','')}",
+                    })
+                if hits_fb:
+                    return {
+                        "ok": True,
+                        "query": clean_q,
+                        "source": "digested_cern_boutique_catalog",
+                        "hit_count": len(hits_fb[:lim]),
+                        "hits": hits_fb[:lim],
+                        "drive_mounted": False,
+                        "read_only": True,
+                        "tokens_used": 0,
+                    }
+            except Exception:
+                pass
         return {
             "ok": False,
             "error": f"CERN Boutique inventory not mounted at {inv_p}",
@@ -1209,11 +1406,12 @@ def inspect_ibm_re_status(
     )
     status_md = rdir / "STATUS.md"
     targets_dir = rdir / "targets"
-    target_docs = list(targets_dir.glob("*.md")) if targets_dir.is_dir() else []
+    status_ok = _safe_is_file(status_md)
+    target_docs = list(targets_dir.glob("*.md")) if _safe_is_dir(targets_dir) else []
     return {
-        "drive_mounted": status_md.is_file(),
+        "drive_mounted": status_ok,
         "research_dir": str(rdir),
-        "status_md_present": status_md.is_file(),
+        "status_md_present": status_ok,
         "target_monographs": len(target_docs),
         "read_only": True,
     }
@@ -1233,8 +1431,8 @@ def query_ibm_re_corpus(
     )
     status_md = rdir / "STATUS.md"
     if not clean_q:
-        return {"ok": False, "error": "query must be non-empty", "hits": [], "drive_mounted": status_md.is_file(), "tokens_used": 0}
-    if not rdir.is_dir() or not status_md.is_file():
+        return {"ok": False, "error": "query must be non-empty", "hits": [], "drive_mounted": _safe_is_file(status_md), "tokens_used": 0}
+    if not _safe_is_dir(rdir) or not _safe_is_file(status_md):
         return {
             "ok": False,
             "error": f"IBM-RE research directory not mounted at {rdir}",
@@ -2057,8 +2255,16 @@ class GemAiOsSpine:
         sysdat = self.rtm_kernel.systat() if hasattr(self.rtm_kernel, "systat") else {}
         pipe_peek = self.pipe_mgr.read("ai_spine", 0, flags=A_NODESCT, server_wait_on_eof=False)
         archive = inspect_dri_archive_status(fts_path=self._fts_path)
+        unified_snap: dict[str, Any] = {}
+        try:
+            from .gem_unified_spine import GemUnifiedSpine
+
+            unified_snap = GemUnifiedSpine().snapshot()
+        except Exception:
+            unified_snap = {}
         return {
             "contract": AI_OS_SPINE_CONTRACT,
+            "unified_spine": unified_snap,
             "syscalls_available": len(AI_SYSCALL_SPECS),
             "total_syscalls_executed": self._total_syscalls,
             "total_syscalls_denied": self._total_denied,

@@ -186,6 +186,12 @@ from .dri_display_manager import DISPLAY_MANAGER_CSS  # noqa: E402
 from .gem_app_library import APP_LIBRARY_CSS, AppLibraryModel, GemAppLibraryView  # noqa: E402
 from .gem_idea_vault import IDEA_VAULT_CSS, GemIdeaVaultView, IdeaVaultStore  # noqa: E402
 from .gem_capture_ui import GEM_CAPTURE_CSS, GemCaptureView  # noqa: E402
+from .gem_live_telemetry_view import (  # noqa: E402
+    GemDynamicPluginView,
+    GemLiveMonitorView,
+    GemPresentationTeamView,
+    load_dynamic_plugins,
+)
 from .gem_rome_os_view import ROME_OS_CSS, GemRomeOsView  # noqa: E402
 from .gem_comms_view import COMMS_CSS, GemCommsView  # noqa: E402
 from .gem_tracking import GemTrackingView  # noqa: E402
@@ -195,6 +201,8 @@ from .gem_os_shell import (  # noqa: E402
     DEFAULT_CANVAS_ICONS,
     DEFAULT_DOCK_PINS,
     GEM_APP_BY_ID,
+    GemAppSpec,
+    register_dynamic_app_spec,
     SHELL_CSS,
     SHELL_PREFS_SCHEMA,
     GemCanvasView,
@@ -788,6 +796,10 @@ class CausticWindow(Gtk.ApplicationWindow):
                 pass
         self._poll_id = GLib.timeout_add(50, self._poll_events)
         self._btw_badge_id = GLib.timeout_add_seconds(2, self._poll_btw_badge)
+        self._dynamic_plugins_mtime: float = 0.0
+        self._dynamic_plugin_views: dict[str, GemDynamicPluginView] = {}
+        self._dynamic_plugin_timer_id = GLib.timeout_add_seconds(2, self._poll_dynamic_plugins)
+        GLib.idle_add(lambda: (self._poll_dynamic_plugins(), False)[1])
         self._agy_tap = AgyTranscriptTap()
         self._agy_tap_id = 0
         if self._tour_ipc_path is None and os.environ.get("CAUSTIC_DISABLE_AGY_TAP", "") != "1":
@@ -796,6 +808,61 @@ class CausticWindow(Gtk.ApplicationWindow):
         GLib.idle_add(self.refresh_model_rack)
 
     # ------------------------------------------------------------------ header
+    def _poll_dynamic_plugins(self) -> bool:
+        """Hot-load new or updated user apps from ~/.local/share/gem-apps/plugins.json without restarting GEM."""
+        try:
+            mtime, apps = load_dynamic_plugins()
+            if mtime <= 0.0 or mtime == getattr(self, "_dynamic_plugins_mtime", 0.0):
+                return True
+            self._dynamic_plugins_mtime = mtime
+            changed = False
+            for item in apps:
+                aid = str(item.get("id", "")).strip()
+                if not aid:
+                    continue
+                label = str(item.get("label", aid.title())).strip()
+                accent = str(item.get("accent", "blue")).strip()
+                if accent not in ("blue", "pink", "slate"):
+                    accent = "blue"
+                spec = GemAppSpec(
+                    id=aid,
+                    label=label,
+                    page=2,
+                    accent=accent,
+                    category="app",
+                    keywords=tuple(str(k).lower() for k in item.get("keywords", [aid, label.lower()])),
+                    cli_hint=str(item.get("cli_hint", f"plugin:{aid}")),
+                    description=str(item.get("description", f"Hot-reloaded GEM app: {label}")),
+                    supports_popout=False,
+                )
+                register_dynamic_app_spec(spec)
+                if aid not in self._dynamic_plugin_views:
+                    view = GemDynamicPluginView(item, on_status=self._set_research_status)
+                    self._dynamic_plugin_views[aid] = view
+                    if hasattr(self, "bp_tabs") and aid not in self.bp_tabs.buttons:
+                        btn = Gtk.RadioButton.new_with_label_from_widget(self.bp_tabs._group_leader, label)
+                        btn.set_mode(False)
+                        btn.get_style_context().add_class("burp-tab-blue" if accent == "blue" else "burp-tab-pink")
+                        btn.connect("toggled", self.bp_tabs._on_btn_toggled, aid)
+                        self.bp_tabs._tab_box.pack_start(btn, False, False, 0)
+                        self.bp_tabs.buttons[aid] = btn
+                        if getattr(self, "_pages_in_bp", False):
+                            self.bp_tabs.attach_page(aid, label, view.widget)
+                            view.widget.show_all()
+                    changed = True
+                else:
+                    self._dynamic_plugin_views[aid].update_spec(item)
+            if changed:
+                if hasattr(self, "show_apps_overlay") and self.show_apps_overlay is not None:
+                    try:
+                        self.show_apps_overlay.refresh()
+                    except Exception:
+                        pass
+                self._set_research_status(f"Hot-loaded {len(self._dynamic_plugin_views)} dynamic app(s) with zero restart.")
+        except Exception:
+            pass
+        return True
+
     def _style_toolbar_wing_btn(self, btn: Gtk.Button, accent: str, tip: str = "") -> None:
         btn.set_relief(Gtk.ReliefStyle.NONE)
         btn.set_can_focus(False)
@@ -1803,7 +1870,9 @@ class CausticWindow(Gtk.ApplicationWindow):
         aid = str(app_id or "canvas").strip()
         if aid == "canvas":
             return ("canvas", "overview", "dock")
-        if aid in ("live", "dashboard", "graphs", "wordchart", "decks", "systat", "publisher", "artline", "draw", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "optics", "automaton", "sunburst", "discordance", "evaluate", "intercept", "repeater", "comms", "tracking"):
+        if aid in getattr(self, "_dynamic_plugin_views", {}):
+            return (aid, "overview", "dock")
+        if aid in ("live", "dashboard", "graphs", "wordchart", "decks", "systat", "publisher", "artline", "draw", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "live_monitor", "presentation_team", "optics", "automaton", "sunburst", "discordance", "evaluate", "intercept", "repeater", "comms", "tracking"):
             return (aid, "overview", "dock")
         if aid in ("action:gemz_os", "rome_os"):
             return ("rome_os", "overview", "dock")
@@ -2038,6 +2107,22 @@ class CausticWindow(Gtk.ApplicationWindow):
         self._publish_spatial_scene_graph()
         return snap
 
+    def _open_rome_cern_desk(self) -> None:
+        """Open Rome OS directly on the merged CERN Boutique + GEM + Presentation Team 2.0 desk."""
+        self.open_rome_os_workspace("desktop")
+        rome_bin = Path.home() / "bin" / "gem-rome-os"
+        if rome_bin.is_file():
+            try:
+                subprocess.Popen(
+                    [str(rome_bin), "--workspace", "cern"],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    start_new_session=True,
+                )
+                self._set_research_status("Opened Rome OS K:\\CERN_PT2 Desk (CERN Boutique + GEM + PT 2.0).")
+            except Exception as exc:
+                self._set_research_status(f"Rome OS CERN Desk launch failed: {exc}")
+
     def toggle_show_apps(self, open_state: bool | None = None) -> bool:
         want = (not self.is_show_apps_open()) if open_state is None else bool(open_state)
         if want:
@@ -2087,9 +2172,10 @@ class CausticWindow(Gtk.ApplicationWindow):
             self.toggle_show_apps(False)
 
         if not getattr(self, "_pages_in_bp", False) and (
-            aid in (
+            aid in getattr(self, "_dynamic_plugin_views", {})
+            or aid in (
                 "canvas", "live", "dashboard", "graphs", "wordchart", "decks", "systat",
-                "publisher", "artline", "draw", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture",
+                "publisher", "artline", "draw", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "live_monitor", "presentation_team",
                 "optics", "automaton", "sunburst", "rome_os", "action:gemz_os", "comms", "tracking",
                 "discordance", "evaluate", "intercept",
                 "evals", "models", "repeater", "fuzzer", "attest", "ptq_audit", "settings",
@@ -2113,7 +2199,10 @@ class CausticWindow(Gtk.ApplicationWindow):
             self.bp_tabs.set_active("systat")
             if hasattr(self, "gem_systat_view"):
                 self.gem_systat_view.refresh(force=True)
-        elif aid in ("live", "dashboard", "optics", "automaton", "sunburst", "discordance", "repeater", "publisher", "artline", "draw", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "tracking"):
+        elif aid in getattr(self, "_dynamic_plugin_views", {}):
+            self.bp_tabs.set_active(aid)
+            self._dynamic_plugin_views[aid].refresh()
+        elif aid in ("live", "dashboard", "optics", "automaton", "sunburst", "discordance", "repeater", "publisher", "artline", "draw", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "live_monitor", "presentation_team", "tracking"):
             self.bp_tabs.set_active(aid)
             if aid == "tracking" and hasattr(self, "gem_tracking_view"):
                 self.gem_tracking_view.refresh()
@@ -2122,6 +2211,10 @@ class CausticWindow(Gtk.ApplicationWindow):
             elif aid == "capture" and hasattr(self, "gem_capture_view"):
                 self.gem_capture_view.refresh_devices()
                 self.gem_capture_view.refresh_recent()
+            elif aid == "live_monitor" and hasattr(self, "gem_live_monitor_view"):
+                self.gem_live_monitor_view.refresh()
+            elif aid == "presentation_team" and hasattr(self, "gem_presentation_team_view"):
+                self.gem_presentation_team_view.refresh()
         elif aid == "evaluate":
             self.bp_tabs.set_active("evaluate")
             self._refresh_evaluate_page()
@@ -2241,6 +2334,8 @@ class CausticWindow(Gtk.ApplicationWindow):
             "app_library": ("App Library", "pink"),
             "idea_vault": ("Idea Vault", "blue"),
             "capture": ("Capture", "pink"),
+            "live_monitor": ("Live Monitor", "blue"),
+            "presentation_team": ("Presentation Team", "pink"),
             "optics": ("Optics", "blue"),
             "automaton": ("Automaton", "blue"),
             "sunburst": ("Sunburst", "blue"),
@@ -2273,6 +2368,8 @@ class CausticWindow(Gtk.ApplicationWindow):
             "app_library": "app_library",
             "idea_vault": "idea_vault",
             "capture": "capture",
+            "live_monitor": "live_monitor",
+            "presentation_team": "presentation_team",
             "optics": "optics",
             "automaton": "automaton",
             "sunburst": "sunburst",
@@ -2290,6 +2387,9 @@ class CausticWindow(Gtk.ApplicationWindow):
         }
         lbl, acc = titles.get(cur, (cur.title(), "blue"))
         app_id = page_to_app.get(cur, "")
+        if not app_id and cur in getattr(self, "_dynamic_plugin_views", {}) and cur in GEM_APP_BY_ID:
+            sp_dyn = GEM_APP_BY_ID[cur]
+            lbl, acc, app_id = sp_dyn.label, sp_dyn.accent, cur
         self._active_page_app_id = app_id
         if not self.workspace_mgr.active.is_empty:
             self.workspace_mgr.active.page = cur
@@ -2814,6 +2914,20 @@ class CausticWindow(Gtk.ApplicationWindow):
             on_log_event=lambda ev: self.session.append(ev),
         )
         self._page_bp_capture = self.gem_capture_view.widget
+        self.gem_live_monitor_view = GemLiveMonitorView(
+            on_status=self._set_research_status,
+            on_open_pt2=lambda: self.activate_shell_app("presentation_team"),
+        )
+        self._page_bp_live_monitor = self.gem_live_monitor_view.widget
+        self.gem_presentation_team_view = GemPresentationTeamView(
+            on_status=self._set_research_status,
+            on_open_monitor=lambda: self.activate_shell_app("live_monitor"),
+            on_open_decks=lambda: self.activate_shell_app("decks"),
+            on_open_rome_cern=lambda: self._open_rome_cern_desk(),
+            on_open_studio=lambda aid: self.activate_shell_app(aid),
+            get_live_session_state=lambda: (list(self.events), self.live_hud, self.session.session_id),
+        )
+        self._page_bp_presentation_team = self.gem_presentation_team_view.widget
 
         # ---- Dedicated Full-Panel App: Optics (100% height Output Distribution Simplex & A_tau) ----
         self._page_bp_optics = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
@@ -3072,7 +3186,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             on_log_event=lambda ev: self.session.append(ev),
             on_status=self._set_research_status,
             on_open_external_url=lambda u: self.open_browser_window(initial_url=u, isolated_process=True),
-            on_popout_url=lambda u: self.open_browser_window(initial_url=u, force_new=False, persistent_profile=False, agent_handoff=False),
+            on_popout_url=lambda u: self.open_browser_window(initial_url=u, isolated_process=True),
             on_state_changed=self._publish_spatial_scene_graph,
         )
         self._page_bp_rome_os = self.gem_rome_os_view.widget
@@ -3134,6 +3248,8 @@ class CausticWindow(Gtk.ApplicationWindow):
             ("app_library", "App Library", self._page_bp_app_library, "pink"),
             ("idea_vault", "Idea Vault", self._page_bp_idea_vault, "blue"),
             ("capture", "Capture", self._page_bp_capture, "pink"),
+            ("live_monitor", "Live Monitor", self._page_bp_live_monitor, "blue"),
+            ("presentation_team", "Presentation Team", self._page_bp_presentation_team, "pink"),
             ("optics", "Optics", self._page_bp_optics, "blue"),
             ("automaton", "Automaton", self._page_bp_automaton, "blue"),
             ("sunburst", "Sunburst", self._page_bp_sunburst, "blue"),
@@ -4417,6 +4533,9 @@ class CausticWindow(Gtk.ApplicationWindow):
         for name, title, widget, _acc in self._bp_page_specs:
             self.bp_tabs.attach_page(name, title, widget)
         self._pages_in_bp = True
+        for dyn_id, dyn_view in getattr(self, "_dynamic_plugin_views", {}).items():
+            if dyn_id in GEM_APP_BY_ID and self.bp_stack.get_child_by_name(dyn_id) is None:
+                self.bp_tabs.attach_page(dyn_id, GEM_APP_BY_ID[dyn_id].label, dyn_view.widget)
         self.bp_tabs.set_active(cur)
         self._sync_bp_page_chrome()
         self._refresh_bp_desire_chips()

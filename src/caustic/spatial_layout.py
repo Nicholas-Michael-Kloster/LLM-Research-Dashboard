@@ -179,6 +179,8 @@ SPATIAL_ZONE_BY_ID: dict[str, SpatialZoneSpec] = {z.id: z for z in SPATIAL_ZONES
 
 # Secondary Studio & Kernel group (reachable in 1 click without bloating the core 3-zone grid)
 STUDIO_AND_KERNEL_APP_IDS: tuple[str, ...] = (
+    "live_monitor",
+    "presentation_team",
     "action:gemz_os",
     "comms",
     "tracking",
@@ -191,6 +193,8 @@ STUDIO_AND_KERNEL_APP_IDS: tuple[str, ...] = (
     "first_word",
     "sid_debug",
     "app_library",
+    "idea_vault",
+    "capture",
     "action:popout",
 )
 
@@ -229,6 +233,8 @@ APP_ROLE_CUES: dict[str, str] = {
     "decks": "Slide Decks",
     "wordchart": "Briefs & PDF",
     "systat": "Kernel Monitor",
+    "live_monitor": "Live Telemetry",
+    "presentation_team": "1990 DRI VGA",
     "settings": "System & Shell",
     "evals": "Benchmarks",
     "intercept": "Proxy :8790",

@@ -918,11 +918,12 @@ def build_deck_from_live_session_and_fleet(
             title=f"Rome OS 4-OS Fleet & C99 Spine ({fleet_ready}/{fleet_total} Ready)",
             kind="handout_summary",
             wordchart_lens="executive_highlights",
-            speaker_notes=(
-                f"Unified Spine backend={ring_mode}, WAL entries={wal_n}, "
-                f"4-OS Fleet ready={fleet_ready}/{fleet_total}, fleet_sha384={fleet_sha or 'local'}. "
-                "All 7 non-clinical constitutional invariants enforced (advisory_only=True)."
-            ),
+            speaker_notes="\n".join([
+                f"Unified Spine: {ring_mode} ring | {wal_n} SHA-384 WAL entries.",
+                f"Rome OS 4-OS Fleet: {fleet_ready}/{fleet_total} targets ready (SHA-384 {fleet_sha or 'local'}).",
+                "Balma-Fitler C99 AES/VDI core + 4K PyCairo .GEM/.PTP vector bridge active.",
+                "Constitutional guardrails: advisory_only=True, clinical_action_authorized=False.",
+            ]),
         ),
     )
     for idx, gp in enumerate(list(gem_paths)[:4], start=1):
@@ -962,6 +963,14 @@ def build_quickstart_research_deck(
     digest = _compute_telemetry_digest(events, sid)
     arms = hud.snapshot_arms() if hud is not None else []
     n_models = len(arms)
+    if n_models == 0 and events:
+        inferred = {
+            str(e.get("arm") or e.get("model") or "").strip()
+            for e in events
+            if isinstance(e, Mapping)
+        }
+        inferred.discard("")
+        n_models = len(inferred)
     n_events = len(events)
     subtitle = (
         f"Session {sid}  |  {n_models} models  |  {n_events} events  |  SHA-384 {digest[:12]}"
@@ -1489,7 +1498,12 @@ def render_deck_slide(
                 session_id=deck.session_id,
             )
             if slide.speaker_notes:
-                doc.speaker_notes = slide.speaker_notes
+                if isinstance(slide.speaker_notes, str):
+                    doc.speaker_notes = [
+                        ln.strip() for ln in slide.speaker_notes.splitlines() if ln.strip()
+                    ]
+                elif isinstance(slide.speaker_notes, (list, tuple)):
+                    doc.speaker_notes = [str(ln).strip() for ln in slide.speaker_notes if str(ln).strip()]
             render_handout_page(
                 cr, body_w, body_h, doc,
                 palette_mode=deck.palette_mode, theme=sub_theme, app_look=app_look,
