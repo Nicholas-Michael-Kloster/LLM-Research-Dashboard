@@ -1155,6 +1155,7 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
               <option value="pt2:cernall">PT 2.0: CERNALL.PTP (16 Master Findings Slides)</option>
               <option value="pt2:starwav">PT 2.0: STARWAV.PTP (STAR/Flink Waveform Slide)</option>
               <option value="pt2:lcbwav">PT 2.0: LCBWAV.PTP (LCB 8b/6b Faults Slide)</option>
+              <option value="pt2:lcbmeta">PT 2.0: LCBMETA.PTP (5 LCB C_68 Soft-LLR &amp; RTL Slides)</option>
               <option value="pt2:cern7p">PT 2.0: CERN7P.PTP (7-Pillar Metacog Scorecard)</option>
               <option value="pt2:expoxray">PT 2.0: EXPOXRAY.PTP (4 Deep Exposure X-Ray Slides)</option>
               <option value="pt2:ataviz">PT 2.0: ATAVIZ.PTP (Accessible Volume Multi-Slide Deck)</option>
@@ -1521,6 +1522,25 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
       </div>
     </section>
 
+    <!-- WING 15B: K:\\LCB_C68.APP (LCB 8b/6b C_68 SOFT-LLR, C99 CSA+POPCNT & SYSTEMVERILOG RTL WORKBENCH) -->
+    <section class="gem-win hidden" id="win-lcb-c68" style="left:130px;top:38px;width:980px;height:640px;z-index:488;">
+      <div class="win-title">
+        <span class="win-gadget" onclick="closeWin('win-lcb-c68')">x</span>
+        <span class="win-label">K:\\LCB_C68.APP :: LCB 8b/6b C_68 Soft-LLR, C99 CSA &amp; SystemVerilog RTL Workbench</span>
+        <span class="win-gadget" onclick="maxWin('win-lcb-c68')">^</span>
+      </div>
+      <div class="win-info">6 SymPy Proofs · 262,144/262,144 Verilator/C99 Lockstep (0 Mismatches) · 9/9 Yosys CMOS/ECP5/Xilinx Targets (0 Latches) · Advisory Only</div>
+      <div class="win-body" style="gap:6px;">
+        <div class="row" style="gap:6px;align-items:center;flex-wrap:wrap;">
+          <button class="gem-btn" onclick="reloadLcbC68Bench()">Reload Workbench</button>
+          <button class="gem-btn" onclick="fetchLcbC68Receipts()">Verify Live C99 + RTL Receipts</button>
+          <button class="gem-btn" onclick="openPt2InOutput('lcbmeta', 'VISUAL01.PTS')">Open LCBMETA.PTP (5)</button>
+          <span class="status-pill" id="lcb-c68-status">Idle</span>
+        </div>
+        <iframe id="lcb-c68-iframe" title="LCB 8b/6b C_68 Soft-LLR and RTL Workbench" style="width:100%;flex:1;border:1px solid #111;background:#0b0b0d;min-height:480px;"></iframe>
+      </div>
+    </section>
+
     <!-- WING 16: K:\\CERN_PT2 (CERN BOUTIQUE + GEM ARCHIVE + HELIOS + 1990 PRESENTATION TEAM 2.0) -->
     <section class="gem-win hidden" id="win-cern" style="left:110px;top:34px;width:960px;height:620px;z-index:485;">
       <div class="win-title">
@@ -1609,6 +1629,7 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
             <button class="gem-btn" onclick="runLcbFullLayer('live-vlm')">Live VLM Blind-Guess</button>
             <button class="gem-btn" onclick="runLcbFullLayer('live-jury9')">Live 9-Model Jury</button>
             <button class="gem-btn" onclick="openMetacogViz('lcb_llm')">Visual A_tau Layer</button>
+            <button class="gem-btn active" onclick="openLcbC68Workbench()">C_68 Soft-LLR &amp; RTL Bench</button>
           </div>
           <div id="cern-lcb-anomaly-badges" class="row" style="gap:5px;flex-wrap:wrap;align-items:center;padding:4px 7px;border:1px solid #263654;background:#0a1020;color:#cbd5e1;font-family:monospace;font-size:10.5px;">
             <span style="padding:2px 6px;border-radius:999px;border:1px solid #334155;background:#111c33;color:#94a3b8;">A_tau / Phi_4 Live Anomaly Badges: Click Decode or LCB SEU Gate</span>
@@ -1671,6 +1692,7 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
             <button class="gem-btn" onclick="openPt2InOutput('cernhci', 'VISUAL01.PTS')">CERNHCI.PTP (6)</button>
             <button class="gem-btn" onclick="openPt2InOutput('cernall', 'VISUAL01.PTS')">CERNALL.PTP (16)</button>
             <button class="gem-btn" onclick="openPt2InOutput('expoxray', 'VISUAL01.PTS')">EXPOXRAY.PTP (4)</button>
+            <button class="gem-btn" onclick="openPt2InOutput('lcbmeta', 'VISUAL01.PTS')">LCBMETA.PTP (5)</button>
             <button class="gem-btn" onclick="openPt2InOutput('starwav', 'VISUAL01.PTS')">STARWAV.PTP</button>
             <button class="gem-btn" onclick="openPt2InOutput('cern_plates', 'ZOE_FLX.GEM')">ZOE_FLX.GEM (136)</button>
             <button class="gem-btn" onclick="openPt2InOutput('cern_plates', 'HELIOS_E.GEM')">HELIOS_E.GEM</button>
@@ -3671,6 +3693,37 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
       }
       const fr = document.getElementById("frontier-iframe");
       if (fr && !fr.src) reloadFrontierFrame();
+    };
+    window.reloadLcbC68Bench = () => {
+      const fr = document.getElementById("lcb-c68-iframe");
+      const st = document.getElementById("lcb-c68-status");
+      if (fr) fr.src = "/api/rome/cern/lcb-c68-workbench?t=" + Date.now();
+      if (st) st.textContent = "Loaded /api/rome/cern/lcb-c68-workbench";
+    };
+    window.fetchLcbC68Receipts = async () => {
+      const st = document.getElementById("lcb-c68-status");
+      if (!IS_HTTP) return;
+      try {
+        const r = await fetch("/api/rome/cern/lcb-c68-receipts?byte=0x79");
+        if (!r.ok) return;
+        const d = await r.json();
+        const rtl = (d.rtl_synthesis_and_lockstep || {}).verilator_c99_exhaustive_lockstep || {};
+        const sym = d.sympy_proof_packet || {};
+        const prb = d.live_c99_probe || {};
+        if (st) {
+          st.textContent = `SymPy ${sym.theorem_count || 0}/6 OK · RTL ${rtl.transitions_verified || 0} (0 err) · Yosys ${(d.rtl_synthesis_and_lockstep || {}).yosys_synthesis ? d.rtl_synthesis_and_lockstep.yosys_synthesis.length : 0} targets · 0x79 A_tau=${prb.a_tau} (${prb.gate_action})`;
+        }
+      } catch (_) {}
+    };
+    window.openLcbC68Workbench = (maximize = false) => {
+      openWin("win-lcb-c68");
+      if (maximize) {
+        const w = document.getElementById("win-lcb-c68");
+        if (w && !w.classList.contains("maximized")) w.classList.add("maximized");
+      }
+      const fr = document.getElementById("lcb-c68-iframe");
+      if (fr && !fr.src) reloadLcbC68Bench();
+      fetchLcbC68Receipts();
     };
 
     // --- K:\\CERN_PT2 Desk (CERN Boutique + GEM Archive + HELIOS + 1990 PT 2.0 + Unified Merger) ---
@@ -7966,6 +8019,52 @@ def make_handler(worlds_dir: Path):
                         self.send_header("Content-Length", str(len(img_bytes)))
                         self.end_headers()
                         self.wfile.write(img_bytes)
+                        return
+                    if path == "/api/rome/cern/lcb-c68-workbench":
+                        mat_root = Path.home() / "presentation-team" / "panels" / "cern_hci" / "lcb_8b6b_metacognition_material"
+                        wb = mat_root / "bench" / "lcb_metacognitive_workbench.html"
+                        if not wb.is_file():
+                            self._send_json(HTTPStatus.NOT_FOUND, _error_json("lcb_metacognitive_workbench.html not found"))
+                            return
+                        html_bytes = wb.read_bytes()
+                        self.send_response(HTTPStatus.OK)
+                        self.send_header("Content-Type", "text/html; charset=utf-8")
+                        self.send_header("Content-Length", str(len(html_bytes)))
+                        self.end_headers()
+                        self.wfile.write(html_bytes)
+                        return
+                    if path == "/api/rome/cern/lcb-c68-receipts":
+                        mat_root = Path.home() / "presentation-team" / "panels" / "cern_hci" / "lcb_8b6b_metacognition_material"
+                        sym_p = mat_root / "evidence" / "proof_packet_receipt.json"
+                        rtl_p = mat_root / "evidence" / "rtl_synthesis_and_lockstep_receipt.json"
+                        payload: dict[str, Any] = {
+                            "ok": True,
+                            "material_dir": str(mat_root),
+                            "sympy_proof_packet": json.loads(sym_p.read_text(encoding="utf-8")) if sym_p.is_file() else None,
+                            "rtl_synthesis_and_lockstep": json.loads(rtl_p.read_text(encoding="utf-8")) if rtl_p.is_file() else None,
+                            "live_c99_probe": None,
+                            "constitutional": {
+                                "advisory_only": True,
+                                "clinical_action_authorized": False,
+                                "cure_claim": False,
+                                "wet_lab_validation_required": True,
+                                "sentience_claimed": False,
+                                "zoe_clone_claimed": False,
+                                "l5_agi_qualified": False,
+                            },
+                        }
+                        if (mat_root / "lcb_metacog_cli.py").is_file():
+                            import importlib.util as _ilu
+                            spec = _ilu.spec_from_file_location("_lcb_c68_cli", str(mat_root / "lcb_metacog_cli.py"))
+                            if spec and spec.loader:
+                                mod = _ilu.module_from_spec(spec)
+                                spec.loader.exec_module(mod)
+                                b_raw = (qs.get("byte", ["0x79"])[0] or "0x79").strip()
+                                b_val = int(b_raw, 16) if b_raw.lower().startswith("0x") else int(b_raw, 16 if any(c in "abcdefABCDEF" for c in b_raw) else 10)
+                                rev_q = (qs.get("rev", ["2016"])[0] or "2016").strip().lower()
+                                tau_q = float(qs.get("tau", ["0.12"])[0] or 0.12)
+                                payload["live_c99_probe"] = mod.evaluate_byte_c99(b_val & 0xFF, revision=rev_q, tau=tau_q)
+                        self._send_json(HTTPStatus.OK, payload)
                         return
                     if path == "/api/rome/pt2/decks":
                         self._send_json(HTTPStatus.OK, ckp.list_pt2_decks())

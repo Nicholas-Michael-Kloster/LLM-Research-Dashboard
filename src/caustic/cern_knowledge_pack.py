@@ -1479,6 +1479,7 @@ def list_pt2_decks(pt2_root_dir: Path | None = None) -> dict[str, Any]:
         ("starwav", "STARWAV.PTP (STAR/Flink Logic-Analyzer Waveform)", pt_root / "STARWAV" / "STARWAV.PTP"),
         ("lcbwav", "LCBWAV.PTP (LCB 8b/6b Logic-Analyzer Waveform)", pt_root / "LCBWAV" / "LCBWAV.PTP"),
         ("lcbseu", "LCBSEU.PTP (LCB 8b/6b SEU & A_tau Gate Waveform)", pt_root / "LCBSEU" / "LCBSEU.PTP"),
+        ("lcbmeta", "LCBMETA.PTP (LCB 8b/6b C_68 Soft-LLR & RTL Metacognition Brief)", pt_root / "LCBMETA" / "LCBMETA.PTP"),
         ("cern7p", "CERN7P.PTP (7-Pillar CERN Operational Metacognition Scorecard)", pt_root / "CERN7P" / "CERN7P.PTP"),
         ("cern9p", "CERN9P.PTP (9-Pillar & Wave 2-5 CERN Frontier Scorecard)", pt_root / "CERN9P" / "CERN9P.PTP"),
         ("expoxray", "EXPOXRAY.PTP (Deep Exposure X-Ray: Eq.3/7/Thm-15 + 2-Bit LCB RTL)", pt_root / "EXPOXRAY" / "EXPOXRAY.PTP"),
@@ -1557,6 +1558,8 @@ def decode_pt2_slide_for_rome(deck_id: str, filename: str, *, pt2_root_dir: Path
         base = pt_root / "LCBWAV"
     elif deck_id == "lcbseu":
         base = pt_root / "LCBSEU"
+    elif deck_id == "lcbmeta":
+        base = pt_root / "LCBMETA"
     elif deck_id == "cern7p":
         base = pt_root / "CERN7P"
     elif deck_id == "cern9p":
