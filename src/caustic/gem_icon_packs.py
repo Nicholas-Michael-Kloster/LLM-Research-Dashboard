@@ -911,6 +911,19 @@ def _draw_presentation_glyph(
                 cr.rectangle(bx, p + w * row_y, w * 0.12, w * 0.16)
                 _fill_or_stroke(acc if (bi == 1 or row_y == 0.44 and bi == 2) else ink)
 
+    elif app_id == "storage":
+        # Classic 3-tier stacked drive array (NVMe / SSD / 30 TB Cloud) + active status LED
+        cr.set_line_width(max(1.3, s * 0.042))
+        for ti, ty in enumerate((0.12, 0.40, 0.68)):
+            cr.set_source_rgb(*ink)
+            cr.rectangle(p + w * 0.12, p + w * ty, w * 0.76, w * 0.21)
+            cr.stroke()
+            cr.move_to(p + w * 0.22, p + w * (ty + 0.105))
+            cr.line_to(p + w * 0.62, p + w * (ty + 0.105))
+            cr.stroke()
+            cr.arc(p + w * 0.76, p + w * (ty + 0.105), max(1.2, s * 0.032), 0.0, 2.0 * math.pi)
+            _fill_or_stroke(acc if ti == 2 else mid)
+
     elif app_id == "idea_vault":
         # Classic vault chamber frame enclosing a faceted diamond idea prism
         cr.set_line_width(max(1.3, s * 0.042))
@@ -1907,6 +1920,18 @@ def _draw_optical_glyph(
                 cr.set_source_rgb(*(rim if (row_i + bi) % 2 == 1 else fg))
                 _rounded_rect(cr, p + w * (0.18 + bi * 0.24), p + w * ry, w * 0.16, w * 0.22, s * 0.03)
                 cr.fill()
+    elif app_id == "storage":
+        # Optical 3-tier stacked storage array + glowing blue/pink tier indicators
+        for ti, ty in enumerate((0.12, 0.40, 0.68)):
+            cr.set_source_rgb(*(rim if ti == 2 else fg))
+            _rounded_rect(cr, p + w * 0.12, p + w * ty, w * 0.76, w * 0.21, s * 0.05)
+            cr.stroke()
+            cr.set_source_rgb(*fg)
+            _rounded_rect(cr, p + w * 0.20, p + w * (ty + 0.075), w * 0.40, w * 0.06, s * 0.02)
+            cr.fill()
+            cr.set_source_rgb(*(rim if ti in (0, 2) else fg))
+            cr.arc(p + w * 0.76, p + w * (ty + 0.105), w * 0.048, 0.0, 2.0 * math.pi)
+            cr.fill()
     elif app_id == "idea_vault":
         # Optical rounded vault frame + centered glowing diamond prism
         cr.set_source_rgb(*fg)

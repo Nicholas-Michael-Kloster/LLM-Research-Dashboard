@@ -639,6 +639,16 @@ def _compile_app_metafile_plate(
         meta_eng.v_gtext(mh, 408, 174, f"{n_core} CORE")
         meta_eng.v_gtext(mh, 404, 198, f"{n_omr} PROOFS")
         meta_eng.v_gtext(mh, 404, 222, f"{n_tex} LATEX")
+    elif app_id == "storage":
+        ss = dict(summary.get("storage_snapshot") or {})
+        meta_eng.v_gtext(mh, 44, 134, "C: NVMe | R: SSD | G: 30TB")
+        meta_eng.v_gtext(mh, 44, 162, "FastCDC + SHA-384 CAS Vault")
+        meta_eng.v_gtext(mh, 44, 190, "H_0(X) <= L (Shannon Wall)")
+        meta_eng.v_gtext(mh, 44, 218, "VDI .PTS ~8000x vs 4K BMP")
+        meta_eng.v_gtext(mh, 44, 246, "0x53 .PTP TLV + Stub Recall")
+        meta_eng.v_gtext(mh, 402, 174, _clean_vdi_ascii(str(ss.get("persistent_free_human", "POOL")), 14))
+        meta_eng.v_gtext(mh, 402, 198, _clean_vdi_ascii(f"COLD {ss.get('cold_drive', 'G:')}", 14))
+        meta_eng.v_gtext(mh, 402, 222, f"{dos_name}.PTP")
     else:
         meta_eng.v_gtext(mh, 48, 152, _clean_vdi_ascii(f"APP:  {app_id.upper()}", 28))
         meta_eng.v_gtext(mh, 48, 184, _clean_vdi_ascii(f"ZONE: {zone.upper()}", 28))

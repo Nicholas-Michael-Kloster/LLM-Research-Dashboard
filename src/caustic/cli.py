@@ -3854,6 +3854,22 @@ def build_parser() -> argparse.ArgumentParser:
     br_p.add_argument("--ollama-peer", action="append", default=[], help="Optional local Ollama model(s) for 1-token PASS/FAIL verification probe.")
     br_p.add_argument("--mutants", action="store_true", help="Include 1-operator competent-programmer mutant loci preview.")
     br_p.add_argument("--json", action="store_true", help="Emit structured JSON receipt.")
+
+    st_p = sub.add_parser(
+        "storage",
+        help="GEM Storage: multi-tier pool inspector, C99 FastCDC+Shannon CAS vault, and Presentation Team .PTP storage lab.",
+    )
+    st_p.add_argument(
+        "storage_action",
+        nargs="?",
+        default="pools",
+        choices=["pools", "experiment", "pack-ptp", "unpack-ptp", "scan", "project-pt2", "gui"],
+        help="Action: pools, experiment (d=1..8 PT lab), pack-ptp, unpack-ptp, scan, project-pt2, or gui.",
+    )
+    st_p.add_argument("--path", default="", help="Input file or directory path for pack-ptp, unpack-ptp, or scan.")
+    st_p.add_argument("--out", default="", help="Output directory for pack-ptp, unpack-ptp, or project-pt2.")
+    st_p.add_argument("--depth", type=int, default=8, help="Recursive .PTP nesting depth for experiment (2..8).")
+    st_p.add_argument("--json", action="store_true")
     return ap
 
 
@@ -6271,6 +6287,87 @@ def cmd_bug_radar(args: argparse.Namespace) -> int:
     return 0 if rep["decision"] != "FLAG_BUG" else 1
 
 
+def cmd_storage(args: argparse.Namespace) -> int:
+    from .gem_storage import (
+        pack_bytes_into_ptp_archive,
+        probe_storage_pools,
+        project_storage_slide_to_pt2,
+        run_pt_storage_experiment,
+        scan_directory_breakdown,
+        unpack_bytes_from_ptp_archive,
+    )
+
+    act = str(getattr(args, "storage_action", "pools") or "pools")
+    if act == "gui":
+        from .gem_storage_ui import launch_gem_storage_window
+
+        launch_gem_storage_window()
+        return 0
+    if act == "experiment":
+        out = Path(args.out).expanduser() if getattr(args, "out", "") else None
+        rep = run_pt_storage_experiment(work_dir=out, nesting_depth=int(getattr(args, "depth", 8)))
+        if args.json:
+            print(json.dumps(rep, indent=2, ensure_ascii=True))
+        else:
+            a = rep["exp_a_vdi_kolmogorov"]
+            b = rep["exp_b_fastcdc_ptp_cas"]
+            c = rep["exp_c_recursive_ptp_nesting"]
+            d = rep["exp_d_multitier_pool"]
+            print(
+                f"[GEM STORAGE PT LAB] VDI={a['compactness_ratio']:,.1f}x ({a['vdi_pts_bytes']}B vs 4K) | "
+                f"FastCDC .PTP={b['end_to_end_ratio']:.2f}x (rt={b['roundtrip_sha384_ok']}) | "
+                f"Recursive d={c['nesting_depth']} rand_grew={c['random_strictly_grew']} | "
+                f"Pool Free={d['persistent_free_human']} (NVMe={d['nvme_free_human']})"
+            )
+        return 0
+    if act == "pack-ptp":
+        src = Path(str(args.path or "")).expanduser()
+        if not src.exists():
+            print("error: --path must point to an existing file or directory", file=sys.stderr)
+            return 2
+        items: dict[str, bytes] = {}
+        if src.is_file():
+            items[src.name] = src.read_bytes()
+        else:
+            for f in sorted(src.iterdir()):
+                if f.is_file() and len(items) < 64:
+                    items[f.name] = f.read_bytes()
+        out_dir = Path(args.out).expanduser() if args.out else Path("/tmp/gem_storage_ptp_out")
+        res = pack_bytes_into_ptp_archive(items, out_dir, deck_name="STORVLT")
+        print(json.dumps(res, indent=2, ensure_ascii=True) if args.json else f"Packed {res['objects_packed']} objs -> {res['ptp_path']} ({res['ptp_bytes']} B, {res['end_to_end_ratio']:.2f}x)")
+        return 0
+    if act == "unpack-ptp":
+        src = Path(str(args.path or "")).expanduser()
+        restored = unpack_bytes_from_ptp_archive(src)
+        if args.out:
+            out_dir = Path(args.out).expanduser()
+            out_dir.mkdir(parents=True, exist_ok=True)
+            for nm, raw in restored.items():
+                (out_dir / Path(nm).name).write_bytes(raw)
+        summary = {"ok": True, "files": {k: len(v) for k, v in restored.items()}}
+        print(json.dumps(summary, indent=2) if args.json else f"Unpacked {len(restored)} verified files from {src}")
+        return 0
+    if act == "scan":
+        target = Path(str(args.path or Path.home() / "research")).expanduser()
+        res = scan_directory_breakdown(target)
+        print(json.dumps(res, indent=2, ensure_ascii=True) if args.json else f"Scanned {res['scanned_files']} files ({res['scanned_human']}), dup_reclaim={res['reclaimable_dup_human']}")
+        return 0
+    if act == "project-pt2":
+        out = Path(args.out).expanduser() if args.out else None
+        rec = project_storage_slide_to_pt2(pt2_root=out)
+        print(json.dumps(rec, indent=2, ensure_ascii=True) if args.json else f"Projected {rec['dos_open_path']} ({rec['bytes']} B, sha384={rec['sha384'][:12]})")
+        return 0
+
+    pools = probe_storage_pools()
+    if args.json:
+        print(json.dumps(pools, indent=2, ensure_ascii=True))
+    else:
+        print(f"[GEM STORAGE POOLS] Total={pools['persistent_total_human']} | Free={pools['persistent_free_human']} | NVMe Free={pools['nvme_free_human']} ({pools['nvme_used_pct']:.1f}%)")
+        for t in pools["tiers"]:
+            print(f"  {t['drive_letter']} {t['label']:32s} mounted={t['mounted']} used={t['used_pct']:.1f}% pressure={t['pressure']}")
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(list(argv) if argv is not None else None)
     if args.cmd in (None, "gui"):
@@ -6414,6 +6511,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "foundry": cmd_foundry,
         "vdi": cmd_vdi,
         "bug-radar": cmd_bug_radar,
+        "storage": cmd_storage,
     }[args.cmd](args)
 
 

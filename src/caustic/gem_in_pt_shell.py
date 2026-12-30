@@ -77,6 +77,10 @@ _IPT_LAZY_MAP: dict[str, tuple[str, str]] = {
     "GemRomeOsView": (".gem_rome_os_view", "GemRomeOsView"),
     "ROME_OS_CSS": (".gem_rome_os_view", "ROME_OS_CSS"),
     "normalize_rome_workspace": (".gem_rome_os_view", "normalize_rome_workspace"),
+    "GemStorageView": (".gem_storage_ui", "GemStorageView"),
+    "STORAGE_CSS": (".gem_storage_ui", "STORAGE_CSS"),
+    "collect_storage_snapshot": (".gem_storage", "collect_storage_snapshot"),
+    "project_storage_slide_to_pt2": (".gem_storage", "project_storage_slide_to_pt2"),
 }
 
 
@@ -96,7 +100,7 @@ def _make_ipt_proxy(name: str) -> Any:
 
 
 for _iname in _IPT_LAZY_MAP:
-    if _iname not in ("PT_STUDIO_CSS", "ROME_OS_CSS"):
+    if _iname not in ("PT_STUDIO_CSS", "ROME_OS_CSS", "STORAGE_CSS"):
         globals()[_iname] = _make_ipt_proxy(_iname)
 
 
@@ -148,7 +152,8 @@ def _ensure_ipt_css() -> None:
             prov.load_from_data(
                 (
                     BURP_CSS + "\n" + _resolve_ipt_lazy("PT_STUDIO_CSS")
-                    + "\n" + _resolve_ipt_lazy("ROME_OS_CSS") + "\n" + GEM_IN_PT_CSS
+                    + "\n" + _resolve_ipt_lazy("ROME_OS_CSS")
+                    + "\n" + _resolve_ipt_lazy("STORAGE_CSS") + "\n" + GEM_IN_PT_CSS
                 ).encode("utf-8")
             )
             Gtk.StyleContext.add_provider_for_screen(screen, prov, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
@@ -202,6 +207,7 @@ class GemInsidePresentationTeamShell:
         ("vdi_studio", "05  1990 VDI STUDIO", "Interactive Plane-2 Draw, C99 XOR Diff & Mono 1-Bit"),
         ("acc_bridge", "06  16-BIT .ACC + VGA", "GEMOBS.ACC 8086 Desk Accessory & C:\\PT\\GEMLIVE.PTP"),
         ("rome_os", "07  ROME OS LIVE", "Embedded GEM / Rome OS (:8774), 4-OS Deck & VDI Bridge"),
+        ("storage", "08  STORAGE VAULT", "Unified 34+ TB Pools, FastCDC CAS & .PTP Storage Lab"),
     )
 
     def __init__(
@@ -234,6 +240,9 @@ class GemInsidePresentationTeamShell:
         self._last_acc_meta: dict[str, Any] | None = None
         self._last_rome_receipt: dict[str, Any] | None = None
         self._rome_mounted_once: bool = False
+        self._last_storage_receipt: dict[str, Any] | None = None
+        self._storage_view: Any = None
+        self._storage_host_box: Gtk.Box | None = None
         self._compositor = SlideProjectorCompositor()
         self._slide_buttons: dict[str, Gtk.Button] = {}
 
@@ -301,6 +310,15 @@ class GemInsidePresentationTeamShell:
         )
         mbar.pack_start(
             self._btn(
+                "Storage Vault",
+                css="gem-pts-btn-active",
+                tooltip="Open embedded GEM Storage (34+ TB Pools, FastCDC CAS & .PTP Lab) directly inside Presentation Team Slide 08",
+                cb=lambda *_: self.open_storage(),
+            ),
+            False, False, 0,
+        )
+        mbar.pack_start(
+            self._btn(
                 "Launch 1990 PT.APP (VGA)",
                 tooltip="Boot authentic 1990 Digital Research Presentation Team 2.0 in DOSBox VGA",
                 cb=lambda *_: self._launch_dosbox_pt2(),
@@ -326,7 +344,7 @@ class GemInsidePresentationTeamShell:
         strip = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         strip.set_border_width(8)
         strip.set_size_request(206, -1)
-        shdr = Gtk.Label(label="GEM LIVE VISUALS (01-07)", xalign=0)
+        shdr = Gtk.Label(label="GEM LIVE VISUALS (01-08)", xalign=0)
         shdr.get_style_context().add_class("gem-pts-sec")
         strip.pack_start(shdr, False, False, 2)
 
@@ -364,6 +382,7 @@ class GemInsidePresentationTeamShell:
         self.slide_stack.add_named(self.embedded_studio.widget, "vdi_studio")
         self.slide_stack.add_named(self._build_slide_acc_bridge(), "acc_bridge")
         self.slide_stack.add_named(self._build_slide_rome_os(), "rome_os")
+        self.slide_stack.add_named(self._build_slide_storage(), "storage")
 
         body.pack_start(self.slide_stack, True, True, 0)
 
@@ -627,6 +646,87 @@ class GemInsidePresentationTeamShell:
             self.select_slide("vdi_studio")
         return rec
 
+    # ---- Slide 08: Native Embedded GEM Storage (34+ TB Pools + FastCDC CAS + PT Lab) ----
+
+    def _build_slide_storage(self) -> Gtk.Widget:
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        box.set_hexpand(True)
+        box.set_vexpand(True)
+
+        bridge = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        bridge.get_style_context().add_class("gem-ipt-menubar")
+        hdr = Gtk.Label(label="GEM STORAGE INSIDE PRESENTATION TEAM  ·  MULTI-TIER + FASTCDC CAS + .PTP LAB", xalign=0)
+        hdr.get_style_context().add_class("gem-draft-kicker")
+        bridge.pack_start(hdr, True, True, 2)
+
+        bridge.pack_end(
+            self._btn(
+                "Load STORAGE.PTS -> VDI Studio",
+                cb=lambda *_: self.project_storage_slide(open_in_studio=True),
+            ),
+            False, False, 0,
+        )
+        bridge.pack_end(
+            self._btn(
+                "Project Storage -> .PTS Slide",
+                css="gem-pts-btn-active",
+                tooltip="Compile live GEM Storage pools & CAS vault into 1990 STORAGE.PTS / STORLIVE.PTP",
+                cb=lambda *_: self.project_storage_slide(open_in_studio=False),
+            ),
+            False, False, 0,
+        )
+        box.pack_start(bridge, False, False, 0)
+
+        # Lazy O(0)-boot host container for GemStorageView
+        self._storage_host_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        self._storage_host_box.set_hexpand(True)
+        self._storage_host_box.set_vexpand(True)
+        box.pack_start(self._storage_host_box, True, True, 0)
+        return box
+
+    def _ensure_storage_mounted(self) -> Any:
+        if self._storage_view is None:
+            self._storage_view = GemStorageView(on_status=self._set_status)
+            if self._storage_host_box is not None:
+                self._storage_host_box.pack_start(self._storage_view.widget, True, True, 0)
+                self._storage_host_box.show_all()
+        return self._storage_view
+
+    def open_storage(self) -> dict[str, Any]:
+        """Switch to Slide 08 (Storage Vault) and refresh live pools & CAS metrics in-place."""
+        self.select_slide("storage")
+        sv = self._ensure_storage_mounted()
+        return sv.refresh_all()
+
+    def project_storage_slide(
+        self,
+        *,
+        pt2_root: Path | None = None,
+        open_in_studio: bool = False,
+        storage_snapshot: Mapping[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Snapshot live GEM Storage state into an authentic 1990 STORAGE.PTS / STORLIVE.PTP VDI slide."""
+        snap = (
+            dict(storage_snapshot)
+            if storage_snapshot is not None
+            else collect_storage_snapshot(session_id=self._session_id)
+        )
+        rec = project_storage_slide_to_pt2(
+            snap,
+            session_id=self._session_id,
+            pt2_root=Path(pt2_root) if pt2_root is not None else self._pt2_root,
+            kernel=self._compositor.kernel,
+        )
+        self._last_storage_receipt = rec
+        self._set_status(
+            f"Projected GEM Storage -> {rec['dos_open_path']} "
+            f"({rec['bytes']} B, SHA-384={rec['sha384'][:12]})."
+        )
+        if open_in_studio:
+            self.embedded_studio.load_ptp_or_gem_path(Path(rec["ptp_path"]))
+            self.select_slide("vdi_studio")
+        return rec
+
     # ------------------------------------------------------------------
     # State Sync & Live Actions
     # ------------------------------------------------------------------
@@ -676,6 +776,8 @@ class GemInsidePresentationTeamShell:
                 session_id=self._session_id,
                 show_live=True,
             )
+        elif slide_id == "storage":
+            self._ensure_storage_mounted()
 
     def toggle_desk_accessory(self) -> None:
         vis = not self.da_drawer.get_visible()

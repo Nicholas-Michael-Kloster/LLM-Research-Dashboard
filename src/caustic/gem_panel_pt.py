@@ -104,6 +104,7 @@ PANEL_PT_SPECS: tuple[PanelPtSpec, ...] = (
     PanelPtSpec("rack", "Models", "operate", "MODELSPT", "pink", "agent_deck", "Local Ollama/llama.cpp/HF Model Rack & per-model session stats."),
     PanelPtSpec("rome_os", "Rome OS", "rome", "ROMEPT", "pink", "rome_os", "Embedded GEM / Rome OS (:8774), 4-OS deck & CERN+GEM bridge."),
     PanelPtSpec("cern_hci", "CERN HCI", "inspect", "CERNHCI", "pink", "agent_deck", "Native CERN HCI 8-layer verification detector ring, FLINT 24-link readout & 4 real data modes."),
+    PanelPtSpec("storage", "Storage", "operate", "STORAGPT", "blue", "storage", "Multi-Tier 34+ TB Storage Fabric, C99 FastCDC+Shannon CAS Vault & Presentation Team .PTP Lab."),
     PanelPtSpec("comms", "Comms", "operate", "COMMSPT", "blue", "agent_deck", "Loopback Voice/Video/Kokoro Comms & Lume voice audit ledger."),
     PanelPtSpec("tracking", "Tracking", "secure", "TRACKPT", "pink", "trace_merge", "Browser Antenna 5-Layer Wave Telemetry & compression metrics."),
     PanelPtSpec("terminal", "Pop-Out CLI", "operate", "CLITERM", "blue", "agent_deck", "Native embedded & detached CLI PTY stream, AGY turns & /btw merge ledger."),
@@ -130,6 +131,10 @@ def normalize_panel_id(panel_id: str | None) -> str:
         "monitor": "live_monitor",
         "vault": "idea_vault",
         "cern": "cern_hci",
+        "storage_vault": "storage",
+        "disk": "storage",
+        "drives": "storage",
+        "cas": "storage",
         "gem_vdi": "vdi",
         "ptq": "ptq_audit",
         "agy": "antigravity",
@@ -759,6 +764,49 @@ def extract_panel_pt_bundle(
             f"IMMUTABLE RECORD (SHA-384): {fr.receipt_sha384[:24]}...",
         ] + [str(sl) for sl in fr.flint.summary_lines[:2]]
         summary = summarize_live_gem_events(panel_events, session_id=f"{session_id}:cern_hci", bookmarked_seqs=bmarks)
+        storyboard = _extract_generic_panel_storyboard(
+            spec, panel_events, summary, session_id=session_id, extra_bullets=extra_bullets, hud_line=hud_line
+        )
+    elif pid == "storage":
+        from .gem_storage import collect_storage_snapshot, format_bytes_human
+
+        ssnap = collect_storage_snapshot(session_id=session_id)
+        spools = dict(ssnap.get("pools") or {})
+        svault = dict(ssnap.get("vault") or {})
+        for idx_t, t in enumerate(spools.get("tiers") or (), start=1):
+            panel_events.append(
+                {
+                    "seq": idx_t,
+                    "phase": "STORAGE_TIER",
+                    "model": _clean_ascii(f"{t.get('drive_letter', '?:')} {t.get('tier_id', '')}", 28),
+                    "item_id": _clean_ascii(str(t.get("mount_path", "/")), 24),
+                    "is_correct": bool(t.get("mounted", False)) and str(t.get("pressure", "")) != "CRITICAL",
+                    "outcome": str(t.get("pressure", "OFFLINE")),
+                    "a_tau": 1 if t.get("mounted") else 0,
+                    "phi4": round(max(0.0, min(1.0, float(t.get("used_pct", 0.0)) / 100.0)), 4),
+                    "gate_state": "MOUNTED" if t.get("mounted") else "OFFLINE",
+                    "message": _clean_ascii(
+                        f"{t.get('drive_letter')} {format_bytes_human(float(t.get('free_bytes', 0)))} free / "
+                        f"{format_bytes_human(float(t.get('total_bytes', 0)))} ({float(t.get('used_pct', 0.0)):.1f}%)",
+                        96,
+                    ),
+                }
+            )
+        extra_bullets = [
+            f"Unified Pool: {spools.get('persistent_total_human', '0 B')} total | {spools.get('persistent_free_human', '0 B')} free",
+            f"Hot NVMe (C:): {spools.get('nvme_free_human', '0 B')} free ({float(spools.get('nvme_used_pct', 0.0)):.1f}% used) | Cold: {spools.get('recommended_cold_drive', 'G:')}",
+            f"FastCDC CAS Vault: {svault.get('object_count', 0)} objects | {float(svault.get('total_multiplier', 1.0)):.2f}x | C99 nm -u == 0, bss == 0",
+            f"IMMUTABLE RECORD (SHA-384): {str(ssnap.get('sha384', ''))[:24]}...",
+        ]
+        summary = summarize_live_gem_events(panel_events, session_id=f"{session_id}:storage", bookmarked_seqs=bmarks)
+        summary["storage_snapshot"] = {
+            "persistent_total_human": spools.get("persistent_total_human", "0 B"),
+            "persistent_free_human": spools.get("persistent_free_human", "0 B"),
+            "nvme_free_human": spools.get("nvme_free_human", "0 B"),
+            "mounted_count": int(spools.get("mounted_count", 0)),
+            "cold_drive": str(spools.get("recommended_cold_drive", "G:")),
+            "vault_mult": float(svault.get("total_multiplier", 1.0)),
+        }
         storyboard = _extract_generic_panel_storyboard(
             spec, panel_events, summary, session_id=session_id, extra_bullets=extra_bullets, hud_line=hud_line
         )

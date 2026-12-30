@@ -121,6 +121,7 @@ AGENT_SLIDE_SPECS: tuple[tuple[str, str, str], ...] = (
     ("pt2_bridge", "08  1990 PT2 + .ACC", "Compile AGYLIVE.PTP (full deck) & 16-bit AGYOBS.ACC"),
     ("lab_bench", "09  LIVE LAB BENCH", "0-Token Kloster A_tau/Phi_4 Math + Read-Only Repo Radar"),
     ("rome_os", "10  ROME OS LIVE", "Embedded GEM / Rome OS (:8774), 4-OS Deck & VDI Bridge"),
+    ("storage", "11  STORAGE VAULT", "Unified 34+ TB Pools, FastCDC CAS & .PTP Storage Lab"),
 )
 
 SLIDE_IDS: tuple[str, ...] = tuple(s[0] for s in AGENT_SLIDE_SPECS)
@@ -1407,8 +1408,14 @@ class AgentGemPtKernel:
             )
             _fname, blob, _st = build_rome_os_pt2_slide(snap, kernel=self.vdi_kernel)
             return blob
+        if slide_id == "storage":
+            from .gem_storage import build_storage_pt2_slide, collect_storage_snapshot
+
+            ssnap = collect_storage_snapshot(session_id=self.session_id)
+            _fname, blob, _st = build_storage_pt2_slide(ssnap, kernel=self.vdi_kernel)
+            return blob
         slides = self.build_all_vdi_slides(include_annotations=False, expand_storyboard=False)
-        core_ids = [sid for sid in SLIDE_IDS if sid != "rome_os"]
+        core_ids = [sid for sid in SLIDE_IDS if sid not in ("rome_os", "storage")]
         idx_map = {sid: i for i, sid in enumerate(core_ids)}
         idx = idx_map.get(slide_id, 0)
         return slides[idx][1]

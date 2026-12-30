@@ -1506,6 +1506,9 @@ def build_desktop_html(worlds_dir: Path = DEFAULT_WORLDS_DIR) -> Path:
       <div class="tos-icon" onclick="openWeightsOscilloscope('manifold')" title="W:\\WEIGHTS: Live 3D PyTorch Weight &amp; Activation Oscilloscope (:8080 gamma_ID=1) + Full 5-Type Session Spine + Presentation Team 4-Slide Deck">
         <div class="tos-glyph">W:</div>WEIGHTS
       </div>
+      <div class="tos-icon" onclick="openStorageDesk()" title="S:\\STORAGE: Multi-Tier 34+ TB Storage Pool (C: NVMe, R: SSD, G: 30 TB Cloud, M: RAM) + C99 FastCDC CAS + Presentation Team .PTP Lab">
+        <div class="tos-glyph">S:</div>STORAGE
+      </div>
     </nav>
 
     <!-- WINDOW 1: CLARA (A:) -->
@@ -2636,6 +2639,34 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
       </div>
     </section>
 
+    <!-- WING 17E: S:\\STORAGE (MULTI-TIER 34+ TB STORAGE FABRIC + FASTCDC CAS + PRESENTATION TEAM .PTP LAB) -->
+    <section class="gem-win hidden" id="win-storage" style="left:82px;top:24px;width:960px;height:620px;z-index:499;">
+      <div class="win-title">
+        <span class="win-gadget" onclick="closeWin('win-storage')">x</span>
+        <span class="win-label">S:\\STORAGE :: Multi-Tier 34+ TB Storage Fabric · C99 FastCDC CAS · Presentation Team .PTP Lab</span>
+        <span class="win-gadget" onclick="maxWin('win-storage')">^</span>
+      </div>
+      <div class="win-info" id="stor-banner">C: NVMe | R: Research SSD | G: 30 TB Cloud FUSE | M: RAM tmpfs | C99 libdri_gem_storage.so (Advisory Only)</div>
+      <div class="win-body" style="gap:6px;background:#0b0b0d;color:#e2e8f0;">
+        <div class="row" style="gap:6px;flex-wrap:wrap;align-items:center;">
+          <button class="gem-btn active" onclick="loadStorageStatus()">Refresh Storage Pools</button>
+          <button class="gem-btn" onclick="runRomeStorageExperiment()">Run PT Storage Lab (d=1..8)</button>
+          <button class="gem-btn" onclick="projectRomeStoragePt2()">Project -> STORLIVE.PTP</button>
+          <span class="status-pill" id="stor-status-pill" style="background:#0f172a;color:#93c5fd;border:1px solid #3b82f6;">Ready</span>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;flex:1;min-height:0;">
+          <div class="panel" style="overflow:auto;background:#070c16;border:1px solid #263654;padding:8px;">
+            <strong style="color:#93c5fd;">Live Multi-Tier Pools &amp; CAS Vault</strong>
+            <pre id="stor-pools-out" style="font-size:11px;white-space:pre-wrap;margin-top:6px;color:#e2e8f0;">Click Refresh Storage Pools...</pre>
+          </div>
+          <div class="panel" style="overflow:auto;background:#070c16;border:1px solid #263654;padding:8px;">
+            <strong style="color:#f472b6;">Presentation Team .PTP Storage Lab (Theorems S1-S5)</strong>
+            <pre id="stor-exp-out" style="font-size:11px;white-space:pre-wrap;margin-top:6px;color:#cbd5e1;">Click Run PT Storage Lab (d=1..8) to measure VDI vs 4K, FastCDC .PTP, Recursive Nesting Shannon Wall, and 30 TB Cloud Tier.</pre>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <!-- WING 17C: R:\\ATARI_ST (CRAWLY CRYPT 16-MANUAL ATARI ST C99 STACK) -->
     <section class="gem-win hidden" id="win-atari-st" style="left:96px;top:30px;width:990px;height:635px;z-index:493;">
       <div class="win-title">
@@ -3102,6 +3133,88 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
       setWeightsTab(tab || "manifold");
       if (!_wgtState.frame) runWeightsProbe(false);
       startWeights3DLoop();
+    };
+
+    window.openStorageDesk = (maximize) => {
+      openWin("win-storage");
+      const w = document.getElementById("win-storage");
+      if (maximize && w) w.classList.add("maximized");
+      loadStorageStatus();
+    };
+
+    window.loadStorageStatus = async () => {
+      const pill = document.getElementById("stor-status-pill");
+      const out = document.getElementById("stor-pools-out");
+      if (pill) pill.textContent = "Probing tiers...";
+      try {
+        const res = await fetch("/api/rome/storage/status");
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "storage status failed");
+        const pools = data.pools || {};
+        const vault = data.vault || {};
+        const lines = [
+          "UNIFIED PERSISTENT POOL: " + (pools.persistent_total_human || "0 B") + " total | " + (pools.persistent_free_human || "0 B") + " free",
+          "HOT NVME (C:)          : " + (pools.nvme_free_human || "0 B") + " free (" + Number(pools.nvme_used_pct || 0).toFixed(1) + "% used)",
+          "RECOMMENDED COLD TIER  : " + (pools.recommended_cold_drive || "G:") + " " + (pools.recommended_cold_tier || ""),
+          "C99 KERNEL / XHDI 1.10 : storage_c99=" + String(!!data.c99_kernel_ready) + " | xhdi=" + String(!!pools.xhdi_c99_ready),
+          "",
+          "MOUNTED TIERS:"
+        ];
+        (pools.tiers || []).forEach((t) => {
+          lines.push("  " + t.drive_letter + " " + t.label + " | mounted=" + String(!!t.mounted) + " | used=" + Number(t.used_pct || 0).toFixed(1) + "% | " + t.pressure);
+        });
+        lines.push("");
+        lines.push("FASTCDC CAS VAULT: " + String(vault.object_count || 0) + " objs | " + (vault.logical_human || "0 B") + " -> " + (vault.physical_human || "0 B") + " (" + Number(vault.total_multiplier || 1).toFixed(2) + "x)");
+        lines.push("SHA-384: " + String(data.sha384 || "").slice(0, 24));
+        if (out) out.textContent = lines.join("\\n");
+        if (pill) pill.textContent = (pools.persistent_free_human || "0 B") + " free";
+      } catch (err) {
+        if (out) out.textContent = "Storage error: " + String(err);
+        if (pill) pill.textContent = "Error";
+      }
+    };
+
+    window.runRomeStorageExperiment = async () => {
+      const pill = document.getElementById("stor-status-pill");
+      const out = document.getElementById("stor-exp-out");
+      if (pill) pill.textContent = "Running PT Lab (d=1..8)...";
+      try {
+        const res = await fetch("/api/rome/storage/experiment");
+        const exp = await res.json();
+        if (!res.ok) throw new Error(exp.error || "experiment failed");
+        const a = exp.exp_a_vdi_kolmogorov || {};
+        const b = exp.exp_b_fastcdc_ptp_cas || {};
+        const c = exp.exp_c_recursive_ptp_nesting || {};
+        const d = exp.exp_d_multitier_pool || {};
+        const rc = c.random_curve || [];
+        const tc = c.text_curve || [];
+        const lines = [
+          "[A] VDI .PTS vs 4K Bitmap: " + String(a.vdi_pts_bytes || 0) + " B vs 33.18 MB = " + String(a.compactness_ratio || 0) + "x lossless",
+          "[B] FastCDC + Codec in 1990 .PTP: " + String(b.logical_bytes || 0) + " B -> " + String(b.ptp_archive_bytes || 0) + " B (" + String(b.end_to_end_ratio || 0) + "x, SHA-384=" + String(!!b.roundtrip_sha384_ok) + ")",
+          "[C] Recursive .PTP Nesting (d=1.." + String(c.nesting_depth || 8) + "):",
+          "    Random (H0=" + String(c.random_h0_bits || 0) + " b/B): d1=" + String(rc[0] ? rc[0].ptp_bytes : 0) + " B -> dN=" + String(rc.length ? rc[rc.length - 1].ptp_bytes : 0) + " B (grew=" + String(!!c.random_strictly_grew) + ")",
+          "    Text   (H0=" + String(c.text_h0_bits || 0) + " b/B): " + String(c.text_original_bytes || 0) + " B -> d1=" + String(tc[0] ? tc[0].ptp_bytes : 0) + " B -> dN=" + String(tc.length ? tc[tc.length - 1].ptp_bytes : 0) + " B",
+          "[D] Multi-Tier Pool: " + String(d.persistent_free_human || "0 B") + " free | 4 GiB->512 B stub = " + String(d.example_4gib_local_mult || 0) + "x local relief",
+          "SHA-384: " + String(exp.sha384 || "").slice(0, 24)
+        ];
+        if (out) out.textContent = lines.join("\\n");
+        if (pill) pill.textContent = "PT Lab Verified";
+      } catch (err) {
+        if (out) out.textContent = "Experiment error: " + String(err);
+        if (pill) pill.textContent = "Error";
+      }
+    };
+
+    window.projectRomeStoragePt2 = async () => {
+      const pill = document.getElementById("stor-status-pill");
+      try {
+        const res = await fetch("/api/rome/storage/project-pt2");
+        const rec = await res.json();
+        if (!res.ok) throw new Error(rec.error || "project-pt2 failed");
+        if (pill) pill.textContent = "Projected " + (rec.dos_open_path || "STORLIVE.PTP") + " (" + String(rec.bytes || 0) + " B)";
+      } catch (err) {
+        if (pill) pill.textContent = "PT2 err: " + String(err);
+      }
     };
 
     window.setWeightsTab = (tab) => {
@@ -8292,6 +8405,8 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
         openUnifiedDesk("vault", true);
       } else if (appParam === "weights" || appParam === "oscilloscope") {
         openWeightsOscilloscope((q.get("tab") || "manifold").toLowerCase(), true);
+      } else if (appParam === "storage") {
+        openStorageDesk(true);
       } else if (appParam === "zoeverse") {
         openWin("win-zoeverse");
         const w = document.getElementById("win-zoeverse");
@@ -10299,6 +10414,27 @@ def make_handler(worlds_dir: Path):
                 q = (qs.get("q", [""])[0] or "").strip()
                 try:
                     self._send_json(HTTPStatus.OK, _build_rome_vault_payload(st_f, q))
+                except Exception as exc:
+                    self._send_json(HTTPStatus.INTERNAL_SERVER_ERROR, _error_json(exc))
+                return
+            if path == "/api/rome/storage/status":
+                try:
+                    from caustic.gem_storage import collect_storage_snapshot
+                    self._send_json(HTTPStatus.OK, collect_storage_snapshot(session_id="rome_os"))
+                except Exception as exc:
+                    self._send_json(HTTPStatus.INTERNAL_SERVER_ERROR, _error_json(exc))
+                return
+            if path == "/api/rome/storage/experiment":
+                try:
+                    from caustic.gem_storage import run_pt_storage_experiment
+                    self._send_json(HTTPStatus.OK, run_pt_storage_experiment())
+                except Exception as exc:
+                    self._send_json(HTTPStatus.INTERNAL_SERVER_ERROR, _error_json(exc))
+                return
+            if path == "/api/rome/storage/project-pt2":
+                try:
+                    from caustic.gem_storage import project_storage_slide_to_pt2
+                    self._send_json(HTTPStatus.OK, project_storage_slide_to_pt2(session_id="rome_os"))
                 except Exception as exc:
                     self._send_json(HTTPStatus.INTERNAL_SERVER_ERROR, _error_json(exc))
                 return

@@ -248,6 +248,23 @@ register_dynamic_app_spec(
     )
 )
 
+register_dynamic_app_spec(
+    GemAppSpec(
+        id="storage",
+        label="Storage",
+        page=2,
+        accent="blue",
+        category="app",
+        keywords=(
+            "storage", "disk", "drive", "vault", "dedup", "fastcdc", "compress",
+            "shannon", "ptp", "cloud", "gdrive", "nvme", "offload", "stub", "xhdi",
+        ),
+        cli_hint="gem-dashboard storage experiment --json",
+        description="Multi-Tier GEM Storage Fabric: unified 34+ TB pools (NVMe, Research SSD, GoogleDrive, RAM), C99 FastCDC + Q12 Shannon CAS vault, verified cold-tier stubs, and Presentation Team .PTP packing lab.",
+        supports_popout=True,
+    )
+)
+
 # Only theme-neutral layout rules live here. Window, header, buttons, entries, tabs, trees and
 # selection colors come from the desktop GTK theme (Ubuntu Yaru) and follow Settings live.
 APP_ID = "com.nuclide.gem"
@@ -1031,6 +1048,10 @@ class CausticWindow(Gtk.ApplicationWindow):
     @property
     def gem_cern_hci_view(self) -> Any:
         return self._ensure_bp_panel("cern_hci")
+
+    @property
+    def gem_storage_view(self) -> Any:
+        return self._ensure_bp_panel("storage")
 
     @property
     def gem_settings_view(self) -> Any:
@@ -2264,7 +2285,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             return ("canvas", "overview", "dock")
         if aid in getattr(self, "_dynamic_plugin_views", {}):
             return (aid, "overview", "dock")
-        if aid in ("live", "dashboard", "graphs", "wordchart", "decks", "systat", "publisher", "artline", "draw", "vdi", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "help", "live_monitor", "presentation_team", "cern_hci", "optics", "automaton", "sunburst", "discordance", "evaluate", "intercept", "repeater", "comms", "tracking"):
+        if aid in ("live", "dashboard", "graphs", "wordchart", "decks", "systat", "publisher", "artline", "draw", "vdi", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "help", "live_monitor", "presentation_team", "cern_hci", "storage", "optics", "automaton", "sunburst", "discordance", "evaluate", "intercept", "repeater", "comms", "tracking"):
             return (aid, "overview", "dock")
         if aid in ("action:gemz_os", "rome_os"):
             return ("rome_os", "overview", "dock")
@@ -2578,7 +2599,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             aid in getattr(self, "_dynamic_plugin_views", {})
             or aid in (
                 "canvas", "live", "dashboard", "graphs", "wordchart", "decks", "systat",
-                "publisher", "artline", "draw", "vdi", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "help", "live_monitor", "presentation_team", "cern_hci",
+                "publisher", "artline", "draw", "vdi", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "help", "live_monitor", "presentation_team", "cern_hci", "storage",
                 "optics", "automaton", "sunburst", "rome_os", "action:gemz_os", "comms", "tracking",
                 "discordance", "evaluate", "intercept",
                 "evals", "models", "repeater", "fuzzer", "attest", "ptq_audit", "settings",
@@ -2605,7 +2626,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         elif aid in getattr(self, "_dynamic_plugin_views", {}):
             self.bp_tabs.set_active(aid)
             self._dynamic_plugin_views[aid].refresh()
-        elif aid in ("live", "dashboard", "optics", "automaton", "sunburst", "discordance", "repeater", "publisher", "artline", "draw", "vdi", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "help", "live_monitor", "presentation_team", "cern_hci", "tracking"):
+        elif aid in ("live", "dashboard", "optics", "automaton", "sunburst", "discordance", "repeater", "publisher", "artline", "draw", "vdi", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "help", "live_monitor", "presentation_team", "cern_hci", "storage", "tracking"):
             self.bp_tabs.set_active(aid)
             if aid == "tracking" and hasattr(self, "gem_tracking_view"):
                 self.gem_tracking_view.refresh()
@@ -2621,6 +2642,8 @@ class CausticWindow(Gtk.ApplicationWindow):
                 self.gem_presentation_team_view.refresh()
             elif aid == "cern_hci" and hasattr(self, "gem_cern_hci_view"):
                 self.gem_cern_hci_view.refresh()
+            elif aid == "storage" and hasattr(self, "gem_storage_view"):
+                self.gem_storage_view.refresh_all()
         elif aid == "evaluate":
             self.bp_tabs.set_active("evaluate")
             self._refresh_evaluate_page()
@@ -2678,6 +2701,18 @@ class CausticWindow(Gtk.ApplicationWindow):
             self.open_popout_decks_window()
         elif aid == "presentation_team":
             self.open_popout_presentation_team_window(getattr(self, "_pt_active_panel_id", "live"))
+        elif aid == "storage":
+            from .gem_storage_ui import GemStorageView
+
+            win = Gtk.Window(title="Nuclide Research ||| GEM Storage")
+            win.set_default_size(1240, 780)
+            sv = GemStorageView(
+                on_status=self._set_research_status,
+                on_open_aes_vdi=self.open_app_aes_vdi_window,
+            )
+            win.add(sv.widget)
+            win.show_all()
+            win.present()
         elif aid == "help":
             self.open_help_window()
         elif aid == "action:gemz_os":
@@ -2751,6 +2786,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             "presentation_team": ("Presentation Team", "pink"),
             "vdi": ("GEM VDI", "blue"),
             "cern_hci": ("CERN HCI", "pink"),
+            "storage": ("Storage", "blue"),
             "optics": ("Optics", "blue"),
             "automaton": ("Automaton", "blue"),
             "sunburst": ("Sunburst", "blue"),
@@ -2788,6 +2824,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             "presentation_team": "presentation_team",
             "vdi": "vdi",
             "cern_hci": "cern_hci",
+            "storage": "storage",
             "optics": "optics",
             "automaton": "automaton",
             "sunburst": "sunburst",
@@ -3752,12 +3789,21 @@ class CausticWindow(Gtk.ApplicationWindow):
             )
             return v, v.widget, CERN_HCI_CSS
 
+        def _build_storage_panel() -> tuple[Any, Gtk.Widget, str]:
+            from .gem_storage_ui import STORAGE_CSS, GemStorageView
+            v = GemStorageView(
+                on_status=self._set_research_status,
+                on_open_aes_vdi=self.open_app_aes_vdi_window,
+            )
+            return v, v.widget, STORAGE_CSS
+
         self._page_bp_repeater = _make_lazy_host("repeater", _build_repeater_panel)
         self._page_bp_fuzzer = _make_lazy_host("fuzzer", _build_fuzzer_panel)
         self._page_bp_comms = _make_lazy_host("comms", _build_comms_panel)
         self._page_bp_tracking = _make_lazy_host("tracking", _build_tracking_panel)
         self._page_bp_rome_os = _make_lazy_host("rome_os", _build_rome_os_panel)
         self._page_bp_cern_hci = _make_lazy_host("cern_hci", _build_cern_hci_panel)
+        self._page_bp_storage = _make_lazy_host("storage", _build_storage_panel)
 
         # ---- Lazy Dedicated Full-Panel App: Two-Column Settings ----
         def _build_settings_panel() -> tuple[Any, Gtk.Widget, str]:
@@ -3822,6 +3868,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             ("rack", "Models", self._page_rack, "pink"),
             ("rome_os", "Rome OS", self._page_bp_rome_os, "pink"),
             ("cern_hci", "CERN HCI", self._page_bp_cern_hci, "pink"),
+            ("storage", "Storage", self._page_bp_storage, "blue"),
             ("comms", "Comms", self._page_bp_comms, "blue"),
             ("tracking", "Tracking", self._page_bp_tracking, "pink"),
             ("settings", "Settings", self._page_bp_settings, "blue"),

@@ -83,6 +83,10 @@ _AGPT_LAZY_MAP: dict[str, tuple[str, str]] = {
     "PT_STUDIO_CSS": (".gem_pt_studio", "PT_STUDIO_CSS"),
     "GemRomeOsView": (".gem_rome_os_view", "GemRomeOsView"),
     "ROME_OS_CSS": (".gem_rome_os_view", "ROME_OS_CSS"),
+    "GemStorageView": (".gem_storage_ui", "GemStorageView"),
+    "STORAGE_CSS": (".gem_storage_ui", "STORAGE_CSS"),
+    "collect_storage_snapshot": (".gem_storage", "collect_storage_snapshot"),
+    "project_storage_slide_to_pt2": (".gem_storage", "project_storage_slide_to_pt2"),
 }
 
 
@@ -102,7 +106,7 @@ def _make_agpt_proxy(name: str) -> Any:
 
 
 for _aname in _AGPT_LAZY_MAP:
-    if _aname not in ("PT_STUDIO_CSS", "ROME_OS_CSS"):
+    if _aname not in ("PT_STUDIO_CSS", "ROME_OS_CSS", "STORAGE_CSS"):
         globals()[_aname] = _make_agpt_proxy(_aname)
 
 
@@ -223,6 +227,7 @@ def _ensure_agpt_css() -> None:
                 MERGE_CSS,
                 _resolve_agpt_lazy("PT_STUDIO_CSS"),
                 _resolve_agpt_lazy("ROME_OS_CSS"),
+                _resolve_agpt_lazy("STORAGE_CSS"),
                 AGENT_GEM_PT_CSS,
             ])
             prov.load_from_data(full_css.encode("utf-8"))
@@ -552,6 +557,7 @@ class AgentGemPtShell:
         self.slide_stack.add_named(self._build_slide_pt2_bridge(), "pt2_bridge")
         self.slide_stack.add_named(self._build_slide_lab_bench(), "lab_bench")
         self.slide_stack.add_named(self._build_slide_rome_os(), "rome_os")
+        self.slide_stack.add_named(self._build_slide_storage(), "storage")
 
         body.pack_start(self.slide_stack, True, True, 0)
 
@@ -709,6 +715,77 @@ class AgentGemPtShell:
         self.rome_os_view.widget.set_vexpand(True)
         box.pack_start(self.rome_os_view.widget, True, True, 0)
         return box
+
+    def _build_slide_storage(self) -> Gtk.Widget:
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        box.set_hexpand(True)
+        box.set_vexpand(True)
+
+        bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        bar.get_style_context().add_class("gem-agpt-menubar")
+        hdr = Gtk.Label(label="GEM STORAGE VAULT  ·  34+ TB POOLS + FASTCDC CAS + .PTP LAB", xalign=0)
+        hdr.get_style_context().add_class("gem-agpt-title")
+        bar.pack_start(hdr, True, True, 2)
+
+        bar.pack_end(
+            self._btn(
+                "Add Storage -> Storyboard",
+                css="gem-pts-btn-pink",
+                tooltip="Inject live GEM Storage pool & CAS metrics into Slide 06 Agent Storyboard",
+                cb=lambda *_: self._inject_storage_storyboard_slide(),
+            ),
+            False, False, 0,
+        )
+        bar.pack_end(
+            self._btn(
+                "Project Storage -> .PTS",
+                css="gem-pts-btn-active",
+                tooltip="Compile live GEM Storage pools & CAS vault into 1990 STORAGE.PTS / STORLIVE.PTP",
+                cb=lambda *_: self._project_storage_pts(),
+            ),
+            False, False, 0,
+        )
+        box.pack_start(bar, False, False, 0)
+
+        self._storage_view_agpt = GemStorageView(on_status=lambda m: self.status_lbl.set_text(m))
+        self._storage_view_agpt.widget.set_hexpand(True)
+        self._storage_view_agpt.widget.set_vexpand(True)
+        box.pack_start(self._storage_view_agpt.widget, True, True, 0)
+        return box
+
+    def _project_storage_pts(self) -> dict[str, Any]:
+        rec = project_storage_slide_to_pt2(
+            session_id=self.kernel.session_id,
+            pt2_root=self.kernel.pt2_root,
+            kernel=self.kernel.vdi_kernel,
+        )
+        self.kernel.agent_note = (
+            f"Projected GEM Storage -> {rec['dos_open_path']} "
+            f"({rec['bytes']} B, SHA-384={rec['sha384'][:12]})."
+        )
+        self.refresh_ui()
+        return rec
+
+    def _inject_storage_storyboard_slide(self) -> dict[str, Any]:
+        snap = collect_storage_snapshot(session_id=self.kernel.session_id)
+        pools = snap["pools"]
+        vault = snap["vault"]
+        return self.execute_verb(
+            "deck_add",
+            {
+                "layout": "brief",
+                "kicker": "GEM STORAGE INSIDE PRESENTATION TEAM  |  MULTI-TIER + FASTCDC",
+                "title": f"UNIFIED POOL ({pools['persistent_free_human']} FREE)",
+                "subtitle": f"Total {pools['persistent_total_human']} | NVMe {pools['nvme_free_human']} free | Cold {pools['recommended_cold_drive']}",
+                "bullets": [
+                    f"Persistent Capacity: {pools['persistent_total_human']} total, {pools['persistent_free_human']} free across mounted tiers.",
+                    f"Hot NVMe Pressure: {pools['nvme_used_pct']:.1f}% used ({pools['nvme_free_human']} free) -> safe SHA-384 stub offload ready.",
+                    f"FastCDC CAS Vault: {vault['object_count']} objects, {vault['total_multiplier']:.2f}x total gain (C99 freestanding kernel).",
+                    f"Snapshot SHA-384: {snap['sha384'][:24]} (advisory_only=True).",
+                ],
+                "note": "Added live GEM Storage pool brief to Agent Storyboard.",
+            },
+        )
 
     def _project_rome_os_pts(self) -> dict[str, Any]:
         ws = getattr(self.rome_os_view, "_active_workspace", self.kernel.rome_workspace)
