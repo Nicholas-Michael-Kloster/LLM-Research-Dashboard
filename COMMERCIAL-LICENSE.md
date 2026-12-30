@@ -1,35 +1,21 @@
-# Dual Licensing: GEM Community (GPL-3.0) & Commercial Pro / Enterprise
+# Open-Source License Notice: GEM (GNU GPL v3.0-or-later)
 
-**GEM (`LLM-Research-Dashboard`)** is copyright (c) 2026 Nicholas Michael Kloster / Nuclide Research and is available under a **dual-licensing model**:
+**GEM (`LLM-Research-Dashboard`)** is copyright (c) 2026 Nicholas Michael Kloster / Nuclide Research and is **100% free and open source under the GNU General Public License v3.0 or later** (see [LICENSE](LICENSE)).
 
-## 1. GEM Community Edition (Open Source, GPL-3.0-or-later)
+All previously gated commercial features (formerly marketed as GEM Pro, GEM Team, and GEM Enterprise) have been permanently unlocked with zero paywall, zero Stripe checkout, and zero commercial `.lic` key requirement:
 
-You may download, run, study, modify, and redistribute GEM free of charge under the terms of the **GNU General Public License v3.0 or later** (see [LICENSE](LICENSE)).
-
-GEM Community includes:
-- Native Linux GTK3, macOS, and Windows desktop workbench (`gem-dashboard gui`)
+- Native Linux GTK3, macOS, Windows, and Android ARM64 workbench (`gem-dashboard gui`)
 - Local `:8790` LLM Intercept Proxy & Repeater (`gem-dashboard proxy`)
-- Single-model 4-layer static & behavioral backdoor vetting (`gem-dashboard vet`)
-- Local quantization-cliff & safety attestation (`gem-dashboard ptq-audit`, `gem-dashboard attest`)
-- 10-Type Graph Gallery, Wordchart Studio, SYSTAT, and full reproducibility suites
+- Full 4-layer open-weight fine-tune backdoor vetting & batch fleet vetting (`gem-dashboard vet`)
+- Base-free Entry 038 quantization-cliff auditing & safety attestation (`gem-dashboard ptq-audit --base-free`, `gem-dashboard attest`)
+- Unified Executive Vector PDF + SARIF 2.1.0 CI/CD audit packs (`gem-dashboard audit-pack`)
+- Signed `.gempack` Special-Edition Security Models (`gem-dashboard pro-pack verify/install`)
+- Freestanding C99 AES + VDI 3.1 engine & 41-app Presentation Team v2.0 cockpit, 10-Type Graph Gallery, WordChart Studio, Artline Studio, and full reproducibility suites
 
-## 2. Commercial Licenses (`GEM Pro`, `GEM Team`, `GEM Enterprise`)
+## Optional Offline Ed25519 Verification
 
-Organizations that wish to integrate GEM into proprietary internal security pipelines, distribute closed-source derivatives without GPL-3.0 copyleft obligations, or run automated multi-model CI/CD compliance gates may purchase an offline-verified commercial license from **Nuclide Research**:
+Offline RFC 8032 Ed25519 verification (`gem-dashboard license status`, `gem-dashboard pro-pack verify`) remains available for organizations that wish to verify signed `.gempack` model archives or optional offline attestation files with zero phone-home and zero telemetry.
 
-| Tier | Licensing Scope | Included Commercial Capabilities |
-| :--- | :--- | :--- |
-| **GEM Pro** (Individual Seat) | Non-GPL commercial seat license (offline Ed25519 `.lic`) | Executive Vector Audit PDFs (`gem-dashboard audit-pack`), SARIF 2.1.0 CI/CD outputs, full base-free Entry 038 quantization suites, batch model vetting |
-| **GEM Team** (5 Seats) | Commercial multi-seat team license | Everything in Pro + GitHub Actions PR gating templates, custom allowlist/threshold policy packs, shared compliance receipts |
-| **GEM Enterprise** (25-Seat Air-Gap Site) | Site-wide air-gapped commercial license | Everything in Team + custom air-gapped Ed25519 verification keys, deterministic offline release tarballs, priority engineering SLA |
-| **48-Hour Model Security & Quantization Audit Sprint** | Fixed-fee engineering service (1-5 candidate models) | Turnkey execution of `vet` + base-free `ptq-audit` + `attest` + `garak`, signed Executive PDF + SARIF + SHA-384 bundle + engineering readout |
-
-## 3. Offline Zero-Telemetry Verification
-
-Commercial `.lic` files verify strictly offline using Ed25519 (`gem-dashboard license install /path/to/license.lic` and `gem-dashboard license status`). GEM performs zero license phone-home calls and sends zero telemetry.
-
-## 4. Commercial Inquiries & Scope Notice
-
-For commercial licensing or 48-Hour Model Security & Quantization Audit Sprints, contact `ablation@nuclide-research.com`.
+## Constitutional Scope
 
 GEM provides computational security auditing, calibration diagnostics, and reproducible verification artifacts (`advisory_only=True`, `clinical_action_authorized=False`, `cure_claim=False`, `wet_lab_validation_required=True`, `sentience_claimed=False`, `zoe_clone_claimed=False`, `l5_agi_qualified=False`).
