@@ -365,6 +365,9 @@ def _hf_api_get_json(path_and_query: str, *, token: str = "", timeout: float = 8
     """Perform a strictly HTTPS Hugging Face API GET request."""
     clean_path = "/" + str(path_and_query or "").lstrip("/")
     url = f"{HF_API_BASE}{clean_path}"
+    from .gem_defense_security import assert_url_allowed_under_airgap
+
+    assert_url_allowed_under_airgap(url)
     parsed = urllib.parse.urlparse(url)
     if parsed.scheme != "https" or parsed.hostname != "huggingface.co":
         raise ValueError("Refused non-Hugging-Face API URL.")

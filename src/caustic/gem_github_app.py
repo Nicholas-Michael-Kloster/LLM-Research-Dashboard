@@ -354,6 +354,9 @@ def _github_api_get_json(
     """Perform a strictly HTTPS GitHub REST API v3 GET request."""
     clean_path = "/" + str(path_and_query or "").lstrip("/")
     url = f"{GITHUB_API_BASE}{clean_path}"
+    from .gem_defense_security import assert_url_allowed_under_airgap
+
+    assert_url_allowed_under_airgap(url)
     parsed = urllib.parse.urlparse(url)
     if parsed.scheme != "https" or parsed.hostname != "api.github.com":
         raise ValueError("Refused non-GitHub API URL.")

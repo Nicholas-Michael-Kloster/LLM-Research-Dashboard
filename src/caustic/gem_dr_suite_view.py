@@ -29,7 +29,7 @@ from .dr_suite import (
     WORKBENCH_DIR,
     list_bundled_source_files,
 )
-from .gem_icon_packs import DR_ICON_CATALOG, render_packed_app_icon
+from .gem_icon_packs import DR_ICON_CATALOG, DR_ICON_GROUP_BY_SLUG, DR_ICON_GROUPS, render_packed_app_icon
 
 DR_SUITE_CONTRACT: str = "gem-dr-suite/v1.0"
 
@@ -402,12 +402,31 @@ class GemDrSuiteView:
         outer.set_border_width(12)
 
         hdr = Gtk.Label(
-            label="All 21 authentic Digital Research & FreeGEM icons + Zoe, Lume, and GEM Rome OS icons are available as per-app icons (right-click any app -> App Look...).",
+            label=(
+                f"All {len(DR_ICON_CATALOG)} authentic GPL Digital Research, GEM/3.1, FreeGEM, OpenGEM, "
+                "Atari/EmuTOS & Nuclide icons are available as per-app icons (right-click any app -> App Look...)."
+            ),
             xalign=0.0,
         )
         hdr.set_line_wrap(True)
         hdr.set_opacity(0.82)
         outer.pack_start(hdr, False, False, 0)
+
+        ctrl = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        s_entry = Gtk.SearchEntry()
+        s_entry.set_placeholder_text("Filter DR icons (draw, paint, artline, atari, printer, trash...)")
+        ctrl.pack_start(s_entry, True, True, 0)
+
+        grp_combo = Gtk.ComboBoxText()
+        for grp in DR_ICON_GROUPS:
+            grp_combo.append(grp, grp)
+        grp_combo.set_active_id("All")
+        ctrl.pack_start(grp_combo, False, False, 0)
+
+        cnt_lbl = Gtk.Label(label=f"{len(DR_ICON_CATALOG)} / {len(DR_ICON_CATALOG)}")
+        cnt_lbl.set_opacity(0.72)
+        ctrl.pack_start(cnt_lbl, False, False, 4)
+        outer.pack_start(ctrl, False, False, 0)
 
         sc = Gtk.ScrolledWindow()
         sc.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
@@ -420,16 +439,44 @@ class GemDrSuiteView:
         flow.set_column_spacing(10)
         flow.set_row_spacing(10)
 
+        child_meta: dict[Any, tuple[str, str, str]] = {}
         for slug, label, _path in DR_ICON_CATALOG:
+            grp = DR_ICON_GROUP_BY_SLUG.get(slug, "DRI")
             card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
             card.get_style_context().add_class("gem-dr-card")
             surf = render_packed_app_icon("dr_suite", "blue", size=52, scale=2, app_looks={"dr_suite": f"dr:{slug}"})
             img = Gtk.Image.new_from_surface(surf)
             lbl = Gtk.Label(label=label)
+            lbl.set_ellipsize(3)
             lbl.set_opacity(0.88)
+            sub_lbl = Gtk.Label(label=grp)
+            sub_lbl.set_opacity(0.55)
             card.pack_start(img, False, False, 0)
             card.pack_start(lbl, False, False, 0)
-            flow.add(card)
+            card.pack_start(sub_lbl, False, False, 0)
+            fbc = Gtk.FlowBoxChild()
+            fbc.add(card)
+            flow.add(fbc)
+            child_meta[fbc] = (slug.lower(), label.lower(), grp)
+
+        def _filter_fn(child: Any) -> bool:
+            slug_l, lbl_l, grp = child_meta.get(child, ("", "", ""))
+            sel_grp = grp_combo.get_active_id() or "All"
+            if sel_grp != "All" and grp != sel_grp:
+                return False
+            q = (s_entry.get_text() or "").strip().lower()
+            if q and q not in slug_l and q not in lbl_l and q not in grp.lower():
+                return False
+            return True
+
+        def _refresh_filter(*_a: Any) -> None:
+            flow.invalidate_filter()
+            shown = sum(1 for c in child_meta if _filter_fn(c))
+            cnt_lbl.set_text(f"{shown} / {len(DR_ICON_CATALOG)}")
+
+        flow.set_filter_func(_filter_fn)
+        s_entry.connect("search-changed", _refresh_filter)
+        grp_combo.connect("changed", _refresh_filter)
 
         sc.add(flow)
         outer.pack_start(sc, True, True, 0)

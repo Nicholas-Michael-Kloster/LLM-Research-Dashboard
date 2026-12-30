@@ -4666,6 +4666,23 @@ def build_parser() -> argparse.ArgumentParser:
     st_cac.add_argument("--dod-ca-dir", default="", help="Optional directory containing DoD/Federal CA PEM/CRT files.")
     st_cac.add_argument("--no-cert-validation", action="store_true", help="Skip CA trust chain check for self-signed PDFs.")
     st_cac.add_argument("--json", action="store_true")
+
+    st_sec = sub.add_parser(
+        "security",
+        help="Defense-grade GEM security suite: 12-control NIST 800-53 / STIG / SSDF audit, CycloneDX SBOM, Air-Gap lock, CRLs, FS hardening, and AES-256-GCM vault.",
+    )
+    st_sec.add_argument(
+        "sec_action",
+        nargs="?",
+        default="audit",
+        choices=["audit", "sbom", "airgap", "harden-fs", "crl-list", "crl-import", "vault-seal", "vault-verify"],
+        help="Action: audit, sbom, airgap, harden-fs, crl-list, crl-import, vault-seal, or vault-verify.",
+    )
+    st_sec.add_argument("target", nargs="?", default="", help="Target file or state ('on'|'off'|'status' for airgap).")
+    st_sec.add_argument("--output", default="", help="Output file path for sbom or vault-seal.")
+    st_sec.add_argument("--receipt", default="", help="Optional receipt JSON path for vault-verify.")
+    st_sec.add_argument("--cac-cert", default="", help="Optional CAC Slot 9D certificate PEM path for hardware-wrapped vault-seal.")
+    st_sec.add_argument("--json", action="store_true")
     return ap
 
 
@@ -7949,6 +7966,133 @@ def cmd_cac(args: argparse.Namespace) -> int:
     return 2
 
 
+def cmd_security(args: argparse.Namespace) -> int:
+    from .gem_cac_verifier import CacAuditLedger
+    from .gem_defense_security import (
+        enforce_local_fs_permissions,
+        generate_cyclonedx_sbom,
+        import_crl_file,
+        is_airgap_mode_enabled,
+        list_installed_crls,
+        run_defense_security_audit,
+        seal_vault_file,
+        set_airgap_mode,
+        verify_vault_seal,
+    )
+    from .gem_profiles_app import GemProfileManager
+
+    action = str(getattr(args, "sec_action", "audit") or "audit")
+    target = str(getattr(args, "target", "") or "").strip()
+    out_p = str(getattr(args, "output", "") or "").strip() or None
+    as_json = bool(getattr(args, "json", False))
+    ledger = CacAuditLedger()
+
+    if action == "audit":
+        rep = run_defense_security_audit(profile_manager=GemProfileManager(), audit_ledger=ledger)
+        if as_json:
+            print(json.dumps(rep, indent=2, ensure_ascii=True))
+        else:
+            print(
+                f"[security audit] ok={rep['ok']} score={rep['score_pct']}% "
+                f"(PASS={rep['passed']}, WARN={rep['warned']}, FAIL={rep['failed']}) "
+                f"airgap={rep['airgap_mode']} sha384={rep['report_sha384'][:24]}..."
+            )
+            for c in rep["controls"]:
+                print(f"  {c['status']:4s} | {c['id']:7s} ({c['stig_id']}) | {c['title']} -- {c['evidence']}")
+        return 0 if rep["ok"] else 1
+
+    if action == "sbom":
+        res = generate_cyclonedx_sbom(out_path=out_p)
+        if as_json:
+            print(json.dumps(res, indent=2, ensure_ascii=True))
+        else:
+            print(
+                f"[security sbom] CycloneDX {res['specVersion']} components={res['component_count']} "
+                f"sha384={res['sbom_sha384'][:24]}... out={res['out_path'] or '(stdout only)'}"
+            )
+        return 0
+
+    if action == "airgap":
+        low = target.lower()
+        if low in ("on", "true", "1", "enable"):
+            cfg = set_airgap_mode(True, audit_ledger=ledger)
+        elif low in ("off", "false", "0", "disable"):
+            cfg = set_airgap_mode(False, audit_ledger=ledger)
+        else:
+            cfg = {"airgap_mode": is_airgap_mode_enabled()}
+        if as_json:
+            print(json.dumps(cfg, indent=2, ensure_ascii=True))
+        else:
+            print(f"[security airgap] airgap_mode={cfg['airgap_mode']}")
+        return 0
+
+    if action == "harden-fs":
+        res = enforce_local_fs_permissions(audit_ledger=ledger)
+        if as_json:
+            print(json.dumps(res, indent=2, ensure_ascii=True))
+        else:
+            print(
+                f"[security harden-fs] ok={res['ok']} fixed={res['fixed_count']} "
+                f"remaining={res['after']['violation_count']} symlinks={len(res['skipped_symlinks'])}"
+            )
+        return 0 if res["ok"] else 1
+
+    if action == "crl-list":
+        res = list_installed_crls()
+        if as_json:
+            print(json.dumps(res, indent=2, ensure_ascii=True))
+        else:
+            print(f"[security crl-list] count={res['count']} fresh={res['fresh_count']} expired={res['expired_count']} dir={res['crl_dir']}")
+            for item in res["crls"]:
+                print(f"  {item['freshness']:13s} | {item['issuer']} | revoked={item['revoked_count']} | next={item['next_update']}")
+        return 0
+
+    if action == "crl-import":
+        if not target:
+            print("[security crl-import] error: .crl file path required.")
+            return 2
+        res = import_crl_file(target, audit_ledger=ledger)
+        if as_json:
+            print(json.dumps(res, indent=2, ensure_ascii=True))
+        else:
+            c = res["crl"]
+            print(f"[security crl-import] ok=True issuer={c['issuer']} freshness={c['freshness']} revoked={c['revoked_count']}")
+        return 0
+
+    if action == "vault-seal":
+        if not target:
+            print("[security vault-seal] error: input file path required.")
+            return 2
+        dest = out_p or f"{target}.nuclide.seal"
+        cac_pem = None
+        cac_cert_arg = str(getattr(args, "cac_cert", "") or "").strip()
+        if cac_cert_arg:
+            cac_pem = Path(cac_cert_arg).read_text(encoding="utf-8")
+        pw = ""
+        if not cac_pem:
+            import getpass
+            pw = getpass.getpass("Vault passphrase (>=12 chars, never saved): ")
+        res = seal_vault_file(target, dest, passphrase=pw, cac_cert_pem=cac_pem, audit_ledger=ledger)
+        if as_json:
+            print(json.dumps(res, indent=2, ensure_ascii=True))
+        else:
+            print(f"[security vault-seal] ok=True contract={res['contract']} envelope={res['envelope_path']} receipt={res['receipt_path']}")
+        return 0
+
+    if action == "vault-verify":
+        if not target:
+            print("[security vault-verify] error: .nuclide.seal path required.")
+            return 2
+        rec_p = str(getattr(args, "receipt", "") or "").strip() or None
+        res = verify_vault_seal(target, receipt_path=rec_p)
+        if as_json:
+            print(json.dumps(res, indent=2, ensure_ascii=True))
+        else:
+            print(f"[security vault-verify] ok={res['ok']} status={res['status']} file={res.get('filename', '')}")
+        return 0 if res["ok"] else 1
+    return 2
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(list(argv) if argv is not None else None)
     if args.cmd in (None, "gui"):
@@ -8104,6 +8248,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "mcp": cmd_mcp,
         "store": cmd_store,
         "cac": cmd_cac,
+        "security": cmd_security,
     }[args.cmd](args)
 
 

@@ -2213,6 +2213,20 @@ def open_gem_browser(
         if target == "gem://start-gateway":
             _start_gateway_and_open(wv, tab)
             return
+        if target.startswith(("http://", "https://", "ws://", "wss://")):
+            try:
+                from .gem_defense_security import AirGapBlockedError, assert_url_allowed_under_airgap, build_airgap_blocked_html
+
+                assert_url_allowed_under_airgap(target)
+            except AirGapBlockedError as exc:
+                tab["display_url"] = target
+                tab["title"] = "Air-Gap Lock"
+                tab["lbl"].set_text("Air-Gap Lock")
+                url_entry.set_text(target)
+                status_lbl.set_text(str(exc))
+                wv.load_html(build_airgap_blocked_html(target, str(exc)), _INTERNAL_BASE)
+                _sync_chrome()
+                return
         tab["display_url"] = target
         url_entry.set_text(target)
         status_lbl.set_text(f"Loading {target}...")
@@ -2668,6 +2682,26 @@ def open_gem_browser(
                     u = (qs.get("u") or [GEM_HOME_URI])[0]
                     decision.ignore()
                     GLib.idle_add(_navigate_tab, tab, u)
+                    return True
+            # Enforce Air-Gap / SCIF Mode BEFORE any non-loopback network navigation
+            if uri.startswith(("http://", "https://", "ws://", "wss://")):
+                try:
+                    from .gem_defense_security import AirGapBlockedError, assert_url_allowed_under_airgap, build_airgap_blocked_html
+
+                    assert_url_allowed_under_airgap(uri)
+                except AirGapBlockedError as exc:
+                    decision.ignore()
+
+                    def _show_ag(u: str = uri, rsn: str = str(exc)) -> bool:
+                        tab["display_url"] = u
+                        tab["title"] = "Air-Gap Lock"
+                        tab["lbl"].set_text("Air-Gap Lock")
+                        status_lbl.set_text(rsn)
+                        wv.load_html(build_airgap_blocked_html(u, rsn), _INTERNAL_BASE)
+                        _sync_chrome()
+                        return False
+
+                    GLib.idle_add(_show_ag)
                     return True
             # Middle-click or Ctrl+Click on any http(s) link opens in a new tab (Shift switches immediately)
             if (

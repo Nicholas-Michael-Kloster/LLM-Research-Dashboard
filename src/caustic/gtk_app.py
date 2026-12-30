@@ -1394,10 +1394,20 @@ class CausticWindow(Gtk.ApplicationWindow):
         self._hdr_clock_size_group.add_widget(self._hdr_clock_spacer)
         self._hdr_clock_size_group.add_widget(self.hdr_clock_btn)
 
+        self.hdr_airgap_badge = Gtk.Button(label="AIR-GAP LOCK")
+        self.hdr_airgap_badge.set_relief(Gtk.ReliefStyle.NONE)
+        self.hdr_airgap_badge.set_can_focus(False)
+        self.hdr_airgap_badge.set_tooltip_text("Air-Gap / SCIF Mode ACTIVE (Loopback-only; click to open Security Controls)")
+        self.hdr_airgap_badge.get_style_context().add_class("gem-cac-badge-err")
+        self.hdr_airgap_badge.set_no_show_all(True)
+        self.hdr_airgap_badge.set_visible(False)
+        self.hdr_airgap_badge.connect("clicked", lambda *_: self.activate_shell_app("cac_verifier"))
+
         self.header_center_box.pack_start(self._hdr_clock_spacer, False, False, 0)
         self.header_center_box.pack_start(self.gem_blue_revealer, False, False, 0)
         self.header_center_box.pack_start(self.logo_shuffle_btn, False, False, 0)
         self.header_center_box.pack_start(self.gem_pink_revealer, False, False, 0)
+        self.header_center_box.pack_start(self.hdr_airgap_badge, False, False, 0)
         self.header_center_box.pack_start(self.hdr_clock_btn, False, False, 0)
         hb.set_custom_title(self.header_center_box)
 
@@ -1558,6 +1568,12 @@ class CausticWindow(Gtk.ApplicationWindow):
         b_lock.set_can_focus(False)
         b_lock.get_style_context().add_class("gem-os-seg-btn")
         b_lock.connect("clicked", lambda *_: (pop.popdown(), self.lock_gem_workspace("Locked from Top Bar")))
+        from .gem_defense_security import is_airgap_mode_enabled, set_airgap_mode
+        ag_on = is_airgap_mode_enabled()
+        b_ag = Gtk.Button(label="Air-Gap: ON" if ag_on else "Air-Gap: OFF")
+        b_ag.set_can_focus(False)
+        b_ag.get_style_context().add_class("gem-os-seg-btn")
+        b_ag.connect("clicked", lambda *_: (pop.popdown(), set_airgap_mode(not is_airgap_mode_enabled()), self._sync_airgap_badge()))
         b_hide = Gtk.Button(label="Hide from Top Bar")
         b_hide.set_can_focus(False)
         b_hide.get_style_context().add_class("gem-os-seg-btn")
@@ -1566,6 +1582,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         brow.pack_start(b_cal, False, False, 0)
         brow.pack_start(b_prof, False, False, 0)
         brow.pack_start(b_lock, False, False, 0)
+        brow.pack_start(b_ag, False, False, 0)
         brow.pack_start(b_hide, False, False, 0)
         box.pack_start(brow, False, False, 0)
         box.show_all()
@@ -1869,6 +1886,13 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.shell_overlay.add_overlay(self.cac_lock_overlay.root)
         self._cac_was_present = False
         self._cac_auto_lock_timer_id = GLib.timeout_add_seconds(3, self._poll_cac_auto_lock)
+        try:
+            from .gem_defense_security import register_airgap_listener
+
+            register_airgap_listener(lambda _en: GLib.idle_add(self._sync_airgap_badge))
+        except Exception:
+            pass
+        self._sync_airgap_badge()
         if self._get_profile_manager().should_lock_on_startup():
             self.lock_gem_workspace("GEM Hardware Lock active on startup.")
 
@@ -1877,12 +1901,34 @@ class CausticWindow(Gtk.ApplicationWindow):
         if not getattr(self, "_initializing", False) and hasattr(self, "gem_canvas_view"):
             self.gem_canvas_view.refresh()
 
+    def _sync_airgap_badge(self) -> bool:
+        try:
+            from .gem_defense_security import is_airgap_mode_enabled
+
+            on = is_airgap_mode_enabled()
+        except Exception:
+            on = False
+        badge = getattr(self, "hdr_airgap_badge", None)
+        if badge is not None:
+            badge.set_visible(bool(on))
+        return False
+
     def is_workspace_locked(self) -> bool:
         return bool(getattr(self, "cac_lock_overlay", None) is not None and self.cac_lock_overlay.is_locked())
 
     def lock_gem_workspace(self, reason: str = "") -> None:
         if self.is_show_apps_open():
             self.toggle_show_apps(False)
+        try:
+            from .gem_cac_verifier import CacAuditLedger
+            from .gem_defense_security import wipe_runtime_sensitive_caches
+
+            wipe_runtime_sensitive_caches(
+                reason=reason or "workspace_lock",
+                audit_ledger=CacAuditLedger(),
+            )
+        except Exception:
+            pass
         if hasattr(self, "workspace_outer") and self.workspace_outer is not None:
             self.workspace_outer.set_sensitive(False)
         if getattr(self, "cac_lock_overlay", None) is not None:
@@ -1925,6 +1971,14 @@ class CausticWindow(Gtk.ApplicationWindow):
             elif self._cac_was_present:
                 self._cac_was_present = False
                 self.lock_gem_workspace("CAC smartcard removed from reader. GEM locked automatically.")
+                try:
+                    from .gem_cac_verifier import CacAuditLedger
+                    from .gem_defense_security import get_defense_security_config, trigger_os_screen_lock
+
+                    if get_defense_security_config().get("os_lock_on_cac_remove"):
+                        trigger_os_screen_lock(audit_ledger=CacAuditLedger())
+                except Exception:
+                    pass
         except Exception:
             pass
         return True

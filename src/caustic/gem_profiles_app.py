@@ -77,6 +77,7 @@ PROFILES_CSS = """
 """
 
 VALID_ROLES: tuple[str, ...] = ("admin", "member", "guest")
+VALID_CAC_POLICIES: tuple[str, ...] = ("cac_required", "cac_or_password")
 MAX_PASSWORD_CHARS: int = 256
 
 
@@ -184,6 +185,74 @@ def _normalize_github_profile(raw: Any) -> dict[str, Any]:
     return out
 
 
+def _empty_cac_security() -> dict[str, Any]:
+    return {
+        "enrolled": False,
+        "slot_id": "01",
+        "cert_sha256": "",
+        "cert_sha384": "",
+        "subject_cn": "",
+        "issuer_cn": "",
+        "serial_hex": "",
+        "not_before": "",
+        "not_after": "",
+        "key_algorithm": "",
+        "cert_pem": "",
+        "chain_status": "",
+        "lock_policy": "cac_required",
+        "auto_lock_on_remove": True,
+        "lock_on_startup": False,
+        "require_unexpired": False,
+        "recovery_hashes": [],
+        "enrolled_at": "",
+        "last_verified_at": "",
+    }
+
+
+def _normalize_cac_security(raw: Any) -> dict[str, Any]:
+    out = _empty_cac_security()
+    if not isinstance(raw, dict):
+        return out
+    fp256 = str(raw.get("cert_sha256") or "").strip().lower()[:64]
+    pem = str(raw.get("cert_pem") or "").strip()
+    enrolled = bool(raw.get("enrolled", False)) and len(fp256) == 64 and "BEGIN CERTIFICATE" in pem
+    if not enrolled:
+        return out
+    policy = str(raw.get("lock_policy") or "cac_required").strip().lower()
+    if policy not in VALID_CAC_POLICIES:
+        policy = "cac_required"
+    rec_raw = raw.get("recovery_hashes") if isinstance(raw.get("recovery_hashes"), list) else []
+    rec_clean: list[dict[str, str]] = []
+    for item in rec_raw[:12]:
+        if isinstance(item, dict) and item.get("salt") and item.get("hash"):
+            rec_clean.append({
+                "salt": str(item["salt"])[:64],
+                "hash": str(item["hash"])[:128],
+            })
+    out.update({
+        "enrolled": True,
+        "slot_id": str(raw.get("slot_id") or "01").strip().lower()[:8] or "01",
+        "cert_sha256": fp256,
+        "cert_sha384": str(raw.get("cert_sha384") or "").strip().lower()[:96],
+        "subject_cn": str(raw.get("subject_cn") or "").strip()[:120],
+        "issuer_cn": str(raw.get("issuer_cn") or "").strip()[:120],
+        "serial_hex": str(raw.get("serial_hex") or "").strip().upper()[:64],
+        "not_before": str(raw.get("not_before") or "").strip()[:40],
+        "not_after": str(raw.get("not_after") or "").strip()[:40],
+        "key_algorithm": str(raw.get("key_algorithm") or "").strip()[:48],
+        "cert_pem": pem[:8192],
+        "chain_status": str(raw.get("chain_status") or "").strip()[:48],
+        "lock_policy": policy,
+        "auto_lock_on_remove": bool(raw.get("auto_lock_on_remove", True)),
+        "lock_on_startup": bool(raw.get("lock_on_startup", False)),
+        "require_unexpired": bool(raw.get("require_unexpired", False)),
+        "recovery_hashes": rec_clean,
+        "enrolled_at": str(raw.get("enrolled_at") or "").strip()[:40],
+        "last_verified_at": str(raw.get("last_verified_at") or "").strip()[:40],
+    })
+    return out
+
+
 def _default_store() -> dict[str, Any]:
     return {
         "schema": 1,
@@ -201,6 +270,7 @@ def _default_store() -> dict[str, Any]:
                 "icon_pack": "presentation_obsidian",
                 "hf_profile": _empty_hf_profile(),
                 "github_profile": _empty_github_profile(),
+                "cac_security": _empty_cac_security(),
                 "created_at": _now_iso(),
             }
         ],
@@ -242,6 +312,7 @@ class GemProfileManager:
                             "icon_pack": str(item.get("icon_pack") or "presentation_obsidian"),
                             "hf_profile": _normalize_hf_profile(item.get("hf_profile")),
                             "github_profile": _normalize_github_profile(item.get("github_profile")),
+                            "cac_security": _normalize_cac_security(item.get("cac_security")),
                             "created_at": str(item.get("created_at") or _now_iso()),
                         })
                     if clean_profs and any(p["role"] == "admin" for p in clean_profs):
@@ -311,6 +382,21 @@ class GemProfileManager:
         prof = self.get_profile(profile_id)
         if prof is None:
             return False, f"Profile '{profile_id}' not found."
+        cac = _normalize_cac_security(prof.get("cac_security"))
+        if cac["enrolled"]:
+            policy = str(cac.get("lock_policy") or "cac_required")
+            if policy == "cac_required":
+                return (
+                    False,
+                    f"{prof.get('display_name', profile_id)} is locked by CAC smartcard hardware. "
+                    "Verify your CAC + PIN or enter a single-use recovery code.",
+                )
+            # cac_or_password policy: require valid profile password if not authenticating via CAC
+            if not prof.get("has_password"):
+                return (
+                    False,
+                    f"{prof.get('display_name', profile_id)} requires your CAC + PIN (no fallback password configured).",
+                )
         if prof.get("has_password"):
             if not verify_password(password, str(prof.get("pw_salt") or ""), str(prof.get("pw_hash") or "")):
                 return False, f"Incorrect password for {prof.get('display_name', profile_id)}."
@@ -318,6 +404,243 @@ class GemProfileManager:
         self._data["locked"] = False
         self._save()
         return True, f"Signed in as {prof.get('display_name', profile_id)} ({str(prof.get('role', 'member')).title()})."
+
+    def get_cac_security(self, profile_id: str | None = None) -> dict[str, Any]:
+        prof = self.get_profile(profile_id) if profile_id else self.active_profile()
+        if prof is None:
+            return _empty_cac_security()
+        return _normalize_cac_security(prof.get("cac_security"))
+
+    def is_cac_enrolled(self, profile_id: str | None = None) -> bool:
+        return bool(self.get_cac_security(profile_id).get("enrolled", False))
+
+    def should_lock_on_startup(self) -> bool:
+        if self.locked:
+            return True
+        cac = self.get_cac_security()
+        return bool(cac.get("enrolled") and cac.get("lock_on_startup"))
+
+    def enroll_cac(
+        self,
+        profile_id: str,
+        cert_info: dict[str, Any],
+        *,
+        lock_policy: str = "cac_required",
+        auto_lock_on_remove: bool = True,
+        lock_on_startup: bool = False,
+        require_unexpired: bool = False,
+        generate_recovery: bool = True,
+        audit_ledger: Any = None,
+    ) -> tuple[bool, str, list[str]]:
+        """Bind a verified CAC/PIV X.509 certificate to a GEM profile for hardware-backed lock."""
+        if self.locked:
+            return False, "Unlock the workspace before enrolling a CAC smartcard.", []
+        prof = self.get_profile(profile_id)
+        if prof is None:
+            return False, "Profile not found.", []
+        active = self.active_profile()
+        if active.get("id") != profile_id and not self.is_active_admin():
+            return False, "Only an Admin can enroll a CAC lock on another user's profile.", []
+        fp256 = str(cert_info.get("sha256_fingerprint") or "").strip().lower()
+        pem = str(cert_info.get("pem") or "").strip()
+        if len(fp256) != 64 or "BEGIN CERTIFICATE" not in pem:
+            return False, "Valid X.509 certificate PEM and SHA-256 fingerprint are required.", []
+        clean_policy = str(lock_policy or "cac_required").strip().lower()
+        if clean_policy not in VALID_CAC_POLICIES:
+            clean_policy = "cac_required"
+
+        from .gem_cac_verifier import CacAuditLedger, generate_recovery_codes, mask_sensitive_id
+
+        recovery_plain: list[str] = []
+        recovery_hashes: list[dict[str, str]] = []
+        if generate_recovery:
+            recovery_plain, recovery_hashes = generate_recovery_codes(4)
+        else:
+            existing = _normalize_cac_security(prof.get("cac_security"))
+            recovery_hashes = list(existing.get("recovery_hashes") or [])
+
+        chain_status = str((cert_info.get("chain_verification") or {}).get("status") or cert_info.get("chain_status") or "")
+        prof["cac_security"] = _normalize_cac_security({
+            "enrolled": True,
+            "slot_id": str(cert_info.get("slot_id") or "01"),
+            "cert_sha256": fp256,
+            "cert_sha384": str(cert_info.get("sha384_fingerprint") or ""),
+            "subject_cn": str(cert_info.get("common_name") or ""),
+            "issuer_cn": str(cert_info.get("issuer_cn") or ""),
+            "serial_hex": str(cert_info.get("serial_hex") or ""),
+            "not_before": str(cert_info.get("not_before") or ""),
+            "not_after": str(cert_info.get("not_after") or ""),
+            "key_algorithm": str(cert_info.get("key_algorithm") or ""),
+            "cert_pem": pem,
+            "chain_status": chain_status,
+            "lock_policy": clean_policy,
+            "auto_lock_on_remove": bool(auto_lock_on_remove),
+            "lock_on_startup": bool(lock_on_startup),
+            "require_unexpired": bool(require_unexpired),
+            "recovery_hashes": recovery_hashes,
+            "enrolled_at": _now_iso(),
+            "last_verified_at": _now_iso(),
+        })
+        self._save()
+        ledger = audit_ledger or CacAuditLedger()
+        ledger.append(
+            "cac_enrolled",
+            profile_id=profile_id,
+            ok=True,
+            detail=f"policy={clean_policy}; auto_lock={bool(auto_lock_on_remove)}; cn={mask_sensitive_id(str(cert_info.get('common_name') or ''))}",
+            cert_sha256=fp256,
+        )
+        return (
+            True,
+            f"CAC Hardware Lock enrolled for {prof.get('display_name', profile_id)} (slot {prof['cac_security']['slot_id']}, policy: {clean_policy}).",
+            recovery_plain,
+        )
+
+    def update_cac_policy(
+        self,
+        profile_id: str,
+        *,
+        lock_policy: str | None = None,
+        auto_lock_on_remove: bool | None = None,
+        lock_on_startup: bool | None = None,
+        require_unexpired: bool | None = None,
+    ) -> tuple[bool, str]:
+        if self.locked:
+            return False, "Unlock the workspace before changing CAC lock policy."
+        prof = self.get_profile(profile_id)
+        if prof is None:
+            return False, "Profile not found."
+        active = self.active_profile()
+        if active.get("id") != profile_id and not self.is_active_admin():
+            return False, "Only an Admin can modify another user's CAC policy."
+        cac = _normalize_cac_security(prof.get("cac_security"))
+        if not cac["enrolled"]:
+            return False, "No CAC smartcard is enrolled on this profile."
+        if lock_policy is not None:
+            lp = str(lock_policy).strip().lower()
+            if lp not in VALID_CAC_POLICIES:
+                return False, f"Invalid CAC policy '{lock_policy}'."
+            cac["lock_policy"] = lp
+        if auto_lock_on_remove is not None:
+            cac["auto_lock_on_remove"] = bool(auto_lock_on_remove)
+        if lock_on_startup is not None:
+            cac["lock_on_startup"] = bool(lock_on_startup)
+        if require_unexpired is not None:
+            cac["require_unexpired"] = bool(require_unexpired)
+        prof["cac_security"] = cac
+        self._save()
+        return True, f"Updated CAC policy for {prof.get('display_name', profile_id)}."
+
+    def unenroll_cac(self, profile_id: str, *, audit_ledger: Any = None) -> tuple[bool, str]:
+        if self.locked:
+            return False, "Unlock the workspace before removing a CAC hardware lock."
+        prof = self.get_profile(profile_id)
+        if prof is None:
+            return False, "Profile not found."
+        active = self.active_profile()
+        if active.get("id") != profile_id and not self.is_active_admin():
+            return False, "Only an Admin can remove another user's CAC lock."
+        prev = _normalize_cac_security(prof.get("cac_security"))
+        prof["cac_security"] = _empty_cac_security()
+        self._save()
+        from .gem_cac_verifier import CacAuditLedger
+        ledger = audit_ledger or CacAuditLedger()
+        ledger.append(
+            "cac_unenrolled",
+            profile_id=profile_id,
+            ok=True,
+            detail="CAC hardware lock removed by authenticated user",
+            cert_sha256=prev.get("cert_sha256", ""),
+        )
+        return True, f"Removed CAC hardware lock from {prof.get('display_name', profile_id)}."
+
+    def unlock_with_cac(
+        self,
+        profile_id: str,
+        *,
+        pin: str = "",
+        pkcs11_module: str | Path | None = None,
+        dod_ca_dir: str | Path | None = None,
+        signer_fn: Callable[[bytes, str, str], bytes] | None = None,
+        audit_ledger: Any = None,
+    ) -> tuple[bool, str, dict[str, Any]]:
+        """Authenticate and unlock a CAC-bound GEM profile via live PKCS#11 challenge-response."""
+        prof = self.get_profile(profile_id)
+        if prof is None:
+            return False, f"Profile '{profile_id}' not found.", {}
+        cac = _normalize_cac_security(prof.get("cac_security"))
+        if not cac["enrolled"]:
+            return False, f"No CAC smartcard is enrolled for {prof.get('display_name', profile_id)}.", {}
+        from .gem_cac_verifier import verify_cac_hardware_possession
+        res = verify_cac_hardware_possession(
+            cac["cert_pem"],
+            pin=pin,
+            cert_id=cac["slot_id"],
+            profile_id=profile_id,
+            pkcs11_module=pkcs11_module,
+            require_unexpired=bool(cac.get("require_unexpired", False)),
+            dod_ca_dir=dod_ca_dir,
+            signer_fn=signer_fn,
+            audit_ledger=audit_ledger,
+        )
+        if not res.get("ok"):
+            return False, str(res.get("error") or "CAC verification failed."), res
+        cac["last_verified_at"] = _now_iso()
+        prof["cac_security"] = cac
+        self._data["active_profile_id"] = profile_id
+        self._data["locked"] = False
+        self._save()
+        return (
+            True,
+            f"CAC verified! Unlocked as {prof.get('display_name', profile_id)} ({str(prof.get('role', 'member')).title()}).",
+            res,
+        )
+
+    def unlock_with_recovery_code(
+        self,
+        profile_id: str,
+        recovery_code: str,
+        *,
+        unbind_cac: bool = False,
+        audit_ledger: Any = None,
+    ) -> tuple[bool, str]:
+        """Unlock a CAC-locked profile using a single-use scrypt emergency recovery code."""
+        prof = self.get_profile(profile_id)
+        if prof is None:
+            return False, f"Profile '{profile_id}' not found."
+        cac = _normalize_cac_security(prof.get("cac_security"))
+        if not cac["enrolled"]:
+            return False, "This profile does not have a CAC lock enabled."
+        from .gem_cac_verifier import CacAuditLedger, verify_and_consume_recovery_code
+        matched, remaining = verify_and_consume_recovery_code(recovery_code, list(cac.get("recovery_hashes") or []))
+        ledger = audit_ledger or CacAuditLedger()
+        if not matched:
+            ledger.append(
+                "cac_recovery_failed",
+                profile_id=profile_id,
+                ok=False,
+                detail="Invalid emergency recovery code attempted",
+                cert_sha256=cac.get("cert_sha256", ""),
+            )
+            return False, "Invalid emergency recovery code."
+        if unbind_cac:
+            prof["cac_security"] = _empty_cac_security()
+        else:
+            cac["recovery_hashes"] = remaining
+            cac["last_verified_at"] = _now_iso()
+            prof["cac_security"] = cac
+        self._data["active_profile_id"] = profile_id
+        self._data["locked"] = False
+        self._save()
+        ledger.append(
+            "cac_recovery_unlock",
+            profile_id=profile_id,
+            ok=True,
+            detail=f"Unlocked via recovery code (remaining={len(remaining)}, unbind={bool(unbind_cac)})",
+            cert_sha256=cac.get("cert_sha256", ""),
+        )
+        tail = " CAC lock unbound." if unbind_cac else f" ({len(remaining)} recovery code(s) remaining)."
+        return True, f"Emergency recovery accepted for {prof.get('display_name', profile_id)}.{tail}"
 
     def create_profile(
         self,
@@ -357,6 +680,7 @@ class GemProfileManager:
             "icon_pack": "presentation_obsidian",
             "hf_profile": _empty_hf_profile(),
             "github_profile": _empty_github_profile(),
+            "cac_security": _empty_cac_security(),
             "created_at": _now_iso(),
         }
         self._data.setdefault("profiles", []).append(entry)
@@ -516,6 +840,9 @@ class GemProfilesAppView:
         on_hf_link_changed: Callable[[], None] | None = None,
         on_open_github: Callable[[], None] | None = None,
         on_github_link_changed: Callable[[], None] | None = None,
+        on_lock_requested: Callable[[], None] | None = None,
+        on_open_cac_verifier: Callable[[], None] | None = None,
+        on_cac_changed: Callable[[], None] | None = None,
     ) -> None:
         import gi
 
@@ -531,6 +858,9 @@ class GemProfilesAppView:
         self._on_hf_link_changed = on_hf_link_changed
         self._on_open_github = on_open_github
         self._on_github_link_changed = on_github_link_changed
+        self._on_lock_requested = on_lock_requested
+        self._on_open_cac_verifier = on_open_cac_verifier
+        self._on_cac_changed = on_cac_changed
 
         self.widget = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         self.widget.set_border_width(16)
@@ -580,7 +910,23 @@ class GemProfilesAppView:
     def lock_now(self) -> None:
         self._save_active_workspace_snapshot()
         self.manager.lock_workspace()
-        self.status_lbl.set_text("Workspace locked. Sign in to any profile below to resume.")
+        self.status_lbl.set_text("Workspace locked. Verify your CAC smartcard or profile password to resume.")
+        self.refresh()
+        if self._on_lock_requested is not None:
+            try:
+                self._on_lock_requested()
+            except Exception:
+                pass
+
+    def _attempt_cac_unlock(self, profile_id: str, pin_entry: Any) -> None:
+        pin = pin_entry.get_text() if pin_entry is not None else ""
+        if pin_entry is not None:
+            pin_entry.set_text("")
+        self._save_active_workspace_snapshot()
+        ok, msg, _res = self.manager.unlock_with_cac(profile_id, pin=pin)
+        self.status_lbl.set_text(msg)
+        if ok and self._on_profile_activated is not None:
+            self._on_profile_activated(self.manager.active_profile())
         self.refresh()
 
     def _save_active_workspace_snapshot(self) -> None:
@@ -667,7 +1013,17 @@ class GemProfilesAppView:
                 ghl = Gtk.Label(label=f"GH: @{gh_info['username']}")
                 ghl.get_style_context().add_class("gem-prof-role-admin")
                 name_row.pack_start(ghl, False, False, 0)
-            sub_txt = ("Password required to switch" if has_pw else "Instant switch (no password)") + (
+            cac_info = _normalize_cac_security(prof.get("cac_security"))
+            if cac_info["enrolled"]:
+                cacl = Gtk.Label(label="CAC LOCK")
+                cacl.get_style_context().add_class("gem-prof-role-admin")
+                name_row.pack_start(cacl, False, False, 0)
+            cac_desc = (
+                f"CAC Hardware Lock ({cac_info['lock_policy']}, slot {cac_info['slot_id']})"
+                if cac_info["enrolled"]
+                else ("Password required to switch" if has_pw else "Instant switch (no password)")
+            )
+            sub_txt = cac_desc + (
                 f" · Wallpaper: {prof.get('wallpaper')}" if prof.get("wallpaper") else ""
             ) + (
                 f" · HF: {hf_info['profile_url']}" if hf_info["username"] else ""
@@ -680,23 +1036,36 @@ class GemProfilesAppView:
             info.pack_start(sl, False, False, 0)
             card.pack_start(info, True, True, 0)
 
-            # Right controls: Password entry (if needed) + Switch/Unlock + Admin actions
+            # Right controls: CAC PIN / Password entry (if needed) + Switch/Unlock + Admin actions
             ctrl = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
             ctrl.set_valign(Gtk.Align.CENTER)
             if not is_act:
-                pw_ent: Any = None
-                if has_pw:
-                    pw_ent = Gtk.Entry()
-                    pw_ent.set_visibility(False)
-                    pw_ent.set_placeholder_text("Password...")
-                    pw_ent.set_width_chars(14)
-                    pw_ent.connect("activate", lambda e, i=pid: self._attempt_switch(i, e.get_text()))
-                    ctrl.pack_start(pw_ent, False, False, 0)
-                sbtn = Gtk.Button(label="Unlock" if is_locked else "Switch")
-                sbtn.set_can_focus(False)
-                sbtn.get_style_context().add_class("gem-os-seg-btn")
-                sbtn.connect("clicked", lambda _b, i=pid, e=pw_ent: self._attempt_switch(i, e.get_text() if e is not None else ""))
-                ctrl.pack_start(sbtn, False, False, 0)
+                if cac_info["enrolled"]:
+                    pin_ent = Gtk.Entry()
+                    pin_ent.set_visibility(False)
+                    pin_ent.set_placeholder_text("CAC PIN...")
+                    pin_ent.set_width_chars(10)
+                    pin_ent.connect("activate", lambda e, i=pid: self._attempt_cac_unlock(i, e))
+                    ctrl.pack_start(pin_ent, False, False, 0)
+                    cbtn = Gtk.Button(label="Unlock CAC")
+                    cbtn.set_can_focus(False)
+                    cbtn.get_style_context().add_class("gem-os-seg-btn")
+                    cbtn.connect("clicked", lambda _b, i=pid, e=pin_ent: self._attempt_cac_unlock(i, e))
+                    ctrl.pack_start(cbtn, False, False, 0)
+                if (not cac_info["enrolled"]) or (cac_info["lock_policy"] == "cac_or_password" and has_pw):
+                    pw_ent: Any = None
+                    if has_pw:
+                        pw_ent = Gtk.Entry()
+                        pw_ent.set_visibility(False)
+                        pw_ent.set_placeholder_text("Password...")
+                        pw_ent.set_width_chars(14)
+                        pw_ent.connect("activate", lambda e, i=pid: self._attempt_switch(i, e.get_text()))
+                        ctrl.pack_start(pw_ent, False, False, 0)
+                    sbtn = Gtk.Button(label="Unlock" if is_locked else "Switch")
+                    sbtn.set_can_focus(False)
+                    sbtn.get_style_context().add_class("gem-os-seg-btn")
+                    sbtn.connect("clicked", lambda _b, i=pid, e=pw_ent: self._attempt_switch(i, e.get_text() if e is not None else ""))
+                    ctrl.pack_start(sbtn, False, False, 0)
 
             if is_admin and not is_act:
                 next_role = "member" if role == "admin" else "admin"
@@ -839,6 +1208,52 @@ class GemProfilesAppView:
             gh_card.pack_start(gh_row, False, False, 0)
             self.body_box.pack_start(gh_card, False, False, 0)
 
+            # ---- 2d. Hardware CAC / Smartcard Profile Lockdown ----
+            cac_cur = _normalize_cac_security(act.get("cac_security"))
+            cac_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+            cac_card.get_style_context().add_class("gem-prof-card")
+            cach = Gtk.Label(label=f"Hardware CAC / PIV Smartcard Lock for {act.get('display_name')}", xalign=0)
+            cach.get_style_context().add_class("gem-os-app-label")
+            if cac_cur["enrolled"]:
+                from .gem_cac_verifier import mask_sensitive_id
+                rec_rem = len(cac_cur.get("recovery_hashes") or [])
+                cac_sub_txt = (
+                    f"Enrolled: {mask_sensitive_id(cac_cur['subject_cn'])} · Slot {cac_cur['slot_id']} "
+                    f"· Policy: {cac_cur['lock_policy']} · Auto-lock on card removal: "
+                    f"{'ON' if cac_cur['auto_lock_on_remove'] else 'OFF'} · Recovery codes left: {rec_rem} "
+                    f"· SHA-256: {cac_cur['cert_sha256'][:16]}..."
+                )
+            else:
+                cac_sub_txt = (
+                    "No CAC enrolled yet. Bind your DoD CAC / PIV smartcard to lock down your GEM profile, "
+                    "auto-lock on card removal, and verify signed PDFs offline."
+                )
+            cacs = Gtk.Label(label=cac_sub_txt, xalign=0)
+            cacs.set_line_wrap(True)
+            cacs.get_style_context().add_class("gem-os-settings-sub")
+            cac_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+            if self._on_open_cac_verifier is not None:
+                open_cac_btn = Gtk.Button(label="Manage CAC Lock & PDF Verifier...")
+                open_cac_btn.set_can_focus(False)
+                open_cac_btn.get_style_context().add_class("gem-os-seg-btn")
+                open_cac_btn.connect("clicked", lambda *_: self._on_open_cac_verifier())
+                cac_row.pack_start(open_cac_btn, False, False, 0)
+            if cac_cur["enrolled"]:
+                lock_cac_btn = Gtk.Button(label="Lock GEM Now")
+                lock_cac_btn.set_can_focus(False)
+                lock_cac_btn.get_style_context().add_class("gem-os-seg-btn")
+                lock_cac_btn.connect("clicked", lambda *_: self.lock_now())
+                cac_row.pack_start(lock_cac_btn, False, False, 0)
+                un_cac_btn = Gtk.Button(label="Remove CAC Lock")
+                un_cac_btn.set_can_focus(False)
+                un_cac_btn.get_style_context().add_class("gem-os-seg-btn")
+                un_cac_btn.connect("clicked", lambda *_: self._on_unenroll_cac(str(act.get("id") or "")))
+                cac_row.pack_start(un_cac_btn, False, False, 0)
+            cac_card.pack_start(cach, False, False, 0)
+            cac_card.pack_start(cacs, False, False, 0)
+            cac_card.pack_start(cac_row, False, False, 0)
+            self.body_box.pack_start(cac_card, False, False, 0)
+
         # ---- 3. Admin Panel: Add New Team Profile ----
         if is_admin:
             adm_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
@@ -937,5 +1352,15 @@ class GemProfilesAppView:
         if self._on_github_link_changed is not None:
             try:
                 self._on_github_link_changed()
+            except Exception:
+                pass
+
+    def _on_unenroll_cac(self, profile_id: str) -> None:
+        ok, msg = self.manager.unenroll_cac(profile_id)
+        self.status_lbl.set_text(msg)
+        self.refresh()
+        if self._on_cac_changed is not None:
+            try:
+                self._on_cac_changed()
             except Exception:
                 pass
