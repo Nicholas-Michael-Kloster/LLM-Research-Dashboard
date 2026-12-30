@@ -96,6 +96,7 @@ PANEL_PT_SPECS: tuple[PanelPtSpec, ...] = (
     PanelPtSpec("research", "Evals", "secure", "EVALSPT", "pink", "discordance", "Evaluations & Calibration cohorts, safety cliffs & receipts."),
     PanelPtSpec("rack", "Models", "operate", "MODELSPT", "pink", "agent_deck", "Local Ollama/llama.cpp/HF Model Rack & per-model session stats."),
     PanelPtSpec("rome_os", "Rome OS", "rome", "ROMEPT", "pink", "rome_os", "Embedded GEM / Rome OS (:8774), 4-OS deck & CERN+GEM bridge."),
+    PanelPtSpec("cern_hci", "CERN HCI", "inspect", "CERNHCI", "pink", "agent_deck", "Native CERN HCI 8-layer verification detector ring, FLINT 24-link readout & 4 real data modes."),
     PanelPtSpec("comms", "Comms", "operate", "COMMSPT", "blue", "agent_deck", "Loopback Voice/Video/Kokoro Comms & Lume voice audit ledger."),
     PanelPtSpec("tracking", "Tracking", "secure", "TRACKPT", "pink", "trace_merge", "Browser Antenna 5-Layer Wave Telemetry & compression metrics."),
     PanelPtSpec("settings", "Settings", "settings", "SETTNGPT", "blue", "agent_deck", "GEM Shell configuration, icon packs, Lume & 9-Law spatial proof."),
@@ -115,6 +116,7 @@ def normalize_panel_id(panel_id: str | None) -> str:
         "matrix": "discordance",
         "monitor": "live_monitor",
         "vault": "idea_vault",
+        "cern": "cern_hci",
     }
     raw = aliases.get(raw, raw)
     return raw if raw in PANEL_PT_BY_ID else "live"
@@ -663,6 +665,43 @@ def extract_panel_pt_bundle(
     elif pid == "idea_vault":
         panel_events, storyboard = _extract_idea_vault_bundle(session_id)
         summary = summarize_live_gem_events(panel_events, session_id=f"{session_id}:idea_vault", bookmarked_seqs=bmarks)
+    elif pid == "cern_hci":
+        from .gem_cern_hci_engine import build_cern_hci_frame
+
+        hci_mode = "live_gem"
+        hci_idx = 0
+        if app is not None and hasattr(app, "gem_cern_hci_view"):
+            try:
+                cur_fr = app.gem_cern_hci_view.current_frame
+                hci_mode = cur_fr.mode
+                hci_idx = cur_fr.index
+            except Exception:
+                pass
+        fr = build_cern_hci_frame(hci_mode, index=hci_idx, events=events if hci_mode == "live_gem" and events else None, session_id=session_id)
+        for idx_t, tr in enumerate(fr.tracks[:24], start=1):
+            panel_events.append(
+                {
+                    "seq": idx_t,
+                    "phase": f"CERN_HCI_{fr.mode.upper()}",
+                    "model": _clean_ascii(tr.label, 32),
+                    "item_id": _clean_ascii(tr.track_id, 24),
+                    "is_correct": tr.color_key in ("pink", "cyan", "green"),
+                    "outcome": _clean_ascii(tr.verdict, 32),
+                    "a_tau": tr.a_tau if tr.a_tau is not None else 1,
+                    "phi4": tr.phi_4 if tr.phi_4 is not None else round(tr.stop_layer / 8.0, 3),
+                    "gate_state": tr.gate_state,
+                    "message": _clean_ascii(f"{tr.track_id} {tr.label} -> {tr.verdict} (L{tr.stop_layer})", 96),
+                }
+            )
+        extra_bullets = [
+            f"Active Mode: {fr.mode_label} ({fr.frame_id}) | Trigger: {'ACCEPT' if fr.trigger_accepted else 'ALERT'}",
+            f"Detector Ring: {len(fr.tracks)} tracks | {sum(len(t.hits) for t in fr.tracks)} hits | FLINT {len(fr.flint.active_links)}/24 links",
+            f"IMMUTABLE RECORD (SHA-384): {fr.receipt_sha384[:24]}...",
+        ] + [str(sl) for sl in fr.flint.summary_lines[:2]]
+        summary = summarize_live_gem_events(panel_events, session_id=f"{session_id}:cern_hci", bookmarked_seqs=bmarks)
+        storyboard = _extract_generic_panel_storyboard(
+            spec, panel_events, summary, session_id=session_id, extra_bullets=extra_bullets, hud_line=hud_line
+        )
     elif pid == "rome_os":
         panel_events = _filter_events_for_panel(pid, events, bookmarked_seqs=bmarks)
         snap = collect_rome_os_snapshot(

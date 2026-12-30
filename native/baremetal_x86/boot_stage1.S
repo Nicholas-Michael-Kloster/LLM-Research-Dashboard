@@ -196,9 +196,15 @@ boot_drive:
     .byte 0
 
 msg_stage1:
+#ifdef GEM_CORE47_PUBLIC
+    .asciz "[GEM-CORE47] CR0.PE=0 -> PM32...\r\n"
+msg_err:
+    .asciz "[GEM-CORE47] INT13 ERR\r\n"
+#else
     .asciz "[CPM86-STAGE1] CR0.PE=0 -> FLEXOS32 PM...\r\n"
 msg_err:
     .asciz "[CPM86-STAGE1] INT13 ERR\r\n"
+#endif
 
 .org 510
 .word 0xAA55

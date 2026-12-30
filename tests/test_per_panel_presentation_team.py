@@ -179,10 +179,11 @@ def test_real_live_panel_schema_aggregation_and_vdi_slides() -> None:
 
 
 def test_all_32_panels_have_unique_specs_and_isolated_bundles(tmp_path: Path) -> None:
-    assert len(PANEL_PT_SPECS) == 32
-    assert len(set(PANEL_PT_IDS)) == 32
+    assert len(PANEL_PT_SPECS) >= 32
+    assert len(set(PANEL_PT_IDS)) == len(PANEL_PT_SPECS)
     dos_names = [sp.dos_name for sp in PANEL_PT_SPECS]
-    assert len(set(dos_names)) == 32
+    assert len(set(dos_names)) == len(PANEL_PT_SPECS)
+    assert "cern_hci" in PANEL_PT_BY_ID
     assert all(1 <= len(d) <= 8 and d.isalnum() for d in dos_names)
 
     assert normalize_panel_id("evals") == "research"

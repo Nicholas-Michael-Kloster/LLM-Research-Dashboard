@@ -194,6 +194,7 @@ from .gem_live_telemetry_view import (  # noqa: E402
     load_dynamic_plugins,
 )
 from .gem_rome_os_view import ROME_OS_CSS, GemRomeOsView  # noqa: E402
+from .gem_cern_hci_view import CERN_HCI_CSS, GemCernHciView  # noqa: E402
 from .gem_comms_view import COMMS_CSS, GemCommsView  # noqa: E402
 from .gem_tracking import GemTrackingView  # noqa: E402
 from .ai_os_spine import GemAiOsSpine  # noqa: E402
@@ -225,6 +226,23 @@ from .gem_os_shell import (  # noqa: E402
     update_deck_prefs as _update_shell_deck_prefs,
     update_graph_prefs as _update_shell_graph_prefs,
     update_wordchart_prefs as _update_shell_wordchart_prefs,
+)
+
+register_dynamic_app_spec(
+    GemAppSpec(
+        id="cern_hci",
+        label="CERN HCI",
+        page=2,
+        accent="pink",
+        category="app",
+        keywords=(
+            "cern", "hci", "detector", "ring", "flint", "helios", "lcb", "star",
+            "abcn", "pcap", "entry040", "collider", "itk", "daq", "meridian",
+        ),
+        cli_hint="CERN HCI (Live GEM | Entry 040 | CERN Real | HELIOS Twin)",
+        description="Native pure-GTK3 PyCairo CERN HCI: 8-layer verification detector ring, live 24-LED FLINT readout, LCB/STAR decoder, and 15-bit .PTS export.",
+        supports_popout=False,
+    )
 )
 
 # Only theme-neutral layout rules live here. Window, header, buttons, entries, tabs, trees and
@@ -265,7 +283,7 @@ CSS = """
 .gem-highlight-btn { padding: 2px 9px; font-weight: 600; min-height: 26px; }
 .gem-tour-spotlight { border: 2px solid #EC4899; box-shadow: 0 0 0 2px rgba(236, 72, 153, 0.35); border-radius: 6px; }
 .gem-tour-step-badge { font-weight: 700; color: #38BDF8; }
-""" + BURP_CSS + SHELL_CSS + GRAPH_GALLERY_CSS + WORDCHART_CSS + DECK_STUDIO_CSS + SYSTAT_CSS + DESKTOP_PUBLISHER_CSS + ARTLINE_STUDIO_CSS + DRAW_STUDIO_CSS + VDI_STUDIO_CSS + SCAN_STUDIO_CSS + FIRST_WORD_CSS + SID_DEBUG_CSS + DISPLAY_MANAGER_CSS + APP_LIBRARY_CSS + IDEA_VAULT_CSS + GEM_CAPTURE_CSS + ROME_OS_CSS + COMMS_CSS
+""" + BURP_CSS + SHELL_CSS + GRAPH_GALLERY_CSS + WORDCHART_CSS + DECK_STUDIO_CSS + SYSTAT_CSS + DESKTOP_PUBLISHER_CSS + ARTLINE_STUDIO_CSS + DRAW_STUDIO_CSS + VDI_STUDIO_CSS + SCAN_STUDIO_CSS + FIRST_WORD_CSS + SID_DEBUG_CSS + DISPLAY_MANAGER_CSS + APP_LIBRARY_CSS + IDEA_VAULT_CSS + GEM_CAPTURE_CSS + ROME_OS_CSS + CERN_HCI_CSS + COMMS_CSS
 
 GNOME_ACCENTS: dict[str, str] = {
     "blue": "#3584e4", "teal": "#2190a4", "green": "#3a944a", "yellow": "#c88800",
@@ -1962,7 +1980,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             return ("canvas", "overview", "dock")
         if aid in getattr(self, "_dynamic_plugin_views", {}):
             return (aid, "overview", "dock")
-        if aid in ("live", "dashboard", "graphs", "wordchart", "decks", "systat", "publisher", "artline", "draw", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "live_monitor", "presentation_team", "optics", "automaton", "sunburst", "discordance", "evaluate", "intercept", "repeater", "comms", "tracking"):
+        if aid in ("live", "dashboard", "graphs", "wordchart", "decks", "systat", "publisher", "artline", "draw", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "live_monitor", "presentation_team", "cern_hci", "optics", "automaton", "sunburst", "discordance", "evaluate", "intercept", "repeater", "comms", "tracking"):
             return (aid, "overview", "dock")
         if aid in ("action:gemz_os", "rome_os"):
             return ("rome_os", "overview", "dock")
@@ -2265,7 +2283,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             aid in getattr(self, "_dynamic_plugin_views", {})
             or aid in (
                 "canvas", "live", "dashboard", "graphs", "wordchart", "decks", "systat",
-                "publisher", "artline", "draw", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "live_monitor", "presentation_team",
+                "publisher", "artline", "draw", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "live_monitor", "presentation_team", "cern_hci",
                 "optics", "automaton", "sunburst", "rome_os", "action:gemz_os", "comms", "tracking",
                 "discordance", "evaluate", "intercept",
                 "evals", "models", "repeater", "fuzzer", "attest", "ptq_audit", "settings",
@@ -2292,7 +2310,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         elif aid in getattr(self, "_dynamic_plugin_views", {}):
             self.bp_tabs.set_active(aid)
             self._dynamic_plugin_views[aid].refresh()
-        elif aid in ("live", "dashboard", "optics", "automaton", "sunburst", "discordance", "repeater", "publisher", "artline", "draw", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "live_monitor", "presentation_team", "tracking"):
+        elif aid in ("live", "dashboard", "optics", "automaton", "sunburst", "discordance", "repeater", "publisher", "artline", "draw", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "live_monitor", "presentation_team", "cern_hci", "tracking"):
             self.bp_tabs.set_active(aid)
             if aid == "tracking" and hasattr(self, "gem_tracking_view"):
                 self.gem_tracking_view.refresh()
@@ -2306,6 +2324,8 @@ class CausticWindow(Gtk.ApplicationWindow):
             elif aid == "presentation_team" and hasattr(self, "gem_presentation_team_view"):
                 self._sync_presentation_team(force=True)
                 self.gem_presentation_team_view.refresh()
+            elif aid == "cern_hci" and hasattr(self, "gem_cern_hci_view"):
+                self.gem_cern_hci_view.refresh()
         elif aid == "evaluate":
             self.bp_tabs.set_active("evaluate")
             self._refresh_evaluate_page()
@@ -2429,6 +2449,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             "capture": ("Capture", "pink"),
             "live_monitor": ("Live Monitor", "blue"),
             "presentation_team": ("Presentation Team", "pink"),
+            "cern_hci": ("CERN HCI", "pink"),
             "optics": ("Optics", "blue"),
             "automaton": ("Automaton", "blue"),
             "sunburst": ("Sunburst", "blue"),
@@ -2463,6 +2484,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             "capture": "capture",
             "live_monitor": "live_monitor",
             "presentation_team": "presentation_team",
+            "cern_hci": "cern_hci",
             "optics": "optics",
             "automaton": "automaton",
             "sunburst": "sunburst",
@@ -3317,6 +3339,14 @@ class CausticWindow(Gtk.ApplicationWindow):
         )
         self._page_bp_rome_os = self.gem_rome_os_view.widget
 
+        # ---- Dedicated Full-Panel App: Native Pure-GTK3 / PyCairo CERN HCI ----
+        self.gem_cern_hci_view = GemCernHciView(
+            get_live_events=lambda: (list(self.events), str(getattr(self.session, "session_id", "") or "")),
+            on_status=self._set_research_status,
+            on_log_event=lambda ev: self.session.append(ev),
+        )
+        self._page_bp_cern_hci = self.gem_cern_hci_view.widget
+
         # ---- AI-Native Kildall-FlexOS Unified OS Spine (RTM + FlexOS ASR/EVB/RWED/sm: + CERN + IBM TIMI + Sync Guard) ----
         self.ai_os_spine = GemAiOsSpine(
             rtm_kernel=self.bicameral_kernel,
@@ -3388,6 +3418,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             ("research", "Evals", self._page_research, "pink"),
             ("rack", "Models", self._page_rack, "pink"),
             ("rome_os", "Rome OS", self._page_bp_rome_os, "pink"),
+            ("cern_hci", "CERN HCI", self._page_bp_cern_hci, "pink"),
             ("comms", "Comms", self._page_bp_comms, "blue"),
             ("tracking", "Tracking", self._page_bp_tracking, "pink"),
             ("settings", "Settings", self._page_bp_settings, "blue"),

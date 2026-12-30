@@ -44,13 +44,32 @@ NUCLIDE_GROUND_TRUTH_FACT_SHEET: Dict[str, Any] = {
     "brand_wordmark": "Nuclide Research |||",
     "website": "https://www.nuclide-research.com/",
     "version": "2.7.0",
-    "motto": "Inspect · Operate · Secure",
+    "motto": "Adapt · Advance · Surpass",
     "core_story": (
-        "GEM turns a 4-core Intel laptop CPU into a hardware-isolated AI operating system "
-        "and full native desktop workstation, shattering the assumption that verifiable "
-        "multi-model AI requires enterprise cloud GPU clusters."
+        "GEM-47: Air-gapped AI appliances powered by the 47 KB GEM Core-47 (C47) hardware-isolated safety kernel. "
+        "Smaller than the RAM in a Commodore 64 (C47 < C64), running directly on modern x86 and ARM64 silicon "
+        "for ICS/SCADA, non-clinical biomedical OT, enterprise, and federal Band 14 operations."
     ),
     "verified_pillars": [
+        {
+            "id": "gem_47_appliance",
+            "plain_title": "GEM-47: Air-gapped AI appliances powered by the 47 KB GEM Core-47 (C47) safety kernel",
+            "human_impact": (
+                "Smaller than the RAM in a Commodore 64 (C47 < C64) with zero dynamic heap. Boots directly on modern x86 "
+                "(47.8 KB code, 12/12 hardware self-test, BIOS/ISO/ELF) and runs natively on ARM64 handhelds "
+                "including Google Pixel 7 Tensor G2 (35.7 KB EL1 kernel, 12/12 self-test in 4.6 ms, 23 ms across 5 runs, zero root)."
+            ),
+            "engineering_proof": (
+                "Enforces 0.38 us runtime verification, dead-sensor and dead-mic veto before inference, "
+                "O(1) instant preemption, hardware CRC-32C link integrity, 500/500 zero-divergence lockstep, "
+                "read-only Purdue Level 3.5 ICS/SCADA advisory isolation (zero PLC write authority), and SHA-384 receipts."
+            ),
+            "cta_cmd": "gem-dashboard os-llm --quickstart",
+            "links": [
+                "https://www.nuclide-research.com/",
+                "https://www.nuclide-research.com/gem/",
+            ],
+        },
         {
             "id": "intel_cpu_ai_os",
             "plain_title": "Hardware-isolated AI operating system on your Intel CPU",
@@ -150,11 +169,12 @@ NUCLIDE_GROUND_TRUTH_FACT_SHEET: Dict[str, Any] = {
     ],
     "allowed_numbers": [
         "0", "0.0", "0.12", "0.15", "0.25", "0.38", "0.385", "0.7645", "0.9538", "0.99996", "1", "1.0",
-        "1.0000", "1.25", "1.4", "1.40", "2", "2.17", "2.7", "2.7.0", "3", "4", "4.1", "5", "8", "10",
-        "11", "12", "16", "18", "19", "20", "21", "24", "25", "30", "32", "33", "35", "38", "41", "55",
-        "60", "62", "64", "76", "77", "78", "80", "85.7", "85.8", "94.7", "96", "96.0", "99.996", "100",
-        "336", "384", "418", "425", "485", "512", "1080", "1,080", "63766.4", "63,766.4", "8790",
-        "1983", "1987", "2026",
+        "1.0000", "1.25", "1.4", "1.40", "1.44", "1.8", "2", "2.17", "2.7", "2.7.0", "2.8.0", "2.8.1",
+        "3", "3.5", "4", "4.1", "4.6", "5", "7", "8", "10", "11", "12", "14", "16", "18", "19", "20",
+        "21", "23", "24", "25", "30", "32", "33", "35", "35.7", "36", "38", "41", "47", "47.8", "16.2", "28.3", "47.9",
+        "55", "60", "62", "64", "76", "77", "78", "80", "82", "85.7", "85.8", "94.7", "96", "96.0",
+        "99.996", "100", "336", "384", "418", "421", "425", "485", "500", "508", "512", "524", "700",
+        "800", "1080", "1,080", "62443", "63766.4", "63,766.4", "8790", "81001", "1983", "1987", "2026",
     ],
     "jargon_to_english_map": {
         "Pillar 7 Draughts 32-Square Zero-Swap Silicon Allocator": "Fixed 512 MiB memory slots that pack 12 live local AI models onto a 16 GB laptop with zero disk swapping",

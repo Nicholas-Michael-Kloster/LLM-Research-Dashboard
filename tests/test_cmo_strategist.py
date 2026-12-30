@@ -27,14 +27,23 @@ def test_jargon_undersell_emdash_and_hallucination_gates() -> None:
     assert res_u["clean"] is False
     assert len(res_u["undersell_violations"]) >= 3
 
-    bad_hallucination = "GEM packs 47 models in 15 minutes \u2014 revolutionary and seamless for $40,000 savings."
+    bad_hallucination = "GEM packs 99 models in 15 minutes \u2014 revolutionary and seamless for $40,000 savings."
     res_h = audit_marketing_copy(bad_hallucination, format_kind="card")
     assert res_h["clean"] is False
     assert res_h["em_dash_count"] == 1
-    assert "47" in res_h["unverified_numbers"]
+    assert "99" in res_h["unverified_numbers"]
     assert "15" in res_h["unverified_numbers"]
     assert len(res_h["hype_violations"]) >= 1
     assert any(v["rule"] == "currency_price_tag" for v in res_h["site_forbidden_violations"])
+
+    good_flagship = (
+        "Nuclide Research ||| Air-gapped AI appliances with a 47 KB hardware-isolated safety kernel. "
+        "Smaller than the RAM in a Commodore 64, running directly on modern x86 and ARM64 silicon."
+    )
+    res_f = audit_marketing_copy(good_flagship, format_kind="hero")
+    assert res_f["clean"] is True
+    assert res_f["score"] == 100
+    assert res_f["unverified_numbers"] == []
 
     good_card = (
         "Fixed 512 MiB memory slots and 85.8% shared KV memory pack 12 live local AI models "
@@ -52,7 +61,7 @@ def test_jargon_undersell_emdash_and_hallucination_gates() -> None:
 def test_canonry_brief_and_retry_loop() -> None:
     fs = load_nuclide_fact_sheet()
     assert fs["version"] == "2.7.0"
-    assert len(fs["verified_pillars"]) == 5
+    assert len(fs["verified_pillars"]) == 6
 
     brief = build_canonry_brief(
         format_spec="Feature card (15 to 28 words)",

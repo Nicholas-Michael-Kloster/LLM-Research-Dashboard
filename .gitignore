@@ -11,3 +11,4 @@ dist/
 venv/
 .DS_Store
 *.log
+native/c99/*.so

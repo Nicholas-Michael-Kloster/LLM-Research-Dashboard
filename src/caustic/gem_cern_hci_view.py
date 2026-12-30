@@ -1,0 +1,959 @@
+"""Native Pure-GTK3 / PyCairo CERN HCI View for GEM (Zero WebKit2).
+
+Renders the unified 8-Layer Cylindrical Verification Detector Ring, Live 24-LED
+FLINT Link Bar, Monospace FLINT & Track Readout, Inline LCB 8b/6b & STAR/Flink
+Protocol Decoder, and One-Click 15-bit `.PTS` VDI Slide Export across 4 Real Data Modes:
+  1. Live GEM Telemetry (`live_gem`)
+  2. Entry 040 Chimera Arms (`entry040`)
+  3. CERN Real Captures (`cern_real`)
+  4. HELIOS 13.6 TeV Twin (`helios_twin`)
+
+Theme-Neutral GTK3 CSS Contract:
+  - Zero `background-color` rules and zero hardcoded dark hexes in GTK CSS.
+  - Dark scientific plotting is isolated cleanly inside PyCairo `Gtk.DrawingArea`.
+
+Zero U+2014 em dashes, Frontier AI Lab terminology, and all 7 constitutional invariants.
+
+Constitutional Axiom:
+  measurement != evidence != belief update != action
+"""
+from __future__ import annotations
+
+import json
+import math
+from pathlib import Path
+from typing import Any, Callable, Mapping, Sequence
+
+import cairo
+import gi
+
+gi.require_version("Gtk", "3.0")
+gi.require_version("Pango", "1.0")
+from gi.repository import Gtk, Pango  # noqa: E402
+
+from . import cern_knowledge_pack as ckp
+from .gem_cern_hci_engine import (
+    CERN_HCI_CONTRACT,
+    CERN_HCI_MODES,
+    CONSTITUTIONAL_INVARIANTS,
+    FLINT_CHANNELS,
+    MODE_LABELS,
+    CernHciFrame,
+    build_cern_hci_frame,
+    export_hci_frame_to_pts,
+)
+
+CERN_HCI_VIEW_CONTRACT: str = "gem-cern-hci-gtk3-view/v1.0"
+
+# Strict theme-neutral GTK3 CSS (zero `background-color`, zero hardcoded dark hexes)
+CERN_HCI_CSS: str = """
+.gem-cern-root {
+    padding: 8px 10px;
+}
+.gem-cern-toolbar {
+    padding: 6px 8px;
+    border-radius: 9px;
+    border: 1px solid alpha(@theme_fg_color, 0.14);
+    background: alpha(@theme_fg_color, 0.03);
+}
+.gem-cern-mode-btn {
+    padding: 5px 11px;
+    min-height: 30px;
+    border-radius: 7px;
+    border: 1px solid alpha(@theme_fg_color, 0.14);
+    background: transparent;
+    background-image: none;
+    box-shadow: none;
+    font-size: 12px;
+    font-weight: 500;
+}
+.gem-cern-mode-btn:hover {
+    background: alpha(@theme_fg_color, 0.08);
+    border-color: alpha(@theme_fg_color, 0.28);
+}
+.gem-cern-mode-active {
+    background: alpha(@theme_selected_bg_color, 0.18);
+    border-color: alpha(@theme_selected_bg_color, 0.65);
+    font-weight: 700;
+}
+.gem-cern-action-btn {
+    padding: 4px 10px;
+    min-height: 30px;
+    border-radius: 7px;
+    border: 1px solid alpha(@theme_fg_color, 0.16);
+    background: alpha(@theme_fg_color, 0.05);
+    background-image: none;
+    box-shadow: none;
+    font-size: 11.5px;
+    font-weight: 600;
+}
+.gem-cern-action-btn:hover {
+    background: alpha(@theme_fg_color, 0.12);
+    border-color: alpha(@theme_fg_color, 0.34);
+}
+.gem-cern-kpi {
+    padding: 6px 10px;
+    border-radius: 8px;
+    border: 1px solid alpha(@theme_fg_color, 0.13);
+    background: alpha(@theme_fg_color, 0.03);
+}
+.gem-cern-kpi-label {
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    opacity: 0.65;
+}
+.gem-cern-kpi-value {
+    font-size: 12.5px;
+    font-weight: 700;
+}
+.gem-cern-panel {
+    padding: 8px;
+    border-radius: 9px;
+    border: 1px solid alpha(@theme_fg_color, 0.14);
+    background: alpha(@theme_fg_color, 0.025);
+}
+.gem-cern-mono {
+    font-family: monospace;
+    font-size: 11px;
+}
+.gem-cern-status {
+    font-size: 11px;
+    opacity: 0.78;
+}
+"""
+
+# Scientific plotting palette used strictly inside PyCairo Gtk.DrawingArea canvases
+_CAIRO_PALETTE: dict[str, tuple[float, float, float]] = {
+    "pink": (0.93, 0.29, 0.60),    # Verified Correct / Muon
+    "blue": (0.23, 0.56, 0.98),    # Multi-Modal Support / Electron
+    "cyan": (0.13, 0.83, 0.93),    # Active Silicon Strip / Telemetry
+    "gold": (0.98, 0.80, 0.15),    # Neutral Photon (ECAL only)
+    "green": (0.18, 0.82, 0.45),   # Charged Pion / Nominal
+    "amber": (0.96, 0.62, 0.08),   # Selective Abstention / Anomaly
+    "red": (0.94, 0.27, 0.27),     # Overconfident Error / Defect / Gap
+    "slate": (0.58, 0.64, 0.73),   # Idle / Reference
+}
+
+
+def _default_pts_export_dir() -> Path:
+    d = Path.home() / "presentation-team" / "cern_hci_slides"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def _format_frame_readout(frame: CernHciFrame) -> str:
+    """Format a crisp, aligned Frontier AI Lab monospace readout for the operator pane."""
+    lines: list[str] = []
+    lines.append(f"MODE         : {frame.mode_label} ({frame.mode})")
+    lines.append(f"FRAME ID     : {frame.frame_id}  [{frame.index + 1}/{frame.total_frames}]")
+    lines.append(f"DATA NATURE  : {frame.data_nature}")
+    lines.append(f"TRIGGER/GATE : {'ACCEPT' if frame.trigger_accepted else 'CONTAINED/ALERT'} ({', '.join(frame.trigger_reasons)})")
+    lines.append(f"IMMUTABLE RECORD (SHA-384) : {frame.receipt_sha384[:36]}...")
+    lines.append("")
+    lines.append("FLINT 24-LINK READOUT")
+    lines.append("-" * 54)
+    for sl in frame.flint.summary_lines:
+        lines.append(f"  {sl}")
+    lines.append(
+        f"  DMA Buffer   : {frame.flint.buffer_used_bytes:,} / {frame.flint.buffer_capacity_bytes:,} B"
+        f"  |  Accepted={frame.flint.accepted_records}  Deferred={frame.flint.deferred_records}"
+    )
+
+    lines.append("")
+    lines.append("8-LAYER DETECTOR RING CENSUS")
+    lines.append("-" * 54)
+    for ly in frame.layers:
+        lines.append(
+            f"  {ly.code} {ly.name[4:28]:<24}  r={ly.radius_m:4.2f}m  hits={ly.hit_count:3d}  [{ly.status}]"
+        )
+
+    lines.append("")
+    lines.append(f"TRACKS & VERDICTS ({len(frame.tracks)})")
+    lines.append("-" * 54)
+    if not frame.tracks:
+        lines.append("  (No active tracks in this frame)")
+    for tr in frame.tracks[:20]:
+        extras: list[str] = []
+        if tr.pt_gev is not None:
+            extras.append(f"pT={tr.pt_gev:.1f}GeV")
+        if tr.transverse_radius_m is not None:
+            extras.append(f"R={tr.transverse_radius_m:.2f}m")
+        if tr.a_tau is not None:
+            extras.append(f"A_tau={tr.a_tau:g}")
+        if tr.phi_4 is not None:
+            extras.append(f"Phi4={tr.phi_4:.3f}")
+        if tr.category == "photon":
+            tr_hits = sum(1 for h in tr.hits if h.layer_index <= 4)
+            ec_hits = sum(1 for h in tr.hits if h.layer_index in (5, 6))
+            extras.append(f"trk={tr_hits} ecal={ec_hits}")
+        extra_str = (" | " + " ".join(extras)) if extras else ""
+        lines.append(f"  {tr.track_id:<5} L{tr.stop_layer} [{tr.gate_state:<12}] {tr.label}")
+        lines.append(f"        -> {tr.verdict}{extra_str}")
+
+    if frame.notes:
+        lines.append("")
+        lines.append("OPERATOR NOTES")
+        lines.append("-" * 54)
+        for note in frame.notes:
+            lines.append(f"  * {note}")
+    return "\n".join(lines)
+
+
+class GemCernHciView:
+    """First-class native GTK3 / PyCairo CERN HCI operator view for GEM."""
+
+    def __init__(
+        self,
+        *,
+        get_live_events: Callable[[], tuple[Sequence[Mapping[str, Any]], str]] | None = None,
+        on_status: Callable[[str], None] | None = None,
+        on_log_event: Callable[[dict[str, Any]], None] | None = None,
+        initial_mode: str = "live_gem",
+        sessions_dir: Path | None = None,
+        entry040_path: Path | None = None,
+        cern_data_dir: Path | None = None,
+    ) -> None:
+        self._get_live_events = get_live_events
+        self._on_status = on_status
+        self._on_log_event = on_log_event
+        self._sessions_dir = sessions_dir
+        self._entry040_path = entry040_path
+        self._cern_data_dir = cern_data_dir
+
+        self._mode: str = initial_mode if initial_mode in CERN_HCI_MODES else "live_gem"
+        self._index_by_mode: dict[str, int] = {m: 0 for m in CERN_HCI_MODES}
+        self._helios_seed: int = 20261106
+        self._helios_field_t: float = 2.0
+        self._frame: CernHciFrame | None = None
+        self._last_pts_export: dict[str, Any] | None = None
+        self._mode_buttons: dict[str, Gtk.Button] = {}
+        self._suppress_controls: bool = False
+
+        self.widget = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        self.widget.get_style_context().add_class("gem-cern-root")
+        self.widget.set_hexpand(True)
+        self.widget.set_vexpand(True)
+
+        self._build_ui()
+        self.refresh()
+
+    @property
+    def current_frame(self) -> CernHciFrame:
+        if self._frame is None:
+            self.refresh()
+        assert self._frame is not None
+        return self._frame
+
+    def _emit_status(self, msg: str) -> None:
+        self._status_lbl.set_text(msg)
+        if self._on_status is not None:
+            try:
+                self._on_status(msg)
+            except Exception:
+                pass
+
+    def _build_ui(self) -> None:
+        # 1. Top Operator Control Bar
+        bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        bar.get_style_context().add_class("gem-cern-toolbar")
+
+        mode_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        for m_id, short_lbl in (
+            ("live_gem", "Live GEM"),
+            ("entry040", "Entry 040"),
+            ("cern_real", "CERN Real"),
+            ("helios_twin", "HELIOS Twin"),
+        ):
+            btn = Gtk.Button(label=short_lbl)
+            btn.set_relief(Gtk.ReliefStyle.NONE)
+            btn.set_can_focus(False)
+            btn.get_style_context().add_class("gem-cern-mode-btn")
+            btn.set_tooltip_text(MODE_LABELS[m_id])
+            btn.connect("clicked", lambda _b, mid=m_id: self.set_mode(mid))
+            mode_box.pack_start(btn, False, False, 0)
+            self._mode_buttons[m_id] = btn
+        bar.pack_start(mode_box, False, False, 0)
+
+        sep1 = Gtk.Separator(orientation=Gtk.Orientation.VERTICAL)
+        bar.pack_start(sep1, False, False, 2)
+
+        # Prev / Counter / Next / Live Refresh
+        self._prev_btn = Gtk.Button(label="Prev")
+        self._prev_btn.set_relief(Gtk.ReliefStyle.NONE)
+        self._prev_btn.set_can_focus(False)
+        self._prev_btn.get_style_context().add_class("gem-cern-action-btn")
+        self._prev_btn.connect("clicked", lambda *_: self.step(-1))
+
+        self._idx_lbl = Gtk.Label(label="1 / 1")
+        self._idx_lbl.get_style_context().add_class("gem-cern-mono")
+        self._idx_lbl.set_width_chars(9)
+
+        self._next_btn = Gtk.Button(label="Next")
+        self._next_btn.set_relief(Gtk.ReliefStyle.NONE)
+        self._next_btn.set_can_focus(False)
+        self._next_btn.get_style_context().add_class("gem-cern-action-btn")
+        self._next_btn.connect("clicked", lambda *_: self.step(1))
+
+        self._refresh_btn = Gtk.Button(label="Live Refresh")
+        self._refresh_btn.set_relief(Gtk.ReliefStyle.NONE)
+        self._refresh_btn.set_can_focus(False)
+        self._refresh_btn.get_style_context().add_class("gem-cern-action-btn")
+        self._refresh_btn.connect("clicked", lambda *_: self.refresh())
+
+        bar.pack_start(self._prev_btn, False, False, 0)
+        bar.pack_start(self._idx_lbl, False, False, 0)
+        bar.pack_start(self._next_btn, False, False, 0)
+        bar.pack_start(self._refresh_btn, False, False, 0)
+
+        # HELIOS Twin parameters (shown only in helios_twin mode)
+        self._helios_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        b_lbl = Gtk.Label(label="B (T):")
+        b_lbl.get_style_context().add_class("gem-cern-status")
+        adj = Gtk.Adjustment(value=2.0, lower=0.5, upper=8.0, step_increment=0.5, page_increment=1.0, page_size=0.0)
+        self._field_spin = Gtk.SpinButton(adjustment=adj, climb_rate=0.5, digits=1)
+        self._field_spin.set_width_chars(4)
+        self._field_spin.connect("value-changed", self._on_helios_param_changed)
+
+        s_lbl = Gtk.Label(label="Seed:")
+        s_lbl.get_style_context().add_class("gem-cern-status")
+        self._seed_entry = Gtk.Entry()
+        self._seed_entry.set_text(str(self._helios_seed))
+        self._seed_entry.set_width_chars(9)
+        self._seed_entry.connect("activate", self._on_helios_param_changed)
+
+        self._helios_box.pack_start(b_lbl, False, False, 0)
+        self._helios_box.pack_start(self._field_spin, False, False, 0)
+        self._helios_box.pack_start(s_lbl, False, False, 2)
+        self._helios_box.pack_start(self._seed_entry, False, False, 0)
+        self._helios_box.set_no_show_all(True)
+        bar.pack_start(self._helios_box, False, False, 4)
+
+        # Right-aligned Export .PTS Slide button
+        self._export_pts_btn = Gtk.Button(label="Export .PTS Slide")
+        self._export_pts_btn.set_relief(Gtk.ReliefStyle.NONE)
+        self._export_pts_btn.set_can_focus(False)
+        self._export_pts_btn.get_style_context().add_class("gem-cern-action-btn")
+        self._export_pts_btn.set_tooltip_text("Compile active CERN HCI frame into an authentic 15-bit VDI v400 .PTS slide")
+        self._export_pts_btn.connect("clicked", lambda *_: self.export_pts())
+        bar.pack_end(self._export_pts_btn, False, False, 0)
+
+        self.widget.pack_start(bar, False, False, 0)
+
+        # 2. Compact 4-Tile KPI Strip
+        kpi_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        kpi_row.set_homogeneous(True)
+        self._kpi_values: dict[str, Gtk.Label] = {}
+        for kid, ktitle, kdefault in (
+            ("mode", "ACTIVE MODE", "Live GEM Telemetry"),
+            ("trigger", "TRIGGER / GATE", "ACCEPT"),
+            ("tracks", "TRACKS & HITS", "0 tracks · 0 hits"),
+            ("receipt", "IMMUTABLE RECORD (SHA-384)", "--"),
+        ):
+            tile = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+            tile.get_style_context().add_class("gem-cern-kpi")
+            kl = Gtk.Label(label=ktitle, xalign=0)
+            kl.get_style_context().add_class("gem-cern-kpi-label")
+            kl.set_ellipsize(Pango.EllipsizeMode.END)
+            kv = Gtk.Label(label=kdefault, xalign=0)
+            kv.get_style_context().add_class("gem-cern-kpi-value")
+            kv.set_ellipsize(Pango.EllipsizeMode.END)
+            tile.pack_start(kl, False, False, 0)
+            tile.pack_start(kv, False, False, 0)
+            kpi_row.pack_start(tile, True, True, 0)
+            self._kpi_values[kid] = kv
+        self.widget.pack_start(kpi_row, False, False, 0)
+
+        # 3. Main 2-Column Stage: Left = 8-Layer PyCairo Ring, Right = FLINT 24-LED + Readout + Decoder
+        stage = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        stage.set_hexpand(True)
+        stage.set_vexpand(True)
+
+        # Left column: 8-Layer Detector Ring Canvas
+        ring_frame = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        ring_frame.get_style_context().add_class("gem-cern-panel")
+        ring_frame.set_hexpand(True)
+        ring_frame.set_vexpand(True)
+
+        self.ring_canvas = Gtk.DrawingArea()
+        self.ring_canvas.set_size_request(540, 440)
+        self.ring_canvas.set_hexpand(True)
+        self.ring_canvas.set_vexpand(True)
+        self.ring_canvas.connect("draw", self._on_draw_detector_ring)
+        ring_frame.pack_start(self.ring_canvas, True, True, 0)
+        stage.pack_start(ring_frame, True, True, 0)
+
+        # Right column: FLINT 24-LED Bar + Monospace Readout + Inline LCB/STAR Decoder
+        right_col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        right_col.set_size_request(510, 440)
+        right_col.set_hexpand(False)
+        right_col.set_vexpand(True)
+
+        # 3a. Live 24-LED FLINT Link Bar
+        led_panel = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        led_panel.get_style_context().add_class("gem-cern-panel")
+        self.flint_led_canvas = Gtk.DrawingArea()
+        self.flint_led_canvas.set_size_request(450, 74)
+        self.flint_led_canvas.set_hexpand(True)
+        self.flint_led_canvas.connect("draw", self._on_draw_flint_leds)
+        led_panel.pack_start(self.flint_led_canvas, False, False, 0)
+        right_col.pack_start(led_panel, False, False, 0)
+
+        # 3b. Monospace FLINT & Track Kinematics Readout
+        ro_panel = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        ro_panel.get_style_context().add_class("gem-cern-panel")
+        ro_hdr = Gtk.Label(label="FLINT 24-LINK READOUT & DETECTOR KINEMATICS", xalign=0)
+        ro_hdr.get_style_context().add_class("gem-cern-kpi-label")
+        ro_panel.pack_start(ro_hdr, False, False, 0)
+
+        ro_scroll = Gtk.ScrolledWindow()
+        ro_scroll.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
+        ro_scroll.set_hexpand(True)
+        ro_scroll.set_vexpand(True)
+        self._readout_tv = Gtk.TextView()
+        self._readout_tv.set_editable(False)
+        self._readout_tv.set_cursor_visible(False)
+        self._readout_tv.set_monospace(True)
+        self._readout_tv.set_wrap_mode(Gtk.WrapMode.WORD_CHAR)
+        self._readout_tv.get_style_context().add_class("gem-cern-mono")
+        self._readout_buf = self._readout_tv.get_buffer()
+        ro_scroll.add(self._readout_tv)
+        ro_panel.pack_start(ro_scroll, True, True, 0)
+        right_col.pack_start(ro_panel, True, True, 0)
+
+        # 3c. Inline LCB 8b/6b & STAR/Flink Protocol Decoder Expander
+        self._decoder_exp = Gtk.Expander(label="LCB 8b/6b & STAR/Flink Protocol Decoder (HDL-Verified)")
+        self._decoder_exp.set_expanded(False)
+        dec_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        dec_box.get_style_context().add_class("gem-cern-panel")
+
+        dec_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        self._proto_combo = Gtk.ComboBoxText()
+        self._proto_combo.append("lcb", "LCB 8b/6b")
+        self._proto_combo.append("star", "STAR/Flink")
+        self._proto_combo.set_active_id("lcb")
+
+        self._proto_entry = Gtk.Entry()
+        self._proto_entry.set_text("47 55, 72 AA, E1 95, 78 C5, 6A 65")
+        self._proto_entry.set_hexpand(True)
+        self._proto_entry.connect("activate", lambda *_: self.decode_protocol_stream())
+
+        dec_btn = Gtk.Button(label="Decode")
+        dec_btn.set_relief(Gtk.ReliefStyle.NONE)
+        dec_btn.set_can_focus(False)
+        dec_btn.get_style_context().add_class("gem-cern-action-btn")
+        dec_btn.connect("clicked", lambda *_: self.decode_protocol_stream())
+
+        dec_row.pack_start(self._proto_combo, False, False, 0)
+        dec_row.pack_start(self._proto_entry, True, True, 0)
+        dec_row.pack_start(dec_btn, False, False, 0)
+        dec_box.pack_start(dec_row, False, False, 0)
+
+        preset_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        for pid, plbl in (
+            ("lcb-nominal", "LCB Nominal"),
+            ("lcb-recovery", "LCB Faults"),
+            ("star-identifiers", "STAR L0ID"),
+        ):
+            pb = Gtk.Button(label=plbl)
+            pb.set_relief(Gtk.ReliefStyle.NONE)
+            pb.set_can_focus(False)
+            pb.get_style_context().add_class("gem-cern-action-btn")
+            pb.connect("clicked", lambda _b, k=pid: self.load_protocol_preset(k))
+            preset_row.pack_start(pb, False, False, 0)
+        dec_box.pack_start(preset_row, False, False, 0)
+
+        dec_scroll = Gtk.ScrolledWindow()
+        dec_scroll.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
+        dec_scroll.set_min_content_height(110)
+        self._dec_tv = Gtk.TextView()
+        self._dec_tv.set_editable(False)
+        self._dec_tv.set_cursor_visible(False)
+        self._dec_tv.set_monospace(True)
+        self._dec_tv.get_style_context().add_class("gem-cern-mono")
+        self._dec_buf = self._dec_tv.get_buffer()
+        self._dec_buf.set_text("Click Decode or pick an LCB/STAR preset above.")
+        dec_scroll.add(self._dec_tv)
+        dec_box.pack_start(dec_scroll, True, True, 0)
+
+        self._decoder_exp.add(dec_box)
+        right_col.pack_start(self._decoder_exp, False, False, 0)
+
+        stage.pack_start(right_col, False, True, 0)
+        self.widget.pack_start(stage, True, True, 0)
+
+        # 4. Quiet Footer Status Bar
+        self._status_lbl = Gtk.Label(
+            label="CERN HCI Ready  |  Advisory computational research only  |  Nuclide Research |||",
+            xalign=0,
+        )
+        self._status_lbl.get_style_context().add_class("gem-cern-status")
+        self._status_lbl.set_ellipsize(Pango.EllipsizeMode.END)
+        self.widget.pack_start(self._status_lbl, False, False, 0)
+
+    # ------------------------------------------------------------------
+    # State Management & Control Callbacks
+    # ------------------------------------------------------------------
+
+    def _on_helios_param_changed(self, *_args: Any) -> None:
+        if self._suppress_controls:
+            return
+        self._helios_field_t = float(self._field_spin.get_value())
+        try:
+            self._helios_seed = int(self._seed_entry.get_text().strip() or "20261106")
+        except ValueError:
+            self._helios_seed = 20261106
+        if self._mode == "helios_twin":
+            self.refresh()
+
+    def set_mode(self, mode: str, *, index: int | None = None) -> CernHciFrame:
+        clean = str(mode or "live_gem").strip().lower()
+        if clean not in CERN_HCI_MODES:
+            clean = "live_gem"
+        self._mode = clean
+        if index is not None:
+            self._index_by_mode[clean] = max(0, int(index))
+        return self.refresh()
+
+    def step(self, delta: int) -> CernHciFrame:
+        cur = self._index_by_mode.get(self._mode, 0)
+        total = max(1, self._frame.total_frames if self._frame is not None else 1)
+        nxt = max(0, min(total - 1, cur + int(delta)))
+        self._index_by_mode[self._mode] = nxt
+        return self.refresh()
+
+    def refresh(self) -> CernHciFrame:
+        idx = self._index_by_mode.get(self._mode, 0)
+        live_events: Sequence[Mapping[str, Any]] | None = None
+        live_sid = ""
+        if self._mode == "live_gem" and self._get_live_events is not None:
+            try:
+                evs, sid = self._get_live_events()
+                if evs:
+                    live_events = evs
+                live_sid = str(sid or "")
+            except Exception:
+                live_events = None
+
+        frame = build_cern_hci_frame(
+            self._mode,
+            index=idx,
+            seed=self._helios_seed,
+            field_t=self._helios_field_t,
+            events=live_events,
+            sessions_dir=self._sessions_dir,
+            session_id=live_sid,
+            entry040_path=self._entry040_path,
+            cern_data_dir=self._cern_data_dir,
+        )
+        self._frame = frame
+        self._index_by_mode[self._mode] = frame.index
+
+        for mid, btn in self._mode_buttons.items():
+            ctx = btn.get_style_context()
+            if mid == self._mode:
+                ctx.add_class("gem-cern-mode-active")
+            else:
+                ctx.remove_class("gem-cern-mode-active")
+
+        is_helios = self._mode == "helios_twin"
+        if is_helios:
+            self._helios_box.set_no_show_all(False)
+            self._helios_box.show_all()
+        else:
+            self._helios_box.hide()
+            self._helios_box.set_no_show_all(True)
+
+        self._idx_lbl.set_text(f"{frame.index + 1} / {frame.total_frames}")
+        self._kpi_values["mode"].set_text(frame.mode_label)
+        gate_txt = f"{'ACCEPT' if frame.trigger_accepted else 'ALERT'} · {frame.trigger_reasons[0] if frame.trigger_reasons else 'OK'}"
+        self._kpi_values["trigger"].set_text(gate_txt)
+        total_hits = sum(len(t.hits) for t in frame.tracks)
+        self._kpi_values["tracks"].set_text(f"{len(frame.tracks)} tracks · {total_hits} hits · {len(frame.flint.active_links)}/24 links")
+        self._kpi_values["receipt"].set_text(f"{frame.receipt_sha384[:18]}...")
+
+        self._readout_buf.set_text(_format_frame_readout(frame))
+        self._status_lbl.set_text(
+            f"{frame.mode_label} | {frame.frame_id} | {frame.data_nature} | SHA-384 {frame.receipt_sha384[:16]}"
+        )
+        self.ring_canvas.queue_draw()
+        self.flint_led_canvas.queue_draw()
+        return frame
+
+    def load_protocol_preset(self, preset_key: str) -> dict[str, Any]:
+        demos = ckp.protocol_demonstrations()
+        if preset_key == "star-identifiers":
+            self._proto_combo.set_active_id("star")
+            syms = demos["star-identifiers"]["symbols"]
+            self._proto_entry.set_text(" ".join(syms))
+        elif preset_key == "lcb-recovery":
+            self._proto_combo.set_active_id("lcb")
+            pairs = demos["lcb-recovery"]["pairs"]
+            self._proto_entry.set_text(", ".join(f"{a} {b}" for a, b in pairs))
+        else:
+            self._proto_combo.set_active_id("lcb")
+            pairs = demos["lcb-nominal"]["pairs"]
+            self._proto_entry.set_text(", ".join(f"{a} {b}" for a, b in pairs))
+        return self.decode_protocol_stream()
+
+    def decode_protocol_stream(self) -> dict[str, Any]:
+        proto = self._proto_combo.get_active_id() or "lcb"
+        raw = self._proto_entry.get_text().strip()
+        try:
+            if proto == "star":
+                syms = [tok for tok in raw.replace(",", " ").split() if tok]
+                if not syms:
+                    syms = ckp.protocol_demonstrations()["star-identifiers"]["symbols"]
+                res: dict[str, Any] = {"protocol": "STAR/Flink", "records": ckp.decode_star_stream(syms)}
+            else:
+                pairs: list[tuple[str, str]] = []
+                for seg in raw.replace(";", ",").split(","):
+                    toks = seg.strip().split()
+                    if len(toks) == 2:
+                        pairs.append((toks[0], toks[1]))
+                if not pairs:
+                    pairs = [tuple(p) for p in ckp.protocol_demonstrations()["lcb-nominal"]["pairs"]]
+                res = {"protocol": "LCB 8b/6b", "asic": "ABC", "frames": ckp.decode_lcb_stream(pairs, asic="ABC")}
+            self._dec_buf.set_text(json.dumps(res, indent=2))
+            return res
+        except Exception as exc:
+            err = {"ok": False, "error": str(exc)}
+            self._dec_buf.set_text(json.dumps(err, indent=2))
+            return err
+
+    def export_pts(self, out_dir: Path | None = None) -> dict[str, Any]:
+        frame = self.current_frame
+        target_dir = Path(out_dir) if out_dir is not None else _default_pts_export_dir()
+        res = export_hci_frame_to_pts(frame, target_dir)
+        self._last_pts_export = res
+        self._emit_status(
+            f"Exported {res['filename']} ({res['size_bytes']} B, {res['record_count']} VDI recs, SHA-384 {res['pts_sha384'][:14]})"
+        )
+        if self._on_log_event is not None:
+            try:
+                self._on_log_event(
+                    {
+                        "phase": "CERN_HCI_PTS_EXPORT",
+                        "model": "cern-hci",
+                        "item_id": frame.frame_id,
+                        "mode": frame.mode,
+                        "pts_path": res["pts_path"],
+                        "pts_sha384": res["pts_sha384"],
+                        "ok": res["ok"],
+                    }
+                )
+            except Exception:
+                pass
+        return res
+
+    def snapshot(self) -> dict[str, Any]:
+        fr = self.current_frame
+        return {
+            "contract": CERN_HCI_VIEW_CONTRACT,
+            "engine_contract": CERN_HCI_CONTRACT,
+            "mode": fr.mode,
+            "frame_id": fr.frame_id,
+            "index": fr.index,
+            "total_frames": fr.total_frames,
+            "tracks_count": len(fr.tracks),
+            "active_links_count": len(fr.flint.active_links),
+            "receipt_sha384": fr.receipt_sha384,
+            "last_pts_export": self._last_pts_export,
+            "constitutional": dict(CONSTITUTIONAL_INVARIANTS),
+        }
+
+    # ------------------------------------------------------------------
+    # PyCairo Rendering: 8-Layer Cylindrical Detector Ring
+    # ------------------------------------------------------------------
+
+    def _on_draw_detector_ring(self, widget: Gtk.Widget, cr: cairo.Context) -> bool:
+        w = max(120, widget.get_allocated_width())
+        h = max(120, widget.get_allocated_height())
+        frame = self.current_frame
+
+        # Deep obsidian scientific canvas (strictly inside PyCairo DrawingArea)
+        cr.set_source_rgb(0.031, 0.047, 0.086)
+        cr.rectangle(0, 0, w, h)
+        cr.fill()
+
+        # Subtle top accent bar (Rule of 3: Blue | Obsidian | Pink)
+        cr.set_source_rgba(0.23, 0.56, 0.98, 0.85)
+        cr.rectangle(0, 0, w * 0.34, 2.5)
+        cr.fill()
+        cr.set_source_rgba(0.93, 0.29, 0.60, 0.85)
+        cr.rectangle(w * 0.66, 0, w * 0.34, 2.5)
+        cr.fill()
+
+        # Top header banner (keeps ring cleanly separated from text)
+        hdr_h = 48.0
+        leg_h = 34.0
+        cr.select_font_face("Sans", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
+        cr.set_font_size(13.0)
+        cr.set_source_rgb(0.94, 0.96, 0.99)
+        cr.move_to(14.0, 22.0)
+        cr.show_text(frame.title[:68])
+
+        cr.select_font_face("Sans", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
+        cr.set_font_size(10.5)
+        cr.set_source_rgba(0.70, 0.78, 0.88, 0.90)
+        cr.move_to(14.0, 38.0)
+        cr.show_text(frame.subtitle[:92])
+
+        # Compute ring geometry with comfortable padding
+        avail_w = max(80.0, w - 36.0)
+        avail_h = max(80.0, h - hdr_h - leg_h - 18.0)
+        cx = w * 0.50
+        cy = hdr_h + 8.0 + avail_h * 0.50
+        max_r = min(avail_w, avail_h) * 0.455
+
+        # Concentric zone shading (L8 outer, L6 mid ECAL/Boundary, L4 inner Tracker)
+        if len(frame.layers) >= 8:
+            r_l8 = frame.layers[7].radius_norm * max_r
+            r_l6 = frame.layers[5].radius_norm * max_r
+            r_l4 = frame.layers[3].radius_norm * max_r
+
+            cr.new_sub_path()
+            cr.arc(cx, cy, r_l8, 0.0, 2.0 * math.pi)
+            cr.set_source_rgba(0.11, 0.16, 0.28, 0.42)
+            cr.fill()
+
+            cr.new_sub_path()
+            cr.arc(cx, cy, r_l6, 0.0, 2.0 * math.pi)
+            cr.set_source_rgba(0.18, 0.22, 0.34, 0.35)
+            cr.fill()
+
+            cr.new_sub_path()
+            cr.arc(cx, cy, r_l4, 0.0, 2.0 * math.pi)
+            cr.set_source_rgba(0.10, 0.28, 0.44, 0.28)
+            cr.fill()
+
+        # Radial azimuthal spokes every 30 deg
+        cr.set_line_width(0.8)
+        cr.set_source_rgba(0.45, 0.58, 0.76, 0.16)
+        for deg in range(0, 360, 30):
+            rad = math.radians(deg)
+            cr.move_to(cx, cy)
+            cr.line_to(cx + max_r * math.cos(rad), cy - max_r * math.sin(rad))
+        cr.stroke()
+
+        # 8 Concentric detector rings + staggered non-overlapping ring labels
+        placed_labels: list[tuple[float, float]] = []
+        cr.select_font_face("Monospace", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
+        cr.set_font_size(9.5)
+        for idx_l, ly in enumerate(frame.layers):
+            rr = ly.radius_norm * max_r
+            if ly.status == "HALT":
+                cr.set_source_rgba(0.94, 0.27, 0.27, 0.78)
+                cr.set_line_width(1.45)
+            elif ly.status == "WARN":
+                cr.set_source_rgba(0.96, 0.62, 0.08, 0.68)
+                cr.set_line_width(1.3)
+            elif ly.index >= 7:
+                cr.set_source_rgba(0.93, 0.29, 0.60, 0.42)
+                cr.set_line_width(1.1)
+            elif ly.index >= 5:
+                cr.set_source_rgba(0.38, 0.65, 0.98, 0.42)
+                cr.set_line_width(1.1)
+            else:
+                cr.set_source_rgba(0.22, 0.74, 0.97, 0.45)
+                cr.set_line_width(1.0)
+            cr.new_sub_path()
+            cr.arc(cx, cy, rr, 0.0, 2.0 * math.pi)
+            cr.stroke()
+
+            # Alternate label azimuth slightly so L1..L8 never collide vertically
+            lbl_ang = math.radians(38.0 if idx_l % 2 == 0 else -38.0)
+            lx = cx + (rr + 4.0) * math.cos(lbl_ang)
+            ly_y = cy - (rr + 4.0) * math.sin(lbl_ang)
+            cr.set_source_rgba(0.76, 0.85, 0.95, 0.86)
+            cr.move_to(lx, ly_y)
+            cr.show_text(ly.code)
+            placed_labels.append((lx, ly_y))
+
+        # Beam spot / interaction origin marker
+        cr.new_sub_path()
+        cr.arc(cx, cy, 3.6, 0.0, 2.0 * math.pi)
+        cr.set_source_rgb(0.96, 0.98, 1.0)
+        cr.fill()
+
+        # Draw tracks + hit dots + stop markers
+        for tr in frame.tracks:
+            rgb = _CAIRO_PALETTE.get(tr.color_key, _CAIRO_PALETTE["cyan"])
+            pts = tr.path_norm
+            if len(pts) >= 2:
+                # Subtle outer glow
+                cr.save()
+                if tr.dashed:
+                    cr.set_dash([5.5, 4.0], 0.0)
+                cr.set_source_rgba(rgb[0], rgb[1], rgb[2], 0.24)
+                cr.set_line_width(4.2)
+                cr.move_to(cx + pts[0][0] * max_r, cy - pts[0][1] * max_r)
+                for px, py in pts[1:]:
+                    cr.line_to(cx + px * max_r, cy - py * max_r)
+                cr.stroke()
+
+                # Crisp core trajectory
+                cr.set_source_rgba(rgb[0], rgb[1], rgb[2], 0.94)
+                cr.set_line_width(1.9)
+                cr.move_to(cx + pts[0][0] * max_r, cy - pts[0][1] * max_r)
+                for px, py in pts[1:]:
+                    cr.line_to(cx + px * max_r, cy - py * max_r)
+                cr.stroke()
+                cr.restore()
+
+            # Plot actual recorded detector hits ONLY (neutral photons have 0 hits in L1-L4!)
+            for h_pt in tr.hits:
+                hx = cx + h_pt.x_norm * max_r
+                hy = cy - h_pt.y_norm * max_r
+                is_ecal_photon = (tr.category == "photon" and h_pt.layer_index in (5, 6))
+                dot_r = 4.6 if is_ecal_photon else 3.0
+                cr.new_sub_path()
+                cr.arc(hx, hy, dot_r, 0.0, 2.0 * math.pi)
+                cr.set_source_rgba(rgb[0], rgb[1], rgb[2], 0.96)
+                cr.fill()
+                cr.new_sub_path()
+                cr.arc(hx, hy, max(1.2, dot_r * 0.45), 0.0, 2.0 * math.pi)
+                cr.set_source_rgb(0.03, 0.05, 0.09)
+                cr.fill()
+
+            # Terminal label at end of track (collision-checked)
+            if pts:
+                ex = cx + pts[-1][0] * max_r
+                ey = cy - pts[-1][1] * max_r
+                dist = math.hypot(ex - cx, ey - cy) or 1.0
+                ux, uy = (ex - cx) / dist, (ey - cy) / dist
+                tx = ex + ux * 11.0 - (14.0 if ux < -0.2 else 0.0)
+                ty = ey + uy * 11.0 + (4.0 if uy > 0.2 else 0.0)
+                too_close = any(math.hypot(tx - ox, ty - oy) < 22.0 for ox, oy in placed_labels)
+                if not too_close and 10.0 <= tx <= w - 38.0 and (hdr_h + 10.0) <= ty <= (h - leg_h - 4.0):
+                    placed_labels.append((tx, ty))
+                    cr.select_font_face("Monospace", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
+                    cr.set_font_size(9.5)
+                    cr.set_source_rgba(rgb[0], rgb[1], rgb[2], 0.96)
+                    cr.move_to(tx, ty)
+                    cr.show_text(tr.track_id)
+
+        # Compact bottom color legend strip
+        ly_base = h - 13.0
+        legend_items = (
+            ("pink", "Verified / Muon (L8)"),
+            ("blue", "Multi-Modal / e- (L5-L6)"),
+            ("gold", "Neutral Photon (ECAL Only)"),
+            ("red", "Overconf Err / Defect"),
+            ("amber", "Selective Abstention"),
+        )
+        cr.select_font_face("Sans", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
+        cr.set_font_size(9.5)
+        lx_cur = 14.0
+        for ckey, ltxt in legend_items:
+            ext = cr.text_extents(ltxt)
+            if lx_cur + ext.width + 24.0 > w - 10.0:
+                break
+            rgb = _CAIRO_PALETTE[ckey]
+            cr.arc(lx_cur + 4.0, ly_base - 3.5, 3.8, 0.0, 2.0 * math.pi)
+            cr.set_source_rgb(*rgb)
+            cr.fill()
+            cr.set_source_rgba(0.82, 0.88, 0.95, 0.92)
+            cr.move_to(lx_cur + 11.0, ly_base)
+            cr.show_text(ltxt)
+            lx_cur += ext.width + 22.0
+
+        # Outer border
+        cr.set_source_rgba(0.22, 0.74, 0.97, 0.25)
+        cr.set_line_width(1.0)
+        cr.rectangle(0.5, 0.5, w - 1.0, h - 1.0)
+        cr.stroke()
+        return False
+
+    # ------------------------------------------------------------------
+    # PyCairo Rendering: Live 24-LED FLINT Link Strip
+    # ------------------------------------------------------------------
+
+    def _on_draw_flint_leds(self, widget: Gtk.Widget, cr: cairo.Context) -> bool:
+        w = max(120, widget.get_allocated_width())
+        h = max(48, widget.get_allocated_height())
+        flint = self.current_frame.flint
+
+        cr.set_source_rgb(0.031, 0.047, 0.086)
+        cr.rectangle(0, 0, w, h)
+        cr.fill()
+
+        # Header line
+        cr.select_font_face("Monospace", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
+        cr.set_font_size(10.0)
+        cr.set_source_rgb(0.86, 0.92, 0.98)
+        cr.move_to(10.0, 15.0)
+        bp_txt = "BACKPRESSURE: ON" if flint.backpressure else "BACKPRESSURE: OFF"
+        cr.show_text(f"FLINT 24-LINK BAR  |  ACTIVE {len(flint.active_links):02d}/24")
+
+        cr.set_source_rgb(*(0.94, 0.27, 0.27) if flint.backpressure else (0.18, 0.82, 0.45))
+        ext = cr.text_extents(bp_txt)
+        cr.move_to(max(220.0, w - ext.width - 10.0), 15.0)
+        cr.show_text(bp_txt)
+
+        # Draw 24 numbered LED indicators + proportional load bar
+        pad_x = 10.0
+        slot_w = max(10.0, (w - 2.0 * pad_x) / FLINT_CHANNELS)
+        led_y = 31.0
+        bar_top = 42.0
+        bar_max_h = max(8.0, h - 57.0)
+
+        cr.set_font_size(8.0)
+        for i in range(FLINT_CHANNELS):
+            sx = pad_x + i * slot_w
+            cx = sx + slot_w * 0.5
+            state = flint.link_states[i] if i < len(flint.link_states) else "IDLE"
+            load = float(flint.link_loads[i]) if i < len(flint.link_loads) else 0.0
+
+            if state == "BACKPRESSURE":
+                col = _CAIRO_PALETTE["red"]
+            elif state == "WARN":
+                col = _CAIRO_PALETTE["amber"]
+            elif state == "ACTIVE":
+                col = _CAIRO_PALETTE["pink"] if i % 2 == 0 else _CAIRO_PALETTE["cyan"]
+            else:
+                col = (0.20, 0.25, 0.34)
+
+            # LED glow + bulb
+            if state != "IDLE":
+                cr.new_sub_path()
+                cr.arc(cx, led_y, 6.2, 0.0, 2.0 * math.pi)
+                cr.set_source_rgba(col[0], col[1], col[2], 0.26)
+                cr.fill()
+            cr.new_sub_path()
+            cr.arc(cx, led_y, 3.8, 0.0, 2.0 * math.pi)
+            cr.set_source_rgb(*col)
+            cr.fill()
+
+            # Load meter bar
+            bw = max(4.0, slot_w - 5.0)
+            bx = cx - bw * 0.5
+            cr.set_source_rgba(0.18, 0.24, 0.34, 0.65)
+            cr.rectangle(bx, bar_top, bw, bar_max_h)
+            cr.fill()
+            if load > 0.0:
+                lh = max(2.0, bar_max_h * min(1.0, load))
+                cr.set_source_rgba(col[0], col[1], col[2], 0.90)
+                cr.rectangle(bx, bar_top + (bar_max_h - lh), bw, lh)
+                cr.fill()
+
+            # Index number (every 2nd label if narrow, all 24 if wide enough)
+            if slot_w >= 16.0 or i % 2 == 0:
+                cr.set_source_rgba(0.68, 0.76, 0.86, 0.85)
+                lbl = f"{i:02d}"
+                te = cr.text_extents(lbl)
+                cr.move_to(cx - te.width * 0.5, h - 4.0)
+                cr.show_text(lbl)
+
+        cr.set_source_rgba(0.22, 0.74, 0.97, 0.25)
+        cr.set_line_width(1.0)
+        cr.rectangle(0.5, 0.5, w - 1.0, h - 1.0)
+        cr.stroke()
+        return False
+
+
+__all__ = [
+    "CERN_HCI_CSS",
+    "CERN_HCI_VIEW_CONTRACT",
+    "GemCernHciView",
+]

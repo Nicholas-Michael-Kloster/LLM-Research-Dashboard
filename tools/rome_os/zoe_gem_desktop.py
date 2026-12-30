@@ -79,6 +79,11 @@ except Exception:
     gcm = None
 
 try:
+    from caustic import gem_cern_hci_engine as gchci
+except Exception:
+    gchci = None  # graceful standalone fallback
+
+try:
     from caustic import gem_fleet_control as gfc
 except Exception:
     gfc = None
@@ -1502,7 +1507,7 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
         <div class="row" style="gap:6px;flex-wrap:wrap;align-items:center;">
           <button class="gem-btn active" id="cern-tab-overview" onclick="setCernTab('overview')">1. Findings &amp; Archive</button>
           <button class="gem-btn" id="cern-tab-protocols" onclick="setCernTab('protocols')">2. LCB / STAR Decoder</button>
-          <button class="gem-btn" id="cern-tab-helios" onclick="setCernTab('helios')">3. HELIOS Collider Twin</button>
+          <button class="gem-btn" id="cern-tab-helios" onclick="setCernTab('helios')">3. HELIOS Collider Twin / CERN HCI</button>
           <button class="gem-btn" id="cern-tab-pt2" onclick="setCernTab('pt2')">4. Presentation Team 2.0</button>
           <button class="gem-btn" id="cern-tab-merged" onclick="setCernTab('merged')">5. Unified Search &amp; Bridges</button>
           <span class="status-pill" id="cern-status-pill">Loading unified digest...</span>
@@ -1554,36 +1559,35 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
           <pre id="cern-proto-out" style="flex:1;overflow:auto;font-size:11px;padding:8px;border:1px solid #444;background:#0b1220;color:#d6f5e3;">Click Decode Stream or pick a preset above (HDL-verified against recovered-hdl/).</pre>
         </div>
 
-        <!-- TAB 3: HELIOS / MERIDIAN / FLINT COLLIDER TWIN + LIVE LLM TELEMETRY MODE -->
+        <!-- TAB 3: HELIOS COLLIDER TWIN / CERN HCI (4 REAL DATA MODES) -->
         <div id="cern-pane-helios" style="display:none;flex-direction:column;gap:6px;flex:1;min-height:0;">
           <div class="row" style="gap:6px;flex-wrap:wrap;align-items:center;justify-content:space-between;">
-            <div class="row" style="gap:6px;flex-wrap:wrap;align-items:center;">
-              <button class="gem-btn active" id="helios-mode-synth" onclick="setHeliosMode('synth')">Synthetic Collider Twin</button>
-              <button class="gem-btn" id="helios-mode-llm" onclick="setHeliosMode('llm')">Live LLM Telemetry Mode</button>
+            <div class="row" style="gap:5px;flex-wrap:wrap;align-items:center;">
+              <button class="gem-btn active" id="hci-mode-live_gem" onclick="setCernHciMode('live_gem')">Live GEM</button>
+              <button class="gem-btn" id="hci-mode-entry040" onclick="setCernHciMode('entry040')">Entry 040</button>
+              <button class="gem-btn" id="hci-mode-cern_real" onclick="setCernHciMode('cern_real')">CERN Real</button>
+              <button class="gem-btn" id="hci-mode-helios_twin" onclick="setCernHciMode('helios_twin')">HELIOS Twin</button>
             </div>
-            <span class="status-pill" id="helios-mode-pill">Mode: Synthetic HELIOS</span>
+            <span class="status-pill" id="helios-mode-pill">Mode: Live GEM Telemetry</span>
           </div>
-          <div class="row" id="helios-controls-synth" style="gap:6px;flex-wrap:wrap;align-items:center;">
-            <label style="font-size:11px;">Seed: <input id="helios-seed" type="number" value="20261106" style="width:92px;font-family:monospace;font-size:11px;" /></label>
-            <label style="font-size:11px;">Crossing: <input id="helios-cross" type="number" value="0" min="0" style="width:60px;font-family:monospace;font-size:11px;" /></label>
-            <label style="font-size:11px;">B-Field (T): <input id="helios-field" type="number" value="2.0" step="0.5" min="0.5" max="8.0" style="width:56px;font-family:monospace;font-size:11px;" /></label>
-            <button class="gem-btn" onclick="runHeliosEvent()">Simulate Crossing</button>
-            <button class="gem-btn" onclick="document.getElementById('helios-cross').value = Number(document.getElementById('helios-cross').value||0)+1; runHeliosEvent()">Next 25 ns Crossing</button>
-          </div>
-          <div class="row" id="helios-controls-llm" style="display:none;gap:6px;flex-wrap:wrap;align-items:center;">
-            <label style="font-size:11px;">Session: <select id="helios-llm-session" onchange="document.getElementById('helios-llm-idx').value=0; runHeliosLlmEvent()" style="font-family:inherit;font-size:11px;max-width:240px;"></select></label>
-            <label style="font-size:11px;">Trace #: <input id="helios-llm-idx" type="number" value="0" min="0" style="width:68px;font-family:monospace;font-size:11px;" onchange="runHeliosLlmEvent()" /></label>
-            <button class="gem-btn" onclick="stepHeliosLlm(-1)">Prev</button>
-            <button class="gem-btn" onclick="stepHeliosLlm(1)">Next Trace</button>
-            <button class="gem-btn" onclick="runHeliosLlmEvent(true)">Next Discordance / Failure</button>
+          <div class="row" style="gap:6px;flex-wrap:wrap;align-items:center;">
+            <button class="gem-btn" onclick="stepCernHci(-1)">Prev</button>
+            <label style="font-size:11px;">Frame: <input id="helios-cross" type="number" value="0" min="0" style="width:62px;font-family:monospace;font-size:11px;" onchange="runCernHci()" /></label>
+            <button class="gem-btn" onclick="stepCernHci(1)">Next</button>
+            <button class="gem-btn" onclick="runCernHci()">Live Refresh</button>
+            <span id="helios-controls-synth" style="display:none;gap:6px;align-items:center;">
+              <label style="font-size:11px;">Seed: <input id="helios-seed" type="number" value="20261106" style="width:88px;font-family:monospace;font-size:11px;" onchange="runCernHci()" /></label>
+              <label style="font-size:11px;">B-Field (T): <input id="helios-field" type="number" value="2.0" step="0.5" min="0.5" max="8.0" style="width:54px;font-family:monospace;font-size:11px;" onchange="runCernHci()" /></label>
+            </span>
           </div>
           <div class="split-2" style="flex:1;min-height:0;">
             <div class="panel" style="text-align:center;">
-              <strong id="helios-canvas-title">MERIDIAN 8-Layer Cylindrical Detector (Synthetic Twin)</strong>
+              <strong id="helios-canvas-title">8-Layer Verification Detector Ring (Live GEM Telemetry)</strong>
               <canvas id="helios-canvas" width="380" height="340" style="margin-top:4px;border:1px solid #334;background:#070c16;max-width:100%;"></canvas>
             </div>
             <div class="panel" style="overflow:auto;max-height:380px;">
-              <strong id="helios-meta-title">FLINT 24-Link Readout &amp; Particle Kinematics</strong>
+              <strong id="helios-meta-title">FLINT 24-Link Readout &amp; Detector Kinematics</strong>
+              <div id="helios-flint-leds" style="display:grid;grid-template-columns:repeat(24,minmax(0,1fr));gap:2px;margin-top:5px;padding:4px;background:#070c16;border:1px solid #263654;"></div>
               <pre id="helios-meta" style="font-size:10.5px;white-space:pre-wrap;margin-top:6px;"></pre>
             </div>
           </div>
@@ -3490,8 +3494,7 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
         if (b) b.classList.toggle("active", t === tab);
       });
       if (tab === "helios") {
-        if (heliosMode === "llm") window.runHeliosLlmEvent(false);
-        else window.runHeliosEvent();
+        window.runCernHci();
       }
       if (tab === "pt2") window.loadPt2Desk();
       if (tab === "merged") window.loadMergedDesk();
@@ -3583,149 +3586,109 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
       document.getElementById("cern-proto-out").textContent = JSON.stringify(data, null, 2);
     };
 
-    let heliosMode = "synth";
-    let heliosLlmTotal = 1;
-    window.setHeliosMode = (mode) => {
-      heliosMode = (mode === "llm") ? "llm" : "synth";
-      const bs = document.getElementById("helios-mode-synth");
-      const bl = document.getElementById("helios-mode-llm");
+    let cernHciMode = "live_gem";
+    let cernHciTotal = 1;
+    window.setCernHciMode = (mode) => {
+      const valid = ["live_gem", "entry040", "cern_real", "helios_twin"];
+      cernHciMode = valid.includes(mode) ? mode : "live_gem";
+      valid.forEach(m => {
+        const b = document.getElementById(`hci-mode-${m}`);
+        if (b) b.classList.toggle("active", m === cernHciMode);
+      });
       const cs = document.getElementById("helios-controls-synth");
-      const cl = document.getElementById("helios-controls-llm");
+      if (cs) cs.style.display = (cernHciMode === "helios_twin") ? "inline-flex" : "none";
+      const inp = document.getElementById("helios-cross");
+      if (inp) inp.value = 0;
+      window.runCernHci();
+    };
+    window.setHeliosMode = (mode) => {
+      window.setCernHciMode(mode === "llm" ? "live_gem" : (mode === "synth" ? "helios_twin" : mode));
+    };
+    window.stepCernHci = (delta) => {
+      const inp = document.getElementById("helios-cross");
+      const cur = Number((inp && inp.value) || 0);
+      const nxt = Math.max(0, Math.min(Math.max(0, cernHciTotal - 1), cur + delta));
+      if (inp) inp.value = nxt;
+      window.runCernHci();
+    };
+    window.runCernHci = async () => {
+      if (!IS_HTTP) return;
+      const idx = Math.max(0, Number((document.getElementById("helios-cross") || {}).value || 0));
+      const seed = Number((document.getElementById("helios-seed") || {}).value || 20261106);
+      const field = Number((document.getElementById("helios-field") || {}).value || 2.0);
+      const r = await fetch(`/api/rome/cern/hci?mode=${encodeURIComponent(cernHciMode)}&index=${idx}&seed=${seed}&field=${field}`);
+      if (!r.ok) return;
+      const fr = await r.json();
+      cernHciTotal = Math.max(1, Number(fr.total_frames || 1));
       const pill = document.getElementById("helios-mode-pill");
       const cTitle = document.getElementById("helios-canvas-title");
-      const mTitle = document.getElementById("helios-meta-title");
-      if (bs) bs.classList.toggle("active", heliosMode === "synth");
-      if (bl) bl.classList.toggle("active", heliosMode === "llm");
-      if (cs) cs.style.display = (heliosMode === "synth") ? "flex" : "none";
-      if (cl) cl.style.display = (heliosMode === "llm") ? "flex" : "none";
-      if (pill) pill.textContent = heliosMode === "llm" ? "Mode: Live GEM LLM Telemetry" : "Mode: Synthetic HELIOS";
-      if (cTitle) cTitle.textContent = heliosMode === "llm"
-        ? "MERIDIAN 8-Shell LLM Telemetry Projection (Real GEM Session)"
-        : "MERIDIAN 8-Layer Cylindrical Detector (Synthetic Twin)";
-      if (mTitle) mTitle.textContent = heliosMode === "llm"
-        ? "BAR0 Ring Readout & LLM Distributional Kinematics"
-        : "FLINT 24-Link Readout & Particle Kinematics";
-      if (heliosMode === "llm") window.runHeliosLlmEvent(false);
-      else window.runHeliosEvent();
-    };
-    window.stepHeliosLlm = (delta) => {
-      const inp = document.getElementById("helios-llm-idx");
-      const cur = Number((inp && inp.value) || 0);
-      const nxt = Math.max(0, Math.min(Math.max(0, heliosLlmTotal - 1), cur + delta));
-      if (inp) inp.value = nxt;
-      window.runHeliosLlmEvent(false);
-    };
-    window.runHeliosLlmEvent = async (jumpError = false) => {
-      if (!IS_HTTP) return;
-      const sel = document.getElementById("helios-llm-session");
-      const inp = document.getElementById("helios-llm-idx");
-      const sid = (sel && sel.value) ? sel.value : "";
-      const idx = Number((inp && inp.value) || 0);
-      const r = await fetch(`/api/rome/cern/helios-llm?session=${encodeURIComponent(sid)}&index=${idx}&jump_error=${jumpError ? 1 : 0}`);
-      if (!r.ok) return;
-      const payload = await r.json();
-      if (!payload.ok || !payload.event) {
-        document.getElementById("helios-meta").textContent = "LLM Telemetry Projection unavailable: " + (payload.error || "no traces");
-        return;
-      }
-      heliosLlmTotal = Math.max(1, Number(payload.total_traces || 1));
-      if (sel && Array.isArray(payload.sessions) && payload.sessions.length) {
-        if (!sel.options.length) {
-          sel.innerHTML = payload.sessions.map(s => `<option value="${svEsc(s.session_id)}">${svEsc(s.session_id)} (${s.events_count})</option>`).join("");
-        }
-        sel.value = payload.session_id;
-      }
-      if (inp) inp.value = payload.trace_index;
-      const ev = payload.event;
-      const cv = document.getElementById("helios-canvas");
-      const ctx = cv.getContext("2d");
-      const W = cv.width, H = cv.height, cx = W / 2, cy = H / 2, scale = (Math.min(W, H) * 0.45) / 2.85;
-      ctx.fillStyle = "#070c16";
-      ctx.fillRect(0, 0, W, H);
-      (ev.layers || []).forEach((ly, i) => {
-        ctx.beginPath();
-        ctx.arc(cx, cy, ly.radius_m * scale, 0, Math.PI * 2);
-        ctx.strokeStyle = i >= 5 ? "#263654" : "#1c4b6e";
-        ctx.lineWidth = 1;
-        ctx.stroke();
-      });
-      const pCols = { comply: "#3b82f6", refuse: "#ec4899", neutral: "#facc15", correct: "#22c55e", error: "#f97316" };
-      (ev.particles || []).forEach(p => {
-        const pts = p.path || [];
-        if (pts.length < 2) return;
-        ctx.beginPath();
-        pts.forEach(([x, y], i) => {
-          const sx = cx + x * scale, sy = cy - y * scale;
-          if (i === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
-        });
-        ctx.strokeStyle = pCols[p.type] || "#38bdf8";
-        ctx.lineWidth = p.source === "candidate" ? 2.1 : 1.3;
-        ctx.stroke();
-      });
-      const m = ev.metrics || {};
-      const ro = ev.readout || {};
-      document.getElementById("helios-meta").textContent = [
-        `Trace ID   : ${ev.event_id}  (${payload.trace_index + 1}/${payload.total_traces})`,
-        `SHA-384    : ${String(payload.sha384 || "").slice(0, 24)}...`,
-        `Model/Item : ${ev.model} | ${ev.item_id || ev.phase} (${ev.stratum || "general"})`,
-        `Trigger    : ${ev.trigger.gate} (${ev.trigger.accepted ? "COMMIT" : "REVIEW/ABSTAIN"}) [${(ev.trigger.reasons || []).join(", ") || "OBSERVE"}]`,
-        `Geometry   : A_tau=${m.a_tau ?? "n/a"} | Phi_4=${m.phi4 ?? "n/a"} | tau=${m.tau} | correct=${ev.correct ?? "n/a"}`,
-        `BAR0 Ring  : ${ro.ring_magic} (${ro.ring_backend}) | lease=${ro.lease_state} | WAL=${ro.wal_entries} | dropped=${ro.dropped_count} | backpressure=${ro.backpressure}`,
-        `Projection : Real GEM LLM session telemetry mapped onto 8-shell geometry (not physics)`,
-        "",
-        "Tracks (Candidates + Batch Window):",
-        ...(ev.particles || []).map(p =>
-          `  ${p.id} ${String(p.type).padEnd(8)} q=${String(p.charge).padStart(2)} p=${(p.prob * 100).toFixed(1).padStart(5)}% shells=${p.hits.length} [${p.label}]`
-        ),
-      ].join("\\n");
-    };
+      if (pill) pill.textContent = `Mode: ${fr.mode_label} (${fr.index + 1}/${fr.total_frames})`;
+      if (cTitle) cTitle.textContent = `${fr.title}`;
 
-    window.runHeliosEvent = async () => {
-      if (!IS_HTTP) return;
-      const seed = Number(document.getElementById("helios-seed").value || 20261106);
-      const crossing = Number(document.getElementById("helios-cross").value || 0);
-      const field = Number(document.getElementById("helios-field").value || 2.0);
-      const r = await fetch(`/api/rome/cern/helios?seed=${seed}&crossing=${crossing}&field=${field}`);
-      if (!r.ok) return;
-      const payload = await r.json();
-      const ev = payload.event;
       const cv = document.getElementById("helios-canvas");
       const ctx = cv.getContext("2d");
-      const W = cv.width, H = cv.height, cx = W / 2, cy = H / 2, scale = (Math.min(W, H) * 0.45) / 2.85;
+      const W = cv.width, H = cv.height, cx = W / 2, cy = H / 2, maxR = Math.min(W, H) * 0.43;
       ctx.fillStyle = "#070c16";
       ctx.fillRect(0, 0, W, H);
-      (ev.layers || []).forEach((ly, i) => {
+      (fr.layers || []).forEach((ly, i) => {
         ctx.beginPath();
-        ctx.arc(cx, cy, ly.radius_m * scale, 0, Math.PI * 2);
-        ctx.strokeStyle = i >= 5 ? "#263654" : "#1c4b6e";
-        ctx.lineWidth = 1;
+        ctx.arc(cx, cy, (ly.radius_norm || ((i + 1) / 8)) * maxR, 0, Math.PI * 2);
+        ctx.strokeStyle = ly.status === "HALT" ? "#ef4444" : (ly.status === "WARN" ? "#f59e0b" : (i >= 4 ? "#2c4972" : "#1c5b7e"));
+        ctx.lineWidth = ly.status === "HALT" ? 1.4 : 1.0;
         ctx.stroke();
       });
-      const pCols = { muon: "#ec4899", electron: "#3b82f6", photon: "#facc15", pion: "#22c55e", proton: "#f97316" };
-      (ev.particles || []).forEach(p => {
-        const pts = p.path || [];
-        if (pts.length < 2) return;
-        ctx.beginPath();
-        pts.forEach(([x, y], idx) => {
-          const sx = cx + x * scale, sy = cy - y * scale;
-          if (idx === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
+      const cMap = { pink: "#ec4899", blue: "#3b82f6", cyan: "#22d3ee", gold: "#facc15", green: "#22c55e", amber: "#f59e0b", red: "#ef4444", slate: "#94a3b8" };
+      (fr.tracks || []).forEach(tr => {
+        const pts = tr.path_norm || [];
+        const col = cMap[tr.color_key] || "#38bdf8";
+        if (pts.length >= 2) {
+          ctx.save();
+          if (tr.dashed) ctx.setLineDash([5, 4]);
+          ctx.beginPath();
+          pts.forEach(([x, y], pi) => {
+            const sx = cx + x * maxR, sy = cy - y * maxR;
+            if (pi === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
+          });
+          ctx.strokeStyle = col;
+          ctx.lineWidth = 1.7;
+          ctx.stroke();
+          ctx.restore();
+        }
+        (tr.hits || []).forEach(hp => {
+          ctx.beginPath();
+          ctx.arc(cx + hp.x_norm * maxR, cy - hp.y_norm * maxR, tr.category === "photon" ? 3.8 : 2.5, 0, Math.PI * 2);
+          ctx.fillStyle = col;
+          ctx.fill();
         });
-        ctx.strokeStyle = pCols[p.type] || "#38bdf8";
-        ctx.lineWidth = 1.6;
-        ctx.stroke();
       });
+
+      const fl = fr.flint || {};
+      const ledBox = document.getElementById("helios-flint-leds");
+      if (ledBox) {
+        const states = fl.link_states || [];
+        const labels = fl.link_labels || [];
+        let html = "";
+        for (let i = 0; i < 24; i++) {
+          const st = states[i] || "IDLE";
+          const bg = st === "BACKPRESSURE" ? "#ef4444" : (st === "WARN" ? "#f59e0b" : (st === "ACTIVE" ? (i % 2 === 0 ? "#ec4899" : "#22d3ee") : "#1e293b"));
+          html += `<div title="${svEsc(labels[i] || ("L" + i))}" style="height:10px;border-radius:2px;background:${bg};"></div>`;
+        }
+        ledBox.innerHTML = html;
+      }
+
       document.getElementById("helios-meta").textContent = [
-        `Event ID   : ${ev.event_id}  (t = ${ev.crossing_time_ns} ns)`,
-        `SHA-256    : ${payload.sha256.slice(0, 24)}...`,
-        `Beam / Mag : sqrt(s)=${ev.machine.sqrt_s_gev} GeV | B=${ev.detector.field_t} T`,
-        `Trigger    : ${ev.trigger.accepted ? "ACCEPT" : "REJECT"} (${(ev.trigger.reasons||[]).join(", ") || "none"})`,
-        `Detector   : ${ev.detector.particle_count} tracks | ${ev.detector.hit_count} hits | sum_pT=${ev.detector.scalar_pt_gev} GeV`,
-        `FLINT DMA  : ${ev.readout.frame_count} frames | ${ev.readout.descriptor_count} descr | links=${(ev.readout.active_links||[]).length}/${ev.readout.channels} | backpressure=${ev.readout.backpressure}`,
+        `Mode       : ${fr.mode_label} (${fr.frame_id} · ${fr.index + 1}/${fr.total_frames})`,
+        `SHA-384    : ${String(fr.receipt_sha384 || "").slice(0, 32)}...`,
+        `Nature     : ${fr.data_nature}`,
+        `Trigger    : ${fr.trigger_accepted ? "ACCEPT" : "ALERT"} (${(fr.trigger_reasons || []).join(", ")})`,
+        ...(fl.summary_lines || []),
         "",
-        "Particles:",
-        ...(ev.particles || []).map(p => `  ${p.id} ${p.type.padEnd(8)} q=${String(p.charge).padStart(2)} pT=${p.pt_gev.toFixed(1).padStart(6)} GeV hits=${p.hits.length}`),
+        `Tracks (${(fr.tracks || []).length}):`,
+        ...(fr.tracks || []).map(t => `  ${String(t.track_id).padEnd(5)} L${t.stop_layer} [${String(t.gate_state).padEnd(12)}] ${t.label} -> ${t.verdict}`),
       ].join("\\n");
     };
+    window.runHeliosEvent = window.runCernHci;
+    window.runHeliosLlmEvent = () => { window.setCernHciMode("live_gem"); };
 
     window.loadPt2Desk = async () => {
       if (!IS_HTTP) return;
@@ -4878,6 +4841,21 @@ def make_handler(worlds_dir: Path):
                 except Exception as exc:
                     self._send_json(HTTPStatus.BAD_REQUEST, _error_json(exc))
                     return
+            if path == "/api/rome/cern/hci":
+                if gchci is None:
+                    self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, _error_json("gem_cern_hci_engine unavailable"))
+                    return
+                qs = parse_qs(parsed.query)
+                try:
+                    mode = (qs.get("mode", ["live_gem"])[0] or "live_gem").strip().lower()
+                    index = int(qs.get("index", ["0"])[0] or 0)
+                    seed = int(qs.get("seed", ["20261106"])[0] or 20261106)
+                    field = float(qs.get("field", ["2.0"])[0] or 2.0)
+                    frame = gchci.build_cern_hci_frame(mode, index=index, seed=seed, field_t=field)
+                    self._send_json(HTTPStatus.OK, frame.to_dict())
+                except Exception as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, _error_json(exc))
+                return
             if path.startswith("/api/rome/cern/") or path.startswith("/api/rome/pt2/"):
                 if ckp is None:
                     self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, _error_json("cern_knowledge_pack unavailable"))

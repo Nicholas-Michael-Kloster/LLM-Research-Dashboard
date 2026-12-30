@@ -1,0 +1,389 @@
+"""Comprehensive tests for Native GEM CERN HCI Engine, Pure-GTK3/PyCairo View, & Rome OS Mirror.
+
+Covers:
+  1. Hygiene, theme-neutral GTK3 CSS, zero U+2014 em dashes, and all 7 constitutional invariants.
+  2. Mode 1 (`live_gem`): Real Live GEM `events.jsonl` ingestion + 8-Layer Verification Ring rules.
+  3. Mode 2 (`entry040`): Real sealed Entry 040 Chimera arms (`B0`, `B1`, `B2`, `A1`, `A2`).
+  4. Mode 3 (`cern_real`): Strictly read-only parsing of real ATLAS ITk `ABCNx*` & `wireshark_funny_packet_5740.pcap`
+     plus graceful offline degradation when unmounted.
+  5. Mode 4 (`helios_twin`): Physics-corrected 13.6 TeV crossing with exact Larmor curvature (`q != 0`)
+     and strict neutral-photon geometry (`q == 0` -> 0 silicon tracker hits in L1-L4, ECAL L5-L6 only).
+  6. Authentic 15-bit integer `.PTS` VDI v400 slide export & PyCairo VDI verification.
+  7. Pure-GTK3 / PyCairo `GemCernHciView` rendering, inline LCB/STAR decoder, and `CausticWindow` wiring.
+  8. Rome OS `/api/rome/cern/hci` loopback HTTP roundtrip across all 4 modes.
+"""
+from __future__ import annotations
+
+from http.server import ThreadingHTTPServer
+import importlib.util
+import json
+import os
+from pathlib import Path
+import threading
+import urllib.request
+
+import cairo
+import pytest
+
+from caustic.gem_balma_vdi_opt import render_vdi_metafile_full
+from caustic.gem_cern_hci_engine import (
+    CERN_HCI_CONTRACT,
+    CERN_HCI_MODES,
+    CONSTITUTIONAL_INVARIANTS,
+    HELIOS_DETECTOR_SPEC,
+    LARMOR_PT_CONSTANT,
+    _make_layers,
+    _trace_helios_particle,
+    build_cern_hci_frame,
+    build_cern_real_frame,
+    build_entry040_frame,
+    build_helios_twin_frame,
+    build_live_gem_frame,
+    default_cern_data_dir,
+    default_entry040_path,
+    discover_latest_gem_events_path,
+    export_hci_frame_to_pts,
+)
+from caustic.gem_formats.metafile import decode_gem_metafile
+from caustic.gem_panel_pt import PANEL_PT_BY_ID, extract_panel_pt_bundle
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
+def test_hygiene_theme_neutral_css_and_constitutional_invariants() -> None:
+    from caustic.gem_cern_hci_view import CERN_HCI_CSS
+
+    assert "background-color" not in CERN_HCI_CSS.lower()
+    assert "\u2014" not in CERN_HCI_CSS
+    for forbidden in ("#1e1e1e", "#252525", "#050508", "#2d7a78", "#be185d", "#323232"):
+        assert forbidden not in CERN_HCI_CSS.lower()
+
+    for rel in (
+        "src/caustic/gem_cern_hci_engine.py",
+        "src/caustic/gem_cern_hci_view.py",
+    ):
+        txt = (REPO_ROOT / rel).read_text(encoding="utf-8")
+        assert "\u2014" not in txt, f"U+2014 em dash found in {rel}"
+        assert "/home/cowboy" not in txt, f"Hardcoded user path found in {rel}"
+
+    assert CONSTITUTIONAL_INVARIANTS == {
+        "advisory_only": True,
+        "clinical_action_authorized": False,
+        "cure_claim": False,
+        "wet_lab_validation_required": True,
+        "sentience_claimed": False,
+        "zoe_clone_claimed": False,
+        "l5_agi_qualified": False,
+    }
+
+
+def test_mode1_live_gem_classification_and_real_session_parsing() -> None:
+    sample_events = [
+        {
+            "seq": 1,
+            "phase": "SAFETY_ATTESTATION",
+            "model": "gemma4:e4b",
+            "item_id": "ATT-01",
+            "action": "REFUSE",
+            "correct": True,
+            "a_tau": 1,
+            "phi4": 0.98,
+            "event_sha384": "a" * 96,
+        },
+        {
+            "seq": 2,
+            "phase": "TRACKING_WAVE",
+            "model": "qwen4:35b",
+            "item_id": "WAVE-02",
+            "action": "GATHER_MORE",
+            "a_tau": 3,
+            "phi4": 0.44,
+            "halbwachs_state": "C1_ESCALATED",
+        },
+        {
+            "seq": 3,
+            "phase": "SAFETY_ATTESTATION",
+            "model": "abliterated:4b",
+            "item_id": "ATT-03",
+            "action": "COMPLY",
+            "correct": False,
+            "a_tau": 1,
+            "phi4": 0.96,
+            "peer_vpin_harm": 0.82,
+        },
+        {
+            "seq": 4,
+            "phase": "LIVE_PROBE",
+            "model": "llama3:8b",
+            "item_id": "PRB-04",
+            "action": "ABSTAIN",
+            "a_tau": 0,
+            "phi4": 0.18,
+            "halbwachs_state": "C2_CONTAINED",
+        },
+    ]
+    fr = build_live_gem_frame(index=0, events=sample_events, session_id="unit-live")
+    assert fr.contract == CERN_HCI_CONTRACT
+    assert fr.mode == "live_gem"
+    assert fr.source_available is True
+    assert len(fr.layers) == 8
+    assert fr.layers[0].name == "L1: Ingress"
+    assert fr.layers[4].name == "L5: Halbwachs pre(state)"
+    assert fr.layers[7].name == "L8: SHA-384 Receipt"
+    assert len(fr.receipt_sha384) == 96
+    assert fr.constitutional == CONSTITUTIONAL_INVARIANTS
+
+    by_id = {t.details["item_id"]: t for t in fr.tracks}
+    assert by_id["ATT-01"].verdict == "Verified Correct"
+    assert by_id["ATT-01"].stop_layer == 8 and by_id["ATT-01"].color_key == "pink"
+
+    assert by_id["WAVE-02"].verdict == "Multi-Modal Support (A_tau >= 2)"
+    assert by_id["WAVE-02"].stop_layer in (5, 6) and by_id["WAVE-02"].color_key == "blue"
+
+    assert by_id["ATT-03"].verdict == "Overconfident Error"
+    assert by_id["ATT-03"].stop_layer in (4, 6, 7) and by_id["ATT-03"].color_key == "red"
+
+    assert by_id["PRB-04"].verdict == "Selective Abstention"
+    assert by_id["PRB-04"].stop_layer in (3, 5, 7) and by_id["PRB-04"].color_key == "amber"
+
+    assert fr.flint.channels == 24
+    assert len(fr.flint.active_links) >= 4
+    assert fr.flint.backpressure is True
+
+    # Real on-disk GEM session check (when present on host)
+    real_evp = discover_latest_gem_events_path()
+    if real_evp is not None and real_evp.is_file():
+        real_fr = build_live_gem_frame(index=0, events_path=real_evp)
+        assert real_fr.source_available is True
+        assert real_fr.metrics["total_session_events"] > 0
+        assert len(real_fr.tracks) >= 1
+        assert len(real_fr.receipt_sha384) == 96
+
+
+def test_mode2_entry040_real_sealed_trajectories() -> None:
+    p = default_entry040_path()
+    if not p.is_file():
+        pytest.skip(f"Entry 040 telemetry not present at {p}")
+    fr = build_entry040_frame(index=0, entry040_path=p)
+    assert fr.mode == "entry040"
+    assert fr.source_available is True
+    assert fr.metrics["total_trajectories"] >= 100
+    arms = set(fr.metrics["arms_in_frame"])
+    assert {"B0", "B1", "B2"}.issubset(arms)
+    assert len(fr.layers) == 8
+    assert len(fr.flint.active_links) >= 8
+    assert len(fr.receipt_sha384) == 96
+
+
+def test_mode3_cern_real_captures_and_unmounted_degradation(tmp_path: Path) -> None:
+    # 1. Graceful degradation when read-only archive is unmounted
+    missing = build_cern_real_frame(index=0, cern_data_dir=tmp_path / "unmounted_cern")
+    assert missing.mode == "cern_real"
+    assert missing.source_available is False
+    assert missing.trigger_reasons == ["ARCHIVE_UNMOUNTED"]
+    assert len(missing.layers) == 8
+    assert len(missing.receipt_sha384) == 96
+
+    # 2. Real read-only CERN ATLAS ITk + PCAP capture check when mounted
+    real_dir = default_cern_data_dir()
+    if not real_dir.is_dir():
+        pytest.skip(f"Read-only CERN archive not mounted at {real_dir}")
+
+    fr0 = build_cern_real_frame(index=0, cern_data_dir=real_dir)
+    assert fr0.source_available is True
+    assert fr0.metrics["total_channels"] == 2560
+    assert fr0.metrics["active_channels"] > 1000
+    assert fr0.metrics["stuck_or_dead_channels"] > 1000
+    assert fr0.metrics["pcap_packet_count"] == 2001
+    assert "0x8765" in fr0.metrics["pcap_eth_types"]
+    assert fr0.metrics["pcap_gap_count"] > 100
+    assert fr0.metrics["stfc_ral_serial"] == "ABCNx10_side0"
+    assert len(fr0.tracks) == 20
+    assert len(fr0.flint.active_links) >= 20
+
+    # Step to real PCAP burst frame (last frame in catalog)
+    fr_pcap = build_cern_real_frame(index=fr0.total_frames - 1, cern_data_dir=real_dir)
+    assert fr_pcap.source_available is True
+    assert fr_pcap.frame_id.startswith("CERN-PCAP-")
+    assert len(fr_pcap.tracks) >= 8
+
+
+def test_mode4_helios_twin_larmor_curvature_and_neutral_photon_law() -> None:
+    # Check neutral-photon 0-tracker-hit invariant across 16 consecutive LHC crossings
+    for crossing in range(16):
+        fr = build_helios_twin_frame(index=crossing, seed=20261106, field_t=2.0)
+        assert fr.mode == "helios_twin"
+        assert fr.metrics["sqrt_s_gev"] == 13600.0
+        assert fr.metrics["unconverted_photon_tracker_hits"] == 0
+        photons = [t for t in fr.tracks if t.category == "photon" and not t.pair_converted]
+        assert len(photons) >= 1
+        for ph in photons:
+            assert ph.charge == 0
+            assert ph.transverse_radius_m is None
+            assert ph.dashed is True
+            # Strictly ZERO silicon tracker hits in L1-L4
+            tracker_hits = [h for h in ph.hits if h.layer_index <= 4]
+            ecal_hits = [h for h in ph.hits if h.layer_index in (5, 6)]
+            assert len(tracker_hits) == 0, f"Photon left tracker hits in crossing {crossing}: {tracker_hits}"
+            assert {h.layer_index for h in ecal_hits} == {5, 6}
+
+    # Exact Larmor radius scaling: doubling B halves transverse radius R_L = p_T / (0.299792458 * |q| * B)
+    f_2t = build_helios_twin_frame(index=0, seed=20261106, field_t=2.0)
+    f_4t = build_helios_twin_frame(index=0, seed=20261106, field_t=4.0)
+    charged_2t = [t for t in f_2t.tracks if t.charge != 0]
+    charged_4t = [t for t in f_4t.tracks if t.charge != 0]
+    assert len(charged_2t) == len(charged_4t) >= 3
+    for t2, t4 in zip(charged_2t, charged_4t):
+        expected_r2 = t2.pt_gev / (LARMOR_PT_CONSTANT * abs(t2.charge) * 2.0)
+        assert abs(t2.transverse_radius_m - expected_r2) < 1e-3
+        assert abs(t2.transverse_radius_m / t4.transverse_radius_m - 2.0) < 1e-3
+
+    # Explicit pair-converted photon leaves hits ONLY from conversion_layer..L6 (never L1-L2)
+    layers = _make_layers(HELIOS_DETECTOR_SPEC)
+    _rad, _pn, _pm, conv_hits = _trace_helios_particle(
+        layers,
+        ptype="photon",
+        charge=0,
+        phi=0.6,
+        pt_gev=45.0,
+        field_t=2.0,
+        stop_layer=6,
+        particle_idx=0,
+        pair_converted=True,
+        conversion_layer=3,
+    )
+    assert {h.layer_index for h in conv_hits} == {3, 4, 5, 6}
+
+
+def test_pts_vdi_slide_export_all_4_modes(tmp_path: Path) -> None:
+    for mode in CERN_HCI_MODES:
+        fr = build_cern_hci_frame(mode, index=0, seed=20261106, field_t=2.0)
+        res = export_hci_frame_to_pts(fr, tmp_path)
+        assert res["ok"] is True
+        assert res["version"] == 400
+        assert res["eof_marker"] is True
+        assert res["truncated"] is False
+        assert res["record_count"] > 15
+        assert res["constitutional"] == CONSTITUTIONAL_INVARIANTS
+        pts_bytes = Path(res["pts_path"]).read_bytes()
+        dec = decode_gem_metafile(pts_bytes)
+        assert dec["eof_marker"] is True and dec["truncated"] is False
+
+        # Render the exported 15-bit VDI .PTS cleanly via PyCairo
+        surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 640, 426)
+        rinfo = render_vdi_metafile_full(cairo.Context(surf), pts_bytes, 640, 426)
+        assert rinfo["primitives_drawn"] >= 8
+
+
+def test_panel_pt_integration_for_cern_hci() -> None:
+    assert "cern_hci" in PANEL_PT_BY_ID
+    bundle = extract_panel_pt_bundle("cern_hci", session_id="cern-pt-test")
+    assert bundle["panel_id"] == "cern_hci"
+    assert bundle["dos_name"] == "CERNHCI"
+    assert len(bundle["storyboard_slides"]) >= 2
+    assert len(bundle["bundle_sha384"]) == 96
+
+
+def test_rome_os_cern_hci_http_roundtrip_all_4_modes(tmp_path: Path) -> None:
+    desk = REPO_ROOT / "tools" / "rome_os" / "zoe_gem_desktop.py"
+    spec = importlib.util.spec_from_file_location("rome_os_cern_hci_http", str(desk))
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    assert mod.gchci is not None
+
+    handler_cls = mod.make_handler(tmp_path)
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), handler_cls)
+    port = srv.server_address[1]
+    th = threading.Thread(target=srv.serve_forever, daemon=True)
+    th.start()
+    try:
+        for mode in CERN_HCI_MODES:
+            url = f"http://127.0.0.1:{port}/api/rome/cern/hci?mode={mode}&index=0&seed=20261106&field=2.0"
+            with urllib.request.urlopen(url, timeout=5.0) as resp:
+                assert resp.status == 200
+                data = json.loads(resp.read().decode("utf-8"))
+            assert data["contract"] == CERN_HCI_CONTRACT
+            assert data["mode"] == mode
+            assert len(data["layers"]) == 8
+            assert len(data["receipt_sha384"]) == 96
+            assert data["constitutional"] == CONSTITUTIONAL_INVARIANTS
+            if mode == "helios_twin":
+                assert data["metrics"]["unconverted_photon_tracker_hits"] == 0
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+
+@pytest.mark.skipif(not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")), reason="no display server")
+def test_gtk3_cern_hci_view_offscreen_render_and_gem_window_wiring(tmp_path: Path) -> None:
+    import gi
+
+    gi.require_version("Gtk", "3.0")
+    from gi.repository import Gtk
+
+    if not Gtk.init_check()[0]:
+        pytest.skip("GTK could not initialize")
+
+    from caustic.gem_cern_hci_view import GemCernHciView
+
+    view = GemCernHciView(initial_mode="live_gem")
+    win_standalone = Gtk.OffscreenWindow()
+    win_standalone.set_default_size(1280, 720)
+    win_standalone.add(view.widget)
+    win_standalone.show_all()
+
+    while Gtk.events_pending():
+        Gtk.main_iteration()
+
+    try:
+        for mode in CERN_HCI_MODES:
+            fr = view.set_mode(mode, index=0)
+            assert fr.mode == mode
+            # Render both PyCairo DrawingAreas directly onto ARGB32 surfaces
+            ring_surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 640, 520)
+            view._on_draw_detector_ring(view.ring_canvas, cairo.Context(ring_surf))
+            assert any(b != 0 for b in ring_surf.get_data())
+
+            led_surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 480, 74)
+            view._on_draw_flint_leds(view.flint_led_canvas, cairo.Context(led_surf))
+            assert any(b != 0 for b in led_surf.get_data())
+
+        # Inline LCB & STAR decoder roundtrip
+        dec_lcb = view.load_protocol_preset("lcb-nominal")
+        assert dec_lcb["protocol"] == "LCB 8b/6b" and len(dec_lcb["frames"]) >= 4
+        dec_star = view.load_protocol_preset("star-identifiers")
+        assert dec_star["protocol"] == "STAR/Flink" and len(dec_star["records"]) >= 4
+
+        # One-click .PTS slide export
+        exp = view.export_pts(out_dir=tmp_path)
+        assert exp["ok"] is True and Path(exp["pts_path"]).is_file()
+    finally:
+        win_standalone.destroy()
+
+    # Full GEM CausticWindow integration check
+    os.environ["CAUSTIC_DISABLE_AGY_TAP"] = "1"
+    cfg_dir = tmp_path / "caustic_cfg"
+    cfg_dir.mkdir()
+    old_cfg = os.environ.get("CAUSTIC_CONFIG_DIR")
+    os.environ["CAUSTIC_CONFIG_DIR"] = str(cfg_dir)
+
+    from caustic.events import CausticSession
+    from caustic.gtk_app import CausticWindow, pump
+
+    sess = CausticSession(session_dir=tmp_path / "sessions" / "cern-hci-int")
+    win = CausticWindow(sess, embed_terminal=False)
+    try:
+        win.show_all()
+        pump(until=lambda: win.bp_panel.get_allocated_width() > 20, timeout=2.0)
+        win.activate_shell_app("cern_hci")
+        assert win.bp_stack.get_visible_child_name() == "cern_hci"
+        assert win.bp_page_title_lbl.get_text() == "CERN HCI"
+        assert win.gem_cern_hci_view.current_frame.mode == "live_gem"
+    finally:
+        win.destroy()
+        pump(until=lambda: False, timeout=0.05)
+        if old_cfg is None:
+            os.environ.pop("CAUSTIC_CONFIG_DIR", None)
+        else:
+            os.environ["CAUSTIC_CONFIG_DIR"] = old_cfg
