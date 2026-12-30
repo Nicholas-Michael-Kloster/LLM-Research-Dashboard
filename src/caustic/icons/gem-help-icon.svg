@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 180" width="180" height="180">
+  <defs>
+    <radialGradient id="helpBlue" cx="50%" cy="32%" r="65%">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="52%" stop-color="#2563EB"/>
+      <stop offset="100%" stop-color="#1D4ED8"/>
+    </radialGradient>
+    <linearGradient id="helpGloss" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.22"/>
+      <stop offset="54%" stop-color="#FFFFFF" stop-opacity="0.04"/>
+      <stop offset="55%" stop-color="#0B0B0D" stop-opacity="0.08"/>
+      <stop offset="100%" stop-color="#0B0B0D" stop-opacity="0.0"/>
+    </linearGradient>
+    <clipPath id="helpCircle">
+      <circle cx="90" cy="90" r="76"/>
+    </clipPath>
+  </defs>
+  <g clip-path="url(#helpCircle)">
+    <circle cx="90" cy="90" r="76" fill="url(#helpBlue)"/>
+    <rect x="14" y="14" width="152" height="152" fill="url(#helpGloss)"/>
+  </g>
+  <circle cx="90" cy="90" r="74.5" fill="none" stroke="#93C5FD" stroke-opacity="0.45" stroke-width="3"/>
+  <path d="M 67 68 C 67 52 77 43 91 43 C 106 43 116 52 116 65 C 116 76 109 82 99 88 C 92 92 90 96 90 106"
+        fill="none" stroke="#FFFFFF" stroke-width="13.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="90" cy="131" r="8.2" fill="#FFFFFF"/>
+</svg>

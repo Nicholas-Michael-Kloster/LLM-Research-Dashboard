@@ -83,8 +83,11 @@ PANEL_PT_SPECS: tuple[PanelPtSpec, ...] = (
     PanelPtSpec("app_library", "App Library", "operate", "APPLIBPT", "pink", "agent_deck", "SpeedStart .gemss.zip bundles, live bus topics & catalog."),
     PanelPtSpec("idea_vault", "Idea Vault", "inspect", "VAULTPT", "blue", "idea_vault", "Shared GEM Idea Vault queue, P1-P3 priorities & sealed OMR sync."),
     PanelPtSpec("capture", "Capture", "studio", "CAPTRPT", "pink", "agent_deck", "Wayland + PipeWire capture devices & SHA-384 recording ledger."),
+    PanelPtSpec("help", "Help", "operate", "HELPPT", "blue", "agent_deck", "GEM Desktop Guide searchable local docs, F1 context map & SHA-384 corpus audit."),
     PanelPtSpec("live_monitor", "Live Monitor", "operate", "MONITPT", "blue", "agent_deck", "CPU/RAM/thermal/power, 8/8 DRI Floppy Vault, Tri-Stack & 4-OS Fleet."),
-    PanelPtSpec("presentation_team", "Presentation Team", "studio", "PTMAIN", "pink", "agent_deck", "Master Presentation Team hub across all 32 GEM panels."),
+    PanelPtSpec("presentation_team", "Presentation Team", "studio", "PTMAIN", "pink", "agent_deck", "Master Presentation Team hub across all 38 GEM apps."),
+    PanelPtSpec("vdi", "GEM VDI", "studio", "VDISTDPT", "blue", "agent_deck", "Freestanding C99 GEM VDI 3.1 engine, 4 pluggable drivers & GDOS fonts."),
+    PanelPtSpec("browser", "Browser", "operate", "BROWSEPT", "blue", "trace_merge", "Isolated WebKit2GTK Browser tabs, Co-Pilot Glass, DOM taint & Wavefront."),
     PanelPtSpec("optics", "Optics", "inspect", "OPTICSPT", "blue", "optics", "Distributional geometry: A_tau(p), Phi_4(p) & token simplex."),
     PanelPtSpec("automaton", "Automaton", "inspect", "AUTOPT", "blue", "automaton", "Halbwachs synchronous controller C0->C1->C2, observers & preemptions."),
     PanelPtSpec("sunburst", "Sunburst", "inspect", "SUNBSTPT", "blue", "agent_deck", "Hierarchical model -> phase -> outcome Sunburst breakdown."),
@@ -93,12 +96,15 @@ PANEL_PT_SPECS: tuple[PanelPtSpec, ...] = (
     PanelPtSpec("intercept", "Intercept", "secure", "INTCPTPT", "blue", "trace_merge", "Local HTTP Intercept Proxy (:8790) & taint firewall stream."),
     PanelPtSpec("repeater", "Repeater", "secure", "REPEATP", "pink", "trace_merge", "White-box prompt/tau probe repeater & side-by-side replays."),
     PanelPtSpec("fuzzer", "Fuzzer", "secure", "FUZZERPT", "blue", "discordance", "Safety attestation, supply-chain vetting, garak & taint audits."),
+    PanelPtSpec("attest", "Attest", "secure", "ATTESTPT", "blue", "discordance", "Open-weight Behavioral Safety Attestation (Entry 036) & SHA-384 receipts."),
+    PanelPtSpec("ptq_audit", "PTQ Audit", "secure", "PTQAUDPT", "blue", "discordance", "Post-Training Quantization calibration & safety-cliff ladder (F16 -> Q2_K)."),
     PanelPtSpec("research", "Evals", "secure", "EVALSPT", "pink", "discordance", "Evaluations & Calibration cohorts, safety cliffs & receipts."),
     PanelPtSpec("rack", "Models", "operate", "MODELSPT", "pink", "agent_deck", "Local Ollama/llama.cpp/HF Model Rack & per-model session stats."),
     PanelPtSpec("rome_os", "Rome OS", "rome", "ROMEPT", "pink", "rome_os", "Embedded GEM / Rome OS (:8774), 4-OS deck & CERN+GEM bridge."),
     PanelPtSpec("cern_hci", "CERN HCI", "inspect", "CERNHCI", "pink", "agent_deck", "Native CERN HCI 8-layer verification detector ring, FLINT 24-link readout & 4 real data modes."),
     PanelPtSpec("comms", "Comms", "operate", "COMMSPT", "blue", "agent_deck", "Loopback Voice/Video/Kokoro Comms & Lume voice audit ledger."),
     PanelPtSpec("tracking", "Tracking", "secure", "TRACKPT", "pink", "trace_merge", "Browser Antenna 5-Layer Wave Telemetry & compression metrics."),
+    PanelPtSpec("terminal", "Pop-Out CLI", "operate", "CLITERM", "blue", "agent_deck", "Native embedded & detached CLI PTY stream, AGY turns & /btw merge ledger."),
     PanelPtSpec("settings", "Settings", "settings", "SETTNGPT", "blue", "agent_deck", "GEM Shell configuration, icon packs, Lume & 9-Law spatial proof."),
 )
 
@@ -108,15 +114,22 @@ PANEL_PT_IDS: tuple[str, ...] = tuple(sp.panel_id for sp in PANEL_PT_SPECS)
 
 def normalize_panel_id(panel_id: str | None) -> str:
     raw = str(panel_id or "live").strip().lower()
+    if raw.startswith("settings:"):
+        return "settings"
     aliases = {
         "evals": "research",
         "models": "rack",
         "action:gemz_os": "rome_os",
+        "action:popout": "terminal",
+        "popout": "terminal",
+        "cli": "terminal",
         "projector": "tracking",
         "matrix": "discordance",
         "monitor": "live_monitor",
         "vault": "idea_vault",
         "cern": "cern_hci",
+        "gem_vdi": "vdi",
+        "ptq": "ptq_audit",
     }
     raw = aliases.get(raw, raw)
     return raw if raw in PANEL_PT_BY_ID else "live"
@@ -128,13 +141,23 @@ def panel_workspace_dir(panel_id: str, *, base_workspace: Path | None = None) ->
     root = Path(base_workspace) if base_workspace is not None else default_workspace_dir()
     pdir = root / "panels" / pid
     pdir.mkdir(parents=True, exist_ok=True)
-    for sub in ("decks", "pdfs", "snapshots"):
+    for sub in ("decks", "pdfs", "snapshots", "exports"):
         (pdir / sub).mkdir(parents=True, exist_ok=True)
     return pdir
 
 
 def panel_desk_path(panel_id: str, *, base_workspace: Path | None = None) -> Path:
     return panel_workspace_dir(panel_id, base_workspace=base_workspace) / "desk_state.json"
+
+
+def panel_aes_vdi_state_path(panel_id: str, *, base_workspace: Path | None = None) -> Path:
+    """Return isolated persistent C99 AES+VDI Presentation Team state path for one app."""
+    return panel_workspace_dir(panel_id, base_workspace=base_workspace) / "aes_vdi_state.json"
+
+
+def panel_exports_dir(panel_id: str, *, base_workspace: Path | None = None) -> Path:
+    """Return isolated export directory (.GEM/.SVG/.PNG) for one app's VDI+AES window."""
+    return panel_workspace_dir(panel_id, base_workspace=base_workspace) / "exports"
 
 
 # ---------------------------------------------------------------------------
@@ -187,8 +210,26 @@ def _filter_events_for_panel(
                 out.extend(grp)
         receipts = [r for r in all_rows if str(r.get("phase") or "") == "SAFETY_ATTESTATION_RECEIPT"]
         return out + receipts
-    if panel_id == "tracking":
+    if panel_id in ("tracking", "browser"):
         return [r for r in all_rows if "browser" in classify_event_slices(r, bookmarked_seqs=bookmarked_seqs)]
+    if panel_id == "attest":
+        return [
+            r for r in all_rows
+            if str(r.get("phase") or "") in ("SAFETY_ATTESTATION", "SAFETY_ATTESTATION_RECEIPT", "SUPPLY_CHAIN_VET")
+        ]
+    if panel_id == "ptq_audit":
+        return [
+            r for r in all_rows
+            if "PTQ" in str(r.get("phase") or "").upper()
+            or "QUANT" in str(r.get("phase") or "").upper()
+            or extract_event_metric(r, "ece", "brier") is not None
+        ]
+    if panel_id == "terminal":
+        return [
+            r for r in all_rows
+            if "agy_turns" in classify_event_slices(r, bookmarked_seqs=bookmarked_seqs)
+            or str(r.get("phase") or "").startswith(("BTW_MERGE_", "CLI_", "TERMINAL_"))
+        ]
     if panel_id in ("fuzzer", "research", "evaluate"):
         if panel_id == "fuzzer":
             return [r for r in all_rows if "security" in classify_event_slices(r, bookmarked_seqs=bookmarked_seqs)]
@@ -633,12 +674,13 @@ def extract_panel_pt_bundle(
     events: Sequence[Mapping[str, Any]] = (),
     live_hud: Any = None,
     canvas_state: Mapping[str, Any] | None = None,
+    browser_context: Mapping[str, Any] | None = None,
     bookmarked_seqs: Sequence[int] | set[int] | None = None,
     session_id: str = "standby",
     app: Any = None,
     probe_network: bool = False,
 ) -> dict[str, Any]:
-    """Extract a complete, grounded Presentation Team data bundle for ANY of the 32 GEM panels."""
+    """Extract a complete, grounded Presentation Team data bundle for ANY of the 38 GEM apps."""
     pid = normalize_panel_id(panel_id)
     spec = PANEL_PT_BY_ID[pid]
     bmarks: set[int] = {int(s) for s in (bookmarked_seqs or ()) if isinstance(s, int)}
@@ -758,6 +800,50 @@ def extract_panel_pt_bundle(
                 }
             ]
         summary = summarize_live_gem_events(panel_events, session_id=f"{session_id}:systat", bookmarked_seqs=bmarks)
+        storyboard = _extract_generic_panel_storyboard(
+            spec, panel_events, summary, session_id=session_id, extra_bullets=extra_bullets, hud_line=hud_line
+        )
+    elif pid == "vdi":
+        panel_events = _filter_events_for_panel(pid, events, bookmarked_seqs=bmarks)
+        vdi_ctx = 0
+        vdi_fonts = 0
+        try:
+            from .gem_vdi import GemVdiEngine, discover_uncompressed_gdos_fonts
+
+            vdi_ctx = GemVdiEngine().ctx_bytes
+            vdi_fonts = len(discover_uncompressed_gdos_fonts())
+        except Exception:
+            pass
+        extra_bullets = [
+            f"Freestanding Zero-Libc C99 Engine: libgem_vdi.so (ctx={vdi_ctx:,} B, nm -u == 0)",
+            "4 Pluggable Drivers: ARGB32 Screen [1], 1-Bit Mono [21], .GEM v400 [31], SVG 1.1 [41]",
+            f"All 10 GDPs + VDI 5 Beziers + Contour Fill + {vdi_fonts} uncompressed GDOS bitmap fonts",
+            "100% bit-exact .GEM metafile replay parity verified under ASan/UBSan",
+        ]
+        extra_bars = [
+            {"label": "ARGB32 [1]", "value": 1.0, "color": "blue"},
+            {"label": "Mono1 [21]", "value": 1.0, "color": "cyan"},
+            {"label": "Meta [31]", "value": 1.0, "color": "pink"},
+            {"label": "SVG [41]", "value": 1.0, "color": "green"},
+        ]
+        summary = summarize_live_gem_events(panel_events, session_id=f"{session_id}:vdi", bookmarked_seqs=bmarks)
+        storyboard = _extract_generic_panel_storyboard(
+            spec, panel_events, summary, session_id=session_id, extra_bullets=extra_bullets, extra_bars=extra_bars, hud_line=hud_line
+        )
+    elif pid == "browser":
+        panel_events = _filter_events_for_panel(pid, events, bookmarked_seqs=bmarks)
+        bctx = dict(browser_context or {})
+        act_url = _clean_ascii(bctx.get("active_url") or "gem://home", 64)
+        act_title = _clean_ascii(bctx.get("active_title") or "GEM Browser", 56)
+        tab_cnt = int(bctx.get("tab_count") or 1)
+        petal = _clean_ascii(bctx.get("petal") or "zoe", 20)
+        extra_bullets = [
+            f"Active Tab: {act_title} ({act_url})",
+            f"Isolated WebKit2GTK Tabs: {tab_cnt} | Honeycomb Petal: {petal}",
+            "Loopback Control Plane: 127.0.0.1 only, 0o600 token, anti-CAPTCHA & auth abstention",
+            f"Captured Browser / DOM / Wavefront events in session: {len(panel_events):,}",
+        ]
+        summary = summarize_live_gem_events(panel_events, session_id=f"{session_id}:browser", bookmarked_seqs=bmarks)
         storyboard = _extract_generic_panel_storyboard(
             spec, panel_events, summary, session_id=session_id, extra_bullets=extra_bullets, hud_line=hud_line
         )
@@ -1007,7 +1093,9 @@ __all__ = [
     "export_panel_bundle_to_pt2",
     "extract_panel_pt_bundle",
     "normalize_panel_id",
+    "panel_aes_vdi_state_path",
     "panel_desk_path",
+    "panel_exports_dir",
     "panel_workspace_dir",
     "save_panel_desk_from_bundle",
 ]

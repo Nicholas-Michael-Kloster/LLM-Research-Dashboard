@@ -993,6 +993,10 @@ class CausticWindow(Gtk.ApplicationWindow):
         return self._ensure_bp_panel("capture")
 
     @property
+    def gem_help_view(self) -> Any:
+        return self._ensure_bp_panel("help")
+
+    @property
     def gem_live_monitor_view(self) -> Any:
         return self._ensure_bp_panel("live_monitor")
 
@@ -2197,7 +2201,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             return ("canvas", "overview", "dock")
         if aid in getattr(self, "_dynamic_plugin_views", {}):
             return (aid, "overview", "dock")
-        if aid in ("live", "dashboard", "graphs", "wordchart", "decks", "systat", "publisher", "artline", "draw", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "live_monitor", "presentation_team", "cern_hci", "optics", "automaton", "sunburst", "discordance", "evaluate", "intercept", "repeater", "comms", "tracking"):
+        if aid in ("live", "dashboard", "graphs", "wordchart", "decks", "systat", "publisher", "artline", "draw", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "help", "live_monitor", "presentation_team", "cern_hci", "optics", "automaton", "sunburst", "discordance", "evaluate", "intercept", "repeater", "comms", "tracking"):
             return (aid, "overview", "dock")
         if aid in ("action:gemz_os", "rome_os"):
             return ("rome_os", "overview", "dock")
@@ -2511,7 +2515,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             aid in getattr(self, "_dynamic_plugin_views", {})
             or aid in (
                 "canvas", "live", "dashboard", "graphs", "wordchart", "decks", "systat",
-                "publisher", "artline", "draw", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "live_monitor", "presentation_team", "cern_hci",
+                "publisher", "artline", "draw", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "help", "live_monitor", "presentation_team", "cern_hci",
                 "optics", "automaton", "sunburst", "rome_os", "action:gemz_os", "comms", "tracking",
                 "discordance", "evaluate", "intercept",
                 "evals", "models", "repeater", "fuzzer", "attest", "ptq_audit", "settings",
@@ -2538,7 +2542,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         elif aid in getattr(self, "_dynamic_plugin_views", {}):
             self.bp_tabs.set_active(aid)
             self._dynamic_plugin_views[aid].refresh()
-        elif aid in ("live", "dashboard", "optics", "automaton", "sunburst", "discordance", "repeater", "publisher", "artline", "draw", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "live_monitor", "presentation_team", "cern_hci", "tracking"):
+        elif aid in ("live", "dashboard", "optics", "automaton", "sunburst", "discordance", "repeater", "publisher", "artline", "draw", "scan", "first_word", "sid_debug", "app_library", "idea_vault", "capture", "help", "live_monitor", "presentation_team", "cern_hci", "tracking"):
             self.bp_tabs.set_active(aid)
             if aid == "tracking" and hasattr(self, "gem_tracking_view"):
                 self.gem_tracking_view.refresh()
@@ -2611,6 +2615,8 @@ class CausticWindow(Gtk.ApplicationWindow):
             self.open_popout_decks_window()
         elif aid == "presentation_team":
             self.open_popout_presentation_team_window(getattr(self, "_pt_active_panel_id", "live"))
+        elif aid == "help":
+            self.open_help_window()
         elif aid == "action:gemz_os":
             base = os.environ.get("ZOE_ROME_URL", "http://127.0.0.1:8774").rstrip("/")
             self.open_browser_window(initial_url=f"{base}/?app=gemz", force_new=False, persistent_profile=False, agent_handoff=False)
@@ -2677,6 +2683,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             "app_library": ("App Library", "pink"),
             "idea_vault": ("Idea Vault", "blue"),
             "capture": ("Capture", "pink"),
+            "help": ("Help", "blue"),
             "live_monitor": ("Live Monitor", "blue"),
             "presentation_team": ("Presentation Team", "pink"),
             "cern_hci": ("CERN HCI", "pink"),
@@ -2712,6 +2719,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             "app_library": "app_library",
             "idea_vault": "idea_vault",
             "capture": "capture",
+            "help": "help",
             "live_monitor": "live_monitor",
             "presentation_team": "presentation_team",
             "cern_hci": "cern_hci",
@@ -3336,6 +3344,18 @@ class CausticWindow(Gtk.ApplicationWindow):
             )
             return v, v.widget, GEM_CAPTURE_CSS
 
+        def _build_help_panel() -> tuple[Any, Gtk.Widget, str]:
+            from .gem_help_ui import GEM_HELP_CSS, GemHelpView
+            v = GemHelpView(
+                on_status=self._set_research_status,
+                on_open_app=self.activate_shell_app,
+                on_send_to_terminal=lambda txt: self.terminal_pane and self.terminal_pane.send_escape_then_prompt(
+                    txt, escape_sequence="", delay_ms=10, submit=False
+                ),
+                on_popout=lambda tid=None: self.open_help_window(topic_id=tid),
+            )
+            return v, v.widget, GEM_HELP_CSS
+
         def _build_live_monitor_panel() -> tuple[Any, Gtk.Widget, str]:
             from .gem_live_telemetry_view import GemLiveMonitorView
             v = GemLiveMonitorView(
@@ -3373,6 +3393,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         self._page_bp_app_library = _make_lazy_host("app_library", _build_app_library_panel)
         self._page_bp_idea_vault = _make_lazy_host("idea_vault", _build_idea_vault_panel)
         self._page_bp_capture = _make_lazy_host("capture", _build_capture_panel)
+        self._page_bp_help = _make_lazy_host("help", _build_help_panel)
         self._page_bp_live_monitor = _make_lazy_host("live_monitor", _build_live_monitor_panel)
         self._page_bp_presentation_team = _make_lazy_host("presentation_team", _build_presentation_team_panel)
 
@@ -3710,6 +3731,7 @@ class CausticWindow(Gtk.ApplicationWindow):
             ("app_library", "App Library", self._page_bp_app_library, "pink"),
             ("idea_vault", "Idea Vault", self._page_bp_idea_vault, "blue"),
             ("capture", "Capture", self._page_bp_capture, "pink"),
+            ("help", "Help", self._page_bp_help, "blue"),
             ("live_monitor", "Live Monitor", self._page_bp_live_monitor, "blue"),
             ("presentation_team", "Presentation Team", self._page_bp_presentation_team, "pink"),
             ("vdi", "GEM VDI", self._page_bp_vdi, "blue"),
@@ -4024,6 +4046,36 @@ class CausticWindow(Gtk.ApplicationWindow):
         subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         self._set_research_status("Launched standalone GEM Capture Studio HUD.")
         return True
+
+    def open_help_window(self, topic_id: str | None = None, query: str | None = None) -> Any:
+        """Launch standalone GEM Desktop Guide (`com.nuclide.gem.help`) in a clean process."""
+        exe = shutil.which("gem-help") or str(Path.home() / "bin" / "gem-help")
+        if Path(exe).exists():
+            argv = [exe]
+            if query:
+                argv += ["--search", str(query), "--gui"]
+            elif topic_id:
+                argv += [str(topic_id), "--gui"]
+        else:
+            argv = [sys.executable, "-m", "caustic.cli", "help-window"]
+            if query:
+                argv += ["--search", str(query)]
+            elif topic_id:
+                argv += ["--topic", str(topic_id)]
+        subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self._set_research_status("Launched standalone GEM Desktop Guide.")
+        return True
+
+    def open_context_help(self, app_or_page: str | None = None) -> str:
+        """Open GEM Help directly on the context-mapped topic for the active panel (F1)."""
+        from .gem_help import resolve_context_topic
+
+        cur = app_or_page or (str(self.bp_stack.get_visible_child_name() or "canvas") if hasattr(self, "bp_stack") else "canvas")
+        topic_id = resolve_context_topic(cur)
+        self.activate_shell_app("help")
+        self.gem_help_view.navigate("topic", topic_id)
+        self._set_research_status(f"Opened GEM Desktop Guide -> {topic_id}")
+        return topic_id
 
     def open_browser_window(
         self,
@@ -9454,6 +9506,16 @@ class CausticWindow(Gtk.ApplicationWindow):
                 if ev.keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter):
                     self.show_apps_overlay._on_search_activate(se)
                     return True
+        if ev.keyval == Gdk.KEY_F1 and not ctrl and not alt and not shift:
+            self.open_context_help()
+            return True
+        if (
+            hasattr(self, "bp_stack")
+            and self.bp_stack.get_visible_child_name() == "help"
+            and self._is_panel_loaded("help")
+            and self.gem_help_view.handle_key_event(ev)
+        ):
+            return True
         if ctrl and alt and ev.keyval == Gdk.KEY_Left:
             self.step_workspace(-1)
             return True

@@ -956,6 +956,23 @@ def _draw_presentation_glyph(
             cr.rectangle(bx, p + w * (0.90 - bh), w * 0.08, w * bh)
             _fill_or_stroke(mid if bi % 2 == 0 else ink)
 
+    elif app_id == "help":
+        # Crisp circular Help emblem with centered geometric question mark
+        cr.set_line_width(max(1.5, s * 0.055))
+        cr.arc(cx, cy, w * 0.44, 0.0, 2.0 * math.pi)
+        _fill_or_stroke(acc)
+        cr.set_source_rgb(*ink)
+        cr.set_line_width(max(1.6, s * 0.068))
+        cr.set_line_cap(cairo.LINE_CAP_ROUND)
+        cr.set_line_join(cairo.LINE_JOIN_ROUND)
+        cr.move_to(cx - w * 0.14, cy - w * 0.12)
+        cr.curve_to(cx - w * 0.14, cy - w * 0.26, cx - w * 0.04, cy - w * 0.30, cx + w * 0.02, cy - w * 0.30)
+        cr.curve_to(cx + w * 0.14, cy - w * 0.30, cx + w * 0.18, cy - w * 0.20, cx + w * 0.16, cy - w * 0.11)
+        cr.curve_to(cx + w * 0.14, cy - w * 0.03, cx + w * 0.01, cy + w * 0.01, cx, cy + w * 0.10)
+        cr.stroke()
+        cr.arc(cx, cy + w * 0.25, max(1.4, w * 0.055), 0.0, 2.0 * math.pi)
+        cr.fill()
+
     elif app_id == "optics":
         # Classic laboratory Microscope silhouette (MICSCOPE architectural spirit)
         # Flared pedestal base
@@ -1917,6 +1934,11 @@ def _draw_optical_glyph(
             cr.set_source_rgb(*(rim if bi == 2 else fg))
             _rounded_rect(cr, p + w * (0.20 + bi * 0.14), p + w * (0.90 - bh), w * 0.08, w * bh, s * 0.02)
             cr.fill()
+    elif app_id == "help":
+        # Iconic blue circular Help (?) badge matching Ubuntu Help launcher aesthetic
+        from .help_icon import draw_help_badge
+
+        draw_help_badge(cr, cx, cy, w * 0.46)
     elif app_id == "optics":
         bar_h = w * 0.17
         for i, frac in enumerate((0.96, 0.62, 0.34)):

@@ -308,9 +308,15 @@ def cmd_install_desktop(args: argparse.Namespace) -> int:
         print(json.dumps(res, indent=2))
     else:
         br = res.get("browser") or {}
+        orly = res.get("oreilly") or {}
+        cap = res.get("capture") or {}
+        hlp = res.get("help") or {}
         print(
             f"installed {res['app_id']}: {res['desktop_file']} + {len(res['png_icons'])} PNG sizes + SVG\n"
-            f"installed {br.get('app_id', 'com.nuclide.gem.browser')}: {br.get('desktop_file')} + {len(br.get('png_icons') or [])} PNG sizes + SVG"
+            f"installed {br.get('app_id', 'com.nuclide.gem.browser')}: {br.get('desktop_file')} + {len(br.get('png_icons') or [])} PNG sizes + SVG\n"
+            f"installed {orly.get('app_id', 'com.nuclide.gem.oreilly')}: {orly.get('desktop_file')} + {len(orly.get('png_icons') or [])} PNG sizes + SVG\n"
+            f"installed {cap.get('app_id', 'com.nuclide.gem.capture')}: {cap.get('desktop_file')} + {len(cap.get('png_icons') or [])} PNG sizes + SVG\n"
+            f"installed {hlp.get('app_id', 'com.nuclide.gem.help')}: {hlp.get('desktop_file')} + {len(hlp.get('png_icons') or [])} PNG sizes + SVG"
         )
     return 0
 
@@ -404,6 +410,189 @@ def cmd_capture_window(args: argparse.Namespace) -> int:
     from .gem_capture_ui import launch_standalone_capture_window
 
     return launch_standalone_capture_window(auto_record=bool(getattr(args, "auto_record", False)))
+
+
+def cmd_help_window(args: argparse.Namespace) -> int:
+    """Launch standalone GEM Desktop Guide (`com.nuclide.gem.help`) window."""
+    from .gem_help_ui import launch_standalone_help_window
+
+    return launch_standalone_help_window(
+        topic_id=str(getattr(args, "topic", "") or "") or None,
+        search_query=str(getattr(args, "search", "") or "") or None,
+        uri=str(getattr(args, "uri", "") or "") or None,
+        self_test=bool(getattr(args, "self_test", False)),
+    )
+
+
+def cmd_help(args: argparse.Namespace) -> int:
+    """GEM Desktop Guide (`gem-help`): searchable local documentation viewer & CLI."""
+    from .gem_help import (
+        HelpKnowledgeBase,
+        audit_help_corpus,
+        format_help_uri,
+        parse_help_uri,
+    )
+
+    as_json = bool(getattr(args, "json", False))
+    want_gui = bool(getattr(args, "gui", False))
+    want_list = bool(getattr(args, "list", False))
+    want_audit = bool(getattr(args, "audit", False))
+    want_md = bool(getattr(args, "markdown", False))
+    raw_search = str(getattr(args, "search", "") or "").strip()
+    raw_uri = str(getattr(args, "uri", "") or "").strip()
+    raw_target = str(getattr(args, "target", "") or "").strip()
+
+    if want_gui:
+        from .gem_help_ui import launch_standalone_help_window
+
+        return launch_standalone_help_window(
+            topic_id=raw_target or None,
+            search_query=raw_search or None,
+            uri=raw_uri or None,
+            self_test=bool(getattr(args, "self_test", False)),
+        )
+
+    kb = HelpKnowledgeBase(include_dynamic=True)
+    try:
+        if want_audit:
+            rep = audit_help_corpus(kb)
+            if as_json:
+                print(json.dumps(rep, indent=2, ensure_ascii=True))
+            else:
+                print(
+                    f"[GEM Help Audit] ok={rep['ok']} categories={rep['categories_count']} "
+                    f"featured={rep['featured_count']} topics={rep['topics_count']} "
+                    f"f1_apps={rep['f1_mapped_apps']} broken={len(rep['broken_links'])} "
+                    f"sha384={rep['corpus_sha384'][:16]}"
+                )
+            return 0 if rep["ok"] else 1
+
+        if raw_search:
+            ttype = str(getattr(args, "topic_type", "all") or "all")
+            res = kb.search(raw_search, topic_type=ttype, limit=int(getattr(args, "limit", 12) or 12))
+            if as_json:
+                print(
+                    json.dumps(
+                        {
+                            "query": res.query,
+                            "topic_type": res.topic_type_filter,
+                            "total_matches": res.total_matches,
+                            "unfiltered_matches": res.unfiltered_matches,
+                            "elapsed_ms": res.elapsed_ms,
+                            "did_you_mean": list(res.did_you_mean),
+                            "hits": [
+                                {
+                                    "topic_id": h.topic_id,
+                                    "title": h.title,
+                                    "category": h.category_title,
+                                    "topic_type": h.topic_type,
+                                    "best_bet": h.best_bet,
+                                    "score": h.score,
+                                    "uri": format_help_uri("topic", h.topic_id),
+                                    "snippet": h.snippet,
+                                }
+                                for h in res.hits
+                            ],
+                        },
+                        indent=2,
+                        ensure_ascii=True,
+                    )
+                )
+            else:
+                print(f'[GEM Help] {res.total_matches} matches for "{res.query}" ({res.elapsed_ms:.1f} ms)')
+                for h in res.hits:
+                    tag = " [BEST]" if h.best_bet else ""
+                    print(f"  - {h.title} [{h.topic_type.upper()}]{tag}  ({format_help_uri('topic', h.topic_id)})")
+                if not res.hits and res.did_you_mean:
+                    print("  Did you mean:", ", ".join(res.did_you_mean))
+            return 0
+
+        if want_list or (not raw_target and not raw_uri):
+            if as_json:
+                print(
+                    json.dumps(
+                        {
+                            "categories": [
+                                {"id": c.id, "title": c.title, "summary": c.summary}
+                                for c in kb.categories
+                            ],
+                            "featured": [
+                                {"id": t.id, "title": t.title, "topic_type": t.topic_type, "uri": format_help_uri("topic", t.id)}
+                                for t in kb.featured_topics
+                            ],
+                            "topics": [
+                                {
+                                    "id": t.id,
+                                    "category_id": t.category_id,
+                                    "title": t.title,
+                                    "topic_type": t.topic_type,
+                                    "uri": format_help_uri("topic", t.id),
+                                }
+                                for t in kb.topics
+                            ],
+                        },
+                        indent=2,
+                        ensure_ascii=True,
+                    )
+                )
+            else:
+                print("GEM Desktop Guide  (launch GUI with `gem-help` or `gem-dashboard help-window`)")
+                for c in kb.categories:
+                    print(f"\n[{c.title}]  ({c.id})")
+                    for t in kb.topics_in_category(c.id):
+                        print(f"  - {t.id:<36} [{t.topic_type.upper():<15}] {t.title}")
+            return 0
+
+        parsed = parse_help_uri(raw_uri or raw_target)
+        if parsed["kind"] == "category":
+            cat = kb.get_category(parsed["target"])
+            if cat is None:
+                print(f"Unknown category: {parsed['target']}", file=sys.stderr)
+                return 2
+            topics = kb.topics_in_category(cat.id)
+            if as_json:
+                print(
+                    json.dumps(
+                        {
+                            "category": {"id": cat.id, "title": cat.title, "summary": cat.summary},
+                            "topics": [{"id": t.id, "title": t.title, "topic_type": t.topic_type} for t in topics],
+                        },
+                        indent=2,
+                        ensure_ascii=True,
+                    )
+                )
+            else:
+                print(f"{cat.title}: {cat.summary}")
+                for t in topics:
+                    print(f"  - {t.id}: {t.title} [{t.topic_type.upper()}]")
+            return 0
+
+        topic = kb.get_topic(parsed["target"])
+        if topic is None:
+            print(f"Unknown help topic: {parsed['target']}", file=sys.stderr)
+            return 2
+        if as_json and not want_md:
+            print(
+                json.dumps(
+                    {
+                        "id": topic.id,
+                        "category_id": topic.category_id,
+                        "title": topic.title,
+                        "topic_type": topic.topic_type,
+                        "uri": format_help_uri("topic", topic.id),
+                        "lead": topic.lead,
+                        "see_also": list(topic.see_also),
+                        "markdown": kb.export_topic_markdown(topic.id),
+                    },
+                    indent=2,
+                    ensure_ascii=True,
+                )
+            )
+        else:
+            print(kb.export_topic_markdown(topic.id), end="")
+        return 0
+    finally:
+        kb.close()
 
 
 def cmd_capture(args: argparse.Namespace) -> int:
@@ -2551,6 +2740,31 @@ def build_parser() -> argparse.ArgumentParser:
 
     cw = sub.add_parser("capture-window", help="Open standalone GEM Capture Studio (com.nuclide.gem.capture).")
     cw.add_argument("--auto-record", action="store_true", help="Trigger recording immediately on launch.")
+
+    hw = sub.add_parser("help-window", help="Open standalone GEM Desktop Guide (com.nuclide.gem.help).")
+    hw.add_argument("--topic", default="", help="Open directly on a specific topic ID.")
+    hw.add_argument("--search", default="", help="Open directly onto search results for QUERY.")
+    hw.add_argument("--uri", default="", help="Open a gem-help:// URI.")
+    hw.add_argument("--self-test", action="store_true", help="Open and close cleanly for automated GUI checks.")
+
+    hp = sub.add_parser("help", help="GEM Desktop Guide: searchable offline documentation, F1 map, and corpus audit.")
+    hp.add_argument("target", nargs="?", default="", help="Optional topic ID, category ID, or gem-help:// URI.")
+    hp.add_argument("--search", default="", help="Search all topics via local SQLite FTS5.")
+    hp.add_argument(
+        "--type",
+        dest="topic_type",
+        default="all",
+        choices=["all", "task", "concept", "reference", "troubleshooting"],
+        help="Filter search hits by Mallard topic type.",
+    )
+    hp.add_argument("--uri", default="", help="Navigate to a gem-help:// URI.")
+    hp.add_argument("--list", action="store_true", help="List all 10 categories and topics.")
+    hp.add_argument("--audit", action="store_true", help="Run 0-token link, F1, and hygiene corpus audit.")
+    hp.add_argument("--markdown", action="store_true", help="Print the selected topic as Markdown.")
+    hp.add_argument("--gui", action="store_true", help="Launch the native GTK3 GEM Desktop Guide window.")
+    hp.add_argument("--self-test", action="store_true", help="Self-test GUI launch when combined with --gui.")
+    hp.add_argument("--limit", type=int, default=12, help="Max search hits.")
+    hp.add_argument("--json", action="store_true", help="Emit JSON output.")
 
     cap = sub.add_parser("capture", help="GEM Capture: Wayland + PipeWire screen and on-device audio recorder.")
     cap.add_argument(
@@ -5851,6 +6065,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         "oreilly": cmd_oreilly,
         "capture-window": cmd_capture_window,
         "capture": cmd_capture,
+        "help-window": cmd_help_window,
+        "help": cmd_help,
         "ai-arch": cmd_ai_arch,
         "web": cmd_web,
         "agy": cmd_agy,

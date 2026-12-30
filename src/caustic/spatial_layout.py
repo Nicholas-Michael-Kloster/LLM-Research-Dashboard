@@ -197,6 +197,7 @@ STUDIO_AND_KERNEL_APP_IDS: tuple[str, ...] = (
     "app_library",
     "idea_vault",
     "capture",
+    "help",
     "action:popout",
 )
 
@@ -238,6 +239,7 @@ APP_ROLE_CUES: dict[str, str] = {
     "live_monitor": "Live Telemetry",
     "presentation_team": "1990 DRI VGA",
     "vdi": "C99 VDI 3.1",
+    "help": "Desktop Guide",
     "cern_hci": "Detector & DAQ",
     "settings": "System & Shell",
     "evals": "Benchmarks",

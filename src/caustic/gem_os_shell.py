@@ -1017,6 +1017,20 @@ GEM_APP_CATALOG: tuple[GemAppSpec, ...] = (
         description="Freestanding C99 Digital Research GEM VDI 3.1 engine & Studio (all 10 GDPs, VDI 5 Beziers, GDOS fonts, .GEM/SVG/Printer drivers).",
         supports_popout=True,
     ),
+    GemAppSpec(
+        id="help",
+        label="Help",
+        page=2,
+        accent="blue",
+        category="app",
+        keywords=(
+            "help", "guide", "docs", "documentation", "manual", "reference",
+            "shortcuts", "f1", "troubleshoot", "faq", "quickstart", "desktop guide",
+        ),
+        cli_hint="gem-help",
+        description="GEM Desktop Guide: native searchable local documentation, quick-start cards, CLI reference, and F1 context help.",
+        supports_popout=True,
+    ),
 )
 
 GEM_APP_BY_ID: dict[str, GemAppSpec] = {spec.id: spec for spec in GEM_APP_CATALOG}

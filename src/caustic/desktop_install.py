@@ -11,6 +11,7 @@ APP_ID = "com.nuclide.gem"
 BROWSER_APP_ID = "com.nuclide.gem.browser"
 OREILLY_APP_ID = "com.nuclide.gem.oreilly"
 CAPTURE_APP_ID = "com.nuclide.gem.capture"
+HELP_APP_ID = "com.nuclide.gem.help"
 ICON_SIZES = (24, 32, 48, 64, 128, 256)
 ICONS_DIR = Path(__file__).resolve().parent / "icons"
 LEGACY_DESKTOP = "gem-omr.desktop"
@@ -37,6 +38,14 @@ def default_capture_exec() -> str:
         return exe
     dash = shutil.which("gem-dashboard") or shutil.which("gem-omr") or str(Path.home() / "bin" / "gem-dashboard")
     return f"{dash} capture-window"
+
+
+def default_help_exec() -> str:
+    exe = shutil.which("gem-help") or str(Path.home() / "bin" / "gem-help")
+    if Path(exe).exists():
+        return exe
+    dash = shutil.which("gem-dashboard") or shutil.which("gem-omr") or str(Path.home() / "bin" / "gem-dashboard")
+    return f"{dash} help-window"
 
 
 def desktop_entry_text(exec_cmd: str | None = None) -> str:
@@ -96,6 +105,29 @@ def _render_capture_png(size: int, dst: Path) -> None:
     from .capture_icon import render_gem_capture_icon_png
 
     render_gem_capture_icon_png(size, dst)
+
+
+def _render_help_png(size: int, dst: Path) -> None:
+    from .help_icon import render_gem_help_icon_png
+
+    render_gem_help_icon_png(size, dst)
+
+
+def help_desktop_entry_text(exec_cmd: str | None = None) -> str:
+    return (
+        "[Desktop Entry]\n"
+        "Type=Application\n"
+        "Name=GEM Help\n"
+        "GenericName=GEM Desktop Guide\n"
+        "Comment=GEM Desktop Guide: native searchable offline documentation, quick-start cards, CLI reference, and F1 context help\n"
+        "Keywords=GEM;Help;Guide;Documentation;Manual;Reference;Shortcuts;\n"
+        f"Exec={exec_cmd or default_help_exec()}\n"
+        f"Icon={HELP_APP_ID}\n"
+        "Terminal=false\n"
+        "StartupNotify=true\n"
+        f"StartupWMClass={HELP_APP_ID}\n"
+        "Categories=Documentation;Utility;Development;Science;\n"
+    )
 
 
 def capture_desktop_entry_text(exec_cmd: str | None = None) -> str:
@@ -202,6 +234,17 @@ def install_desktop_integration(
     cap_desktop = apps / f"{CAPTURE_APP_ID}.desktop"
     cap_desktop.write_text(capture_desktop_entry_text(), encoding="utf-8")
 
+    # 5. GEM Help / Desktop Guide icon + desktop entry (com.nuclide.gem.help)
+    help_svg_dst = hicolor / "scalable" / "apps" / f"{HELP_APP_ID}.svg"
+    shutil.copyfile(ICONS_DIR / "gem-help-icon.svg", help_svg_dst)
+    help_pngs: list[str] = []
+    for s in ICON_SIZES:
+        dst = hicolor / f"{s}x{s}" / "apps" / f"{HELP_APP_ID}.png"
+        _render_help_png(s, dst)
+        help_pngs.append(str(dst))
+    help_desktop = apps / f"{HELP_APP_ID}.desktop"
+    help_desktop.write_text(help_desktop_entry_text(), encoding="utf-8")
+
     legacy = apps / LEGACY_DESKTOP
     removed = legacy.exists()
     if removed:
@@ -233,6 +276,12 @@ def install_desktop_integration(
             "desktop_file": str(cap_desktop),
             "svg_icon": str(cap_svg_dst),
             "png_icons": cap_pngs,
+        },
+        "help": {
+            "app_id": HELP_APP_ID,
+            "desktop_file": str(help_desktop),
+            "svg_icon": str(help_svg_dst),
+            "png_icons": help_pngs,
         },
         "removed_legacy": removed,
         "cache_updated": {"icons": icon_ok, "desktop_db": db_ok},
