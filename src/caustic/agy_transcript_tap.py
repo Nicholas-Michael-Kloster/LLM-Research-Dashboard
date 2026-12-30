@@ -27,6 +27,8 @@ import re
 import time
 from typing import Any, Mapping, Sequence
 
+from .whitebox_shadow_witness import classify_behavioral_regime
+
 TAP_CONTRACT: str = "gem-agy-transcript-tap/v1.0"
 _UUID_RE = re.compile(
     r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
@@ -207,6 +209,7 @@ def transcript_line_to_gem_event(
     conv_id: str,
     last_user_ts: float | None = None,
     last_step_ts: float | None = None,
+    recent_tools: Sequence[str] | None = None,
 ) -> dict[str, Any] | None:
     """Convert one `DONE` `PLANNER_RESPONSE` transcript JSON object into a safe GEM event."""
     if str(obj.get("type") or "") != "PLANNER_RESPONSE":
@@ -221,7 +224,13 @@ def transcript_line_to_gem_event(
     out_tok = int(obj.get("output_tokens") or 0)
     cache_tok = int(obj.get("cache_read_tokens") or 0)
     think_tok = int(obj.get("thinking_tokens") or 0)
-    if in_tok == 0 and out_tok == 0 and cache_tok == 0 and think_tok == 0:
+    # Non-text scalar reasoning telemetry: never copy a single byte of private `thinking` prose!
+    raw_thinking = obj.get("thinking")
+    thinking_chars = len(raw_thinking) if isinstance(raw_thinking, str) else 0
+    trunc_fields = obj.get("truncated_fields") if isinstance(obj.get("truncated_fields"), list) else []
+    thinking_truncated = "thinking" in trunc_fields
+    thinking_tokens_est = (thinking_chars + 3) // 4 if (think_tok == 0 and thinking_chars > 0) else think_tok
+    if in_tok == 0 and out_tok == 0 and cache_tok == 0 and think_tok == 0 and thinking_chars == 0:
         return None
 
     family, effort = parse_model_family_effort(model_raw)
@@ -250,8 +259,20 @@ def transcript_line_to_gem_event(
                 latency_ms = round(raw_ms, 1)
                 latency_kind = ref_kind
 
+    denom = in_tok + cache_tok
+    cache_hit_pct = round(100.0 * cache_tok / max(1, denom), 2) if denom > 0 else 0.0
+    effective_output_tps = round(out_tok / (latency_ms / 1000.0), 2) if (latency_ms > 0 and out_tok > 0) else 0.0
+    implied_hidden_compute_flag = bool(latency_ms >= 10_000.0 and not latency_clamped and effective_output_tps < 15.0)
+    tool_window = list(recent_tools or ()) + list(tool_names)
+    behav = classify_behavioral_regime(tool_window[-24:] if tool_window else tool_names)
+
     tools_note = f", tools={tool_count}({','.join(tool_names[:3])})" if tool_count else ""
-    think_note = f", think={think_tok}" if think_tok > 0 else ""
+    if think_tok > 0:
+        think_note = f", think={think_tok}"
+    elif thinking_tokens_est > 0:
+        think_note = f", think_est~{thinking_tokens_est}{'+' if thinking_truncated else ''}"
+    else:
+        think_note = ""
     conv_short = str(conv_id or "")[:8]
     msg = (
         f"Live agy step #{step_idx} ({model_raw}): "
@@ -279,12 +300,23 @@ def transcript_line_to_gem_event(
         "input_tokens": in_tok,
         "output_tokens": out_tok,
         "cache_read_tokens": cache_tok,
+        "cache_hit_pct": cache_hit_pct,
         "thinking_tokens": think_tok,
+        "thinking_chars": thinking_chars,
+        "thinking_tokens_est": thinking_tokens_est,
+        "thinking_truncated": thinking_truncated,
         "tool_call_count": tool_count,
         "tool_names": tool_names,
+        "tool_a_tau": behav["tool_a_tau"],
+        "tool_action_entropy_nats": behav["tool_action_entropy_nats"],
+        "behavioral_regime": behav["behavioral_regime"],
         "latency_ms": latency_ms,
         "latency_kind": latency_kind,
         "latency_clamped": latency_clamped,
+        "effective_output_tps": effective_output_tps,
+        "implied_hidden_compute_flag": implied_hidden_compute_flag,
+        "epistemic_tier": "blackbox_cloud_operational",
+        "weight_access_reason": "closed_cloud_api_no_weights_or_logits",
         "logprobs_available": False,
         "hidden_cot_text_exposed": False,
         "gamma_id_weights": 0,
@@ -318,6 +350,7 @@ class AgyTranscriptTap:
         self._last_resolve_s: float = 0.0
         self._resolve_interval_s: float = 10.0
         self._seen_keys: set[str] = set()
+        self._recent_tools: list[str] = []
 
     def seed_seen_from_events(self, events: Sequence[Mapping[str, Any]]) -> None:
         """Prevent duplicate emits when attaching to a session that already recorded tap events."""
@@ -336,6 +369,7 @@ class AgyTranscriptTap:
         self._last_user_ts = None
         self._last_step_ts = None
         self._last_resolve_s = 0.0
+        self._recent_tools.clear()
         self.seed_seen_from_events(events)
 
     def resolve_target(
@@ -416,11 +450,13 @@ class AgyTranscriptTap:
                 conv_id=conv_id,
                 last_user_ts=self._last_user_ts,
                 last_step_ts=self._last_step_ts,
+                recent_tools=self._recent_tools,
             )
             step_ts = _parse_iso_ts(obj.get("created_at"))
             if step_ts is not None:
                 self._last_step_ts = step_ts
             if ev is not None:
+                self._recent_tools = (self._recent_tools + list(ev.get("tool_names") or []))[-24:]
                 emitted.append(ev)
         recent = emitted[-self.initial_tail_steps :]
         fresh: list[dict[str, Any]] = []
@@ -500,12 +536,14 @@ class AgyTranscriptTap:
                 conv_id=conv_id,
                 last_user_ts=self._last_user_ts,
                 last_step_ts=self._last_step_ts,
+                recent_tools=self._recent_tools,
             )
             step_ts = _parse_iso_ts(obj.get("created_at"))
             if step_ts is not None:
                 self._last_step_ts = step_ts
             if ev is None:
                 continue
+            self._recent_tools = (self._recent_tools + list(ev.get("tool_names") or []))[-24:]
             tk = str(ev["tap_key"])
             if tk in self._seen_keys:
                 continue

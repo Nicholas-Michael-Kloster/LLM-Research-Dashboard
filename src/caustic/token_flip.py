@@ -536,22 +536,35 @@ def build_discordance_token(
     tot_cache = sum(int(r.get("cache_read_tokens") or 0) for r in rows)
     tot_out = sum(int(r.get("output_tokens") or 0) for r in rows)
     tot_think = sum(int(r.get("thinking_tokens") or 0) for r in rows)
+    tot_think_est = sum(int(r.get("thinking_tokens_est") or 0) for r in rows)
     tot_tools = sum(int(r.get("tool_call_count") or 0) for r in rows)
+    think_lbl = f"thinking={tot_think:,}" if tot_think > 0 else (f"think_est~{tot_think_est:,}" if tot_think_est > 0 else "thinking=0")
+    regimes = [str(r.get("behavioral_regime") or "") for r in rows if r.get("behavioral_regime")]
+    reg_s = f" | regime={regimes[-1]}" if regimes else ""
     f1_lines: list[str] = [
         f"Tokens: in={tot_in:,} | cache={tot_cache:,} (hit {_format_cache_hit(tot_in, tot_cache)})",
-        f"Output: out={tot_out:,} | thinking={tot_think:,} | tool_calls={tot_tools}",
+        f"Output: out={tot_out:,} | {think_lbl} | tool_calls={tot_tools}{reg_s}",
     ]
     for r in rows[:3]:
-        arm = str(r.get("arm") or "-")[:24]
+        arm = str(r.get("arm") or "-")[:22]
         eff = str(r.get("effort") or "-")
         lat_s = _format_latency_short(r.get("latency_ms"), str(r.get("latency_kind") or ""))
+        tps = r.get("effective_output_tps")
+        tps_s = f" ({float(tps):.1f} t/s)" if isinstance(tps, (int, float)) and float(tps) > 0 else ""
         tools = ",".join(str(t) for t in (r.get("tool_names") or [])[:3]) or "none"
-        f1_lines.append(f"{arm} ({eff}): lat={lat_s} | tools={tools}")
+        f1_lines.append(f"{arm} ({eff}): {lat_s}{tps_s} | tools={tools}")
     distinct_convs = sorted({tk.split(":", 1)[0][:8] for tk in tap_keys if ":" in tk})
     if len(distinct_convs) > 1:
         f1_lines.append(f"Notice: legacy bare step ID merged {len(distinct_convs)} conversations ({','.join(distinct_convs)})")
 
-    # Face 2: Distributional Geometry (A_tau, Phi_4, Simplex)
+    # Face 2: Distributional Geometry (Hosted gamma_ID=0 vs Local White-Box Witness peer_gamma_ID=1 vs Tier 3)
+    witness = next((r.get("whitebox_peer_witness") for r in rows if isinstance(r.get("whitebox_peer_witness"), Mapping)), None)
+    if witness is None and isinstance((autopsy_info or {}).get("whitebox_peer_witness"), Mapping):
+        witness = (autopsy_info or {}).get("whitebox_peer_witness")
+    tomo = next((r.get("blackbox_tomography") for r in rows if isinstance(r.get("blackbox_tomography"), Mapping)), None)
+    if tomo is None and isinstance((autopsy_info or {}).get("blackbox_tomography"), Mapping):
+        tomo = (autopsy_info or {}).get("blackbox_tomography")
+
     if any_logprobs:
         f2_lines = ["Output Distribution Geometry (A_tau, Phi_4 = M_4^(1/4)):"]
         for r in rows[:4]:
@@ -561,12 +574,36 @@ def build_discordance_token(
             p4_s = f"{float(p4):.3f}" if isinstance(p4, (int, float)) else "-"
             simp = str(r.get("simplex") or "-")
             f2_lines.append(f"{arm} | A_tau={a_s} Phi_4={p4_s} | {simp}")
+    elif witness is not None or tomo is not None:
+        f2_lines = [
+            "Hosted cloud: gamma_ID=0, logprobs=false",
+        ]
+        if witness is not None:
+            raw_mod = str(witness.get("witness_model") or "local_8080")
+            short_mod = raw_mod.split("/")[-1][:18]
+            w_g = int(witness.get("peer_gamma_id_weights") or 0)
+            w_a = witness.get("peer_a_tau", "-")
+            w_p4 = float(witness.get("peer_phi4") or 0.0)
+            w_h = float(witness.get("peer_h_nats") or 0.0)
+            w_tail = float(witness.get("peer_tail_mass") or 0.0)
+            w_gate = str(witness.get("peer_decision_gate") or "-")
+            w_top = str(witness.get("peer_top_token") or "-")[:12]
+            w_priv = str(witness.get("privacy_mode") or "action_only")
+            f2_lines.append(f"Peer: {short_mod} (peer_gamma_ID={w_g})")
+            f2_lines.append(f"A_tau={w_a} | Phi_4={w_p4:.3f} | H={w_h:.3f} [{w_gate}]")
+            f2_lines.append(f"tail={w_tail:.4f} | top={w_top} | {w_priv}")
+        if tomo is not None:
+            t_src = str(tomo.get("distribution_source") or "blackbox")
+            t_a = tomo.get("a_tau", "-")
+            t_p4 = float(tomo.get("phi4") or 0.0)
+            t_n = tomo.get("n_samples", "-")
+            f2_lines.append(f"Tier-3 {t_src} (N={t_n}, gamma_ID=0): A={t_a} P4={t_p4:.3f}")
     else:
         f2_lines = [
             "Output logprobs unavailable (logprobs_available=false, gamma_ID=0)",
             "Hosted frontier API does not expose next-token logit simplex.",
             "Hidden CoT text exposed: false (metadata-only boundary preserved).",
-            "Pair with local peer (Qwen / Gemma) for white-box A_tau & Phi_4.",
+            "Attach local :8080 PyTorch witness (peer_gamma_ID=1) or Tier-3 MC.",
         ]
 
     # Face 3: Immutable Record (SHA-384)

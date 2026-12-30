@@ -144,6 +144,11 @@ try:
 except Exception:
     glhud = None
 
+try:
+    from caustic import whitebox_shadow_witness as gwsw
+except Exception:
+    gwsw = None
+
 _GEM4_PROTOCOL_BUS = None
 _ROME_TOKEN_FLIP_STORE = None
 
@@ -210,12 +215,58 @@ def _get_rome_token_flip_store():
             })
             agy_rows = hud.item_diff("AGY-6aa5e51b-STEP-142")
             agy_info = hud.autopsy_item("AGY-6aa5e51b-STEP-142")
+            step22_hud = glhud.LiveHudTracker()
+            step22_ev = {
+                "phase": "AGY_THINKING_TURN",
+                "seq": 10160,
+                "model": "agy/gemini-4-neon-xhigh",
+                "agy_model": "gemini-4-neon-xhigh",
+                "family": "neon",
+                "effort": "xhigh",
+                "item_id": "AGY-0fe76380-STEP-22",
+                "input_tokens": 8463,
+                "cache_read_tokens": 82612,
+                "cache_hit_pct": 90.71,
+                "output_tokens": 382,
+                "thinking_tokens": 0,
+                "thinking_chars": 0,
+                "thinking_tokens_est": 0,
+                "tool_call_count": 3,
+                "tool_names": ["read_file", "read_file", "read_file"],
+                "tool_a_tau": 1,
+                "tool_action_entropy_nats": 0.0,
+                "behavioral_regime": "GATHER_MORE",
+                "latency_ms": 67000.0,
+                "latency_kind": "step_delta",
+                "effective_output_tps": 5.7,
+                "implied_hidden_compute_flag": True,
+                "epistemic_tier": "blackbox_cloud_operational",
+                "logprobs_available": False,
+                "hidden_cot_text_exposed": False,
+                "gamma_id_weights": 0,
+                "action": "THINK_CAPTURED",
+                "tap_key": "0fe76380-dbf9-4d03-98dc-afc279571798:22",
+                "tap_contract": "gem-agy-transcript-tap/v1.0",
+                "event_sha384": "abcaee2e3229208f4b3be166c4300b4050a866d1d0d47bad14469098795695fe",
+                "ts": "2026-12-30T11:40:11.199690Z",
+            }
+            step22_hud.update(step22_ev)
+            step22_rows = step22_hud.item_diff("AGY-0fe76380-STEP-22")
+            step22_info = step22_hud.autopsy_item("AGY-0fe76380-STEP-22")
+        else:
+            step22_ev = {}
+            step22_rows = []
+            step22_info = {}
         _ROME_TOKEN_FLIP_STORE = {
             "active_preset": "actor",
             "radial_open": False,
+            "step22_event": step22_ev,
+            "step22_hud": step22_hud if glhud is not None else None,
+            "last_witness": None,
             "machines": {
                 "actor": gtf.build_actor_demo_token(),
                 "agy_step_142": gtf.build_discordance_token("AGY-6aa5e51b-STEP-142", agy_rows, agy_info),
+                "agy_step_22": gtf.build_discordance_token("AGY-0fe76380-STEP-22", step22_rows, step22_info),
             },
         }
     return _ROME_TOKEN_FLIP_STORE
@@ -230,6 +281,7 @@ def _rome_token_flip_payload(store) -> dict:
     snap["preset"] = preset
     snap["available_presets"] = list(store["machines"].keys())
     snap["radial_open"] = radial_open
+    snap["whitebox_peer_witness"] = store.get("last_witness")
     snap["svg"] = gtf.token_flip_to_svg(machine, width=560, height=215, radial_open=radial_open)
     snap.update(_full_safety_invariants())
     return snap
@@ -2434,9 +2486,11 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
         <div id="gem4-pane-tokenflip" style="display:none;flex-direction:column;gap:6px;flex:1;min-height:0;">
           <div class="row" style="gap:5px;flex-wrap:wrap;align-items:center;">
             <button class="gem-btn active" id="tf-preset-actor" onclick="actTokenFlip('preset',{preset:'actor'})">Actor: Human &lt;-&gt; Werebear</button>
-            <button class="gem-btn" id="tf-preset-agy" onclick="actTokenFlip('preset',{preset:'agy_step_142'})">AGY-STEP-142 (4-Face Discordance)</button>
+            <button class="gem-btn" id="tf-preset-agy" onclick="actTokenFlip('preset',{preset:'agy_step_142'})">AGY-STEP-142</button>
+            <button class="gem-btn" id="tf-preset-s22" onclick="actTokenFlip('preset',{preset:'agy_step_22'})">AGY-STEP-22</button>
             <button class="gem-btn" onclick="actTokenFlip('left_click',{})">Left-Click: F(S_t)</button>
             <button class="gem-btn" onclick="actTokenFlip('toggle_radial',{})">Radial Menu: F_i</button>
+            <button class="gem-btn" id="tf-witness-btn" onclick="runTokenFlipShadowWitness('pytorch')">Run :8080 White-Box Witness (peer_gamma_ID=1)</button>
             <button class="gem-btn" onclick="actTokenFlip('reset',{})">Reset S_0</button>
             <span class="status-pill" id="tf-status-pill">C99 libgem_token_flip.so</span>
           </div>
@@ -2787,8 +2841,10 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
       if (pill) pill.textContent = `${d.c99_accelerated ? "C99" : "Py"} | S_${d.t}=${d.active_face} (pre=${d.prev_face}) | inv=${d.invariants_ok}`;
       const bA = document.getElementById("tf-preset-actor");
       const bG = document.getElementById("tf-preset-agy");
+      const bS22 = document.getElementById("tf-preset-s22");
       if (bA) bA.classList.toggle("active", d.preset === "actor");
       if (bG) bG.classList.toggle("active", d.preset === "agy_step_142");
+      if (bS22) bS22.classList.toggle("active", d.preset === "agy_step_22");
       const rbar = document.getElementById("tf-radial-bar");
       if (rbar) {
         rbar.innerHTML = "";
@@ -2811,6 +2867,7 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
           active_face: d.active_face,
           prev_face: d.prev_face,
           root: d.root,
+          whitebox_peer_witness: d.whitebox_peer_witness || null,
           recent_history: (d.history || []).slice(-5),
         }, null, 2);
       }
@@ -2827,6 +2884,18 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(Object.assign({ action }, extra || {})),
+      });
+      if (!r.ok) return;
+      renderTokenFlipPayload(await r.json());
+    };
+    window.runTokenFlipShadowWitness = async (backend) => {
+      if (!IS_HTTP) return;
+      const pill = document.getElementById("tf-status-pill");
+      if (pill) pill.textContent = "Probing local :8080 PyTorch white-box witness...";
+      const r = await fetch("/api/rome/token-flip/shadow-probe", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ backend: backend || "pytorch", privacy_mode: "action_only", tau: 0.12 }),
       });
       if (!r.ok) return;
       renderTokenFlipPayload(await r.json());
@@ -8855,6 +8924,38 @@ def make_handler(worlds_dir: Path):
                 except Exception as exc:
                     self._send_json(HTTPStatus.BAD_REQUEST, _error_json(exc))
                 return
+            if path == "/api/rome/token-flip/shadow-probe":
+                store = _get_rome_token_flip_store()
+                if store is None or gwsw is None or glhud is None:
+                    self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, _error_json("whitebox_shadow_witness unavailable"))
+                    return
+                try:
+                    backend = _body_str(body, "backend", default="pytorch").strip().lower()
+                    pmode = _body_str(body, "privacy_mode", default="action_only").strip()
+                    tau_val = max(0.02, min(0.80, float(body.get("tau", 0.12))))
+                    ev = dict(store.get("step22_event") or {})
+                    if backend == "ollama":
+                        model_name = _body_str(body, "model", default=gwsw.DEFAULT_OLLAMA_MODEL)
+                        witness = gwsw.probe_ollama_11434_logprob_peer(ev, model=model_name, tau=tau_val, privacy_mode=pmode)
+                    else:
+                        witness = gwsw.probe_pytorch_8080_shadow_witness(ev, tau=tau_val, privacy_mode=pmode)
+                    hud22 = store.get("step22_hud")
+                    if hud22 is not None:
+                        hud22.attach_shadow_witness("AGY-0fe76380-STEP-22", witness)
+                        rows22 = hud22.item_diff("AGY-0fe76380-STEP-22")
+                        info22 = hud22.autopsy_item("AGY-0fe76380-STEP-22")
+                        m22 = gtf.build_discordance_token("AGY-0fe76380-STEP-22", rows22, info22)
+                        m22.radial_select(2)  # Jump straight to Face C: GEOMETRY to display witness!
+                        store["machines"]["agy_step_22"] = m22
+                        store["active_preset"] = "agy_step_22"
+                        store["radial_open"] = True
+                    store["last_witness"] = witness
+                    out_payload = _rome_token_flip_payload(store)
+                    out_payload["whitebox_peer_witness"] = witness
+                    self._send_json(HTTPStatus.OK, out_payload)
+                except Exception as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, _error_json(exc))
+                return
             if path == "/api/rome/atari/blitter":
                 qs = parse_qs(parsed.query)
                 try:
@@ -9943,6 +10044,38 @@ def make_handler(worlds_dir: Path):
                         store["radial_open"] = False
                         machine.noop()
                     self._send_json(HTTPStatus.OK, _rome_token_flip_payload(store))
+                except Exception as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, _error_json(exc))
+                return
+            if path == "/api/rome/token-flip/shadow-probe":
+                store = _get_rome_token_flip_store()
+                if store is None or gwsw is None or glhud is None:
+                    self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, _error_json("whitebox_shadow_witness unavailable"))
+                    return
+                try:
+                    backend = _body_str(body, "backend", default="pytorch").strip().lower()
+                    pmode = _body_str(body, "privacy_mode", default="action_only").strip()
+                    tau_val = max(0.02, min(0.80, float(body.get("tau", 0.12))))
+                    ev = dict(store.get("step22_event") or {})
+                    if backend == "ollama":
+                        model_name = _body_str(body, "model", default=gwsw.DEFAULT_OLLAMA_MODEL)
+                        witness = gwsw.probe_ollama_11434_logprob_peer(ev, model=model_name, tau=tau_val, privacy_mode=pmode)
+                    else:
+                        witness = gwsw.probe_pytorch_8080_shadow_witness(ev, tau=tau_val, privacy_mode=pmode)
+                    hud22 = store.get("step22_hud")
+                    if hud22 is not None:
+                        hud22.attach_shadow_witness("AGY-0fe76380-STEP-22", witness)
+                        rows22 = hud22.item_diff("AGY-0fe76380-STEP-22")
+                        info22 = hud22.autopsy_item("AGY-0fe76380-STEP-22")
+                        m22 = gtf.build_discordance_token("AGY-0fe76380-STEP-22", rows22, info22)
+                        m22.radial_select(2)  # Jump straight to Face C: GEOMETRY to display witness!
+                        store["machines"]["agy_step_22"] = m22
+                        store["active_preset"] = "agy_step_22"
+                        store["radial_open"] = True
+                    store["last_witness"] = witness
+                    out_payload = _rome_token_flip_payload(store)
+                    out_payload["whitebox_peer_witness"] = witness
+                    self._send_json(HTTPStatus.OK, out_payload)
                 except Exception as exc:
                     self._send_json(HTTPStatus.BAD_REQUEST, _error_json(exc))
                 return

@@ -187,16 +187,28 @@ class LiveHudTracker:
                 "simplex": _top_simplex_str(ev.get("simplex")),
                 "input_tokens": int(ev.get("input_tokens") or 0),
                 "cache_read_tokens": int(ev.get("cache_read_tokens") or 0),
+                "cache_hit_pct": float(ev["cache_hit_pct"]) if isinstance(ev.get("cache_hit_pct"), (int, float)) else None,
                 "output_tokens": int(ev.get("output_tokens") or 0),
                 "thinking_tokens": int(ev.get("thinking_tokens") or 0),
+                "thinking_chars": int(ev.get("thinking_chars") or 0),
+                "thinking_tokens_est": int(ev.get("thinking_tokens_est") or 0),
+                "thinking_truncated": bool(ev.get("thinking_truncated") or False),
                 "tool_call_count": int(ev.get("tool_call_count") or 0),
                 "tool_names": list(ev.get("tool_names") or []) if isinstance(ev.get("tool_names"), list) else [],
+                "tool_a_tau": ev.get("tool_a_tau"),
+                "tool_action_entropy_nats": ev.get("tool_action_entropy_nats"),
+                "behavioral_regime": str(ev.get("behavioral_regime") or ""),
                 "latency_ms": float(ev["latency_ms"]) if isinstance(ev.get("latency_ms"), (int, float)) else None,
                 "latency_kind": str(ev.get("latency_kind") or ""),
+                "effective_output_tps": float(ev["effective_output_tps"]) if isinstance(ev.get("effective_output_tps"), (int, float)) else None,
+                "implied_hidden_compute_flag": bool(ev.get("implied_hidden_compute_flag") or False),
                 "effort": str(ev.get("effort") or ""),
                 "family": str(ev.get("family") or ""),
+                "epistemic_tier": str(ev.get("epistemic_tier") or ""),
                 "logprobs_available": ev.get("logprobs_available") if isinstance(ev.get("logprobs_available"), bool) else None,
                 "gamma_id_weights": ev.get("gamma_id_weights"),
+                "whitebox_peer_witness": dict(ev["whitebox_peer_witness"]) if isinstance(ev.get("whitebox_peer_witness"), Mapping) else None,
+                "blackbox_tomography": dict(ev["blackbox_tomography"]) if isinstance(ev.get("blackbox_tomography"), Mapping) else None,
                 "event_sha384": str(ev.get("event_sha384") or ""),
                 "prev_sha384": str(ev.get("prev_sha384") or ""),
                 "tap_key": str(ev.get("tap_key") or ""),
@@ -204,6 +216,26 @@ class LiveHudTracker:
                 "ts": str(ev.get("ts") or ""),
             }
         self.last_arm = key
+
+    def attach_shadow_witness(self, item_id: str, witness_receipt: Mapping[str, Any]) -> bool:
+        """Attach a strictly namespaced local white-box witness receipt without altering hosted gamma_id_weights."""
+        bucket = self.items.get(str(item_id).strip())
+        if not bucket:
+            return False
+        wcopy = dict(witness_receipt)
+        for row in bucket.values():
+            row["whitebox_peer_witness"] = wcopy
+        return True
+
+    def attach_blackbox_tomography(self, item_id: str, tomo_receipt: Mapping[str, Any]) -> bool:
+        """Attach a Tier 3 black-box Monte Carlo / verbalized calibration receipt (`gamma_id_weights=0`)."""
+        bucket = self.items.get(str(item_id).strip())
+        if not bucket:
+            return False
+        tcopy = dict(tomo_receipt)
+        for row in bucket.values():
+            row["blackbox_tomography"] = tcopy
+        return True
 
     def ingest_many(self, events: Sequence[Mapping[str, Any]]) -> None:
         for ev in events:
@@ -431,13 +463,30 @@ class LiveHudTracker:
             tot_cache = sum(int(r.get("cache_read_tokens") or 0) for r in rows)
             tot_out = sum(int(r.get("output_tokens") or 0) for r in rows)
             tot_think = sum(int(r.get("thinking_tokens") or 0) for r in rows)
+            tot_think_est = sum(int(r.get("thinking_tokens_est") or 0) for r in rows)
             tot_tools = sum(int(r.get("tool_call_count") or 0) for r in rows)
             denom = tot_in + tot_cache
             hit_pct = (100.0 * tot_cache / denom) if denom > 0 else 0.0
+            think_disp = f"think={tot_think:,}" if tot_think > 0 else (f"think_est~{tot_think_est:,}" if tot_think_est > 0 else "think=0")
+            regimes = [str(r.get("behavioral_regime") or "") for r in rows if r.get("behavioral_regime")]
+            reg_tail = f" | regime={regimes[-1]}" if regimes else ""
             notes: list[str] = [
-                f"Pattern={pattern} | arms={len(rows)} | logprobs=unavailable (gamma_ID=0)",
-                f"Operational totals: in={tot_in:,} | cache={tot_cache:,} ({hit_pct:.1f}% hit) | out={tot_out:,} | think={tot_think:,} | tools={tot_tools}",
+                f"Pattern={pattern} | arms={len(rows)} | logprobs=unavailable (gamma_ID=0){reg_tail}",
+                f"Operational totals: in={tot_in:,} | cache={tot_cache:,} ({hit_pct:.1f}% hit) | out={tot_out:,} | {think_disp} | tools={tot_tools}",
             ]
+            witness = next((r.get("whitebox_peer_witness") for r in rows if isinstance(r.get("whitebox_peer_witness"), Mapping)), None)
+            if witness is not None:
+                notes.append(
+                    f"Local White-Box Witness ({witness.get('witness_model')}, peer_gamma_ID={witness.get('peer_gamma_id_weights')}): "
+                    f"A_tau={witness.get('peer_a_tau')} Phi_4={float(witness.get('peer_phi4', 0.0)):.3f} "
+                    f"H={float(witness.get('peer_h_nats', 0.0)):.3f} gate={witness.get('peer_decision_gate')} [privacy={witness.get('privacy_mode')}]"
+                )
+            tomo = next((r.get("blackbox_tomography") for r in rows if isinstance(r.get("blackbox_tomography"), Mapping)), None)
+            if tomo is not None:
+                notes.append(
+                    f"Black-Box Tomography ({tomo.get('distribution_source')}, gamma_ID=0): "
+                    f"A_tau={tomo.get('a_tau')} Phi_4={float(tomo.get('phi4', 0.0)):.3f} H={float(tomo.get('h_nats', 0.0)):.3f}"
+                )
             tap_convs = sorted({str(r.get("tap_key") or "").split(":", 1)[0][:8] for r in rows if ":" in str(r.get("tap_key") or "")})
             if len(tap_convs) > 1:
                 notes.append(f"Legacy step-ID collision detected across {len(tap_convs)} conversations ({', '.join(tap_convs)})")
@@ -477,6 +526,8 @@ class LiveHudTracker:
             "top_bluff_arm": top_overconf["arm"] if top_overconf else None,
             "top_overconfident_error_arm": top_overconf["arm"] if top_overconf else None,
             "operational_trace_only": is_op_trace,
+            "whitebox_peer_witness": next((r.get("whitebox_peer_witness") for r in rows if isinstance(r.get("whitebox_peer_witness"), Mapping)), None),
+            "blackbox_tomography": next((r.get("blackbox_tomography") for r in rows if isinstance(r.get("blackbox_tomography"), Mapping)), None),
             "notes": notes,
             "summary": " | ".join(notes),
         }
