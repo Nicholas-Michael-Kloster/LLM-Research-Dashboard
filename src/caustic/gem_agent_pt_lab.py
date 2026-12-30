@@ -66,16 +66,27 @@ def _color_name_to_vdi_idx(name: str) -> int:
     return mapping.get(str(name or "").lower(), 4)
 
 
+def default_workspace_dir() -> Path:
+    """Return Antigravity's dedicated Presentation Team home workspace (`~/presentation-team`)."""
+    d = Path.home() / "presentation-team"
+    d.mkdir(parents=True, exist_ok=True)
+    for sub in ("decks", "pdfs", "snapshots"):
+        (d / sub).mkdir(parents=True, exist_ok=True)
+    return d
+
+
 def default_desk_path() -> Path:
-    d = Path.home() / ".local" / "share" / "gem-agent-pt"
-    d.mkdir(parents=True, exist_ok=True, mode=0o700)
-    return d / "desk_state.json"
+    primary = default_workspace_dir() / "desk_state.json"
+    if primary.is_file():
+        return primary
+    legacy = Path.home() / ".local" / "share" / "gem-agent-pt" / "desk_state.json"
+    if legacy.is_file():
+        return legacy
+    return primary
 
 
 def default_export_dir() -> Path:
-    d = Path.home() / ".cache" / "gem-agent-pt" / "exports"
-    d.mkdir(parents=True, exist_ok=True, mode=0o700)
-    return d
+    return default_workspace_dir() / "pdfs"
 
 
 # ---------------------------------------------------------------------------
@@ -713,7 +724,7 @@ def build_lab_bench_vdi_slide(
 
 def save_agent_desk_state(payload: Mapping[str, Any], desk_path: Path | None = None) -> dict[str, Any]:
     """Save Antigravity's desk state (storyboard deck, annotations, notes, probes) with SHA-384 seal."""
-    path = Path(desk_path) if desk_path is not None else default_desk_path()
+    path = Path(desk_path) if desk_path is not None else (default_workspace_dir() / "desk_state.json")
     path.parent.mkdir(parents=True, exist_ok=True)
     body = {
         "contract": AGENT_DESK_CONTRACT,
@@ -771,6 +782,7 @@ __all__ = [
     "build_lab_bench_vdi_slide",
     "default_desk_path",
     "default_export_dir",
+    "default_workspace_dir",
     "evaluate_kloster_probe",
     "inspect_repo_radar",
     "load_agent_desk_state",

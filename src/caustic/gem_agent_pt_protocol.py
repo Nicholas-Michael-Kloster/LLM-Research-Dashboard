@@ -59,6 +59,7 @@ from .gem_agent_pt_lab import (
     build_halbwachs_diagram_vdi_slide,
     build_lab_bench_vdi_slide,
     default_desk_path,
+    default_workspace_dir,
     evaluate_kloster_probe,
     inspect_repo_radar,
     load_agent_desk_state,
@@ -177,9 +178,9 @@ def default_socket_path() -> Path:
 
 
 def default_snapshot_dir() -> Path:
-    """Return local scratch directory for agent self-vision PNG snapshots."""
-    snap_dir = Path.home() / ".cache" / "gem-agent-pt" / "snapshots"
-    snap_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+    """Return Antigravity's dedicated snapshots directory inside `~/presentation-team/snapshots`."""
+    snap_dir = default_workspace_dir() / "snapshots"
+    snap_dir.mkdir(parents=True, exist_ok=True)
     return snap_dir
 
 

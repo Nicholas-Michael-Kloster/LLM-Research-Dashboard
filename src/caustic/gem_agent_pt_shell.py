@@ -1454,6 +1454,22 @@ class AgentGemPtShell:
         finally:
             self._syncing_ui = False
 
+    def set_telemetry(
+        self,
+        events: Sequence[Mapping[str, Any]],
+        _hud: Any = None,
+        *,
+        session_id: str = "antigravity_gem_pt",
+    ) -> None:
+        """Accept live GEM session telemetry updates without disturbing the storyboard deck."""
+        rows = [dict(e) for e in (events or []) if isinstance(e, Mapping)]
+        if rows:
+            self.kernel.events = rows
+            self.kernel.session_id = str(session_id or self.kernel.session_id)
+            if not any(int(e.get("seq", -1)) == self.kernel.selected_seq for e in rows):
+                self.kernel.selected_seq = int(rows[0].get("seq", 1))
+            self.refresh_ui()
+
     def start_rpc_server(self, socket_path: Path | None = None) -> Path:
         if self._rpc_server is None:
             self._rpc_server = AgentPtRpcServer(self.handle_rpc_from_thread, socket_path=socket_path)
