@@ -64,6 +64,7 @@ def test_hygiene_theme_neutral_css_and_constitutional_invariants() -> None:
         "src/caustic/gem_cern_protocol_viz.py",
         "src/caustic/gem_cern_audit_bench.py",
         "src/caustic/gem_cern_deep_hw_metacog.py",
+        "src/caustic/gem_cern_deep_exposure.py",
     ):
         txt = (REPO_ROOT / rel).read_text(encoding="utf-8")
         assert "\u2014" not in txt, f"U+2014 em dash found in {rel}"
@@ -472,6 +473,37 @@ def test_rome_os_cern_hci_http_roundtrip_all_4_modes(tmp_path: Path) -> None:
             "command-stop",
             "timing",
         ]
+
+        # Verify Deep Exposure X-Ray endpoint (/api/rome/cern/exposure) roundtrip
+        url_expo = (
+            f"http://127.0.0.1:{port}/api/rome/cern/exposure"
+            "?mode=helios_twin&index=177&seed=20261106&field=2.0&crossings=16&rev=felix&asic=ABC"
+        )
+        with urllib.request.urlopen(url_expo, timeout=15.0) as resp:
+            assert resp.status == 200
+            expo = json.loads(resp.read().decode("utf-8"))
+        assert expo["frame_id"] == "HEL-013528F2-000177"
+        assert expo["lcb_revision"] == "felix"
+        assert expo["crossings"] == 16
+        assert len(expo["receipt_sha384"]) == 96
+        assert expo["constitutional"] == CONSTITUTIONAL_INVARIANTS
+        assert expo["layer1"]["eq7_bipartite_nmk"]["conflict_alert"] is True
+        assert expo["layer1"]["lcb_two_bit_alias_audit"]["two_bit_silent_aliases"] == 1056
+        assert expo["layer1"]["thm15_cross_layer_dk"]["theorem15_exact"] is True
+        assert expo["layer2"]["layer_cake_curve"]["fubini_exact"] is True
+        assert expo["layer3"]["rtl_bitstream"]["prc_k3_witness"]["patched_delivered_count"] == 4
+
+        # Verify custom LCB hex-pair input parameter on /api/rome/cern/exposure
+        url_expo_in = (
+            f"http://127.0.0.1:{port}/api/rome/cern/exposure"
+            "?mode=live_gem&index=0&crossings=4&rev=2016&asic=ABC&input=47+55,78+C5"
+        )
+        with urllib.request.urlopen(url_expo_in, timeout=15.0) as resp:
+            assert resp.status == 200
+            expo_in = json.loads(resp.read().decode("utf-8"))
+        assert expo_in["lcb_revision"] == "2016"
+        assert expo_in["layer3"]["rtl_bitstream"]["frame_count"] == 2
+        assert expo_in["layer3"]["rtl_bitstream"]["cycle_count"] == 8
     finally:
         srv.shutdown()
         srv.server_close()
@@ -536,6 +568,22 @@ def test_gtk3_cern_hci_view_offscreen_render_and_gem_window_wiring(tmp_path: Pat
         # One-click .PTS slide export
         exp = view.export_pts(out_dir=tmp_path)
         assert exp["ok"] is True and Path(exp["pts_path"]).is_file()
+
+        # Deep Exposure X-Ray PyCairo offscreen draw + multi-backend showcase export
+        ebun = view.refresh_deep_exposure(crossings=4, lcb_revision="felix")
+        assert len(ebun["receipt_sha384"]) == 96
+        assert ebun["constitutional"] == CONSTITUTIONAL_INVARIANTS
+        expo_surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 640, 420)
+        view._on_draw_deep_exposure(view.exposure_canvas, cairo.Context(expo_surf))
+        assert any(b != 0 for b in expo_surf.get_data())
+
+        eexp = view.export_deep_exposure(out_dir=tmp_path / "deep_exposure_gtk", sync_pt2=False)
+        assert eexp["ok"] is True
+        assert eexp["vdi_verification"]["meta_replay_bit_exact"] is True
+        assert eexp["pt2_verification"]["ptp_filename"] == "EXPOXRAY.PTP"
+        assert eexp["pt2_verification"]["slide_count"] == 4
+        assert Path(eexp["artifacts"]["cairo_png"]).is_file()
+        assert Path(eexp["artifacts"]["pt2_ptp"]).is_file()
     finally:
         win_standalone.destroy()
 
@@ -595,4 +643,117 @@ def test_cernhci_pt2_deck_rome_os_list_and_decode(tmp_path: Path) -> None:
         assert dec["summary"]["record_count"] == len(dec["records"]) >= 12
         assert len(dec["summary"]["sha256"]) == 64
         assert len(dec["summary"]["text_samples"]) >= 2
+
+
+def test_expoxray_pt2_deck_rome_os_list_and_decode(tmp_path: Path) -> None:
+    """Verify EXPOXRAY.PTP compiles all 4 slides and decodes via Rome OS OUTPUT.APP helpers."""
+    from caustic import cern_knowledge_pack as ckp
+    from caustic.gem_cern_deep_exposure import build_deep_exposure_bundle, export_deep_exposure_showcase
+
+    panel_dir = tmp_path / "deep_exposure_panel"
+    pt_root = tmp_path / "pt2_root"
+    pt_root.mkdir(parents=True, exist_ok=True)
+
+    bundle = build_deep_exposure_bundle(mode="helios_twin", index=177, crossings=8, lcb_revision="felix")
+    res = export_deep_exposure_showcase(bundle, panel_dir, sync_pt2_dos_dir=pt_root)
+    assert res["ok"] is True
+    assert res["pt2_verification"]["slide_count"] == 4
+    assert res["dos_sync"] is not None
+    assert res["dos_sync"]["slides_synced"] == 4
+
+    listing = ckp.list_pt2_decks(pt2_root_dir=pt_root)
+    assert listing["pt2_present"] is True
+    expo_decks = [d for d in listing["decks"] if d["deck_id"] == "expoxray"]
+    assert len(expo_decks) == 1
+    assert expo_decks[0]["slide_count"] == 4
+
+    for idx in range(1, 5):
+        dec = ckp.decode_pt2_slide_for_rome("expoxray", f"VISUAL{idx:02d}.PTS", pt2_root_dir=pt_root)
+        assert dec["deck_id"] == "expoxray"
+        assert dec["summary"]["version"] == 400
+        assert dec["summary"]["record_count"] == len(dec["records"]) >= 10
+        assert len(dec["summary"]["sha256"]) == 64
+        assert len(dec["summary"]["text_samples"]) >= 2
+
+
+def test_lcb_live_a_tau_phi4_anomaly_badges_and_gtk_strip() -> None:
+    """Verify live A_tau(p) / Phi_4(p) anomaly badges on both C_68 engine and GTK3 LCB 8b/6b decoder."""
+    import cairo
+    from caustic import cern_knowledge_pack as ckp
+    from caustic.cern_metacognition import summarize_lcb_anomaly_badges
+    from caustic.gem_cern_protocol_viz import render_protocol_cairo
+
+    demos = ckp.protocol_demonstrations()
+
+    # 1) Nominal 2016 LCB stream -> 0 anomalies, COMMIT, A_0.12=1, Phi_4=1.0
+    nom = summarize_lcb_anomaly_badges(demos["lcb-nominal"]["pairs"], revision="2016", tau=0.12)
+    assert nom["contract"] == "gem-cern-lcb-anomaly-badges/v1.0"
+    assert nom["anomaly_count"] == 0
+    assert nom["stream_gate"] == "COMMIT"
+    assert nom["stream_severity"] == "NOMINAL"
+    assert nom["max_a_tau"] == 1
+    assert nom["min_phi4"] >= 0.99
+    assert len(nom["summary_badges"]) == 4
+    assert len(nom["receipt_sha384"]) == 96
+
+    # 2) SEU + Parity Trap + Burst stream -> flags F3 (79 C5), F4 (0F AA), F5 (FF 00)
+    seu = summarize_lcb_anomaly_badges(demos["lcb-seu-metacog"]["pairs"], revision="2016", tau=0.12)
+    assert seu["anomaly_count"] == 3
+    assert seu["anomalous_indices"] == [3, 4, 5]
+    assert seu["stream_gate"] == "ABSTAIN"
+    assert seu["stream_severity"] == "ANOMALY"
+    f3, f4, f5 = seu["frame_badges"][3], seu["frame_badges"][4], seu["frame_badges"][5]
+    assert f3["severity"] == "ESCALATED" and f3["a_tau"] >= 2 and f3["phi4"] < 0.55
+    assert f4["severity"] == "ANOMALY" and f4["decision_gate"] == "ABSTAIN"
+    assert f5["severity"] == "ANOMALY" and f5["decision_gate"] == "ABSTAIN"
+
+    # 3) PyCairo compact & full renders honor custom tau and render top-right anomaly badge cleanly
+    payload_seu = {
+        "protocol": "LCB 8b/6b",
+        "revision": "2016",
+        "asic": "ABC",
+        "tau": 0.12,
+        "frames": ckp.decode_lcb_stream(demos["lcb-seu-metacog"]["pairs"], asic="ABC", revision="2016"),
+        "anomaly_badges": seu,
+    }
+    for w, h, comp in ((520, 230, True), (1280, 720, False)):
+        surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, w, h)
+        info = render_protocol_cairo(cairo.Context(surf), payload_seu, w, h, compact=comp, tau=0.12)
+        assert info["protocol"] == "LCB 8b/6b"
+        assert info["cycles"] == 6
+
+    # 4) GTK3 GemCernHciView live LCB anomaly badge strip updates across nominal, SEU, tau, and STAR
+    import gi
+
+    gi.require_version("Gtk", "3.0")
+    from gi.repository import Gtk
+    from caustic.gem_cern_hci_view import GemCernHciView
+
+    view = GemCernHciView(initial_mode="helios_twin")
+    win = Gtk.Window()
+    win.add(view.widget)
+    try:
+        r_nom = view.load_protocol_preset("lcb-nominal")
+        assert r_nom["anomaly_badges"]["anomaly_count"] == 0
+        assert "COMMIT" in view._lcb_badge_pills["gate"].get_text()
+        assert "0/6 flagged" in view._lcb_badge_pills["anomalies"].get_text()
+
+        r_seu = view.load_protocol_preset("lcb-seu-metacog")
+        assert r_seu["anomaly_badges"]["anomaly_count"] == 3
+        assert "ABSTAIN" in view._lcb_badge_pills["gate"].get_text()
+        assert "3/6 flagged" in view._lcb_badge_pills["anomalies"].get_text()
+        assert "F3" in view._lcb_anom_frames_lbl.get_text()
+        assert view.snapshot()["lcb_anomaly_badges"]["anomaly_count"] == 3
+
+        # Live tau adjustment triggers re-decode with updated threshold
+        view._lcb_tau_spin.set_value(0.30)
+        assert view.snapshot()["lcb_tau"] == 0.3
+        assert "A_0.30" in view._lcb_badge_pills["a_tau"].get_text()
+
+        # Switching to STAR/Flink clears LCB C_68 anomaly badges gracefully
+        view.load_protocol_preset("star-identifiers")
+        assert "STAR/FLINK" in view._lcb_badge_pills["gate"].get_text()
+    finally:
+        win.destroy()
+
 

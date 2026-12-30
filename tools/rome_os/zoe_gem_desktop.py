@@ -84,6 +84,11 @@ except Exception:
     gchci = None  # graceful standalone fallback
 
 try:
+    from caustic import gem_cern_deep_exposure as gcde
+except Exception:
+    gcde = None  # graceful standalone fallback
+
+try:
     from caustic import gem_fleet_control as gfc
 except Exception:
     gfc = None
@@ -1145,6 +1150,7 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
               <option value="pt2:starwav">PT 2.0: STARWAV.PTP (STAR/Flink Waveform Slide)</option>
               <option value="pt2:lcbwav">PT 2.0: LCBWAV.PTP (LCB 8b/6b Faults Slide)</option>
               <option value="pt2:cern7p">PT 2.0: CERN7P.PTP (7-Pillar Metacog Scorecard)</option>
+              <option value="pt2:expoxray">PT 2.0: EXPOXRAY.PTP (4 Deep Exposure X-Ray Slides)</option>
               <option value="pt2:sample01">PT 2.0: SAMPLE01.PTP (1990 11-Slide Demo)</option>
               <option value="pt2:cern_plates">PT 2.0: CERN+GEM Architecture .GEM Plates (9)</option>
             </select>
@@ -1523,6 +1529,7 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
           <button class="gem-btn" id="cern-tab-helios" onclick="setCernTab('helios')">3. HELIOS Collider Twin / CERN HCI</button>
           <button class="gem-btn" id="cern-tab-pt2" onclick="setCernTab('pt2')">4. Presentation Team 2.0</button>
           <button class="gem-btn" id="cern-tab-merged" onclick="setCernTab('merged')">5. Unified Search &amp; Bridges</button>
+          <button class="gem-btn" id="cern-tab-exposure" onclick="setCernTab('exposure')">6. Deep Exposure X-Ray</button>
           <span class="status-pill" id="cern-status-pill">Loading unified digest...</span>
         </div>
 
@@ -1573,14 +1580,17 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
             <button class="gem-btn" onclick="loadProtoPreset('star-identifiers')">STAR L0ID</button>
             <button class="gem-btn" onclick="runCern7PillarMetacog()">7-Pillar A_tau</button>
             <button class="gem-btn" onclick="exportCernProtocolVisual()">Export VDI/PT2</button>
-            <label style="font-size:11px;">tau: <input id="cern-lcb-tau" type="number" value="0.12" step="0.02" min="0.02" max="0.80" style="width:54px;font-family:monospace;font-size:11px;" /></label>
+            <label style="font-size:11px;">tau: <input id="cern-lcb-tau" type="number" value="0.12" step="0.02" min="0.02" max="0.80" onchange="runCernDecode()" style="width:54px;font-family:monospace;font-size:11px;" /></label>
             <button class="gem-btn active" onclick="runLcbLlmWire(false)">Encode Live GEM LLM -&gt; 8b/6b</button>
             <button class="gem-btn" onclick="runLcbLlmWire(true)">Inject 1-Bit Wire Flip</button>
             <button class="gem-btn" onclick="runLcbDualVoter()">2-Model Hardware Voter</button>
             <button class="gem-btn" onclick="pushLcbStreamToBar0()">Push -&gt; 4,160B BAR0 Ring</button>
             <button class="gem-btn" onclick="openMetacogViz('lcb_llm')">Visual A_tau Layer</button>
           </div>
-          <canvas id="cern-proto-canvas" width="910" height="225" style="width:100%;max-height:225px;border:1px solid #263654;background:#080c16;"></canvas>
+          <div id="cern-lcb-anomaly-badges" class="row" style="gap:5px;flex-wrap:wrap;align-items:center;padding:4px 7px;border:1px solid #263654;background:#0a1020;color:#cbd5e1;font-family:monospace;font-size:10.5px;">
+            <span style="padding:2px 6px;border-radius:999px;border:1px solid #334155;background:#111c33;color:#94a3b8;">A_tau / Phi_4 Live Anomaly Badges: Click Decode or LCB SEU Gate</span>
+          </div>
+          <canvas id="cern-proto-canvas" width="910" height="270" style="width:100%;max-height:270px;border:1px solid #263654;background:#080c16;"></canvas>
           <pre id="cern-proto-out" style="flex:1;overflow:auto;max-height:185px;font-size:10.5px;padding:6px;border:1px solid #444;background:#0b1220;color:#d6f5e3;">Click Decode, pick a preset, or click Encode Live GEM LLM -&gt; 8b/6b above (HDL-verified against recovered-hdl/).</pre>
         </div>
 
@@ -1594,6 +1604,7 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
               <button class="gem-btn" id="hci-mode-helios_twin" onclick="setCernHciMode('helios_twin')">HELIOS Twin</button>
               <button class="gem-btn" onclick="runCernAuditBench()">A_tau + 4-Pillar Bench</button>
               <button class="gem-btn" onclick="openMetacogViz('helios_kinematics')">Visual A_tau Layer</button>
+              <button class="gem-btn" onclick="setCernTab('exposure')">Deep Exposure X-Ray</button>
             </div>
             <span class="status-pill" id="helios-mode-pill">Mode: Live GEM Telemetry</span>
           </div>
@@ -1628,6 +1639,7 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
             <button class="gem-btn" onclick="compilePt2Decks()">Recompile CERNGEM.PTP (16 .PTS + 9 .GEM)</button>
             <button class="gem-btn" onclick="openPt2InOutput('cerngem', 'VISUAL01.PTS')">Slide 01</button>
             <button class="gem-btn" onclick="openPt2InOutput('cernhci', 'VISUAL01.PTS')">CERNHCI.PTP (6)</button>
+            <button class="gem-btn" onclick="openPt2InOutput('expoxray', 'VISUAL01.PTS')">EXPOXRAY.PTP (4)</button>
             <button class="gem-btn" onclick="openPt2InOutput('starwav', 'VISUAL01.PTS')">STARWAV.PTP</button>
             <button class="gem-btn" onclick="openPt2InOutput('cern_plates', 'ZOE_FLX.GEM')">ZOE_FLX.GEM (136)</button>
             <button class="gem-btn" onclick="openPt2InOutput('cern_plates', 'HELIOS_E.GEM')">HELIOS_E.GEM</button>
@@ -1675,6 +1687,49 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
               <div id="merged-bridges-list" style="margin-top:6px;font-size:10px;"></div>
             </div>
           </div>
+        </div>
+
+        <!-- TAB 6: LAYER 2 VISUAL DEEP EXPOSURE X-RAY (EQ.3 / EQ.7 NMK / THM.15 D_K / 2-BIT LCB RTL) -->
+        <div id="cern-pane-exposure" style="display:none;flex-direction:column;gap:6px;flex:1;min-height:0;overflow:auto;">
+          <div class="row" style="gap:6px;flex-wrap:wrap;align-items:center;">
+            <label style="font-size:11px;">Mode:
+              <select id="expo-mode" onchange="runCernDeepExposure(false)" style="font-family:inherit;font-size:11px;">
+                <option value="helios_twin" selected>helios_twin (13.6 TeV)</option>
+                <option value="live_gem">live_gem (Session)</option>
+                <option value="entry040">entry040 (Chimera)</option>
+                <option value="cern_real">cern_real (ATLAS ITk)</option>
+              </select>
+            </label>
+            <label style="font-size:11px;">Idx: <input id="expo-index" type="number" value="177" min="0" style="width:56px;font-family:monospace;font-size:11px;" onchange="runCernDeepExposure(false)" /></label>
+            <label style="font-size:11px;">Crossings:
+              <select id="expo-crossings" onchange="runCernDeepExposure(false)" style="font-family:monospace;font-size:11px;">
+                <option value="16" selected>16</option>
+                <option value="48">48</option>
+                <option value="8">8</option>
+                <option value="32">32</option>
+              </select>
+            </label>
+            <label style="font-size:11px;">Rev:
+              <select id="expo-rev" onchange="runCernDeepExposure(false)" style="font-family:monospace;font-size:11px;">
+                <option value="felix" selected>felix</option>
+                <option value="2016">2016</option>
+              </select>
+            </label>
+            <label style="font-size:11px;">ASIC:
+              <select id="expo-asic" onchange="runCernDeepExposure(false)" style="font-family:monospace;font-size:11px;">
+                <option value="ABC" selected>ABC</option>
+                <option value="HCC">HCC</option>
+              </select>
+            </label>
+            <input id="expo-lcb-in" type="text" placeholder="Optional LCB hex pairs (e.g. 78 55, 72 AA)" style="flex:1;min-width:140px;font-family:monospace;font-size:10.5px;padding:2px 5px;border:1px solid #000;" onkeydown="if(event.key==='Enter') runCernDeepExposure(false)" />
+            <button class="gem-btn active" onclick="runCernDeepExposure(false)">Run Deep Exposure X-Ray</button>
+            <button class="gem-btn" onclick="exportCernDeepExposure()">Export PT 2.0 + VDI Bundle</button>
+            <span class="status-pill" id="expo-status-pill">Ready</span>
+          </div>
+          <div style="text-align:center;">
+            <canvas id="cern-exposure-canvas" width="760" height="440" style="width:100%;max-width:760px;height:auto;border:1px solid #263654;background:#090b11;"></canvas>
+          </div>
+          <pre id="cern-exposure-meta" style="flex:1;overflow:auto;min-height:96px;max-height:175px;font-size:10px;padding:6px;border:1px solid #444;background:#0b1220;color:#d6f5e3;white-space:pre-wrap;margin:0;">Click Run Deep Exposure X-Ray above to evaluate Layers 1-3 (Eq. 3 h_T(S), Eq. 7 NMK, Theorem 15 D_K, 8x32 Persistence, and 40 MHz LCB RTL 2-bit silent aliases).</pre>
         </div>
       </div>
     </section>
@@ -3559,7 +3614,7 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
 
     // --- K:\\CERN_PT2 Desk (CERN Boutique + GEM Archive + HELIOS + 1990 PT 2.0 + Unified Merger) ---
     window.setCernTab = (tab) => {
-      ["overview", "protocols", "helios", "pt2", "merged"].forEach(t => {
+      ["overview", "protocols", "helios", "pt2", "merged", "exposure"].forEach(t => {
         const p = document.getElementById(`cern-pane-${t}`);
         const b = document.getElementById(`cern-tab-${t}`);
         if (p) p.style.display = (t === tab) ? "flex" : "none";
@@ -3570,6 +3625,7 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
       }
       if (tab === "pt2") window.loadPt2Desk();
       if (tab === "merged") window.loadMergedDesk();
+      if (tab === "exposure") window.runCernDeepExposure(false);
     };
 
     window.openCernDesk = async (tab = "overview", maximize = false) => {
@@ -3650,18 +3706,6 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
       window.runCernDecode();
     };
 
-    window.runCern7PillarMetacog = async () => {
-      const pre = document.getElementById("cern-proto-out");
-      if (pre) pre.textContent = "Evaluating 7-Pillar CERN Operational Metacognition (A_tau, Phi_4, K_band, D_K)...";
-      try {
-        const res = await fetch("/api/rome/cern/metacog");
-        const data = await res.json();
-        if (pre) pre.textContent = JSON.stringify(data, null, 2);
-      } catch (err) {
-        if (pre) pre.textContent = "Error: " + String(err);
-      }
-    };
-
     window.loadProtoPreset = (name) => {
       const sel = document.getElementById("cern-proto");
       const inp = document.getElementById("cern-proto-in");
@@ -3694,6 +3738,39 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
       } catch (err) {
         if (pre) pre.textContent = "Error: " + String(err);
       }
+    };
+
+    window.renderLcbAnomalyBadges = (data) => {
+      const host = document.getElementById("cern-lcb-anomaly-badges");
+      if (!host) return;
+      const ab = data && data.anomaly_badges;
+      if (!ab || !Array.isArray(ab.summary_badges)) {
+        host.innerHTML = `<span style="padding:2px 7px;border-radius:999px;border:1px solid #334155;background:#111c33;color:#94a3b8;">STAR/Flink stream active (select LCB 8b/6b for live C_68 A_tau / Phi_4 anomaly badges)</span>`;
+        return;
+      }
+      const sevStyle = (sev) => {
+        const s = String(sev || "").toUpperCase();
+        if (s === "ANOMALY") return "border:1px solid #ef4444;background:rgba(239,68,68,0.20);color:#fecaca;";
+        if (s === "ESCALATED") return "border:1px solid #f59e0b;background:rgba(245,158,11,0.20);color:#fde68a;";
+        return "border:1px solid #22c55e;background:rgba(34,197,94,0.18);color:#bbf7d0;";
+      };
+      const esc = (v) => String(v == null ? "" : v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+      const pills = ab.summary_badges.map((b) =>
+        `<span title="${esc(b.detail)}" style="padding:2px 7px;border-radius:999px;font-weight:700;${sevStyle(b.severity)}">${esc(b.label)}: ${esc(b.value)}</span>`
+      );
+      const flagged = (ab.frame_badges || []).filter((fb) => fb.is_anomaly);
+      if (flagged.length) {
+        flagged.slice(0, 6).forEach((fb) => {
+          const tip = `Frame ${fb.index} [${(fb.hex_pair || []).join(" ")}] ${fb.anomaly_code} | gate=${fb.decision_gate} | A_tau=${fb.a_tau} | Phi_4=${fb.phi4} | K_band=${fb.k_band}`;
+          pills.push(`<span title="${esc(tip)}" style="padding:2px 7px;border-radius:999px;font-weight:700;${sevStyle(fb.severity)}">${esc(fb.badge_text)}</span>`);
+        });
+        if (flagged.length > 6) {
+          pills.push(`<span style="color:#f59e0b;">+${flagged.length - 6} more</span>`);
+        }
+      } else {
+        pills.push(`<span style="color:#86efac;">All ${ab.frame_count} frames nominal (A_tau=1, Phi_4=1.000)</span>`);
+      }
+      host.innerHTML = pills.join("");
     };
 
     window.drawCernProtocolCanvas = (data) => {
@@ -3802,9 +3879,61 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
         drawWave("ERROR", 178, 16, items.map(r => !!r.error), "#ef4444");
         drawWave("VALID", 198, 16, items.map(r => !!r.valid), "#ec4899");
       } else {
+        const ab = (data && data.anomaly_badges) || null;
+        const fbMap = {};
+        if (ab && Array.isArray(ab.frame_badges)) {
+          ab.frame_badges.forEach((fb) => { fbMap[fb.index] = fb; });
+        }
+        const getMc = (f, i) => f.metacog || fbMap[f.index != null ? f.index : i] || null;
+        const anomCount = ab ? ab.anomaly_count : items.filter((f, i) => {
+          const mc = getMc(f, i);
+          return (mc && mc.is_anomaly) || (f.errors && f.errors.length) || String(f.status || "").includes("error");
+        }).length;
+        const tauNum = Number((data && data.tau) != null ? data.tau : ((ab && ab.tau) != null ? ab.tau : 0.12));
+        const topBadgeTxt = ab
+          ? (ab.anomaly_count > 0
+              ? `ANOMALY ${ab.anomaly_count}/${ab.frame_count} | A_${tauNum.toFixed(2)}<=${ab.max_a_tau} | min Phi4=${Number(ab.min_phi4).toFixed(2)}`
+              : `NOMINAL ${ab.commit_count}/${ab.frame_count} | A_${tauNum.toFixed(2)}=1 | Phi4=${Number(ab.min_phi4).toFixed(2)}`)
+          : `LCB 8b/6b | anom=${anomCount}/${items.length}`;
+        const topBadgeCol = (ab && ab.stream_severity === "ANOMALY") ? "#ef4444" : ((ab && ab.stream_severity === "ESCALATED") || anomCount > 0 ? "#f59e0b" : "#22c55e");
+        ctx.font = "bold 10px monospace";
+        const tbw = ctx.measureText(topBadgeTxt).width + 14;
+        const tbx = Math.max(320, W - 14 - tbw);
+        ctx.fillStyle = topBadgeCol + "2e";
+        ctx.fillRect(tbx, 7, tbw, 17);
+        ctx.strokeStyle = topBadgeCol;
+        ctx.lineWidth = 1.2;
+        ctx.strokeRect(tbx, 7, tbw, 17);
+        ctx.fillStyle = "#f8fafc";
+        ctx.fillText(topBadgeTxt, tbx + 7, 19);
+
+        // Subtle anomaly column tint + per-frame A_tau / Phi_4 anomaly badge pills
+        items.forEach((f, i) => {
+          const mc = getMc(f, i);
+          const sev = mc ? mc.severity : (((f.errors && f.errors.length) || String(f.status || "").includes("error")) ? "ANOMALY" : "NOMINAL");
+          const bcol = sev === "ANOMALY" ? "#ef4444" : (sev === "ESCALATED" ? "#f59e0b" : "#22c55e");
+          if (sev === "ANOMALY" || sev === "ESCALATED") {
+            ctx.fillStyle = bcol + "1a";
+            ctx.fillRect(gx + i * cw, 28, cw, H - 38);
+          }
+          const bx = gx + i * cw + 3, bw = Math.max(12, cw - 6);
+          ctx.fillStyle = bcol + "33";
+          ctx.fillRect(bx, 30, bw, 15);
+          ctx.strokeStyle = bcol;
+          ctx.lineWidth = 1.1;
+          ctx.strokeRect(bx, 30, bw, 15);
+          ctx.fillStyle = "#f8fafc";
+          ctx.font = "bold 9px monospace";
+          const btxt = mc
+            ? (mc.severity === "ANOMALY" ? `ABST A=${mc.a_tau}` : (mc.severity === "ESCALATED" ? `SEU A=${mc.a_tau}` : `OK A=${mc.a_tau}`))
+            : (sev === "ANOMALY" ? "ERR" : "OK");
+          ctx.fillText(btxt, bx + Math.max(3, (bw - ctx.measureText(btxt).width) / 2), 41);
+        });
         ctx.font = "bold 10px monospace";
         ctx.fillStyle = "#94a3b8";
-        ctx.fillText("FRAME", 12, 54);
+        ctx.fillText("BADGE", 12, 41);
+
+        ctx.fillText("FRAME", 12, 68);
         items.forEach((f, i) => {
           const syms = f.symbols || [{}, {}];
           const st = String(f.status || "");
@@ -3812,24 +3941,27 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
           const col = hasErr ? "#ef4444" : (st.startsWith("command") ? "#ec4899" : (st === "timing" ? "#3b82f6" : (st === "fast-command" ? "#22d3ee" : "#64748b")));
           const sx = gx + i * cw + 3, sw = Math.max(12, cw - 6);
           ctx.fillStyle = col + "38";
-          ctx.fillRect(sx, 32, sw, 36);
+          ctx.fillRect(sx, 48, sw, 32);
           ctx.strokeStyle = col;
-          ctx.strokeRect(sx, 32, sw, 36);
+          ctx.lineWidth = 1.2;
+          ctx.strokeRect(sx, 48, sw, 32);
           ctx.fillStyle = "#f8fafc";
-          ctx.font = "bold 10.5px monospace";
+          ctx.font = "bold 10px monospace";
           const pl = `${syms[0].label || "?"}+${syms[1].label || "?"}`;
-          ctx.fillText(pl, sx + Math.max(4, (sw - ctx.measureText(pl).width) / 2), 48);
+          ctx.fillText(pl, sx + Math.max(4, (sw - ctx.measureText(pl).width) / 2), 62);
           ctx.fillStyle = "#cbd5e1";
           ctx.font = "9px monospace";
           const hl = `${syms[0].hex || "??"} ${syms[1].hex || "??"}`;
-          ctx.fillText(hl, sx + Math.max(4, (sw - ctx.measureText(hl).width) / 2), 62);
+          ctx.fillText(hl, sx + Math.max(4, (sw - ctx.measureText(hl).width) / 2), 75);
         });
-        drawBus("STATUS", 76, 20, items.map(f => String(f.status || "-")), v => v.includes("error") ? "#ef4444" : (v.startsWith("command") ? "#ec4899" : (v === "timing" ? "#3b82f6" : "#64748b")));
-        drawBus("TAG", 102, 20, items.map(f => f.tag == null ? "-" : `tag=${f.tag}`), v => v === "-" ? "#64748b" : "#22d3ee");
-        drawWave("BCR", 130, 18, items.map(f => !!f.bcr), "#22d3ee");
-        drawWave("L0A", 154, 18, items.map(f => !!f.l0a_map), "#3b82f6");
-        drawWave("CMD", 178, 18, items.map(f => String(f.status || "").startsWith("command") || String(f.status || "").startsWith("fast")), "#ec4899");
-        drawWave("ERROR", 200, 18, items.map(f => !!((f.errors && f.errors.length) || String(f.status || "").includes("error"))), "#ef4444");
+        drawBus("STATUS", 84, 18, items.map(f => String(f.status || "-")), v => v.includes("error") ? "#ef4444" : (v.startsWith("command") ? "#ec4899" : (v === "timing" ? "#3b82f6" : "#64748b")));
+        drawBus("A_tau", 106, 18, items.map((f, i) => { const mc = getMc(f, i); return mc ? `A=${mc.a_tau}` : "-"; }), v => v === "A=1" ? "#22c55e" : (v === "A=0" ? "#ef4444" : (v.startsWith("A=") ? "#f59e0b" : "#64748b")));
+        drawBus("Phi_4", 128, 18, items.map((f, i) => { const mc = getMc(f, i); return mc ? `${Number(mc.phi4).toFixed(3)}` : "-"; }), v => { const n = parseFloat(v); return isNaN(n) ? "#64748b" : (n >= 0.55 ? "#22c55e" : (n < 0.20 ? "#ef4444" : "#f59e0b")); });
+        drawBus("TAG", 150, 18, items.map(f => f.tag == null ? "-" : `tag=${f.tag}`), v => v === "-" ? "#64748b" : "#22d3ee");
+        drawWave("BCR", 174, 16, items.map(f => !!f.bcr), "#22d3ee");
+        drawWave("L0A", 194, 16, items.map(f => !!f.l0a_map), "#3b82f6");
+        drawWave("CMD", 214, 16, items.map(f => String(f.status || "").startsWith("command") || String(f.status || "").startsWith("fast")), "#ec4899");
+        drawWave("ANOM/ERR", 234, 16, items.map((f, i) => { const mc = getMc(f, i); return !!((mc && mc.is_anomaly) || (f.errors && f.errors.length) || String(f.status || "").includes("error")); }), "#ef4444");
       }
     };
 
@@ -3837,8 +3969,10 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
       if (!IS_HTTP) return;
       const proto = document.getElementById("cern-proto").value;
       const inp = document.getElementById("cern-proto-in").value;
-      const r = await fetch(`/api/rome/cern/decode?proto=${encodeURIComponent(proto)}&input=${encodeURIComponent(inp)}`);
+      const tauVal = Number((document.getElementById("cern-lcb-tau") || {}).value || 0.12);
+      const r = await fetch(`/api/rome/cern/decode?proto=${encodeURIComponent(proto)}&input=${encodeURIComponent(inp)}&tau=${encodeURIComponent(tauVal)}`);
       const data = await r.json();
+      window.renderLcbAnomalyBadges(data);
       window.drawCernProtocolCanvas(data);
       document.getElementById("cern-proto-out").textContent = JSON.stringify(data, null, 2);
     };
@@ -3947,6 +4081,8 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
         return `[${String(i).padStart(2)}]  ${h0} ${h1}  (${w0},${w1})  ${String(m.control_role || "").padEnd(23)}  ${aStr.padStart(2)}  ${dStr.padStart(2)}  ${p4Str.padStart(6)}   ${fsmStr.padEnd(31)}  ${String(s2.cap_mask || "-").padEnd(4)}  ${String(s2.star_ack_hex || "-").padStart(4)}  ${m.item_id || ""}${errTag}`;
       });
       document.getElementById("cern-proto-out").textContent = hdr.concat(rows).join("\\n");
+      window.renderLcbAnomalyBadges(d);
+      window.drawCernProtocolCanvas(d);
       logAES(100, 16, [16, d.frame_count || 0, (d.error_frame_indices || []).length, 0, 0]);
     };
 
@@ -4144,6 +4280,408 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
     };
     window.runHeliosEvent = window.runCernHci;
     window.runHeliosLlmEvent = () => { window.setCernHciMode("live_gem"); };
+
+    // --- TAB 6: DEEP EXPOSURE X-RAY 4-QUADRANT CANVAS & EXPORT ---
+    window.drawCernExposureCanvas = (bundle) => {
+      const cv = document.getElementById("cern-exposure-canvas");
+      if (!cv || !bundle) return;
+      const ctx = cv.getContext("2d");
+      const W = cv.width, H = cv.height;
+      const l1 = bundle.layer1 || {};
+      const l2 = bundle.layer2 || {};
+      const l3 = bundle.layer3 || {};
+      const eq3 = l1.eq3_layer_trajectory || {};
+      const eq7 = l1.eq7_bipartite_nmk || {};
+      const thmLayer = l1.thm15_cross_layer_dk || {};
+      const thmRev = l1.thm15_cross_revision_dk || {};
+      const alias = l1.lcb_two_bit_alias_audit || {};
+      const cake = l2.layer_cake_curve || {};
+      const pers = l2.multi_crossing_persistence || {};
+      const rtl = l3.rtl_bitstream || {};
+      const receipt = String(bundle.receipt_sha384 || "");
+
+      ctx.fillStyle = "#090b11";
+      ctx.fillRect(0, 0, W, H);
+      ctx.fillStyle = "#3b82f6";
+      ctx.fillRect(0, 0, W * 0.34, 3);
+      ctx.fillStyle = "#ec4899";
+      ctx.fillRect(W * 0.66, 0, W * 0.34, 3);
+
+      ctx.font = "bold 11px sans-serif";
+      ctx.fillStyle = "#f1f5f9";
+      ctx.fillText(`NUCLIDE RESEARCH ||| DEEP EXPOSURE X-RAY [${bundle.frame_id || "HEL"}]`, 10, 18);
+      ctx.font = "9px monospace";
+      ctx.fillStyle = "#94a3b8";
+      ctx.fillText(
+        `mode=${bundle.mode || "?"} | A_tau=${cake.a_tau ?? 0} Phi4=${Number(cake.phi4 || 0).toFixed(3)} | NMK=${Number(eq7.nmk_scalar || 0).toFixed(3)} (${eq7.scanner_state || "OK"}) | 2b=${alias.two_bit_silent_aliases ?? 1056}/${alias.two_bit_weight4_preserving ?? 1088} | SHA-384 ${receipt.slice(0, 14)}`,
+        10,
+        30
+      );
+
+      const pad = 8, gap = 8, topY = 36, botH = 14;
+      const qw = (W - pad * 2 - gap) / 2;
+      const qh = (H - topY - botH - gap) / 2;
+      const qShell = (x, y, title, badge, accent) => {
+        ctx.fillStyle = "#0e1320";
+        ctx.fillRect(x, y, qw, qh);
+        ctx.strokeStyle = accent;
+        ctx.lineWidth = 1.1;
+        ctx.strokeRect(x + 0.5, y + 0.5, qw - 1, qh - 1);
+        ctx.fillStyle = accent + "22";
+        ctx.fillRect(x + 1, y + 1, qw - 2, 18);
+        ctx.font = "bold 9.5px sans-serif";
+        ctx.fillStyle = "#f8fafc";
+        ctx.fillText(title, x + 7, y + 13);
+        ctx.font = "bold 8.5px monospace";
+        ctx.fillStyle = accent;
+        const bw = ctx.measureText(badge).width;
+        ctx.fillText(badge, x + qw - bw - 7, y + 13);
+        return y + 22;
+      };
+
+      // Q1 (Top-Left): A_tau(t) step-function + K_phi shaded layer-cake + FEPIA nearest-flip bars
+      const q1x = pad, q1y = topY;
+      const q1in = qShell(q1x, q1y, "Q1: A_tau(t) LAYER-CAKE & FEPIA", `A=${cake.a_tau ?? 0} Phi4=${Number(cake.phi4 || 0).toFixed(3)}`, "#3b82f6");
+      const px = q1x + 26, py = q1in + 2, pw = qw - 36, ph = 86;
+      ctx.strokeStyle = "#24344d";
+      ctx.lineWidth = 1;
+      ctx.strokeRect(px, py, pw, ph);
+      const pts = cake.step_points || [];
+      const maxA = Math.max(1, ...pts.map(p => Number(p.a_t || 0)));
+      const consSegs = ((cake.regions || {}).conservation || {}).segments || [];
+      consSegs.forEach(s => {
+        const sx0 = px + Number(s.t0 || 0) * pw;
+        const sx1 = px + Number(s.t1 || 0) * pw;
+        const sy = py + ph * (1 - Number(s.a_t || 0) / maxA);
+        ctx.fillStyle = "rgba(59,130,246,0.16)";
+        ctx.fillRect(sx0, sy, Math.max(1, sx1 - sx0), py + ph - sy);
+      });
+      const bpSegs = ((cake.regions || {}).bandpass || {}).segments || [];
+      bpSegs.forEach(s => {
+        const sx0 = px + Number(s.t0 || 0) * pw;
+        const sx1 = px + Number(s.t1 || 0) * pw;
+        const sy = py + ph * (1 - Number(s.a_t || 0) / maxA);
+        ctx.fillStyle = "rgba(236,72,153,0.34)";
+        ctx.fillRect(sx0, sy, Math.max(1, sx1 - sx0), py + ph - sy);
+      });
+      if (pts.length) {
+        ctx.beginPath();
+        pts.forEach((pt, idx) => {
+          const sx = px + Number(pt.t || 0) * pw;
+          const sy = py + ph * (1 - Number(pt.a_t || 0) / maxA);
+          if (idx === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
+        });
+        ctx.strokeStyle = "#22d3ee";
+        ctx.lineWidth = 1.8;
+        ctx.stroke();
+      }
+      const tauV = Number(cake.tau || 0.12);
+      const tx = px + tauV * pw;
+      ctx.save();
+      ctx.setLineDash([4, 3]);
+      ctx.strokeStyle = "#facc15";
+      ctx.lineWidth = 1.2;
+      ctx.beginPath(); ctx.moveTo(tx, py); ctx.lineTo(tx, py + ph); ctx.stroke();
+      ctx.restore();
+      ctx.font = "8px monospace";
+      ctx.fillStyle = "#cbd5e1";
+      const kCons = Number(((cake.regions || {}).conservation || {}).integral || 0).toFixed(2);
+      const kBand = Number(((cake.regions || {}).bandpass || {}).integral || 0).toFixed(3);
+      const kM4 = Number(((cake.regions || {}).m4 || {}).integral || 0).toFixed(4);
+      ctx.fillText(`Cons=${kCons} Band[0.02,0.35]=${kBand} M4=${kM4}`, px + 3, py + 10);
+
+      const fBars = (cake.fepia_bars || []).slice(0, 4);
+      const maxRad = Math.max(0.05, ...fBars.map(b => Number(b.flip_radius_tv || 0)));
+      const fbTop = py + ph + 8;
+      fBars.forEach((b, bi) => {
+        const by = fbTop + bi * 15;
+        const rad = Number(b.flip_radius_tv || 0);
+        const bw = Math.max(3, (qw - 148) * (rad / maxRad));
+        const isNearest = String(b.option_id) === String(cake.fepia_nearest_flip_option);
+        ctx.font = "8px monospace";
+        ctx.fillStyle = isNearest ? "#facc15" : "#94a3b8";
+        ctx.fillText(String(b.option_id || "").slice(0, 12), q1x + 8, by + 9);
+        ctx.fillStyle = isNearest ? "#facc15" : (b.above_tau ? "#ec4899" : "#64748b");
+        ctx.fillRect(q1x + 86, by + 2, bw, 8);
+        ctx.fillStyle = "#e2e8f0";
+        ctx.fillText(`d=${rad.toFixed(3)}${isNearest ? "*" : ""}`, q1x + 90 + bw, by + 9);
+      });
+
+      // Q2 (Top-Right): Multi-crossing 8x32 polar persistence heatmap ring + L1..L8 Eq.3 h_T(S) norm bars
+      const q2x = pad + qw + gap, q2y = topY;
+      const stab = (pers.stability || {});
+      const q2in = qShell(q2x, q2y, "Q2: 8x32 POLAR PERSISTENCE & Eq.3 h_T", `N=${pers.crossings ?? 16}x | Stab=${Number(stab.stability_index || 0).toFixed(3)}`, "#22d3ee");
+      const q2BodyH = qh - (q2in - q2y) - 6;
+      const ringR = Math.min(qw * 0.21, q2BodyH * 0.46);
+      const rcx = q2x + 12 + ringR, rcy = q2in + q2BodyH * 0.50;
+      const pnorm = pers.polar_persistence_norm || [];
+      if (pnorm.length === 8) {
+        const dAng = (Math.PI * 2) / 32;
+        for (let li = 0; li < 8; li++) {
+          const r0 = ringR * (0.14 + 0.86 * (li / 8));
+          const r1 = ringR * (0.14 + 0.86 * ((li + 1) / 8));
+          const row = pnorm[li] || [];
+          for (let si = 0; si < Math.min(32, row.length); si++) {
+            const val = Number(row[si] || 0);
+            if (val <= 0) continue;
+            const a0 = si * dAng, a1 = (si + 1) * dAng;
+            ctx.beginPath();
+            ctx.arc(rcx, rcy, r1, a0, a1);
+            ctx.arc(rcx, rcy, r0, a1, a0, true);
+            ctx.closePath();
+            const rr = Math.round(58 + 178 * val);
+            const gg = Math.round(142 - 68 * val);
+            const bb = Math.round(250 - 96 * val);
+            ctx.fillStyle = `rgba(${rr},${gg},${bb},${(0.28 + 0.68 * val).toFixed(2)})`;
+            ctx.fill();
+          }
+        }
+      }
+      for (let li = 1; li <= 8; li++) {
+        ctx.beginPath();
+        ctx.arc(rcx, rcy, ringR * (0.14 + 0.86 * (li / 8)), 0, Math.PI * 2);
+        ctx.strokeStyle = "rgba(86,120,165,0.45)";
+        ctx.lineWidth = 0.7;
+        ctx.stroke();
+      }
+      const bx0 = rcx + ringR + 14, bwArea = Math.max(80, q2x + qw - 10 - bx0), by0 = q2in + 8, bhArea = q2BodyH - 22;
+      const norms = eq3.cumulative_l2_norms || eq3.layer_l2_norms || [];
+      const cohs = eq3.layer_coherence_to_final || [];
+      const maxNorm = Math.max(0.5, ...norms.map(v => Number(v || 0)));
+      const slotW = bwArea / 8;
+      ctx.font = "8px monospace";
+      for (let li = 0; li < 8; li++) {
+        const nv = Number(norms[li] || 0);
+        const bh = Math.max(2, (nv / maxNorm) * (bhArea - 10));
+        const sx = bx0 + li * slotW + 2;
+        const sw = Math.max(6, slotW - 5);
+        ctx.fillStyle = li < 4 ? "rgba(59,130,246,0.72)" : "rgba(236,72,153,0.76)";
+        ctx.fillRect(sx, by0 + bhArea - bh, sw, bh);
+        ctx.fillStyle = "#94a3b8";
+        ctx.fillText(`L${li + 1}`, sx, by0 + bhArea + 10);
+      }
+      if (cohs.length) {
+        ctx.beginPath();
+        cohs.slice(0, 8).forEach((cvVal, li) => {
+          const sx = bx0 + (li + 0.5) * slotW;
+          const sy = by0 + (bhArea - 8) * (1 - Math.max(0, Math.min(1, Number(cvVal || 0))));
+          if (li === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
+        });
+        ctx.strokeStyle = "#facc15";
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+      }
+      ctx.fillStyle = "#cbd5e1";
+      ctx.fillText(`|h_8|=${Number(eq3.final_layer_norm || 0).toFixed(2)} coh=${Number(eq3.mean_coherence || 0).toFixed(2)}`, bx0, by0 + 8);
+
+      // Q3 (Bottom-Left): 40 MHz par4 nibbles + lcb_decoder.vhd FSM + 2-bit silent-alias fault heatmap (XOR 0x12 bits 1,4)
+      const q3x = pad, q3y = topY + qh + gap;
+      const aPct = (Number(alias.silent_alias_rate_of_weight4 || 0.970588) * 100).toFixed(2);
+      const q3in = qShell(q3x, q3y, "Q3: 40MHz par4 FSM & 2-BIT ALIAS HEATMAP", `${alias.two_bit_silent_aliases ?? 1056}/${alias.two_bit_weight4_preserving ?? 1088} (${aPct}%)`, "#ec4899");
+      const cycles = (rtl.cycles || []).slice(0, 16);
+      const nCyc = Math.max(1, cycles.length);
+      const cx0 = q3x + 8, cw = qw - 16, cwStep = cw / nCyc;
+      const fsmAbbr = { Nibble0: "N0", Symbol0: "S0", WaitK1: "K1", WaitTag: "WT", WaitCmd: "WC", K2WaitSymbol1: "K2", K3WaitSymbol1: "K3", UnlockedOrError: "ER" };
+      cycles.forEach((c, ci) => {
+        const bx = cx0 + ci * cwStep + 1, bwC = Math.max(6, cwStep - 2);
+        const err = !!(c.dec_err || c.frame_err || c.state === "UnlockedOrError");
+        const col = err ? "#ef4444" : ((c.k3_go || c.cbus_valid) ? "#ec4899" : ((c.l0a_pulse || c.bcr_pulse) ? "#3b82f6" : "#475569"));
+        ctx.fillStyle = col + "38";
+        ctx.fillRect(bx, q3in + 2, bwC, 15);
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 1;
+        ctx.strokeRect(bx, q3in + 2, bwC, 15);
+        ctx.font = "bold 8.5px monospace";
+        ctx.fillStyle = "#f8fafc";
+        ctx.fillText(String(c.par4_hex || "0"), bx + 3, q3in + 13);
+        ctx.font = "7.5px monospace";
+        ctx.fillStyle = err ? "#ef4444" : "#94a3b8";
+        ctx.fillText(fsmAbbr[c.nstate] || String(c.nstate || "").slice(0, 2), bx + 2, q3in + 26);
+      });
+
+      const hmapFrames = (rtl.bit_fault_heatmap || []).slice(0, 4);
+      const hmY = q3in + 32;
+      const bitW = Math.max(8, (cw - 66) / 16);
+      ctx.font = "8px monospace";
+      hmapFrames.forEach((hf, fi) => {
+        const ry = hmY + fi * 16;
+        ctx.fillStyle = "#94a3b8";
+        ctx.fillText(`F${fi} ${(hf.hex_pair || ["00", "00"]).join(" ")}`, cx0, ry + 10);
+        const syms = hf.symbols || [];
+        syms.slice(0, 2).forEach((sym, si) => {
+          (sym.bits_msb_to_lsb || []).forEach((binfo, bi) => {
+            const prob = Number(binfo.two_bit_silent_alias_prob || 0);
+            const cross = !!binfo.worst_case_control_crossover;
+            const isXor12 = (binfo.bit_index === 1 || binfo.bit_index === 4) && !!sym.is_control;
+            const bx = cx0 + 62 + (si * 8 + bi) * bitW + (si === 1 ? 4 : 0);
+            ctx.fillStyle = cross ? `rgba(239,68,68,${(0.35 + 0.60 * prob).toFixed(2)})` : `rgba(245,158,11,${(0.18 + 0.72 * prob).toFixed(2)})`;
+            ctx.fillRect(bx, ry + 1, Math.max(4, bitW - 2), 12);
+            if (isXor12) {
+              ctx.strokeStyle = "#facc15";
+              ctx.lineWidth = 1.2;
+              ctx.strokeRect(bx, ry + 1, Math.max(4, bitW - 2), 12);
+            }
+            ctx.fillStyle = "#f8fafc";
+            ctx.fillText(String(binfo.bit_value ?? 0), bx + 2, ry + 10);
+          });
+        });
+      });
+
+      const bd = alias.breakdown || {};
+      ctx.font = "8px monospace";
+      ctx.fillStyle = "#facc15";
+      ctx.fillText(`XOR 0x12 bits (1,4): C->C=${bd.control_to_control ?? 4} | D->D=${bd.data_to_data ?? 936} D->C=${bd.data_to_control ?? 58} C->D=${bd.control_to_data ?? 58} | 1b=544/544`, cx0, q3y + qh - 7);
+
+      // Q4 (Bottom-Right): Eq.7 NMK rival-attractor conflict_alert + Thm.15 D_K bars + prc_k3 1/4 vs 4/4 witness
+      const q4x = pad + qw + gap, q4y = topY + qh + gap;
+      const alertOn = !!eq7.conflict_alert;
+      const q4Accent = alertOn ? "#ef4444" : "#22c55e";
+      const q4in = qShell(q4x, q4y, "Q4: Eq.7 NMK, Thm.15 D_K & prc_k3", alertOn ? "CONFLICT_ALERT" : String(eq7.scanner_state || "CLEAR"), q4Accent);
+      const redMat = eq7.reduced_option_density || [];
+      const mSz = Math.max(1, redMat.length);
+      const matSide = Math.min(qw * 0.30, qh - (q4in - q4y) - 36);
+      const mx0 = q4x + 8, my0 = q4in + 4, cSz = matSide / mSz;
+      const maxEnt = Math.max(1e-6, ...redMat.flat().map(v => Math.abs(Number(v || 0))));
+      redMat.forEach((row, ri) => {
+        row.forEach((val, ci) => {
+          const mag = Math.min(1, Math.abs(Number(val || 0)) / maxEnt);
+          ctx.fillStyle = (ri === ci ? `rgba(236,72,153,${(0.18 + 0.78 * mag).toFixed(2)})` : `rgba(59,130,246,${(0.18 + 0.78 * mag).toFixed(2)})`);
+          ctx.fillRect(mx0 + ci * cSz, my0 + ri * cSz, Math.max(2, cSz - 1), Math.max(2, cSz - 1));
+        });
+      });
+
+      const rx0 = mx0 + matSide + 12, rw = Math.max(90, q4x + qw - 10 - rx0);
+      const dkBars = [
+        ["L1-L4 vs L5-L8", Number(thmLayer.d_k || 0), "#3b82f6"],
+        ["2016 vs felix", Number(thmRev.d_k || 0), "#ec4899"],
+        ["Multi-Cross L", Number(stab.layer_cross_crossing_dk || 0), "#22d3ee"],
+      ];
+      const maxDk = Math.max(0.10, ...dkBars.map(x => x[1]));
+      ctx.font = "8.5px monospace";
+      dkBars.forEach(([lbl, val, col], di) => {
+        const dy = my0 + di * 22;
+        ctx.fillStyle = "#e2e8f0";
+        ctx.fillText(`${lbl}: D_K=${val.toFixed(4)}`, rx0, dy + 8);
+        ctx.fillStyle = "#1e293b";
+        ctx.fillRect(rx0, dy + 11, rw, 7);
+        ctx.fillStyle = col;
+        ctx.fillRect(rx0, dy + 11, Math.max(3, rw * Math.min(1, val / maxDk)), 7);
+      });
+      ctx.fillStyle = "#cbd5e1";
+      ctx.fillText(`NMK t0=${Number(eq7.nmk_t0 || 0).toFixed(2)} -> t.25=${Number(eq7.nmk_scalar || 0).toFixed(2)} -> t1=${Number(eq7.nmk_t1 || 0).toFixed(2)}`, rx0, my0 + 76);
+      ctx.fillText(`Rivals: ${(eq7.rival_pair || []).join(" vs ").slice(0, 26)}`, rx0, my0 + 89);
+
+      const k3w = rtl.prc_k3_witness || {};
+      const k3Slots = k3w.slots || [];
+      const k3Y = q4y + qh - 24;
+      ctx.fillStyle = "#facc15";
+      ctx.fillText(`prc_k3: Orig ${k3w.orig_2016_delivered_count ?? 1}/4 vs Patch ${k3w.patched_delivered_count ?? 4}/4`, q4x + 8, k3Y + 12);
+      k3Slots.forEach((sl, si) => {
+        const sx = q4x + 216 + si * 34;
+        ctx.fillStyle = sl.orig_2016_delivered ? "#22c55e" : "#ef4444";
+        ctx.fillRect(sx, k3Y + 1, 14, 12);
+        ctx.fillStyle = sl.patched_delivered ? "#22c55e" : "#ef4444";
+        ctx.fillRect(sx + 15, k3Y + 1, 14, 12);
+        ctx.fillStyle = "#090b11";
+        ctx.font = "bold 7.5px monospace";
+        ctx.fillText(String(sl.bc_bits || ""), sx + 2, k3Y + 10);
+      });
+
+      ctx.font = "8px monospace";
+      ctx.fillStyle = "#94a3b8";
+      ctx.fillText(`Nuclide Research ||| ${bundle.contract || "gem-cern-deep-exposure/v1.0"} | SHA-384 ${receipt.slice(0, 24)} | Advisory Computational Research Only`, 10, H - 4);
+    };
+
+    window.runCernDeepExposure = async (doExport = false) => {
+      if (!IS_HTTP) return;
+      const mode = (document.getElementById("expo-mode") || {}).value || "helios_twin";
+      const idx = Math.max(0, Number((document.getElementById("expo-index") || {}).value || 177));
+      const crossings = Math.max(1, Math.min(48, Number((document.getElementById("expo-crossings") || {}).value || 16)));
+      const rev = (document.getElementById("expo-rev") || {}).value || "felix";
+      const asic = (document.getElementById("expo-asic") || {}).value || "ABC";
+      const rawIn = ((document.getElementById("expo-lcb-in") || {}).value || "").trim();
+      const pill = document.getElementById("expo-status-pill");
+      const meta = document.getElementById("cern-exposure-meta");
+      if (pill) pill.textContent = doExport ? "Running & Exporting PT2 + VDI..." : "Computing Layers 1-3...";
+      try {
+        let qs = `mode=${encodeURIComponent(mode)}&index=${idx}&seed=20261106&field=2.0&crossings=${crossings}&rev=${encodeURIComponent(rev)}&asic=${encodeURIComponent(asic)}`;
+        if (rawIn) qs += `&input=${encodeURIComponent(rawIn)}`;
+        if (doExport) qs += "&export=1";
+        const r = await fetch(`/api/rome/cern/exposure?${qs}`);
+        const d = await r.json();
+        if (!r.ok || d.error) {
+          if (pill) pill.textContent = "Error";
+          if (meta) meta.textContent = `Deep Exposure error: ${d.error || r.status}`;
+          return;
+        }
+        window.drawCernExposureCanvas(d);
+        const l1 = d.layer1 || {}, l2 = d.layer2 || {}, l3 = d.layer3 || {};
+        const eq3 = l1.eq3_layer_trajectory || {}, eq7 = l1.eq7_bipartite_nmk || {};
+        const tL = l1.thm15_cross_layer_dk || {}, tR = l1.thm15_cross_revision_dk || {};
+        const al = l1.lcb_two_bit_alias_audit || {}, ck = l2.layer_cake_curve || {}, ps = l2.multi_crossing_persistence || {}, rt = l3.rtl_bitstream || {};
+        const k3w = rt.prc_k3_witness || {};
+        if (pill) pill.textContent = `${d.frame_id} | ${eq7.scanner_state || "OK"} | SHA-384 ${String(d.receipt_sha384 || "").slice(0, 10)}`;
+        const lines = [
+          `=== DEEP EXPOSURE X-RAY (${d.frame_id} | mode=${d.mode} | rev=${d.lcb_revision}/${d.asic} | crossings=${d.crossings}) ===`,
+          `IMMUTABLE RECORD (SHA-384) : ${d.receipt_sha384}`,
+          `Q1 Layer-Cake & FEPIA      : A_tau=${ck.a_tau} | Phi4=${ck.phi4} | K_band=${((ck.regions||{}).bandpass||{}).integral} | Fubini err=${ck.max_fubini_error} | Nearest=${ck.fepia_nearest_flip_option} (d_TV=${ck.fepia_nearest_flip_tv})`,
+          `Q2 Persistence & Eq.3 h_T  : ${ps.crossings}x crossings (${ps.total_hits} hits, peak=${ps.polar_max_cell_hits}) | |h_8|=${eq3.final_layer_norm} | mean_coh=${eq3.mean_coherence} | stab=${(ps.stability||{}).stability_index}`,
+          `Q3 40MHz LCB RTL & 2-Bit   : ${rt.frame_count} frames (${rt.cycle_count} cycles) | 1-bit=${al.one_bit_flips_caught}/${al.one_bit_flips_total} (100%) | 2-bit silent=${al.two_bit_silent_aliases}/${al.two_bit_weight4_preserving} (${(Number(al.silent_alias_rate_of_weight4||0)*100).toFixed(2)}%) | C->C XOR 0x12 (1,4)=${(al.breakdown||{}).control_to_control}`,
+          `Q4 Eq.7 NMK & Thm.15 D_K   : NMK=${eq7.nmk_scalar} [t0=${eq7.nmk_t0} -> t1=${eq7.nmk_t1}] conflict_alert=${eq7.conflict_alert} (${eq7.scanner_state}) | D_K(L1-4/L5-8)=${tL.d_k} | D_K(2016/felix)=${tR.d_k} | prc_k3=${k3w.orig_2016_delivered_count}/4 -> ${k3w.patched_delivered_count}/4`,
+        ];
+        if (d.export) {
+          const ex = d.export;
+          lines.push(`EXPORTED SHOWCASE          : ok=${ex.ok} | VDI bit_exact=${(ex.vdi_verification||{}).meta_replay_bit_exact} | PT2=${(ex.pt2_verification||{}).ptp_filename} (${(ex.pt2_verification||{}).slide_count} slides)${ex.dos_sync ? " | DOS=" + ex.dos_sync.dos_open_path : ""}`);
+          lines.push(`  Cairo PNG : ${(ex.artifacts||{}).cairo_png}`);
+          lines.push(`  PT 2.0    : ${(ex.artifacts||{}).pt2_ptp}`);
+        }
+        if (meta) meta.textContent = lines.join("\\n");
+      } catch (err) {
+        if (pill) pill.textContent = "Fetch error";
+        if (meta) meta.textContent = `Deep Exposure fetch error: ${err}`;
+      }
+    };
+
+    window.exportCernDeepExposure = async () => {
+      if (!IS_HTTP) return;
+      const mode = (document.getElementById("expo-mode") || {}).value || "helios_twin";
+      const idx = Math.max(0, Number((document.getElementById("expo-index") || {}).value || 177));
+      const crossings = Math.max(1, Math.min(48, Number((document.getElementById("expo-crossings") || {}).value || 16)));
+      const rev = (document.getElementById("expo-rev") || {}).value || "felix";
+      const asic = (document.getElementById("expo-asic") || {}).value || "ABC";
+      const rawIn = ((document.getElementById("expo-lcb-in") || {}).value || "").trim();
+      const pill = document.getElementById("expo-status-pill");
+      const meta = document.getElementById("cern-exposure-meta");
+      if (pill) pill.textContent = "Exporting PyCairo + C99 VDI + EXPOXRAY.PTP...";
+      try {
+        const r = await fetch("/api/rome/cern/exposure/export", {
+          method: "POST",
+          headers: {"Content-Type": "application/json"},
+          body: JSON.stringify({ mode, index: idx, seed: 20261106, field: 2.0, crossings, rev, asic, input: rawIn, sync_pt2: true }),
+        });
+        const ex = await r.json();
+        if (!r.ok || !ex.ok) {
+          if (pill) pill.textContent = "Export failed";
+          if (meta) meta.textContent = `Export failed: ${ex.error || JSON.stringify(ex)}`;
+          return;
+        }
+        if (pill) pill.textContent = `Exported EXPOXRAY.PTP (VDI bit_exact=${(ex.vdi_verification||{}).meta_replay_bit_exact})`;
+        PT2_DECK_CACHE = null;
+        if (meta) {
+          meta.textContent = [
+            `=== EXPORTED DEEP EXPOSURE X-RAY SHOWCASE (${ex.frame_id}) ===`,
+            `Status        : ok=${ex.ok} | SHA-384 ${ex.receipt_sha384}`,
+            `PyCairo       : ${(ex.artifacts||{}).cairo_png} | ${(ex.artifacts||{}).cairo_pdf}`,
+            `C99 GEM VDI   : bit_exact=${(ex.vdi_verification||{}).meta_replay_bit_exact} | ${(ex.artifacts||{}).vdi_gem} | ${(ex.artifacts||{}).vdi_svg}`,
+            `PT 2.0 Deck   : ${(ex.pt2_verification||{}).ptp_filename} (${(ex.pt2_verification||{}).slide_count} slides, trailing=${(ex.pt2_verification||{}).trailing_bytes})`,
+            `DOSBox Sync   : ${ex.dos_sync ? ex.dos_sync.dos_open_path + " -> " + ex.dos_sync.host_ptp_path : "host only"}`,
+          ].join("\\n");
+        }
+      } catch (err) {
+        if (pill) pill.textContent = "Export error";
+        if (meta) meta.textContent = `Export error: ${err}`;
+      }
+    };
 
     window.loadPt2Desk = async () => {
       if (!IS_HTTP) return;
@@ -5657,6 +6195,27 @@ def _build_lcb_llm_wire_payload(
         fault_frame=int(fault_frame),
     )
     res["codebook_proof"] = glcb.verify_lcb_codebook_dc_balance()
+    try:
+        from caustic.cern_metacognition import summarize_lcb_anomaly_badges
+
+        wire_pairs = [
+            (
+                ((fr.get("symbols") or [{}, {}])[0] or {}).get("hex", "47"),
+                ((fr.get("symbols") or [{}, {}])[1] or {}).get("hex", "55"),
+            )
+            for fr in (res.get("frames") or [])
+        ]
+        if wire_pairs:
+            ab = summarize_lcb_anomaly_badges(wire_pairs, asic="ABC", revision="2016", tau=float(tau))
+            fb_by_idx = {int(fb["index"]): fb for fb in ab["frame_badges"]}
+            for idx_f, fr in enumerate(res.get("frames") or []):
+                fb = fb_by_idx.get(int(fr.get("index", idx_f)))
+                if fb is not None:
+                    fr["metacog"] = fb
+            res["tau"] = float(tau)
+            res["anomaly_badges"] = ab
+    except Exception:
+        pass
     return res
 
 
@@ -5901,6 +6460,7 @@ def make_handler(worlds_dir: Path):
                             "idea_vault": giv is not None,
                             "pt2_live_bridge": gpt is not None,
                             "cern_merger": gcm is not None,
+                            "cern_deep_exposure": gcde is not None,
                         },
                         "safety_invariants": dict(inv),
                         **inv,
@@ -6014,6 +6574,54 @@ def make_handler(worlds_dir: Path):
                 except Exception as exc:
                     self._send_json(HTTPStatus.BAD_REQUEST, _error_json(exc))
                 return
+            if path == "/api/rome/cern/exposure":
+                if gcde is None:
+                    self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, _error_json("gem_cern_deep_exposure unavailable"))
+                    return
+                qs = parse_qs(parsed.query)
+                try:
+                    mode = (qs.get("mode", ["helios_twin"])[0] or "helios_twin").strip().lower()
+                    index = max(0, int(qs.get("index", ["177"])[0] or 177))
+                    seed = int(qs.get("seed", ["20261106"])[0] or 20261106)
+                    field = float(qs.get("field", ["2.0"])[0] or 2.0)
+                    crossings = max(1, min(48, int(qs.get("crossings", ["16"])[0] or 16)))
+                    rev = (qs.get("rev", qs.get("revision", ["felix"]))[0] or "felix").strip().lower()
+                    asic = (qs.get("asic", ["ABC"])[0] or "ABC").strip().upper()
+                    tau = float(qs.get("tau", ["0.12"])[0] or 0.12)
+                    raw_in = (qs.get("input", [""])[0] or "").strip()
+                    lcb_pairs = None
+                    if raw_in:
+                        parsed_pairs = []
+                        for seg in raw_in.replace(";", ",").split(","):
+                            toks = seg.strip().split()
+                            if len(toks) == 2:
+                                parsed_pairs.append((toks[0], toks[1]))
+                        if parsed_pairs:
+                            lcb_pairs = parsed_pairs
+                    bundle = gcde.build_deep_exposure_bundle(
+                        mode=mode,
+                        index=index,
+                        seed=seed,
+                        field_t=field,
+                        crossings=crossings,
+                        lcb_pairs=lcb_pairs,
+                        lcb_revision=rev,
+                        asic=asic,
+                        tau=tau,
+                    )
+                    do_exp = (qs.get("export", ["0"])[0] or "0").strip().lower() in ("1", "true", "yes")
+                    if do_exp:
+                        out_dir = Path.home() / "presentation-team" / "cern_deep_exposure"
+                        dos_dir = Path.home() / "proprietary" / "nuclide-gem-core47-ai" / "floppy_vault" / "pt2_dos_drive" / "PT"
+                        bundle["export"] = gcde.export_deep_exposure_showcase(
+                            bundle,
+                            out_dir,
+                            sync_pt2_dos_dir=dos_dir if dos_dir.is_dir() else None,
+                        )
+                    self._send_json(HTTPStatus.OK, bundle)
+                except Exception as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, _error_json(exc))
+                return
             if path == "/api/rome/cern/metacog":
                 try:
                     from caustic.cern_metacognition import evaluate_all_cern_metacognition
@@ -6111,6 +6719,7 @@ def make_handler(worlds_dir: Path):
                             asic = (qs.get("asic", ["ABC"])[0] or "ABC").strip().upper()
                             rev_raw = (qs.get("rev", qs.get("revision", [""]))[0] or "").strip().lower()
                             rev = rev_raw if rev_raw else ("felix" if proto in ("lcb-felix", "lcb_felix") else "2016")
+                            tau = float(qs.get("tau", ["0.12"])[0] or 0.12)
                             demo_key = "lcb-felix-nominal" if rev == "felix" else "lcb-nominal"
                             pairs = []
                             if raw_in:
@@ -6120,14 +6729,29 @@ def make_handler(worlds_dir: Path):
                                         pairs.append((toks[0], toks[1]))
                             if not pairs:
                                 pairs = [tuple(p) for p in ckp.protocol_demonstrations()[demo_key]["pairs"]]
+                            frames = ckp.decode_lcb_stream(pairs, asic=asic, revision=rev)
+                            anomaly_badges = None
+                            try:
+                                from caustic.cern_metacognition import summarize_lcb_anomaly_badges
+
+                                anomaly_badges = summarize_lcb_anomaly_badges(pairs, asic=asic, revision=rev, tau=tau)
+                                fb_by_idx = {int(fb["index"]): fb for fb in anomaly_badges["frame_badges"]}
+                                for fr in frames:
+                                    fb = fb_by_idx.get(int(fr.get("index", -1)))
+                                    if fb is not None:
+                                        fr["metacog"] = fb
+                            except Exception:
+                                anomaly_badges = None
                             self._send_json(
                                 HTTPStatus.OK,
                                 {
                                     "protocol": "LCB 8b/6b",
                                     "revision": rev,
                                     "asic": asic,
-                                    "frames": ckp.decode_lcb_stream(pairs, asic=asic, revision=rev),
-                                    "metacognition": ckp.evaluate_lcb_stream_metacognition(pairs, asic=asic),
+                                    "tau": tau,
+                                    "frames": frames,
+                                    "metacognition": ckp.evaluate_lcb_stream_metacognition(pairs, asic=asic, tau=tau),
+                                    "anomaly_badges": anomaly_badges,
                                 },
                             )
                         return
@@ -6520,6 +7144,52 @@ def make_handler(worlds_dir: Path):
                     lim = _bounded_int(body, "limit", 8)
                     tau = _finite_float(body, "tau", 0.12)
                     self._send_json(HTTPStatus.OK, _push_lcb_stream_to_bar0(session_id=sid, limit=lim, tau=tau))
+                except Exception as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, _error_json(exc))
+                return
+            if path == "/api/rome/cern/exposure/export":
+                if gcde is None:
+                    self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, _error_json("gem_cern_deep_exposure unavailable"))
+                    return
+                try:
+                    mode = _body_str(body, "mode", default="helios_twin").lower()
+                    index = max(0, int(body.get("index", 177) or 0))
+                    seed = int(body.get("seed", 20261106) or 20261106)
+                    field = _finite_float(body, "field", 2.0)
+                    crossings = max(1, min(48, int(body.get("crossings", 16) or 16)))
+                    rev = _body_str(body, "rev", default=_body_str(body, "revision", default="felix")).lower()
+                    asic = _body_str(body, "asic", default="ABC").upper()
+                    tau = _finite_float(body, "tau", 0.12)
+                    raw_in = _body_str(body, "input", default="").strip()
+                    sync_pt2 = bool(body.get("sync_pt2", True))
+                    lcb_pairs = None
+                    if raw_in:
+                        parsed_pairs = []
+                        for seg in raw_in.replace(";", ",").split(","):
+                            toks = seg.strip().split()
+                            if len(toks) == 2:
+                                parsed_pairs.append((toks[0], toks[1]))
+                        if parsed_pairs:
+                            lcb_pairs = parsed_pairs
+                    bundle = gcde.build_deep_exposure_bundle(
+                        mode=mode,
+                        index=index,
+                        seed=seed,
+                        field_t=field,
+                        crossings=crossings,
+                        lcb_pairs=lcb_pairs,
+                        lcb_revision=rev,
+                        asic=asic,
+                        tau=tau,
+                    )
+                    out_dir = Path.home() / "presentation-team" / "cern_deep_exposure"
+                    dos_dir = Path.home() / "proprietary" / "nuclide-gem-core47-ai" / "floppy_vault" / "pt2_dos_drive" / "PT"
+                    res = gcde.export_deep_exposure_showcase(
+                        bundle,
+                        out_dir,
+                        sync_pt2_dos_dir=dos_dir if (sync_pt2 and dos_dir.is_dir()) else None,
+                    )
+                    self._send_json(HTTPStatus.OK, res)
                 except Exception as exc:
                     self._send_json(HTTPStatus.BAD_REQUEST, _error_json(exc))
                 return
