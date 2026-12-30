@@ -18,6 +18,8 @@
 #include "dri_comms_v2.h"
 #include "dri_flexos_async.h"
 #include "dri_flexos_net_v86.h"
+#include "dri_lcb_8b6b.h"
+#include "dri_lcb_acoustic.h"
 #include "dri_sid_debug.h"
 
 #include <stdio.h>
@@ -226,12 +228,51 @@ int main(int argc, char **argv) {
     uint32_t mask = 0u;
     uint32_t passed = run_pixel7_12_bist(&mask);
     uint32_t parity_crc = run_pixel7_ai_lockstep_crc();
+    uint32_t lcb_valid = 0u, lcb_err = 0u;
+    uint32_t lcb_digest = dri_lcb_exhaustive_65536_digest(5u, 0u, &lcb_valid, &lcb_err);
+    uint32_t lcb_cons_ok = 0u, lcb_q9_ok = 0u, lcb_acoustic_ok = 0u;
+    {
+        dri_lcb_fsm_t fa, fb;
+        dri_lcb_consensus_out_t cout;
+        dri_lcb_fsm_init(&fa, 5u, 0u);
+        dri_lcb_fsm_init(&fb, 5u, 0u);
+        dri_lcb_consensus_step(&fa, 0x1Eu, 0xA5u, &fb, 0x6Au, 0x65u, &cout);
+        lcb_cons_ok = (cout.consensus_state == DRI_LCB_STATE_FAIL_CLOSED &&
+                       cout.consensus_cap_mask == 0x00u &&
+                       cout.overconfident_caught == 1u) ? 1u : 0u;
+    }
+    {
+        dri_lcb_fsm_t ql[DRI_LCB_QUORUM9_LANES];
+        const uint8_t qb0[9] = {0x1Eu,0x1Eu,0x1Eu,0x6Au,0x1Eu,0x1Eu,0x1Eu,0x1Eu,0x1Eu};
+        const uint8_t qb1[9] = {0xA5u,0xA5u,0xA5u,0x65u,0xA5u,0xA5u,0xA5u,0xA5u,0xA5u};
+        dri_lcb_quorum9_out_t qout;
+        uint32_t qi;
+        for (qi = 0u; qi < DRI_LCB_QUORUM9_LANES; ++qi) {
+            dri_lcb_fsm_init(&ql[qi], 5u, 0u);
+        }
+        dri_lcb_quorum9_step(ql, qb0, qb1, 5u, &qout);
+        lcb_q9_ok = (qout.mono_veto == 1u &&
+                     qout.quorum_state == DRI_LCB_STATE_FAIL_CLOSED &&
+                     qout.quorum_cap_mask == 0x00u) ? 1u : 0u;
+    }
+    {
+        static int16_t pcm[DRI_LCB_ACOUSTIC_FRAME_SAMPLES];
+        dri_lcb_fsm_t afsm;
+        dri_lcb_acoustic_rx_t arx;
+        size_t n = dri_lcb_acoustic_modulate_frame(0x1Eu, 0xA5u, 20000, pcm, DRI_LCB_ACOUSTIC_FRAME_SAMPLES);
+        dri_lcb_fsm_init(&afsm, 5u, 0u);
+        int32_t rc = dri_lcb_acoustic_demodulate_and_gate(pcm, n, &afsm, &arx);
+        lcb_acoustic_ok = (rc == 0 && arx.preamble_ok == 1u &&
+                           arx.rx_b0 == 0x1Eu && arx.rx_b1 == 0xA5u &&
+                           arx.gate_out.next_state == DRI_LCB_STATE_ACTIVE &&
+                           arx.gate_out.star_ack == DRI_LCB_STAR_ACK_COMMIT) ? 1u : 0u;
+    }
     int json_only = (argc > 1 && (strcmp(argv[1], "--bist-json") == 0 || strcmp(argv[1], "--ai-star-leaf") == 0));
 
     if (!json_only) {
         printf("Nuclide Research ||| GEM Core-47 AI Native ARM64 (Google Pixel 7 Tensor G2)\n");
-        printf("BIST=%u/13 (mask=0x%04X) | Zero-Heap C99 | Zero Carrier/eSIM Writes | ABI %s\n",
-               passed, mask, DRI_ABI_VERSION_STR);
+        printf("BIST=%u/13 (mask=0x%04X) | LCB65536=0x%08X | Q9=%u | ACOUSTIC=%u | ABI %s\n",
+               passed, mask, lcb_digest, lcb_q9_ok, lcb_acoustic_ok, DRI_ABI_VERSION_STR);
     }
     printf("BOOT_RECEIPT:{\"contract\":\"gem-core47-ai-pixel7-arm64/v2.0\",\"arch\":\"aarch64\",\"abi\":\"%s\","
            "\"bist_passed\":%u,\"bist_total\":13,\"bist_mask\":%u,"
@@ -240,6 +281,8 @@ int main(int argc, char **argv) {
            "\"ai_intuition_ctl\":\"0x%08X\",\"taint_cap_ctl\":\"0x%08X\","
            "\"cam_r3_status\":\"0x%08X\",\"tsallis_bandpass\":\"0x%08X\","
            "\"star_edge_ctl\":\"0x%08X\",\"ai_lockstep_crc32c\":\"0x%08X\","
+           "\"lcb_65536_digest\":\"0x%08X\",\"lcb_valid_pairs\":%u,\"lcb_err_pairs\":%u,"
+           "\"lcb_consensus_ok\":%s,\"lcb_quorum9_ok\":%s,\"lcb_acoustic_ok\":%s,"
            "\"zero_carrier_esim_writes\":true,\"heap_bytes\":0,"
            "\"advisory_only\":true,\"clinical_action_authorized\":false,\"cure_claim\":false,"
            "\"wet_lab_validation_required\":true,\"sentience_claimed\":false,"
@@ -256,6 +299,10 @@ int main(int argc, char **argv) {
            dri_ai_cam_r3_status_reg(&g_ai),
            dri_ai_tsallis_bandpass_reg(&g_ai),
            dri_ai_star_edge_ctl_reg(&g_ai),
-           parity_crc);
-    return (passed == 13u) ? 0 : 1;
+           parity_crc,
+           lcb_digest, lcb_valid, lcb_err,
+           lcb_cons_ok ? "true" : "false",
+           lcb_q9_ok ? "true" : "false",
+           lcb_acoustic_ok ? "true" : "false");
+    return (passed == 13u && lcb_digest == 0x780111AFu && lcb_cons_ok && lcb_q9_ok && lcb_acoustic_ok) ? 0 : 1;
 }

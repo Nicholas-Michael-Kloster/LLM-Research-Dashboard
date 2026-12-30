@@ -29,6 +29,7 @@
 
 #include "dri_access_btree.h"
 #include "dri_ai_intuitive.h"
+#include "dri_lcb_8b6b.h"
 #include "dri_cb80_bcd.h"
 #include "dri_ccpm20_xios.h"
 #include "dri_ccpm31_xios.h"
@@ -82,6 +83,9 @@ static dri_cb80_str_pool_t      g_cb80_pool;
 static dri_sid_ctx_t            g_sid;
 static dri_comms_ctx_t          g_comms;
 static dri_ai_ctx_t             g_ai;
+static uint32_t                 g_lcb_digest = 0u;
+static uint32_t                 g_lcb_valid_pairs = 0u;
+static uint32_t                 g_lcb_quorum9_ok = 0u;
 static dri_spsc_ring_t          g_spsc;
 static gem_mpm_bist_t           g_mpm_bist;
 static dri_vdi_ctx_t            g_gem_vdi;
@@ -673,6 +677,26 @@ static void run_all_12_subsystems_bist(void) {
         passed++;
     }
 
+    /* Layer 4 Bare-Metal Ring-0 LCB 8b/6b Wire Gate + 9-Sister Quorum Proof */
+    {
+        uint32_t lcb_valid = 0u, lcb_err = 0u;
+        dri_lcb_fsm_t q_lanes[DRI_LCB_QUORUM9_LANES];
+        const uint8_t qb0[9] = {0x1Eu,0x1Eu,0x1Eu,0x6Au,0x1Eu,0x1Eu,0x1Eu,0x1Eu,0x1Eu};
+        const uint8_t qb1[9] = {0xA5u,0xA5u,0xA5u,0x65u,0xA5u,0xA5u,0xA5u,0xA5u,0xA5u};
+        dri_lcb_quorum9_out_t qout;
+        uint32_t qi;
+        g_lcb_digest = dri_lcb_exhaustive_65536_digest(5u, 0u, &lcb_valid, &lcb_err);
+        g_lcb_valid_pairs = lcb_valid;
+        for (qi = 0u; qi < DRI_LCB_QUORUM9_LANES; ++qi) {
+            dri_lcb_fsm_init(&q_lanes[qi], 5u, 0u);
+        }
+        dri_lcb_quorum9_step(q_lanes, qb0, qb1, 5u, &qout);
+        g_lcb_quorum9_ok = (g_lcb_digest == 0x780111AFu && lcb_valid == 4360u &&
+                            lcb_err == 61176u && qout.mono_veto == 1u &&
+                            qout.quorum_state == DRI_LCB_STATE_FAIL_CLOSED &&
+                            qout.quorum_cap_mask == 0x00u) ? 1u : 0u;
+    }
+
     g_bist_mask = mask;
     g_bist_passed = passed;
 }
@@ -934,7 +958,18 @@ static void emit_ai_json(const char *tag) {
     com1_puts(hex_ts);
     com1_puts("\",\"star_edge_ctl\":\"");
     com1_puts(hex_star);
-    com1_puts("\",\"advisory_only\":true,\"clinical_action_authorized\":false,\"cure_claim\":false,\"wet_lab_validation_required\":true,\"sentience_claimed\":false,\"zoe_clone_claimed\":false,\"l5_agi_qualified\":false}\n");
+    {
+        char hex_lcb[16], dec_valid[16];
+        fmt_u32_hex(g_lcb_digest, hex_lcb);
+        fmt_u32_dec(g_lcb_valid_pairs, dec_valid);
+        com1_puts("\",\"lcb_65536_digest\":\"");
+        com1_puts(hex_lcb);
+        com1_puts("\",\"lcb_valid_pairs\":");
+        com1_puts(dec_valid);
+        com1_puts(",\"lcb_quorum9_mono_veto_ok\":");
+        com1_puts(g_lcb_quorum9_ok ? "true" : "false");
+    }
+    com1_puts(",\"advisory_only\":true,\"clinical_action_authorized\":false,\"cure_claim\":false,\"wet_lab_validation_required\":true,\"sentience_claimed\":false,\"zoe_clone_claimed\":false,\"l5_agi_qualified\":false}\n");
 }
 
 /* =========================================================================

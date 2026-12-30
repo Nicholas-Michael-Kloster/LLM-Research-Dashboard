@@ -18,6 +18,7 @@
 
 #include "dri_access_btree.h"
 #include "dri_ai_intuitive.h"
+#include "dri_lcb_8b6b.h"
 #include "dri_cb80_bcd.h"
 #include "dri_ccpm20_xios.h"
 #include "dri_ccpm31_xios.h"
@@ -64,6 +65,8 @@ static dri_cb80_str_pool_t      g_cb80_pool;
 static dri_sid_ctx_t            g_sid;
 static dri_comms_ctx_t          g_comms;
 static dri_ai_ctx_t             g_ai;
+static uint32_t                 g_lcb_digest = 0u;
+static uint32_t                 g_lcb_quorum9_ok = 0u;
 static dri_spsc_ring_t          g_spsc;
 static gem_mpm_bist_t           g_mpm_bist;
 
@@ -321,6 +324,22 @@ static void run_all_12_arm64_bist(void) {
         mask |= (1u << 12);
         passed++;
     }
+    {
+        uint32_t lcb_valid = 0u, lcb_err = 0u;
+        dri_lcb_fsm_t q_lanes[DRI_LCB_QUORUM9_LANES];
+        const uint8_t qb0[9] = {0x1Eu,0x1Eu,0x1Eu,0x6Au,0x1Eu,0x1Eu,0x1Eu,0x1Eu,0x1Eu};
+        const uint8_t qb1[9] = {0xA5u,0xA5u,0xA5u,0x65u,0xA5u,0xA5u,0xA5u,0xA5u,0xA5u};
+        dri_lcb_quorum9_out_t qout;
+        uint32_t qi;
+        g_lcb_digest = dri_lcb_exhaustive_65536_digest(5u, 0u, &lcb_valid, &lcb_err);
+        for (qi = 0u; qi < DRI_LCB_QUORUM9_LANES; ++qi) {
+            dri_lcb_fsm_init(&q_lanes[qi], 5u, 0u);
+        }
+        dri_lcb_quorum9_step(q_lanes, qb0, qb1, 5u, &qout);
+        g_lcb_quorum9_ok = (g_lcb_digest == 0x780111AFu && lcb_valid == 4360u &&
+                            lcb_err == 61176u && qout.mono_veto == 1u &&
+                            qout.quorum_state == DRI_LCB_STATE_FAIL_CLOSED) ? 1u : 0u;
+    }
 
     g_bist_mask = mask;
     g_bist_passed = passed;
@@ -360,8 +379,16 @@ static void emit_arm64_json(const char *tag) {
         uart_puts(hex_ai);
         uart_puts("\",\"star_edge_ctl\":\"");
         uart_puts(hex_star);
+        {
+            char hex_lcb[16];
+            fmt_u32_hex(g_lcb_digest, hex_lcb);
+            uart_puts("\",\"lcb_65536_digest\":\"");
+            uart_puts(hex_lcb);
+            uart_puts("\",\"lcb_quorum9_mono_veto_ok\":");
+            uart_puts(g_lcb_quorum9_ok ? "true" : "false");
+        }
     }
-    uart_puts("\",\"advisory_only\":true,\"clinical_action_authorized\":false,\"cure_claim\":false,\"wet_lab_validation_required\":true,\"sentience_claimed\":false,\"zoe_clone_claimed\":false,\"l5_agi_qualified\":false}\n");
+    uart_puts(",\"advisory_only\":true,\"clinical_action_authorized\":false,\"cure_claim\":false,\"wet_lab_validation_required\":true,\"sentience_claimed\":false,\"zoe_clone_claimed\":false,\"l5_agi_qualified\":false}\n");
 }
 
 void gem_flexos_arm64_kmain(uint64_t current_el) {

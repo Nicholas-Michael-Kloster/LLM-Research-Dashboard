@@ -119,6 +119,31 @@ typedef struct {
     uint16_t reserved0;
 } dri_lcb_consensus_out_t;
 
+/* Layer 6: 9-Sister Honeycomb N-of-M Hardware Quorum Voter
+ * Lane map: 0=zoe, 1=gemma, 2=tosi, 3=mono(VERIFIER), 4=tetra,
+ *           5=eliza, 6=sage, 7=flora, 8=lumen */
+#define DRI_LCB_QUORUM9_LANES        9u
+#define DRI_LCB_QUORUM9_MONO_LANE    3u
+
+typedef struct {
+    uint8_t  lane_states[DRI_LCB_QUORUM9_LANES];
+    uint8_t  lane_acks[DRI_LCB_QUORUM9_LANES];
+    uint8_t  lane_err_masks[DRI_LCB_QUORUM9_LANES];
+    uint8_t  quorum_k;
+    uint8_t  active_count;
+    uint8_t  commit_count;
+    uint8_t  bcr_count;
+    uint8_t  escalated_count;
+    uint8_t  fail_closed_count;
+    uint8_t  wire_err_count;
+    uint8_t  mono_veto;
+    uint8_t  quorum_state;
+    uint8_t  quorum_cap_mask;
+    uint8_t  quorum_star_ack;
+    uint8_t  constitutional_mask;
+    uint8_t  reserved0;
+} dri_lcb_quorum9_out_t;
+
 uint8_t  dri_lcb_lookup_symbol(uint8_t raw_byte);
 uint8_t  dri_lcb_popcount8(uint8_t raw_byte);
 void     dri_lcb_decode_frame(uint8_t b0, uint8_t b1, uint8_t hcc_id, uint8_t asic_is_hcc, dri_lcb_frame_t *out);
@@ -128,6 +153,12 @@ void     dri_lcb_consensus_step(
              dri_lcb_fsm_t *ctx_a, uint8_t a0, uint8_t a1,
              dri_lcb_fsm_t *ctx_b, uint8_t b0, uint8_t b1,
              dri_lcb_consensus_out_t *out);
+void     dri_lcb_quorum9_step(
+             dri_lcb_fsm_t lanes[DRI_LCB_QUORUM9_LANES],
+             const uint8_t b0[DRI_LCB_QUORUM9_LANES],
+             const uint8_t b1[DRI_LCB_QUORUM9_LANES],
+             uint8_t quorum_k,
+             dri_lcb_quorum9_out_t *out);
 uint32_t dri_lcb_exhaustive_65536_digest(uint8_t hcc_id, uint8_t asic_is_hcc, uint32_t *valid_out, uint32_t *err_out);
 
 #ifdef __cplusplus

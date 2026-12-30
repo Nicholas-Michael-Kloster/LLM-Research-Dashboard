@@ -61,6 +61,12 @@ int gem_lsm_bprm_gate(void *bprm) {
 #include <stdint.h>
 #define GEM_BPF_LEASE_ACTIVE      1u
 #define GEM_BPF_LEASE_FAIL_CLOSED 2u
+#define GEM_BPF_LEASE_ESCALATED   3u
+static inline uint32_t gem_lcb_wire_cap_to_lease(uint8_t wire_cap_mask) {
+    if (wire_cap_mask == 0x03u) return GEM_BPF_LEASE_ACTIVE;
+    if (wire_cap_mask == 0x01u) return GEM_BPF_LEASE_ESCALATED;
+    return GEM_BPF_LEASE_FAIL_CLOSED;
+}
 static inline int gem_lsm_policy_eval(uint32_t enrolled_flags, uint32_t lease_state) {
     if ((enrolled_flags & 1u) == 0u) return 0;
     return (lease_state == GEM_BPF_LEASE_ACTIVE) ? 0 : -1;

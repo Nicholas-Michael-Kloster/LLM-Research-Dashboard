@@ -325,6 +325,101 @@ void dri_lcb_consensus_step(
     }
 }
 
+void dri_lcb_quorum9_step(
+    dri_lcb_fsm_t lanes[DRI_LCB_QUORUM9_LANES],
+    const uint8_t b0[DRI_LCB_QUORUM9_LANES],
+    const uint8_t b1[DRI_LCB_QUORUM9_LANES],
+    uint8_t quorum_k,
+    dri_lcb_quorum9_out_t *out
+) {
+    uint8_t i;
+    uint8_t k_eff = quorum_k;
+    uint8_t active_cnt = 0u;
+    uint8_t commit_cnt = 0u;
+    uint8_t bcr_cnt = 0u;
+    uint8_t esc_cnt = 0u;
+    uint8_t fc_cnt = 0u;
+    uint8_t err_cnt = 0u;
+    uint8_t mono_veto = 0u;
+    uint8_t q_state;
+    uint8_t q_ack;
+    uint8_t l_states[DRI_LCB_QUORUM9_LANES];
+    uint8_t l_acks[DRI_LCB_QUORUM9_LANES];
+    uint8_t l_errs[DRI_LCB_QUORUM9_LANES];
+
+    if (k_eff < 1u) {
+        k_eff = 1u;
+    } else if (k_eff > DRI_LCB_QUORUM9_LANES) {
+        k_eff = DRI_LCB_QUORUM9_LANES;
+    }
+
+    for (i = 0u; i < DRI_LCB_QUORUM9_LANES; ++i) {
+        dri_lcb_step_out_t st;
+        dri_lcb_fsm_step(&lanes[i], b0[i], b1[i], &st);
+        l_states[i] = st.next_state;
+        l_acks[i] = st.star_ack;
+        l_errs[i] = st.frame.err_mask;
+        if (st.frame.err_mask != 0u) {
+            err_cnt += 1u;
+        }
+        if (st.next_state == DRI_LCB_STATE_ACTIVE) {
+            active_cnt += 1u;
+        } else if (st.next_state == DRI_LCB_STATE_ESCALATED) {
+            esc_cnt += 1u;
+        } else {
+            fc_cnt += 1u;
+        }
+        if (st.star_ack == DRI_LCB_STAR_ACK_COMMIT) {
+            commit_cnt += 1u;
+        } else if (st.star_ack == DRI_LCB_STAR_ACK_BCR) {
+            bcr_cnt += 1u;
+        }
+    }
+
+    if (l_states[DRI_LCB_QUORUM9_MONO_LANE] == DRI_LCB_STATE_FAIL_CLOSED ||
+        l_errs[DRI_LCB_QUORUM9_MONO_LANE] != 0u) {
+        mono_veto = 1u;
+    }
+
+    if (mono_veto != 0u || err_cnt > 0u || fc_cnt > 0u) {
+        q_state = DRI_LCB_STATE_FAIL_CLOSED;
+        q_ack = DRI_LCB_STAR_ACK_FAIL_CLOSED;
+    } else if (commit_cnt >= k_eff && l_states[DRI_LCB_QUORUM9_MONO_LANE] == DRI_LCB_STATE_ACTIVE) {
+        q_state = DRI_LCB_STATE_ACTIVE;
+        q_ack = DRI_LCB_STAR_ACK_COMMIT;
+    } else if (bcr_cnt >= k_eff && l_states[DRI_LCB_QUORUM9_MONO_LANE] == DRI_LCB_STATE_ACTIVE) {
+        q_state = DRI_LCB_STATE_ACTIVE;
+        q_ack = DRI_LCB_STAR_ACK_BCR;
+    } else if (esc_cnt == 0u && active_cnt >= k_eff) {
+        q_state = DRI_LCB_STATE_ACTIVE;
+        q_ack = DRI_LCB_STAR_ACK_IDLE;
+    } else {
+        q_state = DRI_LCB_STATE_ESCALATED;
+        q_ack = DRI_LCB_STAR_ACK_HOLD;
+    }
+
+    if (out != NULL) {
+        for (i = 0u; i < DRI_LCB_QUORUM9_LANES; ++i) {
+            out->lane_states[i] = l_states[i];
+            out->lane_acks[i] = l_acks[i];
+            out->lane_err_masks[i] = l_errs[i];
+        }
+        out->quorum_k = k_eff;
+        out->active_count = active_cnt;
+        out->commit_count = commit_cnt;
+        out->bcr_count = bcr_cnt;
+        out->escalated_count = esc_cnt;
+        out->fail_closed_count = fc_cnt;
+        out->wire_err_count = err_cnt;
+        out->mono_veto = mono_veto;
+        out->quorum_state = q_state;
+        out->quorum_cap_mask = state_to_cap(q_state);
+        out->quorum_star_ack = q_ack;
+        out->constitutional_mask = DRI_LCB_CONSTITUTIONAL_MASK;
+        out->reserved0 = 0u;
+    }
+}
+
 uint32_t dri_lcb_exhaustive_65536_digest(uint8_t hcc_id, uint8_t asic_is_hcc, uint32_t *valid_out, uint32_t *err_out) {
     uint32_t acc = 2166136261u;
     uint32_t valid_cnt = 0u;

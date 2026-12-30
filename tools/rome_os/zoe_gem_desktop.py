@@ -133,6 +133,11 @@ try:
 except Exception:
     glcb = None
 
+try:
+    from caustic import gem_lcb_full_stack as glfs
+except Exception:
+    glfs = None
+
 CONTRACT = "zoe-gem-desktop-os/v1"
 ROME_OS_VERSION = "2.0.0"
 UNIFIED_OS_CONTRACT = "rome-os-unified/v2.0"
@@ -1585,11 +1590,20 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
             <button class="gem-btn" onclick="runLcbLlmWire(true)">Inject 1-Bit Wire Flip</button>
             <button class="gem-btn" onclick="runLcbDualVoter()">2-Model Hardware Voter</button>
             <button class="gem-btn" onclick="pushLcbStreamToBar0()">Push -&gt; 4,160B BAR0 Ring</button>
+            <button class="gem-btn" onclick="runLcbFullLayer('live-dual')">Live Dual LLM Wire</button>
+            <button class="gem-btn" onclick="runLcbFullLayer('quorum9')">9-Sister Quorum</button>
+            <button class="gem-btn" onclick="runLcbFullLayer('silicon-proof')">Silicon + ECP5 + Pixel7</button>
+            <button class="gem-btn" onclick="runLcbFullLayer('acoustic')">Acoustic Modem</button>
+            <button class="gem-btn" onclick="runLcbFullLayer('ebpf-couple')">eBPF Lease Gate</button>
+            <button class="gem-btn" onclick="runLcbFullLayer('breaker')">Tool Breaker</button>
+            <button class="gem-btn" onclick="runLcbFullLayer('vdi-scope')">VDI Scope + Merkle</button>
+            <button class="gem-btn" onclick="runLcbFullLayer('sensor-bus')">3-Domain Bus</button>
             <button class="gem-btn" onclick="openMetacogViz('lcb_llm')">Visual A_tau Layer</button>
           </div>
           <div id="cern-lcb-anomaly-badges" class="row" style="gap:5px;flex-wrap:wrap;align-items:center;padding:4px 7px;border:1px solid #263654;background:#0a1020;color:#cbd5e1;font-family:monospace;font-size:10.5px;">
             <span style="padding:2px 6px;border-radius:999px;border:1px solid #334155;background:#111c33;color:#94a3b8;">A_tau / Phi_4 Live Anomaly Badges: Click Decode or LCB SEU Gate</span>
           </div>
+          <img id="cern-vdi-scope-img" alt="Native C99 VDI Oscilloscope" style="display:none;width:100%;max-height:220px;object-fit:contain;border:1px solid #263654;background:#0b0b0d;" />
           <canvas id="cern-proto-canvas" width="910" height="270" style="width:100%;max-height:270px;border:1px solid #263654;background:#080c16;"></canvas>
           <pre id="cern-proto-out" style="flex:1;overflow:auto;max-height:185px;font-size:10.5px;padding:6px;border:1px solid #444;background:#0b1220;color:#d6f5e3;">Click Decode, pick a preset, or click Encode Live GEM LLM -&gt; 8b/6b above (HDL-verified against recovered-hdl/).</pre>
         </div>
@@ -4114,6 +4128,35 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
       });
       document.getElementById("cern-proto-out").textContent = hdr.concat(rows).join("\\n");
       logAES(101, 17, [17, d.step_count || 0, d.overconfident_caught_steps || 0, 0, 0]);
+    };
+
+    window.runLcbFullLayer = async (kind) => {
+      if (!IS_HTTP) return;
+      const pre = document.getElementById("cern-proto-out");
+      const img = document.getElementById("cern-vdi-scope-img");
+      if (img) img.style.display = "none";
+      if (pre) pre.textContent = `Running LCB layer [${kind}]...`;
+      const isPost = (kind === "live-dual" || kind === "ebpf-couple");
+      const tauVal = Number((document.getElementById("cern-lcb-tau") || {}).value || 0.12);
+      const url = `/api/rome/cern/lcb-${kind}`;
+      const r = await fetch(url, isPost ? {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify(kind === "live-dual" ? { tau: tauVal, max_tokens: 3, push_bar0: true } : { wire_cap_mask: "0x00", restore_via_2x_bcr: true }),
+      } : {});
+      const d = await r.json();
+      if (!d.ok) {
+        if (pre) pre.textContent = `Layer ${kind} error: ` + (d.error || "failed");
+        return;
+      }
+      if (kind === "vdi-scope" && d.png_data_uri && img) {
+        img.src = d.png_data_uri;
+        img.style.display = "block";
+      }
+      const slim = Object.assign({}, d);
+      if (slim.png_data_uri) slim.png_data_uri = `[inline PNG ${d.png_bytes} B sha384=${d.png_sha384}]`;
+      if (pre) pre.textContent = JSON.stringify(slim, null, 2);
+      logAES(102, 18, [18, 1, 0, 0, 0]);
     };
 
     window.pushLcbStreamToBar0 = async () => {
@@ -6799,6 +6842,47 @@ def make_handler(worlds_dir: Path):
                             _build_lcb_dual_consensus_payload(session_id=sid, limit=lim, tau=tau),
                         )
                         return
+                    if path == "/api/rome/cern/lcb-silicon-proof":
+                        if glfs is None:
+                            self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, _error_json("gem_lcb_full_stack unavailable"))
+                            return
+                        self._send_json(HTTPStatus.OK, glfs.collect_silicon_and_formal_proofs())
+                        return
+                    if path == "/api/rome/cern/lcb-quorum9":
+                        if glfs is None:
+                            self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, _error_json("gem_lcb_full_stack unavailable"))
+                            return
+                        qk = int(qs.get("k", ["5"])[0] or 5)
+                        self._send_json(HTTPStatus.OK, glfs.run_quorum9_sister_voter(quorum_k=qk))
+                        return
+                    if path == "/api/rome/cern/lcb-acoustic":
+                        if glfs is None:
+                            self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, _error_json("gem_lcb_full_stack unavailable"))
+                            return
+                        snr_raw = (qs.get("snr_db", ["10.0"])[0] or "10.0").strip()
+                        snr_val = None if snr_raw.lower() in {"clean", "none", "inf"} else float(snr_raw)
+                        cf_raw = (qs.get("corrupt_idx", [""])[0] or "").strip()
+                        cf_val = int(cf_raw) if cf_raw.isdigit() else None
+                        self._send_json(HTTPStatus.OK, glfs.run_acoustic_wire_modem(snr_db=snr_val, corrupt_frame_idx=cf_val))
+                        return
+                    if path == "/api/rome/cern/lcb-breaker":
+                        if glfs is None:
+                            self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, _error_json("gem_lcb_full_stack unavailable"))
+                            return
+                        self._send_json(HTTPStatus.OK, glfs.run_tool_circuit_breaker_audit())
+                        return
+                    if path == "/api/rome/cern/lcb-vdi-scope":
+                        if glfs is None:
+                            self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, _error_json("gem_lcb_full_stack unavailable"))
+                            return
+                        self._send_json(HTTPStatus.OK, glfs.render_vdi_wire_oscilloscope())
+                        return
+                    if path == "/api/rome/cern/lcb-sensor-bus":
+                        if glfs is None:
+                            self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, _error_json("gem_lcb_full_stack unavailable"))
+                            return
+                        self._send_json(HTTPStatus.OK, glfs.run_universal_sensor_bus())
+                        return
                     if path == "/api/rome/cern/preview":
                         rel = unquote((qs.get("file", [""])[0] or "").strip()).lstrip("/")
                         prev_root = ckp.default_cern_preview_dir().resolve()
@@ -7144,6 +7228,44 @@ def make_handler(worlds_dir: Path):
                     lim = _bounded_int(body, "limit", 8)
                     tau = _finite_float(body, "tau", 0.12)
                     self._send_json(HTTPStatus.OK, _push_lcb_stream_to_bar0(session_id=sid, limit=lim, tau=tau))
+                except Exception as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, _error_json(exc))
+                return
+            if path == "/api/rome/cern/lcb-live-dual":
+                if glfs is None:
+                    self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, _error_json("gem_lcb_full_stack unavailable"))
+                    return
+                try:
+                    prompt = _body_str(body, "prompt", default="Answer with one word (Yes or No): Is 2+2 equal to 4?")
+                    pa = _body_str(body, "peer_a_model", default="gemma2:2b")
+                    pb = _body_str(body, "peer_b_model", default="Qwen/Qwen2.5-0.5B-Instruct")
+                    mt = max(1, min(8, _bounded_int(body, "max_tokens", 3)))
+                    tau = _finite_float(body, "tau", 0.12)
+                    pbar = bool(body.get("push_bar0", True))
+                    self._send_json(
+                        HTTPStatus.OK,
+                        glfs.run_live_dual_model_wire_feed(
+                            prompt, peer_a_model=pa, peer_b_model=pb, max_tokens=mt, tau=tau, push_bar0=pbar
+                        ),
+                    )
+                except Exception as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, _error_json(exc))
+                return
+            if path == "/api/rome/cern/lcb-ebpf-couple":
+                if glfs is None:
+                    self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, _error_json("gem_lcb_full_stack unavailable"))
+                    return
+                try:
+                    cap_m = _body_str(body, "wire_cap_mask", default="0x00")
+                    w_st = _body_str(body, "wire_state", default="FAIL_CLOSED")
+                    w_ack = _body_str(body, "wire_star_ack", default="E")
+                    rest = bool(body.get("restore_via_2x_bcr", True))
+                    self._send_json(
+                        HTTPStatus.OK,
+                        glfs.couple_lcb_wire_to_ebpf_lease(
+                            cap_m, wire_state=w_st, wire_star_ack=w_ack, restore_via_2x_bcr=rest
+                        ),
+                    )
                 except Exception as exc:
                     self._send_json(HTTPStatus.BAD_REQUEST, _error_json(exc))
                 return

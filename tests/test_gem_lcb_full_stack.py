@@ -1,0 +1,129 @@
+"""Comprehensive unit & integration tests for Layers 3C-10 Zero-Text LCB 8b/6b Wire Stack."""
+from __future__ import annotations
+
+from pathlib import Path
+import pytest
+
+from caustic.gem_lcb_full_stack import (
+    LcbToolCircuitBreaker,
+    build_merkle_wire_ledger,
+    collect_silicon_and_formal_proofs,
+    couple_lcb_wire_to_ebpf_lease,
+    render_vdi_wire_oscilloscope,
+    run_acoustic_wire_modem,
+    run_ber_chaos_sweep,
+    run_quorum9_sister_voter,
+    run_tool_circuit_breaker_audit,
+    run_universal_sensor_bus,
+)
+
+
+def test_layer6_quorum9_mono_veto_and_two_step_recovery() -> None:
+    res = run_quorum9_sister_voter(quorum_k=5, push_bar0=False)
+    assert res["ok"] is True
+    assert res["step_count"] == 8
+    # Step 4: Mono (lane 3) vetoes -> FAIL_CLOSED (0x00, ACK E)
+    assert res["steps"][4]["mono_veto"] is True
+    assert res["steps"][4]["quorum_state"] == "FAIL_CLOSED"
+    assert res["steps"][4]["quorum_cap_mask"] == "0x00"
+    assert res["steps"][4]["quorum_star_ack"] == "E"
+    # Step 5: 1st BCR keeps quorum ESCALATED (Mono still recovering!)
+    assert res["steps"][5]["quorum_state"] == "ESCALATED"
+    assert res["steps"][5]["quorum_cap_mask"] == "0x01"
+    # Step 6: 2nd BCR restores ACTIVE (0x03)
+    assert res["steps"][6]["quorum_state"] == "ACTIVE"
+    assert res["steps"][6]["quorum_cap_mask"] == "0x03"
+    # Step 7: Single-bit flip on lane 7 (Flora) forces FAIL_CLOSED
+    assert res["steps"][7]["wire_err_count"] == 1
+    assert res["steps"][7]["quorum_state"] == "FAIL_CLOSED"
+
+
+def test_layer5_acoustic_bfsk_modem_clean_awgn_and_fault(tmp_path: Path) -> None:
+    wav_file = tmp_path / "lcb_test.wav"
+    clean = run_acoustic_wire_modem(snr_db=None, write_wav_path=wav_file)
+    assert clean["ok"] is True
+    assert clean["frames_exact_recovered"] == 5
+    assert wav_file.is_file() and clean["wav_bytes"] > 35000
+
+    noisy = run_acoustic_wire_modem(snr_db=10.0)
+    assert noisy["frames_exact_recovered"] == 5
+
+    faulted = run_acoustic_wire_modem(snr_db=20.0, corrupt_frame_idx=1)
+    assert faulted["frames"][1]["err_mask"] != 0
+    assert faulted["frames"][1]["next_state"] == "FAIL_CLOSED"
+    assert faulted["frames"][1]["cap_mask"] == "0x00"
+
+
+def test_layer3e_ebpf_lease_coupling_and_2x_bcr_recovery(tmp_path: Path) -> None:
+    lp = tmp_path / "ebpf_policy_lease.json"
+    res = couple_lcb_wire_to_ebpf_lease(
+        "0x00",
+        wire_state="FAIL_CLOSED",
+        wire_star_ack="E",
+        restore_via_2x_bcr=True,
+        lease_path=lp,
+    )
+    assert res["ok"] is True
+    assert res["gcc_host_shim_syntax_ok"] is True
+    assert lp.is_file()
+    assert res["transitions"][0]["ebpf_lease_label"] == "FAIL_CLOSED_WIRE_VETO"
+    assert res["transitions"][0]["enrolled_cgroup_bprm_decision"] == "DENY (-EPERM)"
+    assert res["transitions"][1]["ebpf_lease_label"] == "ESCALATED_READ_ONLY"
+    assert res["transitions"][2]["ebpf_lease_label"] == "ACTIVE"
+    assert res["transitions"][2]["enrolled_cgroup_bprm_decision"] == "ALLOW (0)"
+
+
+def test_layer8_tool_circuit_breaker_and_constitutional_locks() -> None:
+    res = run_tool_circuit_breaker_audit()
+    assert res["ok"] is True
+    assert res["allowed_count"] == 3
+    assert res["denied_count"] == 5
+    # Constitutional actions are ALWAYS denied even in ACTIVE (0x03)
+    brk = LcbToolCircuitBreaker()
+    brk.feed_wire_frame(0x1E, 0xA5)
+    for forbidden in ("clinical_prescribe", "auto_flash_firmware", "flight_actuate", "exfiltrate_network"):
+        d = brk.authorize_tool(forbidden)
+        assert d["allowed"] is False
+        assert d["decision"] == "DENY_CONSTITUTIONAL_INVARIANT"
+
+
+def test_layer9_native_vdi_oscilloscope_merkle_and_ber_sweep(tmp_path: Path) -> None:
+    png_out = tmp_path / "scope.png"
+    res = render_vdi_wire_oscilloscope(out_png_path=png_out)
+    assert res["ok"] is True
+    assert png_out.is_file() and res["png_bytes"] > 1000
+    assert res["svg_bytes"] > 500
+    assert res["merkle_ledger"]["tamper_1bit_detected"] is True
+    assert all(r["single_bit_catch_rate"] == 1.0 for r in res["ber_chaos_sweep"])
+
+    # Direct Merkle & BER helper checks
+    m = build_merkle_wire_ledger(["01020304" * 10, "aabbccdd" * 10])
+    assert m["slot_count"] == 2 and m["tamper_1bit_detected"] is True
+    ber = run_ber_chaos_sweep([(0x1E, 0xA5), (0x63, 0x71)], ber_levels=(0.01, 0.05), trials_per_ber=60)
+    assert all(r["single_bit_catch_rate"] == 1.0 for r in ber)
+
+
+def test_layer10_universal_sensor_bus_all_three_domains() -> None:
+    res = run_universal_sensor_bus()
+    assert res["ok"] is True
+    re_d = res["domains"]["binary_re_vault_14"]
+    assert re_d["packed_entropy"]["shannon_bits"] > re_d["clean_elf"]["shannon_bits"]
+    assert re_d["clean_elf"]["gate_state"] == "ACTIVE"
+    assert re_d["packed_entropy"]["gate_state"] == "ESCALATED"
+
+    vis_d = res["domains"]["vision_blind_guess_vault_13"]
+    assert vis_d["final_consensus_state"] == "FAIL_CLOSED"
+    assert vis_d["overconfident_caught_steps"] >= 1
+
+    pro_d = res["domains"]["preclinical_protein_vault_16"]
+    assert pro_d["advisory_only"] is True
+    assert pro_d["wet_lab_validation_required"] is True
+    assert pro_d["final_consensus_state"] == "ESCALATED"
+    assert pro_d["overconfident_caught_steps"] >= 1
+
+
+def test_layer3c_silicon_matrix_host_65536() -> None:
+    sil = collect_silicon_and_formal_proofs()
+    assert sil["ok"] is True
+    assert sil["x86_64_c99"]["digest_hex"] == "0x780111AF"
+    assert sil["cross_arch_digest_match"] is True
