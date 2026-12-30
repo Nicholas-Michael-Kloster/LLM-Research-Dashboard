@@ -391,6 +391,42 @@ class GemMathBooksEngine:
             i16p, i16p
         ]
         lib.dri_math_iconify_slot.restype = ctypes.c_int32
+
+        # Group G: Digital Research Artline 2.0 Math & Appendix A Charset LUTs
+        lib.dri_math_artline_charset_to_unicode.argtypes = [ctypes.c_uint8, ctypes.c_uint8]
+        lib.dri_math_artline_charset_to_unicode.restype = ctypes.c_uint32
+        lib.dri_math_artline_unicode_to_code.argtypes = [ctypes.c_uint8, ctypes.c_uint32]
+        lib.dri_math_artline_unicode_to_code.restype = ctypes.c_int32
+        lib.dri_math_artline_element_points.argtypes = [
+            ctypes.c_uint16, ctypes.c_uint16, ctypes.c_uint16, ctypes.c_uint16, u8p
+        ]
+        lib.dri_math_artline_element_points.restype = ctypes.c_uint16
+        lib.dri_math_artline_metric_width_milli_in.argtypes = [ctypes.c_uint32]
+        lib.dri_math_artline_metric_width_milli_in.restype = ctypes.c_uint16
+        lib.dri_math_artline_halftone_grays.argtypes = [ctypes.c_uint32, ctypes.c_uint32]
+        lib.dri_math_artline_halftone_grays.restype = ctypes.c_uint32
+        lib.dri_math_artline_halftone_lpi.argtypes = [ctypes.c_uint32, ctypes.c_uint32]
+        lib.dri_math_artline_halftone_lpi.restype = ctypes.c_uint32
+        lib.dri_math_artline_cmyk_ucr_x10.argtypes = [
+            ctypes.c_int32, ctypes.c_int32, ctypes.c_int32, i32p, i32p
+        ]
+        lib.dri_math_artline_cmyk_ucr_x10.restype = None
+        lib.dri_math_artline_cmyk_to_cmy_x10.argtypes = [
+            ctypes.c_int32, ctypes.c_int32, ctypes.c_int32, ctypes.c_int32, i32p, i32p, i32p
+        ]
+        lib.dri_math_artline_cmyk_to_cmy_x10.restype = None
+        lib.dri_math_artline_auto_leading_pt.argtypes = [ctypes.c_uint16]
+        lib.dri_math_artline_auto_leading_pt.restype = ctypes.c_uint16
+        lib.dri_math_artline_cnf_margin_dev_units.argtypes = [ctypes.c_uint32]
+        lib.dri_math_artline_cnf_margin_dev_units.restype = ctypes.c_uint32
+        lib.dri_math_artline_font_weight_mask.argtypes = [ctypes.c_uint8, ctypes.c_uint8]
+        lib.dri_math_artline_font_weight_mask.restype = ctypes.c_uint8
+        lib.dri_math_artline_fallback_font_id.argtypes = [ctypes.c_uint8]
+        lib.dri_math_artline_fallback_font_id.restype = ctypes.c_uint8
+        lib.dri_math_artline_endcap_len_milli_in.argtypes = [
+            ctypes.c_uint32, ctypes.c_uint32, ctypes.c_uint8
+        ]
+        lib.dri_math_artline_endcap_len_milli_in.restype = ctypes.c_uint32
         return lib
 
     # ------------------------------------------------------------------
@@ -1185,6 +1221,141 @@ class GemMathBooksEngine:
     # ------------------------------------------------------------------
     # SHA-384 Receipts & Snapshot
     # ------------------------------------------------------------------
+    # ------------------------------------------------------------------
+    # Group G: Digital Research Artline 2.0 Math & Appendix A Charset LUTs
+    # ------------------------------------------------------------------
+    def artline_charset_to_unicode(self, charset_id: int, code: int) -> int:
+        cid, c = int(charset_id), int(code)
+        if self._lib is not None:
+            return int(self._lib.dri_math_artline_charset_to_unicode(cid, c))
+        if cid not in (0, 1, 2) or not (32 <= c <= 255):
+            return 0
+        from .gem_formats.artline_charsets import (
+            ARTLINE_INTERNATIONAL_CODEPOINTS_32_255,
+            ARTLINE_SYMBOL_CODEPOINTS_32_255,
+            ARTLINE_WOMBATS_CODEPOINTS_32_255,
+        )
+        luts = (
+            ARTLINE_INTERNATIONAL_CODEPOINTS_32_255,
+            ARTLINE_SYMBOL_CODEPOINTS_32_255,
+            ARTLINE_WOMBATS_CODEPOINTS_32_255,
+        )
+        return int(luts[cid][c - 32])
+
+    def artline_unicode_to_code(self, charset_id: int, codepoint: int) -> int:
+        cid, cp = int(charset_id), int(codepoint)
+        if self._lib is not None:
+            return int(self._lib.dri_math_artline_unicode_to_code(cid, cp))
+        if cid not in (0, 1, 2) or cp <= 0:
+            return -1
+        for c in range(32, 256):
+            if self.artline_charset_to_unicode(cid, c) == cp:
+                return c
+        if cid == 0 and cp == 0x00C2:
+            return 200
+        return -1
+
+    def artline_element_points(
+        self, n_t_int: int, n_t_end: int, n_j: int, n_c: int
+    ) -> tuple[int, bool]:
+        if self._lib is not None:
+            within = ctypes.c_uint8()
+            total = int(
+                self._lib.dri_math_artline_element_points(
+                    int(n_t_int), int(n_t_end), int(n_j), int(n_c), ctypes.byref(within)
+                )
+            )
+            return total, bool(within.value)
+        total = 3 * int(n_t_int) + 2 * int(n_t_end) + 2 * int(n_j) + int(n_c)
+        return min(65535, total), (total <= 255)
+
+    def artline_metric_width_milli_in(self, d_mm_x100: int) -> int:
+        if self._lib is not None:
+            return int(self._lib.dri_math_artline_metric_width_milli_in(int(d_mm_x100)))
+        return min(65535, (int(d_mm_x100) * 100) // 254)
+
+    def artline_halftone_grays(self, dpi: int, lpi: int) -> int:
+        if self._lib is not None:
+            return int(self._lib.dri_math_artline_halftone_grays(int(dpi), int(lpi)))
+        if int(lpi) <= 0:
+            return 0
+        return (int(dpi) * int(dpi)) // (int(lpi) * int(lpi))
+
+    def artline_halftone_lpi(self, dpi: int, grays: int) -> int:
+        if self._lib is not None:
+            return int(self._lib.dri_math_artline_halftone_lpi(int(dpi), int(grays)))
+        if int(grays) <= 0:
+            return 0
+        root = math.isqrt(int(grays))
+        return 0 if root <= 0 else (int(dpi) // root)
+
+    def artline_cmyk_ucr_x10(self, c_x10: int, m_x10: int, y_x10: int) -> tuple[int, int]:
+        if self._lib is not None:
+            om, oy = ctypes.c_int32(), ctypes.c_int32()
+            self._lib.dri_math_artline_cmyk_ucr_x10(
+                int(c_x10), int(m_x10), int(y_x10), ctypes.byref(om), ctypes.byref(oy)
+            )
+            return int(om.value), int(oy.value)
+        c = max(0, min(1000, int(c_x10)))
+        m = max(0, min(1000, int(m_x10)))
+        y = max(0, min(1000, int(y_x10)))
+        return max(0, m - (c * 3) // 10), max(0, y - (m // 2))
+
+    def artline_cmyk_to_cmy_x10(
+        self, c_x10: int, m_x10: int, y_x10: int, k_x10: int
+    ) -> tuple[int, int, int]:
+        if self._lib is not None:
+            oc, om, oy = ctypes.c_int32(), ctypes.c_int32(), ctypes.c_int32()
+            self._lib.dri_math_artline_cmyk_to_cmy_x10(
+                int(c_x10), int(m_x10), int(y_x10), int(k_x10),
+                ctypes.byref(oc), ctypes.byref(om), ctypes.byref(oy),
+            )
+            return int(oc.value), int(om.value), int(oy.value)
+        k = max(0, min(1000, int(k_x10)))
+        return (
+            max(0, min(1000, int(c_x10) + k)),
+            max(0, min(1000, int(m_x10) + k)),
+            max(0, min(1000, int(y_x10) + k)),
+        )
+
+    def artline_auto_leading_pt(self, pt_size: int) -> int:
+        if self._lib is not None:
+            return int(self._lib.dri_math_artline_auto_leading_pt(int(pt_size)))
+        pt = int(pt_size)
+        if pt <= 7:
+            return pt + 1
+        if pt <= 11:
+            return pt + 2
+        return (pt * 12 + 5) // 10
+
+    def artline_cnf_margin_dev_units(self, milli_in: int) -> int:
+        if self._lib is not None:
+            return int(self._lib.dri_math_artline_cnf_margin_dev_units(int(milli_in)))
+        return (int(milli_in) * 300 + 500) // 1000
+
+    def artline_font_weight_mask(self, bold: bool, italic: bool) -> int:
+        if self._lib is not None:
+            return int(self._lib.dri_math_artline_font_weight_mask(int(bool(bold)), int(bool(italic))))
+        return (1 if bold else 0) | (4 if italic else 0)
+
+    def artline_fallback_font_id(self, k: int) -> int:
+        if self._lib is not None:
+            return int(self._lib.dri_math_artline_fallback_font_id(int(k)))
+        kk = int(k)
+        return 0 if kk > 123 or kk < 0 else (255 - kk)
+
+    def artline_endcap_len_milli_in(
+        self, len_milli_in: int, width_milli_in: int, n_ext: int
+    ) -> int:
+        if self._lib is not None:
+            return int(
+                self._lib.dri_math_artline_endcap_len_milli_in(
+                    int(len_milli_in), int(width_milli_in), int(n_ext)
+                )
+            )
+        caps = min(2, max(0, int(n_ext)))
+        return int(len_milli_in) + (caps * int(width_milli_in)) // 2
+
     def build_receipt(self, formula: str, inputs: Mapping[str, Any], outputs: Any) -> dict[str, Any]:
         body = {
             "contract": GEM_MATH_BOOKS_CONTRACT,

@@ -4055,6 +4055,13 @@ class GemArtlineStudioView:
         self.plate_combo.connect("changed", self._on_plate_changed)
         bar.pack_start(self.plate_combo, False, False, 0)
 
+        self.charset_btn = Gtk.MenuButton(label="Appendix A Charsets")
+        self.charset_btn.get_style_context().add_class("gem-art-btn")
+        self.charset_btn.set_tooltip_text("Artline 2.0 Appendix A Character Map (International, Symbol 128, Wombats 129/131, Dec 32..255)")
+        self._charset_popover = self._build_charset_popover()
+        self.charset_btn.set_popover(self._charset_popover)
+        bar.pack_start(self.charset_btn, False, False, 0)
+
         self.export_gem_btn = Gtk.Button(label="Export .GEM/.EPS")
         self.export_gem_btn.get_style_context().add_class("gem-art-btn")
         self.export_gem_btn.set_tooltip_text("Export authentic 0xFFFF v400 GEM VDI (.GEM), .COO, and .EPS via caustic.gem_formats")
@@ -4115,6 +4122,136 @@ class GemArtlineStudioView:
             self._update_readout()
             self.canvas.queue_draw()
 
+    def _build_charset_popover(self) -> Any:
+        from .gem_formats.artline_charsets import (
+            ARTLINE_CHARSETS,
+            ARTLINE_CHARSET_INTERNATIONAL,
+            ARTLINE_CHARSET_SYMBOL,
+            ARTLINE_CHARSET_WOMBATS,
+        )
+
+        Gtk = self._Gtk
+        pop = Gtk.Popover()
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        box.set_margin_top(8)
+        box.set_margin_bottom(8)
+        box.set_margin_start(8)
+        box.set_margin_end(8)
+
+        hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        combo = Gtk.ComboBoxText()
+        combo.append(ARTLINE_CHARSET_INTERNATIONAL, "International (186)")
+        combo.append(ARTLINE_CHARSET_SYMBOL, "Symbol ID 128 (187)")
+        combo.append(ARTLINE_CHARSET_WOMBATS, "Wombats ID 129/131 (201)")
+        combo.set_active_id(ARTLINE_CHARSET_SYMBOL)
+        hdr.pack_start(combo, True, True, 0)
+
+        full_map_btn = Gtk.Button(label="Full C99 Map...")
+        full_map_btn.set_tooltip_text("Open 3-tab GEM Appendix A Character Map with live C99 bitmap strikes & dialect switch")
+        full_map_btn.connect("clicked", lambda *_: self._open_full_charset_picker(combo.get_active_id() or ARTLINE_CHARSET_SYMBOL))
+        hdr.pack_end(full_map_btn, False, False, 0)
+        box.pack_start(hdr, False, False, 0)
+
+        scr = Gtk.ScrolledWindow()
+        scr.set_size_request(420, 260)
+        flow = Gtk.FlowBox()
+        flow.set_max_children_per_line(10)
+        flow.set_selection_mode(Gtk.SelectionMode.NONE)
+        scr.add(flow)
+        box.pack_start(scr, True, True, 0)
+
+        info_lbl = Gtk.Label(label="Click any glyph to inspect / append to active Artline warp text", xalign=0)
+        box.pack_end(info_lbl, False, False, 0)
+
+        def _populate(cname: str) -> None:
+            for child in list(flow.get_children()):
+                flow.remove(child)
+            tbl = ARTLINE_CHARSETS.get(cname, {})
+            for code in sorted(tbl.keys()):
+                entry = tbl[code]
+                btn = Gtk.Button(label=entry.char)
+                btn.set_tooltip_text(f"Dec {code} | U+{entry.codepoint:04X} | {entry.name}")
+                btn.connect("clicked", lambda _b, e=entry: self._on_charset_glyph_clicked(e, info_lbl))
+                flow.add(btn)
+            flow.show_all()
+
+        combo.connect("changed", lambda cb: _populate(cb.get_active_id() or ARTLINE_CHARSET_SYMBOL))
+        _populate(ARTLINE_CHARSET_SYMBOL)
+        box.show_all()
+        pop.add(box)
+        return pop
+
+    def _open_full_charset_picker(self, initial_charset: str = "symbol") -> Any:
+        from .gem_charset_picker import open_charset_picker_dialog
+
+        if getattr(self, "_charset_popover", None) is not None:
+            try:
+                self._charset_popover.popdown()
+            except Exception:
+                pass
+        top = self.widget.get_toplevel()
+
+        def _on_insert(ch: str, font_id: int, code: int) -> None:
+            if self._scene.warps:
+                self._scene.warps[0].text = f"{self._scene.warps[0].text}{ch}"
+            self.readout_lbl.set_text(f"Inserted GEM Appendix A glyph '{ch}' (Font ID {font_id}, Dec {code})")
+            self.canvas.queue_draw()
+
+        return open_charset_picker_dialog(top, on_insert=_on_insert, initial_charset=initial_charset)
+
+    def insert_af4_glyph(
+        self,
+        font: Any,
+        char_code: int | str,
+        *,
+        x: float = 40.0,
+        y: float = 40.0,
+        target_size: float = 120.0,
+        fill_rgba: tuple[float, float, float, float] | None = (0.114, 0.306, 0.847, 0.22),
+        stroke_rgba: tuple[float, float, float, float] | None = HALBWACHS_INK_RGBA,
+    ) -> BezierPath | CompoundPath:
+        """Decode an `.AF4` glyph into exact cubic Bezier geometry and append it to the live scene."""
+        code = font.resolve_char_code(char_code) if isinstance(char_code, str) else int(char_code)
+        if code not in font.glyphs_by_char:
+            raise KeyError(f"Glyph code {code} not present in {font.filename}")
+        glyph = font.glyphs_by_char[code]
+        if len(glyph.bezier_segments) > 1:
+            cp = af4_glyph_to_compound_path(
+                glyph,
+                x=x,
+                y=y,
+                target_size=target_size,
+                fill_rgba=fill_rgba,
+                stroke_rgba=stroke_rgba,
+                compound_id=f"af4_{font.font_id}_{code}_{len(self._scene.compound_paths)}",
+            )
+            self._scene.compound_paths.append(cp)
+            obj: BezierPath | CompoundPath = cp
+        else:
+            bp = af4_glyph_to_bezier_path(
+                glyph,
+                x=x,
+                y=y,
+                target_size=target_size,
+                fill_rgba=fill_rgba,
+                stroke_rgba=stroke_rgba,
+                path_id=f"af4_{font.font_id}_{code}_{len(self._scene.paths)}",
+            )
+            self._scene.paths.append(bp)
+            obj = bp
+        self._update_readout()
+        self.canvas.queue_draw()
+        return obj
+
+    def _on_charset_glyph_clicked(self, entry: Any, info_lbl: Any) -> None:
+        ch_disp = " - " if entry.codepoint == 0x2014 else entry.char
+        msg = f"Artline Appendix A [{entry.charset}] Dec {entry.code} = {ch_disp} (U+{entry.codepoint:04X} {entry.name})"
+        info_lbl.set_text(msg)
+        if self._scene.warps:
+            self._scene.warps[0].text = f"{self._scene.warps[0].text}{ch_disp}"
+            self.canvas.queue_draw()
+        self.readout_lbl.set_text(msg)
+
     def _trigger_gem_formats(self) -> dict[str, Any]:
         from .gem_formats import export_artline_gem_formats
 
@@ -4129,7 +4266,7 @@ class GemArtlineStudioView:
         wm = self._scene.warps[0].mode if self._scene.warps else "none"
         self.readout_lbl.set_text(
             f"{self._scene.title} | Plate: {self._plate} | Warp: {wm} | "
-            f"{len(self._scene.paths)} paths, {len(self._scene.warps)} warps"
+            f"{len(self._scene.paths)} paths, {len(self._scene.compound_paths)} compounds, {len(self._scene.warps)} warps"
         )
 
     def _on_draw(self, widget: Any, cr: cairo.Context) -> bool:
@@ -4137,6 +4274,7 @@ class GemArtlineStudioView:
         w = max(160, int(alloc.width))
         h = max(120, int(alloc.height))
         wm = self._scene.warps[0].mode if self._scene.warps else "none"
+        wtxt = self._scene.warps[0].text if self._scene.warps else ""
         cache_key = (
             w,
             h,
@@ -4145,8 +4283,10 @@ class GemArtlineStudioView:
             self._scene.width,
             self._scene.height,
             len(self._scene.paths),
+            len(self._scene.compound_paths),
             len(self._scene.warps),
             wm,
+            wtxt,
             id(self._scene),
         )
         if getattr(self, "_mfdb_cache_key", None) != cache_key or getattr(self, "_mfdb_surface", None) is None:
@@ -4176,7 +4316,736 @@ class GemArtlineStudioView:
             self._on_export_pdf(self._scene, self._plate)
 
 
+# ---------------------------------------------------------------------------
+# Artline 2.0 Complete Verified Formula & Specification Codification
+# (Derived clean-room from all 5 official Artline 2.0 manuals, 740/740 pages)
+# ---------------------------------------------------------------------------
+MAX_ELEMENT_POINTS: int = 255
+MAX_GROUP_NESTING_DEPTH: int = 10
+MAX_BLEND_STEPS: int = 99
+PHOTOTYPESETTER_MIN_LINE_WIDTH_IN: float = 0.019
+VGA_FULLVIEW_MIN_LINE_WIDTH_IN: float = 0.07
+ARTLINE_AUTOTRACE_GRAY_LEVELS: tuple[int, ...] = (1, 4, 16, 64)
+
+# Metric millimeter stroke tables (IST p. 2-14 vs URG p. 2-47)
+ARTLINE_LINE_WIDTH_MM_IST: tuple[float, ...] = (0.1, 0.2, 0.4, 0.6, 0.8, 1.0, 1.2, 1.4)
+ARTLINE_LINE_WIDTH_MM_URG: tuple[float, ...] = (0.1, 0.25, 0.5, 1.0, 2.0, 3.0, 4.0, 5.0)
+
+
+def artline_metric_line_width_in(d_mm: float) -> float:
+    """Artline 2.0 metric-to-inch 3-decimal floor truncation: floor(1000 * d_mm / 25.4) / 1000."""
+    if d_mm < 0.0:
+        raise ValueError(f"Line width in mm must be non-negative; got {d_mm}")
+    return math.floor((float(d_mm) * 1000.0) / 25.4) / 1000.0
+
+
+ARTLINE_LINE_WIDTH_PRESETS_IST: tuple[float, ...] = tuple(
+    artline_metric_line_width_in(mm) for mm in ARTLINE_LINE_WIDTH_MM_IST
+)
+ARTLINE_LINE_WIDTH_PRESETS_URG: tuple[float, ...] = tuple(
+    artline_metric_line_width_in(mm) for mm in ARTLINE_LINE_WIDTH_MM_URG
+)
+
+# 8-Color CMY / RGB / HSB Reference Table (URG p. 12-8) with exact vs printed HSB rounding
+ARTLINE_HSB_REFERENCE_TABLE: tuple[dict[str, Any], ...] = (
+    {"name": "white",   "cmy": (0, 0, 0),       "rgb": (100, 100, 100), "hsb_printed": (None, 0.0, 100.0),   "hue_exact": None},
+    {"name": "black",   "cmy": (100, 100, 100), "rgb": (0, 0, 0),       "hsb_printed": (None, None, 0.0),    "hue_exact": None},
+    {"name": "red",     "cmy": (0, 100, 100),   "rgb": (100, 0, 0),     "hsb_printed": (0.0, 100.0, 100.0),  "hue_exact": 0.0},
+    {"name": "yellow",  "cmy": (0, 0, 100),     "rgb": (100, 100, 0),   "hsb_printed": (16.7, 100.0, 100.0), "hue_exact": 100.0 / 6.0},
+    {"name": "green",   "cmy": (100, 0, 100),   "rgb": (0, 100, 0),     "hsb_printed": (33.3, 100.0, 100.0), "hue_exact": 200.0 / 6.0},
+    {"name": "cyan",    "cmy": (100, 0, 0),     "rgb": (0, 100, 100),   "hsb_printed": (50.0, 100.0, 100.0), "hue_exact": 50.0},
+    {"name": "blue",    "cmy": (100, 100, 0),   "rgb": (0, 0, 100),     "hsb_printed": (66.6, 100.0, 100.0), "hue_exact": 400.0 / 6.0},
+    {"name": "magenta", "cmy": (0, 100, 0),     "rgb": (100, 0, 100),   "hsb_printed": (83.2, 100.0, 100.0), "hue_exact": 500.0 / 6.0},
+)
+
+
+def count_artline_element_points(
+    n_tangent_interior: int,
+    n_tangent_endpoints: int = 0,
+    n_junction: int = 0,
+    n_corner: int = 0,
+) -> tuple[int, bool]:
+    """Artline 2.0 exact element point count (URG p. 2-21):
+    N_total = 3*n_T_int + 2*n_T_end + 2*n_J + n_C <= 255.
+    Returns (total_points, within_255_cap). Example: circle (3, 2, 0, 0) -> (13, True).
+    """
+    vals = (int(n_tangent_interior), int(n_tangent_endpoints), int(n_junction), int(n_corner))
+    if any(v < 0 for v in vals):
+        raise ValueError(f"Anchor counts must be non-negative; got {vals}")
+    total = 3 * vals[0] + 2 * vals[1] + 2 * vals[2] + vals[3]
+    return total, (total <= MAX_ELEMENT_POINTS)
+
+
+def artline_endcap_effective_length(
+    length_in: float,
+    width_in: float,
+    extending_caps: int = 1,
+) -> float:
+    """Rounded / long-squared end-cap extension (URG p. 2-49): L_eff = L + n_ext * (w / 2)."""
+    n_ext = int(extending_caps)
+    if n_ext not in (0, 1, 2):
+        raise ValueError(f"extending_caps must be 0, 1, or 2; got {n_ext}")
+    if length_in < 0.0 or width_in < 0.0:
+        raise ValueError("length_in and width_in must be non-negative")
+    return float(length_in) + n_ext * (float(width_in) * 0.5)
+
+
+def artline_rotate_cw_ydown(
+    x: float,
+    y: float,
+    cx: float,
+    cy: float,
+    angle_deg: float,
+) -> tuple[float, float]:
+    """Clockwise 2D rotation in Artline +Y-down page coordinates (URG p. 7-8 compass:
+    0 deg=E, 90 deg=S, 180 deg=W, 270 deg=N).
+    """
+    rad = math.radians(float(angle_deg))
+    c = math.cos(rad)
+    s = math.sin(rad)
+    dx = float(x) - float(cx)
+    dy = float(y) - float(cy)
+    return (float(cx) + dx * c - dy * s, float(cy) + dx * s + dy * c)
+
+
+def artline_scale_about_anchor(
+    x: float,
+    y: float,
+    ax: float,
+    ay: float,
+    sx_pct: float,
+    sy_pct: float | None = None,
+) -> tuple[float, float]:
+    """Anchor-relative percentage scaling (URG p. 7-11): scales size and anchor distance."""
+    sy = float(sx_pct) if sy_pct is None else float(sy_pct)
+    fx = float(sx_pct) / 100.0
+    fy = sy / 100.0
+    return (float(ax) + fx * (float(x) - float(ax)), float(ay) + fy * (float(y) - float(ay)))
+
+
+def artline_flip_householder(
+    x: float,
+    y: float,
+    ax: float,
+    ay: float,
+    ux: float,
+    uy: float,
+) -> tuple[float, float]:
+    """Flipper arbitrary-axis Householder reflection (URG p. 2-64):
+    P' = A + 2*((P - A).u)*u - (P - A) for unit axis vector u.
+    """
+    norm = math.hypot(float(ux), float(uy))
+    if norm <= 0.0:
+        raise ValueError("Flip axis direction vector must be non-zero")
+    nx = float(ux) / norm
+    ny = float(uy) / norm
+    dx = float(x) - float(ax)
+    dy = float(y) - float(ay)
+    proj = dx * nx + dy * ny
+    return (float(ax) + 2.0 * proj * nx - dx, float(ay) + 2.0 * proj * ny - dy)
+
+
+def artline_snap_angle(angle_deg: float, snap_deg: float) -> float:
+    """Line/Rotator snap-angle multiples rule (URG pp. 2-41, 2-52): 0 = continuous."""
+    step = abs(float(snap_deg))
+    if step == 0.0:
+        return float(angle_deg)
+    return round(float(angle_deg) / step) * step
+
+
+def artline_align_to_grid_floor(
+    x_min: float,
+    y_min: float,
+    gx: float,
+    gy: float,
+) -> tuple[float, float]:
+    """Align to Grid upper-left AABB floor snap (URG p. 6-7)."""
+    if gx <= 0.0 or gy <= 0.0:
+        raise ValueError("Grid spacing gx and gy must be positive")
+    return (math.floor(float(x_min) / float(gx)) * float(gx), math.floor(float(y_min) / float(gy)) * float(gy))
+
+
+def artline_bezier_quatrefoil_lobe_depth(handle_len: float) -> float:
+    """Exact cubic Bernstein lobe depth for perpendicular handles of length h (IST p. 4-15):
+    B_y(0.5) = (3/4) * h.
+    """
+    if handle_len < 0.0:
+        raise ValueError(f"handle_len must be non-negative; got {handle_len}")
+    return 0.75 * float(handle_len)
+
+
+def artline_bezier_enforce_continuity(
+    v_in: tuple[float, float],
+    v_out: tuple[float, float],
+    mode: str = "symmetric",
+) -> tuple[tuple[float, float], tuple[float, float]]:
+    """Plane Tool Bezier tangent continuity (URG pp. 2-56, 2-60):
+    - 'symmetric' (C1): v_out' = -v_in
+    - 'smooth'    (G1): v_out' = -||v_out|| * v_in / ||v_in||
+    - 'broken'    (C0): independent (unchanged)
+    """
+    m = str(mode).strip().lower()
+    ix, iy = float(v_in[0]), float(v_in[1])
+    ox, oy = float(v_out[0]), float(v_out[1])
+    if m == "symmetric":
+        return ((ix, iy), (-ix, -iy))
+    if m == "smooth":
+        n_in = math.hypot(ix, iy)
+        n_out = math.hypot(ox, oy)
+        if n_in == 0.0 or n_out == 0.0:
+            return ((ix, iy), (ox, oy))
+        scale = -n_out / n_in
+        return ((ix, iy), (ix * scale, iy * scale))
+    if m == "broken":
+        return ((ix, iy), (ox, oy))
+    raise ValueError(f"Unknown Bezier continuity mode {mode!r}; expected 'symmetric', 'smooth', or 'broken'")
+
+
+def artline_blend_convert_curve_count(steps: int) -> int:
+    """Convert to Curves cardinality on a k-step blend (URG pp. 8-9, 8-19): k + 2."""
+    k = int(steps)
+    if not (1 <= k <= MAX_BLEND_STEPS):
+        raise ValueError(f"Blend steps must be in 1..{MAX_BLEND_STEPS}; got {k}")
+    return k + 2
+
+
+def artline_rotate_grow_step(k: int) -> dict[str, float | int]:
+    """CUSTOM.TLS Rotate-Grow iterated affine step k (URG p. C-7):
+    theta_k = 30*k deg, scale_k = 1.10^k, offset_k = (0.20*k, 0.20*k) in.
+    """
+    idx = int(k)
+    if idx < 0:
+        raise ValueError(f"Iteration index k must be non-negative; got {idx}")
+    return {
+        "step": idx,
+        "angle_deg": 30.0 * idx,
+        "scale_factor": round(1.10**idx, 9),
+        "dx_in": round(0.20 * idx, 6),
+        "dy_in": round(0.20 * idx, 6),
+    }
+
+
+def artline_inscribed_diamond_metrics(outer_square_side: float) -> dict[str, float]:
+    """IST pp. 2-8..2-9 inscribed diamond (70% uniform scale + 45 deg rotation)."""
+    s2 = float(outer_square_side)
+    if s2 <= 0.0:
+        raise ValueError("outer_square_side must be positive")
+    s3 = 0.70 * s2
+    return {
+        "outer_side": s2,
+        "diamond_side": s3,
+        "rotated_bbox": s3 * math.sqrt(2.0),
+        "inradius": s3 * 0.5,
+    }
+
+
+def artline_color_sort_key_hue(h: float, s: float, b: float) -> tuple[float, float, float]:
+    """Color Manager Sort by Hue lexicographic tuple (URG p. 12-28): (+Hue, -Bright, +Sat)."""
+    return (float(h), -float(b), float(s))
+
+
+def artline_fountain_reverse_angle(angle_deg: float) -> float:
+    """Fountain opposite-angle (+180 deg) color-order reversal (IST p. 2-19)."""
+    return (float(angle_deg) + 180.0) % 360.0
+
+
+@dataclass
+class PixelIcon32x28:
+    """Authentic Artline 2.0 Icon Editor 32x28 1-bit monochrome bitmap (URG p. 13-13).
+
+    32 columns x 28 rows = 896 pixels = 112 bytes at 4 bytes per row (MSB-first).
+    """
+
+    rows: list[int] = field(default_factory=lambda: [0] * 28)
+
+    WIDTH: int = 32
+    HEIGHT: int = 28
+    BYTE_SIZE: int = 112
+
+    def __post_init__(self) -> None:
+        if len(self.rows) != 28:
+            raise ValueError(f"PixelIcon32x28 requires exactly 28 rows; got {len(self.rows)}")
+        self.rows = [int(r) & 0xFFFFFFFF for r in self.rows]
+
+    def set_pixel(self, x: int, y: int, on: bool = True) -> None:
+        if not (0 <= x < 32 and 0 <= y < 28):
+            raise IndexError(f"Pixel ({x}, {y}) out of 32x28 bounds")
+        mask = 1 << (31 - x)
+        if on:
+            self.rows[y] |= mask
+        else:
+            self.rows[y] &= ~mask
+
+    def get_pixel(self, x: int, y: int) -> bool:
+        if not (0 <= x < 32 and 0 <= y < 28):
+            raise IndexError(f"Pixel ({x}, {y}) out of 32x28 bounds")
+        return bool(self.rows[y] & (1 << (31 - x)))
+
+    def to_bytes(self) -> bytes:
+        out = bytearray()
+        for r in self.rows:
+            out.extend(int(r).to_bytes(4, "big"))
+        return bytes(out)
+
+    @classmethod
+    def from_bytes(cls, data: bytes) -> PixelIcon32x28:
+        if len(data) != 112:
+            raise ValueError(f"PixelIcon32x28 expects 112 bytes; got {len(data)}")
+        rows = [int.from_bytes(data[i * 4 : (i + 1) * 4], "big") for i in range(28)]
+        return cls(rows=rows)
+
+    def popcount(self) -> int:
+        return sum(int(r).bit_count() for r in self.rows)
+
+
+# ---------------------------------------------------------------------------
+# Clean-Room .AF4 & .SYF Vector Outline -> BezierPath / CompoundPath Bridges
+# ---------------------------------------------------------------------------
+
+
+def _map_ccp_segments_to_bezier_tuples(
+    bezier_segments: Sequence[Sequence[tuple[Any, ...]]],
+    *,
+    ox: float,
+    oy: float,
+    min_x: float,
+    min_y: float,
+    scale: float,
+    flip_y: bool,
+) -> list[list[tuple[str, tuple[float, ...]]]]:
+    """Map exact CCP `(M|L|C)` sub-contour commands into `BezierPath` segment lists."""
+
+    def _pt(p: tuple[float, float]) -> tuple[float, float]:
+        ny = -float(p[1]) if flip_y else float(p[1])
+        return (ox + (float(p[0]) - min_x) * scale, oy + (ny - min_y) * scale)
+
+    sub_lists: list[list[tuple[str, tuple[float, ...]]]] = []
+    for sub in bezier_segments:
+        if len(sub) < 2:
+            continue
+        segs: list[tuple[str, tuple[float, ...]]] = []
+        for cmd_tuple in sub:
+            cmd = str(cmd_tuple[0]).upper()
+            if cmd in ("M", "L"):
+                sx, sy = _pt(cmd_tuple[1])
+                segs.append((cmd, (sx, sy)))
+            elif cmd == "C":
+                c1x, c1y = _pt(cmd_tuple[1])
+                c2x, c2y = _pt(cmd_tuple[2])
+                p3x, p3y = _pt(cmd_tuple[3])
+                segs.append(("C", (c1x, c1y, c2x, c2y, p3x, p3y)))
+        if segs:
+            segs.append(("Z", ()))
+            sub_lists.append(segs)
+    return sub_lists
+
+
+def _ccp_bounds(
+    bezier_segments: Sequence[Sequence[tuple[Any, ...]]],
+    contours: Sequence[Sequence[tuple[float, float]]],
+    *,
+    flip_y: bool,
+) -> tuple[float, float, float, float]:
+    xs: list[float] = []
+    ys: list[float] = []
+    if bezier_segments:
+        for sub in bezier_segments:
+            for seg in sub:
+                for pt in seg[1:]:
+                    xs.append(float(pt[0]))
+                    ys.append(-float(pt[1]) if flip_y else float(pt[1]))
+    else:
+        for c in contours:
+            for px, py in c:
+                xs.append(float(px))
+                ys.append(-float(py) if flip_y else float(py))
+    if not xs:
+        return (0.0, 0.0, 1.0, 1.0)
+    return (min(xs), min(ys), max(xs), max(ys))
+
+
+def af4_glyph_to_bezier_path(
+    glyph: Any,
+    *,
+    x: float = 0.0,
+    y: float = 0.0,
+    target_size: float = 100.0,
+    pad: float = 6.0,
+    flip_y: bool = True,
+    path_id: str | None = None,
+    stroke_rgba: tuple[float, float, float, float] | None = HALBWACHS_INK_RGBA,
+    fill_rgba: tuple[float, float, float, float] | None = None,
+    stroke_width: float = 1.2,
+    spot_channel: str = "",
+) -> BezierPath:
+    """Convert a decoded `.AF4` glyph into an exact cubic `BezierPath` fit inside `[x, x+target_size]`."""
+    min_x, min_y, max_x, max_y = _ccp_bounds(glyph.bezier_segments, glyph.contours, flip_y=flip_y)
+    span = max(1e-6, max(max_x - min_x, max_y - min_y))
+    inner = max(4.0, float(target_size) - 2.0 * float(pad))
+    scale = inner / span
+    ox = float(x) + float(pad) + (inner - (max_x - min_x) * scale) * 0.5
+    oy = float(y) + float(pad) + (inner - (max_y - min_y) * scale) * 0.5
+
+    all_segs: list[tuple[str, tuple[float, ...]]] = []
+    if glyph.bezier_segments:
+        for sub_segs in _map_ccp_segments_to_bezier_tuples(
+            glyph.bezier_segments,
+            ox=ox,
+            oy=oy,
+            min_x=min_x,
+            min_y=min_y,
+            scale=scale,
+            flip_y=flip_y,
+        ):
+            all_segs.extend(sub_segs)
+    else:
+        for c in glyph.contours:
+            for idx, (px, py) in enumerate(c):
+                ny = -float(py) if flip_y else float(py)
+                sx = ox + (float(px) - min_x) * scale
+                sy = oy + (ny - min_y) * scale
+                all_segs.append(("M" if idx == 0 else "L", (sx, sy)))
+            if c:
+                all_segs.append(("Z", ()))
+
+    return BezierPath(
+        path_id=path_id or f"af4_glyph_{glyph.char_code}",
+        segments=all_segs,
+        closed=True,
+        stroke_rgba=stroke_rgba,
+        fill_rgba=fill_rgba,
+        stroke_width=float(stroke_width),
+        spot_channel=spot_channel,
+        label=f"AF4 Dec {glyph.char_code}",
+    )
+
+
+def af4_glyph_to_compound_path(
+    glyph: Any,
+    *,
+    x: float = 0.0,
+    y: float = 0.0,
+    target_size: float = 100.0,
+    pad: float = 6.0,
+    flip_y: bool = True,
+    compound_id: str | None = None,
+    fill_rule: str = "evenodd",
+    stroke_rgba: tuple[float, float, float, float] | None = HALBWACHS_INK_RGBA,
+    fill_rgba: tuple[float, float, float, float] | None = HALBWACHS_INK_RGBA,
+    stroke_width: float = 0.9,
+    spot_channel: str = "",
+) -> CompoundPath:
+    """Convert a multi-contour `.AF4` glyph into an even-odd `CompoundPath` so inner holes cut cleanly."""
+    min_x, min_y, max_x, max_y = _ccp_bounds(glyph.bezier_segments, glyph.contours, flip_y=flip_y)
+    span = max(1e-6, max(max_x - min_x, max_y - min_y))
+    inner = max(4.0, float(target_size) - 2.0 * float(pad))
+    scale = inner / span
+    ox = float(x) + float(pad) + (inner - (max_x - min_x) * scale) * 0.5
+    oy = float(y) + float(pad) + (inner - (max_y - min_y) * scale) * 0.5
+
+    cid = compound_id or f"af4_compound_{glyph.char_code}"
+    subpaths: list[BezierPath] = []
+    if glyph.bezier_segments:
+        sub_lists = _map_ccp_segments_to_bezier_tuples(
+            glyph.bezier_segments,
+            ox=ox,
+            oy=oy,
+            min_x=min_x,
+            min_y=min_y,
+            scale=scale,
+            flip_y=flip_y,
+        )
+        for idx, sub_segs in enumerate(sub_lists):
+            subpaths.append(
+                BezierPath(
+                    path_id=f"{cid}_sub{idx}",
+                    segments=sub_segs,
+                    closed=True,
+                    stroke_rgba=stroke_rgba,
+                    fill_rgba=fill_rgba,
+                    stroke_width=float(stroke_width),
+                )
+            )
+    else:
+        for idx, c in enumerate(glyph.contours):
+            mapped = [
+                (ox + (float(px) - min_x) * scale, oy + ((-float(py) if flip_y else float(py)) - min_y) * scale)
+                for px, py in c
+            ]
+            subpaths.append(BezierPath.from_polyline(f"{cid}_sub{idx}", mapped, closed=True))
+
+    return CompoundPath(
+        compound_id=cid,
+        subpaths=subpaths,
+        fill_rule=fill_rule,
+        stroke_rgba=stroke_rgba,
+        fill_rgba=fill_rgba,
+        stroke_width=float(stroke_width),
+        spot_channel=spot_channel,
+        label=f"AF4 Dec {glyph.char_code}",
+    )
+
+
+def af4_text_to_bezier_paths(
+    font: Any,
+    text: str,
+    *,
+    x: float = 40.0,
+    y: float = 140.0,
+    font_size_px: float = 72.0,
+    stroke_rgba: tuple[float, float, float, float] | None = HALBWACHS_INK_RGBA,
+    fill_rgba: tuple[float, float, float, float] | None = (0.07, 0.07, 0.07, 0.88),
+    stroke_width: float = 0.8,
+    tracking_px: float = 0.0,
+) -> list[BezierPath]:
+    """Typeset Unicode text using authentic `.AF4` cubic Bezier outlines, advances, and kerning pairs."""
+    if not text:
+        return []
+    _fx0, fy0, _fx1, fy1 = font.font_bbox
+    em_h = max(100.0, float(fy1 - fy0))
+    scale = float(font_size_px) / em_h
+    pen_x = float(x)
+    baseline_y = float(y)
+    paths: list[BezierPath] = []
+    prev_code: int | None = None
+
+    for idx, ch in enumerate(text):
+        code = font.resolve_char_code(ch)
+        if prev_code is not None:
+            pen_x += float(font.kerning_delta(prev_code, code)) * scale
+        if ch == " " or code == 32:
+            pen_x += float(font.space_width) * scale + float(tracking_px)
+            prev_code = 32
+            continue
+        glyph = font.glyphs_by_char.get(code)
+        if glyph is None:
+            adv = font.char_advances.get(code, font.space_width)
+            pen_x += float(adv) * scale + float(tracking_px)
+            prev_code = code
+            continue
+
+        segs: list[tuple[str, tuple[float, ...]]] = []
+        if glyph.bezier_segments:
+            for sub in glyph.bezier_segments:
+                if len(sub) < 2:
+                    continue
+                for cmd_tuple in sub:
+                    cmd = str(cmd_tuple[0]).upper()
+                    if cmd in ("M", "L"):
+                        px, py = cmd_tuple[1]
+                        segs.append((cmd, (pen_x + float(px) * scale, baseline_y - float(py) * scale)))
+                    elif cmd == "C":
+                        p1, p2, p3 = cmd_tuple[1], cmd_tuple[2], cmd_tuple[3]
+                        segs.append(
+                            (
+                                "C",
+                                (
+                                    pen_x + float(p1[0]) * scale,
+                                    baseline_y - float(p1[1]) * scale,
+                                    pen_x + float(p2[0]) * scale,
+                                    baseline_y - float(p2[1]) * scale,
+                                    pen_x + float(p3[0]) * scale,
+                                    baseline_y - float(p3[1]) * scale,
+                                ),
+                            )
+                        )
+                segs.append(("Z", ()))
+        else:
+            for c in glyph.contours:
+                for pt_i, (px, py) in enumerate(c):
+                    segs.append(("M" if pt_i == 0 else "L", (pen_x + float(px) * scale, baseline_y - float(py) * scale)))
+                if c:
+                    segs.append(("Z", ()))
+
+        paths.append(
+            BezierPath(
+                path_id=f"af4_txt_{idx}_{code}",
+                segments=segs,
+                closed=True,
+                stroke_rgba=stroke_rgba,
+                fill_rgba=fill_rgba,
+                stroke_width=float(stroke_width),
+                label=f"{ch} ({code})",
+            )
+        )
+        adv = glyph.advance_width if glyph.advance_width > 0 else font.space_width
+        pen_x += float(adv) * scale + float(tracking_px)
+        prev_code = code
+
+    return paths
+
+
+def syf_symbol_to_bezier_paths(
+    symbol: Any,
+    *,
+    x: float = 20.0,
+    y: float = 20.0,
+    target_size: float = 120.0,
+    pad: float = 8.0,
+    stroke_rgba: tuple[float, float, float, float] | None = HALBWACHS_INK_RGBA,
+    fill_rgba: tuple[float, float, float, float] | None = (0.114, 0.306, 0.847, 0.16),
+    stroke_width: float = 1.2,
+) -> list[BezierPath]:
+    """Convert a decoded `CCPA002` `.SYF` symbol into exact `BezierPath` contours."""
+    min_x, min_y, max_x, max_y = _ccp_bounds(symbol.bezier_segments, symbol.contours, flip_y=False)
+    span = max(1e-6, max(max_x - min_x, max_y - min_y))
+    inner = max(4.0, float(target_size) - 2.0 * float(pad))
+    scale = inner / span
+    ox = float(x) + float(pad) + (inner - (max_x - min_x) * scale) * 0.5
+    oy = float(y) + float(pad) + (inner - (max_y - min_y) * scale) * 0.5
+
+    out: list[BezierPath] = []
+    if symbol.bezier_segments:
+        sub_lists = _map_ccp_segments_to_bezier_tuples(
+            symbol.bezier_segments,
+            ox=ox,
+            oy=oy,
+            min_x=min_x,
+            min_y=min_y,
+            scale=scale,
+            flip_y=False,
+        )
+        for idx, sub_segs in enumerate(sub_lists):
+            out.append(
+                BezierPath(
+                    path_id=f"syf_{symbol.index}_{idx}",
+                    segments=sub_segs,
+                    closed=True,
+                    stroke_rgba=stroke_rgba,
+                    fill_rgba=fill_rgba if idx == 0 else None,
+                    stroke_width=float(stroke_width),
+                    label=symbol.name,
+                )
+            )
+    else:
+        for idx, c in enumerate(symbol.contours):
+            mapped = [(ox + (float(px) - min_x) * scale, oy + (float(py) - min_y) * scale) for px, py in c]
+            out.append(
+                BezierPath.from_polyline(
+                    f"syf_{symbol.index}_{idx}",
+                    mapped,
+                    closed=True,
+                    stroke_rgba=stroke_rgba,
+                    fill_rgba=fill_rgba if idx == 0 else None,
+                    stroke_width=float(stroke_width),
+                    label=symbol.name,
+                )
+            )
+    return out
+
+
+def build_af4_specimen_scene(
+    font: Any,
+    *,
+    char_codes: Sequence[int] | None = None,
+    cols: int = 8,
+    cell_size: float = 84.0,
+    title: str | None = None,
+    dark_mode: bool = False,
+) -> ArtlineScene:
+    """Build a crisp PyCairo/SVG/PDF-exportable `ArtlineScene` specimen grid from a decoded `.AF4` font."""
+    selected = [
+        int(c)
+        for c in (char_codes if char_codes is not None else sorted(font.glyphs_by_char.keys())[:32])
+        if int(c) in font.glyphs_by_char
+    ]
+    n_cols = max(1, int(cols))
+    n_rows = max(1, math.ceil(len(selected) / n_cols))
+    pad_x, pad_y, hdr_h = 24.0, 20.0, 52.0
+    cell_w = float(cell_size)
+    cell_h = float(cell_size) + 18.0
+    width = pad_x * 2.0 + n_cols * cell_w
+    height = hdr_h + pad_y * 2.0 + n_rows * cell_h
+
+    bg = (0.043, 0.043, 0.051, 1.0) if dark_mode else HALBWACHS_PAPER_RGBA
+    ink = (0.973, 0.976, 0.980, 1.0) if dark_mode else HALBWACHS_INK_RGBA
+    border = (0.20, 0.24, 0.34, 1.0) if dark_mode else (0.78, 0.80, 0.84, 1.0)
+    fill_ink = (0.376, 0.647, 0.980, 0.92) if dark_mode else (0.07, 0.07, 0.07, 0.92)
+
+    scene = ArtlineScene(
+        title=title or f"Artline .AF4 Specimen: {font.display_name} (ID {font.font_id})",
+        width=width,
+        height=height,
+        background_rgba=bg,
+        monochrome_halbwachs=not dark_mode,
+        metadata={
+            "font_id": font.font_id,
+            "filename": font.filename,
+            "rendered_glyphs": len(selected),
+            "decoded_total": len(font.glyphs_by_char),
+        },
+    )
+    scene.warps.append(
+        TextWarpSpec(
+            text=f"{font.display_name} (ID {font.font_id}) | {len(selected)}/{len(font.glyphs_by_char)} cubic Bezier glyphs",
+            mode="straight",
+            x=pad_x,
+            y=30.0,
+            font_family="monospace",
+            font_size=13.0,
+            bold=True,
+            color_rgba=ink,
+        )
+    )
+
+    for idx, ch in enumerate(selected):
+        g = font.glyphs_by_char[ch]
+        r, c = divmod(idx, n_cols)
+        cx = pad_x + c * cell_w + 4.0
+        cy = hdr_h + pad_y + r * cell_h + 4.0
+        bw = cell_w - 8.0
+        bh = cell_h - 8.0
+        scene.paths.append(
+            BezierPath.from_rect(
+                f"cell_{ch}",
+                cx,
+                cy,
+                bw,
+                bh,
+                stroke_rgba=border,
+                fill_rgba=None,
+                stroke_width=0.8,
+            )
+        )
+        glyph_box = min(bw - 8.0, bh - 22.0)
+        gx = cx + (bw - glyph_box) * 0.5
+        gy = cy + 4.0
+        cp = af4_glyph_to_compound_path(
+            g,
+            x=gx,
+            y=gy,
+            target_size=glyph_box,
+            pad=4.0,
+            compound_id=f"af4_spec_{ch}",
+            fill_rule="evenodd",
+            stroke_rgba=ink,
+            fill_rgba=fill_ink,
+            stroke_width=0.75,
+        )
+        scene.compound_paths.append(cp)
+        lbl_txt = f"{ch}" + (f" '{chr(ch)}'" if 33 <= ch < 127 else "")
+        scene.warps.append(
+            TextWarpSpec(
+                text=lbl_txt,
+                mode="straight",
+                x=cx + 6.0,
+                y=cy + bh - 5.0,
+                font_family="monospace",
+                font_size=9.5,
+                color_rgba=ink,
+            )
+        )
+
+    return scene
+
+
 __all__ = [
+    "ARTLINE_AUTOTRACE_GRAY_LEVELS",
+    "ARTLINE_HSB_REFERENCE_TABLE",
+    "ARTLINE_LINE_WIDTH_MM_IST",
+    "ARTLINE_LINE_WIDTH_MM_URG",
+    "ARTLINE_LINE_WIDTH_PRESETS_IST",
+    "ARTLINE_LINE_WIDTH_PRESETS_URG",
     "ARTLINE_PRINT_SCALE_MAX_PCT",
     "ARTLINE_PRINT_SCALE_MIN_PCT",
     "ARTLINE_STUDIO_CSS",
@@ -4186,12 +5055,17 @@ __all__ = [
     "HALBWACHS_PAPER_RGBA",
     "HALFTONE_SCREEN_PRESETS",
     "HALFTONE_SPOT_INDEX",
+    "MAX_BLEND_STEPS",
+    "MAX_ELEMENT_POINTS",
+    "MAX_GROUP_NESTING_DEPTH",
     "MAX_TLS_TOOLS",
+    "PHOTOTYPESETTER_MIN_LINE_WIDTH_IN",
     "SPOT_BLUE_RGB",
     "SPOT_PINK_RGB",
     "VALID_HALFTONE_SPOT_FUNCTIONS",
     "VALID_SEPARATION_PLATES",
     "VALID_WARP_MODES",
+    "VGA_FULLVIEW_MIN_LINE_WIDTH_IN",
     "ArtlineLayer",
     "ArtlineScene",
     "BezierPath",
@@ -4204,19 +5078,39 @@ __all__ = [
     "MaskGroup",
     "PathTextSpec",
     "PixelIcon16",
+    "PixelIcon32x28",
     "TextWarpSpec",
+    "af4_glyph_to_bezier_path",
+    "af4_glyph_to_compound_path",
+    "af4_text_to_bezier_paths",
     "apply_cmyk_ucr",
+    "artline_align_to_grid_floor",
     "artline_auto_leading",
+    "artline_bezier_enforce_continuity",
+    "artline_bezier_quatrefoil_lobe_depth",
+    "artline_blend_convert_curve_count",
+    "artline_color_sort_key_hue",
+    "artline_endcap_effective_length",
+    "artline_flip_householder",
+    "artline_fountain_reverse_angle",
+    "artline_inscribed_diamond_metrics",
+    "artline_metric_line_width_in",
+    "artline_rotate_cw_ydown",
+    "artline_rotate_grow_step",
+    "artline_scale_about_anchor",
+    "artline_snap_angle",
     "attach_text_to_path",
     "autotrace_raster_to_beziers",
     "autotrace_scan_buffer",
     "blend_paths",
+    "build_af4_specimen_scene",
     "build_halbwachs_wrapper_scene",
     "build_separation_halftone_specs",
     "clamp_print_scale_pct",
     "cmyk_to_cmy",
     "compute_polygon_signed_area",
     "contour_winding",
+    "count_artline_element_points",
     "edit_bezier_node",
     "export_pdf",
     "export_png",
@@ -4238,5 +5132,6 @@ __all__ = [
     "rolling_pin_skew",
     "save_artline_scene",
     "snap_sixteenth_inch",
+    "syf_symbol_to_bezier_paths",
     "trimmed_page_size",
 ]

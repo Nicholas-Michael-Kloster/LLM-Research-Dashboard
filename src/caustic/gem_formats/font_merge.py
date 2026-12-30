@@ -157,6 +157,32 @@ FONTWARE_CHARSET_CODES: dict[str, str] = {
     "s": "Symbol / Dingbats",
 }
 
+
+def resolve_fontware_charset_table(charset_code: str, *, font_id: int | None = None) -> dict[int, str]:
+    """Resolve a Fontware charset letter ('g'/'s') to its verified Artline 2.0 Appendix A map."""
+    from .artline_charsets import (
+        ARTLINE_CHARSETS,
+        ARTLINE_CHARSET_INTERNATIONAL,
+        ARTLINE_CHARSET_SYMBOL,
+        ARTLINE_CHARSET_WOMBATS,
+        charset_for_font_id,
+    )
+
+    code_l = str(charset_code or "").strip().lower()
+    if font_id is not None and code_l == "s":
+        cname = charset_for_font_id(int(font_id))
+    elif code_l == "g":
+        cname = ARTLINE_CHARSET_INTERNATIONAL
+    elif code_l == "s":
+        cname = ARTLINE_CHARSET_SYMBOL
+    elif code_l in ("w", "d"):
+        cname = ARTLINE_CHARSET_WOMBATS
+    elif code_l == "u":
+        return {c: chr(c) for c in range(32, 127)}
+    else:
+        return {}
+    return {k: v.char for k, v in ARTLINE_CHARSETS[cname].items()}
+
 _FONTWARE_BITMAP_RE = re.compile(r"^([a-e][a-z])(\d{3})([a-z])([a-v])([a-z0-9])\.([a-z0-9]{1,3})$", re.IGNORECASE)
 _FONTWARE_PS_RE = re.compile(r"^([a-e][a-z])([a-z])([a-v])\.([a-z0-9]{1,3})$", re.IGNORECASE)
 

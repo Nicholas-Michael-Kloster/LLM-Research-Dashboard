@@ -3553,9 +3553,20 @@ def build_parser() -> argparse.ArgumentParser:
     pb.add_argument("--out", default=None, help="Output PDF path")
     pb.add_argument("--json", action="store_true")
 
-    al = sub.add_parser("artline", help="Pillar 14B GEM Artline vector effects, Halbwachs wrapper, & separation plates.")
+    al = sub.add_parser("artline", help="Pillar 14B GEM Artline vector effects, Appendix A charsets, formulas & separation plates.")
     al.add_argument("--halbwachs", action="store_true", help="Render Halbwachs monochrome wrapper diagram")
-    al.add_argument("--out", default=None, help="Output SVG path")
+    al.add_argument("--charset", choices=["international", "symbol", "wombats", "all"], default=None, help="Inspect Artline 2.0 Appendix A character set (32..255)")
+    al.add_argument("--code", type=int, default=None, help="Inspect a single Artline Appendix A decimal slot (32..255)")
+    al.add_argument("--spec", action="store_true", help="Print verified Artline 2.0 formulas, C99 Group G status & specs")
+    al.add_argument("--font-id", type=int, default=None, help="Lookup an Artline Appendix C Font ID (1..131) or fallback ID (132..255)")
+    al.add_argument("--mm", type=float, default=None, help="Convert stroke width in mm via Artline 2.0 3-decimal inch floor truncation")
+    al.add_argument("--points", default=None, help="Count Artline element points 'n_t_int,n_t_end,n_j,n_c' against the 255-point cap")
+    al.add_argument("--af4", default=None, help="Decode an Artline 2.0 .AF4 outline font and inspect/render cubic Bezier glyphs")
+    al.add_argument("--syf", default=None, help="Decode an Artline CCPA002 .SYF symbol library")
+    al.add_argument("--synthetic", action="store_true", help="Use clean-room synthetic .AF4/.SYF fixtures for zero-binary CI verification")
+    al.add_argument("--glyph", default=None, help="Decimal slot (e.g. 90) or single Unicode char to inspect/render from --af4/--synthetic")
+    al.add_argument("--text", default=None, help="Render kerned .AF4 outline text into an ArtlineScene via --out")
+    al.add_argument("--out", default=None, help="Output SVG or PNG path")
     al.add_argument("--json", action="store_true")
 
     dr = sub.add_parser("draw", help="Pillar 14C GEM Draw Plus vector diagram & symbol export.")
@@ -4779,7 +4790,185 @@ def cmd_publish(args: argparse.Namespace) -> int:
 def cmd_artline(args: argparse.Namespace) -> int:
     from pathlib import Path
     import tempfile
-    from .gem_artline_studio import build_halbwachs_wrapper_scene, export_svg
+    from .gem_artline_studio import (
+        ARTLINE_AUTOTRACE_GRAY_LEVELS,
+        ARTLINE_LINE_WIDTH_PRESETS_IST,
+        ARTLINE_LINE_WIDTH_PRESETS_URG,
+        MAX_BLEND_STEPS,
+        MAX_ELEMENT_POINTS,
+        MAX_GROUP_NESTING_DEPTH,
+        MAX_TLS_TOOLS,
+        artline_metric_line_width_in,
+        build_halbwachs_wrapper_scene,
+        count_artline_element_points,
+        export_svg,
+    )
+    from .gem_formats.artline_charsets import (
+        ARTLINE_CHARSETS,
+        PSCOLOR_CNF_MARGINS,
+        PSMONO_CNF_MARGINS,
+        artline_charset_summary,
+        lookup_artline_code,
+        lookup_artline_row,
+        lookup_font_id,
+    )
+
+    if getattr(args, "code", None) is not None or getattr(args, "charset", None) is not None:
+        code = getattr(args, "code", None)
+        charset = getattr(args, "charset", None)
+        if code is not None:
+            if charset and charset != "all":
+                entry = lookup_artline_code(code, charset)
+                payload: Any = {"code": code, "charset": charset, "entry": entry.to_dict() if entry else None}
+                if args.json:
+                    print(json.dumps(payload, indent=2, ensure_ascii=False))
+                else:
+                    print(f"{code} [{charset}]: {entry.char} U+{entry.codepoint:04X} {entry.name}" if entry else f"{code} [{charset}]: (blank)")
+                return 0
+            row = lookup_artline_row(code)
+            if args.json:
+                print(json.dumps(row, indent=2, ensure_ascii=False))
+            else:
+                parts = []
+                for cname in ("international", "symbol", "wombats"):
+                    e = row[cname]
+                    parts.append(f"{cname}={e['char']}({e['codepoint']})" if e else f"{cname}=-")
+                print(f"Dec {code}: " + " | ".join(parts))
+            return 0
+        if charset == "all":
+            payload = {"summary": artline_charset_summary(), "rows": [lookup_artline_row(c) for c in range(32, 256)]}
+        else:
+            tbl = ARTLINE_CHARSETS[charset]
+            payload = {
+                "summary": artline_charset_summary(),
+                "charset": charset,
+                "count": len(tbl),
+                "entries": [tbl[c].to_dict() for c in sorted(tbl.keys())],
+            }
+        if args.json:
+            print(json.dumps(payload, indent=2, ensure_ascii=False))
+        else:
+            s = payload["summary"]["populated_counts"]
+            print(f"Artline 2.0 Appendix A (32..255): intl={s['international']} symbol={s['symbol']} wombats={s['wombats']}")
+        return 0
+
+    if getattr(args, "spec", False) or getattr(args, "font_id", None) is not None or getattr(args, "mm", None) is not None or getattr(args, "points", None) is not None:
+        from .gem_math_books import get_default_engine
+
+        eng = get_default_engine()
+        out_spec: dict[str, Any] = {
+            "c99_backend": eng.backend_name,
+            "native_active": eng.native_active,
+            "limits": {
+                "max_element_points": MAX_ELEMENT_POINTS,
+                "max_tls_tools": MAX_TLS_TOOLS,
+                "max_group_nesting_depth": MAX_GROUP_NESTING_DEPTH,
+                "max_blend_steps": MAX_BLEND_STEPS,
+                "autotrace_gray_levels": list(ARTLINE_AUTOTRACE_GRAY_LEVELS),
+                "icon_editor_grid": "32x28 (896 bits = 112 B)",
+            },
+            "line_widths_in": {
+                "ist_0_1_to_1_4_mm": list(ARTLINE_LINE_WIDTH_PRESETS_IST),
+                "urg_0_1_to_5_0_mm": list(ARTLINE_LINE_WIDTH_PRESETS_URG),
+            },
+            "cnf_margins_300dpi": {
+                "psmono": list(PSMONO_CNF_MARGINS),
+                "pscolor": list(PSCOLOR_CNF_MARGINS),
+            },
+            "charset_summary": artline_charset_summary(),
+        }
+        if getattr(args, "font_id", None) is not None:
+            out_spec["font_lookup"] = lookup_font_id(args.font_id)
+        if getattr(args, "mm", None) is not None:
+            out_spec["mm_conversion"] = {
+                "d_mm": float(args.mm),
+                "artline_in": artline_metric_line_width_in(float(args.mm)),
+                "c99_milli_in": eng.artline_metric_width_milli_in(int(round(float(args.mm) * 100))),
+            }
+        if getattr(args, "points", None) is not None:
+            nums = [int(x.strip()) for x in str(args.points).split(",")]
+            while len(nums) < 4:
+                nums.append(0)
+            tot, ok = count_artline_element_points(nums[0], nums[1], nums[2], nums[3])
+            out_spec["point_count"] = {"inputs": nums[:4], "total": tot, "within_255_cap": ok}
+        print(json.dumps(out_spec, indent=2, ensure_ascii=False))
+        return 0
+
+    if getattr(args, "af4", None) or getattr(args, "syf", None) or getattr(args, "synthetic", False):
+        from .gem_artline_studio import (
+            ArtlineScene,
+            af4_glyph_to_bezier_path,
+            af4_text_to_bezier_paths,
+            build_af4_specimen_scene,
+            export_png,
+            syf_symbol_to_bezier_paths,
+        )
+        from .gem_formats.artline_outlines import (
+            build_synthetic_af4_bytes,
+            build_synthetic_syf_bytes,
+            decode_af4_bytes,
+            decode_af4_font,
+            decode_syf_bytes,
+            decode_syf_library,
+        )
+
+        if getattr(args, "syf", None):
+            lib = decode_syf_library(args.syf)
+            syf_payload: dict[str, Any] = lib.summary_dict()
+            if lib.symbols:
+                syf_payload["first_symbol"] = lib.symbols[0].to_summary_dict()
+            if args.out:
+                out_p = Path(args.out)
+                sc = ArtlineScene(title=f"Artline .SYF: {lib.filename}", width=360.0, height=220.0)
+                if lib.symbols:
+                    sc.paths.extend(syf_symbol_to_bezier_paths(lib.symbols[0], x=40.0, y=30.0, target_size=160.0))
+                syf_payload["export"] = export_png(sc, out_p) if out_p.suffix.lower() == ".png" else export_svg(sc, out_p)
+            print(json.dumps(syf_payload, indent=2, ensure_ascii=False) if args.json else f"syf={lib.filename} decoded={len(lib.symbols)}")
+            return 0
+
+        font = (
+            decode_af4_font(args.af4)
+            if getattr(args, "af4", None)
+            else decode_af4_bytes(build_synthetic_af4_bytes(), filename="gemsynth.af4")
+        )
+        af4_payload: dict[str, Any] = font.summary_dict()
+        if getattr(args, "synthetic", False) and not getattr(args, "af4", None):
+            syn_lib = decode_syf_bytes(build_synthetic_syf_bytes(), filename="gemsynth.syf")
+            af4_payload["synthetic_syf"] = syn_lib.summary_dict()
+
+        glyph_arg = getattr(args, "glyph", None)
+        text_arg = getattr(args, "text", None)
+        if glyph_arg is not None:
+            g_code = int(glyph_arg) if str(glyph_arg).isdigit() else font.resolve_char_code(str(glyph_arg)[0])
+            if g_code not in font.glyphs_by_char:
+                raise SystemExit(f"Glyph {glyph_arg!r} (resolved dec {g_code}) not found in {font.filename}")
+            g_obj = font.glyphs_by_char[g_code]
+            bp = af4_glyph_to_bezier_path(g_obj, x=20.0, y=20.0, target_size=180.0)
+            af4_payload["glyph"] = {
+                **g_obj.to_summary_dict(),
+                "bezier_path_segments": len(bp.segments),
+                "bezier_path_svg_d": bp.to_svg_d(),
+            }
+            if args.out:
+                out_p = Path(args.out)
+                sc = ArtlineScene(title=f"AF4 {font.display_name} Dec {g_code}", width=220.0, height=220.0)
+                sc.paths.append(bp)
+                af4_payload["export"] = export_png(sc, out_p) if out_p.suffix.lower() == ".png" else export_svg(sc, out_p)
+        elif text_arg is not None:
+            t_paths = af4_text_to_bezier_paths(font, str(text_arg), x=28.0, y=132.0, font_size_px=84.0)
+            af4_payload["text_render"] = {"text": str(text_arg), "path_count": len(t_paths)}
+            if args.out:
+                out_p = Path(args.out)
+                sc = ArtlineScene(title=f"AF4 Text: {text_arg}", width=max(320.0, len(str(text_arg)) * 68.0 + 64.0), height=190.0)
+                sc.paths.extend(t_paths)
+                af4_payload["export"] = export_png(sc, out_p) if out_p.suffix.lower() == ".png" else export_svg(sc, out_p)
+        elif args.out:
+            out_p = Path(args.out)
+            sc = build_af4_specimen_scene(font)
+            af4_payload["export"] = export_png(sc, out_p) if out_p.suffix.lower() == ".png" else export_svg(sc, out_p)
+
+        print(json.dumps(af4_payload, indent=2, ensure_ascii=False) if args.json else f"af4={font.filename} font_id={font.font_id} decoded={len(font.glyphs_by_char)}")
+        return 0
 
     scene = build_halbwachs_wrapper_scene("Halbwachs P' Wrapper", "Chamber II Proposal", "Core-3 Observer B")
     out_p = Path(args.out) if args.out else Path(tempfile.gettempdir()) / "gem_artline_halbwachs.svg"

@@ -228,6 +228,39 @@ int32_t  dri_math_iconify_slot(
     int16_t *ox, int16_t *oy
 );
 
+/* =========================================================================
+ * Group G: Digital Research Artline 2.0 Math & Appendix A Charset LUTs
+ * ========================================================================= */
+#define DRI_ARTLINE_CHARSET_INTERNATIONAL 0u
+#define DRI_ARTLINE_CHARSET_SYMBOL        1u
+#define DRI_ARTLINE_CHARSET_WOMBATS       2u
+#define DRI_ARTLINE_MAX_ELEMENT_POINTS    255u
+
+uint32_t dri_math_artline_charset_to_unicode(uint8_t charset_id, uint8_t code);
+int32_t  dri_math_artline_unicode_to_code(uint8_t charset_id, uint32_t codepoint);
+uint16_t dri_math_artline_element_points(
+    uint16_t n_t_int, uint16_t n_t_end, uint16_t n_j, uint16_t n_c,
+    uint8_t *out_within_cap
+);
+uint16_t dri_math_artline_metric_width_milli_in(uint32_t d_mm_x100);
+uint32_t dri_math_artline_halftone_grays(uint32_t dpi, uint32_t lpi);
+uint32_t dri_math_artline_halftone_lpi(uint32_t dpi, uint32_t grays);
+void     dri_math_artline_cmyk_ucr_x10(
+    int32_t c_x10, int32_t m_x10, int32_t y_x10,
+    int32_t *out_m_x10, int32_t *out_y_x10
+);
+void     dri_math_artline_cmyk_to_cmy_x10(
+    int32_t c_x10, int32_t m_x10, int32_t y_x10, int32_t k_x10,
+    int32_t *out_c_x10, int32_t *out_m_x10, int32_t *out_y_x10
+);
+uint16_t dri_math_artline_auto_leading_pt(uint16_t pt_size);
+uint32_t dri_math_artline_cnf_margin_dev_units(uint32_t milli_in);
+uint8_t  dri_math_artline_font_weight_mask(uint8_t bold, uint8_t italic);
+uint8_t  dri_math_artline_fallback_font_id(uint8_t k);
+uint32_t dri_math_artline_endcap_len_milli_in(
+    uint32_t len_milli_in, uint32_t width_milli_in, uint8_t n_ext
+);
+
 #ifdef __cplusplus
 }
 #endif
