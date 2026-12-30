@@ -63,6 +63,7 @@ def test_hygiene_theme_neutral_css_and_constitutional_invariants() -> None:
         "src/caustic/gem_cern_hci_view.py",
         "src/caustic/gem_cern_protocol_viz.py",
         "src/caustic/gem_cern_audit_bench.py",
+        "src/caustic/gem_cern_deep_hw_metacog.py",
     ):
         txt = (REPO_ROOT / rel).read_text(encoding="utf-8")
         assert "\u2014" not in txt, f"U+2014 em dash found in {rel}"
@@ -364,6 +365,38 @@ def test_cern_audit_bench_physics_hdl_and_operational_metacognition(tmp_path: Pa
 
     for key in ("scorecard_png", "scorecard_pdf", "report_json", "report_md"):
         assert Path(rep["artifacts"][key]).is_file(), f"Missing bench artifact {key}"
+
+
+def test_cern_deep_hw_metacog_and_live_iverilog_proof(tmp_path: Path) -> None:
+    from caustic.gem_cern_deep_hw_metacog import DEEP_HW_METACOG_CONTRACT, run_deep_hw_metacog
+
+    res = run_deep_hw_metacog(tmp_path / "deep_hw")
+    assert res["ok"] is True
+    assert res["contract"] == DEEP_HW_METACOG_CONTRACT
+    assert res["constitutional"] == CONSTITUTIONAL_INVARIANTS
+    assert len(res["receipt_sha384"]) == 96
+
+    hd = res["hdl_22_module_sweep"]
+    assert hd["ok"] is True
+    if hd["iverilog_executed"]:
+        assert hd["iverilog_proven"] is True
+        assert "ORIG_DELIVERED=1/4" in hd["iverilog_stdout"]
+        assert "PATCHED_DELIVERED=4/4" in hd["iverilog_stdout"]
+
+    pc = res["pcap_directional_metacog"]
+    if pc.get("source_available"):
+        assert pc["packet_count"] == 2001
+        assert pc["true_demuxed_anomalies"] == 0
+        assert pc["bidirectional_interleave_artifacts_eliminated"] == 300
+        assert pc["delta_a_tau_on_demux"] == -1
+
+    ab = res["abcn_silicon_metacog"]
+    if ab.get("source_available"):
+        assert ab["chips_scanned"] >= 20
+        assert ab["exact_sorted_knot_max_abs_err"] < 1e-12
+
+    for key in ("plate_png", "plate_pdf", "report_json", "verilog_tb", "vhdl_tb", "vhdl_patch"):
+        assert Path(res["artifacts"][key]).is_file(), f"Missing deep-hw artifact {key}"
 
 
 def test_panel_pt_integration_for_cern_hci() -> None:

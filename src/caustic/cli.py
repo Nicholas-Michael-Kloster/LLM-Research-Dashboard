@@ -3481,7 +3481,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     crn.add_argument(
         "cern_action",
-        choices=["status", "findings", "docs", "decode-lcb", "decode-star", "helios", "decks", "export-pt2", "audit-bench", "metacog"],
+        choices=["status", "findings", "docs", "decode-lcb", "decode-star", "helios", "decks", "export-pt2", "audit-bench", "metacog", "deep-hw"],
         default="status",
         nargs="?",
     )
@@ -4959,6 +4959,11 @@ def cmd_cern(args: argparse.Namespace) -> int:
             field_t=float(args.field),
             sync_pt2_dos_dir=dos_dir,
         )
+    elif act == "deep-hw":
+        from .gem_cern_deep_hw_metacog import run_deep_hw_metacog
+
+        target_dir = Path(args.render) if getattr(args, "render", "") else (Path.home() / "presentation-team" / "panels" / "cern_hci" / "deep_hw_metacog")
+        out = run_deep_hw_metacog(target_dir)
     elif act == "metacog":
         from .cern_metacognition import evaluate_all_cern_metacognition
 
