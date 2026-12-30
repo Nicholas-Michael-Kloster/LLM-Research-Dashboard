@@ -136,8 +136,11 @@ def _norm_rgba(val: Any, default: tuple[float, float, float, float]) -> tuple[fl
 
 
 # ---------------------------------------------------------------------------
-# Color Separation Math (CMYK + GEM Optical Spot Channels)
+# Color Separation Math (CMYK + UCR + HSB% + GEM Optical Spot Channels)
 # ---------------------------------------------------------------------------
+
+ARTLINE_PRINT_SCALE_MIN_PCT: float = 10.0
+ARTLINE_PRINT_SCALE_MAX_PCT: float = 500.0
 
 
 def rgb_to_cmyk(r: float, g: float, b: float) -> tuple[float, float, float, float]:
@@ -155,6 +158,33 @@ def rgb_to_cmyk(r: float, g: float, b: float) -> tuple[float, float, float, floa
     return (max(0.0, min(1.0, c)), max(0.0, min(1.0, m)), max(0.0, min(1.0, y)), k)
 
 
+def apply_cmyk_ucr(
+    c: float,
+    m: float,
+    y: float,
+    k: float,
+    *,
+    y_under_m_reduction: float = 0.50,
+    m_under_c_reduction: float = 0.30,
+) -> tuple[float, float, float, float]:
+    """Apply Artline 2.0 p. 3-19 ink contamination correction directly to separated CMYK.
+
+    Cyan ink carries 30% Magenta contamination and Magenta ink carries 50% Yellow
+    contamination:
+      - `M' = max(0.0, M - 0.30 * C)` when `M > 0 and C > 0`
+      - `Y' = max(0.0, Y - 0.50 * M)` when `Y > 0 and M > 0`
+    """
+    cc = max(0.0, float(c))
+    mm = max(0.0, float(m))
+    yy = max(0.0, float(y))
+    kk = max(0.0, float(k))
+    m_red = max(0.0, min(1.0, float(m_under_c_reduction)))
+    y_red = max(0.0, min(1.0, float(y_under_m_reduction)))
+    m_out = max(0.0, mm - m_red * cc) if (mm > 0.0 and cc > 0.0) else mm
+    y_out = max(0.0, yy - y_red * mm) if (yy > 0.0 and mm > 0.0) else yy
+    return (cc, m_out, y_out, kk)
+
+
 def rgb_to_cmyk_ucr(
     r: float,
     g: float,
@@ -166,33 +196,161 @@ def rgb_to_cmyk_ucr(
 ) -> tuple[float, float, float, float]:
     """Under-Color-Removal (UCR) CMYK color separation for Artline 2.0 press plates.
 
-    Operates on raw process inks (`C_raw=1-R`, `M_raw=1-G`, `Y_raw=1-B`) before
-    black extraction, applying classic Artline press correction:
-      - `-50%` Yellow reduction proportional to underlying Magenta overlap.
-      - `-30%` Magenta reduction proportional to underlying Cyan overlap.
-      - Black (`K`) boost proportional to removed neutral overlap and shadow mass.
+    Extracts black (`k0`) once via `rgb_to_cmyk(r, g, b)` without double-subtracting
+    `k0` inside `(1 - k0)` normalization, then applies exact Artline 2.0 p. 3-19
+    ink-contamination compensation on the separated process channels:
+      - `M' = max(0.0, M - 0.30 * C)` when `M > 0 and C > 0` (Cyan carries 30% M).
+      - `Y' = max(0.0, Y - 0.50 * M)` when `Y > 0 and M > 0` (Magenta carries 50% Y).
+      - Optional Black (`K`) shadow boost proportional to `k_boost`.
     """
-    rr = max(0.0, min(1.0, float(r)))
-    gg = max(0.0, min(1.0, float(g)))
-    bb = max(0.0, min(1.0, float(b)))
-    c_raw = 1.0 - rr
-    m_raw = 1.0 - gg
-    y_raw = 1.0 - bb
-    k0 = min(c_raw, m_raw, y_raw)
+    c, m, y, k0 = rgb_to_cmyk(r, g, b)
     if k0 >= 1.0 - 1e-9:
         return (0.0, 0.0, 0.0, 1.0)
 
-    denom = max(1e-9, 1.0 - k0)
-    # Apply Artline chromatic ink-trapping correction on raw process overlaps
-    y_removed = min(y_raw, m_raw) * max(0.0, min(1.0, float(y_under_m_reduction)))
-    m_removed = min(m_raw, c_raw) * max(0.0, min(1.0, float(m_under_c_reduction)))
-
-    c_ucr = max(0.0, min(1.0, (c_raw - k0) / denom))
-    m_ucr = max(0.0, min(1.0, (max(0.0, m_raw - m_removed) - k0 * (1.0 - float(m_under_c_reduction))) / denom))
-    y_ucr = max(0.0, min(1.0, (max(0.0, y_raw - y_removed) - k0 * (1.0 - float(y_under_m_reduction))) / denom))
+    c_ucr, m_ucr, y_ucr, _ = apply_cmyk_ucr(
+        c,
+        m,
+        y,
+        k0,
+        y_under_m_reduction=y_under_m_reduction,
+        m_under_c_reduction=m_under_c_reduction,
+    )
+    m_removed = m - m_ucr
+    y_removed = y - y_ucr
     k_added = (0.5 * (y_removed + m_removed) + k0 * (1.0 - k0)) * max(0.0, min(1.0, float(k_boost)))
     k_ucr = max(0.0, min(1.0, k0 + k_added))
     return (c_ucr, m_ucr, y_ucr, k_ucr)
+
+
+def cmyk_to_cmy(
+    c: float,
+    m: float,
+    y: float,
+    k: float,
+    *,
+    scale: float = 100.0,
+) -> tuple[float, float, float]:
+    """Artline 2.0 p. 12-5 CMYK-to-CMY ink summation: `min(scale, channel + K)`.
+
+    Defaults to Artline 2.0 percentage scale (`scale=100.0`), clamping each channel
+    to `[0.0, scale]`. Pass `scale=1.0` for unit-normalized channels.
+    """
+    s = float(scale)
+    if s <= 0.0:
+        raise ValueError(f"scale must be positive; got {scale!r}")
+    kk = max(0.0, float(k))
+    return (
+        max(0.0, min(s, max(0.0, float(c)) + kk)),
+        max(0.0, min(s, max(0.0, float(m)) + kk)),
+        max(0.0, min(s, max(0.0, float(y)) + kk)),
+    )
+
+
+def hsb_pct_to_rgb(h_pct: float, s_pct: float, b_pct: float) -> tuple[float, float, float]:
+    """Artline 2.0 p. 12-8 percentage HSB (`H, S, B in 0..100%`) to RGB `[0..1]`."""
+    h_norm = (float(h_pct) % 100.0) / 100.0
+    s = max(0.0, min(100.0, float(s_pct))) / 100.0
+    v = max(0.0, min(100.0, float(b_pct))) / 100.0
+    if s <= 1e-12:
+        return (v, v, v)
+    sector = h_norm * 6.0
+    i = int(math.floor(sector)) % 6
+    f = sector - math.floor(sector)
+    p = v * (1.0 - s)
+    q = v * (1.0 - s * f)
+    t = v * (1.0 - s * (1.0 - f))
+    if i == 0:
+        return (v, t, p)
+    if i == 1:
+        return (q, v, p)
+    if i == 2:
+        return (p, v, t)
+    if i == 3:
+        return (p, q, v)
+    if i == 4:
+        return (t, p, v)
+    return (v, p, q)
+
+
+def rgb_to_hsb_pct(r: float, g: float, b: float) -> tuple[float, float, float]:
+    """Convert RGB `[0..1]` to Artline 2.0 p. 12-8 percentage HSB (`H, S, B in 0..100%`)."""
+    rr = max(0.0, min(1.0, float(r)))
+    gg = max(0.0, min(1.0, float(g)))
+    bb = max(0.0, min(1.0, float(b)))
+    mx = max(rr, gg, bb)
+    mn = min(rr, gg, bb)
+    delta = mx - mn
+    b_pct = mx * 100.0
+    if mx <= 1e-12:
+        return (0.0, 0.0, 0.0)
+    s_pct = (delta / mx) * 100.0
+    if delta <= 1e-12:
+        return (0.0, 0.0, b_pct)
+    if mx == rr:
+        h_sector = ((gg - bb) / delta) % 6.0
+    elif mx == gg:
+        h_sector = ((bb - rr) / delta) + 2.0
+    else:
+        h_sector = ((rr - gg) / delta) + 4.0
+    h_pct = ((h_sector / 6.0) % 1.0) * 100.0
+    return (h_pct, s_pct, b_pct)
+
+
+def clamp_print_scale_pct(scale_pct: float) -> float:
+    """Clamp Artline 2.0 print scale percentage strictly to `[10.0, 500.0]`."""
+    return max(ARTLINE_PRINT_SCALE_MIN_PCT, min(ARTLINE_PRINT_SCALE_MAX_PCT, float(scale_pct)))
+
+
+def trimmed_page_size(
+    paper_w: float,
+    paper_h: float,
+    h_offset: float,
+    v_offset: float,
+    *,
+    print_scale_pct: float = 100.0,
+) -> tuple[float, float]:
+    """Compute Artline 2.0 trimmed page dimensions `(W - 2*H_off, H - 2*V_off)` with 10..500% scale clamp."""
+    pw = float(paper_w)
+    ph = float(paper_h)
+    ho = float(h_offset)
+    vo = float(v_offset)
+    if pw <= 0.0 or ph <= 0.0:
+        raise ValueError(f"Paper dimensions must be positive; got ({paper_w!r}, {paper_h!r})")
+    if ho < 0.0 or vo < 0.0:
+        raise ValueError(f"Page offsets must be non-negative; got ({h_offset!r}, {v_offset!r})")
+    scale = clamp_print_scale_pct(print_scale_pct) / 100.0
+    tw = max(0.0, pw - 2.0 * ho) * scale
+    th = max(0.0, ph - 2.0 * vo) * scale
+    return (tw, th)
+
+
+def artline_auto_leading(pt: float) -> int:
+    """Artline 2.0 piecewise Auto-Leading formula in points.
+
+      - `2..7 pt`  -> `pt + 1`
+      - `8..11 pt` -> `pt + 2`
+      - `>= 12 pt` -> `round(1.20 * pt)`
+        (exact matches: 12->14, 14->17, 18->22, 24->29, 36->43, 48->58, 72->86, 80->96)
+    """
+    p = float(pt)
+    if p <= 0.0:
+        raise ValueError(f"Point size must be positive; got {pt!r}")
+    if p < 8.0:
+        return int(math.floor(p + 0.5)) + 1
+    if p < 12.0:
+        return int(math.floor(p + 0.5)) + 2
+    return int(math.floor(1.20 * p + 0.5))
+
+
+def snap_sixteenth_inch(inches: float) -> float:
+    """Snap an inch coordinate downward onto the exact 1/16-inch (`0.0625"`) Artline grid."""
+    return math.floor(float(inches) / 0.0625) * 0.0625
+
+
+def fountain_log_curve(u: float) -> float:
+    """Artline 2.0 p. 12-14 convex logarithmic fountain ramp `f(u) = (10**u - 1) / 9`."""
+    uc = max(0.0, min(1.0, float(u)))
+    return (10.0 ** uc - 1.0) / 9.0
 
 
 def _plate_ink_color(
@@ -279,7 +437,7 @@ def _plate_ink_density(
 
 @dataclass
 class FountainFill:
-    """Artline 2.0 linear or radial fountain gradient with even or logarithmic ramp."""
+    """Artline 2.0 linear or radial fountain gradient with even or convex logarithmic ramp."""
 
     kind: str = "linear"  # linear | radial
     angle_deg: float = 0.0
@@ -293,12 +451,15 @@ class FountainFill:
     cx_frac: float = 0.5
     cy_frac: float = 0.5
     radius_frac: float = 0.5
+    direction: str = "inward"  # inward (Artline 2.0 default: r=R -> start, r=0 -> end) | outward
 
     def __post_init__(self) -> None:
         if self.kind not in ("linear", "radial"):
             raise ValueError(f"Invalid FountainFill kind {self.kind!r}; expected 'linear' or 'radial'")
         if self.gradation not in ("even", "log"):
             raise ValueError(f"Invalid FountainFill gradation {self.gradation!r}; expected 'even' or 'log'")
+        if self.direction not in ("inward", "outward"):
+            raise ValueError(f"Invalid FountainFill direction {self.direction!r}; expected 'inward' or 'outward'")
         norm_stops: list[tuple[float, tuple[float, float, float, float]]] = []
         for pos, col in self.stops:
             norm_stops.append((max(0.0, min(1.0, float(pos))), _norm_rgba(col, HALBWACHS_INK_RGBA)))
@@ -307,12 +468,23 @@ class FountainFill:
         norm_stops.sort(key=lambda item: item[0])
         self.stops = norm_stops
 
+    def radial_param(self, r: float, radius: float) -> float:
+        """Map radial distance `r` within `radius` to fountain progression `t in [0..1]`.
+
+        Artline 2.0 p. 12-14 blends inward by default: `t_radial = 1.0 - min(1.0, r / R)`
+        so `r = R` maps to `start_color` (`t=0`) and `r = 0` maps to `end_color` (`t=1`).
+        """
+        rho = min(1.0, max(0.0, float(r)) / max(1e-9, float(radius)))
+        if self.direction == "inward":
+            return 1.0 - rho
+        return rho
+
     def sample_rgba(self, t: float) -> tuple[float, float, float, float]:
-        """Evaluate fountain color at normalized parameter t in [0..1]."""
+        """Evaluate fountain color at progression parameter `t in [0..1]` (`0=start, 1=end`)."""
         u = max(0.0, min(1.0, float(t)))
         if self.gradation == "log":
-            # Logarithmic tonal compression (faster transition near 0, smooth tail)
-            u = math.log1p(u * 9.0) / math.log(10.0)
+            # Artline 2.0 p. 12-14: gradual start, rapid transition toward end (convex f'' > 0)
+            u = fountain_log_curve(u)
         if u <= self.stops[0][0]:
             return self.stops[0][1]
         if u >= self.stops[-1][0]:
@@ -330,6 +502,50 @@ class FountainFill:
                     c0[3] + (c1[3] - c0[3]) * f,
                 )
         return self.stops[-1][1]
+
+    def sample_radial_rgba(self, r: float, radius: float) -> tuple[float, float, float, float]:
+        """Evaluate radial fountain at radius `r` within total `radius` (`R`)."""
+        return self.sample_rgba(self.radial_param(r, radius))
+
+    def sample(self, pos: float, *, radius: float | None = None) -> tuple[float, float, float, float]:
+        """Evaluate fountain along its geometric axis.
+
+        - For `linear`: `pos in [0..1]` progresses from `stops[0]` to `stops[-1]`.
+        - For `radial`: `pos` is radial distance (when `radius` is given) or normalized
+          radius `r / R in [0..1]`, mapped via `radial_param` (`1 - min(1, r/R)` for
+          Artline 2.0 default `direction="inward"`).
+        """
+        if self.kind == "radial":
+            if radius is not None:
+                return self.sample_radial_rgba(pos, radius)
+            return self.sample_radial_rgba(pos, 1.0)
+        return self.sample_rgba(pos)
+
+    def resolved_gradient_stops(
+        self,
+        *,
+        log_samples: int = 12,
+    ) -> list[tuple[float, tuple[float, float, float, float]]]:
+        """Return ascending `(offset_0_to_1, rgba)` stops ready for PyCairo & SVG gradients.
+
+        For inward radial gradients (Artline 2.0 default), `offset=0.0` (center, `r=0`)
+        carries `stops[-1]` (`end_color`) and `offset=1.0` (outer perimeter, `r=R`)
+        carries `stops[0]` (`start_color`).
+        """
+        inward_radial = self.kind == "radial" and self.direction == "inward"
+        if self.gradation == "log":
+            n = max(2, int(log_samples))
+            out: list[tuple[float, tuple[float, float, float, float]]] = []
+            for i in range(n + 1):
+                offset = i / float(n)
+                t_prog = (1.0 - offset) if inward_radial else offset
+                out.append((offset, self.sample_rgba(t_prog)))
+            return out
+        if inward_radial:
+            mapped = [(1.0 - p, rgba) for p, rgba in self.stops]
+            mapped.sort(key=lambda item: item[0])
+            return mapped
+        return list(self.stops)
 
     def build_cairo_pattern(
         self,
@@ -354,11 +570,7 @@ class FountainFill:
             dy = math.sin(ang) * (h * 0.5)
             pat = cairo.LinearGradient(cx - dx, cy - dy, cx + dx, cy + dy)
 
-        if self.gradation == "log":
-            sample_positions = [i / 12.0 for i in range(13)]
-            raw_stops = [(p, self.sample_rgba(p)) for p in sample_positions]
-        else:
-            raw_stops = list(self.stops)
+        raw_stops = self.resolved_gradient_stops(log_samples=12)
 
         for pos, rgba in raw_stops:
             if plate == "composite":
@@ -378,6 +590,7 @@ class FountainFill:
             "cx_frac": self.cx_frac,
             "cy_frac": self.cy_frac,
             "radius_frac": self.radius_frac,
+            "direction": self.direction,
         }
 
     @classmethod
@@ -394,6 +607,7 @@ class FountainFill:
             cx_frac=float(data.get("cx_frac", 0.5)),
             cy_frac=float(data.get("cy_frac", 0.5)),
             radius_frac=float(data.get("radius_frac", 0.5)),
+            direction=str(data.get("direction", "inward")),
         )
 
 
@@ -3153,6 +3367,187 @@ DEFAULT_HALFTONE_ANGLES: dict[str, float] = {
     "composite": 45.0,
 }
 
+VALID_HALFTONE_SPOT_FUNCTIONS: tuple[str, ...] = ("dot", "line", "ellipse", "custom")
+
+# PostScript / GEM VDI `v_ps_halftone` spot function index mapping
+HALFTONE_SPOT_INDEX: dict[str, int] = {
+    "dot": 0,
+    "line": 1,
+    "ellipse": 2,
+    "custom": 3,
+}
+
+# Canonical Artline 2.0 screen angle and frequency presets
+HALFTONE_SCREEN_PRESETS: dict[str, dict[str, Any]] = {
+    "CMYK-150.COL": {
+        "lpi": 150.0,
+        "angles": {"C": 105.0, "M": 75.0, "Y": 90.0, "K": 45.0},
+        "description": "Artline 2.0 CMYK-150.COL imagesetter separation preset (150 LPI)",
+    },
+    "NEC/OCE/QMS": {
+        "lpi": 50.0,
+        "angles": {"C": 42.0, "M": 85.0, "Y": 36.0, "K": 24.0},
+        "description": "Artline 2.0 Color PostScript 50-LPI preset (NEC/OCE/QMS)",
+    },
+}
+
+_HALFTONE_PRESET_ALIASES: dict[str, str] = {
+    "cmyk-150.col": "CMYK-150.COL",
+    "cmyk-150": "CMYK-150.COL",
+    "cmyk_150": "CMYK-150.COL",
+    "nec/oce/qms": "NEC/OCE/QMS",
+    "nec_oce_qms": "NEC/OCE/QMS",
+    "color_ps_50": "NEC/OCE/QMS",
+    "color-ps-50": "NEC/OCE/QMS",
+    "nec": "NEC/OCE/QMS",
+    "oce": "NEC/OCE/QMS",
+    "qms": "NEC/OCE/QMS",
+}
+
+
+def halftone_gray_levels(dpi: float, lpi: float) -> float:
+    """Artline 2.0 p. 3-18 halftone gray-level budget: `(dpi / lpi) ** 2`.
+
+    Examples: `300 dpi, 50 lpi -> 36.0 grays`; `300 dpi, 100 lpi -> 9.0 grays`.
+    """
+    d = float(dpi)
+    freq = float(lpi)
+    if d <= 0.0 or freq <= 0.0:
+        raise ValueError(f"dpi and lpi must be positive; got dpi={dpi!r}, lpi={lpi!r}")
+    return (d / freq) ** 2
+
+
+def halftone_lpi_for_grays(dpi: float, grays: float) -> float:
+    """Inverse Artline 2.0 p. 3-18 halftone screen frequency: `dpi / sqrt(grays)`."""
+    d = float(dpi)
+    g = float(grays)
+    if d <= 0.0 or g <= 0.0:
+        raise ValueError(f"dpi and grays must be positive; got dpi={dpi!r}, grays={grays!r}")
+    return d / math.sqrt(g)
+
+
+def get_halftone_preset(name: str) -> dict[str, Any]:
+    """Resolve a canonical Artline 2.0 halftone screen preset by name or alias."""
+    raw = str(name or "").strip()
+    if raw in HALFTONE_SCREEN_PRESETS:
+        spec = HALFTONE_SCREEN_PRESETS[raw]
+        return {"name": raw, "lpi": float(spec["lpi"]), "angles": dict(spec["angles"]), "description": spec["description"]}
+    canon = _HALFTONE_PRESET_ALIASES.get(raw.lower())
+    if canon is not None:
+        spec = HALFTONE_SCREEN_PRESETS[canon]
+        return {"name": canon, "lpi": float(spec["lpi"]), "angles": dict(spec["angles"]), "description": spec["description"]}
+    raise KeyError(
+        f"Unknown halftone preset {name!r}; expected one of {tuple(HALFTONE_SCREEN_PRESETS.keys())}"
+    )
+
+
+def _ps_spot_proc(spot_function: str, custom_spot_proc: str | None = None) -> str:
+    if spot_function == "dot":
+        return "{ dup mul exch dup mul add 1 exch sub }"
+    if spot_function == "line":
+        return "{ pop abs 1 exch sub }"
+    if spot_function == "ellipse":
+        return "{ dup mul 0.6 mul exch dup mul add 1 exch sub }"
+    if spot_function == "custom":
+        return str(custom_spot_proc).strip() if custom_spot_proc else "{ abs exch abs add 1 exch sub }"
+    raise ValueError(
+        f"Invalid spot_function {spot_function!r}; expected one of {VALID_HALFTONE_SPOT_FUNCTIONS}"
+    )
+
+
+@dataclass
+class HalftoneScreen:
+    """Artline 2.0 PostScript halftone screening specification with exact gray-level budget."""
+
+    plate: str = "K"
+    lpi: float = 50.0
+    screen_angle: float | None = None
+    spot_function: str = "dot"  # dot (0) | line (1) | ellipse (2) | custom (3)
+    dpi: float = 300.0
+    ucr: bool = True
+    preset_name: str = ""
+    custom_spot_proc: str = "{ abs exch abs add 1 exch sub }"
+
+    def __post_init__(self) -> None:
+        if self.plate not in VALID_SEPARATION_PLATES:
+            raise ValueError(f"Unknown separation plate {self.plate!r}")
+        if self.spot_function not in VALID_HALFTONE_SPOT_FUNCTIONS:
+            raise ValueError(
+                f"Invalid spot_function {self.spot_function!r}; expected one of {VALID_HALFTONE_SPOT_FUNCTIONS}"
+            )
+        self.lpi = max(5.0, min(300.0, float(self.lpi)))
+        self.dpi = max(36.0, float(self.dpi))
+        if self.screen_angle is None:
+            self.screen_angle = DEFAULT_HALFTONE_ANGLES.get(self.plate, 45.0)
+        else:
+            self.screen_angle = float(self.screen_angle)
+
+    @property
+    def gray_levels(self) -> float:
+        return halftone_gray_levels(self.dpi, self.lpi)
+
+    @property
+    def spot_index(self) -> int:
+        return HALFTONE_SPOT_INDEX[self.spot_function]
+
+    @property
+    def ps_spot_proc(self) -> str:
+        return _ps_spot_proc(self.spot_function, self.custom_spot_proc)
+
+    @classmethod
+    def from_preset(
+        cls,
+        preset_name: str,
+        plate: str = "K",
+        *,
+        dpi: float = 300.0,
+        spot_function: str = "dot",
+        ucr: bool = True,
+        custom_spot_proc: str = "{ abs exch abs add 1 exch sub }",
+    ) -> HalftoneScreen:
+        spec = get_halftone_preset(preset_name)
+        ang = spec["angles"].get(plate, DEFAULT_HALFTONE_ANGLES.get(plate, 45.0))
+        return cls(
+            plate=plate,
+            lpi=float(spec["lpi"]),
+            screen_angle=float(ang),
+            spot_function=spot_function,
+            dpi=dpi,
+            ucr=ucr,
+            preset_name=str(spec["name"]),
+            custom_spot_proc=custom_spot_proc,
+        )
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "plate": self.plate,
+            "lpi": self.lpi,
+            "dpi": self.dpi,
+            "screen_angle": float(self.screen_angle if self.screen_angle is not None else 45.0),
+            "spot_function": self.spot_function,
+            "spot_index": self.spot_index,
+            "gray_levels": self.gray_levels,
+            "ucr": self.ucr,
+            "preset_name": self.preset_name,
+            "ps_spot_proc": self.ps_spot_proc,
+        }
+
+
+def build_separation_halftone_specs(
+    preset: str = "CMYK-150.COL",
+    *,
+    dpi: float = 300.0,
+    spot_function: str = "dot",
+    ucr: bool = True,
+) -> dict[str, dict[str, Any]]:
+    """Build all 4 CMYK HalftoneScreen separation specs (including `gray_levels`) for a preset."""
+    return {
+        plate: HalftoneScreen.from_preset(
+            preset, plate=plate, dpi=dpi, spot_function=spot_function, ucr=ucr
+        ).to_dict()
+        for plate in ("C", "M", "Y", "K")
+    }
+
 
 def _draw_trim_marks(cr: cairo.Context, w: float, h: float, margin: float = 16.0) -> None:
     """Draw press corner trim/crop marks around the live image box."""
@@ -3182,20 +3577,33 @@ def render_halftone_plate(
     *,
     lpi: float = 45.0,
     screen_angle: float | None = None,
-    spot_function: str = "dot",  # dot | line
+    spot_function: str = "dot",  # dot (0) | line (1) | ellipse (2) | custom (3)
     ucr: bool = True,
     trim_marks: bool = True,
     width: int | None = None,
     height: int | None = None,
     dpi: float = 288.0,
+    preset: str | None = None,
+    custom_spot_fn: Callable[[cairo.Context, float, float, float, float, float], None] | None = None,
 ) -> cairo.ImageSurface:
     """Procedural PostScript-style UCR halftone screening plate renderer."""
     if plate not in VALID_SEPARATION_PLATES:
         raise ValueError(f"Unknown separation plate {plate!r}")
-    if spot_function not in ("dot", "line"):
-        raise ValueError(f"Invalid spot_function {spot_function!r}; expected 'dot' or 'line'")
-    freq = max(5.0, min(200.0, float(lpi)))
-    ang_deg = DEFAULT_HALFTONE_ANGLES.get(plate, 45.0) if screen_angle is None else float(screen_angle)
+    if spot_function not in VALID_HALFTONE_SPOT_FUNCTIONS:
+        raise ValueError(
+            f"Invalid spot_function {spot_function!r}; expected one of {VALID_HALFTONE_SPOT_FUNCTIONS}"
+        )
+    if preset is not None:
+        pspec = get_halftone_preset(preset)
+        freq = max(5.0, min(200.0, float(pspec["lpi"])))
+        ang_deg = (
+            float(pspec["angles"].get(plate, DEFAULT_HALFTONE_ANGLES.get(plate, 45.0)))
+            if screen_angle is None
+            else float(screen_angle)
+        )
+    else:
+        freq = max(5.0, min(200.0, float(lpi)))
+        ang_deg = DEFAULT_HALFTONE_ANGLES.get(plate, 45.0) if screen_angle is None else float(screen_angle)
     w = max(64, int(width if width is not None else round(scene.width)))
     h = max(64, int(height if height is not None else round(scene.height)))
 
@@ -3250,7 +3658,7 @@ def render_halftone_plate(
                 radius = min(cell * 0.56, cell * math.sqrt(density / math.pi))
                 cr.arc(px, py, max(0.5, radius), 0.0, 2.0 * math.pi)
                 cr.fill()
-            else:
+            elif spot_function == "line":
                 cr.save()
                 cr.translate(px, py)
                 cr.rotate(rad)
@@ -3258,8 +3666,34 @@ def render_halftone_plate(
                 cr.rectangle(-cell * 0.52, -lw * 0.5, cell * 1.04, lw)
                 cr.fill()
                 cr.restore()
+            elif spot_function == "ellipse":
+                radius = max(0.5, min(cell * 0.56, cell * math.sqrt(density / math.pi)))
+                cr.save()
+                cr.translate(px, py)
+                cr.rotate(rad)
+                cr.scale(1.25, 0.80)
+                cr.arc(0.0, 0.0, radius, 0.0, 2.0 * math.pi)
+                cr.fill()
+                cr.restore()
+            else:
+                if custom_spot_fn is not None:
+                    custom_spot_fn(cr, px, py, cell, density, rad)
+                else:
+                    # Default custom PostScript diamond spot (`|x| + |y|`)
+                    half_d = max(0.6, min(cell * 0.65, cell * math.sqrt(density * 0.5)))
+                    cr.save()
+                    cr.translate(px, py)
+                    cr.rotate(rad)
+                    cr.move_to(0.0, -half_d)
+                    cr.line_to(half_d, 0.0)
+                    cr.line_to(0.0, half_d)
+                    cr.line_to(-half_d, 0.0)
+                    cr.close_path()
+                    cr.fill()
+                    cr.restore()
 
-    _draw_registration_marks(cr, float(w), float(h), f"{plate} {freq:.0f}LPI@{ang_deg:.0f}D")
+    grays = halftone_gray_levels(dpi, freq)
+    _draw_registration_marks(cr, float(w), float(h), f"{plate} {freq:.0f}LPI@{ang_deg:.0f}D G={grays:.0f}")
     if trim_marks:
         _draw_trim_marks(cr, float(w), float(h))
     out_surf.flush()
@@ -3275,26 +3709,37 @@ def generate_postscript_halftone(
     spot_function: str = "dot",
     ucr: bool = True,
     trim_marks: bool = True,
+    dpi: float = 300.0,
+    preset: str | None = None,
+    custom_spot_proc: str | None = None,
 ) -> str:
     """Emit PostScript Level-2 halftone screening program (`setscreen`) with UCR & trim marks."""
     if plate not in VALID_SEPARATION_PLATES:
         raise ValueError(f"Unknown separation plate {plate!r}")
-    if spot_function not in ("dot", "line"):
+    if spot_function not in VALID_HALFTONE_SPOT_FUNCTIONS:
         raise ValueError(f"Invalid spot_function {spot_function!r}")
-    ang = DEFAULT_HALFTONE_ANGLES.get(plate, 45.0) if screen_angle is None else float(screen_angle)
-    spot_proc = (
-        "{ dup mul exch dup mul add 1 exch sub }"
-        if spot_function == "dot"
-        else "{ pop abs 1 exch sub }"
-    )
+    if preset is not None:
+        pspec = get_halftone_preset(preset)
+        freq = float(pspec["lpi"])
+        ang = (
+            float(pspec["angles"].get(plate, DEFAULT_HALFTONE_ANGLES.get(plate, 45.0)))
+            if screen_angle is None
+            else float(screen_angle)
+        )
+    else:
+        freq = float(lpi)
+        ang = DEFAULT_HALFTONE_ANGLES.get(plate, 45.0) if screen_angle is None else float(screen_angle)
+    spot_proc = _ps_spot_proc(spot_function, custom_spot_proc)
+    spot_idx = HALFTONE_SPOT_INDEX[spot_function]
+    gray_levels = halftone_gray_levels(dpi, freq)
     w, h = scene.width, scene.height
     lines = [
         "%!PS-Adobe-3.0",
         "%%Creator: GEM Artline 2.0 Halftone Screener",
         f"%%Title: {scene.title} [{plate}]",
         f"%%BoundingBox: 0 0 {int(round(w))} {int(round(h))}",
-        f"% UCR={ucr} LPI={lpi:.1f} ANGLE={ang:.1f} SPOT={spot_function}",
-        f"{lpi:.2f} {ang:.2f} {spot_proc} setscreen",
+        f"% UCR={ucr} LPI={freq:.1f} DPI={float(dpi):.1f} GRAYS={gray_levels:.2f} ANGLE={ang:.1f} SPOT={spot_function} SPOT_INDEX={spot_idx}",
+        f"{freq:.2f} {ang:.2f} {spot_proc} setscreen",
     ]
     if trim_marks:
         lines.append("% Trim marks")
@@ -3354,7 +3799,7 @@ def export_svg(scene: ArtlineScene, out_path: str | Path) -> dict[str, Any]:
                 f'x1="{x1:.1f}%" y1="{y1:.1f}%" x2="{x2:.1f}%" y2="{y2:.1f}%">'
             )
             tag_end = "    </linearGradient>"
-        stops = [(i / 8.0, ff.sample_rgba(i / 8.0)) for i in range(9)] if ff.gradation == "log" else ff.stops
+        stops = ff.resolved_gradient_stops(log_samples=8)
         for pos, rgba in stops:
             defs.append(
                 f'      <stop offset="{pos * 100:.1f}%" stop-color="{_rgba_to_hex(rgba)}" stop-opacity="{rgba[3]:.2f}"/>'
@@ -3732,14 +4177,19 @@ class GemArtlineStudioView:
 
 
 __all__ = [
+    "ARTLINE_PRINT_SCALE_MAX_PCT",
+    "ARTLINE_PRINT_SCALE_MIN_PCT",
     "ARTLINE_STUDIO_CSS",
     "CONSTITUTIONAL_FLAGS",
     "DEFAULT_HALFTONE_ANGLES",
     "HALBWACHS_INK_RGBA",
     "HALBWACHS_PAPER_RGBA",
+    "HALFTONE_SCREEN_PRESETS",
+    "HALFTONE_SPOT_INDEX",
     "MAX_TLS_TOOLS",
     "SPOT_BLUE_RGB",
     "SPOT_PINK_RGB",
+    "VALID_HALFTONE_SPOT_FUNCTIONS",
     "VALID_SEPARATION_PLATES",
     "VALID_WARP_MODES",
     "ArtlineLayer",
@@ -3750,22 +4200,33 @@ __all__ = [
     "FountainFill",
     "GemArtlineStudioView",
     "GemToolboxSpec",
+    "HalftoneScreen",
     "MaskGroup",
     "PathTextSpec",
     "PixelIcon16",
     "TextWarpSpec",
+    "apply_cmyk_ucr",
+    "artline_auto_leading",
     "attach_text_to_path",
     "autotrace_raster_to_beziers",
     "autotrace_scan_buffer",
     "blend_paths",
     "build_halbwachs_wrapper_scene",
+    "build_separation_halftone_specs",
+    "clamp_print_scale_pct",
+    "cmyk_to_cmy",
     "compute_polygon_signed_area",
     "contour_winding",
     "edit_bezier_node",
     "export_pdf",
     "export_png",
     "export_svg",
+    "fountain_log_curve",
     "generate_postscript_halftone",
+    "get_halftone_preset",
+    "halftone_gray_levels",
+    "halftone_lpi_for_grays",
+    "hsb_pct_to_rgb",
     "load_artline_scene",
     "render_artline_context",
     "render_halftone_plate",
@@ -3773,6 +4234,9 @@ __all__ = [
     "render_separation_plate",
     "rgb_to_cmyk",
     "rgb_to_cmyk_ucr",
+    "rgb_to_hsb_pct",
     "rolling_pin_skew",
     "save_artline_scene",
+    "snap_sixteenth_inch",
+    "trimmed_page_size",
 ]

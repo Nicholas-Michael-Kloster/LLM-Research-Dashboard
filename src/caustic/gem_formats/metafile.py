@@ -57,10 +57,15 @@ ESCAPE_SUBOPCODES: dict[int, str] = {
     0x4844: "v_setrgbi", 0x4845: "v_topbot",
 }
 
+GEM_START_GROUP: int = 10
+GEM_END_GROUP: int = 11
+GEM_NDC_MAX_SAFE: int = 32766  # Avoid signed 16-bit 32767+1 = -32768 wrap in GEM Output <= 3.11
+
 WRITE_META_SUBOPCODES: dict[int, str] = {
     0: "vm_pagesize",
     1: "vm_coords",
-    10: "vm_group",
+    10: "vm_start_group",
+    11: "vm_end_group",
     32: "v_bez_qual",
     49: "vm_no_line",
     50: "vm_shadow_on",
@@ -242,20 +247,70 @@ def postscript(document: dict[str, Any], encapsulated: bool = False) -> str:
     return "\n".join(lines) + "\n"
 
 
+def clamp_ndc_coord(value: float | int, *, allow_negative: bool = False) -> int:
+    """Clamp coordinate to GEM Output <= 3.11 safe upper bound 32766 (prevents 32767+1 = -32768 wrap)."""
+    lo = -32767 if allow_negative else 0
+    return max(lo, min(GEM_NDC_MAX_SAFE, int(round(value))))
+
+
+def compute_metafile_aspect_scale(
+    pwidth_01mm: float,
+    pheight_01mm: float,
+    src_w: float,
+    src_h: float,
+    dst_pw_um: float,
+    dst_ph_um: float,
+) -> dict[str, float]:
+    """Compute physical-aspect-preserving metafile-to-device scaling from 0.1 mm page & micron pixels.
+
+    Converts metafile page size (0.1 mm = 100 um) through destination workstation pixel dimensions
+    (work_out[3] = dst_pw_um, work_out[4] = dst_ph_um) so circles and squares maintain true 1:1
+    physical aspect ratio across non-square-pixel devices (CGA, EGA, dot-matrix, ST med-res).
+    """
+    pw01 = float(pwidth_01mm)
+    ph01 = float(pheight_01mm)
+    sw = float(src_w)
+    sh = float(src_h)
+    dpw = float(dst_pw_um)
+    dph = float(dst_ph_um)
+    if min(pw01, ph01, sw, sh, dpw, dph) <= 0.0:
+        raise ValueError("All metafile physical page, source span, and pixel micron dimensions must be > 0")
+    page_w_um = pw01 * 100.0
+    page_h_um = ph01 * 100.0
+    dst_w_px = page_w_um / dpw
+    dst_h_px = page_h_um / dph
+    scale_x = dst_w_px / sw
+    scale_y = dst_h_px / sh
+    return {
+        "page_w_um": page_w_um,
+        "page_h_um": page_h_um,
+        "dst_w_px": dst_w_px,
+        "dst_h_px": dst_h_px,
+        "scale_x": scale_x,
+        "scale_y": scale_y,
+        "pixel_aspect": dpw / dph,
+        "page_aspect": page_w_um / page_h_um,
+        "scale_ratio_y_over_x": scale_y / scale_x,
+    }
+
+
 def meta_record(
     command: int,
     points: tuple[tuple[float, float], ...] | list[tuple[float, float]] = (),
     integers: tuple[int, ...] | list[int] = (),
     subcommand: int = 0,
+    *,
+    ndc_safe: bool = True,
 ) -> bytes:
-    """Pack a single little-endian GEM VDI metafile record."""
+    """Pack a single little-endian GEM VDI metafile record (default 32766 NDC safe ceiling)."""
+    hi = GEM_NDC_MAX_SAFE if ndc_safe else 32767
     result = bytearray(struct.pack("<HHHH", command, len(points), len(integers), subcommand))
     for x, y in points:
         result.extend(
             struct.pack(
                 "<hh",
-                max(-32768, min(32767, int(round(x)))),
-                max(-32768, min(32767, int(round(y)))),
+                max(-32768, min(hi, int(round(x)))),
+                max(-32768, min(hi, int(round(y)))),
             )
         )
     for value in integers:
@@ -303,8 +358,12 @@ def vm_filename_record(filename: str) -> bytes:
 
 
 def vm_group_record(begin: bool = True, group_id: int = 0) -> bytes:
-    """Pack Appendix C VDI Escape 5/99 sub-opcode 10: Semantic Group Start/End."""
-    return meta_record(5, integers=(10, 1 if begin else 0, int(group_id)), subcommand=99)
+    """Pack Appendix C VDI Escape 5/99 canonical sub-opcodes 10 (GEM_START_GROUP) / 11 (GEM_END_GROUP)."""
+    sub_op = GEM_START_GROUP if begin else GEM_END_GROUP
+    gid = int(group_id)
+    if gid != 0:
+        return meta_record(5, integers=(sub_op, gid), subcommand=99)
+    return meta_record(5, integers=(sub_op,), subcommand=99)
 
 
 def vm_no_line_record(enabled: bool = True) -> bytes:
@@ -359,14 +418,14 @@ def write_gem(
     def sy(val: float) -> float:
         return float(val) * scale
 
-    cw_m = cw * scale
-    ch_m = ch * scale
+    cw_m = min(GEM_NDC_MAX_SAFE, cw * scale)
+    ch_m = min(GEM_NDC_MAX_SAFE, ch * scale)
     objects = list(document.get("objects", []))
     bounds = [object_bounds(item) for item in objects] or [(0.0, 0.0, float(cw), float(ch))]
-    xmin = max(-32768, min(32767, math.floor(min(item[0] for item in bounds) * scale)))
-    ymin = max(-32768, min(32767, math.floor(min(item[1] for item in bounds) * scale)))
-    xmax = max(-32768, min(32767, math.ceil(max(item[2] for item in bounds) * scale)))
-    ymax = max(-32768, min(32767, math.ceil(max(item[3] for item in bounds) * scale)))
+    xmin = max(-32768, min(GEM_NDC_MAX_SAFE, math.floor(min(item[0] for item in bounds) * scale)))
+    ymin = max(-32768, min(GEM_NDC_MAX_SAFE, math.floor(min(item[1] for item in bounds) * scale)))
+    xmax = max(-32768, min(GEM_NDC_MAX_SAFE, math.ceil(max(item[2] for item in bounds) * scale)))
+    ymax = max(-32768, min(GEM_NDC_MAX_SAFE, math.ceil(max(item[3] for item in bounds) * scale)))
     header_values = [0xFFFF, 24, 400, 2, xmin, ymin, xmax, ymax, xpage, ypage, 0, ch_m, cw_m, 0, 0]
     header = bytearray(struct.pack("<H", header_values[0]))
     header.extend(struct.pack("<14h", *header_values[1:]))
@@ -476,7 +535,8 @@ def write_gem(
             cx = sx(float(item["x"]) + rx)
             cy = sy(float(item["y"]) + ry)
             if abs(rx - ry) < 1e-3:
-                body.extend(meta_record(11, points=((cx, cy), (sx(rx), 0.0)), subcommand=4))  # v_circle
+                # Canonical GEM VDI v_circle (11/4): 3 points (xc, yc), (0, 0), (r, 0)
+                body.extend(meta_record(11, points=((cx, cy), (0.0, 0.0), (sx(rx), 0.0)), subcommand=4))
             else:
                 body.extend(meta_record(11, points=((cx, cy), (sx(rx), sy(ry))), subcommand=5))  # v_ellipse
             continue
@@ -488,10 +548,20 @@ def write_gem(
             cy = sy(float(item["y"]) + ry)
             beg = int(round(float(item.get("startAngleDeg", 0.0)) * 10.0))
             end = int(round(float(item.get("endAngleDeg", 180.0)) * 10.0))
-            sub = 7 if item.get("pie") else (2 if abs(rx - ry) < 1e-3 else 6)
-            if sub == 2:
-                body.extend(meta_record(11, points=((cx, cy), (sx(rx), 0.0)), integers=(beg, end), subcommand=2))
+            is_circular = abs(rx - ry) < 1e-3
+            if is_circular:
+                sub = 3 if item.get("pie") else 2  # v_pieslice (3) or v_arc (2)
+                # Canonical GEM VDI v_arc / v_pieslice (11/2, 11/3): 4 points (xc, yc), (0, 0), (0, 0), (r, 0)
+                body.extend(
+                    meta_record(
+                        11,
+                        points=((cx, cy), (0.0, 0.0), (0.0, 0.0), (sx(rx), 0.0)),
+                        integers=(beg, end),
+                        subcommand=sub,
+                    )
+                )
             else:
+                sub = 7 if item.get("pie") else 6  # v_ellpie (7) or v_ellarc (6)
                 body.extend(meta_record(11, points=((cx, cy), (sx(rx), sy(ry))), integers=(beg, end), subcommand=sub))
             continue
 
@@ -710,12 +780,20 @@ def read_gem_document(data: bytes) -> dict[str, Any]:
                     meta_filenames.append(fname)
             elif subcommand == 99 and integers:
                 wm_op = int(integers[0])
-                if wm_op == 10:  # Group
-                    flag = int(integers[1]) if len(integers) >= 2 else (0 if group_stack else 1)
-                    if flag > 0:
-                        gid = int(integers[2]) if len(integers) >= 3 else (len(group_stack) + 1)
+                if wm_op == GEM_START_GROUP:  # Canonical GEM_START_GROUP (10) + legacy (10, 1/0, gid)
+                    if len(integers) >= 3 and int(integers[1]) in (0, 1):
+                        flag = int(integers[1])
+                        if flag > 0:
+                            group_stack.append(int(integers[2]))
+                        elif group_stack:
+                            group_stack.pop()
+                    elif len(integers) == 2 and int(integers[1]) == 0 and group_stack:
+                        group_stack.pop()
+                    else:
+                        gid = int(integers[1]) if (len(integers) >= 2 and int(integers[1]) > 0) else (len(group_stack) + 1)
                         group_stack.append(gid)
-                    elif group_stack:
+                elif wm_op == GEM_END_GROUP:  # Canonical GEM_END_GROUP (11)
+                    if group_stack:
                         group_stack.pop()
                 elif wm_op == 49:  # No-Line
                     no_line = bool(integers[1]) if len(integers) >= 2 else True
@@ -819,11 +897,11 @@ def read_gem_document(data: bytes) -> dict[str, Any]:
                     })
                 )
             elif subcommand == 4 and len(points) >= 2:
-                # v_circle
+                # v_circle: canonical 3-point [(xc,yc),(0,0),(r,0)] and legacy 2-point [(xc,yc),(r,0)]
                 cx, cy = points[0]
-                rad = max(1, abs(points[-1][0]))
+                rad = max(1, abs(points[2][0])) if len(points) >= 3 else max(1, abs(points[1][0]))
                 objects.append(
-                    {
+                    _tag_scene({
                         "id": f"A{len(objects) + 1:06d}",
                         "layer": 1,
                         "kind": "ellipse",
@@ -837,14 +915,14 @@ def read_gem_document(data: bytes) -> dict[str, Any]:
                         "fillInterior": fill_interior,
                         "fillStyle": fill_style,
                         "width": width,
-                    }
+                    })
                 )
             elif subcommand == 5 and len(points) >= 2:
                 # v_ellipse
                 cx, cy = points[0]
                 rx, ry = max(1, abs(points[1][0])), max(1, abs(points[1][1]))
                 objects.append(
-                    {
+                    _tag_scene({
                         "id": f"A{len(objects) + 1:06d}",
                         "layer": 1,
                         "kind": "ellipse",
@@ -858,19 +936,25 @@ def read_gem_document(data: bytes) -> dict[str, Any]:
                         "fillInterior": fill_interior,
                         "fillStyle": fill_style,
                         "width": width,
-                    }
+                    })
                 )
             elif subcommand in (2, 3, 6, 7) and len(points) >= 2:
-                # v_arc (2), v_pieslice (3), v_ellarc (6), v_ellpie (7)
+                # v_arc (2), v_pieslice (3): canonical 4-point [(xc,yc),(0,0),(0,0),(r,0)] + legacy 2/3-point
+                # v_ellarc (6), v_ellpie (7): 2-point [(xc,yc),(rx,ry)]
                 cx, cy = points[0]
                 if subcommand in (2, 3):
-                    rx = ry = max(1, abs(points[-1][0]))
+                    if len(points) >= 4:
+                        rx = ry = max(1, abs(points[3][0]))
+                    elif len(points) == 3:
+                        rx = ry = max(1, abs(points[2][0]))
+                    else:
+                        rx = ry = max(1, abs(points[1][0]))
                 else:
                     rx, ry = max(1, abs(points[1][0])), max(1, abs(points[1][1]))
                 beg_deg = float(integers[0]) / 10.0 if len(integers) >= 1 else 0.0
                 end_deg = float(integers[1]) / 10.0 if len(integers) >= 2 else 180.0
                 objects.append(
-                    {
+                    _tag_scene({
                         "id": f"A{len(objects) + 1:06d}",
                         "layer": 1,
                         "kind": "arc",
@@ -885,7 +969,7 @@ def read_gem_document(data: bytes) -> dict[str, Any]:
                         "fill": PALETTE[fill],
                         "hollow": hollow if subcommand in (3, 7) else True,
                         "width": width,
-                    }
+                    })
                 )
             elif subcommand == 10 and len(integers) > 2:
                 # v_justified (PT 2.0 slide text)

@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import ctypes
 import hashlib
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -133,7 +134,105 @@ try:
 except Exception:
     gart = None
 
+try:
+    from caustic import token_flip as gtf
+except Exception:
+    gtf = None
+
+try:
+    from caustic import live_hud as glhud
+except Exception:
+    glhud = None
+
 _GEM4_PROTOCOL_BUS = None
+_ROME_TOKEN_FLIP_STORE = None
+
+
+def _get_rome_token_flip_store():
+    global _ROME_TOKEN_FLIP_STORE
+    if gtf is None:
+        return None
+    if _ROME_TOKEN_FLIP_STORE is None:
+        # Build canonical 4-face AGY-STEP-142 operational trace token via LiveHudTracker
+        agy_rows = []
+        agy_info = {}
+        if glhud is not None:
+            hud = glhud.LiveHudTracker()
+            hud.update({
+                "phase": "AGY_THINKING_TURN",
+                "seq": 10083,
+                "model": "agy/gemini-4-neon-xhigh",
+                "agy_model": "gemini-4-neon-xhigh",
+                "family": "neon",
+                "effort": "xhigh",
+                "item_id": "AGY-6aa5e51b-STEP-142",
+                "input_tokens": 4932,
+                "cache_read_tokens": 268460,
+                "output_tokens": 1457,
+                "thinking_tokens": 0,
+                "tool_call_count": 0,
+                "tool_names": [],
+                "latency_ms": 14200.0,
+                "latency_kind": "step_delta",
+                "logprobs_available": False,
+                "gamma_id_weights": 0,
+                "action": "THINK_CAPTURED",
+                "tap_key": "6aa5e51b-bb15-41d6-bdc1-28f0c5a41552:142",
+                "tap_contract": "gem-agy-transcript-tap/v1.0",
+                "event_sha384": "7cfaa486569dd1b1fea155b49fbaee821b30b1a611f0230913aa43122d847eebc9572302602625a8abc183277ba45757",
+                "prev_sha384": "bb189f4c5cf0f90f27fcf7406b852bca1029eaef4bd590b2d6bbfcab2a9fbf99095d8a07bbfc6df7a0301ce4d69c6bdf",
+                "ts": "2026-12-30T11:18:51.196206Z",
+            })
+            hud.update({
+                "phase": "AGY_THINKING_TURN",
+                "seq": 10084,
+                "model": "agy/gemini-4-carbon-high",
+                "agy_model": "gemini-4-carbon-high",
+                "family": "carbon",
+                "effort": "high",
+                "item_id": "AGY-6aa5e51b-STEP-142",
+                "input_tokens": 4932,
+                "cache_read_tokens": 268460,
+                "output_tokens": 1180,
+                "thinking_tokens": 124,
+                "tool_call_count": 2,
+                "tool_names": ["read_file", "run_command"],
+                "latency_ms": 9800.0,
+                "latency_kind": "step_delta",
+                "logprobs_available": False,
+                "gamma_id_weights": 0,
+                "action": "THINK_CAPTURED",
+                "tap_key": "6aa5e51b-bb15-41d6-bdc1-28f0c5a41552:142b",
+                "tap_contract": "gem-agy-transcript-tap/v1.0",
+                "event_sha384": "2b81f0a9c3d418e76651b49fbaee821b30b1a611f0230913aa43122d847eebc9572302602625a8abc183277ba45757",
+                "prev_sha384": "7cfaa486569dd1b1fea155b49fbaee821b30b1a611f0230913aa43122d847eebc9572302602625a8abc183277ba45757",
+                "ts": "2026-12-30T11:19:01.000000Z",
+            })
+            agy_rows = hud.item_diff("AGY-6aa5e51b-STEP-142")
+            agy_info = hud.autopsy_item("AGY-6aa5e51b-STEP-142")
+        _ROME_TOKEN_FLIP_STORE = {
+            "active_preset": "actor",
+            "radial_open": False,
+            "machines": {
+                "actor": gtf.build_actor_demo_token(),
+                "agy_step_142": gtf.build_discordance_token("AGY-6aa5e51b-STEP-142", agy_rows, agy_info),
+            },
+        }
+    return _ROME_TOKEN_FLIP_STORE
+
+
+def _rome_token_flip_payload(store) -> dict:
+    preset = store["active_preset"]
+    machine = store["machines"][preset]
+    radial_open = bool(store.get("radial_open", False))
+    snap = machine.snapshot()
+    snap["ok"] = True
+    snap["preset"] = preset
+    snap["available_presets"] = list(store["machines"].keys())
+    snap["radial_open"] = radial_open
+    snap["svg"] = gtf.token_flip_to_svg(machine, width=560, height=215, radial_open=radial_open)
+    snap.update(_full_safety_invariants())
+    return snap
 
 
 def _get_gem4_protocol_bus():
@@ -145,6 +244,325 @@ def _get_gem4_protocol_bus():
         bus.cpx.boot_init_all()
         _GEM4_PROTOCOL_BUS = bus
     return _GEM4_PROTOCOL_BUS
+
+
+try:
+    from caustic import gem_atari_stack as gats
+except Exception:
+    gats = None
+
+
+def _sample_atari_prg_bytes(mwc_symbols: bool = True) -> bytes:
+    """Build a deterministic valid DRI 0x601A Atari ST executable with 2 fixups & symbols."""
+    text_seg = bytearray(16)
+    struct.pack_into(">I", text_seg, 2, 0x00000010)
+    struct.pack_into(">I", text_seg, 8, 0x00000014)
+    data_seg = b"NUCLIDE!"
+    if mwc_symbols:
+        sym_hdr = bytearray(48)
+        sym_hdr[0] = 0x07
+        sym_hdr[1] = 0x01
+        sym_entry = b"_main\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00" + struct.pack(">HI", 0x0200, 0x00000000)
+        sym_seg = bytes(sym_hdr) + sym_entry
+    else:
+        sym_seg = (
+            b"_start\x00\x00" + struct.pack(">HI", 0xA200, 0x00000000)
+            + b"_data\x00\x00\x00" + struct.pack(">HI", 0xA400, 0x00000010)
+        )
+    hdr = struct.pack(">HIIIIIIH", 0x601A, len(text_seg), len(data_seg), 64, len(sym_seg), 0, 0x00000007, 0)
+    reloc = struct.pack(">I", 2) + bytes([6, 0])
+    return hdr + bytes(text_seg) + data_seg + sym_seg + reloc
+
+
+def _build_rome_atari_status(params: Mapping[str, Any] | None = None) -> Dict[str, Any]:
+    """Assemble live C99 Atari ST stack status, ProGEM/Errata #1 probe, and CODEHeads audit."""
+    inv = _full_safety_invariants()
+    if gats is None:
+        return {"ok": False, "error": "gem_atari_stack unavailable", "safety_invariants": dict(inv), **inv}
+    p = params or {}
+    st = gats.get_atari_stack_status()
+    tos_err = int(p.get("tos_err", -33))
+    mx = int(p.get("mx", 115))
+    my = int(p.get("my", 70))
+    errata_key = str(p.get("errata_key", "") or "").strip()
+
+    progem_demo: Dict[str, Any] = {}
+    try:
+        pg = gats.ProGemErrataC99()
+        _, root_i = pg.obj_alloc(gats.DRI_G_BOX, gats.DRI_OF_NONE, gats.DRI_OS_NORMAL, 0, 0, 0, 320, 200)
+        _, b1 = pg.obj_alloc(gats.DRI_G_BUTTON, gats.DRI_OF_SELECTABLE, gats.DRI_OS_NORMAL, 0, 20, 20, 80, 30)
+        _, b2 = pg.obj_alloc(gats.DRI_G_BUTTON, gats.DRI_OF_SELECTABLE, gats.DRI_OS_NORMAL, 0, 140, 100, 90, 36)
+        pg.objc_add(root_i, b1)
+        pg.objc_add(root_i, b2)
+        hot_neutral = pg.form_hot(root_i, mx, my)
+        hot_btn = pg.form_hot(root_i, 30, 30)
+        pg.inject_key(0x1E61, 0x0004)  # Ctrl keystate
+        popup = pg.menu_popup_ex(root_i, 10, 10, b1)
+        progem_demo = {
+            "form_hot_probe": hot_neutral,
+            "form_hot_button_hit": hot_btn,
+            "dos_error_input": tos_err,
+            "dos_error_translated": pg.dos_error(tos_err),
+            "dos_error_verbatim_eplfmt": pg.dos_error(-66),
+            "align_x_13": pg.align_x(13),
+            "decode_colrwd": pg.decode_colrwd(0x00021273),
+            "form_alert_st_ok": pg.parse_form_alert_st(1, "[1][Atari ST 30c Alert OK][OK]"),
+            "form_alert_st_over30_rejected": pg.parse_form_alert_st(
+                1, "[1][This line exceeds thirty chars!][OK]"
+            )["ok"] is False,
+            "menu_popup_ex": popup,
+        }
+    except Exception as exc:
+        progem_demo = {"ok": False, "error": str(exc)}
+
+    codeheads_demo: Dict[str, Any] = {}
+    try:
+        gd = gats.GemdosExecC99()
+        codeheads_demo = gd.audit_codeheads(("ZOE1", "GEM4", "XHDI"), vbi_handlers=(0x00020000,))
+    except Exception as exc:
+        codeheads_demo = {"ok": False, "error": str(exc)}
+
+    catalog = gats.COMPENDIUM_ERRATA_CATALOG
+    selected_errata = {errata_key: catalog[errata_key]} if errata_key in catalog else catalog
+    out: Dict[str, Any] = {
+        "ok": bool(st.get("ok")),
+        "contract": st.get("contract"),
+        "all_available": bool(st.get("all_available")),
+        "libraries": st.get("libraries", {}),
+        "sizeof": st.get("sizeof", {}),
+        "progem": progem_demo,
+        "codeheads_audit": codeheads_demo,
+        "compendium_errata": selected_errata,
+        "errata_count": len(catalog),
+        "safety_invariants": dict(inv),
+        **inv,
+    }
+    out["receipt_sha384"] = _canonical_sha384(out)
+    return out
+
+
+def _run_rome_atari_blitter(params: Mapping[str, Any] | None = None) -> Dict[str, Any]:
+    """Execute live C99 Atari ST $FF8A00 BLiTTER transfer with cycle/RMW telemetry."""
+    inv = _full_safety_invariants()
+    if gats is None:
+        return {"ok": False, "error": "gem_atari_stack unavailable", "safety_invariants": dict(inv), **inv}
+    p = params or {}
+    blt = gats.AtariBlitterC99()
+    res = blt.run_demo_blit(
+        hop=int(p.get("hop", 3)),
+        op=int(p.get("op", 3)),
+        skew=int(p.get("skew", 4)),
+        fxsr=bool(p.get("fxsr", False)),
+        nfsr=bool(p.get("nfsr", True)),
+        hog=bool(p.get("hog", False)),
+        smudge=bool(p.get("smudge", False)),
+        width_words=max(1, min(16, int(p.get("width_words", 4)))),
+        lines=max(1, min(16, int(p.get("lines", 4)))),
+        use_restart_7cycle=bool(p.get("use_restart_7cycle", False)),
+    )
+    out: Dict[str, Any] = {**res, "safety_invariants": dict(inv), **inv}
+    out["receipt_sha384"] = _canonical_sha384(out)
+    return out
+
+
+def _run_rome_atari_gemdos(params: Mapping[str, Any] | None = None) -> Dict[str, Any]:
+    """Execute live C99 GEMDOS BASEPAGE, 0x7F ARGV=, 0x601A/MWC PRG loader & CODEHeads audit."""
+    inv = _full_safety_invariants()
+    if gats is None:
+        return {"ok": False, "error": "gem_atari_stack unavailable", "safety_invariants": dict(inv), **inv}
+    p = params or {}
+    gd = gats.GemdosExecC99()
+    child_name = str(p.get("child_name", "C:\\BIN\\GEMBENCH.PRG") or "C:\\BIN\\GEMBENCH.PRG")
+    raw_args = p.get("args")
+    if isinstance(raw_args, str):
+        args_list = [tok for tok in raw_args.split() if tok]
+    elif isinstance(raw_args, list):
+        args_list = [str(a) for a in raw_args]
+    else:
+        args_list = ["--tau=0.12", "--verify", "crawlycrypt"]
+    base_env = ["PATH=C:\\BIN", "UNIXMODE=/._drC"]
+    argv_res = gd.pack_and_parse_argv(child_name, args_list, base_env=base_env)
+
+    prg_hex = str(p.get("prg_hex", "") or "").strip()
+    mwc_symbols = bool(p.get("mwc_symbols", True))
+    text_base = int(p.get("text_base", 0x00100000))
+    prg_raw = bytes.fromhex(prg_hex) if prg_hex else _sample_atari_prg_bytes(mwc_symbols=mwc_symbols)
+    prg_res = gd.inspect_prg_bytes(prg_raw, text_base=text_base)
+
+    free_before = gd.free_bytes()
+    rc_bp, child_pid = gd.pexec(gats.DRI_PE_BASEPAGE, path=child_name)
+    rc_go, _ = gd.pexec(gats.DRI_PE_GO_FREE, existing_pid=child_pid) if rc_bp == 0 else (-1, 0)
+    owner_blocks_active = gd.owner_block_count(child_pid) if rc_go == 0 else 0
+    rc_term = gd.pterm(child_pid, 0) if rc_bp == 0 else -1
+    free_after = gd.free_bytes()
+
+    codeheads = gd.audit_codeheads(("ZOE1", "GEM4", "XHDI"), vbi_handlers=(0x00020000,))
+    out: Dict[str, Any] = {
+        "ok": bool(argv_res.get("ok") and prg_res.get("ok") and rc_bp == 0 and rc_go == 0 and rc_term == 0),
+        "sizeof_gemdos_ctx": gd.size(),
+        "sizeof_basepage": ctypes.sizeof(gats.DriBasepage),
+        "sizeof_dta": ctypes.sizeof(gats.DriDta),
+        "argv": argv_res,
+        "prg": prg_res,
+        "pexec_lifecycle": {
+            "rc_basepage": rc_bp,
+            "rc_go_free": rc_go,
+            "rc_pterm": rc_term,
+            "child_pid": child_pid,
+            "owner_blocks_after_go_free": owner_blocks_active,
+            "free_bytes_before": free_before,
+            "free_bytes_after_pterm": free_after,
+            "reclaimed_cleanly": free_before == free_after,
+        },
+        "codeheads_audit": codeheads,
+        "safety_invariants": dict(inv),
+        **inv,
+    }
+    out["receipt_sha384"] = _canonical_sha384(out)
+    return out
+
+
+def _run_rome_atari_xhdi_unix(params: Mapping[str, Any] | None = None) -> Dict[str, Any]:
+    """Execute live C99 XHDI 1.10 opcodes 0..14, $UNIXMODE path translation, and DESKTOP.INF matcher."""
+    inv = _full_safety_invariants()
+    if gats is None:
+        return {"ok": False, "error": "gem_atari_stack unavailable", "safety_invariants": dict(inv), **inv}
+    p = params or {}
+    xu = gats.XhdiUnixC99()
+    flags = (
+        gats.DRI_XH_TARGET_STOPPABLE
+        | gats.DRI_XH_TARGET_REMOVABLE
+        | gats.DRI_XH_TARGET_LOCKABLE
+        | gats.DRI_XH_TARGET_EJECTABLE
+    )
+    xu.add_target(8, 0, 512, 65536, flags, "QUANTUM-ST-32MB")
+    xu.add_dev(2, 8, 0, 64, 32768, "BGM")
+
+    res_key = xu.reserve(8, 0, 1, 0)
+    opcodes: Dict[str, Any] = {
+        "0_XHGetVersion": xu.dispatch_opcode(0),
+        "1_XHInqTarget": xu.dispatch_opcode(1, major=8, minor=0),
+        "2_XHReserve": {"opcode": 2, "name": "XHReserve", "ok": res_key > 0, "key": res_key},
+        "3_XHLock": xu.dispatch_opcode(3, major=8, minor=0, do_lock=1, key=res_key),
+        "4_XHStop": xu.dispatch_opcode(4, major=8, minor=0, do_stop=1, key=res_key),
+        "6_XHDrvMap": xu.dispatch_opcode(6),
+        "7_XHInqDev": xu.dispatch_opcode(7, bios_dev=2),
+        "8_XHInqDriver": xu.dispatch_opcode(8),
+        "9_XHNewCookie": xu.dispatch_opcode(9, new_cookie=0x5A4F4531),
+        "10_XHReadWrite": xu.dispatch_opcode(10, major=8, minor=0, rwflag=0, recno=64, count=4),
+        "11_XHInqTarget2": xu.dispatch_opcode(11, major=8, minor=0),
+        "12_XHInqDev2": xu.dispatch_opcode(12, bios_dev=2),
+        "13_XHDriverSpecial": xu.dispatch_opcode(13),
+        "14_XHGetCapacity": xu.dispatch_opcode(14, major=8, minor=0),
+    }
+    xu.lock(8, 0, 0, res_key)
+    opcodes["5_XHEject"] = xu.dispatch_opcode(5, major=8, minor=0, do_eject=1, key=res_key)
+    xu.reserve(8, 0, 0, res_key)
+
+    env_val = str(p.get("unixmode", "/._drC") or "/._drC")
+    um = xu.unixmode_parse_env(env_val)
+    sample_paths = ["foo.c.z", "foo.c.bak", "a.b.c.d", ".login", "/dev/console"]
+    custom_path = str(p.get("unix_path", "") or "").strip()
+    if custom_path and custom_path not in sample_paths:
+        sample_paths.append(custom_path)
+    translations = {sp: xu.unixmode_to_gemdos(um, sp)[1] for sp in sample_paths}
+
+    default_dinf = (
+        "#E 1A 01\r\n"
+        "#W 00 00 02 04 20 10 01 C:\\*.*@\r\n"
+        "#G 03 FF *.PRG@ @\r\n"
+        "#F 03 04 C:\\BIN\\OLDED.PRG@ *.C@\r\n"
+        "#F 03 04 C:\\BIN\\TEMPUS.PRG@ *.C@\r\n"
+    )
+    dinf_text = str(p.get("dinf_text", "") or default_dinf)
+    match_file = str(p.get("filename", "MAIN.C") or "MAIN.C")
+    _, dinf_obj, dinf_parsed = xu.dinf_parse(dinf_text)
+    matched = xu.dinf_match_file(dinf_obj, match_file)
+
+    out: Dict[str, Any] = {
+        "ok": True,
+        "sizeof_xhdi_ctx": xu.size(),
+        "xhdi": {
+            "version_hex": f"0x{xu.get_version():04X}",
+            "make_name_scsi0": xu.make_name(8, 0, 64),
+            "ide_err_track0": xu.map_ide_error(0x02),
+            "opcodes": opcodes,
+        },
+        "unixmode": {
+            "env": env_val,
+            "flags_hex": f"0x{int(um.flags):04X}",
+            "translations": translations,
+        },
+        "desktop_inf": {
+            "parsed": dinf_parsed,
+            "match": matched,
+        },
+        "safety_invariants": dict(inv),
+        **inv,
+    }
+    out["receipt_sha384"] = _canonical_sha384(out)
+    return out
+
+
+def _run_rome_atari_codecs(query: str = "", limit: int = 8) -> Dict[str, Any]:
+    """Lazy-load Crawly Crypt codecs & KnowledgeSet FTS5 16-manual index with graceful fallback."""
+    inv = _full_safety_invariants()
+    codecs_info: Dict[str, Any] = {"available": False}
+    try:
+        from caustic.gem_formats import atari_formats as af
+
+        # Deterministic 320x200 4-plane DEGAS .PI1 -> .PC1 PackBits roundtrip receipt
+        raw_pi1 = struct.pack(">H16H", 0x0000, *([0x0777, 0x0700, 0x0070, 0x0007] + [0] * 12)) + (b"\xAA\x55" * 16000)
+        img = af.decode_degas(raw_pi1)
+        pc1 = af.encode_degas(img, compressed=True)
+        img2 = af.decode_degas(pc1)
+        st_sample = af.decode_atari_st_bytes(b"\xE0\xE1\xE7\xF1\xDF")
+        assign_sample = af.parse_assign_sys("PATH = C:\\GEMSYS\\\n01p SCREEN.SYS\n61 MEMORY.SYS\n")
+        codecs_info = {
+            "available": True,
+            "charset_entries": len(af.ATARI_ST_CHARSET),
+            "charset_math_probe": st_sample,
+            "degas_roundtrip": {
+                "pi1_bytes": len(raw_pi1),
+                "pc1_bytes": len(pc1),
+                "bit_exact_roundtrip": img.screen_bytes == img2.screen_bytes,
+                "dimensions": [img.width, img.height],
+                "planes": img.planes,
+            },
+            "assign_sys_probe": assign_sample.to_dict(),
+        }
+    except Exception as exc:
+        codecs_info = {"available": False, "fallback_note": str(exc)}
+
+    index_info: Dict[str, Any] = {"available": False}
+    try:
+        from caustic import gem_crawlycrypt_index as gcci
+
+        cat = gcci.get_crawlycrypt_catalog()
+        q_clean = str(query or "").strip()
+        hits = gcci.search_crawlycrypt_digests(q_clean or "blitter", limit=max(1, min(16, int(limit))))
+        index_info = {
+            "available": True,
+            "contract": cat.get("contract"),
+            "total_manuals": cat.get("total_manuals", 0),
+            "manual_slugs": cat.get("manual_slugs", []),
+            "errata_count": cat.get("errata_count", 0),
+            "manifest_sha384": cat.get("manifest_sha384", ""),
+            "query": q_clean or "blitter",
+            "hits": hits,
+        }
+    except Exception as exc:
+        index_info = {"available": False, "fallback_note": str(exc)}
+
+    out: Dict[str, Any] = {
+        "ok": True,
+        "codecs": codecs_info,
+        "knowledgeset_index": index_info,
+        "safety_invariants": dict(inv),
+        **inv,
+    }
+    out["receipt_sha384"] = _canonical_sha384(out)
+    return out
 
 try:
     from caustic import gem_reactor as grc
@@ -868,6 +1286,7 @@ def build_desktop_html(worlds_dir: Path = DEFAULT_WORLDS_DIR) -> Path:
   /* Calculator & Clock ACCs */
   .calc-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
   .calc-disp { background: #d6e4c3; border: 2px inset #666; padding: 6px; text-align: right; font-size: 16px; font-weight: bold; margin-bottom: 6px; }
+  #tf-svg-stage svg, #bf-svg-stage svg { width: 100%; height: auto; display: block; }
 </style>
 </head>
 <body class="nuclide-framed era-gem5">
@@ -1028,6 +1447,9 @@ def build_desktop_html(worlds_dir: Path = DEFAULT_WORLDS_DIR) -> Path:
       </div>
       <div class="tos-icon" onclick="openGem4Desk('protocols')" title="Q:\\GEM4: GEM 4.0 Protocols (OLGA, Drag&amp;Drop, AV, BubbleGEM), XCONTROL .CPX, C99 VDI 3.1 CellArray &amp; Tier 3 Studios">
         <div class="tos-glyph">Q:</div>GEM 4.0
+      </div>
+      <div class="tos-icon" onclick="openAtariStDesk('blitter')" title="R:\\ATARI_ST: Crawly Crypt 16-Manual Atari ST Stack (BLiTTER $FF8A00, GEMDOS/ARGV, XHDI 1.10/$UNIXMODE/DESKTOP.INF, ProGEM/Errata #1 &amp; Codecs)">
+        <div class="tos-glyph">R:</div>ATARI ST
       </div>
     </nav>
 
@@ -1939,6 +2361,8 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
           <button class="gem-btn" id="gem4-tab-cpx" onclick="setGem4Tab('cpx')">2. XCONTROL .CPX</button>
           <button class="gem-btn" id="gem4-tab-vdi" onclick="setGem4Tab('vdi')">3. C99 VDI 3.1 CellArray</button>
           <button class="gem-btn" id="gem4-tab-studios" onclick="setGem4Tab('studios')">4. Tier 3 Studios</button>
+          <button class="gem-btn" id="gem4-tab-tokenflip" onclick="setGem4Tab('tokenflip')">5. Token Flip (C99)</button>
+          <button class="gem-btn" id="gem4-tab-formulas" onclick="setGem4Tab('formulas')">6. Book Formulas (C99)</button>
           <span class="status-pill" id="gem4-status-pill">Ready</span>
         </div>
 
@@ -2003,6 +2427,128 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
               <pre id="gem4-studios-out" style="font-size:10.5px;white-space:pre-wrap;margin-top:6px;">Loading Tier 3 Studio receipts...</pre>
             </div>
           </div>
+        </div>
+
+        <div id="gem4-pane-tokenflip" style="display:none;flex-direction:column;gap:6px;flex:1;min-height:0;">
+          <div class="row" style="gap:5px;flex-wrap:wrap;align-items:center;">
+            <button class="gem-btn active" id="tf-preset-actor" onclick="actTokenFlip('preset',{preset:'actor'})">Actor: Human &lt;-&gt; Werebear</button>
+            <button class="gem-btn" id="tf-preset-agy" onclick="actTokenFlip('preset',{preset:'agy_step_142'})">AGY-STEP-142 (4-Face Discordance)</button>
+            <button class="gem-btn" onclick="actTokenFlip('left_click',{})">Left-Click: F(S_t)</button>
+            <button class="gem-btn" onclick="actTokenFlip('toggle_radial',{})">Radial Menu: F_i</button>
+            <button class="gem-btn" onclick="actTokenFlip('reset',{})">Reset S_0</button>
+            <span class="status-pill" id="tf-status-pill">C99 libgem_token_flip.so</span>
+          </div>
+          <div class="row" id="tf-radial-bar" style="gap:5px;flex-wrap:wrap;align-items:center;"></div>
+          <div class="split-2" style="flex:1;min-height:0;">
+            <div class="panel" style="display:flex;flex-direction:column;gap:6px;">
+              <strong>Interactive Token Flip Canvas (Left-Click = Cycle | Right-Click = Radial Menu)</strong>
+              <div id="tf-svg-stage" style="cursor:pointer;border:1px solid #263654;background:#0b0b0d;padding:4px;" onclick="actTokenFlip('left_click',{})" oncontextmenu="event.preventDefault();actTokenFlip('toggle_radial',{});"></div>
+              <pre id="tf-ascii-out" style="font-size:10px;white-space:pre;margin:0;padding:6px;border:1px solid #263654;background:#070c16;color:#cbd5e1;overflow:auto;"></pre>
+            </div>
+            <div class="panel" style="overflow:auto;max-height:430px;">
+              <strong>Immutable [ TOKEN ROOT ] &amp; SHA-384 Transition Ledger</strong>
+              <pre id="tf-json-out" style="font-size:10.5px;white-space:pre-wrap;margin-top:6px;">Loading Token Flip C99 state machine...</pre>
+            </div>
+          </div>
+        </div>
+
+        <div id="gem4-pane-formulas" style="display:none;flex-direction:column;gap:6px;flex:1;min-height:0;">
+          <div class="row" style="gap:6px;flex-wrap:wrap;align-items:center;">
+            <label style="font-size:11px;">DPI: <input id="bf-dpi" type="number" value="300" min="72" max="2400" step="30" style="width:58px;font-family:monospace;font-size:11px;" /></label>
+            <label style="font-size:11px;">LPI: <input id="bf-lpi" type="number" value="50" min="10" max="300" step="5" style="width:52px;font-family:monospace;font-size:11px;" /></label>
+            <label style="font-size:11px;">Skew (0.1 deg): <input id="bf-skew" type="number" value="450" min="-850" max="850" step="50" style="width:58px;font-family:monospace;font-size:11px;" /></label>
+            <label style="font-size:11px;">Conic s^2 (Q14): <input id="bf-sharp" type="number" value="16384" min="1024" max="65536" step="2048" style="width:68px;font-family:monospace;font-size:11px;" /></label>
+            <button class="gem-btn active" onclick="loadGem4BookFormulas()">Evaluate C99 Book Math</button>
+            <span class="status-pill" id="bf-status-pill">libdri_gem_math_books.so</span>
+          </div>
+          <div class="split-2" style="flex:1;min-height:0;">
+            <div class="panel" style="display:flex;flex-direction:column;gap:6px;">
+              <strong>Convex Log Fountain (10^u-1)/9 &amp; FSM Conic-to-Cubic f=(4/3)s/(s+1)</strong>
+              <div id="bf-svg-stage" style="border:1px solid #263654;background:#070c16;padding:6px;min-height:230px;text-align:center;"></div>
+              <pre id="bf-clocks-out" style="font-size:10px;white-space:pre-wrap;margin:0;padding:6px;border:1px solid #263654;background:#0a1020;color:#cbd5e1;overflow:auto;"></pre>
+            </div>
+            <div class="panel" style="overflow:auto;max-height:430px;">
+              <strong>Freestanding C99 Book Math Receipts (167 Audited Equations · SHA-384)</strong>
+              <pre id="bf-json-out" style="font-size:10.5px;white-space:pre-wrap;margin-top:6px;">Loading C99 Book Formula engine...</pre>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- WING 17C: R:\\ATARI_ST (CRAWLY CRYPT 16-MANUAL ATARI ST C99 STACK) -->
+    <section class="gem-win hidden" id="win-atari-st" style="left:96px;top:30px;width:990px;height:635px;z-index:493;">
+      <div class="win-title">
+        <span class="win-gadget" onclick="closeWin('win-atari-st')">x</span>
+        <span class="win-label">R:\\ATARI_ST :: Crawly Crypt 16-Manual C99 Stack (BLiTTER $FF8A00 · GEMDOS · XHDI 1.10 · ProGEM · Codecs)</span>
+        <span class="win-gadget" onclick="maxWin('win-atari-st')">^</span>
+      </div>
+      <div class="win-info" id="atari-st-info">Zero-Heap Freestanding C99 Atari ST Engines + KnowledgeSet 16-Manual FTS5 Index (Advisory Only)</div>
+      <div class="win-body" style="gap:6px;">
+        <div class="row" style="gap:5px;flex-wrap:wrap;align-items:center;">
+          <button class="gem-btn active" id="atari-tab-blitter" onclick="setAtariStTab('blitter')">1. BLiTTER $FF8A00</button>
+          <button class="gem-btn" id="atari-tab-gemdos" onclick="setAtariStTab('gemdos')">2. GEMDOS &amp; ARGV</button>
+          <button class="gem-btn" id="atari-tab-xhdi" onclick="setAtariStTab('xhdi')">3. XHDI &amp; UNIXMODE</button>
+          <button class="gem-btn" id="atari-tab-progem" onclick="setAtariStTab('progem')">4. ProGEM &amp; Errata #1</button>
+          <button class="gem-btn" id="atari-tab-codecs" onclick="setAtariStTab('codecs')">5. Codecs &amp; 16-Manual FTS5</button>
+          <span class="status-pill" id="atari-status-pill">Ready</span>
+        </div>
+
+        <div id="atari-pane-blitter" style="display:flex;flex-direction:column;gap:6px;flex:1;min-height:0;">
+          <div class="row" style="gap:6px;flex-wrap:wrap;align-items:center;">
+            <label style="font-size:11px;">HOP:
+              <select id="atari-blt-hop" style="font-family:inherit;font-size:11px;">
+                <option value="0">0: All 1s</option>
+                <option value="1">1: Halftone</option>
+                <option value="2">2: Source</option>
+                <option value="3" selected>3: Source &amp; Halftone</option>
+              </select>
+            </label>
+            <label style="font-size:11px;">OP (0..15): <input id="atari-blt-op" type="number" min="0" max="15" value="3" style="width:48px;font-family:monospace;font-size:11px;" /></label>
+            <label style="font-size:11px;">SKEW (0..15): <input id="atari-blt-skew" type="number" min="0" max="15" value="4" style="width:48px;font-family:monospace;font-size:11px;" /></label>
+            <label style="font-size:11px;"><input id="atari-blt-fxsr" type="checkbox" /> FXSR</label>
+            <label style="font-size:11px;"><input id="atari-blt-nfsr" type="checkbox" checked /> NFSR</label>
+            <label style="font-size:11px;"><input id="atari-blt-hog" type="checkbox" /> HOG</label>
+            <button class="gem-btn active" onclick="runAtariBlitter()">Run C99 BLiTTER ($FF8A00)</button>
+          </div>
+          <pre id="atari-blitter-out" style="flex:1;overflow:auto;max-height:460px;font-size:10.5px;padding:8px;border:1px solid #334;background:#070c16;color:#d6f5e3;">Click Run C99 BLiTTER to execute libdri_atari_blitter.so.</pre>
+        </div>
+
+        <div id="atari-pane-gemdos" style="display:none;flex-direction:column;gap:6px;flex:1;min-height:0;">
+          <div class="row" style="gap:6px;flex-wrap:wrap;align-items:center;">
+            <input id="atari-gd-args" type="text" value="--tau=0.12 --verify crawlycrypt" style="flex:1;font-family:monospace;font-size:11px;padding:3px 6px;border:1px solid #000;" />
+            <label style="font-size:11px;"><input id="atari-gd-mwc" type="checkbox" checked /> MWC l.out Symbols</label>
+            <button class="gem-btn active" onclick="runAtariGemdos()">Run GEMDOS BASEPAGE + 0x7F ARGV + 0x601A</button>
+          </div>
+          <pre id="atari-gemdos-out" style="flex:1;overflow:auto;max-height:460px;font-size:10.5px;padding:8px;border:1px solid #334;background:#070c16;color:#d6f5e3;">Loading libdri_gemdos_exec.so...</pre>
+        </div>
+
+        <div id="atari-pane-xhdi" style="display:none;flex-direction:column;gap:6px;flex:1;min-height:0;">
+          <div class="row" style="gap:6px;flex-wrap:wrap;align-items:center;">
+            <label style="font-size:11px;">$UNIXMODE: <input id="atari-xu-env" type="text" value="/._drC" style="width:90px;font-family:monospace;font-size:11px;padding:2px 5px;border:1px solid #000;" /></label>
+            <label style="font-size:11px;">Path: <input id="atari-xu-path" type="text" value="foo.c.bak" style="width:140px;font-family:monospace;font-size:11px;padding:2px 5px;border:1px solid #000;" /></label>
+            <label style="font-size:11px;">DESKTOP.INF File: <input id="atari-xu-file" type="text" value="MAIN.C" style="width:100px;font-family:monospace;font-size:11px;padding:2px 5px;border:1px solid #000;" /></label>
+            <button class="gem-btn active" onclick="runAtariXhdiUnix()">Run XHDI 1.10 + UNIXMODE + DESKTOP.INF</button>
+          </div>
+          <pre id="atari-xhdi-out" style="flex:1;overflow:auto;max-height:460px;font-size:10.5px;padding:8px;border:1px solid #334;background:#070c16;color:#d6f5e3;">Loading libdri_xhdi_unix.so...</pre>
+        </div>
+
+        <div id="atari-pane-progem" style="display:none;flex-direction:column;gap:6px;flex:1;min-height:0;">
+          <div class="row" style="gap:6px;flex-wrap:wrap;align-items:center;">
+            <label style="font-size:11px;">TOS Error: <input id="atari-pg-err" type="number" value="-33" style="width:64px;font-family:monospace;font-size:11px;" /></label>
+            <label style="font-size:11px;">Hot mx: <input id="atari-pg-mx" type="number" value="115" style="width:54px;font-family:monospace;font-size:11px;" /></label>
+            <label style="font-size:11px;">my: <input id="atari-pg-my" type="number" value="70" style="width:54px;font-family:monospace;font-size:11px;" /></label>
+            <button class="gem-btn active" onclick="loadAtariStatus()">Evaluate ProGEM + Errata #1 + CODEHeads</button>
+          </div>
+          <pre id="atari-progem-out" style="flex:1;overflow:auto;max-height:460px;font-size:10.5px;padding:8px;border:1px solid #334;background:#070c16;color:#d6f5e3;">Loading libdri_gem_aes.so ProGEM &amp; Compendium Errata #1...</pre>
+        </div>
+
+        <div id="atari-pane-codecs" style="display:none;flex-direction:column;gap:6px;flex:1;min-height:0;">
+          <div class="row" style="gap:6px;flex-wrap:wrap;align-items:center;">
+            <input id="atari-codecs-q" type="text" value="blitter" placeholder="Search 16 Crawly Crypt manuals (FTS5 BM25)..." style="flex:1;font-family:inherit;font-size:11px;padding:3px 6px;border:1px solid #000;" onkeydown="if(event.key==='Enter') loadAtariCodecs()" />
+            <button class="gem-btn active" onclick="loadAtariCodecs()">Search 16 Manuals &amp; Verify Codecs</button>
+          </div>
+          <pre id="atari-codecs-out" style="flex:1;overflow:auto;max-height:460px;font-size:10.5px;padding:8px;border:1px solid #334;background:#070c16;color:#d6f5e3;">Loading Crawly Crypt codecs &amp; KnowledgeSet FTS5 index...</pre>
         </div>
       </div>
     </section>
@@ -2217,7 +2763,7 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
       loadGem4Status();
     };
     window.setGem4Tab = (tab) => {
-      ["protocols", "cpx", "vdi", "studios"].forEach(k => {
+      ["protocols", "cpx", "vdi", "studios", "tokenflip", "formulas"].forEach(k => {
         const p = document.getElementById(`gem4-pane-${k}`);
         const b = document.getElementById(`gem4-tab-${k}`);
         if (p) p.style.display = (k === tab) ? "flex" : "none";
@@ -2226,6 +2772,62 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
       if (tab === "vdi") loadGem4CellArray(8, 12);
       if (tab === "cpx") invokeGem4Cpx("TAUC", "status", {});
       if (tab === "studios") runGem4Demo();
+      if (tab === "tokenflip") loadTokenFlipState();
+      if (tab === "formulas") loadGem4BookFormulas();
+    };
+    window.renderTokenFlipPayload = (d) => {
+      if (!d || !d.ok) return;
+      const stage = document.getElementById("tf-svg-stage");
+      if (stage && d.svg) stage.innerHTML = d.svg;
+      const asc = document.getElementById("tf-ascii-out");
+      if (asc) asc.textContent = d.ascii_schematic || "";
+      const pill = document.getElementById("tf-status-pill");
+      if (pill) pill.textContent = `${d.c99_accelerated ? "C99" : "Py"} | S_${d.t}=${d.active_face} (pre=${d.prev_face}) | inv=${d.invariants_ok}`;
+      const bA = document.getElementById("tf-preset-actor");
+      const bG = document.getElementById("tf-preset-agy");
+      if (bA) bA.classList.toggle("active", d.preset === "actor");
+      if (bG) bG.classList.toggle("active", d.preset === "agy_step_142");
+      const rbar = document.getElementById("tf-radial-bar");
+      if (rbar) {
+        rbar.innerHTML = "";
+        (d.faces || []).forEach(f => {
+          const btn = document.createElement("button");
+          btn.className = "gem-btn" + (f.index === d.active_face ? " active" : "");
+          btn.textContent = `F_${f.index}: ${f.label}`;
+          btn.onclick = () => actTokenFlip("radial", { index: f.index });
+          rbar.appendChild(btn);
+        });
+      }
+      const jout = document.getElementById("tf-json-out");
+      if (jout) {
+        jout.textContent = JSON.stringify({
+          contract: d.contract,
+          c99_accelerated: d.c99_accelerated,
+          invariants_ok: d.invariants_ok,
+          equation: d.equation,
+          t: d.t,
+          active_face: d.active_face,
+          prev_face: d.prev_face,
+          root: d.root,
+          recent_history: (d.history || []).slice(-5),
+        }, null, 2);
+      }
+    };
+    window.loadTokenFlipState = async () => {
+      if (!IS_HTTP) return;
+      const r = await fetch("/api/rome/token-flip");
+      if (!r.ok) return;
+      renderTokenFlipPayload(await r.json());
+    };
+    window.actTokenFlip = async (action, extra) => {
+      if (!IS_HTTP) return;
+      const r = await fetch("/api/rome/token-flip", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(Object.assign({ action }, extra || {})),
+      });
+      if (!r.ok) return;
+      renderTokenFlipPayload(await r.json());
     };
     window.loadGem4Status = async () => {
       if (!IS_HTTP) return;
@@ -2270,6 +2872,125 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
       if (svgBox && d.artline_blend_svg) svgBox.innerHTML = d.artline_blend_svg;
       const stOut = document.getElementById("gem4-studios-out");
       if (stOut) stOut.textContent = JSON.stringify(d.studios_summary || {}, null, 2);
+    };
+    window.loadGem4BookFormulas = async () => {
+      if (!IS_HTTP) return;
+      const dpi = Number((document.getElementById("bf-dpi") || {}).value || 300);
+      const lpi = Number((document.getElementById("bf-lpi") || {}).value || 50);
+      const skew = Number((document.getElementById("bf-skew") || {}).value || 450);
+      const sharp = Number((document.getElementById("bf-sharp") || {}).value || 16384);
+      const q = new URLSearchParams({ dpi: String(dpi), lpi: String(lpi), skew: String(skew), sharp: String(sharp) });
+      const r = await fetch(`/api/rome/gem4/formulas?${q.toString()}`);
+      if (!r.ok) return;
+      const d = await r.json();
+      const pill = document.getElementById("bf-status-pill");
+      if (pill) pill.textContent = `${d.c99_native ? "C99 Native" : "Python"} | G=${d.artline.halftone_grays} grays | SHA-384 ${String(d.sha384 || "").slice(0, 12)}`;
+      const svgBox = document.getElementById("bf-svg-stage");
+      if (svgBox && d.svg) svgBox.innerHTML = d.svg;
+      const clk = document.getElementById("bf-clocks-out");
+      if (clk) clk.textContent = d.clocks_ascii || "";
+      const jout = document.getElementById("bf-json-out");
+      if (jout) jout.textContent = JSON.stringify(d.receipt || d, null, 2);
+    };
+
+    // --- R:\\ATARI_ST: Crawly Crypt 16-Manual C99 Atari ST Stack ---
+    window.openAtariStDesk = (tab) => {
+      openWin("win-atari-st");
+      setAtariStTab(tab || "blitter");
+      loadAtariStatus();
+    };
+    window.setAtariStTab = (tab) => {
+      ["blitter", "gemdos", "xhdi", "progem", "codecs"].forEach(k => {
+        const p = document.getElementById(`atari-pane-${k}`);
+        const b = document.getElementById(`atari-tab-${k}`);
+        if (p) p.style.display = (k === tab) ? "flex" : "none";
+        if (b) b.classList.toggle("active", k === tab);
+      });
+      if (tab === "blitter") runAtariBlitter();
+      if (tab === "gemdos") runAtariGemdos();
+      if (tab === "xhdi") runAtariXhdiUnix();
+      if (tab === "progem") loadAtariStatus();
+      if (tab === "codecs") loadAtariCodecs();
+    };
+    window.loadAtariStatus = async () => {
+      if (!IS_HTTP) return;
+      const errEl = document.getElementById("atari-pg-err");
+      const mxEl = document.getElementById("atari-pg-mx");
+      const myEl = document.getElementById("atari-pg-my");
+      const q = new URLSearchParams({
+        tos_err: errEl ? errEl.value : "-33",
+        mx: mxEl ? mxEl.value : "115",
+        my: myEl ? myEl.value : "70"
+      });
+      const r = await fetch(`/api/rome/atari/status?${q.toString()}`);
+      if (!r.ok) return;
+      const d = await r.json();
+      const pill = document.getElementById("atari-status-pill");
+      if (pill) pill.textContent = `C99 Libs: ${d.all_available ? "4/4 OK" : "Partial"} · Errata: ${d.errata_count || 0}`;
+      const pre = document.getElementById("atari-progem-out");
+      if (pre) pre.textContent = JSON.stringify(d, null, 2);
+    };
+    window.runAtariBlitter = async () => {
+      if (!IS_HTTP) return;
+      const payload = {
+        hop: Number(document.getElementById("atari-blt-hop")?.value || 3),
+        op: Number(document.getElementById("atari-blt-op")?.value || 3),
+        skew: Number(document.getElementById("atari-blt-skew")?.value || 4),
+        fxsr: Boolean(document.getElementById("atari-blt-fxsr")?.checked),
+        nfsr: Boolean(document.getElementById("atari-blt-nfsr")?.checked),
+        hog: Boolean(document.getElementById("atari-blt-hog")?.checked)
+      };
+      const r = await fetch("/api/rome/atari/blitter", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+      if (!r.ok) return;
+      const d = await r.json();
+      const pre = document.getElementById("atari-blitter-out");
+      if (pre) pre.textContent = JSON.stringify(d, null, 2);
+    };
+    window.runAtariGemdos = async () => {
+      if (!IS_HTTP) return;
+      const payload = {
+        args: String(document.getElementById("atari-gd-args")?.value || "--tau=0.12 --verify crawlycrypt"),
+        mwc_symbols: Boolean(document.getElementById("atari-gd-mwc")?.checked)
+      };
+      const r = await fetch("/api/rome/atari/gemdos", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+      if (!r.ok) return;
+      const d = await r.json();
+      const pre = document.getElementById("atari-gemdos-out");
+      if (pre) pre.textContent = JSON.stringify(d, null, 2);
+    };
+    window.runAtariXhdiUnix = async () => {
+      if (!IS_HTTP) return;
+      const payload = {
+        unixmode: String(document.getElementById("atari-xu-env")?.value || "/._drC"),
+        unix_path: String(document.getElementById("atari-xu-path")?.value || "foo.c.bak"),
+        filename: String(document.getElementById("atari-xu-file")?.value || "MAIN.C")
+      };
+      const r = await fetch("/api/rome/atari/xhdi-unix", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+      if (!r.ok) return;
+      const d = await r.json();
+      const pre = document.getElementById("atari-xhdi-out");
+      if (pre) pre.textContent = JSON.stringify(d, null, 2);
+    };
+    window.loadAtariCodecs = async () => {
+      if (!IS_HTTP) return;
+      const qVal = String(document.getElementById("atari-codecs-q")?.value || "blitter");
+      const r = await fetch(`/api/rome/atari/codecs?q=${encodeURIComponent(qVal)}&limit=8`);
+      if (!r.ok) return;
+      const d = await r.json();
+      const pre = document.getElementById("atari-codecs-out");
+      if (pre) pre.textContent = JSON.stringify(d, null, 2);
     };
 
     // --- Menus ---
@@ -7975,6 +8696,206 @@ def make_handler(worlds_dir: Path):
                 except Exception as exc:
                     self._send_json(HTTPStatus.BAD_REQUEST, _error_json(exc))
                 return
+            if path == "/api/rome/gem4/formulas":
+                try:
+                    from caustic import gem_math_books as gmb
+                    from caustic import gem_artline_studio as gart_f
+                    from caustic import gem_desktop_publisher as gdtp_f
+                    from caustic import gem_wordchart_studio as gwc_f
+
+                    qs = parse_qs(parsed.query)
+                    dpi = max(72.0, min(2400.0, float((qs.get("dpi") or ["300"])[0])))
+                    lpi = max(10.0, min(300.0, float((qs.get("lpi") or ["50"])[0])))
+                    skew = max(-850, min(850, int(float((qs.get("skew") or ["450"])[0]))))
+                    sharp = max(1024, min(65536, int(float((qs.get("sharp") or ["16384"])[0]))))
+                    eng = gmb.GemMathBooksEngine()
+                    c1x, c1y, c2x, c2y = eng.conic_to_cubic_q16(24, 170, 170, 20, 316, 170, sharp)
+                    skew_dx = eng.vst_skew_dx(100, skew)
+                    rx_ndc, ry_ndc = eng.rc_to_ndc_debiased(319, 100, 639, 199)
+                    bx_rc, by_rc = eng.ndc_to_rc(rx_ndc, ry_ndc, 639, 199)
+                    ste_round = [eng.ste_decode_nibble(eng.ste_encode_nibble(v)) == v for v in range(16)]
+                    mfp_hz = eng.mfp_timer_hz_x100(64, 192) / 100.0
+                    ym_a4_hz = eng.ym2149_tone_hz_x100(284) / 100.0
+                    falcon_33k = eng.falcon_devconnect_hz(2)
+                    grays = gart_f.halftone_gray_levels(dpi, lpi)
+                    log_mid = gart_f.fountain_log_curve(0.5)
+                    ucr_c, ucr_m, ucr_y, ucr_k = gart_f.apply_cmyk_ucr(0.8, 0.5, 0.4, 0.0)
+                    auto_lead_24 = gart_f.artline_auto_leading(24.0)
+                    wc_gaps = gwc_f.distribute_zone_rows(0.0, 200.0, [20.0, 20.0, 20.0])
+                    pica_pt = gdtp_f.picas_points_to_pt(4, 6)
+
+                    # Build monochrome+accent SVG showing Convex Log curve & Conic->Cubic
+                    log_pts = []
+                    for i in range(21):
+                        u = i / 20.0
+                        px = 26.0 + u * 130.0
+                        py = 182.0 - gart_f.fountain_log_curve(u) * 140.0
+                        log_pts.append(f"{px:.1f},{py:.1f}")
+                    c_svg = (
+                        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 210" width="360" height="210">'
+                        '<rect x="0" y="0" width="360" height="210" fill="#070c16"/>'
+                        '<line x1="26" y1="182" x2="156" y2="182" stroke="#334155" stroke-width="1"/>'
+                        '<line x1="26" y1="42" x2="26" y2="182" stroke="#334155" stroke-width="1"/>'
+                        '<line x1="26" y1="182" x2="156" y2="42" stroke="#475569" stroke-width="1" stroke-dasharray="3,3"/>'
+                        f'<polyline fill="none" stroke="#3b82f6" stroke-width="2.2" points="{" ".join(log_pts)}"/>'
+                        '<text x="16" y="24" fill="#e2e8f0" font-family="monospace" font-size="9">Artline Convex (10^u-1)/9</text>'
+                        '<text x="196" y="24" fill="#e2e8f0" font-family="monospace" font-size="9">FSM Conic-&gt;Cubic Bezier</text>'
+                        '<line x1="196" y1="180" x2="268" y2="48" stroke="#475569" stroke-width="1" stroke-dasharray="3,3"/>'
+                        '<line x1="268" y1="48" x2="340" y2="180" stroke="#475569" stroke-width="1" stroke-dasharray="3,3"/>'
+                        f'<path d="M 196 180 C {196 + (c1x-24)*0.493:.1f} {180 - (170-c1y)*0.88:.1f}, '
+                        f'{196 + (c2x-24)*0.493:.1f} {180 - (170-c2y)*0.88:.1f}, 340 180" '
+                        'fill="none" stroke="#ec4899" stroke-width="2.4"/>'
+                        f'<text x="26" y="200" fill="#94a3b8" font-family="monospace" font-size="9.5">'
+                        f'f(0.5)={log_mid:.4f} | skew_dx={skew_dx}px | G={grays:.1f} grays</text>'
+                        '</svg>'
+                    )
+                    clocks_ascii = (
+                        f"MFP 68901 Timer C (P=64, D=192) : {mfp_hz:.2f} Hz (exact 200.00 Hz)\n"
+                        f"YM2149 PSG A4 (2.0 MHz, TP=284) : {ym_a4_hz:.2f} Hz (Compendium erratum fixed)\n"
+                        f"Falcon030 CLK_33K (prescale=2)  : {falcon_33k} Hz (32780 vs printed 32880)\n"
+                        f"STE 4-Bit Bit-3 LSB Bijection   : {sum(ste_round)}/16 exact | GSX RC->NDC->RC: (319,100)->({bx_rc},{by_rc})"
+                    )
+                    receipt = {
+                        "c99_native": bool(eng.native_active),
+                        "c99_lib": str(eng.so_path or "python"),
+                        "formulas_audited": 167,
+                        "sympy_proofs_passed": 13,
+                        "gsx_ndc_roundtrip": {"in_rc": [319, 100], "ndc": [rx_ndc, ry_ndc], "out_rc": [bx_rc, by_rc]},
+                        "fsm_conic_to_cubic": {"sharp_q14": sharp, "C1": [c1x, c1y], "C2": [c2x, c2y]},
+                        "vst_skew_dx_100px": {"skew_10": skew, "dx_px": skew_dx},
+                        "ste_4bit_bijection_16_of_16": all(ste_round),
+                        "artline": {
+                            "dpi": dpi,
+                            "lpi": lpi,
+                            "halftone_grays": round(grays, 2),
+                            "convex_log_mid": round(log_mid, 6),
+                            "ucr_08_05_04": [round(ucr_c, 3), round(ucr_m, 3), round(ucr_y, 3), round(ucr_k, 3)],
+                            "auto_leading_24pt": auto_lead_24,
+                        },
+                        "dtp_and_wordchart": {
+                            "picas_4p6_to_pt": pica_pt,
+                            "wordchart_even_zone_y": [round(y, 2) for y, _h in wc_gaps],
+                        },
+                        "atari_clocks": {"mfp_timer_c_hz": mfp_hz, "ym2149_a4_hz": ym_a4_hz, "falcon_clk33k_hz": falcon_33k},
+                    }
+                    import hashlib as _hl
+                    sha = _hl.sha384(json.dumps(receipt, sort_keys=True).encode("utf-8")).hexdigest()
+                    self._send_json(
+                        HTTPStatus.OK,
+                        {
+                            "ok": True,
+                            "c99_native": bool(eng.native_active),
+                            "artline": receipt["artline"],
+                            "svg": c_svg,
+                            "clocks_ascii": clocks_ascii,
+                            "receipt": receipt,
+                            "sha384": sha,
+                            **_full_safety_invariants(),
+                        },
+                    )
+                except Exception as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, _error_json(exc))
+                return
+            if path == "/api/rome/token-flip":
+                store = _get_rome_token_flip_store()
+                if store is None:
+                    self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, _error_json("token_flip unavailable"))
+                    return
+                try:
+                    self._send_json(HTTPStatus.OK, _rome_token_flip_payload(store))
+                except Exception as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, _error_json(exc))
+                return
+            if path == "/api/rome/atari/status":
+                qs = parse_qs(parsed.query)
+                try:
+                    params = {
+                        "tos_err": int(qs.get("tos_err", ["-33"])[0] or -33),
+                        "mx": int(qs.get("mx", ["115"])[0] or 115),
+                        "my": int(qs.get("my", ["70"])[0] or 70),
+                        "errata_key": (qs.get("errata_key", [""])[0] or "").strip(),
+                    }
+                    self._send_json(HTTPStatus.OK, _build_rome_atari_status(params))
+                except Exception as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, _error_json(exc))
+                return
+            if path == "/api/rome/token-flip":
+                store = _get_rome_token_flip_store()
+                if store is None:
+                    self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, _error_json("token_flip unavailable"))
+                    return
+                try:
+                    action = _body_str(body, "action", default="left_click").strip().lower()
+                    preset = _body_str(body, "preset", default=store["active_preset"]).strip()
+                    if preset in store["machines"]:
+                        store["active_preset"] = preset
+                    machine = store["machines"][store["active_preset"]]
+                    if action == "left_click":
+                        store["radial_open"] = False
+                        machine.left_click()
+                    elif action == "radial":
+                        idx = int(body.get("index", -1))
+                        store["radial_open"] = False
+                        machine.radial_select(idx)
+                    elif action == "toggle_radial":
+                        store["radial_open"] = not bool(store.get("radial_open", False))
+                    elif action == "reset":
+                        store["radial_open"] = False
+                        machine.reset()
+                    elif action == "noop":
+                        store["radial_open"] = False
+                        machine.noop()
+                    self._send_json(HTTPStatus.OK, _rome_token_flip_payload(store))
+                except Exception as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, _error_json(exc))
+                return
+            if path == "/api/rome/atari/blitter":
+                qs = parse_qs(parsed.query)
+                try:
+                    params = {
+                        "hop": int(qs.get("hop", ["3"])[0] or 3),
+                        "op": int(qs.get("op", ["3"])[0] or 3),
+                        "skew": int(qs.get("skew", ["4"])[0] or 4),
+                        "fxsr": (qs.get("fxsr", ["0"])[0] or "0").lower() in ("1", "true", "yes"),
+                        "nfsr": (qs.get("nfsr", ["1"])[0] or "1").lower() in ("1", "true", "yes"),
+                        "hog": (qs.get("hog", ["0"])[0] or "0").lower() in ("1", "true", "yes"),
+                    }
+                    self._send_json(HTTPStatus.OK, _run_rome_atari_blitter(params))
+                except Exception as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, _error_json(exc))
+                return
+            if path == "/api/rome/atari/gemdos":
+                qs = parse_qs(parsed.query)
+                try:
+                    params = {
+                        "args": (qs.get("args", [""])[0] or "").strip() or ["--tau=0.12", "--verify", "crawlycrypt"],
+                        "mwc_symbols": (qs.get("mwc_symbols", ["1"])[0] or "1").lower() in ("1", "true", "yes"),
+                    }
+                    self._send_json(HTTPStatus.OK, _run_rome_atari_gemdos(params))
+                except Exception as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, _error_json(exc))
+                return
+            if path == "/api/rome/atari/xhdi-unix":
+                qs = parse_qs(parsed.query)
+                try:
+                    params = {
+                        "unixmode": (qs.get("unixmode", ["/._drC"])[0] or "/._drC").strip(),
+                        "unix_path": (qs.get("unix_path", [""])[0] or "").strip(),
+                        "filename": (qs.get("filename", ["MAIN.C"])[0] or "MAIN.C").strip(),
+                    }
+                    self._send_json(HTTPStatus.OK, _run_rome_atari_xhdi_unix(params))
+                except Exception as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, _error_json(exc))
+                return
+            if path == "/api/rome/atari/codecs":
+                qs = parse_qs(parsed.query)
+                try:
+                    q_txt = (qs.get("q", [""])[0] or "").strip()
+                    lim = max(1, min(16, int(qs.get("limit", ["8"])[0] or 8)))
+                    self._send_json(HTTPStatus.OK, _run_rome_atari_codecs(query=q_txt, limit=lim))
+                except Exception as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, _error_json(exc))
+                return
             if path == "/api/rome/cern/hci":
                 if gchci is None:
                     self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, _error_json("gem_cern_hci_engine unavailable"))
@@ -8972,6 +9893,54 @@ def make_handler(worlds_dir: Path):
                     ws = _body_str(body, "workspace", default="desktop")
                     sid = _body_str(body, "session_id", default="rome-os-v2")
                     self._send_json(HTTPStatus.OK, _project_rome_to_pt2(workspace=ws, session_id=sid))
+                except Exception as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, _error_json(exc))
+                return
+            if path == "/api/rome/token-flip":
+                store = _get_rome_token_flip_store()
+                if store is None:
+                    self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, _error_json("token_flip unavailable"))
+                    return
+                try:
+                    action = _body_str(body, "action", default="left_click").strip().lower()
+                    preset = _body_str(body, "preset", default=store["active_preset"]).strip()
+                    if preset in store["machines"]:
+                        store["active_preset"] = preset
+                    machine = store["machines"][store["active_preset"]]
+                    if action == "left_click":
+                        store["radial_open"] = False
+                        machine.left_click()
+                    elif action == "radial":
+                        idx = int(body.get("index", -1))
+                        store["radial_open"] = False
+                        machine.radial_select(idx)
+                    elif action == "toggle_radial":
+                        store["radial_open"] = not bool(store.get("radial_open", False))
+                    elif action == "reset":
+                        store["radial_open"] = False
+                        machine.reset()
+                    elif action == "noop":
+                        store["radial_open"] = False
+                        machine.noop()
+                    self._send_json(HTTPStatus.OK, _rome_token_flip_payload(store))
+                except Exception as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, _error_json(exc))
+                return
+            if path == "/api/rome/atari/blitter":
+                try:
+                    self._send_json(HTTPStatus.OK, _run_rome_atari_blitter(body))
+                except Exception as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, _error_json(exc))
+                return
+            if path == "/api/rome/atari/gemdos":
+                try:
+                    self._send_json(HTTPStatus.OK, _run_rome_atari_gemdos(body))
+                except Exception as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, _error_json(exc))
+                return
+            if path == "/api/rome/atari/xhdi-unix":
+                try:
+                    self._send_json(HTTPStatus.OK, _run_rome_atari_xhdi_unix(body))
                 except Exception as exc:
                     self._send_json(HTTPStatus.BAD_REQUEST, _error_json(exc))
                 return

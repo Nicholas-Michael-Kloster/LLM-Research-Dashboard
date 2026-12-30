@@ -112,13 +112,142 @@ DR_DRAW_VECTOR_FONTS: tuple[str, ...] = (
     "CYRILL",
     "MATHSYM",
 )
+DR_DRAW_EXTENDED_VECTOR_FONTS: tuple[str, ...] = (
+    "INDROM",
+    "INDITA",
+    "COMSCR",
+    "INDGRE",
+)
+ALL_DR_DRAW_VECTOR_FONTS: tuple[str, ...] = DR_DRAW_VECTOR_FONTS + DR_DRAW_EXTENDED_VECTOR_FONTS
+DR_DRAW_FONT_SLOTS: tuple[str, ...] = ("DRAW.BIN", "FONTB.BIN", "FONTC.BIN")
+
+DRAW_PAGE_LAYOUTS: dict[str, tuple[float, float]] = {
+    "portrait": (612.0, 792.0),   # 8.5 x 11.0 in @ 72 pt/in
+    "landscape": (792.0, 612.0),  # 11.0 x 8.5 in @ 72 pt/in
+    "screen": (800.0, 520.0),     # Canonical GEM screen canvas
+}
+ZOOM_PRESET_LEVELS: tuple[int, ...] = (50, 100, 200, 400, 800)
 
 MIN_ZOOM_PCT: int = 50
-MAX_ZOOM_PCT: int = 400
+MAX_ZOOM_PCT: int = 800
+GRID_DENSITY_MIN_SCREEN_PX: float = 4.0
+DROP_SHADOW_RATIO_K: float = 0.06
+DROP_SHADOW_MIN_PX: float = 3.0
+KAPPA_CUBIC_CIRCLE: float = 4.0 * (math.sqrt(2.0) - 1.0) / 3.0
+PIX_SCHEMA_VERSION: str = "dr.draw.pix.v1"
 
 _DEFAULT_INK: tuple[float, float, float, float] = (0.067, 0.067, 0.067, 1.0)
+_DEFAULT_PAPER_BG: tuple[float, float, float, float] = (1.0, 1.0, 1.0, 1.0)
 _GEM_BLUE_FILL: tuple[float, float, float, float] = (0.114, 0.306, 0.847, 0.14)
 _GEM_PINK_FILL: tuple[float, float, float, float] = (0.925, 0.282, 0.600, 0.14)
+
+
+def vdi_arc_point(
+    cx: float, cy: float, rx: float, ry: float, angle_deg: float
+) -> tuple[float, float]:
+    """Evaluate a point on an ellipse under exact GEM VDI CCW convention (`y = cy - ry*sin(a)`)."""
+    rad = math.radians(float(angle_deg))
+    return (float(cx) + float(rx) * math.cos(rad), float(cy) - float(ry) * math.sin(rad))
+
+
+def vdi_arc_sweep_deg(start_deg: float, end_deg: float) -> float:
+    """Return positive CCW angular sweep in `[0.0, 360.0]` under GEM VDI 0.1-deg arc semantics."""
+    delta = float(end_deg) - float(start_deg)
+    if abs(delta) >= 360.0:
+        return 360.0
+    if delta < 0.0:
+        delta = delta % 360.0
+    return delta
+
+
+def vdi_angle_tenths(angle_deg: float) -> int:
+    """Normalize a VDI CCW angle into 0.1-degree integer units (`0..3600`)."""
+    deg = float(angle_deg)
+    if abs(deg) > 1e-6 and abs(deg % 360.0) < 1e-6 and deg > 0.0:
+        return 3600
+    return int(round((deg % 360.0) * 10.0))
+
+
+def ellipse_cubic_bezier_svg_d(cx: float, cy: float, rx: float, ry: float) -> str:
+    """Return a 4-segment cubic Bezier SVG path `d` for any ellipse (`kappa = 4*(sqrt(2)-1)/3`).
+
+    Emits zero `<ellipse>` tags while preserving exact aspect ratio for non-circular ellipses.
+    """
+    kx = float(rx) * KAPPA_CUBIC_CIRCLE
+    ky = float(ry) * KAPPA_CUBIC_CIRCLE
+    c_x, c_y, r_x, r_y = float(cx), float(cy), float(rx), float(ry)
+    return (
+        f"M {c_x + r_x:.2f} {c_y:.2f} "
+        f"C {c_x + r_x:.2f} {c_y - ky:.2f} {c_x + kx:.2f} {c_y - r_y:.2f} {c_x:.2f} {c_y - r_y:.2f} "
+        f"C {c_x - kx:.2f} {c_y - r_y:.2f} {c_x - r_x:.2f} {c_y - ky:.2f} {c_x - r_x:.2f} {c_y:.2f} "
+        f"C {c_x - r_x:.2f} {c_y + ky:.2f} {c_x - kx:.2f} {c_y + r_y:.2f} {c_x:.2f} {c_y + r_y:.2f} "
+        f"C {c_x + kx:.2f} {c_y + r_y:.2f} {c_x + r_x:.2f} {c_y + ky:.2f} {c_x + r_x:.2f} {c_y:.2f} Z"
+    )
+
+
+@dataclass
+class DRDrawFontSlotTable:
+    """3-slot DR Draw runtime font table (`DRAW.BIN`, `FONTB.BIN`, `FONTC.BIN`)."""
+
+    slots: dict[str, str] = field(
+        default_factory=lambda: {
+            "DRAW.BIN": "SIMPROM",
+            "FONTB.BIN": "COMROM",
+            "FONTC.BIN": "TRIITA",
+        }
+    )
+
+    def __post_init__(self) -> None:
+        normalized: dict[str, str] = {
+            "DRAW.BIN": "SIMPROM",
+            "FONTB.BIN": "COMROM",
+            "FONTC.BIN": "TRIITA",
+        }
+        for slot_name, font_name in dict(self.slots).items():
+            sk = str(slot_name).strip().upper()
+            fk = str(font_name).strip().upper()
+            if sk not in DR_DRAW_FONT_SLOTS:
+                raise ValueError(f"Unknown DR Draw font slot {slot_name!r}; expected one of {DR_DRAW_FONT_SLOTS}")
+            if fk not in ALL_DR_DRAW_VECTOR_FONTS:
+                raise ValueError(f"Unknown DR Draw font {font_name!r}; expected one of {ALL_DR_DRAW_VECTOR_FONTS}")
+            normalized[sk] = fk
+        self.slots = normalized
+
+    def swap_slot(self, slot_name: str, font_name: str) -> str:
+        """Hot-swap one of the 3 runtime font slots (`DRAW.BIN`, `FONTB.BIN`, `FONTC.BIN`)."""
+        sk = str(slot_name).strip().upper()
+        if sk not in DR_DRAW_FONT_SLOTS:
+            raise ValueError(f"Unknown DR Draw font slot {slot_name!r}; expected one of {DR_DRAW_FONT_SLOTS}")
+        fk = str(font_name).strip().upper()
+        if fk not in ALL_DR_DRAW_VECTOR_FONTS:
+            raise ValueError(f"Unknown DR Draw font {font_name!r}; expected one of {ALL_DR_DRAW_VECTOR_FONTS}")
+        self.slots[sk] = fk
+        return fk
+
+    def resolve_font(self, slot_or_font: str | int) -> str:
+        """Resolve a slot index (`1..3`), slot filename (`FONTB.BIN`), or direct font name."""
+        if isinstance(slot_or_font, int):
+            if 1 <= slot_or_font <= 3:
+                return self.slots[DR_DRAW_FONT_SLOTS[slot_or_font - 1]]
+            raise ValueError(f"Font slot index must be in 1..3; got {slot_or_font}")
+        key = str(slot_or_font or "SIMPROM").strip().upper()
+        if key in self.slots:
+            return self.slots[key]
+        if key in ALL_DR_DRAW_VECTOR_FONTS:
+            return key
+        raise ValueError(f"Unknown DR Draw font or slot {slot_or_font!r}")
+
+    def active_fonts(self) -> dict[str, str]:
+        return dict(self.slots)
+
+    def to_dict(self) -> dict[str, str]:
+        return dict(self.slots)
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any] | None) -> DRDrawFontSlotTable:
+        if not data:
+            return cls()
+        return cls(slots={str(k): str(v) for k, v in data.items()})
 
 
 def _sha384_bytes(data: bytes) -> str:
@@ -180,10 +309,11 @@ class DrawShape:
     dash_pattern: list[float] = field(default_factory=list)
     font_size: float = 11.0
     drop_shadow: bool = False
-    shadow_offset: tuple[float, float] = (5.0, 5.0)
+    shadow_offset: tuple[float, float] | None = None
     shadow_rgba: tuple[float, float, float, float] = (0.08, 0.10, 0.14, 0.28)
     end_style: str = "round"  # round | square | arrow
-    vector_font: str = ""  # optional DR Draw stroke font (e.g. SIMPROM, MATHSYM)
+    vector_font: str = ""  # optional DR Draw stroke font (e.g. SIMPROM, INDROM, MATHSYM, or FONTB.BIN)
+    hollow_fill: bool = False  # True = opaque background-color mask; False + fill_rgba=None = transparent Open
 
     def __post_init__(self) -> None:
         if self.kind not in VALID_SHAPE_KINDS:
@@ -197,19 +327,52 @@ class DrawShape:
             self.fill_rgba = _norm_rgba(self.fill_rgba, _DEFAULT_INK)
         self.layer = int(self.layer)
         self.drop_shadow = bool(self.drop_shadow)
-        self.shadow_offset = (float(self.shadow_offset[0]), float(self.shadow_offset[1]))
+        if self.shadow_offset is not None:
+            self.shadow_offset = (float(self.shadow_offset[0]), float(self.shadow_offset[1]))
         self.shadow_rgba = _norm_rgba(self.shadow_rgba, (0.08, 0.10, 0.14, 0.28))
+        self.hollow_fill = bool(self.hollow_fill)
         if self.end_style not in VALID_END_STYLES:
             raise ValueError(
                 f"Invalid end_style {self.end_style!r}; expected one of {VALID_END_STYLES}"
             )
         if self.vector_font:
             vf = str(self.vector_font).strip().upper()
-            if vf not in DR_DRAW_VECTOR_FONTS:
+            if vf not in ALL_DR_DRAW_VECTOR_FONTS and vf not in DR_DRAW_FONT_SLOTS:
                 raise ValueError(
-                    f"Unknown DR Draw vector_font {self.vector_font!r}; expected one of {DR_DRAW_VECTOR_FONTS}"
+                    f"Unknown DR Draw vector_font {self.vector_font!r}; expected one of {ALL_DR_DRAW_VECTOR_FONTS}"
                 )
             self.vector_font = vf
+
+    def effective_shadow_offset(
+        self, k: float = DROP_SHADOW_RATIO_K, min_px: float = DROP_SHADOW_MIN_PX
+    ) -> tuple[float, float]:
+        """Return explicit shadow offset or GEM Draw default left-down proportional offset (-k*w, +k*h)."""
+        if self.shadow_offset is not None:
+            return self.shadow_offset
+        x0, y0, x1, y1 = self.bbox()
+        bw = abs(x1 - x0) if abs(x1 - x0) > 1e-6 else abs(self.w)
+        bh = abs(y1 - y0) if abs(y1 - y0) > 1e-6 else abs(self.h)
+        dx = -max(float(min_px), float(k) * bw)
+        dy = +max(float(min_px), float(k) * bh)
+        return (dx, dy)
+
+    @property
+    def fill_mode(self) -> str:
+        """Return distinct fill semantic: 'hollow' (opaque mask), 'solid' (colored fill), or 'open' (transparent)."""
+        if self.hollow_fill:
+            return "hollow"
+        if self.fill_rgba is not None:
+            return "solid"
+        return "open"
+
+    def effective_fill_rgba(
+        self, background_rgba: tuple[float, float, float, float] = _DEFAULT_PAPER_BG
+    ) -> tuple[float, float, float, float] | None:
+        """Resolve rendered fill color: opaque background for Hollow Fill, fill_rgba for Solid, None for Open."""
+        if self.hollow_fill:
+            bg = _norm_rgba(background_rgba, _DEFAULT_PAPER_BG)
+            return (bg[0], bg[1], bg[2], 1.0)
+        return self.fill_rgba
 
     def bbox(self) -> tuple[float, float, float, float]:
         """Return axis-aligned bounding box (x0, y0, x1, y1)."""
@@ -248,10 +411,11 @@ class DrawShape:
             "dash_pattern": list(self.dash_pattern),
             "font_size": self.font_size,
             "drop_shadow": self.drop_shadow,
-            "shadow_offset": list(self.shadow_offset),
+            "shadow_offset": list(self.shadow_offset) if self.shadow_offset is not None else None,
             "shadow_rgba": list(self.shadow_rgba),
             "end_style": self.end_style,
             "vector_font": self.vector_font,
+            "hollow_fill": self.hollow_fill,
         }
         return out
 
@@ -263,7 +427,8 @@ class DrawShape:
             if data.get("fill_rgba") is not None
             else None
         )
-        so = data.get("shadow_offset", (5.0, 5.0))
+        so_raw = data.get("shadow_offset", None)
+        so = (float(so_raw[0]), float(so_raw[1])) if isinstance(so_raw, (list, tuple)) and len(so_raw) >= 2 else None
         return cls(
             shape_id=str(data.get("shape_id", "shape_0")),
             kind=str(data.get("kind", "rect")),
@@ -283,10 +448,11 @@ class DrawShape:
             dash_pattern=[float(v) for v in data.get("dash_pattern", [])],
             font_size=float(data.get("font_size", 11.0)),
             drop_shadow=bool(data.get("drop_shadow", False)),
-            shadow_offset=(float(so[0]), float(so[1])),
+            shadow_offset=so,
             shadow_rgba=_norm_rgba(data.get("shadow_rgba"), (0.08, 0.10, 0.14, 0.28)),
             end_style=str(data.get("end_style", "round")),
             vector_font=str(data.get("vector_font", "")),
+            hollow_fill=bool(data.get("hollow_fill", False)),
         )
 
 
@@ -647,7 +813,7 @@ def instantiate_symbol(
 
 @dataclass
 class DrawDocument:
-    """Structured vector drawing document supporting snap-to-grid, layers & zoom."""
+    """Structured vector drawing document supporting snap-to-grid, layers, layouts & zoom."""
 
     title: str = "GEM Draw Plus Diagram"
     width: float = 800.0
@@ -655,6 +821,9 @@ class DrawDocument:
     grid_px: int = 16
     snap_enabled: bool = True
     zoom_pct: int = 100
+    layout_mode: str = "screen"  # portrait | landscape | screen
+    background_rgba: tuple[float, float, float, float] = _DEFAULT_PAPER_BG
+    font_slots: DRDrawFontSlotTable = field(default_factory=DRDrawFontSlotTable)
     shapes: list[DrawShape] = field(default_factory=list)
     groups: list[ShapeGroup] = field(default_factory=list)
     metadata: dict[str, Any] = field(default_factory=dict)
@@ -662,6 +831,33 @@ class DrawDocument:
     def __post_init__(self) -> None:
         self.grid_px = max(2, int(self.grid_px))
         self.zoom_pct = max(MIN_ZOOM_PCT, min(MAX_ZOOM_PCT, int(self.zoom_pct)))
+        lm = str(self.layout_mode or "screen").strip().lower()
+        if lm not in DRAW_PAGE_LAYOUTS:
+            raise ValueError(f"Invalid layout_mode {self.layout_mode!r}; expected one of {tuple(DRAW_PAGE_LAYOUTS.keys())}")
+        self.layout_mode = lm
+        self.background_rgba = _norm_rgba(self.background_rgba, _DEFAULT_PAPER_BG)
+        if not isinstance(self.font_slots, DRDrawFontSlotTable):
+            self.font_slots = DRDrawFontSlotTable.from_dict(self.font_slots)
+
+    def effective_snap_enabled(self, min_grid_screen_px: float = GRID_DENSITY_MIN_SCREEN_PX) -> bool:
+        """GRID density guard: auto-disable SNAP when zoomed-out grid spacing falls below threshold."""
+        return is_snap_active_for_zoom(self, min_grid_screen_px=min_grid_screen_px)
+
+    def set_layout_mode(self, mode: str) -> tuple[float, float]:
+        """Switch document between DR Draw 3-mode LAYOUT presets (`portrait`, `landscape`, `screen`)."""
+        return set_layout_mode(self, mode)
+
+    def zoom_full(self, viewport_w: float, viewport_h: float, *, padding: float = 0.0) -> dict[str, Any]:
+        """Apply DR Draw ZOOM FULL proportional auto-centering (`s_fit = min(W_L/W_doc, H_L/H_doc)`)."""
+        res = compute_zoom_full(self, viewport_w, viewport_h, padding=padding)
+        self.zoom_pct = res["zoom_pct"]
+        return res
+
+    def select_in_box(
+        self, x0: float, y0: float, x1: float, y1: float, *, return_tier: bool = False
+    ) -> list[DrawShape] | tuple[list[DrawShape], int]:
+        """Execute DR Draw 3-Tier Shared-Extents SELECT cascade inside `(x0, y0, x1, y1)`."""
+        return select_in_box(self, x0, y0, x1, y1, return_tier=return_tier)
 
     def snap_point(self, x: float, y: float, grid_px: int | None = None) -> tuple[float, float]:
         return snap_point(x, y, self.grid_px if grid_px is None else grid_px)
@@ -675,7 +871,7 @@ class DrawDocument:
         raise KeyError(f"DrawShape {shape_ref!r} not found")
 
     def add_shape(self, shape: DrawShape, *, snap: bool | None = None) -> DrawShape:
-        use_snap = self.snap_enabled if snap is None else snap
+        use_snap = self.effective_snap_enabled() if snap is None else snap
         if use_snap:
             shape.x, shape.y = self.snap_point(shape.x, shape.y)
             if shape.points:
@@ -692,7 +888,7 @@ class DrawDocument:
         scale: float = 1.0,
         layer: int = 0,
     ) -> list[DrawShape]:
-        sx, sy = self.snap_point(x, y) if self.snap_enabled else (float(x), float(y))
+        sx, sy = self.snap_point(x, y) if self.effective_snap_enabled() else (float(x), float(y))
         prefix = f"{symbol_name}_{len(self.shapes) + 1}"
         created = instantiate_symbol(symbol_name, sx, sy, scale=scale, layer=layer, prefix=prefix)
         self.shapes.extend(created)
@@ -740,6 +936,9 @@ class DrawDocument:
             "grid_px": self.grid_px,
             "snap_enabled": self.snap_enabled,
             "zoom_pct": self.zoom_pct,
+            "layout_mode": self.layout_mode,
+            "background_rgba": list(self.background_rgba),
+            "font_slots": self.font_slots.to_dict(),
             "shapes": [s.to_dict() for s in self.shapes],
             "metadata": dict(self.metadata),
             "constitutional_flags": dict(CONSTITUTIONAL_FLAGS),
@@ -757,6 +956,9 @@ class DrawDocument:
             grid_px=int(data.get("grid_px", 16)),
             snap_enabled=bool(data.get("snap_enabled", True)),
             zoom_pct=int(data.get("zoom_pct", 100)),
+            layout_mode=str(data.get("layout_mode", "screen")),
+            background_rgba=_norm_rgba(data.get("background_rgba"), _DEFAULT_PAPER_BG),
+            font_slots=DRDrawFontSlotTable.from_dict(data.get("font_slots")),
             shapes=[DrawShape.from_dict(s) for s in data.get("shapes", []) if isinstance(s, Mapping)],
             groups=[ShapeGroup.from_dict(g) for g in data.get("groups", []) if isinstance(g, Mapping)],
             metadata=dict(data.get("metadata", {})),
@@ -813,9 +1015,247 @@ def rotate_shape(doc: DrawDocument, shape_ref: str | int, delta_deg: float) -> D
 
 
 def set_zoom(doc: DrawDocument, pct: int) -> int:
-    """Set DrawDocument zoom percentage clamped to `50..400`."""
+    """Set DrawDocument zoom percentage clamped to `50..800`."""
     doc.zoom_pct = max(MIN_ZOOM_PCT, min(MAX_ZOOM_PCT, int(pct)))
     return doc.zoom_pct
+
+
+def set_layout_mode(doc: DrawDocument, mode: str) -> tuple[float, float]:
+    """Set DR Draw 3-mode LAYOUT (`portrait` 8.5x11, `landscape` 11x8.5, `screen`)."""
+    lm = str(mode or "screen").strip().lower()
+    if lm not in DRAW_PAGE_LAYOUTS:
+        raise ValueError(f"Invalid layout_mode {mode!r}; expected one of {tuple(DRAW_PAGE_LAYOUTS.keys())}")
+    w, h = DRAW_PAGE_LAYOUTS[lm]
+    doc.layout_mode = lm
+    doc.width = w
+    doc.height = h
+    return (w, h)
+
+
+def is_snap_active_for_zoom(
+    doc: DrawDocument, *, min_grid_screen_px: float = GRID_DENSITY_MIN_SCREEN_PX
+) -> bool:
+    """GRID density guard: auto-disable SNAP when zoomed-out grid spacing is below `min_grid_screen_px`."""
+    if not doc.snap_enabled:
+        return False
+    screen_spacing = float(doc.grid_px) * (float(doc.zoom_pct) / 100.0)
+    return screen_spacing >= float(min_grid_screen_px)
+
+
+def compute_zoom_full(
+    doc: DrawDocument,
+    viewport_w: float,
+    viewport_h: float,
+    *,
+    padding: float = 0.0,
+) -> dict[str, Any]:
+    """Compute DR Draw ZOOM FULL proportional auto-centering (`s_fit = min(W_L/W_doc, H_L/H_doc)`)."""
+    w_l = max(1.0, float(viewport_w) - 2.0 * max(0.0, float(padding)))
+    h_l = max(1.0, float(viewport_h) - 2.0 * max(0.0, float(padding)))
+    w_doc = max(1.0, float(doc.width))
+    h_doc = max(1.0, float(doc.height))
+    s_fit = min(w_l / w_doc, h_l / h_doc)
+    zoom_pct = max(MIN_ZOOM_PCT, min(MAX_ZOOM_PCT, int(round(s_fit * 100.0))))
+    fitted_w = w_doc * s_fit
+    fitted_h = h_doc * s_fit
+    offset_x = (float(viewport_w) - fitted_w) * 0.5
+    offset_y = (float(viewport_h) - fitted_h) * 0.5
+    return {
+        "s_fit": s_fit,
+        "zoom_pct": zoom_pct,
+        "fitted_width": fitted_w,
+        "fitted_height": fitted_h,
+        "offset_x": offset_x,
+        "offset_y": offset_y,
+    }
+
+
+def compute_11x17_tiling(
+    doc: DrawDocument,
+    *,
+    overlap_pt: float = 18.0,
+    sheet_w: float = 612.0,
+    sheet_h: float = 792.0,
+) -> list[dict[str, Any]]:
+    """Compute 4-sheet (2x2) 11x17 tiling layout over standard 8.5x11 letter sheets with overlap."""
+    ov = max(0.0, float(overlap_pt))
+    sw = max(72.0, float(sheet_w))
+    sh = max(72.0, float(sheet_h))
+    # Total tiled area is 2x2 sheets covering 11x17 (or scaled to doc bounds)
+    half_w = max(sw - ov, float(doc.width) * 0.5)
+    half_h = max(sh - ov, float(doc.height) * 0.5)
+    tiles: list[dict[str, Any]] = []
+    idx = 1
+    for row in range(2):
+        for col in range(2):
+            x0 = max(0.0, col * (half_w - ov))
+            y0 = max(0.0, row * (half_h - ov))
+            tw = min(sw, max(1.0, float(doc.width) - x0)) if x0 < doc.width else sw
+            th = min(sh, max(1.0, float(doc.height) - y0)) if y0 < doc.height else sh
+            tiles.append(
+                {
+                    "sheet_index": idx,
+                    "sheet_id": f"sheet_{row + 1}_{col + 1}",
+                    "row": row,
+                    "col": col,
+                    "rect": (round(x0, 2), round(y0, 2), round(tw, 2), round(th, 2)),
+                    "sheet_size_pt": (sw, sh),
+                    "overlap_pt": ov,
+                    "crop_marks": [
+                        (round(x0, 2), round(y0, 2)),
+                        (round(x0 + tw, 2), round(y0, 2)),
+                        (round(x0, 2), round(y0 + th, 2)),
+                        (round(x0 + tw, 2), round(y0 + th, 2)),
+                    ],
+                }
+            )
+            idx += 1
+    return tiles
+
+
+def _shape_geometric_vertices(sh: DrawShape) -> list[tuple[float, float]]:
+    if sh.points and sh.kind in ("polyline", "connector"):
+        return list(sh.points)
+    if sh.kind in ("line", "arrow"):
+        return [(sh.x, sh.y), (sh.x + sh.w, sh.y + sh.h)]
+    if sh.kind == "arc":
+        rx, ry = max(1.0, abs(sh.w) * 0.5), max(1.0, abs(sh.h) * 0.5)
+        cx, cy = sh.x + rx, sh.y + ry
+        sweep = vdi_arc_sweep_deg(sh.start_angle_deg, sh.end_angle_deg)
+        verts = [
+            vdi_arc_point(cx, cy, rx, ry, sh.start_angle_deg),
+            vdi_arc_point(cx, cy, rx, ry, sh.start_angle_deg + sweep * 0.5),
+            vdi_arc_point(cx, cy, rx, ry, sh.start_angle_deg + sweep),
+        ]
+        if sh.fill_rgba is not None or sh.hollow_fill:
+            verts.append((cx, cy))
+        return verts
+    if sh.kind == "circle":
+        rx, ry = max(1.0, abs(sh.w) * 0.5), max(1.0, abs(sh.h) * 0.5)
+        cx, cy = sh.x + rx, sh.y + ry
+        return [(cx + rx, cy), (cx - rx, cy), (cx, cy + ry), (cx, cy - ry), (cx, cy)]
+    x0, y0, x1, y1 = sh.bbox()
+    mx, my = 0.5 * (x0 + x1), 0.5 * (y0 + y1)
+    return [(x0, y0), (x1, y0), (x1, y1), (x0, y1), (mx, y0), (mx, y1), (x0, my), (x1, my)]
+
+
+def select_in_box(
+    doc: DrawDocument,
+    x0: float,
+    y0: float,
+    x1: float,
+    y1: float,
+    *,
+    return_tier: bool = False,
+) -> list[DrawShape] | tuple[list[DrawShape], int]:
+    """DR Draw 3-Tier Shared-Extents SELECT cascade with deterministic first-drawn tie-break.
+
+      Tier 1: Entire element bounding box strictly enclosed inside selection box.
+      Tier 2: At least one bounding-extent corner enclosed inside selection box.
+      Tier 3: At least one geometric vertex of the element enclosed inside selection box.
+    """
+    bx0, bx1 = min(float(x0), float(x1)), max(float(x0), float(x1))
+    by0, by1 = min(float(y0), float(y1)), max(float(y0), float(y1))
+
+    def _in_box(px: float, py: float) -> bool:
+        return bx0 <= px <= bx1 and by0 <= py <= by1
+
+    tier1: list[DrawShape] = []
+    tier2: list[DrawShape] = []
+    tier3: list[DrawShape] = []
+
+    for sh in doc.shapes:
+        sx0, sy0, sx1, sy1 = sh.bbox()
+        if bx0 <= sx0 and sx1 <= bx1 and by0 <= sy0 and sy1 <= by1:
+            tier1.append(sh)
+            continue
+        corners = ((sx0, sy0), (sx1, sy0), (sx1, sy1), (sx0, sy1))
+        if any(_in_box(cx, cy) for cx, cy in corners):
+            tier2.append(sh)
+            continue
+        if any(_in_box(vx, vy) for vx, vy in _shape_geometric_vertices(sh)):
+            tier3.append(sh)
+
+    if tier1:
+        return (tier1, 1) if return_tier else tier1
+    if tier2:
+        return (tier2, 2) if return_tier else tier2
+    if tier3:
+        return (tier3, 3) if return_tier else tier3
+    return ([], 0) if return_tier else []
+
+
+def export_pix(
+    doc: DrawDocument,
+    out_path: str | Path,
+    *,
+    viewport_rect: tuple[float, float, float, float] | None = None,
+    active_tool: str = "rect",
+) -> dict[str, Any]:
+    """Serialize a DrawDocument + retained viewport/font-slot/layout state into DR Draw `.PIX` format."""
+    out = Path(out_path)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    vp = (
+        [float(v) for v in viewport_rect]
+        if viewport_rect is not None
+        else [0.0, 0.0, float(doc.width), float(doc.height)]
+    )
+    body = {
+        "schema": PIX_SCHEMA_VERSION,
+        "saved_utc": _utc_now_iso(),
+        "document": doc.to_dict(),
+        "retained_view": {
+            "layout_mode": doc.layout_mode,
+            "zoom_pct": doc.zoom_pct,
+            "grid_px": doc.grid_px,
+            "snap_enabled": doc.snap_enabled,
+            "effective_snap": doc.effective_snap_enabled(),
+            "viewport_rect": vp,
+            "active_tool": str(active_tool or "rect"),
+            "font_slots": doc.font_slots.to_dict(),
+        },
+        "constitutional_flags": dict(CONSTITUTIONAL_FLAGS),
+    }
+    body_canonical = json.dumps(body, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    body_sha384 = _sha384_bytes(body_canonical)
+    envelope = {**body, "integrity_sha384": body_sha384}
+    raw = (json.dumps(envelope, indent=2, sort_keys=True) + "\n").encode("utf-8")
+    out.write_bytes(raw)
+    return {
+        "path": str(out),
+        "format": "pix",
+        "bytes": len(raw),
+        "sha384": _sha384_bytes(raw),
+        "integrity_sha384": body_sha384,
+        "constitutional_flags": dict(CONSTITUTIONAL_FLAGS),
+    }
+
+
+def import_pix(path_or_bytes: str | Path | bytes) -> DrawDocument:
+    """Load and SHA-384 verify a DR Draw `.PIX` retained-view file back into a DrawDocument."""
+    raw = (
+        bytes(path_or_bytes)
+        if isinstance(path_or_bytes, (bytes, bytearray))
+        else Path(path_or_bytes).read_bytes()
+    )
+    parsed = json.loads(raw.decode("utf-8"))
+    if parsed.get("schema") != PIX_SCHEMA_VERSION:
+        raise ValueError(f"Unsupported .PIX schema {parsed.get('schema')!r}")
+    expected_sha = str(parsed.get("integrity_sha384") or "")
+    body = {k: v for k, v in parsed.items() if k != "integrity_sha384"}
+    actual_sha = _sha384_bytes(json.dumps(body, sort_keys=True, separators=(",", ":")).encode("utf-8"))
+    if expected_sha != actual_sha:
+        raise ValueError("SHA-384 integrity verification failed for .PIX retained-view file")
+    doc = DrawDocument.from_dict(body["document"])
+    rv = dict(body.get("retained_view") or {})
+    if "layout_mode" in rv and rv["layout_mode"] in DRAW_PAGE_LAYOUTS:
+        doc.layout_mode = str(rv["layout_mode"])
+    if "zoom_pct" in rv:
+        doc.set_zoom(int(rv["zoom_pct"]))
+    if "font_slots" in rv:
+        doc.font_slots = DRDrawFontSlotTable.from_dict(rv["font_slots"])
+    doc.metadata["pix_view"] = rv
+    return doc
 
 
 def save_draw_json(doc: DrawDocument, path: str | Path) -> dict[str, Any]:
@@ -961,27 +1401,86 @@ def scale_group(
     sy: float | None = None,
     *,
     anchor: tuple[float, float] | None = None,
+    uniform: bool = False,
 ) -> list[DrawShape]:
-    """Scale every leaf shape in a (possibly nested) group around `anchor` (or group center)."""
+    """Scale every leaf shape in a (possibly nested) group around `anchor` (or group center).
+
+    Enforces DR Draw aspect-locked text scaling (`scale_text_uniform = min(|sx|, |sy|)`)
+    so `text` shapes scale `font_size`, `w`, and `h` proportionally without glyph distortion.
+    """
     leaves = resolve_group_leaf_shapes(doc, group_id)
     if not leaves:
         return []
     scale_x = float(sx)
     scale_y = float(sx if sy is None else sy)
+    if uniform:
+        mag = min(abs(scale_x), abs(scale_y))
+        scale_x = math.copysign(mag, scale_x) if scale_x != 0.0 else 0.0
+        scale_y = math.copysign(mag, scale_y) if scale_y != 0.0 else 0.0
     boxes = [s.bbox() for s in leaves]
     if anchor is None:
         ax = 0.5 * (min(b[0] for b in boxes) + max(b[2] for b in boxes))
         ay = 0.5 * (min(b[1] for b in boxes) + max(b[3] for b in boxes))
     else:
         ax, ay = float(anchor[0]), float(anchor[1])
+    text_uniform = min(abs(scale_x), abs(scale_y))
     for sh in leaves:
         sh.x = ax + (sh.x - ax) * scale_x
         sh.y = ay + (sh.y - ay) * scale_y
-        sh.w *= scale_x
-        sh.h *= scale_y
+        if sh.kind == "text":
+            sh.w *= text_uniform
+            sh.h *= text_uniform
+            sh.font_size = max(1.0, sh.font_size * text_uniform)
+        else:
+            sh.w *= scale_x
+            sh.h *= scale_y
         if sh.points:
             sh.points = [(ax + (px - ax) * scale_x, ay + (py - ay) * scale_y) for px, py in sh.points]
     return leaves
+
+
+def box_fit_text_scale(
+    shape: DrawShape, x0: float, y0: float, x1: float, y1: float
+) -> DrawShape:
+    """DR Draw 2-corner aspect-locked text SCALE fitting `shape` inside `(x0, y0)-(x1, y1)`."""
+    bx0, bx1 = min(float(x0), float(x1)), max(float(x0), float(x1))
+    by0, by1 = min(float(y0), float(y1)), max(float(y0), float(y1))
+    bw = max(1e-6, bx1 - bx0)
+    bh = max(1e-6, by1 - by0)
+    sw = abs(shape.w) if abs(shape.w) > 1e-6 else max(1.0, len(shape.label or "A") * shape.font_size * 0.62)
+    sh_h = abs(shape.h) if abs(shape.h) > 1e-6 else max(1.0, shape.font_size)
+    s = min(bw / sw, bh / sh_h)
+    shape.w = sw * s
+    shape.h = sh_h * s
+    shape.font_size = max(1.0, shape.font_size * s)
+    shape.x = bx0 + (bw - shape.w) * 0.5
+    shape.y = by0 + (bh - shape.h) * 0.5
+    return shape
+
+
+def scale_markers_spacing_only(
+    shapes: Sequence[DrawShape],
+    anchor: tuple[float, float],
+    sx: float,
+    sy: float | None = None,
+    *,
+    uniform: bool = False,
+) -> list[DrawShape]:
+    """Scale marker/element center spacing around `anchor` WITHOUT distorting glyph dimensions."""
+    scale_x = float(sx)
+    scale_y = float(sx if sy is None else sy)
+    if uniform:
+        mag = min(abs(scale_x), abs(scale_y))
+        scale_x = math.copysign(mag, scale_x) if scale_x != 0.0 else 0.0
+        scale_y = math.copysign(mag, scale_y) if scale_y != 0.0 else 0.0
+    ax, ay = float(anchor[0]), float(anchor[1])
+    out = list(shapes)
+    for sh in out:
+        cx, cy = sh.center()
+        ncx = ax + (cx - ax) * scale_x
+        ncy = ay + (cy - ay) * scale_y
+        _shift_shape(sh, ncx - cx, ncy - cy)
+    return out
 
 
 def recolor_group(
@@ -1303,6 +1802,14 @@ _BASE_VECTOR_GLYPHS: dict[str, tuple[float, list[list[tuple[float, float]]]]] = 
     "_": (0.58, [[(0.04, 1.04), (0.54, 1.04)]]),
     "!": (0.30, [[(0.15, 0.0), (0.15, 0.72)], [(0.15, 0.90), (0.15, 1.0)]]),
     "?": (0.60, [[(0.10, 0.20), (0.22, 0.0), (0.44, 0.0), (0.54, 0.16), (0.54, 0.34), (0.30, 0.54), (0.30, 0.74)], [(0.30, 0.92), (0.30, 1.0)]]),
+    # DR Draw authentic control/symbol stroke glyphs:
+    # '#' -> degree symbol (\u00b0), '<' -> opening smart quote (\u201c), '>' -> closing smart quote (\u201d)
+    "\u00b0": (0.46, [[(0.16, 0.06), (0.30, 0.06), (0.38, 0.16), (0.38, 0.30), (0.30, 0.38), (0.16, 0.38), (0.08, 0.30), (0.08, 0.16), (0.16, 0.06)]]),
+    "#": (0.46, [[(0.16, 0.06), (0.30, 0.06), (0.38, 0.16), (0.38, 0.30), (0.30, 0.38), (0.16, 0.38), (0.08, 0.30), (0.08, 0.16), (0.16, 0.06)]]),
+    "\u201c": (0.48, [[(0.18, 0.04), (0.10, 0.18), (0.10, 0.32), (0.18, 0.32), (0.18, 0.22), (0.10, 0.22)], [(0.36, 0.04), (0.28, 0.18), (0.28, 0.32), (0.36, 0.32), (0.36, 0.22), (0.28, 0.22)]]),
+    "\u201d": (0.48, [[(0.12, 0.04), (0.20, 0.04), (0.20, 0.18), (0.12, 0.32)], [(0.30, 0.04), (0.38, 0.04), (0.38, 0.18), (0.30, 0.32)]]),
+    "<": (0.48, [[(0.18, 0.04), (0.10, 0.18), (0.10, 0.32), (0.18, 0.32), (0.18, 0.22), (0.10, 0.22)], [(0.36, 0.04), (0.28, 0.18), (0.28, 0.32), (0.36, 0.32), (0.36, 0.22), (0.28, 0.22)]]),
+    ">": (0.48, [[(0.12, 0.04), (0.20, 0.04), (0.20, 0.18), (0.12, 0.32)], [(0.30, 0.04), (0.38, 0.04), (0.38, 0.18), (0.30, 0.32)]]),
 }
 
 # Authentic Greek letter stroke definitions for SIMGRE / COMGRE
@@ -1439,22 +1946,69 @@ def _stylize_vector_strokes(
         out.append([(adv * 0.72, 0.88), (adv * 0.96, 0.76)])
         return (adv * 1.04, out)
 
+    if fn == "INDROM":
+        # Index Roman: condensed crisp single-stroke index face with baseline foot ticks
+        out = []
+        for st in strokes:
+            cond = [(px * 0.78, py) for px, py in st]
+            out.append(cond)
+            if cond[-1][1] >= 0.95:
+                out.append([(cond[-1][0] - 0.045, cond[-1][1]), (cond[-1][0] + 0.045, cond[-1][1])])
+        return (adv * 0.82, out)
+
+    if fn == "INDITA":
+        # Index Italic: condensed single-stroke Roman with 14-degree forward italic shear
+        sh = 0.24
+        out = [[(px * 0.78 + (1.0 - py) * sh, py) for px, py in st] for st in strokes]
+        return (adv * 0.86, out)
+
+    if fn == "COMSCR":
+        # Complex Script: triple calligraphic stroke pass + entry and exit flourishes
+        sh = 0.34
+        out = []
+        for dx in (-0.018, 0.0, 0.024):
+            for st in strokes:
+                out.append([(px * 0.96 + (1.0 - py) * sh + dx, py) for px, py in st])
+        out.append([(0.02, 0.24), (0.14, 0.12)])
+        out.append([(adv * 0.68, 0.92), (adv * 1.02, 0.72)])
+        return (adv * 1.10, out)
+
+    if fn == "INDGRE":
+        # Index Greek: condensed technical Greek index strokes with cap ticks
+        out = []
+        for st in strokes:
+            cond = [(px * 0.78, py) for px, py in st]
+            out.append(cond)
+            if cond[0][1] <= 0.05:
+                out.append([(cond[0][0] - 0.04, cond[0][1]), (cond[0][0] + 0.04, cond[0][1])])
+        return (adv * 0.82, out)
+
     return (adv, [list(st) for st in strokes])
 
 
 def get_vector_font_glyph(
-    font_name: str, ch: str
+    font_name: str,
+    ch: str,
+    *,
+    font_slots: DRDrawFontSlotTable | None = None,
 ) -> tuple[float, list[list[tuple[float, float]]]]:
-    """Return `(advance_width, polylines)` for `ch` in one of the 12 DR Draw vector fonts."""
-    fn = str(font_name or "SIMPROM").strip().upper()
-    if fn not in DR_DRAW_VECTOR_FONTS:
-        raise ValueError(f"Unknown DR Draw vector font {font_name!r}; expected one of {DR_DRAW_VECTOR_FONTS}")
+    """Return `(advance_width, polylines)` for `ch` in any of the 16 DR Draw vector fonts or 3 slots."""
+    raw_fn = str(font_name or "SIMPROM").strip().upper()
+    if raw_fn in DR_DRAW_FONT_SLOTS:
+        table = font_slots or DRDrawFontSlotTable()
+        fn = table.resolve_font(raw_fn)
+    else:
+        fn = raw_fn
+    if fn not in ALL_DR_DRAW_VECTOR_FONTS:
+        raise ValueError(
+            f"Unknown DR Draw vector font {font_name!r}; expected one of {ALL_DR_DRAW_VECTOR_FONTS}"
+        )
 
     is_lower = ch.islower() and ch.isascii()
     key = ch.upper() if is_lower else ch
 
     base_entry: tuple[float, list[list[tuple[float, float]]]] | None = None
-    if fn in ("SIMGRE", "COMGRE"):
+    if fn in ("SIMGRE", "COMGRE", "INDGRE"):
         base_entry = _GREEK_VECTOR_GLYPHS.get(ch) or _GREEK_VECTOR_GLYPHS.get(key)
     elif fn == "CYRILL":
         base_entry = _CYRILLIC_VECTOR_GLYPHS.get(ch) or _CYRILLIC_VECTOR_GLYPHS.get(key)
@@ -1487,13 +2041,14 @@ def layout_vector_text_strokes(
     height: float,
     *,
     letter_spacing: float = 0.08,
+    font_slots: DRDrawFontSlotTable | None = None,
 ) -> list[list[tuple[float, float]]]:
     """Layout resolution-independent polyline strokes for `text` at any scale `height`."""
     h = max(1.0, float(height))
     cursor_x = float(x)
     out: list[list[tuple[float, float]]] = []
     for ch in text:
-        adv, strokes = get_vector_font_glyph(font_name, ch)
+        adv, strokes = get_vector_font_glyph(font_name, ch, font_slots=font_slots)
         for st in strokes:
             out.append([(cursor_x + px * h, float(y) + py * h) for px, py in st])
         cursor_x += (adv + float(letter_spacing)) * h
@@ -1510,9 +2065,10 @@ def render_vector_text_cairo(
     *,
     stroke_rgba: tuple[float, float, float, float] = _DEFAULT_INK,
     stroke_width: float = 1.0,
+    font_slots: DRDrawFontSlotTable | None = None,
 ) -> list[list[tuple[float, float]]]:
     """Render resolution-independent DR Draw vector stroke text onto a PyCairo context."""
-    strokes = layout_vector_text_strokes(text, font_name, x, y, height)
+    strokes = layout_vector_text_strokes(text, font_name, x, y, height, font_slots=font_slots)
     cr.save()
     cr.set_source_rgba(*stroke_rgba)
     cr.set_line_width(max(0.4, float(stroke_width)))
@@ -1645,7 +2201,12 @@ def _draw_arrowhead(
 
 
 def _draw_shape_geometry(
-    cr: cairo.Context, sh: DrawShape, *, stroke_rgba: tuple[float, float, float, float], fill_rgba: tuple[float, float, float, float] | None
+    cr: cairo.Context,
+    sh: DrawShape,
+    *,
+    stroke_rgba: tuple[float, float, float, float],
+    fill_rgba: tuple[float, float, float, float] | None,
+    font_slots: DRDrawFontSlotTable | None = None,
 ) -> None:
     if sh.end_style == "square":
         cr.set_line_cap(cairo.LINE_CAP_SQUARE)
@@ -1675,11 +2236,23 @@ def _draw_shape_geometry(
     elif sh.kind == "arc":
         rx = max(1.0, abs(sh.w) * 0.5)
         ry = max(1.0, abs(sh.h) * 0.5)
+        sweep = vdi_arc_sweep_deg(sh.start_angle_deg, sh.end_angle_deg)
+        cairo_a0 = -math.radians(sh.start_angle_deg)
+        cairo_a1 = -math.radians(sh.start_angle_deg + sweep)
         cr.save()
         cr.translate(sh.x + rx, sh.y + ry)
         cr.scale(rx, ry)
-        cr.arc(0.0, 0.0, 1.0, math.radians(sh.start_angle_deg), math.radians(sh.end_angle_deg))
+        if fill_rgba is not None:
+            # GEM Draw Plus p. 4-16: filled arc closes through center (cx, cy) as pie wedge
+            cr.move_to(0.0, 0.0)
+            cr.arc_negative(0.0, 0.0, 1.0, cairo_a0, cairo_a1)
+            cr.close_path()
+        else:
+            cr.arc_negative(0.0, 0.0, 1.0, cairo_a0, cairo_a1)
         cr.restore()
+        if fill_rgba is not None:
+            cr.set_source_rgba(*fill_rgba)
+            cr.fill_preserve()
         cr.set_source_rgba(*stroke_rgba)
         cr.stroke()
     elif sh.kind == "line":
@@ -1699,10 +2272,14 @@ def _draw_shape_geometry(
         _draw_arrowhead(cr, sh.x, sh.y, x1, y1)
     elif sh.kind in ("polyline", "connector"):
         pts = sh.points if len(sh.points) >= 2 else [(sh.x, sh.y), (sh.x + sh.w, sh.y + sh.h)]
-        cr.set_source_rgba(*stroke_rgba)
         cr.move_to(pts[0][0], pts[0][1])
         for px, py in pts[1:]:
             cr.line_to(px, py)
+        if fill_rgba is not None and sh.kind == "polyline" and len(pts) >= 3:
+            cr.close_path()
+            cr.set_source_rgba(*fill_rgba)
+            cr.fill_preserve()
+        cr.set_source_rgba(*stroke_rgba)
         cr.stroke()
         if sh.end_style == "arrow" and len(pts) >= 2:
             _draw_arrowhead(cr, pts[-2][0], pts[-2][1], pts[-1][0], pts[-1][1])
@@ -1721,6 +2298,7 @@ def _draw_shape_geometry(
                 sh.font_size,
                 stroke_rgba=stroke_rgba,
                 stroke_width=max(0.8, sh.stroke_width * 0.8),
+                font_slots=font_slots,
             )
         else:
             cr.select_font_face("Sans", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
@@ -1730,7 +2308,13 @@ def _draw_shape_geometry(
             cr.show_text(sh.label)
 
 
-def _draw_shape_cairo(cr: cairo.Context, sh: DrawShape) -> None:
+def _draw_shape_cairo(
+    cr: cairo.Context,
+    sh: DrawShape,
+    *,
+    background_rgba: tuple[float, float, float, float] = _DEFAULT_PAPER_BG,
+    font_slots: DRDrawFontSlotTable | None = None,
+) -> None:
     cr.save()
     cx, cy = sh.center()
     if abs(sh.rotation_deg) > 1e-6:
@@ -1742,19 +2326,24 @@ def _draw_shape_cairo(cr: cairo.Context, sh: DrawShape) -> None:
     if sh.dash_pattern:
         cr.set_dash(sh.dash_pattern)
 
-    # Optional GEM Draw Plus drop shadow rendered underneath
+    # Optional GEM Draw Plus drop shadow rendered underneath (left-down proportional default)
     if sh.drop_shadow:
+        sx_off, sy_off = sh.effective_shadow_offset()
         cr.save()
-        cr.translate(sh.shadow_offset[0], sh.shadow_offset[1])
+        cr.translate(sx_off, sy_off)
         _draw_shape_geometry(
             cr,
             sh,
             stroke_rgba=sh.shadow_rgba,
-            fill_rgba=sh.shadow_rgba if sh.kind in ("rect", "circle") else None,
+            fill_rgba=sh.shadow_rgba if sh.kind in ("rect", "circle", "arc") else None,
+            font_slots=font_slots,
         )
         cr.restore()
 
-    _draw_shape_geometry(cr, sh, stroke_rgba=sh.stroke_rgba, fill_rgba=sh.fill_rgba)
+    eff_fill = sh.effective_fill_rgba(background_rgba)
+    _draw_shape_geometry(
+        cr, sh, stroke_rgba=sh.stroke_rgba, fill_rgba=eff_fill, font_slots=font_slots
+    )
 
     # Centered shape label for non-text shapes
     if sh.label and sh.kind != "text":
@@ -1787,13 +2376,16 @@ def render_draw_context(
     h = doc.height * zoom
 
     cr.save()
-    cr.set_source_rgb(1.0, 1.0, 1.0)
+    bg = doc.background_rgba
+    cr.set_source_rgba(bg[0], bg[1], bg[2], 1.0)
     cr.rectangle(0.0, 0.0, w, h)
     cr.fill()
 
     cr.scale(zoom, zoom)
 
-    if show_grid and doc.grid_px >= 4:
+    # GRID density guard: draw grid dots only when on-screen grid spacing >= threshold
+    screen_grid_px = float(doc.grid_px) * zoom
+    if show_grid and doc.grid_px >= 2 and screen_grid_px >= GRID_DENSITY_MIN_SCREEN_PX:
         cr.save()
         cr.set_source_rgba(0.18, 0.24, 0.36, 0.14)
         g = doc.grid_px
@@ -1808,7 +2400,7 @@ def render_draw_context(
         cr.restore()
 
     for sh in sorted(doc.shapes, key=lambda s: s.layer):
-        _draw_shape_cairo(cr, sh)
+        _draw_shape_cairo(cr, sh, background_rgba=doc.background_rgba, font_slots=doc.font_slots)
 
     cr.restore()
 
@@ -1838,9 +2430,10 @@ def render_draw_surface(
 
 
 def export_svg(doc: DrawDocument, out_path: str | Path) -> dict[str, Any]:
-    """Export DrawDocument to clean zero-CDN SVG with SHA-384 receipt."""
+    """Export DrawDocument to clean zero-CDN, zero-<ellipse> SVG with SHA-384 receipt."""
     out = Path(out_path)
     out.parent.mkdir(parents=True, exist_ok=True)
+    bg_hex = _rgba_to_hex(doc.background_rgba)
     lines: list[str] = [
         '<?xml version="1.0" encoding="UTF-8"?>',
         (
@@ -1849,14 +2442,15 @@ def export_svg(doc: DrawDocument, out_path: str | Path) -> dict[str, Any]:
             f'viewBox="0 0 {doc.width:.1f} {doc.height:.1f}">'
         ),
         f"  <title>{xml_escape(doc.title)}</title>",
-        f'  <rect x="0" y="0" width="{doc.width:.1f}" height="{doc.height:.1f}" fill="#FFFFFF"/>',
+        f'  <rect x="0" y="0" width="{doc.width:.1f}" height="{doc.height:.1f}" fill="{bg_hex}"/>',
     ]
     for sh in sorted(doc.shapes, key=lambda s: s.layer):
         cx, cy = sh.center()
         tf = f' transform="rotate({sh.rotation_deg:.2f} {cx:.2f} {cy:.2f})"' if abs(sh.rotation_deg) > 1e-4 else ""
         stroke = _rgba_to_hex(sh.stroke_rgba)
-        fill = _rgba_to_hex(sh.fill_rgba) if sh.fill_rgba is not None else "none"
-        fill_op = f' fill-opacity="{sh.fill_rgba[3]:.2f}"' if sh.fill_rgba is not None else ""
+        eff_fill = sh.effective_fill_rgba(doc.background_rgba)
+        fill = _rgba_to_hex(eff_fill) if eff_fill is not None else "none"
+        fill_op = f' fill-opacity="{eff_fill[3]:.2f}"' if eff_fill is not None else ""
         dash = (
             f' stroke-dasharray="{",".join(f"{d:.1f}" for d in sh.dash_pattern)}"'
             if sh.dash_pattern
@@ -1867,40 +2461,74 @@ def export_svg(doc: DrawDocument, out_path: str | Path) -> dict[str, Any]:
         if sh.drop_shadow and sh.kind in ("rect", "circle"):
             sh_hex = _rgba_to_hex(sh.shadow_rgba)
             sh_op = f"{sh.shadow_rgba[3]:.2f}"
-            sx_off, sy_off = sh.shadow_offset
+            sx_off, sy_off = sh.effective_shadow_offset()
             if sh.kind == "rect":
                 lines.append(
                     f'  <rect x="{sh.x + sx_off:.2f}" y="{sh.y + sy_off:.2f}" width="{sh.w:.2f}" height="{sh.h:.2f}" '
                     f'fill="{sh_hex}" fill-opacity="{sh_op}" stroke="none"{tf}/>'
                 )
             else:
-                r_sh = min(abs(sh.w), abs(sh.h)) * 0.5
-                lines.append(
-                    f'  <circle cx="{sh.x + sh.w * 0.5 + sx_off:.2f}" cy="{sh.y + sh.h * 0.5 + sy_off:.2f}" r="{r_sh:.2f}" '
-                    f'fill="{sh_hex}" fill-opacity="{sh_op}" stroke="none"{tf}/>'
-                )
+                rx_sh, ry_sh = max(1.0, abs(sh.w) * 0.5), max(1.0, abs(sh.h) * 0.5)
+                scx, scy = sh.x + sh.w * 0.5 + sx_off, sh.y + sh.h * 0.5 + sy_off
+                if abs(rx_sh - ry_sh) <= 1e-4:
+                    lines.append(
+                        f'  <circle cx="{scx:.2f}" cy="{scy:.2f}" r="{rx_sh:.2f}" '
+                        f'fill="{sh_hex}" fill-opacity="{sh_op}" stroke="none"{tf}/>'
+                    )
+                else:
+                    d_sh = ellipse_cubic_bezier_svg_d(scx, scy, rx_sh, ry_sh)
+                    lines.append(
+                        f'  <path d="{d_sh}" fill="{sh_hex}" fill-opacity="{sh_op}" stroke="none"{tf}/>'
+                    )
         if sh.kind == "rect":
             lines.append(
                 f'  <rect id="{sid}" x="{sh.x:.2f}" y="{sh.y:.2f}" width="{sh.w:.2f}" height="{sh.h:.2f}" '
                 f'stroke="{stroke}" stroke-width="{sh.stroke_width:.2f}" fill="{fill}"{fill_op}{dash}{tf}/>'
             )
         elif sh.kind == "circle":
-            r = min(abs(sh.w), abs(sh.h)) * 0.5
-            lines.append(
-                f'  <circle id="{sid}" cx="{sh.x + sh.w * 0.5:.2f}" cy="{sh.y + sh.h * 0.5:.2f}" r="{r:.2f}" '
-                f'stroke="{stroke}" stroke-width="{sh.stroke_width:.2f}" fill="{fill}"{fill_op}{dash}{tf}/>'
-            )
+            rx, ry = max(1.0, abs(sh.w) * 0.5), max(1.0, abs(sh.h) * 0.5)
+            ecx, ecy = sh.x + sh.w * 0.5, sh.y + sh.h * 0.5
+            if abs(rx - ry) <= 1e-4:
+                lines.append(
+                    f'  <circle id="{sid}" cx="{ecx:.2f}" cy="{ecy:.2f}" r="{rx:.2f}" '
+                    f'stroke="{stroke}" stroke-width="{sh.stroke_width:.2f}" fill="{fill}"{fill_op}{dash}{tf}/>'
+                )
+            else:
+                # Exact 4-segment cubic Bezier path (kappa = 4*(sqrt(2)-1)/3), strictly zero <ellipse> tags!
+                d_ell = ellipse_cubic_bezier_svg_d(ecx, ecy, rx, ry)
+                lines.append(
+                    f'  <path id="{sid}" d="{d_ell}" '
+                    f'stroke="{stroke}" stroke-width="{sh.stroke_width:.2f}" fill="{fill}"{fill_op}{dash}{tf}/>'
+                )
         elif sh.kind == "arc":
             rx, ry = max(1.0, abs(sh.w) * 0.5), max(1.0, abs(sh.h) * 0.5)
             acx, acy = sh.x + rx, sh.y + ry
-            a0, a1 = math.radians(sh.start_angle_deg), math.radians(sh.end_angle_deg)
-            x0, y0 = acx + rx * math.cos(a0), acy + ry * math.sin(a0)
-            x1, y1 = acx + rx * math.cos(a1), acy + ry * math.sin(a1)
-            large = 1 if abs(sh.end_angle_deg - sh.start_angle_deg) > 180.0 else 0
-            lines.append(
-                f'  <path id="{sid}" d="M {x0:.2f} {y0:.2f} A {rx:.2f} {ry:.2f} 0 {large} 1 {x1:.2f} {y1:.2f}" '
-                f'stroke="{stroke}" stroke-width="{sh.stroke_width:.2f}" fill="none"{cap_attr}{dash}{tf}/>'
-            )
+            sweep = vdi_arc_sweep_deg(sh.start_angle_deg, sh.end_angle_deg)
+            if sweep >= 359.999:
+                d_arc = ellipse_cubic_bezier_svg_d(acx, acy, rx, ry)
+                lines.append(
+                    f'  <path id="{sid}" d="{d_arc}" '
+                    f'stroke="{stroke}" stroke-width="{sh.stroke_width:.2f}" fill="{fill}"{fill_op}{cap_attr}{dash}{tf}/>'
+                )
+            else:
+                x0, y0 = vdi_arc_point(acx, acy, rx, ry, sh.start_angle_deg)
+                x1, y1 = vdi_arc_point(acx, acy, rx, ry, sh.start_angle_deg + sweep)
+                large = 1 if sweep > 180.0 else 0
+                if eff_fill is not None:
+                    d_arc = (
+                        f"M {acx:.2f} {acy:.2f} L {x0:.2f} {y0:.2f} "
+                        f"A {rx:.2f} {ry:.2f} 0 {large} 0 {x1:.2f} {y1:.2f} Z"
+                    )
+                    lines.append(
+                        f'  <path id="{sid}" d="{d_arc}" '
+                        f'stroke="{stroke}" stroke-width="{sh.stroke_width:.2f}" fill="{fill}"{fill_op}{cap_attr}{dash}{tf}/>'
+                    )
+                else:
+                    d_arc = f"M {x0:.2f} {y0:.2f} A {rx:.2f} {ry:.2f} 0 {large} 0 {x1:.2f} {y1:.2f}"
+                    lines.append(
+                        f'  <path id="{sid}" d="{d_arc}" '
+                        f'stroke="{stroke}" stroke-width="{sh.stroke_width:.2f}" fill="none"{cap_attr}{dash}{tf}/>'
+                    )
         elif sh.kind in ("line", "arrow"):
             x1, y1 = sh.x + sh.w, sh.y + sh.h
             lines.append(
@@ -1910,14 +2538,19 @@ def export_svg(doc: DrawDocument, out_path: str | Path) -> dict[str, Any]:
         elif sh.kind in ("polyline", "connector"):
             pts = sh.points if len(sh.points) >= 2 else [(sh.x, sh.y), (sh.x + sh.w, sh.y + sh.h)]
             pstr = " ".join(f"{px:.2f},{py:.2f}" for px, py in pts)
+            poly_fill = fill if (eff_fill is not None and sh.kind == "polyline" and len(pts) >= 3) else "none"
+            poly_op = fill_op if poly_fill != "none" else ""
             lines.append(
                 f'  <polyline id="{sid}" points="{pstr}" '
-                f'stroke="{stroke}" stroke-width="{sh.stroke_width:.2f}" fill="none"{cap_attr}{dash}{tf}/>'
+                f'stroke="{stroke}" stroke-width="{sh.stroke_width:.2f}" fill="{poly_fill}"{poly_op}{cap_attr}{dash}{tf}/>'
             )
         elif sh.kind == "text":
             if sh.vector_font:
-                strokes = layout_vector_text_strokes(sh.label, sh.vector_font, sh.x, sh.y, sh.font_size)
-                lines.append(f'  <g id="{sid}" data-vector-font="{xml_escape(sh.vector_font)}"{tf}>')
+                resolved_vf = doc.font_slots.resolve_font(sh.vector_font)
+                strokes = layout_vector_text_strokes(
+                    sh.label, sh.vector_font, sh.x, sh.y, sh.font_size, font_slots=doc.font_slots
+                )
+                lines.append(f'  <g id="{sid}" data-vector-font="{xml_escape(resolved_vf)}"{tf}>')
                 for st in strokes:
                     if len(st) >= 2:
                         pstr = " ".join(f"{px:.2f},{py:.2f}" for px, py in st)
@@ -1996,31 +2629,43 @@ def _hex_to_rgba(hex_str: str, alpha: float = 1.0) -> tuple[float, float, float,
 def draw_document_to_atelier(doc: DrawDocument) -> dict[str, Any]:
     """Convert a DrawDocument into an Atelier JSON dict for native .GEM VDI Metafile encoding."""
     objs: list[dict[str, Any]] = []
+    bg_hex = _rgba_to_hex(doc.background_rgba)
     for sh in sorted(doc.shapes, key=lambda s: s.layer):
         stroke_hex = _rgba_to_hex(sh.stroke_rgba)
-        fill_hex = _rgba_to_hex(sh.fill_rgba) if sh.fill_rgba is not None else "#ffffff"
-        hollow = sh.fill_rgba is None
+        eff_fill = sh.effective_fill_rgba(doc.background_rgba)
+        # True opaque Hollow Fill emits opaque background fill (distinct from transparent Open hollow=True)
+        fill_hex = _rgba_to_hex(eff_fill) if eff_fill is not None else bg_hex
+        is_open = eff_fill is None
+        fill_interior = 1 if eff_fill is not None else 0
         layer_id = sh.layer + 1
         if sh.kind == "rect":
             objs.append({
                 "id": sh.shape_id, "layer": layer_id, "kind": "rectangle",
                 "x": sh.x, "y": sh.y, "w": sh.w, "h": sh.h,
-                "stroke": stroke_hex, "fill": fill_hex, "hollow": hollow,
+                "stroke": stroke_hex, "fill": fill_hex, "hollow": is_open,
+                "hollowFill": sh.hollow_fill, "fillInterior": fill_interior,
                 "width": sh.stroke_width,
             })
         elif sh.kind == "circle":
             objs.append({
                 "id": sh.shape_id, "layer": layer_id, "kind": "ellipse",
                 "x": sh.x, "y": sh.y, "w": sh.w, "h": sh.h,
-                "stroke": stroke_hex, "fill": fill_hex, "hollow": hollow,
+                "stroke": stroke_hex, "fill": fill_hex, "hollow": is_open,
+                "hollowFill": sh.hollow_fill, "fillInterior": fill_interior,
                 "width": sh.stroke_width,
             })
         elif sh.kind == "arc":
+            # Exact VDI CCW 0.1-degree angles (no vertical inversion!)
+            beg_deg = vdi_angle_tenths(sh.start_angle_deg) / 10.0
+            sweep = vdi_arc_sweep_deg(sh.start_angle_deg, sh.end_angle_deg)
+            end_deg = vdi_angle_tenths(sh.start_angle_deg + sweep) / 10.0
             objs.append({
                 "id": sh.shape_id, "layer": layer_id, "kind": "arc",
                 "x": sh.x, "y": sh.y, "w": sh.w, "h": sh.h,
-                "startAngleDeg": sh.start_angle_deg, "endAngleDeg": sh.end_angle_deg,
-                "stroke": stroke_hex, "fill": fill_hex, "hollow": True,
+                "startAngleDeg": beg_deg, "endAngleDeg": end_deg,
+                "pie": eff_fill is not None,
+                "stroke": stroke_hex, "fill": fill_hex, "hollow": is_open,
+                "hollowFill": sh.hollow_fill, "fillInterior": fill_interior,
                 "width": sh.stroke_width,
             })
         elif sh.kind in ("line", "arrow"):
@@ -2038,7 +2683,7 @@ def draw_document_to_atelier(doc: DrawDocument) -> dict[str, Any]:
             objs.append({
                 "id": sh.shape_id, "layer": layer_id, "kind": "sketch",
                 "points": [{"x": px, "y": py} for px, py in pts],
-                "stroke": stroke_hex, "fill": fill_hex, "hollow": True,
+                "stroke": stroke_hex, "fill": fill_hex, "hollow": is_open,
                 "width": sh.stroke_width,
             })
         elif sh.kind == "text":
@@ -2117,13 +2762,14 @@ def import_gem_document(path_or_bytes: str | Path | bytes) -> DrawDocument:
                 stroke_width=lw, stroke_rgba=stroke, fill_rgba=fill,
             ))
         elif kind == "arc":
+            arc_fill = fill if obj.get("pie") and not obj.get("hollow", True) else None
             doc.shapes.append(DrawShape(
                 shape_id=sid, kind="arc",
                 x=float(obj["x"]) * scale_back, y=float(obj["y"]) * scale_back,
                 w=float(obj["w"]) * scale_back, h=float(obj["h"]) * scale_back,
                 start_angle_deg=float(obj.get("startAngleDeg", 0.0)),
                 end_angle_deg=float(obj.get("endAngleDeg", 180.0)),
-                stroke_width=lw, stroke_rgba=stroke, fill_rgba=fill,
+                stroke_width=lw, stroke_rgba=stroke, fill_rgba=arc_fill,
             ))
         elif kind == "line":
             x1, y1 = float(obj["x1"]) * scale_back, float(obj["y1"]) * scale_back
@@ -2333,7 +2979,7 @@ class GemDrawStudioView:
 
         self.zoom_spin = Gtk.SpinButton.new_with_range(MIN_ZOOM_PCT, MAX_ZOOM_PCT, 25)
         self.zoom_spin.set_value(self._doc.zoom_pct)
-        self.zoom_spin.set_tooltip_text("Canvas Zoom (50..400%)")
+        self.zoom_spin.set_tooltip_text("Canvas Zoom (50..800%)")
         self.zoom_spin.connect("value-changed", self._on_zoom_changed)
         bar.pack_start(self.zoom_spin, False, False, 0)
 
@@ -2614,34 +3260,52 @@ class GemDrawStudioView:
 
 
 __all__ = [
+    "ALL_DR_DRAW_VECTOR_FONTS",
     "CONSTITUTIONAL_FLAGS",
+    "DR_DRAW_EXTENDED_VECTOR_FONTS",
+    "DR_DRAW_FONT_SLOTS",
     "DR_DRAW_VECTOR_FONTS",
+    "DRAW_PAGE_LAYOUTS",
     "DRAW_STUDIO_CSS",
     "DRAW_SYMBOL_LIBRARY",
+    "DROP_SHADOW_MIN_PX",
+    "DROP_SHADOW_RATIO_K",
+    "GRID_DENSITY_MIN_SCREEN_PX",
+    "KAPPA_CUBIC_CIRCLE",
     "MAX_ZOOM_PCT",
     "MIN_ZOOM_PCT",
+    "PIX_SCHEMA_VERSION",
     "VALID_ALIGN_MODES",
     "VALID_END_STYLES",
     "VALID_SHAPE_KINDS",
+    "ZOOM_PRESET_LEVELS",
+    "DRDrawFontSlotTable",
     "DrawDocument",
     "DrawShape",
     "GemDrawBackingStore",
     "GemDrawStudioView",
     "ShapeGroup",
     "align_shapes",
+    "box_fit_text_scale",
+    "compute_11x17_tiling",
+    "compute_zoom_full",
     "copy_shapes_between_docs",
     "distribute_shapes",
     "draw_document_to_atelier",
     "duplicate_shape",
+    "ellipse_cubic_bezier_svg_d",
     "export_gem",
     "export_pdf",
+    "export_pix",
     "export_png",
     "export_svg",
     "flip_shapes",
     "get_vector_font_glyph",
     "group_shapes",
     "import_gem_document",
+    "import_pix",
     "instantiate_symbol",
+    "is_snap_active_for_zoom",
     "layout_vector_text_strokes",
     "load_draw_json",
     "move_group",
@@ -2658,7 +3322,13 @@ __all__ = [
     "rotate_shape",
     "save_draw_json",
     "scale_group",
+    "scale_markers_spacing_only",
+    "select_in_box",
+    "set_layout_mode",
     "set_zoom",
     "snap_point",
     "ungroup_shapes",
+    "vdi_angle_tenths",
+    "vdi_arc_point",
+    "vdi_arc_sweep_deg",
 ]

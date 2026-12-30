@@ -165,6 +165,16 @@ uint32_t dri_vdi_opt_object_size(void);
 int32_t  dri_align_x(int32_t x);
 int32_t  dri_align_window_x(int32_t x);
 int32_t  dri_yscale(int32_t step, int32_t x_micron, int32_t y_micron);
+int32_t  dri_x_mul_div(int32_t m1, int32_t m2, int32_t d1);
+int32_t  dri_fix31_round_px(int32_t fix31);
+int32_t  dri_conic_to_cubic_q16(
+    int32_t p0x, int32_t p0y,
+    int32_t tx,  int32_t ty,
+    int32_t p2x, int32_t p2y,
+    uint32_t sharp_q14,
+    int32_t *c1x, int32_t *c1y,
+    int32_t *c2x, int32_t *c2y
+);
 int32_t  dri_rc_intersect(const dri_grect_t *a, const dri_grect_t *b, dri_grect_t *out);
 void     dri_rc_union(const dri_grect_t *a, const dri_grect_t *b, dri_grect_t *out);
 int32_t  dri_rectlist_subtract(

@@ -1,8 +1,6 @@
 /* Nuclide Research ||| - Zero-Heap C99 Balma-Fitler (1986) GEM VDI/AES Optimization Kernel */
 #include "dri_gem_vdi_opt.h"
 
-#include <string.h>
-
 #define DRI_MAX_WORK_RECTS 128
 
 static inline int32_t i32_min(int32_t a, int32_t b) { return a < b ? a : b; }
@@ -43,6 +41,83 @@ int32_t dri_yscale(int32_t step, int32_t x_micron, int32_t y_micron) {
     int64_t num = (int64_t)step * (int64_t)x_micron;
     int64_t rounded = (num >= 0) ? (num + (y_micron / 2)) : (num - (y_micron / 2));
     return (int32_t)(rounded / (int64_t)y_micron);
+}
+
+static int64_t vdi_opt_sym_mul_div64(int64_t a, int64_t b, int64_t d) {
+    if (d == 0LL) {
+        return 0LL;
+    }
+    int64_t prod = a * b;
+    int64_t q0 = prod / d;
+    int64_t r0 = prod % d;
+    return q0 + ((2LL * r0) / d);
+}
+
+static int32_t vdi_opt_clamp_i32(int64_t v) {
+    if (v > 2147483647LL) return 2147483647;
+    if (v < -2147483647LL - 1LL) return (-2147483647 - 1);
+    return (int32_t)v;
+}
+
+static uint64_t vdi_opt_isqrt64_round(uint64_t n) {
+    uint64_t bit = (uint64_t)1u << 62;
+    uint64_t res = 0u;
+    uint64_t rem = n;
+    while (bit > rem) {
+        bit >>= 2;
+    }
+    while (bit != 0u) {
+        if (rem >= res + bit) {
+            rem -= res + bit;
+            res = (res >> 1) + bit;
+        } else {
+            res >>= 1;
+        }
+        bit >>= 2;
+    }
+    if (rem > res) {
+        res += 1u;
+    }
+    return res;
+}
+
+/* Exact signed symmetric half-up X_MUL_DIV using int64_t intermediate */
+int32_t dri_x_mul_div(int32_t m1, int32_t m2, int32_t d1) {
+    if (d1 == 0) {
+        return 0;
+    }
+    return vdi_opt_clamp_i32(vdi_opt_sym_mul_div64((int64_t)m1, (int64_t)m2, (int64_t)d1));
+}
+
+/* Arithmetic-safe floor((fix31 + 32768) / 65536) without signed-shift or int32 overflow UB */
+int32_t dri_fix31_round_px(int32_t fix31) {
+    int64_t sum = (int64_t)fix31 + 32768LL;
+    if (sum >= 0LL) {
+        return (int32_t)(sum / 65536LL);
+    }
+    return (int32_t)(-((-sum + 65535LL) / 65536LL));
+}
+
+/* FSM-GDOS conic-to-cubic Q16 conversion: s = sqrt(sharp_q14) in Q14, f = 4s / (3*(s+16384)) */
+int32_t dri_conic_to_cubic_q16(
+    int32_t p0x, int32_t p0y,
+    int32_t tx,  int32_t ty,
+    int32_t p2x, int32_t p2y,
+    uint32_t sharp_q14,
+    int32_t *c1x, int32_t *c1y,
+    int32_t *c2x, int32_t *c2y
+) {
+    if (sharp_q14 == 0u) {
+        return 0;
+    }
+    uint64_t s_q14 = vdi_opt_isqrt64_round(((uint64_t)sharp_q14) << 14);
+    int64_t f_num = 4LL * (int64_t)s_q14;
+    int64_t f_den = 3LL * ((int64_t)s_q14 + 16384LL);
+    if (c1x) *c1x = vdi_opt_clamp_i32((int64_t)p0x + vdi_opt_sym_mul_div64((int64_t)tx - (int64_t)p0x, f_num, f_den));
+    if (c1y) *c1y = vdi_opt_clamp_i32((int64_t)p0y + vdi_opt_sym_mul_div64((int64_t)ty - (int64_t)p0y, f_num, f_den));
+    if (c2x) *c2x = vdi_opt_clamp_i32((int64_t)p2x + vdi_opt_sym_mul_div64((int64_t)tx - (int64_t)p2x, f_num, f_den));
+    if (c2y) *c2y = vdi_opt_clamp_i32((int64_t)p2y + vdi_opt_sym_mul_div64((int64_t)ty - (int64_t)p2y, f_num, f_den));
+    return 1;
 }
 
 int32_t dri_rc_intersect(const dri_grect_t *a, const dri_grect_t *b, dri_grect_t *out) {
@@ -390,7 +465,7 @@ int32_t dri_objc_find(
     return found;
 }
 
-/* Balma App D p. 476 redraw_do(): inflates OUTLINED objects by (-3, -3, +6, +6) */
+/* Balma App D p. 476 redraw_do(): OUTLINED -> (-3,-3,+6,+6); SHADOWED -> (0,0,+2,+2) */
 int32_t dri_objc_dirty_bbox(
     const dri_object_t *tree,
     int32_t count,
@@ -405,11 +480,25 @@ int32_t dri_objc_dirty_bbox(
     if (!dri_objc_offset(tree, count, obj, &ox, &oy)) {
         return 0;
     }
-    int32_t pad = (tree[obj].ob_state & (DRI_OS_OUTLINED | DRI_OS_SHADOWED)) ? 3 : 0;
-    out_rect->x = ox - pad;
-    out_rect->y = oy - pad;
-    out_rect->w = (int32_t)tree[obj].ob_w + 2 * pad;
-    out_rect->h = (int32_t)tree[obj].ob_h + 2 * pad;
+    int32_t dx = 0;
+    int32_t dy = 0;
+    int32_t dw = 0;
+    int32_t dh = 0;
+    uint16_t st = tree[obj].ob_state;
+    if (st & DRI_OS_OUTLINED) {
+        dx -= 3;
+        dy -= 3;
+        dw += 6;
+        dh += 6;
+    }
+    if (st & DRI_OS_SHADOWED) {
+        dw += 2;
+        dh += 2;
+    }
+    out_rect->x = ox + dx;
+    out_rect->y = oy + dy;
+    out_rect->w = (int32_t)tree[obj].ob_w + dw;
+    out_rect->h = (int32_t)tree[obj].ob_h + dh;
     return 1;
 }
 
@@ -641,7 +730,10 @@ void dri_vdi_attr_init(dri_vdi_attr_state_t *st) {
     if (!st) {
         return;
     }
-    memset(st, 0, sizeof(*st));
+    uint8_t *p = (uint8_t *)st;
+    for (size_t i = 0u; i < sizeof(*st); ++i) {
+        p[i] = 0u;
+    }
     st->magic = DRI_VDI_OPT_MAGIC;
 }
 

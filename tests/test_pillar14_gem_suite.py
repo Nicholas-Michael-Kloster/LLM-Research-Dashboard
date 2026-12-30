@@ -333,9 +333,9 @@ def test_draw_plus_primitives_symbols_snap_zoom_and_exports(tmp_path: Path) -> N
     doc.rotate_shape(dup.shape_id, 330.0)
     assert dup.rotation_deg == pytest.approx(15.0)
 
-    # Zoom bounds clamping (50..400)
+    # Zoom bounds clamping (50..800, GEM Draw Plus Full..8x)
     assert doc.set_zoom(10) == 50
-    assert doc.set_zoom(999) == 400
+    assert doc.set_zoom(999) == 800
     assert doc.set_zoom(150) == 150
 
     # Instantiate every symbol in DRAW_SYMBOL_LIBRARY

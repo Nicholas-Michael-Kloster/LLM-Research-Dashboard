@@ -99,7 +99,151 @@ VALID_FIGURE_MODES: tuple[str, ...] = ("opaque", "transparent")
 VALID_FIGURE_FITS: tuple[str, ...] = ("best_fit", "maintain")
 VALID_PARAGRAPH_ALIGNS: tuple[str, ...] = ("left", "right", "center", "justify")
 VALID_TAB_ALIGNS: tuple[str, ...] = ("L", "R", "C", "D")
+VALID_LEADING_MODES: tuple[str, ...] = ("multiplier", "additive")
 MAX_TAB_STOPS: int = 16
+
+
+# ---------------------------------------------------------------------------
+# GEM Desktop Publisher R2 Typographic Units, Tracking, Leading & Tab Math
+# ---------------------------------------------------------------------------
+
+
+def picas_points_to_pt(picas: float, pts: float = 0.0) -> float:
+    """Convert `(picas, pts)` to typographic points (`12 * picas + pts`)."""
+    return 12.0 * float(picas) + float(pts)
+
+
+def pt_to_picas_points(pt: float) -> tuple[int, float]:
+    """Convert points to `(picas, remaining_pts)` preserving sign cleanly."""
+    val = float(pt)
+    sign = -1 if val < 0.0 else 1
+    mag = abs(val)
+    picas = int(mag // 12.0)
+    rem = mag - 12.0 * picas
+    if sign < 0:
+        return (-picas, -rem)
+    return (picas, rem)
+
+
+def inches_to_pt(inches: float) -> float:
+    """Convert inches to PostScript/GEM typographic points (`72 * inches`)."""
+    return 72.0 * float(inches)
+
+
+def cm_to_pt(cm: float) -> float:
+    """Convert centimeters to typographic points (`cm * 72 / 2.54`)."""
+    return float(cm) * 72.0 / 2.54
+
+
+def pitch_cpi_to_pt(cpi: float) -> float:
+    """Convert Fontware monospace pitch (characters per inch) to point size (`120.0 / cpi`)."""
+    c = float(cpi)
+    if c <= 0.0:
+        raise ValueError(f"Pitch (cpi) must be positive; got {cpi!r}")
+    return 120.0 / c
+
+
+def tracking_delta_pt(tracking_pct: float, font_size_pt: float) -> float:
+    """GEM DTP R2 p. 5-11 percentage tracking delta: `(tracking_pct / 100.0) * font_size_pt`."""
+    return (float(tracking_pct) / 100.0) * float(font_size_pt)
+
+
+def compute_line_leading(
+    font_size_pt: float,
+    *,
+    line_height: float = 1.38,
+    line_space_pt: float = 0.0,
+    leading_mode: str = "multiplier",
+) -> float:
+    """Compute baseline-to-baseline vertical step (GEM DTP R2 p. 5-19).
+
+      - `additive`:   `font_size_pt + line_space_pt`
+      - `multiplier`: `font_size_pt * line_height`
+    """
+    if leading_mode not in VALID_LEADING_MODES:
+        raise ValueError(
+            f"Invalid leading_mode {leading_mode!r}; expected one of {VALID_LEADING_MODES}"
+        )
+    sz = float(font_size_pt)
+    if leading_mode == "additive":
+        return max(1.0, sz + float(line_space_pt))
+    return max(1.0, sz * float(line_height))
+
+
+def compute_tab_x(origin_x: float, left_indent: float, tab_pos: float) -> float:
+    """GEM DTP R2 p. 5-21 tab stop position relative to left indent: `origin_x + left_indent + tab_pos`."""
+    return float(origin_x) + float(left_indent) + float(tab_pos)
+
+
+def compute_figure_placement(
+    frame_w: float,
+    frame_h: float,
+    img_w: float,
+    img_h: float,
+    *,
+    fit: str = "best_fit",
+    scale_pct: float = 100.0,
+    pan_x: float = 0.0,
+    pan_y: float = 0.0,
+    align: tuple[float, float] = (0.0, 0.0),
+) -> dict[str, Any]:
+    """Compute exact GEM DTP R2 graphics frame scale and offset inside `(frame_w, frame_h)`.
+
+      - `best_fit`: uniform aspect-preserving `s = min(W_f / W_i, H_f / H_i) * (scale_pct / 100)`
+        centered inside the frame (`ox = (W_f - W_i * s) / 2`, `oy = (H_f - H_i * s) / 2`),
+        with ZERO anisotropic stretching (`sx == sy == s`).
+      - `maintain`: preserves physical image dimensions scaled by `scale_pct / 100.0`;
+        centered when smaller than the frame and `align == (0.0, 0.0)`, otherwise aligned
+        from top-left / frame alignment and clipped to frame bounds.
+    """
+    if fit not in VALID_FIGURE_FITS:
+        raise ValueError(f"Invalid fit mode {fit!r}; expected one of {VALID_FIGURE_FITS}")
+    wf = max(1.0, float(frame_w))
+    hf = max(1.0, float(frame_h))
+    wi = max(1.0, float(img_w))
+    hi = max(1.0, float(img_h))
+    u_scale = max(0.10, min(8.0, float(scale_pct) / 100.0))
+    px = float(pan_x)
+    py = float(pan_y)
+    ax = max(0.0, min(1.0, float(align[0])))
+    ay = max(0.0, min(1.0, float(align[1])))
+
+    if fit == "best_fit":
+        s = min(wf / wi, hf / hi) * u_scale
+        drawn_w = wi * s
+        drawn_h = hi * s
+        ox = (wf - drawn_w) * 0.5 + px
+        oy = (hf - drawn_h) * 0.5 + py
+    else:
+        s = u_scale
+        drawn_w = wi * s
+        drawn_h = hi * s
+        if ax == 0.0 and ay == 0.0:
+            if drawn_w < wf and drawn_h < hf:
+                ox = (wf - drawn_w) * 0.5 + px
+                oy = (hf - drawn_h) * 0.5 + py
+            else:
+                ox = px
+                oy = py
+        else:
+            ox = (wf - drawn_w) * ax + px
+            oy = (hf - drawn_h) * ay + py
+
+    clipped = (
+        ox < -1e-9
+        or oy < -1e-9
+        or (ox + drawn_w) > (wf + 1e-9)
+        or (oy + drawn_h) > (hf + 1e-9)
+    )
+    return {
+        "sx": s,
+        "sy": s,
+        "ox": ox,
+        "oy": oy,
+        "drawn_w": drawn_w,
+        "drawn_h": drawn_h,
+        "clipped": clipped,
+    }
 
 SUPPORTED_HYPHEN_LANGUAGES: tuple[str, ...] = (
     "English",
@@ -200,6 +344,9 @@ class StyleSheet:
     rule_bar_thickness: float = 1.5
     drop_cap_span: int = 2
     kerning_offset: float = 0.0
+    tracking_pct: float = 0.0
+    line_space_pt: float = 0.0
+    leading_mode: str = "multiplier"  # multiplier | additive
     column_gutter: float = 16.0
     margin_top: float = 48.0
     margin_bottom: float = 46.0
@@ -222,6 +369,10 @@ class StyleSheet:
         self.rule_bar_thickness = max(0.0, min(12.0, float(self.rule_bar_thickness)))
         self.drop_cap_span = max(0, min(5, int(self.drop_cap_span)))
         self.kerning_offset = max(-2.0, min(8.0, float(self.kerning_offset)))
+        self.tracking_pct = max(-50.0, min(100.0, float(self.tracking_pct)))
+        self.line_space_pt = max(-12.0, min(72.0, float(self.line_space_pt)))
+        if self.leading_mode not in VALID_LEADING_MODES:
+            self.leading_mode = "multiplier"
         self.column_gutter = max(6.0, min(48.0, float(self.column_gutter)))
         self.page_width_pt = max(240.0, float(self.page_width_pt))
         self.page_height_pt = max(240.0, float(self.page_height_pt))
@@ -414,6 +565,10 @@ class ParagraphStyle:
     space_above: float | None = None
     space_below: float | None = None
     text_grid_lock: bool | None = None
+    left_indent: float | None = None
+    tracking_pct: float | None = None
+    line_space_pt: float | None = None
+    leading_mode: str | None = None
     tab_stops: list[TabStop] = field(default_factory=list)
 
     def __post_init__(self) -> None:
@@ -429,6 +584,14 @@ class ParagraphStyle:
             self.space_above = max(0.0, float(self.space_above))
         if self.space_below is not None:
             self.space_below = max(0.0, float(self.space_below))
+        if self.left_indent is not None:
+            self.left_indent = max(0.0, float(self.left_indent))
+        if self.tracking_pct is not None:
+            self.tracking_pct = max(-50.0, min(100.0, float(self.tracking_pct)))
+        if self.line_space_pt is not None:
+            self.line_space_pt = max(-12.0, min(72.0, float(self.line_space_pt)))
+        if self.leading_mode is not None and self.leading_mode not in VALID_LEADING_MODES:
+            self.leading_mode = "multiplier"
         if len(self.tab_stops) > MAX_TAB_STOPS:
             raise ValueError(f"ParagraphStyle supports at most {MAX_TAB_STOPS} tab stops; got {len(self.tab_stops)}")
         norm_tabs = [t if isinstance(t, TabStop) else TabStop.from_dict(t) for t in self.tab_stops]
@@ -447,6 +610,10 @@ class ParagraphStyle:
             "space_above": self.space_above,
             "space_below": self.space_below,
             "text_grid_lock": self.text_grid_lock,
+            "left_indent": self.left_indent,
+            "tracking_pct": self.tracking_pct,
+            "line_space_pt": self.line_space_pt,
+            "leading_mode": self.leading_mode,
             "tab_stops": [t.to_dict() for t in self.tab_stops],
         }
 
@@ -464,6 +631,10 @@ class ParagraphStyle:
             space_above=float(data["space_above"]) if data.get("space_above") is not None else None,
             space_below=float(data["space_below"]) if data.get("space_below") is not None else None,
             text_grid_lock=bool(data["text_grid_lock"]) if data.get("text_grid_lock") is not None else None,
+            left_indent=float(data["left_indent"]) if data.get("left_indent") is not None else None,
+            tracking_pct=float(data["tracking_pct"]) if data.get("tracking_pct") is not None else None,
+            line_space_pt=float(data["line_space_pt"]) if data.get("line_space_pt") is not None else None,
+            leading_mode=data.get("leading_mode"),
             tab_stops=tabs,
         )
 
@@ -493,6 +664,10 @@ def resolve_paragraph_style(
         "space_above": 0.0,
         "space_below": base_sheet.body_size_pt * 0.55,
         "text_grid_lock": False,
+        "left_indent": 0.0,
+        "tracking_pct": base_sheet.tracking_pct,
+        "line_space_pt": base_sheet.line_space_pt,
+        "leading_mode": base_sheet.leading_mode,
         "tab_stops": [],
     }
     for ps in reversed(chain):
@@ -512,6 +687,14 @@ def resolve_paragraph_style(
             resolved["space_below"] = ps.space_below
         if ps.text_grid_lock is not None:
             resolved["text_grid_lock"] = ps.text_grid_lock
+        if ps.left_indent is not None:
+            resolved["left_indent"] = ps.left_indent
+        if ps.tracking_pct is not None:
+            resolved["tracking_pct"] = ps.tracking_pct
+        if ps.line_space_pt is not None:
+            resolved["line_space_pt"] = ps.line_space_pt
+        if ps.leading_mode is not None:
+            resolved["leading_mode"] = ps.leading_mode
         if ps.tab_stops:
             resolved["tab_stops"] = list(ps.tab_stops)
     return resolved
@@ -1077,6 +1260,8 @@ class FigureFrame:
     scale_pct: float = 100.0
     pan_x: float = 0.0
     pan_y: float = 0.0
+    align_x: float = 0.0
+    align_y: float = 0.0
     runaround_rects: list[tuple[float, float, float, float]] = field(default_factory=list)
     runaround_polygon: list[tuple[float, float]] = field(default_factory=list)
 
@@ -1094,6 +1279,8 @@ class FigureFrame:
         self.scale_pct = max(10.0, min(800.0, float(self.scale_pct)))
         self.pan_x = float(self.pan_x)
         self.pan_y = float(self.pan_y)
+        self.align_x = max(0.0, min(1.0, float(self.align_x)))
+        self.align_y = max(0.0, min(1.0, float(self.align_y)))
         self.runaround_rects = [
             (float(r[0]), float(r[1]), float(r[2]), float(r[3])) for r in self.runaround_rects
         ]
@@ -1177,6 +1364,9 @@ class FigureFrame:
             "pan_x": self.pan_x,
             "pan_y": self.pan_y,
         }
+        if self.align_x != 0.0 or self.align_y != 0.0:
+            d["align_x"] = self.align_x
+            d["align_y"] = self.align_y
         if self.runaround_rects:
             d["runaround_rects"] = [list(r) for r in self.runaround_rects]
         if self.runaround_polygon:
@@ -1201,6 +1391,8 @@ class FigureFrame:
             scale_pct=float(data.get("scale_pct", 100.0)),
             pan_x=float(data.get("pan_x", 0.0)),
             pan_y=float(data.get("pan_y", 0.0)),
+            align_x=float(data.get("align_x", 0.0)),
+            align_y=float(data.get("align_y", 0.0)),
             runaround_rects=[tuple(r) for r in data.get("runaround_rects", [])],
             runaround_polygon=[tuple(p) for p in data.get("runaround_polygon", [])],
         )
@@ -1525,6 +1717,8 @@ class _PlacedLine:
     spans: list[InlineSpan] = field(default_factory=list)
     tab_stops: list[TabStop] = field(default_factory=list)
     frame_id: str = ""
+    left_indent: float = 0.0
+    tracking_pct: float = 0.0
 
 
 @dataclass
@@ -1569,11 +1763,13 @@ def _measure_text_width(
     *,
     pair_kerns: Mapping[str, float] | None = None,
     font_size_pt: float = 10.0,
+    tracking_pct: float = 0.0,
 ) -> float:
     if not text:
         return 0.0
     ext = cr.text_extents(text)
-    extra = max(0, len(text) - 1) * kerning_offset
+    char_step = float(kerning_offset) + tracking_delta_pt(tracking_pct, font_size_pt)
+    extra = max(0, len(text) - 1) * char_step
     if pair_kerns:
         for i in range(len(text) - 1):
             extra += _pair_kern_delta(text[i], text[i + 1], pair_kerns, font_size_pt)
@@ -1589,10 +1785,12 @@ def _draw_tracked_text(
     *,
     pair_kerns: Mapping[str, float] | None = None,
     font_size_pt: float = 10.0,
+    tracking_pct: float = 0.0,
 ) -> float:
     if not text:
         return x
-    if abs(kerning_offset) < 1e-6 and not pair_kerns:
+    char_step = float(kerning_offset) + tracking_delta_pt(tracking_pct, font_size_pt)
+    if abs(char_step) < 1e-6 and not pair_kerns:
         cr.move_to(x, y)
         cr.show_text(text)
         return x + float(cr.text_extents(text).x_advance)
@@ -1602,7 +1800,7 @@ def _draw_tracked_text(
         cr.show_text(ch)
         cursor_x += float(cr.text_extents(ch).x_advance)
         if i + 1 < len(text):
-            cursor_x += kerning_offset + _pair_kern_delta(ch, text[i + 1], pair_kerns, font_size_pt)
+            cursor_x += char_step + _pair_kern_delta(ch, text[i + 1], pair_kerns, font_size_pt)
     return cursor_x
 
 
@@ -1611,12 +1809,19 @@ def _measure_spans_width(
     spans: Sequence[InlineSpan],
     kerning_offset: float,
     pair_kerns: Mapping[str, float] | None = None,
+    *,
+    tracking_pct: float = 0.0,
 ) -> float:
     total = 0.0
     for sp in spans:
         _select_cairo_font(cr, sp.font_family, sp.size_pt, bold=sp.bold, italic=sp.italic)
         total += _measure_text_width(
-            cr, sp.text, kerning_offset, pair_kerns=pair_kerns, font_size_pt=sp.size_pt
+            cr,
+            sp.text,
+            kerning_offset,
+            pair_kerns=pair_kerns,
+            font_size_pt=sp.size_pt,
+            tracking_pct=tracking_pct,
         )
     return total
 
@@ -1632,9 +1837,12 @@ def _draw_styled_spans(
     tab_stops: Sequence[TabStop] = (),
     align: str = "left",
     span_w: float = 0.0,
+    left_indent: float = 0.0,
+    tracking_pct: float = 0.0,
 ) -> None:
     if not spans:
         return
+    base_origin_x = float(x) + float(left_indent)
     # Check for tab-separated segments when tab_stops are present
     full_plain = "".join(sp.text for sp in spans)
     if "\t" in full_plain and tab_stops:
@@ -1657,14 +1865,16 @@ def _draw_styled_spans(
                             color_rgb=sp.color_rgb,
                         )
                     )
-        cur_x = x
+        cur_x = base_origin_x
         for ci, cell_spans in enumerate(cells):
             if ci == 0:
-                draw_x = x
+                draw_x = base_origin_x
             else:
                 stop = tab_stops[min(ci - 1, len(tab_stops) - 1)]
-                anchor_x = x + stop.position_pt
-                cell_w = _measure_spans_width(cr, cell_spans, kerning_offset, pair_kerns)
+                anchor_x = compute_tab_x(x, left_indent, stop.position_pt)
+                cell_w = _measure_spans_width(
+                    cr, cell_spans, kerning_offset, pair_kerns, tracking_pct=tracking_pct
+                )
                 if stop.align == "R":
                     draw_x = max(cur_x + 4.0, anchor_x - cell_w)
                 elif stop.align == "C":
@@ -1676,7 +1886,12 @@ def _draw_styled_spans(
                         s0 = cell_spans[0]
                         _select_cairo_font(cr, s0.font_family, s0.size_pt, bold=s0.bold, italic=s0.italic)
                         pref_w = _measure_text_width(
-                            cr, cell_txt[:dpos], kerning_offset, pair_kerns=pair_kerns, font_size_pt=s0.size_pt
+                            cr,
+                            cell_txt[:dpos],
+                            kerning_offset,
+                            pair_kerns=pair_kerns,
+                            font_size_pt=s0.size_pt,
+                            tracking_pct=tracking_pct,
                         )
                         draw_x = max(cur_x + 4.0, anchor_x - pref_w)
                     else:
@@ -1688,7 +1903,14 @@ def _draw_styled_spans(
                 _select_cairo_font(cr, sp.font_family, sp.size_pt, bold=sp.bold, italic=sp.italic)
                 cr.set_source_rgb(*sp.color_rgb)
                 end_x = _draw_tracked_text(
-                    cr, cur_x, y, sp.text, kerning_offset, pair_kerns=pair_kerns, font_size_pt=sp.size_pt
+                    cr,
+                    cur_x,
+                    y,
+                    sp.text,
+                    kerning_offset,
+                    pair_kerns=pair_kerns,
+                    font_size_pt=sp.size_pt,
+                    tracking_pct=tracking_pct,
                 )
                 if sp.underline:
                     cr.set_line_width(max(0.5, sp.size_pt * 0.07))
@@ -1698,20 +1920,27 @@ def _draw_styled_spans(
                 cur_x = end_x
         return
 
-    line_w = _measure_spans_width(cr, spans, kerning_offset, pair_kerns)
-    start_x = x
+    line_w = _measure_spans_width(cr, spans, kerning_offset, pair_kerns, tracking_pct=tracking_pct)
+    start_x = base_origin_x
     if span_w > 0.0:
         if align == "center":
-            start_x = x + max(0.0, (span_w - line_w) * 0.5)
+            start_x = base_origin_x + max(0.0, (span_w - line_w) * 0.5)
         elif align == "right":
-            start_x = x + max(0.0, span_w - line_w)
+            start_x = base_origin_x + max(0.0, span_w - line_w)
 
     cur_x = start_x
     for sp in spans:
         _select_cairo_font(cr, sp.font_family, sp.size_pt, bold=sp.bold, italic=sp.italic)
         cr.set_source_rgb(*sp.color_rgb)
         end_x = _draw_tracked_text(
-            cr, cur_x, y, sp.text, kerning_offset, pair_kerns=pair_kerns, font_size_pt=sp.size_pt
+            cr,
+            cur_x,
+            y,
+            sp.text,
+            kerning_offset,
+            pair_kerns=pair_kerns,
+            font_size_pt=sp.size_pt,
+            tracking_pct=tracking_pct,
         )
         if sp.underline:
             cr.set_line_width(max(0.5, sp.size_pt * 0.07))
@@ -1759,14 +1988,17 @@ def _usable_span_for_band(
 
 
 def _order_linked_frames(frames: Sequence[TextFrame]) -> list[TextFrame]:
-    """Walk linked TextFrame chains (`next_frame_id`) cleanly in story order."""
+    """Order TextFrames respecting explicit `next_frame_id` links and canonical `(page_idx, y, x)` auto-flow.
+
+    GEM DTP R2 p. 6-11 sorts unlinked frames (and chain heads) deterministically in reading
+    order `(page_idx, y, x)` while walking every explicit `next_frame_id` chain contiguously.
+    """
     if not frames:
         return []
+    sort_key = lambda f: (f.page_idx, f.y, f.x, f.frame_id)
     by_id = {f.frame_id: f for f in frames}
     pointed_to = {f.next_frame_id for f in frames if f.next_frame_id in by_id}
-    heads = [f for f in frames if f.frame_id not in pointed_to]
-    if not heads:
-        heads = [frames[0]]
+    heads = sorted((f for f in frames if f.frame_id not in pointed_to), key=sort_key)
     ordered: list[TextFrame] = []
     visited: set[str] = set()
     for head in heads:
@@ -1775,10 +2007,17 @@ def _order_linked_frames(frames: Sequence[TextFrame]) -> list[TextFrame]:
             visited.add(cur.frame_id)
             ordered.append(cur)
             cur = by_id.get(cur.next_frame_id) if cur.next_frame_id else None
-    for f in frames:
+    for f in sorted(frames, key=sort_key):
         if f.frame_id not in visited:
-            ordered.append(f)
+            cur = f
+            while cur is not None and cur.frame_id not in visited:
+                visited.add(cur.frame_id)
+                ordered.append(cur)
+                cur = by_id.get(cur.next_frame_id) if cur.next_frame_id else None
     return ordered
+
+
+order_linked_frames = _order_linked_frames
 
 
 def _parse_paragraphs(body_text: str) -> list[tuple[str, str]]:
@@ -1833,9 +2072,19 @@ def layout_document_pages(
     col_w = max(56.0, (inner_w - gutter * (cols - 1)) / cols)
     col_xs = [style.margin_left + i * (col_w + gutter) for i in range(cols)]
 
-    body_leading = style.body_size_pt * style.line_height
+    body_leading = compute_line_leading(
+        style.body_size_pt,
+        line_height=style.line_height,
+        line_space_pt=style.line_space_pt,
+        leading_mode=style.leading_mode,
+    )
     subhead_size = max(style.body_size_pt + 2.0, style.heading_size_pt * 0.62)
-    subhead_leading = subhead_size * 1.32
+    subhead_leading = compute_line_leading(
+        subhead_size,
+        line_height=1.32,
+        line_space_pt=style.line_space_pt,
+        leading_mode=style.leading_mode,
+    )
 
     header_bottom_p0 = style.margin_top + style.heading_size_pt * 2.15 + style.rule_bar_thickness + 14.0
     header_bottom_pn = style.margin_top + 18.0
@@ -1943,7 +2192,14 @@ def layout_document_pages(
             line_words: list[str] = []
             for word in words:
                 cand = " ".join(line_words + [word])
-                if line_words and _measure_text_width(cr, cand, style.kerning_offset, pair_kerns=pkerns, font_size_pt=subhead_size) > cur_box_w:
+                if line_words and _measure_text_width(
+                    cr,
+                    cand,
+                    style.kerning_offset,
+                    pair_kerns=pkerns,
+                    font_size_pt=subhead_size,
+                    tracking_pct=style.tracking_pct,
+                ) > cur_box_w:
                     if cur_y + subhead_leading > cur_box_bottom:
                         _advance_slot()
                     cur_page.lines.append(
@@ -1958,6 +2214,7 @@ def layout_document_pages(
                             column_idx=cur_col,
                             span_w=cur_box_w,
                             frame_id=cur_frame_id,
+                            tracking_pct=style.tracking_pct,
                         )
                     )
                     cur_y += subhead_leading
@@ -1979,6 +2236,7 @@ def layout_document_pages(
                         column_idx=cur_col,
                         span_w=cur_box_w,
                         frame_id=cur_frame_id,
+                        tracking_pct=style.tracking_pct,
                     )
                 )
                 cur_y += subhead_leading + 3.0
@@ -1999,6 +2257,10 @@ def layout_document_pages(
                 "space_above": 0.0,
                 "space_below": style.body_size_pt * 0.55,
                 "text_grid_lock": False,
+                "left_indent": 0.0,
+                "tracking_pct": style.tracking_pct,
+                "line_space_pt": style.line_space_pt,
+                "leading_mode": style.leading_mode,
                 "tab_stops": [],
             }
 
@@ -2007,7 +2269,16 @@ def layout_document_pages(
         p_bold = bool(ps["bold"])
         p_italic = bool(ps["italic"])
         p_align = str(ps["align"])
-        p_leading = p_size * style.line_height
+        p_left_indent = max(0.0, float(ps.get("left_indent", 0.0)))
+        p_tracking_pct = float(ps.get("tracking_pct", style.tracking_pct))
+        p_line_space_pt = float(ps.get("line_space_pt", style.line_space_pt))
+        p_leading_mode = str(ps.get("leading_mode", style.leading_mode))
+        p_leading = compute_line_leading(
+            p_size,
+            line_height=style.line_height,
+            line_space_pt=p_line_space_pt,
+            leading_mode=p_leading_mode,
+        )
         p_tabs: list[TabStop] = list(ps["tab_stops"])
 
         if float(ps["space_above"]) > 0.0:
@@ -2072,7 +2343,7 @@ def layout_document_pages(
             )
             cur_page.lines.append(
                 _PlacedLine(
-                    x=cur_box_x,
+                    x=cur_box_x + p_left_indent,
                     y=cur_y + p_size,
                     text=strip_inline_markup(working_text),
                     kind="styled" if (sname or has_inline_markup) else "body",
@@ -2081,12 +2352,14 @@ def layout_document_pages(
                     bold=p_bold,
                     italic=p_italic,
                     align=p_align,
-                    span_w=cur_box_w,
+                    span_w=max(36.0, cur_box_w - p_left_indent),
                     column_idx=cur_col,
                     style_name=sname,
                     spans=line_spans,
                     tab_stops=p_tabs,
                     frame_id=cur_frame_id,
+                    left_indent=p_left_indent,
+                    tracking_pct=p_tracking_pct,
                 )
             )
             cur_y += p_leading + float(ps["space_below"])
@@ -2118,8 +2391,9 @@ def layout_document_pages(
                 if bool(ps["text_grid_lock"]):
                     cur_y = _snap_to_grid(cur_y, body_leading)
 
-            base_x = cur_box_x + (drop_cap_indent if drop_cap_lines_remaining > 0 else 0.0)
-            base_w = cur_box_w - (drop_cap_indent if drop_cap_lines_remaining > 0 else 0.0)
+            eff_indent = p_left_indent + (drop_cap_indent if drop_cap_lines_remaining > 0 else 0.0)
+            base_x = cur_box_x + eff_indent
+            base_w = max(36.0, cur_box_w - eff_indent)
             span = _usable_span_for_band(
                 base_x, base_w, cur_y, cur_y + p_leading, cur_page.figures
             )
@@ -2144,8 +2418,26 @@ def layout_document_pages(
                 w_raw, w_sp = word_tokens[idx]
                 clean_w = w_raw.replace("\u00ad", "")
                 _select_cairo_font(cr, w_sp.font_family, w_sp.size_pt, bold=w_sp.bold, italic=w_sp.italic)
-                sep_w = _measure_text_width(cr, " ", style.kerning_offset, pair_kerns=pkerns, font_size_pt=w_sp.size_pt) if line_toks else 0.0
-                tok_w = _measure_text_width(cr, clean_w, style.kerning_offset, pair_kerns=pkerns, font_size_pt=w_sp.size_pt)
+                sep_w = (
+                    _measure_text_width(
+                        cr,
+                        " ",
+                        style.kerning_offset,
+                        pair_kerns=pkerns,
+                        font_size_pt=w_sp.size_pt,
+                        tracking_pct=p_tracking_pct,
+                    )
+                    if line_toks
+                    else 0.0
+                )
+                tok_w = _measure_text_width(
+                    cr,
+                    clean_w,
+                    style.kerning_offset,
+                    pair_kerns=pkerns,
+                    font_size_pt=w_sp.size_pt,
+                    tracking_pct=p_tracking_pct,
+                )
                 if line_toks and (cur_w + sep_w + tok_w > span_w):
                     # Try deterministic hyphenation if enabled or word carries soft hyphen (\u00ad)
                     hyph_parts: list[str] = []
@@ -2157,7 +2449,14 @@ def layout_document_pages(
                         best_k = 0
                         for k in range(1, len(hyph_parts)):
                             head = "".join(hyph_parts[:k]) + "-"
-                            hw = _measure_text_width(cr, head, style.kerning_offset, pair_kerns=pkerns, font_size_pt=w_sp.size_pt)
+                            hw = _measure_text_width(
+                                cr,
+                                head,
+                                style.kerning_offset,
+                                pair_kerns=pkerns,
+                                font_size_pt=w_sp.size_pt,
+                                tracking_pct=p_tracking_pct,
+                            )
                             if cur_w + sep_w + hw <= span_w:
                                 best_k = k
                             else:
@@ -2216,6 +2515,8 @@ def layout_document_pages(
                     spans=placed_spans,
                     tab_stops=p_tabs,
                     frame_id=cur_frame_id,
+                    left_indent=p_left_indent,
+                    tracking_pct=p_tracking_pct,
                 )
             )
             cur_y += p_leading
@@ -2264,15 +2565,19 @@ def _draw_figure_frame(cr: cairo.Context, fig: FigureFrame, style: StyleSheet) -
     if fig.png_bytes:
         try:
             img_surf = cairo.ImageSurface.create_from_png(io.BytesIO(fig.png_bytes))
-            sx = iw / max(1, img_surf.get_width())
-            sy = ih / max(1, img_surf.get_height())
-            if fig.fit == "maintain":
-                base_s = min(sx, sy) * user_scale
-                cr.translate(ix + fig.pan_x, iy + fig.pan_y)
-                cr.scale(base_s, base_s)
-            else:
-                cr.translate(ix + fig.pan_x, iy + fig.pan_y)
-                cr.scale(sx * user_scale, sy * user_scale)
+            placement = compute_figure_placement(
+                iw,
+                ih,
+                img_surf.get_width(),
+                img_surf.get_height(),
+                fit=fig.fit,
+                scale_pct=fig.scale_pct,
+                pan_x=fig.pan_x,
+                pan_y=fig.pan_y,
+                align=(fig.align_x, fig.align_y),
+            )
+            cr.translate(ix + placement["ox"], iy + placement["oy"])
+            cr.scale(placement["sx"], placement["sy"])
             cr.set_source_surface(img_surf, 0, 0)
             cr.paint()
         except Exception:
@@ -2413,6 +2718,7 @@ def render_page(
             style.kerning_offset,
             pair_kerns=style.pair_kerns or None,
             font_size_pt=style.heading_size_pt,
+            tracking_pct=style.tracking_pct,
         )
         sub_y = style.margin_top + style.heading_size_pt * 1.72
         if doc.subtitle or doc.author:
@@ -2428,6 +2734,7 @@ def render_page(
                 style.kerning_offset,
                 pair_kerns=style.pair_kerns or None,
                 font_size_pt=sub_sz,
+                tracking_pct=style.tracking_pct,
             )
         rule_y = style.margin_top + style.heading_size_pt * 2.05
         if style.rule_bar_thickness > 0:
@@ -2467,6 +2774,7 @@ def render_page(
                 tab_stops=line.tab_stops,
                 align=line.align,
                 span_w=line.span_w,
+                tracking_pct=line.tracking_pct,
             )
             continue
         _select_cairo_font(cr, line.font_family, line.font_size, bold=line.bold, italic=line.italic)
@@ -2477,7 +2785,14 @@ def render_page(
         else:
             cr.set_source_rgb(0.10, 0.11, 0.13)
         _draw_tracked_text(
-            cr, line.x, line.y, line.text, style.kerning_offset, pair_kerns=pkerns, font_size_pt=line.font_size
+            cr,
+            line.x,
+            line.y,
+            line.text,
+            style.kerning_offset,
+            pair_kerns=pkerns,
+            font_size_pt=line.font_size,
+            tracking_pct=line.tracking_pct,
         )
 
     # Footer with rule bar & master footer / constitutional non-clinical provenance line
@@ -2936,6 +3251,7 @@ __all__ = [
     "VALID_FIGURE_KINDS",
     "VALID_FIGURE_MODES",
     "VALID_FONT_FAMILIES",
+    "VALID_LEADING_MODES",
     "VALID_PARAGRAPH_ALIGNS",
     "VALID_TAB_ALIGNS",
     "FigureFrame",
@@ -2949,6 +3265,10 @@ __all__ = [
     "TabStop",
     "TextFrame",
     "bind_telemetry",
+    "cm_to_pt",
+    "compute_figure_placement",
+    "compute_line_leading",
+    "compute_tab_x",
     "evaluate_master_fields",
     "export_page_png",
     "export_pdf",
@@ -2956,12 +3276,17 @@ __all__ = [
     "get_style_preset",
     "hyphenate_word",
     "import_plain_text",
+    "inches_to_pt",
     "layout_document_pages",
     "load_publisher_json",
     "load_stl_dictionary",
     "load_style_sheet",
+    "order_linked_frames",
     "parse_inline_spans",
     "parse_tagged_paragraphs",
+    "picas_points_to_pt",
+    "pitch_cpi_to_pt",
+    "pt_to_picas_points",
     "render_page",
     "render_page_surface",
     "resolve_master_header_footer",
@@ -2970,4 +3295,5 @@ __all__ = [
     "save_stl_dictionary",
     "save_style_sheet",
     "strip_inline_markup",
+    "tracking_delta_pt",
 ]

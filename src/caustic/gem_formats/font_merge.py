@@ -38,55 +38,57 @@ FONT_MERGE_CONSTITUTIONAL: dict[str, bool] = {
 }
 
 # ---------------------------------------------------------------------------
-# 1. Complete Bitstream Fontware Typeface Keys (aa..es) & Device Keys (a..v)
+# 1. Verified GEM/3 Bitstream Fontware Guide App. B/C Tables (aa..es, a..v)
 # ---------------------------------------------------------------------------
 
+FONTWARE_STYLE_SUFFIXES: dict[str, str] = {
+    "a": "Roman",
+    "b": "Italic",
+    "c": "Bold",
+    "d": "Bold Italic",
+}
+
 _CANONICAL_TYPEFACE_OVERRIDES: dict[str, dict[str, str]] = {
-    "aa": {"family": "Dutch 801", "style": "Roman", "classification": "Serif"},
-    "ab": {"family": "Dutch 801", "style": "Italic", "classification": "Serif"},
-    "ac": {"family": "Dutch 801", "style": "Bold", "classification": "Serif"},
-    "ad": {"family": "Dutch 801", "style": "Bold Italic", "classification": "Serif"},
-    "ae": {"family": "Dutch 801", "style": "Extra Bold", "classification": "Serif"},
-    "af": {"family": "Dutch 801", "style": "Small Caps", "classification": "Serif"},
-    "ba": {"family": "Swiss 721", "style": "Roman", "classification": "Sans"},
-    "bb": {"family": "Swiss 721", "style": "Italic", "classification": "Sans"},
-    "bc": {"family": "Swiss 721", "style": "Bold", "classification": "Sans"},
-    "bd": {"family": "Swiss 721", "style": "Bold Italic", "classification": "Sans"},
-    "be": {"family": "Swiss 721", "style": "Black", "classification": "Sans"},
-    "bf": {"family": "Swiss 721", "style": "Condensed", "classification": "Sans"},
-    "bg": {"family": "Swiss 721", "style": "Bold Condensed", "classification": "Sans"},
-    "bh": {"family": "Swiss 721", "style": "Light", "classification": "Sans"},
-    "ca": {"family": "Bitstream Charter", "style": "Roman", "classification": "Serif"},
-    "cb": {"family": "Bitstream Charter", "style": "Italic", "classification": "Serif"},
-    "cc": {"family": "Bitstream Charter", "style": "Bold", "classification": "Serif"},
-    "cd": {"family": "Bitstream Charter", "style": "Bold Italic", "classification": "Serif"},
-    "ce": {"family": "Bitstream Charter", "style": "Black", "classification": "Serif"},
-    "cf": {"family": "Bitstream Charter", "style": "Black Italic", "classification": "Serif"},
-    "da": {"family": "Courier 10 Pitch", "style": "Roman", "classification": "Monospace"},
-    "db": {"family": "Courier 10 Pitch", "style": "Italic", "classification": "Monospace"},
-    "dc": {"family": "Courier 10 Pitch", "style": "Bold", "classification": "Monospace"},
-    "dd": {"family": "Courier 10 Pitch", "style": "Bold Italic", "classification": "Monospace"},
-    "de": {"family": "Prestige 12 Pitch", "style": "Roman", "classification": "Monospace"},
-    "df": {"family": "Letter Gothic 12 Pitch", "style": "Roman", "classification": "Monospace"},
-    "ea": {"family": "Century Schoolbook", "style": "Roman", "classification": "Serif"},
-    "eb": {"family": "Century Schoolbook", "style": "Italic", "classification": "Serif"},
-    "ec": {"family": "Century Schoolbook", "style": "Bold", "classification": "Serif"},
-    "ed": {"family": "Century Schoolbook", "style": "Bold Italic", "classification": "Serif"},
-    "ee": {"family": "Zapf Calligraphic 801", "style": "Roman", "classification": "Serif"},
-    "ef": {"family": "Zapf Calligraphic 801", "style": "Italic", "classification": "Serif"},
-    "eg": {"family": "Zapf Calligraphic 801", "style": "Bold", "classification": "Serif"},
-    "eh": {"family": "Zapf Calligraphic 801", "style": "Bold Italic", "classification": "Serif"},
-    "ei": {"family": "Futura Medium", "style": "Roman", "classification": "Sans"},
-    "ej": {"family": "Futura Medium", "style": "Italic", "classification": "Sans"},
-    "ek": {"family": "Futura Bold", "style": "Bold", "classification": "Sans"},
-    "el": {"family": "Futura Extra Black", "style": "Black", "classification": "Sans"},
-    "em": {"family": "Zapf Humanist 601", "style": "Roman", "classification": "Sans"},
-    "en": {"family": "Zapf Humanist 601", "style": "Bold", "classification": "Sans"},
-    "eo": {"family": "Brush Script", "style": "Script", "classification": "Display"},
-    "ep": {"family": "Cooper Black", "style": "Black", "classification": "Display"},
-    "eq": {"family": "Cloister Black", "style": "Blackletter", "classification": "Display"},
-    "er": {"family": "Garamond Original", "style": "Roman", "classification": "Serif"},
-    "es": {"family": "Bitstream Symbol", "style": "Symbol", "classification": "Symbol"},
+    # Swiss (aa..ad)
+    "aa": {"family": "Swiss", "style": "Roman", "style_code": "a", "classification": "Sans"},
+    "ab": {"family": "Swiss", "style": "Italic", "style_code": "b", "classification": "Sans"},
+    "ac": {"family": "Swiss", "style": "Bold", "style_code": "c", "classification": "Sans"},
+    "ad": {"family": "Swiss", "style": "Bold Italic", "style_code": "d", "classification": "Sans"},
+    # Century Schoolbook (ae..ah)
+    "ae": {"family": "Century Schoolbook", "style": "Roman", "style_code": "a", "classification": "Serif"},
+    "af": {"family": "Century Schoolbook", "style": "Italic", "style_code": "b", "classification": "Serif"},
+    "ag": {"family": "Century Schoolbook", "style": "Bold", "style_code": "c", "classification": "Serif"},
+    "ah": {"family": "Century Schoolbook", "style": "Bold Italic", "style_code": "d", "classification": "Serif"},
+    # Dutch (ai..al)
+    "ai": {"family": "Dutch", "style": "Roman", "style_code": "a", "classification": "Serif"},
+    "aj": {"family": "Dutch", "style": "Italic", "style_code": "b", "classification": "Serif"},
+    "ak": {"family": "Dutch", "style": "Bold", "style_code": "c", "classification": "Serif"},
+    "al": {"family": "Dutch", "style": "Bold Italic", "style_code": "d", "classification": "Serif"},
+    # Zapf Calligraphic (am..ap)
+    "am": {"family": "Zapf Calligraphic", "style": "Roman", "style_code": "a", "classification": "Serif"},
+    "an": {"family": "Zapf Calligraphic", "style": "Italic", "style_code": "b", "classification": "Serif"},
+    "ao": {"family": "Zapf Calligraphic", "style": "Bold", "style_code": "c", "classification": "Serif"},
+    "ap": {"family": "Zapf Calligraphic", "style": "Bold Italic", "style_code": "d", "classification": "Serif"},
+    # Courier 10 (bk..bn)
+    "bk": {"family": "Courier 10", "style": "Roman", "style_code": "a", "classification": "Monospace"},
+    "bl": {"family": "Courier 10", "style": "Italic", "style_code": "b", "classification": "Monospace"},
+    "bm": {"family": "Courier 10", "style": "Bold", "style_code": "c", "classification": "Monospace"},
+    "bn": {"family": "Courier 10", "style": "Bold Italic", "style_code": "d", "classification": "Monospace"},
+    # Bitstream Charter (cq..ct)
+    "cq": {"family": "Bitstream Charter", "style": "Roman", "style_code": "a", "classification": "Serif"},
+    "cr": {"family": "Bitstream Charter", "style": "Italic", "style_code": "b", "classification": "Serif"},
+    "cs": {"family": "Bitstream Charter", "style": "Bold", "style_code": "c", "classification": "Serif"},
+    "ct": {"family": "Bitstream Charter", "style": "Bold Italic", "style_code": "d", "classification": "Serif"},
+    # News Gothic (ea..ed)
+    "ea": {"family": "News Gothic", "style": "Roman", "style_code": "a", "classification": "Sans"},
+    "eb": {"family": "News Gothic", "style": "Italic", "style_code": "b", "classification": "Sans"},
+    "ec": {"family": "News Gothic", "style": "Bold", "style_code": "c", "classification": "Sans"},
+    "ed": {"family": "News Gothic", "style": "Bold Italic", "style_code": "d", "classification": "Sans"},
+    # ITC Bookman (ep..es)
+    "ep": {"family": "ITC Bookman", "style": "Roman", "style_code": "a", "classification": "Serif"},
+    "eq": {"family": "ITC Bookman", "style": "Italic", "style_code": "b", "classification": "Serif"},
+    "er": {"family": "ITC Bookman", "style": "Bold", "style_code": "c", "classification": "Serif"},
+    "es": {"family": "ITC Bookman", "style": "Bold Italic", "style_code": "d", "classification": "Serif"},
 }
 
 
@@ -94,13 +96,13 @@ def _build_typeface_key_table() -> dict[str, dict[str, str]]:
     """Build the complete ordered Bitstream Fontware Typeface Key range `aa..es` (123 keys)."""
     table: dict[str, dict[str, str]] = {}
     bank_families = {
-        "a": ("Dutch / Old-Style Serif", "Serif"),
-        "b": ("Swiss / Neo-Grotesque Sans", "Sans"),
-        "c": ("Charter / Transitional Serif", "Serif"),
-        "d": ("Courier / Technical Monospace", "Monospace"),
-        "e": ("Headline / Display & Symbol", "Display"),
+        "a": ("Fontware Core Bank A", "Sans"),
+        "b": ("Fontware Monospace / Text Bank B", "Monospace"),
+        "c": ("Fontware Editorial Serif Bank C", "Serif"),
+        "d": ("Fontware Display Bank D", "Display"),
+        "e": ("Fontware Headline & Book Bank E", "Serif"),
     }
-    style_cycle = ("Roman", "Italic", "Bold", "Bold Italic", "Condensed", "Black")
+    style_codes = ("a", "b", "c", "d")
     for c1 in ("a", "b", "c", "d", "e"):
         end_c2 = "s" if c1 == "e" else "z"
         for ord_c2 in range(ord("a"), ord(end_c2) + 1):
@@ -109,10 +111,11 @@ def _build_typeface_key_table() -> dict[str, dict[str, str]]:
                 table[key] = dict(_CANONICAL_TYPEFACE_OVERRIDES[key])
             else:
                 fam_base, cls_name = bank_families[c1]
-                idx = ord_c2 - ord("a")
+                sc = style_codes[(ord_c2 - ord("a")) % 4]
                 table[key] = {
                     "family": f"{fam_base} Set {key.upper()}",
-                    "style": style_cycle[idx % len(style_cycle)],
+                    "style": FONTWARE_STYLE_SUFFIXES[sc],
+                    "style_code": sc,
                     "classification": cls_name,
                 }
     return table
@@ -120,30 +123,30 @@ def _build_typeface_key_table() -> dict[str, dict[str, str]]:
 
 BITSTREAM_TYPEFACE_KEYS: dict[str, dict[str, str]] = _build_typeface_key_table()
 
-# Complete Bitstream Fontware Device Key table `a..v` with exact horizontal/vertical DPI
+# Verified GEM/3 Fontware Guide Appendix B/C Device DPI Key table `a..v`
 BITSTREAM_DEVICE_KEYS: dict[str, dict[str, Any]] = {
-    "a": {"device": "IBM CGA Low-Res", "xdpi": 72, "ydpi": 36, "class": "screen"},
-    "b": {"device": "IBM CGA High-Res", "xdpi": 83, "ydpi": 36, "class": "screen"},
-    "c": {"device": "IBM EGA", "xdpi": 83, "ydpi": 60, "class": "screen"},
-    "d": {"device": "Hercules Monochrome", "xdpi": 90, "ydpi": 62, "class": "screen"},
-    "e": {"device": "IBM VGA / MCGA", "xdpi": 96, "ydpi": 96, "class": "screen"},
-    "f": {"device": "AT&T 6300 / Olivetti M24", "xdpi": 83, "ydpi": 72, "class": "screen"},
+    "a": {"device": "AT&T 6300 / Hercules / EGA", "xdpi": 91, "ydpi": 75, "class": "screen"},
+    "b": {"device": "HP LaserJet", "xdpi": 300, "ydpi": 300, "class": "printer"},
+    "c": {"device": "IBM CGA", "xdpi": 91, "ydpi": 41, "class": "screen"},
+    "d": {"device": "Epson LQ", "xdpi": 180, "ydpi": 180, "class": "printer"},
+    "e": {"device": "Epson MX/FX / IBM Proprinter", "xdpi": 120, "ydpi": 144, "class": "printer"},
+    "f": {"device": "Xerox 4020", "xdpi": 120, "ydpi": 120, "class": "printer"},
     "g": {"device": "Atari ST SM124 Monochrome", "xdpi": 91, "ydpi": 91, "class": "screen"},
-    "h": {"device": "WYSE 700 / Amdek 1280", "xdpi": 100, "ydpi": 100, "class": "screen"},
-    "i": {"device": "IBM 8514/A High-Res", "xdpi": 120, "ydpi": 120, "class": "screen"},
-    "j": {"device": "Epson FX / MX 9-Pin Draft", "xdpi": 120, "ydpi": 72, "class": "printer"},
-    "k": {"device": "Epson FX / MX 9-Pin Quad", "xdpi": 240, "ydpi": 72, "class": "printer"},
-    "l": {"device": "IBM Proprinter 9-Pin", "xdpi": 120, "ydpi": 144, "class": "printer"},
-    "m": {"device": "Epson LQ-1500 / 24-Pin", "xdpi": 180, "ydpi": 180, "class": "printer"},
-    "n": {"device": "Epson LQ-2500 High-Res", "xdpi": 360, "ydpi": 180, "class": "printer"},
-    "o": {"device": "NEC Pinwriter P5/P6/P7", "xdpi": 360, "ydpi": 360, "class": "printer"},
-    "p": {"device": "HP PaintJet Color", "xdpi": 180, "ydpi": 180, "class": "printer"},
-    "q": {"device": "HP DeskJet Inkjet", "xdpi": 300, "ydpi": 300, "class": "printer"},
-    "r": {"device": "HP LaserJet Plus / Series II", "xdpi": 300, "ydpi": 300, "class": "printer"},
-    "s": {"device": "Apple LaserWriter / PostScript", "xdpi": 300, "ydpi": 300, "class": "printer"},
-    "t": {"device": "Xerox 4045 / Canon LBP-8", "xdpi": 300, "ydpi": 300, "class": "printer"},
-    "u": {"device": "Varityper VT600 Typesetter", "xdpi": 600, "ydpi": 600, "class": "printer"},
-    "v": {"device": "Linotronic L100/L300 Imagesetter", "xdpi": 1270, "ydpi": 1270, "class": "printer"},
+    "h": {"device": "HP LaserJet 150", "xdpi": 150, "ydpi": 150, "class": "printer"},
+    "i": {"device": "IBM 8514/A Display", "xdpi": 120, "ydpi": 120, "class": "screen"},
+    "j": {"device": "IBM Quietwriter", "xdpi": 240, "ydpi": 240, "class": "printer"},
+    "k": {"device": "Quadram Quadjet", "xdpi": 84, "ydpi": 84, "class": "printer"},
+    "l": {"device": "HP LaserJet II Softfonts", "xdpi": 300, "ydpi": 300, "class": "printer"},
+    "m": {"device": "24-Pin Dot Matrix", "xdpi": 180, "ydpi": 180, "class": "printer"},
+    "n": {"device": "IBM Color Jetprinter", "xdpi": 100, "ydpi": 96, "class": "printer"},
+    "o": {"device": "NEC Pinwriter High-Res", "xdpi": 360, "ydpi": 360, "class": "printer"},
+    "p": {"device": "HP PaintJet", "xdpi": 180, "ydpi": 180, "class": "printer"},
+    "q": {"device": "PostScript", "xdpi": 300, "ydpi": 300, "class": "printer"},
+    "r": {"device": "300 DPI Laser Printer", "xdpi": 300, "ydpi": 300, "class": "printer"},
+    "s": {"device": "PostScript / LaserWriter", "xdpi": 300, "ydpi": 300, "class": "printer"},
+    "t": {"device": "HP ThinkJet", "xdpi": 96, "ydpi": 96, "class": "printer"},
+    "u": {"device": "600 DPI Typesetter", "xdpi": 600, "ydpi": 600, "class": "printer"},
+    "v": {"device": "WYSE 700 / IBM VGA / GENIUS", "xdpi": 91, "ydpi": 91, "class": "screen"},
 }
 
 FONTWARE_CHARSET_CODES: dict[str, str] = {
@@ -154,60 +157,93 @@ FONTWARE_CHARSET_CODES: dict[str, str] = {
     "s": "Symbol / Dingbats",
 }
 
-_FONTWARE_NAME_RE = re.compile(r"^([a-e][a-z])(\d{3})([a-z])([a-v])([a-z0-9])\.([a-z0-9]{1,3})$", re.IGNORECASE)
+_FONTWARE_BITMAP_RE = re.compile(r"^([a-e][a-z])(\d{3})([a-z])([a-v])([a-z0-9])\.([a-z0-9]{1,3})$", re.IGNORECASE)
+_FONTWARE_PS_RE = re.compile(r"^([a-e][a-z])([a-z])([a-v])\.([a-z0-9]{1,3})$", re.IGNORECASE)
 
 
 def build_fontware_filename(
     typeface_key: str,
-    point_size: int,
+    point_size: int | None = 12,
     *,
     charset: str = "g",
-    device_key: str = "e",
+    device_key: str = "v",
     res_or_orient: str = "p",
     ext: str = "vga",
+    postscript: bool = False,
 ) -> str:
-    """Build a canonical 8.3 Bitstream Fontware `ttpppgdr.xxx` filename."""
+    """Build a canonical 8.3 Bitstream Fontware bitmap (`ttpppcdr.xxx`) or PostScript (`ttcd.xxx`) filename."""
     tk = typeface_key.lower().strip()
     if tk not in BITSTREAM_TYPEFACE_KEYS:
         raise ValueError(f"Invalid Bitstream Typeface Key {typeface_key!r} (expected aa..es)")
     dk = device_key.lower().strip()
     if dk not in BITSTREAM_DEVICE_KEYS:
         raise ValueError(f"Invalid Bitstream Device Key {device_key!r} (expected a..v)")
+    cs = (charset.lower().strip() or "g")[0]
+    ex = ext.lower().lstrip(".")[:3] or ("ps" if postscript else "fnt")
+    if postscript or point_size is None:
+        return f"{tk}{cs}{dk}.{ex}"
     if not (1 <= int(point_size) <= 999):
         raise ValueError(f"Point size out of 1..999 range: {point_size}")
-    cs = (charset.lower().strip() or "g")[0]
     ro = (res_or_orient.lower().strip() or "p")[0]
-    ex = ext.lower().lstrip(".")[:3] or "fnt"
     return f"{tk}{int(point_size):03d}{cs}{dk}{ro}.{ex}"
 
 
 def resolve_fontware_filename(filename: str) -> dict[str, Any]:
-    """Parse & resolve a Bitstream Fontware 8.3 `ttpppgdr.xxx` filename into exact metadata."""
+    """Parse & resolve a Bitstream Fontware bitmap (`ttpppcdr.xxx`) or PostScript (`ttcd.xxx`) filename."""
     base = Path(filename).name
-    m = _FONTWARE_NAME_RE.match(base)
-    if not m:
-        raise ValueError(f"Filename {base!r} does not match Bitstream ttpppgdr.xxx convention")
-    tk, ppp, cs, dk, ro, ext = (g.lower() for g in m.groups())
-    if tk not in BITSTREAM_TYPEFACE_KEYS:
-        raise ValueError(f"Unknown Bitstream Typeface Key {tk!r} (valid range aa..es)")
-    if dk not in BITSTREAM_DEVICE_KEYS:
-        raise ValueError(f"Unknown Bitstream Device Key {dk!r} (valid range a..v)")
-    tf_info = BITSTREAM_TYPEFACE_KEYS[tk]
-    dev_info = BITSTREAM_DEVICE_KEYS[dk]
-    return {
-        "filename": base,
-        "typeface_key": tk,
-        "typeface": dict(tf_info),
-        "point_size": int(ppp),
-        "charset_code": cs,
-        "charset": FONTWARE_CHARSET_CODES.get(cs, f"Custom ({cs})"),
-        "device_key": dk,
-        "device": dict(dev_info),
-        "xdpi": dev_info["xdpi"],
-        "ydpi": dev_info["ydpi"],
-        "orientation_or_res": ro,
-        "extension": ext,
-    }
+    m_bmp = _FONTWARE_BITMAP_RE.match(base)
+    if m_bmp:
+        tk, ppp, cs, dk, ro, ext = (g.lower() for g in m_bmp.groups())
+        if tk not in BITSTREAM_TYPEFACE_KEYS:
+            raise ValueError(f"Unknown Bitstream Typeface Key {tk!r} (valid range aa..es)")
+        if dk not in BITSTREAM_DEVICE_KEYS:
+            raise ValueError(f"Unknown Bitstream Device Key {dk!r} (valid range a..v)")
+        tf_info = BITSTREAM_TYPEFACE_KEYS[tk]
+        dev_info = BITSTREAM_DEVICE_KEYS[dk]
+        return {
+            "filename": base,
+            "format_kind": "bitmap",
+            "scalable": False,
+            "typeface_key": tk,
+            "typeface": dict(tf_info),
+            "point_size": int(ppp),
+            "charset_code": cs,
+            "charset": FONTWARE_CHARSET_CODES.get(cs, f"Custom ({cs})"),
+            "device_key": dk,
+            "device": dict(dev_info),
+            "xdpi": dev_info["xdpi"],
+            "ydpi": dev_info["ydpi"],
+            "orientation_or_res": ro,
+            "extension": ext,
+        }
+
+    m_ps = _FONTWARE_PS_RE.match(base)
+    if m_ps:
+        tk, cs, dk, ext = (g.lower() for g in m_ps.groups())
+        if tk not in BITSTREAM_TYPEFACE_KEYS:
+            raise ValueError(f"Unknown Bitstream Typeface Key {tk!r} (valid range aa..es)")
+        if dk not in BITSTREAM_DEVICE_KEYS:
+            raise ValueError(f"Unknown Bitstream Device Key {dk!r} (valid range a..v)")
+        tf_info = BITSTREAM_TYPEFACE_KEYS[tk]
+        dev_info = BITSTREAM_DEVICE_KEYS[dk]
+        return {
+            "filename": base,
+            "format_kind": "postscript",
+            "scalable": True,
+            "typeface_key": tk,
+            "typeface": dict(tf_info),
+            "point_size": None,
+            "charset_code": cs,
+            "charset": FONTWARE_CHARSET_CODES.get(cs, f"Custom ({cs})"),
+            "device_key": dk,
+            "device": dict(dev_info),
+            "xdpi": dev_info["xdpi"],
+            "ydpi": dev_info["ydpi"],
+            "orientation_or_res": "",
+            "extension": ext,
+        }
+
+    raise ValueError(f"Filename {base!r} does not match Bitstream ttpppcdr.xxx or PostScript ttcd.xxx convention")
 
 
 # ---------------------------------------------------------------------------
@@ -358,10 +394,70 @@ def afm_to_width_entry(
 
 WTABLES_WID_MAGIC = b"WTBL"
 WTABLES_WID_VERSION = 0x0310  # GEM/3.1 FNTMERGE.APP clean-room binary table
+WTABLES_MIN_FAMILIES = 1
+WTABLES_MAX_FAMILIES = 8
+WTABLES_MANDATORY_FAMILY = "Swiss"
+
+_STYLE_SUFFIX_RE = re.compile(
+    r"[\s\-]+(bold\s+italic|extra\s+bold|small\s+caps|roman|italic|bold|regular|light|black|condensed|medium)$",
+    re.IGNORECASE,
+)
+
+
+def normalize_wtables_family(face_name: str) -> str:
+    """Extract normalized base typeface family name for WTABLES.WID family-count & Swiss enforcement."""
+    s = str(face_name or "").strip()
+    if not s:
+        return ""
+    while True:
+        ns = _STYLE_SUFFIX_RE.sub("", s).strip()
+        if ns == s:
+            break
+        s = ns
+    low = s.lower()
+    if low == "swiss" or low.startswith("swiss ") or low.startswith("swiss721") or low.startswith("swiss-"):
+        return WTABLES_MANDATORY_FAMILY
+    return s
+
+
+def validate_wtables_families(entries: Sequence[WidthTableEntry]) -> list[str]:
+    """Enforce GEM/3 FNTMERGE WTABLES.WID constraints: 1 <= families <= 8 and Swiss mandatory."""
+    if not entries:
+        raise ValueError("WTABLES.WID requires 1..8 typeface families (got 0)")
+    families: list[str] = []
+    seen_lower: set[str] = set()
+    for e in entries:
+        fam = normalize_wtables_family(e.face_name) or f"Font_{e.font_id}"
+        key = fam.lower()
+        if key not in seen_lower:
+            seen_lower.add(key)
+            families.append(fam)
+    if not (WTABLES_MIN_FAMILIES <= len(families) <= WTABLES_MAX_FAMILIES):
+        raise ValueError(
+            f"WTABLES.WID requires {WTABLES_MIN_FAMILIES}..{WTABLES_MAX_FAMILIES} typeface families "
+            f"(got {len(families)}: {families})"
+        )
+    if WTABLES_MANDATORY_FAMILY.lower() not in seen_lower:
+        raise ValueError(
+            f"WTABLES.WID requires mandatory {WTABLES_MANDATORY_FAMILY!r} family (undeletable; got {families})"
+        )
+    return families
+
+
+def remove_wtables_family(entries: Sequence[WidthTableEntry], family_name: str) -> list[WidthTableEntry]:
+    """Remove a typeface family from WTABLES.WID entries; Swiss is mandatory and undeletable."""
+    target = normalize_wtables_family(family_name).lower()
+    if target == WTABLES_MANDATORY_FAMILY.lower():
+        raise ValueError("Swiss is mandatory and undeletable in WTABLES.WID")
+    kept = [e for e in entries if normalize_wtables_family(e.face_name).lower() != target]
+    validate_wtables_families(kept)
+    return kept
 
 
 def compile_wtables_wid(entries: Sequence[WidthTableEntry]) -> dict[str, Any]:
     """Compile `WidthTableEntry` records into an authentic binary `WTABLES.WID` table with SHA-384 receipt.
+
+    Enforces GEM/3.1 FNTMERGE.APP constraints: 1 <= typeface families <= 8, with Swiss mandatory.
 
     Binary layout (little-endian, also compatible with `decode_wid` declared_size_field at offset 4):
       - Header (64 B):
@@ -378,6 +474,7 @@ def compile_wtables_wid(entries: Sequence[WidthTableEntry]) -> dict[str, Any]:
     """
     if not entries:
         raise ValueError("compile_wtables_wid requires at least one WidthTableEntry")
+    families = validate_wtables_families(entries)
     dir_off = 64
     dir_size = len(entries) * 48
     payload_start = dir_off + dir_size
@@ -423,6 +520,8 @@ def compile_wtables_wid(entries: Sequence[WidthTableEntry]) -> dict[str, Any]:
         "format": "GEM_WTABLES_WID",
         "version": WTABLES_WID_VERSION,
         "entry_count": len(entries),
+        "family_count": len(families),
+        "families": families,
         "size": len(blob),
         "sha384": hashlib.sha384(blob).hexdigest(),
         "data": blob,
@@ -479,36 +578,150 @@ def read_wtables_wid(data: bytes) -> dict[str, Any]:
 
 
 # ---------------------------------------------------------------------------
-# 3. Printer .CNF Configuration Parser & Serializer
+# 3. GEM/3.1 Printer .CNF Parser & Serializer (Canonical Parenthesized + INI)
 # ---------------------------------------------------------------------------
 
+_CNF_DIRECTIVE_RE = re.compile(r"^([A-Z0-9_]+)\s*\(([^)]*)\)$", re.IGNORECASE)
 
-def parse_printer_cnf(data: str | bytes) -> dict[str, Any]:
-    """Parse a GEM / Fontware `.CNF` printer configuration file."""
+
+def encode_cnf_font_attr(*, bold: bool = False, italic: bool = False) -> int:
+    """Encode GEM/3.1 .CNF FONTSPEC/FONT ATTR bitmask: bold | (italic << 2)."""
+    return (1 if bold else 0) | ((1 if italic else 0) << 2)
+
+
+def decode_cnf_font_attr(attr: int) -> dict[str, Any]:
+    """Decode GEM/3.1 .CNF FONTSPEC/FONT ATTR bitmask: bit 0 = bold, bit 2 = italic."""
+    v = int(attr)
+    return {"attr": v, "bold": bool(v & 0x01), "italic": bool(v & 0x04)}
+
+
+def default_cnf_margins(hdpi: int = 300) -> dict[str, int]:
+    """Canonical GEM/3.1 .CNF default MARGINS (XL XR YT YB): XL=XR=0.5*hdpi, YT=YB=0."""
+    side = int(round(0.5 * max(1, int(hdpi))))
+    return {"xl": side, "xr": side, "yt": 0, "yb": 0}
+
+
+def parse_printer_cnf(data: str | bytes, *, hdpi: int = 300) -> dict[str, Any]:
+    """Parse canonical GEM/3.1 parenthesized `.CNF` directives with backward-compatible INI fallback."""
     text = data.decode("ascii", "replace") if isinstance(data, (bytes, bytearray)) else str(data)
     sections: dict[str, dict[str, str]] = {"GLOBAL": {}}
     current = "GLOBAL"
+
+    has_gem31_directives = False
+    has_ini = False
+    margins: dict[str, int] | None = None
+    fontspecs: list[dict[str, Any]] = []
+    fonts: list[dict[str, Any]] = []
+    pfi: bool | str = False
+    psfonts: bool | str = False
+    eoftype = "PC"
+    imgtype = "COMPACT"
+    coltype = "MONO"
+
     for raw_ln in text.splitlines():
-        ln = raw_ln.strip()
-        if not ln or ln.startswith((";", "#")):
+        ln = raw_ln.split(";", 1)[0].strip()
+        if not ln or ln.startswith("#"):
             continue
         if ln.startswith("[") and ln.endswith("]"):
+            has_ini = True
             current = ln[1:-1].strip().upper() or "GLOBAL"
             sections.setdefault(current, {})
             continue
+
+        m_dir = _CNF_DIRECTIVE_RE.match(ln)
+        if m_dir:
+            has_gem31_directives = True
+            kw = m_dir.group(1).upper()
+            toks = m_dir.group(2).replace(",", " ").split()
+            if kw == "MARGINS" and len(toks) >= 4:
+                margins = {
+                    "xl": int(round(float(toks[0]))),
+                    "xr": int(round(float(toks[1]))),
+                    "yt": int(round(float(toks[2]))),
+                    "yb": int(round(float(toks[3]))),
+                }
+            elif kw == "FONTSPEC" and len(toks) >= 5:
+                attr_i = int(toks[3], 0)
+                fontspecs.append({
+                    "file": toks[0],
+                    "id": int(toks[1], 0),
+                    "size": int(toks[2], 0),
+                    "attr": attr_i,
+                    "bold": bool(attr_i & 0x01),
+                    "italic": bool(attr_i & 0x04),
+                    "map": toks[4],
+                })
+            elif kw == "FONT" and len(toks) >= 5:
+                attr_i = int(toks[2], 0)
+                fonts.append({
+                    "name": toks[0],
+                    "id": int(toks[1], 0),
+                    "attr": attr_i,
+                    "bold": bool(attr_i & 0x01),
+                    "italic": bool(attr_i & 0x04),
+                    "map": toks[3],
+                    "resflag": toks[4],
+                })
+            elif kw == "EOFTYPE" and toks:
+                v = toks[0].upper()
+                if v not in ("PC", "MAC"):
+                    raise ValueError(f"Invalid EOFTYPE {v!r} (expected PC or MAC)")
+                eoftype = v
+            elif kw == "IMGTYPE" and toks:
+                v = toks[0].upper()
+                if v not in ("COMPACT", "FAST"):
+                    raise ValueError(f"Invalid IMGTYPE {v!r} (expected COMPACT or FAST)")
+                imgtype = v
+            elif kw == "COLTYPE" and toks:
+                v = toks[0].upper()
+                if v not in ("COLOR", "MONO"):
+                    raise ValueError(f"Invalid COLTYPE {v!r} (expected COLOR or MONO)")
+                coltype = v
+            elif kw == "PFI":
+                pfi = toks[0] if toks else True
+            elif kw == "PSFONTS":
+                psfonts = toks[0] if toks else True
+            continue
+
+        upper_ln = ln.upper()
+        if upper_ln == "PFI":
+            has_gem31_directives = True
+            pfi = True
+            continue
+        if upper_ln == "PSFONTS":
+            has_gem31_directives = True
+            psfonts = True
+            continue
+
         if "=" in ln:
+            has_ini = True
             k, v = ln.split("=", 1)
             sections[current][k.strip().upper()] = v.strip()
+
     flat = {**sections.get("GLOBAL", {})}
     for sec, kv in sections.items():
         if sec != "GLOBAL":
             for k, v in kv.items():
                 flat.setdefault(k, v)
+
+    eff_dpi = int(flat["DPI"]) if flat.get("DPI", "").isdigit() else int(hdpi)
+    eff_margins = margins if margins is not None else default_cnf_margins(eff_dpi)
+    syntax = "GEM_3_1_CNF" if has_gem31_directives else ("LEGACY_INI" if has_ini else "GEM_3_1_CNF")
+
     return {
         "format": "GEM_PRINTER_CNF",
+        "syntax": syntax,
+        "margins": eff_margins,
+        "fontspecs": fontspecs,
+        "fonts": fonts,
+        "pfi": pfi,
+        "psfonts": psfonts,
+        "eoftype": eoftype,
+        "imgtype": imgtype,
+        "coltype": coltype,
         "printer": flat.get("PRINTER", ""),
         "port": flat.get("PORT", "LPT1"),
-        "dpi": int(flat["DPI"]) if flat.get("DPI", "").isdigit() else 300,
+        "dpi": eff_dpi,
         "orientation": flat.get("ORIENTATION", "PORTRAIT").upper(),
         "tray": flat.get("TRAY", "AUTO").upper(),
         "font_dir": flat.get("FONT_DIR", ""),
@@ -517,25 +730,90 @@ def parse_printer_cnf(data: str | bytes) -> dict[str, Any]:
     }
 
 
-def serialize_printer_cnf(cfg: Mapping[str, Any]) -> str:
-    """Serialize a printer config dictionary back to `.CNF` format."""
-    lines = ["; GEM / Fontware Printer Configuration (.CNF)"]
-    if "sections" in cfg and isinstance(cfg["sections"], Mapping):
-        for sec, kv in cfg["sections"].items():
-            if sec != "GLOBAL":
-                lines.append(f"[{sec}]")
-            for k, v in kv.items():
-                lines.append(f"{str(k).upper()}={v}")
+def serialize_printer_cnf(cfg: Mapping[str, Any], *, style: str | None = None) -> str:
+    """Serialize printer configuration to canonical GEM/3.1 parenthesized `.CNF` (or legacy INI)."""
+    gem31_keys = {"margins", "fontspecs", "fonts", "pfi", "psfonts", "eoftype", "imgtype", "coltype", "hdpi"}
+    legacy_keys = {"PRINTER", "PORT", "ORIENTATION", "TRAY", "FONT_DIR", "DOWNLOAD_LIMIT_KB", "sections"}
+    has_gem31 = any(k in cfg or k.upper() in cfg for k in gem31_keys)
+    has_legacy_only = (not has_gem31) and any(k in cfg or k.lower() in cfg for k in legacy_keys)
+
+    if style == "ini" or (style is None and has_legacy_only):
+        lines = ["; GEM / Fontware Printer Configuration (.CNF)"]
+        if "sections" in cfg and isinstance(cfg["sections"], Mapping):
+            for sec, kv in cfg["sections"].items():
+                if sec != "GLOBAL":
+                    lines.append(f"[{sec}]")
+                for k, v in kv.items():
+                    lines.append(f"{str(k).upper()}={v}")
+        else:
+            for k in ("PRINTER", "PORT", "DPI", "ORIENTATION", "TRAY", "FONT_DIR", "DOWNLOAD_LIMIT_KB"):
+                val = cfg.get(k) or cfg.get(k.lower())
+                if val is not None and val != "":
+                    lines.append(f"{k}={val}")
+        return "\r\n".join(lines) + "\r\n"
+
+    hdpi = int(cfg.get("hdpi") or cfg.get("dpi") or cfg.get("DPI") or 300)
+    m_in = cfg.get("margins")
+    if isinstance(m_in, Mapping):
+        xl = int(m_in.get("xl", int(round(0.5 * hdpi))))
+        xr = int(m_in.get("xr", int(round(0.5 * hdpi))))
+        yt = int(m_in.get("yt", 0))
+        yb = int(m_in.get("yb", 0))
+    elif isinstance(m_in, (list, tuple)) and len(m_in) >= 4:
+        xl, xr, yt, yb = (int(m_in[0]), int(m_in[1]), int(m_in[2]), int(m_in[3]))
     else:
-        for k in ("PRINTER", "PORT", "DPI", "ORIENTATION", "TRAY", "FONT_DIR", "DOWNLOAD_LIMIT_KB"):
-            val = cfg.get(k) or cfg.get(k.lower())
-            if val is not None and val != "":
-                lines.append(f"{k}={val}")
+        dm = default_cnf_margins(hdpi)
+        xl, xr, yt, yb = dm["xl"], dm["xr"], dm["yt"], dm["yb"]
+
+    lines = [
+        "; GEM/3.1 Printer Configuration (.CNF)",
+        f"MARGINS ({xl} {xr} {yt} {yb})",
+    ]
+    if cfg.get("eoftype"):
+        ev = str(cfg["eoftype"]).upper()
+        if ev not in ("PC", "MAC"):
+            raise ValueError(f"Invalid EOFTYPE {ev!r} (expected PC or MAC)")
+        lines.append(f"EOFTYPE ({ev})")
+    if cfg.get("imgtype"):
+        iv = str(cfg["imgtype"]).upper()
+        if iv not in ("COMPACT", "FAST"):
+            raise ValueError(f"Invalid IMGTYPE {iv!r} (expected COMPACT or FAST)")
+        lines.append(f"IMGTYPE ({iv})")
+    if cfg.get("coltype"):
+        cv = str(cfg["coltype"]).upper()
+        if cv not in ("COLOR", "MONO"):
+            raise ValueError(f"Invalid COLTYPE {cv!r} (expected COLOR or MONO)")
+        lines.append(f"COLTYPE ({cv})")
+
+    pfi_val = cfg.get("pfi")
+    if pfi_val is True:
+        lines.append("PFI")
+    elif isinstance(pfi_val, str) and pfi_val.strip():
+        lines.append(f"PFI ({pfi_val.strip()})")
+
+    ps_val = cfg.get("psfonts")
+    if ps_val is True:
+        lines.append("PSFONTS")
+    elif isinstance(ps_val, str) and ps_val.strip():
+        lines.append(f"PSFONTS ({ps_val.strip()})")
+
+    for fs in cfg.get("fontspecs") or ():
+        attr = int(fs["attr"]) if "attr" in fs else encode_cnf_font_attr(
+            bold=bool(fs.get("bold")), italic=bool(fs.get("italic"))
+        )
+        lines.append(f"FONTSPEC ({fs['file']} {int(fs['id'])} {int(fs['size'])} {attr} {fs.get('map', 'GEM')})")
+
+    for ft in cfg.get("fonts") or ():
+        attr = int(ft["attr"]) if "attr" in ft else encode_cnf_font_attr(
+            bold=bool(ft.get("bold")), italic=bool(ft.get("italic"))
+        )
+        lines.append(f"FONT ({ft['name']} {int(ft['id'])} {attr} {ft.get('map', 'GEM')} {ft.get('resflag', 'RESIDENT')})")
+
     return "\r\n".join(lines) + "\r\n"
 
 
 # ---------------------------------------------------------------------------
-# 4. ASSIGN.SYS (p/r/R/S) + NVDI.INF 5-Cache + CHECK_FONTS=1 Validator
+# 4. ASSIGN.SYS (p/r/R/S + All Tens Endpoints + GINSTALL) & NVDI.INF 3/5
 # ---------------------------------------------------------------------------
 
 ASSIGN_SYS_LOAD_FLAGS: dict[str, str] = {
@@ -548,23 +826,209 @@ ASSIGN_SYS_LOAD_FLAGS: dict[str, str] = {
 
 
 def classify_assign_sys_band(dev_id: int) -> str:
-    if 1 <= dev_id <= 9:
+    """Classify canonical GEM GDOS / NVDI ASSIGN.SYS device ID bands including all tens endpoints."""
+    d = int(dev_id)
+    if 1 <= d <= 10:
         return "screen"
-    if 11 <= dev_id <= 19:
+    if 11 <= d <= 20:
         return "plotter"
-    if 21 <= dev_id <= 29:
+    if 21 <= d <= 30:
         return "printer"
-    if 31 <= dev_id <= 39:
+    if 31 <= d <= 40:
         return "metafile"
-    if 41 <= dev_id <= 49:
-        return "camera_or_svg"
-    if 51 <= dev_id <= 59:
+    if 41 <= d <= 50:
+        return "camera_polaroid_palette"
+    if 51 <= d <= 60:
         return "tablet"
-    if 61 <= dev_id <= 69:
+    if 61 <= d <= 70:
         return "memory"
-    if 91 <= dev_id <= 99:
+    if 81 <= d <= 89:
+        return "fax"
+    if 91 <= d <= 99:
         return "img_raster"
     return "custom"
+
+
+def serialize_assign_sys(asys: Mapping[str, Any]) -> str:
+    """Serialize a parsed or staged ASSIGN.SYS dict back to canonical GDOS/NVDI text."""
+    lines: list[str] = []
+    path_v = str(asys.get("path") or "").strip()
+    if path_v:
+        lines.append(f"PATH = {path_v}")
+    for dev in sorted(asys.get("devices") or (), key=lambda d: int(d["device_id"])):
+        did = int(dev["device_id"])
+        flg = str(dev.get("flag") or "")
+        drv = str(dev["driver"]).strip()
+        lines.append(f"{did:02d}{flg} {drv}")
+        for fn in dev.get("fonts") or ():
+            lines.append(str(fn).strip())
+    return "\r\n".join(lines) + ("\r\n" if lines else "")
+
+
+class GInstallStager:
+    """GEM/3 GINSTALL transactional staging helper (stage_add / stage_delete / rollback / commit)."""
+
+    def __init__(self, initial: Mapping[str, Any] | str | bytes | None = None) -> None:
+        if isinstance(initial, (str, bytes, bytearray)):
+            parsed = parse_assign_sys(initial)
+        elif isinstance(initial, Mapping):
+            parsed = {
+                "format": "GEM_ASSIGN_SYS",
+                "path": str(initial.get("path") or ""),
+                "devices": [
+                    {
+                        "device_id": int(d["device_id"]),
+                        "band": classify_assign_sys_band(int(d["device_id"])),
+                        "flag": str(d.get("flag") or ""),
+                        "load_mode": ASSIGN_SYS_LOAD_FLAGS.get(str(d.get("flag") or ""), "unknown"),
+                        "driver": str(d["driver"]),
+                        "fonts": list(d.get("fonts") or ()),
+                    }
+                    for d in (initial.get("devices") or ())
+                ],
+                "warnings": list(initial.get("warnings") or ()),
+            }
+        else:
+            parsed = {"format": "GEM_ASSIGN_SYS", "path": "C:\\GEMSYS\\", "devices": [], "warnings": []}
+        self._committed: dict[str, Any] = self._clone_state(parsed)
+        self._staged_ops: list[dict[str, Any]] = []
+
+    @staticmethod
+    def _clone_state(state: Mapping[str, Any]) -> dict[str, Any]:
+        devs = [
+            {
+                "device_id": int(d["device_id"]),
+                "band": classify_assign_sys_band(int(d["device_id"])),
+                "flag": str(d.get("flag") or ""),
+                "load_mode": ASSIGN_SYS_LOAD_FLAGS.get(str(d.get("flag") or ""), "unknown"),
+                "driver": str(d["driver"]),
+                "fonts": list(d.get("fonts") or ()),
+            }
+            for d in (state.get("devices") or ())
+        ]
+        return {
+            "format": "GEM_ASSIGN_SYS",
+            "path": str(state.get("path") or ""),
+            "device_count": len(devs),
+            "devices": devs,
+            "total_font_entries": sum(len(d["fonts"]) for d in devs),
+            "warnings": list(state.get("warnings") or ()),
+        }
+
+    @property
+    def committed(self) -> dict[str, Any]:
+        return self._clone_state(self._committed)
+
+    @property
+    def pending_ops(self) -> list[dict[str, Any]]:
+        return [dict(op) for op in self._staged_ops]
+
+    def stage_add(
+        self,
+        device_id: int,
+        driver: str,
+        *,
+        flag: str = "",
+        fonts: Sequence[str] = (),
+    ) -> dict[str, Any]:
+        """Stage adding or updating a device/driver/font list without modifying committed ASSIGN.SYS."""
+        did = int(device_id)
+        if not (1 <= did <= 99):
+            raise ValueError(f"GINSTALL device_id out of 1..99 range: {did}")
+        flg = str(flag or "")
+        if flg not in ASSIGN_SYS_LOAD_FLAGS:
+            raise ValueError(f"Invalid ASSIGN.SYS load flag {flg!r}")
+        drv = str(driver or "").strip()
+        if not drv:
+            raise ValueError("GINSTALL stage_add requires a non-empty driver name")
+        op = {
+            "op": "add",
+            "device_id": did,
+            "band": classify_assign_sys_band(did),
+            "flag": flg,
+            "driver": drv,
+            "fonts": [str(f).strip() for f in fonts if str(f).strip()],
+        }
+        self._staged_ops.append(op)
+        return dict(op)
+
+    def stage_delete(self, device_id: int, *, font: str | None = None) -> dict[str, Any]:
+        """Stage removing a device entry (or single font under that device) transactionally."""
+        did = int(device_id)
+        if not (1 <= did <= 99):
+            raise ValueError(f"GINSTALL device_id out of 1..99 range: {did}")
+        op = {"op": "delete", "device_id": did, "font": str(font).strip() if font else None}
+        self._staged_ops.append(op)
+        return dict(op)
+
+    def _apply_ops(self, base: Mapping[str, Any], ops: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+        st = self._clone_state(base)
+        by_id: dict[int, dict[str, Any]] = {int(d["device_id"]): d for d in st["devices"]}
+        for op in ops:
+            did = int(op["device_id"])
+            if op["op"] == "add":
+                existing = by_id.get(did)
+                if existing is not None:
+                    existing["driver"] = str(op["driver"])
+                    existing["flag"] = str(op["flag"])
+                    existing["load_mode"] = ASSIGN_SYS_LOAD_FLAGS.get(existing["flag"], "unknown")
+                    for fn in op.get("fonts") or ():
+                        if fn not in existing["fonts"]:
+                            existing["fonts"].append(fn)
+                else:
+                    by_id[did] = {
+                        "device_id": did,
+                        "band": classify_assign_sys_band(did),
+                        "flag": str(op["flag"]),
+                        "load_mode": ASSIGN_SYS_LOAD_FLAGS.get(str(op["flag"]), "unknown"),
+                        "driver": str(op["driver"]),
+                        "fonts": list(op.get("fonts") or ()),
+                    }
+            elif op["op"] == "delete":
+                if did not in by_id:
+                    raise KeyError(f"GINSTALL delete target device_id {did} not present")
+                fn = op.get("font")
+                if fn:
+                    if fn not in by_id[did]["fonts"]:
+                        raise KeyError(f"GINSTALL delete target font {fn!r} not present on device {did}")
+                    by_id[did]["fonts"].remove(fn)
+                else:
+                    del by_id[did]
+        devs = [by_id[k] for k in sorted(by_id.keys())]
+        st["devices"] = devs
+        st["device_count"] = len(devs)
+        st["total_font_entries"] = sum(len(d["fonts"]) for d in devs)
+        return st
+
+    def preview(self) -> dict[str, Any]:
+        return self._apply_ops(self._committed, self._staged_ops)
+
+    def rollback(self) -> int:
+        dropped = len(self._staged_ops)
+        self._staged_ops.clear()
+        return dropped
+
+    def commit(self, target_path: Path | None = None) -> dict[str, Any]:
+        """Atomically apply all staged ops, serialize ASSIGN.SYS, and optionally persist via temp-file replace."""
+        new_state = self._apply_ops(self._committed, self._staged_ops)
+        applied = len(self._staged_ops)
+        text = serialize_assign_sys(new_state)
+        raw = text.encode("ascii", "replace")
+        if target_path is not None:
+            tp = Path(target_path)
+            tmp = tp.with_suffix(tp.suffix + ".ginstall.tmp")
+            tmp.write_bytes(raw)
+            tmp.replace(tp)
+        self._committed = new_state
+        self._staged_ops.clear()
+        return {
+            "ok": True,
+            "applied_ops": applied,
+            "assign_sys": self._clone_state(self._committed),
+            "text": text,
+            "sha384": hashlib.sha384(raw).hexdigest(),
+            "constitutional": dict(FONT_MERGE_CONSTITUTIONAL),
+        }
 
 
 _ASSIGN_DEV_RE = re.compile(r"^(\d{1,2})([prRS]?)\s+(\S+)$")
@@ -627,9 +1091,27 @@ NVDI_FIVE_CACHES: tuple[str, ...] = (
     "CACHE_MISC",
 )
 
+# Canonical NVDI 3 / NVDI 5 byte-unit cache keys & minimum sizes (bytes)
+NVDI_CANONICAL_CACHES: dict[str, int] = {
+    "ATTRIBUT_CACHE": 8192,
+    "BITMAP_CACHE": 32768,
+    "FILE_CACHE": 32768,
+    "KERNING_CACHE": 8192,
+    "WIDTH_CACHE": 8192,
+}
+
+_LEGACY_TO_CANONICAL_NVDI: dict[str, str] = {
+    "CACHE_MISC": "ATTRIBUT_CACHE",
+    "CACHE_BITMAP": "BITMAP_CACHE",
+    "CACHE_VECTOR": "FILE_CACHE",
+    "CACHE_KERNING": "KERNING_CACHE",
+    "CACHE_WIDTH": "WIDTH_CACHE",
+}
+_CANONICAL_TO_LEGACY_NVDI: dict[str, str] = {v: k for k, v in _LEGACY_TO_CANONICAL_NVDI.items()}
+
 
 def parse_nvdi_inf(data: str | bytes) -> dict[str, Any]:
-    """Parse an `NVDI.INF` configuration file including all 5 NVDI caches and `CHECK_FONTS`."""
+    """Parse canonical NVDI 3/5 byte-key `NVDI.INF` (`*_CACHE`, `FONTPATH`) + legacy `CACHE_*` KB keys."""
     text = data.decode("ascii", "replace") if isinstance(data, (bytes, bytearray)) else str(data)
     kv: dict[str, str] = {}
     for raw_ln in text.splitlines():
@@ -639,23 +1121,70 @@ def parse_nvdi_inf(data: str | bytes) -> dict[str, Any]:
         k, v = ln.split("=", 1)
         kv[k.strip().upper()] = v.strip()
 
+    has_canonical = any(ck in kv for ck in NVDI_CANONICAL_CACHES) or ("FONTPATH" in kv)
+    caches_bytes: dict[str, int] = {}
     caches_kb: dict[str, int] = {}
-    for ck in NVDI_FIVE_CACHES:
-        raw_v = kv.get(ck, "0")
-        try:
-            caches_kb[ck] = max(0, int(raw_v))
-        except ValueError:
-            caches_kb[ck] = 0
+
+    for canon_k, leg_k in _CANONICAL_TO_LEGACY_NVDI.items():
+        if canon_k in kv:
+            try:
+                bval = max(0, int(kv[canon_k]))
+            except ValueError:
+                bval = 0
+            caches_bytes[canon_k] = bval
+            caches_kb[leg_k] = bval // 1024
+        elif leg_k in kv:
+            try:
+                kval = max(0, int(kv[leg_k]))
+            except ValueError:
+                kval = 0
+            caches_kb[leg_k] = kval
+            caches_bytes[canon_k] = kval * 1024
+        else:
+            caches_bytes[canon_k] = 0
+            caches_kb[leg_k] = 0
 
     check_fonts = kv.get("CHECK_FONTS", "0").strip().lower() in ("1", "true", "yes", "on")
+    fontpath = kv.get("FONTPATH") or kv.get("FONT_PATH", "")
     return {
         "format": "NVDI_INF",
+        "syntax": "NVDI_CANONICAL_BYTES" if has_canonical else "LEGACY_CACHE_KB",
+        "caches_bytes": caches_bytes,
+        "total_cache_bytes": sum(caches_bytes.values()),
         "caches_kb": caches_kb,
         "total_cache_kb": sum(caches_kb.values()),
         "check_fonts": check_fonts,
-        "font_path": kv.get("FONT_PATH", ""),
+        "fontpath": fontpath,
+        "font_path": fontpath,
         "raw_keys": kv,
     }
+
+
+def serialize_nvdi_inf(cfg: Mapping[str, Any]) -> str:
+    """Emit canonical NVDI 3/5 `NVDI.INF` with byte-unit cache keys enforcing official minimums."""
+    cb_in = cfg.get("caches_bytes") if isinstance(cfg.get("caches_bytes"), Mapping) else {}
+    ck_in = cfg.get("caches_kb") if isinstance(cfg.get("caches_kb"), Mapping) else {}
+    lines: list[str] = ["; NVDI 3/5 Configuration (NVDI.INF)"]
+    for canon_k, min_bytes in NVDI_CANONICAL_CACHES.items():
+        leg_k = _CANONICAL_TO_LEGACY_NVDI[canon_k]
+        if canon_k in cfg:
+            val = int(cfg[canon_k])
+        elif canon_k in cb_in:
+            val = int(cb_in[canon_k])
+        elif leg_k in cfg:
+            val = int(cfg[leg_k]) * 1024
+        elif leg_k in ck_in:
+            val = int(ck_in[leg_k]) * 1024
+        else:
+            val = min_bytes
+        lines.append(f"{canon_k}={max(min_bytes, val)}")
+    fontpath = str(cfg.get("FONTPATH") or cfg.get("fontpath") or cfg.get("font_path") or "").strip()
+    if fontpath:
+        lines.append(f"FONTPATH={fontpath}")
+    if "check_fonts" in cfg or "CHECK_FONTS" in cfg:
+        cf = cfg.get("CHECK_FONTS") if "CHECK_FONTS" in cfg else cfg.get("check_fonts")
+        lines.append(f"CHECK_FONTS={1 if cf else 0}")
+    return "\r\n".join(lines) + "\r\n"
 
 
 def validate_nvdi_inf(
@@ -665,14 +1194,24 @@ def validate_nvdi_inf(
     font_dir: Path | None = None,
     max_total_cache_kb: int = 4096,
 ) -> dict[str, Any]:
-    """Validate `NVDI.INF` 5-cache budget and run `CHECK_FONTS=1` integrity audit over listed fonts."""
+    """Validate `NVDI.INF` canonical byte minimums, total budget, and `CHECK_FONTS=1` font audit."""
     errors: list[str] = []
     checked_fonts: list[dict[str, Any]] = []
-    caches = nvdi.get("caches_kb") or {}
+    caches_kb = nvdi.get("caches_kb") or {}
+    caches_bytes = nvdi.get("caches_bytes") or {}
     for ck in NVDI_FIVE_CACHES:
-        if ck not in caches:
+        if ck not in caches_kb:
             errors.append(f"missing NVDI cache key: {ck}")
-    total_kb = sum(int(caches.get(ck, 0)) for ck in NVDI_FIVE_CACHES)
+    for canon_k, min_b in NVDI_CANONICAL_CACHES.items():
+        if canon_k in caches_bytes:
+            bval = int(caches_bytes[canon_k])
+        else:
+            leg_k = _CANONICAL_TO_LEGACY_NVDI[canon_k]
+            bval = int(caches_kb.get(leg_k, 0)) * 1024
+        if bval < min_b:
+            errors.append(f"{canon_k}={bval} B below NVDI minimum {min_b} B")
+    total_kb = sum(int(caches_kb.get(ck, 0)) for ck in NVDI_FIVE_CACHES)
+    total_bytes = sum(int(caches_bytes.get(ck, 0)) for ck in NVDI_CANONICAL_CACHES) if caches_bytes else total_kb * 1024
     if total_kb > max_total_cache_kb:
         errors.append(f"total NVDI cache {total_kb} KB exceeds ceiling {max_total_cache_kb} KB")
 
@@ -703,6 +1242,7 @@ def validate_nvdi_inf(
 
     return {
         "ok": len(errors) == 0,
+        "total_cache_bytes": total_bytes,
         "total_cache_kb": total_kb,
         "max_total_cache_kb": max_total_cache_kb,
         "check_fonts_enabled": bool(nvdi.get("check_fonts")),
@@ -831,11 +1371,17 @@ __all__ = [
     "BITSTREAM_DEVICE_KEYS",
     "BITSTREAM_TYPEFACE_KEYS",
     "FONTWARE_CHARSET_CODES",
+    "FONTWARE_STYLE_SUFFIXES",
     "FONT_MERGE_CONSTITUTIONAL",
     "FONT_MERGE_CONTRACT",
+    "GInstallStager",
+    "NVDI_CANONICAL_CACHES",
     "NVDI_FIVE_CACHES",
     "PrintMonSpooler",
     "SpoolJob",
+    "WTABLES_MANDATORY_FAMILY",
+    "WTABLES_MAX_FAMILIES",
+    "WTABLES_MIN_FAMILIES",
     "WTABLES_WID_MAGIC",
     "WTABLES_WID_VERSION",
     "WidthTableEntry",
@@ -843,12 +1389,20 @@ __all__ = [
     "build_fontware_filename",
     "classify_assign_sys_band",
     "compile_wtables_wid",
+    "decode_cnf_font_attr",
+    "default_cnf_margins",
+    "encode_cnf_font_attr",
+    "normalize_wtables_family",
     "parse_afm",
     "parse_assign_sys",
     "parse_nvdi_inf",
     "parse_printer_cnf",
     "read_wtables_wid",
+    "remove_wtables_family",
     "resolve_fontware_filename",
+    "serialize_assign_sys",
+    "serialize_nvdi_inf",
     "serialize_printer_cnf",
     "validate_nvdi_inf",
+    "validate_wtables_families",
 ]

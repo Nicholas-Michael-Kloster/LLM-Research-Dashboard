@@ -88,7 +88,7 @@ OBJECT_TYPE_NAMES: dict[int, str] = {
     G_CICON: "G_CICON",
 }
 
-# Object Flags (bitmask)
+# Object Flags (bitmask, official Atari AES.H including 3D flags - NOT Compendium swap)
 OF_NONE: int = 0x0000
 OF_SELECTABLE: int = 0x0001
 OF_DEFAULT: int = 0x0002
@@ -99,6 +99,48 @@ OF_LASTOB: int = 0x0020
 OF_TOUCHEXIT: int = 0x0040
 OF_HIDETREE: int = 0x0080
 OF_INDIRECT: int = 0x0100
+FL3DNONE: int = 0x0000
+FL3DIND: int = 0x0200   # Official AES.H Indicator (bit 9)
+FL3DBAK: int = 0x0400   # Official AES.H Background (bit 10)
+FL3DACT: int = 0x0600   # Official AES.H Activator (bits 9+10)
+FL3DMASK: int = 0x0600
+
+# AES 3.4/4.0 objc_sysvar (op 48) modes & selectors
+SV_INQUIRE: int = 0
+SV_SET: int = 1
+LK3DIND: int = 1
+LK3DACT: int = 2
+INDBUTCOL: int = 3
+ACTBUTCOL: int = 4
+BACKGRCOL: int = 5
+AD3DVAL: int = 6
+
+# Canonical Digital Research / Atari GEM AES Window Element Flags (AES.H / Balma & Fitler Table 2.2)
+WK_NAME: int = 0x0001
+WK_CLOSER: int = 0x0002
+WK_FULLER: int = 0x0004
+WK_MOVER: int = 0x0008
+WK_INFO: int = 0x0010
+WK_SIZER: int = 0x0020
+WK_UPARROW: int = 0x0040
+WK_DNARROW: int = 0x0080
+WK_VSLIDE: int = 0x0100
+WK_LFARROW: int = 0x0200
+WK_RTARROW: int = 0x0400
+WK_HSLIDE: int = 0x0800
+WK_HOTCLOSEBOX: int = 0x1000
+WK_SMALLER: int = 0x4000
+WK_ALL: int = 0x0FFF
+
+# AES wind_calc request modes
+WC_BORDER: int = 0
+WC_WORK: int = 1
+
+# WDIALOG / NVDI 16.16 fix31 fixed-point constants
+FIX31_ONE: int = 0x10000
+PDLG_DEFAULT_SCALE: int = 0x10000
+PDLG_DEFAULT_CONTRAST: int = 0x10000
+PDLG_DEFAULT_BRIGHTNESS: int = 0x1000
 
 # Object States (bitmask)
 OS_NORMAL: int = 0x0000
@@ -194,11 +236,14 @@ SWM_ENVIRON: int = 8
 SWM_NEWMSG: int = 9
 SWM_AESMSG: int = 10
 
-# GEMDOS Pexec modes
+# GEMDOS Pexec modes, 1990 ARGV sentinel & TOS Malloc fragment cap
 PE_LOADGO: int = 0
 PE_LOAD: int = 3
 PE_GO: int = 4
 PE_BASEPAGE: int = 5
+PE_GO_FREE: int = 6
+ARGV_SENTINEL: int = 0x7F
+GEMDOS_MAX_MALLOC_BLOCKS: int = 20
 
 # XBRA 12-byte wire magic
 XBRA_MAGIC: bytes = b"XBRA"
@@ -323,6 +368,235 @@ def _rect_intersect(
     if x2 <= x1 or y2 <= y1:
         return None
     return (x1, y1, x2 - x1, y2 - y1)
+
+
+def x_mul_div(m1: int, m2: int, d1: int) -> int:
+    """Exact Digital Research / Tim Oren half-up integer scaler: round((m1 * m2) / d1) away from zero."""
+    d = int(d1)
+    if d == 0:
+        raise ZeroDivisionError("x_mul_div divisor d1 must be non-zero")
+    prod = int(m1) * int(m2)
+    if prod == 0:
+        return 0
+    neg = (prod < 0) ^ (d < 0)
+    mag = ((2 * abs(prod)) // abs(d) + 1) // 2
+    return -mag if neg else mag
+
+
+def align_x(x: int) -> int:
+    """Tim Oren vditext.10 16-pixel word snap: (x & ~15) + (16 if (x & 8) else 0)."""
+    v = int(x)
+    return (v & ~0xF) + (0x10 if (v & 0x8) else 0)
+
+
+def rc_constrain(
+    inner: tuple[int, int, int, int],
+    outer: tuple[int, int, int, int],
+) -> tuple[int, int, int, int]:
+    """Constrain inner GRECT within outer GRECT with canonical inner.w > outer.w / inner.h > outer.h guard."""
+    ix, iy, iw, ih = (int(v) for v in inner)
+    ox, oy, ow, oh = (int(v) for v in outer)
+    if iw >= ow:
+        ix = ox
+    elif ix < ox:
+        ix = ox
+    elif ix + iw > ox + ow:
+        ix = ox + ow - iw
+    if ih >= oh:
+        iy = oy
+    elif iy < oy:
+        iy = oy
+    elif iy + ih > oy + oh:
+        iy = oy + oh - ih
+    return (ix, iy, iw, ih)
+
+
+def wind_calc(kind: int, req: int, x: int, y: int, w: int, h: int) -> tuple[int, int, int, int]:
+    """Canonical GEM AES wind_calc honoring all chrome flags with exact WC_WORK <-> WC_BORDER invertibility."""
+    k = int(kind)
+    r = int(req)
+    gx, gy, gw, gh = int(x), int(y), int(w), int(h)
+    has_title = bool(k & (WK_NAME | WK_CLOSER | WK_FULLER | WK_MOVER | WK_SMALLER | WK_HOTCLOSEBOX))
+    title_h = 18 if has_title else 2
+    info_h = 16 if (k & WK_INFO) else 0
+    top = title_h + info_h
+    left = 2
+    right = 14 if (k & (WK_UPARROW | WK_DNARROW | WK_VSLIDE | WK_SIZER)) else 2
+    bottom = 14 if (k & (WK_LFARROW | WK_RTARROW | WK_HSLIDE | WK_SIZER)) else 2
+    if r == WC_WORK:
+        return (gx + left, gy + top, max(0, gw - left - right), max(0, gh - top - bottom))
+    if r == WC_BORDER:
+        return (gx - left, gy - top, max(0, gw) + left + right, max(0, gh) + top + bottom)
+    raise ValueError(f"Invalid wind_calc req {r} (expected WC_BORDER=0 or WC_WORK=1)")
+
+
+def calc_slider_size(seen: int, total: int, *, smallest_sentinel: bool = False) -> int:
+    """Canonical GEM AES proportional slider thumb size (1..1000, or -1 smallest-thumb sentinel)."""
+    s = int(seen)
+    t = int(total)
+    if smallest_sentinel or (s <= 0 and t > 0):
+        return -1
+    if t <= 0 or s >= t:
+        return 1000
+    return min(1000, max(1, (1000 * s) // t))
+
+
+def calc_slider_pos(offset: int, seen: int, total: int) -> int:
+    """Canonical GEM AES proportional slider position (0..1000)."""
+    s = max(0, int(seen))
+    t = max(0, int(total))
+    max_off = max(0, t - s)
+    if max_off <= 0:
+        return 0
+    off = max(0, min(max_off, int(offset)))
+    return min(1000, max(0, (1000 * off) // max(1, max_off)))
+
+
+def calc_slider_offset(pos: int, seen: int, total: int) -> int:
+    """Canonical inverse GEM AES slider position (0..1000) -> document offset."""
+    p = max(0, min(1000, int(pos)))
+    max_off = max(0, int(total) - max(0, int(seen)))
+    return (p * max_off) // 1000
+
+
+def decode_form_exit(ret: int) -> tuple[int, bool]:
+    """Decode GEM AES form_do return word: (exit_obj = ret & 0x7FFF, dblclick = bool(ret & 0x8000))."""
+    raw = int(ret)
+    if raw < 0:
+        return (-1, False)
+    return (raw & 0x7FFF, bool(raw & 0x8000))
+
+
+def button_border_px(ob_flags: int) -> int:
+    """Canonical GEM AES G_BUTTON border thickness: 1 + bool(OF_EXIT) + bool(OF_DEFAULT) (1..3 px)."""
+    fl = int(ob_flags)
+    return 1 + (1 if (fl & OF_EXIT) else 0) + (1 if (fl & OF_DEFAULT) else 0)
+
+
+def dos_to_aes_error(tos_err: int) -> int:
+    """Convert negative GEMDOS error code to positive AES form_error code via -(tos_err + 31)."""
+    raw = int(tos_err)
+    return -(raw + 31) if raw < 0 else raw
+
+
+def encode_idt(t12_24: int = 1, dfmt: int = 2, sep: str | int = "-") -> int:
+    """Encode Atari TOS _IDT cookie: bits 12..15=t12_24 (0=12h,1=24h), bits 8..11=dfmt (0..3), bits 0..7=sep."""
+    t_bits = (1 if int(t12_24) else 0) & 0x0F
+    d_bits = int(dfmt) & 0x0F
+    if d_bits > 3:
+        raise ValueError(f"Invalid _IDT date format {dfmt} (expected 0..3)")
+    if isinstance(sep, str):
+        sep_code = ord(sep[0]) & 0xFF if sep else 0x2F
+    else:
+        sep_code = int(sep) & 0xFF
+    return (t_bits << 12) | (d_bits << 8) | sep_code
+
+
+def decode_idt(val: int) -> dict[str, Any]:
+    """Decode Atari TOS _IDT cookie value into t12_24, dfmt, format name, and separator."""
+    v = int(val) & 0xFFFFFFFF
+    t12_24 = 1 if ((v >> 12) & 0x0F) else 0
+    dfmt = (v >> 8) & 0x0F
+    sep_code = v & 0xFF
+    sep = chr(sep_code) if sep_code != 0 else "/"
+    dfmt_names = {0: "MM/DD/YY", 1: "DD/MM/YY", 2: "YY/MM/DD", 3: "YY/DD/MM"}
+    return {
+        "raw": v,
+        "t12_24": t12_24,
+        "clock_mode": "24h" if t12_24 else "12h",
+        "dfmt": dfmt,
+        "date_format": dfmt_names.get(dfmt, f"CUSTOM_{dfmt}"),
+        "sep_code": sep_code,
+        "sep": sep,
+    }
+
+
+def float_to_fix31(val: float) -> int:
+    """Convert float to WDIALOG/NVDI signed 16.16 fix31 fixed-point integer."""
+    return int(round(float(val) * float(FIX31_ONE)))
+
+
+def fix31_to_float(val: int) -> float:
+    """Convert WDIALOG/NVDI signed 16.16 fix31 fixed-point integer to float."""
+    return float(int(val)) / float(FIX31_ONE)
+
+
+class GemObjcSysvarStore:
+    """AES 3.4/4.0 objc_sysvar (op 48) 3D object appearance & AD3DVAL (hor_3d, ver_3d) state store."""
+
+    def __init__(self, *, hor_3d: int = 2, ver_3d: int = 2) -> None:
+        self._vars: dict[int, tuple[int, int]] = {
+            LK3DIND: (1, 0),
+            LK3DACT: (1, 1),
+            INDBUTCOL: (8, 0),
+            ACTBUTCOL: (8, 0),
+            BACKGRCOL: (8, 0),
+            AD3DVAL: (max(0, int(hor_3d)), max(0, int(ver_3d))),
+        }
+
+    def objc_sysvar(self, mode: int, which: int, in1: int = 0, in2: int = 0) -> dict[str, Any]:
+        """AES op 48 objc_sysvar(mode, which, in1, in2): mode=0 inquire, mode=1 set; AD3DVAL=(hor_3d, ver_3d)."""
+        m = int(mode)
+        w = int(which)
+        if w not in self._vars:
+            return {"ok": False, "ret": 0, "error": f"Unknown objc_sysvar selector {w}", "out1": 0, "out2": 0}
+        if m == SV_INQUIRE:
+            o1, o2 = self._vars[w]
+            rec: dict[str, Any] = {
+                "ok": True,
+                "ret": 1,
+                "mode": m,
+                "which": w,
+                "out1": o1,
+                "out2": o2,
+                "constitutional": CONSTITUTIONAL_INVARIANTS,
+            }
+            if w == AD3DVAL:
+                rec["hor_3d"] = o1
+                rec["ver_3d"] = o2
+            return rec
+        if m == SV_SET:
+            if w == AD3DVAL:
+                o1, o2 = self._vars[w]
+                return {
+                    "ok": False,
+                    "ret": 0,
+                    "mode": m,
+                    "which": w,
+                    "read_only": True,
+                    "error": "AD3DVAL (6) is inquire-only in AES 3.4/4.0",
+                    "out1": o1,
+                    "out2": o2,
+                    "hor_3d": o1,
+                    "ver_3d": o2,
+                }
+            self._vars[w] = (int(in1), int(in2))
+            o1, o2 = self._vars[w]
+            return {
+                "ok": True,
+                "ret": 1,
+                "mode": m,
+                "which": w,
+                "out1": o1,
+                "out2": o2,
+                "constitutional": CONSTITUTIONAL_INVARIANTS,
+            }
+        return {"ok": False, "ret": 0, "error": f"Invalid objc_sysvar mode {m} (expected 0 or 1)", "out1": 0, "out2": 0}
+
+
+_DEFAULT_OBJC_SYSVAR = GemObjcSysvarStore()
+
+
+def objc_sysvar(
+    mode: int,
+    which: int,
+    in1: int = 0,
+    in2: int = 0,
+    *,
+    store: GemObjcSysvarStore | None = None,
+) -> dict[str, Any]:
+    """Module-level AES op 48 objc_sysvar(mode, which, in1, in2) wrapper."""
+    return (store or _DEFAULT_OBJC_SYSVAR).objc_sysvar(mode, which, in1, in2)
 
 
 # ---------------------------------------------------------------------------
@@ -1023,8 +1297,15 @@ class GemResourceStore:
         return False
 
     @staticmethod
-    def rsrc_obfix(tree: GemObjectTree, idx: int, *, char_w: int = 8, char_h: int = 16) -> bool:
-        """Convert character-grid encoded coordinates (low byte=chars, high byte=signed fine px) to pixels."""
+    def rsrc_obfix(
+        tree: GemObjectTree,
+        idx: int,
+        *,
+        char_w: int = 8,
+        char_h: int = 16,
+        desktop_w: int = 1080,
+    ) -> bool:
+        """Convert char-grid coords to pixels with canonical ob_width == 80 -> desktop_w rule."""
         if not (0 <= idx < len(tree.objects)):
             return False
 
@@ -1038,7 +1319,7 @@ class GemResourceStore:
         ob = tree.objects[idx]
         ob.ob_x = _fix(ob.ob_x, char_w)
         ob.ob_y = _fix(ob.ob_y, char_h)
-        ob.ob_w = _fix(ob.ob_w, char_w)
+        ob.ob_w = int(desktop_w) if ob.ob_w == 80 else _fix(ob.ob_w, char_w)
         ob.ob_h = _fix(ob.ob_h, char_h)
         return True
 
@@ -1050,6 +1331,7 @@ class GemResourceStore:
         tree_name: str = "RSH_FIXED",
         char_w: int = 8,
         char_h: int = 16,
+        desktop_w: int = 1080,
     ) -> dict[str, Any]:
         """AES 4.0 rsrc_rcfix (op 115): load raw .RSH objects and fix char-grid coords to pixels."""
         if not rsh_objects:
@@ -1080,7 +1362,7 @@ class GemResourceStore:
                 name=str(raw.get("name") or ""),
             )
         for i in range(len(tree.objects)):
-            self.rsrc_obfix(tree, i, char_w=char_w, char_h=char_h)
+            self.rsrc_obfix(tree, i, char_w=char_w, char_h=char_h, desktop_w=desktop_w)
         self.trees[int(tree_idx)] = tree
         self.loaded = True
         compact = tree.to_compact_ai_dict()
@@ -1405,20 +1687,29 @@ class GemApplBus:
             9: (1, 1, 1, 1),        # menu_attach / menu_popup / scrolling
             10: (0x003F, 1, 1, 1),  # MultiTOS shel_write modes
             11: (0x01FF, 0x0007, 0x0003, 0),  # WF_* + try-lock wind_update + M_SAVE/M_RESTORE
-            12: (0x01FF, 0x0003, 1, 0),       # WM_UNTOPPED/ONTOP/BOTTOMED/ICONIFY/SHADED/AP_TERM
-            13: (1, 1, 1, 1),       # G_CICON + OF_INDIRECT
+            12: (0x03FF, 0x0003, 1, 0),       # WM_NEWTOP..WM_UNICONIFY + bit 9 (0x0200) WM_ALLICONIFY
+            13: (1, 1, 1, 1),       # Real 3D objects (FL3DIND/BAK/ACT), objc_sysvar(48) + AD3DVAL, GDOS TEDINFO, G_CICON/OF_INDIRECT
             14: (1, 1, 1, 1),       # form_keybd / form_button / flydial
         }
         vals = table.get(int(info_type))
         if vals is None:
             return {"ok": False, "supported": False, "type": int(info_type), "out": [0, 0, 0, 0]}
-        rec = {
+        rec: dict[str, Any] = {
             "ok": True,
             "supported": True,
             "type": int(info_type),
             "out": list(vals),
             "constitutional": CONSTITUTIONAL_INVARIANTS,
         }
+        if int(info_type) == 12:
+            rec["capabilities"] = {"wm_alliconify": True, "msg_bitmask": 0x03FF}
+        elif int(info_type) == 13:
+            rec["capabilities"] = {
+                "objects_3d": True,
+                "objc_sysvar": True,
+                "ad3dval": True,
+                "fl3d_flags": {"FL3DIND": FL3DIND, "FL3DBAK": FL3DBAK, "FL3DACT": FL3DACT},
+            }
         rec["sha384"] = canonical_sha384({"type": int(info_type), "out": list(vals)})
         return rec
 
@@ -1435,6 +1726,27 @@ class GemApplBus:
 # ---------------------------------------------------------------------------
 # Mechanism 3: Direct-Manipulation Graphics (graf_rubberbox / dragbox / watchbox)
 # ---------------------------------------------------------------------------
+
+class Xgrf2BoxFrame(tuple):
+    """4-tuple (x, y, w, h) GEM 2.0 xgrf_2box frame carrying corner-bracket vs full-box geometry."""
+
+    corners_only: bool
+    mode: str
+    segments: tuple[tuple[tuple[int, int], tuple[int, int]], ...]
+
+    def __new__(
+        cls,
+        rect: tuple[int, int, int, int],
+        *,
+        corners_only: bool = False,
+        segments: tuple[tuple[tuple[int, int], tuple[int, int]], ...] = (),
+    ) -> Xgrf2BoxFrame:
+        inst = super().__new__(cls, rect)
+        inst.corners_only = bool(corners_only)
+        inst.mode = "corners" if corners_only else "box"
+        inst.segments = segments
+        return inst
+
 
 class GrafDirectManipulation:
     """AES Graphics Library direct-manipulation engine (Ch. 2, pp. 112-119)."""
@@ -1645,22 +1957,46 @@ class GrafDirectManipulation:
         cnt: int,
         xstep: int,
         ystep: int,
-        doubled: bool = False,
-    ) -> list[tuple[int, int, int, int]]:
-        """GEM/2 xgrf_2box: generate bounded animation box trail frames."""
-        frames: list[tuple[int, int, int, int]] = []
-        cw, ch = int(w), int(h)
-        for _ in range(max(1, min(32, int(cnt)))):
-            if corners:
-                rx, ry = int(xc), int(yc)
+        doubled: bool | int = False,
+    ) -> list[Xgrf2BoxFrame]:
+        """Canonical GEM 2.0 xgrf_2box: corners=1 draws corner brackets only; doubled=1 doubles step count (2*cnt)."""
+        base_cnt = max(1, min(32, int(cnt)))
+        is_doubled = bool(doubled)
+        total_steps = base_cnt * 2 if is_doubled else base_cnt
+        corners_only = bool(corners)
+        frames: list[Xgrf2BoxFrame] = []
+        for i in range(total_steps):
+            if is_doubled:
+                cw = max(1, int(w) + i * int(xstep))
+                ch = max(1, int(h) + i * int(ystep))
             else:
-                rx, ry = int(xc) - cw // 2, int(yc) - ch // 2
-            fr = (rx, ry, max(1, cw), max(1, ch))
-            frames.append(fr)
-            if doubled:
-                frames.append((fr[0] + 2, fr[1] + 2, fr[2], fr[3]))
-            cw += 2 * int(xstep)
-            ch += 2 * int(ystep)
+                cw = max(1, int(w) + 2 * i * int(xstep))
+                ch = max(1, int(h) + 2 * i * int(ystep))
+            rx = int(xc) - cw // 2
+            ry = int(yc) - ch // 2
+            if corners_only:
+                arm_x = max(1, min(8, cw // 4))
+                arm_y = max(1, min(8, ch // 4))
+                x2, y2 = rx + cw, ry + ch
+                segs = (
+                    ((rx, ry + arm_y), (rx, ry)),
+                    ((rx, ry), (rx + arm_x, ry)),
+                    ((x2 - arm_x, ry), (x2, ry)),
+                    ((x2, ry), (x2, ry + arm_y)),
+                    ((x2, y2 - arm_y), (x2, y2)),
+                    ((x2, y2), (x2 - arm_x, y2)),
+                    ((rx + arm_x, y2), (rx, y2)),
+                    ((rx, y2), (rx, y2 - arm_y)),
+                )
+            else:
+                x2, y2 = rx + cw, ry + ch
+                segs = (
+                    ((rx, ry), (x2, ry)),
+                    ((x2, ry), (x2, y2)),
+                    ((x2, y2), (rx, y2)),
+                    ((rx, y2), (rx, ry)),
+                )
+            frames.append(Xgrf2BoxFrame((rx, ry, cw, ch), corners_only=corners_only, segments=segs))
         return frames
 
 
@@ -1713,29 +2049,50 @@ class GemFormManager:
         self.active_modal_rect: tuple[int, int, int, int] | None = None
         self.alert_history: list[dict[str, Any]] = []
 
-    def form_center(self, tree: GemObjectTree, *, screen_w: int = 1080, screen_h: int = 620) -> tuple[int, int, int, int]:
+    def form_center(
+        self,
+        tree: GemObjectTree,
+        *,
+        screen_w: int = 1080,
+        screen_h: int = 620,
+        desk_x: int = 0,
+        desk_y: int = 0,
+    ) -> tuple[int, int, int, int]:
+        """Center OBJECT[] dialog inside desktop with desk_y offset and OS_OUTLINED (-3,-3,+6,+6) clip expansion."""
         root = tree.objects[0]
-        cx = max(0, (int(screen_w) - root.ob_w) // 2)
-        cy = max(0, (int(screen_h) - root.ob_h) // 2)
+        cx = int(desk_x) + max(0, (int(screen_w) - root.ob_w) // 2)
+        cy = int(desk_y) + max(0, (int(screen_h) - root.ob_h) // 2)
         root.ob_x, root.ob_y = cx, cy
-        return (cx, cy, root.ob_w, root.ob_h)
+        rx, ry, rw, rh = cx, cy, root.ob_w, root.ob_h
+        if root.ob_state & OS_OUTLINED:
+            rx -= 3
+            ry -= 3
+            rw += 6
+            rh += 6
+        return (rx, ry, rw, rh)
 
     def form_dial(
         self,
         flag: int,
         little_rect: tuple[int, int, int, int],
         big_rect: tuple[int, int, int, int],
+        *,
+        ob_state: int = 0,
+        shadowed: bool = False,
     ) -> dict[str, Any]:
         fl = int(flag)
         keyframes: list[tuple[int, int, int, int]] = []
+        redraw_rect: tuple[int, int, int, int] = tuple(int(v) for v in big_rect)  # type: ignore[assignment]
         if fl == FMD_START:
             self.modal_depth += 1
-            self.active_modal_rect = big_rect
+            self.active_modal_rect = redraw_rect
         elif fl == FMD_GROW:
-            keyframes = GrafDirectManipulation.graf_growbox(little_rect, big_rect, steps=4)
+            keyframes = GrafDirectManipulation.graf_growbox(little_rect, redraw_rect, steps=4)
         elif fl == FMD_SHRINK:
-            keyframes = GrafDirectManipulation.graf_shrinkbox(little_rect, big_rect, steps=4)
+            keyframes = GrafDirectManipulation.graf_shrinkbox(little_rect, redraw_rect, steps=4)
         elif fl == FMD_FINISH:
+            if shadowed or (int(ob_state) & OS_SHADOWED):
+                redraw_rect = (redraw_rect[0], redraw_rect[1], redraw_rect[2] + 2, redraw_rect[3] + 2)
             self.modal_depth = max(0, self.modal_depth - 1)
             if self.modal_depth == 0:
                 self.active_modal_rect = None
@@ -1746,6 +2103,7 @@ class GemFormManager:
             "flag": fl,
             "modal_depth": self.modal_depth,
             "active_modal_rect": list(self.active_modal_rect) if self.active_modal_rect else None,
+            "redraw_rect": list(redraw_rect),
             "keyframes": [list(r) for r in keyframes],
         }
 
@@ -1781,14 +2139,24 @@ class GemFormManager:
         return rec
 
     def form_error(self, err_num: int) -> dict[str, Any]:
+        raw = int(err_num)
+        aes_err = dos_to_aes_error(raw)
         msg_map = {
             2: "File or resource not found",
+            3: "Path not found",
+            4: "No more file handles",
             5: "Access denied by sandbox policy",
+            6: "Invalid file handle",
             8: "Static memory pool exhausted",
+            9: "Invalid memory block address",
             15: "Invalid device handle or aperture",
+            18: "No more matching files",
         }
-        desc = msg_map.get(int(err_num), f"Kernel status error #{int(err_num)}")
-        return self.form_alert(1, f"[3][GEM System Alert|{desc}][Continue]", trigger=f"form_error:{int(err_num)}")
+        desc = msg_map.get(aes_err, f"Kernel status error #{aes_err}")
+        rec = self.form_alert(1, f"[3][GEM System Alert|{desc}][Continue]", trigger=f"form_error:{aes_err}")
+        rec["aes_err"] = aes_err
+        rec["raw_err"] = raw
+        return rec
 
     def form_keybd(self, tree: GemObjectTree, edit_obj: int, kchar: str | int) -> dict[str, Any]:
         """AES op 55 form_keybd: non-blocking keyboard dispatcher for modeless dialogs."""
@@ -1848,6 +2216,11 @@ class GemFormManager:
             return {"ok": True, "cont": 1, "next_obj": int(obj)}
         return {"ok": True, "cont": 1, "next_obj": 0}
 
+    @staticmethod
+    def decode_exit(ret: int) -> tuple[int, bool]:
+        """Decode form_do return word: (exit_obj = ret & 0x7FFF, dblclick = bool(ret & 0x8000))."""
+        return decode_form_exit(ret)
+
     def form_do(
         self,
         tree: GemObjectTree,
@@ -1855,8 +2228,9 @@ class GemFormManager:
         *,
         click_xy: tuple[int, int] | None = None,
         key_chars: Sequence[str] = (),
+        clicks: int = 1,
     ) -> dict[str, Any]:
-        """Deterministic non-blocking dialog runner returning exit object & final state."""
+        """Deterministic non-blocking dialog runner returning exit object, 0x8000 double-click mask, & final state."""
         edit_idx = int(start_edit_obj)
         cursor = 0
         if 0 <= edit_idx < len(tree.objects) and (tree.objects[edit_idx].ob_flags & OF_EDITABLE):
@@ -1866,7 +2240,7 @@ class GemFormManager:
                 er = tree.objc_edit(edit_idx, ch, cursor, 2)
                 cursor = int(er.get("cursor_idx") or cursor)
 
-        exit_obj = -1
+        raw_exit_obj = -1
         if click_xy is not None:
             hit = tree.objc_find(0, 8, int(click_xy[0]), int(click_xy[1]))
             if hit >= 0:
@@ -1875,16 +2249,20 @@ class GemFormManager:
                     if ob.ob_flags & OF_SELECTABLE:
                         tree.objc_change(hit, ob.ob_state | OS_SELECTED)
                     if ob.ob_flags & (OF_EXIT | OF_TOUCHEXIT):
-                        exit_obj = hit
-        if exit_obj == -1:
+                        is_dbl = int(clicks) >= 2 and bool(ob.ob_flags & OF_TOUCHEXIT)
+                        raw_exit_obj = (hit | 0x8000) if is_dbl else hit
+        if raw_exit_obj == -1:
             # Fall back to OF_DEFAULT button if no exit click supplied
             for i, ob in enumerate(tree.objects):
                 if (ob.ob_flags & OF_DEFAULT) and not (ob.ob_state & OS_DISABLED):
-                    exit_obj = i
+                    raw_exit_obj = i
                     break
+        exit_obj, dblclick = decode_form_exit(raw_exit_obj)
         return {
             "ok": True,
+            "raw_exit_obj": raw_exit_obj,
             "exit_obj": exit_obj,
+            "dblclick": dblclick,
             "exit_name": tree.objects[exit_obj].name if 0 <= exit_obj < len(tree.objects) else "",
             "edit_obj": edit_idx,
             "edit_text": tree.objects[edit_idx].ob_spec if 0 <= edit_idx < len(tree.objects) else "",
@@ -2080,6 +2458,7 @@ _RAW_ISA_SPECS: tuple[dict[str, Any], ...] = (
     _spec("objc_order", "AES", "objc", 45, 0, "objc_order(tree, obj, pos)", "Change z-order among sibling objects"),
     _spec("objc_edit", "AES", "objc", 46, 0, "objc_edit(tree, obj, ch, idx, kind)", "Deterministic editable-field mutation"),
     _spec("objc_change", "AES", "objc", 47, 0, "objc_change(tree, obj, ..., state, redraw)", "Atomic bitmask state update with radio exclusivity"),
+    _spec("objc_sysvar", "AES", "objc", 48, 0, "objc_sysvar(mode, which, in1, in2)", "Query/set AES 3.4/4.0 3D object appearance & AD3DVAL margins"),
     # ---- AES Form Library (50..54) ----
     _spec("form_do", "AES", "form", 50, 0, "form_do(tree, startob)", "Run deterministic dialog step to exit button"),
     _spec("form_dial", "AES", "form", 51, 0, "form_dial(flag, littlerect, bigrect)", "Modal lock reserve/grow/shrink/release"),
@@ -2443,19 +2822,27 @@ class _Aes4Window:
     unshade_rect: tuple[int, int, int, int] = (0, 0, 0, 0)
     toolbar_tree: GemObjectTree | None = None
     toolbar_h: int = 0
+    hslide: int = 0
+    vslide: int = 0
+    hslsize: int = 1000
+    vslsize: int = 1000
     colors: dict[int, int] = field(default_factory=lambda: {0: 0, 1: 1, 2: 0, 3: 4})
 
     def work_rect(self) -> tuple[int, int, int, int]:
         x, y, w, h = self.curr
-        top_h = 18
         if self.shaded:
-            return (x + 2, y + top_h, max(0, w - 4), 0)
+            has_title = bool(self.kind & (WK_NAME | WK_CLOSER | WK_FULLER | WK_MOVER | WK_SMALLER | WK_HOTCLOSEBOX))
+            return (x + 2, y + (18 if has_title else 2), max(0, w - 4), 0)
+        wx, wy, ww, wh = wind_calc(self.kind, WC_WORK, x, y, w, h)
         tb = self.toolbar_h if self.toolbar_tree is not None else 0
-        return (x + 2, y + top_h + tb, max(0, w - 16), max(0, h - top_h - tb - 14))
+        if tb > 0:
+            wy += tb
+            wh = max(0, wh - tb)
+        return (wx, wy, ww, wh)
 
 
 class GemAes4WindowManager:
-    """AES 4.0 / MagiC Window Manager: Try-Lock wind_update, WF_* Chrome, & Smart Redraw."""
+    """AES 4.0 / MagiC Window Manager: Try-Lock wind_update, WF_* Chrome, Sliders, Iconify Grid & Smart Redraw."""
 
     def __init__(
         self,
@@ -2466,6 +2853,7 @@ class GemAes4WindowManager:
         self.ipc_bus = ipc_bus
         self.desktop = desktop
         self.windows: dict[int, _Aes4Window] = {}
+        self._iconify_slots: dict[int, int] = {}
         self._next_wh: int = 1
         self._next_z: int = 1
         self._min_z: int = 1
@@ -2477,6 +2865,28 @@ class GemAes4WindowManager:
         self.update_depth: int = 0
         self.mctrl_owner: int | None = None
         self.mctrl_depth: int = 0
+
+    @staticmethod
+    def wind_calc(kind: int, req: int, x: int, y: int, w: int, h: int) -> tuple[int, int, int, int]:
+        return wind_calc(kind, req, x, y, w, h)
+
+    def iconify_grid_rect(self, slot: int, *, icon_w: int = 72, icon_h: int = 72) -> tuple[int, int, int, int]:
+        """MultiTOS non-overlapping 72x72 iconification grid starting at bottom-left of desktop."""
+        dx, dy, dw, dh = self.desktop
+        cols = max(1, dw // int(icon_w))
+        ix = dx + (int(slot) % cols) * int(icon_w)
+        iy = dy + dh - ((int(slot) // cols) + 1) * int(icon_h)
+        return (ix, iy, int(icon_w), int(icon_h))
+
+    def _alloc_iconify_slot(self, wh: int) -> int:
+        if int(wh) in self._iconify_slots:
+            return self._iconify_slots[int(wh)]
+        used = set(self._iconify_slots.values())
+        slot = 0
+        while slot in used:
+            slot += 1
+        self._iconify_slots[int(wh)] = slot
+        return slot
 
     def wind_update(self, ap_id: int, code: int) -> int:
         """Balanced screen/mouse lock with AES 4.0 0x0100 non-blocking try-lock (257 / 259)."""
@@ -2537,6 +2947,7 @@ class GemAes4WindowManager:
             if self.windows[wh].owner_ap_id == int(ap_id):
                 closed.append(wh)
                 del self.windows[wh]
+                self._iconify_slots.pop(wh, None)
         if self.update_owner == int(ap_id):
             self.update_owner = None
             self.update_depth = 0
@@ -2586,6 +2997,25 @@ class GemAes4WindowManager:
         win = self.windows.get(int(wh))
         if win is None:
             return {"ok": False, "error": f"Unknown window handle {wh}"}
+        if fl == WF_CURRXYWH:
+            rect = args[0] if (len(args) == 1 and isinstance(args[0], (list, tuple))) else args[:4]
+            rx, ry, rw, rh = (int(rect[0]), int(rect[1]), int(rect[2]), int(rect[3]))
+            win.curr = (rx, ry, rw, rh)
+            return {"ok": True, "wh": wh, "curr": list(win.curr)}
+        if fl == WF_HSLIDE:
+            win.hslide = max(0, min(1000, int(args[0])))
+            return {"ok": True, "wh": wh, "hslide": win.hslide}
+        if fl == WF_VSLIDE:
+            win.vslide = max(0, min(1000, int(args[0])))
+            return {"ok": True, "wh": wh, "vslide": win.vslide}
+        if fl == WF_HSLSIZE:
+            raw_sz = int(args[0])
+            win.hslsize = -1 if raw_sz == -1 else max(1, min(1000, raw_sz))
+            return {"ok": True, "wh": wh, "hslsize": win.hslsize}
+        if fl == WF_VSLSIZE:
+            raw_sz = int(args[0])
+            win.vslsize = -1 if raw_sz == -1 else max(1, min(1000, raw_sz))
+            return {"ok": True, "wh": wh, "vslsize": win.vslsize}
         if fl == WF_COLOR:
             elem, val = int(args[0]), int(args[1])
             win.colors[elem] = val
@@ -2603,10 +3033,14 @@ class GemAes4WindowManager:
                 self._post(self.top_wh, WM_ONTOP)
             return {"ok": True, "wh": wh, "top_wh": self.top_wh}
         if fl == WF_ICONIFY:
-            ir = args[0] if args else (self.desktop[0], self.desktop[1] + self.desktop[3] - 72, 72, 72)
+            if args and args[0] is not None:
+                ir = tuple(int(v) for v in args[0])  # type: ignore[assignment]
+            else:
+                slot = self._alloc_iconify_slot(wh)
+                ir = self.iconify_grid_rect(slot)
             if not win.iconified:
                 win.uniconify_rect = win.curr
-            win.curr = tuple(int(v) for v in ir)  # type: ignore[assignment]
+            win.curr = ir  # type: ignore[assignment]
             win.iconified = True
             self._post(wh, WM_ICONIFY, *win.curr)
             return {"ok": True, "wh": wh, "iconified": True, "curr": list(win.curr)}
@@ -2614,6 +3048,7 @@ class GemAes4WindowManager:
             rr = args[0] if args else win.uniconify_rect
             win.curr = tuple(int(v) for v in rr)  # type: ignore[assignment]
             win.iconified = False
+            self._iconify_slots.pop(win.wh, None)
             self._post(wh, WM_UNICONIFY, *win.curr)
             return {"ok": True, "wh": wh, "iconified": False, "curr": list(win.curr)}
         if fl == WF_TOOLBAR:
@@ -2669,21 +3104,101 @@ class GemAes4WindowManager:
             return {"ok": True, "rect": list(win.work_rect())}
         if fl == WF_CURRXYWH:
             return {"ok": True, "rect": list(win.curr)}
+        if fl == WF_HSLIDE:
+            return {"ok": True, "value": win.hslide, "hslide": win.hslide}
+        if fl == WF_VSLIDE:
+            return {"ok": True, "value": win.vslide, "vslide": win.vslide}
+        if fl == WF_HSLSIZE:
+            return {"ok": True, "value": win.hslsize, "hslsize": win.hslsize}
+        if fl == WF_VSLSIZE:
+            return {"ok": True, "value": win.vslsize, "vslsize": win.vslsize}
         return {"ok": False, "error": f"Unsupported wind_get field {fl}"}
 
+    def wind_moved(
+        self,
+        wh: int,
+        rect: tuple[int, int, int, int],
+        *,
+        snap_word: bool = True,
+        constrain_to_desktop: bool = False,
+    ) -> dict[str, Any]:
+        """Handle WM_MOVED with Tim Oren align_x 16px word snap and optional desktop rc_constrain."""
+        win = self.windows.get(int(wh))
+        if win is None:
+            return {"ok": False, "error": f"Unknown window handle {wh}"}
+        rx, ry, rw, rh = (int(v) for v in rect)
+        if snap_word:
+            rx = align_x(rx)
+        out_r = rc_constrain((rx, ry, rw, rh), self.desktop) if constrain_to_desktop else (rx, ry, rw, rh)
+        win.curr = out_r
+        self._post(win.wh, WM_MOVED, *out_r)
+        return {"ok": True, "wh": win.wh, "curr": list(out_r), "word_snapped": snap_word}
+
+    def wind_hslid(
+        self,
+        wh: int,
+        pos: int,
+        *,
+        seen: int | None = None,
+        total: int | None = None,
+        snap_word: bool = True,
+    ) -> dict[str, Any]:
+        """Handle WM_HSLID with canonical proportional offset + align_x 16px horizontal word snap."""
+        win = self.windows.get(int(wh))
+        if win is None:
+            return {"ok": False, "error": f"Unknown window handle {wh}"}
+        p = max(0, min(1000, int(pos)))
+        offset = 0
+        if seen is not None and total is not None and int(total) > 0:
+            raw_off = calc_slider_offset(p, int(seen), int(total))
+            max_off = max(0, int(total) - max(0, int(seen)))
+            offset = min(max_off, align_x(raw_off)) if snap_word else raw_off
+            p = calc_slider_pos(offset, max(0, int(seen)), int(total))
+            win.hslsize = calc_slider_size(int(seen), int(total))
+        win.hslide = p
+        self._post(win.wh, WM_HSLID, p, 0, 0, 0)
+        return {"ok": True, "wh": win.wh, "hslide": p, "hslsize": win.hslsize, "offset": offset, "word_snapped": snap_word}
+
+    def wind_vslid(
+        self,
+        wh: int,
+        pos: int,
+        *,
+        seen: int | None = None,
+        total: int | None = None,
+    ) -> dict[str, Any]:
+        """Handle WM_VSLID with canonical proportional permille slider math."""
+        win = self.windows.get(int(wh))
+        if win is None:
+            return {"ok": False, "error": f"Unknown window handle {wh}"}
+        p = max(0, min(1000, int(pos)))
+        offset = 0
+        if seen is not None and total is not None and int(total) > 0:
+            offset = calc_slider_offset(p, int(seen), int(total))
+            p = calc_slider_pos(offset, max(0, int(seen)), int(total))
+            win.vslsize = calc_slider_size(int(seen), int(total))
+        win.vslide = p
+        self._post(win.wh, WM_VSLID, p, 0, 0, 0)
+        return {"ok": True, "wh": win.wh, "vslide": p, "vslsize": win.vslsize, "offset": offset}
+
     def wind_alliconify(self, ap_id: int, icon_rect: tuple[int, int, int, int] | None = None) -> dict[str, Any]:
-        ir = icon_rect or (self.desktop[0], self.desktop[1] + self.desktop[3] - 72, 72, 72)
+        affected_wins = [w for w in self.windows.values() if w.open and w.owner_ap_id == int(ap_id)]
+        if not affected_wins:
+            return {"ok": False, "iconified_windows": []}
+        if icon_rect is not None:
+            ir = tuple(int(v) for v in icon_rect)  # type: ignore[assignment]
+        else:
+            slot = self._alloc_iconify_slot(affected_wins[0].wh)
+            ir = self.iconify_grid_rect(slot)
         affected: list[int] = []
-        for win in self.windows.values():
-            if win.open and win.owner_ap_id == int(ap_id):
-                if not win.iconified:
-                    win.uniconify_rect = win.curr
-                win.curr = ir
-                win.iconified = True
-                affected.append(win.wh)
-        if affected:
-            self._post(affected[0], WM_ALLICONIFY, *ir)
-        return {"ok": bool(affected), "iconified_windows": affected}
+        for win in affected_wins:
+            if not win.iconified:
+                win.uniconify_rect = win.curr
+            win.curr = ir  # type: ignore[assignment]
+            win.iconified = True
+            affected.append(win.wh)
+        self._post(affected[0], WM_ALLICONIFY, *ir)
+        return {"ok": True, "iconified_windows": affected, "curr": list(ir)}
 
     def wind_click(self, mx: int, my: int) -> dict[str, Any]:
         """Dispatch pointer click respecting WF_BEVENT background click-through & WM_UNTOPPED/WM_ONTOP."""
@@ -2838,6 +3353,7 @@ class SystemCookieJar:
         self.capacity = max(8, int(capacity))
         self._jar: dict[str, int] = {
             "_CPU": 0x0000003C,
+            "_IDT": encode_idt(1, 2, "-"),
             "MagX": 0x00000600,
             "NUCL": 0x00040000,
             "WDBG": 0x00000001,
@@ -3189,33 +3705,78 @@ class FntsFontSelector:
         self.open: bool = False
         self.selected_id: int = self.fonts[0]["id"]
         self.selected_pt: int = 12
+        self.pt_32: int = float_to_fix31(12.0)
         self.ratio: float = 1.0
+        self.ratio_32: int = FIX31_ONE
 
     @classmethod
     def fnts_create(cls, fonts: Sequence[Mapping[str, Any]] | None = None) -> FntsFontSelector:
         return cls(fonts=fonts)
 
-    def fnts_open(self, font_id: int = 1, pt: int = 12) -> dict[str, Any]:
+    def fnts_open(
+        self,
+        font_id: int = 1,
+        pt: int = 12,
+        *,
+        pt_32: int | None = None,
+        ratio_32: int | None = None,
+    ) -> dict[str, Any]:
         self.open = True
         self.selected_id = int(font_id)
-        self.selected_pt = int(pt)
-        return {"ok": True, "open": True, "font_id": self.selected_id, "pt": self.selected_pt}
+        if pt_32 is not None:
+            self.pt_32 = int(pt_32)
+            self.selected_pt = max(1, int(round(fix31_to_float(self.pt_32))))
+        else:
+            self.selected_pt = int(pt)
+            self.pt_32 = float_to_fix31(self.selected_pt)
+        if ratio_32 is not None:
+            self.ratio_32 = int(ratio_32)
+            self.ratio = fix31_to_float(self.ratio_32)
+        return {
+            "ok": True,
+            "open": True,
+            "font_id": self.selected_id,
+            "pt": self.selected_pt,
+            "pt_32": self.pt_32,
+            "ratio": self.ratio,
+            "ratio_32": self.ratio_32,
+        }
 
-    def fnts_do(self, *, select_id: int | None = None, select_pt: int | None = None, confirm: bool = True) -> dict[str, Any]:
+    def fnts_do(
+        self,
+        *,
+        select_id: int | None = None,
+        select_pt: int | None = None,
+        select_pt_32: int | None = None,
+        select_ratio_32: int | None = None,
+        confirm: bool = True,
+    ) -> dict[str, Any]:
         if select_id is not None and any(f["id"] == int(select_id) for f in self.fonts):
             self.selected_id = int(select_id)
-        if select_pt is not None and int(select_pt) > 0:
+        if select_pt_32 is not None and int(select_pt_32) > 0:
+            self.pt_32 = int(select_pt_32)
+            self.selected_pt = max(1, int(round(fix31_to_float(self.pt_32))))
+        elif select_pt is not None and int(select_pt) > 0:
             self.selected_pt = int(select_pt)
+            self.pt_32 = float_to_fix31(self.selected_pt)
+        if select_ratio_32 is not None and int(select_ratio_32) > 0:
+            self.ratio_32 = int(select_ratio_32)
+            self.ratio = fix31_to_float(self.ratio_32)
         info = self.fnts_get_info(self.selected_id)
         rec = {
             "ok": True,
             "confirmed": bool(confirm),
             "font_id": self.selected_id,
             "pt": self.selected_pt,
+            "pt_32": self.pt_32,
+            "ratio": self.ratio,
+            "ratio_32": self.ratio_32,
             "info": info,
             "constitutional": CONSTITUTIONAL_INVARIANTS,
         }
-        rec["sha384"] = canonical_sha384({"font_id": self.selected_id, "pt": self.selected_pt, "confirmed": bool(confirm)})
+        rec["sha384"] = canonical_sha384(
+            {"font_id": self.selected_id, "pt_32": self.pt_32, "ratio_32": self.ratio_32, "confirmed": bool(confirm)}
+        )
         return rec
 
     def fnts_get_info(self, font_id: int) -> dict[str, Any]:
@@ -3225,7 +3786,13 @@ class FntsFontSelector:
         return {}
 
     def fnts_get_style(self) -> dict[str, Any]:
-        return {"font_id": self.selected_id, "pt": self.selected_pt, "ratio": self.ratio}
+        return {
+            "font_id": self.selected_id,
+            "pt": self.selected_pt,
+            "pt_32": self.pt_32,
+            "ratio": self.ratio,
+            "ratio_32": self.ratio_32,
+        }
 
     def fnts_close(self) -> bool:
         self.open = False
@@ -3256,6 +3823,11 @@ class PdlgPrintDialog:
             "page_size": "A4",
             "orientation": "portrait",
             "dpi": 300,
+            "mode_hdpi": 300,
+            "mode_vdpi": 300,
+            "scale": PDLG_DEFAULT_SCALE,
+            "contrast": PDLG_DEFAULT_CONTRAST,
+            "brightness": PDLG_DEFAULT_BRIGHTNESS,
             "copies": 1,
             "page_from": 1,
             "page_to": 1,
@@ -3265,11 +3837,22 @@ class PdlgPrintDialog:
         dev = str(settings.get("device") or "GEM_METAFILE_31")
         if dev not in self.VALID_DEVICES:
             dev = "GEM_METAFILE_31"
+        base_dpi = max(72, min(2400, int(settings.get("dpi") or 300)))
+        hdpi = max(72, min(2400, int(settings.get("mode_hdpi") or base_dpi)))
+        vdpi = max(72, min(2400, int(settings.get("mode_vdpi") or base_dpi)))
+        scale_v = int(settings.get("scale", PDLG_DEFAULT_SCALE))
+        contrast_v = int(settings.get("contrast", PDLG_DEFAULT_CONTRAST))
+        brightness_v = int(settings.get("brightness", PDLG_DEFAULT_BRIGHTNESS))
         validated = {
             "device": dev,
             "page_size": str(settings.get("page_size") or "A4"),
             "orientation": "landscape" if str(settings.get("orientation")) == "landscape" else "portrait",
-            "dpi": max(72, min(1200, int(settings.get("dpi") or 300))),
+            "dpi": hdpi,
+            "mode_hdpi": hdpi,
+            "mode_vdpi": vdpi,
+            "scale": max(0x0000199A, min(0x000A0000, scale_v)),
+            "contrast": max(0, min(0x00020000, contrast_v)),
+            "brightness": max(0, min(0x00020000, brightness_v)),
             "copies": max(1, min(99, int(settings.get("copies") or 1))),
             "page_from": max(1, int(settings.get("page_from") or 1)),
             "page_to": max(1, int(settings.get("page_to") or 1)),
@@ -3286,7 +3869,12 @@ class PdlgPrintDialog:
 
     def pdlg_do(self, updates: Mapping[str, Any] | None = None, *, action: str = "PRINT") -> dict[str, Any]:
         if updates is not None:
-            self.settings = self.pdlg_validate_settings({**self.settings, **updates})
+            merged = {**self.settings, **updates}
+            if "dpi" in updates and "mode_hdpi" not in updates:
+                merged["mode_hdpi"] = updates["dpi"]
+            if "dpi" in updates and "mode_vdpi" not in updates:
+                merged["mode_vdpi"] = updates["dpi"]
+            self.settings = self.pdlg_validate_settings(merged)
         rec = {
             "ok": True,
             "action": str(action).upper(),
@@ -3596,8 +4184,222 @@ class GemdosBasepage:
     exit_code: int | None = None
 
 
+def tim_oren_dos_error(tos_err: int) -> int:
+    """Tim Oren gemdos.15 PC-DOS form_error translation (tos_err > -50 -> -(tos_err + 31), else verbatim)."""
+    err = int(tos_err)
+    if -50 < err < 0:
+        return -(err + 31)
+    return err
+
+
+def tim_oren_form_hot(
+    tree: GemObjectTree,
+    mx: int,
+    my: int,
+    *,
+    root_obj: int = 0,
+) -> dict[str, Any]:
+    """Tim Oren forms.13 maximal-empty-rectangle hot-spot partition (with fixed break_y pxy[2] check)."""
+    if not isinstance(tree, GemObjectTree) or root_obj < 0 or root_obj >= len(tree.objects):
+        raise ValueError(f"Invalid tree or root_obj={root_obj}")
+    rx, ry = tree.objc_offset(root_obj)
+    r_ob = tree.objects[root_obj]
+    root_rect = [rx, ry, int(r_ob.ob_w), int(r_ob.ob_h)]
+    imx, imy = int(mx), int(my)
+
+    def _contains(rect: list[int], px: int, py: int) -> bool:
+        return rect[0] <= px < rect[0] + rect[2] and rect[1] <= py < rect[1] + rect[3]
+
+    def _overlaps(a: list[int], b: list[int]) -> bool:
+        return (
+            a[0] < b[0] + b[2]
+            and a[0] + a[2] > b[0]
+            and a[1] < b[1] + b[3]
+            and a[1] + a[3] > b[1]
+        )
+
+    if not _contains(root_rect, imx, imy):
+        return {
+            "ok": True,
+            "hot_obj": -1,
+            "m1_exit": 0,
+            "hot_rect": list(root_rect),
+            "break_y_fixed": True,
+            "constitutional": CONSTITUTIONAL_INVARIANTS,
+        }
+
+    br_rect = list(root_rect)
+    hit_obj = -1
+    hit_rect = list(root_rect)
+    togl = 0
+
+    def _break_x(ob_r: list[int]) -> bool:
+        ob_x1 = ob_r[0]
+        ob_x2 = ob_r[0] + ob_r[2]
+        if imx < ob_x1:
+            nw = ob_x1 - br_rect[0]
+            if nw < br_rect[2]:
+                br_rect[2] = nw
+            return True
+        if imx >= ob_x2:
+            br_x2 = br_rect[0] + br_rect[2]
+            if ob_x2 > br_rect[0]:
+                br_rect[0] = ob_x2
+                br_rect[2] = br_x2 - ob_x2
+            return True
+        return False
+
+    def _break_y(ob_r: list[int]) -> bool:
+        # Fixes forms.13 line-557 bug (compares my against ob_y1 and ob_y2 == pxy[3]/pxy[2], not pxy[1])
+        ob_y1 = ob_r[1]
+        ob_y2 = ob_r[1] + ob_r[3]
+        if imy < ob_y1:
+            nh = ob_y1 - br_rect[1]
+            if nh < br_rect[3]:
+                br_rect[3] = nh
+            return True
+        if imy >= ob_y2:
+            br_y2 = br_rect[1] + br_rect[3]
+            if ob_y2 > br_rect[1]:
+                br_rect[1] = ob_y2
+                br_rect[3] = br_y2 - ob_y2
+            return True
+        return False
+
+    def _visit(idx: int, ax: int, ay: int, _depth: int) -> bool:
+        nonlocal hit_obj, hit_rect, togl
+        ob = tree.objects[idx]
+        if (ob.ob_flags & OF_HIDETREE) != 0:
+            return False  # Prune hidden subtree
+        ob_r = [ax, ay, int(ob.ob_w), int(ob.ob_h)]
+        if idx != root_obj and (ob.ob_flags & OF_SELECTABLE) != 0 and (ob.ob_state & OS_DISABLED) == 0:
+            if _contains(ob_r, imx, imy):
+                hit_obj = idx
+                hit_rect = list(ob_r)
+            elif _overlaps(br_rect, ob_r):
+                if togl:
+                    if not _break_x(ob_r):
+                        _break_y(ob_r)
+                else:
+                    if not _break_y(ob_r):
+                        _break_x(ob_r)
+                togl ^= 1
+        return True
+
+    tree.map_tree(root_obj, fn=_visit)
+    return {
+        "ok": True,
+        "hot_obj": hit_obj,
+        "m1_exit": 1,
+        "hot_rect": list(hit_rect if hit_obj != -1 else br_rect),
+        "break_y_fixed": True,
+        "constitutional": CONSTITUTIONAL_INVARIANTS,
+    }
+
+
+def _inspect_prg_pure_python(prg_bytes: bytes, text_base: int = 0x00100000) -> dict[str, Any]:
+    """Pure-Python fallback for DRI 0x601A executable validation and TOS relocation fixups."""
+    raw = bytes(prg_bytes)
+    if len(raw) < 28:
+        return {"ok": False, "rc": -66, "error": "Image shorter than 28-byte DRI 0x601A header"}
+    magic, tlen, dlen, blen, slen, res1, prgflags, absflag = struct.unpack_from(">HIIIIIIH", raw, 0)
+    if magic != 0x601A:
+        return {"ok": False, "rc": -66, "error": f"Invalid DRI PRG magic 0x{magic:04X} (expected 0x601A)"}
+    reloc_off = 28 + tlen + dlen + slen
+    if reloc_off > len(raw):
+        return {"ok": False, "rc": -66, "error": "Truncated DRI 0x601A segments"}
+    seg_len = tlen + dlen
+    seg = bytearray(raw[28 : 28 + seg_len])
+    fixups = 0
+    if absflag == 0 and reloc_off + 4 <= len(raw):
+        first_off = struct.unpack_from(">I", raw, reloc_off)[0]
+        roff = reloc_off + 4
+        if first_off != 0:
+            cur = first_off
+            if (cur & 1) != 0 or cur + 4 > seg_len:
+                return {"ok": False, "rc": -66, "error": "Out-of-bounds initial relocation offset"}
+            val = (struct.unpack_from(">I", seg, cur)[0] + text_base) & 0xFFFFFFFF
+            struct.pack_into(">I", seg, cur, val)
+            fixups += 1
+            while roff < len(raw):
+                b = raw[roff]
+                roff += 1
+                if b == 0:
+                    break
+                if b == 1:
+                    cur += 254
+                    continue
+                if (b & 1) != 0:
+                    return {"ok": False, "rc": -66, "error": "Odd relocation delta"}
+                cur += b
+                if (cur & 1) != 0 or cur + 4 > seg_len:
+                    return {"ok": False, "rc": -66, "error": "Out-of-bounds relocation offset"}
+                val = (struct.unpack_from(">I", seg, cur)[0] + text_base) & 0xFFFFFFFF
+                struct.pack_into(">I", seg, cur, val)
+                fixups += 1
+    sym_fmt = 0
+    sym_cnt = 0
+    sym_name = "none"
+    if slen > 0:
+        sym_off = 28 + tlen + dlen
+        if slen >= 48 and raw[sym_off] == 0x07 and raw[sym_off + 1] == 0x01 and ((slen - 48) % 22) == 0:
+            sym_fmt = 2
+            sym_cnt = (slen - 48) // 22
+            sym_name = "MWC-l.out"
+        elif (slen % 14) == 0:
+            sym_fmt = 1
+            sym_cnt = slen // 14
+            sym_name = "DRI-14B"
+    return {
+        "ok": True,
+        "rc": 0,
+        "magic": magic,
+        "magic_hex": f"0x{magic:04X}",
+        "tlen": tlen,
+        "dlen": dlen,
+        "blen": blen,
+        "slen": slen,
+        "prgflags": prgflags,
+        "absflag": absflag,
+        "sym_format": sym_fmt,
+        "sym_format_name": sym_name,
+        "sym_count": sym_cnt,
+        "reloc_offset": reloc_off,
+        "text_base": int(text_base),
+        "fixup_count": fixups,
+        "relocated_len": len(seg),
+        "relocated_preview_hex": bytes(seg[:64]).hex().upper(),
+        "relocated_sha384": hashlib.sha384(bytes(seg)).hexdigest(),
+        "backend": "python",
+        "constitutional": CONSTITUTIONAL_INVARIANTS,
+    }
+
+
+def _validate_prg_image(prg_bytes: bytes, text_base: int = 0x00100000) -> dict[str, Any]:
+    """Validate DRI 0x601A image via native C99 GemdosExecC99 with pure-Python fallback."""
+    try:
+        from .gem_atari_stack import GemdosExecC99
+
+        res = GemdosExecC99().inspect_prg_bytes(prg_bytes, text_base=text_base)
+        res["backend"] = "c99"
+        return res
+    except Exception:
+        return _inspect_prg_pure_python(prg_bytes, text_base=text_base)
+
+
 class GemdosProcessKernel:
-    """GEMDOS Process Isolation Kernel: PD.p_uft[], Fdup/Fforce, Pexec(3->SHA-384->4), etv_*, MD.m_own."""
+    """GEMDOS Process Isolation Kernel: PD.p_uft[], Fdup/Fforce, Pexec(0/3/4/5/6), ARGV 0x7F, etv_*, MD.m_own."""
+
+    PE_LOADGO: int = PE_LOADGO
+    PE_LOAD: int = PE_LOAD
+    PE_GO: int = PE_GO
+    PE_BASEPAGE: int = PE_BASEPAGE
+    PE_GO_FREE: int = PE_GO_FREE
+    ARGV_SENTINEL: int = ARGV_SENTINEL
+    GEMDOS_MAX_MALLOC_BLOCKS: int = GEMDOS_MAX_MALLOC_BLOCKS
+
+    tim_oren_form_hot = staticmethod(tim_oren_form_hot)
+    tim_oren_dos_error = staticmethod(tim_oren_dos_error)
 
     def __init__(self, *, tpa_base: int = 0x00100000) -> None:
         self._next_pid: int = 1
@@ -3630,8 +4432,212 @@ class GemdosProcessKernel:
         bp = self.basepages.get(int(pid))
         if bp is None or not bp.alive:
             return {"ok": False, "error": f"Unknown or dead pid={pid}"}
+        if len(self.arena_blocks_for(int(pid))) >= self.GEMDOS_MAX_MALLOC_BLOCKS:
+            return {
+                "ok": False,
+                "error": f"TOS 20-block Malloc fragment limit reached for pid={pid}",
+                "limit": self.GEMDOS_MAX_MALLOC_BLOCKS,
+            }
         md = self._alloc_md(int(pid), int(size), label=label)
         return {"ok": True, "m_id": md.m_id, "m_start": md.m_start, "m_len": md.m_len, "m_own": md.m_own}
+
+    def mshrink(
+        self,
+        tlen: int,
+        dlen: int,
+        blen: int,
+        *,
+        pid: int | None = None,
+        stack_bytes: int = 0,
+        requested_size: int | None = None,
+    ) -> dict[str, Any]:
+        """GEMDOS Mshrink enforcing minimum TPA size = 0x100 (256B basepage) + tlen + dlen + blen (+ stack)."""
+        t = max(0, int(tlen))
+        d = max(0, int(dlen))
+        b = max(0, int(blen))
+        stk = max(0, int(stack_bytes))
+        min_size = 0x100 + t + d + b + stk
+        if requested_size is not None and int(requested_size) < min_size:
+            return {
+                "ok": False,
+                "error_code": -67,  # EGSBF
+                "error": f"Mshrink requested {int(requested_size)} B < required 0x100 + t + d + b = {min_size} B",
+                "basepage_bytes": 0x100,
+                "min_size": min_size,
+            }
+        final_size = int(requested_size) if requested_size is not None else min_size
+        if pid is not None and int(pid) in self.basepages:
+            bp = self.basepages[int(pid)]
+            bp.p_tlen = t
+            bp.p_dlen = d
+            bp.p_blen = b
+            bp.p_dbase = bp.p_tbase + t
+            bp.p_bbase = bp.p_dbase + d
+            bp.p_hitpa = bp.p_lowtpa + final_size
+            for md in self.arena.values():
+                if md.m_own == int(pid) and md.label == "TPA":
+                    md.m_len = final_size
+                    break
+        rec = {
+            "ok": True,
+            "error_code": 0,
+            "basepage_bytes": 0x100,
+            "tlen": t,
+            "dlen": d,
+            "blen": b,
+            "stack_bytes": stk,
+            "min_size": min_size,
+            "shrunk_size": final_size,
+            "constitutional": CONSTITUTIONAL_INVARIANTS,
+        }
+        rec["sha384"] = canonical_sha384({"t": t, "d": d, "b": b, "size": final_size})
+        return rec
+
+    def pack_argv_env(
+        self,
+        child_name: str,
+        args: Sequence[str],
+        base_env: Mapping[str, str] | Sequence[str] | None = None,
+    ) -> dict[str, Any]:
+        """Pack Atari 1990 0x7F ARGV= environment block and 128-byte command tail."""
+        try:
+            from .gem_atari_stack import GemdosExecC99
+
+            gd = GemdosExecC99()
+            rc, tail, env_bytes = gd.argv_pack(child_name, args, base_env=base_env)
+            if rc == 0:
+                return {
+                    "ok": True,
+                    "rc": rc,
+                    "child_name": str(child_name),
+                    "args": [str(a) for a in args],
+                    "tail": tail,
+                    "tail_len_byte": int(tail[0]),
+                    "sentinel_0x7f": int(tail[0]) == self.ARGV_SENTINEL,
+                    "env_bytes": env_bytes,
+                    "env_len": len(env_bytes),
+                    "backend": "c99",
+                    "constitutional": CONSTITUTIONAL_INVARIANTS,
+                }
+        except Exception:
+            pass
+
+        # Pure-Python bit-identical fallback (Atari 1990 ARGV specification)
+        env_parts: list[bytes] = []
+        if isinstance(base_env, Mapping):
+            raw_entries = [f"{k}={v}" for k, v in base_env.items()]
+        elif base_env is not None:
+            raw_entries = [str(e) for e in base_env]
+        else:
+            raw_entries = []
+        for entry in raw_entries:
+            if not entry or entry.startswith("ARGV="):
+                continue
+            env_parts.append(entry.encode("ascii", errors="ignore") + b"\x00")
+        env_parts.append(b"ARGV=\x00")
+        env_parts.append(str(child_name).encode("ascii", errors="ignore") + b"\x00")
+        for a in args:
+            env_parts.append(str(a).encode("ascii", errors="ignore") + b"\x00")
+        env_parts.append(b"\x00")
+        env_bytes = b"".join(env_parts)
+        if len(env_bytes) & 1:
+            env_bytes += b"\x00"
+
+        tail_arr = bytearray(128)
+        tail_arr[0] = self.ARGV_SENTINEL
+        joined = " ".join(str(a) for a in args).encode("ascii", errors="ignore")[:125]
+        tail_arr[1 : 1 + len(joined)] = joined
+        tail = bytes(tail_arr)
+        return {
+            "ok": True,
+            "rc": 0,
+            "child_name": str(child_name),
+            "args": [str(a) for a in args],
+            "tail": tail,
+            "tail_len_byte": int(tail[0]),
+            "sentinel_0x7f": True,
+            "env_bytes": env_bytes,
+            "env_len": len(env_bytes),
+            "backend": "python",
+            "constitutional": CONSTITUTIONAL_INVARIANTS,
+        }
+
+    def parse_argv_env(
+        self,
+        tail: bytes | bytearray,
+        env_bytes: bytes | bytearray,
+        *,
+        dta_addr: int = 0x00100080,
+        basepage_addr: int = 0x00100000,
+    ) -> dict[str, Any]:
+        """Parse Atari 1990 0x7F ARGV= handshake with DTA-at-0x80 collision detection."""
+        try:
+            from .gem_atari_stack import GemdosExecC99
+
+            gd = GemdosExecC99()
+            parsed = gd.argv_parse(
+                tail,
+                env_bytes,
+                dta_addr=dta_addr,
+                basepage_addr=basepage_addr,
+            )
+            parsed["dta_collides_cmdlin"] = bool(parsed["dta_hazard"])
+            parsed["backend"] = "c99"
+            return parsed
+        except Exception:
+            pass
+
+        raw_tail = bytes(tail)[:128].ljust(128, b"\x00")
+        raw_env = bytearray(env_bytes)
+        dta_hazard = int(dta_addr) == (int(basepage_addr) + 0x80)
+        found_pos = -1
+        pos = 0
+        while pos < len(raw_env) and raw_env[pos] != 0:
+            if raw_env[pos : pos + 5] == b"ARGV=":
+                found_pos = pos
+                raw_env[pos] = 0
+                end_hdr = raw_env.find(b"\x00", pos + 5)
+                pos = (end_hdr + 1) if end_hdr >= 0 else len(raw_env)
+                break
+            nxt = raw_env.find(b"\x00", pos)
+            pos = (nxt + 1) if nxt >= 0 else len(raw_env)
+
+        if found_pos >= 0 and raw_tail[0] == self.ARGV_SENTINEL:
+            out_args: list[str] = []
+            while pos < len(raw_env) and raw_env[pos] != 0:
+                nxt = raw_env.find(b"\x00", pos)
+                if nxt < 0:
+                    nxt = len(raw_env)
+                out_args.append(bytes(raw_env[pos:nxt]).decode("ascii", errors="replace"))
+                pos = nxt + 1
+            return {
+                "ok": True,
+                "rc": 0,
+                "argc": len(out_args),
+                "args": out_args,
+                "used_argv": True,
+                "dta_hazard": dta_hazard,
+                "dta_collides_cmdlin": dta_hazard,
+                "truncated_env_bytes": bytes(raw_env),
+                "backend": "python",
+                "constitutional": CONSTITUTIONAL_INVARIANTS,
+            }
+
+        lim = min(int(raw_tail[0]), 125)
+        slice_b = raw_tail[1 : 1 + lim].split(b"\x00", 1)[0].split(b"\r", 1)[0]
+        fb_args = [tok.decode("ascii", errors="replace") for tok in slice_b.split(b" ") if tok]
+        return {
+            "ok": True,
+            "rc": 0,
+            "argc": len(fb_args),
+            "args": fb_args,
+            "used_argv": False,
+            "dta_hazard": dta_hazard,
+            "dta_collides_cmdlin": dta_hazard,
+            "truncated_env_bytes": bytes(raw_env),
+            "backend": "python",
+            "constitutional": CONSTITUTIONAL_INVARIANTS,
+        }
 
     def fopen(self, pid: int, name: str) -> int:
         bp = self.basepages.get(int(pid))
@@ -3692,31 +4698,47 @@ class GemdosProcessKernel:
         payload_bytes: bytes = b"",
         parent_pid: int = 0,
         basepage: GemdosBasepage | None = None,
+        prg_bytes: bytes | None = None,
+        text_base: int = 0x00100000,
     ) -> dict[str, Any]:
-        """Two-stage GEMDOS Pexec(mode=3 load -> verify_basepage_sha384 -> mode=4 go)."""
+        """GEMDOS Pexec supporting modes 0 (PE_LOADGO), 3 (PE_LOAD), 4 (PE_GO), 5 (PE_BASEPAGE), and 6 (PE_GO_FREE)."""
         md_mode = int(mode)
-        if md_mode == PE_LOAD:
+
+        prg_info: dict[str, Any] | None = None
+        if prg_bytes is not None and md_mode in (PE_LOADGO, PE_LOAD):
+            prg_info = _validate_prg_image(bytes(prg_bytes), text_base=text_base)
+            if not prg_info.get("ok"):
+                return {
+                    "ok": False,
+                    "contract": GEMDOS_ISOLATION_CONTRACT,
+                    "mode": md_mode,
+                    "rc": prg_info.get("rc", -66),
+                    "error": prg_info.get("error", "Invalid DRI 0x601A executable"),
+                    "prg_info": prg_info,
+                    "constitutional": CONSTITUTIONAL_INVARIANTS,
+                }
+
+        if md_mode == PE_BASEPAGE:
             pid = self._next_pid
             self._next_pid += 1
-            raw = bytes(payload_bytes)
-            img_sha = hashlib.sha384(raw).hexdigest()
-            tpa_md = self._alloc_md(pid, max(256, len(raw) + 256), label="TPA")
+            owner = int(parent_pid) if int(parent_pid) in self.basepages else pid
+            tpa_md = self._alloc_md(owner, 2048, label="TPA_BASEPAGE")
             bp = GemdosBasepage(
                 pid=pid,
                 parent_pid=int(parent_pid),
-                path=str(path or "UNTITLED.PRG"),
+                path=str(path or ""),
                 p_lowtpa=tpa_md.m_start,
                 p_hitpa=tpa_md.m_start + tpa_md.m_len,
-                p_tbase=tpa_md.m_start + 256,
-                p_tlen=len(raw),
-                p_dbase=tpa_md.m_start + 256 + len(raw),
+                p_tbase=0,
+                p_tlen=0,
+                p_dbase=0,
                 p_dlen=0,
-                p_bbase=tpa_md.m_start + 256 + len(raw),
+                p_bbase=0,
                 p_blen=0,
-                p_dta=tpa_md.m_start + 128,
+                p_dta=tpa_md.m_start + 0x80,
                 p_env=dict(env or {}),
                 p_cmdlin=str(cmdlin)[:127],
-                image_sha384=img_sha,
+                image_sha384="",
                 verified=False,
                 executed=False,
                 alive=True,
@@ -3725,43 +4747,108 @@ class GemdosProcessKernel:
             return {
                 "ok": True,
                 "contract": GEMDOS_ISOLATION_CONTRACT,
-                "mode": PE_LOAD,
+                "mode": PE_BASEPAGE,
                 "pid": pid,
                 "basepage": bp,
-                "image_sha384": img_sha,
+                "tpa_owner_pid": owner,
+                "dta_collides_cmdlin": bp.p_dta == (bp.p_lowtpa + 0x80),
                 "verified": False,
                 "executed": False,
                 "constitutional": CONSTITUTIONAL_INVARIANTS,
             }
 
-        if md_mode == PE_GO:
+        if md_mode in (PE_LOAD, PE_LOADGO):
+            pid = self._next_pid
+            self._next_pid += 1
+            raw = bytes(prg_bytes) if (prg_bytes is not None and not payload_bytes) else bytes(payload_bytes)
+            img_sha = hashlib.sha384(raw).hexdigest()
+            tlen = int(prg_info["tlen"]) if prg_info is not None else len(raw)
+            dlen = int(prg_info["dlen"]) if prg_info is not None else 0
+            blen = int(prg_info["blen"]) if prg_info is not None else 0
+            alloc_sz = max(256, len(raw) + 256, tlen + dlen + blen + 256)
+            tpa_md = self._alloc_md(pid, alloc_sz, label="TPA")
+            is_loadgo = md_mode == PE_LOADGO
+            bp = GemdosBasepage(
+                pid=pid,
+                parent_pid=int(parent_pid),
+                path=str(path or "UNTITLED.PRG"),
+                p_lowtpa=tpa_md.m_start,
+                p_hitpa=tpa_md.m_start + tpa_md.m_len,
+                p_tbase=tpa_md.m_start + 256,
+                p_tlen=tlen,
+                p_dbase=tpa_md.m_start + 256 + tlen,
+                p_dlen=dlen,
+                p_bbase=tpa_md.m_start + 256 + tlen + dlen,
+                p_blen=blen,
+                p_dta=tpa_md.m_start + 0x80,
+                p_env=dict(env or {}),
+                p_cmdlin=str(cmdlin)[:127],
+                image_sha384=img_sha,
+                verified=is_loadgo,
+                executed=is_loadgo,
+                alive=True,
+            )
+            self.basepages[pid] = bp
+            rec: dict[str, Any] = {
+                "ok": True,
+                "contract": GEMDOS_ISOLATION_CONTRACT,
+                "mode": md_mode,
+                "pid": pid,
+                "basepage": bp,
+                "image_sha384": img_sha,
+                "verified": is_loadgo,
+                "executed": is_loadgo,
+                "dta_collides_cmdlin": bp.p_dta == (bp.p_lowtpa + 0x80),
+                "constitutional": CONSTITUTIONAL_INVARIANTS,
+            }
+            if prg_info is not None:
+                rec["prg_info"] = prg_info
+            if is_loadgo:
+                rec["sha384"] = canonical_sha384({"pid": pid, "mode": PE_LOADGO, "image_sha384": img_sha})
+            return rec
+
+        if md_mode in (PE_GO, PE_GO_FREE):
             if basepage is None or basepage.pid not in self.basepages:
-                return {"ok": False, "error": "Invalid basepage for Pexec(4)"}
+                return {"ok": False, "error": f"Invalid basepage for Pexec({md_mode})"}
             bp = self.basepages[basepage.pid]
-            if not bp.verified:
+            if not bp.verified and (md_mode == PE_GO or bp.p_tlen > 0):
                 return {
                     "ok": False,
-                    "mode": PE_GO,
+                    "mode": md_mode,
                     "pid": bp.pid,
-                    "error": "Pexec(4) refused: SHA-384 verification required before execution",
+                    "error": f"Pexec({md_mode}) refused: SHA-384 verification required before execution",
                     "verified": False,
                     "executed": False,
                 }
+            ownership_transferred = False
+            if md_mode == PE_GO_FREE:
+                for md in self.arena.values():
+                    if md.m_start == bp.p_lowtpa and md.m_own != bp.pid:
+                        md.m_own = bp.pid
+                        ownership_transferred = True
             bp.executed = True
             rec = {
                 "ok": True,
                 "contract": GEMDOS_ISOLATION_CONTRACT,
-                "mode": PE_GO,
+                "mode": md_mode,
                 "pid": bp.pid,
-                "verified": True,
+                "verified": bool(bp.verified),
                 "executed": True,
                 "image_sha384": bp.image_sha384,
                 "constitutional": CONSTITUTIONAL_INVARIANTS,
             }
-            rec["sha384"] = canonical_sha384({"pid": bp.pid, "image_sha384": bp.image_sha384, "executed": True})
+            if md_mode == PE_GO_FREE:
+                rec["ownership_transferred"] = ownership_transferred
+                rec["auto_free_on_pterm"] = True
+            rec["sha384"] = canonical_sha384(
+                {"pid": bp.pid, "mode": md_mode, "image_sha384": bp.image_sha384, "executed": True}
+            )
             return rec
 
-        return {"ok": False, "error": f"Unsupported Pexec mode {md_mode}; use PE_LOAD(3) -> verify -> PE_GO(4)"}
+        return {
+            "ok": False,
+            "error": f"Unsupported Pexec mode {md_mode}; use PE_LOADGO(0), PE_LOAD(3), PE_GO(4), PE_BASEPAGE(5), or PE_GO_FREE(6)",
+        }
 
     def verify_basepage_sha384(self, pid: int, expected_sha384: str) -> dict[str, Any]:
         bp = self.basepages.get(int(pid))
@@ -3859,6 +4946,7 @@ class GemAesKernelRuntime:
         self.tape = GemEventTape()
         self.graf = GrafDirectManipulation()
         self.forms = GemFormManager()
+        self.sysvar = GemObjcSysvarStore()
         self.menus = GemMenuManager(self.ipc_bus)
         self.aes4_wm = GemAes4WindowManager(self.ipc_bus)
         self.events = GemEventScheduler()
@@ -3961,6 +5049,19 @@ class GemAesKernelRuntime:
             idx = int(args[0]) if len(args) >= 1 else 0
             st = int(args[1]) if len(args) >= 2 else OS_SELECTED
             return {"op": name, **self.active_tree.objc_change(idx, st)}
+
+        if name == "objc_sysvar":
+            mode = int(args[0]) if len(args) >= 1 else SV_INQUIRE
+            which = int(args[1]) if len(args) >= 2 else AD3DVAL
+            in1 = int(args[2]) if len(args) >= 3 else 0
+            in2 = int(args[3]) if len(args) >= 4 else 0
+            return {"op": name, **self.sysvar.objc_sysvar(mode, which, in1, in2)}
+
+        if name == "wind_calc":
+            vals = [int(a) for a in args[:6]]
+            while len(vals) < 6:
+                vals.append(0)
+            return {"ok": True, "op": name, "rect": list(wind_calc(*vals))}
 
         if name == "rsrc_ai_tree":
             return {"ok": True, "op": name, "tree": self.active_tree.to_compact_ai_dict()}

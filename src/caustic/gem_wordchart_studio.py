@@ -52,6 +52,186 @@ from .gem_graph_gallery import (
 from .live_hud import LiveHudTracker
 from .telemetry_stats import OnlineLinearRegression
 
+CONSTITUTIONAL_FLAGS: dict[str, bool] = {
+    "advisory_only": True,
+    "clinical_action_authorized": False,
+    "cure_claim": False,
+    "wet_lab_validation_required": True,
+    "sentience_claimed": False,
+    "zoe_clone_claimed": False,
+    "l5_agi_qualified": False,
+}
+
+# ---------------------------------------------------------------------------
+# GEM WordChart (Aug 1987) Canonical 4-Zone Specs, Sizes, Decimal & Layout Math
+# ---------------------------------------------------------------------------
+
+WORDCHART_TOOLKIT_SIZES: tuple[int, ...] = (14, 20, 28, 36, 72)
+WORDCHART_GEM_BORDER_MAX_BYTES: int = 4000
+
+WORDCHART_ZONE_SPECS: dict[str, dict[str, Any]] = {
+    "title": {
+        "label": "Title",
+        "default_size_pt": 36,
+        "bold": True,
+        "italic": True,
+        "style_code": "BI",
+        "default_rows": 1,
+        "max_rows": 2,
+    },
+    "column_heading": {
+        "label": "Column Heading",
+        "default_size_pt": 28,
+        "bold": True,
+        "italic": False,
+        "style_code": "B",
+        "default_rows": 1,
+        "max_rows": 1,
+    },
+    "body": {
+        "label": "Body",
+        "default_size_pt": 20,
+        "bold": False,
+        "italic": False,
+        "style_code": "N",
+        "default_rows": 8,
+        "max_rows": 26,
+    },
+    "footer": {
+        "label": "Footer",
+        "default_size_pt": 20,
+        "bold": False,
+        "italic": True,
+        "style_code": "I",
+        "default_rows": 1,
+        "max_rows": 2,
+    },
+}
+
+DECIMAL_ALIGN_ALLOWED_CHARS: frozenset[str] = frozenset("0123456789 $.,-+")
+
+_NON_BODY_ZONE_PREFIXES: tuple[str, ...] = (
+    "TITLE",
+    "SUBTITLE",
+    "COLUMN HEADING",
+    "COL HEADING",
+    "COL_HEADING",
+    "HEADER",
+    "HEADING",
+    "FOOTER",
+)
+
+
+def validate_zone_row_count(zone_name: str, row_count: int) -> bool:
+    """Validate row count against GEM WordChart 4-zone caps (Title<=2, ColHdr<=1, Body<=26, Footer<=2)."""
+    key = str(zone_name or "").strip().lower().replace(" ", "_")
+    if key not in WORDCHART_ZONE_SPECS:
+        raise KeyError(
+            f"Unknown WordChart zone {zone_name!r}; expected one of {tuple(WORDCHART_ZONE_SPECS.keys())}"
+        )
+    n = int(row_count)
+    return 0 <= n <= int(WORDCHART_ZONE_SPECS[key]["max_rows"])
+
+
+def is_body_zone_style(style_name: str) -> bool:
+    """Return True iff `style_name` belongs to the GEM WordChart Body zone (eligible for decimal alignment)."""
+    sn = str(style_name or "").strip().upper()
+    if not sn:
+        return False
+    for pref in _NON_BODY_ZONE_PREFIXES:
+        if sn == pref or sn.startswith(pref + " ") or sn.startswith(pref + "_"):
+            return False
+    return True
+
+
+def is_decimal_alignable(text: str) -> bool:
+    """GEM WordChart p. 4-15 strict numeric check for decimal-tab alignment.
+
+    Returns True iff stripped text is non-empty, contains at least one ASCII digit,
+    contains at most one decimal point, and every character is in
+    `{0-9, ' ', '$', '.', ',', '-', '+'}` (strings with letters are rejected; pure
+    integers without `.` are accepted and right-aligned onto the decimal column).
+    """
+    raw = str(text or "")
+    stripped = raw.strip()
+    if not stripped:
+        return False
+    if not any("0" <= ch <= "9" for ch in stripped):
+        return False
+    if stripped.count(".") > 1:
+        return False
+    return all(ch in DECIMAL_ALIGN_ALLOWED_CHARS for ch in raw)
+
+
+def compute_decimal_aligned_x(
+    text: str,
+    *,
+    is_body_zone: bool,
+    anchor_x: float,
+    min_x: float,
+    max_x: float,
+    measure_fn: Callable[[str], float],
+) -> float:
+    """Compute horizontal draw coordinate for GEM WordChart p. 4-15 decimal tab alignment.
+
+      - Non-Body zones or non-decimal-alignable strings stay left-aligned at `min_x`.
+      - Strings with `.` align their decimal point onto `anchor_x`.
+      - Pure integers without `.` right-align their trailing digit onto `anchor_x`.
+    """
+    if not is_body_zone or not is_decimal_alignable(text):
+        return float(min_x)
+    s = str(text).strip()
+    total_w = float(measure_fn(s))
+    dot_idx = s.find(".")
+    if dot_idx >= 0:
+        prefix_w = float(measure_fn(s[:dot_idx])) if dot_idx > 0 else 0.0
+        cand_x = float(anchor_x) - prefix_w
+    else:
+        cand_x = float(anchor_x) - total_w
+    upper_x = max(float(min_x), float(max_x) - total_w)
+    return max(float(min_x), min(upper_x, cand_x))
+
+
+def distribute_zone_rows(
+    z_top: float,
+    z_bot: float,
+    row_heights: Sequence[float],
+) -> list[tuple[float, float]]:
+    """GEM WordChart p. 4-19 even vertical row distribution across `[z_top, z_bot]`.
+
+    Returns `[(row_y, row_h), ...]` for `m = len(row_heights)` rows:
+      - When `sum(h_j) < z_bot - z_top`, sets `gap = ((z_bot - z_top) - sum(h_j)) / (m + 1)`
+        so top margin, inter-row spacing, and bottom margin are identically `gap`.
+      - When `sum(h_j) >= z_bot - z_top`, scales row heights proportionally to fit cleanly
+        within `[z_top, z_bot]` with zero overlap or overflow.
+    """
+    m = len(row_heights)
+    if m == 0:
+        return []
+    top = float(z_top)
+    zone_h = max(0.0, float(z_bot) - top)
+    hs = [max(0.0, float(h)) for h in row_heights]
+    total_h = sum(hs)
+    if zone_h <= 1e-12:
+        return [(top, 0.0) for _ in range(m)]
+    if total_h < zone_h:
+        gap = (zone_h - total_h) / float(m + 1)
+        out: list[tuple[float, float]] = []
+        cur = top + gap
+        for h_j in hs:
+            out.append((cur, h_j))
+            cur += h_j + gap
+        return out
+    scale = (zone_h / total_h) if total_h > 1e-12 else 1.0
+    out = []
+    cur = top
+    for h_j in hs:
+        eff_h = h_j * scale
+        out.append((cur, eff_h))
+        cur += eff_h
+    return out
+
+
 # ---------------------------------------------------------------------------
 # Theme-Neutral GTK CSS (Zero `background-color`, Zero Forbidden Surface Hexes)
 # ---------------------------------------------------------------------------
@@ -1150,8 +1330,138 @@ def build_sample_gem_border(
     )
 
 
-def load_gem_border_with_locator(source: str | Path | bytes) -> GemBorderSpec:
-    """Parse a custom `.GEM` border file and extract its Color-0 bottom-layer locator rectangle."""
+def _is_color0_locator_record(
+    rec: Mapping[str, Any],
+    *,
+    active_fill_color: int | None = None,
+    active_line_color: int | None = None,
+) -> bool:
+    """Return True if an atelier object or VDI record represents a Color-0 locator rectangle."""
+    # Case 1: VDI opcode record (`v_bar` = opcode 11, subcode 1)
+    op = rec.get("opcode")
+    op_name = str(rec.get("op", rec.get("name", ""))).strip().lower()
+    if (op == 11 and int(rec.get("subcode", rec.get("gdp_id", -1))) == 1) or op_name == "v_bar":
+        c_val = rec.get("color", rec.get("color_index", rec.get("fill_color", active_fill_color)))
+        if c_val is None:
+            c_val = active_line_color
+        if c_val == 0:
+            return True
+        if str(c_val or "").strip().lower() == "#ffffff":
+            return True
+        return False
+
+    # Case 2: Atelier graphical object dict
+    stroke_c = str(rec.get("stroke", "")).strip().lower()
+    fill_c = str(rec.get("fill", "")).strip().lower()
+    c_idx = rec.get("color_index", rec.get("fill_color", rec.get("color")))
+    is_color0 = (
+        (stroke_c == "#ffffff")
+        or (fill_c == "#ffffff" and not bool(rec.get("hollow", True)))
+        or (c_idx == 0)
+    )
+    if not is_color0:
+        return False
+    kind = str(rec.get("kind", "")).strip().lower()
+    if kind == "rectangle":
+        return abs(float(rec.get("w", 0.0))) > 1.0 and abs(float(rec.get("h", 0.0))) > 1.0
+    if kind in ("quill", "sketch"):
+        pts = rec.get("points", [])
+        if len(pts) in (4, 5):
+            xs = [float(pt["x"]) for pt in pts]
+            ys = [float(pt["y"]) for pt in pts]
+            return (max(xs) - min(xs)) > 1.0 and (max(ys) - min(ys)) > 1.0
+    return False
+
+
+def validate_wordchart_gem_border(
+    data_bytes: bytes | bytearray,
+    records: Sequence[Mapping[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Strict GEM WordChart custom `.GEM` border validation (Aug 1987 specification).
+
+    Verifies BOTH:
+      1. `len(data_bytes) <= 4000` bytes (`WORDCHART_GEM_BORDER_MAX_BYTES`).
+      2. The first graphical element (`idx == 0`) is a Color-0 (`#ffffff` / `v_bar`
+         color index `0`) locator rectangle.
+    """
+    raw = bytes(data_bytes)
+    size_bytes = len(raw)
+    size_ok = size_bytes <= WORDCHART_GEM_BORDER_MAX_BYTES
+    errors: list[str] = []
+    if not size_ok:
+        errors.append(
+            f"GEM border exceeds {WORDCHART_GEM_BORDER_MAX_BYTES}-byte WordChart limit ({size_bytes} bytes)"
+        )
+
+    recs: list[Mapping[str, Any]]
+    if records is None:
+        from .gem_formats.metafile import read_gem_document
+
+        atelier = read_gem_document(raw)
+        recs = list(atelier.get("objects", []))
+    else:
+        recs = list(records)
+
+    first_is_color0_locator = False
+    if not recs:
+        errors.append("GEM border contains no graphical elements")
+    else:
+        # Check if caller provided raw VDI opcode stream (track active fill/line color up to 1st graphic op)
+        is_raw_vdi_stream = any(("opcode" in r or "op" in r) and "kind" not in r for r in recs)
+        if is_raw_vdi_stream:
+            cur_fill_c: int | None = None
+            cur_line_c: int | None = None
+            first_gfx: Mapping[str, Any] | None = None
+            for r in recs:
+                opc = r.get("opcode")
+                opn = str(r.get("op", r.get("name", ""))).strip().lower()
+                if opc == 25 or opn == "vsf_color":
+                    cur_fill_c = int(r.get("color", r.get("color_index", r.get("intin", [0])[0] if isinstance(r.get("intin"), (list, tuple)) and r.get("intin") else 0)))
+                    continue
+                if opc == 17 or opn == "vsl_color":
+                    cur_line_c = int(r.get("color", r.get("color_index", r.get("intin", [0])[0] if isinstance(r.get("intin"), (list, tuple)) and r.get("intin") else 0)))
+                    continue
+                if opc in (6, 7, 8, 9, 11) or opn in ("v_bar", "v_pline", "v_pmarker", "v_gtext", "v_fillarea", "v_gdp"):
+                    first_gfx = r
+                    break
+            if first_gfx is None:
+                errors.append("GEM border VDI record stream contains no graphical primitives")
+            else:
+                first_is_color0_locator = _is_color0_locator_record(
+                    first_gfx, active_fill_color=cur_fill_c, active_line_color=cur_line_c
+                )
+                if not first_is_color0_locator:
+                    errors.append(
+                        "First graphical element (idx == 0) is not a Color-0 (v_bar color index 0) locator rectangle"
+                    )
+        else:
+            first_is_color0_locator = _is_color0_locator_record(recs[0])
+            if not first_is_color0_locator:
+                errors.append(
+                    "First graphical element (idx == 0) is not a Color-0 (#ffffff) locator rectangle"
+                )
+
+    return {
+        "valid": bool(size_ok and first_is_color0_locator),
+        "size_bytes": size_bytes,
+        "max_bytes": WORDCHART_GEM_BORDER_MAX_BYTES,
+        "size_ok": size_ok,
+        "first_element_is_color0_locator": first_is_color0_locator,
+        "errors": errors,
+    }
+
+
+def load_gem_border_with_locator(
+    source: str | Path | bytes,
+    *,
+    strict: bool = False,
+) -> GemBorderSpec:
+    """Parse a custom `.GEM` border file and extract its Color-0 bottom-layer locator rectangle.
+
+    When `strict=True`, enforces GEM WordChart Aug 1987 limits via
+    `validate_wordchart_gem_border` (`<= 4000` bytes and `idx == 0` Color-0 locator).
+    Default `strict=False` preserves backward compatibility with non-strict borders.
+    """
     from .gem_formats.metafile import read_gem_document
 
     if isinstance(source, (bytes, bytearray)):
@@ -1166,6 +1476,11 @@ def load_gem_border_with_locator(source: str | Path | bytes) -> GemBorderSpec:
     cw = max(1.0, float(atelier.get("canvas", {}).get("width", 960)))
     ch = max(1.0, float(atelier.get("canvas", {}).get("height", 600)))
     objs = list(atelier.get("objects", []))
+
+    if strict:
+        vrep = validate_wordchart_gem_border(raw, objs)
+        if not vrep["valid"]:
+            raise ValueError(f"Strict GEM border validation failed for {sname!r}: {'; '.join(vrep['errors'])}")
 
     locator_idx = -1
     locator_rect: tuple[float, float, float, float] | None = None
@@ -2427,21 +2742,41 @@ def _draw_wordchart_blocks_into_rect(
     if raw_total_h > rh and raw_total_h > 1.0:
         fit_scale = max(0.62, font_scale * (rh / raw_total_h) * 0.98)
 
-    # Pre-compute optional vertical band mapping when doc.zone_markers are active
+    # Pre-compute optional vertical band mapping and even distribution when doc.zone_markers are active
     zone_band_for_idx: dict[int, tuple[float, float]] = {}
+    zone_placement_for_idx: dict[int, tuple[float, float]] = {}
     if doc.zone_markers and doc.blocks:
         edges = [0.0] + [zm.y_frac for zm in doc.zone_markers] + [1.0]
         n_zones = len(edges) - 1
         n_blk = len(doc.blocks)
-        for idx_b in range(n_blk):
+        zone_groups: dict[int, list[int]] = {}
+        for idx_b, blk_b in enumerate(doc.blocks):
+            st_b = doc.styles.get(blk_b.style_name) or next(iter(doc.styles.values()))
+            is_free_b = bool(
+                st_b.line.free_form
+                or (blk_b.free_x_frac is not None and blk_b.free_y_frac is not None)
+            )
+            if is_free_b:
+                continue
             z_idx = min(n_zones - 1, int(idx_b * n_zones // max(1, n_blk)))
             zone_band_for_idx[idx_b] = (ry + edges[z_idx] * rh, ry + edges[z_idx + 1] * rh)
+            zone_groups.setdefault(z_idx, []).append(idx_b)
+        for z_idx, blk_indices in zone_groups.items():
+            z_top = ry + edges[z_idx] * rh
+            z_bot = ry + edges[z_idx + 1] * rh
+            row_hs: list[float] = []
+            for bi in blk_indices:
+                st_b = doc.styles.get(doc.blocks[bi].style_name) or next(iter(doc.styles.values()))
+                lh_b = max(11.5, st_b.text.size_pt * 1.28 * fit_scale)
+                row_hs.append(lh_b + 2.0 * st_b.spacing.pad_y_px * fit_scale)
+            distributed = distribute_zone_rows(z_top, z_bot, row_hs)
+            for bi, (row_y, eff_h) in zip(blk_indices, distributed):
+                zone_placement_for_idx[bi] = (row_y, eff_h)
 
     style_keys = list(doc.styles.keys())
     outline_counters: dict[str, int] = {}
     band_parity = 0
     y = float(ry)
-    zone_cursor: dict[int, float] = {}
 
     for idx, blk in enumerate(doc.blocks):
         st = doc.styles.get(blk.style_name) or next(iter(doc.styles.values()))
@@ -2489,13 +2824,8 @@ def _draw_wordchart_blocks_into_rect(
                 bw = max(40.0, rw * 0.46)
                 bx = rx + (0.02 + col_i * 0.50) * rw
                 by = ry + 6.0 + row_i * (box_h + 10.0)
-        elif idx in zone_band_for_idx:
-            z_top, z_bot = zone_band_for_idx[idx]
-            z_key = int(round(z_top * 10.0))
-            zy = zone_cursor.get(z_key, z_top + 2.0)
-            by = zy
-            box_h = min(box_h, max(14.0, z_bot - by - 2.0))
-            zone_cursor[z_key] = by + box_h + max(2.0, sp.space_below_px * fit_scale * 0.6)
+        elif idx in zone_placement_for_idx:
+            by, box_h = zone_placement_for_idx[idx]
             bx = rx + rw * max(0.0, min(0.28, ln.margin_left_frac))
             bw = max(40.0, rw - rw * (max(0.0, ln.margin_left_frac) + max(0.0, ln.margin_right_frac)))
         else:
@@ -2651,17 +2981,19 @@ def _draw_wordchart_blocks_into_rect(
                 c2_max_w = max(24.0, c2_max_w - (10.0 + bl.space_after_px) * fit_scale)
             runs2 = _parse_inline_spans(blk.col2, st2.color_role, st2.bold)
             runs2, w2 = _fit_runs_measured(cr, runs2, st2, c2_max_w, fit_scale)
-            # Decimal-tab alignment when enabled and first numeric token has a decimal point
+            # Strict GEM WordChart p. 4-15 decimal-tab alignment (Body zone + numeric chars only)
             draw_x2 = tx2
             if ln.decimal_tab_frac is not None:
                 plain2 = _strip_markup(blk.col2)
-                dot_idx = plain2.find(".")
-                if dot_idx > 0:
-                    _select_font(cr, st2, fit_scale)
-                    prefix_w = float(cr.text_extents(plain2[:dot_idx]).x_advance)
-                    anchor_x = bx + bw * float(ln.decimal_tab_frac)
-                    cand_x = anchor_x - prefix_w
-                    draw_x2 = max(tx2, min(bx + bw - inner_pad - w2, cand_x))
+                _select_font(cr, st2, fit_scale)
+                draw_x2 = compute_decimal_aligned_x(
+                    plain2,
+                    is_body_zone=is_body_zone_style(blk.style_name),
+                    anchor_x=bx + bw * float(ln.decimal_tab_frac),
+                    min_x=tx2,
+                    max_x=bx + bw - inner_pad,
+                    measure_fn=lambda s: float(cr.text_extents(s).x_advance),
+                )
             _draw_runs(cr, runs2, draw_x2, baseline_y, st2, pal, fit_scale)
 
             # Subtle vertical column guide when show_guides is active

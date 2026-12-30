@@ -37,6 +37,151 @@ import cairo
 from .live_hud import LiveHudTracker
 from .telemetry_stats import OnlineLinearRegression
 
+CONSTITUTIONAL_FLAGS: dict[str, bool] = {
+    "advisory_only": True,
+    "clinical_action_authorized": False,
+    "cure_claim": False,
+    "wet_lab_validation_required": True,
+    "sentience_claimed": False,
+    "zoe_clone_claimed": False,
+    "l5_agi_qualified": False,
+}
+
+# 7 DR Graph Jun 1983 Periodic Calendar Axes
+PERIODIC_AXIS_MODES: dict[str, tuple[str, ...]] = {
+    "days_3_ms": ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"),
+    "days_1_ms": ("M", "T", "W", "T", "F", "S", "S"),
+    "days_3_mf": ("Mon", "Tue", "Wed", "Thu", "Fri"),
+    "days_1_mf": ("M", "T", "W", "T", "F"),
+    "months_3": ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"),
+    "months_1": ("J", "F", "M", "A", "M", "J", "J", "A", "S", "O", "N", "D"),
+    "quarters": ("Q1", "Q2", "Q3", "Q4"),
+}
+
+VALID_CURVE_TYPES: tuple[str, ...] = ("line", "bar", "step", "stick", "scatter")
+VALID_AXIS_SCALES: tuple[str, ...] = ("linear", "log_int", "log_dec")
+
+
+def generate_periodic_axis_labels(
+    mode: str,
+    period_start: int | str = 0,
+    count: int = 7,
+) -> list[str]:
+    """Generate cyclic DR Graph calendar axis labels for any of the 7 periodic modes."""
+    key = str(mode or "").strip().lower()
+    if key not in PERIODIC_AXIS_MODES:
+        raise ValueError(
+            f"Unknown periodic axis mode {mode!r}; expected one of {tuple(PERIODIC_AXIS_MODES.keys())}"
+        )
+    cycle = PERIODIC_AXIS_MODES[key]
+    n_cyc = len(cycle)
+    n_out = max(0, int(count))
+    if isinstance(period_start, str):
+        needle = period_start.strip().lower()
+        start_idx = next((i for i, lbl in enumerate(cycle) if lbl.lower() == needle), None)
+        if start_idx is None:
+            try:
+                start_idx = int(needle) % n_cyc
+            except ValueError as exc:
+                raise ValueError(
+                    f"Unknown period_start {period_start!r} for periodic mode {key!r}"
+                ) from exc
+    else:
+        start_idx = int(period_start) % n_cyc
+    return [cycle[(start_idx + i) % n_cyc] for i in range(n_out)]
+
+
+def project_log10_axis(
+    value: float,
+    v_min: float,
+    v_max: float,
+    origin_px: float,
+    span_px: float,
+    *,
+    invert: bool = True,
+) -> float:
+    """Exact DR Graph log10 coordinate projection (`y_log = y_b - H * (log10(v)-log10(min))/(log10(max)-log10(min))`)."""
+    v = float(value)
+    lo = float(v_min)
+    hi = float(v_max)
+    if v <= 0.0 or lo <= 0.0 or hi <= lo:
+        raise ValueError(f"Log10 projection requires 0 < v_min < v_max and value > 0; got v={v}, min={lo}, max={hi}")
+    frac = (math.log10(v) - math.log10(lo)) / (math.log10(hi) - math.log10(lo))
+    if invert:
+        return float(origin_px) - float(span_px) * frac
+    return float(origin_px) + float(span_px) * frac
+
+
+def format_dr_graph_tick(val: float, axis_span: float, unit: str = "") -> str:
+    """Format tick label honoring DR Graph Jun 1983 auto-decimal `< 5` rule."""
+    span = abs(float(axis_span))
+    v = 0.0 if abs(float(val)) < 1e-12 else float(val)
+    if span < 5.0:
+        return f"{v:.1f}{unit}"
+    if abs(v - round(v)) < 0.05:
+        return f"{int(round(v))}{unit}"
+    return f"{v:.1f}{unit}"
+
+
+def _format_log_tick(val: float, mode: str, unit: str = "") -> str:
+    if mode == "log_dec":
+        if val >= 1.0:
+            return f"{val:.1f}{unit}"
+        exp = max(1, int(math.ceil(-math.log10(max(val, 1e-12)))))
+        return f"{val:.{min(6, exp)}f}{unit}"
+    # log_int: crisp integer powers of 10 or scientific notation for very large/small decades
+    if 1.0 <= val <= 1e5 and abs(val - round(val)) < 1e-6:
+        return f"{int(round(val))}{unit}"
+    if 1e-3 <= val < 1.0:
+        exp = max(1, int(math.ceil(-math.log10(val))))
+        return f"{val:.{exp}f}{unit}"
+    return f"1e{int(round(math.log10(val)))}{unit}"
+
+
+def generate_log_ticks(
+    v_min: float,
+    v_max: float,
+    *,
+    mode: str = "log_int",
+    ticks_per_label: int = 1,
+    unit: str = "",
+) -> dict[str, Any]:
+    """Generate exact log10 decade major ticks and minor sub-ticks across `[v_min, v_max]`."""
+    lo = max(1e-12, float(v_min))
+    hi = max(lo * 10.0 ** 0.1, float(v_max))
+    k_min = int(math.floor(math.log10(lo) + 1e-12))
+    k_max = int(math.ceil(math.log10(hi) - 1e-12))
+    if k_max <= k_min:
+        k_max = k_min + 1
+    snapped_min = 10.0 ** k_min
+    snapped_max = 10.0 ** k_max
+    major_vals = [10.0 ** k for k in range(k_min, k_max + 1)]
+    major_labels = [_format_log_tick(v, mode, unit=unit) for v in major_vals]
+    minor_vals: list[float] = []
+    tpl = max(1, int(ticks_per_label))
+    for k in range(k_min, k_max):
+        base = 10.0 ** k
+        # Classic logarithmic decade sub-ticks (2..9) or subsampled by ticks_per_label
+        if tpl == 1:
+            sub_mults = (2, 3, 4, 5, 6, 7, 8, 9)
+        elif tpl == 2:
+            sub_mults = (5,)
+        elif tpl == 4:
+            sub_mults = (2, 5, 8)
+        else:
+            sub_mults = (2, 3, 4, 5, 6, 7, 8, 9)
+        for m in sub_mults:
+            mv = m * base
+            if snapped_min < mv < snapped_max:
+                minor_vals.append(mv)
+    return {
+        "min": snapped_min,
+        "max": snapped_max,
+        "major_values": major_vals,
+        "major_labels": major_labels,
+        "minor_values": minor_vals,
+    }
+
 # ---------------------------------------------------------------------------
 # Theme-Neutral GTK CSS (Zero `background-color`, Zero Forbidden Surface Hexes)
 # ---------------------------------------------------------------------------
@@ -141,6 +286,38 @@ EXTENDED_GRAPH_TYPES: tuple[GemGraphSpec, ...] = (
         2,
         0,
         "Positive and negative shifts plotted around an arbitrary baseline value.",
+    ),
+    GemGraphSpec(
+        "step",
+        "Step Graph",
+        "Step",
+        2,
+        1,
+        "DR Graph staircase/CDF/strata chart with crisp horizontal-then-vertical jumps.",
+    ),
+    GemGraphSpec(
+        "stick",
+        "Stick Graph",
+        "Stick",
+        2,
+        2,
+        "DR Graph impulse/stem chart ideal for plotting p(x) against threshold tau for A_tau(p).",
+    ),
+    GemGraphSpec(
+        "text_only",
+        "Text Card",
+        "Text",
+        2,
+        3,
+        "DR Graph annotation/title card composable standalone or inside Multi-Graph layouts.",
+    ),
+    GemGraphSpec(
+        "mixed",
+        "Mixed Curves",
+        "Mixed",
+        2,
+        4,
+        "DR Graph up-to-5 mixed curve combination (line|bar|step|stick|scatter) with partial bar clustering.",
     ),
 )
 GEM_ALL_GRAPH_BY_ID: dict[str, GemGraphSpec] = {
@@ -429,11 +606,12 @@ def _build_imported_graph_dataset(
         {
             "label": cats[i],
             "full_label": fulls[i],
-            "value": max(0.0, float(cols[0][i])),
+            "value": abs(float(cols[0][i])),
+            "signed_value": float(cols[0][i]),
             "detail": f"{float(cols[0][i]):.2f}",
         }
         for i in range(len(cats))
-        if cols[0][i] is not None and float(cols[0][i]) > 0.0
+        if cols[0][i] is not None and abs(float(cols[0][i])) > 0.0
     ]
     scatter_pts: list[dict[str, Any]] = []
     if len(cols) >= 2:
@@ -935,6 +1113,92 @@ def load_prn_graph_dataset(
 
 
 # ---------------------------------------------------------------------------
+# SuperCalc Standard Data Format (.SDF) Importer + Row/Column Access Selector
+# ---------------------------------------------------------------------------
+
+
+def _parse_sdf_numeric(token: str) -> float | None:
+    if _is_missing_token(token):
+        return None
+    cleaned = token.strip().rstrip("%").replace(",", "")
+    try:
+        v = float(cleaned)
+        return None if (math.isnan(v) or math.isinf(v)) else v
+    except ValueError:
+        return None
+
+
+def parse_sdf_text(
+    text: str,
+    *,
+    access_mode: str = "row",
+) -> tuple[list[str], list[tuple[str, list[float | None]]]]:
+    """Parse SuperCalc `.SDF` comma-delimited quoted/numeric records with Row or Column access."""
+    mode = str(access_mode or "row").strip().lower()
+    if mode not in ("row", "col"):
+        raise ValueError(f"Invalid .SDF access_mode {access_mode!r}; expected 'row' or 'col'")
+
+    raw_rows: list[list[str]] = []
+    reader = csv.reader(io.StringIO(text), delimiter=",", quotechar='"', skipinitialspace=True)
+    for row in reader:
+        if any(cell.strip() for cell in row):
+            raw_rows.append([cell.strip() for cell in row])
+    if len(raw_rows) < 2 or len(raw_rows[0]) < 2:
+        raise ValueError(".SDF requires at least 2 rows and 2 columns")
+
+    max_cols = max(len(r) for r in raw_rows)
+    grid = [r + [""] * (max_cols - len(r)) for r in raw_rows]
+
+    if mode == "col":
+        # Transpose grid so columns become rows (DR Graph Column Access mode!)
+        grid = [[grid[r][c] for r in range(len(grid))] for c in range(max_cols)]
+
+    headers = [h.strip() or f"Col {i}" for i, h in enumerate(grid[0])]
+    parsed_rows: list[tuple[str, list[float | None]]] = []
+    for row in grid[1:]:
+        lbl = str(row[0]).strip()
+        if not lbl:
+            continue
+        vals = [_parse_sdf_numeric(row[ci]) for ci in range(1, len(headers))]
+        parsed_rows.append((lbl, vals))
+    if not parsed_rows:
+        raise ValueError(".SDF contains zero valid data rows")
+    return headers, parsed_rows
+
+
+def load_sdf_graph_dataset(
+    source: str | Path,
+    *,
+    access_mode: str = "row",
+    title: str = "Imported SuperCalc (.SDF)",
+) -> dict[str, Any]:
+    """Import a SuperCalc `.SDF` file or text string into GEM Graph schema (`row` or `col` access)."""
+    p = Path(source) if isinstance(source, Path) or (isinstance(source, str) and "\n" not in source and Path(source).exists()) else None
+    text = p.read_text(encoding="utf-8", errors="replace") if p is not None else str(source)
+    headers, rows = parse_sdf_text(text, access_mode=access_mode)
+    ds = _build_imported_graph_dataset(
+        headers,
+        rows,
+        dataset_id="sdf_import",
+        session_id=p.name if p is not None else f"sdf_{access_mode}",
+        title=title,
+        fmt_label=f"SDF ({access_mode})",
+    )
+    ds["access_mode"] = str(access_mode).strip().lower()
+    return ds
+
+
+def import_sdf(
+    text: str | Path,
+    access_mode: str = "row",
+    *,
+    title: str = "Imported SuperCalc (.SDF)",
+) -> dict[str, Any]:
+    """Import SuperCalc `.SDF` data with Row/Column access selector (`row` | `col`)."""
+    return load_sdf_graph_dataset(text, access_mode=access_mode, title=title)
+
+
+# ---------------------------------------------------------------------------
 # Custom .SYM / .GEM ISOTYPE Pictograph Loader
 # ---------------------------------------------------------------------------
 
@@ -1418,6 +1682,16 @@ MULTI_GRAPH_TEMPLATES: dict[str, tuple[tuple[float, float, float, float], ...]] 
     "quad_2x2": ((0.0, 0.0, 0.5, 0.5), (0.5, 0.0, 0.5, 0.5), (0.0, 0.5, 0.5, 0.5), (0.5, 0.5, 0.5, 0.5)),
 }
 
+# DR Graph Multi-Graph Format 4 (`2-Top / 1-Bottom`) kept alongside the canonical 5 templates
+EXTENDED_MULTI_GRAPH_TEMPLATES: dict[str, tuple[tuple[float, float, float, float], ...]] = {
+    "trio_2top_1bot": ((0.0, 0.0, 0.5, 0.5), (0.5, 0.0, 0.5, 0.5), (0.0, 0.5, 1.0, 0.5)),
+    "format_4": ((0.0, 0.0, 0.5, 0.5), (0.5, 0.0, 0.5, 0.5), (0.0, 0.5, 1.0, 0.5)),
+}
+ALL_MULTI_GRAPH_TEMPLATES: dict[str, tuple[tuple[float, float, float, float], ...]] = {
+    **MULTI_GRAPH_TEMPLATES,
+    **EXTENDED_MULTI_GRAPH_TEMPLATES,
+}
+
 
 @dataclass
 class GraphSlotSpec:
@@ -1430,7 +1704,7 @@ class GraphSlotSpec:
 
 @dataclass
 class GraphAnnotation:
-    """Free-placed callout label + optional pointer line over a MultiGraphPage."""
+    """Free-placed callout label + optional pointer line over a single chart or MultiGraphPage."""
 
     text: str
     x_frac: float
@@ -1440,11 +1714,189 @@ class GraphAnnotation:
     font_size: float = 10.0
     color_role: str = "pink"
     box: bool = True
+    annotation_id: str = ""
+
+
+def _resolve_annotation_list(target: Any) -> list[GraphAnnotation]:
+    if isinstance(target, list):
+        return target
+    if isinstance(target, dict):
+        anns = target.setdefault("annotations", [])
+        if not isinstance(anns, list):
+            anns = list(anns)
+            target["annotations"] = anns
+        return anns
+    if hasattr(target, "annotations") and isinstance(getattr(target, "annotations"), list):
+        return getattr(target, "annotations")
+    raise TypeError("Annotation target must be a list, dict (dataset/opts), or MultiGraphPageSpec")
+
+
+def add_annotation(
+    target: Any,
+    text: str,
+    x_frac: float,
+    y_frac: float,
+    *,
+    annotation_id: str | None = None,
+    target_x_frac: float | None = None,
+    target_y_frac: float | None = None,
+    font_size: float = 10.0,
+    color_role: str = "pink",
+    box: bool = True,
+) -> GraphAnnotation:
+    """Add an interactive DR Graph annotation callout with unique `annotation_id`."""
+    anns = _resolve_annotation_list(target)
+    existing = {a.annotation_id for a in anns if isinstance(a, GraphAnnotation) and a.annotation_id}
+    if annotation_id:
+        aid = str(annotation_id)
+        if aid in existing:
+            raise ValueError(f"annotation_id {aid!r} already exists")
+    else:
+        idx = len(anns) + 1
+        aid = f"ann_{idx}"
+        while aid in existing:
+            idx += 1
+            aid = f"ann_{idx}"
+    ann = GraphAnnotation(
+        text=str(text),
+        x_frac=float(x_frac),
+        y_frac=float(y_frac),
+        target_x_frac=None if target_x_frac is None else float(target_x_frac),
+        target_y_frac=None if target_y_frac is None else float(target_y_frac),
+        font_size=max(6.0, float(font_size)),
+        color_role=str(color_role or "pink"),
+        box=bool(box),
+        annotation_id=aid,
+    )
+    anns.append(ann)
+    return ann
+
+
+_UNSET = object()
+
+
+def edit_annotation(
+    target: Any,
+    annotation_id: str,
+    *,
+    text: str | None = None,
+    x_frac: float | None = None,
+    y_frac: float | None = None,
+    target_x_frac: Any = _UNSET,
+    target_y_frac: Any = _UNSET,
+    font_size: float | None = None,
+    color_role: str | None = None,
+    box: bool | None = None,
+) -> GraphAnnotation:
+    """Edit fields of an existing GraphAnnotation by `annotation_id`."""
+    anns = _resolve_annotation_list(target)
+    for ann in anns:
+        if isinstance(ann, GraphAnnotation) and ann.annotation_id == annotation_id:
+            if text is not None:
+                ann.text = str(text)
+            if x_frac is not None:
+                ann.x_frac = float(x_frac)
+            if y_frac is not None:
+                ann.y_frac = float(y_frac)
+            if target_x_frac is not _UNSET:
+                ann.target_x_frac = None if target_x_frac is None else float(target_x_frac)
+            if target_y_frac is not _UNSET:
+                ann.target_y_frac = None if target_y_frac is None else float(target_y_frac)
+            if font_size is not None:
+                ann.font_size = max(6.0, float(font_size))
+            if color_role is not None:
+                ann.color_role = str(color_role)
+            if box is not None:
+                ann.box = bool(box)
+            return ann
+    raise KeyError(f"GraphAnnotation {annotation_id!r} not found")
+
+
+def delete_annotation(target: Any, annotation_id: str) -> bool:
+    """Delete a GraphAnnotation by `annotation_id`; returns True if removed."""
+    anns = _resolve_annotation_list(target)
+    for idx, ann in enumerate(anns):
+        if isinstance(ann, GraphAnnotation) and ann.annotation_id == annotation_id:
+            anns.pop(idx)
+            return True
+    return False
+
+
+def _render_annotations_overlay(
+    cr: cairo.Context,
+    annotations: Sequence[Any],
+    w: float,
+    h: float,
+    pal: Mapping[str, Any],
+    *,
+    min_y: float = 12.0,
+    hit_regions: list[dict[str, Any]] | None = None,
+) -> None:
+    """Draw GraphAnnotation callouts (with optional target arrows) over a chart or page."""
+    for raw in annotations or ():
+        if isinstance(raw, GraphAnnotation):
+            ann = raw
+        elif isinstance(raw, Mapping):
+            ann = GraphAnnotation(
+                text=str(raw.get("text") or ""),
+                x_frac=float(raw.get("x_frac", 0.5)),
+                y_frac=float(raw.get("y_frac", 0.5)),
+                target_x_frac=_opt_float(raw.get("target_x_frac")),
+                target_y_frac=_opt_float(raw.get("target_y_frac")),
+                font_size=float(raw.get("font_size", 10.0)),
+                color_role=str(raw.get("color_role", "pink")),
+                box=bool(raw.get("box", True)),
+                annotation_id=str(raw.get("annotation_id") or ""),
+            )
+        else:
+            continue
+        if not ann.text:
+            continue
+        ax = max(12.0, min(w - 12.0, float(ann.x_frac) * w))
+        ay = max(min_y, min(h - 12.0, float(ann.y_frac) * h))
+        acol = pal["series"][1] if ann.color_role == "pink" else pal["series"][0]
+        if ann.target_x_frac is not None and ann.target_y_frac is not None:
+            tx = float(ann.target_x_frac) * w
+            ty = float(ann.target_y_frac) * h
+            cr.save()
+            cr.set_source_rgb(*acol)
+            cr.set_line_width(1.4)
+            cr.move_to(ax, ay)
+            cr.line_to(tx, ty)
+            cr.stroke()
+            cr.arc(tx, ty, 3.5, 0.0, 2.0 * math.pi)
+            cr.fill()
+            cr.restore()
+        cr.select_font_face("Sans", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
+        cr.set_font_size(ann.font_size)
+        ext = cr.text_extents(ann.text)
+        bw = float(ext.width) + 12.0
+        bh = float(ann.font_size) + 8.0
+        rx, ry = ax - 6.0, ay - bh + 4.0
+        if ann.box:
+            cr.rectangle(rx, ry, bw, bh)
+            cr.set_source_rgba(*pal["plate"], 0.94)
+            cr.fill_preserve()
+            cr.set_source_rgb(*acol)
+            cr.set_line_width(1.1)
+            cr.stroke()
+        _text(cr, ann.text, ax, ay, size=ann.font_size, bold=True, color=acol)
+        if hit_regions is not None:
+            hit_regions.append(
+                {
+                    "kind": "rect",
+                    "role": "annotation",
+                    "annotation_id": ann.annotation_id,
+                    "rect": (rx, ry, bw, bh),
+                    "title": f"Annotation: {ann.text}",
+                    "detail": f"({ann.x_frac:.2f}, {ann.y_frac:.2f})",
+                }
+            )
 
 
 @dataclass
 class MultiGraphPageSpec:
-    """DR Graph 1..4-Up Multi-Graph composer specification."""
+    """DR Graph 1..4-Up Multi-Graph composer specification (incl. Format 4 `2-Top / 1-Bottom`)."""
 
     title: str = "DR Graph Multi-Chart Composition"
     template: str = "quad_2x2"
@@ -1455,11 +1907,11 @@ class MultiGraphPageSpec:
     palette_mode: str = "optical"
 
     def __post_init__(self) -> None:
-        if self.template not in MULTI_GRAPH_TEMPLATES:
+        if self.template not in ALL_MULTI_GRAPH_TEMPLATES:
             raise ValueError(
-                f"Unknown multi-graph template {self.template!r}; expected one of {tuple(MULTI_GRAPH_TEMPLATES.keys())}"
+                f"Unknown multi-graph template {self.template!r}; expected one of {tuple(ALL_MULTI_GRAPH_TEMPLATES.keys())}"
             )
-        max_slots = len(MULTI_GRAPH_TEMPLATES[self.template])
+        max_slots = len(ALL_MULTI_GRAPH_TEMPLATES[self.template])
         if len(self.slots) > max_slots:
             raise ValueError(f"Template {self.template!r} supports at most {max_slots} slots; got {len(self.slots)}")
 
@@ -1489,7 +1941,7 @@ def render_multi_graph_page(
     grid_w = w - 2.0 * pad
     grid_h = h - hdr_h - pad
 
-    layout_rects = MULTI_GRAPH_TEMPLATES[spec.template]
+    layout_rects = ALL_MULTI_GRAPH_TEMPLATES[spec.template]
     all_hits: list[dict[str, Any]] = []
     for idx, slot in enumerate(spec.slots):
         nx, ny, nw, nh = layout_rects[idx]
@@ -2906,6 +3358,208 @@ def _resolve_y_bounds(
     return (y0, y1, nt)
 
 
+def _resolve_axis_indent_px(pw: float, opts: Mapping[str, Any] | None, default_frac: float = 0.0) -> float:
+    cfg = opts or {}
+    raw = cfg.get("axis_indent")
+    if raw is None:
+        return max(0.0, float(pw) * float(default_frac))
+    val = float(raw)
+    if val <= 0.0:
+        return 0.0
+    if val < 1.0:
+        return min(float(pw) * 0.25, float(pw) * val)
+    return min(float(pw) * 0.25, val)
+
+
+def _resolve_log_y_bounds(
+    pos_values: Sequence[float], opts: Mapping[str, Any] | None
+) -> tuple[float, float, dict[str, Any]]:
+    cfg = opts or {}
+    y_scale = str(cfg.get("y_scale") or "log_int").strip().lower()
+    tpl = max(1, int(cfg.get("ticks_per_label") or 1))
+    lo_data = min((v for v in pos_values if v > 0.0), default=0.1)
+    hi_data = max((v for v in pos_values if v > 0.0), default=100.0)
+    if not bool(cfg.get("axis_auto", True)):
+        if cfg.get("y_min") is not None and float(cfg["y_min"]) > 0.0:
+            lo_data = float(cfg["y_min"])
+        if cfg.get("y_max") is not None and float(cfg["y_max"]) > lo_data:
+            hi_data = float(cfg["y_max"])
+    info = generate_log_ticks(lo_data, hi_data, mode=y_scale, ticks_per_label=tpl)
+    if not bool(cfg.get("axis_auto", True)):
+        y0 = float(cfg["y_min"]) if (cfg.get("y_min") is not None and float(cfg["y_min"]) > 0.0) else info["min"]
+        y1 = float(cfg["y_max"]) if (cfg.get("y_max") is not None and float(cfg["y_max"]) > y0) else info["max"]
+        return (y0, y1, info)
+    return (info["min"], info["max"], info)
+
+
+def _project_y_px(
+    v: float,
+    py0: float,
+    ph: float,
+    y_min: float,
+    y_max: float,
+    y_scale: str = "linear",
+) -> float | None:
+    y_b = py0 + ph
+    if y_scale in ("log_int", "log_dec"):
+        if v <= 0.0 or y_min <= 0.0 or y_max <= y_min:
+            return None
+        return project_log10_axis(v, y_min, y_max, y_b, ph, invert=True)
+    y_span = max(1e-12, float(y_max) - float(y_min))
+    return y_b - ph * (float(v) - float(y_min)) / y_span
+
+
+def _extract_x_axis_curve(
+    series_list: Sequence[Mapping[str, Any]], opts: Mapping[str, Any] | None
+) -> tuple[Mapping[str, Any] | None, list[Mapping[str, Any]]]:
+    """Honor DR Graph 1-indexed `x_axis_curve` (`1..5`) when requested."""
+    cfg = opts or {}
+    xc = cfg.get("x_axis_curve")
+    if xc is None:
+        return (None, list(series_list))
+    try:
+        idx = int(xc) - 1
+    except (TypeError, ValueError):
+        return (None, list(series_list))
+    if 0 <= idx < len(series_list) and len(series_list) >= 2:
+        x_ser = series_list[idx]
+        y_sers = [s for i, s in enumerate(series_list) if i != idx]
+        return (x_ser, y_sers)
+    return (None, list(series_list))
+
+
+def _resolve_numeric_x_axis(
+    x_series: Mapping[str, Any],
+    px0: float,
+    pw: float,
+    opts: Mapping[str, Any] | None,
+) -> tuple[list[float | None], float, float, str, int]:
+    """Project numeric values of `x_axis_curve` across `[px0 + indent, px0 + pw - indent]`."""
+    cfg = opts or {}
+    x_scale = str(cfg.get("x_scale") or "linear").strip().lower()
+    if x_scale not in VALID_AXIS_SCALES:
+        x_scale = "linear"
+    indent = _resolve_axis_indent_px(pw, cfg, default_frac=0.04)
+    x_vals: list[float | None] = [None if v is None else float(v) for v in (x_series.get("values") or ())]
+    present = [v for v in x_vals if v is not None]
+    if x_scale in ("log_int", "log_dec"):
+        pos = [v for v in present if v > 0.0]
+        lo_d = min(pos, default=1.0)
+        hi_d = max(pos, default=100.0)
+        info = generate_log_ticks(lo_d, hi_d, mode=x_scale, ticks_per_label=max(1, int(cfg.get("ticks_per_label") or 1)))
+        x_min, x_max = info["min"], info["max"]
+        if not bool(cfg.get("axis_auto", True)):
+            if cfg.get("x_min") is not None and float(cfg["x_min"]) > 0.0:
+                x_min = float(cfg["x_min"])
+            if cfg.get("x_max") is not None and float(cfg["x_max"]) > x_min:
+                x_max = float(cfg["x_max"])
+        n_tx = len(info["major_values"])
+        eff_w = max(1.0, pw - 2.0 * indent)
+        xs = [
+            None if (v is None or v <= 0.0) else project_log10_axis(v, x_min, x_max, px0 + indent, eff_w, invert=False)
+            for v in x_vals
+        ]
+        return (xs, x_min, x_max, x_scale, n_tx)
+
+    x_min = min(present, default=0.0)
+    x_max = max(present, default=1.0)
+    if abs(x_max - x_min) < 1e-9:
+        x_max = x_min + 1.0
+    n_tx = 4
+    if not bool(cfg.get("axis_auto", True)):
+        if cfg.get("x_min") is not None:
+            x_min = float(cfg["x_min"])
+        if cfg.get("x_max") is not None and float(cfg["x_max"]) > x_min:
+            x_max = float(cfg["x_max"])
+        if cfg.get("x_step") is not None and float(cfg["x_step"]) > 0:
+            n_tx = max(2, min(12, int(round((x_max - x_min) / float(cfg["x_step"])))))
+    eff_w = max(1.0, pw - 2.0 * indent)
+    span = max(1e-12, x_max - x_min)
+    xs = [None if v is None else (px0 + indent + eff_w * (v - x_min) / span) for v in x_vals]
+    return (xs, x_min, x_max, "linear", n_tx)
+
+
+def _draw_numeric_x_axis(
+    cr: cairo.Context,
+    px0: float,
+    py0: float,
+    pw: float,
+    ph: float,
+    x_min: float,
+    x_max: float,
+    x_label: str,
+    pal: Mapping[str, Any],
+    *,
+    x_scale: str = "linear",
+    n_ticks: int = 4,
+    ticks_per_label: int = 1,
+    axis_indent_px: float = 0.0,
+    grid_x_style: str = "none",
+    font_scale: float = 1.0,
+) -> None:
+    cr.save()
+    eff_x0 = px0 + axis_indent_px
+    eff_w = max(1.0, pw - 2.0 * axis_indent_px)
+    tpl = max(1, int(ticks_per_label))
+    if x_scale in ("log_int", "log_dec") and x_min > 0.0 and x_max > x_min:
+        log_info = generate_log_ticks(x_min, x_max, mode=x_scale, ticks_per_label=tpl)
+        for mv in log_info["minor_values"]:
+            if x_min <= mv <= x_max:
+                xx = project_log10_axis(mv, x_min, x_max, eff_x0, eff_w, invert=False)
+                cr.set_source_rgba(*pal["ink"], 0.45)
+                cr.set_line_width(0.8)
+                cr.move_to(xx, py0 + ph)
+                cr.line_to(xx, py0 + ph + 2.5)
+                cr.stroke()
+        for v, lbl in zip(log_info["major_values"], log_info["major_labels"]):
+            if x_min - 1e-12 <= v <= x_max + 1e-12:
+                xx = project_log10_axis(v, x_min, x_max, eff_x0, eff_w, invert=False)
+                if _apply_grid_dash(cr, grid_x_style, bool(pal["is_litho"])):
+                    cr.set_source_rgba(*pal["grid"], 0.45)
+                    cr.set_line_width(0.8)
+                    cr.move_to(xx, py0)
+                    cr.line_to(xx, py0 + ph)
+                    cr.stroke()
+                    cr.set_dash([])
+                cr.set_source_rgba(*pal["ink"], 0.72)
+                cr.set_line_width(1.0)
+                cr.move_to(xx, py0 + ph)
+                cr.line_to(xx, py0 + ph + 4.5)
+                cr.stroke()
+                _text(cr, lbl, xx, py0 + ph + 14.0, size=9.2 * font_scale, color=pal["muted"], align="center", mono=True)
+    else:
+        span = max(1e-12, x_max - x_min)
+        for k in range(n_ticks + 1):
+            frac = k / float(n_ticks)
+            xx = eff_x0 + frac * eff_w
+            xv = x_min + frac * span
+            if k > 0 and _apply_grid_dash(cr, grid_x_style, bool(pal["is_litho"])):
+                cr.set_source_rgba(*pal["grid"], 0.45)
+                cr.set_line_width(0.8)
+                cr.move_to(xx, py0)
+                cr.line_to(xx, py0 + ph)
+                cr.stroke()
+                cr.set_dash([])
+            cr.set_source_rgba(*pal["ink"], 0.72)
+            cr.set_line_width(1.0)
+            cr.move_to(xx, py0 + ph)
+            cr.line_to(xx, py0 + ph + 4.5)
+            cr.stroke()
+            lbl = format_dr_graph_tick(xv, span)
+            _text(cr, lbl, xx, py0 + ph + 14.0, size=9.2 * font_scale, color=pal["muted"], align="center", mono=True)
+            if tpl > 1 and k < n_ticks:
+                for sub in range(1, tpl):
+                    sub_x = eff_x0 + ((k + sub / float(tpl)) / float(n_ticks)) * eff_w
+                    cr.set_source_rgba(*pal["ink"], 0.45)
+                    cr.set_line_width(0.8)
+                    cr.move_to(sub_x, py0 + ph)
+                    cr.line_to(sub_x, py0 + ph + 2.5)
+                    cr.stroke()
+    if x_label:
+        _text(cr, x_label, px0 + pw * 0.5, py0 + ph + 28.0, size=9.6 * font_scale, bold=True, color=pal["ink"], align="center")
+    cr.restore()
+
+
 def _draw_axes_and_grid(
     cr: cairo.Context,
     px0: float,
@@ -2922,47 +3576,102 @@ def _draw_axes_and_grid(
     x_cross_y: float | None = None,
     n_ticks: int = 4,
     font_scale: float = 1.0,
+    y_scale: str = "linear",
+    ticks_per_label: int = 1,
+    draw_zero_baseline: bool = True,
 ) -> None:
     cr.save()
     gy = grid_y_style if grid_y_style is not None else ("dashed" if show_grid else "none")
-    for t_i in range(n_ticks + 1):
-        frac = t_i / float(n_ticks)
-        yy = py0 + ph - frac * ph
-        val = y_min + frac * (y_max - y_min)
-        if t_i > 0 and _apply_grid_dash(cr, gy, bool(pal["is_litho"])):
-            cr.set_source_rgba(*pal["grid"], 0.62 if pal["is_litho"] else 0.45)
-            cr.set_line_width(0.8)
-            cr.move_to(px0, yy)
-            cr.line_to(px0 + pw, yy)
+    tpl = max(1, int(ticks_per_label))
+    if y_scale in ("log_int", "log_dec") and y_min > 0.0 and y_max > y_min:
+        log_info = generate_log_ticks(y_min, y_max, mode=y_scale, ticks_per_label=tpl, unit=unit)
+        # Minor sub-ticks along log decades
+        for mv in log_info["minor_values"]:
+            if y_min <= mv <= y_max:
+                my = project_log10_axis(mv, y_min, y_max, py0 + ph, ph, invert=True)
+                cr.set_source_rgba(*pal["ink"], 0.45)
+                cr.set_line_width(0.8)
+                cr.move_to(px0 - 2.5, my)
+                cr.line_to(px0, my)
+                cr.stroke()
+        for t_i, (val, lbl) in enumerate(zip(log_info["major_values"], log_info["major_labels"])):
+            if not (y_min - 1e-12 <= val <= y_max + 1e-12):
+                continue
+            yy = project_log10_axis(val, y_min, y_max, py0 + ph, ph, invert=True)
+            if t_i > 0 and _apply_grid_dash(cr, gy, bool(pal["is_litho"])):
+                cr.set_source_rgba(*pal["grid"], 0.62 if pal["is_litho"] else 0.45)
+                cr.set_line_width(0.8)
+                cr.move_to(px0, yy)
+                cr.line_to(px0 + pw, yy)
+                cr.stroke()
+                cr.set_dash([])
+            cr.set_source_rgba(*pal["ink"], 0.72)
+            cr.set_line_width(1.0)
+            cr.move_to(px0 - 4.5, yy)
+            cr.line_to(px0, yy)
             cr.stroke()
-            cr.set_dash([])
-        # Tick mark
-        cr.set_source_rgba(*pal["ink"], 0.70)
-        cr.set_line_width(1.0)
-        cr.move_to(px0 - 4.0, yy)
-        cr.line_to(px0, yy)
-        cr.stroke()
-        lbl = f"{val:.0f}{unit}" if abs(val - round(val)) < 0.05 else f"{val:.1f}{unit}"
-        _text(cr, lbl, px0 - 7.0, yy, size=9.6 * font_scale, color=pal["muted"], align="right", valign="middle", mono=True)
+            _text(cr, lbl, px0 - 7.0, yy, size=9.4 * font_scale, color=pal["muted"], align="right", valign="middle", mono=True)
+    else:
+        y_span = max(1e-12, float(y_max) - float(y_min))
+        for t_i in range(n_ticks + 1):
+            frac = t_i / float(n_ticks)
+            yy = py0 + ph - frac * ph
+            val = y_min + frac * y_span
+            if t_i > 0 and _apply_grid_dash(cr, gy, bool(pal["is_litho"])):
+                cr.set_source_rgba(*pal["grid"], 0.62 if pal["is_litho"] else 0.45)
+                cr.set_line_width(0.8)
+                cr.move_to(px0, yy)
+                cr.line_to(px0 + pw, yy)
+                cr.stroke()
+                cr.set_dash([])
+            # Major tick mark
+            cr.set_source_rgba(*pal["ink"], 0.70)
+            cr.set_line_width(1.0)
+            cr.move_to(px0 - 4.0, yy)
+            cr.line_to(px0, yy)
+            cr.stroke()
+            lbl = format_dr_graph_tick(val, y_span, unit)
+            _text(cr, lbl, px0 - 7.0, yy, size=9.6 * font_scale, color=pal["muted"], align="right", valign="middle", mono=True)
+            # Minor sub-ticks when ticks_per_label > 1
+            if tpl > 1 and t_i < n_ticks:
+                for sub in range(1, tpl):
+                    sub_y = py0 + ph - ((t_i + sub / float(tpl)) / float(n_ticks)) * ph
+                    cr.set_source_rgba(*pal["ink"], 0.45)
+                    cr.set_line_width(0.8)
+                    cr.move_to(px0 - 2.5, sub_y)
+                    cr.line_to(px0, sub_y)
+                    cr.stroke()
 
-    # Crisp L-axis lines + optional Chapter 5 X-Axis Crosses Y At baseline
+    # Crisp L-axis lines
     cr.set_source_rgba(*pal["ink"], 0.80)
     cr.set_line_width(1.25)
     cr.move_to(px0, py0)
     cr.line_to(px0, py0 + ph)
     cr.line_to(px0 + pw, py0 + ph)
     cr.stroke()
-    if x_cross_y is not None and y_min < float(x_cross_y) < y_max:
-        cy = py0 + ph - ((float(x_cross_y) - y_min) / max(1e-9, (y_max - y_min))) * ph
-        cr.set_source_rgba(*pal["series"][1], 0.72)
-        cr.set_line_width(1.3)
-        cr.move_to(px0, cy)
-        cr.line_to(px0 + pw, cy)
+
+    # Prominent zero baseline when signed negative values span zero
+    if draw_zero_baseline and y_scale == "linear" and y_min < 0.0 < y_max:
+        y_zero = py0 + ph - ((0.0 - y_min) / max(1e-12, (y_max - y_min))) * ph
+        cr.set_source_rgba(*pal["ink"], 0.88)
+        cr.set_line_width(1.35)
+        cr.move_to(px0, y_zero)
+        cr.line_to(px0 + pw, y_zero)
         cr.stroke()
-        _text(
-            cr, f"X-cross={float(x_cross_y):.1f}{unit}", px0 + pw - 4.0, cy - 5.0,
-            size=8.4 * font_scale, color=pal["series"][1], align="right", mono=True,
-        )
+
+    # Optional Chapter 5 X-Axis Crosses Y At baseline
+    if x_cross_y is not None and y_min < float(x_cross_y) < y_max:
+        cy = _project_y_px(float(x_cross_y), py0, ph, y_min, y_max, y_scale=y_scale)
+        if cy is not None:
+            cr.set_source_rgba(*pal["series"][1], 0.72)
+            cr.set_line_width(1.3)
+            cr.move_to(px0, cy)
+            cr.line_to(px0 + pw, cy)
+            cr.stroke()
+            _text(
+                cr, f"X-cross={float(x_cross_y):.1f}{unit}", px0 + pw - 4.0, cy - 5.0,
+                size=8.4 * font_scale, color=pal["series"][1], align="right", mono=True,
+            )
     cr.restore()
 
 
@@ -3011,10 +3720,43 @@ def _render_pie(
     hit_regions: list[dict[str, Any]],
     font_scale: float,
 ) -> None:
-    slices = list(dataset.get("pie_slices") or [])
+    raw_slices = list(dataset.get("pie_slices") or [])
+    if not raw_slices:
+        # Derive slices from series[0] using abs(v) per GEM Graph p. 3-14 when pie_slices omitted
+        cats_fb = list(dataset.get("categories") or [])
+        fulls_fb = list(dataset.get("full_labels") or cats_fb)
+        ser_fb = list(dataset.get("series") or [])
+        if cats_fb and ser_fb:
+            for i, v in enumerate(ser_fb[0].get("values") or []):
+                if i < len(cats_fb) and v is not None and abs(float(v)) > 0.0:
+                    raw_slices.append(
+                        {
+                            "label": cats_fb[i],
+                            "full_label": fulls_fb[i] if i < len(fulls_fb) else cats_fb[i],
+                            "value": abs(float(v)),
+                            "detail": f"{float(v):.2f}",
+                        }
+                    )
+
+    # Apply abs(v) per GEM Graph p. 3-14 and filter zero-magnitude entries
+    slices: list[dict[str, Any]] = []
+    for sl in raw_slices:
+        if sl.get("value") is None:
+            continue
+        av = abs(float(sl["value"]))
+        if av > 0.0:
+            slices.append({**dict(sl), "value": av})
+
     if not slices:
-        _text(cr, "No positive slice totals in active lens.", px0 + pw * 0.5, py0 + ph * 0.5, size=12.0, color=pal["muted"], align="center")
+        _text(cr, "No non-zero slice totals in active lens.", px0 + pw * 0.5, py0 + ph * 0.5, size=12.0, color=pal["muted"], align="center")
         return
+
+    # DR Graph pp. 6-17..6-18 optional slice sorting ("none" | "asc" | "desc")
+    sort_order = str(opts.get("sort_order") or "none").strip().lower()
+    if sort_order == "asc":
+        slices.sort(key=lambda s: float(s["value"]))
+    elif sort_order == "desc":
+        slices.sort(key=lambda s: float(s["value"]), reverse=True)
 
     # Chapter 6 optional <5% small-slice consolidation before top-8 cap
     min_pct = float(opts.get("pie_consolidate_pct") or 0.0)
@@ -3041,10 +3783,14 @@ def _render_pie(
         top.append({"label": f"Other ({len(slices) - 7})", "full_label": "Remaining models", "value": rem, "detail": f"{rem:.0f}"})
         slices = top
 
-    total = max(1e-9, sum(float(s["value"]) for s in slices))
+    total = max(1e-12, sum(abs(float(s["value"])) for s in slices))
     enhanced_3d = bool(opts.get("enhanced_3d", False))
     label_mode = str(opts.get("label_mode") or "near")
     value_mode = str(opts.get("value_mode") or "actual")
+    start_mode = str(opts.get("start_mode") or "12oclock_cw").strip().lower()
+    if start_mode not in ("12oclock_cw", "3oclock_ccw"):
+        start_mode = "12oclock_cw"
+    is_ccw = start_mode == "3oclock_ccw"
 
     use_right_legend = label_mode == "legend"
     cx = px0 + (pw * 0.36 if use_right_legend else pw * 0.50)
@@ -3060,28 +3806,37 @@ def _render_pie(
     exploded_set = explicit_exp if explicit_exp else {lead_idx}
     explode_dist = min(12.0, r * 0.09) if len(slices) >= 2 else 0.0
 
-    # Precompute angular spans
-    spans: list[tuple[float, float, float, float, float]] = []
-    ang = -math.pi * 0.5
+    # Exact 2*pi angular conservation: Delta_theta_i = 2*pi * abs(v_i) / total (zero artificial floor!)
+    spans: list[tuple[float, float, float, float, float, float]] = []
+    ang = 0.0 if is_ccw else (-math.pi * 0.5)
     for i, sl in enumerate(slices):
-        frac = float(sl["value"]) / total
-        sweep = max(0.02, frac * 2.0 * math.pi)
-        mid = ang + sweep * 0.5
+        av = abs(float(sl["value"]))
+        sweep = 2.0 * math.pi * av / total
+        if is_ccw:
+            # 3:00 CCW in screen Y-down coordinates sweeps decreasing Cairo angle [ang -> ang - sweep]
+            a_end = ang - sweep
+            mid = ang - sweep * 0.5
+            a_lo, a_hi = a_end, ang
+            ang = a_end
+        else:
+            a_end = ang + sweep
+            mid = ang + sweep * 0.5
+            a_lo, a_hi = ang, a_end
+            ang = a_end
         is_exp = i in exploded_set
         ex = math.cos(mid) * (explode_dist if is_exp else 0.0)
         ey = math.sin(mid) * (explode_dist * tilt if is_exp else 0.0)
-        spans.append((ang, ang + sweep, mid, ex, ey))
-        ang += sweep
+        spans.append((a_lo, a_hi, mid, ex, ey, sweep))
 
     # Enhanced 3D extruded cylindrical skirt drawn strictly on front-facing hemisphere (sin(theta) > 0)
     if enhanced_3d:
-        for i, (a0, a1, _mid, ex, ey) in enumerate(spans):
-            # Intersect [a0, a1] with front-facing intervals [0, pi] and [2*pi, 3*pi]
+        for i, (a0, a1, _mid, ex, ey, _sweep) in enumerate(spans):
+            # Intersect [a0, a1] with front-facing intervals (sin(theta) > 0 -> (-2pi,-pi), (0,pi), (2pi,3pi))
             front_segs: list[tuple[float, float]] = []
-            for f0, f1 in ((0.0, math.pi), (2.0 * math.pi, 3.0 * math.pi)):
+            for f0, f1 in ((-2.0 * math.pi, -math.pi), (0.0, math.pi), (2.0 * math.pi, 3.0 * math.pi)):
                 s0 = max(a0, f0)
                 s1 = min(a1, f1)
-                if s1 - s0 > 0.01:
+                if s1 - s0 > 1e-4:
                     front_segs.append((s0, s1))
             for s0, s1 in front_segs:
                 steps = max(8, int((s1 - s0) * 20))
@@ -3106,9 +3861,8 @@ def _render_pie(
                 cr.stroke()
                 cr.restore()
 
-    # Primary top slices (build ellipse path under scale, then restore CTM to device space
-    # before applying hatch fill so Pixman avoids 7x anisotropic tile resampling)
-    for i, (a0, a1, mid, ex, ey) in enumerate(spans):
+    # Primary top slices (build ellipse path under scale, then restore CTM to device space)
+    for i, (a0, a1, mid, ex, ey, sweep) in enumerate(spans):
         cr.save()
         cr.new_path()
         cr.save()
@@ -3137,6 +3891,10 @@ def _render_pie(
                 "tilt": tilt,
                 "a0": a0,
                 "a1": a1,
+                "sweep_rad": sweep,
+                "start_mode": start_mode,
+                "sort_order": sort_order,
+                "value": val,
                 "title": str(slices[i].get("full_label") or slices[i]["label"]),
                 "detail": f"{val:.0f} ({pct:.1f}%) | {slices[i].get('detail', '')} [click to explode]",
             }
@@ -3146,9 +3904,8 @@ def _render_pie(
     if label_mode == "near":
         left_lbls: list[dict[str, Any]] = []
         right_lbls: list[dict[str, Any]] = []
-        for i, (_a0, _a1, mid, ex, ey) in enumerate(spans):
+        for i, (_a0, _a1, mid, ex, ey, _sweep) in enumerate(spans):
             val = float(slices[i]["value"])
-            pct = 100.0 * val / total
             v_str = _fmt_val(val, "", value_mode, total=total)
             txt = f"{slices[i]['label']} ({v_str})" if v_str else str(slices[i]["label"])
             anchor_x = cx + ex + math.cos(mid) * (r * 0.96)
@@ -3226,12 +3983,19 @@ def _render_line(
 ) -> None:
     cats = list(dataset.get("categories") or [])
     fulls = list(dataset.get("full_labels") or cats)
-    series_list = list(dataset.get("series") or [])[:3]
+    raw_series_all = list(dataset.get("series") or [])
+    x_curve, y_series_pool = _extract_x_axis_curve(raw_series_all, opts)
+    series_list = y_series_pool[:5] if x_curve is not None else y_series_pool[:3]
     if not cats or not series_list:
         return
 
     acc_mode = bool(opts.get("line_accumulate", False))
     norm_100 = bool(opts.get("normalize_100", False))
+    y_scale = str(opts.get("y_scale") or "linear").strip().lower()
+    if y_scale not in VALID_AXIS_SCALES:
+        y_scale = "linear"
+    tpl = max(1, int(opts.get("ticks_per_label") or 1))
+
     plot_series: list[tuple[str, list[float | None], str]] = []
     raw_vals: list[list[float | None]] = []
     for s in series_list:
@@ -3265,16 +4029,28 @@ def _render_line(
                 None if raw_vals[si][i] is None else round(100.0 * raw_vals[si][i] / row_tots[i], 1)
                 for i in range(len(raw_vals[si]))
             ]
-    max_v = 0.0
+    all_present: list[float] = []
     for s, vals_opt in zip(series_list, raw_vals):
         present = [v for v in vals_opt if v is not None]
-        max_v = max(max_v, max(present, default=0.0))
+        all_present.extend(present)
         plot_series.append((str(s["name"]), vals_opt, "%" if norm_100 else str(s.get("unit") or "")))
 
-    is_pct = norm_100 or ((not acc_mode) and all(u == "%" for _, _, u in plot_series))
-    auto_ymax = 100.0 if norm_100 else _nice_max(max_v * (1.08 if not is_pct else 1.0), is_pct=is_pct)
-    y_min, y_max, n_ticks = _resolve_y_bounds(0.0, auto_ymax, opts)
-    unit = "%" if is_pct else ""
+    min_v = min(all_present, default=0.0)
+    max_v = max(all_present, default=1.0)
+    is_pct = norm_100 or ((not acc_mode) and all(u == "%" for _, _, u in plot_series) and min_v >= 0.0)
+    if y_scale in ("log_int", "log_dec"):
+        y_min, y_max, _log_info = _resolve_log_y_bounds([v for v in all_present if v > 0.0], opts)
+        n_ticks = 4
+        unit = "%" if is_pct else ""
+    else:
+        auto_ymin = 0.0 if min_v >= 0.0 else -_nice_max(abs(min_v) * 1.08)
+        auto_ymax = (
+            100.0
+            if norm_100
+            else (0.0 if max_v <= 0.0 and min_v < 0.0 else _nice_max(max(0.0, max_v) * (1.08 if not is_pct else 1.0), is_pct=is_pct))
+        )
+        y_min, y_max, n_ticks = _resolve_y_bounds(auto_ymin, auto_ymax, opts)
+        unit = "%" if is_pct else ""
 
     _draw_axes_and_grid(
         cr, px0, py0, pw, ph, y_min, y_max, unit, pal,
@@ -3283,48 +4059,80 @@ def _render_line(
         x_cross_y=opts.get("x_cross_y"),
         n_ticks=n_ticks,
         font_scale=font_scale,
+        y_scale=y_scale,
+        ticks_per_label=tpl,
+        draw_zero_baseline=True,
     )
 
     n = len(cats)
-    xs = [px0 + (pw * 0.5 if n == 1 else (pw * 0.04 + pw * 0.92 * i / float(n - 1))) for i in range(n)]
-    slot_w = pw / max(1, n)
+    indent_px = _resolve_axis_indent_px(pw, opts, default_frac=0.04)
+    if x_curve is not None:
+        xs_opt, x_min_num, x_max_num, x_scale_num, n_tx = _resolve_numeric_x_axis(x_curve, px0, pw, opts)
+        slot_w = pw / max(1, n)
+    else:
+        eff_w = max(1.0, pw - 2.0 * indent_px)
+        xs_opt = [px0 + (pw * 0.5 if n == 1 else (indent_px + eff_w * i / float(n - 1))) for i in range(n)]
+        slot_w = pw / max(1, n)
 
-    # Dashed OLS trendline for Series 0 (skipping None missing-data gaps)
-    present_s0 = [(i, v) for i, v in enumerate(plot_series[0][1]) if v is not None]
-    if len(present_s0) >= 3:
+    # Dashed OLS trendline for Series 0 plotting strictly against (y_min, y_max)!
+    present_s0 = [(i, v) for i, v in enumerate(plot_series[0][1]) if v is not None and i < len(xs_opt) and xs_opt[i] is not None]
+    if len(present_s0) >= 3 and y_scale == "linear":
         ols = OnlineLinearRegression(window=None)
         for i, v in present_s0:
-            ols.update(float(i), v)
+            x_reg = float(x_curve["values"][i]) if (x_curve is not None and x_curve["values"][i] is not None) else float(i)
+            ols.update(x_reg, v)
         fit = ols.fit()
-        y_start = py0 + ph - max(0.0, min(y_max, fit["intercept"])) / y_max * ph
-        y_end = py0 + ph - max(0.0, min(y_max, fit["intercept"] + fit["slope"] * (n - 1))) / y_max * ph
-        cr.save()
-        cr.set_source_rgba(*pal["muted"], 0.72)
-        cr.set_line_width(1.2)
-        cr.set_dash([5.0, 4.0])
-        cr.move_to(xs[0], y_start)
-        cr.line_to(xs[-1], y_end)
-        cr.stroke()
-        cr.restore()
-        _text(
-            cr,
-            f"OLS slope={fit['slope']:+.2f}  R^2={fit['r_squared']:.2f}",
-            px0 + pw - 6.0,
-            py0 + 12.0,
-            size=9.2 * font_scale,
-            color=pal["muted"],
-            align="right",
-            mono=True,
-        )
+        if x_curve is not None:
+            valid_x = [float(x_curve["values"][i]) for i, _ in present_s0 if x_curve["values"][i] is not None]
+            xr0, xr1 = min(valid_x), max(valid_x)
+            x_start_px = min(xs_opt[i] for i, _ in present_s0 if xs_opt[i] is not None)
+            x_end_px = max(xs_opt[i] for i, _ in present_s0 if xs_opt[i] is not None)
+        else:
+            xr0, xr1 = 0.0, float(n - 1)
+            x_start_px = float(xs_opt[0])
+            x_end_px = float(xs_opt[-1])
+        y_start_val = fit["intercept"] + fit["slope"] * xr0
+        y_end_val = fit["intercept"] + fit["slope"] * xr1
+        y_start = _project_y_px(y_start_val, py0, ph, y_min, y_max, y_scale="linear")
+        y_end = _project_y_px(y_end_val, py0, ph, y_min, y_max, y_scale="linear")
+        if y_start is not None and y_end is not None:
+            cr.save()
+            cr.rectangle(px0, py0, pw, ph)
+            cr.clip()
+            cr.set_source_rgba(*pal["muted"], 0.72)
+            cr.set_line_width(1.2)
+            cr.set_dash([5.0, 4.0])
+            cr.move_to(x_start_px, y_start)
+            cr.line_to(x_end_px, y_end)
+            cr.stroke()
+            cr.restore()
+            _text(
+                cr,
+                f"OLS slope={fit['slope']:+.2f}  R^2={fit['r_squared']:.2f}",
+                px0 + pw - 6.0,
+                py0 + 12.0,
+                size=9.2 * font_scale,
+                color=pal["muted"],
+                align="right",
+                mono=True,
+            )
 
     value_mode = str(opts.get("value_mode") or "actual")
     for s_idx, (sname, vals_opt, sunit) in enumerate(plot_series):
         col = pal["series"][s_idx % len(pal["series"])]
-        pts_opt: list[tuple[float, float] | None] = [
-            None if vals_opt[i] is None else (xs[i], py0 + ph - max(0.0, min(y_max, vals_opt[i])) / y_max * ph)
-            for i in range(len(vals_opt))
-        ]
+        pts_opt: list[tuple[float, float] | None] = []
+        for i in range(min(len(vals_opt), len(xs_opt))):
+            v_i = vals_opt[i]
+            x_i = xs_opt[i]
+            if v_i is None or x_i is None:
+                pts_opt.append(None)
+                continue
+            y_px = _project_y_px(v_i, py0, ph, y_min, y_max, y_scale=y_scale)
+            pts_opt.append(None if y_px is None else (x_i, y_px))
+
         cr.save()
+        cr.rectangle(px0 - 2.0, py0 - 2.0, pw + 4.0, ph + 4.0)
+        cr.clip()
         cr.set_source_rgb(*col)
         cr.set_line_width(2.2 if s_idx == 0 else 1.8)
         if pal["is_litho"] and s_idx == 1:
@@ -3345,7 +4153,7 @@ def _render_line(
         cr.stroke()
         cr.restore()
 
-        s_tot = max(1.0, sum(v for v in vals_opt if v is not None))
+        s_tot = max(1.0, sum(abs(v) for v in vals_opt if v is not None))
         for i, pt in enumerate(pts_opt):
             if pt is None or vals_opt[i] is None:
                 continue
@@ -3354,19 +4162,35 @@ def _render_line(
             _draw_marker(cr, xk, yk, 4.2 if s_idx == 0 else 3.6, s_idx, col, pal["plate"])
             if s_idx == 0 and value_mode != "hide" and (n <= 12 or i % 2 == 0):
                 vt = _fmt_val(val_i, sunit if not acc_mode else "", value_mode, total=s_tot)
-                _text(cr, vt, xk, max(py0 + 11.0, yk - 8.0), size=8.8 * font_scale, color=pal["ink"], align="center", mono=True)
+                lbl_y = max(py0 + 11.0, min(py0 + ph - 6.0, yk - 8.0 if val_i >= 0.0 else yk + 13.0))
+                _text(cr, vt, xk, lbl_y, size=8.8 * font_scale, color=pal["ink"], align="center", mono=True)
             hit_regions.append(
                 {
                     "kind": "point",
                     "cx": xk,
                     "cy": yk,
                     "r": 11.0,
+                    "value": val_i,
+                    "y_min": y_min,
+                    "y_max": y_max,
+                    "plot_y0": py0,
+                    "plot_h": ph,
                     "title": f"{fulls[i]} | {sname}",
                     "detail": f"{val_i:.1f}{sunit if not acc_mode else ''}" + (" (cumulative)" if acc_mode else ""),
                 }
             )
 
-    _draw_x_category_labels(cr, cats, xs, py0 + ph, slot_w, pal, label_mode=str(opts.get("label_mode") or "near"), font_scale=font_scale)
+    if x_curve is not None:
+        _draw_numeric_x_axis(
+            cr, px0, py0, pw, ph, x_min_num, x_max_num, str(x_curve.get("name") or "X"), pal,
+            x_scale=x_scale_num, n_ticks=n_tx, ticks_per_label=tpl, axis_indent_px=indent_px,
+            grid_x_style=str(opts.get("grid_x_style") or "none"), font_scale=font_scale,
+        )
+    else:
+        _draw_x_category_labels(
+            cr, cats, [float(x) for x in xs_opt if x is not None], py0 + ph, slot_w, pal,
+            label_mode=str(opts.get("label_mode") or "near"), font_scale=font_scale,
+        )
 
 
 def _render_area(
@@ -3393,38 +4217,66 @@ def _render_area(
     enhanced_3d = bool(opts.get("enhanced_3d", False))
 
     n = len(cats)
-    raw_rows: list[list[float]] = []
+    # Apply abs(v) per GEM Graph p. 3-14 and PRESERVE None missing-data gaps (no None -> 0.0 coercion!)
+    raw_rows: list[list[float | None]] = []
     for s in src_series:
-        vals = [0.0 if v is None else max(0.0, float(v)) for v in s["values"]]
+        vals_opt: list[float | None] = [
+            None if (i >= len(s["values"]) or s["values"][i] is None) else abs(float(s["values"][i]))
+            for i in range(n)
+        ]
         if acc_mode:
             run = 0.0
-            vals = [(run := run + v) for v in vals]
-        raw_rows.append(vals)
+            acc_out: list[float | None] = []
+            for v in vals_opt:
+                if v is None:
+                    acc_out.append(None)
+                else:
+                    run += v
+                    acc_out.append(run)
+            vals_opt = acc_out
+        raw_rows.append(vals_opt)
 
-    # Compute lower/upper envelopes for each band
-    envelopes: list[tuple[str, list[float], list[float], list[float]]] = []
+    # Compute lower/upper envelopes preserving None gaps
+    envelopes: list[tuple[str, list[float | None], list[float | None], list[float | None]]] = []
     if stacked:
-        totals = [max(1e-9, sum(raw_rows[si][i] for si in range(len(raw_rows)))) for i in range(n)]
+        totals = [
+            max(1e-9, sum(raw_rows[si][i] for si in range(len(raw_rows)) if raw_rows[si][i] is not None))
+            for i in range(n)
+        ]
         cum = [0.0] * n
         for si, s in enumerate(src_series):
-            lo = list(cum)
-            hi = []
-            disp = []
+            lo: list[float | None] = []
+            hi: list[float | None] = []
+            disp: list[float | None] = []
             for i in range(n):
-                v = (100.0 * raw_rows[si][i] / totals[i]) if pct_100 else raw_rows[si][i]
-                cum[i] += v
-                hi.append(cum[i])
-                disp.append(v)
+                rv = raw_rows[si][i]
+                if rv is None:
+                    lo.append(None)
+                    hi.append(None)
+                    disp.append(None)
+                else:
+                    v = (100.0 * rv / totals[i]) if pct_100 else rv
+                    lo.append(cum[i])
+                    cum[i] += v
+                    hi.append(cum[i])
+                    disp.append(v)
             envelopes.append((str(s["name"]), lo, hi, disp))
-        y_max = 100.0 if pct_100 else _nice_max(max(cum, default=1.0) * 1.10)
+        auto_ymax = 100.0 if pct_100 else _nice_max(max(cum, default=1.0) * 1.10)
         unit = "%" if pct_100 else ""
     else:
-        max_v = max((max(r, default=0.0) for r in raw_rows), default=1.0)
+        max_v = max(
+            (v for r in raw_rows for v in r if v is not None),
+            default=1.0,
+        )
         is_pct = (not acc_mode) and all(str(s.get("unit") or "") == "%" for s in src_series)
-        y_max = _nice_max(max_v * (1.08 if not is_pct else 1.0), is_pct=is_pct)
+        auto_ymax = _nice_max(max_v * (1.08 if not is_pct else 1.0), is_pct=is_pct)
         unit = "%" if is_pct else ""
         for si, s in enumerate(src_series):
-            envelopes.append((str(s["name"]), [0.0] * n, raw_rows[si], raw_rows[si]))
+            lo = [None if raw_rows[si][i] is None else 0.0 for i in range(n)]
+            envelopes.append((str(s["name"]), lo, raw_rows[si], raw_rows[si]))
+
+    y_min, y_max, n_ticks = _resolve_y_bounds(0.0, auto_ymax, opts)
+    y_span = max(1e-12, y_max - y_min)
 
     dx_3d = 10.0 if enhanced_3d else 0.0
     dy_3d = 8.0 if enhanced_3d else 0.0
@@ -3432,70 +4284,101 @@ def _render_area(
     eff_y0 = py0 + dy_3d
     eff_h = ph - dy_3d
 
-    _draw_axes_and_grid(cr, px0, eff_y0, eff_w, eff_h, 0.0, y_max, unit, pal, show_grid=bool(opts.get("show_grid", True)), font_scale=font_scale)
+    _draw_axes_and_grid(
+        cr, px0, eff_y0, eff_w, eff_h, y_min, y_max, unit, pal,
+        show_grid=bool(opts.get("show_grid", True)),
+        grid_y_style=opts.get("grid_y_style"),
+        x_cross_y=opts.get("x_cross_y"),
+        n_ticks=n_ticks,
+        font_scale=font_scale,
+        ticks_per_label=max(1, int(opts.get("ticks_per_label") or 1)),
+    )
 
-    xs = [px0 + (eff_w * 0.5 if n == 1 else (eff_w * i / float(n - 1))) for i in range(n)]
+    indent_px = _resolve_axis_indent_px(eff_w, opts, default_frac=0.0)
+    span_x = max(1.0, eff_w - 2.0 * indent_px)
+    xs = [px0 + (eff_w * 0.5 if n == 1 else (indent_px + span_x * i / float(n - 1))) for i in range(n)]
     slot_w = eff_w / max(1, n)
 
-    # Draw from top/back band down to front band for clean non-stacked overlap
+    def _y_area(v: float) -> float:
+        clamped = max(y_min, min(y_max, v))
+        return eff_y0 + eff_h - ((clamped - y_min) / y_span) * eff_h
+
+    # Draw from top/back band down to front band, breaking polygons cleanly across None gaps!
     order = list(range(len(envelopes))) if stacked else list(reversed(range(len(envelopes))))
     for si in order:
         sname, lo, hi, disp = envelopes[si]
-        top_pts = [(xs[i], eff_y0 + eff_h - max(0.0, min(y_max, hi[i])) / y_max * eff_h) for i in range(n)]
-        bot_pts = [(xs[i], eff_y0 + eff_h - max(0.0, min(y_max, lo[i])) / y_max * eff_h) for i in range(n)]
+        # Split into maximal contiguous non-None runs
+        runs: list[list[int]] = []
+        cur_run: list[int] = []
+        for i in range(n):
+            if hi[i] is None or lo[i] is None:
+                if cur_run:
+                    runs.append(cur_run)
+                    cur_run = []
+            else:
+                cur_run.append(i)
+        if cur_run:
+            runs.append(cur_run)
 
-        if enhanced_3d and n >= 2:
-            # Top 3D extruded ribbon edge
-            cr.move_to(*top_pts[0])
-            for xk, yk in top_pts[1:]:
-                cr.line_to(xk, yk)
-            for xk, yk in reversed(top_pts):
-                cr.line_to(xk + dx_3d, yk - dy_3d)
-            cr.close_path()
-            _set_series_fill(cr, pal, si, alpha=0.86, shade=1.15)
-            cr.fill()
-            # Right side face
-            cr.move_to(*top_pts[-1])
-            cr.line_to(top_pts[-1][0] + dx_3d, top_pts[-1][1] - dy_3d)
-            cr.line_to(bot_pts[-1][0] + dx_3d, bot_pts[-1][1] - dy_3d)
-            cr.line_to(*bot_pts[-1])
-            cr.close_path()
-            _set_series_fill(cr, pal, si, alpha=0.90, shade=0.68)
-            cr.fill()
-
-        # Primary filled area polygon
-        if n == 1:
-            cr.rectangle(xs[0] - 18.0, top_pts[0][1], 36.0, max(1.0, bot_pts[0][1] - top_pts[0][1]))
-        else:
-            cr.move_to(*top_pts[0])
-            for xk, yk in top_pts[1:]:
-                cr.line_to(xk, yk)
-            for xk, yk in reversed(bot_pts):
-                cr.line_to(xk, yk)
-            cr.close_path()
-        _set_series_fill(cr, pal, si, alpha=0.78 if not pal["is_litho"] else 0.94)
-        cr.fill()
-
-        # Crisp upper contour stroke
         col = pal["series"][si % len(pal["series"])]
-        cr.set_source_rgb(*col)
-        cr.set_line_width(1.8)
-        cr.move_to(*top_pts[0])
-        for xk, yk in top_pts[1:]:
-            cr.line_to(xk, yk)
-        cr.stroke()
+        for run in runs:
+            top_pts = [(xs[i], _y_area(float(hi[i]))) for i in run]
+            bot_pts = [(xs[i], _y_area(float(lo[i]))) for i in run]
 
-        for i, (xk, yk) in enumerate(top_pts):
-            hit_regions.append(
-                {
-                    "kind": "point",
-                    "cx": xk,
-                    "cy": yk,
-                    "r": 11.0,
-                    "title": f"{fulls[i]} | {sname}",
-                    "detail": f"{disp[i]:.1f}{unit} (band top {hi[i]:.1f}{unit})",
-                }
-            )
+            if enhanced_3d and len(run) >= 2:
+                cr.move_to(*top_pts[0])
+                for xk, yk in top_pts[1:]:
+                    cr.line_to(xk, yk)
+                for xk, yk in reversed(top_pts):
+                    cr.line_to(xk + dx_3d, yk - dy_3d)
+                cr.close_path()
+                _set_series_fill(cr, pal, si, alpha=0.86, shade=1.15)
+                cr.fill()
+                cr.move_to(*top_pts[-1])
+                cr.line_to(top_pts[-1][0] + dx_3d, top_pts[-1][1] - dy_3d)
+                cr.line_to(bot_pts[-1][0] + dx_3d, bot_pts[-1][1] - dy_3d)
+                cr.line_to(*bot_pts[-1])
+                cr.close_path()
+                _set_series_fill(cr, pal, si, alpha=0.90, shade=0.68)
+                cr.fill()
+
+            if len(run) == 1:
+                bw_single = min(24.0, max(8.0, slot_w * 0.35))
+                cr.rectangle(top_pts[0][0] - bw_single * 0.5, top_pts[0][1], bw_single, max(1.0, bot_pts[0][1] - top_pts[0][1]))
+            else:
+                cr.move_to(*top_pts[0])
+                for xk, yk in top_pts[1:]:
+                    cr.line_to(xk, yk)
+                for xk, yk in reversed(bot_pts):
+                    cr.line_to(xk, yk)
+                cr.close_path()
+            _set_series_fill(cr, pal, si, alpha=0.78 if not pal["is_litho"] else 0.94)
+            cr.fill()
+
+            # Crisp upper contour stroke strictly over contiguous run
+            cr.set_source_rgb(*col)
+            cr.set_line_width(1.8)
+            if len(run) == 1:
+                _draw_marker(cr, top_pts[0][0], top_pts[0][1], 3.5, si, col, pal["plate"])
+            else:
+                cr.move_to(*top_pts[0])
+                for xk, yk in top_pts[1:]:
+                    cr.line_to(xk, yk)
+                cr.stroke()
+
+            for idx_in_run, i in enumerate(run):
+                xk, yk = top_pts[idx_in_run]
+                hit_regions.append(
+                    {
+                        "kind": "point",
+                        "cx": xk,
+                        "cy": yk,
+                        "r": 11.0,
+                        "value": float(disp[i]),
+                        "title": f"{fulls[i]} | {sname}",
+                        "detail": f"{float(disp[i]):.1f}{unit} (band top {float(hi[i]):.1f}{unit})",
+                    }
+                )
 
     _draw_x_category_labels(cr, cats, xs, eff_y0 + eff_h, slot_w, pal, label_mode=str(opts.get("label_mode") or "near"), font_scale=font_scale)
 
@@ -3514,23 +4397,68 @@ def _render_scatter(
 ) -> None:
     pts = list(dataset.get("scatter_points") or [])
     if not pts:
+        # Derive scatter points via x_axis_curve if specified
+        raw_ser = list(dataset.get("series") or [])
+        x_curve, y_sers = _extract_x_axis_curve(raw_ser, opts)
+        if x_curve is not None and y_sers:
+            cats_fb = list(dataset.get("categories") or [])
+            fulls_fb = list(dataset.get("full_labels") or cats_fb)
+            xv_list = x_curve.get("values") or []
+            yv_list = y_sers[0].get("values") or []
+            for i in range(min(len(xv_list), len(yv_list))):
+                if xv_list[i] is not None and yv_list[i] is not None:
+                    pts.append(
+                        {
+                            "x": float(xv_list[i]),
+                            "y": float(yv_list[i]),
+                            "label": cats_fb[i] if i < len(cats_fb) else f"P{i+1}",
+                            "full_label": fulls_fb[i] if i < len(fulls_fb) else f"P{i+1}",
+                            "family": "Point",
+                            "n": 1,
+                        }
+                    )
+    if not pts:
         _text(cr, "No paired (X, Y) metric points available in this lens.", px0 + pw * 0.5, py0 + ph * 0.5, size=11.5, color=pal["muted"], align="center")
         return
 
-    xr = dataset.get("scatter_x_range") or (0.0, 100.0)
-    yr = dataset.get("scatter_y_range") or (0.0, 100.0)
-    x_min, x_max = float(xr[0]), max(float(xr[0]) + 1.0, float(xr[1]))
-    y_min, y_max = float(yr[0]), max(float(yr[0]) + 1.0, float(yr[1]))
+    x_scale = str(opts.get("x_scale") or "linear").strip().lower()
+    y_scale = str(opts.get("y_scale") or "linear").strip().lower()
+    if x_scale not in VALID_AXIS_SCALES:
+        x_scale = "linear"
+    if y_scale not in VALID_AXIS_SCALES:
+        y_scale = "linear"
+    tpl = max(1, int(opts.get("ticks_per_label") or 1))
+
+    xr = dataset.get("scatter_x_range") or (min(float(p["x"]) for p in pts), max(float(p["x"]) for p in pts))
+    yr = dataset.get("scatter_y_range") or (min(float(p["y"]) for p in pts), max(float(p["y"]) for p in pts))
+    x_min, x_max = float(xr[0]), max(float(xr[0]) + 1e-6, float(xr[1]))
+    y_min, y_max = float(yr[0]), max(float(yr[0]) + 1e-6, float(yr[1]))
     n_ticks_y = 4
     n_ticks_x = 4
-    if not bool(opts.get("axis_auto", True)):
+
+    if x_scale in ("log_int", "log_dec"):
+        pos_x = [float(p["x"]) for p in pts if float(p["x"]) > 0.0]
+        x_log_info = generate_log_ticks(min(pos_x, default=1.0), max(pos_x, default=100.0), mode=x_scale, ticks_per_label=tpl)
+        x_min, x_max = x_log_info["min"], x_log_info["max"]
+        if not bool(opts.get("axis_auto", True)):
+            if opts.get("x_min") is not None and float(opts["x_min"]) > 0.0:
+                x_min = float(opts["x_min"])
+            if opts.get("x_max") is not None and float(opts["x_max"]) > x_min:
+                x_max = float(opts["x_max"])
+    elif not bool(opts.get("axis_auto", True)):
         if opts.get("x_min") is not None:
             x_min = float(opts["x_min"])
         if opts.get("x_max") is not None and float(opts["x_max"]) > x_min:
             x_max = float(opts["x_max"])
         if opts.get("x_step") is not None and float(opts["x_step"]) > 0:
             n_ticks_x = max(2, min(12, int(round((x_max - x_min) / float(opts["x_step"])))))
+
+    if y_scale in ("log_int", "log_dec"):
+        pos_y = [float(p["y"]) for p in pts if float(p["y"]) > 0.0]
+        y_min, y_max, _ = _resolve_log_y_bounds(pos_y, opts)
+    else:
         y_min, y_max, n_ticks_y = _resolve_y_bounds(y_min, y_max, opts)
+
     x_unit = "%" if "%" in str(dataset.get("scatter_x_label") or "") else ""
     y_unit = "%" if "%" in str(dataset.get("scatter_y_label") or "") else ""
 
@@ -3541,88 +4469,125 @@ def _render_scatter(
         x_cross_y=opts.get("x_cross_y"),
         n_ticks=n_ticks_y,
         font_scale=font_scale,
+        y_scale=y_scale,
+        ticks_per_label=tpl,
+        draw_zero_baseline=True,
     )
 
-    # Vertical X grid & ticks (independent grid_x_style + optional y_cross_x)
     gx_style = str(opts.get("grid_x_style") or ("dashed" if bool(opts.get("show_grid", True)) else "none"))
-    for k in range(n_ticks_x + 1):
-        frac = k / float(n_ticks_x)
-        xx = px0 + frac * pw
-        xv = x_min + frac * (x_max - x_min)
-        if k > 0 and _apply_grid_dash(cr, gx_style, bool(pal["is_litho"])):
-            cr.save()
-            cr.set_source_rgba(*pal["grid"], 0.45)
-            cr.set_line_width(0.8)
-            cr.move_to(xx, py0)
-            cr.line_to(xx, py0 + ph)
-            cr.stroke()
-            cr.restore()
-        _text(cr, f"{xv:.0f}{x_unit}", xx, py0 + ph + 14.0, size=9.4 * font_scale, color=pal["muted"], align="center", mono=True)
+    indent_px = _resolve_axis_indent_px(pw, opts, default_frac=0.0)
+    eff_x0 = px0 + indent_px
+    eff_pw = max(1.0, pw - 2.0 * indent_px)
+
+    if x_scale in ("log_int", "log_dec"):
+        _draw_numeric_x_axis(
+            cr, px0, py0, pw, ph, x_min, x_max, str(dataset.get("scatter_x_label") or "X"), pal,
+            x_scale=x_scale, n_ticks=n_ticks_x, ticks_per_label=tpl, axis_indent_px=indent_px,
+            grid_x_style=gx_style, font_scale=font_scale,
+        )
+    else:
+        x_span = max(1e-12, x_max - x_min)
+        for k in range(n_ticks_x + 1):
+            frac = k / float(n_ticks_x)
+            xx = eff_x0 + frac * eff_pw
+            xv = x_min + frac * x_span
+            if k > 0 and _apply_grid_dash(cr, gx_style, bool(pal["is_litho"])):
+                cr.save()
+                cr.set_source_rgba(*pal["grid"], 0.45)
+                cr.set_line_width(0.8)
+                cr.move_to(xx, py0)
+                cr.line_to(xx, py0 + ph)
+                cr.stroke()
+                cr.restore()
+            _text(cr, format_dr_graph_tick(xv, x_span, x_unit), xx, py0 + ph + 14.0, size=9.4 * font_scale, color=pal["muted"], align="center", mono=True)
+            if tpl > 1 and k < n_ticks_x:
+                for sub in range(1, tpl):
+                    sub_x = eff_x0 + ((k + sub / float(tpl)) / float(n_ticks_x)) * eff_pw
+                    cr.set_source_rgba(*pal["ink"], 0.45)
+                    cr.set_line_width(0.8)
+                    cr.move_to(sub_x, py0 + ph)
+                    cr.line_to(sub_x, py0 + ph + 2.5)
+                    cr.stroke()
+        _text(cr, str(dataset.get("scatter_x_label") or "X"), px0 + pw * 0.5, py0 + ph + 30.0, size=10.0 * font_scale, bold=True, color=pal["ink"], align="center")
+
+    def _mx(v: float) -> float | None:
+        if x_scale in ("log_int", "log_dec"):
+            if v <= 0.0 or x_min <= 0.0 or x_max <= x_min:
+                return None
+            return project_log10_axis(v, x_min, x_max, eff_x0, eff_pw, invert=False)
+        return eff_x0 + max(0.0, min(1.0, (v - x_min) / max(1e-12, x_max - x_min))) * eff_pw
+
+    def _my(v: float) -> float | None:
+        if y_scale in ("log_int", "log_dec"):
+            if v <= 0.0 or y_min <= 0.0 or y_max <= y_min:
+                return None
+            return project_log10_axis(v, y_min, y_max, py0 + ph, ph, invert=True)
+        return py0 + ph - max(0.0, min(1.0, (v - y_min) / max(1e-12, y_max - y_min))) * ph
+
     if opts.get("y_cross_x") is not None and x_min < float(opts["y_cross_x"]) < x_max:
-        cx_v = px0 + ((float(opts["y_cross_x"]) - x_min) / max(1e-9, (x_max - x_min))) * pw
-        cr.save()
-        cr.set_source_rgba(*pal["series"][0], 0.75)
-        cr.set_line_width(1.3)
-        cr.move_to(cx_v, py0)
-        cr.line_to(cx_v, py0 + ph)
-        cr.stroke()
-        _text(cr, f"Y-cross={float(opts['y_cross_x']):.1f}{x_unit}", cx_v + 4.0, py0 + 24.0, size=8.4 * font_scale, color=pal["series"][0], mono=True)
-        cr.restore()
-
-    _text(cr, str(dataset.get("scatter_x_label") or "X"), px0 + pw * 0.5, py0 + ph + 30.0, size=10.0 * font_scale, bold=True, color=pal["ink"], align="center")
-
-    def _mx(v: float) -> float:
-        return px0 + max(0.0, min(1.0, (v - x_min) / (x_max - x_min))) * pw
-
-    def _my(v: float) -> float:
-        return py0 + ph - max(0.0, min(1.0, (v - y_min) / (y_max - y_min))) * ph
+        cx_v = _mx(float(opts["y_cross_x"]))
+        if cx_v is not None:
+            cr.save()
+            cr.set_source_rgba(*pal["series"][0], 0.75)
+            cr.set_line_width(1.3)
+            cr.move_to(cx_v, py0)
+            cr.line_to(cx_v, py0 + ph)
+            cr.stroke()
+            _text(cr, f"Y-cross={float(opts['y_cross_x']):.1f}{x_unit}", cx_v + 4.0, py0 + 24.0, size=8.4 * font_scale, color=pal["series"][0], mono=True)
+            cr.restore()
 
     # Perfect calibration diagonal (y = x) + Phi_4=85% overconfidence reference line
-    if bool(dataset.get("scatter_diag", False)):
+    if bool(dataset.get("scatter_diag", False)) and x_scale == "linear" and y_scale == "linear":
         cr.save()
         cr.set_source_rgba(*pal["muted"], 0.55)
         cr.set_line_width(1.1)
         cr.set_dash([5.0, 4.0])
-        cr.move_to(_mx(x_min), _my(y_min))
-        cr.line_to(_mx(x_max), _my(y_max))
-        cr.stroke()
-        _text(cr, "Perfect Calibration (y=x)", _mx(74.0), _my(78.0), size=8.6 * font_scale, color=pal["muted"], align="right")
-        # Overconfidence threshold Phi_4 = 85% (placed cleanly in open bottom zone)
+        p0x, p0y = _mx(x_min), _my(y_min)
+        p1x, p1y = _mx(x_max), _my(y_max)
+        if p0x is not None and p0y is not None and p1x is not None and p1y is not None:
+            cr.move_to(p0x, p0y)
+            cr.line_to(p1x, p1y)
+            cr.stroke()
+        _text(cr, "Perfect Calibration (y=x)", _mx(74.0) or px0, _my(78.0) or py0, size=8.6 * font_scale, color=pal["muted"], align="right")
         x85 = _mx(85.0)
-        cr.set_source_rgba(*pal["series"][1], 0.52)
-        cr.set_dash([3.0, 3.0])
-        cr.move_to(x85, py0)
-        cr.line_to(x85, py0 + ph)
-        cr.stroke()
-        _text(cr, "Phi_4=85%", x85 - 5.0, py0 + ph - 6.0, size=8.5 * font_scale, color=pal["series"][1], align="right", mono=True)
+        if x85 is not None:
+            cr.set_source_rgba(*pal["series"][1], 0.52)
+            cr.set_dash([3.0, 3.0])
+            cr.move_to(x85, py0)
+            cr.line_to(x85, py0 + ph)
+            cr.stroke()
+            _text(cr, "Phi_4=85%", x85 - 5.0, py0 + ph - 6.0, size=8.5 * font_scale, color=pal["series"][1], align="right", mono=True)
         cr.restore()
 
     # Online OLS regression line
     ols = dataset.get("scatter_ols") or {}
-    if float(ols.get("n") or 0.0) >= 2.0:
+    if float(ols.get("n") or 0.0) >= 2.0 and x_scale == "linear" and y_scale == "linear":
         slope = float(ols.get("slope") or 0.0)
         intercept = float(ols.get("intercept") or 0.0)
         r2 = float(ols.get("r_squared") or 0.0)
         xs_vals = [float(p["x"]) for p in pts]
         lo_x, hi_x = min(xs_vals), max(xs_vals)
         if hi_x - lo_x > 1e-4:
-            cr.save()
-            cr.set_source_rgba(*pal["series"][0], 0.85)
-            cr.set_line_width(1.8)
-            cr.move_to(_mx(lo_x), _my(intercept + slope * lo_x))
-            cr.line_to(_mx(hi_x), _my(intercept + slope * hi_x))
-            cr.stroke()
-            cr.restore()
-            _text(
-                cr,
-                f"OLS: y={slope:.2f}x{intercept:+.1f}  R^2={r2:.2f}",
-                px0 + 8.0,
-                py0 + 13.0,
-                size=9.4 * font_scale,
-                bold=True,
-                color=pal["series"][0],
-                mono=True,
-            )
+            sx0, sy0 = _mx(lo_x), _my(intercept + slope * lo_x)
+            sx1, sy1 = _mx(hi_x), _my(intercept + slope * hi_x)
+            if sx0 is not None and sy0 is not None and sx1 is not None and sy1 is not None:
+                cr.save()
+                cr.set_source_rgba(*pal["series"][0], 0.85)
+                cr.set_line_width(1.8)
+                cr.move_to(sx0, sy0)
+                cr.line_to(sx1, sy1)
+                cr.stroke()
+                cr.restore()
+                _text(
+                    cr,
+                    f"OLS: y={slope:.2f}x{intercept:+.1f}  R^2={r2:.2f}",
+                    px0 + 8.0,
+                    py0 + 13.0,
+                    size=9.4 * font_scale,
+                    bold=True,
+                    color=pal["series"][0],
+                    mono=True,
+                )
 
     # Plot points first, then place non-overlapping point labels with subtle callout leaders
     fam_idx_map = {fam: i for i, fam in enumerate(MODEL_FAMILY_ORDER)}
@@ -3632,6 +4597,8 @@ def _render_scatter(
     for i, pt in enumerate(pts):
         px = _mx(float(pt["x"]))
         py = _my(float(pt["y"]))
+        if px is None or py is None:
+            continue
         fam = str(pt.get("family") or "Other")
         s_idx = 1 if pt.get("overconfident") else (fam_idx_map.get(fam, i) % len(pal["series"]))
         col = pal["series"][s_idx % len(pal["series"])]
@@ -3640,7 +4607,6 @@ def _render_scatter(
 
         if label_mode == "near":
             lbl_txt = str(pt["label"])
-            # Place labels to the left when points cluster near the right border
             on_left = px > px0 + pw * 0.72
             label_items.append(
                 {
@@ -3661,6 +4627,8 @@ def _render_scatter(
                 "cx": px,
                 "cy": py,
                 "r": 12.0,
+                "x": float(pt["x"]),
+                "y": float(pt["y"]),
                 "title": str(pt.get("full_label") or pt["label"]),
                 "detail": f"X={float(pt['x']):.1f}{x_unit} | Y={float(pt['y']):.1f}{y_unit} (n={pt.get('n', 0)})"
                 + (" [Overconfident Gap]" if pt.get("overconfident") else ""),
@@ -3668,7 +4636,6 @@ def _render_scatter(
         )
 
     if label_items:
-        # Iterative vertical de-overlap per horizontal cluster
         min_dy = 13.0 * font_scale
         label_items.sort(key=lambda d: (d["py"], d["px"]))
         placed: list[tuple[float, float, float, float]] = []
@@ -3722,24 +4689,30 @@ def _render_vbar(
 
     pct_mode = str(opts.get("value_mode") or "") == "percent"
     enhanced_3d = bool(opts.get("enhanced_3d", False))
+    tpl = max(1, int(opts.get("ticks_per_label") or 1))
     n = len(cats)
     k = len(src_series)
 
     if stacked:
+        # GEM Graph p. 3-14: stacked bars use abs(v)
         totals = [
-            max(1e-9, sum(max(0.0, float(s["values"][i])) for s in src_series if i < len(s["values"]) and s["values"][i] is not None))
+            max(1e-9, sum(abs(float(s["values"][i])) for s in src_series if i < len(s["values"]) and s["values"][i] is not None))
             for i in range(n)
         ]
-        y_max = 100.0 if pct_mode else _nice_max(max(totals, default=1.0) * 1.12)
+        auto_ymin = 0.0
+        auto_ymax = 100.0 if pct_mode else _nice_max(max(totals, default=1.0) * 1.12)
         unit = "%" if pct_mode else ""
     else:
-        max_v = max(
-            (max((float(v) for v in s["values"] if v is not None), default=0.0) for s in src_series),
-            default=1.0,
-        )
-        is_pct = all(str(s.get("unit") or "") == "%" for s in src_series)
-        y_max = _nice_max(max_v * (1.10 if not is_pct else 1.0), is_pct=is_pct)
+        present = [float(v) for s in src_series for v in s["values"][:n] if v is not None]
+        min_v = min(present, default=0.0)
+        max_v = max(present, default=1.0)
+        is_pct = all(str(s.get("unit") or "") == "%" for s in src_series) and min_v >= 0.0
+        auto_ymin = 0.0 if min_v >= 0.0 else -_nice_max(abs(min_v) * 1.10)
+        auto_ymax = 0.0 if (max_v <= 0.0 and min_v < 0.0) else _nice_max(max(0.0, max_v) * (1.10 if not is_pct else 1.0), is_pct=is_pct)
         unit = "%" if is_pct else ""
+
+    y_min, y_max, n_ticks = _resolve_y_bounds(auto_ymin, auto_ymax, opts)
+    y_span = max(1e-12, y_max - y_min)
 
     dx3 = 6.0 if enhanced_3d else 0.0
     dy3 = 5.0 if enhanced_3d else 0.0
@@ -3748,10 +4721,26 @@ def _render_vbar(
     eff_y0 = py0 + dy3 + headroom
     eff_h = max(40.0, ph - dy3 - headroom)
 
-    _draw_axes_and_grid(cr, px0, eff_y0, eff_w, eff_h, 0.0, y_max, unit, pal, show_grid=bool(opts.get("show_grid", True)), font_scale=font_scale)
+    _draw_axes_and_grid(
+        cr, px0, eff_y0, eff_w, eff_h, y_min, y_max, unit, pal,
+        show_grid=bool(opts.get("show_grid", True)),
+        grid_y_style=opts.get("grid_y_style"),
+        x_cross_y=opts.get("x_cross_y"),
+        n_ticks=n_ticks,
+        font_scale=font_scale,
+        ticks_per_label=tpl,
+        draw_zero_baseline=True,
+    )
 
-    slot_w = eff_w / max(1, n)
-    x_centers = [px0 + (i + 0.5) * slot_w for i in range(n)]
+    def _y_of(v: float) -> float:
+        clamped = max(y_min, min(y_max, v))
+        return eff_y0 + eff_h - ((clamped - y_min) / y_span) * eff_h
+
+    y_zero = _y_of(0.0)
+    indent_px = _resolve_axis_indent_px(eff_w, opts, default_frac=0.0)
+    inner_w = max(1.0, eff_w - 2.0 * indent_px)
+    slot_w = inner_w / max(1, n)
+    x_centers = [px0 + indent_px + (i + 0.5) * slot_w for i in range(n)]
     value_mode = str(opts.get("value_mode") or "actual")
 
     for i in range(n):
@@ -3762,12 +4751,14 @@ def _render_vbar(
             for si, s in enumerate(src_series):
                 if i >= len(s["values"]) or s["values"][i] is None:
                     continue
-                raw_v = max(0.0, float(s["values"][i]))
+                raw_v = abs(float(s["values"][i]))
                 v = (100.0 * raw_v / totals[i]) if pct_mode else raw_v
                 if v <= 0.0:
                     continue
-                bh = max(1.0, (v / y_max) * eff_h)
-                by = eff_y0 + eff_h - ((cum + v) / y_max) * eff_h
+                y_bot = _y_of(cum)
+                y_top = _y_of(cum + v)
+                bh = max(1.0, abs(y_bot - y_top))
+                by = min(y_top, y_bot)
                 if enhanced_3d:
                     _draw_3d_box_bar(cr, bx, by, bw, bh, dx3, dy3, pal, si)
                 else:
@@ -3781,13 +4772,16 @@ def _render_vbar(
                     {
                         "kind": "rect",
                         "rect": (bx, by, bw, bh),
+                        "value": raw_v,
+                        "y_min": y_min,
+                        "y_max": y_max,
                         "title": f"{fulls[i]} | {s['name']}",
                         "detail": f"{raw_v:.0f} ({100.0 * raw_v / totals[i]:.1f}%)",
                     }
                 )
                 cum += v
             if value_mode != "hide" and cum > 0:
-                top_y = eff_y0 + eff_h - (cum / y_max) * eff_h - (dy3 + 4.0)
+                top_y = _y_of(cum) - (dy3 + 4.0)
                 lbl = f"{cum:.0f}%" if pct_mode else f"{cum:.0f}"
                 _text(cr, lbl, x_centers[i], max(py0 + 10.0, top_y), size=8.6 * font_scale, color=pal["ink"], align="center", mono=True)
         else:
@@ -3798,10 +4792,11 @@ def _render_vbar(
             for si, s in enumerate(src_series):
                 if i >= len(s["values"]) or s["values"][i] is None:
                     continue
-                v = max(0.0, float(s["values"][i]))
-                bh = max(1.0, (min(y_max, v) / y_max) * eff_h)
+                v = float(s["values"][i])
+                y_val = _y_of(v)
                 bx = gx0 + si * (bw + gap)
-                by = eff_y0 + eff_h - bh
+                by = min(y_zero, y_val)
+                bh = max(1.0, abs(y_val - y_zero))
                 if enhanced_3d:
                     _draw_3d_box_bar(cr, bx, by, bw, bh, dx3, dy3, pal, si)
                 else:
@@ -3812,12 +4807,17 @@ def _render_vbar(
                     cr.set_line_width(0.9)
                     cr.stroke()
                 if value_mode != "hide" and (k == 1 or si == 0 or slot_w >= 54.0):
-                    vt = _fmt_val(v, str(s.get("unit") or ""), value_mode, total=y_max)
-                    _text(cr, vt, bx + bw * 0.5, max(py0 + 10.0, by - dy3 - 4.0), size=8.3 * font_scale, color=pal["ink"], align="center", mono=True)
+                    vt = _fmt_val(v, str(s.get("unit") or ""), value_mode, total=max(1.0, abs(y_max)))
+                    lbl_y = max(py0 + 10.0, by - dy3 - 4.0) if v >= 0.0 else min(eff_y0 + eff_h - 3.0, by + bh + 11.0)
+                    _text(cr, vt, bx + bw * 0.5, lbl_y, size=8.3 * font_scale, color=pal["ink"], align="center", mono=True)
                 hit_regions.append(
                     {
                         "kind": "rect",
                         "rect": (bx, by, bw, bh),
+                        "value": v,
+                        "y_zero": y_zero,
+                        "y_min": y_min,
+                        "y_max": y_max,
                         "title": f"{fulls[i]} | {s['name']}",
                         "detail": f"{v:.1f}{s.get('unit', '')}",
                     }
@@ -3847,6 +4847,7 @@ def _render_hbar(
 
     pct_mode = str(opts.get("value_mode") or "") == "percent"
     enhanced_3d = bool(opts.get("enhanced_3d", False))
+    tpl = max(1, int(opts.get("ticks_per_label") or 1))
     n = len(cats)
     k = len(src_series)
 
@@ -3859,20 +4860,41 @@ def _render_hbar(
     bw_avail = max(80.0, pw - lbl_w - 46.0)
 
     if stacked:
-        totals = [max(1e-9, sum(max(0.0, float(s["values"][i])) for s in src_series)) for i in range(n)]
-        x_max = 100.0 if pct_mode else _nice_max(max(totals, default=1.0) * 1.12)
+        # GEM Graph p. 3-14: stacked bars use abs(v)
+        totals = [
+            max(1e-9, sum(abs(float(s["values"][i])) for s in src_series if i < len(s["values"]) and s["values"][i] is not None))
+            for i in range(n)
+        ]
+        auto_xmin = 0.0
+        auto_xmax = 100.0 if pct_mode else _nice_max(max(totals, default=1.0) * 1.12)
         unit = "%" if pct_mode else ""
     else:
-        max_v = max((max((float(v) for v in s["values"]), default=0.0) for s in src_series), default=1.0)
-        is_pct = all(str(s.get("unit") or "") == "%" for s in src_series)
-        x_max = _nice_max(max_v * (1.10 if not is_pct else 1.0), is_pct=is_pct)
+        present = [float(v) for s in src_series for v in s["values"][:n] if v is not None]
+        min_v = min(present, default=0.0)
+        max_v = max(present, default=1.0)
+        is_pct = all(str(s.get("unit") or "") == "%" for s in src_series) and min_v >= 0.0
+        auto_xmin = 0.0 if min_v >= 0.0 else -_nice_max(abs(min_v) * 1.10)
+        auto_xmax = 0.0 if (max_v <= 0.0 and min_v < 0.0) else _nice_max(max(0.0, max_v) * (1.10 if not is_pct else 1.0), is_pct=is_pct)
         unit = "%" if is_pct else ""
 
-    # Vertical gridlines & bottom X axis
-    for t_i in range(5):
-        frac = t_i / 4.0
+    # Wire _resolve_y_bounds (value-axis bounds) into _render_hbar!
+    x_min, x_max, n_ticks = _resolve_y_bounds(auto_xmin, auto_xmax, opts)
+    if not bool(opts.get("axis_auto", True)) and opts.get("y_min") is None and opts.get("y_max") is None:
+        if opts.get("x_min") is not None:
+            x_min = float(opts["x_min"])
+        if opts.get("x_max") is not None and float(opts["x_max"]) > x_min:
+            x_max = float(opts["x_max"])
+    x_span = max(1e-12, x_max - x_min)
+
+    def _x_of(v: float) -> float:
+        clamped = max(x_min, min(x_max, v))
+        return bx0 + ((clamped - x_min) / x_span) * bw_avail
+
+    # Vertical gridlines & bottom value axis (with DR Graph <5 decimal rule & minor ticks)
+    for t_i in range(n_ticks + 1):
+        frac = t_i / float(n_ticks)
         xx = bx0 + frac * bw_avail
-        val = frac * x_max
+        val = x_min + frac * x_span
         if bool(opts.get("show_grid", True)) and t_i > 0:
             cr.save()
             cr.set_source_rgba(*pal["grid"], 0.55)
@@ -3882,7 +4904,15 @@ def _render_hbar(
             cr.line_to(xx, py0 + ph)
             cr.stroke()
             cr.restore()
-        _text(cr, f"{val:.0f}{unit}", xx, py0 + ph + 14.0, size=9.2 * font_scale, color=pal["muted"], align="center", mono=True)
+        _text(cr, format_dr_graph_tick(val, x_span, unit), xx, py0 + ph + 14.0, size=9.2 * font_scale, color=pal["muted"], align="center", mono=True)
+        if tpl > 1 and t_i < n_ticks:
+            for sub in range(1, tpl):
+                sub_x = bx0 + ((t_i + sub / float(tpl)) / float(n_ticks)) * bw_avail
+                cr.set_source_rgba(*pal["ink"], 0.45)
+                cr.set_line_width(0.8)
+                cr.move_to(sub_x, py0 + ph)
+                cr.line_to(sub_x, py0 + ph + 2.5)
+                cr.stroke()
 
     cr.set_source_rgba(*pal["ink"], 0.80)
     cr.set_line_width(1.2)
@@ -3890,6 +4920,16 @@ def _render_hbar(
     cr.line_to(bx0, py0 + ph)
     cr.line_to(bx0 + bw_avail, py0 + ph)
     cr.stroke()
+
+    x_zero = _x_of(0.0)
+    if x_min < 0.0 < x_max:
+        cr.save()
+        cr.set_source_rgba(*pal["ink"], 0.90)
+        cr.set_line_width(1.35)
+        cr.move_to(x_zero, py0)
+        cr.line_to(x_zero, py0 + ph)
+        cr.stroke()
+        cr.restore()
 
     row_h = ph / max(1, n)
     value_mode = str(opts.get("value_mode") or "actual")
@@ -3909,16 +4949,17 @@ def _render_hbar(
             for si, s in enumerate(src_series):
                 if i >= len(s["values"]) or s["values"][i] is None:
                     continue
-                raw_v = max(0.0, float(s["values"][i]))
+                raw_v = abs(float(s["values"][i]))
                 v = (100.0 * raw_v / totals[i]) if pct_mode else raw_v
                 if v <= 0.0:
                     continue
-                seg_w = max(1.0, (v / x_max) * bw_avail)
-                sx = bx0 + (cum / x_max) * bw_avail
+                sx = _x_of(cum)
+                ex = _x_of(cum + v)
+                seg_w = max(1.0, abs(ex - sx))
                 if enhanced_3d:
-                    _draw_3d_box_bar(cr, sx, by, seg_w, bh, 4.0, 3.5, pal, si)
+                    _draw_3d_box_bar(cr, min(sx, ex), by, seg_w, bh, 4.0, 3.5, pal, si)
                 else:
-                    cr.rectangle(sx, by, seg_w, bh)
+                    cr.rectangle(min(sx, ex), by, seg_w, bh)
                     _set_series_fill(cr, pal, si, alpha=0.94)
                     cr.fill_preserve()
                     cr.set_source_rgba(*pal["ink"], 0.60 if pal["is_litho"] else 0.25)
@@ -3927,14 +4968,17 @@ def _render_hbar(
                 hit_regions.append(
                     {
                         "kind": "rect",
-                        "rect": (sx, by, seg_w, bh),
+                        "rect": (min(sx, ex), by, seg_w, bh),
+                        "value": raw_v,
+                        "x_min": x_min,
+                        "x_max": x_max,
                         "title": f"{fulls[i]} | {s['name']}",
                         "detail": f"{raw_v:.0f} ({100.0 * raw_v / totals[i]:.1f}%)",
                     }
                 )
                 cum += v
             if value_mode != "hide" and cum > 0:
-                ex = bx0 + (cum / x_max) * bw_avail + 7.0
+                ex = _x_of(cum) + 7.0
                 _text(cr, f"{cum:.0f}{unit}", ex, rcy, size=8.8 * font_scale, color=pal["ink"], valign="middle", mono=True)
         else:
             group_h = min(32.0, row_h * 0.74)
@@ -3944,25 +4988,34 @@ def _render_hbar(
             for si, s in enumerate(src_series):
                 if i >= len(s["values"]) or s["values"][i] is None:
                     continue
-                v = max(0.0, float(s["values"][i]))
-                bar_w = max(1.0, (min(x_max, v) / x_max) * bw_avail)
+                v = float(s["values"][i])
+                x_val = _x_of(v)
+                bar_x = min(x_zero, x_val)
+                bar_w = max(1.0, abs(x_val - x_zero))
                 by = gy0 + si * (bh + gap)
                 if enhanced_3d:
-                    _draw_3d_box_bar(cr, bx0, by, bar_w, bh, 4.5, 3.5, pal, si)
+                    _draw_3d_box_bar(cr, bar_x, by, bar_w, bh, 4.5, 3.5, pal, si)
                 else:
-                    cr.rectangle(bx0, by, bar_w, bh)
+                    cr.rectangle(bar_x, by, bar_w, bh)
                     _set_series_fill(cr, pal, si, alpha=0.94)
                     cr.fill_preserve()
                     cr.set_source_rgba(*pal["ink"], 0.65 if pal["is_litho"] else 0.25)
                     cr.set_line_width(0.85)
                     cr.stroke()
                 if value_mode != "hide" and (k == 1 or si == 0 or row_h >= 34.0):
-                    vt = _fmt_val(v, str(s.get("unit") or ""), value_mode, total=x_max)
-                    _text(cr, vt, bx0 + bar_w + 6.0, by + bh * 0.5, size=8.6 * font_scale, color=pal["ink"], valign="middle", mono=True)
+                    vt = _fmt_val(v, str(s.get("unit") or ""), value_mode, total=max(1.0, abs(x_max)))
+                    if v >= 0.0:
+                        _text(cr, vt, bar_x + bar_w + 6.0, by + bh * 0.5, size=8.6 * font_scale, color=pal["ink"], valign="middle", mono=True)
+                    else:
+                        _text(cr, vt, max(bx0 + 2.0, bar_x - 4.0), by + bh * 0.5, size=8.6 * font_scale, color=pal["ink"], align="right", valign="middle", mono=True)
                 hit_regions.append(
                     {
                         "kind": "rect",
-                        "rect": (bx0, by, bar_w, bh),
+                        "rect": (bar_x, by, bar_w, bh),
+                        "value": v,
+                        "x_zero": x_zero,
+                        "x_min": x_min,
+                        "x_max": x_max,
                         "title": f"{fulls[i]} | {s['name']}",
                         "detail": f"{v:.1f}{s.get('unit', '')}",
                     }
@@ -3981,123 +5034,219 @@ def _render_line_bar(
     hit_regions: list[dict[str, Any]],
     font_scale: float,
 ) -> None:
-    """Default Calibration Combo Chart: vertical bars (primary) + overlaid sharpness line."""
+    """GEM Graph p. 4-21 Combo Chart: `series[:-1]` as bar series + rightmost `series[-1]` as line.
+
+    Preserves signed negative values below a drawn zero baseline and `None` missing-data gaps!
+    """
     cats = list(dataset.get("categories") or [])
     fulls = list(dataset.get("full_labels") or cats)
     series_list = list(dataset.get("series") or [])
     if not cats or not series_list:
         return
 
-    bar_s = series_list[0]
-    bar_vals = [0.0 if v is None else max(0.0, float(v)) for v in bar_s["values"]]
-    bar_unit = str(bar_s.get("unit") or "")
-
+    n = len(cats)
     if len(series_list) >= 2:
-        line_s = series_list[1]
+        bar_series_list = series_list[:-1]
+        line_s = series_list[-1]
         line_name = str(line_s["name"])
-        line_vals = [0.0 if v is None else max(0.0, float(v)) for v in line_s["values"]]
+        line_vals: list[float | None] = [
+            None if (i >= len(line_s["values"]) or line_s["values"][i] is None) else float(line_s["values"][i])
+            for i in range(n)
+        ]
         line_unit = str(line_s.get("unit") or "")
     else:
-        mean_v = sum(bar_vals) / max(1, len(bar_vals))
+        bar_series_list = [series_list[0]]
+        present_b0 = [float(v) for v in series_list[0]["values"][:n] if v is not None]
+        mean_v = sum(present_b0) / max(1, len(present_b0))
         line_name = "Cohort Mean"
-        line_vals = [round(mean_v, 1)] * len(bar_vals)
-        line_unit = bar_unit
+        line_vals = [round(mean_v, 1)] * n
+        line_unit = str(series_list[0].get("unit") or "")
+
+    bar_vals_list: list[list[float | None]] = [
+        [
+            None if (i >= len(bs["values"]) or bs["values"][i] is None) else float(bs["values"][i])
+            for i in range(n)
+        ]
+        for bs in bar_series_list
+    ]
+    bar_unit = str(bar_series_list[0].get("unit") or "")
 
     enhanced_3d = bool(opts.get("enhanced_3d", False))
     dx3 = 6.0 if enhanced_3d else 0.0
     dy3 = 5.0 if enhanced_3d else 0.0
-    eff_w = pw - dx3 - (34.0 if bar_unit != line_unit else 0.0)
+    same_scale = all(str(bs.get("unit") or "") == line_unit for bs in bar_series_list)
+    eff_w = pw - dx3 - (34.0 if not same_scale else 0.0)
     eff_y0 = py0 + dy3
     eff_h = ph - dy3
 
-    same_scale = bar_unit == line_unit
-    y_max_l = _nice_max(max(bar_vals + (line_vals if same_scale else []), default=1.0) * (1.0 if bar_unit == "%" else 1.12), is_pct=(bar_unit == "%"))
-    y_max_r = y_max_l if same_scale else _nice_max(max(line_vals, default=1.0) * (1.0 if line_unit == "%" else 1.12), is_pct=(line_unit == "%"))
+    all_bar_present = [v for vals in bar_vals_list for v in vals if v is not None]
+    line_present = [v for v in line_vals if v is not None]
+    left_pool = all_bar_present + (line_present if same_scale else [])
+    min_l = min(left_pool, default=0.0)
+    max_l = max(left_pool, default=1.0)
+    is_pct_l = (bar_unit == "%") and min_l >= 0.0
+    auto_ymin_l = 0.0 if min_l >= 0.0 else -_nice_max(abs(min_l) * 1.12)
+    auto_ymax_l = 0.0 if (max_l <= 0.0 and min_l < 0.0) else _nice_max(max(0.0, max_l) * (1.0 if is_pct_l else 1.12), is_pct=is_pct_l)
+    y_min_l, y_max_l, n_ticks_l = _resolve_y_bounds(auto_ymin_l, auto_ymax_l, opts)
+    y_span_l = max(1e-12, y_max_l - y_min_l)
 
-    _draw_axes_and_grid(cr, px0, eff_y0, eff_w, eff_h, 0.0, y_max_l, bar_unit, pal, show_grid=bool(opts.get("show_grid", True)), font_scale=font_scale)
+    if same_scale:
+        y_min_r, y_max_r = y_min_l, y_max_l
+    else:
+        min_r = min(line_present, default=0.0)
+        max_r = max(line_present, default=1.0)
+        is_pct_r = (line_unit == "%") and min_r >= 0.0
+        y_min_r = 0.0 if min_r >= 0.0 else -_nice_max(abs(min_r) * 1.12)
+        y_max_r = 0.0 if (max_r <= 0.0 and min_r < 0.0) else _nice_max(max(0.0, max_r) * (1.0 if is_pct_r else 1.12), is_pct=is_pct_r)
+    y_span_r = max(1e-12, y_max_r - y_min_r)
+
+    _draw_axes_and_grid(
+        cr, px0, eff_y0, eff_w, eff_h, y_min_l, y_max_l, bar_unit, pal,
+        show_grid=bool(opts.get("show_grid", True)),
+        grid_y_style=opts.get("grid_y_style"),
+        x_cross_y=opts.get("x_cross_y"),
+        n_ticks=n_ticks_l,
+        font_scale=font_scale,
+        ticks_per_label=max(1, int(opts.get("ticks_per_label") or 1)),
+        draw_zero_baseline=True,
+    )
+
+    line_col_idx = len(bar_series_list)
+    lcol = pal["series"][line_col_idx % len(pal["series"])]
 
     # Right secondary Y axis when scales differ (e.g., Count bars + Share % line)
     if not same_scale:
         rx = px0 + eff_w
-        cr.set_source_rgba(*pal["series"][1], 0.72)
+        cr.set_source_rgba(*lcol, 0.72)
         cr.set_line_width(1.1)
         cr.move_to(rx, eff_y0)
         cr.line_to(rx, eff_y0 + eff_h)
         cr.stroke()
         for k in range(5):
             yy = eff_y0 + eff_h - (k / 4.0) * eff_h
-            rv = (k / 4.0) * y_max_r
-            _text(cr, f"{rv:.0f}{line_unit}", rx + 6.0, yy, size=9.0 * font_scale, color=pal["series"][1], valign="middle", mono=True)
+            rv = y_min_r + (k / 4.0) * y_span_r
+            _text(cr, format_dr_graph_tick(rv, y_span_r, line_unit), rx + 6.0, yy, size=9.0 * font_scale, color=lcol, valign="middle", mono=True)
 
-    n = len(cats)
+    def _yl(v: float) -> float:
+        clamped = max(y_min_l, min(y_max_l, v))
+        return eff_y0 + eff_h - ((clamped - y_min_l) / y_span_l) * eff_h
+
+    def _yr(v: float) -> float:
+        clamped = max(y_min_r, min(y_max_r, v))
+        return eff_y0 + eff_h - ((clamped - y_min_r) / y_span_r) * eff_h
+
+    y_zero_l = _yl(0.0)
+    k_bars = len(bar_series_list)
     slot_w = eff_w / max(1, n)
     x_centers = [px0 + (i + 0.5) * slot_w for i in range(n)]
-    bw = max(7.0, min(46.0, slot_w * 0.58))
+    group_w = min(64.0, slot_w * (0.58 if k_bars == 1 else 0.76))
+    gap = 2.5 if k_bars > 1 else 0.0
+    bw = max(5.0, (group_w - gap * (k_bars - 1)) / max(1, k_bars))
     value_mode = str(opts.get("value_mode") or "actual")
 
-    # Bars first
+    # Clustered bar series (series[:-1]) preserving None gaps and signed negatives
     for i in range(n):
-        v = bar_vals[i]
-        bh = max(1.0, (min(y_max_l, v) / y_max_l) * eff_h)
-        bx = x_centers[i] - bw * 0.5
-        by = eff_y0 + eff_h - bh
-        if enhanced_3d:
-            _draw_3d_box_bar(cr, bx, by, bw, bh, dx3, dy3, pal, 0)
-        else:
-            cr.rectangle(bx, by, bw, bh)
-            _set_series_fill(cr, pal, 0, alpha=0.88)
-            cr.fill_preserve()
-            cr.set_source_rgba(*pal["ink"], 0.68 if pal["is_litho"] else 0.28)
-            cr.set_line_width(0.95)
-            cr.stroke()
-
-        # Subtle overconfident-error gap stem when Phi_4 line sits well above Accuracy bar
+        gx0 = x_centers[i] - group_w * 0.5
         lv = line_vals[i]
-        if same_scale and bar_unit == "%" and (lv - v) >= 8.0:
-            ly = eff_y0 + eff_h - (min(y_max_r, lv) / y_max_r) * eff_h
-            cr.save()
-            cr.set_source_rgba(*pal["series"][1], 0.85)
-            cr.set_line_width(1.6)
-            cr.set_dash([2.5, 2.0])
-            cr.move_to(x_centers[i], by)
-            cr.line_to(x_centers[i], ly)
-            cr.stroke()
-            cr.restore()
-
-        if value_mode != "hide":
-            vt = _fmt_val(v, bar_unit, value_mode, total=max(1.0, sum(bar_vals)))
-            # Place bar value cleanly inside top of tall bars so it never collides with the line above
-            if bh >= 22.0 and not pal["is_litho"]:
-                _text(cr, vt, x_centers[i], by + 13.0, size=8.5 * font_scale, bold=True, color=(0.98, 0.99, 1.0), align="center", mono=True)
+        for b_idx, (bs, bvals) in enumerate(zip(bar_series_list, bar_vals_list)):
+            v = bvals[i]
+            if v is None:
+                continue
+            y_val = _yl(v)
+            bx = gx0 + b_idx * (bw + gap)
+            by = min(y_zero_l, y_val)
+            bh = max(1.0, abs(y_val - y_zero_l))
+            if enhanced_3d:
+                _draw_3d_box_bar(cr, bx, by, bw, bh, dx3, dy3, pal, b_idx)
             else:
-                _text(cr, vt, x_centers[i], min(eff_y0 + eff_h - 4.0, by - dy3 - 4.0), size=8.4 * font_scale, color=pal["ink"], align="center", mono=True)
+                cr.rectangle(bx, by, bw, bh)
+                _set_series_fill(cr, pal, b_idx, alpha=0.88)
+                cr.fill_preserve()
+                cr.set_source_rgba(*pal["ink"], 0.68 if pal["is_litho"] else 0.28)
+                cr.set_line_width(0.95)
+                cr.stroke()
 
-        hit_regions.append(
-            {
-                "kind": "rect",
-                "rect": (bx, by, bw, bh),
-                "title": f"{fulls[i]}",
-                "detail": f"{bar_s['name']}: {v:.1f}{bar_unit} | {line_name}: {lv:.1f}{line_unit}"
-                + (f" | Gap: {lv - v:+.1f}%" if same_scale and bar_unit == "%" else ""),
-            }
-        )
+            # Overconfident-error gap stem for 1-bar + line calibration lens
+            if k_bars == 1 and b_idx == 0 and lv is not None and same_scale and bar_unit == "%" and (lv - v) >= 8.0:
+                ly = _yr(lv)
+                cr.save()
+                cr.set_source_rgba(*lcol, 0.85)
+                cr.set_line_width(1.6)
+                cr.set_dash([2.5, 2.0])
+                cr.move_to(x_centers[i], by)
+                cr.line_to(x_centers[i], ly)
+                cr.stroke()
+                cr.restore()
 
-    # Overlaid polyline & markers
-    lcol = pal["series"][1]
-    lpts = [(x_centers[i], eff_y0 + eff_h - (min(y_max_r, line_vals[i]) / y_max_r) * eff_h) for i in range(n)]
+            if value_mode != "hide" and (k_bars == 1 or b_idx == 0):
+                b_tot = max(1.0, sum(abs(x) for x in bvals if x is not None))
+                vt = _fmt_val(v, str(bs.get("unit") or ""), value_mode, total=b_tot)
+                if v >= 0.0 and bh >= 22.0 and not pal["is_litho"] and k_bars == 1:
+                    _text(cr, vt, bx + bw * 0.5, by + 13.0, size=8.5 * font_scale, bold=True, color=(0.98, 0.99, 1.0), align="center", mono=True)
+                else:
+                    lbl_y = max(py0 + 10.0, by - dy3 - 4.0) if v >= 0.0 else min(eff_y0 + eff_h - 3.0, by + bh + 11.0)
+                    _text(cr, vt, bx + bw * 0.5, lbl_y, size=8.4 * font_scale, color=pal["ink"], align="center", mono=True)
+
+            lv_detail = f"{lv:.1f}{line_unit}" if lv is not None else "missing"
+            hit_regions.append(
+                {
+                    "kind": "rect",
+                    "role": "bar",
+                    "series_name": str(bs["name"]),
+                    "series_idx": b_idx,
+                    "rect": (bx, by, bw, bh),
+                    "value": v,
+                    "y_zero": y_zero_l,
+                    "title": f"{fulls[i]}",
+                    "detail": f"{bs['name']}: {v:.1f}{bs.get('unit', '')} | {line_name}: {lv_detail}"
+                    + (f" | Gap: {lv - v:+.1f}%" if (lv is not None and same_scale and bar_unit == "%") else ""),
+                }
+            )
+
+    # Overlaid rightmost polyline (`series[-1]`) cleanly breaking across None gaps!
+    lpts_opt: list[tuple[float, float] | None] = [
+        None if line_vals[i] is None else (x_centers[i], _yr(float(line_vals[i])))
+        for i in range(n)
+    ]
     cr.save()
     cr.set_source_rgb(*lcol)
     cr.set_line_width(2.4)
-    cr.move_to(*lpts[0])
-    for xk, yk in lpts[1:]:
-        cr.line_to(xk, yk)
+    pen_down = False
+    for pt in lpts_opt:
+        if pt is None:
+            pen_down = False
+            continue
+        if not pen_down:
+            cr.move_to(pt[0], pt[1])
+            pen_down = True
+        else:
+            cr.line_to(pt[0], pt[1])
     cr.stroke()
     cr.restore()
 
-    for i, (xk, yk) in enumerate(lpts):
-        _draw_marker(cr, xk, yk, 4.6, 1, lcol, pal["plate"])
-        if value_mode != "hide" and same_scale and (line_vals[i] - bar_vals[i]) >= 10.0:
-            _text(cr, f"{line_vals[i]:.0f}{line_unit}", xk, max(py0 + 11.0, yk - 9.0), size=8.4 * font_scale, bold=True, color=lcol, align="center", mono=True)
+    for i, pt in enumerate(lpts_opt):
+        if pt is None or line_vals[i] is None:
+            continue
+        xk, yk = pt
+        lv = float(line_vals[i])
+        _draw_marker(cr, xk, yk, 4.6, line_col_idx, lcol, pal["plate"])
+        b0_v = bar_vals_list[0][i] if bar_vals_list else None
+        if value_mode != "hide" and same_scale and b0_v is not None and (lv - b0_v) >= 10.0:
+            _text(cr, f"{lv:.0f}{line_unit}", xk, max(py0 + 11.0, yk - 9.0), size=8.4 * font_scale, bold=True, color=lcol, align="center", mono=True)
+        hit_regions.append(
+            {
+                "kind": "point",
+                "role": "line",
+                "series_name": line_name,
+                "series_idx": line_col_idx,
+                "cx": xk,
+                "cy": yk,
+                "r": 8.0,
+                "value": lv,
+                "title": f"{fulls[i]}",
+                "detail": f"{line_name}: {lv:.1f}{line_unit}",
+            }
+        )
 
     _draw_x_category_labels(cr, cats, x_centers, eff_y0 + eff_h, slot_w, pal, label_mode=str(opts.get("label_mode") or "near"), font_scale=font_scale)
 
@@ -4530,6 +5679,594 @@ def _render_deviation_bar(
     _draw_x_category_labels(cr, cats, x_centers, py0 + ph, slot_w, pal, label_mode=str(opts.get("label_mode") or "near"), font_scale=font_scale)
 
 
+def _render_step(
+    cr: cairo.Context,
+    px0: float,
+    py0: float,
+    pw: float,
+    ph: float,
+    dataset: Mapping[str, Any],
+    opts: Mapping[str, Any],
+    pal: Mapping[str, Any],
+    hit_regions: list[dict[str, Any]],
+    font_scale: float,
+) -> None:
+    """DR Graph Step (Staircase / CDF / Strata) Chart with signed values, None gaps, & log Y."""
+    cats = list(dataset.get("categories") or [])
+    fulls = list(dataset.get("full_labels") or cats)
+    x_curve, y_pool = _extract_x_axis_curve(list(dataset.get("series") or []), opts)
+    series_list = y_pool[:5]
+    if not cats or not series_list:
+        return
+
+    y_scale = str(opts.get("y_scale") or "linear").strip().lower()
+    if y_scale not in VALID_AXIS_SCALES:
+        y_scale = "linear"
+    tpl = max(1, int(opts.get("ticks_per_label") or 1))
+    n = len(cats)
+    all_present = [float(v) for s in series_list for v in s["values"][:n] if v is not None]
+    min_v = min(all_present, default=0.0)
+    max_v = max(all_present, default=1.0)
+    is_pct = all(str(s.get("unit") or "") == "%" for s in series_list) and min_v >= 0.0
+    unit = "%" if is_pct else ""
+
+    if y_scale in ("log_int", "log_dec"):
+        y_min, y_max, _ = _resolve_log_y_bounds([v for v in all_present if v > 0.0], opts)
+        n_ticks = 4
+    else:
+        auto_ymin = 0.0 if min_v >= 0.0 else -_nice_max(abs(min_v) * 1.08)
+        auto_ymax = 0.0 if (max_v <= 0.0 and min_v < 0.0) else _nice_max(max(0.0, max_v) * (1.0 if is_pct else 1.08), is_pct=is_pct)
+        y_min, y_max, n_ticks = _resolve_y_bounds(auto_ymin, auto_ymax, opts)
+
+    _draw_axes_and_grid(
+        cr, px0, py0, pw, ph, y_min, y_max, unit, pal,
+        show_grid=bool(opts.get("show_grid", True)),
+        grid_y_style=opts.get("grid_y_style"),
+        x_cross_y=opts.get("x_cross_y"),
+        n_ticks=n_ticks,
+        font_scale=font_scale,
+        y_scale=y_scale,
+        ticks_per_label=tpl,
+        draw_zero_baseline=True,
+    )
+
+    indent_px = _resolve_axis_indent_px(pw, opts, default_frac=0.03)
+    if x_curve is not None:
+        xs_opt, x_min_n, x_max_n, x_scale_n, n_tx = _resolve_numeric_x_axis(x_curve, px0, pw, opts)
+        slot_w = pw / max(1, n)
+    else:
+        eff_w = max(1.0, pw - 2.0 * indent_px)
+        slot_w = eff_w / max(1, n)
+        xs_opt = [px0 + indent_px + i * slot_w for i in range(n)]
+
+    for s_idx, s in enumerate(series_list):
+        col = pal["series"][s_idx % len(pal["series"])]
+        vals = [None if (i >= len(s["values"]) or s["values"][i] is None) else float(s["values"][i]) for i in range(n)]
+        cr.save()
+        cr.rectangle(px0 - 2.0, py0 - 2.0, pw + 4.0, ph + 4.0)
+        cr.clip()
+        cr.set_source_rgb(*col)
+        cr.set_line_width(2.1 if s_idx == 0 else 1.7)
+        prev_pt: tuple[float, float] | None = None
+        for i in range(min(n, len(xs_opt))):
+            v = vals[i]
+            x_i = xs_opt[i]
+            if v is None or x_i is None:
+                prev_pt = None
+                continue
+            y_i = _project_y_px(v, py0, ph, y_min, y_max, y_scale=y_scale)
+            if y_i is None:
+                prev_pt = None
+                continue
+            if prev_pt is None:
+                cr.move_to(x_i, y_i)
+            else:
+                cr.line_to(x_i, prev_pt[1])
+                cr.line_to(x_i, y_i)
+            prev_pt = (x_i, y_i)
+            if x_curve is None and (i == n - 1 or (i + 1 < n and vals[i + 1] is None)):
+                cr.line_to(min(px0 + pw, x_i + slot_w), y_i)
+        cr.stroke()
+        cr.restore()
+
+        for i in range(min(n, len(xs_opt))):
+            v = vals[i]
+            x_i = xs_opt[i]
+            if v is None or x_i is None:
+                continue
+            y_i = _project_y_px(v, py0, ph, y_min, y_max, y_scale=y_scale)
+            if y_i is None:
+                continue
+            _draw_marker(cr, x_i, y_i, 3.2, s_idx, col, pal["plate"])
+            hit_regions.append(
+                {
+                    "kind": "point",
+                    "role": "step",
+                    "cx": x_i,
+                    "cy": y_i,
+                    "r": 10.0,
+                    "value": v,
+                    "title": f"{fulls[i]} | {s['name']}",
+                    "detail": f"step={v:.2f}{s.get('unit', '')}",
+                }
+            )
+
+    if x_curve is not None:
+        _draw_numeric_x_axis(
+            cr, px0, py0, pw, ph, x_min_n, x_max_n, str(x_curve.get("name") or "X"), pal,
+            x_scale=x_scale_n, n_ticks=n_tx, ticks_per_label=tpl, axis_indent_px=indent_px,
+            grid_x_style=str(opts.get("grid_x_style") or "none"), font_scale=font_scale,
+        )
+    else:
+        centers = [float(x) + slot_w * 0.5 for x in xs_opt if x is not None]
+        _draw_x_category_labels(cr, cats, centers, py0 + ph, slot_w, pal, label_mode=str(opts.get("label_mode") or "near"), font_scale=font_scale)
+
+
+def _render_stick(
+    cr: cairo.Context,
+    px0: float,
+    py0: float,
+    pw: float,
+    ph: float,
+    dataset: Mapping[str, Any],
+    opts: Mapping[str, Any],
+    pal: Mapping[str, Any],
+    hit_regions: list[dict[str, Any]],
+    font_scale: float,
+) -> None:
+    """DR Graph Stick (Impulse / Stem) Chart, ideal for plotting `p(x)` against `tau` for `A_tau(p)`."""
+    cats = list(dataset.get("categories") or [])
+    fulls = list(dataset.get("full_labels") or cats)
+    x_curve, y_pool = _extract_x_axis_curve(list(dataset.get("series") or []), opts)
+    series_list = y_pool[:5]
+    if not cats or not series_list:
+        return
+
+    y_scale = str(opts.get("y_scale") or "linear").strip().lower()
+    if y_scale not in VALID_AXIS_SCALES:
+        y_scale = "linear"
+    tpl = max(1, int(opts.get("ticks_per_label") or 1))
+    n = len(cats)
+    all_present = [float(v) for s in series_list for v in s["values"][:n] if v is not None]
+    min_v = min(all_present, default=0.0)
+    max_v = max(all_present, default=1.0)
+    tau = _opt_float(opts.get("tau_threshold"))
+    if tau is not None:
+        max_v = max(max_v, tau * 1.15)
+    is_pct = all(str(s.get("unit") or "") == "%" for s in series_list) and min_v >= 0.0
+    unit = "%" if is_pct else ""
+
+    if y_scale in ("log_int", "log_dec"):
+        y_min, y_max, _ = _resolve_log_y_bounds([v for v in all_present if v > 0.0], opts)
+        n_ticks = 4
+    else:
+        auto_ymin = 0.0 if min_v >= 0.0 else -_nice_max(abs(min_v) * 1.10)
+        auto_ymax = 0.0 if (max_v <= 0.0 and min_v < 0.0) else _nice_max(max(0.0, max_v) * (1.0 if is_pct else 1.10), is_pct=is_pct)
+        y_min, y_max, n_ticks = _resolve_y_bounds(auto_ymin, auto_ymax, opts)
+
+    _draw_axes_and_grid(
+        cr, px0, py0, pw, ph, y_min, y_max, unit, pal,
+        show_grid=bool(opts.get("show_grid", True)),
+        grid_y_style=opts.get("grid_y_style"),
+        x_cross_y=opts.get("x_cross_y"),
+        n_ticks=n_ticks,
+        font_scale=font_scale,
+        y_scale=y_scale,
+        ticks_per_label=tpl,
+        draw_zero_baseline=True,
+    )
+
+    base_val = y_min if y_scale in ("log_int", "log_dec") else max(y_min, min(y_max, 0.0))
+    y_base = _project_y_px(base_val, py0, ph, y_min, y_max, y_scale=y_scale)
+    if y_base is None:
+        y_base = py0 + ph
+
+    if tau is not None and y_min < tau < y_max:
+        y_tau = _project_y_px(tau, py0, ph, y_min, y_max, y_scale=y_scale)
+        if y_tau is not None:
+            a_tau_cnt = sum(1 for v in series_list[0]["values"][:n] if v is not None and float(v) > tau)
+            cr.save()
+            cr.set_source_rgba(*pal["series"][1], 0.88)
+            cr.set_line_width(1.5)
+            cr.set_dash([5.0, 3.0])
+            cr.move_to(px0, y_tau)
+            cr.line_to(px0 + pw, y_tau)
+            cr.stroke()
+            cr.restore()
+            _text(
+                cr,
+                f"tau={tau:.3g} | A_tau(p)={a_tau_cnt}",
+                px0 + pw - 6.0,
+                max(py0 + 12.0, y_tau - 6.0),
+                size=9.0 * font_scale,
+                bold=True,
+                color=pal["series"][1],
+                align="right",
+                mono=True,
+            )
+
+    indent_px = _resolve_axis_indent_px(pw, opts, default_frac=0.04)
+    if x_curve is not None:
+        xs_opt, x_min_n, x_max_n, x_scale_n, n_tx = _resolve_numeric_x_axis(x_curve, px0, pw, opts)
+        slot_w = pw / max(1, n)
+    else:
+        eff_w = max(1.0, pw - 2.0 * indent_px)
+        slot_w = eff_w / max(1, n)
+        xs_opt = [px0 + indent_px + (i + 0.5) * slot_w for i in range(n)]
+
+    k_ser = len(series_list)
+    value_mode = str(opts.get("value_mode") or "actual")
+    for s_idx, s in enumerate(series_list):
+        dx_ser = (s_idx - 0.5 * (k_ser - 1)) * min(7.0, slot_w * 0.16) if k_ser > 1 else 0.0
+        for i in range(min(n, len(xs_opt))):
+            if i >= len(s["values"]) or s["values"][i] is None or xs_opt[i] is None:
+                continue
+            v = float(s["values"][i])
+            y_i = _project_y_px(v, py0, ph, y_min, y_max, y_scale=y_scale)
+            if y_i is None:
+                continue
+            xk = float(xs_opt[i]) + dx_ser
+            above_tau = (tau is not None and v > tau)
+            col = pal["series"][0] if (tau is not None and s_idx == 0 and above_tau) else (
+                pal["muted"] if (tau is not None and s_idx == 0 and not above_tau) else pal["series"][s_idx % len(pal["series"])]
+            )
+            cr.save()
+            cr.set_source_rgb(*col)
+            cr.set_line_width(2.2 if (s_idx == 0 or above_tau) else 1.6)
+            cr.move_to(xk, y_base)
+            cr.line_to(xk, y_i)
+            cr.stroke()
+            cr.restore()
+            _draw_marker(cr, xk, y_i, 4.4 if above_tau else 3.8, s_idx, col, pal["plate"])
+            if s_idx == 0 and value_mode != "hide" and n <= 16:
+                lbl_y = max(py0 + 11.0, y_i - 8.0) if v >= base_val else min(py0 + ph - 4.0, y_i + 12.0)
+                _text(cr, f"{v:.2g}", xk, lbl_y, size=8.4 * font_scale, color=pal["ink"], align="center", mono=True)
+            hit_regions.append(
+                {
+                    "kind": "point",
+                    "role": "stick",
+                    "cx": xk,
+                    "cy": y_i,
+                    "r": 10.0,
+                    "value": v,
+                    "above_tau": above_tau,
+                    "title": f"{fulls[i]} | {s['name']}",
+                    "detail": f"impulse={v:.3g}{s.get('unit', '')}" + (f" ({'> tau' if above_tau else '<= tau'})" if tau is not None else ""),
+                }
+            )
+
+    if x_curve is not None:
+        _draw_numeric_x_axis(
+            cr, px0, py0, pw, ph, x_min_n, x_max_n, str(x_curve.get("name") or "X"), pal,
+            x_scale=x_scale_n, n_ticks=n_tx, ticks_per_label=tpl, axis_indent_px=indent_px,
+            grid_x_style=str(opts.get("grid_x_style") or "none"), font_scale=font_scale,
+        )
+    else:
+        _draw_x_category_labels(
+            cr, cats, [float(x) for x in xs_opt if x is not None], py0 + ph, slot_w, pal,
+            label_mode=str(opts.get("label_mode") or "near"), font_scale=font_scale,
+        )
+
+
+def _render_text_only(
+    cr: cairo.Context,
+    px0: float,
+    py0: float,
+    pw: float,
+    ph: float,
+    dataset: Mapping[str, Any],
+    opts: Mapping[str, Any],
+    pal: Mapping[str, Any],
+    hit_regions: list[dict[str, Any]],
+    font_scale: float,
+) -> None:
+    """DR Graph Text-Only Annotation / Title Card composable standalone or in Multi-Graph layouts."""
+    lines_src = opts.get("text_lines") or dataset.get("text_lines")
+    if isinstance(lines_src, str):
+        lines = [ln.strip() for ln in lines_src.splitlines() if ln.strip()]
+    elif isinstance(lines_src, Sequence):
+        lines = [str(ln).strip() for ln in lines_src if str(ln).strip()]
+    else:
+        lines = [str(dataset.get("subtitle") or "DR Graph Text Card")]
+        for cat in list(dataset.get("categories") or [])[:6]:
+            lines.append(str(cat))
+
+    pad_in = 14.0
+    cx = px0 + pw * 0.5
+    cr.save()
+    cr.rectangle(px0 + 4.0, py0 + 4.0, max(20.0, pw - 8.0), max(20.0, ph - 8.0))
+    cr.set_source_rgba(*pal["ink"], 0.04)
+    cr.fill_preserve()
+    cr.set_source_rgba(*pal["series"][0], 0.55)
+    cr.set_line_width(1.2)
+    cr.stroke()
+    cr.restore()
+
+    line_h = min(28.0 * font_scale, max(15.0, (ph - 2.0 * pad_in) / max(1, len(lines))))
+    start_y = py0 + max(pad_in + 12.0, (ph - line_h * len(lines)) * 0.5 + line_h * 0.5)
+    for idx, ln in enumerate(lines):
+        is_hdr = idx == 0
+        sz = (13.0 if is_hdr else 10.5) * font_scale
+        col = pal["ink"] if is_hdr else pal["muted"]
+        fitted = _fit_text(cr, ln, max(40.0, pw - 2.0 * pad_in - 8.0), sz)
+        _text(cr, fitted, cx, start_y + idx * line_h, size=sz, bold=is_hdr, color=col, align="center", valign="middle")
+
+    hit_regions.append(
+        {
+            "kind": "rect",
+            "role": "text_only",
+            "rect": (px0 + 4.0, py0 + 4.0, max(20.0, pw - 8.0), max(20.0, ph - 8.0)),
+            "title": str(dataset.get("title") or "Text Card"),
+            "detail": " | ".join(lines[:3]),
+        }
+    )
+
+
+def _render_mixed(
+    cr: cairo.Context,
+    px0: float,
+    py0: float,
+    pw: float,
+    ph: float,
+    dataset: Mapping[str, Any],
+    opts: Mapping[str, Any],
+    pal: Mapping[str, Any],
+    hit_regions: list[dict[str, Any]],
+    font_scale: float,
+) -> None:
+    """DR Graph Mixed Per-Curve Combination (up to 5 curves: line|bar|step|stick|scatter).
+
+    Supports partial `bar_cluster_count` (`1..5`) with residual bar stacking AND `x_axis_curve` (`1..5`).
+    """
+    cats = list(dataset.get("categories") or [])
+    fulls = list(dataset.get("full_labels") or cats)
+    raw_all = list(dataset.get("series") or [])[:5]
+    x_curve, series_list = _extract_x_axis_curve(raw_all, opts)
+    series_list = series_list[:5]
+    if not cats or not series_list:
+        return
+
+    n = len(cats)
+    n_curves = len(series_list)
+    raw_ctypes = list(opts.get("curve_types") or [])
+    curve_types: list[str] = []
+    for ci in range(n_curves):
+        ct = str(raw_ctypes[ci] if ci < len(raw_ctypes) else ("bar" if ci == 0 else "line")).strip().lower()
+        if ct not in VALID_CURVE_TYPES:
+            ct = "line"
+        curve_types.append(ct)
+
+    bar_indices = [ci for ci, ct in enumerate(curve_types) if ct == "bar"]
+    bcc_raw = opts.get("bar_cluster_count")
+    bar_cluster_count = max(1, min(5, int(bcc_raw))) if bcc_raw is not None else max(1, len(bar_indices))
+    clustered_bar_indices = bar_indices[:bar_cluster_count]
+    residual_stack_indices = bar_indices[bar_cluster_count:]
+
+    y_scale = str(opts.get("y_scale") or "linear").strip().lower()
+    if y_scale not in VALID_AXIS_SCALES:
+        y_scale = "linear"
+    tpl = max(1, int(opts.get("ticks_per_label") or 1))
+
+    all_present = [float(v) for s in series_list for v in s["values"][:n] if v is not None]
+    if residual_stack_indices and clustered_bar_indices:
+        anchor_b = clustered_bar_indices[-1]
+        for i in range(n):
+            acc = 0.0
+            for bi in [anchor_b, *residual_stack_indices]:
+                vals_b = series_list[bi]["values"]
+                if i < len(vals_b) and vals_b[i] is not None:
+                    acc += abs(float(vals_b[i]))
+            all_present.append(acc)
+
+    min_v = min(all_present, default=0.0)
+    max_v = max(all_present, default=1.0)
+    is_pct = all(str(s.get("unit") or "") == "%" for s in series_list) and min_v >= 0.0
+    unit = "%" if is_pct else ""
+
+    if y_scale in ("log_int", "log_dec"):
+        y_min, y_max, _ = _resolve_log_y_bounds([v for v in all_present if v > 0.0], opts)
+        n_ticks = 4
+    else:
+        auto_ymin = 0.0 if min_v >= 0.0 else -_nice_max(abs(min_v) * 1.10)
+        auto_ymax = 0.0 if (max_v <= 0.0 and min_v < 0.0) else _nice_max(max(0.0, max_v) * (1.0 if is_pct else 1.10), is_pct=is_pct)
+        y_min, y_max, n_ticks = _resolve_y_bounds(auto_ymin, auto_ymax, opts)
+
+    _draw_axes_and_grid(
+        cr, px0, py0, pw, ph, y_min, y_max, unit, pal,
+        show_grid=bool(opts.get("show_grid", True)),
+        grid_y_style=opts.get("grid_y_style"),
+        x_cross_y=opts.get("x_cross_y"),
+        n_ticks=n_ticks,
+        font_scale=font_scale,
+        y_scale=y_scale,
+        ticks_per_label=tpl,
+        draw_zero_baseline=True,
+    )
+
+    indent_px = _resolve_axis_indent_px(pw, opts, default_frac=0.04)
+    if x_curve is not None:
+        xs_opt, x_min_n, x_max_n, x_scale_n, n_tx = _resolve_numeric_x_axis(x_curve, px0, pw, opts)
+        slot_w = pw / max(1, n)
+    else:
+        eff_w = max(1.0, pw - 2.0 * indent_px)
+        slot_w = eff_w / max(1, n)
+        xs_opt = [px0 + indent_px + (i + 0.5) * slot_w for i in range(n)]
+
+    base_val = y_min if y_scale in ("log_int", "log_dec") else max(y_min, min(y_max, 0.0))
+    y_zero = _project_y_px(base_val, py0, ph, y_min, y_max, y_scale=y_scale) or (py0 + ph)
+
+    if bar_indices:
+        n_slots = len(clustered_bar_indices)
+        group_w = min(64.0, slot_w * 0.74)
+        gap = 2.0 if n_slots > 1 else 0.0
+        bw = max(5.0, (group_w - gap * (n_slots - 1)) / max(1, n_slots))
+        for i in range(min(n, len(xs_opt))):
+            xc = xs_opt[i]
+            if xc is None:
+                continue
+            gx0 = xc - group_w * 0.5
+            last_slot_top_val = 0.0
+            last_slot_bx = gx0 + (n_slots - 1) * (bw + gap)
+            for slot_pos, ci in enumerate(clustered_bar_indices):
+                s = series_list[ci]
+                if i >= len(s["values"]) or s["values"][i] is None:
+                    continue
+                v = float(s["values"][i])
+                is_stack_base = (slot_pos == n_slots - 1) and bool(residual_stack_indices)
+                plot_v = abs(v) if is_stack_base else v
+                y_val = _project_y_px(plot_v, py0, ph, y_min, y_max, y_scale=y_scale)
+                if y_val is None:
+                    continue
+                bx = gx0 + slot_pos * (bw + gap)
+                by = min(y_zero, y_val)
+                bh = max(1.0, abs(y_val - y_zero))
+                cr.rectangle(bx, by, bw, bh)
+                _set_series_fill(cr, pal, ci, alpha=0.88)
+                cr.fill_preserve()
+                cr.set_source_rgba(*pal["ink"], 0.65 if pal["is_litho"] else 0.28)
+                cr.set_line_width(0.85)
+                cr.stroke()
+                if is_stack_base:
+                    last_slot_top_val = plot_v
+                hit_regions.append(
+                    {
+                        "kind": "rect",
+                        "role": "bar",
+                        "curve_type": "bar",
+                        "stacked_residual": False,
+                        "series_idx": ci,
+                        "rect": (bx, by, bw, bh),
+                        "value": v,
+                        "title": f"{fulls[i]} | {s['name']}",
+                        "detail": f"bar={v:.2f}{s.get('unit', '')}",
+                    }
+                )
+            cum_val = last_slot_top_val
+            for ci in residual_stack_indices:
+                s = series_list[ci]
+                if i >= len(s["values"]) or s["values"][i] is None:
+                    continue
+                rv = abs(float(s["values"][i]))
+                if rv <= 0.0:
+                    continue
+                y_bot = _project_y_px(cum_val, py0, ph, y_min, y_max, y_scale=y_scale) or y_zero
+                y_top = _project_y_px(cum_val + rv, py0, ph, y_min, y_max, y_scale=y_scale)
+                if y_top is None:
+                    continue
+                by = min(y_top, y_bot)
+                bh = max(1.0, abs(y_bot - y_top))
+                cr.rectangle(last_slot_bx, by, bw, bh)
+                _set_series_fill(cr, pal, ci, alpha=0.90)
+                cr.fill_preserve()
+                cr.set_source_rgba(*pal["ink"], 0.65 if pal["is_litho"] else 0.28)
+                cr.set_line_width(0.85)
+                cr.stroke()
+                hit_regions.append(
+                    {
+                        "kind": "rect",
+                        "role": "bar",
+                        "curve_type": "bar",
+                        "stacked_residual": True,
+                        "series_idx": ci,
+                        "rect": (last_slot_bx, by, bw, bh),
+                        "value": rv,
+                        "title": f"{fulls[i]} | {s['name']}",
+                        "detail": f"stacked_bar={rv:.2f} (top={cum_val + rv:.2f})",
+                    }
+                )
+                cum_val += rv
+
+    for ci, (s, ct) in enumerate(zip(series_list, curve_types)):
+        if ct == "bar":
+            continue
+        col = pal["series"][ci % len(pal["series"])]
+        pts_opt: list[tuple[float, float, float] | None] = []
+        for i in range(min(n, len(xs_opt))):
+            if i >= len(s["values"]) or s["values"][i] is None or xs_opt[i] is None:
+                pts_opt.append(None)
+                continue
+            v = float(s["values"][i])
+            y_i = _project_y_px(v, py0, ph, y_min, y_max, y_scale=y_scale)
+            pts_opt.append(None if y_i is None else (float(xs_opt[i]), y_i, v))
+
+        if ct == "line":
+            cr.save()
+            cr.set_source_rgb(*col)
+            cr.set_line_width(2.0)
+            pen_down = False
+            for pt in pts_opt:
+                if pt is None:
+                    pen_down = False
+                    continue
+                if not pen_down:
+                    cr.move_to(pt[0], pt[1])
+                    pen_down = True
+                else:
+                    cr.line_to(pt[0], pt[1])
+            cr.stroke()
+            cr.restore()
+        elif ct == "step":
+            cr.save()
+            cr.set_source_rgb(*col)
+            cr.set_line_width(2.0)
+            prev_xy: tuple[float, float] | None = None
+            for pt in pts_opt:
+                if pt is None:
+                    prev_xy = None
+                    continue
+                if prev_xy is None:
+                    cr.move_to(pt[0], pt[1])
+                else:
+                    cr.line_to(pt[0], prev_xy[1])
+                    cr.line_to(pt[0], pt[1])
+                prev_xy = (pt[0], pt[1])
+            cr.stroke()
+            cr.restore()
+        elif ct == "stick":
+            cr.save()
+            cr.set_source_rgb(*col)
+            cr.set_line_width(2.0)
+            for pt in pts_opt:
+                if pt is None:
+                    continue
+                cr.move_to(pt[0], y_zero)
+                cr.line_to(pt[0], pt[1])
+            cr.stroke()
+            cr.restore()
+
+        for i, pt in enumerate(pts_opt):
+            if pt is None:
+                continue
+            xk, yk, v = pt
+            _draw_marker(cr, xk, yk, 4.6 if ct == "scatter" else 3.8, ci, col, pal["plate"])
+            hit_regions.append(
+                {
+                    "kind": "point",
+                    "role": ct,
+                    "curve_type": ct,
+                    "series_idx": ci,
+                    "cx": xk,
+                    "cy": yk,
+                    "r": 10.0,
+                    "value": v,
+                    "title": f"{fulls[i]} | {s['name']}",
+                    "detail": f"{ct}={v:.2f}{s.get('unit', '')}",
+                }
+            )
+
+    if x_curve is not None:
+        _draw_numeric_x_axis(
+            cr, px0, py0, pw, ph, x_min_n, x_max_n, str(x_curve.get("name") or "X"), pal,
+            x_scale=x_scale_n, n_ticks=n_tx, ticks_per_label=tpl, axis_indent_px=indent_px,
+            grid_x_style=str(opts.get("grid_x_style") or "none"), font_scale=font_scale,
+        )
+    else:
+        _draw_x_category_labels(
+            cr, cats, [float(x) for x in xs_opt if x is not None], py0 + ph, slot_w, pal,
+            label_mode=str(opts.get("label_mode") or "near"), font_scale=font_scale,
+        )
+
+
 def _render_map(
     cr: cairo.Context,
     px0: float,
@@ -4701,6 +6438,70 @@ def _render_map(
 # ---------------------------------------------------------------------------
 
 
+def _draw_movable_legend_box(
+    cr: cairo.Context,
+    items: Sequence[tuple[str, int, str]],
+    lx_raw: float,
+    ly_raw: float,
+    w: float,
+    h: float,
+    pal: Mapping[str, Any],
+    font_scale: float,
+    hit_regions: list[dict[str, Any]],
+) -> None:
+    """Draw a movable DR Graph floating legend card at `(legend_x, legend_y)` (frac [0..1] or px)."""
+    if not items:
+        return
+    fs = 9.6 * font_scale
+    cr.select_font_face("sans-serif", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
+    cr.set_font_size(fs)
+    max_tw = max((cr.text_extents(lbl).width for lbl, _, _ in items), default=48.0)
+    row_h = 15.5 * font_scale
+    box_w = min(w * 0.45, max(88.0, max_tw + 32.0))
+    box_h = len(items) * row_h + 12.0
+    lx = (lx_raw * w) if 0.0 <= lx_raw <= 1.0 else lx_raw
+    ly = (ly_raw * h) if 0.0 <= ly_raw <= 1.0 else ly_raw
+    lx = max(14.0, min(w - box_w - 14.0, lx))
+    ly = max(14.0, min(h - box_h - 14.0, ly))
+
+    cr.save()
+    cr.rectangle(lx, ly, box_w, box_h)
+    cr.set_source_rgba(*pal["plate"], 0.94)
+    cr.fill_preserve()
+    cr.set_source_rgba(*pal["frame"], 0.72)
+    cr.set_line_width(1.0)
+    cr.stroke()
+    for idx, (label, s_idx, kind) in enumerate(items):
+        iy = ly + 7.0 + idx * row_h
+        col = pal["series"][s_idx % len(pal["series"])]
+        if kind == "line":
+            cr.set_source_rgb(*col)
+            cr.set_line_width(2.0)
+            cr.move_to(lx + 7.0, iy + 5.0)
+            cr.line_to(lx + 19.0, iy + 5.0)
+            cr.stroke()
+            _draw_marker(cr, lx + 13.0, iy + 5.0, 2.8, s_idx, col, pal["plate"])
+        else:
+            cr.rectangle(lx + 7.0, iy + 1.0, 10.0, 8.5)
+            _set_series_fill(cr, pal, s_idx, alpha=0.95)
+            cr.fill_preserve()
+            cr.set_source_rgba(*pal["ink"], 0.55)
+            cr.set_line_width(0.8)
+            cr.stroke()
+        fitted = _fit_text(cr, label, max(32.0, box_w - 28.0), fs)
+        _text(cr, fitted, lx + 22.0, iy + 8.5, size=fs, color=pal["ink"])
+    cr.restore()
+    hit_regions.append(
+        {
+            "kind": "rect",
+            "role": "legend",
+            "rect": (lx, ly, box_w, box_h),
+            "title": "Movable Legend",
+            "detail": f"({lx:.1f}, {ly:.1f}) | {len(items)} series",
+        }
+    )
+
+
 def render_graph_gallery(
     cr: cairo.Context,
     width: float,
@@ -4713,15 +6514,50 @@ def render_graph_gallery(
     font_scale: float = 1.0,
     hit_regions: list[dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
-    """Render any of the 10 clean-room graph types onto a Cairo context."""
+    """Render any of the 10 GEM Graph + extended DR Graph types onto a Cairo context."""
     cfg = normalize_graph_prefs(opts)
-    # Forward non-default Tier-3 rendering options without altering DEFAULT_GRAPH_PREFS keys
+    # Forward non-default Tier-3 & DR Graph options without altering DEFAULT_GRAPH_PREFS keys
     if isinstance(opts, Mapping):
-        if "baseline_value" in opts:
-            cfg["baseline_value"] = _opt_float(opts.get("baseline_value"))
-        if "isotype_symbol" in opts:
-            cfg["isotype_symbol"] = opts.get("isotype_symbol")
+        for opt_k in (
+            "baseline_value",
+            "tau_threshold",
+            "axis_indent",
+            "legend_x",
+            "legend_y",
+        ):
+            if opt_k in opts:
+                cfg[opt_k] = _opt_float(opts.get(opt_k))
+        for raw_k in (
+            "isotype_symbol",
+            "start_mode",
+            "sort_order",
+            "y_scale",
+            "x_scale",
+            "ticks_per_label",
+            "periodic_axis_mode",
+            "period_start",
+            "period_count",
+            "curve_types",
+            "bar_cluster_count",
+            "x_axis_curve",
+            "text_lines",
+            "annotations",
+        ):
+            if raw_k in opts:
+                cfg[raw_k] = opts.get(raw_k)
+
     dataset = apply_data_window_transforms(dataset, cfg)
+
+    # Apply DR Graph 7-mode periodic calendar axis when requested
+    per_mode = str(cfg.get("periodic_axis_mode") or "").strip().lower()
+    if per_mode in PERIODIC_AXIS_MODES:
+        cnt = int(cfg["period_count"]) if cfg.get("period_count") is not None else len(dataset.get("categories") or ())
+        if cnt > 0:
+            per_labels = generate_periodic_axis_labels(per_mode, cfg.get("period_start", 0), cnt)
+            dataset = dict(dataset)
+            dataset["categories"] = per_labels
+            dataset["full_labels"] = list(per_labels)
+
     pal = _resolve_palette(cfg, theme=theme, app_look=app_look)
     regions: list[dict[str, Any]] = hit_regions if hit_regions is not None else []
     regions.clear()
@@ -4754,22 +6590,25 @@ def render_graph_gallery(
         cr.set_line_width(0.75)
         cr.stroke()
 
-    spec = GEM_ALL_GRAPH_BY_ID[cfg["graph_type"]]
+    gtype = cfg["graph_type"]
+    if gtype in ("line", "vbar", "line_bar") and cfg.get("curve_types"):
+        gtype = "mixed"
+    spec = GEM_ALL_GRAPH_BY_ID[gtype]
     title_x = pad + 18.0
     title_y = pad + 26.0 * fs
     title_str = f"{dataset.get('title') or 'GEM Telemetry'}  ·  {spec.label}"
     _text(cr, title_str, title_x, title_y, size=13.0 * fs, bold=True, color=pal["ink"])
 
     sub_parts = [str(dataset.get("subtitle") or "")]
-    if cfg["enhanced_3d"] and cfg["graph_type"] in ("pie", "area", "vbar", "hbar", "line_bar", "map"):
+    if cfg["enhanced_3d"] and gtype in ("pie", "area", "vbar", "hbar", "line_bar", "map"):
         sub_parts.append("Enhanced 3D")
     if pal["is_litho"]:
         sub_parts.append("Litho Hatch '87")
     sub_str = " | ".join(p for p in sub_parts if p)
     _text(cr, _fit_text(cr, sub_str, max(120.0, w - 2 * pad - 36.0), 9.6 * fs), title_x, title_y + 16.0 * fs, size=9.6 * fs, color=pal["muted"], mono=True)
 
-    # Empty standby state (zero fabricated data!)
-    if not dataset.get("has_data"):
+    # Empty standby state (zero fabricated data; text_only cards render directly!)
+    if not dataset.get("has_data") and gtype != "text_only":
         cy = h * 0.52
         _text(cr, "Standby: No Live Telemetry in Active Lens", w * 0.5, cy - 10.0, size=13.0 * fs, bold=True, color=pal["ink"], align="center")
         _text(
@@ -4783,34 +6622,44 @@ def render_graph_gallery(
         )
         return regions
 
-    # Legend strip for multi-series Cartesian charts
-    gtype = cfg["graph_type"]
+    # Build legend items for Cartesian charts (supports movable legend `(legend_x, legend_y)`)
     legend_h = 0.0
     legend_y = title_y + 24.0 * fs
-    if gtype in ("line", "area", "vbar", "hbar", "line_bar", "bar_3d") and cfg["label_mode"] != "hide":
+    has_movable_legend = cfg.get("legend_x") is not None and cfg.get("legend_y") is not None
+    leg_items: list[tuple[str, int, str]] = []
+    if gtype in ("line", "area", "vbar", "hbar", "line_bar", "bar_3d", "step", "stick", "mixed") and cfg["label_mode"] != "hide":
         stacked = cfg["bar_mode"] == "stacked" and gtype in ("vbar", "hbar", "area")
-        s_src = list(dataset.get("stacked_series") or dataset.get("series") or [])[:4] if stacked else list(dataset.get("series") or [])[:3]
-        if gtype == "vbar" or gtype == "hbar":
+        s_src = list(dataset.get("stacked_series") or dataset.get("series") or [])[:4] if stacked else list(dataset.get("series") or [])[:5]
+        if gtype in ("vbar", "hbar"):
             s_src = s_src[: (3 if stacked else 2)]
-        leg_items: list[tuple[str, int, str]] = []
+        elif gtype in ("line", "area", "bar_3d"):
+            s_src = s_src[:3]
         if gtype == "line_bar":
-            if s_src:
-                leg_items.append((str(s_src[0]["name"]), 0, "box"))
             if len(s_src) >= 2:
-                leg_items.append((str(s_src[1]["name"]), 1, "line"))
-            else:
+                for i, s in enumerate(s_src[:-1]):
+                    leg_items.append((str(s["name"]), i, "box"))
+                leg_items.append((str(s_src[-1]["name"]), len(s_src) - 1, "line"))
+            elif s_src:
+                leg_items.append((str(s_src[0]["name"]), 0, "box"))
                 leg_items.append(("Cohort Mean", 1, "line"))
+        elif gtype == "mixed":
+            ctypes = list(cfg.get("curve_types") or [])
+            _, y_sers = _extract_x_axis_curve(s_src, cfg)
+            for i, s in enumerate(y_sers[:5]):
+                ct = str(ctypes[i] if i < len(ctypes) else ("bar" if i == 0 else "line")).lower()
+                leg_items.append((str(s["name"]), i, "box" if ct == "bar" else "line"))
         else:
-            kind = "line" if gtype == "line" else "box"
+            kind = "line" if gtype in ("line", "step", "stick") else "box"
             for i, s in enumerate(s_src):
                 leg_items.append((str(s["name"]), i, kind))
-        legend_h = _draw_legend_strip(cr, leg_items, title_x, legend_y, w - 2 * pad - 36.0, pal, font_scale=fs)
+        if not has_movable_legend:
+            legend_h = _draw_legend_strip(cr, leg_items, title_x, legend_y, w - 2 * pad - 36.0, pal, font_scale=fs)
 
     # Plot rectangle
-    left_m = 56.0 if gtype in ("line", "area", "scatter", "vbar", "line_bar", "bar_3d", "deviation_bar") else 22.0
+    left_m = 56.0 if gtype in ("line", "area", "scatter", "vbar", "line_bar", "bar_3d", "deviation_bar", "step", "stick", "mixed") else 22.0
     right_m = 24.0
     top_y = legend_y + legend_h + 10.0
-    bot_m = 62.0 if gtype in ("line", "area", "vbar", "line_bar", "bar_3d", "deviation_bar") else (46.0 if gtype in ("scatter", "symbol") else 28.0)
+    bot_m = 62.0 if gtype in ("line", "area", "vbar", "line_bar", "bar_3d", "deviation_bar", "step", "stick", "mixed") else (46.0 if gtype in ("scatter", "symbol") else 28.0)
     px0 = pad + left_m
     py0 = top_y
     pw = max(100.0, w - pad - right_m - px0)
@@ -4828,8 +6677,25 @@ def render_graph_gallery(
         "symbol": _render_symbol,
         "map": _render_map,
         "deviation_bar": _render_deviation_bar,
+        "step": _render_step,
+        "stick": _render_stick,
+        "text_only": _render_text_only,
+        "mixed": _render_mixed,
     }
     dispatch[gtype](cr, px0, py0, pw, ph, dataset, cfg, pal, regions, fs)
+
+    if has_movable_legend and leg_items:
+        _draw_movable_legend_box(
+            cr, leg_items, float(cfg["legend_x"]), float(cfg["legend_y"]), w, h, pal, fs, regions
+        )
+
+    # Single-chart interactive DR Graph annotations overlay
+    single_anns = list(cfg.get("annotations") or ()) + [
+        a for a in (dataset.get("annotations") or ()) if a not in (cfg.get("annotations") or ())
+    ]
+    if single_anns:
+        _render_annotations_overlay(cr, single_anns, w, h, pal, min_y=pad + 18.0, hit_regions=regions)
+
     if bool(cfg.get("magnify_2x", False)):
         cr.restore()
     return regions
@@ -4857,6 +6723,8 @@ def hit_test_regions(x: float, y: float, regions: Sequence[Mapping[str, Any]]) -
                 a0, a1 = float(reg["a0"]), float(reg["a1"])
                 while ang < a0:
                     ang += 2.0 * math.pi
+                while ang > a0 + 2.0 * math.pi:
+                    ang -= 2.0 * math.pi
                 if a0 <= ang <= a1:
                     return dict(reg)
     return None
@@ -5241,7 +7109,7 @@ class GemGraphGalleryView:
 
     def _sync_controls(self) -> None:
         opts = self._current_opts()
-        spec = GEM_GRAPH_BY_ID[opts["graph_type"]]
+        spec = GEM_ALL_GRAPH_BY_ID[opts["graph_type"]]
         pal = _resolve_palette(opts, theme=self._theme, app_look=self._get_app_look())
         scale = max(1, int(self.widget.get_scale_factor() or 1))
         self._gallery_btn_icon.set_from_surface(

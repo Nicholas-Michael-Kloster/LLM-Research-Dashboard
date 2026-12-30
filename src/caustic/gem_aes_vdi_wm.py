@@ -95,20 +95,68 @@ def default_agy_aes_vdi_socket_path() -> Path:
         return Path(rt) / "gem_agy_aes_vdi.sock"
     return Path("/tmp") / f"gem_agy_aes_vdi_{os.getuid()}.sock"
 
-# Canonical AES Window Element Flags (must match native/c99/dri_gem_aes.h)
+# Canonical Digital Research / Atari GEM AES Window Element Flags (AES.H / Balma & Fitler Table 2.2)
 DRI_WK_NAME = 0x0001
 DRI_WK_CLOSER = 0x0002
 DRI_WK_FULLER = 0x0004
 DRI_WK_MOVER = 0x0008
 DRI_WK_INFO = 0x0010
-DRI_WK_HSLIDE = 0x0020
-DRI_WK_VSLIDE = 0x0040
-DRI_WK_SIZER = 0x0080
-DRI_WK_UPARROW = 0x0100
-DRI_WK_DNARROW = 0x0200
-DRI_WK_LFARROW = 0x0400
-DRI_WK_RTARROW = 0x0800
+DRI_WK_SIZER = 0x0020
+DRI_WK_UPARROW = 0x0040
+DRI_WK_DNARROW = 0x0080
+DRI_WK_VSLIDE = 0x0100
+DRI_WK_LFARROW = 0x0200
+DRI_WK_RTARROW = 0x0400
+DRI_WK_HSLIDE = 0x0800
+DRI_WK_HOTCLOSEBOX = 0x1000
+DRI_WK_SMALLER = 0x4000
 DRI_WK_ALL = 0x0FFF
+
+# Canonical short AES.H aliases
+WK_NAME = DRI_WK_NAME
+WK_CLOSER = DRI_WK_CLOSER
+WK_FULLER = DRI_WK_FULLER
+WK_MOVER = DRI_WK_MOVER
+WK_INFO = DRI_WK_INFO
+WK_SIZER = DRI_WK_SIZER
+WK_UPARROW = DRI_WK_UPARROW
+WK_DNARROW = DRI_WK_DNARROW
+WK_VSLIDE = DRI_WK_VSLIDE
+WK_LFARROW = DRI_WK_LFARROW
+WK_RTARROW = DRI_WK_RTARROW
+WK_HSLIDE = DRI_WK_HSLIDE
+WK_HOTCLOSEBOX = DRI_WK_HOTCLOSEBOX
+WK_SMALLER = DRI_WK_SMALLER
+WK_ALL = DRI_WK_ALL
+
+
+def gem_slider_size(seen: int, total: int, *, smallest_sentinel: bool = False) -> int:
+    """Canonical GEM AES proportional slider size in permille (1..1000, or -1 smallest-thumb sentinel)."""
+    s = int(seen)
+    t = int(total)
+    if smallest_sentinel or (s <= 0 and t > 0):
+        return -1
+    if t <= 0 or s >= t:
+        return 1000
+    return min(1000, max(1, (1000 * s) // t))
+
+
+def gem_slider_pos(offset: int, seen: int, total: int) -> int:
+    """Canonical GEM AES proportional slider position in permille (0..1000)."""
+    s = max(0, int(seen))
+    t = max(0, int(total))
+    max_off = max(0, t - s)
+    if max_off <= 0:
+        return 0
+    off = max(0, min(max_off, int(offset)))
+    return min(1000, max(0, (1000 * off) // max(1, max_off)))
+
+
+def gem_slider_offset(pos: int, seen: int, total: int) -> int:
+    """Canonical inverse GEM AES slider position (0..1000) -> document offset."""
+    p = max(0, min(1000, int(pos)))
+    max_off = max(0, int(total) - max(0, int(seen)))
+    return (p * max_off) // 1000
 
 # AES wind_get / wind_set fields
 DRI_WF_WORKXYWH = 4
@@ -295,6 +343,7 @@ class NativeGemAesKernel:
         self._ctx_size = int(self._lib.dri_aes_ctx_size())
         self._ctx_buf = ctypes.create_string_buffer(self._ctx_size)
         self._ctx = ctypes.c_void_p(ctypes.addressof(self._ctx_buf))
+        self._slider_size_override: dict[tuple[int, bool], int] = {}
         rc = int(self._lib.dri_aes_init(self._ctx, int(desk_w), int(desk_h), 8, 16))
         if rc != 0:
             raise RuntimeError(f"dri_aes_init failed: {rc}")
@@ -353,7 +402,16 @@ class NativeGemAesKernel:
         self._lib.dri_aes_wind_set_info(self._ctx, int(wh), info.encode("ascii", "replace")[:63])
 
     def wind_set_slider(self, wh: int, *, is_vert: bool, pos: int, size: int) -> None:
-        self._lib.dri_aes_wind_set_slider(self._ctx, int(wh), 1 if is_vert else 0, int(pos), int(size))
+        clamped_pos = max(0, min(1000, int(pos)))
+        req_size = int(size)
+        if req_size == -1:
+            canonical_size = -1
+            c_size = 1
+        else:
+            canonical_size = max(1, min(1000, req_size))
+            c_size = canonical_size
+        self._slider_size_override[(int(wh), bool(is_vert))] = canonical_size
+        self._lib.dri_aes_wind_set_slider(self._ctx, int(wh), 1 if is_vert else 0, clamped_pos, c_size)
 
     def wind_get_rect(self, wh: int, field_id: int = DRI_WF_CURRXYWH) -> tuple[int, int, int, int]:
         r = _DriGRect()
@@ -388,8 +446,8 @@ class NativeGemAesKernel:
             "kind": int(knd.value),
             "hslide": int(hs.value),
             "vslide": int(vs.value),
-            "hslsiz": int(hsz.value),
-            "vslsiz": int(vsz.value),
+            "hslsiz": self._slider_size_override.get((int(wh), False), int(hsz.value)),
+            "vslsiz": self._slider_size_override.get((int(wh), True), int(vsz.value)),
             "title": tbuf.value.decode("ascii", "replace"),
             "info": ibuf.value.decode("ascii", "replace"),
         }
@@ -982,6 +1040,7 @@ class GemAesVdiDesktop:
         self.ap_id = self.aes.appl_init(self.dos_name[:8])
         self.win_ids: dict[str, int] = {}
         self.win_roles: dict[int, str] = {}
+        self._win_doc_extents: dict[int, dict[str, Any]] = {}
         self._create_default_windows()
 
         # Presentation Team slides & undo stack
@@ -1028,6 +1087,58 @@ class GemAesVdiDesktop:
         if restore_state and self._app_scoped:
             self.load_app_state()
         self.render()
+
+    def set_window_doc_extent(
+        self,
+        wh: int,
+        *,
+        seen_v: int | None = None,
+        total_v: int | None = None,
+        offset_v: int | None = None,
+        step_v: int | None = None,
+        smallest_v: bool = False,
+        seen_h: int | None = None,
+        total_h: int | None = None,
+        offset_h: int | None = None,
+        step_h: int | None = None,
+        smallest_h: bool = False,
+    ) -> dict[str, Any]:
+        """Configure canonical proportional document extent for a window's AES scrollbars."""
+        ext = self._win_doc_extents.setdefault(int(wh), {})
+        if seen_v is not None:
+            ext["seen_v"] = int(seen_v)
+        if total_v is not None:
+            ext["total_v"] = int(total_v)
+        if offset_v is not None:
+            ext["offset_v"] = int(offset_v)
+        if step_v is not None:
+            ext["step_v"] = max(1, int(step_v))
+        ext["smallest_v"] = bool(smallest_v)
+        if seen_h is not None:
+            ext["seen_h"] = int(seen_h)
+        if total_h is not None:
+            ext["total_h"] = int(total_h)
+        if offset_h is not None:
+            ext["offset_h"] = int(offset_h)
+        if step_h is not None:
+            ext["step_h"] = max(1, int(step_h))
+        ext["smallest_h"] = bool(smallest_h)
+
+        if "total_v" in ext and "seen_v" in ext:
+            tv, sv = int(ext["total_v"]), int(ext["seen_v"])
+            ov = max(0, min(max(0, tv - max(0, sv)), int(ext.get("offset_v", 0))))
+            ext["offset_v"] = ov
+            sz_v = gem_slider_size(sv, tv, smallest_sentinel=bool(ext.get("smallest_v")))
+            pos_v = gem_slider_pos(ov, max(0, sv), tv)
+            self.aes.wind_set_slider(wh, is_vert=True, pos=pos_v, size=sz_v)
+        if "total_h" in ext and "seen_h" in ext:
+            th, sh = int(ext["total_h"]), int(ext["seen_h"])
+            oh = max(0, min(max(0, th - max(0, sh)), int(ext.get("offset_h", 0))))
+            ext["offset_h"] = oh
+            sz_h = gem_slider_size(sh, th, smallest_sentinel=bool(ext.get("smallest_h")))
+            pos_h = gem_slider_pos(oh, max(0, sh), th)
+            self.aes.wind_set_slider(wh, is_vert=False, pos=pos_h, size=sz_h)
+        return dict(ext)
 
     def _open_vdi_surface(self) -> None:
         if self._wk_handle:
@@ -1745,15 +1856,34 @@ class GemAesVdiDesktop:
             return
         if part in (DRI_WHIT_UPARROW, DRI_WHIT_DNARROW, DRI_WHIT_VSLIDE):
             meta = self.aes.wind_get_meta(wh)
-            cur_v = int(meta.get("vslide", 0))
-            if part == DRI_WHIT_UPARROW:
-                cur_v = max(0, cur_v - 150)
-            elif part == DRI_WHIT_DNARROW:
-                cur_v = min(1000, cur_v + 150)
+            ext = self._win_doc_extents.get(wh)
+            if ext and ext.get("total_v", 0) > 0 and "seen_v" in ext:
+                tv = int(ext["total_v"])
+                sv = int(ext["seen_v"])
+                max_off = max(0, tv - max(0, sv))
+                step_v = int(ext.get("step_v") or max(1, max(1, sv) // 6))
+                off_v = int(ext.get("offset_v", 0))
+                if part == DRI_WHIT_UPARROW:
+                    off_v = max(0, off_v - step_v)
+                elif part == DRI_WHIT_DNARROW:
+                    off_v = min(max_off, off_v + step_v)
+                else:
+                    rel = max(0.0, min(1.0, (my - curr[1] - 34) / max(1, curr[3] - 60)))
+                    off_v = gem_slider_offset(int(round(rel * 1000)), max(0, sv), tv)
+                ext["offset_v"] = off_v
+                cur_v = gem_slider_pos(off_v, max(0, sv), tv)
+                sz_v = gem_slider_size(sv, tv, smallest_sentinel=bool(ext.get("smallest_v")))
             else:
-                rel = max(0.0, min(1.0, (my - curr[1] - 34) / max(1, curr[3] - 60)))
-                cur_v = int(rel * 1000)
-            self.aes.wind_set_slider(wh, is_vert=True, pos=cur_v, size=int(meta.get("vslsiz", 600)))
+                cur_v = int(meta.get("vslide", 0))
+                if part == DRI_WHIT_UPARROW:
+                    cur_v = max(0, cur_v - 150)
+                elif part == DRI_WHIT_DNARROW:
+                    cur_v = min(1000, cur_v + 150)
+                else:
+                    rel = max(0.0, min(1.0, (my - curr[1] - 34) / max(1, curr[3] - 60)))
+                    cur_v = int(round(rel * 1000))
+                sz_v = int(meta.get("vslsiz", 600))
+            self.aes.wind_set_slider(wh, is_vert=True, pos=cur_v, size=sz_v)
             self.aes.wind_post_msg(wh, DRI_WM_VSLID, cur_v, 0, 0, 0)
             self._drain_ipc()
             self.render()
@@ -1767,9 +1897,34 @@ class GemAesVdiDesktop:
                     self.execute_action("slide:next")
                     return
             meta = self.aes.wind_get_meta(wh)
-            cur_h = int(meta.get("hslide", 0))
-            cur_h = max(0, min(1000, cur_h + (-150 if part == DRI_WHIT_LFARROW else 150)))
-            self.aes.wind_set_slider(wh, is_vert=False, pos=cur_h, size=int(meta.get("hslsiz", 800)))
+            ext = self._win_doc_extents.get(wh)
+            if ext and ext.get("total_h", 0) > 0 and "seen_h" in ext:
+                th = int(ext["total_h"])
+                sh = int(ext["seen_h"])
+                max_off = max(0, th - max(0, sh))
+                step_h = int(ext.get("step_h") or max(1, max(1, sh) // 6))
+                off_h = int(ext.get("offset_h", 0))
+                if part == DRI_WHIT_LFARROW:
+                    off_h = max(0, off_h - step_h)
+                elif part == DRI_WHIT_RTARROW:
+                    off_h = min(max_off, off_h + step_h)
+                else:
+                    rel = max(0.0, min(1.0, (mx - curr[0] - 18) / max(1, curr[2] - 50)))
+                    off_h = gem_slider_offset(int(round(rel * 1000)), max(0, sh), th)
+                ext["offset_h"] = off_h
+                cur_h = gem_slider_pos(off_h, max(0, sh), th)
+                sz_h = gem_slider_size(sh, th, smallest_sentinel=bool(ext.get("smallest_h")))
+            else:
+                cur_h = int(meta.get("hslide", 0))
+                if part == DRI_WHIT_LFARROW:
+                    cur_h = max(0, cur_h - 150)
+                elif part == DRI_WHIT_RTARROW:
+                    cur_h = min(1000, cur_h + 150)
+                else:
+                    rel = max(0.0, min(1.0, (mx - curr[0] - 18) / max(1, curr[2] - 50)))
+                    cur_h = int(round(rel * 1000))
+                sz_h = int(meta.get("hslsiz", 800))
+            self.aes.wind_set_slider(wh, is_vert=False, pos=cur_h, size=sz_h)
             self.aes.wind_post_msg(wh, DRI_WM_HSLID, cur_h, 0, 0, 0)
             self._drain_ipc()
             self.render()
@@ -2290,8 +2445,8 @@ class GemAesVdiDesktop:
             self._vdi_text(h, x + 8, iy + 12, str(meta.get("info", ""))[:max_iw], 13)
 
         # Scrollbars & Sizer
-        bot_h = 14 if (kind & (DRI_WK_HSLIDE | DRI_WK_SIZER)) else 2
-        right_w = 14 if (kind & (DRI_WK_VSLIDE | DRI_WK_SIZER)) else 2
+        bot_h = 14 if (kind & (DRI_WK_HSLIDE | DRI_WK_LFARROW | DRI_WK_RTARROW | DRI_WK_SIZER)) else 2
+        right_w = 14 if (kind & (DRI_WK_VSLIDE | DRI_WK_UPARROW | DRI_WK_DNARROW | DRI_WK_SIZER)) else 2
         if kind & DRI_WK_VSLIDE:
             vx = x + w - right_w
             vy = y + title_h + info_h
@@ -2305,7 +2460,8 @@ class GemAesVdiDesktop:
                 self._vdi_text(h, vx + 3, vy + vh - 3, "v", 1)
             track_y = vy + 15
             track_h = max(8, vh - 30)
-            th = max(10, int(track_h * int(meta.get("vslsiz", 600)) / 1000))
+            vslsiz = int(meta.get("vslsiz", 600))
+            th = 10 if vslsiz == -1 else max(10, int(track_h * vslsiz / 1000))
             ty = track_y + int((track_h - th) * int(meta.get("vslide", 0)) / 1000)
             self._vdi_box(h, vx + 2, ty, right_w - 5, th, 4 if is_top else 13)
 
@@ -2322,7 +2478,8 @@ class GemAesVdiDesktop:
                 self._vdi_text(h, hx + hw - 12, hy + 10, ">", 1)
             track_x = hx + 17
             track_w = max(8, hw - 34)
-            tw = max(12, int(track_w * int(meta.get("hslsiz", 800)) / 1000))
+            hslsiz = int(meta.get("hslsiz", 800))
+            tw = 12 if hslsiz == -1 else max(12, int(track_w * hslsiz / 1000))
             tx = track_x + int((track_w - tw) * int(meta.get("hslide", 0)) / 1000)
             self._vdi_box(h, tx, hy + 2, tw, bot_h - 5, 4 if is_top else 13)
 

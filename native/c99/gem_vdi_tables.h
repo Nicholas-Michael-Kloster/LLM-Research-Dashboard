@@ -109,9 +109,9 @@ static const uint16_t k_gem_vdi_default_rgb1000[16][3] = {
     { 678u,    0u,  678u}
 };
 
-/* Standard GEM VDI 16-bit line style masks (1=Solid .. 6=Dash-Dot-Dot) */
+/* Standard GEM VDI 16-bit line style masks (1=Solid .. 6=Dash-Dot-Dot; Style #3 = 0xE0E0 Atari/GEM2/NVDI2.10) */
 static const uint16_t k_gem_vdi_line_styles[6] = {
-    0xFFFFu, 0xFFF0u, 0xCCCCu, 0xFE38u, 0xFF00u, 0xF198u
+    0xFFFFu, 0xFFF0u, 0xE0E0u, 0xFE38u, 0xFF00u, 0xF198u
 };
 
 /* 24 GEM VDI 16x16 fill patterns (vsf_interior=2, vsf_style=1..24) */

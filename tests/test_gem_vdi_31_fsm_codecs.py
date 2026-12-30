@@ -637,7 +637,8 @@ def test_appendix_c_write_meta_scene_graph_out_compound_and_lis_queue(tmp_path: 
     gem_bytes = bytes(body)
 
     meta = decode_gem_metafile(gem_bytes)
-    assert meta["write_meta_subops"]["vm_group"] == 2
+    assert meta["write_meta_subops"]["vm_start_group"] == 1
+    assert meta["write_meta_subops"]["vm_end_group"] == 1
     assert meta["write_meta_subops"]["vm_no_line"] == 2
     assert meta["write_meta_subops"]["vm_shadow_on"] == 1
     assert meta["write_meta_subops"]["vm_shadow_off"] == 1
@@ -696,14 +697,15 @@ def test_font_merge_wtables_afm_fontware_cnf_assign_nvdi_and_printmon(tmp_path: 
     assert len(BITSTREAM_TYPEFACE_KEYS) == 123  # complete aa..es
     assert "aa" in BITSTREAM_TYPEFACE_KEYS and "es" in BITSTREAM_TYPEFACE_KEYS
     assert len(BITSTREAM_DEVICE_KEYS) == 22     # complete a..v
-    assert BITSTREAM_DEVICE_KEYS["r"]["xdpi"] == 300 and BITSTREAM_DEVICE_KEYS["v"]["xdpi"] == 1270
+    assert BITSTREAM_DEVICE_KEYS["b"]["xdpi"] == 300 and BITSTREAM_DEVICE_KEYS["v"]["xdpi"] == 91
+    assert BITSTREAM_DEVICE_KEYS["q"]["xdpi"] == 300
 
-    # Bitstream ttpppgdr.xxx filename builder & resolver
-    fn = build_fontware_filename("ba", 12, charset="g", device_key="e", res_or_orient="p", ext="vga")
-    assert fn == "ba012gep.vga"
+    # Bitstream ttpppcdr.xxx bitmap filename builder & resolver (GEM/3 Fontware Guide App. B/C)
+    fn = build_fontware_filename("aa", 12, charset="g", device_key="v", res_or_orient="p", ext="vga")
+    assert fn == "aa012gvp.vga"
     resolved = resolve_fontware_filename(fn)
-    assert resolved["typeface"]["family"] == "Swiss 721"
-    assert resolved["point_size"] == 12 and resolved["xdpi"] == 96 and resolved["ydpi"] == 96
+    assert resolved["typeface"]["family"] == "Swiss"
+    assert resolved["point_size"] == 12 and resolved["xdpi"] == 91 and resolved["ydpi"] == 91
 
     # .AFM -> WidthTableEntry -> WTABLES.WID compile + read round-trip
     afm_sample = """StartFontMetrics 2.0

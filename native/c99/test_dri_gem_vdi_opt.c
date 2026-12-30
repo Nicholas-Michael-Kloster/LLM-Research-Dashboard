@@ -65,10 +65,53 @@ static void test_object_tree(void) {
     assert(dri_objc_find(tree, 4, 0, 4, 30, 30) == 1);
     /* Outside children: hits root 0 */
     assert(dri_objc_find(tree, 4, 0, 4, 350, 250) == 0);
-    /* Outlined dirty bbox expands by 3 px on every side (Balma App D p. 476) */
+    /* Outlined dirty bbox expands by (-3, -3, +6, +6) (Balma App D p. 476) */
     dri_grect_t bb;
     assert(dri_objc_dirty_bbox(tree, 4, 1, &bb) == 1);
     assert(bb.x == 17 && bb.y == 17 && bb.w == 106 && bb.h == 86);
+
+    /* Wing-4 fix: SHADOWED expands strictly right/bottom by (0, 0, +2, +2), never -3/+6 */
+    tree[2].ob_state = DRI_OS_SHADOWED;
+    assert(dri_objc_dirty_bbox(tree, 4, 2, &bb) == 1);
+    assert(bb.x == 80 && bb.y == 40 && bb.w == 102 && bb.h == 82);
+
+    /* Combined OUTLINED | SHADOWED -> (-3, -3, +8, +8) */
+    tree[2].ob_state = (uint16_t)(DRI_OS_OUTLINED | DRI_OS_SHADOWED);
+    assert(dri_objc_dirty_bbox(tree, 4, 2, &bb) == 1);
+    assert(bb.x == 77 && bb.y == 37 && bb.w == 108 && bb.h == 88);
+    tree[2].ob_state = 0u;
+}
+
+static void test_gem_books_math_opt(void) {
+    /* Exact signed symmetric half-up X_MUL_DIV */
+    assert(dri_x_mul_div(1, 1, 2) == 1);
+    assert(dri_x_mul_div(-1, 1, 2) == -1);
+    assert(dri_x_mul_div(3, 1, 2) == 2);
+    assert(dri_x_mul_div(-3, 1, 2) == -2);
+    assert(dri_x_mul_div(100000, 100000, 100000) == 100000);
+    assert(dri_x_mul_div(10, 20, 0) == 0);
+
+    /* Arithmetic-safe FIX31 round */
+    assert(dri_fix31_round_px(0) == 0);
+    assert(dri_fix31_round_px(32767) == 0);
+    assert(dri_fix31_round_px(32768) == 1);
+    assert(dri_fix31_round_px(-32768) == 0);
+    assert(dri_fix31_round_px(-32769) == -1);
+    assert(dri_fix31_round_px(-98305) == -2);
+    assert(dri_fix31_round_px(2147483647) == 32768);
+    assert(dri_fix31_round_px(-2147483647 - 1) == -32768);
+
+    /* FSM-GDOS conic-to-cubic Q16: parabola sharp_q14=16384 -> f = 2/3 */
+    int32_t c1x = 0, c1y = 0, c2x = 0, c2y = 0;
+    assert(dri_conic_to_cubic_q16(0, 0, 300, 600, 600, 0, 0u, &c1x, &c1y, &c2x, &c2y) == 0);
+    assert(dri_conic_to_cubic_q16(0, 0, 300, 600, 600, 0, 16384u, &c1x, &c1y, &c2x, &c2y) == 1);
+    assert(c1x == 200 && c1y == 400 && c2x == 400 && c2y == 400);
+
+    /* Quarter-circle sharp_q14=8192 -> kappa = 4*(sqrt(2)-1)/3 ~= 0.552285 */
+    assert(dri_conic_to_cubic_q16(65536, 0, 65536, 65536, 0, 65536, 8192u, &c1x, &c1y, &c2x, &c2y) == 1);
+    assert(c1x == 65536 && c2y == 65536);
+    assert(c1y >= 36193 && c1y <= 36196);
+    assert(c2x >= 36193 && c2x <= 36196);
 }
 
 static void test_mfdb_rop16_and_trnfm(void) {
@@ -126,6 +169,7 @@ static void test_attr_cache_and_world_to_rc(void) {
 int main(void) {
     test_grect_and_rectlist();
     test_object_tree();
+    test_gem_books_math_opt();
     test_mfdb_rop16_and_trnfm();
     test_attr_cache_and_world_to_rc();
     printf("dri_gem_vdi_opt C99 tests: ALL PASS\n");
