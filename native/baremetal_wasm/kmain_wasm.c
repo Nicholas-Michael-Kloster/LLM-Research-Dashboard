@@ -37,6 +37,7 @@
 #include "dri_comms_v2.h"
 #include "dri_flexos_async.h"
 #include "dri_flexos_net_v86.h"
+#include "dri_lcb_8b6b.h"
 #include "dri_sid_debug.h"
 
 #include <stddef.h>
@@ -89,6 +90,11 @@ static uint32_t g_last_pcm_rms = 0u;
 static uint32_t g_last_pcm_score = 0u;
 static uint32_t g_last_pcm_veto = 0u;
 static int32_t  g_last_pcm_rc = 0;
+static uint32_t g_lcb_digest = 0u;
+static uint32_t g_lcb_valid_pairs = 0u;
+static uint32_t g_lcb_err_pairs = 0u;
+static uint32_t g_lcb_quorum9_ok = 0u;
+static uint32_t g_lcb_mac_2bit_ok = 0u;
 
 /* Static zero-heap I/O planes shared with Apple Silicon host UI */
 #define CORE47_IN_CAP   256u
@@ -403,6 +409,38 @@ static void run_all_12_subsystems_bist(void) {
 
     g_bist_mask = mask;
     g_bist_passed = passed;
+
+    /* Run Layer 2/6/MAC LCB 8b/6b exhaustive + quorum9 + 2-bit MAC self-test */
+    {
+        uint32_t lcb_valid = 0u, lcb_err = 0u, qi;
+        dri_lcb_fsm_t q_lanes[DRI_LCB_QUORUM9_LANES];
+        const uint8_t qb0[DRI_LCB_QUORUM9_LANES] = {0x1Eu, 0x1Eu, 0x1Eu, 0x6Au, 0x1Eu, 0x1Eu, 0x1Eu, 0x1Eu, 0x1Eu};
+        const uint8_t qb1[DRI_LCB_QUORUM9_LANES] = {0xA5u, 0xA5u, 0xA5u, 0x65u, 0xA5u, 0xA5u, 0xA5u, 0xA5u, 0xA5u};
+        dri_lcb_quorum9_out_t qout;
+        dri_lcb_fsm_t mac_fsm;
+        uint8_t mb0 = 0u, mb1 = 0u;
+        dri_lcb_mac_out_t mout;
+
+        g_lcb_digest = dri_lcb_exhaustive_65536_digest(5u, 0u, &lcb_valid, &lcb_err);
+        g_lcb_valid_pairs = lcb_valid;
+        g_lcb_err_pairs = lcb_err;
+
+        for (qi = 0u; qi < DRI_LCB_QUORUM9_LANES; ++qi) {
+            dri_lcb_fsm_init(&q_lanes[qi], 5u, 0u);
+        }
+        dri_lcb_quorum9_step(q_lanes, qb0, qb1, 5u, &qout);
+        g_lcb_quorum9_ok = (g_lcb_digest == 0x780111AFu && lcb_valid == 4360u &&
+                            lcb_err == 61176u && qout.mono_veto == 1u &&
+                            qout.quorum_state == DRI_LCB_STATE_FAIL_CLOSED &&
+                            qout.quorum_cap_mask == 0x00u) ? 1u : 0u;
+
+        dri_lcb_fsm_init(&mac_fsm, 5u, 0u);
+        dri_lcb_mac_encode_pair(0x47u, 0x55u, 1u, &mb0, &mb1);
+        dri_lcb_mac_verify_step(&mac_fsm, 0x6Au, 0x55u, mb0, mb1, 1u, &mout);
+        g_lcb_mac_2bit_ok = (mout.mac_ok == 0u && mout.alias_caught == 1u &&
+                             mout.step.next_state == DRI_LCB_STATE_FAIL_CLOSED &&
+                             mout.step.cap_mask == 0x00u) ? 1u : 0u;
+    }
 }
 
 static void write_state_json_to(str_sink_t *s) {
@@ -450,6 +488,16 @@ static void write_state_json_to(str_sink_t *s) {
     sink_puts(s, g_last_pcm_veto ? "true" : "false");
     sink_puts(s, ",\"pcm_rc\":");
     sink_put_i32(s, g_last_pcm_rc);
+    sink_puts(s, ",\"lcb_65536_digest\":\"");
+    sink_put_hex(s, g_lcb_digest);
+    sink_puts(s, "\",\"lcb_valid_pairs\":");
+    sink_put_u32(s, g_lcb_valid_pairs);
+    sink_puts(s, ",\"lcb_err_pairs\":");
+    sink_put_u32(s, g_lcb_err_pairs);
+    sink_puts(s, ",\"lcb_quorum9_mono_veto_ok\":");
+    sink_puts(s, g_lcb_quorum9_ok ? "true" : "false");
+    sink_puts(s, ",\"lcb_mac_2bit_ok\":");
+    sink_puts(s, g_lcb_mac_2bit_ok ? "true" : "false");
     sink_puts(s, ",\"heap_bytes\":0,\"advisory_only\":true,\"clinical_action_authorized\":false,\"cure_claim\":false,\"wet_lab_validation_required\":true,\"sentience_claimed\":false,\"zoe_clone_claimed\":false,\"l5_agi_qualified\":false}");
 }
 
@@ -511,6 +559,30 @@ uint32_t core47_bist_mask(void) {
 WASM_EXPORT("core47_ai_bist")
 int32_t core47_ai_bist(void) {
     return dri_ai_run_bist(&g_ai);
+}
+
+WASM_EXPORT("core47_lcb_65536_digest")
+uint32_t core47_lcb_65536_digest(void) {
+    uint32_t valid = 0u, err = 0u;
+    g_lcb_digest = dri_lcb_exhaustive_65536_digest(5u, 0u, &valid, &err);
+    g_lcb_valid_pairs = valid;
+    g_lcb_err_pairs = err;
+    return g_lcb_digest;
+}
+
+WASM_EXPORT("core47_lcb_valid_pairs")
+uint32_t core47_lcb_valid_pairs(void) {
+    return g_lcb_valid_pairs;
+}
+
+WASM_EXPORT("core47_lcb_quorum9_ok")
+uint32_t core47_lcb_quorum9_ok(void) {
+    return g_lcb_quorum9_ok;
+}
+
+WASM_EXPORT("core47_lcb_mac_2bit_ok")
+uint32_t core47_lcb_mac_2bit_ok(void) {
+    return g_lcb_mac_2bit_ok;
 }
 
 WASM_EXPORT("core47_ai_lockstep_crc")

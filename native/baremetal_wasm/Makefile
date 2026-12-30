@@ -31,7 +31,8 @@ DRI_SRCS := \
 	$(C99_DIR)/dri_cb80_bcd.c \
 	$(C99_DIR)/dri_sid_debug.c \
 	$(C99_DIR)/dri_comms_v2.c \
-	$(C99_DIR)/dri_ai_intuitive.c
+	$(C99_DIR)/dri_ai_intuitive.c \
+	$(C99_DIR)/dri_lcb_8b6b.c
 
 OBJS := \
 	$(BUILD_DIR)/freestanding_rt.o \

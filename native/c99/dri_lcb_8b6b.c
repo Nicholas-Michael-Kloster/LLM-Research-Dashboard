@@ -277,22 +277,24 @@ void dri_lcb_consensus_step(
     dri_lcb_fsm_t *ctx_b, uint8_t b0, uint8_t b1,
     dri_lcb_consensus_out_t *out
 ) {
-    dri_lcb_step_out_t sa;
-    dri_lcb_step_out_t sb;
+    dri_lcb_step_out_t sa_tmp;
+    dri_lcb_step_out_t sb_tmp;
+    dri_lcb_step_out_t *pa = (out != NULL) ? &out->peer_a : &sa_tmp;
+    dri_lcb_step_out_t *pb = (out != NULL) ? &out->peer_b : &sb_tmp;
     uint8_t worst;
     uint8_t disc;
     uint8_t oc;
     uint8_t ack;
 
-    dri_lcb_fsm_step(ctx_a, a0, a1, &sa);
-    dri_lcb_fsm_step(ctx_b, b0, b1, &sb);
+    dri_lcb_fsm_step(ctx_a, a0, a1, pa);
+    dri_lcb_fsm_step(ctx_b, b0, b1, pb);
 
     /* Fail-closed hardware join: max(state_A, state_B) where FAIL_CLOSED(2) > ESCALATED(1) > ACTIVE(0) */
-    worst = (sa.next_state >= sb.next_state) ? sa.next_state : sb.next_state;
-    disc = (uint8_t)((sa.next_state != sb.next_state || sa.frame.kind != sb.frame.kind) ? 1u : 0u);
+    worst = (pa->next_state >= pb->next_state) ? pa->next_state : pb->next_state;
+    disc = (uint8_t)((pa->next_state != pb->next_state || pa->frame.kind != pb->frame.kind) ? 1u : 0u);
     oc = (uint8_t)((
-        (sa.star_ack == DRI_LCB_STAR_ACK_COMMIT && sb.next_state != DRI_LCB_STATE_ACTIVE) ||
-        (sb.star_ack == DRI_LCB_STAR_ACK_COMMIT && sa.next_state != DRI_LCB_STATE_ACTIVE)
+        (pa->star_ack == DRI_LCB_STAR_ACK_COMMIT && pb->next_state != DRI_LCB_STATE_ACTIVE) ||
+        (pb->star_ack == DRI_LCB_STAR_ACK_COMMIT && pa->next_state != DRI_LCB_STATE_ACTIVE)
     ) ? 1u : 0u);
 
     /* Any cross-family discordance escalates ACTIVE -> ESCALATED (never blind commit) */
@@ -304,17 +306,15 @@ void dri_lcb_consensus_step(
         ack = DRI_LCB_STAR_ACK_FAIL_CLOSED;
     } else if (worst == DRI_LCB_STATE_ESCALATED) {
         ack = DRI_LCB_STAR_ACK_HOLD;
-    } else if (sa.star_ack == DRI_LCB_STAR_ACK_COMMIT && sb.star_ack == DRI_LCB_STAR_ACK_COMMIT) {
+    } else if (pa->star_ack == DRI_LCB_STAR_ACK_COMMIT && pb->star_ack == DRI_LCB_STAR_ACK_COMMIT) {
         ack = DRI_LCB_STAR_ACK_COMMIT;
-    } else if (sa.star_ack == DRI_LCB_STAR_ACK_BCR && sb.star_ack == DRI_LCB_STAR_ACK_BCR) {
+    } else if (pa->star_ack == DRI_LCB_STAR_ACK_BCR && pb->star_ack == DRI_LCB_STAR_ACK_BCR) {
         ack = DRI_LCB_STAR_ACK_BCR;
     } else {
         ack = DRI_LCB_STAR_ACK_IDLE;
     }
 
     if (out != NULL) {
-        out->peer_a = sa;
-        out->peer_b = sb;
         out->consensus_state = worst;
         out->consensus_cap_mask = state_to_cap(worst);
         out->consensus_star_ack = ack;
@@ -512,7 +512,8 @@ void dri_lcb_mac_verify_step(
     uint8_t rx_seq = 0xFFu;
     uint8_t mac_ok = 0u;
     uint8_t s0_valid = (LCB_SYM_LUT[b0] != DRI_LCB_SYM_INVALID && LCB_SYM_LUT[b1] != DRI_LCB_SYM_INVALID) ? 1u : 0u;
-    dri_lcb_step_out_t step_res;
+    dri_lcb_step_out_t step_tmp;
+    dri_lcb_step_out_t *ps = (out != NULL) ? &out->step : &step_tmp;
 
     if (ms0 < 0x40u && ms1 < 0x40u) {
         rx_crc = (uint8_t)((ms0 << 2) | ((ms1 >> 4) & 0x03u));
@@ -523,14 +524,13 @@ void dri_lcb_mac_verify_step(
     }
 
     if (mac_ok != 0u) {
-        dri_lcb_fsm_step(ctx, b0, b1, &step_res);
+        dri_lcb_fsm_step(ctx, b0, b1, ps);
     } else {
         /* MAC mismatch (including silent 2-bit weight-4 alias!) -> force FAIL_CLOSED */
-        dri_lcb_fsm_step(ctx, 0x00u, 0x00u, &step_res);
+        dri_lcb_fsm_step(ctx, 0x00u, 0x00u, ps);
     }
 
     if (out != NULL) {
-        out->step = step_res;
         out->expected_crc8 = exp_crc;
         out->received_crc8 = rx_crc;
         out->mac_ok = mac_ok;

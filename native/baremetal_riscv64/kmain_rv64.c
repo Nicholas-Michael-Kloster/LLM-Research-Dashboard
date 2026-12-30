@@ -22,6 +22,8 @@
 #include "dri_comms_v2.h"
 #include "dri_flexos_async.h"
 #include "dri_flexos_net_v86.h"
+#include "dri_lcb_8b6b.h"
+#include "dri_lcb_acoustic.h"
 #include "dri_sid_debug.h"
 
 #include <stddef.h>
@@ -64,6 +66,13 @@ static uint32_t g_bist_mask = 0u;
 static uint32_t g_flexnet_srv_conn = 0u;
 static uint32_t g_flexnet_cli_conn = 0u;
 static uint32_t g_asr_hits = 0u;
+static uint32_t g_lcb_digest = 0u;
+static uint32_t g_lcb_valid_pairs = 0u;
+static uint32_t g_lcb_err_pairs = 0u;
+static uint32_t g_lcb_quorum9_ok = 0u;
+static uint32_t g_lcb_mac_2bit_ok = 0u;
+static uint32_t g_lcb_acoustic_ok = 0u;
+static int16_t  g_lcb_pcm[DRI_LCB_ACOUSTIC_FRAME_SAMPLES];
 
 #define UART0_BASE  0x10000000UL
 #define UART0_THR   (*(volatile uint8_t *)(UART0_BASE + 0x00UL))
@@ -257,8 +266,50 @@ static void run_all_13_rv64_bist(void) {
             mask |= (1u << 11); passed++;
         }
     }
-    /* [Bit 12] Pillar 17 AI-Intuitive Silicon + Universal Star-Edge Membrane */
-    if (dri_ai_run_bist(&g_ai) == DRI_OK) {
+    /* [Bit 12] Pillar 17 AI-Intuitive Silicon + Universal Star-Edge Membrane + LCB 8b/6b */
+    {
+        uint32_t lcb_valid = 0u, lcb_err = 0u;
+        dri_lcb_fsm_t q_lanes[DRI_LCB_QUORUM9_LANES];
+        const uint8_t qb0[DRI_LCB_QUORUM9_LANES] = {0x1Eu, 0x1Eu, 0x1Eu, 0x6Au, 0x1Eu, 0x1Eu, 0x1Eu, 0x1Eu, 0x1Eu};
+        const uint8_t qb1[DRI_LCB_QUORUM9_LANES] = {0xA5u, 0xA5u, 0xA5u, 0x65u, 0xA5u, 0xA5u, 0xA5u, 0xA5u, 0xA5u};
+        dri_lcb_quorum9_out_t qout;
+        dri_lcb_fsm_t mac_fsm, ac_fsm;
+        uint8_t mb0 = 0u, mb1 = 0u;
+        dri_lcb_mac_out_t mout;
+        dri_lcb_acoustic_rx_t aout;
+        uint32_t qi;
+
+        g_lcb_digest = dri_lcb_exhaustive_65536_digest(5u, 0u, &lcb_valid, &lcb_err);
+        g_lcb_valid_pairs = lcb_valid;
+        g_lcb_err_pairs = lcb_err;
+
+        for (qi = 0u; qi < DRI_LCB_QUORUM9_LANES; ++qi) {
+            dri_lcb_fsm_init(&q_lanes[qi], 5u, 0u);
+        }
+        dri_lcb_quorum9_step(q_lanes, qb0, qb1, 5u, &qout);
+        g_lcb_quorum9_ok = (g_lcb_digest == 0x780111AFu && lcb_valid == 4360u &&
+                            lcb_err == 61176u && qout.mono_veto == 1u &&
+                            qout.quorum_state == DRI_LCB_STATE_FAIL_CLOSED &&
+                            qout.quorum_cap_mask == 0x00u) ? 1u : 0u;
+
+        /* Paired-frame CRC-8 MAC catches K0 <-> K3 silent 2-bit weight-4 alias (XOR 0x12) */
+        dri_lcb_fsm_init(&mac_fsm, 5u, 0u);
+        dri_lcb_mac_encode_pair(0x47u, 0x55u, 1u, &mb0, &mb1);
+        dri_lcb_mac_verify_step(&mac_fsm, 0x6Au, 0x55u, mb0, mb1, 1u, &mout);
+        g_lcb_mac_2bit_ok = (mout.mac_ok == 0u && mout.alias_caught == 1u &&
+                             mout.step.next_state == DRI_LCB_STATE_FAIL_CLOSED &&
+                             mout.step.cap_mask == 0x00u) ? 1u : 0u;
+
+        /* Zero-heap BFSK acoustic round-trip on RV64GC */
+        dri_lcb_fsm_init(&ac_fsm, 5u, 0u);
+        if (dri_lcb_acoustic_modulate_frame(0x1Eu, 0xA5u, 16384, g_lcb_pcm, DRI_LCB_ACOUSTIC_FRAME_SAMPLES) == DRI_LCB_ACOUSTIC_FRAME_SAMPLES &&
+            dri_lcb_acoustic_demodulate_and_gate(g_lcb_pcm, DRI_LCB_ACOUSTIC_FRAME_SAMPLES, &ac_fsm, &aout) == 0 &&
+            aout.preamble_ok == 1u && aout.rx_b0 == 0x1Eu && aout.rx_b1 == 0xA5u &&
+            aout.gate_out.next_state == DRI_LCB_STATE_ACTIVE) {
+            g_lcb_acoustic_ok = 1u;
+        }
+    }
+    if (dri_ai_run_bist(&g_ai) == DRI_OK && g_lcb_quorum9_ok && g_lcb_mac_2bit_ok && g_lcb_acoustic_ok) {
         mask |= (1u << 12);
         passed++;
     }
@@ -268,7 +319,7 @@ static void run_all_13_rv64_bist(void) {
 }
 
 void gem_core47_rv64_kmain(uint64_t hart_id) {
-    char hex_ai[16], hex_taint[16], hex_cam[16], hex_ts[16], hex_star[16];
+    char hex_ai[16], hex_taint[16], hex_cam[16], hex_ts[16], hex_star[16], hex_lcb[16];
     uint32_t flat_bytes = (uint32_t)((uintptr_t)__flat_end - (uintptr_t)__kernel_start);
     uint32_t total_bytes = (uint32_t)((uintptr_t)__kernel_end - (uintptr_t)__kernel_start);
     (void)hart_id;
@@ -280,6 +331,7 @@ void gem_core47_rv64_kmain(uint64_t hart_id) {
     fmt_u32_hex(dri_ai_cam_r3_status_reg(&g_ai), hex_cam);
     fmt_u32_hex(dri_ai_tsallis_bandpass_reg(&g_ai), hex_ts);
     fmt_u32_hex(dri_ai_star_edge_ctl_reg(&g_ai), hex_star);
+    fmt_u32_hex(g_lcb_digest, hex_lcb);
 
     uart_puts("Nuclide Research ||| GEM Core-47 AI Bare-Metal RV64GC M-Mode Kernel\n");
     uart_puts("BIST=");
@@ -309,7 +361,19 @@ void gem_core47_rv64_kmain(uint64_t hart_id) {
     uart_puts(hex_ts);
     uart_puts("\",\"star_edge_ctl\":\"");
     uart_puts(hex_star);
-    uart_puts("\",\"heap_bytes\":0,\"advisory_only\":true,\"clinical_action_authorized\":false,\"cure_claim\":false,\"wet_lab_validation_required\":true,\"sentience_claimed\":false,\"zoe_clone_claimed\":false,\"l5_agi_qualified\":false}\n");
+    uart_puts("\",\"lcb_65536_digest\":\"");
+    uart_puts(hex_lcb);
+    uart_puts("\",\"lcb_valid_pairs\":");
+    uart_put_u32(g_lcb_valid_pairs);
+    uart_puts(",\"lcb_err_pairs\":");
+    uart_put_u32(g_lcb_err_pairs);
+    uart_puts(",\"lcb_quorum9_mono_veto_ok\":");
+    uart_puts(g_lcb_quorum9_ok ? "true" : "false");
+    uart_puts(",\"lcb_mac_2bit_ok\":");
+    uart_puts(g_lcb_mac_2bit_ok ? "true" : "false");
+    uart_puts(",\"lcb_acoustic_ok\":");
+    uart_puts(g_lcb_acoustic_ok ? "true" : "false");
+    uart_puts(",\"heap_bytes\":0,\"advisory_only\":true,\"clinical_action_authorized\":false,\"cure_claim\":false,\"wet_lab_validation_required\":true,\"sentience_claimed\":false,\"zoe_clone_claimed\":false,\"l5_agi_qualified\":false}\n");
 
     /* Clean QEMU virt power-off via SiFive Test Finisher */
     SIFIVE_TEST = 0x5555u;

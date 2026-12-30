@@ -11,27 +11,45 @@
  *     new `execve` / non-loopback `connect` calls from enrolled AI worker cgroups
  *     return -EPERM (fail-closed) while systemd respawns GEM cleanly.
  *
- * Compile with clang (when llvm/clang + vmlinux.h are installed):
- *   clang -O2 -g -target bpf -c gem_ebpf_lsm_gate.bpf.c -o gem_ebpf_lsm_gate.bpf.o
+ * Compile with clang (CO-RE BTF target bpf, zero external libbpf headers needed):
+ *   clang-18 -O2 -g -target bpf -D__TARGET_ARCH_x86 -c gem_ebpf_lsm_gate.bpf.c -o gem_ebpf_lsm_gate.bpf.o
  *
  * Constitutional invariants: advisory_only=1, clinical_action_authorized=0,
  * cure_claim=0, wet_lab_validation_required=1, sentience_claimed=0,
  * zoe_clone_claimed=0, l5_agi_qualified=0.
  */
-#ifdef __BPF__
+#if defined(__BPF__) || defined(__bpf__)
 #include <linux/bpf.h>
 #include <linux/errno.h>
+#if defined(__has_include) && __has_include(<bpf/bpf_helpers.h>)
 #include <bpf/bpf_helpers.h>
+#else
+/* Self-contained Linux UAPI CO-RE BTF map & helper ABI (no libbpf-dev needed) */
+#define SEC(NAME) __attribute__((section(NAME), used))
+#define __uint(name, val) int (*name)[val]
+#define __type(name, val) typeof(val) *name
+
+static void *(*bpf_map_lookup_elem)(void *map, const void *key) = (void *)1;
+static __u64 (*bpf_get_current_cgroup_id)(void) = (void *)80;
+#endif
 
 char LICENSE[] SEC("license") = "GPL";
 
-/* Key 0 -> lease_state (1 = ACTIVE, 2 = FAIL_CLOSED) */
+/* Key 0 -> lease_state (1 = ACTIVE, 2 = FAIL_CLOSED, 3 = ESCALATED_READ_ONLY) */
 struct {
     __uint(type, BPF_MAP_TYPE_ARRAY);
     __uint(max_entries, 4);
     __type(key, __u32);
     __type(value, __u64);
 } gem_lease_state_map SEC(".maps");
+
+/* Key 0 -> last verified 16-bit LCB 8b/6b wire frame + cap_mask (packed u64) */
+struct {
+    __uint(type, BPF_MAP_TYPE_ARRAY);
+    __uint(max_entries, 4);
+    __type(key, __u32);
+    __type(value, __u64);
+} gem_lcb_wire_frame_map SEC(".maps");
 
 /* Enrolled AI worker cgroup_id -> policy_flags (bit0 = enforce_lease) */
 struct {
@@ -52,7 +70,7 @@ int gem_lsm_bprm_gate(void *bprm) {
     __u32 key = 0;
     __u64 *lease = bpf_map_lookup_elem(&gem_lease_state_map, &key);
     if (!lease || (*lease) != 1ull) {
-        return -EPERM; /* Fail-closed while GEM policy daemon recovers */
+        return -EPERM; /* Fail-closed while GEM policy daemon or LCB wire recovers */
     }
     return 0;
 }
