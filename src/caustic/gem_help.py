@@ -89,6 +89,15 @@ class HelpSection:
     callout_text: str = ""
     collapsible: bool = False  # Progressive disclosure via Gtk.Expander
 
+    def __post_init__(self) -> None:
+        # Guard against missing trailing commas in 1-element tuples (prevents 1-char vertical label bug)
+        for field_name in ("paragraphs", "steps", "bullets"):
+            val = getattr(self, field_name)
+            if isinstance(val, str):
+                object.__setattr__(self, field_name, (val,) if val else ())
+            elif not isinstance(val, tuple):
+                object.__setattr__(self, field_name, tuple(val))
+
 
 @dataclass(frozen=True)
 class HelpCategory:
@@ -167,11 +176,11 @@ HELP_CATEGORIES: tuple[HelpCategory, ...] = (
     ),
     HelpCategory(
         id="models",
-        title="Models, Ollama & Gateway",
-        summary="Connect local Ollama models, llama.cpp servers, Hugging Face weights, and loopback proxy :8790.",
+        title="Models, Fusion & MCP",
+        summary="Connect Ollama/llama.cpp, run Isotope Fusion (CGEM), Mixed-F16 LoRA, Lab Partners, Bandpass, and MCP.",
         icon_id="models",
         accent="blue",
-        featured_topics=("connect-local-models", "starter-model-kits", "configure-inference-gateway"),
+        featured_topics=("isotope-fusion-and-lab-partners", "connect-local-models", "mcp-server-and-cross-platform"),
     ),
     HelpCategory(
         id="diagnostics",
@@ -191,11 +200,11 @@ HELP_CATEGORIES: tuple[HelpCategory, ...] = (
     ),
     HelpCategory(
         id="safety",
-        title="Runtime Safety & Vetting",
-        summary="Scan open-weight supply chains, run garak fuzzing, Dominator CLR firewalls, and PTQ cliff audits.",
+        title="Military, CAC & Runtime Safety",
+        summary="4-Pillar Defense Security (AES-256-GCM Vault, Air-Gap/SCIF, CAC/PIV Lock, STIG/SBOM), vetting, and fuzzing.",
         icon_id="safety",
         accent="pink",
-        featured_topics=("vet-open-weight-models", "run-security-fuzzer-and-intercept", "audit-ptq-quantization-cliffs"),
+        featured_topics=("defense-security-4-pillars", "cac-piv-smartcard-lockdown", "vet-open-weight-models"),
     ),
     HelpCategory(
         id="sessions",
@@ -259,55 +268,68 @@ _STATIC_TOPICS: tuple[HelpTopic, ...] = (
         launch_app_id="dashboard",
         lead=(
             "GEM (Graphics Environment Manager) pairs a native multi-tab terminal with a live "
-            "distributional diagnostics, security auditing, and SHA-384 session workbench on Linux, macOS, and Windows."
+            "distributional diagnostics, 4-pillar defense-grade workstation security, local model fusion, "
+            "and SHA-384 session workbench on Linux, macOS, and Windows."
         ),
         aliases=("intro", "overview", "what is gem", "welcome", "gem", "architecture"),
-        cli_tokens=("gem-dashboard", "gem-dashboard gui", "gem-dashboard doctor"),
+        cli_tokens=("gem-dashboard", "gem-dashboard gui", "gem-dashboard doctor", "gem-dashboard security audit"),
         sections=(
             HelpSection(
                 heading="Three coordinated planes over one session bus",
                 paragraphs=(
                     "Every command you or an AI coding agent runs in GEM's terminal shares the $GEM_SESSION "
                     "environment variable. Each inference call, probe, or verification check appends a canonical "
-                    "SHA-384 hash-chained record to events.jsonl and mirrors it into SQLite WAL for live rendering."
+                    "SHA-384 hash-chained record to events.jsonl and mirrors it into SQLite WAL for live rendering.",
                 ),
                 diagram=(
-                    "                    SHARED $GEM_SESSION BUS\n"
-                    "            (SHA-384 events.jsonl + SQLite WAL)\n"
-                    "                              ^\n"
-                    "         +--------------------+--------------------+\n"
-                    "         |                    |                    |\n"
-                    "   [BLUE PLANE]         [BLACK PLANE]        [PINK PLANE]\n"
-                    "   Traces, Optics,      Native PTY CLI,      Evals, Models,\n"
-                    "   Halbwachs Gate,      Proxy :8790,         Repeater, Fuzzer,\n"
-                    "   SHA-384 Ledger       Agent Tabs           Cross-Family VPIN"
+                    "              SHARED $GEM_SESSION BUS\n"
+                    "      (SHA-384 events.jsonl + SQLite WAL)\n"
+                    "                        ^\n"
+                    "       +----------------+----------------+\n"
+                    "       |                |                |\n"
+                    " [BLUE PLANE]     [BLACK PLANE]     [PINK PLANE]\n"
+                    " Traces, Optics,  Native PTY CLI,   Evals, Models,\n"
+                    " Halbwachs Gate,  Proxy :8790,      Create & Fusion,\n"
+                    " SHA-384 Ledger   MCP Stdio Server  CAC / Defense"
                 ),
             ),
             HelpSection(
-                heading="Core engineering axiom",
+                heading="Core capabilities and defense-grade workstation posture",
                 paragraphs=(
                     "GEM enforces strict separation across four operational stages: "
                     "measurement != evidence != belief update != action. A single high-sharpness "
-                    "token sample never rewrites weights or authorizes an unchecked tool call."
+                    "token sample never rewrites weights or authorizes an unchecked tool call.",
                 ),
                 bullets=(
-                    "Local-first verification: compute A_tau(p), Phi_4(p), K_band(p), and SHA-384 receipts with zero cloud tokens.",
-                    "Cross-family independence: compare unrelated model families (Gemma, Qwen, Mistral, Granite, Mamba-2) to surface single-family blind spots.",
-                    "Native desktop craft: GTK3 + Cairo on Linux, SwiftUI on macOS, C# WPF on Windows, plus a standalone ARM64 Android companion.",
+                    "4-Pillar Defense-Grade Security: AES-256-GCM .nuclide.seal vault + CAC Slot 9D RSA-OAEP wrap, Air-Gap / SCIF network kill-switch, Offline DoD/CERN CRL & 20s clipboard auto-wipe, plus live 12-control NIST SP 800-53 / DISA ASD STIG audit and CycloneDX 1.5 SBOM.",
+                    "CAC / PIV Hardware Lockdown: read-only OpenSC PKCS#11 authentication, full-window Hardware Lock Shield, card-removal OS screen lock, Ablation PDF signing, and tamper-evident SHA-384 audit ledger.",
+                    "Create Models & Lab Partners: 5-stage Isotope Fusion (CGEM) streaming Karcher SLERP (< 250 MB RAM), Mixed-Precision Q4_0+F16 LoRA Studio (Counterexample F14 fix), zero-label cross-family self-play (gamma_ID = 0), and Capped-Tsallis K_band bandpass sampling.",
+                    "Native Cross-Platform & MCP Parity: GTK3 + Cairo on Linux, PySide6/PyQt6 parity on macOS and Windows, plus a pure-Python JSON-RPC 2.0 stdio MCP server exposing 11 advisory tools.",
                 ),
             ),
             HelpSection(
-                heading="Verify your installation in one command",
+                heading="Verify your workstation in two commands",
                 commands=(
                     HelpCommandSnippet(
-                        label="Run full environment preflight",
+                        label="Run full environment and storage preflight",
                         command="gem-dashboard doctor",
-                        note="Verifies Python, GTK3/Qt6 GUI readiness, credential file 0600 permissions, local models, and the Halbwachs kernel.",
+                        note="Verifies Python, GTK3/Qt6 GUI readiness, Lab Partners storage pool, llama-quantize, 0600 credentials, and the Halbwachs kernel.",
+                    ),
+                    HelpCommandSnippet(
+                        label="Run the live 12-control NIST 800-53 / DISA STIG self-audit",
+                        command="gem-dashboard security audit",
+                        note="Checks CAC lock posture, Air-Gap boundary, zero-CVE cryptography, 0700/0600 permissions, CRL freshness, and SHA-384 ledger continuity.",
                     ),
                 ),
             ),
         ),
-        see_also=("visual-overview", "sessions-and-sha384-ledger", "start-apps-and-first-run", "about-gem"),
+        see_also=(
+            "defense-security-4-pillars",
+            "cac-piv-smartcard-lockdown",
+            "isotope-fusion-and-lab-partners",
+            "visual-overview",
+            "sessions-and-sha384-ledger",
+        ),
     ),
     HelpTopic(
         id="visual-overview",
@@ -351,7 +373,7 @@ _STATIC_TOPICS: tuple[HelpTopic, ...] = (
                 heading="Run the interactive 10-stop live tour",
                 paragraphs=(
                     "GEM includes a sanctioned UI_TOUR runner that steps through Live Traces, Optics, "
-                    "Automaton, Evals, Model Rack, and Repeater inside your open window."
+                    "Automaton, Evals, Model Rack, and Repeater inside your open window.",
                 ),
                 commands=(
                     HelpCommandSnippet(
@@ -388,7 +410,7 @@ _STATIC_TOPICS: tuple[HelpTopic, ...] = (
                 paragraphs=(
                     "When GEM starts, it sets $GEM_SESSION inside every embedded terminal tab. "
                     "Any CLI command, benchmark, or proxy call writes canonical JSON lines linked by "
-                    "prev_sha384 -> event_sha384 into events.jsonl and indexes them in SQLite WAL."
+                    "prev_sha384 -> event_sha384 into events.jsonl and indexes them in SQLite WAL.",
                 ),
                 bullets=(
                     "Zero hidden state: external terminals can attach to the same session with gem-dashboard attach latest.",
@@ -400,7 +422,7 @@ _STATIC_TOPICS: tuple[HelpTopic, ...] = (
                 heading="Selective Abstention and the Halbwachs gate",
                 paragraphs=(
                     "GEM never lets a model steer itself inside the same turn. Distributional metrics "
-                    "from turn t - 1 cross a strict pre(state) register into a loop-free 3-state controller."
+                    "from turn t - 1 cross a strict pre(state) register into a loop-free 3-state controller.",
                 ),
                 table=HelpTable(
                     headers=("Gate State", "Trigger Condition", "Operational Action"),
@@ -539,7 +561,7 @@ _STATIC_TOPICS: tuple[HelpTopic, ...] = (
                 heading="Merge /btw side questions into the main agent thread",
                 paragraphs=(
                     "Press Ctrl+Shift+M (or click Merge /btw in the terminal toolbar) to hand off "
-                    "a SHA-256 verified /btw packet back to the main thread and log a BTW_MERGE_TRIGGERED trace."
+                    "a SHA-256 verified /btw packet back to the main thread and log a BTW_MERGE_TRIGGERED trace.",
                 ),
             ),
         ),
@@ -563,7 +585,7 @@ _STATIC_TOPICS: tuple[HelpTopic, ...] = (
                 heading="How to launch any listed app",
                 paragraphs=(
                     "Press Ctrl+K to search by label or keyword, or run `gem-dashboard gui --app <app_id>` "
-                    "from a terminal to open directly onto a specific full-panel app."
+                    "from a terminal to open directly onto a specific full-panel app.",
                 ),
                 commands=(
                     HelpCommandSnippet(
@@ -641,7 +663,7 @@ _STATIC_TOPICS: tuple[HelpTopic, ...] = (
                 paragraphs=(
                     "Models from the same family share correlated tokenizer artifacts and pretraining "
                     "errors. Combining independent architectures (for example Google Gemma, Alibaba Qwen, "
-                    "IBM Granite, Mistral, or NVIDIA Mamba-2 SSM) turns correlated errors into measurable VPIN disagreement."
+                    "IBM Granite, Mistral, or NVIDIA Mamba-2 SSM) turns correlated errors into measurable VPIN disagreement.",
                 ),
                 commands=(
                     HelpCommandSnippet(
@@ -684,7 +706,159 @@ _STATIC_TOPICS: tuple[HelpTopic, ...] = (
                 callout_text="Bind the gateway strictly to 127.0.0.1 loopback. Never expose an unauthenticated local proxy on 0.0.0.0.",
             ),
         ),
-        see_also=("run-security-fuzzer-and-intercept", "connect-local-models", "troubleshoot-doctor-and-ports"),
+        see_also=("run-security-fuzzer-and-intercept", "connect-local-models", "isotope-fusion-and-lab-partners", "troubleshoot-doctor-and-ports"),
+    ),
+    HelpTopic(
+        id="isotope-fusion-and-lab-partners",
+        category_id="models",
+        title="Create Models (Isotope Fusion & Mixed-F16 LoRA) & Lab Partners",
+        summary="Fuse same-backbone Q8_0 checkpoints (< 250 MB RAM), patch Mixed-F16 LoRAs, run self-play, and publish clean HF cards.",
+        topic_type="task",
+        launch_app_id="models",
+        lead=(
+            "Models -> Create Models unifies two verified local model-creation engines alongside the "
+            "Lab Partners Bench for cross-family epistemic independence (gamma_ID = 0)."
+        ),
+        aliases=(
+            "isotope fusion", "cgem", "create models", "lab partners", "slerp", "karcher",
+            "lora", "f14", "mixed-f16", "cgem.json", "self-play", "bandpass", "k_band",
+            "storage pool", "llama-quantize", "publish hugging face",
+        ),
+        cli_tokens=(
+            "gem-dashboard fuse env",
+            "gem-dashboard fuse set-pool",
+            "gem-dashboard fuse export-recipe",
+            "gem-dashboard lora f14-proof",
+            "gem-dashboard partners list",
+            "gem-dashboard partners self-play",
+            "gem-dashboard bandpass bench",
+        ),
+        sections=(
+            HelpSection(
+                heading="5-Stage Isotope Fusion (CGEM) workflow",
+                steps=(
+                    "Stage 1 (Recipe): Pick one of 5 Lab Partner presets or configure custom role, runtime parameters, and concise system prompt.",
+                    "Stage 2 (Isotopes & Storage Pool): Verify free disk space and portable llama-quantize discovery, pick an alternate storage pool if root disk is low, and run Stage 0 HTTP-Range header probes + Stage 1 supply-chain vetting and tensor parity.",
+                    "Stage 3 (Knobs, Sliders, Tasks & Recipes): Tune CGEM knobs, dial live normalized per-isotope sliders (summing to 100.0%), edit audition and disjoint held-out tasks, seal SHA-384 pre-registration, or export/import portable zero-PII .cgem.json recipes.",
+                    "Stage 4 (Streaming Merge): Stream Q8_0 Riemannian Karcher SLERP (< 250 MB peak RAM, 0 NaN/Inf fail-closed) and quantize to Q4_K_M with optional BF16 mmproj vision projector attachment.",
+                    "Stage 5 (Graduation Gate): Run paired Pre-Fusion vs. Post-Fusion McNemar exact exams; auto-promote :latest only when all locked gates clear, or inspect receipts and dry-run publish sanitized model cards to Hugging Face Hub.",
+                ),
+                commands=(
+                    HelpCommandSnippet(
+                        label="Inspect Lab Partners storage pools and portable llama-quantize",
+                        command="gem-dashboard fuse env",
+                    ),
+                    HelpCommandSnippet(
+                        label="Export a portable zero-PII SHA-384 .cgem.json recipe",
+                        command="gem-dashboard fuse export-recipe --out reviewer.cgem.json --archetype skeptical_reviewer",
+                    ),
+                ),
+            ),
+            HelpSection(
+                heading="Mixed-Precision Q4_0 + F16 LoRA Studio (Counterexample F14 Fix)",
+                paragraphs=(
+                    "Re-quantizing small rank-8 LoRA weight deltas into 4-bit Q4_0 can erase >90% of the "
+                    "update direction (cosine ~0.066). Keeping only patched tensors in F16 while leaving "
+                    "unpatched tensors at Q4_0 restores cosine retention above 0.999 with minimal file growth.",
+                ),
+                commands=(
+                    HelpCommandSnippet(
+                        label="Prove Counterexample F14 live (Q4_0 vs. Mixed-F16 cosine retention)",
+                        command="gem-dashboard lora f14-proof",
+                    ),
+                ),
+            ),
+            HelpSection(
+                heading="Zero-Label Cross-Family Self-Play & K_band Creativity Bandpass",
+                bullets=(
+                    "Cross-Family Self-Play (gamma_ID = 0): pairs two distinct vendor lineages (for example Qwen + Gemma or Llama + Gemma) in an alternating Generator <-> Adversarial Verifier loop graded strictly by external deterministic AST and hygiene verifiers to harvest SHA-384 validated JSONL datasets for Gen N+1.",
+                    "Capped-Tsallis K_band Bandpass Sampler: eliminates both tail noise below tau_min (0.0% tail leak) and cliche monopoly above tau_max, firing ABSTAIN_AND_WIDEN when A_{tau_min}(p) == 0. Available on loopback POST http://127.0.0.1:8790/v1/bandpass/sample.",
+                ),
+                commands=(
+                    HelpCommandSnippet(
+                        label="Benchmark Capped-Tsallis K_band vs. top-p and min-p",
+                        command="gem-dashboard bandpass bench",
+                    ),
+                    HelpCommandSnippet(
+                        label="Run a zero-label gamma_ID=0 cross-family self-play harvest",
+                        command="gem-dashboard partners self-play --max-prompts 2",
+                    ),
+                ),
+            ),
+        ),
+        see_also=("mcp-server-and-cross-platform", "connect-local-models", "vet-open-weight-models", "cross-family-discordance-matrix"),
+    ),
+    HelpTopic(
+        id="mcp-server-and-cross-platform",
+        category_id="models",
+        title="Native GEM MCP Server, Qt6 Desktop Parity & Signed Updater",
+        summary="Connect Claude Desktop, Cursor, or Antigravity via stdio MCP (11 tools), run Qt6 on macOS/Windows, and manage signed updates.",
+        topic_type="reference",
+        launch_app_id="software_updater",
+        lead=(
+            "GEM ships a zero-dependency pure-Python JSON-RPC 2.0 stdio MCP server, full cross-platform "
+            "Qt6 desktop parity (PySide6/PyQt6), an App Center, and a signed Software Updater with rollback."
+        ),
+        aliases=(
+            "mcp", "claude desktop", "cursor", "json-rpc", "stdio", "qt6", "macos", "windows",
+            "software updater", "updater", "rollback", "ed25519", "app center", "store",
+        ),
+        cli_tokens=(
+            "gem-dashboard mcp list",
+            "gem-dashboard mcp print-config",
+            "gem-dashboard mcp serve",
+            "gem-dashboard update status",
+            "gem-dashboard store list",
+        ),
+        sections=(
+            HelpSection(
+                heading="11 Native Advisory MCP Tools (Stdio JSON-RPC 2.0)",
+                paragraphs=(
+                    "External AI coding clients can call GEM's optics, static supply-chain vetting, "
+                    "Counterexample F14 proof, storage pre-flight, and Lab Partners pairing directly over "
+                    "stdio with recursive secret redaction and strict advisory-only constitutional invariants.",
+                ),
+                table=HelpTable(
+                    headers=("MCP Tool", "Purpose"),
+                    rows=(
+                        ("gem_doctor / gem_fuse_env", "Host readiness, disk pools, and portable llama-quantize inspection"),
+                        ("gem_optics_eval / gem_trace_query", "Evaluate A_tau, Phi_4, H, decision gate, and read SHA-384 session traces"),
+                        ("gem_vet_model / gem_fuse_probe", "Layer-1 GGUF static vetting and zero-download HTTP-Range header probes"),
+                        ("gem_f14_proof / gem_lora_validate", "Counterexample F14 retention proof and SHA-384 JSONL dataset validation"),
+                        ("gem_partners_list / pair / ask", "Query Lab Partners bench, pair gamma_ID=0 duos, and run zero-swap desk queries"),
+                    ),
+                ),
+                commands=(
+                    HelpCommandSnippet(
+                        label="Print ready-to-paste MCP client JSON config",
+                        command="gem-dashboard mcp print-config",
+                    ),
+                    HelpCommandSnippet(
+                        label="List all 11 exposed GEM MCP tools",
+                        command="gem-dashboard mcp list",
+                    ),
+                ),
+            ),
+            HelpSection(
+                heading="Cross-Platform Qt6 Parity, Signed Software Updater & App Center",
+                bullets=(
+                    "Qt6 Parity (macOS, Windows, Linux): `gem-dashboard gui --backend qt` opens the full 3-column workbench including Models (Catalog | Create Models | Lab Partners) and the Security tab (Layer-1 Vet, F14 Proof, Storage Inspector, MCP JSON).",
+                    "Signed Software Updater: verifies Ed25519/SHA-384 channel manifests (`stable`, `beta`, `nightly`, `local`), supports `--dry-run`, and retains automatic rollback checkpoints.",
+                    "SHA-384 App Center: installs, offloads, restores, and verifies `.gemss.zip` app bundles locally with `gem-dashboard store verify`.",
+                ),
+                commands=(
+                    HelpCommandSnippet(
+                        label="Check signed GEM update channel status",
+                        command="gem-dashboard update status",
+                    ),
+                    HelpCommandSnippet(
+                        label="Verify App Center SHA-384 bundle integrity",
+                        command="gem-dashboard store verify",
+                    ),
+                ),
+            ),
+        ),
+        see_also=("isotope-fusion-and-lab-partners", "defense-security-4-pillars", "cli-command-reference"),
     ),
 
     # ======================== CATEGORY 3: DIAGNOSTICS & GEOMETRY ========================
@@ -736,7 +910,7 @@ _STATIC_TOPICS: tuple[HelpTopic, ...] = (
                 paragraphs=(
                     "A_tau(p) = sum_{x in X} 1[p(x) > tau],  K_phi(p) = int_0^1 phi'(tau) A_tau(p) d(tau). "
                     "Restricting integration to [tau_min, tau_max] eliminates jump variance near p(x) = tau (Counterexample F1) "
-                    "and negative differential entropy under coordinate rescaling (Counterexample F4)."
+                    "and negative differential entropy under coordinate rescaling (Counterexample F4).",
                 ),
                 bullets=(
                     "Gustafson non-identifiability (F3): gamma_ID = 0 proves extra API calls to the same black-box model cannot recover hidden weight errors; GEM distinguishes GATHER_MORE_SAMPLES from ESCALATE_NEW_MODEL.",
@@ -776,7 +950,7 @@ _STATIC_TOPICS: tuple[HelpTopic, ...] = (
                 paragraphs=(
                     "Because every feedback arc passes through pre(state), no turn reads its own "
                     "unverified in-flight output. Past-time safety observers O1 through O4 check "
-                    "monotone escalation, containment lock, and bounded tick latency deterministically."
+                    "monotone escalation, containment lock, and bounded tick latency deterministically.",
                 ),
             ),
             HelpSection(
@@ -887,7 +1061,7 @@ _STATIC_TOPICS: tuple[HelpTopic, ...] = (
                 heading="Replay and mutate single prompts in Repeater",
                 paragraphs=(
                     "Right-click any trace row in Live and choose Send to Repeater to vary the prompt, "
-                    "target model, or threshold tau and compare the new Output Distribution Simplex side by side."
+                    "target model, or threshold tau and compare the new Output Distribution Simplex side by side.",
                 ),
             ),
         ),
@@ -965,7 +1139,210 @@ _STATIC_TOPICS: tuple[HelpTopic, ...] = (
         see_also=("export-and-audit-referee-bundle", "cross-family-discordance-matrix", "run-cross-model-eval"),
     ),
 
-    # ======================== CATEGORY 5: RUNTIME SAFETY & VETTING ========================
+    # ======================== CATEGORY 5: MILITARY, CAC & RUNTIME SAFETY ========================
+    HelpTopic(
+        id="defense-security-4-pillars",
+        category_id="safety",
+        title="Military & Defense-Grade Security (4-Pillar Workstation Hardening)",
+        summary="AES-256-GCM .nuclide.seal vault + CAC 9D wrap, Air-Gap/SCIF kill-switch, Offline CRLs, 12-control STIG/NIST audit, and CycloneDX SBOM.",
+        topic_type="concept",
+        accent="pink",
+        launch_app_id="cac_verifier",
+        lead=(
+            "GEM implements four modular local workstation security pillars aligned with NIST SP 800-53 "
+            "Rev 5, DISA ASD STIG, NIST SP 800-218 SSDF, and CISA Secure by Design, backed by a live "
+            "12-control self-audit and CycloneDX 1.5 SBOM exporter."
+        ),
+        aliases=(
+            "military", "military security", "defense", "defense security", "scif", "airgap", "air-gap",
+            "stig", "disa", "nist", "800-53", "ssdf", "sbom", "cyclonedx", "vault", "nuclide.seal",
+            "aes-256-gcm", "crl", "ocsp", "clipboard wipe", "harden-fs", "zeroization", "security center",
+        ),
+        cli_tokens=(
+            "gem-dashboard security audit",
+            "gem-dashboard security airgap",
+            "gem-dashboard security harden-fs",
+            "gem-dashboard security crl-list",
+            "gem-dashboard security sbom",
+            "gem-dashboard security vault-seal",
+            "gem-dashboard security vault-verify",
+        ),
+        sections=(
+            HelpSection(
+                heading="The 4 Defense-Grade Workstation Security Pillars",
+                table=HelpTable(
+                    headers=("Pillar & Controls", "Implemented Mechanism", "Security Guarantee"),
+                    rows=(
+                        (
+                            "Pillar 1: Data at Rest\n(SC-28 / SC-13)",
+                            ".nuclide.seal v1 (AES-256-GCM + PBKDF2-HMAC-SHA-384 600,000 iters + AAD) and CAC Slot 9D RSA-OAEP-SHA-256 hybrid wrap",
+                            "O_NOFOLLOW symlink rejection, 0600 atomic writes, zero-knowledge SHA-256/SHA-384 receipts, and ctypes.memset RAM zeroization on lock/card removal",
+                        ),
+                        (
+                            "Pillar 2: Network & Screen\n(AC-11 / SC-7)",
+                            "Persistent Air-Gap / SCIF Network Kill-Switch + opt-in OS screen lock (loginctl lock-session)",
+                            "Blocks all non-loopback outbound URLs across GEM Browser, HF, GitHub, O'Reilly, and OCSP probes; locks OS session on CAC pull",
+                        ),
+                        (
+                            "Pillar 3: Revocation & Hygiene\n(IA-5(2) / MP-6 / AC-3)",
+                            "Offline DoD/CERN CRL Manager, opt-in RFC 6960 OCSP, 20s hash-verified clipboard auto-wipe, and 0700/0600 FS enforcer",
+                            "Audits CRL nextUpdate expiry offline, refuses OCSP under Air-Gap, clears clipboard only if secret hash still matches, enforces 0700/0600 and 0 symlinks",
+                        ),
+                        (
+                            "Pillar 4: Continuous Assurance\n(AU-9 / SI-7 / CM-8)",
+                            "Live 12-control NIST 800-53 / DISA ASD STIG / CISA SSDF audit + CycloneDX 1.5 JSON SBOM",
+                            "Verifies zero-CVE cryptography >= 49.0.0, SHA-384 audit ledger chain, signed PDF tooling, and exports SHA-384 sealed SBOMs",
+                        ),
+                    ),
+                ),
+            ),
+            HelpSection(
+                heading="12-Control Live Self-Audit Matrix (NIST 800-53 / DISA STIG / SSDF)",
+                collapsible=True,
+                table=HelpTable(
+                    headers=("Control", "DISA STIG / SSDF", "Verified Check"),
+                    rows=(
+                        ("AC-11", "V-222400 / PW.1", "Hardware CAC profile lock, card-removal auto-lock, and OS locker presence"),
+                        ("IA-2(1)", "V-222425 / PW.4", "OpenSC PKCS#11 hardware MFA, zero-argv PIN policy, read-only smartcard access"),
+                        ("IA-5(2)", "V-222536 / PW.4", "Offline DoD/CERN CA bundle and installed CRL freshness before nextUpdate"),
+                        ("SC-7", "V-222577 / PW.8", "Air-Gap / SCIF outbound loopback-only (127.0.0.1 / ::1) boundary enforcement"),
+                        ("SC-12", "V-222579 / PW.4", "NIST SP 800-78-5 key size enforcement (RSA >= 2048, P-256..P-521, Ed25519)"),
+                        ("SC-13", "V-222585 / PW.4", "Zero-CVE Python cryptography >= 49.0.0 and OpenSSL 3.x availability"),
+                        ("SC-28", "V-222596 / PW.4", "AES-256-GCM .nuclide.seal v1 vault and CAC Slot 9D RSA-OAEP key wrapping"),
+                        ("MP-6", "V-222554 / PW.7", "In-memory buffer zeroization hooks and <= 30s hash-checked clipboard auto-wipe"),
+                        ("AC-3", "V-222602 / PO.3", "0700 directories, 0600 sensitive files, and O_NOFOLLOW zero-symlink audit"),
+                        ("AU-9", "V-222481 / RV.1", "Tamper-evident SHA-384 hash-chained cac_audit_ledger.jsonl continuity"),
+                        ("SI-7", "V-222609 / PS.2", "Poppler pdfsig + OpenSSL CMS detached signature verification readiness"),
+                        ("CM-8", "V-222642 / RV.1", "CycloneDX 1.5 SBOM export and explicit honest regulatory boundary posture"),
+                    ),
+                ),
+            ),
+            HelpSection(
+                heading="Run Defense-Grade Security commands from the CLI",
+                commands=(
+                    HelpCommandSnippet(
+                        label="Run the live 12-control NIST 800-53 / DISA STIG self-audit",
+                        command="gem-dashboard security audit --json",
+                    ),
+                    HelpCommandSnippet(
+                        label="Toggle Air-Gap / SCIF loopback-only network lock",
+                        command="gem-dashboard security airgap status",
+                        note="Pass `on` or `off` to enforce or release the persistent SCIF outbound kill-switch.",
+                    ),
+                    HelpCommandSnippet(
+                        label="Harden local security directories to 0700 and files to 0600",
+                        command="gem-dashboard security harden-fs",
+                    ),
+                    HelpCommandSnippet(
+                        label="Export a SHA-384 sealed CycloneDX 1.5 SBOM",
+                        command="gem-dashboard security sbom --output gem_security_sbom.cdx.json",
+                    ),
+                    HelpCommandSnippet(
+                        label="Seal a sensitive workspace file into an AES-256-GCM .nuclide.seal vault",
+                        command="gem-dashboard security vault-seal ./artifact.json --output ./artifact.nuclide.seal",
+                        note="Add `--cac-cert slot9d.pem` to wrap the data encryption key with CAC Slot 9D RSA-OAEP-SHA-256.",
+                    ),
+                ),
+            ),
+            HelpSection(
+                heading="Honest regulatory boundaries",
+                callout_kind="CAUTION",
+                callout_text=(
+                    "Local workstation hardware lock and offline PKI verification utility only. "
+                    "Not DoD-endorsed (dod_endorsed=False), not FIPS 140-3 CMVP certified "
+                    "(fips_140_cmvp_certified=False), and does not constitute an Authority to Operate "
+                    "(authority_to_operate=False). Aligned with FIPS 201-3, NIST SP 800-73-5, "
+                    "NIST SP 800-78-5, RFC 5280, RFC 6960, DoDI/DoDM 1000.13, and 18 U.S.C. 701."
+                ),
+            ),
+        ),
+        see_also=("cac-piv-smartcard-lockdown", "vet-open-weight-models", "run-security-fuzzer-and-intercept", "export-and-audit-referee-bundle"),
+    ),
+    HelpTopic(
+        id="cac-piv-smartcard-lockdown",
+        category_id="safety",
+        title="CAC / PIV Smartcard Authentication, Lock Shield & PDF Signing",
+        summary="Read-only PC/SC & PKCS#11 CAC discovery, DoD/CERN CA chain verification, Hardware Lock Shield, and PDF signatures.",
+        topic_type="task",
+        accent="pink",
+        launch_app_id="cac_verifier",
+        lead=(
+            "GEM's 3-tab CAC Verifier (Card & Identity, Profile Lockdown, PDF & Defense Audit) "
+            "provides strictly read-only smartcard authentication, full-window hardware locking, and "
+            "Ablation-compatible adbe.pkcs7.detached PDF signing and verification."
+        ),
+        aliases=(
+            "cac", "piv", "smartcard", "pkcs11", "pcsc", "dod", "dod ca", "edipi", "lock shield",
+            "hardware lock", "pdf signature", "pdfsig", "sign pdf", "verify pdf", "recovery code", "9a", "9c", "9d",
+        ),
+        cli_tokens=(
+            "gem-dashboard cac status",
+            "gem-dashboard cac certs",
+            "gem-dashboard cac verify-pdf",
+            "gem-dashboard cac sign-pdf",
+            "gem-dashboard cac audit",
+            "gem-dashboard cac lock",
+        ),
+        sections=(
+            HelpSection(
+                heading="Smartcard safety invariants (Zero-Write & Zero-PIN-Persistence)",
+                bullets=(
+                    "Strictly read-only smartcard access: GEM NEVER writes to, initializes, formats, or flashes any physical CAC or PIV smartcard.",
+                    "Zero PIN storage or argv leaks: PINs are never saved to disk, never written to logs, and never passed on command-line argv (`ps`). PINs pass strictly via isolated env var (`--pin env:GEM_CAC_PIN`) or an ephemeral 0600 temp file unlinked in a finally block.",
+                    "Zero automatic PIN retries: CAC/PIV cards lock after 3 consecutive bad PIN attempts; GEM never auto-retries a rejected PIN.",
+                    "Automatic EDIPI redaction: 10-digit DoD EDIPI identifiers are masked (`XX*****XXX`) across telemetry and UI defaults.",
+                ),
+            ),
+            HelpSection(
+                heading="PIV Slots & Two-Axis Offline X.509 Verification",
+                paragraphs=(
+                    "GEM separates cryptographic CA chain validity (against local DoD, Federal Common Policy, "
+                    "or CERN IGTF root/intermediate CAs) from temporal expiration so expired historical "
+                    "certificates are reported accurately without false chain errors.",
+                ),
+                table=HelpTable(
+                    headers=("Slot ID", "PIV Role", "Use Inside GEM"),
+                    rows=(
+                        ("01 (9A)", "PIV Authentication", "Profile enrollment and live PKCS#11 C_Sign hardware proof-of-possession"),
+                        ("02 (9C)", "Digital Signature", "Detached file attestation (.cac.sig.json) and adbe.pkcs7.detached PDF signing"),
+                        ("03 (9D)", "Key Management", "Hybrid RSA-OAEP-SHA-256 hardware key wrap for .nuclide.seal encrypted vaults"),
+                        ("04 (9E)", "Card Authentication", "Read-only physical presence verification and card-removal polling"),
+                    ),
+                ),
+            ),
+            HelpSection(
+                heading="Enroll Hardware Lock Shield & Verify Signed PDFs",
+                steps=(
+                    "Open CAC Verifier from Show Apps (or run `gem-dashboard cac status`) to confirm OpenSC PKCS#11 (`opensc-pkcs11.so`), PC/SC reader presence, and local DoD/CERN CA certificates.",
+                    "In Profile Lockdown, bind your active GEM Team Profile to CAC Slot 01 (9A), enable Auto-Lock on Card Removal (and optional OS Screen Lock), and store your single-use scrypt emergency recovery codes offline.",
+                    "In PDF & Defense Audit, verify any signed PDF's total-document byte coverage, X.509 signer chain, and optional LaTeX source signature, or sign documents in `self_signed`, `pkcs12`, or `cac` hardware mode.",
+                ),
+                commands=(
+                    HelpCommandSnippet(
+                        label="Inspect PKCS#11 smartcard reader and DoD CA readiness",
+                        command="gem-dashboard cac status --json",
+                    ),
+                    HelpCommandSnippet(
+                        label="List public certificates on inserted CAC/PIV card (masked EDIPI)",
+                        command="gem-dashboard cac certs",
+                    ),
+                    HelpCommandSnippet(
+                        label="Verify a signed PDF against local DoD/CERN CAs",
+                        command="gem-dashboard cac verify-pdf ./report-signed.pdf",
+                    ),
+                    HelpCommandSnippet(
+                        label="Audit the tamper-evident SHA-384 CAC security ledger",
+                        command="gem-dashboard cac audit",
+                    ),
+                    HelpCommandSnippet(
+                        label="Lock the active GEM workspace immediately",
+                        command="gem-dashboard cac lock",
+                    ),
+                ),
+            ),
+        ),
+        see_also=("defense-security-4-pillars", "vet-open-weight-models", "sessions-and-sha384-ledger"),
+    ),
     HelpTopic(
         id="vet-open-weight-models",
         category_id="safety",
@@ -1047,7 +1424,7 @@ _STATIC_TOPICS: tuple[HelpTopic, ...] = (
                 paragraphs=(
                     "Open Fuzzer or Intercept in GEM to monitor Dominator CLR taint propagation, "
                     "Mattern vector clocks, and online Adaptive Conformal Inference (ACI). When Turn 1 "
-                    "carries an unverified or tainted claim, downstream tool calls are held until verified."
+                    "carries an unverified or tainted claim, downstream tool calls are held until verified.",
                 ),
             ),
         ),
@@ -1409,27 +1786,32 @@ _STATIC_TOPICS: tuple[HelpTopic, ...] = (
         cli_tokens=(
             "gem-dashboard gui", "gem-dashboard doctor", "gem-dashboard demo", "gem-dashboard probe",
             "gem-dashboard observe", "gem-dashboard eval", "gem-dashboard bench", "gem-dashboard compare",
-            "gem-dashboard vet", "gem-dashboard ptq-audit", "gem-dashboard bundle", "gem-dashboard audit",
-            "gem-dashboard install-desktop", "gem-dashboard help", "gem-help",
+            "gem-dashboard vet", "gem-dashboard security", "gem-dashboard cac", "gem-dashboard fuse",
+            "gem-dashboard lora", "gem-dashboard partners", "gem-dashboard bandpass", "gem-dashboard mcp",
+            "gem-dashboard ptq-audit", "gem-dashboard bundle", "gem-dashboard audit",
+            "gem-dashboard store", "gem-dashboard update", "gem-dashboard install-desktop",
+            "gem-dashboard help", "gem-help",
         ),
         sections=(
             HelpSection(
-                heading="Core daily commands",
+                heading="Core daily, security, and model-creation commands",
                 table=HelpTable(
                     headers=("Command", "Purpose"),
                     rows=(
-                        ("gem-dashboard gui [--app ID]", "Open GEM Workbench (optional direct app launch)"),
+                        ("gem-dashboard gui [--app ID] [--backend qt]", "Open GEM Workbench (GTK3 on Linux or Qt6 cross-platform parity)"),
                         ("gem-help [topic_id] [--search Q]", "Open GEM Desktop Guide or search topics from CLI"),
-                        ("gem-dashboard doctor [--json]", "Verify OS, GUI backend, models, 0600 creds, and Halbwachs kernel"),
-                        ("gem-dashboard demo", "Replay all 5 verified Operational Metacognition offline demos"),
-                        ("gem-dashboard observe --probs ...", "Compute 0-token A_tau, Phi_4, K_band, and decision gate"),
-                        ("gem-dashboard evaluate --json", "Audit SHA-384 WAL chain integrity and Pareto routing"),
-                        ("gem-dashboard preregister ...", "Freeze thresholds, hypothesis, and dataset SHA-384 before evals"),
-                        ("gem-dashboard compare A B", "Paired A/B McNemar exact p, Holm-Bonferroni, and BCa 95% CIs"),
-                        ("gem-dashboard vet --path DIR --static-only", "0-token Layer 0 pickle/safetensors supply-chain scan"),
-                        ("gem-dashboard ptq-audit ...", "Post-training quantization calibration & refusal-cliff audit"),
+                        ("gem-dashboard doctor [--json]", "Verify OS, GUI backend, storage pools, quantizer, 0600 creds, and Halbwachs kernel"),
+                        ("gem-dashboard security audit|airgap|harden-fs|sbom|vault-seal", "4-Pillar Defense-Grade Security: 12-control STIG/NIST audit, SCIF lock, CRLs, SBOM, AES-256-GCM vault"),
+                        ("gem-dashboard cac status|certs|verify-pdf|sign-pdf|audit|lock", "Read-only CAC/PIV smartcard inspection, PDF verification/signing, and Lock Shield"),
+                        ("gem-dashboard fuse env|set-pool|probe|vet|export-recipe|run", "Isotope Fusion (CGEM) storage guard, Stage 0/1 checks, .cgem.json recipes, and Karcher SLERP"),
+                        ("gem-dashboard lora env|f14-proof|validate|patch|train", "Mixed-Precision Q4_0+F16 LoRA Studio and Counterexample F14 retention proof"),
+                        ("gem-dashboard partners list|pair|ask|publish|self-play", "Lab Partners Bench (gamma_ID=0), sanitized HF publish, and zero-label cross-family self-play"),
+                        ("gem-dashboard bandpass bench|sample", "Capped-Tsallis K_band [tau_min, tau_max] creativity sampler vs. top-p / min-p"),
+                        ("gem-dashboard mcp serve|list|print-config", "Native pure-Python JSON-RPC 2.0 stdio GEM MCP Server (11 advisory tools)"),
+                        ("gem-dashboard vet --path DIR --static-only", "0-token Layer 0/1 pickle, safetensors, and GGUF supply-chain scan"),
+                        ("gem-dashboard compare A B / preregister", "Freeze thresholds and compute McNemar exact p, Holm-Bonferroni, and BCa 95% CIs"),
+                        ("gem-dashboard store list|verify / update status|check", "SHA-384 App Center lifecycle and signed Ed25519 Software Updater with rollback"),
                         ("gem-dashboard bundle / audit", "Export and cold-verify portable SHA-384 referee .tar.gz bundles"),
-                        ("gem-dashboard install-desktop", "Install Ubuntu Dock icons + .desktop entries for all GEM apps"),
                     ),
                 ),
             ),
@@ -1595,7 +1977,7 @@ _STATIC_TOPICS: tuple[HelpTopic, ...] = (
                 paragraphs=(
                     "GEM and Operational Metacognition Research are open computational verification "
                     "and workflow research tools. All metrics, gates, and local verifier summaries "
-                    "carry the following seven non-clinical constitutional invariants:"
+                    "carry the following seven non-clinical constitutional invariants:",
                 ),
                 table=HelpTable(
                     headers=("Invariant", "Enforced Value"),
@@ -1744,7 +2126,7 @@ _STATIC_TOPICS: tuple[HelpTopic, ...] = (
                 paragraphs=(
                     "Discover the XHDI handler via the 'XHDI' (0x58484449) entry in _p_cookies ($5A0) "
                     "and verify the mandatory 0x27011992 magic longword at (handler_entry - 4) before "
-                    "calling any opcode with C stack conventions (d0-d2/a0-a1 scratch, a2 preserved)."
+                    "calling any opcode with C stack conventions (d0-d2/a0-a1 scratch, a2 preserved).",
                 ),
                 table=HelpTable(
                     headers=("Opcodes", "Functions", "Role"),
@@ -1844,7 +2226,7 @@ F1_CONTEXT_MAP: dict[str, str] = {
     "settings:layout": "popout-dual-monitor-cli",
     "settings:sessions": "export-and-audit-referee-bundle",
     "settings:models": "configure-inference-gateway",
-    "settings:safety": "sessions-and-sha384-ledger",
+    "settings:safety": "defense-security-4-pillars",
     "settings:terminal": "configure-lume-accessibility",
     "terminal": "configure-lume-accessibility",
     "zoe": "creative-and-kernel-studios",
@@ -1875,9 +2257,9 @@ F1_CONTEXT_MAP: dict[str, str] = {
     "huggingface": "connect-local-models",
     "github": "sessions-and-sha384-ledger",
     "model_safety": "vet-open-weight-models",
-    "app_store": "apps-directory-reference",
-    "profiles": "sessions-and-sha384-ledger",
-    "cac_verifier": "sessions-and-sha384-ledger",
+    "app_store": "mcp-server-and-cross-platform",
+    "profiles": "cac-piv-smartcard-lockdown",
+    "cac_verifier": "cac-piv-smartcard-lockdown",
     "files": "manage-workspaces-and-pins",
     "clock": "manage-workspaces-and-pins",
     "calendar": "manage-workspaces-and-pins",
@@ -1897,8 +2279,8 @@ F1_CONTEXT_MAP: dict[str, str] = {
     "transmission": "apps-directory-reference",
     "vim": "configure-lume-accessibility",
     "htop": "sessions-and-sha384-ledger",
-    "security_center": "run-security-fuzzer-and-intercept",
-    "software_updater": "sessions-and-sha384-ledger",
+    "security_center": "defense-security-4-pillars",
+    "software_updater": "mcp-server-and-cross-platform",
     "action:popout": "popout-dual-monitor-cli",
     "systat": "creative-and-kernel-studios",
     "action:gemz_os": "creative-and-kernel-studios",

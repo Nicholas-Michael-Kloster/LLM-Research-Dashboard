@@ -467,10 +467,12 @@ class GemHelpView:
         self.back_btn = self._make_icon_btn("go-previous-symbolic", "Back (Alt+Left)", self.go_back)
         self.fwd_btn = self._make_icon_btn("go-next-symbolic", "Forward (Alt+Right)", self.go_forward)
         self.home_btn = self._make_icon_btn("go-home-symbolic", "GEM Desktop Guide Home (Alt+Home)", lambda: self.navigate("home"))
+        self.sidebar_btn = self._make_icon_btn("view-sidebar-symbolic", "Toggle Guide Sidebar (F9)", self.toggle_sidebar)
 
         self.title_label = Gtk.Label(label="GEM Desktop Guide")
         self.title_label.get_style_context().add_class("gem-help-header-title")
         self.title_label.set_ellipsize(self._Pango.EllipsizeMode.END)
+        self.title_label.set_width_chars(8)
 
         self.bookmarks_btn = Gtk.MenuButton()
         self.bookmarks_btn.set_image(Gtk.Image.new_from_icon_name("user-bookmarks-symbolic", Gtk.IconSize.BUTTON))
@@ -502,6 +504,7 @@ class GemHelpView:
             nav_box.pack_start(self.fwd_btn, False, False, 0)
             hb.pack_start(nav_box)
             hb.pack_start(self.home_btn)
+            hb.pack_start(self.sidebar_btn)
             hb.set_custom_title(self.title_label)
             hb.pack_end(self.menu_btn)
             hb.pack_end(self.search_toggle)
@@ -515,6 +518,7 @@ class GemHelpView:
             nav_box.pack_start(self.fwd_btn, False, False, 0)
             bar.pack_start(nav_box, False, False, 0)
             bar.pack_start(self.home_btn, False, False, 0)
+            bar.pack_start(self.sidebar_btn, False, False, 0)
             bar.set_center_widget(self.title_label)
             bar.pack_end(self.menu_btn, False, False, 0)
             bar.pack_end(self.search_toggle, False, False, 0)
@@ -781,7 +785,8 @@ class GemHelpView:
 
         side_scroll = Gtk.ScrolledWindow()
         side_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
-        side_scroll.set_size_request(246, -1)
+        side_scroll.set_min_content_width(188)
+        side_scroll.set_size_request(206, -1)
         side_scroll.get_style_context().add_class("gem-help-sidebar")
         self._sidebar_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
         self._sidebar_buttons: dict[str, Any] = {}
@@ -815,23 +820,53 @@ class GemHelpView:
         Gtk = self._Gtk
         sc = Gtk.ScrolledWindow()
         sc.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
-        outer = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
-        content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18)
-        content.set_margin_top(22)
-        content.set_margin_bottom(28)
-        content.set_margin_start(28)
-        content.set_margin_end(28)
-        content.set_size_request(620, -1)
-        content.set_halign(Gtk.Align.CENTER)
-        outer.pack_start(content, True, True, 0)
-        sc.add(outer)
+        sc.set_min_content_width(0)
+        sc.set_hexpand(True)
+        content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16)
+        content.set_margin_top(18)
+        content.set_margin_bottom(24)
+        content.set_margin_start(18)
+        content.set_margin_end(18)
+        content.set_hexpand(True)
+        content.set_halign(Gtk.Align.FILL)
+        sc.add(content)
         return sc, content
+
+    def _wrap_label(
+        self,
+        text: str,
+        *,
+        css_class: str = "",
+        markup: bool = False,
+        selectable: bool = False,
+        word_char: bool = False,
+    ) -> Any:
+        """Create a responsive wrapped GTK3 label that never collapses to 1-char vertical columns."""
+        Gtk = self._Gtk
+        Pango = self._Pango
+        lbl = Gtk.Label(xalign=0.0)
+        if markup:
+            lbl.set_markup(text)
+        else:
+            lbl.set_text(text)
+        if css_class:
+            lbl.get_style_context().add_class(css_class)
+        lbl.set_line_wrap(True)
+        lbl.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR if word_char else Pango.WrapMode.WORD)
+        lbl.set_width_chars(12)
+        lbl.set_hexpand(True)
+        lbl.set_halign(Gtk.Align.FILL)
+        if selectable:
+            lbl.set_selectable(True)
+        return lbl
 
     def _populate_sidebar(self) -> None:
         Gtk = self._Gtk
         for cat in self.kb.categories:
             clbl = Gtk.Label(label=cat.title.upper(), xalign=0)
             clbl.get_style_context().add_class("gem-help-sidebar-cat")
+            clbl.set_ellipsize(self._Pango.EllipsizeMode.END)
+            clbl.set_width_chars(10)
             self._sidebar_box.pack_start(clbl, False, False, 0)
             for topic in self.kb.topics_in_category(cat.id):
                 btn = Gtk.Button(label=topic.title)
@@ -840,7 +875,10 @@ class GemHelpView:
                 if b_lbl is not None and hasattr(b_lbl, "set_xalign"):
                     b_lbl.set_xalign(0.0)
                     b_lbl.set_ellipsize(self._Pango.EllipsizeMode.END)
+                    b_lbl.set_width_chars(10)
+                    b_lbl.set_max_width_chars(24)
                 btn.get_style_context().add_class("gem-help-sidebar-item")
+                btn.set_tooltip_text(topic.title)
                 btn.connect("clicked", lambda *_a, tid=topic.id: self.navigate("topic", tid))
                 self._sidebar_box.pack_start(btn, False, False, 0)
                 self._sidebar_buttons[topic.id] = btn
@@ -856,10 +894,10 @@ class GemHelpView:
     # --------------------------------------------------------------- Home View
     def _build_home_view(self) -> None:
         Gtk = self._Gtk
-        Pango = self._Pango
 
         rail = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
-        rail.set_size_request(820, -1)
+        rail.set_hexpand(True)
+        rail.set_halign(Gtk.Align.FILL)
 
         # 1. Hero Header (emblem + "GEM Desktop Guide" matching Ubuntu Desktop Guide)
         hero = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=13)
@@ -869,46 +907,48 @@ class GemHelpView:
         hero.pack_start(hero_img, False, False, 0)
         hero_title = Gtk.Label(label="GEM Desktop Guide", xalign=0)
         hero_title.get_style_context().add_class("gem-help-hero-title")
-        hero.pack_start(hero_title, False, False, 0)
+        hero_title.set_ellipsize(self._Pango.EllipsizeMode.END)
+        hero.pack_start(hero_title, True, True, 0)
         rail.pack_start(hero, False, False, 0)
 
-        # 2. Top 2x2 Featured Quick-Start Banner Cards (colored top accent bar)
-        feat_grid = Gtk.Grid()
-        feat_grid.set_row_spacing(11)
-        feat_grid.set_column_spacing(16)
-        feat_grid.set_column_homogeneous(True)
-        for idx, topic in enumerate(self.kb.featured_topics[:4]):
+        # 2. Top 2x2 Featured Quick-Start Banner Cards (responsive FlowBox: 1-2 cols)
+        feat_flow = Gtk.FlowBox()
+        feat_flow.set_min_children_per_line(1)
+        feat_flow.set_max_children_per_line(2)
+        feat_flow.set_selection_mode(Gtk.SelectionMode.NONE)
+        feat_flow.set_homogeneous(True)
+        feat_flow.set_row_spacing(11)
+        feat_flow.set_column_spacing(14)
+        for topic in self.kb.featured_topics[:4]:
             card_btn = Gtk.Button()
+            card_btn.set_hexpand(True)
             card_btn.get_style_context().add_class("gem-help-featured-card")
             card_btn.get_style_context().add_class(
                 "gem-help-featured-card-pink" if topic.accent == "pink" else "gem-help-featured-card-blue"
             )
             inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
             inner.get_style_context().add_class("gem-help-featured-inner")
-            tlbl = Gtk.Label(label=topic.title, xalign=0)
-            tlbl.get_style_context().add_class("gem-help-card-title")
-            tlbl.set_line_wrap(True)
-            tlbl.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
-            dlbl = Gtk.Label(label=topic.summary, xalign=0)
-            dlbl.get_style_context().add_class("gem-help-card-desc")
-            dlbl.set_line_wrap(True)
-            dlbl.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
-            dlbl.set_max_width_chars(44)
+            tlbl = self._wrap_label(topic.title, css_class="gem-help-card-title")
+            dlbl = self._wrap_label(topic.summary, css_class="gem-help-card-desc")
             inner.pack_start(tlbl, False, False, 0)
             inner.pack_start(dlbl, False, False, 0)
             card_btn.add(inner)
             card_btn.connect("clicked", lambda *_a, tid=topic.id: self.navigate("topic", tid))
-            feat_grid.attach(card_btn, idx % 2, idx // 2, 1, 1)
-        rail.pack_start(feat_grid, False, False, 0)
+            feat_flow.add(card_btn)
+        rail.pack_start(feat_flow, False, False, 0)
 
-        # 3. Main 5x2 Category Cards (left Cairo vector icon well + title + 2-line description)
-        cat_grid = Gtk.Grid()
-        cat_grid.set_margin_top(8)
-        cat_grid.set_row_spacing(11)
-        cat_grid.set_column_spacing(16)
-        cat_grid.set_column_homogeneous(True)
-        for idx, cat in enumerate(self.kb.categories):
+        # 3. Main 5x2 Category Cards (responsive FlowBox: 1-2 cols)
+        cat_flow = Gtk.FlowBox()
+        cat_flow.set_margin_top(6)
+        cat_flow.set_min_children_per_line(1)
+        cat_flow.set_max_children_per_line(2)
+        cat_flow.set_selection_mode(Gtk.SelectionMode.NONE)
+        cat_flow.set_homogeneous(True)
+        cat_flow.set_row_spacing(11)
+        cat_flow.set_column_spacing(14)
+        for cat in self.kb.categories:
             card_btn = Gtk.Button()
+            card_btn.set_hexpand(True)
             card_btn.get_style_context().add_class("gem-help-cat-card")
             if cat.accent == "pink":
                 card_btn.get_style_context().add_class("gem-help-cat-card-pink")
@@ -917,29 +957,24 @@ class GemHelpView:
             well = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
             well.get_style_context().add_class("gem-help-cat-icon-well")
             well.set_valign(Gtk.Align.FILL)
-            ico = Gtk.Image.new_from_surface(render_category_icon_surface(cat.icon_id, accent=cat.accent, size=38, scale=2))
+            ico = Gtk.Image.new_from_surface(render_category_icon_surface(cat.icon_id, accent=cat.accent, size=36, scale=2))
             ico.set_valign(Gtk.Align.CENTER)
             well.pack_start(ico, True, True, 0)
             row_box.pack_start(well, False, False, 0)
 
             body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=5)
             body.get_style_context().add_class("gem-help-cat-body")
-            tlbl = Gtk.Label(label=cat.title, xalign=0)
-            tlbl.get_style_context().add_class("gem-help-card-title")
-            tlbl.set_line_wrap(True)
-            dlbl = Gtk.Label(label=cat.summary, xalign=0)
-            dlbl.get_style_context().add_class("gem-help-card-desc")
-            dlbl.set_line_wrap(True)
-            dlbl.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
-            dlbl.set_max_width_chars(38)
+            body.set_hexpand(True)
+            tlbl = self._wrap_label(cat.title, css_class="gem-help-card-title")
+            dlbl = self._wrap_label(cat.summary, css_class="gem-help-card-desc")
             body.pack_start(tlbl, False, False, 0)
             body.pack_start(dlbl, False, False, 0)
             row_box.pack_start(body, True, True, 0)
 
             card_btn.add(row_box)
             card_btn.connect("clicked", lambda *_a, cid=cat.id: self.navigate("category", cid))
-            cat_grid.attach(card_btn, idx % 2, idx // 2, 1, 1)
-        rail.pack_start(cat_grid, False, False, 0)
+            cat_flow.add(card_btn)
+        rail.pack_start(cat_flow, False, False, 0)
 
         self._home_box.pack_start(rail, False, False, 0)
 
@@ -962,7 +997,9 @@ class GemHelpView:
 
     def _make_breadcrumbs(self, crumbs: list[tuple[str, Callable[[], None] | None]]) -> Any:
         Gtk = self._Gtk
+        Pango = self._Pango
         row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        row.set_hexpand(True)
         for i, (label, cb) in enumerate(crumbs):
             if i > 0:
                 sep = Gtk.Label(label="›")
@@ -971,13 +1008,19 @@ class GemHelpView:
             if cb is not None:
                 b = Gtk.Button(label=label)
                 b.set_relief(Gtk.ReliefStyle.NONE)
+                ch = b.get_child()
+                if ch is not None and hasattr(ch, "set_ellipsize"):
+                    ch.set_ellipsize(Pango.EllipsizeMode.END)
+                    ch.set_max_width_chars(24)
                 b.get_style_context().add_class("gem-help-crumb-btn")
                 b.connect("clicked", lambda *_a, f=cb: f())
                 row.pack_start(b, False, False, 0)
             else:
-                lbl = Gtk.Label(label=label)
+                lbl = Gtk.Label(label=label, xalign=0)
                 lbl.get_style_context().add_class("gem-help-card-desc")
-                row.pack_start(lbl, False, False, 2)
+                lbl.set_ellipsize(Pango.EllipsizeMode.END)
+                lbl.set_width_chars(8)
+                row.pack_start(lbl, True, True, 2)
         return row
 
     def _make_type_pill(self, topic_type: str) -> Any:
@@ -991,11 +1034,11 @@ class GemHelpView:
 
     def _render_category(self, cat: HelpCategory) -> None:
         Gtk = self._Gtk
-        Pango = self._Pango
         self._clear_box(self._cat_box)
 
-        rail = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16)
-        rail.set_size_request(780, -1)
+        rail = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+        rail.set_hexpand(True)
+        rail.set_halign(Gtk.Align.FILL)
 
         rail.pack_start(
             self._make_breadcrumbs(
@@ -1010,11 +1053,9 @@ class GemHelpView:
         ico = Gtk.Image.new_from_surface(render_category_icon_surface(cat.icon_id, accent=cat.accent, size=44, scale=2))
         hdr.pack_start(ico, False, False, 0)
         hcol = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
-        hlbl = Gtk.Label(label=cat.title, xalign=0)
-        hlbl.get_style_context().add_class("gem-help-topic-title")
-        slbl = Gtk.Label(label=cat.summary, xalign=0)
-        slbl.get_style_context().add_class("gem-help-topic-lead")
-        slbl.set_line_wrap(True)
+        hcol.set_hexpand(True)
+        hlbl = self._wrap_label(cat.title, css_class="gem-help-topic-title")
+        slbl = self._wrap_label(cat.summary, css_class="gem-help-topic-lead")
         hcol.pack_start(hlbl, False, False, 0)
         hcol.pack_start(slbl, False, False, 0)
         hdr.pack_start(hcol, True, True, 0)
@@ -1023,20 +1064,17 @@ class GemHelpView:
         topics = self.kb.topics_in_category(cat.id)
         for topic in topics:
             btn = Gtk.Button()
+            btn.set_hexpand(True)
             btn.get_style_context().add_class("gem-help-topic-row")
             inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+            inner.set_hexpand(True)
             top = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-            tlbl = Gtk.Label(label=topic.title, xalign=0)
-            tlbl.get_style_context().add_class("gem-help-card-title")
-            tlbl.set_line_wrap(True)
+            tlbl = self._wrap_label(topic.title, css_class="gem-help-card-title")
             top.pack_start(tlbl, True, True, 0)
             top.pack_end(self._make_type_pill(topic.topic_type), False, False, 0)
             inner.pack_start(top, False, False, 0)
 
-            dlbl = Gtk.Label(label=topic.summary, xalign=0)
-            dlbl.get_style_context().add_class("gem-help-card-desc")
-            dlbl.set_line_wrap(True)
-            dlbl.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
+            dlbl = self._wrap_label(topic.summary, css_class="gem-help-card-desc")
             inner.pack_start(dlbl, False, False, 0)
             btn.add(inner)
             btn.connect("clicked", lambda *_a, tid=topic.id: self.navigate("topic", tid))
@@ -1048,66 +1086,62 @@ class GemHelpView:
     # -------------------------------------------------------------- Topic View
     def _build_section_widget(self, sec: HelpSection) -> Any:
         Gtk = self._Gtk
-        Pango = self._Pango
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        box.set_hexpand(True)
+        box.set_halign(Gtk.Align.FILL)
 
         if not sec.collapsible and sec.heading:
-            hlbl = Gtk.Label(label=sec.heading, xalign=0)
-            hlbl.get_style_context().add_class("gem-help-sec-heading")
-            hlbl.set_line_wrap(True)
+            hlbl = self._wrap_label(sec.heading, css_class="gem-help-sec-heading")
             box.pack_start(hlbl, False, False, 0)
 
         for p in sec.paragraphs:
-            plbl = Gtk.Label(label=p, xalign=0)
-            plbl.get_style_context().add_class("gem-help-body-text")
-            plbl.set_line_wrap(True)
-            plbl.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
-            plbl.set_selectable(True)
-            plbl.set_max_width_chars(74)
+            plbl = self._wrap_label(p, css_class="gem-help-body-text", selectable=True)
             box.pack_start(plbl, False, False, 0)
 
         if sec.diagram:
+            dsc = Gtk.ScrolledWindow()
+            dsc.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.NEVER)
+            dsc.set_min_content_width(0)
+            dsc.set_propagate_natural_height(True)
             dlbl = Gtk.Label(label=sec.diagram, xalign=0)
             dlbl.get_style_context().add_class("gem-help-diagram")
             dlbl.set_selectable(True)
-            box.pack_start(dlbl, False, False, 2)
+            dsc.add(dlbl)
+            box.pack_start(dsc, False, False, 2)
 
         for idx, step in enumerate(sec.steps, start=1):
             srow = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+            srow.set_hexpand(True)
             badge = Gtk.Label(label=str(idx))
             badge.get_style_context().add_class("gem-help-step-num")
             badge.set_valign(Gtk.Align.START)
             srow.pack_start(badge, False, False, 0)
-            stxt = Gtk.Label(label=step, xalign=0)
-            stxt.get_style_context().add_class("gem-help-body-text")
-            stxt.set_line_wrap(True)
-            stxt.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
-            stxt.set_selectable(True)
-            stxt.set_max_width_chars(70)
+            stxt = self._wrap_label(step, css_class="gem-help-body-text", selectable=True)
             srow.pack_start(stxt, True, True, 0)
             box.pack_start(srow, False, False, 0)
 
         for bullet in sec.bullets:
             brow = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+            brow.set_hexpand(True)
             dot = Gtk.Label(label="•")
             dot.set_valign(Gtk.Align.START)
             brow.pack_start(dot, False, False, 2)
-            blbl = Gtk.Label(xalign=0)
-            blbl.set_markup(_bold_lead_markup(bullet))
-            blbl.get_style_context().add_class("gem-help-body-text")
-            blbl.set_line_wrap(True)
-            blbl.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
-            blbl.set_selectable(True)
-            blbl.set_max_width_chars(70)
+            blbl = self._wrap_label(_bold_lead_markup(bullet), css_class="gem-help-body-text", markup=True, selectable=True)
             brow.pack_start(blbl, True, True, 0)
             box.pack_start(brow, False, False, 0)
 
         if sec.table is not None:
             tframe = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
             tframe.get_style_context().add_class("gem-help-table")
+            tframe.set_hexpand(True)
+            tsc = Gtk.ScrolledWindow()
+            tsc.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.NEVER)
+            tsc.set_min_content_width(0)
+            tsc.set_propagate_natural_height(True)
             grid = Gtk.Grid()
             grid.set_column_spacing(0)
             grid.set_row_spacing(0)
+            grid.set_hexpand(True)
             for ci, htext in enumerate(sec.table.headers):
                 hl = Gtk.Label(label=htext, xalign=0)
                 hl.get_style_context().add_class("gem-help-table-hdr")
@@ -1116,33 +1150,28 @@ class GemHelpView:
             for ri, row_vals in enumerate(sec.table.rows, start=1):
                 cls = "gem-help-table-cell-alt" if ri % 2 == 0 else "gem-help-table-cell"
                 for ci, val in enumerate(row_vals):
-                    cl = Gtk.Label(label=val, xalign=0)
-                    cl.get_style_context().add_class(cls)
-                    cl.set_line_wrap(True)
-                    cl.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
-                    cl.set_selectable(True)
-                    cl.set_hexpand(True)
+                    cl = self._wrap_label(val, css_class=cls, selectable=True)
                     cl.set_valign(Gtk.Align.START)
                     if ci == 0 and len(sec.table.headers) <= 3:
                         cl.get_style_context().add_class("gem-help-mono")
                     grid.attach(cl, ci, ri, 1, 1)
-            tframe.pack_start(grid, False, False, 0)
+            tsc.add(grid)
+            tframe.pack_start(tsc, False, False, 0)
             if sec.table.caption:
-                cap = Gtk.Label(label=sec.table.caption, xalign=0)
-                cap.get_style_context().add_class("gem-help-card-desc")
+                cap = self._wrap_label(sec.table.caption, css_class="gem-help-card-desc")
                 cap.set_margin_top(4)
                 cap.set_margin_bottom(6)
                 cap.set_margin_start(10)
+                cap.set_margin_end(10)
                 tframe.pack_start(cap, False, False, 0)
             box.pack_start(tframe, False, False, 2)
 
         for cmd in sec.commands:
             cbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
             cbox.get_style_context().add_class("gem-help-code-box")
+            cbox.set_hexpand(True)
             top = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-            clbl = Gtk.Label(label=cmd.label, xalign=0)
-            clbl.get_style_context().add_class("gem-help-card-desc")
-            clbl.set_line_wrap(True)
+            clbl = self._wrap_label(cmd.label, css_class="gem-help-card-desc")
             top.pack_start(clbl, True, True, 0)
 
             copy_b = Gtk.Button(label="Copy")
@@ -1158,33 +1187,24 @@ class GemHelpView:
                 top.pack_end(send_b, False, False, 0)
 
             cbox.pack_start(top, False, False, 0)
-            mlbl = Gtk.Label(label=cmd.command, xalign=0)
-            mlbl.get_style_context().add_class("gem-help-mono")
-            mlbl.set_line_wrap(True)
-            mlbl.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
-            mlbl.set_selectable(True)
+            mlbl = self._wrap_label(cmd.command, css_class="gem-help-mono", selectable=True, word_char=True)
             cbox.pack_start(mlbl, False, False, 0)
             if cmd.note:
-                nlbl = Gtk.Label(label=cmd.note, xalign=0)
-                nlbl.get_style_context().add_class("gem-help-card-desc")
-                nlbl.set_line_wrap(True)
+                nlbl = self._wrap_label(cmd.note, css_class="gem-help-card-desc")
                 cbox.pack_start(nlbl, False, False, 0)
             box.pack_start(cbox, False, False, 2)
 
         if sec.callout_text:
             cframe = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
             cframe.get_style_context().add_class("gem-help-callout")
+            cframe.set_hexpand(True)
             kind = (sec.callout_kind or "NOTE").upper()
             if kind == "CAUTION":
                 cframe.get_style_context().add_class("gem-help-callout-caution")
             klbl = Gtk.Label(xalign=0)
             klbl.set_markup(f"<b>{_html_escape(kind)}</b>")
             klbl.get_style_context().add_class("gem-help-card-desc")
-            tlbl = Gtk.Label(label=sec.callout_text, xalign=0)
-            tlbl.get_style_context().add_class("gem-help-body-text")
-            tlbl.set_line_wrap(True)
-            tlbl.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
-            tlbl.set_selectable(True)
+            tlbl = self._wrap_label(sec.callout_text, css_class="gem-help-body-text", selectable=True)
             cframe.pack_start(klbl, False, False, 0)
             cframe.pack_start(tlbl, False, False, 0)
             box.pack_start(cframe, False, False, 2)
@@ -1199,58 +1219,46 @@ class GemHelpView:
 
     def _render_topic(self, topic: HelpTopic) -> None:
         Gtk = self._Gtk
-        Pango = self._Pango
         self._clear_box(self._topic_box)
 
         cat = self.kb.get_category(topic.category_id)
-        rail = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16)
-        rail.set_size_request(740, -1)
+        rail = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+        rail.set_hexpand(True)
+        rail.set_halign(Gtk.Align.FILL)
 
-        # Top row: Breadcrumbs + Bookmark + optional Open App in GEM
-        top_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        # Row 1: Ellipsized Breadcrumbs (never pushes actions off-screen)
         crumbs: list[tuple[str, Callable[[], None] | None]] = [
             ("GEM Desktop Guide", lambda: self.navigate("home")),
         ]
         if cat is not None:
             crumbs.append((cat.title, lambda cid=cat.id: self.navigate("category", cid)))
         crumbs.append((topic.title, None))
-        top_bar.pack_start(self._make_breadcrumbs(crumbs), True, True, 0)
+        rail.pack_start(self._make_breadcrumbs(crumbs), False, False, 0)
+
+        # Row 2: Compact Topic Actions (always visible even in narrow split-pane GEM)
+        act_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        act_row.pack_start(self._make_type_pill(topic.topic_type), False, False, 0)
 
         is_bm = topic.id in self._state.get("bookmarks", [])
         bm_btn = Gtk.Button(label="★ Bookmarked" if is_bm else "☆ Bookmark")
         bm_btn.get_style_context().add_class("gem-help-nav-btn")
         bm_btn.set_tooltip_text("Toggle bookmark for this topic (Ctrl+B)")
         bm_btn.connect("clicked", lambda *_: self.toggle_bookmark(topic.id))
-        top_bar.pack_end(bm_btn, False, False, 0)
+        act_row.pack_end(bm_btn, False, False, 0)
 
         if self._on_open_app is not None and topic.launch_app_id:
             open_btn = Gtk.Button(label="Open in GEM")
             open_btn.get_style_context().add_class("gem-help-action-btn")
             open_btn.set_tooltip_text(f"Open {topic.launch_app_id} directly inside GEM")
             open_btn.connect("clicked", lambda *_a, aid=topic.launch_app_id: self._on_open_app(aid))
-            top_bar.pack_end(open_btn, False, False, 0)
+            act_row.pack_end(open_btn, False, False, 0)
+        rail.pack_start(act_row, False, False, 0)
 
-        rail.pack_start(top_bar, False, False, 0)
+        # Title + Lead summary (properly wrapped, zero right-edge clipping)
+        tlbl = self._wrap_label(topic.title, css_class="gem-help-topic-title", selectable=True)
+        rail.pack_start(tlbl, False, False, 0)
 
-        # Title + Topic Type pill
-        title_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-        tlbl = Gtk.Label(label=topic.title, xalign=0)
-        tlbl.get_style_context().add_class("gem-help-topic-title")
-        tlbl.set_line_wrap(True)
-        tlbl.set_selectable(True)
-        title_row.pack_start(tlbl, True, True, 0)
-        pill = self._make_type_pill(topic.topic_type)
-        pill.set_valign(Gtk.Align.CENTER)
-        title_row.pack_end(pill, False, False, 0)
-        rail.pack_start(title_row, False, False, 0)
-
-        # Lead summary
-        lead = Gtk.Label(label=topic.lead, xalign=0)
-        lead.get_style_context().add_class("gem-help-topic-lead")
-        lead.set_line_wrap(True)
-        lead.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
-        lead.set_selectable(True)
-        lead.set_max_width_chars(74)
+        lead = self._wrap_label(topic.lead, css_class="gem-help-topic-lead", selectable=True)
         rail.pack_start(lead, False, False, 0)
 
         # Sections
@@ -1262,15 +1270,16 @@ class GemHelpView:
         if valid_see:
             sa_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
             sa_box.get_style_context().add_class("gem-help-seealso-box")
+            sa_box.set_hexpand(True)
             shdr = Gtk.Label(label="See Also", xalign=0)
             shdr.get_style_context().add_class("gem-help-sec-heading")
             sa_box.pack_start(shdr, False, False, 0)
             for st in valid_see:
                 sb = Gtk.Button()
+                sb.set_hexpand(True)
                 sb.get_style_context().add_class("gem-help-topic-row")
                 s_in = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-                st_lbl = Gtk.Label(label=st.title, xalign=0)
-                st_lbl.get_style_context().add_class("gem-help-card-title")
+                st_lbl = self._wrap_label(st.title, css_class="gem-help-card-title")
                 s_in.pack_start(st_lbl, True, True, 0)
                 s_in.pack_end(self._make_type_pill(st.topic_type), False, False, 0)
                 sb.add(s_in)
@@ -1285,18 +1294,17 @@ class GemHelpView:
     # ------------------------------------------------------------ Search View
     def _render_search_results(self, res: HelpSearchResult) -> None:
         Gtk = self._Gtk
-        Pango = self._Pango
         self._clear_box(self._search_box)
 
-        rail = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
-        rail.set_size_request(780, -1)
+        rail = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        rail.set_hexpand(True)
+        rail.set_halign(Gtk.Align.FILL)
 
         unit = "match" if res.total_matches == 1 else "matches"
-        hdr = Gtk.Label(
-            label=f'{res.total_matches} {unit} for "{res.query}" ({res.elapsed_ms:.1f} ms)',
-            xalign=0,
+        hdr = self._wrap_label(
+            f'{res.total_matches} {unit} for "{res.query}" ({res.elapsed_ms:.1f} ms)',
+            css_class="gem-help-sec-heading",
         )
-        hdr.get_style_context().add_class("gem-help-sec-heading")
         rail.pack_start(hdr, False, False, 0)
 
         if res.hits:
@@ -1304,12 +1312,10 @@ class GemHelpView:
                 rail.pack_start(self._build_search_hit_row(hit), False, False, 0)
         else:
             # Constructive Zero-Results Recovery (O'Reilly Search UX canon)
-            msg = Gtk.Label(
-                label=f'No topics matched "{res.query}" under the active filter.',
-                xalign=0,
+            msg = self._wrap_label(
+                f'No topics matched "{res.query}" under the active filter.',
+                css_class="gem-help-body-text",
             )
-            msg.get_style_context().add_class("gem-help-body-text")
-            msg.set_line_wrap(True)
             rail.pack_start(msg, False, False, 0)
 
             if res.topic_type_filter != "all" and res.unfiltered_matches > 0:
@@ -1340,13 +1346,11 @@ class GemHelpView:
                 if t is None:
                     continue
                 b = Gtk.Button()
+                b.set_hexpand(True)
                 b.get_style_context().add_class("gem-help-topic-row")
                 inb = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
-                tl = Gtk.Label(label=t.title, xalign=0)
-                tl.get_style_context().add_class("gem-help-card-title")
-                dl = Gtk.Label(label=t.summary, xalign=0)
-                dl.get_style_context().add_class("gem-help-card-desc")
-                dl.set_line_wrap(True)
+                tl = self._wrap_label(t.title, css_class="gem-help-card-title")
+                dl = self._wrap_label(t.summary, css_class="gem-help-card-desc")
                 inb.pack_start(tl, False, False, 0)
                 inb.pack_start(dl, False, False, 0)
                 b.add(inb)
@@ -1358,15 +1362,14 @@ class GemHelpView:
 
     def _build_search_hit_row(self, hit: HelpSearchHit) -> Any:
         Gtk = self._Gtk
-        Pango = self._Pango
         btn = Gtk.Button()
+        btn.set_hexpand(True)
         btn.get_style_context().add_class("gem-help-topic-row")
         inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=5)
+        inner.set_hexpand(True)
 
         top = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        tlbl = Gtk.Label(label=hit.title, xalign=0)
-        tlbl.get_style_context().add_class("gem-help-card-title")
-        tlbl.set_line_wrap(True)
+        tlbl = self._wrap_label(hit.title, css_class="gem-help-card-title")
         top.pack_start(tlbl, True, True, 0)
         if hit.best_bet:
             bb = Gtk.Label(label="BEST MATCH")
@@ -1380,12 +1383,7 @@ class GemHelpView:
         crumb.get_style_context().add_class("gem-help-card-desc")
         inner.pack_start(crumb, False, False, 0)
 
-        snip = Gtk.Label(xalign=0)
-        snip.set_markup(_snippet_to_pango(hit.snippet))
-        snip.get_style_context().add_class("gem-help-body-text")
-        snip.set_line_wrap(True)
-        snip.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
-        snip.set_max_width_chars(78)
+        snip = self._wrap_label(_snippet_to_pango(hit.snippet), css_class="gem-help-body-text", markup=True)
         inner.pack_start(snip, False, False, 0)
 
         btn.add(inner)

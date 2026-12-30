@@ -79,6 +79,16 @@ def test_corpus_audit_zero_drift_and_constitutional_invariants() -> None:
             assert tid in kb.topic_by_id, f"Unmapped F1 topic for {spec.id}"
             assert spec.id in F1_CONTEXT_MAP
 
+        # Every HelpSection sequence field is a true tuple of multi-char strings (zero 1-char vertical wrap bug)
+        for topic in kb.topics:
+            for sec in topic.sections:
+                for field_name in ("paragraphs", "steps", "bullets"):
+                    seq = getattr(sec, field_name)
+                    assert isinstance(seq, tuple), f"{topic.id}.{sec.heading}.{field_name} is not a tuple"
+                    assert all(isinstance(x, str) and len(x) > 1 for x in seq), (
+                        f"Single-char split detected in {topic.id}.{sec.heading}.{field_name}"
+                    )
+
         # Living dynamic tables are populated from real GEM registries
         apps_topic = kb.get_topic("apps-directory-reference")
         assert apps_topic is not None
@@ -132,6 +142,15 @@ def test_fts5_golden_queries_best_bets_and_zero_results_recovery() -> None:
             ("lume", "configure-lume-accessibility"),
             ("pickle", "vet-open-weight-models"),
             ("bundle", "export-and-audit-referee-bundle"),
+            ("military", "defense-security-4-pillars"),
+            ("scif", "defense-security-4-pillars"),
+            ("stig", "defense-security-4-pillars"),
+            ("sbom", "defense-security-4-pillars"),
+            ("cac", "cac-piv-smartcard-lockdown"),
+            ("smartcard", "cac-piv-smartcard-lockdown"),
+            ("isotope fusion", "isotope-fusion-and-lab-partners"),
+            ("bandpass", "isotope-fusion-and-lab-partners"),
+            ("mcp", "mcp-server-and-cross-platform"),
         ]
         for query, expected_tid in golden:
             res = kb.search(query)
@@ -329,5 +348,27 @@ def test_gtk3_help_view_navigation_search_and_bookmarks(tmp_path: Path) -> None:
         rep = view.run_corpus_audit_toast()
         assert rep["ok"] is True
         assert any("GEM Help audit OK" in s for s in statuses)
+
+        # Verify narrow split-pane responsive layout (prevents 1-char wrapping & right-edge clipping)
+        win = Gtk.Window()
+        win.set_default_size(760, 760)
+        win.add(view.widget)
+        win.show_all()
+        view.navigate("topic", "about-gem-desktop")
+        while Gtk.events_pending():
+            Gtk.main_iteration()
+        min_w, _nat_w = view.widget.get_preferred_width()
+        assert min_w <= 620, f"GemHelpView min_w too wide for split pane: {min_w}px"
+        # Check no body paragraph label collapsed to narrow 1-char column
+        body_widths: list[int] = []
+        def _walk(w):
+            if isinstance(w, Gtk.Label) and w.get_style_context().has_class("gem-help-body-text"):
+                body_widths.append(w.get_allocated_width())
+            if hasattr(w, "get_children"):
+                for ch in w.get_children():
+                    _walk(ch)
+        _walk(view._topic_box)
+        assert body_widths and min(body_widths) >= 260, f"Collapsed body label detected: {body_widths}"
+        win.destroy()
     finally:
         view.kb.close()
