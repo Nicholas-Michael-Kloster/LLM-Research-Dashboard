@@ -1,0 +1,245 @@
+"""Comprehensive clean-room verification for GEM Archive digestion, CERN Boutique catalog,
+15-family GEM binary codecs, LCB/STAR & HELIOS engines, and 1990 PT 2.0 (.PTP/.PTS) compiler.
+"""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+import struct
+
+from caustic.cern_knowledge_pack import (
+    DEFAULT_CERN_CATALOG_PATH,
+    DEFAULT_GEM_CATALOG_PATH,
+    build_cern_gem_pt2_slides,
+    decode_lcb_stream,
+    decode_pt2_slide_for_rome,
+    decode_star_stream,
+    encode_lcb,
+    encode_star_l0id,
+    export_cern_gem_merged_decks,
+    get_unified_digest_status,
+    helios_event_digest,
+    helios_generate_event,
+    list_pt2_decks,
+    load_cern_boutique_catalog,
+    load_gem_archive_catalog,
+    protocol_demonstrations,
+    query_cern_docs,
+    query_cern_findings,
+    query_gem_archive,
+)
+from caustic.gem_formats import (
+    AES_OPCODES,
+    PTK_11_VS_31_ABI,
+    SUPPORTED_GEM_FORMAT_FAMILIES,
+    TABLET_PROFILES,
+    VDI_OPCODES,
+    Rect,
+    SummaFirmware,
+    SummaPacketDecoder,
+    compile_pt2_deck,
+    decode_gem_artifact,
+    decode_gem_metafile,
+    decompress_7e63,
+    encode_pt2_ptp_manifest,
+    encode_pt2_pts_slide,
+    is_stage2_memory_packed,
+    map_point,
+    parse_codeview_overlay,
+    parse_pt2_ptp_manifest,
+    postscript,
+    read_gem,
+    read_gem_document,
+    write_gem,
+)
+
+
+def test_digested_gem_and_cern_catalogs_sealed_and_constitutional() -> None:
+    assert DEFAULT_GEM_CATALOG_PATH.is_file()
+    assert DEFAULT_CERN_CATALOG_PATH.is_file()
+    gem = load_gem_archive_catalog()
+    cern = load_cern_boutique_catalog()
+
+    assert gem["loaded"] is True
+    assert gem["summary"]["total_files"] >= 9000
+    assert gem["summary"]["subdirectory_count"] == 9
+    assert gem["copyright_hygiene"]["third_party_pdfs_copied"] == 0
+    assert gem["copyright_hygiene"]["acquired_dri_binaries_copied"] == 0
+    assert len(gem["receipt_sha384"]) == 96
+    assert gem["constitutional"]["advisory_only"] is True
+    assert gem["constitutional"]["sentience_claimed"] is False
+
+    assert cern["loaded"] is True
+    assert cern["summary"]["inventoried_records"] == 9968
+    assert cern["summary"]["regular_files"] == 9965
+    assert cern["summary"]["hash_mismatches"] == 0
+    assert cern["summary"]["manifest_coverage_pct"] == 100.0
+    assert cern["summary"]["classified_doc_previews"] == 226
+    assert cern["summary"]["verified_findings_count"] >= 15
+    assert cern["disk_protection"]["raw_firmware_binaries_copied"] == 0
+    assert len(cern["receipt_sha384"]) == 96
+    assert cern["constitutional"]["clinical_action_authorized"] is False
+
+    # Zero U+2014 em dashes in both generated JSON catalogs
+    assert "\u2014" not in DEFAULT_GEM_CATALOG_PATH.read_text(encoding="utf-8")
+    assert "\u2014" not in DEFAULT_CERN_CATALOG_PATH.read_text(encoding="utf-8")
+
+
+def test_gem_formats_vdi_roundtrip_and_postscript() -> None:
+    doc = {
+        "title": "CERN VDI Roundtrip Test",
+        "canvas": {"width": 960, "height": 640},
+        "layers": {"1": True},
+        "objects": [
+            {"id": "R1", "layer": 1, "kind": "rectangle", "x": 40, "y": 40, "w": 200, "h": 120, "stroke": "#0000ff", "fill": "#000000", "hollow": False, "width": 2},
+            {"id": "L1", "layer": 1, "kind": "line", "x1": 240, "y1": 100, "x2": 420, "y2": 100, "stroke": "#ff00ff", "fill": "#ffffff", "width": 2},
+            {"id": "T1", "layer": 1, "kind": "text", "x": 60, "y": 110, "text": "NUCLIDE GEM VDI", "stroke": "#ffffff", "fill": "#ffffff", "fontSize": 18},
+        ],
+    }
+    gem_bytes = write_gem(doc)
+    assert gem_bytes[:2] == b"\xff\xff"
+    parsed = read_gem(gem_bytes)
+    assert parsed["version"] == 400
+    assert parsed["coords"] == 2
+    assert parsed["trailing_bytes"] == 0
+
+    meta = decode_gem_metafile(gem_bytes)
+    assert meta["eof_marker"] is True
+    assert meta["truncated"] is False
+    assert "NUCLIDE GEM VDI" in meta["text_samples"]
+
+    reimported = read_gem_document(gem_bytes)
+    assert any(o["kind"] == "text" and o["text"] == "NUCLIDE GEM VDI" for o in reimported["objects"])
+
+    eps = postscript(doc, encapsulated=True)
+    coo = postscript(doc, encapsulated=False)
+    assert eps.startswith("%!PS-Adobe-3.0 EPSF-3.0")
+    assert "<< /PageSize [960 640] >> setpagedevice" in coo
+
+
+def test_gem_formats_decoders_synthetic_fixtures() -> None:
+    assert len(SUPPORTED_GEM_FORMAT_FAMILIES) == 15
+    assert PTK_11_VS_31_ABI["ptk_1_1_1985"]["aes_functions"] == 66
+    assert PTK_11_VS_31_ABI["ptk_3_1_1989"]["vdi_functions"] == 139
+    assert AES_OPCODES[131] == "xgrf_2box"
+    assert VDI_OPCODES[138] == "v_setrgb"
+
+    # Synthetic Bitstream 0x7e63 LZW12 ("ABAB")
+    # Codes: 65 ('A'), 66 ('B'), 257 ('AB') packed as 12-bit LE pairs
+    c0, c1, c2 = 65, 66, 257
+    packed = bytes([
+        c0 & 0xFF, ((c0 >> 8) & 0x0F) | ((c1 & 0x0F) << 4), (c1 >> 4) & 0xFF,
+        c2 & 0xFF, (c2 >> 8) & 0x0F, 0,
+    ])
+    lzw_stream = b"\x7e\x63" + struct.pack("<I", 4) + packed
+    plain, lzw_meta = decompress_7e63(lzw_stream)
+    assert plain == b"ABAB"
+    assert lzw_meta["decoded_size"] == 4
+    auto_lzw = decode_gem_artifact(lzw_stream, "fontware.exe")
+    assert auto_lzw["format"] == "BITSTREAM_LZW_7E63"
+
+    # Synthetic Bitstream .BEZ XOR 0x5A
+    bez_plain = b"0648 Bitstream Transitional C2.3" + b" " * 60
+    bez_bytes = struct.pack("<H", 24) + bytes(b ^ 0x5A for b in bez_plain)
+    bez = decode_gem_artifact(bez_bytes, "cq0648.bez")
+    assert bez["format"] == "BITSTREAM_BEZ"
+    assert bez["xor_key_hex"] == "0x5a"
+    assert "Bitstream" in bez["decoded_header_preview"]
+
+    # Synthetic Artline CCP .SYF
+    syf = decode_gem_artifact(b"CCPA002\x00SymbolPackTest\x00" + b"\x00" * 32, "test.syf")
+    assert syf["format"] == "ARTLINE_SYF"
+
+    # Synthetic 1st Word Plus .DOC
+    doc1w = decode_gem_artifact(b"\x1f10...20...30\r\nHello GEM World\r\n", "note.doc")
+    assert doc1w["format"] == "GEM_1STWORD_DOC"
+    assert doc1w["ruler_count"] == 1
+
+    # Synthetic GEM .IMG (1-plane 8x2 solid white)
+    img_bytes = struct.pack(">8H", 1, 8, 1, 2, 85, 85, 8, 2) + bytes([0x01, 0x01])
+    img = decode_gem_artifact(img_bytes, "icon.img")
+    assert img["format"] == "GEM_IMG"
+    assert img["rle"]["complete"] is True
+
+    # Synthetic CodeView NB00 overlay on MZ
+    mz_hdr = bytearray(0x40)
+    mz_hdr[0:2] = b"MZ"
+    struct.pack_into("<4H", mz_hdr, 2, 64, 1, 0, 2)
+    cv_bytes = bytes(mz_hdr) + b"NB00\x00\x00\x00\x00INSTLIB.OBJ\x00"
+    cv = parse_codeview_overlay(cv_bytes)
+    assert cv is not None and cv["signature"] == "NB00"
+    assert "INSTLIB.OBJ" in cv["modules_referenced"]
+
+    # Synthetic DRI MEMORY$ stub detection
+    packed_flag, packed_kind = is_stage2_memory_packed(b"\x9c\x55\x56\x8c\xcd\x83\xc5\x10" + b"\x00" * 16)
+    assert packed_flag is True and packed_kind == "raw_memory_stub"
+
+    # Atelier SummaSketch tablet firmware <-> packet decoder round-trip
+    fw = SummaFirmware(TABLET_PROFILES["mm1201"])
+    fw.feed(0x40)  # enable streaming
+    pkt = fw.move(0.5, 0.25, buttons=1)
+    dec = SummaPacketDecoder().feed(pkt)
+    assert len(dec) == 1 and dec[0]["buttons"] == 1
+    mapped = map_point(0.5, 0.5, Rect(), Rect())
+    assert mapped["x"] == 480.0 and mapped["y"] == 320.0
+
+
+def test_pt2_compiler_12_slides_and_rome_decode(tmp_path: Path) -> None:
+    slides = build_cern_gem_pt2_slides()
+    assert len(slides) == 12
+    pt_out = tmp_path / "PT"
+    native_deck = tmp_path / "cern_gem_master.gemdeck.json"
+    res = export_cern_gem_merged_decks(pt2_root_dir=pt_out, native_deck_path=native_deck)
+
+    assert res["ok"] is True
+    assert res["slide_count"] == 12
+    assert res["plate_count"] == 6
+    assert res["pt2_manifest"]["ptp_verified"] is True
+    assert (pt_out / "CERNGEM.PTP").is_file()
+    assert (pt_out / "CERNDECK" / "CERNGEM.PTP").is_file()
+    assert native_deck.is_file()
+
+    # Verify manifest round-trip
+    ptp_parsed = parse_pt2_ptp_manifest((pt_out / "CERNGEM.PTP").read_bytes())
+    assert ptp_parsed["declared_slide_count"] == 12
+    assert ptp_parsed["actual_slide_count"] == 12
+    assert ptp_parsed["trailing_bytes"] == 0
+
+    # Verify Rome OS deck enumeration and slide decoding
+    decks = list_pt2_decks(pt2_root_dir=pt_out)
+    assert decks["pt2_present"] is True
+    assert len(decks["decks"]) == 1
+    assert decks["decks"][0]["deck_id"] == "cerngem"
+    assert len(decks["cern_plates"]) == 6
+
+    rome_s1 = decode_pt2_slide_for_rome("cerngem", "VISUAL01.PTS", pt2_root_dir=pt_out)
+    assert rome_s1["coords_code"] == 2
+    assert rome_s1["bbox"] == [-4000, -2668, 4000, 2668]
+    assert any("GEM + CERN + ROME OS + PT 2.0" in r["text"] for r in rome_s1["records"])
+
+    rome_plate = decode_pt2_slide_for_rome("cern_plates", "CERN_5TK.GEM", pt2_root_dir=pt_out)
+    assert rome_plate["summary"]["record_count"] > 20
+
+
+def test_lcb_star_decoders_helios_twin_and_queries() -> None:
+    demos = protocol_demonstrations()
+    lcb_nom = decode_lcb_stream([tuple(p) for p in demos["lcb-nominal"]["pairs"]])
+    assert [f["status"] for f in lcb_nom] == ["idle", "timing", "timing", "command-start", "fast-command", "timing"]
+    assert encode_lcb(0, True) == 0x47
+
+    star_rec = decode_star_stream([0x1, *encode_star_l0id(0xA5, "PR"), *encode_star_l0id(0x5A, "LP")])
+    valid_ids = [(r["mode"], r["l0id"]) for r in star_rec if r["valid"]]
+    assert valid_ids == [("PR", 0xA5), ("LP", 0x5A)]
+
+    ev1 = helios_generate_event({"seed": 20261106, "field_t": 2.0}, crossing=0)
+    ev2 = helios_generate_event({"seed": 20261106, "field_t": 2.0}, crossing=0)
+    assert helios_event_digest(ev1) == helios_event_digest(ev2)
+    assert ev1["detector"]["particle_count"] >= 4
+    assert ev1["detector"]["hit_count"] > 0
+
+    st = get_unified_digest_status()
+    assert st["gem_archive"]["loaded"] is True
+    assert st["cern_boutique"]["loaded"] is True
+    assert query_cern_findings("Wupper")["count"] >= 1
+    assert query_cern_docs(complexity="C4")["count"] == 12
+    assert len(query_gem_archive("PTK")["highlights"]) >= 1

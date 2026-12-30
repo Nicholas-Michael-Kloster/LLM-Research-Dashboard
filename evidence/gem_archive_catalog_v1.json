@@ -1,0 +1,1165 @@
+{
+  "constitutional": {
+    "advisory_only": true,
+    "auto_flash_allowed": false,
+    "clinical_action_authorized": false,
+    "cure_claim": false,
+    "host_disk_access": "BLOCKED",
+    "l5_agi_qualified": false,
+    "loopback_only": true,
+    "sentience_claimed": false,
+    "tokens_used": 0,
+    "volatile_ram_only": true,
+    "wet_lab_validation_required": true,
+    "zoe_clone_claimed": false
+  },
+  "contract": "gem-research-archive-catalog/v1.0",
+  "copyright_hygiene": {
+    "acquired_dri_binaries_copied": 0,
+    "bulk_model_weights_copied": 0,
+    "cleanroom_metadata_and_specs_only": true,
+    "third_party_pdfs_copied": 0
+  },
+  "dri_cleanroom_specs": {
+    "bdos_matrix": {
+      "calling_conventions": {
+        "cpm_2_2": {
+          "entry": "CALL 0005H",
+          "func_reg": "C",
+          "param_reg": "DE",
+          "ret_reg": "A/HL"
+        },
+        "cpm_68k": {
+          "entry": "TRAP #2",
+          "func_reg": "D0.W",
+          "param_reg": "D1.W / D1.L",
+          "ret_reg": "D0.W / D0.L (0xFFFF invalid)"
+        },
+        "cpm_8000": {
+          "entry": "SC #2",
+          "func_reg": "R2",
+          "param_reg": "R3 / RR4",
+          "ret_reg": "R7 / RR6"
+        },
+        "cpm_86": {
+          "entry": "INT 0E0H",
+          "func_reg": "CL",
+          "param_reg": "DX (DS:DX)",
+          "ret_reg": "AL/BX/ES"
+        },
+        "cpm_plus": {
+          "entry": "CALL 0005H",
+          "func_reg": "C (0..108)",
+          "param_reg": "DE",
+          "ret_reg": "A/HL"
+        }
+      },
+      "cpm68k_count": 46,
+      "cpm68k_functions": [
+        {
+          "category": "System/Program Control",
+          "fn": 0,
+          "name": "System Reset"
+        },
+        {
+          "category": "Character I/O",
+          "fn": 1,
+          "name": "Console Input"
+        },
+        {
+          "category": "Character I/O",
+          "fn": 2,
+          "name": "Console Output"
+        },
+        {
+          "category": "Character I/O",
+          "fn": 3,
+          "name": "Auxiliary Input"
+        },
+        {
+          "category": "Character I/O",
+          "fn": 4,
+          "name": "Auxiliary Output"
+        },
+        {
+          "category": "Character I/O",
+          "fn": 5,
+          "name": "List Output"
+        },
+        {
+          "category": "Character I/O",
+          "fn": 6,
+          "name": "Direct Console I/O"
+        },
+        {
+          "category": "I/O Byte",
+          "fn": 7,
+          "name": "Get I/O Byte"
+        },
+        {
+          "category": "I/O Byte",
+          "fn": 8,
+          "name": "Set I/O Byte"
+        },
+        {
+          "category": "Character I/O",
+          "fn": 9,
+          "name": "Print String"
+        },
+        {
+          "category": "Character I/O",
+          "fn": 10,
+          "name": "Read Console Buffer"
+        },
+        {
+          "category": "Character I/O",
+          "fn": 11,
+          "name": "Get Console Status"
+        },
+        {
+          "category": "System Control",
+          "fn": 12,
+          "name": "Return Version Number"
+        },
+        {
+          "category": "Drive",
+          "fn": 13,
+          "name": "Reset Disk System"
+        },
+        {
+          "category": "Drive",
+          "fn": 14,
+          "name": "Select Disk"
+        },
+        {
+          "category": "File Access",
+          "fn": 15,
+          "name": "Open File"
+        },
+        {
+          "category": "File Access",
+          "fn": 16,
+          "name": "Close File"
+        },
+        {
+          "category": "File Access",
+          "fn": 17,
+          "name": "Search for First"
+        },
+        {
+          "category": "File Access",
+          "fn": 18,
+          "name": "Search for Next"
+        },
+        {
+          "category": "File Access",
+          "fn": 19,
+          "name": "Delete File"
+        },
+        {
+          "category": "File Access",
+          "fn": 20,
+          "name": "Read Sequential"
+        },
+        {
+          "category": "File Access",
+          "fn": 21,
+          "name": "Write Sequential"
+        },
+        {
+          "category": "File Access",
+          "fn": 22,
+          "name": "Make File"
+        },
+        {
+          "category": "File Access",
+          "fn": 23,
+          "name": "Rename File"
+        },
+        {
+          "category": "Drive",
+          "fn": 24,
+          "name": "Return Login Vector"
+        },
+        {
+          "category": "Drive",
+          "fn": 25,
+          "name": "Return Current Disk"
+        },
+        {
+          "category": "File Access",
+          "fn": 26,
+          "name": "Set DMA Address"
+        },
+        {
+          "category": "Drive",
+          "fn": 28,
+          "name": "Write Protect Disk"
+        },
+        {
+          "category": "Drive",
+          "fn": 29,
+          "name": "Get Read-Only Vector"
+        },
+        {
+          "category": "File Access",
+          "fn": 30,
+          "name": "Set File Attributes"
+        },
+        {
+          "category": "Drive",
+          "fn": 31,
+          "name": "Get Disk Parameters"
+        },
+        {
+          "category": "System/Program Control",
+          "fn": 32,
+          "name": "Set/Get User Code"
+        },
+        {
+          "category": "File Access",
+          "fn": 33,
+          "name": "Read Random"
+        },
+        {
+          "category": "File Access",
+          "fn": 34,
+          "name": "Write Random"
+        },
+        {
+          "category": "File Access",
+          "fn": 35,
+          "name": "Compute File Size"
+        },
+        {
+          "category": "File Access",
+          "fn": 36,
+          "name": "Set Random Record"
+        },
+        {
+          "category": "Drive",
+          "fn": 37,
+          "name": "Reset Drive"
+        },
+        {
+          "category": "File Access",
+          "fn": 40,
+          "name": "Write Random With Zero Fill"
+        },
+        {
+          "category": "Drive",
+          "fn": 46,
+          "name": "Get Disk Free Space"
+        },
+        {
+          "category": "System/Program Control",
+          "fn": 47,
+          "name": "Chain To Program"
+        },
+        {
+          "category": "System/Program Control",
+          "fn": 48,
+          "name": "Flush Buffers"
+        },
+        {
+          "category": "System/Program Control",
+          "fn": 50,
+          "name": "Direct BIOS Call"
+        },
+        {
+          "category": "System/Program Control",
+          "fn": 59,
+          "name": "Program Load"
+        },
+        {
+          "category": "Exception",
+          "fn": 61,
+          "name": "Set Exception Vector"
+        },
+        {
+          "category": "Exception",
+          "fn": 62,
+          "name": "Set Supervisor State"
+        },
+        {
+          "category": "Exception",
+          "fn": 63,
+          "name": "Get/Set TPA Limits"
+        }
+      ],
+      "source_citations": {
+        "cpm_2_2": "cpm/CPM_Operating_System_Manual_Jul82.pdf (CALL 0005H, C=func, DE=param)",
+        "cpm_68k": "cpm-68k/CPM-68K_Programmers_Guide_Jun83.pdf pp.40-42 (Table 4-1, TRAP #2)",
+        "cpm_8000": "cpm-8000/CPM8000_programmersGuide.pdf (SC #2, R2=func, R3/RR4=param)",
+        "cpm_86": "cpm-86/CPM-86_Programmers_Guide_Jan83.pdf (INT E0H, CL=func, DX=param)",
+        "cpm_plus": "cpm_plus/CPM_Plus_Programmers_Guide_Apr83.pdf (CALL 0005H, Fn 0..108)"
+      }
+    },
+    "binary_formats": {
+      "cpm68k_base_page": {
+        "fields": [
+          {
+            "desc": "Lowest address of TPA",
+            "name": "tpa_low",
+            "offset": "0x00-0x03"
+          },
+          {
+            "desc": "1 + highest address of TPA",
+            "name": "tpa_high_plus_1",
+            "offset": "0x04-0x07"
+          },
+          {
+            "desc": "Starting address of TEXT segment",
+            "name": "text_base",
+            "offset": "0x08-0x0B"
+          },
+          {
+            "desc": "Length of TEXT segment",
+            "name": "text_len",
+            "offset": "0x0C-0x0F"
+          },
+          {
+            "desc": "Starting address of DATA segment",
+            "name": "data_base",
+            "offset": "0x10-0x13"
+          },
+          {
+            "desc": "Length of DATA segment",
+            "name": "data_len",
+            "offset": "0x14-0x17"
+          },
+          {
+            "desc": "Starting address of BSS",
+            "name": "bss_base",
+            "offset": "0x18-0x1B"
+          },
+          {
+            "desc": "Length of BSS",
+            "name": "bss_len",
+            "offset": "0x1C-0x1F"
+          },
+          {
+            "desc": "Length of free memory after BSS",
+            "name": "free_len",
+            "offset": "0x20-0x23"
+          },
+          {
+            "desc": "Drive from which program was loaded",
+            "name": "load_drive",
+            "offset": "0x24"
+          },
+          {
+            "desc": "Reserved, unused",
+            "name": "reserved",
+            "offset": "0x25-0x37"
+          },
+          {
+            "desc": "2nd parsed FCB from command line",
+            "name": "fcb2",
+            "offset": "0x38-0x5B"
+          },
+          {
+            "desc": "1st parsed FCB from command line",
+            "name": "fcb1",
+            "offset": "0x5C-0x7F"
+          },
+          {
+            "desc": "Command tail and default 128-byte DMA buffer",
+            "name": "cmd_tail_dma",
+            "offset": "0x80-0xFF"
+          }
+        ],
+        "passed_at": "4(SP) on entry to transient program",
+        "size_bytes": 256,
+        "source_citation": "cpm-68k/CPM-68K_Programmers_Guide_Jun83.pdf Appendix C pp.178-179 (Table C-1)"
+      },
+      "cpm68k_command_file": {
+        "contiguous_header_bytes": 28,
+        "contiguous_magic": "0x601A",
+        "endianness": "big-endian (MC68000)",
+        "extra_fields_601b": [
+          {
+            "desc": "Starting address of DATA segment",
+            "name": "dbase",
+            "offset": "0x1C",
+            "size": 4
+          },
+          {
+            "desc": "Starting address of BSS segment",
+            "name": "bbase",
+            "offset": "0x20",
+            "size": 4
+          }
+        ],
+        "fields_601a": [
+          {
+            "desc": "0x601A contiguous or 0x601B non-contiguous",
+            "name": "magic",
+            "offset": "0x00",
+            "size": 2
+          },
+          {
+            "desc": "TEXT segment length in bytes (even-rounded)",
+            "name": "tlen",
+            "offset": "0x02",
+            "size": 4
+          },
+          {
+            "desc": "DATA segment length in bytes (even-rounded)",
+            "name": "dlen",
+            "offset": "0x06",
+            "size": 4
+          },
+          {
+            "desc": "BSS length in bytes (zeroed by BDOS Fn 59)",
+            "name": "blen",
+            "offset": "0x0A",
+            "size": 4
+          },
+          {
+            "desc": "Symbol table length in bytes (14 B per entry)",
+            "name": "slen",
+            "offset": "0x0E",
+            "size": 4
+          },
+          {
+            "desc": "Always 0",
+            "name": "reserved",
+            "offset": "0x12",
+            "size": 4
+          },
+          {
+            "desc": "Beginning of TEXT segment and entry address",
+            "name": "tbase",
+            "offset": "0x16",
+            "size": 4
+          },
+          {
+            "desc": "0 = relocation words present; non-zero = none",
+            "name": "reloc_flag",
+            "offset": "0x1A",
+            "size": 2
+          }
+        ],
+        "noncontiguous_header_bytes": 36,
+        "noncontiguous_magic": "0x601B",
+        "relocation_word_low3_bits": {
+          "0": "absolute (no relocation)",
+          "1": "data-segment relative",
+          "2": "text-segment relative",
+          "3": "bss-segment relative",
+          "4": "undefined external symbol (bits 3..15 = symbol index)",
+          "5": "upper word of 32-bit longword (next reloc word holds segment/type)",
+          "6": "16-bit PC-relative",
+          "7": "first word of instruction (no relocation)"
+        },
+        "source_citation": "cpm-68k/CPM-68K_Programmers_Guide_Jun83.pdf Ch.3 pp.33-39 (Figs 3-1, 3-2, 3-3; Tables 3-1, 3-2)",
+        "symbol_entry_bytes": 14,
+        "symbol_type_bits": {
+          "0x0100": "bss_relocatable",
+          "0x0200": "text_relocatable",
+          "0x0400": "data_relocatable",
+          "0x0800": "external_reference",
+          "0x1000": "equated_register",
+          "0x2000": "global",
+          "0x4000": "equated",
+          "0x8000": "defined"
+        }
+      },
+      "cpm86_cmd": {
+        "group_descriptors": "up to 8 entries x 9 bytes (g_form, g_length_para, a_base_para, g_min_para, g_max_para)",
+        "header_bytes": 128,
+        "source_citation": "cpm-86/CPM-86_System_Guide_Jun83.pdf + CPM86/DR_Assem_Plus_Tools_CPM86.zip"
+      },
+      "cpm_prl_spr_rsp": {
+        "bitmap_offset": "0x0100 + code_size (MSB-first 1 bit per code byte; relocates high byte of page address)",
+        "bss_size_offset": "0x04-0x05 (uint16 LE)",
+        "code_size_offset": "0x01-0x02 (uint16 LE)",
+        "header_bytes": 256,
+        "payload_offset": "0x0100",
+        "source_citation": "CPNET/CPNET_1.0_Source.zip (CPNTLD.PLM, LDREL.ASM, NDOS.SPR, SNIOS.SPR, BROADCST.PRL)"
+      },
+      "cpnet_packet": {
+        "header_bytes": 5,
+        "layout": [
+          "FMT (1B)",
+          "DID (1B)",
+          "SID (1B)",
+          "FNC (1B)",
+          "SIZ (1B: len-1)",
+          "MSG (SIZ+1 bytes, 1..256 B)"
+        ],
+        "max_frame_bytes": 261,
+        "source_citation": "CPNET/CPNET_1.0_Source.zip (CPNETUG/files/CPNETA-F.TEX, NDOS.ASM, SNIOS.ASM, NETWRKIF.ASM)"
+      }
+    },
+    "bios_matrix": {
+      "cpm68k_bios_functions": [
+        {
+          "fn": 0,
+          "name": "Initialization (cold boot via jsr init)",
+          "params": "none",
+          "returns": "D0.L (user<<8 | disk)"
+        },
+        {
+          "fn": 1,
+          "name": "Warm Boot",
+          "params": "none",
+          "returns": "jumps to _ccp"
+        },
+        {
+          "fn": 2,
+          "name": "Console Status",
+          "params": "none",
+          "returns": "D0.W (0x00FF ready / 0x0000 not ready)"
+        },
+        {
+          "fn": 3,
+          "name": "Read Console Character In",
+          "params": "none",
+          "returns": "D0.B"
+        },
+        {
+          "fn": 4,
+          "name": "Write Console Character Out",
+          "params": "D1.B char",
+          "returns": "none"
+        },
+        {
+          "fn": 5,
+          "name": "List Character Out",
+          "params": "D1.B char",
+          "returns": "none"
+        },
+        {
+          "fn": 6,
+          "name": "Auxiliary Output",
+          "params": "D1.B char",
+          "returns": "none"
+        },
+        {
+          "fn": 7,
+          "name": "Auxiliary Input",
+          "params": "none",
+          "returns": "D0.B"
+        },
+        {
+          "fn": 8,
+          "name": "Home (track 00)",
+          "params": "none",
+          "returns": "none"
+        },
+        {
+          "fn": 9,
+          "name": "Select Disk Drive",
+          "params": "D1.B drive, D2.B logged",
+          "returns": "D0.L DPH ptr or 0"
+        },
+        {
+          "fn": 10,
+          "name": "Set Track Number",
+          "params": "D1.W track",
+          "returns": "none"
+        },
+        {
+          "fn": 11,
+          "name": "Set Sector Number",
+          "params": "D1.W sector",
+          "returns": "none"
+        },
+        {
+          "fn": 12,
+          "name": "Set DMA Address",
+          "params": "D1.L dma_addr",
+          "returns": "none"
+        },
+        {
+          "fn": 13,
+          "name": "Read Selected Sector",
+          "params": "none",
+          "returns": "D0.W (0 ok, nonzero err)"
+        },
+        {
+          "fn": 14,
+          "name": "Write Selected Sector",
+          "params": "D1.W write_type (0/1/2)",
+          "returns": "D0.W (0 ok, nonzero err)"
+        },
+        {
+          "fn": 15,
+          "name": "Return List Status",
+          "params": "none",
+          "returns": "D0.W"
+        },
+        {
+          "fn": 16,
+          "name": "Sector Translate",
+          "params": "D1.W logical_sec, D2.L xlt_tbl",
+          "returns": "D0.W physical_sec"
+        },
+        {
+          "fn": 18,
+          "name": "Get Memory Region Table Address",
+          "params": "none",
+          "returns": "D0.L MRT ptr"
+        },
+        {
+          "fn": 19,
+          "name": "Get I/O Mapping Byte",
+          "params": "none",
+          "returns": "D0.W iobyte"
+        },
+        {
+          "fn": 20,
+          "name": "Set I/O Mapping Byte",
+          "params": "D1.W iobyte",
+          "returns": "none"
+        },
+        {
+          "fn": 21,
+          "name": "Flush Buffers",
+          "params": "none",
+          "returns": "D0.W"
+        },
+        {
+          "fn": 22,
+          "name": "Set Exception Handler Address",
+          "params": "D1.W vec_num (0..255), D2.L addr",
+          "returns": "D0.L prev_vec"
+        }
+      ],
+      "entry": "TRAP #3 (except Fn 0 cold boot via global symbol init)",
+      "note_missing_17": "BIOS function 17 is intentionally unassigned in CP/M-68K Table 4-2.",
+      "source_citation": "cpm-68k/CPM-68K_System_Guide_Jan83.pdf pp.23-47 (Table 4-1, Table 4-2, TRAP #3)"
+    },
+    "cb80_spec_manifest": {
+      "constitutional": {
+        "advisory_only": true,
+        "clinical_action_authorized": false,
+        "cure_claim": false,
+        "l5_agi_qualified": false,
+        "sentience_claimed": false,
+        "tokens_used": 0,
+        "wet_lab_validation_required": true,
+        "zoe_clone_claimed": false
+      },
+      "contract": "cb80-private-corpus-index/v1.0",
+      "db_path": "/media/cowboy/research/GEM/analysis/cb80/cb80_corpus.sqlite",
+      "distinct_symbols_indexed": 184,
+      "documents": [
+        {
+          "bytes": 7470821,
+          "doc_id": "cb80_lrm_mar82",
+          "edition": "Mar 1982",
+          "filename": "CB-80_Language_Reference_Manual_Mar82.pdf",
+          "lineage": "CB-80 v1.x Compiler + LK-80 (CP/M-80 / MP/M-80)",
+          "pages": 190,
+          "sha384": "37eb6549c77f84b7c5eca2d864ff3f211b31698d910486a7bf24037ebfa5f7f7e7f8a0da98a9b9ec682dd9a567a2eeb7",
+          "words": 40359
+        },
+        {
+          "bytes": 2528880,
+          "doc_id": "cb86_pg_may83",
+          "edition": "May 1983",
+          "filename": "CBASIC_Compiler_CB86_Programmers_Guide_May83.pdf",
+          "lineage": "CB86 + LINK86 + LIB86 + Sec 5 Machine-Level ABI (PC-DOS)",
+          "pages": 83,
+          "sha384": "c2adf77cf1869da701a1c9c7c0af31940cc4925b1122dad5d009710d1bfde9dd5936494477cd8b17c69ae4a8d839f8f1",
+          "words": 18715
+        },
+        {
+          "bytes": 2124163,
+          "doc_id": "cb80_graphics_may83",
+          "edition": "May 1983",
+          "filename": "CBASIC_Compiler_Graphics_Guide_May83.pdf",
+          "lineage": "CBASIC Compiler Graphics Guide (GSX / GSX-86 / DEMOGRAF)",
+          "pages": 99,
+          "sha384": "7f988e42ec6098d86b02273c444aad8428ca8586ad81935b04d6c8cced8dfba39910e0c1cdefbbec5096f4616ed1cd7e",
+          "words": 13586
+        },
+        {
+          "bytes": 3799114,
+          "doc_id": "cbasic_compiler_lrm_dec82",
+          "edition": "Dec 1982",
+          "filename": "CBASIC_Compiler_Reference_Manual_Dec82.pdf",
+          "lineage": "Unified 8-bit/16-bit CBASIC Compiler Language Reference",
+          "pages": 173,
+          "sha384": "a7ccdcfe588178b1018af531f1b56b8815a39c6443f910fbe189d16e9e231aefac00a50f1c0e5e8bc8395bbbbe816c2a",
+          "words": 27085
+        },
+        {
+          "bytes": 5176798,
+          "doc_id": "cbasic_lrm_oct82",
+          "edition": "Oct 1982",
+          "filename": "CBASIC_Language_Reference_Manual_Oct82.pdf",
+          "lineage": "CBASIC Interpreted P-Code Compiler + CRUN",
+          "pages": 189,
+          "sha384": "c910101b946b3f7cdd46d3c745d696d876dec5c7e8375d4a1cc5b0b30c6bab9ff669a0a74d7f89a35e9fd8e31906c390",
+          "words": 34382
+        },
+        {
+          "bytes": 5220413,
+          "doc_id": "cbasic_v2_jan81",
+          "edition": "Jan 1981",
+          "filename": "CBASIC_Version_2_Jan81.pdf",
+          "lineage": "CBASIC v2 (Compiler Systems / Xerox CP/M)",
+          "pages": 130,
+          "sha384": "196f550b6872b054e160f82aadf26987bce1f020c9a422a980608e7d3464bf600ce2f654390ed13e353dab5560a81eae",
+          "words": 30029
+        }
+      ],
+      "documents_count": 6,
+      "evolution_diff": {
+        "compilation_output": {
+          "cb80": "Relocatable 8080/Z80 .REL linked by LK-80 into native .COM + .OVL",
+          "cb86": "Relocatable 8086 .OBJ linked by LINK86 into Intel Small-Model .EXE + .OVR",
+          "cbasic_v2": "Intermediate p-code .INT executed by CRUN/CRUN2 interpreter"
+        },
+        "file_concurrency": {
+          "cb80": "Multi-user MP/M-80 OPEN/CREATE LOCKED/UNLOCKED/READONLY, LOCK/UNLOCK, RECL, BUFF, IF END #",
+          "cb86": "Multi-user Concurrent CP/M-86 / PC-DOS OPEN/CREATE LOCKED/UNLOCKED/READONLY, LOCK/UNLOCK, RECL, BUFF",
+          "cbasic_v2": "Single-user CP/M FILE/OPEN/CREATE without record locks"
+        },
+        "graphics_extension": {
+          "cb80": "24 GSX Graphics statements + GRAPHCOM.BAS + GENGRAF .COM loader injection",
+          "cb86": "24 GSX-86 Graphics statements + GRAPHCOM.BAS + GRAPHICS.CMD resident driver",
+          "cbasic_v2": "None built in"
+        },
+        "overlay_chain": {
+          "cb80": "CHAIN loads .OVL or root .COM preserving COMMON and dynamic arrays/strings (up to 60 overlays)",
+          "cb86": "Root stays resident; CHAIN between .OVR preserves COMMON; chaining back to root restarts and clears COMMON",
+          "cbasic_v2": "CHAIN loads .INT preserving COMMON"
+        },
+        "real_representation": {
+          "cb80": "8-byte packed BCD floating-point (14 decimal digits, 0x40 biased exponent, HL pointer return)",
+          "cb86": "8-byte packed BCD floating-point (14 decimal digits, 0x40 biased exponent, AX pointer return)",
+          "cbasic_v2": "8-byte packed BCD floating-point (14 decimal digits, 0x40 biased exponent)"
+        },
+        "string_descriptor": {
+          "cb80": "2-byte big-endian length header (0..32,762 chars) with bit-15 allocation ownership flag",
+          "cb86": "2-byte big-endian length header (0..32,762 chars) with bit-15 allocation ownership flag",
+          "cbasic_v2": "1-byte length prefix (0..255 chars)"
+        }
+      },
+      "private_outside_git": true,
+      "source_dir": "/media/cowboy/research/GEM/DigitalResearch/cb80",
+      "symbol_citation_rows": 10915,
+      "total_pages": 864,
+      "total_words": 164156
+    },
+    "toolchain_lineage": {
+      "cpm68k_c_pipeline": [
+        {
+          "io": "file.C -> file.I",
+          "role": "C preprocessor",
+          "stage": 1,
+          "tool": "CP68"
+        },
+        {
+          "io": "file.I -> file.IC + file.ST",
+          "role": "Parser & constant collector",
+          "stage": 2,
+          "tool": "C068"
+        },
+        {
+          "io": "file.IC -> file.S",
+          "role": "MC68000 code generator",
+          "stage": 3,
+          "tool": "C168"
+        },
+        {
+          "io": "file.S -> file.O",
+          "role": "MC68000 assembler",
+          "stage": 4,
+          "tool": "AS68"
+        },
+        {
+          "io": "file.O + s.o + clib -> file.68K",
+          "role": "Linker producing 0x601A/0x601B image",
+          "stage": 5,
+          "tool": "LO68"
+        },
+        {
+          "io": "relocatable .68K -> absolute .68K",
+          "role": "Optional static base relocator",
+          "stage": 6,
+          "tool": "RELOC"
+        }
+      ],
+      "cpm86_assembler_plus_tools": [
+        "RASM86.CMD",
+        "LINK86.CMD",
+        "LIB86.CMD",
+        "SID86.CMD",
+        "XREF86.CMD",
+        "8087DEF.A86"
+      ],
+      "graphics_lineage": {
+        "path": "GSS-GRAPH (Ratfor/A86/ASM/C drivers: s.gsx, s.gks, scpmbdos.a86, sgsx.asm) -> DRI GSX-80/GSX-86 -> GEM VDI (15-bit NDC 0..32767)",
+        "source_zip": "CPM86/gss-graph_cpm.zip"
+      }
+    }
+  },
+  "generated_utc": "2026-12-30T03:37:12Z",
+  "ptk_abi_ground_truth": {
+    "gem_exe_int_ef_dispatch": {
+      "aes_cx": "0x00c8",
+      "gsx2_internal_stub": "GEM.EXE 0xbf18 CX=0x0473 internal AES-to-VDI client stub",
+      "vdi_cx": "0x0473"
+    },
+    "post_apple_settlement_added_aes": [
+      {
+        "name": "xgrf_stepcalc",
+        "opcode": 130
+      },
+      {
+        "name": "xgrf_2box",
+        "opcode": 131
+      }
+    ],
+    "post_apple_settlement_removed_aes": [
+      {
+        "name": "graf_growbox",
+        "opcode": 73
+      },
+      {
+        "name": "graf_shrinkbox",
+        "opcode": 74
+      }
+    ],
+    "ptk_1_1_1985": {
+      "aes_functions": 66,
+      "vdi_functions": 117
+    },
+    "ptk_3_1_1989": {
+      "aes_functions": 75,
+      "vdi_functions": 139
+    },
+    "vdi_driver_taxonomy_32": {
+      "gem31_printers_zyxg": 8,
+      "legacy_output_metafile_9cfa": 6,
+      "screen_569c": 18
+    }
+  },
+  "re_dossiers": [
+    {
+      "rel_path": "analysis/dri-gem-corpus/DRI-GEM-CORPUS-RE-DOSSIER.md",
+      "sha256": "ef72527481c600db5857b3aedad4d4bc6618565622258e05341056bdd053f116",
+      "size_bytes": 17640,
+      "title": "DRI GEM 3.5/5.25 Corpus RE Dossier (51 ZIPs, 32 VDI drivers, 600/600 formats)"
+    },
+    {
+      "rel_path": "analysis/dri-gem-corpus/ptk-audit/abi_diff_1985_vs_1989.md",
+      "sha256": "96b4ee1242bd92707e17ff26c61f2fdcbaa3014c68407f7e776fc65d85714a39",
+      "size_bytes": 5444,
+      "title": "Official PTK 1.1 (66/117) vs PTK 3.1 (75/139) ABI Diff"
+    },
+    {
+      "rel_path": "analysis/artline-ablation-re/ARTLINE-ABLATION-RE-DOSSIER.md",
+      "sha256": "4434cb968d313173c78e443a130945db5969b10cb7114d2673b3a13c82a70529",
+      "size_bytes": 4465,
+      "title": "Artline 1.0/1.01-SP/2.0 CCP Formats RE Dossier (609 files, 6 formats)"
+    },
+    {
+      "rel_path": "analysis/drdos-341/ARCHITECTURE_MAP.md",
+      "sha256": "f96916472be6251d9788a42e4f39562b52ce9ec8603b751526903a988ab4e377",
+      "size_bytes": 7931,
+      "title": "DR-DOS 3.41 5-Tier Architecture & 172k-LOC Census"
+    },
+    {
+      "rel_path": "analysis/drdos-341/PARITY_AND_DEFECTS.md",
+      "sha256": "b45bbf807288cebedb0e6e2cebb6175384122a0f88b7054b51dc81ed34a10214",
+      "size_bytes": 4179,
+      "title": "DR-DOS 3.41 FAT12 Parity & 5 Security Findings"
+    },
+    {
+      "rel_path": "analysis/ccpm86-1.0/SESSION-20261227-ccpm86-1.0.md",
+      "sha256": "50f032904d0b384378d2187f7583378d278046c62165ecb0105d7d198d7f9013",
+      "size_bytes": 5957,
+      "title": "Concurrent CP/M-86 1.0 Kernel Map (6 modules, 46 INT E0h syscalls)"
+    },
+    {
+      "rel_path": "analysis/cpm-family/ARCHIVE_INDEX.md",
+      "sha256": "831fa00fc2cb5f9f61d8a92866850c08ccaa30b3eab03cbc67daae39398e7403",
+      "size_bytes": 1918,
+      "title": "CP/M Family Master Archive Index (205 unique files, 616.40 MB)"
+    }
+  ],
+  "read_only_verified": true,
+  "receipt_sha384": "33ac83d1b0bdee65f8ca6b68364954314b8ea4f059f8ff28a14c1dc1676d1c3d35b9b534b24cfe0d2c26927ed27632c9",
+  "root_companion_assets": [
+    {
+      "name": "GEM-VISION.md",
+      "sha256": "61d5e9c5d72ee686547ba33eabfe8a7f3eafce448ec82838b87693783854ada4",
+      "size_bytes": 31164
+    },
+    {
+      "name": "bicameral-operating-system-ablation-gem.pdf",
+      "sha256": "cd5678675123447a8b40bf48aa24f0e3b8f180774588bb9aa3961a8a3e0f22d4",
+      "size_bytes": 306819
+    },
+    {
+      "name": "GEM-woven-diamond-icon-set-refined.zip",
+      "sha256": "ba0781a8a3a7d9d72b839f940e58a7a8a570d47d96488d42241ea59e97429a90",
+      "size_bytes": 222864
+    },
+    {
+      "name": "gem-woven-diamond.icns",
+      "sha256": "bc8d05e634f913e8133a16f3bbbc5a473e2919ce626f55ec00080d8ec6e28221",
+      "size_bytes": 15765
+    }
+  ],
+  "subdirectories": [
+    {
+      "digestion_status": "METADATA_INDEXED_ONLY_READ_ONLY",
+      "file_count": 1113,
+      "ip_class": "copyrighted_third_party_books_never_copy_to_git",
+      "name": "Books",
+      "role": "Official DRI & Atari GEM programmer manuals, TOS.HYP, Hitchhikers Guide, Professional GEM",
+      "top_extensions": {
+        ".doc": 27,
+        ".gif": 59,
+        ".html": 264,
+        ".img": 57,
+        ".pdf": 76,
+        ".ps": 57,
+        ".s": 50,
+        "<none>": 372
+      },
+      "total_bytes": 2818823832,
+      "total_mib": 2688.24
+    },
+    {
+      "digestion_status": "METADATA_INDEXED_ONLY_READ_ONLY",
+      "file_count": 499,
+      "ip_class": "copyrighted_third_party_archive_never_copy_to_git",
+      "name": "DigitalResearch",
+      "role": "Primary historical DRI PDFs, floppy IMDs/ZIPs (CP/M, MP/M, Concurrent DOS, DR-DOS, FlexOS, GSX, GEM)",
+      "top_extensions": {
+        ".imd": 7,
+        ".jpg": 4,
+        ".mp4": 1,
+        ".pdf": 338,
+        ".png": 3,
+        ".txt": 23,
+        ".zip": 69,
+        "<none>": 50
+      },
+      "total_bytes": 1957583795,
+      "total_mib": 1866.9
+    },
+    {
+      "digestion_status": "INDEXED_READ_ONLY",
+      "file_count": 464,
+      "ip_class": "gpl_freegem_and_reference_docs",
+      "name": "Gem",
+      "role": "Static Seasip Intel GEM reference mirror, FreeGEM/OpenGEM software packages, and 5 PSF1 8x16 bitmap fonts",
+      "top_extensions": {
+        ".css": 2,
+        ".eps": 4,
+        ".exe": 2,
+        ".gz": 2,
+        ".html": 252,
+        ".jpg": 1,
+        ".png": 123,
+        ".zip": 78
+      },
+      "total_bytes": 29854627,
+      "total_mib": 28.47
+    },
+    {
+      "digestion_status": "INDEXED_READ_ONLY",
+      "file_count": 8,
+      "ip_class": "reference_assets",
+      "name": "Images",
+      "role": "8 classic Seasip GEM/ViewMAX PNG icons",
+      "top_extensions": {
+        ".png": 8
+      },
+      "total_bytes": 1978,
+      "total_mib": 0.0
+    },
+    {
+      "digestion_status": "SPECS_AND_FINDINGS_DIGESTED",
+      "file_count": 7384,
+      "ip_class": "mixed_original_specs_and_private_extracted_dri",
+      "name": "analysis",
+      "role": "Original RE dossiers, SQLite FTS5 corpus, ABI diffs, CCP/Artline/DR-DOS/CCPM86/GSX/CB80 spec manifests",
+      "top_extensions": {
+        ".a86": 459,
+        ".asm": 328,
+        ".c": 653,
+        ".gem": 322,
+        ".h": 404,
+        ".json": 296,
+        ".r": 1035,
+        ".txt": 316
+      },
+      "total_bytes": 250066733,
+      "total_mib": 238.48
+    },
+    {
+      "digestion_status": "DIGESTED_INTO_CAUSTIC_AND_ROME_OS",
+      "file_count": 63,
+      "ip_class": "original_cleanroom_code",
+      "name": "cern-console",
+      "role": "Offline GEM-styled CERN console, LCB/STAR decoders, HELIOS collider twin, Atelier tablet & .GEM/.COO/.EPS codecs",
+      "top_extensions": {
+        ".css": 1,
+        ".html": 1,
+        ".js": 9,
+        ".json": 4,
+        ".md": 1,
+        ".png": 3,
+        ".py": 22,
+        ".pyc": 20
+      },
+      "total_bytes": 9569814,
+      "total_mib": 9.13
+    },
+    {
+      "digestion_status": "ALREADY_DIGESTED_IN_FLEXOS_LAB_AND_CATALOG",
+      "file_count": 11,
+      "ip_class": "original_scripts_and_private_floppy_imgs",
+      "name": "flexos-lab",
+      "role": "Pure-Python .IMD -> .IMG converter and headless QEMU boot telemetry for FlexOS 286 & CDOS 386",
+      "top_extensions": {
+        ".img": 4,
+        ".json": 1,
+        ".log": 2,
+        ".ppm": 2,
+        ".py": 1,
+        ".sh": 1
+      },
+      "total_bytes": 6179591,
+      "total_mib": 5.89
+    },
+    {
+      "digestion_status": "DIGESTED_INTO_CAUSTIC_GEM_FORMATS",
+      "file_count": 97,
+      "ip_class": "original_cleanroom_code_and_private_disasm",
+      "name": "workbench",
+      "role": "16-bit GEM static RE, unpackers (MEMORY$, 0x7e63 LZW12, Plink86, NB00), and 14-family binary decoders",
+      "top_extensions": {
+        ".bin": 4,
+        ".c": 6,
+        ".json": 28,
+        ".md": 5,
+        ".py": 25,
+        ".pyc": 18,
+        ".txt": 8,
+        "<none>": 2
+      },
+      "total_bytes": 7241735,
+      "total_mib": 6.91
+    },
+    {
+      "digestion_status": "INDEXED_READ_ONLY_DISK_GUARDED",
+      "file_count": 3,
+      "ip_class": "apache2_model_weights_excluded_from_nvme_copy",
+      "name": "zoe-local-llm",
+      "role": "Quantized Qwen2.5 weights (0.5B/1.5B MediaPipe .task + 3B GGUF)",
+      "top_extensions": {
+        ".gguf": 1,
+        ".task": 2
+      },
+      "total_bytes": 4249506728,
+      "total_mib": 4052.65
+    }
+  ],
+  "summary": {
+    "re_dossiers_indexed": 7,
+    "subdirectory_count": 9,
+    "supported_gem_format_families": 15,
+    "total_bytes": 9328828833,
+    "total_files": 9642,
+    "total_gib": 8.69,
+    "virgin_oem_archives_queued": 7
+  },
+  "supported_format_families": [
+    "GEM_METAFILE (.GEM/.PTS/.SYM/.COL)",
+    "PT2_PTP_MANIFEST (.PTP)",
+    "GEM_GDOS_FONT (.FNT/.VGA/.EGA/.CGA)",
+    "GEM_IMG / GEM_XIMG (.IMG)",
+    "GEM_PAT (.PAT)",
+    "GEM_ICN (.ICN)",
+    "GEM_RSC (.RSC)",
+    "BITSTREAM_BCO / BEZ / CSD / TDF / DDF / FDF",
+    "BITSTREAM_LZW_7E63 (~c)",
+    "ARTLINE_CCP (.SYF/.AFF/.AF4/.NRF/.TLS)",
+    "GEM_GRAPH (.GRF/.MAP/.WKS)",
+    "GEM_WORDCHART (.WCH)",
+    "GEM_DTP (.WID/.GWD/.STL/publishr.msg)",
+    "GEM_1STWORD (.DOC 0x1F) & CONFIG (.INF/.ATM/.PRE)",
+    "PLINK86 / CODEVIEW_NB00 / MEMORY$ (16-bit MZ)"
+  ],
+  "verified_highlights": [
+    {
+      "domain": "DRI PTK 1.1 vs 3.1 ABI",
+      "finding": "Synced official PTK 1.1 (66 AES / 117 VDI) vs PTK 3.1 (75 AES / 139 VDI); confirmed post-Apple-settlement removal of graf_growbox (73) and graf_shrinkbox (74) replaced by xgrf_stepcalc (130) and xgrf_2box (131), plus GEM.EXE 0xbf18 gsx2() CX=0x0473 client stub.",
+      "id": "GEM-ABI-001"
+    },
+    {
+      "domain": "14-Family GEM Binary Formats",
+      "finding": "Ported clean-room decoders for 600/600 verified DRI GEM artifacts (.GEM/.PTS/.SYM/.COL, GDOS .FNT flags=0x02/0x22, .IMG/.XIMG, .PAT, .ICN, .RSC, Bitstream .BCO/.BEZ XOR 0x5A/.CSD/.TDF, Artline CCP .SYF/.AF4/.NRF/.TLS, .GRF/.MAP/.WKS/.WCH/.GWD/.DOC/.INF) into caustic.gem_formats.",
+      "id": "GEM-FMT-002"
+    },
+    {
+      "domain": "16-Bit Unpackers & Overlays",
+      "finding": "Digested Bitstream 0x7e63 ('~c') 12-bit LZW decompressor (10/10 Fontware exes), DRI MEMORY$ Stage-2 detector, Phoenix Plink86/Plink86-Plus overlay splitter (7/7 apps), and Microsoft CodeView NB00 symbol parser.",
+      "id": "GEM-PACK-003"
+    },
+    {
+      "domain": "Artline & Atelier Input/Vector Suite",
+      "finding": "Digested SummaSketch 961/1201/MM1812 tablet profiles (IMOUSE.A86), Quill Bezier smoothing, and bidirectional .GEM (0xFFFF v400) / .COO / .EPS vector codecs plus authentic 1990 Presentation Team 2.0 .PTP/.PTS compilation.",
+      "id": "GEM-ART-004"
+    },
+    {
+      "domain": "DR-DOS 3.41 & CCP/M-86 1.0",
+      "finding": "Indexed DR-DOS 3.41 5-tier architecture (172,216 LOC, 48/48 FAT12 parity, 5 security findings incl. PASSWORD.EXE ambient PD-chain & EMM386 DR0-DR7 V86 trap) and CCP/M-86 1.0 (6 kernel modules, 46 INT E0h syscalls, 15-byte SeaBIOS SS:SP shim).",
+      "id": "GEM-DRDOS-005"
+    },
+    {
+      "domain": "GSX-80/86 SCCS & CB-80/CB86",
+      "finding": "Indexed reconstructed 1983 GSX-80/86 SCCS v4 tree (1,609 deltas, 45 driver families) and CBASIC/CB-80/CB86 packed 8-byte BCD + 24 GSX graphics statements.",
+      "id": "GEM-GSX-006"
+    }
+  ],
+  "virgin_oem_archive_queue": [
+    {
+      "rel_path": "DigitalResearch/Concurrent_DOS/5inch/Concurrent_DOS_86_OEM_Source_CPM86.zip",
+      "sha256": "5aa48678046a4cdf11080d7f86e128b9378c59f10adfe8c1f8cd420ce3718a85",
+      "size_bytes": 3770703
+    },
+    {
+      "rel_path": "DigitalResearch/Concurrent_DOS/5inch/Concurrent_DOS_86_OEM_Kit_DOS.zip",
+      "sha256": "760019072353ce83a17b979ced8a68f6d890f7b7dcf943a33d71c26e18b64031",
+      "size_bytes": 2672121
+    },
+    {
+      "rel_path": "DigitalResearch/Concurrent_DOS/Concurrent_DOS_Programmers_Toolkit_Nov1988.zip",
+      "sha256": "6c1f97d8eea3c16856164c97255f8e68aae09d99706eaf22a81c66f5233f2656",
+      "size_bytes": 435911
+    },
+    {
+      "rel_path": "DigitalResearch/Concurrent_DOS/Concurrent_PC_DOS_3.2_1984.zip",
+      "sha256": "7f7b26c5ce70e3b1ff9d8bcbc1dfadf2eb9fe51802826b08ecafc95af2d2bcc2",
+      "size_bytes": 1206645
+    },
+    {
+      "rel_path": "DigitalResearch/FlexOS/HiC_FlexOS_286_1.3.zip",
+      "sha256": "a0a76b7700ba013744eabd92cfc00a2d2b2be85d83ee660110f0cecee26bec1b",
+      "size_bytes": 4210896
+    },
+    {
+      "rel_path": "DigitalResearch/FlexOS/FlexOS_286_1.3_Dev_Kit.zip",
+      "sha256": "dca47d72567339f6f787f0aea32ae89e58180e080bc6f2200090b98dbae8f1a9",
+      "size_bytes": 4822211
+    },
+    {
+      "rel_path": "DigitalResearch/FlexOS/FlexOS_286_1.42_Dev_Kit.zip",
+      "sha256": "5b57088996850db08b573def752e534050f31f6026e82aca9b6983dee4e11ae3",
+      "size_bytes": 6655770
+    }
+  ]
+}

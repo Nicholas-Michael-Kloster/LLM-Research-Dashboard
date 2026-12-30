@@ -3451,6 +3451,41 @@ def build_parser() -> argparse.ArgumentParser:
     vlt.add_argument("--vault-path", default="", help="Optional custom vault.json path")
     vlt.add_argument("--omr-root", default="", help="Optional custom Operational-Metacognition-Research path")
     vlt.add_argument("--json", action="store_true")
+
+    crn = sub.add_parser(
+        "cern",
+        help="CERN Boutique + GEM unified digest, LCB/STAR decoders, HELIOS twin, and 1990 PT 2.0 deck compiler.",
+    )
+    crn.add_argument(
+        "cern_action",
+        choices=["status", "findings", "docs", "decode-lcb", "decode-star", "helios", "decks", "export-pt2"],
+        default="status",
+        nargs="?",
+    )
+    crn.add_argument("--query", "-q", default="", help="Filter query for findings/docs")
+    crn.add_argument("--track", default="", help="Filter by track name")
+    crn.add_argument("--severity", default="", help="Filter by severity (CRITICAL/HIGH/MEDIUM/INFO)")
+    crn.add_argument("--complexity", default="", help="Filter classified docs by C1..C4")
+    crn.add_argument("--input", default="", help="Hex byte pairs for LCB (e.g. '47 55,72 6C') or nibbles for STAR")
+    crn.add_argument("--asic", default="ABC", choices=["ABC", "HCC"])
+    crn.add_argument("--seed", type=int, default=20261106)
+    crn.add_argument("--crossing", type=int, default=0)
+    crn.add_argument("--field", type=float, default=2.0)
+    crn.add_argument("--limit", type=int, default=25)
+    crn.add_argument("--json", action="store_true")
+
+    garch = sub.add_parser(
+        "gem-archive",
+        help="Digested Digital Research GEM archive catalog, 15-family binary format decoder, and PTK 1.1/3.1 ABI.",
+    )
+    garch.add_argument(
+        "archive_action",
+        choices=["status", "query", "decode", "abi"],
+        default="status",
+        nargs="?",
+    )
+    garch.add_argument("target", nargs="?", default="", help="Query text or binary file path for `decode`")
+    garch.add_argument("--json", action="store_true")
     return ap
 
 
@@ -4729,6 +4764,82 @@ def cmd_claire(args: argparse.Namespace) -> int:
     return exit_code
 
 
+def cmd_cern(args: argparse.Namespace) -> int:
+    from .cern_knowledge_pack import (
+        decode_lcb_stream,
+        decode_star_stream,
+        export_cern_gem_merged_decks,
+        get_unified_digest_status,
+        helios_event_digest,
+        helios_generate_event,
+        list_pt2_decks,
+        protocol_demonstrations,
+        query_cern_docs,
+        query_cern_findings,
+    )
+
+    act = args.cern_action
+    if act == "status":
+        out = get_unified_digest_status()
+    elif act == "findings":
+        out = query_cern_findings(args.query, track=args.track, severity=args.severity)
+    elif act == "docs":
+        out = query_cern_docs(args.query, complexity=args.complexity, limit=args.limit)
+    elif act == "decode-lcb":
+        raw_in = str(args.input or "").strip()
+        if not raw_in:
+            demo = protocol_demonstrations()["lcb-nominal"]
+            pairs = [tuple(p) for p in demo["pairs"]]
+        else:
+            pairs = []
+            for seg in raw_in.replace(";", ",").split(","):
+                toks = seg.strip().split()
+                if len(toks) == 2:
+                    pairs.append((toks[0], toks[1]))
+        out = {"protocol": "LCB", "asic": args.asic, "frames": decode_lcb_stream(pairs, asic=args.asic)}
+    elif act == "decode-star":
+        raw_in = str(args.input or "").strip()
+        if not raw_in:
+            syms = protocol_demonstrations()["star-identifiers"]["symbols"]
+        else:
+            syms = [tok for tok in raw_in.replace(",", " ").split() if tok]
+        out = {"protocol": "STAR/Flink", "records": decode_star_stream(syms)}
+    elif act == "helios":
+        ev = helios_generate_event({"seed": args.seed, "field_t": args.field}, crossing=args.crossing)
+        out = {"sha256": helios_event_digest(ev), "event": ev}
+    elif act == "decks":
+        out = list_pt2_decks()
+    elif act == "export-pt2":
+        out = export_cern_gem_merged_decks()
+    else:
+        raise ValueError(f"unknown cern action: {act}")
+    print(json.dumps(out, indent=2))
+    return 0
+
+
+def cmd_gem_archive(args: argparse.Namespace) -> int:
+    from pathlib import Path
+    from .cern_knowledge_pack import get_unified_digest_status, query_gem_archive
+    from .gem_formats import PTK_11_VS_31_ABI, SUPPORTED_GEM_FORMAT_FAMILIES, decode_gem_artifact
+
+    act = args.archive_action
+    if act == "status":
+        out = get_unified_digest_status()["gem_archive"]
+    elif act == "query":
+        out = query_gem_archive(args.target)
+    elif act == "abi":
+        out = {"ptk_abi": PTK_11_VS_31_ABI, "supported_format_families": list(SUPPORTED_GEM_FORMAT_FAMILIES)}
+    elif act == "decode":
+        if not args.target:
+            raise SystemExit("Usage: gem-dashboard gem-archive decode <file_path>")
+        p = Path(args.target)
+        out = decode_gem_artifact(p.read_bytes(), filename_hint=p.name)
+    else:
+        raise ValueError(f"unknown gem-archive action: {act}")
+    print(json.dumps(out, indent=2))
+    return 0
+
+
 def cmd_vault(args: argparse.Namespace) -> int:
     from .gem_idea_vault import IDEA_STATUS_LABELS, IdeaVaultStore, launch_standalone_vault_window
 
@@ -5034,6 +5145,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         "lauren": cmd_lauren,
         "claire": cmd_claire,
         "vault": cmd_vault,
+        "cern": cmd_cern,
+        "gem-archive": cmd_gem_archive,
     }[args.cmd](args)
 
 

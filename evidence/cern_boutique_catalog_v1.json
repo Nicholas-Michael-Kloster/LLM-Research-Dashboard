@@ -1,0 +1,2685 @@
+{
+  "classified_documents": [
+    {
+      "color": "Rose",
+      "complexity": "C4",
+      "id": "C4-N4-Rose-analysis-evidence--297b627b",
+      "image": "C4-cross-domain/C4-N4-Rose-analysis-evidence--297b627b.png",
+      "novelty": "N4",
+      "purpose": "analysis-evidence",
+      "source_path": "07-analysis-and-findings/analysis/edms-firmware/reference/c166ism.pdf",
+      "title": "PDF document: c166ism"
+    },
+    {
+      "color": "Rose",
+      "complexity": "C2",
+      "id": "C2-N4-Rose-analysis-evidence--6ab24192",
+      "image": "C2-subsystem/C2-N4-Rose-analysis-evidence--6ab24192.png",
+      "novelty": "N4",
+      "purpose": "analysis-evidence",
+      "source_path": "07-analysis-and-findings/analysis/reference/c166ism.pdf",
+      "title": "PDF document: c166ism"
+    },
+    {
+      "color": "Violet",
+      "complexity": "C3",
+      "id": "C3-N2-Violet-detector-asic--4bb67d8e",
+      "image": "C3-integrated/C3-N2-Violet-detector-asic--4bb67d8e.png",
+      "novelty": "N2",
+      "purpose": "detector-asic",
+      "source_path": "06-hardware-and-mechanical/asic/abc130/ABC130_DRIVER_SCH_13-09-09.pdf",
+      "title": "PDF document: ABC130 DRIVER SCH 13 09 09"
+    },
+    {
+      "color": "Violet",
+      "complexity": "C2",
+      "id": "C2-N2-Violet-detector-asic--20d442c3",
+      "image": "C2-subsystem/C2-N2-Violet-detector-asic--20d442c3.png",
+      "novelty": "N2",
+      "purpose": "detector-asic",
+      "source_path": "06-hardware-and-mechanical/asic/abc130/abc130_hw_valencia_20140203b.ppt",
+      "title": "Presentation: abc130 hw valencia 20140203b"
+    },
+    {
+      "color": "Violet",
+      "complexity": "C2",
+      "id": "C2-N2-Violet-detector-asic--940dbb63",
+      "image": "C2-subsystem/C2-N2-Violet-detector-asic--940dbb63.png",
+      "novelty": "N2",
+      "purpose": "detector-asic",
+      "source_path": "06-hardware-and-mechanical/asic/abc130/ABC130_SingleChip.pdf",
+      "title": "PDF document: ABC130 SingleChip"
+    },
+    {
+      "color": "Violet",
+      "complexity": "C3",
+      "id": "C3-N2-Violet-detector-asic--24c77fc1",
+      "image": "C3-integrated/C3-N2-Violet-detector-asic--24c77fc1.png",
+      "novelty": "N2",
+      "purpose": "detector-asic",
+      "source_path": "06-hardware-and-mechanical/asic/abc130/ABC130_testing_Bruce_20131210.pptx",
+      "title": "Presentation: ABC130 testing Bruce 20131210"
+    },
+    {
+      "color": "Violet",
+      "complexity": "C2",
+      "id": "C2-N2-Violet-detector-asic--2bf4a371",
+      "image": "C2-subsystem/C2-N2-Violet-detector-asic--2bf4a371.png",
+      "novelty": "N2",
+      "purpose": "detector-asic",
+      "source_path": "06-hardware-and-mechanical/asic/abcn/ABCN_ProgDec022010.pptx",
+      "title": "Presentation: ABCN ProgDec022010"
+    },
+    {
+      "color": "Violet",
+      "complexity": "C2",
+      "id": "C2-N2-Violet-detector-asic--1ca9e6c8",
+      "image": "C2-subsystem/C2-N2-Violet-detector-asic--1ca9e6c8.png",
+      "novelty": "N2",
+      "purpose": "detector-asic",
+      "source_path": "06-hardware-and-mechanical/asic/abcn/ABCnext1.1.pdf",
+      "title": "PDF document: ABCnext1.1"
+    },
+    {
+      "color": "Violet",
+      "complexity": "C2",
+      "id": "C2-N2-Violet-detector-asic--e26538b4",
+      "image": "C2-subsystem/C2-N2-Violet-detector-asic--e26538b4.png",
+      "novelty": "N2",
+      "purpose": "detector-asic",
+      "source_path": "06-hardware-and-mechanical/asic/bcc/BCC_Document.ppt",
+      "title": "Presentation: BCC Document"
+    },
+    {
+      "color": "Violet",
+      "complexity": "C2",
+      "id": "C2-N2-Violet-detector-asic--7702e0b6",
+      "image": "C2-subsystem/C2-N2-Violet-detector-asic--7702e0b6.png",
+      "novelty": "N2",
+      "purpose": "detector-asic",
+      "source_path": "06-hardware-and-mechanical/asic/bcc/BCC_Upgrade-Week_CERN_090224.pdf",
+      "title": "PDF document: BCC Upgrade Week CERN 090224"
+    },
+    {
+      "color": "Violet",
+      "complexity": "C2",
+      "id": "C2-N2-Violet-detector-asic--0fe3c022",
+      "image": "C2-subsystem/C2-N2-Violet-detector-asic--0fe3c022.png",
+      "novelty": "N2",
+      "purpose": "detector-asic",
+      "source_path": "06-hardware-and-mechanical/asic/bcc/BCC_Upgrade-Week_CERN_090224.ppt",
+      "title": "Presentation: BCC Upgrade Week CERN 090224"
+    },
+    {
+      "color": "Violet",
+      "complexity": "C2",
+      "id": "C2-N2-Violet-detector-asic--8f9f743b",
+      "image": "C2-subsystem/C2-N2-Violet-detector-asic--8f9f743b.png",
+      "novelty": "N2",
+      "purpose": "detector-asic",
+      "source_path": "06-hardware-and-mechanical/asic/bcc/twepp_poster.ppt",
+      "title": "Presentation: twepp poster"
+    },
+    {
+      "color": "Slate",
+      "complexity": "C1",
+      "id": "C1-N1-Slate-reference-guide--15a58832",
+      "image": "C1-foundational/C1-N1-Slate-reference-guide--15a58832.png",
+      "novelty": "N1",
+      "purpose": "reference-guide",
+      "source_path": "08-data-and-captures/data/Preliminary_Results_V2.pptx",
+      "title": "Presentation: Preliminary Results V2"
+    },
+    {
+      "color": "Slate",
+      "complexity": "C1",
+      "id": "C1-N1-Slate-reference-guide--e661da08",
+      "image": "C1-foundational/C1-N1-Slate-reference-guide--e661da08.png",
+      "novelty": "N1",
+      "purpose": "reference-guide",
+      "source_path": "01-documentation/docs/ACES_20110311.ppt",
+      "title": "Presentation: ACES 20110311"
+    },
+    {
+      "color": "Slate",
+      "complexity": "C1",
+      "id": "C1-N1-Slate-reference-guide--9655e9be",
+      "image": "C1-foundational/C1-N1-Slate-reference-guide--9655e9be.png",
+      "novelty": "N1",
+      "purpose": "reference-guide",
+      "source_path": "01-documentation/docs/amtp_diags_tdr_20171017.odp",
+      "title": "Presentation: amtp diags tdr 20171017"
+    },
+    {
+      "color": "Slate",
+      "complexity": "C1",
+      "id": "C1-N1-Slate-reference-guide--104de062",
+      "image": "C1-foundational/C1-N1-Slate-reference-guide--104de062.png",
+      "novelty": "N1",
+      "purpose": "reference-guide",
+      "source_path": "01-documentation/docs/amtp_diags_tdr_20171017.pdf",
+      "title": "PDF document: amtp diags tdr 20171017"
+    },
+    {
+      "color": "Slate",
+      "complexity": "C1",
+      "id": "C1-N1-Slate-reference-guide--ae82df23",
+      "image": "C1-foundational/C1-N1-Slate-reference-guide--ae82df23.png",
+      "novelty": "N1",
+      "purpose": "reference-guide",
+      "source_path": "01-documentation/docs/amtp_diags_tdr_20171017.pptx",
+      "title": "Presentation: amtp diags tdr 20171017"
+    },
+    {
+      "color": "Slate",
+      "complexity": "C1",
+      "id": "C1-N1-Slate-reference-guide--f5fd4c92",
+      "image": "C1-foundational/C1-N1-Slate-reference-guide--f5fd4c92.png",
+      "novelty": "N1",
+      "purpose": "reference-guide",
+      "source_path": "01-documentation/docs/amtp_diags_tdr_d.odp",
+      "title": "Presentation: amtp diags tdr d"
+    },
+    {
+      "color": "Slate",
+      "complexity": "C1",
+      "id": "C1-N1-Slate-reference-guide--642ac6ee",
+      "image": "C1-foundational/C1-N1-Slate-reference-guide--642ac6ee.png",
+      "novelty": "N1",
+      "purpose": "reference-guide",
+      "source_path": "01-documentation/docs/amtp_diags_tdr_d.pdf",
+      "title": "PDF document: amtp diags tdr d"
+    },
+    {
+      "color": "Slate",
+      "complexity": "C1",
+      "id": "C1-N1-Slate-reference-guide--3f824c8c",
+      "image": "C1-foundational/C1-N1-Slate-reference-guide--3f824c8c.png",
+      "novelty": "N1",
+      "purpose": "reference-guide",
+      "source_path": "01-documentation/docs/amtp_diags_tdr_d.pptx",
+      "title": "Presentation: amtp diags tdr d"
+    },
+    {
+      "color": "Cyan",
+      "complexity": "C4",
+      "id": "C4-N3-Cyan-detector-readout--bf8f823b",
+      "image": "C4-cross-domain/C4-N3-Cyan-detector-readout--bf8f823b.png",
+      "novelty": "N3",
+      "purpose": "detector-readout",
+      "source_path": "01-documentation/docs/Atlas_HSIODataFormat2.pdf",
+      "title": "PDF document: Atlas HSIODataFormat2"
+    },
+    {
+      "color": "Cyan",
+      "complexity": "C4",
+      "id": "C4-N3-Cyan-detector-readout--70a407ce",
+      "image": "C4-cross-domain/C4-N3-Cyan-detector-readout--70a407ce.png",
+      "novelty": "N3",
+      "purpose": "detector-readout",
+      "source_path": "01-documentation/docs/Atlas_HSIOOpcodeDev.pdf",
+      "title": "PDF document: Atlas HSIOOpcodeDev"
+    },
+    {
+      "color": "Violet",
+      "complexity": "C2",
+      "id": "C2-N2-Violet-detector-asic--cba3077c",
+      "image": "C2-subsystem/C2-N2-Violet-detector-asic--cba3077c.png",
+      "novelty": "N2",
+      "purpose": "detector-asic",
+      "source_path": "01-documentation/docs/AUW_DESY_2010_SCT_DAQ.ppt",
+      "title": "Presentation: AUW DESY 2010 SCT DAQ"
+    },
+    {
+      "color": "Violet",
+      "complexity": "C2",
+      "id": "C2-N2-Violet-detector-asic--8daebbe8",
+      "image": "C2-subsystem/C2-N2-Violet-detector-asic--8daebbe8.png",
+      "novelty": "N2",
+      "purpose": "detector-asic",
+      "source_path": "01-documentation/docs/AUW_DESY_2010_SCT_DAQ_Firmware.ppt",
+      "title": "Presentation: AUW DESY 2010 SCT DAQ Firmware"
+    },
+    {
+      "color": "Green",
+      "complexity": "C3",
+      "id": "C3-N3-Green-firmware-logic--ada4ee3a",
+      "image": "C3-integrated/C3-N3-Green-firmware-logic--ada4ee3a.png",
+      "novelty": "N3",
+      "purpose": "firmware-logic",
+      "source_path": "01-documentation/docs/BCM_FPGA_review_-_2011-05-05.pdf",
+      "title": "PDF document: BCM FPGA review 2011 05 05"
+    },
+    {
+      "color": "Green",
+      "complexity": "C3",
+      "id": "C3-N3-Green-firmware-logic--eb82b4d4",
+      "image": "C3-integrated/C3-N3-Green-firmware-logic--eb82b4d4.png",
+      "novelty": "N3",
+      "purpose": "firmware-logic",
+      "source_path": "01-documentation/docs/BCM_FPGA_review_-_2011-05-05.pptx",
+      "title": "Presentation: BCM FPGA review 2011 05 05"
+    },
+    {
+      "color": "Slate",
+      "complexity": "C1",
+      "id": "C1-N1-Slate-reference-guide--e5c07d5b",
+      "image": "C1-foundational/C1-N1-Slate-reference-guide--e5c07d5b.png",
+      "novelty": "N1",
+      "purpose": "reference-guide",
+      "source_path": "01-documentation/docs/BurstData_1353_1_71.pdf",
+      "title": "PDF document: BurstData 1353 1 71"
+    },
+    {
+      "color": "Violet",
+      "complexity": "C2",
+      "id": "C2-N2-Violet-detector-asic--bd073917",
+      "image": "C2-subsystem/C2-N2-Violet-detector-asic--bd073917.png",
+      "novelty": "N2",
+      "purpose": "detector-asic",
+      "source_path": "01-documentation/docs/cmos_daq_20140515.ppt",
+      "title": "Presentation: cmos daq 20140515"
+    },
+    {
+      "color": "Violet",
+      "complexity": "C2",
+      "id": "C2-N2-Violet-detector-asic--dc3e9573",
+      "image": "C2-subsystem/C2-N2-Violet-detector-asic--dc3e9573.png",
+      "novelty": "N2",
+      "purpose": "detector-asic",
+      "source_path": "01-documentation/docs/cmos_daq_20140515a.ppt",
+      "title": "Presentation: cmos daq 20140515a"
+    },
+    {
+      "color": "Slate",
+      "complexity": "C1",
+      "id": "C1-N1-Slate-reference-guide--c12d11e5",
+      "image": "C1-foundational/C1-N1-Slate-reference-guide--c12d11e5.png",
+      "novelty": "N1",
+      "purpose": "reference-guide",
+      "source_path": "01-documentation/docs/converted/ACES_20110311.pdf",
+      "title": "PDF document: ACES 20110311"
+    },
+    {
+      "color": "Slate",
+      "complexity": "C1",
+      "id": "C1-N1-Slate-reference-guide--8ed9ebcd",
+      "image": "C1-foundational/C1-N1-Slate-reference-guide--8ed9ebcd.png",
+      "novelty": "N1",
+      "purpose": "reference-guide",
+      "source_path": "01-documentation/docs/converted/amtp_diags_tdr_20171017.pdf",
+      "title": "PDF document: amtp diags tdr 20171017"
+    },
+    {
+      "color": "Slate",
+      "complexity": "C1",
+      "id": "C1-N1-Slate-reference-guide--2de595e2",
+      "image": "C1-foundational/C1-N1-Slate-reference-guide--2de595e2.png",
+      "novelty": "N1",
+      "purpose": "reference-guide",
+      "source_path": "01-documentation/docs/converted/amtp_diags_tdr_d.pdf",
+      "title": "PDF document: amtp diags tdr d"
+    },
+    {
+      "color": "Violet",
+      "complexity": "C2",
+      "id": "C2-N2-Violet-detector-asic--ac78f51f",
+      "image": "C2-subsystem/C2-N2-Violet-detector-asic--ac78f51f.png",
+      "novelty": "N2",
+      "purpose": "detector-asic",
+      "source_path": "01-documentation/docs/converted/AUW_DESY_2010_SCT_DAQ.pdf",
+      "title": "PDF document: AUW DESY 2010 SCT DAQ"
+    },
+    {
+      "color": "Violet",
+      "complexity": "C2",
+      "id": "C2-N2-Violet-detector-asic--2520a610",
+      "image": "C2-subsystem/C2-N2-Violet-detector-asic--2520a610.png",
+      "novelty": "N2",
+      "purpose": "detector-asic",
+      "source_path": "01-documentation/docs/converted/AUW_DESY_2010_SCT_DAQ_Firmware.pdf",
+      "title": "PDF document: AUW DESY 2010 SCT DAQ Firmware"
+    },
+    {
+      "color": "Green",
+      "complexity": "C3",
+      "id": "C3-N3-Green-firmware-logic--bfb0ac24",
+      "image": "C3-integrated/C3-N3-Green-firmware-logic--bfb0ac24.png",
+      "novelty": "N3",
+      "purpose": "firmware-logic",
+      "source_path": "01-documentation/docs/converted/BCM_FPGA_review_-_2011-05-05.pdf",
+      "title": "PDF document: BCM FPGA review 2011 05 05"
+    },
+    {
+      "color": "Violet",
+      "complexity": "C2",
+      "id": "C2-N2-Violet-detector-asic--4655a5a8",
+      "image": "C2-subsystem/C2-N2-Violet-detector-asic--4655a5a8.png",
+      "novelty": "N2",
+      "purpose": "detector-asic",
+      "source_path": "01-documentation/docs/converted/cmos_daq_20140515.pdf",
+      "title": "PDF document: cmos daq 20140515"
+    },
+    {
+      "color": "Violet",
+      "complexity": "C2",
+      "id": "C2-N2-Violet-detector-asic--6d2b605c",
+      "image": "C2-subsystem/C2-N2-Violet-detector-asic--6d2b605c.png",
+      "novelty": "N2",
+      "purpose": "detector-asic",
+      "source_path": "01-documentation/docs/converted/cmos_daq_20140515a.pdf",
+      "title": "PDF document: cmos daq 20140515a"
+    },
+    {
+      "color": "Amber",
+      "complexity": "C3",
+      "id": "C3-N1-Amber-clock-timing--5b125067",
+      "image": "C3-integrated/C3-N1-Amber-clock-timing--5b125067.png",
+      "novelty": "N1",
+      "purpose": "clock-timing",
+      "source_path": "01-documentation/docs/converted/FFTV_Document.pdf",
+      "title": "PDF document: FFTV Document"
+    },
+    {
+      "color": "Amber",
+      "complexity": "C3",
+      "id": "C3-N1-Amber-clock-timing--a4f653b7",
+      "image": "C3-integrated/C3-N1-Amber-clock-timing--a4f653b7.png",
+      "novelty": "N1",
+      "purpose": "clock-timing",
+      "source_path": "01-documentation/docs/converted/FFTV_test_results.pdf",
+      "title": "PDF document: FFTV test results"
+    },
+    {
+      "color": "Violet",
+      "complexity": "C2",
+      "id": "C2-N2-Violet-detector-asic--2188b218",
+      "image": "C2-subsystem/C2-N2-Violet-detector-asic--2188b218.png",
+      "novelty": "N2",
+      "purpose": "detector-asic",
+      "source_path": "01-documentation/docs/converted/FP420-DAQ.pdf",
+      "title": "PDF document: FP420 DAQ"
+    },
+    {
+      "color": "Cyan",
+      "complexity": "C3",
+      "id": "C3-N3-Cyan-detector-readout--e71c38df",
+      "image": "C3-integrated/C3-N3-Cyan-detector-readout--e71c38df.png",
+      "novelty": "N3",
+      "purpose": "detector-readout",
+      "source_path": "01-documentation/docs/converted/ITk_Meeting_2011-09-12.pdf",
+      "title": "PDF document: ITk Meeting 2011 09 12"
+    },
+    {
+      "color": "Violet",
+      "complexity": "C2",
+      "id": "C2-N3-Violet-detector-asic--1e05e630",
+      "image": "C2-subsystem/C2-N3-Violet-detector-asic--1e05e630.png",
+      "novelty": "N3",
+      "purpose": "detector-asic",
+      "source_path": "01-documentation/docs/converted/ITk_Strips_at_1MHz.pdf",
+      "title": "PDF document: ITk Strips at 1MHz"
+    },
+    {
+      "color": "Violet",
+      "complexity": "C2",
+      "id": "C2-N3-Violet-detector-asic--a1428e30",
+      "image": "C2-subsystem/C2-N3-Violet-detector-asic--a1428e30.png",
+      "novelty": "N3",
+      "purpose": "detector-asic",
+      "source_path": "01-documentation/docs/converted/ITk_Strips_at_1MHz_20140710.pdf",
+      "title": "PDF document: ITk Strips at 1MHz 20140710"
+    },
+    {
+      "color": "Violet",
+      "complexity": "C2",
+      "id": "C2-N3-Violet-detector-asic--b331ea79",
+      "image": "C2-subsystem/C2-N3-Violet-detector-asic--b331ea79.png",
+      "novelty": "N3",
+      "purpose": "detector-asic",
+      "source_path": "01-documentation/docs/converted/ITk_Strips_at_Higher_Rates_v0.01.pdf",
+      "title": "PDF document: ITk Strips at Higher Rates v0.01"
+    },
+    {
+      "color": "Violet",
+      "complexity": "C2",
+      "id": "C2-N3-Violet-detector-asic--ef936718",
+      "image": "C2-subsystem/C2-N3-Violet-detector-asic--ef936718.png",
+      "novelty": "N3",
+      "purpose": "detector-asic",
+      "source_path": "01-documentation/docs/converted/ITk_Strips_FELIX_Requirements_Draft2.pdf",
+      "title": "PDF document: ITk Strips FELIX Requirements Draft2"
+    },
+    {
+      "color": "Violet",
+      "complexity": "C2",
+      "id": "C2-N3-Violet-detector-asic--64146181",
+      "image": "C2-subsystem/C2-N3-Violet-detector-asic--64146181.png",
+      "novelty": "N3",
+      "purpose": "detector-asic",
+      "source_path": "01-documentation/docs/converted/ITk_Strips_Readout_20120508.pdf",
+      "title": "PDF document: ITk Strips Readout 20120508"
+    },
+    {
+      "color": "Cyan",
+      "complexity": "C3",
+      "id": "C3-N3-Cyan-detector-readout--71f01eef",
+      "image": "C3-integrated/C3-N3-Cyan-detector-readout--71f01eef.png",
+      "novelty": "N3",
+      "purpose": "detector-readout",
+      "source_path": "01-documentation/docs/converted/ITkW_1MHz_Star_20140909.pdf",
+      "title": "PDF document: ITkW 1MHz Star 20140909"
+    },
+    {
+      "color": "Cyan",
+      "complexity": "C3",
+      "id": "C3-N3-Cyan-detector-readout--530c53be",
+      "image": "C3-integrated/C3-N3-Cyan-detector-readout--530c53be.png",
+      "novelty": "N3",
+      "purpose": "detector-readout",
+      "source_path": "01-documentation/docs/converted/ITkW_1MHz_Star_20140909_Draft2.pdf",
+      "title": "PDF document: ITkW 1MHz Star 20140909 Draft2"
+    },
+    {
+      "color": "Cyan",
+      "complexity": "C3",
+      "id": "C3-N3-Cyan-detector-readout--eafcf850",
+      "image": "C3-integrated/C3-N3-Cyan-detector-readout--eafcf850.png",
+      "novelty": "N3",
+      "purpose": "detector-readout",
+      "source_path": "01-documentation/docs/converted/ITkW_FELIX_Reqs_20140909_Draft.pdf",
+      "title": "PDF document: ITkW FELIX Reqs 20140909 Draft"
+    },
+    {
+      "color": "Cyan",
+      "complexity": "C3",
+      "id": "C3-N3-Cyan-detector-readout--816b6dd2",
+      "image": "C3-integrated/C3-N3-Cyan-detector-readout--816b6dd2.png",
+      "novelty": "N3",
+      "purpose": "detector-readout",
+      "source_path": "01-documentation/docs/converted/ITkW_FELIX_Reqs_20140909_Draft2.pdf",
+      "title": "PDF document: ITkW FELIX Reqs 20140909 Draft2"
+    },
+    {
+      "color": "Slate",
+      "complexity": "C1",
+      "id": "C1-N1-Slate-reference-guide--4e8bbcf1",
+      "image": "C1-foundational/C1-N1-Slate-reference-guide--4e8bbcf1.png",
+      "novelty": "N1",
+      "purpose": "reference-guide",
+      "source_path": "01-documentation/docs/converted/L0L1_16_12_2010.pdf",
+      "title": "PDF document: L0L1 16 12 2010"
+    },
+    {
+      "color": "Slate",
+      "complexity": "C2",
+      "id": "C2-N1-Slate-hardware-design--bb9288fa",
+      "image": "C2-subsystem/C2-N1-Slate-hardware-design--bb9288fa.png",
+      "novelty": "N1",
+      "purpose": "hardware-design",
+      "source_path": "01-documentation/docs/converted/L1Track-UK_Hardware_20110613.pdf",
+      "title": "PDF document: L1Track UK Hardware 20110613"
+    },
+    {
+      "color": "Slate",
+      "complexity": "C1",
+      "id": "C1-N1-Slate-reference-guide--ea657e4a",
+      "image": "C1-foundational/C1-N1-Slate-reference-guide--ea657e4a.png",
+      "novelty": "N1",
+      "purpose": "reference-guide",
+      "source_path": "01-documentation/docs/converted/l1track_interfaces_tdaqweek_20130712.pdf",
+      "title": "PDF document: l1track interfaces tdaqweek 20130712"
+    },
+    {
+      "color": "Slate",
+      "complexity": "C1",
+      "id": "C1-N1-Slate-reference-guide--957eee3b",
+      "image": "C1-foundational/C1-N1-Slate-reference-guide--957eee3b.png",
+      "novelty": "N1",
+      "purpose": "reference-guide",
+      "source_path": "01-documentation/docs/converted/l1track_r3_distribution.pdf",
+      "title": "PDF document: l1track r3 distribution"
+    },
+    {
+      "color": "Slate",
+      "complexity": "C1",
+      "id": "C1-N1-Slate-reference-guide--6aa5f564",
+      "image": "C1-foundational/C1-N1-Slate-reference-guide--6aa5f564.png",
+      "novelty": "N1",
+      "purpose": "reference-guide",
+      "source_path": "01-documentation/docs/converted/l1track_r3_system_20130626.pdf",
+      "title": "PDF document: l1track r3 system 20130626"
+    },
+    {
+      "color": "Slate",
+      "complexity": "C1",
+      "id": "C1-N1-Slate-reference-guide--03359807",
+      "image": "C1-foundational/C1-N1-Slate-reference-guide--03359807.png",
+      "novelty": "N1",
+      "purpose": "reference-guide",
+      "source_path": "01-documentation/docs/converted/l1track_r3_system_201307.pdf",
+      "title": "PDF document: l1track r3 system 201307"
+    },
+    {
+      "color": "Slate",
+      "complexity": "C2",
+      "id": "C2-N1-Slate-hardware-design--8172ded4",
+      "image": "C2-subsystem/C2-N1-Slate-hardware-design--8172ded4.png",
+      "novelty": "N1",
+      "purpose": "hardware-design",
+      "source_path": "01-documentation/docs/converted/L1TrackUK-Hardware-20101104.pdf",
+      "title": "PDF document: L1TrackUK Hardware 20101104"
+    },
+    {
+      "color": "Amber",
+      "complexity": "C3",
+      "id": "C3-N1-Amber-clock-timing--112caf87",
+      "image": "C3-integrated/C3-N1-Amber-clock-timing--112caf87.png",
+      "novelty": "N1",
+      "purpose": "clock-timing",
+      "source_path": "01-documentation/docs/converted/latency_roi_l1track_auw_20120326.pdf",
+      "title": "PDF document: latency roi l1track auw 20120326"
+    },
+    {
+      "color": "Amber",
+      "complexity": "C3",
+      "id": "C3-N1-Amber-clock-timing--8fa2b1aa",
+      "image": "C3-integrated/C3-N1-Amber-clock-timing--8fa2b1aa.png",
+      "novelty": "N1",
+      "purpose": "clock-timing",
+      "source_path": "01-documentation/docs/converted/latency_studies_for_roi-based_l1track.pdf",
+      "title": "PDF document: latency studies for roi based l1track"
+    },
+    {
+      "color": "Slate",
+      "complexity": "C1",
+      "id": "C1-N1-Slate-reference-guide--7eec543c",
+      "image": "C1-foundational/C1-N1-Slate-reference-guide--7eec543c.png",
+      "novelty": "N1",
+      "purpose": "reference-guide",
+      "source_path": "01-documentation/docs/converted/Lightversionissues_05.pdf",
+      "title": "PDF document: Lightversionissues 05"
+    },
+    {
+      "color": "Slate",
+      "complexity": "C1",
+      "id": "C1-N1-Slate-reference-guide--7ca4a671",
+      "image": "C1-foundational/C1-N1-Slate-reference-guide--7ca4a671.png",
+      "novelty": "N1",
+      "purpose": "reference-guide",
+      "source_path": "01-documentation/docs/converted/R3_Full_Flow.pdf",
+      "title": "PDF document: R3 Full Flow"
+    },
+    {
+      "color": "Amber",
+      "complexity": "C3",
+      "id": "C3-N1-Amber-clock-timing--d146ad98",
+      "image": "C3-integrated/C3-N1-Amber-clock-timing--d146ad98.png",
+      "novelty": "N1",
+      "purpose": "clock-timing",
+      "source_path": "01-documentation/docs/converted/r3_latency_calc.pdf",
+      "title": "PDF document: r3 latency calc"
+    },
+    {
+      "color": "Green",
+      "complexity": "C3",
+      "id": "C3-N3-Green-firmware-logic--a4c971a0",
+      "image": "C3-integrated/C3-N3-Green-firmware-logic--a4c971a0.png",
+      "novelty": "N3",
+      "purpose": "firmware-logic",
+      "source_path": "01-documentation/docs/converted/slac_firmware.pdf",
+      "title": "PDF document: slac firmware"
+    },
+    {
+      "color": "Slate",
+      "complexity": "C2",
+      "id": "C2-N1-Slate-hardware-design--073271cc",
+      "image": "C2-subsystem/C2-N1-Slate-hardware-design--073271cc.png",
+      "novelty": "N1",
+      "purpose": "hardware-design",
+      "source_path": "01-documentation/docs/converted/TrackTrig_Hardware_DAQ.pdf",
+      "title": "PDF document: TrackTrig Hardware DAQ"
+    },
+    {
+      "color": "Slate",
+      "complexity": "C2",
+      "id": "C2-N1-Slate-hardware-design--4f11d526",
+      "image": "C2-subsystem/C2-N1-Slate-hardware-design--4f11d526.png",
+      "novelty": "N1",
+      "purpose": "hardware-design",
+      "source_path": "01-documentation/docs/converted/TrackTrig_Hardware_DAQ_Nikhef.pdf",
+      "title": "PDF document: TrackTrig Hardware DAQ Nikhef"
+    },
+    {
+      "color": "Slate",
+      "complexity": "C2",
+      "id": "C2-N1-Slate-hardware-design--dc0715ca",
+      "image": "C2-subsystem/C2-N1-Slate-hardware-design--dc0715ca.png",
+      "novelty": "N1",
+      "purpose": "hardware-design",
+      "source_path": "01-documentation/docs/converted/TrackTrig_Hardware_DAQ_Nikhef_Nikos_Update.pdf",
+      "title": "PDF document: TrackTrig Hardware DAQ Nikhef Nikos Update"
+    },
+    {
+      "color": "Slate",
+      "complexity": "C1",
+      "id": "C1-N1-Slate-reference-guide--87cd619d",
+      "image": "C1-foundational/C1-N1-Slate-reference-guide--87cd619d.png",
+      "novelty": "N1",
+      "purpose": "reference-guide",
+      "source_path": "01-documentation/docs/converted/TT_AUW_20091112.pdf",
+      "title": "PDF document: TT AUW 20091112"
+    },
+    {
+      "color": "Slate",
+      "complexity": "C1",
+      "id": "C1-N1-Slate-reference-guide--97321767",
+      "image": "C1-foundational/C1-N1-Slate-reference-guide--97321767.png",
+      "novelty": "N1",
+      "purpose": "reference-guide",
+      "source_path": "01-documentation/docs/converted/TT_Overview_AUW_2009-11.pdf",
+      "title": "PDF document: TT Overview AUW 2009 11"
+    },
+    {
+      "color": "Cyan",
+      "complexity": "C4",
+      "id": "C4-N3-Cyan-detector-readout--34efa7ce",
+      "image": "C4-cross-domain/C4-N3-Cyan-detector-readout--34efa7ce.png",
+      "novelty": "N3",
+      "purpose": "detector-readout",
+      "source_path": "01-documentation/docs/FELIX_Phase2_firmware_specs.pdf",
+      "title": "PDF document: FELIX Phase2 firmware specs"
+    },
+    {
+      "color": "Amber",
+      "complexity": "C3",
+      "id": "C3-N1-Amber-clock-timing--5aeb1852",
+      "image": "C3-integrated/C3-N1-Amber-clock-timing--5aeb1852.png",
+      "novelty": "N1",
+      "purpose": "clock-timing",
+      "source_path": "01-documentation/docs/FFTV_Document.pdf",
+      "title": "PDF document: FFTV Document"
+    },
+    {
+      "color": "Violet",
+      "complexity": "C2",
+      "id": "C2-N2-Violet-detector-asic--3464c9e1",
+      "image": "C2-subsystem/C2-N2-Violet-detector-asic--3464c9e1.png",
+      "novelty": "N2",
+      "purpose": "detector-asic",
+      "source_path": "01-documentation/docs/FP420-DAQ.ppt",
+      "title": "Presentation: FP420 DAQ"
+    },
+    {
+      "color": "Cyan",
+      "complexity": "C3",
+      "id": "C3-N3-Cyan-detector-readout--89db3350",
+      "image": "C3-integrated/C3-N3-Cyan-detector-readout--89db3350.png",
+      "novelty": "N3",
+      "purpose": "detector-readout",
+      "source_path": "01-documentation/docs/hsioif2_hsio_interface_top_1.pdf",
+      "title": "PDF document: hsioif2 hsio interface top 1"
+    },
+    {
+      "color": "Rose",
+      "complexity": "C4",
+      "id": "C4-N4-Rose-analysis-evidence--a94473e5",
+      "image": "C4-cross-domain/C4-N4-Rose-analysis-evidence--a94473e5.png",
+      "novelty": "N4",
+      "purpose": "analysis-evidence",
+      "source_path": "01-documentation/docs/Hypothesis_documentation.pdf",
+      "title": "PDF document: Hypothesis documentation"
+    },
+    {
+      "color": "Amber",
+      "complexity": "C3",
+      "id": "C3-N3-Amber-clock-timing--6a534f86",
+      "image": "C3-integrated/C3-N3-Amber-clock-timing--6a534f86.png",
+      "novelty": "N3",
+      "purpose": "clock-timing",
+      "source_path": "01-documentation/docs/itk_daq_requirements_MattComments_20171003.pdf",
+      "title": "PDF document: itk daq requirements MattComments 20171003"
+    },
+    {
+      "color": "Cyan",
+      "complexity": "C3",
+      "id": "C3-N3-Cyan-detector-readout--ec683ded",
+      "image": "C3-integrated/C3-N3-Cyan-detector-readout--ec683ded.png",
+      "novelty": "N3",
+      "purpose": "detector-readout",
+      "source_path": "01-documentation/docs/ITk_Meeting_2011-09-12.ppt",
+      "title": "Presentation: ITk Meeting 2011 09 12"
+    },
+    {
+      "color": "Violet",
+      "complexity": "C2",
+      "id": "C2-N3-Violet-detector-asic--a0989510",
+      "image": "C2-subsystem/C2-N3-Violet-detector-asic--a0989510.png",
+      "novelty": "N3",
+      "purpose": "detector-asic",
+      "source_path": "01-documentation/docs/ITk_Strips_at_1MHz.pdf",
+      "title": "PDF document: ITk Strips at 1MHz"
+    },
+    {
+      "color": "Violet",
+      "complexity": "C2",
+      "id": "C2-N3-Violet-detector-asic--f69dbc7f",
+      "image": "C2-subsystem/C2-N3-Violet-detector-asic--f69dbc7f.png",
+      "novelty": "N3",
+      "purpose": "detector-asic",
+      "source_path": "01-documentation/docs/ITk_Strips_at_Higher_Rates_v0.01.pdf",
+      "title": "PDF document: ITk Strips at Higher Rates v0.01"
+    },
+    {
+      "color": "Violet",
+      "complexity": "C2",
+      "id": "C2-N3-Violet-detector-asic--9d096271",
+      "image": "C2-subsystem/C2-N3-Violet-detector-asic--9d096271.png",
+      "novelty": "N3",
+      "purpose": "detector-asic",
+      "source_path": "01-documentation/docs/ITk_Strips_Readout_20120508.ppt",
+      "title": "Presentation: ITk Strips Readout 20120508"
+    },
+    {
+      "color": "Cyan",
+      "complexity": "C3",
+      "id": "C3-N3-Cyan-detector-readout--d96f1cbc",
+      "image": "C3-integrated/C3-N3-Cyan-detector-readout--d96f1cbc.png",
+      "novelty": "N3",
+      "purpose": "detector-readout",
+      "source_path": "01-documentation/docs/ITkW_1MHz_Star_20140909.ppt",
+      "title": "Presentation: ITkW 1MHz Star 20140909"
+    },
+    {
+      "color": "Cyan",
+      "complexity": "C3",
+      "id": "C3-N3-Cyan-detector-readout--c05674e2",
+      "image": "C3-integrated/C3-N3-Cyan-detector-readout--c05674e2.png",
+      "novelty": "N3",
+      "purpose": "detector-readout",
+      "source_path": "01-documentation/docs/ITkW_1MHz_Star_20140909_Draft2.ppt",
+      "title": "Presentation: ITkW 1MHz Star 20140909 Draft2"
+    },
+    {
+      "color": "Cyan",
+      "complexity": "C3",
+      "id": "C3-N3-Cyan-detector-readout--f7999796",
+      "image": "C3-integrated/C3-N3-Cyan-detector-readout--f7999796.png",
+      "novelty": "N3",
+      "purpose": "detector-readout",
+      "source_path": "01-documentation/docs/ITkW_FELIX_Reqs_20140909_Draft.ppt",
+      "title": "Presentation: ITkW FELIX Reqs 20140909 Draft"
+    },
+    {
+      "color": "Cyan",
+      "complexity": "C3",
+      "id": "C3-N3-Cyan-detector-readout--13d56504",
+      "image": "C3-integrated/C3-N3-Cyan-detector-readout--13d56504.png",
+      "novelty": "N3",
+      "purpose": "detector-readout",
+      "source_path": "01-documentation/docs/ITkW_FELIX_Reqs_20140909_Draft2.ppt",
+      "title": "Presentation: ITkW FELIX Reqs 20140909 Draft2"
+    },
+    {
+      "color": "Slate",
+      "complexity": "C1",
+      "id": "C1-N1-Slate-reference-guide--cdc7cb59",
+      "image": "C1-foundational/C1-N1-Slate-reference-guide--cdc7cb59.png",
+      "novelty": "N1",
+      "purpose": "reference-guide",
+      "source_path": "01-documentation/docs/L0L1_16_12_2010.pptx",
+      "title": "Presentation: L0L1 16 12 2010"
+    },
+    {
+      "color": "Slate",
+      "complexity": "C2",
+      "id": "C2-N1-Slate-hardware-design--dda7d001",
+      "image": "C2-subsystem/C2-N1-Slate-hardware-design--dda7d001.png",
+      "novelty": "N1",
+      "purpose": "hardware-design",
+      "source_path": "01-documentation/docs/L1Track-UK_Hardware_20110613.ppt",
+      "title": "Presentation: L1Track UK Hardware 20110613"
+    },
+    {
+      "color": "Slate",
+      "complexity": "C1",
+      "id": "C1-N1-Slate-reference-guide--400451e9",
+      "image": "C1-foundational/C1-N1-Slate-reference-guide--400451e9.png",
+      "novelty": "N1",
+      "purpose": "reference-guide",
+      "source_path": "01-documentation/docs/l1track_interfaces_tdaqweek_20130712.ppt",
+      "title": "Presentation: l1track interfaces tdaqweek 20130712"
+    },
+    {
+      "color": "Slate",
+      "complexity": "C1",
+      "id": "C1-N1-Slate-reference-guide--2c92f0a0",
+      "image": "C1-foundational/C1-N1-Slate-reference-guide--2c92f0a0.png",
+      "novelty": "N1",
+      "purpose": "reference-guide",
+      "source_path": "01-documentation/docs/l1track_r3_system_20130626.ppt",
+      "title": "Presentation: l1track r3 system 20130626"
+    },
+    {
+      "color": "Slate",
+      "complexity": "C1",
+      "id": "C1-N1-Slate-reference-guide--2fa7edfa",
+      "image": "C1-foundational/C1-N1-Slate-reference-guide--2fa7edfa.png",
+      "novelty": "N1",
+      "purpose": "reference-guide",
+      "source_path": "01-documentation/docs/l1track_r3_system_201307.ppt",
+      "title": "Presentation: l1track r3 system 201307"
+    },
+    {
+      "color": "Slate",
+      "complexity": "C2",
+      "id": "C2-N1-Slate-hardware-design--b0ee250b",
+      "image": "C2-subsystem/C2-N1-Slate-hardware-design--b0ee250b.png",
+      "novelty": "N1",
+      "purpose": "hardware-design",
+      "source_path": "01-documentation/docs/L1TrackUK-Hardware-20101104.ppt",
+      "title": "Presentation: L1TrackUK Hardware 20101104"
+    },
+    {
+      "color": "Amber",
+      "complexity": "C3",
+      "id": "C3-N1-Amber-clock-timing--a720f5fb",
+      "image": "C3-integrated/C3-N1-Amber-clock-timing--a720f5fb.png",
+      "novelty": "N1",
+      "purpose": "clock-timing",
+      "source_path": "01-documentation/docs/latency_roi_l1track_auw_20120326.ppt",
+      "title": "Presentation: latency roi l1track auw 20120326"
+    },
+    {
+      "color": "Amber",
+      "complexity": "C3",
+      "id": "C3-N1-Amber-clock-timing--5bd10e65",
+      "image": "C3-integrated/C3-N1-Amber-clock-timing--5bd10e65.png",
+      "novelty": "N1",
+      "purpose": "clock-timing",
+      "source_path": "01-documentation/docs/latency_studies_for_roi-based_l1track.ppt",
+      "title": "Presentation: latency studies for roi based l1track"
+    },
+    {
+      "color": "Slate",
+      "complexity": "C1",
+      "id": "C1-N1-Slate-reference-guide--46b141ae",
+      "image": "C1-foundational/C1-N1-Slate-reference-guide--46b141ae.png",
+      "novelty": "N1",
+      "purpose": "reference-guide",
+      "source_path": "01-documentation/docs/Lightversionissues_05.ppt",
+      "title": "Presentation: Lightversionissues 05"
+    },
+    {
+      "color": "Violet",
+      "complexity": "C2",
+      "id": "C2-N2-Violet-detector-asic--1af0d9a5",
+      "image": "C2-subsystem/C2-N2-Violet-detector-asic--1af0d9a5.png",
+      "novelty": "N2",
+      "purpose": "detector-asic",
+      "source_path": "01-documentation/docs/mitch_StripsRO_Architecture_1.pdf",
+      "title": "PDF document: mitch StripsRO Architecture 1"
+    },
+    {
+      "color": "Slate",
+      "complexity": "C1",
+      "id": "C1-N1-Slate-reference-guide--205335ec",
+      "image": "C1-foundational/C1-N1-Slate-reference-guide--205335ec.png",
+      "novelty": "N1",
+      "purpose": "reference-guide",
+      "source_path": "01-documentation/docs/Notes on 01 December 2010.pdf",
+      "title": "PDF document: Notes on 01 December 2010"
+    },
+    {
+      "color": "Slate",
+      "complexity": "C1",
+      "id": "C1-N1-Slate-reference-guide--899e40ed",
+      "image": "C1-foundational/C1-N1-Slate-reference-guide--899e40ed.png",
+      "novelty": "N1",
+      "purpose": "reference-guide",
+      "source_path": "01-documentation/docs/R3_Full_Flow.ppt",
+      "title": "Presentation: R3 Full Flow"
+    },
+    {
+      "color": "Green",
+      "complexity": "C3",
+      "id": "C3-N3-Green-firmware-logic--7dd987b0",
+      "image": "C3-integrated/C3-N3-Green-firmware-logic--7dd987b0.png",
+      "novelty": "N3",
+      "purpose": "firmware-logic",
+      "source_path": "01-documentation/docs/slac_firmware.pdf",
+      "title": "PDF document: slac firmware"
+    },
+    {
+      "color": "Green",
+      "complexity": "C3",
+      "id": "C3-N3-Green-firmware-logic--467d6155",
+      "image": "C3-integrated/C3-N3-Green-firmware-logic--467d6155.png",
+      "novelty": "N3",
+      "purpose": "firmware-logic",
+      "source_path": "01-documentation/docs/slac_firmware.ppt",
+      "title": "Presentation: slac firmware"
+    },
+    {
+      "color": "Cyan",
+      "complexity": "C3",
+      "id": "C3-N3-Cyan-detector-readout--5b9181fe",
+      "image": "C3-integrated/C3-N3-Cyan-detector-readout--5b9181fe.png",
+      "novelty": "N3",
+      "purpose": "detector-readout",
+      "source_path": "01-documentation/docs/tdr_readout_control_common.pdf",
+      "title": "PDF document: tdr readout control common"
+    },
+    {
+      "color": "Violet",
+      "complexity": "C2",
+      "id": "C2-N2-Violet-detector-asic--5d5e4129",
+      "image": "C2-subsystem/C2-N2-Violet-detector-asic--5d5e4129.png",
+      "novelty": "N2",
+      "purpose": "detector-asic",
+      "source_path": "01-documentation/docs/tdr_readout_control_strips.pdf",
+      "title": "PDF document: tdr readout control strips"
+    },
+    {
+      "color": "Amber",
+      "complexity": "C3",
+      "id": "C3-N1-Amber-clock-timing--1a26013f",
+      "image": "C3-integrated/C3-N1-Amber-clock-timing--1a26013f.png",
+      "novelty": "N1",
+      "purpose": "clock-timing",
+      "source_path": "01-documentation/docs/tim/fdr/fdr_Firmware.ppt",
+      "title": "Presentation: fdr Firmware"
+    },
+    {
+      "color": "Amber",
+      "complexity": "C3",
+      "id": "C3-N1-Amber-clock-timing--bc9187f5",
+      "image": "C3-integrated/C3-N1-Amber-clock-timing--bc9187f5.png",
+      "novelty": "N1",
+      "purpose": "clock-timing",
+      "source_path": "01-documentation/docs/tim/fdr/fdr_Interfaces_ROD_Crate.ppt",
+      "title": "Presentation: fdr Interfaces ROD Crate"
+    },
+    {
+      "color": "Amber",
+      "complexity": "C3",
+      "id": "C3-N1-Amber-clock-timing--49964729",
+      "image": "C3-integrated/C3-N1-Amber-clock-timing--49964729.png",
+      "novelty": "N1",
+      "purpose": "clock-timing",
+      "source_path": "01-documentation/docs/tim/fdr/fdr_Resonant_Triggers.ppt",
+      "title": "Presentation: fdr Resonant Triggers"
+    },
+    {
+      "color": "Amber",
+      "complexity": "C3",
+      "id": "C3-N1-Amber-clock-timing--c7a16db3",
+      "image": "C3-integrated/C3-N1-Amber-clock-timing--c7a16db3.png",
+      "novelty": "N1",
+      "purpose": "clock-timing",
+      "source_path": "01-documentation/docs/tim/fdr/fdr_schedule.pdf",
+      "title": "PDF document: fdr schedule"
+    },
+    {
+      "color": "Amber",
+      "complexity": "C3",
+      "id": "C3-N1-Amber-clock-timing--ffc07d4d",
+      "image": "C3-integrated/C3-N1-Amber-clock-timing--ffc07d4d.png",
+      "novelty": "N1",
+      "purpose": "clock-timing",
+      "source_path": "01-documentation/docs/tim/fdr/fdr_tim_changes_2_3a_3b.ppt",
+      "title": "Presentation: fdr tim changes 2 3a 3b"
+    },
+    {
+      "color": "Amber",
+      "complexity": "C3",
+      "id": "C3-N1-Amber-clock-timing--f24c89a5",
+      "image": "C3-integrated/C3-N1-Amber-clock-timing--f24c89a5.png",
+      "novelty": "N1",
+      "purpose": "clock-timing",
+      "source_path": "01-documentation/docs/tim/fdr/jh_tim_prr_tests.ppt",
+      "title": "Presentation: jh tim prr tests"
+    },
+    {
+      "color": "Amber",
+      "complexity": "C3",
+      "id": "C3-N1-Amber-clock-timing--272ce76e",
+      "image": "C3-integrated/C3-N1-Amber-clock-timing--272ce76e.png",
+      "novelty": "N1",
+      "purpose": "clock-timing",
+      "source_path": "01-documentation/docs/tim/fdr/SCT_system_UCI.pdf",
+      "title": "PDF document: SCT system UCI"
+    },
+    {
+      "color": "Amber",
+      "complexity": "C2",
+      "id": "C2-N1-Amber-clock-timing--7e029a77",
+      "image": "C2-subsystem/C2-N1-Amber-clock-timing--7e029a77.png",
+      "novelty": "N1",
+      "purpose": "clock-timing",
+      "source_path": "01-documentation/docs/tim/fdr/TIM-FDR-mp-1_Overview-2.ppt",
+      "title": "Presentation: TIM FDR mp 1 Overview 2"
+    },
+    {
+      "color": "Amber",
+      "complexity": "C3",
+      "id": "C3-N1-Amber-clock-timing--a4b3405c",
+      "image": "C3-integrated/C3-N1-Amber-clock-timing--a4b3405c.png",
+      "novelty": "N1",
+      "purpose": "clock-timing",
+      "source_path": "01-documentation/docs/tim/fdr/TIM-FDR-mp-2_Hardware-2.ppt",
+      "title": "Presentation: TIM FDR mp 2 Hardware 2"
+    },
+    {
+      "color": "Amber",
+      "complexity": "C3",
+      "id": "C3-N1-Amber-clock-timing--34ddaa00",
+      "image": "C3-integrated/C3-N1-Amber-clock-timing--34ddaa00.png",
+      "novelty": "N1",
+      "purpose": "clock-timing",
+      "source_path": "01-documentation/docs/tim/fdr/TIM-FDR-mp-3_PCB-Layout-2.ppt",
+      "title": "Presentation: TIM FDR mp 3 PCB Layout 2"
+    },
+    {
+      "color": "Amber",
+      "complexity": "C3",
+      "id": "C3-N1-Amber-clock-timing--d23b74a6",
+      "image": "C3-integrated/C3-N1-Amber-clock-timing--d23b74a6.png",
+      "novelty": "N1",
+      "purpose": "clock-timing",
+      "source_path": "01-documentation/docs/tim/fdr/TIM-FDR-mp-4_TTCrm-vs-TTCrq-2.ppt",
+      "title": "Presentation: TIM FDR mp 4 TTCrm vs TTCrq 2"
+    },
+    {
+      "color": "Amber",
+      "complexity": "C3",
+      "id": "C3-N1-Amber-clock-timing--83873007",
+      "image": "C3-integrated/C3-N1-Amber-clock-timing--83873007.png",
+      "novelty": "N1",
+      "purpose": "clock-timing",
+      "source_path": "01-documentation/docs/tim/fdr/TIM-FDR-mp-5_Timing-and-Jitter-2.ppt",
+      "title": "Presentation: TIM FDR mp 5 Timing and Jitter 2"
+    },
+    {
+      "color": "Amber",
+      "complexity": "C3",
+      "id": "C3-N1-Amber-clock-timing--bcb6ff95",
+      "image": "C3-integrated/C3-N1-Amber-clock-timing--bcb6ff95.png",
+      "novelty": "N1",
+      "purpose": "clock-timing",
+      "source_path": "01-documentation/docs/tim/fdr/TIM-FDR-mp-6_Costs-Estimate-2.ppt",
+      "title": "Presentation: TIM FDR mp 6 Costs Estimate 2"
+    },
+    {
+      "color": "Amber",
+      "complexity": "C3",
+      "id": "C3-N1-Amber-clock-timing--1a40e3d4",
+      "image": "C3-integrated/C3-N1-Amber-clock-timing--1a40e3d4.png",
+      "novelty": "N1",
+      "purpose": "clock-timing",
+      "source_path": "01-documentation/docs/tim/fdr/TIM_interfaceTTC.ppt",
+      "title": "Presentation: TIM interfaceTTC"
+    },
+    {
+      "color": "Amber",
+      "complexity": "C3",
+      "id": "C3-N1-Amber-clock-timing--fd63af3b",
+      "image": "C3-integrated/C3-N1-Amber-clock-timing--fd63af3b.png",
+      "novelty": "N1",
+      "purpose": "clock-timing",
+      "source_path": "01-documentation/docs/tim/fdr/TIM_L1A_latency.ppt",
+      "title": "Presentation: TIM L1A latency"
+    },
+    {
+      "color": "Amber",
+      "complexity": "C3",
+      "id": "C3-N1-Amber-clock-timing--a57108f2",
+      "image": "C3-integrated/C3-N1-Amber-clock-timing--a57108f2.png",
+      "novelty": "N1",
+      "purpose": "clock-timing",
+      "source_path": "01-documentation/docs/tim/fdr/TIM_requirements.ppt",
+      "title": "Presentation: TIM requirements"
+    },
+    {
+      "color": "Amber",
+      "complexity": "C3",
+      "id": "C3-N1-Amber-clock-timing--866f0c66",
+      "image": "C3-integrated/C3-N1-Amber-clock-timing--866f0c66.png",
+      "novelty": "N1",
+      "purpose": "clock-timing",
+      "source_path": "01-documentation/docs/tim/fdr/TIM_testsoftware.ppt",
+      "title": "Presentation: TIM testsoftware"
+    },
+    {
+      "color": "Amber",
+      "complexity": "C3",
+      "id": "C3-N1-Amber-clock-timing--721f0580",
+      "image": "C3-integrated/C3-N1-Amber-clock-timing--721f0580.png",
+      "novelty": "N1",
+      "purpose": "clock-timing",
+      "source_path": "01-documentation/docs/tim/FFTV_Document.pdf",
+      "title": "PDF document: FFTV Document"
+    },
+    {
+      "color": "Amber",
+      "complexity": "C2",
+      "id": "C2-N1-Amber-clock-timing--9b97468b",
+      "image": "C2-subsystem/C2-N1-Amber-clock-timing--9b97468b.png",
+      "novelty": "N1",
+      "purpose": "clock-timing",
+      "source_path": "01-documentation/docs/tim/Production_TIM_LECC2004_Paper.pdf",
+      "title": "PDF document: Production TIM LECC2004 Paper"
+    },
+    {
+      "color": "Amber",
+      "complexity": "C2",
+      "id": "C2-N1-Amber-clock-timing--e617cd55",
+      "image": "C2-subsystem/C2-N1-Amber-clock-timing--e617cd55.png",
+      "novelty": "N1",
+      "purpose": "clock-timing",
+      "source_path": "01-documentation/docs/tim/Production_TIM_LECC2004_Talk.pdf",
+      "title": "PDF document: Production TIM LECC2004 Talk"
+    },
+    {
+      "color": "Amber",
+      "complexity": "C3",
+      "id": "C3-N1-Amber-clock-timing--7a4cabea",
+      "image": "C3-integrated/C3-N1-Amber-clock-timing--7a4cabea.png",
+      "novelty": "N1",
+      "purpose": "clock-timing",
+      "source_path": "01-documentation/docs/tim/SCT_Busy_Flow.pdf",
+      "title": "PDF document: SCT Busy Flow"
+    },
+    {
+      "color": "Amber",
+      "complexity": "C3",
+      "id": "C3-N1-Amber-clock-timing--1716c5c7",
+      "image": "C3-integrated/C3-N1-Amber-clock-timing--1716c5c7.png",
+      "novelty": "N1",
+      "purpose": "clock-timing",
+      "source_path": "01-documentation/docs/tim/SCT_Partition_TTC_Busy.pdf",
+      "title": "PDF document: SCT Partition TTC Busy"
+    },
+    {
+      "color": "Amber",
+      "complexity": "C2",
+      "id": "C2-N1-Amber-clock-timing--39711f81",
+      "image": "C2-subsystem/C2-N1-Amber-clock-timing--39711f81.png",
+      "novelty": "N1",
+      "purpose": "clock-timing",
+      "source_path": "01-documentation/docs/tim/TIM+CLOAC_paper1.pdf",
+      "title": "PDF document: TIM+CLOAC paper1"
+    },
+    {
+      "color": "Amber",
+      "complexity": "C3",
+      "id": "C3-N1-Amber-clock-timing--f07e4c22",
+      "image": "C3-integrated/C3-N1-Amber-clock-timing--f07e4c22.png",
+      "novelty": "N1",
+      "purpose": "clock-timing",
+      "source_path": "01-documentation/docs/tim/TIM-1_LEB-2001_paper.pdf",
+      "title": "PDF document: TIM 1 LEB 2001 paper"
+    },
+    {
+      "color": "Amber",
+      "complexity": "C3",
+      "id": "C3-N1-Amber-clock-timing--8505a9ce",
+      "image": "C3-integrated/C3-N1-Amber-clock-timing--8505a9ce.png",
+      "novelty": "N1",
+      "purpose": "clock-timing",
+      "source_path": "01-documentation/docs/tim/TIM-2_clocks.pdf",
+      "title": "PDF document: TIM 2 clocks"
+    },
+    {
+      "color": "Amber",
+      "complexity": "C3",
+      "id": "C3-N1-Amber-clock-timing--87f46444",
+      "image": "C3-integrated/C3-N1-Amber-clock-timing--87f46444.png",
+      "novelty": "N1",
+      "purpose": "clock-timing",
+      "source_path": "01-documentation/docs/tim/TIM-RD-50ns_delay.pdf",
+      "title": "PDF document: TIM RD 50ns delay"
+    },
+    {
+      "color": "Amber",
+      "complexity": "C3",
+      "id": "C3-N1-Amber-clock-timing--32adb42d",
+      "image": "C3-integrated/C3-N1-Amber-clock-timing--32adb42d.png",
+      "novelty": "N1",
+      "purpose": "clock-timing",
+      "source_path": "01-documentation/docs/tim/TIM-WR-50ns_delay.pdf",
+      "title": "PDF document: TIM WR 50ns delay"
+    },
+    {
+      "color": "Amber",
+      "complexity": "C3",
+      "id": "C3-N1-Amber-clock-timing--cde48469",
+      "image": "C3-integrated/C3-N1-Amber-clock-timing--cde48469.png",
+      "novelty": "N1",
+      "purpose": "clock-timing",
+      "source_path": "01-documentation/docs/tim/TIM0_func_pic_2002.pdf",
+      "title": "PDF document: TIM0 func pic 2002"
+    },
+    {
+      "color": "Amber",
+      "complexity": "C3",
+      "id": "C3-N1-Amber-clock-timing--585cf64e",
+      "image": "C3-integrated/C3-N1-Amber-clock-timing--585cf64e.png",
+      "novelty": "N1",
+      "purpose": "clock-timing",
+      "source_path": "01-documentation/docs/tim/TIM3_FPGAs-versus-ICs-4.pdf",
+      "title": "PDF document: TIM3 FPGAs versus ICs 4"
+    },
+    {
+      "color": "Amber",
+      "complexity": "C3",
+      "id": "C3-N1-Amber-clock-timing--4693b63a",
+      "image": "C3-integrated/C3-N1-Amber-clock-timing--4693b63a.png",
+      "novelty": "N1",
+      "purpose": "clock-timing",
+      "source_path": "01-documentation/docs/tim/TIM3_func_layout.pdf",
+      "title": "PDF document: TIM3 func layout"
+    },
+    {
+      "color": "Amber",
+      "complexity": "C3",
+      "id": "C3-N1-Amber-clock-timing--335875a8",
+      "image": "C3-integrated/C3-N1-Amber-clock-timing--335875a8.png",
+      "novelty": "N1",
+      "purpose": "clock-timing",
+      "source_path": "01-documentation/docs/tim/TIM3A_Clock_Flow.pdf",
+      "title": "PDF document: TIM3A Clock Flow"
+    },
+    {
+      "color": "Amber",
+      "complexity": "C3",
+      "id": "C3-N1-Amber-clock-timing--3c37f14c",
+      "image": "C3-integrated/C3-N1-Amber-clock-timing--3c37f14c.png",
+      "novelty": "N1",
+      "purpose": "clock-timing",
+      "source_path": "01-documentation/docs/tim/TIM3A_func_pic.pdf",
+      "title": "PDF document: TIM3A func pic"
+    },
+    {
+      "color": "Amber",
+      "complexity": "C3",
+      "id": "C3-N1-Amber-clock-timing--27882e71",
+      "image": "C3-integrated/C3-N1-Amber-clock-timing--27882e71.png",
+      "novelty": "N1",
+      "purpose": "clock-timing",
+      "source_path": "01-documentation/docs/tim/TIM3B_func_pic.pdf",
+      "title": "PDF document: TIM3B func pic"
+    },
+    {
+      "color": "Amber",
+      "complexity": "C3",
+      "id": "C3-N1-Amber-clock-timing--c901863d",
+      "image": "C3-integrated/C3-N1-Amber-clock-timing--c901863d.png",
+      "novelty": "N1",
+      "purpose": "clock-timing",
+      "source_path": "01-documentation/docs/tim/TIM3C_Busy_Flow.pdf",
+      "title": "PDF document: TIM3C Busy Flow"
+    },
+    {
+      "color": "Amber",
+      "complexity": "C3",
+      "id": "C3-N1-Amber-clock-timing--78d93846",
+      "image": "C3-integrated/C3-N1-Amber-clock-timing--78d93846.png",
+      "novelty": "N1",
+      "purpose": "clock-timing",
+      "source_path": "01-documentation/docs/tim/TIM3C_Clock_Flow.pdf",
+      "title": "PDF document: TIM3C Clock Flow"
+    },
+    {
+      "color": "Amber",
+      "complexity": "C3",
+      "id": "C3-N1-Amber-clock-timing--c10d121b",
+      "image": "C3-integrated/C3-N1-Amber-clock-timing--c10d121b.png",
+      "novelty": "N1",
+      "purpose": "clock-timing",
+      "source_path": "01-documentation/docs/tim/TIM3C_Clock_Select.pdf",
+      "title": "PDF document: TIM3C Clock Select"
+    },
+    {
+      "color": "Amber",
+      "complexity": "C3",
+      "id": "C3-N1-Amber-clock-timing--13727599",
+      "image": "C3-integrated/C3-N1-Amber-clock-timing--13727599.png",
+      "novelty": "N1",
+      "purpose": "clock-timing",
+      "source_path": "01-documentation/docs/tim/TIM3C_func_pic.pdf",
+      "title": "PDF document: TIM3C func pic"
+    },
+    {
+      "color": "Amber",
+      "complexity": "C3",
+      "id": "C3-N1-Amber-clock-timing--d35a27a0",
+      "image": "C3-integrated/C3-N1-Amber-clock-timing--d35a27a0.png",
+      "novelty": "N1",
+      "purpose": "clock-timing",
+      "source_path": "01-documentation/docs/tim/TIM3C_Reset_Flow.pdf",
+      "title": "PDF document: TIM3C Reset Flow"
+    },
+    {
+      "color": "Amber",
+      "complexity": "C3",
+      "id": "C3-N1-Amber-clock-timing--d9c00bf9",
+      "image": "C3-integrated/C3-N1-Amber-clock-timing--d9c00bf9.png",
+      "novelty": "N1",
+      "purpose": "clock-timing",
+      "source_path": "01-documentation/docs/tim/TIM3C_Setup_Photos.pdf",
+      "title": "PDF document: TIM3C Setup Photos"
+    },
+    {
+      "color": "Amber",
+      "complexity": "C3",
+      "id": "C3-N1-Amber-clock-timing--667f14f8",
+      "image": "C3-integrated/C3-N1-Amber-clock-timing--667f14f8.png",
+      "novelty": "N1",
+      "purpose": "clock-timing",
+      "source_path": "01-documentation/docs/tim/TIM_backplane-interfaces_2004.pdf",
+      "title": "PDF document: TIM backplane interfaces 2004"
+    },
+    {
+      "color": "Amber",
+      "complexity": "C3",
+      "id": "C3-N1-Amber-clock-timing--8b7a03c3",
+      "image": "C3-integrated/C3-N1-Amber-clock-timing--8b7a03c3.png",
+      "novelty": "N1",
+      "purpose": "clock-timing",
+      "source_path": "01-documentation/docs/tim/TIM_busy_flow.pdf",
+      "title": "PDF document: TIM busy flow"
+    },
+    {
+      "color": "Amber",
+      "complexity": "C3",
+      "id": "C3-N1-Amber-clock-timing--0f7f39ed",
+      "image": "C3-integrated/C3-N1-Amber-clock-timing--0f7f39ed.png",
+      "novelty": "N1",
+      "purpose": "clock-timing",
+      "source_path": "01-documentation/docs/tim/TIM_clocks.pdf",
+      "title": "PDF document: TIM clocks"
+    },
+    {
+      "color": "Amber",
+      "complexity": "C2",
+      "id": "C2-N1-Amber-clock-timing--f0c46049",
+      "image": "C2-subsystem/C2-N1-Amber-clock-timing--f0c46049.png",
+      "novelty": "N1",
+      "purpose": "clock-timing",
+      "source_path": "01-documentation/docs/tim/TIM_connections_overview.pdf",
+      "title": "PDF document: TIM connections overview"
+    },
+    {
+      "color": "Amber",
+      "complexity": "C2",
+      "id": "C2-N1-Amber-clock-timing--b818a693",
+      "image": "C2-subsystem/C2-N1-Amber-clock-timing--b818a693.png",
+      "novelty": "N1",
+      "purpose": "clock-timing",
+      "source_path": "01-documentation/docs/tim/TIM_context.pdf",
+      "title": "PDF document: TIM context"
+    },
+    {
+      "color": "Amber",
+      "complexity": "C2",
+      "id": "C2-N1-Amber-clock-timing--4fb35e3c",
+      "image": "C2-subsystem/C2-N1-Amber-clock-timing--4fb35e3c.png",
+      "novelty": "N1",
+      "purpose": "clock-timing",
+      "source_path": "01-documentation/docs/tim/TIM_essential_model.pdf",
+      "title": "PDF document: TIM essential model"
+    },
+    {
+      "color": "Amber",
+      "complexity": "C3",
+      "id": "C3-N1-Amber-clock-timing--7cf00475",
+      "image": "C3-integrated/C3-N1-Amber-clock-timing--7cf00475.png",
+      "novelty": "N1",
+      "purpose": "clock-timing",
+      "source_path": "01-documentation/docs/tim/TIM_fail_clocks.pdf",
+      "title": "PDF document: TIM fail clocks"
+    },
+    {
+      "color": "Amber",
+      "complexity": "C3",
+      "id": "C3-N1-Amber-clock-timing--45ed08bd",
+      "image": "C3-integrated/C3-N1-Amber-clock-timing--45ed08bd.png",
+      "novelty": "N1",
+      "purpose": "clock-timing",
+      "source_path": "01-documentation/docs/tim/TIM_fast-flow.pdf",
+      "title": "PDF document: TIM fast flow"
+    },
+    {
+      "color": "Amber",
+      "complexity": "C3",
+      "id": "C3-N1-Amber-clock-timing--36d719b3",
+      "image": "C3-integrated/C3-N1-Amber-clock-timing--36d719b3.png",
+      "novelty": "N1",
+      "purpose": "clock-timing",
+      "source_path": "01-documentation/docs/tim/TIM_flowcharts.pdf",
+      "title": "PDF document: TIM flowcharts"
+    },
+    {
+      "color": "Amber",
+      "complexity": "C3",
+      "id": "C3-N1-Amber-clock-timing--f563c0c2",
+      "image": "C3-integrated/C3-N1-Amber-clock-timing--f563c0c2.png",
+      "novelty": "N1",
+      "purpose": "clock-timing",
+      "source_path": "01-documentation/docs/tim/TIM_front-panel-interfaces_2004.pdf",
+      "title": "PDF document: TIM front panel interfaces 2004"
+    },
+    {
+      "color": "Amber",
+      "complexity": "C3",
+      "id": "C3-N1-Amber-clock-timing--ca6ab994",
+      "image": "C3-integrated/C3-N1-Amber-clock-timing--ca6ab994.png",
+      "novelty": "N1",
+      "purpose": "clock-timing",
+      "source_path": "01-documentation/docs/tim/TIM_Frontpanel.pdf",
+      "title": "PDF document: TIM Frontpanel"
+    },
+    {
+      "color": "Amber",
+      "complexity": "C3",
+      "id": "C3-N1-Amber-clock-timing--d27fa305",
+      "image": "C3-integrated/C3-N1-Amber-clock-timing--d27fa305.png",
+      "novelty": "N1",
+      "purpose": "clock-timing",
+      "source_path": "01-documentation/docs/tim/TIM_Functional_model_2004.pdf",
+      "title": "PDF document: TIM Functional model 2004"
+    },
+    {
+      "color": "Amber",
+      "complexity": "C3",
+      "id": "C3-N1-Amber-clock-timing--1ecdf45a",
+      "image": "C3-integrated/C3-N1-Amber-clock-timing--1ecdf45a.png",
+      "novelty": "N1",
+      "purpose": "clock-timing",
+      "source_path": "01-documentation/docs/tim/TIM_Outputs_timing_2004.pdf",
+      "title": "PDF document: TIM Outputs timing 2004"
+    },
+    {
+      "color": "Amber",
+      "complexity": "C3",
+      "id": "C3-N1-Amber-clock-timing--f7c7a927",
+      "image": "C3-integrated/C3-N1-Amber-clock-timing--f7c7a927.png",
+      "novelty": "N1",
+      "purpose": "clock-timing",
+      "source_path": "01-documentation/docs/tim/TIM_PLDs-vs-ICs.pdf",
+      "title": "PDF document: TIM PLDs vs ICs"
+    },
+    {
+      "color": "Amber",
+      "complexity": "C3",
+      "id": "C3-N1-Amber-clock-timing--699449a5",
+      "image": "C3-integrated/C3-N1-Amber-clock-timing--699449a5.png",
+      "novelty": "N1",
+      "purpose": "clock-timing",
+      "source_path": "01-documentation/docs/tim/TIM_plds.pdf",
+      "title": "PDF document: TIM plds"
+    },
+    {
+      "color": "Amber",
+      "complexity": "C3",
+      "id": "C3-N1-Amber-clock-timing--5dd4f3be",
+      "image": "C3-integrated/C3-N1-Amber-clock-timing--5dd4f3be.png",
+      "novelty": "N1",
+      "purpose": "clock-timing",
+      "source_path": "01-documentation/docs/tim/TIM_schem-1.pdf",
+      "title": "PDF document: TIM schem 1"
+    },
+    {
+      "color": "Amber",
+      "complexity": "C3",
+      "id": "C3-N1-Amber-clock-timing--9cd00436",
+      "image": "C3-integrated/C3-N1-Amber-clock-timing--9cd00436.png",
+      "novelty": "N1",
+      "purpose": "clock-timing",
+      "source_path": "01-documentation/docs/tim/TIM_schem-2.pdf",
+      "title": "PDF document: TIM schem 2"
+    },
+    {
+      "color": "Amber",
+      "complexity": "C3",
+      "id": "C3-N1-Amber-clock-timing--5987dcd9",
+      "image": "C3-integrated/C3-N1-Amber-clock-timing--5987dcd9.png",
+      "novelty": "N1",
+      "purpose": "clock-timing",
+      "source_path": "01-documentation/docs/tim/TIM_schem-3.pdf",
+      "title": "PDF document: TIM schem 3"
+    },
+    {
+      "color": "Amber",
+      "complexity": "C3",
+      "id": "C3-N1-Amber-clock-timing--c81f9f58",
+      "image": "C3-integrated/C3-N1-Amber-clock-timing--c81f9f58.png",
+      "novelty": "N1",
+      "purpose": "clock-timing",
+      "source_path": "01-documentation/docs/tim/TIM_Schematics_2004.pdf",
+      "title": "PDF document: TIM Schematics 2004"
+    },
+    {
+      "color": "Amber",
+      "complexity": "C3",
+      "id": "C3-N1-Amber-clock-timing--94b70d9b",
+      "image": "C3-integrated/C3-N1-Amber-clock-timing--94b70d9b.png",
+      "novelty": "N1",
+      "purpose": "clock-timing",
+      "source_path": "01-documentation/docs/tim/TIM_Timing_flow_2004.pdf",
+      "title": "PDF document: TIM Timing flow 2004"
+    },
+    {
+      "color": "Amber",
+      "complexity": "C3",
+      "id": "C3-N1-Amber-clock-timing--64b416e0",
+      "image": "C3-integrated/C3-N1-Amber-clock-timing--64b416e0.png",
+      "novelty": "N1",
+      "purpose": "clock-timing",
+      "source_path": "01-documentation/docs/tim/v3/TIM3C_Busy_Flow.pdf",
+      "title": "PDF document: TIM3C Busy Flow"
+    },
+    {
+      "color": "Amber",
+      "complexity": "C3",
+      "id": "C3-N1-Amber-clock-timing--87a25c8b",
+      "image": "C3-integrated/C3-N1-Amber-clock-timing--87a25c8b.png",
+      "novelty": "N1",
+      "purpose": "clock-timing",
+      "source_path": "01-documentation/docs/tim/v3/TIM3C_Clock_Flow.pdf",
+      "title": "PDF document: TIM3C Clock Flow"
+    },
+    {
+      "color": "Amber",
+      "complexity": "C3",
+      "id": "C3-N1-Amber-clock-timing--9619cd07",
+      "image": "C3-integrated/C3-N1-Amber-clock-timing--9619cd07.png",
+      "novelty": "N1",
+      "purpose": "clock-timing",
+      "source_path": "01-documentation/docs/tim/v3/TIM3C_Clock_Select.pdf",
+      "title": "PDF document: TIM3C Clock Select"
+    },
+    {
+      "color": "Slate",
+      "complexity": "C2",
+      "id": "C2-N1-Slate-hardware-design--33b8b86f",
+      "image": "C2-subsystem/C2-N1-Slate-hardware-design--33b8b86f.png",
+      "novelty": "N1",
+      "purpose": "hardware-design",
+      "source_path": "01-documentation/docs/TrackTrig_Hardware_DAQ.ppt",
+      "title": "Presentation: TrackTrig Hardware DAQ"
+    },
+    {
+      "color": "Slate",
+      "complexity": "C2",
+      "id": "C2-N1-Slate-hardware-design--ca4a001e",
+      "image": "C2-subsystem/C2-N1-Slate-hardware-design--ca4a001e.png",
+      "novelty": "N1",
+      "purpose": "hardware-design",
+      "source_path": "01-documentation/docs/TrackTrig_Hardware_DAQ_Nikhef.ppt",
+      "title": "Presentation: TrackTrig Hardware DAQ Nikhef"
+    },
+    {
+      "color": "Slate",
+      "complexity": "C2",
+      "id": "C2-N1-Slate-hardware-design--6f018793",
+      "image": "C2-subsystem/C2-N1-Slate-hardware-design--6f018793.png",
+      "novelty": "N1",
+      "purpose": "hardware-design",
+      "source_path": "01-documentation/docs/TrackTrig_Hardware_DAQ_Nikhef_Nikos_Update.ppt",
+      "title": "Presentation: TrackTrig Hardware DAQ Nikhef Nikos Update"
+    },
+    {
+      "color": "Slate",
+      "complexity": "C1",
+      "id": "C1-N1-Slate-reference-guide--4d3ec8bc",
+      "image": "C1-foundational/C1-N1-Slate-reference-guide--4d3ec8bc.png",
+      "novelty": "N1",
+      "purpose": "reference-guide",
+      "source_path": "01-documentation/docs/TT_AUW_20091112.ppt",
+      "title": "Presentation: TT AUW 20091112"
+    },
+    {
+      "color": "Slate",
+      "complexity": "C2",
+      "id": "C2-N1-Slate-hardware-design--44dd3b16",
+      "image": "C2-subsystem/C2-N1-Slate-hardware-design--44dd3b16.png",
+      "novelty": "N1",
+      "purpose": "hardware-design",
+      "source_path": "01-documentation/docs/tt_hardware_prop.pdf",
+      "title": "PDF document: tt hardware prop"
+    },
+    {
+      "color": "Slate",
+      "complexity": "C1",
+      "id": "C1-N1-Slate-reference-guide--16080973",
+      "image": "C1-foundational/C1-N1-Slate-reference-guide--16080973.png",
+      "novelty": "N1",
+      "purpose": "reference-guide",
+      "source_path": "01-documentation/docs/ttsim.pdf",
+      "title": "PDF document: ttsim"
+    },
+    {
+      "color": "Slate",
+      "complexity": "C1",
+      "id": "C1-N1-Slate-reference-guide--b87b7d00",
+      "image": "C1-foundational/C1-N1-Slate-reference-guide--b87b7d00.png",
+      "novelty": "N1",
+      "purpose": "reference-guide",
+      "source_path": "01-documentation/cern-general/edms_hyperlinks_1525116.pdf",
+      "title": "PDF document: edms hyperlinks 1525116"
+    },
+    {
+      "color": "Slate",
+      "complexity": "C1",
+      "id": "C1-N1-Slate-reference-guide--6859caf9",
+      "image": "C1-foundational/C1-N1-Slate-reference-guide--6859caf9.png",
+      "novelty": "N1",
+      "purpose": "reference-guide",
+      "source_path": "01-documentation/cern-general/edms_hyperlinks_fullguide.pdf",
+      "title": "PDF document: edms hyperlinks fullguide"
+    },
+    {
+      "color": "Slate",
+      "complexity": "C1",
+      "id": "C1-N1-Slate-reference-guide--21ebb601",
+      "image": "C1-foundational/C1-N1-Slate-reference-guide--21ebb601.png",
+      "novelty": "N1",
+      "purpose": "reference-guide",
+      "source_path": "01-documentation/edms_public_docs/edms_100109.pdf",
+      "title": "PDF document: edms 100109"
+    },
+    {
+      "color": "Slate",
+      "complexity": "C1",
+      "id": "C1-N1-Slate-reference-guide--f2231a61",
+      "image": "C1-foundational/C1-N1-Slate-reference-guide--f2231a61.png",
+      "novelty": "N1",
+      "purpose": "reference-guide",
+      "source_path": "01-documentation/edms_public_docs/edms_1525113.pdf",
+      "title": "PDF document: edms 1525113"
+    },
+    {
+      "color": "Slate",
+      "complexity": "C1",
+      "id": "C1-N1-Slate-reference-guide--7db15b67",
+      "image": "C1-foundational/C1-N1-Slate-reference-guide--7db15b67.png",
+      "novelty": "N1",
+      "purpose": "reference-guide",
+      "source_path": "01-documentation/edms_public_docs/edms_1525119.pdf",
+      "title": "PDF document: edms 1525119"
+    },
+    {
+      "color": "Slate",
+      "complexity": "C1",
+      "id": "C1-N1-Slate-reference-guide--beac30c9",
+      "image": "C1-foundational/C1-N1-Slate-reference-guide--beac30c9.png",
+      "novelty": "N1",
+      "purpose": "reference-guide",
+      "source_path": "01-documentation/edms_public_docs/edms_1705138.pdf",
+      "title": "PDF document: edms 1705138"
+    },
+    {
+      "color": "Slate",
+      "complexity": "C1",
+      "id": "C1-N1-Slate-reference-guide--046f7a72",
+      "image": "C1-foundational/C1-N1-Slate-reference-guide--046f7a72.png",
+      "novelty": "N1",
+      "purpose": "reference-guide",
+      "source_path": "01-documentation/edms_public_docs/edms_1705141.pdf",
+      "title": "PDF document: edms 1705141"
+    },
+    {
+      "color": "Slate",
+      "complexity": "C1",
+      "id": "C1-N1-Slate-reference-guide--02ab8b63",
+      "image": "C1-foundational/C1-N1-Slate-reference-guide--02ab8b63.png",
+      "novelty": "N1",
+      "purpose": "reference-guide",
+      "source_path": "01-documentation/edms_public_docs/edms_1705149.pdf",
+      "title": "PDF document: edms 1705149"
+    },
+    {
+      "color": "Slate",
+      "complexity": "C1",
+      "id": "C1-N1-Slate-reference-guide--7afd7de8",
+      "image": "C1-foundational/C1-N1-Slate-reference-guide--7afd7de8.png",
+      "novelty": "N1",
+      "purpose": "reference-guide",
+      "source_path": "01-documentation/cern-general/edms_tags_1966673.pdf",
+      "title": "PDF document: edms tags 1966673"
+    },
+    {
+      "color": "Green",
+      "complexity": "C3",
+      "id": "C3-N3-Green-firmware-logic--cb6a877d",
+      "image": "C3-integrated/C3-N3-Green-firmware-logic--cb6a877d.png",
+      "novelty": "N3",
+      "purpose": "firmware-logic",
+      "source_path": "02-firmware/firmware/edms-downloads/edms_1074835.pdf",
+      "title": "PDF document: edms 1074835"
+    },
+    {
+      "color": "Green",
+      "complexity": "C3",
+      "id": "C3-N3-Green-firmware-logic--1e543124",
+      "image": "C3-integrated/C3-N3-Green-firmware-logic--1e543124.png",
+      "novelty": "N3",
+      "purpose": "firmware-logic",
+      "source_path": "02-firmware/firmware/edms-downloads/edms_1735705.pdf",
+      "title": "PDF document: edms 1735705"
+    },
+    {
+      "color": "Green",
+      "complexity": "C3",
+      "id": "C3-N3-Green-firmware-logic--6d045904",
+      "image": "C3-integrated/C3-N3-Green-firmware-logic--6d045904.png",
+      "novelty": "N3",
+      "purpose": "firmware-logic",
+      "source_path": "02-firmware/firmware/edms-downloads/edms_985469.pdf",
+      "title": "PDF document: edms 985469"
+    },
+    {
+      "color": "Slate",
+      "complexity": "C2",
+      "id": "C2-N1-Slate-hardware-design--f314e99e",
+      "image": "C2-subsystem/C2-N1-Slate-hardware-design--f314e99e.png",
+      "novelty": "N1",
+      "purpose": "hardware-design",
+      "source_path": "06-hardware-and-mechanical/hw/mechanicals_genesys2.pdf",
+      "title": "PDF document: mechanicals genesys2"
+    },
+    {
+      "color": "Slate",
+      "complexity": "C2",
+      "id": "C2-N1-Slate-hardware-design--9f492796",
+      "image": "C2-subsystem/C2-N1-Slate-hardware-design--9f492796.png",
+      "novelty": "N1",
+      "purpose": "hardware-design",
+      "source_path": "01-documentation/LHC-Hardware-Baselines/597219/LHC-PM-EC-0001-10-00.pdf",
+      "title": "PDF document: LHC PM EC 0001 10 00"
+    },
+    {
+      "color": "Cyan",
+      "complexity": "C3",
+      "id": "C3-N3-Cyan-detector-readout--574174ea",
+      "image": "C3-integrated/C3-N3-Cyan-detector-readout--574174ea.png",
+      "novelty": "N3",
+      "purpose": "detector-readout",
+      "source_path": "03-hdl-and-source/source/firmware/simulation/UVVMtests/ModelsimUVVM_HowTo.pdf",
+      "title": "PDF document: ModelsimUVVM HowTo"
+    },
+    {
+      "color": "Cyan",
+      "complexity": "C3",
+      "id": "C3-N3-Cyan-detector-readout--55155619",
+      "image": "C3-integrated/C3-N3-Cyan-detector-readout--55155619.png",
+      "novelty": "N3",
+      "purpose": "detector-readout",
+      "source_path": "03-hdl-and-source/source/firmware/simulation/UVVMtests/ReadMe.pdf",
+      "title": "PDF document: ReadMe"
+    },
+    {
+      "color": "Cyan",
+      "complexity": "C3",
+      "id": "C3-N3-Cyan-detector-readout--43f80ed9",
+      "image": "C3-integrated/C3-N3-Cyan-detector-readout--43f80ed9.png",
+      "novelty": "N3",
+      "purpose": "detector-readout",
+      "source_path": "03-hdl-and-source/source/firmware/sources/templates/docs/registers-5.1.pdf",
+      "title": "PDF document: registers 5.1"
+    },
+    {
+      "color": "Cyan",
+      "complexity": "C3",
+      "id": "C3-N3-Cyan-detector-readout--ae9c0079",
+      "image": "C3-integrated/C3-N3-Cyan-detector-readout--ae9c0079.png",
+      "novelty": "N3",
+      "purpose": "detector-readout",
+      "source_path": "03-hdl-and-source/source/firmware/sources/templates/docs/registers-5.2.pdf",
+      "title": "PDF document: registers 5.2"
+    },
+    {
+      "color": "Cyan",
+      "complexity": "C3",
+      "id": "C3-N3-Cyan-detector-readout--38308c96",
+      "image": "C3-integrated/C3-N3-Cyan-detector-readout--38308c96.png",
+      "novelty": "N3",
+      "purpose": "detector-readout",
+      "source_path": "03-hdl-and-source/source/firmware/sources/templates/docs/registers-5.3.pdf",
+      "title": "PDF document: registers 5.3"
+    },
+    {
+      "color": "Cyan",
+      "complexity": "C3",
+      "id": "C3-N3-Cyan-detector-readout--078e9074",
+      "image": "C3-integrated/C3-N3-Cyan-detector-readout--078e9074.png",
+      "novelty": "N3",
+      "purpose": "detector-readout",
+      "source_path": "03-hdl-and-source/source/firmware/sources/templates/docs/registers-5.4.pdf",
+      "title": "PDF document: registers 5.4"
+    },
+    {
+      "color": "Cyan",
+      "complexity": "C3",
+      "id": "C3-N3-Cyan-detector-readout--3b8cbb59",
+      "image": "C3-integrated/C3-N3-Cyan-detector-readout--3b8cbb59.png",
+      "novelty": "N3",
+      "purpose": "detector-readout",
+      "source_path": "03-hdl-and-source/source/firmware/sources/templates/docs/registers.pdf",
+      "title": "PDF document: registers"
+    },
+    {
+      "color": "Cyan",
+      "complexity": "C3",
+      "id": "C3-N3-Cyan-detector-readout--9ada0d7f",
+      "image": "C3-integrated/C3-N3-Cyan-detector-readout--9ada0d7f.png",
+      "novelty": "N3",
+      "purpose": "detector-readout",
+      "source_path": "03-hdl-and-source/source/flxcard/doxygen/images/i2c_doxygen.pdf",
+      "title": "PDF document: i2c doxygen"
+    },
+    {
+      "color": "Cyan",
+      "complexity": "C3",
+      "id": "C3-N3-Cyan-pcie-dma--d024b2c3",
+      "image": "C3-integrated/C3-N3-Cyan-pcie-dma--d024b2c3.png",
+      "novelty": "N3",
+      "purpose": "pcie-dma",
+      "source_path": "03-hdl-and-source/source/wupper/documentation/et_template/pictures/NIKHEF.pdf",
+      "title": "PDF document: NIKHEF"
+    },
+    {
+      "color": "Cyan",
+      "complexity": "C3",
+      "id": "C3-N3-Cyan-pcie-dma--b16c8029",
+      "image": "C3-integrated/C3-N3-Cyan-pcie-dma--b16c8029.png",
+      "novelty": "N3",
+      "purpose": "pcie-dma",
+      "source_path": "03-hdl-and-source/source/wupper/documentation/example_application/et_template/pictures/NIKHEF.pdf",
+      "title": "PDF document: NIKHEF"
+    },
+    {
+      "color": "Cyan",
+      "complexity": "C3",
+      "id": "C3-N3-Cyan-pcie-dma--ac07cfd8",
+      "image": "C3-integrated/C3-N3-Cyan-pcie-dma--ac07cfd8.png",
+      "novelty": "N3",
+      "purpose": "pcie-dma",
+      "source_path": "03-hdl-and-source/source/wupper/documentation/example_application/figures/benchmark_application.pdf",
+      "title": "PDF document: benchmark application"
+    },
+    {
+      "color": "Cyan",
+      "complexity": "C3",
+      "id": "C3-N3-Cyan-pcie-dma--f429ccc8",
+      "image": "C3-integrated/C3-N3-Cyan-pcie-dma--f429ccc8.png",
+      "novelty": "N3",
+      "purpose": "pcie-dma",
+      "source_path": "03-hdl-and-source/source/wupper/documentation/example_application/figures/blocksize_plot.pdf",
+      "title": "PDF document: blocksize plot"
+    },
+    {
+      "color": "Cyan",
+      "complexity": "C3",
+      "id": "C3-N3-Cyan-pcie-dma--6a348261",
+      "image": "C3-integrated/C3-N3-Cyan-pcie-dma--6a348261.png",
+      "novelty": "N3",
+      "purpose": "pcie-dma",
+      "source_path": "03-hdl-and-source/source/wupper/documentation/example_application/figures/fifos_full.pdf",
+      "title": "PDF document: fifos full"
+    },
+    {
+      "color": "Cyan",
+      "complexity": "C3",
+      "id": "C3-N3-Cyan-pcie-dma--f3b6554c",
+      "image": "C3-integrated/C3-N3-Cyan-pcie-dma--f3b6554c.png",
+      "novelty": "N3",
+      "purpose": "pcie-dma",
+      "source_path": "03-hdl-and-source/source/wupper/documentation/example_application/figures/full_application_structure.pdf",
+      "title": "PDF document: full application structure"
+    },
+    {
+      "color": "Cyan",
+      "complexity": "C3",
+      "id": "C3-N3-Cyan-pcie-dma--b3f4b78a",
+      "image": "C3-integrated/C3-N3-Cyan-pcie-dma--b3f4b78a.png",
+      "novelty": "N3",
+      "purpose": "pcie-dma",
+      "source_path": "03-hdl-and-source/source/wupper/documentation/example_application/figures/lfsr.pdf",
+      "title": "PDF document: lfsr"
+    },
+    {
+      "color": "Cyan",
+      "complexity": "C3",
+      "id": "C3-N3-Cyan-pcie-dma--fc27ffdf",
+      "image": "C3-integrated/C3-N3-Cyan-pcie-dma--fc27ffdf.png",
+      "novelty": "N3",
+      "purpose": "pcie-dma",
+      "source_path": "03-hdl-and-source/source/wupper/documentation/example_application/figures/PG023.pdf",
+      "title": "PDF document: PG023"
+    },
+    {
+      "color": "Cyan",
+      "complexity": "C3",
+      "id": "C3-N3-Cyan-pcie-dma--bd5208b4",
+      "image": "C3-integrated/C3-N3-Cyan-pcie-dma--bd5208b4.png",
+      "novelty": "N3",
+      "purpose": "pcie-dma",
+      "source_path": "03-hdl-and-source/source/wupper/documentation/example_application/figures/random_wupper_orange.pdf",
+      "title": "PDF document: random wupper orange"
+    },
+    {
+      "color": "Cyan",
+      "complexity": "C3",
+      "id": "C3-N3-Cyan-pcie-dma--0cd72805",
+      "image": "C3-integrated/C3-N3-Cyan-pcie-dma--0cd72805.png",
+      "novelty": "N3",
+      "purpose": "pcie-dma",
+      "source_path": "03-hdl-and-source/source/wupper/documentation/example_application/figures/sim_lfsr_output.pdf",
+      "title": "PDF document: sim lfsr output"
+    },
+    {
+      "color": "Cyan",
+      "complexity": "C3",
+      "id": "C3-N3-Cyan-pcie-dma--41f424b2",
+      "image": "C3-integrated/C3-N3-Cyan-pcie-dma--41f424b2.png",
+      "novelty": "N3",
+      "purpose": "pcie-dma",
+      "source_path": "03-hdl-and-source/source/wupper/documentation/example_application/figures/tools_and_workflow.pdf",
+      "title": "PDF document: tools and workflow"
+    },
+    {
+      "color": "Cyan",
+      "complexity": "C3",
+      "id": "C3-N3-Cyan-pcie-dma--15dd5bd4",
+      "image": "C3-integrated/C3-N3-Cyan-pcie-dma--15dd5bd4.png",
+      "novelty": "N3",
+      "purpose": "pcie-dma",
+      "source_path": "03-hdl-and-source/source/wupper/documentation/example_application/figures/tree.pdf",
+      "title": "PDF document: tree"
+    },
+    {
+      "color": "Cyan",
+      "complexity": "C3",
+      "id": "C3-N3-Cyan-pcie-dma--4dc16d7a",
+      "image": "C3-integrated/C3-N3-Cyan-pcie-dma--4dc16d7a.png",
+      "novelty": "N3",
+      "purpose": "pcie-dma",
+      "source_path": "03-hdl-and-source/source/wupper/documentation/example_application/figures/veriflow.pdf",
+      "title": "PDF document: veriflow"
+    },
+    {
+      "color": "Cyan",
+      "complexity": "C3",
+      "id": "C3-N3-Cyan-pcie-dma--13d68982",
+      "image": "C3-integrated/C3-N3-Cyan-pcie-dma--13d68982.png",
+      "novelty": "N3",
+      "purpose": "pcie-dma",
+      "source_path": "03-hdl-and-source/source/wupper/documentation/example_application/figures/wupper_gui_threads.pdf",
+      "title": "PDF document: wupper gui threads"
+    },
+    {
+      "color": "Cyan",
+      "complexity": "C3",
+      "id": "C3-N3-Cyan-pcie-dma--d433d064",
+      "image": "C3-integrated/C3-N3-Cyan-pcie-dma--d433d064.png",
+      "novelty": "N3",
+      "purpose": "pcie-dma",
+      "source_path": "03-hdl-and-source/source/wupper/documentation/example_application/figures/wupper_gui_threads_overview.pdf",
+      "title": "PDF document: wupper gui threads overview"
+    },
+    {
+      "color": "Cyan",
+      "complexity": "C3",
+      "id": "C3-N3-Cyan-pcie-dma--c8aa805e",
+      "image": "C3-integrated/C3-N3-Cyan-pcie-dma--c8aa805e.png",
+      "novelty": "N3",
+      "purpose": "pcie-dma",
+      "source_path": "03-hdl-and-source/source/wupper/documentation/example_application/figures/wupper_package_simple.pdf",
+      "title": "PDF document: wupper package simple"
+    },
+    {
+      "color": "Cyan",
+      "complexity": "C3",
+      "id": "C3-N3-Cyan-pcie-dma--9edb7e4c",
+      "image": "C3-integrated/C3-N3-Cyan-pcie-dma--9edb7e4c.png",
+      "novelty": "N3",
+      "purpose": "pcie-dma",
+      "source_path": "03-hdl-and-source/source/wupper/documentation/example_application/figures/wupper_structure.pdf",
+      "title": "PDF document: wupper structure"
+    },
+    {
+      "color": "Cyan",
+      "complexity": "C3",
+      "id": "C3-N3-Cyan-pcie-dma--53d4a0ed",
+      "image": "C3-integrated/C3-N3-Cyan-pcie-dma--53d4a0ed.png",
+      "novelty": "N3",
+      "purpose": "pcie-dma",
+      "source_path": "03-hdl-and-source/source/wupper/documentation/example_application/figures/wuppertool.pdf",
+      "title": "PDF document: wuppertool"
+    },
+    {
+      "color": "Cyan",
+      "complexity": "C3",
+      "id": "C3-N3-Cyan-pcie-dma--4701a3bc",
+      "image": "C3-integrated/C3-N3-Cyan-pcie-dma--4701a3bc.png",
+      "novelty": "N3",
+      "purpose": "pcie-dma",
+      "source_path": "03-hdl-and-source/source/wupper/documentation/example_application/internship-wupper.pdf",
+      "title": "PDF document: internship wupper"
+    },
+    {
+      "color": "Cyan",
+      "complexity": "C3",
+      "id": "C3-N3-Cyan-pcie-dma--33c2a1f3",
+      "image": "C3-integrated/C3-N3-Cyan-pcie-dma--33c2a1f3.png",
+      "novelty": "N3",
+      "purpose": "pcie-dma",
+      "source_path": "03-hdl-and-source/source/wupper/documentation/figures/blocksize_plot.pdf",
+      "title": "PDF document: blocksize plot"
+    },
+    {
+      "color": "Cyan",
+      "complexity": "C4",
+      "id": "C4-N3-Cyan-pcie-dma--98d389e7",
+      "image": "C4-cross-domain/C4-N3-Cyan-pcie-dma--98d389e7.png",
+      "novelty": "N3",
+      "purpose": "pcie-dma",
+      "source_path": "03-hdl-and-source/source/wupper/documentation/figures/Endless_DMA_diagram.pdf",
+      "title": "PDF document: Endless DMA diagram"
+    },
+    {
+      "color": "Cyan",
+      "complexity": "C4",
+      "id": "C4-N3-Cyan-pcie-dma--c8a84d2a",
+      "image": "C4-cross-domain/C4-N3-Cyan-pcie-dma--c8a84d2a.png",
+      "novelty": "N3",
+      "purpose": "pcie-dma",
+      "source_path": "03-hdl-and-source/source/wupper/documentation/figures/Endless_DMA_impression.pdf",
+      "title": "PDF document: Endless DMA impression"
+    },
+    {
+      "color": "Cyan",
+      "complexity": "C4",
+      "id": "C4-N3-Cyan-pcie-dma--4804b2cb",
+      "image": "C4-cross-domain/C4-N3-Cyan-pcie-dma--4804b2cb.png",
+      "novelty": "N3",
+      "purpose": "pcie-dma",
+      "source_path": "03-hdl-and-source/source/wupper/documentation/figures/pcie_core_config1.pdf",
+      "title": "PDF document: pcie core config1"
+    },
+    {
+      "color": "Cyan",
+      "complexity": "C4",
+      "id": "C4-N3-Cyan-pcie-dma--a6a2fccc",
+      "image": "C4-cross-domain/C4-N3-Cyan-pcie-dma--a6a2fccc.png",
+      "novelty": "N3",
+      "purpose": "pcie-dma",
+      "source_path": "03-hdl-and-source/source/wupper/documentation/figures/pcie_core_config2.pdf",
+      "title": "PDF document: pcie core config2"
+    },
+    {
+      "color": "Cyan",
+      "complexity": "C4",
+      "id": "C4-N3-Cyan-pcie-dma--fb5ca344",
+      "image": "C4-cross-domain/C4-N3-Cyan-pcie-dma--fb5ca344.png",
+      "novelty": "N3",
+      "purpose": "pcie-dma",
+      "source_path": "03-hdl-and-source/source/wupper/documentation/figures/pcie_core_config3.pdf",
+      "title": "PDF document: pcie core config3"
+    },
+    {
+      "color": "Cyan",
+      "complexity": "C4",
+      "id": "C4-N3-Cyan-pcie-dma--90e872b8",
+      "image": "C4-cross-domain/C4-N3-Cyan-pcie-dma--90e872b8.png",
+      "novelty": "N3",
+      "purpose": "pcie-dma",
+      "source_path": "03-hdl-and-source/source/wupper/documentation/figures/pcie_core_config4.pdf",
+      "title": "PDF document: pcie core config4"
+    },
+    {
+      "color": "Cyan",
+      "complexity": "C4",
+      "id": "C4-N3-Cyan-pcie-dma--507372cb",
+      "image": "C4-cross-domain/C4-N3-Cyan-pcie-dma--507372cb.png",
+      "novelty": "N3",
+      "purpose": "pcie-dma",
+      "source_path": "03-hdl-and-source/source/wupper/documentation/figures/pcie_core_config5.pdf",
+      "title": "PDF document: pcie core config5"
+    },
+    {
+      "color": "Cyan",
+      "complexity": "C3",
+      "id": "C3-N3-Cyan-pcie-dma--bbdcd4f7",
+      "image": "C3-integrated/C3-N3-Cyan-pcie-dma--bbdcd4f7.png",
+      "novelty": "N3",
+      "purpose": "pcie-dma",
+      "source_path": "03-hdl-and-source/source/wupper/documentation/figures/PG023.pdf",
+      "title": "PDF document: PG023"
+    },
+    {
+      "color": "Cyan",
+      "complexity": "C3",
+      "id": "C3-N3-Cyan-pcie-dma--16208fc8",
+      "image": "C3-integrated/C3-N3-Cyan-pcie-dma--16208fc8.png",
+      "novelty": "N3",
+      "purpose": "pcie-dma",
+      "source_path": "03-hdl-and-source/source/wupper/documentation/figures/random_wupper_orange.pdf",
+      "title": "PDF document: random wupper orange"
+    },
+    {
+      "color": "Cyan",
+      "complexity": "C3",
+      "id": "C3-N3-Cyan-pcie-dma--fafb4f5a",
+      "image": "C3-integrated/C3-N3-Cyan-pcie-dma--fafb4f5a.png",
+      "novelty": "N3",
+      "purpose": "pcie-dma",
+      "source_path": "03-hdl-and-source/source/wupper/documentation/figures/tree.pdf",
+      "title": "PDF document: tree"
+    },
+    {
+      "color": "Cyan",
+      "complexity": "C3",
+      "id": "C3-N3-Cyan-pcie-dma--289f7576",
+      "image": "C3-integrated/C3-N3-Cyan-pcie-dma--289f7576.png",
+      "novelty": "N3",
+      "purpose": "pcie-dma",
+      "source_path": "03-hdl-and-source/source/wupper/documentation/figures/wb_compatible.pdf",
+      "title": "PDF document: wb compatible"
+    },
+    {
+      "color": "Cyan",
+      "complexity": "C3",
+      "id": "C3-N3-Cyan-pcie-dma--d865a16c",
+      "image": "C3-integrated/C3-N3-Cyan-pcie-dma--d865a16c.png",
+      "novelty": "N3",
+      "purpose": "pcie-dma",
+      "source_path": "03-hdl-and-source/source/wupper/documentation/figures/wupper_gui_threads_overview.pdf",
+      "title": "PDF document: wupper gui threads overview"
+    },
+    {
+      "color": "Cyan",
+      "complexity": "C3",
+      "id": "C3-N3-Cyan-pcie-dma--8b1f0ef2",
+      "image": "C3-integrated/C3-N3-Cyan-pcie-dma--8b1f0ef2.png",
+      "novelty": "N3",
+      "purpose": "pcie-dma",
+      "source_path": "03-hdl-and-source/source/wupper/documentation/figures/wupper_package_simple.pdf",
+      "title": "PDF document: wupper package simple"
+    },
+    {
+      "color": "Cyan",
+      "complexity": "C3",
+      "id": "C3-N3-Cyan-pcie-dma--c06123ac",
+      "image": "C3-integrated/C3-N3-Cyan-pcie-dma--c06123ac.png",
+      "novelty": "N3",
+      "purpose": "pcie-dma",
+      "source_path": "03-hdl-and-source/source/wupper/documentation/figures/wupper_structure.pdf",
+      "title": "PDF document: wupper structure"
+    },
+    {
+      "color": "Cyan",
+      "complexity": "C3",
+      "id": "C3-N3-Cyan-pcie-dma--2d797c4c",
+      "image": "C3-integrated/C3-N3-Cyan-pcie-dma--2d797c4c.png",
+      "novelty": "N3",
+      "purpose": "pcie-dma",
+      "source_path": "03-hdl-and-source/source/wupper/documentation/wupper.pdf",
+      "title": "PDF document: wupper"
+    },
+    {
+      "color": "Cyan",
+      "complexity": "C3",
+      "id": "C3-N3-Cyan-pcie-dma--9378c146",
+      "image": "C3-integrated/C3-N3-Cyan-pcie-dma--9378c146.png",
+      "novelty": "N3",
+      "purpose": "pcie-dma",
+      "source_path": "03-hdl-and-source/source/wupper/software/wuppercodegen/doc/manual/latex/WUPPERCodeGenerator.pdf",
+      "title": "PDF document: WUPPERCodeGenerator"
+    },
+    {
+      "color": "Slate",
+      "complexity": "C1",
+      "id": "C1-N1-Slate-reference-guide--b4ba4f9d",
+      "image": "C1-foundational/C1-N1-Slate-reference-guide--b4ba4f9d.png",
+      "novelty": "N1",
+      "purpose": "reference-guide",
+      "source_path": "01-documentation/cern-general/Structure_Management_1705140.pdf",
+      "title": "PDF document: Structure Management 1705140"
+    },
+    {
+      "color": "Violet",
+      "complexity": "C3",
+      "id": "C3-N2-Violet-detector-asic--58ef9edd",
+      "image": "C3-integrated/C3-N2-Violet-detector-asic--58ef9edd.png",
+      "novelty": "N2",
+      "purpose": "detector-asic",
+      "source_path": "04-software/sw/svn_source/hsio/coregen/fifo_generator_ug175.pdf",
+      "title": "PDF document: fifo generator ug175"
+    }
+  ],
+  "constitutional": {
+    "advisory_only": true,
+    "auto_flash_allowed": false,
+    "clinical_action_authorized": false,
+    "cure_claim": false,
+    "host_disk_access": "BLOCKED",
+    "l5_agi_qualified": false,
+    "loopback_only": true,
+    "sentience_claimed": false,
+    "tokens_used": 0,
+    "volatile_ram_only": true,
+    "wet_lab_validation_required": true,
+    "zoe_clone_claimed": false
+  },
+  "contract": "gem-cern-boutique-catalog/v1.0",
+  "disk_protection": {
+    "compact_metadata_only": true,
+    "excluded_firmware_gib": 30.75,
+    "excluded_media_gib": 1.45,
+    "raw_firmware_binaries_copied": 0
+  },
+  "generated_utc": "2026-12-30T03:45:39Z",
+  "hardware_lineage": [
+    {
+      "bus_interface": "RFC 1006 TCP/102 S5 FETCH/WRITE",
+      "era": "2007-2009",
+      "platform": "Siemens S7-300 MC7 + LabVIEW 8.2 (ISOLDE)",
+      "track": "Track 2"
+    },
+    {
+      "bus_interface": "VME / ROD / TTC / HSIO v2 Ethernet",
+      "era": "2008-2014",
+      "platform": "Xilinx Spartan-2E (2s600efg456 TIM) & Virtex-4 HSIO",
+      "track": "Track 4 / TIM"
+    },
+    {
+      "bus_interface": "LCB 8b/6b Downlink + STAR/Flink Nibble",
+      "era": "2011-2016",
+      "platform": "ABCN-25 / BCC (250 nm) -> ABC130 / HCC (130 nm)",
+      "track": "Track 5 / LCB"
+    },
+    {
+      "bus_interface": "PCIe Gen3/Gen4 + Regmap v1.0..v5.5",
+      "era": "2015-2023",
+      "platform": "ATLAS FELIX FLX155 / FLX182 + Wupper DMA",
+      "track": "Track 5 / Wave 3"
+    },
+    {
+      "bus_interface": "13 Generic-UIO AXI-Lite (0xA000..0xA00C)",
+      "era": "2020-2024",
+      "platform": "EMP Trenz TE0807 ZynqMP (xczu4eg)",
+      "track": "Track 3"
+    },
+    {
+      "bus_interface": "4-SLR SSI NoC/IPbus >2 TB + 40 VIO Hub",
+      "era": "2023-2026",
+      "platform": "AMD Versal Premium VPK180 / GEP GCM4 (xcvp1802)",
+      "track": "Track 1 / Track 4"
+    }
+  ],
+  "read_only_verified": true,
+  "receipt_sha384": "b239d11c94531c631d83d251bca036d905ac4a1bb466b825b39c04434246855abbc68d1c3e43378a1de9646347acadb0",
+  "sections": [
+    {
+      "file_count": 1525,
+      "section": "01-documentation",
+      "size_bytes": 120234652,
+      "size_mib": 114.66
+    },
+    {
+      "file_count": 1794,
+      "section": "02-firmware",
+      "size_bytes": 33015839147,
+      "size_mib": 31486.36
+    },
+    {
+      "file_count": 2786,
+      "section": "03-hdl-and-source",
+      "size_bytes": 262000435,
+      "size_mib": 249.86
+    },
+    {
+      "file_count": 684,
+      "section": "04-software",
+      "size_bytes": 129891165,
+      "size_mib": 123.87
+    },
+    {
+      "file_count": 499,
+      "section": "05-simulation-and-test",
+      "size_bytes": 146405065,
+      "size_mib": 139.62
+    },
+    {
+      "file_count": 746,
+      "section": "06-hardware-and-mechanical",
+      "size_bytes": 1551942974,
+      "size_mib": 1480.05
+    },
+    {
+      "file_count": 1881,
+      "section": "07-analysis-and-findings",
+      "size_bytes": 289357000,
+      "size_mib": 275.95
+    },
+    {
+      "file_count": 52,
+      "section": "08-data-and-captures",
+      "size_bytes": 14950165,
+      "size_mib": 14.26
+    },
+    {
+      "file_count": 1,
+      "section": "09-strips-reference",
+      "size_bytes": 276,
+      "size_mib": 0.0
+    }
+  ],
+  "source_catalogue_sha256": {
+    "MANIFEST.sha256": "e7f42eb5754b27cdf80d93ca94fea5240156be8e49576103a805220975c42e1b",
+    "document-images/index.json": "2dfc04399b2d876e2b93cf08beae96576559a33d7bbafd753b2fb67a8cd7f576",
+    "inventory.jsonl": "3551047e8c4fee43510cc923f5ab92b6a990dbcf0ec276b9bf6728c22d5cfd09",
+    "verification.json": "b8abcdc98648d2897826d18a780ec8f488069a54fbbc03b97f08c1e3a54a4d45"
+  },
+  "summary": {
+    "classified_doc_previews": 226,
+    "complexity_distribution": {
+      "C1": 40,
+      "C2": 49,
+      "C3": 125,
+      "C4": 12
+    },
+    "hash_mismatches": 0,
+    "internal_symlinks": 3,
+    "inventoried_records": 9968,
+    "manifest_coverage_pct": 100.0,
+    "missing_files": 0,
+    "regular_files": 9965,
+    "total_bytes": 35530620879,
+    "total_gib": 33.09,
+    "unaccounted_count": 0,
+    "verified_findings_count": 15
+  },
+  "top_extensions_by_count": {
+    "._epf": 183,
+    "._fpf": 211,
+    ".bit": 1391,
+    ".gif": 432,
+    ".htm": 1302,
+    ".html": 206,
+    ".jpeg": 258,
+    ".jpg": 177,
+    ".sb": 216,
+    ".tcl": 322,
+    ".txt": 212,
+    ".vhd": 1126,
+    ".vhdl": 182,
+    ".xci": 281,
+    "<no extension>": 253
+  },
+  "top_extensions_by_mib": {
+    ".bin": 111.8,
+    ".bit": 11141.49,
+    ".gz": 10591.67,
+    ".jpg": 189.85,
+    ".mcs": 3990.6,
+    ".mov": 729.73,
+    ".pdi": 88.19,
+    ".tar": 4123.39,
+    ".ub": 111.7,
+    ".wmv": 514.57,
+    ".xsa": 1357.15,
+    ".zip": 289.41
+  },
+  "verified_findings": [
+    {
+      "evidence_ref": "07-analysis-and-findings/analysis/versal-vpk180-xsa/REPORT.md",
+      "id": "CERN-T1-VPK180-001",
+      "severity": "CRITICAL",
+      "subsystem": "Versal Premium xcvp1802 4-SLR SSI",
+      "summary": "PetaLinux/XSA audit of project-spec.tar.gz (system.xsa, Vivado 2023.2.2, 6.49 MB 4-SLR PDI, 5 CDO v2.0, 21 SSIT barriers): default rootfs credentials (XSA-ROOTFS-DEFAULT-CREDENTIALS) and 29/29 unauthenticated/unencrypted BIF partitions (XSA-BIF-UNAUTH-UNENC).",
+      "track": "Track 1 (Versal VPK180 XSA/PLM)"
+    },
+    {
+      "evidence_ref": "07-analysis-and-findings/analysis/versal-vpk180-xsa/findings.json",
+      "id": "CERN-T1-PLM-002",
+      "severity": "INFO",
+      "subsystem": "MicroBlaze LE PLM & PSM Firmware",
+      "summary": "100% instruction decode of plm.elf (2.70 MB, sha256=200081e8...) and psm_fw.elf (495.9 KB, sha256=ad49657f...), 64-bit NoC/IPbus >2 TB address map, and cross-comparison against 4 production ATLAS GEP gcm4 2025.2 XSAs.",
+      "track": "Track 1 (Versal VPK180 XSA/PLM)"
+    },
+    {
+      "evidence_ref": "07-analysis-and-findings/analysis/isolde-control/REPORT.md",
+      "id": "CERN-T2-ISOLDE-001",
+      "severity": "MEDIUM",
+      "subsystem": "Siemens SIMATIC STEP 7 S7-300 / LabVIEW 8.2",
+      "summary": "Decoded S7-300 MC7 blocks, dBase III/IV symbol tables, TP177A WinCC Flexible HMI (dormant FESA path in ISL-HRSSL-ES-0002), and 18 LabVIEW 8.2 VIs speaking S5 FETCH/WRITE over RFC 1006 TCP/102 (ISL-RFQ-ES-0001).",
+      "track": "Track 2 (ISOLDE Control)"
+    },
+    {
+      "evidence_ref": "07-analysis-and-findings/analysis/emp-uio-axi/REPORT.md",
+      "id": "CERN-T3-EMP-UIO-001",
+      "severity": "HIGH",
+      "subsystem": "XCZU4EG ZynqMP & Generic-UIO Bus",
+      "summary": "Reconciled 13/13 generic-uio DTBO nodes to Vivado 2020.1 emp_firmware_TE0807.bd (0xA0000000..0xA00CFFFF), 5 IP-XACT + 3 airhdl regmaps (emp_lpgbt_ic_clerk signature 0x656D7049, ITkS PP2 Endeavour), 3 distinct PL bitstreams, and 422 ELFs across 122,813 rootfs tar entries (0 taint paths in custom ARM64 binaries).",
+      "track": "Track 3 (EMP UIO/AXI)"
+    },
+    {
+      "evidence_ref": "07-analysis-and-findings/analysis/fpga-fleets-ltx/REPORT.md",
+      "id": "CERN-T4-LTX-VIO-001",
+      "severity": "HIGH",
+      "subsystem": "Vivado LTX/CDC & ITSDAQ Fleet",
+      "summary": "Parsed 41/41 corpus LTX/CDC manifests (0 errors; 35 Track 4 hubs, 45 cores, 1,407 probes, 8,684 RTL bits, 40 writable Versal VIO nets + 2 MiB AXI_DEBUG_HUB_V1 NoC aperture), 1,294/1,294 ITSDAQ .bit (Oct 2008-Aug 2026, 8 FPGA parts), 85 GEP tarballs, 19 PDIs, and 492 Virtex-4 HSIO artifacts.",
+      "track": "Track 4 (FPGA Fleets & LTX)"
+    },
+    {
+      "evidence_ref": "07-analysis-and-findings/analysis/daq-pcap-wupper-asics/REPORT.md",
+      "id": "CERN-T5-HSIO-5740",
+      "severity": "HIGH",
+      "subsystem": "HSIO v2 Ethernet Readout",
+      "summary": "Byte-level solve of wireshark_funny_packet_5740.pcap (2,001 HSIO v2 frames, 1,851/1,851 valid CCITT 0x1021 CRC-16): proved saved frame #1741 equals original frame 5740 FIFO race; decoded 212,418-frame GMII byte-slip storm in wireshark_strobe_delay.txt.gz.",
+      "track": "Track 5 (DAQ, PCAP, Wupper, ASICs)"
+    },
+    {
+      "evidence_ref": "07-analysis-and-findings/analysis/daq-pcap-wupper-asics/findings.json",
+      "id": "CERN-T5-WUPPER-DMA",
+      "severity": "CRITICAL",
+      "subsystem": "FELIX / Wupper Linux PCIe DMA Drivers",
+      "summary": "Static kernel driver audit across 32 ioctls and 3 mmap handlers in wupper/flx/cmem_rcc identified 22 findings (14 CRITICAL, 6 HIGH, 2 MEDIUM); parsed 37 FELIX/Wupper YAML regmaps (v5.5: 1,412 registers, 4,924 bitfields) and 44 ABCNx SCTDAQ calibrations (ABCN-25/BCC -> ABC130/HCC).",
+      "track": "Track 5 (DAQ, PCAP, Wupper, ASICs)"
+    },
+    {
+      "evidence_ref": "07-analysis-and-findings/analysis/tim-fpga/REPORT.md",
+      "id": "CERN-TIM-V20-V5D",
+      "severity": "INFO",
+      "subsystem": "ATLAS SCT TIM FPGA (2s600efg456)",
+      "summary": "TIM3_Firmware_v20 source baseline (1,145 files / 139 VHDL) proves DEBUG_CTL reg 78 (0x9c) bit 12 directly drives fv_disable_o forcing veto_en low; 54/54 fleet .bit parse as 2s600efg456 (v5d 2024-06-20 payload 495,204 B matches bit-reversed .mcs 495,201/495,204 B).",
+      "track": "Core TIM / LCB Hardware"
+    },
+    {
+      "evidence_ref": "07-analysis-and-findings/analysis/recovered-hdl/INDEX.md",
+      "id": "CERN-LCB-K3-BUG",
+      "severity": "HIGH",
+      "subsystem": "LCB 8b/6b Downlink Decoder (VHDL)",
+      "summary": "Statically confirmed delayed-K3 state-machine defect in recovered lcb_decoder.vhd: signal k3_in_progress is never asserted. Preserved unmodified in recovered-hdl/ and modeled cleanly in caustic.cern_knowledge_pack.",
+      "track": "Core TIM / LCB Hardware"
+    },
+    {
+      "evidence_ref": "07-analysis-and-findings/analysis/alice-control/",
+      "id": "CERN-ALICE-RTL-001",
+      "severity": "HIGH",
+      "subsystem": "ALICE Control / OptIn / Processing RTL",
+      "summary": "GHDL-verified unguarded RTL command decoders: ALICE-CONTROL-RESET-001 reachable over DDL FECTRL 0xC4 / STBWR 0xD4, ALICE-OPTIN-CMD-001 (28 commands), and ALICE-PROC-CMD-001 (3 commands).",
+      "track": "Core RTL Verification (ALICE & SPECS)"
+    },
+    {
+      "evidence_ref": "07-analysis-and-findings/analysis/specs-protocol/",
+      "id": "CERN-SPECS-IV-001",
+      "severity": "MEDIUM",
+      "subsystem": "SPECS Master / Slave Protocol RTL",
+      "summary": "6 RTL/protocol defects dynamically confirmed in Icarus Verilog: SPECS-MASTER-IT-OFFBYONE-001, SPECS-MASTER-CRC-ADVISORY-001, ZERO-LEN-001, ONE-BYTE-CRC-001, HEADER-MUX-001, and PLX-READONLY-WRITE-STALL-001.",
+      "track": "Core RTL Verification (ALICE & SPECS)"
+    },
+    {
+      "evidence_ref": "07-analysis-and-findings/analysis/caen-firmware/",
+      "id": "CERN-CAEN-C166-001",
+      "severity": "HIGH",
+      "subsystem": "CAEN HV C166 & ARM32 Boards",
+      "summary": "Audited 14 Infineon C166 images (A1396, A1535, 12 CAEN HV boards) sharing hardcoded service credentials and unsigned update handoffs, plus ARM32 a1676_3_02.elf (relative insmod + 80B vsprintf).",
+      "track": "Core Firmware (CAEN & EDMS)"
+    },
+    {
+      "evidence_ref": "07-analysis-and-findings/analysis/session128/",
+      "id": "CERN-WAVE1-GEP-SHIM",
+      "severity": "CRITICAL",
+      "subsystem": "GEP versalTcpIpbusShim / Ramdisk / CMEM",
+      "summary": "Wave 1 byte-verified 8 findings: CERN-GEP-SHIM-001..003 unbounded stack alloc (sub sp, sp, x1) + /dev/mem mmap, GEP-FPGAUTIL system(), GEP-RAMDISK empty root shadow + telnetd/ftpd, EMP hidden MicroBlaze PMUFW + AArch64 FSBL split, and TIM libcmem_rcc.so 40B strcpy.",
+      "track": "Sessions 128-132 (Waves 1-5)"
+    },
+    {
+      "evidence_ref": "07-analysis-and-findings/analysis/session130/",
+      "id": "CERN-WAVE3-FELIX-FLEET",
+      "severity": "MEDIUM",
+      "subsystem": "FELIX 118-Artifact Fleet & Host Tools",
+      "summary": "Wave 3 audited 32 FELIX build tarballs (26 timing failed, 6 timing met, 29 with git diff) plus flxcard (11 unsafe strcpy/sprintf, 4 system/popen) and ftools (12 unsafe strcpy/sprintf, 32 system/popen).",
+      "track": "Sessions 128-132 (Waves 1-5)"
+    },
+    {
+      "evidence_ref": "07-analysis-and-findings/analysis/session132/",
+      "id": "CERN-WAVE5-100PCT",
+      "severity": "INFO",
+      "subsystem": "Corpus Reconciliation, Lattice & ROOT",
+      "summary": "Wave 5 audited Lattice 54-binary archive (15 PE32, 36 Win16 NE, 3 DOS MZ), EDMS OLE2/RTF/ZIP, CERN ROOT TFile 5.34/12 (103 keys, 86/86 zlib OK), and sealed 100.0% reconciliation across all 9,965 manifest files (0 unaccounted).",
+      "track": "Sessions 128-132 (Waves 1-5)"
+    }
+  ],
+  "zoe_felix": {
+    "history_events": 16,
+    "note_zoe_felix_gem": "zoe-felix.gem on archive is a POSIX tar wrapping zoe-felix.png, not a 0xFFFF VDI metafile; true 0xFFFF VDI plates are generated by caustic.gem_formats.pt2_compiler.",
+    "scene_canvas": {
+      "height": 900.0,
+      "width": 1400.0
+    },
+    "scene_objects": 136,
+    "schema_version": 1,
+    "selected_build": {
+      "analysis": {
+        "cdo_command_count": 37108,
+        "cdo_section_count": 5,
+        "design": "felix_top",
+        "device": "xcvm1802-vsva2197-1MP-e-S",
+        "path": "/media/cowboy/research/CERN/Boutique/07-analysis-and-findings/analysis/felix-flx182/findings.json",
+        "scope": "FELIX FLX182 build 637 PDI, matching archive, XSA, RNPI/RCDO, and source diff",
+        "security_limits": "No device fuses were read and no modified image was booted. BIF directives and plaintext CDO content do not establish runtime image acceptance or protection-unit policy.",
+        "sha256": "1d62feff4382fbf5daa80906b1b5400cb2e6c760ad89ba6d77748cf0f3fcb326",
+        "slr1_npi_length_anomaly": false,
+        "source_git_hash": "a1b2c2493ae3eba080cd395b337cfe7393566fc6",
+        "timing_met": false,
+        "uncommitted_changes": true,
+        "wns_ns": -0.025
+      },
+      "artifact_count": 2,
+      "artifacts": [
+        {
+          "kind": "versal-pdi",
+          "mtime_ns": 1792980799671959200,
+          "name": "FLX182_STRIPS_24CH_LTICLK_GIT_mwarren-FLX-2747_more_resets_rm-5.4_637_260325_1448.pdi",
+          "path": "/media/cowboy/research/CERN/Boutique/02-firmware/fw/felix/FLX182_STRIPS_24CH_LTICLK_GIT_mwarren-FLX-2747_more_resets_rm-5.4_637_260325_1448.pdi",
+          "size": 35768416
+        },
+        {
+          "kind": "build-package",
+          "mtime_ns": 1792980799014461200,
+          "name": "FLX182_STRIPS_24CH_LTICLK_GIT_mwarren-FLX-2747_more_resets_rm-5.4_637_260325_1448.tar.gz",
+          "path": "/media/cowboy/research/CERN/Boutique/02-firmware/fw/felix/FLX182_STRIPS_24CH_LTICLK_GIT_mwarren-FLX-2747_more_resets_rm-5.4_637_260325_1448.tar.gz",
+          "size": 77945534
+        }
+      ],
+      "branch": "mwarren-FLX-2747_more_resets",
+      "build": 637,
+      "build_date": "260325",
+      "build_time": "1448",
+      "card": "FLX182",
+      "channels": 24,
+      "clock": "LTICLK",
+      "evidence_state": "analyzed",
+      "flavor": "STRIPS",
+      "id": "flx182-637-2603251448-b25daeee",
+      "release": "5.4",
+      "stem": "FLX182_STRIPS_24CH_LTICLK_GIT_mwarren-FLX-2747_more_resets_rm-5.4_637_260325_1448",
+      "supporting_evidence": [
+        {
+          "path": "/media/cowboy/research/CERN/Boutique/03-hdl-and-source/source/firmware",
+          "present": true,
+          "role": "firmware_source"
+        },
+        {
+          "path": "/media/cowboy/research/CERN/Boutique/03-hdl-and-source/source/firmware/sources/ItkStrip",
+          "present": true,
+          "role": "detector_module_source"
+        },
+        {
+          "path": "/media/cowboy/research/CERN/Boutique/03-hdl-and-source/source/wupper",
+          "present": true,
+          "role": "pcie_dma"
+        },
+        {
+          "path": "/media/cowboy/research/CERN/Boutique/03-hdl-and-source/source/flxcard",
+          "present": true,
+          "role": "card_api"
+        },
+        {
+          "path": "/media/cowboy/research/CERN/Boutique/03-hdl-and-source/source/ftools",
+          "present": true,
+          "role": "host_tools"
+        },
+        {
+          "path": "/media/cowboy/research/CERN/Boutique/03-hdl-and-source/source/regmap",
+          "present": true,
+          "role": "register_maps"
+        },
+        {
+          "path": "/media/cowboy/research/CERN/Boutique/01-documentation/docs/FELIX_Phase2_firmware_specs.pdf",
+          "present": true,
+          "role": "firmware_specification"
+        },
+        {
+          "path": "/media/cowboy/research/CERN/Boutique/01-documentation/docs/CHANGELOG.TXT",
+          "present": true,
+          "role": "firmware_changelog"
+        },
+        {
+          "path": "/media/cowboy/research/CERN/Boutique/01-documentation/docs/tim",
+          "present": true,
+          "role": "timing_trigger_history"
+        },
+        {
+          "path": "/media/cowboy/research/CERN/Boutique/07-analysis-and-findings/analysis/REPORT.md",
+          "present": true,
+          "role": "master_analysis"
+        },
+        {
+          "path": "/media/cowboy/research/CERN/Boutique/08-data-and-captures/data",
+          "present": true,
+          "role": "engineering_data"
+        },
+        {
+          "path": "/media/cowboy/research/CERN/Boutique/05-simulation-and-test/sims",
+          "present": true,
+          "role": "simulations"
+        },
+        {
+          "path": "/media/cowboy/research/CERN/Boutique/06-hardware-and-mechanical/asic",
+          "present": true,
+          "role": "asic_models"
+        }
+      ],
+      "timestamp": "2603251448",
+      "total_bytes": 113713950
+    }
+  }
+}
