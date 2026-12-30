@@ -40,6 +40,11 @@ from .live_hud import LiveHudTracker
 from .models_hub import discover_model_catalog, search_huggingface_models
 from .optics_canvas import derive_canvas_state, new_canvas_state, update_canvas_state
 from .plain_interpreter import format_plain_summary_text, interpret_event_plain_english
+from .qt_lab_partners_ui import (
+    QtCreateModelsWidget,
+    QtLabPartnersWidget,
+    QtSecurityToolsWidget,
+)
 from .stream_format import _short, blue_metrics as _blue_summary, pink_columns as _pink_summary
 from .platform_compat import IS_WINDOWS, default_shell_argv
 from .research_tools import (
@@ -738,26 +743,74 @@ class GemQtWindow(QtWidgets.QMainWindow):
         l1.addWidget(self.pink_drawer)
         self.right_tabs.addTab(p1, "Live")
 
-        # Tab 2: Model Rack
+        # Tab 2: Models (3-way mode switcher: Catalog | Create Models | Lab Partners)
         p2 = QtWidgets.QWidget()
         l2 = QtWidgets.QVBoxLayout(p2)
+        l2.setContentsMargins(4, 4, 4, 4)
+        l2.setSpacing(6)
+
+        mode_bar = QtWidgets.QHBoxLayout()
+        self._models_mode_btns: dict[str, QtWidgets.QPushButton] = {}
+        for mkey, mlabel in (
+            ("catalog", "Catalog"),
+            ("create", "Create Models"),
+            ("partners", "Lab Partners"),
+        ):
+            mb = QtWidgets.QPushButton(mlabel)
+            mb.setCheckable(True)
+            mb.clicked.connect(lambda _c=False, k=mkey: self.set_models_mode(k))
+            self._models_mode_btns[mkey] = mb
+            mode_bar.addWidget(mb)
+        l2.addLayout(mode_bar)
+
+        self.models_mode_stack = QtWidgets.QStackedWidget()
+
+        # Sub-page 0: Catalog
+        cat_w = QtWidgets.QWidget()
+        cat_l = QtWidgets.QVBoxLayout(cat_w)
+        cat_l.setContentsMargins(0, 0, 0, 0)
         self.rack_table = QtWidgets.QTableWidget(0, 5)
         self.rack_table.setHorizontalHeaderLabels(["Spec", "Model", "Family", "RAM Fit", "Source"])
         self.rack_table.horizontalHeader().setStretchLastSection(True)
-        l2.addWidget(self.rack_table, 1)
+        cat_l.addWidget(self.rack_table, 1)
         rb = QtWidgets.QHBoxLayout()
         b_setup = QtWidgets.QPushButton("+ Setup / Add...")
         b_setup.clicked.connect(self.open_setup_dialog)
         b_tgt = QtWidgets.QPushButton("Set Target")
         b_tgt.clicked.connect(self._rack_set_target)
-        b_sc = QtWidgets.QPushButton("Toggle Scout")
+        b_sc = QtWidgets.QPushButton("Toggle Reference Peer")
         b_sc.clicked.connect(self._rack_toggle_scout)
         b_ref = QtWidgets.QPushButton("Refresh")
         b_ref.clicked.connect(self.refresh_model_rack)
         for b in (b_setup, b_tgt, b_sc, b_ref):
             rb.addWidget(b)
-        l2.addLayout(rb)
-        self.right_tabs.addTab(p2, "Model Rack")
+        cat_l.addLayout(rb)
+        self.models_mode_stack.addWidget(cat_w)
+
+        # Sub-page 1: Create Models (Isotope Fusion CGEM + Mixed-F16 LoRA)
+        self.qt_create_models = QtCreateModelsWidget(
+            on_models_changed=self._on_qt_models_changed,
+            on_set_target=self._set_target_spec,
+            on_toggle_peer=self._toggle_peer_spec,
+            on_status=lambda msg: self.lab_status.setText(msg) if hasattr(self, "lab_status") else None,
+            on_switch_to_partners=lambda: self.set_models_mode("partners"),
+        )
+        self.models_mode_stack.addWidget(self.qt_create_models)
+
+        # Sub-page 2: Lab Partners Workbench
+        self.qt_lab_partners = QtLabPartnersWidget(
+            registry=self.qt_create_models.registry,
+            on_set_target=self._set_target_spec,
+            on_toggle_peer=self._toggle_peer_spec,
+            on_pair_duo=self._pair_cross_family_duo,
+            on_new_partner=lambda: (self.qt_create_models.set_wizard_stage(0), self.set_models_mode("create")),
+            on_status=lambda msg: self.lab_status.setText(msg) if hasattr(self, "lab_status") else None,
+        )
+        self.models_mode_stack.addWidget(self.qt_lab_partners)
+
+        l2.addWidget(self.models_mode_stack, 1)
+        self.set_models_mode("catalog")
+        self.right_tabs.addTab(p2, "Models")
 
         # Tab 3: Research Lab
         p3 = QtWidgets.QWidget()
@@ -781,7 +834,11 @@ class GemQtWindow(QtWidgets.QMainWindow):
         l3.addStretch(1)
         self.right_tabs.addTab(p3, "Evals")
 
-        # Tab 4: Inference Gateway
+        # Tab 4: Security & Tools (Layer-1 Vet, F14 Proof, Storage, MCP Server)
+        self.qt_security_tools = QtSecurityToolsWidget()
+        self.right_tabs.addTab(self.qt_security_tools, "Security")
+
+        # Tab 5: Inference Gateway
         p4 = QtWidgets.QWidget()
         l4 = QtWidgets.QVBoxLayout(p4)
         self.gw_btn = QtWidgets.QPushButton("Start Inference Proxy (127.0.0.1:8790)")
@@ -963,6 +1020,34 @@ class GemQtWindow(QtWidgets.QMainWindow):
                 pass
 
         threading.Thread(target=_worker, name="gem-qt-rack-probe", daemon=True).start()
+
+    def set_models_mode(self, mode: str) -> None:
+        order = ("catalog", "create", "partners")
+        idx = order.index(mode) if mode in order else 0
+        self.models_mode_stack.setCurrentIndex(idx)
+        for k, btn in self._models_mode_btns.items():
+            btn.setChecked(k == order[idx])
+        if order[idx] == "partners" and hasattr(self, "qt_lab_partners"):
+            self.qt_lab_partners.refresh_partners()
+
+    def _on_qt_models_changed(self) -> None:
+        self.refresh_model_rack()
+        if hasattr(self, "qt_lab_partners"):
+            self.qt_lab_partners.refresh_partners()
+
+    def _set_target_spec(self, spec: str) -> None:
+        self.target_spec = str(spec)
+
+    def _toggle_peer_spec(self, spec: str) -> None:
+        sp = str(spec)
+        if sp in self.scouts:
+            self.scouts.remove(sp)
+        else:
+            self.scouts.append(sp)
+
+    def _pair_cross_family_duo(self, target_spec: str, peer_spec: str) -> None:
+        self.target_spec = str(target_spec)
+        self.scouts = [str(peer_spec)]
 
     def _rack_set_target(self) -> None:
         r = self.rack_table.currentRow()
