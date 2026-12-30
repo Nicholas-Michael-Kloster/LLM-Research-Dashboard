@@ -263,6 +263,7 @@ class GemOsAppsLauncherView:
         self._on_open_web = on_open_web
         self._active_category = "All"
         self._cat_btns: dict[str, Any] = {}
+        self._avail_cache: dict[str, dict[str, Any]] = {}
 
         self.widget = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
         self.widget.set_border_width(14)
@@ -270,11 +271,17 @@ class GemOsAppsLauncherView:
         top = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         hdr = Gtk.Label(label="OS Applications & Utilities", xalign=0)
         hdr.get_style_context().add_class("gem-os-settings-title")
+        rescan_btn = Gtk.Button(label="Rescan")
+        rescan_btn.set_can_focus(False)
+        rescan_btn.set_tooltip_text("Re-probe installed host OS binaries and .desktop files")
+        rescan_btn.get_style_context().add_class("gem-os-seg-btn")
+        rescan_btn.connect("clicked", lambda *_: self.rescan())
         self.search_entry = Gtk.SearchEntry()
         self.search_entry.set_placeholder_text("Search 40 OS apps (LibreOffice, VLC, Brave, Tor, Vim, scrcpy...)")
         self.search_entry.set_size_request(320, -1)
         self.search_entry.connect("changed", lambda *_: self.refresh())
         top.pack_start(hdr, True, True, 0)
+        top.pack_end(rescan_btn, False, False, 0)
         top.pack_end(self.search_entry, False, False, 0)
         self.widget.pack_start(top, False, False, 0)
 
@@ -321,6 +328,17 @@ class GemOsAppsLauncherView:
         )
         self.status_lbl.set_text(str(res.get("message") or ""))
 
+    def rescan(self) -> None:
+        self._avail_cache.clear()
+        self.refresh()
+
+    def _get_availability(self, spec: OsDesktopAppSpec) -> dict[str, Any]:
+        cached = self._avail_cache.get(spec.id)
+        if cached is None:
+            cached = probe_os_app_availability(spec)
+            self._avail_cache[spec.id] = cached
+        return cached
+
     def refresh(self) -> None:
         Gtk = self._Gtk
         for ch in list(self.flow.get_children()):
@@ -332,7 +350,7 @@ class GemOsAppsLauncherView:
                 continue
             if q and q not in spec.label.lower() and q not in spec.description.lower() and q not in spec.id.lower():
                 continue
-            info = probe_os_app_availability(spec)
+            info = self._get_availability(spec)
             card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
             card.get_style_context().add_class("gem-osapp-card")
             card.set_size_request(260, -1)
@@ -552,7 +570,7 @@ class GemFontsAppView:
 
         self.specimen_entry = Gtk.Entry()
         self.specimen_entry.set_text("The quick brown fox jumps over 0123456789 · A_tau(p)")
-        self.specimen_entry.connect("changed", lambda *_: self.refresh())
+        self.specimen_entry.connect("changed", lambda *_: self._update_specimen_text())
         self.widget.pack_start(self.specimen_entry, False, False, 0)
 
         sw = Gtk.ScrolledWindow()
@@ -561,6 +579,7 @@ class GemFontsAppView:
         sw.add(self.list_box)
         self.widget.pack_start(sw, True, True, 0)
 
+        self._specimen_labels: list[Any] = []
         self._families: list[str] = []
         try:
             ctx = self.widget.get_pango_context()
@@ -569,10 +588,16 @@ class GemFontsAppView:
             self._families = ["Sans", "Serif", "Monospace"]
         self.refresh()
 
+    def _update_specimen_text(self) -> None:
+        sample = self.specimen_entry.get_text() or "AaBbCc 0123456789"
+        for sl in self._specimen_labels:
+            sl.set_text(sample)
+
     def refresh(self) -> None:
         Gtk, Pango = self._Gtk, self._Pango
         for ch in list(self.list_box.get_children()):
             self.list_box.remove(ch)
+        self._specimen_labels.clear()
         q = self.search_entry.get_text().strip().lower()
         sample = self.specimen_entry.get_text() or "AaBbCc 0123456789"
         shown = [f for f in self._families if not q or q in f.lower()][:45]
@@ -589,6 +614,7 @@ class GemFontsAppView:
                 sl.set_attributes(attrs)
             except Exception:
                 pass
+            self._specimen_labels.append(sl)
             card.pack_start(nl, False, False, 0)
             card.pack_start(sl, False, False, 0)
             self.list_box.pack_start(card, False, False, 0)

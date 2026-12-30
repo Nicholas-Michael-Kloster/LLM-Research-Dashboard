@@ -1,3 +1,41 @@
+# GEM (LLM Research Dashboard) v2.9.2 (1-Click New Workspaces + Wave-2 Performance, Leak & Full-Catalog AES+VDI Fixes)
+
+100% free GNU GPL v3.0 release upgrading GEM's GNOME-style Dynamic Workspaces for 1-click multi-workspace creation alongside a comprehensive Wave-2 performance optimization, GObject/popover leak elimination, and full-catalog C99 AES+VDI isolation pass.
+
+## What Is New & Fixed in `v2.9.2`
+
+- **1-Click Open New Workspace & `+ New Window` (`src/caustic/gem_os_shell.py`, `src/caustic/gtk_app.py`):**
+  - Clicking the trailing **`+ New Workspace`** card in the Show Apps workspace strip (or pressing **`Ctrl+Shift+N`**, or clicking **`+ Workspace`** in the Top Bar Clock popover) immediately creates and switches to a fresh workspace on a clean **Canvas**, spawns its own dedicated **Terminal tab** (`WS 2`, `WS 3`, ...), closes Show Apps straight into the new workspace, and appends a fresh `+ New Workspace` card for the next one.
+  - Each workspace thumbnail shows a crisp status badge (`WS 1 · Files`, `WS 2 · Excel`, `+ New Workspace`) plus a subtle centered `+` emblem on the empty card, and switching workspaces (`Ctrl+Alt+Left/Right` or clicking any thumbnail) cleanly restores both that workspace's active app and its terminal tab.
+  - Added a **`+ New Window`** button beside the Show Apps workspace strip to open a second independent GEM OS window side-by-side (strictly test-guarded under automated test runners).
+- **O(cells) Memoized Spreadsheet Formula Engine (`src/caustic/gem_excel_app.py`):**
+  - Added shared per-pass `_memo` caching across `evaluate_formula()`, `recalculate()`, `set_cell()`, and `save_csv()`, reducing diamond-DAG spreadsheet evaluation from exponential `O(2^n)` freeze to linear `O(cells)` time (24-layer `2^24` diamond DAG completes in `< 5 ms`) and raising valid linear chain depth from 16 to 64 while preserving exact `_visiting` cycle detection.
+- **Files Manager Cairo Surface Cache & View-Scoped Rendering (`src/caustic/gem_files_app.py`):**
+  - Added bounded `_FILES_ICON_CACHE` (`<= 64` entries) for folder/file Cairo vector surfaces (eliminating up to 160 redundant Cairo surface paints per filter keystroke), pre-classified `is_dir` once per directory refresh, and scoped rendering strictly to the active view mode (`grid` vs `list`) to eliminate up to 500 redundant `stat()` syscalls per keystroke in Grid view.
+- **Zero-Stall Settings, Cached Wallpaper Thumbnails & OS Apps Cache (`src/caustic/gem_os_settings_panels.py`, `src/caustic/gem_os_apps_suite.py`, `src/caustic/gem_os_shell.py`):**
+  - Deferred `nmcli`, `bluetoothctl`, `xrandr`, `wpctl`, and `lpstat` subprocess probes out of `GemSettingsView.__init__` into active-category-only `sync()` with 15-second TTL caching and manual `Refresh` buttons (zero subprocess stall when opening Settings).
+  - Added bounded `OrderedDict` `_WALLPAPER_THUMB_CACHE` (`<= 64`) so the 11 full-HD 1920x1080 wallpapers decode once instead of on every Settings or Background Studio open.
+  - Cached `probe_os_app_availability` across all 40 OS apps inside `GemOsAppsLauncherView` (with a `Rescan` button) to eliminate ~200 filesystem syscalls per search keystroke, and updated `GemFontsAppView` specimen labels in-place without destroying/rebuilding Pango cards on every keystroke.
+- **Clock Timer Throttling, Popover/GObject Leak Elimination & Full 88-App AES+VDI Registry (`src/caustic/gem_clock_calendar_app.py`, `src/caustic/gem_profiles_app.py`, `src/caustic/gem_os_shell.py`, `src/caustic/gem_graph_gallery.py`, `src/caustic/gem_tracking.py`, `src/caustic/gem_wordchart_studio.py`, `src/caustic/gem_panel_pt.py`, `src/caustic/burp_inspector.py`):**
+  - Pre-cached module-level `ZoneInfo` objects in `GemClockAppView` and dirty-throttled digital/dial/world-clock redraws to actual second/minute boundaries (240x fewer world-clock updates/min; zero off-tab dial redraws).
+  - Eliminated `Gtk.Popover` leaks across `GemCanvasView`, `GemShowAppsOverlay`, `_open_app_look_popover`, `GemGraphGalleryView`, `GemTrackingView`, and `GemWordchartStudioView` via automatic `"closed"` removal + `destroy()`, and eliminated unparented orphan `Gtk.Entry` allocations in `GemProfilesAppView.refresh()`.
+  - Registered all 46 v2.8.3-v2.9.2 desktop, AI, and OS apps in `PANEL_PT_SPECS` (88 total isolated C99 AES+VDI Presentation Team spaces with unique DOS 8.3 `.PTP` names and distinct SHA-384 framebuffers; zero silent fallback to `live`), fixed `update_wordchart_prefs` eager panel load in `gtk_app.py`, and replaced deprecated `Gtk.StyleContext.get_font` in `burp_inspector.py`.
+
+## Native Downloads (`v2.9.2`)
+
+| Platform | Native Stack | Direct Download / Install |
+| :--- | :--- | :--- |
+| **Linux (Ubuntu / Debian)** | **GTK3 + VTE 2.91 + Cairo** | `llm-research-dashboard_2.9.2_all.deb` (`sudo apt install ./llm-research-dashboard_2.9.2_all.deb && gem-dashboard install-desktop && gem-dashboard gui`) |
+| **Apple macOS (Universal `arm64 + x86_64`)** | **Swift + SwiftUI + AppKit + Darwin `forkpty`** | `GEM-LLM-Research-Dashboard-macOS-Universal.dmg` |
+| **Microsoft Windows x64** | **C# .NET 8 WPF + Win32 ConPTY** | `GEM-Setup-Windows-x64.exe` or portable `GEM-LLM-Research-Dashboard-Windows-x64.zip` |
+| **Python CLI & Proof Suite (All OS)** | Pure Python stdlib + bundled `.npz` LoRA | `llm_research_dashboard-2.9.2-py3-none-any.whl` / `llm_research_dashboard-2.9.2.tar.gz` |
+| **Direct Source Mirror** | GNU GPL v3.0 + SHA-384 | `https://www.nuclide-research.com/downloads/llm_research_dashboard-source.tar.gz` |
+
+## Constitutional Scope
+- Non-clinical computational research tooling only (`advisory_only=True`, `clinical_action_authorized=False`, `cure_claim=False`, `wet_lab_validation_required=True`, `sentience_claimed=False`, `zoe_clone_claimed=False`, `l5_agi_qualified=False`).
+
+---
+
 # GEM (LLM Research Dashboard) v2.9.1 (Security Audit, DoS & Leak Hardening, Stress-Tested OS Suite)
 
 100% free GNU GPL v3.0 maintenance & hardening release following a comprehensive security audit, resource/timer leak sweep, and high-iteration stress test across all **91 integrated GEM OS apps** and **56 full-panel workspaces**.

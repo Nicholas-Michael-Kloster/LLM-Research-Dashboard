@@ -516,8 +516,9 @@ class GemProfilesAppView:
             ctrl = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
             ctrl.set_valign(Gtk.Align.CENTER)
             if not is_act:
-                pw_ent = Gtk.Entry()
+                pw_ent: Any = None
                 if has_pw:
+                    pw_ent = Gtk.Entry()
                     pw_ent.set_visibility(False)
                     pw_ent.set_placeholder_text("Password...")
                     pw_ent.set_width_chars(14)
@@ -526,7 +527,7 @@ class GemProfilesAppView:
                 sbtn = Gtk.Button(label="Unlock" if is_locked else "Switch")
                 sbtn.set_can_focus(False)
                 sbtn.get_style_context().add_class("gem-os-seg-btn")
-                sbtn.connect("clicked", lambda _b, i=pid, e=pw_ent, hp=has_pw: self._attempt_switch(i, e.get_text() if hp else ""))
+                sbtn.connect("clicked", lambda _b, i=pid, e=pw_ent: self._attempt_switch(i, e.get_text() if e is not None else ""))
                 ctrl.pack_start(sbtn, False, False, 0)
 
             if is_admin and not is_act:
@@ -553,9 +554,12 @@ class GemProfilesAppView:
             ph = Gtk.Label(label=f"Password Protection for {act.get('display_name')}", xalign=0)
             ph.get_style_context().add_class("gem-os-app-label")
             pw_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-            self.cur_pw_entry = Gtk.Entry()
-            self.cur_pw_entry.set_visibility(False)
-            self.cur_pw_entry.set_placeholder_text("Current password (if set)")
+            self.cur_pw_entry = None
+            if act.get("has_password"):
+                self.cur_pw_entry = Gtk.Entry()
+                self.cur_pw_entry.set_visibility(False)
+                self.cur_pw_entry.set_placeholder_text("Current password (if set)")
+                pw_row.pack_start(self.cur_pw_entry, False, False, 0)
             self.new_pw_entry = Gtk.Entry()
             self.new_pw_entry.set_visibility(False)
             self.new_pw_entry.set_placeholder_text("New password (blank to clear)")
@@ -568,11 +572,9 @@ class GemProfilesAppView:
                 lambda *_: self._on_save_password(
                     str(act.get("id") or ""),
                     self.new_pw_entry.get_text(),
-                    self.cur_pw_entry.get_text(),
+                    self.cur_pw_entry.get_text() if self.cur_pw_entry is not None else "",
                 ),
             )
-            if act.get("has_password"):
-                pw_row.pack_start(self.cur_pw_entry, False, False, 0)
             pw_row.pack_start(self.new_pw_entry, True, True, 0)
             pw_row.pack_start(set_pw_btn, False, False, 0)
             pw_card.pack_start(ph, False, False, 0)

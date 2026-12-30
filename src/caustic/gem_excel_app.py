@@ -154,23 +154,41 @@ def evaluate_formula(
     _depth: int = 0,
     _visiting: frozenset[tuple[int, int]] = frozenset(),
     _origin: tuple[int, int] | None = None,
+    _memo: dict[tuple[int, int], str] | None = None,
 ) -> str:
-    """Evaluate a spreadsheet cell value or '=' formula safely without eval()."""
+    """Evaluate a spreadsheet cell value or '=' formula safely without eval().
+
+    When `_memo` is shared across a sheet recalculation pass, diamond formula DAGs
+    evaluate in strictly linear O(cells) time rather than exponential O(2^n) time.
+    """
+    if _origin is not None and _memo is not None and _origin in _memo:
+        return _memo[_origin]
     txt = str(raw_text or "").strip()
     if not txt.startswith("="):
+        if _origin is not None and _memo is not None:
+            _memo[_origin] = txt
         return txt
     if len(txt) > _MAX_FORMULA_LEN:
+        if _origin is not None and _memo is not None:
+            _memo[_origin] = "#ERR!"
         return "#ERR!"
-    if _depth > 16:
+    if _depth > 64:
         return "#CYCLE!"
     visiting = _visiting | ({_origin} if _origin is not None else frozenset())
     expr = txt[1:].strip()
     if not expr:
+        if _origin is not None and _memo is not None:
+            _memo[_origin] = ""
         return ""
 
     def _eval_cell(r: int, c: int) -> str:
         if (r, c) in visiting:
             raise _FormulaError("#CYCLE!")
+        if _memo is not None and (r, c) in _memo:
+            val = _memo[(r, c)]
+            if val.startswith("#") and val.endswith("!"):
+                raise _FormulaError(val)
+            return val
         if 0 <= r < len(raw_grid) and 0 <= c < len(raw_grid[r]):
             val = evaluate_formula(
                 raw_grid[r][c],
@@ -178,6 +196,7 @@ def evaluate_formula(
                 _depth=_depth + 1,
                 _visiting=visiting,
                 _origin=(r, c),
+                _memo=_memo,
             )
             if val.startswith("#") and val.endswith("!"):
                 raise _FormulaError(val)
@@ -248,18 +267,22 @@ def evaluate_formula(
         expr = _CELL_REF_RE.sub(_repl_cell, expr)
         ans = _safe_eval_arith(expr)
         if not math.isfinite(ans):
-            return "#OVERFLOW!"
-        if abs(ans - round(ans)) < 1e-9:
-            return str(int(round(ans)))
-        return f"{ans:.4f}".rstrip("0").rstrip(".")
+            res_str = "#OVERFLOW!"
+        elif abs(ans - round(ans)) < 1e-9:
+            res_str = str(int(round(ans)))
+        else:
+            res_str = f"{ans:.4f}".rstrip("0").rstrip(".")
     except _FormulaError as fe:
-        return fe.code
+        res_str = fe.code
     except ZeroDivisionError:
-        return "#DIV/0!"
+        res_str = "#DIV/0!"
     except OverflowError:
-        return "#OVERFLOW!"
+        res_str = "#OVERFLOW!"
     except Exception:
-        return "#ERR!"
+        res_str = "#ERR!"
+    if _origin is not None and _memo is not None:
+        _memo[_origin] = res_str
+    return res_str
 
 
 def _read_zip_member_bounded(zf: zipfile.ZipFile, member_name: str, *, max_bytes: int = _MAX_XLSX_XML_BYTES) -> bytes:
@@ -461,12 +484,14 @@ class GemExcelAppView:
 
     def recalculate(self) -> None:
         self.store.clear()
+        memo: dict[tuple[int, int], str] = {}
         for r_idx, row in enumerate(self.raw_grid):
             vals = [str(r_idx + 1)]
             for c_idx in range(self._cols):
                 raw = row[c_idx] if c_idx < len(row) else ""
-                vals.append(evaluate_formula(raw, self.raw_grid, _origin=(r_idx, c_idx)))
+                vals.append(evaluate_formula(raw, self.raw_grid, _origin=(r_idx, c_idx), _memo=memo))
             self.store.append(vals)
+        self._last_eval_memo = memo
 
     def set_cell(self, row: int, col: int, raw_value: str) -> str:
         if row < 0 or row > 2000 or col < 0 or col >= self._cols:
@@ -475,7 +500,7 @@ class GemExcelAppView:
             self.raw_grid.append(["" for _ in range(self._cols)])
         self.raw_grid[row][col] = str(raw_value)
         self.recalculate()
-        return evaluate_formula(self.raw_grid[row][col], self.raw_grid, _origin=(row, col))
+        return getattr(self, "_last_eval_memo", {}).get((row, col), "")
 
     def _on_cell_edited(self, _ren: Any, path_str: str, new_text: str, col_idx: int) -> None:
         r_idx = int(path_str)
@@ -497,8 +522,14 @@ class GemExcelAppView:
 
     def _sync_formula_bar(self) -> None:
         r_idx, c_idx = self._active_cell
+        if not (0 <= c_idx < self._cols):
+            c_idx = 0
         self.cell_badge.set_text(f"{_COL_LETTERS[c_idx]}{r_idx + 1}")
-        val = self.raw_grid[r_idx][c_idx] if 0 <= r_idx < len(self.raw_grid) else ""
+        val = (
+            self.raw_grid[r_idx][c_idx]
+            if (0 <= r_idx < len(self.raw_grid) and 0 <= c_idx < len(self.raw_grid[r_idx]))
+            else ""
+        )
         self.formula_entry.set_text(val)
 
     def _on_formula_commit(self, _entry: Any) -> None:
@@ -547,11 +578,12 @@ class GemExcelAppView:
 
     def save_csv(self, path: Path) -> bool:
         p = Path(path)
+        memo: dict[tuple[int, int], str] = {}
         with p.open("w", encoding="utf-8", newline="") as fh:
             w = csv.writer(fh)
             for r_idx, row in enumerate(self.raw_grid):
                 if any(str(x).strip() for x in row):
-                    w.writerow([evaluate_formula(c, self.raw_grid, _origin=(r_idx, c_idx)) for c_idx, c in enumerate(row)])
+                    w.writerow([evaluate_formula(c, self.raw_grid, _origin=(r_idx, c_idx), _memo=memo) for c_idx, c in enumerate(row)])
         self.current_file = p
         self.status_lbl.set_text(f"Saved CSV to {p}")
         return True

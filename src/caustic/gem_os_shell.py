@@ -248,6 +248,13 @@ headerbar.gem-slim-header .gem-hdr-wing-slate:checked {
     opacity: 1.0;
     background: alpha(@theme_fg_color, 0.22);
 }
+.gem-os-ws-badge {
+    padding: 2px 7px;
+    border-radius: 6px;
+    background: alpha(@theme_bg_color, 0.80);
+    font-size: 10px;
+    font-weight: 600;
+}
 .gem-os-edge-arrow {
     min-width: 40px;
     min-height: 40px;
@@ -2393,6 +2400,30 @@ class GemWorkspaceManager:
         self._ensure_invariants()
         return self.workspaces[self.active_index]
 
+    def create_new_workspace(
+        self,
+        *,
+        page: str = "canvas",
+        active_app_id: str = "",
+        dash_subpage: str = "overview",
+        settings_cat: str = "dock",
+        terminal_tab_idx: int = 0,
+    ) -> GemWorkspace:
+        """Promote the trailing empty slot into a live populated workspace and append a new trailing slot."""
+        self._ensure_invariants()
+        trailing_idx = len(self.workspaces) - 1
+        ws = self.workspaces[trailing_idx]
+        ws.is_empty = False
+        ws.page = str(page or "canvas")
+        ws.active_app_id = str(active_app_id or "")
+        ws.dash_subpage = str(dash_subpage or "overview")
+        ws.settings_cat = str(settings_cat or "dock")
+        ws.terminal_tab_idx = int(terminal_tab_idx)
+        self.active_index = trailing_idx
+        self.workspaces.append(self._new_ws(page="", active_app_id="", is_empty=True))
+        self._ensure_invariants()
+        return self.workspaces[self.active_index]
+
     def open_on_new_workspace(
         self,
         app_id: str,
@@ -2541,6 +2572,42 @@ def _symbolic_icon(icon_name: str, size: int = 16) -> Any:
     return img
 
 
+def _track_popover(open_popovers: list[Any], pop: Any) -> Any:
+    """Track an open Gtk.Popover and auto-remove/destroy it on 'closed' to prevent GObject leaks."""
+    open_popovers.append(pop)
+
+    def _on_closed(p: Any) -> None:
+        try:
+            if p in open_popovers:
+                open_popovers.remove(p)
+        except Exception:
+            pass
+        try:
+            p.destroy()
+        except Exception:
+            pass
+
+    try:
+        pop.connect("closed", _on_closed)
+    except Exception:
+        pass
+    return pop
+
+
+def _close_tracked_popovers(open_popovers: list[Any]) -> None:
+    """Dismiss and destroy any tracked popovers cleanly on overlay close or widget destroy."""
+    for p in list(open_popovers):
+        try:
+            p.popdown()
+        except Exception:
+            pass
+        try:
+            p.destroy()
+        except Exception:
+            pass
+    open_popovers.clear()
+
+
 def _open_app_look_popover(
     widget: Any,
     spec: GemAppSpec,
@@ -2622,8 +2689,8 @@ def _open_app_look_popover(
 
     box.show_all()
     pop.add(box)
+    _track_popover(open_popovers, pop)
     pop.popup()
-    open_popovers.append(pop)
 
 
 class GemCanvasView:
@@ -2700,6 +2767,7 @@ class GemCanvasView:
         self.widget.set_app_paintable(True)
         self.widget.connect("draw", self._on_draw_canvas_backdrop)
         self.widget.connect("button-press-event", self._on_canvas_bg_press)
+        self.widget.connect("destroy", lambda *_: _close_tracked_popovers(self._open_popovers))
 
         canvas_vbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
 
@@ -2980,9 +3048,9 @@ class GemCanvasView:
         box.pack_start(row, False, False, 0)
         box.show_all()
         pop.add(box)
+        _track_popover(self._open_popovers, pop)
         pop.popup()
         entry.grab_focus()
-        self._open_popovers.append(pop)
 
     def _open_add_card_popover(self, anchor: Any) -> None:
         self._open_inline_text_popover(
@@ -3037,9 +3105,9 @@ class GemCanvasView:
         box.pack_start(sw, True, True, 0)
         box.show_all()
         pop.add(box)
+        _track_popover(self._open_popovers, pop)
         pop.popup()
         entry.grab_focus()
-        self._open_popovers.append(pop)
 
     def _open_background_studio_popover(self, anchor: Any) -> None:
         Gtk, Gdk = self._Gtk, self._Gdk
@@ -3180,8 +3248,8 @@ class GemCanvasView:
 
         box.show_all()
         pop.add(box)
+        _track_popover(self._open_popovers, pop)
         pop.popup()
-        self._open_popovers.append(pop)
 
     def _open_card_menu(self, anchor: Any, zone: Mapping[str, Any], zone_idx: int, total_zones: int) -> None:
         Gtk = self._Gtk
@@ -3258,8 +3326,8 @@ class GemCanvasView:
             )
         box.show_all()
         pop.add(box)
+        _track_popover(self._open_popovers, pop)
         pop.popup()
-        self._open_popovers.append(pop)
 
     @staticmethod
     def _set_a11y(widget: Any, name: str, desc: str) -> None:
@@ -3634,8 +3702,8 @@ class GemCanvasView:
         box.pack_start(_make_popover_menu_btn("Canvas & Bar Settings...", lambda: (pop.popdown(), self._on_activate("settings:dock"))), False, False, 0)
         box.show_all()
         pop.add(box)
+        _track_popover(self._open_popovers, pop)
         pop.popup()
-        self._open_popovers.append(pop)
         return True
 
     def _open_icon_menu(
@@ -3772,8 +3840,8 @@ class GemCanvasView:
             box.pack_start(_make_popover_menu_btn("Remove from Canvas", _act(lambda: self._on_remove_from_canvas(spec.id))), False, False, 0)
         box.show_all()
         pop.add(box)
+        _track_popover(self._open_popovers, pop)
         pop.popup()
-        self._open_popovers.append(pop)
 
     def _on_draw_running_dot(self, widget: Any, cr: cairo.Context, is_running: Any) -> bool:
         running = bool(is_running()) if callable(is_running) else bool(is_running)
@@ -3935,6 +4003,8 @@ class GemShowAppsOverlay:
         on_toggle_canvas: Callable[[str], bool],
         on_select_workspace: Callable[[int], None],
         on_close_workspace: Callable[[int], None],
+        on_create_workspace: Callable[[], Any] | None = None,
+        on_new_window: Callable[[], Any] | None = None,
         on_close: Callable[[], None],
         get_icon_pack: Callable[[], str] | None = None,
         get_app_looks: Callable[[], dict[str, str]] | None = None,
@@ -3961,6 +4031,8 @@ class GemShowAppsOverlay:
         self._on_toggle_canvas = on_toggle_canvas
         self._on_select_workspace = on_select_workspace
         self._on_close_workspace = on_close_workspace
+        self._on_create_workspace = on_create_workspace
+        self._on_new_window = on_new_window
         self._on_close = on_close
         self._get_icon_pack = get_icon_pack or (lambda: DEFAULT_ICON_PACK)
         self._get_app_looks = get_app_looks or (lambda: {})
@@ -3990,6 +4062,7 @@ class GemShowAppsOverlay:
         self.root.set_visible(False)
         self.root.connect("draw", self._on_draw_backdrop)
         self.root.connect("button-press-event", self._on_backdrop_click)
+        self.root.connect("destroy", lambda *_: _close_tracked_popovers(self._open_popovers))
 
         outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18)
         outer.set_border_width(22)
@@ -4187,14 +4260,28 @@ class GemShowAppsOverlay:
         cr.fill()
 
         if is_empty:
-            # Subtle GNOME-style empty desktop wave curves in GEM Blue & Pink
+            # Subtle GNOME-style empty desktop wave curves in GEM Blue & Pink + centered "+" badge
             for i in range(6):
                 t = i / 5.0
                 cr.set_line_width(1.0)
-                cr.set_source_rgba(0.23 + 0.68 * t, 0.51 - 0.22 * t, 0.96 - 0.36 * t, 0.24)
+                cr.set_source_rgba(0.23 + 0.68 * t, 0.51 - 0.22 * t, 0.96 - 0.36 * t, 0.26)
                 cr.move_to(0, h * (0.35 + 0.08 * i))
                 cr.curve_to(w * 0.35, h * (0.12 + 0.12 * i), w * 0.68, h * (0.88 - 0.09 * i), w, h * (0.48 + 0.06 * i))
                 cr.stroke()
+            cx, cy = w * 0.5, h * 0.5
+            cr.set_source_rgba(0.08, 0.09, 0.12, 0.72)
+            cr.arc(cx, cy, 16.0, 0.0, 2.0 * math.pi)
+            cr.fill_preserve()
+            cr.set_source_rgba(0.38, 0.65, 0.98, 0.72)
+            cr.set_line_width(1.3)
+            cr.stroke()
+            cr.set_source_rgba(0.95, 0.97, 1.0, 0.94)
+            cr.set_line_width(2.0)
+            cr.move_to(cx - 6.5, cy)
+            cr.line_to(cx + 6.5, cy)
+            cr.move_to(cx, cy - 6.5)
+            cr.line_to(cx, cy + 6.5)
+            cr.stroke()
             return
 
         # Clean miniature split-pane workspace sketch when offscreen/headless
@@ -4271,6 +4358,7 @@ class GemShowAppsOverlay:
         self._GLib.idle_add(self.search_entry.grab_focus)
 
     def close(self) -> None:
+        _close_tracked_popovers(self._open_popovers)
         self.root.hide()
         self.root.set_no_show_all(True)
 
@@ -4296,7 +4384,11 @@ class GemShowAppsOverlay:
             sc.add_class("gem-os-ws-thumb-btn")
             if is_active:
                 sc.add_class("gem-os-ws-thumb-active")
-            tip = "New Workspace (click to target, then pick an app)" if ws.is_empty else f"Workspace {idx + 1} ({ws.page.title()})"
+            tip = (
+                "Open New Workspace (Ctrl+Shift+N) · Adds a clean Canvas + fresh Terminal tab"
+                if ws.is_empty
+                else f"Workspace {idx + 1} ({ws.page.title()})"
+            )
             btn.set_tooltip_text(tip)
 
             da = Gtk.DrawingArea()
@@ -4305,6 +4397,20 @@ class GemShowAppsOverlay:
             btn.add(da)
             btn.connect("clicked", lambda _b, i=idx, empty=ws.is_empty: self._on_ws_clicked(i, empty))
             ov.add(btn)
+
+            # Subtle workspace badge at bottom-left so users immediately see WS 1, WS 2, + New
+            badge_txt = "+ New Workspace" if ws.is_empty else f"WS {idx + 1} · {(ws.page or 'canvas').replace('_', ' ').title()}"
+            wlbl = Gtk.Label(label=badge_txt)
+            wlbl.set_halign(Gtk.Align.START)
+            wlbl.set_valign(Gtk.Align.END)
+            wlbl.set_margin_start(7)
+            wlbl.set_margin_bottom(6)
+            wlbl.get_style_context().add_class("gem-os-ws-badge")
+            ov.add_overlay(wlbl)
+            try:
+                ov.set_overlay_pass_through(wlbl, True)
+            except Exception:
+                pass
 
             if not ws.is_empty and populated_n > 1:
                 close_b = Gtk.Button()
@@ -4322,11 +4428,24 @@ class GemShowAppsOverlay:
 
             self.ws_strip.pack_start(ov, False, False, 0)
 
+        if self._on_new_window is not None:
+            nw_btn = Gtk.Button(label="+ New Window")
+            nw_btn.set_can_focus(False)
+            nw_btn.set_valign(Gtk.Align.CENTER)
+            nw_btn.set_tooltip_text("Open a second independent GEM OS window side-by-side or on another monitor")
+            nw_btn.get_style_context().add_class("gem-os-view-pill")
+            nw_btn.connect("clicked", lambda *_: (self._on_close(), self._on_new_window()))
+            self.ws_strip.pack_start(nw_btn, False, False, 2)
+
         self.ws_strip.show_all()
         if not self._show_ws_strip:
             self.ws_strip.set_visible(False)
 
     def _on_ws_clicked(self, idx: int, is_empty: bool) -> None:
+        if is_empty and self._on_create_workspace is not None:
+            self._on_create_workspace()
+            self._on_close()
+            return
         self._on_select_workspace(idx)
         if is_empty:
             self.refresh_workspaces()
@@ -4419,8 +4538,8 @@ class GemShowAppsOverlay:
             )
         box.show_all()
         pop.add(box)
+        _track_popover(self._open_popovers, pop)
         pop.popup()
-        self._open_popovers.append(pop)
 
     def _show_tool_details(self, widget: Any, spec: GemAppSpec) -> None:
         Gtk, _, _, Pango = _import_gtk()
@@ -4442,8 +4561,8 @@ class GemShowAppsOverlay:
         box.pack_start(c, False, False, 0)
         box.show_all()
         pop.add(box)
+        _track_popover(self._open_popovers, pop)
         pop.popup()
-        self._open_popovers.append(pop)
 
     def _on_draw_running_dot(self, widget: Any, cr: cairo.Context, is_running: bool) -> bool:
         if not is_running:
@@ -4828,7 +4947,7 @@ class GemSettingsView:
         self._get_current_wallpaper = get_current_wallpaper
         self._on_clear_wallpaper = on_clear_wallpaper
         self._on_open_app = on_open_app
-        self._os_panel_syncers: list[Callable[[], None]] = []
+        self._os_panel_syncers: dict[str, Callable[[], None]] = {}
         self._lume_panel: Any = None
         self._spatial_proof_lbl: Any = None
 
@@ -4916,7 +5035,7 @@ class GemSettingsView:
                 on_open_app=self._on_open_app,
             )
             self.stack.add_named(page_w, os_cat)
-            self._os_panel_syncers.append(sync_fn)
+            self._os_panel_syncers[os_cat] = sync_fn
 
         self.widget.pack_start(rail_sw, False, False, 0)
         self.widget.pack_start(self.stack, True, True, 0)
@@ -5412,9 +5531,11 @@ class GemSettingsView:
                 self._lume_panel.sync_from_engine()
             except Exception:
                 pass
-        for sfn in getattr(self, "_os_panel_syncers", ()):
+        active_cat = str(self.stack.get_visible_child_name() or "")
+        syncers = getattr(self, "_os_panel_syncers", {})
+        if isinstance(syncers, dict) and active_cat in syncers:
             try:
-                sfn()
+                syncers[active_cat]()
             except Exception:
                 pass
         cfg = self._get_shell_prefs()

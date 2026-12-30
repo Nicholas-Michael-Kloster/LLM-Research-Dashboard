@@ -15,6 +15,7 @@ GEM_NO_EXTERNAL_LAUNCH=1). Zero credential harvesting, zero privilege bypasses.
 """
 from __future__ import annotations
 
+from collections import OrderedDict
 from datetime import datetime
 import os
 from pathlib import Path
@@ -22,9 +23,15 @@ import platform
 import shutil
 import socket
 import subprocess
+import time
 from typing import Any, Callable
 
 from .gem_icon_packs import BUILT_IN_WALLPAPERS, resolve_wallpaper_path
+
+_WALLPAPER_THUMB_CACHE: OrderedDict[tuple[str, int, int, int], Any] = OrderedDict()
+_WALLPAPER_THUMB_CACHE_MAX = 64
+_PROBE_CACHE: dict[tuple[str, ...], tuple[float, str]] = {}
+_PROBE_TTL_SEC = 15.0
 
 OS_SETTINGS_CSS = """
 .gem-wp-thumb-btn {
@@ -72,6 +79,43 @@ def _safe_run_text(argv: list[str], *, timeout: float = 1.5, default: str = "") 
         return out if out else default
     except Exception:
         return default
+
+
+def _cached_run_text(argv: list[str], *, timeout: float = 1.5, default: str = "", force: bool = False) -> str:
+    key = tuple(argv)
+    now = time.monotonic()
+    if not force:
+        hit = _PROBE_CACHE.get(key)
+        if hit is not None and (now - hit[0]) < _PROBE_TTL_SEC:
+            return hit[1]
+    val = _safe_run_text(argv, timeout=timeout, default=default)
+    _PROBE_CACHE[key] = (now, val)
+    return val
+
+
+def _get_cached_wallpaper_thumb(path: Path, thumb_width: int, thumb_height: int) -> Any | None:
+    try:
+        mtime_ns = path.stat().st_mtime_ns
+    except OSError:
+        return None
+    key = (str(path), int(thumb_width), int(thumb_height), int(mtime_ns))
+    hit = _WALLPAPER_THUMB_CACHE.get(key)
+    if hit is not None:
+        _WALLPAPER_THUMB_CACHE.move_to_end(key)
+        return hit
+    import gi
+
+    gi.require_version("GdkPixbuf", "2.0")
+    from gi.repository import GdkPixbuf
+
+    try:
+        pb = GdkPixbuf.Pixbuf.new_from_file_at_scale(str(path), int(thumb_width), int(thumb_height), False)
+    except Exception:
+        return None
+    _WALLPAPER_THUMB_CACHE[key] = pb
+    while len(_WALLPAPER_THUMB_CACHE) > _WALLPAPER_THUMB_CACHE_MAX:
+        _WALLPAPER_THUMB_CACHE.popitem(last=False)
+    return pb
 
 
 def open_gnome_settings_panel(panel_slug: str) -> bool:
@@ -188,10 +232,10 @@ def build_wallpaper_gallery_widget(
         vb.set_halign(Gtk.Align.CENTER)
         p = wp.path
         if p.is_file():
-            try:
-                pb = GdkPixbuf.Pixbuf.new_from_file_at_scale(str(p), thumb_width, thumb_height, False)
+            pb = _get_cached_wallpaper_thumb(p, thumb_width, thumb_height)
+            if pb is not None:
                 vb.pack_start(Gtk.Image.new_from_pixbuf(pb), False, False, 0)
-            except Exception:
+            else:
                 vb.pack_start(Gtk.Label(label=wp.label), False, False, 0)
         lbl = Gtk.Label(label=wp.label)
         lbl.get_style_context().add_class("gem-os-settings-sub")
@@ -265,62 +309,107 @@ def build_os_settings_panel(
         lbl.get_style_context().add_class("gem-os-settings-sub")
         return lbl
 
+    def _make_live_probe_box(
+        argv: list[str],
+        *,
+        initial_text: str,
+        empty_text: str,
+        max_lines: int = 12,
+    ) -> tuple[Any, Callable[[bool], None]]:
+        vbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        lbl = _info_lbl(initial_text)
+        btn = Gtk.Button(label="Refresh")
+        btn.set_halign(Gtk.Align.START)
+        btn.set_can_focus(False)
+        btn.get_style_context().add_class("gem-os-seg-btn")
+
+        def _refresh(force: bool = False) -> None:
+            out = _cached_run_text(argv, default=initial_text, force=force)
+            lines = "\n".join(out.splitlines()[:max_lines]) if out else empty_text
+            lbl.set_text(lines)
+
+        btn.connect("clicked", lambda *_: _refresh(True))
+        vbox.pack_start(lbl, False, False, 0)
+        vbox.pack_start(btn, False, False, 0)
+        return vbox, _refresh
+
     if category == "wifi":
-        out = _safe_run_text(["nmcli", "-t", "-f", "IN-USE,SSID,SIGNAL,SECURITY", "dev", "wifi", "list"], default="Run in live desktop session to scan nearby Wi-Fi networks.")
-        lines = "\n".join(out.splitlines()[:10]) if out else "No Wi-Fi adapter detected or idle."
+        box_w, probe_fn = _make_live_probe_box(
+            ["nmcli", "-t", "-f", "IN-USE,SSID,SIGNAL,SECURITY", "dev", "wifi", "list"],
+            initial_text="Select Wi-Fi or click Refresh in a live desktop session to scan nearby networks.",
+            empty_text="No Wi-Fi adapter detected or idle.",
+            max_lines=10,
+        )
         return wrap_page(
             "Wi-Fi",
             "Inspect wireless connectivity via NetworkManager (nmcli) or manage saved Wi-Fi networks.",
             "settings",
             (
-                pref_card("Visible Wi-Fi Networks", "Read-only NetworkManager scan summary.", _info_lbl(lines), stacked=True),
+                pref_card("Visible Wi-Fi Networks", "Read-only NetworkManager scan summary.", box_w, stacked=True),
                 pref_card("System Wi-Fi Manager", "Open standard OS Wi-Fi controls to join secured networks.", _gcc_btn("Open System Wi-Fi...", "wifi")),
             ),
-        ), _noop
+        ), lambda: probe_fn(False)
 
     if category == "network":
-        out = _safe_run_text(["nmcli", "-t", "-f", "DEVICE,TYPE,STATE,CONNECTION", "dev", "status"], default="Local loopback & host network interfaces managed by NetworkManager.")
+        box_w, probe_fn = _make_live_probe_box(
+            ["nmcli", "-t", "-f", "DEVICE,TYPE,STATE,CONNECTION", "dev", "status"],
+            initial_text="Local loopback & host network interfaces managed by NetworkManager.",
+            empty_text="No active interfaces reported.",
+        )
         return wrap_page(
             "Network",
             "Wired interfaces, VPN tunnels, and proxy status (GEM Intercept Proxy binds strictly to 127.0.0.1:8790).",
             "settings",
             (
-                pref_card("Active Interfaces", "Live NetworkManager device table.", _info_lbl(out), stacked=True),
+                pref_card("Active Interfaces", "Live NetworkManager device table.", box_w, stacked=True),
                 pref_card("VPN & Wired Configuration", "Configure Ethernet, WireGuard/Mullvad, or system proxies.", _gcc_btn("Open System Network...", "network")),
             ),
-        ), _noop
+        ), lambda: probe_fn(False)
 
     if category == "bluetooth":
-        out = _safe_run_text(["bluetoothctl", "devices"], default="Bluetooth devices managed via BlueZ (bluetoothctl).")
+        box_w, probe_fn = _make_live_probe_box(
+            ["bluetoothctl", "devices"],
+            initial_text="Bluetooth devices managed via BlueZ (bluetoothctl).",
+            empty_text="No paired Bluetooth devices reported.",
+        )
         return wrap_page(
             "Bluetooth",
             "Pair keyboards, mice, headphones, and audio interfaces via standard BlueZ controls.",
             "settings",
             (
-                pref_card("Paired Devices", "BlueZ device list.", _info_lbl(out or "No paired Bluetooth devices reported."), stacked=True),
+                pref_card("Paired Devices", "BlueZ device list.", box_w, stacked=True),
                 pref_card("Bluetooth Pairing", "Open standard OS Bluetooth manager.", _gcc_btn("Open System Bluetooth...", "bluetooth")),
             ),
-        ), _noop
+        ), lambda: probe_fn(False)
 
     if category == "displays":
-        out = _safe_run_text(["xrandr", "--listmonitors"], default="Active display geometry managed by host Wayland/X11 compositor.")
+        box_w, probe_fn = _make_live_probe_box(
+            ["xrandr", "--listmonitors"],
+            initial_text="Active display geometry managed by host Wayland/X11 compositor.",
+            empty_text="No X11 monitors reported.",
+        )
         return wrap_page(
             "Displays",
             "Multi-monitor resolution, refresh rate, HiDPI scale, and Night Light controls.",
             "settings",
             (
-                pref_card("Connected Monitors", "Detected outputs and logical coordinates.", _info_lbl(out), stacked=True),
+                pref_card("Connected Monitors", "Detected outputs and logical coordinates.", box_w, stacked=True),
                 pref_card("Display Arrangement & Scale", "Adjust resolution, fractional scaling, and Night Light.", _gcc_btn("Open System Displays...", "display")),
             ),
-        ), _noop
+        ), lambda: probe_fn(False)
 
     if category == "sound":
-        vol_txt = _safe_run_text(["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"], default="PipeWire audio sink ready.")
+        vol_lbl = _info_lbl("PipeWire audio sink ready.")
+
+        def _refresh_vol(force: bool = False) -> None:
+            vol_lbl.set_text(_cached_run_text(["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"], default="PipeWire audio sink ready.", force=force))
+
         ctrl_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
 
         def _vol_cmd(args: list[str]) -> None:
             if not _in_test_runner():
                 _safe_run_text(["wpctl", *args])
+                _refresh_vol(True)
 
         for lbl, args in (
             ("Mute / Unmute", ["set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"]),
@@ -338,10 +427,10 @@ def build_os_settings_panel(
             "PipeWire output volume, microphone input, and 5-band Lume audio tuning.",
             "settings",
             (
-                pref_card("Default Output Level", "Live PipeWire sink status.", _info_lbl(vol_txt)),
+                pref_card("Default Output Level", "Live PipeWire sink status.", vol_lbl),
                 pref_card("Quick Audio Controls", "Adjust default system output volume cleanly.", ctrl_row, stacked=True),
             ),
-        ), _noop
+        ), lambda: _refresh_vol(False)
 
     if category == "power":
         hw = probe_system_hardware_summary()
@@ -367,23 +456,34 @@ def build_os_settings_panel(
         ), _noop
 
     if category == "appearance":
-        gallery_w, sync_fn = build_wallpaper_gallery_widget(
-            on_select_wallpaper=on_select_wallpaper or (lambda _v: None),
-            get_current_wallpaper=get_current_wallpaper or (lambda: ""),
-            on_clear_wallpaper=on_clear_wallpaper,
-            thumb_width=136,
-            thumb_height=76,
-            columns=3,
-        )
+        gallery_host = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        gallery_state: dict[str, Any] = {"sync": None}
+
+        def _ensure_and_sync_gallery() -> None:
+            if gallery_state["sync"] is None:
+                gw, sfn = build_wallpaper_gallery_widget(
+                    on_select_wallpaper=on_select_wallpaper or (lambda _v: None),
+                    get_current_wallpaper=get_current_wallpaper or (lambda: ""),
+                    on_clear_wallpaper=on_clear_wallpaper,
+                    thumb_width=136,
+                    thumb_height=76,
+                    columns=3,
+                )
+                gallery_host.pack_start(gw, False, False, 0)
+                gallery_host.show_all()
+                gallery_state["sync"] = sfn
+            else:
+                gallery_state["sync"]()
+
         return wrap_page(
             "Appearance & Wallpapers",
             "Choose from 11 curated, unbranded 1920x1080 GEM desktop wallpapers (including American Flag) or switch global style settings.",
             "settings:dock",
             (
-                pref_card("Curated GEM Wallpapers Gallery", "Click any wallpaper to apply it immediately across your Canvas desktop.", gallery_w, stacked=True),
+                pref_card("Curated GEM Wallpapers Gallery", "Click any wallpaper to apply it immediately across your Canvas desktop.", gallery_host, stacked=True),
                 pref_card("System Theme & Accent", "Open host GTK appearance settings.", _gcc_btn("Open System Appearance...", "appearance")),
             ),
-        ), sync_fn
+        ), _ensure_and_sync_gallery
 
     if category == "apps":
         open_hub = Gtk.Button(label="Open Full OS Applications Hub (40 Apps)")
@@ -528,16 +628,20 @@ def build_os_settings_panel(
         ), _noop
 
     if category == "printers":
-        out = _safe_run_text(["lpstat", "-p"], default="No local CUPS printers detected.")
+        box_w, probe_fn = _make_live_probe_box(
+            ["lpstat", "-p"],
+            initial_text="No local CUPS printers detected.",
+            empty_text="No printers configured.",
+        )
         return wrap_page(
             "Printers",
             "Local and network CUPS printers and print queues.",
             "settings",
             (
-                pref_card("Configured Printers", "CUPS lpstat status.", _info_lbl(out or "No printers configured."), stacked=True),
+                pref_card("Configured Printers", "CUPS lpstat status.", box_w, stacked=True),
                 pref_card("Add or Manage Printers", "Open system printer setup.", _gcc_btn("Open System Printers...", "printers")),
             ),
-        ), _noop
+        ), lambda: probe_fn(False)
 
     if category == "privacy_security":
         return wrap_page(

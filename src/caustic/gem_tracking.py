@@ -3342,8 +3342,9 @@ class GemTrackingView:
         outer.pack_start(grid, False, False, 0)
         outer.show_all()
         pop.add(outer)
-        pop.popup()
+        pop.connect("closed", lambda p: (self._open_popovers.remove(p) if p in self._open_popovers else None, p.destroy()))
         self._open_popovers.append(pop)
+        pop.popup()
 
     def _open_options_popover(self) -> None:
         """Open clean Graphs-style Options popover (Projector modes, Op 0-15, Aperture, tau, Actions)."""
@@ -3477,8 +3478,9 @@ class GemTrackingView:
 
         box.show_all()
         pop.add(box)
-        pop.popup()
+        pop.connect("closed", lambda p: (self._open_popovers.remove(p) if p in self._open_popovers else None, p.destroy()))
         self._open_popovers.append(pop)
+        pop.popup()
 
     def _on_data_drawer_toggled(self, btn: Any) -> None:
         vis = bool(btn.get_active())

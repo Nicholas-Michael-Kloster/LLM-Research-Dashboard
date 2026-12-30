@@ -148,14 +148,39 @@ def _safe_resolve(path: Path) -> Path:
         return path
 
 
+_FILES_ICON_CACHE: dict[tuple[bool, str, int, int], Any] = {}
+_FILES_ICON_CACHE_MAX = 64
+
+
+def _file_accent_group(ext: str) -> tuple[str, tuple[float, float, float]]:
+    ext_l = ext.lower()
+    if ext_l in (".csv", ".tsv", ".xlsx", ".xls", ".ods"):
+        return "sheet", (0.16, 0.68, 0.42)
+    if ext_l in (".png", ".jpg", ".jpeg", ".webp", ".svg", ".gif"):
+        return "image", (0.93, 0.28, 0.60)
+    if ext_l in (".py", ".c", ".h", ".rs", ".js", ".ts", ".sh", ".json", ".toml", ".md"):
+        return "code", (0.23, 0.51, 0.96)
+    if ext_l in (".pdf", ".doc", ".docx", ".odt"):
+        return "doc", (0.86, 0.34, 0.28)
+    return "generic", (0.42, 0.48, 0.58)
+
+
 def _draw_folder_or_file_surface(is_dir: bool, ext: str, *, size: int = 44, scale: int = 1) -> Any:
     import cairo
 
-    px = max(16, int(size) * max(1, int(scale)))
+    sz_i = max(16, int(size))
+    sc_i = max(1, int(scale))
+    group, col = ("folder", (0.93, 0.31, 0.59)) if is_dir else _file_accent_group(ext)
+    cache_key = (bool(is_dir), group, sz_i, sc_i)
+    cached = _FILES_ICON_CACHE.get(cache_key)
+    if cached is not None:
+        return cached
+
+    px = sz_i * sc_i
     surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, px, px)
-    surf.set_device_scale(float(scale), float(scale))
+    surf.set_device_scale(float(sc_i), float(sc_i))
     cr = cairo.Context(surf)
-    s = float(size)
+    s = float(sz_i)
 
     if is_dir:
         # Clean GEM Pink folder silhouette matching user's desktop Files palette
@@ -188,18 +213,6 @@ def _draw_folder_or_file_surface(is_dir: bool, ext: str, *, size: int = 44, scal
         cr.set_line_width(1.2)
         cr.stroke()
 
-        # Accent header bar by file kind
-        ext_l = ext.lower()
-        if ext_l in (".csv", ".tsv", ".xlsx", ".xls", ".ods"):
-            col = (0.16, 0.68, 0.42)
-        elif ext_l in (".png", ".jpg", ".jpeg", ".webp", ".svg", ".gif"):
-            col = (0.93, 0.28, 0.60)
-        elif ext_l in (".py", ".c", ".h", ".rs", ".js", ".ts", ".sh", ".json", ".toml", ".md"):
-            col = (0.23, 0.51, 0.96)
-        elif ext_l in (".pdf", ".doc", ".docx", ".odt"):
-            col = (0.86, 0.34, 0.28)
-        else:
-            col = (0.42, 0.48, 0.58)
         cr.set_source_rgba(col[0], col[1], col[2], 0.92)
         cr.rectangle(s * 0.25, s * 0.42, s * 0.50, s * 0.10)
         cr.fill()
@@ -207,6 +220,9 @@ def _draw_folder_or_file_surface(is_dir: bool, ext: str, *, size: int = 44, scal
         cr.rectangle(s * 0.25, s * 0.59, s * 0.46, s * 0.05)
         cr.rectangle(s * 0.25, s * 0.70, s * 0.34, s * 0.05)
         cr.fill()
+    if len(_FILES_ICON_CACHE) >= _FILES_ICON_CACHE_MAX:
+        _FILES_ICON_CACHE.clear()
+    _FILES_ICON_CACHE[cache_key] = surf
     return surf
 
 
@@ -242,6 +258,7 @@ class GemFilesAppView:
         self._selected_path: Path | None = None
         self._nav_buttons: dict[str, Any] = {}
         self._entries: list[Path] = []
+        self._entry_is_dir: dict[Path, bool] = {}
 
         self.widget = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
 
@@ -677,6 +694,7 @@ class GemFilesAppView:
             except Exception as exc:
                 read_error = f"Permission or read error: {exc}"
         self._entries = entries
+        self._entry_is_dir = {p: _safe_is_dir(p) for p in entries}
         self._render_current_entries(read_error=read_error)
 
     def _render_current_entries(self, *, read_error: str = "") -> None:
@@ -684,16 +702,15 @@ class GemFilesAppView:
         q = self.search_entry.get_text().strip().lower()
         shown = [p for p in self._entries if not q or q in p.name.lower()]
         scale = max(1, int(self.widget.get_scale_factor() or 1))
-
-        # Populate Grid
-        for ch in list(self.flowbox.get_children()):
-            self.flowbox.remove(ch)
+        is_dir_map = self._entry_is_dir
 
         grid_cap = 160
         list_cap = 500
         if self._view_mode == "grid":
+            for ch in list(self.flowbox.get_children()):
+                self.flowbox.remove(ch)
             for item in shown[:grid_cap]:
-                is_dir = _safe_is_dir(item)
+                is_dir = is_dir_map.get(item, False)
                 btn = Gtk.Button()
                 btn.set_relief(Gtk.ReliefStyle.NONE)
                 btn.set_can_focus(False)
@@ -727,26 +744,26 @@ class GemFilesAppView:
                 elbl.get_style_context().add_class("gem-os-settings-sub")
                 self.flowbox.add(elbl)
             self.flowbox.show_all()
-
-        # Populate ListStore
-        self.list_store.clear()
-        for item in shown[:list_cap]:
-            is_dir = _safe_is_dir(item)
-            kind = "Folder" if is_dir else (item.suffix.upper().lstrip(".") or "File")
-            try:
-                st = item.stat()
-                sz = "--" if is_dir else format_file_size(st.st_size)
-                mtime = datetime.fromtimestamp(st.st_mtime).strftime("%Y-%m-%d %H:%M")
-            except Exception:
-                sz = "--"
-                mtime = "--"
-            self.list_store.append([item.name, kind, sz, mtime, str(item)])
+        else:
+            # Populate ListStore only when list view is active (avoids up to 500 stat() calls in grid mode)
+            self.list_store.clear()
+            for item in shown[:list_cap]:
+                is_dir = is_dir_map.get(item, False)
+                kind = "Folder" if is_dir else (item.suffix.upper().lstrip(".") or "File")
+                try:
+                    st = item.stat()
+                    sz = "--" if is_dir else format_file_size(st.st_size)
+                    mtime = datetime.fromtimestamp(st.st_mtime).strftime("%Y-%m-%d %H:%M")
+                except Exception:
+                    sz = "--"
+                    mtime = "--"
+                self.list_store.append([item.name, kind, sz, mtime, str(item)])
 
         self.content_stack.set_visible_child_name(self._view_mode)
         if read_error:
             self.status_lbl.set_text(read_error)
             return
-        dirs_n = sum(1 for p in shown if _safe_is_dir(p))
+        dirs_n = sum(1 for p in shown if is_dir_map.get(p, False))
         files_n = len(shown) - dirs_n
         cap_used = grid_cap if self._view_mode == "grid" else list_cap
         trunc_note = f" (showing first {cap_used})" if len(shown) > cap_used else ""

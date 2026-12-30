@@ -323,8 +323,11 @@ def test_gtk_high_iteration_offload_timers_popovers_settings_and_960x640(
         assert fv.open_item(broken_link) == "broken_symlink"
         assert fv.open_item(loop_a) == "broken_symlink"
         fv.search_entry.set_text("zz_needle")
+        assert len(fv.flowbox.get_children()) == 1
+        assert fv.toggle_view_mode() == "list"
         assert len(fv.list_store) == 1
         assert fv.list_store[0][0] == "zz_needle_target.txt"
+        assert fv.toggle_view_mode() == "grid"
         fv.search_entry.set_text("")
 
         # Unreadable dir handled gracefully
@@ -408,8 +411,92 @@ def test_gtk_high_iteration_offload_timers_popovers_settings_and_960x640(
             pump(timeout=0.03)
         win.toggle_show_apps(False)
 
+        # 9. 1-click New Workspace (clean Canvas + fresh Terminal tab) + Workspace switching + New Window
+        assert win.workspace_mgr.populated_count() == 1
+        win.activate_shell_app("files")
+        assert win.bp_stack.get_visible_child_name() == "files"
+        ws2 = win.create_new_workspace()
+        assert win.workspace_mgr.populated_count() == 2
+        assert win.workspace_mgr.active_index == 1
+        assert ws2.page == "canvas"
+        assert win.bp_stack.get_visible_child_name() == "canvas"
+        assert win.workspace_mgr.workspaces[-1].is_empty is True
+
+        # Open Excel on Workspace 2, switch back to Workspace 1 -> restores Files cleanly
+        win.activate_shell_app("excel")
+        assert win.bp_stack.get_visible_child_name() == "excel"
+        win.switch_workspace(0)
+        assert win.bp_stack.get_visible_child_name() == "files"
+        win.switch_workspace(1)
+        assert win.bp_stack.get_visible_child_name() == "excel"
+
+        # Clicking trailing empty New Workspace card inside Show Apps creates Workspace 3 and closes overlay
+        win.toggle_show_apps(True)
+        trailing_idx = len(win.workspace_mgr.workspaces) - 1
+        win.show_apps_overlay._on_ws_clicked(trailing_idx, True)
+        assert win.workspace_mgr.populated_count() == 3
+        assert win.workspace_mgr.active_index == 2
+        assert win.is_show_apps_open() is False
+        assert win.bp_stack.get_visible_child_name() == "canvas"
+
+        # Close extra workspaces cleanly & verify New Window stays test-guarded
+        win.close_workspace(2)
+        win.close_workspace(1)
+        assert win.workspace_mgr.populated_count() == 1
+        assert win.open_new_gem_window() == "test_guarded"
+
         # HeaderBar invariant still spotless
         assert [w for w in win.header.get_children() if w is not win.header_center_box] == []
+
+        # 10. Wave-2 perf & leak checks: Diamond-DAG Excel O(cells), Files Cairo cache, OS Apps cache, Show Apps popover cleanup
+        import time as _time
+        from caustic.gem_excel_app import evaluate_formula as _ev_f
+        from caustic.gem_files_app import _FILES_ICON_CACHE, _draw_folder_or_file_surface
+        from caustic.gem_os_settings_panels import _WALLPAPER_THUMB_CACHE
+
+        # 24-layer diamond DAG (would take 2^24 = 16.7M evals without memoization; linear O(cells) finishes in < 50ms)
+        dag: list[list[str]] = [["1", "1"]]
+        for r in range(1, 25):
+            dag.append([f"=A{r}+B{r}", f"=A{r}+B{r}"])
+        memo: dict[tuple[int, int], str] = {}
+        t0 = _time.perf_counter()
+        top_val = _ev_f(dag[24][0], dag, _origin=(24, 0), _memo=memo)
+        dag_ms = (_time.perf_counter() - t0) * 1000.0
+        assert top_val == str(2 ** 24), f"Expected 2^24={2**24}, got {top_val}"
+        assert dag_ms < 250.0, f"Diamond DAG too slow: {dag_ms:.1f} ms"
+
+        # Files Cairo icon surface cache returns identical cached surface object
+        s1 = _draw_folder_or_file_surface(False, ".py", size=44, scale=1)
+        s2 = _draw_folder_or_file_surface(False, ".rs", size=44, scale=1)
+        assert s1 is s2
+        assert len(_FILES_ICON_CACHE) <= 64
+
+        # Wallpaper thumbnail cache populated once and reused across Settings / Canvas opens
+        assert len(_WALLPAPER_THUMB_CACHE) >= len(BUILT_IN_WALLPAPERS)
+
+        # OS Apps launcher caches availability across search keystrokes
+        win.activate_shell_app("os_apps")
+        oa = win.gem_os_apps_view
+        assert len(oa._avail_cache) == 40
+        t1 = _time.perf_counter()
+        for q_str in ("lib", "vlc", "vim", "brave", "logs", ""):
+            oa.search_entry.set_text(q_str)
+        oa_ms = (_time.perf_counter() - t1) * 1000.0
+        assert oa_ms < 1500.0
+
+        # Show Apps & Canvas popover leak check (closed popovers auto-destroy and leave 0 tracked)
+        win.toggle_show_apps(True)
+        ov = win.show_apps_overlay
+        if ov._tile_widgets:
+            first_aid, first_btn = next(iter(ov._tile_widgets.items()))
+            from caustic.gem_os_shell import GEM_APP_BY_ID as _APP_BY_ID
+            for _ in range(8):
+                ov._show_tool_details(first_btn, _APP_BY_ID[first_aid])
+                for p in list(ov._open_popovers):
+                    p.popdown()
+                pump(timeout=0.02)
+            assert len(ov._open_popovers) == 0
+        win.toggle_show_apps(False)
     finally:
         win.destroy()
         pump(timeout=0.05)

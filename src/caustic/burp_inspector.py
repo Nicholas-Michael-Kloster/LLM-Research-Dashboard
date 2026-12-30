@@ -849,7 +849,8 @@ class BaobabPillRenderer(Gtk.CellRenderer):
         # Crisp centered/right-aligned text inside pill
         txt = self._label if self._label else (f"{pct_clamped:.1f}%" if pct_clamped < 99.95 else "100%")
         layout = PangoCairo.create_layout(cr)
-        fd = sc.get_font(Gtk.StateFlags.NORMAL).copy()
+        raw_fd = sc.get_property("font", Gtk.StateFlags.NORMAL)
+        fd = raw_fd.copy() if isinstance(raw_fd, Pango.FontDescription) else Pango.FontDescription("Sans 9")
         cur_sz = fd.get_size()
         if cur_sz > 0:
             fd.set_size(max(int(8.2 * Pango.SCALE), int(cur_sz * 0.90)))

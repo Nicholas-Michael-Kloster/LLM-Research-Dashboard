@@ -4359,8 +4359,9 @@ class GemWordchartStudioView:
         outer.pack_start(grid, False, False, 0)
         outer.show_all()
         pop.add(outer)
-        pop.popup()
+        pop.connect("closed", lambda p: (self._open_popovers.remove(p) if p in self._open_popovers else None, p.destroy()))
         self._open_popovers.append(pop)
+        pop.popup()
 
     def _apply_template(self, template_id: str) -> None:
         self._on_update_prefs({"template_id": template_id})
@@ -4413,8 +4414,9 @@ class GemWordchartStudioView:
 
         box.show_all()
         pop.add(box)
-        pop.popup()
+        pop.connect("closed", lambda p: (self._open_popovers.remove(p) if p in self._open_popovers else None, p.destroy()))
         self._open_popovers.append(pop)
+        pop.popup()
 
     def _open_style_attrs_popover(self) -> None:
         Gtk = self._Gtk
@@ -4501,8 +4503,9 @@ class GemWordchartStudioView:
 
         box.show_all()
         pop.add(box)
-        pop.popup()
+        pop.connect("closed", lambda p: (self._open_popovers.remove(p) if p in self._open_popovers else None, p.destroy()))
         self._open_popovers.append(pop)
+        pop.popup()
 
     def _create_and_assign_style(self, name: str) -> None:
         blk = self._active_block()

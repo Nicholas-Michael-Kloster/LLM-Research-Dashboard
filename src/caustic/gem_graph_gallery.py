@@ -7199,8 +7199,9 @@ class GemGraphGalleryView:
         outer.pack_start(grid, False, False, 0)
         outer.show_all()
         pop.add(outer)
-        pop.popup()
+        pop.connect("closed", lambda p: (self._open_popovers.remove(p) if p in self._open_popovers else None, p.destroy()))
         self._open_popovers.append(pop)
+        pop.popup()
 
     def _open_options_popover(self) -> None:
         """Open classic Graph Options popover (Clustered/Stacked, Values, Labels, Grid, Palette)."""
@@ -7300,8 +7301,9 @@ class GemGraphGalleryView:
 
         box.show_all()
         pop.add(box)
-        pop.popup()
+        pop.connect("closed", lambda p: (self._open_popovers.remove(p) if p in self._open_popovers else None, p.destroy()))
         self._open_popovers.append(pop)
+        pop.popup()
 
     def _on_draw(self, widget: Any, cr: cairo.Context) -> bool:
         alloc = widget.get_allocation()

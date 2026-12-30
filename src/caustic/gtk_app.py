@@ -1458,9 +1458,14 @@ class CausticWindow(Gtk.ApplicationWindow):
         b_prof.set_can_focus(False)
         b_prof.get_style_context().add_class("gem-os-seg-btn")
         b_prof.connect("clicked", lambda *_: (pop.popdown(), self.activate_shell_app("profiles")))
+        b_ws = Gtk.Button(label="+ Workspace")
+        b_ws.set_can_focus(False)
+        b_ws.get_style_context().add_class("gem-os-seg-btn")
+        b_ws.connect("clicked", lambda *_: (pop.popdown(), self.create_new_workspace()))
         brow.pack_start(b_clk, False, False, 0)
         brow.pack_start(b_cal, False, False, 0)
         brow.pack_start(b_prof, False, False, 0)
+        brow.pack_start(b_ws, False, False, 0)
         box.pack_start(brow, False, False, 0)
         box.show_all()
         pop.add(box)
@@ -1582,6 +1587,8 @@ class CausticWindow(Gtk.ApplicationWindow):
             on_toggle_canvas=self.toggle_canvas_shell_app,
             on_select_workspace=self.switch_workspace,
             on_close_workspace=self.close_workspace,
+            on_create_workspace=self.create_new_workspace,
+            on_new_window=self.open_new_gem_window,
             on_close=lambda: self.toggle_show_apps(False),
             get_icon_pack=lambda: str(self._get_shell_prefs()["shell_icon_pack"]),
             get_app_looks=lambda: dict(self._get_shell_prefs()["shell_app_looks"]),
@@ -2182,7 +2189,7 @@ class CausticWindow(Gtk.ApplicationWindow):
     def update_wordchart_prefs(self, updates: Mapping[str, Any], *, persist: bool = True) -> dict[str, Any]:
         """Update and persist Wordchart Studio preferences."""
         clean = _update_shell_wordchart_prefs(self.prefs, **dict(updates or {}))
-        if hasattr(self, "gem_wordchart_studio"):
+        if self._is_panel_loaded("wordchart"):
             self.gem_wordchart_studio.refresh_look()
         if persist:
             save_prefs(self.prefs)
@@ -2586,6 +2593,52 @@ class CausticWindow(Gtk.ApplicationWindow):
         if aid.startswith("settings:"):
             return ("settings", "overview", aid.split(":", 1)[1])
         return ("live", "overview", "dock")
+
+    def create_new_workspace(self, *, page: str = "canvas", open_fresh_terminal: bool = True) -> Any:
+        """Create and switch immediately to a fresh workspace with clean Canvas + dedicated Terminal tab."""
+        self._save_current_workspace_state()
+        self._capture_active_workspace_thumbnail()
+        tab_idx = 0
+        next_ws_num = self.workspace_mgr.populated_count() + 1
+        if open_fresh_terminal and self.terminal_pane is not None and hasattr(self.terminal_pane, "new_tab"):
+            try:
+                self.terminal_pane.new_tab("shell", title=f"WS {next_ws_num}")
+                if hasattr(self.terminal_pane, "notebook"):
+                    tab_idx = max(0, int(self.terminal_pane.notebook.get_n_pages()) - 1)
+            except Exception:
+                tab_idx = 0
+        ws = self.workspace_mgr.create_new_workspace(
+            page=page,
+            active_app_id="" if page == "canvas" else page,
+            terminal_tab_idx=tab_idx,
+        )
+        self._restore_workspace_state(ws)
+        if self.is_show_apps_open():
+            self.toggle_show_apps(False)
+        if hasattr(self, "header_ws_pill"):
+            self.header_ws_pill.refresh()
+        self._set_research_status(
+            f"Opened Workspace {self.workspace_mgr.active_index + 1} of {self.workspace_mgr.populated_count()} (Ctrl+Alt+Left/Right to switch)"
+        )
+        return ws
+
+    def open_new_gem_window(self) -> str:
+        """Launch an independent second GEM desktop window side-by-side (test-guarded)."""
+        if os.environ.get("PYTEST_CURRENT_TEST") or os.environ.get("GEM_NO_EXTERNAL_LAUNCH") == "1":
+            self._set_research_status("Test guard: skipped launching second GEM window.")
+            return "test_guarded"
+        try:
+            subprocess.Popen(
+                [sys.executable, "-m", "caustic.cli", "gui"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                start_new_session=True,
+            )
+            self._set_research_status("Opened a new independent GEM OS window.")
+            return "launched"
+        except Exception as exc:
+            self._set_research_status(f"Could not launch new GEM window: {exc}")
+            return "error"
 
     def open_app_on_new_workspace(self, app_id: str) -> Any:
         aid = str(app_id or "canvas").strip()
@@ -10511,6 +10564,9 @@ class CausticWindow(Gtk.ApplicationWindow):
             return True
         if ctrl and alt and ev.keyval == Gdk.KEY_Right:
             self.step_workspace(1)
+            return True
+        if ctrl and shift and ev.keyval in (Gdk.KEY_n, Gdk.KEY_N):
+            self.create_new_workspace()
             return True
         if ctrl and ev.keyval == Gdk.KEY_space:
             self.toggle_show_apps()

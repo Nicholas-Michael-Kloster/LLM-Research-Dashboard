@@ -78,6 +78,13 @@ WORLD_CLOCK_CITIES: tuple[tuple[str, str], ...] = (
     ("Tokyo", "Asia/Tokyo"),
 )
 
+_WORLD_ZONES: dict[str, ZoneInfo] = {}
+for _city_lbl, _tz_key in WORLD_CLOCK_CITIES:
+    try:
+        _WORLD_ZONES[_tz_key] = ZoneInfo(_tz_key)
+    except Exception:
+        pass
+
 
 _ALARM_HHMM_RE = re.compile(r"^(\d{1,2}):(\d{2})$")
 
@@ -197,6 +204,8 @@ class GemClockAppView:
         self._alarms_store = alarms_store or ALARMS_STORE_PATH
         self._alarms: list[dict[str, Any]] = load_alarms(self._alarms_store)
         self._last_alarm_fired = ""
+        self._last_sec_key: tuple[int, int, int] | None = None
+        self._last_min_key: tuple[int, int, int, int, int] | None = None
         self._destroyed = False
         self._timer_id = 0
 
@@ -267,6 +276,8 @@ class GemClockAppView:
         for k, b in self._tab_btns.items():
             sc = b.get_style_context()
             sc.add_class("gem-os-seg-btn-active") if k == key else sc.remove_class("gem-os-seg-btn-active")
+        if key == "world" and hasattr(self, "dial"):
+            self.dial.queue_draw()
 
     def _build_world_page(self) -> Any:
         Gtk = self._Gtk
@@ -561,27 +572,36 @@ class GemClockAppView:
             self._timer_id = 0
             return False
         now = datetime.now()
-        self.hero_time_lbl.set_text(now.strftime("%H:%M:%S"))
-        self.hero_date_lbl.set_text(now.strftime("%A, %B %d, %Y"))
-        self.dial.queue_draw()
+        sec_key = (now.hour, now.minute, now.second)
+        min_key = (now.year, now.month, now.day, now.hour, now.minute)
 
-        for tz_name, (tl, dl) in self._city_labels.items():
-            try:
-                zt = datetime.now(ZoneInfo(tz_name))
-                tl.set_text(zt.strftime("%H:%M"))
-                dl.set_text(zt.strftime("%a %b %d · %Z"))
-            except Exception:
-                pass
+        if sec_key != self._last_sec_key:
+            self._last_sec_key = sec_key
+            self.hero_time_lbl.set_text(now.strftime("%H:%M:%S"))
+            if self.stack.get_visible_child_name() == "world":
+                self.dial.queue_draw()
 
-        # Alarm check
-        hm = now.strftime("%H:%M")
-        if hm != self._last_alarm_fired:
-            for al in self._alarms:
-                if al.get("enabled", True) and al.get("time") == hm:
-                    self._last_alarm_fired = hm
-                    self.alarm_banner.set_text(f"Alarm triggered: {hm} · {al.get('label', 'Alarm')}")
-                    self.alarm_banner.set_visible(True)
-                    break
+        if min_key != self._last_min_key:
+            self._last_min_key = min_key
+            self.hero_date_lbl.set_text(now.strftime("%A, %B %d, %Y"))
+            for tz_name, (tl, dl) in self._city_labels.items():
+                try:
+                    zi = _WORLD_ZONES.get(tz_name) or ZoneInfo(tz_name)
+                    zt = datetime.now(zi)
+                    tl.set_text(zt.strftime("%H:%M"))
+                    dl.set_text(zt.strftime("%a %b %d · %Z"))
+                except Exception:
+                    pass
+
+            # Alarm check once per minute
+            hm = now.strftime("%H:%M")
+            if hm != self._last_alarm_fired:
+                for al in self._alarms:
+                    if al.get("enabled", True) and al.get("time") == hm:
+                        self._last_alarm_fired = hm
+                        self.alarm_banner.set_text(f"Alarm triggered: {hm} · {al.get('label', 'Alarm')}")
+                        self.alarm_banner.set_visible(True)
+                        break
 
         if self._sw_running:
             elapsed = self._sw_accum + (time.monotonic() - self._sw_start_mono)
@@ -602,6 +622,8 @@ class GemClockAppView:
         return True
 
     def refresh(self) -> None:
+        self._last_sec_key = None
+        self._last_min_key = None
         self._tick()
 
 
