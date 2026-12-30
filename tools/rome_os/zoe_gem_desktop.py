@@ -1588,6 +1588,7 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
             <button class="gem-btn" onclick="runCern7PillarMetacog()">7-Pillar A_tau</button>
             <button class="gem-btn" onclick="runCernMultiDetector()">P8-9 Fleet</button>
             <button class="gem-btn" onclick="runCernWaveCorpus()">Wave 2-5</button>
+            <button class="gem-btn" onclick="runCernFpgaRegmap()">FPGA+Regmap</button>
             <button class="gem-btn" onclick="exportCernProtocolVisual()">Export VDI/PT2</button>
             <label style="font-size:11px;">tau: <input id="cern-lcb-tau" type="number" value="0.12" step="0.02" min="0.02" max="0.80" onchange="runCernDecode()" style="width:54px;font-family:monospace;font-size:11px;" /></label>
             <button class="gem-btn active" onclick="runLcbLlmWire(false)">Encode Live GEM LLM -&gt; 8b/6b</button>
@@ -3817,6 +3818,18 @@ REPEAT 64 [FD REPCOUNT RT 53]</textarea>
       if (pre) pre.textContent = "Evaluating Entry 045 Wave 2-5 (Trenz THM-91, Endeavour 625-Case THM-92, Total Brier THM-93)...";
       try {
         const res = await fetch("/api/rome/cern/wave-corpus");
+        const data = await res.json();
+        if (pre) pre.textContent = JSON.stringify(data, null, 2);
+      } catch (err) {
+        if (pre) pre.textContent = "Error: " + String(err);
+      }
+    };
+
+    window.runCernFpgaRegmap = async () => {
+      const pre = document.getElementById("cern-proto-out");
+      if (pre) pre.textContent = "Evaluating Entry 050 (1,387 Xilinx .bit, 34 FELIX regmaps, 37 .ltx ILA, 15 CAEN IHEX, 8 BCC VHDL)...";
+      try {
+        const res = await fetch("/api/rome/cern/fpga-regmap");
         const data = await res.json();
         if (pre) pre.textContent = JSON.stringify(data, null, 2);
       } catch (err) {
@@ -7683,6 +7696,21 @@ def make_handler(worlds_dir: Path):
                         out = evaluate_cern_wave_corpus_and_timing(analysis_dir=Path("/nonexistent"), tau=tau)
                     else:
                         out = evaluate_cern_wave_corpus_and_timing(tau=tau)
+                    self._send_json(HTTPStatus.OK, out)
+                except Exception as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, _error_json(exc))
+                return
+            if path == "/api/rome/cern/fpga-regmap":
+                try:
+                    from caustic.cern_fpga_regmap_metacog import evaluate_cern_fpga_regmap_metacognition
+
+                    qs = parse_qs(parsed.query)
+                    tau = float(qs.get("tau", ["0.12"])[0] or 0.12)
+                    offline = (qs.get("offline", ["0"])[0] or "0").strip().lower() in ("1", "true", "yes")
+                    if offline:
+                        out = evaluate_cern_fpga_regmap_metacognition(cern_root=Path("/nonexistent"), tau=tau)
+                    else:
+                        out = evaluate_cern_fpga_regmap_metacognition(tau=tau)
                     self._send_json(HTTPStatus.OK, out)
                 except Exception as exc:
                     self._send_json(HTTPStatus.BAD_REQUEST, _error_json(exc))

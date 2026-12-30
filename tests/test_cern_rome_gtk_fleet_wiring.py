@@ -96,6 +96,12 @@ def test_rome_os_cern_multidetector_and_wave_http_roundtrip(tmp_path: Path) -> N
         assert "multidetector_p8_p9" in full and "wave_corpus_e045" in full
         assert full["multidetector_p8_p9"]["pillar_9_multidetector"]["subsystems_count"] == 19
         assert full["wave_corpus_e045"]["endeavour_timing_tomography"]["total_rtl_timing_cases"] == 1134
+
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/rome/cern/fpga-regmap?offline=1", timeout=10.0) as r:
+            fp = json.loads(r.read().decode("utf-8"))
+        assert fp["xilinx_bitstream_fleet"]["total_bitstreams"] == 1387
+        assert fp["felix_regmap_evolution"]["exact_single_step_transition"] is True
+        assert fp["vivado_ltx_aperture"]["ltx_files_count"] == 37
     finally:
         httpd.shutdown()
         httpd.server_close()
