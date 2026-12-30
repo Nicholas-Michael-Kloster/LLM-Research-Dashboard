@@ -29,7 +29,12 @@ try:
 except ImportError:  # pragma: no cover - pure-stdlib fallback for GGUF header parsing
     np = None  # type: ignore[assignment]
 
-from zoe_mode.engine import CONSTITUTIONAL_INVARIANTS, canonical_sha384
+try:
+    from zoe_mode.engine import CONSTITUTIONAL_INVARIANTS, canonical_sha384
+except ImportError:  # pragma: no cover - standalone GEM fallback
+    from .ccpm_kernel import canonical_sha384, constitutional_metadata as _cm
+
+    CONSTITUTIONAL_INVARIANTS = _cm()
 
 GGUF_PATCH_CONTRACT: str = "gem-gguf-mixed-f16/v2.2"
 
@@ -90,6 +95,18 @@ def dequant_q4_0_blocks(raw: bytes, shape: tuple[int, ...]) -> np.ndarray:
     hi = ((qs >> 4) & 0x0F).astype(np.int8) - 8
     vals = np.concatenate([lo, hi], axis=1).astype(np.float32) * scales
     return vals.reshape(shape)
+
+
+def dequant_q8_0_blocks(raw: bytes, shape: tuple[int, ...]) -> np.ndarray:
+    """Dequantize GGML Q8_0 raw bytes (2B f16 scale + 32B int8) into float32."""
+    n = int(np.prod(shape))
+    if n % 32 != 0:
+        raise ValueError(f"Q8_0 element count must be a multiple of 32, got {n}")
+    n_blocks = n // 32
+    arr = np.frombuffer(raw, dtype=np.uint8).reshape(n_blocks, 34)
+    scales = arr[:, :2].copy().view(np.float16).astype(np.float32)
+    qs = arr[:, 2:].view(np.int8).astype(np.float32)
+    return (qs * scales).reshape(shape)
 
 
 def quantize_q4_0_blocks(w: np.ndarray) -> bytes:
@@ -303,6 +320,8 @@ def write_mixed_precision_f16_gguf(
                 pt_shape = tuple(reversed(old_dims))
                 if old_gt == 2:
                     w0 = dequant_q4_0_blocks(raw_old, pt_shape)
+                elif old_gt == 8:
+                    w0 = dequant_q8_0_blocks(raw_old, pt_shape)
                 elif old_gt == 1:
                     w0 = np.frombuffer(raw_old, dtype=np.float16).astype(np.float32).reshape(pt_shape)
                 elif old_gt == 0:

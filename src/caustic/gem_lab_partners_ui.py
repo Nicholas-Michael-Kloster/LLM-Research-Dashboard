@@ -30,6 +30,14 @@ gi.require_version("Gdk", "3.0")
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gdk, GLib, Gtk, Pango  # noqa: E402
 
+from .f16_lora_studio import (
+    LORA_STARTER_DATASETS,
+    export_starter_jsonl,
+    inspect_lora_environment,
+    run_f16_lora_pipeline,
+    run_synthetic_f14_proof,
+    validate_lora_jsonl,
+)
 from .isotope_fusion_studio import (
     ARCHETYPE_BY_ID,
     ISOTOPE_FUSION_NAME,
@@ -267,6 +275,9 @@ class GemIsotopeFusionStudioView:
         self._probed_remote_sizes: dict[str, int] = {}
         self._updating_pool_combo: bool = False
         self._fusion_env: dict[str, Any] = {}
+        self._lora_running: bool = False
+        self._lora_cancel: Optional[threading.Event] = None
+        self._lora_starter_keys: list[str] = list(LORA_STARTER_DATASETS.keys())
 
         self.create_widget = self._build_create_models_view()
         self.partners_widget = self._build_lab_partners_view()
@@ -284,12 +295,36 @@ class GemIsotopeFusionStudioView:
                 pass
 
     # ------------------------------------------------------------------
-    # VIEW 1: CREATE MODELS (5-STAGE ISOTOPE FUSION / CGEM WIZARD)
+    # VIEW 1: CREATE MODELS (ISOTOPE FUSION / CGEM + MIXED-F16 LORA)
     # ------------------------------------------------------------------
 
     def _build_create_models_view(self) -> Gtk.Widget:
+        outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        outer.set_border_width(2)
+
+        # 2-way Create Models engine switcher (Isotope Fusion vs Mixed-F16 LoRA)
+        eng_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        eng_bar.set_homogeneous(True)
+        self._engine_buttons: dict[str, Gtk.Button] = {}
+        for ekey, elabel, etip in (
+            ("fusion", "Isotope Fusion (CGEM)", "Multi-isotope streaming Karcher SLERP weight fusion with SHA-384 gates"),
+            ("lora", "LoRA Fine-Tune (Mixed-F16)", "Counterexample F14 fix: patch or train rank-r LoRA at exact F16 precision (> 0.999 cos)"),
+        ):
+            eb = Gtk.Button(label=elabel)
+            eb.set_relief(Gtk.ReliefStyle.NONE)
+            eb.set_can_focus(False)
+            eb.set_tooltip_text(etip)
+            eb.get_style_context().add_class("gem-iso-step-btn")
+            eb.connect("clicked", lambda *_a, k=ekey: self.set_create_engine(k))
+            self._engine_buttons[ekey] = eb
+            eng_bar.pack_start(eb, True, True, 0)
+        outer.pack_start(eng_bar, False, False, 0)
+
+        self.create_engine_stack = Gtk.Stack()
+        self.create_engine_stack.set_transition_type(Gtk.StackTransitionType.CROSSFADE)
+        self.create_engine_stack.set_transition_duration(120)
+
         root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        root.set_border_width(2)
 
         # Compact responsive header banner (never overflows narrow 620px split panes)
         banner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
@@ -358,7 +393,374 @@ class GemIsotopeFusionStudioView:
         root.pack_start(nav, False, False, 0)
 
         self.set_wizard_stage("stage1")
-        return root
+
+        self.create_engine_stack.add_named(root, "fusion")
+        self.create_engine_stack.add_named(self._wrap_scroll(self._build_lora_studio_view()), "lora")
+        outer.pack_start(self.create_engine_stack, True, True, 0)
+        self.set_create_engine("fusion")
+        return outer
+
+    def set_create_engine(self, engine: str) -> None:
+        key = "lora" if engine == "lora" else "fusion"
+        self.create_engine_stack.set_visible_child_name(key)
+        for k, btn in self._engine_buttons.items():
+            ctx = btn.get_style_context()
+            if k == key:
+                ctx.add_class("gem-iso-step-btn-active")
+            else:
+                ctx.remove_class("gem-iso-step-btn-active")
+        if key == "lora":
+            self._refresh_lora_env()
+
+    def _build_lora_studio_view(self) -> Gtk.Widget:
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        box.set_border_width(2)
+
+        # Banner
+        banner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        banner.get_style_context().add_class("gem-iso-banner")
+        r1 = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        t = Gtk.Label(label="Mixed-Precision Q4_0 + F16 LoRA Studio", xalign=0)
+        t.get_style_context().add_class("gem-iso-title")
+        t.set_ellipsize(Pango.EllipsizeMode.END)
+        r1.pack_start(t, True, True, 0)
+        r1.pack_end(_pill("F14 FIX · COS > 0.999", "pink"), False, False, 0)
+        r1.pack_end(_pill("PURE NUMPY", "blue"), False, False, 0)
+        banner.pack_start(r1, False, False, 0)
+        self._lbl_lora_env = Gtk.Label(
+            label="Counterexample F14 fix: keeps untouched tensors in Q4_0/Q8_0 while upgrading patched LoRA layers to F16.",
+            xalign=0,
+        )
+        self._lbl_lora_env.get_style_context().add_class("gem-iso-sub")
+        self._lbl_lora_env.set_line_wrap(True)
+        self._lbl_lora_env.set_xalign(0)
+        banner.pack_start(self._lbl_lora_env, False, False, 0)
+        box.pack_start(banner, False, False, 0)
+
+        # Inputs card
+        in_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        in_card.get_style_context().add_class("gem-iso-card")
+        in_card.get_style_context().add_class("gem-iso-card-blue")
+
+        grid = Gtk.Grid(column_spacing=8, row_spacing=5)
+        self._cmb_lora_mode = Gtk.ComboBoxText()
+        self._cmb_lora_mode.append_text("Patch .lora.npz Adapter (Pure NumPy, 0 PyTorch)")
+        self._cmb_lora_mode.append_text("Train LoRA from JSONL -> Mixed-F16 (PyTorch)")
+        self._cmb_lora_mode.set_active(0)
+        for cell in self._cmb_lora_mode.get_cells():
+            if isinstance(cell, Gtk.CellRendererText):
+                cell.set_property("ellipsize", Pango.EllipsizeMode.END)
+        self._cmb_lora_mode.connect("changed", lambda *_: self._sync_lora_mode_rows())
+
+        self._ent_lora_name = Gtk.Entry(text="Calibration LoRA Specialist")
+        self._ent_lora_name.set_width_chars(10)
+        self._ent_lora_tag = Gtk.Entry(text="gem-lora-calibration")
+        self._ent_lora_tag.set_width_chars(10)
+
+        base_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=5)
+        self._ent_lora_base = Gtk.Entry(placeholder_text="/path/to/base-Q4_0-or-Q8_0.gguf")
+        self._ent_lora_base.set_width_chars(10)
+        base_row.pack_start(self._ent_lora_base, True, True, 0)
+        base_row.pack_end(_action_btn("Pick GGUF", "Select base Q4_0 / Q8_0 / F16 GGUF", self._on_pick_lora_base), False, False, 0)
+
+        npz_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=5)
+        self._ent_lora_npz = Gtk.Entry(placeholder_text="/path/to/adapter.lora.npz")
+        self._ent_lora_npz.set_width_chars(10)
+        npz_row.pack_start(self._ent_lora_npz, True, True, 0)
+        npz_row.pack_end(_action_btn("Pick NPZ", "Select LoRA .npz (<tensor>__A / __B)", self._on_pick_lora_npz), False, False, 0)
+
+        ds_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=5)
+        self._ent_lora_jsonl = Gtk.Entry(placeholder_text="/path/to/domain_pairs.jsonl")
+        self._ent_lora_jsonl.set_width_chars(10)
+        ds_row.pack_start(self._ent_lora_jsonl, True, True, 0)
+        ds_row.pack_end(_action_btn("Validate", "Check JSONL format, hygiene, and SHA-384", self._on_validate_lora_jsonl), False, False, 0)
+        ds_row.pack_end(_action_btn("Starter", "Export clean-room starter JSONL into scratch", self._on_export_starter_jsonl), False, False, 0)
+        ds_row.pack_end(_action_btn("Pick", "Pick domain .jsonl dataset", self._on_pick_lora_jsonl), False, False, 0)
+
+        self._ent_lora_hf_base = Gtk.Entry(placeholder_text="HF PyTorch model ID (for JSONL train mode)")
+        self._ent_lora_hf_base.set_width_chars(10)
+
+        self._lora_npz_row = npz_row
+        self._lora_ds_row = ds_row
+        for r, (lab, w) in enumerate((
+            ("Workflow Mode:", self._cmb_lora_mode),
+            ("Partner Name:", self._ent_lora_name),
+            ("Ollama Prefix:", self._ent_lora_tag),
+            ("Base GGUF:", base_row),
+            ("Adapter (.npz):", npz_row),
+            ("JSONL Dataset:", ds_row),
+            ("HF Base ID:", self._ent_lora_hf_base),
+        )):
+            l = Gtk.Label(label=lab, xalign=0)
+            l.get_style_context().add_class("gem-iso-sub")
+            w.set_hexpand(True)
+            grid.attach(l, 0, r, 1, 1)
+            grid.attach(w, 1, r, 1, 1)
+        in_card.pack_start(grid, False, False, 0)
+
+        self._lbl_lora_ds_status = Gtk.Label(label="Ready: patch an existing `.lora.npz` immediately or load a clean-room starter JSONL.", xalign=0)
+        self._lbl_lora_ds_status.get_style_context().add_class("gem-iso-sub")
+        self._lbl_lora_ds_status.set_line_wrap(True)
+        self._lbl_lora_ds_status.set_xalign(0)
+        in_card.pack_start(self._lbl_lora_ds_status, False, False, 0)
+        box.pack_start(in_card, False, False, 0)
+
+        # Compact 3+2 LoRA hyperparameters card
+        hp_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        hp_card.get_style_context().add_class("gem-iso-card")
+        hp_grid = Gtk.Grid(column_spacing=8, row_spacing=4)
+        self._spn_lora_rank = Gtk.SpinButton.new_with_range(2, 64, 2)
+        self._spn_lora_rank.set_value(8)
+        self._spn_lora_rank.set_width_chars(3)
+        self._spn_lora_alpha = Gtk.SpinButton.new_with_range(1.0, 128.0, 2.0)
+        self._spn_lora_alpha.set_digits(1)
+        self._spn_lora_alpha.set_value(16.0)
+        self._spn_lora_alpha.set_width_chars(4)
+        self._spn_lora_epochs = Gtk.SpinButton.new_with_range(1, 12, 1)
+        self._spn_lora_epochs.set_value(2)
+        self._spn_lora_epochs.set_width_chars(3)
+        self._spn_lora_layers = Gtk.SpinButton.new_with_range(1, 16, 1)
+        self._spn_lora_layers.set_value(4)
+        self._spn_lora_layers.set_width_chars(3)
+        self._spn_lora_lr = Gtk.SpinButton.new_with_range(0.5, 20.0, 0.5)
+        self._spn_lora_lr.set_digits(1)
+        self._spn_lora_lr.set_value(3.0)
+        self._spn_lora_lr.set_width_chars(4)
+        for idx, (lab, spn) in enumerate((
+            ("Rank r", self._spn_lora_rank),
+            ("Alpha", self._spn_lora_alpha),
+            ("Epochs", self._spn_lora_epochs),
+            ("Last Layers", self._spn_lora_layers),
+            ("LR (x1e-4)", self._spn_lora_lr),
+        )):
+            col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+            l = Gtk.Label(label=lab, xalign=0)
+            l.get_style_context().add_class("gem-iso-sub")
+            col.pack_start(l, False, False, 0)
+            col.pack_start(spn, False, False, 0)
+            col.set_hexpand(True)
+            hp_grid.attach(col, idx % 3, idx // 3, 1, 1)
+        hp_card.pack_start(hp_grid, False, False, 0)
+
+        chk_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self._chk_lora_export_gguf = Gtk.CheckButton(label="Export standalone F16 GGUF adapter")
+        self._chk_lora_export_gguf.set_active(True)
+        self._chk_lora_graduate = Gtk.CheckButton(label="Graduate to Lab Partners bench")
+        self._chk_lora_graduate.set_active(True)
+        chk_row.pack_start(self._chk_lora_export_gguf, False, False, 0)
+        chk_row.pack_start(self._chk_lora_graduate, False, False, 0)
+        hp_card.pack_start(chk_row, False, False, 0)
+        box.pack_start(hp_card, False, False, 0)
+
+        # Action & F14 Proof card
+        run_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        run_card.get_style_context().add_class("gem-iso-card")
+        run_card.get_style_context().add_class("gem-iso-card-pink")
+
+        act = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        act.pack_start(
+            _action_btn("Run F14 Retention Proof", "Prove Counterexample F14 live: Q4_0 collapse vs Mixed-F16 cosine > 0.999", self._on_run_f14_proof),
+            False, False, 0,
+        )
+        self._btn_run_lora = _action_btn(
+            "Build Mixed-F16 Model",
+            "Run supply-chain vet, disk guard, F14 retention audit, Mixed-F16 GGUF patch, and Lab Partner registration",
+            self._on_start_lora_run,
+            variant="primary",
+        )
+        self._btn_cancel_lora = _action_btn("Cancel", "Abort active Mixed-F16 LoRA run", self._on_cancel_lora_run, variant="pink")
+        self._btn_cancel_lora.set_sensitive(False)
+        act.pack_start(self._btn_run_lora, False, False, 0)
+        act.pack_start(self._btn_cancel_lora, False, False, 0)
+        run_card.pack_start(act, False, False, 0)
+
+        self._lora_progress = Gtk.ProgressBar(show_text=True)
+        self._lora_progress.set_text("Idle")
+        run_card.pack_start(self._lora_progress, False, False, 0)
+
+        self._txt_lora_log = Gtk.TextView(editable=False, wrap_mode=Gtk.WrapMode.WORD_CHAR)
+        self._txt_lora_log.get_style_context().add_class("gem-iso-mono")
+        sc_ll = Gtk.ScrolledWindow()
+        sc_ll.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
+        sc_ll.set_min_content_width(0)
+        sc_ll.set_min_content_height(150)
+        sc_ll.add(self._txt_lora_log)
+        run_card.pack_start(sc_ll, True, True, 0)
+        box.pack_start(run_card, True, True, 0)
+
+        self._sync_lora_mode_rows()
+        return box
+
+    def _refresh_lora_env(self) -> None:
+        env = inspect_lora_environment()
+        train_state = "PyTorch READY" if env["train_mode_ready"] else "Pure-NumPy patch READY (install torch+transformers for training)"
+        disk_state = f"{env['free_gb']:.2f} GB free" + (" (LOW DISK)" if env["low_disk_warning"] else "")
+        self._lbl_lora_env.set_text(f"Pool: {env['weights_root']} ({disk_state}) | {train_state}")
+
+    def _sync_lora_mode_rows(self) -> None:
+        is_train = self._cmb_lora_mode.get_active() == 1
+        self._ent_lora_npz.set_sensitive(not is_train)
+        self._ent_lora_jsonl.set_sensitive(is_train)
+        self._ent_lora_hf_base.set_sensitive(is_train)
+
+    def _append_lora_log(self, line: str) -> bool:
+        buf = self._txt_lora_log.get_buffer()
+        buf.insert(buf.get_end_iter(), line + "\n")
+        return False
+
+    def _pick_file_into(self, title: str, pattern: str, entry: Gtk.Entry) -> None:
+        dlg = Gtk.FileChooserDialog(title=title, action=Gtk.FileChooserAction.OPEN)
+        dlg.add_buttons(Gtk.STOCK_CANCEL, Gtk.ResponseType.CANCEL, Gtk.STOCK_OPEN, Gtk.ResponseType.OK)
+        flt = Gtk.FileFilter()
+        flt.set_name(pattern)
+        flt.add_pattern(pattern)
+        dlg.add_filter(flt)
+        resp = dlg.run()
+        fname = dlg.get_filename()
+        dlg.destroy()
+        if resp == Gtk.ResponseType.OK and fname:
+            entry.set_text(fname)
+
+    def _on_pick_lora_base(self) -> None:
+        self._pick_file_into("Select Base Q4_0 / Q8_0 / F16 GGUF", "*.gguf", self._ent_lora_base)
+
+    def _on_pick_lora_npz(self) -> None:
+        self._pick_file_into("Select LoRA Adapter (.npz)", "*.npz", self._ent_lora_npz)
+
+    def _on_pick_lora_jsonl(self) -> None:
+        self._pick_file_into("Select Domain Training JSONL", "*.jsonl", self._ent_lora_jsonl)
+
+    def _on_export_starter_jsonl(self) -> None:
+        dst = get_lab_partners_weights_root().parent / "starter_calibration_lora.jsonl"
+        try:
+            res = export_starter_jsonl("calibration_engineering", dst)
+            self._ent_lora_jsonl.set_text(str(dst))
+            self._lbl_lora_ds_status.set_text(
+                f"Starter JSONL written ({res['pair_count']} pairs · SHA-384 {res['dataset_sha384'][:16]}...)"
+            )
+        except Exception as exc:
+            self._lbl_lora_ds_status.set_text(f"Starter export error: {exc}")
+
+    def _on_validate_lora_jsonl(self) -> None:
+        path = self._ent_lora_jsonl.get_text().strip()
+        if not path:
+            self._lbl_lora_ds_status.set_text("Enter or pick a .jsonl dataset path first.")
+            return
+        res = validate_lora_jsonl(path)
+        if res.get("ok"):
+            self._lbl_lora_ds_status.set_text(
+                f"VALID JSONL · {res['pair_count']} pairs · ~{res['est_tokens_per_pair']} tok/pair · "
+                f"em_dashes={res['em_dash_rows']} · SHA-384 {res['dataset_sha384'][:16]}..."
+            )
+        else:
+            self._lbl_lora_ds_status.set_text(f"INVALID JSONL: {'; '.join(res.get('errors') or [res.get('error', '')])}")
+
+    def _on_run_f14_proof(self) -> None:
+        res = run_synthetic_f14_proof()
+        self._txt_lora_log.get_buffer().set_text("")
+        self._append_lora_log(
+            f"[F14 PROOF] shape={res['shape']} dw_rms={res['dw_rms']:.6f} | "
+            f"Q4_0 cos={res['q4_0_cos_retention']:.4f} (erasure={res['f14_erasure_detected']}) vs "
+            f"Mixed-F16 cos={res['f16_cos_retention']:.6f} | SHA-384 {res['receipt_sha384'][:16]}..."
+        )
+        self._emit_status(
+            f"F14 proof: Q4_0 cos={res['q4_0_cos_retention']:.3f} vs Mixed-F16 cos={res['f16_cos_retention']:.4f}"
+        )
+
+    def _on_start_lora_run(self) -> None:
+        if self._lora_running:
+            return
+        base_gguf = self._ent_lora_base.get_text().strip()
+        if not base_gguf:
+            self._append_lora_log("[ERROR] Select a Base GGUF file first.")
+            return
+        is_train = self._cmb_lora_mode.get_active() == 1
+        npz_path = "" if is_train else self._ent_lora_npz.get_text().strip()
+        ds_path = self._ent_lora_jsonl.get_text().strip() if is_train else ""
+        hf_id = self._ent_lora_hf_base.get_text().strip() if is_train else ""
+        if not is_train and not npz_path:
+            self._append_lora_log("[ERROR] Select a .lora.npz adapter file (or switch to JSONL Train mode).")
+            return
+        if is_train and (not ds_path or not hf_id):
+            self._append_lora_log("[ERROR] Provide both a JSONL dataset and HF PyTorch Base ID for Train mode.")
+            return
+
+        self._lora_running = True
+        self._lora_cancel = threading.Event()
+        self._btn_run_lora.set_sensitive(False)
+        self._btn_cancel_lora.set_sensitive(True)
+        self._txt_lora_log.get_buffer().set_text("")
+        self._lora_progress.set_fraction(0.03)
+        self._lora_progress.set_text("Starting Mixed-F16 LoRA...")
+
+        kwargs = dict(
+            name=self._ent_lora_name.get_text().strip() or "Mixed-F16 Partner",
+            base_gguf=base_gguf,
+            npz_path=npz_path or None,
+            dataset_jsonl=ds_path or None,
+            hf_model_id=hf_id,
+            ollama_base_name=self._ent_lora_tag.get_text().strip(),
+            rank=int(self._spn_lora_rank.get_value()),
+            alpha=float(self._spn_lora_alpha.get_value()),
+            epochs=int(self._spn_lora_epochs.get_value()),
+            lr=float(self._spn_lora_lr.get_value()) * 1e-4,
+            n_last_layers=int(self._spn_lora_layers.get_value()),
+            export_standalone_adapter=bool(self._chk_lora_export_gguf.get_active()),
+            register_partner=bool(self._chk_lora_graduate.get_active()),
+            registry_path=self.registry.path,
+            cancel_event=self._lora_cancel,
+        )
+
+        def on_prog(ev: dict[str, Any]) -> None:
+            frac = max(0.0, min(1.0, float(ev.get("fraction") or 0.0)))
+            msg = str(ev.get("message") or ev.get("stage") or "")
+            GLib.idle_add(self._lora_progress.set_fraction, frac)
+            GLib.idle_add(self._lora_progress.set_text, msg[:64])
+            if msg:
+                GLib.idle_add(self._append_lora_log, f"[{ev.get('stage', '')}] {msg}")
+
+        def work() -> None:
+            try:
+                rep = run_f16_lora_pipeline(**kwargs, on_progress=on_prog)
+                GLib.idle_add(self._on_lora_finished, rep, "")
+            except Exception as exc:
+                GLib.idle_add(self._on_lora_finished, None, str(exc))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _on_cancel_lora_run(self) -> None:
+        if self._lora_cancel is not None:
+            self._lora_cancel.set()
+            self._append_lora_log("[CANCEL] Cancellation requested...")
+
+    def _on_lora_finished(self, report: Optional[dict[str, Any]], err: str) -> bool:
+        self._lora_running = False
+        self._btn_run_lora.set_sensitive(True)
+        self._btn_cancel_lora.set_sensitive(False)
+        if err:
+            self._lora_progress.set_text("Failed")
+            self._append_lora_log(f"[ERROR] {err}")
+            return False
+        if not report or not report.get("ok"):
+            self._lora_progress.set_text("Cancelled")
+            self._append_lora_log("[INFO] Mixed-F16 LoRA run cancelled.")
+            return False
+        self._lora_progress.set_fraction(1.0)
+        self._lora_progress.set_text("Complete")
+        f14 = report.get("f14_audit") or {}
+        pr = report.get("patch_receipt") or {}
+        self._append_lora_log(
+            f"[DONE] {report['active_tag']} | patched={pr.get('patched_tensors')}t | "
+            f"Q4_0 cos={f14.get('mean_q4_0_cos_retention')} -> F16 cos={pr.get('mean_f16_cos_retention')} | "
+            f"SHA-384 {str(report.get('receipt_sha384') or '')[:16]}..."
+        )
+        self.refresh_partners()
+        if self.on_models_changed is not None:
+            try:
+                self.on_models_changed()
+            except Exception:
+                pass
+        return False
 
     def _wrap_scroll(self, child: Gtk.Widget) -> Gtk.ScrolledWindow:
         sc = Gtk.ScrolledWindow()

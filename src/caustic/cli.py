@@ -4383,6 +4383,38 @@ def build_parser() -> argparse.ArgumentParser:
     fs_p.add_argument("--registry", default="", help="Optional custom Lab Partners registry.json path.")
     fs_p.add_argument("--json", action="store_true")
 
+    lr_p = sub.add_parser(
+        "lora",
+        help="Mixed-Precision Q4_0 + F16 LoRA Studio (Counterexample F14 fix): env, validate, f14-proof, starter, patch, train.",
+    )
+    lr_p.add_argument(
+        "lora_action",
+        nargs="?",
+        default="env",
+        choices=["env", "validate", "f14-proof", "starter", "patch", "train"],
+        help="Action: env, validate, f14-proof, starter, patch, or train.",
+    )
+    lr_p.add_argument("target", nargs="?", default="", help="Dataset path (validate) or output path (starter).")
+    lr_p.add_argument("--dataset-id", default="calibration_engineering", help="Bundled starter dataset ID for `starter`.")
+    lr_p.add_argument("--base", default="", help="Base Q4_0/Q8_0/F16 GGUF path.")
+    lr_p.add_argument("--npz", default="", help="LoRA adapter .npz path (<tensor>__A / __B).")
+    lr_p.add_argument("--dataset", default="", help="Domain JSONL dataset path for `train`.")
+    lr_p.add_argument("--hf-model", default="", help="HF PyTorch model ID for `train`.")
+    lr_p.add_argument("--name", default="Mixed-F16 Partner", help="Model or Lab Partner display name.")
+    lr_p.add_argument("--tag", default="", help="Ollama model tag prefix.")
+    lr_p.add_argument("--rank", type=int, default=8, help="LoRA rank r.")
+    lr_p.add_argument("--alpha", type=float, default=16.0, help="LoRA alpha scaling.")
+    lr_p.add_argument("--epochs", type=int, default=2, help="Training epochs for `train`.")
+    lr_p.add_argument("--lr", type=float, default=3e-4, help="Learning rate for `train`.")
+    lr_p.add_argument("--layers", type=int, default=4, help="Number of upper layers to wrap in `train`.")
+    lr_p.add_argument("--scale", type=float, default=4e-4, help="Synthetic LoRA delta RMS scale for `f14-proof`.")
+    lr_p.add_argument("--weights-dir", default="", help="Target weights storage pool directory.")
+    lr_p.add_argument("--registry", default="", help="Optional custom Lab Partners registry.json path.")
+    lr_p.add_argument("--no-adapter-export", action="store_true", help="Skip exporting standalone F16 GGUF adapter.")
+    lr_p.add_argument("--no-partner", action="store_true", help="Skip registering into Lab Partners bench.")
+    lr_p.add_argument("--skip-register", action="store_true", help="Skip local Ollama registration.")
+    lr_p.add_argument("--json", action="store_true")
+
     st_store = sub.add_parser(
         "store",
         help="Native GEM App Center registry: list, install, offload, restore, publish, sync, and verify SHA-384 apps.",
@@ -4409,6 +4441,27 @@ def build_parser() -> argparse.ArgumentParser:
     st_store.add_argument("--catalog-out", default="", help="Optional target catalog JSON path (e.g., src/caustic/data/store_catalog.json).")
     st_store.add_argument("--store-root", default="", help="Optional custom local store root directory.")
     st_store.add_argument("--json", action="store_true")
+
+    st_cac = sub.add_parser(
+        "cac",
+        help="CAC/PIV smartcard verifier, offline DoD PDF signature audit, and GEM profile lockdown ledger.",
+    )
+    st_cac.add_argument(
+        "cac_action",
+        nargs="?",
+        default="status",
+        choices=["status", "certs", "verify-pdf", "sign-pdf", "audit", "lock"],
+        help="Action: status, certs, verify-pdf, sign-pdf, audit, or lock.",
+    )
+    st_cac.add_argument("target", nargs="?", default="", help="PDF file path for verify-pdf or sign-pdf.")
+    st_cac.add_argument("--output", default="", help="Output signed PDF path for sign-pdf.")
+    st_cac.add_argument("--record", default="", help="Optional .signature.json record path for verify-pdf.")
+    st_cac.add_argument("--source", default="", help="Optional .tex source file path for verify-pdf.")
+    st_cac.add_argument("--mode", default="self_signed", choices=["self_signed", "pkcs12", "cac"], help="Signing mode for sign-pdf.")
+    st_cac.add_argument("--signer", default="GEM Verified Signer", help="Signer CN for self_signed PDF mode.")
+    st_cac.add_argument("--dod-ca-dir", default="", help="Optional directory containing DoD/Federal CA PEM/CRT files.")
+    st_cac.add_argument("--no-cert-validation", action="store_true", help="Skip CA trust chain check for self-signed PDFs.")
+    st_cac.add_argument("--json", action="store_true")
     return ap
 
 
@@ -7151,6 +7204,109 @@ def cmd_fuse(args: argparse.Namespace) -> int:
     return 2
 
 
+def cmd_lora(args: argparse.Namespace) -> int:
+    from .f16_lora_studio import (
+        audit_f14_adapter_retention,
+        export_starter_jsonl,
+        inspect_lora_environment,
+        run_f16_lora_pipeline,
+        run_synthetic_f14_proof,
+        validate_lora_jsonl,
+    )
+    from .isotope_fusion_studio import InsufficientDiskSpaceError
+
+    act = str(getattr(args, "lora_action", "env") or "env")
+    if act == "env":
+        env = inspect_lora_environment(weights_root=args.weights_dir or None)
+        if args.json:
+            print(json.dumps(env, indent=2, ensure_ascii=True))
+        else:
+            print(f"[lora env] patch_ready={env['patch_mode_ready']} train_ready={env['train_mode_ready']} free_gb={env['free_gb']} weights_root={env['weights_root']}")
+            if env["train_install_hint"]:
+                print(f"           hint: {env['train_install_hint']}")
+        return 0
+    if act == "validate":
+        target = str(args.target or args.dataset or "").strip()
+        if not target:
+            print("error: provide a .jsonl file path for `lora validate`", file=sys.stderr)
+            return 2
+        res = validate_lora_jsonl(target)
+        out = {k: v for k, v in res.items() if k != "pairs"}
+        if args.json:
+            print(json.dumps(out, indent=2, ensure_ascii=True))
+        else:
+            print(f"[lora validate] ok={out['ok']} pairs={out.get('pair_count', 0)} em_dashes={out.get('em_dash_rows', 0)} sha384={str(out.get('dataset_sha384', ''))[:16]}")
+        return 0 if out.get("ok") else 2
+    if act == "starter":
+        dst = str(args.target or "starter_lora_pairs.jsonl").strip()
+        res = export_starter_jsonl(str(args.dataset_id), dst)
+        out = {k: v for k, v in res.items() if k != "pairs"}
+        if args.json:
+            print(json.dumps(out, indent=2, ensure_ascii=True))
+        else:
+            print(f"[lora starter] id={args.dataset_id} pairs={out['pair_count']} path={out['path']} sha384={out['dataset_sha384'][:16]}")
+        return 0
+    if act == "f14-proof":
+        if args.base and args.npz:
+            res = audit_f14_adapter_retention(args.base, args.npz, alpha=float(args.alpha), rank=int(args.rank))
+        else:
+            res = run_synthetic_f14_proof(dw_rms_target=float(args.scale))
+        if args.json:
+            print(json.dumps(res, indent=2, ensure_ascii=True))
+        else:
+            q4 = res.get("q4_0_cos_retention", res.get("mean_q4_0_cos_retention"))
+            f16 = res.get("f16_cos_retention", res.get("mean_f16_cos_retention"))
+            print(f"[lora f14-proof] Q4_0_cos={q4} vs Mixed_F16_cos={f16} sha384={res['receipt_sha384'][:16]}")
+        return 0
+    if act in ("patch", "train"):
+        if not args.base:
+            print("error: --base <model.gguf> is required", file=sys.stderr)
+            return 2
+        if act == "patch" and not args.npz:
+            print("error: --npz <adapter.npz> is required for `lora patch`", file=sys.stderr)
+            return 2
+        if act == "train" and (not args.dataset or not args.hf_model):
+            print("error: --dataset <pairs.jsonl> and --hf-model <id> are required for `lora train`", file=sys.stderr)
+            return 2
+        try:
+            rep = run_f16_lora_pipeline(
+                name=str(args.name),
+                base_gguf=args.base,
+                npz_path=args.npz or None,
+                dataset_jsonl=args.dataset or None,
+                hf_model_id=str(args.hf_model or ""),
+                ollama_base_name=str(args.tag or ""),
+                rank=int(args.rank),
+                alpha=float(args.alpha),
+                epochs=int(args.epochs),
+                lr=float(args.lr),
+                n_last_layers=int(args.layers),
+                export_standalone_adapter=(not bool(args.no_adapter_export)),
+                register_partner=(not bool(args.no_partner)),
+                weights_root=args.weights_dir or None,
+                registry_path=args.registry or None,
+                skip_ollama_register=bool(args.skip_register),
+            )
+        except InsufficientDiskSpaceError as exc:
+            if args.json:
+                print(json.dumps({"ok": False, "disk_insufficient": True, "disk_budget": exc.budget}, indent=2, ensure_ascii=True))
+            else:
+                print(f"[lora {act}] BLOCKED (low disk): {exc}", file=sys.stderr)
+            return 2
+        if args.json:
+            print(json.dumps(rep, indent=2, ensure_ascii=True))
+        else:
+            pr = rep["patch_receipt"]
+            f14 = rep["f14_audit"]
+            print(
+                f"[lora {act}] ok={rep['ok']} tag={rep['active_tag']} patched={pr['patched_tensors']}t "
+                f"Q4_0_cos={f14['mean_q4_0_cos_retention']} -> F16_cos={pr['mean_f16_cos_retention']} "
+                f"sha384={rep['receipt_sha384'][:16]}"
+            )
+        return 0 if rep.get("ok") else 2
+    return 2
+
+
 def cmd_store(args: argparse.Namespace) -> int:
     from .gem_app_store_registry import GemAppStoreRegistry
     from .gem_os_shell import GEM_APP_CATALOG
@@ -7251,6 +7407,121 @@ def cmd_store(args: argparse.Namespace) -> int:
         else:
             print(f"[store verify] ok={res['ok']} installed_store={res['installed_store_count']} offloaded={res['offloaded_count']}")
         return 0 if res.get("ok") else 2
+    return 2
+
+
+def cmd_cac(args: argparse.Namespace) -> int:
+    from .gem_cac_verifier import (
+        CacAuditLedger,
+        list_cac_certificates,
+        probe_cac_environment,
+        sign_pdf_document,
+        verify_pdf_signature,
+    )
+    from .gem_profiles_app import GemProfileManager
+
+    action = str(getattr(args, "cac_action", "status") or "status")
+    dod_dir = str(getattr(args, "dod_ca_dir", "") or "").strip() or None
+    as_json = bool(getattr(args, "json", False))
+
+    if action == "status":
+        res = probe_cac_environment(dod_ca_dir=dod_dir)
+        if as_json:
+            print(json.dumps(res, indent=2, ensure_ascii=True))
+        else:
+            print(
+                f"[cac status] card_present={res['card_present']} tokens={res['token_count']} "
+                f"dod_ca_certs={res['dod_ca_count']} pkcs11={res['pkcs11_module'] or 'missing'}"
+            )
+        return 0
+
+    if action == "certs":
+        res = list_cac_certificates(dod_ca_dir=dod_dir)
+        if as_json:
+            print(json.dumps(res, indent=2, ensure_ascii=True))
+        elif not res.get("ok"):
+            print(f"[cac certs] error: {res.get('error', 'unknown')}")
+        else:
+            print(f"[cac certs] {res['certificate_count']} public certificate(s):")
+            for c in res.get("certificates") or []:
+                ch = (c.get("chain_verification") or {}).get("status", "UNKNOWN")
+                print(f"  slot={c['slot_id']} role={c['role']} cn={c['common_name_masked']} algo={c['key_algorithm']}/{c['key_bits']} chain={ch}")
+        return 0 if res.get("ok") else 1
+
+    if action == "verify-pdf":
+        target = str(getattr(args, "target", "") or "").strip()
+        if not target:
+            print("[cac verify-pdf] error: PDF path is required.")
+            return 2
+        mgr = GemProfileManager()
+        exp_fp = mgr.get_cac_security().get("cert_sha256") or None
+        res = verify_pdf_signature(
+            target,
+            record_path=str(getattr(args, "record", "") or "").strip() or None,
+            source_path=str(getattr(args, "source", "") or "").strip() or None,
+            dod_ca_dir=dod_dir,
+            no_cert_validation=bool(getattr(args, "no_cert_validation", False)),
+            expected_cac_sha256=exp_fp,
+            check_inserted_cac=True,
+            audit_ledger=CacAuditLedger(),
+        )
+        if as_json:
+            print(json.dumps(res, indent=2, ensure_ascii=True))
+        else:
+            sig = res.get("signature") or {}
+            print(
+                f"[cac verify-pdf] ok={res['ok']} verdict={res['verdict']} "
+                f"signer={sig.get('common_name_masked', '')} total_doc={sig.get('total_document_signed', False)} "
+                f"matches_inserted={res.get('matches_inserted_cac', False)}"
+            )
+        return 0 if res.get("ok") else 1
+
+    if action == "sign-pdf":
+        target = str(getattr(args, "target", "") or "").strip()
+        if not target:
+            print("[cac sign-pdf] error: input PDF path is required.")
+            return 2
+        out_p = str(getattr(args, "output", "") or "").strip() or str(Path(target).with_name(Path(target).stem + "-signed.pdf"))
+        mode = str(getattr(args, "mode", "self_signed") or "self_signed")
+        pin = ""
+        if mode == "cac":
+            import getpass
+            pin = getpass.getpass("CAC Smartcard PIN (never saved): ")
+        res = sign_pdf_document(
+            target,
+            out_p,
+            mode=mode,
+            signer=str(getattr(args, "signer", "GEM Verified Signer") or "GEM Verified Signer"),
+            cac_pin=pin,
+            force=True,
+            audit_ledger=CacAuditLedger(),
+        )
+        if as_json:
+            print(json.dumps(res, indent=2, ensure_ascii=True))
+        else:
+            print(f"[cac sign-pdf] ok={res['ok']} signed_pdf={res['signed_pdf']}")
+        return 0 if res.get("ok") else 1
+
+    if action == "audit":
+        ledger = CacAuditLedger()
+        ver = ledger.verify_chain()
+        recent = ledger.read_recent(20)
+        out = {"chain": ver, "recent": recent}
+        if as_json:
+            print(json.dumps(out, indent=2, ensure_ascii=True))
+        else:
+            print(f"[cac audit] chain={ver['status']} entries={ver['entries']}")
+            for e in recent[-10:]:
+                print(f"  {e['ts_utc']} | {'OK' if e['ok'] else 'FAIL':4s} | {e['event']} | {e['detail']}")
+        return 0 if ver.get("ok") else 1
+
+    if action == "lock":
+        mgr = GemProfileManager()
+        mgr.lock_workspace()
+        CacAuditLedger().append("workspace_locked", profile_id=str(mgr.active_profile().get("id") or ""), ok=True, detail="Locked via CLI")
+        out = {"ok": True, "locked": True, "active_profile": mgr.active_profile().get("id")}
+        print(json.dumps(out, indent=2) if as_json else "[cac lock] GEM profile state set to locked.")
+        return 0
     return 2
 
 
@@ -7403,7 +7674,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         "storage": cmd_storage,
         "partners": cmd_partners,
         "fuse": cmd_fuse,
+        "lora": cmd_lora,
         "store": cmd_store,
+        "cac": cmd_cac,
     }[args.cmd](args)
 
 
