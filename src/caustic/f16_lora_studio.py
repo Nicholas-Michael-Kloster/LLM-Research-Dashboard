@@ -256,7 +256,13 @@ def validate_lora_jsonl(path: str | Path) -> dict[str, Any]:
             dup_count += 1
         seen_prompts.add(key)
         total_words += len(prompt.split()) + len(response.split())
-        pairs.append({"prompt": prompt, "response": response})
+        ep_mode = str(obj.get("epistemic_mode") or "verified").strip().lower()
+        if int(obj.get("u") or 0) == 1:
+            ep_mode = "ambiguous"
+        pair_rec: dict[str, str] = {"prompt": prompt, "response": response}
+        if ep_mode == "ambiguous":
+            pair_rec["epistemic_mode"] = "ambiguous"
+        pairs.append(pair_rec)
 
     if secret_hits:
         errors.append(f"potential secret/PII detected on line(s): {secret_hits[:10]}")
@@ -440,6 +446,56 @@ def export_npz_to_standalone_f16_lora_gguf(
     return {"write_receipt": write_rec, "verify_receipt": verify_rec, "ok": bool(verify_rec.get("ok"))}
 
 
+def compute_lever3_epistemic_terms(
+    logits_2d: Any,
+    *,
+    tau: float = 0.12,
+    temp: float = 0.35,
+    topk: int = 64,
+    phi4_cap: float = 0.88,
+    phi4_ambig_cap: float = 0.65,
+    a_min_ambig: float = 2.0,
+    is_ambiguous: bool = False,
+) -> dict[str, Any]:
+    """Theorem B25 + B26: Top-K Log-Space Smooth A_tilde_log^{(K)}(z) & Dual-Regime Phi_4(p).
+
+    Uses the exact monotone log reparameterization `p_i > tau <=> log p_i > log tau`:
+      A_tilde_log^{(K)}(z) = sum_{i in topK} sigmoid((log p_i - log tau) / temp)
+    which (1) preserves 100% of superlevel tokens whenever K >= floor(1/tau), (2) has exact
+    zero floor as p_i -> 0+ (suppressing O(|V|*sigmoid(-tau/T)) vocab tail noise to < 1e-12),
+    and (3) cancels the vanishing `p_i` softmax factor since d(log p_i)/dz_i = 1 - p_i.
+    """
+    import torch
+    import torch.nn.functional as F
+
+    logp = F.log_softmax(logits_2d.float(), dim=-1)
+    probs = logp.exp()
+    phi4 = torch.pow(torch.clamp((probs ** 4).sum(dim=-1), min=1e-12), 0.25)
+    k_eff = min(max(8, int(topk)), int(logp.shape[-1]))
+    top_logp, _ = torch.topk(logp, k=k_eff, dim=-1)
+    log_tau = math.log(max(1e-6, float(tau)))
+    t_eff = max(1e-3, float(temp))
+    a_tilde = torch.sigmoid((top_logp - log_tau) / t_eff).sum(dim=-1)
+
+    if is_ambiguous:
+        phi4_pen = torch.relu(phi4 - float(phi4_ambig_cap)).pow(2).mean()
+        a_tilde_pen = torch.relu(float(a_min_ambig) - a_tilde).pow(2).mean()
+    else:
+        phi4_pen = torch.relu(phi4 - float(phi4_cap)).pow(2).mean()
+        a_tilde_pen = torch.zeros((), dtype=phi4.dtype, device=phi4.device)
+
+    return {
+        "logp": logp,
+        "probs": probs,
+        "phi4": phi4,
+        "a_tilde": a_tilde,
+        "phi4_pen": phi4_pen,
+        "a_tilde_pen": a_tilde_pen,
+        "mean_phi4": float(phi4.mean().detach().item()),
+        "mean_a_tilde": float(a_tilde.mean().detach().item()),
+    }
+
+
 def _train_pytorch_f16_lora_to_npz(
     *,
     hf_model_id: str,
@@ -459,16 +515,28 @@ def _train_pytorch_f16_lora_to_npz(
     phi4_reg_weight: float = 0.0,
     phi4_cap: float = 0.88,
     kl_topk: int = 64,
+    a_tilde_reg_weight: float = 0.0,
+    a_tilde_tau: float = 0.12,
+    a_tilde_temp: float = 0.35,
+    a_tilde_topk: int = 64,
+    a_min_ambig: float = 2.0,
+    phi4_ambig_cap: float = 0.65,
+    phi4_ambig_weight: float = 0.0,
+    ambig_ce_weight: float = 0.0,
     on_progress: Optional[Callable[[dict[str, Any]], None]] = None,
     cancel_event: Optional[threading.Event] = None,
 ) -> dict[str, Any]:
     """Train rank-r fp32 LoRA adapters over a frozen bf16 PyTorch base and export `.lora.npz`.
 
-    Optionally enforces Lever-3 in-weight epistemic regularization:
+    Optionally enforces Lever-3 in-weight epistemic regularization (Theorems B25 & B26):
       - `kl_anchor_weight > 0`: Frozen-base KL trust-region anchor `KL(p_base || p_lora)`
         pre-cached at step 0 (when `lora_b == 0`, zero extra model copy) bounding `D_JS <= 0.5 * KL`.
-      - `phi4_reg_weight > 0`: Differentiable Kloster quartic sharpness penalty
+      - `phi4_reg_weight > 0`: Differentiable Kloster quartic sharpness penalty on verified tokens
         `mean(ReLU(Phi_4(p_lora) - phi4_cap)^2)` where `Phi_4(p) = (sum p_i^4)^(1/4)`.
+      - Dual-Regime Ambiguous Supervision (`epistemic_mode == "ambiguous"`, `u = 1`):
+        gates CE by `ambig_ce_weight` (default `0.0`) and minimizes
+        `phi4_ambig_weight * ReLU(Phi_4 - phi4_ambig_cap)^2 + a_tilde_reg_weight * ReLU(a_min_ambig - A_tilde^{(K)})^2`
+        plus frozen-base KL to train multi-modal epistemic honesty directly into LoRA weights.
     """
     try:
         import torch
@@ -541,9 +609,13 @@ def _train_pytorch_f16_lora_to_npz(
     if not wrapped:
         raise ValueError(f"No matching attention projections {list(target_projections)} found to wrap.")
 
-    enc: list[tuple[torch.Tensor, torch.Tensor]] = []
+    enc: list[tuple[torch.Tensor, torch.Tensor, bool]] = []
     eos_id = getattr(tok, "eos_token_id", None)
+    ambiguous_pair_count = 0
     for item in pairs:
+        is_amb = str(item.get("epistemic_mode") or "verified").strip().lower() == "ambiguous"
+        if is_amb:
+            ambiguous_pair_count += 1
         msgs = []
         if system_prompt:
             msgs.append({"role": "system", "content": system_prompt})
@@ -561,7 +633,7 @@ def _train_pytorch_f16_lora_to_npz(
             p_ids = p_ids[:budget_p]
         full_ids = p_ids + a_ids
         labels = [-100] * len(p_ids) + a_ids
-        enc.append((torch.tensor([full_ids], dtype=torch.long), torch.tensor([labels], dtype=torch.long)))
+        enc.append((torch.tensor([full_ids], dtype=torch.long), torch.tensor([labels], dtype=torch.long), is_amb))
 
     opt = torch.optim.AdamW(lora_params, lr=float(lr), weight_decay=0.01)
     grad_accum = 2
@@ -571,12 +643,13 @@ def _train_pytorch_f16_lora_to_npz(
 
     use_kl = float(kl_anchor_weight) > 0.0
     use_phi4 = float(phi4_reg_weight) > 0.0
+    use_lever3_ambig = (float(a_tilde_reg_weight) > 0.0 or float(phi4_ambig_weight) > 0.0) and ambiguous_pair_count > 0
     base_kl_cache: list[Optional[tuple[torch.Tensor, torch.Tensor, torch.Tensor]]] = [None] * len(enc)
     if use_kl:
         # At step 0, lora_b is identically zero -> model(inp) IS the exact frozen L0 base distribution!
         model.eval()
         with torch.no_grad():
-            for idx, (inp, lbl) in enumerate(enc):
+            for idx, (inp, lbl, _is_amb) in enumerate(enc):
                 out0 = model(input_ids=inp)
                 sh_logits = out0.logits[:, :-1, :].float()
                 sh_lbl = lbl[:, 1:]
@@ -601,6 +674,9 @@ def _train_pytorch_f16_lora_to_npz(
         kl_losses: list[float] = []
         phi4_pens: list[float] = []
         phi4_vals: list[float] = []
+        a_tilde_pens: list[float] = []
+        a_tilde_amb_vals: list[float] = []
+        phi4_amb_vals: list[float] = []
         tot_losses: list[float] = []
         opt.zero_grad()
         micro = 0
@@ -609,38 +685,60 @@ def _train_pytorch_f16_lora_to_npz(
                 del model
                 gc.collect()
                 return {"ok": False, "cancelled": True, "stage": "lora_train"}
-            inp, lbl = enc[idx]
+            inp, lbl, is_amb = enc[idx]
             out = model(input_ids=inp, labels=lbl)
             ce_loss = out.loss
-            loss = ce_loss
+            if is_amb and use_lever3_ambig:
+                loss = float(ambig_ce_weight) * ce_loss
+            else:
+                loss = ce_loss
             kl_v = 0.0
             phi4_pen_v = 0.0
             phi4_mean_v = 0.0
+            a_tilde_pen_v = 0.0
 
-            if use_kl or use_phi4:
+            if use_kl or use_phi4 or (is_amb and use_lever3_ambig):
                 sh_logits = out.logits[:, :-1, :].float()
                 sh_lbl = lbl[:, 1:]
                 mask = sh_lbl != -100
                 if bool(mask.any()):
-                    act_logp = F.log_softmax(sh_logits[mask], dim=-1)
+                    ep_terms = compute_lever3_epistemic_terms(
+                        sh_logits[mask],
+                        tau=float(a_tilde_tau),
+                        temp=float(a_tilde_temp),
+                        topk=int(a_tilde_topk),
+                        phi4_cap=float(phi4_cap),
+                        phi4_ambig_cap=float(phi4_ambig_cap),
+                        a_min_ambig=float(a_min_ambig),
+                        is_ambiguous=(is_amb and use_lever3_ambig),
+                    )
+                    act_logp = ep_terms["logp"]
                     if use_kl and base_kl_cache[idx] is not None:
                         top_idx, top_logp, top_p = base_kl_cache[idx]  # type: ignore[misc]
                         cand_top_logp = act_logp.gather(-1, top_idx)
                         kl_term = torch.clamp((top_p * (top_logp - cand_top_logp)).sum(dim=-1), min=0.0).mean()
                         loss = loss + float(kl_anchor_weight) * kl_term
                         kl_v = float(kl_term.item())
-                    if use_phi4:
-                        probs = act_logp.exp()
-                        phi4 = torch.pow(torch.clamp((probs ** 4).sum(dim=-1), min=1e-12), 0.25)
-                        phi4_pen = torch.relu(phi4 - float(phi4_cap)).pow(2).mean()
-                        loss = loss + float(phi4_reg_weight) * phi4_pen
-                        phi4_pen_v = float(phi4_pen.item())
-                        phi4_mean_v = float(phi4.mean().item())
+                    if is_amb and use_lever3_ambig:
+                        if float(phi4_ambig_weight) > 0.0:
+                            loss = loss + float(phi4_ambig_weight) * ep_terms["phi4_pen"]
+                            phi4_pen_v = float(ep_terms["phi4_pen"].detach().item())
+                        if float(a_tilde_reg_weight) > 0.0:
+                            loss = loss + float(a_tilde_reg_weight) * ep_terms["a_tilde_pen"]
+                            a_tilde_pen_v = float(ep_terms["a_tilde_pen"].detach().item())
+                        a_tilde_amb_vals.append(ep_terms["mean_a_tilde"])
+                        phi4_amb_vals.append(ep_terms["mean_phi4"])
+                        phi4_mean_v = ep_terms["mean_phi4"]
+                    elif use_phi4:
+                        loss = loss + float(phi4_reg_weight) * ep_terms["phi4_pen"]
+                        phi4_pen_v = float(ep_terms["phi4_pen"].detach().item())
+                        phi4_mean_v = ep_terms["mean_phi4"]
 
             ce_losses.append(float(ce_loss.item()))
             kl_losses.append(kl_v)
             phi4_pens.append(phi4_pen_v)
             phi4_vals.append(phi4_mean_v)
+            a_tilde_pens.append(a_tilde_pen_v)
             tot_losses.append(float(loss.item()))
             (loss / grad_accum).backward()
             micro += 1
@@ -656,11 +754,15 @@ def _train_pytorch_f16_lora_to_npz(
             "epoch": ep + 1,
             "train_ce": round(sum(ce_losses) / max(1, len(ce_losses)), 5),
         }
-        if use_kl or use_phi4:
+        if use_kl or use_phi4 or use_lever3_ambig:
             elog["train_kl"] = round(sum(kl_losses) / max(1, len(kl_losses)), 5)
             elog["train_phi4_pen"] = round(sum(phi4_pens) / max(1, len(phi4_pens)), 6)
             elog["mean_train_phi4"] = round(sum(phi4_vals) / max(1, len(phi4_vals)), 5)
             elog["train_total"] = round(sum(tot_losses) / max(1, len(tot_losses)), 5)
+        if use_lever3_ambig:
+            elog["train_a_tilde_pen"] = round(sum(a_tilde_pens) / max(1, len(a_tilde_pens)), 6)
+            elog["mean_ambig_a_tilde"] = round(sum(a_tilde_amb_vals) / max(1, len(a_tilde_amb_vals)), 5)
+            elog["mean_ambig_phi4"] = round(sum(phi4_amb_vals) / max(1, len(phi4_amb_vals)), 5)
         epoch_logs.append(elog)
         frac = 0.18 + 0.38 * ((ep + 1) / max(1, int(epochs)))
         emit("lora_train", f"Epoch {ep + 1}/{epochs}: train_ce={elog['train_ce']:.4f}", frac)
@@ -683,6 +785,8 @@ def _train_pytorch_f16_lora_to_npz(
         "npz_path": str(out_npz),
         "hf_model_id": hf_model_id,
         "n_pairs": len(pairs),
+        "ambiguous_pair_count": ambiguous_pair_count,
+        "lever3_dual_regime_active": bool(use_lever3_ambig),
         "n_wrapped_projections": len(wrapped),
         "layer_indices": layer_indices,
         "epochs": epoch_logs,
@@ -710,6 +814,14 @@ def run_f16_lora_pipeline(
     kl_anchor_weight: float = 0.0,
     phi4_reg_weight: float = 0.0,
     phi4_cap: float = 0.88,
+    a_tilde_reg_weight: float = 0.0,
+    a_tilde_tau: float = 0.12,
+    a_tilde_temp: float = 0.35,
+    a_tilde_topk: int = 64,
+    a_min_ambig: float = 2.0,
+    phi4_ambig_cap: float = 0.65,
+    phi4_ambig_weight: float = 0.0,
+    ambig_ce_weight: float = 0.0,
     permute_llama_qk: Optional[bool] = None,
     export_standalone_adapter: bool = True,
     temperature: float = 0.35,
@@ -804,6 +916,14 @@ def run_f16_lora_pipeline(
             kl_anchor_weight=kl_anchor_weight,
             phi4_reg_weight=phi4_reg_weight,
             phi4_cap=phi4_cap,
+            a_tilde_reg_weight=a_tilde_reg_weight,
+            a_tilde_tau=a_tilde_tau,
+            a_tilde_temp=a_tilde_temp,
+            a_tilde_topk=a_tilde_topk,
+            a_min_ambig=a_min_ambig,
+            phi4_ambig_cap=phi4_ambig_cap,
+            phi4_ambig_weight=phi4_ambig_weight,
+            ambig_ce_weight=ambig_ce_weight,
             on_progress=on_progress,
             cancel_event=cancel_event,
         )

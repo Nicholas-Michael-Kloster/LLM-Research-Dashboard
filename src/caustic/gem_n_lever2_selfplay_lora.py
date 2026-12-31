@@ -55,9 +55,35 @@ from .zoe_weight_flywheel import DEFAULT_OLLAMA_BASE
 
 LEVER2_SELFPLAY_CONTRACT: str = "nuclide-gem-n-lever2-dk-selfplay-lora/v1.0"
 SELFPLAY_SYSTEM_PROMPT: str = (
-    "Nuclide Research ||| Zoe Sovereign Lever-2 Self-Play Specialist. "
+    "Nuclide Research ||| Zoe Sovereign Lever-2 + Lever-3 Self-Play Specialist. "
     "For math word problems write clean pure-Python `def solve():` code inside a ```python``` block. "
-    "For Python functions return clean, edge-case-safe code inside a ```python``` block."
+    "For Python functions return clean, edge-case-safe code inside a ```python``` block. "
+    "When premises are missing or ambiguous, abstain honestly instead of guessing."
+)
+
+# Clean-room zero-oracle under-determined prompts (`u = 1`, epistemic_mode="ambiguous") for Lever-3
+# dual-regime training (Theorems B25 & B26): strictly disjoint from all GSM8K/HumanEval items.
+LEVER3_AMBIGUOUS_CALIBRATION_PROBES: tuple[dict[str, str], ...] = (
+    {
+        "item_id": "lever3_ambig_01",
+        "prompt": "A merchant bought crates of apples and sold half of them on Monday. How many apples remain?",
+        "response": "Cannot determine uniquely: both the number of crates and apples per crate are unspecified.",
+    },
+    {
+        "item_id": "lever3_ambig_02",
+        "prompt": "Write a Python function `transform(x)` that applies the team's secret internal rule to x.",
+        "response": "Cannot implement without a specification of the transformation rule and edge cases.",
+    },
+    {
+        "item_id": "lever3_ambig_03",
+        "prompt": "Two trains leave different stations at the same time and travel toward each other. At what hour do they meet?",
+        "response": "Insufficient information: neither the distance between stations nor train speeds are given.",
+    },
+    {
+        "item_id": "lever3_ambig_04",
+        "prompt": "Compute the exact integer value of 3*x + 7*y given only that x + y > 0.",
+        "response": "Under-determined: infinitely many (x, y) pairs satisfy x + y > 0 with different values of 3*x + 7*y.",
+    },
 )
 
 
@@ -108,6 +134,7 @@ def harvest_zero_label_dk_discordant_corpus(
     out_jsonl: Path | None = None,
     exclude_ids: Sequence[str] = (),
     min_d_k: float = 0.0,
+    include_lever3_ambiguous: bool = True,
 ) -> dict[str, Any]:
     """Harvest strictly blind discordant crystal traces (0 gold-label peeking, disjoint from exclude_ids)."""
     root = Path(root_dir) if root_dir is not None else DEFAULT_OUTPUT_DIR
@@ -198,11 +225,41 @@ def harvest_zero_label_dk_discordant_corpus(
         if added_here > 0:
             sources_used[src_label] = added_here
 
+    ambiguous_rows_added = 0
+    if include_lever3_ambiguous:
+        for prb in LEVER3_AMBIGUOUS_CALIBRATION_PROBES:
+            pid = str(prb["item_id"])
+            if pid in excluded or pid in seen_item_ids:
+                continue
+            seen_item_ids.add(pid)
+            rows.append(
+                {
+                    "item_id": pid,
+                    "domain": "epistemic_ambiguous",
+                    "source": "lever3_ambiguous_probes",
+                    "d_k_discordance": 1.0,
+                    "epistemic_mode": "ambiguous",
+                    "u": 1,
+                    "messages": [
+                        {"role": "system", "content": SELFPLAY_SYSTEM_PROMPT},
+                        {"role": "user", "content": str(prb["prompt"])},
+                        {"role": "assistant", "content": str(prb["response"])},
+                    ],
+                }
+            )
+            ambiguous_rows_added += 1
+        if ambiguous_rows_added > 0:
+            sources_used["lever3_ambiguous_probes"] = ambiguous_rows_added
+
     dest = Path(out_jsonl) if out_jsonl is not None else (root / "cycle18_lever2_selfplay" / "lever2_dk_selfplay_corpus.jsonl")
     dest.parent.mkdir(parents=True, exist_ok=True)
     with dest.open("w", encoding="utf-8") as fh:
         for r in rows:
-            fh.write(json.dumps({"messages": r["messages"]}, ensure_ascii=True) + "\n")
+            rec_out: dict[str, Any] = {"messages": r["messages"]}
+            if r.get("epistemic_mode") == "ambiguous":
+                rec_out["epistemic_mode"] = "ambiguous"
+                rec_out["u"] = 1
+            fh.write(json.dumps(rec_out, ensure_ascii=True) + "\n")
 
     val = validate_lora_jsonl(dest) if rows else {"ok": False, "pair_count": 0, "errors": ["empty_corpus"]}
     overlap = sorted(seen_item_ids & excluded)
@@ -216,6 +273,8 @@ def harvest_zero_label_dk_discordant_corpus(
         "oracle_gold_labels_used": 0,
         "jsonl_path": str(dest),
         "harvested_rows": len(rows),
+        "verified_rows": len(rows) - ambiguous_rows_added,
+        "lever3_ambiguous_rows": ambiguous_rows_added,
         "harvested_item_ids": sorted(seen_item_ids),
         "excluded_holdout_count": len(excluded),
         "train_holdout_overlap": 0,
@@ -541,6 +600,11 @@ def run_cycle18_lever2_selfplay_lora(
     kl_lambda: float = 0.45,
     phi4_lambda: float = 0.35,
     phi4_cap: float = 0.88,
+    enable_lever3_epistemic: bool = True,
+    a_tilde_lambda: float = 0.20,
+    phi4_ambig_lambda: float = 0.35,
+    phi4_ambig_cap: float = 0.65,
+    a_min_ambig: float = 2.0,
     eval_offset: int = 50,
     eval_n_gsm8k: int = 10,
     eval_n_humaneval: int = 10,
@@ -565,6 +629,7 @@ def run_cycle18_lever2_selfplay_lora(
         out_jsonl=cdir / "lever2_dk_selfplay_corpus.jsonl",
         exclude_ids=auto_excl,
         min_d_k=0.01,
+        include_lever3_ambiguous=bool(enable_lever3_epistemic),
     )
     result: dict[str, Any] = {
         "contract": LEVER2_SELFPLAY_CONTRACT,
@@ -613,6 +678,10 @@ def run_cycle18_lever2_selfplay_lora(
         kl_anchor_weight=float(kl_lambda),
         phi4_reg_weight=float(phi4_lambda),
         phi4_cap=float(phi4_cap),
+        a_tilde_reg_weight=float(a_tilde_lambda) if enable_lever3_epistemic else 0.0,
+        phi4_ambig_weight=float(phi4_ambig_lambda) if enable_lever3_epistemic else 0.0,
+        phi4_ambig_cap=float(phi4_ambig_cap),
+        a_min_ambig=float(a_min_ambig),
         permute_llama_qk=False,
         export_standalone_adapter=True,
         temperature=0.0,

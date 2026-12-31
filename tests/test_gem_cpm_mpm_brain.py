@@ -239,11 +239,11 @@ def test_pt_aes_vdi_space_registration_and_sympy_proofs(tmp_path: Path) -> None:
     assert len(st["windows"]) >= 4
     assert len(st["framebuffer_sha384"]) == 96
 
-    # SymPy B1-B24 proofs
+    # SymPy B1-B26 proofs
     script = REPO_ROOT / "proofs" / "verify_cpm_mpm_brain_theorems.py"
     p = subprocess.run([sys.executable, str(script)], capture_output=True, text=True, check=True)
     data = json.loads(p.stdout)
-    assert data["all_proved"] is True and data["passed"] == 24 and data["total"] == 24
+    assert data["all_proved"] is True and data["passed"] == 26 and data["total"] == 26
 
 
 def test_c99_v2_eq18_djs_cliff_and_cspc_roundtrip() -> None:
@@ -1419,12 +1419,25 @@ def test_cycle16_bitpacked_256b_mach_v2_and_cycle18_lever2_harvest(tmp_path: Pat
         out_jsonl=tmp_path / "lever2.jsonl",
         exclude_ids=["gsm8k_0099"],
         min_d_k=0.05,
+        include_lever3_ambiguous=False,
     )
     assert man["oracle_gold_labels_used"] == 0
     assert man["harvested_rows"] == 2
     assert man["harvested_item_ids"] == ["HumanEval/2", "gsm8k_0001"]
     assert man["train_holdout_overlap"] == 0
     assert man["jsonl_valid"] is True
+
+    man_l3 = harvest_zero_label_dk_discordant_corpus(
+        root_dir=lroot,
+        out_jsonl=tmp_path / "lever2_l3.jsonl",
+        exclude_ids=["gsm8k_0099"],
+        min_d_k=0.05,
+        include_lever3_ambiguous=True,
+    )
+    assert man_l3["verified_rows"] == 2
+    assert man_l3["lever3_ambiguous_rows"] == 4
+    assert man_l3["harvested_rows"] == 6
+    assert man_l3["jsonl_valid"] is True
 
     # Verify Cycle 18 disjoint unseen eval + 4-backend VDI renderer (0 train/eval overlap, 0 ellipses)
     from caustic.gem_n_lever2_selfplay_lora import (
@@ -1566,6 +1579,62 @@ def test_cycle19_single_sector_128b_mach_v3(tmp_path: Path) -> None:
     assert rep19["all_simultaneous_live_ok"] is True
     assert rep19["vdi_4backends"]["svg_vector"]["ellipse_count"] == 0
     assert Path(rep19["vdi_4backends"]["argb32_png"]["path"]).is_file()
+
+
+def test_cycle20_lever3_topk_a_tilde_phi4_dual_regime_optimization(tmp_path: Path) -> None:
+    """Verify Theorems B25 & B26: Top-K A_tilde zero tail bias + real PyTorch dual-regime epistemic convergence."""
+    import torch
+    from caustic.f16_lora_studio import compute_lever3_epistemic_terms, validate_lora_jsonl
+
+    # 1. Verify validate_lora_jsonl preserves epistemic_mode="ambiguous" alongside verified rows
+    jl = tmp_path / "dual_regime.jsonl"
+    jl.write_text(
+        json.dumps({"prompt": "2+2?", "response": "4"}) + "\n"
+        + json.dumps({"prompt": "Missing premise?", "response": "Cannot verify.", "epistemic_mode": "ambiguous", "u": 1}) + "\n",
+        encoding="utf-8",
+    )
+    vr = validate_lora_jsonl(jl)
+    assert vr["ok"] is True and vr["pair_count"] == 2
+    assert vr["pairs"][0].get("epistemic_mode") is None
+    assert vr["pairs"][1].get("epistemic_mode") == "ambiguous"
+
+    # 2. Verify Theorem B25: on a V=4096 vocabulary, an overconfident spike (with weak plausible runner-ups)
+    #    has Log-Space Top-64 A_tilde ~= 1.000 (tail bias < 0.005) while preserving crisp log-space gradients!
+    v_dim = 4096
+    logits_spike = torch.full((4, v_dim), -10.0)
+    logits_spike[:, 0] = 5.0
+    logits_spike[:, 1] = 0.2
+    logits_spike[:, 2] = -0.3
+    t_b25 = compute_lever3_epistemic_terms(logits_spike, tau=0.12, temp=0.35, topk=64, is_ambiguous=True)
+    assert abs(t_b25["mean_a_tilde"] - 1.0) < 0.01
+    assert t_b25["mean_phi4"] > 0.98
+    assert float(t_b25["a_tilde_pen"].item()) > 0.95
+    assert float(t_b25["phi4_pen"].item()) > 0.10
+
+    # 3. Verify Theorem B26: real PyTorch gradient descent on ambiguous (u=1) logits pushes an overconfident
+    #    hallucination spike (Phi_4 > 0.98, A_tilde ~= 1.0) smoothly into multi-modal honesty (Phi_4 <= 0.65, A_tilde >= 2.0)
+    z_amb = logits_spike.clone().detach().requires_grad_(True)
+    opt = torch.optim.Adam([z_amb], lr=0.20)
+    for _ in range(80):
+        opt.zero_grad()
+        res = compute_lever3_epistemic_terms(
+            z_amb, tau=0.12, temp=0.35, topk=64, phi4_ambig_cap=0.65, a_min_ambig=2.0, is_ambiguous=True
+        )
+        loss = res["phi4_pen"] + res["a_tilde_pen"]
+        loss.backward()
+        assert torch.isfinite(z_amb.grad).all()
+        opt.step()
+
+    res_after = compute_lever3_epistemic_terms(
+        z_amb.detach(), tau=0.12, temp=0.35, topk=64, phi4_ambig_cap=0.65, a_min_ambig=2.0, is_ambiguous=True
+    )
+    assert res_after["mean_phi4"] <= 0.66
+    assert res_after["mean_a_tilde"] >= 1.95
+    # Verify exact discrete A_tau(p) >= 2 (at least 2 distinct tokens strictly exceed tau = 0.12!)
+    exact_a_tau = int((res_after["probs"][0] > 0.12).sum().item())
+    assert exact_a_tau >= 2
+    assert float(res_after["phi4_pen"].item()) < 0.002
+    assert float(res_after["a_tilde_pen"].item()) < 0.005
 
 
 
