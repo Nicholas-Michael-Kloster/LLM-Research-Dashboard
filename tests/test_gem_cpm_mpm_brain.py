@@ -239,11 +239,11 @@ def test_pt_aes_vdi_space_registration_and_sympy_proofs(tmp_path: Path) -> None:
     assert len(st["windows"]) >= 4
     assert len(st["framebuffer_sha384"]) == 96
 
-    # SymPy B1-B27 proofs
+    # SymPy B1-B29 proofs
     script = REPO_ROOT / "proofs" / "verify_cpm_mpm_brain_theorems.py"
     p = subprocess.run([sys.executable, str(script)], capture_output=True, text=True, check=True)
     data = json.loads(p.stdout)
-    assert data["all_proved"] is True and data["passed"] == 27 and data["total"] == 27
+    assert data["all_proved"] is True and data["passed"] == 29 and data["total"] == 29
 
 
 def test_c99_v2_eq18_djs_cliff_and_cspc_roundtrip() -> None:
@@ -1662,6 +1662,54 @@ def test_cycle21_single_cacheline_64b_mach_v4(tmp_path: Path) -> None:
     assert rep21["all_simultaneous_live_ok"] is True
     assert rep21["vdi_4backends"]["svg_vector"]["ellipse_count"] == 0
     assert Path(rep21["vdi_4backends"]["argb32_png"]["path"]).is_file()
+
+
+def test_cycle22_lever4_keystone_fp16_cpw_and_djs_cliff_rescue(tmp_path: Path) -> None:
+    """Verify Cycle 22 Lever-4 Keystone-FP16 + INT4 'CSK4' .CPW codec, F14 flat bypass, LoRA NPZ pack, and VDI."""
+    import numpy as np
+    from caustic.gem_n_lever4_keystone_cpw import (
+        pack_lora_npz_to_csk4_keystone_cpw,
+        run_cycle22_lever4_keystone_benchmark,
+    )
+
+    rep22 = run_cycle22_lever4_keystone_benchmark(out_dir=tmp_path / "c22")
+    assert rep22["all_gates_passed"] is True
+    assert rep22["cpw_bytes"] % 128 == 0
+    sw = rep22["superweight_cliff_benchmark"]
+    assert sw["cliff_rescued"] is True
+    assert sw["naive_int4"]["djs_cliff_tripped"] is True
+    assert sw["lever4_csk4"]["djs_gate_pass"] is True
+    assert sw["lever4_csk4"]["max_djs_bits"] < 0.05
+    # Exact analytic erasure-saturation ratio for INT4 (Q=7): (b^2/3) / ((b/7)^2/12) = 588/3 = 196.0x!
+    assert sw["empirical_mse_reduction_x"] > 180.0
+    assert sw["crc32c_verified"] is True
+    assert sw["tamper_1bit_rejected"] is True
+    assert sw["pack_meta"]["keystone_count"] == 16
+    assert sw["pack_meta"]["compression_vs_fp32"] > 7.0
+
+    # Counterexample F14 flat-spectrum auto-bypass: 0 keystones wasted, clean compression
+    fl = rep22["flat_spectrum_counterexample"]
+    assert fl["pack_meta"]["flat_spectrum_bypass"] is True
+    assert fl["pack_meta"]["keystone_count"] == 0
+    assert fl["lever4_csk4"]["djs_gate_pass"] is True
+
+    # Real LoRA NPZ bundle packing (with spike in lora_B) -> 128-byte aligned CSK4 .CPW
+    rng = np.random.default_rng(99)
+    a_mat = rng.uniform(-0.1, 0.1, size=(8, 128)).astype(np.float32)
+    b_mat = rng.uniform(-0.1, 0.1, size=(128, 8)).astype(np.float32)
+    b_mat[3, 1] = 4.5
+    b_mat[17, 5] = -4.2
+    npz_p = tmp_path / "adapter.npz"
+    np.savez(npz_p, **{"blk.23.attn_q.weight.lora_A": a_mat, "blk.23.attn_q.weight.lora_B": b_mat})
+    pack_res = pack_lora_npz_to_csk4_keystone_cpw(npz_p, tmp_path / "adapter_csk4.cpw")
+    assert pack_res["tensors_packed"] == 2
+    assert pack_res["cpw_file_bytes"] % 128 == 0
+    assert pack_res["total_keystones_fp16"] >= 2
+    assert pack_res["mean_csk4_cosine"] > pack_res["mean_naive_int4_cosine"]
+    assert pack_res["mean_csk4_cosine"] > 0.995
+    assert rep22["vdi_4backends"]["svg_vector"]["ellipse_count"] == 0
+    assert Path(rep22["vdi_4backends"]["argb32_png"]["path"]).is_file()
+
 
 
 

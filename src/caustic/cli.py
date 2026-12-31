@@ -4560,8 +4560,9 @@ def build_parser() -> argparse.ArgumentParser:
             "gem-n-mach3",
             "gem-n-mach4",
             "gem-n-lever2-lora",
+            "gem-n-lever4",
         ],
-        help="Action: compile, status, prove, dedup-reclaim, compress-delta, quant-cliff, dorothy-fuse, Zoe Flywheel, 9-Sister Atom Factory (atom-status, atom-run, atom-queue, atom-drain, atom-hf-receipt, atom-gem), or GEM-N growing substrate (gem-n-grow, gem-n-generalize, gem-n-status, gem-n-rotate, gem-n-dance, gem-n-sage-rotate, gem-n-sage-v2, gem-n-gauntlet, gem-n-cycle15, gem-n-full314, gem-n-stress50, gem-n-mach, gem-n-mach2, gem-n-mach3, gem-n-mach4, gem-n-lever2-lora).",
+        help="Action: compile, status, prove, dedup-reclaim, compress-delta, quant-cliff, dorothy-fuse, Zoe Flywheel, 9-Sister Atom Factory (atom-status, atom-run, atom-queue, atom-drain, atom-hf-receipt, atom-gem), or GEM-N growing substrate (gem-n-grow, gem-n-generalize, gem-n-status, gem-n-rotate, gem-n-dance, gem-n-sage-rotate, gem-n-sage-v2, gem-n-gauntlet, gem-n-cycle15, gem-n-full314, gem-n-stress50, gem-n-mach, gem-n-mach2, gem-n-mach3, gem-n-mach4, gem-n-lever2-lora, gem-n-lever4).",
     )
     bc_p.add_argument("--out", default="", help="Output directory for CP/M+MP/M brain bundle.")
     bc_p.add_argument("--max-ram-mib", type=int, default=16384, help="MP/M-II host RAM ceiling in MiB.")
@@ -8325,6 +8326,24 @@ def cmd_brain_cpm(args: argparse.Namespace) -> int:
                 f"{rep_21['max_cell_steps_executed']:,} steps"
             )
             print(f"  VDI Plate    : {rep_21['vdi_4backends']['argb32_png']['path']}")
+        return 0
+    if act == "gem-n-lever4":
+        from .gem_n_lever4_keystone_cpw import run_cycle22_lever4_keystone_benchmark
+
+        c22_dir = (out_dir / "cycle22_lever4_keystone") if out_dir is not None else None
+        rep_22 = run_cycle22_lever4_keystone_benchmark(out_dir=c22_dir)
+        if getattr(args, "json", False):
+            print(json.dumps(rep_22, indent=2))
+        else:
+            sw = rep_22["superweight_cliff_benchmark"]
+            print(
+                f"[gem-n-lever4] CSK4 Keystone-FP16+INT4 .CPW | "
+                f"rho={sw['pack_meta']['dynamic_range_collapse_rho']}x | "
+                f"MSE cut={sw['empirical_mse_reduction_x']:,.1f}x | "
+                f"max D_JS: {sw['naive_int4']['max_djs_bits']:.4f} -> {sw['lever4_csk4']['max_djs_bits']:.4f} bits | "
+                f"cliff_rescued={sw['cliff_rescued']}"
+            )
+            print(f"  VDI Plate    : {rep_22['vdi_4backends']['argb32_png']['path']}")
         return 0
     if act == "gem-n-lever2-lora":
         from .gem_n_lever2_selfplay_lora import run_cycle18_lever2_selfplay_lora

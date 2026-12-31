@@ -698,9 +698,17 @@ def run_cycle18_lever2_selfplay_lora(
         alpha=float(alpha),
         deadzone_tau=1,
     )
+    from .gem_n_lever4_keystone_cpw import pack_lora_npz_to_csk4_keystone_cpw
+
+    lever4_res = pack_lora_npz_to_csk4_keystone_cpw(
+        npz_path,
+        cdir / "ZOE_LEVER4_KEYSTONE_LORA.cpw",
+        alpha=float(alpha),
+    )
     result["training"] = pipe_res
     result["f14_retention"] = f14_res
     result["cpw_delta"] = cpw_res
+    result["lever4_keystone_cpw"] = lever4_res
 
     if run_unseen_eval and register_ollama:
         result["unseen_eval"] = evaluate_cycle18_lever2_before_after(
