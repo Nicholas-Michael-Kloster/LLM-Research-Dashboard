@@ -4948,6 +4948,7 @@ def build_parser() -> argparse.ArgumentParser:
     st_flt.add_argument("--height", type=int, default=940, help="Window height.")
     st_flt.add_argument("--fullscreen", action="store_true", help="Start in full-screen cockpit mode.")
     st_flt.add_argument("--no-drs", action="store_true", help="Disable Smooth-60 dynamic resolution scaling (lock fixed FBO scale).")
+    st_flt.add_argument("--no-audio", action="store_true", help="Start VTG with reactive PipeWire stereo audio muted/off.")
     st_flt.add_argument("--core3-vtx", action="store_true", help="Engage reboot-volatile Physical Core 3 Intel VT-x Ring-0 KVM coprocessor on startup.")
     st_flt.add_argument("--bench-core3", action="store_true", help="Run Physical Core 3 AVX-512F + optional VT-x Ring-0 silicon proof headlessly and exit.")
     st_flt.add_argument("--cpm-pack", action="store_true", help="Build/verify CP/M 2.2 CSPC compressed planetary cartridge + 8080 boot receipt and exit.")
@@ -10067,6 +10068,7 @@ def cmd_flight_sim(args: argparse.Namespace) -> int:
         auto_drs=not bool(getattr(args, "no_drs", False)),
         focus_beacon=str(getattr(args, "focus", "all") or "all"),
         probe_ai=bool(getattr(args, "probe_ai", False)),
+        enable_audio=not bool(getattr(args, "no_audio", False)),
         screenshot_out=str(getattr(args, "screenshot", "") or "") or None,
         screenshot_delay_ms=int(getattr(args, "delay_ms", 1500) or 1500),
     )

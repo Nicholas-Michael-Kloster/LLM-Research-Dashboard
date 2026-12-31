@@ -315,7 +315,41 @@ def test_vtg_visual_telemetry_hub_projection_and_bridge(tmp_path: Path) -> None:
 
     # 6. CLI parser VTG flags
     p = build_parser()
-    ns = p.parse_args(["flight-sim", "--vtg-snapshot", "--focus", "zoe", "--probe-ai", "--json"])
+    ns = p.parse_args(["flight-sim", "--vtg-snapshot", "--focus", "zoe", "--probe-ai", "--no-audio", "--json"])
     assert ns.vtg_snapshot is True
     assert ns.focus == "zoe"
     assert ns.probe_ai is True
+    assert ns.no_audio is True
+
+
+def test_vtg_reactive_audio_synthesizer() -> None:
+    import numpy as np
+    from caustic.gem_vtg_audio import SISTER_CHIME_HZ, VTG_AUDIO_CONTRACT, VtgAudioSynthesizer
+
+    aud_src = Path(__file__).resolve().parents[1] / "src" / "caustic" / "gem_vtg_audio.py"
+    assert "\u2014" not in aud_src.read_text(encoding="utf-8")
+    assert len(SISTER_CHIME_HZ) == 9
+
+    synth = VtgAudioSynthesizer(sample_rate=44100, master_gain=0.30)
+    assert VTG_AUDIO_CONTRACT == "gem-vtg-reactive-audio/v1.0"
+    synth.trigger_event("startup")
+    synth.update_telemetry(cam_mode=0, mach=1.6, throttle=0.85, agl_km=0.9, pos_z=24.0, phi4=0.92, gpu_boost=0.8)
+    pcm_cockpit = synth.render_chunk_int16(1024)
+    assert len(pcm_cockpit) == 1024 * 4
+    arr_c = np.frombuffer(pcm_cockpit, dtype=np.int16)
+    assert int(np.max(np.abs(arr_c))) > 100
+
+    # Switch to Orbital 3D Earth + trigger Sister beacon lock + AI probe triad
+    synth.update_telemetry(cam_mode=1, phi4=0.95, srv_health=1.0)
+    synth.trigger_event("beacon_lock", sister="lumen", pan=0.4)
+    synth.trigger_event("ai_probe", gate="ANSWER")
+    pcm_orbit = synth.render_chunk_int16(1024)
+    arr_o = np.frombuffer(pcm_orbit, dtype=np.int16)
+    assert int(np.max(np.abs(arr_o))) > 100
+
+    # Mute cleanly decays to zero
+    synth.set_muted(True)
+    for _ in range(40):
+        pcm_m = synth.render_chunk_int16(1024)
+    arr_m = np.frombuffer(pcm_m, dtype=np.int16)
+    assert int(np.max(np.abs(arr_m))) < 30

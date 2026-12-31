@@ -1,0 +1,492 @@
+"""GEM-N VTG (Visual Telemetry Graphics) Real-Time Reactive PipeWire Stereo Audio Engine.
+
+Zero-stall procedural stereo synthesizer streamed directly to Linux PipeWire
+(`pw-cat --playback --raw --rate 44100 --channels 2 --format s16`) on a dedicated
+lightweight daemon thread (~1% CPU, zero OpenGL/GTK frame-loop blocking):
+
+  - Orbital 3D Earth Mode: Lush Aurora Chill Lydian harmonic drone pad (D2/A2/D3/A3/E4)
+    modulated continuously by live Quartic Sharpness Phi_4(p), Intel Iris Xe GPU boost,
+    and 12-service mesh health.
+  - Planetary Flight Deck Mode: Supersonic twin-turbine harmonic engine + stereo
+    low-pass alpine slipstream wind dynamically driven by real Mach speed, throttle,
+    G-load, AGL altitude, and Halbwachs corridor gate passages.
+  - Live VTG Event Chimes:
+      * 9-Sister unique musical signatures when locking a Sister Beacon (stereo-panned)
+      * Soft 12-service radar sonar pulse (Mint nominal vs Amber/Rose alert)
+      * Local AI / Zoe 17-Eq probe lock triad (ANSWER / GATHER_MORE / ABSTAIN)
+      * Halbwachs C2 terrain pull-up alert tone & sleek mode-transition sweeps
+  - Hard safety ergonomics: smooth fade-in, soft tanh limiter, comfortable default
+    master gain (0.28) so playback never clips or startles, instant mute (`M`),
+    and deterministic PipeWire teardown on close/unmap.
+
+Constitutional invariants:
+  advisory_only=True, clinical_action_authorized=False, cure_claim=False,
+  wet_lab_validation_required=True, sentience_claimed=False,
+  zoe_clone_claimed=False, l5_agi_qualified=False.
+"""
+from __future__ import annotations
+
+from collections import deque
+import math
+import shutil
+import subprocess
+import threading
+import time
+from typing import Any, Mapping
+
+import numpy as np
+
+VTG_AUDIO_CONTRACT: str = "gem-vtg-reactive-audio/v1.0"
+SAMPLE_RATE: int = 44100
+CHUNK_FRAMES: int = 1024  # ~23.2 ms per stereo frame block
+
+# Distinct D-Lydian / Aurora Chill pitch frequency (Hz) for each of the 9 Zoe Sisters
+SISTER_CHIME_HZ: dict[str, float] = {
+    "zoe": 587.33,    # D5
+    "gemma": 659.25,  # E5
+    "tosi": 739.99,   # F#5
+    "mono": 880.00,   # A5
+    "tetra": 987.77,  # B5
+    "eliza": 523.25,  # C5
+    "sage": 440.00,   # A4
+    "flora": 493.88,  # B4
+    "lumen": 1174.66, # D6
+}
+
+
+class _ActiveChime:
+    """Single polyphonic decaying stereo chime or telemetry pulse."""
+
+    __slots__ = ("freq_hz", "freq_end_hz", "amp", "decay_s", "pan", "elapsed_s", "duration_s", "phase", "harmonic")
+
+    def __init__(
+        self,
+        freq_hz: float,
+        *,
+        freq_end_hz: float | None = None,
+        amp: float = 0.22,
+        decay_s: float = 0.45,
+        duration_s: float = 0.85,
+        pan: float = 0.0,
+        harmonic: float = 0.28,
+    ) -> None:
+        self.freq_hz = float(freq_hz)
+        self.freq_end_hz = float(freq_end_hz if freq_end_hz is not None else freq_hz)
+        self.amp = float(amp)
+        self.decay_s = max(0.03, float(decay_s))
+        self.duration_s = max(0.05, float(duration_s))
+        self.pan = max(-0.85, min(0.85, float(pan)))
+        self.elapsed_s = 0.0
+        self.phase = 0.0
+        self.harmonic = float(harmonic)
+
+
+class VtgAudioSynthesizer:
+    """Pure-NumPy vectorized stereo VTG audio synthesizer (testable headless without PipeWire)."""
+
+    def __init__(self, *, sample_rate: int = SAMPLE_RATE, master_gain: float = 0.28) -> None:
+        self.sample_rate = int(sample_rate)
+        self._lock = threading.Lock()
+        self._muted: bool = False
+        self._master_gain: float = max(0.0, min(0.85, float(master_gain)))
+        self._t: float = 0.0
+        self._fade_env: float = 0.0
+        self._mode_blend: float = 0.0  # 0.0=cockpit, 1.0=orbit (smoothly crossfaded)
+
+        # Live reactive telemetry state (written by UI/hub, read lock-free-style under tiny lock)
+        self._cam_mode: int = 0
+        self._mach: float = 1.15
+        self._throttle: float = 0.72
+        self._g_load: float = 1.0
+        self._agl_km: float = 1.5
+        self._roll: float = 0.0
+        self._pos_z: float = 0.0
+        self._last_gate_idx: int = 0
+        self._gate_state: int = 0
+        self._phi4: float = 0.91
+        self._a_tau: int = 1
+        self._gpu_boost: float = 0.50
+        self._srv_health: float = 1.0
+
+        # Continuous phase accumulators (zero phase discontinuities between chunks)
+        self._eng_phase1: float = 0.0
+        self._eng_phase2: float = 0.0
+        self._pad_phases = np.zeros(5, dtype=np.float64)
+        self._wind_l_state: float = 0.0
+        self._wind_r_state: float = 0.0
+        self._rng = np.random.default_rng(471985)
+        self._chimes: deque[_ActiveChime] = deque(maxlen=18)
+        self._radar_timer: float = 0.0
+        self._c2_timer: float = 0.0
+
+    @property
+    def muted(self) -> bool:
+        with self._lock:
+            return self._muted
+
+    @property
+    def master_gain(self) -> float:
+        with self._lock:
+            return self._master_gain
+
+    def set_muted(self, muted: bool) -> bool:
+        with self._lock:
+            self._muted = bool(muted)
+            return self._muted
+
+    def toggle_muted(self) -> bool:
+        with self._lock:
+            self._muted = not self._muted
+            return self._muted
+
+    def set_volume(self, gain: float) -> float:
+        with self._lock:
+            self._master_gain = max(0.0, min(0.85, float(gain)))
+            return self._master_gain
+
+    def update_telemetry(
+        self,
+        *,
+        cam_mode: int | None = None,
+        mach: float | None = None,
+        throttle: float | None = None,
+        g_load: float | None = None,
+        agl_km: float | None = None,
+        roll: float | None = None,
+        pos_z: float | None = None,
+        gate_state: int | None = None,
+        phi4: float | None = None,
+        a_tau: int | None = None,
+        gpu_boost: float | None = None,
+        srv_health: float | None = None,
+    ) -> None:
+        with self._lock:
+            if cam_mode is not None:
+                self._cam_mode = int(cam_mode)
+            if mach is not None:
+                self._mach = max(0.2, min(4.0, float(mach)))
+            if throttle is not None:
+                self._throttle = max(0.0, min(1.5, float(throttle)))
+            if g_load is not None:
+                self._g_load = max(0.0, min(8.0, float(g_load)))
+            if agl_km is not None:
+                self._agl_km = max(0.0, min(400.0, float(agl_km)))
+            if roll is not None:
+                self._roll = max(-1.6, min(1.6, float(roll)))
+            if pos_z is not None:
+                pz = float(pos_z)
+                g_idx = int(math.floor(pz / 22.0))
+                if self._cam_mode != 1 and self._last_gate_idx != 0 and g_idx > self._last_gate_idx:
+                    # Subtle Doppler shimmer on Halbwachs telemetry gate pass-through
+                    self._chimes.append(
+                        _ActiveChime(520.0, freq_end_hz=260.0, amp=0.14, decay_s=0.24, duration_s=0.40, pan=0.0, harmonic=0.20)
+                    )
+                self._last_gate_idx = g_idx
+                self._pos_z = pz
+            if gate_state is not None:
+                self._gate_state = int(gate_state)
+            if phi4 is not None:
+                self._phi4 = max(0.0, min(1.0, float(phi4)))
+            if a_tau is not None:
+                self._a_tau = max(0, int(a_tau))
+            if gpu_boost is not None:
+                self._gpu_boost = max(0.0, min(1.0, float(gpu_boost)))
+            if srv_health is not None:
+                self._srv_health = max(0.0, min(1.0, float(srv_health)))
+
+    def trigger_event(self, event: str, *, sister: str = "", pan: float = 0.0, gate: str = "ANSWER") -> None:
+        ev = str(event or "").strip().lower()
+        with self._lock:
+            if ev == "startup":
+                # Warm Aurora Chill 3-note welcome chord
+                self._chimes.append(_ActiveChime(293.66, amp=0.16, decay_s=0.75, duration_s=1.2, pan=-0.25))
+                self._chimes.append(_ActiveChime(440.00, amp=0.15, decay_s=0.80, duration_s=1.3, pan=0.0))
+                self._chimes.append(_ActiveChime(659.25, amp=0.13, decay_s=0.90, duration_s=1.4, pan=0.25))
+            elif ev == "beacon_lock":
+                hz = SISTER_CHIME_HZ.get(sister.strip().lower(), 587.33)
+                self._chimes.append(_ActiveChime(hz, amp=0.22, decay_s=0.42, duration_s=0.78, pan=pan, harmonic=0.35))
+                self._chimes.append(_ActiveChime(hz * 1.5, amp=0.10, decay_s=0.32, duration_s=0.60, pan=-pan * 0.4, harmonic=0.15))
+            elif ev == "mode_switch":
+                self._chimes.append(_ActiveChime(330.0, freq_end_hz=587.33, amp=0.17, decay_s=0.30, duration_s=0.45, pan=0.0))
+            elif ev == "ai_probe":
+                g = str(gate or "ANSWER").upper()
+                if g == "ANSWER":
+                    notes = (587.33, 739.99, 880.00)
+                elif g == "GATHER_MORE":
+                    notes = (440.00, 587.33, 659.25)
+                else:
+                    notes = (523.25, 440.00, 349.23)
+                for idx, hz in enumerate(notes):
+                    self._chimes.append(
+                        _ActiveChime(hz, amp=0.15, decay_s=0.35, duration_s=0.65, pan=-0.3 + 0.3 * idx)
+                    )
+            elif ev == "core3_engage":
+                self._chimes.append(_ActiveChime(220.0, freq_end_hz=880.0, amp=0.18, decay_s=0.35, duration_s=0.55, pan=0.0))
+            elif ev == "radar_ping":
+                hz = 1318.5 if self._srv_health >= 0.99 else 783.99
+                self._chimes.append(_ActiveChime(hz, amp=0.065, decay_s=0.14, duration_s=0.32, pan=pan, harmonic=0.10))
+
+    def render_chunk_int16(self, num_frames: int = CHUNK_FRAMES) -> bytes:
+        """Synthesize one interleaved stereo s16le PCM chunk (num_frames * 4 bytes)."""
+        n = max(64, int(num_frames))
+        sr = float(self.sample_rate)
+        dt = n / sr
+
+        with self._lock:
+            muted = self._muted
+            gain = self._master_gain
+            cam_mode = self._cam_mode
+            mach = self._mach
+            throttle = self._throttle
+            g_load = self._g_load
+            agl_km = self._agl_km
+            roll = self._roll
+            gate_state = self._gate_state
+            phi4 = self._phi4
+            gpu_boost = self._gpu_boost
+            srv_health = self._srv_health
+
+            # Periodic subtle radar sonar pulse every 3.6 seconds
+            self._radar_timer += dt
+            if self._radar_timer >= 3.6:
+                self._radar_timer = 0.0
+                hz_r = 1318.5 if srv_health >= 0.99 else 698.46
+                self._chimes.append(
+                    _ActiveChime(hz_r, amp=0.052, decay_s=0.13, duration_s=0.28, pan=0.35 * math.sin(self._t), harmonic=0.08)
+                )
+
+            # Halbwachs C2 terrain pull-up avionics tone every 0.85s while in C2
+            if gate_state >= 2 and cam_mode != 1:
+                self._c2_timer += dt
+                if self._c2_timer >= 0.85:
+                    self._c2_timer = 0.0
+                    self._chimes.append(
+                        _ActiveChime(880.0, freq_end_hz=660.0, amp=0.18, decay_s=0.18, duration_s=0.30, pan=0.0, harmonic=0.25)
+                    )
+            else:
+                self._c2_timer = 0.70
+
+            active_chimes = list(self._chimes)
+
+        # Smooth crossfade between Cockpit (0.0) and Orbital Earth (1.0)
+        target_blend = 1.0 if cam_mode == 1 else 0.0
+        blend_start = self._mode_blend
+        blend_end = blend_start + (target_blend - blend_start) * min(1.0, dt * 3.2)
+        self._mode_blend = blend_end
+        blend = np.linspace(blend_start, blend_end, n, dtype=np.float64)
+
+        # Smooth fade-in / mute envelope (zero clicks)
+        target_env = 0.0 if muted else 1.0
+        env_start = self._fade_env
+        env_end = env_start + (target_env - env_start) * min(1.0, dt * 6.5)
+        self._fade_env = env_end
+        env = np.linspace(env_start, env_end, n, dtype=np.float64)
+
+        t_arr = self._t + np.arange(n, dtype=np.float64) / sr
+        self._t += dt
+
+        # 1. Cockpit Layer: Supersonic Twin-Turbine Harmonic Hum + Stereo Alpine Slipstream Wind
+        f_eng1 = 48.0 + 26.0 * throttle + 14.0 * mach
+        f_eng2 = f_eng1 * (1.502 + 0.015 * min(3.0, g_load))
+        ph1 = self._eng_phase1 + 2.0 * math.pi * f_eng1 * (np.arange(n, dtype=np.float64) / sr)
+        ph2 = self._eng_phase2 + 2.0 * math.pi * f_eng2 * (np.arange(n, dtype=np.float64) / sr)
+        self._eng_phase1 = float((ph1[-1] + 2.0 * math.pi * f_eng1 / sr) % (2.0 * math.pi))
+        self._eng_phase2 = float((ph2[-1] + 2.0 * math.pi * f_eng2 / sr) % (2.0 * math.pi))
+
+        turbine = (0.24 * np.sin(ph1) + 0.12 * np.sin(ph1 * 2.0) + 0.09 * np.sin(ph2)) * (0.72 + 0.28 * throttle)
+
+        # Vectorized 1-pole low-pass stereo airflow rush (very low CPU)
+        raw_l = self._rng.uniform(-1.0, 1.0, n)
+        raw_r = self._rng.uniform(-1.0, 1.0, n)
+        alpha = min(0.16, 0.035 + 0.032 * mach + 0.025 * max(0.0, 2.0 - agl_km))
+        # Fast cumulative exponential smoothing approximation via block 4-tap moving filter
+        k_wind = np.array([0.25, 0.25, 0.25, 0.25], dtype=np.float64)
+        wind_l = np.convolve(raw_l, k_wind, mode="same") * (0.22 + 0.45 * alpha)
+        wind_r = np.convolve(raw_r, k_wind, mode="same") * (0.22 + 0.45 * alpha)
+        # Second smoothing pass for silky low-pass aerodynamic rush (not harsh static!)
+        wind_l = np.convolve(wind_l, k_wind, mode="same") * (0.45 + 0.14 * mach)
+        wind_r = np.convolve(wind_r, k_wind, mode="same") * (0.45 + 0.14 * mach)
+
+        bank_pan = max(-0.45, min(0.45, roll * 0.40))
+        cockpit_l = turbine * (1.0 - bank_pan * 0.35) + wind_l * (1.0 + bank_pan * 0.45)
+        cockpit_r = turbine * (1.0 + bank_pan * 0.35) + wind_r * (1.0 - bank_pan * 0.45)
+
+        # 2. Orbital 3D Earth Layer: Aurora Chill Lydian Space Pad (driven by Phi_4 & GPU boost)
+        # D2 (73.42), A2 (110.0), D3 (146.83), A3 (220.0), E4 (329.63) + gentle detune
+        base_freqs = np.array([73.42, 110.00, 146.83, 220.00, 329.63], dtype=np.float64)
+        # Slight harmonic lift when Phi_4 sharpness & Iris Xe GPU boost rise
+        shimmer = 0.55 + 0.45 * phi4
+        boost_mod = 1.0 + 0.008 * gpu_boost * np.sin(2.0 * math.pi * 0.18 * t_arr)
+        pad_l = np.zeros(n, dtype=np.float64)
+        pad_r = np.zeros(n, dtype=np.float64)
+        weights = (0.24, 0.18, 0.15, 0.11 * shimmer, 0.075 * shimmer)
+        pans = (-0.15, 0.20, -0.30, 0.35, -0.25)
+        for idx in range(5):
+            f_hz = base_freqs[idx]
+            dphi = 2.0 * math.pi * f_hz * (1.0 / sr)
+            ph = self._pad_phases[idx] + dphi * np.arange(n, dtype=np.float64)
+            self._pad_phases[idx] = float((ph[-1] + dphi) % (2.0 * math.pi))
+            lfo = 0.78 + 0.22 * np.sin(2.0 * math.pi * (0.09 + 0.03 * idx) * t_arr + idx * 1.1)
+            voice = np.sin(ph * boost_mod) * weights[idx] * lfo
+            p = pans[idx]
+            pad_l += voice * (1.0 - p * 0.5)
+            pad_r += voice * (1.0 + p * 0.5)
+
+        # Warm orbital sub-pulse heartbeat
+        orb_pulse = 0.06 * np.sin(2.0 * math.pi * 55.0 * t_arr) * (0.5 + 0.5 * np.sin(2.0 * math.pi * 0.45 * t_arr))
+        pad_l += orb_pulse
+        pad_r += orb_pulse
+
+        out_l = cockpit_l * (1.0 - blend) + pad_l * blend
+        out_r = cockpit_r * (1.0 - blend) + pad_r * blend
+
+        # 3. Mix Polyphonic Live Telemetry Chimes (Beacons, Radar Sonar, AI Probe, C2 Alerts)
+        keep: list[_ActiveChime] = []
+        idx_arr = np.arange(n, dtype=np.float64) / sr
+        for ch in active_chimes:
+            if ch.elapsed_s >= ch.duration_s:
+                continue
+            ct = ch.elapsed_s + idx_arr
+            alive = ct < ch.duration_s
+            frac = np.clip(ct / ch.duration_s, 0.0, 1.0)
+            freq_inst = ch.freq_hz + (ch.freq_end_hz - ch.freq_hz) * frac
+            dph = 2.0 * math.pi * freq_inst / sr
+            ph_c = ch.phase + np.cumsum(dph)
+            ch.phase = float(ph_c[-1] % (2.0 * math.pi))
+            attack = np.clip(ct / 0.012, 0.0, 1.0)
+            decay = np.exp(-ct / ch.decay_s)
+            sig = (np.sin(ph_c) + ch.harmonic * np.sin(ph_c * 2.0)) * ch.amp * attack * decay * alive
+            out_l += sig * (1.0 - ch.pan * 0.5)
+            out_r += sig * (1.0 + ch.pan * 0.5)
+            ch.elapsed_s += dt
+            if ch.elapsed_s < ch.duration_s:
+                keep.append(ch)
+
+        with self._lock:
+            # Preserve any chimes added concurrently during synthesis
+            existing_ids = {id(c) for c in active_chimes}
+            newly_added = [c for c in self._chimes if id(c) not in existing_ids]
+            self._chimes.clear()
+            for c in keep + newly_added:
+                self._chimes.append(c)
+
+        # Soft-clip limiter (tanh) + smooth mute/startup envelope -> zero harsh clipping
+        out_l = np.tanh(out_l * gain * 1.45) * env
+        out_r = np.tanh(out_r * gain * 1.45) * env
+
+        stereo = np.empty(n * 2, dtype=np.int16)
+        stereo[0::2] = np.clip(out_l * 30000.0, -32767.0, 32767.0).astype(np.int16)
+        stereo[1::2] = np.clip(out_r * 30000.0, -32767.0, 32767.0).astype(np.int16)
+        return stereo.tobytes()
+
+
+class VtgAudioEngine:
+    """Managed PipeWire (`pw-cat`) background streamer wrapping `VtgAudioSynthesizer`."""
+
+    def __init__(self, *, enabled: bool = True, master_gain: float = 0.28) -> None:
+        self.synth = VtgAudioSynthesizer(sample_rate=SAMPLE_RATE, master_gain=master_gain)
+        self._enabled: bool = bool(enabled)
+        self._running: bool = False
+        self._thread: threading.Thread | None = None
+        self._proc: subprocess.Popen[bytes] | None = None
+        self._backend: str = "none"
+        self._last_error: str = ""
+
+    def status(self) -> dict[str, Any]:
+        return {
+            "contract": VTG_AUDIO_CONTRACT,
+            "enabled": self._enabled,
+            "running": self._running and self._proc is not None and self._proc.poll() is None,
+            "muted": self.synth.muted,
+            "volume": round(self.synth.master_gain, 3),
+            "backend": self._backend,
+            "sample_rate": SAMPLE_RATE,
+            "error": self._last_error,
+        }
+
+    def start(self) -> bool:
+        if not self._enabled or self._running:
+            return False
+        pw_cat = shutil.which("pw-cat")
+        aplay = shutil.which("aplay")
+        if pw_cat:
+            cmd = [
+                pw_cat,
+                "--playback",
+                "--raw",
+                "--rate",
+                str(SAMPLE_RATE),
+                "--channels",
+                "2",
+                "--format",
+                "s16",
+                "--latency",
+                "60ms",
+                "-P",
+                "media.name=GEM-N VTG Audio",
+                "-",
+            ]
+            self._backend = "pipewire:pw-cat"
+        elif aplay:
+            cmd = [aplay, "-q", "-t", "raw", "-f", "S16_LE", "-r", str(SAMPLE_RATE), "-c", "2", "-"]
+            self._backend = "alsa:aplay"
+        else:
+            self._last_error = "No pw-cat or aplay playback utility found"
+            self._backend = "none"
+            return False
+
+        try:
+            self._proc = subprocess.Popen(
+                cmd,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                bufsize=0,
+            )
+        except Exception as exc:
+            self._last_error = str(exc)
+            self._proc = None
+            return False
+
+        self._running = True
+        self.synth.trigger_event("startup")
+
+        def _stream_loop() -> None:
+            proc = self._proc
+            if proc is None or proc.stdin is None:
+                return
+            try:
+                while self._running and proc.poll() is None:
+                    pcm = self.synth.render_chunk_int16(CHUNK_FRAMES)
+                    proc.stdin.write(pcm)
+            except (BrokenPipeError, OSError):
+                pass
+            finally:
+                try:
+                    if proc.stdin:
+                        proc.stdin.close()
+                except Exception:
+                    pass
+
+        self._thread = threading.Thread(target=_stream_loop, daemon=True, name="gem-vtg-audio")
+        self._thread.start()
+        return True
+
+    def stop(self) -> None:
+        self._running = False
+        proc = self._proc
+        self._proc = None
+        if proc is not None:
+            try:
+                if proc.stdin:
+                    proc.stdin.close()
+            except Exception:
+                pass
+            try:
+                proc.terminate()
+                proc.wait(timeout=0.6)
+            except Exception:
+                try:
+                    proc.kill()
+                except Exception:
+                    pass

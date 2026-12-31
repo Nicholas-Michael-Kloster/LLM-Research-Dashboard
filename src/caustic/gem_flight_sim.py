@@ -47,6 +47,7 @@ import time
 from typing import Any, Callable, Mapping
 
 from .ccpm_kernel import canonical_sha384, constitutional_metadata
+from .gem_vtg_audio import VtgAudioEngine
 from .gem_vtg_telemetry import (
     VTG_BEACON_BY_ID,
     VTG_BEACON_ORDER,
@@ -2062,6 +2063,7 @@ def draw_glass_cockpit_hud(
     look_yaw: float = 0.0,
     look_pitch: float = 0.0,
     orbit_zoom: float = 2.38,
+    audio_on: bool = False,
 ) -> None:
     """Draw ultra-sharp, low-overhead vector VTG Visual Telemetry Glass-Cockpit HUD."""
     if not show_hud or w < 320 or h < 200:
@@ -2241,8 +2243,9 @@ def draw_glass_cockpit_hud(
     cr.stroke()
     foc_tag = focus_id.upper() if focus_id != "all" else "9-SISTER"
     gpu_clk_s = f"GPU {gpu_mhz}/{gpu_rp0}MHz" if gpu_mhz > 0 else "GPU IRIS-XE"
-    ticker = f"VTG LIVE  |  SRV {srv_up}/{srv_tot} ({srv_rtt:.1f}ms)  |  {gpu_clk_s}  |  ROOMS {rooms_tot}  |  LOCK {foc_tag}"
-    _txt(cx, vtg_bar_y + 13.5, ticker, 9.6, FROST, 0.94, bold=True, align="center")
+    aud_tag = "AUD ON" if audio_on else "AUD MUTE"
+    ticker = f"VTG LIVE | SRV {srv_up}/{srv_tot} ({srv_rtt:.1f}ms) | {gpu_clk_s} | {aud_tag} | LOCK {foc_tag}"
+    _txt(cx, vtg_bar_y + 13.5, ticker, 9.4, FROST, 0.94, bold=True, align="center")
 
     # 2. Center Primary Flight Display OR Orbital Reticle + Projected 3D VTG Beacons
     if cam_mode != 1:
@@ -2693,6 +2696,7 @@ class GemFlightSimulatorView:
         get_metacog_telemetry: Callable[[], Mapping[str, Any]] | None = None,
         auto_bench_core3: bool = True,
         auto_drs: bool = True,
+        enable_audio: bool = True,
     ) -> None:
         import gi
 
@@ -2748,6 +2752,8 @@ class GemFlightSimulatorView:
         self._vtg_last_cmd_id: str = ""
         self._vtg_cmd_timer_id: int = 0
         self._vtg_probing: bool = False
+        self._audio = VtgAudioEngine(enabled=bool(enable_audio), master_gain=0.30)
+        self._audio_enabled: bool = bool(enable_audio)
         self._gpu_info: dict[str, Any] = {
             "renderer": "Probing Intel Iris Xe OpenGL 4.6...",
             "version": "",
@@ -2858,6 +2864,16 @@ class GemFlightSimulatorView:
         self._probe_btn.set_tooltip_text("Run live 0-cloud-token local AI / Zoe 17-Eq metacognition probe (Key: P)")
         self._probe_btn.connect("clicked", lambda *_: self.trigger_vtg_ai_probe())
         bar.pack_start(self._probe_btn, False, False, 0)
+
+        self._audio_btn = Gtk.Button(label="Audio: ON" if self._audio_enabled else "Audio: OFF")
+        self._audio_btn.set_relief(Gtk.ReliefStyle.NONE)
+        self._audio_btn.set_can_focus(False)
+        self._audio_btn.get_style_context().add_class("gem-flt-chip")
+        if self._audio_enabled:
+            self._audio_btn.get_style_context().add_class("gem-flt-chip-active")
+        self._audio_btn.set_tooltip_text("Toggle real-time reactive PipeWire stereo VTG audio (Key: M)")
+        self._audio_btn.connect("clicked", lambda *_: self.toggle_audio())
+        bar.pack_start(self._audio_btn, False, False, 0)
 
         self._silicon_btn = Gtk.Button(label="\u26a1 Core-3 + CP/M")
         self._silicon_btn.set_relief(Gtk.ReliefStyle.NONE)
@@ -3037,6 +3053,8 @@ class GemFlightSimulatorView:
         self._look_pitch = -0.18 if self._cam_mode == 1 else 0.0
         self._orbit_zoom = 2.38
         self._sync_mode_chips()
+        self._audio.synth.update_telemetry(cam_mode=self._cam_mode)
+        self._audio.synth.trigger_event("mode_switch")
         self._gl_area.queue_render()
         self._invalidate_hud(full=True)
         if self._on_status:
@@ -3103,6 +3121,7 @@ class GemFlightSimulatorView:
                 self._look_yaw = target_yaw
                 self._look_pitch = max(-1.10, min(1.10, lat_r - float(self._c_state.pitch)))
         self._hud_dirty_force = True
+        self._audio.synth.trigger_event("beacon_lock", sister=bid)
         self._gl_area.queue_render()
         self._invalidate_hud(full=True)
         if self._on_status:
@@ -3133,6 +3152,8 @@ class GemFlightSimulatorView:
                 self._vtg_hub.refresh_once(self._build_vtg_ctx(), publish_bridge=True)
                 self._hud_dirty_force = True
                 self._invalidate_hud(full=False)
+                if res.get("ok"):
+                    self._audio.synth.trigger_event("ai_probe", gate=str(res.get("decision_gate") or "ANSWER"))
                 if self._on_status:
                     if res.get("ok"):
                         self._on_status(
@@ -3147,6 +3168,34 @@ class GemFlightSimulatorView:
             self._GLib.idle_add(_ui)
 
         self._vtg_hub.trigger_ai_probe_async(on_done=_on_done)
+
+    def toggle_audio(self) -> bool:
+        if not self._audio_enabled:
+            self._audio_enabled = True
+            self._audio._enabled = True
+            self._audio.synth.set_muted(False)
+            self._audio.start()
+            is_on = True
+        else:
+            st = self._audio.status()
+            if not st.get("running"):
+                self._audio.synth.set_muted(False)
+                self._audio.start()
+                is_on = True
+            else:
+                muted = self._audio.synth.toggle_muted()
+                is_on = not muted
+        self._audio_btn.set_label("Audio: ON" if is_on else "Audio: MUTE")
+        ctx = self._audio_btn.get_style_context()
+        if is_on:
+            ctx.add_class("gem-flt-chip-active")
+        else:
+            ctx.remove_class("gem-flt-chip-active")
+        self._hud_dirty_force = True
+        self._invalidate_hud(full=False)
+        if self._on_status:
+            self._on_status("VTG PipeWire reactive audio ON." if is_on else "VTG audio muted.")
+        return is_on
 
     def _build_vtg_ctx(self) -> dict[str, Any]:
         return {
@@ -3204,6 +3253,12 @@ class GemFlightSimulatorView:
                 self._show_hud = not self._show_hud
                 self._invalidate_hud(full=True)
                 detail = f"show_hud={self._show_hud}"
+            elif act == "toggle_audio":
+                is_on = self.toggle_audio()
+                detail = f"audio_on={is_on}"
+            elif act == "set_audio_volume":
+                vol = self._audio.synth.set_volume(float(params.get("volume", 0.30)))
+                detail = f"audio_volume={vol:.2f}"
             elif act == "engage_core3":
                 self.engage_core3_silicon(run_vtx_ring0=bool(params.get("vtx", True)))
                 detail = "core3_engaged"
@@ -3221,6 +3276,7 @@ class GemFlightSimulatorView:
     def engage_core3_silicon(self, *, run_vtx_ring0: bool = True) -> None:
         """Run Physical Core-3 AVX-512F benchmark + optional live Core-3 VT-x Ring-0 KVM BIST."""
         if run_vtx_ring0:
+            self._audio.synth.trigger_event("core3_engage")
             self._vtx_info = {"running": True, "ok": False}
             self._invalidate_hud(full=False)
             if self._on_status:
@@ -3294,6 +3350,9 @@ class GemFlightSimulatorView:
             self._poll_host_metrics()
             self._host_timer_id = self._GLib.timeout_add_seconds(2, self._poll_host_metrics)
         self._vtg_hub.start(self._build_vtg_ctx)
+        if self._audio_enabled:
+            self._audio.synth.update_telemetry(cam_mode=self._cam_mode)
+            self._audio.start()
         if self._vtg_cmd_timer_id == 0:
             self._vtg_cmd_timer_id = self._GLib.timeout_add(400, self._poll_vtg_commands)
 
@@ -3311,6 +3370,7 @@ class GemFlightSimulatorView:
             self._GLib.source_remove(self._vtg_cmd_timer_id)
             self._vtg_cmd_timer_id = 0
         self._vtg_hub.stop()
+        self._audio.stop()
 
     def _on_destroy(self, *_args: Any) -> None:
         self._disposed = True
@@ -3414,6 +3474,24 @@ class GemFlightSimulatorView:
             self._c_state.g_load = 0.0
             self._c_state.tick_count += 1
 
+        # Push real-time flight + VTG telemetry parameters into PipeWire stereo audio synth
+        vtg_svcs = vtg_snap.get("services") or {}
+        vtg_gpuc = vtg_snap.get("gpu_clocks") or {}
+        self._audio.synth.update_telemetry(
+            cam_mode=self._cam_mode,
+            mach=float(self._c_state.mach),
+            throttle=float(self._c_state.throttle),
+            g_load=float(self._c_state.g_load),
+            agl_km=float(self._c_state.agl_km),
+            roll=float(self._c_state.roll),
+            pos_z=float(self._c_state.pos_z),
+            gate_state=int(self._c_state.gate_state),
+            phi4=phi4_live,
+            a_tau=a_tau_live,
+            gpu_boost=float(vtg_gpuc.get("boost_ratio", 0.5)),
+            srv_health=float(vtg_svcs.get("health_ratio", 1.0)),
+        )
+
     # ------------------------------------------------------------------
     # Input Events
     # ------------------------------------------------------------------
@@ -3478,6 +3556,9 @@ class GemFlightSimulatorView:
             return True
         if kv in (Gdk.KEY_p, Gdk.KEY_P):
             self.trigger_vtg_ai_probe()
+            return True
+        if kv in (Gdk.KEY_m, Gdk.KEY_M):
+            self.toggle_audio()
             return True
         if kv in (Gdk.KEY_h, Gdk.KEY_H):
             self._show_hud = not self._show_hud
@@ -3881,6 +3962,7 @@ class GemFlightSimulatorView:
             look_yaw=self._look_yaw,
             look_pitch=self._look_pitch,
             orbit_zoom=self._orbit_zoom,
+            audio_on=bool(self._audio_enabled and not self._audio.synth.muted),
         )
         return False
 
@@ -3952,6 +4034,7 @@ class GemFlightSimulatorView:
             look_yaw=self._look_yaw,
             look_pitch=self._look_pitch,
             orbit_zoom=self._orbit_zoom,
+            audio_on=bool(self._audio_enabled and not self._audio.synth.muted),
         )
         surf.write_to_png(str(out))
         raw_png = out.read_bytes()
@@ -3996,6 +4079,7 @@ def launch_gem_flight_simulator(
     auto_drs: bool = True,
     focus_beacon: str = "all",
     probe_ai: bool = False,
+    enable_audio: bool = True,
     screenshot_out: str | None = None,
     screenshot_delay_ms: int = 1500,
 ) -> int:
@@ -4019,6 +4103,7 @@ def launch_gem_flight_simulator(
         initial_time=time_preset,
         auto_bench_core3=True,
         auto_drs=auto_drs,
+        enable_audio=bool(enable_audio and not screenshot_out),
     )
     if focus_beacon and focus_beacon != "all":
         view.focus_beacon(focus_beacon)

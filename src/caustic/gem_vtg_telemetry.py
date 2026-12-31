@@ -194,6 +194,8 @@ _ALLOWED_VTG_ACTIONS: frozenset[str] = frozenset(
         "probe_ai",
         "toggle_drs",
         "toggle_hud",
+        "toggle_audio",
+        "set_audio_volume",
         "engage_core3",
         "capture_frame",
     }

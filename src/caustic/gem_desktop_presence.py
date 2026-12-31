@@ -2131,6 +2131,7 @@ def launch_gem_wallpaper_presentation_env(
             initial_quality="high",
             initial_time="twilight",
             on_status=lambda msg: sp_lbl_box["lbl"].set_text(f"GEM-N VTG: {msg}") if "lbl" in sp_lbl_box else None,
+            enable_audio=False,
             on_open_panels=lambda: _switch_surface("computer"),
             auto_bench_core3=True,
         )
