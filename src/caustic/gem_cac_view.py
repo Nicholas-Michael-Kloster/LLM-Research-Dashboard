@@ -45,6 +45,7 @@ from .gem_defense_security import (
     verify_vault_seal,
 )
 from .gem_profiles_app import GemProfileManager
+from .gem_ubuntu_login import UBUNTU_LOGIN_CSS, UbuntuGemLoginOverlay
 
 CAC_VIEW_CSS = """
 .gem-cac-card {
@@ -107,30 +108,7 @@ CAC_VIEW_CSS = """
     font-family: monospace;
     font-size: 11px;
 }
-.gem-cac-lock-backdrop {
-    background-color: #0B0B0D;
-}
-.gem-cac-lock-card {
-    padding: 26px 28px;
-    border-radius: 16px;
-    border: 1px solid alpha(#3B82F6, 0.55);
-    background-color: #121318;
-    box-shadow: 0 18px 48px rgba(0, 0, 0, 0.72);
-}
-.gem-cac-lock-title {
-    font-size: 20px;
-    font-weight: 700;
-    color: #F8FAFC;
-}
-.gem-cac-lock-sub {
-    font-size: 12px;
-    color: #94A3B8;
-}
-.gem-cac-lock-warn {
-    font-size: 11px;
-    color: #F472B6;
-}
-"""
+""" + UBUNTU_LOGIN_CSS
 
 
 def _clear_box(box: Any) -> None:
@@ -686,12 +664,35 @@ class GemCacVerifierView:
         pol_lbl = Gtk.Label(label="Unlock Policy:", xalign=0)
         pol_lbl.get_style_context().add_class("gem-os-settings-sub")
         self._policy_combo = Gtk.ComboBoxText()
-        self._policy_combo.append("cac_required", "CAC Hardware Required (Strictest · No Password Bypass)")
+        self._policy_combo.append("cac_required", "CAC Hardware Required (No Password Bypass)")
+        self._policy_combo.append("cac_and_password", "CAC Smartcard + Profile Password (True 2FA · Strictest)")
         self._policy_combo.append("cac_or_password", "CAC Smartcard OR Profile Password")
         self._policy_combo.set_active_id(cac.get("lock_policy") or "cac_required")
         pol_row.pack_start(pol_lbl, False, False, 0)
         pol_row.pack_start(self._policy_combo, True, True, 0)
         st_card.pack_start(pol_row, False, False, 0)
+
+        idle_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        idle_lbl = Gtk.Label(label="Idle Auto-Lock:", xalign=0)
+        idle_lbl.get_style_context().add_class("gem-os-settings-sub")
+        self._idle_combo = Gtk.ComboBoxText()
+        for sec, label in (
+            ("0", "Disabled"),
+            ("300", "5 minutes"),
+            ("600", "10 minutes"),
+            ("900", "15 minutes"),
+            ("1800", "30 minutes"),
+            ("3600", "60 minutes"),
+        ):
+            self._idle_combo.append(sec, label)
+        self._idle_combo.set_active_id(str(self.profile_manager.get_idle_lock_seconds()))
+        self._idle_combo.connect(
+            "changed",
+            lambda cb: self._emit_status(self.profile_manager.set_idle_lock_seconds(int(cb.get_active_id() or "0"))[1]),
+        )
+        idle_row.pack_start(idle_lbl, False, False, 0)
+        idle_row.pack_start(self._idle_combo, True, True, 0)
+        st_card.pack_start(idle_row, False, False, 0)
 
         toggles = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         self._auto_remove_cb = Gtk.CheckButton(label="Auto-lock entire GEM window immediately when CAC card is removed from reader")
@@ -827,9 +828,20 @@ class GemCacVerifierView:
         v_ver_btn.set_can_focus(False)
         v_ver_btn.get_style_context().add_class("gem-os-seg-btn")
         v_ver_btn.connect("clicked", lambda *_: self._vault_verify_dialog())
+        rot_ep_btn = Gtk.Button(label="Rotate Password Pepper Epoch")
+        rot_ep_btn.set_can_focus(False)
+        rot_ep_btn.get_style_context().add_class("gem-os-seg-btn")
+        rot_ep_btn.connect(
+            "clicked",
+            lambda *_: (
+                self._emit_status(self.profile_manager.rotate_password_vault_epoch(audit_ledger=self.audit_ledger)[1]),
+                self.refresh_lockdown_tab(),
+            ),
+        )
         ag_row.pack_start(ag_btn, False, False, 0)
         ag_row.pack_start(v_seal_btn, False, False, 0)
         ag_row.pack_start(v_ver_btn, False, False, 0)
+        ag_row.pack_start(rot_ep_btn, False, False, 0)
         ag_card.pack_start(ag_row, False, False, 0)
         self.lock_tab_box.pack_start(ag_card, False, False, 0)
 
@@ -1356,283 +1368,5 @@ class GemCacVerifierView:
         return False
 
 
-class GemCacLockOverlay:
-    """Opaque full-window Hardware CAC & Profile Lock Shield layered over GEM's Gtk.Overlay."""
-
-    def __init__(
-        self,
-        *,
-        profile_manager: GemProfileManager,
-        audit_ledger: CacAuditLedger | None = None,
-        on_unlocked: Callable[[dict[str, Any]], None] | None = None,
-    ) -> None:
-        import gi
-
-        gi.require_version("Gtk", "3.0")
-        from gi.repository import GLib, Gtk
-
-        self._Gtk = Gtk
-        self._GLib = GLib
-        self.profile_manager = profile_manager
-        self.audit_ledger = audit_ledger or CacAuditLedger()
-        self._on_unlocked = on_unlocked
-        self._busy = False
-
-        # Opaque EventBox traps all pointer events so nothing behind the shield is clickable
-        self.root = Gtk.EventBox()
-        self.root.set_visible_window(True)
-        self.root.get_style_context().add_class("gem-cac-lock-backdrop")
-        self.root.set_hexpand(True)
-        self.root.set_vexpand(True)
-        self.root.set_no_show_all(True)
-        self.root.set_visible(False)
-
-        center = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
-        center.set_halign(Gtk.Align.CENTER)
-        center.set_valign(Gtk.Align.CENTER)
-
-        card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
-        card.set_size_request(460, -1)
-        card.get_style_context().add_class("gem-cac-lock-card")
-
-        top_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        title = Gtk.Label(label="GEM Hardware Lock Shield", xalign=0)
-        title.get_style_context().add_class("gem-cac-lock-title")
-        self.lock_badge = _badge(Gtk, "LOCKED", "gem-cac-badge-err")
-        top_row.pack_start(title, True, True, 0)
-        top_row.pack_end(self.lock_badge, False, False, 0)
-        card.pack_start(top_row, False, False, 0)
-
-        self.subtitle_lbl = Gtk.Label(label="Authenticate with your CAC smartcard to resume.", xalign=0)
-        self.subtitle_lbl.set_line_wrap(True)
-        self.subtitle_lbl.get_style_context().add_class("gem-cac-lock-sub")
-        card.pack_start(self.subtitle_lbl, False, False, 0)
-
-        # Profile Selector
-        prow = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        plbl = Gtk.Label(label="Profile:", xalign=0)
-        plbl.get_style_context().add_class("gem-cac-lock-sub")
-        self.profile_combo = Gtk.ComboBoxText()
-        self.profile_combo.connect("changed", lambda *_: self._sync_profile_fields())
-        prow.pack_start(plbl, False, False, 0)
-        prow.pack_start(self.profile_combo, True, True, 0)
-        card.pack_start(prow, False, False, 0)
-
-        # CAC Hardware Section
-        self.cac_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        self.cac_info_lbl = Gtk.Label(label="", xalign=0)
-        self.cac_info_lbl.set_line_wrap(True)
-        self.cac_info_lbl.get_style_context().add_class("gem-cac-mono")
-        cac_in_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-        self.pin_entry = Gtk.Entry()
-        self.pin_entry.set_visibility(False)
-        self.pin_entry.set_placeholder_text("Enter CAC Smartcard PIN...")
-        self.pin_entry.set_hexpand(True)
-        self.pin_entry.connect("activate", lambda *_: self._on_unlock_cac())
-        self.unlock_cac_btn = Gtk.Button(label="Unlock with CAC")
-        self.unlock_cac_btn.set_can_focus(False)
-        self.unlock_cac_btn.get_style_context().add_class("gem-os-seg-btn")
-        self.unlock_cac_btn.connect("clicked", lambda *_: self._on_unlock_cac())
-        cac_in_row.pack_start(self.pin_entry, True, True, 0)
-        cac_in_row.pack_start(self.unlock_cac_btn, False, False, 0)
-
-        warn_lbl = Gtk.Label(
-            label="Warning: CAC cards lock after 3 wrong PINs. GEM never stores or auto-retries PINs.",
-            xalign=0,
-        )
-        warn_lbl.set_line_wrap(True)
-        warn_lbl.get_style_context().add_class("gem-cac-lock-warn")
-
-        self.cac_box.pack_start(self.cac_info_lbl, False, False, 0)
-        self.cac_box.pack_start(cac_in_row, False, False, 0)
-        self.cac_box.pack_start(warn_lbl, False, False, 0)
-        self.cac_box.set_no_show_all(True)
-        card.pack_start(self.cac_box, False, False, 0)
-
-        # Password Section (hidden when profile enforces cac_required)
-        self.pw_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-        self.pw_entry = Gtk.Entry()
-        self.pw_entry.set_visibility(False)
-        self.pw_entry.set_placeholder_text("Profile password...")
-        self.pw_entry.set_hexpand(True)
-        self.pw_entry.connect("activate", lambda *_: self._on_unlock_password())
-        self.unlock_pw_btn = Gtk.Button(label="Unlock")
-        self.unlock_pw_btn.set_can_focus(False)
-        self.unlock_pw_btn.get_style_context().add_class("gem-os-seg-btn")
-        self.unlock_pw_btn.connect("clicked", lambda *_: self._on_unlock_password())
-        self.pw_box.pack_start(self.pw_entry, True, True, 0)
-        self.pw_box.pack_start(self.unlock_pw_btn, False, False, 0)
-        self.pw_box.set_no_show_all(True)
-        card.pack_start(self.pw_box, False, False, 0)
-
-        # Emergency Recovery Expander (for CAC-locked profiles)
-        self.rec_expander = Gtk.Expander(label="Emergency Recovery Code (Lost / Expired Card)")
-        rec_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-        rec_box.set_margin_top(6)
-        rec_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-        self.rec_entry = Gtk.Entry()
-        self.rec_entry.set_placeholder_text("XXXX-XXXX-XXXX-XXXX")
-        self.rec_entry.set_hexpand(True)
-        self.rec_entry.connect("activate", lambda *_: self._on_unlock_recovery())
-        rec_btn = Gtk.Button(label="Recover")
-        rec_btn.set_can_focus(False)
-        rec_btn.get_style_context().add_class("gem-os-seg-btn")
-        rec_btn.connect("clicked", lambda *_: self._on_unlock_recovery())
-        rec_row.pack_start(self.rec_entry, True, True, 0)
-        rec_row.pack_start(rec_btn, False, False, 0)
-        self.rec_unbind_cb = Gtk.CheckButton(label="Unbind lost/expired CAC lock after recovery")
-        rec_box.pack_start(rec_row, False, False, 0)
-        rec_box.pack_start(self.rec_unbind_cb, False, False, 0)
-        self.rec_expander.add(rec_box)
-        self.rec_expander.set_no_show_all(True)
-        card.pack_start(self.rec_expander, False, False, 0)
-
-        # Feedback Label
-        self.feedback_lbl = Gtk.Label(label="", xalign=0)
-        self.feedback_lbl.set_line_wrap(True)
-        self.feedback_lbl.get_style_context().add_class("gem-cac-lock-sub")
-        card.pack_start(self.feedback_lbl, False, False, 0)
-
-        center.pack_start(card, False, False, 0)
-        self.root.add(center)
-
-    def is_locked(self) -> bool:
-        return bool(self.root.get_visible())
-
-    def show_lock(self, *, reason: str = "") -> None:
-        self.profile_manager.lock_workspace()
-        self.profile_combo.remove_all()
-        active_id = str(self.profile_manager.active_profile().get("id") or "")
-        for p in self.profile_manager.profiles:
-            pid = str(p.get("id") or "")
-            cac = self.profile_manager.get_cac_security(pid)
-            tag = " [CAC]" if cac["enrolled"] else (" [PW]" if p.get("has_password") else "")
-            self.profile_combo.append(pid, f"{p.get('display_name', pid)} ({str(p.get('role', 'member')).title()}){tag}")
-        self.profile_combo.set_active_id(active_id)
-        self.feedback_lbl.set_text(reason or "Workspace locked. Authenticate to resume.")
-        self.pin_entry.set_text("")
-        self.pw_entry.set_text("")
-        self.rec_entry.set_text("")
-        self.root.set_no_show_all(False)
-        self.root.show_all()
-        self._sync_profile_fields()
-        self.root.set_visible(True)
-        if self.cac_box.get_visible():
-            self.pin_entry.grab_focus()
-        elif self.pw_entry.get_visible():
-            self.pw_entry.grab_focus()
-
-    def hide_lock(self) -> None:
-        self.pin_entry.set_text("")
-        self.pw_entry.set_text("")
-        self.rec_entry.set_text("")
-        self.root.set_visible(False)
-        self.root.set_no_show_all(True)
-
-    def _selected_profile_id(self) -> str:
-        return str(self.profile_combo.get_active_id() or self.profile_manager.active_profile().get("id") or "")
-
-    def _sync_profile_fields(self) -> None:
-        pid = self._selected_profile_id()
-        prof = self.profile_manager.get_profile(pid) or self.profile_manager.active_profile()
-        cac = self.profile_manager.get_cac_security(pid)
-        has_pw = bool(prof.get("has_password"))
-
-        if cac["enrolled"]:
-            present = is_any_smartcard_inserted()
-            p_txt = "Smartcard detected in reader" if present else "Insert your CAC smartcard into reader"
-            self.cac_info_lbl.set_text(
-                f"CAC Bound: {mask_sensitive_id(cac['subject_cn'])} (Slot {cac['slot_id']})\n"
-                f"SHA-256: {cac['cert_sha256'][:20]}... · {p_txt}"
-            )
-            self.cac_box.set_no_show_all(False)
-            self.cac_box.show_all()
-            self.cac_box.set_no_show_all(True)
-            self.rec_expander.set_no_show_all(False)
-            self.rec_expander.show_all()
-            self.rec_expander.set_no_show_all(True)
-            allow_pw = cac.get("lock_policy") == "cac_or_password" and has_pw
-            if allow_pw:
-                self.pw_box.set_no_show_all(False)
-                self.pw_box.show_all()
-                self.pw_box.set_no_show_all(True)
-            else:
-                self.pw_box.set_visible(False)
-            self.subtitle_lbl.set_text(
-                "Hardware CAC lock active. Insert your CAC and enter your PIN to unlock GEM."
-                if not allow_pw
-                else "Unlock with your CAC + PIN or your profile password."
-            )
-        else:
-            self.cac_box.set_visible(False)
-            self.rec_expander.set_visible(False)
-            self.pw_box.set_no_show_all(False)
-            self.pw_box.show_all()
-            self.pw_box.set_no_show_all(True)
-            self.pw_entry.set_visible(has_pw)
-            self.unlock_pw_btn.set_label("Unlock Profile")
-            self.subtitle_lbl.set_text(
-                f"Enter password for {prof.get('display_name', pid)} to unlock GEM."
-                if has_pw
-                else f"Click Unlock Profile to resume as {prof.get('display_name', pid)}."
-            )
-
-    def _finish_unlock(self) -> None:
-        self.hide_lock()
-        if self._on_unlocked is not None:
-            try:
-                self._on_unlocked(self.profile_manager.active_profile())
-            except Exception:
-                pass
-
-    def _on_unlock_cac(self) -> None:
-        if self._busy:
-            return
-        pid = self._selected_profile_id()
-        pin = self.pin_entry.get_text()
-        self.pin_entry.set_text("")
-        self._busy = True
-        self.unlock_cac_btn.set_sensitive(False)
-        self.feedback_lbl.set_text("Verifying cryptographic CAC challenge-response...")
-
-        def _worker() -> None:
-            ok, msg, _res = self.profile_manager.unlock_with_cac(
-                pid,
-                pin=pin,
-                audit_ledger=self.audit_ledger,
-            )
-            self._GLib.idle_add(self._on_unlock_cac_done, ok, msg)
-
-        threading.Thread(target=_worker, daemon=True).start()
-
-    def _on_unlock_cac_done(self, ok: bool, msg: str) -> bool:
-        self._busy = False
-        self.unlock_cac_btn.set_sensitive(True)
-        self.feedback_lbl.set_text(msg)
-        if ok:
-            self._finish_unlock()
-        return False
-
-    def _on_unlock_password(self) -> None:
-        pid = self._selected_profile_id()
-        pw = self.pw_entry.get_text()
-        self.pw_entry.set_text("")
-        ok, msg = self.profile_manager.switch_profile(pid, pw)
-        self.feedback_lbl.set_text(msg)
-        if ok:
-            self._finish_unlock()
-
-    def _on_unlock_recovery(self) -> None:
-        pid = self._selected_profile_id()
-        code = self.rec_entry.get_text()
-        self.rec_entry.set_text("")
-        unbind = bool(self.rec_unbind_cb.get_active())
-        ok, msg = self.profile_manager.unlock_with_recovery_code(
-            pid,
-            code,
-            unbind_cac=unbind,
-            audit_ledger=self.audit_ledger,
-        )
-        self.feedback_lbl.set_text(msg)
-        if ok:
-            self._finish_unlock()
+# Ubuntu 26.04 GDM-style Login & Hardened CAC Lock Shield (drop-in export)
+GemCacLockOverlay = UbuntuGemLoginOverlay

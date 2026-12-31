@@ -136,6 +136,14 @@ SENSITIVE_FILE_SUFFIXES: frozenset[str] = frozenset({
 
 SENSITIVE_EXACT_FILENAMES: frozenset[str] = frozenset({
     "team_profiles.json",
+    ".team_profiles.json.seal.json",
+    ".gem_profile_hmac.key",
+    "auth_lockout.json",
+    "auth_vault.db",
+    "auth_vault.db-wal",
+    "auth_vault.db-shm",
+    "verifier_pepper_keyring.json",
+    ".verifier_pepper_keyring.json",
     "cac_audit_ledger.jsonl",
     "defense_security.json",
     "hf_tokens.json",
@@ -1479,12 +1487,18 @@ def run_defense_security_audit(
     cac_enrolled = False
     cac_auto_remove = False
     cac_policy = "none"
+    store_tampered = False
+    kdf_desc = "scrypt(N=65536, 64 MiB)"
     if profile_manager is not None:
         try:
             cac_sec = profile_manager.get_cac_security()
             cac_enrolled = bool(cac_sec.get("enrolled"))
             cac_auto_remove = bool(cac_sec.get("auto_lock_on_remove"))
             cac_policy = str(cac_sec.get("lock_policy") or "none")
+            if hasattr(profile_manager, "get_security_posture"):
+                posture = profile_manager.get_security_posture()
+                store_tampered = bool(posture.get("tamper_detected"))
+                kdf_desc = str(posture.get("kdf") or kdf_desc)
         except Exception:
             pass
 
@@ -1504,14 +1518,22 @@ def run_defense_security_audit(
             "id": "AC-11",
             "stig_id": "V-222400",
             "ssdf_id": "PW.1",
-            "title": "Hardware CAC Profile Lock & Session Lock",
-            "status": "PASS" if (cac_enrolled and cac_auto_remove) else "WARN",
-            "evidence": (
-                f"CAC enrolled ({cac_policy}, auto_lock_on_remove={cac_auto_remove}, os_lock_on_remove={cfg['os_lock_on_cac_remove']})"
-                if cac_enrolled
-                else f"Lock Shield active; CAC not yet enrolled on active profile (OS locker={'available' if loginctl_bin else 'missing'})"
+            "title": "Ubuntu-Style Hardware CAC Lock, 2FA, & Brute-Force Guard",
+            "status": (
+                "FAIL"
+                if store_tampered
+                else ("PASS" if (cac_enrolled and cac_auto_remove) else "WARN")
             ),
-            "remediation": "Enroll CAC Slot 01 (9A) in Profile Lockdown and enable card-removal auto-lock.",
+            "evidence": (
+                f"TAMPER DETECTED on profile store seal; fail-closed lock engaged"
+                if store_tampered
+                else (
+                    f"CAC enrolled ({cac_policy}, auto_lock_on_remove={cac_auto_remove}, os_lock_on_remove={cfg['os_lock_on_cac_remove']}, kdf={kdf_desc}, lockout=AuthLockoutGuard)"
+                    if cac_enrolled
+                    else f"Ubuntu-style Lock Shield + AuthLockoutGuard + {kdf_desc} + HMAC seal active; CAC not yet enrolled (OS locker={'available' if loginctl_bin else 'missing'})"
+                )
+            ),
+            "remediation": "Enroll CAC Slot 01 (9A) in Profile Lockdown (CAC Required or CAC + Password 2FA) and enable card-removal auto-lock.",
         },
         {
             "id": "IA-2(1)",
@@ -1698,7 +1720,15 @@ def generate_cyclonedx_sbom(
 
     # Include core GEM security source module SHA-384 hashes
     pkg_dir = Path(__file__).resolve().parent
-    for fname in ("gem_cac_verifier.py", "gem_defense_security.py", "gem_cac_view.py", "gem_profiles_app.py"):
+    for fname in (
+        "gem_auth_hardening.py",
+        "gem_password_vault.py",
+        "gem_cac_verifier.py",
+        "gem_defense_security.py",
+        "gem_ubuntu_login.py",
+        "gem_cac_view.py",
+        "gem_profiles_app.py",
+    ):
         fp = pkg_dir / fname
         if fp.is_file():
             raw = fp.read_bytes()

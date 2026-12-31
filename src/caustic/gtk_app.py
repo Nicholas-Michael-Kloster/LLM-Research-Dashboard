@@ -1870,7 +1870,7 @@ class CausticWindow(Gtk.ApplicationWindow):
         self.show_apps_overlay.set_show_workspace_strip(bool(cfg["shell_show_workspace_strip"]))
         self.shell_overlay.add_overlay(self.show_apps_overlay.root)
 
-        # Full-window Hardware CAC & Profile Lock Shield (always above Show Apps & workspace)
+        # Full-window Ubuntu GDM-style Login & Hardware CAC Lock Shield (always above Show Apps & workspace)
         from .gem_cac_view import CAC_VIEW_CSS, GemCacLockOverlay
         cac_css_prov = Gtk.CssProvider()
         cac_css_prov.load_from_data(CAC_VIEW_CSS.encode("utf-8"))
@@ -1879,9 +1879,14 @@ class CausticWindow(Gtk.ApplicationWindow):
             cac_css_prov,
             Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 2,
         )
+        self._locked_hidden_popouts: list[Gtk.Window] = []
+        self._last_user_activity_mono: float = time.monotonic()
+        self.connect("button-press-event", self._record_user_activity)
         self.cac_lock_overlay = GemCacLockOverlay(
             profile_manager=self._get_profile_manager(),
             on_unlocked=self._on_gem_workspace_unlocked,
+            get_wallpaper_path=self.get_canvas_wallpaper,
+            on_lock_os=self._trigger_host_os_lock_from_shield,
         )
         self.shell_overlay.add_overlay(self.cac_lock_overlay.root)
         self._cac_was_present = False
@@ -1913,8 +1918,72 @@ class CausticWindow(Gtk.ApplicationWindow):
             badge.set_visible(bool(on))
         return False
 
+    def _record_user_activity(self, *_args: Any) -> bool:
+        self._last_user_activity_mono = time.monotonic()
+        return False
+
+    def _trigger_host_os_lock_from_shield(self) -> None:
+        try:
+            from .gem_cac_verifier import CacAuditLedger
+            from .gem_defense_security import trigger_os_screen_lock
+
+            trigger_os_screen_lock(audit_ledger=CacAuditLedger())
+        except Exception:
+            pass
+
     def is_workspace_locked(self) -> bool:
         return bool(getattr(self, "cac_lock_overlay", None) is not None and self.cac_lock_overlay.is_locked())
+
+    def _hide_secondary_windows_for_lock(self) -> None:
+        """Hide and disable all secondary/popout GEM windows so none remain accessible while locked."""
+        hidden = getattr(self, "_locked_hidden_popouts", None)
+        if hidden is None:
+            hidden = []
+            self._locked_hidden_popouts = hidden
+        try:
+            for w in Gtk.Window.list_toplevels():
+                if w is self:
+                    continue
+                if isinstance(w, Gtk.OffscreenWindow):
+                    continue
+                if w.get_visible():
+                    try:
+                        w.set_sensitive(False)
+                        w.hide()
+                        if w not in hidden:
+                            hidden.append(w)
+                    except Exception:
+                        pass
+        except Exception:
+            pass
+
+    def _restore_secondary_windows_after_unlock(self) -> None:
+        """Restore secondary/popout GEM windows that were hidden during workspace lock."""
+        hidden = list(getattr(self, "_locked_hidden_popouts", []) or [])
+        self._locked_hidden_popouts = []
+        for w in hidden:
+            try:
+                if w is not None and w.get_realized():
+                    w.set_sensitive(True)
+                    w.show()
+                elif w is not None:
+                    w.set_sensitive(True)
+                    w.show()
+            except Exception:
+                pass
+
+    def _wipe_clipboard_on_lock(self) -> None:
+        """Clear local GTK clipboard selections on lock to prevent secret leakage."""
+        if os.environ.get("PYTEST_CURRENT_TEST"):
+            return
+        try:
+            for sel in (Gdk.SELECTION_CLIPBOARD, Gdk.SELECTION_PRIMARY):
+                cb = Gtk.Clipboard.get(sel)
+                if cb is not None:
+                    cb.set_text("", -1)
+                    cb.clear()
+        except Exception:
+            pass
 
     def lock_gem_workspace(self, reason: str = "") -> None:
         if self.is_show_apps_open():
@@ -1929,6 +1998,8 @@ class CausticWindow(Gtk.ApplicationWindow):
             )
         except Exception:
             pass
+        self._wipe_clipboard_on_lock()
+        self._hide_secondary_windows_for_lock()
         if hasattr(self, "workspace_outer") and self.workspace_outer is not None:
             self.workspace_outer.set_sensitive(False)
         if getattr(self, "cac_lock_overlay", None) is not None:
@@ -1938,6 +2009,8 @@ class CausticWindow(Gtk.ApplicationWindow):
     def _on_gem_workspace_unlocked(self, profile: dict[str, Any]) -> None:
         if hasattr(self, "workspace_outer") and self.workspace_outer is not None:
             self.workspace_outer.set_sensitive(True)
+        self._restore_secondary_windows_after_unlock()
+        self._last_user_activity_mono = time.monotonic()
         self._cac_was_present = False
         self._apply_activated_profile(profile)
         if self._is_panel_loaded("profiles"):
@@ -1953,13 +2026,21 @@ class CausticWindow(Gtk.ApplicationWindow):
             self.gem_cac_verifier_view.refresh()
 
     def _poll_cac_auto_lock(self) -> bool:
-        """Lightweight read-only card-removal watcher (~10ms zero-PIN); auto-locks GEM when enrolled CAC is pulled."""
+        """Lightweight card-removal + inactivity auto-lock watcher (~10ms zero-PIN)."""
         if getattr(self, "_closing_main", False):
             return False
         if self.is_workspace_locked():
             return True
         try:
             mgr = self._get_profile_manager()
+            # 1. Idle inactivity auto-lock (Ubuntu Privacy -> Screen Lock parity)
+            idle_sec = mgr.get_idle_lock_seconds()
+            if idle_sec > 0:
+                elapsed = time.monotonic() - float(getattr(self, "_last_user_activity_mono", time.monotonic()))
+                if elapsed >= float(idle_sec):
+                    self.lock_gem_workspace(f"Locked automatically after {idle_sec // 60} min of inactivity.")
+                    return True
+            # 2. Hardware CAC removal auto-lock
             cac = mgr.get_cac_security()
             if not (cac.get("enrolled") and cac.get("auto_lock_on_remove")):
                 self._cac_was_present = False
@@ -11264,8 +11345,12 @@ class CausticWindow(Gtk.ApplicationWindow):
 
     # ------------------------------------------------------------------- misc
     def _on_key(self, _w: Gtk.Widget, ev: Gdk.EventKey) -> bool:
+        self._last_user_activity_mono = time.monotonic()
         if self.is_workspace_locked():
-            return False
+            ov = getattr(self, "cac_lock_overlay", None)
+            if ov is not None and hasattr(ov, "handle_key_event"):
+                return bool(ov.handle_key_event(ev))
+            return True
         ctrl = bool(ev.state & Gdk.ModifierType.CONTROL_MASK)
         alt = bool(ev.state & Gdk.ModifierType.MOD1_MASK)
         shift = bool(ev.state & Gdk.ModifierType.SHIFT_MASK)

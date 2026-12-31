@@ -22,6 +22,26 @@ from pathlib import Path
 import secrets
 from typing import Any, Callable
 
+from .gem_auth_hardening import (
+    AuthLockoutGuard,
+    AuthStorageSymlinkError,
+    MAX_PASSWORD_CHARS,
+    ProfileStoreIntegritySeal,
+    SCRYPT_N_V2,
+    SessionEpochManager,
+    VALID_IDLE_LOCK_SECONDS,
+    atomic_write_json_0600,
+    dummy_password_work,
+    hash_password_v2,
+    password_needs_rehash,
+    read_json_nofollow,
+    verify_password_compat,
+)
+from .gem_password_vault import (
+    BackgroundPasswordVerifier,
+    DEFAULT_PEPPER_KEYRING_PATH,
+)
+
 PROFILES_STORE_PATH = Path.home() / ".local" / "share" / "caustic" / "team_profiles.json"
 
 PROFILES_CSS = """
@@ -77,30 +97,17 @@ PROFILES_CSS = """
 """
 
 VALID_ROLES: tuple[str, ...] = ("admin", "member", "guest")
-VALID_CAC_POLICIES: tuple[str, ...] = ("cac_required", "cac_or_password")
-MAX_PASSWORD_CHARS: int = 256
+VALID_CAC_POLICIES: tuple[str, ...] = ("cac_required", "cac_and_password", "cac_or_password")
 
 
 def hash_password(password: str, *, salt_hex: str | None = None) -> tuple[str, str]:
-    """Derive a salted scrypt digest (returns (salt_hex, hash_hex))."""
-    if len(password) > MAX_PASSWORD_CHARS:
-        raise ValueError(f"Password exceeds {MAX_PASSWORD_CHARS} character limit.")
-    salt = bytes.fromhex(salt_hex) if salt_hex else secrets.token_bytes(16)
-    if len(salt) < 8:
-        raise ValueError("Invalid password salt.")
-    dk = hashlib.scrypt(password.encode("utf-8"), salt=salt, n=16384, r=8, p=1, dklen=32)
-    return salt.hex(), dk.hex()
+    """Derive a versioned OWASP memory-hard salted scrypt digest (`N=65536`, 64 MiB)."""
+    return hash_password_v2(password, salt_hex=salt_hex)
 
 
 def verify_password(password: str, salt_hex: str, hash_hex: str) -> bool:
-    """Verify a password against a stored scrypt salt/hash in constant time (always fail-closed)."""
-    if not salt_hex or not hash_hex or len(password) > MAX_PASSWORD_CHARS:
-        return False
-    try:
-        _, cand = hash_password(password, salt_hex=salt_hex)
-        return hmac.compare_digest(cand, hash_hex)
-    except Exception:
-        return False
+    """Verify a password against v2 (`N=65536`) or legacy (`N=16384`) scrypt hash in constant time."""
+    return verify_password_compat(password, salt_hex, hash_hex)
 
 
 def _now_iso() -> str:
@@ -258,6 +265,7 @@ def _default_store() -> dict[str, Any]:
         "schema": 1,
         "active_profile_id": "admin",
         "locked": False,
+        "idle_lock_seconds": 0,
         "profiles": [
             {
                 "id": "admin",
@@ -278,17 +286,113 @@ def _default_store() -> dict[str, Any]:
 
 
 class GemProfileManager:
-    """Persistent multi-user profile store with Admin RBAC & scrypt password authentication."""
+    """Persistent multi-user profile store with Admin RBAC, OWASP scrypt, brute-force lockout, & HMAC seal."""
 
-    def __init__(self, store_path: Path | None = None) -> None:
-        self.store_path: Path = store_path or PROFILES_STORE_PATH
+    def __init__(
+        self,
+        store_path: Path | None = None,
+        *,
+        lockout_guard: AuthLockoutGuard | None = None,
+        password_vault: BackgroundPasswordVerifier | None = None,
+    ) -> None:
+        self.store_path: Path = Path(store_path) if store_path is not None else PROFILES_STORE_PATH
+        self.lockout_guard: AuthLockoutGuard = lockout_guard or AuthLockoutGuard(
+            self.store_path.with_name("auth_lockout.json")
+        )
+        # Separate SQLite hash DB + separate verifier pepper keyring (isolated in ~/.config/caustic in production)
+        keyring_p = (
+            DEFAULT_PEPPER_KEYRING_PATH
+            if store_path is None
+            else self.store_path.with_name(".verifier_pepper_keyring.json")
+        )
+        self.password_vault: BackgroundPasswordVerifier = password_vault or BackgroundPasswordVerifier(
+            db_path=self.store_path.with_name("auth_vault.db"),
+            keyring_path=keyring_p,
+            lockout_guard=self.lockout_guard,
+        )
+        self.integrity_seal: ProfileStoreIntegritySeal = ProfileStoreIntegritySeal(self.store_path)
+        self.session_epoch: SessionEpochManager = SessionEpochManager()
+        self.tamper_detected: bool = False
+        self.integrity_status: dict[str, Any] = {"ok": True, "status": "UNINITIALIZED", "tampered": False}
         self._data: dict[str, Any] = self._load()
+        self._migrate_inline_hashes_to_vault()
+        if self._data.get("locked"):
+            self.session_epoch.zeroize_on_lock()
+        else:
+            self.session_epoch.rotate_on_unlock()
+
+    def _migrate_inline_hashes_to_vault(self) -> None:
+        """Move any legacy inline pw_salt/pw_hash out of team_profiles.json into the isolated SQLite hash DB."""
+        migrated_any = False
+        for prof in self._data.get("profiles") or []:
+            pid = str(prof.get("id") or "")
+            salt_hex = str(prof.get("pw_salt") or "")
+            hash_str = str(prof.get("pw_hash") or "")
+            if pid and salt_hex and hash_str:
+                try:
+                    if not self.password_vault.has_password(pid):
+                        self.password_vault.migrate_legacy_hash(pid, salt_hex, hash_str)
+                    prof["pw_salt"] = ""
+                    prof["pw_hash"] = ""
+                    prof["has_password"] = True
+                    migrated_any = True
+                except Exception:
+                    pass
+        if migrated_any and not self.tamper_detected:
+            self._save()
+
+    def _verify_profile_password(self, prof: dict[str, Any], candidate_password: str) -> tuple[bool, dict[str, Any]]:
+        """Verify a profile's password via the isolated Background Verifier (fallback to legacy inline if needed)."""
+        pid = str(prof.get("id") or "")
+        if self.password_vault.has_password(pid):
+            res = self.password_vault.verify_password_oracle(pid, candidate_password)
+            return bool(res.get("ok") and res.get("verdict") == "MATCH"), res
+        salt_hex = str(prof.get("pw_salt") or "")
+        hash_str = str(prof.get("pw_hash") or "")
+        if salt_hex and hash_str:
+            ok = verify_password(candidate_password, salt_hex, hash_str)
+            if ok:
+                # Immediately migrate & upgrade into the isolated AEAD SQLite vault
+                self.password_vault.set_password(pid, candidate_password)
+                prof["pw_salt"] = ""
+                prof["pw_hash"] = ""
+            return ok, {"ok": ok, "verdict": "MATCH" if ok else "BYE", "upgraded_on_login": ok}
+        dummy_password_work(candidate_password)
+        return False, {"ok": False, "verdict": "BYE", "reason": "no_hash_record"}
+
+    def rotate_password_vault_epoch(self, *, audit_ledger: Any = None) -> tuple[bool, str, dict[str, Any]]:
+        """Rotate the background verifier's pepper epoch and re-wrap every hash envelope in SQLite."""
+        if self.locked:
+            return False, "Unlock the workspace before rotating password vault epochs.", {}
+        if not self.is_active_admin():
+            return False, "Admin privileges are required to rotate password vault pepper epochs.", {}
+        res = self.password_vault.rotate_pepper_epoch(audit_ledger=audit_ledger)
+        if res.get("ok"):
+            return (
+                True,
+                f"Rotated pepper epoch {res['previous_epoch']} -> {res['active_epoch']} ({res['rewrapped_records']} sealed hash record(s) re-wrapped without plaintext).",
+                res,
+            )
+        return False, "Pepper epoch rotation completed with errors.", res
 
     def _load(self) -> dict[str, Any]:
         try:
+            if self.store_path.is_symlink():
+                self.tamper_detected = True
+                self.integrity_status = {
+                    "ok": False,
+                    "status": "SYMLINK_VIOLATION",
+                    "tampered": True,
+                    "detail": f"Refused symlink profile store: {self.store_path}",
+                }
+                fallback = _default_store()
+                fallback["locked"] = True
+                return fallback
             if self.store_path.is_file():
-                raw = json.loads(self.store_path.read_text(encoding="utf-8"))
+                raw = read_json_nofollow(self.store_path)
                 if isinstance(raw, dict) and isinstance(raw.get("profiles"), list):
+                    seal_check = self.integrity_seal.verify(raw)
+                    self.integrity_status = seal_check
                     clean_profs: list[dict[str, Any]] = []
                     seen_ids: set[str] = set()
                     for item in raw["profiles"]:
@@ -319,30 +423,60 @@ class GemProfileManager:
                         active_id = str(raw.get("active_profile_id") or clean_profs[0]["id"])
                         if active_id not in seen_ids:
                             active_id = clean_profs[0]["id"]
-                        return {
+                        idle_raw = int(raw.get("idle_lock_seconds") or 0)
+                        idle_sec = idle_raw if idle_raw in VALID_IDLE_LOCK_SECONDS else 0
+                        locked_flag = bool(raw.get("locked", False))
+                        if seal_check.get("tampered"):
+                            self.tamper_detected = True
+                            locked_flag = True  # Fail-closed on out-of-band tampering
+                            try:
+                                from .gem_cac_verifier import CacAuditLedger
+                                CacAuditLedger().append(
+                                    "profile_store_tamper_detected",
+                                    profile_id=active_id,
+                                    ok=False,
+                                    detail=str(seal_check.get("detail") or "Profile store HMAC-SHA-384 mismatch"),
+                                )
+                            except Exception:
+                                pass
+                        loaded = {
                             "schema": 1,
                             "active_profile_id": active_id,
-                            "locked": bool(raw.get("locked", False)),
+                            "locked": locked_flag,
+                            "idle_lock_seconds": idle_sec,
                             "profiles": clean_profs,
                         }
+                        if seal_check.get("status") == "UNSEALED_LEGACY":
+                            try:
+                                self.integrity_seal.seal(raw)
+                                self.integrity_status = {"ok": True, "status": "VERIFIED", "tampered": False}
+                            except Exception:
+                                pass
+                        return loaded
+        except AuthStorageSymlinkError as exc:
+            self.tamper_detected = True
+            self.integrity_status = {"ok": False, "status": "SYMLINK_VIOLATION", "tampered": True, "detail": str(exc)}
+            fallback = _default_store()
+            fallback["locked"] = True
+            return fallback
         except Exception:
             pass
         return _default_store()
 
     def _save(self) -> None:
         try:
-            self.store_path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = self.store_path.with_suffix(".tmp")
-            tmp.write_text(json.dumps(self._data, indent=2), encoding="utf-8")
-            try:
-                os.chmod(tmp, 0o600)
-            except Exception:
-                pass
-            tmp.replace(self.store_path)
-            try:
-                os.chmod(self.store_path, 0o600)
-            except Exception:
-                pass
+            atomic_write_json_0600(self.store_path, self._data)
+            seal_doc = self.integrity_seal.seal(self._data)
+            self.integrity_status = {
+                "ok": True,
+                "status": "VERIFIED",
+                "tampered": False,
+                "store_sha384": seal_doc.get("store_sha384", ""),
+                "sealed_at": seal_doc.get("sealed_at", ""),
+            }
+        except AuthStorageSymlinkError:
+            self.tamper_detected = True
+            raise
         except Exception:
             pass
 
@@ -353,6 +487,40 @@ class GemProfileManager:
     @property
     def locked(self) -> bool:
         return bool(self._data.get("locked", False))
+
+    def get_idle_lock_seconds(self) -> int:
+        val = int(self._data.get("idle_lock_seconds") or 0)
+        return val if val in VALID_IDLE_LOCK_SECONDS else 0
+
+    def set_idle_lock_seconds(self, seconds: int) -> tuple[bool, str]:
+        if self.locked:
+            return False, "Unlock the workspace before changing idle lock timeout."
+        sec = int(seconds)
+        if sec not in VALID_IDLE_LOCK_SECONDS:
+            return False, f"Invalid idle lock timeout {sec}s."
+        self._data["idle_lock_seconds"] = sec
+        self._save()
+        label = "Disabled" if sec == 0 else f"{sec // 60} min"
+        return True, f"Inactivity auto-lock set to {label}."
+
+    def get_security_posture(self, profile_id: str | None = None) -> dict[str, Any]:
+        pid = profile_id or str(self.active_profile().get("id") or "admin")
+        cac = self.get_cac_security(pid)
+        prof = self.get_profile(pid) or self.active_profile()
+        vault_st = self.password_vault.status_summary()
+        return {
+            "profile_id": pid,
+            "kdf": f"scrypt(N={SCRYPT_N_V2}, r=8, p=1, 64 MiB) + HMAC-SHA-384 Pepper + AES-256-GCM",
+            "password_upgraded": (not prof.get("has_password")) or self.password_vault.has_password(pid),
+            "password_vault": vault_st,
+            "cac_enrolled": bool(cac.get("enrolled")),
+            "cac_policy": str(cac.get("lock_policy") or "none") if cac.get("enrolled") else "none",
+            "idle_lock_seconds": self.get_idle_lock_seconds(),
+            "lockout": self.lockout_guard.status_summary(pid),
+            "store_integrity": dict(self.integrity_status),
+            "tamper_detected": bool(self.tamper_detected),
+            "session_epoch": self.session_epoch.snapshot(),
+        }
 
     def get_profile(self, profile_id: str) -> dict[str, Any] | None:
         for p in self._data.get("profiles") or []:
@@ -375,21 +543,30 @@ class GemProfileManager:
         return sum(1 for p in self.profiles if p.get("role") == "admin")
 
     def lock_workspace(self) -> None:
+        self.session_epoch.zeroize_on_lock()
         self._data["locked"] = True
         self._save()
 
-    def switch_profile(self, profile_id: str, password: str = "") -> tuple[bool, str]:
+    def switch_profile(self, profile_id: str, password: str = "", *, audit_ledger: Any = None) -> tuple[bool, str]:
+        sw_locked, rem_sec, fails = self.lockout_guard.check_locked(profile_id, channel="software")
+        if sw_locked:
+            return False, f"Too many failed attempts ({fails}). Try again in {max(1, int(rem_sec + 0.99))}s."
+
         prof = self.get_profile(profile_id)
         if prof is None:
+            dummy_password_work(password)
+            self.lockout_guard.record_failure(profile_id, channel="software")
             return False, f"Profile '{profile_id}' not found."
+
         cac = _normalize_cac_security(prof.get("cac_security"))
         if cac["enrolled"]:
             policy = str(cac.get("lock_policy") or "cac_required")
-            if policy == "cac_required":
+            if policy in ("cac_required", "cac_and_password"):
+                extra = " and your profile password (2FA)" if policy == "cac_and_password" else ""
                 return (
                     False,
                     f"{prof.get('display_name', profile_id)} is locked by CAC smartcard hardware. "
-                    "Verify your CAC + PIN or enter a single-use recovery code.",
+                    f"Verify your CAC + PIN{extra} or enter a single-use recovery code.",
                 )
             # cac_or_password policy: require valid profile password if not authenticating via CAC
             if not prof.get("has_password"):
@@ -397,12 +574,34 @@ class GemProfileManager:
                     False,
                     f"{prof.get('display_name', profile_id)} requires your CAC + PIN (no fallback password configured).",
                 )
+
         if prof.get("has_password"):
-            if not verify_password(password, str(prof.get("pw_salt") or ""), str(prof.get("pw_hash") or "")):
-                return False, f"Incorrect password for {prof.get('display_name', profile_id)}."
+            pw_ok, _oracle = self._verify_profile_password(prof, password)
+            if not pw_ok:
+                rec = self.lockout_guard.record_failure(profile_id, channel="software")
+                if audit_ledger is not None:
+                    audit_ledger.append(
+                        "password_auth_failed",
+                        profile_id=profile_id,
+                        ok=False,
+                        detail=f"verdict=BYE; failures={rec['failures']}; cooldown={rec['cooldown_seconds']}s",
+                    )
+                tail = f" Locked for {rec['cooldown_seconds']}s." if rec["cooldown_seconds"] > 0 else ""
+                return False, f"Incorrect password for {prof.get('display_name', profile_id)}.{tail}"
+
+        self.lockout_guard.record_success(profile_id)
+        self.tamper_detected = False
+        self.session_epoch.rotate_on_unlock()
         self._data["active_profile_id"] = profile_id
         self._data["locked"] = False
         self._save()
+        if audit_ledger is not None:
+            audit_ledger.append(
+                "password_auth_ok",
+                profile_id=profile_id,
+                ok=True,
+                detail=f"epoch={self.session_epoch.epoch}",
+            )
         return True, f"Signed in as {prof.get('display_name', profile_id)} ({str(prof.get('role', 'member')).title()})."
 
     def get_cac_security(self, profile_id: str | None = None) -> dict[str, Any]:
@@ -559,18 +758,58 @@ class GemProfileManager:
         profile_id: str,
         *,
         pin: str = "",
+        password: str = "",
         pkcs11_module: str | Path | None = None,
         dod_ca_dir: str | Path | None = None,
+        extra_ca_pem: str | None = None,
+        crl_dir: str | Path | None = None,
         signer_fn: Callable[[bytes, str, str], bytes] | None = None,
         audit_ledger: Any = None,
     ) -> tuple[bool, str, dict[str, Any]]:
-        """Authenticate and unlock a CAC-bound GEM profile via live PKCS#11 challenge-response."""
+        """Authenticate and unlock a CAC-bound GEM profile via live PKCS#11 challenge-response (+ password for 2FA)."""
         prof = self.get_profile(profile_id)
         if prof is None:
             return False, f"Profile '{profile_id}' not found.", {}
         cac = _normalize_cac_security(prof.get("cac_security"))
         if not cac["enrolled"]:
             return False, f"No CAC smartcard is enrolled for {prof.get('display_name', profile_id)}.", {}
+
+        cac_paused, cac_rem, _ = self.lockout_guard.check_locked(profile_id, channel="cac")
+        if cac_paused:
+            return (
+                False,
+                f"Smartcard PIN safety pause active ({max(1, int(cac_rem + 0.99))}s remaining to protect your CAC from 3-strike lockout).",
+                {},
+            )
+
+        policy = str(cac.get("lock_policy") or "cac_required")
+        # True 2FA (`cac_and_password`): verify profile password FIRST before risking a smartcard PIN retry!
+        if policy == "cac_and_password":
+            sw_locked, sw_rem, sw_fails = self.lockout_guard.check_locked(profile_id, channel="software")
+            if sw_locked:
+                return False, f"Too many failed 2FA attempts ({sw_fails}). Try again in {max(1, int(sw_rem + 0.99))}s.", {}
+            if not prof.get("has_password"):
+                return (
+                    False,
+                    f"{prof.get('display_name', profile_id)} enforces CAC + Password (2FA), but no profile password is set. Use Emergency Recovery.",
+                    {},
+                )
+            if not password:
+                return False, "Enter both your profile password and CAC smartcard PIN (2FA required).", {}
+            pw_ok, _oracle = self._verify_profile_password(prof, password)
+            if not pw_ok:
+                rec = self.lockout_guard.record_failure(profile_id, channel="software")
+                if audit_ledger is not None:
+                    audit_ledger.append(
+                        "cac_2fa_password_failed",
+                        profile_id=profile_id,
+                        ok=False,
+                        detail=f"verdict=BYE; 2FA password check failed before touching CAC PIN (failures={rec['failures']})",
+                        cert_sha256=cac.get("cert_sha256", ""),
+                    )
+                tail = f" Locked for {rec['cooldown_seconds']}s." if rec["cooldown_seconds"] > 0 else ""
+                return False, f"Profile password incorrect (2FA required before CAC challenge).{tail}", {}
+
         from .gem_cac_verifier import verify_cac_hardware_possession
         res = verify_cac_hardware_possession(
             cac["cert_pem"],
@@ -580,19 +819,31 @@ class GemProfileManager:
             pkcs11_module=pkcs11_module,
             require_unexpired=bool(cac.get("require_unexpired", False)),
             dod_ca_dir=dod_ca_dir,
+            extra_ca_pem=extra_ca_pem,
+            crl_dir=crl_dir,
+            session_epoch=self.session_epoch.epoch,
             signer_fn=signer_fn,
             audit_ledger=audit_ledger,
         )
         if not res.get("ok"):
-            return False, str(res.get("error") or "CAC verification failed."), res
+            err_msg = str(res.get("error") or "CAC verification failed.")
+            if "pin incorrect" in err_msg.lower() or "ckr_pin_incorrect" in err_msg.lower():
+                rec = self.lockout_guard.record_failure(profile_id, channel="cac")
+                err_msg = rec["warning"]
+            return False, err_msg, res
+
+        self.lockout_guard.record_success(profile_id)
+        self.tamper_detected = False
+        self.session_epoch.rotate_on_unlock()
         cac["last_verified_at"] = _now_iso()
         prof["cac_security"] = cac
         self._data["active_profile_id"] = profile_id
         self._data["locked"] = False
         self._save()
+        tag = "CAC + Password 2FA verified!" if policy == "cac_and_password" else "CAC verified!"
         return (
             True,
-            f"CAC verified! Unlocked as {prof.get('display_name', profile_id)} ({str(prof.get('role', 'member')).title()}).",
+            f"{tag} Unlocked as {prof.get('display_name', profile_id)} ({str(prof.get('role', 'member')).title()}).",
             res,
         )
 
@@ -605,8 +856,14 @@ class GemProfileManager:
         audit_ledger: Any = None,
     ) -> tuple[bool, str]:
         """Unlock a CAC-locked profile using a single-use scrypt emergency recovery code."""
+        sw_locked, rem_sec, fails = self.lockout_guard.check_locked(profile_id, channel="software")
+        if sw_locked:
+            return False, f"Too many failed attempts ({fails}). Try again in {max(1, int(rem_sec + 0.99))}s."
+
         prof = self.get_profile(profile_id)
         if prof is None:
+            dummy_password_work(recovery_code)
+            self.lockout_guard.record_failure(profile_id, channel="software")
             return False, f"Profile '{profile_id}' not found."
         cac = _normalize_cac_security(prof.get("cac_security"))
         if not cac["enrolled"]:
@@ -615,20 +872,25 @@ class GemProfileManager:
         matched, remaining = verify_and_consume_recovery_code(recovery_code, list(cac.get("recovery_hashes") or []))
         ledger = audit_ledger or CacAuditLedger()
         if not matched:
+            rec = self.lockout_guard.record_failure(profile_id, channel="software")
             ledger.append(
                 "cac_recovery_failed",
                 profile_id=profile_id,
                 ok=False,
-                detail="Invalid emergency recovery code attempted",
+                detail=f"Invalid emergency recovery code attempted (failures={rec['failures']})",
                 cert_sha256=cac.get("cert_sha256", ""),
             )
-            return False, "Invalid emergency recovery code."
+            tail = f" Locked for {rec['cooldown_seconds']}s." if rec["cooldown_seconds"] > 0 else ""
+            return False, f"Invalid emergency recovery code.{tail}"
         if unbind_cac:
             prof["cac_security"] = _empty_cac_security()
         else:
             cac["recovery_hashes"] = remaining
             cac["last_verified_at"] = _now_iso()
             prof["cac_security"] = cac
+        self.lockout_guard.record_success(profile_id)
+        self.tamper_detected = False
+        self.session_epoch.rotate_on_unlock()
         self._data["active_profile_id"] = profile_id
         self._data["locked"] = False
         self._save()
@@ -636,7 +898,7 @@ class GemProfileManager:
             "cac_recovery_unlock",
             profile_id=profile_id,
             ok=True,
-            detail=f"Unlocked via recovery code (remaining={len(remaining)}, unbind={bool(unbind_cac)})",
+            detail=f"Unlocked via recovery code (remaining={len(remaining)}, unbind={bool(unbind_cac)}, epoch={self.session_epoch.epoch})",
             cert_sha256=cac.get("cert_sha256", ""),
         )
         tail = " CAC lock unbound." if unbind_cac else f" ({len(remaining)} recovery code(s) remaining)."
@@ -665,17 +927,16 @@ class GemProfileManager:
             n += 1
         if len(password) > MAX_PASSWORD_CHARS:
             return False, f"Password must be {MAX_PASSWORD_CHARS} characters or fewer."
-        salt_h, pw_h = ("", "")
         has_pw = bool(password)
         if has_pw:
-            salt_h, pw_h = hash_password(password)
+            self.password_vault.set_password(pid, password)
         entry = {
             "id": pid,
             "display_name": clean_name,
             "role": clean_role,
             "has_password": has_pw,
-            "pw_salt": salt_h,
-            "pw_hash": pw_h,
+            "pw_salt": "",
+            "pw_hash": "",
             "wallpaper": "",
             "icon_pack": "presentation_obsidian",
             "hf_profile": _empty_hf_profile(),
@@ -706,15 +967,17 @@ class GemProfileManager:
         if not is_self and not self.is_active_admin():
             return False, "Only an Admin can reset another user's password."
         if is_self and prof.get("has_password") and not self.is_active_admin():
-            if not verify_password(current_password, str(prof.get("pw_salt") or ""), str(prof.get("pw_hash") or "")):
+            cur_ok, _ = self._verify_profile_password(prof, current_password)
+            if not cur_ok:
                 return False, "Current password did not match."
         if new_password:
-            salt_h, pw_h = hash_password(new_password)
+            v_res = self.password_vault.set_password(profile_id, new_password)
             prof["has_password"] = True
-            prof["pw_salt"] = salt_h
-            prof["pw_hash"] = pw_h
-            msg = f"Updated password for {prof.get('display_name')} (salted scrypt)."
+            prof["pw_salt"] = ""
+            prof["pw_hash"] = ""
+            msg = f"Updated password for {prof.get('display_name')} (isolated SQLite AEAD vault, epoch #{v_res['pepper_epoch']})."
         else:
+            self.password_vault.clear_password(profile_id)
             prof["has_password"] = False
             prof["pw_salt"] = ""
             prof["pw_hash"] = ""
@@ -747,6 +1010,7 @@ class GemProfileManager:
             return False, "Switch to another Admin profile before deleting the active profile."
         if prof.get("role") == "admin" and self.admin_count() <= 1:
             return False, "Cannot delete the last remaining Admin profile."
+        self.password_vault.clear_password(profile_id)
         self._data["profiles"] = [p for p in self.profiles if p.get("id") != profile_id]
         self._save()
         return True, f"Removed profile '{prof.get('display_name')}'."

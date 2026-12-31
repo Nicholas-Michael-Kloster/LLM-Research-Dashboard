@@ -1355,6 +1355,8 @@ def list_cac_certificates(
 
 def is_any_smartcard_inserted() -> bool:
     """Ultra-lightweight (~10ms) read-only PC/SC presence check without resetting the card."""
+    if os.environ.get("PYTEST_CURRENT_TEST") or os.environ.get("GEM_NO_EXTERNAL_LAUNCH") == "1":
+        return False
     if shutil.which("opensc-tool") is not None:
         rc, out, _ = _run_cmd(["opensc-tool", "--list-readers"], timeout=4.0)
         if rc == 0:
@@ -1374,6 +1376,29 @@ def is_any_smartcard_inserted() -> bool:
         return False
     except Exception:
         return False
+
+
+def get_smartcard_presence_status(*, allow_in_tests: bool = False) -> dict[str, Any]:
+    """Read-only zero-PIN PC/SC reader & smartcard insertion status for live Login UI."""
+    if not allow_in_tests and (os.environ.get("PYTEST_CURRENT_TEST") or os.environ.get("GEM_NO_EXTERNAL_LAUNCH") == "1"):
+        return {"reader_present": False, "card_present": False, "reader_name": ""}
+    if shutil.which("opensc-tool") is not None:
+        rc, out, _ = _run_cmd(["opensc-tool", "--list-readers"], timeout=3.5)
+        if rc == 0:
+            first_reader = ""
+            for ln in out.splitlines():
+                m = re.match(r"^\s*\d+\s+(Yes|No)\s+(.*)$", ln)
+                if m:
+                    rname = m.group(2).strip()
+                    if not first_reader:
+                        first_reader = rname
+                    if m.group(1) == "Yes":
+                        return {"reader_present": True, "card_present": True, "reader_name": rname}
+            if first_reader:
+                return {"reader_present": True, "card_present": False, "reader_name": first_reader}
+            return {"reader_present": False, "card_present": False, "reader_name": ""}
+    present = is_any_smartcard_inserted()
+    return {"reader_present": present, "card_present": present, "reader_name": "PC/SC Smartcard Reader" if present else ""}
 
 
 def check_enrolled_card_present(
@@ -1515,18 +1540,45 @@ def verify_cac_hardware_possession(
     pkcs11_module: str | Path | None = None,
     require_unexpired: bool = False,
     dod_ca_dir: str | Path | None = None,
+    extra_ca_pem: str | None = None,
+    crl_dir: str | Path | None = None,
+    enforce_crl: bool = True,
+    enforce_nist_800_78: bool = True,
+    session_epoch: int = 0,
     require_login: bool = True,
     signer_fn: Callable[[bytes, str, str], bytes] | None = None,
     audit_ledger: CacAuditLedger | None = None,
 ) -> dict[str, Any]:
-    """Prove live hardware possession of the enrolled CAC private key via CSPRNG challenge-response."""
+    """Prove live hardware possession of the enrolled CAC private key via CSPRNG challenge-response.
+
+    Enforces NIST SP 800-78-5 algorithm compliance, offline RFC 5280 CRL revocation gating,
+    temporal validity (when required), domain-separated CSPRNG challenges, and single-use
+    anti-replay nonce tracking BEFORE ever touching a smartcard PIN retry counter.
+    """
+    from .gem_auth_hardening import consume_unique_challenge_nonce
+
     ledger = audit_ledger or CacAuditLedger()
     try:
         cert_info = parse_x509_certificate(expected_cert_pem.encode("utf-8"), slot_id=cert_id)
     except Exception as exc:
         return {"ok": False, "error": f"Invalid enrolled certificate PEM: {exc}", "constitution": dict(CONSTITUTIONAL_INVARIANTS)}
 
-    chain = verify_x509_pem_chain(expected_cert_pem, dod_ca_dir=dod_ca_dir)
+    chain = verify_x509_pem_chain(
+        expected_cert_pem,
+        dod_ca_dir=dod_ca_dir,
+        extra_ca_pem=extra_ca_pem,
+        crl_dir=crl_dir,
+    )
+    if enforce_nist_800_78 and (not cert_info.get("nist_800_78_compliant", True) or chain.get("status") == "ALGORITHM_NON_COMPLIANT"):
+        msg = "Enrolled certificate fails NIST SP 800-78-5 cryptographic algorithm compliance (rejected before PIN)."
+        ledger.append("cac_verify_failed", profile_id=profile_id, ok=False, detail=msg, cert_sha256=cert_info["sha256_fingerprint"])
+        return {"ok": False, "error": msg, "chain_verification": chain, "certificate": cert_info, "constitution": dict(CONSTITUTIONAL_INVARIANTS)}
+
+    if enforce_crl and chain.get("status") == "REVOKED_CERTIFICATE":
+        msg = "Enrolled CAC certificate is REVOKED by local offline CRL (unlock blocked before PIN)."
+        ledger.append("cac_verify_revoked", profile_id=profile_id, ok=False, detail=msg, cert_sha256=cert_info["sha256_fingerprint"])
+        return {"ok": False, "error": msg, "chain_verification": chain, "certificate": cert_info, "constitution": dict(CONSTITUTIONAL_INVARIANTS)}
+
     if require_unexpired and (cert_info["is_expired"] or cert_info["is_not_yet_valid"]):
         msg = f"Enrolled certificate is outside validity dates ({cert_info['not_before']} to {cert_info['not_after']})."
         ledger.append("cac_verify_failed", profile_id=profile_id, ok=False, detail=msg, cert_sha256=cert_info["sha256_fingerprint"])
@@ -1539,7 +1591,12 @@ def verify_cac_hardware_possession(
 
     nonce_hex = secrets.token_hex(32)
     ts = _now_utc_iso()
-    challenge = f"GEM-CAC-CHALLENGE-V1|{profile_id or 'default'}|{ts}|{nonce_hex}".encode("utf-8")
+    challenge = f"GEM-CAC-CHALLENGE-V2|{profile_id or 'default'}|{int(session_epoch)}|{ts}|{nonce_hex}".encode("utf-8")
+    chal_digest = sha256_bytes(challenge)
+    if not consume_unique_challenge_nonce(chal_digest):
+        msg = "Anti-replay guard rejected duplicate challenge nonce."
+        ledger.append("cac_replay_blocked", profile_id=profile_id, ok=False, detail=msg, cert_sha256=cert_info["sha256_fingerprint"])
+        return {"ok": False, "error": msg, "chain_verification": chain, "certificate": cert_info, "constitution": dict(CONSTITUTIONAL_INVARIANTS)}
 
     try:
         if signer_fn is not None:
@@ -1592,13 +1649,13 @@ def verify_cac_hardware_possession(
         "cac_verify_ok",
         profile_id=profile_id,
         ok=True,
-        detail=f"{sig_detail}; chain={chain['status']}",
+        detail=f"{sig_detail}; chain={chain['status']}; rev={chain.get('revocation_status', 'unknown')}",
         cert_sha256=cert_info["sha256_fingerprint"],
     )
     return {
         "ok": True,
         "verified_at": ts,
-        "challenge_sha256": sha256_bytes(challenge),
+        "challenge_sha256": chal_digest,
         "signature_sha256": sha256_bytes(sig_bytes),
         "signature_detail": sig_detail,
         "certificate": cert_info,
@@ -1608,7 +1665,9 @@ def verify_cac_hardware_possession(
 
 
 def generate_recovery_codes(count: int = 4) -> tuple[list[str], list[dict[str, str]]]:
-    """Generate single-use high-entropy recovery codes and return (plaintext_once, scrypt_hashes)."""
+    """Generate single-use high-entropy recovery codes and return (plaintext_once, scrypt_v2_hashes)."""
+    from .gem_auth_hardening import hash_password_v2
+
     n_codes = max(1, min(12, int(count)))
     plaintexts: list[str] = []
     hashes: list[dict[str, str]] = []
@@ -1616,10 +1675,9 @@ def generate_recovery_codes(count: int = 4) -> tuple[list[str], list[dict[str, s
         groups = ["".join(secrets.choice(RECOVERY_ALPHABET) for _ in range(4)) for _ in range(4)]
         code = "-".join(groups)
         norm = code.replace("-", "").upper()
-        salt = secrets.token_bytes(16)
-        dk = hashlib.scrypt(norm.encode("utf-8"), salt=salt, n=16384, r=8, p=1, dklen=32)
+        salt_hex, hash_enc = hash_password_v2(norm)
         plaintexts.append(code)
-        hashes.append({"salt": salt.hex(), "hash": dk.hex()})
+        hashes.append({"salt": salt_hex, "hash": hash_enc})
     return plaintexts, hashes
 
 
@@ -1627,7 +1685,9 @@ def verify_and_consume_recovery_code(
     code: str,
     stored_hashes: list[dict[str, str]],
 ) -> tuple[bool, list[dict[str, str]]]:
-    """Verify a single-use recovery code in constant time and return (matched, remaining_hashes)."""
+    """Verify a single-use recovery code in constant time (v2 N=65536 + legacy N=16384)."""
+    from .gem_auth_hardening import verify_password_compat
+
     norm = re.sub(r"[^A-Za-z0-9]", "", str(code or "")).upper()
     if len(norm) < 8 or len(norm) > 64 or not stored_hashes:
         return False, list(stored_hashes or [])
@@ -1640,9 +1700,7 @@ def verify_and_consume_recovery_code(
         if not salt_hex or not hash_hex:
             continue
         try:
-            salt = bytes.fromhex(salt_hex)
-            cand = hashlib.scrypt(norm.encode("utf-8"), salt=salt, n=16384, r=8, p=1, dklen=32).hex()
-            if hmac.compare_digest(cand, hash_hex) and matched_idx == -1:
+            if verify_password_compat(norm, salt_hex, hash_hex) and matched_idx == -1:
                 matched_idx = idx
         except Exception:
             continue
