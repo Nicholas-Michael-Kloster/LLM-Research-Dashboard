@@ -97,6 +97,47 @@ def dequant_q4_0_blocks(raw: bytes, shape: tuple[int, ...]) -> np.ndarray:
     return vals.reshape(shape)
 
 
+def dequant_q5_0_blocks(raw: bytes, shape: tuple[int, ...]) -> np.ndarray:
+    """Dequantize GGML Q5_0 raw bytes (2B f16 scale + 4B qh high bits + 16B nibbles) into float32."""
+    n = int(np.prod(shape))
+    if n % 32 != 0:
+        raise ValueError(f"Q5_0 element count must be a multiple of 32, got {n}")
+    n_blocks = n // 32
+    arr = np.frombuffer(raw, dtype=np.uint8).reshape(n_blocks, 22)
+    scales = arr[:, :2].copy().view(np.float16).astype(np.float32)  # (n_blocks, 1)
+    qh = arr[:, 2:6].copy().view(np.uint32)  # (n_blocks, 1)
+    qs = arr[:, 6:22]  # (n_blocks, 16)
+    bits_lo = ((qh >> np.arange(0, 16, dtype=np.uint32)[None, :]) & 1).astype(np.uint8) << 4
+    bits_hi = ((qh >> np.arange(16, 32, dtype=np.uint32)[None, :]) & 1).astype(np.uint8) << 4
+    lo = ((qs & 0x0F) | bits_lo).astype(np.int16) - 16
+    hi = ((qs >> 4) | bits_hi).astype(np.int16) - 16
+    vals = np.concatenate([lo, hi], axis=1).astype(np.float32) * scales
+    return vals.reshape(shape)
+
+
+def quantize_q5_0_blocks(w: np.ndarray) -> bytes:
+    """Quantize a float32 NumPy array into GGML Q5_0 raw bytes (22 bytes per 32 weights)."""
+    flat = np.ascontiguousarray(w, dtype=np.float32).reshape(-1)
+    if flat.size % 32 != 0:
+        raise ValueError(f"Q5_0 element count must be a multiple of 32, got {flat.size}")
+    blocks = flat.reshape(-1, 32)
+    idx_max = np.argmax(np.abs(blocks), axis=1)
+    max_signed = blocks[np.arange(blocks.shape[0]), idx_max]
+    d = max_signed / -16.0
+    inv_d = np.where(d != 0.0, 1.0 / d, 0.0)
+    q = np.clip(np.trunc(blocks * inv_d[:, None] + 16.5), 0, 31).astype(np.uint8)
+    lo = q[:, :16]
+    hi = q[:, 16:]
+    packed = (lo & 0x0F) | ((hi & 0x0F) << 4)
+    qh = np.zeros(blocks.shape[0], dtype=np.uint32)
+    for bit_i in range(16):
+        qh |= (((lo[:, bit_i] >> 4) & 1).astype(np.uint32) << bit_i)
+        qh |= (((hi[:, bit_i] >> 4) & 1).astype(np.uint32) << (bit_i + 16))
+    d_f16 = d.astype(np.float16).view(np.uint8).reshape(-1, 2)
+    qh_u8 = qh.view(np.uint8).reshape(-1, 4)
+    return np.concatenate([d_f16, qh_u8, packed], axis=1).tobytes()
+
+
 def dequant_q8_0_blocks(raw: bytes, shape: tuple[int, ...]) -> np.ndarray:
     """Dequantize GGML Q8_0 raw bytes (2B f16 scale + 32B int8) into float32."""
     n = int(np.prod(shape))
@@ -320,6 +361,8 @@ def write_mixed_precision_f16_gguf(
                 pt_shape = tuple(reversed(old_dims))
                 if old_gt == 2:
                     w0 = dequant_q4_0_blocks(raw_old, pt_shape)
+                elif old_gt == 6:
+                    w0 = dequant_q5_0_blocks(raw_old, pt_shape)
                 elif old_gt == 8:
                     w0 = dequant_q8_0_blocks(raw_old, pt_shape)
                 elif old_gt == 1:

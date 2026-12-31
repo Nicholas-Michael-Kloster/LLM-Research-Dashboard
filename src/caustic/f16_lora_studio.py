@@ -40,6 +40,7 @@ from .gguf_patch import (
     GGUF_PATCH_CONTRACT,
     HF_PROJ_TO_GGUF_SUB,
     dequant_q4_0_blocks,
+    dequant_q5_0_blocks,
     dequant_q8_0_blocks,
     file_sha384,
     ggml_tensor_nbytes,
@@ -347,6 +348,8 @@ def audit_f14_adapter_retention(
             raw = fin.read(ggml_tensor_nbytes(dims, gt))
             if gt == 2:
                 w0 = dequant_q4_0_blocks(raw, pt_shape)
+            elif gt == 6:
+                w0 = dequant_q5_0_blocks(raw, pt_shape)
             elif gt == 8:
                 w0 = dequant_q8_0_blocks(raw, pt_shape)
             elif gt == 1:
@@ -789,8 +792,8 @@ def run_f16_lora_pipeline(
     registrations: dict[str, Any] = {}
     if not skip_ollama_register:
         emit("register", f"Registering {latest_tag} and {v_tag} in local Ollama...", 0.92)
-        registrations["v"] = register_ollama_model(v_tag, mf_path)
-        registrations["latest"] = register_ollama_model(latest_tag, mf_path)
+        registrations["v"] = register_ollama_model(v_tag, mf_text, work_dir=pdir)
+        registrations["latest"] = register_ollama_model(latest_tag, mf_text, work_dir=pdir)
 
     # Step 5: Append SHA-384 evolution ledger & optional Lab Partners graduation
     ledger = LaurenEvolutionLedger(pdir / f"{partner_id}_f16_lora_ledger.jsonl")

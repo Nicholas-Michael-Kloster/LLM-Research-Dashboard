@@ -239,11 +239,11 @@ def test_pt_aes_vdi_space_registration_and_sympy_proofs(tmp_path: Path) -> None:
     assert len(st["windows"]) >= 4
     assert len(st["framebuffer_sha384"]) == 96
 
-    # SymPy B1-B12 proofs
+    # SymPy B1-B13 proofs
     script = REPO_ROOT / "proofs" / "verify_cpm_mpm_brain_theorems.py"
     p = subprocess.run([sys.executable, str(script)], capture_output=True, text=True, check=True)
     data = json.loads(p.stdout)
-    assert data["all_proved"] is True and data["passed"] == 12 and data["total"] == 12
+    assert data["all_proved"] is True and data["passed"] == 13 and data["total"] == 13
 
 
 def test_c99_v2_eq18_djs_cliff_and_cspc_roundtrip() -> None:
@@ -797,6 +797,108 @@ def test_gem_n_9proc_fractal_dance_e2e(tmp_path: Path) -> None:
     assert Path(rep["vdi_4backends"]["metafile_gem"]["path"]).is_file()
     assert Path(rep["vdi_4backends"]["svg_vector"]["path"]).is_file()
     assert Path(rep["vdi_4backends"]["mono1_pbm"]["path"]).is_file()
+
+
+def test_cycle9_q5_mixed_f16_lora_rotation_offline_e2e(tmp_path: Path) -> None:
+    """Verify Cycle 9 Q5_0 dequant/quant parity, zero-leakage crystal dataset, C99 .CPW LoRA pack, and VDI plates."""
+    import numpy as np
+
+    from caustic.gguf_patch import _cosine_flat, dequant_q5_0_blocks, quantize_q5_0_blocks
+    from caustic.gem_n_sage_lora_rotation import (
+        UNSEEN_HOLDOUT_IDS,
+        build_sage_rotation_dataset,
+        pack_lora_npz_to_c99_cspc_cpw,
+        render_sage_cycle9_vdi_plates,
+    )
+
+    # 1. Exact GGML Q5_0 quantize -> dequantize parity (cos > 0.998)
+    rng = np.random.default_rng(9001)
+    w = rng.normal(0.0, 0.05, size=(64, 64)).astype(np.float32)
+    raw_q5 = quantize_q5_0_blocks(w)
+    assert len(raw_q5) == (w.size // 32) * 22
+    w_hat = dequant_q5_0_blocks(raw_q5, w.shape)
+    assert _cosine_flat(w, w_hat) > 0.998
+
+    # 2. Zero-leakage crystal dataset builder excludes unseen holdout prompts
+    c_in = tmp_path / "crystals.jsonl"
+    c_in.write_text(
+        "\n".join([
+            json.dumps({
+                "messages": [
+                    {"role": "user", "content": "Compute the exact sum of squares 1^2 + 2^2 + ... + 15^2. Reply with ONLY the final integer."},
+                    {"role": "assistant", "content": "1240"},
+                ],
+                "metadata": {"item_id": "m02"},
+            }),
+            json.dumps({
+                "messages": [
+                    {"role": "user", "content": "Compute the exact integer value of 37 * 43 + 19 * 29. Reply with ONLY the final integer."},
+                    {"role": "assistant", "content": "2142"},
+                ],
+                "metadata": {"item_id": "m01"},
+            }),
+        ]) + "\n",
+        encoding="utf-8",
+    )
+    ds_out = tmp_path / "sage_rot.jsonl"
+    ds_rep = build_sage_rotation_dataset([c_in], ds_out)
+    assert ds_rep["zero_leakage_ok"] is True
+    assert ds_rep["overlap_hits"] == []
+    assert "m02" in ds_rep["crystal_ids_included"]
+    for hid in UNSEEN_HOLDOUT_IDS:
+        assert hid not in ds_rep["crystal_ids_included"]
+    assert ds_rep["validation"]["ok"] is True
+
+    # 3. Freestanding C99 "CSPC" .CPW LoRA delta pack (128-byte aligned, cos > 0.998)
+    npz_p = tmp_path / "sage_test.lora.npz"
+    np.savez(
+        npz_p,
+        **{
+            "blk.0.attn_q.weight__A": rng.normal(0.0, 0.02, size=(8, 64)).astype(np.float32),
+            "blk.0.attn_q.weight__B": rng.normal(0.0, 0.02, size=(64, 8)).astype(np.float32),
+            "blk.0.attn_v.weight__A": rng.normal(0.0, 0.02, size=(8, 64)).astype(np.float32),
+            "blk.0.attn_v.weight__B": rng.normal(0.0, 0.02, size=(64, 8)).astype(np.float32),
+        },
+    )
+    cpw_p = tmp_path / "sage_test.cpw"
+    cpw_rep = pack_lora_npz_to_c99_cspc_cpw(npz_p, cpw_p, base_gguf_bytes=397_800_000, deadzone_tau=0)
+    assert cpw_p.is_file()
+    assert cpw_rep["cpw_file_bytes"] % 128 == 0
+    assert cpw_rep["bit_exact_ok"] is True
+    assert cpw_rep["mean_delta_cos"] > 0.998
+    assert cpw_rep["fits_144mb_floppy"] is True
+    assert cpw_rep["compression_ratio_vs_base_gguf"] > 1000.0
+
+    # 4. 4-backend C99 VDI 3.1 plate emission
+    vdi = render_sage_cycle9_vdi_plates(
+        {
+            "dataset": ds_rep,
+            "f14_q5_audit": {"mean_q4_0_cos_retention": 0.12, "mean_q5_0_cos_retention": 0.45, "mean_f16_cos_retention": 0.9999},
+            "cpw_delta_pack": cpw_rep,
+            "live_eval": {
+                "splits": {
+                    "sage_cycle8_slice_before": {"passed": 0, "total": 4, "rate": 0.0},
+                    "sage_cycle8_slice_after": {"passed": 2, "total": 4, "rate": 0.5},
+                    "crystal_distilled_before": {"passed": 2, "total": 8, "rate": 0.25},
+                    "crystal_distilled_after": {"passed": 6, "total": 8, "rate": 0.75},
+                    "unseen_holdout_before": {"passed": 0, "total": 3, "rate": 0.0},
+                    "unseen_holdout_after": {"passed": 0, "total": 3, "rate": 0.0},
+                },
+                "gem_n_tower_replay": {"before": {"lyapunov_energy": 10407}, "after": {"lyapunov_energy": 5200}, "lyapunov_delta": -5207},
+                "heldout_exam_16": {
+                    "before_correct": 6, "after_correct": 7, "peer_f16_correct": 8,
+                    "b01_new_wins": 1, "b10_regressions": 0, "mean_djs": 0.02, "max_nonfix_djs": 0.05,
+                    "f45a_hidden_tail_before": 1, "f45a_hidden_tail_after": 0, "gates": {"all_gates_ok": True},
+                },
+            },
+        },
+        tmp_path / "vdi",
+    )
+    assert Path(vdi["argb32_png"]).is_file()
+    assert Path(vdi["mono1_pbm"]).is_file()
+    assert Path(vdi["metafile_gem"]).is_file()
+    assert Path(vdi["svg_vector"]).is_file()
+
 
 
 
