@@ -239,11 +239,11 @@ def test_pt_aes_vdi_space_registration_and_sympy_proofs(tmp_path: Path) -> None:
     assert len(st["windows"]) >= 4
     assert len(st["framebuffer_sha384"]) == 96
 
-    # SymPy B1-B23 proofs
+    # SymPy B1-B24 proofs
     script = REPO_ROOT / "proofs" / "verify_cpm_mpm_brain_theorems.py"
     p = subprocess.run([sys.executable, str(script)], capture_output=True, text=True, check=True)
     data = json.loads(p.stdout)
-    assert data["all_proved"] is True and data["passed"] == 23 and data["total"] == 23
+    assert data["all_proved"] is True and data["passed"] == 24 and data["total"] == 24
 
 
 def test_c99_v2_eq18_djs_cliff_and_cspc_roundtrip() -> None:
@@ -1540,6 +1540,33 @@ def test_cycle17_resumable_sharded_marathon_idempotency(tmp_path: Path) -> None:
     )
     assert len(call_log) == first_calls
     assert agg2["shards_completed"] == 2
+
+
+def test_cycle19_single_sector_128b_mach_v3(tmp_path: Path) -> None:
+    """Verify Cycle 19 128-byte Single-CP/M-Sector C99 Mach Swarm v3 (-pedantic, 0-LSB parity, 4-backend VDI)."""
+    from caustic.gem_n_mach_v3_128b_cycle19 import run_cycle19_c99_mach_v3_128b
+
+    rep19 = run_cycle19_c99_mach_v3_128b(
+        out_dir=tmp_path / "c19",
+        ladder=(1000, 10000),
+        threads=2,
+        reserve_mib=512,
+        build_dir=tmp_path / "bin",
+    )
+    assert rep19["sector_tower_bytes"] == 128
+    assert rep19["compression_vs_cycle14"] == 19.8125
+    assert rep19["compression_vs_cycle16"] == 2.0
+    assert rep19["ram_compression_vs_python"] == 450560.0
+    assert rep19["max_live_sessions_passed"] == 10000
+    assert rep19["max_live_c99_cells_passed"] == 80000
+    assert rep19["max_cpm_sector_bijection_bytes"] == 10000 * 128
+    assert rep19["all_halbwachs_pre_verified"] is True
+    assert rep19["all_aes_ipc_verified"] is True
+    assert rep19["all_zero_lsb_parity_verified"] is True
+    assert rep19["all_simultaneous_live_ok"] is True
+    assert rep19["vdi_4backends"]["svg_vector"]["ellipse_count"] == 0
+    assert Path(rep19["vdi_4backends"]["argb32_png"]["path"]).is_file()
+
 
 
 

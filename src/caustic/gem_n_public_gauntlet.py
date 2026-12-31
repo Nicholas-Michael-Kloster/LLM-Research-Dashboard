@@ -2150,6 +2150,7 @@ def upgrade_zoe_brain_substrate(
         ("cycle14_c99_mach_swarm", "stress_50x_forge/CYCLE14_MACH_SWARM_REPORT.json"),
         ("cycle15_unseen_adversarial", "cycle15_unseen_off25/CYCLE15_UNSEEN_ADVERSARIAL_REPORT.json"),
         ("cycle16_c99_mach_swarm_v2", "stress_50x_forge/CYCLE16_MACH_V2_REPORT.json"),
+        ("cycle19_c99_mach_swarm_v3_128b", "stress_50x_forge/CYCLE19_MACH_V3_128B_REPORT.json"),
         ("cycle17_full314_marathon", "cycle17_full314/CYCLE17_FULL314_AGGREGATE_REPORT.json"),
         ("cycle18_lever2_selfplay_lora", "cycle18_lever2_selfplay/CYCLE18_LEVER2_SELFPLAY_REPORT.json"),
     ):
@@ -2170,7 +2171,7 @@ def upgrade_zoe_brain_substrate(
                     sealed_cycles[key_name]["humaneval"] = {
                         k: rd["humaneval"][k] for k in ("arm_a_passed", "arm_b_passed", "total", "mcnemar_p") if k in rd.get("humaneval", {})
                     }
-                elif key_name in ("cycle14_c99_mach_swarm", "cycle16_c99_mach_swarm_v2"):
+                elif key_name in ("cycle14_c99_mach_swarm", "cycle16_c99_mach_swarm_v2", "cycle19_c99_mach_swarm_v3_128b"):
                     sealed_cycles[key_name]["max_live_sessions_passed"] = rd.get("max_live_sessions_passed")
                     sealed_cycles[key_name]["max_live_c99_cells_passed"] = rd.get("max_live_c99_cells_passed")
             except Exception:
