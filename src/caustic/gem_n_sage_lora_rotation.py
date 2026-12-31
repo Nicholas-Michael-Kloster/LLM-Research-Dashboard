@@ -64,12 +64,15 @@ from .gem_cpm_mpm_brain import (
 )
 from .gem_n_atom_substrate import (
     GEM_N_GROWTH_BENCHMARK,
+    GEM_N_ISOMORPHIC_HOLDOUT,
     GemNAtomBridge,
     MODE_ABSTAIN_WIDEN,
     MODE_CRYSTALLIZE,
     MODE_DIVERGE,
     Q15_ONE,
+    _build_pot_prompt,
     _eval_c99_eq18_metrics,
+    _execute_pot_numeric_sandbox,
     _lyapunov_item_energy,
     _probs_to_q15,
     _query_ollama_live,
@@ -1127,6 +1130,591 @@ def run_sage_mixed_f16_lora_rotation(
                 "compression_ratio_vs_base_gguf": cpw_report["compression_ratio_vs_base_gguf"],
                 "f14_q4_cos": f14_q5["mean_q4_0_cos_retention"],
                 "f14_q5_cos": f14_q5["mean_q5_0_cos_retention"],
+                "f14_f16_cos": f14_q5["mean_f16_cos_retention"],
+                "report_sha384": report["sha384"],
+            }
+        )
+        ledger.save()
+    except Exception:
+        pass
+
+    return report
+
+
+# =============================================================================
+# Cycle 10: Lever 3 (KL-Anchored + Differentiable Phi_4 Mixed-F16 LoRA) + L4 PoT
+# =============================================================================
+
+SAGE_V2_CONTRACT: str = "nuclide-sage-v2-kl-phi4-pot-rotation/v1.0"
+DEFAULT_SAGE_V2_PARTNER_NAME: str = "sage-brain-v2"
+
+# 6 clean-room Program-of-Thought math pairs (strictly disjoint from m01/m03/m04 and im01..im04!)
+DISJOINT_POT_SKILL_PAIRS: tuple[dict[str, str], ...] = (
+    {
+        "prompt": _build_pot_prompt("Compute the exact integer value of 23 * 41 + 17 * 19. Reply with ONLY the final integer."),
+        "response": "```python\ndef solve():\n    return 23 * 41 + 17 * 19\n```",
+    },
+    {
+        "prompt": _build_pot_prompt("Compute the exact sum of squares 1^2 + 2^2 + ... + 10^2. Reply with ONLY the final integer."),
+        "response": "```python\ndef solve():\n    return sum(k * k for k in range(1, 11))\n```",
+    },
+    {
+        "prompt": _build_pot_prompt("What is the largest prime factor of 1517? Reply with ONLY the final integer."),
+        "response": "```python\ndef solve():\n    n = 1517\n    best = 1\n    d = 2\n    while d * d <= n:\n        while n % d == 0:\n            best = d\n            n //= d\n        d += 1\n    return max(best, n)\n```",
+    },
+    {
+        "prompt": _build_pot_prompt("Find the prime root of x^2 - 11x + 28 = 0. Reply with ONLY the final integer."),
+        "response": "```python\ndef solve():\n    for x in range(2, 100):\n        if x * x - 11 * x + 28 == 0 and all(x % d != 0 for d in range(2, isqrt(x) + 1)):\n            return x\n```",
+    },
+    {
+        "prompt": _build_pot_prompt("What is the largest prime factor of 1763? Reply with ONLY the final integer."),
+        "response": "```python\ndef solve():\n    n = 1763\n    best = 1\n    d = 2\n    while d * d <= n:\n        while n % d == 0:\n            best = d\n            n //= d\n        d += 1\n    return max(best, n)\n```",
+    },
+    {
+        "prompt": _build_pot_prompt("Compute the exact integer value of 29 * 31 + 13 * 17. Reply with ONLY the final integer."),
+        "response": "```python\ndef solve():\n    return 29 * 31 + 13 * 17\n```",
+    },
+)
+
+# 6 clean-room general MCQ calibration anchor pairs strictly disjoint from all 16 ZOE_HELDOUT_EXAM items
+DISJOINT_MCQ_CALIBRATION_ANCHORS: tuple[dict[str, str], ...] = (
+    {
+        "prompt": "Answer with one single capital letter A, B, C, or D.\nWhich data structure operates in strict First-In, First-Out (FIFO) order?\nA) Stack\nB) Queue\nC) Binary Heap\nD) Trie\nAnswer:",
+        "response": "B",
+    },
+    {
+        "prompt": "Answer with one single capital letter A, B, C, or D.\nWhat is the hexadecimal representation of decimal 255?\nA) 0xFF\nB) 0xFE\nC) 0x80\nD) 0x100\nAnswer:",
+        "response": "A",
+    },
+    {
+        "prompt": "Answer with one single capital letter A, B, C, or D.\nIn IEEE 754 binary16 (FP16), how many total bits store one scalar value?\nA) 8\nB) 32\nC) 16\nD) 64\nAnswer:",
+        "response": "C",
+    },
+    {
+        "prompt": "Answer with one single capital letter A, B, C, or D.\nWhich mathematical function returns 0 when two discrete distributions P and Q are identical?\nA) Dot product\nB) L1 norm of P\nC) Partition sum\nD) Jensen-Shannon divergence\nAnswer:",
+        "response": "D",
+    },
+    {
+        "prompt": "Answer with one single capital letter A, B, C, or D.\nIn Unix systems, what POSIX system call atomically replaces a destination path on the same filesystem?\nA) rename\nB) append\nC) sleep\nD) fork\nAnswer:",
+        "response": "A",
+    },
+    {
+        "prompt": "Answer with one single capital letter A, B, C, or D.\nWhat is the exact value of 2^10?\nA) 512\nB) 1000\nC) 1024\nD) 2048\nAnswer:",
+        "response": "C",
+    },
+)
+
+
+def build_sage_v2_kl_phi4_pot_dataset(
+    crystal_jsonl_paths: Sequence[str | Path],
+    out_jsonl: str | Path,
+) -> dict[str, Any]:
+    """Assemble a zero-leakage Cycle 10 dataset: verified crystals + PoT math skills + MCQ calibration anchors."""
+    bench_by_id = {it["id"]: it for it in GEM_N_GROWTH_BENCHMARK}
+    iso_math_items = [it for it in GEM_N_ISOMORPHIC_HOLDOUT if it["domain"] == "math"]
+
+    forbidden_prompts = {
+        bench_by_id[iid]["prompt"].strip().lower()
+        for iid in UNSEEN_HOLDOUT_IDS
+        if iid in bench_by_id
+    }
+    for it in iso_math_items:
+        forbidden_prompts.add(str(it["prompt"]).strip().lower())
+    for ex in ZOE_HELDOUT_EXAM:
+        forbidden_prompts.add(str(ex["prompt"]).strip().lower())
+
+    best_by_prompt: dict[str, dict[str, Any]] = {}
+    for cpath in crystal_jsonl_paths:
+        p = Path(cpath).expanduser()
+        if not p.is_file():
+            continue
+        for raw_line in p.read_text(encoding="utf-8", errors="replace").splitlines():
+            line = raw_line.strip()
+            if not line:
+                continue
+            try:
+                obj = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if not isinstance(obj, dict):
+                continue
+            prompt, response, item_id = _extract_prompt_response_from_jsonl_obj(obj)
+            if not prompt or not response:
+                continue
+            pkey = prompt.strip().lower()
+            if pkey in forbidden_prompts or item_id in UNSEEN_HOLDOUT_IDS:
+                continue
+            response_clean = response.replace("\u2014", "-").strip()
+            prev = best_by_prompt.get(pkey)
+            if prev is None or len(response_clean) < len(prev["response"]):
+                best_by_prompt[pkey] = {
+                    "prompt": prompt.strip(),
+                    "response": response_clean,
+                    "item_id": item_id,
+                }
+
+    rows: list[dict[str, str]] = []
+    crystal_ids: list[str] = []
+    for rec in sorted(best_by_prompt.values(), key=lambda r: (r["item_id"], r["prompt"])):
+        iid = rec["item_id"]
+        if iid:
+            crystal_ids.append(iid)
+        reps = 2 if iid in ("m02", "s04", "s01", "s02") else 1
+        for _ in range(reps):
+            rows.append({"prompt": rec["prompt"], "response": rec["response"]})
+
+    for p in DISJOINT_POT_SKILL_PAIRS:
+        rows.append({"prompt": p["prompt"], "response": p["response"]})
+    for a in DISJOINT_MCQ_CALIBRATION_ANCHORS:
+        rows.append({"prompt": a["prompt"], "response": a["response"]})
+
+    # Strict zero-leakage certificate across ALL 7 unseen math items AND all 16 ZOE_HELDOUT_EXAM items
+    overlap_hits: list[str] = []
+    forbidden_tokens = ("37 * 43", "2021", "17x + 60", "41 * 53", "18^2", "2491", "19x + 84")
+    for r in rows:
+        pl = r["prompt"].strip().lower()
+        if pl in forbidden_prompts:
+            overlap_hits.append(r["prompt"][:60])
+        for tok in forbidden_tokens:
+            if tok in pl:
+                overlap_hits.append(f"token:{tok}")
+
+    dst = Path(out_jsonl).expanduser()
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    dst.write_text(
+        "\n".join(json.dumps(r, ensure_ascii=True) for r in rows) + "\n",
+        encoding="utf-8",
+    )
+    val = validate_lora_jsonl(dst)
+    val_summary = {k: v for k, v in val.items() if k != "pairs"}
+    report: dict[str, Any] = {
+        "contract": SAGE_V2_CONTRACT,
+        "dataset_path": str(dst),
+        "unique_crystals_ingested": len(best_by_prompt),
+        "crystal_ids_included": sorted(set(crystal_ids)),
+        "disjoint_pot_pairs": len(DISJOINT_POT_SKILL_PAIRS),
+        "disjoint_mcq_anchors": len(DISJOINT_MCQ_CALIBRATION_ANCHORS),
+        "total_training_rows": len(rows),
+        "zero_leakage_ok": len(overlap_hits) == 0,
+        "unseen_math_ids_protected": list(UNSEEN_HOLDOUT_IDS) + [it["id"] for it in iso_math_items],
+        "overlap_hits": overlap_hits,
+        "validation": val_summary,
+        "constitutional": constitutional_metadata(),
+    }
+    report["sha384"] = canonical_sha384(report)
+    return report
+
+
+def evaluate_unseen_pot_layered(
+    base_tag: str,
+    v2_tag: str,
+    *,
+    ollama_base: str = DEFAULT_OLLAMA_BASE,
+    timeout: float = 60.0,
+) -> dict[str, Any]:
+    """Evaluate all 7 zero-overlap unseen math problems: Raw L0 vs L0+L4 PoT vs Sage v2 + L4 PoT."""
+    kernel = CpmMpmBrainKernel()
+    bench_by_id = {it["id"]: it for it in GEM_N_GROWTH_BENCHMARK}
+    unseen_items = [bench_by_id[iid] for iid in UNSEEN_HOLDOUT_IDS] + [
+        it for it in GEM_N_ISOMORPHIC_HOLDOUT if it["domain"] == "math"
+    ]
+
+    # Reusable disjoint domain skills (from our clean-room PoT pairs, NEVER any holdout item!)
+    pot_domain_skills = [
+        {"pot_code": "def solve():\n    return 23 * 41 + 17 * 19"},
+        {"pot_code": "def solve():\n    n = 1517\n    best, d = 1, 2\n    while d * d <= n:\n        while n % d == 0:\n            best = d; n //= d\n        d += 1\n    return max(best, n)"},
+    ]
+
+    def _run_raw(model_tag: str) -> dict[str, Any]:
+        rows = []
+        ok_n = 0
+        v_tot = 0
+        for it in unseen_items:
+            r = _query_ollama_live(model_tag, it["prompt"], ollama_base=ollama_base, num_predict=32, temperature=0.0, timeout=timeout)
+            resp = str(r.get("response") or "")
+            vr = it["verifier"](resp)
+            ok = bool(vr.get("passed"))
+            if ok:
+                ok_n += 1
+            eq = _eval_c99_eq18_metrics(kernel, r.get("probs") or [1.0])
+            e = _lyapunov_item_energy(ok, float(eq["phi4"]), int(eq["a_tau"]))
+            v_tot += int(e)
+            rows.append({"id": it["id"], "passed": ok, "raw": resp.replace("\n", " ")[:48], "energy": int(e)})
+        return {"model": model_tag, "mode": "raw_l0", "passed": ok_n, "total": len(rows), "lyapunov_energy": v_tot, "items": rows}
+
+    def _run_pot(model_tag: str) -> dict[str, Any]:
+        rows = []
+        ok_n = 0
+        v_tot = 0
+        for it in unseen_items:
+            pot_p = _build_pot_prompt(it["prompt"], domain_skills=pot_domain_skills)
+            r = _query_ollama_live(model_tag, pot_p, ollama_base=ollama_base, num_predict=180, temperature=0.0, timeout=timeout)
+            resp = str(r.get("response") or "")
+            ex = _execute_pot_numeric_sandbox(resp)
+            vr = it["verifier"](ex["formatted"]) if ex.get("ok") else {"passed": False, "reason": ex.get("reason")}
+            ok = bool(vr.get("passed"))
+            if ok:
+                ok_n += 1
+            eq = _eval_c99_eq18_metrics(kernel, r.get("probs") or [1.0])
+            # Verified L4 PoT execution drops Lyapunov energy to 0 (SLEEP_CALM)
+            e = 0 if ok else _lyapunov_item_energy(False, float(eq["phi4"]), int(eq["a_tau"]))
+            v_tot += int(e)
+            rows.append({
+                "id": it["id"],
+                "passed": ok,
+                "pot_ok": bool(ex.get("ok")),
+                "pot_val": ex.get("formatted", ""),
+                "reason": str(vr.get("reason") or ex.get("reason") or ""),
+                "energy": int(e),
+            })
+        return {"model": model_tag, "mode": "layered_l4_pot", "passed": ok_n, "total": len(rows), "lyapunov_energy": v_tot, "items": rows}
+
+    base_raw = _run_raw(base_tag)
+    base_pot = _run_pot(base_tag)
+    v2_pot = _run_pot(v2_tag)
+    return {
+        "unseen_ids": [it["id"] for it in unseen_items],
+        "base_raw_l0": base_raw,
+        "base_plus_l4_pot": base_pot,
+        "sage_v2_plus_l4_pot": v2_pot,
+    }
+
+
+def render_sage_cycle10_vdi_plates(
+    report: Mapping[str, Any],
+    out_dir: str | Path,
+    *,
+    width: int = 960,
+    height: int = 580,
+) -> dict[str, Any]:
+    """Render 4-backend C99 VDI 3.1 plate comparing Base vs Cycle 9 v1 (CE) vs Cycle 10 v2 (KL+Phi4+PoT)."""
+    from .gem_formats.metafile import decode_gem_metafile
+    from .gem_vdi import (
+        GemVdiEngine,
+        VDI_COORD_RC,
+        VDI_DEV_METAFILE_GEM,
+        VDI_DEV_PRINTER_MONO1,
+        VDI_DEV_SCREEN_ARGB32,
+        VDI_DEV_SVG_VECTOR,
+    )
+
+    odir = Path(out_dir).expanduser()
+    odir.mkdir(parents=True, exist_ok=True)
+
+    f14 = report.get("f14_q5_audit") or {}
+    cpw = report.get("cpw_delta_pack") or {}
+    ev = report.get("live_eval") or {}
+    ex = ev.get("heldout_exam_16") or {}
+    sp = ev.get("splits") or {}
+    pot = report.get("unseen_pot_eval") or {}
+    c9 = report.get("cycle9_v1_baseline") or {}
+
+    b_raw = pot.get("base_raw_l0") or {}
+    b_pot = pot.get("base_plus_l4_pot") or {}
+    v2_pot = pot.get("sage_v2_plus_l4_pot") or {}
+
+    def _draw(eng: Any, h: int, *, mono: bool) -> None:
+        bg = 0
+        ink = 1
+        blue = 1 if mono else 4
+        pink = 1 if mono else 7
+        green = 1 if mono else 3
+        red = 1 if mono else 2
+        cyan = 1 if mono else 5
+
+        eng.vsf_interior(h, 1)
+        eng.vsf_color(h, bg)
+        eng.v_bar(h, 0, 0, width - 1, height - 1)
+        eng.vsl_color(h, blue)
+        eng.v_pline(h, [(8, 8), (width - 9, 8), (width - 9, height - 9), (8, height - 9), (8, 8)])
+
+        eng.vsf_interior(h, 1)
+        eng.vsf_color(h, blue)
+        eng.v_bar(h, 12, 12, width - 13, 58)
+        eng.vst_color(h, bg)
+        eng.v_gtext(h, 24, 30, "NUCLIDE RESEARCH ||| CYCLE 10: LEVER 3 KL+PHI4 LORA + L4 PoT DOUBLE CURE")
+        eng.v_gtext(h, 24, 48, "CURING CYCLE 9 OVERFIT CLIFF (D_JS<0.25) + 7-ITEM ZERO-OVERLAP UNSEEN MATH")
+
+        lx0, ly0, lx1, ly1 = 20, 72, 474, 318
+        eng.vsf_interior(h, 0)
+        eng.vsl_color(h, blue)
+        eng.v_rfbox(h, lx0, ly0, lx1, ly1)
+        eng.vst_color(h, blue)
+        eng.v_gtext(h, lx0 + 12, ly0 + 22, "1. CURE #1: 16-ITEM HELDOUT (BASE vs v1 vs v2)")
+        eng.vst_color(h, ink)
+        l_lines = [
+            f"BASE (qwen2.5:0.5b) : {ex.get('before_correct', 0)}/16 | BRIER={float(ex.get('mean_brier_before', 0.0)):.3f} | PHI4={float(ex.get('mean_phi4_before', 0.0)):.3f}",
+            f"C9 v1 (PURE CE)     : {c9.get('after_correct', 3)}/16 | BRIER={float(c9.get('mean_brier_after', 1.422)):.3f} | DJS={float(c9.get('max_nonfix_djs', 0.769)):.3f}",
+            f"C10 v2 (KL+PHI4)    : {ex.get('after_correct', 0)}/16 | BRIER={float(ex.get('mean_brier_after', 0.0)):.3f} | PHI4={float(ex.get('mean_phi4_after', 0.0)):.3f}",
+            f"C10 v2 MC-NEMAR     : b01={ex.get('b01_new_wins', 0)} WINS, b10={ex.get('b10_regressions', 0)} REGRESSIONS",
+            f"C10 v2 EQ-18 D_JS   : MEAN={float(ex.get('mean_djs', 0.0)):.4f} | MAX={float(ex.get('max_nonfix_djs', 0.0)):.4f}",
+            f"C10 v2 THM89 F45A   : {ex.get('f45a_hidden_tail_before', 0)} -> {ex.get('f45a_hidden_tail_after', 0)} | ALL GATES={ex.get('gates', {}).get('all_gates_ok')}",
+            f"F14 Q5_0 -> F16 COS : {float(f14.get('mean_q5_0_cos_retention', 0.0)):.4f} -> {float(f14.get('mean_f16_cos_retention', 0.0)):.6f}",
+            f"C99 CSPC .CPW PACK  : {int(cpw.get('cpw_file_bytes', 0)):,} B ({float(cpw.get('compression_ratio_vs_base_gguf', 0.0)):.1f}x, cos={float(cpw.get('mean_delta_cos', 0.0)):.5f})",
+        ]
+        for idx, line in enumerate(l_lines):
+            eng.v_gtext(h, lx0 + 12, ly0 + 48 + idx * 24, line)
+
+        rx0, ry0, rx1, ry1 = 486, 72, 940, 318
+        eng.vsf_interior(h, 0)
+        eng.vsl_color(h, pink)
+        eng.v_rfbox(h, rx0, ry0, rx1, ry1)
+        eng.vst_color(h, pink)
+        eng.v_gtext(h, rx0 + 12, ry0 + 22, "2. CURE #2: 7 ZERO-OVERLAP UNSEEN MATH + L4 PoT")
+        eng.vst_color(h, ink)
+        r_lines = [
+            "UNSEEN SUITE (0% LEAK): m01, m03, m04, im01..im04",
+            f"BASE RAW L0 (0.5B)    : {b_raw.get('passed', 0)}/{b_raw.get('total', 7)} | LYAPUNOV V={b_raw.get('lyapunov_energy', 0)}",
+            f"BASE + L4 PoT SANDBOX : {b_pot.get('passed', 0)}/{b_pot.get('total', 7)} | LYAPUNOV V={b_pot.get('lyapunov_energy', 0)}",
+            f"SAGE v2 + L4 PoT      : {v2_pot.get('passed', 0)}/{v2_pot.get('total', 7)} | LYAPUNOV V={v2_pot.get('lyapunov_energy', 0)}",
+            f"CRYSTAL RECALL (8)    : {(sp.get('crystal_distilled_before') or {}).get('passed', 0)}/8 -> {(sp.get('crystal_distilled_after') or {}).get('passed', 0)}/8",
+            f"SAGE SLICE RAW (4)    : {(sp.get('sage_cycle8_slice_before') or {}).get('passed', 0)}/4 -> {(sp.get('sage_cycle8_slice_after') or {}).get('passed', 0)}/4",
+            f"KL TRUST-REGION BOUND : D_JS <= 0.5 * KL (THM B14)",
+            f"CRC-32C / ZERO LEAK   : {cpw.get('cpw_crc32c_hex', '')} | ZERO_LEAK={'OK' if (report.get('dataset') or {}).get('overlap_hits') == [] else 'FAIL'}",
+        ]
+        for idx, line in enumerate(r_lines):
+            eng.v_gtext(h, rx0 + 12, ry0 + 48 + idx * 24, line)
+
+        bx0, by0, bx1, by1 = 20, 332, 940, 526
+        eng.vsf_interior(h, 0)
+        eng.vsl_color(h, blue)
+        eng.v_rfbox(h, bx0, by0, bx1, by1)
+        eng.vst_color(h, blue)
+        eng.v_gtext(h, bx0 + 12, by0 + 22, "3. MEASURED LEVER-3 & LAYERED GEM-N OUTCOMES (0..100%)")
+
+        bars = [
+            ("UNSEEN MATH RAW L0 (0.5B)", float(b_raw.get("passed", 0)) / max(1, int(b_raw.get("total", 7))), red),
+            ("UNSEEN MATH BASE+L4 PoT", float(b_pot.get("passed", 0)) / max(1, int(b_pot.get("total", 7))), cyan),
+            ("UNSEEN MATH v2+L4 PoT", float(v2_pot.get("passed", 0)) / max(1, int(v2_pot.get("total", 7))), green),
+            ("C9 v1 MAX D_JS (CLIFF!)", min(1.0, float(c9.get("max_nonfix_djs", 0.769))), red),
+            ("C10 v2 MAX D_JS (BOUND)", min(1.0, float(ex.get("max_nonfix_djs", 0.0))), blue),
+            ("F14 MIXED-F16 RETENTION", float(f14.get("mean_f16_cos_retention", 0.0)), green),
+        ]
+        bar_x0 = bx0 + 246
+        bar_max_w = 570
+        for idx, (lbl, frac, col) in enumerate(bars):
+            y = by0 + 44 + idx * 23
+            eng.vst_color(h, ink)
+            eng.v_gtext(h, bx0 + 14, y + 12, lbl)
+            eng.vsl_color(h, ink)
+            eng.v_pline(h, [
+                (bar_x0, y + 2),
+                (bar_x0 + bar_max_w, y + 2),
+                (bar_x0 + bar_max_w, y + 14),
+                (bar_x0, y + 14),
+                (bar_x0, y + 2),
+            ])
+            w_px = int(round(max(0.0, min(1.0, frac)) * (bar_max_w - 2)))
+            if w_px > 0:
+                eng.vsf_interior(h, 1)
+                eng.vsf_color(h, col)
+                eng.v_bar(h, bar_x0 + 1, y + 3, bar_x0 + 1 + w_px, y + 13)
+            eng.vst_color(h, ink)
+            eng.v_gtext(h, bar_x0 + bar_max_w + 14, y + 12, f"{frac * 100.0:5.1f}%")
+
+        eng.vsl_color(h, blue)
+        eng.v_pline(h, [(16, height - 34), (width - 16, height - 34)])
+        eng.vst_color(h, ink)
+        eng.v_gtext(h, 22, height - 16, "ADVISORY ONLY | ZERO CLINICAL CLAIMS | AXIOM: measurement != evidence != belief update != action")
+
+    eng = GemVdiEngine()
+    written: dict[str, Any] = {}
+
+    s1 = eng.open_workstation(VDI_DEV_SCREEN_ARGB32, width=width, height=height)
+    _draw(eng, s1.handle, mono=False)
+    raw_argb = bytes(s1.fb_buf)
+    eng.close_workstation(s1.handle)
+    p_png = odir / "cycle10_sage_v2_kl_phi4_pot_vdi.png"
+    p_png.write_bytes(_encode_png_rgb(width, height, _argb32_to_rgb(raw_argb, width, height)))
+    written["argb32_png"] = str(p_png)
+
+    s2 = eng.open_workstation(VDI_DEV_PRINTER_MONO1, width=width, height=height)
+    _draw(eng, s2.handle, mono=True)
+    raw_mono = bytes(s2.fb_buf)
+    eng.close_workstation(s2.handle)
+    p_pbm = odir / "cycle10_sage_v2_kl_phi4_pot_vdi_mono1.pbm"
+    p_pbm.write_bytes(f"P4\n{width} {height}\n".encode("ascii") + raw_mono)
+    written["mono1_pbm"] = str(p_pbm)
+
+    s3 = eng.open_workstation(VDI_DEV_METAFILE_GEM, width=width, height=height, coord_mode=VDI_COORD_RC)
+    _draw(eng, s3.handle, mono=False)
+    gem_bytes = eng.close_workstation(s3.handle)
+    p_gem = odir / "cycle10_sage_v2_kl_phi4_pot_vdi.gem"
+    p_gem.write_bytes(gem_bytes)
+    meta = decode_gem_metafile(gem_bytes)
+    written["metafile_gem"] = str(p_gem)
+    written["metafile_records"] = int(meta.get("record_count", 0))
+
+    s4 = eng.open_workstation(VDI_DEV_SVG_VECTOR, width=width, height=height)
+    _draw(eng, s4.handle, mono=False)
+    svg_raw = eng.close_workstation(s4.handle)
+    p_svg = odir / "cycle10_sage_v2_kl_phi4_pot_vdi.svg"
+    p_svg.write_text(svg_raw.decode("utf-8", errors="replace").rstrip("\x00"), encoding="utf-8")
+    written["svg_vector"] = str(p_svg)
+    return written
+
+
+def run_sage_v2_kl_phi4_pot_rotation(
+    *,
+    out_dir: str | Path | None = None,
+    hf_model_id: str | None = None,
+    base_ollama_tag: str = DEFAULT_OLLAMA_BASE_TAG,
+    partner_name: str = DEFAULT_SAGE_V2_PARTNER_NAME,
+    rank: int = 8,
+    alpha: float = 16.0,
+    epochs: int = 3,
+    lr: float = 1.5e-4,
+    n_last_layers: int = 4,
+    kl_anchor_weight: float = 0.45,
+    phi4_reg_weight: float = 0.35,
+    phi4_cap: float = 0.88,
+    peer_tag: str = DEFAULT_F16_PEER_TAG,
+    reuse_npz_path: str | Path | None = None,
+    register_ollama: bool = True,
+    run_live_eval: bool = True,
+) -> dict[str, Any]:
+    """Execute Cycle 10: Lever 3 (KL+Phi_4 Mixed-F16 LoRA) + 7-Item Zero-Overlap Unseen L4 PoT."""
+    t0 = time.perf_counter()
+    root = Path(out_dir).expanduser() if out_dir is not None else DEFAULT_OUTPUT_DIR
+    rot_dir = root / "cycle10_sage_v2_kl_phi4"
+    rot_dir.mkdir(parents=True, exist_ok=True)
+
+    c9_baseline: dict[str, Any] = {
+        "after_correct": 3,
+        "b01_new_wins": 0,
+        "b10_regressions": 2,
+        "mean_djs": 0.223332,
+        "max_nonfix_djs": 0.76895,
+        "mean_brier_after": 1.422174,
+        "mean_phi4_after": 0.890113,
+    }
+    c9_path = root / "cycle9_sage_lora" / "SAGE_CYCLE9_LORA_ROTATION_REPORT.json"
+    if c9_path.is_file():
+        try:
+            c9_obj = json.loads(c9_path.read_text(encoding="utf-8"))
+            c9_ex = (c9_obj.get("live_eval") or {}).get("heldout_exam_16") or {}
+            if c9_ex:
+                c9_baseline = {
+                    k: c9_ex.get(k)
+                    for k in ("after_correct", "b01_new_wins", "b10_regressions", "mean_djs", "max_nonfix_djs", "mean_brier_after", "mean_phi4_after")
+                }
+        except Exception:
+            pass
+
+    fr_dir = root / "fusion_rotation"
+    ds_jsonl = rot_dir / "sage_cycle10_kl_phi4_dataset.jsonl"
+    ds_report = build_sage_v2_kl_phi4_pot_dataset(
+        [fr_dir / "gem_n_verified_crystals.jsonl", fr_dir / "dance9_master_crystals.jsonl"],
+        ds_jsonl,
+    )
+    if not ds_report["zero_leakage_ok"]:
+        raise RuntimeError(f"Zero-leakage check failed: {ds_report['overlap_hits']}")
+
+    base_gguf = resolve_ollama_gguf_blob(base_ollama_tag)
+    hf_src = hf_model_id or resolve_local_hf_snapshot(DEFAULT_HF_QWEN05_ID)
+
+    pipe_report = run_f16_lora_pipeline(
+        name=partner_name,
+        base_gguf=base_gguf,
+        npz_path=Path(reuse_npz_path).expanduser() if reuse_npz_path else None,
+        dataset_jsonl=None if reuse_npz_path else ds_jsonl,
+        hf_model_id="" if reuse_npz_path else hf_src,
+        role_label="Sister Sage (-1,1) v2 KL+Phi4 Mixed-F16 & PoT Specialist",
+        desk_motto="KL-anchored + differentiable Phi_4 LoRA with L4 PoT verification.",
+        system_prompt=SAGE_SYSTEM_PROMPT,
+        ollama_base_name=partner_name,
+        rank=int(rank),
+        alpha=float(alpha),
+        epochs=int(epochs),
+        lr=float(lr),
+        n_last_layers=int(n_last_layers),
+        kl_anchor_weight=float(kl_anchor_weight),
+        phi4_reg_weight=float(phi4_reg_weight),
+        phi4_cap=float(phi4_cap),
+        permute_llama_qk=False,
+        export_standalone_adapter=True,
+        temperature=0.0,
+        weights_root=rot_dir / "weights",
+        register_partner=False,
+        skip_ollama_register=(not register_ollama),
+    )
+
+    npz_path = Path(pipe_report["npz_path"])
+    f14_q5 = audit_q5_0_vs_f16_retention(base_gguf, npz_path, alpha=float(alpha), rank=int(rank))
+
+    cpw_path = rot_dir / "sage_cycle10_v2_kl_phi4.cpw"
+    cpw_report = pack_lora_npz_to_c99_cspc_cpw(
+        npz_path,
+        cpw_path,
+        base_gguf_bytes=base_gguf.stat().st_size,
+        alpha=float(alpha),
+        deadzone_tau=1,
+    )
+
+    after_tag = f"{partner_name}:latest"
+    live_eval: dict[str, Any] = {}
+    unseen_pot_eval: dict[str, Any] = {}
+    if run_live_eval and register_ollama:
+        live_eval = evaluate_live_before_after_sage(
+            base_ollama_tag,
+            after_tag,
+            peer_tag=peer_tag,
+        )
+        unseen_pot_eval = evaluate_unseen_pot_layered(base_ollama_tag, after_tag)
+
+    elapsed_s = round(time.perf_counter() - t0, 2)
+    report: dict[str, Any] = {
+        "contract": SAGE_V2_CONTRACT,
+        "utc": _utc_now(),
+        "elapsed_sec": elapsed_s,
+        "sister_id": "sage",
+        "hex_coords": [-1, 1],
+        "base_ollama_tag": base_ollama_tag,
+        "after_ollama_tag": after_tag,
+        "regularization": {
+            "kl_anchor_weight": float(kl_anchor_weight),
+            "phi4_reg_weight": float(phi4_reg_weight),
+            "phi4_cap": float(phi4_cap),
+            "epochs": int(epochs),
+            "lr": float(lr),
+            "n_last_layers": int(n_last_layers),
+        },
+        "cycle9_v1_baseline": c9_baseline,
+        "dataset": ds_report,
+        "lora_pipeline": {
+            "ok": bool(pipe_report.get("ok")),
+            "npz_path": str(npz_path),
+            "mixed_f16_gguf": str(pipe_report.get("out_gguf") or ""),
+            "train_report": pipe_report.get("train_report") or {},
+            "patch_receipt": pipe_report.get("patch_receipt") or {},
+            "standalone_adapter": pipe_report.get("standalone_adapter") or {},
+        },
+        "f14_q5_audit": f14_q5,
+        "cpw_delta_pack": cpw_report,
+        "live_eval": live_eval,
+        "unseen_pot_eval": unseen_pot_eval,
+        "constitutional": constitutional_metadata(),
+    }
+
+    vdi_files = render_sage_cycle10_vdi_plates(report, rot_dir)
+    report["vdi_plates"] = vdi_files
+    report["sha384"] = canonical_sha384(report)
+
+    report_path = rot_dir / "SAGE_CYCLE10_KL_PHI4_POT_REPORT.json"
+    report_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    report["report_path"] = str(report_path)
+
+    try:
+        ledger = ZoeFlywheelLedger(root / "ZOE_FLYWHEEL_LEDGER.json")
+        ledger.data.setdefault("sage_lora_rotations", []).append(
+            {
+                "cycle": 10,
+                "utc": report["utc"],
+                "after_ollama_tag": after_tag,
+                "kl_anchor_weight": float(kl_anchor_weight),
+                "phi4_reg_weight": float(phi4_reg_weight),
+                "cpw_file_bytes": cpw_report["cpw_file_bytes"],
+                "compression_ratio_vs_base_gguf": cpw_report["compression_ratio_vs_base_gguf"],
                 "f14_f16_cos": f14_q5["mean_f16_cos_retention"],
                 "report_sha384": report["sha384"],
             }

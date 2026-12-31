@@ -239,11 +239,11 @@ def test_pt_aes_vdi_space_registration_and_sympy_proofs(tmp_path: Path) -> None:
     assert len(st["windows"]) >= 4
     assert len(st["framebuffer_sha384"]) == 96
 
-    # SymPy B1-B13 proofs
+    # SymPy B1-B14 proofs
     script = REPO_ROOT / "proofs" / "verify_cpm_mpm_brain_theorems.py"
     p = subprocess.run([sys.executable, str(script)], capture_output=True, text=True, check=True)
     data = json.loads(p.stdout)
-    assert data["all_proved"] is True and data["passed"] == 13 and data["total"] == 13
+    assert data["all_proved"] is True and data["passed"] == 14 and data["total"] == 14
 
 
 def test_c99_v2_eq18_djs_cliff_and_cspc_roundtrip() -> None:
@@ -898,6 +898,77 @@ def test_cycle9_q5_mixed_f16_lora_rotation_offline_e2e(tmp_path: Path) -> None:
     assert Path(vdi["mono1_pbm"]).is_file()
     assert Path(vdi["metafile_gem"]).is_file()
     assert Path(vdi["svg_vector"]).is_file()
+
+
+def test_cycle10_kl_phi4_lora_and_pot_e2e(tmp_path: Path) -> None:
+    """Verify Cycle 10 zero-leakage PoT+MCQ crystal dataset, L4 PoT AST execution, and 4-backend VDI plates."""
+    from caustic.gem_n_atom_substrate import _execute_pot_numeric_sandbox
+    from caustic.gem_n_sage_lora_rotation import (
+        DISJOINT_POT_SKILL_PAIRS,
+        build_sage_v2_kl_phi4_pot_dataset,
+        render_sage_cycle10_vdi_plates,
+    )
+
+    # 1. All 6 clean-room disjoint PoT skill exemplars execute cleanly in L4 AST sandbox
+    for pair in DISJOINT_POT_SKILL_PAIRS:
+        ex = _execute_pot_numeric_sandbox(pair["response"])
+        assert ex["ok"] is True, f"PoT exemplar failed: {ex}"
+
+    # 2. Zero-leakage Cycle 10 dataset excludes all 7 unseen math items and all 16 heldout MCQs
+    c_in = tmp_path / "crystals.jsonl"
+    c_in.write_text(
+        json.dumps({
+            "messages": [
+                {"role": "user", "content": "Compute the exact sum of squares 1^2 + 2^2 + ... + 15^2. Reply with ONLY the final integer."},
+                {"role": "assistant", "content": "1240"},
+            ],
+            "metadata": {"item_id": "m02"},
+        }) + "\n",
+        encoding="utf-8",
+    )
+    ds_out = tmp_path / "c10.jsonl"
+    ds = build_sage_v2_kl_phi4_pot_dataset([c_in], ds_out)
+    assert ds["zero_leakage_ok"] is True
+    assert ds["overlap_hits"] == []
+    assert len(ds["unseen_math_ids_protected"]) == 7
+    assert ds["disjoint_pot_pairs"] == 6
+    assert ds["disjoint_mcq_anchors"] == 6
+    assert ds["validation"]["ok"] is True
+
+    # 3. 4-backend C99 VDI 3.1 plate emission for Cycle 10
+    vdi = render_sage_cycle10_vdi_plates(
+        {
+            "dataset": ds,
+            "cycle9_v1_baseline": {"after_correct": 3, "mean_brier_after": 1.422, "max_nonfix_djs": 0.769},
+            "f14_q5_audit": {"mean_q5_0_cos_retention": 0.62, "mean_f16_cos_retention": 0.99998},
+            "cpw_delta_pack": {"cpw_file_bytes": 150016, "compression_ratio_vs_base_gguf": 2650.0, "mean_delta_cos": 0.99995, "cpw_crc32c_hex": "deadbeef"},
+            "live_eval": {
+                "splits": {
+                    "crystal_distilled_before": {"passed": 0, "total": 8},
+                    "crystal_distilled_after": {"passed": 4, "total": 8},
+                    "sage_cycle8_slice_before": {"passed": 0, "total": 4},
+                    "sage_cycle8_slice_after": {"passed": 2, "total": 4},
+                },
+                "heldout_exam_16": {
+                    "before_correct": 5, "after_correct": 6, "mean_brier_before": 0.744, "mean_brier_after": 0.650,
+                    "mean_phi4_before": 0.578, "mean_phi4_after": 0.680, "b01_new_wins": 1, "b10_regressions": 0,
+                    "mean_djs": 0.04, "max_nonfix_djs": 0.12, "f45a_hidden_tail_before": 5, "f45a_hidden_tail_after": 3,
+                    "gates": {"all_gates_ok": True},
+                },
+            },
+            "unseen_pot_eval": {
+                "base_raw_l0": {"passed": 0, "total": 7, "lyapunov_energy": 18000},
+                "base_plus_l4_pot": {"passed": 4, "total": 7, "lyapunov_energy": 7500},
+                "sage_v2_plus_l4_pot": {"passed": 6, "total": 7, "lyapunov_energy": 2500},
+            },
+        },
+        tmp_path / "vdi10",
+    )
+    assert Path(vdi["argb32_png"]).is_file()
+    assert Path(vdi["mono1_pbm"]).is_file()
+    assert Path(vdi["metafile_gem"]).is_file()
+    assert Path(vdi["svg_vector"]).is_file()
+
 
 
 

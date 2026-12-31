@@ -4532,8 +4532,9 @@ def build_parser() -> argparse.ArgumentParser:
             "gem-n-rotate",
             "gem-n-dance",
             "gem-n-sage-rotate",
+            "gem-n-sage-v2",
         ],
-        help="Action: compile, status, prove, dedup-reclaim, compress-delta, quant-cliff, dorothy-fuse, Zoe Flywheel, 9-Sister Atom Factory (atom-status, atom-run, atom-queue, atom-drain, atom-hf-receipt, atom-gem), or GEM-N growing substrate (gem-n-grow, gem-n-generalize, gem-n-status, gem-n-rotate, gem-n-dance, gem-n-sage-rotate).",
+        help="Action: compile, status, prove, dedup-reclaim, compress-delta, quant-cliff, dorothy-fuse, Zoe Flywheel, 9-Sister Atom Factory (atom-status, atom-run, atom-queue, atom-drain, atom-hf-receipt, atom-gem), or GEM-N growing substrate (gem-n-grow, gem-n-generalize, gem-n-status, gem-n-rotate, gem-n-dance, gem-n-sage-rotate, gem-n-sage-v2).",
     )
     bc_p.add_argument("--out", default="", help="Output directory for CP/M+MP/M brain bundle.")
     bc_p.add_argument("--max-ram-mib", type=int, default=16384, help="MP/M-II host RAM ceiling in MiB.")
@@ -7990,6 +7991,33 @@ def cmd_brain_cpm(args: argparse.Namespace) -> int:
                     f"F45a={ex['f45a_hidden_tail_before']}->{ex['f45a_hidden_tail_after']})"
                 )
             print(f"  VDI Plate    : {rep_s['vdi_plates']['argb32_png']}")
+        return 0
+    if act == "gem-n-sage-v2":
+        from .gem_n_sage_lora_rotation import run_sage_v2_kl_phi4_pot_rotation
+
+        rep_v2 = run_sage_v2_kl_phi4_pot_rotation(out_dir=out_dir)
+        if getattr(args, "json", False):
+            print(json.dumps(rep_v2, indent=2))
+        else:
+            ex = (rep_v2.get("live_eval") or {}).get("heldout_exam_16") or {}
+            pot = rep_v2.get("unseen_pot_eval") or {}
+            cpw = rep_v2["cpw_delta_pack"]
+            print(f"Nuclide Research ||| Cycle 10 Sage v2 KL+Phi4 LoRA + L4 PoT ({rep_v2['elapsed_sec']}s):")
+            print(
+                f"  16-HeldOut   : {ex.get('before_correct', 0)}/16 -> {ex.get('after_correct', 0)}/16 "
+                f"(b01={ex.get('b01_new_wins', 0)}, b10={ex.get('b10_regressions', 0)}, "
+                f"max_DJS={ex.get('max_nonfix_djs', 0.0):.4f}, gates={ex.get('gates', {}).get('all_gates_ok')})"
+            )
+            print(
+                f"  7-Unseen Math: Raw={(pot.get('base_raw_l0') or {}).get('passed', 0)}/7 | "
+                f"Base+PoT={(pot.get('base_plus_l4_pot') or {}).get('passed', 0)}/7 | "
+                f"v2+PoT={(pot.get('sage_v2_plus_l4_pot') or {}).get('passed', 0)}/7"
+            )
+            print(
+                f"  C99 CSPC .CPW: {cpw['cpw_file_bytes']:,} B ({cpw['compression_ratio_vs_base_gguf']}x vs base, "
+                f"cos={cpw['mean_delta_cos']:.5f}, CRC={cpw['cpw_crc32c_hex']})"
+            )
+            print(f"  VDI Plate    : {rep_v2['vdi_plates']['argb32_png']}")
         return 0
     if act == "status":
         snap = load_cached_brain_snapshot(out_dir=out_dir)

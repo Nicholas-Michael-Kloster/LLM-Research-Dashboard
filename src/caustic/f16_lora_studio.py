@@ -455,13 +455,25 @@ def _train_pytorch_f16_lora_to_npz(
     max_seq_len: int = 256,
     threads: int = 4,
     seed: int = 42,
+    kl_anchor_weight: float = 0.0,
+    phi4_reg_weight: float = 0.0,
+    phi4_cap: float = 0.88,
+    kl_topk: int = 64,
     on_progress: Optional[Callable[[dict[str, Any]], None]] = None,
     cancel_event: Optional[threading.Event] = None,
 ) -> dict[str, Any]:
-    """Train rank-r fp32 LoRA adapters over a frozen bf16 PyTorch base and export `.lora.npz`."""
+    """Train rank-r fp32 LoRA adapters over a frozen bf16 PyTorch base and export `.lora.npz`.
+
+    Optionally enforces Lever-3 in-weight epistemic regularization:
+      - `kl_anchor_weight > 0`: Frozen-base KL trust-region anchor `KL(p_base || p_lora)`
+        pre-cached at step 0 (when `lora_b == 0`, zero extra model copy) bounding `D_JS <= 0.5 * KL`.
+      - `phi4_reg_weight > 0`: Differentiable Kloster quartic sharpness penalty
+        `mean(ReLU(Phi_4(p_lora) - phi4_cap)^2)` where `Phi_4(p) = (sum p_i^4)^(1/4)`.
+    """
     try:
         import torch
         import torch.nn as nn
+        import torch.nn.functional as F
         from transformers import AutoModelForCausalLM, AutoTokenizer
     except ImportError as exc:
         raise RuntimeError(
@@ -557,6 +569,26 @@ def _train_pytorch_f16_lora_to_npz(
     rng = random.Random(seed)
     t0 = time.perf_counter()
 
+    use_kl = float(kl_anchor_weight) > 0.0
+    use_phi4 = float(phi4_reg_weight) > 0.0
+    base_kl_cache: list[Optional[tuple[torch.Tensor, torch.Tensor, torch.Tensor]]] = [None] * len(enc)
+    if use_kl:
+        # At step 0, lora_b is identically zero -> model(inp) IS the exact frozen L0 base distribution!
+        model.eval()
+        with torch.no_grad():
+            for idx, (inp, lbl) in enumerate(enc):
+                out0 = model(input_ids=inp)
+                sh_logits = out0.logits[:, :-1, :].float()
+                sh_lbl = lbl[:, 1:]
+                mask = sh_lbl != -100
+                if bool(mask.any()):
+                    act_logp = F.log_softmax(sh_logits[mask], dim=-1)
+                    k_eff = min(max(4, int(kl_topk)), int(act_logp.shape[-1]))
+                    top_logp, top_idx = torch.topk(act_logp, k=k_eff, dim=-1)
+                    top_p = top_logp.exp()
+                    top_p = top_p / torch.clamp(top_p.sum(dim=-1, keepdim=True), min=1e-12)
+                    base_kl_cache[idx] = (top_idx.detach(), top_logp.detach(), top_p.detach())
+
     model.train()
     for ep in range(max(1, int(epochs))):
         if cancel_event is not None and cancel_event.is_set():
@@ -565,7 +597,11 @@ def _train_pytorch_f16_lora_to_npz(
             return {"ok": False, "cancelled": True, "stage": "lora_train"}
         order = list(range(len(enc)))
         rng.shuffle(order)
-        losses: list[float] = []
+        ce_losses: list[float] = []
+        kl_losses: list[float] = []
+        phi4_pens: list[float] = []
+        phi4_vals: list[float] = []
+        tot_losses: list[float] = []
         opt.zero_grad()
         micro = 0
         for idx in order:
@@ -574,8 +610,38 @@ def _train_pytorch_f16_lora_to_npz(
                 gc.collect()
                 return {"ok": False, "cancelled": True, "stage": "lora_train"}
             inp, lbl = enc[idx]
-            loss = model(input_ids=inp, labels=lbl).loss
-            losses.append(float(loss.item()))
+            out = model(input_ids=inp, labels=lbl)
+            ce_loss = out.loss
+            loss = ce_loss
+            kl_v = 0.0
+            phi4_pen_v = 0.0
+            phi4_mean_v = 0.0
+
+            if use_kl or use_phi4:
+                sh_logits = out.logits[:, :-1, :].float()
+                sh_lbl = lbl[:, 1:]
+                mask = sh_lbl != -100
+                if bool(mask.any()):
+                    act_logp = F.log_softmax(sh_logits[mask], dim=-1)
+                    if use_kl and base_kl_cache[idx] is not None:
+                        top_idx, top_logp, top_p = base_kl_cache[idx]  # type: ignore[misc]
+                        cand_top_logp = act_logp.gather(-1, top_idx)
+                        kl_term = torch.clamp((top_p * (top_logp - cand_top_logp)).sum(dim=-1), min=0.0).mean()
+                        loss = loss + float(kl_anchor_weight) * kl_term
+                        kl_v = float(kl_term.item())
+                    if use_phi4:
+                        probs = act_logp.exp()
+                        phi4 = torch.pow(torch.clamp((probs ** 4).sum(dim=-1), min=1e-12), 0.25)
+                        phi4_pen = torch.relu(phi4 - float(phi4_cap)).pow(2).mean()
+                        loss = loss + float(phi4_reg_weight) * phi4_pen
+                        phi4_pen_v = float(phi4_pen.item())
+                        phi4_mean_v = float(phi4.mean().item())
+
+            ce_losses.append(float(ce_loss.item()))
+            kl_losses.append(kl_v)
+            phi4_pens.append(phi4_pen_v)
+            phi4_vals.append(phi4_mean_v)
+            tot_losses.append(float(loss.item()))
             (loss / grad_accum).backward()
             micro += 1
             if micro % grad_accum == 0:
@@ -586,7 +652,15 @@ def _train_pytorch_f16_lora_to_npz(
             torch.nn.utils.clip_grad_norm_(lora_params, 1.0)
             opt.step()
             opt.zero_grad()
-        elog = {"epoch": ep + 1, "train_ce": round(sum(losses) / max(1, len(losses)), 5)}
+        elog: dict[str, Any] = {
+            "epoch": ep + 1,
+            "train_ce": round(sum(ce_losses) / max(1, len(ce_losses)), 5),
+        }
+        if use_kl or use_phi4:
+            elog["train_kl"] = round(sum(kl_losses) / max(1, len(kl_losses)), 5)
+            elog["train_phi4_pen"] = round(sum(phi4_pens) / max(1, len(phi4_pens)), 6)
+            elog["mean_train_phi4"] = round(sum(phi4_vals) / max(1, len(phi4_vals)), 5)
+            elog["train_total"] = round(sum(tot_losses) / max(1, len(tot_losses)), 5)
         epoch_logs.append(elog)
         frac = 0.18 + 0.38 * ((ep + 1) / max(1, int(epochs)))
         emit("lora_train", f"Epoch {ep + 1}/{epochs}: train_ce={elog['train_ce']:.4f}", frac)
@@ -633,6 +707,9 @@ def run_f16_lora_pipeline(
     epochs: int = 2,
     lr: float = 3e-4,
     n_last_layers: int = 4,
+    kl_anchor_weight: float = 0.0,
+    phi4_reg_weight: float = 0.0,
+    phi4_cap: float = 0.88,
     permute_llama_qk: Optional[bool] = None,
     export_standalone_adapter: bool = True,
     temperature: float = 0.35,
@@ -724,6 +801,9 @@ def run_f16_lora_pipeline(
             epochs=epochs,
             lr=lr,
             n_last_layers=n_last_layers,
+            kl_anchor_weight=kl_anchor_weight,
+            phi4_reg_weight=phi4_reg_weight,
+            phi4_cap=phi4_cap,
             on_progress=on_progress,
             cancel_event=cancel_event,
         )
