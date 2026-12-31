@@ -540,7 +540,7 @@ def _tool_gem_computer_act(args: Mapping[str, Any]) -> dict[str, Any]:
 
     verb = str(args.get("verb") or "state").strip().lower()
     params = dict(args.get("params") or {}) if isinstance(args.get("params"), Mapping) else {}
-    for k_opt in ("text", "path", "content", "cmd", "cwd", "mode", "surface", "theme", "state", "focus_app", "out"):
+    for k_opt in ("text", "path", "content", "cmd", "cwd", "mode", "surface", "theme", "state", "focus_app", "out", "landmark", "title", "note", "who", "kind", "x", "y"):
         if k_opt in args and args[k_opt] not in (None, ""):
             params.setdefault(k_opt, args[k_opt])
     sock = Path(str(args["socket_path"])).expanduser() if args.get("socket_path") else None
@@ -875,7 +875,7 @@ GEM_MCP_TOOLS: list[dict[str, Any]] = [
                 "resource_uri": {
                     "type": "string",
                     "default": "gem://computer/state",
-                    "description": "Resource URI: gem://computer/state | files | inbox | terminal/tail | history | note",
+                    "description": "Resource URI: gem://computer/state | files | inbox | terminal/tail | history | note | world",
                 },
                 "root_dir": {"type": "string"},
                 "socket_path": {"type": "string"},
@@ -911,6 +911,12 @@ GEM_MCP_TOOLS: list[dict[str, Any]] = [
                         "verify_ledger",
                         "vdi_verb",
                         "snapshot",
+                        "world_state",
+                        "world_move",
+                        "world_wave",
+                        "world_say",
+                        "world_meet",
+                        "world_beacon",
                     ],
                 },
                 "text": {"type": "string"},
@@ -924,6 +930,13 @@ GEM_MCP_TOOLS: list[dict[str, Any]] = [
                 "state": {"type": "string"},
                 "focus_app": {"type": "string"},
                 "out": {"type": "string"},
+                "landmark": {"type": "string"},
+                "title": {"type": "string"},
+                "note": {"type": "string"},
+                "who": {"type": "string"},
+                "kind": {"type": "string"},
+                "x": {"type": "number"},
+                "y": {"type": "number"},
                 "params": {"type": "object"},
                 "root_dir": {"type": "string"},
                 "socket_path": {"type": "string"},

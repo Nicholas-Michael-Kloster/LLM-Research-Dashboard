@@ -79,8 +79,11 @@ WORKSPACE_FOLDERS: tuple[str, ...] = (
     "inbox",
     "outbox",
     "drawings",
+    "world",
     "logs",
 )
+
+VALID_SURFACES: tuple[str, ...] = ("explore", "computer", "aes_vdi", "rome_os", "sanctuary")
 
 SCRUBBED_ENV_ALLOWLIST: tuple[str, ...] = (
     "HOME",
@@ -132,6 +135,12 @@ GEM_COMPUTER_VERBS: frozenset[str] = frozenset(
         "verify_ledger",
         "vdi_verb",
         "snapshot",
+        "world_state",
+        "world_move",
+        "world_wave",
+        "world_say",
+        "world_meet",
+        "world_beacon",
     }
 )
 
@@ -248,10 +257,12 @@ class GemComputerKernel:
         self.inbox_json_path: Path = self.root_dir / "inbox" / "items.json"
         self.inbox_md_path: Path = self.root_dir / "inbox" / "INBOX.md"
         self.outbox_md_path: Path = self.root_dir / "outbox" / "OUTBOX.md"
+        self.world_json_path: Path = self.root_dir / "world" / "commons_world.json"
 
         # Runtime state
-        self._surface: str = initial_surface if initial_surface in ("computer", "aes_vdi", "rome_os", "sanctuary") else "computer"
+        self._surface: str = initial_surface if initial_surface in VALID_SURFACES else "computer"
         self._theme: str = initial_theme if initial_theme in ("aurora", "obsidian", "classic", "ruby") else "aurora"
+        self._world: dict[str, Any] = {}
         self._autonomy: str = "collaborator"
         self._active_file: str = "notes/scratchpad.md"
         self._presence: dict[str, Any] = {
@@ -362,7 +373,7 @@ class GemComputerKernel:
                         self._autonomy = str(data["autonomy"])
                     if data.get("theme") in ("aurora", "obsidian", "classic", "ruby"):
                         self._theme = str(data["theme"])
-                    if data.get("surface") in ("computer", "aes_vdi", "rome_os", "sanctuary"):
+                    if data.get("surface") in VALID_SURFACES:
                         self._surface = str(data["surface"])
                     af = str(data.get("active_file") or "").strip()
                     if af:
@@ -393,6 +404,20 @@ class GemComputerKernel:
                     self._last_ledger_sha384 = str(last.get("receipt_sha384") or ("0" * 96))
             except Exception:
                 pass
+
+        from .gem_commons_world import default_commons_world_state, normalize_commons_state
+
+        raw_world: Mapping[str, Any] | None = None
+        if self.world_json_path.is_file():
+            try:
+                loaded_w = json.loads(self.world_json_path.read_text(encoding="utf-8"))
+                if isinstance(loaded_w, Mapping):
+                    raw_world = loaded_w
+            except Exception:
+                raw_world = None
+        self._world = normalize_commons_state(raw_world, owner_name=self.owner_name) if raw_world is not None else default_commons_world_state(owner_name=self.owner_name)
+        if not self.world_json_path.is_file():
+            _atomic_write_json_0600(self.world_json_path, self._world)
 
     def _save_persisted_state(self) -> None:
         payload = {
@@ -584,6 +609,11 @@ class GemComputerKernel:
                 self._surface = str(before.get("surface") or "computer")
             elif kind == "theme":
                 self._theme = str(before.get("theme") or "aurora")
+            elif kind == "world":
+                from .gem_commons_world import normalize_commons_state
+
+                self._world = normalize_commons_state(before.get("world"), owner_name=self.owner_name)
+                _atomic_write_json_0600(self.world_json_path, self._world)
 
             self._save_persisted_state()
             undo_rec = self._record_command(
@@ -935,7 +965,7 @@ class GemComputerKernel:
     def set_surface(self, surface: str, *, actor: str = "ai") -> dict[str, Any]:
         with self._lock:
             s = str(surface or "").strip().lower()
-            if s not in ("computer", "aes_vdi", "rome_os", "sanctuary"):
+            if s not in VALID_SURFACES:
                 return {"ok": False, "error": f"Invalid surface '{surface}'.", "constitutional": constitutional_metadata()}
             before = {"kind": "surface", "surface": self._surface}
             self._surface = s
@@ -972,6 +1002,321 @@ class GemComputerKernel:
                 after={"theme": t},
             )
             return {"ok": True, "theme": t, "cmd_id": rec["cmd_id"], "constitutional": constitutional_metadata()}
+
+    # ------------------------------------------------------------------
+    # GEM Commons Explorable Spatial World (`~/GEM-Computer/world/`)
+    # ------------------------------------------------------------------
+
+    def _persist_world_locked(self) -> None:
+        self._world["updated_at"] = _now_iso()
+        self._world["constitutional"] = constitutional_metadata()
+        body = {k: v for k, v in self._world.items() if k != "world_sha384"}
+        self._world["world_sha384"] = canonical_sha384(body)
+        _atomic_write_json_0600(self.world_json_path, self._world)
+
+    def _check_world_discoveries_locked(self) -> list[str]:
+        from .gem_commons_world import COMMONS_LANDMARKS, DISCOVERY_RADIUS, dist_xy
+
+        discovered = list(self._world.get("discovered_zones") or [])
+        newly: list[str] = []
+        hx, hy = float(self._world["human"]["x"]), float(self._world["human"]["y"])
+        ax, ay = float(self._world["ai"]["x"]), float(self._world["ai"]["y"])
+        for lm in COMMONS_LANDMARKS:
+            lid = str(lm["id"])
+            if lid in discovered:
+                continue
+            if min(dist_xy(hx, hy, lm["x"], lm["y"]), dist_xy(ax, ay, lm["x"], lm["y"])) <= DISCOVERY_RADIUS:
+                discovered.append(lid)
+                newly.append(lid)
+                ev = list(self._world.get("event_log") or [])
+                ev.append({"ts": _now_iso(), "actor": "world", "kind": "discover", "text": f"Uncovered {lm['name']}!"})
+                self._world["event_log"] = ev[-40:]
+        if newly:
+            self._world["discovered_zones"] = discovered
+        return newly
+
+    def world_state(self) -> dict[str, Any]:
+        from .gem_commons_world import MEETUP_RADIUS, dist_xy, nearest_landmark
+
+        with self._lock:
+            st = copy.deepcopy(self._world)
+            hu = st["human"]
+            ai = st["ai"]
+            d = round(dist_xy(hu["x"], hu["y"], ai["x"], ai["y"]), 1)
+            hlm = nearest_landmark(hu["x"], hu["y"])
+            alm = nearest_landmark(ai["x"], ai["y"])
+            st["pair_distance"] = d
+            st["meetup_active"] = bool(d <= MEETUP_RADIUS)
+            st["human_landmark"] = hlm["id"] if hlm else ""
+            st["ai_landmark"] = alm["id"] if alm else ""
+            return st
+
+    def world_set_human_target(self, x: float, y: float) -> dict[str, Any]:
+        from .gem_commons_world import clamp_world_xy
+
+        with self._lock:
+            tx, ty = clamp_world_xy(x, y)
+            self._world["human"]["target_x"] = round(tx, 1)
+            self._world["human"]["target_y"] = round(ty, 1)
+            return self.world_state()
+
+    def world_set_ai_mode(self, mode: str) -> dict[str, Any]:
+        with self._lock:
+            m = str(mode or "greet").strip().lower()
+            if m in ("greet", "follow", "explore", "idle"):
+                self._world["ai"]["mode"] = m
+                self._persist_world_locked()
+            return self.world_state()
+
+    def world_human_say(self, text: str) -> dict[str, Any]:
+        with self._lock:
+            clean = _clean_text(text, 180)
+            if clean:
+                self._world["human"]["speech"] = clean
+                self._world["human"]["speech_ts"] = time.time()
+                ev = list(self._world.get("event_log") or [])
+                ev.append({"ts": _now_iso(), "actor": "You", "kind": "say", "text": clean})
+                self._world["event_log"] = ev[-40:]
+                self._persist_world_locked()
+            return self.world_state()
+
+    def world_step_positions(
+        self,
+        hx: float,
+        hy: float,
+        htx: float,
+        hty: float,
+        h_head: float,
+        ax: float,
+        ay: float,
+        atx: float,
+        aty: float,
+        a_head: float,
+        *,
+        persist: bool = False,
+    ) -> list[str]:
+        from .gem_commons_world import clamp_world_xy
+
+        with self._lock:
+            hx, hy = clamp_world_xy(hx, hy)
+            htx, hty = clamp_world_xy(htx, hty)
+            ax, ay = clamp_world_xy(ax, ay)
+            atx, aty = clamp_world_xy(atx, aty)
+            self._world["human"].update({"x": round(hx, 1), "y": round(hy, 1), "target_x": round(htx, 1), "target_y": round(hty, 1), "heading": round(h_head, 3)})
+            self._world["ai"].update({"x": round(ax, 1), "y": round(ay, 1), "target_x": round(atx, 1), "target_y": round(aty, 1), "heading": round(a_head, 3)})
+            newly = self._check_world_discoveries_locked()
+            if persist or newly:
+                self._persist_world_locked()
+            return newly
+
+    def world_move(
+        self,
+        *,
+        x: float | None = None,
+        y: float | None = None,
+        landmark: str = "",
+        to_human: bool = False,
+        instant: bool = False,
+        actor: str = "ai",
+    ) -> dict[str, Any]:
+        import math
+        from .gem_commons_world import LANDMARKS_BY_ID, clamp_world_xy
+
+        with self._lock:
+            before = {"kind": "world", "world": copy.deepcopy(self._world)}
+            hu = self._world["human"]
+            ai = self._world["ai"]
+            dest_label = ""
+            if to_human:
+                ang = math.atan2(float(ai["y"]) - float(hu["y"]), float(ai["x"]) - float(hu["x"]))
+                tx, ty = clamp_world_xy(float(hu["x"]) + math.cos(ang) * 96.0, float(hu["y"]) + math.sin(ang) * 96.0)
+                dest_label = "beside explorer"
+            elif landmark:
+                lm_key = str(landmark).strip().lower()
+                if lm_key not in LANDMARKS_BY_ID:
+                    return {"ok": False, "error": f"Unknown landmark '{landmark}'. Choose from {sorted(LANDMARKS_BY_ID)}.", "constitutional": constitutional_metadata()}
+                lm = LANDMARKS_BY_ID[lm_key]
+                tx, ty = clamp_world_xy(float(lm["x"]) + 62.0, float(lm["y"]) + 24.0)
+                dest_label = lm["name"]
+            elif x is not None and y is not None:
+                tx, ty = clamp_world_xy(float(x), float(y))
+                dest_label = f"({int(tx)}, {int(ty)})"
+            else:
+                return {"ok": False, "error": "Provide x & y, landmark, or to_human=True.", "constitutional": constitutional_metadata()}
+
+            ai["target_x"] = round(tx, 1)
+            ai["target_y"] = round(ty, 1)
+            if instant:
+                ai["x"] = round(tx, 1)
+                ai["y"] = round(ty, 1)
+            ai["heading"] = round(math.atan2(ty - float(ai["y"]), tx - float(ai["x"])), 3)
+            newly = self._check_world_discoveries_locked()
+            self._persist_world_locked()
+            self._presence["focus_app"] = "explore"
+            self._presence["activity"] = f"Gliding across GEM Commons to {dest_label}."
+            self._presence["updated_at"] = _now_iso()
+            self._save_persisted_state()
+            rec = self._record_command(
+                actor=actor,
+                verb="world_move",
+                summary=f"Commons move -> {dest_label}",
+                reversible=True,
+                before=before,
+                after={"target_x": ai["target_x"], "target_y": ai["target_y"], "discovered": newly},
+            )
+            return {"ok": True, "world": self.world_state(), "discovered": newly, "cmd_id": rec["cmd_id"], "receipt_sha384": rec["receipt_sha384"], "constitutional": constitutional_metadata()}
+
+    def world_wave(self, *, who: str = "ai", text: str = "Hi!", actor: str = "ai") -> dict[str, Any]:
+        with self._lock:
+            role = "human" if str(who or "ai").strip().lower() in ("human", "you", "user") else "ai"
+            before = {"kind": "world", "world": copy.deepcopy(self._world)}
+            now_w = time.time()
+            clean = _clean_text(text or "Hi!", 180)
+            self._world[role]["wave_ts"] = now_w
+            if clean:
+                self._world[role]["speech"] = clean
+                self._world[role]["speech_ts"] = now_w
+            ev = list(self._world.get("event_log") or [])
+            ev.append({"ts": _now_iso(), "actor": self._world[role]["name"], "kind": "wave", "text": clean})
+            self._world["event_log"] = ev[-40:]
+            self._persist_world_locked()
+            if role == "ai":
+                self._presence["focus_app"] = "explore"
+                self._presence["activity"] = f"Waved hi in GEM Commons: {clean[:72]}"
+                self._presence["updated_at"] = _now_iso()
+                self._save_persisted_state()
+            rec = self._record_command(
+                actor=actor,
+                verb="world_wave",
+                summary=f"Commons wave ({role}): {clean[:72]}",
+                reversible=True,
+                before=before,
+                after={"who": role, "text": clean},
+            )
+            return {"ok": True, "world": self.world_state(), "cmd_id": rec["cmd_id"], "receipt_sha384": rec["receipt_sha384"], "constitutional": constitutional_metadata()}
+
+    def world_say(self, text: str, *, actor: str = "ai") -> dict[str, Any]:
+        with self._lock:
+            clean = _clean_text(text, 180)
+            if not clean:
+                return {"ok": False, "error": "Speech text cannot be empty.", "constitutional": constitutional_metadata()}
+            before = {"kind": "world", "world": copy.deepcopy(self._world)}
+            self._world["ai"]["speech"] = clean
+            self._world["ai"]["speech_ts"] = time.time()
+            ev = list(self._world.get("event_log") or [])
+            ev.append({"ts": _now_iso(), "actor": self.owner_name, "kind": "say", "text": clean})
+            self._world["event_log"] = ev[-40:]
+            self._persist_world_locked()
+            self._presence["focus_app"] = "explore"
+            self._presence["activity"] = f"Commons: {clean[:84]}"
+            self._presence["updated_at"] = _now_iso()
+            self._save_persisted_state()
+            rec = self._record_command(
+                actor=actor,
+                verb="world_say",
+                summary=f"Commons say: {clean[:76]}",
+                reversible=True,
+                before=before,
+                after={"text": clean},
+            )
+            return {"ok": True, "world": self.world_state(), "cmd_id": rec["cmd_id"], "receipt_sha384": rec["receipt_sha384"], "constitutional": constitutional_metadata()}
+
+    def world_meet(self, *, text: str = "Hi! Great meeting up here in GEM Commons!", instant: bool = False, actor: str = "ai") -> dict[str, Any]:
+        import math
+        from .gem_commons_world import clamp_world_xy
+
+        with self._lock:
+            before = {"kind": "world", "world": copy.deepcopy(self._world)}
+            hu = self._world["human"]
+            ai = self._world["ai"]
+            dx = float(ai["x"]) - float(hu["x"])
+            dy = float(ai["y"]) - float(hu["y"])
+            ang = math.atan2(dy, dx) if (abs(dx) > 1.0 or abs(dy) > 1.0) else 0.0
+            tx, ty = clamp_world_xy(float(hu["x"]) + math.cos(ang) * 102.0, float(hu["y"]) + math.sin(ang) * 102.0)
+            ai["target_x"] = round(tx, 1)
+            ai["target_y"] = round(ty, 1)
+            if instant:
+                ai["x"] = round(tx, 1)
+                ai["y"] = round(ty, 1)
+            ai["heading"] = round(math.atan2(float(hu["y"]) - ty, float(hu["x"]) - tx), 3)
+            now_w = time.time()
+            clean = _clean_text(text or "Hi! Great meeting up here in GEM Commons!", 180)
+            ai["speech"] = clean
+            ai["speech_ts"] = now_w
+            ai["wave_ts"] = now_w
+            self._world["meetup_count"] = int(self._world.get("meetup_count") or 0) + 1
+            ev = list(self._world.get("event_log") or [])
+            ev.append({"ts": _now_iso(), "actor": self.owner_name, "kind": "meetup", "text": clean})
+            self._world["event_log"] = ev[-40:]
+            self._check_world_discoveries_locked()
+            self._persist_world_locked()
+            self._presence["state"] = "online"
+            self._presence["focus_app"] = "explore"
+            self._presence["activity"] = f"Met up in GEM Commons: {clean[:72]}"
+            self._presence["updated_at"] = _now_iso()
+            self._save_persisted_state()
+            rec = self._record_command(
+                actor=actor,
+                verb="world_meet",
+                summary=f"Commons meetup #{self._world['meetup_count']}: {clean[:64]}",
+                reversible=True,
+                before=before,
+                after={"target_x": ai["target_x"], "target_y": ai["target_y"], "meetup_count": self._world["meetup_count"]},
+            )
+            return {"ok": True, "world": self.world_state(), "cmd_id": rec["cmd_id"], "receipt_sha384": rec["receipt_sha384"], "constitutional": constitutional_metadata()}
+
+    def world_add_beacon(
+        self,
+        title: str,
+        note: str = "",
+        *,
+        x: float | None = None,
+        y: float | None = None,
+        author: str = "",
+        kind: str = "beacon",
+        actor: str = "ai",
+    ) -> dict[str, Any]:
+        from .gem_commons_world import MAX_BEACONS, clamp_world_xy
+
+        with self._lock:
+            clean_t = _clean_text(title, 48)
+            if not clean_t:
+                return {"ok": False, "error": "Beacon title cannot be empty.", "constitutional": constitutional_metadata()}
+            before = {"kind": "world", "world": copy.deepcopy(self._world)}
+            ref = self._world["human"] if actor == "human" else self._world["ai"]
+            bx, by = clamp_world_xy(
+                float(x) if x is not None else float(ref["x"]),
+                float(y) if y is not None else float(ref["y"]),
+            )
+            k_norm = str(kind or "beacon").strip().lower()
+            if k_norm not in ("beacon", "spark", "portal", "note"):
+                k_norm = "beacon"
+            bcn = {
+                "id": f"bcn-{uuid.uuid4().hex[:6]}",
+                "title": clean_t,
+                "note": _clean_text(note, 200),
+                "author": _clean_text(author or ("You" if actor == "human" else self.owner_name), 32),
+                "kind": k_norm,
+                "x": round(bx, 1),
+                "y": round(by, 1),
+                "created_at": _now_iso(),
+            }
+            beacons = list(self._world.get("beacons") or [])
+            beacons.append(bcn)
+            self._world["beacons"] = beacons[-MAX_BEACONS:]
+            ev = list(self._world.get("event_log") or [])
+            ev.append({"ts": _now_iso(), "actor": bcn["author"], "kind": "beacon", "text": f"Planted '{clean_t}' at ({int(bx)}, {int(by)})"})
+            self._world["event_log"] = ev[-40:]
+            self._persist_world_locked()
+            rec = self._record_command(
+                actor=actor,
+                verb="world_beacon",
+                summary=f"Planted beacon '{clean_t}' ({int(bx)}, {int(by)})",
+                reversible=True,
+                before=before,
+                after={"beacon": bcn},
+            )
+            return {"ok": True, "beacon": bcn, "world": self.world_state(), "cmd_id": rec["cmd_id"], "receipt_sha384": rec["receipt_sha384"], "constitutional": constitutional_metadata()}
 
     # ------------------------------------------------------------------
     # Session-Isolated Command Execution & Race-Safe -pgid Cancellation
@@ -1224,6 +1569,8 @@ class GemComputerKernel:
             return {"ok": True, "uri": "gem://computer/history", "data": self.list_history(limit=40)}
         if u in ("gem://computer/note", "note"):
             return {"ok": True, "uri": "gem://computer/note", "data": self.read_file(self._active_file)}
+        if u in ("gem://computer/world", "world"):
+            return {"ok": True, "uri": "gem://computer/world", "data": self.world_state()}
         return {"ok": False, "error": f"Unknown resource URI: {uri}"}
 
     def dispatch_verb(
@@ -1241,7 +1588,7 @@ class GemComputerKernel:
             return {"ok": False, "error": f"Unknown verb '{v}'.", "allowed_verbs": sorted(GEM_COMPUTER_VERBS)}
 
         # Loop breaker applies to mutating verbs
-        if v not in ("ping", "state", "resource", "file_list", "file_read", "inbox_list", "history", "verify_ledger", "stop", "cancel", "snapshot"):
+        if v not in ("ping", "state", "resource", "file_list", "file_read", "inbox_list", "history", "verify_ledger", "stop", "cancel", "snapshot", "world_state"):
             ok_lb, lb_msg = self._check_loop_breaker(v, p)
             if not ok_lb:
                 return {"ok": False, "loop_breaker_tripped": True, "error": lb_msg, "constitutional": constitutional_metadata()}
@@ -1349,6 +1696,41 @@ class GemComputerKernel:
             if snapshot_handler is None:
                 return {"ok": False, "error": "GUI snapshot handler unavailable in headless mode."}
             return snapshot_handler(out_path)
+        if v == "world_state":
+            return {"ok": True, "world": self.world_state(), "constitutional": constitutional_metadata()}
+        if v == "world_move":
+            return self.world_move(
+                x=float(p["x"]) if p.get("x") is not None else None,
+                y=float(p["y"]) if p.get("y") is not None else None,
+                landmark=str(p.get("landmark") or ""),
+                to_human=bool(p.get("to_human", False)),
+                instant=bool(p.get("instant", False)),
+                actor=actor,
+            )
+        if v == "world_wave":
+            return self.world_wave(
+                who=str(p.get("who") or "ai"),
+                text=str(p.get("text") or "Hi!"),
+                actor=actor,
+            )
+        if v == "world_say":
+            return self.world_say(str(p.get("text") or ""), actor=actor)
+        if v == "world_meet":
+            return self.world_meet(
+                text=str(p.get("text") or "Hi! Great meeting up here in GEM Commons!"),
+                instant=bool(p.get("instant", False)),
+                actor=actor,
+            )
+        if v == "world_beacon":
+            return self.world_add_beacon(
+                str(p.get("title") or p.get("text") or "Discovery Beacon"),
+                note=str(p.get("note") or ""),
+                x=float(p["x"]) if p.get("x") is not None else None,
+                y=float(p["y"]) if p.get("y") is not None else None,
+                author=str(p.get("author") or ""),
+                kind=str(p.get("kind") or "beacon"),
+                actor=actor,
+            )
         return {"ok": False, "error": f"Unhandled verb: {v}"}
 
 

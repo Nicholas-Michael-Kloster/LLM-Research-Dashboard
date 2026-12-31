@@ -1912,10 +1912,12 @@ def launch_gem_wallpaper_presentation_env(
         AUTONOMY_LABELS,
         AUTONOMY_MODES,
         GEM_COMPUTER_CSS,
+        VALID_SURFACES,
         GemAiComputerView,
         GemComputerKernel,
         GemComputerRpcServer,
     )
+    from .gem_commons_world import GEM_COMMONS_CSS, GemCommonsWorldView
     from .gem_research_partner_ui import RESEARCH_PARTNER_CSS, render_partner_window_icon_pixbuf
 
     os.environ.setdefault("DISPLAY", ":0")
@@ -1924,7 +1926,7 @@ def launch_gem_wallpaper_presentation_env(
 
     st = store or ResearchPartnerStore()
     active_p = st.get_active_partner() or st.list_partners()[0]
-    norm_surface = start_surface if start_surface in ("computer", "aes_vdi", "rome_os", "sanctuary") else "computer"
+    norm_surface = start_surface if start_surface in VALID_SURFACES else "explore"
     norm_theme = theme if theme in ("aurora", "obsidian", "classic", "ruby") else "aurora"
     kernel = GemComputerKernel(
         root_dir=computer_root,
@@ -1942,6 +1944,8 @@ def launch_gem_wallpaper_presentation_env(
             + AES_VDI_WM_CSS
             + "\n"
             + GEM_COMPUTER_CSS
+            + "\n"
+            + GEM_COMMONS_CSS
             + """
             .gem-wp-bar {
                 padding: 6px 12px;
@@ -2052,7 +2056,16 @@ def launch_gem_wallpaper_presentation_env(
     pal_btns: dict[str, Any] = {}
     sp_lbl_box: dict[str, Any] = {}
 
-    # Surface 1 (Default): Antigravity's Real Interactive GEM Computer Workstation
+    # Surface 0: Explorable Spatial Commons World (Nick & Antigravity Meet Up Live!)
+    commons_view = GemCommonsWorldView(
+        kernel,
+        on_portal_surface=lambda s: _switch_surface(s),
+        on_status=lambda msg: sp_lbl_box["lbl"].set_text(f"GEM Commons: {msg}") if "lbl" in sp_lbl_box else None,
+    )
+    stack.add_named(commons_view.widget, "explore")
+    mounted["explore"] = commons_view
+
+    # Surface 1: Antigravity's Real Interactive GEM Computer Workstation
     comp_view = GemAiComputerView(kernel, spawn_pty=spawn_pty)
     stack.add_named(comp_view.widget, "computer")
     mounted["computer"] = comp_view
@@ -2109,12 +2122,13 @@ def launch_gem_wallpaper_presentation_env(
         mounted["sanctuary"] = sv
 
     def _switch_surface(name: str, *, persist: bool = True) -> None:
-        target = name if name in ("computer", "aes_vdi", "rome_os", "sanctuary") else "computer"
+        target = name if name in VALID_SURFACES else "explore"
         if target == "rome_os":
             _ensure_rome()
         elif target == "sanctuary":
             _ensure_sanctuary()
         stack.set_visible_child_name(target)
+        commons_view.set_active(target == "explore")
         if persist and kernel._surface != target:
             kernel._surface = target
             kernel._save_persisted_state()
@@ -2126,6 +2140,7 @@ def launch_gem_wallpaper_presentation_env(
                 ctx.remove_class("gem-rp-chip-active")
 
     for sid, slbl in (
+        ("explore", "Explore · Commons"),
         ("computer", "My Desk"),
         ("aes_vdi", "C99 AES + VDI"),
         ("rome_os", "GEM Rome OS (:8774)"),
@@ -2194,6 +2209,7 @@ def launch_gem_wallpaper_presentation_env(
     def _set_vdi_pal(pname: str, *, persist: bool = True) -> None:
         applied = apply_vdi_wallpaper_theme(aes_view, pname)
         comp_view.apply_theme_class(applied)
+        commons_view.apply_theme_class(applied)
         if persist and kernel._theme != applied:
             kernel._theme = applied
             kernel._save_persisted_state()
@@ -2233,10 +2249,17 @@ def launch_gem_wallpaper_presentation_env(
 
         def _do_snap() -> bool:
             try:
+                while Gtk.events_pending():
+                    Gtk.main_iteration_do(False)
+                win.check_resize()
                 out_p = Path(out_path_str).expanduser()
                 out_p.parent.mkdir(parents=True, exist_ok=True)
                 alloc = win.get_allocation()
                 sw, sh = max(ww, int(alloc.width)), max(wh, int(alloc.height))
+                if int(alloc.width) < 64 or int(alloc.height) < 64:
+                    rect = Gdk.Rectangle()
+                    rect.x, rect.y, rect.width, rect.height = 0, 0, sw, sh
+                    win.size_allocate(rect)
                 surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, sw, sh)
                 cr = cairo.Context(surf)
                 cr.set_source_rgb(0.035, 0.067, 0.122)
@@ -2258,8 +2281,8 @@ def launch_gem_wallpaper_presentation_env(
                 done.set()
             return False
 
-        GLib.idle_add(_do_snap)
-        done.wait(timeout=4.0)
+        GLib.timeout_add(200, _do_snap)
+        done.wait(timeout=5.0)
         return box["resp"]
 
     def _rpc_dispatch(verb: str, params: Mapping[str, Any], req_id: str) -> dict[str, Any]:
@@ -2293,6 +2316,8 @@ def launch_gem_wallpaper_presentation_env(
                     _syncing_auto["busy"] = False
             force_ed = verb in ("file_write", "file_append", "file_delete", "open_file", "undo")
             comp_view.refresh_from_kernel(force_editor=force_ed)
+            if verb.startswith("world_") or verb in ("undo", "set_theme", "set_surface"):
+                commons_view.sync_from_kernel()
             pres_txt = str(kernel._presence.get("activity") or "")
             if pres_txt:
                 sp_lbl.set_text(
@@ -2309,8 +2334,8 @@ def launch_gem_wallpaper_presentation_env(
         f"Nuclide Research ||| · My GEM Computer Ready ({kernel.root_dir}) · RPC 0600: {comp_rpc_path.name} · Advisory Local AI"
     )
 
-    _set_vdi_pal(norm_theme, persist=False)
-    _switch_surface(norm_surface, persist=False)
+    _set_vdi_pal(norm_theme, persist=True)
+    _switch_surface(norm_surface, persist=True)
 
     def _on_key(_w: Any, ev: Any) -> bool:
         ctrl = bool(ev.state & Gdk.ModifierType.CONTROL_MASK)
@@ -2323,6 +2348,10 @@ def launch_gem_wallpaper_presentation_env(
     def _on_destroy(*_a: Any) -> None:
         try:
             comp_rpc.stop()
+        except Exception:
+            pass
+        try:
+            commons_view.stop()
         except Exception:
             pass
         try:

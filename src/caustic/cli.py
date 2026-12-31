@@ -4850,7 +4850,7 @@ def build_parser() -> argparse.ArgumentParser:
     st_sanc.add_argument("target", nargs="?", default="", help="Model ID (summon), mood ID (mood), desktop op (enable|sync|restore|status|daemon|hotkeys|remix|pin|pins|wallpaper-env), partner ID, or bundle path.")
     st_sanc.add_argument("--theme", default="aurora", choices=["aurora", "obsidian", "classic", "ruby"], help="Palette for live GEM Computer Wallpaper.")
     st_sanc.add_argument("--monitor", type=int, default=0, help="Monitor index for live GEM Wallpaper Presentation Environment.")
-    st_sanc.add_argument("--surface", default="computer", choices=["computer", "aes_vdi", "rome_os", "sanctuary"], help="Initial surface for live GEM Computer Wallpaper.")
+    st_sanc.add_argument("--surface", default="explore", choices=["explore", "computer", "aes_vdi", "rome_os", "sanctuary"], help="Initial surface for live GEM Computer Wallpaper.")
     st_sanc.add_argument("--tag", default="spark", help="Tag for Shared Space pin (spark, focus, mood, question, note).")
     st_sanc.add_argument("--author", default="You", help="Author label for Shared Space pin.")
     st_sanc.add_argument("--dry-run", action="store_true", help="Render artifacts without mutating OS desktop settings.")
@@ -4902,6 +4902,12 @@ def build_parser() -> argparse.ArgumentParser:
             "verify",
             "vdi",
             "snapshot",
+            "world",
+            "meet",
+            "wave",
+            "walk",
+            "world-say",
+            "beacon",
         ],
         help="Action on Antigravity's GEM Computer.",
     )
@@ -4916,7 +4922,13 @@ def build_parser() -> argparse.ArgumentParser:
     st_comp.add_argument("--author", default="", help="Author label for drop/outbox.")
     st_comp.add_argument("--actor", default="ai", help="Actor label for command ledger (ai|human).")
     st_comp.add_argument("--theme", default="aurora", choices=["aurora", "obsidian", "classic", "ruby"], help="Theme on launch.")
-    st_comp.add_argument("--surface", default="computer", choices=["computer", "aes_vdi", "rome_os", "sanctuary"], help="Surface on launch.")
+    st_comp.add_argument("--surface", default="explore", choices=["explore", "computer", "aes_vdi", "rome_os", "sanctuary"], help="Surface on launch.")
+    st_comp.add_argument("--x", type=float, default=None, help="World X coordinate for walk/beacon.")
+    st_comp.add_argument("--y", type=float, default=None, help="World Y coordinate for walk/beacon.")
+    st_comp.add_argument("--landmark", default="", help="Named Commons landmark for walk (plaza|honeycomb|observatory|foundry|pier|frontier_north|frontier_south).")
+    st_comp.add_argument("--kind", default="beacon", help="Beacon kind (beacon|spark|portal|note).")
+    st_comp.add_argument("--who", default="ai", help="Actor waving in Commons (ai|human).")
+    st_comp.add_argument("--instant", action="store_true", help="Snap avatar coordinates immediately (useful for headless/screenshot capture).")
     st_comp.add_argument("--monitor", type=int, default=0, help="Monitor index on launch.")
     st_comp.add_argument("--out", default="", help="Output PNG path for snapshot/launch screenshot.")
     st_comp.add_argument("--root", default="", help="Optional custom GEM-Computer root directory.")
@@ -9754,6 +9766,12 @@ def cmd_computer(args: argparse.Namespace) -> int:
         "verify": "verify_ledger",
         "vdi": "vdi_verb",
         "snapshot": "snapshot",
+        "world": "world_state",
+        "meet": "world_meet",
+        "wave": "world_wave",
+        "walk": "world_move",
+        "world-say": "world_say",
+        "beacon": "world_beacon",
     }
     verb = verb_map[act]
     params: dict[str, Any] = {"actor": str(getattr(args, "actor", "ai") or "ai")}
@@ -9791,6 +9809,36 @@ def cmd_computer(args: argparse.Namespace) -> int:
     elif act == "snapshot":
         if getattr(args, "out", "") or args.arg1:
             params["out"] = args.out or args.arg1
+    elif act == "meet":
+        params.update({"text": args.arg1 or content_val or "Hi! Great meeting up here in GEM Commons!", "instant": bool(getattr(args, "instant", False))})
+    elif act == "wave":
+        params.update({"who": str(getattr(args, "who", "ai") or "ai"), "text": args.arg1 or content_val or "Hi!"})
+    elif act == "walk":
+        lm = str(getattr(args, "landmark", "") or "")
+        if not lm and args.arg1 and args.x is None:
+            lm = args.arg1
+        if lm in ("to_human", "human", "you"):
+            params["to_human"] = True
+        elif lm:
+            params["landmark"] = lm
+        if getattr(args, "x", None) is not None and getattr(args, "y", None) is not None:
+            params["x"] = args.x
+            params["y"] = args.y
+        params["instant"] = bool(getattr(args, "instant", False))
+    elif act == "world-say":
+        params["text"] = args.arg1 or content_val
+    elif act == "beacon":
+        params.update(
+            {
+                "title": args.arg1 or "Discovery Beacon",
+                "note": content_val or args.arg2,
+                "author": args.author or "",
+                "kind": str(getattr(args, "kind", "beacon") or "beacon"),
+            }
+        )
+        if getattr(args, "x", None) is not None and getattr(args, "y", None) is not None:
+            params["x"] = args.x
+            params["y"] = args.y
 
     resp: dict[str, Any]
     used_live = False
@@ -9846,6 +9894,18 @@ def cmd_computer(args: argparse.Namespace) -> int:
         elif act == "history":
             for e in resp.get("entries") or []:
                 print(f"#{e.get('seq'):04d} [{e.get('actor')}] {e.get('verb')}: {e.get('summary')} ({str(e.get('receipt_sha384'))[:12]})")
+        elif act in ("world", "meet", "wave", "walk", "world-say", "beacon"):
+            w = resp.get("world") or {}
+            hu = w.get("human") or {}
+            ai = w.get("ai") or {}
+            print(
+                f"GEM Commons [{'LIVE' if used_live else 'OFFLINE'}] "
+                f"You=({hu.get('x')},{hu.get('y')}) AI=({ai.get('x')},{ai.get('y')}) "
+                f"dist={w.get('pair_distance')}px meetup={w.get('meetup_active')} "
+                f"discovered={len(w.get('discovered_zones') or [])}/7 beacons={len(w.get('beacons') or [])}"
+            )
+            if ai.get("speech"):
+                print(f"  AI says: {ai['speech']}")
         else:
             print(f"OK [{act}] {'(live wallpaper)' if used_live else '(local desk)'}")
     return 0 if resp.get("ok") else 1
