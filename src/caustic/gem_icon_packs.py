@@ -2564,7 +2564,7 @@ def _draw_presentation_glyph(
         cr.line_to(cx + w * 0.18, p + w * 0.34)
         cr.stroke()
 
-    elif app_id in ("cisco_vpn", "forticlient_vpn", "cisco_packet_tracer", "netsec_lab", "cisco_talos", "cisco_devnet", "fortiguard_labs", "fortinet_docs"):
+    elif app_id in ("cisco_vpn", "forticlient_vpn", "cisco_packet_tracer", "cisco_webex", "cisco_cml", "netsec_lab", "cisco_talos", "cisco_devnet", "cisco_meraki", "cisco_duo", "cisco_umbrella", "cisco_thousandeyes", "cisco_u", "fortiguard_labs", "fortinet_docs"):
         cr.set_source_rgb(*rim)
         cr.move_to(cx, p + w * 0.12)
         cr.line_to(p + w * 0.84, p + w * 0.28)
@@ -2606,7 +2606,7 @@ def _draw_presentation_glyph(
         cr.line_to(cx + w * 0.13, cy - w * 0.04)
         cr.stroke()
 
-    elif app_id in ("logs", "doc_viewer", "fonts", "characters", "vim", "htop", "resources", "firmware_drivers", "scrcpy", "dosbox_x", "security_center", "camera", "vlc", "shotwell", "brave", "tor_browser", "mullvad_vpn", "cisco_vpn", "forticlient_vpn", "cisco_packet_tracer", "netsec_lab", "cisco_talos", "cisco_devnet", "fortiguard_labs", "fortinet_docs", "transmission"):
+    elif app_id in ("logs", "doc_viewer", "fonts", "characters", "vim", "htop", "resources", "firmware_drivers", "scrcpy", "dosbox_x", "security_center", "camera", "vlc", "shotwell", "brave", "tor_browser", "mullvad_vpn", "cisco_vpn", "forticlient_vpn", "cisco_packet_tracer", "cisco_webex", "cisco_cml", "netsec_lab", "cisco_talos", "cisco_devnet", "cisco_meraki", "cisco_duo", "cisco_umbrella", "cisco_thousandeyes", "cisco_u", "fortiguard_labs", "fortinet_docs", "transmission"):
         # Distinct minimalist OS instrument glyphs grouped cleanly
         cr.set_line_width(max(1.5, s * 0.046))
         if app_id in ("camera", "shotwell"):
@@ -2625,7 +2625,7 @@ def _draw_presentation_glyph(
             cr.fill_preserve()
             cr.set_source_rgb(*ink)
             cr.stroke()
-        elif app_id in ("brave", "tor_browser", "mullvad_vpn", "cisco_vpn", "forticlient_vpn", "cisco_packet_tracer", "netsec_lab", "cisco_talos", "cisco_devnet", "fortiguard_labs", "fortinet_docs", "security_center"):
+        elif app_id in ("brave", "tor_browser", "mullvad_vpn", "cisco_vpn", "forticlient_vpn", "cisco_packet_tracer", "cisco_webex", "cisco_cml", "netsec_lab", "cisco_talos", "cisco_devnet", "cisco_meraki", "cisco_duo", "cisco_umbrella", "cisco_thousandeyes", "cisco_u", "fortiguard_labs", "fortinet_docs", "security_center"):
             cr.set_source_rgb(*acc)
             cr.move_to(cx, p + w * 0.10)
             cr.line_to(p + w * 0.86, p + w * 0.26)
@@ -3391,7 +3391,7 @@ def _draw_optical_glyph(
         cr.line_to(cx, p + w * 0.16)
         cr.line_to(cx + w * 0.16, p + w * 0.32)
         cr.stroke()
-    elif app_id in ("cisco_vpn", "forticlient_vpn", "cisco_packet_tracer", "netsec_lab", "cisco_talos", "cisco_devnet", "fortiguard_labs", "fortinet_docs"):
+    elif app_id in ("cisco_vpn", "forticlient_vpn", "cisco_packet_tracer", "cisco_webex", "cisco_cml", "netsec_lab", "cisco_talos", "cisco_devnet", "cisco_meraki", "cisco_duo", "cisco_umbrella", "cisco_thousandeyes", "cisco_u", "fortiguard_labs", "fortinet_docs"):
         cr.set_source_rgb(*rim)
         cr.move_to(cx, p + w * 0.12)
         cr.line_to(p + w * 0.84, p + w * 0.28)
@@ -3613,13 +3613,20 @@ BUILTIN_BRAND_ICON_FILES: dict[str, Path] = {
     "cisco_vpn": _BRAND_ICONS_DIR / "cisco_vpn.png",
     "forticlient_vpn": _BRAND_ICONS_DIR / "forticlient_vpn.png",
     "cisco_packet_tracer": _BRAND_ICONS_DIR / "cisco_packet_tracer.png",
+    "cisco_webex": _BRAND_ICONS_DIR / "cisco_webex.png",
+    "cisco_cml": _BRAND_ICONS_DIR / "cisco_cml.png",
     "netsec_lab": _BRAND_ICONS_DIR / "netsec_lab.png",
     "vim": _BRAND_ICONS_DIR / "vim.png",
     "transmission": _BRAND_ICONS_DIR / "transmission.png",
     # App Center Optional Store Catalog Web Apps
     "arxiv_reader": _BRAND_ICONS_DIR / "arxiv_reader.png",
     "cisco_devnet": _BRAND_ICONS_DIR / "cisco_devnet.png",
+    "cisco_duo": _BRAND_ICONS_DIR / "cisco_duo.png",
+    "cisco_meraki": _BRAND_ICONS_DIR / "cisco_meraki.png",
     "cisco_talos": _BRAND_ICONS_DIR / "cisco_talos.png",
+    "cisco_thousandeyes": _BRAND_ICONS_DIR / "cisco_thousandeyes.png",
+    "cisco_u": _BRAND_ICONS_DIR / "cisco_u.png",
+    "cisco_umbrella": _BRAND_ICONS_DIR / "cisco_umbrella.png",
     "colab_notebooks": _BRAND_ICONS_DIR / "colab_notebooks.png",
     "desmos_graphing": _BRAND_ICONS_DIR / "desmos_graphing.png",
     "excalidraw_board": _BRAND_ICONS_DIR / "excalidraw_board.png",

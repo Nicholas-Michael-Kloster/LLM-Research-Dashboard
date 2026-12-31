@@ -4692,10 +4692,12 @@ def build_parser() -> argparse.ArgumentParser:
         "netsec_action",
         nargs="?",
         default="probe",
-        choices=["probe", "vpn-list", "vpn-add", "vpn-remove", "inspect", "kvm-plan", "rclone-list"],
-        help="Action: probe, vpn-list, vpn-add, vpn-remove, inspect, kvm-plan, or rclone-list.",
+        choices=["probe", "vpn-list", "vpn-add", "vpn-remove", "inspect", "kvm-plan", "rclone-list", "server", "stress-bench"],
+        help="Action: probe, vpn-list, vpn-add, vpn-remove, inspect, kvm-plan, rclone-list, server, or stress-bench.",
     )
-    st_netsec.add_argument("target", nargs="?", default="", help="Profile ID, image path, or rclone remote (e.g. gdrive:).")
+    st_netsec.add_argument("target", nargs="?", default="", help="Profile ID, image path, rclone remote, or server action (status|start|stop|ocserv-config).")
+    st_netsec.add_argument("--workers", type=int, default=0, help="Worker thread count for stress-bench or server.")
+    st_netsec.add_argument("--duration", type=float, default=1.5, help="Benchmark duration in seconds for stress-bench.")
     st_netsec.add_argument("--name", default="", help="VPN profile name for vpn-add.")
     st_netsec.add_argument("--vendor", default="cisco_anyconnect", choices=["cisco_anyconnect", "fortinet_ssl"], help="VPN vendor for vpn-add.")
     st_netsec.add_argument("--gateway", default="", help="VPN gateway hostname or IP for vpn-add.")
@@ -8193,6 +8195,55 @@ def cmd_netsec(args: argparse.Namespace) -> int:
         res = list_rclone_appliance_images(args.target or "gdrive:", args.subpath)
         print(json.dumps(res, indent=2) if args.json else f"Found {len(res.get('items') or [])} image(s)")
         return 0 if res.get("ok") else 1
+
+    if action == "server":
+        from .gem_cisco_server import (
+            KVM_SERVER_PRESETS,
+            generate_ocserv_loopback_config,
+            get_shared_cisco_server,
+        )
+
+        sub_act = str(args.target or "status").strip().lower()
+        srv = get_shared_cisco_server()
+        if sub_act == "ocserv-config":
+            cfg = generate_ocserv_loopback_config()
+            print(json.dumps({"ok": True, "ocserv_conf": cfg}, indent=2) if args.json else cfg)
+            return 0
+        if sub_act == "presets":
+            out = {"ok": True, "presets": [p.__dict__ for p in KVM_SERVER_PRESETS]}
+            print(json.dumps(out, indent=2) if args.json else "\n".join(f"{p.preset_id}: {p.title} ({p.vcpus} vCPU / {p.ram_mb} MiB)" for p in KVM_SERVER_PRESETS))
+            return 0
+        if sub_act == "start":
+            st = srv.start(start_stress=bool(getattr(args, "workers", 0)), workers=getattr(args, "workers", 0) or None)
+            print(json.dumps(st, indent=2) if args.json else f"Cisco Server online: {st['restconf_url']} | CLI {st['console_endpoint']}")
+            return 0
+        if sub_act == "stop":
+            st = srv.stop()
+            print(json.dumps(st, indent=2) if args.json else "Cisco Server stopped.")
+            return 0
+        st = srv.status()
+        print(json.dumps(st, indent=2) if args.json else f"running={st['running']} host={st['host']['cpu_threads']}c/{st['host']['mem_total_mb']}MiB kvm={st['host']['kvm_hw_accel']}")
+        return 0
+
+    if action == "stress-bench":
+        import time as _time
+        from .gem_cisco_server import CiscoWorkloadEngine, probe_host_compute_power
+
+        eng = CiscoWorkloadEngine()
+        dur = max(0.25, min(15.0, float(getattr(args, "duration", 1.5) or 1.5)))
+        n_w = int(getattr(args, "workers", 0) or 0) or None
+        eng.start(workers=n_w, duration_s=dur)
+        _time.sleep(dur + 0.05)
+        snap = eng.stop()
+        out = {"ok": True, "host": probe_host_compute_power(), "dataplane": snap}
+        if args.json:
+            print(json.dumps(out, indent=2))
+        else:
+            print(
+                f"Cisco Data-Plane Stress ({snap['crypto_mode']} on {snap['workers']} threads, {snap['uptime_s']}s): "
+                f"{snap['throughput_gbps']} Gbps ({snap['throughput_mbytes_s']} MiB/s) | {snap['acl_kpps']} kPPS"
+            )
+        return 0
 
     return 1
 

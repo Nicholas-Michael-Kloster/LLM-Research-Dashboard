@@ -1,8 +1,8 @@
 {
   "contract": "gem-app-store-catalog/v1.0",
-  "epoch": 3,
+  "epoch": 4,
   "publisher": "Nuclide Research",
-  "updated_at": "2026-12-31T01:05:16Z",
+  "updated_at": "2026-12-31T01:16:10Z",
   "constitutional": {
     "advisory_only": true,
     "clinical_action_authorized": false,
@@ -94,6 +94,57 @@
       "default_on_canvas": false
     },
     {
+      "app_id": "cisco_duo",
+      "title": "Cisco Duo Security",
+      "version": "1.0.0",
+      "category": "System & Privacy",
+      "description": "Cisco Duo zero-trust MFA, hardware key enrollment, and device-trust administration console inside GEM Browser.",
+      "accent": "blue",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "cisco",
+        "duo",
+        "mfa",
+        "2fa",
+        "zero-trust",
+        "security",
+        "auth"
+      ],
+      "entry_kind": "web",
+      "launch_url": "https://admin.duosecurity.com/",
+      "launch_command": [],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "cisco_meraki",
+      "title": "Cisco Meraki",
+      "version": "1.0.0",
+      "category": "System & Privacy",
+      "description": "Cisco Meraki cloud-managed switching, wireless APs, MX security appliances, and SD-WAN portal inside GEM Browser.",
+      "accent": "blue",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "cisco",
+        "meraki",
+        "cloud",
+        "switch",
+        "firewall",
+        "mx",
+        "wifi",
+        "sd-wan"
+      ],
+      "entry_kind": "web",
+      "launch_url": "https://dashboard.meraki.com/",
+      "launch_command": [],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
       "app_id": "cisco_talos",
       "title": "Cisco Talos Intel",
       "version": "1.0.0",
@@ -113,6 +164,81 @@
       ],
       "entry_kind": "web",
       "launch_url": "https://talosintelligence.com/",
+      "launch_command": [],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "cisco_thousandeyes",
+      "title": "Cisco ThousandEyes",
+      "version": "1.0.0",
+      "category": "Development",
+      "description": "Cisco ThousandEyes global BGP route telemetry, internet outage maps, and path monitoring inside GEM Browser.",
+      "accent": "blue",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "cisco",
+        "thousandeyes",
+        "bgp",
+        "telemetry",
+        "monitoring",
+        "network",
+        "latency"
+      ],
+      "entry_kind": "web",
+      "launch_url": "https://app.thousandeyes.com/",
+      "launch_command": [],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "cisco_u",
+      "title": "Cisco U. Learning",
+      "version": "1.0.0",
+      "category": "Development",
+      "description": "Official Cisco U. interactive learning tracks for CCNA, CCNP, CCIE, cybersecurity, and network automation.",
+      "accent": "blue",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "cisco",
+        "ccna",
+        "ccnp",
+        "ccie",
+        "learning",
+        "labs",
+        "training"
+      ],
+      "entry_kind": "web",
+      "launch_url": "https://u.cisco.com/",
+      "launch_command": [],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "cisco_umbrella",
+      "title": "Cisco Umbrella",
+      "version": "1.0.0",
+      "category": "System & Privacy",
+      "description": "Cisco Umbrella cloud DNS-layer security, recursive resolver policies, and firewall console inside GEM Browser.",
+      "accent": "blue",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "cisco",
+        "umbrella",
+        "opendns",
+        "dns",
+        "firewall",
+        "security",
+        "cloud"
+      ],
+      "entry_kind": "web",
+      "launch_url": "https://dashboard.umbrella.com/",
       "launch_command": [],
       "bundle_url": "",
       "bundle_sha384": "",
@@ -367,5 +493,5 @@
       "default_on_canvas": false
     }
   ],
-  "catalog_sha384": "2d49dd07c873a931eab1fb6a3a560f0d84777b4c93ca33b24a06d1c9042c65bfc843fcd96229652f8932fdd31da824cf"
+  "catalog_sha384": "7746220bda7e784c384011ff4d2b7c76963561b1ad229f10bd24d9e8dc3103c5443c2d08deb4318b6f5767c8d03b1333"
 }

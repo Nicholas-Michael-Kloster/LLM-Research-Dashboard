@@ -10,12 +10,12 @@
   "min_python": "3.10",
   "security_advisory": false,
   "release_notes": [
-    "Cisco & Fortinet Enterprise VPNs (OpenConnect ASA/Fortinet, FortiClient VPN, OpenFortiVPN), Packet Tracer, App Center intel tools, Settings Network VPN dialogs, and Private BYOI QEMU/KVM Appliance Lab",
-    "44 official company brand logos including Cisco, Fortinet, Packet Tracer, Talos, DevNet, FortiGuard, and Fortinet Docs",
+    "Cisco Products Suite (Webex, Modeling Labs CML Free, Meraki, Duo, Umbrella, ThousandEyes, Cisco U., Packet Tracer, Talos, DevNet) + Live Cisco Virtual Server Rack (RESTCONF + IOS-XE/ASA Console + 8-Core AES-256-GCM IPsec/ACL Engine)",
+    "51 official brand emblems including full Cisco & Fortinet suites with Settings -> Network VPN and RAM-backed tmpfs BYOI QEMU/KVM lab",
     "Ubuntu-style signed GEM Software Updater with SHA-384 verification, staged apply, and automatic rollback"
   ],
-  "store_catalog_epoch": 3,
-  "store_catalog_sha384": "2d49dd07c873a931eab1fb6a3a560f0d84777b4c93ca33b24a06d1c9042c65bfc843fcd96229652f8932fdd31da824cf",
+  "store_catalog_epoch": 4,
+  "store_catalog_sha384": "7746220bda7e784c384011ff4d2b7c76963561b1ad229f10bd24d9e8dc3103c5443c2d08deb4318b6f5767c8d03b1333",
   "artifacts": {},
   "constitutional": {
     "advisory_only": true,
@@ -27,5 +27,5 @@
     "l5_agi_qualified": false,
     "tokens_used": 0
   },
-  "manifest_sha384": "6094988b1cfb0c0eeb1b9cace7906331fceb5f8f954a75d1fec0dfa4cf956833f43a7696aa876ef2b0e670904d476a89"
+  "manifest_sha384": "d4f4415fe7b130d45e220452aa27e78a63d36f79f018ab1821f2092cf0077c3f59fdf0956cc834d8134741d5123f6d25"
 }

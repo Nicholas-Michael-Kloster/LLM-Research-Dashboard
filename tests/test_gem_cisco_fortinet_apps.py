@@ -59,7 +59,7 @@ def test_netsec_module_hygiene_and_zero_redistribution_policy() -> None:
 
 
 def test_cisco_and_fortinet_built_in_apps_and_store_catalog_sealed() -> None:
-    for aid in ("cisco_vpn", "forticlient_vpn", "cisco_packet_tracer", "netsec_lab"):
+    for aid in ("cisco_vpn", "forticlient_vpn", "cisco_packet_tracer", "cisco_webex", "cisco_cml", "netsec_lab"):
         assert aid in GEM_APP_BY_ID
         assert aid in OS_DESKTOP_APP_BY_ID
         assert aid in BUILTIN_BRAND_ICON_FILES
@@ -70,16 +70,22 @@ def test_cisco_and_fortinet_built_in_apps_and_store_catalog_sealed() -> None:
             assert any(b != 0 for b in bytes(surf.get_data()))
 
     assert any(s.id == "cisco_vpn" for s in filter_app_catalog("cisco asa"))
+    assert any(s.id == "cisco_webex" for s in filter_app_catalog("webex"))
+    assert any(s.id == "cisco_cml" for s in filter_app_catalog("modeling labs"))
     assert any(s.id == "forticlient_vpn" for s in filter_app_catalog("forticlient"))
     assert any(s.id == "cisco_packet_tracer" for s in filter_app_catalog("packet tracer"))
     assert any(s.id == "netsec_lab" for s in filter_app_catalog("fortigate kvm"))
 
-    # Bundled App Center catalog contains the 4 free Cisco/Fortinet optional store apps, sealed SHA-384
+    # Bundled App Center catalog contains all 9 free Cisco/Fortinet optional store apps, sealed SHA-384
     raw = json.loads(BUNDLED_CATALOG_PATH.read_text(encoding="utf-8"))
     ver = verify_catalog_document(raw)
     assert ver["ok"] is True, ver
     store_ids = {e.app_id for e in ver["entries"]}
-    for sid in ("cisco_talos", "cisco_devnet", "fortiguard_labs", "fortinet_docs"):
+    for sid in (
+        "cisco_talos", "cisco_devnet", "cisco_meraki", "cisco_duo",
+        "cisco_umbrella", "cisco_thousandeyes", "cisco_u",
+        "fortiguard_labs", "fortinet_docs",
+    ):
         assert sid in store_ids
         assert sid in BUILTIN_BRAND_ICON_FILES
 
@@ -285,6 +291,8 @@ def test_gtk3_netsec_lab_compartment_and_show_apps_activation(tmp_path: Path, mo
         assert win.bp_stack.get_visible_child_name() == "netsec_lab"
 
         view = win.gem_netsec_lab_view
+        view.set_mode("server")
+        assert view._mode == "server"
         view.set_mode("tools")
         assert view._mode == "tools"
         view.set_mode("byoi")
@@ -292,7 +300,13 @@ def test_gtk3_netsec_lab_compartment_and_show_apps_activation(tmp_path: Path, mo
         view.set_mode("vpn")
         assert view._mode == "vpn"
 
-        # Clicking cisco_vpn / forticlient_vpn routes cleanly without crashing
+        # Clicking cisco_vpn / forticlient_vpn / cisco_webex / cisco_cml routes cleanly
+        win.activate_shell_app("cisco_cml")
+        pump(timeout=0.06)
+        assert win.bp_stack.get_visible_child_name() == "netsec_lab"
+        assert win.gem_netsec_lab_view._mode == "server"
+        win.activate_shell_app("cisco_webex")
+        pump(timeout=0.06)
         win.activate_shell_app("cisco_vpn")
         pump(timeout=0.06)
         win.activate_shell_app("forticlient_vpn")
@@ -302,3 +316,72 @@ def test_gtk3_netsec_lab_compartment_and_show_apps_activation(tmp_path: Path, mo
     finally:
         win.destroy()
         pump(timeout=0.05)
+
+
+def test_live_cisco_virtual_server_restconf_console_and_multicore_stress() -> None:
+    import socket
+    import time
+    import urllib.request
+    from caustic.gem_cisco_server import (
+        KVM_SERVER_PRESETS,
+        CiscoLabServer,
+        generate_ocserv_loopback_config,
+        probe_host_compute_power,
+        select_safe_overlay_dir,
+    )
+
+    src = Path(__file__).resolve().parents[1] / "src" / "caustic" / "gem_cisco_server.py"
+    assert "\u2014" not in src.read_text(encoding="utf-8")
+    assert len(KVM_SERVER_PRESETS) >= 5
+    host = probe_host_compute_power()
+    assert host["cpu_threads"] >= 1
+    assert select_safe_overlay_dir()["path"]
+
+    oc = generate_ocserv_loopback_config()
+    assert "listen-host = 127.0.0.1" in oc
+    assert "cisco-client-compat = true" in oc
+
+    # Boot real ephemeral loopback RESTCONF + Cisco Console server + real multi-core IPsec/ACL workload
+    srv = CiscoLabServer(restconf_port=0, console_port=0)
+    try:
+        st = srv.start(start_stress=True, workers=2)
+        assert st["running"] is True
+        assert st["loopback_only"] is True
+        assert st["restconf_url"].startswith("http://127.0.0.1:")
+
+        time.sleep(0.35)
+        with urllib.request.urlopen(st["restconf_url"] + "restconf/data/Cisco-IOS-XE-native:native", timeout=3.0) as r:
+            rc_data = json.loads(r.read().decode("utf-8"))
+        assert rc_data["Cisco-IOS-XE-native:native"]["hostname"] == "gem-cisco-asa-core01"
+
+        with urllib.request.urlopen(st["restconf_url"] + "api/telemetry/live", timeout=3.0) as r:
+            tel = json.loads(r.read().decode("utf-8"))
+        assert tel["dataplane"]["packets_classified"] > 0
+        assert tel["dataplane"]["bytes_processed"] > 0
+        assert tel["dataplane"]["throughput_gbps"] > 0.0
+
+        # Connect live TCP console and execute Cisco CLI commands
+        def _read_until_prompt(sock_obj: socket.socket) -> str:
+            buf = ""
+            while "gem-cisco-asa# " not in buf:
+                chunk = sock_obj.recv(4096)
+                if not chunk:
+                    break
+                buf += chunk.decode("utf-8", errors="replace")
+            return buf
+
+        chost, cport_s = st["console_endpoint"].rsplit(":", 1)
+        with socket.create_connection((chost, int(cport_s)), timeout=3.0) as sock:
+            sock.settimeout(2.0)
+            banner = _read_until_prompt(sock)
+            assert "gem-cisco-asa#" in banner
+            sock.sendall(b"show ip bgp summary\n")
+            resp = _read_until_prompt(sock)
+            assert "65100" in resp and "Established" in resp
+            sock.sendall(b"show crypto ipsec sa\n")
+            cresp = _read_until_prompt(sock)
+            assert "Measured Throughput" in cresp
+            sock.sendall(b"exit\n")
+    finally:
+        srv.stop()
+        assert srv.is_running is False

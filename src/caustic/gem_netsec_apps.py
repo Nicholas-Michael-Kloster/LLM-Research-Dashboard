@@ -244,6 +244,73 @@ FREE_NETSEC_TOOLS: tuple[FreeNetSecToolSpec, ...] = (
         install_hint="Download Ubuntu 64-bit .deb from netacad.com, then run: sudo apt install ./CiscoPacketTracer_*_Ubuntu_64bit.deb",
     ),
     FreeNetSecToolSpec(
+        tool_id="cisco_webex",
+        vendor="Cisco",
+        title="Cisco Webex (Meetings & Messaging)",
+        kind="collab",
+        license_note="Free Official Linux .deb & Web App",
+        description="Official Cisco Webex video meetings, messaging, and calling client (native Ubuntu .deb or instant isolated GEM Browser web app).",
+        url="https://web.webex.com/",
+        local_bins=("/opt/Webex/bin/CiscoCollabHost", "webex"),
+        install_hint="Download Linux (.DEB) from https://www.webex.com/downloads.html then run: sudo apt install ./Webex.deb",
+    ),
+    FreeNetSecToolSpec(
+        tool_id="cisco_cml",
+        vendor="Cisco",
+        title="Cisco Modeling Labs (CML Free - 5-Node Server)",
+        kind="server",
+        license_note="Free 5-node tier via Cisco Learning Network (BYOI KVM/OVA)",
+        description="Run multi-node Cisco IOSv, NX-OS, and Linux topologies on local VT-x KVM virtualization or connect to your CML server.",
+        url="https://www.cisco.com/go/cml",
+        local_bins=("qemu-system-x86_64",),
+        install_hint="Register free Cisco CCO ID at learningnetwork.cisco.com for CML Free OVA/QCOW2, then boot in GEM Server Rack / BYOI KVM.",
+    ),
+    FreeNetSecToolSpec(
+        tool_id="cisco_meraki",
+        vendor="Cisco",
+        title="Cisco Meraki Dashboard",
+        kind="cloud",
+        license_note="Free Trial / Live Sandbox Portal",
+        description="Cisco Meraki cloud-managed switching, wireless APs, MX security appliances, and SD-WAN telemetry.",
+        url="https://dashboard.meraki.com/",
+    ),
+    FreeNetSecToolSpec(
+        tool_id="cisco_duo",
+        vendor="Cisco",
+        title="Cisco Duo Security",
+        kind="security",
+        license_note="Free Tier (up to 10 users)",
+        description="Cisco Duo zero-trust MFA, hardware key enrollment, and device-trust administration console.",
+        url="https://admin.duosecurity.com/",
+    ),
+    FreeNetSecToolSpec(
+        tool_id="cisco_umbrella",
+        vendor="Cisco",
+        title="Cisco Umbrella",
+        kind="security",
+        license_note="Cloud DNS Security & Firewall Portal",
+        description="Cisco Umbrella recursive DNS security, cloud firewall policy management, and domain threat blocking.",
+        url="https://dashboard.umbrella.com/",
+    ),
+    FreeNetSecToolSpec(
+        tool_id="cisco_thousandeyes",
+        vendor="Cisco",
+        title="Cisco ThousandEyes",
+        kind="telemetry",
+        license_note="Free Trial / Global Internet Telemetry",
+        description="Cisco ThousandEyes BGP path visualization, cloud outage tracking, and synthetic endpoint telemetry.",
+        url="https://app.thousandeyes.com/",
+    ),
+    FreeNetSecToolSpec(
+        tool_id="cisco_u",
+        vendor="Cisco",
+        title="Cisco U. Learning",
+        kind="docs",
+        license_note="Free Starter Tracks & Labs",
+        description="Official Cisco engineering platform for CCNA, CCNP, CCIE, cybersecurity, and network automation labs.",
+        url="https://u.cisco.com/",
+    ),
+    FreeNetSecToolSpec(
         tool_id="cisco_talos",
         vendor="Cisco",
         title="Cisco Talos Intelligence",
@@ -861,7 +928,14 @@ def build_isolated_kvm_plan(
             "image": info.to_dict(),
         }
 
-    ov_dir = Path(overlays_dir or DEFAULT_NETLAB_OVERLAYS_DIR).expanduser()
+    if overlays_dir is not None:
+        ov_dir = Path(overlays_dir).expanduser()
+        ov_meta = {"path": str(ov_dir), "using_tmpfs_fallback": False}
+    else:
+        from .gem_cisco_server import select_safe_overlay_dir
+
+        ov_meta = select_safe_overlay_dir(DEFAULT_NETLAB_OVERLAYS_DIR)
+        ov_dir = Path(ov_meta["path"])
     safe_stem = re.sub(r"[^A-Za-z0-9._-]+", "_", base.stem)[:64] or "appliance"
     overlay_path = ov_dir / f"{safe_stem}.overlay.qcow2"
     log_disk_path = ov_dir / f"{safe_stem}.logdisk.qcow2"
@@ -934,6 +1008,7 @@ def build_isolated_kvm_plan(
         "product": info.product,
         "base_image": str(base),
         "overlay_path": str(overlay_path),
+        "using_tmpfs_overlay": bool(ov_meta.get("using_tmpfs_fallback", False)),
         "log_disk_path": str(log_disk_path) if attach_log_disk else "",
         "loopback_only": True,
         "endpoints": {
@@ -1130,9 +1205,10 @@ class GemNetSecLabView:
     """Native GEM GTK3 compartment for Cisco & Fortinet VPNs, Free Tools, & Private BYOI KVM Lab."""
 
     MODES: tuple[tuple[str, str], ...] = (
+        ("server", "Cisco Server Rack"),
         ("vpn", "Enterprise VPNs"),
-        ("tools", "Free Tools & Intel"),
-        ("byoi", "BYOI Appliance Lab"),
+        ("tools", "Cisco & Fortinet Apps"),
+        ("byoi", "BYOI KVM Lab"),
     )
 
     def __init__(
@@ -1160,7 +1236,7 @@ class GemNetSecLabView:
         self._profiles_path = Path(profiles_path or DEFAULT_VPN_PROFILES_PATH)
         self._config_path = Path(config_path or DEFAULT_NETLAB_CONFIG_PATH)
         self._destroyed = False
-        self._mode = initial_mode if initial_mode in ("vpn", "tools", "byoi") else "vpn"
+        self._mode = initial_mode if initial_mode in ("server", "vpn", "tools", "byoi") else "server"
         self._env = probe_netsec_environment()
         self._netlab_cfg = load_netlab_config(self._config_path)
         self._remote_items: list[dict[str, Any]] = []
@@ -1232,10 +1308,12 @@ class GemNetSecLabView:
         self._stack = Gtk.Stack()
         self._stack.set_transition_type(Gtk.StackTransitionType.NONE)
 
+        self._server_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
         self._vpn_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
         self._tools_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
         self._byoi_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
 
+        self._stack.add_named(self._server_box, "server")
         self._stack.add_named(self._vpn_box, "vpn")
         self._stack.add_named(self._tools_box, "tools")
         self._stack.add_named(self._byoi_box, "byoi")
@@ -1277,7 +1355,7 @@ class GemNetSecLabView:
             self._on_open_app(app_id)
 
     def set_mode(self, mode: str) -> None:
-        target = mode if mode in ("vpn", "tools", "byoi") else "vpn"
+        target = mode if mode in ("server", "vpn", "tools", "byoi") else "server"
         self._mode = target
         self._stack.set_visible_child_name(target)
         for mid, btn in self._tab_btns.items():
@@ -1306,9 +1384,157 @@ class GemNetSecLabView:
             f"Fortinet VPN: {'READY' if f_ok else 'INSTALL'} | "
             f"KVM: {'READY' if k_ok else 'INSTALL'}"
         )
+        self._build_server_tab()
         self._build_vpn_tab()
         self._build_tools_tab()
         self._build_byoi_tab()
+
+    # ---- Tab 0: Live Cisco Server Rack & Heavy Multi-Core Workload ----
+
+    def _build_server_tab(self) -> None:
+        from .gem_cisco_server import (
+            KVM_SERVER_PRESETS,
+            get_shared_cisco_server,
+            probe_host_compute_power,
+        )
+
+        Gtk = self._Gtk
+        self._clear_box(self._server_box)
+
+        srv = get_shared_cisco_server()
+        st = srv.status()
+        dp = st["dataplane"]
+        host = st["host"]
+        ov = host["overlay_storage"]
+
+        # Host compute power card
+        pwr_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        pwr_card.get_style_context().add_class("gem-netsec-card")
+        ph = Gtk.Label(xalign=0)
+        ph.set_markup(
+            f"<b>Live Host Compute &amp; Cisco Virtual Server</b>  "
+            f"<small>({host['cpu_model']} | {host['cpu_threads']} threads | "
+            f"{host['mem_total_mb'] // 1024} GiB RAM | KVM VT-x: {'ENABLED' if host['kvm_hw_accel'] else 'SOFTWARE'})</small>"
+        )
+        ph.set_line_wrap(True)
+        pwr_card.pack_start(ph, False, False, 0)
+
+        stat_line = Gtk.Label(
+            label=(
+                f"Server: {'ONLINE (127.0.0.1)' if st['running'] else 'STOPPED'}  |  "
+                f"RESTCONF: {st['restconf_url'] or 'inactive'}  |  "
+                f"Console: {st['console_endpoint'] or 'inactive'}  |  "
+                f"Load Avg: {host['load_avg'][0]} / {host['load_avg'][1]} / {host['load_avg'][2]}"
+            ),
+            xalign=0,
+        )
+        stat_line.set_line_wrap(True)
+        stat_line.get_style_context().add_class("gem-netsec-mono")
+        pwr_card.pack_start(stat_line, False, False, 0)
+
+        dp_line = Gtk.Label(
+            label=(
+                f"Data-Plane Engine ({dp['crypto_mode']}): "
+                f"{'RUNNING on ' + str(dp['workers']) + ' cores' if dp['running'] else 'IDLE'}  |  "
+                f"Throughput: {dp['throughput_gbps']} Gbps ({dp['throughput_mbytes_s']} MiB/s)  |  "
+                f"ACL Rate: {dp['acl_kpps']} kPPS ({dp['packets_classified']:,} pkts)"
+            ),
+            xalign=0,
+        )
+        dp_line.set_line_wrap(True)
+        dp_line.get_style_context().add_class("gem-netsec-mono")
+        pwr_card.pack_start(dp_line, False, False, 0)
+
+        ov_line = Gtk.Label(
+            label=f"KVM COW Overlay Target: {ov['path']} ({ov['free_mb']} MiB free | tmpfs_guard={ov['using_tmpfs_fallback']})",
+            xalign=0,
+        )
+        ov_line.set_line_wrap(True)
+        ov_line.get_style_context().add_class("gem-netsec-sub")
+        pwr_card.pack_start(ov_line, False, False, 0)
+
+        # Control buttons
+        ctrl = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+
+        def _toggle_server(*_a: Any) -> None:
+            if srv.is_running:
+                srv.stop()
+                self._emit_status("Stopped GEM Cisco Virtual Server.")
+            else:
+                res = srv.start(start_stress=False)
+                self._emit_status(f"Cisco Virtual Server online: {res['restconf_url']} (CLI {res['console_endpoint']})")
+            self._build_server_tab()
+            self._server_box.show_all()
+
+        b_srv = Gtk.Button(label="Stop Cisco Server" if st["running"] else "Start Live Cisco Server")
+        b_srv.get_style_context().add_class("gem-netsec-btn-pink" if st["running"] else "gem-netsec-btn")
+        b_srv.connect("clicked", _toggle_server)
+        ctrl.pack_start(b_srv, False, False, 0)
+
+        def _toggle_stress(*_a: Any) -> None:
+            if not srv.is_running:
+                srv.start(start_stress=True, workers=host["cpu_threads"])
+                self._emit_status(f"Started Cisco Server + {host['cpu_threads']}-thread IPsec/ACL data-plane benchmark.")
+            elif srv.workload.is_running:
+                snap = srv.workload.stop()
+                self._emit_status(f"Stopped workload: {snap['throughput_gbps']} Gbps ({snap['packets_classified']:,} pkts).")
+            else:
+                snap = srv.workload.start(workers=host["cpu_threads"])
+                self._emit_status(f"Running real {snap['workers']}-core {snap['crypto_mode']} + ACL stress benchmark.")
+            self._build_server_tab()
+            self._server_box.show_all()
+
+        b_str = Gtk.Button(
+            label="Stop Multi-Core Load" if dp["running"] else f"Run {host['cpu_threads']}-Core IPsec/ACL Load"
+        )
+        b_str.get_style_context().add_class("gem-netsec-btn-pink")
+        b_str.connect("clicked", _toggle_stress)
+        ctrl.pack_start(b_str, False, False, 0)
+
+        if st["running"]:
+            b_ui = Gtk.Button(label="Open RESTCONF Dashboard")
+            b_ui.get_style_context().add_class("gem-netsec-btn")
+            b_ui.connect("clicked", lambda *_: self._open_web(st["restconf_url"]))
+            ctrl.pack_start(b_ui, False, False, 0)
+
+            c_host, c_port = st["console_endpoint"].rsplit(":", 1)
+            b_cli = Gtk.Button(label="Open Cisco CLI Console")
+            b_cli.get_style_context().add_class("gem-netsec-btn-ghost")
+            b_cli.connect(
+                "clicked",
+                lambda *_: self._open_vte("Cisco ASA/IOS-XE Console", f"nc {c_host} {c_port}"),
+            )
+            ctrl.pack_start(b_cli, False, False, 0)
+
+        pwr_card.pack_start(ctrl, False, False, 4)
+        self._server_box.pack_start(pwr_card, False, False, 0)
+
+        # Enterprise KVM Heavy Server Presets
+        preset_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        preset_card.get_style_context().add_class("gem-netsec-card")
+        prh = Gtk.Label(xalign=0)
+        prh.set_markup("<b>Heavyweight Cisco &amp; Fortinet KVM Server Profiles (VT-x / RAM-Disk Protected)</b>")
+        preset_card.pack_start(prh, False, False, 0)
+
+        for preset in KVM_SERVER_PRESETS:
+            row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+            info_lbl = Gtk.Label(
+                label=(
+                    f"{preset.title}  [{preset.vcpus} vCPU / {preset.ram_mb // 1024} GiB RAM | "
+                    f"127.0.0.1:{preset.https_port}] - {preset.license_note}"
+                ),
+                xalign=0,
+            )
+            info_lbl.set_line_wrap(True)
+            info_lbl.get_style_context().add_class("gem-netsec-sub")
+            b_byoi = Gtk.Button(label="Configure in BYOI KVM")
+            b_byoi.get_style_context().add_class("gem-netsec-btn-ghost")
+            b_byoi.connect("clicked", lambda *_: self.set_mode("byoi"))
+            row.pack_start(info_lbl, True, True, 0)
+            row.pack_end(b_byoi, False, False, 0)
+            preset_card.pack_start(row, False, False, 2)
+
+        self._server_box.pack_start(preset_card, False, False, 0)
 
     # ---- Tab 1: Enterprise VPNs ----
 

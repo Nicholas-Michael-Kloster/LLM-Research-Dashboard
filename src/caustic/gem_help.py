@@ -2279,6 +2279,8 @@ F1_CONTEXT_MAP: dict[str, str] = {
     "cisco_vpn": "run-security-fuzzer-and-intercept",
     "forticlient_vpn": "run-security-fuzzer-and-intercept",
     "cisco_packet_tracer": "apps-directory-reference",
+    "cisco_webex": "use-loopback-voice-and-video-comms",
+    "cisco_cml": "defense-security-4-pillars",
     "netsec_lab": "defense-security-4-pillars",
     "transmission": "apps-directory-reference",
     "vim": "configure-lume-accessibility",

@@ -3483,6 +3483,12 @@ class CausticWindow(Gtk.ApplicationWindow):
         from .gem_os_apps_suite import OS_DESKTOP_APP_BY_ID, launch_host_os_app, probe_os_app_availability
         os_spec = OS_DESKTOP_APP_BY_ID.get(aid)
         if os_spec is not None and not os_spec.native_page:
+            if aid == "cisco_cml":
+                self.activate_shell_app("netsec_lab")
+                if hasattr(self, "gem_netsec_lab_view"):
+                    self.gem_netsec_lab_view.set_mode("server")
+                self._set_research_status("Opened GEM Cisco Server Rack (Live RESTCONF/CLI + CML KVM Presets).")
+                return
             if aid in ("cisco_vpn", "forticlient_vpn"):
                 probe = probe_os_app_availability(os_spec)
                 if not probe.get("installed"):

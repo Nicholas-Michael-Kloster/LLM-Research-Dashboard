@@ -162,11 +162,11 @@ _CATEGORY_RULES: tuple[tuple[str, frozenset[str]], ...] = (
     ),
     (
         "Productivity",
-        frozenset({"files", "clock", "calendar", "excel", "libreoffice", "doc_viewer", "fonts", "characters", "wordchart", "decks", "publisher", "first_word", "artline", "draw", "scan"}),
+        frozenset({"files", "clock", "calendar", "excel", "libreoffice", "doc_viewer", "fonts", "characters", "wordchart", "decks", "publisher", "first_word", "artline", "draw", "scan", "cisco_webex"}),
     ),
     (
         "Development",
-        frozenset({"terminal", "github", "antigravity", "claude", "codex", "ablation", "vim", "htop", "sid_debug", "vdi", "dr_suite", "action:gemz_os", "idea_vault", "os_apps", "app_library", "cisco_packet_tracer"}),
+        frozenset({"terminal", "github", "antigravity", "claude", "codex", "ablation", "vim", "htop", "sid_debug", "vdi", "dr_suite", "action:gemz_os", "idea_vault", "os_apps", "app_library", "cisco_packet_tracer", "cisco_cml"}),
     ),
     (
         "AI & Web",
@@ -188,6 +188,8 @@ FEATURED_APP_IDS: tuple[str, ...] = (
     "github",
     "model_safety",
     "netsec_lab",
+    "cisco_webex",
+    "cisco_cml",
     "cisco_vpn",
     "forticlient_vpn",
     "software_updater",
