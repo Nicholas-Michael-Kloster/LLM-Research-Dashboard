@@ -1061,16 +1061,18 @@ GEM_APP_CATALOG: tuple[GemAppSpec, ...] = (
     ),
     GemAppSpec(
         id="live_monitor",
-        label="Live Monitor",
+        label="VTG Telemetry",
         page=2,
         accent="blue",
         category="app",
         keywords=(
-            "live", "monitor", "telemetry", "resources", "cpu", "ram", "disk",
-            "network", "floppy", "vault", "usb", "thermal", "battery", "dri",
+            "vtg", "visual", "telemetry", "graphics", "flight", "orbit", "earth",
+            "globe", "radar", "beacons", "cpm", "core3", "silicon", "live",
+            "monitor", "resources", "cpu", "ram", "disk", "network", "floppy",
+            "vault", "thermal", "dri",
         ),
-        cli_hint="gem-live-monitor",
-        description="Live Process, Hardware Telemetry, Floppy & Vault Monitor with Presentation Team 1990 and Obsidian Slate themes.",
+        cli_hint="gem-vtg",
+        description="VTG (Visual Telemetry Graphics) Baseline on GEM-N: GPU Planetary Flight Deck, Orbital 3D Earth, 12-Service Radar, 9-Sister Beacons, CP/M 2.2 CSPC & Live Panels.",
         supports_popout=True,
     ),
     GemAppSpec(

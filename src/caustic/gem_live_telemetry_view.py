@@ -250,11 +250,11 @@ class GemLiveMonitorView:
         title.get_style_context().add_class("gem-draft-kicker")
         hdr.pack_start(title, True, True, 0)
 
-        btn_flight = Gtk.Button(label="Flight Simulator (GPU)")
+        btn_flight = Gtk.Button(label="VTG Flight Deck (GPU)")
         btn_flight.set_relief(Gtk.ReliefStyle.NONE)
         btn_flight.set_can_focus(False)
         btn_flight.get_style_context().add_class("burp-chip-flat-toggle")
-        btn_flight.set_tooltip_text("Return to ultra-high-res OpenGL 4.6 Planetary Flight Simulator & Orbital Earth telemetry")
+        btn_flight.set_tooltip_text("Return to live GEM VTG Visual Telemetry Cockpit & Orbital 3D Earth")
         btn_flight.connect("clicked", lambda *_: self.show_flight_simulator())
         hdr.pack_end(btn_flight, False, False, 0)
 

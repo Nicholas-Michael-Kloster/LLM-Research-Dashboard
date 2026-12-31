@@ -4951,6 +4951,16 @@ def build_parser() -> argparse.ArgumentParser:
     st_flt.add_argument("--core3-vtx", action="store_true", help="Engage reboot-volatile Physical Core 3 Intel VT-x Ring-0 KVM coprocessor on startup.")
     st_flt.add_argument("--bench-core3", action="store_true", help="Run Physical Core 3 AVX-512F + optional VT-x Ring-0 silicon proof headlessly and exit.")
     st_flt.add_argument("--cpm-pack", action="store_true", help="Build/verify CP/M 2.2 CSPC compressed planetary cartridge + 8080 boot receipt and exit.")
+    st_flt.add_argument(
+        "--focus",
+        default="all",
+        choices=["all", "zoe", "gemma", "tosi", "mono", "tetra", "eliza", "sage", "flora", "lumen"],
+        help="Initial 9-Sister VTG beacon lock.",
+    )
+    st_flt.add_argument("--probe-ai", action="store_true", help="Trigger live 0-cloud-token local AI / Zoe 17-Eq metacognition probe.")
+    st_flt.add_argument("--vtg-snapshot", action="store_true", help="Collect & seal a live VTG Visual Telemetry multi-feed snapshot and exit.")
+    st_flt.add_argument("--vtg-cmd", default="", help="Send an advisory VTG bridge command (set_mode|focus_beacon|set_quality|set_time|probe_ai|toggle_drs|toggle_hud|engage_core3|capture_frame) to the live cockpit.")
+    st_flt.add_argument("--vtg-params", default="{}", help="Optional JSON object of parameters for --vtg-cmd.")
     st_flt.add_argument("--screenshot", default="", help="Capture composite GPU + Glass-Cockpit HUD PNG to path and exit.")
     st_flt.add_argument("--delay-ms", type=int, default=1500, help="Delay before --screenshot capture.")
     st_flt.add_argument("--json", action="store_true")
@@ -9963,6 +9973,49 @@ def cmd_flight_sim(args: argparse.Namespace) -> int:
         run_core3_silicon_benchmark,
         run_core3_vtx_ring0_coprocessor,
     )
+    from .gem_vtg_telemetry import (
+        build_vtg_snapshot,
+        run_live_local_ai_metacog_probe,
+        send_vtg_bridge_command,
+        write_vtg_bridge_state,
+    )
+
+    vtg_cmd_act = str(getattr(args, "vtg_cmd", "") or "").strip()
+    if vtg_cmd_act:
+        raw_p = str(getattr(args, "vtg_params", "{}") or "{}")
+        try:
+            params = json.loads(raw_p) if raw_p.strip() else {}
+            if not isinstance(params, dict):
+                params = {}
+        except Exception:
+            params = {}
+        rcpt = send_vtg_bridge_command(vtg_cmd_act, params, sender="cli")
+        if getattr(args, "json", False):
+            print(json.dumps(rcpt, indent=2, ensure_ascii=True))
+        else:
+            print(f"VTG CMD [{vtg_cmd_act}]: ok={rcpt.get('ok')} cmd_id={rcpt.get('cmd_id', '')} sha384={str(rcpt.get('sha384') or '')[:16]}")
+        return 0 if rcpt.get("ok") else 1
+
+    if getattr(args, "vtg_snapshot", False):
+        probe_res = run_live_local_ai_metacog_probe() if getattr(args, "probe_ai", False) else None
+        snap = build_vtg_snapshot(
+            last_ai_probe=probe_res,
+            focus_beacon=str(getattr(args, "focus", "all") or "all"),
+        )
+        write_vtg_bridge_state(snap)
+        if getattr(args, "json", False):
+            print(json.dumps(snap, indent=2, ensure_ascii=True))
+        else:
+            srv = snap["services"]
+            gpuc = snap["gpu_clocks"]
+            meta = snap["metacognition"]
+            print(
+                f"GEM VTG Snapshot | SRV {srv['up_count']}/{srv['total_count']} ({srv['avg_rtt_ms']}ms) | "
+                f"GPU {gpuc['effective_mhz']}/{gpuc['rp0_mhz']}MHz | Rooms {snap['honeycomb']['total_rooms']} | "
+                f"A_tau={meta['a_tau']} Phi_4={meta['phi4']:.3f} [{meta['source']}] | "
+                f"{snap['nmea_vtg']} | sha384={snap['sha384'][:16]}"
+            )
+        return 0 if snap.get("ok") else 1
 
     if getattr(args, "cpm_pack", False):
         _tex, rcpt = build_or_load_cpm_flight_cartridge(force_rebuild=True, target_cpu=3)
@@ -10012,6 +10065,8 @@ def cmd_flight_sim(args: argparse.Namespace) -> int:
         fullscreen=bool(getattr(args, "fullscreen", False)),
         engage_vtx=bool(getattr(args, "core3_vtx", False)),
         auto_drs=not bool(getattr(args, "no_drs", False)),
+        focus_beacon=str(getattr(args, "focus", "all") or "all"),
+        probe_ai=bool(getattr(args, "probe_ai", False)),
         screenshot_out=str(getattr(args, "screenshot", "") or "") or None,
         screenshot_delay_ms=int(getattr(args, "delay_ms", 1500) or 1500),
     )

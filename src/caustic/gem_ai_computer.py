@@ -1731,6 +1731,19 @@ class GemComputerKernel:
                 kind=str(p.get("kind") or "beacon"),
                 actor=actor,
             )
+        if v == "vtg_status":
+            from .gem_vtg_telemetry import build_vtg_snapshot, read_vtg_bridge_state
+
+            live = read_vtg_bridge_state()
+            if live.get("ok") and live.get("live"):
+                return {"ok": True, "source": "live_bridge", "vtg": live}
+            return {"ok": True, "source": "fresh_snapshot", "vtg": build_vtg_snapshot()}
+        if v == "vtg_cmd":
+            from .gem_vtg_telemetry import send_vtg_bridge_command
+
+            sub_act = str(p.get("action") or p.get("vtg_action") or "")
+            sub_params = p.get("params") if isinstance(p.get("params"), Mapping) else {}
+            return send_vtg_bridge_command(sub_act, sub_params, sender=f"gem_computer:{actor}")
         return {"ok": False, "error": f"Unhandled verb: {v}"}
 
 

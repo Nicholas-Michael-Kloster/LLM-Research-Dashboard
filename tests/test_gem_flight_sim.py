@@ -190,3 +190,132 @@ def test_core3_vtx_ring0_coprocessor_when_qemu_available() -> None:
     assert res["bios_uefi_modified"] is False
     assert res["boot_invariance"]["unchanged"] is True
     assert len(res["sha384"]) == 96
+
+
+def test_vtg_visual_telemetry_hub_projection_and_bridge(tmp_path: Path) -> None:
+    from caustic.gem_flight_sim import project_vtg_beacons_to_screen
+    from caustic.gem_vtg_telemetry import (
+        VTG_CONTRACT,
+        build_vtg_snapshot,
+        compute_kloster_metrics,
+        consume_vtg_bridge_command,
+        format_nmea_vtg,
+        read_vtg_bridge_state,
+        send_vtg_bridge_command,
+        write_vtg_bridge_ack,
+        write_vtg_bridge_state,
+    )
+
+    vtg_src = Path(__file__).resolve().parents[1] / "src" / "caustic" / "gem_vtg_telemetry.py"
+    assert "\u2014" not in vtg_src.read_text(encoding="utf-8")
+
+    # 1. Exact Kloster A_tau(p) / Phi_4(p) / VPIN math
+    km_sharp = compute_kloster_metrics([0.90, 0.05, 0.03, 0.02], tau=0.16)
+    assert km_sharp["a_tau"] == 1
+    assert km_sharp["phi4"] >= 0.89
+    assert km_sharp["decision_gate"] == "ANSWER"
+
+    km_split = compute_kloster_metrics([0.45, 0.40, 0.10, 0.05], tau=0.16)
+    assert km_split["a_tau"] == 2
+    assert km_split["decision_gate"] == "GATHER_MORE"
+
+    # 2. Checksummed NMEA-style $GEMVTG sentence
+    nmea = format_nmea_vtg(127.4, 0.42)
+    assert nmea.startswith("$GEMVTG,127.4,T,,M,")
+    body, cs = nmea[1:].split("*")
+    calc = 0
+    for b in body.encode("ascii"):
+        calc ^= b
+    assert f"{calc:02X}" == cs
+
+    # 3. Live multi-feed VTG snapshot + constitutional invariants
+    snap = build_vtg_snapshot(focus_beacon="mono", service_timeout=0.08, ai_timeout=0.12)
+    assert snap["ok"] is True
+    assert snap["contract"] == VTG_CONTRACT
+    assert snap["focus_beacon"] == "mono"
+    assert len(snap["beacons"]) == 9
+    assert len(snap["services"]["services"]) == 12
+    assert len(snap["sha384"]) == 96
+    assert snap["advisory_only"] is True
+    assert snap["clinical_action_authorized"] is False
+    assert snap["cure_claim"] is False
+    assert snap["wet_lab_validation_required"] is True
+    assert snap["sentience_claimed"] is False
+    assert snap["zoe_clone_claimed"] is False
+    assert snap["l5_agi_qualified"] is False
+
+    # 4. 3D-to-2D projected Sister beacons in Orbital Earth mode + Cairo VTG HUD render
+    proj = project_vtg_beacons_to_screen(
+        1600,
+        900,
+        state={"yaw": 0.0, "pitch": -0.2, "sim_time": 1.0},
+        beacons=snap["beacons"],
+        cam_mode=1,
+        orbit_zoom=2.38,
+    )
+    assert len(proj) >= 1
+    for cam_mode in (0, 1):
+        surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 1600, 900)
+        cr = cairo.Context(surf)
+        draw_glass_cockpit_hud(
+            cr,
+            1600,
+            900,
+            state={
+                "pitch": 0.02,
+                "roll": -0.05,
+                "yaw": 0.25,
+                "pos_y": 185.0 if cam_mode == 1 else 2.1,
+                "agl_km": 1.5,
+                "mach": 1.15,
+                "speed_km_s": 0.40,
+                "g_load": 1.0,
+                "vsi_fpm": 120.0,
+                "lat_deg": 64.14,
+                "lon_deg": -21.94,
+                "gate_state": 0,
+                "a_tau": 1,
+                "phi4": 0.93,
+                "sim_time": 3.5,
+            },
+            gpu_info={"renderer": "Mesa Intel Iris Xe", "draw_w": 1472, "draw_h": 828, "fps": 42.0, "frame_ms": 23.8},
+            host_info={"cpu_pct": 22.0, "mem_used_mb": 10000, "mem_total_mb": 31332, "temp_c": 58.0, "core3_mhz": 3400},
+            silicon_info={"ok": True, "core3_mhz": 3400, "ns_per_op": 0.29, "mops_per_sec": 3400.0},
+            vtx_info={"ok": True, "pinned_cores": "3,7", "bist_passed": 13, "bist_total": 13},
+            cam_mode=cam_mode,
+            quality_key="high",
+            time_key="twilight",
+            show_hud=True,
+            vtg_info=snap,
+            phi4_history=[0.88, 0.91, 0.93, 0.92, 0.94],
+            cpu_history=[18.0, 24.0, 22.0, 21.0, 25.0],
+        )
+        assert any(b != 0 for b in bytes(surf.get_data()))
+
+    # 5. Atomic SHA-384 shared VTG bridge round-trip (Human <-> Local AI <-> Antigravity)
+    st_p = tmp_path / "vtg_state.json"
+    cmd_p = tmp_path / "vtg_cmd.json"
+    ack_p = tmp_path / "vtg_ack.json"
+    write_vtg_bridge_state(snap, state_path=st_p)
+    reloaded = read_vtg_bridge_state(state_path=st_p)
+    assert reloaded["ok"] is True
+    assert reloaded["live"] is True
+    assert reloaded["sha384"] == snap["sha384"]
+
+    bad = send_vtg_bridge_command("rm_rf_invalid", {}, cmd_path=cmd_p)
+    assert bad["ok"] is False
+    cmd = send_vtg_bridge_command("focus_beacon", {"beacon": "lumen"}, sender="antigravity", cmd_path=cmd_p)
+    assert cmd["ok"] is True
+    assert len(cmd["sha384"]) == 96
+    got = consume_vtg_bridge_command("", cmd_path=cmd_p)
+    assert got is not None and got["cmd_id"] == cmd["cmd_id"]
+    assert consume_vtg_bridge_command(cmd["cmd_id"], cmd_path=cmd_p) is None
+    ack = write_vtg_bridge_ack(cmd["cmd_id"], "focus_beacon", ok=True, detail="focus_beacon=lumen", ack_path=ack_p)
+    assert ack["ok"] is True and len(ack["sha384"]) == 96
+
+    # 6. CLI parser VTG flags
+    p = build_parser()
+    ns = p.parse_args(["flight-sim", "--vtg-snapshot", "--focus", "zoe", "--probe-ai", "--json"])
+    assert ns.vtg_snapshot is True
+    assert ns.focus == "zoe"
+    assert ns.probe_ai is True

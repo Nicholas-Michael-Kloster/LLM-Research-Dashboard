@@ -47,6 +47,19 @@ import time
 from typing import Any, Callable, Mapping
 
 from .ccpm_kernel import canonical_sha384, constitutional_metadata
+from .gem_vtg_telemetry import (
+    VTG_BEACON_BY_ID,
+    VTG_BEACON_ORDER,
+    VTG_CONTRACT,
+    VTG_SISTER_BEACONS,
+    VtgTelemetryHub,
+    build_vtg_snapshot,
+    consume_vtg_bridge_command,
+    format_nmea_vtg,
+    read_gpu_freq_info,
+    write_vtg_bridge_ack,
+    write_vtg_bridge_state,
+)
 
 FLIGHT_SIM_CONTRACT: str = "gem-gpu-planetary-flight-sim/v1.0"
 FLIGHT_CPM_CARTRIDGE_CONTRACT: str = "gem-cpm22-cspc-flight-cartridge/v2.0"
@@ -1080,6 +1093,9 @@ uniform int   u_shadows;
 uniform int   u_ao;
 uniform int   u_detail_oct;
 uniform vec4  u_telemetry;    // x=cpu(0..1), y=phi4(0..1), z=a_tau, w=gate(0/1/2)
+uniform vec4  u_vtg_env;      // x=gpu_boost(0..1), y=srv_health(0..1), z=vpin(0..1), w=projector_online(0/1)
+uniform vec4  u_vtg_beacons[9]; // xyz=unit_sphere_pos, w=signed intensity (<0 means alert)
+uniform int   u_vtg_focus_idx;  // -1=all, 0..8=focused Sister index
 
 const float PI = 3.14159265359;
 const float INV_TILE = 0.015625; // 1 / 64.0 km seamless planetary tile
@@ -1174,7 +1190,7 @@ void getSunAndPalette(out vec3 sunDir, out vec3 sunCol, out vec3 skyZenith, out 
         skyHorizon = vec3(0.11, 0.35, 0.54);
         auroraStr = 1.10;
     }
-    auroraStr *= (0.76 + 0.54 * u_telemetry.y);
+    auroraStr *= (0.76 + 0.54 * u_telemetry.y + 0.16 * u_vtg_env.x);
 }
 
 // Fast Starfield + Milky Way Ribbon (1 texture lookup + 1 hash)
@@ -1324,12 +1340,12 @@ vec4 raymarchClouds(vec3 ro, vec3 rd, float tLimit, vec3 sunDir, vec3 sunCol, ve
     return vec4(lightAcc * horizonFade, (1.0 - trans) * horizonFade);
 }
 
-// 3D Holographic Halbwachs Flight-Corridor Telemetry Rings
+// 3D Holographic Halbwachs Flight-Corridor Telemetry Rings + Live VTG Beacon Spires
 vec3 renderTelemetryGates(vec3 ro, vec3 rd, float maxT) {
     vec3 glow = vec3(0.0);
     vec3 gateCol = vec3(0.18, 0.88, 0.84);
-    if (u_telemetry.w > 1.5) gateCol = vec3(0.98, 0.44, 0.52);
-    else if (u_telemetry.w > 0.5) gateCol = vec3(0.98, 0.76, 0.28);
+    if (u_telemetry.w > 1.5 || u_vtg_env.y < 0.70) gateCol = vec3(0.98, 0.44, 0.52);
+    else if (u_telemetry.w > 0.5 || u_vtg_env.y < 0.99) gateCol = vec3(0.98, 0.76, 0.28);
 
     float zBase = floor(ro.z / 22.0) * 22.0;
     for (int i = 1; i <= 3; ++i) {
@@ -1345,8 +1361,16 @@ vec3 renderTelemetryGates(vec3 ro, vec3 rd, float maxT) {
         float ringDist = abs(r - 1.65);
         float ring = exp(-ringDist * 14.5) * 0.88 + exp(-ringDist * 3.5) * 0.16;
         float ang = atan(d.y, d.x);
-        float seg = smoothstep(0.15, 0.55, abs(sin(ang * 6.0 + u_time * 1.4)));
+        float seg = smoothstep(0.15, 0.55, abs(sin(ang * 6.0 + u_time * (1.2 + u_vtg_env.x))));
         glow += gateCol * ring * (0.48 + 0.52 * seg) * exp(-t * 0.021);
+
+        // Vertical VTG Optical Beacon Spire flanking each gate (height tracks live GPU/service pulse)
+        float bx = cx + ((i == 2) ? -3.4 : 3.4);
+        float dxBeam = abs(hit.x - bx);
+        float beamMask = smoothstep(-0.3, 0.3, hit.y - (cy - 1.5)) * smoothstep(3.8, 0.6, hit.y - cy);
+        float beam = (exp(-dxBeam * 22.0) * 0.72 + exp(-dxBeam * 5.5) * 0.14) * beamMask;
+        vec3 spireCol = (u_vtg_focus_idx >= 0 && i == 1) ? vec3(0.98, 0.75, 0.24) : vec3(0.22, 0.78, 0.99);
+        glow += spireCol * beam * (0.65 + 0.35 * sin(u_time * 3.0 + float(i))) * exp(-t * 0.018);
     }
     return glow;
 }
@@ -1490,6 +1514,26 @@ vec3 renderOrbitalEarth(vec2 uv) {
             vec3 aurCol = mix(vec3(0.18, 0.94, 0.78), vec3(0.66, 0.54, 0.99), smoothstep(0.84, 0.93, lat));
             surf += aurCol * auroraRing * auroraWave * (0.48 + 0.88 * nightMask) * (0.72 + 0.50 * u_telemetry.y);
 
+            // Live 9-Sister VTG Geodesic Beacons + Animated Telemetry Radar Ripples on Earth Surface
+            for (int bi = 0; bi < 9; ++bi) {
+                vec4 bVec = u_vtg_beacons[bi];
+                float bW = abs(bVec.w);
+                if (bW < 0.01) continue;
+                float bd = length(sp - bVec.xyz);
+                if (bd < 0.24) {
+                    bool isFoc = (u_vtg_focus_idx == bi);
+                    bool isAlert = (bVec.w < 0.0);
+                    float core = exp(-bd * (isFoc ? 48.0 : 72.0));
+                    float pulsePhase = fract(u_time * (isFoc ? 0.65 : 0.38) + float(bi) * 0.13);
+                    float rippleR = 0.015 + pulsePhase * (isFoc ? 0.15 : 0.095);
+                    float ripple = exp(-abs(bd - rippleR) * 115.0) * (1.0 - pulsePhase);
+                    vec3 bCol = isAlert ? vec3(0.99, 0.34, 0.48)
+                                : (isFoc ? vec3(0.99, 0.78, 0.22)
+                                         : mix(vec3(0.18, 0.88, 0.82), vec3(0.24, 0.74, 0.99), clamp(bW, 0.0, 1.0)));
+                    surf += bCol * (core * (isFoc ? 3.2 : 1.9) + ripple * (isFoc ? 2.2 : 1.2)) * (0.65 + 0.55 * bW);
+                }
+            }
+
             // Fresnel Atmospheric Rim In-Scattering
             float fresnel = pow(1.0 - max(dot(N, -rd), 0.0), 3.5);
             vec3 atmoRim = mix(vec3(0.14, 0.54, 0.99), vec3(0.22, 0.86, 0.96), 0.45);
@@ -1529,9 +1573,10 @@ vec3 renderOrbitalEarth(vec2 uv) {
             float dRing = abs(length(rp) - 1.24);
             float line = exp(-dRing * 210.0) * 0.68 + exp(-dRing * 45.0) * 0.13;
             float ang = atan(rp.z, rp.x);
-            float sat = exp(-pow(sin((ang - u_time * 0.65) * 0.5), 2.0) * 280.0);
-            vec3 ringTint = (u_telemetry.w > 1.5) ? vec3(0.98, 0.44, 0.52) : vec3(0.22, 0.80, 0.98);
-            col += ringTint * (line * 0.72 + sat * exp(-dRing * 60.0) * 2.4);
+            float sat = exp(-pow(sin((ang - u_time * (0.55 + 0.45 * u_vtg_env.x)) * 0.5), 2.0) * 280.0);
+            vec3 ringTint = (u_telemetry.w > 1.5 || u_vtg_env.y < 0.75) ? vec3(0.98, 0.44, 0.52)
+                            : ((u_vtg_env.y < 0.99) ? vec3(0.98, 0.76, 0.28) : vec3(0.22, 0.82, 0.98));
+            col += ringTint * (line * 0.76 + sat * exp(-dRing * 60.0) * 2.5);
         }
     }
     return col;
@@ -1828,27 +1873,160 @@ def _read_live_host_snapshot(prev_cpu: tuple[int, int] | None) -> tuple[dict[str
 # Ultra-Fast PyCairo Vector Glass-Cockpit Avionics HUD (~1.5 ms, Dirty-Rect)
 # ---------------------------------------------------------------------------
 
+def project_vtg_beacons_to_screen(
+    w: int,
+    h: int,
+    *,
+    state: Mapping[str, Any],
+    beacons: list[Mapping[str, Any]],
+    cam_mode: int,
+    look_yaw: float = 0.0,
+    look_pitch: float = 0.0,
+    orbit_zoom: float = 2.38,
+) -> list[dict[str, Any]]:
+    """Deterministically project live 9-Sister VTG beacons onto 2D viewport pixel coordinates."""
+    if w < 320 or h < 200 or not beacons:
+        return []
+    aspect = float(w) / max(1.0, float(h))
+    sim_t = float(state.get("sim_time", 0.0))
+    out: list[dict[str, Any]] = []
+
+    if cam_mode == 1:
+        # Match GLSL renderOrbitalEarth camera exactly
+        orbit_r = max(1.42, min(4.6, float(orbit_zoom)))
+        yaw = float(state.get("yaw", 0.0)) + float(look_yaw) + sim_t * 0.032
+        pitch = max(-1.25, min(1.25, float(state.get("pitch", -0.35)) + float(look_pitch)))
+        rox = orbit_r * math.cos(pitch) * math.sin(yaw)
+        roy = orbit_r * math.sin(pitch)
+        roz = orbit_r * math.cos(pitch) * math.cos(yaw)
+        rlen = math.sqrt(rox * rox + roy * roy + roz * roz) or 1.0
+        fx, fy, fz = -rox / rlen, -roy / rlen, -roz / rlen
+        # right = normalize(cross(fwd, (0,1,0))) = (-fz, 0, fx)
+        rx0, ry0, rz0 = -fz, 0.0, fx
+        r0len = math.sqrt(rx0 * rx0 + rz0 * rz0) or 1.0
+        rx, ry, rz = rx0 / r0len, 0.0, rz0 / r0len
+        # up = cross(right, fwd)
+        ux = ry * fz - rz * fy
+        uy = rz * fx - rx * fz
+        uz = rx * fy - ry * fx
+
+        # Inverse of sp.xz = rot2(sim_t * 0.014) * N.xz -> N.xz = rot2(-sim_t * 0.014) * sp.xz
+        spin = -sim_t * 0.014
+        cs, sn = math.cos(spin), math.sin(spin)
+
+        for b in beacons:
+            sxyz = b.get("sphere_xyz") or [0.0, 1.0, 0.0]
+            bx0, by0, bz0 = float(sxyz[0]), float(sxyz[1]), float(sxyz[2])
+            nx = cs * bx0 - sn * bz0
+            ny = by0
+            nz = sn * bx0 + cs * bz0
+            # Front hemisphere visibility test: dot(N, ro - N) > 0.06
+            vx, vy, vz = nx - rox, ny - roy, nz - roz
+            facing = nx * (-vx) + ny * (-vy) + nz * (-vz)
+            if facing <= 0.08:
+                continue
+            z_cam = vx * fx + vy * fy + vz * fz
+            if z_cam <= 0.05:
+                continue
+            x_cam = vx * rx + vy * ry + vz * rz
+            y_cam = vx * ux + vy * uy + vz * uz
+            px = (x_cam / z_cam) * 1.75
+            py = (y_cam / z_cam) * 1.75
+            u_sc = 0.5 + 0.5 * (px / aspect)
+            v_sc = 0.5 - 0.5 * py  # Cairo Y=0 at top, GLSL v_uv.y=0 at bottom
+            sx = u_sc * w
+            sy = v_sc * h
+            if 48.0 <= sx <= (w - 48.0) and 64.0 <= sy <= (h - 54.0):
+                out.append(
+                    {
+                        "id": str(b.get("id") or ""),
+                        "name": str(b.get("name") or ""),
+                        "room_count": int(b.get("room_count", 0)),
+                        "status": str(b.get("status") or "NOMINAL"),
+                        "focused": bool(b.get("focused", False)),
+                        "rgb": list(b.get("rgb") or [0.22, 0.74, 0.97]),
+                        "sx": round(sx, 1),
+                        "sy": round(sy, 1),
+                        "dist_km": round(z_cam * 6371.0, 0),
+                    }
+                )
+    else:
+        # Cockpit mode: project focused Sister (or nearest active corridor Sister) ahead
+        ro_x = float(state.get("pos_x", 0.0))
+        ro_y = float(state.get("pos_y", 1.95))
+        ro_z = float(state.get("pos_z", 0.0))
+        pitch = float(state.get("pitch", 0.0)) + float(look_pitch)
+        roll = float(state.get("roll", 0.0))
+        yaw = float(state.get("yaw", 0.0)) + float(look_yaw)
+        fx = math.sin(yaw) * math.cos(pitch)
+        fy = math.sin(pitch)
+        fz = math.cos(yaw) * math.cos(pitch)
+        r0x, r0y, r0z = fz, 0.0, -fx
+        r0l = math.sqrt(r0x * r0x + r0z * r0z) or 1.0
+        r0x, r0z = r0x / r0l, r0z / r0l
+        u0x = fy * r0z - fz * r0y
+        u0y = fz * r0x - fx * r0z
+        u0z = fx * r0y - fy * r0x
+        cr, sr = math.cos(roll), math.sin(roll)
+        rx, ry, rz = r0x * cr + u0x * sr, r0y * cr + u0y * sr, r0z * cr + u0z * sr
+        ux, uy, uz = -r0x * sr + u0x * cr, -r0y * sr + u0y * cr, -r0z * sr + u0z * cr
+
+        z_base = math.floor(ro_z / 22.0) * 22.0
+        for idx, b in enumerate(beacons):
+            gz = z_base + 22.0 * (1 + (idx % 3))
+            cx_c = math.sin(gz * 0.045) * 9.5 + math.cos(gz * 0.019) * 5.2
+            bx = cx_c + (float(b.get("world_offset_x", 0.0)) * 0.35)
+            by = max(1.6, ro_y - 0.1) + 0.55
+            vx, vy, vz = bx - ro_x, by - ro_y, gz - ro_z
+            z_cam = vx * fx + vy * fy + vz * fz
+            if z_cam <= 2.0 or z_cam > 90.0:
+                continue
+            if not b.get("focused") and idx != (int(ro_z // 22.0) % len(beacons)):
+                continue
+            x_cam = vx * rx + vy * ry + vz * rz
+            y_cam = vx * ux + vy * uy + vz * uz
+            px = (x_cam / z_cam) * 1.48
+            py = (y_cam / z_cam) * 1.48
+            sx = (0.5 + 0.5 * (px / aspect)) * w
+            sy = (0.5 - 0.5 * py) * h
+            if 96.0 <= sx <= (w - 96.0) and 80.0 <= sy <= (h - 178.0):
+                out.append(
+                    {
+                        "id": str(b.get("id") or ""),
+                        "name": str(b.get("name") or ""),
+                        "room_count": int(b.get("room_count", 0)),
+                        "status": str(b.get("status") or "NOMINAL"),
+                        "focused": bool(b.get("focused", False)),
+                        "rgb": list(b.get("rgb") or [0.22, 0.74, 0.97]),
+                        "sx": round(sx, 1),
+                        "sy": round(sy, 1),
+                        "dist_km": round(z_cam, 1),
+                    }
+                )
+    return out
+
+
 def compute_hud_dirty_rects(w: int, h: int, cam_mode: int) -> list[tuple[int, int, int, int]]:
-    """Return exact compact bounding rectangles covering the active HUD instruments (~18% of viewport)."""
+    """Return exact compact bounding rectangles covering the active VTG HUD instruments."""
     if w < 320 or h < 200:
         return []
     cx = w * 0.5
     cy = h * 0.5
-    tape_w = min(440.0, w * 0.34)
+    tape_w = min(560.0, max(440.0, w * 0.39))
     rects: list[tuple[int, int, int, int]] = [
-        # Top heading tape + digital bug
-        (max(0, int(cx - tape_w * 0.5 - 6)), 8, int(tape_w + 12), 54),
-        # Bottom-Left MFD (Metacognition + Radar)
-        (12, max(0, h - 166), 324, 158),
-        # Bottom-Right MFD (Intel Silicon + GPU + CP/M CSPC)
-        (max(0, w - 398), max(0, h - 166), 386, 158),
+        # Top heading tape + VTG status ticker
+        (max(0, int(cx - tape_w * 0.5 - 8)), 6, int(tape_w + 16), 72),
+        # Bottom-Left MFD (VTG Telemetry + 12-Service Radar + Sparkline)
+        (12, max(0, h - 176), 368, 168),
+        # Bottom-Right MFD (Intel Silicon + Iris Xe MHz + CP/M CSPC + VTG Bridge)
+        (max(0, w - 410), max(0, h - 176), 398, 168),
     ]
     if cam_mode != 1:
         hud_r = min(w, h) * 0.25
         as_x = max(18.0, cx - hud_r * 1.48 - 82.0)
         al_x = min(w - 116.0, cx + hud_r * 1.48 - 4.0)
         rects.extend([
-            # Center PFD pitch ladder & bore sight
+            # Center PFD pitch ladder & projected VTG beacon reticle
             (max(0, int(cx - hud_r * 1.22)), max(0, int(cy - hud_r - 8)), int(hud_r * 2.44), int(hud_r * 2.0 + 16)),
             # Left IAS tape
             (int(as_x), max(0, int(cy - 102)), 90, 206),
@@ -1856,8 +2034,10 @@ def compute_hud_dirty_rects(w: int, h: int, cam_mode: int) -> list[tuple[int, in
             (int(al_x), max(0, int(cy - 102)), 98, 206),
         ])
     else:
-        # Orbital bottom status banner
-        rects.append((max(0, int(cx - 310)), max(0, h - 42), 620, 36))
+        # Orbital Earth globe projected 9-Sister beacons + bottom status ribbon
+        orb_r = int(min(w, h) * 0.42)
+        rects.append((max(0, int(cx - orb_r)), max(68, int(cy - orb_r)), min(w, orb_r * 2), min(h - 110, orb_r * 2)))
+        rects.append((max(0, int(cx - 390)), max(0, h - 42), 780, 36))
     return rects
 
 
@@ -1876,8 +2056,14 @@ def draw_glass_cockpit_hud(
     time_key: str,
     show_hud: bool = True,
     cpm_info: Mapping[str, Any] | None = None,
+    vtg_info: Mapping[str, Any] | None = None,
+    phi4_history: list[float] | None = None,
+    cpu_history: list[float] | None = None,
+    look_yaw: float = 0.0,
+    look_pitch: float = 0.0,
+    orbit_zoom: float = 2.38,
 ) -> None:
-    """Draw ultra-sharp, low-overhead vector Glass-Cockpit PFD/MFD HUD onto a Cairo context."""
+    """Draw ultra-sharp, low-overhead vector VTG Visual Telemetry Glass-Cockpit HUD."""
     if not show_hud or w < 320 or h < 200:
         return
 
@@ -1894,9 +2080,19 @@ def draw_glass_cockpit_hud(
     ROSE  = (0.984, 0.443, 0.522)  # #FB7185
     GLASS = (0.035, 0.067, 0.122)  # #09111F
 
-    gate_code = int(state.get("gate_state", 0))
+    vtg = vtg_info or {}
+    meta = vtg.get("metacognition") or {}
+    svcs = vtg.get("services") or {}
+    gpuc = vtg.get("gpu_clocks") or {}
+    hc = vtg.get("honeycomb") or {}
+    proj = vtg.get("projector") or {}
+    ai_rt = vtg.get("ai_runtime") or {}
+    beacons = list(vtg.get("beacons") or [])
+    focus_id = str(vtg.get("focus_beacon") or "all")
+
+    gate_code = int(state.get("gate_state", meta.get("gate_code", 0)))
     if gate_code >= 2:
-        gate_col, gate_lbl = ROSE, "C2_TERRAIN_PULL_UP"
+        gate_col, gate_lbl = ROSE, "C2_TERRAIN_PULL_UP" if cam_mode != 1 else "C2_ABSTAIN_HOLD"
     elif gate_code == 1:
         gate_col, gate_lbl = AMBER, "C1_EPISTEMIC_BOUND"
     else:
@@ -1911,15 +2107,31 @@ def draw_glass_cockpit_hud(
     alt_km = float(state.get("pos_y", 1.95))
     agl_km = float(state.get("agl_km", 1.4))
     mach = float(state.get("mach", 1.1))
-    kts = float(state.get("speed_km_s", 0.38)) * 1943.84
+    spd_kms = float(state.get("speed_km_s", 0.38))
+    kts = spd_kms * 1943.84
     g_load = float(state.get("g_load", 1.0))
     vsi_fpm = float(state.get("vsi_fpm", 0.0))
     lat_deg = float(state.get("lat_deg", 64.14))
     lon_deg = float(state.get("lon_deg", -21.94))
-    a_tau = int(state.get("a_tau", 1))
-    phi4 = float(state.get("phi4", 0.91))
+    a_tau = int(meta.get("a_tau", state.get("a_tau", 1)))
+    phi4 = float(meta.get("phi4", state.get("phi4", 0.91)))
+    vpin = float(meta.get("vpin", 0.12))
+    meta_src = str(meta.get("source") or "LIVE_SYSTEM_SIMPLEX")
+    src_short = "LLM LOGPROB" if "LOGPROB" in meta_src else ("ZOE 17-EQ" if "17EQ" in meta_src else "SYS SIMPLEX")
+    nmea_vtg = str(vtg.get("nmea_vtg") or format_nmea_vtg(hdg_deg, spd_kms))
 
-    font_state = [None, -1.0]  # [last_bold, last_size]
+    srv_up = int(svcs.get("up_count", 0))
+    srv_tot = int(svcs.get("total_count", 12))
+    srv_rtt = float(svcs.get("avg_rtt_ms", 0.0))
+    srv_col = MINT if (srv_tot > 0 and srv_up == srv_tot) else (AMBER if srv_up >= 8 else ROSE)
+    gpu_mhz = int(gpuc.get("effective_mhz", 0))
+    gpu_rp0 = int(gpuc.get("rp0_mhz", 1300))
+    rooms_tot = int(hc.get("total_rooms", 0))
+    active_model = str(meta.get("model") or ai_rt.get("active_model") or "Local AI")
+    if len(active_model) > 22:
+        active_model = active_model[:21] + ".."
+
+    font_state = [None, -1.0]
 
     def _rounded_rect(x: float, y: float, rw: float, rh: float, r: float = 10.0) -> None:
         cr.new_sub_path()
@@ -1960,19 +2172,19 @@ def draw_glass_cockpit_hud(
         cr.move_to(tx, y)
         cr.show_text(text)
 
-    # 1. Top Heading Compass Tape Ribbon
+    # 1. Top Heading Compass Tape + Live VTG Status Strip
     tape_w = min(440.0, w * 0.34)
     tape_x = cx - tape_w * 0.5
-    tape_y = 14.0
-    _rounded_rect(tape_x, tape_y, tape_w, 34.0, 8.0)
-    cr.set_source_rgba(*GLASS, 0.56)
+    tape_y = 10.0
+    _rounded_rect(tape_x, tape_y, tape_w, 32.0, 8.0)
+    cr.set_source_rgba(*GLASS, 0.60)
     cr.fill_preserve()
-    cr.set_source_rgba(*CYAN, 0.44)
+    cr.set_source_rgba(*CYAN, 0.46)
     cr.set_line_width(1.1)
     cr.stroke()
 
     cr.save()
-    cr.rectangle(tape_x + 6, tape_y, tape_w - 12, 34.0)
+    cr.rectangle(tape_x + 6, tape_y, tape_w - 12, 32.0)
     cr.clip()
     px_per_deg = tape_w / 70.0
     start_deg = int(math.floor(hdg_deg - 38))
@@ -1985,24 +2197,54 @@ def draw_glass_cockpit_hud(
         major = (nd % 15 == 0)
         cr.set_source_rgba(*CYAN, 0.85 if major else 0.45)
         cr.set_line_width(1.3 if major else 0.9)
-        cr.move_to(x, tape_y + 34.0)
-        cr.line_to(x, tape_y + (22.0 if major else 27.0))
+        cr.move_to(x, tape_y + 32.0)
+        cr.line_to(x, tape_y + (21.0 if major else 26.0))
         cr.stroke()
         if nd in card:
-            _txt(x, tape_y + 16.0, card[nd], 11.5, MINT, 0.95, bold=True, align="center")
+            _txt(x, tape_y + 15.0, card[nd], 11.0, MINT, 0.95, bold=True, align="center")
         elif nd % 30 == 0:
-            _txt(x, tape_y + 16.0, f"{nd:03d}", 10.5, FROST, 0.82, align="center")
+            _txt(x, tape_y + 15.0, f"{nd:03d}", 10.0, FROST, 0.82, align="center")
+
+    # Focused Sister Beacon bearing diamond on the compass ribbon
+    if focus_id in VTG_BEACON_BY_ID:
+        fb = VTG_BEACON_BY_ID[focus_id]
+        b_deg = (float(fb["lon_deg"]) + 360.0) % 360.0
+        delta_d = ((b_deg - hdg_deg + 540.0) % 360.0) - 180.0
+        if abs(delta_d) <= 34.0:
+            bx = cx + delta_d * px_per_deg
+            cr.set_source_rgba(*AMBER, 0.96)
+            cr.move_to(bx, tape_y + 3.0)
+            cr.line_to(bx + 5.0, tape_y + 8.0)
+            cr.line_to(bx, tape_y + 13.0)
+            cr.line_to(bx - 5.0, tape_y + 8.0)
+            cr.close_path()
+            cr.fill()
     cr.restore()
 
-    _rounded_rect(cx - 28, tape_y + 26, 56, 18, 5.0)
-    cr.set_source_rgba(*GLASS, 0.90)
+    _rounded_rect(cx - 28, tape_y + 24, 56, 17, 5.0)
+    cr.set_source_rgba(*GLASS, 0.92)
     cr.fill_preserve()
-    cr.set_source_rgba(*MINT, 0.88)
+    cr.set_source_rgba(*MINT, 0.90)
     cr.set_line_width(1.2)
     cr.stroke()
-    _txt(cx, tape_y + 39.0, f"{int(round(hdg_deg)) % 360:03d}\u00b0", 11.0, FROST, 0.98, bold=True, align="center")
+    _txt(cx, tape_y + 36.0, f"{int(round(hdg_deg)) % 360:03d}\u00b0", 10.5, FROST, 0.98, bold=True, align="center")
 
-    # 2. Center Primary Flight Display (Artificial Horizon OR Orbital Reticle)
+    # Compact VTG Live Telemetry Bar right beneath the heading bug
+    vtg_bar_w = min(548.0, w * 0.44)
+    vtg_bar_x = cx - vtg_bar_w * 0.5
+    vtg_bar_y = tape_y + 45.0
+    _rounded_rect(vtg_bar_x, vtg_bar_y, vtg_bar_w, 20.0, 6.0)
+    cr.set_source_rgba(*GLASS, 0.68)
+    cr.fill_preserve()
+    cr.set_source_rgba(*srv_col, 0.45)
+    cr.set_line_width(1.0)
+    cr.stroke()
+    foc_tag = focus_id.upper() if focus_id != "all" else "9-SISTER"
+    gpu_clk_s = f"GPU {gpu_mhz}/{gpu_rp0}MHz" if gpu_mhz > 0 else "GPU IRIS-XE"
+    ticker = f"VTG LIVE  |  SRV {srv_up}/{srv_tot} ({srv_rtt:.1f}ms)  |  {gpu_clk_s}  |  ROOMS {rooms_tot}  |  LOCK {foc_tag}"
+    _txt(cx, vtg_bar_y + 13.5, ticker, 9.6, FROST, 0.94, bold=True, align="center")
+
+    # 2. Center Primary Flight Display OR Orbital Reticle + Projected 3D VTG Beacons
     if cam_mode != 1:
         hud_r = min(w, h) * 0.25
         cr.save()
@@ -2124,77 +2366,189 @@ def draw_glass_cockpit_hud(
         cr.set_dash([])
         _txt(
             cx,
-            h - 20.0,
-            f"ORBITAL PLANETARY MODE  |  LAT {lat_deg:+06.2f}\u00b0  LON {lon_deg:+07.2f}\u00b0  |  DRAG TO ORBIT  |  SCROLL TO ZOOM",
-            10.5,
+            h - 18.0,
+            f"VTG ORBITAL GLOBE  |  {nmea_vtg}  |  B: BEACON  ·  P: AI PROBE  ·  DRAG TO ORBIT",
+            9.8,
             CYAN,
-            0.88,
+            0.90,
             bold=True,
             align="center",
         )
 
-    # 3. Bottom-Left MFD: Operational Metacognition + Synthetic Radar
-    mfd_w = 314.0
-    mfd_h = 144.0
+    # 2B. Project Live 3D Sister Beacons directly onto screen (collision-free frosted pills)
+    projected = project_vtg_beacons_to_screen(
+        w,
+        h,
+        state=state,
+        beacons=beacons,
+        cam_mode=cam_mode,
+        look_yaw=look_yaw,
+        look_pitch=look_pitch,
+        orbit_zoom=orbit_zoom,
+    )
+    placed_labels: list[tuple[float, float]] = []
+    # Draw focused beacon last so its gold reticle & pill always sit crisply on top
+    projected.sort(key=lambda item: (1 if item.get("focused") else 0))
+    for pb in projected:
+        px_b = float(pb["sx"])
+        py_b = float(pb["sy"])
+        if cam_mode != 1:
+            hud_r = min(w, h) * 0.25
+            if abs(px_b - cx) > hud_r * 1.05 or abs(py_b - cy) > hud_r * 0.92:
+                continue
+        is_foc = bool(pb.get("focused"))
+        is_alert = pb.get("status") != "NOMINAL"
+        bcol = ROSE if is_alert else (AMBER if is_foc else CYAN)
+        rad = 8.5 if is_foc else 5.5
+        cr.set_source_rgba(bcol[0], bcol[1], bcol[2], 0.96 if is_foc else 0.84)
+        cr.set_line_width(1.7 if is_foc else 1.2)
+        cr.move_to(px_b, py_b - rad)
+        cr.line_to(px_b + rad, py_b)
+        cr.line_to(px_b, py_b + rad)
+        cr.line_to(px_b - rad, py_b)
+        cr.close_path()
+        cr.stroke()
+
+        lbl = f"{str(pb['name']).upper()} [{pb['room_count']}]"
+        if is_foc:
+            lbl = f"LOCK:{lbl} {pb['dist_km']:.0f}km"
+        lx = px_b + rad + 5.0
+        ly = py_b
+        for ox, oy in placed_labels:
+            if abs(lx - ox) < 105.0 and abs(ly - oy) < 17.0:
+                ly = oy + (18.0 if ly >= oy else -18.0)
+        placed_labels.append((lx, ly))
+
+        # Subtle frosted pill backing so labels remain 100% legible over bright sun or clouds
+        pw = max(56.0, len(lbl) * (6.1 if is_foc else 5.5) + 10.0)
+        _rounded_rect(lx - 3.0, ly - 8.5, pw, 15.5, 4.0)
+        cr.set_source_rgba(*GLASS, 0.72 if is_foc else 0.56)
+        cr.fill_preserve()
+        cr.set_source_rgba(bcol[0], bcol[1], bcol[2], 0.65 if is_foc else 0.34)
+        cr.set_line_width(0.9)
+        cr.stroke()
+        _txt(lx + 1.5, ly + 3.0, lbl, 9.4 if is_foc else 8.6, bcol if is_foc else FROST, 0.98, bold=is_foc)
+
+    # 3. Bottom-Left MFD: VTG Operational Metacognition + Live 12-Service & 9-Sister Radar
+    mfd_w = 356.0
+    mfd_h = 156.0
     bl_x = 18.0
-    bl_y = h - mfd_h - 16.0
+    bl_y = h - mfd_h - 14.0
     _rounded_rect(bl_x, bl_y, mfd_w, mfd_h, 12.0)
-    cr.set_source_rgba(*GLASS, 0.72)
+    cr.set_source_rgba(*GLASS, 0.76)
     cr.fill_preserve()
-    cr.set_source_rgba(*CYAN, 0.44)
+    cr.set_source_rgba(*CYAN, 0.48)
     cr.set_line_width(1.2)
     cr.stroke()
 
     rcx = bl_x + 56.0
-    rcy = bl_y + 76.0
+    rcy = bl_y + 78.0
     rr = 42.0
-    cr.set_source_rgba(0.02, 0.08, 0.14, 0.85)
+    cr.set_source_rgba(0.02, 0.08, 0.14, 0.90)
     cr.arc(rcx, rcy, rr, 0.0, 2.0 * math.pi)
     cr.fill()
     for frac in (0.35, 0.68, 1.0):
-        cr.set_source_rgba(*CYAN, 0.28)
-        cr.set_line_width(0.9)
+        cr.set_source_rgba(*CYAN, 0.25)
+        cr.set_line_width(0.85)
         cr.arc(rcx, rcy, rr * frac, 0.0, 2.0 * math.pi)
         cr.stroke()
-    sweep_a = (float(state.get("sim_time", 0.0)) * 1.9) % (2.0 * math.pi)
-    cr.set_source_rgba(*MINT, 0.75)
+    # Crosshair axes inside radar
+    cr.set_source_rgba(*CYAN, 0.16)
+    cr.move_to(rcx - rr, rcy)
+    cr.line_to(rcx + rr, rcy)
+    cr.move_to(rcx, rcy - rr)
+    cr.line_to(rcx, rcy + rr)
+    cr.stroke()
+
+    sweep_a = (float(state.get("sim_time", 0.0)) * 2.1) % (2.0 * math.pi)
+    cr.set_source_rgba(*MINT, 0.78)
     cr.set_line_width(1.4)
     cr.move_to(rcx, rcy)
     cr.line_to(rcx + math.cos(sweep_a) * rr, rcy + math.sin(sweep_a) * rr)
     cr.stroke()
+
+    # Plot REAL live 12-Service blips on the radar scope (angle=sector_deg, radius=RTT scale)
+    svc_list = list(svcs.get("services") or [])
+    for s_item in svc_list:
+        ang = math.radians(float(s_item.get("sector_deg", 0.0)) - 90.0)
+        is_up = bool(s_item.get("up"))
+        rtt = float(s_item.get("rtt_ms", 0.5))
+        r_frac = (0.32 + min(0.56, rtt / 25.0)) if is_up else 0.92
+        bx_r = rcx + math.cos(ang) * (rr * r_frac)
+        by_r = rcy + math.sin(ang) * (rr * r_frac)
+        b_col = MINT if (is_up and rtt < 15.0) else (AMBER if is_up else ROSE)
+        cr.set_source_rgba(*b_col, 0.95)
+        cr.arc(bx_r, by_r, 2.5 if is_up else 3.2, 0.0, 2.0 * math.pi)
+        cr.fill()
+
+    # Center Honeycomb aircraft icon
     cr.set_source_rgba(*FROST, 0.95)
-    cr.move_to(rcx, rcy - 6.0)
-    cr.line_to(rcx + 5.0, rcy + 5.0)
-    cr.line_to(rcx - 5.0, rcy + 5.0)
+    cr.move_to(rcx, rcy - 5.0)
+    cr.line_to(rcx + 4.2, rcy + 4.2)
+    cr.line_to(rcx - 4.2, rcy + 4.2)
     cr.close_path()
     cr.fill()
 
-    tx = bl_x + 112.0
-    _txt(bl_x + 14.0, bl_y + 18.0, "METACOGNITION TELEMETRY", 10.0, CYAN, 0.95, bold=True)
-    _txt(tx, bl_y + 42.0, f"A_tau(p) : {a_tau}   Phi_4 : {phi4:0.3f}", 11.0, FROST, 0.96, bold=True)
-    _txt(tx, bl_y + 60.0, f"GATE     : {gate_lbl}", 10.5, gate_col, 0.98, bold=True)
-    if cam_mode == 1:
-        _txt(tx, bl_y + 78.0, f"ORBIT    : {alt_km:05.1f} km  7.66 km/s", 10.5, FROST, 0.88)
-    else:
-        _txt(tx, bl_y + 78.0, f"VSI      : {vsi_fpm:+06.0f} fpm  G:{g_load:0.2f}", 10.5, FROST, 0.86)
-    _txt(tx, bl_y + 96.0, f"POS      : {lat_deg:+06.2f}\u00b0 {lon_deg:+07.2f}\u00b0", 10.5, LAV, 0.90)
-    _txt(tx, bl_y + 114.0, "PACING   : VSYNC + DIRTY-RECT HUD", 9.0, CYAN, 0.80)
-    _txt(tx, bl_y + 130.0, "CONSTIT. : ADVISORY ONLY · ZERO BIAS", 9.0, MINT, 0.74)
+    tx = bl_x + 110.0
+    _txt(bl_x + 14.0, bl_y + 17.0, f"VTG TELEMETRY & RADAR  [{src_short}]", 9.6, CYAN, 0.96, bold=True)
+    _txt(tx, bl_y + 37.0, f"A_tau:{a_tau}  Phi_4:{phi4:0.3f}  VPIN:{vpin:0.2f}", 10.2, FROST, 0.98, bold=True)
+    _txt(tx, bl_y + 53.0, f"GATE : {gate_lbl}", 9.8, gate_col, 0.98, bold=True)
+    _txt(tx, bl_y + 69.0, f"AI   : {active_model}", 9.6, LAV, 0.94)
+    proj_st = str(proj.get("status") or "STANDBY")
+    _txt(tx, bl_y + 85.0, f"SRVS : {srv_up}/{srv_tot} ({srv_rtt:.1f}ms) · PROJ:{proj_st}", 9.2, srv_col, 0.94)
+    _txt(tx, bl_y + 101.0, f"HIVE : {rooms_tot} Rooms · 9S · LOCK:{foc_tag}", 9.2, FROST, 0.88)
+    vtg_short = f"VTG  : {hdg_deg:05.1f}\u00b0T · {kts:05.0f}kt · {spd_kms * 3600.0:05.0f}km/h"
+    _txt(tx, bl_y + 117.0, vtg_short, 8.8, CYAN, 0.88)
 
-    # 4. Bottom-Right MFD: Intel Iris Xe GPU + CP/M 2.2 CSPC + Physical Core-3 Silicon
-    br_w = 376.0
-    br_x = w - br_w - 18.0
-    br_y = h - mfd_h - 16.0
-    _rounded_rect(br_x, br_y, br_w, mfd_h, 12.0)
-    cr.set_source_rgba(*GLASS, 0.72)
+    # Live 28-Sample Phi_4 (Mint) + CPU (Amber) Telemetry Sparkline inside bottom-left MFD
+    sp_x, sp_y, sp_w, sp_h = tx, bl_y + 124.0, mfd_w - 122.0, 22.0
+    _rounded_rect(sp_x, sp_y, sp_w, sp_h, 4.0)
+    cr.set_source_rgba(0.02, 0.06, 0.12, 0.82)
     cr.fill_preserve()
-    cr.set_source_rgba(*MINT, 0.44)
+    cr.set_source_rgba(*CYAN, 0.25)
+    cr.set_line_width(0.8)
+    cr.stroke()
+    hist_p = list(phi4_history or [])
+    if len(hist_p) >= 2:
+        cr.set_source_rgba(*MINT, 0.92)
+        cr.set_line_width(1.3)
+        for idx, pv in enumerate(hist_p):
+            sx_p = sp_x + 3.0 + (sp_w - 6.0) * (idx / float(max(1, len(hist_p) - 1)))
+            sy_p = sp_y + sp_h - 3.0 - max(0.0, min(1.0, pv)) * (sp_h - 6.0)
+            if idx == 0:
+                cr.move_to(sx_p, sy_p)
+            else:
+                cr.line_to(sx_p, sy_p)
+        cr.stroke()
+    hist_c = list(cpu_history or [])
+    if len(hist_c) >= 2:
+        cr.set_source_rgba(*AMBER, 0.72)
+        cr.set_line_width(1.0)
+        for idx, cv in enumerate(hist_c):
+            sx_c = sp_x + 3.0 + (sp_w - 6.0) * (idx / float(max(1, len(hist_c) - 1)))
+            sy_c = sp_y + sp_h - 3.0 - max(0.0, min(1.0, cv / 100.0)) * (sp_h - 6.0)
+            if idx == 0:
+                cr.move_to(sx_c, sy_c)
+            else:
+                cr.line_to(sx_c, sy_c)
+        cr.stroke()
+    _txt(bl_x + 14.0, bl_y + 141.0, f"12-SVC RADAR", 8.5, MINT, 0.85, bold=True)
+
+    # 4. Bottom-Right MFD: Intel Iris Xe GPU + CP/M 2.2 CSPC + Core-3 Silicon + Shared VTG Bridge
+    br_w = 388.0
+    br_x = w - br_w - 18.0
+    br_y = h - mfd_h - 14.0
+    _rounded_rect(br_x, br_y, br_w, mfd_h, 12.0)
+    cr.set_source_rgba(*GLASS, 0.76)
+    cr.fill_preserve()
+    cr.set_source_rgba(*MINT, 0.48)
     cr.set_line_width(1.2)
     cr.stroke()
 
     renderer = str(gpu_info.get("renderer") or "Intel Iris Xe GT2 (OpenGL 4.6)")
-    if len(renderer) > 38:
-        renderer = renderer[:37] + "..."
+    renderer = renderer.replace("Mesa ", "").replace("(R)", "").replace("Graphics ", "")
+    if len(renderer) > 28:
+        renderer = renderer[:27] + ".."
     fbo_w = int(gpu_info.get("draw_w") or gpu_info.get("fbo_w", w))
     fbo_h = int(gpu_info.get("draw_h") or gpu_info.get("fbo_h", h))
     fps = float(gpu_info.get("fps", 0.0))
@@ -2241,13 +2595,16 @@ def draw_glass_cockpit_hud(
         vtx_line = "RING-0   : Core-3 VT-x KVM Standby (Reboot-Volatile)"
         vtx_col = LAV
 
-    _txt(br_x + 14.0, br_y + 18.0, f"INTEL SILICON + CP/M 2.2  [{q_lbl.upper()}]", 10.0, MINT, 0.96, bold=True)
-    _txt(br_x + 14.0, br_y + 38.0, f"GPU      : {renderer}", 9.8, FROST, 0.92)
-    _txt(br_x + 14.0, br_y + 56.0, f"HDR32F   : {fbo_w}x{fbo_h} ({drs_pct}%) | {fps:04.1f} FPS ({ms:04.1f} ms)", 10.2, CYAN, 0.98, bold=True)
-    _txt(br_x + 14.0, br_y + 74.0, cpm_line, 9.8, cpm_col, 0.96, bold=bool(cpm_map.get("ok")))
-    _txt(br_x + 14.0, br_y + 92.0, f"HOST     : CPU {cpu_pct:04.1f}%  RAM {ram_u}/{ram_t}MiB  {temp_s}", 9.8, FROST, 0.85)
-    _txt(br_x + 14.0, br_y + 110.0, sil_line, 9.8, MINT if silicon_info.get("ok") else FROST, 0.94, bold=bool(silicon_info.get("ok")))
-    _txt(br_x + 14.0, br_y + 128.0, vtx_line, 9.8, vtx_col, 0.94, bold=bool(vtx_info.get("ok")))
+    clk_tag = f" @ {gpu_mhz}MHz" if gpu_mhz > 0 else ""
+    _txt(br_x + 14.0, br_y + 17.0, f"SILICON + CP/M 2.2 + VTG  [{q_lbl.upper()}]", 9.8, MINT, 0.96, bold=True)
+    _txt(br_x + 14.0, br_y + 36.0, f"GPU      : {renderer}{clk_tag}", 9.5, FROST, 0.92)
+    _txt(br_x + 14.0, br_y + 53.0, f"HDR32F   : {fbo_w}x{fbo_h} ({drs_pct}%) | {fps:04.1f} FPS ({ms:04.1f} ms)", 10.0, CYAN, 0.98, bold=True)
+    _txt(br_x + 14.0, br_y + 70.0, cpm_line, 9.5, cpm_col, 0.96, bold=bool(cpm_map.get("ok")))
+    _txt(br_x + 14.0, br_y + 87.0, f"HOST     : CPU {cpu_pct:04.1f}%  RAM {ram_u}/{ram_t}MiB  {temp_s}", 9.5, FROST, 0.86)
+    _txt(br_x + 14.0, br_y + 104.0, sil_line, 9.5, MINT if silicon_info.get("ok") else FROST, 0.94, bold=bool(silicon_info.get("ok")))
+    _txt(br_x + 14.0, br_y + 121.0, vtx_line, 9.5, vtx_col, 0.94, bold=bool(vtx_info.get("ok")))
+    sha_short = str(vtg.get("sha384") or "")[:10] or "SEALING"
+    _txt(br_x + 14.0, br_y + 139.0, f"VTG LINK : HUMAN+AI+AGY · SHA384:{sha_short} · ADV", 9.2, CYAN, 0.90, bold=True)
 
     cr.restore()
 
@@ -2386,6 +2743,11 @@ class GemFlightSimulatorView:
         self._cpm_pending_textures: dict[str, Any] | None = None
         self._cpm_textures_uploaded: bool = False
         self._cpm_lock = threading.Lock()
+        self._vtg_hub = VtgTelemetryHub(poll_interval_s=1.5)
+        self._vtg_focus_beacon: str = "all"
+        self._vtg_last_cmd_id: str = ""
+        self._vtg_cmd_timer_id: int = 0
+        self._vtg_probing: bool = False
         self._gpu_info: dict[str, Any] = {
             "renderer": "Probing Intel Iris Xe OpenGL 4.6...",
             "version": "",
@@ -2441,7 +2803,7 @@ class GemFlightSimulatorView:
         bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=5)
         bar.get_style_context().add_class("gem-flt-bar")
 
-        brand = Gtk.Label(label="Nuclide Research |||  ·  CP/M FLIGHT DECK")
+        brand = Gtk.Label(label="Nuclide Research |||  ·  VTG · VISUAL TELEMETRY GRAPHICS")
         brand.get_style_context().add_class("gem-flt-brand")
         bar.pack_start(brand, False, False, 4)
 
@@ -2480,6 +2842,22 @@ class GemFlightSimulatorView:
         self._time_btn.set_tooltip_text("Cycle atmospheric lighting & Aurora intensity (Key: T)")
         self._time_btn.connect("clicked", lambda *_: self.cycle_time())
         bar.pack_start(self._time_btn, False, False, 0)
+
+        self._beacon_btn = Gtk.Button(label="Beacon: 9-Sister")
+        self._beacon_btn.set_relief(Gtk.ReliefStyle.NONE)
+        self._beacon_btn.set_can_focus(False)
+        self._beacon_btn.get_style_context().add_class("gem-flt-chip")
+        self._beacon_btn.set_tooltip_text("Cycle & lock onto any of the 9 Zoe Sister Honeycomb VTG beacons (Key: B)")
+        self._beacon_btn.connect("clicked", lambda *_: self.cycle_beacon_focus())
+        bar.pack_start(self._beacon_btn, False, False, 0)
+
+        self._probe_btn = Gtk.Button(label="AI Probe")
+        self._probe_btn.set_relief(Gtk.ReliefStyle.NONE)
+        self._probe_btn.set_can_focus(False)
+        self._probe_btn.get_style_context().add_class("gem-flt-chip")
+        self._probe_btn.set_tooltip_text("Run live 0-cloud-token local AI / Zoe 17-Eq metacognition probe (Key: P)")
+        self._probe_btn.connect("clicked", lambda *_: self.trigger_vtg_ai_probe())
+        bar.pack_start(self._probe_btn, False, False, 0)
 
         self._silicon_btn = Gtk.Button(label="\u26a1 Core-3 + CP/M")
         self._silicon_btn.set_relief(Gtk.ReliefStyle.NONE)
@@ -2706,6 +3084,140 @@ class GemFlightSimulatorView:
         idx = keys.index(self._time_key) if self._time_key in keys else 0
         self.set_time(keys[(idx + 1) % len(keys)])
 
+    def focus_beacon(self, beacon_id: str) -> str:
+        bid = self._vtg_hub.set_focus_beacon(beacon_id)
+        self._vtg_focus_beacon = bid
+        if bid == "all":
+            self._beacon_btn.set_label("Beacon: 9-Sister")
+            self._beacon_btn.get_style_context().remove_class("gem-flt-chip-active")
+        else:
+            bmeta = VTG_BEACON_BY_ID.get(bid, {})
+            self._beacon_btn.set_label(f"Lock: {bmeta.get('name', bid.title())}")
+            self._beacon_btn.get_style_context().add_class("gem-flt-chip-active")
+            # Smoothly orient Orbital Globe toward the focused Sister's geographic coordinates
+            if self._cam_mode == 1 and bmeta:
+                sim_t = float(self._c_state.sim_time)
+                lon_r = math.radians(float(bmeta.get("lon_deg", 0.0)))
+                lat_r = math.radians(float(bmeta.get("lat_deg", 0.0)))
+                target_yaw = lon_r - sim_t * 0.046 - float(self._c_state.yaw)
+                self._look_yaw = target_yaw
+                self._look_pitch = max(-1.10, min(1.10, lat_r - float(self._c_state.pitch)))
+        self._hud_dirty_force = True
+        self._gl_area.queue_render()
+        self._invalidate_hud(full=True)
+        if self._on_status:
+            self._on_status(f"VTG Beacon focus locked: {bid}.")
+        return bid
+
+    def cycle_beacon_focus(self) -> str:
+        idx = VTG_BEACON_ORDER.index(self._vtg_focus_beacon) if self._vtg_focus_beacon in VTG_BEACON_ORDER else 0
+        return self.focus_beacon(VTG_BEACON_ORDER[(idx + 1) % len(VTG_BEACON_ORDER)])
+
+    def trigger_vtg_ai_probe(self) -> None:
+        if self._vtg_probing:
+            return
+        self._vtg_probing = True
+        self._probe_btn.set_label("Probing...")
+        self._probe_btn.get_style_context().add_class("gem-flt-chip-active")
+
+        def _on_done(res: Mapping[str, Any]) -> None:
+            self._vtg_probing = False
+            if self._disposed:
+                return
+
+            def _ui() -> bool:
+                if self._disposed:
+                    return False
+                self._probe_btn.set_label("AI Probe")
+                self._probe_btn.get_style_context().remove_class("gem-flt-chip-active")
+                self._vtg_hub.refresh_once(self._build_vtg_ctx(), publish_bridge=True)
+                self._hud_dirty_force = True
+                self._invalidate_hud(full=False)
+                if self._on_status:
+                    if res.get("ok"):
+                        self._on_status(
+                            f"VTG AI Probe [{res.get('source')}]: A_tau={res.get('a_tau')} "
+                            f"Phi_4={float(res.get('phi4', 0.0)):.3f} gate={res.get('decision_gate')} "
+                            f"({float(res.get('latency_ms', 0.0)):.0f} ms)."
+                        )
+                    else:
+                        self._on_status(f"VTG AI Probe fallback to live system simplex: {res.get('error', '')}")
+                return False
+
+            self._GLib.idle_add(_ui)
+
+        self._vtg_hub.trigger_ai_probe_async(on_done=_on_done)
+
+    def _build_vtg_ctx(self) -> dict[str, Any]:
+        return {
+            "host_info": dict(self._host_info),
+            "gpu_info": dict(self._gpu_info),
+            "silicon_info": dict(self._silicon_info),
+            "vtx_info": dict(self._vtx_info),
+            "cpm_info": dict(self._cpm_info),
+            "flight_state": self.state_dict(),
+        }
+
+    def vtg_snapshot(self) -> dict[str, Any]:
+        snap = self._vtg_hub.latest()
+        if not snap:
+            snap = self._vtg_hub.refresh_once(self._build_vtg_ctx(), publish_bridge=True)
+        return snap
+
+    def _poll_vtg_commands(self) -> bool:
+        if self._disposed:
+            self._vtg_cmd_timer_id = 0
+            return False
+        cmd = consume_vtg_bridge_command(self._vtg_last_cmd_id)
+        if cmd is None:
+            return True
+        cid = str(cmd.get("cmd_id") or "")
+        act = str(cmd.get("action") or "")
+        params = dict(cmd.get("params") or {})
+        self._vtg_last_cmd_id = cid
+        ok = True
+        detail = ""
+        extra: dict[str, Any] = {}
+        try:
+            if act == "set_mode":
+                mk = str(params.get("mode") or "orbit")
+                self.set_mode(mk)
+                detail = f"mode={self._mode_key}"
+            elif act == "focus_beacon":
+                bid = self.focus_beacon(str(params.get("beacon") or "all"))
+                detail = f"focus_beacon={bid}"
+            elif act == "set_quality":
+                qk = str(params.get("quality") or "high")
+                self.set_quality(qk)
+                detail = f"quality={self._quality_key}"
+            elif act == "set_time":
+                tk = str(params.get("time") or "twilight")
+                self.set_time(tk)
+                detail = f"time={self._time_key}"
+            elif act == "probe_ai":
+                self.trigger_vtg_ai_probe()
+                detail = "ai_probe_dispatched"
+            elif act == "toggle_drs":
+                self.toggle_auto_drs()
+                detail = f"auto_drs={self._auto_drs}"
+            elif act == "toggle_hud":
+                self._show_hud = not self._show_hud
+                self._invalidate_hud(full=True)
+                detail = f"show_hud={self._show_hud}"
+            elif act == "engage_core3":
+                self.engage_core3_silicon(run_vtx_ring0=bool(params.get("vtx", True)))
+                detail = "core3_engaged"
+            elif act == "capture_frame":
+                out_p = str(params.get("path") or "/tmp/gem_vtg_live/latest_frame.png")
+                cap = self.capture_composite_png(out_p)
+                detail = f"captured={cap.get('path')}"
+                extra = {"capture": {"path": cap.get("path"), "sha384": cap.get("sha384"), "bytes": cap.get("bytes")}}
+        except Exception as exc:
+            ok = False
+            detail = str(exc)
+        write_vtg_bridge_ack(cid, act, ok=ok, detail=detail, extra=extra)
+        return True
+
     def engage_core3_silicon(self, *, run_vtx_ring0: bool = True) -> None:
         """Run Physical Core-3 AVX-512F benchmark + optional live Core-3 VT-x Ring-0 KVM BIST."""
         if run_vtx_ring0:
@@ -2781,6 +3293,9 @@ class GemFlightSimulatorView:
         if self._host_timer_id == 0:
             self._poll_host_metrics()
             self._host_timer_id = self._GLib.timeout_add_seconds(2, self._poll_host_metrics)
+        self._vtg_hub.start(self._build_vtg_ctx)
+        if self._vtg_cmd_timer_id == 0:
+            self._vtg_cmd_timer_id = self._GLib.timeout_add(400, self._poll_vtg_commands)
 
     def _on_unmap(self, *_args: Any) -> None:
         if self._tick_cb_id:
@@ -2792,6 +3307,10 @@ class GemFlightSimulatorView:
         if self._host_timer_id:
             self._GLib.source_remove(self._host_timer_id)
             self._host_timer_id = 0
+        if self._vtg_cmd_timer_id:
+            self._GLib.source_remove(self._vtg_cmd_timer_id)
+            self._vtg_cmd_timer_id = 0
+        self._vtg_hub.stop()
 
     def _on_destroy(self, *_args: Any) -> None:
         self._disposed = True
@@ -2863,9 +3382,11 @@ class GemFlightSimulatorView:
             pitch_in = -0.04 if self._c_state.pos_y > 5.4 else 0.05
             roll_in = 0.06 * math.sin(self._c_state.sim_time * 0.45)
 
+        vtg_snap = self._vtg_hub.latest()
+        vtg_meta = vtg_snap.get("metacognition") or {}
         meta = self._get_metacog_telemetry() if self._get_metacog_telemetry is not None else {}
-        phi4_live = float(meta.get("phi4", 0.91))
-        a_tau_live = int(meta.get("a_tau", 1))
+        phi4_live = float(meta.get("phi4", vtg_meta.get("phi4", 0.91)))
+        a_tau_live = int(meta.get("a_tau", vtg_meta.get("a_tau", 1)))
         cpu_pct = float(self._host_info.get("cpu_pct", 18.0))
 
         if manual_override or self._cam_mode != 1:
@@ -2951,6 +3472,12 @@ class GemFlightSimulatorView:
             return True
         if kv in (Gdk.KEY_t, Gdk.KEY_T):
             self.cycle_time()
+            return True
+        if kv in (Gdk.KEY_b, Gdk.KEY_B):
+            self.cycle_beacon_focus()
+            return True
+        if kv in (Gdk.KEY_p, Gdk.KEY_P):
+            self.trigger_vtg_ai_probe()
             return True
         if kv in (Gdk.KEY_h, Gdk.KEY_H):
             self._show_hud = not self._show_hud
@@ -3148,6 +3675,9 @@ class GemFlightSimulatorView:
                 "u_ao",
                 "u_detail_oct",
                 "u_telemetry",
+                "u_vtg_env",
+                "u_vtg_beacons",
+                "u_vtg_focus_idx",
             ):
                 self._gl_u_main[uname] = int(GL.glGetUniformLocation(self._gl_prog_main, uname))
             for pname in ("u_tex", "u_texel", "u_uv_scale", "u_uv_max"):
@@ -3242,13 +3772,49 @@ class GemFlightSimulatorView:
         GL.glUniform1i(u["u_shadows"], int(qcfg["shadows"]))
         GL.glUniform1i(u["u_ao"], int(qcfg["ao"]))
         GL.glUniform1i(u["u_detail_oct"], int(qcfg["detail_octaves"]))
+        vtg_snap = self._vtg_hub.latest()
+        vtg_meta = vtg_snap.get("metacognition") or {}
+        vtg_svcs = vtg_snap.get("services") or {}
+        vtg_gpuc = vtg_snap.get("gpu_clocks") or {}
+        vtg_proj = vtg_snap.get("projector") or {}
         GL.glUniform4f(
             u["u_telemetry"],
             float(self._host_info.get("cpu_pct", 18.0)) / 100.0,
-            float(s.phi4),
-            float(s.a_tau),
+            float(vtg_meta.get("phi4", s.phi4)),
+            float(vtg_meta.get("a_tau", s.a_tau)),
             float(s.gate_state),
         )
+        if u.get("u_vtg_env", -1) >= 0:
+            GL.glUniform4f(
+                u["u_vtg_env"],
+                float(vtg_gpuc.get("boost_ratio", 0.5)),
+                float(vtg_svcs.get("health_ratio", 1.0)),
+                float(vtg_meta.get("vpin", 0.12)),
+                1.0 if vtg_proj.get("online") else 0.0,
+            )
+        if u.get("u_vtg_beacons", -1) >= 0:
+            b_list = list(vtg_snap.get("beacons") or [])
+            flat: list[float] = []
+            focus_idx = -1
+            for i in range(9):
+                if i < len(b_list):
+                    bi = b_list[i]
+                    xyz = bi.get("sphere_xyz") or [0.0, 1.0, 0.0]
+                    w_val = float(bi.get("intensity", 0.6))
+                    if bi.get("status") != "NOMINAL":
+                        w_val = -abs(w_val)
+                    if bi.get("focused"):
+                        focus_idx = i
+                    flat.extend([float(xyz[0]), float(xyz[1]), float(xyz[2]), w_val])
+                else:
+                    sb = VTG_SISTER_BEACONS[i]
+                    lat_r = math.radians(float(sb["lat_deg"]))
+                    lon_r = math.radians(float(sb["lon_deg"]))
+                    cl = math.cos(lat_r)
+                    flat.extend([cl * math.sin(lon_r), math.sin(lat_r), cl * math.cos(lon_r), 0.55])
+            GL.glUniform4fv(u["u_vtg_beacons"], 9, flat)
+            if u.get("u_vtg_focus_idx", -1) >= 0:
+                GL.glUniform1i(u["u_vtg_focus_idx"], int(focus_idx))
         GL.glDrawArrays(GL.GL_TRIANGLES, 0, 3)
 
         # Pass 2: CAS-Lite Sharpening + Optical Bloom + ACES Filmic into GTK Framebuffer
@@ -3294,6 +3860,7 @@ class GemFlightSimulatorView:
     def _on_hud_draw(self, area: Any, cr: Any) -> bool:
         alloc = area.get_allocation()
         w, h = int(alloc.width), int(alloc.height)
+        phi_hist, cpu_hist = self._vtg_hub.histories()
         draw_glass_cockpit_hud(
             cr,
             w,
@@ -3308,6 +3875,12 @@ class GemFlightSimulatorView:
             time_key=self._time_key,
             show_hud=self._show_hud,
             cpm_info=self._cpm_info,
+            vtg_info=self._vtg_hub.latest(),
+            phi4_history=phi_hist,
+            cpu_history=cpu_hist,
+            look_yaw=self._look_yaw,
+            look_pitch=self._look_pitch,
+            orbit_zoom=self._orbit_zoom,
         )
         return False
 
@@ -3357,6 +3930,8 @@ class GemFlightSimulatorView:
         buf = bytearray(bgra.tobytes())
         surf = cairo.ImageSurface.create_for_data(buf, cairo.FORMAT_ARGB32, w, h, w * 4)
         cr = cairo.Context(surf)
+        vtg_snap = self.vtg_snapshot()
+        phi_hist, cpu_hist = self._vtg_hub.histories()
         draw_glass_cockpit_hud(
             cr,
             w,
@@ -3371,6 +3946,12 @@ class GemFlightSimulatorView:
             time_key=self._time_key,
             show_hud=self._show_hud,
             cpm_info=self._cpm_info,
+            vtg_info=vtg_snap,
+            phi4_history=phi_hist,
+            cpu_history=cpu_hist,
+            look_yaw=self._look_yaw,
+            look_pitch=self._look_pitch,
+            orbit_zoom=self._orbit_zoom,
         )
         surf.write_to_png(str(out))
         raw_png = out.read_bytes()
@@ -3384,6 +3965,17 @@ class GemFlightSimulatorView:
             "cpm_info": dict(self._cpm_info),
             "silicon_info": dict(self._silicon_info),
             "vtx_info": dict(self._vtx_info),
+            "vtg_summary": {
+                "contract": vtg_snap.get("contract"),
+                "nmea_vtg": vtg_snap.get("nmea_vtg"),
+                "focus_beacon": vtg_snap.get("focus_beacon"),
+                "services_up": (vtg_snap.get("services") or {}).get("up_count"),
+                "services_total": (vtg_snap.get("services") or {}).get("total_count"),
+                "gpu_mhz": (vtg_snap.get("gpu_clocks") or {}).get("effective_mhz"),
+                "rooms": (vtg_snap.get("honeycomb") or {}).get("total_rooms"),
+                "metacognition": vtg_snap.get("metacognition"),
+                "sha384": vtg_snap.get("sha384"),
+            },
             "sha384": hashlib.sha384(raw_png).hexdigest(),
         }
 
@@ -3402,10 +3994,12 @@ def launch_gem_flight_simulator(
     fullscreen: bool = False,
     engage_vtx: bool = False,
     auto_drs: bool = True,
+    focus_beacon: str = "all",
+    probe_ai: bool = False,
     screenshot_out: str | None = None,
     screenshot_delay_ms: int = 1500,
 ) -> int:
-    """Launch standalone GEM CP/M 2.2 CSPC Planetary Flight Simulator window."""
+    """Launch standalone GEM VTG Visual Telemetry Cockpit & Orbital Globe window."""
     import gi
 
     gi.require_version("Gtk", "3.0")
@@ -3413,8 +4007,8 @@ def launch_gem_flight_simulator(
     from gi.repository import Gdk, GLib, Gtk
 
     win = Gtk.Window(type=Gtk.WindowType.TOPLEVEL)
-    win.set_title("Nuclide Research ||| · GEM CP/M 2.2 GPU Planetary Flight Simulator (Intel Iris Xe + Core-3)")
-    win.set_wmclass("com.nuclide.gem.flightsim", "GEM Flight Simulator")
+    win.set_title("Nuclide Research ||| · GEM-N VTG (Visual Telemetry Graphics Baseline v1.0)")
+    win.set_wmclass("com.nuclide.gem.vtg", "GEM-N VTG Visual Telemetry Graphics")
     win.set_default_size(max(960, int(width)), max(600, int(height)))
     if fullscreen:
         win.fullscreen()
@@ -3426,6 +4020,10 @@ def launch_gem_flight_simulator(
         auto_bench_core3=True,
         auto_drs=auto_drs,
     )
+    if focus_beacon and focus_beacon != "all":
+        view.focus_beacon(focus_beacon)
+    if probe_ai:
+        view.trigger_vtg_ai_probe()
     if engage_vtx:
         view.engage_core3_silicon(run_vtx_ring0=True)
 
