@@ -14,8 +14,8 @@
     "36 official company brand logos (Amazon, Grok, Claude, OpenAI Codex, Gemini, GitHub, Hugging Face, etc.)",
     "Native Hugging Face, GitHub, and 5-layer Model Safety apps with 0600 per-profile vaults and automatic post-download vetting"
   ],
-  "store_catalog_epoch": 1,
-  "store_catalog_sha384": "a19c418b74dfebac4e216e1c66828f998841ca1837faed2bc9df5604987de837f2aea278bc094f33bb1d268c00fb84fb",
+  "store_catalog_epoch": 2,
+  "store_catalog_sha384": "56b8331445a9dd3e9acc1d7d57d091128d13adc23f7cddfc94b782766679cd763a3d2ed56c503cfc2269106ad5dc23c2",
   "artifacts": {},
   "constitutional": {
     "advisory_only": true,
@@ -27,5 +27,5 @@
     "l5_agi_qualified": false,
     "tokens_used": 0
   },
-  "manifest_sha384": "946212f0655f5a5d7d05670e5c12f1b4b14e284150377998c9640303b39e3b32e4e4bcf746894e9cf55bf41f823dd433"
+  "manifest_sha384": "ac527f9c3f42f61933de4fa4e41228ea32329ee0356b60b42029e7d5f81c976880fd1bfc5288d58379ec854c92005d8d"
 }

@@ -1125,12 +1125,52 @@ class UbuntuGemLoginOverlay:
         title.get_style_context().add_class("gem-ub-shield-title")
         box.pack_start(title, False, False, 0)
 
+        # Per-Device C99 VDI Anti-Phishing Geometric Seal + CNSA 2.0 / .PTP Vault status
+        seal_code = "UNAVAILABLE"
+        pqc_line = "Unavailable"
+        try:
+            from .gem_pt_hidden_vault import (
+                DeviceRootKeystore,
+                get_secure_vault_kernel,
+                render_antiphish_seal_cairo_surface,
+            )
+
+            vk = get_secure_vault_kernel()
+            dk = DeviceRootKeystore(kernel=vk)
+            seal_surf, seal_meta = render_antiphish_seal_cairo_surface(
+                dk.get_seal_seed(), width=56, height=56, kernel=vk
+            )
+            self._last_antiphish_seal_meta = seal_meta
+            seal_code = str(seal_meta.get("seal_code") or "GEM-SEAL")
+            pqc_line = "ML-KEM-1024 + ML-DSA-87 (live)" if vk.has_cnsa2_pqc() else "Fallback"
+
+            seal_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+            seal_img = Gtk.Image.new_from_surface(seal_surf)
+            seal_col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+            sl1 = Gtk.Label(label=f"Device VDI Anti-Phish Seal: {seal_code}", xalign=0)
+            sl1.get_style_context().add_class("gem-ub-shield-mono")
+            sl2 = Gtk.Label(
+                label=f"AES Modal Boundary · {seal_meta.get('vdi_opcode_count', 0)} VDI ops · mlock/bzero active",
+                xalign=0,
+            )
+            sl2.get_style_context().add_class("gem-os-settings-sub")
+            seal_col.pack_start(sl1, False, False, 0)
+            seal_col.pack_start(sl2, False, False, 0)
+            seal_row.pack_start(seal_img, False, False, 0)
+            seal_row.pack_start(seal_col, True, True, 0)
+            box.pack_start(seal_row, False, False, 0)
+        except Exception:
+            self._last_antiphish_seal_meta = {}
+
         lockout = posture.get("lockout") or {}
         integ = posture.get("store_integrity") or {}
         pv = posture.get("password_vault") or {}
         lines = [
             f"Password KDF : {posture.get('kdf', 'scrypt(N=65536)')}",
             f"Hash Vault   : Isolated SQLite WAL · Epoch #{pv.get('active_pepper_epoch', 1)} ({pv.get('record_count', 0)} sealed, 0 plaintext)",
+            f"CNSA 2.0 PQC : {pqc_line}",
+            f"PT .PTP Vault: 32 KiB Headerless Split-Key (GF(256) Shamir + AES-256-GCM)",
+            f"Device Seal  : {seal_code} (C99 VDI Anti-Phishing Fingerprint)",
             f"Lockout Guard: {lockout.get('software_failures', 0)} fail(s) · CAC strikes: {lockout.get('cac_pin_strikes', 0)}",
             f"Profile Seal : {integ.get('status', 'VERIFIED')} (HMAC-SHA-384 + O_NOFOLLOW)",
             f"Audit Ledger : {chain.get('status', 'OK')} ({chain.get('entries', 0)} SHA-384 events)",

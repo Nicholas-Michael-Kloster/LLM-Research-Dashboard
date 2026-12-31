@@ -3422,11 +3422,53 @@ class CausticWindow(Gtk.ApplicationWindow):
             if self.is_show_apps_open():
                 self.toggle_show_apps(False)
             launch_url = str(store_rec.get("launch_url") or "").strip()
-            if launch_url:
+            entry_kind = str(store_rec.get("entry_kind") or "web").strip().lower()
+            launch_cmd = [str(c) for c in (store_rec.get("launch_command") or ()) if str(c).strip()]
+            if launch_url and entry_kind == "web":
                 if os.environ.get("PYTEST_CURRENT_TEST") or os.environ.get("GEM_NO_EXTERNAL_LAUNCH") == "1":
                     self._set_research_status(f"Store app ready: {store_rec.get('title', aid)} ({launch_url})")
                 else:
                     self.open_browser_window(initial_url=launch_url, isolated_process=True)
+            elif entry_kind == "command" and launch_cmd:
+                import shlex
+                import shutil as _shutil
+
+                exe_name = launch_cmd[0]
+                resolved_exe = _shutil.which(exe_name)
+                if not resolved_exe:
+                    home = Path.home()
+                    fallback_map = {
+                        "cerotto": [
+                            home / "research" / "cerotto" / "build" / "cerotto",
+                            home / "research" / "cerotto" / "integration" / "cerotto-gem",
+                        ],
+                        "cerotto-gem": [
+                            home / "research" / "cerotto" / "integration" / "cerotto-gem",
+                            home / "research" / "cerotto" / "build" / "cerotto",
+                        ],
+                        "pala": [
+                            home / "research" / "PALA" / "target" / "release" / "pala",
+                            home / ".cargo" / "bin" / "pala",
+                        ],
+                    }
+                    for cand in fallback_map.get(exe_name, ()):
+                        if cand.is_file() and os.access(cand, os.X_OK):
+                            resolved_exe = str(cand)
+                            break
+                if os.environ.get("PYTEST_CURRENT_TEST") or os.environ.get("GEM_NO_EXTERNAL_LAUNCH") == "1":
+                    self._set_research_status(
+                        f"Store command ready: {store_rec.get('title', aid)} ({resolved_exe or exe_name})"
+                    )
+                elif resolved_exe:
+                    cmd_str = " ".join(shlex.quote(arg) for arg in [resolved_exe, *launch_cmd[1:]])
+                    self._open_os_vte_command(str(store_rec.get("title") or aid.title()), cmd_str)
+                    self._set_research_status(f"Launched {store_rec.get('title', aid)} in GEM Terminal.")
+                elif launch_url:
+                    self.open_browser_window(initial_url=launch_url, isolated_process=True)
+                else:
+                    self._set_research_status(
+                        f"{store_rec.get('title', aid)} binary ({exe_name}) not found on PATH."
+                    )
             else:
                 self._set_research_status(
                     f"Store bundle active: {store_rec.get('title', aid)} (v{store_rec.get('version', '1.0.0')}) · data={store_rec.get('data_dir', '')}"

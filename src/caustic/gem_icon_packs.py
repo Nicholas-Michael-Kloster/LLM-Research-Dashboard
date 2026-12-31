@@ -2530,6 +2530,40 @@ def _draw_presentation_glyph(
         cr.line_to(p + w * 0.68, p + w * 0.38)
         cr.stroke()
 
+    elif app_id == "cerotto":
+        # Cerotto Security & Forensics: forensic inspection lens + timeline crossbar & seal pulse
+        cr.set_line_width(max(1.5, s * 0.048))
+        cr.set_source_rgb(*ink)
+        cr.arc(cx - w * 0.07, cy - w * 0.07, w * 0.28, 0, math.tau)
+        cr.stroke()
+        cr.move_to(cx + w * 0.14, cy + w * 0.14)
+        cr.line_to(p + w * 0.86, p + w * 0.86)
+        cr.stroke()
+        cr.set_source_rgb(*acc)
+        cr.move_to(cx - w * 0.24, cy - w * 0.07)
+        cr.line_to(cx - w * 0.12, cy - w * 0.07)
+        cr.line_to(cx - w * 0.06, cy - w * 0.20)
+        cr.line_to(cx + w * 0.01, cy + w * 0.05)
+        cr.line_to(cx + w * 0.08, cy - w * 0.07)
+        cr.stroke()
+
+    elif app_id == "pala":
+        # PALA Deleted-File Recovery: segmented storage platter + upward rescue chevron
+        cr.set_line_width(max(1.5, s * 0.046))
+        cr.set_source_rgb(*ink)
+        cr.rectangle(p + w * 0.14, p + w * 0.56, w * 0.72, w * 0.28)
+        cr.stroke()
+        cr.move_to(p + w * 0.24, p + w * 0.70)
+        cr.line_to(p + w * 0.56, p + w * 0.70)
+        cr.stroke()
+        cr.set_source_rgb(*acc)
+        cr.move_to(cx, p + w * 0.52)
+        cr.line_to(cx, p + w * 0.16)
+        cr.move_to(cx - w * 0.18, p + w * 0.34)
+        cr.line_to(cx, p + w * 0.15)
+        cr.line_to(cx + w * 0.18, p + w * 0.34)
+        cr.stroke()
+
     elif app_id == "software_updater":
         # Ubuntu-style Software Updater: dual circular sync arcs + upward upgrade chevron
         cr.set_line_width(max(1.6, s * 0.050))
@@ -3319,6 +3353,27 @@ def _draw_optical_glyph(
         cr.move_to(p + w * 0.34, cy + w * 0.02)
         cr.line_to(cx - w * 0.02, cy + w * 0.14)
         cr.line_to(p + w * 0.66, cy - w * 0.10)
+        cr.stroke()
+    elif app_id == "cerotto":
+        cr.set_source_rgb(*fg)
+        cr.arc(cx - w * 0.07, cy - w * 0.07, w * 0.26, 0, math.tau)
+        cr.stroke()
+        cr.move_to(cx + w * 0.12, cy + w * 0.12)
+        cr.line_to(p + w * 0.84, p + w * 0.84)
+        cr.stroke()
+        cr.set_source_rgb(*rim)
+        cr.arc(cx - w * 0.07, cy - w * 0.07, w * 0.09, 0, math.tau)
+        cr.fill()
+    elif app_id == "pala":
+        cr.set_source_rgb(*fg)
+        cr.rectangle(p + w * 0.16, p + w * 0.58, w * 0.68, w * 0.24)
+        cr.stroke()
+        cr.set_source_rgb(*rim)
+        cr.move_to(cx, p + w * 0.50)
+        cr.line_to(cx, p + w * 0.16)
+        cr.move_to(cx - w * 0.16, p + w * 0.32)
+        cr.line_to(cx, p + w * 0.16)
+        cr.line_to(cx + w * 0.16, p + w * 0.32)
         cr.stroke()
     elif app_id == "software_updater":
         cr.set_source_rgb(*rim)

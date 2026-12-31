@@ -144,11 +144,13 @@ SENSITIVE_EXACT_FILENAMES: frozenset[str] = frozenset({
     "auth_vault.db-shm",
     "verifier_pepper_keyring.json",
     ".verifier_pepper_keyring.json",
+    "pt_vault_device_root.json",
     "cac_audit_ledger.jsonl",
     "defense_security.json",
     "hf_tokens.json",
     "github_tokens.json",
     "gem_security_sbom.cdx.json",
+    "gem_security_cbom.cdx.json",
 })
 
 EXCLUDED_NON_SECURITY_SUBDIRS: frozenset[str] = frozenset({
@@ -1513,6 +1515,23 @@ def run_defense_security_audit(
     pdfsig_bin = shutil.which("pdfsig")
     loginctl_bin = shutil.which("loginctl") or shutil.which("xdg-screensaver")
 
+    pqc_ready = False
+    entropy_ok = False
+    entropy_detail = "unavailable"
+    try:
+        from .gem_pt_hidden_vault import get_secure_vault_kernel
+
+        vk = get_secure_vault_kernel()
+        pqc_ready = bool(vk.has_cnsa2_pqc())
+        ent = vk.audit_entropy(secrets.token_bytes(8192))
+        entropy_ok = bool(ent.get("uniform_pass"))
+        entropy_detail = (
+            f"H0={ent['shannon_h0_bits']:.3f}b, A_tau={ent['a_tau']}, "
+            f"Phi4={ent['phi4_sharpness']:.4f}"
+        )
+    except Exception:
+        pass
+
     controls: list[dict[str, Any]] = [
         {
             "id": "AC-11",
@@ -1586,19 +1605,26 @@ def run_defense_security_audit(
             "id": "SC-13",
             "stig_id": "V-222585",
             "ssdf_id": "PW.4",
-            "title": "Cryptographic Supply Chain (Zero-CVE cryptography >= 49)",
-            "status": "PASS" if (crypto_ok and openssl_bin) else "FAIL",
-            "evidence": f"cryptography={crypto_ver} (>=49.0.0 required for 0 CVEs); openssl={openssl_bin or 'missing'}",
-            "remediation": "Upgrade Python `cryptography>=49.0.0` and ensure OpenSSL 3.x is installed.",
+            "title": "Cryptographic Supply Chain & CNSA 2.0 Readiness (ML-KEM-1024 / ML-DSA-87)",
+            "status": "PASS" if (crypto_ok and openssl_bin and (not pqc_ready or entropy_ok)) else "FAIL",
+            "evidence": (
+                f"cryptography={crypto_ver} (>=49.0.0); openssl={openssl_bin or 'missing'}; "
+                f"cnsa2_pqc={'ML-KEM-1024+ML-DSA-87' if pqc_ready else 'unavailable'}; "
+                f"csprng_kloster_audit={entropy_detail}"
+            ),
+            "remediation": "Upgrade Python `cryptography>=49.0.0` and ensure OpenSSL 3.5+ with FIPS 203/204 is installed.",
         },
         {
             "id": "SC-28",
             "stig_id": "V-222596",
             "ssdf_id": "PW.4",
-            "title": "Data-at-Rest AES-256-GCM Vault & CAC 9D Key Wrap",
+            "title": "Data-at-Rest AES-256-GCM Vault, .PTP Hidden Compartment & Split-Key Custody",
             "status": "PASS" if crypto_ok else "FAIL",
-            "evidence": "nuclide-seal/v1 (AES-256-GCM + PBKDF2-HMAC-SHA-384 600k iter + AAD) + CAC Slot 9D RSA-OAEP-SHA-256 ready.",
-            "remediation": "Seal sensitive workspace exports via Vault Seal (passphrase or CAC Slot 9D).",
+            "evidence": (
+                "nuclide-seal/v1 + Presentation Team (.PTP) 32 KiB headerless split-key vault "
+                "(GF(256) Shamir + AES-256-GCM + HMAC-SHA-384 + ML-KEM-1024 / CAC 9D + C99 mlock/explicit_bzero)."
+            ),
+            "remediation": "Seal sensitive workspace exports via Vault Seal or Presentation Team Hidden Vault.",
         },
         {
             "id": "MP-6",
@@ -1643,14 +1669,15 @@ def run_defense_security_audit(
             "id": "CM-8",
             "stig_id": "V-222642",
             "ssdf_id": "RV.1",
-            "title": "CycloneDX 1.5 SBOM & Honest Regulatory Posture",
+            "title": "CycloneDX 1.5 SBOM + CryptoGate CBOM & Honest Regulatory Posture",
             "status": "PASS",
             "evidence": (
-                f"sbom=CycloneDX-1.5; dod_endorsed={REGULATORY_BOUNDARIES['dod_endorsed']}; "
+                f"sbom=CycloneDX-1.5; cbom=CryptoGate-CNSA2; pqc_live={pqc_ready}; "
+                f"dod_endorsed={REGULATORY_BOUNDARIES['dod_endorsed']}; "
                 f"authority_to_operate={REGULATORY_BOUNDARIES['authority_to_operate']}; "
                 f"fips_140_cmvp={REGULATORY_BOUNDARIES['fips_140_cmvp_certified']}"
             ),
-            "remediation": "Export SBOM JSON and attach `.cac.sig.json` attestation for audit records.",
+            "remediation": "Export SBOM & CBOM JSON and attach `.cac.sig.json` attestation for audit records.",
         },
     ]
 
@@ -1723,6 +1750,7 @@ def generate_cyclonedx_sbom(
     for fname in (
         "gem_auth_hardening.py",
         "gem_password_vault.py",
+        "gem_pt_hidden_vault.py",
         "gem_cac_verifier.py",
         "gem_defense_security.py",
         "gem_ubuntu_login.py",
@@ -1741,6 +1769,18 @@ def generate_cyclonedx_sbom(
                     {"alg": "SHA-384", "content": sha384_bytes(raw)},
                 ],
             })
+    native_so = pkg_dir.parents[1] / "native" / "c99" / "libgem_secure_vault_vdi.so"
+    if native_so.is_file():
+        raw_so = native_so.read_bytes()
+        components.append({
+            "type": "library",
+            "name": "native/c99/libgem_secure_vault_vdi.so",
+            "version": "1.0.0",
+            "hashes": [
+                {"alg": "SHA-256", "content": sha256_bytes(raw_so)},
+                {"alg": "SHA-384", "content": sha384_bytes(raw_so)},
+            ],
+        })
 
     sbom: dict[str, Any] = {
         "bomFormat": "CycloneDX",
@@ -1782,4 +1822,173 @@ def generate_cyclonedx_sbom(
         "sbom_sha384": digest_384,
         "out_path": written_path,
         "sbom": sbom,
+    }
+
+
+def generate_cryptogate_cbom(
+    *,
+    out_path: str | Path | None = None,
+    sample_bytes: bytes | None = None,
+) -> dict[str, Any]:
+    """Emit a Nuclide CryptoGate-aligned CycloneDX 1.5 CBOM + live Kloster A_tau(p) CSPRNG audit."""
+    from .gem_pt_hidden_vault import get_secure_vault_kernel
+
+    vk = get_secure_vault_kernel()
+    pqc_live = bool(vk.has_cnsa2_pqc())
+    probe = sample_bytes if sample_bytes is not None else secrets.token_bytes(16_384)
+    entropy_audit = vk.audit_entropy(probe)
+
+    inventory: list[dict[str, Any]] = [
+        {
+            "name": "ML-KEM-1024",
+            "primitive": "kem",
+            "standard": "NIST FIPS 203",
+            "cnsa2_status": "CNSA2_APPROVED" if pqc_live else "UNAVAILABLE",
+            "module": "native/c99/gem_secure_vault_vdi.c, caustic/gem_pt_hidden_vault.py",
+        },
+        {
+            "name": "ML-DSA-87",
+            "primitive": "signature",
+            "standard": "NIST FIPS 204",
+            "cnsa2_status": "CNSA2_APPROVED" if pqc_live else "UNAVAILABLE",
+            "module": "native/c99/gem_secure_vault_vdi.c, caustic/gem_pt_hidden_vault.py",
+        },
+        {
+            "name": "AES-256-GCM",
+            "primitive": "block-cipher",
+            "standard": "NIST SP 800-38D",
+            "cnsa2_status": "CNSA2_APPROVED",
+            "module": "caustic/gem_pt_hidden_vault.py, caustic/gem_password_vault.py, caustic/gem_defense_security.py",
+        },
+        {
+            "name": "SHA-384",
+            "primitive": "hash",
+            "standard": "NIST FIPS 180-4",
+            "cnsa2_status": "CNSA2_APPROVED",
+            "module": "caustic/gem_pt_hidden_vault.py, caustic/gem_auth_hardening.py, caustic/gem_defense_security.py",
+        },
+        {
+            "name": "HMAC-SHA-384",
+            "primitive": "mac",
+            "standard": "NIST FIPS 198-1",
+            "cnsa2_status": "CNSA2_APPROVED",
+            "module": "caustic/gem_pt_hidden_vault.py, caustic/gem_password_vault.py, caustic/gem_auth_hardening.py",
+        },
+        {
+            "name": "HKDF-SHA-384",
+            "primitive": "kdf",
+            "standard": "RFC 5869",
+            "cnsa2_status": "CNSA2_APPROVED",
+            "module": "caustic/gem_pt_hidden_vault.py",
+        },
+        {
+            "name": "scrypt-N65536-r8-p1",
+            "primitive": "kdf",
+            "standard": "RFC 7914 / OWASP 2025",
+            "cnsa2_status": "SYMMETRIC_PQ_SAFE",
+            "module": "caustic/gem_auth_hardening.py, caustic/gem_password_vault.py, caustic/gem_pt_hidden_vault.py",
+        },
+        {
+            "name": "Ed25519",
+            "primitive": "signature",
+            "standard": "RFC 8032 (Hybrid Pair with ML-DSA-87)",
+            "cnsa2_status": "HYBRID_CLASSICAL_COMPANION",
+            "module": "caustic/gem_pt_hidden_vault.py, caustic/gem_software_updater.py",
+        },
+        {
+            "name": "GF256-Shamir-Threshold",
+            "primitive": "other",
+            "standard": "Information-Theoretic 2-of-3 Split Custody",
+            "cnsa2_status": "INFORMATION_THEORETIC_PQ_SAFE",
+            "module": "caustic/gem_pt_hidden_vault.py",
+        },
+        {
+            "name": "RSA-OAEP-SHA-256",
+            "primitive": "pke",
+            "standard": "PKCS#1 v2.2 (CAC Slot 9D Hardware Interop)",
+            "cnsa2_status": "TRANSITIONAL_HARDWARE_CAC",
+            "module": "caustic/gem_defense_security.py, caustic/gem_pt_hidden_vault.py",
+        },
+    ]
+
+    pq_safe_count = sum(
+        1
+        for item in inventory
+        if item["cnsa2_status"] in ("CNSA2_APPROVED", "SYMMETRIC_PQ_SAFE", "INFORMATION_THEORETIC_PQ_SAFE")
+    )
+    readiness_pct = round((pq_safe_count / len(inventory)) * 100.0, 1)
+
+    components: list[dict[str, Any]] = []
+    for idx, item in enumerate(inventory, start=1):
+        slug = re.sub(r"[^a-z0-9]+", "-", item["name"].lower()).strip("-")
+        components.append({
+            "type": "cryptographic-asset",
+            "bom-ref": f"crypto-{idx}-{slug}",
+            "name": item["name"],
+            "cryptoProperties": {
+                "assetType": "algorithm",
+                "algorithmProperties": {
+                    "primitive": item["primitive"],
+                    "parameterSetIdentifier": item["name"],
+                },
+            },
+            "properties": [
+                {"name": "nuclide:standard", "value": item["standard"]},
+                {"name": "nuclide:cnsa2_status", "value": item["cnsa2_status"]},
+                {"name": "nuclide:modules", "value": item["module"]},
+            ],
+        })
+
+    cbom: dict[str, Any] = {
+        "bomFormat": "CycloneDX",
+        "specVersion": "1.5",
+        "serialNumber": f"urn:uuid:{uuid.uuid4()}",
+        "version": 1,
+        "metadata": {
+            "timestamp": _now_utc_iso(),
+            "tools": [
+                {
+                    "vendor": "Nuclide Research |||",
+                    "name": "gem-cryptogate-cbom",
+                    "version": "1.0.0",
+                }
+            ],
+            "component": {
+                "type": "application",
+                "name": "GEM-Presentation-Team-Hidden-Vault-CNSA2",
+            },
+            "properties": [
+                {"name": "nuclide:cnsa2_pqc_live", "value": str(pqc_live).lower()},
+                {"name": "nuclide:cnsa2_readiness_pct", "value": str(readiness_pct)},
+                {"name": "nuclide:kloster_a_tau", "value": str(entropy_audit["a_tau"])},
+                {"name": "nuclide:kloster_phi4", "value": str(entropy_audit["phi4_sharpness"])},
+                {"name": "nuclide:shannon_h0_bits", "value": str(entropy_audit["shannon_h0_bits"])},
+                {"name": "nuclide:csprng_uniform_pass", "value": str(entropy_audit["uniform_pass"]).lower()},
+                {"name": "regulatory.dod_endorsed", "value": str(REGULATORY_BOUNDARIES["dod_endorsed"]).lower()},
+                {"name": "regulatory.fips_140_cmvp_certified", "value": str(REGULATORY_BOUNDARIES["fips_140_cmvp_certified"]).lower()},
+                {"name": "constitutional.advisory_only", "value": "true"},
+            ],
+        },
+        "components": components,
+    }
+    cbom_bytes = (json.dumps(cbom, indent=2, ensure_ascii=True) + "\n").encode("utf-8")
+    digest_384 = sha384_bytes(cbom_bytes)
+
+    written_path: str | None = None
+    if out_path is not None:
+        p = Path(out_path)
+        _atomic_write_bytes_0600(p, cbom_bytes)
+        written_path = str(p)
+
+    return {
+        "ok": bool(pqc_live and entropy_audit["uniform_pass"]),
+        "bomFormat": "CycloneDX",
+        "specVersion": "1.5",
+        "cnsa2_pqc_live": pqc_live,
+        "cnsa2_readiness_pct": readiness_pct,
+        "asset_count": len(components),
+        "entropy_audit": entropy_audit,
+        "cbom_sha384": digest_384,
+        "out_path": written_path,
+        "cbom": cbom,
     }

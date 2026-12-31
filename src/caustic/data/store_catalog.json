@@ -1,8 +1,8 @@
 {
   "contract": "gem-app-store-catalog/v1.0",
-  "epoch": 1,
+  "epoch": 2,
   "publisher": "Nuclide Research",
-  "updated_at": "2026-12-30T22:55:00Z",
+  "updated_at": "2026-12-31T00:53:33Z",
   "constitutional": {
     "advisory_only": true,
     "clinical_action_authorized": false,
@@ -32,6 +32,36 @@
       "entry_kind": "web",
       "launch_url": "https://arxiv.org/",
       "launch_command": [],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
+      "app_id": "cerotto",
+      "title": "Cerotto Forensics",
+      "version": "0.6.0",
+      "category": "System & Privacy",
+      "description": "Native C11 + GTK3 forensic incident-response core, disk/EWF timelines, and encrypted GEMSEAL vault tripwire.",
+      "accent": "pink",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "cerotto",
+        "forensics",
+        "security",
+        "incident",
+        "auditd",
+        "tsk",
+        "vault",
+        "tripwire",
+        "gemseal"
+      ],
+      "entry_kind": "command",
+      "launch_url": "https://github.com/Nicholas-Michael-Kloster/cerotto",
+      "launch_command": [
+        "cerotto",
+        "--help"
+      ],
       "bundle_url": "",
       "bundle_sha384": "",
       "bundle_size_bytes": 0,
@@ -133,6 +163,36 @@
       "default_on_canvas": false
     },
     {
+      "app_id": "pala",
+      "title": "PALA Recovery",
+      "version": "0.3.0",
+      "category": "System & Privacy",
+      "description": "Tiny ~1 MiB Rust deleted-file recovery and read-only forensic carver across 85 file signatures and firmware images.",
+      "accent": "blue",
+      "publisher": "Nuclide Research",
+      "keywords": [
+        "pala",
+        "recovery",
+        "deleted",
+        "carving",
+        "forensics",
+        "ntfs",
+        "fat32",
+        "rust",
+        "disk"
+      ],
+      "entry_kind": "command",
+      "launch_url": "https://github.com/Nicholas-Michael-Kloster/PALA",
+      "launch_command": [
+        "pala",
+        "--help"
+      ],
+      "bundle_url": "",
+      "bundle_sha384": "",
+      "bundle_size_bytes": 0,
+      "default_on_canvas": false
+    },
+    {
       "app_id": "proton_mail",
       "title": "Proton Mail",
       "version": "1.0.0",
@@ -203,5 +263,5 @@
       "default_on_canvas": false
     }
   ],
-  "catalog_sha384": "a19c418b74dfebac4e216e1c66828f998841ca1837faed2bc9df5604987de837f2aea278bc094f33bb1d268c00fb84fb"
+  "catalog_sha384": "56b8331445a9dd3e9acc1d7d57d091128d13adc23f7cddfc94b782766679cd763a3d2ed56c503cfc2269106ad5dc23c2"
 }
