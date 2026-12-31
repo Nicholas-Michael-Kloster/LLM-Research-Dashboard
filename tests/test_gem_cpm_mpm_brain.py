@@ -239,11 +239,11 @@ def test_pt_aes_vdi_space_registration_and_sympy_proofs(tmp_path: Path) -> None:
     assert len(st["windows"]) >= 4
     assert len(st["framebuffer_sha384"]) == 96
 
-    # SymPy B1-B30 proofs
+    # SymPy B1-B32 proofs
     script = REPO_ROOT / "proofs" / "verify_cpm_mpm_brain_theorems.py"
     p = subprocess.run([sys.executable, str(script)], capture_output=True, text=True, check=True)
     data = json.loads(p.stdout)
-    assert data["all_proved"] is True and data["passed"] == 30 and data["total"] == 30
+    assert data["all_proved"] is True and data["passed"] == 32 and data["total"] == 32
 
 
 def test_c99_v2_eq18_djs_cliff_and_cspc_roundtrip() -> None:
@@ -1771,6 +1771,57 @@ def test_cycle22_f17_shortcut_poisoning_ast_gate(tmp_path: Path) -> None:
     assert man["skipped_f17_shortcut_poison"] == 1
     assert man["harvested_rows"] == 2
     assert set(man["harvested_item_ids"]) == {"gsm8k_0002", "HumanEval/1"}
+
+
+def test_cycle23_32b_half_cacheline_mach_v5_e2e(tmp_path: Path) -> None:
+    """Verify Cycle 23 32B Half-L1-Cache-Line / Quarter-CP/M-Sector Mach v5 (HW SSE4.2 == LUT == Oracle) + OOM guard."""
+    from caustic.gem_n_mach_v5_32b_cycle23 import run_cycle23_c99_mach_v5_32b
+
+    # Run SSE4.2 hardware build (or auto-detected) + portable C99 LUT build on identical 50,000-session rung
+    rep_hw = run_cycle23_c99_mach_v5_32b(
+        out_dir=tmp_path / "hw",
+        ladder=[50_000, 2_000_000_000],  # 2B * 32B = 64 GB -> guaranteed GUARDED_BEFORE_OOM
+        threads=2,
+        reserve_mib=2048,
+    )
+    rep_lut = run_cycle23_c99_mach_v5_32b(
+        out_dir=tmp_path / "lut",
+        ladder=[50_000],
+        threads=2,
+        reserve_mib=2048,
+        enable_sse42=False,
+    )
+
+    assert rep_hw["halfline_tower_bytes"] == 32
+    assert rep_hw["compression_vs_cycle14"] == 79.25
+    assert rep_hw["compression_vs_cycle21"] == 2.0
+    assert rep_hw["ram_compression_vs_python"] == 1802240.0
+    assert rep_hw["max_live_sessions_passed"] == 50_000
+    assert rep_hw["max_live_c99_cells_passed"] == 400_000
+    assert rep_hw["max_cell_steps_executed"] == 1_200_000
+    assert rep_hw["all_halbwachs_pre_verified"] is True
+    assert rep_hw["all_aes_ipc_verified"] is True
+    assert rep_hw["all_oracle_parity_verified"] is True
+    assert rep_hw["all_simultaneous_live_ok"] is True
+    assert rep_hw["all_crc32c_nonzero"] is True
+    assert rep_hw["oom_guarded_rungs"] == [2_000_000_000]
+    assert rep_hw["l0_base_djs_drift"] == 0.0
+
+    # Bit-exact CRC-32C + Lyapunov parity between HW SSE4.2 and portable ISO C99 LUT
+    r_hw = rep_hw["rungs"][0]
+    r_lut = rep_lut["rungs"][0]
+    assert r_hw["cpm_catalog_xor_crc"] == r_lut["cpm_catalog_xor_crc"]
+    assert r_hw["v_r0_sum"] == r_lut["v_r0_sum"]
+    assert r_hw["v_r2_sum"] == r_lut["v_r2_sum"]
+    assert r_hw["oracle_parity_verified"] == r_hw["oracle_parity_expected"] == 128
+
+    # Verify all 4 C99 VDI 3.1 backends (0 <ellipse>)
+    assert rep_hw["vdi_4backends"]["svg_vector"]["ellipse_count"] == 0
+    assert Path(rep_hw["vdi_4backends"]["argb32_png"]["path"]).is_file()
+    assert Path(rep_hw["vdi_4backends"]["mono1_pbm"]["path"]).is_file()
+    assert Path(rep_hw["vdi_4backends"]["metafile_gem"]["path"]).is_file()
+    assert Path(rep_hw["report_path"]).is_file()
+
 
 
 

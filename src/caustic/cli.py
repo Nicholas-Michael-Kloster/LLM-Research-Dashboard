@@ -4559,10 +4559,11 @@ def build_parser() -> argparse.ArgumentParser:
             "gem-n-mach2",
             "gem-n-mach3",
             "gem-n-mach4",
+            "gem-n-mach5",
             "gem-n-lever2-lora",
             "gem-n-lever4",
         ],
-        help="Action: compile, status, prove, dedup-reclaim, compress-delta, quant-cliff, dorothy-fuse, Zoe Flywheel, 9-Sister Atom Factory (atom-status, atom-run, atom-queue, atom-drain, atom-hf-receipt, atom-gem), or GEM-N growing substrate (gem-n-grow, gem-n-generalize, gem-n-status, gem-n-rotate, gem-n-dance, gem-n-sage-rotate, gem-n-sage-v2, gem-n-gauntlet, gem-n-cycle15, gem-n-full314, gem-n-stress50, gem-n-mach, gem-n-mach2, gem-n-mach3, gem-n-mach4, gem-n-lever2-lora, gem-n-lever4).",
+        help="Action: compile, status, prove, dedup-reclaim, compress-delta, quant-cliff, dorothy-fuse, Zoe Flywheel, 9-Sister Atom Factory (atom-status, atom-run, atom-queue, atom-drain, atom-hf-receipt, atom-gem), or GEM-N growing substrate (gem-n-grow, gem-n-generalize, gem-n-status, gem-n-rotate, gem-n-dance, gem-n-sage-rotate, gem-n-sage-v2, gem-n-gauntlet, gem-n-cycle15, gem-n-full314, gem-n-stress50, gem-n-mach, gem-n-mach2, gem-n-mach3, gem-n-mach4, gem-n-mach5, gem-n-lever2-lora, gem-n-lever4).",
     )
     bc_p.add_argument("--out", default="", help="Output directory for CP/M+MP/M brain bundle.")
     bc_p.add_argument("--max-ram-mib", type=int, default=16384, help="MP/M-II host RAM ceiling in MiB.")
@@ -8326,6 +8327,32 @@ def cmd_brain_cpm(args: argparse.Namespace) -> int:
                 f"{rep_21['max_cell_steps_executed']:,} steps"
             )
             print(f"  VDI Plate    : {rep_21['vdi_4backends']['argb32_png']['path']}")
+        return 0
+    if act == "gem-n-mach5":
+        from .gem_n_mach_v5_32b_cycle23 import run_cycle23_c99_mach_v5_32b
+
+        raw_lad = str(getattr(args, "ladder", "") or "")
+        if not raw_lad or raw_lad == "9,25,50,75,100":
+            rung_list = [10000000, 100000000, 250000000, 500000000, 750000000]
+        else:
+            rung_list = [int(x.strip()) for x in raw_lad.split(",") if x.strip()]
+        rep_23 = run_cycle23_c99_mach_v5_32b(
+            out_dir=out_dir,
+            ladder=rung_list,
+            reserve_mib=int(getattr(args, "reserve_mib", 3072) or 3072),
+        )
+        if getattr(args, "json", False):
+            print(json.dumps(rep_23, indent=2))
+        else:
+            print(
+                f"[gem-n-mach5] {rep_23['halfline_tower_bytes']}B/tower = 1/2 L1 cache line = 1/4 CP/M sector "
+                f"({rep_23['compression_vs_cycle14']:.2f}x < C14, {rep_23['ram_compression_vs_python']:,.0f}x < Py, "
+                f"CRC={rep_23['crc32c_backend']}) | "
+                f"MAX={rep_23['max_live_sessions_passed']:,} live sessions / "
+                f"{rep_23['max_live_c99_cells_passed']:,} cells / "
+                f"{rep_23['max_cell_steps_executed']:,} steps"
+            )
+            print(f"  VDI Plate    : {rep_23['vdi_4backends']['argb32_png']['path']}")
         return 0
     if act == "gem-n-lever4":
         from .gem_n_lever4_keystone_cpw import run_cycle22_lever4_keystone_benchmark
