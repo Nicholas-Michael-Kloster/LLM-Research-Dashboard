@@ -2121,12 +2121,31 @@ def launch_gem_wallpaper_presentation_env(
         sv.widget.show_all()
         mounted["sanctuary"] = sv
 
+    def _ensure_flight_sim() -> None:
+        if "flight_sim" in mounted:
+            return
+        from .gem_flight_sim import GemFlightSimulatorView
+
+        fv = GemFlightSimulatorView(
+            initial_mode="cockpit",
+            initial_quality="high",
+            initial_time="twilight",
+            on_status=lambda msg: sp_lbl_box["lbl"].set_text(f"GEM Flight Deck: {msg}") if "lbl" in sp_lbl_box else None,
+            on_open_panels=lambda: _switch_surface("computer"),
+            auto_bench_core3=True,
+        )
+        stack.add_named(fv.widget, "flight_sim")
+        fv.widget.show_all()
+        mounted["flight_sim"] = fv
+
     def _switch_surface(name: str, *, persist: bool = True) -> None:
         target = name if name in VALID_SURFACES else "explore"
         if target == "rome_os":
             _ensure_rome()
         elif target == "sanctuary":
             _ensure_sanctuary()
+        elif target == "flight_sim":
+            _ensure_flight_sim()
         stack.set_visible_child_name(target)
         commons_view.set_active(target == "explore")
         if persist and kernel._surface != target:
@@ -2142,6 +2161,7 @@ def launch_gem_wallpaper_presentation_env(
     for sid, slbl in (
         ("explore", "Explore · Commons"),
         ("computer", "My Desk"),
+        ("flight_sim", "Flight Deck (GPU)"),
         ("aes_vdi", "C99 AES + VDI"),
         ("rome_os", "GEM Rome OS (:8774)"),
         ("sanctuary", "Sanctuary"),
@@ -2370,6 +2390,12 @@ def launch_gem_wallpaper_presentation_env(
         if sv is not None:
             try:
                 sv.stop()
+            except Exception:
+                pass
+        fv = mounted.get("flight_sim")
+        if fv is not None:
+            try:
+                fv.stop()
             except Exception:
                 pass
         Gtk.main_quit()

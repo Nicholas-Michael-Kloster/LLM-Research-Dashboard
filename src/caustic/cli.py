@@ -4560,10 +4560,11 @@ def build_parser() -> argparse.ArgumentParser:
             "gem-n-mach3",
             "gem-n-mach4",
             "gem-n-mach5",
+            "gem-n-mach6",
             "gem-n-lever2-lora",
             "gem-n-lever4",
         ],
-        help="Action: compile, status, prove, dedup-reclaim, compress-delta, quant-cliff, dorothy-fuse, Zoe Flywheel, 9-Sister Atom Factory (atom-status, atom-run, atom-queue, atom-drain, atom-hf-receipt, atom-gem), or GEM-N growing substrate (gem-n-grow, gem-n-generalize, gem-n-status, gem-n-rotate, gem-n-dance, gem-n-sage-rotate, gem-n-sage-v2, gem-n-gauntlet, gem-n-cycle15, gem-n-full314, gem-n-stress50, gem-n-mach, gem-n-mach2, gem-n-mach3, gem-n-mach4, gem-n-mach5, gem-n-lever2-lora, gem-n-lever4).",
+        help="Action: compile, status, prove, dedup-reclaim, compress-delta, quant-cliff, dorothy-fuse, Zoe Flywheel, 9-Sister Atom Factory (atom-status, atom-run, atom-queue, atom-drain, atom-hf-receipt, atom-gem), or GEM-N growing substrate (gem-n-grow, gem-n-generalize, gem-n-status, gem-n-rotate, gem-n-dance, gem-n-sage-rotate, gem-n-sage-v2, gem-n-gauntlet, gem-n-cycle15, gem-n-full314, gem-n-stress50, gem-n-mach, gem-n-mach2, gem-n-mach3, gem-n-mach4, gem-n-mach5, gem-n-mach6, gem-n-lever2-lora, gem-n-lever4).",
     )
     bc_p.add_argument("--out", default="", help="Output directory for CP/M+MP/M brain bundle.")
     bc_p.add_argument("--max-ram-mib", type=int, default=16384, help="MP/M-II host RAM ceiling in MiB.")
@@ -4850,7 +4851,7 @@ def build_parser() -> argparse.ArgumentParser:
     st_sanc.add_argument("target", nargs="?", default="", help="Model ID (summon), mood ID (mood), desktop op (enable|sync|restore|status|daemon|hotkeys|remix|pin|pins|wallpaper-env), partner ID, or bundle path.")
     st_sanc.add_argument("--theme", default="aurora", choices=["aurora", "obsidian", "classic", "ruby"], help="Palette for live GEM Computer Wallpaper.")
     st_sanc.add_argument("--monitor", type=int, default=0, help="Monitor index for live GEM Wallpaper Presentation Environment.")
-    st_sanc.add_argument("--surface", default="explore", choices=["explore", "computer", "aes_vdi", "rome_os", "sanctuary"], help="Initial surface for live GEM Computer Wallpaper.")
+    st_sanc.add_argument("--surface", default="explore", choices=["explore", "computer", "flight_sim", "aes_vdi", "rome_os", "sanctuary"], help="Initial surface for live GEM Computer Wallpaper.")
     st_sanc.add_argument("--tag", default="spark", help="Tag for Shared Space pin (spark, focus, mood, question, note).")
     st_sanc.add_argument("--author", default="You", help="Author label for Shared Space pin.")
     st_sanc.add_argument("--dry-run", action="store_true", help="Render artifacts without mutating OS desktop settings.")
@@ -4922,7 +4923,7 @@ def build_parser() -> argparse.ArgumentParser:
     st_comp.add_argument("--author", default="", help="Author label for drop/outbox.")
     st_comp.add_argument("--actor", default="ai", help="Actor label for command ledger (ai|human).")
     st_comp.add_argument("--theme", default="aurora", choices=["aurora", "obsidian", "classic", "ruby"], help="Theme on launch.")
-    st_comp.add_argument("--surface", default="explore", choices=["explore", "computer", "aes_vdi", "rome_os", "sanctuary"], help="Surface on launch.")
+    st_comp.add_argument("--surface", default="explore", choices=["explore", "computer", "flight_sim", "aes_vdi", "rome_os", "sanctuary"], help="Surface on launch.")
     st_comp.add_argument("--x", type=float, default=None, help="World X coordinate for walk/beacon.")
     st_comp.add_argument("--y", type=float, default=None, help="World Y coordinate for walk/beacon.")
     st_comp.add_argument("--landmark", default="", help="Named Commons landmark for walk (plaza|honeycomb|observatory|foundry|pier|frontier_north|frontier_south).")
@@ -4935,6 +4936,22 @@ def build_parser() -> argparse.ArgumentParser:
     st_comp.add_argument("--socket", default="", help="Optional custom AF_UNIX RPC socket path.")
     st_comp.add_argument("--vdi-params", default="", help="Optional JSON object for `vdi` sub-verb.")
     st_comp.add_argument("--json", action="store_true")
+
+    st_flt = sub.add_parser(
+        "flight-sim",
+        help="Launch the ultra-high-resolution Intel Iris Xe OpenGL 4.6 Planetary Flight Simulator & Orbital Earth live telemetry cockpit with Core-3 silicon.",
+    )
+    st_flt.add_argument("--mode", default="cockpit", choices=["cockpit", "orbit", "dive", "autopilot"], help="Initial camera mode.")
+    st_flt.add_argument("--quality", default="ultra", choices=["balanced", "high", "ultra", "overdrive"], help="GPU raymarch resolution & volumetric stress preset.")
+    st_flt.add_argument("--time", default="twilight", choices=["twilight", "golden", "noon", "night"], help="Atmospheric lighting preset.")
+    st_flt.add_argument("--width", type=int, default=1600, help="Window width.")
+    st_flt.add_argument("--height", type=int, default=940, help="Window height.")
+    st_flt.add_argument("--fullscreen", action="store_true", help="Start in full-screen cockpit mode.")
+    st_flt.add_argument("--core3-vtx", action="store_true", help="Engage reboot-volatile Physical Core 3 Intel VT-x Ring-0 KVM coprocessor on startup.")
+    st_flt.add_argument("--bench-core3", action="store_true", help="Run Physical Core 3 AVX-512F + optional VT-x Ring-0 silicon proof headlessly and exit.")
+    st_flt.add_argument("--screenshot", default="", help="Capture composite GPU + Glass-Cockpit HUD PNG to path and exit.")
+    st_flt.add_argument("--delay-ms", type=int, default=1400, help="Delay before --screenshot capture.")
+    st_flt.add_argument("--json", action="store_true")
     return ap
 
 
@@ -8366,6 +8383,32 @@ def cmd_brain_cpm(args: argparse.Namespace) -> int:
             )
             print(f"  VDI Plate    : {rep_23['vdi_4backends']['argb32_png']['path']}")
         return 0
+    if act == "gem-n-mach6":
+        from .gem_n_mach_v6_16b_cycle24 import run_cycle24_c99_mach_v6_16b
+
+        raw_lad = str(getattr(args, "ladder", "") or "")
+        if not raw_lad or raw_lad == "9,25,50,75,100":
+            rung_list = [10000000, 100000000, 500000000, 1000000000, 1200000000, 1500000000]
+        else:
+            rung_list = [int(x.strip()) for x in raw_lad.split(",") if x.strip()]
+        rep_24 = run_cycle24_c99_mach_v6_16b(
+            out_dir=out_dir,
+            ladder=rung_list,
+            reserve_mib=int(getattr(args, "reserve_mib", 3072) or 3072),
+        )
+        if getattr(args, "json", False):
+            print(json.dumps(rep_24, indent=2))
+        else:
+            print(
+                f"[gem-n-mach6] {rep_24['xmm_tower_bytes']}B/tower = 1/4 L1 cache line = 1/8 CP/M sector "
+                f"({rep_24['compression_vs_cycle14']:.1f}x < C14, {rep_24['ram_compression_vs_python']:,.0f}x < Py, "
+                f"CRC={rep_24['crc32c_backend']}) | "
+                f"MAX={rep_24['max_live_sessions_passed']:,} live sessions / "
+                f"{rep_24['max_live_c99_cells_passed']:,} cells / "
+                f"{rep_24['max_cell_steps_executed']:,} steps"
+            )
+            print(f"  VDI Plate    : {rep_24['vdi_4backends']['argb32_png']['path']}")
+        return 0
     if act == "gem-n-lever4":
         from .gem_n_lever4_keystone_cpw import run_cycle22_lever4_keystone_benchmark
 
@@ -9911,6 +9954,57 @@ def cmd_computer(args: argparse.Namespace) -> int:
     return 0 if resp.get("ok") else 1
 
 
+def cmd_flight_sim(args: argparse.Namespace) -> int:
+    from .gem_flight_sim import (
+        launch_gem_flight_simulator,
+        run_core3_silicon_benchmark,
+        run_core3_vtx_ring0_coprocessor,
+    )
+
+    if getattr(args, "bench_core3", False):
+        bench = run_core3_silicon_benchmark(iterations=48_000_000, target_cpu=3)
+        out: dict[str, Any] = {"core3_avx512": bench}
+        if getattr(args, "core3_vtx", False):
+            out["core3_vtx_ring0"] = run_core3_vtx_ring0_coprocessor(timeout=15.0)
+        if getattr(args, "json", False):
+            print(json.dumps(out, indent=2, ensure_ascii=True))
+        else:
+            print(
+                f"Physical Core 3 AVX-512F: {bench.get('ns_per_op', 0):.4f} ns/op "
+                f"({bench.get('mops_per_sec', 0):.1f} Mops/s @ {bench.get('core3_mhz', 0)} MHz, "
+                f"pin_ok={bench.get('pin_ok')}, reboot_volatile={bench.get('reboot_volatile')})"
+            )
+            if "core3_vtx_ring0" in out:
+                v = out["core3_vtx_ring0"]
+                print(
+                    f"Physical Core 3 VT-x Ring-0: ok={v.get('ok')} cores={v.get('pinned_cores')} "
+                    f"BIST={v.get('bist_passed')}/{v.get('bist_total')} boot={v.get('boot_ms')}ms "
+                    f"kvm={v.get('kvm_hw_vtx')} sha384={str(v.get('sha384') or '')[:16]}"
+                )
+        ok_all = bool(bench.get("ok")) and (
+            not getattr(args, "core3_vtx", False) or bool(out.get("core3_vtx_ring0", {}).get("ok"))
+        )
+        return 0 if ok_all else 1
+
+    return launch_gem_flight_simulator(
+        mode=str(getattr(args, "mode", "cockpit") or "cockpit"),
+        quality=str(getattr(args, "quality", "ultra") or "ultra"),
+        time_preset=str(getattr(args, "time", "twilight") or "twilight"),
+        width=int(getattr(args, "width", 1600) or 1600),
+        height=int(getattr(args, "height", 940) or 940),
+        fullscreen=bool(getattr(args, "fullscreen", False)),
+        engage_vtx=bool(getattr(args, "core3_vtx", False)),
+        screenshot_out=str(getattr(args, "screenshot", "") or "") or None,
+        screenshot_delay_ms=int(getattr(args, "delay_ms", 1400) or 1400),
+    )
+
+
+def main_gem_flight(argv: Sequence[str] | None = None) -> int:
+    """Direct entrypoint for `gem-flight` launching the GPU Planetary Flight Simulator."""
+    raw = list(argv) if argv is not None else sys.argv[1:]
+    return main(["flight-sim", *raw])
+
+
 def main_gem_computer(argv: Sequence[str] | None = None) -> int:
     """Direct entrypoint for `gem-computer` operating Antigravity's live GEM Computer wallpaper."""
     raw = list(argv) if argv is not None else sys.argv[1:]
@@ -10084,6 +10178,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "netsec": cmd_netsec,
         "sanctuary": cmd_sanctuary,
         "computer": cmd_computer,
+        "flight-sim": cmd_flight_sim,
     }[args.cmd](args)
 
 

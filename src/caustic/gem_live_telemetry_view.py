@@ -210,19 +210,32 @@ def _sample_host_metrics(prev_cpu: tuple[int, int] | None) -> tuple[dict[str, An
 
 
 class GemLiveMonitorView:
-    """Native GTK3 freeze-free Live Telemetry, Floppy & Vault Monitor inside GEM-N."""
+    """Native GTK3 GPU Planetary Flight Simulator & Live Hardware/Vault Telemetry Monitor inside GEM-N."""
 
     def __init__(
         self,
         *,
         on_status: Optional[Callable[[str], None]] = None,
         on_open_pt2: Optional[Callable[[], None]] = None,
+        on_open_brain: Optional[Callable[[], None]] = None,
+        get_metacog_telemetry: Optional[Callable[[], dict[str, Any]]] = None,
+        start_mode: str = "flight_sim",
     ) -> None:
         self._on_status = on_status
         self._on_open_pt2 = on_open_pt2
+        self._on_open_brain = on_open_brain
+        self._get_metacog_telemetry = get_metacog_telemetry
         self._prev_cpu: tuple[int, int] | None = None
         self._sampling = False
         self._timer_id: int = 0
+        self._flight_view: Any = None
+
+        root_stack = Gtk.Stack()
+        root_stack.set_transition_type(Gtk.StackTransitionType.CROSSFADE)
+        root_stack.set_transition_duration(120)
+        root_stack.set_hexpand(True)
+        root_stack.set_vexpand(True)
+        self._view_stack = root_stack
 
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
         box.set_hexpand(True)
@@ -236,6 +249,22 @@ class GemLiveMonitorView:
         )
         title.get_style_context().add_class("gem-draft-kicker")
         hdr.pack_start(title, True, True, 0)
+
+        btn_flight = Gtk.Button(label="Flight Simulator (GPU)")
+        btn_flight.set_relief(Gtk.ReliefStyle.NONE)
+        btn_flight.set_can_focus(False)
+        btn_flight.get_style_context().add_class("burp-chip-flat-toggle")
+        btn_flight.set_tooltip_text("Return to ultra-high-res OpenGL 4.6 Planetary Flight Simulator & Orbital Earth telemetry")
+        btn_flight.connect("clicked", lambda *_: self.show_flight_simulator())
+        hdr.pack_end(btn_flight, False, False, 0)
+
+        if self._on_open_brain is not None:
+            btn_brain = Gtk.Button(label="3D Brain")
+            btn_brain.set_relief(Gtk.ReliefStyle.NONE)
+            btn_brain.set_can_focus(False)
+            btn_brain.get_style_context().add_class("burp-chip-flat-toggle")
+            btn_brain.connect("clicked", lambda *_: self._on_open_brain())
+            hdr.pack_end(btn_brain, False, False, 0)
 
         btn_reload = Gtk.Button(label="Refresh")
         btn_reload.set_relief(Gtk.ReliefStyle.NONE)
@@ -322,7 +351,46 @@ class GemLiveMonitorView:
 
         box.connect("map", self._on_map)
         box.connect("unmap", self._on_unmap)
-        self.widget = box
+        root_stack.add_named(box, "panels")
+
+        try:
+            from .gem_flight_sim import GemFlightSimulatorView
+
+            self._flight_view = GemFlightSimulatorView(
+                initial_mode="cockpit",
+                initial_quality="high",
+                initial_time="twilight",
+                on_status=self._on_status,
+                on_open_panels=self.show_live_panels,
+                on_open_brain=self._on_open_brain,
+                on_popout=self._on_popout_flight,
+                get_metacog_telemetry=self._get_metacog_telemetry,
+                auto_bench_core3=True,
+            )
+            root_stack.add_named(self._flight_view.widget, "flight_sim")
+            root_stack.set_visible_child_name("flight_sim" if start_mode == "flight_sim" else "panels")
+        except Exception:
+            root_stack.set_visible_child_name("panels")
+
+        self.widget = root_stack
+
+    def show_flight_simulator(self) -> None:
+        if self._flight_view is not None:
+            self._view_stack.set_visible_child_name("flight_sim")
+
+    def show_live_panels(self) -> None:
+        self._view_stack.set_visible_child_name("panels")
+        self.refresh(force=True)
+
+    def _on_popout_flight(self) -> None:
+        subprocess.Popen(
+            ["python3", "-m", "caustic.cli", "flight-sim", "--quality", "ultra"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+        if self._on_status:
+            self._on_status("Opened standalone Ultra-GPU Planetary Flight Simulator window.")
 
     def _on_map(self, *_args) -> None:
         self.refresh(force=True)

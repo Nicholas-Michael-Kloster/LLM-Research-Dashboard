@@ -4975,9 +4975,21 @@ class CausticWindow(Gtk.ApplicationWindow):
 
         def _build_live_monitor_panel() -> tuple[Any, Gtk.Widget, str]:
             from .gem_live_telemetry_view import GemLiveMonitorView
+
+            def _read_metacog() -> dict[str, Any]:
+                hud = getattr(self, "live_hud", None)
+                if isinstance(hud, dict):
+                    return {
+                        "a_tau": int(hud.get("a_tau") or 1),
+                        "phi4": float(hud.get("phi4") or hud.get("m4_root") or 0.91),
+                    }
+                return {"a_tau": 1, "phi4": 0.91}
+
             v = GemLiveMonitorView(
                 on_status=self._set_research_status,
                 on_open_pt2=lambda: self.activate_shell_app("presentation_team"),
+                on_open_brain=lambda: self.activate_shell_app("live"),
+                get_metacog_telemetry=_read_metacog,
             )
             return v, v.widget, ""
 

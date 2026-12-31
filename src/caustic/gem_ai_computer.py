@@ -83,7 +83,7 @@ WORKSPACE_FOLDERS: tuple[str, ...] = (
     "logs",
 )
 
-VALID_SURFACES: tuple[str, ...] = ("explore", "computer", "aes_vdi", "rome_os", "sanctuary")
+VALID_SURFACES: tuple[str, ...] = ("explore", "computer", "flight_sim", "aes_vdi", "rome_os", "sanctuary")
 
 SCRUBBED_ENV_ALLOWLIST: tuple[str, ...] = (
     "HOME",
