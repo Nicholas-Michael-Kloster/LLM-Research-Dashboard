@@ -4533,8 +4533,10 @@ def build_parser() -> argparse.ArgumentParser:
             "gem-n-dance",
             "gem-n-sage-rotate",
             "gem-n-sage-v2",
+            "gem-n-gauntlet",
+            "gem-n-stress50",
         ],
-        help="Action: compile, status, prove, dedup-reclaim, compress-delta, quant-cliff, dorothy-fuse, Zoe Flywheel, 9-Sister Atom Factory (atom-status, atom-run, atom-queue, atom-drain, atom-hf-receipt, atom-gem), or GEM-N growing substrate (gem-n-grow, gem-n-generalize, gem-n-status, gem-n-rotate, gem-n-dance, gem-n-sage-rotate, gem-n-sage-v2).",
+        help="Action: compile, status, prove, dedup-reclaim, compress-delta, quant-cliff, dorothy-fuse, Zoe Flywheel, 9-Sister Atom Factory (atom-status, atom-run, atom-queue, atom-drain, atom-hf-receipt, atom-gem), or GEM-N growing substrate (gem-n-grow, gem-n-generalize, gem-n-status, gem-n-rotate, gem-n-dance, gem-n-sage-rotate, gem-n-sage-v2, gem-n-gauntlet, gem-n-stress50).",
     )
     bc_p.add_argument("--out", default="", help="Output directory for CP/M+MP/M brain bundle.")
     bc_p.add_argument("--max-ram-mib", type=int, default=16384, help="MP/M-II host RAM ceiling in MiB.")
@@ -4561,6 +4563,11 @@ def build_parser() -> argparse.ArgumentParser:
     bc_p.add_argument("--room-id", default="nucleus-zoe", help="Worker room ID for multi-room atom-queue.")
     bc_p.add_argument("--rounds", type=int, default=3, help="Number of repeating dance rounds for gem-n-dance.")
     bc_p.add_argument("--dance-mode", choices=["live", "synthetic"], default="live", help="Execution mode for 9-subprocess gem-n-dance.")
+    bc_p.add_argument("--n-gsm8k", type=int, default=25, help="Number of official OpenAI GSM8K test problems for gem-n-gauntlet.")
+    bc_p.add_argument("--n-humaneval", type=int, default=25, help="Number of official OpenAI HumanEval test problems for gem-n-gauntlet.")
+    bc_p.add_argument("--offset", type=int, default=0, help="Dataset row offset for gem-n-gauntlet.")
+    bc_p.add_argument("--layered", action="store_true", help="Use Cycle 12 blind 4-vendor L0->L4 PoT consensus engine in zoe-ask.")
+    bc_p.add_argument("--ladder", default="9,25,50,75,100", help="Comma-separated OS subprocess scale ladder for gem-n-stress50.")
     bc_p.add_argument("--keep-staging", action="store_true", help="Keep raw staging HF download after flywheel-run.")
     bc_p.add_argument("--json", action="store_true")
 
@@ -7698,11 +7705,25 @@ def cmd_brain_cpm(args: argparse.Namespace) -> int:
             print(f"GEM Default Creative Intelligence: {info['spec']} (source={info['source']}, zoe_v={info['zoe_active_version']}, subscription_required=False)")
         return 0
     if act == "zoe-ask":
-        from .zoe_weight_flywheel import ask_zoe_creative
-
         q = str(getattr(args, "prompt", "") or "").strip()
         if not q:
             raise SystemExit("zoe-ask requires --prompt \"...\"")
+        if getattr(args, "layered", False):
+            from .gem_n_public_gauntlet import ask_zoe_layered_verified
+
+            res_lay = ask_zoe_layered_verified(q, mode=str(getattr(args, "domain", "") or "math"))
+            if getattr(args, "json", False):
+                print(json.dumps(res_lay, indent=2))
+            else:
+                cons = res_lay.get("consensus") or {}
+                print(
+                    f"[Zoe 9-Sister L0->L4 | mode={res_lay['mode']} | wake_parent={res_lay.get('woke_parent', False)} "
+                    f"| consensus={cons.get('decision_mode', 'N/A')} | L0_drift=0.0 | {res_lay['elapsed_sec']}s]"
+                )
+                print(res_lay["answer"])
+            return 0
+        from .zoe_weight_flywheel import ask_zoe_creative
+
         res_ask = ask_zoe_creative(q, domain=str(getattr(args, "domain", "") or "reasoning"), out_dir=out_dir)
         if getattr(args, "json", False):
             print(json.dumps(res_ask, indent=2))
@@ -8022,6 +8043,80 @@ def cmd_brain_cpm(args: argparse.Namespace) -> int:
                 f"cos={cpw['mean_delta_cos']:.5f}, CRC={cpw['cpw_crc32c_hex']})"
             )
             print(f"  VDI Plate    : {rep_v2['vdi_plates']['argb32_png']}")
+        return 0
+    if act == "gem-n-gauntlet":
+        from .gem_n_public_gauntlet import run_cycle12_public_gauntlet
+
+        rep_g = run_cycle12_public_gauntlet(
+            n_gsm8k=int(getattr(args, "n_gsm8k", 25) or 25),
+            n_humaneval=int(getattr(args, "n_humaneval", 25) or 25),
+            offset=int(getattr(args, "offset", 0) or 0),
+            out_dir=out_dir,
+        )
+        if getattr(args, "json", False):
+            print(json.dumps(rep_g, indent=2))
+        else:
+            g = rep_g["gsm8k"]
+            h = rep_g["humaneval"]
+            c = rep_g["combined"]
+            wk = rep_g["selective_wake_parent"]
+            print(f"Nuclide Research ||| Cycle 12 Blind Public Gauntlet ({rep_g['elapsed_sec']}s) [0 oracle leaks]:")
+            print(
+                f"  OpenAI GSM8K    : Raw Zoe {g['arm_a_passed']}/{g['total']} ({g['arm_a_pct']}%) -> "
+                f"GEM-N {g['arm_b_passed']}/{g['total']} ({g['arm_b_pct']}%, +{g['lift_pp']} pp) | "
+                f"McNemar {g['b01_wins']}:{g['b10_losses']} p={g['mcnemar_p']:.4g}"
+            )
+            print(
+                f"  OpenAI HumanEval: Raw Zoe {h['arm_a_passed']}/{h['total']} ({h['arm_a_pct']}%) -> "
+                f"GEM-N {h['arm_b_passed']}/{h['total']} ({h['arm_b_pct']}%, +{h['lift_pp']} pp) | "
+                f"McNemar {h['b01_wins']}:{h['b10_losses']} p={h['mcnemar_p']:.4g}"
+            )
+            print(
+                f"  Combined ({c['total_items']}): {c['arm_a_passed']}/{c['total_items']} ({c['arm_a_pct']}%) -> "
+                f"{c['arm_b_passed']}/{c['total_items']} ({c['arm_b_pct']}%, +{c['lift_pp']} pp) | "
+                f"McNemar {c['b01_wins']}:{c['b10_losses']} p={c['mcnemar_p']:.4g}"
+            )
+            print(
+                f"  Selective WAKE  : SLEEP_CALM {wk['sleep_calm_items']}/{c['total_items']} "
+                f"({wk['phi4_compute_saved_pct']}% 14B compute saved) | L0 Drift: 0.0"
+            )
+            print(f"  VDI Plate       : {rep_g['vdi_4backends']['argb32_png']['path']}")
+        return 0
+    if act == "gem-n-stress50":
+        from .gem_n_50x_stress_forge import run_cycle13_50x_stress_forge
+
+        ladder_s = str(getattr(args, "ladder", "9,25,50,75,100") or "9,25,50,75,100")
+        rung_list = [int(x.strip()) for x in ladder_s.split(",") if x.strip()]
+        rep_50 = run_cycle13_50x_stress_forge(
+            out_dir=out_dir,
+            ladder=rung_list,
+            rounds=int(getattr(args, "rounds", 3) or 3),
+        )
+        if getattr(args, "json", False):
+            print(json.dumps(rep_50, indent=2))
+        else:
+            bp = rep_50["breaking_points"]
+            print(
+                f"Nuclide Research ||| Cycle 13 50x-to-100x Stress-to-Break Forge ({rep_50['elapsed_sec']}s) "
+                f"[max={rep_50['max_live_os_instances_passed']} PIDs / {rep_50['max_live_c99_gem_n_cells_passed']} C99 cells]:"
+            )
+            print(
+                f"  Naive Breaks : AES {bp['wall1_aes_overflow']['naive_registered']}/50 | "
+                f"Race {bp['wall2_shared_json_race']['lost_writes']}/{bp['wall2_shared_json_race']['expected_writes']} lost | "
+                f"OOM at inst #{bp['wall3_oom_weight_explosion']['first_oom_instance']} ({bp['wall3_oom_weight_explosion']['ram_reduction_factor']}x saved)"
+            )
+            for rg in rep_50["scale_ladder"]:
+                if rg.get("status") == "PASS":
+                    print(
+                        f"  Rung N={rg['n_instances']:3d}   : {rg['total_c99_gem_n_cells']:4d} cells | "
+                        f"Acc {rg['global_accuracy_curve'][0]}->{rg['global_accuracy_curve'][-1]}/{rg['global_total_items']} | "
+                        f"V {rg['global_energy_curve'][0]}->{rg['global_energy_curve'][-1]} | "
+                        f"AES {rg['aes_multiplexed']['ipc_verified']}/{rg['n_instances']} ({rg['aes_multiplexed']['waves_executed']}w) | "
+                        f"{rg['total_elapsed_sec']}s (R2={rg['round2_sec']}s)"
+                    )
+                else:
+                    print(f"  Rung N={rg['n_instances']:3d}   : {rg['status']} ({rg.get('reason')})")
+            print(f"  VDI Plate    : {rep_50['vdi_4backends']['argb32_png']['path']}")
         return 0
     if act == "status":
         snap = load_cached_brain_snapshot(out_dir=out_dir)

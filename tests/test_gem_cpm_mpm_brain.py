@@ -239,11 +239,11 @@ def test_pt_aes_vdi_space_registration_and_sympy_proofs(tmp_path: Path) -> None:
     assert len(st["windows"]) >= 4
     assert len(st["framebuffer_sha384"]) == 96
 
-    # SymPy B1-B15 proofs
+    # SymPy B1-B17 proofs
     script = REPO_ROOT / "proofs" / "verify_cpm_mpm_brain_theorems.py"
     p = subprocess.run([sys.executable, str(script)], capture_output=True, text=True, check=True)
     data = json.loads(p.stdout)
-    assert data["all_proved"] is True and data["passed"] == 15 and data["total"] == 15
+    assert data["all_proved"] is True and data["passed"] == 17 and data["total"] == 17
 
 
 def test_c99_v2_eq18_djs_cliff_and_cspc_roundtrip() -> None:
@@ -804,6 +804,32 @@ def test_gem_n_9proc_fractal_dance_e2e(tmp_path: Path) -> None:
     assert Path(rep["vdi_4backends"]["mono1_pbm"]["path"]).is_file()
 
 
+def test_cycle13_50x_stress_forge_e2e(tmp_path: Path) -> None:
+    """Verify Cycle 13 breaking-point probes (AES 8-slot, shared JSON race, OOM) + fixed 18-PID scaled forge."""
+    from caustic.gem_n_50x_stress_forge import run_cycle13_50x_stress_forge
+
+    rep = run_cycle13_50x_stress_forge(out_dir=tmp_path, ladder=(9, 18), rounds=3)
+    bp = rep["breaking_points"]
+    assert bp["wall1_aes_overflow"]["broken_as_predicted"] is True
+    assert bp["wall1_aes_overflow"]["naive_registered"] == 8
+    assert bp["wall2_shared_json_race"]["broken_as_predicted"] is True
+    assert bp["wall3_oom_weight_explosion"]["broken_as_predicted"] is True
+    assert rep["max_live_os_instances_passed"] == 18
+    assert rep["max_live_c99_gem_n_cells_passed"] == 144
+    r18 = rep["scale_ladder"][-1]
+    assert r18["all_pids_distinct"] is True
+    assert r18["global_accuracy_curve"][-1] == r18["global_total_items"]
+    assert r18["global_energy_curve"][-1] == 0
+    assert r18["aes_multiplexed"]["all_verified"] is True
+    assert r18["aes_multiplexed"]["waves_executed"] == 3
+    assert r18["all_halbwachs_pre_verified"] is True
+    assert r18["cpm_catalog_bytes"] == 18 * 128
+    assert Path(rep["vdi_4backends"]["argb32_png"]["path"]).is_file()
+    assert Path(rep["vdi_4backends"]["metafile_gem"]["path"]).is_file()
+    assert Path(rep["vdi_4backends"]["svg_vector"]["path"]).is_file()
+    assert Path(rep["vdi_4backends"]["mono1_pbm"]["path"]).is_file()
+
+
 def test_cycle9_q5_mixed_f16_lora_rotation_offline_e2e(tmp_path: Path) -> None:
     """Verify Cycle 9 Q5_0 dequant/quant parity, zero-leakage crystal dataset, C99 .CPW LoRA pack, and VDI plates."""
     import numpy as np
@@ -905,6 +931,124 @@ def test_cycle9_q5_mixed_f16_lora_rotation_offline_e2e(tmp_path: Path) -> None:
     assert Path(vdi["svg_vector"]).is_file()
 
 
+def test_cycle12_blind_public_gauntlet_offline_e2e(tmp_path: Path) -> None:
+    """Verify Cycle 12 blind GSM8K + HumanEval engine, McNemar exact p, selective WAKE_PARENT, C99 AES & VDI."""
+    from caustic.gem_n_public_gauntlet import (
+        VENDOR_MONO_IBM,
+        VENDOR_SAGE_ALIBABA,
+        VENDOR_WAKE_MICROSOFT,
+        VENDOR_ZOE_GOOGLE,
+        exact_mcnemar_two_sided_p,
+        run_cycle12_public_gauntlet,
+    )
+
+    assert abs(exact_mcnemar_two_sided_p(8, 0) - (2.0 / 256.0)) < 1e-12
+
+    gsm_mock = [
+        {"id": "g0", "row_idx": 0, "question": "Janet's ducks lay 16 eggs/day; eats 3, bakes 4, sells rest at $2.", "gold_num": 18.0},
+        {"id": "g1", "row_idx": 1, "question": "A robe takes 2 bolts blue and half that much white. Total bolts?", "gold_num": 3.0},
+    ]
+    he_mock = [
+        {
+            "id": "HumanEval/0",
+            "task_id": "HumanEval/0",
+            "entry_point": "add_pos",
+            "prompt": (
+                "from typing import List\n\n"
+                "def add_pos(xs: List[int]) -> int:\n"
+                "    \"\"\"Return sum of strictly positive ints.\n"
+                "    >>> add_pos([1, -2, 3])\n"
+                "    4\n"
+                "    \"\"\"\n"
+            ),
+            "test": "def check(candidate):\n    assert candidate([1, -2, 3]) == 4\n    assert candidate([-5, 0]) == 0\n",
+        },
+        {
+            "id": "HumanEval/1",
+            "task_id": "HumanEval/1",
+            "entry_point": "double_n",
+            "prompt": (
+                "def double_n(n: int) -> int:\n"
+                "    \"\"\"Return 2*n.\n"
+                "    >>> double_n(4)\n"
+                "    8\n"
+                "    \"\"\"\n"
+            ),
+            "test": "def check(candidate):\n    assert candidate(4) == 8\n    assert candidate(-3) == -6\n",
+        },
+    ]
+
+    def _mock(model_tag: str, prompt: str, tag_id: str) -> dict:
+        if tag_id == "gsm_raw:g0":
+            return {"model": model_tag, "response": "FINAL_ANSWER: 22", "probs": [0.9, 0.05, 0.05], "elapsed_sec": 0.001}
+        if tag_id == "gsm_raw:g1":
+            return {"model": model_tag, "response": "FINAL_ANSWER: 4", "probs": [0.9, 0.05, 0.05], "elapsed_sec": 0.001}
+        if tag_id == "gsm_pot:g0":
+            # Both Google & Alibaba agree -> SLEEP_CALM (no phi4 wake!)
+            return {"model": model_tag, "response": "```python\ndef solve():\n    return (16 - 3 - 4) * 2\n```", "probs": [0.95, 0.05], "elapsed_sec": 0.001}
+        if tag_id == "gsm_pot:g1":
+            # Zoe misses, Qwen + Granite + Phi-4 agree -> WAKE_PARENT consensus rescue!
+            if model_tag == VENDOR_ZOE_GOOGLE:
+                return {"model": model_tag, "response": "```python\ndef solve():\n    return 2 + 2\n```", "probs": [0.8, 0.2], "elapsed_sec": 0.001}
+            return {"model": model_tag, "response": "```python\ndef solve():\n    return 2 + Fraction(2, 2)\n```", "probs": [0.95, 0.05], "elapsed_sec": 0.001}
+        if tag_id == "he:HumanEval/0":
+            # Zoe fails public doctest; Qwen passes -> unique public verified!
+            if model_tag == VENDOR_ZOE_GOOGLE:
+                return {"model": model_tag, "response": "```python\ndef add_pos(xs):\n    return sum(xs)\n```", "probs": [0.9, 0.1], "elapsed_sec": 0.001}
+            return {"model": model_tag, "response": "```python\ndef add_pos(xs):\n    return sum(x for x in xs if x > 0)\n```", "probs": [0.95, 0.05], "elapsed_sec": 0.001}
+        if tag_id == "he:HumanEval/1":
+            # Both pass public doctest, Zoe fails negative edge -> differential probe catches it and wakes Phi-4!
+            if model_tag == VENDOR_ZOE_GOOGLE:
+                return {"model": model_tag, "response": "```python\ndef double_n(n):\n    return 2 * abs(n)\n```", "probs": [0.9, 0.1], "elapsed_sec": 0.001}
+            if model_tag in (VENDOR_SAGE_ALIBABA, VENDOR_MONO_IBM, VENDOR_WAKE_MICROSOFT):
+                return {"model": model_tag, "response": "```python\ndef double_n(n):\n    return 2 * n\n```", "probs": [0.95, 0.05], "elapsed_sec": 0.001}
+        return {"model": model_tag, "response": "", "probs": [0.5, 0.5], "elapsed_sec": 0.001}
+
+    rep = run_cycle12_public_gauntlet(
+        out_dir=tmp_path,
+        gsm8k_items_override=gsm_mock,
+        humaneval_items_override=he_mock,
+        mock_responder=_mock,
+    )
+    assert rep["oracle_queries_during_inference"] == 0
+    assert rep["gsm8k"]["arm_a_passed"] == 0 and rep["gsm8k"]["arm_b_passed"] == 2
+    assert rep["humaneval"]["arm_a_passed"] == 0 and rep["humaneval"]["arm_b_passed"] == 2
+    assert rep["combined"]["arm_b_passed"] == 4 and rep["combined"]["b01_wins"] == 4 and rep["combined"]["b10_losses"] == 0
+    assert rep["selective_wake_parent"]["sleep_calm_items"] >= 2
+    assert rep["gem_n_tower"]["l0_base_djs_drift"] == 0.0
+    assert rep["c99_gem_aes_ipc"]["aes_ipc_verified"] is True
+    assert Path(rep["vdi_4backends"]["argb32_png"]["path"]).is_file()
+    assert Path(rep["vdi_4backends"]["metafile_gem"]["path"]).is_file()
+    assert Path(rep["vdi_4backends"]["svg_vector"]["path"]).is_file()
+    assert Path(rep["vdi_4backends"]["mono1_pbm"]["path"]).is_file()
+
+
+def test_cycle13_50x_stress_forge_e2e(tmp_path: Path) -> None:
+    """Verify Cycle 13 breaking-point probes (AES 8-slot, shared JSON race, OOM) + fixed 18-PID scaled forge."""
+    from caustic.gem_n_50x_stress_forge import run_cycle13_50x_stress_forge
+
+    rep = run_cycle13_50x_stress_forge(out_dir=tmp_path, ladder=(9, 18), rounds=3)
+    bp = rep["breaking_points"]
+    assert bp["wall1_aes_overflow"]["broken_as_predicted"] is True
+    assert bp["wall1_aes_overflow"]["naive_registered"] == 8
+    assert bp["wall2_shared_json_race"]["broken_as_predicted"] is True
+    assert bp["wall3_oom_weight_explosion"]["broken_as_predicted"] is True
+    assert rep["max_live_os_instances_passed"] == 18
+    assert rep["max_live_c99_gem_n_cells_passed"] == 144
+    r18 = rep["scale_ladder"][-1]
+    assert r18["all_pids_distinct"] is True
+    assert r18["global_accuracy_curve"][-1] == r18["global_total_items"]
+    assert r18["global_energy_curve"][-1] == 0
+    assert r18["aes_multiplexed"]["all_verified"] is True
+    assert r18["aes_multiplexed"]["waves_executed"] == 3
+    assert r18["all_halbwachs_pre_verified"] is True
+    assert r18["cpm_catalog_bytes"] == 18 * 128
+    assert Path(rep["vdi_4backends"]["argb32_png"]["path"]).is_file()
+    assert Path(rep["vdi_4backends"]["metafile_gem"]["path"]).is_file()
+    assert Path(rep["vdi_4backends"]["svg_vector"]["path"]).is_file()
+    assert Path(rep["vdi_4backends"]["mono1_pbm"]["path"]).is_file()
+
+
 def test_cycle10_kl_phi4_lora_and_pot_e2e(tmp_path: Path) -> None:
     """Verify Cycle 10 zero-leakage PoT+MCQ crystal dataset, L4 PoT AST execution, and 4-backend VDI plates."""
     from caustic.gem_n_atom_substrate import _execute_pot_numeric_sandbox
@@ -973,6 +1117,124 @@ def test_cycle10_kl_phi4_lora_and_pot_e2e(tmp_path: Path) -> None:
     assert Path(vdi["mono1_pbm"]).is_file()
     assert Path(vdi["metafile_gem"]).is_file()
     assert Path(vdi["svg_vector"]).is_file()
+
+
+def test_cycle12_blind_public_gauntlet_offline_e2e(tmp_path: Path) -> None:
+    """Verify Cycle 12 blind GSM8K + HumanEval engine, McNemar exact p, selective WAKE_PARENT, C99 AES & VDI."""
+    from caustic.gem_n_public_gauntlet import (
+        VENDOR_MONO_IBM,
+        VENDOR_SAGE_ALIBABA,
+        VENDOR_WAKE_MICROSOFT,
+        VENDOR_ZOE_GOOGLE,
+        exact_mcnemar_two_sided_p,
+        run_cycle12_public_gauntlet,
+    )
+
+    assert abs(exact_mcnemar_two_sided_p(8, 0) - (2.0 / 256.0)) < 1e-12
+
+    gsm_mock = [
+        {"id": "g0", "row_idx": 0, "question": "Janet's ducks lay 16 eggs/day; eats 3, bakes 4, sells rest at $2.", "gold_num": 18.0},
+        {"id": "g1", "row_idx": 1, "question": "A robe takes 2 bolts blue and half that much white. Total bolts?", "gold_num": 3.0},
+    ]
+    he_mock = [
+        {
+            "id": "HumanEval/0",
+            "task_id": "HumanEval/0",
+            "entry_point": "add_pos",
+            "prompt": (
+                "from typing import List\n\n"
+                "def add_pos(xs: List[int]) -> int:\n"
+                "    \"\"\"Return sum of strictly positive ints.\n"
+                "    >>> add_pos([1, -2, 3])\n"
+                "    4\n"
+                "    \"\"\"\n"
+            ),
+            "test": "def check(candidate):\n    assert candidate([1, -2, 3]) == 4\n    assert candidate([-5, 0]) == 0\n",
+        },
+        {
+            "id": "HumanEval/1",
+            "task_id": "HumanEval/1",
+            "entry_point": "double_n",
+            "prompt": (
+                "def double_n(n: int) -> int:\n"
+                "    \"\"\"Return 2*n.\n"
+                "    >>> double_n(4)\n"
+                "    8\n"
+                "    \"\"\"\n"
+            ),
+            "test": "def check(candidate):\n    assert candidate(4) == 8\n    assert candidate(-3) == -6\n",
+        },
+    ]
+
+    def _mock(model_tag: str, prompt: str, tag_id: str) -> dict:
+        if tag_id == "gsm_raw:g0":
+            return {"model": model_tag, "response": "FINAL_ANSWER: 22", "probs": [0.9, 0.05, 0.05], "elapsed_sec": 0.001}
+        if tag_id == "gsm_raw:g1":
+            return {"model": model_tag, "response": "FINAL_ANSWER: 4", "probs": [0.9, 0.05, 0.05], "elapsed_sec": 0.001}
+        if tag_id == "gsm_pot:g0":
+            # Both Google & Alibaba agree -> SLEEP_CALM (no phi4 wake!)
+            return {"model": model_tag, "response": "```python\ndef solve():\n    return (16 - 3 - 4) * 2\n```", "probs": [0.95, 0.05], "elapsed_sec": 0.001}
+        if tag_id == "gsm_pot:g1":
+            # Zoe misses, Qwen + Granite + Phi-4 agree -> WAKE_PARENT consensus rescue!
+            if model_tag == VENDOR_ZOE_GOOGLE:
+                return {"model": model_tag, "response": "```python\ndef solve():\n    return 2 + 2\n```", "probs": [0.8, 0.2], "elapsed_sec": 0.001}
+            return {"model": model_tag, "response": "```python\ndef solve():\n    return 2 + Fraction(2, 2)\n```", "probs": [0.95, 0.05], "elapsed_sec": 0.001}
+        if tag_id == "he:HumanEval/0":
+            # Zoe fails public doctest; Qwen passes -> unique public verified!
+            if model_tag == VENDOR_ZOE_GOOGLE:
+                return {"model": model_tag, "response": "```python\ndef add_pos(xs):\n    return sum(xs)\n```", "probs": [0.9, 0.1], "elapsed_sec": 0.001}
+            return {"model": model_tag, "response": "```python\ndef add_pos(xs):\n    return sum(x for x in xs if x > 0)\n```", "probs": [0.95, 0.05], "elapsed_sec": 0.001}
+        if tag_id == "he:HumanEval/1":
+            # Both pass public doctest, Zoe fails negative edge -> differential probe catches it and wakes Phi-4!
+            if model_tag == VENDOR_ZOE_GOOGLE:
+                return {"model": model_tag, "response": "```python\ndef double_n(n):\n    return 2 * abs(n)\n```", "probs": [0.9, 0.1], "elapsed_sec": 0.001}
+            if model_tag in (VENDOR_SAGE_ALIBABA, VENDOR_MONO_IBM, VENDOR_WAKE_MICROSOFT):
+                return {"model": model_tag, "response": "```python\ndef double_n(n):\n    return 2 * n\n```", "probs": [0.95, 0.05], "elapsed_sec": 0.001}
+        return {"model": model_tag, "response": "", "probs": [0.5, 0.5], "elapsed_sec": 0.001}
+
+    rep = run_cycle12_public_gauntlet(
+        out_dir=tmp_path,
+        gsm8k_items_override=gsm_mock,
+        humaneval_items_override=he_mock,
+        mock_responder=_mock,
+    )
+    assert rep["oracle_queries_during_inference"] == 0
+    assert rep["gsm8k"]["arm_a_passed"] == 0 and rep["gsm8k"]["arm_b_passed"] == 2
+    assert rep["humaneval"]["arm_a_passed"] == 0 and rep["humaneval"]["arm_b_passed"] == 2
+    assert rep["combined"]["arm_b_passed"] == 4 and rep["combined"]["b01_wins"] == 4 and rep["combined"]["b10_losses"] == 0
+    assert rep["selective_wake_parent"]["sleep_calm_items"] >= 2
+    assert rep["gem_n_tower"]["l0_base_djs_drift"] == 0.0
+    assert rep["c99_gem_aes_ipc"]["aes_ipc_verified"] is True
+    assert Path(rep["vdi_4backends"]["argb32_png"]["path"]).is_file()
+    assert Path(rep["vdi_4backends"]["metafile_gem"]["path"]).is_file()
+    assert Path(rep["vdi_4backends"]["svg_vector"]["path"]).is_file()
+    assert Path(rep["vdi_4backends"]["mono1_pbm"]["path"]).is_file()
+
+
+def test_cycle13_50x_stress_forge_e2e(tmp_path: Path) -> None:
+    """Verify Cycle 13 breaking-point probes (AES 8-slot, shared JSON race, OOM) + fixed 18-PID scaled forge."""
+    from caustic.gem_n_50x_stress_forge import run_cycle13_50x_stress_forge
+
+    rep = run_cycle13_50x_stress_forge(out_dir=tmp_path, ladder=(9, 18), rounds=3)
+    bp = rep["breaking_points"]
+    assert bp["wall1_aes_overflow"]["broken_as_predicted"] is True
+    assert bp["wall1_aes_overflow"]["naive_registered"] == 8
+    assert bp["wall2_shared_json_race"]["broken_as_predicted"] is True
+    assert bp["wall3_oom_weight_explosion"]["broken_as_predicted"] is True
+    assert rep["max_live_os_instances_passed"] == 18
+    assert rep["max_live_c99_gem_n_cells_passed"] == 144
+    r18 = rep["scale_ladder"][-1]
+    assert r18["all_pids_distinct"] is True
+    assert r18["global_accuracy_curve"][-1] == r18["global_total_items"]
+    assert r18["global_energy_curve"][-1] == 0
+    assert r18["aes_multiplexed"]["all_verified"] is True
+    assert r18["aes_multiplexed"]["waves_executed"] == 3
+    assert r18["all_halbwachs_pre_verified"] is True
+    assert r18["cpm_catalog_bytes"] == 18 * 128
+    assert Path(rep["vdi_4backends"]["argb32_png"]["path"]).is_file()
+    assert Path(rep["vdi_4backends"]["metafile_gem"]["path"]).is_file()
+    assert Path(rep["vdi_4backends"]["svg_vector"]["path"]).is_file()
+    assert Path(rep["vdi_4backends"]["mono1_pbm"]["path"]).is_file()
 
 
 
