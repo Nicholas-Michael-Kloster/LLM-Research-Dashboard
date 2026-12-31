@@ -239,11 +239,11 @@ def test_pt_aes_vdi_space_registration_and_sympy_proofs(tmp_path: Path) -> None:
     assert len(st["windows"]) >= 4
     assert len(st["framebuffer_sha384"]) == 96
 
-    # SymPy B1-B11 proofs
+    # SymPy B1-B12 proofs
     script = REPO_ROOT / "proofs" / "verify_cpm_mpm_brain_theorems.py"
     p = subprocess.run([sys.executable, str(script)], capture_output=True, text=True, check=True)
     data = json.loads(p.stdout)
-    assert data["all_proved"] is True and data["passed"] == 11 and data["total"] == 11
+    assert data["all_proved"] is True and data["passed"] == 12 and data["total"] == 12
 
 
 def test_c99_v2_eq18_djs_cliff_and_cspc_roundtrip() -> None:
@@ -756,6 +756,48 @@ def test_gem_n_atom_growing_material_offline_e2e(tmp_path: Path) -> None:
     assert len(Path(rot["jsonl_path"]).read_text(encoding="utf-8").splitlines()) == 6
     assert rot["queued_atom_job"]["ok"] is True
     assert rot["l0_base_djs_drift"] == 0.0
+
+
+def test_gem_n_9proc_fractal_dance_e2e(tmp_path: Path) -> None:
+    """Spawn 9 REAL isolated OS subprocesses (9 Sisters x 8 GEM-N depths = 72 cells) across 3 repeating rounds."""
+    from caustic.gem_n_9proc_dance import run_nine_subprocess_fractal_dance
+
+    rep = run_nine_subprocess_fractal_dance(
+        out_dir=tmp_path,
+        rounds=3,
+        mode="synthetic",
+        enqueue_fusion_rotation=True,
+    )
+    assert rep["subprocesses_spawned"] == 9
+    assert rep["all_9_pids_distinct"] is True
+    assert len(rep["distinct_worker_pids"]) == 9
+    assert rep["conductor_pid"] not in rep["distinct_worker_pids"]
+    assert rep["total_gem_n_cells"] == 72
+    assert rep["rounds_executed"] == 3
+
+    # Verify strict global monotone Lyapunov descent + real F16 inter-process cross-pollination!
+    assert rep["global_lyapunov_monotone"] is True
+    assert rep["global_lyapunov_strict_drop"] is True
+    assert rep["global_accuracy_curve"][-1] > rep["global_accuracy_curve"][0]
+    assert rep["global_accuracy_curve"][-1] == rep["global_total_items"]
+    assert rep["global_energy_curve"][-1] == 0
+    assert rep["total_crystals_accreted"] > 0
+    assert rep["total_f16_cross_pollinations"] > 0
+    assert rep["all_9_halbwachs_pre_verified"] is True
+    assert rep["global_l0_djs_drift"] == 0.0
+
+    # Verify C99 GEM AES 9/9 IPC, CP/M 1,152 B catalog, Master Fusion JSONL, and 4-backend VDI plates
+    assert rep["c99_gem_aes_ipc"]["aes_apps_registered"] == 9
+    assert rep["c99_gem_aes_ipc"]["aes_ipc_verified"] == 9
+    assert rep["cpm_catalog"]["bytes"] == 9 * 128
+    assert Path(rep["cpm_catalog"]["path"]).is_file()
+    assert Path(rep["fusion_rotation_master"]["jsonl_path"]).is_file()
+    assert rep["fusion_rotation_master"]["record_count"] == rep["total_crystals_accreted"]
+    assert Path(rep["vdi_4backends"]["argb32_png"]["path"]).is_file()
+    assert Path(rep["vdi_4backends"]["metafile_gem"]["path"]).is_file()
+    assert Path(rep["vdi_4backends"]["svg_vector"]["path"]).is_file()
+    assert Path(rep["vdi_4backends"]["mono1_pbm"]["path"]).is_file()
+
 
 
 

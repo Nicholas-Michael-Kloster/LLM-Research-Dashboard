@@ -4527,8 +4527,9 @@ def build_parser() -> argparse.ArgumentParser:
             "gem-n-grow",
             "gem-n-status",
             "gem-n-rotate",
+            "gem-n-dance",
         ],
-        help="Action: compile, status, prove, dedup-reclaim, compress-delta, quant-cliff, dorothy-fuse, Zoe Flywheel, 9-Sister Atom Factory, or GEM-N growing substrate (gem-n-grow, gem-n-status, gem-n-rotate).",
+        help="Action: compile, status, prove, dedup-reclaim, compress-delta, quant-cliff, dorothy-fuse, Zoe Flywheel, 9-Sister Atom Factory, or GEM-N growing substrate (gem-n-grow, gem-n-status, gem-n-rotate, gem-n-dance).",
     )
     bc_p.add_argument("--out", default="", help="Output directory for CP/M+MP/M brain bundle.")
     bc_p.add_argument("--max-ram-mib", type=int, default=16384, help="MP/M-II host RAM ceiling in MiB.")
@@ -4549,6 +4550,8 @@ def build_parser() -> argparse.ArgumentParser:
     bc_p.add_argument("--phi4", type=float, default=0.55, help="Quartic sharpness Phi_4 for flywheel-gap.")
     bc_p.add_argument("--sister", default="zoe", help="Target 9-Sister orbital ID (zoe/gemma/tosi/mono/tetra/eliza/sage/flora/lumen) for atom-run/atom-queue.")
     bc_p.add_argument("--room-id", default="nucleus-zoe", help="Worker room ID for multi-room atom-queue.")
+    bc_p.add_argument("--rounds", type=int, default=3, help="Number of repeating dance rounds for gem-n-dance.")
+    bc_p.add_argument("--dance-mode", choices=["live", "synthetic"], default="live", help="Execution mode for 9-subprocess gem-n-dance.")
     bc_p.add_argument("--keep-staging", action="store_true", help="Keep raw staging HF download after flywheel-run.")
     bc_p.add_argument("--json", action="store_true")
 
@@ -7853,6 +7856,36 @@ def cmd_brain_cpm(args: argparse.Namespace) -> int:
                 f"Next Target: sister={nxt['sister_id']} domain={nxt['domain']} | "
                 f"Queued={bool(rot.get('queued_atom_job'))}"
             )
+        return 0
+    if act == "gem-n-dance":
+        from .gem_n_9proc_dance import run_nine_subprocess_fractal_dance
+
+        rep_d = run_nine_subprocess_fractal_dance(
+            out_dir=out_dir,
+            rounds=int(getattr(args, "rounds", 3) or 3),
+            mode=str(getattr(args, "dance_mode", "live") or "live"),
+            enqueue_fusion_rotation=True,
+        )
+        if getattr(args, "json", False):
+            print(json.dumps(rep_d, indent=2))
+        else:
+            e_str = " -> ".join(str(x) for x in rep_d["global_energy_curve"])
+            a_str = " -> ".join(f"{x}/{rep_d['global_total_items']}" for x in rep_d["global_accuracy_curve"])
+            print(
+                f"Nuclide Research ||| 9-Subprocess Fractal GEM-N Dance ({rep_d['elapsed_sec']}s) "
+                f"[mode={rep_d['mode']} | PIDs={len(rep_d['distinct_worker_pids'])}/9 | cells={rep_d['total_gem_n_cells']}]:"
+            )
+            print(f"  Global Acc   : {a_str} | Global Lyapunov V: {e_str} (monotone={rep_d['global_lyapunov_monotone']})")
+            print(
+                f"  Crystals     : {rep_d['total_crystals_accreted']} accreted | "
+                f"F16 Cross-Pollinations: {rep_d['total_f16_cross_pollinations']} | L0 Drift: {rep_d['global_l0_djs_drift']}"
+            )
+            print(
+                f"  GEM AES+CP/M : AES IPC {rep_d['c99_gem_aes_ipc']['aes_ipc_verified']}/9 OK | "
+                f"DANCE9.CAT {rep_d['cpm_catalog']['bytes']} B ({rep_d['cpm_catalog']['sectors_128b']} sectors) | "
+                f"Master LoRA JSONL: {rep_d['fusion_rotation_master']['record_count']} records"
+            )
+            print(f"  VDI Plate    : {rep_d['vdi_4backends']['argb32_png']['path']}")
         return 0
     if act == "status":
         snap = load_cached_brain_snapshot(out_dir=out_dir)
