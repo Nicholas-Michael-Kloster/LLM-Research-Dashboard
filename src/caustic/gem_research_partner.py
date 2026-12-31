@@ -71,6 +71,7 @@ VISUAL_ARCHITECTURES: tuple[str, ...] = (
     "wavefront_interference",
     "botanical_rosette",
     "monolith_grid",
+    "rome_aes_vdi",
 )
 
 VISUAL_ARCHITECTURE_LABELS: dict[str, str] = {
@@ -80,6 +81,7 @@ VISUAL_ARCHITECTURE_LABELS: dict[str, str] = {
     "wavefront_interference": "Wavefront Interference",
     "botanical_rosette": "Botanical Rosette",
     "monolith_grid": "Monolith Grid '87",
+    "rome_aes_vdi": "GEM Rome OS · PT · VDI/AES",
 }
 
 AUTONOMY_TIERS: tuple[tuple[int, str, str], ...] = (

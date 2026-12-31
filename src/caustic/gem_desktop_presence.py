@@ -197,6 +197,556 @@ def _rounded_rect(cr: cairo.Context, x: float, y: float, w: float, h: float, r: 
     cr.close_path()
 
 
+def _draw_gem_aes_window(
+    cr: cairo.Context,
+    x: float,
+    y: float,
+    w: float,
+    h: float,
+    title: str,
+    *,
+    bg_rgb: tuple[int, int, int],
+    hl_rgb: tuple[int, int, int],
+    ac_rgb: tuple[int, int, int],
+    sf_rgb: tuple[int, int, int],
+    fg_rgb: tuple[int, int, int],
+    bd_rgb: tuple[int, int, int],
+    active: bool = False,
+) -> tuple[float, float, float, float]:
+    """Draw a sharp classic Digital Research GEM AES window frame and return inner client rect."""
+    bg_r, bg_g, bg_b = bg_rgb
+    hl_r, hl_g, hl_b = hl_rgb
+    ac_r, ac_g, ac_b = ac_rgb
+    sf_r, sf_g, sf_b = sf_rgb
+    fg_r, fg_g, fg_b = fg_rgb
+    bd_r, bd_g, bd_b = bd_rgb
+
+    tb_h = 28.0
+    sb_w = 16.0
+
+    # Subtle crisp drop shadow
+    cr.set_source_rgba(0.0, 0.0, 0.0, 0.48 if active else 0.32)
+    cr.rectangle(x + 8.0, y + 8.0, w, h)
+    cr.fill()
+
+    # Window outer body
+    cr.set_source_rgba(bg_r / 255.0, bg_g / 255.0, bg_b / 255.0, 0.94 if active else 0.88)
+    cr.rectangle(x, y, w, h)
+    cr.fill()
+
+    # Title bar band
+    cr.set_source_rgba(
+        (hl_r if active else bg_r) / 255.0,
+        (hl_g if active else bg_g) / 255.0,
+        (hl_b if active else bg_b) / 255.0,
+        0.96,
+    )
+    cr.rectangle(x, y, w, tb_h)
+    cr.fill()
+
+    # Classic GEM AES horizontal title-bar pin-stripes
+    cr.set_source_rgba(ac_r / 255.0, ac_g / 255.0, ac_b / 255.0, 0.42 if active else 0.22)
+    cr.set_line_width(1.0)
+    for sy in (y + 7.0, y + 11.0, y + 15.0, y + 19.0):
+        cr.move_to(x + 30.0, sy)
+        cr.line_to(x + w - 30.0, sy)
+    cr.stroke()
+
+    # Close box (left) & Full/Zoom box (right)
+    for bx in (x, x + w - tb_h):
+        cr.set_source_rgba(bg_r / 255.0, bg_g / 255.0, bg_b / 255.0, 0.95)
+        cr.rectangle(bx, y, tb_h, tb_h)
+        cr.fill()
+        cr.set_source_rgba(ac_r / 255.0, ac_g / 255.0, ac_b / 255.0, 0.85 if active else 0.55)
+        cr.set_line_width(1.2)
+        cr.rectangle(bx + 0.5, y + 0.5, tb_h - 1.0, tb_h - 1.0)
+        cr.stroke()
+    # Close inner square + Full inner diamond
+    cr.set_source_rgba(sf_r / 255.0, sf_g / 255.0, sf_b / 255.0, 0.90)
+    cr.set_line_width(1.2)
+    cr.rectangle(x + 8.0, y + 8.0, 12.0, 12.0)
+    cr.stroke()
+    fx = x + w - tb_h * 0.5
+    fy = y + tb_h * 0.5
+    cr.move_to(fx, fy - 6.0)
+    cr.line_to(fx + 6.0, fy)
+    cr.line_to(fx, fy + 6.0)
+    cr.line_to(fx - 6.0, fy)
+    cr.close_path()
+    cr.stroke()
+
+    # Centered title plaque clearing pin-stripes
+    cr.select_font_face("Monospace", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
+    cr.set_font_size(11.5)
+    t_fit = _fit_text_px(cr, title, w - 84.0)
+    ext = cr.text_extents(t_fit)
+    tx = x + (w - ext.width) * 0.5
+    cr.set_source_rgba((hl_r if active else bg_r) / 255.0, (hl_g if active else bg_g) / 255.0, (hl_b if active else bg_b) / 255.0, 0.98)
+    cr.rectangle(tx - 10.0, y + 3.0, ext.width + 20.0, tb_h - 6.0)
+    cr.fill()
+    cr.set_source_rgba(fg_r / 255.0, fg_g / 255.0, fg_b / 255.0, 0.96 if active else 0.84)
+    cr.move_to(tx - ext.x_bearing, y + 18.0)
+    cr.show_text(t_fit)
+
+    # Right vertical & bottom horizontal GEM scrollbars + resize corner
+    cr.set_source_rgba(bd_r / 255.0, bd_g / 255.0, bd_b / 255.0, 0.30)
+    cr.rectangle(x + w - sb_w, y + tb_h, sb_w, h - tb_h)
+    cr.rectangle(x, y + h - sb_w, w, sb_w)
+    cr.fill()
+    # Active scrollbar thumbs
+    cr.set_source_rgba(ac_r / 255.0, ac_g / 255.0, ac_b / 255.0, 0.48 if active else 0.28)
+    cr.rectangle(x + w - sb_w + 2.0, y + tb_h + 24.0, sb_w - 4.0, max(32.0, (h - tb_h) * 0.35))
+    cr.rectangle(x + 36.0, y + h - sb_w + 2.0, max(48.0, (w - sb_w) * 0.38), sb_w - 4.0)
+    cr.fill()
+
+    # Crisp outer & inner chrome borders
+    cr.set_source_rgba(
+        (ac_r if active else bd_r) / 255.0,
+        (ac_g if active else bd_g) / 255.0,
+        (ac_b if active else bd_b) / 255.0,
+        0.92 if active else 0.72,
+    )
+    cr.set_line_width(1.6 if active else 1.2)
+    cr.rectangle(x + 0.5, y + 0.5, w - 1.0, h - 1.0)
+    cr.stroke()
+    cr.set_line_width(1.0)
+    cr.move_to(x, y + tb_h)
+    cr.line_to(x + w, y + tb_h)
+    cr.move_to(x + w - sb_w, y + tb_h)
+    cr.line_to(x + w - sb_w, y + h)
+    cr.move_to(x, y + h - sb_w)
+    cr.line_to(x + w, y + h - sb_w)
+    cr.stroke()
+
+    return (x + 1.0, y + tb_h + 1.0, w - sb_w - 2.0, h - tb_h - sb_w - 2.0)
+
+
+def _render_rome_aes_vdi_scene(
+    cr: cairo.Context,
+    w: int,
+    h: int,
+    *,
+    bg_rgb: tuple[int, int, int],
+    hl_rgb: tuple[int, int, int],
+    ac_rgb: tuple[int, int, int],
+    sf_rgb: tuple[int, int, int],
+    fg_rgb: tuple[int, int, int],
+    bd_rgb: tuple[int, int, int],
+) -> None:
+    """Render a crisp 3-window GEM Rome OS + Presentation Team 2.0 + VDI 3.1 & AES wallpaper."""
+    bg_r, bg_g, bg_b = bg_rgb
+    hl_r, hl_g, hl_b = hl_rgb
+    ac_r, ac_g, ac_b = ac_rgb
+    sf_r, sf_g, sf_b = sf_rgb
+    fg_r, fg_g, fg_b = fg_rgb
+    bd_r, bd_g, bd_b = bd_rgb
+
+    sx = w / 1920.0
+    sy = h / 1080.0
+    sc = min(sx, sy)
+
+    # 1. Classic GEM AES Menu Strip (top-left, clear of GNOME top bar and top-right Pinboard)
+    mx, my, mw, mh = 42.0 * sx, 54.0 * sy, 790.0 * sx, 30.0 * sy
+    _rounded_rect(cr, mx, my, mw, mh, 6.0)
+    cr.set_source_rgba(bg_r / 255.0, bg_g / 255.0, bg_b / 255.0, 0.84)
+    cr.fill_preserve()
+    cr.set_source_rgba(ac_r / 255.0, ac_g / 255.0, ac_b / 255.0, 0.62)
+    cr.set_line_width(1.1)
+    cr.stroke()
+
+    cr.select_font_face("Monospace", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
+    cr.set_font_size(12.0 * sc)
+    menu_items = ("◆ Desk", "GEM Rome OS", "Presentation Team 2.0", "VDI 3.1", "AES", "Nuclide |||")
+    cur_x = mx + 18.0 * sx
+    for idx_m, item in enumerate(menu_items):
+        cr.set_source_rgba(
+            (ac_r if idx_m == 0 else (sf_r if idx_m == len(menu_items) - 1 else fg_r)) / 255.0,
+            (ac_g if idx_m == 0 else (sf_g if idx_m == len(menu_items) - 1 else fg_g)) / 255.0,
+            (ac_b if idx_m == 0 else (sf_b if idx_m == len(menu_items) - 1 else fg_b)) / 255.0,
+            0.95,
+        )
+        cr.move_to(cur_x, my + 19.5 * sy)
+        cr.show_text(item)
+        cur_x += cr.text_extents(item).x_advance + 28.0 * sx
+
+    # 2. Window 1 (Upper-Left Back): GEM ROME OS · KERNEL & 103 APPS
+    w1x, w1y, w1w, w1h = 190.0 * sx, 130.0 * sy, 580.0 * sx, 360.0 * sy
+    c1x, c1y, c1w, c1h = _draw_gem_aes_window(
+        cr,
+        w1x,
+        w1y,
+        w1w,
+        w1h,
+        "GEM ROME OS · KERNEL, 103 APPS & SHA-384 BUS",
+        bg_rgb=bg_rgb,
+        hl_rgb=hl_rgb,
+        ac_rgb=ac_rgb,
+        sf_rgb=sf_rgb,
+        fg_rgb=fg_rgb,
+        bd_rgb=bd_rgb,
+        active=False,
+    )
+    # Draw Kloster A_tau(p) superlevel curve + synchronous pipeline inside Window 1
+    cr.save()
+    cr.rectangle(c1x, c1y, c1w, c1h)
+    cr.clip()
+    # Pipeline modules across top of Window 1
+    mods = ("APPS (103)", "AES LOOP", "VDI 3.1", "BUS SHA-384")
+    bw = (c1w - 64.0 * sx) / len(mods) - 14.0 * sx
+    for i_m, mlbl in enumerate(mods):
+        bx = c1x + 24.0 * sx + i_m * (bw + 18.0 * sx)
+        by = c1y + 24.0 * sy
+        cr.set_source_rgba(hl_r / 255.0, hl_g / 255.0, hl_b / 255.0, 0.72)
+        cr.rectangle(bx, by, bw, 36.0 * sy)
+        cr.fill_preserve()
+        cr.set_source_rgba(sf_r / 255.0, sf_g / 255.0, sf_b / 255.0, 0.65)
+        cr.set_line_width(1.1)
+        cr.stroke()
+        cr.select_font_face("Monospace", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
+        cr.set_font_size(10.5 * sc)
+        cr.set_source_rgba(fg_r / 255.0, fg_g / 255.0, fg_b / 255.0, 0.92)
+        ext = cr.text_extents(mlbl)
+        cr.move_to(bx + (bw - ext.width) * 0.5 - ext.x_bearing, by + 22.0 * sy)
+        cr.show_text(mlbl)
+        if i_m < len(mods) - 1:
+            cr.set_source_rgba(ac_r / 255.0, ac_g / 255.0, ac_b / 255.0, 0.85)
+            cr.move_to(bx + bw, by + 18.0 * sy)
+            cr.line_to(bx + bw + 18.0 * sx, by + 18.0 * sy)
+            cr.stroke()
+    # Smooth probability distribution + tau threshold line
+    gx0, gy0 = c1x + 28.0 * sx, c1y + c1h - 46.0 * sy
+    gw, gh = c1w - 56.0 * sx, c1h - 135.0 * sy
+    tau_y = gy0 - gh * 0.34
+    cr.set_source_rgba(bd_r / 255.0, bd_g / 255.0, bd_b / 255.0, 0.65)
+    cr.set_line_width(1.0)
+    cr.move_to(gx0, gy0)
+    cr.line_to(gx0 + gw, gy0)
+    cr.move_to(gx0, gy0)
+    cr.line_to(gx0, gy0 - gh)
+    cr.stroke()
+    # Dashed tau line
+    cr.set_dash([6.0, 4.0])
+    cr.set_source_rgba(sf_r / 255.0, sf_g / 255.0, sf_b / 255.0, 0.72)
+    cr.move_to(gx0, tau_y)
+    cr.line_to(gx0 + gw, tau_y)
+    cr.stroke()
+    cr.set_dash([])
+    # Shaded superlevel bars
+    probs = (0.07, 0.14, 0.64, 0.88, 0.42, 0.18, 0.09, 0.05)
+    bar_w = gw / (len(probs) * 1.45)
+    for ib, pv in enumerate(probs):
+        bx = gx0 + 14.0 * sx + ib * (bar_w * 1.42)
+        bh = gh * pv
+        above = pv > 0.34
+        cr.set_source_rgba(
+            (ac_r if above else bd_r) / 255.0,
+            (ac_g if above else bd_g) / 255.0,
+            (ac_b if above else bd_b) / 255.0,
+            0.78 if above else 0.36,
+        )
+        cr.rectangle(bx, gy0 - bh, bar_w, bh)
+        cr.fill_preserve()
+        cr.set_source_rgba(sf_r / 255.0, sf_g / 255.0, sf_b / 255.0, 0.75 if above else 0.30)
+        cr.set_line_width(1.0)
+        cr.stroke()
+    cr.select_font_face("Monospace", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
+    cr.set_font_size(10.5 * sc)
+    cr.set_source_rgba(sf_r / 255.0, sf_g / 255.0, sf_b / 255.0, 0.86)
+    cr.move_to(gx0, gy0 + 22.0 * sy)
+    cr.show_text("A_tau(p) = |{x : p(x) > tau}|   |   Phi_4(p) = M_4^(1/4)   |   pre(state)")
+    cr.restore()
+
+    # 3. Window 3 (Lower-Left Mid-Layer): VDI 3.1 & AES FREESTANDING C99
+    w3x, w3y, w3w, w3h = 190.0 * sx, 540.0 * sy, 610.0 * sx, 305.0 * sy
+    c3x, c3y, c3w, c3h = _draw_gem_aes_window(
+        cr,
+        w3x,
+        w3y,
+        w3w,
+        w3h,
+        "VDI 3.1 & AES · FREESTANDING ZERO-LIBC C99",
+        bg_rgb=bg_rgb,
+        hl_rgb=hl_rgb,
+        ac_rgb=ac_rgb,
+        sf_rgb=sf_rgb,
+        fg_rgb=fg_rgb,
+        bd_rgb=bd_rgb,
+        active=False,
+    )
+    cr.save()
+    cr.rectangle(c3x, c3y, c3w, c3h)
+    cr.clip()
+    specs = (
+        ("AES KERNEL", "evnt_multi · wind_set · objc_draw · menu_bar"),
+        ("VDI 3.1", "v_pline · v_fillarea · bandpass edge cull (A_eps)"),
+        ("SILICON", "18.87x Early-Z · 21.84x Compute · 0.0px error"),
+        ("PARITY", "0-LSB Integer Parity | nm -u == 0 | bss == 0"),
+        ("INVARIANT", "Halbwachs loop-free control | SHA-384 sealed"),
+    )
+    cr.select_font_face("Monospace", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
+    cr.set_font_size(11.5 * sc)
+    for idx_s, (k_lbl, v_lbl) in enumerate(specs):
+        ry = c3y + 34.0 * sy + idx_s * 34.0 * sy
+        cr.set_source_rgba(ac_r / 255.0, ac_g / 255.0, ac_b / 255.0, 0.96)
+        cr.move_to(c3x + 22.0 * sx, ry)
+        cr.show_text(f"{k_lbl:11s}")
+        cr.set_source_rgba(fg_r / 255.0, fg_g / 255.0, fg_b / 255.0, 0.88)
+        cr.move_to(c3x + 124.0 * sx, ry)
+        cr.show_text(_fit_text_px(cr, v_lbl, c3w - 144.0 * sx))
+        cr.set_source_rgba(bd_r / 255.0, bd_g / 255.0, bd_b / 255.0, 0.28)
+        cr.set_line_width(0.8)
+        cr.move_to(c3x + 20.0 * sx, ry + 10.0 * sy)
+        cr.line_to(c3x + c3w - 20.0 * sx, ry + 10.0 * sy)
+        cr.stroke()
+    # Bottom status line inside Window 3
+    cr.set_source_rgba(sf_r / 255.0, sf_g / 255.0, sf_b / 255.0, 0.85)
+    cr.move_to(c3x + 22.0 * sx, c3y + c3h - 24.0 * sy)
+    cr.show_text("INPUT? / AES_DISPATCH -> VDI_RASTER -> OUTPUT!   [0 B heap]")
+    cr.restore()
+
+    # 4. Window 2 (Center-Right Foreground Hero): PRESENTATION TEAM 2.0 · VECTOR STUDIO
+    w2x, w2y, w2w, w2h = 845.0 * sx, 225.0 * sy, 760.0 * sx, 495.0 * sy
+    c2x, c2y, c2w, c2h = _draw_gem_aes_window(
+        cr,
+        w2x,
+        w2y,
+        w2w,
+        w2h,
+        "PRESENTATION TEAM 2.0 · ARTLINE & .PTP VECTOR STUDIO",
+        bg_rgb=bg_rgb,
+        hl_rgb=hl_rgb,
+        ac_rgb=ac_rgb,
+        sf_rgb=sf_rgb,
+        fg_rgb=fg_rgb,
+        bd_rgb=bd_rgb,
+        active=True,
+    )
+    cr.save()
+    cr.rectangle(c2x, c2y, c2w, c2h)
+    cr.clip()
+
+    # Left GEM Tool Strip inside Presentation Team window
+    tool_w = 56.0 * sx
+    cr.set_source_rgba(hl_r / 255.0, hl_g / 255.0, hl_b / 255.0, 0.45)
+    cr.rectangle(c2x, c2y, tool_w, c2h)
+    cr.fill()
+    cr.set_source_rgba(ac_r / 255.0, ac_g / 255.0, ac_b / 255.0, 0.50)
+    cr.set_line_width(1.0)
+    cr.move_to(c2x + tool_w, c2y)
+    cr.line_to(c2x + tool_w, c2y + c2h)
+    cr.stroke()
+
+    for it in range(6):
+        ty = c2y + 24.0 * sy + it * 52.0 * sy
+        is_sel = it == 1
+        bx_t = c2x + 10.0 * sx
+        bw_t = tool_w - 20.0 * sx
+        bh_t = 38.0 * sy
+        _rounded_rect(cr, bx_t, ty, bw_t, bh_t, 6.0)
+        cr.set_source_rgba(
+            (ac_r if is_sel else bg_r) / 255.0,
+            (ac_g if is_sel else bg_g) / 255.0,
+            (ac_b if is_sel else bg_b) / 255.0,
+            0.38 if is_sel else 0.72,
+        )
+        cr.fill_preserve()
+        cr.set_source_rgba((sf_r if is_sel else bd_r) / 255.0, (sf_g if is_sel else bd_g) / 255.0, (sf_b if is_sel else bd_b) / 255.0, 0.85)
+        cr.set_line_width(1.1)
+        cr.stroke()
+
+        # Pure Cairo vector tool icons (zero font-glyph tofu dependency)
+        icx = bx_t + bw_t * 0.5
+        icy = ty + bh_t * 0.5
+        cr.set_source_rgba(fg_r / 255.0, fg_g / 255.0, fg_b / 255.0, 0.96)
+        cr.set_line_width(1.5 * sc)
+        if it == 0:
+            # Classic GEM pointer arrow
+            cr.move_to(icx - 5.0 * sc, icy - 8.0 * sc)
+            cr.line_to(icx - 5.0 * sc, icy + 6.0 * sc)
+            cr.line_to(icx - 1.0 * sc, icy + 2.5 * sc)
+            cr.line_to(icx + 4.0 * sc, icy + 8.0 * sc)
+            cr.line_to(icx + 6.0 * sc, icy + 6.0 * sc)
+            cr.line_to(icx + 1.5 * sc, icy + 1.0 * sc)
+            cr.line_to(icx + 6.5 * sc, icy + 1.0 * sc)
+            cr.close_path()
+            cr.fill()
+        elif it == 1:
+            # Diamond prism tool
+            cr.move_to(icx, icy - 8.0 * sc)
+            cr.line_to(icx + 7.5 * sc, icy)
+            cr.line_to(icx, icy + 8.0 * sc)
+            cr.line_to(icx - 7.5 * sc, icy)
+            cr.close_path()
+            cr.stroke()
+        elif it == 2:
+            # Bezier S-curve tool
+            cr.move_to(icx - 8.0 * sc, icy + 6.0 * sc)
+            cr.curve_to(icx - 2.0 * sc, icy - 10.0 * sc, icx + 2.0 * sc, icy + 10.0 * sc, icx + 8.0 * sc, icy - 6.0 * sc)
+            cr.stroke()
+            cr.arc(icx - 8.0 * sc, icy + 6.0 * sc, 2.0 * sc, 0.0, 2.0 * math.pi)
+            cr.arc(icx + 8.0 * sc, icy - 6.0 * sc, 2.0 * sc, 0.0, 2.0 * math.pi)
+            cr.fill()
+        elif it == 3:
+            # 2x2 Drafting grid tool
+            cr.rectangle(icx - 7.0 * sc, icy - 7.0 * sc, 14.0 * sc, 14.0 * sc)
+            cr.move_to(icx, icy - 7.0 * sc)
+            cr.line_to(icx, icy + 7.0 * sc)
+            cr.move_to(icx - 7.0 * sc, icy)
+            cr.line_to(icx + 7.0 * sc, icy)
+            cr.stroke()
+        elif it == 4:
+            # Typography A tool
+            cr.select_font_face("Sans", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
+            cr.set_font_size(15.0 * sc)
+            ext = cr.text_extents("A")
+            cr.move_to(icx - ext.width * 0.5 - ext.x_bearing, icy + ext.height * 0.5)
+            cr.show_text("A")
+        else:
+            # Zoom lens tool
+            cr.arc(icx - 2.0 * sc, icy - 2.0 * sc, 5.5 * sc, 0.0, 2.0 * math.pi)
+            cr.stroke()
+            cr.move_to(icx + 2.2 * sc, icy + 2.2 * sc)
+            cr.line_to(icx + 7.5 * sc, icy + 7.5 * sc)
+            cr.stroke()
+
+    # Drafting rulers along top & left of canvas
+    cvx, cvy = c2x + tool_w + 18.0 * sx, c2y + 18.0 * sy
+    cvw, cvh = c2w - tool_w - 18.0 * sx, c2h - 18.0 * sy
+    cr.set_source_rgba(bd_r / 255.0, bd_g / 255.0, bd_b / 255.0, 0.55)
+    cr.set_line_width(0.9)
+    for rx in range(0, int(cvw), max(12, int(24 * sx))):
+        tick = 10.0 * sy if rx % max(24, int(96 * sx)) == 0 else 5.0 * sy
+        cr.move_to(cvx + rx, c2y + 18.0 * sy - tick)
+        cr.line_to(cvx + rx, c2y + 18.0 * sy)
+    for ry in range(0, int(cvh), max(12, int(24 * sy))):
+        tick = 10.0 * sx if ry % max(24, int(96 * sy)) == 0 else 5.0 * sx
+        cr.move_to(c2x + tool_w + 18.0 * sx - tick, cvy + ry)
+        cr.line_to(c2x + tool_w + 18.0 * sx, cvy + ry)
+    cr.stroke()
+
+    # Canvas drafting grid
+    cr.set_source_rgba(bd_r / 255.0, bd_g / 255.0, bd_b / 255.0, 0.22)
+    cr.set_line_width(0.8)
+    step_c = 36.0 * sc
+    gx = cvx + step_c
+    while gx < cvx + cvw:
+        cr.move_to(gx, cvy)
+        cr.line_to(gx, cvy + cvh)
+        gx += step_c
+    gy = cvy + step_c
+    while gy < cvy + cvh:
+        cr.move_to(cvx, gy)
+        cr.line_to(cvx + cvw, gy)
+        gy += step_c
+    cr.stroke()
+
+    # Presentation Team Hero Artwork: Faceted Ruby Cathedral Diamond + Artline Bezier Handles
+    pcx, pcy = cvx + cvw * 0.5, cvy + cvh * 0.5
+    prad = min(cvw, cvh) * 0.36
+
+    # Outer golden construction circles & diagonal crosshairs
+    cr.set_source_rgba(sf_r / 255.0, sf_g / 255.0, sf_b / 255.0, 0.28)
+    cr.set_line_width(1.0)
+    cr.arc(pcx, pcy, prad * 1.18, 0.0, 2.0 * math.pi)
+    cr.stroke()
+    cr.set_dash([5.0, 5.0])
+    cr.arc(pcx, pcy, prad * 0.74, 0.0, 2.0 * math.pi)
+    cr.stroke()
+    cr.set_dash([])
+
+    # 8-point faceted ruby stained-glass rose behind central prism
+    for k in range(8):
+        a0 = k * (math.pi / 4.0)
+        a1 = a0 + math.pi / 8.0
+        a2 = a0 + math.pi / 4.0
+        cr.move_to(pcx, pcy)
+        cr.line_to(pcx + math.cos(a0) * prad * 0.72, pcy + math.sin(a0) * prad * 0.72)
+        cr.line_to(pcx + math.cos(a1) * prad * 1.06, pcy + math.sin(a1) * prad * 1.06)
+        cr.line_to(pcx + math.cos(a2) * prad * 0.72, pcy + math.sin(a2) * prad * 0.72)
+        cr.close_path()
+        cr.set_source_rgba(ac_r / 255.0, ac_g / 255.0, ac_b / 255.0, 0.24 if k % 2 == 0 else 0.11)
+        cr.fill_preserve()
+        cr.set_source_rgba(sf_r / 255.0, sf_g / 255.0, sf_b / 255.0, 0.45)
+        cr.set_line_width(1.1)
+        cr.stroke()
+
+    # Central faceted dual-plane diamond prism
+    top_pt = (pcx, pcy - prad * 0.96)
+    bot_pt = (pcx, pcy + prad * 0.96)
+    lft_pt = (pcx - prad * 0.62, pcy)
+    rgt_pt = (pcx + prad * 0.62, pcy)
+    cr.move_to(*top_pt)
+    cr.line_to(*lft_pt)
+    cr.line_to(*bot_pt)
+    cr.close_path()
+    cr.set_source_rgba(sf_r / 255.0, sf_g / 255.0, sf_b / 255.0, 0.44)
+    cr.fill()
+    cr.move_to(*top_pt)
+    cr.line_to(*rgt_pt)
+    cr.line_to(*bot_pt)
+    cr.close_path()
+    cr.set_source_rgba(ac_r / 255.0, ac_g / 255.0, ac_b / 255.0, 0.62)
+    cr.fill()
+    cr.move_to(*top_pt)
+    cr.line_to(*rgt_pt)
+    cr.line_to(*bot_pt)
+    cr.line_to(*lft_pt)
+    cr.close_path()
+    cr.set_source_rgba(fg_r / 255.0, fg_g / 255.0, fg_b / 255.0, 0.95)
+    cr.set_line_width(2.0)
+    cr.stroke()
+
+    # Artline 2.0 cubic Bezier sweep + tangent handles
+    b0 = (cvx + cvw * 0.14, pcy + prad * 0.42)
+    c_a = (pcx - prad * 0.55, pcy - prad * 1.15)
+    c_b = (pcx + prad * 0.55, pcy + prad * 1.15)
+    b1 = (cvx + cvw * 0.86, pcy - prad * 0.42)
+    cr.set_source_rgba(fg_r / 255.0, fg_g / 255.0, fg_b / 255.0, 0.88)
+    cr.set_line_width(1.6)
+    cr.move_to(*b0)
+    cr.curve_to(*c_a, *c_b, *b1)
+    cr.stroke()
+    # Tangent arms & handle nodes
+    cr.set_source_rgba(sf_r / 255.0, sf_g / 255.0, sf_b / 255.0, 0.72)
+    cr.set_line_width(1.0)
+    cr.move_to(*b0)
+    cr.line_to(*c_a)
+    cr.move_to(*b1)
+    cr.line_to(*c_b)
+    cr.stroke()
+    for hx, hy in (b0, b1, top_pt, bot_pt, lft_pt, rgt_pt):
+        cr.set_source_rgba(bg_r / 255.0, bg_g / 255.0, bg_b / 255.0, 1.0)
+        cr.rectangle(hx - 4.0, hy - 4.0, 8.0, 8.0)
+        cr.fill_preserve()
+        cr.set_source_rgba(fg_r / 255.0, fg_g / 255.0, fg_b / 255.0, 0.96)
+        cr.set_line_width(1.3)
+        cr.stroke()
+    for hx, hy in (c_a, c_b):
+        cr.arc(hx, hy, 4.2, 0.0, 2.0 * math.pi)
+        cr.set_source_rgba(ac_r / 255.0, ac_g / 255.0, ac_b / 255.0, 1.0)
+        cr.fill_preserve()
+        cr.set_source_rgba(fg_r / 255.0, fg_g / 255.0, fg_b / 255.0, 0.95)
+        cr.set_line_width(1.1)
+        cr.stroke()
+
+    # Crisp luminous 4-point center star inside diamond
+    sr = prad * 0.30
+    ir = sr * 0.28
+    cr.move_to(pcx, pcy - sr)
+    cr.line_to(pcx + ir, pcy - ir)
+    cr.line_to(pcx + sr, pcy)
+    cr.line_to(pcx + ir, pcy + ir)
+    cr.line_to(pcx, pcy + sr)
+    cr.line_to(pcx - ir, pcy + ir)
+    cr.line_to(pcx - sr, pcy)
+    cr.line_to(pcx - ir, pcy - ir)
+    cr.close_path()
+    cr.set_source_rgba(1.0, 1.0, 1.0, 0.98)
+    cr.fill()
+
+    cr.restore()
+
+
 def render_desktop_wallpaper(
     partner: Mapping[str, Any],
     output_path: str | Path,
@@ -283,7 +833,19 @@ def render_desktop_wallpaper(
 
     # 4. Model-authored centerpiece geometry (high-DPI vector architecture)
     rot_base = (seed % 360) * math.pi / 180.0
-    if arch == "cathedral_prism":
+    if arch == "rome_aes_vdi":
+        _render_rome_aes_vdi_scene(
+            cr,
+            w,
+            h,
+            bg_rgb=(bg_r, bg_g, bg_b),
+            hl_rgb=(hl_r, hl_g, hl_b),
+            ac_rgb=(ac_r, ac_g, ac_b),
+            sf_rgb=(sf_r, sf_g, sf_b),
+            fg_rgb=(fg_r, fg_g, fg_b),
+            bd_rgb=(bd_r, bd_g, bd_b),
+        )
+    elif arch == "cathedral_prism":
         for k in range(sym):
             ang = rot_base + k * (2.0 * math.pi / sym)
             ang2 = ang + (math.pi / sym)
@@ -408,20 +970,21 @@ def render_desktop_wallpaper(
             cr.line_to(mx + mw - 18.0, yy)
             cr.stroke()
 
-    # 5. Center medallion with partner monogram
-    cr.arc(cx, cy, rad * 0.24, 0.0, 2.0 * math.pi)
-    cr.set_source_rgba(bg_r / 255.0, bg_g / 255.0, bg_b / 255.0, 0.88)
-    cr.fill_preserve()
-    cr.set_source_rgba(ac_r / 255.0, ac_g / 255.0, ac_b / 255.0, 0.92)
-    cr.set_line_width(2.2)
-    cr.stroke()
+    # 5. Center medallion with partner monogram (omitted on full-desk rome_aes_vdi scene)
+    if arch != "rome_aes_vdi":
+        cr.arc(cx, cy, rad * 0.24, 0.0, 2.0 * math.pi)
+        cr.set_source_rgba(bg_r / 255.0, bg_g / 255.0, bg_b / 255.0, 0.88)
+        cr.fill_preserve()
+        cr.set_source_rgba(ac_r / 255.0, ac_g / 255.0, ac_b / 255.0, 0.92)
+        cr.set_line_width(2.2)
+        cr.stroke()
 
-    cr.select_font_face("Sans", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
-    cr.set_font_size(max(28.0, rad * 0.21))
-    ext = cr.text_extents(monogram)
-    cr.set_source_rgba(fg_r / 255.0, fg_g / 255.0, fg_b / 255.0, 0.96)
-    cr.move_to(cx - ext.width * 0.5 - ext.x_bearing, cy + ext.height * 0.5)
-    cr.show_text(monogram)
+        cr.select_font_face("Sans", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
+        cr.set_font_size(max(28.0, rad * 0.21))
+        ext = cr.text_extents(monogram)
+        cr.set_source_rgba(fg_r / 255.0, fg_g / 255.0, fg_b / 255.0, 0.96)
+        cr.move_to(cx - ext.width * 0.5 - ext.x_bearing, cy + ext.height * 0.5)
+        cr.show_text(monogram)
 
     # 5.5 Quiet Top-Right Shared Space Pinboard Card (shows up to 4 co-authored pinned notes)
     pins_clean = [p for p in (shared_pins or []) if isinstance(p, Mapping) and str(p.get("text") or "").strip()][:4]

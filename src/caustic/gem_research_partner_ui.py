@@ -399,7 +399,42 @@ def render_partner_emblem_to_cairo(
     # 3. Model-authored visual architecture centerpiece
     rot_base = (seed % 360) * math.pi / 180.0 + (phase * 0.12 if computing else phase * 0.025 if glow_enabled else 0.0)
 
-    if arch == "cathedral_prism":
+    if arch == "rome_aes_vdi":
+        # Classic stacked GEM AES window frames + faceted Presentation Team diamond
+        for idx_w, (dx, dy, ww, hh, is_top) in enumerate((
+            (-rad * 0.88, -rad * 0.82, rad * 1.38, rad * 0.96, False),
+            (-rad * 0.68, rad * 0.04, rad * 1.24, rad * 0.84, False),
+            (-rad * 0.42, -rad * 0.46, rad * 1.38, rad * 1.06, True),
+        )):
+            wx, wy = cx + dx, cy + dy
+            cr.set_source_rgba(bg_r / 255.0, bg_g / 255.0, bg_b / 255.0, 0.92 if is_top else 0.78)
+            cr.rectangle(wx, wy, ww, hh)
+            cr.fill()
+            cr.set_source_rgba(hl_r / 255.0, hl_g / 255.0, hl_b / 255.0, 0.95)
+            cr.rectangle(wx, wy, ww, 16.0)
+            cr.fill()
+            cr.set_source_rgba((ac_r if is_top else bd_r) / 255.0, (ac_g if is_top else bd_g) / 255.0, (ac_b if is_top else bd_b) / 255.0, 0.90 if is_top else 0.65)
+            cr.set_line_width(1.5 if is_top else 1.0)
+            cr.rectangle(wx, wy, ww, hh)
+            cr.stroke()
+            cr.move_to(wx, wy + 16.0)
+            cr.line_to(wx + ww, wy + 16.0)
+            cr.stroke()
+        # Faceted diamond inside top Presentation Team window
+        dcx, dcy = cx + rad * 0.27, cy + rad * 0.14
+        dr = rad * 0.34
+        cr.move_to(dcx, dcy - dr)
+        cr.line_to(dcx + dr * 0.7, dcy)
+        cr.line_to(dcx, dcy + dr)
+        cr.line_to(dcx - dr * 0.7, dcy)
+        cr.close_path()
+        cr.set_source_rgba(ac_r / 255.0, ac_g / 255.0, ac_b / 255.0, 0.48)
+        cr.fill_preserve()
+        cr.set_source_rgba(fg_r / 255.0, fg_g / 255.0, fg_b / 255.0, 0.92)
+        cr.set_line_width(1.4)
+        cr.stroke()
+
+    elif arch == "cathedral_prism":
         # Gothic lancet frame + stained glass petals + central faceted prism
         for k in range(sym):
             ang = rot_base + k * (2.0 * math.pi / sym)
