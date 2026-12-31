@@ -143,7 +143,10 @@ FAMILY_LABELS: dict[str, str] = {
     "custom": "Custom Profiles",
 }
 
+DEFAULT_LUME_VOICE_ID: str = "kokoro:af_bella"
+
 ZOE_SPECIAL_QUICK_VOICES: tuple[tuple[str, str], ...] = (
+    ("kokoro:af_bella", "Bella (Kokoro-82M US Default)"),
     ("ZoeNatasha-3D", "Zoe x Natasha 3D (Signature Fusion)"),
     ("kokoro:local_lume_master", "Zoe / Lume Master (Local Offline Ultra)"),
     ("ZoeNative-3D", "Zoe Native (C++20 44.1 kHz 3D Offline)"),
@@ -171,7 +174,7 @@ SIG_PREEMPT = 9
 SIG_ERROR = 10
 
 DEFAULT_ZOE_SPECIAL: dict[str, Any] = {
-    "voice_id": "kokoro:local_lume_master",
+    "voice_id": DEFAULT_LUME_VOICE_ID,
     "effect": "zoe_3d_master",
     "eq_curve": "velvet_studio",
     "eq_bands": [1.5, -1.2, 0.4, 2.0, 2.8],
@@ -187,7 +190,7 @@ DEFAULT_ZOE_SPECIAL: dict[str, Any] = {
 DEFAULT_LUME_PREFS: dict[str, Any] = {
     "enabled": False,
     "use_zoe_special": True,
-    "voice_id": "kokoro:local_lume_master",
+    "voice_id": DEFAULT_LUME_VOICE_ID,
     "rate_pct": 0,
     "pitch_hz": 0,
     "volume_pct": 0,
@@ -1303,7 +1306,7 @@ def synthesize_chunk_wav(
     if not clean:
         return b"", "empty", ""
 
-    vid = str(voice_id or "kokoro:local_lume_master").strip()
+    vid = str(voice_id or DEFAULT_LUME_VOICE_ID).strip()
     low = vid.lower()
 
     # Fast Path 1: Warm loopback (:8779) for all 38 Kokoro voices/blends + 21 Pocket TTS voices
@@ -1532,7 +1535,7 @@ class LumeAccessibilityEngine:
         if self.prefs.get("use_zoe_special"):
             zs = dict(self.prefs.get("zoe_special") or DEFAULT_ZOE_SPECIAL)
             return {
-                "voice_id": str(zs.get("voice_id") or "kokoro:local_lume_master"),
+                "voice_id": str(zs.get("voice_id") or DEFAULT_LUME_VOICE_ID),
                 "effect": str(zs.get("effect") or "zoe_3d_master"),
                 "eq_curve": str(zs.get("eq_curve") or "velvet_studio"),
                 "eq_bands": _clean_eq_bands(zs.get("eq_bands"), DEFAULT_ZOE_SPECIAL["eq_bands"]),
@@ -1545,7 +1548,7 @@ class LumeAccessibilityEngine:
                 "zoe_special_active": True,
             }
         return {
-            "voice_id": str(self.prefs.get("voice_id") or "kokoro:local_lume_master"),
+            "voice_id": str(self.prefs.get("voice_id") or DEFAULT_LUME_VOICE_ID),
             "effect": str(self.prefs.get("effect") or "zoe_3d_master"),
             "eq_curve": str(self.prefs.get("eq_curve") or "speech_clarity"),
             "eq_bands": _clean_eq_bands(self.prefs.get("eq_bands"), DEFAULT_LUME_PREFS["eq_bands"]),
@@ -1898,15 +1901,15 @@ class LumeAccessibilityEngine:
                                     "synth_voice": synth_voice,
                                     "backend": bk,
                                     "error": err_noted,
-                                    "failover": "kokoro:local_lume_master",
+                                    "failover": DEFAULT_LUME_VOICE_ID,
                                     "message": f"Voice synthesis error on {target_voice}: {err_noted}; failing over locally.",
                                 },
                                 session=self._session,
                                 stream="pink",
                                 enabled=bool(self.prefs.get("stream_to_live_panel", True)),
                             )
-                            # Failover tier 1: warm local master Kokoro, tier 2: C++20 offline ZoeNative-3D
-                            for fb_voice in ("kokoro:local_lume_master", "ZoeNative-3D"):
+                            # Failover tier 1: warm local Bella Kokoro, tier 2: local master, tier 3: C++20 offline ZoeNative-3D
+                            for fb_voice in (DEFAULT_LUME_VOICE_ID, "kokoro:local_lume_master", "ZoeNative-3D"):
                                 if fb_voice == synth_voice or _is_cancelled():
                                     continue
                                 wav_b, bk, _fb_err = synthesize_chunk_wav(
@@ -2298,6 +2301,7 @@ def audit_lume_voices(
         probe_list = list(catalog)
     else:
         probe_ids: list[str] = [
+            "kokoro:af_bella",
             "kokoro:local_lume_master",
             "kokoro:local_lume_baritone",
             "ZoeNatasha-3D",
