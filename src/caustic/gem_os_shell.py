@@ -518,6 +518,92 @@ headerbar.gem-slim-header .gem-hdr-wing-slate:checked {
     border-color: alpha(#60A5FA, 0.85);
     background: alpha(#3B82F6, 0.10);
 }
+.gem-os-folder-tile {
+    padding: 10px 8px 8px 8px;
+    border-radius: 20px;
+    border: 2px solid transparent;
+    background: transparent;
+    background-image: none;
+    box-shadow: none;
+    min-width: 112px;
+    min-height: 118px;
+}
+.gem-os-folder-tile:hover {
+    background: alpha(@theme_fg_color, 0.085);
+    background-image: none;
+    box-shadow: none;
+}
+.gem-os-folder-tile:active {
+    background: alpha(@theme_fg_color, 0.15);
+}
+.gem-os-folder-drop-hot {
+    border-color: alpha(#60A5FA, 0.92);
+    background: alpha(#3B82F6, 0.18);
+}
+.gem-os-folder-merge-target {
+    border-color: alpha(#F472B6, 0.92);
+    background: alpha(#EC4899, 0.16);
+}
+.gem-os-drop-before {
+    border-left: 3px solid #60A5FA;
+    border-radius: 6px 20px 20px 6px;
+}
+.gem-os-drop-after {
+    border-right: 3px solid #60A5FA;
+    border-radius: 20px 6px 6px 20px;
+}
+.gem-os-folder-title-entry {
+    font-size: 16px;
+    font-weight: 700;
+    padding: 4px 10px;
+    border-radius: 10px;
+    border: 1px solid transparent;
+    background: transparent;
+    background-image: none;
+    box-shadow: none;
+}
+.gem-os-folder-title-entry:hover {
+    background: alpha(@theme_fg_color, 0.06);
+    border-color: alpha(@theme_fg_color, 0.13);
+}
+.gem-os-folder-title-entry:focus {
+    background: alpha(@theme_fg_color, 0.11);
+    border-color: alpha(#60A5FA, 0.68);
+}
+.gem-os-folder-header-btn {
+    min-width: 28px;
+    min-height: 28px;
+    padding: 2px 7px;
+    border-radius: 999px;
+    border: 1px solid alpha(@theme_fg_color, 0.12);
+    background: alpha(@theme_fg_color, 0.055);
+    background-image: none;
+    box-shadow: none;
+    font-size: 12px;
+    font-weight: 600;
+}
+.gem-os-folder-header-btn:hover {
+    background: alpha(@theme_fg_color, 0.15);
+    border-color: alpha(@theme_fg_color, 0.30);
+}
+.gem-os-folder-add-tile {
+    padding: 10px 8px 8px 8px;
+    border-radius: 20px;
+    border: 1px dashed alpha(@theme_fg_color, 0.24);
+    background: alpha(@theme_fg_color, 0.025);
+    background-image: none;
+    box-shadow: none;
+    min-width: 112px;
+    min-height: 118px;
+}
+.gem-os-folder-add-tile:hover {
+    border-color: alpha(#60A5FA, 0.72);
+    background: alpha(#3B82F6, 0.11);
+}
+.gem-os-folder-empty-hint {
+    font-size: 12px;
+    opacity: 0.62;
+}
 .gem-os-zone-title {
     font-size: 11px;
     font-weight: 700;
@@ -1728,23 +1814,44 @@ def register_dynamic_app_spec(spec: GemAppSpec) -> bool:
 # Schema v4: pure centered 3-bar Top Bar + blank Canvas desktop by default.
 SHELL_PREFS_SCHEMA: int = 4
 
-CANVAS_MODES: tuple[str, ...] = ("cards", "grid", "freeform", "blank")
+CANVAS_MODES: tuple[str, ...] = ("folders", "cards", "grid", "freeform", "blank")
 CANVAS_CARD_ACCENTS: tuple[str, ...] = ("blue", "slate", "pink", "cyan", "emerald", "amber")
+
+
+def _default_home_folders() -> list[dict[str, Any]]:
+    return [
+        {
+            "kind": "folder",
+            "id": z.id,
+            "title": z.title,
+            "accent": z.accent,
+            "app_ids": list(z.canvas_quick_ids),
+        }
+        for z in SPATIAL_ZONES
+    ]
+
+
+def _zones_from_home_items(home_items: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    return [
+        {
+            "id": str(it["id"]),
+            "title": str(it["title"]),
+            "accent": str(it["accent"]),
+            "app_ids": list(it.get("app_ids") or ()),
+        }
+        for it in home_items
+        if str(it.get("kind") or "") == "folder"
+    ]
 
 
 def default_canvas_layout() -> dict[str, Any]:
     """Return a fresh copy of the default fully editable Canvas & Quick Dock layout."""
+    home_items = _default_home_folders()
     return {
-        "mode": "cards",
-        "zones": [
-            {
-                "id": z.id,
-                "title": z.title,
-                "accent": z.accent,
-                "app_ids": list(z.canvas_quick_ids),
-            }
-            for z in SPATIAL_ZONES
-        ],
+        "mode": "folders",
+        "cards_explicit": False,
+        "home_items": home_items,
+        "zones": _zones_from_home_items(home_items),
         "quick_dock_ids": list(ENTERPRISE_DOCK_APP_IDS),
         "show_quick_dock": True,
         "bg_color": "",
@@ -1759,38 +1866,83 @@ def default_canvas_layout() -> dict[str, Any]:
 
 
 def normalize_canvas_layout(raw: Mapping[str, Any] | None) -> dict[str, Any]:
-    """Validate and normalize the user's editable Canvas & Quick Dock layout."""
+    """Validate and normalize the user's editable Canvas, App Folders & Quick Dock layout."""
     base = default_canvas_layout()
     if not isinstance(raw, Mapping):
         return base
 
-    mode = str(raw.get("mode") or "cards").strip().lower()
+    mode = str(raw.get("mode") or "folders").strip().lower()
     if mode not in CANVAS_MODES:
-        mode = "cards"
+        mode = "folders"
+    cards_explicit = bool(raw.get("cards_explicit", False))
+    # Seamlessly upgrade pre-folder saved preferences ("mode": "cards" without home_items)
+    # into smartphone-style App Folders while honoring explicit user selection of List Cards.
+    if mode == "cards" and "home_items" not in raw and not cards_explicit:
+        mode = "folders"
 
-    zones_out: list[dict[str, Any]] = []
-    raw_zones = raw.get("zones")
-    if isinstance(raw_zones, (list, tuple)) and len(raw_zones) > 0:
-        seen_zids: set[str] = set()
-        for idx, z in enumerate(raw_zones):
-            if not isinstance(z, Mapping):
+    home_items_out: list[dict[str, Any]] = []
+    seen_fids: set[str] = set()
+    seen_standalone: set[str] = set()
+    raw_home = raw.get("home_items")
+    if isinstance(raw_home, (list, tuple)):
+        for idx, it in enumerate(raw_home):
+            if not isinstance(it, Mapping):
                 continue
-            zid = str(z.get("id") or f"zone_{idx + 1}").strip()[:32] or f"zone_{idx + 1}"
-            if zid in seen_zids:
-                zid = f"{zid}_{idx + 1}"
-            seen_zids.add(zid)
-            title = str(z.get("title") or zid.title()).strip()[:28] or f"Group {idx + 1}"
-            accent = str(z.get("accent") or "blue").strip().lower()
-            if accent not in CANVAS_CARD_ACCENTS:
-                accent = "blue"
-            apps: list[str] = []
-            for a in (z.get("app_ids") or ()):
-                sid = str(a or "").strip()
-                if sid in GEM_APP_BY_ID and sid not in apps:
-                    apps.append(sid)
-            zones_out.append({"id": zid, "title": title, "accent": accent, "app_ids": apps})
-    if not zones_out:
-        zones_out = base["zones"]
+            kind = str(it.get("kind") or "").strip().lower()
+            if kind == "app":
+                sid = str(it.get("app_id") or "").strip()
+                if sid in GEM_APP_BY_ID and sid not in seen_standalone:
+                    seen_standalone.add(sid)
+                    home_items_out.append({"kind": "app", "app_id": sid})
+            elif kind == "folder" or "app_ids" in it:
+                fid = str(it.get("id") or f"folder_{idx + 1}").strip()[:32] or f"folder_{idx + 1}"
+                if fid in seen_fids:
+                    fid = f"{fid}_{idx + 1}"
+                seen_fids.add(fid)
+                title = str(it.get("title") or fid.title()).strip()[:28] or f"Group {idx + 1}"
+                accent = str(it.get("accent") or "blue").strip().lower()
+                if accent not in CANVAS_CARD_ACCENTS:
+                    accent = "blue"
+                apps: list[str] = []
+                for a in (it.get("app_ids") or ()):
+                    sid = str(a or "").strip()
+                    if sid in GEM_APP_BY_ID and sid not in apps:
+                        apps.append(sid)
+                home_items_out.append(
+                    {"kind": "folder", "id": fid, "title": title, "accent": accent, "app_ids": apps}
+                )
+    else:
+        raw_zones = raw.get("zones")
+        if isinstance(raw_zones, (list, tuple)) and len(raw_zones) > 0:
+            for idx, z in enumerate(raw_zones):
+                if not isinstance(z, Mapping):
+                    continue
+                zid = str(z.get("id") or f"zone_{idx + 1}").strip()[:32] or f"zone_{idx + 1}"
+                if zid in seen_fids:
+                    zid = f"{zid}_{idx + 1}"
+                seen_fids.add(zid)
+                title = str(z.get("title") or zid.title()).strip()[:28] or f"Group {idx + 1}"
+                accent = str(z.get("accent") or "blue").strip().lower()
+                if accent not in CANVAS_CARD_ACCENTS:
+                    accent = "blue"
+                apps = []
+                for a in (z.get("app_ids") or ()):
+                    sid = str(a or "").strip()
+                    if sid in GEM_APP_BY_ID and sid not in apps:
+                        apps.append(sid)
+                home_items_out.append(
+                    {"kind": "folder", "id": zid, "title": title, "accent": accent, "app_ids": apps}
+                )
+
+    if not home_items_out and not isinstance(raw_home, (list, tuple)):
+        home_items_out = base["home_items"]
+    elif not home_items_out and isinstance(raw_home, (list, tuple)) and len(raw_home) == 0 and raw.get("zones"):
+        # Legacy caller supplied zones with empty home_items; seed defaults safely
+        home_items_out = base["home_items"]
+    elif not home_items_out:
+        home_items_out = base["home_items"]
+
+    zones_out = _zones_from_home_items(home_items_out)
 
     raw_dock = raw.get("quick_dock_ids")
     dock_ids: list[str] = []
@@ -1851,6 +2003,8 @@ def normalize_canvas_layout(raw: Mapping[str, Any] | None) -> dict[str, Any]:
 
     return {
         "mode": mode,
+        "cards_explicit": cards_explicit,
+        "home_items": home_items_out,
         "zones": zones_out,
         "quick_dock_ids": dock_ids,
         "show_quick_dock": bool(raw.get("show_quick_dock", True)),
@@ -1865,11 +2019,360 @@ def normalize_canvas_layout(raw: Mapping[str, Any] | None) -> dict[str, Any]:
     }
 
 
+def _clone_home_items(lay: Mapping[str, Any]) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    for it in (lay.get("home_items") or ()):
+        if it.get("kind") == "folder":
+            out.append({
+                "kind": "folder",
+                "id": str(it["id"]),
+                "title": str(it["title"]),
+                "accent": str(it["accent"]),
+                "app_ids": list(it.get("app_ids") or ()),
+            })
+        elif it.get("kind") == "app":
+            out.append({"kind": "app", "app_id": str(it["app_id"])})
+    return out
+
+
 def _save_canvas_layout(prefs: dict[str, Any], layout: dict[str, Any]) -> dict[str, Any]:
     clean = normalize_canvas_layout(layout)
     prefs["shell_dock_schema"] = SHELL_PREFS_SCHEMA
     prefs["shell_canvas_layout"] = clean
     return clean
+
+
+def _unique_folder_id(items: Sequence[Mapping[str, Any]], prefix: str = "folder") -> str:
+    existing = {str(it.get("id") or "") for it in items if it.get("kind") == "folder"}
+    n = sum(1 for it in items if it.get("kind") == "folder") + 1
+    while f"{prefix}_{n}" in existing:
+        n += 1
+    return f"{prefix}_{n}"
+
+
+def _default_group_title_and_accent(
+    items: Sequence[Mapping[str, Any]],
+    app_a: str,
+    app_b: str,
+    *,
+    title: str | None = None,
+    accent: str | None = None,
+) -> tuple[str, str]:
+    used_titles = {str(it.get("title") or "").strip().lower() for it in items if it.get("kind") == "folder"}
+    z_a = app_spatial_zone(app_a)
+    z_b = app_spatial_zone(app_b)
+    auto_title = ""
+    auto_accent = "blue"
+    if z_a == z_b and z_a in SPATIAL_ZONE_BY_ID:
+        zspec = SPATIAL_ZONE_BY_ID[z_a]
+        auto_accent = zspec.accent
+        if zspec.title.lower() not in used_titles:
+            auto_title = zspec.title
+    else:
+        spec_t = GEM_APP_BY_ID.get(app_a)
+        if spec_t is not None and spec_t.accent in CANVAS_CARD_ACCENTS:
+            auto_accent = spec_t.accent
+    if not auto_title:
+        idx = sum(1 for it in items if it.get("kind") == "folder") + 1
+        while f"group {idx}" in used_titles:
+            idx += 1
+        auto_title = f"Group {idx}"
+    final_title = str(title or "").strip()[:28] or auto_title
+    final_accent = accent if (accent in CANVAS_CARD_ACCENTS) else auto_accent
+    return final_title, final_accent
+
+
+def add_app_to_folder(
+    prefs: dict[str, Any],
+    app_id: str,
+    target_folder_id: str,
+    target_index: int | None = None,
+    *,
+    source_folder_id: str | None = None,
+    remove_standalone: bool = True,
+    auto_dissolve_source: bool = False,
+) -> dict[str, Any]:
+    """Move or insert `app_id` into `target_folder_id`, optionally removing standalone or dissolving an empty source folder."""
+    cfg = normalize_shell_prefs(prefs)
+    lay = dict(cfg["shell_canvas_layout"])
+    items = _clone_home_items(lay)
+    if app_id not in GEM_APP_BY_ID:
+        return lay
+
+    if remove_standalone:
+        items = [it for it in items if not (it["kind"] == "app" and it["app_id"] == app_id)]
+
+    dissolve_ids: set[str] = set()
+    for it in items:
+        if it["kind"] != "folder":
+            continue
+        if source_folder_id and it["id"] == source_folder_id and app_id in it["app_ids"]:
+            it["app_ids"].remove(app_id)
+            if auto_dissolve_source and it["id"] != target_folder_id and not it["app_ids"]:
+                dissolve_ids.add(it["id"])
+        elif it["id"] == target_folder_id and app_id in it["app_ids"]:
+            it["app_ids"].remove(app_id)
+
+    if dissolve_ids:
+        items = [it for it in items if not (it["kind"] == "folder" and it["id"] in dissolve_ids)]
+
+    for it in items:
+        if it["kind"] == "folder" and it["id"] == target_folder_id:
+            idx = len(it["app_ids"]) if target_index is None else max(0, min(len(it["app_ids"]), int(target_index)))
+            it["app_ids"].insert(idx, app_id)
+            break
+
+    lay["home_items"] = items
+    lay["zones"] = _zones_from_home_items(items)
+    return _save_canvas_layout(prefs, lay)
+
+
+def group_canvas_apps(
+    prefs: dict[str, Any],
+    source_app_id: str,
+    target_app_id: str,
+    *,
+    source_folder_id: str | None = None,
+    title: str | None = None,
+    accent: str | None = None,
+) -> tuple[dict[str, Any], str]:
+    """Smartphone-style drag-app-onto-app grouping: creates a new folder at `target_app_id`'s slot."""
+    cfg = normalize_shell_prefs(prefs)
+    lay = dict(cfg["shell_canvas_layout"])
+    if (
+        source_app_id not in GEM_APP_BY_ID
+        or target_app_id not in GEM_APP_BY_ID
+        or source_app_id == target_app_id
+    ):
+        return lay, ""
+
+    items = _clone_home_items(lay)
+
+    # If target is already inside a folder (and not standalone), simply add source into that folder.
+    target_standalone_idx = next(
+        (i for i, it in enumerate(items) if it["kind"] == "app" and it["app_id"] == target_app_id),
+        None,
+    )
+    if target_standalone_idx is None:
+        host_fid = next(
+            (it["id"] for it in items if it["kind"] == "folder" and target_app_id in it["app_ids"]),
+            "",
+        )
+        if host_fid:
+            new_lay = add_app_to_folder(
+                prefs,
+                source_app_id,
+                host_fid,
+                source_folder_id=source_folder_id,
+                remove_standalone=True,
+                auto_dissolve_source=True,
+            )
+            return new_lay, host_fid
+
+    # Remove source app from its origin (folder or standalone slot)
+    if source_folder_id:
+        for it in items:
+            if it["kind"] == "folder" and it["id"] == source_folder_id and source_app_id in it["app_ids"]:
+                it["app_ids"].remove(source_app_id)
+        items = [it for it in items if not (it["kind"] == "folder" and it["id"] == source_folder_id and not it["app_ids"])]
+    else:
+        items = [it for it in items if not (it["kind"] == "app" and it["app_id"] == source_app_id)]
+
+    # Re-locate target standalone index after source removal
+    t_idx = next(
+        (i for i, it in enumerate(items) if it["kind"] == "app" and it["app_id"] == target_app_id),
+        None,
+    )
+    fid = _unique_folder_id(items, prefix="folder")
+    ftitle, faccent = _default_group_title_and_accent(items, target_app_id, source_app_id, title=title, accent=accent)
+    new_folder = {
+        "kind": "folder",
+        "id": fid,
+        "title": ftitle,
+        "accent": faccent,
+        "app_ids": [target_app_id, source_app_id],
+    }
+    if t_idx is not None:
+        items[t_idx] = new_folder
+    else:
+        items.append(new_folder)
+
+    lay["home_items"] = items
+    lay["zones"] = _zones_from_home_items(items)
+    return _save_canvas_layout(prefs, lay), fid
+
+
+def extract_app_from_folder(
+    prefs: dict[str, Any],
+    folder_id: str,
+    app_id: str,
+    *,
+    target_index: int | None = None,
+) -> dict[str, Any]:
+    """Pull an app out of a folder onto the Canvas home grid as a standalone app tile (auto-dissolving if empty)."""
+    cfg = normalize_shell_prefs(prefs)
+    lay = dict(cfg["shell_canvas_layout"])
+    if app_id not in GEM_APP_BY_ID:
+        return lay
+    items = _clone_home_items(lay)
+
+    f_idx = next((i for i, it in enumerate(items) if it["kind"] == "folder" and it["id"] == folder_id), None)
+    if f_idx is None:
+        return lay
+    folder = items[f_idx]
+    if app_id in folder["app_ids"]:
+        folder["app_ids"].remove(app_id)
+
+    # Remove any duplicate standalone instance before placing
+    items = [it for it in items if not (it["kind"] == "app" and it["app_id"] == app_id)]
+    f_idx = next((i for i, it in enumerate(items) if it["kind"] == "folder" and it["id"] == folder_id), None)
+
+    standalone_item = {"kind": "app", "app_id": app_id}
+    if f_idx is not None and not items[f_idx]["app_ids"]:
+        # Empty folder dissolves cleanly into the extracted standalone app
+        if target_index is None:
+            items[f_idx] = standalone_item
+        else:
+            items.pop(f_idx)
+            ins = max(0, min(len(items), int(target_index)))
+            items.insert(ins, standalone_item)
+    else:
+        if target_index is None:
+            ins = (f_idx + 1) if f_idx is not None else len(items)
+        else:
+            ins = max(0, min(len(items), int(target_index)))
+        items.insert(ins, standalone_item)
+
+    lay["home_items"] = items
+    lay["zones"] = _zones_from_home_items(items)
+    return _save_canvas_layout(prefs, lay)
+
+
+def ungroup_folder(prefs: dict[str, Any], folder_id: str) -> dict[str, Any]:
+    """Dissolve a folder and expand all its apps out into standalone tiles right in place."""
+    cfg = normalize_shell_prefs(prefs)
+    lay = dict(cfg["shell_canvas_layout"])
+    items = _clone_home_items(lay)
+    f_idx = next((i for i, it in enumerate(items) if it["kind"] == "folder" and it["id"] == folder_id), None)
+    if f_idx is None:
+        return lay
+    folder = items.pop(f_idx)
+    existing_standalone = {it["app_id"] for it in items if it["kind"] == "app"}
+    expanded = [
+        {"kind": "app", "app_id": aid}
+        for aid in folder["app_ids"]
+        if aid in GEM_APP_BY_ID and aid not in existing_standalone
+    ]
+    if expanded:
+        items[f_idx:f_idx] = expanded
+    elif not items:
+        items = _default_home_folders()
+    lay["home_items"] = items
+    lay["zones"] = _zones_from_home_items(items)
+    return _save_canvas_layout(prefs, lay)
+
+
+def add_standalone_home_app(
+    prefs: dict[str, Any],
+    app_id: str,
+    *,
+    target_index: int | None = None,
+) -> dict[str, Any]:
+    """Place or move a standalone app tile onto the Canvas Home grid."""
+    cfg = normalize_shell_prefs(prefs)
+    lay = dict(cfg["shell_canvas_layout"])
+    if app_id not in GEM_APP_BY_ID:
+        return lay
+    items = _clone_home_items(lay)
+    cur = next((i for i, it in enumerate(items) if it["kind"] == "app" and it["app_id"] == app_id), None)
+    if cur is not None:
+        items.pop(cur)
+        if target_index is not None and target_index > cur:
+            target_index -= 1
+    ins = len(items) if target_index is None else max(0, min(len(items), int(target_index)))
+    items.insert(ins, {"kind": "app", "app_id": app_id})
+    lay["home_items"] = items
+    lay["zones"] = _zones_from_home_items(items)
+    return _save_canvas_layout(prefs, lay)
+
+
+def remove_standalone_home_app(prefs: dict[str, Any], app_id: str) -> dict[str, Any]:
+    """Remove a standalone app tile from the Canvas Home grid (retaining at least 1 item)."""
+    cfg = normalize_shell_prefs(prefs)
+    lay = dict(cfg["shell_canvas_layout"])
+    items = _clone_home_items(lay)
+    kept = [it for it in items if not (it["kind"] == "app" and it["app_id"] == app_id)]
+    if kept:
+        lay["home_items"] = kept
+        lay["zones"] = _zones_from_home_items(kept)
+    return _save_canvas_layout(prefs, lay)
+
+
+def reorder_home_item(
+    prefs: dict[str, Any],
+    item_kind: str,
+    item_key: str,
+    target_index: int | None = None,
+    *,
+    delta: int | None = None,
+) -> dict[str, Any]:
+    """Reorder a folder or standalone app tile inside the Canvas Home grid."""
+    cfg = normalize_shell_prefs(prefs)
+    lay = dict(cfg["shell_canvas_layout"])
+    items = _clone_home_items(lay)
+
+    def _matches(it: Mapping[str, Any]) -> bool:
+        if item_kind == "folder":
+            return it.get("kind") == "folder" and str(it.get("id") or "") == item_key
+        if item_kind == "app":
+            return it.get("kind") == "app" and str(it.get("app_id") or "") == item_key
+        return False
+
+    cur = next((i for i, it in enumerate(items) if _matches(it)), None)
+    if cur is None:
+        return lay
+    moved = items.pop(cur)
+    if target_index is not None:
+        nxt = max(0, min(len(items), int(target_index)))
+    else:
+        nxt = max(0, min(len(items), cur + int(delta or 0)))
+    items.insert(nxt, moved)
+    lay["home_items"] = items
+    lay["zones"] = _zones_from_home_items(items)
+    return _save_canvas_layout(prefs, lay)
+
+
+def create_home_folder(
+    prefs: dict[str, Any],
+    title: str = "New Folder",
+    accent: str = "blue",
+    app_ids: Sequence[str] = (),
+    *,
+    target_index: int | None = None,
+) -> tuple[dict[str, Any], str]:
+    """Create a brand-new customizable App Folder on the Canvas Home grid."""
+    cfg = normalize_shell_prefs(prefs)
+    lay = dict(cfg["shell_canvas_layout"])
+    items = _clone_home_items(lay)
+    fid = _unique_folder_id(items, prefix="custom")
+    acc = accent if accent in CANVAS_CARD_ACCENTS else "blue"
+    clean_apps: list[str] = []
+    for a in app_ids:
+        sid = str(a or "").strip()
+        if sid in GEM_APP_BY_ID and sid not in clean_apps:
+            clean_apps.append(sid)
+    folder = {
+        "kind": "folder",
+        "id": fid,
+        "title": str(title or "New Folder").strip()[:28] or "New Folder",
+        "accent": acc,
+        "app_ids": clean_apps,
+    }
+    ins = len(items) if target_index is None else max(0, min(len(items), int(target_index)))
+    items.insert(ins, folder)
+    lay["home_items"] = items
+    lay["zones"] = _zones_from_home_items(items)
+    return _save_canvas_layout(prefs, lay), fid
 
 
 def move_zone_app(
@@ -1881,34 +2384,27 @@ def move_zone_app(
     source_zone_id: str | None = None,
 ) -> dict[str, Any]:
     """Move or insert `app_id` into `target_zone_id` at `target_index`, removing from `source_zone_id` if given."""
-    cfg = normalize_shell_prefs(prefs)
-    lay = dict(cfg["shell_canvas_layout"])
-    zones = [dict(z, app_ids=list(z["app_ids"])) for z in lay["zones"]]
-    if app_id not in GEM_APP_BY_ID:
-        return lay
-    # Remove from source zone (or target zone for intra-zone reorder)
-    for z in zones:
-        if source_zone_id and z["id"] == source_zone_id and app_id in z["app_ids"]:
-            z["app_ids"].remove(app_id)
-        elif z["id"] == target_zone_id and app_id in z["app_ids"]:
-            z["app_ids"].remove(app_id)
-    for z in zones:
-        if z["id"] == target_zone_id:
-            idx = len(z["app_ids"]) if target_index is None else max(0, min(len(z["app_ids"]), int(target_index)))
-            z["app_ids"].insert(idx, app_id)
-            break
-    lay["zones"] = zones
-    return _save_canvas_layout(prefs, lay)
+    return add_app_to_folder(
+        prefs,
+        app_id,
+        target_zone_id,
+        target_index=target_index,
+        source_folder_id=source_zone_id,
+        remove_standalone=False,
+        auto_dissolve_source=False,
+    )
 
 
 def remove_zone_app(prefs: dict[str, Any], zone_id: str, app_id: str) -> dict[str, Any]:
-    """Remove an app from a specific Canvas zone card."""
+    """Remove an app from a specific Canvas folder / zone card."""
     cfg = normalize_shell_prefs(prefs)
     lay = dict(cfg["shell_canvas_layout"])
-    lay["zones"] = [
-        dict(z, app_ids=[a for a in z["app_ids"] if not (z["id"] == zone_id and a == app_id)])
-        for z in lay["zones"]
-    ]
+    items = _clone_home_items(lay)
+    for it in items:
+        if it["kind"] == "folder" and it["id"] == zone_id:
+            it["app_ids"] = [a for a in it["app_ids"] if a != app_id]
+    lay["home_items"] = items
+    lay["zones"] = _zones_from_home_items(items)
     return _save_canvas_layout(prefs, lay)
 
 
@@ -1918,19 +2414,9 @@ def add_zone_card(
     accent: str = "blue",
     app_ids: Sequence[str] = (),
 ) -> dict[str, Any]:
-    """Add a new customizable card to the Canvas Home."""
-    cfg = normalize_shell_prefs(prefs)
-    lay = dict(cfg["shell_canvas_layout"])
-    zones = [dict(z, app_ids=list(z["app_ids"])) for z in lay["zones"]]
-    existing = {z["id"] for z in zones}
-    n = len(zones) + 1
-    while f"custom_{n}" in existing:
-        n += 1
-    acc = accent if accent in CANVAS_CARD_ACCENTS else "blue"
-    clean_apps = [a for a in app_ids if a in GEM_APP_BY_ID]
-    zones.append({"id": f"custom_{n}", "title": str(title or f"Group {n}").strip()[:28], "accent": acc, "app_ids": clean_apps})
-    lay["zones"] = zones
-    return _save_canvas_layout(prefs, lay)
+    """Add a new customizable folder / card to the Canvas Home."""
+    lay, _fid = create_home_folder(prefs, title=title, accent=accent, app_ids=app_ids)
+    return lay
 
 
 def update_zone_card(
@@ -1940,49 +2426,36 @@ def update_zone_card(
     title: str | None = None,
     accent: str | None = None,
 ) -> dict[str, Any]:
-    """Rename or recolor a Canvas zone card."""
+    """Rename or recolor a Canvas folder / zone card."""
     cfg = normalize_shell_prefs(prefs)
     lay = dict(cfg["shell_canvas_layout"])
-    zones = []
-    for z in lay["zones"]:
-        nz = dict(z, app_ids=list(z["app_ids"]))
-        if nz["id"] == zone_id:
+    items = _clone_home_items(lay)
+    for it in items:
+        if it["kind"] == "folder" and it["id"] == zone_id:
             if title is not None and str(title).strip():
-                nz["title"] = str(title).strip()[:28]
+                it["title"] = str(title).strip()[:28]
             if accent is not None and accent in CANVAS_CARD_ACCENTS:
-                nz["accent"] = accent
-        zones.append(nz)
-    lay["zones"] = zones
+                it["accent"] = accent
+    lay["home_items"] = items
+    lay["zones"] = _zones_from_home_items(items)
     return _save_canvas_layout(prefs, lay)
 
 
 def remove_zone_card(prefs: dict[str, Any], zone_id: str) -> dict[str, Any]:
-    """Delete a Canvas zone card (retaining at least 1 card if all would be deleted)."""
+    """Delete a Canvas folder / zone card (retaining at least 1 item if all would be deleted)."""
     cfg = normalize_shell_prefs(prefs)
     lay = dict(cfg["shell_canvas_layout"])
-    kept = [dict(z, app_ids=list(z["app_ids"])) for z in lay["zones"] if z["id"] != zone_id]
+    items = _clone_home_items(lay)
+    kept = [it for it in items if not (it["kind"] == "folder" and it["id"] == zone_id)]
     if kept:
-        lay["zones"] = kept
+        lay["home_items"] = kept
+        lay["zones"] = _zones_from_home_items(kept)
     return _save_canvas_layout(prefs, lay)
 
 
 def reorder_zone_card(prefs: dict[str, Any], zone_id: str, delta: int | None = None, *, target_index: int | None = None) -> dict[str, Any]:
-    """Move a Canvas zone card left/right or directly to `target_index`."""
-    cfg = normalize_shell_prefs(prefs)
-    lay = dict(cfg["shell_canvas_layout"])
-    zones = [dict(z, app_ids=list(z["app_ids"])) for z in lay["zones"]]
-    ids = [z["id"] for z in zones]
-    if zone_id not in ids:
-        return lay
-    cur = ids.index(zone_id)
-    item = zones.pop(cur)
-    if target_index is not None:
-        nxt = max(0, min(len(zones), int(target_index)))
-    else:
-        nxt = max(0, min(len(zones), cur + int(delta or 0)))
-    zones.insert(nxt, item)
-    lay["zones"] = zones
-    return _save_canvas_layout(prefs, lay)
+    """Move a Canvas folder / zone card left/right or directly to `target_index`."""
+    return reorder_home_item(prefs, "folder", zone_id, target_index=target_index, delta=delta)
 
 
 def reorder_quick_dock_app(
@@ -2080,6 +2553,12 @@ def set_canvas_style(prefs: dict[str, Any], **kwargs: Any) -> dict[str, Any]:
     for key in ("mode", "bg_color", "bg_image", "bg_dim", "pattern", "icon_size", "show_quick_dock", "snap_grid"):
         if key in kwargs and kwargs[key] is not None:
             lay[key] = kwargs[key]
+    if "mode" in kwargs and kwargs["mode"] is not None:
+        m = str(kwargs["mode"]).strip().lower()
+        if m == "cards":
+            lay["cards_explicit"] = True
+        elif m == "folders":
+            lay["cards_explicit"] = False
     return _save_canvas_layout(prefs, lay)
 
 
@@ -2547,6 +3026,141 @@ def _rounded_rect(cr: cairo.Context, x: float, y: float, w: float, h: float, r: 
     cr.arc(x + r, y + h - r, r, math.pi / 2, math.pi)
     cr.arc(x + r, y + r, r, math.pi, 3 * math.pi / 2)
     cr.close_path()
+
+
+FOLDER_ACCENT_RGB: dict[str, tuple[float, float, float]] = {
+    "blue": (0.376, 0.647, 0.980),
+    "slate": (0.710, 0.750, 0.830),
+    "pink": (0.957, 0.447, 0.714),
+    "cyan": (0.133, 0.827, 0.933),
+    "emerald": (0.204, 0.827, 0.600),
+    "amber": (0.984, 0.749, 0.141),
+}
+
+
+def render_app_folder_surface(
+    app_ids: Sequence[str],
+    accent: str = "blue",
+    size: int = 88,
+    scale: int = 1,
+    *,
+    pack_id: str | None = None,
+    app_looks: Mapping[str, str] | None = None,
+    highlight: bool = False,
+) -> cairo.ImageSurface:
+    """Render a crisp mobile-style frosted Obsidian App Folder squircle with 2x2 or 3x3 mini-icon previews."""
+    sc = max(1, int(scale))
+    px = max(48, int(size))
+    surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, px * sc, px * sc)
+    surf.set_device_scale(float(sc), float(sc))
+    cr = cairo.Context(surf)
+    cr.set_antialias(cairo.ANTIALIAS_BEST)
+
+    ar, ag, ab = FOLDER_ACCENT_RGB.get(str(accent or "blue").lower(), FOLDER_ACCENT_RGB["blue"])
+    pad = 1.5
+    box = float(px) - 2.0 * pad
+    rad = box * 0.24
+
+    # Frosted dark glass squircle body
+    _rounded_rect(cr, pad, pad, box, box, rad)
+    grad = cairo.LinearGradient(0.0, pad, 0.0, pad + box)
+    if highlight:
+        grad.add_color_stop_rgba(0.0, 0.18 + ar * 0.16, 0.20 + ag * 0.16, 0.26 + ab * 0.16, 0.92)
+        grad.add_color_stop_rgba(1.0, 0.09 + ar * 0.08, 0.10 + ag * 0.08, 0.14 + ab * 0.08, 0.94)
+    else:
+        grad.add_color_stop_rgba(0.0, 0.165, 0.180, 0.220, 0.84)
+        grad.add_color_stop_rgba(1.0, 0.090, 0.100, 0.130, 0.90)
+    cr.set_source(grad)
+    cr.fill_preserve()
+
+    # Subtle inner specular sheen
+    cr.save()
+    cr.clip()
+    cr.set_source_rgba(1.0, 1.0, 1.0, 0.10 if not highlight else 0.16)
+    cr.rectangle(pad, pad, box, box * 0.42)
+    cr.fill()
+    # Accent gleam bar along the top edge
+    cr.set_source_rgba(ar, ag, ab, 0.78 if not highlight else 0.96)
+    cr.rectangle(pad + rad * 0.45, pad, box - rad * 0.90, 2.0)
+    cr.fill()
+    cr.restore()
+
+    # Outer accent-tinted hairline border
+    _rounded_rect(cr, pad, pad, box, box, rad)
+    cr.set_line_width(1.6 if highlight else 1.2)
+    cr.set_source_rgba(ar, ag, ab, 0.90 if highlight else 0.42)
+    cr.stroke()
+
+    valid_ids = [aid for aid in app_ids if aid in GEM_APP_BY_ID]
+    count = len(valid_ids)
+    if count == 0:
+        # Clean empty-folder "+" invitation glyph
+        cx = px * 0.5
+        cy = px * 0.5
+        arm = box * 0.17
+        cr.set_source_rgba(0.88, 0.92, 0.98, 0.42)
+        cr.set_line_width(2.2)
+        cr.set_line_cap(cairo.LINE_CAP_ROUND)
+        cr.move_to(cx - arm, cy)
+        cr.line_to(cx + arm, cy)
+        cr.move_to(cx, cy - arm)
+        cr.line_to(cx, cy + arm)
+        cr.stroke()
+        return surf
+
+    cols = 2 if count <= 4 else 3
+    inner_pad = max(6.5, box * (0.105 if cols == 2 else 0.090))
+    gap = max(3.5, box * (0.068 if cols == 2 else 0.045))
+    cell_f = (box - 2.0 * inner_pad - (cols - 1) * gap) / float(cols)
+    cell = max(12, int(math.floor(cell_f)))
+    total_grid = cols * cell + (cols - 1) * gap
+    ox = pad + (box - total_grid) * 0.5
+    oy = pad + (box - total_grid) * 0.5
+
+    max_slots = cols * cols
+    overflow = count - (max_slots - 1) if count > max_slots else 0
+    show_ids = valid_ids[: (max_slots - 1 if overflow > 0 else max_slots)]
+
+    for idx, aid in enumerate(show_ids):
+        spec = GEM_APP_BY_ID[aid]
+        row = idx // cols
+        col = idx % cols
+        ix = ox + col * (cell + gap)
+        iy = oy + row * (cell + gap)
+        mini = render_app_icon_surface(
+            spec.id,
+            spec.accent,
+            size=cell,
+            scale=sc,
+            pack_id=pack_id,
+            app_looks=app_looks,
+        )
+        cr.save()
+        cr.translate(ix, iy)
+        cr.set_source_surface(mini, 0.0, 0.0)
+        cr.paint()
+        cr.restore()
+
+    if overflow > 0:
+        row = (max_slots - 1) // cols
+        col = (max_slots - 1) % cols
+        ix = ox + col * (cell + gap)
+        iy = oy + row * (cell + gap)
+        _rounded_rect(cr, ix, iy, float(cell), float(cell), float(cell) * 0.24)
+        cr.set_source_rgba(ar, ag, ab, 0.22)
+        cr.fill_preserve()
+        cr.set_line_width(1.0)
+        cr.set_source_rgba(ar, ag, ab, 0.55)
+        cr.stroke()
+        cr.select_font_face("Sans", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
+        cr.set_font_size(max(8.5, cell * 0.44))
+        txt = f"+{overflow}"
+        ext = cr.text_extents(txt)
+        cr.set_source_rgba(0.95, 0.97, 1.0, 0.92)
+        cr.move_to(ix + (cell - ext.width) * 0.5 - ext.x_bearing, iy + (cell - ext.height) * 0.5 - ext.y_bearing)
+        cr.show_text(txt)
+
+    return surf
 
 
 def render_app_icon_surface(
@@ -5116,6 +5730,7 @@ class GemSettingsView:
         self._wifi_panel: Any = None
         self._network_panel: Any = None
         self._bluetooth_panel: Any = None
+        self._displays_panel: Any = None
         self._layout_buttons: dict[str, Any] = {}
         self._look_pack_buttons: dict[str, Any] = {}
         self._backdrop_buttons: dict[str, Any] = {}
@@ -5237,6 +5852,8 @@ class GemSettingsView:
                 self._network_panel = getattr(page_w, "_network_panel", None)
             elif os_cat == "bluetooth":
                 self._bluetooth_panel = getattr(page_w, "_bluetooth_panel", None)
+            elif os_cat == "displays":
+                self._displays_panel = getattr(page_w, "_displays_panel", None)
             self.stack.add_named(page_w, os_cat)
             self._os_panel_syncers[os_cat] = sync_fn
 

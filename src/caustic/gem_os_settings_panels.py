@@ -368,20 +368,12 @@ def build_os_settings_panel(
         return bt_panel.widget, lambda: bt_panel.refresh(scan=False)
 
     if category == "displays":
-        box_w, probe_fn = _make_live_probe_box(
-            ["xrandr", "--listmonitors"],
-            initial_text="Active display geometry managed by host Wayland/X11 compositor.",
-            empty_text="No X11 monitors reported.",
-        )
-        return wrap_page(
-            "Displays",
-            "Multi-monitor resolution, refresh rate, HiDPI scale, and Night Light controls.",
-            "settings",
-            (
-                pref_card("Connected Monitors", "Detected outputs and logical coordinates.", box_w, stacked=True),
-                pref_card("Display Arrangement & Scale", "Adjust resolution, fractional scaling, and Night Light.", _gcc_btn("Open System Displays...", "display")),
-            ),
-        ), lambda: probe_fn(False)
+        from .gem_displays_settings import UbuntuDisplaysSettingsPanel
+
+        pin_btn = make_pin_button("settings") if make_pin_button is not None else None
+        disp_panel = UbuntuDisplaysSettingsPanel(pin_button=pin_btn)
+        disp_panel.widget._displays_panel = disp_panel
+        return disp_panel.widget, disp_panel.refresh
 
     if category == "sound":
         vol_lbl = _info_lbl("PipeWire audio sink ready.")
