@@ -4942,15 +4942,17 @@ def build_parser() -> argparse.ArgumentParser:
         help="Launch the ultra-high-resolution Intel Iris Xe OpenGL 4.6 Planetary Flight Simulator & Orbital Earth live telemetry cockpit with Core-3 silicon.",
     )
     st_flt.add_argument("--mode", default="cockpit", choices=["cockpit", "orbit", "dive", "autopilot"], help="Initial camera mode.")
-    st_flt.add_argument("--quality", default="ultra", choices=["balanced", "high", "ultra", "overdrive"], help="GPU raymarch resolution & volumetric stress preset.")
+    st_flt.add_argument("--quality", default="high", choices=["balanced", "high", "ultra", "overdrive"], help="GPU raymarch resolution & volumetric preset.")
     st_flt.add_argument("--time", default="twilight", choices=["twilight", "golden", "noon", "night"], help="Atmospheric lighting preset.")
     st_flt.add_argument("--width", type=int, default=1600, help="Window width.")
     st_flt.add_argument("--height", type=int, default=940, help="Window height.")
     st_flt.add_argument("--fullscreen", action="store_true", help="Start in full-screen cockpit mode.")
+    st_flt.add_argument("--no-drs", action="store_true", help="Disable Smooth-60 dynamic resolution scaling (lock fixed FBO scale).")
     st_flt.add_argument("--core3-vtx", action="store_true", help="Engage reboot-volatile Physical Core 3 Intel VT-x Ring-0 KVM coprocessor on startup.")
     st_flt.add_argument("--bench-core3", action="store_true", help="Run Physical Core 3 AVX-512F + optional VT-x Ring-0 silicon proof headlessly and exit.")
+    st_flt.add_argument("--cpm-pack", action="store_true", help="Build/verify CP/M 2.2 CSPC compressed planetary cartridge + 8080 boot receipt and exit.")
     st_flt.add_argument("--screenshot", default="", help="Capture composite GPU + Glass-Cockpit HUD PNG to path and exit.")
-    st_flt.add_argument("--delay-ms", type=int, default=1400, help="Delay before --screenshot capture.")
+    st_flt.add_argument("--delay-ms", type=int, default=1500, help="Delay before --screenshot capture.")
     st_flt.add_argument("--json", action="store_true")
     return ap
 
@@ -9956,10 +9958,25 @@ def cmd_computer(args: argparse.Namespace) -> int:
 
 def cmd_flight_sim(args: argparse.Namespace) -> int:
     from .gem_flight_sim import (
+        build_or_load_cpm_flight_cartridge,
         launch_gem_flight_simulator,
         run_core3_silicon_benchmark,
         run_core3_vtx_ring0_coprocessor,
     )
+
+    if getattr(args, "cpm_pack", False):
+        _tex, rcpt = build_or_load_cpm_flight_cartridge(force_rebuild=True, target_cpu=3)
+        if getattr(args, "json", False):
+            print(json.dumps(rcpt, indent=2, ensure_ascii=True))
+        else:
+            print(
+                f"CP/M 2.2 CSPC Cartridge: {rcpt.get('raw_bytes', 0)/1048576:.2f} MiB -> "
+                f"{rcpt.get('compressed_bytes', 0)/1024:.1f} KiB ({rcpt.get('compression_ratio', 0):.2f}x, "
+                f"saved {rcpt.get('saved_pct', 0):.1f}%) | {rcpt.get('sector_count', 0)} FCB sectors | "
+                f"8080 steps={rcpt.get('cpu8080_steps', 0)} | CRC32C {rcpt.get('crc32c_verified_chunks', 0)}/12 | "
+                f"bake={rcpt.get('bake_ms', 0)}ms dec={rcpt.get('decompress_ms', 0)}ms"
+            )
+        return 0 if rcpt.get("ok") else 1
 
     if getattr(args, "bench_core3", False):
         bench = run_core3_silicon_benchmark(iterations=48_000_000, target_cpu=3)
@@ -9988,14 +10005,15 @@ def cmd_flight_sim(args: argparse.Namespace) -> int:
 
     return launch_gem_flight_simulator(
         mode=str(getattr(args, "mode", "cockpit") or "cockpit"),
-        quality=str(getattr(args, "quality", "ultra") or "ultra"),
+        quality=str(getattr(args, "quality", "high") or "high"),
         time_preset=str(getattr(args, "time", "twilight") or "twilight"),
         width=int(getattr(args, "width", 1600) or 1600),
         height=int(getattr(args, "height", 940) or 940),
         fullscreen=bool(getattr(args, "fullscreen", False)),
         engage_vtx=bool(getattr(args, "core3_vtx", False)),
+        auto_drs=not bool(getattr(args, "no_drs", False)),
         screenshot_out=str(getattr(args, "screenshot", "") or "") or None,
-        screenshot_delay_ms=int(getattr(args, "delay_ms", 1400) or 1400),
+        screenshot_delay_ms=int(getattr(args, "delay_ms", 1500) or 1500),
     )
 
 

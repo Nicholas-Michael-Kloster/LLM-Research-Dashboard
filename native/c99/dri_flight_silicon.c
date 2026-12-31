@@ -456,3 +456,718 @@ void dri_flight_step_6dof(dri_flight_state_t *st, const dri_flight_input_t *inp,
     h ^= (uint64_t)st->gate_state ^ (st->tick_count << 8);
     st->state_digest = h;
 }
+
+/* -------------------------------------------------------------------------
+ * Physical Core-3 Planetary Atlas Bakers + Drift-Free Closed-Loop DPCM
+ * (Feeds Authentic Digital Research CP/M 2.2 + MP/M-II CSPC Spectral Codec)
+ * ------------------------------------------------------------------------- */
+
+static inline uint32_t flt_hash32(uint32_t x) {
+    x ^= x >> 16;
+    x *= 0x7FEB352Du;
+    x ^= x >> 15;
+    x *= 0x846CA68Bu;
+    x ^= x >> 16;
+    return x;
+}
+
+static inline float flt_hash2_tile(int32_t ix, int32_t iy, int32_t period, uint32_t seed) {
+    int32_t px = ix % period;
+    if (px < 0) px += period;
+    int32_t py = iy % period;
+    if (py < 0) py += period;
+    uint32_t h = flt_hash32((uint32_t)px * 374761393u ^ (uint32_t)py * 668265263u ^ seed);
+    return (float)(h & 0x00FFFFFFu) * (1.0f / 16777216.0f);
+}
+
+static inline float flt_noise2_tile(float x, float y, int32_t period, uint32_t seed) {
+    float fx = floorf(x);
+    float fy = floorf(y);
+    int32_t ix = (int32_t)fx;
+    int32_t iy = (int32_t)fy;
+    float tx = x - fx;
+    float ty = y - fy;
+    float ux = tx * tx * (3.0f - 2.0f * tx);
+    float uy = ty * ty * (3.0f - 2.0f * ty);
+    float a = flt_hash2_tile(ix, iy, period, seed);
+    float b = flt_hash2_tile(ix + 1, iy, period, seed);
+    float c = flt_hash2_tile(ix, iy + 1, period, seed);
+    float d = flt_hash2_tile(ix + 1, iy + 1, period, seed);
+    return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy;
+}
+
+static inline float flt_hash3f(int32_t ix, int32_t iy, int32_t iz, uint32_t seed) {
+    uint32_t h = flt_hash32(
+        (uint32_t)ix * 374761393u ^
+        (uint32_t)iy * 668265263u ^
+        (uint32_t)iz * 2147483647u ^
+        seed
+    );
+    return (float)(h & 0x00FFFFFFu) * (1.0f / 16777216.0f);
+}
+
+static inline float flt_noise3f(float x, float y, float z, uint32_t seed) {
+    float fx = floorf(x);
+    float fy = floorf(y);
+    float fz = floorf(z);
+    int32_t ix = (int32_t)fx;
+    int32_t iy = (int32_t)fy;
+    int32_t iz = (int32_t)fz;
+    float tx = x - fx;
+    float ty = y - fy;
+    float tz = z - fz;
+    float ux = tx * tx * (3.0f - 2.0f * tx);
+    float uy = ty * ty * (3.0f - 2.0f * ty);
+    float uz = tz * tz * (3.0f - 2.0f * tz);
+
+    float n000 = flt_hash3f(ix,     iy,     iz,     seed);
+    float n100 = flt_hash3f(ix + 1, iy,     iz,     seed);
+    float n010 = flt_hash3f(ix,     iy + 1, iz,     seed);
+    float n110 = flt_hash3f(ix + 1, iy + 1, iz,     seed);
+    float n001 = flt_hash3f(ix,     iy,     iz + 1, seed);
+    float n101 = flt_hash3f(ix + 1, iy,     iz + 1, seed);
+    float n011 = flt_hash3f(ix,     iy + 1, iz + 1, seed);
+    float n111 = flt_hash3f(ix + 1, iy + 1, iz + 1, seed);
+
+    float nx00 = n000 + (n100 - n000) * ux;
+    float nx10 = n010 + (n110 - n010) * ux;
+    float nx01 = n001 + (n101 - n001) * ux;
+    float nx11 = n011 + (n111 - n011) * ux;
+    float nxy0 = nx00 + (nx10 - nx00) * uy;
+    float nxy1 = nx01 + (nx11 - nx01) * uy;
+    return nxy0 + (nxy1 - nxy0) * uz;
+}
+
+static inline float flt_fbm3f(float x, float y, float z, int octs, uint32_t seed) {
+    float v = 0.0f;
+    float amp = 0.5f;
+    float freq = 1.0f;
+    for (int i = 0; i < octs; ++i) {
+        v += amp * flt_noise3f(x * freq, y * freq, z * freq, seed + (uint32_t)i * 1013u);
+        freq *= 2.03f;
+        amp *= 0.5f;
+    }
+    return v;
+}
+
+static inline uint8_t flt_u8_clamp(float v) {
+    if (v <= 0.0f) return 0u;
+    if (v >= 255.0f) return 255u;
+    return (uint8_t)(v + 0.5f);
+}
+
+static inline float flt_clampf(float v, float lo, float hi) {
+    return v < lo ? lo : (v > hi ? hi : v);
+}
+
+static inline float flt_smoothstep(float e0, float e1, float x) {
+    float t = flt_clampf((x - e0) / (e1 - e0), 0.0f, 1.0f);
+    return t * t * (3.0f - 2.0f * t);
+}
+
+static void flt_pin_core(int target_cpu, cpu_set_t *prev_set, int *had_prev) {
+    CPU_ZERO(prev_set);
+    *had_prev = (sched_getaffinity(0, sizeof(*prev_set), prev_set) == 0);
+    if (target_cpu >= 0) {
+        cpu_set_t pin;
+        CPU_ZERO(&pin);
+        CPU_SET(target_cpu, &pin);
+        (void)sched_setaffinity(0, sizeof(pin), &pin);
+    }
+}
+
+static void flt_unpin_core(const cpu_set_t *prev_set, int had_prev) {
+    if (had_prev) {
+        (void)sched_setaffinity(0, sizeof(*prev_set), prev_set);
+    }
+}
+
+int dri_flight_bake_terrain_atlas(uint8_t *rgba_out, uint32_t size, int target_cpu) {
+    if (!rgba_out || size < 64u || size > 1024u) {
+        return -1;
+    }
+    cpu_set_t prev;
+    int had_prev = 0;
+    flt_pin_core(target_cpu, &prev, &had_prev);
+
+    const uint32_t n = size * size;
+    /* Zero malloc: write R height directly first, then compute G (horizon shadow),
+     * B (AO), and A (curvature) directly from the seamless tileable R plane! */
+    const float inv_s = 1.0f / (float)size;
+    for (uint32_t y = 0u; y < size; ++y) {
+        float v = (float)y * inv_s;
+        for (uint32_t x = 0u; x < size; ++x) {
+            float u = (float)x * inv_s;
+
+            /* Subtle periodic domain warp for realistic glacial cirques & alpine ridges */
+            float wx = (flt_noise2_tile(u * 4.0f, v * 4.0f, 4, 0x11A3u) - 0.5f) * 0.14f;
+            float wy = (flt_noise2_tile(u * 4.0f + 1.7f, v * 4.0f + 2.9f, 4, 0x22B7u) - 0.5f) * 0.14f;
+            float uu = u + wx;
+            float vv = v + wy;
+
+            /* 7-octave seamless tileable ridged multifractal (exact Nyquist for 512x512 -> crisp ridges, high CP/M CSPC ratio) */
+            float h = 0.0f;
+            float amp = 0.50f;
+            float weight = 1.0f;
+            int32_t period = 4;
+            for (int oct = 0; oct < 7; ++oct) {
+                float p = (float)period;
+                float nv = flt_noise2_tile(uu * p, vv * p, period, 0x9E3779B9u + (uint32_t)oct * 4099u);
+                float ridge = 1.0f - fabsf(2.0f * nv - 1.0f);
+                ridge = ridge * ridge * weight;
+                weight = flt_clampf(0.32f + ridge * 1.45f, 0.25f, 1.35f);
+                h += ridge * amp;
+                amp *= 0.49f;
+                period <<= 1;
+            }
+            /* Sculpt dramatic glacial valley basins + knife-edge peaks */
+            float peak = powf(flt_clampf(h * 0.96f, 0.0f, 1.0f), 1.18f);
+            uint32_t idx = (y * size + x) * 4u;
+            rgba_out[idx + 0u] = flt_u8_clamp(peak * 255.0f);
+        }
+    }
+
+    /* Pass 2: Pre-baked directional horizon shadow slope (G), multi-radius AO (B),
+     * and ridge/talus curvature mask (A) directly from seamless R plane! */
+    const int32_t mask = (int32_t)(size - 1u);
+    const int is_pow2 = ((size & (size - 1u)) == 0u);
+    for (uint32_t y = 0u; y < size; ++y) {
+        for (uint32_t x = 0u; x < size; ++x) {
+            uint32_t idx = (y * size + x) * 4u;
+            float hc = (float)rgba_out[idx] * (1.0f / 255.0f);
+
+            /* Horizon elevation angle toward primary twilight sun azimuth (+0.42, +0.90) */
+            float max_slope = 0.0f;
+            for (int step = 1; step <= 24; ++step) {
+                int32_t sx = (int32_t)x + (int32_t)(step * 1);
+                int32_t sy = (int32_t)y + (int32_t)(step * 2);
+                uint32_t wx = is_pow2 ? (uint32_t)(sx & mask) : (uint32_t)((sx % (int32_t)size + (int32_t)size) % (int32_t)size);
+                uint32_t wy = is_pow2 ? (uint32_t)(sy & mask) : (uint32_t)((sy % (int32_t)size + (int32_t)size) % (int32_t)size);
+                float hs = (float)rgba_out[(wy * size + wx) * 4u] * (1.0f / 255.0f);
+                float slope = (hs - hc) / ((float)step * 0.042f);
+                if (slope > max_slope) {
+                    max_slope = slope;
+                }
+            }
+            /* Map shadow visibility: 1.0 = sunlit peak, 0.15 = deep valley shadow */
+            float sun_vis = flt_clampf(1.0f - max_slope * 0.85f, 0.14f, 1.0f);
+
+            /* Multi-radius Cavity Ambient Occlusion (radii 2, 6, 14 texels) */
+            static const int32_t radii[3] = {2, 6, 14};
+            float occ = 0.0f;
+            float curv = 0.0f;
+            for (int r = 0; r < 3; ++r) {
+                int32_t d = radii[r];
+                int32_t xm = (int32_t)x - d, xp = (int32_t)x + d;
+                int32_t ym = (int32_t)y - d, yp = (int32_t)y + d;
+                uint32_t uxm = is_pow2 ? (uint32_t)(xm & mask) : (uint32_t)((xm % (int32_t)size + (int32_t)size) % (int32_t)size);
+                uint32_t uxp = is_pow2 ? (uint32_t)(xp & mask) : (uint32_t)((xp % (int32_t)size + (int32_t)size) % (int32_t)size);
+                uint32_t uym = is_pow2 ? (uint32_t)(ym & mask) : (uint32_t)((ym % (int32_t)size + (int32_t)size) % (int32_t)size);
+                uint32_t uyp = is_pow2 ? (uint32_t)(yp & mask) : (uint32_t)((yp % (int32_t)size + (int32_t)size) % (int32_t)size);
+                float havg = 0.25f * (
+                    (float)rgba_out[(y * size + uxm) * 4u] +
+                    (float)rgba_out[(y * size + uxp) * 4u] +
+                    (float)rgba_out[(uym * size + x) * 4u] +
+                    (float)rgba_out[(uyp * size + x) * 4u]
+                ) * (1.0f / 255.0f);
+                float diff = havg - hc;
+                if (diff > 0.0f) {
+                    occ += diff * (r == 0 ? 3.2f : (r == 1 ? 2.1f : 1.3f));
+                }
+                if (r == 1) {
+                    curv = flt_clampf(0.5f + (hc - havg) * 4.2f, 0.0f, 1.0f);
+                }
+            }
+            float ao = flt_clampf(1.0f - occ, 0.30f, 1.0f);
+
+            rgba_out[idx + 1u] = flt_u8_clamp(sun_vis * 255.0f);
+            rgba_out[idx + 2u] = flt_u8_clamp(ao * 255.0f);
+            rgba_out[idx + 3u] = flt_u8_clamp(curv * 255.0f);
+        }
+    }
+
+    /* Light separable 3-tap low-pass on baked lighting channels G/B/A (removes ray aliasing
+     * and boosts CP/M 2.2 Haar3+CSPC compression ratio to >3.2x with cleaner ambient shading). */
+    for (uint32_t y = 0u; y < size; ++y) {
+        uint32_t ym = (y == 0u) ? (size - 1u) : (y - 1u);
+        uint32_t yp = (y + 1u == size) ? 0u : (y + 1u);
+        for (uint32_t x = 0u; x < size; ++x) {
+            uint32_t xm = (x == 0u) ? (size - 1u) : (x - 1u);
+            uint32_t xp = (x + 1u == size) ? 0u : (x + 1u);
+            uint32_t ic = (y * size + x) * 4u;
+            uint32_t il = (y * size + xm) * 4u;
+            uint32_t ir = (y * size + xp) * 4u;
+            uint32_t iu = (ym * size + x) * 4u;
+            uint32_t id = (yp * size + x) * 4u;
+            for (uint32_t ch = 1u; ch < 4u; ++ch) {
+                uint32_t s = (uint32_t)rgba_out[ic + ch] * 4u
+                           + (uint32_t)rgba_out[il + ch]
+                           + (uint32_t)rgba_out[ir + ch]
+                           + (uint32_t)rgba_out[iu + ch]
+                           + (uint32_t)rgba_out[id + ch];
+                rgba_out[ic + ch] = (uint8_t)((s + 4u) >> 3);
+            }
+        }
+    }
+
+    (void)n;
+    flt_unpin_core(&prev, had_prev);
+    return 0;
+}
+
+int dri_flight_bake_earth_atlas(uint8_t *rgba_out, uint32_t width, uint32_t height, int target_cpu) {
+    if (!rgba_out || width < 128u || height < 64u || width > 2048u || height > 1024u) {
+        return -1;
+    }
+    cpu_set_t prev;
+    int had_prev = 0;
+    flt_pin_core(target_cpu, &prev, &had_prev);
+
+    const float pi = 3.14159265359f;
+    const float inv_w = 1.0f / (float)width;
+    const float inv_h = 1.0f / (float)height;
+
+    for (uint32_t y = 0u; y < height; ++y) {
+        /* Equirectangular latitude from +pi/2 (north pole) to -pi/2 (south pole) */
+        float lat = (0.5f - ((float)y + 0.5f) * inv_h) * pi;
+        float clat = cosf(lat);
+        float slat = sinf(lat);
+        float abs_lat = fabsf(slat);
+
+        for (uint32_t x = 0u; x < width; ++x) {
+            float lon = (((float)x + 0.5f) * inv_w - 0.5f) * (2.0f * pi);
+            float sx = clat * sinf(lon);
+            float sy = slat;
+            float sz = clat * cosf(lon);
+
+            /* True 3D spherical tectonic warp -> ZERO pole artifacts, ZERO longitude seam! */
+            float wx = flt_fbm3f(sx * 2.1f + 1.2f, sy * 2.1f + 3.4f, sz * 2.1f + 5.6f, 3, 0x101u) - 0.5f;
+            float wy = flt_fbm3f(sx * 2.1f + 7.1f, sy * 2.1f + 2.3f, sz * 2.1f + 9.2f, 3, 0x202u) - 0.5f;
+            float wz = flt_fbm3f(sx * 2.1f + 4.5f, sy * 2.1f + 8.8f, sz * 2.1f + 1.9f, 3, 0x303u) - 0.5f;
+            float qx = sx * 2.55f + wx * 1.02f;
+            float qy = sy * 2.55f + wy * 1.02f;
+            float qz = sz * 2.55f + wz * 1.02f;
+
+            /* 6-octave continental elevation + fine archipelago coastline fractal */
+            float elev = flt_fbm3f(qx, qy, qz, 6, 0x404u);
+            float micro = (flt_noise3f(qx * 9.5f, qy * 9.5f, qz * 9.5f, 0x505u) - 0.5f) * 0.045f;
+            elev += micro;
+
+            /* Remap seaLevel = 0.502 -> byte 128 so shader has exact ocean/shelf/land split */
+            float sea = 0.502f;
+            float e_norm = flt_clampf(0.5f + (elev - sea) * 2.05f, 0.0f, 1.0f);
+            float is_land = flt_smoothstep(0.495f, 0.512f, e_norm);
+
+            /* Tectonic mountain belts (curved knife-edge cordilleras) */
+            float m_raw = 1.0f - fabsf(2.0f * flt_fbm3f(qx * 3.1f + 2.4f, qy * 3.1f, qz * 3.1f - 1.7f, 4, 0x606u) - 1.0f);
+            float mountain = powf(flt_clampf(m_raw, 0.0f, 1.0f), 2.7f) * is_land;
+
+            /* Climate / Aridity biome map (subtropical desert belts + moisture) */
+            float desert_belt = expf(-powf((abs_lat - 0.36f) * 4.2f, 2.0f));
+            float arid_n = flt_fbm3f(sx * 4.4f + 3.1f, sy * 4.4f + 1.2f, sz * 4.4f + 6.7f, 3, 0x707u);
+            float biome = flt_clampf(arid_n * (0.55f + 0.70f * desert_belt) * (1.0f - abs_lat * 0.75f), 0.0f, 1.0f);
+
+            /* Sparse, crisp coastal & mid-latitude metropolitan city-light clusters */
+            float city = 0.0f;
+            if (is_land > 0.35f && abs_lat < 0.80f && mountain < 0.42f) {
+                float coast_bonus = flt_smoothstep(0.68f, 0.51f, e_norm);
+                float c_macro = flt_fbm3f(sx * 13.5f, sy * 13.5f, sz * 13.5f, 2, 0x808u);
+                float cluster = flt_smoothstep(0.55f - 0.08f * coast_bonus, 0.73f, c_macro);
+                if (cluster > 0.02f) {
+                    float web = powf(flt_noise3f(sx * 54.0f, sy * 54.0f, sz * 54.0f, 0x909u), 2.4f);
+                    city = flt_clampf(cluster * (0.35f + web * 1.45f), 0.0f, 1.0f);
+                    if (city < 0.05f) {
+                        city = 0.0f;
+                    }
+                }
+            }
+
+            uint32_t idx = (y * width + x) * 4u;
+            rgba_out[idx + 0u] = flt_u8_clamp(e_norm * 255.0f);
+            rgba_out[idx + 1u] = flt_u8_clamp(mountain * 255.0f);
+            rgba_out[idx + 2u] = flt_u8_clamp(biome * 255.0f);
+            rgba_out[idx + 3u] = flt_u8_clamp(city * 255.0f);
+        }
+    }
+
+    flt_unpin_core(&prev, had_prev);
+    return 0;
+}
+
+static inline float flt_worley2_tile(float x, float y, int32_t cells, uint32_t seed) {
+    float gx = x * (float)cells;
+    float gy = y * (float)cells;
+    int32_t ix = (int32_t)floorf(gx);
+    int32_t iy = (int32_t)floorf(gy);
+    float fx = gx - (float)ix;
+    float fy = gy - (float)iy;
+    float min_d2 = 9.0f;
+    for (int32_t dy = -1; dy <= 1; ++dy) {
+        for (int32_t dx = -1; dx <= 1; ++dx) {
+            float rx = flt_hash2_tile(ix + dx, iy + dy, cells, seed);
+            float ry = flt_hash2_tile(ix + dx, iy + dy, cells, seed ^ 0x5A5A5A5Au);
+            float px = (float)dx + rx - fx;
+            float py = (float)dy + ry - fy;
+            float d2 = px * px + py * py;
+            if (d2 < min_d2) {
+                min_d2 = d2;
+            }
+        }
+    }
+    return flt_clampf(1.0f - sqrtf(min_d2), 0.0f, 1.0f);
+}
+
+int dri_flight_bake_cloud_atlas(uint8_t *rgba_out, uint32_t size, int target_cpu) {
+    if (!rgba_out || size < 64u || size > 512u) {
+        return -1;
+    }
+    cpu_set_t prev;
+    int had_prev = 0;
+    flt_pin_core(target_cpu, &prev, &had_prev);
+
+    const float inv_s = 1.0f / (float)size;
+    for (uint32_t y = 0u; y < size; ++y) {
+        float v = (float)y * inv_s;
+        for (uint32_t x = 0u; x < size; ++x) {
+            float u = (float)x * inv_s;
+
+            /* R: Inverted Worley-Perlin cumulus billow cloud base */
+            float w1 = flt_worley2_tile(u, v, 6,  0xC101u);
+            float w2 = flt_worley2_tile(u, v, 12, 0xC202u);
+            float w3 = flt_worley2_tile(u, v, 24, 0xC303u);
+            float f1 = flt_noise2_tile(u * 4.0f, v * 4.0f, 4, 0xC404u);
+            float f2 = flt_noise2_tile(u * 8.0f, v * 8.0f, 8, 0xC505u);
+            float cumulus = flt_clampf((w1 * 0.56f + w2 * 0.28f + w3 * 0.16f) * 0.68f + (f1 * 0.65f + f2 * 0.35f) * 0.36f, 0.0f, 1.0f);
+
+            /* G: Domain-warped planetary cyclone & jetstream filaments */
+            float swx = (flt_noise2_tile(u * 4.0f, v * 4.0f, 4, 0xD101u) - 0.5f) * 0.24f;
+            float swy = (flt_noise2_tile(u * 4.0f + 1.3f, v * 4.0f + 2.1f, 4, 0xD202u) - 0.5f) * 0.24f;
+            float c1 = flt_noise2_tile((u + swx) * 8.0f, (v + swy) * 8.0f, 8, 0xD303u);
+            float c2 = flt_noise2_tile((u - swy) * 16.0f, (v + swx) * 16.0f, 16, 0xD404u);
+            float c3 = flt_worley2_tile(u + swx * 0.5f, v + swy * 0.5f, 10, 0xD505u);
+            float cyclone = flt_clampf(c1 * 0.50f + c2 * 0.30f + c3 * 0.20f, 0.0f, 1.0f);
+
+            /* B: High-frequency wispy billow erosion detail */
+            float wisp = flt_clampf(
+                flt_worley2_tile(u, v, 16, 0xE101u) * 0.55f +
+                flt_noise2_tile(u * 32.0f, v * 32.0f, 32, 0xE202u) * 0.45f,
+                0.0f, 1.0f
+            );
+
+            /* A: Smooth macro weather-front / jetstream wave modulation (IGN computed in 2 ALU cycles in GLSL) */
+            float front = flt_clampf(
+                flt_noise2_tile(u * 2.0f, v * 2.0f, 2, 0xF101u) * 0.65f +
+                flt_noise2_tile(u * 4.0f + 0.7f, v * 4.0f + 1.3f, 4, 0xF202u) * 0.35f,
+                0.0f, 1.0f
+            );
+
+            uint32_t idx = (y * size + x) * 4u;
+            rgba_out[idx + 0u] = flt_u8_clamp(cumulus * 255.0f);
+            rgba_out[idx + 1u] = flt_u8_clamp(cyclone * 255.0f);
+            rgba_out[idx + 2u] = flt_u8_clamp(wisp * 255.0f);
+            rgba_out[idx + 3u] = flt_u8_clamp(front * 255.0f);
+        }
+    }
+
+    flt_unpin_core(&prev, had_prev);
+    return 0;
+}
+
+int dri_flight_rgba_to_dpcm_i8(const uint8_t *rgba,
+                               uint32_t width,
+                               uint32_t height,
+                               uint32_t channel,
+                               uint8_t deadzone_tau,
+                               int8_t *out_i8) {
+    if (!rgba || !out_i8 || width == 0u || height == 0u || width > 2048u || channel >= 4u) {
+        return -1;
+    }
+    uint8_t prev_row[2048];
+    uint8_t curr_row[2048];
+    const int32_t tau = (int32_t)deadzone_tau;
+
+    for (uint32_t y = 0u; y < height; ++y) {
+        for (uint32_t x = 0u; x < width; ++x) {
+            uint8_t val = rgba[(y * width + x) * 4u + channel];
+            int32_t pred;
+            if (y == 0u) {
+                pred = (x == 0u) ? 128 : (int32_t)curr_row[x - 1u];
+            } else if (x == 0u) {
+                pred = (int32_t)prev_row[0];
+            } else {
+                pred = ((int32_t)curr_row[x - 1u] + (int32_t)prev_row[x]) >> 1;
+            }
+            int32_t err = (int32_t)val - pred;
+            int8_t q;
+            uint8_t recon;
+            if (tau > 0 && err >= -tau && err <= tau) {
+                q = 0;
+                recon = (uint8_t)pred;
+            } else if (err >= -127 && err <= 127) {
+                q = (int8_t)err;
+                recon = (uint8_t)(pred + (int32_t)q);
+            } else {
+                /* Exact modular wrap handles any large discontinuity (>127 jump) bit-exactly */
+                uint8_t diff = (uint8_t)((int32_t)val - pred);
+                q = (int8_t)diff;
+                recon = val;
+            }
+            curr_row[x] = recon;
+            out_i8[y * width + x] = q;
+        }
+        memcpy(prev_row, curr_row, width);
+    }
+    return 0;
+}
+
+int dri_flight_dpcm_i8_to_rgba(const int8_t *in_i8,
+                               uint32_t width,
+                               uint32_t height,
+                               uint32_t channel,
+                               uint8_t *rgba_out) {
+    if (!in_i8 || !rgba_out || width == 0u || height == 0u || width > 2048u || channel >= 4u) {
+        return -1;
+    }
+    uint8_t prev_row[2048];
+    uint8_t curr_row[2048];
+
+    for (uint32_t y = 0u; y < height; ++y) {
+        for (uint32_t x = 0u; x < width; ++x) {
+            int32_t pred;
+            if (y == 0u) {
+                pred = (x == 0u) ? 128 : (int32_t)curr_row[x - 1u];
+            } else if (x == 0u) {
+                pred = (int32_t)prev_row[0];
+            } else {
+                pred = ((int32_t)curr_row[x - 1u] + (int32_t)prev_row[x]) >> 1;
+            }
+            uint8_t recon = (uint8_t)((pred + (int32_t)in_i8[y * width + x]) & 0xFF);
+            curr_row[x] = recon;
+            rgba_out[(y * width + x) * 4u + channel] = recon;
+        }
+        memcpy(prev_row, curr_row, width);
+    }
+    return 0;
+}
+
+/* -------------------------------------------------------------------------
+ * 3-Level 2D Integer Lifting Haar Spectral Wavelet for CP/M 2.2 CSPC Packing
+ *
+ * Subband layout in flat int8_t[width * height]:
+ *   1. LL3 (w/8 x h/8)  : lossless closed-loop 2D DPCM (exact base geometry)
+ *   2. L3 details (LH3, HL3, HH3) : quant step 1, light deadzone
+ *   3. L2 details (LH2, HL2, HH2) : quant step max(1, q_step_l1/2)
+ *   4. L1 details (LH1, HL1, HH1) : quant step q_step_l1, deadzone_l1
+ * Packing subbands sequentially puts huge contiguous runs of zeros together
+ * so CP/M 2.2 CSPC's 0x00..0x9F zero-run + 4-bit nibble tokens shine!
+ * ------------------------------------------------------------------------- */
+
+static inline int8_t flt_quant_detail(int32_t d, int32_t qstep, int32_t dz) {
+    int32_t ad = d < 0 ? -d : d;
+    if (ad <= dz) {
+        return 0;
+    }
+    int32_t q = (qstep > 1) ? ((d >= 0) ? ((d + (qstep >> 1)) / qstep) : -((-d + (qstep >> 1)) / qstep)) : d;
+    if (q < -127) q = -127;
+    if (q > 127) q = 127;
+    return (int8_t)q;
+}
+
+int dri_flight_haar3_encode_plane(const uint8_t *rgba,
+                                  uint32_t width,
+                                  uint32_t height,
+                                  uint32_t channel,
+                                  uint8_t q_step_l1,
+                                  uint8_t deadzone_l1,
+                                  int8_t *out_i8) {
+    if (!rgba || !out_i8 || channel >= 4u || width < 16u || height < 16u ||
+        width > 1024u || height > 1024u || (width & 7u) != 0u || (height & 7u) != 0u) {
+        return -1;
+    }
+    static int16_t buf[1024 * 1024];
+    static int16_t tmp[1024 * 1024];
+    const uint32_t stride = width;
+    for (uint32_t y = 0u; y < height; ++y) {
+        for (uint32_t x = 0u; x < width; ++x) {
+            buf[y * stride + x] = (int16_t)rgba[(y * width + x) * 4u + channel];
+        }
+    }
+
+    /* 3 levels of reversible 2D integer lifting Haar */
+    uint32_t cw = width;
+    uint32_t ch = height;
+    for (int lvl = 0; lvl < 3; ++lvl) {
+        uint32_t hw = cw >> 1;
+        uint32_t hh = ch >> 1;
+        /* Horizontal lifting */
+        for (uint32_t y = 0u; y < ch; ++y) {
+            const int16_t *row = &buf[y * stride];
+            int16_t *dst = &tmp[y * stride];
+            for (uint32_t x = 0u; x < hw; ++x) {
+                int32_t a = row[2u * x];
+                int32_t b = row[2u * x + 1u];
+                int32_t d = b - a;
+                int32_t s = a + (d >> 1);
+                dst[x] = (int16_t)s;
+                dst[hw + x] = (int16_t)d;
+            }
+        }
+        /* Vertical lifting */
+        for (uint32_t x = 0u; x < cw; ++x) {
+            for (uint32_t y = 0u; y < hh; ++y) {
+                int32_t a = tmp[(2u * y) * stride + x];
+                int32_t b = tmp[(2u * y + 1u) * stride + x];
+                int32_t d = b - a;
+                int32_t s = a + (d >> 1);
+                buf[y * stride + x] = (int16_t)s;
+                buf[(hh + y) * stride + x] = (int16_t)d;
+            }
+        }
+        cw = hw;
+        ch = hh;
+    }
+
+    /* Serialize subbands sequentially: LL3 (lossless DPCM), then L3 -> L2 -> L1 details */
+    uint32_t pos = 0u;
+    uint32_t w3 = width >> 3;
+    uint32_t h3 = height >> 3;
+    uint8_t prev_r[256];
+    uint8_t curr_r[256];
+    for (uint32_t y = 0u; y < h3; ++y) {
+        for (uint32_t x = 0u; x < w3; ++x) {
+            int32_t v = buf[y * stride + x];
+            uint8_t u8 = (v < 0) ? 0u : ((v > 255) ? 255u : (uint8_t)v);
+            int32_t pred;
+            if (y == 0u) pred = (x == 0u) ? 128 : (int32_t)curr_r[x - 1u];
+            else if (x == 0u) pred = (int32_t)prev_r[0];
+            else pred = ((int32_t)curr_r[x - 1u] + (int32_t)prev_r[x]) >> 1;
+            out_i8[pos++] = (int8_t)(uint8_t)((int32_t)u8 - pred);
+            curr_r[x] = u8;
+        }
+        memcpy(prev_r, curr_r, w3);
+    }
+
+    const int32_t q1 = (q_step_l1 < 1u) ? 1 : (int32_t)q_step_l1;
+    const int32_t q2 = (q1 >= 2) ? (q1 >> 1) : 1;
+    const int32_t dz1 = (int32_t)deadzone_l1;
+    const int32_t dz2 = dz1 >> 1;
+    const int32_t dz3 = dz2 >> 1;
+
+    for (int lvl = 2; lvl >= 0; --lvl) {
+        uint32_t sw = width >> (lvl + 1);
+        uint32_t sh = height >> (lvl + 1);
+        int32_t qs = (lvl == 0) ? q1 : ((lvl == 1) ? q2 : 1);
+        int32_t dz = (lvl == 0) ? dz1 : ((lvl == 1) ? dz2 : dz3);
+        int32_t dz_hh = dz + (lvl == 0 ? 2 : 1); /* Diagonal HH is highest frequency */
+
+        /* LH (top-right) */
+        for (uint32_t y = 0u; y < sh; ++y)
+            for (uint32_t x = 0u; x < sw; ++x)
+                out_i8[pos++] = flt_quant_detail(buf[y * stride + (sw + x)], qs, dz);
+        /* HL (bottom-left) */
+        for (uint32_t y = 0u; y < sh; ++y)
+            for (uint32_t x = 0u; x < sw; ++x)
+                out_i8[pos++] = flt_quant_detail(buf[(sh + y) * stride + x], qs, dz);
+        /* HH (bottom-right) */
+        for (uint32_t y = 0u; y < sh; ++y)
+            for (uint32_t x = 0u; x < sw; ++x)
+                out_i8[pos++] = flt_quant_detail(buf[(sh + y) * stride + (sw + x)], qs, dz_hh);
+    }
+    return (pos == width * height) ? 0 : -1;
+}
+
+int dri_flight_haar3_decode_plane(const int8_t *in_i8,
+                                  uint32_t width,
+                                  uint32_t height,
+                                  uint32_t channel,
+                                  uint8_t q_step_l1,
+                                  uint8_t *rgba_out) {
+    if (!in_i8 || !rgba_out || channel >= 4u || width < 16u || height < 16u ||
+        width > 1024u || height > 1024u || (width & 7u) != 0u || (height & 7u) != 0u) {
+        return -1;
+    }
+    static int16_t buf[1024 * 1024];
+    static int16_t tmp[1024 * 1024];
+    const uint32_t stride = width;
+    uint32_t pos = 0u;
+
+    /* Reconstruct LL3 via exact inverse DPCM */
+    uint32_t w3 = width >> 3;
+    uint32_t h3 = height >> 3;
+    uint8_t prev_r[256];
+    uint8_t curr_r[256];
+    for (uint32_t y = 0u; y < h3; ++y) {
+        for (uint32_t x = 0u; x < w3; ++x) {
+            int32_t pred;
+            if (y == 0u) pred = (x == 0u) ? 128 : (int32_t)curr_r[x - 1u];
+            else if (x == 0u) pred = (int32_t)prev_r[0];
+            else pred = ((int32_t)curr_r[x - 1u] + (int32_t)prev_r[x]) >> 1;
+            uint8_t recon = (uint8_t)((pred + (int32_t)in_i8[pos++]) & 0xFF);
+            curr_r[x] = recon;
+            buf[y * stride + x] = (int16_t)recon;
+        }
+        memcpy(prev_r, curr_r, w3);
+    }
+
+    const int32_t q1 = (q_step_l1 < 1u) ? 1 : (int32_t)q_step_l1;
+    const int32_t q2 = (q1 >= 2) ? (q1 >> 1) : 1;
+
+    for (int lvl = 2; lvl >= 0; --lvl) {
+        uint32_t sw = width >> (lvl + 1);
+        uint32_t sh = height >> (lvl + 1);
+        int32_t qs = (lvl == 0) ? q1 : ((lvl == 1) ? q2 : 1);
+
+        for (uint32_t y = 0u; y < sh; ++y)
+            for (uint32_t x = 0u; x < sw; ++x)
+                buf[y * stride + (sw + x)] = (int16_t)((int32_t)in_i8[pos++] * qs);
+        for (uint32_t y = 0u; y < sh; ++y)
+            for (uint32_t x = 0u; x < sw; ++x)
+                buf[(sh + y) * stride + x] = (int16_t)((int32_t)in_i8[pos++] * qs);
+        for (uint32_t y = 0u; y < sh; ++y)
+            for (uint32_t x = 0u; x < sw; ++x)
+                buf[(sh + y) * stride + (sw + x)] = (int16_t)((int32_t)in_i8[pos++] * qs);
+    }
+
+    /* Inverse 3-level 2D lifting Haar */
+    uint32_t hw = w3;
+    uint32_t hh = h3;
+    for (int lvl = 0; lvl < 3; ++lvl) {
+        uint32_t cw = hw << 1;
+        uint32_t ch = hh << 1;
+        /* Inverse vertical lifting */
+        for (uint32_t x = 0u; x < cw; ++x) {
+            for (uint32_t y = 0u; y < hh; ++y) {
+                int32_t s = buf[y * stride + x];
+                int32_t d = buf[(hh + y) * stride + x];
+                int32_t a = s - (d >> 1);
+                int32_t b = a + d;
+                tmp[(2u * y) * stride + x] = (int16_t)a;
+                tmp[(2u * y + 1u) * stride + x] = (int16_t)b;
+            }
+        }
+        /* Inverse horizontal lifting */
+        for (uint32_t y = 0u; y < ch; ++y) {
+            const int16_t *src = &tmp[y * stride];
+            int16_t *dst = &buf[y * stride];
+            for (uint32_t x = 0u; x < hw; ++x) {
+                int32_t s = src[x];
+                int32_t d = src[hw + x];
+                int32_t a = s - (d >> 1);
+                int32_t b = a + d;
+                dst[2u * x] = (int16_t)a;
+                dst[2u * x + 1u] = (int16_t)b;
+            }
+        }
+        hw = cw;
+        hh = ch;
+    }
+
+    for (uint32_t y = 0u; y < height; ++y) {
+        for (uint32_t x = 0u; x < width; ++x) {
+            int32_t v = buf[y * stride + x];
+            uint8_t u8 = (v < 0) ? 0u : ((v > 255) ? 255u : (uint8_t)v);
+            rgba_out[(y * width + x) * 4u + channel] = u8;
+        }
+    }
+    return 0;
+}

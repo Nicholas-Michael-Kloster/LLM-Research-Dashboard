@@ -11,11 +11,14 @@ from caustic.gem_ai_computer import VALID_SURFACES
 from caustic.gem_flight_sim import (
     DriFlightInput,
     DriFlightState,
+    FLIGHT_CPM_CARTRIDGE_CONTRACT,
     FLIGHT_SIM_CONTRACT,
     PLANETARY_FRAG_GLSL,
     POST_FRAG_GLSL,
     QUAD_VERT_GLSL,
     QUALITY_PRESETS,
+    build_or_load_cpm_flight_cartridge,
+    compute_hud_dirty_rects,
     draw_glass_cockpit_hud,
     load_flight_silicon_lib,
     run_core3_silicon_benchmark,
@@ -131,12 +134,50 @@ def test_cairo_glass_cockpit_hud_both_modes() -> None:
 def test_surfaces_and_cli_parser_wiring() -> None:
     assert "flight_sim" in VALID_SURFACES
     p = build_parser()
-    ns = p.parse_args(["flight-sim", "--mode", "orbit", "--quality", "overdrive", "--core3-vtx", "--bench-core3", "--json"])
+    ns = p.parse_args(["flight-sim", "--mode", "orbit", "--quality", "overdrive", "--core3-vtx", "--bench-core3", "--cpm-pack", "--no-drs", "--json"])
     assert ns.cmd == "flight-sim"
     assert ns.mode == "orbit"
     assert ns.quality == "overdrive"
     assert ns.core3_vtx is True
     assert ns.bench_core3 is True
+    assert ns.cpm_pack is True
+    assert ns.no_drs is True
+
+
+def test_cpm22_cspc_planetary_cartridge_and_dirty_hud(tmp_path: Path) -> None:
+    cart_file = tmp_path / "test_flight.cpm"
+    textures, rcpt = build_or_load_cpm_flight_cartridge(cache_path=cart_file, force_rebuild=True, target_cpu=3)
+    assert rcpt["ok"] is True, rcpt
+    assert rcpt["contract"] == FLIGHT_CPM_CARTRIDGE_CONTRACT
+    assert rcpt["sector_size_bytes"] == 128
+    assert rcpt["sector_count"] == 4
+    assert rcpt["catalog_bytes"] == 512
+    assert rcpt["cpu8080_steps"] > 0
+    assert rcpt["bdos_xdos_calls"] >= 4
+    assert rcpt["crc32c_verified_chunks"] == 12
+    assert rcpt["compression_ratio"] > 2.2
+    assert rcpt["invariants"]["I1_mx_conservation"] is True
+    assert rcpt["invariants"]["I4_ram_and_common"] is True
+    assert rcpt["invariants"]["B1_mass_conserved"] is True
+    assert len(rcpt["sha384"]) == 96
+    assert textures["terrain"].shape == (512, 512, 4)
+    assert textures["earth"].shape == (512, 1024, 4)
+    assert textures["clouds"].shape == (256, 256, 4)
+    for k in ("terrain", "earth", "clouds"):
+        assert rcpt["atlases"][k]["psnr_db"] >= 37.0
+
+    # Verify cached fast-path reload validates SHA-384 + 12/12 CRC-32C cleanly
+    textures2, rcpt2 = build_or_load_cpm_flight_cartridge(cache_path=cart_file, force_rebuild=False, target_cpu=3)
+    assert rcpt2["ok"] is True
+    assert rcpt2["cache_hit"] is True
+    assert rcpt2["crc32c_verified_chunks"] == 12
+    assert int(textures2["terrain"][128, 128, 0]) == int(textures["terrain"][128, 128, 0])
+
+    # Verify compact dirty-rect HUD bounds cover well under 45% of screen area
+    rects = compute_hud_dirty_rects(1600, 900, 0)
+    assert len(rects) == 6
+    covered = sum(rw * rh for _x, _y, rw, rh in rects)
+    assert covered < int(1600 * 900 * 0.45)
 
 
 def test_core3_vtx_ring0_coprocessor_when_qemu_available() -> None:
