@@ -4505,8 +4505,8 @@ def build_parser() -> argparse.ArgumentParser:
         "brain_action",
         nargs="?",
         default="compile",
-        choices=["compile", "status", "prove", "dedup-reclaim", "compress-delta", "quant-cliff"],
-        help="Action: compile, status, prove (SymPy B1-B8), dedup-reclaim, compress-delta (.CPW), or quant-cliff (D_JS).",
+        choices=["compile", "status", "prove", "dedup-reclaim", "compress-delta", "quant-cliff", "dorothy-fuse"],
+        help="Action: compile, status, prove (SymPy B1-B9), dedup-reclaim, compress-delta, quant-cliff, or dorothy-fuse.",
     )
     bc_p.add_argument("--out", default="", help="Output directory for CP/M+MP/M brain bundle.")
     bc_p.add_argument("--max-ram-mib", type=int, default=16384, help="MP/M-II host RAM ceiling in MiB.")
@@ -7436,6 +7436,23 @@ def cmd_brain_cpm(args: argparse.Namespace) -> int:
                     f"acc={row['accuracy']} agree={row['agreement_vs_ref']} | "
                     f"Phi4={row['mean_eq18_phi4']:.4f} D_JS={row['mean_djs']:.4f} [{cert}]"
                 )
+        return 0
+    if act == "dorothy-fuse":
+        from .gem_cpm_mpm_compress import run_dorothy_fusion_pipeline
+
+        res_d = run_dorothy_fusion_pipeline(out_dir=out_dir)
+        if getattr(args, "json", False):
+            print(json.dumps(res_d, indent=2))
+        else:
+            dm = res_d.get("dorothy_brain_cpw") or {}
+            zl = res_d.get("zoe1_5lora_cpw") or {}
+            c47 = res_d.get("core47_mlp_cpw") or {}
+            dri = res_d.get("dri_8_floppies") or {}
+            print(f"Dorothy 8-Floppy + Neural Fusion Complete ({res_d.get('elapsed_sec', 0)}s):")
+            print(f"  DRI Vault   : {dri.get('disk_count', 0)}/8 floppies read-only audited ({dri.get('total_raw_human', '0 B')}, slack={dri.get('total_slack_human', '0 B')})")
+            print(f"  Dorothy 3D  : {dm.get('total_vertices', 0):,}v/{dm.get('total_triangles', 0):,}t -> {dm.get('cpw_human', '0 B')} ({dm.get('ratio_vs_js', 0)}x, bit_exact={dm.get('bit_exact_roundtrip', False)})")
+            print(f"  Zoe-1 5xLoRA: {zl.get('orig_human', '0 B')} -> {zl.get('cpw_human', '0 B')} ({zl.get('compression_ratio', 0)}x, cos={zl.get('mean_cos', 0)})")
+            print(f"  Core-47 MLP : {c47.get('orig_human', '0 B')} -> {c47.get('cpw_human', '0 B')} ({c47.get('compression_ratio', 0)}x, agree={c47.get('live_probe_agree', '')}, D_JS={c47.get('mean_djs', 0):.5f})")
         return 0
     if act == "status":
         snap = load_cached_brain_snapshot(out_dir=out_dir)

@@ -141,7 +141,10 @@ typedef enum cpm_store_id {
     CPM_STORE_BICAMERAL       = 1,
     CPM_STORE_HF_HUB          = 2,
     CPM_STORE_RESEARCH_MODELS = 3,
-    CPM_STORE_HOME_MODELS     = 4
+    CPM_STORE_HOME_MODELS     = 4,
+    CPM_STORE_DOROTHY_FLOPPY  = 5, /* 8x 1990 DRI 720 KB floppies (local private vault, read-only) */
+    CPM_STORE_DOROTHY_ATLAS   = 6, /* Dorothy Brain Observatory MNI152/ICBM152/AAL/CIT168 + 512-sweep */
+    CPM_STORE_ZOE_WEIGHTS     = 7  /* Zoe-1 5x F16 LoRAs + core47_airgap.gemw air-gapped weights */
 } cpm_store_id_t;
 
 /* Sector Flags */
@@ -152,6 +155,7 @@ typedef enum cpm_store_id {
 #define CPM_SFLAG_CLIFF_CERTIFIED   (1u << 4) /* D_JS < 0.25 verified safe */
 #define CPM_SFLAG_CLIFF_TRIPPED     (1u << 5) /* D_JS >= 0.25 quant cliff flip */
 #define CPM_SFLAG_DEDUP_RECLAIMED   (1u << 6) /* On-disk duplicate reclaimed via SHA-256 link */
+#define CPM_SFLAG_DOROTHY_VAULT     (1u << 7) /* Dorothy / DRI 8-floppy or neuroanatomical/Zoe-1 asset */
 
 /* Weight Compression Codec IDs (packed into FCB[24]) */
 typedef enum cpm_codec_id {
@@ -161,7 +165,9 @@ typedef enum cpm_codec_id {
     CPM_CODEC_CSPC_DELTA    = 3,
     CPM_CODEC_SVD_CSPC_CPW  = 4,
     CPM_CODEC_GGUF_QUANT    = 5,
-    CPM_CODEC_COLD_STUB     = 6
+    CPM_CODEC_COLD_STUB     = 6,
+    CPM_CODEC_DOROTHY_MESH  = 7,
+    CPM_CODEC_CSPC_4BIT_LORA = 8
 } cpm_codec_id_t;
 
 /* Freestanding C99 EQ-18 Spectral Evaluation Result (Zero log(), Zero FPU) */

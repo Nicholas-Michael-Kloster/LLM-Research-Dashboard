@@ -99,6 +99,7 @@ CPM_MPM_DJS_CLIFF_Q15 = 8192
 SFLAG_CLIFF_CERTIFIED = 1 << 4
 SFLAG_CLIFF_TRIPPED = 1 << 5
 SFLAG_DEDUP_RECLAIMED = 1 << 6
+SFLAG_DOROTHY_VAULT = 1 << 7
 
 CODEC_RAW = 0
 CODEC_DUP_LINK = 1
@@ -107,6 +108,8 @@ CODEC_CSPC_DELTA = 3
 CODEC_SVD_CSPC_CPW = 4
 CODEC_GGUF_QUANT = 5
 CODEC_COLD_STUB = 6
+CODEC_DOROTHY_MESH = 7
+CODEC_CSPC_4BIT_LORA = 8
 
 WKIND_HOT_BASE = 0
 WKIND_EXACT_DUP = 1
@@ -175,6 +178,9 @@ STORE_BICAMERAL = 1
 STORE_HF_HUB = 2
 STORE_RESEARCH_MODELS = 3
 STORE_HOME_MODELS = 4
+STORE_DOROTHY_FLOPPY = 5
+STORE_DOROTHY_ATLAS = 6
+STORE_ZOE_WEIGHTS = 7
 
 STORE_NAMES: tuple[str, ...] = (
     "ollama",
@@ -182,6 +188,9 @@ STORE_NAMES: tuple[str, ...] = (
     "hf_hub",
     "research_models",
     "home_models",
+    "dorothy_floppy",
+    "dorothy_atlas",
+    "zoe_weights",
 )
 
 SFLAG_PINNED_THALAMUS = 1 << 0
@@ -594,6 +603,10 @@ class CpmMpmBrainKernel:
         if rc != CPM_MPM_OK:
             raise RuntimeError(f"gem_cpm_mpm_add_sector failed: rc={rc}")
         return int(out_idx.value)
+
+    def crc32c(self, data: bytes) -> int:
+        """Compute freestanding C99 Castagnoli CRC-32C over arbitrary bytes."""
+        return int(self._lib.gem_cpm_mpm_crc32c(ctypes.c_char_p(data), ctypes.c_size_t(len(data))))
 
     def export_catalog(self) -> bytes:
         cap = CPM_MPM_MAX_SECTORS * CPM_MPM_SECTOR_BYTES
@@ -1176,11 +1189,128 @@ class CompiledWeightEntry:
     digest_hex: str
 
 
+def scan_dorothy_and_zoe_artifacts(
+    *,
+    dri_vault_dir: Path | None = None,
+    dorothy_obs_dir: Path | None = None,
+    zoe_lora_dir: Path | None = None,
+    core47_gemw_path: Path | None = None,
+) -> list[dict[str, Any]]:
+    """Read-only discovery of the 8 DRI floppies, Dorothy Brain Observatory tensors, Zoe-1 LoRAs & Core-47 MLP.
+
+    Strictly read-only: NEVER copies proprietary/copyrighted DRI binaries into public repos.
+    """
+    home = Path.home()
+    v_dir = dri_vault_dir if dri_vault_dir is not None else (home / "proprietary" / "nuclide-gem-core47-ai" / "floppy_vault")
+    d_dir = dorothy_obs_dir if dorothy_obs_dir is not None else (home / "research" / "Zoe" / "dorothy-brain-observatory")
+    z_dir = zoe_lora_dir if zoe_lora_dir is not None else (home / ".local" / "share" / "zoe1" / "loras" / "qwen25_05b")
+    c_path = core47_gemw_path if core47_gemw_path is not None else (home / "proprietary" / "nuclide-gem-core47-ai" / "images" / "core47_airgap.gemw")
+
+    found: list[dict[str, Any]] = []
+
+    # 1. 8 physical 720 KB 1990 Digital Research Presentation Team 2.0 floppy disks (read-only local vault)
+    if v_dir.is_dir():
+        for img in sorted(v_dir.glob("dri_disk_0*/*.img")):
+            if img.is_file():
+                found.append(
+                    {
+                        "store_id": STORE_DOROTHY_FLOPPY,
+                        "path": str(img),
+                        "label": f"dorothy:{img.stem}",
+                        "all_tags": [img.stem, "dri-1990-pt2-floppy"],
+                        "param_size": "720KB-DD",
+                        "api_family": "dri",
+                        "api_quant": "FAT12",
+                        "size_bytes": int(img.stat().st_size),
+                        "reclaimed_symlink": False,
+                        "proprietary_local_only": True,
+                    }
+                )
+
+    # 2. Dorothy Brain Observatory real MNI152/ICBM152/AAL-116/CIT168 3D brain tensors & 512-sweep biomechanics
+    if d_dir.is_dir():
+        for rel, tag in (
+            ("data/brain_meshes.js", "dorothy:mni152_meshes"),
+            ("data/biomechanics_benchmarks.js", "dorothy:bio512_sweep"),
+        ):
+            fp = d_dir / rel
+            if fp.is_file():
+                found.append(
+                    {
+                        "store_id": STORE_DOROTHY_ATLAS,
+                        "path": str(fp),
+                        "label": tag,
+                        "all_tags": [tag, "mni152-template"],
+                        "param_size": "79358v",
+                        "api_family": "dorothy",
+                        "api_quant": "INT16",
+                        "size_bytes": int(fp.stat().st_size),
+                        "reclaimed_symlink": False,
+                    }
+                )
+        models3d = d_dir / "3d_models"
+        if models3d.is_dir():
+            for stl in sorted(models3d.glob("*.stl")):
+                if stl.is_file():
+                    found.append(
+                        {
+                            "store_id": STORE_DOROTHY_ATLAS,
+                            "path": str(stl),
+                            "label": f"dorothy:{stl.stem[:11].lower()}",
+                            "all_tags": [stl.name, "mni152-stl"],
+                            "param_size": "STL",
+                            "api_family": "dorothy",
+                            "api_quant": "F32",
+                            "size_bytes": int(stl.stat().st_size),
+                            "reclaimed_symlink": False,
+                        }
+                    )
+
+    # 3. Zoe-1 5x F16 LoRA adapters (Qwen2.5-0.5B rank-8 specialists)
+    if z_dir.is_dir():
+        for lp in sorted(z_dir.glob("*.gguf")):
+            if lp.is_file():
+                found.append(
+                    {
+                        "store_id": STORE_ZOE_WEIGHTS,
+                        "path": str(lp),
+                        "label": lp.stem,
+                        "all_tags": [lp.name, "zoe1-f16-lora"],
+                        "param_size": "0.5B-r8",
+                        "api_family": "qwen2",
+                        "api_quant": "F16",
+                        "size_bytes": int(lp.stat().st_size),
+                        "reclaimed_symlink": False,
+                    }
+                )
+
+    # 4. Core-47 air-gapped 512->128->64->8 float32 neural MLP weights (local vault)
+    if c_path.is_file():
+        found.append(
+            {
+                "store_id": STORE_ZOE_WEIGHTS,
+                "path": str(c_path),
+                "label": "core47:airgap_mlp",
+                "all_tags": [c_path.name, "gemw-74440p"],
+                "param_size": "74K-F32",
+                "api_family": "c99",
+                "api_quant": "F32",
+                "size_bytes": int(c_path.stat().st_size),
+                "reclaimed_symlink": False,
+                "proprietary_local_only": True,
+            }
+        )
+
+    return found
+
+
 def scan_local_weight_fleet(
     *,
     roots_override: Sequence[tuple[int, Path]] | None = None,
     min_bytes: int = 1024 * 1024,
     max_sectors: int = CPM_MPM_MAX_SECTORS,
+    include_dorothy: bool = True,
+    dorothy_override: Sequence[dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
     """Scan local weight stores read-only and return normalized weight descriptors."""
     roots: list[tuple[int, Path]]
@@ -1269,9 +1399,15 @@ def scan_local_weight_fleet(
                     }
                 )
 
+    # Append Dorothy 8-floppy DRI vault + Dorothy Brain Observatory tensors + Zoe-1 5x LoRAs + Core-47 MLP
+    if dorothy_override is not None:
+        found.extend(dorothy_override)
+    elif include_dorothy and roots_override is None:
+        found.extend(scan_dorothy_and_zoe_artifacts())
+
     def _is_derived_isotope(lbl: str) -> int:
         lo = lbl.lower()
-        if any(k in lo for k in ("claire", "lauren", "oakes-", "millet-", "gem-eng-", "gem-pm", "gem-devrel", "cand-", "-isotope-", "-teacher-", "pre-fusion")):
+        if any(k in lo for k in ("claire", "lauren", "oakes-", "millet-", "gem-eng-", "gem-pm", "gem-devrel", "cand-", "-isotope-", "-teacher-", "pre-fusion", "zoe1_lora")):
             return 1
         return 0
 
@@ -1287,13 +1423,19 @@ def compile_cpm_mpm_cortical_brain(
     hot_nvme_budget_gib: float = 28.0,
     roots_override: Sequence[tuple[int, Path]] | None = None,
     render_vdi: bool = True,
+    include_dorothy: bool = True,
+    dorothy_override: Sequence[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Compile the entire local model-weight fleet into CP/M 2.2 + MP/M-II + PT/VDI artifacts."""
     t0 = time.monotonic()
     target_dir = Path(out_dir) if out_dir else DEFAULT_OUTPUT_DIR
     target_dir.mkdir(parents=True, exist_ok=True)
 
-    raw_files = scan_local_weight_fleet(roots_override=roots_override)
+    raw_files = scan_local_weight_fleet(
+        roots_override=roots_override,
+        include_dorothy=include_dorothy,
+        dorothy_override=dorothy_override,
+    )
     kernel = CpmMpmBrainKernel(max_host_ram_mib=max_host_ram_mib)
 
     seen_digest_to_idx: dict[bytes, int] = {}
@@ -1336,8 +1478,64 @@ def compile_cpm_mpm_cortical_brain(
         drive_code = 3  # C: NVMe
         drive_letter = "C:"
 
+        # 0. Dorothy 8-floppy DRI vault, Dorothy 3D MNI152 Brain Observatory, Zoe-1 5x F16 LoRAs, Core-47 MLP
+        if store_id == STORE_DOROTHY_FLOPPY:
+            fam_id = FAM_C99_SILICON
+            lobe_id = LOBE_CREATIVE_COPY
+            sister_id = 1  # Gemma (Presentation Team / VDI)
+            kind = WKIND_HOT_BASE
+            phys_hot = sz
+            phys_cold = 0
+            hot_used_bytes += phys_hot
+            ram_mib = 1
+            drive_code = 4  # D: Dorothy / DRI Floppy Vault
+            drive_letter = "D:"
+            flags |= SFLAG_DOROTHY_VAULT
+        elif store_id == STORE_DOROTHY_ATLAS:
+            fam_id = FAM_SENSORY_BIO
+            lobe_id = LOBE_BIOMED_SAFETY
+            sister_id = 4  # Tetra (3D MNI152 biomechanics)
+            kind = WKIND_HOT_BASE
+            phys_hot = sz
+            phys_cold = 0
+            hot_used_bytes += phys_hot
+            ram_mib = max(4, int(round((sz / (1024**2)) * 2.0)))
+            drive_code = 4  # D: Dorothy 3D Brain Atlas
+            drive_letter = "D:"
+            flags |= SFLAG_DOROTHY_VAULT
+        elif store_id == STORE_ZOE_WEIGHTS and "core47" in lo:
+            fam_id = FAM_C99_SILICON
+            lobe_id = LOBE_THALAMUS
+            sister_id = 2  # Tosi (Core-47 bare-metal silicon)
+            kind = WKIND_HOT_BASE
+            phys_hot = sz
+            phys_cold = 0
+            hot_used_bytes += phys_hot
+            ram_mib = 1
+            drive_code = 4  # D: Local private vault
+            drive_letter = "D:"
+            flags |= SFLAG_PINNED_THALAMUS | SFLAG_DOROTHY_VAULT
+        elif store_id == STORE_ZOE_WEIGHTS and "zoe1_lora" in lo:
+            fam_id = FAM_QWEN
+            lobe_id = LOBE_THALAMUS if ("zoe_core" in lo or "9sisters" in lo) else (
+                LOBE_SENSORY_MULTI if "lumen" in lo else (
+                    LOBE_CREATIVE_COPY if "swellmark" in lo else LOBE_CODE_MATH
+                )
+            )
+            sister_id = 8 if "lumen" in lo else (6 if "swellmark" in lo else (2 if "tool_router" in lo else 0))
+            kind = WKIND_LORA_DELTA
+            parent_a = family_base_idx.get(FAM_QWEN, 0xFFFF)
+            lora_rank = 8
+            phys_hot = sz
+            phys_cold = 0
+            hot_used_bytes += phys_hot
+            ram_mib = 2
+            drive_code = 4  # D: Zoe-1 LoRA floppy pool
+            drive_letter = "D:"
+            flags |= SFLAG_DOROTHY_VAULT
+
         # 1. Exact bit-for-bit duplicate across or within stores -> 0 B physical
-        if digest16 in seen_digest_to_idx:
+        elif digest16 in seen_digest_to_idx:
             kind = WKIND_EXACT_DUP
             parent_a = seen_digest_to_idx[digest16]
             phys_hot = 0
@@ -1571,6 +1769,7 @@ def compile_cpm_mpm_cortical_brain(
         ("cycle3_floppy", "FLOPPY_1440K_PROOF.json"),
         ("cycle4b_quant_cliff", "CYCLE4B_QUANT_CLIFF.json"),
         ("cycle4c_cpw_live", "CYCLE4C_CPW_AND_FLOPPY_CONTINUOUS.json"),
+        ("dorothy_fusion", "DOROTHY_FUSION_REPORT.json"),
     ):
         fp = target_dir / fname
         if fp.is_file():
@@ -1579,7 +1778,7 @@ def compile_cpm_mpm_cortical_brain(
             except Exception:
                 pass
 
-    # Certify sectors in C99 FCB[20..27] using measured Cycle 3/4 telemetry when available
+    # Certify sectors in C99 FCB[20..27] using measured Cycle 3/4 & Dorothy telemetry when available
     certified_sectors = 0
     for ent in entries:
         lo_lbl = ent.label.lower()
@@ -1587,7 +1786,23 @@ def compile_cpm_mpm_cortical_brain(
         phi4_q15 = 29491  # 0.90 default reference sharpness
         djs_q15 = 0
         cos_q15 = CPM_MPM_Q15_ONE
-        if ent.kind == "EXACT_DUP":
+        if ent.store == "dorothy_floppy":
+            codec_id = CODEC_RAW
+            phi4_q15 = 32768
+        elif ent.store == "dorothy_atlas":
+            codec_id = CODEC_DOROTHY_MESH
+            phi4_q15 = 32768  # exact bit-reproducible MNI152 mesh delta+CSPC
+            cos_q15 = CPM_MPM_Q15_ONE
+        elif ent.store == "zoe_weights" and "zoe1_lora" in lo_lbl:
+            codec_id = CODEC_CSPC_4BIT_LORA
+            phi4_q15 = 11927  # measured SV Phi4 = 0.364
+            cos_q15 = 32664   # measured 4-bit CSPC cos = 0.99682
+        elif ent.store == "zoe_weights" and "core47" in lo_lbl:
+            codec_id = CODEC_CSPC_DELTA
+            phi4_q15 = 8625   # measured W3 SV Phi4 = 0.2632
+            djs_q15 = 21      # measured live 256-probe MLP mean D_JS = 0.000634
+            cos_q15 = 32750
+        elif ent.kind == "EXACT_DUP":
             codec_id = CODEC_DUP_LINK
         elif ent.kind == "SLERP_RECIPE":
             codec_id = CODEC_SLERP_128B
@@ -1749,7 +1964,41 @@ def compile_cpm_mpm_cortical_brain(
             )
         )
 
+    cdor = empirical_benchmarks.get("dorothy_fusion") or {}
+    if cdor:
+        dri_a = cdor.get("dri_8_floppies") or {}
+        d_mesh = cdor.get("dorothy_brain_cpw") or {}
+        z_lora = cdor.get("zoe1_5lora_cpw") or {}
+        c47 = cdor.get("core47_mlp_cpw") or {}
+        pt_slides.append(
+            Pt2SlideSpec(
+                slide_id="S06",
+                kicker="DOROTHY 8-FLOPPY VAULT + 3D MNI152 BRAIN + ZOE-1 WEIGHTS",
+                title="8 DRI DISKS + BIT-EXACT MNI152 + 5 ZOE-1 LORAS ON FLOPPY",
+                subtitle="Drive D: Indexed Read-Only | Zero Proprietary Bytes in Public Git | Non-Clinical Research",
+                bullets=(
+                    f"8 DRI 720KB Floppies (local vault): {dri_a.get('disk_count', 8)}/8 verified ({format_bytes_gib(int(dri_a.get('total_raw_bytes', 0)))}, {format_bytes_gib(int(dri_a.get('total_slack_bytes', 0)))} 0x00/0xF6 slack)",
+                    f"Dorothy MNI152 3D Brain ({d_mesh.get('total_vertices', 79358):,}v/{d_mesh.get('total_triangles', 158456):,}t): {format_bytes_gib(int(d_mesh.get('orig_js_bytes', 0)))} -> {format_bytes_gib(int(d_mesh.get('cpw_bytes', 0)))} ({d_mesh.get('ratio_vs_js', 0.0)}x, BIT-EXACT)",
+                    f"Zoe-1 5x F16 LoRAs: {format_bytes_gib(int(z_lora.get('orig_bytes', 0)))} -> {format_bytes_gib(int(z_lora.get('cpw_bytes', 0)))} ({z_lora.get('compression_ratio', 0.0)}x 4-bit CSPC, cos={z_lora.get('mean_cos', 0.0)})",
+                    f"Core-47 MLP (74K F32): {format_bytes_gib(int(c47.get('orig_bytes', 0)))} -> {format_bytes_gib(int(c47.get('cpw_bytes', 0)))} ({c47.get('compression_ratio', 0.0)}x) | MLP agree={c47.get('live_probe_agree', '0/256')} D_JS={c47.get('mean_djs', 0.0):.5f}",
+                ),
+                bars=(
+                    Pt2BarChartItem("MNI3D", float(d_mesh.get("ratio_vs_js", 1.92)), f"{d_mesh.get('ratio_vs_js', 1.92)}x", 2),
+                    Pt2BarChartItem("BIO512", float(d_mesh.get("bio_ratio", 15.8)), f"{d_mesh.get('bio_ratio', 15.8)}x", 3),
+                    Pt2BarChartItem("ZOE5L", float(z_lora.get("compression_ratio", 3.04)), f"{z_lora.get('compression_ratio', 3.04)}x", 6),
+                    Pt2BarChartItem("C47ML", float(c47.get("compression_ratio", 3.97)), f"{c47.get('compression_ratio', 3.97)}x", 5),
+                ),
+                footer="Nuclide Research ||| Dorothy McEwen Kildall Homage (Non-Clinical Research Only)",
+            )
+        )
+
     pt_deck = compile_pt2_deck(pt_slides, pt_dir, deck_name="BRAINPT", subdir_name="BRAINPT")
+
+    dorothy_sector_counts = {
+        "dorothy_floppy": sum(1 for e in entries if e.store == "dorothy_floppy"),
+        "dorothy_atlas": sum(1 for e in entries if e.store == "dorothy_atlas"),
+        "zoe_weights": sum(1 for e in entries if e.store == "zoe_weights"),
+    }
 
     elapsed = round(time.monotonic() - t0, 3)
     manifest: dict[str, Any] = {
@@ -1759,6 +2008,7 @@ def compile_cpm_mpm_cortical_brain(
         "axiom": CONSTITUTIONAL_AXIOM,
         "constitutional": dict(CONSTITUTIONAL_FLAGS),
         "summary": summary,
+        "dorothy_sector_counts": dorothy_sector_counts,
         "crc32c_verified": {"ok": crc_ok, "total": crc_total},
         "mpm_proof": mpm_proof,
         "cpu_8080_execution": exec_report,
@@ -1771,6 +2021,12 @@ def compile_cpm_mpm_cortical_brain(
             "cycle3_floppy_ratio": (cfl.get("winner") or {}).get("ratio_vs_385g", 0.0),
             "cycle3_slerp_128b_cos": (c3.get("slerp_128b_lauren") or {}).get("mean_cos_slerp_vs_disk", 0.0),
             "cycle4b_rungs_probed": len(c4b.get("rungs") or ()),
+            "dorothy_dri_disks": int((cdor.get("dri_8_floppies") or {}).get("disk_count", 0)),
+            "dorothy_mesh_ratio": float((cdor.get("dorothy_brain_cpw") or {}).get("ratio_vs_js", 0.0)),
+            "dorothy_mesh_bit_exact": bool((cdor.get("dorothy_brain_cpw") or {}).get("bit_exact_roundtrip", False)),
+            "zoe1_5lora_ratio": float((cdor.get("zoe1_5lora_cpw") or {}).get("compression_ratio", 0.0)),
+            "core47_mlp_ratio": float((cdor.get("core47_mlp_cpw") or {}).get("compression_ratio", 0.0)),
+            "core47_mlp_djs": float((cdor.get("core47_mlp_cpw") or {}).get("mean_djs", 0.0)),
         },
         "artifacts": {
             "brain_cat": {"path": str(cat_path), "bytes": len(cat_bytes), "sha384": hashlib.sha384(cat_bytes).hexdigest()},

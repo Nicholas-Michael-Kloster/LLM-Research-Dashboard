@@ -26,6 +26,7 @@ Axiom: measurement != evidence != belief update != action
 """
 from __future__ import annotations
 
+import base64
 import collections
 import ctypes
 from datetime import datetime, timezone
@@ -34,9 +35,11 @@ import json
 import math
 import os
 from pathlib import Path
+import re
 import shutil
 import struct
 import subprocess
+import tempfile
 import time
 from typing import Any, Mapping, Sequence
 
@@ -1313,6 +1316,893 @@ def build_1440k_floppy_image(
         "image_sha384": hashlib.sha384(img_bytes).hexdigest(),
     }
     report["sha384"] = canonical_sha384(report)
+    return report
+
+
+# ---------------------------------------------------------------------------
+# Cycle 5: Dorothy 8-Floppy Vault + 3D MNI152 Brain + Zoe-1 5x LoRAs + Core-47 MLP
+# ---------------------------------------------------------------------------
+
+
+def audit_dri_8_floppies_readonly(
+    vault_dir: Path | None = None,
+) -> dict[str, Any]:
+    """Read-only forensic & Shannon H0 + 0x00/0xF6 sector-slack audit of the 8 DRI 720 KB floppies.
+
+    Strictly read-only metadata/hash receipt only; NEVER copies proprietary DRI binary payloads.
+    """
+    vdir = Path(vault_dir) if vault_dir is not None else (
+        Path.home() / "proprietary" / "nuclide-gem-core47-ai" / "floppy_vault"
+    )
+    disks: list[dict[str, Any]] = []
+    tot_raw = 0
+    tot_active = 0
+    tot_slack = 0
+    if vdir.is_dir():
+        for img in sorted(vdir.glob("dri_disk_0*/*.img")):
+            if not img.is_file():
+                continue
+            raw = img.read_bytes()
+            sz = len(raw)
+            n_sec = sz // 512
+            active_sec = 0
+            for i in range(n_sec):
+                chunk = raw[i * 512 : (i + 1) * 512]
+                b0 = chunk[0]
+                if b0 in (0x00, 0xF6) and chunk.count(b0) == 512:
+                    continue
+                active_sec += 1
+            active_b = active_sec * 512
+            slack_b = sz - active_b
+            tot_raw += sz
+            tot_active += active_b
+            tot_slack += slack_b
+            oem = raw[3:11].decode("ascii", "replace").strip() if sz >= 512 else ""
+            disks.append(
+                {
+                    "disk_name": img.stem,
+                    "bytes": sz,
+                    "sha256": hashlib.sha256(raw).hexdigest(),
+                    "sha384": hashlib.sha384(raw).hexdigest(),
+                    "entropy_h0_bits": round(_byte_shannon_h0(raw), 4),
+                    "fat12_oem_id": oem,
+                    "sectors_total": n_sec,
+                    "sectors_active": active_sec,
+                    "slack_bytes": slack_b,
+                    "proprietary_local_only": True,
+                }
+            )
+    out: dict[str, Any] = {
+        "contract": COMPRESS_CONTRACT,
+        "operation": "audit_dri_8_floppies_readonly",
+        "vault_dir": str(vdir),
+        "disk_count": len(disks),
+        "total_raw_bytes": tot_raw,
+        "total_raw_human": format_bytes_gib(tot_raw),
+        "total_active_bytes": tot_active,
+        "total_active_human": format_bytes_gib(tot_active),
+        "total_slack_bytes": tot_slack,
+        "total_slack_human": format_bytes_gib(tot_slack),
+        "sector_sparsity_ratio": round(tot_raw / max(1, tot_active), 3),
+        "public_github_forbidden": True,
+        "disks": disks,
+    }
+    out["sha384"] = canonical_sha384(out)
+    return out
+
+
+def _encode_delta_i8_with_escapes(
+    kernel: CpmMpmBrainKernel,
+    deltas: np.ndarray,
+    esc_dtype: np.dtype,
+) -> tuple[bytes, bytes, int]:
+    """Encode signed int64 deltas as C99 'CSPC' int8 stream (-128 sentinel) + exact escape array."""
+    d64 = np.asarray(deltas, dtype=np.int64).ravel()
+    esc_mask = (d64 < -127) | (d64 > 127)
+    n_esc = int(np.sum(esc_mask))
+    d_i8 = np.where(esc_mask, -128, d64).astype(np.int8)
+    cspc_bytes, _ = kernel.spectral_compress_i8(d_i8.tobytes(), deadzone_tau=0)
+    esc_bytes = d64[esc_mask].astype(esc_dtype).tobytes() if n_esc > 0 else b""
+    return cspc_bytes, esc_bytes, n_esc
+
+
+def _decode_delta_i8_with_escapes(
+    kernel: CpmMpmBrainKernel,
+    cspc_bytes: bytes,
+    esc_bytes: bytes,
+    expected_len: int,
+    esc_dtype: np.dtype,
+) -> np.ndarray:
+    """Exact inverse of `_encode_delta_i8_with_escapes` through freestanding C99 'CSPC'."""
+    raw_i8 = kernel.spectral_decompress_i8(cspc_bytes, expected_len)
+    arr = np.frombuffer(raw_i8, dtype=np.int8).astype(np.int64).copy()
+    esc_mask = arr == -128
+    n_esc = int(np.sum(esc_mask))
+    if n_esc > 0:
+        esc_vals = np.frombuffer(esc_bytes, dtype=esc_dtype).astype(np.int64)
+        if len(esc_vals) != n_esc:
+            raise ValueError(f"Escape count mismatch: {len(esc_vals)} != {n_esc}")
+        arr[esc_mask] = esc_vals
+    return arr
+
+
+def compress_dorothy_brain_meshes_cpw(
+    brain_meshes_js: Path,
+    biomechanics_js: Path | None,
+    out_cpw_path: Path,
+) -> dict[str, Any]:
+    """Compress Dorothy 3D MNI152/ICBM152/AAL-116/CIT168 meshes + 512-sweep biomechanics into 'DORT' .CPW.
+
+    Guarantees BIT-EXACT lossless round-trip across all vertices and triangle indices via
+    spatial-delta + escape encoding through freestanding C99 'CSPC', verified immediately
+    after write. Non-clinical population neuroimaging templates only (`advisory_only=True`).
+    """
+    t0 = time.monotonic()
+    kernel = CpmMpmBrainKernel()
+    bm_txt = Path(brain_meshes_js).read_text(encoding="utf-8", errors="ignore")
+    m = re.search(r"=\s*(\{.*\})\s*;?\s*$", bm_txt, re.S)
+    if not m:
+        raise ValueError(f"Could not parse JSON payload from {brain_meshes_js}")
+    bm = json.loads(m.group(1))
+
+    mesh_names = [n for n in ("cortexLH", "cerebellum", "thalamus", "limbicCore", "cit168") if n in bm]
+    if not mesh_names:
+        raise ValueError("No MNI152/AAL/CIT168 mesh compartments found in brain_meshes.js")
+
+    buf = bytearray()
+    buf.extend(b"DORT")  # Magic: Dorothy 3D Cortical & Biomechanics C99 CSPC Pack
+    buf.extend(struct.pack("<HHH", 1, len(mesh_names), 1 if (biomechanics_js and Path(biomechanics_js).is_file()) else 0))
+
+    comp_reports: list[dict[str, Any]] = []
+    tot_verts = 0
+    tot_tris = 0
+    tot_bin_raw = 0
+    orig_meshes: dict[str, tuple[np.ndarray, np.ndarray]] = {}
+
+    for name in mesh_names:
+        ent = bm[name]
+        nv = int(ent["nv"])
+        nf = int(ent["nf"])
+        vb = base64.b64decode(ent["v"])
+        fb = base64.b64decode(ent["f"])
+        v_arr = np.frombuffer(vb, dtype=np.int16).reshape(nv, 3)
+        f_is_u32 = 1 if len(fb) == nf * 3 * 4 else 0
+        f_dtype = np.uint32 if f_is_u32 else np.uint16
+        f_arr = np.frombuffer(fb, dtype=f_dtype).reshape(nf, 3)
+        orig_meshes[name] = (v_arr.copy(), f_arr.copy())
+        tot_verts += nv
+        tot_tris += nf
+        tot_bin_raw += len(vb) + len(fb)
+
+        # Vertices: first row anchor (3 x int16) + row-wise spatial deltas (int16 escapes)
+        v0 = v_arr[0].astype(np.int16).tobytes()
+        dv = np.diff(v_arr.astype(np.int64), axis=0)
+        c_dv, esc_dv, n_esc_v = _encode_delta_i8_with_escapes(kernel, dv, np.dtype("<i2"))
+
+        # Faces: per-triangle anchor diff f[t,0]-f[t-1,0] and intra-triangle offsets f[t,1]-f[t,0], f[t,2]-f[t,0]
+        # For uint16 meshes (nv <= 65536), wrap differences modulo 65536 into signed int16 (100% bit-exact!)
+        f64 = f_arr.astype(np.int64)
+        f0_seed = int(f64[0, 0])
+        df0 = np.diff(f64[:, 0], prepend=f0_seed)
+        df1 = f64[:, 1] - f64[:, 0]
+        df2 = f64[:, 2] - f64[:, 0]
+        df_all = np.stack([df0, df1, df2], axis=1)
+        if not f_is_u32:
+            df_all = ((df_all + 32768) % 65536) - 32768
+            f_esc_dt = np.dtype("<i2")
+            f_esc_is_i32 = 0
+        else:
+            f_esc_dt = np.dtype("<i4")
+            f_esc_is_i32 = 1
+        c_df, esc_df, n_esc_f = _encode_delta_i8_with_escapes(kernel, df_all, f_esc_dt)
+
+        nb = name.encode("ascii")
+        buf.extend(struct.pack("<H", len(nb)))
+        buf.extend(nb)
+        buf.extend(struct.pack("<IIBBIIIIII", nv, nf, f_is_u32, f_esc_is_i32, f0_seed, len(c_dv), len(esc_dv), len(c_df), len(esc_df), 0))
+        buf.extend(v0)
+        buf.extend(c_dv)
+        buf.extend(esc_dv)
+        buf.extend(c_df)
+        buf.extend(esc_df)
+
+        comp_bytes = 6 + len(c_dv) + len(esc_dv) + len(c_df) + len(esc_df)
+        comp_reports.append(
+            {
+                "compartment": name,
+                "vertices": nv,
+                "triangles": nf,
+                "raw_binary_bytes": len(vb) + len(fb),
+                "cspc_bytes": comp_bytes,
+                "ratio_vs_binary": round((len(vb) + len(fb)) / max(1, comp_bytes), 3),
+                "vertex_escapes": n_esc_v,
+                "face_escapes": n_esc_f,
+            }
+        )
+
+    # Optional 512-sweep coupled biomechanics numerical matrix (Zener/Nahum/Marmarou/Lame-FK)
+    bio_report: dict[str, Any] = {}
+    bio_orig_mat: np.ndarray | None = None
+    if biomechanics_js and Path(biomechanics_js).is_file():
+        bb_txt = Path(biomechanics_js).read_text(encoding="utf-8", errors="ignore")
+        mb = re.search(r"=\s*(\{.*\})\s*;?\s*$", bb_txt, re.S)
+        if mb:
+            bb = json.loads(mb.group(1))
+            pts = bb.get("sweep_points") or []
+            if pts:
+                num_keys = sorted(k0 for k0, v0 in pts[0].items() if isinstance(v0, (int, float)) and not isinstance(v0, bool))
+                mat = np.array([[float(p[k0]) for k0 in num_keys] for p in pts], dtype=np.float32)
+                bio_orig_mat = mat.copy()
+                scales = np.max(np.abs(mat), axis=0).astype(np.float32) + np.float32(1e-12)
+                qm = np.clip(np.round(mat / scales * 127.0), -127, 127).astype(np.int8)
+                cb_bio, _ = kernel.spectral_compress_i8(qm.tobytes(), deadzone_tau=0)
+                keys_b = ",".join(num_keys).encode("ascii")
+                buf.extend(struct.pack("<HIII", len(keys_b), mat.shape[0], mat.shape[1], len(cb_bio)))
+                buf.extend(keys_b)
+                buf.extend(scales.astype("<f4").tobytes())
+                buf.extend(cb_bio)
+                bio_report = {
+                    "rows": int(mat.shape[0]),
+                    "cols": int(mat.shape[1]),
+                    "orig_js_bytes": len(bb_txt),
+                    "cspc_bytes": len(cb_bio) + len(scales) * 4 + len(keys_b) + 14,
+                    "ratio_vs_js": round(len(bb_txt) / max(1, len(cb_bio)), 2),
+                }
+
+    # Seal whole 'DORT' container with freestanding C99 Castagnoli CRC-32C
+    crc_val = kernel.crc32c(bytes(buf))
+    buf.extend(struct.pack("<I", crc_val))
+
+    out_cpw_path.parent.mkdir(parents=True, exist_ok=True)
+    out_cpw_path.write_bytes(bytes(buf))
+
+    # Immediate full C99 round-trip verification: assert 0.000000 mm error on ALL vertices & triangles!
+    dec = decompress_dorothy_brain_meshes_cpw(out_cpw_path)
+    bit_exact = True
+    max_v_err = 0
+    face_mismatches = 0
+    for name, (v_orig, f_orig) in orig_meshes.items():
+        v_rec, f_rec = dec["meshes"][name]
+        v_err = int(np.max(np.abs(v_orig.astype(np.int64) - v_rec.astype(np.int64))))
+        f_mis = int(np.sum(f_orig != f_rec))
+        max_v_err = max(max_v_err, v_err)
+        face_mismatches += f_mis
+        if v_err != 0 or f_mis != 0:
+            bit_exact = False
+
+    bio_cos = 1.0
+    if bio_orig_mat is not None and dec.get("biomechanics_matrix") is not None:
+        bio_cos = _cos_f64(bio_orig_mat, dec["biomechanics_matrix"])
+        bio_report["roundtrip_cos"] = round(bio_cos, 6)
+
+    orig_js_bytes = len(bm_txt) + (int(bio_report.get("orig_js_bytes", 0)) if bio_report else 0)
+    out: dict[str, Any] = {
+        "contract": COMPRESS_CONTRACT,
+        "operation": "compress_dorothy_brain_meshes_cpw",
+        "constitutional": dict(CONSTITUTIONAL_FLAGS),
+        "cpw_path": str(out_cpw_path),
+        "cpw_bytes": len(buf),
+        "cpw_human": format_bytes_gib(len(buf)),
+        "cpw_crc32c_hex": f"{crc_val:08x}",
+        "orig_js_bytes": orig_js_bytes,
+        "orig_binary_bytes": tot_bin_raw,
+        "ratio_vs_js": round(orig_js_bytes / max(1, len(buf)), 3),
+        "ratio_vs_binary": round(tot_bin_raw / max(1, len(buf)), 3),
+        "total_vertices": tot_verts,
+        "total_triangles": tot_tris,
+        "bit_exact_roundtrip": bit_exact,
+        "max_vertex_int16_error": max_v_err,
+        "face_index_mismatches": face_mismatches,
+        "compartments": comp_reports,
+        "biomechanics": bio_report,
+        "bio_ratio": float(bio_report.get("ratio_vs_js", 0.0)),
+        "elapsed_sec": round(time.monotonic() - t0, 3),
+    }
+    out["sha384"] = canonical_sha384(out)
+    return out
+
+
+def decompress_dorothy_brain_meshes_cpw(cpw_path: Path) -> dict[str, Any]:
+    """Decompress and CRC-32C verify a 'DORT' Dorothy 3D brain + biomechanics pack via C99 'CSPC'."""
+    kernel = CpmMpmBrainKernel()
+    raw = Path(cpw_path).read_bytes()
+    if len(raw) < 14 or raw[:4] != b"DORT":
+        raise ValueError("Invalid DORT magic")
+    stored_crc = struct.unpack_from("<I", raw, len(raw) - 4)[0]
+    calc_crc = kernel.crc32c(raw[:-4])
+    if stored_crc != calc_crc:
+        raise ValueError(f"DORT CRC-32C mismatch: stored={stored_crc:08x} calc={calc_crc:08x}")
+
+    ver, n_meshes, has_bio = struct.unpack_from("<HHH", raw, 4)
+    pos = 10
+    meshes: dict[str, tuple[np.ndarray, np.ndarray]] = {}
+    for _ in range(n_meshes):
+        nlen = struct.unpack_from("<H", raw, pos)[0]
+        pos += 2
+        name = raw[pos : pos + nlen].decode("ascii")
+        pos += nlen
+        nv, nf, f_is_u32, f_esc_is_i32, f0_seed, lc_dv, le_dv, lc_df, le_df, _ = struct.unpack_from("<IIBBIIIIII", raw, pos)
+        pos += 34
+        v0 = np.frombuffer(raw[pos : pos + 6], dtype=np.int16).astype(np.int64)
+        pos += 6
+        c_dv = raw[pos : pos + lc_dv]
+        pos += lc_dv
+        esc_dv = raw[pos : pos + le_dv]
+        pos += le_dv
+        c_df = raw[pos : pos + lc_df]
+        pos += lc_df
+        esc_df = raw[pos : pos + le_df]
+        pos += le_df
+
+        dv = _decode_delta_i8_with_escapes(kernel, c_dv, esc_dv, (nv - 1) * 3, np.dtype("<i2")).reshape(nv - 1, 3)
+        v_rec = np.vstack([v0.reshape(1, 3), dv])
+        v_rec = np.cumsum(v_rec, axis=0).astype(np.int16)
+
+        f_esc_dt = np.dtype("<i4") if f_esc_is_i32 else np.dtype("<i2")
+        df_all = _decode_delta_i8_with_escapes(kernel, c_df, esc_df, nf * 3, f_esc_dt).reshape(nf, 3)
+        f0 = np.cumsum(df_all[:, 0]) + f0_seed
+        f1 = f0 + df_all[:, 1]
+        f2 = f0 + df_all[:, 2]
+        if not f_is_u32:
+            f0 = f0 & 0xFFFF
+            f1 = f1 & 0xFFFF
+            f2 = f2 & 0xFFFF
+        f_dtype = np.uint32 if f_is_u32 else np.uint16
+        f_rec = np.stack([f0, f1, f2], axis=1).astype(f_dtype)
+        meshes[name] = (v_rec, f_rec)
+
+    bio_mat: np.ndarray | None = None
+    bio_keys: list[str] = []
+    if has_bio and pos < len(raw) - 4:
+        klen, rows, cols, lc_bio = struct.unpack_from("<HIII", raw, pos)
+        pos += 14
+        bio_keys = raw[pos : pos + klen].decode("ascii").split(",")
+        pos += klen
+        scales = np.frombuffer(raw[pos : pos + cols * 4], dtype="<f4")
+        pos += cols * 4
+        cb_bio = raw[pos : pos + lc_bio]
+        pos += lc_bio
+        q_raw = kernel.spectral_decompress_i8(cb_bio, rows * cols)
+        bio_mat = np.frombuffer(q_raw, dtype=np.int8).astype(np.float32).reshape(rows, cols) * scales / 127.0
+
+    return {
+        "version": ver,
+        "crc32c_hex": f"{calc_crc:08x}",
+        "meshes": meshes,
+        "biomechanics_keys": bio_keys,
+        "biomechanics_matrix": bio_mat,
+    }
+
+
+def compress_zoe1_loras_cpw(
+    lora_paths: Sequence[Path],
+    out_cpw_path: Path,
+    *,
+    nibble_4bit: bool = True,
+) -> dict[str, Any]:
+    """Compress multiple Zoe-1 F16 LoRA GGUFs into one freestanding C99 'CSPC' 'ZOE5' .CPW bundle."""
+    t0 = time.monotonic()
+    kernel = CpmMpmBrainKernel()
+    paths = [Path(p) for p in lora_paths if Path(p).is_file()]
+    if not paths:
+        raise ValueError("No valid LoRA GGUF files provided")
+
+    q_max = 7.0 if nibble_4bit else 127.0
+    buf = bytearray()
+    buf.extend(b"ZOE5")
+    buf.extend(struct.pack("<HBB", len(paths), 4 if nibble_4bit else 8, 0))
+
+    orig_total = 0
+    adapter_reports: list[dict[str, Any]] = []
+    all_cos: list[float] = []
+    all_svp: list[float] = []
+
+    for lp in paths:
+        fsize = int(lp.stat().st_size)
+        orig_total += fsize
+        _, tensors_map, data_offset, _ = parse_gguf_header(lp)
+        aname = lp.stem.encode("ascii", "ignore")[:48]
+        buf.extend(struct.pack("<HH", len(aname), len(tensors_map)))
+        buf.extend(aname)
+
+        a_cspc_bytes = 0
+        a_cos: list[float] = []
+        a_svp: list[float] = []
+        with open(lp, "rb") as f:
+            for tname, (dims, gtype, off) in tensors_map.items():
+                nb = _safe_tensor_nbytes(dims, gtype)
+                f.seek(data_offset + off)
+                arr = _dequant_tensor(f.read(nb), dims, gtype)
+                if arr is None:
+                    arr = np.zeros(tuple(reversed(dims)), dtype=np.float32)
+                if arr.ndim == 2 and min(arr.shape) >= 2:
+                    s = np.linalg.svd(arr, compute_uv=False)
+                    e = (s**2) / (float(np.sum(s**2)) + 1e-12)
+                    a_svp.append(kernel.eq18_eval(e.tolist(), tau=0.05)["phi4"])
+                mx = float(np.max(np.abs(arr))) + 1e-12
+                q = np.clip(np.round(arr / mx * q_max), -q_max, q_max).astype(np.int8)
+                cb, _ = kernel.spectral_compress_i8(q.tobytes(), deadzone_tau=0)
+                back = np.frombuffer(kernel.spectral_decompress_i8(cb, q.size), dtype=np.int8).astype(np.float32) * (mx / q_max)
+                a_cos.append(_cos_f64(arr, back))
+                a_cspc_bytes += len(cb)
+
+                tb = tname.encode("utf-8")
+                buf.extend(struct.pack("<HBBfII", len(tb), len(dims), int(gtype), mx, int(q.size), len(cb)))
+                buf.extend(tb)
+                for d in dims:
+                    buf.extend(struct.pack("<I", int(d)))
+                buf.extend(cb)
+
+        all_cos.extend(a_cos)
+        all_svp.extend(a_svp)
+        adapter_reports.append(
+            {
+                "adapter": lp.stem,
+                "tensors": len(tensors_map),
+                "orig_bytes": fsize,
+                "cspc_bytes": a_cspc_bytes,
+                "ratio": round(fsize / max(1, a_cspc_bytes), 3),
+                "mean_cos": round(float(np.mean(a_cos)) if a_cos else 1.0, 5),
+                "mean_sv_eq18_phi4": round(float(np.mean(a_svp)) if a_svp else 0.0, 4),
+            }
+        )
+
+    crc_val = kernel.crc32c(bytes(buf))
+    buf.extend(struct.pack("<I", crc_val))
+    out_cpw_path.parent.mkdir(parents=True, exist_ok=True)
+    out_cpw_path.write_bytes(bytes(buf))
+
+    out: dict[str, Any] = {
+        "contract": COMPRESS_CONTRACT,
+        "operation": "compress_zoe1_loras_cpw",
+        "cpw_path": str(out_cpw_path),
+        "adapter_count": len(paths),
+        "bits_per_weight": 4 if nibble_4bit else 8,
+        "orig_bytes": orig_total,
+        "orig_human": format_bytes_gib(orig_total),
+        "cpw_bytes": len(buf),
+        "cpw_human": format_bytes_gib(len(buf)),
+        "compression_ratio": round(orig_total / max(1, len(buf)), 3),
+        "mean_cos": round(float(np.mean(all_cos)) if all_cos else 1.0, 5),
+        "min_cos": round(float(np.min(all_cos)) if all_cos else 1.0, 5),
+        "mean_sv_eq18_phi4": round(float(np.mean(all_svp)) if all_svp else 0.0, 4),
+        "cpw_crc32c_hex": f"{crc_val:08x}",
+        "adapters": adapter_reports,
+        "elapsed_sec": round(time.monotonic() - t0, 3),
+    }
+    out["sha384"] = canonical_sha384(out)
+    return out
+
+
+def materialize_lora_gguf_from_zoe5_cpw(
+    zoe5_cpw_path: Path,
+    template_lora_gguf: Path,
+    adapter_name: str,
+    out_gguf_path: Path,
+) -> dict[str, Any]:
+    """Reconstruct an executable F16 LoRA GGUF from a 'ZOE5' C99 'CSPC' pack for live llama-server parity."""
+    kernel = CpmMpmBrainKernel()
+    raw = Path(zoe5_cpw_path).read_bytes()
+    if raw[:4] != b"ZOE5":
+        raise ValueError("Invalid ZOE5 magic")
+    stored_crc = struct.unpack_from("<I", raw, len(raw) - 4)[0]
+    if stored_crc != kernel.crc32c(raw[:-4]):
+        raise ValueError("ZOE5 CRC-32C verification failed")
+
+    n_adapters, bits, _ = struct.unpack_from("<HBB", raw, 4)
+    q_max = 7.0 if bits == 4 else 127.0
+    pos = 8
+    target_tensors: dict[str, np.ndarray] | None = None
+    for _ in range(n_adapters):
+        alen, n_tens = struct.unpack_from("<HH", raw, pos)
+        pos += 4
+        aname = raw[pos : pos + alen].decode("ascii")
+        pos += alen
+        tmap: dict[str, np.ndarray] = {}
+        for _ in range(n_tens):
+            tlen, ndim, _, mx, qsize, clen = struct.unpack_from("<HBBfII", raw, pos)
+            pos += 16
+            tname = raw[pos : pos + tlen].decode("utf-8")
+            pos += tlen
+            dims = tuple(struct.unpack_from(f"<{ndim}I", raw, pos))
+            pos += ndim * 4
+            cb = raw[pos : pos + clen]
+            pos += clen
+            if aname == adapter_name:
+                q_raw = kernel.spectral_decompress_i8(cb, qsize)
+                arr = np.frombuffer(q_raw, dtype=np.int8).astype(np.float32).reshape(tuple(reversed(dims))) * (mx / q_max)
+                tmap[tname] = arr
+        if aname == adapter_name:
+            target_tensors = tmap
+            break
+
+    if target_tensors is None:
+        raise KeyError(f"Adapter {adapter_name!r} not found in {zoe5_cpw_path}")
+
+    _, tmpl_tensors, data_offset, _ = parse_gguf_header(template_lora_gguf)
+    shutil.copyfile(template_lora_gguf, out_gguf_path)
+    patched = 0
+    with open(out_gguf_path, "r+b") as f:
+        for tname, (dims, gtype, off) in tmpl_tensors.items():
+            if tname not in target_tensors:
+                continue
+            arr = target_tensors[tname]
+            if gtype == 1:  # F16
+                raw_t = arr.astype("<f2").tobytes()
+            elif gtype == 0:  # F32
+                raw_t = arr.astype("<f4").tobytes()
+            else:
+                continue
+            f.seek(data_offset + off)
+            f.write(raw_t)
+            patched += 1
+
+    return {
+        "adapter": adapter_name,
+        "out_gguf": str(out_gguf_path),
+        "patched_tensors": patched,
+        "bytes": int(out_gguf_path.stat().st_size),
+    }
+
+
+def _probe_gguf_with_lora_via_llama_server(
+    base_gguf: Path,
+    lora_gguf: Path | None,
+    *,
+    port: int = 18205,
+    threads: int = 4,
+    prompts: Sequence[dict[str, Any]] = CLIFF_PROBE_BENCHMARK,
+) -> list[dict[str, Any]]:
+    """Run live loopback llama-server with optional F16 --lora adapter and extract exact ABCD top-16 logprobs."""
+    import urllib.request
+
+    qinfo = resolve_llama_quantize_bin()
+    if not qinfo["found"]:
+        raise FileNotFoundError("llama.cpp directory not found")
+    srv_bin = Path(qinfo["path"]).with_name("llama-server")
+    cmd = [
+        str(srv_bin),
+        "--model",
+        str(base_gguf),
+        "--host",
+        "127.0.0.1",
+        "--port",
+        str(port),
+        "--ctx-size",
+        "512",
+        "--threads",
+        str(threads),
+        "--log-disable",
+    ]
+    if lora_gguf is not None:
+        cmd.extend(["--lora", str(lora_gguf)])
+
+    proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        ready = False
+        for _ in range(90):
+            if proc.poll() is not None:
+                raise RuntimeError(f"llama-server exited early ({proc.returncode}) on {base_gguf}")
+            try:
+                with urllib.request.urlopen(f"http://127.0.0.1:{port}/health", timeout=1.0) as r:
+                    if r.status == 200:
+                        ready = True
+                        break
+            except Exception:
+                time.sleep(0.35)
+        if not ready:
+            raise TimeoutError("llama-server --lora did not become ready")
+
+        rows: list[dict[str, Any]] = []
+        for item in prompts:
+            body = json.dumps({"prompt": item["prompt"], "n_predict": 1, "temperature": 0.0, "n_probs": 16, "seed": 42}).encode("utf-8")
+            req = urllib.request.Request(f"http://127.0.0.1:{port}/completion", data=body, headers={"Content-Type": "application/json"})
+            with urllib.request.urlopen(req, timeout=20.0) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            probs_abcd = {"A": 0.0, "B": 0.0, "C": 0.0, "D": 0.0}
+            cprobs = data.get("completion_probabilities") or []
+            if cprobs and isinstance(cprobs, list):
+                top_list = cprobs[0].get("top_logprobs") or cprobs[0].get("top_probs") or []
+                for entry in top_list:
+                    tok = str(entry.get("tok_str") or entry.get("token") or "").strip().upper()
+                    pr = float(entry["prob"]) if "prob" in entry else (math.exp(float(entry["logprob"])) if "logprob" in entry else 0.0)
+                    if tok in probs_abcd:
+                        probs_abcd[tok] += pr
+            s = sum(probs_abcd.values())
+            vec = [probs_abcd[k0] / s for k0 in ("A", "B", "C", "D")] if s > 1e-12 else [0.25, 0.25, 0.25, 0.25]
+            pred = ("A", "B", "C", "D")[int(np.argmax(vec))]
+            rows.append({"id": item["id"], "answer": item["answer"], "pred": pred, "correct": pred == item["answer"], "probs_abcd": [round(v, 6) for v in vec]})
+        return rows
+    finally:
+        proc.terminate()
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+
+
+def compress_and_verify_core47_gemw_cpw(
+    gemw_path: Path,
+    out_cpw_path: Path,
+    *,
+    deadzone: int = 0,
+    n_probes: int = 256,
+) -> dict[str, Any]:
+    """Compress GEMW float32 MLP (512->128->64->8) via C99 'CSPC' and prove live forward-pass D_JS parity.
+
+    Also logs deadzone=8 cliff counterexample (`max D_JS >= 0.25`) to prove gate sensitivity.
+    """
+    t0 = time.monotonic()
+    kernel = CpmMpmBrainKernel()
+    gb = Path(gemw_path).read_bytes()
+    if len(gb) < 24 or gb[:4] != b"GEMW":
+        raise ValueError("Invalid GEMW header")
+    _, ver, d0, d1, d2, d3 = struct.unpack_from("<4sIIIII", gb, 0)
+    w = np.frombuffer(gb, dtype="<f4", offset=24)
+
+    shapes = [("W1", (d1, d0)), ("b1", (d1,)), ("W2", (d2, d1)), ("b2", (d2,)), ("W3", (d3, d2)), ("b3", (d3,))]
+    orig_layers: dict[str, np.ndarray] = {}
+    off = 0
+    for lname, shp in shapes:
+        n = int(np.prod(shp))
+        orig_layers[lname] = w[off : off + n].reshape(shp).copy()
+        off += n
+
+    def _mlp_probs(L: Mapping[str, np.ndarray], X: np.ndarray) -> np.ndarray:
+        h1 = np.maximum(0.0, X @ L["W1"].T + L["b1"])
+        h2 = np.maximum(0.0, h1 @ L["W2"].T + L["b2"])
+        logits = h2 @ L["W3"].T + L["b3"]
+        logits = logits - logits.max(axis=1, keepdims=True)
+        ex = np.exp(logits)
+        return ex / ex.sum(axis=1, keepdims=True)
+
+    rng = np.random.default_rng(1985)
+    X = rng.standard_normal((n_probes, d0)).astype(np.float32)
+    p_orig = _mlp_probs(orig_layers, X)
+
+    buf = bytearray()
+    buf.extend(b"C47W")
+    buf.extend(struct.pack("<HIIIIBB", ver, d0, d1, d2, d3, deadzone, len(shapes)))
+    rec_layers: dict[str, np.ndarray] = {}
+    layer_reports: list[dict[str, Any]] = []
+
+    for lname, arr in orig_layers.items():
+        mx = float(np.max(np.abs(arr))) + 1e-12
+        q = np.clip(np.round(arr / mx * 127.0), -127, 127).astype(np.int8)
+        cb, _ = kernel.spectral_compress_i8(q.tobytes(), deadzone_tau=deadzone)
+        back = np.frombuffer(kernel.spectral_decompress_i8(cb, q.size), dtype=np.int8).astype(np.float32).reshape(arr.shape) * (mx / 127.0)
+        rec_layers[lname] = back
+        buf.extend(struct.pack("<fII", mx, int(q.size), len(cb)))
+        buf.extend(cb)
+        lrep: dict[str, Any] = {
+            "layer": lname,
+            "shape": list(arr.shape),
+            "orig_bytes": int(arr.size * 4),
+            "cspc_bytes": len(cb),
+            "ratio": round((arr.size * 4) / max(1, len(cb)), 3),
+            "cos": round(_cos_f64(arr, back), 6),
+        }
+        if arr.ndim == 2:
+            s = np.linalg.svd(arr, compute_uv=False)
+            e = (s**2) / (float(np.sum(s**2)) + 1e-12)
+            eq = kernel.eq18_eval(e.tolist(), tau=0.05)
+            lrep["sv_eq18_phi4"] = eq["phi4"]
+            lrep["sv_a_005"] = eq["a_tau"]
+        layer_reports.append(lrep)
+
+    crc_val = kernel.crc32c(bytes(buf))
+    buf.extend(struct.pack("<I", crc_val))
+    out_cpw_path.parent.mkdir(parents=True, exist_ok=True)
+    out_cpw_path.write_bytes(bytes(buf))
+
+    p_rec = _mlp_probs(rec_layers, X)
+    djss = [kernel.djs_eval(p_orig[i].tolist(), p_rec[i].tolist())["djs"] for i in range(n_probes)]
+    agree = int(np.sum(np.argmax(p_orig, axis=1) == np.argmax(p_rec, axis=1)))
+
+    # Counterexample stress test at deadzone=8
+    rec_dz8: dict[str, np.ndarray] = {}
+    dz8_bytes = 0
+    for lname, arr in orig_layers.items():
+        mx = float(np.max(np.abs(arr))) + 1e-12
+        q = np.clip(np.round(arr / mx * 127.0), -127, 127).astype(np.int8)
+        cb8, _ = kernel.spectral_compress_i8(q.tobytes(), deadzone_tau=8)
+        dz8_bytes += len(cb8)
+        rec_dz8[lname] = np.frombuffer(kernel.spectral_decompress_i8(cb8, q.size), dtype=np.int8).astype(np.float32).reshape(arr.shape) * (mx / 127.0)
+    p_dz8 = _mlp_probs(rec_dz8, X)
+    djss8 = [kernel.djs_eval(p_orig[i].tolist(), p_dz8[i].tolist())["djs"] for i in range(n_probes)]
+    agree8 = int(np.sum(np.argmax(p_orig, axis=1) == np.argmax(p_dz8, axis=1)))
+
+    out: dict[str, Any] = {
+        "contract": COMPRESS_CONTRACT,
+        "operation": "compress_and_verify_core47_gemw_cpw",
+        "proprietary_local_only": True,
+        "cpw_path": str(out_cpw_path),
+        "arch": [d0, d1, d2, d3],
+        "param_count": off,
+        "deadzone": deadzone,
+        "orig_bytes": len(gb),
+        "orig_human": format_bytes_gib(len(gb)),
+        "cpw_bytes": len(buf),
+        "cpw_human": format_bytes_gib(len(buf)),
+        "compression_ratio": round(len(gb) / max(1, len(buf)), 3),
+        "cpw_crc32c_hex": f"{crc_val:08x}",
+        "live_probe_count": n_probes,
+        "live_probe_agree": f"{agree}/{n_probes}",
+        "live_probe_agree_pct": round(100.0 * agree / max(1, n_probes), 2),
+        "mean_djs": round(float(np.mean(djss)), 6),
+        "max_djs": round(float(np.max(djss)), 6),
+        "djs_cliff_certified": bool(float(np.max(djss)) < 0.25),
+        "counterexample_dz8": {
+            "cspc_bytes": dz8_bytes,
+            "agree": f"{agree8}/{n_probes}",
+            "mean_djs": round(float(np.mean(djss8)), 6),
+            "max_djs": round(float(np.max(djss8)), 6),
+            "cliff_tripped": bool(float(np.max(djss8)) >= 0.25),
+        },
+        "layers": layer_reports,
+        "elapsed_sec": round(time.monotonic() - t0, 3),
+    }
+    out["sha384"] = canonical_sha384(out)
+    return out
+
+
+def run_dorothy_fusion_pipeline(
+    *,
+    out_dir: Path | None = None,
+    dri_vault_dir: Path | None = None,
+    dorothy_obs_dir: Path | None = None,
+    zoe_lora_dir: Path | None = None,
+    core47_gemw_path: Path | None = None,
+    qwen05b_base_gguf: Path | None = None,
+    run_live_lora_server: bool = True,
+) -> dict[str, Any]:
+    """End-to-end Dorothy 8-Floppy + 3D MNI152 Brain + Zoe-1 5x LoRAs + Core-47 MLP fusion & floppy build.
+
+    Writes all binary packs and FAT12 floppy images strictly inside `out_dir` (default
+    `~/.local/share/gem-cpm-mpm-brain/`), NEVER inside public git repositories.
+    """
+    t0 = time.monotonic()
+    target_dir = Path(out_dir) if out_dir else DEFAULT_OUTPUT_DIR
+    packs_dir = target_dir / "compressed_packs"
+    packs_dir.mkdir(parents=True, exist_ok=True)
+    home = Path.home()
+
+    d_obs = Path(dorothy_obs_dir) if dorothy_obs_dir else (home / "research" / "Zoe" / "dorothy-brain-observatory")
+    z_dir = Path(zoe_lora_dir) if zoe_lora_dir else (home / ".local" / "share" / "zoe1" / "loras" / "qwen25_05b")
+    c47_p = Path(core47_gemw_path) if core47_gemw_path else (home / "proprietary" / "nuclide-gem-core47-ai" / "images" / "core47_airgap.gemw")
+    q05_p = Path(qwen05b_base_gguf) if qwen05b_base_gguf else (home / "models" / "qwen2.5-0.5b-gguf" / "qwen2.5-0.5b-instruct-q8_0.gguf")
+
+    # 1. Read-only forensic audit of all 8 physical 1990 DRI 720 KB floppies
+    dri_report = audit_dri_8_floppies_readonly(dri_vault_dir)
+
+    # 2. BIT-EXACT C99 CSPC compression of Dorothy 3D MNI152 Brain meshes + 512-sweep biomechanics
+    dorothy_cpw = packs_dir / "DOROTHY.CPW"
+    bm_js = d_obs / "data" / "brain_meshes.js"
+    bb_js = d_obs / "data" / "biomechanics_benchmarks.js"
+    dorothy_mesh_report = compress_dorothy_brain_meshes_cpw(bm_js, bb_js if bb_js.is_file() else None, dorothy_cpw)
+
+    # 3. 4-bit C99 CSPC compression of all 5 Zoe-1 F16 LoRAs
+    lora_files = sorted(z_dir.glob("*.gguf")) if z_dir.is_dir() else []
+    zoe5_cpw = packs_dir / "ZOE5LORA.CPW"
+    zoe_lora_report = compress_zoe1_loras_cpw(lora_files, zoe5_cpw, nibble_4bit=True) if lora_files else {}
+
+    # 4. Live llama-server --lora continuous top-16 logprob proof (Original vs 4-bit C99 CSPC Reconstructed LoRA)
+    live_lora_proof: dict[str, Any] = {}
+    if run_live_lora_server and lora_files and q05_p.is_file():
+        target_lora = next((p for p in lora_files if "zoe_core" in p.name), lora_files[0])
+        kernel = CpmMpmBrainKernel()
+        with tempfile.TemporaryDirectory(prefix="zoe5_lora_rt_") as td:
+            rec_gguf = Path(td) / f"{target_lora.stem}_cspc4_reconstructed.gguf"
+            mat_info = materialize_lora_gguf_from_zoe5_cpw(zoe5_cpw, target_lora, target_lora.stem, rec_gguf)
+            rows_base = _probe_gguf_with_lora_via_llama_server(q05_p, None, port=18205)
+            rows_orig = _probe_gguf_with_lora_via_llama_server(q05_p, target_lora, port=18206)
+            rows_rec = _probe_gguf_with_lora_via_llama_server(q05_p, rec_gguf, port=18207)
+
+            djs_rec_vs_orig = [kernel.djs_eval(a["probs_abcd"], b["probs_abcd"])["djs"] for a, b in zip(rows_orig, rows_rec)]
+            djs_base_vs_orig = [kernel.djs_eval(a["probs_abcd"], b["probs_abcd"])["djs"] for a, b in zip(rows_orig, rows_base)]
+            phi4_orig = [kernel.eq18_eval(a["probs_abcd"], tau=0.12)["phi4"] for a in rows_orig]
+            phi4_rec = [kernel.eq18_eval(b["probs_abcd"], tau=0.12)["phi4"] for b in rows_rec]
+            agree_ro = sum(1 for a, b in zip(rows_orig, rows_rec) if a["pred"] == b["pred"])
+            acc_orig = sum(1 for a in rows_orig if a["correct"])
+            acc_rec = sum(1 for b in rows_rec if b["correct"])
+            n_q = len(rows_orig)
+            live_lora_proof = {
+                "base_model": q05_p.name,
+                "adapter": target_lora.stem,
+                "patched_tensors": mat_info["patched_tensors"],
+                "prompt_count": n_q,
+                "acc_orig": f"{acc_orig}/{n_q}",
+                "acc_cspc4_rec": f"{acc_rec}/{n_q}",
+                "agree_rec_vs_orig": f"{agree_ro}/{n_q}",
+                "mean_phi4_orig": round(float(np.mean(phi4_orig)), 5),
+                "mean_phi4_rec": round(float(np.mean(phi4_rec)), 5),
+                "mean_djs_rec_vs_orig": round(float(np.mean(djs_rec_vs_orig)), 6),
+                "max_djs_rec_vs_orig": round(float(np.max(djs_rec_vs_orig)), 6),
+                "mean_djs_base_vs_orig": round(float(np.mean(djs_base_vs_orig)), 6),
+                "djs_cliff_certified": bool(float(np.max(djs_rec_vs_orig)) < 0.25),
+            }
+
+    # 5. Core-47 air-gapped float32 MLP compression + live 256-probe forward-pass D_JS parity
+    core47_cpw = packs_dir / "CORE47.CPW"
+    core47_report = compress_and_verify_core47_gemw_cpw(c47_p, core47_cpw, deadzone=0) if c47_p.is_file() else {}
+
+    # Write clean-room DRI 8-floppy hash receipt file (zero copyrighted DRI binary bytes!)
+    dri_idx_txt = target_dir / "DRI8IDX.TXT"
+    idx_lines = [
+        "NUCLIDE RESEARCH ||| DOROTHY / DRI 8-FLOPPY READ-ONLY SHA-384 VAULT INDEX",
+        f"Audited UTC: {datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')}",
+        f"Disks: {dri_report['disk_count']}/8 (720 KB DD FAT12, {dri_report['total_raw_human']} raw, {dri_report['total_slack_human']} slack)",
+        "Classification: Hashes & metadata only; copyrighted 1990 DRI binaries remain in private vault.",
+        "Constitutional: advisory_only=True clinical_action_authorized=False sentience_claimed=False",
+        "",
+    ]
+    for d in dri_report["disks"]:
+        idx_lines.append(f"{d['disk_name']}: {d['bytes']}B H0={d['entropy_h0_bits']} active={d['sectors_active']}/{d['sectors_total']} sha384={d['sha384'][:32]}...")
+    dri_idx_txt.write_text("\n".join(idx_lines) + "\r\n", encoding="ascii")
+
+    # Save interim report so compile_cpm_mpm_cortical_brain picks up Slide S06 immediately
+    report: dict[str, Any] = {
+        "contract": COMPRESS_CONTRACT,
+        "operation": "dorothy_8floppy_and_weight_fusion",
+        "generated_utc": datetime.now(timezone.utc).isoformat(),
+        "axiom": CONSTITUTIONAL_AXIOM,
+        "constitutional": dict(CONSTITUTIONAL_FLAGS),
+        "dri_8_floppies": dri_report,
+        "dorothy_brain_cpw": dorothy_mesh_report,
+        "zoe1_5lora_cpw": zoe_lora_report,
+        "live_zoe1_lora_llama_proof": live_lora_proof,
+        "core47_mlp_cpw": core47_report,
+        "floppy_stack_1440k": {},
+        "elapsed_sec": round(time.monotonic() - t0, 3),
+    }
+    report_path = target_dir / "DOROTHY_FUSION_REPORT.json"
+    report["sha384"] = canonical_sha384(report)
+    report_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+
+    # 6. Recompile full BRAIN.CAT / BRAIN.COM / BRAIN.PRL / BRAIN.SUB / BRAINPT.PTP with Dorothy sectors & Slide S06
+    from .gem_cpm_mpm_brain import compile_cpm_mpm_cortical_brain
+
+    brain_manifest = compile_cpm_mpm_cortical_brain(out_dir=target_dir, include_dorothy=True, render_vdi=True)
+
+    # 7. Assemble authentic 1.44 MB (1,474,560 B) FAT12 3-Floppy AI Stack (mdir-verified, SHA-384 sealed)
+    floppy_stack: dict[str, Any] = {}
+    base_sys_files = {
+        "BRAIN.COM": target_dir / "BRAIN.COM",
+        "BRAIN.PRL": target_dir / "BRAIN.PRL",
+        "BRAIN.CAT": target_dir / "BRAIN.CAT",
+    }
+    # Disk 1: BRAIN144.IMG (System + Claude 3.85 GiB -> 1.15 MiB 4-bit CSPC if present)
+    claude_flp = packs_dir / "gemma3_4b_claude_r1_dz1_4bit.cpw"
+    d1_files = dict(base_sys_files)
+    d1_files["BRAIN.SUB"] = target_dir / "BRAIN.SUB"
+    ptp_path = Path(brain_manifest["artifacts"]["pt2_deck"]["ptp_path"])
+    if ptp_path.is_file():
+        d1_files["BRAINPT.PTP"] = ptp_path
+    if claude_flp.is_file():
+        d1_files["CLAUDE1.CPW"] = claude_flp
+    floppy_stack["BRAIN144.IMG"] = build_1440k_floppy_image(target_dir / "BRAIN144.IMG", d1_files, volume_label="CPM_BRAIN")
+
+    # Disk 2: DOROTHY1.IMG (BIT-EXACT 3D MNI152 Brain + 512-Sweep Biomechanics + DRI 8-Floppy SHA-384 Index)
+    d2_files = dict(base_sys_files)
+    d2_files["DOROTHY.CPW"] = dorothy_cpw
+    d2_files["DRI8IDX.TXT"] = dri_idx_txt
+    floppy_stack["DOROTHY1.IMG"] = build_1440k_floppy_image(target_dir / "DOROTHY1.IMG", d2_files, volume_label="DOROTHY_3D")
+
+    # Disk 3: ZOE144.IMG (All 5 Zoe-1 F16 LoRAs in 4-bit CSPC + Core-47 MLP in C99 CSPC, strictly local private)
+    d3_files = dict(base_sys_files)
+    if zoe5_cpw.is_file():
+        d3_files["ZOE5LORA.CPW"] = zoe5_cpw
+    if core47_cpw.is_file():
+        d3_files["CORE47.CPW"] = core47_cpw
+    floppy_stack["ZOE144.IMG"] = build_1440k_floppy_image(target_dir / "ZOE144.IMG", d3_files, volume_label="ZOE_LORA5")
+
+    report["floppy_stack_1440k"] = floppy_stack
+    report["brain_summary"] = brain_manifest["summary"]
+    report["dorothy_sector_counts"] = brain_manifest.get("dorothy_sector_counts", {})
+    report["elapsed_sec"] = round(time.monotonic() - t0, 3)
+    report["sha384"] = canonical_sha384({k0: v0 for k0, v0 in report.items() if k0 != "sha384"})
+    report_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    report["report_path"] = str(report_path)
     return report
 
 

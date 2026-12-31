@@ -239,11 +239,11 @@ def test_pt_aes_vdi_space_registration_and_sympy_proofs(tmp_path: Path) -> None:
     assert len(st["windows"]) >= 4
     assert len(st["framebuffer_sha384"]) == 96
 
-    # SymPy B1-B8 proofs
+    # SymPy B1-B9 proofs
     script = REPO_ROOT / "proofs" / "verify_cpm_mpm_brain_theorems.py"
     p = subprocess.run([sys.executable, str(script)], capture_output=True, text=True, check=True)
     data = json.loads(p.stdout)
-    assert data["all_proved"] is True and data["passed"] == 8 and data["total"] == 8
+    assert data["all_proved"] is True and data["passed"] == 9 and data["total"] == 9
 
 
 def test_c99_v2_eq18_djs_cliff_and_cspc_roundtrip() -> None:
@@ -293,3 +293,97 @@ def test_c99_v2_eq18_djs_cliff_and_cspc_roundtrip() -> None:
     tampered[-1] ^= 0x01
     with pytest.raises(RuntimeError):
         k.spectral_decompress_i8(bytes(tampered), len(raw))
+
+
+def test_dorothy_8floppy_mesh_bit_exact_and_core47_mlp_fusion(tmp_path: Path) -> None:
+    import base64
+    import struct
+    import numpy as np
+
+    from caustic.gem_cpm_mpm_brain import (
+        STORE_DOROTHY_ATLAS,
+        STORE_DOROTHY_FLOPPY,
+        STORE_ZOE_WEIGHTS,
+    )
+    from caustic.gem_cpm_mpm_compress import (
+        audit_dri_8_floppies_readonly,
+        compress_and_verify_core47_gemw_cpw,
+        compress_dorothy_brain_meshes_cpw,
+    )
+
+    # 1. Synthetic 8-floppy read-only vault audit (zero proprietary payloads)
+    vault = tmp_path / "floppy_vault"
+    for idx in range(1, 9):
+        ddir = vault / f"dri_disk_{idx:02d}_synthetic"
+        ddir.mkdir(parents=True)
+        raw = bytearray(b"\xF6" * (16 * 512))
+        raw[0:11] = b"\xEB\x3C\x90SYNTH1.0"
+        for s in range(1, 10):
+            raw[s * 512 : s * 512 + 32] = bytes([(idx * 17 + s + j) & 0xFF for j in range(32)])
+        (ddir / f"dri_disk_{idx:02d}.img").write_bytes(bytes(raw))
+    dri_rep = audit_dri_8_floppies_readonly(vault)
+    assert dri_rep["disk_count"] == 8
+    assert dri_rep["public_github_forbidden"] is True
+    assert dri_rep["total_slack_bytes"] == 8 * 6 * 512
+
+    # 2. Synthetic Dorothy 3D mesh with >32767 uint16 face index jumps -> proves modular int16 wrap bit-exactness
+    rng = np.random.default_rng(1985)
+    nv, nf = 40000, 1200
+    verts = np.cumsum(rng.integers(-20, 21, size=(nv, 3), dtype=np.int16), axis=0).astype(np.int16)
+    faces = rng.integers(0, nv, size=(nf, 3), dtype=np.uint16)
+    faces[0] = np.array([0, 39999, 1], dtype=np.uint16)  # forces delta = +39999 > 32767
+    bm_obj = {
+        "scale": 100.0,
+        "cortexLH": {
+            "nv": nv,
+            "nf": nf,
+            "v": base64.b64encode(verts.tobytes()).decode("ascii"),
+            "f": base64.b64encode(faces.tobytes()).decode("ascii"),
+        },
+    }
+    bm_js = tmp_path / "brain_meshes.js"
+    bm_js.write_text("window.DOROTHY_MESHES = " + json.dumps(bm_obj) + ";\n", encoding="utf-8")
+
+    bb_obj = {
+        "sweep_points": [
+            {"ag": float(i) * 1.5, "at": float(i % 7) + 1.0, "cpp": 65.0 + float(i) * 0.2, "phi4": 0.72 + (i % 5) * 0.03}
+            for i in range(64)
+        ]
+    }
+    bb_js = tmp_path / "biomechanics_benchmarks.js"
+    bb_js.write_text("window.DOROTHY_BIOMECHANICS = " + json.dumps(bb_obj) + ";\n", encoding="utf-8")
+
+    dort_cpw = tmp_path / "DOROTHY.CPW"
+    dort_rep = compress_dorothy_brain_meshes_cpw(bm_js, bb_js, dort_cpw)
+    assert dort_rep["bit_exact_roundtrip"] is True
+    assert dort_rep["max_vertex_int16_error"] == 0
+    assert dort_rep["face_index_mismatches"] == 0
+    assert dort_rep["total_vertices"] == nv and dort_rep["total_triangles"] == nf
+    assert dort_rep["biomechanics"]["roundtrip_cos"] > 0.999
+
+    # 3. Synthetic GEMW float32 MLP (64->32->16->8) -> C99 CSPC compression + live MLP D_JS parity
+    d0, d1, d2, d3 = 64, 32, 16, 8
+    n_params = d0 * d1 + d1 + d1 * d2 + d2 + d2 * d3 + d3
+    w_vec = rng.normal(0.0, 0.2, size=n_params).astype("<f4")
+    gemw_p = tmp_path / "synth_core47.gemw"
+    gemw_p.write_bytes(struct.pack("<4sIIIII", b"GEMW", 1, d0, d1, d2, d3) + w_vec.tobytes() + struct.pack("<I", 0))
+    c47_rep = compress_and_verify_core47_gemw_cpw(gemw_p, tmp_path / "CORE47.CPW", deadzone=0, n_probes=64)
+    assert c47_rep["compression_ratio"] > 3.5
+    assert c47_rep["djs_cliff_certified"] is True
+    assert c47_rep["mean_djs"] < 0.05
+
+    # 4. Drive D: integration inside compile_cpm_mpm_cortical_brain
+    dorothy_items = [
+        {"store_id": STORE_DOROTHY_FLOPPY, "path": str(vault / "dri_disk_01_synthetic" / "dri_disk_01.img"), "label": "dorothy:dri_disk_01", "size_bytes": 16 * 512},
+        {"store_id": STORE_DOROTHY_ATLAS, "path": str(bm_js), "label": "dorothy:mni152_meshes", "size_bytes": bm_js.stat().st_size},
+        {"store_id": STORE_ZOE_WEIGHTS, "path": str(gemw_p), "label": "core47:airgap_mlp", "size_bytes": gemw_p.stat().st_size},
+    ]
+    res = compile_cpm_mpm_cortical_brain(
+        out_dir=tmp_path / "brain_out",
+        roots_override=[],
+        dorothy_override=dorothy_items,
+        render_vdi=False,
+    )
+    assert res["crc32c_verified"] == {"ok": 3, "total": 3}
+    assert res["dorothy_sector_counts"] == {"dorothy_floppy": 1, "dorothy_atlas": 1, "zoe_weights": 1}
+
