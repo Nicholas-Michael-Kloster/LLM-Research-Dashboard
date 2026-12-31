@@ -649,6 +649,16 @@ def _compile_app_metafile_plate(
         meta_eng.v_gtext(mh, 402, 174, _clean_vdi_ascii(str(ss.get("persistent_free_human", "POOL")), 14))
         meta_eng.v_gtext(mh, 402, 198, _clean_vdi_ascii(f"COLD {ss.get('cold_drive', 'G:')}", 14))
         meta_eng.v_gtext(mh, 402, 222, f"{dos_name}.PTP")
+    elif app_id == "cpm_mpm_brain":
+        bs = dict(summary.get("cpm_mpm_brain_snapshot") or {})
+        meta_eng.v_gtext(mh, 44, 134, "CP/M 2.2 128B FCB BRAIN.CAT")
+        meta_eng.v_gtext(mh, 44, 162, "MP/M-II 8-BANK + 0xC000 BASE")
+        meta_eng.v_gtext(mh, 44, 190, "BRAIN.COM + RELOC BRAIN.PRL")
+        meta_eng.v_gtext(mh, 44, 218, "MXRAM I1 | RAM I4 | F16 GUARD")
+        meta_eng.v_gtext(mh, 44, 246, _clean_vdi_ascii(f"{bs.get('logical_human', '599 GiB')} -> {bs.get('hot_human', '28 GiB')}", 30))
+        meta_eng.v_gtext(mh, 402, 174, _clean_vdi_ascii(f"FCB:{bs.get('sector_count', 0)}", 14))
+        meta_eng.v_gtext(mh, 402, 198, _clean_vdi_ascii(f"CAT:{bs.get('catalog_cpm_bytes', 0)}B", 14))
+        meta_eng.v_gtext(mh, 402, 222, f"{dos_name}.PTP")
     else:
         meta_eng.v_gtext(mh, 48, 152, _clean_vdi_ascii(f"APP:  {app_id.upper()}", 28))
         meta_eng.v_gtext(mh, 48, 184, _clean_vdi_ascii(f"ZONE: {zone.upper()}", 28))

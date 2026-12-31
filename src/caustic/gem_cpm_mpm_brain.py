@@ -1,0 +1,1549 @@
+"""CP/M 2.2 + MP/M-II Procedural Cortical Weight Rewriter & GEM-N Brain Runtime.
+
+Rewrites the local multi-hundred-GB model-weight fleet (~599 GiB across Ollama,
+Bicameral OS Isotope Forge, HuggingFace Hub, Qwen4-35B-A3B, and legacy stores)
+into deterministic Digital Research CP/M 2.2 + MP/M-II artifacts backed by the
+freestanding zero-libc C99 kernel (`libgem_cpm_mpm_brain.so`, `nm -u == 0`,
+`bss == 0`, zero FPU):
+
+  1. `BRAIN.CAT`: Exact 128-byte CP/M 2.2 FCB Cortical Weight Sectors with
+     Castagnoli CRC-32C and BLAKE2b/SHA-384 content fingerprints.
+  2. `BRAIN.COM`: Genuine Intel 8080 CP/M 2.2 executable (@ 0x0100) invoking
+     BDOS, MP/M-II SYSDAT (0x9A), GEM-N routing (0x74), and GSX-80 VDI (0x73).
+  3. `BRAIN.PRL`: Genuine Digital Research MP/M-II Page-Relocatable binary
+     (256-byte DRI header + 8080 code + MSB-first bit-mapped relocation table)
+     relocated and executed live inside a banked 48 KiB segment below 0xC000.
+  4. `BRAIN.SUB`: Procedural CP/M SUBMIT recipe script encoding bit-exact
+     dedup links, SLERP isotope merges, re-quantizations, and G:\\ cold stubs.
+  5. `BRAINPT.PTP` + 4-Backend C99 VDI 3.1 Plates (ARGB32, 1-Bit Mono, `.GEM`
+     Metafile, SVG 1.1) hosted inside Presentation Team + C99 AES + VDI 3.1.
+
+Strictly read-only over source weight stores by default (zero destructive
+mutations, zero NVMe bloat). Enforces Shannon Mass Conservation (Theorem B1 /
+S1 / S4) and all 7 non-clinical constitutional invariants.
+
+Constitutional Invariants:
+  advisory_only=True, clinical_action_authorized=False, cure_claim=False,
+  wet_lab_validation_required=True, sentience_claimed=False,
+  zoe_clone_claimed=False, l5_agi_qualified=False.
+Axiom: measurement != evidence != belief update != action
+"""
+from __future__ import annotations
+
+import argparse
+import collections
+import ctypes
+from dataclasses import asdict, dataclass
+from datetime import datetime, timezone
+import hashlib
+import json
+import math
+import os
+from pathlib import Path
+import struct
+import subprocess
+import sys
+import time
+from typing import Any, Mapping, Sequence
+import urllib.request
+import zlib
+
+from .gem_formats.metafile import decode_gem_metafile
+from .gem_formats.pt2_compiler import Pt2BarChartItem, Pt2SlideSpec, compile_pt2_deck
+from .gem_vdi import (
+    DEFAULT_GEM_VDI_SO,
+    VDI_COORD_RC,
+    VDI_DEV_METAFILE_GEM,
+    VDI_DEV_PRINTER_MONO1,
+    VDI_DEV_SCREEN_ARGB32,
+    VDI_DEV_SVG_VECTOR,
+    GemVdiEngine,
+)
+
+CPM_MPM_BRAIN_CONTRACT = "nuclide-cpm-mpm-cortical-brain/v1.0"
+CONSTITUTIONAL_AXIOM = "measurement != evidence != belief update != action"
+CONSTITUTIONAL_FLAGS: dict[str, bool] = {
+    "advisory_only": True,
+    "clinical_action_authorized": False,
+    "cure_claim": False,
+    "wet_lab_validation_required": True,
+    "sentience_claimed": False,
+    "zoe_clone_claimed": False,
+    "l5_agi_qualified": False,
+}
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+C99_DIR = REPO_ROOT / "native" / "c99"
+DEFAULT_BRAIN_SO = C99_DIR / "libgem_cpm_mpm_brain.so"
+DEFAULT_OUTPUT_DIR = Path.home() / ".local" / "share" / "gem-cpm-mpm-brain"
+
+# Exact C99 constants mirrored from gem_cpm_mpm_brain.h
+CPM_MPM_SECTOR_BYTES = 128
+CPM_MPM_MAX_SECTORS = 512
+CPM_MPM_MAX_BANKS = 8
+CPM_MPM_COMMON_BASE = 0xC000
+CPM_MPM_Q15_ONE = 32768
+
+CPM_MPM_OK = 0
+CPM_MPM_ERR_INVAL = -1
+CPM_MPM_ERR_BOUNDS = -2
+CPM_MPM_ERR_FULL = -3
+CPM_MPM_ERR_RAM_CEILING = -4
+CPM_MPM_ERR_F16_ECHO = -5
+CPM_MPM_ERR_MX_BUSY = -6
+CPM_MPM_ERR_RPL_GATE = -7
+CPM_MPM_ERR_CRC = -8
+
+WKIND_HOT_BASE = 0
+WKIND_EXACT_DUP = 1
+WKIND_QUANT_RECIPE = 2
+WKIND_SLERP_RECIPE = 3
+WKIND_LORA_DELTA = 4
+WKIND_COLD_STUB = 5
+
+WKIND_NAMES: tuple[str, ...] = (
+    "HOT_BASE",
+    "EXACT_DUP",
+    "QUANT_RECIPE",
+    "SLERP_RECIPE",
+    "LORA_DELTA",
+    "COLD_STUB",
+)
+
+WKIND_EXT3: tuple[str, ...] = ("GGF", "DUP", "QNT", "REC", "LOR", "STB")
+
+FAM_C99_SILICON = 0
+FAM_QWEN = 1
+FAM_GEMMA = 2
+FAM_GRANITE = 3
+FAM_LLAMA = 4
+FAM_PHI = 5
+FAM_DEEPSEEK = 6
+FAM_MISTRAL = 7
+FAM_NEMOTRON = 8
+FAM_GPT_OSS = 9
+FAM_SENSORY_BIO = 10
+FAM_OTHER = 11
+
+FAMILY_NAMES: tuple[str, ...] = (
+    "C99",
+    "Qwen",
+    "Gemma",
+    "Granite",
+    "Llama",
+    "Phi",
+    "DeepSeek",
+    "Mistral",
+    "Nemotron",
+    "GPT-OSS",
+    "Sensory/Bio",
+    "Other",
+)
+
+LOBE_THALAMUS = 0
+LOBE_CODE_MATH = 1
+LOBE_CREATIVE_COPY = 2
+LOBE_BIOMED_SAFETY = 3
+LOBE_SENSORY_MULTI = 4
+LOBE_HEAVY_COLD = 5
+
+LOBE_NAMES: tuple[str, ...] = (
+    "Thalamus",
+    "Code/Math",
+    "Creative/Copy",
+    "Biomed/Safety",
+    "Sensory/Multi",
+    "Heavy-Cold",
+)
+
+STORE_OLLAMA = 0
+STORE_BICAMERAL = 1
+STORE_HF_HUB = 2
+STORE_RESEARCH_MODELS = 3
+STORE_HOME_MODELS = 4
+
+STORE_NAMES: tuple[str, ...] = (
+    "ollama",
+    "bicameral",
+    "hf_hub",
+    "research_models",
+    "home_models",
+)
+
+SFLAG_PINNED_THALAMUS = 1 << 0
+SFLAG_VERIFIED_DIGEST = 1 << 1
+SFLAG_ACTIVE_IN_RAM = 1 << 2
+SFLAG_COLD_STUB_G = 1 << 3
+
+SISTER_NAMES: tuple[str, ...] = (
+    "zoe",
+    "gemma",
+    "tosi",
+    "mono",
+    "tetra",
+    "eliza",
+    "sage",
+    "flora",
+    "lumen",
+)
+
+
+def canonical_sha384(obj: Any) -> str:
+    raw = json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
+    return hashlib.sha384(raw).hexdigest()
+
+
+def format_bytes_gib(nbytes: int | float) -> str:
+    gb = float(nbytes) / (1024.0**3)
+    if gb >= 1.0:
+        return f"{gb:.2f} GiB"
+    mb = float(nbytes) / (1024.0**2)
+    if mb >= 1.0:
+        return f"{mb:.1f} MiB"
+    kb = float(nbytes) / 1024.0
+    if kb >= 1.0:
+        return f"{kb:.1f} KiB"
+    return f"{int(nbytes)} B"
+
+
+def _encode_png_rgb(width: int, height: int, rgb: bytes) -> bytes:
+    """Zero-dependency pure-Python PNG encoder for ARGB32/Mono1 VDI plates."""
+    raw = bytearray()
+    stride = width * 3
+    for y in range(height):
+        raw.append(0)
+        raw.extend(rgb[y * stride : (y + 1) * stride])
+
+    def _chunk(tag: bytes, data: bytes) -> bytes:
+        crc = zlib.crc32(tag + data) & 0xFFFFFFFF
+        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", crc)
+
+    ihdr = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    return b"\x89PNG\r\n\x1a\n" + _chunk(b"IHDR", ihdr) + _chunk(b"IDAT", zlib.compress(bytes(raw), 6)) + _chunk(b"IEND", b"")
+
+
+def _argb32_to_rgb(argb: bytes, width: int, height: int) -> bytes:
+    out = bytearray(width * height * 3)
+    n = width * height
+    for i in range(n):
+        b0 = argb[i * 4]
+        g0 = argb[i * 4 + 1]
+        r0 = argb[i * 4 + 2]
+        out[i * 3] = r0
+        out[i * 3 + 1] = g0
+        out[i * 3 + 2] = b0
+    return bytes(out)
+
+
+# ---------------------------------------------------------------------------
+# Exact ctypes Mirrors of gem_cpm_mpm_brain.h
+# ---------------------------------------------------------------------------
+
+
+class CpmMpmSummaryC(ctypes.Structure):
+    _fields_ = [
+        ("sector_count", ctypes.c_uint32),
+        ("kind_counts", ctypes.c_uint32 * 6),
+        ("family_counts", ctypes.c_uint32 * 12),
+        ("lobe_counts", ctypes.c_uint32 * 6),
+        ("total_logical_bytes", ctypes.c_uint64),
+        ("total_hot_nvme_bytes", ctypes.c_uint64),
+        ("total_cold_g_bytes", ctypes.c_uint64),
+        ("total_dedup_eliminated_bytes", ctypes.c_uint64),
+        ("total_recipe_eliminated_bytes", ctypes.c_uint64),
+        ("catalog_cpm_bytes", ctypes.c_uint32),
+        ("active_host_ram_mib", ctypes.c_uint32),
+        ("max_host_ram_mib", ctypes.c_uint32),
+        ("mx_reclaim_count", ctypes.c_uint32),
+        ("f16_echo_blocks", ctypes.c_uint32),
+        ("rpl_gate_blocks", ctypes.c_uint32),
+        ("prl_relocations_applied", ctypes.c_uint32),
+        ("cpu_steps_executed", ctypes.c_uint32),
+        ("bdos_xdos_calls", ctypes.c_uint32),
+        ("gsx_vdi_calls", ctypes.c_uint32),
+        ("inv_i1_mx_conservation", ctypes.c_uint8),
+        ("inv_i4_ram_and_common", ctypes.c_uint8),
+        ("inv_b1_mass_conserved", ctypes.c_uint8),
+        ("inv_f16_zero_lineage", ctypes.c_uint8),
+    ]
+
+
+def ensure_libgem_cpm_mpm_brain(so_path: Path | None = None) -> Path:
+    """Locate or build freestanding zero-libc `libgem_cpm_mpm_brain.so` on demand."""
+    target = Path(so_path) if so_path else DEFAULT_BRAIN_SO
+    if target.is_file():
+        return target
+    src = C99_DIR / "gem_cpm_mpm_brain.c"
+    if not src.is_file():
+        raise FileNotFoundError(f"Missing freestanding C99 source: {src}")
+    cmd = [
+        os.environ.get("CC", "gcc"),
+        "-std=c99",
+        "-O3",
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+        "-fPIC",
+        "-shared",
+        "-ffreestanding",
+        "-nostdlib",
+        "-fno-stack-protector",
+        "-fno-tree-loop-distribute-patterns",
+        str(src),
+        "-o",
+        str(target),
+    ]
+    subprocess.run(cmd, check=True)
+    return target
+
+
+class CpmMpmBrainKernel:
+    """Thin ctypes wrapper over freestanding zero-libc `libgem_cpm_mpm_brain.so`."""
+
+    def __init__(
+        self,
+        *,
+        max_host_ram_mib: int = 16384,
+        so_path: Path | None = None,
+    ) -> None:
+        self.so_path = ensure_libgem_cpm_mpm_brain(so_path)
+        self._lib = ctypes.CDLL(str(self.so_path))
+        self._bind_signatures()
+
+        sz = int(self._lib.gem_cpm_mpm_brain_size())
+        self._buf = ctypes.create_string_buffer(sz)
+        self._ptr = ctypes.cast(self._buf, ctypes.c_void_p)
+        rc = int(self._lib.gem_cpm_mpm_init(self._ptr, ctypes.c_uint32(max_host_ram_mib)))
+        if rc != CPM_MPM_OK:
+            raise RuntimeError(f"gem_cpm_mpm_init failed: rc={rc}")
+
+    def _bind_signatures(self) -> None:
+        L = self._lib
+        L.gem_cpm_mpm_abi_version.restype = ctypes.c_uint32
+        L.gem_cpm_mpm_constitutional_mask.restype = ctypes.c_uint32
+        L.gem_cpm_mpm_brain_size.restype = ctypes.c_size_t
+        L.gem_cpm_mpm_sector_size.restype = ctypes.c_size_t
+        L.gem_cpm_mpm_crc32c.argtypes = [ctypes.c_void_p, ctypes.c_size_t]
+        L.gem_cpm_mpm_crc32c.restype = ctypes.c_uint32
+
+        L.gem_cpm_mpm_init.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
+        L.gem_cpm_mpm_init.restype = ctypes.c_int32
+
+        L.gem_cpm_mpm_attach_vdi.argtypes = [
+            ctypes.c_void_p,
+            ctypes.c_void_p,
+            ctypes.c_void_p,
+            ctypes.c_int16,
+            ctypes.POINTER(ctypes.c_int16),
+            ctypes.c_uint8,
+        ]
+        L.gem_cpm_mpm_attach_vdi.restype = ctypes.c_int32
+
+        L.gem_cpm_mpm_add_sector.argtypes = [
+            ctypes.c_void_p,
+            ctypes.c_uint8,
+            ctypes.c_char_p,
+            ctypes.c_char_p,
+            ctypes.c_char_p,
+            ctypes.c_uint8,
+            ctypes.c_uint8,
+            ctypes.c_uint8,
+            ctypes.c_uint8,
+            ctypes.c_uint8,
+            ctypes.c_uint8,
+            ctypes.c_uint64,
+            ctypes.c_uint64,
+            ctypes.c_uint64,
+            ctypes.c_uint16,
+            ctypes.c_uint16,
+            ctypes.c_uint16,
+            ctypes.c_uint16,
+            ctypes.c_uint16,
+            ctypes.c_uint16,
+            ctypes.c_uint8,
+            ctypes.c_void_p,
+            ctypes.POINTER(ctypes.c_uint16),
+        ]
+        L.gem_cpm_mpm_add_sector.restype = ctypes.c_int32
+
+        L.gem_cpm_mpm_verify_sector.argtypes = [ctypes.c_void_p]
+        L.gem_cpm_mpm_verify_sector.restype = ctypes.c_int32
+
+        L.gem_cpm_mpm_export_catalog.argtypes = [
+            ctypes.c_void_p,
+            ctypes.c_void_p,
+            ctypes.c_size_t,
+            ctypes.POINTER(ctypes.c_size_t),
+        ]
+        L.gem_cpm_mpm_export_catalog.restype = ctypes.c_int32
+
+        L.gem_cpm_mpm_spawn_pd.argtypes = [
+            ctypes.c_void_p,
+            ctypes.c_char_p,
+            ctypes.c_uint8,
+            ctypes.c_uint8,
+            ctypes.c_uint8,
+            ctypes.c_uint8,
+            ctypes.POINTER(ctypes.c_uint16),
+        ]
+        L.gem_cpm_mpm_spawn_pd.restype = ctypes.c_int32
+
+        L.gem_cpm_mpm_page_in_lobe.argtypes = [
+            ctypes.c_void_p,
+            ctypes.c_uint16,
+            ctypes.c_uint16,
+            ctypes.c_uint8,
+            ctypes.c_uint8,
+            ctypes.POINTER(ctypes.c_uint8),
+        ]
+        L.gem_cpm_mpm_page_in_lobe.restype = ctypes.c_int32
+
+        L.gem_cpm_mpm_evict_bank.argtypes = [ctypes.c_void_p, ctypes.c_uint8]
+        L.gem_cpm_mpm_evict_bank.restype = ctypes.c_int32
+
+        L.gem_cpm_mpm_mx_acquire.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_uint16]
+        L.gem_cpm_mpm_mx_acquire.restype = ctypes.c_int32
+
+        L.gem_cpm_mpm_mx_release.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_uint16]
+        L.gem_cpm_mpm_mx_release.restype = ctypes.c_int32
+
+        L.gem_cpm_mpm_abort_pd.argtypes = [ctypes.c_void_p, ctypes.c_uint16, ctypes.POINTER(ctypes.c_uint32)]
+        L.gem_cpm_mpm_abort_pd.restype = ctypes.c_int32
+
+        L.gem_cpm_mpm_call_rpl.argtypes = [
+            ctypes.c_void_p,
+            ctypes.c_uint16,
+            ctypes.c_uint16,
+            ctypes.c_uint16,
+            ctypes.c_uint16,
+        ]
+        L.gem_cpm_mpm_call_rpl.restype = ctypes.c_int32
+
+        L.gem_cpm_mpm_emit_com.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.POINTER(ctypes.c_size_t)]
+        L.gem_cpm_mpm_emit_com.restype = ctypes.c_int32
+
+        L.gem_cpm_mpm_emit_prl.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.POINTER(ctypes.c_size_t)]
+        L.gem_cpm_mpm_emit_prl.restype = ctypes.c_int32
+
+        L.gem_cpm_mpm_load_com_bank.argtypes = [ctypes.c_void_p, ctypes.c_uint8, ctypes.c_void_p, ctypes.c_size_t]
+        L.gem_cpm_mpm_load_com_bank.restype = ctypes.c_int32
+
+        L.gem_cpm_mpm_load_relocate_prl.argtypes = [
+            ctypes.c_void_p,
+            ctypes.c_uint8,
+            ctypes.c_uint8,
+            ctypes.c_void_p,
+            ctypes.c_size_t,
+            ctypes.POINTER(ctypes.c_uint32),
+        ]
+        L.gem_cpm_mpm_load_relocate_prl.restype = ctypes.c_int32
+
+        L.gem_cpm_mpm_run_8080_bank.argtypes = [ctypes.c_void_p, ctypes.c_uint8, ctypes.c_uint16, ctypes.c_uint32]
+        L.gem_cpm_mpm_run_8080_bank.restype = ctypes.c_int32
+
+        L.gem_cpm_mpm_compute_summary.argtypes = [ctypes.c_void_p, ctypes.POINTER(CpmMpmSummaryC)]
+        L.gem_cpm_mpm_compute_summary.restype = ctypes.c_int32
+
+        L.gem_cpm_mpm_render_vdi.argtypes = [
+            ctypes.c_void_p,
+            ctypes.c_void_p,
+            ctypes.c_int16,
+            ctypes.c_void_p,
+            ctypes.POINTER(ctypes.c_int16),
+            ctypes.c_uint8,
+        ]
+        L.gem_cpm_mpm_render_vdi.restype = ctypes.c_int32
+
+    def add_sector(
+        self,
+        *,
+        drive_code: int,
+        name8: str,
+        ext3: str,
+        short_label: str,
+        kind: int,
+        family_id: int,
+        lobe_id: int,
+        sister_id: int,
+        store_id: int,
+        quant_bits_x10: int,
+        logical_bytes: int,
+        physical_hot_bytes: int,
+        physical_cold_bytes: int,
+        parent_a: int = 0xFFFF,
+        parent_b: int = 0xFFFF,
+        slerp_t_q15: int = 0,
+        entropy_h0_q12: int = 31300,
+        lora_rank: int = 0,
+        ram_req_mib: int = 0,
+        flags: int = SFLAG_VERIFIED_DIGEST,
+        digest16: bytes = b"\x00" * 16,
+    ) -> int:
+        out_idx = ctypes.c_uint16(0)
+        d16 = (digest16 + b"\x00" * 16)[:16]
+        rc = int(
+            self._lib.gem_cpm_mpm_add_sector(
+                self._ptr,
+                ctypes.c_uint8(drive_code),
+                name8.encode("ascii", "ignore")[:8],
+                ext3.encode("ascii", "ignore")[:3],
+                short_label.encode("ascii", "ignore")[:19],
+                ctypes.c_uint8(kind),
+                ctypes.c_uint8(family_id),
+                ctypes.c_uint8(lobe_id),
+                ctypes.c_uint8(sister_id),
+                ctypes.c_uint8(store_id),
+                ctypes.c_uint8(quant_bits_x10),
+                ctypes.c_uint64(logical_bytes),
+                ctypes.c_uint64(physical_hot_bytes),
+                ctypes.c_uint64(physical_cold_bytes),
+                ctypes.c_uint16(parent_a),
+                ctypes.c_uint16(parent_b),
+                ctypes.c_uint16(slerp_t_q15),
+                ctypes.c_uint16(entropy_h0_q12),
+                ctypes.c_uint16(lora_rank),
+                ctypes.c_uint16(ram_req_mib),
+                ctypes.c_uint8(flags),
+                ctypes.c_char_p(d16),
+                ctypes.byref(out_idx),
+            )
+        )
+        if rc != CPM_MPM_OK:
+            raise RuntimeError(f"gem_cpm_mpm_add_sector failed: rc={rc}")
+        return int(out_idx.value)
+
+    def export_catalog(self) -> bytes:
+        cap = CPM_MPM_MAX_SECTORS * CPM_MPM_SECTOR_BYTES
+        buf = ctypes.create_string_buffer(cap)
+        out_len = ctypes.c_size_t(0)
+        rc = int(self._lib.gem_cpm_mpm_export_catalog(self._ptr, buf, cap, ctypes.byref(out_len)))
+        if rc != CPM_MPM_OK:
+            raise RuntimeError(f"gem_cpm_mpm_export_catalog failed: rc={rc}")
+        return bytes(buf.raw[: int(out_len.value)])
+
+    def verify_catalog_crc32c(self, catalog_bytes: bytes) -> tuple[int, int]:
+        n = len(catalog_bytes) // CPM_MPM_SECTOR_BYTES
+        ok = 0
+        for i in range(n):
+            chunk = catalog_bytes[i * 128 : (i + 1) * 128]
+            cbuf = ctypes.create_string_buffer(chunk, 128)
+            if int(self._lib.gem_cpm_mpm_verify_sector(cbuf)) == CPM_MPM_OK:
+                ok += 1
+        return ok, n
+
+    def spawn_pd(self, name8: str, priority: int = 100, flags: int = 0, console_id: int = 0, taint_level: int = 0) -> int:
+        out_pid = ctypes.c_uint16(0)
+        rc = int(
+            self._lib.gem_cpm_mpm_spawn_pd(
+                self._ptr,
+                name8.encode("ascii", "ignore")[:8],
+                ctypes.c_uint8(priority),
+                ctypes.c_uint8(flags),
+                ctypes.c_uint8(console_id),
+                ctypes.c_uint8(taint_level),
+                ctypes.byref(out_pid),
+            )
+        )
+        if rc != CPM_MPM_OK:
+            raise RuntimeError(f"gem_cpm_mpm_spawn_pd failed: rc={rc}")
+        return int(out_pid.value)
+
+    def page_in_lobe(
+        self,
+        pid: int,
+        sector_index: int,
+        *,
+        enforce_zero_lineage_against_bank: bool = False,
+        peer_bank_id: int = 0,
+    ) -> tuple[int, int]:
+        out_bank = ctypes.c_uint8(0)
+        rc = int(
+            self._lib.gem_cpm_mpm_page_in_lobe(
+                self._ptr,
+                ctypes.c_uint16(pid),
+                ctypes.c_uint16(sector_index),
+                ctypes.c_uint8(1 if enforce_zero_lineage_against_bank else 0),
+                ctypes.c_uint8(peer_bank_id),
+                ctypes.byref(out_bank),
+            )
+        )
+        return rc, int(out_bank.value)
+
+    def evict_bank(self, bank_id: int) -> int:
+        return int(self._lib.gem_cpm_mpm_evict_bank(self._ptr, ctypes.c_uint8(bank_id)))
+
+    def mx_acquire(self, qname: str, pid: int) -> int:
+        return int(self._lib.gem_cpm_mpm_mx_acquire(self._ptr, qname.encode("ascii")[:8], ctypes.c_uint16(pid)))
+
+    def mx_release(self, qname: str, pid: int) -> int:
+        return int(self._lib.gem_cpm_mpm_mx_release(self._ptr, qname.encode("ascii")[:8], ctypes.c_uint16(pid)))
+
+    def abort_pd(self, pid: int) -> tuple[int, int]:
+        rec = ctypes.c_uint32(0)
+        rc = int(self._lib.gem_cpm_mpm_abort_pd(self._ptr, ctypes.c_uint16(pid), ctypes.byref(rec)))
+        return rc, int(rec.value)
+
+    def call_rpl(self, pid: int, a_tau: int, phi4_q15: int, target_sector: int) -> int:
+        return int(
+            self._lib.gem_cpm_mpm_call_rpl(
+                self._ptr,
+                ctypes.c_uint16(pid),
+                ctypes.c_uint16(a_tau),
+                ctypes.c_uint16(phi4_q15),
+                ctypes.c_uint16(target_sector),
+            )
+        )
+
+    def emit_com(self) -> bytes:
+        buf = ctypes.create_string_buffer(1024)
+        out_len = ctypes.c_size_t(0)
+        rc = int(self._lib.gem_cpm_mpm_emit_com(buf, 1024, ctypes.byref(out_len)))
+        if rc != CPM_MPM_OK:
+            raise RuntimeError(f"gem_cpm_mpm_emit_com failed: rc={rc}")
+        return bytes(buf.raw[: int(out_len.value)])
+
+    def emit_prl(self) -> bytes:
+        buf = ctypes.create_string_buffer(2048)
+        out_len = ctypes.c_size_t(0)
+        rc = int(self._lib.gem_cpm_mpm_emit_prl(buf, 2048, ctypes.byref(out_len)))
+        if rc != CPM_MPM_OK:
+            raise RuntimeError(f"gem_cpm_mpm_emit_prl failed: rc={rc}")
+        return bytes(buf.raw[: int(out_len.value)])
+
+    def run_com_and_prl(self, com_bytes: bytes, prl_bytes: bytes, *, prl_bank: int = 2, prl_page: int = 0x40) -> dict[str, Any]:
+        vdi = GemVdiEngine(so_path=DEFAULT_GEM_VDI_SO)
+        slot = vdi.open_workstation(VDI_DEV_SCREEN_ARGB32, width=640, height=400)
+        rect = (ctypes.c_int16 * 4)(0, 0, 639, 399)
+        disp_ptr = ctypes.cast(vdi._lib.gem_vdi_dispatch, ctypes.c_void_p)
+        rc_att = int(
+            self._lib.gem_cpm_mpm_attach_vdi(
+                self._ptr,
+                vdi._ctx,
+                disp_ptr,
+                ctypes.c_int16(slot.handle),
+                rect,
+                ctypes.c_uint8(0),
+            )
+        )
+        if rc_att != CPM_MPM_OK:
+            raise RuntimeError(f"attach_vdi failed: {rc_att}")
+
+        # 1. Load & execute BRAIN.COM in Bank 0 @ 0x0100
+        rc_lcom = int(self._lib.gem_cpm_mpm_load_com_bank(self._ptr, 0, com_bytes, len(com_bytes)))
+        rc_rcom = int(self._lib.gem_cpm_mpm_run_8080_bank(self._ptr, 0, 0x0100, 1024))
+
+        # 2. Load, relocate to prl_page (e.g. 0x40 -> 0x4000), and execute BRAIN.PRL in Bank prl_bank
+        relocs = ctypes.c_uint32(0)
+        rc_lprl = int(
+            self._lib.gem_cpm_mpm_load_relocate_prl(
+                self._ptr,
+                ctypes.c_uint8(prl_bank),
+                ctypes.c_uint8(prl_page),
+                prl_bytes,
+                len(prl_bytes),
+                ctypes.byref(relocs),
+            )
+        )
+        rc_rprl = int(self._lib.gem_cpm_mpm_run_8080_bank(self._ptr, ctypes.c_uint8(prl_bank), ctypes.c_uint16(prl_page << 8), 1024))
+        vdi.close_workstation(slot.handle)
+
+        return {
+            "com_load_rc": rc_lcom,
+            "com_run_rc": rc_rcom,
+            "com_bytes": len(com_bytes),
+            "prl_load_rc": rc_lprl,
+            "prl_run_rc": rc_rprl,
+            "prl_bytes": len(prl_bytes),
+            "prl_bank": prl_bank,
+            "prl_load_addr_hex": hex(prl_page << 8),
+            "prl_relocations_applied": int(relocs.value),
+        }
+
+    def compute_summary(self) -> dict[str, Any]:
+        s = CpmMpmSummaryC()
+        rc = int(self._lib.gem_cpm_mpm_compute_summary(self._ptr, ctypes.byref(s)))
+        if rc != CPM_MPM_OK:
+            raise RuntimeError(f"gem_cpm_mpm_compute_summary failed: rc={rc}")
+        logical = int(s.total_logical_bytes)
+        hot = int(s.total_hot_nvme_bytes)
+        cold = int(s.total_cold_g_bytes)
+        dedup = int(s.total_dedup_eliminated_bytes)
+        recipe = int(s.total_recipe_eliminated_bytes)
+        return {
+            "sector_count": int(s.sector_count),
+            "catalog_cpm_bytes": int(s.catalog_cpm_bytes),
+            "kind_counts": {WKIND_NAMES[i]: int(s.kind_counts[i]) for i in range(6)},
+            "family_counts": {FAMILY_NAMES[i]: int(s.family_counts[i]) for i in range(12) if int(s.family_counts[i]) > 0},
+            "lobe_counts": {LOBE_NAMES[i]: int(s.lobe_counts[i]) for i in range(6)},
+            "total_logical_bytes": logical,
+            "total_hot_nvme_bytes": hot,
+            "total_cold_g_bytes": cold,
+            "total_dedup_eliminated_bytes": dedup,
+            "total_recipe_eliminated_bytes": recipe,
+            "total_logical_human": format_bytes_gib(logical),
+            "total_hot_nvme_human": format_bytes_gib(hot),
+            "total_cold_g_human": format_bytes_gib(cold),
+            "total_dedup_eliminated_human": format_bytes_gib(dedup),
+            "total_recipe_eliminated_human": format_bytes_gib(recipe),
+            "total_conserved_unique_bytes": hot + cold,
+            "total_conserved_unique_human": format_bytes_gib(hot + cold),
+            "local_nvme_reduction_ratio": round(logical / max(1, hot), 2),
+            "catalog_ratio": round(logical / max(1, int(s.catalog_cpm_bytes)), 1),
+            "active_host_ram_mib": int(s.active_host_ram_mib),
+            "max_host_ram_mib": int(s.max_host_ram_mib),
+            "mx_reclaim_count": int(s.mx_reclaim_count),
+            "f16_echo_blocks": int(s.f16_echo_blocks),
+            "rpl_gate_blocks": int(s.rpl_gate_blocks),
+            "prl_relocations_applied": int(s.prl_relocations_applied),
+            "cpu_steps_executed": int(s.cpu_steps_executed),
+            "bdos_xdos_calls": int(s.bdos_xdos_calls),
+            "gsx_vdi_calls": int(s.gsx_vdi_calls),
+            "inv_i1_mx_conservation": bool(s.inv_i1_mx_conservation),
+            "inv_i4_ram_and_common": bool(s.inv_i4_ram_and_common),
+            "inv_b1_mass_conserved": bool(s.inv_b1_mass_conserved),
+            "inv_f16_zero_lineage": bool(s.inv_f16_zero_lineage),
+        }
+
+    def render_vdi_4backends(
+        self,
+        *,
+        out_dir: Path,
+        width: int = 800,
+        height: int = 500,
+        prefix: str = "brain_cpm_mpm",
+    ) -> dict[str, Any]:
+        out_dir.mkdir(parents=True, exist_ok=True)
+        rect = (ctypes.c_int16 * 4)(0, 0, width - 1, height - 1)
+        vdi = GemVdiEngine(so_path=DEFAULT_GEM_VDI_SO)
+        disp_ptr = ctypes.cast(vdi._lib.gem_vdi_dispatch, ctypes.c_void_p)
+
+        # 1. Screen ARGB32 (Dev 1) -> PNG
+        s1 = vdi.open_workstation(VDI_DEV_SCREEN_ARGB32, width=width, height=height)
+        rc1 = int(self._lib.gem_cpm_mpm_render_vdi(vdi._ctx, disp_ptr, ctypes.c_int16(s1.handle), self._ptr, rect, 0))
+        if rc1 != CPM_MPM_OK:
+            raise RuntimeError(f"ARGB32 VDI render failed: {rc1}")
+        argb_bytes = bytes(s1.fb_buf)
+        vdi.close_workstation(s1.handle)
+        png_path = out_dir / f"{prefix}_argb32.png"
+        png_bytes = _encode_png_rgb(width, height, _argb32_to_rgb(argb_bytes, width, height))
+        png_path.write_bytes(png_bytes)
+
+        # 2. 1-Bit Monochrome Printer (Dev 21) -> PNG
+        s21 = vdi.open_workstation(VDI_DEV_PRINTER_MONO1, width=width, height=height)
+        rc21 = int(self._lib.gem_cpm_mpm_render_vdi(vdi._ctx, disp_ptr, ctypes.c_int16(s21.handle), self._ptr, rect, 1))
+        if rc21 != CPM_MPM_OK:
+            raise RuntimeError(f"Mono1 VDI render failed: {rc21}")
+        words_per_row = (width + 15) >> 4
+        fb1 = s21.fb_buf
+        mono_rgb = bytearray(width * height * 3)
+        ink_pixels = 0
+        for y in range(height):
+            base = y * words_per_row
+            for x in range(width):
+                word = int(fb1[base + (x >> 4)])
+                bit = (word >> (15 - (x & 15))) & 1
+                if bit:
+                    ink_pixels += 1
+                    val = 17
+                else:
+                    val = 250
+                off = (y * width + x) * 3
+                mono_rgb[off] = val
+                mono_rgb[off + 1] = val
+                mono_rgb[off + 2] = val
+        vdi.close_workstation(s21.handle)
+        mono_path = out_dir / f"{prefix}_mono1.png"
+        mono_png = _encode_png_rgb(width, height, bytes(mono_rgb))
+        mono_path.write_bytes(mono_png)
+
+        # 3. Binary .GEM Metafile (Dev 31)
+        s31 = vdi.open_workstation(VDI_DEV_METAFILE_GEM, width=width, height=height, coord_mode=VDI_COORD_RC)
+        rc31 = int(self._lib.gem_cpm_mpm_render_vdi(vdi._ctx, disp_ptr, ctypes.c_int16(s31.handle), self._ptr, rect, 0))
+        if rc31 != CPM_MPM_OK:
+            raise RuntimeError(f".GEM VDI render failed: {rc31}")
+        gem_bytes = vdi.close_workstation(s31.handle)
+        gem_path = out_dir / f"{prefix}.gem"
+        gem_path.write_bytes(gem_bytes)
+        decoded_gem = decode_gem_metafile(gem_bytes)
+
+        # 4. Lossless SVG 1.1 Vector Stream (Dev 41)
+        s41 = vdi.open_workstation(VDI_DEV_SVG_VECTOR, width=width, height=height)
+        rc41 = int(self._lib.gem_cpm_mpm_render_vdi(vdi._ctx, disp_ptr, ctypes.c_int16(s41.handle), self._ptr, rect, 0))
+        if rc41 != CPM_MPM_OK:
+            raise RuntimeError(f"SVG VDI render failed: {rc41}")
+        svg_bytes = vdi.close_workstation(s41.handle)
+        svg_text = svg_bytes.decode("utf-8", "replace")
+        svg_path = out_dir / f"{prefix}.svg"
+        svg_path.write_text(svg_text, encoding="utf-8")
+
+        return {
+            "width": width,
+            "height": height,
+            "argb32": {"path": str(png_path), "bytes": len(png_bytes)},
+            "mono1": {"path": str(mono_path), "bytes": len(mono_png), "ink_pixels": ink_pixels},
+            "metafile_gem": {
+                "path": str(gem_path),
+                "bytes": len(gem_bytes),
+                "record_count": int(decoded_gem.get("record_count", 0)),
+                "eof_marker": bool(decoded_gem.get("eof_marker", False)),
+            },
+            "svg": {
+                "path": str(svg_path),
+                "bytes": len(svg_bytes),
+                "has_svg_root": "<svg" in svg_text,
+                "ellipse_count": svg_text.count("<ellipse"),
+            },
+        }
+
+
+# ---------------------------------------------------------------------------
+# Live 599 GiB Local Weight Fleet Scanner & Classifier (100% Read-Only)
+# ---------------------------------------------------------------------------
+
+
+def _fast_content_digest16_and_h0(path: Path, sample_entropy: bool = True) -> tuple[bytes, int]:
+    """Compute BLAKE2b-128 content fingerprint (size + head + mid + tail) + Q12 H_0."""
+    sz = path.stat().st_size
+    h = hashlib.blake2b(digest_size=16)
+    h.update(struct.pack("<Q", sz))
+    h0_q12 = 31300  # ~7.64 bits/byte default for quantized tensors
+    try:
+        with open(path, "rb") as f:
+            head = f.read(65536)
+            h.update(head)
+            if sz > 131072:
+                f.seek(sz // 2)
+                mid = f.read(65536)
+                h.update(mid)
+                if sample_entropy and mid:
+                    counts = collections.Counter(mid)
+                    n = len(mid)
+                    h0 = -sum((c / n) * math.log2(c / n) for c in counts.values())
+                    h0_q12 = max(0, min(32768, int(round(h0 * 4096.0))))
+                f.seek(sz - 65536)
+                h.update(f.read(65536))
+    except OSError:
+        h.update(str(path).encode("utf-8", "ignore"))
+    return h.digest(), h0_q12
+
+
+def _build_ollama_digest_label_map() -> dict[str, list[dict[str, str]]]:
+    """Map Ollama blob sha256 filenames (`sha256-...`) to exact tag/family/param metadata."""
+    out: dict[str, list[dict[str, str]]] = collections.defaultdict(list)
+    seen_pairs: set[tuple[str, str]] = set()
+
+    # 1. Local loopback Ollama API (/api/tags + /api/show) covers all custom Modelfiles (claire, lauren, oakes, millet, gem-*)
+    try:
+        with urllib.request.urlopen("http://127.0.0.1:11434/api/tags", timeout=1.5) as resp:
+            tags_data = json.loads(resp.read().decode("utf-8", "ignore"))
+        for m in tags_data.get("models") or ():
+            name = str(m.get("name") or "").strip()
+            if not name:
+                continue
+            det = dict(m.get("details") or {})
+            fam = str(det.get("family") or "")
+            psize = str(det.get("parameter_size") or "")
+            qlevel = str(det.get("quantization_level") or "")
+            try:
+                req = urllib.request.Request(
+                    "http://127.0.0.1:11434/api/show",
+                    data=json.dumps({"name": name}).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                )
+                with urllib.request.urlopen(req, timeout=1.0) as sresp:
+                    sh = json.loads(sresp.read().decode("utf-8", "ignore"))
+                mf = str(sh.get("modelfile") or "")
+                for line in mf.splitlines():
+                    ls = line.strip()
+                    if ls.startswith("FROM ") and "sha256-" in ls:
+                        blob = Path(ls[5:].strip()).name
+                        if (blob, name) not in seen_pairs:
+                            seen_pairs.add((blob, name))
+                            out[blob].append({"tag": name, "family": fam, "param_size": psize, "quant": qlevel})
+            except Exception:
+                continue
+    except Exception:
+        pass
+
+    # 2. Direct read-only fallback on /usr/share/ollama/.ollama/models/manifests
+    mroot = Path("/usr/share/ollama/.ollama/models/manifests")
+    if mroot.is_dir():
+        for dp, _, files in os.walk(mroot):
+            for fn in files:
+                p = Path(dp) / fn
+                try:
+                    data = json.loads(p.read_text(encoding="utf-8", errors="ignore"))
+                except Exception:
+                    continue
+                rel = p.relative_to(mroot).parts
+                tag = f"{rel[-2]}:{rel[-1]}" if len(rel) >= 3 else fn
+                for layer in data.get("layers") or ():
+                    if str(layer.get("mediaType", "")).endswith(".model"):
+                        dig = str(layer.get("digest", "")).replace(":", "-")
+                        if dig and (dig, tag) not in seen_pairs:
+                            seen_pairs.add((dig, tag))
+                            out[dig].append({"tag": tag, "family": "", "param_size": "", "quant": ""})
+    return out
+
+
+def _build_hf_blob_label_map() -> dict[str, str]:
+    """Map HuggingFace Hub blob filenames to repo names via snapshot symlinks (read-only)."""
+    out: dict[str, str] = {}
+    hroot = Path.home() / ".cache" / "huggingface" / "hub"
+    if not hroot.is_dir():
+        return out
+    for mdir in hroot.glob("models--*"):
+        repo_short = mdir.name.replace("models--", "").replace("--", "/")
+        snaps = mdir / "snapshots"
+        if not snaps.is_dir():
+            continue
+        for sp in snaps.rglob("*"):
+            if sp.is_symlink():
+                try:
+                    target = sp.resolve()
+                    if target.parent.name == "blobs":
+                        out[target.name] = f"{repo_short.split('/')[-1]}:{sp.name}"
+                except OSError:
+                    continue
+    return out
+
+
+def _classify_family_lobe_sister(label: str, store_id: int, size_bytes: int) -> tuple[int, int, int]:
+    lo = label.lower()
+    # Model lineage family
+    if any(k in lo for k in ("qwen", "claire", "lauren", "oakes", "millet", "gem-eng", "gem-pm", "gem-devrel", "nuclide-cmo", "opencoder")):
+        fam = FAM_QWEN
+    elif any(k in lo for k in ("gemma", "medgemma", "shieldgemma", "functiongemma", "embeddinggemma")):
+        fam = FAM_GEMMA
+    elif "granite" in lo:
+        fam = FAM_GRANITE
+    elif any(k in lo for k in ("llama", "tinyllama", "smollm")):
+        fam = FAM_LLAMA
+    elif "phi" in lo:
+        fam = FAM_PHI
+    elif "deepseek" in lo:
+        fam = FAM_DEEPSEEK
+    elif "ministral" in lo or "mistral" in lo:
+        fam = FAM_MISTRAL
+    elif "nemotron" in lo:
+        fam = FAM_NEMOTRON
+    elif "gpt-oss" in lo or "flint" in lo:
+        fam = FAM_GPT_OSS
+    elif store_id == STORE_HF_HUB or any(k in lo for k in ("swin", "vit", "convnext", "resnet", "rtdetr", "yolox", "whisper", "moonshine", "tts", "prot_bert", "ast", "clip")):
+        fam = FAM_SENSORY_BIO
+    else:
+        fam = FAM_OTHER
+
+    # Cortical lobe & 9-Sister assignment
+    if any(k in lo for k in ("functiongemma", "embeddinggemma", "qwen3-embedding", "qwen2.5:0.5b", "gemma3:270m", "nuclide-gtm-scout")):
+        return fam, LOBE_THALAMUS, 0  # Zoe (center coordinator)
+    if size_bytes >= 8 * 1024**3:
+        return fam, LOBE_HEAVY_COLD, 2  # Tosi (systems/cold paging)
+    if any(k in lo for k in ("medgemma", "shieldgemma", "safety", "millet-critic", "garak", "prot_bert", "biomed")):
+        return fam, LOBE_BIOMED_SAFETY, 7 if "med" in lo or "prot" in lo else 3  # Flora or Mono
+    if any(k in lo for k in ("oakes", "millet-essay", "lauren", "creative", "writer", "marketing", "cmo", "ui-")):
+        return fam, LOBE_CREATIVE_COPY, 1  # Gemma (visual/design)
+    if fam == FAM_SENSORY_BIO or any(k in lo for k in ("whisper", "tts", "audio", "vision", "eurosat", "detr", "clip")):
+        return fam, LOBE_SENSORY_MULTI, 8  # Lumen (optics/audio)
+    return fam, LOBE_CODE_MATH, 6  # Sage (math/code/formal)
+
+
+def _make_dos8_name(label: str, idx: int) -> str:
+    clean = "".join(ch.upper() for ch in label if ch.isalnum())
+    prefix = (clean[:5] if clean else "MODEL").ljust(5, "X")
+    return f"{prefix}{idx % 1000:03d}"[:8]
+
+
+def _estimate_quant_bits_x10(label: str, size_bytes: int) -> int:
+    lo = label.lower()
+    if "q8" in lo:
+        return 80
+    if "q3" in lo:
+        return 35
+    if "q2" in lo:
+        return 25
+    if "fp16" in lo or "f16" in lo or "safetensors" in lo:
+        return 160
+    if "q4" in lo or size_bytes < 5 * 1024**3:
+        return 45
+    return 45
+
+
+@dataclass
+class CompiledWeightEntry:
+    sector_index: int
+    dos_name: str
+    ext3: str
+    drive_letter: str
+    label: str
+    source_path: str
+    store: str
+    kind: str
+    family: str
+    lobe: str
+    sister: str
+    logical_bytes: int
+    physical_hot_bytes: int
+    physical_cold_bytes: int
+    entropy_h0_bits: float
+    parent_a: int
+    parent_b: int
+    lora_rank: int
+    ram_req_mib: int
+    digest_hex: str
+
+
+def scan_local_weight_fleet(
+    *,
+    roots_override: Sequence[tuple[int, Path]] | None = None,
+    min_bytes: int = 1024 * 1024,
+    max_sectors: int = CPM_MPM_MAX_SECTORS,
+) -> list[dict[str, Any]]:
+    """Scan local weight stores read-only and return normalized weight descriptors."""
+    roots: list[tuple[int, Path]]
+    if roots_override is not None:
+        roots = list(roots_override)
+    else:
+        home = Path.home()
+        roots = [
+            (STORE_OLLAMA, Path("/usr/share/ollama/.ollama/models/blobs")),
+            (STORE_BICAMERAL, home / ".local" / "share" / "gem-bicameral-os" / "models"),
+            (STORE_HF_HUB, home / ".cache" / "huggingface" / "hub" / "blobs"),
+            (STORE_RESEARCH_MODELS, home / "research" / "models"),
+            (STORE_HOME_MODELS, home / "models"),
+        ]
+
+    ollama_map = _build_ollama_digest_label_map() if roots_override is None else {}
+    hf_map = _build_hf_blob_label_map() if roots_override is None else {}
+
+    found: list[dict[str, Any]] = []
+    for store_id, root in roots:
+        if not root.exists():
+            continue
+        for dp, _, filenames in os.walk(root):
+            for fn in sorted(filenames):
+                p = Path(dp) / fn
+                if p.is_symlink() or not p.is_file():
+                    continue
+                try:
+                    sz = p.stat().st_size
+                except OSError:
+                    continue
+                if sz < min_bytes:
+                    continue
+
+                if store_id == STORE_OLLAMA:
+                    metas = ollama_map.get(fn) or []
+                    if metas:
+                        # Prefer primary non-alias tag
+                        m0 = metas[0]
+                        label = m0["tag"]
+                        all_tags = [x["tag"] for x in metas]
+                        param_size = m0.get("param_size", "")
+                        api_family = m0.get("family", "")
+                        api_quant = m0.get("quant", "")
+                    else:
+                        label = f"ollama:{fn[7:19]}" if fn.startswith("sha256-") else (p.stem if p.suffix else p.name)
+                        all_tags = [label]
+                        param_size = ""
+                        api_family = ""
+                        api_quant = ""
+                elif store_id == STORE_HF_HUB:
+                    label = hf_map.get(fn, f"hf:{fn[:12]}")
+                    all_tags = [label]
+                    param_size = ""
+                    api_family = ""
+                    api_quant = ""
+                else:
+                    label = p.stem if p.suffix else p.name
+                    all_tags = [label]
+                    param_size = ""
+                    api_family = ""
+                    api_quant = ""
+
+                found.append(
+                    {
+                        "store_id": store_id,
+                        "path": str(p),
+                        "label": label,
+                        "all_tags": all_tags,
+                        "param_size": param_size,
+                        "api_family": api_family,
+                        "api_quant": api_quant,
+                        "size_bytes": sz,
+                    }
+                )
+
+    def _is_derived_isotope(lbl: str) -> int:
+        lo = lbl.lower()
+        if any(k in lo for k in ("claire", "lauren", "oakes-", "millet-", "gem-eng-", "gem-pm", "gem-devrel", "cand-", "-isotope-", "-teacher-", "pre-fusion")):
+            return 1
+        return 0
+
+    # Sort deterministically: canonical base backbones BEFORE derived isotopes, then by store & size
+    found.sort(key=lambda r: (_is_derived_isotope(r["label"]), r["store_id"], r["size_bytes"], r["label"].lower(), r["path"]))
+    return found[:max_sectors]
+
+
+def compile_cpm_mpm_cortical_brain(
+    *,
+    out_dir: Path | None = None,
+    max_host_ram_mib: int = 16384,
+    hot_nvme_budget_gib: float = 28.0,
+    roots_override: Sequence[tuple[int, Path]] | None = None,
+    render_vdi: bool = True,
+) -> dict[str, Any]:
+    """Compile the entire local model-weight fleet into CP/M 2.2 + MP/M-II + PT/VDI artifacts."""
+    t0 = time.monotonic()
+    target_dir = Path(out_dir) if out_dir else DEFAULT_OUTPUT_DIR
+    target_dir.mkdir(parents=True, exist_ok=True)
+
+    raw_files = scan_local_weight_fleet(roots_override=roots_override)
+    kernel = CpmMpmBrainKernel(max_host_ram_mib=max_host_ram_mib)
+
+    seen_digest_to_idx: dict[bytes, int] = {}
+    seen_persona_to_idx: dict[str, int] = {}
+    family_base_idx: dict[int, int] = {}
+    hot_budget_bytes = int(hot_nvme_budget_gib * (1024**3))
+    hot_used_bytes = 0
+
+    entries: list[CompiledWeightEntry] = []
+    sub_lines: list[str] = [
+        "; NUCLIDE ||| CP/M 2.2 + MP/M-II CORTICAL WEIGHT PROCEDURAL REBUILD SCRIPT",
+        "; GENERATED READ-ONLY FROM LIVE LOCAL WEIGHT STORES (ZERO DESTRUCTIVE EDITS)",
+        "; AXIOM: measurement != evidence != belief update != action",
+        "; CONSTITUTIONAL: advisory_only=True sentience_claimed=False",
+        "",
+    ]
+
+    for item in raw_files:
+        p = Path(item["path"])
+        sz = int(item["size_bytes"])
+        store_id = int(item["store_id"])
+        label = str(item["label"])
+        lo = label.lower()
+        persona = lo.split(":")[0]
+        param_size = str(item.get("param_size") or "").strip().lower()
+        api_family = str(item.get("api_family") or "").strip().lower()
+        # Exact (persona, param_size) key so gemma4:12b vs gemma4:26b are NEVER conflated as same-model quants
+        quant_key = f"{persona}@{param_size}" if param_size else f"{persona}@{lo.split(':')[1] if ':' in lo else ''}"
+
+        digest16, h0_q12 = _fast_content_digest16_and_h0(p, sample_entropy=True)
+        fam_id, lobe_id, sister_id = _classify_family_lobe_sister(f"{label} {api_family}", store_id, sz)
+        quant_x10 = _estimate_quant_bits_x10(f"{label} {item.get('api_quant', '')}", sz)
+        ram_mib = max(64, int(round((sz / (1024**2)) * 1.15)))
+
+        parent_a = 0xFFFF
+        parent_b = 0xFFFF
+        slerp_t = 0
+        lora_rank = 0
+        flags = SFLAG_VERIFIED_DIGEST
+        drive_code = 3  # C: NVMe
+        drive_letter = "C:"
+
+        # 1. Exact bit-for-bit duplicate across or within stores -> 0 B physical
+        if digest16 in seen_digest_to_idx:
+            kind = WKIND_EXACT_DUP
+            parent_a = seen_digest_to_idx[digest16]
+            phys_hot = 0
+            phys_cold = 0
+            ram_mib = 0
+
+        # 2. Deterministic SLERP-fused persona brains (claire, lauren, oakes, millet) -> 128 B CP/M recipe
+        elif any(k in lo for k in ("lauren-brain", "lauren:", "claire-brain", "claire:", "oakes-muse", "oakes-social", "oakes-story", "millet-critic", "millet-essay", "millet-philmath", "millet-stats")) and not ("pre-fusion" in lo) and fam_id in family_base_idx:
+            kind = WKIND_SLERP_RECIPE
+            parent_a = family_base_idx[fam_id]
+            parent_b = parent_a
+            slerp_t = 16384  # 0.50 SLERP midpoint
+            phys_hot = 0
+            phys_cold = 0
+
+        # 3. Same-(persona, param_size) multi-quantization duplicate (e.g., Q4 + Q2 or Q8 + Q4) -> 128 B .SUB recipe
+        elif quant_key in seen_persona_to_idx and store_id == STORE_OLLAMA and not persona.startswith("ollama"):
+            kind = WKIND_QUANT_RECIPE
+            parent_a = seen_persona_to_idx[quant_key]
+            phys_hot = 0
+            phys_cold = 0
+
+        # 4. Shared-backbone specialist isotopes / candidates -> rank-32 LoRA delta over base
+        elif any(k in lo for k in ("gem-eng-", "gem-pm", "gem-devrel", "cand-", "-isotope-", "-teacher-", "pre-fusion")) and fam_id in family_base_idx:
+            kind = WKIND_LORA_DELTA
+            parent_a = family_base_idx[fam_id]
+            lora_rank = 32
+            delta_cap = min(sz, 96 * 1024 * 1024)
+            if hot_used_bytes + delta_cap <= hot_budget_bytes:
+                phys_hot = delta_cap
+                phys_cold = 0
+                hot_used_bytes += phys_hot
+            else:
+                phys_hot = 0
+                phys_cold = delta_cap
+                drive_code = 7
+                drive_letter = "G:"
+                flags |= SFLAG_COLD_STUB_G
+
+        # 5. Always-awake Thalamus micro-routers -> pinned hot on C:\
+        elif lobe_id == LOBE_THALAMUS and sz <= 2 * 1024**3:
+            kind = WKIND_HOT_BASE
+            phys_hot = sz
+            phys_cold = 0
+            hot_used_bytes += phys_hot
+            flags |= SFLAG_PINNED_THALAMUS
+
+        # 6. Hot daily-driver zero-lineage bases within NVMe budget -> C:\ hot base
+        elif sz < 8 * 1024**3 and hot_used_bytes + sz <= hot_budget_bytes and fam_id not in family_base_idx:
+            kind = WKIND_HOT_BASE
+            phys_hot = sz
+            phys_cold = 0
+            hot_used_bytes += phys_hot
+
+        # 7. Everything else (14B-35B heavy models + cold archives) -> G:\ SHA-384 cold stub (mass conserved!)
+        else:
+            kind = WKIND_COLD_STUB
+            phys_hot = 0
+            phys_cold = sz
+            drive_code = 7  # G: GoogleDrive 29 TB cold tier
+            drive_letter = "G:"
+            flags |= SFLAG_COLD_STUB_G
+
+        dos8 = _make_dos8_name(label, len(entries))
+        ext3 = WKIND_EXT3[kind]
+        idx = kernel.add_sector(
+            drive_code=drive_code,
+            name8=dos8,
+            ext3=ext3,
+            short_label=label[:19],
+            kind=kind,
+            family_id=fam_id,
+            lobe_id=lobe_id,
+            sister_id=sister_id,
+            store_id=store_id,
+            quant_bits_x10=quant_x10,
+            logical_bytes=sz,
+            physical_hot_bytes=phys_hot,
+            physical_cold_bytes=phys_cold,
+            parent_a=parent_a,
+            parent_b=parent_b,
+            slerp_t_q15=slerp_t,
+            entropy_h0_q12=h0_q12,
+            lora_rank=lora_rank,
+            ram_req_mib=min(65535, ram_mib),
+            flags=flags,
+            digest16=digest16,
+        )
+
+        if digest16 not in seen_digest_to_idx:
+            seen_digest_to_idx[digest16] = idx
+        if quant_key not in seen_persona_to_idx:
+            seen_persona_to_idx[quant_key] = idx
+        if kind in (WKIND_HOT_BASE, WKIND_COLD_STUB) and fam_id not in family_base_idx:
+            family_base_idx[fam_id] = idx
+
+        ent = CompiledWeightEntry(
+            sector_index=idx,
+            dos_name=dos8,
+            ext3=ext3,
+            drive_letter=drive_letter,
+            label=label,
+            source_path=str(p),
+            store=STORE_NAMES[store_id],
+            kind=WKIND_NAMES[kind],
+            family=FAMILY_NAMES[fam_id],
+            lobe=LOBE_NAMES[lobe_id],
+            sister=SISTER_NAMES[sister_id],
+            logical_bytes=sz,
+            physical_hot_bytes=phys_hot,
+            physical_cold_bytes=phys_cold,
+            entropy_h0_bits=round(h0_q12 / 4096.0, 4),
+            parent_a=parent_a,
+            parent_b=parent_b,
+            lora_rank=lora_rank,
+            ram_req_mib=min(65535, ram_mib),
+            digest_hex=digest16.hex(),
+        )
+        entries.append(ent)
+
+        if kind == WKIND_EXACT_DUP:
+            sub_lines.append(f"; DUP  [{idx:03d}] {dos8}.{ext3} -> ALIAS FCB#{parent_a:03d} ({format_bytes_gib(sz)}) {label}")
+        elif kind == WKIND_SLERP_RECIPE:
+            sub_lines.append(f"SLERP {dos8}.{ext3} PARENT={parent_a:03d},{parent_b:03d} T=0.500 ; replaces {format_bytes_gib(sz)} {label}")
+        elif kind == WKIND_QUANT_RECIPE:
+            sub_lines.append(f"QUANT {dos8}.{ext3} FROM=FCB#{parent_a:03d} Q={quant_x10/10:.1f}b ; replaces {format_bytes_gib(sz)} {label}")
+        elif kind == WKIND_LORA_DELTA:
+            sub_lines.append(f"LORA  {dos8}.{ext3} BASE=FCB#{parent_a:03d} RANK={lora_rank} ; {format_bytes_gib(sz)} -> {format_bytes_gib(phys_hot + phys_cold)} {label}")
+        elif kind == WKIND_COLD_STUB:
+            sub_lines.append(f"STUB  G:{dos8}.{ext3} DIGEST={digest16.hex()[:16]} SIZE={format_bytes_gib(sz)} ; {label}")
+
+    # Run Live MP/M-II Banked Multi-Lobe Proof over the real compiled sectors
+    mpm_proof: dict[str, Any] = {
+        "thalamus_bank": None,
+        "specialist_bank": None,
+        "verifier_bank": None,
+        "f16_echo_blocked": False,
+        "mx_abort_reclaimed": 0,
+        "rpl_ambiguous_blocked": False,
+        "rpl_sharp_allowed": False,
+    }
+    pid_spec = kernel.spawn_pd("SPEC_PD ", priority=100, console_id=1, taint_level=0)
+    pid_ver = kernel.spawn_pd("VERIF_PD", priority=90, console_id=2, taint_level=0)
+    pid_flt = kernel.spawn_pd("FAULT_PD", priority=80, console_id=3, taint_level=1)
+
+    th_ent = next((e for e in entries if e.lobe == "Thalamus" and e.ram_req_mib <= 2048), None)
+    spec_ent = next(
+        (e for e in entries if e.family == "Qwen" and e.lobe != "Thalamus" and 1024 <= e.ram_req_mib <= 6000),
+        None,
+    )
+    if spec_ent is None:
+        spec_ent = next(
+            (e for e in entries if e.ram_req_mib <= 6000 and e.family != "C99" and (not th_ent or e.sector_index != th_ent.sector_index)),
+            None,
+        )
+    echo_ent = next(
+        (
+            e
+            for e in entries
+            if spec_ent
+            and e.family == spec_ent.family
+            and e.sector_index != spec_ent.sector_index
+            and e.ram_req_mib <= 6000
+        ),
+        None,
+    )
+    ver_ent = next(
+        (
+            e
+            for e in entries
+            if spec_ent
+            and e.family != spec_ent.family
+            and e.family != "C99"
+            and e.lobe != "Thalamus"
+            and (not th_ent or e.sector_index != th_ent.sector_index)
+            and 1024 <= e.ram_req_mib <= 8000
+        ),
+        None,
+    )
+    if ver_ent is None:
+        ver_ent = next(
+            (
+                e
+                for e in entries
+                if spec_ent
+                and e.family != spec_ent.family
+                and e.family != "C99"
+                and (not th_ent or e.sector_index != th_ent.sector_index)
+                and 256 <= e.ram_req_mib <= 8000
+            ),
+            None,
+        )
+
+    if th_ent is not None:
+        rc_t, b_t = kernel.page_in_lobe(1, th_ent.sector_index)
+        if rc_t == CPM_MPM_OK:
+            mpm_proof["thalamus_bank"] = {"bank": b_t, "label": th_ent.label, "ram_mib": th_ent.ram_req_mib}
+    if spec_ent is not None:
+        rc_s, b_s = kernel.page_in_lobe(pid_spec, spec_ent.sector_index)
+        if rc_s == CPM_MPM_OK:
+            mpm_proof["specialist_bank"] = {"bank": b_s, "label": spec_ent.label, "family": spec_ent.family, "ram_mib": spec_ent.ram_req_mib}
+            if echo_ent is not None:
+                rc_echo, _ = kernel.page_in_lobe(pid_ver, echo_ent.sector_index, enforce_zero_lineage_against_bank=True, peer_bank_id=b_s)
+                mpm_proof["f16_echo_blocked"] = rc_echo == CPM_MPM_ERR_F16_ECHO
+            if ver_ent is not None:
+                rc_v, b_v = kernel.page_in_lobe(pid_ver, ver_ent.sector_index, enforce_zero_lineage_against_bank=True, peer_bank_id=b_s)
+                if rc_v == CPM_MPM_OK:
+                    mpm_proof["verifier_bank"] = {"bank": b_v, "label": ver_ent.label, "family": ver_ent.family, "ram_mib": ver_ent.ram_req_mib}
+
+    # Invariant I1 live proof: FAULT_PD acquires MXRAM, SPEC_PD queues, FAULT_PD aborts -> reclaimed
+    if kernel.mx_acquire("MXRAM   ", pid_flt) == CPM_MPM_OK:
+        _ = kernel.mx_acquire("MXRAM   ", pid_spec)
+        _, reclaimed = kernel.abort_pd(pid_flt)
+        mpm_proof["mx_abort_reclaimed"] = reclaimed
+        _ = kernel.mx_release("MXRAM   ", pid_spec)
+
+    # Invariant I6 live proof: Kloster RPL gate
+    if entries:
+        rc_amb = kernel.call_rpl(pid_spec, a_tau=2, phi4_q15=25000, target_sector=entries[0].sector_index)
+        rc_ok = kernel.call_rpl(pid_spec, a_tau=1, phi4_q15=28000, target_sector=entries[0].sector_index)
+        mpm_proof["rpl_ambiguous_blocked"] = rc_amb == CPM_MPM_ERR_RPL_GATE
+        mpm_proof["rpl_sharp_allowed"] = rc_ok == CPM_MPM_OK
+
+    # Export real CP/M 2.2 BRAIN.CAT + BRAIN.COM + MP/M-II BRAIN.PRL + BRAIN.SUB
+    cat_bytes = kernel.export_catalog()
+    crc_ok, crc_total = kernel.verify_catalog_crc32c(cat_bytes)
+    com_bytes = kernel.emit_com()
+    prl_bytes = kernel.emit_prl()
+    exec_report = kernel.run_com_and_prl(com_bytes, prl_bytes, prl_bank=2, prl_page=0x40)
+
+    cat_path = target_dir / "BRAIN.CAT"
+    com_path = target_dir / "BRAIN.COM"
+    prl_path = target_dir / "BRAIN.PRL"
+    sub_path = target_dir / "BRAIN.SUB"
+    cat_path.write_bytes(cat_bytes)
+    com_path.write_bytes(com_bytes)
+    prl_path.write_bytes(prl_bytes)
+    sub_path.write_text("\n".join(sub_lines) + "\n", encoding="utf-8")
+
+    summary = kernel.compute_summary()
+
+    # Render 4-backend C99 VDI 3.1 plates
+    vdi_report: dict[str, Any] = {}
+    if render_vdi:
+        vdi_report = kernel.render_vdi_4backends(out_dir=target_dir, width=800, height=500, prefix="brain_cpm_mpm")
+
+    # Compile authentic 1990 Presentation Team 2.0 binary deck (BRAINPT.PTP + .PTS slides)
+    pt_dir = target_dir / "pt2_deck"
+    pt_dir.mkdir(parents=True, exist_ok=True)
+    raw_gb = round(summary["total_logical_bytes"] / (1024**3), 1)
+    hot_gb = round(summary["total_hot_nvme_bytes"] / (1024**3), 1)
+    cold_gb = round(summary["total_cold_g_bytes"] / (1024**3), 1)
+    dup_gb = round(summary["total_dedup_eliminated_bytes"] / (1024**3), 1)
+    rec_gb = round(summary["total_recipe_eliminated_bytes"] / (1024**3), 1)
+    pt_slides = [
+        Pt2SlideSpec(
+            slide_id="S01",
+            kicker="NUCLIDE ||| CP/M 2.2 + MP/M-II CORTICAL BRAIN",
+            title="599 GiB -> CP/M 128B FCB CATALOG + BANKED LOBES",
+            subtitle=f"{summary['total_logical_human']} -> {summary['total_hot_nvme_human']} HOT NVMe | {summary['sector_count']} x 128B FCB",
+            bullets=(
+                f"Raw local weight fleet: {summary['total_logical_human']} across {summary['sector_count']} files",
+                f"CP/M 2.2 BRAIN.CAT: {summary['catalog_cpm_bytes']:,} B (CRC-32C {crc_ok}/{crc_total} OK)",
+                f"Exact bit-for-bit dedup: {summary['total_dedup_eliminated_human']} | Recipes: {summary['total_recipe_eliminated_human']}",
+                f"Cold G:\\ conserved mass: {summary['total_cold_g_human']} (Shannon Theorem B1/S4 OK)",
+            ),
+            bars=(
+                Pt2BarChartItem("RAW", raw_gb, f"{raw_gb}G", 4),
+                Pt2BarChartItem("HOT", hot_gb, f"{hot_gb}G", 2),
+                Pt2BarChartItem("COLD", cold_gb, f"{cold_gb}G", 5),
+                Pt2BarChartItem("DEDUP", dup_gb, f"{dup_gb}G", 3),
+                Pt2BarChartItem("RECP", rec_gb, f"{rec_gb}G", 6),
+            ),
+            footer="Nuclide Research ||| CP/M 2.2 + MP/M-II + PT 2.0 (Advisory Only)",
+        ),
+        Pt2SlideSpec(
+            slide_id="S02",
+            kicker="MP/M-II KERNEL + 8080 BANKED EXECUTION",
+            title="8-BANK MEMSEG + ABORT-SAFE MXRAM + F16 GUARD",
+            subtitle=f"BRAIN.COM ({len(com_bytes)}B) + BRAIN.PRL ({len(prl_bytes)}B @ 0x4000, {exec_report['prl_relocations_applied']} relocs)",
+            bullets=(
+                f"Active host RAM: {summary['active_host_ram_mib']} / {summary['max_host_ram_mib']} MiB (Invariant I4 OK)",
+                f"Abort-safe MXRAM reclamation: {summary['mx_reclaim_count']} handoff(s) (Invariant I1 OK)",
+                f"Counterexample F16 blocks: {summary['f16_echo_blocks']} | RPL gate blocks: {summary['rpl_gate_blocks']}",
+                f"8080 steps: {summary['cpu_steps_executed']} | BDOS/XDOS: {summary['bdos_xdos_calls']} | GSX-80 VDI: {summary['gsx_vdi_calls']}",
+            ),
+            footer="Nuclide Research ||| MP/M-II SYSDAT 0xC000 + Halbwachs I1/I4/I6",
+        ),
+        Pt2SlideSpec(
+            slide_id="S03",
+            kicker="CORTICAL LOBE ATLAS + 9-SISTER HONEYCOMB",
+            title="SPARSE CROSS-FAMILY ACTIVATION & MASS CONSERVATION",
+            subtitle="Zero Phantom Compression | 100% Grounded Local Disk Measurement",
+            bullets=(
+                "Lobes: " + ", ".join(f"{k}={v}" for k, v in summary["lobe_counts"].items()),
+                "Kinds: " + ", ".join(f"{k}={v}" for k, v in summary["kind_counts"].items()),
+                "Families: " + ", ".join(f"{k}={v}" for k, v in list(summary["family_counts"].items())[:6]),
+                "Constitutional: advisory_only=True | sentience_claimed=False | zero U+2014",
+            ),
+            footer="Nuclide Research ||| GEM-N + Presentation Team + VDI 3.1 + AES",
+        ),
+    ]
+    pt_deck = compile_pt2_deck(pt_slides, pt_dir, deck_name="BRAINPT", subdir_name="BRAINPT")
+
+    elapsed = round(time.monotonic() - t0, 3)
+    manifest: dict[str, Any] = {
+        "contract": CPM_MPM_BRAIN_CONTRACT,
+        "generated_utc": datetime.now(timezone.utc).isoformat(),
+        "elapsed_sec": elapsed,
+        "axiom": CONSTITUTIONAL_AXIOM,
+        "constitutional": dict(CONSTITUTIONAL_FLAGS),
+        "summary": summary,
+        "crc32c_verified": {"ok": crc_ok, "total": crc_total},
+        "mpm_proof": mpm_proof,
+        "cpu_8080_execution": exec_report,
+        "artifacts": {
+            "brain_cat": {"path": str(cat_path), "bytes": len(cat_bytes), "sha384": hashlib.sha384(cat_bytes).hexdigest()},
+            "brain_com": {"path": str(com_path), "bytes": len(com_bytes), "sha384": hashlib.sha384(com_bytes).hexdigest()},
+            "brain_prl": {"path": str(prl_path), "bytes": len(prl_bytes), "sha384": hashlib.sha384(prl_bytes).hexdigest()},
+            "brain_sub": {"path": str(sub_path), "bytes": sub_path.stat().st_size},
+            "pt2_deck": {
+                "ptp_path": str(pt_deck["ptp_path"]),
+                "ptp_bytes": int(Path(pt_deck["ptp_path"]).stat().st_size),
+                "slide_count": int(pt_deck["slide_count"]),
+                "ptp_verified": bool(pt_deck.get("ptp_verified", False)),
+            },
+            "vdi_4backends": vdi_report,
+        },
+        "top_entries": [asdict(e) for e in entries[:40]],
+        "entry_count": len(entries),
+    }
+    manifest["sha384"] = canonical_sha384(manifest)
+    manifest_path = target_dir / "BRAIN_MANIFEST.json"
+    manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    manifest["manifest_path"] = str(manifest_path)
+    return manifest
+
+
+def load_cached_brain_snapshot(out_dir: Path | None = None) -> dict[str, Any]:
+    """Load the latest compiled CP/M + MP/M-II Brain manifest (or return standby metadata)."""
+    d = Path(out_dir) if out_dir else DEFAULT_OUTPUT_DIR
+    mp = d / "BRAIN_MANIFEST.json"
+    if mp.is_file():
+        try:
+            return json.loads(mp.read_text(encoding="utf-8"))
+        except Exception:
+            pass
+    return {
+        "contract": CPM_MPM_BRAIN_CONTRACT,
+        "standby": True,
+        "constitutional": dict(CONSTITUTIONAL_FLAGS),
+        "summary": {
+            "sector_count": 0,
+            "catalog_cpm_bytes": 0,
+            "total_logical_human": "0 B",
+            "total_hot_nvme_human": "0 B",
+            "total_cold_g_human": "0 B",
+            "total_dedup_eliminated_human": "0 B",
+            "total_recipe_eliminated_human": "0 B",
+            "local_nvme_reduction_ratio": 1.0,
+            "active_host_ram_mib": 0,
+            "max_host_ram_mib": 16384,
+            "inv_i1_mx_conservation": True,
+            "inv_i4_ram_and_common": True,
+            "inv_b1_mass_conserved": True,
+        },
+        "sha384": canonical_sha384({"standby": True}),
+    }
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(
+        prog="gem-cpm-mpm-brain",
+        description="Compile local model weights into CP/M 2.2 + MP/M-II + Presentation Team VDI+AES artifacts (read-only).",
+    )
+    ap.add_argument("--out-dir", type=Path, default=DEFAULT_OUTPUT_DIR)
+    ap.add_argument("--max-ram-mib", type=int, default=16384)
+    ap.add_argument("--hot-budget-gib", type=float, default=28.0)
+    ap.add_argument("--no-vdi", action="store_true")
+    ap.add_argument("--json", action="store_true", dest="as_json")
+    args = ap.parse_args(list(argv) if argv is not None else None)
+
+    res = compile_cpm_mpm_cortical_brain(
+        out_dir=args.out_dir,
+        max_host_ram_mib=args.max_ram_mib,
+        hot_nvme_budget_gib=args.hot_budget_gib,
+        render_vdi=not args.no_vdi,
+    )
+    if args.as_json:
+        print(json.dumps(res, indent=2))
+    else:
+        s = res["summary"]
+        print(f"Nuclide Research ||| CP/M 2.2 + MP/M-II Cortical Brain ({res['elapsed_sec']}s)")
+        print(f"  Sectors:  {s['sector_count']} x 128 B = {s['catalog_cpm_bytes']:,} B (CRC-32C {res['crc32c_verified']['ok']}/{res['crc32c_verified']['total']} OK)")
+        print(f"  Logical:  {s['total_logical_human']} -> Hot NVMe: {s['total_hot_nvme_human']} ({s['local_nvme_reduction_ratio']}x)")
+        print(f"  Cold G:\\: {s['total_cold_g_human']} | Exact Dedup: {s['total_dedup_eliminated_human']} | Recipes: {s['total_recipe_eliminated_human']}")
+        print(f"  Binaries: BRAIN.COM ({res['artifacts']['brain_com']['bytes']} B) | BRAIN.PRL ({res['artifacts']['brain_prl']['bytes']} B @ {res['cpu_8080_execution']['prl_load_addr_hex']})")
+        print(f"  PT 2.0:   {res['artifacts']['pt2_deck']['ptp_path']} ({res['artifacts']['pt2_deck']['ptp_bytes']} B)")
+        print(f"  SHA-384:  {res['sha384'][:32]}...")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

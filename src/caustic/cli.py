@@ -4497,6 +4497,23 @@ def build_parser() -> argparse.ArgumentParser:
     st_p.add_argument("--depth", type=int, default=8, help="Recursive .PTP nesting depth for experiment (2..8).")
     st_p.add_argument("--json", action="store_true")
 
+    bc_p = sub.add_parser(
+        "brain-cpm",
+        help="CP/M 2.2 + MP/M-II 599 GiB Cortical Weight Compiler & GEM-N Presentation Team VDI+AES Brain.",
+    )
+    bc_p.add_argument(
+        "brain_action",
+        nargs="?",
+        default="compile",
+        choices=["compile", "status", "prove"],
+        help="Action: compile (read-only 599 GiB -> BRAIN.CAT/COM/PRL/SUB/PTP), status, or prove (SymPy B1-B5).",
+    )
+    bc_p.add_argument("--out", default="", help="Output directory for CP/M+MP/M brain bundle.")
+    bc_p.add_argument("--max-ram-mib", type=int, default=16384, help="MP/M-II host RAM ceiling in MiB.")
+    bc_p.add_argument("--hot-budget-gib", type=float, default=28.0, help="Hot NVMe working-set budget in GiB.")
+    bc_p.add_argument("--no-vdi", action="store_true", help="Skip 4-backend C99 VDI plate generation.")
+    bc_p.add_argument("--json", action="store_true")
+
     lp_p = sub.add_parser(
         "partners",
         help="Lab Partners Workbench: manage fused cross-family Lab Partners, bench diversity (gamma_ID=0), pairing, and evolution.",
@@ -7346,6 +7363,52 @@ def cmd_bandpass(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_brain_cpm(args: argparse.Namespace) -> int:
+    from .gem_cpm_mpm_brain import (
+        DEFAULT_OUTPUT_DIR,
+        REPO_ROOT,
+        compile_cpm_mpm_cortical_brain,
+        load_cached_brain_snapshot,
+    )
+
+    act = str(getattr(args, "brain_action", "compile") or "compile")
+    out_dir = Path(args.out).expanduser() if getattr(args, "out", "") else DEFAULT_OUTPUT_DIR
+    if act == "prove":
+        script = REPO_ROOT / "proofs" / "verify_cpm_mpm_brain_theorems.py"
+        p = subprocess.run([sys.executable, str(script)], capture_output=True, text=True, check=True)
+        print(p.stdout.strip())
+        return 0
+    if act == "status":
+        snap = load_cached_brain_snapshot(out_dir=out_dir)
+        if getattr(args, "json", False):
+            print(json.dumps(snap, indent=2))
+        else:
+            s = snap.get("summary") or {}
+            print(
+                f"CP/M+MP/M Brain: {s.get('sector_count', 0)} sectors | "
+                f"{s.get('total_logical_human', '0 B')} -> {s.get('total_hot_nvme_human', '0 B')} hot | "
+                f"Cold G:\\ {s.get('total_cold_g_human', '0 B')} | SHA-384 {str(snap.get('sha384', ''))[:24]}"
+            )
+        return 0
+    res = compile_cpm_mpm_cortical_brain(
+        out_dir=out_dir,
+        max_host_ram_mib=int(getattr(args, "max_ram_mib", 16384)),
+        hot_nvme_budget_gib=float(getattr(args, "hot_budget_gib", 28.0)),
+        render_vdi=not bool(getattr(args, "no_vdi", False)),
+    )
+    if getattr(args, "json", False):
+        print(json.dumps(res, indent=2))
+    else:
+        s = res["summary"]
+        print(f"Nuclide Research ||| CP/M 2.2 + MP/M-II Cortical Brain ({res['elapsed_sec']}s)")
+        print(f"  Sectors:  {s['sector_count']} x 128 B = {s['catalog_cpm_bytes']:,} B (CRC-32C {res['crc32c_verified']['ok']}/{res['crc32c_verified']['total']} OK)")
+        print(f"  Logical:  {s['total_logical_human']} -> Hot NVMe: {s['total_hot_nvme_human']} ({s['local_nvme_reduction_ratio']}x)")
+        print(f"  Cold G:\\: {s['total_cold_g_human']} | Exact Dedup: {s['total_dedup_eliminated_human']} | Recipes: {s['total_recipe_eliminated_human']}")
+        print(f"  Binaries: BRAIN.COM ({res['artifacts']['brain_com']['bytes']} B) | BRAIN.PRL ({res['artifacts']['brain_prl']['bytes']} B @ {res['cpu_8080_execution']['prl_load_addr_hex']})")
+        print(f"  PT 2.0:   {res['artifacts']['pt2_deck']['ptp_path']} ({res['artifacts']['pt2_deck']['ptp_bytes']} B)")
+    return 0
+
+
 def cmd_partners(args: argparse.Namespace) -> int:
     from .isotope_fusion_studio import (
         LAB_PARTNER_ARCHETYPES,
@@ -8897,6 +8960,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "vdi": cmd_vdi,
         "bug-radar": cmd_bug_radar,
         "storage": cmd_storage,
+        "brain-cpm": cmd_brain_cpm,
         "partners": cmd_partners,
         "bandpass": cmd_bandpass,
         "fuse": cmd_fuse,

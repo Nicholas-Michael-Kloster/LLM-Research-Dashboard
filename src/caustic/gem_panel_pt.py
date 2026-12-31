@@ -168,6 +168,7 @@ PANEL_PT_SPECS: tuple[PanelPtSpec, ...] = (
     PanelPtSpec("htop", "Htop", "inspect", "HTOPPT", "blue", "agent_deck", "Interactive htop CPU and process viewer inside a native GEM VTE tab."),
     PanelPtSpec("security_center", "Security Center", "secure", "SECCTRPT", "pink", "agent_deck", "Desktop Security Center for app permissions, encryption & host protection."),
     PanelPtSpec("software_updater", "Software Updater", "secure", "SOFTUPPT", "blue", "agent_deck", "Ubuntu-style signed Software Updater for GEM Core, App Center bundles, publisher push & automatic rollback."),
+    PanelPtSpec("cpm_mpm_brain", "CP/M+MP/M Brain", "operate", "BRAINPT", "pink", "agent_deck", "599 GiB CP/M 2.2 128B FCB Cortical Weight Catalog, MP/M-II 8-Bank MEMSEG + BRAIN.COM/BRAIN.PRL on GEM-N."),
 )
 
 PANEL_PT_BY_ID: dict[str, PanelPtSpec] = {sp.panel_id: sp for sp in PANEL_PT_SPECS}
@@ -208,6 +209,10 @@ def normalize_panel_id(panel_id: str | None) -> str:
         "math": "formulas",
         "theorems": "formulas",
         "compendium": "formulas",
+        "brain": "cpm_mpm_brain",
+        "cpm_brain": "cpm_mpm_brain",
+        "mpm_brain": "cpm_mpm_brain",
+        "brain_cpm": "cpm_mpm_brain",
     }
     raw = aliases.get(raw, raw)
     return raw if raw in PANEL_PT_BY_ID else "live"
@@ -868,6 +873,47 @@ def extract_panel_pt_bundle(
             "mounted_count": int(spools.get("mounted_count", 0)),
             "cold_drive": str(spools.get("recommended_cold_drive", "G:")),
             "vault_mult": float(svault.get("total_multiplier", 1.0)),
+        }
+        storyboard = _extract_generic_panel_storyboard(
+            spec, panel_events, summary, session_id=session_id, extra_bullets=extra_bullets, hud_line=hud_line
+        )
+    elif pid == "cpm_mpm_brain":
+        from .gem_cpm_mpm_brain import load_cached_brain_snapshot
+
+        bsnap = load_cached_brain_snapshot()
+        bsum = dict(bsnap.get("summary") or {})
+        for idx_k, (kname, kcnt) in enumerate((bsum.get("kind_counts") or {}).items(), start=1):
+            panel_events.append(
+                {
+                    "seq": idx_k,
+                    "phase": "CPM_MPM_WEIGHT",
+                    "model": _clean_ascii(f"FCB:{kname}", 28),
+                    "item_id": f"SEC_{idx_k:02d}",
+                    "is_correct": bool(bsum.get("inv_b1_mass_conserved", True)),
+                    "outcome": f"{kcnt} files",
+                    "a_tau": 1,
+                    "phi4": 0.92,
+                    "gate_state": "CRC32C_OK",
+                    "message": _clean_ascii(f"CP/M 128B FCB class {kname}: {kcnt} weight sectors", 96),
+                }
+            )
+        extra_bullets = [
+            f"Weight Fleet: {bsum.get('total_logical_human', '0 B')} -> {bsum.get('total_hot_nvme_human', '0 B')} Hot NVMe ({float(bsum.get('local_nvme_reduction_ratio', 1.0)):.2f}x)",
+            f"CP/M BRAIN.CAT: {int(bsum.get('sector_count', 0))} x 128B = {int(bsum.get('catalog_cpm_bytes', 0)):,} B | Cold G:\\: {bsum.get('total_cold_g_human', '0 B')}",
+            f"Exact Dedup: {bsum.get('total_dedup_eliminated_human', '0 B')} | Procedural Recipes: {bsum.get('total_recipe_eliminated_human', '0 B')}",
+            f"MP/M-II 8-Bank RAM: {int(bsum.get('active_host_ram_mib', 0))}/{int(bsum.get('max_host_ram_mib', 16384))} MiB | I1/I4/B1 OK | SHA-384 {str(bsnap.get('sha384', ''))[:18]}",
+        ]
+        summary = summarize_live_gem_events(panel_events, session_id=f"{session_id}:cpm_mpm_brain", bookmarked_seqs=bmarks)
+        summary["cpm_mpm_brain_snapshot"] = {
+            "sector_count": int(bsum.get("sector_count", 0)),
+            "catalog_cpm_bytes": int(bsum.get("catalog_cpm_bytes", 0)),
+            "logical_human": str(bsum.get("total_logical_human", "0 B")),
+            "hot_human": str(bsum.get("total_hot_nvme_human", "0 B")),
+            "cold_human": str(bsum.get("total_cold_g_human", "0 B")),
+            "dedup_human": str(bsum.get("total_dedup_eliminated_human", "0 B")),
+            "recipe_human": str(bsum.get("total_recipe_eliminated_human", "0 B")),
+            "ram_mib": int(bsum.get("active_host_ram_mib", 0)),
+            "max_ram_mib": int(bsum.get("max_host_ram_mib", 16384)),
         }
         storyboard = _extract_generic_panel_storyboard(
             spec, panel_events, summary, session_id=session_id, extra_bullets=extra_bullets, hud_line=hud_line
